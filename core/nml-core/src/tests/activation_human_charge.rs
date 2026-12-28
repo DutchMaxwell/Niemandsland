@@ -1,7 +1,7 @@
 //! Human charge door tests: placed CHARGE, 7 melee `wound_alloc` phases (incl. joined heroes and shared
 //! pool + Deadly picks), melee `takedown_model`, and `post_melee:<unit>` free-answer consolidation / pull-back.
 use super::*;
-use crate::acts::{CURRENT_RULES_EPOCH, EPOCH_114_ARRIVAL_LAYOUT, EPOCH_115_PLACED_CHARGE};
+use crate::acts::{CURRENT_RULES_EPOCH, EPOCH_114_ARRIVAL_LAYOUT, EPOCH_115_PLACED_CHARGE, PENDING_EPOCH_PARRY_PICK};
 use crate::state::{Kit, Profiles, Roster};
 use crate::terrain::{CellParams, PlainTerrain};
 use crate::unit::{Ctx, ShootProfile};
@@ -127,6 +127,35 @@ fn hit_fail_pass(kind: &str, n: usize) -> Vec<u8> {
 
 fn hit_fail_rout(kind: &str, n: usize) -> Vec<u8> {
     vec![if kind == "defense" || kind == "morale" { 1 } else { 6 }; n]
+}
+
+fn parry_line(a_melee: Vec<ShootProfile>) -> (State, Vec<UnitStatic>) {
+    let (st, mut units) = melee_line(6.0, 1, 1, a_melee, 1, 3, vec![]);
+    units[2].ctx.parry_dice = 1;
+    for u in &mut units { u.ctx.rules_epoch = PENDING_EPOCH_PARRY_PICK; }
+    (st, units)
+}
+
+fn parry_seams(human_seats: u32) -> Seams {
+    Seams { human_seats, rules_epoch: PENDING_EPOCH_PARRY_PICK, ..melee_seams() }
+}
+
+fn parry_run(units: &[UnitStatic], st: &State, parry_face: u8, answers: Vec<Input>) -> ActStep {
+    let mut t = vec![Begin, charge_intent("b")];
+    t.extend(answers);
+    drive_charge_at(parry_seams(1 << 2), units, st, &flat_board(), t, |kind, n| {
+        vec![if kind == "parry" { parry_face } else if kind == "defense" { 1 } else { 6 }; n]
+    })
+}
+
+fn parry_run_faces(units: &[UnitStatic], st: &State, parry_faces: [u8; 2], answers: Vec<Input>) -> ActStep {
+    let mut t = vec![Begin, charge_intent("b")];
+    t.extend(answers);
+    drive_charge_at(parry_seams(1 << 2), units, st, &flat_board(), t, |kind, n| match kind {
+        "defense" => vec![1; n],
+        "parry" => parry_faces[..n].to_vec(),
+        _ => vec![6; n],
+    })
 }
 
 // ---- Placed CHARGE + 4 core melee wound_alloc phases + melee takedown + joined-hero model set ----
@@ -1234,6 +1263,114 @@ fn melee_parry_opens_a_question_for_a_human_defender_and_answers_by_rule() {
     let ActStep::Done { state: empty, lines, .. } = run(1 << 2, vec![pick("")]) else { panic!("an explicit empty answer takes the recommendation") };
     assert_eq!(empty.kits[2], picked.kits[2]);
     assert!(!lines.iter().any(|l| l.text.contains("from Blade")));
+}
+
+#[test]
+fn marked_parry_answer_is_refused_for_another_roll_faces() {
+    let heavy = ShootProfile { name: "Heavy".into(), ap: 1, ..blade(1, 1) };
+    let (st, mut units) = parry_line(vec![blade(1, 1), heavy]);
+    units[2].ctx.parry_dice = 2;
+    let id = "parry_pick:a:b:melee:strike#1";
+    let ActStep::NeedChoice { id: asked, parry: Some(q), .. } = parry_run_faces(&units, &st, [6, 1], vec![]) else { panic!("the human defender must be asked") };
+    assert_eq!((asked.as_str(), q.faces.as_slice()), (id, &[6u8, 1][..]));
+    let answer = Choice { id: id.into(), option: format!("1,0@{}", q.mark) };
+    let ActStep::Refused { index, reason } = parry_run_faces(&units, &st, [6, 2], vec![answer.clone()]) else { panic!("another roll's mark must be refused") };
+    assert_eq!(index, 2);
+    assert!(reason.contains("this answer belongs to another Parry roll"), "{reason}");
+    assert!(matches!(parry_run_faces(&units, &st, [6, 1], vec![answer]), ActStep::Done { .. }), "the roll's own mark resolves");
+}
+
+#[test]
+fn marked_parry_answer_is_refused_when_equal_groups_are_reordered() {
+    let heavy = || ShootProfile { name: "Heavy".into(), ap: 1, ..blade(1, 1) };
+    let (st, units) = parry_line(vec![blade(1, 1), heavy()]);
+    let ActStep::NeedChoice { parry: Some(q), .. } = parry_run(&units, &st, 6, vec![]) else { panic!() };
+    let (st2, units2) = parry_line(vec![heavy(), blade(1, 1)]);
+    let ActStep::NeedChoice { id, parry: Some(q2), .. } = parry_run(&units2, &st2, 6, vec![]) else { panic!() };
+    assert_eq!(q2.groups.iter().map(|g| g.sources[0].as_str()).collect::<Vec<_>>(), vec!["Heavy", "Blade"], "the rows are reordered");
+    assert_eq!((q2.groups.len(), q2.blocked), (q.groups.len(), q.blocked));
+    let answer = Choice { id, option: format!("1,0@{}", q.mark) };
+    let ActStep::Refused { index, reason } = parry_run(&units2, &st2, 6, vec![answer]) else { panic!() };
+    assert_eq!(index, 2);
+    assert!(reason.contains("this answer belongs to another Parry roll"), "{reason}");
+}
+
+#[test]
+fn marked_parry_answer_is_refused_when_a_look_alike_row_differs_by_shred() {
+    let base = || ShootProfile { name: "Blade".into(), ..blade(1, 1) };
+    let shred = ShootProfile { name: "Blade".into(), shred: true, ..blade(1, 1) };
+    let bypass = ShootProfile { name: "Blade".into(), bypass_regen: true, ..blade(1, 1) };
+    let (st, units) = parry_line(vec![base(), shred]);
+    let ActStep::NeedChoice { parry: Some(q), .. } = parry_run(&units, &st, 6, vec![]) else { panic!() };
+    let (st2, units2) = parry_line(vec![base(), bypass]);
+    let ActStep::NeedChoice { id, parry: Some(q2), .. } = parry_run(&units2, &st2, 6, vec![]) else { panic!() };
+    assert_eq!(q.groups, q2.groups, "without the hidden profile fields the questions look alike");
+    assert_ne!(q.mark, q2.mark, "Shred is part of a row's identity");
+    let answer = Choice { id, option: format!("1,0@{}", q.mark) };
+    let ActStep::Refused { index, reason } = parry_run(&units2, &st2, 6, vec![answer]) else { panic!() };
+    assert_eq!(index, 2);
+    assert!(reason.contains("this answer belongs to another Parry roll"), "{reason}");
+}
+
+#[test]
+fn a_parry_answer_to_a_question_that_never_opened_is_refused_at_its_entry() {
+    let heavy = ShootProfile { name: "Heavy".into(), ap: 1, ..blade(1, 1) };
+    let (st, mut units) = parry_line(vec![blade(1, 1), heavy]);
+    units[2].ctx.parry_dice = 0;
+    let id = "parry_pick:a:b:melee:strike#1";
+    let answer = Choice { id: id.into(), option: "1,0@0000000000000000".into() };
+    let ActStep::Refused { index, reason } = parry_run(&units, &st, 6, vec![answer]) else { panic!("a tape answering no question must be refused") };
+    assert_eq!(index, 2);
+    assert!(reason.contains("no Parry choice is open"), "{reason}");
+    assert!(matches!(parry_run(&units, &st, 6, vec![]), ActStep::Done { .. }), "the tape without that entry runs through");
+}
+
+#[test]
+fn a_marked_parry_answer_applies_once_before_a_later_question_and_on_each_replay() {
+    let heavy = ShootProfile { name: "Heavy".into(), ap: 1, ..blade(1, 1) };
+    let (st, mut units) = melee_line(6.0, 1, 1, vec![blade(1, 1), heavy], 2, 3, vec![]);
+    units[2].ctx.parry_dice = 1;
+    for u in &mut units { u.ctx.rules_epoch = PENDING_EPOCH_PARRY_PICK; }
+    let parry_id = "parry_pick:a:b:melee:strike#1";
+    let ActStep::NeedChoice { parry: Some(q), .. } = parry_run_faces(&units, &st, [6, 1], vec![]) else { panic!() };
+    let marked = format!("1,0@{}", q.mark);
+    let later_id = "wound_alloc:a:b:melee:strike";
+    let first = parry_run_faces(&units, &st, [6, 1], vec![
+        Choice { id: parry_id.into(), option: marked.clone() },
+        Choice { id: later_id.into(), option: String::new() },
+    ]);
+    let ActStep::NeedChoice { id: later, parry: None, owner, .. } = first else { panic!("a later question must follow: {first:?}") };
+    assert_eq!((later.as_str(), owner.as_str()), (later_id, "b"));
+    let tape = vec![
+        Choice { id: parry_id.into(), option: marked },
+        Choice { id: later_id.into(), option: "slot:0".into() },
+    ];
+    let end = |answers: Vec<Input>| match parry_run_faces(&units, &st, [6, 1], answers) {
+        ActStep::Done { state, lines, .. } => (state, lines),
+        other => panic!("expected Done, got {other:?}"),
+    };
+    let (want, want_lines) = end(tape.clone());
+    assert_eq!(want_lines.iter().filter(|l| l.text.starts_with("Parry: Defender rolls")).count(), 1, "one Parry roll, no extra die");
+    assert_eq!(want_lines.iter().filter(|l| l.text.starts_with("Parry: Defender cancels")).count(), 1, "the Parry answer applies once");
+    assert_eq!(want_lines.iter().filter(|l| l.rule == "wound_alloc").count(), 1, "the later question is answered once");
+    for replay in 2..=3 {
+        let (got, lines) = end(tape.clone());
+        assert_eq!((got, lines), (want.clone(), want_lines.clone()), "replay {replay}");
+    }
+}
+
+#[test]
+fn before_epoch_245_parry_rolls_and_logs_as_before_with_no_mark() {
+    let heavy = ShootProfile { name: "Heavy".into(), ap: 1, ..blade(1, 1) };
+    let (st, mut units) = parry_line(vec![blade(1, 1), heavy]);
+    for u in &mut units { u.ctx.rules_epoch = PENDING_EPOCH_PARRY_PICK - 1; }
+    let face = |kind: &str, n: usize| vec![if kind == "defense" { 1 } else { 6 }; n];
+    let run = |epoch: u32, seats: u32| drive_charge_at(Seams { human_seats: seats, rules_epoch: epoch, ..melee_seams() },
+        &units, &st, &flat_board(), vec![Begin, charge_intent("b")], face);
+    let ActStep::Done { state: old, lines: old_lines, .. } = run(PENDING_EPOCH_PARRY_PICK - 1, 1 << 2) else { panic!("below 245 the pick is silent") };
+    let ActStep::Done { state: cold, lines: cold_lines, .. } = run(PENDING_EPOCH_PARRY_PICK - 2, 0) else { panic!() };
+    assert_eq!((old, old_lines.clone()), (cold, cold_lines.clone()), "dice and log are byte-identical below 245");
+    assert!(old_lines.iter().all(|l| !l.text.contains('@')), "no mark appears below 245");
 }
 
 #[test]
