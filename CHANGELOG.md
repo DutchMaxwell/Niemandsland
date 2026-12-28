@@ -11,6 +11,8 @@ kept as written.
 
 ## [Unreleased]
 
+- **Firefight and Skirmish start in the evening sun.** Both games now open in the standard Sunset mood like the other game systems. Night remains a mood you can pick, and a saved choice still wins.
+
 ## [0.3.17.0-alpha] — 2026-12-26
 
 - **Firefight and Skirmish.** Automatic now handles all the army rules in both games. When a rule lets you pick between targets, the game asks you. See the known issues below for the choices and effects that still have limits.
