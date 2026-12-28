@@ -52,7 +52,7 @@ fn charge_rolled(st: &State, terrain: &Terrain, to: Option<([f64; 2], f64)>, rol
     let target = st.roster.keys[1].clone();
     let mut inputs = vec![Input::Begin];
     if rolled > 0.0 {
-        inputs.push(Input::Paid { start: false, dangerous: false, beats: false, surprise: false, pre_melee: [0, 0], wounds_start: None, bounding_in: rolled });
+        inputs.push(Input::Paid { start: false, dangerous: false, beats: false, surprise: false, pre_melee: [0, 0], wounds_start: None, bounding_in: rolled.into() });
     }
     if let Some(([x, z], deg)) = to {
         let yaw: f64 = deg.to_radians();

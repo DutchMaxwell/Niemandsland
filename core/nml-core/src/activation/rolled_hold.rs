@@ -40,10 +40,10 @@ pub(super) enum Way {
 }
 
 pub(super) fn way(state: &State, u: usize, declared: i64, t: &[Input], seams: Seams, terrain: &Terrain) -> Way {
-    let rolled = t.iter().find_map(|x| match x { Input::Paid { bounding_in, .. } => Some(*bounding_in), _ => None }).unwrap_or(0.0);
+    let rolled = t.iter().find_map(|x| match x { Input::Paid { bounding_in, .. } => Some(bounding_in.unit), _ => None }).unwrap_or(0.0);
     let placed = t.iter().rev().find_map(|x| match x { Input::Placed { at, trails, pose, .. } => Some((at, trails, *pose)), _ => None });
     let Some((placed, trails, pose)) = placed.filter(|_| within_roll(declared, 0.0, rolled, seams.rules_epoch)) else { return Way::Unmeasured };
-    let drop = Drop { mode: declared, placed: placed.clone(), trails: trails.clone(), pose, bounding_in: rolled, ..Default::default() };
+    let drop = Drop { mode: declared, placed: placed.clone(), trails: trails.clone(), pose, ..Default::default() };
     match walked_in(state, u, &drop, seams, terrain) {
         walked if walked <= DROP_FLOOR_IN => Way::Unmeasured,
         walked if within_roll(declared, walked, rolled, seams.rules_epoch) => Way::Stepped(walked),

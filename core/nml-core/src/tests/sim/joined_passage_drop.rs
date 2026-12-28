@@ -181,7 +181,7 @@ fn a_step_on_a_hold_counts_the_climb_of_the_one_who_climbs() {
 /// Does the unit still hold after everybody of it went `inches` straight on, with `roll` inches rolled?
 fn still_holds(st: &State, roll: f64, inches: f64, ground: &Terrain) -> bool {
     let at = st.positions[..2].concat().iter().map(|p| [p[0] + inches * IN2M, p[1], p[2]]).collect();
-    let t = [Input::Paid { start: true, dangerous: false, beats: true, surprise: false, pre_melee: [0, 0], wounds_start: None, bounding_in: roll },
+    let t = [Input::Paid { start: true, dangerous: false, beats: true, surprise: false, pre_melee: [0, 0], wounds_start: None, bounding_in: roll.into() },
         Input::Placed { at, trails: vec![], pose: None, free: false }];
     stepped_on_hold(st, 0, HOLD, &t, seams(crate::acts::PENDING_EPOCH_BOUNDING_ON_HOLD), ground)
 }
