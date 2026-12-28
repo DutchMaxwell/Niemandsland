@@ -5003,7 +5003,7 @@ static func _block_path(main, tray: RegimentTray, mode: int, sample := {}, targe
 		reply.left_in = sc._core_node_ready().block_path(int(s["handle"]), spec).get("left_in", reply.left_in)
 	if exit_spent(gu) and main.object_manager._strict_movement_enforced():
 		reply.left_in = 0.0
-	tray.path_preview = reply
+	if target_id.is_empty(): tray.path_preview = reply
 	return reply
 
 
@@ -5042,7 +5042,7 @@ static func _block_drop_pose(main, gu: GameUnit) -> Dictionary:
 ## The core's drop check of `gu`'s placement (an open session): every alive model where it stands now, at `mode`, with the walked
 ## trails (`now`: the drag in flight, ObjectManager.drag_paths()). The core's answer: ok = the placement replaces the
 ## session's one and its lines are written; not ok = nothing changes (the caller says why). {} = no core: reported, unchecked.
-static func place(main, gu: GameUnit, mode: int, now: Dictionary, check_only := false) -> Dictionary:
+static func place(main, gu: GameUnit, mode: int, now: Dictionary, check_only := false, target_id := "") -> Dictionary:
 	var sc: SoloController = main.solo_controller
 	var core: Object = sc._core_node_ready() if sc != null else null
 	if core == null:
@@ -5055,6 +5055,7 @@ static func place(main, gu: GameUnit, mode: int, now: Dictionary, check_only := 
 	var pose := _block_drop_pose(main, gu)
 	if not pose.is_empty():
 		drop["pose"] = pose
+	if not target_id.is_empty(): drop.target = target_id
 	var r := _check_drop(main, gu, drop)
 	if check_only or r.has("accepted"):
 		return r
@@ -5116,8 +5117,9 @@ static func _check_drop(main, gu: GameUnit, drop: Dictionary, enforce := true) -
 	# Naming a charge target aligns the last accepted pose. A new release proposes one more leg.
 	var path := {}
 	var target_id: String = drop.get("target", "")
+	var loose_contact: bool = not target_id.is_empty() and drop.get("t") == "placed" and not bool(main.object_manager._strict_movement_enforced())
 	if core != null and drop.has("pose") and is_instance_valid(_sessions[gu.unit_id].get("block_tray")) and not whole_unit_shaken(gu) \
-			and (target_id.is_empty() or AiActRecorder.rules_epoch >= BLOCK_CHARGE_ALIGN):
+			and not loose_contact and (target_id.is_empty() or AiActRecorder.rules_epoch >= BLOCK_CHARGE_ALIGN):
 		path = _block_path(main, _sessions[gu.unit_id].block_tray, drop.mode, drop.pose if target_id.is_empty() else {}, target_id)
 		if not path.get("ok", false) and main.object_manager._strict_movement_enforced():
 			return path
@@ -5146,6 +5148,98 @@ static func _say_drop(main, s: Dictionary, lines: Array, named := false) -> void
 		if rule == "versatile_reach": s["pick_line"] = str(line["text"])
 		elif (not named or (rule == "move_overrun" and not said)) and not str(line["text"]) in before:
 			main._log_rule_event(BattleLog.Category.MOVEMENT, str(line["text"]), false, str(line["detail"]))
+
+
+## Compare the search board with the same core view of the table. Before the
+## first drop we need the attacker's actual places, not its stamped start.
+static func _charge_change(main, gu: GameUnit, target: GameUnit, s: Dictionary, landing := false) -> Dictionary:
+	var last: Variant = _drop_snapshot(s, -1).row
+	if not landing and last != null and _block_drop_pose(main, gu) != last.pose: return _table_changed(gu)
+	var group := [target.unit_id] if landing or last != null else [target.unit_id, gu.unit_id]
+	var core: Object = main.solo_controller._core_node_ready()
+	var fresh := capture(main, false, null if gu.unit_id in group else gu)
+	var now: Dictionary = core.plain_of(fresh).get("units", {}) if fresh != 0 else {}
+	if fresh != 0: core.release(fresh)
+	var old: Dictionary = core.plain_of(int(s.handle)).units
+	# Follow the links only after both boards agree on them. A Hero can be the
+	# only survivor of an empty host, or have left a host without moving.
+	for id in group:
+		var a: Dictionary = old.get(id, {})
+		var b: Dictionary = now.get(id, {})
+		if a.is_empty() or b.is_empty() or a.alive != b.alive or a.radii != b.radii or a.attached != b.attached or a.attached_to != b.attached_to:
+			return {"ok": false, "reason": "The table has changed. Undo that change or press End."}
+		for link in a.attached + [a.attached_to]:
+			if link != "" and link not in group: group.append(link)
+		if a.get("frontage") != b.get("frontage") or absf(angle_difference(a.get("facing", 0.0), b.get("facing", 0.0))) > 0.001:
+			return _table_changed(gu)
+		var prev: Array = a.positions + [a.get("anchor")]
+		var curr: Array = b.positions + [b.get("anchor")]
+		if prev.size() != curr.size(): return _table_changed(gu)
+		for i in prev.size():
+			if BattleSim._vec3_of(prev[i]).distance_to(BattleSim._vec3_of(curr[i])) > 0.001: return _table_changed(gu)
+	return {}
+
+
+static func _table_changed(gu: GameUnit) -> Dictionary:
+	var end := " or cancel this activation and start again." if can_cancel(gu.unit_id) else "."
+	return {"ok": false, "reason": "The table has changed. Put the unit back" + end}
+
+
+## A click asks about the remaining walk. Keep the guide on the last accepted drop.
+static func charge_walk(main, gu: GameUnit, target: GameUnit) -> Dictionary:
+	var s: Dictionary = _sessions.get(gu.unit_id, {})
+	var tray: Variant = s.get("block_tray")
+	if AiActRecorder.rules_epoch < BLOCK_CHARGE_ALIGN or not is_instance_valid(tray) \
+			or whole_unit_shaken(gu) or declared_mode(main, gu) != AiDecision.Action.CHARGE:
+		return {}
+	var change := _charge_change(main, gu, target, s)
+	if not change.is_empty(): return change
+	if not main.object_manager._strict_movement_enforced() and melee_verdict(gu, target).ok: return {}
+	return _block_path(main, tray, AiDecision.Action.CHARGE, {}, target.unit_id)
+
+
+static func _return_walk(main, gu: GameUnit, s: Dictionary, before: Dictionary) -> void:
+	if before.is_empty() or not is_instance_valid(s.get("block_tray")): return
+	s.block_tray.global_transform = before.at
+	_restore_drop(s, before)
+	if before.get("sent", false): RegimentTray.broadcast_poses(main.network_manager, drag_models(gu))
+
+
+static func _walk_charge(main, gu: GameUnit, target: GameUnit, s: Dictionary, picked: Variant) -> Dictionary:
+	var walk: Dictionary = charge_walk(main, gu, target) if picked == null else picked
+	if walk.is_empty() or not walk.ok: return walk
+	var tray: RegimentTray = s.block_tray
+	var before := _drop_snapshot(s, -1).merged({"at": tray.global_transform})
+	var yaw := float(walk.pose.facing)
+	var at: Vector3 = walk.pose.anchor - Basis(Vector3.UP, yaw).z * tray.front_edge_offset(gu)
+	at.y = tray.global_position.y
+	var speed := SoloController.PACE_MOVE_SPEED_M_S / (SoloController.PACE_FAST_SCALE if main._solo_fast else 1.0)
+	var secs := tray.global_position.distance_to(at) / speed
+	if not main._solo_batch and secs > 0.01:
+		var elapsed := 0.0
+		RegimentTray.walking_charge = tray
+		while elapsed < secs:
+			await main.get_tree().process_frame
+			if not is_instance_valid(tray) or RegimentTray.walking_charge != tray: return _table_changed(gu)
+			elapsed += main.get_process_delta_time()
+			var fraction := minf(elapsed / secs, 1.0)
+			tray.global_position = before.at.origin.lerp(at, fraction)
+			tray.global_rotation.y = lerp_angle(before.at.basis.get_euler().y, yaw, fraction)
+		RegimentTray.walking_charge = null
+		var change := _charge_change(main, gu, target, s, true) if is_same(_sessions.get(gu.unit_id), s) else {"reason": ""}
+		if not change.is_empty():
+			tray.global_transform = before.at
+			return change
+	tray.global_rotation.y = yaw
+	tray.global_position = at
+	var r := place(main, gu, AiDecision.Action.CHARGE, {}, false, target.unit_id)
+	var why := charge_target_refusal(main, gu, target) if r.get("ok", false) else str(r.get("reason", "Charge refused."))
+	if not why.is_empty():
+		_return_walk(main, gu, s, before)
+		return {"reason": why}
+	RegimentTray.broadcast_poses(main.network_manager, drag_models(gu))
+	before.sent = true
+	return before
 
 
 ## A Charge drop that touches two enemies is held to the longer of its two bands. The one the player then names is the target,
@@ -5695,7 +5789,7 @@ static func _merge_paid(t: Array, patch: Dictionary) -> void:
 	else:
 		t.insert(1, {"t": "paid", "start": false, "dangerous": false, "beats": false}.merged(patch, true))
 
-static func human_charge(main, attacker: GameUnit, target: GameUnit, auto := false) -> bool:
+static func human_charge(main, attacker: GameUnit, target: GameUnit, auto := false, picked: Variant = null) -> bool:
 	if cast_pending(main, attacker):
 		return true   # refused, not a free roll
 	if not applies(main): return false
@@ -5708,8 +5802,20 @@ static func human_charge(main, attacker: GameUnit, target: GameUnit, auto := fal
 	var s: Dictionary = _sessions.get(attacker.unit_id, {})
 	var tu: GameUnit = main._solo_combat_unit(target)
 	var recapture := auto or s.is_empty() or cast_this_activation(attacker) or int(attacker.unit_properties.get("reanimated_round", -1)) == int(main.opr_army_manager.current_round)
+	var before := {}
+	if not auto:
+		_charging = attacker
+		before = await _walk_charge(main, attacker, target, s, picked)
+		_charging = null
+		if not s.is_empty() and not is_same(_sessions.get(attacker.unit_id), s): return true
+		if before.has("reason"):
+			main._log_rule_event(BattleLog.Category.MOVEMENT, str(before.reason))
+			main._show_toast(str(before.reason))
+			return true
+	var tested := ground_tested(attacker)
 	if recapture and not auto and not s.is_empty() and not await ground_test(main, attacker):
 		return true   # the board captured below reads the test as paid, so it is rolled first
+	if not tested and ground_tested(attacker): before = {}   # Dice committed the walk.
 	var t: Array = _tape(main, attacker, s) if not s.is_empty() else [{"t": "begin"}]
 	var h := int(s.get("handle", 0))
 	var temp_h := 0
@@ -5722,7 +5828,9 @@ static func human_charge(main, attacker: GameUnit, target: GameUnit, auto := fal
 			for u in [tu] + tu.get_attached_heroes():
 				for w in (units.get((u as GameUnit).unit_id, {}) as Dictionary).get("wounds", []): pre_w += int(w)
 		temp_h = capture(main, true, attacker)
-		if temp_h == 0: return false
+		if temp_h == 0:
+			_return_walk(main, attacker, s, before)
+			return false
 		h = temp_h
 		# The table paid the start and the Dangerous test; no table runs a player's pre-attack beats (one-core-beats DOOR-2b), so
 		# the core resolves them with the charge (a Spotter's 4+, Mend, ...): paid beats here skipped them without a word.
@@ -5760,6 +5868,7 @@ static func human_charge(main, attacker: GameUnit, target: GameUnit, auto := fal
 	_skip_post_melee = ""
 	main._solo_stage_end()
 	if temp_h != 0: core.release(temp_h)
+	if str(r["step"]) != "done": _return_walk(main, attacker, s, before)
 	if str(r["step"]) == "done":
 		human_charges += 1
 		last_target = target

@@ -17,6 +17,9 @@ const HERO_FRONT_EPOCH := 200
 
 # === Public state ===
 
+## An incoming pose takes the tray away from the local charge before its next frame.
+static var walking_charge: RegimentTray
+
 var frontage: int = 5
 
 ## Last read-only block path reply while the move is open. Empty on close.

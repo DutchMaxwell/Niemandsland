@@ -601,11 +601,17 @@ func _on_table(
 	wall := false,
 	forest := false,
 	preselect := false,
-	step_base_mm := -1
+	step_base_mm := -1,
+	angle := 0.0,
+	dangerous := false,
+	scenario := ""
 ) -> Array[RegimentTray]:
 	AiActRecorder.rules_epoch = epoch
 	var army := _list(false, step_base_mm if step_base_mm > 0 else 25)
 	_equip(army.units[0], true)
+	if scenario in ["spell", "revived"]:
+		army.faction_folder = "volcanic_dwarves"
+		army.units[0].special_rules.append("Caster(1)")
 	if step_base_mm >= 0:
 		army.faction_folder = "sky_city_dwarves"
 		if step_base_mm == 0:
@@ -619,19 +625,37 @@ func _on_table(
 	await _walk_to(tray, Vector3.ZERO)
 
 	var enemy := await _second_guard()
+	if scenario == "single":
+		enemy.size = 1
 	_equip(enemy, false)
 	var enemy_army := _list(false, 25)
 	enemy_army.player_id = 2
-	enemy_army.units.assign([enemy])
+	if scenario in ["last", "released"]:
+		var captain := enemy_army.units[1]
+		captain.id = "second_captain"
+		captain.selection_id = "second_captain"
+		captain.join_to_unit = enemy.selection_id
+		enemy_army.units.assign([enemy, captain])
+	else:
+		enemy_army.units.assign([enemy])
 	await Import.accept(_main, enemy_army)
 	var other := _armies.get_game_unit(enemy)
 	var target: RegimentTray = _armies.regiments[other.unit_id].tray
-	await _walk_to(target, tray.global_position + tray.facing_dir() * (target_in * INCH_M))
+	var direction := tray.facing_dir().rotated(Vector3.UP, deg_to_rad(angle))
+	await _walk_to(target, tray.global_position + direction * (target_in * INCH_M))
 	if target.facing_dir().dot(tray.facing_dir()) > 0.9:
 		_main.object_manager.select_objects([target])
 		_main.object_manager.rotate_selected_group(180.0)
 	assert_float(target.facing_dir().dot(tray.facing_dir())).is_less(-0.99)
 
+	if scenario == "ground":
+		var overlay: Node3D = _main.terrain_overlay
+		var cell = overlay.world_to_cell(guards.models[-1].node.global_position)
+		overlay.grid_cells[cell] = TerrainRules.TerrainType.DANGEROUS
+	if dangerous:
+		var overlay: Node3D = _main.terrain_overlay
+		var cell = overlay.world_to_cell(tray.global_position + tray.facing_dir() * (6.0 * INCH_M))
+		overlay.grid_cells[cell] = TerrainRules.TerrainType.DANGEROUS
 	if wall:
 		var overlay: Node3D = _main.terrain_overlay
 		var cell = overlay.world_to_cell(tray.global_position + tray.facing_dir() * (4.0 * INCH_M))
@@ -649,6 +673,16 @@ func _on_table(
 	_play(RulesAutomation.Level.AUTOMATIC)
 	GraphicsSettings.enforce_movement_limit = true
 	AiActRecorder.rules_epoch = epoch
+	if scenario in ["spell", "revived"]:
+		guards.unit_properties["faction_folder"] = army.faction_folder
+		guards.unit_properties["special_rules"] = ["Caster(1)"]
+		guards.casts_current = 1
+	if scenario == "last":
+		assert_int(other.get_attached_heroes().size()).is_equal(1)
+		for i in 10:
+			assert_int(_armies.regiment_take_casualty(target)).is_equal(i + 1)
+		assert_int(other.get_alive_count()).is_zero()
+		await Boot.settle(get_tree(), 3)
 	if preselect:
 		_main.object_manager.select_objects([tray])
 		await assert_error(func() -> void: CoreActivation.open_session(_main, guards)).is_success()
@@ -806,7 +840,8 @@ func test_charge_logs_the_walk_without_the_mouse_detour() -> void:
 	var tray := blocks[0]
 	var start := tray.global_position
 	await _drag(tray, tray.facing_dir() * (4.0 * INCH_M), false, [], -1.0, false, true)
-	_walked(tray, start, 4.0)
+	assert_float(tray.global_position.distance_to(start) / INCH_M).is_equal_approx(4.0, 0.07)
+	assert_float(_main.object_manager.spent_move_inches(tray)).is_equal_approx(8.0, 0.07)
 	_preview(tray, 1, 4.0)
 	assert_bool(_logged('moves 4"')).is_true()
 	assert_bool(_logged('moves 8"')).is_false()
@@ -819,6 +854,280 @@ func test_charge_sideways_says_how_to_turn() -> void:
 	await _drag(tray, tray.facing_dir().rotated(Vector3.UP, PI / 6) * (4.0 * INCH_M))
 	_same(tray, start)
 	assert_bool(_logged("Charge moves ahead only. Turn with R first")).is_true()
+
+
+func _during_walk(action: String, blocks: Array[RegimentTray], before: Transform3D) -> void:
+	var tray := blocks[0]
+	var guards := UnitUtils.get_game_unit(tray)
+	assert_float(tray.global_position.distance_to(before.origin)).is_greater(0.001)
+	SoloHarness.instant(_main)
+	SoloHarness.fast(_main)
+	match action:
+		"undo", "redo":
+			var key := InputEventKey.new()
+			key.pressed = true
+			key.keycode = KEY_Z if action == "undo" else KEY_Y
+			key.ctrl_pressed = true
+			var drops := _placements_for(guards).duplicate(true)
+			_main.get_viewport().push_input(key)
+			assert_array(_placements_for(guards)).is_equal(drops)
+		"pose":
+			_main.network_manager.sync_regiment_pose(
+				guards.unit_id, before.origin + Vector3.RIGHT * INCH_M, tray.rotation.y, tray.member_offsets()
+			)
+		"target":
+			blocks[1].global_position += tray.facing_dir() * INCH_M
+		"closed":
+			CoreActivation.close_session(_main, guards.unit_id)
+
+
+func _interrupt_walk(action: String, restart := false) -> void:
+	var blocks := await _on_table(10.0, ObjectManager.MovementCap.CHARGE, 222)
+	var tray := blocks[0]
+	var guards := UnitUtils.get_game_unit(tray)
+	var enemy := UnitUtils.get_game_unit(blocks[1])
+	await _drag(tray, tray.facing_dir() * (2.0 * INCH_M))
+	if action == "redo":
+		_pivot(tray, [15.0])
+		var peer: int = _main.network_manager.get_my_peer_id()
+		assert_str(_main.undo_manager.undo_for(peer)).starts_with("Rotate")
+		assert_bool(_main.undo_manager.can_redo_for(peer)).is_true()
+	var original := blocks[1].global_transform
+	var before := tray.global_transform
+	var charges := CoreActivation.human_charges
+	SoloHarness.instant(_main, false)
+	SoloHarness.fast(_main, false)
+	_main.get_tree().create_timer(0.25).timeout.connect(_during_walk.bind(action, blocks, before))
+	assert_bool(await CoreActivation.human_charge(_main, guards, enemy)).is_true()
+	if action in ["undo", "redo"]:
+		assert_int(CoreActivation.human_charges).is_equal(charges + 1)
+	else:
+		assert_int(CoreActivation.human_charges).is_equal(charges)
+		if action == "pose":
+			before.origin.x += INCH_M
+		_same(tray, before)
+		if action == "closed":
+			assert_bool(_logged("The table has changed.")).is_false()
+			return
+		var reason := "The table has changed. Put the unit back or cancel this activation and start again."
+		assert_bool(_logged(reason)).is_true()
+		var real: Node = _main.network_manager
+		var net: SkirmishTable.WireNet = auto_free(SkirmishTable.WireNet.new())
+		net.is_host = true
+		net.army_manager = _armies
+		_main.network_manager = net
+		_main.solo_begin_targeting(guards, true)
+		assert_str(SoloHarness.target_check(_main, guards, enemy, true)).is_equal(reason)
+		assert_bool(await SoloHarness.click_target(_main, enemy)).is_true()
+		assert_bool(_logged(enemy.get_name() + ": " + reason)).is_true()
+		_same(tray, before)
+		assert_int(CoreActivation.human_charges).is_equal(charges)
+		assert_array(net.wire.filter(func(f: Dictionary) -> bool: return f.t == "rpc" and f.p.m == "sync_regiment_pose")).is_empty()
+		_main.network_manager = real
+		SoloHarness.end_targeting(_main)
+		if action == "pose" or CoreActivation.human_charges != charges:
+			return
+		if restart:
+			var moved := blocks[1].global_transform
+			CoreActivation.cancel(_main, guards)
+			assert_bool(CoreActivation.open_session(_main, guards)).is_true()
+			_main.object_manager.select_objects([tray])
+			_main.object_manager.set_movement_cap(ObjectManager.MovementCap.CHARGE)
+			_same(blocks[1], moved)
+		else:
+			blocks[1].global_transform = original
+		# The fight can separate the units. Measure the first pose sent by this click, at contact.
+		var contact: Vector3 = blocks[1].core_pose().anchor
+		var forward := tray.facing_dir()
+		var front := tray.front_edge_offset(guards)
+		assert_str(SoloHarness.target_check(_main, guards, enemy, true)).is_empty()
+		net.wire.clear()
+		_main.network_manager = net
+		_main.solo_begin_targeting(guards, true)
+		assert_bool(await SoloHarness.click_target(_main, enemy)).is_true()
+		_main.network_manager = real
+		assert_int(CoreActivation.human_charges).is_equal(charges + 1)
+		var frames := net.wire.filter(func(f: Dictionary) -> bool: return f.t == "rpc" and f.p.m == "sync_regiment_pose" and f.p.a[0] == guards.unit_id)
+		assert_array(frames).is_not_empty()
+		if not frames.is_empty():
+			var centre: Vector3 = frames[0].p.a[1]
+			assert_float((contact - centre).dot(forward)).is_equal_approx(front, 0.1 * INCH_M)
+
+
+func test_glide_waits_for_undo() -> void:
+	await _interrupt_walk("undo")
+
+
+func test_glide_waits_for_redo() -> void:
+	await _interrupt_walk("redo")
+
+
+func test_glide_yields_to_an_incoming_pose() -> void:
+	await _interrupt_walk("pose")
+
+
+func test_glide_returns_when_the_enemy_moves() -> void:
+	await _interrupt_walk("target")
+
+
+func test_glide_cancel_and_start_walks_to_the_new_place() -> void:
+	await _interrupt_walk("target", true)
+
+
+func test_glide_returns_when_the_session_closes() -> void:
+	await _interrupt_walk("closed")
+
+
+func test_glide_skips_a_loose_contact_beyond_the_allowance() -> void:
+	var blocks := await _on_table(17.0, ObjectManager.MovementCap.CHARGE, 222)
+	var tray := blocks[0]
+	var guards := UnitUtils.get_game_unit(tray)
+	var enemy := UnitUtils.get_game_unit(blocks[1])
+	GraphicsSettings.enforce_movement_limit = false
+	var gap: float = tray.core_pose().anchor.distance_to(blocks[1].core_pose().anchor)
+	assert_float(gap / INCH_M).is_greater(12.0)
+	await _drag(tray, tray.facing_dir() * gap)
+	assert_bool(CoreActivation.melee_verdict(guards, enemy).ok).is_true()
+	assert_str(SoloHarness.target_check(_main, guards, enemy, true)).is_empty()
+	var charges := CoreActivation.human_charges
+	assert_bool(await CoreActivation.human_charge(_main, guards, enemy)).is_true()
+	assert_int(CoreActivation.human_charges).is_equal(charges + 1)
+
+
+func test_group_click_after_a_change(scenario: String, test_parameters := [["last"], ["released"], ["revived"]]) -> void:
+	var blocks := await _on_table(10.0, ObjectManager.MovementCap.CHARGE, 222, false, false, false, -1, 0.0, false, scenario)
+	var guards := UnitUtils.get_game_unit(blocks[0])
+	var enemy := UnitUtils.get_game_unit(blocks[1])
+	var before := blocks[0].global_transform
+	var charges := CoreActivation.human_charges
+	if scenario == "revived":
+		assert_bool(SkirmishTable.next_dice(_main, [6, 1, 6])).is_true()
+		await SoloHarness.cast(_main, guards, {"name": "Lava Bolts", "threshold": 1}, [enemy])
+		assert_int(enemy.get_alive_count()).is_equal(9)
+		assert_bool(CoreActivation.can_cancel(guards.unit_id)).is_false()
+		_armies.regiment_revive_casualty(blocks[1])
+		assert_int(enemy.get_alive_count()).is_equal(10)
+	else:
+		assert_int(enemy.get_alive_models_with_attached().size()).is_equal(1 if scenario == "last" else 11)
+		if scenario == "released":
+			enemy = enemy.get_attached_heroes()[0]
+			var spot: Vector3 = enemy.models[0].node.global_position
+			_main.radial_menu_controller.delete_objects([blocks[1]])
+			assert_bool(enemy.is_attached()).is_false()
+			assert_vector(enemy.models[0].node.global_position).is_equal_approx(spot, Vector3.ONE * 0.001)
+	await Boot.settle(get_tree(), 3)
+	_main.solo_begin_targeting(guards, true)
+	assert_bool(await SoloHarness.click_target(_main, enemy)).is_true()
+	if scenario == "last":
+		assert_int(CoreActivation.human_charges).is_equal(charges + 1)
+	else:
+		assert_bool(_logged("Undo that change or press End.")).is_true()
+		assert_int(CoreActivation.human_charges).is_equal(charges)
+		_same(blocks[0], before)
+
+
+func test_board_recognises_a_turn_in_place(scenario: String, test_parameters := [["single"], ["block"]]) -> void:
+	var blocks := await _on_table(10.0, ObjectManager.MovementCap.CHARGE, 222, false, false, false, -1, 0.0, false, scenario)
+	var guards := UnitUtils.get_game_unit(blocks[0])
+	var enemy := UnitUtils.get_game_unit(blocks[1])
+	var before := blocks[0].global_transform
+	var charges := CoreActivation.human_charges
+	assert_str(SoloHarness.target_check(_main, guards, enemy, true)).is_empty()
+	var centre: Vector3 = enemy.models[0].node.global_position
+	blocks[1].global_rotation.y += PI / 2.0
+	if scenario == "single":
+		assert_vector(enemy.models[0].node.global_position).is_equal_approx(centre, Vector3.ONE * 0.001)
+	var turned := blocks[1].global_transform
+	_main.solo_begin_targeting(guards, true)
+	assert_str(SoloHarness.target_check(_main, guards, enemy, true)).starts_with("The table has changed.")
+	assert_bool(await SoloHarness.click_target(_main, enemy)).is_true()
+	assert_int(CoreActivation.human_charges).is_equal(charges)
+	_same(blocks[0], before)
+	_same(blocks[1], turned)
+
+
+func test_board_accepts_survivors(scenario: String, test_parameters := [["spell"], ["ground"]]) -> void:
+	var blocks := await _on_table(10.0, ObjectManager.MovementCap.CHARGE, 222, false, false, false, -1, 0.0, false, scenario)
+	var guards := UnitUtils.get_game_unit(blocks[0])
+	var enemy := UnitUtils.get_game_unit(blocks[1])
+	if scenario == "spell":
+		assert_bool(SkirmishTable.next_dice(_main, [6, 1, 6])).is_true()
+		await SoloHarness.cast(_main, guards, {"name": "Lava Bolts", "threshold": 1}, [enemy])
+		assert_int(enemy.get_alive_models().size()).is_equal(9)
+	else:
+		assert_bool(SkirmishTable.next_dice(_main, [1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0])).is_true()
+		assert_bool(await CoreActivation.ground_test(_main, guards)).is_true()
+		assert_int(guards.get_alive_models().size()).is_equal(9)
+	assert_bool(CoreActivation.can_cancel(guards.unit_id)).is_false()
+	var start := blocks[0].global_position
+	var original := blocks[1].global_transform
+	blocks[1].global_position.x += INCH_M
+	assert_str(SoloHarness.target_check(_main, guards, enemy, true)).is_equal("The table has changed. Put the unit back.")
+	blocks[1].global_transform = original
+	var charges := CoreActivation.human_charges
+	assert_str(SoloHarness.target_check(_main, guards, enemy, true)).is_empty()
+	_main.solo_begin_targeting(guards, true)
+	assert_bool(await SoloHarness.click_target(_main, enemy)).is_true()
+	assert_int(CoreActivation.human_charges).is_equal(charges + 1)
+	assert_float(blocks[0].global_position.distance_to(start)).is_greater(INCH_M)
+
+
+func test_glide_tests_the_last_leg_after_a_spell() -> void:
+	var blocks := await _on_table(10.0, ObjectManager.MovementCap.CHARGE, 222, false, false, false, -1, 0.0, true)
+	var tray := blocks[0]
+	var guards := UnitUtils.get_game_unit(tray)
+	var enemy := UnitUtils.get_game_unit(blocks[1])
+	CoreActivation.note_cast(guards)
+	assert_bool(await CoreActivation.ground_test(_main, guards)).is_true()
+	assert_bool(CoreActivation.ground_tested(guards)).is_false()
+	assert_bool(await CoreActivation.human_charge(_main, guards, enemy)).is_true()
+	assert_bool(_logged("Dangerous terrain")).is_true()
+
+
+func _name_enemy(angle: float, short: float, loose := false) -> void:
+	var blocks := await _on_table(10.0, ObjectManager.MovementCap.CHARGE, 222, false, false, false, -1, angle)
+	var tray := blocks[0]
+	var guards := UnitUtils.get_game_unit(tray)
+	var enemy := UnitUtils.get_game_unit(blocks[1])
+	GraphicsSettings.enforce_movement_limit = not loose
+	if short > 0.0:
+		var gap: float = tray.core_pose().anchor.distance_to(blocks[1].core_pose().anchor)
+		await _drag(tray, tray.facing_dir() * (gap - short * INCH_M))
+	var before := tray.global_transform
+	var reason: String = CoreActivation.charge_walk(_main, guards, enemy).reason
+	_same(tray, before)
+	assert_str(reason).is_empty()
+	if not reason.is_empty():
+		return
+	var charges := CoreActivation.human_charges
+	assert_bool(await CoreActivation.human_charge(_main, guards, enemy)).is_true()
+	assert_int(CoreActivation.human_charges).is_equal(charges + 1)
+	assert_object(CoreActivation.last_target).is_same(enemy)
+
+
+func test_fight_walks_to_an_oblique_enemy_from_start() -> void:
+	await _name_enemy(30.0, 0.0)
+
+
+func test_fight_extends_a_half_walk_with_the_limit_off() -> void:
+	await _name_enemy(0.0, 4.0, true)
+
+
+func test_fight_closes_the_last_half_inch() -> void:
+	await _name_enemy(0.0, 0.5)
+
+
+func test_fight_refuses_a_second_turn_and_keeps_the_first() -> void:
+	var blocks := await _on_table(10.0, ObjectManager.MovementCap.CHARGE, 222)
+	var tray := blocks[0]
+	var guards := UnitUtils.get_game_unit(tray)
+	var enemy := UnitUtils.get_game_unit(blocks[1])
+	_pivot(tray, [70.0])
+	var before := tray.global_transform
+	var drops := _placements_for(guards).duplicate(true)
+	assert_str(CoreActivation.charge_walk(_main, guards, enemy).reason).contains("Undo the last move first.")
+	_same(tray, before)
+	assert_array(_placements_for(guards)).is_equal(drops)
 
 
 func test_drop_charge_reaches_the_chosen_front() -> void:
