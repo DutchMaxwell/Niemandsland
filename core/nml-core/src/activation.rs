@@ -7976,6 +7976,10 @@ mod shaken_pivot_tests;
 mod block_turn_tests;
 
 #[cfg(test)]
+#[path = "tests/activation_block_stands.rs"]
+mod block_stands_tests;
+
+#[cfg(test)]
 #[path = "tests/activation_split_takedown.rs"]
 mod split_takedown_tests;
 

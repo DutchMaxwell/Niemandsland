@@ -835,6 +835,16 @@ pub(crate) fn standing_rects(state: &State, u: usize) -> Vec<Obb> {
     moved_bases(state, u).into_iter().map(|(p, he)| Obb { c: [p[0], p[2]], he, yaw, kind: crate::terrain::NONE, slabs: Vec::new() }).collect()
 }
 
+/// Does block `u` at `ends`, within 1" of `v`'s unit (its joined Heroes are part of it), come closer than 1" or closer than
+/// it stands? One that stands that close already may stay, turn or step away (General Movement, as `mv::legal::crowded`).
+fn closer(state: &State, u: usize, v: usize, ends: &[Obb]) -> bool {
+    let unit = state.attached_to[v].unwrap_or(v);
+    let gap_m = |rects: &[Obb]| std::iter::once(unit).chain(state.attached[unit].iter().copied())
+        .map(|w| crate::regiment::rects_gap_m(rects, state, w)).fold(f64::INFINITY, f64::min);
+    let (now, stood) = (gap_m(ends), gap_m(&standing_rects(state, u)));
+    now < KEEP_OFF_IN * IN2M - SNAP_M && (stood >= KEEP_OFF_IN * IN2M - SNAP_M || now < stood - SNAP_M)
+}
+
 /// The block move of regiment unit `u` (named `name`) to the end pose `to`, by `mode` within `band`: the path through
 /// `snap` and `decompose`, every model moved as one rigid frame, no base swept THROUGH another unit's models on a leg
 /// (Charge too; the pivot ignores units and terrain, and `passage` names the models that pass units), and the end clear of
@@ -886,7 +896,7 @@ pub fn check(state: &State, u: usize, name: &str, to: Pose, mode: Mode, band: im
             return Err(if m == u { format!("{name}: a block may never move through another unit ({other})") } else { format!("{name}: {} cannot move through {other}", state.profile(m).name) });
         }
         let gap_in = crate::regiment::rects_gap_m(&ends, state, v) / IN2M;
-        if mode != Mode::Charge && gap_in < KEEP_OFF_IN - SNAP_M / IN2M {
+        if mode != Mode::Charge && gap_in < KEEP_OFF_IN - SNAP_M / IN2M && closer(state, u, v, &ends) {
             return Err(format!("{name}: ends {gap_in:.2}\" from {other} - never within 1\" of another unit unless charging"));
         }
     }
