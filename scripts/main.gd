@@ -1328,8 +1328,7 @@ func _solo_activate_one_ai_body(restart: GameUnit = null) -> GameUnit:
 	if battle_log != null:
 		# #215: the placement gate pulled a planned position back onto the table — say so. A silent
 		# correction reads like a broken game to the player watching the move.
-		for note in solo_controller.board_clamp_notes:
-			battle_log.log_event(BattleLog.Category.GENERAL, str(note), true)
+		CoreActivation.log_move_notes(self)
 	# GF Core Rules v3.6.1 pp. 1–2. A Shaken unit recovers after a full idle activation.
 	# Show an Aircraft's mandatory flight before recovery. The radial updates markers and peers.
 	if bool(report.get("idle_shaken", false)):
@@ -10011,8 +10010,7 @@ func _run_player_intent(unit: GameUnit, verb: int, target: GameUnit, point: Vari
 	_solo_focus_on_unit(unit)
 	_print_rule_notes(report)
 	if battle_log != null:
-		for note in solo_controller.board_clamp_notes:
-			battle_log.log_event(BattleLog.Category.GENERAL, str(note), true)
+		CoreActivation.log_move_notes(self)
 		battle_log.log_event(BattleLog.Category.MOVEMENT, "Auto: %s %s (→ %s)" % [
 			unit.get_name(), AiDecision.action_name(verb), target.get_name() if target != null else "the marked point"], true)
 	var has_move: bool = not solo_controller.last_move_paths.is_empty()
