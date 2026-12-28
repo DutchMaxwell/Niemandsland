@@ -40,6 +40,11 @@ pub(crate) fn all_ignore_difficult(state: &State, u: usize, rules_epoch: u32) ->
     members(state, u, rules_epoch).into_iter().all(|m| crate::sim::ignores_difficult(state, m, rules_epoch))
 }
 
+/// Does it leave one member of unit `u` alone? Then a charge may go through it, as long as nobody whom it holds sets foot in it.
+pub(crate) fn one_ignores_difficult(state: &State, u: usize, rules_epoch: u32) -> bool {
+    members(state, u, rules_epoch).into_iter().any(|m| crate::sim::ignores_difficult(state, m, rules_epoch))
+}
+
 /// The distance of `u`'s charge from `own`, the inches per member a caller hands over: exactly the living `members`, each once; a unit with
 /// one distance may name itself. The error says who is missing or named twice, or who has fallen, is a stranger or has no distance of his own.
 pub fn charge_of_members(state: &State, u: usize, rules_epoch: u32, own: Vec<(usize, f64)>) -> Result<ChargeBand, String> {
