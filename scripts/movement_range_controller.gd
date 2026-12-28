@@ -307,9 +307,16 @@ func _add_band(root: Node3D, props: Dictionary, dist_inches: float, alpha: float
 	ring.material_override = mat
 	ring.position = Vector3(0, RING_Y, 0)
 	root.add_child(ring)
-	var label := Label3D.new()
+	var label := range_label()
 	label.name = "%sLabel" % tag.replace("/", "")
 	label.text = ("%s %d\"" % [tag, int(roundf(dist_inches))]) if absf(dist_inches - roundf(dist_inches)) < 0.05 else ("%s %.1f\"" % [tag, dist_inches])
+	label.position = Vector3(0, RING_Y + 0.02, base_r + float(radii[radii.size() / 4]) if radii.size() >= 4 else outer)
+	root.add_child(label)
+
+
+## Shared world-space text for movement distances and regiment turns.
+static func range_label() -> Label3D:
+	var label := Label3D.new()
 	label.billboard = BaseMaterial3D.BILLBOARD_ENABLED
 	label.no_depth_test = true
 	label.pixel_size = LABEL_PIXEL_SIZE
@@ -317,8 +324,7 @@ func _add_band(root: Node3D, props: Dictionary, dist_inches: float, alpha: float
 	label.modulate = Color.WHITE
 	label.outline_modulate = Color.BLACK
 	label.outline_size = LABEL_OUTLINE
-	label.position = Vector3(0, RING_Y + 0.02, base_r + float(radii[radii.size() / 4]) if radii.size() >= 4 else outer)
-	root.add_child(label)
+	return label
 
 
 ## A shown model left the tree (e.g. table clear): drop its now-orphaned world-anchored indicator.
