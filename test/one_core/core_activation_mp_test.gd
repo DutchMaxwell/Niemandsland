@@ -594,54 +594,121 @@ func test_an_unsolicited_activation_correction_is_ignored() -> void:
 
 ## ---- A Hero who is with a unit at one table only ----
 
-## The Hero stands with `host`, or on their own (null), and with nobody else.
+## A block of two, formed on its own tray.
+func _block(uname: String, x_in: float) -> GameUnit:
+	var u := _plain(1, uname, x_in)
+	u.unit_properties.merge({"game_system": "aofr", "faction_folder": "vampiric_undead", "regiment_mode": true,
+		"base_width_mm": 25, "base_depth_mm": 25}, true)
+	_main.opr_army_manager.form_regiment(u)
+	return u
+
+
+## The Hero stands with `host`, on its tray when it has one, or on their own (null) beside the others.
 func _hero_with(hero: GameUnit, host: GameUnit) -> void:
 	for u: GameUnit in _main.opr_army_manager.get_all_game_units():
 		u.unit_properties["attached_heroes"] = []
 	hero.unit_properties["attached_to"] = null
 	if host != null:
 		EquipmentDistributor.attach_hero_to_unit(hero, host)
+	for reg: Regiment in _main.opr_army_manager.regiments.values():
+		reg.tray.reform_from_unit(reg.game_unit)
+	for i in hero.models.size() if host == null else 0:
+		var node: Node3D = (hero.models[i] as ModelInstance).node
+		node.global_position = Vector3(4.0 * IN2M, node.global_position.y, (6.0 + i * 1.2) * IN2M)
 
 
-## `actor` has acted at the table where the Hero is with `right`, and its check comes to the table where the Hero is with
-## `wrong`: that one reports it, the first sends what differs, and this one takes it over. Returns the frames of the repair.
-func _told_whom_the_hero_is_with(actor: GameUnit, hero: GameUnit, right: GameUnit, wrong: GameUnit) -> Array:
-	_hero_with(hero, right)
+## Only one of the two names the other: the Hero the squad, or the squad the Hero.
+func _one_sided(hero: GameUnit, squad: GameUnit, by_the_hero: bool) -> void:
+	_hero_with(hero, null)
+	if by_the_hero:
+		hero.unit_properties["attached_to"] = squad
+	else:
+		squad.unit_properties["attached_heroes"] = [hero]
+
+
+## `actor` has acted at the table that stands as `right`, and its check comes to the table that stands as `wrong`: that one
+## reports it, the first sends what differs, and this one takes it over. Returns the frames of the repair.
+func _repaired(actor: GameUnit, right: Callable, wrong: Callable) -> Array:
+	right.call()
 	var check := _check_of(CoreActivation.touched_units(_main, actor))
-	_hero_with(hero, wrong)
+	wrong.call()
 	_receive(check)
 	var notes := _frames("activation_mismatch")
 	assert_int(notes.size()).override_failure_message("nobody saw it: %s" % [_names()]).is_equal(1)
 	if notes.is_empty():
 		return []
-	_hero_with(hero, right)
+	right.call()
 	CoreActivation._announced[actor.unit_id] = 1
 	_net.wire.clear()
 	RoundHarness.network_command(_main, "activation_mismatch", notes[0]["p"], SENDER_PEER)
 	var sent := _quiet_wire().duplicate(true)
-	_hero_with(hero, wrong)
+	wrong.call()
 	_net.wire.clear()
 	var ok := CoreActivation.checks_ok
 	for f: Dictionary in sent:
 		if str(f["t"]) != "rpc":
 			RoundHarness.network_command(_main, f["t"], f["p"], SENDER_PEER)
+		elif str(f["p"]["m"]) != "sync_log_event":
+			_net.callv(f["p"]["m"], f["p"]["a"])
 	assert_int(CoreActivation.checks_ok).override_failure_message("the check after the repair: %s" % [_names()]).is_equal(ok + 1)
 	return sent
 
 
 ## With the unit at one table and on their own at the other, or with another unit there: the table that ran the activation
-## wins, whether the unit acted or the Hero, once, with the line of every repair.
-func test_a_hero_with_a_unit_at_one_table_only_is_put_right(right: String, wrong: String, acts: String, test_parameters := [
-		["Rifles", "", "Rifles"], ["", "Rifles", "Rifles"], ["", "Rifles", "Captain"], ["Rifles", "Pikes", "Rifles"],
-		["Pikes", "Rifles", "Rifles"]]) -> void:
+## wins, whether the unit acted or the Hero, once, with the line of every repair. A block takes the Hero on its tray, or lets
+## them go from it.
+func test_a_hero_with_a_unit_at_one_table_only_is_put_right(blocks: bool, right: String, wrong: String, acts: String, test_parameters := [
+		[false, "Rifles", "", "Rifles"], [false, "", "Rifles", "Rifles"], [false, "", "Rifles", "Captain"],
+		[false, "Rifles", "Pikes", "Rifles"], [false, "Pikes", "Rifles", "Rifles"], [true, "Rifles", "", "Rifles"],
+		[true, "", "Rifles", "Rifles"], [true, "", "Rifles", "Captain"], [true, "Rifles", "Pikes", "Rifles"],
+		[true, "Pikes", "Rifles", "Rifles"]]) -> void:
 	_room()
-	var by_name := {"": null, "Rifles": _plain(1, "Rifles", 0.0), "Pikes": _plain(1, "Pikes", 9.0), "Captain": _plain(1, "Captain", 4.0)}
+	add_child(_net)
+	var by_name := {"": null, "Captain": _plain(1, "Captain", 4.0)}
+	for called: String in ["Rifles", "Pikes"]:
+		var x_in := 0.0 if called == "Rifles" else 9.0
+		by_name[called] = _block(called, x_in) if blocks else _plain(1, called, x_in)
 	var hero: GameUnit = by_name["Captain"]
-	var sent := _told_whom_the_hero_is_with(by_name[acts], hero, by_name[right], by_name[wrong])
+	var sent := _repaired(by_name[acts], _hero_with.bind(hero, by_name[right]), _hero_with.bind(hero, by_name[wrong]))
 	assert_object(hero.get_attached_to()).is_same(by_name[right])
 	for called: String in ["Rifles", "Pikes"]:
 		assert_array((by_name[called] as GameUnit).get_attached_heroes()).is_equal([hero] if called == right else [])
+	var tray: Node = _main.object_manager if right.is_empty() or not blocks else _main.opr_army_manager.regiments[by_name[right].unit_id].tray
+	if blocks:
+		for m: ModelInstance in hero.models:
+			assert_object(m.node.get_parent()).override_failure_message("the Captain moves with the wrong block").is_same(tray)
 	assert_int(sent.filter(func(f: Dictionary) -> bool: return str(f["p"].get("m", "")) == "sync_log_event").size()).is_equal(1)
+
+
+## The Hero names the squad and the squad does not name them, or the other way round: both say afterwards what the winner says.
+func test_a_join_that_only_one_of_the_two_names_is_put_right(joined: bool, by_the_hero: bool, acts: String, test_parameters := [
+		[true, true, "Rifles"], [true, false, "Rifles"], [false, true, "Captain"], [false, false, "Rifles"]]) -> void:
+	_room()
+	add_child(_net)
+	var squad := _plain(1, "Rifles", 0.0)
+	var hero := _plain(1, "Captain", 4.0)
+	_repaired(squad if acts == "Rifles" else hero, _hero_with.bind(hero, squad if joined else null), _one_sided.bind(hero, squad, by_the_hero))
+	assert_object(hero.get_attached_to()).is_same(squad if joined else null)
+	assert_array(squad.get_attached_heroes()).is_equal([hero] if joined else [])
+
+
+## What a repair may change ends with it: with the second check, whether it agrees or not, or with the round after.
+func test_a_late_correction_after_the_repair_changes_nothing(ended_by: String, test_parameters := [["match"], ["difference"], ["round"]]) -> void:
+	_room()
+	var squad := _plain(1, "Rifles", 0.0)
+	var hero := _plain(1, "Captain", 4.0)
+	_ask_for_a_correction(squad)
+	if ended_by == "round":
+		_main.opr_army_manager.advance_round()
+		_main.opr_army_manager.advance_round()
+	else:
+		var second := _check_of([squad], 1, 1)
+		squad.is_shaken = ended_by == "difference"
+		_receive(second)
+	RoundHarness.network_command(_main, "correct_unit_joins", {"unit": squad.unit_id, "joins": {"heroes": [hero.unit_id]}, "round": 1}, SENDER_PEER)
+	_fix(squad, SENDER_PEER)
+	assert_array(squad.get_attached_heroes()).override_failure_message("joined after the repair was over").is_empty()
+	assert_bool(squad.is_activated).override_failure_message("activated after the repair was over").is_false()
 
 
 ## A Hero who has fallen, or whom both tables see in the same place, is no difference.
