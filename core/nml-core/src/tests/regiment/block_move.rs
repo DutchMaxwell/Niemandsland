@@ -339,3 +339,74 @@ fn a_hero_beside_the_block_counts_with_his_printed_base() {
     let inside = crate::regiment_terrain::block_terrain(&st, 0, "a", seams, &board(), &mv).map(|_| ());
     assert!(inside.is_ok(), "0.1\" inside the table: {inside:?}");
 }
+
+/// Two ranks on each side. The objective requires a straight Rush, the enemy may face either way.
+pub(super) fn menu_table(z: f64, yaw: f64, special: &[&str]) -> (State, crate::unit::UnitStatic) {
+    use crate::state::{Objective, Weapon};
+    let mut st = table("aofr", 10);
+    st.command_epoch = crate::acts::PENDING_EPOCH_AOFR_QUICK_SHOT_RUSH;
+    super::charge_reach::put(&mut st, 2, 10, 5, [0., z], yaw);
+    st.alive = vec![10, 0, 10, 0];
+    for i in [1, 3] {
+        st.positions[i].clear();
+    }
+    st.wounds = vec![vec![1; 10], vec![], vec![1; 10], vec![]];
+    st.radii = std::rc::Rc::new(vec![vec![BASE / 2.; 10], vec![], vec![BASE / 2.; 10], vec![]]);
+    st.objectives.push(Objective { pos: [0., 0., 4. * IN2M], owner: -1 });
+    let mut list = st.profiles.list.clone();
+    let p = &mut list[0];
+    p.model_count = 10;
+    p.wounds_max = vec![1; 10];
+    p.special_rules = special.iter().map(|r| r.to_string()).collect();
+    p.weapons = [("Bow", 24.), ("Sword", 0.)].map(|(name, range)| Weapon {
+        name: name.into(), range, attacks: 1, count: 10, ap: 0, rules: vec![],
+    }).to_vec();
+    p.move_bands.advance = 6.;
+    p.move_bands.rush = 12.;
+    let mut reg = crate::rules::Registries::new(&format!("{}/../..", env!("CARGO_MANIFEST_DIR")));
+    let us = crate::unit::UnitStatic::build_for(&mut reg, p, st.command_epoch);
+    st.profiles = std::rc::Rc::new(Profiles { list, index: Default::default() });
+    (st, us)
+}
+
+#[test]
+fn menu_block_shooting_requires_the_front_and_immobile_never_walks() {
+    for z in [9., -9.] {
+        let (st, us) = menu_table(z, 180., &["Immobile"]);
+        let rows = crate::menu::candidates(&st, &board(), &[us], 0);
+        assert!(!rows.is_empty() && rows.iter().all(|c| c.kind == crate::sim::HOLD));
+        assert_eq!(rows.iter().any(|c| c.shoot.as_deref() == Some("b")), z > 0.);
+    }
+}
+
+#[test]
+fn menu_block_walks_pass_the_door_and_a_sideways_rush_requires_quick_shot() {
+    use crate::regiment_move::trace::preview;
+    let t = board();
+    for quick in [false, true] {
+        let (st, mut us) = menu_table(-9., 0., &[]);
+        us.quick_shot_active = quick;
+        let seams = crate::io::Seams { rules_epoch: st.command_epoch, ..Default::default() };
+        let path = |mode, rolled, to| preview(&st, 0, std::slice::from_ref(&us), &t, [36. * IN2M, 24. * IN2M], mode, rolled, &[to], None, seams).unwrap();
+        let side = |x| path(Mode::Rush, 0., Pose { centre: [x * IN2M, 0., 0.], facing_rad: 0. });
+        assert_eq!(side(6.).reason.is_none(), quick);
+        assert!(side(6.1).reason.is_some());
+        let rows = crate::menu::candidates(&st, &t, std::slice::from_ref(&us), 0);
+        let mut seen = [false; 2];
+        for row in rows {
+            let (mode, band, index) = match row.kind {
+                crate::sim::ADVANCE => (Mode::Advance, 6., 0),
+                crate::sim::RUSH => (Mode::Rush, 12., 1),
+                _ => continue,
+            };
+            let dest = row.dest.unwrap();
+            let land = moved(&st, st.command_epoch, [dest[0] / IN2M, dest[2] / IN2M], band);
+            let pose = pose_of(&land.end.iter().map(|p| p.map(f64::from)).collect::<Vec<_>>());
+            assert_in_slots(&st, &land, pose, "computer walk");
+            let reply = path(mode, band, pose);
+            assert_eq!(reply.reason, None, "{dest:?}");
+            seen[index] |= reply.spent_in > 0.;
+        }
+        assert_eq!(seen, [true; 2]);
+    }
+}

@@ -4654,21 +4654,26 @@ pub(crate) fn teleport_beat(
         None => (None, None),
     };
     if !rule_on(seams.rules_epoch, EPOCH_8_PLANNER_MENU) { return false; }
-    let Some(at) = standing_member(next, si, seams) else { return false; };
-    let Some(spec) = statics[next.roster.profile[at]].teleport.as_ref() else { return false; };
-    if spec.name == "Teleport" && rule_on(seams.rules_epoch, EPOCH_66_DISTANCE_TRUTH)
-        && action.kind == HOLD { return false; }
-    let rush_cap = rule_on(seams.rules_epoch, EPOCH_66_DISTANCE_TRUTH) && action.kind == RUSH;
-    let cap_in = crate::unit::teleport_cap_in(&spec.name, rush_cap);
+    let (own, each) = (crate::start_rolls::each_for_himself(next, si, seams.rules_epoch), crate::start_rolls::asks_each(next, si, seams.rules_epoch));
+    let bearers = crate::placement::bearers(statics, next, si, action.kind, seams);
+    // Named before the placement uses up a lent rule: after it nobody has it any more.
+    let who: Vec<(usize, &str, &str)> = bearers.iter().filter_map(|b| {
+        let s = &statics[next.roster.profile[b.0]];
+        Some((b.0, s.name.as_str(), s.teleport.as_ref()?.name.as_str()))
+    }).collect();
+    let Some(&(at, name, rule)) = who.first() else { return false; };
+    let from = geom::centre(&next.positions[at]);
+    let cap_in = bearers.iter().map(|b| b.1).fold(f64::INFINITY, f64::min);
     // A recorded centroid has no live mask. Only new proposals bring the original
     // table geometry, so later placements and replay never change their clearance.
     if let (Some([x, z]), Some(tray)) = (action.teleport, tray.as_deref_mut()) {
         if let Some((origin, table)) = tray.feed().and_then(|f| f.teleport_space.as_deref()) {
             let p = [x as f32, z as f32];
-            if !teleport_candidate_in_range(cap_in, *origin, [p[0], 0.0, p[1]]) || !table.allows(p) {
+            let origin = if own { from } else { *origin }; // each bearer is measured from where he stands himself
+            if !teleport_candidate_in_range(cap_in, origin, [p[0], 0.0, p[1]]) || !table.allows(p) {
                 tray.say(|| LogLine {
                     rule: "teleport", category: Category::General, side: next.player[si], detail: None,
-                    text: format!("{}: {} keeps its position - the landing is blocked or out of range", statics[next.roster.profile[at]].name, spec.name),
+                    text: format!("{name}: {rule} keeps its position - the landing is blocked or out of range"),
                 });
                 return false;
             }
@@ -4679,56 +4684,47 @@ pub(crate) fn teleport_beat(
     let to = match action.teleport {
         Some(to) => Some(to),
         None if action.kind == REPOSITION => teleport_probe(
-            next, (si, at), cap_in,
-            match cover { Cover::Board(t) if t.is_valid() => Some(t), _ => None }, seams.hero_attach, None),
+            next, (si, &bearers), cap_in,
+            match cover { Cover::Board(t) if t.is_valid() => Some(t), _ => None }, seams, None),
         None => None,
     };
     let Some(to) = to else { return false; };
-    let from = geom::centre(&next.positions[at]);
     let (dx, dz) = (to[0] as f32 - from[0], to[1] as f32 - from[2]);
-    let chain = teleport_chain(next, si, seams.hero_attach);
+    let chain = crate::placement::moved_with(next, si, &bearers, seams.hero_attach, seams.rules_epoch);
     // L-RF1 F7: a placement never ends on a building (the rule text is silent on terrain; lead call: refuse)
-    if let Cover::Board(t) = cover {
-        if lands_in_house(t, next, &chain, [dx, dz]) {
-            let line = format!("{}: {} keeps its position - a building is impassable", statics[next.roster.profile[at]].name, spec.name);
-            if let Some(shot) = shot.as_deref_mut() {
-                shot.log.push(line.clone());
-            }
-            if let Some(tray) = tray.as_deref_mut() {
-                let side = next.player[si];
-                tray.say(|| LogLine { rule: "teleport", category: Category::General, side, detail: None, text: line });
-            }
-            return false;
+    let board = match cover { Cover::Board(t) => Some(t), _ => None };
+    let barred = if board.is_some_and(|t| lands_in_house(t, next, &chain, [dx, dz])) { Some("a building is impassable") }
+        else { crate::placement::barred(next, si, &chain, [dx, dz], board, seams.rules_epoch) };
+    if let Some(why) = barred {
+        let line = format!("{name}: {rule} keeps its position - {why}");
+        if let Some(shot) = shot.as_deref_mut() {
+            shot.log.push(line.clone());
         }
+        if let Some(tray) = tray.as_deref_mut() {
+            let side = next.player[si];
+            tray.say(|| LogLine { rule: "teleport", category: Category::General, side, detail: None, text: line });
+        }
+        return false;
     }
     for u in chain {
-        for p in next.positions[u].iter_mut() {
-            *p = [p[0] + dx as f64, p[1], p[2] + dz as f64];
-        }
+        crate::placement::shift(next, u, [dx, dz]);
         if let Some(tray) = tray.as_deref_mut() {
             let moved_to = next.positions[u].clone();
             tray.land(|| Landing { unit: u, models: Vec::new(), loss_line: false, moved_to, pose: None });
         }
     }
-    next.teleport_used[si] = true;
-    next.beat_teleported = Some(si);
-    lent::spend(statics, next, si, Part::Place, false);
-    if let Some(shot) = shot {
-        shot.log.push(format!(
-            "{}: {} repositions within {:.0}\" — landing centroid ({:.2}, {:.2}) m",
-            spec.name, statics[next.roster.profile[at]].name, cap_in, to[0], to[1]));
-    }
-    if let Some(tray) = tray {
-        let name = statics[next.roster.profile[at]].name.clone();
-        let rule = spec.name.clone();
-        let side = next.player[si];
-        tray.say(|| LogLine {
-            rule: "teleport",
-            category: Category::General,
-            side,
-            detail: None,
-            text: format!("{name}: {rule} repositions within {cap_in:.0}\" — landing centroid ({:.2}, {:.2}) m", to[0], to[1]),
-        });
+    for (u, name, rule) in who {
+        let marked = if each { u } else { si }; // a unit placed as a whole keeps its mark on itself, also where the Hero alone is left
+        next.teleport_used[marked] = true;
+        next.beat_teleported.push(marked);
+        lent::spend(statics, next, marked, Part::Place, false);
+        let at = if u == at { to } else { let c = geom::centre(&next.positions[u]); [f64::from(c[0]), f64::from(c[2])] };
+        let lands = format!("repositions within {cap_in:.0}\" — landing centroid ({:.2}, {:.2}) m", at[0], at[1]);
+        if let Some(shot) = shot.as_deref_mut() { shot.log.push(format!("{rule}: {name} {lands}")); }
+        if let Some(tray) = tray.as_deref_mut() {
+            let side = next.player[si];
+            tray.say(|| LogLine { rule: "teleport", category: Category::General, side, detail: None, text: format!("{name}: {rule} {lands}") });
+        }
     }
     true
 }
@@ -4784,13 +4780,14 @@ impl TeleportClearance {
 }
 
 /// The bounded probe set (design §3): objective clamp, away-from-threat,
-/// first cover bearing, self-carried EV heuristic; best landing past margin. `at` = the member of `si` it measures from.
+/// first cover bearing, self-carried EV heuristic; best landing past margin. It measures from the first of the `bearers`.
 pub(crate) fn teleport_probe(
-    next: &State, (si, at): (usize, usize), cap_in: f64, terrain: Option<&Terrain>, hero_attach: bool,
+    next: &State, (si, bearers): (usize, &[(usize, f64)]), cap_in: f64, terrain: Option<&Terrain>, seams: Seams,
     table: Option<&TeleportClearance>,
 ) -> Option<[f64; 2]> {
+    let at = bearers.first()?.0;
     let from = geom::centre(&next.positions[at]);
-    let chain = teleport_chain(next, si, hero_attach); // L-RF1 F7: the models the beat moves
+    let chain = crate::placement::moved_with(next, si, bearers, seams.hero_attach, seams.rules_epoch); // L-RF1 F7: the models the beat moves
     let cap_m = cap_in * IN2M;
     let side = next.player[si];
     let foe = if side == 1 { 2 } else { 1 };
@@ -4829,17 +4826,11 @@ pub(crate) fn teleport_probe(
         .filter(|&p| teleport_candidate_in_range(cap_in, from, p))
         .filter(|&p| table.is_none_or(|t| t.allows([p[0], p[2]])))
         .filter(|&p| !terrain.is_some_and(|t| lands_in_house(t, next, &chain, [p[0] - from[0], p[2] - from[2]])))
+        .filter(|&p| crate::placement::barred(next, si, &chain, [p[0] - from[0], p[2] - from[2]], terrain, seams.rules_epoch).is_none())
         .map(|p| (ev_at(p), p))
         .max_by(|a, b| a.0.partial_cmp(&b.0).unwrap_or(std::cmp::Ordering::Equal))
         .filter(|(v, _)| *v > stay + TELEPORT_EV_MARGIN)
         .map(|(_, p)| [p[0] as f64, p[2] as f64])
-}
-
-/// The models a Teleport moves: the unit, plus its joined heroes when `hero_attach` (`_moving_models`).
-fn teleport_chain(next: &State, si: usize, hero_attach: bool) -> Vec<usize> {
-    let mut chain = vec![si];
-    if hero_attach { chain.extend(next.attached[si].iter().copied()); }
-    chain
 }
 
 /// L-RF1 F7: would any model of `chain`, shifted by `d` (world XZ metres), stand over a solid tier cell (an intact house)
@@ -13376,6 +13367,7 @@ fn best_spell_target(
     statics: &[UnitStatic],
     state: &State,
     si: usize,
+    caster: usize,
     entry: &Spell,
     los: &[bool],
     origins: &[(usize, i64)],
@@ -13388,7 +13380,7 @@ fn best_spell_target(
     let mut best: Option<(usize, usize)> = None;
     let mut best_ev = -1.0f64;
     let mut best_d = f64::INFINITY;
-    let sources: Vec<_> = origins.iter().map(|&(u, _)| (u, spell_origin(state, si, u, rules_epoch))).collect();
+    let sources: Vec<_> = origins.iter().map(|&(u, _)| (u, spell_origin(state, caster, u, rules_epoch))).collect();
     for ti in 0..state.units() {
         if state.player[ti] == player || state.alive[ti] <= 0 {
             continue;
@@ -13404,7 +13396,9 @@ fn best_spell_target(
         for &(ou, ref source) in &sources {
             let seen = if !sight_required {
                 true
-            } else if matches!(source, Cow::Owned(_)) {
+            } else if matches!(source, Cow::Owned(_))
+                || (ou == caster && state.attached_to.get(ou).copied().flatten().is_some()
+                    && rule_on(rules_epoch, crate::acts::PENDING_EPOCH_CASTER_GROUP)) {
                 rule_sight(source, board, ou, ti, seams)
             } else if ou == si {
                 state.sees_idx(si, ti) && los[ti]
@@ -13444,6 +13438,7 @@ fn pick_cast(
     statics: &[UnitStatic],
     state: &State,
     si: usize,
+    caster: usize,
     spells: &[Spell],
     tokens: i64,
     d3: i64,
@@ -13459,7 +13454,7 @@ fn pick_cast(
             continue;
         }
         if entry.effect_kind == "buff" {
-            return Some((idx, si, origins[0].0)); // a buff takes the caster itself
+            return Some((idx, si, caster)); // a buff takes the caster itself
         }
         if entry.effect_kind == "utility" {
             // EPOCH_52_UTILITY_SPELLS: the MAPPED utility archetypes are
@@ -13472,9 +13467,9 @@ fn pick_cast(
                 continue;
             }
             if a.friendly() {
-                return Some((idx, si, origins[0].0)); // a friendly utility takes the caster's unit
+                return Some((idx, si, caster)); // a friendly utility takes the caster's unit
             }
-            if let Some((ti, ou)) = best_spell_target(statics, state, si, entry, los, origins, (seams, board)) {
+            if let Some((ti, ou)) = best_spell_target(statics, state, si, caster, entry, los, origins, (seams, board)) {
                 return Some((idx, ti, ou)); // EV 0 -> the nearest enemy, like a debuff
             }
             continue;
@@ -13482,7 +13477,7 @@ fn pick_cast(
         if entry.effect_kind != "damage" && entry.effect_kind != "debuff" {
             continue; // an effect kind the sim has no arithmetic for
         }
-        if let Some((ti, ou)) = best_spell_target(statics, state, si, entry, los, origins, (seams, board)) {
+        if let Some((ti, ou)) = best_spell_target(statics, state, si, caster, entry, los, origins, (seams, board)) {
             return Some((idx, ti, ou));
         }
     }
@@ -13934,8 +13929,9 @@ pub(crate) fn cast_phase_on(
     // Spell Conduit (design #824 §4 PR 2) — the origin walk, built ONCE
     // per cast phase (`cast_origins`, the twin of PR 1's walk); empty
     // below the frozen gate, so the set is the caster alone.
-    let mut origins: Vec<(usize, i64)> = vec![(si, 0)];
-    origins.extend(cast_origins(statics, state, si, seams));
+    let origin_caster = if rule_on(seams.rules_epoch, crate::acts::PENDING_EPOCH_CASTER_GROUP) { ci } else { si };
+    let mut origins: Vec<(usize, i64)> = vec![(origin_caster, 0)];
+    origins.extend(cast_origins(statics, state, origin_caster, seams));
     let mut cost: Option<i64> = None;
     // Wave 6 (port-caster-boost, port-caster-interference) — (boost, own
     // draw, helper draw, interference, post-boost target, final roll
@@ -13947,7 +13943,7 @@ pub(crate) fn cast_phase_on(
     for d3 in 1..=3i64 {
         mark_near_terrain(statics, state, cover, seams); // the losses of what came before this cast
         let Some((idx, ti, ou)) =
-            pick_cast(statics, state, si, &spells, tokens, d3, caster_x, los, &origins, (seams, board_of(cover)))
+            pick_cast(statics, state, si, origin_caster, &spells, tokens, d3, caster_x, los, &origins, (seams, board_of(cover)))
         else { continue; };
         // The +1 rides the origin (design #824 §3): the conduit's
         // casting_mod folds in only when THIS cast is made through it.
@@ -14009,10 +14005,10 @@ pub(crate) fn cast_phase_on(
                 "cost": spells[idx].threshold, "target": state.roster.keys[ti],
                 "p_success": p_success, "boost": boost, "interference": plan.3,
             });
-            if ou != si {
+            if ou != origin_caster {
                 ev["origin"] = serde_json::json!({
                     "unit": state.roster.keys[ou],
-                    "position": geom::centre(&spell_origin(state, si, ou, seams.rules_epoch).positions[ou]),
+                    "position": geom::centre(&spell_origin(state, origin_caster, ou, seams.rules_epoch).positions[ou]),
                 });
             }
             state.cast_events.push(Rc::new(ev));
@@ -15039,6 +15035,14 @@ fn speed_charge_in(statics: &[UnitStatic], state: &State, board: Option<&Terrain
     crate::model_allowance::members(state, e, rules_epoch).into_iter().map(of).max_by(|a, b| (a.1 - a.0).total_cmp(&(b.1 - b.0))).unwrap_or(of(e))
 }
 
+/// Inventory T06: how far enemy `e` goes before it shoots. From `PENDING_EPOCH_CHARGE_COUNT` with the inches its own ground gives it, in one
+/// piece as far as the slowest member may.
+fn reply_advance_in(statics: &[UnitStatic], state: &State, board: Option<&Terrain>, e: usize) -> f64 {
+    let epoch = statics.get(state.roster.profile[e]).map_or(0, |s| s.rules_epoch);
+    if !rule_on(epoch, crate::acts::PENDING_EPOCH_CHARGE_COUNT) { return live_bands_of(statics, state, e).0; }
+    crate::model_allowance::members(state, e, epoch).into_iter().map(|m| landing_in(statics, state, board, m, (ADVANCE, None), epoch)).fold(f64::INFINITY, f64::min)
+}
+
 /// E[max(0, w - X)] for X ~ Poisson(lambda): the wounds a unit of `w` keeps standing against an
 /// expected `lambda` unsaved wounds, as a probability tail instead of `max(0, w - lambda)`.
 fn expected_remaining(w: f64, lambda: f64) -> f64 {
@@ -15066,7 +15070,7 @@ pub fn reply_threat_with(statics: &[UnitStatic], state: &State, player: i64, v2:
 #[derive(Clone, Copy, Debug, Default)]
 pub struct ReplyOpts<'a> {
     pub v2: bool,
-    /// The ground the enemies stand on, for a joined unit whose members move by their own rules (`gate::own_charge_in`).
+    /// The ground the enemies stand on, for the inches it gives them (`gate::own_charge_in`, `reply_advance_in`).
     pub board: Option<&'a Terrain>,
     /// Inventory C01: the enemy's volley distance is the base-edge gap (`range_gap_in`).
     pub range_edge: bool,
@@ -15193,7 +15197,7 @@ fn reply_threat_core_with(
             } else {
                 (d, REPLY_CHARGE_IN)
             };
-            let adv_in = if o.by_speed { live_bands_of(statics, state, e).0 } else { REPLY_ADVANCE_IN };
+            let adv_in = if o.by_speed { reply_advance_in(statics, state, o.board, e) } else { REPLY_ADVANCE_IN };
             let chargeable = !(o.by_speed && state.aircraft[m]);
             if v2 && movable && chargeable && charge_gap <= charge_reach {
                 ev = ev.max(melee_threat_at_epoch(statics, state, e, m, rules_epoch));
@@ -16036,8 +16040,13 @@ pub fn live_bands_of(statics: &[UnitStatic], state: &State, i: usize) -> (f64, f
 /// The inches one member of a joined unit has for a charge at `ti`, as the charge itself counts them (`band_parts`: mark on the target, Versatile
 /// Reach, Speed Feat, Grounded Speed on `board`). Only the inches a Bounding unit rolls are not known before the charge.
 pub(crate) fn landing_charge_in(statics: &[UnitStatic], state: &State, board: Option<&Terrain>, u: usize, ti: usize, rules_epoch: u32) -> f64 {
+    landing_in(statics, state, board, u, (CHARGE, Some(ti)), rules_epoch)
+}
+
+/// The same for any move `(kind, charged unit)`.
+fn landing_in(statics: &[UnitStatic], state: &State, board: Option<&Terrain>, u: usize, (kind, ci): (i64, Option<usize>), rules_epoch: u32) -> f64 {
     let seams = Seams { rules_epoch, hero_attach: true, movement: true, ..Seams::default() };
-    let inches = band_parts(statics, state, state, u, CHARGE, Some(ti), 0.0, board.map_or(Cover::Recorded(None), Cover::Board), seams, false).total();
+    let inches = band_parts(statics, state, state, u, kind, ci, 0.0, board.map_or(Cover::Recorded(None), Cover::Board), seams, false).total();
     if terrain_debuff_folds(statics, state, u).0 { inches.min(crate::gate::DIFFICULT_MOVE_CAP_IN) } else { inches }
 }
 
@@ -17364,9 +17373,10 @@ fn resolve_with(
     let mut sc = Scratch::default();
     // #816 PR 2 — the activation-start latch clear (main.gd:17456's erase).
     next.teleport_used[si] = false;
+    if crate::start_rolls::each_for_himself(&next, si, seams.rules_epoch) { for h in next.attached[si].clone() { next.teleport_used[h] = false; } }
     next.cast_buffs.clear(); // CAST-O7: a board that already ran an activation carries no ledger into this one
     next.beat_buffs.clear(); // pre-attack beat ledger is per activation, same lifecycle as cast_buffs
-    next.beat_teleported = None;
+    next.beat_teleported.clear();
     lent::end_offers(&mut next, si);
     next.casualty_f32 = crate::casualty::casualty_f32_at(seams.rules_epoch);
     sc.rules_epoch = seams.rules_epoch; // wave-3 mark consumers read it off Scratch
@@ -17927,7 +17937,34 @@ fn resolve_with(
     }
     // E1 (`EPOCH_76_MOVE_FIXES`): the move that ran spends the Great Musician +1" (the band above already rode it).
     // Below 76 the row stays and rides every later move, the frozen replay reading.
-    // A Hold that stepped its rolled inches spends no move row.
+    // The computer's own move is judged as a player's: every model inside the roll of its own member makes it a Hold with that step.
+    // A planned way holds each model's arc; a move without one is measured by the drop's judge, as a player's is.
+    let own_move = moved && dice.as_ref().is_none_or(|d| d.0.placed().is_none());
+    let bare = Terrain::default();
+    let ground = || match cover { Cover::Board(t) if t.is_valid() => t, _ => &bare };
+    let judged = || {
+        let heroes = if seams.hero_attach { &next.attached[si][..] } else { &[] };
+        let placed = std::iter::once(si).chain(heroes.iter().copied()).flat_map(|u| next.positions[u].iter().copied()).collect();
+        let drop = crate::activation::Drop { mode: kind, placed, ..Default::default() };
+        crate::activation::rolled_hold::walked_each(state, si, &drop, seams, ground())
+    };
+    let walked = (own_move && crate::activation::rolled_hold::anybody(state, si, kind, &start_in, seams.rules_epoch)).then(|| match landing.as_ref() {
+        // one roll for the whole unit (or a landing without trails): the planned way's furthest arc answers it
+        Some(l) if l.trails.is_empty() || !crate::start_rolls::asks_each(state, si, seams.rules_epoch) => Some(vec![(si, l.arc_in)]),
+        Some(l) => Some(crate::mv::step::arcs_by_mover(l, ground(), |u| crate::regiment_move::passage::flies(state, u), seams.rules_epoch)),
+        None => judged(),
+    }).flatten().filter(|walked: &Vec<(usize, f64)>| crate::activation::rolled_hold::all_inside(state, si, kind, walked, &start_in, seams.rules_epoch));
+    let kind = if let Some(walked) = walked {
+        if let Some((tray, _)) = dice.as_mut() {
+            let (who, far) = walked.iter().copied().fold((si, 0.0), |a, b| if b.1 > a.1 { b } else { a });
+            let us = &statics[state.roster.profile[who]];
+            let line = format!("{}: {} moves {far:.1}\" and still holds", crate::start_rolls::rule_of(us), us.name);
+            say_rule(tray, "bounding", next.player[si], || line);
+        }
+        HOLD
+    } else {
+        kind
+    };
     if moved && !(kind == HOLD && rule_on(seams.rules_epoch, crate::acts::PENDING_EPOCH_BOUNDING_ON_HOLD)) && rule_on(seams.rules_epoch, EPOCH_76_MOVE_FIXES) {
         let at = standing_member(&next, si, seams).unwrap_or(si); // the member whose rows the band above read
         spend_move_rows(statics, &mut next, at, kind, seams.rules_epoch, dice.as_mut().map(|(t, _)| &mut **t));
@@ -19209,6 +19246,9 @@ fn resolve_with(
                     }
                 }
                 if seams.movement && !seams.plain_only {
+                    // the log names how far this charge might go; below the epoch always the printed twelve
+                    let far_in = by_hand.as_ref().map(|c| c.band.far_in).or(charge_arcs.as_ref().map(|a| a.1.far_in))
+                        .filter(|_| rule_on(seams.rules_epoch, crate::acts::PENDING_EPOCH_CHARGE_COUNT)).unwrap_or(12.0);
                     if !rule_on(seams.rules_epoch, EPOCH_77_CHARGE_CAP) || (charge_arcs.is_none() && by_hand.is_none()) {
                         said_snap.0 = (crate::mv::step::MoveRules { rules_epoch: seams.rules_epoch })
                             .snap_charge_state(&mut next, si, ti, charge_remaining_in, seams.hero_attach).unwrap_or(0.0);
@@ -19216,7 +19256,7 @@ fn resolve_with(
                     if let (true, Some((tray, _))) = (said_snap.0 > 0.05, dice.as_mut()) {
                         say_melee(tray, next.player[si], format!("{sname} charges into base contact (+{:.1}\") — {CITE}", said_snap.0));
                         if said_snap.1 > 0 {
-                            say_melee(tray, next.player[si], format!("{sname}: {} model{} stay at their band (Charge: up to 12\"; Unit Coherency as close as possible)",
+                            say_melee(tray, next.player[si], format!("{sname}: {} model{} stay at their band (Charge: up to {far_in:.0}\"; Unit Coherency as close as possible)",
                                 said_snap.1, if said_snap.1 == 1 { "" } else { "s" }));
                         }
                     }
@@ -19226,7 +19266,7 @@ fn resolve_with(
                         let n = closed_left.unwrap_or_else(|| mr.charge_close_in_state(&mut next, state, t, si, ti, arcs, band, seams.hero_attach, toll))
                             .max(landing.as_ref().map_or(0, |l| l.notes.closed_in));
                         if n > 0 {
-                            let line = format!("{sname}: {n} model{} close in to base contact, or as close as possible (Charge: up to 12\"; Unit Coherency)",
+                            let line = format!("{sname}: {n} model{} close in to base contact, or as close as possible (Charge: up to {far_in:.0}\"; Unit Coherency)",
                                 if n == 1 { "" } else { "s" });
                             trace_rule("charge", "Charge", &line);
                             if let Some((tray, shot)) = dice.as_mut() {

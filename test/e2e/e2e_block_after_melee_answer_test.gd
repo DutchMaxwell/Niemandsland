@@ -3,6 +3,7 @@ extends GdUnitTestSuite
 ## block's new pose instead of one spot per model. The core decides whether that step is legal, not the table.
 ## Real: main.tscn, a tray formed by the army manager, the object manager's drag, the card's question.
 
+const AutosaveRecorder := preload("res://test/support/autosave_recorder.gd")
 const INCH := 0.0254
 const HINTS := ["3", "consolidate", "block"]
 
@@ -170,6 +171,35 @@ func _assert_turned(tray: RegimentTray, model: ModelInstance, yaw: float, centre
 ## The drag itself was already sent to the other table. Taking the block back has to be sent too, or that table keeps
 ## the dragged block whenever the step then lands nothing (Esc with nothing to turn to, a refused step).
 func test_the_other_table_gets_a_dragged_block_back() -> void:
+	var stood := await _dragged_at_the_host()
+	_t.net.wire.clear()
+	assert_str(await _confirm(false)).is_equal("auto")
+	var sent: Array = _t.net.wire.filter(func(f: Dictionary) -> bool: return f["p"] is Dictionary and f["p"].get("m") == "sync_regiment_pose")
+	assert_int(sent.size()).override_failure_message("the other table keeps the drag").is_equal(1)
+	if sent.size() == 1:
+		assert_float((sent[0]["p"]["a"][1] as Vector3).distance_to(stood)).is_less(0.001)
+
+
+## The block is shown two inches ahead for a guest's attack when the host's autosave is due: it is written after the guest's
+## End, with the block at its place.
+func test_an_autosave_waits_while_a_block_is_shown() -> void:
+	var start := {"unit": "theirs", "nr": 1}
+	var stood := await _dragged_at_the_host(start)
+	var saves := AutosaveRecorder.attach(_t.main, func() -> float: return _tray.global_position.distance_to(stood))
+	assert_float(_tray.global_position.distance_to(stood)).override_failure_message("fixture: not dragged").is_greater(INCH)
+	saves.tick()
+	await _t.runner.simulate_frames(5)
+	assert_array(saves.written).override_failure_message("written with the block where it is only shown").is_empty()
+	assert_str(await _confirm(false)).is_equal("auto")
+	assert_array(saves.written).override_failure_message("written before the guest's End").is_empty()
+	_t.net.command_received.emit("activation_start", {"over": 1, "table": _t.net.table_number.wire()}, 2)
+	await _t.runner.simulate_frames(5)
+	assert_int(saves.written.size()).is_equal(1)
+	assert_float(saves.written[0] if not saves.written.is_empty() else 1.0).is_less(0.001)
+
+
+## The host's block is asked and dragged two inches, `start`: in the guest's activation. Returns where the block stood.
+func _dragged_at_the_host(start := {}) -> Vector3:
 	_t = await SkirmishTable.boot(self, "O")
 	_t.seat_guest(30.0)
 	_t.main.object_manager._network_manager = _t.net
@@ -179,17 +209,14 @@ func test_the_other_table_gets_a_dragged_block_back() -> void:
 	_squad.unit_properties["regiment_mode"] = true
 	_tray = _t.main.opr_army_manager.form_regiment(_squad).tray as RegimentTray
 	await _t.runner.simulate_frames(4)
+	if not start.is_empty():
+		_t.net.command_received.emit("activation_start", start.merged({"table": _t.net.table_number.wire()}), 2)
 	_answer = []
 	_keep(HINTS)
 	await _t.runner.simulate_frames(2)
 	var stood := _tray.global_position
 	await _drag_tray(Vector3(0, 0, 2) * INCH)
-	_t.net.wire.clear()
-	assert_str(await _confirm(false)).is_equal("auto")
-	var sent: Array = _t.net.wire.filter(func(f: Dictionary) -> bool: return f["p"] is Dictionary and f["p"].get("m") == "sync_regiment_pose")
-	assert_int(sent.size()).override_failure_message("the other table keeps the drag").is_equal(1)
-	if sent.size() == 1:
-		assert_float((sent[0]["p"]["a"][1] as Vector3).distance_to(stood)).is_less(0.001)
+	return stood
 
 
 func _drag_tray(by: Vector3) -> void:

@@ -90,10 +90,6 @@ static func peer_version_validated(main: Node, peer: int) -> void:
 	main._on_peer_version_validated(peer)
 
 
-static func set_next_slot(net: Node, slot: int) -> void:
-	net._next_slot = slot
-
-
 static func pin_coop_from_host_setup(main: Node) -> void:
 	main._pin_coop_from_host_setup()
 
