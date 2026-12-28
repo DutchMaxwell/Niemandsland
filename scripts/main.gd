@@ -18794,7 +18794,6 @@ func _broadcast_objectives_list() -> void:
 ## A guest asks the host with the difference of its click; the host applies it to its present list.
 func _send_objective_edit(old_world: Array, new_world: Array) -> void:
 	if network_manager == null or not network_manager.is_multiplayer_active(): return
-	var new_owners: Array = terrain_overlay.get_objective_owners() if terrain_overlay.has_method("get_objective_owners") else []
 	var added: Array = []
 	var removed: Array = []
 	for i in range(old_world.size()):
@@ -18803,7 +18802,7 @@ func _send_objective_edit(old_world: Array, new_world: Array) -> void:
 	for i in range(new_world.size()):
 		var obj: Vector3 = new_world[i]
 		if _objective_index_near(old_world, obj) < 0:
-			added.append([obj.x, obj.y, obj.z, int(new_owners[i]) if i < new_owners.size() else 0])
+			added.append([obj.x, obj.y, obj.z])
 	if added.is_empty() and removed.is_empty(): return
 	network_manager.send_command("objective_edit", {"add": added, "remove": removed}, 1)
 
@@ -18828,7 +18827,7 @@ func _apply_objective_edit(payload: Dictionary) -> void:
 			var pos := Vector3(float(addition[0]), float(addition[1]), float(addition[2]))
 			if _objective_index_near(world, pos) >= 0: continue
 			world.append(pos)
-			owners.append(int(addition[3]) if (addition as Array).size() >= 4 else 0)
+			owners.append(0)
 	var table_inches: Array[Vector2] = []
 	for obj in world:
 		table_inches.append(Vector2(obj.x, obj.z) / 0.0254)

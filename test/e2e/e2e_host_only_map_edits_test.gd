@@ -1080,3 +1080,70 @@ func test_a_guests_clear_table_asks_the_host_without_an_objective_edit() -> void
 	assert_int(asks.size()).override_failure_message("the guest's Clear Table did not ask the host").is_equal(1)
 	assert_array(asks[0][1]).override_failure_message("the guest asked for another table").is_equal([number])
 	assert_int(_ed.mission_objectives.size()).override_failure_message("the guest cleared its own table before the host's answer").is_equal(1)
+
+
+## A guest's objective edit waits behind that same guest's arriving army: the capture lands first, then the removal.
+func test_a_guest_objective_edit_waits_behind_the_same_guests_arriving_army() -> void:
+	await _open_offline()
+	var wire := _guest_wire(true)
+	wire.peer_to_slot = {1: 1, 2: 2}
+	wire.slot_to_peer = {1: 1, 2: 2}
+	var a_in := Vector2.ZERO
+	var b_in := Vector2(2.0, 0.0)
+	var c_in := Vector2(4.0, 0.0)
+	_set_objectives_local([a_in, b_in, c_in], [0, 0, 0])
+	var world: Array = _main.terrain_overlay.get_objectives()
+	assert_int(world.size()).override_failure_message("fixture: three markers").is_equal(3)
+	var a_world: Vector3 = world[0]
+	var b_world: Vector3 = world[1]
+	var c_world: Vector3 = world[2]
+
+	MapHost.deliver_army_header(_main, 2, 2)
+	MapHost.deliver_objective_owner(_main, 2, 1, 2)
+	MapHost.deliver_objective_edit(_main, 2, {"add": [], "remove": [[a_world.x, a_world.y, a_world.z]]})
+	await Boot.settle(get_tree())
+	assert_int(_main.terrain_overlay.get_objectives().size()).override_failure_message("the removal overtook the arriving army").is_equal(3)
+	assert_array(_objectives_sent(wire)).override_failure_message("the host published before the army stood").is_empty()
+
+	MapHost.army_stands(_main, 2)
+	await Boot.settle(get_tree())
+	var host_world: Array = _main.terrain_overlay.get_objectives()
+	var host_owners: Array = _main.terrain_overlay.get_objective_owners()
+	assert_int(host_world.size()).override_failure_message("the host did not keep [B, C]").is_equal(2)
+	assert_bool(_has_objective(host_world, a_world)).is_false()
+	assert_bool(_has_objective(host_world, b_world)).override_failure_message("the host lost B").is_true()
+	assert_bool(_has_objective(host_world, c_world)).override_failure_message("the host lost C").is_true()
+	assert_array(host_owners).override_failure_message("the host gave the wrong marker to P2").is_equal([2, 0])
+	var lists := _objectives_sent(wire)
+	assert_int(lists.size()).override_failure_message("the host did not send one list after the army stood").is_equal(1)
+	var packet: Array = (lists.back() as Dictionary).get("objectives", [])
+	assert_int(packet.size()).override_failure_message("the guest did not get [B, C]").is_equal(2)
+	assert_int(int((packet[0] as Array)[3])).override_failure_message("the guest's B has the wrong holder").is_equal(2)
+	assert_int(int((packet[1] as Array)[3])).override_failure_message("the guest's C was given to P2").is_equal(0)
+
+
+## A new guest marker travels without a holder and starts neutral at the host.
+func test_a_new_guest_marker_starts_neutral_and_travels_without_an_owner() -> void:
+	await _open_offline()
+	var wire := _guest_wire(false)
+	MapHost.joined_by_dialog(_main)
+	await Boot.settle(get_tree())
+	MapHost.set_pick(_main, "defender")
+	await Boot.settle(get_tree())
+	await _click(Vector2i(8, 8))
+	await Boot.settle(get_tree())
+	var edits := _objective_edits(wire)
+	assert_int(edits.size()).override_failure_message("the guest defender pick sent no edit").is_equal(1)
+	var added: Array = (edits[0][1] as Dictionary).get("add", [])
+	assert_int(added.size()).is_equal(1)
+	assert_int((added[0] as Array).size()).override_failure_message("the guest's new marker carries a holder").is_equal(3)
+
+	wire.is_host = true
+	_set_objectives_local([])
+	var marker: Array = added[0]
+	var forged := {"add": [[float(marker[0]), float(marker[1]), float(marker[2]), 2]], "remove": []}
+	MapHost.deliver_objective_edit(_main, 2, forged)
+	await Boot.settle(get_tree())
+	assert_int(_main.terrain_overlay.get_objectives().size()).override_failure_message("the host did not add the marker").is_equal(1)
+	assert_array(_main.terrain_overlay.get_objective_owners()).override_failure_message("the guest gave the new marker a holder").is_equal([0])
+	assert_int(_ed.mission_objectives.size()).override_failure_message("the host editor did not add the marker").is_equal(1)
