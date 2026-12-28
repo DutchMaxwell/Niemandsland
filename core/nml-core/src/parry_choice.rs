@@ -99,8 +99,7 @@ impl Event {
         let ranked: Vec<usize> = order.into_iter().take(blocked as usize).collect();
         let mut recommendation = vec![0i64; groups.len()];
         for &i in &ranked { recommendation[group_of[i]] += 1; }
-        let differs = keys.first().is_some_and(|first| keys.iter().any(|k| (k.profile != first.profile) || k.six != first.six));
-        let ask = blocked > 0 && blocked < total && differs;
+        let ask = blocked > 0 && blocked < total && groups.len() > 1;
         Event { groups, blocked, total, recommendation, ask, ranked }
     }
 

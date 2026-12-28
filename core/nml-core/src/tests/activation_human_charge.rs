@@ -1231,4 +1231,28 @@ fn melee_parry_opens_a_question_for_a_human_defender_and_answers_by_rule() {
     let ActStep::Done { state: computer, lines, .. } = run(0, vec![]) else { panic!("the computer takes the recommendation") };
     assert_eq!(computer.kits[2], picked.kits[2]);
     assert!(!lines.iter().any(|l| l.text.contains("from Blade")));
+    let ActStep::Done { state: empty, lines, .. } = run(1 << 2, vec![pick("")]) else { panic!("an explicit empty answer takes the recommendation") };
+    assert_eq!(empty.kits[2], picked.kits[2]);
+    assert!(!lines.iter().any(|l| l.text.contains("from Blade")));
+}
+
+#[test]
+fn parry_pick_prefix_is_unknown_below_epoch_245() {
+    use crate::acts::PENDING_EPOCH_PARRY_PICK;
+    let heavy = ShootProfile { name: "Heavy".into(), ap: 1, ..blade(1, 1) };
+    let (st, mut units) = melee_line(6.0, 1, 1, vec![blade(1, 1), heavy], 1, 3, vec![]);
+    for u in &mut units { u.ctx.rules_epoch = PENDING_EPOCH_PARRY_PICK - 1; }
+    let id = "parry_pick:a:b:melee:strike#1";
+    for option in ["", "0,1"] {
+        let t = vec![Begin, charge_intent("b"), Choice { id: id.into(), option: option.into() }];
+        let got = step_activation(&units, &st, "a", &flat_board(),
+            Seams { human_seats: 1 << 2, rules_epoch: PENDING_EPOCH_PARRY_PICK - 1, ..melee_seams() }, &t, true);
+        match got {
+            ActStep::Refused { index, reason } => {
+                assert_eq!(index, 2);
+                assert!(reason.contains("unknown choice kind parry_pick:"), "{reason}");
+            }
+            other => panic!("below 245 the Parry prefix is an unknown choice, got {other:?}"),
+        }
+    }
 }

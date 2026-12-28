@@ -1923,11 +1923,11 @@ fn step_recorded(statics: &[UnitStatic], state: &State, unit: &str, terrain: &Te
             strike_back.retain(|w| w.1 != *id);
             strike_back.push((i, id.clone(), answer));
         } else if id.starts_with(PUSH_TO) || id.starts_with(PUSH_REPLACE) || id.starts_with(POST_MELEE) || id.starts_with(SPOT_TARGET) || id.starts_with(TAG_TARGET) || id.starts_with(MIND_CONTROL)
-            || id.starts_with(VERSATILE_DEFENSE) || id.starts_with("parry_pick:")
+            || id.starts_with(VERSATILE_DEFENSE) || (rule_on(seams.rules_epoch, crate::acts::PENDING_EPOCH_PARRY_PICK) && id.starts_with("parry_pick:"))
             || (rule_on(seams.rules_epoch, crate::acts::EPOCH_199_MARK_GRANTS) && id.starts_with("feat:"))
             || (recovering && *id == shaken::pivot_id(unit)) {
             free.retain(|w| w.1 != *id);
-            free.push((i, id.clone(), (!option.is_empty()).then(|| option.clone())));
+            free.push((i, id.clone(), (id.starts_with("parry_pick:") || !option.is_empty()).then(|| option.clone())));
         } else if id.starts_with(BLAST_SPLIT) {
             blast.retain(|w| w.1 != *id);
             blast.push((i, id.clone(), (!option.is_empty()).then(|| option.split(',').map(String::from).collect())));
