@@ -162,6 +162,12 @@ def read_game(d: Path) -> tuple[dict, list[dict], list[dict], int]:
     for i, a in enumerate((x for x in acts[1:] if x.get("kind") in ("act", "auto")), 1):
         if a.get("kind") == "act":
             lines.append(dict(a, act=i))
+    # Who was set down by Teleport or Ethereal stands in rows of its own behind the act line (`placed_units`).
+    for a in lines:
+        went = [{"tag": "placed", "unit": r.get("unit")} for r in acts[1:] if r.get("kind") == "traced" and r.get("tag") == "placed" and int(r["act"]) == a["act"]]
+        if went and (a.get("pick") or {}).get("action"):
+            action = a["pick"]["action"]
+            a["pick"] = dict(a["pick"], action=dict(action, traced=[*(action.get("traced") or []), *went]))
     dice = [json.loads(x) for x in (d / "dice.jsonl").read_text().splitlines() if x.strip()]
     arena = next(d.glob("arena_*.json"))
     return head, lines, dice, int(json.loads(arena.read_text())["dice_seed"])
@@ -378,6 +384,14 @@ def land_at_table(plain: dict, action: dict, name: str, move: dict | None, later
     return out if mapped else None
 
 
+def placement(start: dict, later: dict, went: list, unit: str):
+    """(whose centre landed there, (x, z)) of this act's reposition: the first of `went` with a landing of its own, else the unit's landing for
+    the first of them (a Hero who is left alone keeps his mark on the unit); None without one."""
+    own = next(((k, to) for k in went if (to := teleport_to(start[k], later.get(k)))), None)
+    to = teleport_to(start[unit], later.get(unit)) if went and not own else None
+    return own or (to and (went[0], to))
+
+
 def teleport_to(start: dict, later: dict | None):
     """(x, z) the unit's Ethereal reposition ended at in THIS act: the next act's ledger `teleport.to`, unless it is the start ledger's (stale)."""
     to, was = [((u or {}).get("ledger") or {}).get("teleport") or {} for u in (later, start)]
@@ -386,8 +400,9 @@ def teleport_to(start: dict, later: dict | None):
 
 def placed_units(plain: dict, action: dict) -> list:
     """Whom the reposition of this act set down: the members the record names (`traced`, tag `placed`), else the unit with its Heroes."""
-    named = [t["unit"] for t in action.get("traced") or [] if t.get("tag") == "placed"]
-    return named or [action["unit"], *(plain["units"][action["unit"]].get("attached") or [])]
+    chain = [action["unit"], *(plain["units"][action["unit"]].get("attached") or [])]
+    named = [t.get("unit") for t in action.get("traced") or [] if t.get("tag") == "placed"]
+    return [k for k in chain if k in named] if named else chain
 
 
 def shift(plain: dict, keys: list, dx: float, dz: float) -> dict:
@@ -768,15 +783,15 @@ def run(ref: Path, repo: str, mode: str, limit: int, verbose: int, report_only: 
             if land and action["kind"] == 1:   # AI-G4 F-LAND (A1): the shooter chain stands where the table's executed Advance ended
                 later = lines[pos + 1]["state"]["units"] if pos + 1 < len(lines) else {}
                 went = placed_units(plain, action)
-                tele = teleport_to(plain["units"][went[0]], later.get(went[0]))   # an Ethereal reposition after the Advance
+                tele = placement(plain["units"], later, went, action["unit"])   # an Ethereal reposition after the Advance
                 if any(r.get("leg") == "dangerous" for r in rolls_cut) and not tele:
                     tally["land_skip"] += 1   # the table's own dangerous test is among the rolls to match: the core's route rolls it
                 else:
                     landed = land_at_table(plain, action, head["profiles"].get(action["unit"], {}).get("name"), moves.get(k), later)
                     tally["land_none"] += landed is None
                     if landed is not None and tele:   # the reposition follows the test and no volley does: the test is cut, its dice burned
-                        here = centroid(landed["units"], went[0])
-                        landed = shift(landed, went, tele[0] - here[0], tele[1] - here[2])
+                        (key, to), here = tele, centroid(landed["units"], tele[0])
+                        landed = shift(landed, went, to[0] - here[0], to[1] - here[2])
                         n = next((i for i, r in enumerate(rolls_cut) if r.get("leg") != "dangerous"), len(rolls_cut))
                         pre_burn, rolls_cut, dang_off = pre_burn + sum(max(1, int(r["count"])) for r in rolls_cut[:n]), rolls_cut[n:], True
             if landed is not None:
