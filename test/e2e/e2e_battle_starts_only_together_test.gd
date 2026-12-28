@@ -459,16 +459,16 @@ func _load_transport(slot: int) -> void:
 		.override_failure_message("the other table did not show the unit aboard the reserve transport").is_equal(other_reserve)
 	assert_int(_second.opr_army_manager.game_phase).is_equal(OPRArmyManager.GamePhase.DEPLOYMENT)
 
-	var host_main: Node = _t.main if slot == 1 else _second
-	var guest_main: Node = _second if slot == 1 else _t.main
+	var host_table: Node = _t.main if slot == 1 else _second
+	var guest_table: Node = _second if slot == 1 else _t.main
 	var host_net: SkirmishTable.WireNet = _t.net if slot == 1 else _second_net
 	var guest_net: SkirmishTable.WireNet = _second_net if slot == 1 else _t.net
 	host_net.wire.clear()
 	guest_net.wire.clear()
-	guest_main._on_start_game_pressed()
+	guest_table._on_start_game_pressed()
 	await E2EBoot.settle(get_tree(), 2)
 	_carry_ready(guest_net, host_net)
-	host_main._on_start_game_pressed()
+	host_table._on_start_game_pressed()
 	await E2EBoot.settle(get_tree(), 2)
 	_carry_ready(host_net, guest_net)
 	await E2EBoot.settle(get_tree(), 4)
