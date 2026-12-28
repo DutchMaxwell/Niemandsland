@@ -85,8 +85,8 @@ fn quick_shot_mark_lets_a_rushing_unit_shoot_only_a_marked_enemy_and_spends_the_
     };
     assert!(matches!(step_at("b", GATE), ActStep::NeedRoll { .. } | ActStep::Done { .. }), "at 199 human Rush+shoot at marked b passes Rush gate");
     assert!(matches!(step_at("c", GATE), ActStep::Refused { .. }), "at 199 human Rush+shoot at unmarked c is refused");
-    assert_eq!(rush_shot_refusal_at(&statics, &st, 0, RUSH, &[Input::Begin, Input::Placed { pose: None, free: false, at: moved.clone(), trails: vec![] }], GATE), None);
-    assert!(rush_shot_refusal_at(&statics, &st, 0, RUSH, &[Input::Begin, Input::Placed { pose: None, free: false, at: moved.clone(), trails: vec![] }], GATE - 1).is_some());
+    assert_eq!(rush_shot_refusal_at(&statics, &st, 0, RUSH, &[Input::Begin, Input::Placed { pose: None, free: false, at: moved.clone(), trails: vec![] }], Seams { rules_epoch: GATE, ..Default::default() }, &Default::default()), None);
+    assert!(rush_shot_refusal_at(&statics, &st, 0, RUSH, &[Input::Begin, Input::Placed { pose: None, free: false, at: moved.clone(), trails: vec![] }], Seams { rules_epoch: GATE - 1, ..Default::default() }, &Default::default()).is_some());
 
     // <= 198 replays untouched: Rush + shoot at marked b is refused / fires no volley.
     let (next_old, shot_old, _) = run_epoch(&st, &statics, &rush_shoot("b"), GATE - 1);

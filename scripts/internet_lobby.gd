@@ -150,6 +150,11 @@ func _on_list_failed(reason: String) -> void:
 ## Disconnect from internet game and clean up (a clean close: queued frames go out first).
 func disconnect_internet_game() -> void:
 	if relay_peer:
+		# A callback from the old room must not close a new room or restart recovery.
+		for link: Dictionary in get_incoming_connections():
+			var source: Signal = link["signal"]
+			if source.get_object() == relay_peer:
+				source.disconnect(link["callable"])
 		relay_peer.leave_room()
 		relay_peer = null
 

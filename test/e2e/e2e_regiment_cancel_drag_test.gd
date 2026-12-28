@@ -29,7 +29,7 @@ func after_test() -> void:
 		_table.teardown()
 
 
-func _setup(role: String) -> void:
+func _setup(role: String, opponent := false) -> void:
 	_enforced = GraphicsSettings.enforce_movement_limit
 	GraphicsSettings.enforce_movement_limit = true
 	var seat := 2 if role == "guest" else 1
@@ -58,6 +58,8 @@ func _setup(role: String) -> void:
 	var army := await _table.import_data(
 		{"gameSystem": "aofr", "name": "Patrol", "units": [guards, hero]}, seat
 	)
+	if opponent:  # Keep the round open when the guards finish.
+		await _table.import_data({"gameSystem": "aofr", "name": "Watch", "units": [guards]}, 2)
 	await get_tree().create_timer(OPRArmyManager.TRAY_DROP_DURATION + 0.3).timeout
 	_unit = main.opr_army_manager.unit_to_game_unit[army.units[0]]
 	_tray = main.opr_army_manager.regiments[_unit.unit_id].tray
@@ -192,3 +194,49 @@ func test_cancel_then_repeat_walk(
 		_check_block(start, slots)
 	await _card("Cancel")
 	_check_block(start, slots)
+
+
+func test_reopen_finished_block_and_cancel() -> void:
+	await _setup("hotseat", true)
+	var round_before: int = _table.main.opr_army_manager.current_round
+	var ledger := _table.main.move_trails.ledger as MoveLedger
+	var slots := {}
+	for member in _unit.get_alive_models_with_attached():
+		slots[member.node] = member.node.transform
+	await _card("Activate")
+	_manager.set_movement_cap(ObjectManager.MovementCap.ADVANCE)
+	var start := _tray.global_transform
+	await _drag(start.basis.z * (2.0 * INCH))
+	await _pivot()
+	var finished := _tray.global_transform
+	assert_float(finished.origin.distance_to(start.origin) / INCH).is_equal_approx(2.0, 0.05)
+	assert_float(finished.basis.z.angle_to(start.basis.z)).is_equal_approx(PI / 4.0, 0.001)
+	await _card("End activation")
+	await get_tree().create_timer(0.5).timeout
+	assert_bool(CoreActivation.session_open(_unit.unit_id)).is_false()
+	assert_int(_table.main.opr_army_manager.current_round).is_equal(round_before)
+	assert_bool(_unit.is_activated).is_true()
+	var first := ledger.entries_for_unit(_unit.unit_id).duplicate(true)
+	assert_array(first).is_not_empty()
+	await _table.main.radial_menu_controller.card_toggle_activation(_unit)
+	SoloHarness.turn_to(_table.main, 1)
+	await _card("Activate")
+	assert_bool(CoreActivation.session_open(_unit.unit_id)).is_true()
+	_manager.set_movement_cap(ObjectManager.MovementCap.ADVANCE)
+	_check_block(finished, slots)
+	assert_bool(CoreActivation.has_moved(_table.main, _unit)).is_false()
+	var rows := CoreActivation.start_rows(_unit)
+	assert_int(rows.size()).is_equal(slots.size())
+	var paths := CoreActivation.session_trails(_table.main, _unit, {}, true)
+	for i in rows.size():
+		var at: Vector3 = rows[i][0].global_position
+		assert_float(at.distance_to(rows[i][1])).is_less(0.001)
+		assert_float(paths[i][0].distance_to(Vector2(at.x, at.z))).is_less(0.001)
+	assert_float(_tray.path_preview.get("spent_in", -1.0)).is_equal_approx(0.0, 0.01)
+	await _drag(finished.basis.z * (1.0 * INCH))
+	assert_float(_tray.path_preview.get("spent_in", -1.0)).is_equal_approx(1.0, 0.05)
+	assert_bool(CoreActivation.has_moved(_table.main, _unit)).is_true()
+	await _card("Cancel")
+	assert_bool(CoreActivation.session_open(_unit.unit_id)).is_false()
+	_check_block(finished, slots)
+	assert_array(ledger.entries_for_unit(_unit.unit_id)).is_equal(first)
