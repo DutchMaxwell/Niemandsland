@@ -35,8 +35,14 @@ func refuses_start(main: Node, slot: int = -1) -> bool:
 	if _turns.is_empty():
 		main.solo_controller._redeploy_done = true   # answered at this gate: no second pass at the start
 		return false
-	if slot > 0 and (int(_turns[0]) != slot or not _all_down(main)):   # the books: after all units are deployed
-		main._solo_show_toast("%s: waiting for P%d." % [CARD, _turns[0] if int(_turns[0]) != slot else 3 - slot])
+	var my_side: int = main.side_for_slot(slot) if slot > 0 else slot
+	if my_side > 0 and (int(_turns[0]) != my_side or not _all_down(main)):   # the books: after all units are deployed
+		if main.is_coop_table() and int(_turns[0]) == my_side:
+			main._solo_show_toast("%s: every unit must be on the table first." % CARD)
+		else:
+			var wait_side: int = int(_turns[0]) if int(_turns[0]) != my_side else 3 - my_side
+			var who: String = ("NACHTMAHR" if wait_side == 2 else "your side") if main.is_coop_table() else ("P%d" % wait_side)
+			main._solo_show_toast("%s: waiting for %s." % [CARD, who])
 		return true
 	_ask(main)
 	return true
@@ -53,12 +59,12 @@ func _build(main: Node) -> void:
 			continue
 		var facts: Dictionary = core.call("redeploy_unit_facts", BattleSim._unit_profile(gu), AiActRecorder.rules_epoch)
 		if int(facts["hero_index"]) >= 0:
-			sides.append(int(gu.unit_properties.get("player_id", 0)))
+			sides.append(main.side_for_slot(int(gu.unit_properties.get("player_id", 0))))
 			caps.append(int(facts["max_units"]))
 	var first: int = main._hotseat_side_on_turn()   # two humans: who activates next opens
 	if not main.solo_ai_slots.is_empty():   # against the computer: the deployment's roll-off winner, as the core says
 		var solo: SoloController = main.solo_controller
-		first = int(core.call("redeploy_first_side", solo.ai_slot if bool(main._solo_deploy_fsm.get("winner_is_ai", true)) else solo.human_slot))
+		first = int(core.call("redeploy_first_side", main.side_for_slot(solo.ai_slot) if bool(main._solo_deploy_fsm.get("winner_is_ai", true)) else main.side_for_slot(solo.human_slot)))
 	var used := PackedInt64Array()
 	var passed := PackedInt64Array()
 	for a in _answers:
@@ -87,7 +93,7 @@ func _done() -> Dictionary:
 func _all_down(main: Node) -> bool:
 	var sides := {}
 	for gu: GameUnit in main.opr_army_manager.get_all_game_units():
-		sides[int(gu.unit_properties.get("player_id", 0))] = true
+		sides[main.side_for_slot(int(gu.unit_properties.get("player_id", 0)))] = true
 	return sides.size() > 1 and main._units_still_on_tray(-1).is_empty()
 
 
@@ -114,7 +120,7 @@ func apply_remote(main: Node, payload: Dictionary, from_peer: int) -> void:
 	var unit_id := str(payload.get("unit", ""))
 	var sender: int = 1 if from_peer == 1 else int(main.network_manager.peer_to_slot.get(from_peer, 0))
 	var unit := main.opr_army_manager.game_units.get(unit_id) as GameUnit
-	if sender != pid or (not unit_id.is_empty() and (unit == null or int(unit.unit_properties.get("player_id", 0)) != pid)):
+	if main.side_for_slot(sender) != pid or (not unit_id.is_empty() and (unit == null or main.side_for_slot(int(unit.unit_properties.get("player_id", 0))) != pid)):
 		push_warning("[Network] Dropped a Re-Deployment answer from peer %d for player %d" % [from_peer, pid])
 		return
 	if _answers.has([pid, unit_id]): return   # delivered twice: a unit is deployed again once, a side passes once
@@ -123,14 +129,16 @@ func apply_remote(main: Node, payload: Dictionary, from_peer: int) -> void:
 	if not main.network_manager.is_local_ready():
 		if _turns.is_empty():
 			main._solo_show_toast("%s is done, press Ready." % CARD)
-		elif int(_turns[0]) == int(main.network_manager.get_my_player_slot()):
+		elif int(_turns[0]) == main.side_for_slot(int(main.network_manager.get_my_player_slot())):
 			main._solo_show_toast("%s: your turn, press Ready." % CARD)
 
 
 func _apply(main: Node, pid: int, unit_id: String) -> void:
 	_take(main, pid, unit_id)
 	var unit := main.opr_army_manager.game_units.get(unit_id) as GameUnit
-	var line := "%s: P%d passes" % [CARD, pid] if unit == null else "%s: P%d removes %s and deploys it again — %s" % [CARD, pid,
+	var who: String = ("NACHTMAHR" if pid == 2 else "your side") if main.is_coop_table() else ("P%d" % pid)
+	var seat: int = int(unit.unit_properties.get("player_id", pid)) if unit != null else pid
+	var line := "%s: %s passes" % [CARD, who] if unit == null else "%s: P%d removes %s and deploys it again — %s" % [CARD, seat,
 		unit.get_name(), OPRApiClient.rules_cite(RulesRegistry.system_of_unit(unit))]
 	main.battle_log.log_event(BattleLog.Category.GENERAL, line, false)
 
@@ -138,13 +146,13 @@ func _apply(main: Node, pid: int, unit_id: String) -> void:
 ## The battle began while the computer still had units queued: a player holding the rule is told, never skipped in silence.
 func skipped(main: Node) -> void:
 	_build(main)
-	if _turns.any(func(p: int) -> bool: return not main.solo_ai_slots.has(p)):
+	if _turns.any(func(p: int) -> bool: return not main.solo_ai_slots.keys().any(func(s: Variant) -> bool: return main.side_for_slot(int(s)) == p)):
 		main.battle_log.log_event(BattleLog.Category.GENERAL, "%s was not offered: the battle has started" % CARD, false)
 
 
 ## While the computer's side is up, it places one unit through the rules core, or is done when nothing is worth moving.
 func _computer_turns(main: Node) -> void:
-	while not _turns.is_empty() and main.solo_ai_slots.has(int(_turns[0])):
+	while not _turns.is_empty() and main.solo_ai_slots.keys().any(func(s: Variant) -> bool: return main.side_for_slot(int(s)) == int(_turns[0])):
 		var pid: int = _turns[0]
 		var moved: Array = main.solo_controller.redeployment_pass(pid, 1, _done())
 		if moved.is_empty():
@@ -164,8 +172,9 @@ func _button(main: Node) -> String:
 ## unit_id -> [unit, centre] of the side's units on the table (a joined Hero rides its unit).
 func _units(main: Node, pid: int) -> Dictionary:
 	var out := {}
-	for gu: GameUnit in main.opr_army_manager.get_game_units_for_player(pid):
-		if gu != null and gu.get_alive_count() > 0 and not SoloController.unit_in_reserve(gu) \
+	for gu: GameUnit in main.opr_army_manager.get_all_game_units():
+		if gu != null and main.side_for_slot(int(gu.unit_properties.get("player_id", 0))) == pid \
+				and gu.get_alive_count() > 0 and not SoloController.unit_in_reserve(gu) \
 				and not (gu.has_method("is_attached") and gu.is_attached()) and not main._unit_is_off_table(gu, main._table_rect()):
 			out[gu.unit_id] = [gu, main.solo_controller.unit_centre(gu)]
 	return out
@@ -175,14 +184,15 @@ func _ask(main: Node) -> void:
 	_asking = true
 	var at := _round
 	var pid: int = _turns[0]
-	var yes: bool = await main._solo_ask(CARD, "P%d: you may remove one unit from the table and deploy it again (%d left for you)." % [
-		pid, _turns.count(pid)], "Redeploy a unit", "Pass")
+	var who: String = ("NACHTMAHR" if pid == 2 else "Your side") if main.is_coop_table() else ("P%d" % pid)
+	var yes: bool = await main._solo_ask(CARD, "%s: you may remove one unit from the table and deploy it again (%d left for you)." % [
+		who, _turns.count(pid)], "Redeploy a unit", "Pass")
 	if at != _round:
 		return
 	_asking = false
 	if yes:
 		_before = _units(main, pid)
-		main._solo_show_toast("P%d: drag one unit to its new place, then press %s." % [pid, _button(main)])
+		main._solo_show_toast("%s: drag one unit to its new place, then press %s." % [who, _button(main)])
 		return
 	_answer(main, pid, "")
 	_computer_turns(main)

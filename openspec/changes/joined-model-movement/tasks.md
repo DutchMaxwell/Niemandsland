@@ -21,6 +21,10 @@ plain close-in correction in 1.4. Cover each printed name in the [design](design
 - [ ] 1.3 Use the same remaining distance in the range controller, movement ledger, group drag, trim and
   charge advice. Depends on 1.2, parallel with 1.4. Show the fast model picked up twice, undo, redo
   and reconnect. Compare the 5-inch personal ring, 4-inch shared limit and accepted drop on both seats.
+  Before epoch 248 is switched on, a cast sends the row of a joined Hero who stood still as well:
+  `_cast_placed` in `scripts/solo/core_activation.gd` leaves him out, so the rules core judges the squad alone.
+  Prove it with a flying squad, a plain Hero who stands and an enemy's lent Difficult Terrain rule: the full
+  and the shortened placement get the same 6-inch limit, and a unit that stood still stays a Hold.
 - [ ] 1.4 Check Flying, Traversal and Strider per base on every actual leg in the move step and gate.
   Depends on 1.2, parallel with 1.3. Prove passage through a unit, a blocked wall, a late Difficult
   crossing in both processing orders and the trigger, size and timing of a Dangerous test on a bent
@@ -34,6 +38,9 @@ plain close-in correction in 1.4. Cover each printed name in the [design](design
   3 inches straight ahead and a friendly unit centred halfway across the only affordable route.
   Use 1-inch diameter bases. Require contact, repeat with Traversal, refuse a walker and forbid
   landing on the friend in every case. Preserve the old result below this boundary.
+  The charge diagnostics of the Python module (`charge_illegal_matrix` and `charge_move` in
+  `core/nml-core-py/src/lib.rs`) still hand over the squad's gap and distance at 248. No game reads
+  them. Bring them to the members' own before a tool relies on them at that boundary.
 - [ ] 1.5 Feed route checks into the table's trim and computer destinations. Depends on 1.3 and 1.4,
   in sequence. Compare the legal path up to a blocker, the drop and the computer's accepted route from
   identical proposals. Include a rejected final pose, a stationary neighbour and replay at 247 and 248.
@@ -41,10 +48,15 @@ plain close-in correction in 1.4. Cover each printed name in the [design](design
 ## 2. Extra moves and placements at rules epoch 249 (`PENDING_EPOCH_JOINED_EXTRA_MOVES`)
 
 - [ ] 2.1 Give only eligible bases the activation move in the unit, simulation and table. Depends on 1.5,
-  in sequence. Prove one offer and roll per selected name, shared within that name. Check all five
-  names, enhancements, Bounding priority, longest reach otherwise, a fixed neighbour, decline and
+  in sequence. The inches extend the bearer's own distance as they do for a plain unit. Prove one roll
+  per selected name, shared within that name. Check all five
+  names, enhancements, Bounding priority, longest reach otherwise, a fixed neighbour, unused inches and
   retry without rerolling. Compare 248 and 249. Check Hold and Shaken separately at 250
   (`PENDING_EPOCH_BOUNDING_ON_HOLD`).
+  Before epoch 249 is switched on, the table rolls for every member of a joined unit that has such a rule
+  (`_roll_start_inches` in `scripts/solo/core_activation.gd` rolls one number for the unit) and hands each
+  member's inches to the move preview, the drag limit, the drop check and the activation. Until then a Hero
+  with the rule goes without his inches. Prove it with the rule on the Hero alone.
 - [ ] 2.2 Restrict deployment and the Vanguard, Drakesworn and Fanatic previews to eligible bases.
   Depends on 2.1, parallel with 2.3. Drag a mixed unit before play. Prove the fixed neighbour, the 9-inch range, enemy clearance on and
   just beyond the boundary, and refusal of a broken chain. Check the computer's setup too.

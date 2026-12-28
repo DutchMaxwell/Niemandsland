@@ -132,8 +132,9 @@ arriving the host SHALL keep the votes and check again when it stands. After the
 
 ### Requirement: The start waits for a player who is away
 While the connection of a player with a seat is lost, the host SHALL NOT start the battle until that player's table
-stands again or 25 seconds after the loss are over, and the host's screen SHALL say whom the start waits for. After
-that time the host SHALL count the votes, armies and trays of the players who are there.
+stands again or 25 seconds after the loss are over, and the host's screen SHALL say whom the start waits for. A player
+who is connected again by then has 60 seconds from the return for the table. After that time the host SHALL count the
+votes, armies and trays of the players who are there.
 
 #### Scenario: The host is ready while the guest is away
 - **WHEN** the guest's connection is lost during deployment and the host presses Ready ten seconds later
@@ -146,6 +147,27 @@ that time the host SHALL count the votes, armies and trays of the players who ar
 #### Scenario: Not back in time
 - **WHEN** the guest is still away 25 seconds after the loss, and every player who is there has pressed Ready
 - **THEN** the battle starts, once
+
+#### Scenario: A late report of the table before
+- **WHEN** the guest is lost a second time, and the report that the first return's table stands arrives only then
+- **THEN** the start still waits for the guest
+
+#### Scenario: Another game is loaded meanwhile
+- **WHEN** the guest is back in time, and the host loads another game before the guest's table stands
+- **THEN** the loaded table has 60 seconds of its own, the start waits no longer than that, and a table that stands later plays on
+
+### Requirement: No battle begins on the way back
+While the connection of a table to its room is on its way back, that table SHALL NOT start the battle, neither by a player's
+press nor because the time of another player ends. A press SHALL be answered with the reason. A start that came due meanwhile
+SHALL be made when the connection is back. A player who leaves the room meanwhile has a table of their own again.
+
+#### Scenario: The host's connection breaks as well
+- **WHEN** the guest is away, the host's own connection breaks, and the host presses Ready before it is back
+- **THEN** no battle starts, and the screen says that the connection is waited for
+
+#### Scenario: The guest's time ends while the host is away
+- **WHEN** the host has pressed Ready, and the 25 seconds of the lost guest end before the host's own connection is back
+- **THEN** the battle starts once, when that connection is back and every other player who was there is back or waited for
 
 ### Requirement: Nothing is built or decided without a number
 A player with another game version or another rules version SHALL be refused at the door, as today. A full table that

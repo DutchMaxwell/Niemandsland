@@ -287,7 +287,7 @@ func _click(button: Button) -> void:
 	await _t.runner.simulate_frames(4)
 
 
-func test_guest_can_click_stay_then_finish_the_same_turn() -> void:
+func test_guest_can_click_stay_while_turning(host_left: bool, test_parameters := [[true], [false]]) -> void:
 	_t = await SkirmishTable.boot(self, "O")
 	_t.need_epoch(214)
 	_t.seat_guest(12.0)
@@ -318,16 +318,26 @@ func test_guest_can_click_stay_then_finish_the_same_turn() -> void:
 	var stood := _tray.global_transform
 	var target := vp.get_camera_3d().unproject_position(stood * Vector3(0.06, 0, 0.06))
 	_t.runner.simulate_key_press(KEY_R)
-	_t.main._on_network_command("session_ended", {}, 1)
+	if host_left:
+		_t.main._on_network_command("session_ended", {}, 1)
+	else:
+		var cover := PromptCard.new("Another question", "Leave?", "Leave", "Stay")
+		_t.main.add_child(cover)
+		cover.answer(false)
 	await _t.runner.simulate_frames(5)
 	var departure := _card()
-	assert_str(departure.title).is_equal("Host left")
+	assert_str(departure.title).is_equal("Host left" if host_left else "Another question")
 	E2EBoot.motion_canvas(vp, target)
 	_t.runner.simulate_key_release(KEY_R)
 	assert_bool(_tray.global_transform.is_equal_approx(stood)).is_true()
 	await _click(departure.cancel_button)
 	assert_object(_card()).is_null()
 	if _card() != null: return
+	if host_left:
+		assert_bool(_t.main._copy_only).is_true()
+		assert_bool(_tray.preview.is_empty()).is_true()
+		assert_bool(_tray.global_transform.is_equal_approx(stood)).is_true()
+		return
 	assert_object(_tray.preview.picker).is_same(picker)
 	assert_array(ended).is_empty()
 	_t.runner.simulate_key_press(KEY_R)

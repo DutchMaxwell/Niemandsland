@@ -5,7 +5,7 @@
 use std::f64::consts::{FRAC_PI_2, PI, TAU};
 
 use crate::regiment::{block, rects_gap_m, rects_hit, Block};
-use crate::regiment_move::{standing_rects, stood, BlockMove, BlockPath, Pose};
+use crate::regiment_move::{passage, standing_rects, stood, BlockMove, BlockPath, Pose};
 use crate::state::State;
 use crate::terrain::{Obb, Terrain};
 use crate::{Seams, IN2M};
@@ -41,15 +41,28 @@ pub(crate) fn post_melee_block(state: &State, u: usize, name: &str, to: Pose, se
     }
     let next = stood(state, u, Pose { centre: to.centre, facing_rad: b.facing_rad }).ok_or_else(|| format!("{name}: not a regiment block"))?;
     let (from, ends) = (standing_rects(state, u), standing_rects(&next, u));
-    let samples = (away * IN2M / TOUCH_M).ceil() as usize;
-    let mut way: Vec<Obb> = Vec::new();
-    for k in 1..=samples {
-        let f = k as f64 / samples as f64;
-        way.extend(from.iter().zip(&ends).map(|(a, z)| Obb { c: [a.c[0] + (z.c[0] - a.c[0]) * f, a.c[1] + (z.c[1] - a.c[1]) * f], ..a.clone() }));
-    }
-    stands(state, u, name, &way, &ends, "the block may never move through another unit")?;
+    let way = way(&from, &ends);
+    let of = passage::owners(state, u);
+    stands(state, u, name, &passage::stopped_by_units(state, &way, &of), &ends, "the block may never move through another unit")?;
+    let passed = passage::lines(state, terrain, u, &way, &of, seams.rules_epoch);
     on_ground(state, u, name, &next, seams, terrain, 0.0, way)?;
-    Ok((next, vec![format!("Consolidation: {name} moves {away:.1}\"")]))
+    Ok((next, std::iter::once(format!("Consolidation: {name} moves {away:.1}\"")).chain(passed.into_iter().map(|p| p.1)).collect()))
+}
+
+/// Every base on its straight way from `from` to its place in `ends`, no two places further apart than what counts as touching.
+fn way(from: &[Obb], ends: &[Obb]) -> Vec<Obb> {
+    let far = from.iter().zip(ends).map(|(a, z)| (z.c[0] - a.c[0]).hypot(z.c[1] - a.c[1])).fold(0.0, f64::max);
+    let samples = (far / TOUCH_M).ceil() as usize;
+    (1..=samples).map(|k| k as f64 / samples as f64).flat_map(|f| {
+        from.iter().zip(ends).map(move |(a, z)| Obb { c: [a.c[0] + (z.c[0] - a.c[0]) * f, a.c[1] + (z.c[1] - a.c[1]) * f], ..a.clone() })
+    }).collect()
+}
+
+/// The lines of a block's step back to an inch, by `by` (metres) as it stands: which rule let it pass what (`passage`).
+pub(crate) fn passed_back(state: &State, terrain: &Terrain, u: usize, by: [f64; 2], rules_epoch: u32) -> Vec<String> {
+    let from = standing_rects(state, u);
+    let ends: Vec<Obb> = from.iter().map(|a| Obb { c: [a.c[0] + by[0], a.c[1] + by[1]], ..a.clone() }).collect();
+    passage::lines(state, terrain, u, &way(&from, &ends), &passage::owners(state, u), rules_epoch).into_iter().map(|p| p.1).collect()
 }
 
 /// Unit `u`'s block turned about its centre to `facing`, the short way. Units and terrain do not stop the turn, only
@@ -126,9 +139,10 @@ fn on_ground(state: &State, u: usize, name: &str, next: &State, seams: Seams, te
     let first = if turn == 0.0 { placed.clone() } else { start };
     let mut rects = way;
     rects.extend(standing_rects(next, u));
+    let of = passage::owners(state, u).into_iter().cycle().take(rects.len()).collect();
     let mv = BlockMove {
         path: BlockPath { from, pivot_m: to.centre, to, turn_rad: turn, distance_in: (to.centre[0] - from.centre[0]).hypot(to.centre[2] - from.centre[2]) / IN2M },
-        placed: placed.clone(), legs: Vec::new(), lines: Vec::new(), stages: [first, placed], rects,
+        placed: placed.clone(), legs: Vec::new(), lines: Vec::new(), stages: [first, placed], rects, of,
     };
     crate::regiment_terrain::block_terrain(state, u, name, seams, terrain, &mv).map(|_| ())
 }

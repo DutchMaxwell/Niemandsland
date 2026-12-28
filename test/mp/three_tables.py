@@ -10,6 +10,7 @@ import time
 
 GUESTS = ("guest", "guest2")
 AWAY_S = 2.0
+UNIT = "mp2_fatigue"
 
 
 def start_third(run, room: str) -> None:
@@ -61,9 +62,43 @@ def _all(run, action: str) -> None:
         run.command(role, action)
 
 
+def _repairs(run) -> None:
+    """The host ends an activation. A table that differs asks and is put right; the others get nothing of it."""
+    roles = ("host", *GUESTS)
+
+    def seen(states: dict[str, dict]) -> list[tuple]:
+        """Per table: the place of the unit in inches from where it began, its matches, the lines of a repair."""
+        return [(round((states[r]["units"][UNIT]["positions"][0][2] - began) / 0.0254, 1), states[r]["one_core"]["checks_ok"],
+                 sum("the tables disagreed after its activation" in t for t in states[r]["battle_log_tail"])) for r in roles]
+
+    def expect(label: str, wanted: list[tuple]) -> None:
+        run.wait_condition(label, lambda s: seen(s) == wanted, timeout=20, diagnostic=lambda s: f"{seen(s)}, wanted {wanted}")
+        time.sleep(1.0)
+        if seen(run.states()) != wanted:
+            raise RuntimeError(f"{label}: it did not stay like that: {seen(run.states())}")
+        print(f"[mp2] PASS {label}: {wanted}")
+
+    _all(run, "set_automatic")
+    began = run.states()["host"]["units"][UNIT]["positions"][0][2]
+    # One asks, late: the other guest has agreed and moved the unit on before the repair is sent.
+    run.command("guest", "move_untold", {"unit": UNIT, "dz_in": 3.0})
+    run.proxies["guest"].freeze(20.0)
+    time.sleep(0.2)
+    run.command("host", "end_again", {"unit": UNIT})
+    run.wait_condition("the second guest agrees", lambda s: seen(s)[2][1] == 1, timeout=10, diagnostic=lambda s: repr(seen(s)))
+    run.command("guest2", "move_untold", {"unit": UNIT, "dz_in": -2.0})
+    run.proxies["guest"].freeze(0.0)
+    expect("only the table that asks is put right", [(0.0, 0, 1), (0.0, 1, 1), (-2.0, 1, 0)])
+    # Both ask: each is put right, and every log has one line for this End.
+    run.command("guest", "move_untold", {"unit": UNIT, "dz_in": 3.0})
+    run.command("host", "end_again", {"unit": UNIT})
+    expect("two tables ask about one End", [(0.0, 0, 2), (0.0, 2, 2), (0.0, 2, 1)])
+
+
 def scenario(run) -> None:
     _all(run, "setup")
     states = run.wait_condition("fixture on three tables", lambda s: all(v.get("fixture_ready") for v in s.values()))
+    _repairs(run)
     figures = len(states["host"]["objects"])
     count = int((states["host"].get("table_number") or ["", 0])[1])
 
