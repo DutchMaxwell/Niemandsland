@@ -4159,7 +4159,7 @@ func _refuse_foreign_activation(unit: GameUnit) -> bool:
 
 ## Online, during deployment the battle is not running yet: only the shared start (both Ready) begins it.
 func _online_deployment_running() -> bool:
-	return network_manager != null and network_manager.is_multiplayer_active() \
+	return network_manager != null and (network_manager.is_multiplayer_active() or _is_reconnecting) \
 		and opr_army_manager != null and opr_army_manager.game_phase == OPRArmyManager.GamePhase.DEPLOYMENT
 
 
@@ -9992,6 +9992,8 @@ func solo_begin_auto(unit: GameUnit, verb: int) -> void:
 	if cumbersome_why != "":
 		if battle_log != null:
 			battle_log.log_event(BattleLog.Category.GENERAL, cumbersome_why)
+		return
+	if _refuse_not_started_activation():
 		return
 	if await _solo_confirm_cast_first(unit):
 		solo_begin_cast(unit)

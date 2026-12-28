@@ -488,3 +488,120 @@ func test_host_loads_transports_before_the_battle(timeout := 120000) -> void:
 
 func test_guest_loads_transports_before_the_battle(timeout := 120000) -> void:
 	await _load_transport(2)
+
+
+func _shared_start() -> bool:
+	if not _t.net.remote_game_phase_changed.is_connected(_t.main._on_remote_game_phase_changed):
+		Import.wire_ready(_t.main, _t.net)
+	_t.net.validated_peers[2] = true
+	_t.net._host_record_ready(2, true)
+	_t.main._on_start_game_pressed()
+	for _i in 20:
+		if _t.main.opr_army_manager.game_phase == OPRArmyManager.GamePhase.PLAYING:
+			return true
+		await get_tree().process_frame
+	return _t.main.opr_army_manager.game_phase == OPRArmyManager.GamePhase.PLAYING
+
+
+func _cast_window_cards() -> Array:
+	var out: Array = []
+	for n in _t.main.find_children("*", "PromptCard", true, false):
+		if not n.is_queued_for_deletion() and (n as PromptCard).visible and str((n as PromptCard).title) == "Cast window":
+			out.append(n)
+	return out
+
+
+func _aof_table(own: GameUnit, rules: Array) -> void:
+	for gu in _t.main.opr_army_manager.game_units.values():
+		var u := gu as GameUnit
+		if u != null:
+			u.unit_properties["game_system"] = "aof"
+			u.unit_properties["faction_folder"] = "orcs"
+	own.unit_properties["special_rules"] = rules
+
+
+func test_speed_feat_refuses_while_reconnecting_then_spends_after_shared_start(timeout := 120000) -> void:
+	var own: GameUnit = await _deployment(1, false)
+	_aof_table(own, ["Speed Feat"])
+	_t.net.active = false
+	_t.main._is_reconnecting = true
+	_clear_toast()
+	_t.main.solo_spend_speed_feat(own)
+	assert_str(_toast()).override_failure_message("reconnect refusal toast: '%s'" % _toast()).is_equal(NOT_STARTED)
+	assert_bool(own.unit_properties.has("speed_feat_used_speed_feat")) \
+		.override_failure_message("the feat was spent while the link was down").is_false()
+	assert_bool(own.unit_properties.has("spell_move_mod")) \
+		.override_failure_message("the movement modifier landed while the link was down").is_false()
+	_t.net.active = true
+	_t.main._is_reconnecting = false
+	_clear_toast()
+	_t.main.solo_spend_speed_feat(own)
+	assert_str(_toast()).override_failure_message("still-deployment toast: '%s'" % _toast()).is_equal(NOT_STARTED)
+	assert_bool(own.unit_properties.has("speed_feat_used_speed_feat")) \
+		.override_failure_message("the feat was spent before the shared start").is_false()
+	assert_bool(own.unit_properties.has("spell_move_mod")) \
+		.override_failure_message("the movement modifier landed before the shared start").is_false()
+	assert_bool(await _shared_start()).override_failure_message("the shared start did not begin the battle").is_true()
+	await _t.main.core_activation_start(own)
+	_t.main.solo_spend_speed_feat(own)
+	assert_bool(bool(own.unit_properties.get("speed_feat_used_speed_feat", false))) \
+		.override_failure_message("the feat did not spend after the shared start").is_true()
+	assert_bool(own.unit_properties.has("spell_move_mod")) \
+		.override_failure_message("the movement modifier did not land after the shared start").is_true()
+	assert_bool(_t.lines.any(func(l: String) -> bool: return l.contains("spends its once-per-game move bonus"))) \
+		.override_failure_message("no Speed Feat line: %s" % [_t.lines]).is_true()
+
+
+func test_direct_rush_does_not_ask_the_cast_window_in_deployment_then_asks_once_after_start(timeout := 120000) -> void:
+	var own: GameUnit = await _deployment(1, false)
+	_aof_table(own, ["Caster(2)"])
+	own.casts_current = 2
+	_clear_toast()
+	var lines_before := _t.lines.size()
+	var done := [false]
+	(func() -> void:
+		await _t.main.solo_begin_auto(own, AiDecision.Action.RUSH)
+		done[0] = true).call()
+	for _i in 4:
+		await get_tree().process_frame
+	var cards := _cast_window_cards()
+	assert_int(cards.size()).override_failure_message("deployment opened the Cast window card").is_equal(0)
+	assert_bool(done[0]).override_failure_message("the refused Rush did not return before the cast window").is_true()
+	assert_bool(_t.main._solo_cast_asked.has(own.get_instance_id())) \
+		.override_failure_message("a refused deployment Rush used up the round's cast-window reminder").is_false()
+	assert_int(_t.lines.size()).override_failure_message("the refused deployment Rush wrote battle-log lines: %s" % [_t.lines.slice(lines_before)]).is_equal(lines_before)
+	assert_str(_toast()).override_failure_message("deployment Rush toast: '%s'" % _toast()).is_equal(NOT_STARTED)
+	if not cards.is_empty():
+		(cards[0] as PromptCard).resolve(false)
+		for _i in 120:
+			if done[0]:
+				break
+			await get_tree().process_frame
+	assert_bool(await _shared_start()).override_failure_message("the shared start did not begin the battle").is_true()
+	await _t.main.core_activation_start(own)
+	_clear_toast()
+	done[0] = false
+	(func() -> void:
+		await _t.main.solo_begin_auto(own, AiDecision.Action.RUSH)
+		done[0] = true).call()
+	for _i in 120:
+		if not _cast_window_cards().is_empty():
+			break
+		await get_tree().process_frame
+	cards = _cast_window_cards()
+	assert_int(cards.size()).override_failure_message("after the start the Rush did not ask the Cast window once").is_equal(1)
+	if cards.is_empty():
+		return
+	assert_bool(_t.main._solo_cast_asked.has(own.get_instance_id())) \
+		.override_failure_message("the Cast window ask was not recorded").is_true()
+	assert_bool(done[0]).override_failure_message("the Rush returned before the Cast window was answered").is_false()
+	(cards[0] as PromptCard).resolve(false)
+	for _i in 240:
+		if done[0]:
+			break
+		await get_tree().process_frame
+	assert_bool(done[0]).override_failure_message("the Rush did not continue after the Cast window answer").is_true()
+	_t.main._solo_end_targeting()
+	await _t.main.solo_begin_auto(own, AiDecision.Action.RUSH)
+	assert_int(_cast_window_cards().size()).override_failure_message("the same round asked the Cast window a second time").is_equal(0)
+	_t.main._solo_end_targeting()
