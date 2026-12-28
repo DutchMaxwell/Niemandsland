@@ -583,9 +583,11 @@ pub(crate) fn charge_score(
 }
 
 /// What each living Hero joined to `i` strikes a charge's target with: his index, profiles and attacks. From `PENDING_EPOCH_CHARGE_COUNT`
-/// in Grimdark Future and Age of Fantasy the choice of a charge counts him beside his squad (Core Rules v3.6.1 p. 2, Hero).
+/// in Grimdark Future, Age of Fantasy and AoF: Regiments the choice of a charge counts him beside his squad (Core Rules v3.6.1 p. 2, Hero;
+/// Regiments Advanced Rules v3.6.1, Hero and Who Can Strike: in the front row, or beside the block as one model).
 fn hero_strikes(state: &State, statics: &[UnitStatic], i: usize, sc: &mut Scratch, rules_epoch: u32) -> Vec<(usize, Vec<ShootProfile>, Vec<i64>)> {
-    if !rule_on(rules_epoch, crate::acts::PENDING_EPOCH_CHARGE_COUNT) || !crate::model_allowance::by_member(state, i, rules_epoch) { return Vec::new(); }
+    let strikes_along = crate::model_allowance::by_member(state, i, rules_epoch) || crate::regiment::block(state, i).is_some();
+    if !rule_on(rules_epoch, crate::acts::PENDING_EPOCH_CHARGE_COUNT) || !strikes_along { return Vec::new(); }
     let mut own = |h: usize| {
         let us = &statics[state.roster.profile[h]];
         expected_strikes(us, state, h, rules_epoch, sc);
