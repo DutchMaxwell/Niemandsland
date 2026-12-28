@@ -41,10 +41,14 @@ var _preview_link := ""
 ## API Client for parsing
 var api_client: OPRApiClient
 var _load_generation := 0
+var _offer_third_seat := false
 ## The table's armies by seat (main sets it): an import into a held seat asks first. Null = no question.
 var army_manager: OPRArmyManager = null
 ## The table can refuse a list. A standalone picker has no table admission step.
 var import_to_table: Callable
+## Asked on every open: true when the host of a two-human room may offer seat 3 for co-op.
+var third_seat_offered: Callable
+var _assigned_seat: int = 1
 ## Where the recent lists are kept (tests hand in a temporary file).
 var recent_path := RecentArmyLists.DEFAULT
 var read_clipboard: Callable = DisplayServer.clipboard_get
@@ -55,6 +59,9 @@ func _ready() -> void:
 	add_to_group(PromptCard.COVERING)
 	visibility_changed.connect(func() -> void:
 		if visible:
+			_offer_third_seat = third_seat_offered.is_valid() and bool(third_seat_offered.call())
+			var fallback := not _offer_third_seat and _assigned_seat != 3 and player_option.selected == 2
+			_select_player(0 if fallback else player_option.selected)
 			_fill_recent()
 			_opponent_line.visible = _table() != null and not _table().network_manager.is_multiplayer_active()
 			UiPolish.grab_first_focus.call_deferred(self))
@@ -632,6 +639,7 @@ func _reset_dialog() -> void:
 
 ## Sets the pre-selected player for import.
 func set_player(player_id: int) -> void:
+	_assigned_seat = player_id
 	# Find index for the given player ID
 	for i in range(player_option.item_count):
 		if player_option.get_item_id(i) == player_id:
@@ -647,5 +655,7 @@ func _select_player(index: int) -> void:
 		var segment := segments.get_child(i) as Button
 		HouseStyle.set_selected(segment, i == index)
 		if i >= 2:
-			segment.visible = i == index
+			segment.visible = (_offer_third_seat and i == 2) or i == index or i + 1 == _assigned_seat
 	HouseStyle.join_segments(segments as BoxContainer)   # one frame round the pair (sheet 04 .seg)
+	if ai_check != null:
+		ai_check.text = "AI-controlled" if _offer_third_seat and index == 2 else "AI-controlled (Solo)"

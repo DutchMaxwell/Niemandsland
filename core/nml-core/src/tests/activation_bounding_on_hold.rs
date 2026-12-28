@@ -25,7 +25,7 @@ fn game(blind: bool) -> Game {
 /// `a` declares `kind` with `roll` inches rolled and its model dragged `dragged` inches (0 = no drag). Every die shows a 6.
 /// Answers the end of the activation and whether a defense die was asked, so whether anything hit.
 fn run(epoch: u32, (st, stats, ground): &Game, kind: i64, shoot: bool, roll: f64, dragged: f64) -> (ActStep, bool) {
-    let paid = Input::Paid { start: true, dangerous: false, beats: true, surprise: false, pre_melee: [0, 0], wounds_start: None, bounding_in: roll };
+    let paid = Input::Paid { start: true, dangerous: false, beats: true, surprise: false, pre_melee: [0, 0], wounds_start: None, bounding_in: roll.into() };
     let mut t = vec![Begin, paid];
     if dragged > 0.0 { t.push(Placed { pose: None, at: vec![[-dragged * IN2M, 0.0, 0.0]], trails: vec![], free: false }); }
     t.push(Intent { kind, shoot: shoot.then(|| "b".into()), split: None, charge: None, no_step: true, no_defender_step: false, teleport: None });
@@ -57,6 +57,17 @@ fn a_step_inside_the_roll_keeps_the_hold_and_counts_as_moved() {
     assert_eq!(told(&run(ON, &g, ADVANCE, false, 0.0, 2.0).0).0.len(), 0);
 }
 
+/// A Hold that went further than its roll was never one: the step refuses it, whatever the table asked before.
+#[test]
+fn a_hold_past_its_roll_is_refused() {
+    let g = game(false);
+    for (epoch, dragged, refused) in [(ON, 2.0, false), (ON, 2.5, true), (ON - 1, 2.5, false)] {
+        let end = run(epoch, &g, HOLD, false, 2.0, dragged).0;
+        let said = if let ActStep::Refused { reason, .. } = &end { reason.as_str() } else { "" };
+        assert_eq!(said, if refused { "Charger: a Hold moves no further than the inches rolled for it" } else { "" }, "epoch {epoch}, {dragged}: {end:?}");
+    }
+}
+
 #[test]
 fn a_rush_inside_the_roll_still_shoots() {
     let g = game(false);
@@ -81,7 +92,7 @@ fn there_and_back_costs_the_way() {
     let trail = |out: f64| vec![vec![[0.0, 0.0], [-out * IN2M, 0.0], [-0.5 * IN2M, 0.0]]];
     for (out, lines) in [(1.0, 1), (1.5, 0)] {
         // Ends 0.5" away; the way is 1.5" or 2.5".
-        let paid = Input::Paid { start: true, dangerous: false, beats: true, surprise: false, pre_melee: [0, 0], wounds_start: None, bounding_in: 2.0 };
+        let paid = Input::Paid { start: true, dangerous: false, beats: true, surprise: false, pre_melee: [0, 0], wounds_start: None, bounding_in: 2.0.into() };
         let placed = Placed { pose: None, at: vec![[-0.5 * IN2M, 0.0, 0.0]], trails: trail(out), free: false };
         let intent = Intent { kind: ADVANCE, shoot: None, split: None, charge: None, no_step: true, no_defender_step: false, teleport: None };
         let end = drive_charge_at(Seams { rules_epoch: ON, ..melee_seams() }, &stats, &st, &ground, vec![Begin, paid, placed, intent], |_, n| vec![6; n]);
@@ -102,7 +113,7 @@ fn ladder() -> Game {
 fn a_climb_counts_toward_the_roll() {
     let (st, stats, ground) = ladder();
     for (roll, lines) in [(3.0, Vec::new()), (6.0, vec!["Bounding: Charger moves 5.0\" and still holds".to_string()])] {
-        let paid = Input::Paid { start: true, dangerous: false, beats: true, surprise: false, pre_melee: [0, 0], wounds_start: None, bounding_in: roll };
+        let paid = Input::Paid { start: true, dangerous: false, beats: true, surprise: false, pre_melee: [0, 0], wounds_start: None, bounding_in: roll.into() };
         let placed = Placed { pose: None, at: vec![[IN2M, 0.0, -1.5 * IN2M]], trails: vec![], free: false };
         let intent = Intent { kind: ADVANCE, shoot: None, split: None, charge: None, no_step: true, no_defender_step: false, teleport: None };
         let end = drive_charge_at(Seams { rules_epoch: ON, ..melee_seams() }, &stats, &st, &ground, vec![Begin, paid, placed, intent], |_, n| vec![6; n]);
@@ -127,7 +138,7 @@ fn a_blocks_climb_counts_toward_the_roll() {
     let at = vec![to.to_world(from.to_local(st.positions[0][0]))];
     let pose = Some(crate::activation::BlockPose { anchor: to.to_world([0.0, to.half_extents[1]]), facing_rad: to.facing_rad });
     for (roll, holds) in [(3.0, false), (6.0, true)] {
-        let paid = Input::Paid { start: true, dangerous: false, beats: true, surprise: false, pre_melee: [0, 0], wounds_start: None, bounding_in: roll };
+        let paid = Input::Paid { start: true, dangerous: false, beats: true, surprise: false, pre_melee: [0, 0], wounds_start: None, bounding_in: roll.into() };
         let placed = Placed { pose, at: at.clone(), trails: vec![], free: false };
         let seams = Seams { rules_epoch: ON, hero_attach: true, ..melee_seams() };
         let t = [Begin, paid, placed];
@@ -137,7 +148,7 @@ fn a_blocks_climb_counts_toward_the_roll() {
 
 /// `a` declares `kind` and walks its model along `path` (inches along x from its start); answers the end and the dice asked.
 fn walk(epoch: u32, (st, stats, ground): &Game, kind: i64, shoot: bool, roll: f64, path: &[f64]) -> (ActStep, Vec<String>) {
-    let paid = Input::Paid { start: true, dangerous: false, beats: true, surprise: false, pre_melee: [0, 0], wounds_start: None, bounding_in: roll };
+    let paid = Input::Paid { start: true, dangerous: false, beats: true, surprise: false, pre_melee: [0, 0], wounds_start: None, bounding_in: roll.into() };
     let trails = vec![path.iter().map(|x| [x * IN2M, 0.0]).collect()];
     let placed = Placed { pose: None, at: vec![[path[path.len() - 1] * IN2M, 0.0, 0.0]], trails, free: false };
     let intent = Intent { kind, shoot: shoot.then(|| "b".into()), split: None, charge: None, no_step: true, no_defender_step: false, teleport: None };
@@ -262,7 +273,7 @@ fn a_block_with_a_large_hero_keeps_its_depth() {
     let seams = Seams { rules_epoch: ON, moved_shoot: true, sighting: true, shelf_sight: true, hero_attach: true, ..melee_seams() };
     for (ahead, aside, steps) in [(0.0, 0.0, false), (0.2, 1.6, true)] {
         let ((st, stats, ground), placed) = placed_block(ahead, aside);
-        let paid = Input::Paid { start: true, dangerous: false, beats: true, surprise: false, pre_melee: [0, 0], wounds_start: None, bounding_in: 2.0 };
+        let paid = Input::Paid { start: true, dangerous: false, beats: true, surprise: false, pre_melee: [0, 0], wounds_start: None, bounding_in: 2.0.into() };
         let mut t = vec![Begin, paid, placed];
         assert_eq!(crate::activation::stepped_on_hold(&st, 0, RUSH, &t, seams, &ground), steps, "open, {aside}");
         let refusal = crate::activation::rush_shot_refusal_at(&stats, &st, 0, RUSH, &t, seams, &ground);
@@ -283,13 +294,13 @@ fn a_block_that_turns_and_steps_holds_and_has_moved() {
     let seams = Seams { rules_epoch: ON, moved_shoot: true, sighting: true, shelf_sight: true, hero_attach: true, ..melee_seams() };
     for (deg, ahead, held, moved) in [(90.0, 0.0, true, false), (90.0, 1.0, true, true), (135.0, 0.0, true, false), (90.0, 2.5, false, true)] {
         let ((st, stats, ground), placed) = turned_block(ahead, 0.0, deg);
-        let paid = Input::Paid { start: true, dangerous: false, beats: true, surprise: false, pre_melee: [0, 0], wounds_start: None, bounding_in: 2.0 };
+        let paid = Input::Paid { start: true, dangerous: false, beats: true, surprise: false, pre_melee: [0, 0], wounds_start: None, bounding_in: 2.0.into() };
         let mut t = vec![Begin, paid, placed.clone()];
         assert_eq!(crate::activation::stepped_on_hold(&st, 0, RUSH, &t, seams, &ground), held && moved, "stepped, {deg} {ahead}");
         let refusal = crate::activation::rush_shot_refusal_at(&stats, &st, 0, RUSH, &t, seams, &ground);
         assert_eq!(refusal.is_none(), held, "aim, {deg} {ahead}: {refusal:?}");
         let Placed { pose, at, .. } = placed else { unreachable!() };
-        let drop = crate::activation::Drop { mode: RUSH, placed: at, pose, bounding_in: 2.0, ..Default::default() };
+        let drop = crate::activation::Drop { mode: RUSH, placed: at, pose, bounding_in: 2.0.into(), ..Default::default() };
         let gate = crate::activation::check_move(&stats, &st, 0, seams, &ground, &drop, true);
         assert!(matches!(gate, crate::activation::Check::Ok { .. }), "drag, {deg} {ahead}: {gate:?}");
         t.push(Intent { kind: RUSH, shoot: held.then(|| "b".into()), split: None, charge: None, no_step: true, no_defender_step: false, teleport: None });

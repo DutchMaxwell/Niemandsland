@@ -304,10 +304,12 @@ func _serialize_object(obj: Node3D) -> Dictionary:
 	elif obj.is_in_group("sandbox_terrain"):
 		# Free-placed casual terrain (ruin / forest / hazard cluster). Checked BEFORE the
 		# generic "terrain" group, which it also belongs to. Cluster members rebuild
-		# deterministically from the (saved) network_id seed, so only the identity is stored.
+		# from their own seed, defaulting to the saved network ID for older tables.
 		data["type"] = "sandbox_terrain"
 		data["prop_id"] = obj.get_meta("prop_id", "")
 		data["prop_kind"] = obj.get_meta("prop_kind", 0)
+		if obj is TerrainGroupBase:
+			data["scatter_seed"] = obj.scatter_seed()
 	elif obj.is_in_group("terrain"):
 		data["type"] = "terrain"
 	else:
@@ -316,6 +318,8 @@ func _serialize_object(obj: Node3D) -> Dictionary:
 
 	# Common properties
 	data["name"] = obj.name
+	if obj.get_meta("locked", false):
+		data["locked"] = true
 	data["network_id"] = obj.get_meta("network_id", 0)
 	data["position"] = [obj.global_position.x, obj.global_position.y, obj.global_position.z]
 	data["rotation"] = [obj.rotation_degrees.x, obj.rotation_degrees.y, obj.rotation_degrees.z]
@@ -365,6 +369,8 @@ func _serialize_game_units() -> Array:
 			var reg = army_manager.regiments[game_unit.unit_id]
 			if reg and is_instance_valid(reg.tray):
 				unit_data["regiment"] = reg.to_dict()
+				if reg.tray.get_meta("locked", false):
+					unit_data["regiment"]["locked"] = true
 
 		units.append(unit_data)
 
@@ -386,6 +392,8 @@ func _serialize_game_state() -> Dictionary:
 		"table_turn": table_turn_getter.call() if table_turn_getter.is_valid() else [],   # optional key, as rule_state
 		"roll_off": roll_off_getter.call() if roll_off_getter.is_valid() else {},   # optional too
 		"token_library": lib,
+		# Seat -> list total, for the points advice after CONTINUE. Optional key, as rule_state: without it, unknown.
+		"list_points": army_manager.all_list_points() if army_manager else {},
 		# NML-949: match-level rule bookkeeping (once-per-game / per-round counters that are
 		# not per-unit). Carried on the MP full-state push too, since that reuses this serializer.
 		"rule_state": army_manager.rule_state.duplicate(true) if army_manager else {},
@@ -876,6 +884,7 @@ func _deserialize_object(data: Dictionary, generation: int = -1, army_table: int
 					# unit's save/load test: every model came back "valid" and was freed a frame later.
 					if is_instance_valid(existing) and not existing.is_queued_for_deletion():
 						restore_game_unit_state(existing, game_unit_id, model_idx)
+						object_manager.set_object_locked(existing, data.get("locked", false))
 						return true
 				var loaded = _loaded_game_units[game_unit_id]
 				var game_unit = loaded.game_unit as GameUnit
@@ -904,13 +913,20 @@ func _deserialize_object(data: Dictionary, generation: int = -1, army_table: int
 					if net_id >= 0:
 						spawned_obj.set_meta("network_id", net_id)
 					restore_game_unit_state(spawned_obj, game_unit_id, model_idx)
+					object_manager.set_object_locked(spawned_obj, data.get("locked", false))
 					return true
 			else:
 				push_warning("Could not restore OPR unit: game_unit_id=%s" % game_unit_id)
 			return false
 		"tts_import":
+			# Retain the latest lock on this paste alone, even if a new table reuses the ID.
+			data = data.duplicate()
+			object_manager.pending_imports[net_id] = data
 			spawned_obj = await _spawn_tts_object(data, position)
-			if spawned_obj != null and generation >= 0 and restore_superseded(generation):
+			var current := is_same(object_manager.pending_imports.get(net_id), data)
+			if current:
+				object_manager.pending_imports.erase(net_id)
+			if spawned_obj != null and (not current or (generation >= 0 and restore_superseded(generation))):
 				spawned_obj.queue_free()
 				return false
 		"custom_model":
@@ -931,7 +947,7 @@ func _deserialize_object(data: Dictionary, generation: int = -1, army_table: int
 		"sandbox_terrain":
 			var prop_id = data.get("prop_id", "")
 			var prop_kind = int(data.get("prop_kind", 0))
-			spawned_obj = object_manager.spawn_sandbox_terrain(prop_id, prop_kind, position, false, net_id)
+			spawned_obj = object_manager.spawn_sandbox_terrain(prop_id, prop_kind, position, false, net_id, int(data.get("scatter_seed", -1)))
 		_:
 			push_warning("Unknown object type: %s" % obj_type)
 			return false
@@ -943,6 +959,7 @@ func _deserialize_object(data: Dictionary, generation: int = -1, army_table: int
 			spawned_obj.set_meta("network_id", net_id)
 		# Restore a persisted delete (hidden) state for generic objects. A hidden/deleted object
 		# also drops its collision so it isn't measured/selected at its old spot (dead-base bug).
+		object_manager.set_object_locked(spawned_obj, data.get("locked", false))
 		DeletedState.apply(spawned_obj, not bool(data.get("visible", true)))
 		return true
 
@@ -1227,8 +1244,10 @@ func _restore_regiments_after_load() -> void:
 		var rot_y = float(reg_data.get("tray_rot_y", 0.0))
 		var wounds_taken = int(reg_data.get("wounds_taken", 0))
 		var saved_net_id = int(reg_data.get("network_id", -1))   # keep tray MP identity (bus 036)
-		army_manager.restore_regiment(game_unit, frontage, pos, rot_y, wounds_taken, saved_net_id,
+		var restored: Regiment = army_manager.restore_regiment(game_unit, frontage, pos, rot_y, wounds_taken, saved_net_id,
 			reg_data.get("picked", {}), reg_data)
+		if restored:
+			object_manager.set_object_locked(restored.tray, reg_data.get("locked", false))
 
 
 ## Re-park loose models that were saved dead (G4). Their nodes were restored at their revive spot
@@ -1299,6 +1318,13 @@ func _deserialize_game_state(state_data: Dictionary) -> void:
 	var mission_id := SoloController.mission_state_from_dict(sm if sm is Dictionary else {})
 	if solo_mission_id_setter.is_valid():
 		solo_mission_id_setter.call(mission_id)
+	if army_manager != null:
+		army_manager.saved_list_points.clear()
+		var totals: Variant = state_data.get("list_points", {})
+		for seat: Variant in (totals if totals is Dictionary else {}):
+			var total: Variant = totals[seat]   # each entry by itself: a bad one is skipped, the others stay
+			if str(seat).is_valid_int() and (total is int or total is float):
+				army_manager.saved_list_points[int(str(seat))] = int(total)
 	# current_player is not restored: there is no turn-order system yet.
 	# Restore the custom-token library before markers re-render so colors/effects resolve.
 	if radial_menu_controller and radial_menu_controller.token_library:

@@ -19,8 +19,13 @@ pub(crate) fn walked_in(state: &State, u: usize, drop: &Drop, seams: Seams, terr
         let Ok(mv) = crate::regiment_move::check(state, u, "", to, legs, 1e9) else { return f64::INFINITY };
         return crate::regiment_terrain::block_terrain(state, u, "", seams, terrain, &mv).map_or(f64::INFINITY, |w| w.walked_in.into_iter().fold(0.0, f64::max));
     }
+    let u = super::standing_member(state, u, seams).unwrap_or(u); // a joined Hero alone is the unit
+    // each model by the rules of its own member, the joined Heroes counted in
+    let who = crate::model_allowance::owners(state, u, drop.placed.len(), seams.rules_epoch);
+    let whole = super::with_heroes(state, u, drop.placed.len(), seams.rules_epoch);
+    let state = whole.as_ref().unwrap_or(state);
     if state.positions[u].len() != drop.placed.len() { return f64::INFINITY; }
-    super::walk_models(state, u, "", None, seams, terrain, drop, &mut Walk::default()).map_or(f64::INFINITY, |w| w.x)
+    super::walk_models(state, u, "", None, seams, terrain, drop, &mut Walk { who, ..Walk::default() }).map_or(f64::INFINITY, |w| w.x)
 }
 
 /// What the open placement walked, read against the inches rolled.
@@ -35,10 +40,10 @@ pub(super) enum Way {
 }
 
 pub(super) fn way(state: &State, u: usize, declared: i64, t: &[Input], seams: Seams, terrain: &Terrain) -> Way {
-    let rolled = t.iter().find_map(|x| match x { Input::Paid { bounding_in, .. } => Some(*bounding_in), _ => None }).unwrap_or(0.0);
+    let rolled = t.iter().find_map(|x| match x { Input::Paid { bounding_in, .. } => Some(bounding_in.unit), _ => None }).unwrap_or(0.0);
     let placed = t.iter().rev().find_map(|x| match x { Input::Placed { at, trails, pose, .. } => Some((at, trails, *pose)), _ => None });
     let Some((placed, trails, pose)) = placed.filter(|_| within_roll(declared, 0.0, rolled, seams.rules_epoch)) else { return Way::Unmeasured };
-    let drop = Drop { mode: declared, placed: placed.clone(), trails: trails.clone(), pose, bounding_in: rolled, ..Default::default() };
+    let drop = Drop { mode: declared, placed: placed.clone(), trails: trails.clone(), pose, ..Default::default() };
     match walked_in(state, u, &drop, seams, terrain) {
         walked if walked <= DROP_FLOOR_IN => Way::Unmeasured,
         walked if within_roll(declared, walked, rolled, seams.rules_epoch) => Way::Stepped(walked),
