@@ -68,6 +68,10 @@ static func objectives_changed(main: Node, objectives: Array = []) -> void:
 	main._on_objectives_changed(objectives)
 
 
+static func remote_table_settings(main: Node, settings: Dictionary) -> void:
+	main._on_remote_table_settings_changed(settings)
+
+
 static func deliver_terrain(main: Node, from_peer: int, layout: Dictionary) -> void:
 	var frame := MPCommand.encode("rpc", 1, {"m": "sync_table_settings", "a": [{"terrain_layout": layout}]})
 	main.network_manager._on_raw_command(from_peer, frame)

@@ -958,6 +958,7 @@ func _ready() -> void:
 	terrain_overlay.name = "TerrainOverlay"
 	terrain_overlay.visible = true  # Ensure it's visible
 	table.add_child(terrain_overlay)
+	map_layout_editor.objective_owners_provider = func() -> Array: return terrain_overlay.get_objective_owners()
 
 	# Give object_manager reference to terrain_overlay for terrain hints
 	object_manager.terrain_overlay = terrain_overlay
@@ -13605,11 +13606,9 @@ func _clear_map_objectives() -> void:
 		return
 	# Only the player who set them has them in the editor, the markers stand on every screen.
 	var n := maxi(map_layout_editor.mission_objectives.size(), terrain_overlay.get_objectives().size())
+	map_layout_editor.clear_objectives_and_history()
 	if n == 0:
 		return
-	map_layout_editor.mission_objectives.clear()
-	map_layout_editor._update_objectives_status()
-	map_layout_editor.grid_container.queue_redraw()
 	terrain_overlay.update_objectives([])
 	if battle_log != null:
 		battle_log.log_event(BattleLog.Category.GENERAL,
@@ -16897,10 +16896,10 @@ func _on_remote_table_settings_changed(settings: Dictionary) -> void:
 					world_objs.append(Vector3(obj[0], obj[1], obj[2]))
 					owners.append(int(obj[3]) if obj.size() >= 4 else 0)
 					table_inches.append(Vector2(obj[0], obj[2]) / 0.0254)
-			terrain_overlay.update_objectives(world_objs, owners)
 			if map_layout_editor != null:
-				map_layout_editor.set_objectives_from_table_inches(table_inches)
+				map_layout_editor.set_objectives_from_table_inches(table_inches, owners)
 				map_layout_editor.grid_container.queue_redraw()
+			terrain_overlay.update_objectives(world_objs, owners)
 
 	if settings.has("terrain_layout"):
 		var layout = settings["terrain_layout"]
@@ -19103,8 +19102,8 @@ func _apply_objective_edit(payload: Dictionary) -> void:
 	var table_inches: Array[Vector2] = []
 	for obj in world:
 		table_inches.append(Vector2(obj.x, obj.z) / 0.0254)
+	map_layout_editor.set_objectives_from_table_inches(table_inches, owners)
 	terrain_overlay.update_objectives(world, owners)
-	map_layout_editor.set_objectives_from_table_inches(table_inches)
 	map_layout_editor.grid_container.queue_redraw()
 	_broadcast_objectives_list()
 
@@ -19116,7 +19115,11 @@ func _on_objectives_changed(objectives: Array) -> void:
 	var world_objectives: Array[Vector3] = []
 	if map_layout_editor and map_layout_editor.has_method("get_objectives_for_overlay"):
 		world_objectives = map_layout_editor.get_objectives_for_overlay()
-	terrain_overlay.update_objectives_keeping_owners(world_objectives)
+	var restored: Variant = map_layout_editor.take_restored_objective_owners() if map_layout_editor != null and map_layout_editor.has_method("take_restored_objective_owners") else null
+	if restored is Array:
+		terrain_overlay.update_objectives(world_objectives, restored)
+	else:
+		terrain_overlay.update_objectives_keeping_owners(world_objectives)
 	if _is_guest_of_room():
 		_send_objective_edit(old_world, world_objectives)
 		return
