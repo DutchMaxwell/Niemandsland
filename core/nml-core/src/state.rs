@@ -748,6 +748,9 @@ pub struct State {
     /// 9685), the once-per-ROUND stamp of the Hit & Run free move, -1 for
     /// never; the same shape as `vs_mark_round`.
     pub hit_and_run_round: Vec<i64>,
+    /// `unit_properties["fired_round"]`: the round in which this member of a joined unit rolled attacks in the last volley of his unit, a miss
+    /// counts; -1 when he did not. Kept by `sim::step_after` alone, and not the table's `shot_round`, which any member's shot sets.
+    pub fired_round: Vec<i64>,
     /// `EPOCH_198_GRANT_SCOPE` (198): round stamp of the once-per-round end-of-activation Dash move (-1 = never).
     pub dash_round: Vec<i64>,
     /// Wave 4 (port-entrenched) — `unit_properties["moved_round"]`

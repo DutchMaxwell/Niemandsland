@@ -389,6 +389,8 @@ pub struct PlainLedger {
     #[serde(default = "neg_one")]
     hit_and_run_round: i64,
     #[serde(default = "neg_one")]
+    fired_round: i64,
+    #[serde(default = "neg_one")]
     dash_round: i64,
     /// Wave 4 — `unit_properties["delayed_action_round"]`
     /// (`SoloController.delayed_action_stamp`, solo_controller.gd:7969), the
@@ -1264,6 +1266,7 @@ pub(crate) fn state_of(
         cast_buffs: Vec::new(), beat_buffs: Vec::new(), beat_teleported: None, step_offered: Vec::new(), lent_late: Vec::new(), casualty_f32: false,
         vs_mark_round: vec![-1; n],
         hit_and_run_round: vec![-1; n],
+        fired_round: vec![-1; n],
         dash_round: vec![-1; n],
         moved_round: vec![-1; n],
         act_moved_round: vec![-1; n],
@@ -1464,6 +1467,7 @@ pub fn fold_ledger(
     st.buffs[ui].extend(ledger_buffs(ledger, rules_epoch));
     st.step_offered.extend(ledger.buffs.iter().filter(|b| b.offered).map(|b| (ui, b.to_live_mod(rules_epoch), false)));
     st.hit_and_run_round[ui] = ledger.hit_and_run_round;
+    st.fired_round[ui] = ledger.fired_round;
     st.dash_round[ui] = ledger.dash_round;
     st.delayed_action_round[ui] = ledger.delayed_action_round;
     // The table's bool is round-scoped by its own erase, so a stamp that

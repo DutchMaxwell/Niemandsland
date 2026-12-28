@@ -1027,6 +1027,8 @@ pub struct ShootResult {
     pub(crate) impact_rolled: bool, // The charge rolled Impact dice: it attacked, even if nothing strikes after them.
     /// A ranged weapon actually rolled attacks, even if none hit. Only regular volley groups contribute to the activation.
     pub volley_fired: bool,
+    /// The units whose own weapons rolled those attacks.
+    pub(crate) fired: Vec<usize>,
     /// The move that used the speed band. The table folds its own one-use records into that band.
     pub(crate) speed_move: Option<i64>,
     /// Unsaved wounds after Deadly, Shred and Regeneration — handed to the
@@ -2884,6 +2886,7 @@ pub(crate) fn resolve_volley_with_pick_label(
             tray.owner_next(sh.att.unit);
             let faces = tray.roll(n as usize);
             out.volley_fired = true;
+            out.fired.extend(sh.att.unit);
             out.rolls.push(Roll { kind: "attack", count: n, target, faces: faces.clone(), owner: sh.owner.into() });
             faces
         };

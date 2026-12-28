@@ -2766,6 +2766,7 @@ fn stamps_of(s: &State, u: usize) -> Vec<(&'static str, i64)> {
         ("growth_strike_round", s.growth_strike_round[u]),
         ("spot_round", s.spot_round[u]),
         ("piercing_spot_round", s.piercing_spot_round[u]),
+        ("fired_round", s.fired_round[u]),
     ]
 }
 
@@ -2880,6 +2881,7 @@ fn unit_deltas(before: &State, after: &State, pending: Option<usize>) -> Vec<Uni
             || !beat_buffs_left.is_empty()
         {
             let mut stamps = stamps_of(after, u);
+            stamps.retain(|s| s.0 != "fired_round" || before.fired_round[u].max(s.1) >= 0); // not where nobody ever wrote it
             if pending.is_some_and(|host| u == host || before.attached[host].contains(&u)) {
                 stamps.retain(|&(key, value)| match key {
                     "moved_round" => value != before.moved_round[u],
@@ -4522,6 +4524,7 @@ mod tests {
         st.buffs = vec![Vec::new(); n];
         st.vs_mark_round = vec![-1; n];
         st.hit_and_run_round = vec![-1; n];
+        st.fired_round = vec![-1; n];
         st.dash_round = vec![-1; n];
         st.moved_round = vec![-1; n];
         st.act_moved_round = vec![-1; n];

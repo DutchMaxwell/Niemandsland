@@ -107,6 +107,7 @@
             cast_buffs: Vec::new(), beat_buffs: Vec::new(), beat_teleported: None, step_offered: Vec::new(), lent_late: Vec::new(), casualty_f32: false,
             vs_mark_round: vec![-1; 4],
             hit_and_run_round: vec![-1; 4],
+            fired_round: vec![-1; 4],
             dash_round: vec![-1; 4],
             moved_round: vec![-1; 4],
             act_moved_round: vec![-1; 4],
@@ -1954,6 +1955,7 @@ mod ledger_lines2;
 mod melee_landing_gaps;
 mod joined_retaliate;
 mod joined_start_rolls;
+mod joined_step_after;
 mod retreating_strike;
 mod closest_base_reach;
     mod reply_speed;
