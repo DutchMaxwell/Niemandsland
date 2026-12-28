@@ -91,9 +91,12 @@ func test_ten_carriers_keep_rating_ten_and_pool_six_from_the_caster_group_epoch(
 	for system in ["gf", "aof", "aofr"]:
 		AiActRecorder.rules_epoch = 246
 		var u := _unit(["Caster Group"], 10, 0, system)
+		var rating := u.get_caster_value()
+		var starting := u.casts_current
+		var per_round := u.casts_per_round
 		var refilled := _refilled(u, 6)
 		AiActRecorder.rules_epoch = saved
-		assert_int(u.get_caster_value()).override_failure_message(system).is_equal(10)
-		assert_int(u.casts_current).override_failure_message(system).is_equal(6)
-		assert_int(u.casts_per_round).override_failure_message(system).is_equal(6)
+		assert_int(rating).override_failure_message(system).is_equal(10)
+		assert_int(starting).override_failure_message(system).is_equal(6)
+		assert_int(per_round).override_failure_message(system).is_equal(6)
 		assert_int(refilled).override_failure_message(system).is_equal(6)
