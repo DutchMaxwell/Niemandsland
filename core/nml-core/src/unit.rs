@@ -134,7 +134,7 @@ pub struct ShotModNote {
 /// `in_cover` and `fatigued` are the DYNAMIC three that `sim::ctx_of`
 /// and `sim::ctx_of_melee` write over the template per call.
 /// One Stealth-family rule of a defender (Machine-Fog, Entrenched, Grounded Evasion ..): what it takes and when it holds.
-#[derive(Debug, Clone, Copy, Default)]
+#[derive(Debug, Clone, Copy, Default, PartialEq)]
 pub struct HitRule {
     pub name: &'static str,
     /// To-hit penalty for the enemy; 0 = an empty slot of `Ctx::hit_rules`.
@@ -152,7 +152,7 @@ pub struct HitRule {
     pub still: bool,
 }
 
-#[derive(Debug, Clone, Copy, Default)]
+#[derive(Debug, Clone, Copy, Default, PartialEq)]
 pub struct Ctx {
     /// `EPOCH_199_MARK_GRANTS`: `hit_rules` is stamped and every rule in it counts; the single `stealth_alias_*` /
     /// `stationary_alias_*` winner below stays empty.
@@ -1238,7 +1238,7 @@ impl Ctx {
 /// entry, as `AiEv.stamp_conditional_ap` ai_ev.gd:283-315 hands it to
 /// `AiCombatMath.conditional_ap_bonus`. Carried verbatim rather than resolved
 /// here: the bonus depends on the DEFENDER, which the static layer never sees.
-#[derive(Debug, Clone, Default)]
+#[derive(Debug, Clone, Default, PartialEq)]
 pub struct CondAp {
     pub ap_bonus: i64,
     pub charge_only: bool,
@@ -1278,7 +1278,7 @@ pub struct CondAp {
 
 /// One merged, stamped weapon profile — `base_profile`
 /// plus the `stamp_sergeant` facets `profile_ev` actually reads.
-#[derive(Debug, Clone, Default)]
+#[derive(Debug, Clone, Default, PartialEq)]
 pub struct ShootProfile {
     pub name: String,
     /// The MERGED raw attack count; the survivor scaling happens per call.
