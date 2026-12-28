@@ -2590,7 +2590,8 @@ fn charge_by(self, state: &State, t: &Terrain, si: usize, ci: usize, band: &Char
         let bases = [&movers, &tgt].map(|u| u.iter().map(|m| radius_of(state, *m)).fold(0.0, f64::max));
         !t.within_reach(&pos, &to, (cap + crate::sim::BASE_CONTACT_EPSILON_IN) * IN2M, bases, class)
     };
-    if open[0] && far(if ignores_difficult { band.far_in } else { DIFFICULT_MOVE_CAP_IN }, terrain::is_difficult)
+    let through = if crate::model_allowance::one_ignores_difficult(state, si, self.rules_epoch) { band.far_in } else { DIFFICULT_MOVE_CAP_IN };
+    if open[0] && far(through, terrain::is_difficult)
         || open[1] && far(band.far_in, |k| terrain::is_dangerous(k) || terrain::is_unstable(k)) { return None; }
     let (avoid_diff, avoid_dang) = (avoid_diff && !open[0], avoid_dang && !open[1]);
     let ch = Move {
