@@ -8,15 +8,16 @@ pub(crate) fn within_roll(declared: i64, walked_in: f64, rolled_in: f64, rules_e
 }
 
 /// The inches `u`'s move to `drop.placed` walked, as the drop's judge counts them (`walk_models`: the furthest model's trail,
-/// climbs and paid drops in, an uncounted jump out; no trail: the straight line). A block placed by its pose walks its centre's
-/// two legs (the turn between them is no walk). A placement that does not match, or a way the judge refuses, proves no step.
+/// climbs and paid drops in, an uncounted jump out; no trail: the straight line). A block placed by its pose spends what its two
+/// legs cost its models (paid ground in; the turn between them is no walk). A placement that does not match, or a way the judge refuses, proves no step.
 pub(crate) fn walked_in(state: &State, u: usize, drop: &Drop, seams: Seams, terrain: &Terrain) -> f64 {
     if let Some((block, pose)) = crate::regiment::block(state, u).zip(drop.pose) {
         let ((s, c), deep) = (pose.facing_rad.sin_cos(), block.half_extents[1]);
         let centre = [pose.anchor[0] - s * deep, block.centre[1], pose.anchor[2] - c * deep];
         if (centre[0] - block.centre[0]).hypot(centre[2] - block.centre[2]) <= DROP_FLOOR_IN * INCHES_TO_METERS { return 0.0; } // a turn on the spot
         let (to, legs) = (crate::regiment_move::Pose { centre, facing_rad: pose.facing_rad }, crate::regiment_move::Mode::Advance);
-        return crate::regiment_move::check(state, u, "", to, legs, 1e9).map_or(f64::INFINITY, |m| m.path.distance_in);
+        let Ok(mv) = crate::regiment_move::check(state, u, "", to, legs, 1e9) else { return f64::INFINITY };
+        return crate::regiment_terrain::block_terrain(state, u, "", seams, terrain, &mv).map_or(f64::INFINITY, |w| w.walked_in.into_iter().fold(0.0, f64::max));
     }
     if state.positions[u].len() != drop.placed.len() { return f64::INFINITY; }
     super::walk_models(state, u, "", None, seams, terrain, drop, &mut Walk::default()).map_or(f64::INFINITY, |w| w.x)

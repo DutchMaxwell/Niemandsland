@@ -5261,7 +5261,10 @@ static func _stepped_on_hold(main, unit: GameUnit) -> bool:
 		return false
 	var s: Dictionary = _sessions[host.unit_id]
 	var core: Object = main.solo_controller._core_node_ready()
-	return bool(core.rush_shot_refusal(int(s["handle"]), host.unit_id, declared_mode(main, host), _tape(main, host, s)).get("stepped", false))
+	var mode: int = declared_mode(main, host)
+	if pick_is_no_action():   # an unused Charge pick is a Rush, as the refusal and the shot itself ask it
+		mode = mini(mode, AiDecision.Action.RUSH)
+	return bool(core.rush_shot_refusal(int(s["handle"]), host.unit_id, mode, _tape(main, host, s)).get("stepped", false))
 
 
 ## AoF: Regiments v3.6.1, Hold and Pivoting: a block that only turned, or that nobody touched, has held - from the block-move

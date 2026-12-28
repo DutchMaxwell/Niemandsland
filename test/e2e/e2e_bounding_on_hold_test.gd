@@ -59,6 +59,14 @@ func test_a_rush_inside_the_roll_holds_and_shoots(epoch: int, holds: bool, test_
 	assert_bool(_t.lines.any(func(l: String) -> bool: return "fires" in l)).override_failure_message(said).is_equal(holds)
 
 
+## A Charge picked and not used is a Rush before the table asks for the shot mode, as in the shot itself.
+func test_a_step_inside_the_roll_with_charge_picked_is_a_hold() -> void:
+	var units := await _started(EPOCH)
+	var wolves: GameUnit = units[0]
+	await _t.walk(wolves, -0.8, 0.0, CoreActivation.CAP_CHARGE)
+	assert_int(CoreActivation.human_shot_mode(_t.main, wolves)).override_failure_message("\n".join(_t.lines)).is_equal(AiDecision.Action.HOLD)
+
+
 ## A drag past the roll is the declared move as before.
 func test_a_drag_past_the_roll_is_an_advance() -> void:
 	var units := await _started(EPOCH)

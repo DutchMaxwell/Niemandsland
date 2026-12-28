@@ -110,6 +110,31 @@ fn a_climb_counts_toward_the_roll() {
     }
 }
 
+/// A block's step is movement spent: it costs what its movement check costs, the climb in it (Core Rules v3.6.1, Vertical
+/// Movement), not the flat way of its centre.
+#[test]
+fn a_blocks_climb_counts_toward_the_roll() {
+    let (mut st, _, ground) = ladder();
+    let mut list = st.profiles.list.clone();
+    let p = &mut list[st.roster.profile[0]];
+    (p.game_system, p.base_w_mm, p.base_d_mm) = ("aofr".into(), 25.0, 25.0);
+    st.profiles = std::rc::Rc::new(crate::state::Profiles { list, index: Default::default() });
+    st.regiment = vec![None; st.positions.len()];
+    let anchor = [st.positions[0][0][0] + 0.0125, 0.0, st.positions[0][0][2]];
+    st.regiment[0] = Some(crate::state::RegimentPose { facing_rad: std::f64::consts::FRAC_PI_2, anchor, frontage: 1, start_models: 1 });
+    let from = crate::regiment::block(&st, 0).unwrap();
+    let to = crate::regiment::Block { centre: [from.centre[0] + 2.0 * IN2M, from.centre[1], from.centre[2]], ..from };
+    let at = vec![to.to_world(from.to_local(st.positions[0][0]))];
+    let pose = Some(crate::activation::BlockPose { anchor: to.to_world([0.0, to.half_extents[1]]), facing_rad: to.facing_rad });
+    for (roll, holds) in [(3.0, false), (6.0, true)] {
+        let paid = Input::Paid { start: true, dangerous: false, beats: true, surprise: false, pre_melee: [0, 0], wounds_start: None, bounding_in: roll };
+        let placed = Placed { pose, at: at.clone(), trails: vec![], free: false };
+        let seams = Seams { rules_epoch: ON, hero_attach: true, ..melee_seams() };
+        let t = [Begin, paid, placed];
+        assert_eq!(crate::activation::stepped_on_hold(&st, 0, ADVANCE, &t, seams, &ground), holds, "roll {roll}");
+    }
+}
+
 /// `a` declares `kind` and walks its model along `path` (inches along x from its start); answers the end and the dice asked.
 fn walk(epoch: u32, (st, stats, ground): &Game, kind: i64, shoot: bool, roll: f64, path: &[f64]) -> (ActStep, Vec<String>) {
     let paid = Input::Paid { start: true, dangerous: false, beats: true, surprise: false, pre_melee: [0, 0], wounds_start: None, bounding_in: roll };
@@ -175,6 +200,7 @@ fn a_block_walks_its_two_legs() {
     (list[0].game_system, list[0].base_w_mm, list[0].base_d_mm) = ("aofr".into(), 25.0, 25.0);
     st.profiles = std::rc::Rc::new(crate::state::Profiles { list, index: Default::default() });
     st.positions[0] = vec![[0.0; 3]; 5];
+    std::rc::Rc::make_mut(&mut st.radii)[0] = vec![0.0125; 5];
     st.regiment = vec![Some(crate::state::RegimentPose { facing_rad: 0.0, anchor: [0.0; 3], frontage: 5, start_models: 5 }), None, None, None];
     let block = crate::regiment::block(&st, 0).unwrap();
     let centre = [block.centre[0] + 1.3 * IN2M, 0.0, block.centre[2] + 1.3 * IN2M];
