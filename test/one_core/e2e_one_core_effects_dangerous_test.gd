@@ -506,7 +506,7 @@ func test_passed_wound_morale_keeps_the_relic_and_logs_the_core_line_once() -> v
 
 
 ## Only the earlier bend clips the cell. The start, final point and straight chord all miss it.
-func test_point_rush_keeps_the_earlier_bend_and_tests_morale_at_half(timeout := 60000) -> void:
+func test_manual_rush_keeps_the_earlier_bend_and_tests_morale_at_half(timeout := 60000) -> void:
 	_reset_board([2], _epoch0)
 	var u := _make_unit(1, "Runners", 6, -1.2, {}, RIFLE)
 	for i in u.models.size():
@@ -519,16 +519,21 @@ func test_point_rush_keeps_the_earlier_bend_and_tests_morale_at_half(timeout := 
 	_painted[cell] = overlay.grid_cells.get(cell)
 	overlay.grid_cells[cell] = overlay.TerrainType.DANGEROUS
 	assert_bool(await _main.core_activation_start(u)).is_true()
+	_main.object_manager.set_movement_cap(ObjectManager.MovementCap.RUSH)
 	var bend := PackedVector2Array([Vector2(-1.2, 0) * INCH, Vector2(-0.2, 0.1) * INCH, Vector2(-INCH, 0)])
-	_main.move_trails.ledger.record(1, u.unit_id, u.get_name(), 720, bend, 1)
-	u.models[0].node.global_position.x = -INCH
+	# Finish the same Rush by hand. Only the first drop crosses the dangerous cell.
+	var finish := PackedVector2Array([bend[-1], Vector2(-1.6, 0) * INCH])
+	const Drop := preload("res://test/support/strafe_facade.gd")
+	var drop_id := 0
+	for path: PackedVector2Array in [bend, finish]:
+		u.models[0].node.global_position.x = path[-1].x
+		var drop := CoreActivation.place(_main, u, AiDecision.Action.RUSH, {720: path})
+		assert_bool(drop.get("ok", false)).override_failure_message(str(drop)).is_true()
+		drop_id += 1
+		_main.move_trails.ledger.record(1, u.unit_id, u.get_name(), 720, path, drop_id)
+		await Drop.drop(_main, [{"node": u.models[0].node, "path": path, "inches": MoveLedger.length_inches(path)}])
 	_seed_faces([1, 5, 4, 3, 6])
-	await _main.solo_begin_auto(u, AiDecision.Action.RUSH)
-	var goal: Vector3 = _main.solo_controller.unit_centre(u) - Vector3(0.6 * INCH, 0, 0)
-	await SoloHarness.click_auto_point(_main, goal)
-	await get_tree().process_frame
-	await get_tree().process_frame
-	await SoloHarness.click_auto_point(_main, goal)
+	await _main.radial_menu_controller.card_end_activation(u)
 	var text := "\n".join(_log_lines())
 	assert_int(text.count("takes one Dangerous terrain test")).override_failure_message(text).is_equal(1)
 	assert_int(u.get_alive_count()).is_equal(3)

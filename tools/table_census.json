@@ -134,6 +134,7 @@
         "scripts/main.gd:_solo_validate_target": "asks the core doors shoot_verdict (the shoot leg), melee_verdict and charge_target_refusal (the melee leg) for the target verdict and words its answer as the refusal text; the alive reads are the core door combined_alive; decides nothing",
         "scripts/solo/core_activation.gd:melee_verdict": "packs the two melee_gap measuring queries (the nearest pair within the epoch's vertical strike reach and the flat pair) for the core door melee_engage_verdict and returns its answer; decides nothing",
         "scripts/solo/core_activation.gd:charge_target_refusal": "packs the open activation's Charge drop and the enemy the player names for the core door check_move and returns its refusal; decides nothing",
+        "scripts/solo/core_activation.gd:may_name_short": "reads whether the open activation of a block holds a placed drop, so the charge door may be asked about a target beyond the engage distance; decides no rule outcome",
         "scripts/solo/solo_controller.gd:combined_alive": "packs AiEv.rules_view and returns the core door rules_combined_alive's living-model count; decides nothing"
       }
     },
@@ -149,6 +150,9 @@
       "adapters": {
         "scripts/hud/arrival_card.gd:_draw_ring": "HUD arrival card: shows the current step, decides nothing",
         "scripts/hud/arrival_card.gd:_init": "HUD arrival card: shows the current step, decides nothing",
+        "scripts/main.gd:_deploy_human_units": "collects the units of every human player's seat for the deployment guide via side_for_slot; decides nothing",
+        "scripts/main.gd:is_coop_table": "reads whether the table is pinned as co-op with an active computer seat; decides nothing",
+        "scripts/main.gd:side_for_slot": "maps a seat to its team side via TeamSides.side_for with the table's co-op flag and AI seats; decides nothing",
         "scripts/main.gd:_deployment_gate_refuses_start": "applies the answer of the core door deploy_start_refusal (asked in _units_still_on_tray): refuses the start while the core names units, words the toast and log line",
         "scripts/solo/deploy_rest.gd:of_unit": "reads one unit's words out of the core door impossible_rest's answer for the guided check mark; decides nothing",
         "scripts/main.gd:_deployment_impossible": "words the core door impossible_rest's answer (asked in DeployRest) for the start gate, one line per unit; decides nothing",
