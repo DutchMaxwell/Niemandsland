@@ -78,7 +78,8 @@ static func activation_pool(army: OPRArmyManager, units: Array[GameUnit]) -> Dic
 		if u.unit_id.is_empty() or army.get_game_unit_by_id(u.unit_id) != u:
 			return {"ok": false, "reason": "unit_id"}
 		var host := u.get_attached_to() as GameUnit
-		if SoloController.unit_in_reserve(u) or SoloController.unit_in_reserve(host) or army.transport_of(u) != null:
+		if SoloController.unit_in_reserve(u) or SoloController.unit_in_reserve(host) \
+				or SoloController.on_army_tray(u, army) or army.transport_of(u) != null:
 			return {"ok": false, "reason": "reserve_or_cargo"}
 		ids.append(u.unit_id)
 		rows.append(int(u.is_activated))
