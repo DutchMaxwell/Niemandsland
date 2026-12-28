@@ -44,6 +44,9 @@ const CTX_REROLL_COUNT := "reroll_count"
 ## What the roll is ABOUT ("Shooting: Rifle → Grunts (4+)") — shown on the tray (community
 ## #170) and mirrored to peers inside the same context Dictionary.
 const CTX_PURPOSE := "purpose"
+## The kind of roll (attack, defense, morale, cast, ...) so a peer words the battle-log line
+## like the sender; the receiver consumes it from its copy once per roll.
+const CTX_ROLL_KIND := "roll_kind"
 const CTX_TRAP_ROLL := "trap_roll"
 
 # === Public (static) ===
