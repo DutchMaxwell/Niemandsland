@@ -120,6 +120,9 @@ func test_the_guest_in_the_room_gets_the_result_with_the_load(timeout := 90000) 
 	var pushed: Array = _fake_net.sent.filter(func(s: Array) -> bool: return str(s[0]) == "sync_game_state")
 	assert_array(pushed).is_not_empty()
 	assert_str(str((pushed[0][1]["state"] as Dictionary).get("match_over", ""))).is_equal(words)
+	_main.network_manager = _real_net
+	_fake_net.free()   # in the body: the orphan count is taken before after_test
+	_fake_net = null
 
 
 ## The host of a room with one guest, which only records what it sends.
@@ -127,6 +130,7 @@ func _recording_host() -> Node:
 	var src := GDScript.new()
 	src.source_code = "extends \"res://scripts/network_manager.gd\"\nvar sent: Array = []\n" \
 		+ "func is_multiplayer_active() -> bool:\n\treturn true\n" \
+		+ "func broadcast_log_event(_c: int, _t: String, _a: bool = false, _d: String = \"\") -> void:\n\tpass\n" \
 		+ "func send_command(type: String, payload: Variant = {}, target_peer: int = 0) -> bool:\n" \
 		+ "\tsent.append([type, payload, target_peer])\n\treturn true\n"
 	assert_int(src.reload()).is_equal(OK)

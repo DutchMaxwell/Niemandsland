@@ -13716,7 +13716,7 @@ func _solo_final_round_active() -> bool:
 
 ## An Automatic table of two humans settles its match by itself too: no round opens after its result.
 func _round_action_finished() -> bool:
-	return _solo_game_finished and (_solo_alternation_active() or _solo_engine_automatic())
+	return _solo_game_finished   # at every rules level: Next Round never advances a finished game
 
 
 ## The menu and top bar share the same round action.
@@ -17073,6 +17073,7 @@ func _on_load_replacing_table(table_gone := true) -> void:
 		_new_board_asked = {}   # and a late yes must lay no board over the new one,
 		_cancel_rules_proposal()   # nor switch it to Automatic,
 		get_tree().call_group(&"table_question", "queue_free")   # neither from here nor from the card the other table opened
+		if is_instance_valid(_result_panel): _result_panel.free()   # the old table's result
 
 
 ## Load completed callback
@@ -17110,8 +17111,6 @@ func _on_load_completed(object_count: int) -> void:
 	sync_scout_phase_overlay()
 	_sync_loaded_zone_check()
 	solo_rehydrate_spell_state()   # NML-949: rebuild the spell bookkeeping the units carried in
-	if not save_manager.match_over.is_empty():   # the file of a finished battle: over again, with its own words
-		_finish_match_once(save_manager.match_over)
 	_settle_room_after_load()
 	if opr_army_manager.is_deployment_phase() and _roll_off_wire().restore(save_manager.roll_off):
 		_deploy_first_slot = int(_roll_off.result["winner"])
@@ -17122,6 +17121,10 @@ func _on_load_completed(object_count: int) -> void:
 	var playing := solo_ai_slots.size() == 1 and opr_army_manager.game_phase == OPRArmyManager.GamePhase.PLAYING
 	_solo_rebind_ai_reserves_after_load(reply != null or playing)
 	_refresh_solo_panel()   # step 17: a fresh-process load leaves armies[] empty; the trays carry the seats
+	if not save_manager.match_over.is_empty():   # the file of a finished battle: over again, after the seats and their controller stand
+		if not solo_ai_slots.is_empty():
+			_ensure_solo_controller()   # a new one would clear the result
+		_finish_match_once(save_manager.match_over)
 
 	# An unmarked save can already be past "keep waiting". Consume the checkpoint before
 	# any sync or await so a second load notification cannot roll the same reserves again.
@@ -17604,6 +17607,8 @@ func _sync_loaded_state_to_clients(round_starts := false) -> void:
 	state["roll_off"] = roll_off_result()
 	state["solo_ai_slots"] = ai_slots_sync_payload(solo_ai_slots)   # as at a join: the file names its own computer seats
 	state["coop_table"] = solo_coop_table
+	if _solo_game_finished:   # as at a join
+		state["match_over"] = _match_words
 	network_manager.send_command("sync_game_state", {"state": state}, 0)
 	if _online_turn_room():
 		network_manager.send_command("restore_rules_automation", {}, 0)   # as at a rejoin
@@ -17836,7 +17841,7 @@ func _rpc_sync_game_state(state: Dictionary) -> void:
 	if arrival == _states_arrived:   # a newer state waits or builds: written before this way back, so that one ends with it
 		CoreActivation.restart_cut(self)
 		network_manager.send_command("table_stands", {"attempt": state.get("attempt", 0)}, 1)
-	if state.has("match_over"):   # the match ended while this guest was away
+	if not str(state.get("match_over", "")).is_empty():   # the match ended while this guest was away, or with the file the host loaded
 		_finish_match_once(str(state["match_over"]))
 
 
