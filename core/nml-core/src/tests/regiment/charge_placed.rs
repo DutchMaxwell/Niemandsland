@@ -387,25 +387,25 @@ fn a_charge_with_no_way_to_a_lone_model_ends_as_close_as_the_block_can_come() {
         "Block: no way into contact - the charge ends as close to Block as the block can come");
 }
 
-/// The same with the model off to one side: a block that turns at it comes closer than one that keeps its own facing.
+/// The same with the model off to the block's side, behind a gap one base wide: a block that turns at it comes closer
+/// than one that keeps its own facing.
 #[test]
 fn a_short_charge_on_a_lone_model_may_turn_at_it() {
-    let mut st = lone(walls(1.6), 2.5);
+    let mut st = lone(duel(10, 5, [0.0, 8.0], 180.0), 0.0);
+    st.positions[1] = vec![[10.0 * IN2M, 0.0, 8.0 * IN2M]];
     for (u, side) in [(2, -1.0), (3, 1.0)] {
-        put(&mut st, u, 5, 5, [1.25 + side * (1.6 + 5.0 * BASE_IN) / 2.0, 4.0], 0.0);
+        put(&mut st, u, 5, 5, [6.0, 8.0 + side * (1.6 + 5.0 * BASE_IN) / 2.0], 90.0);
         st.alive[u] = 5;
     }
-    let from = crate::regiment::block(&st, 0).expect("a block").centre;
-    let to = st.positions[1][0];
-    let yaw = (to[0] - from[0]).atan2(to[2] - from[2]);
-    let at = |d: f64| [from[0] + yaw.sin() * d, from[2] + yaw.cos() * d];
-    let way = |d: f64| check(&st, 0, "Block", Pose { centre: [at(d)[0], 0.0, at(d)[1]], facing_rad: yaw }, Mode::Charge, 12.0).is_ok();
+    assert_eq!(refused(charge(&st, Some(([0.0, 8.0 * IN2M], 180.0)))),
+        "Block: no way into contact - the charge ends as close to Block as the block can come", "where it stands is not as close");
+    // turned at the model, the furthest legal place along that line, a tenth of a millimetre at a time
+    let way = |x: f64| check(&st, 0, "Block", Pose { centre: [x, 0.0, 8.0 * IN2M], facing_rad: std::f64::consts::FRAC_PI_2 }, Mode::Charge, 12.0).is_ok();
     assert!(way(0.0), "the block may turn at the model where it stands");
-    // the furthest legal place along that line, a tenth of a millimetre at a time
-    let far = (1..).map(|k| f64::from(k) * 1e-4).take_while(|&d| way(d)).last().expect("it can come closer");
-    let (after, _) = done(charge(&st, Some((at(far), yaw.to_degrees()))));
+    let far = (1..).map(|k| f64::from(k) * 1e-4).take_while(|&x| way(x)).last().expect("it can come closer");
+    let (after, _) = done(charge(&st, Some(([far, 8.0 * IN2M], 90.0))));
     let pose = after.regiment[0].expect("a block");
-    assert!((pose.facing_rad - yaw).abs() < 1e-3, "{pose:?}");
+    assert!((pose.facing_rad - std::f64::consts::FRAC_PI_2).abs() < 1e-3, "{pose:?}");
 }
 
 /// Spec RG-16c: a drop flush beside the place the search found counts for a lone model too.
@@ -415,5 +415,24 @@ fn a_flush_drop_beside_a_lone_model_is_taken() {
     for x in [0.0, 1.0, 1.9] {
         let (after, _) = done(charge(&st, Some(([x * IN2M, 2.0 * BASE_M], 180.0))));
         assert!((after.regiment[0].expect("a block").anchor[0] - x * IN2M).abs() < 1e-3, "{x}");
+    }
+}
+
+#[test]
+fn zz_probe_lone() {
+    for x in [4.0, 5.0, 6.0, 7.0] {
+        for ax in [-3.5, -2.5, -1.5] {
+            for (zw, gap) in [(2.5, 1.6), (2.5, 2.4), (3.5, 2.4), (3.5, 3.0)] {
+                let mut st = lone(duel(10, 5, [0.0, 8.0], 180.0), x);
+                put(&mut st, 2, 5, 5, [ax, 6.4], 0.0);
+                let mid = 1.5 + (x - 1.5) * (7.5 - zw) / 7.0;
+                st.radii = std::rc::Rc::new(vec![vec![BASE_M / 2.0; 10]; 6]);
+                put(&mut st, 3, 3, 3, [mid - (gap + 3.0 * BASE_IN) / 2.0, zw], 0.0);
+                st.alive[3] = 3;
+                st.alive[2] = 5;
+                eprintln!("PROBE case x={x} ax={ax} zw={zw} gap={gap}");
+                let _ = charge(&st, Some(([0.0, 8.0], 180.0)));
+            }
+        }
     }
 }
