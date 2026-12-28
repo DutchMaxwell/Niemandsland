@@ -8,6 +8,12 @@ static func install(main: Node, net: Node) -> void:
 	main.save_manager.network_manager = net
 	if main.radial_menu_controller != null:
 		main.radial_menu_controller.network_manager = net
+	if not net.remote_table_settings_changed.is_connected(main._on_remote_table_settings_changed):
+		net.remote_table_settings_changed.connect(main._on_remote_table_settings_changed)
+	if not net.command_received.is_connected(main._on_network_command):
+		net.command_received.connect(main._on_network_command)
+	if net.has_signal("remote_objective_owner_updated") and not net.remote_objective_owner_updated.is_connected(main._on_remote_objective_owner_updated):
+		net.remote_objective_owner_updated.connect(main._on_remote_objective_owner_updated)
 
 
 static func joined_by_dialog(main: Node) -> void:
@@ -65,6 +71,32 @@ static func objectives_changed(main: Node, objectives: Array = []) -> void:
 static func deliver_terrain(main: Node, from_peer: int, layout: Dictionary) -> void:
 	var frame := MPCommand.encode("rpc", 1, {"m": "sync_table_settings", "a": [{"terrain_layout": layout}]})
 	main.network_manager._on_raw_command(from_peer, frame)
+
+
+static func deliver_objectives(main: Node, from_peer: int, objectives: Array) -> void:
+	var frame := MPCommand.encode("rpc", 1, {"m": "sync_table_settings", "a": [{"objectives": objectives}]})
+	main.network_manager._on_raw_command(from_peer, frame)
+
+
+static func deliver_objective_edit(main: Node, from_peer: int, edit: Dictionary, number: Array = []) -> void:
+	var frame := MPCommand.encode("objective_edit", 1, edit, number)
+	main.network_manager._on_raw_command(from_peer, frame)
+
+
+static func deliver_objective_owner(main: Node, from_peer: int, index: int, owner: int, number: Array = []) -> void:
+	var frame := MPCommand.encode("rpc", 1, {"m": "sync_objective_owner", "a": [index, owner]}, number)
+	main.network_manager._on_raw_command(from_peer, frame)
+
+
+static func deliver_army_header(main: Node, from_peer: int, seat: int, number := 0) -> void:
+	var frame := MPCommand.encode("rpc", 1, {"m": "sync_army_header", "a": [seat, "List", 1, number]})
+	main.network_manager._on_raw_command(from_peer, frame)
+
+
+static func army_stands(main: Node, seat: int) -> void:
+	var net: Node = main.network_manager
+	net.army_is_over(seat, true)
+	net._hand_out_held()
 
 
 static func toast(main: Node) -> String:

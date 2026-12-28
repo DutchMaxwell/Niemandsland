@@ -169,7 +169,7 @@ func _keep_if_unheard(req: int, waiter: Dictionary) -> void:
 		{
 			"req": req,
 			"slot": int(waiter.get("slot", 0)),
-			"line": line,
+			"line": "" if rq.has("again") else line,  # asked again: nobody has answered
 			"occ": ActivationJournal.occurrence_of(rq)
 		}
 	)
@@ -187,7 +187,7 @@ func _cancel_again(net: Variant, peer_id: int, slot: int) -> void:
 		if not occurrence.is_empty():
 			payload["occ"] = occurrence
 		net.send_command("request_cancelled", payload, peer_id)
-		if _callable_alive(_log_line, _log_owner_id):
+		if _callable_alive(_log_line, _log_owner_id) and not str(entry["line"]).is_empty():
 			_log_line.call(entry["line"])
 
 
