@@ -19079,6 +19079,7 @@ fn resolve_with(
                 // The snap the table narrates (`said_snap`): its size and the models left at their band.
                 let mut said_snap = (0.0, 0);
                 if let Some((Some((snapped, s)), _)) = per_model {
+                    if let Some((arcs, _)) = charge_arcs.as_mut() { mr.pay_snap(arcs, &next, &snapped, si); }
                     next = snapped;
                     said_snap = s;
                 }
