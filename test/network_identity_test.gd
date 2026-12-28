@@ -55,12 +55,11 @@ func test_known_token_reclaims_its_reserved_slot() -> void:
 	var nm := _make_manager()
 	nm.token_to_slot["guestT"] = 2
 	nm.slot_to_peer[2] = nm.SLOT_RESERVED_PEER
-	nm._next_slot = 3
 	var slot: int = nm._resolve_slot_for_token("guestT", 99)
 	assert_int(slot).is_equal(2)               # SAME slot reclaimed
 	assert_int(nm.slot_to_peer[2]).is_equal(99)  # rebound to the new peer
 	assert_int(nm.peer_to_slot[99]).is_equal(2)
-	assert_int(nm._next_slot).is_equal(3)       # no new slot consumed
+	assert_int(nm._allocate_fresh_slot(100)).is_equal(3)       # no new slot consumed
 
 
 func test_guest_token_never_gets_host_slot_one() -> void:
@@ -178,10 +177,10 @@ func test_disconnect_game_clears_identity_maps() -> void:
 	nm.slot_to_peer[2] = 7
 	nm.peer_to_slot[7] = 2
 	nm._my_assigned_slot = 2
-	nm._next_slot = 5
+	nm.host_seat = 2
 	nm.disconnect_game()
 	assert_bool(nm.token_to_slot.is_empty()).is_true()
 	assert_bool(nm.slot_to_peer.is_empty()).is_true()
 	assert_bool(nm.peer_to_slot.is_empty()).is_true()
-	assert_int(nm._next_slot).is_equal(2)
+	assert_int(nm.host_seat).is_equal(1)
 	assert_int(nm._my_assigned_slot).is_equal(0)

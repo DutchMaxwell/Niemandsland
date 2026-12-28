@@ -43,6 +43,7 @@ var _create: Button
 var _next: Label
 var table_mode := false   # set before setup: the page opened at the table (rows read-only, no step 05)
 var human_seats: Array = []   # set before setup: seats a connected human holds (#196: never NACHTMAHR's)
+var offer_third_seat := false   # set before setup: hosted two-human room offers Player 3 (Green)
 
 
 func setup(opponent: SetupOpponent, values: Array) -> void:
@@ -73,7 +74,10 @@ func setup(opponent: SetupOpponent, values: Array) -> void:
 	cards.add_theme_constant_override(&"separation", 12)
 	left.add_child(cards)
 	for entry: Array in WHO:
-		cards.add_child(_who_card(entry[0], entry[1], entry[2], entry[3]))
+		var title: String = "Together against NACHTMAHR" if offer_third_seat and entry[0] == "solo" else entry[1]
+		var caption: String = "You and the other player share one side. The computer opponent builds its own list and plays by the rules." \
+			if offer_third_seat and entry[0] == "solo" else entry[2]
+		cards.add_child(_who_card(entry[0], title, caption, entry[3]))
 	_solo = _solo_card()
 	var air := Control.new()   # 12 px between the cards and the Solo fields (sheet 03b), on top of the column's 8
 	air.custom_minimum_size.y = 4
@@ -91,7 +95,11 @@ func setup(opponent: SetupOpponent, values: Array) -> void:
 		for change: Node in left.find_children("Change*", "Button", true, false):
 			(change as Control).visible = false
 		if human_seats.has(_opponent.seat):
-			_opponent.choose_seat(3 - _opponent.seat)
+			var choices: Array = [3, 2, 1] if offer_third_seat else [3 - _opponent.seat]
+			for s: int in choices:
+				if not human_seats.has(s):
+					_opponent.choose_seat(s)
+					break
 	_keys = HBoxContainer.new()   # the key legend at the foot of the page, as state one
 	_keys.add_theme_constant_override(&"separation", 8)
 	for pair: Array in [["Tab", "next step"], ["← →", "choose"], ["Enter", "create table"],
@@ -261,6 +269,8 @@ func _solo_card() -> PanelContainer:
 	_seat = _field(row, "AI PLAYS AS", "Seat")
 	_seat.add_item("Player 2 (Red)", 2)
 	_seat.add_item("Player 1 (Blue)", 1)
+	if offer_third_seat:
+		_seat.add_item("Player 3 (Green)", 3)
 	for i in _seat.item_count:   # #196: a seat a connected human holds is not on offer
 		if human_seats.has(_seat.get_item_id(i)):
 			_seat.set_item_disabled(i, true)

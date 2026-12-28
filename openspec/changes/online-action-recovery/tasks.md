@@ -75,11 +75,15 @@ on two tables over a real relay unless it says otherwise. Tasks marked *parallel
 - [ ] 3.10 The guest's copy after the host did not return: it can be looked at and saved, nothing is played in it, with
   and without a computer. Depends on 3.9. Proof: Activate, a drag and Next round begin nothing there, no unit of the
   computer moves; the saved file opened as host goes on, and another player joins it.
+- [ ] 3.11 The host chooses which army of a saved game they play. Depends on 3.10. Proof, with the save opened before the
+  room and in an open room: the roll-off, both Ready votes, the way back after a lost connection, whose turn it is and
+  who is asked follow the new seats; a save against the computer asks nothing; with two people and the computer, a
+  guest in the room and one who joins get the other person's army.
 
 ## 4. Saving and the whole walk
-- [ ] 4.1 Saving by hand and autosave during an open activation. Depends on 3.1. *Parallel* to the rest of 3. Proof:
-  save between two wounds, load: the attack has not begun, and all wounds of it are gone; an autosave that waits is
-  dropped by a load.
+- [ ] 4.1 Saving by hand and autosave during an open activation, also while a cut attack is being finished. Depends on
+  3.1. *Parallel* to the rest of 3. Proof: save between two wounds, load: the attack has not begun, and all wounds of it
+  are gone; an autosave that waits is dropped by a load.
 - [ ] 4.2 The acceptance walk. Depends on all others. One melee and one volley over the relay; each link, the guest's
   and the host's, is cut directly before and directly after the first recorded effect while the guest still sees an
   open step. Each cut again while the table is being built, once with a late answer and once with the End told twice.

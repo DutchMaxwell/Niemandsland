@@ -35,10 +35,11 @@ const BUNDLED_MANIFEST_PATH: String = "res://assets/model_manifest.json"
 ## shipped appear without a re-export. Same schema as the bundled file (the offline fallback).
 const REMOTE_MANIFEST_FILE: String = "model_manifest.json"
 ## ctex texture roles the game actually FETCHES + uses. "orm" is intentionally omitted: the material
-## path (opr_army_manager._brighten_ctex_materials) drops metallic/roughness (the game has no
-## reflection probes) and this batch's ORM has no AO, so the ORM texture (~5.6 MB/unit) is dead weight.
-## Re-enable in one line — add "orm" here — once a PBR/reflection render path revalidates the channel.
-const CTEX_ACTIVE_TEXTURE_ROLES: Array[String] = ["albedo", "normal"]
+## path (opr_army_manager._brighten_ctex_materials) keeps metallic 0 and drops the metallic map, so
+## the ORM texture (~5.6 MB/unit) is dead weight. "gloss" is the one-channel roughness map the game
+## keeps; an entry without it renders exactly as today. Re-enable ORM in one line only once a
+## PBR/reflection render path revalidates the channel.
+const CTEX_ACTIVE_TEXTURE_ROLES: Array[String] = ["albedo", "normal", "gloss"]
 ## AF option-label → part-slug map for loadout→variant model resolution (Handover I2). Data file so
 ## Model Forge and the game share one vocabulary; see variant_slug().
 const VARIANT_SLUG_MAP_PATH: String = "res://assets/label_slug_map.json"
@@ -785,8 +786,9 @@ static func _ctex_texture_blobs(ctex: Dictionary) -> Array:
 	return blobs
 
 
-## Local cache paths for a unit's ctex assets IF all are already downloaded, else {} (sync). Keys:
-## "mesh", "albedo", and "orm"/"normal" when present. Empty result → caller falls back to legacy GLB.
+## Local cache paths for a unit's ctex assets IF all required blobs are already downloaded, else {}
+## (sync). Keys: "mesh", "albedo", "normal" and cached "gloss" when present. Empty result → caller
+## falls back to legacy GLB; a missing gloss only keeps the figure matt.
 func ctex_cached_paths(faction: String, unit_name: String) -> Dictionary:
 	return _ctex_paths_if_cached(get_ctex_entry(faction, unit_name))
 
@@ -820,6 +822,8 @@ func _ctex_paths_if_cached(ctex: Dictionary) -> Dictionary:
 			if textures.has(role):
 				var sha: String = str(textures[role].get("sha256", ""))
 				if sha.is_empty() or not _ctex_tex.is_cached(sha):
+					if role == "gloss":
+						continue
 					return {}
 				out[role] = _ctex_tex.cache_path(sha)
 		if not out.has("albedo"):
@@ -837,6 +841,8 @@ func _ctex_paths_if_cached(ctex: Dictionary) -> Dictionary:
 			if mat.has(role):
 				var s: String = str(mat[role].get("sha256", ""))
 				if s.is_empty() or not _ctex_tex.is_cached(s):
+					if role == "gloss":
+						continue
 					return {}
 				surf[role] = _ctex_tex.cache_path(s)
 		if not surf.has("albedo"):
