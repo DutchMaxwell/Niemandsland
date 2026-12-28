@@ -783,3 +783,83 @@ func test_a_live_roll_waits_for_the_table_that_does_arrive() -> void:
 	assert_object(_main.object_manager.find_by_network_id(5011)).is_not_null()
 	assert_int(RoundHarness.hotseat_side_on_turn(_main)).is_equal(2)
 	assert_dict(_main.roll_off_result()).is_equal(roll)
+
+
+func test_two_rejoins_on_the_same_peer_during_the_build_get_one_handover() -> void:
+	var host := _net(true)
+	var guest := _net(false)
+	_seat(host)
+	_main.opr_army_manager.rules_automation = RulesAutomation.Level.AUTOMATIC
+	await _in_progress()
+	_rejoin(host, guest)
+	host.disconnect_guest(3)
+	_announce_return(host, guest)
+	await _wait_for_return()
+	await Boot.settle(get_tree(), 2)
+	var messages := _handover(host)
+	assert_int(messages.count("sync_game_state")).is_equal(1)
+	assert_int(messages.count("restore_rules_automation")).is_equal(1)
+
+
+func test_recovery_and_rejoin_share_one_reply(
+		first: String, test_parameters := [["recovery"], ["rejoin"], ["host leaves"]]) -> void:
+	var host := _net(true)
+	var guest := _net(false)
+	_seat(host)
+	_main.opr_army_manager.rules_automation = RulesAutomation.Level.AUTOMATIC
+	await _in_progress()
+	if first == "recovery":
+		host.validated_peers[3] = true
+		host.command_received.emit("request_game_state", {}, 3)
+	_rejoin(host, guest)
+	if first != "recovery":
+		host.command_received.emit("request_game_state", {}, 3)
+	assert_array(_handover(host)).is_empty()
+	if first == "host leaves":
+		var before: MultiplayerPeer = _main.multiplayer.multiplayer_peer
+		_main.disconnect_button.pressed.emit()
+		_main.multiplayer.multiplayer_peer = before
+	await _wait_for_return()
+	await Boot.settle(get_tree(), 3)
+	var messages := _handover(host)
+	if first == "host leaves":
+		assert_array(messages).is_empty()
+		return
+	assert_int(messages.count("sync_game_state")).is_equal(1)
+	assert_int(messages.count("restore_rules_automation")).is_equal(1)
+	assert_int(messages.rfind("sync_game_state")).is_less(messages.find("restore_rules_automation"))
+
+
+func test_a_copy_for_a_seated_guest_keeps_the_agreement(
+		newcomer: bool, test_parameters := [[false], [true]]) -> void:
+	var table := await _host_table()
+	var host := _net(true, table)
+	table.network_manager = host
+	table.object_manager._network_manager = host
+	var guest := _net(false)
+	_seat(guest)
+	host.connected_peers.append(2)
+	host.validated_peers[2] = true
+	host.slot_to_peer[2] = 2
+	assert_bool(host.is_rejoin(2)).is_false()
+	for side in [table, _main]:
+		side.opr_army_manager.rules_automation = RulesAutomation.Level.AUTOMATIC
+	if newcomer:
+		host.peer_version_validated.emit(2)
+	else:
+		guest.deliver(host, {"t": "request_game_state", "p": {}})
+	var reply := []
+	for frame in host.wire:
+		if frame.t in ["sync_game_state", "restore_rules_automation"]:
+			reply.append(frame.t)
+			host.deliver(guest, frame)
+	var expected := ["sync_game_state"]
+	if not newcomer:
+		expected.append("restore_rules_automation")
+	assert_array(reply).is_equal(expected)
+	await Boot.settle(get_tree(), 10)
+	for side in [table, _main]:
+		assert_bool(side.save_manager.is_restore_in_flight()).is_false()
+		assert_int(side.opr_army_manager.rules_automation).is_equal(
+			RulesAutomation.Level.MANUAL if newcomer else RulesAutomation.Level.AUTOMATIC
+		)

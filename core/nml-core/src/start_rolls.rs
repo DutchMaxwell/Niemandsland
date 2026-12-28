@@ -22,7 +22,7 @@ impl StartInches {
     /// The inches of the member `u` of the unit `si`. One number is the roll of `si` itself: where the members roll for themselves nobody
     /// else has a part in it. Where they do not, by the epoch or by the game, a key says nothing; a Hero whose squad falls after the roll keeps his.
     pub fn of(&self, state: &State, si: usize, u: usize, rules_epoch: u32) -> f64 {
-        let keyed = !self.own.is_empty() && rule_on(rules_epoch, PENDING_EPOCH_JOINED_EXTRA_MOVES) && matches!(state.profile(si).game_system.as_str(), "gf" | "aof");
+        let keyed = !self.own.is_empty() && each_for_himself(state, si, rules_epoch);
         let who = state.key(crate::sim::rules_member(state, u, rules_epoch));
         let own = self.own.iter().find(|(k, _)| keyed && k == who).map(|(_, inches)| *inches);
         own.unwrap_or(if keyed || (u != si && asks_each(state, si, rules_epoch)) { 0.0 } else { self.unit }).max(0.0)
@@ -36,6 +36,11 @@ impl StartInches {
     }
 
     pub fn is_none(&self) -> bool { self.unit == 0.0 && self.own.is_empty() }
+}
+
+/// Do the extra moves of a unit belong to its members, by the epoch and the game?
+pub(crate) fn each_for_himself(state: &State, u: usize, rules_epoch: u32) -> bool {
+    rule_on(rules_epoch, PENDING_EPOCH_JOINED_EXTRA_MOVES) && matches!(state.profile(u).game_system.as_str(), "gf" | "aof")
 }
 
 /// Does each member of `si`'s unit roll for himself?

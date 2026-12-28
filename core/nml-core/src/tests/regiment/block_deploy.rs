@@ -139,3 +139,44 @@ fn a_block_that_re_deploys_stays_whole() {
         assert!((0..a.len()).all(touches), "{mover:?}: base to base in its ranks");
     }
 }
+
+#[test]
+fn a_block_with_no_arrival_space_stays_in_reserve_and_can_retry() {
+    use crate::deployment::{arrive_one_plan_for_facts, ArrivalFacts, ArrivalZone};
+    let zone = ArrivalZone::Rect(Rect::new(-0.9144, -0.6096, 1.8288, 1.2192));
+    for band in [1.0, 6.0] {
+        let facts = ArrivalFacts { own_edge_band_m: band * INCH_M, ..Default::default() };
+        let arrive = |occupied: &mut Vec<Occupied>| arrive_one_plan_for_facts(
+            &zone, None, &[(0.0, 0.0)], occupied, &[], &[], &facts, &Terrain::absent(),
+            10, BASE_M / 2.0, true, "aofr", crate::acts::PENDING_EPOCH_AOFR_INFILTRATE_EDGE,
+        );
+        let mut occupied = vec![Occupied { pos: (0.0, 0.0), radius: 2.0 }];
+        assert!(arrive(&mut occupied).is_none());
+        assert_eq!(occupied.len(), 1);
+        assert_eq!(occupied[0].pos, (0.0, 0.0));
+        assert_eq!(occupied[0].radius, 2.0);
+        occupied.clear();
+        let plan = arrive(&mut occupied).expect("space was freed for the entire regiment");
+        assert_eq!(occupied.len(), 1);
+        assert_eq!(occupied[0].pos, plan.spot);
+        assert_eq!(occupied[0].radius, plan.radius);
+    }
+}
+
+#[test]
+fn an_exhausted_deployment_zone_reports_the_stack_before_play() {
+    use crate::deployment::{settle_units_at, settle_verdicts, SideDeploy, NO_ROOM_RULE_TEXT};
+    let zone = Rect::new(-0.07, 0.4, 0.14, 0.115);
+    let mut units = [regiment(20, &[], &zone), regiment(20, &[], &zone)];
+    units[1].key = "Second".into();
+    let (placements, lines) = deploy(&units, &zone, &[]);
+    assert_eq!(lines, [NO_ROOM_RULE_TEXT]);
+    let side = SideDeploy { placements, ..Default::default() };
+    let blocks: Vec<_> = settle_units_at(&units, &side, &zone, NOW).into_iter().map(|(_, u)| u).collect();
+    let verdicts = settle_verdicts(&blocks, &[1, 1], &[1.0; 2], &Terrain::absent(), &[], &[], NOW);
+    assert_eq!(verdicts.len(), 2);
+    for v in verdicts {
+        assert!(v.overlap_other > 0);
+        assert!(v.reasons().contains(&"overlaps another unit"));
+    }
+}
