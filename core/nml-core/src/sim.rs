@@ -13403,10 +13403,9 @@ fn best_spell_target(
         for &(ou, ref source) in &sources {
             let seen = if !sight_required {
                 true
-            } else if matches!(source, Cow::Owned(_)) {
-                rule_sight(source, board, ou, ti, seams)
-            } else if ou == origins[0].0 && state.attached_to.get(ou).copied().flatten().is_some()
-                && rule_on(rules_epoch, crate::acts::PENDING_EPOCH_CASTER_GROUP) {
+            } else if matches!(source, Cow::Owned(_))
+                || (ou == origins[0].0 && state.attached_to.get(ou).copied().flatten().is_some()
+                    && rule_on(rules_epoch, crate::acts::PENDING_EPOCH_CASTER_GROUP)) {
                 rule_sight(source, board, ou, ti, seams)
             } else if ou == si {
                 state.sees_idx(si, ti) && los[ti]
