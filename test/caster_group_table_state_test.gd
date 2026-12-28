@@ -64,3 +64,57 @@ func test_a_dictionary_special_rule_counts_as_caster_group() -> void:
 	var core: Object = ClassDB.instantiate("NmlCore")
 	var view := {"game_system": "gf", "special_rules": [{"name": "Caster Group"}], "alive": 3}
 	assert_bool(core.caster_group_eligible(view, 246)).override_failure_message("caster_group_eligible: " + str(core.last_error())).is_true()
+
+
+func _cast_round_trip(die: int) -> Dictionary:
+	var core: Object = ClassDB.instantiate("NmlCore")
+	var header := {"profiles": {"a": PROFILE}, "terrain": null, "knobs": {"rules_epoch": 246}}
+	assert_bool(core.set_game_header(header)).override_failure_message("set_game_header: " + str(core.last_error())).is_true()
+	var plain := {"round": 1, "rounds_total": 4, "scoring": "end", "units": {"a": _unit({"casts": 1})}}
+	var h: int = int(core.capture_plain(plain))
+	assert_int(h).override_failure_message("capture_plain: " + str(core.last_error())).is_not_equal(0)
+	var t: Array = [
+		{"t": "begin"},
+		{"t": "intent", "kind": 0},
+		{"t": "cast", "seq": 0, "caster": "a", "spell": "Protective Dome", "targets": ["a"], "threshold": 1, "base": 4},
+	]
+	var r: Dictionary = {}
+	for _i in 8:
+		r = core.step_activation(h, "a", t, false)
+		if str(r.get("step", "")) != "need_roll":
+			break
+		var faces: Array = []
+		for _j in int(r.get("faces", 0)):
+			faces.append(die)
+		t.append({"t": "faces", "faces": faces})
+	assert_str(str(r.get("step", ""))).override_failure_message("cast step: " + JSON.stringify(r)).is_equal("done")
+	var h2 := int(r.get("handle", 0))
+	assert_int(h2).override_failure_message("no post-cast handle: " + JSON.stringify(r)).is_not_equal(0)
+	var exported: Dictionary = core.plain_of(h2)
+	(exported["units"]["a"] as Dictionary)["profile"] = PROFILE.duplicate(true)
+	core.release(h)
+	core.release(h2)
+	var h3: int = int(core.capture_plain(exported))
+	assert_int(h3).override_failure_message("recapture: " + str(core.last_error())).is_not_equal(0)
+	var again: Dictionary = core.plain_of(h3)
+	core.release(h3)
+	return (again["units"] as Dictionary)["a"] as Dictionary
+
+
+func test_a_real_cast_at_246_writes_the_learned_bearer_and_lock_for_the_next_capture() -> void:
+	for die in [6, 1]:
+		var unit := _cast_round_trip(die)
+		assert_int(int(unit.get("caster_bearer", -9))).override_failure_message("die %d: %s" % [die, JSON.stringify(unit)]).is_equal(0)
+		assert_bool(bool(unit.get("caster_committed", false))).override_failure_message("die %d: %s" % [die, JSON.stringify(unit)]).is_true()
+
+
+func test_a_printed_caster_group_at_199_writes_the_base_text() -> void:
+	var core: Object = ClassDB.instantiate("NmlCore")
+	var header := {"profiles": {"a": PROFILE}, "terrain": null, "knobs": {"rules_epoch": 199}}
+	assert_bool(core.set_game_header(header)).override_failure_message("set_game_header: " + str(core.last_error())).is_true()
+	var plain := {"round": 1, "rounds_total": 4, "scoring": "end", "units": {"a": _unit({})}}
+	var h: int = int(core.capture_plain(plain))
+	assert_int(h).override_failure_message("capture_plain: " + str(core.last_error())).is_not_equal(0)
+	var out: Dictionary = core.plain_of(h)
+	core.release(h)
+	assert_str(JSON.stringify(out, "", true)).is_equal('{"objectives":[],"round":1,"rounds_total":4,"scoring":"end","units":{"a":{"alive":3,"player":1,"positions":[[0.0,0.0,0.0],[0.05,0.0,0.0],[0.1,0.0,0.0]],"radii":[0.016,0.016,0.016],"wounds":[1,1,1]}}}')

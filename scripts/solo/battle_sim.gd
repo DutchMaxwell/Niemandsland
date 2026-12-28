@@ -441,7 +441,7 @@ static func capture(army: OPRArmyManager, objectives_provider: Callable = Callab
 			var musician := _command_bearer(u, "Musician") if named else bearer
 			if kit.has("Banner") and kit.has("Musician") and musician != bearer:
 				units[uid]["cmd_musician"] = _bearer_slot(u, musician)
-		if not dormant and u.caster_group_eligible() and not model_numbers.is_empty():
+		if not dormant and not model_numbers.is_empty() and u.caster_group_eligible():
 			units[uid]["model_numbers"] = model_numbers
 		if dormant:
 			var du: Dictionary = units[uid]

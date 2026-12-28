@@ -542,7 +542,7 @@ fn a_whole_unit_retirement_announces_the_fallen_models_card_number() {
     st.clear_models(0);
     st.kits_drop(0);
     st.alive[0] = 0;
-    assert!(group_logs(&st).iter().any(|l| l == "Caster Group: Cultists - model 5 fell and the pool of 2 spell tokens retired."),
+    assert_eq!(group_logs(&st).iter().filter(|l| *l == "Caster Group: Cultists - model 5 fell and the pool of 2 spell tokens retired.").count(), 1,
         "{:?}", group_logs(&st));
 
     let mut withdrawn = board("aof");
@@ -554,7 +554,7 @@ fn a_whole_unit_retirement_announces_the_fallen_models_card_number() {
     withdrawn.caster_bearer[0] = Some(1);
     withdrawn.caster_committed[0] = true;
     crate::deployment::withdraw_as_destroyed(&mut withdrawn, 0, 1);
-    assert!(group_logs(&withdrawn).iter().any(|l| l == "Caster Group: Cultists - model 5 fell and the pool of 2 spell tokens retired."),
+    assert_eq!(group_logs(&withdrawn).iter().filter(|l| *l == "Caster Group: Cultists - model 5 fell and the pool of 2 spell tokens retired.").count(), 1,
         "{:?}", group_logs(&withdrawn));
 }
 
@@ -569,7 +569,7 @@ fn a_returned_model_without_a_card_number_is_named_as_such() {
     st.caster_bearer[0] = Some(0);
     st.wounds[0][0] = 0;
     sync(&mut st, 0, E);
-    assert!(group_logs(&st).iter().any(|l| l.contains("model 1 fell, a returned model takes over")),
+    assert_eq!(group_logs(&st).iter().filter(|l| l.contains("model 1 fell, a returned model takes over")).count(), 1,
         "{:?}", group_logs(&st));
 
     let mut fallen = board("aof");
@@ -581,7 +581,7 @@ fn a_returned_model_without_a_card_number_is_named_as_such() {
     fallen.caster_bearer[0] = Some(0);
     fallen.wounds[0][0] = 0;
     sync(&mut fallen, 0, E);
-    assert!(group_logs(&fallen).iter().any(|l| l.contains("a returned model fell, model 1 takes over")),
+    assert_eq!(group_logs(&fallen).iter().filter(|l| l.contains("a returned model fell, model 1 takes over")).count(), 1,
         "{:?}", group_logs(&fallen));
 }
 
@@ -631,8 +631,8 @@ fn a_standalone_dangerous_test_says_the_caster_group_line() {
     let terrain = crate::terrain::Terrain::absent();
     match step_dangerous(&statics, &st, "a", &terrain, &args, seams, &[vec![1]], "auto") {
         DangerousStep::Done { lines, .. } => {
-            assert!(lines.iter().any(|l| l.rule == "Caster Group"
-                && l.text == "Caster Group: Cultists - model 3 fell, model 5 takes over with 2 spell tokens."),
+            assert_eq!(lines.iter().filter(|l| l.rule == "Caster Group"
+                && l.text == "Caster Group: Cultists - model 3 fell, model 5 takes over with 2 spell tokens.").count(), 1,
                 "{:?}", lines.iter().map(|l| (&l.rule, &l.text)).collect::<Vec<_>>());
         }
         other => panic!("expected Done, got {other:?}"),
@@ -655,8 +655,8 @@ fn a_standalone_morale_test_says_the_caster_group_line() {
     let args = MoraleArgs { melee: true, land: true, ..Default::default() };
     match step_morale(&statics, &st, "a", &args, seams, &[vec![2]]) {
         MoraleStep::Done { lines, .. } => {
-            assert!(lines.iter().any(|l| l.rule == "Caster Group"
-                && l.text == "Caster Group: Cultists - model 5 fell and the pool of 2 spell tokens retired."),
+            assert_eq!(lines.iter().filter(|l| l.rule == "Caster Group"
+                && l.text == "Caster Group: Cultists - model 5 fell and the pool of 2 spell tokens retired.").count(), 1,
                 "{:?}", lines.iter().map(|l| (&l.rule, &l.text)).collect::<Vec<_>>());
         }
         other => panic!("expected Done, got {other:?}"),
