@@ -21,6 +21,10 @@ plain close-in correction in 1.4. Cover each printed name in the [design](design
 - [ ] 1.3 Use the same remaining distance in the range controller, movement ledger, group drag, trim and
   charge advice. Depends on 1.2, parallel with 1.4. Show the fast model picked up twice, undo, redo
   and reconnect. Compare the 5-inch personal ring, 4-inch shared limit and accepted drop on both seats.
+  Before epoch 248 is switched on, a cast sends the row of a joined Hero who stood still as well:
+  `_cast_placed` in `scripts/solo/core_activation.gd` leaves him out, so the rules core judges the squad alone.
+  Prove it with a flying squad, a plain Hero who stands and an enemy's lent Difficult Terrain rule: the full
+  and the shortened placement get the same 6-inch limit, and a unit that stood still stays a Hold.
 - [ ] 1.4 Check Flying, Traversal and Strider per base on every actual leg in the move step and gate.
   Depends on 1.2, parallel with 1.3. Prove passage through a unit, a blocked wall, a late Difficult
   crossing in both processing orders and the trigger, size and timing of a Dangerous test on a bent

@@ -318,13 +318,31 @@ fn a_joined_hero_s_way_is_asked_by_the_hero_s_own_rules() {
         matches!(charge_over(&st, t, Some(([0.0, (4.0 + BASE_IN) * IN2M], 180.0))), ActStep::Done { .. })
     };
     assert!(!short(8.0, &wall, "", ""), "a wall bars the only way");
-    assert!(!short(8.0, &wall, "Flying", ""), "the host flies, the Hero who has the way does not");
+    assert!(short(8.0, &wall, "Flying", ""), "the host's own models fly over the units and the wall");
     assert!(short(8.0, &wall, "", "Flying"), "the Hero flies");
     let (near, far) = (5.0 + 1.5 * BASE_IN, 8.0 + 1.5 * BASE_IN);
     assert!(short(near, &forest, "", ""), "5\" through the forest is a way");
     assert!(!short(far, &forest, "", ""), "8\" through the forest is none");
     assert!(short(far, &forest, "", "Strider"), "unless the Hero is a Strider");
     assert!(!short(far, &forest, "Strider", ""), "the host's Strider does not carry the Hero");
+}
+
+/// A unit bars the whole way. Who passes other units by his own rules still has a way, over it or through it, and the charge ends short
+/// because the rest of the block has none.
+#[test]
+fn a_model_that_passes_units_has_a_way_over_a_closed_line() {
+    let open = piece_board(0, &[], &[], &[]);
+    let short = |host: &str, hero: &str| {
+        let mut st = hero_walls(8.0, host, hero);
+        let hero_x = st.positions[3][0][0];
+        for (i, p) in st.positions[2].iter_mut().enumerate() { p[0] = hero_x + (i as f64 - 4.5) * BASE_M; }
+        charge_over(&st, &open, Some(([0.0, (4.0 + BASE_IN) * IN2M], 180.0)))
+    };
+    assert!(matches!(short("", ""), ActStep::Refused { .. }), "nobody has a way");
+    for (host, hero) in [("Flying", ""), ("", "Flying"), ("Traversal", ""), ("", "Traversal")] {
+        let (_, lines) = done(short(host, hero));
+        assert!(lines.iter().any(|l| l.contains("no way into contact")), "host {host:?}, Hero {hero:?}: {lines:?}");
+    }
 }
 
 /// Immobile and Cumbersome units may not Charge: naming a target for a placed block does not get around that, neither on a
