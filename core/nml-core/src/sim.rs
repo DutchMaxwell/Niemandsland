@@ -8854,10 +8854,9 @@ fn caster_group_targets(state: &State, si: usize, entry: &Spell, los: &[bool],
 /// ties broken by roster order. `None` when the unit is not an eligible Caster Group unit or has no living model.
 pub fn caster_group_default(statics: &[UnitStatic], state: &State, unit: usize, seams: Seams, board: Option<&Terrain>) -> Option<usize> {
     if !crate::caster_group::unit_eligible(state, unit, seams.rules_epoch) { return None; }
-    let living = |slot: usize| slot < state.positions.get(unit).map_or(0, Vec::len)
-        && state.wounds.get(unit).and_then(|w| w.get(slot)).is_none_or(|&w| w > 0);
+    let living = |slot: usize| state.wounds.get(unit).and_then(|w| w.get(slot)).is_some_and(|&w| w > 0);
     let mut best: Option<(usize, usize)> = None;
-    for slot in 0..state.positions.get(unit).map_or(0, Vec::len) {
+    for slot in 0..state.wounds.get(unit).map_or(0, Vec::len) {
         if !living(slot) { continue; }
         let mut probe = state.clone();
         if probe.caster_bearer.len() <= unit { probe.caster_bearer.resize(unit + 1, None); }
