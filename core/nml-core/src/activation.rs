@@ -20,6 +20,7 @@ use crate::step::{step_with_check, Step};
 use crate::terrain::{is_difficult, Terrain};
 use crate::unit::UnitStatic;
 
+mod block_turn;
 pub(crate) mod shaken;
 
 /// One thing the table tells the core during an activation, in order.
@@ -397,7 +398,9 @@ pub fn rush_shot_refusal_at(statics: &[UnitStatic], state: &State, si: usize, de
     });
     // A Hero's trail can end back at its start. Compare the same models as step_recorded.
     let whole = placed.and_then(|p| with_heroes(state, si, p.len(), rules_epoch));
-    let kind = effective_kind(declared, &whole.as_ref().unwrap_or(state).positions[si], placed);
+    let pose = t.iter().rev().find_map(|input| match input { Input::Placed { pose, .. } => Some(*pose), _ => None }).flatten();
+    let stood = if placed.is_some_and(|p| block_turn::turned(state, si, declared, p, pose, rules_epoch).is_some()) { HOLD } else { declared };
+    let kind = effective_kind(stood, &whole.as_ref().unwrap_or(state).positions[si], placed);
     let profile = &statics[state.roster.profile[si]];
     if !rush_blocks_shooting(kind)
         || !crate::sim::rush_shooters(statics, state, si, rules_epoch).0.is_empty()
@@ -424,7 +427,7 @@ pub fn effective_kind(declared: i64, start: &[[f64; 3]], placed: Option<&[[f64; 
 /// AoF: Regiments (Advanced Rules v3.6.1 p.12): does unit `u` recover from Shaken as a block, which may turn in its idle activation
 /// (`PENDING_EPOCH_AOFR_SHAKEN_PIVOT`)? The table asks it too, before it lets a unit recover without the core.
 pub fn recovers_as_block(state: &State, u: usize, rules_epoch: u32) -> bool {
-    state.shaken[u] && shaken::block_at(state, u, rules_epoch).is_some()
+    crate::sim::whole_unit_shaken(state, u, rules_epoch) && shaken::block_at(state, u, rules_epoch).is_some()
 }
 
 /// Does every model of `placed` stand within `DROP_FLOOR_IN` (horizontal) of its `start`?
@@ -1085,9 +1088,20 @@ pub fn check_landed_move(statics: &[UnitStatic], state: &State, si: usize, seams
 #[allow(clippy::too_many_arguments)]
 fn check_move_within(statics: &[UnitStatic], state: &State, moved: &State, si: usize, seams: Seams, terrain: &Terrain, drop: &Drop, enforce: bool, slack_in: f64) -> Check {
     let si = standing_member(state, si, seams).unwrap_or(si); // a joined Hero alone is the unit: its models, its rules
+    if let Some(pose) = drop.pose.filter(|_| recovers_as_block(state, si, seams.rules_epoch)) {
+        let name = &statics[state.roster.profile[si]].name;
+        return match shaken::turn_by_hand(state, si, name, pose, &drop.placed, seams, terrain) {
+            Ok(_) => Check::Ok { lines: Vec::new() }, // the End names the turn, as for the answered question
+            Err(reason) => Check::Refused { reason },
+        };
+    }
     if let Some(pose) = drop.pose.filter(|_| rule_on(seams.rules_epoch, crate::acts::PENDING_EPOCH_AOFR_BLOCK_MOVE)) {
         if let Some(b) = crate::regiment::block(state, si) {
-            return check_block_move(statics, state, si, seams, terrain, drop, (&b, pose, drop.mode), enforce, slack_in);
+            let (mut held, mut pose, mut mode) = (drop.clone(), pose, drop.mode);
+            if let Some((turn, at)) = block_turn::turned(state, si, mode, &drop.placed, Some(pose), seams.rules_epoch) {
+                (held.placed, pose, mode) = (at, turn, HOLD);
+            }
+            return check_block_move(statics, state, si, seams, terrain, &held, (&b, pose, mode), enforce, slack_in);
         }
     }
     let check = check_models(statics, state, moved, si, seams, terrain, drop, enforce, slack_in, &mut Walk::default());
@@ -1781,11 +1795,29 @@ fn step_recorded(statics: &[UnitStatic], state: &State, unit: &str, terrain: &Te
         Input::Placed { at, trails, .. } => Some((at.clone(), trails.clone())),
         _ => None,
     });
+    // AoF: Regiments (p.12): a Shaken block the player turned by hand has made its pivot with that turn. Nothing is placed;
+    // the turn is taken, logged and replayed as the answer to the pivot question.
+    let by_hand = at.filter(|&i| recovers_as_block(state, i, seams.rules_epoch)).and_then(|i| {
+        let pi = t.iter().rposition(|x| matches!(x, Input::Placed { .. }))?;
+        let Input::Placed { at: spots, pose: Some(pose), .. } = &t[pi] else { return None };
+        let deg = shaken::turn_by_hand(state, i, name, *pose, spots, seams, terrain).ok()?;
+        Some((pi, format!("pivot:{deg}")))
+    });
+    let placed = placed.filter(|_| by_hand.is_none());
+    // AoF: Regiments: a block that only turned has held, and so has one nobody touched (that is also the Hold an Indirect
+    // waiver asks for). The turn lands about the start's centre, whatever the hand drifted.
+    let raw_pose = t.iter().rev().find_map(|x| match x { Input::Placed { pose, .. } => Some(*pose), _ => None }).flatten();
+    let turned = at.zip(placed.as_ref()).and_then(|(i, (p, _))| block_turn::turned(state, i, declared, p, raw_pose, seams.rules_epoch));
+    let untouched = placed.is_none() && teleport.is_none() && !t.contains(&Input::Exited)
+        && at.is_some_and(|i| block_turn::open(state, i, declared, seams.rules_epoch).is_some());
+    let stood = if turned.is_some() || untouched { HOLD } else { declared };
+    let block_pose = turned.as_ref().map(|x| x.0).or(raw_pose);
+    let placed = turned.map(|x| (x.1, Vec::new())).or(placed);
     // A placement that carries the joined Heroes is compared with where all of them started: a Hero drawn alone is a move of
     // the unit, and a unit that stays with its Hero is a Hold.
     let whole = at.zip(placed.as_ref()).and_then(|(i, (p, _))| with_heroes(state, i, p.len(), seams.rules_epoch));
     let start = at.map_or(&[][..], |i| whole.as_ref().unwrap_or(state).positions[i].as_slice());
-    let kind = if teleport.is_some() { declared } else { effective_kind(declared, start, placed.as_ref().map(|(p, _)| p.as_slice())) };
+    let kind = if teleport.is_some() { declared } else { effective_kind(stood, start, placed.as_ref().map(|(p, _)| p.as_slice())) };
     // After its own exit the unit has made an Advance: it may shoot, never as a Hold, and it cannot charge.
     let exited = t.contains(&Input::Exited) && rule_on(seams.rules_epoch, crate::acts::EPOCH_199_MARK_GRANTS);
     if exited && declared == CHARGE && enforce {
@@ -1930,6 +1962,10 @@ fn step_recorded(statics: &[UnitStatic], state: &State, unit: &str, terrain: &Te
             };
         }
     }
+    if let Some((pi, option)) = by_hand.clone() {
+        free.retain(|w| w.1 != shaken::pivot_id(unit));
+        free.push((pi, shaken::pivot_id(unit), Some(option)));
+    }
     let mut seams = seams;
     seams.no_dangerous |= paid_dangerous; // D-PAR3 14b: the table rolled this move's test (its end morale is the table's too)
     // An empty probe where the core opens no Takedown pick (fewer than two options) asks nothing: the automatic pick stands,
@@ -2001,8 +2037,8 @@ fn step_recorded(statics: &[UnitStatic], state: &State, unit: &str, terrain: &Te
         }
     }
     // AoF: Regiments: the placed block's end pose, read from `PENDING_EPOCH_AOFR_BLOCK_MOVE` for a unit with a block.
-    let pose = t.iter().rev().find_map(|x| match x { Input::Placed { pose, .. } => Some(*pose), _ => None }).flatten()
-        .filter(|_| rule_on(seams.rules_epoch, crate::acts::PENDING_EPOCH_AOFR_BLOCK_MOVE) && at.is_some_and(|i| crate::regiment::block(state, i).is_some()));
+    let pose = block_pose
+        .filter(|_| by_hand.is_none() && rule_on(seams.rules_epoch, crate::acts::PENDING_EPOCH_AOFR_BLOCK_MOVE) && at.is_some_and(|i| crate::regiment::block(state, i).is_some()));
     // The sim moves every model of the block by the placement, so it names all of them.
     if let (Some(_), Some((p, _)), Some(si)) = (pose, &placed, at) {
         if p.len() != placed_chain_len(state, si) {
@@ -2095,7 +2131,7 @@ fn step_recorded(statics: &[UnitStatic], state: &State, unit: &str, terrain: &Te
     let reached_shots = std::cell::RefCell::new(Vec::new());
     let run = |statics: &[UnitStatic]| {
         let resolve = |tray: &mut Tray| {
-            tray.indirect_held = crate::unit::indirect_hold(declared, seams.rules_epoch);
+            tray.indirect_held = crate::unit::indirect_hold(stood, seams.rules_epoch);
             for &(target, model) in &picks {
                 tray.offer_split_takedown(target, model);
             }
@@ -2133,6 +2169,9 @@ fn step_recorded(statics: &[UnitStatic], state: &State, unit: &str, terrain: &Te
             }
             tray.offer_consolidation(consolidate.clone());
             let out = resolve_stochastic_tray_on_board(statics, state, &action, terrain, seams, &mut GodotRng::new(0), tray);
+            if let Ok((end, _)) = &out {
+                crate::caster_group::emit_logs(state, end, tray);
+            }
             *reached_wound.borrow_mut() = tray.feed().map(|f| f.wound_choices.clone()).unwrap_or_default();
             *reached_int.borrow_mut() = tray.feed().map(|f| f.interference_choices.clone()).unwrap_or_default();
             *reached_back.borrow_mut() = tray.feed().map(|f| f.strike_back_choices.clone()).unwrap_or_default();
@@ -7831,6 +7870,10 @@ mod token_drain_tests;
 #[cfg(test)]
 #[path = "tests/activation_shaken_pivot.rs"]
 mod shaken_pivot_tests;
+
+#[cfg(test)]
+#[path = "tests/activation_block_turn.rs"]
+mod block_turn_tests;
 
 #[cfg(test)]
 #[path = "tests/activation_split_takedown.rs"]
