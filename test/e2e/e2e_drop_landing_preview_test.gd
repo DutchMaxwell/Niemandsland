@@ -264,8 +264,24 @@ func test_lines_only_for_one_units_drag() -> void:
 
 	var other: Node3D = om.call("spawn_miniature", Vector3(-0.05, 0.0, 0.0), false)
 	_unit_of(other, "am23_other", 1)
+	# The other unit has no open activation. It stays selected but is never lifted.
+	var start := other.global_position
 	_drag_by(models + [other], 4 * INCH)
 	_ticks(4)
+	assert_vector(other.global_position).is_equal(start)
+	assert_int(_main.landing_preview.ghost_count()).is_equal(3)
+	assert_int(_main.landing_preview.line_count()).is_equal(1)
+	om.call("_cancel_drag")
+
+	# With the movement limit off, an already activated unit can join a mixed drag.
+	var second: GameUnit = other.get_meta("game_unit")
+	second.is_activated = true
+	var limit := GraphicsSettings.enforce_movement_limit
+	GraphicsSettings.enforce_movement_limit = false
+	_drag_by(models + [other], 4 * INCH)
+	_ticks(4)
+	GraphicsSettings.enforce_movement_limit = limit
+	assert_float(other.global_position.z).is_greater(start.z)
 	assert_int(_main.landing_preview.ghost_count()).is_equal(4)
 	assert_int(_main.landing_preview.line_count()).is_equal(0)
 
