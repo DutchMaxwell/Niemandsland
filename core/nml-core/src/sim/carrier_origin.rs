@@ -27,6 +27,29 @@ pub(super) fn rule_origin<'a>(state: &'a State, u: usize, rule: &str, epoch: u32
     Cow::Owned(source)
 }
 
-pub(super) fn spell_origin(state: &State, caster: usize, from: usize, epoch: u32) -> Cow<'_, State> {
-    if caster == from { Cow::Borrowed(state) } else { rule_origin(state, from, "Spell Conduit", epoch) }
+pub(super) fn narrow_casters<'a>(state: &'a State, mut source: Cow<'a, State>, units: &[usize], epoch: u32) -> Cow<'a, State> {
+    for &u in units {
+        let Some(slot) = crate::caster_group::bearer(state, u, epoch) else { continue; };
+        let Some(&p) = state.positions.get(u).and_then(|v| v.get(slot)) else { continue; };
+        if matches!(source, Cow::Borrowed(_)) { source = Cow::Owned(state.clone()); }
+        if let Cow::Owned(s) = &mut source {
+            s.positions[u] = vec![p];
+            Rc::make_mut(&mut s.radii)[u] = vec![state.radii.get(u).and_then(|r| r.get(slot)).copied().unwrap_or(DEFAULT_BASE_RADIUS_M)];
+        }
+    }
+    source
+}
+
+pub(super) fn casters_origin<'a>(state: &'a State, first: usize, second: usize, epoch: u32) -> Cow<'a, State> {
+    narrow_casters(state, Cow::Borrowed(state), &[first, second], epoch)
+}
+
+pub(super) fn accumulator_origin<'a>(state: &'a State, caster: usize, accumulator: usize, epoch: u32) -> Cow<'a, State> {
+    let source = rule_origin(state, accumulator, "Spell Accumulator", epoch);
+    narrow_casters(state, source, &[caster], epoch)
+}
+
+pub(super) fn spell_origin<'a>(state: &'a State, caster: usize, from: usize, epoch: u32) -> Cow<'a, State> {
+    let source = if caster == from { Cow::Borrowed(state) } else { rule_origin(state, from, "Spell Conduit", epoch) };
+    narrow_casters(state, source, &[caster], epoch)
 }

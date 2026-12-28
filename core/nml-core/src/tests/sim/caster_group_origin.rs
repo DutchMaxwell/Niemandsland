@@ -1,0 +1,321 @@
+use super::*;
+use crate::acts::PENDING_EPOCH_CASTER_GROUP;
+use crate::rules::{Registries, Spell};
+use crate::state::{Profile, Profiles, Roster};
+use crate::terrain::{CellParams, ContainerObb, PlainTerrain, Terrain};
+use crate::unit::UnitStatic;
+use std::collections::HashMap;
+use std::rc::Rc;
+
+const E: u32 = PENDING_EPOCH_CASTER_GROUP;
+const R: f64 = 0.5 * IN2M;
+
+fn profile(unit_id: &str, system: &str, faction: &str, rules: &[&str], models: i64) -> Profile {
+    serde_json::from_value(serde_json::json!({
+        "unit_id": unit_id, "name": unit_id, "quality": 4, "defense": 4, "tough": 1,
+        "wounds_max": vec![1; models as usize], "model_count": models,
+        "special_rules": rules, "game_system": system, "faction_folder": faction,
+        "caster_value": 0, "base_radius": R
+    })).unwrap()
+}
+
+fn bolt(range_in: f64, needs_los: bool) -> Spell {
+    Spell {
+        name: "bolt".into(),
+        status: "modeled".into(),
+        threshold: 1,
+        range_in,
+        target_count: 1,
+        effect_kind: "damage".into(),
+        effect_hits: 3,
+        needs_los,
+        ..Default::default()
+    }
+}
+
+fn flat_board() -> Terrain {
+    Terrain::build(&PlainTerrain {
+        cell_params: CellParams {
+            table_size_feet: [8., 8.],
+            grid_rotation_degrees: 0.,
+            grid_size_inches: 3.,
+            inches_to_meters: IN2M,
+        },
+        ..Default::default()
+    })
+}
+
+fn wall_board() -> Terrain {
+    Terrain::build(&PlainTerrain {
+        containers: vec![ContainerObb {
+            c: [4. * IN2M, 0.],
+            he: [1. * IN2M, 1.5 * IN2M],
+            yaw: 0.,
+        }],
+        cell_params: CellParams {
+            table_size_feet: [8., 8.],
+            grid_rotation_degrees: 0.,
+            grid_size_inches: 3.,
+            inches_to_meters: IN2M,
+        },
+        ..Default::default()
+    })
+}
+
+fn caster_line(
+    caster: Vec<[f64; 3]>,
+    enemy: Option<[f64; 3]>,
+    other: Option<[f64; 3]>,
+    other_rule: &str,
+    enemy2: Option<[f64; 3]>,
+) -> (State, Vec<UnitStatic>) {
+    let caster_len = caster.len();
+    let caster_profile = profile("cultists", "gf", "battle_brothers", &["Caster Group"], caster_len as i64);
+    let foe_profile = profile("foe", "gf", "goblins", &[], 1);
+    let other_profile = if other_rule.is_empty() { foe_profile.clone() } else { profile("other", "gf", "battle_brothers", &[other_rule], 1) };
+    let mut st = four_unit_line();
+    let keys = vec!["a".to_string(), "b".to_string(), "c".to_string(), "d".to_string()];
+    let index = keys.iter().enumerate().map(|(i, k)| (k.clone(), i)).collect();
+    st.roster = Rc::new(Roster { keys, index, profile: vec![0, 1, 2, 1] });
+    st.profiles = Rc::new(Profiles { list: vec![caster_profile.clone(), foe_profile.clone(), other_profile.clone()], index: HashMap::new() });
+    st.player = vec![0, 1, 0, 1];
+    st.round = 1;
+    st.rounds_total = 4;
+    st.alive = vec![caster_len as i64, enemy.is_some() as i64, other.is_some() as i64, enemy2.is_some() as i64];
+    st.positions = vec![
+        caster,
+        enemy.map_or_else(Vec::new, |p| vec![p]),
+        other.map_or_else(Vec::new, |p| vec![p]),
+        enemy2.map_or_else(Vec::new, |p| vec![p]),
+    ];
+    st.wounds = vec![
+        vec![1; caster_len],
+        enemy.map_or_else(Vec::new, |_| vec![1000]),
+        other.map_or_else(Vec::new, |_| vec![1]),
+        enemy2.map_or_else(Vec::new, |_| vec![1]),
+    ];
+    st.radii = Rc::new(vec![
+        vec![R; caster_len],
+        enemy.map_or_else(Vec::new, |_| vec![R]),
+        other.map_or_else(Vec::new, |_| vec![R]),
+        enemy2.map_or_else(Vec::new, |_| vec![R]),
+    ]);
+    st.casts = vec![2, 0, 0, 0];
+    st.lends = vec![0; 4];
+    st.wound_frac = vec![0.0; 4];
+    st.attached = Rc::new(vec![vec![]; 4]);
+    st.attached_to = Rc::new(vec![None; 4]);
+    st.caster_bearer = vec![Some(0), None, None, None];
+    st.caster_committed = vec![false; 4];
+    st.command_epoch = E;
+    let mut reg = Registries::new(&format!("{}/../..", env!("CARGO_MANIFEST_DIR")));
+    let mut statics: Vec<UnitStatic> = [caster_profile, foe_profile, other_profile].iter().map(|p| UnitStatic::build_for(&mut reg, p, E)).collect();
+    statics[0].is_caster = true;
+    statics[0].caster_group = true;
+    statics[0].spells = vec![bolt(18., true)];
+    (st, statics)
+}
+
+fn run(st: &State, statics: &[UnitStatic], bearer: usize, board: &Terrain) -> State {
+    let mut next = st.clone();
+    next.caster_bearer[0] = Some(bearer);
+    let los = vec![true; st.units()];
+    cast_phase_on(statics, &mut next, 0, &los, Seams { rules_epoch: E, ..Default::default() }, Cover::Board(board), None);
+    next
+}
+
+fn damage(s: &State) -> f64 {
+    (1000.0 - s.wounds[1][0] as f64) + s.wound_frac[1]
+}
+
+#[test]
+fn a_direct_cast_uses_the_bearers_own_sight_not_the_units() {
+    // Near model is within range but blind behind the wall; the far model sees but is out of range.
+    // On the old unit-level reading the near model supplied range and the far model supplied sight.
+    let board = wall_board();
+    let (st, statics) = caster_line(
+        vec![[0., 0., 0.], [0., 0., 20. * IN2M]],
+        Some([8. * IN2M, 0., 0.]),
+        None,
+        "",
+        None,
+    );
+    let near = run(&st, &statics, 0, &board);
+    assert_eq!(damage(&near), 0.0, "the near bearer is blind: neither model may cast");
+    let far = run(&st, &statics, 1, &board);
+    assert_eq!(damage(&far), 0.0, "the far bearer sees but is out of the bolt's range: neither model may cast");
+}
+
+#[test]
+fn the_far_model_that_sees_casts_when_it_is_the_bearer() {
+    let board = wall_board();
+    let (st, statics) = caster_line(
+        vec![[0., 0., 0.], [0., 0., 6. * IN2M]],
+        Some([8. * IN2M, 0., 0.]),
+        None,
+        "",
+        None,
+    );
+    assert_eq!(damage(&run(&st, &statics, 0, &board)), 0.0, "the near bearer is blind");
+    let far = run(&st, &statics, 1, &board);
+    assert!(damage(&far) > 0.0, "the far bearer sees the target within range and casts");
+}
+
+#[test]
+fn a_conduit_originates_the_cast_only_when_the_bearer_is_within_its_reach() {
+    let board = flat_board();
+    // Bearer slot 0 is 10" from the conduit and 22" from the enemy; slot 1 is 14.1" from the conduit.
+    let (mut st, statics) = caster_line(
+        vec![[0., 0., 0.], [0., 0., 10. * IN2M]],
+        Some([22. * IN2M, 0., 0.]),
+        Some([10. * IN2M, 0., 0.]),
+        "Spell Conduit",
+        None,
+    );
+    st.casts[0] = 1;
+    let near = run(&st, &statics, 0, &board);
+    assert!(damage(&near) > 0.0, "the bearer within 12\" uses the conduit origin");
+    assert_eq!(near.casts[0], 0, "the bearer pays the token");
+    assert!(near.cast_events.iter().any(|e| e.get("origin").is_some_and(|o| o["unit"] == "c")),
+        "the conduit is the cast origin: {:?}", near.cast_events);
+    assert!(near.cast_events.iter().any(|e| e["log"].as_str().is_some_and(|l| l.contains("Spell Conduit"))),
+        "the conduit rule logs: {:?}", near.cast_events);
+
+    let far = run(&st, &statics, 1, &board);
+    assert_eq!(damage(&far), 0.0, "the bearer past 12\" cannot use the conduit");
+    assert_eq!(far.casts[0], 1, "no token is paid without a legal origin");
+}
+
+#[test]
+fn payment_uses_the_bearers_distance_to_the_accumulator() {
+    let seams = Seams { rules_epoch: E, ..Default::default() };
+    let (st, statics) = caster_line(
+        vec![[0., 0., 0.], [0., 0., 20. * IN2M]],
+        Some([22. * IN2M, 0., 0.]),
+        Some([10. * IN2M, 0., 0.]),
+        "Spell Accumulator",
+        None,
+    );
+    let mut st = st;
+    st.casts[0] = 1;
+    st.casts[2] = 2;
+    st.caster_bearer[0] = Some(0);
+    assert_eq!(cast_payers(&statics, &st, 0, 3, seams), Some(vec![(0, 1), (2, 2)]),
+        "the near bearer is within 12\" of the accumulator");
+    st.caster_bearer[0] = Some(1);
+    assert_eq!(cast_payers(&statics, &st, 0, 3, seams), None,
+        "the far bearer cannot reach the accumulator");
+}
+
+#[test]
+fn the_default_bearer_ranks_by_legal_spell_and_target_pairs_then_roster_order() {
+    let seams = Seams { rules_epoch: E, ..Default::default() };
+    let (mut st, mut statics) = caster_line(
+        vec![[0., 0., 0.], [20. * IN2M, 0., 0.], [20. * IN2M, 0., 0.]],
+        Some([30. * IN2M, 0., 0.]),
+        None,
+        "",
+        Some([30. * IN2M, 0., 10. * IN2M]),
+    );
+    statics[0].spells = vec![bolt(12., false)];
+    assert_eq!(caster_group_default(&statics, &st, 0, seams, None), Some(1),
+        "slot 0 reaches nothing; slots 1 and 2 tie on one pair, so roster order picks slot 1");
+    st.positions[0][2] = [20. * IN2M, 0., 5. * IN2M];
+    assert_eq!(caster_group_default(&statics, &st, 0, seams, None), Some(2),
+        "slot 2 reaches both enemies");
+    st.alive[1] = 0;
+    st.alive[3] = 0;
+    st.positions[1].clear();
+    st.positions[3].clear();
+    assert_eq!(caster_group_default(&statics, &st, 0, seams, None), Some(0),
+        "no legal target anywhere: roster order picks the first living model");
+}
+
+#[test]
+fn the_table_query_uses_the_bearers_origin_for_the_conduit_distance() {
+    use crate::combat::ContactBase;
+    use crate::sim::{SpellUnit, TableCast, table_spell_targets};
+    let radius = (0.375 - 12.0 * IN2M) / 2.0;
+    let base = |x: f64| vec![ContactBase { at: [x, 0.0, 0.0], foot: crate::geom::Footprint::Round(radius) }];
+    let caster = SpellUnit { side: 1, alive: true, unit: 1, bases: base(0.0), origin: Some(base(30.0 * IN2M)), ..Default::default() };
+    let conduit = SpellUnit { side: 1, alive: true, unit: 2, conduit_in: Some(12.0), bases: base(10.0 * IN2M), ..Default::default() };
+    let enemy = SpellUnit { side: 2, alive: true, unit: 3, bases: base(18.0 * IN2M), ..Default::default() };
+    let cast = TableCast { caster: 0, own: 1, other: 2, friendly: false, range_in: 9.0, needs_los: false, epoch: E };
+    let rows = [caster, conduit, enemy];
+    assert!(table_spell_targets(&rows, &cast, |_, _| true).is_empty(),
+        "the bearer is 20\" from the conduit: the full unit beside it cannot lend the conduit");
+    let mut near = rows;
+    near[0].origin = Some(base(0.0));
+    assert_eq!(table_spell_targets(&near, &cast, |_, _| true), [2]);
+}
+
+
+fn buff(range_in: f64) -> Spell {
+    Spell {
+        name: "bless".into(),
+        status: "modeled".into(),
+        threshold: 1,
+        range_in,
+        target_count: 1,
+        effect_kind: "buff".into(),
+        effect_hits: 0,
+        needs_los: false,
+        ..Default::default()
+    }
+}
+
+#[test]
+fn a_friendly_buff_counts_its_legal_friendly_targets_from_the_ranked_model() {
+    let seams = Seams { rules_epoch: E, ..Default::default() };
+    let (st, mut statics) = caster_line(
+        vec![[0., 0., 0.], [2. * IN2M, 0., 0.]],
+        None,
+        Some([14. * IN2M, 0., 0.]),
+        "",
+        None,
+    );
+    statics[0].spells = vec![buff(12.)];
+    assert_eq!(caster_group_default(&statics, &st, 0, seams, None), Some(1),
+        "slot 0 is 13\" from the ally, slot 1 is 11\" within the 12\" buff: slot 1 has one more legal pair");
+}
+
+#[test]
+fn a_target_unit_is_measured_with_all_its_models_at_both_epochs() {
+    use crate::combat::ContactBase;
+    use crate::sim::{SpellUnit, TableCast, table_spell_targets};
+    let radius = 0.5 * IN2M;
+    let base = |x: f64| vec![ContactBase { at: [x, 0.0, 0.0], foot: crate::geom::Footprint::Round(radius) }];
+    for epoch in [199, E] {
+        let caster = SpellUnit { side: 1, alive: true, unit: 1, bases: base(0.0), ..Default::default() };
+        // The two models need separate footprints; the row's restricted origin is only the second one.
+        let mut models = base(12.0 * IN2M);
+        models.extend(base(14.0 * IN2M));
+        let enemy = SpellUnit { side: 2, alive: true, unit: 2, bases: models, origin: Some(base(14.0 * IN2M)), ..Default::default() };
+        let cast = TableCast { caster: 0, own: 1, other: 2, friendly: false, range_in: 12.0, needs_los: false, epoch };
+        let rows = [caster, enemy];
+        assert_eq!(table_spell_targets(&rows, &cast, |_, _| true), [1],
+            "epoch {epoch}: the enemy model at 11\" is a legal target even though the unit's conduit carrier is at 13\"");
+    }
+}
+
+#[test]
+fn a_friendly_spell_at_199_measures_the_whole_target_beside_a_distant_conduit() {
+    use crate::combat::ContactBase;
+    use crate::sim::{SpellUnit, TableCast, table_spell_targets};
+    let radius = 0.5 * IN2M;
+    let base = |x: f64| vec![ContactBase { at: [x, 0.0, 0.0], foot: crate::geom::Footprint::Round(radius) }];
+    for epoch in [199, E] {
+        let caster = SpellUnit { side: 1, alive: true, unit: 1, bases: base(0.0), ..Default::default() };
+        // The ally's distant item-only Spell Conduit is out of lending reach; its nearer ordinary model is in spell range.
+        let mut models = base(12.0 * IN2M);
+        models.extend(base(14.0 * IN2M));
+        let ally = SpellUnit {
+            side: 1, alive: true, unit: 2, bases: models, conduit_in: Some(12.0),
+            origin: Some(base(14.0 * IN2M)), ..Default::default()
+        };
+        let cast = TableCast { caster: 0, own: 1, other: 2, friendly: true, range_in: 12.0, needs_los: false, epoch };
+        let rows = [caster, ally];
+        assert_eq!(table_spell_targets(&rows, &cast, |_, _| true), [0, 1],
+            "epoch {epoch}: the caster and the ally's ordinary model at 11\" are legal targets even though the distant conduit is at 13\"");
+    }
+}
