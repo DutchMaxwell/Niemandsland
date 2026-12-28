@@ -17,6 +17,9 @@ const HERO_FRONT_EPOCH := 200
 
 # === Public state ===
 
+## An incoming pose takes the tray away from the local charge before its next frame.
+static var walking_charge: RegimentTray
+
 var frontage: int = 5
 
 ## The confirmed transform and the picker borrowing this tray until the next reform.

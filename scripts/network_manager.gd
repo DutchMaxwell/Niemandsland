@@ -1562,6 +1562,8 @@ func sync_regiment_pose(unit_id: String, tray_pos: Vector3, tray_yaw: float, mem
 	var regiment = army_manager.regiments.get(unit_id)
 	if regiment == null or not is_instance_valid(regiment.tray):
 		return
+	if RegimentTray.walking_charge == regiment.tray:
+		RegimentTray.walking_charge = null
 	regiment.tray.global_position = tray_pos
 	regiment.tray.rotation.y = tray_yaw
 	regiment.tray.place_members(members)

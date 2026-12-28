@@ -124,13 +124,13 @@ static func centre_sight(main: Node, observer: GameUnit, target: GameUnit) -> bo
 	return main._solo_has_los(observer, target)
 
 
-## The shooting target check as the player's pick asks it (shoot-target door): the rules
-## core answers from the attacker's open activation, so this opens one on the CURRENT board
-## (closing a stale one first: a fixture may have moved units since), asks
-## main._solo_validate_target and closes it again. "" = a legal target, else the refusal.
-static func target_check(main: Node, attacker: GameUnit, target: GameUnit) -> String:
+## A named charge uses the open session and its accepted drops. Shooting opens a fresh
+## session on the current board because fixtures may have moved units. Empty means legal.
+static func target_check(main: Node, actor: GameUnit, target: GameUnit, melee := false) -> String:
+	if melee:
+		return main._solo_validate_target(actor, target, true)
 	main.opr_army_manager.game_phase = OPRArmyManager.GamePhase.PLAYING
-	var unit: GameUnit = main._solo_combat_unit(attacker)
+	var unit: GameUnit = main._solo_combat_unit(actor)
 	CoreActivation.close_session(main, unit.unit_id)
 	if not CoreActivation.open_session(main, unit):
 		return "fixture: no core session for %s" % unit.get_name()
@@ -156,7 +156,7 @@ static func click_target(main: Node, target: GameUnit) -> bool:
 	var cam: Camera3D = main.get_viewport().get_camera_3d()
 	if cam == null:
 		return false
-	for m in target.models:
+	for m in target.get_alive_models_with_attached():
 		var node: Node3D = (m as ModelInstance).node
 		if node == null or not is_instance_valid(node):
 			continue
