@@ -9,7 +9,7 @@ use crate::acts::PENDING_EPOCH_JOINED_EXTRA_MOVES as NEW;
 use crate::unit::{teleport_rule_name, TeleportSpec};
 
 /// The squad's two models stand at 0 and -2.1 inches, the Hero at 2.1; `[squad, Hero]` with their placement rule, "" = none.
-fn unit(rules: [&str; 2], epoch: u32) -> (State, Vec<UnitStatic>) {
+pub(super) fn unit(rules: [&str; 2], epoch: u32) -> (State, Vec<UnitStatic>) {
     let (st, mut statics) = facing(&[], &[], 0, 30.0, epoch);
     for (u, rule) in rules.into_iter().enumerate() {
         statics[u].teleport = (!rule.is_empty()).then(|| TeleportSpec { name: rule.into(), standalone_reposition: rule != "Teleport" });
@@ -24,7 +24,7 @@ fn of(bearer: usize, rule: &'static str) -> [&'static str; 2] { if bearer == 0 {
 fn centre(st: &State, u: usize) -> [f64; 2] { let c = geom::centre(&st.positions[u]); [f64::from(c[0]) / IN2M, f64::from(c[2]) / IN2M] }
 
 /// One activation of `kind` in which the player sets the members `who` (none named = everybody who may) down `d` inches on, measured from `from`.
-fn set_down((st, statics): &(State, Vec<UnitStatic>), kind: i64, from: usize, d: [f64; 2], who: &[&str], epoch: u32) -> (State, Vec<String>) {
+pub(super) fn set_down((st, statics): &(State, Vec<UnitStatic>), kind: i64, from: usize, d: [f64; 2], who: &[&str], epoch: u32) -> (State, Vec<String>) {
     let c = centre(st, from);
     let space = Input::TeleportSpace { from: [(c[0] * IN2M) as f32, 0.0, (c[1] * IN2M) as f32], table: Default::default(), who: who.iter().map(|k| k.to_string()).collect() };
     let to = Some([(c[0] + d[0]) * IN2M, (c[1] + d[1]) * IN2M]);
@@ -36,7 +36,7 @@ fn set_down((st, statics): &(State, Vec<UnitStatic>), kind: i64, from: usize, d:
 }
 
 /// How far the squad and the Hero went.
-fn went(st: &State, after: &State) -> [f64; 2] {
+pub(super) fn went(st: &State, after: &State) -> [f64; 2] {
     [0, 1].map(|u| { let (a, b) = (centre(st, u), centre(after, u)); ((b[0] - a[0]).hypot(b[1] - a[1]) * 100.0).round() / 100.0 })
 }
 

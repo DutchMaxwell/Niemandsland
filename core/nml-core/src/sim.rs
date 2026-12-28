@@ -4705,9 +4705,10 @@ pub(crate) fn teleport_beat(
     let chain = crate::placement::moved_with(next, si, &bearers, seams.hero_attach, seams.rules_epoch);
     // L-RF1 F7: a placement never ends on a building (the rule text is silent on terrain; lead call: refuse)
     let board = match cover { Cover::Board(t) => Some(t), _ => None };
+    let charged = action.charge.as_deref().filter(|_| action.kind == CHARGE).and_then(|k| next.roster.index.get(k).copied());
     let barred = if stranger { Some(NOT_HIS) }
         else if board.is_some_and(|t| lands_in_house(t, next, &chain, [dx, dz])) { Some("a building is impassable") }
-        else { crate::placement::barred(next, si, &chain, [dx, dz], board, seams.rules_epoch) };
+        else { crate::placement::barred(next, si, &chain, [dx, dz], charged, board, seams.rules_epoch) };
     if let Some(why) = barred {
         let line = format!("{name}: {rule} keeps its position - {why}");
         if let Some(shot) = shot.as_deref_mut() {
@@ -4839,7 +4840,7 @@ pub(crate) fn teleport_probe(
         .filter(|&p| teleport_candidate_in_range(cap_in, from, p))
         .filter(|&p| table.is_none_or(|t| t.allows([p[0], p[2]])))
         .filter(|&p| !terrain.is_some_and(|t| lands_in_house(t, next, &chain, [p[0] - from[0], p[2] - from[2]])))
-        .filter(|&p| crate::placement::barred(next, si, &chain, [p[0] - from[0], p[2] - from[2]], terrain, seams.rules_epoch).is_none())
+        .filter(|&p| crate::placement::barred(next, si, &chain, [p[0] - from[0], p[2] - from[2]], None, terrain, seams.rules_epoch).is_none())
         .map(|p| (ev_at(p), p))
         .max_by(|a, b| a.0.partial_cmp(&b.0).unwrap_or(std::cmp::Ordering::Equal))
         .filter(|(v, _)| *v > stay + TELEPORT_EV_MARGIN)
