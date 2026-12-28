@@ -751,7 +751,8 @@ pub fn build_state(
             Some(b) => Some(b as usize),
         });
         st.caster_committed.push(dflag(&u, "caster_committed"));
-        st.model_numbers.push(darr(&u, "model_numbers").iter_shared().map(|v| int(&v)).collect());
+        let numbers: Vec<i64> = darr(&u, "model_numbers").iter_shared().map(|v| int(&v)).collect();
+        st.model_numbers.push(if numbers.len() == st.wounds[st.wounds.len() - 1].len() { numbers } else { Vec::new() });
         st.regiment.push(match (
             u.get("facing").map(|v| num(&v)),
             u.get("anchor").map(|v| vec3(&v)),
@@ -1024,16 +1025,15 @@ pub fn plain_of(cap: &Captured) -> VarDictionary {
         if has("cmd_musician") {
             u.set("cmd_musician", st.cmd_musician.get(i).copied().flatten().map_or(-1, |b| b as i64));
         }
-        if has("caster_bearer") {
-            u.set("caster_bearer", st.caster_bearer.get(i).copied().flatten()
-                .map_or(-1, |b| if b == nml_core::caster_group::CLEARED { -1 } else { b as i64 }));
+        if let Some(b) = st.caster_bearer.get(i).copied().flatten() {
+            u.set("caster_bearer", if b == nml_core::caster_group::CLEARED { -1 } else { b as i64 });
         }
-        if has("caster_committed") {
-            u.set("caster_committed", st.caster_committed.get(i).copied().unwrap_or(false));
+        if st.caster_committed.get(i).copied().unwrap_or(false) {
+            u.set("caster_committed", true);
         }
-        if has("model_numbers") {
+        if let Some(numbers) = st.model_numbers.get(i).filter(|n| !n.is_empty()) {
             let mut a = VarArray::new();
-            for n in st.model_numbers.get(i).map_or(&[][..], Vec::as_slice) {
+            for n in numbers {
                 a.push(*n);
             }
             u.set("model_numbers", &a);

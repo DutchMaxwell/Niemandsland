@@ -334,6 +334,7 @@ pub fn step_dangerous(
             }
             sim::spend_terrain_marks(statics, &mut next, i, true, false, Some(tray));
         }
+        crate::caster_group::emit_logs(state, &next, tray);
         (next, shot, wounds, wounds_landed, spent_regen_grant, regen_spent, pending, hero_ask, morale, morale_pending)
     }, |out| &out.1.rolls);
     // Speculative dice beyond the supplied prefix cannot open a question.

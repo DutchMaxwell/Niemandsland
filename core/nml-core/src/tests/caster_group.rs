@@ -528,6 +528,142 @@ fn hero_board_and_statics(system: &str) -> (State, Vec<UnitStatic>) {
 }
 
 #[test]
+fn a_whole_unit_retirement_announces_the_fallen_models_card_number() {
+    let mut st = board("aof");
+    st.wounds[0] = vec![1, 1];
+    st.positions[0].truncate(2);
+    st.alive[0] = 2;
+    st.casts[0] = 2;
+    st.model_numbers = vec![vec![3, 5], vec![], vec![], vec![]];
+    st.caster_bearer[0] = Some(1);
+    st.caster_committed[0] = true;
+    st.wounds[0].clear();
+    st.positions[0].clear();
+    st.clear_models(0);
+    st.kits_drop(0);
+    st.alive[0] = 0;
+    assert!(group_logs(&st).iter().any(|l| l == "Caster Group: Cultists - model 5 fell and the pool of 2 spell tokens retired."),
+        "{:?}", group_logs(&st));
+
+    let mut withdrawn = board("aof");
+    withdrawn.wounds[0] = vec![1, 1];
+    withdrawn.positions[0].truncate(2);
+    withdrawn.alive[0] = 2;
+    withdrawn.casts[0] = 2;
+    withdrawn.model_numbers = vec![vec![3, 5], vec![], vec![], vec![]];
+    withdrawn.caster_bearer[0] = Some(1);
+    withdrawn.caster_committed[0] = true;
+    crate::deployment::withdraw_as_destroyed(&mut withdrawn, 0, 1);
+    assert!(group_logs(&withdrawn).iter().any(|l| l == "Caster Group: Cultists - model 5 fell and the pool of 2 spell tokens retired."),
+        "{:?}", group_logs(&withdrawn));
+}
+
+#[test]
+fn a_returned_model_without_a_card_number_is_named_as_such() {
+    let mut st = board("aof");
+    st.wounds[0] = vec![1, 1];
+    st.positions[0].truncate(2);
+    st.alive[0] = 2;
+    st.casts[0] = 2;
+    st.model_numbers = vec![vec![1, 0], vec![], vec![], vec![]];
+    st.caster_bearer[0] = Some(0);
+    st.wounds[0][0] = 0;
+    sync(&mut st, 0, E);
+    assert!(group_logs(&st).iter().any(|l| l.contains("model 1 fell, a returned model takes over")),
+        "{:?}", group_logs(&st));
+
+    let mut fallen = board("aof");
+    fallen.wounds[0] = vec![1, 1];
+    fallen.positions[0].truncate(2);
+    fallen.alive[0] = 2;
+    fallen.casts[0] = 2;
+    fallen.model_numbers = vec![vec![0, 1], vec![], vec![], vec![]];
+    fallen.caster_bearer[0] = Some(0);
+    fallen.wounds[0][0] = 0;
+    sync(&mut fallen, 0, E);
+    assert!(group_logs(&fallen).iter().any(|l| l.contains("a returned model fell, model 1 takes over")),
+        "{:?}", group_logs(&fallen));
+}
+
+#[test]
+fn a_crooked_number_list_is_treated_as_absent() {
+    let st = board("gf");
+    let mut plain = plain_of(&st);
+    plain["units"]["a"]["model_numbers"] = serde_json::json!([2, 7]);
+    let mut cache = ProfileCache::new(profiles("gf"));
+    let mut roster = None;
+    let loaded = state_from_json_with_epoch(&plain.to_string(), &mut cache, &mut roster, E).expect("state");
+    assert!(loaded.model_numbers[0].is_empty(), "a list that does not match the wounds is no list");
+    assert_eq!(model_number(&loaded, 0, 0), Some(1), "an absent list keeps slot + 1");
+}
+
+#[test]
+fn the_writer_omits_an_absent_bearer_and_keeps_what_the_core_learned() {
+    let mut st = board("aof");
+    st.caster_bearer = vec![None, None, None, None];
+    st.caster_committed = vec![false; 4];
+    let plain = plain_of(&st);
+    assert!(!plain["units"]["a"].as_object().unwrap().contains_key("caster_bearer"),
+        "None is no key at all, never -1");
+    let mut learned = board("aof");
+    learned.caster_bearer.clear();
+    learned.caster_committed.clear();
+    assert!(commit(&mut learned, 0, E));
+    let plain = plain_of(&learned);
+    assert_eq!(plain["units"]["a"]["caster_bearer"], serde_json::json!(0));
+    assert_eq!(plain["units"]["a"]["caster_committed"], serde_json::json!(true));
+}
+
+#[test]
+fn a_standalone_dangerous_test_says_the_caster_group_line() {
+    use crate::dangerous::{step_dangerous, DangerousArgs, DangerousStep};
+    let mut st = board("aof");
+    st.wounds[0] = vec![1, 1];
+    st.positions[0].truncate(2);
+    st.alive[0] = 2;
+    st.casts[0] = 2;
+    st.model_numbers = vec![vec![3, 5], vec![], vec![], vec![]];
+    st.caster_bearer[0] = Some(0);
+    st.caster_committed[0] = true;
+    let statics = statics("aof");
+    let seams = Seams { rules_epoch: E, ..Default::default() };
+    let args = DangerousArgs { dice: 1, ..Default::default() };
+    let terrain = crate::terrain::Terrain::absent();
+    match step_dangerous(&statics, &st, "a", &terrain, &args, seams, &[vec![1]], "auto") {
+        DangerousStep::Done { lines, .. } => {
+            assert!(lines.iter().any(|l| l.rule == "Caster Group"
+                && l.text == "Caster Group: Cultists - model 3 fell, model 5 takes over with 2 spell tokens."),
+                "{:?}", lines.iter().map(|l| (&l.rule, &l.text)).collect::<Vec<_>>());
+        }
+        other => panic!("expected Done, got {other:?}"),
+    }
+}
+
+#[test]
+fn a_standalone_morale_test_says_the_caster_group_line() {
+    use crate::round::{step_morale, MoraleArgs, MoraleStep};
+    let mut st = board("aof");
+    st.wounds[0] = vec![1];
+    st.positions[0].truncate(1);
+    st.alive[0] = 1;
+    st.casts[0] = 2;
+    st.model_numbers = vec![vec![5], vec![], vec![], vec![]];
+    st.caster_bearer[0] = Some(0);
+    st.caster_committed[0] = true;
+    let statics = statics("aof");
+    let seams = Seams { rules_epoch: E, ..Default::default() };
+    let args = MoraleArgs { melee: true, land: true, ..Default::default() };
+    match step_morale(&statics, &st, "a", &args, seams, &[vec![2]]) {
+        MoraleStep::Done { lines, .. } => {
+            assert!(lines.iter().any(|l| l.rule == "Caster Group"
+                && l.text == "Caster Group: Cultists - model 5 fell and the pool of 2 spell tokens retired."),
+                "{:?}", lines.iter().map(|l| (&l.rule, &l.text)).collect::<Vec<_>>());
+        }
+        other => panic!("expected Done, got {other:?}"),
+    }
+}
+
+#[test]
 fn a_hero_with_its_own_caster_keeps_its_pool_through_a_group_cast_and_a_round_change() {
     let (mut st, statics) = hero_board_and_statics("aof");
     let c = crate::activation::CastInput {

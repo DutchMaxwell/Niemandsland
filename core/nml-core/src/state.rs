@@ -1196,6 +1196,8 @@ impl State {
     }
     /// Clear both per-model lists of unit `u` when it leaves the table.
     pub(crate) fn clear_models(&mut self, u: usize) {
+        // Retire the group while the card's model numbers are still slot-aligned (the wounds are gone by now).
+        crate::caster_group::sync(self, u, self.command_epoch);
         Rc::make_mut(&mut self.radii)[u].clear();
         if self.base_turns.get(u).is_some_and(|t| !t.is_empty()) {
             Rc::make_mut(&mut self.base_turns)[u].clear();

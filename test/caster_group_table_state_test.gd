@@ -40,7 +40,7 @@ func test_the_caster_bearer_and_lock_round_trip() -> void:
 func test_an_explicit_clear_round_trips_as_minus_one() -> void:
 	var unit := _round_trip({"caster_bearer": -1, "caster_committed": false})
 	assert_int(int(unit.get("caster_bearer", -9))).is_equal(-1)
-	assert_bool(bool(unit.get("caster_committed", true))).is_false()
+	assert_bool(unit.has("caster_committed")).is_false()
 
 
 func test_absent_caster_keys_stay_absent() -> void:
@@ -53,3 +53,14 @@ func test_absent_caster_keys_stay_absent() -> void:
 func test_model_numbers_round_trip() -> void:
 	var unit := _round_trip({"model_numbers": [1, 3, 5]})
 	assert_array(unit.get("model_numbers", []) as Array).is_equal([1, 3, 5])
+
+
+func test_a_crooked_number_list_comes_back_absent() -> void:
+	var unit := _round_trip({"model_numbers": [1, 3]})
+	assert_bool(unit.has("model_numbers")).is_false()
+
+
+func test_a_dictionary_special_rule_counts_as_caster_group() -> void:
+	var core: Object = ClassDB.instantiate("NmlCore")
+	var view := {"game_system": "gf", "special_rules": [{"name": "Caster Group"}], "alive": 3}
+	assert_bool(core.caster_group_eligible(view, 246)).override_failure_message("caster_group_eligible: " + str(core.last_error())).is_true()

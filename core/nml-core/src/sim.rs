@@ -14312,8 +14312,8 @@ pub(crate) fn tray_cast(statics: &[UnitStatic], state: &mut State, si: usize, c:
     }
     if crate::caster_group::commit(state, ci, seams.rules_epoch) {
         if let Some(b) = crate::caster_group::bearer(state, ci, seams.rules_epoch) {
-            cast_say(tray, side, format!("Caster Group: model {} of {} is the caster for the rest of the game.",
-                crate::caster_group::model_number(state, ci, b), caster));
+            cast_say(tray, side, format!("Caster Group: {} of {} is the caster for the rest of the game.",
+                crate::caster_group::model_label(state, ci, b), caster));
         }
     }
     tray.owner_next(Some(ci));

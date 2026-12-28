@@ -1385,7 +1385,7 @@ pub(crate) fn state_of(
             None => None,
         });
         st.caster_committed.push(u.caster_committed);
-        st.model_numbers.push(u.model_numbers);
+        st.model_numbers.push(if u.model_numbers.len() == st.wounds[ui].len() { u.model_numbers } else { Vec::new() });
         st.regiment.push(match (u.facing, u.anchor, u.frontage) {
             (Some(facing_rad), Some(anchor), Some(frontage)) if frontage > 0 => Some(crate::state::RegimentPose {
                 facing_rad, anchor, frontage,
@@ -1801,8 +1801,8 @@ pub fn plain_of(st: &State) -> serde_json::Value {
             u.insert("cmd_musician".into(), m.map_or(-1, |b| b as i64).into());
         }
         if crate::caster_group::unit_eligible(st, i, st.command_epoch) {
-            if let Some(entry) = st.caster_bearer.get(i) {
-                u.insert("caster_bearer".into(), entry.filter(|&b| b != crate::caster_group::CLEARED).map_or(-1, |b| b as i64).into());
+            if let Some(b) = st.caster_bearer.get(i).copied().flatten() {
+                u.insert("caster_bearer".into(), if b == crate::caster_group::CLEARED { -1 } else { b as i64 }.into());
             }
             if st.caster_committed.get(i).copied().unwrap_or(false) {
                 u.insert("caster_committed".into(), true.into());
