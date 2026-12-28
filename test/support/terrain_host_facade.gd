@@ -30,6 +30,10 @@ static func terrain_mode(main: Node) -> bool:
 	return main.object_manager.is_terrain_edit_mode()
 
 
+static func open_shelf(main: Node) -> void:
+	shelf(main).call("open")
+
+
 static func arm_ghost(main: Node) -> bool:
 	var s := shelf(main)
 	s._list.select(0)
@@ -52,6 +56,16 @@ static func redo(main: Node) -> void:
 
 static func toast(main: Node) -> String:
 	return MapHost.toast(main)
+
+
+static func clipboard(main: Node) -> Array:
+	return main.object_manager._clipboard.duplicate()
+
+
+static func place_first_piece(main: Node) -> void:
+	var s := shelf(main)
+	s._list.select(0)
+	s._place(0)
 
 
 static func movable_selection(main: Node) -> Array[Node3D]:

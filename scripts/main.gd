@@ -16954,8 +16954,6 @@ func _update_network_ui(connected: bool, is_host: bool) -> void:
 	# ready toggle) — refresh it on every connect/disconnect.
 	_update_game_phase_ui()
 	_apply_map_host_role(connected and not is_host)
-	if connected and not is_host and _sandbox_shelf != null:
-		_sandbox_shelf.close(); object_manager.set_terrain_edit_mode(false); _terrain_mode_btn.set_pressed_no_signal(false)
 
 
 ## ============================================================================
@@ -17883,11 +17881,20 @@ func _setup_sandbox_shelf() -> void:
 		parent.move_child(_terrain_mode_btn, map_layout_btn.get_index() + 1)
 
 
-func guest_terrain_edit_refused() -> void: _solo_show_toast("Only the host edits the map.")
+func guest_terrain_edit_refused() -> void:
+	_solo_show_toast("Only the host edits the map.")
+
 
 func _on_terrain_mode_toggled(pressed: bool) -> void:
-	if pressed and network_manager != null and network_manager.is_multiplayer_active() and not network_manager.is_host:
-		_terrain_mode_btn.set_pressed_no_signal(false); guest_terrain_edit_refused(); return
+	if network_manager != null and network_manager.follows_a_host():
+		object_manager.set_terrain_edit_mode(false)
+		if _terrain_mode_btn != null:
+			_terrain_mode_btn.set_pressed_no_signal(false)
+		if _sandbox_shelf != null:
+			_sandbox_shelf.close()
+		if pressed:
+			guest_terrain_edit_refused()
+		return
 	object_manager.set_terrain_edit_mode(pressed)
 	if pressed:
 		_sandbox_shelf.open()
@@ -18961,6 +18968,7 @@ func _apply_map_host_role(guest: bool) -> void:
 		map_layout_editor.set_guest_locked(guest)
 	if guest:
 		_close_map_editor_for_guest()
+		_on_terrain_mode_toggled(false)
 
 
 ## Handle deployment type change from Map Tool

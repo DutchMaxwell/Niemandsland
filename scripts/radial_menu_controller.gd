@@ -986,9 +986,6 @@ func _get_game_unit_from_context(context: Dictionary) -> GameUnit:
 func delete_objects(objects: Array) -> void:
 	if objects.is_empty():
 		return
-	var blocked := objects.filter(func(o): return o is Node3D and network_manager != null and network_manager.terrain_guest_blocked(o))
-	if not blocked.is_empty(): network_manager.refuse_terrain_guest_edit(); objects = objects.filter(func(o): return not blocked.has(o))
-	if objects.is_empty(): return
 
 	var park_targets: Array = []   # loose OPR unit models → parked on the tray (J1)
 	var nodes: Array[Node3D] = []  # non-unit objects (terrain, props, tokens) → hard delete
