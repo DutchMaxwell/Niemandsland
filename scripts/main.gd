@@ -1618,12 +1618,10 @@ func _solo_begin_rapid_ambush_round_one() -> void:
 	if _solo_rapid_round_one_done or solo_controller == null or solo_ai_slots.is_empty():
 		return
 	_solo_rapid_round_one_done = true
-	var human_held: Array = _deploy_human_units().filter(func(u: Variant) -> bool:
-		var gu := u as GameUnit
-		return gu != null and not SoloController.unit_gone(gu) and SoloController.unit_in_reserve(gu)) if is_coop_table() \
-		else solo_controller.human_reserve_units()
-	var held := {solo_controller.ai_slot: _arrival_ai_held(), solo_controller.human_slot: human_held}
-	if int(_arrival_ask(1, solo_controller.ai_slot, 0, held, {}).get("slot", 0)) == 0:
+	var ai_side: int = side_for_slot(solo_controller.ai_slot) if is_coop_table() else solo_controller.ai_slot
+	var hu_side: int = (3 - ai_side) if is_coop_table() else solo_controller.human_slot
+	var held := {ai_side: _arrival_ai_held(), hu_side: _arrival_human_held()}
+	if int(_arrival_ask(1, ai_side, 0, held, {}).get("slot", 0)) == 0:
 		return   # no Rapid Ambush on either side — no beat and no log noise
 	# B12 alternation opener: "starting with the player that activates next" — round 1's first turn
 	# belongs to the roll-off winner (GF v3.5.1 p.7), which is what this flag encodes.
@@ -3862,7 +3860,8 @@ func _set_ambush_placing(slot: int) -> void:
 		return
 	_ambush_placing = slot
 	_ambush_hosting = slot != 0 and _turn_is_host()
-	if _hosts_two_people() and (slot == 0 or _solo_engine_automatic()):
+	if (_hosts_two_people() and (slot == 0 or _solo_engine_automatic())) \
+			or (_online_ai_room() and _turn_is_host()):
 		network_manager.send_command("ambush_placing", {"slot": slot}, 0)
 
 
@@ -3944,14 +3943,22 @@ func _hotseat_ambush_arrivals(round_number: int, opener: int, open := {}) -> voi
 
 ## The shared table and the online owner use the same tray, beacons and enemy rings.
 func _place_ambush_for(slot: int, round_number: int, pool: Array) -> Array:
+	var generation := _ambush_generation
 	var controller := solo_controller
 	var saved_ai := controller.ai_slot
-	_solo_set_active_side(3 - slot)
+	var saved_human := controller.human_slot
+	if is_coop_table():
+		controller.human_slot = slot
+	else:
+		_solo_set_active_side(3 - slot)
 	_log_rule_event(BattleLog.Category.GENERAL,
 		"P%d Ambush (round %d): place one reserve unit from the tray" % [slot, round_number], true)
 	var placed := await _solo_ambush_human_turn(round_number, pool)
-	if is_instance_valid(controller) and controller == solo_controller:
-		_solo_set_active_side(saved_ai)
+	if generation == _ambush_generation and is_instance_valid(controller) and controller == solo_controller:
+		if is_coop_table():
+			controller.human_slot = saved_human
+		else:
+			_solo_set_active_side(saved_ai)
 	return placed
 
 
@@ -4032,7 +4039,7 @@ func _online_ambush_arrivals(round_number: int, opener: int, open := {}) -> void
 ## 3.4b: this machine OWNs `slot` — run its own Ambush prompt, then tell the host it is done.
 ## Started fire-and-forget from _on_network_command (a bare statement); the host waits on the answer.
 func _online_ambush_owner_turn(payload: Dictionary) -> void:
-	if not _online_turn_room():
+	if not (_online_turn_room() or _online_ai_room()):
 		return
 	_ensure_solo_controller()   # the owner's geometry controller: a guest that has not acted yet holds none
 	if solo_controller == null:
@@ -4041,7 +4048,8 @@ func _online_ambush_owner_turn(payload: Dictionary) -> void:
 	var round_number := int(payload.get("round", 0))
 	var generation := _ambush_generation
 	var held: Array = _arrival_held_of(slot)
-	var pool: Array = _arrival_ready_units(_arrival_ask(round_number, slot, 0, {slot: held}, {}), held)
+	var ask_side: int = side_for_slot(slot) if is_coop_table() else slot
+	var pool: Array = _arrival_ready_units(_arrival_ask(round_number, ask_side, 0, {ask_side: held}, {}), held)
 	if not pool.is_empty():
 		_set_ambush_placing(slot)
 		await _place_ambush_for(slot, round_number, pool)
@@ -4437,6 +4445,7 @@ func _ensure_solo_controller(geometry := false) -> void:
 		_solo_game_finished = false
 		var human_slot: int = 1 if ai_slot != 1 else 2
 		solo_controller.setup(opr_army_manager, network_manager, movement_range_controller, human_slot, ai_slot)
+		solo_controller.side_units_of = _side_units_for_slot
 		solo_controller.deploy_settle_illegal.connect(_on_deploy_settle_illegal)
 		# Bound the per-model any-angle search (see MovementPlanner.fast_planner). The UNBOUNDED planner
 		# floods ~1000 cells per blocked search over an O(V²) open list → interactive AI turns took MINUTES
@@ -11064,6 +11073,8 @@ func _solo_validate_target(attacker: GameUnit, target: GameUnit, melee: bool) ->
 		if str(verdict["reason"]) == "above":
 			return "%.1f\" above — melee reaches %.0f\" up (%s)" \
 				% [verdict["height_in"], CoreActivation.melee_vertical_reach(0.0, 0.0)[0], OPRApiClient.rules_cite(RulesRegistry.system_of_unit(attacker))]
+		if str(verdict["reason"]) == "out_of_range" and CoreActivation.may_name_short(attacker):
+			return CoreActivation.charge_target_refusal(self, attacker, target)   # RG-15d: the charge may end short of it
 		return "not in melee range (%.1f\" — move into base contact)" % float(verdict["gap_in"])
 	return _solo_target_refusal(attacker, target, CoreActivation.shoot_verdict(self, attacker, target))
 
@@ -12222,9 +12233,14 @@ func _solo_round_start_recovery_rule(gu: GameUnit) -> Dictionary:
 
 ## The round's Ambush arrivals while they are open: the side that placed last, the sides that keep waiting and who opens. It rides the save file, so
 ## a load goes on at the question the file was saved at.
-func _note_arrivals(round_number: int, last: int, passed: Dictionary, opener := 1) -> void:
+func _note_arrivals(round_number: int, last: int, passed: Dictionary, opener := 1,
+		last_human_placer := 0, human_passed := {}) -> void:
 	var done := passed.keys().filter(func(slot: int) -> bool: return passed[slot])   # a side that placed a unit may have another
-	_rule_state()["open_arrivals"] = {"round": round_number, "last": last, "passed": done, "growth": _solo_growth_one_owed, "opener": opener}
+	var note := {"round": round_number, "last": last, "passed": done, "growth": _solo_growth_one_owed, "opener": opener}
+	if is_coop_table():
+		note["last_human_placer"] = last_human_placer
+		note["human_passed"] = human_passed.keys().filter(func(s: int) -> bool: return bool(human_passed[s]))
+	_rule_state()["open_arrivals"] = note
 
 
 ## The loaded file's note for this round, read once ({} = none): a second load notification must not ask again. A file knows no
@@ -12235,7 +12251,68 @@ func _take_open_arrivals() -> Dictionary:
 	var passed := {}
 	for slot in open.get("passed", []):
 		passed[int(slot)] = true
-	return open.merged({"passed": passed}, true) if int(open.get("round", 0)) == opr_army_manager.current_round else {}
+	var hpassed := {}
+	for slot in open.get("human_passed", []):
+		hpassed[int(slot)] = true
+	return open.merged({"passed": passed, "human_passed": hpassed}, true) if int(open.get("round", 0)) == opr_army_manager.current_round else {}
+
+
+func _side_units_for_slot(slot: int) -> Array:
+	if is_coop_table() and side_for_slot(slot) == 1:
+		return _deploy_human_units()
+	return opr_army_manager.get_game_units_for_player(slot)
+
+
+func _arrival_human_held() -> Array:
+	return _side_units_for_slot(solo_controller.human_slot).filter(func(u: Variant) -> bool:
+		return u is GameUnit and not SoloController.unit_gone(u as GameUnit) and SoloController.unit_in_reserve(u as GameUnit))
+
+
+func _coop_ambush_human_turn(round_number: int, ready: Array, generation: int, ctx: Dictionary) -> Array:
+	var human_passed: Dictionary = ctx["human_passed"]
+	var by_owner := {}
+	for u in ready:
+		var owner := unit_owner_slot((u as GameUnit).unit_properties)
+		if owner > 0 and not human_passed.has(owner):
+			(by_owner.get_or_add(owner, []) as Array).append(u)
+	var seats: Array = by_owner.keys().filter(func(o: Variant) -> bool:
+		return int(o) == _local_slot() or _solo_peer_for_slot(int(o)) != 0)
+	ctx["missed"] = by_owner.size() > seats.size()
+	seats.sort()
+	if seats.size() > 1 and seats.has(ctx["last_placer"]):
+		seats.erase(ctx["last_placer"])
+		seats.append(ctx["last_placer"])
+	for owner: int in seats:
+		_note_arrivals(round_number, int(ctx["last"]), ctx["passed"], 1, int(ctx["last_placer"]), human_passed)
+		_set_ambush_placing(owner)
+		var placed: Array = []
+		if owner == _local_slot():
+			placed = await _place_ambush_for(owner, round_number, by_owner[owner])
+			if generation != _ambush_generation:
+				return []
+		else:
+			_ambush_turn_waiters[owner] = false
+			network_manager.send_command("request_ambush_turn", {"round": round_number, "slot": owner}, _solo_peer_for_slot(owner))
+			_ambush_turn_waited_s = 0.0
+			while not _ambush_turn_waiters.get(owner, true) and _ambush_turn_waited_s < _ambush_turn_timeout_s \
+					and _solo_peer_for_slot(owner) != 0:
+				await get_tree().create_timer(0.1).timeout
+				if generation != _ambush_generation:
+					return []
+				_ambush_turn_waited_s += 0.1
+			var answered := bool(_ambush_turn_waiters.get(owner, false))
+			_ambush_turn_waiters.erase(owner)
+			if not answered:
+				ctx["missed"] = true
+				_log_rule_event(BattleLog.Category.GENERAL, "P%d Ambush (round %d): no answer — skipped" % [owner, round_number], true)
+				continue
+			placed = (by_owner[owner] as Array).filter(func(u: GameUnit) -> bool:
+				return not SoloController.unit_in_reserve(u) and int(u.unit_properties.get("ambush_arrived_round", 0)) == round_number)
+		if not placed.is_empty():
+			ctx["last_placer"] = owner
+			return placed
+		human_passed[owner] = true
+	return []
 
 
 ## B12 (GF v3.5.1 p.13, verified in the PDF): "Players alternate in placing Ambushers, starting with
@@ -12260,33 +12337,40 @@ func _solo_alternate_ambush_arrivals(round_number: int, open := {}) -> void:
 	var ai_enemies: Array = solo_controller.arrival_projection_of(solo_controller.human_slot)["enemies"]   # the core's rings
 	var ai_slot: int = solo_controller.ai_slot
 	var hs: int = solo_controller.human_slot
+	var ai_side: int = side_for_slot(ai_slot) if is_coop_table() else ai_slot
+	var hu_side: int = (3 - ai_side) if is_coop_table() else hs
 	# The core door names each hand-over (arrival_turn): it names "the player that activates next" from the side that
 	# took the last activation (the fact handed here), the sides alternate, and a side that keeps waiting or finds no
 	# legal spot is passed for the rest of the round.
-	var last_activator: int = ai_slot if _solo_ai_took_last_activation else hs
+	var last_activator: int = ai_side if _solo_ai_took_last_activation else hu_side
 	var passed: Dictionary = open.get("passed", {})
 	var last := int(open.get("last", 0))
+	var hu_missed := false
+	var coop_ctx := {"last_placer": int(open.get("last_human_placer", 0)), "human_passed": open.get("human_passed", {}), "passed": passed}
 	while true:
 		if generation != _ambush_generation:
 			return
-		_note_arrivals(round_number, last, passed)
-		var held := {ai_slot: _arrival_ai_held(), hs: [] if human_is_ai else solo_controller.human_reserve_units()}
+		_note_arrivals(round_number, last, passed, 1, int(coop_ctx["last_placer"]), coop_ctx["human_passed"])
+		var held := {ai_side: _arrival_ai_held(), hu_side: [] if human_is_ai else _arrival_human_held()}
 		var step := _arrival_ask(round_number, 0, last, held, passed, last_activator, AiActRecorder.rules_epoch)
 		var slot := int(step.get("slot", 0))
-		_set_ambush_placing(slot)
+		_set_ambush_placing(0 if slot == 0 else (ai_slot if slot == ai_side else hs))
 		if _scenario_mode:
-			lesson_placement_turn.emit("ambush", slot, round_number, Array(step.get("ready", [])))
+			lesson_placement_turn.emit("ambush", 0 if slot == 0 else (ai_slot if slot == ai_side else hs), round_number, Array(step.get("ready", [])))
 		if slot == 0:
 			break
-		last = slot
-		if slot == ai_slot:
+		if slot == ai_side:
 			# Ambush Beacon: the arriving side's OWN live beacon models (recomputed each beat — a beacon
 			# that just walked in counts). The controller tries their circles first, waiver and all.
 			var ai_beacons: Array = solo_controller.beacon_points(solo_controller.ai_slot)
 			var unit: GameUnit = solo_controller.arrive_one_ambush_unit(arrival_zone, ai_enemies, occupied, round_number, ai_beacons)
+			last = slot
 			if unit == null:
-				passed[ai_slot] = true   # no legal spot for any AI reserve right now
+				passed[ai_side] = true   # no legal spot for any AI reserve right now
+				if hu_missed:
+					passed[hu_side] = true
 			else:
+				hu_missed = false
 				if _scenario_mode:
 					lesson_placement_result.emit("ambush", unit, {})
 				_solo_set_unit_visible(unit, true)   # reveal — this arrival is its ONE placement (finding 4)
@@ -12295,14 +12379,21 @@ func _solo_alternate_ambush_arrivals(round_number: int, open := {}) -> void:
 				if battle_log != null:
 					_log_rule_event(BattleLog.Category.GENERAL, _solo_ambush_arrival_text(unit), true)
 					_solo_log_ambush_variant_lines(unit, round_number, true)
-				_note_arrivals(round_number, last, passed)   # it has landed: a file saved in the pause asks the other side
+				_note_arrivals(round_number, last, passed, 1, int(coop_ctx["last_placer"]), coop_ctx["human_passed"])   # it has landed: a file saved in the pause asks the other side
 				await _solo_pace_attention()
 		else:
-			var placed: Array = await _solo_ambush_human_turn(round_number, _arrival_ready_units(step, held[hs]))
-			while _lesson_retry.is_valid() and await _lesson_retry.call():
-				placed = await _solo_ambush_human_turn(round_number, _arrival_ready_units(step, held[hs]))
+			coop_ctx["last"] = last
+			var placed: Array = await _coop_ambush_human_turn(round_number, _arrival_ready_units(step, held[hu_side]), generation, coop_ctx) \
+				if is_coop_table() else await _solo_ambush_human_turn(round_number, _arrival_ready_units(step, held[hu_side]))
+			while not is_coop_table() and _lesson_retry.is_valid() and await _lesson_retry.call():
+				placed = await _solo_ambush_human_turn(round_number, _arrival_ready_units(step, held[hu_side]))
+			last = slot
 			if placed.is_empty():
-				passed[hs] = true   # "None this round — keep waiting"
+				if is_coop_table() and bool(coop_ctx.get("missed", false)) \
+						and not hu_missed and not bool(step.get("alone", false)):
+					hu_missed = true
+				else:
+					passed[hu_side] = true   # "None this round — keep waiting"
 			elif bool(step["refresh_blockers"]):
 				occupied = solo_controller.occupied_from_live_bases()
 				ai_enemies = solo_controller.arrival_projection_of(hs)["enemies"]
@@ -12316,7 +12407,9 @@ func _solo_alternate_ambush_arrivals(round_number: int, open := {}) -> void:
 	if held_ai > 0 and battle_log != null:
 		_log_rule_event(BattleLog.Category.GENERAL,
 			"AI Ambush: %d unit(s) held back — no clear spot (may arrive a later round)" % held_ai, true)
-	var held_h: int = solo_controller.human_reserve_ready(round_number)
+	var held_h: int = _arrival_human_held().filter(func(u: Variant) -> bool:
+		return bool(SoloController.arrival_window_of(u as GameUnit, round_number).get("now", false))).size() if is_coop_table() \
+		else solo_controller.human_reserve_ready(round_number)
 	if held_h > 0 and not human_is_ai and battle_log != null:
 		_log_rule_event(BattleLog.Category.GENERAL,
 			"%d of your Ambush unit(s) stay in reserve — you'll be asked again next round." % held_h, false)
@@ -14052,6 +14145,7 @@ func _change_to_main_menu(scene := "res://scenes/startup_menu.tscn") -> void:
 ## Bugs 9+10: every way off an online table ends the session first: tell the others ("session_ended"),
 ## close the relay peer, clear the MultiplayerAPI peer, reset NetworkManager. The next scene is offline.
 func _end_online_session(notify: bool = true) -> void:
+	_is_reconnecting = false
 	if notify and network_manager != null and network_manager.is_multiplayer_active():
 		network_manager.send_command("session_ended", {}, 0)
 	if internet_lobby:
@@ -14882,6 +14976,8 @@ func _on_battle_log_dropped(moves: Array) -> void:
 		# back to the straight from→to only for a mover with no recorded path. The climb
 		# (GF p.11) travels with whichever move set the max, so the two stay paired.
 		var mv_in: float = float(mv.get("arc_in", mv.get("inches", 0.0)))
+		if node is RegimentTray and node.path_preview.get("ok", false):
+			mv_in = float(node.path_preview.spent_in)
 		if mv_in >= float(e["max_in"]):
 			e["max_in"] = mv_in
 			e["climb_in"] = float(mv.get("climb_in", 0.0))
@@ -15736,7 +15832,7 @@ func _on_disconnect_pressed() -> void:
 	_end_rules_proposal_with_the_connection()
 	_solo_release_owner_waiters()   # nobody answers any more, and what a guest has left open is settled at this table
 	CoreActivation.settle_all(self)
-	network_manager.disconnect_game()
+	_end_online_session(false)
 	_update_network_ui(false, false)
 	_reconnect_failure_shown = false
 	GameMenu.set_status(network_status_label, "Offline", HouseStyle.TONE_MUTED)
@@ -15760,7 +15856,11 @@ func _on_network_failed() -> void:
 	GameMenu.set_status(network_status_label, "Connection failed!", HouseStyle.TONE_DANGER)
 
 
-func _on_network_disconnected() -> void:
+## Only a final departure releases the guest. A broken relay link still has a host to finish these steps.
+func _release_host_waits() -> void:
+	CoreActivation.AttackRecord.at_host = 0
+	for key: String in _solo_owner_open.keys():
+		_cancel_remote_question(key)
 	_close_reanimation_choice()
 	if not _ambush_hosting and _hotseat_side_on_turn() == 0: _apply_turn_token(1)
 	if _ambush_placing != 0 and not _ambush_hosting:
@@ -15770,6 +15870,10 @@ func _on_network_disconnected() -> void:
 		_ambush_turn_waiters.erase(_ambush_placing)
 	SecondWindPrompt.close(self)
 	_end_rules_proposal_with_the_connection()
+
+
+func _on_network_disconnected() -> void:
+	_release_host_waits()
 	_update_network_ui(false, false)
 	GameMenu.set_status(network_status_label, "Server disconnected", HouseStyle.TONE_DANGER)
 
@@ -15835,6 +15939,7 @@ func _on_peer_version_validated(peer_id: int) -> void:
 	network_manager.sync_rulers_to_peer(peer_id)
 	if keep_agreed:
 		network_manager.send_command("restore_rules_automation", {}, peer_id)
+	if keep_agreed or _online_ai_room():
 		for slot: int in _ambush_turn_waiters:   # its open arrival question went with the table this push replaced
 			if not _ambush_turn_waiters[slot] and _solo_peer_for_slot(slot) == peer_id:
 				network_manager.send_command("request_ambush_turn", {"round": opr_army_manager.current_round, "slot": slot}, peer_id)
@@ -15927,7 +16032,7 @@ func _clean_refusal_version(text: String) -> String:
 ## session and tell the player to match versions before trying again.
 func _on_version_rejected(host_version: String, my_version: String) -> void:
 	push_warning("[Network] Version mismatch — host=%s, us=%s. Disconnecting." % [host_version, my_version])
-	network_manager.disconnect_game()
+	_end_online_session(false)
 	_update_network_ui(false, false)
 	var text := "Version mismatch: host %s, you %s — update to match" % [host_version, my_version]
 	GameMenu.set_status(network_status_label, text, HouseStyle.TONE_DANGER)
@@ -16192,7 +16297,7 @@ func _on_internet_failed(reason: String) -> void:
 
 
 func _on_internet_disconnected() -> void:
-	_end_rules_proposal_with_the_connection()
+	_release_host_waits()
 	_update_network_ui(false, false)
 	if not _reconnect_failure_shown:
 		GameMenu.set_status(network_status_label, "Offline", HouseStyle.TONE_MUTED)
@@ -16208,6 +16313,7 @@ func _on_relay_connection_lost() -> void:
 	if save_manager:
 		save_manager.reset_restore_lock()  # a drop can strand an in-flight restore; don't deadlock the re-sync
 	network_manager.drop_held_frames()
+	network_manager.table_number.host_lost()   # at a guest nobody builds
 	# Clear our own busy flag so a drop mid-load doesn't leave us marked busy to a late joiner
 	# after we rejoin (the re-sync sets it true→false anyway; this is belt-and-braces, offline-safe).
 	network_manager.broadcast_peer_busy(false)
@@ -16294,6 +16400,7 @@ func _on_host_rejoined() -> void:
 		if multiplayer.is_server():
 			# We reclaimed peer id 1: restore our own slot-1 identity binding (RC8).
 			network_manager.seed_host_identity()
+			CoreActivation.host_is_back(self)
 		else:
 			# Guest: re-announce token+version so the (possibly stale) rehosted host
 			# rebuilds its token->slot for us and re-issues a remap only if our peer_id
@@ -16716,11 +16823,16 @@ func _on_remote_table_settings_changed(settings: Dictionary) -> void:
 		if terrain_overlay and terrain_overlay.has_method("update_objectives"):
 			var world_objs: Array[Vector3] = []
 			var owners: Array[int] = []
+			var table_inches: Array[Vector2] = []
 			for obj in objectives:
 				if obj is Array and obj.size() >= 3:
 					world_objs.append(Vector3(obj[0], obj[1], obj[2]))
 					owners.append(int(obj[3]) if obj.size() >= 4 else 0)
+					table_inches.append(Vector2(obj[0], obj[2]) / 0.0254)
 			terrain_overlay.update_objectives(world_objs, owners)
+			if map_layout_editor != null:
+				map_layout_editor.set_objectives_from_table_inches(table_inches)
+				map_layout_editor.grid_container.queue_redraw()
 
 	if settings.has("terrain_layout"):
 		var layout = settings["terrain_layout"]
@@ -17210,6 +17322,9 @@ func _start_pending_internet_game(is_internet_host: bool, relay_url: String, roo
 func _on_network_command(type: String, payload: Variant, _from_peer: int) -> void:
 	if type == "sync_game_state" and payload is Dictionary:
 		_rpc_sync_game_state(payload.get("state", {}))
+	elif type == "objective_edit" and payload is Dictionary:
+		if network_manager != null and network_manager.is_multiplayer_active() and network_manager.is_host:
+			_apply_objective_edit(payload)
 	elif type == "request_game_state":
 		await save_manager.restore_settled()   # never half a table
 		if network_manager.is_host and network_manager.is_peer_validated(_from_peer):   # it has passed the version handshake
@@ -17298,7 +17413,7 @@ func _on_network_command(type: String, payload: Variant, _from_peer: int) -> voi
 			_do_next_round(int(request.get("round", 0)))
 	elif type == "ambush_placing" and _from_peer == 1 and not _turn_is_host() and payload is Dictionary:
 		var slot := int(payload.get("slot", 0))
-		if slot in [0, 1, 2] and slot != _ambush_placing:
+		if slot >= 0 and slot != _ambush_placing:
 			_cancel_ambush()
 			_ambush_placing = slot
 	elif type == "request_ambush_turn" and _from_peer == 1 and not _turn_is_host() and payload is Dictionary:
@@ -17460,7 +17575,7 @@ func _sync_state_to_peer(peer_id: int) -> void:
 	CoreActivation.wait_for_table(self, peer_id, state["attempt"])
 	state["ambush_placing"] = _ambush_placing
 	state["open_start"] = CoreActivation.told_start(network_manager.slot_for_peer(peer_id))
-	state["open_attack"] = CoreActivation.AttackRecord.open_attack(self, network_manager.slot_for_peer(peer_id))
+	CoreActivation.AttackRecord.put_open_attack(self, network_manager.slot_for_peer(peer_id), state)
 	state["redeploy"] = _redeploy_setup.snapshot()
 	if _roll_off != null and opr_army_manager.is_deployment_phase():   # a late or rejoining guest sees the dice and the winner, not the button
 		state["roll_off"] = _roll_off.result
@@ -18732,8 +18847,8 @@ func _on_map_layout_closed() -> void:
 		_solo_relic_drop_active = {}
 		call_deferred("_solo_next_relic_drop_prompt")
 		return
-	# Update objectives on 3D terrain when closing
-	if map_layout_editor and map_layout_editor.has_method("get_objectives_for_overlay"):
+	# Update objectives on 3D terrain when closing (the host owns the table; a guest's close leaves its view alone)
+	if not _is_guest_of_room() and map_layout_editor and map_layout_editor.has_method("get_objectives_for_overlay"):
 		var world_objectives = map_layout_editor.get_objectives_for_overlay()
 		if terrain_overlay and terrain_overlay.has_method("update_objectives_keeping_owners"):
 			terrain_overlay.update_objectives_keeping_owners(world_objectives)   # captured markers stay captured
@@ -18809,13 +18924,13 @@ func _close_map_editor_for_guest() -> void:
 		map_layout_editor.save_file_dialog.hide()
 	if map_layout_editor.load_file_dialog:
 		map_layout_editor.load_file_dialog.hide()
-	if not map_layout_editor.visible or _map_pick_open():
-		return
 	for question: String in ["ClearConfirm", "LoadConfirm"]:
 		var node := map_layout_editor.get_node_or_null(question)
 		if node != null:
 			node.name = question + "Done"
 			node.queue_free()
+	if not map_layout_editor.visible or _map_pick_open():
+		return
 	map_layout_editor._on_close_pressed()
 	_solo_show_toast("Only the host edits the map.")
 
@@ -18855,26 +18970,86 @@ func _on_deployment_type_changed(deployment_type: int) -> void:
 		_broadcast_table_settings_update("deployment_type", deployment_type)
 
 
+## 0.05 inches in metres: the same-marker tolerance for a guest's objective edit.
+const OBJECTIVE_EDIT_SAME_SPOT_M := 0.05 * 0.0254
+
+## Index of the marker within the edit tolerance of `pos`, or -1.
+func _objective_index_near(world: Array, pos: Vector3) -> int:
+	for i in range(world.size()):
+		if (world[i] as Vector3).distance_to(pos) <= OBJECTIVE_EDIT_SAME_SPOT_M: return i
+	return -1
+
+
+## The host's authoritative full list, sent after its own click or after applying a guest edit.
+func _broadcast_objectives_list() -> void:
+	if terrain_overlay == null or map_layout_editor == null or network_manager == null or not network_manager.is_multiplayer_active(): return
+	var world: Array = map_layout_editor.get_objectives_for_overlay()
+	var owners: Array = terrain_overlay.get_objective_owners() if terrain_overlay.has_method("get_objective_owners") else []
+	var data: Array = []
+	for i in range(world.size()):
+		var obj: Vector3 = world[i]
+		data.append([obj.x, obj.y, obj.z, int(owners[i]) if i < owners.size() else 0])
+	_broadcast_table_settings_update("objectives", data)
+
+
+## A guest asks the host with the difference of its click; the host applies it to its present list.
+func _send_objective_edit(old_world: Array, new_world: Array) -> void:
+	if network_manager == null or not network_manager.is_multiplayer_active(): return
+	var added: Array = []
+	var removed: Array = []
+	for i in range(old_world.size()):
+		var obj: Vector3 = old_world[i]
+		if _objective_index_near(new_world, obj) < 0: removed.append([obj.x, obj.y, obj.z])
+	for i in range(new_world.size()):
+		var obj: Vector3 = new_world[i]
+		if _objective_index_near(old_world, obj) < 0:
+			added.append([obj.x, obj.y, obj.z])
+	if added.is_empty() and removed.is_empty(): return
+	network_manager.send_command("objective_edit", {"add": added, "remove": removed}, 1)
+
+
+## The host applies a guest's edit to its PRESENT list: remove near, add unless already near.
+func _apply_objective_edit(payload: Dictionary) -> void:
+	if terrain_overlay == null or map_layout_editor == null: return
+	var world: Array[Vector3] = terrain_overlay.get_objectives()
+	var owners: Array = terrain_overlay.get_objective_owners() if terrain_overlay.has_method("get_objective_owners") else []
+	var removals: Variant = payload.get("remove", [])
+	if removals is Array:
+		for removal in removals:
+			if not (removal is Array) or (removal as Array).size() < 3: continue
+			var idx := _objective_index_near(world, Vector3(float(removal[0]), float(removal[1]), float(removal[2])))
+			if idx < 0: continue
+			world.remove_at(idx)
+			if idx < owners.size(): owners.remove_at(idx)
+	var additions: Variant = payload.get("add", [])
+	if additions is Array:
+		for addition in additions:
+			if not (addition is Array) or (addition as Array).size() < 3: continue
+			var pos := Vector3(float(addition[0]), float(addition[1]), float(addition[2]))
+			if _objective_index_near(world, pos) >= 0: continue
+			world.append(pos)
+			owners.append(0)
+	var table_inches: Array[Vector2] = []
+	for obj in world:
+		table_inches.append(Vector2(obj.x, obj.z) / 0.0254)
+	terrain_overlay.update_objectives(world, owners)
+	map_layout_editor.set_objectives_from_table_inches(table_inches)
+	map_layout_editor.grid_container.queue_redraw()
+	_broadcast_objectives_list()
+
+
 ## Handle objectives change from Map Tool
 func _on_objectives_changed(objectives: Array) -> void:
-	if not terrain_overlay or not terrain_overlay.has_method("update_objectives"):
-		return
-
-	# Convert 2D inch positions to 3D world positions
+	if not terrain_overlay or not terrain_overlay.has_method("update_objectives"): return
+	var old_world: Array = terrain_overlay.get_objectives()
 	var world_objectives: Array[Vector3] = []
 	if map_layout_editor and map_layout_editor.has_method("get_objectives_for_overlay"):
 		world_objectives = map_layout_editor.get_objectives_for_overlay()
-
 	terrain_overlay.update_objectives_keeping_owners(world_objectives)
-
-	# Sync objectives to remote clients (4th element = owner, 0 = neutral)
-	var obj_owners: Array = terrain_overlay.get_objective_owners() if terrain_overlay.has_method("get_objective_owners") else []
-	var obj_data := []
-	for i in range(world_objectives.size()):
-		var obj = world_objectives[i]
-		var owner_id := int(obj_owners[i]) if i < obj_owners.size() else 0
-		obj_data.append([obj.x, obj.y, obj.z, owner_id])
-	_broadcast_table_settings_update("objectives", obj_data)
+	if _is_guest_of_room():
+		_send_objective_edit(old_world, world_objectives)
+		return
+	_broadcast_objectives_list()
 
 
 ## Update terrain overlay when map layout changes
@@ -18883,6 +19058,8 @@ func _on_map_layout_updated(grid_cells: Dictionary, table_size: Vector2,
 	# This may be called during initialization before terrain_overlay exists
 	if not terrain_overlay:
 		return  # Silently ignore - will be updated when user closes map layout
+	if _is_guest_of_room():
+		return  # a guest never replaces the host's 3D map
 
 	if not terrain_overlay.has_method("update_overlay"):
 		push_warning("TerrainOverlay missing update_overlay method")
