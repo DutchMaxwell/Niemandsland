@@ -12,6 +12,7 @@
 use crate::acts::{rule_on, EPOCH_73_V36};
 use crate::combat::shrouded_reach;
 use crate::geom::{self, V3};
+use crate::mv::charge_band::ChargeBand;
 use crate::state::State;
 use crate::terrain::{base_in_terrain_at, is_difficult, Terrain, CELL_IN};
 use crate::unit::UnitStatic;
@@ -121,13 +122,22 @@ pub struct ChargeClauses {
 }
 
 #[allow(clippy::too_many_arguments)]
-pub fn charge_clauses(state: &State, terrain: &Terrain, attacker: usize, victim: usize, band_in: f64, gap_in: f64,
+pub fn charge_clauses(state: &State, terrain: &Terrain, attacker: usize, victim: usize, band: impl Into<ChargeBand>, gap_in: f64,
     from: V3, to: V3, rules_epoch: u32) -> ChargeClauses {
-    ChargeClauses {
+    let (band, who): (ChargeBand, _) = (band.into(), crate::model_allowance::members(state, attacker, rules_epoch));
+    let clauses = |band_in: f64, gap_in: f64, from: V3| ChargeClauses {
         aircraft: state.aircraft[victim],
         out_of_band: gap_in > band_in,
         difficult: difficult_capped(state, terrain, attacker, gap_in, from, to, rules_epoch, true),
-    }
+    };
+    // Where the members move by their own rules, the one with the fewest clauses against him answers, also where all have one distance.
+    let own = who.iter().filter(|_| crate::model_allowance::by_member(state, attacker, rules_epoch)).map(|&m| clauses(band.of(m), own_gap_in(state, m, victim, rules_epoch), geom::centre(&state.positions[m])));
+    own.min_by_key(|c| (c.out_of_band, c.difficult)).unwrap_or_else(|| clauses(band.far_in, gap_in, from))
+}
+
+/// The gap from the models of `member` alone, a squad or a joined Hero, to `victim` in inches.
+pub(crate) fn own_gap_in(state: &State, member: usize, victim: usize, rules_epoch: u32) -> f64 {
+    crate::sim::unit_gap_in(state, member, victim, rules_epoch).max(0.0)
 }
 
 /// G4-T8 (`EPOCH_73_V36`; table twin `SoloController.charge_probe_end`): the far end of the cap gate corridor,
@@ -142,9 +152,7 @@ pub fn charge_probe_end(a: V3, b: V3, gap_in: f64) -> V3 {
 /// it may go, in inches.
 pub(crate) fn member_charges(state: &State, statics: &[UnitStatic], board: Option<&Terrain>, attacker: usize, victim: usize) -> Vec<(usize, f64, f64)> {
     let epoch = statics.get(state.roster.profile[attacker]).map_or(0, |s| s.rules_epoch);
-    let gap = |m: usize| geom::edge_gap_in(&state.positions[m], &state.radii[m], &state.positions[victim], &state.radii[victim],
-        crate::menu::DEFAULT_BASE_RADIUS_M);
-    crate::model_allowance::members(state, attacker, epoch).into_iter().map(|m| (m, gap(m).max(0.0), own_charge_in(state, statics, board, m, victim))).collect()
+    crate::model_allowance::members(state, attacker, epoch).into_iter().map(|m| (m, own_gap_in(state, m, victim, epoch), own_charge_in(state, statics, board, m, victim))).collect()
 }
 
 /// How far the charge of `u` at `victim` goes. Of a unit whose members move each by their own rules it is `u`'s own way as the charge itself

@@ -263,3 +263,30 @@ use super::*;
         }
         assert!(!vr_shot("gff", "battle_brothers", "Fearless", 26.0, 0, 199).0, "a unit without the rule");
     }
+
+    #[test]
+    fn versatile_reach_measures_the_turned_rim_for_the_planner_and_drag() {
+        use crate::acts::PENDING_EPOCH_TURNED_OVAL_BASE as TURN;
+        use std::f64::consts::FRAC_PI_2;
+        let (mut st, mut statics) = vr_charge_line(12.6);
+        statics[0].versatile_reach_charge_in = Some(2.0);
+        let mut profiles = st.profiles.list.clone();
+        profiles[1].base_shape = "oval".into();
+        profiles[1].base_w_mm = 70.0;
+        profiles[1].base_d_mm = 105.0;
+        st.profiles = Rc::new(Profiles { list: profiles, index: HashMap::new() });
+        st.positions[1][0] = [0.0, 0.0, 12.6 * IN2M + 0.016 + 0.035];
+        st.radii = Rc::new(vec![vec![0.016], vec![0.035_f64.hypot(0.0525)]]);
+        for (epoch, angle, cap) in [(TURN - 1, FRAC_PI_2, 12.0), (TURN, 0.0, 12.0), (TURN, FRAC_PI_2, 14.0)] {
+            st.command_epoch = epoch;
+            statics[0].rules_epoch = epoch;
+            st.base_turns = Rc::new(vec![vec![], vec![angle]]);
+            let seams = Seams { rules_epoch: epoch, ..Default::default() };
+            let band = band_parts(&statics, &st, &st, 0, CHARGE, Some(1), 0.0, Cover::Recorded(None), seams, false);
+            assert_eq!(band.total(), cap);
+            assert_eq!(crate::activation::charge_most(&statics, &st, 0, 0.0, seams, &small_board()), cap);
+            assert_eq!(valid_charge_target(&st, &statics, None, 0, 1), cap == 12.0);
+            assert_eq!(12.0 + crate::activation::charge_vs(&statics, &st, 0, 1, 12.0, epoch).versatile, cap);
+            assert_eq!(valid_shot_target(&st, 0, 1, 12.0, epoch), cap == 12.0);
+        }
+    }

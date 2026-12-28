@@ -243,6 +243,19 @@ func resend(peer_id: int) -> void:
 			_log_line.call("Roll request sent again after the rejoin")
 
 
+## True when `answer` belongs to a question that waits here: it comes from the seat that was asked
+## and names this table's session and the occurrence of the question, not only its number.
+func is_answered_by(answer: Dictionary, from_peer: int) -> bool:
+	var waiter: Dictionary = waiters.get(int(answer.get("req", 0)), {})
+	if waiter.is_empty() or not _callable_alive(_slot_of, _slot_owner_id):
+		return false
+	return (
+		int(_slot_of.call(from_peer)) == int(waiter["slot"])
+		and str(answer.get("rs", "")) == session
+		and str(answer.get("occ", "")) == ActivationJournal.occurrence_of(waiter["payload"])
+	)
+
+
 ## Resolver side: the owner's faces arrived — release the waiting roll.
 func on_result(req: int, faces: Array) -> void:
 	if not waiters.has(req):

@@ -73,7 +73,14 @@ func host_receives(req: int, faces: Array) -> void:
 
 ## The owner's answer arrives on the command channel.
 func answer(req: int, faces: Array, peer: int) -> void:
-	_main._on_network_command("roll_result", {"req": req, "faces": faces}, peer)
+	_main._on_network_command("roll_result", answer_frame(_main, req, faces), peer)
+
+
+## The answer to the open request `req` as its owner's table sends it.
+static func answer_frame(main: Node, req: int, faces: Array) -> Dictionary:
+	var requests: OwnerRequests = main._owner_requests_instance()
+	var asked: Dictionary = requests.waiters.get(req, {}).get("payload", {})
+	return {"req": req, "rs": requests.session, "occ": OwnerRequests.ActivationJournal.occurrence_of(asked), "faces": faces}
 
 
 ## The host's peer-joined handler: the peer has its seat back after a rejoin.

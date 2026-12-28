@@ -77,6 +77,11 @@ static func send_state(main: Node, peer: int) -> void:
 	main._sync_state_to_peer(peer)
 
 
+## A guest's report at the host: the full table of `attempt` stands there.
+static func table_stands(main: Node, peer: int, attempt: int) -> void:
+	main._on_network_command("table_stands", {"attempt": attempt}, peer)
+
+
 ## A carried relic as a load leaves it: at its bearer and hidden.
 static func show_carried(main: Node) -> void:
 	main._solo_rebind_carried_after_load()
@@ -107,6 +112,11 @@ static func wire_ready(main: Node, net: Node) -> void:
 	main._update_game_phase_ui()
 
 
+## This table is replaced by another one (a load, or the host's table with a new number).
+static func table_is_replaced(main: Node) -> void:
+	main._end_play_on_replaced_table()
+
+
 ## Deliver only the Ready and phase messages. The army stream has its own receiver tests.
 static func relay_ready(sender: Node, receiver: Node) -> void:
 	var frames: Array = sender.wire.duplicate()
@@ -125,3 +135,12 @@ static func relay_import(sender: Node, receiver: Node) -> int:
 			delivered += 1
 	sender.wire.clear()
 	return delivered
+
+
+## `seconds` of game time, ten times as fast. The slow frame of what was done before is over first: it would count tenfold.
+static func time_passes(tree: SceneTree, seconds: float) -> void:
+	for i in 2:
+		await tree.process_frame
+	Engine.time_scale = 10.0
+	await tree.create_timer(seconds).timeout
+	Engine.time_scale = 1.0
