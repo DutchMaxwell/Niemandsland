@@ -155,7 +155,36 @@ var _planting := false
 var _head := ""
 var _err_log = null
 var _err_log_on := false
+var _err_seen := 0
 var _land_delta_lines := 0
+var _campaign_mode := false
+var _campaign_ok := true
+var _campaign_error := ""
+var _casts := 0
+var _brain_refusals := 0
+var _script_errors: Array = []
+var _landing_gaps: Array = []
+var _game_done := false
+var _stalled := false
+var _start_ms := 0
+var _last_activation := ""
+var _act_actor_name := ""
+var _act_verb := ""
+var _act_moved := true
+var _act_member_names := {}
+
+
+static func _case_rows() -> Array:
+	var f := OS.get_environment("NML_GAMES_FILE").strip_edges()
+	if f.is_empty():
+		return [[20261228], [20261229], [20261230]]
+	var parsed: Variant = JSON.parse_string(FileAccess.get_file_as_string(f))
+	var out: Array = []
+	if parsed is Array:
+		for row in (parsed as Array):
+			if row is Dictionary and (row as Dictionary).has("seed"):
+				out.append([int((row as Dictionary)["seed"])])
+	return out
 
 
 func before_test() -> void:
@@ -174,6 +203,23 @@ func before_test() -> void:
 	_land_delta_lines = 0
 	_err_log = null
 	_err_log_on = false
+	_err_seen = 0
+	_land_delta_lines = 0
+	_campaign_mode = false
+	_campaign_ok = true
+	_campaign_error = ""
+	_casts = 0
+	_brain_refusals = 0
+	_script_errors.clear()
+	_landing_gaps.clear()
+	_game_done = false
+	_stalled = false
+	_start_ms = 0
+	_last_activation = ""
+	_act_actor_name = ""
+	_act_verb = ""
+	_act_moved = true
+	_act_member_names = {}
 	_prev_hosts = {}
 	_diff_rows.clear()
 	_activation_rows.clear()
@@ -285,10 +331,32 @@ func _on_ai_unit_activated(unit: GameUnit) -> void:
 	_actions[unit.unit_id] = action
 	if action == int(AiDecision.Action.CHARGE):
 		_charges += 1
+	_act_actor_name = unit.get_name()
+	_act_verb = AiDecision.action_name(action) if action >= 0 else "?"
+	_act_moved = bool(report.get("moved", true))
+	_act_member_names = {}
+	var host: GameUnit = unit
+	if host.is_attached():
+		host = host.get_attached_to() as GameUnit
+	if host != null:
+		_act_member_names[host.get_name()] = true
+		for h in host.get_attached_heroes():
+			var hg := h as GameUnit
+			if hg != null:
+				_act_member_names[hg.get_name()] = true
+	_last_activation = "seq=%d round=%d unit=%s action=%s" % [
+		_activations_started, _round(), _act_actor_name, _act_verb]
 
 
 func _on_decision(rec: Dictionary) -> void:
-	if str(rec.get("kind", "")) != "dice":
+	var kind_rec := str(rec.get("kind", ""))
+	if kind_rec == "cast":
+		_casts += 1
+	elif kind_rec == "action":
+		var d: Variant = rec.get("data", {})
+		if d is Dictionary and (d as Dictionary).has("declined"):
+			_brain_refusals += 1
+	if kind_rec != "dice":
 		return
 	var kind := str(rec.get("roll_kind", ""))
 	if kind.contains("morale"):
@@ -336,6 +404,25 @@ func _table_positions(gu: GameUnit) -> Array:
 
 
 ## Every CoreActivation.land_delta push_error is a fault row, even when the pose audit itself agrees.
+func _consume_err_rows() -> void:
+	if _err_log == null:
+		return
+	var rows: Array = _err_log.rows
+	while _err_seen < rows.size():
+		var row: Dictionary = rows[_err_seen] as Dictionary
+		_err_seen += 1
+		var line := str(row.get("line", ""))
+		if line.contains("LANDING-GAP"):
+			if not _landing_gaps.has(line):
+				_landing_gaps.append(line)
+			continue
+		if line.contains("SCRIPT ERROR") or line.contains("Parse Error"):
+			if not _script_errors.has(line):
+				_script_errors.append(line)
+			continue
+		_land_delta_diffs([row])
+
+
 func _land_delta_diffs(rows: Array) -> void:
 	for r in rows:
 		var row: Dictionary = r as Dictionary
@@ -364,7 +451,9 @@ func _land_delta_diffs(rows: Array) -> void:
 
 func _diff(round_no: int, unit_name: String, field: String, action: String, table_v: Variant, core_v: Variant) -> void:
 	var row := {"round": round_no, "unit": unit_name, "field": field, "action": action,
-		"table": str(table_v), "core": str(core_v)}
+		"table": str(table_v), "core": str(core_v), "seq": _activations_done,
+		"actor": _act_actor_name, "verb": _act_verb, "moved": _act_moved,
+		"belongs": _act_member_names.has(unit_name)}
 	_diff_rows.append(row)
 	if _planting:
 		return
@@ -515,6 +604,7 @@ func _state_values(unit: GameUnit, expected: Dictionary) -> Dictionary:
 
 func _on_activation_done(unit: GameUnit) -> void:
 	_activations_done += 1
+	_consume_err_rows()
 	var expected: Dictionary = _probe.expected()
 	var before_diffs := _diff_rows.size()
 	if expected.is_empty():
@@ -714,8 +804,242 @@ func _prepare_list(id: String, title: String, rows: Array) -> void:
 	await Boot.settle(_tree, 2)
 
 
-func test_the_whole_aofr_regiments_game_holds_the_core_state(seed_value: int, test_parameters := [[20261228], [20261229], [20261230]]) -> void:
+
+func _campaign_row_for(seed_value: int) -> Dictionary:
+	var f := OS.get_environment("NML_GAMES_FILE").strip_edges()
+	if f.is_empty():
+		return {}
+	var parsed: Variant = JSON.parse_string(FileAccess.get_file_as_string(f))
+	if parsed is Array:
+		for row in (parsed as Array):
+			if row is Dictionary and int((row as Dictionary).get("seed", -1)) == seed_value:
+				return (row as Dictionary).duplicate(true)
+	return {}
+
+
+func _campaign_import(file: String, slot: int) -> OPRApiClient.OPRArmy:
+	if file.is_empty():
+		return null
+	var text: String = await _main._ai_lists.list_text(file)
+	if text.is_empty():
+		return null
+	var army = await _armies.api_client._parse_tts_api_response(text)
+	if army == null or (army as OPRApiClient.OPRArmy).units.is_empty():
+		return null
+	var a := army as OPRApiClient.OPRArmy
+	a.player_id = slot
+	a.name = AiLists.display_army_name(a.name)
+	await _main._on_opr_army_imported(a, slot, true)
+	await Boot.settle(_tree, 2)
+	return a
+
+
+func _wait_regiments_any() -> bool:
+	var until := Time.get_ticks_msec() + 15000
+	while Time.get_ticks_msec() < until:
+		if _armies.settle_regiment_drops():
+			_armies.settle_spawn_drop()
+			if _armies.regiments.size() > 0:
+				return true
+		await _tree.process_frame
+	return false
+
+
+func _campaign_play_async(opener: int) -> void:
+	await _main._solo_run_both_ai_game(opener)
+	_game_done = true
+
+
+func _campaign_emit(meta: Dictionary, points: int, error: String) -> void:
+	var refusals := 0
+	var runs := 0
+	var charges_core := 0
+	if _solo != null:
+		refusals = CoreActivation.ai_refusals - _refusals_before
+		runs = CoreActivation.ai_runs - _runs_before
+		charges_core = CoreActivation.ai_charges - _charges_before
+	var diffs: Array = []
+	for d in _diff_rows:
+		diffs.append((d as Dictionary).duplicate(true))
+	var row_error := ""
+	if _solo != null:
+		row_error = _validate_rows(_activation_rows, _activations_started)
+		if _activations_done != _activations_started:
+			row_error = "activation callbacks done=%d started=%d" % [_activations_done, _activations_started]
+	var out := {
+		"seed": _seed,
+		"head": _head,
+		"a": str(meta.get("a", "")),
+		"b": str(meta.get("b", "")),
+		"epoch": AiActRecorder.rules_epoch,
+		"points": points,
+		"rounds": _round() if _main != null else 0,
+		"activations": _activations_done,
+		"activations_started": _activations_started,
+		"charges": _charges,
+		"charges_core": charges_core,
+		"turns": _pivots,
+		"casts": _casts,
+		"morale_tests": _morale_rolls + _spell_morale_rolls,
+		"morale_rolls": _morale_rolls,
+		"spell_morale_tests": _spell_morale_rolls,
+		"melee": _melee_lines,
+		"differences": diffs,
+		"refused_doors": refusals,
+		"brain_refusals": _brain_refusals,
+		"landing_gaps": _landing_gaps.duplicate(),
+		"script_errors": _script_errors.duplicate(),
+		"stalled": _stalled,
+		"last_activation": _last_activation,
+		"seconds": snappedf((Time.get_ticks_msec() - _start_ms) / 1000.0, 0.1),
+		"core_runs": runs,
+		"open_prompt": str(CoreActivation.result_pending(_main)) if _main != null else "",
+		"row_error": row_error,
+	}
+	if not error.is_empty():
+		out["error"] = error
+	printerr("GAME %s" % JSON.stringify(out))
+
+
+func _campaign_game(seed_value: int) -> void:
+	_campaign_mode = true
+	_start_ms = Time.get_ticks_msec()
+	var row := _campaign_row_for(seed_value)
+	var a_file := str(row.get("a", ""))
+	var b_file := str(row.get("b", ""))
+	var meta := {"a": a_file, "b": b_file}
+	printerr("GAME_START seed=%d a=%s b=%s" % [seed_value, a_file, b_file])
+	if row.is_empty():
+		_campaign_ok = false
+		_campaign_error = "missing row for seed %d" % seed_value
+		_campaign_emit(meta, 0, _campaign_error)
+		assert_bool(_campaign_ok).override_failure_message(_campaign_error).is_true()
+		return
+	AiActRecorder.rules_epoch = int(row.get("epoch", AiActRecorder.rules_epoch))
+	var git_out: Array = []
+	OS.execute("git", ["rev-parse", "HEAD"], git_out, true)
+	_head = str(git_out[0]).strip_edges() if not git_out.is_empty() else "?"
+	_main.set_table_system("aofr", "q3")
+	var army_a = await _campaign_import(a_file, 1)
+	var army_b = await _campaign_import(b_file, 2)
+	if army_a == null or army_b == null:
+		_campaign_ok = false
+		_campaign_error = "import failed a=%s b=%s" % [a_file, b_file]
+		_campaign_emit(meta, 0, _campaign_error)
+		assert_bool(_campaign_ok).override_failure_message(_campaign_error).is_true()
+		return
+	var points := maxi(int((army_a as OPRApiClient.OPRArmy).points), int((army_b as OPRApiClient.OPRArmy).points))
+	await Boot.settle(_tree, 4)
+	if not await _wait_regiments_any():
+		_campaign_ok = false
+		_campaign_error = "regiments did not settle"
+		_campaign_emit(meta, points, _campaign_error)
+		assert_bool(_campaign_ok).override_failure_message(_campaign_error).is_true()
+		return
+
+	_main._solo_fast = true
+	_main._solo_batch = true
+	_main._solo_auto_saves = true
+	_main.set_both_ai(true, GRADE, GRADE, seed_value)
+	_main._ensure_solo_controller()
+	_solo = _main.solo_controller
+	if _solo == null:
+		_campaign_ok = false
+		_campaign_error = "no SoloController"
+		_campaign_emit(meta, points, _campaign_error)
+		assert_bool(_campaign_ok).override_failure_message(_campaign_error).is_true()
+		return
+	_solo._rng.seed = seed_value
+	_solo.game_rounds = _main._solo_mission_rounds("")
+	_install_probe()
+
+	var obj_world: Array = []
+	for x in [-16.0, 0.0, 16.0]:
+		obj_world.append(Vector3(x * INCH, 0.0, 0.0))
+	SoloController.mission_reset("end", {})
+	_main.terrain_overlay.update_objectives(obj_world)
+	await _tree.process_frame
+	var objectives: Array = []
+	for o in _main.terrain_overlay.get_objectives():
+		var p := o as Vector3
+		objectives.append(Vector2(p.x, p.z))
+
+	_solo.ai_slot = 1
+	_solo.human_slot = 2
+	var opener := _solo.roll_off()
+	var deploy_first := opener
+	var deploy_order := [1, 2] if deploy_first == 1 else [2, 1]
+	for slot in deploy_order:
+		_solo.ai_slot = int(slot)
+		_solo.human_slot = 3 - int(slot)
+		var setup: Dictionary = SoloController.deploy_side_setup("", int(slot) == 1, int(slot), _solo.human_slot,
+			float(_main.table.table_size.x) * 0.3048, float(_main.table.table_size.y) * 0.3048)
+		if setup.is_empty():
+			_campaign_ok = false
+			_campaign_error = "no deployment strip for P%d" % int(slot)
+			break
+		var z: PackedFloat64Array = setup["zone"]
+		var zone := Rect2(Vector2(z[0], z[1]), Vector2(z[2], z[3]))
+		var res: Dictionary = _solo.deploy_army(zone, objectives, Callable(), Callable(), _seed + int(slot))
+		if int(res.get("deployed", 0)) <= 0:
+			_campaign_ok = false
+			_campaign_error = "P%d deployed no unit" % int(slot)
+			break
+		for u in _solo.ambush_reserve:
+			_main._solo_set_unit_visible(u, false)
+	if not _campaign_ok:
+		_campaign_emit(meta, points, _campaign_error)
+		assert_bool(_campaign_ok).override_failure_message(_campaign_error).is_true()
+		return
+	await Boot.settle(_tree, 4)
+
+	seed(_seed)
+	_main.seed_tray_rng(_seed)
+	_main.battle_log.entry_added.connect(_on_log_entry)
+	_main.solo_activation_done = _on_activation_done
+	_solo.ai_unit_activated.connect(_on_ai_unit_activated)
+	var prior_sink: Callable = _solo.decision_sink
+	_solo.decision_sink = func(rec: Dictionary) -> void:
+		_on_decision(rec)
+		if prior_sink.is_valid():
+			prior_sink.call(rec)
+	_refusals_before = CoreActivation.ai_refusals
+	_runs_before = CoreActivation.ai_runs
+	_charges_before = CoreActivation.ai_charges
+
+	_err_log = ErrLogger.new()
+	_err_log.round_of = func() -> int: return _round()
+	OS.add_logger(_err_log)
+	_err_log_on = true
+	_game_done = false
+	_stalled = false
+	var deadline := Time.get_ticks_msec() + WATCHDOG_SEC * 1000
+	_campaign_play_async(opener)
+	while not _game_done:
+		if Time.get_ticks_msec() > deadline:
+			_stalled = true
+			break
+		await _tree.process_frame
+	_finished = true
+	if _err_log_on and _err_log != null:
+		OS.remove_logger(_err_log)
+		_err_log_on = false
+	if not _stalled:
+		await Boot.settle(_tree, 4)
+	_consume_err_rows()
+	if _stalled:
+		_campaign_ok = false
+		_campaign_error = "stalled at %s" % _last_activation
+	_campaign_emit(meta, points, _campaign_error)
+	assert_bool(_campaign_ok).override_failure_message(_campaign_error).is_true()
+
+
+func test_the_whole_aofr_regiments_game_holds_the_core_state(seed_value: int, test_parameters := _case_rows()) -> void:
 	_seed = seed_value
+	var games_file := OS.get_environment("NML_GAMES_FILE").strip_edges()
+	if not games_file.is_empty():
+		await _campaign_game(seed_value)
+		return
 	_main.set_table_system("aofr", "q3")
 	await _prepare_list("q3_p1", "Q3 P1", _unit_rows("res://test/fixtures/regiment_reavers.json", ["Reaver Cavalry"])
 		+ _unit_rows("res://test/fixtures/regiment_base_text.json", ["Mounted Peasants", "Saurian Veteran"]))
@@ -794,7 +1118,7 @@ func test_the_whole_aofr_regiments_game_holds_the_core_state(seed_value: int, te
 		OS.remove_logger(_err_log)
 		_err_log_on = false
 	await Boot.settle(_tree, 4)
-	_land_delta_diffs(_err_log.rows)
+	_consume_err_rows()
 
 	var summary := _summary_text()
 	var refusals := CoreActivation.ai_refusals - _refusals_before
