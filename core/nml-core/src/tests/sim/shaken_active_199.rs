@@ -52,7 +52,7 @@ fn step_done(
         },
     ];
     if let Some(dest) = dest {
-        t.push(Input::Placed { at: vec![dest], trails: vec![], pose: None });
+        t.push(Input::Placed { at: vec![dest], trails: vec![], pose: None, free: false });
     }
     loop {
         match step_activation(statics, st, "a", terrain, seams(epoch), &t, true) {

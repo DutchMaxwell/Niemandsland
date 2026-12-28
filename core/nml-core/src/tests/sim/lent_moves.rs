@@ -188,7 +188,7 @@ fn a_players_activation_uses_up_what_its_move_had() {
     statics[0].spells = vec![Spell { name: "s Rapid Rush".into(), effect_kind: "buff".into(), threshold: 1, target_count: 1, grants_rule: "Rapid Rush".into(), ..Default::default() }];
     let mut st = board(&st, false);
     st.casts[0] = 3;
-    let at = Input::Placed { pose: None, at: st.positions[0].iter().map(|p| [p[0], p[1], p[2] - 12.0 * IN2M]).collect(), trails: Vec::new() };
+    let at = Input::Placed { pose: None, free: false, at: st.positions[0].iter().map(|p| [p[0], p[1], p[2] - 12.0 * IN2M]).collect(), trails: Vec::new() };
     let cast = |before: &State| {
         let c = CastInput { caster: "a".into(), spell: "s Rapid Rush".into(), targets: vec!["a".into()], base: 4, threshold: 1, once: true, ..Default::default() };
         let mut next = play(&statics, before, &[Input::Begin, at.clone(), Input::Casts, Input::Cast(c), Input::Faces(vec![6])]);
@@ -258,7 +258,7 @@ fn a_move_rule_cast_before_the_move_counts_for_it() {
                 again.spells_tried = st.spells_tried.clone();
                 assert_eq!(bands(&cast(&again).0), wide[..], "{what}: a second time");
                 let go = Input::Intent { kind: ADVANCE, shoot: None, split: None, charge: None, no_step: true, no_defender_step: false, teleport: None };
-                let at = Input::Placed { pose: None, at: st.positions[0].iter().map(|p| [p[0], p[1], p[2] - 3.0 * IN2M]).collect(), trails: Vec::new() };
+                let at = Input::Placed { pose: None, free: false, at: st.positions[0].iter().map(|p| [p[0], p[1], p[2] - 3.0 * IN2M]).collect(), trails: Vec::new() };
                 let (end, _) = play(&after, &[Input::Begin, at, go]);
                 assert_eq!(!end.buffs[0].is_empty(), start || inches[0] == 0.0 && spell.grants_rule != "Flying", "{what}: after an Advance");
                 seen.insert(spell.grants_rule.to_string());
@@ -324,7 +324,7 @@ impl Cast {
 
     fn at(&self, inches: f64) -> crate::activation::Input {
         let at = self.board.positions[0].iter().map(|p| [p[0], p[1], p[2] - inches * IN2M]).collect();
-        crate::activation::Input::Placed { pose: None, at, trails: Vec::new() }
+        crate::activation::Input::Placed { pose: None, free: false, at, trails: Vec::new() }
     }
 }
 
@@ -433,4 +433,25 @@ fn a_rule_for_the_start_cast_after_the_move_waits_with_one_line() {
         let (after, waits) = c.cast(&c.board, &made);
         assert_eq!((waits, after.lent_late.len(), c.end(&after, &made, ADVANCE).1), (1, 1, 1), "{made:?}");
     }
+}
+
+/// AoF: Regiments: a block that only turned has held, so a move rule waiting for its Advance stays.
+#[test]
+fn a_block_that_only_turned_keeps_its_lent_move_rule() {
+    use crate::activation::{step_activation, ActStep, BlockPose, Input};
+    let block_epoch = crate::acts::PENDING_EPOCH_AOFR_BLOCK_MOVE;
+    let (statics, st) = table(("aofr", "wood_elves"), &[], &[], block_epoch);
+    let mut st = board(&st, false);
+    st.regiment = vec![None; 4];
+    st.regiment[0] = Some(crate::state::RegimentPose { facing_rad: 0.0, anchor: [0.0, 0.0, 21.8 * IN2M], frontage: 1, start_models: 5 });
+    place(&mut st, 0, grant("Rapid Advance"));
+    let from = crate::regiment::block(&st, 0).unwrap();
+    let to = crate::regiment::Block { facing_rad: std::f64::consts::FRAC_PI_6, ..from };
+    let at: Vec<_> = st.positions[0].iter().map(|p| to.to_world(from.to_local(*p))).collect();
+    let pose = BlockPose { anchor: to.to_world([0.0, to.half_extents[1]]), facing_rad: to.facing_rad };
+    let t = [Input::Begin, Input::Placed { at, trails: vec![], pose: Some(pose), free: false },
+        Input::Intent { kind: ADVANCE, shoot: None, split: None, charge: None, no_step: true, no_defender_step: false, teleport: None }];
+    let seams = Seams { rules_epoch: block_epoch, tray_exact: true, movement: true, ..Seams::default() };
+    let ActStep::Done { state, .. } = step_activation(&statics, &st, "a", &open_ground(), seams, &t, true) else { panic!("refused") };
+    assert!(!state.buffs[0].is_empty(), "the turn used the rule up");
 }

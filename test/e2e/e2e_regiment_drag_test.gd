@@ -181,8 +181,11 @@ func _drag(
 
 
 func _remaining(tray: RegimentTray, text: String) -> void:
-	assert_bool(tray.path_preview.has("left_rad")).is_true()
-	assert_str("%d°" % roundi(rad_to_deg(tray.path_preview.get("left_rad", -1.0)))).is_equal(text)
+	var label := tray.find_child("TurnRemaining", true, false) as Label3D
+	assert_object(label).is_not_null()
+	if label != null:
+		assert_bool(label.is_visible_in_tree()).is_true()
+		assert_str(label.text).is_equal(text)
 
 
 func _same(tray: RegimentTray, pose: Transform3D) -> void:
@@ -1387,3 +1390,11 @@ func test_one_grab_one_turn_undo(
 		_remaining(tray, "180°")
 		assert_array(_placements_for(unit)).is_empty()
 	assert_bool(om.undo_manager.can_undo_for(peer)).is_false()
+
+
+## A deployment drag of a regiment's tray prints no engine error: the tray has children that are no figures.
+func test_a_deployment_tray_drag_prints_no_engine_error(timeout := 120000) -> void:
+	var tray := await _import_block(1)
+	assert_bool(tray.get_children().any(func(c: Node) -> bool: return not c.has_meta("model_instance"))) \
+		.override_failure_message("the tray has no child that is no figure").is_true()
+	await assert_error(func() -> void: await _drag(tray, -tray.global_position)).is_success()

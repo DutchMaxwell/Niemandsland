@@ -83,7 +83,7 @@ fn melee_board(mine: Vec<ShootProfile>, theirs: Vec<ShootProfile>) -> ((State, V
     st.bands[0].charge = Some(12.0);
     st.positions = vec![row(0.0, 3), row(0.0, 3), row(4.0, 3), row(6.0, 4)];
     let charge = Input::Intent { kind: CHARGE, shoot: None, split: None, charge: Some("b".into()), no_step: false, no_defender_step: false, teleport: None };
-    let start = vec![Input::Begin, Input::Placed { at: row(3.0, 3), trails: vec![], pose: None }, charge];
+    let start = vec![Input::Begin, Input::Placed { at: row(3.0, 3), trails: vec![], pose: None, free: false }, charge];
     st.positions[1] = row(1.0, 3);
     ((st, statics), start)
 }

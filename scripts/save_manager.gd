@@ -1183,7 +1183,8 @@ func _restore_regiments_after_load() -> void:
 		var rot_y = float(reg_data.get("tray_rot_y", 0.0))
 		var wounds_taken = int(reg_data.get("wounds_taken", 0))
 		var saved_net_id = int(reg_data.get("network_id", -1))   # keep tray MP identity (bus 036)
-		army_manager.restore_regiment(game_unit, frontage, pos, rot_y, wounds_taken, saved_net_id, reg_data.get("picked", {}))
+		army_manager.restore_regiment(game_unit, frontage, pos, rot_y, wounds_taken, saved_net_id,
+			reg_data.get("picked", {}), reg_data)
 
 
 ## Re-park loose models that were saved dead (G4). Their nodes were restored at their revive spot

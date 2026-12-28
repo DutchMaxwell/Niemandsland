@@ -1,0 +1,462 @@
+{
+  "id": "saurians",
+  "name": "Saurians",
+  "gameSystem": "aofr",
+  "forceOrg": true,
+  "pointsLimit": 1000,
+  "listPoints": 220,
+  "modelCount": 11,
+  "activationCount": 1,
+  "units": [
+    {
+      "id": "pbodyqx",
+      "selectionId": "pbodyqx-0",
+      "name": "Gecko Champion",
+      "customName": "",
+      "size": 1,
+      "cost": 85,
+      "quality": 5,
+      "defense": 5,
+      "bases": {
+        "round": "25",
+        "square": "25"
+      },
+      "rules": [
+        {
+          "name": "Hero",
+          "label": "Hero"
+        },
+        {
+          "name": "Tough",
+          "rating": 3,
+          "label": "Tough(3)"
+        },
+        {
+          "name": "Strider",
+          "label": "Strider"
+        },
+        {
+          "name": "Primal",
+          "label": "Primal"
+        }
+      ],
+      "items": [
+        {
+          "type": "ArmyBookItem",
+          "name": "Priest",
+          "count": 1,
+          "content": [
+            {
+              "type": "ArmyBookRule",
+              "name": "Caster",
+              "rating": 2
+            }
+          ],
+          "label": "Priest"
+        }
+      ],
+      "weapons": [
+        {
+          "name": "Rapid Toxin Blowpipe",
+          "type": "ArmyBookWeapon",
+          "range": 18,
+          "attacks": 3,
+          "count": 1,
+          "specialRules": [
+            {
+              "name": "Bane",
+              "type": "ArmyBookRule"
+            }
+          ],
+          "label": "Rapid Toxin Blowpipe"
+        },
+        {
+          "name": "Strike",
+          "type": "ArmyBookWeapon",
+          "range": 0,
+          "attacks": 1,
+          "count": 1,
+          "specialRules": [],
+          "label": "Strike"
+        }
+      ],
+      "loadout": [
+        {
+          "name": "Rapid Toxin Blowpipe",
+          "type": "ArmyBookWeapon",
+          "range": 18,
+          "attacks": 3,
+          "count": 1,
+          "specialRules": [
+            {
+              "name": "Bane",
+              "type": "ArmyBookRule"
+            }
+          ],
+          "label": "Rapid Toxin Blowpipe"
+        },
+        {
+          "name": "Strike",
+          "type": "ArmyBookWeapon",
+          "range": 0,
+          "attacks": 1,
+          "count": 1,
+          "specialRules": [],
+          "label": "Strike"
+        },
+        {
+          "type": "ArmyBookItem",
+          "name": "Priest",
+          "count": 1,
+          "content": [
+            {
+              "type": "ArmyBookRule",
+              "name": "Caster",
+              "rating": 2
+            }
+          ],
+          "label": "Priest"
+        }
+      ],
+      "upgrades": [
+        "C1",
+        "bYFx1NhH"
+      ],
+      "combined": false,
+      "joinToUnit": "i3Iw5yl-1",
+      "armyId": "BubhE1kUpgYbqZvW",
+      "role_tags": [
+        "hero",
+        "objective_holder",
+        "ranged"
+      ],
+      "selectedUpgrades": [
+        {
+          "upgrade": {
+            "uid": "ZwBfV61v",
+            "label": "Upgrade with one",
+            "variant": "upgrade",
+            "model": false,
+            "affects": {
+              "type": "",
+              "value": 0
+            },
+            "select": {
+              "type": "exactly",
+              "value": 1
+            },
+            "targets": [],
+            "isCommandGroup": false
+          },
+          "option": {
+            "uid": "1LwyiJsN",
+            "label": "Priest (Caster(2))",
+            "gains": [
+              {
+                "type": "ArmyBookItem",
+                "name": "Priest",
+                "count": 1,
+                "content": [
+                  {
+                    "type": "ArmyBookRule",
+                    "name": "Caster",
+                    "rating": 2
+                  }
+                ]
+              }
+            ],
+            "costs": [
+              {
+                "unitId": "pbodyqx",
+                "cost": 40
+              }
+            ]
+          }
+        },
+        {
+          "upgrade": {
+            "uid": "Zeh1kLKHWC",
+            "label": "Replace Dual Hand Weapons",
+            "variant": "replace",
+            "model": false,
+            "affects": {
+              "type": "",
+              "value": 0
+            },
+            "select": {
+              "type": "",
+              "value": 0
+            },
+            "targets": [
+              "Dual Hand Weapons"
+            ],
+            "isCommandGroup": false
+          },
+          "option": {
+            "uid": "EVgwRA8AsT",
+            "label": "Rapid Toxin Blowpipe (18\", A3, Bane), Strike (A1)",
+            "gains": [
+              {
+                "name": "Rapid Toxin Blowpipe",
+                "range": 18,
+                "attacks": 3,
+                "count": 1,
+                "specialRules": [
+                  {
+                    "name": "Bane"
+                  }
+                ],
+                "type": "ArmyBookWeapon"
+              },
+              {
+                "name": "Strike",
+                "range": 0,
+                "attacks": 1,
+                "count": 1,
+                "specialRules": [],
+                "type": "ArmyBookWeapon"
+              }
+            ],
+            "costs": [
+              {
+                "unitId": "pbodyqx",
+                "cost": 5
+              }
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "id": "i3Iw5yl",
+      "selectionId": "i3Iw5yl-1",
+      "name": "Geckos",
+      "customName": "",
+      "size": 10,
+      "cost": 135,
+      "quality": 5,
+      "defense": 5,
+      "bases": {
+        "round": "25",
+        "square": "25"
+      },
+      "rules": [
+        {
+          "name": "Strider",
+          "label": "Strider"
+        },
+        {
+          "name": "Primal",
+          "label": "Primal"
+        }
+      ],
+      "items": [],
+      "weapons": [
+        {
+          "name": "Toxin Blowpipe",
+          "type": "ArmyBookWeapon",
+          "range": 18,
+          "attacks": 1,
+          "count": 10,
+          "specialRules": [
+            {
+              "name": "Bane",
+              "type": "ArmyBookRule"
+            }
+          ],
+          "label": "Toxin Blowpipe"
+        },
+        {
+          "name": "Strike",
+          "type": "ArmyBookWeapon",
+          "range": 0,
+          "attacks": 1,
+          "count": 10,
+          "specialRules": [],
+          "label": "Strike"
+        }
+      ],
+      "loadout": [
+        {
+          "name": "Toxin Blowpipe",
+          "type": "ArmyBookWeapon",
+          "range": 18,
+          "attacks": 1,
+          "count": 10,
+          "specialRules": [
+            {
+              "name": "Bane",
+              "type": "ArmyBookRule"
+            }
+          ],
+          "label": "Toxin Blowpipe"
+        },
+        {
+          "name": "Strike",
+          "type": "ArmyBookWeapon",
+          "range": 0,
+          "attacks": 1,
+          "count": 10,
+          "specialRules": [],
+          "label": "Strike"
+        }
+      ],
+      "upgrades": [
+        "D1",
+        "E1",
+        "Wo23Mo3E"
+      ],
+      "combined": true,
+      "joinToUnit": null,
+      "armyId": "BubhE1kUpgYbqZvW",
+      "role_tags": [
+        "anti_horde",
+        "melee",
+        "ranged"
+      ],
+      "selectedUpgrades": [
+        {
+          "upgrade": {
+            "uid": "K7vBaqU",
+            "label": "Upgrade up to three models with one each",
+            "variant": "upgrade",
+            "model": true,
+            "affects": {
+              "type": "up to",
+              "value": 3
+            },
+            "select": {
+              "type": "exactly",
+              "value": 1
+            },
+            "targets": [],
+            "isCommandGroup": true
+          },
+          "option": {
+            "uid": "oPUxZab",
+            "label": "Banner",
+            "gains": [
+              {
+                "type": "ArmyBookRule",
+                "name": "Banner",
+                "count": 1
+              }
+            ],
+            "costs": [
+              {
+                "unitId": "i3Iw5yl",
+                "cost": 5
+              }
+            ]
+          }
+        },
+        {
+          "upgrade": {
+            "uid": "7Z5xr5z",
+            "label": "Replace all Toxin Clubs",
+            "variant": "replace",
+            "model": false,
+            "affects": {
+              "type": "all",
+              "value": 0
+            },
+            "select": {
+              "type": "",
+              "value": 0
+            },
+            "targets": [
+              "Toxin Clubs"
+            ],
+            "isCommandGroup": false
+          },
+          "option": {
+            "uid": "A1Xu2xb",
+            "label": "Toxin Blowpipe (18\", A1, Bane), Strike (A1)",
+            "gains": [
+              {
+                "name": "Toxin Blowpipe",
+                "range": 18,
+                "attacks": 1,
+                "count": 1,
+                "specialRules": [
+                  {
+                    "name": "Bane"
+                  }
+                ],
+                "type": "ArmyBookWeapon"
+              },
+              {
+                "name": "Strike",
+                "range": 0,
+                "attacks": 1,
+                "count": 1,
+                "specialRules": [],
+                "type": "ArmyBookWeapon"
+              }
+            ],
+            "costs": [
+              {
+                "unitId": "i3Iw5yl",
+                "cost": 20
+              }
+            ]
+          }
+        }
+      ],
+      "selectedUpgradesB": [
+        {
+          "upgrade": {
+            "uid": "7Z5xr5z",
+            "label": "Replace all Toxin Clubs",
+            "variant": "replace",
+            "model": false,
+            "affects": {
+              "type": "all",
+              "value": 0
+            },
+            "select": {
+              "type": "",
+              "value": 0
+            },
+            "targets": [
+              "Toxin Clubs"
+            ],
+            "isCommandGroup": false
+          },
+          "option": {
+            "uid": "A1Xu2xb",
+            "label": "Toxin Blowpipe (18\", A1, Bane), Strike (A1)",
+            "gains": [
+              {
+                "name": "Toxin Blowpipe",
+                "range": 18,
+                "attacks": 1,
+                "count": 1,
+                "specialRules": [
+                  {
+                    "name": "Bane"
+                  }
+                ],
+                "type": "ArmyBookWeapon"
+              },
+              {
+                "name": "Strike",
+                "range": 0,
+                "attacks": 1,
+                "count": 1,
+                "specialRules": [],
+                "type": "ArmyBookWeapon"
+              }
+            ],
+            "costs": [
+              {
+                "unitId": "i3Iw5yl",
+                "cost": 20
+              }
+            ]
+          }
+        }
+      ]
+    }
+  ]
+}

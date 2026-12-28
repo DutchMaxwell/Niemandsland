@@ -22,8 +22,8 @@
 //!   contact it ends as close as it can, at worst where it landed.
 //! * ROUTE: from the model's ORIGIN (a charger: where it stood before the charge; a defender: where it stands), the shortest
 //!   path over a visibility graph of waypoints round wall ends and bases (`Router`); its length must fit the allowance. It
-//!   crosses no wall, no enemy model and no other unit; the unit's own models block only the end spot (they move too, one
-//!   at a time).
+//!   crosses no wall, no enemy model and no other unit unless the mover's rules say so (`Passage`); the unit's own models block
+//!   only the end spot (they move too, one at a time).
 //! * COHERENCY: a move may not split the unit or spread it past its chain; a unit already split may not split further.
 //!
 //! Three passes: two that only take base contact (a model blocked by a friend that moved later gets a second try), then one
@@ -52,6 +52,17 @@ pub const LIFT_EXTRA_IN: f64 = 3.0;
 /// follow, and that one lets it move again, without splitting the unit).
 const PASSES: [bool; 5] = [true, true, false, false, false];
 
+/// What a mover's way may cross. It never ENDS on a wall, a house or a base.
+#[derive(Clone, Copy, Debug, Default)]
+pub struct Passage {
+    /// Flying: walls and terrain do not stop the route.
+    pub flying: bool,
+    /// Flying or Traversal: other units do not stop it either.
+    pub units: bool,
+    /// Difficult ground may be entered: the mover ignores it, or the unit's move is already held to 6".
+    pub difficult_ok: bool,
+}
+
 /// What one close-in call moves and against what.
 pub struct CloseIn<'a> {
     pub t: &'a Terrain,
@@ -66,10 +77,8 @@ pub struct CloseIn<'a> {
     pub budget: Vec<f64>,
     /// The unit's coherency chain, inches.
     pub chain_in: f64,
-    /// Flying: walls and terrain do not stop the route (a flier still may not END on a house).
-    pub flying: bool,
-    /// The unit's move is already capped at 6" (it crossed Difficult ground, or ignores nothing): Difficult may be entered.
-    pub difficult_ok: bool,
+    /// What each mover's way crosses (mover order).
+    pub ways: Vec<Passage>,
     /// The ground is read with the whole base (`Ground::whole_base`).
     pub whole_base: bool,
     /// The Dangerous test the unit takes on this move (`Ground::toll`).
@@ -80,12 +89,11 @@ impl CloseIn<'_> {
     /// Moves the models; returns how many moved.
     pub fn run(self, state: &mut State) -> usize {
         let n = self.movers.len();
-        if n == 0 || self.foes.is_empty() || !self.t.is_valid() { return 0; }
+        if n == 0 || self.ways.len() != n || self.foes.is_empty() || !self.t.is_valid() { return 0; }
         let segs = |w: &[[[f32; 2]; 2]]| -> Vec<Seg> { w.iter().map(|s| s.map(|q| [q[0] as f64 / IN2M, q[1] as f64 / IN2M])).collect() };
         let houses = segs(&self.t.solid_walls_world_m());
         // A flier's route crosses walls; no model ENDS on one.
         let rest_walls = [segs(self.t.walls_world_m()), houses.clone()].concat();
-        let walls = if self.flying { Vec::new() } else { rest_walls.clone() };
         let half = self.t.board_in().map(|b| b * 0.5);
         let disc = |m: &(usize, usize)| Disc { c: inch(state.positions[m.0][m.1]), r: state.radii[m.0].get(m.1).copied().unwrap_or(0.016) / IN2M };
         let foes: Vec<Disc> = self.foes.iter().map(disc).collect();
@@ -101,7 +109,8 @@ impl CloseIn<'_> {
         let landing_gap: Vec<f64> = (0..n).map(|i| gap_of(pos[i], radii[i])).collect();
         let mut order: Vec<usize> = (0..n).collect();
         order.sort_by(|&a, &b| landing_gap[a].total_cmp(&landing_gap[b]).then(a.cmp(&b)));
-        let g = Ground { t: self.t, flying: self.flying, difficult_ok: self.difficult_ok, whole_base: self.whole_base, toll: self.toll };
+        let ground = |w: &Passage| Ground { t: self.t, flying: w.flying, difficult_ok: w.difficult_ok, whole_base: self.whole_base, toll: self.toll };
+        let grounds: Vec<Ground> = self.ways.iter().map(ground).collect();
         let (landing, mut routers) = (pos.clone(), (0..n).map(|_| [None, None]).collect::<Vec<[Option<Router>; 2]>>());
         // A model already in base contact stays; every other one is LIFTED: it blocks no spot until it is placed again (a
         // model 0.5" off the ring must not hold the ring against the friend behind it).
@@ -119,8 +128,10 @@ impl CloseIn<'_> {
             for &i in &order {
                 let now = gap_of(pos[i], radii[i]);
                 if placed[i] && (contact_only || touching(now)) { continue; }
-                let at = Spot { g: &g, pos: &pos, placed: &placed, radii: &radii, foes: &foes, others: &others, route_discs: &route_discs,
-                    walls: &walls, rest_walls: &rest_walls, houses: &houses, half };
+                let way = self.ways[i];
+                let at = Spot { g: &grounds[i], pos: &pos, placed: &placed, radii: &radii, foes: &foes, others: &others,
+                    route_discs: if way.units { &[] } else { &route_discs }, walls: if way.flying { &[] } else { &rest_walls },
+                    rest_walls: &rest_walls, houses: &houses, half };
                 match (self.budget[i] > 0.01).then(|| self.best_spot(&at, i, origin[i], &mut routers[i], now, contact_only)).flatten() {
                     Some(c) => (pos[i], placed[i]) = (c, true),
                     None => placed[i] |= !contact_only, // a closest pass: it stays where it stands

@@ -149,8 +149,12 @@
       "adapters": {
         "scripts/hud/arrival_card.gd:_draw_ring": "HUD arrival card: shows the current step, decides nothing",
         "scripts/hud/arrival_card.gd:_init": "HUD arrival card: shows the current step, decides nothing",
+        "scripts/main.gd:_deploy_human_units": "collects the units of every human player's seat for the deployment guide via side_for_slot; decides nothing",
+        "scripts/main.gd:is_coop_table": "reads whether the table is pinned as co-op with an active computer seat; decides nothing",
+        "scripts/main.gd:side_for_slot": "maps a seat to its team side via TeamSides.side_for with the table's co-op flag and AI seats; decides nothing",
         "scripts/main.gd:_deployment_gate_refuses_start": "applies the answer of the core door deploy_start_refusal (asked in _units_still_on_tray): refuses the start while the core names units, words the toast and log line",
-        "scripts/main.gd:_deployment_forbidden_rest": "asks the core door deploy_settle in dry run with every row fixed and returns the units whose verdict names forbidden rest; decides nothing",
+        "scripts/solo/deploy_rest.gd:of_unit": "reads one unit's words out of the core door impossible_rest's answer for the guided check mark; decides nothing",
+        "scripts/main.gd:_deployment_impossible": "words the core door impossible_rest's answer (asked in DeployRest) for the start gate, one line per unit; decides nothing",
         "scripts/main.gd:_solo_apply_mission_if_chosen": "applies the chosen mission's catalog data (rounds, scoring, marker metadata) and the core's marker placement to the table and logs it; decides nothing",
         "scripts/main.gd:_solo_deploy_ai_turn": "carries out the core door deploy_turn's answer for the AI side (alone: drain that stage's queue, else place the next queued unit) and logs it",
         "scripts/main.gd:_solo_deploy_gates_for": "looks up the mission catalog's deployment gates for the role the slot plays: data for the core doors deploy_place and deploy_gate_break",
@@ -630,6 +634,7 @@
       "adapters": {
         "scripts/game_unit.gd:_caster_tokens": "asks the rules core's door caster_tokens (Caster(X), Caster Group, Spell Accumulator(X); income, group flag, round-start refill) with the unit's rules, living models and held tokens; decides nothing",
         "scripts/game_unit.gd:get_caster_value": "returns the core door caster_tokens' income per round; decides nothing",
+        "scripts/game_unit.gd:get_caster_income": "returns the core door caster_tokens' income (starting tokens and round income); decides nothing",
         "scripts/game_unit.gd:initialize_caster_points": "stores the core door caster_tokens' income as the unit's starting tokens; decides nothing",
         "scripts/game_unit.gd:add_round_caster_points": "stores the core door caster_tokens' round-start refill (and a Caster Group's income) and writes the Caster Group refill line; decides nothing"
       }
