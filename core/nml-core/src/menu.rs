@@ -661,14 +661,8 @@ pub fn best_charge(
                 continue;
             }
         }
-        let gap_in = geom::edge_gap_in(
-            &state.positions[i],
-            &state.radii[i],
-            &state.positions[e],
-            &state.radii[e],
-            DEFAULT_BASE_RADIUS_M,
-        )
-        .max(0.0);
+        // The recording determines the physical gap even when the scoring policy is pinned.
+        let gap_in = crate::sim::unit_gap_in(state, i, e, state.command_epoch).max(0.0);
         let centre_them = geom::centre(&state.positions[e]);
         if tuning.charge_gate
             && crate::gate::charge_illegal_tuned(
@@ -685,7 +679,7 @@ pub fn best_charge(
         {
             continue;
         }
-        if path_ix.as_ref().is_some_and(|ix| charge_path_blocked(state, terrain, statics, ix, i, e)) {
+        if path_ix.as_ref().is_some_and(|ix| charge_paths_blocked(state, terrain, statics, ix, i, e)) {
             continue;
         }
         let ut = &statics[state.roster.profile[e]];
@@ -718,6 +712,19 @@ pub fn best_charge(
         }
     }
     best
+}
+
+/// `charge_path_blocked` for the whole unit: one member with a path of his own is enough (`model_allowance::members`).
+fn charge_paths_blocked(state: &State, terrain: &Terrain, statics: &[UnitStatic], ix: &crate::mv::reach::ReachIndex, i: usize, e: usize) -> bool {
+    let epoch = statics.get(state.roster.profile[i]).map_or(0, |s| s.rules_epoch);
+    let members = crate::model_allowance::members(state, i, epoch);
+    // The disc index cannot pick the closest pair or the contact point of a turned oval.
+    if rule_on(state.command_epoch, crate::acts::PENDING_EPOCH_TURNED_OVAL_BASE)
+        && members.iter().chain([&e]).any(|&u| matches!(state.base_shape(u), geom::BaseShape::Oval { .. }))
+    {
+        return !charge_executes_at(state, terrain, statics, i, e, state.command_epoch);
+    }
+    members.into_iter().all(|m| charge_path_blocked(state, terrain, statics, ix, m, e))
 }
 
 /// aifix F6 (inventory row M20, p.9 "a clear path to reach it") — true when the mover cannot walk to `e` within the
@@ -775,7 +782,7 @@ fn charge_path_blocked(
         start,
         target,
         radius,
-        band: crate::gate::charge_band_in(state, statics, i, e),
+        band: crate::gate::own_charge_in(state, statics, Some(terrain), i, e),
         cap_in: 0.0,
         mover,
         foe: group(e),
@@ -798,7 +805,7 @@ pub(crate) fn charge_executes_at(
     if !rule_on(epoch, EPOCH_73_V36) || !terrain.is_valid() {
         return true;
     }
-    let band = crate::gate::charge_band_in(state, statics, i, e);
+    let band = crate::model_allowance::charge_band(state, i, epoch, |m| crate::gate::own_charge_in(state, statics, Some(terrain), m, e));
     crate::mv::step::MoveRules { rules_epoch: epoch }.charge_reaches_contact(state, terrain, i, e, band, true)
 }
 
@@ -837,14 +844,7 @@ pub fn nearest_chargeable(
     let mut best = None;
     let mut best_gap = f64::INFINITY;
     for e in enemy_keys(state, i) {
-        let gap_in = geom::edge_gap_in(
-            &state.positions[i],
-            &state.radii[i],
-            &state.positions[e],
-            &state.radii[e],
-            DEFAULT_BASE_RADIUS_M,
-        )
-        .max(0.0);
+        let gap_in = crate::sim::unit_gap_in(state, i, e, rules_epoch).max(0.0);
         if gap_in >= best_gap {
             continue;
         }
@@ -861,7 +861,7 @@ pub fn nearest_chargeable(
         ) {
             continue;
         }
-        if path_ix.as_ref().is_some_and(|ix| charge_path_blocked(state, terrain, statics, ix, i, e)) {
+        if path_ix.as_ref().is_some_and(|ix| charge_paths_blocked(state, terrain, statics, ix, i, e)) {
             continue;
         }
         let them = ctx_live(

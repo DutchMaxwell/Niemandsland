@@ -654,7 +654,9 @@ pub fn land_wounds_with(state: &mut State, ti: usize, left: i64, exact: bool, ru
     } else {
         Vec::new()
     };
-    land_wounds_in_order(state, ti, left, order)
+    let left = land_wounds_in_order(state, ti, left, order);
+    crate::caster_group::sync(state, ti, rules_epoch);
+    left
 }
 
 /// `land_wounds_with`'s landing loop over an explicit removal `order` (empty = slot 0 first).
@@ -863,6 +865,7 @@ fn land_deadly_picked(state: &mut State, ti: usize, unsaved: i64, x: i64, seams:
             None => land_deadly_counted(state, ti, 1, x, seams, forced_n),
         };
     }
+    crate::caster_group::sync(state, ti, seams.rules_epoch);
     dealt
 }
 
@@ -898,6 +901,7 @@ pub(crate) fn land_pool_picked(state: &mut State, ti: usize, w: i64, alloc: &mut
         }
         left -= 1 - land_wounds_in_order(state, u, 1, vec![i]);
     }
+    crate::caster_group::sync(state, ti, rules_epoch);
     tray.say(|| LogLine { rule: "wound_alloc", category: Category::Combat, side: state.player[ti],
         text: format!("{}: the owner allocates {} wound{}", state.key(ti), alloc.used, if alloc.used == 1 { "" } else { "s" }), detail: None });
     left
@@ -1276,6 +1280,7 @@ fn land_deadly_counted(state: &mut State, ti: usize, unsaved: i64, deadly_x: i64
     for &m in &chain {
         state.alive[m] = state.positions[m].len() as i64;
     }
+    crate::caster_group::sync(state, ti, seams.rules_epoch);
     dealt
 }
 
@@ -1569,11 +1574,11 @@ fn mend_reach_in(state: &State, bearers: &[usize], bearer_pos: &[[f64; 3]], (pu,
     if !rule_on(rules_epoch, crate::acts::EPOCH_159_CLOSEST_BASE_MEASURING) {
         return geom::dist_in(bearer_pos, &at);
     }
-    let shape = |u: usize| state.profiles.list.get(state.roster.profile[u]).map_or(geom::BaseShape::Round, |p| p.shape());
+    let patient = shapes(state, pu)(pm);
     let radius: Vec<f64> = state.radii[pu].get(pm).copied().into_iter().collect();
     bearers.iter().map(|&b| {
         let source = rule_origin(state, b, "Mend", rules_epoch);
-        geom::edge_gap_shaped_in(&source.positions[b], &source.radii[b], shape(b), &at, &radius, shape(pu), DEFAULT_BASE_RADIUS_M)
+        geom::edge_gap_by_model_in(&source.positions[b], &source.radii[b], shapes(&source, b), &at, &radius, |_| patient, DEFAULT_BASE_RADIUS_M)
     }).fold(f64::INFINITY, f64::min)
 }
 
@@ -2017,8 +2022,8 @@ fn land_blast_spill(
 pub fn blast_neighbours(state: &State, ti: usize, spread_in: f64) -> Vec<(usize, i64)> {
     let gap_in = |u: usize, k: usize, v: usize, j: usize| {
         let (p, q) = (state.positions[u][k], state.positions[v][j]);
-        geom::pair_gap_m([p[0] as f32, p[1] as f32, p[2] as f32], state.radii[u][k], state.base_shape(u),
-            [q[0] as f32, q[1] as f32, q[2] as f32], state.radii[v][j], state.base_shape(v)) / IN2M
+        geom::pair_gap_m([p[0] as f32, p[1] as f32, p[2] as f32], state.radii[u][k], state.shape_at(u, k),
+            [q[0] as f32, q[1] as f32, q[2] as f32], state.radii[v][j], state.shape_at(v, j)) / IN2M
     };
     (0..state.units())
         .filter(|&v| v != ti && state.player[v] == state.player[ti] && state.alive[v] > 0 && !state.positions[v].is_empty())
@@ -2091,10 +2096,7 @@ pub(crate) fn tray_breath_attack(
         if seams.hero_attach && next.joined(ti) {
             continue;
         }
-        let gap = geom::edge_gap_in(
-            &next.positions[at], &next.radii[at], &next.positions[ti], &next.radii[ti],
-            DEFAULT_BASE_RADIUS_M,
-        );
+        let gap = unit_gap_in(next, at, ti, seams.rules_epoch);
         if gap > BREATH_RANGE_IN || !rule_sight(next, board, at, ti, seams) {
             continue;
         }
@@ -2679,7 +2681,7 @@ fn surprise_strike(
 ) {
     let targets: Vec<usize> = (0..next.units())
         .filter(|&ti| next.player[ti] != pid && next.alive[ti] > 0 && combined_alive(next, ti, seams) > 0 && !next.dormant[ti] && !(seams.hero_attach && next.joined(ti)))
-        .filter(|&ti| geom::edge_gap_in(&next.positions[b], &next.radii[b], &next.positions[ti], &next.radii[ti], DEFAULT_BASE_RADIUS_M) <= spec.range_in)
+        .filter(|&ti| unit_gap_in(next, b, ti, seams.rules_epoch) <= spec.range_in)
         .filter(|&ti| !spec.needs_los || rule_sight(state, board, b, ti, seams))
         .collect();
     if targets.is_empty() { return; }
@@ -3290,7 +3292,7 @@ pub(crate) fn tray_storm_attack(
             // enemy within the rule's own range of the ACTING unit's models.
             let mut targets: Vec<usize> = (0..next.units())
                 .filter(|&ti| next.player[ti] != pid && next.alive[ti] > 0 && combined_alive(next, ti, seams) > 0 && !next.dormant[ti] && !(seams.hero_attach && next.joined(ti)))
-                .filter(|&ti| geom::edge_gap_in(&next.positions[at], &next.radii[at], &next.positions[ti], &next.radii[ti], DEFAULT_BASE_RADIUS_M) <= spec.range_in)
+                .filter(|&ti| unit_gap_in(next, at, ti, seams.rules_epoch) <= spec.range_in)
                 .collect();
             // no enemy in reach — the once-per-game is NOT spent
             if targets.is_empty() { continue; }
@@ -3833,10 +3835,7 @@ fn ebr_link_ok(statics: &[UnitStatic], state: &State, relay: usize, ti: usize, s
             .chain(state.attached[relay].iter().copied().filter(|&h| state.alive[h] > 0))
             .any(|m| utility_reach_in(state, m, reach_member(state, m, ti, range, false, seams, None), epoch) <= range);
     }
-    let gap = geom::edge_gap_in(
-        &state.positions[relay], &state.radii[relay], &state.positions[ti], &state.radii[ti],
-        DEFAULT_BASE_RADIUS_M,
-    );
+    let gap = unit_gap_in(state, relay, ti, seams.rules_epoch);
     gap <= params.relay_range_in
 }
 
@@ -3867,10 +3866,7 @@ fn ebr_relay_has_hero(
         if !statics[state.roster.profile[u]].is_hero {
             continue;
         }
-        let gap = geom::edge_gap_in(
-            &state.positions[relay], &state.radii[relay], &state.positions[u], &state.radii[u],
-            DEFAULT_BASE_RADIUS_M,
-        );
+        let gap = unit_gap_in(state, relay, u, seams.rules_epoch);
         if gap <= hero_link_in {
             return true;
         }
@@ -6068,14 +6064,13 @@ pub(crate) fn closest_valid_target(state: &State, from: usize, ti: usize, rules_
 pub(crate) fn valid_shot_target(state: &State, from: usize, e: usize, range_in: f64, rules_epoch: u32) -> bool {
     state.sees_idx(from, e)
         && crate::regiment::front_arc_open(state, from, e, rules_epoch)
-        && geom::edge_gap_in(&state.positions[from], &state.radii[from], &state.positions[e], &state.radii[e], DEFAULT_BASE_RADIUS_M) <= range_in
+        && unit_gap_in(state, from, e, rules_epoch) <= range_in
 }
 
 /// Lead ruling R1: an enemy is a valid CHARGE target of `from` when it is not an Aircraft and within `from`'s live charge band.
-pub(crate) fn valid_charge_target(state: &State, statics: &[UnitStatic], from: usize, e: usize) -> bool {
+pub(crate) fn valid_charge_target(state: &State, statics: &[UnitStatic], board: Option<&Terrain>, from: usize, e: usize) -> bool {
     !state.aircraft[e]
-        && geom::edge_gap_in(&state.positions[from], &state.radii[from], &state.positions[e], &state.radii[e], DEFAULT_BASE_RADIUS_M)
-            <= crate::gate::charge_band_in(state, statics, from, e)
+        && crate::gate::member_charges(state, statics, board, from, e).into_iter().any(|(_, gap, band)| gap <= band)
 }
 
 pub(crate) fn valid_shot_target_on(
@@ -6090,7 +6085,7 @@ pub(crate) fn valid_shot_target_on(
 pub(crate) fn valid_charge_target_on(
     state: &State, board: Option<&Terrain>, statics: &[UnitStatic], from: usize, e: usize, seams: Seams,
 ) -> bool {
-    valid_charge_target(state, statics, from, e)
+    valid_charge_target(state, statics, board, from, e)
         && board.is_none_or(|t| crate::menu::charge_executes_at(state, t, statics, from, e, seams.rules_epoch))
 }
 
@@ -7153,21 +7148,21 @@ pub(crate) fn engage_gap_in(state: &State, si: usize, ti: usize, seams: Seams) -
     // `edge_gap_in` (battle_sim.gd:869) knows nothing but a radius — so the
     // circumscribing circle IS the parity target and every rollout digest
     // holds. With `charge_landing` or `movement` on it is imitating the LIVE
-    // table (`engage_gap_in` -> `geom::edge_gap_shaped_in`, table ->
+    // table (`engage_gap_in` -> `geom::edge_gap_by_model_in`, table ->
     // `SeparationChecker.edge_distance`), which walks the exact support extent
     // of an oval base. Same seam split `hero_attach` already draws for the fold.
     let shaped = seams.charge_landing || (seams.movement && !seams.plain_only);
-    let shape = |u: usize| if shaped { state.base_shape(u) } else { geom::BaseShape::Round };
+    let shape = |u, k| if shaped { state.shape_at(u, k) } else { geom::BaseShape::Round };
     let mut best = f64::INFINITY;
     for a in side(si) {
         for b in side(ti) {
-            let g = geom::edge_gap_shaped_in(
+            let g = geom::edge_gap_by_model_in(
                 &state.positions[a],
                 &state.radii[a],
-                shape(a),
+                |k| shape(a, k),
                 &state.positions[b],
                 &state.radii[b],
-                shape(b),
+                |k| shape(b, k),
                 DEFAULT_BASE_RADIUS_M,
             );
             if g < best {
@@ -7178,19 +7173,32 @@ pub(crate) fn engage_gap_in(state: &State, si: usize, ti: usize, seams: Seams) -
     best
 }
 
+/// Some hand-built states omit profiles. Preserve their round fallback without
+/// logging a missing profile for every pair in the search.
+fn shapes(state: &State, u: usize) -> impl Fn(usize) -> geom::BaseShape + '_ {
+    let recorded = state.roster.profile.get(u).and_then(|&p| state.profiles.list.get(p)).is_some();
+    move |k| if recorded { state.shape_at(u, k) } else { geom::BaseShape::Round }
+}
+
 /// Inventory C01/C27 — the nearest BASE-EDGE gap (inches) from `a_pos` (unit `si`'s models, or a moved copy
 /// of them) to unit `ti`'s models, through the recorded base shapes: the table's shooting-range and over-9"
 /// measure, and (Inventory T05) the charge-distance measure of the by-speed reply. Empty side = INFINITY like
 /// `geom::dist_in`.
 pub fn range_gap_in(state: &State, a_pos: &[[f64; 3]], si: usize, ti: usize) -> f64 {
-    let shape = |u: usize| state.roster.profile.get(u)
-        .and_then(|&p| state.profiles.list.get(p))
-        .map_or(geom::BaseShape::Round, crate::state::Profile::shape);
-    geom::edge_gap_shaped_in(
-        a_pos, &state.radii[si], shape(si),
-        &state.positions[ti], &state.radii[ti], shape(ti),
+    geom::edge_gap_by_model_in(
+        a_pos, &state.radii[si], shapes(state, si),
+        &state.positions[ti], &state.radii[ti], shapes(state, ti),
         DEFAULT_BASE_RADIUS_M,
     )
+}
+
+/// Unit checks that used bounding circles before turned bases must replay that reading on old records.
+pub(crate) fn unit_gap_in(state: &State, from: usize, to: usize, rules_epoch: u32) -> f64 {
+    if rule_on(rules_epoch, crate::acts::PENDING_EPOCH_TURNED_OVAL_BASE) {
+        range_gap_in(state, &state.positions[from], from, to)
+    } else {
+        geom::edge_gap_in(&state.positions[from], &state.radii[from], &state.positions[to], &state.radii[to], DEFAULT_BASE_RADIUS_M)
+    }
 }
 
 /// GF/AoF Advanced Rulebook v3.6.0 p.5 Measuring Distances: from `EPOCH_159_CLOSEST_BASE_MEASURING` the spell
@@ -7273,18 +7281,16 @@ fn distance_in(state: &State, si: usize, ti: usize, seams: Seams, reach_m: Optio
     };
     // Some synthetic state fixtures carry only the static unit contexts; a
     // missing profile has the same round footprint as an unstamped base.
-    let shape = |u: usize| state.roster.profile.get(u)
-        .and_then(|&p| state.profiles.list.get(p))
-        .map_or(geom::BaseShape::Round, crate::state::Profile::shape);
     let mut gap = f64::INFINITY;
     for a in side(si) {
         if state.alive[a] <= 0 { continue; }
         for b in side(ti) {
             if state.alive[b] <= 0 { continue; }
+            let (sa, sb) = (shapes(state, a), shapes(state, b));
             let Some(reach) = reach_m else {
-                gap = gap.min(geom::edge_gap_shaped_in(
-                    &state.positions[a], &state.radii[a], shape(a),
-                    &state.positions[b], &state.radii[b], shape(b),
+                gap = gap.min(geom::edge_gap_by_model_in(
+                    &state.positions[a], &state.radii[a], sa,
+                    &state.positions[b], &state.radii[b], sb,
                     DEFAULT_BASE_RADIUS_M,
                 ));
                 continue;
@@ -7292,8 +7298,8 @@ fn distance_in(state: &State, si: usize, ti: usize, seams: Seams, reach_m: Optio
             for (i, pa) in state.positions[a].iter().enumerate() {
                 for (j, pb) in state.positions[b].iter().enumerate().filter(|(_, pb)| (pa[1] - pb[1]).abs() <= reach) {
                     gap = gap.min(geom::edge_gap_shaped_in(
-                        std::slice::from_ref(pa), state.radii[a].get(i..=i).unwrap_or(&[]), shape(a),
-                        std::slice::from_ref(pb), state.radii[b].get(j..=j).unwrap_or(&[]), shape(b),
+                        std::slice::from_ref(pa), state.radii[a].get(i..=i).unwrap_or(&[]), sa(i),
+                        std::slice::from_ref(pb), state.radii[b].get(j..=j).unwrap_or(&[]), sb(j),
                         DEFAULT_BASE_RADIUS_M,
                     ));
                 }
@@ -9349,15 +9355,13 @@ fn rescale_by_gaps(us: &UnitStatic, alive: i64, gaps: &[f64], sc: &mut Scratch) 
 /// points of its base and the bases of `targets`, the no-dice reach of `member_profiles_reach` from
 /// `EPOCH_159_CLOSEST_BASE_MEASURING`.
 fn model_gaps_in(state: &State, si: usize, targets: &[usize]) -> Vec<f64> {
-    let shape = |u: usize| state.roster.profile.get(u)
-        .and_then(|&p| state.profiles.list.get(p))
-        .map_or(geom::BaseShape::Round, crate::state::Profile::shape);
     (0..state.positions[si].len())
         .map(|k| {
             let (pos, radius) = (&state.positions[si][k..=k], state.radii[si].get(k..=k).unwrap_or(&[]));
+            let shooter = shapes(state, si)(k);
             targets.iter()
-                .map(|&t| geom::edge_gap_shaped_in(
-                    pos, radius, shape(si), &state.positions[t], &state.radii[t], shape(t), DEFAULT_BASE_RADIUS_M,
+                .map(|&t| geom::edge_gap_by_model_in(
+                    pos, radius, |_| shooter, &state.positions[t], &state.radii[t], shapes(state, t), DEFAULT_BASE_RADIUS_M,
                 ))
                 .fold(f64::INFINITY, f64::min)
                 .max(0.0)
@@ -10726,16 +10730,16 @@ fn striking_models_edge(state: &State, mi: usize, ti: usize, rules_epoch: u32) -
         return state.positions[mi].len() as i64;
     }
     // A hand-built roster may map a unit to no profile: round then, like an unrecorded base.
-    let shape = |u: usize| state.profiles.list.get(state.roster.profile[u]).map_or(geom::BaseShape::Round, |p| p.shape());
-    let (sh, r_of) = (shape(mi), |u: usize, k: usize| state.radii[u].get(k).copied().unwrap_or(DEFAULT_BASE_RADIUS_M));
+    let r_of = |u: usize, k: usize| state.radii[u].get(k).copied().unwrap_or(DEFAULT_BASE_RADIUS_M);
+    let shape = shapes(state, mi);
     (0..state.positions[mi].len())
         .filter(|&k| {
             let p = state.positions[mi][k];
             foes().any(|e| {
-                let eh = shape(e);
+                let eh = shapes(state, e);
                 state.positions[e].iter().enumerate().any(|(j, &q)| {
                     (p[1] - q[1]).abs() <= vertical_in * IN2M
-                        && geom::pair_gap_m(geom::to_f32(p), r_of(mi, k), sh, geom::to_f32(q), r_of(e, j), eh) / IN2M <= reach_in
+                        && geom::pair_gap_m(geom::to_f32(p), r_of(mi, k), shape(k), geom::to_f32(q), r_of(e, j), eh(j)) / IN2M <= reach_in
                 })
             })
         })
@@ -14691,6 +14695,9 @@ fn tray_spell_damage(
     let w = shot.absorb(out);
     let before = chain_snapshot(state, ti, tray);
     let model_landed = model_pick.map(|p| land_spell_model_wounds(state, p, w, (&spell.name, &pick_label, &ut.name), caster_side, tray, shot));
+    if model_landed.is_some() {
+        crate::caster_group::sync(state, ti, seams.rules_epoch);
+    }
     let w = if model_landed.is_some() { 0 } else { w };
     let alloc_id = format!("wound_alloc:{}:{}:cast:{seq}", state.key(ci), state.key(ti));
     let mut alloc = if seams.tray_exact && model_landed.is_none() { open_alloc_id(state, ti, &alloc_id, (w, &shot.deadly_groups), tray) } else { None };
@@ -14929,13 +14936,11 @@ const REPLY_CHARGE_IN: f64 = 12.0;
 /// The Advance band the v2 reply shoots after (GF p.7: Advance moves 6" and may still fire).
 const REPLY_ADVANCE_IN: f64 = 6.0;
 
-/// Inventory T03: the enemy `e`'s live charge reach against `m` — the gate's own band (`charge` or the
-/// Rush band, Fast +4" / Slow -4" already in the bands), Melee-Shrouding folded.
-fn speed_charge_in(statics: &[UnitStatic], state: &State, e: usize, m: usize) -> f64 {
-    let bands = &state.bands[e];
-    let (_, rush_in) = live_bands_of(statics, state, e);
-    let band = bands.charge.map_or(rush_in, |c| c + rush_in - bands.rush);
-    crate::gate::melee_shroud_charge_in(band, state, statics, m)
+/// Inventory T03: the gap and the live charge reach of enemy `e` against `m` (`gate::own_charge_in`). Of a joined unit whose members move
+/// by their own rules the one with the most to spare.
+fn speed_charge_in(statics: &[UnitStatic], state: &State, board: Option<&Terrain>, e: usize, m: usize, rules_epoch: u32) -> (f64, f64) {
+    let of = |who: usize| (range_gap_in(state, &state.positions[who], who, m).max(0.0), crate::gate::own_charge_in(state, statics, board, who, m));
+    crate::model_allowance::members(state, e, rules_epoch).into_iter().map(of).max_by(|a, b| (a.1 - a.0).total_cmp(&(b.1 - b.0))).unwrap_or(of(e))
 }
 
 /// E[max(0, w - X)] for X ~ Poisson(lambda): the wounds a unit of `w` keeps standing against an
@@ -14963,8 +14968,10 @@ pub fn reply_threat_with(statics: &[UnitStatic], state: &State, player: i64, v2:
 /// they neither advance-shoot nor charge. The last two only matter with `v2` (they gate its extras)
 /// except `skip_activated`, which stands alone.
 #[derive(Clone, Copy, Debug, Default)]
-pub struct ReplyOpts {
+pub struct ReplyOpts<'a> {
     pub v2: bool,
+    /// The ground the enemies stand on, for a joined unit whose members move by their own rules (`gate::own_charge_in`).
+    pub board: Option<&'a Terrain>,
     /// Inventory C01: the enemy's volley distance is the base-edge gap (`range_gap_in`).
     pub range_edge: bool,
     pub skip_activated: bool,
@@ -15086,7 +15093,7 @@ fn reply_threat_core_with(
             // T03-T06: off = the fixed 12" / 6" bands on the centre distance; on = the enemy's live bands,
             // the base-edge gap for the charge, and no charge against an Aircraft.
             let (charge_gap, charge_reach) = if o.by_speed {
-                (range_gap_in(state, &state.positions[e], e, m).max(0.0), speed_charge_in(statics, state, e, m))
+                speed_charge_in(statics, state, o.board, e, m, rules_epoch)
             } else {
                 (d, REPLY_CHARGE_IN)
             };
@@ -15685,20 +15692,15 @@ fn versatile_reach_charge_in(
     } else {
         state.bands[si].rush + bounding_in
     } + rapid_charge_mark_bonus_in(statics, state, si, ci, kind, rules_epoch);
-    versatile_ring_in(statics, state, si, ti, band)
+    versatile_ring_in(statics, state, si, ti, band, rules_epoch)
 }
 
 /// The Versatile Reach inches a charge of `si` at `ti` takes on top of `band` (inches): its bonus when the enemy stands past
 /// the band but within the bonus, else 0 (the unit then has no need to pick the charge half).
-pub(crate) fn versatile_ring_in(statics: &[UnitStatic], state: &State, si: usize, ti: usize, band: f64) -> f64 {
+pub(crate) fn versatile_ring_in(statics: &[UnitStatic], state: &State, si: usize, ti: usize, band: f64, rules_epoch: u32) -> f64 {
     let us = &statics[state.roster.profile[si]];
     let Some(bonus) = us.versatile_reach_charge_in.filter(|_| !us.melee.is_empty()) else { return 0.0 }; // solo_controller.gd:1791
-    let gap = geom::edge_gap_in(
-        &state.positions[si], &state.radii[si],
-        &state.positions[ti], &state.radii[ti],
-        crate::menu::DEFAULT_BASE_RADIUS_M,
-    )
-    .max(0.0);
+    let gap = unit_gap_in(state, si, ti, rules_epoch).max(0.0);
     if gap > band && gap <= band + bonus { bonus } else { 0.0 }
 }
 
@@ -15927,7 +15929,32 @@ fn solo_move_grant_delta_in(
 /// `mv::step::execute` caps the real move (`reach = band_in.min(
 /// DIFFICULT_MOVE_CAP_IN)`, mv/step.rs:691) — after the grant delta, on
 /// every arm, the early static one included.
+/// A joined Hero and his squad move together as far as the slower of them may (`model_allowance`).
 pub fn live_bands_of(statics: &[UnitStatic], state: &State, i: usize) -> (f64, f64) {
+    let epoch = statics.get(state.roster.profile[i]).map_or(0, |s| s.rules_epoch);
+    if !crate::model_allowance::by_member(state, i, epoch) { return own_live_bands(statics, state, i); }
+    let own = |m: usize| own_live_bands(statics, state, m);
+    crate::model_allowance::members(state, i, epoch).into_iter().map(own).fold((f64::INFINITY, f64::INFINITY), |a, b| (a.0.min(b.0), a.1.min(b.1)))
+}
+
+/// The inches one member of a joined unit has for a charge at `ti`, as the charge itself counts them (`band_parts`: mark on the target, Versatile
+/// Reach, Speed Feat, Grounded Speed on `board`). Only the inches a Bounding unit rolls are not known before the charge.
+pub(crate) fn landing_charge_in(statics: &[UnitStatic], state: &State, board: Option<&Terrain>, u: usize, ti: usize, rules_epoch: u32) -> f64 {
+    let seams = Seams { rules_epoch, hero_attach: true, movement: true, ..Seams::default() };
+    let inches = band_parts(statics, state, state, u, CHARGE, Some(ti), 0.0, board.map_or(Cover::Recorded(None), Cover::Board), seams, false).total();
+    if terrain_debuff_folds(statics, state, u).0 { inches.min(crate::gate::DIFFICULT_MOVE_CAP_IN) } else { inches }
+}
+
+/// `live_bands_of` for `i` alone, a squad or a joined Hero, with the inch of a Musician beside him.
+pub(crate) fn own_live_bands(statics: &[UnitStatic], state: &State, i: usize) -> (f64, f64) {
+    let epoch = statics.get(state.roster.profile[i]).map_or(0, |s| s.rules_epoch);
+    let (advance, rush) = unit_live_bands(statics, state, i);
+    if !crate::model_allowance::by_member(state, i, epoch) { return (advance, rush); }
+    let inch = crate::model_allowance::musician_beside_in(state, i, epoch);
+    (advance + inch, rush + inch)
+}
+
+fn unit_live_bands(statics: &[UnitStatic], state: &State, i: usize) -> (f64, f64) {
     // No-grants shortcut (`ctx_live` takes the same one): every `granted*` read needs a record with a
     // non-empty `grants_rule` on the joined chain, so with none the move-grant delta is exactly `0.0`
     // (`x + 0.0` is spelled out to keep the bit pattern) and no terrain debuff is carried (`difficult`
@@ -16366,7 +16393,7 @@ fn min_unit_enemy_gap_in(st: &State, chain: &[usize], enemy_unit: usize) -> f64 
             let ru = st.radii[u].get(m).copied().unwrap_or(DEFAULT_BASE_RADIUS_M);
             for (j, &q) in st.positions[enemy_unit].iter().enumerate() {
                 let rv = st.radii[enemy_unit].get(j).copied().unwrap_or(DEFAULT_BASE_RADIUS_M);
-                let g = geom::pair_gap_m(geom::to_f32(p), ru, st.base_shape(u), geom::to_f32(q), rv, st.base_shape(enemy_unit)) / IN2M;
+                let g = geom::pair_gap_m(geom::to_f32(p), ru, st.shape_at(u, m), geom::to_f32(q), rv, st.shape_at(enemy_unit, j)) / IN2M;
                 best = best.min(g);
             }
         }
@@ -16393,7 +16420,7 @@ fn pullback_away_dir(st: &State, chain: &[usize], fought: &[usize]) -> [f64; 2] 
             for &v in fought {
                 for (j, &q) in st.positions[v].iter().enumerate() {
                     let rv = st.radii[v].get(j).copied().unwrap_or(DEFAULT_BASE_RADIUS_M);
-                    let g = geom::pair_gap_m(geom::to_f32(p), ru, st.base_shape(u), geom::to_f32(q), rv, st.base_shape(v)) / IN2M;
+                    let g = geom::pair_gap_m(geom::to_f32(p), ru, st.shape_at(u, m), geom::to_f32(q), rv, st.shape_at(v, j)) / IN2M;
                     if g <= BASE_CONTACT_EPSILON_IN + 0.05 {
                         let (dx, dz) = (p[0] - q[0], p[2] - q[2]);
                         let len = dx.hypot(dz);
@@ -16411,7 +16438,7 @@ fn pullback_away_dir(st: &State, chain: &[usize], fought: &[usize]) -> [f64; 2] 
                 for &v in fought {
                     for (j, &q) in st.positions[v].iter().enumerate() {
                         let rv = st.radii[v].get(j).copied().unwrap_or(DEFAULT_BASE_RADIUS_M);
-                        let g = geom::pair_gap_m(geom::to_f32(p), ru, st.base_shape(u), geom::to_f32(q), rv, st.base_shape(v)) / IN2M;
+                        let g = geom::pair_gap_m(geom::to_f32(p), ru, st.shape_at(u, m), geom::to_f32(q), rv, st.shape_at(v, j)) / IN2M;
                         if near.is_none_or(|n| g < n.0) { near = Some((g, q)); }
                     }
                 }
@@ -16662,7 +16689,7 @@ fn apply_post_melee(next: &State, t: &Terrain, (winner, ti): (usize, usize), wna
                 (0..cand.units()).filter(|&v| cand.alive[v] > 0 && cand.player[v] != cand.player[winner]).any(|v| {
                     cand.positions[v].iter().enumerate().any(|(j, &q)| {
                         let rv = cand.radii[v].get(j).copied().unwrap_or(DEFAULT_BASE_RADIUS_M);
-                        geom::pair_gap_m(geom::to_f32(p), ru, cand.base_shape(u), geom::to_f32(q), rv, cand.base_shape(v)) / IN2M < 1.0 - 0.01
+                        geom::pair_gap_m(geom::to_f32(p), ru, cand.shape_at(u, m), geom::to_f32(q), rv, cand.shape_at(v, j)) / IN2M < 1.0 - 0.01
                     })
                 })
             });
@@ -17731,6 +17758,7 @@ fn resolve_with(
                         // they are lost.
                         let (take, models) = (w.min(next.wounds[si].get(slot).copied().unwrap_or(0)), next.positions[si].len());
                         land_wounds_in_order(&mut next, si, take, vec![slot]);
+                        crate::caster_group::sync(&mut next, si, seams.rules_epoch);
                         if next.positions[si].len() < models {
                             gone.push(m);
                         }
@@ -19277,6 +19305,7 @@ fn resolve_with(
                                 // table lands only landings, so without it the pushed model stayed alive there.
                                 let (at, wounds) = (next.positions[ti].clone(), next.wounds[ti].clone());
                                 land_wounds_in_order(&mut next, ti, take, vec![p.model]);
+                                crate::caster_group::sync(&mut next, ti, seams.rules_epoch);
                                 if let Some(l) = landing_of(&next, ti, &at, &wounds, &tray.dead_slots(ti)) {
                                     tray.land(|| l);   // the push line names the wounds, the table says the loss (as the fall's)
                                 }

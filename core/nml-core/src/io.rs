@@ -968,8 +968,9 @@ impl Seams {
     }
 
     /// The reply-threat readings these seams ask for (`sim::reply_threat_opts`).
-    pub fn reply_opts(&self) -> crate::sim::ReplyOpts {
+    pub fn reply_opts<'a>(&self, board: Option<&'a crate::terrain::Terrain>) -> crate::sim::ReplyOpts<'a> {
         crate::sim::ReplyOpts {
+            board,
             v2: self.reply_v2,
             skip_activated: self.reply_skip_activated,
             hold_gate: self.reply_hold_gate,

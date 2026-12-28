@@ -3,11 +3,11 @@
 
     // -------- inventory T03-T06: the enemy's reply threat by its real speed ----
 
-    fn off() -> ReplyOpts {
+    fn off() -> ReplyOpts<'static> {
         ReplyOpts { v2: true, ..ReplyOpts::default() }
     }
 
-    fn on() -> ReplyOpts {
+    fn on() -> ReplyOpts<'static> {
         ReplyOpts { v2: true, by_speed: true, ..ReplyOpts::default() }
     }
 

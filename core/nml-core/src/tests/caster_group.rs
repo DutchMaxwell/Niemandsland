@@ -130,6 +130,50 @@ fn killing_an_earlier_model_compacts_and_the_bearer_is_replaced_on_death() {
 }
 
 #[test]
+fn losing_the_bearer_before_commitment_gives_the_next_model_the_same_pool() {
+    let mut st = board("gf");
+    let successor = st.positions[0][1];
+    assert_eq!(bearer(&st, 0, E), Some(0));
+    assert!(!committed(&st, 0, E));
+
+    crate::sim::land_wounds_with(&mut st, 0, 1, true, E);
+    assert_eq!(st.alive[0], 3);
+    assert_eq!(st.positions[0][0], successor, "the old bearer fell and the next model moved up");
+    assert_eq!(bearer(&st, 0, E), Some(0), "the survivor takes over immediately");
+    assert!(!committed(&st, 0, E));
+    assert_eq!(st.casts[0], 4, "losing the bearer does not spend or refill the pool");
+}
+
+#[test]
+fn round_start_keeps_the_locked_bearer_and_refills_only_for_living_carriers() {
+    let mut st = board("aof");
+    let statics = statics("aof");
+    st.caster_bearer[0] = Some(2);
+    crate::sim::land_wounds_with(&mut st, 0, 1, true, E);
+    assert_eq!(bearer(&st, 0, E), Some(1));
+    let chosen = st.positions[0][1];
+    let successor = st.positions[0][2];
+    assert!(commit(&mut st, 0, E));
+    st.casts[0] = 1;
+
+    st.round += 1;
+    crate::rollout::round_start_refresh(&statics, &mut st, 0);
+    assert_eq!(bearer(&st, 0, E), Some(1), "the chosen bearer keeps the role across rounds");
+    assert_eq!(st.positions[0][1], chosen);
+    assert!(committed(&st, 0, E));
+    assert_eq!(st.casts[0], 3, "only the three living carriers count");
+
+    crate::sim::land_wounds_with(&mut st, 0, 2, true, E);
+    assert_eq!(st.positions[0], [successor], "the chosen bearer has fallen");
+    st.round += 1;
+    crate::rollout::round_start_refresh(&statics, &mut st, 0);
+    assert_eq!(bearer(&st, 0, E), Some(0));
+    assert_eq!(st.positions[0], [successor], "the dead bearer does not return");
+    assert!(committed(&st, 0, E));
+    assert_eq!(st.casts[0], 1);
+}
+
+#[test]
 fn the_last_bearers_death_retires_the_pool() {
     let mut st = board("gf");
     st.casts[0] = 3;

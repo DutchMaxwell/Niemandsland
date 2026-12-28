@@ -30,12 +30,14 @@ signal skip_lesson_pressed()
 signal end_pressed()
 
 # ===== Private state =====
+var window_rect := Rect2()
 var _target_rect: Rect2 = Rect2()
 var _has_target: bool = false
 var _pulse_phase: float = 0.0
 var _dim: Control = null
 var _card: PanelContainer = null
 var _progress_label: Label = null
+var _heading_width := 0.0
 var _label: Label = null
 var _skip_lesson_btn: Button = null
 var _end_btn: Button = null
@@ -87,7 +89,9 @@ func show_banner(instruction: String) -> void:
 ## The small "LESSON 2/6 · IMPORTING ARMIES — STEP 1/3" line above the instruction.
 func set_progress_text(text: String) -> void:
 	if _progress_label != null:
+		_progress_label.autowrap_mode = TextServer.AUTOWRAP_OFF
 		_progress_label.text = text
+		_heading_width = _progress_label.get_minimum_size().x
 		_progress_label.visible = not text.is_empty()
 
 
@@ -155,7 +159,31 @@ func _reposition_card() -> void:
 	if _card == null:
 		return
 	var vp := _card.get_viewport_rect().size
+	var room := window_rect.position.x - CARD_GAP - CARD_MARGIN
+	var beside := (window_rect.has_area() and room >= BUTTON_W
+		and window_rect.position.y < BANNER_TOP_Y + _card.size.y + CARD_GAP)
+	var center := CARD_MARGIN + room * 0.5 if beside else vp.x * 0.5
+	var stacked := beside and room < 2 * BUTTON_W + HouseStyle.GAP_ROW
+	var offset := 0.0 if stacked else (BUTTON_W + HouseStyle.GAP_ROW) * 0.5
+	var extra := HouseStyle.H_ACTION + HouseStyle.GAP_ROW if stacked else 0
+	_skip_lesson_btn.position = Vector2(center - offset - BUTTON_W * 0.5, EXIT_TOP_Y)
+	_end_btn.position = Vector2(center + offset - BUTTON_W * 0.5, EXIT_TOP_Y + extra)
+
+	# Reflow the heading too when the column narrows. Keep the chosen text size.
+	var padding := _card.get_theme_stylebox("panel").get_minimum_size().x
+	var width := minf(CARD_MAX_WIDTH, room - padding) if beside else CARD_MAX_WIDTH
+	var narrow := beside and _heading_width + padding > room
+	var wrap := TextServer.AUTOWRAP_WORD_SMART if narrow else TextServer.AUTOWRAP_OFF
+	if _label.custom_minimum_size.x != width or _progress_label.autowrap_mode != wrap:
+		_progress_label.autowrap_mode = wrap
+		_label.custom_minimum_size.x = width
+	# Wrapped labels can shrink one frame after the width changes.
+	if _card.size != _card.get_combined_minimum_size():
+		_card.reset_size()
 	var card_size := _card.size
+	if beside:
+		_card.position = Vector2(center - card_size.x * 0.5, BANNER_TOP_Y + extra)
+		return
 	if not _has_target:
 		_card.position = Vector2((vp.x - card_size.x) * 0.5, BANNER_TOP_Y)
 		return
