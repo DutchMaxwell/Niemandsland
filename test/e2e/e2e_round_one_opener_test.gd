@@ -42,7 +42,7 @@ func after_test() -> void:
 ## A deployed unit, or one with Ambush that stays on its tray.
 func _reg(pid: int, unit_name: String, deployed: bool) -> GameUnit:
 	var at := Vector3(0.0, 0.0, 0.45 if pid == 1 else -0.45) if deployed else (TRAY_P1 if pid == 1 else TRAY_P2)
-	var u := E2EBoot.make_unit(_main, pid, unit_name, [at, at + Vector3(0.03, 0.0, 0.0)])
+	var u := E2EBoot.make_unit(_main, pid, unit_name, [at, at + Vector3(0.04, 0.0, 0.0)])
 	if not deployed:
 		u.unit_properties["special_rules"] = ["Ambush"]
 	_main.opr_army_manager.game_units[u.unit_id] = u

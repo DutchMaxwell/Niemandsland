@@ -178,7 +178,7 @@ fn melee_spill_asks_owner_of_mixed_neighbour_and_honours_pick() {
     };
     let base = vec![
         Input::Begin,
-        Input::Placed { at: vec![at(2.0, 0.0)], trails: vec![], pose: None },
+        Input::Placed { at: vec![at(2.0, 0.0)], trails: vec![], pose: None, free: false },
         charge,
         Input::Faces(vec![5, 5]),       // Hammer hits
         Input::Faces(vec![6, 6, 6]),    // Target "b" saves all 3

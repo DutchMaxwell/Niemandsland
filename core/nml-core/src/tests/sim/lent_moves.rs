@@ -188,7 +188,7 @@ fn a_players_activation_uses_up_what_its_move_had() {
     statics[0].spells = vec![Spell { name: "s Rapid Rush".into(), effect_kind: "buff".into(), threshold: 1, target_count: 1, grants_rule: "Rapid Rush".into(), ..Default::default() }];
     let mut st = board(&st, false);
     st.casts[0] = 3;
-    let at = Input::Placed { pose: None, at: st.positions[0].iter().map(|p| [p[0], p[1], p[2] - 12.0 * IN2M]).collect(), trails: Vec::new() };
+    let at = Input::Placed { pose: None, free: false, at: st.positions[0].iter().map(|p| [p[0], p[1], p[2] - 12.0 * IN2M]).collect(), trails: Vec::new() };
     let cast = |before: &State| {
         let c = CastInput { caster: "a".into(), spell: "s Rapid Rush".into(), targets: vec!["a".into()], base: 4, threshold: 1, once: true, ..Default::default() };
         let mut next = play(&statics, before, &[Input::Begin, at.clone(), Input::Casts, Input::Cast(c), Input::Faces(vec![6])]);
@@ -258,7 +258,7 @@ fn a_move_rule_cast_before_the_move_counts_for_it() {
                 again.spells_tried = st.spells_tried.clone();
                 assert_eq!(bands(&cast(&again).0), wide[..], "{what}: a second time");
                 let go = Input::Intent { kind: ADVANCE, shoot: None, split: None, charge: None, no_step: true, no_defender_step: false, teleport: None };
-                let at = Input::Placed { pose: None, at: st.positions[0].iter().map(|p| [p[0], p[1], p[2] - 3.0 * IN2M]).collect(), trails: Vec::new() };
+                let at = Input::Placed { pose: None, free: false, at: st.positions[0].iter().map(|p| [p[0], p[1], p[2] - 3.0 * IN2M]).collect(), trails: Vec::new() };
                 let (end, _) = play(&after, &[Input::Begin, at, go]);
                 assert_eq!(!end.buffs[0].is_empty(), start || inches[0] == 0.0 && spell.grants_rule != "Flying", "{what}: after an Advance");
                 seen.insert(spell.grants_rule.to_string());
@@ -324,7 +324,7 @@ impl Cast {
 
     fn at(&self, inches: f64) -> crate::activation::Input {
         let at = self.board.positions[0].iter().map(|p| [p[0], p[1], p[2] - inches * IN2M]).collect();
-        crate::activation::Input::Placed { pose: None, at, trails: Vec::new() }
+        crate::activation::Input::Placed { pose: None, free: false, at, trails: Vec::new() }
     }
 }
 

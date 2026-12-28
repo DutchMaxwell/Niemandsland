@@ -147,8 +147,8 @@ fn only_the_recovering_block_can_answer_and_it_cannot_move_or_attack() {
     let mut at = st.positions[0].clone();
     at.iter_mut().for_each(|p| p[2] += 0.1);
     for t in [
-        vec![Input::Begin, Input::Placed { pose: None, at: at.clone(), trails: vec![] }, intent(HOLD, None), choice("a")],
-        vec![Input::Begin, Input::Placed { pose: None, at: at.clone(), trails: vec![] }, intent(RUSH, None), choice("a")],
+        vec![Input::Begin, Input::Placed { pose: None, free: false, at: at.clone(), trails: vec![] }, intent(HOLD, None), choice("a")],
+        vec![Input::Begin, Input::Placed { pose: None, free: false, at: at.clone(), trails: vec![] }, intent(RUSH, None), choice("a")],
         vec![Input::Begin, intent(HOLD, Some("b")), choice("a")],
     ] {
         assert!(matches!(step(&st, &t), ActStep::Refused {reason, ..} if reason.contains("idle")));
@@ -276,7 +276,7 @@ fn a_block_that_was_not_walked_is_idle() {
     let inch = INCHES_TO_METERS;
     let step = |declared: i64, off: f64, trails: Vec<Vec<[f64; 2]>>| {
         let at = st.positions[0].iter().map(|p| [p[0], p[1], p[2] + off * inch]).collect();
-        let t = [Input::Begin, Input::Placed { pose: None, at, trails }, intent(declared, None)];
+        let t = [Input::Begin, Input::Placed { pose: None, free: false, at, trails }, intent(declared, None)];
         step_activation(&statics, &st, "a", &Terrain::default(), seams(PIVOT), &t, true)
     };
     let way = |out: f64| st.positions[0].iter().map(|p| vec![[p[0], p[2]], [p[0], p[2] + out * inch], [p[0], p[2]]]).collect::<Vec<_>>();
