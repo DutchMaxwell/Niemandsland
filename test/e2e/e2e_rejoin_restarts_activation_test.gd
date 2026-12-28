@@ -1402,7 +1402,7 @@ func _leave_room(door: String) -> void:
 	if door == "stay":
 		_t.net.command_received.emit("session_ended", {}, 1)
 		await _t.runner.simulate_frames(3)
-		var cards := _t.main.get_children().filter(func(c: Node) -> bool: return c is PromptCard)
+		var cards := _cards_titled("Host left")
 		assert_int(cards.size()).is_equal(1)
 		if cards.size() == 1:
 			cards.front().resolve(false)
@@ -1460,3 +1460,46 @@ func test_leaving_a_host_with_the_first_die(door: String, test_parameters := [["
 	assert_bool(CoreActivation.attack_pending(_t.main)).is_true()
 	await _leave_room(door)
 	await _play_on(true)
+
+
+func _cards_titled(title: String) -> Array:
+	return _t.main.get_children().filter(func(c: Node) -> bool: return c is PromptCard and c.title == title)
+
+
+func test_strike_back_when_the_room_closes(door: String, test_parameters := [["failed"], ["stay"], ["rejoin"], ["local"]]) -> void:
+	await _table()
+	var mine := _unit("Mine")
+	var choice := "strike_back:%s:%s" % [_unit("Foe").unit_id, mine.unit_id]
+	var request := {"unit": mine.unit_id, "kind": "choice", "req": 7, "rs": "charge",
+		"ask": {"choice": {"id": choice, "options": ["strike", "hold"]}}}
+	var owner := OwnerResendHarness.new(_t.main)
+	if door == "local":
+		owner.owner_choice(mine, choice, ["strike", "hold"], "Strike back?")
+	else:
+		_t.net.command_received.emit("request_roll", request, 1)
+	assert_int(_cards_titled("Strike back?").size()).is_equal(1)
+	ArmyImportFlow.link_lost(_t.main)
+	await _t.runner.simulate_frames(3)
+	assert_int(_cards_titled("Strike back?").size()).is_equal(1)
+	match door:
+		"stay":
+			await _leave_room(door)
+		"rejoin":
+			await _rejoin()
+			_t.net.command_received.emit("request_roll", request, 1)
+		_:
+			_t.main.internet_lobby.relay_reconnect_failed.emit("room gone")
+	var live := door in ["rejoin", "local"]
+	if not live:
+		var until := Time.get_ticks_msec() + 1500
+		while not _cards_titled("Strike back?").is_empty() and Time.get_ticks_msec() < until:
+			await get_tree().process_frame
+	var cards := _cards_titled("Strike back?")
+	assert_int(cards.size()).is_equal(1 if live else 0)
+	for card: PromptCard in cards:
+		card.resolve(true)
+	await _until(func() -> bool: return _cards_titled("Strike back?").is_empty())
+	var replies := _t.net.wire.filter(func(f: Dictionary) -> bool: return f["t"] == "roll_result")
+	assert_int(replies.size()).is_equal(1 if door == "rejoin" else 0)
+	if replies.size() == 1:
+		assert_array(replies.front()["p"]["faces"]).is_equal(["strike"])

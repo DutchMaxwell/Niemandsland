@@ -15700,6 +15700,8 @@ func _on_network_failed() -> void:
 ## Only a final departure releases the guest. A broken relay link still has a host to finish these steps.
 func _release_host_waits() -> void:
 	CoreActivation.AttackRecord.at_host = 0
+	for key: String in _solo_owner_open.keys():
+		_cancel_remote_question(key)
 	_close_reanimation_choice()
 	if not _ambush_hosting and _hotseat_side_on_turn() == 0: _apply_turn_token(1)
 	if _ambush_placing != 0 and not _ambush_hosting:
