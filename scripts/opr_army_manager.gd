@@ -85,6 +85,8 @@ const TRAY_MARGIN: float = 0.05  # 5cm gap from table edge
 const TRAY_DROP_HEIGHT: float = 0.5  # Start 50cm above table
 const TRAY_DROP_DURATION: float = 1.5  # Animation duration in seconds
 
+var table_generation := 0   # a build may resume after Clear Table
+
 ## Live spawn-drop tweens, so settle_spawn_drop() / cancel_spawn_drop() can finish or abort them cleanly.
 var _spawn_drop_tweens: Array[Tween] = []
 
@@ -149,6 +151,8 @@ var radial_menu_controller: Node = null
 
 ## Loaded armies by player
 var armies: Dictionary = {}  # player_id -> OPRArmy
+## Seat -> list total the loaded file carried: a load brings back the units, not the parsed lists.
+var saved_list_points: Dictionary = {}
 ## Session-wide special-rule name -> description, populated from save/load and from
 ## the multiplayer state sync. Lets loaded saves and remote-only armies (which carry no
 ## OPRArmy) still resolve rule descriptions, not just freshly imported armies.
@@ -264,8 +268,9 @@ func spawn_army(army: OPRApiClient.OPRArmy, _start_position: Vector3 = Vector3.Z
 
 	# Fetch on-demand models this army needs (no-op when the manifest is empty or
 	# everything is cached); the spawn loop below then resolves them locally.
+	var build_table := table_generation
 	await _ensure_army_models_cached(army)
-	if drop != null and _regiment_drops.get(army.player_id) != drop:
+	if build_table != table_generation or (drop != null and _regiment_drops.get(army.player_id) != drop):
 		return []
 
 	var all_models: Array[Node3D] = []
@@ -405,7 +410,7 @@ func spawn_army(army: OPRApiClient.OPRArmy, _start_position: Vector3 = Vector3.Z
 		spawned_units += 1
 		spawn_progress.emit(spawned_units, total_units)
 		await get_tree().process_frame
-		if drop != null and _regiment_drops.get(army.player_id) != drop:
+		if build_table != table_generation or (drop != null and _regiment_drops.get(army.player_id) != drop):
 			return []
 
 	# Every unit is built: reveal the whole army at once, then drop it in as one clean
@@ -1133,6 +1138,7 @@ func settle_spawn_drop() -> void:
 
 ## Abort both building and dropping before clearing or reloading.
 func cancel_spawn_drop() -> void:
+	table_generation += 1
 	for player_id in _regiment_drops.keys():
 		_cancel_regiment_drop(player_id)
 	for t in _spawn_drop_tweens:
@@ -1918,7 +1924,8 @@ func _create_unit_model(unit: OPRApiClient.OPRUnit, player_color: Color, name_su
 					CtexLoader.apply_materials_to_mesh(glb_instance, ctex_paths["materials"])
 				else:
 					CtexLoader.apply_to_mesh(glb_instance, str(ctex_paths.get("albedo", "")),
-						str(ctex_paths.get("normal", "")), str(ctex_paths.get("orm", "")), false)
+						str(ctex_paths.get("normal", "")), str(ctex_paths.get("orm", "")), false,
+						str(ctex_paths.get("gloss", "")))
 				_brighten_ctex_materials(glb_instance)
 			else:
 				_brighten_trellis_materials(glb_instance)
@@ -2103,7 +2110,8 @@ func create_model_from_properties(props: Dictionary, model_tough: int = 0, glb_n
 					CtexLoader.apply_materials_to_mesh(glb_instance, ctex_paths["materials"])
 				else:
 					CtexLoader.apply_to_mesh(glb_instance, str(ctex_paths.get("albedo", "")),
-						str(ctex_paths.get("normal", "")), str(ctex_paths.get("orm", "")), false)
+						str(ctex_paths.get("normal", "")), str(ctex_paths.get("orm", "")), false,
+						str(ctex_paths.get("gloss", "")))
 				_brighten_ctex_materials(glb_instance)
 			else:
 				_brighten_trellis_materials(glb_instance)
@@ -2295,6 +2303,21 @@ func _word_in(haystack: String, needle: String) -> bool:
 
 func _is_word_char(c: String) -> bool:
 	return c.to_upper() != c.to_lower() or (c >= "0" and c <= "9")
+
+
+## The list total of a seat: the imported list's, else the loaded file's; 0 = unknown.
+func list_points(slot: int) -> int:
+	var army = armies.get(slot)
+	return int(army.points) if army != null else int(saved_list_points.get(slot, 0))
+
+
+## Seat -> list total, for the save.
+func all_list_points() -> Dictionary:
+	var out := saved_list_points.duplicate()
+	for slot in armies:
+		if armies[slot] != null:
+			out[slot] = int(armies[slot].points)
+	return out
 
 
 ## All players' spell lists, for the host's full-state sync to peers.
@@ -2676,6 +2699,7 @@ func clear_all() -> void:
 			army_trays[player_id].queue_free()
 
 	armies.clear()
+	saved_list_points.clear()
 	_session_spells.clear()  # the lists belong to the cleared armies; a load / join refills them
 	model_to_unit.clear()
 	unit_to_models.clear()

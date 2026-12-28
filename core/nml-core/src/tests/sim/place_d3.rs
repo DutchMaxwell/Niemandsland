@@ -125,7 +125,7 @@ use super::*;
         use crate::io::TracedRoll;
         let (st, statics) = hop_line(crate::acts::EPOCH_26_PLACE_D3);
         let act = crate::io::Action {
-            traced: Some(vec![TracedRoll { tag: "bounding_d3".into(), faces: vec![2], plus: 0 }]),
+            traced: Some(vec![TracedRoll { tag: "bounding_d3".into(), faces: vec![2], plus: 0, unit: None }]),
             ..advance_to(20.0)
         };
         let mut tray = Tray::seeded(11);

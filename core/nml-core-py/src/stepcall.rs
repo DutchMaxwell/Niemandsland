@@ -167,7 +167,7 @@ fn input_of(v: &Value) -> Option<Input> {
             let surprise = o.get("surprise").and_then(Value::as_bool).unwrap_or(on("start"));
             let pre = |i: usize| o.get("pre_melee").and_then(|v| v.get(i)).and_then(Value::as_i64).unwrap_or(0);
             Input::Paid { start: on("start"), dangerous: on("dangerous"), beats: on("beats"), surprise, pre_melee: [pre(0), pre(1)],
-                wounds_start: o.get("wounds_start").and_then(Value::as_i64), bounding_in: o.get("bounding_in").and_then(Value::as_f64).unwrap_or(0.0) }
+                wounds_start: o.get("wounds_start").and_then(Value::as_i64), bounding_in: o.get("bounding_in").and_then(Value::as_f64).unwrap_or(0.0).into() }
         }
         _ => return None,
     })
@@ -220,10 +220,21 @@ pub fn run(statics: &[UnitStatic], state: &State, unit: &str, terrain: &Terrain,
         }),
         ActStep::Open => json!({"step": "open"}),
         // P4.0-5 / CC-9a: the same answer shape as the Godot seam's `need_choice`, with lines and landings before the choice.
-        ActStep::NeedChoice { id, options, owner, wounds, deadly, lines, landings } => json!({
-            "step": "need_choice", "id": id, "options": options, "owner": owner, "wounds": wounds, "deadly": deadly,
-            "lines": lines_of(&lines), "landings": landings_of(state, &landings),
-        }),
+        ActStep::NeedChoice { id, options, owner, wounds, deadly, lines, landings, parry } => {
+            let mut out = json!({
+                "step": "need_choice", "id": id, "options": options, "owner": owner, "wounds": wounds, "deadly": deadly,
+                "lines": lines_of(&lines), "landings": landings_of(state, &landings),
+            });
+            if let Some(q) = parry {
+                out["groups"] = json!(q.groups.iter().map(|g| json!({
+                    "sources": &g.sources, "ap": g.ap, "deadly": g.deadly, "on6": g.on6, "count": g.count
+                })).collect::<Vec<_>>());
+                out["blocked"] = json!(q.blocked);
+                out["recommendation"] = json!(q.recommendation);
+                out["faces"] = json!(q.faces);
+            }
+            out
+        }
         ActStep::Refused { index, reason } => refused(index, &reason),
         ActStep::Cancelled { lines } => json!({"step": "cancelled", "lines": lines_of(&lines)}),
         ActStep::Done { state: s, lines, landings, revived: ids, .. } => {

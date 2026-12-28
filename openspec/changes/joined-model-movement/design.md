@@ -155,16 +155,21 @@ it. A refused attempt changes no positions, costs or uses. Keep any roll already
 Bounding wins, otherwise use the longest reach under the existing selection order. A model with Bounding
 and enhanced Nimble uses Bounding alone. Offer each selected name separately. Declining a name spends no
 dice. Everyone using that name shares its roll. If that name needs two dice, ordinary bearers use the first
-and enhanced bearers use both. Each model gets at most one step.
+and enhanced bearers use both. Each model uses at most one name.
 
 With Bounding rolling 2 and Nimble rolling 1 independently, H with Bounding and S with Nimble get (3, 1).
 Exchange the names for (1, 3). Two Nimble squad members both get 1. For each D3 name other than Bounding, a roll of 2
 gives (2, 0) or (0, 2). With the matching enhancement and dice 2 and 3 the limits are (5, 0) or (0, 5).
-The step has its own distance. Spare inches cannot extend an ordinary walk or charge.
+The inches extend that model's own distance for this activation, as they do for a plain unit. H with 6 and (3, 1)
+may Advance 9, S 7. Difficult Terrain still holds the whole move to 6. A step of its own before the action, with its
+own 6-inch limit, would change every unit and is not part of this change.
 
-Use the separate activation timing change for Hold. At that boundary each offer precedes every action, including
-Hold, unless the unit is Shaken. A Shaken unit stays idle. A player can skip the step or use less than the roll.
+Use the separate activation timing change for Hold. At that boundary each roll precedes every action, including
+Hold, unless the unit is Shaken. A Shaken unit stays idle. The roll is made once at the start, as for a plain unit, and a player may use none of it.
 Reopening a preview or returning to the same committed decision cannot give a second throw for the same name.
+A roll the table has made and paid is final: the rules core resolves the activation with it and throws no dice of its
+own, also when the player uses none of it. The table hands the inches over for each member under its unit key. One
+number is the roll of the squad alone.
 
 **Vanguard, Drakesworn and Fanatic.** After deployment, offer the second placement to eligible bases once.
 Measure each from its own

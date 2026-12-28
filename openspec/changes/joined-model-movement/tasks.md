@@ -48,10 +48,15 @@ plain close-in correction in 1.4. Cover each printed name in the [design](design
 ## 2. Extra moves and placements at rules epoch 249 (`PENDING_EPOCH_JOINED_EXTRA_MOVES`)
 
 - [ ] 2.1 Give only eligible bases the activation move in the unit, simulation and table. Depends on 1.5,
-  in sequence. Prove one offer and roll per selected name, shared within that name. Check all five
-  names, enhancements, Bounding priority, longest reach otherwise, a fixed neighbour, decline and
+  in sequence. The inches extend the bearer's own distance as they do for a plain unit. Prove one roll
+  per selected name, shared within that name. Check all five
+  names, enhancements, Bounding priority, longest reach otherwise, a fixed neighbour, unused inches and
   retry without rerolling. Compare 248 and 249. Check Hold and Shaken separately at 250
   (`PENDING_EPOCH_BOUNDING_ON_HOLD`).
+  Before epoch 249 is switched on, the table rolls for every member of a joined unit that has such a rule
+  (`_roll_start_inches` in `scripts/solo/core_activation.gd` rolls one number for the unit) and hands each
+  member's inches to the move preview, the drag limit, the drop check and the activation. Until then a Hero
+  with the rule goes without his inches. Prove it with the rule on the Hero alone.
 - [ ] 2.2 Restrict deployment and the Vanguard, Drakesworn and Fanatic previews to eligible bases.
   Depends on 2.1, parallel with 2.3. Drag a mixed unit before play. Prove the fixed neighbour, the 9-inch range, enemy clearance on and
   just beyond the boundary, and refusal of a broken chain. Check the computer's setup too.

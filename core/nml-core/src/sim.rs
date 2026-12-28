@@ -4321,7 +4321,7 @@ fn tray_vs_marks(
 
 mod before_attacking;
 mod carrier_origin;
-use carrier_origin::{rule_origin, spell_origin};
+use carrier_origin::{accumulator_origin, casters_origin, narrow_casters, rule_origin, spell_origin};
 pub use before_attacking::{open_pick_ids, option_note, pick_card, pick_card_at, PickCard};
 
 /// The table's consumption line for a Mark (`_solo_spend_records`): the exchange spent the record `tray_vs_marks` placed, said once, naming the
@@ -8721,13 +8721,16 @@ fn battery_reaches(statics: &[UnitStatic], state: &State, b: usize, ci: usize, d
     if !rule_on(epoch, crate::acts::EPOCH_165_SPELL_LENDER_UNITS) {
         return d <= SPELL_ACCUMULATOR_REACH_IN;
     }
-    let battery = &*rule_origin(state, b, "Spell Accumulator", epoch);
+    let base = accumulator_origin(state, ci, b, epoch);
     let root = |u: usize| state.attached_to.get(u).copied().flatten().unwrap_or(u);
     (0..state.units()).any(|c| {
         statics[state.roster.profile[c]].is_caster && state.player[c] == state.player[b] && state.alive[c] > 0
             && !state.dormant.get(c).copied().unwrap_or(false) && root(c) != root(b)
-            && (c == ci || assist && spell_reach_in(state, ci, c, epoch) <= CASTER_BOOST_AURA_IN)
-            && spell_reach_in(battery, c, b, epoch) <= SPELL_ACCUMULATOR_REACH_IN
+            && {
+                let source = narrow_casters(state, base.clone(), &[c], epoch);
+                (c == ci || assist && spell_reach_in(&source, ci, c, epoch) <= CASTER_BOOST_AURA_IN)
+                    && spell_reach_in(&source, c, b, epoch) <= SPELL_ACCUMULATOR_REACH_IN
+            }
     })
 }
 
@@ -8780,7 +8783,8 @@ fn battery_pool(
         if state.player[u] != pid || state.alive[u] <= 0 || (state.shaken[u] && (s.is_caster || shaken_battery_blocked(s, true))) || held <= 0 {
             continue;
         }
-        let d = spell_reach_in(&rule_origin(state, u, "Spell Accumulator", seams.rules_epoch), ci, u, seams.rules_epoch);
+        let source = accumulator_origin(state, ci, u, seams.rules_epoch);
+        let d = spell_reach_in(&source, ci, u, seams.rules_epoch);
         if battery_reaches(statics, state, u, ci, d, false, seams.rules_epoch) {
             found.push((u, d, held));
         }
@@ -8796,6 +8800,71 @@ pub(crate) fn lends_price(statics: &[UnitStatic], state: &State, u: usize, ci: u
     let s = &statics[state.roster.profile[u]];
     rule_on(epoch, crate::acts::EPOCH_199_MARK_GRANTS) && s.spell_accumulator && (!s.is_caster || s.lends_per_round > 0) && !state.shaken[u]
         && state.player[u] == state.player[ci] && state.on_field(ci) && state.on_field(u) && !state.dormant[u] && root(u) != root(ci)
+}
+
+fn caster_group_pairs(statics: &[UnitStatic], state: &State, unit: usize, seams: Seams, board: Option<&Terrain>) -> usize {
+    let epoch = seams.rules_epoch;
+    let spells = &statics[state.roster.profile[unit]].spells;
+    if spells.is_empty() { return 0; }
+    let origins: Vec<(usize, i64)> = std::iter::once((unit, 0)).chain(cast_origins(statics, state, unit, seams)).collect();
+    let los = vec![true; state.units()];
+    let mut pairs = 0usize;
+    for entry in spells {
+        if entry.status == "unmodeled" { continue; }
+        match entry.effect_kind.as_str() {
+            "buff" => pairs += caster_group_targets(state, unit, entry, &los, &origins, (seams, board), true),
+            "utility" => {
+                let Some(a) = crate::spell::utility_archetype_of(&entry.name) else { continue; };
+                if !rule_on(epoch, a.since_epoch()) { continue; }
+                pairs += caster_group_targets(state, unit, entry, &los, &origins, (seams, board), a.friendly());
+            }
+            "damage" | "debuff" => pairs += caster_group_targets(state, unit, entry, &los, &origins, (seams, board), false),
+            _ => {}
+        }
+    }
+    pairs
+}
+
+fn caster_group_targets(state: &State, si: usize, entry: &Spell, los: &[bool],
+    origins: &[(usize, i64)], (seams, board): (Seams, Option<&Terrain>), friendly: bool) -> usize {
+    let epoch = seams.rules_epoch;
+    let player = state.player[si];
+    let sight_required = !rule_on(epoch, EPOCH_73_V36) || entry.needs_los;
+    let drain = crate::spell::token_drain_of(&entry.name, &entry.effect_kind, epoch);
+    let sources: Vec<_> = origins.iter().map(|&(u, _)| (u, spell_origin(state, si, u, epoch))).collect();
+    let mut n = usize::from(friendly);
+    for (ti, &ti_player) in state.player.iter().enumerate().take(state.units()) {
+        if friendly {
+            if ti_player != player || ti == si || state.alive[ti] <= 0 || state.attached_to.get(ti).copied().flatten().is_some() { continue; }
+        } else if ti_player == player || state.alive[ti] <= 0 { continue; }
+        if drain > 0 && state.attached_to.get(ti).copied().flatten().is_some_and(|h| state.alive[h] > 0) { continue; }
+        let reaches = sources.iter().any(|(ou, source)| {
+            let seen = if !sight_required { true }
+                else if matches!(source, Cow::Owned(_)) { rule_sight(source, board, *ou, ti, seams) }
+                else if *ou == si { state.sees_idx(si, ti) && los[ti] }
+                else { state.sees_idx(*ou, ti) && state.los_clear(*ou, ti) };
+            seen && spell_reach_in(source, *ou, ti, epoch) <= entry.range_in + CONTROL_EPS
+        });
+        n += usize::from(reaches);
+    }
+    n
+}
+
+/// The legal default bearer of a Caster Group unit: the living carrier with the most legal spell-and-target pairs,
+/// ties broken by roster order. `None` when the unit is not an eligible Caster Group unit or has no living model.
+pub fn caster_group_default(statics: &[UnitStatic], state: &State, unit: usize, seams: Seams, board: Option<&Terrain>) -> Option<usize> {
+    if !crate::caster_group::unit_eligible(state, unit, seams.rules_epoch) { return None; }
+    let living = |slot: usize| state.wounds.get(unit).and_then(|w| w.get(slot)).is_some_and(|&w| w > 0);
+    let mut best: Option<(usize, usize)> = None;
+    for slot in 0..state.wounds.get(unit).map_or(0, Vec::len) {
+        if !living(slot) { continue; }
+        let mut probe = state.clone();
+        if probe.caster_bearer.len() <= unit { probe.caster_bearer.resize(unit + 1, None); }
+        probe.caster_bearer[unit] = Some(slot);
+        let pairs = caster_group_pairs(statics, &probe, unit, seams, board);
+        if best.is_none_or(|(_, count)| pairs > count) { best = Some((slot, pairs)); }
+    }
+    best.map(|(slot, _)| slot)
 }
 
 /// Who pays `threshold` for a cast of `ci` on this board, `(unit, tokens)` in spend order: its own tokens first (always the
@@ -8841,7 +8910,7 @@ fn caster_boost_pool(
         // only the BATTERY's lending — a Shaken real caster still lends.
         if !s.is_caster && (!s.spell_accumulator || own_tokens(statics, state, u)) { continue; }
         if shaken_battery_blocked(s, state.shaken[u]) { continue; }
-        let source = if s.is_caster { std::borrow::Cow::Borrowed(state) } else { rule_origin(state, u, "Spell Accumulator", seams.rules_epoch) };
+        let source = if s.is_caster { casters_origin(state, ci, u, seams.rules_epoch) } else { accumulator_origin(state, ci, u, seams.rules_epoch) };
         let d = spell_reach_in(&source, ci, u, seams.rules_epoch);
         if if s.is_caster { d > CASTER_BOOST_AURA_IN } else { !battery_reaches(statics, state, u, ci, d, true, seams.rules_epoch) } {
             continue;
@@ -9223,7 +9292,7 @@ fn interference_pool(
         // its own tokens, the walk mirrors the table exactly there.
         if !s.is_caster && (!s.spell_accumulator || own_tokens(statics, state, u)) { continue; }
         if shaken_battery_blocked(s, state.shaken[u]) { continue; }
-        let source = if s.is_caster { std::borrow::Cow::Borrowed(state) } else { rule_origin(state, u, "Spell Accumulator", seams.rules_epoch) };
+        let source = if s.is_caster { casters_origin(state, ci, u, seams.rules_epoch) } else { accumulator_origin(state, ci, u, seams.rules_epoch) };
         let d = spell_reach_in(&source, ci, u, seams.rules_epoch);
         if if s.is_caster { d > CASTER_BOOST_AURA_IN } else { !battery_reaches(statics, state, u, ci, d, true, seams.rules_epoch) } {
             continue;
@@ -11454,6 +11523,7 @@ fn strike_phase_closest(
         (def.defense + hs.ctx.defense - us.ctx.defense, hs.name.clone())
     });
     let fighter_die = if set == StrikeSet::NonCounter { shot.counter_fighter_die.take() } else { None };
+    tray.set_parry_context(next.key(si), next.key(ti), next.key(ti), seams.human_seat(next.player[ti]));
     let mut r = crate::dice::resolve_melee_leg_wipe(&members, &def, &ut.name, charging, cond_ap_dice, shred_alias_dice, rule_on(seams.rules_epoch, EPOCH_14_DEADLY_LANDING), charge_from_in, rule_on(seams.rules_epoch, EPOCH_22_SCREENED_MELEE), seams.tray_exact, rule_on(seams.rules_epoch, crate::acts::EPOCH_73_V36), rule_on(seams.rules_epoch, crate::acts::EPOCH_73_V36), rule_on(seams.rules_epoch, crate::acts::EPOCH_73_V36), wipes, &spread_models, td_own.as_ref().map(|(d, l)| (*d, l.as_str())), if charging { shot.impact_save.take() } else { None }, fighter_die, tray);
     if set == StrikeSet::CounterOnly {
         shot.counter_fighter_die = r.counter_fighter_die;
@@ -13306,6 +13376,7 @@ fn best_spell_target(
     statics: &[UnitStatic],
     state: &State,
     si: usize,
+    caster: usize,
     entry: &Spell,
     los: &[bool],
     origins: &[(usize, i64)],
@@ -13318,7 +13389,7 @@ fn best_spell_target(
     let mut best: Option<(usize, usize)> = None;
     let mut best_ev = -1.0f64;
     let mut best_d = f64::INFINITY;
-    let sources: Vec<_> = origins.iter().map(|&(u, _)| (u, spell_origin(state, si, u, rules_epoch))).collect();
+    let sources: Vec<_> = origins.iter().map(|&(u, _)| (u, spell_origin(state, caster, u, rules_epoch))).collect();
     for ti in 0..state.units() {
         if state.player[ti] == player || state.alive[ti] <= 0 {
             continue;
@@ -13334,10 +13405,12 @@ fn best_spell_target(
         for &(ou, ref source) in &sources {
             let seen = if !sight_required {
                 true
+            } else if matches!(source, Cow::Owned(_))
+                || (ou == caster && state.attached_to.get(ou).copied().flatten().is_some()
+                    && rule_on(rules_epoch, crate::acts::PENDING_EPOCH_CASTER_GROUP)) {
+                rule_sight(source, board, ou, ti, seams)
             } else if ou == si {
                 state.sees_idx(si, ti) && los[ti]
-            } else if matches!(source, Cow::Owned(_)) {
-                rule_sight(source, board, ou, ti, seams)
             } else {
                 state.sees_idx(ou, ti) && state.los_clear(ou, ti)
             };
@@ -13374,6 +13447,7 @@ fn pick_cast(
     statics: &[UnitStatic],
     state: &State,
     si: usize,
+    caster: usize,
     spells: &[Spell],
     tokens: i64,
     d3: i64,
@@ -13389,7 +13463,7 @@ fn pick_cast(
             continue;
         }
         if entry.effect_kind == "buff" {
-            return Some((idx, si, origins[0].0)); // a buff takes the caster itself
+            return Some((idx, si, caster)); // a buff takes the caster itself
         }
         if entry.effect_kind == "utility" {
             // EPOCH_52_UTILITY_SPELLS: the MAPPED utility archetypes are
@@ -13402,9 +13476,9 @@ fn pick_cast(
                 continue;
             }
             if a.friendly() {
-                return Some((idx, si, origins[0].0)); // a friendly utility takes the caster's unit
+                return Some((idx, si, caster)); // a friendly utility takes the caster's unit
             }
-            if let Some((ti, ou)) = best_spell_target(statics, state, si, entry, los, origins, (seams, board)) {
+            if let Some((ti, ou)) = best_spell_target(statics, state, si, caster, entry, los, origins, (seams, board)) {
                 return Some((idx, ti, ou)); // EV 0 -> the nearest enemy, like a debuff
             }
             continue;
@@ -13412,7 +13486,7 @@ fn pick_cast(
         if entry.effect_kind != "damage" && entry.effect_kind != "debuff" {
             continue; // an effect kind the sim has no arithmetic for
         }
-        if let Some((ti, ou)) = best_spell_target(statics, state, si, entry, los, origins, (seams, board)) {
+        if let Some((ti, ou)) = best_spell_target(statics, state, si, caster, entry, los, origins, (seams, board)) {
             return Some((idx, ti, ou));
         }
     }
@@ -13762,13 +13836,14 @@ pub fn table_spell_targets(units: &[SpellUnit], cast: &TableCast, mut sight: imp
     use crate::combat::{contact_gap_in, melee_reach_in};
     let Some(caster) = units.get(cast.caster) else { return Vec::new() };
     let vertical = Some(melee_reach_in(cast.epoch).1);
-    let gap = |a: &SpellUnit, b: &SpellUnit| contact_gap_in(a.origin.as_ref().unwrap_or(&a.bases), &b.bases, vertical).0;
+    let gap = |a: &SpellUnit, b: &SpellUnit, narrow_b: bool| contact_gap_in(a.origin.as_ref().unwrap_or(&a.bases),
+        if narrow_b { b.origin.as_ref().unwrap_or(&b.bases) } else { &b.bases }, vertical).0;
     let other_units = rule_on(cast.epoch, crate::acts::EPOCH_165_SPELL_LENDER_UNITS);
     let mut origins = vec![cast.caster];
     for (i, u) in units.iter().enumerate() {
         if other_units && (u.unit == caster.unit || (u.shaken && u.conduit_needs_steady)) { continue; }
         if i != cast.caster && u.side == cast.own && u.alive && !u.reserve
-            && u.conduit_in.is_some_and(|reach| gap(u, caster) <= reach) {
+            && u.conduit_in.is_some_and(|reach| gap(u, caster, rule_on(cast.epoch, crate::acts::PENDING_EPOCH_CASTER_GROUP)) <= reach) {
             origins.push(i);
         }
     }
@@ -13778,7 +13853,7 @@ pub fn table_spell_targets(units: &[SpellUnit], cast: &TableCast, mut sight: imp
     for (i, u) in units.iter().enumerate() {
         let stands = u.alive || (rule_on(cast.epoch, crate::acts::EPOCH_199_MARK_GRANTS) && !u.bases.is_empty());
         if u.side != pool || !stands || u.reserve || u.attached { continue; }
-        if origins.iter().any(|&o| o == i || (gap(&units[o], u) <= cast.range_in && (!needs_sight || sight(o, i)))) {
+        if origins.iter().any(|&o| o == i || (gap(&units[o], u, false) <= cast.range_in && (!needs_sight || sight(o, i)))) {
             out.push(i);
         }
     }
@@ -13863,8 +13938,9 @@ pub(crate) fn cast_phase_on(
     // Spell Conduit (design #824 §4 PR 2) — the origin walk, built ONCE
     // per cast phase (`cast_origins`, the twin of PR 1's walk); empty
     // below the frozen gate, so the set is the caster alone.
-    let mut origins: Vec<(usize, i64)> = vec![(si, 0)];
-    origins.extend(cast_origins(statics, state, si, seams));
+    let origin_caster = if rule_on(seams.rules_epoch, crate::acts::PENDING_EPOCH_CASTER_GROUP) { ci } else { si };
+    let mut origins: Vec<(usize, i64)> = vec![(origin_caster, 0)];
+    origins.extend(cast_origins(statics, state, origin_caster, seams));
     let mut cost: Option<i64> = None;
     // Wave 6 (port-caster-boost, port-caster-interference) — (boost, own
     // draw, helper draw, interference, post-boost target, final roll
@@ -13876,7 +13952,7 @@ pub(crate) fn cast_phase_on(
     for d3 in 1..=3i64 {
         mark_near_terrain(statics, state, cover, seams); // the losses of what came before this cast
         let Some((idx, ti, ou)) =
-            pick_cast(statics, state, si, &spells, tokens, d3, caster_x, los, &origins, (seams, board_of(cover)))
+            pick_cast(statics, state, si, origin_caster, &spells, tokens, d3, caster_x, los, &origins, (seams, board_of(cover)))
         else { continue; };
         // The +1 rides the origin (design #824 §3): the conduit's
         // casting_mod folds in only when THIS cast is made through it.
@@ -13938,10 +14014,10 @@ pub(crate) fn cast_phase_on(
                 "cost": spells[idx].threshold, "target": state.roster.keys[ti],
                 "p_success": p_success, "boost": boost, "interference": plan.3,
             });
-            if ou != si {
+            if ou != origin_caster {
                 ev["origin"] = serde_json::json!({
                     "unit": state.roster.keys[ou],
-                    "position": geom::centre(&spell_origin(state, si, ou, seams.rules_epoch).positions[ou]),
+                    "position": geom::centre(&spell_origin(state, origin_caster, ou, seams.rules_epoch).positions[ou]),
                 });
             }
             state.cast_events.push(Rc::new(ev));
@@ -15562,13 +15638,13 @@ pub fn resolve_stochastic_tray_on_board(
 /// `bounding_d3` trace — every corpus recorded before this, and every
 /// self-play game (no table die to record), so the caller's `band_in` stays
 /// byte-identical.
-fn bounding_bonus_in(action: &Action) -> f64 {
-    action
-        .traced
-        .as_ref()
-        .and_then(|rolls| rolls.iter().find(|t| t.tag == "bounding_d3"))
-        .map(|t| t.plus as f64 + t.faces.iter().sum::<i64>() as f64)
-        .unwrap_or(0.0)
+fn bounding_bonus_in(action: &Action) -> crate::start_rolls::StartInches {
+    let rolls = || action.traced.iter().flatten().filter(|t| t.tag == "bounding_d3");
+    let inches = |t: &crate::io::TracedRoll| t.plus as f64 + t.faces.iter().sum::<i64>() as f64;
+    crate::start_rolls::StartInches {
+        unit: rolls().find(|t| t.unit.is_none()).map_or(0.0, inches),
+        own: rolls().filter_map(|t| Some((t.unit.clone()?, inches(t)))).collect(),
+    }
 }
 
 /// EPOCH_26_PLACE_D3 — the D3" activation placement's hop, the FRESH-sim arm
@@ -17339,11 +17415,18 @@ fn resolve_with(
     // every corpus replays the plain reading, byte-exact. From EPOCH_73_V36
     // Every Bounding-primitive carrier spends the roll as a move instead (UX-17, UX-18).
     let mut move_d3_in = 0.0;
-    let hop_log = if rule_on(seams.rules_epoch, crate::acts::EPOCH_26_PLACE_D3)
-        && bounding_bonus_in(action) == 0.0
+    let mut own_d3 = None;
+    let hop_log: Vec<String> = if rule_on(seams.rules_epoch, crate::acts::EPOCH_26_PLACE_D3)
+        && bounding_bonus_in(action).is_none()
         && matches!(kind, ADVANCE | RUSH | CHARGE)
     {
-        statics[pi_r].bounding_place.as_ref().and_then(|spec| {
+        if crate::start_rolls::asks_each(&next, si, seams.rules_epoch) {
+            // A start the table paid is rolled there: no inches in the act means that nobody rolled any, or that the player let them be.
+            let fresh = rng.as_deref_mut().filter(|_| !dice.as_ref().is_some_and(|(tray, _)| tray.paid_start()));
+            let (inches, lines) = fresh.map(|r| crate::start_rolls::roll_each(statics, &next, si, seams.rules_epoch, r)).unwrap_or_default();
+            own_d3 = Some(inches);
+            lines
+        } else { statics[pi_r].bounding_place.as_ref().and_then(|spec| {
             if rule_on(seams.rules_epoch, crate::acts::EPOCH_73_V36) {
                 bounding_move_in(spec, rng.as_deref_mut()).map(|(inches, line)| {
                     move_d3_in = inches;
@@ -17352,16 +17435,18 @@ fn resolve_with(
             } else {
                 place_d3_hop(&mut next, si, cover, spec, rng.as_deref_mut())
             }
-        })
+        }).into_iter().collect() }
     } else {
-        None
+        Vec::new()
     };
 
     // --- move (battle_sim.gd:575-596) ---
     // `SoloController.sim_move_bands(su["unit"])` is a pure read of the unit's
     // rules (bands + the Musician bonus, solo_controller.gd:4966-4982), flattened
     // into the profile table at capture; RUSH and CHARGE share the rush band.
-    let bounding_in = bounding_bonus_in(action) + move_d3_in;
+    let recorded_d3 = own_d3.is_none() && move_d3_in == 0.0;
+    let start_in = own_d3.unwrap_or_else(|| if recorded_d3 { bounding_bonus_in(action) } else { move_d3_in.into() });
+    let start_of = |s: &State, u: usize| start_in.of(s, si, u, seams.rules_epoch);
     // Versatile Reach — the witness policy evaluated at the resolve seam, the
     // same seam Bounding rides (`sim::versatile_reach_charge_in`). CLASS FIX
     // (external review 03.09. item 3 / F9, `acts::rule_on`): a pre-epoch
@@ -17387,13 +17472,13 @@ fn resolve_with(
     // (see `solo_move_grant_delta_in`): the same live read the census loop
     // below only logs below the gate.
     let slowest = crate::model_allowance::slowest(&next, si, seams.rules_epoch,
-        |u| band_parts(statics, state, &next, u, kind, ci, bounding_in, cover, seams, false).total());
-    let parts = band_parts(statics, state, &next, slowest, kind, ci, bounding_in, cover, seams, true);
+        |u| band_parts(statics, state, &next, u, kind, ci, start_of(&next, u), cover, seams, false).total());
+    let parts = band_parts(statics, state, &next, slowest, kind, ci, start_of(&next, slowest), cover, seams, true);
     // In a charge each member goes its own distance: what lengthened the way of a faster one is named too, and the squad spends its feat
     // although the Hero is the slower one (his own is not in his parts).
     let faster = if kind == CHARGE { crate::model_allowance::members(&next, si, seams.rules_epoch) } else { Vec::new() };
     let mut ways = vec![(slowest, parts)];
-    ways.extend(faster.into_iter().filter(|&u| u != slowest).map(|u| (u, band_parts(statics, state, &next, u, kind, ci, bounding_in, cover, seams, true))));
+    ways.extend(faster.into_iter().filter(|&u| u != slowest).map(|u| (u, band_parts(statics, state, &next, u, kind, ci, start_of(&next, u), cover, seams, true))));
     let named = |inches: fn(&BandParts) -> f64| crate::model_allowance::each_once(&ways, inches);
     let called = |u: usize| &statics[state.roster.profile[u]].name;
     let feat_in = named(|p| p.feat).first().map_or(0.0, |way| way.1);
@@ -17457,18 +17542,21 @@ fn resolve_with(
     // not draw itself, named here (dice.rs's `ShootResult.log` precedent) the
     // one time it changes the band. A fresh EPOCH_73_V36 move logs its own
     // line (the hop line below).
-    if bounding_in != 0.0 && move_d3_in == 0.0 {
-        if let Some((_, shot)) = dice.as_mut() {
+    let each = crate::start_rolls::asks_each(&next, si, seams.rules_epoch);
+    for u in crate::model_allowance::members(&next, si, seams.rules_epoch).into_iter().filter(|&u| recorded_d3 && (each || u == si)) {
+        let inches = start_of(&next, u);
+        if let Some((_, shot)) = dice.as_mut().filter(|_| inches != 0.0) {
             shot.log.push(format!(
-                "Bounding: {} — +{bounding_in:.0}\" every move band this activation",
-                statics[pi_s].name
+                "{}: {} — +{inches:.0}\" every move band this activation",
+                if each { crate::start_rolls::rule_of(&statics[state.roster.profile[u]]) } else { "Bounding" },
+                called(u)
             ));
         }
     }
     // EPOCH_26_PLACE_D3 — rules-must-log: ONE trace line per hop, naming the
     // rule and the rolled distance (`place_d3_hop` above), or per EPOCH_73_V36
     // rolled move (`bounding_move_in`).
-    if let Some(line) = hop_log {
+    for line in hop_log {
         // Rules 3.6 (row W1.TRACE) — the Bounding hop names itself once
         // (arm `bounding`), recorded band leg excluded by construction.
         if rule_on(seams.rules_epoch, crate::acts::EPOCH_73_V36) {
@@ -17739,7 +17827,7 @@ fn resolve_with(
         // legs walked, the side reached and the target's own turn.
         let block_land = match (cover, ci, dice.as_ref().and_then(|d| d.0.placed_pose())) {
             (Cover::Board(t), Some(ti), Some(pose)) if kind == CHARGE && crate::activation::judged_as_block_charge(&next, si, seams, t) => {
-                let band = crate::activation::block_charge_band_in(statics, &next, si, bounding_in, seams, t);
+                let band = crate::activation::block_charge_band_in(statics, &next, si, start_of(&next, si), seams, t);
                 crate::mv::block::placed_charge(&next, t, si, ti, &pose, band, seams.rules_epoch).and_then(Result::ok)
             }
             _ => None,
@@ -17755,7 +17843,7 @@ fn resolve_with(
         };
         // A Charge put there by hand pays its last step, unless the players had the movement limit off: then it is free.
         if let (Cover::Board(t), Some(ti), CHARGE, false) = (cover, ci, kind, dice.as_ref().is_some_and(|d| d.0.placed_free())) {
-            let drop = crate::activation::Drop { mode: kind, placed: p.clone(), trails: trails.clone().unwrap_or_default(), bounding_in,
+            let drop = crate::activation::Drop { mode: kind, placed: p.clone(), trails: trails.clone().unwrap_or_default(), bounding_in: start_in.clone(),
                 target: Some(ti), named: true, ..Default::default() };
             by_hand = crate::activation::PlacedCharge::of(statics, &next, si, seams, t, &drop);
         }

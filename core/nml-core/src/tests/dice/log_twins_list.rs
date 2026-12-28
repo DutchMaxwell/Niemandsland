@@ -40,7 +40,7 @@ const UNTWINNED: &[(&str, &str, &str)] = &[
     ("dice.rs", r#"{}: {def_owner} — attackers get -1 to hit (alway"#, "twin"),
     ("dice.rs", r#"{}: {def_owner} — attackers get -1 to hit (alway"#, "twin"),
     ("dice.rs", r#"{}: {} on {}'s volley over 9\""#, "silent"),
-    ("sim.rs", r#"Bounding: {} — +{bounding_in:.0}\" every move ba"#, "other"),
+    ("sim.rs", r#"{}: {} — +{inches:.0}\" every move band this act"#, "other"),
     ("sim.rs", r#"Consolidation: {name} {what}"#, "twin"),
     ("sim.rs", r#"Counter: {name} strikes first"#, "twin"),
     ("sim.rs", r#"Cover: {} {} cover at its landing"#, "other"),
