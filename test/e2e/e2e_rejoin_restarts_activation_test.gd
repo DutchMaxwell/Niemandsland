@@ -1500,6 +1500,89 @@ func test_the_next_room_knows_no_attack_of_the_last_one() -> void:
 	assert_dict(CoreActivation.told_start(1)).is_empty()
 
 
+## The host saves while a guest's activation is open: the file holds its start, as for an own one. After the End it is ordinary.
+func test_a_save_holds_the_start_of_a_guests_activation() -> void:
+	await _table()
+	assert_bool(await _t.start(_unit("Mine"))).is_true()
+	_t.main.save_manager.note_activation_end()   # this table is the host's from here on: it has no activation of its own
+	_as_host(_told())
+	_put("Mine", 0.0, 7.0)
+	CoreActivation.on_start_told(_t.main, CoreActivation.told_start(1).merged({"told": 2}, true), 1)   # the walk is a later step of it
+	assert_float(_saved_z("Mine")).is_equal_approx(12.0, 0.05)
+	_unit("Mine").activate(1)
+	CoreActivation.forget_end(_t.main, _unit("Mine"))
+	assert_float(_saved_z("Mine")).is_equal_approx(7.0, 0.05)
+
+
+## The host saves while this table waits for what is left of a cut attack: the file holds the activation from its start, the
+## attack has not begun in it and nobody has fallen. After the End it is ordinary.
+func test_a_save_while_a_cut_attack_is_finished() -> void:
+	await _table("gf", false, _two_weapons())
+	assert_bool(await _t.start(_unit("Mine"))).is_true()
+	var saves: Node = _t.main.save_manager
+	var noted: Array = [saves.activation_start, saves.activation_unit]   # an own start is noted here as the host notes a guest's
+	await _walk(-5.0)
+	await _shoot("defense")
+	await _cut_in_the_attack(_told())
+	saves.activation_start = noted[0]
+	saves.activation_unit = noted[1]
+	_t.net.active = false
+	_t.main._is_reconnecting = true
+	await _answered(func() -> void:   # the other player answers what is still asked once the link is back
+		CoreActivation.settle_cut(_t.main, 1, false)
+		await _until(func() -> bool: return _unit("Foe").get_alive_count() < 10)
+		assert_bool(CoreActivation.settling.has(1)).override_failure_message("fixture: nobody is waited for:\n" + _log()).is_true()
+		assert_float(_saved_z("Mine")).is_equal_approx(12.0, 0.05)
+		assert_int(_saved_alive("Foe")).is_equal(10)
+		_t.net.active = true
+		_t.main._is_reconnecting = false
+		CoreActivation.settle_cut(_t.main, 1, true)
+		await _until(func() -> bool: return CoreActivation.settling.is_empty()))
+	assert_dict(CoreActivation.settling).override_failure_message("it is not over:\n" + _log()).is_empty()
+	assert_bool(_unit("Mine").is_activated).override_failure_message(_log()).is_true()
+	assert_float(_saved_z("Mine")).override_failure_message(_log()).is_equal_approx(7.0, 0.05)
+	assert_int(_saved_alive("Foe")).is_equal(_unit("Foe").get_alive_count())
+
+
+## The file from the middle of a guest's walk, opened twice: both times the unit stands at its start and has its activation.
+func test_a_file_from_a_guests_walk_opens_at_its_start() -> void:
+	await _table()
+	assert_bool(await _t.start(_unit("Mine"))).is_true()
+	_t.main.save_manager.note_activation_end()   # this table is the host's from here on: it has no activation of its own
+	_as_host(_told())
+	_put("Mine", 0.0, 7.0)
+	var path := "user://a_guests_walk.nml"
+	assert_int(_t.main.save_manager.save_game(path)).is_equal(OK)
+	for time: String in ["first", "second"]:
+		_put("Mine", 0.0, 3.0)
+		assert_int(await _t.main.save_manager.load_game(path)).is_equal(OK)
+		await _t.runner.simulate_frames(5)
+		assert_float(_z("Mine")).override_failure_message("opened the %s time:\n%s" % [time, _log()]).is_equal_approx(12.0, 0.05)
+		assert_bool(_unit("Mine").is_activated).is_false()
+	DirAccess.remove_absolute(path)
+
+
+## Where the first model of `called` stands in a file that is saved now, in inches.
+func _saved_z(called: String) -> float:
+	return float(_saved_models(called)[0]["position"][2]) / INCH
+
+
+func _saved_alive(called: String) -> int:
+	return _saved_models(called).filter(func(m: Dictionary) -> bool: return not m.has("deleted")).size()
+
+
+## The models of `called` as a file that is saved now holds them.
+func _saved_models(called: String) -> Array:
+	var path := "user://a_guests_start.nml"
+	assert_int(_t.main.save_manager.save_game(path)).is_equal(OK)
+	var saved: Dictionary = JSON.parse_string(FileAccess.get_file_as_string(path))
+	DirAccess.remove_absolute(path)
+	for u: Dictionary in saved["game_units"]:
+		if u["unit_id"] == _unit(called).unit_id:
+			return u["model_positions"]
+	return []
+
+
 ## The shot is over and only the step after it is left: the unit stays where it shot from, and its End offers the step again.
 func test_a_unit_that_has_shot_keeps_its_place_and_its_step() -> void:
 	await _table()
@@ -1518,3 +1601,119 @@ func test_a_unit_that_has_shot_keeps_its_place_and_its_step() -> void:
 	await _t.end(_unit("Mine"))
 	assert_bool(CoreActivation.last_move_open(_unit("Mine"))).override_failure_message("the step is lost:\n" + _log()).is_true()
 	assert_int(_unit("Foe").get_alive_count()).is_equal(left)
+
+
+## This time there is no more host. The player's two ways out both keep this table.
+func _leave_room(door: String) -> void:
+	if door == "stay":
+		_t.net.command_received.emit("session_ended", {}, 1)
+		await _t.runner.simulate_frames(3)
+		var cards := _cards_titled("Host left")
+		assert_int(cards.size()).is_equal(1)
+		if cards.size() == 1:
+			cards.front().resolve(false)
+	else:
+		_t.main.disconnect_button.pressed.emit()
+	await _t.runner.simulate_frames(3)
+	assert_bool(_t.net.is_multiplayer_active()).is_false()
+
+
+## What is left here is a copy: nobody waits in it and nobody plays on. The game goes on in its save, opened as host.
+func _play_on(shot: bool) -> void:
+	assert_bool(CoreActivation.result_pending(_t.main)).is_false()
+	assert_bool(await _t.start(_unit("Mine"))).override_failure_message("played on in the copy").is_false()
+	var path := "user://a_left_table.nml"
+	assert_int(_t.main.save_manager.save_game(path)).is_equal(OK)
+	assert_int(await ArmyImportFlow.load_save(_t.main, path)).is_equal(OK)
+	DirAccess.remove_absolute(path)
+	await _t.runner.simulate_frames(10)
+	var unit := _unit("Mine")
+	var round_no: int = _t.main.opr_army_manager.current_round
+	assert_str(_t.main.hotseat_turn_refusal(1)).is_empty()
+	assert_bool(await _t.start(unit)).override_failure_message(_log()).is_true()
+	if shot:
+		assert_bool(CoreActivation.attack_landed(unit, round_no)).is_true()
+		assert_bool(CoreActivation.last_move_only(_t.main, unit)).is_true()
+		assert_bool(_t.main.core_door_refused(unit)).is_true()
+		assert_int(_unit("Foe").get_alive_count()).is_equal(10)
+	if CoreActivation.session_open(unit.unit_id):
+		await _t.end(unit)
+	assert_bool(unit.is_activated).is_true()
+	var foe := _unit("Foe")
+	assert_bool(await _t.start(foe)).is_true()
+	if CoreActivation.session_open(foe.unit_id):
+		await _t.end(foe)
+	assert_bool(foe.is_activated).is_true()
+	# Leave a spent table for the button. Ending the last activation would advance automatically.
+	_unit("Other").is_activated = true
+	assert_int(_t.main.opr_army_manager.current_round).is_equal(round_no)
+	if await _t.confirm_next_round():
+		await _until(func() -> bool: return _t.main.opr_army_manager.current_round > round_no)
+	assert_int(_t.main.opr_army_manager.current_round).is_equal(round_no + 1)
+
+
+func test_leaving_a_host_at_round_start(door: String, test_parameters := [["stay"], ["disconnect"]]) -> void:
+	await _table()
+	_t.net.turn_state_received.emit(0)
+	_t.net.command_received.emit("ambush_placing", {"slot": 1}, 1)
+	ArmyImportFlow.link_lost(_t.main)
+	assert_str(_t.main.hotseat_turn_refusal(1)).is_equal("P1 is still placing from Ambush.")
+	await _leave_room(door)
+	await _play_on(false)
+
+
+func test_leaving_a_host_with_the_first_die(door: String, test_parameters := [["stay"], ["disconnect"]]) -> void:
+	await _host_with_a_record()
+	_t.net.peer_to_slot[2] = 1
+	var state := _state()
+	assert_int(state.open_attack).is_greater(0)
+	assert_bool(CoreActivation.attack_landed(_unit("Mine"), _t.main.opr_army_manager.current_round)).is_false()
+	CoreActivation.note_cut(_t.main, true)   # from here on this table is the guest's: it never held the host's record
+	await _rejoin(state)
+	ArmyImportFlow.link_lost(_t.main)
+	assert_bool(CoreActivation.attack_pending(_t.main)).is_true()
+	await _leave_room(door)
+	await _play_on(true)
+
+
+func _cards_titled(title: String) -> Array:
+	return _t.main.get_children().filter(func(c: Node) -> bool: return c is PromptCard and c.title == title)
+
+
+func test_strike_back_when_the_room_closes(door: String, test_parameters := [["failed"], ["stay"], ["rejoin"], ["local"]]) -> void:
+	await _table()
+	var mine := _unit("Mine")
+	var choice := "strike_back:%s:%s" % [_unit("Foe").unit_id, mine.unit_id]
+	var request := {"unit": mine.unit_id, "kind": "choice", "req": 7, "rs": "charge",
+		"ask": {"choice": {"id": choice, "options": ["strike", "hold"]}}}
+	var owner := OwnerResendHarness.new(_t.main)
+	if door == "local":
+		owner.owner_choice(mine, choice, ["strike", "hold"], "Strike back?")
+	else:
+		_t.net.command_received.emit("request_roll", request, 1)
+	assert_int(_cards_titled("Strike back?").size()).is_equal(1)
+	ArmyImportFlow.link_lost(_t.main)
+	await _t.runner.simulate_frames(3)
+	assert_int(_cards_titled("Strike back?").size()).is_equal(1)
+	match door:
+		"stay":
+			await _leave_room(door)
+		"rejoin":
+			await _rejoin()
+			_t.net.command_received.emit("request_roll", request, 1)
+		_:
+			_t.main.internet_lobby.relay_reconnect_failed.emit("room gone")
+	var live := door in ["rejoin", "local"]
+	if not live:
+		var until := Time.get_ticks_msec() + 1500
+		while not _cards_titled("Strike back?").is_empty() and Time.get_ticks_msec() < until:
+			await get_tree().process_frame
+	var cards := _cards_titled("Strike back?")
+	assert_int(cards.size()).is_equal(1 if live else 0)
+	for card: PromptCard in cards:
+		card.resolve(true)
+	await _until(func() -> bool: return _cards_titled("Strike back?").is_empty())
+	var replies := _t.net.wire.filter(func(f: Dictionary) -> bool: return f["t"] == "roll_result")
+	assert_int(replies.size()).is_equal(1 if door == "rejoin" else 0)
+	if replies.size() == 1:
+		assert_array(replies.front()["p"]["faces"]).is_equal(["strike"])

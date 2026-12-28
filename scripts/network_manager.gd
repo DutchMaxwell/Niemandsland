@@ -319,6 +319,8 @@ func _connection_status_name(status: int) -> String:
 ## Disconnect from the current game
 func disconnect_game() -> void:
 	print("[Network] disconnect_game() called (rpc_errors=%d)" % _rpc_error_count)
+	drop_held_frames()
+	var was_guest: bool = not is_host and table_number.known()
 	if peer:
 		peer.close()
 		peer = null
@@ -329,6 +331,7 @@ func disconnect_game() -> void:
 	validated_peers.clear()
 	_clear_all_busy_peers()
 	reset_ready_state()  # deployment-ready flags belong to the session that just ended
+	seats_away.clear()
 	player_names.clear()
 	# Genuine session end (NOT the auto-reconnect path, which goes through
 	# internet_lobby.reconnect_to_room and never calls this): drop all identity maps so
@@ -345,6 +348,8 @@ func disconnect_game() -> void:
 	# reset_restore_lock).
 	_units_created_in_flight.clear()
 	print("[Network] === DISCONNECTED ===")
+	if was_guest:
+		left_as_guest.emit()
 
 
 ## Validate that the peer is still connected before sending an RPC.
@@ -478,6 +483,7 @@ func _on_peer_disconnected(id: int) -> void:
 		if int(slot_to_peer.get(slot, SLOT_RESERVED_PEER)) == id:
 			slot_to_peer[slot] = SLOT_RESERVED_PEER  # vacant, still reserved to its token
 			peer_to_slot.erase(id)
+			_wait_for_seat(slot)
 			if _is_session_host():
 				_remote_call("sync_slot_table", [peer_to_slot], 0)
 			player_names.erase(id)
@@ -1949,12 +1955,13 @@ func sync_camera_direction(yaw: float, pitch: float, zoom: float) -> void:
 
 
 ## RPC: Sync dice roll event (reliable — everyone must see the result). `tags` carries the
-## per-die colour tag so the mirrored result keeps the sender's colours. Same-version-only
-## (the handshake partitions cross-release play), so the extra arg needs no back-compat shim.
+## per-die colour tag so the mirrored result keeps the sender's colours; `context` carries the
+## sender's evaluation and roll kind, consumed by the receiver from its own copy.
+## Same-version-only (the handshake partitions cross-release play), so the extra arg needs no back-compat shim.
 @rpc("any_peer", "call_remote", "reliable")
 func sync_dice_roll(results: Array, context: Dictionary, tags: Array) -> void:
 	var sender = _get_sender()
-	remote_dice_rolled.emit(sender, results, context, tags)
+	remote_dice_rolled.emit(sender, results, context.duplicate(true), tags)
 
 
 ## RPC: Sync cup composition — the number of dice + their per-die colour tags (die order).
@@ -2236,6 +2243,7 @@ var _my_vote := 0            # counts the presses of this player's Ready button:
 var _votes: Dictionary = {}  # host only: seat -> the number of the vote it holds
 ## HOST-side roster of ready flags: slot(int) -> bool. Meaningless on a guest.
 var _ready_by_slot: Dictionary = {}
+var seats_away: Dictionary = {}   # host only: seat -> msec at which its connection was lost; the start waits for them
 
 ## UI seam: emitted on the host AND on every peer? No — emitted host-side when the ready tally changes
 ## (both-ready is `all`), so the host UI can show "waiting for other player (n/total)". Guests drive
@@ -2246,8 +2254,12 @@ signal ready_state_changed(all_ready: bool, ready_count: int, total: int)
 signal remote_game_phase_changed(phase: int)
 ## This player's Ready does not count any more, although they have not withdrawn it.
 signal ready_taken_back(no_army: bool)   # true: the army they play with never reached the host
+## This table followed a host and does not any more, whoever ended it.
+signal left_as_guest
 ## Set by main, asked at the host: the seats with a unit that must be on the table and is not.
 var undeployed_seats := Callable()
+## Set by main: this table's own link is broken and comes back.
+var on_the_way_back := Callable()
 
 
 ## This client's current ready flag.
@@ -2284,10 +2296,39 @@ func slot_has_human_peer(slot: int) -> bool:
 
 ## Host-side: are ALL seated players ready? True only when every seated slot's flag is set.
 func all_players_ready() -> bool:
+	if not seats_away.is_empty():
+		return false
 	for s in seated_slots():
 		if not bool(_ready_by_slot.get(s, false)):
 			return false
 	return true
+
+
+## The battle does not start without a player whose connection is lost until their table stands again (`seat_is_settled`) or
+## the time is over and nobody is there. Lost once more before that: the time counts on.
+func _wait_for_seat(slot: int) -> void:
+	if not is_host or not is_inside_tree():
+		return
+	var since: int = seats_away.get_or_add(slot, Time.get_ticks_msec())
+	ready_state_changed.emit(false, ready_count(), seated_slots().size())
+	await get_tree().create_timer(maxf(0.0, CoreActivation.CUT_WAIT_S - (Time.get_ticks_msec() - since) / 1000.0)).timeout
+	if seats_away.get(slot) == since and slot not in peer_to_slot.values():
+		seat_is_settled(slot)
+
+
+## The start does not wait for `slot` any longer: the votes, armies and trays of the players who are there count.
+func seat_is_settled(slot: int) -> void:
+	if seats_away.erase(slot):
+		ready_state_changed.emit(all_players_ready(), ready_count(), seated_slots().size())
+		if all_players_ready():
+			start_game_networked()
+
+
+## The host's link stands again, and a start that came due meanwhile is made now. The players who were there when it broke are
+## named or missed by the relay right after this, and the start waits for each of them as after any lost connection.
+func start_if_nobody_is_named() -> void:
+	if connected_peers.is_empty() and all_players_ready():
+		start_game_networked()
 
 
 ## Host-side: one seat's ready flag (the invite card's tag per player). A guest has no roster: false.
@@ -2389,7 +2430,7 @@ func _host_record_ready(slot: int, ready: bool) -> void:
 ## Host-only: broadcast the authoritative deployment->playing transition to all peers and apply it
 ## locally (via remote_game_phase_changed). Clears the ready roster so a later re-deploy re-arms it.
 func start_game_networked() -> void:
-	if not is_host:
+	if not is_host or (on_the_way_back.is_valid() and on_the_way_back.call()):   # the votes wait for the link
 		return
 	# Check the host's phase gate before spending any votes or telling the guests to play.
 	if army_manager != null and not army_manager.settle_regiment_drops():

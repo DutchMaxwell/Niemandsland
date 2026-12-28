@@ -1760,6 +1760,13 @@ static func drive(main, h: int, unit: GameUnit, transcript: Array, ai: bool,
 				OPRApiClient.rules_cite(RulesRegistry.system_of_unit(unit)))
 			if not cx.is_empty() and str(line.get("rule", "")) == "cast":
 				log_text = _append_cast_spell_text(main, cx, log_text)
+			# Only the placement check names the action in the limit. A later Hit & Run can turn by the same angle.
+			if ai and not attacked and log_text.begins_with("Pivot:") and not _ai_block(main.solo_controller, unit).is_empty():
+				var turn := log_text.rsplit(" degrees (", true, 1)
+				if turn.size() == 2 and turn[1].contains(": up to ") and main.solo_controller.board_clamp_notes.any(
+					func(note): return str(note).begins_with(turn[0] + " degrees (")
+				):
+					continue
 			if not str(line["text"]) in _sessions.get(unit.unit_id, {}).get("said_drop", []):
 				main._log_rule_event(int(line["category"]), log_text, ai, str(line["detail"]))
 		printed = maxi(printed, lines.size())
@@ -2535,6 +2542,15 @@ static func _capture_standing_on(sc: SoloController, start: Dictionary, stamp :=
 	for m: ModelInstance in back:
 		m.node.global_position = back[m]
 	return h
+
+
+## A Rush may have no later step. Share the pivot when the computer lands.
+static func log_move_notes(main) -> void:
+	for note in main.solo_controller.board_clamp_notes:
+		if str(note).begins_with("Pivot:"):
+			main._log_rule_event(BattleLog.Category.MOVEMENT, str(note), true)
+		else:
+			main.battle_log.log_event(BattleLog.Category.GENERAL, str(note), true)
 
 
 ## Only the acting regiment can replay this move. The paid trails can start after a free turn.
@@ -5254,7 +5270,7 @@ static func can_select_hold(unit: GameUnit, main = null) -> bool:
 ## From EPOCH_199_MARK_GRANTS Rush or Charge on the selector is no action yet: a shot before a model moves is an Advance of zero
 ## inches (only Off declares the Hold that Indirect asks for), a shot after a move is no charge but a Rush.
 static func human_shot_mode(main, unit: GameUnit) -> int:
-	if unit != null and block_has_held(main, unit):
+	if unit != null and (block_has_held(main, unit) or _stepped_on_hold(main, unit)):
 		return AiDecision.Action.HOLD
 	var cap := int(main.object_manager._movement_cap)
 	var picked: bool = cap in [CAP_RUSH, CAP_CHARGE] and pick_is_no_action()
@@ -5271,6 +5287,20 @@ static func human_shot_mode(main, unit: GameUnit) -> int:
 				stood_as = AiDecision.Action.ADVANCE
 		return moved_as if session_open(unit.unit_id) and has_moved(main, unit) else stood_as
 	return declared_mode(main, unit)
+
+
+## A move inside the inches rolled at the start leaves the Hold (PENDING_EPOCH_BOUNDING_ON_HOLD): the core judges the open
+## placement. With Off selected and no declaration in use there is no mode to ask about.
+static func _stepped_on_hold(main, unit: GameUnit) -> bool:
+	var host: GameUnit = main._solo_combat_unit(unit)
+	if rolled_inches(host) <= 0.0 or (int(main.object_manager._movement_cap) == CAP_OFF and not indirect_uses_declaration()):
+		return false
+	var s: Dictionary = _sessions[host.unit_id]
+	var core: Object = main.solo_controller._core_node_ready()
+	var mode: int = declared_mode(main, host)
+	if pick_is_no_action():   # an unused Charge pick is a Rush, as the refusal and the shot itself ask it
+		mode = mini(mode, AiDecision.Action.RUSH)
+	return bool(core.rush_shot_refusal(int(s["handle"]), host.unit_id, mode, _tape(main, host, s)).get("stepped", false))
 
 
 ## AoF: Regiments v3.6.1, Hold and Pivoting: a block that only turned, or that nobody touched, has held - from the block-move
@@ -7342,6 +7372,16 @@ static func _moved_model(start_models: Array, gu: GameUnit, to: Array) -> ModelI
 	return null
 
 
+## Reopening a finished block starts a new trail at the finished pose. Keep its earlier
+## drops out of both the movement check and the reset. A rejoin still uses the round's drops.
+static func _activation_entries(main, gu: GameUnit, unit_id: String) -> Array:
+	var s: Dictionary = _sessions.get(gu.unit_id, {})
+	var ledger: MoveLedger = main.move_trails.ledger
+	if s.has("block_tray") and _resolved_before(main, gu):
+		return ledger.entries.slice(int(s["ledger_mark"])).filter(func(e: Dictionary): return e["unit"] == unit_id)
+	return ledger.entries_for_unit(unit_id)
+
+
 ## One-core P3 step 32 (the snap-back answer): `gu` back where its open activation started. Every model that is still
 ## alive goes to its starting position and facing. Restore each tray before its members. The first take-back
 ## sends loose models individually. Each drop clears its chalk and ledger entries on both tables,
@@ -7378,7 +7418,7 @@ static func reset_to_start(main, gu: GameUnit, line: String) -> void:
 	var units: Array = [gu] + gu.get_attached_heroes()   # a joined hero's models record their drops under its own key
 	var drops: Array = []   # [unit, drop id] of this round
 	for u in units:
-		for e in main.move_trails.ledger.entries_for_unit(u.unit_id):
+		for e in _activation_entries(main, gu, u.unit_id):
 			var d := [u, int(e.get("drop_id", -1))]
 			if int(e.get("round", -1)) == round_no and not drops.has(d):
 				drops.append(d)
@@ -7483,7 +7523,7 @@ static func forget_end(main, gu: GameUnit) -> void:
 	var seat := int(gu.unit_properties.get("player_id", 0))
 	var open: GameUnit = main.opr_army_manager.get_game_unit_by_id(str(told_start(seat).get("unit", "")))
 	if open == null or main._solo_combat_unit(open) == main._solo_combat_unit(gu):
-		_told_starts.erase(seat)
+		_forget_start(main, seat)
 		_lost_since.erase(seat)
 	if not main.network_manager.is_host:
 		_ended.erase(gu.unit_id)
@@ -7494,9 +7534,20 @@ static func on_start_told(main, start: Dictionary, seat: int) -> void:
 	if not main.network_manager.is_host or start.get("table") != main.network_manager.table_number.wire():
 		return
 	if start.has("unit"):
+		if start["unit"] != told_start(seat).get("unit"):
+			_forget_start(main, seat)
+			var gu: GameUnit = main.opr_army_manager.get_game_unit_by_id(str(start["unit"]))
+			if gu != null:   # this table stands at that start now: a save on the way holds it, as for an own activation
+				main.save_manager.note_activation_start(gu.get_name(), gu.unit_id)
 		_told_starts[seat] = start
 	elif told_start(seat).get("nr") == start.get("over"):
-		_told_starts.erase(seat)
+		_forget_start(main, seat)
+
+
+static func _forget_start(main, seat: int) -> void:
+	if not told_start(seat).is_empty():
+		main.save_manager.note_activation_end()
+	_told_starts.erase(seat)
 
 
 static func told_start(seat: int) -> Dictionary:
@@ -7533,6 +7584,7 @@ static func _wait_for_seat(main, seat: int) -> void:
 static func wait_for_table(main, peer: int, attempt: int) -> void:
 	await main.get_tree().create_timer(BUILD_WAIT_S).timeout
 	if is_instance_valid(main) and main.network_manager.table_number.give_up(peer, attempt):
+		main.network_manager.seat_is_settled(main.network_manager.slot_for_peer(peer))
 		await settle_cut(main, main.network_manager.slot_for_peer(peer), true)
 
 
@@ -7561,7 +7613,7 @@ static func settle_cut(main, seat: int, away: bool) -> void:
 		_cut = s
 		restart_cut(main)
 	if not made:   # at once: their player may begin and attack again while the tests below are taken
-		_told_starts.erase(seat)
+		_forget_start(main, seat)
 		_lost_since.erase(seat)
 		AttackRecord.close(main, seat)
 	var table_no := _tables
@@ -7658,7 +7710,7 @@ static func group_has_moved(main, host: GameUnit, rows: Array = []) -> bool:
 ## entry of this round in the unit's ledger.
 static func has_moved(main, gu: GameUnit, rows: Array = []) -> bool:
 	var round_no: int = main.opr_army_manager.current_round
-	for e in main.move_trails.ledger.entries_for_unit(gu.unit_id):
+	for e in _activation_entries(main, gu, gu.unit_id):
 		if int(e.get("round", -1)) == round_no:
 			return true
 	for row in (start_rows(gu) if rows.is_empty() else rows):
