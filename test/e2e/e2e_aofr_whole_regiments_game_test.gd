@@ -1,5 +1,5 @@
 extends GdUnitTestSuite
-## Q3: one whole Age of Fantasy: Regiments game between two computer seats, played from the real
+## One whole Age of Fantasy: Regiments game between two computer seats, played from the real
 ## import and deployment through the live both-AI driver to the scored summary. After every
 ## activation the table's block pose and living models are held against the rules core's state.
 ## Every real mismatch is printed as one RESULT line; nothing in production is changed.
@@ -151,6 +151,11 @@ var _sides_activated := {}
 var _actions := {}
 var _watch_token := 0
 var _finished := false
+var _hung := false
+var _last_activation_ms := 0
+var _campaign_meta: Dictionary = {}
+var _campaign_points := 0
+var _game_emitted := false
 var _activation_rows: Array = []
 var _seed := 20261228
 var _melee_lines := 0
@@ -236,7 +241,12 @@ func before_test() -> void:
 	_sides_activated = {}
 	_actions = {}
 	_finished = false
-	var env_epoch := OS.get_environment("NML_Q3_EPOCH").strip_edges()
+	_hung = false
+	_last_activation_ms = 0
+	_campaign_meta = {}
+	_campaign_points = 0
+	_game_emitted = false
+	var env_epoch := OS.get_environment("NML_REGIMENTS_GAME_EPOCH").strip_edges()
 	AiActRecorder.rules_epoch = int(env_epoch) if env_epoch.is_valid_int() else 240
 	_tree = get_tree()
 	Boot.arm_harness_mode()
@@ -278,7 +288,7 @@ func _list(id: String, title: String, rows: Array) -> OPRApiClient.OPRArmy:
 		"id": id, "name": title, "gameSystem": "aofr", "units": rows,
 	})
 	assert_object(army).override_failure_message("import produced no army for %s" % title).is_not_null()
-	army.player_id = 1 if id == "q3_p1" else 2
+	army.player_id = 1 if id == "regiments_p1" else 2
 	return army
 
 
@@ -312,15 +322,22 @@ func _arm_watchdog(label: String, seconds: int) -> void:
 	var tree := _tree
 	(func() -> void:
 		await tree.create_timer(float(seconds)).timeout
-		if token == _watch_token or _finished:
+		if token != _watch_token or _finished:
 			return
-		printerr("RESULT timeout seed=%d round=%d label=%s activations=%d" % [
-			_seed, _round(), _activations_done, label])
+		var base_ms := _last_activation_ms if _last_activation_ms > 0 else _start_ms
+		var since := maxf(0.0, (Time.get_ticks_msec() - base_ms) / 1000.0)
+		printerr("RESULT timeout seed=%d round=%d last_activation=%s seconds=%.1f" % [
+			_seed, _round(), _last_activation, since])
+		_hung = true
+		if _campaign_mode:
+			_campaign_ok = false
+			_campaign_error = "hung at %s" % _last_activation
+		_campaign_emit(_campaign_meta, _campaign_points, _campaign_error if _campaign_mode else "hung")
 		tree.quit(2)).call()
 
 
 func _round() -> int:
-	return int(_main.opr_army_manager.current_round)
+	return int(_main.opr_army_manager.current_round) if _main != null else 0
 
 
 func _on_log_entry(entry: Dictionary) -> void:
@@ -369,6 +386,8 @@ func _on_ai_unit_activated(unit: GameUnit) -> void:
 				_act_turn_only = turned and drift <= 0.1 * INCH + 0.0005
 	_last_activation = "seq=%d round=%d unit=%s action=%s" % [
 		_activations_started, _round(), _act_actor_name, _act_verb]
+	_last_activation_ms = Time.get_ticks_msec()
+	_arm_watchdog("activation", WATCHDOG_SEC)
 
 
 func _on_decision(rec: Dictionary) -> void:
@@ -903,6 +922,9 @@ func _campaign_play_async(opener: int) -> void:
 
 
 func _campaign_emit(meta: Dictionary, points: int, error: String) -> void:
+	if _game_emitted:
+		return
+	_game_emitted = true
 	var refusals := 0
 	var runs := 0
 	var charges_core := 0
@@ -942,6 +964,7 @@ func _campaign_emit(meta: Dictionary, points: int, error: String) -> void:
 		"landing_gaps": _landing_gaps.duplicate(),
 		"script_errors": _script_errors.duplicate(),
 		"stalled": _stalled,
+		"hung": _hung,
 		"log_flood": _log_flood,
 		"last_activation": _last_activation,
 		"seconds": snappedf((Time.get_ticks_msec() - _start_ms) / 1000.0, 0.1),
@@ -970,12 +993,15 @@ func _campaign_game(seed_value: int) -> void:
 	_diff_more = false
 	_diff_keys.clear()
 	_log_flood = false
+	_hung = false
+	_game_emitted = false
 	_campaign_mode = true
 	_start_ms = Time.get_ticks_msec()
 	var row := _campaign_row_for(seed_value)
 	var a_file := str(row.get("a", ""))
 	var b_file := str(row.get("b", ""))
 	var meta := {"a": a_file, "b": b_file}
+	_campaign_meta = meta
 	printerr("GAME_START seed=%d a=%s b=%s" % [seed_value, a_file, b_file])
 	if row.is_empty():
 		_campaign_ok = false
@@ -987,7 +1013,7 @@ func _campaign_game(seed_value: int) -> void:
 	var git_out: Array = []
 	OS.execute("git", ["rev-parse", "HEAD"], git_out, true)
 	_head = str(git_out[0]).strip_edges() if not git_out.is_empty() else "?"
-	_main.set_table_system("aofr", "q3")
+	_main.set_table_system("aofr", "whole regiments game")
 	var army_a = await _campaign_import(a_file, 1)
 	var army_b = await _campaign_import(b_file, 2)
 	if army_a == null or army_b == null:
@@ -997,6 +1023,7 @@ func _campaign_game(seed_value: int) -> void:
 		assert_bool(_campaign_ok).override_failure_message(_campaign_error).is_true()
 		return
 	var points := maxi(int((army_a as OPRApiClient.OPRArmy).points), int((army_b as OPRApiClient.OPRArmy).points))
+	_campaign_points = points
 	await Boot.settle(_tree, 4)
 	if not await _wait_regiments_any():
 		_campaign_ok = false
@@ -1081,14 +1108,14 @@ func _campaign_game(seed_value: int) -> void:
 	_err_log_on = true
 	_game_done = false
 	_stalled = false
-	var deadline := Time.get_ticks_msec() + WATCHDOG_SEC * 1000
+	if _last_activation.is_empty():
+		_last_activation = "before first activation"
+	_last_activation_ms = Time.get_ticks_msec()
+	_arm_watchdog("whole_game", WATCHDOG_SEC)
 	_campaign_play_async(opener)
 	while not _game_done:
 		if _chunk_log_flooded():
 			_log_flood = true
-			break
-		if Time.get_ticks_msec() > deadline:
-			_stalled = true
 			break
 		await _tree.process_frame
 	_finished = true
@@ -1114,10 +1141,10 @@ func test_the_whole_aofr_regiments_game_holds_the_core_state(seed_value: int, te
 	if not games_file.is_empty():
 		await _campaign_game(seed_value)
 		return
-	_main.set_table_system("aofr", "q3")
-	await _prepare_list("q3_p1", "Q3 P1", _unit_rows("res://test/fixtures/regiment_reavers.json", ["Reaver Cavalry"])
+	_main.set_table_system("aofr", "whole regiments game")
+	await _prepare_list("regiments_p1", "Regiments P1", _unit_rows("res://test/fixtures/regiment_reavers.json", ["Reaver Cavalry"])
 		+ _unit_rows("res://test/fixtures/regiment_base_text.json", ["Mounted Peasants", "Saurian Veteran"]))
-	await _prepare_list("q3_p2", "Q3 P2", _unit_rows("res://test/fixtures/regiment_geckos.json", ["Gecko Champion", "Geckos"])
+	await _prepare_list("regiments_p2", "Regiments P2", _unit_rows("res://test/fixtures/regiment_geckos.json", ["Gecko Champion", "Geckos"])
 		+ _unit_rows("res://test/fixtures/regiment_saurians.json", ["Saurian Warriors"]))
 	assert_bool(await _wait_regiments()).override_failure_message("regiments did not settle").is_true()
 	assert_int(_armies.regiments.size()).override_failure_message("not every host formed a regiment").is_equal(5)
@@ -1185,6 +1212,9 @@ func test_the_whole_aofr_regiments_game_holds_the_core_state(seed_value: int, te
 	_err_log.round_of = func() -> int: return _round()
 	OS.add_logger(_err_log)
 	_err_log_on = true
+	if _last_activation.is_empty():
+		_last_activation = "before first activation"
+	_last_activation_ms = Time.get_ticks_msec()
 	_arm_watchdog("whole_game", WATCHDOG_SEC)
 	await _main._solo_run_both_ai_game(opener)
 	_finished = true

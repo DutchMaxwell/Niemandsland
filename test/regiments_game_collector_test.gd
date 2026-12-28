@@ -1,7 +1,7 @@
 extends GdUnitTestSuite
 ## The campaign collector must count one real engine difference once, never its own RESULT line.
 
-const GameSuite := preload("res://test/e2e/e2e_aofr_q3_full_game_test.gd")
+const GameSuite := preload("res://test/e2e/e2e_aofr_whole_regiments_game_test.gd")
 
 
 func test_one_engine_error_and_its_own_result_line_count_once() -> void:
