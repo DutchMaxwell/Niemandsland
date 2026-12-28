@@ -101,10 +101,8 @@ pub fn difficult_capped(state: &State, terrain: &Terrain, attacker: usize, gap_i
 /// `dist_in` from `from` toward `to` whose straight corridor and both 4" doglegs cross difficult ground is capped at 6"
 /// (GF / AoF 3.6 Difficult Terrain); Strider / Flying ignore it. The corridor runs to `to` itself.
 pub fn reach_capped(state: &State, terrain: &Terrain, unit: usize, dist_in: f64, from: V3, to: V3, rules_epoch: u32) -> bool {
-    if dist_in <= DIFFICULT_MOVE_CAP_IN || dist_in.is_infinite() || crate::model_allowance::all_ignore_difficult(state, unit, rules_epoch) {
-        return false;
-    }
-    corridor_forced_through(from, to, state.charge_probe_r[unit], terrain, rules_epoch)
+    dist_in > DIFFICULT_MOVE_CAP_IN && !dist_in.is_infinite() && crate::model_allowance::held_ways(state, unit, from, to, rules_epoch).into_iter()
+        .any(|[a, b]| corridor_forced_through(a, b, state.charge_probe_r[unit], terrain, rules_epoch))
 }
 
 /// The charge declaration gate's rule clauses for one attacker/victim pair, each judged on its own (the table's
