@@ -30,7 +30,7 @@ static func offer(main: Node, seats: Array) -> int:
 		var units := sc.second_wind_eligible(seat)
 		if units.is_empty():
 			continue
-		var picked := await _ask(main, seat, units, round_no)
+		var picked: String = await CoreActivation.followed_up(_ask.bind(main, seat, units, round_no))
 		if picked == CLOSED or sc.army_manager.current_round != round_no:
 			return -1
 		var unit: GameUnit = sc.army_manager.game_units.get(picked)
