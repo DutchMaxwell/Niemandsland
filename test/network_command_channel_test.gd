@@ -245,6 +245,17 @@ func test_the_answer_to_a_withdrawal_passes_the_hosts_army() -> void:
 	assert_array(answers).override_failure_message("the answer waits for the host's army").is_equal([true])
 
 
+## An End that is told again after a lost connection passes the turn on once; taken back and given again, it counts anew.
+func test_the_same_end_twice_counts_once_at_the_host() -> void:
+	var nm: Node = _guest_with_unit([false])[0]
+	nm.is_host = true
+	var heard: Array = []
+	nm.remote_activation_updated.connect(func(gu: GameUnit) -> void: heard.append(gu.is_activated))
+	for activated: bool in [true, true, false, true]:
+		nm._on_raw_command(GUEST, _rpc_frame("sync_unit_activation", ["u1", activated, 1 if activated else 0]))
+	assert_array(heard).is_equal([true, false, true])
+
+
 ## The army never came (timeout, refused, its owner left): their Ready was for a table nobody else has. What names the lost
 ## army does nothing here, everything else they did is played, and so is what a third player sent.
 func test_an_army_that_never_came_takes_its_ready_along() -> void:

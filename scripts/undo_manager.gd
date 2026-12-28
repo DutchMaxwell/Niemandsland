@@ -115,7 +115,13 @@ func undo_for(peer_id: int) -> String:
 func redo() -> String:
 	if _redo_stack.is_empty():
 		return ""
-	var action: UndoableAction = _redo_stack.pop_back()
+	return _replay(_redo_stack.pop_back())
+
+
+func _replay(action: UndoableAction) -> String:
+	if action is RotateAction and action.gone():
+		_emit_changed()
+		return ""
 	action.redo()
 	_undo_stack.append(action)
 	_emit_changed()
@@ -129,24 +135,25 @@ func redo_for(peer_id: int) -> String:
 		if _redo_stack[i].peer_id == peer_id:
 			var action: UndoableAction = _redo_stack[i]
 			_redo_stack.remove_at(i)
-			action.redo()
-			_undo_stack.append(action)
-			_emit_changed()
-			return action.description
+			return _replay(action)
 	return ""
 
 
 ## #162 — the take-back window closes: dice hit the tray, the next activation /
 ## round began, or the game took the drag as an answer (`main.answer_stands`).
-## Removes every MoveTakebackAction (optionally only one unit's) from BOTH stacks;
+## Remove moves and block turns (optionally only one unit's) from both stacks.
 ## plain Move/Rotate/Delete actions (terrain, sandbox bookkeeping) stay.
-func expire_move_takebacks(unit_key: String = "") -> void:
+func expire_move_takebacks(unit_key: String = "", keep_drop_id := -1) -> void:
 	var changed := false
 	for stack: Array[UndoableAction] in [_undo_stack, _redo_stack]:
 		for i in range(stack.size() - 1, -1, -1):
 			var a := stack[i]
-			if a is MoveTakebackAction and (unit_key.is_empty() \
-					or (a as MoveTakebackAction).unit_key == unit_key):
+			var turn := a as RotateAction
+			var move := a as MoveTakebackAction
+			if turn != null and keep_drop_id >= 0 and turn.drop_id == keep_drop_id:
+				continue
+			if (move != null and (unit_key.is_empty() or move.unit_key == unit_key)) or (turn != null and turn.blocks.any(
+					func(u: GameUnit) -> bool: return unit_key.is_empty() or (u != null and u.unit_id == unit_key))):
 				stack.remove_at(i)
 				changed = true
 	if changed:
@@ -343,6 +350,7 @@ class MoveTakebackAction extends UndoableAction:
 ## Rotates a set of objects between recorded start and end Y rotations (radians).
 class RotateAction extends UndoableAction:
 	var blocks: Array[GameUnit] = []   # the regiments turned, and the drop their turn recorded in an open activation
+	var _turns := {}
 	var drop_id: int = -1
 	var _objects: Array[Node3D] = []
 	var _from: Array[float] = []
@@ -358,15 +366,22 @@ class RotateAction extends UndoableAction:
 		description = "Rotate %d object(s)" % objects.size()
 
 	func undo() -> void:
+		_turns.clear()
 		_apply(_from)
 		for unit in blocks:
-			CoreActivation.forget_drop(unit, drop_id)
-			if unit != null and CoreActivation.session_open(unit.unit_id):
-				redoable = false   # as a taken-back move: a redone turn would stand there without its drop check
+			CoreActivation.forget_drop(unit, drop_id, _turns)
+			if unit != null and CoreActivation.session_open(unit.unit_id) and not _turns.has(unit):
+				redoable = false
 
 	func redo() -> void:
 		_apply(_to)
-	func gone() -> bool: return _objects.all(_is_gone)
+		for unit in _turns:
+			CoreActivation.redo_turn(unit, _turns[unit])
+		_turns.clear()
+
+	func gone() -> bool:
+		return _objects.all(_is_gone) or _turns.keys().any(
+			func(u: GameUnit) -> bool: return not CoreActivation.can_redo_turn(u, _turns[u]))
 
 	func _apply(rotations: Array[float]) -> void:
 		for i in _objects.size():

@@ -40,7 +40,10 @@ fn named(st: &State, statics: &[UnitStatic], drawn: &Drawn, board: &crate::terra
     let mut action = buff_action(None);
     (action.kind, action.charge, action.dest) = (CHARGE, Some("b".into()), Some(placed[0]));
     action.traced = (drawn.rolled_in > 0.0).then(|| vec![crate::io::TracedRoll { tag: "bounding_d3".into(), faces: Vec::new(), plus: drawn.rolled_in as i64 }]);
-    if drawn.stays { (placed.truncate(st.positions[0].len()), trails.truncate(st.positions[0].len())); }
+    if drawn.stays {
+        placed.truncate(st.positions[0].len());
+        trails.truncate(st.positions[0].len());
+    }
     let mut tray = Tray::supplied_with(vec![], true);
     tray.place(placed, trails);
     tray.place_free(drawn.free);
@@ -143,10 +146,13 @@ fn the_switched_off_limit_is_told_by_the_row() {
             let way = Drawn { free: switched_off, ..way };
             assert_eq!(open(st, statics, &way, NEW).1, stood, "limit off: {switched_off}");
             let (at, trails) = rows(st, &way);
-            let row = Input::Placed { at, trails, pose: None, free: switched_off };
+            let row = |free| Input::Placed { at: at.clone(), trails: trails.clone(), pose: None, free };
             let charge = Input::Intent { kind: CHARGE, shoot: None, split: None, charge: Some("b".into()), no_step: true, no_defender_step: true, teleport: None };
-            let answer = step_activation(statics, st, "a", &super::lent_moves::open_ground(), seams(NEW), &[Input::Begin, row, charge], !switched_off);
-            assert_eq!(matches!(answer, ActStep::NeedRoll { .. }), stood.is_some(), "limit off: {switched_off}: {answer:?}");
+            // of two rows the last one counts
+            for told in [vec![Input::Begin, row(switched_off), charge.clone()], vec![Input::Begin, row(!switched_off), row(switched_off), charge]] {
+                let answer = step_activation(statics, st, "a", &super::lent_moves::open_ground(), seams(NEW), &told, !switched_off);
+                assert_eq!(matches!(answer, ActStep::NeedRoll { .. }), stood.is_some(), "limit off: {switched_off}, {} inputs: {answer:?}", told.len());
+            }
         }
     }
 }

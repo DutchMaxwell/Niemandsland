@@ -161,15 +161,17 @@ func test_a_fast_hero_pays_his_own_step() -> void:
 ## A Fast Hero in front of his slower unit, both drawn as far as they go, the enemy 0.8 inches before the Hero. With the movement limit on
 ## he steps up alone; with it off the last step is free for everybody, as the way was.
 @warning_ignore("unused_parameter")
-func test_the_switched_off_limit_frees_the_last_step(limit: bool, ahead: float, test_parameters := [[true, 1.6], [false, 0.8]]) -> void:
+func test_the_switched_off_limit_frees_the_last_step(limit: bool, alone: float, test_parameters := [[true, 0.8], [false, 0.0]]) -> void:
 	await _table("H", "gf", 13.6, ["Fast"])
 	GraphicsSettings.enforce_movement_limit = limit
 	var squad := await _joined()
 	await _t.walk(squad, 12.0, 0.0, CoreActivation.CAP_CHARGE, squad.get_alive_models())
 	await _t.walk(squad, 12.8, 0.0, CoreActivation.CAP_CHARGE, _unit.get_alive_models())
+	var ahead := _x(_unit) - _x(squad)
 	await _t.aim(squad, _foe, true)
 	assert_bool(squad.is_activated).override_failure_message(_said()).is_true()
-	assert_float(_x(_unit) - _x(squad)).override_failure_message(_said()).is_equal_approx(ahead, 0.05)
+	var stepped := _x(_unit) - _x(squad) - ahead
+	assert_float(stepped).override_failure_message("%.2f: %s" % [stepped, _said()]).is_equal_approx(alone, 0.05)
 
 
 ## The Hero stays where he is, 0.8 inches before the enemy, and his unit walks twelve inches to stand one inch further: he alone steps up.
