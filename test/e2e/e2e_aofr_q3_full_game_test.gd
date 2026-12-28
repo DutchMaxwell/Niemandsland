@@ -344,11 +344,16 @@ func _land_delta_diffs(rows: Array) -> void:
 			continue
 		_land_delta_lines += 1
 		var body := line.substr(line.find("land_delta:") + 11).strip_edges() if line.contains("land_delta:") else line
-		var unit := body.get_slice(" ", 0)
+		var unit := body
 		var field := "land_delta"
 		if body.contains(" differs "):
-			field = unit.get_slice(".", 1) if unit.contains(".") else "land_delta"
-			unit = unit.get_slice(".", 0)
+			var head := body.get_slice(" differs ", 0)
+			var dot := head.rfind(".")
+			if dot > 0:
+				unit = head.substr(0, dot)
+				field = head.substr(dot + 1)
+			else:
+				unit = head
 		var tv := line
 		var cv := "differs"
 		if body.contains("table ") and body.contains("core "):
