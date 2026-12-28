@@ -130,7 +130,9 @@ The core sends no list of every legal answer. It sends the hit groups, their rem
 total number of blocked hits, the recommendation, the Parry roll faces and the mark. Each group's
 display facts (its weapon names, printed AP, Deadly and its on-six marker) come from the group's row
 and are for display only. The mark is a short core-made checksum of the roll faces and the ordered
-groups with their counts and full row keys (striker, printed profile and six flag). The table
+groups with their counts and full row keys (striker, printed profile and six flag), not the
+recommendation, because the counts say how many hits of each group are blocked and hits inside a
+group are alike by their key. The table
 returns one answer string written as `<counts>@<mark>`, for example `1,0@9f3c…`, with one cancelled
 count per displayed group in displayed group order, separated by commas. An answer without a mark is
 checked by the counts alone, as before. An empty answer or `auto` means the recommendation stands.

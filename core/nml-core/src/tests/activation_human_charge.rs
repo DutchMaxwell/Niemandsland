@@ -1274,9 +1274,22 @@ fn marked_parry_answer_is_refused_for_another_roll_faces() {
     let ActStep::NeedChoice { id: asked, parry: Some(q), .. } = parry_run_faces(&units, &st, [6, 1], vec![]) else { panic!("the human defender must be asked") };
     assert_eq!((asked.as_str(), q.faces.as_slice()), (id, &[6u8, 1][..]));
     let answer = Choice { id: id.into(), option: format!("1,0@{}", q.mark) };
-    let ActStep::Refused { index, reason } = parry_run_faces(&units, &st, [6, 2], vec![answer.clone()]) else { panic!("another roll's mark must be refused") };
-    assert_eq!(index, 2);
-    assert!(reason.contains("this answer belongs to another Parry roll"), "{reason}");
+    let face = |kind: &str, n: usize| match kind {
+        "parry" => vec![6, 2][..n].to_vec(),
+        "defense" => vec![1; n],
+        _ => vec![6; n],
+    };
+    let mut tape = vec![Begin, charge_intent("b"), answer.clone()];
+    let mut asked = Vec::new();
+    let refused = loop {
+        match step_activation(&units, &st, "a", &flat_board(), parry_seams(1 << 2), &tape, true) {
+            ActStep::NeedRoll { faces, kind, .. } => { asked.push(kind); tape.push(Faces(face(kind, faces))); }
+            other => break other,
+        }
+    };
+    assert!(matches!(refused, ActStep::Refused { index, ref reason } if index == 2 && reason.contains("this answer belongs to another Parry roll")),
+        "another roll's mark is refused at its entry, got {refused:?}");
+    assert!(!asked.iter().any(|k| *k == "defense"), "a wrong mark is refused before any save die is asked: {asked:?}");
     assert!(matches!(parry_run_faces(&units, &st, [6, 1], vec![answer]), ActStep::Done { .. }), "the roll's own mark resolves");
 }
 
@@ -1356,6 +1369,62 @@ fn a_marked_parry_answer_applies_once_before_a_later_question_and_on_each_replay
     for replay in 2..=3 {
         let (got, lines) = end(tape.clone());
         assert_eq!((got, lines), (want.clone(), want_lines.clone()), "replay {replay}");
+    }
+}
+
+#[test]
+fn two_marked_parry_answers_land_on_their_own_strike_and_replay_identically() {
+    let heavy = || ShootProfile { name: "Heavy".into(), ap: 1, ..blade(1, 1) };
+    let pike = || ShootProfile { name: "Pike".into(), ap: 2, ..blade(1, 1) };
+    let (st, mut units) = melee_line(6.0, 1, 3, vec![blade(1, 1), heavy()], 1, 3, vec![blade(1, 1), pike()]);
+    units[0].ctx.parry_dice = 1;
+    units[2].ctx.parry_dice = 1;
+    for u in &mut units { u.ctx.rules_epoch = PENDING_EPOCH_PARRY_PICK; }
+    let face = |kind: &str, n: usize| vec![if kind == "defense" { 1 } else { 6 }; n];
+    let run = |answers: Vec<Input>| {
+        let mut t = vec![Begin, charge_intent("b")];
+        t.extend(answers);
+        drive_charge_at(parry_seams((1 << 1) | (1 << 2)), &units, &st, &flat_board(), t, face)
+    };
+    let first_id = "parry_pick:a:b:melee:strike#1";
+    let second_id = "parry_pick:b:a:melee:strike#1";
+    let ActStep::NeedChoice { id, owner, parry: Some(q1), .. } = run(vec![]) else { panic!("the charging strike must ask its defender") };
+    assert_eq!((id.as_str(), owner.as_str(), q1.groups.len(), q1.blocked), (first_id, "b", 2, 1));
+    let ActStep::NeedChoice { id, owner, parry: Some(q2), .. } = run(vec![Choice { id: first_id.into(), option: String::new() }]) else { panic!("the strike-back must ask its defender") };
+    assert_eq!((id.as_str(), owner.as_str(), q2.groups.len(), q2.blocked), (second_id, "a", 2, 1));
+    assert_ne!(q1.mark, q2.mark, "each strike's groups give its own mark");
+    let first = Choice { id: first_id.into(), option: format!("1,0@{}", q1.mark) };
+    let second = Choice { id: second_id.into(), option: format!("1,0@{}", q2.mark) };
+    let tape = vec![first.clone(), second.clone()];
+    let end = || match run(tape.clone()) {
+        ActStep::Done { state, lines, .. } => (state, lines),
+        other => panic!("both answers must resolve, got {other:?}"),
+    };
+    let (want, want_lines) = end();
+    let said: Vec<&str> = want_lines.iter().map(|l| l.text.as_str()).collect();
+    assert!(said.iter().any(|l| l.contains("Parry: Defender cancels 1 hit from Blade with AP 0 and 0 hits from Heavy with AP 1")), "{said:?}");
+    assert!(said.iter().any(|l| l.contains("Parry: Charger cancels 1 hit from Blade with AP 0 and 0 hits from Pike with AP 2")), "{said:?}");
+    assert_eq!(want_lines.iter().filter(|l| l.text.starts_with("Parry: Defender rolls")).count(), 1, "one Parry roll for the charge");
+    assert_eq!(want_lines.iter().filter(|l| l.text.starts_with("Parry: Charger rolls")).count(), 1, "one Parry roll for the strike-back");
+    for replay in 2..=3 {
+        let (got, lines) = end();
+        assert_eq!((got, lines), (want.clone(), want_lines.clone()), "replay {replay}");
+    }
+    let swapped_first = vec![Choice { id: first_id.into(), option: format!("1,0@{}", q2.mark) }, second.clone()];
+    match run(swapped_first) {
+        ActStep::Refused { index, reason } => {
+            assert_eq!(index, 2);
+            assert!(reason.contains("this answer belongs to another Parry roll"), "{reason}");
+        }
+        other => panic!("the first swapped mark must be refused, got {other:?}"),
+    }
+    let swapped_second = vec![first, Choice { id: second_id.into(), option: format!("1,0@{}", q1.mark) }];
+    match run(swapped_second) {
+        ActStep::Refused { index, reason } => {
+            assert_eq!(index, 3);
+            assert!(reason.contains("this answer belongs to another Parry roll"), "{reason}");
+        }
+        other => panic!("the second swapped mark must be refused, got {other:?}"),
     }
 }
 
