@@ -273,7 +273,7 @@ func test_a_second_pick_up_has_the_rest(own: Array, seat: String, test_parameter
 	await _table(seat, {"epoch": BY_MEMBER, "own": own})
 	await _drag("hero", 2.0)
 	await _drag("hero", 1.0)
-	assert_str(_ring(_seer)).contains("Advance 5\"")
+	assert_str(_ring(_seer)).override_failure_message("%s at %.2f\"\n%s" % [_ring(_seer), _x(_seer) - HERO_X, _said()]).contains("Advance 5\"")
 	assert_str(_ring(_guard)).contains("Advance 4\"")
 	_t.main._undo()
 	assert_str(_ring(_seer)).contains("Advance 6\"")

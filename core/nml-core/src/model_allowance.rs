@@ -40,13 +40,17 @@ pub(crate) fn all_ignore_difficult(state: &State, u: usize, rules_epoch: u32) ->
     members(state, u, rules_epoch).into_iter().all(|m| crate::sim::ignores_difficult(state, m, rules_epoch))
 }
 
-/// The straight ways of unit `u` that Difficult Terrain could hold when it moves as `from` to `to`: the unit's own, none where nobody is
-/// held, and where it holds only some of the members, one from the place of each of those.
-pub(crate) fn held_ways(state: &State, u: usize, from: crate::geom::V3, to: crate::geom::V3, rules_epoch: u32) -> Vec<[crate::geom::V3; 2]> {
-    let who = members(state, u, rules_epoch);
+/// The straight ways of unit `u` that Difficult Terrain could hold when it moves as `from` to `to`, each with the radius of the base on it:
+/// one for the whole unit, none where nobody is held, and where it holds only some of the members, one for each of their models.
+pub(crate) fn held_ways(state: &State, u: usize, from: crate::geom::V3, to: crate::geom::V3, rules_epoch: u32) -> Vec<([crate::geom::V3; 2], f64)> {
+    let (who, r) = (members(state, u, rules_epoch), state.charge_probe_r[u]);
     let held: Vec<usize> = who.iter().copied().filter(|&m| !crate::sim::ignores_difficult(state, m, rules_epoch)).collect();
-    if held.len() == who.len() { return vec![[from, to]]; }
-    held.into_iter().map(|m| { let c = crate::geom::centre(&state.positions[m]); [c, crate::geom::add(c, crate::geom::sub(to, from))] }).collect()
+    if held.len() == who.len() { return vec![([from, to], r)]; }
+    let way = crate::geom::sub(to, from);
+    held.into_iter().flat_map(|m| state.positions[m].iter().enumerate().map(move |(i, p)| {
+        let p = crate::geom::to_f32(*p);
+        ([p, crate::geom::add(p, way)], state.radii[m].get(i).copied().unwrap_or(r))
+    })).collect()
 }
 
 /// The distance of `u`'s charge from `own`, the inches per member a caller hands over: exactly the living `members`, each once; a unit with

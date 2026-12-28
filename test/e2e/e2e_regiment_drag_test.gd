@@ -148,7 +148,9 @@ func _drag(
 		at = via
 	Boot.motion_canvas(viewport, to, to - at)
 	if turn:
+		manager.begin_rotation_capture()
 		manager.step_regiment_cursor_rotation(0.1)
+		manager.commit_rotation_capture()
 	if hold_turn:
 		_remaining(tray, "90°")
 		var inches := drag_m.length() / INCH_M
@@ -405,7 +407,9 @@ func test_shot_locks_translation_and_rotation() -> void:
 	Boot.motion_canvas(
 		_main.get_viewport(), camera.unproject_position(tray.global_position + Vector3.RIGHT * 0.15)
 	)
+	_main.object_manager.begin_rotation_capture()
 	_main.object_manager.step_regiment_cursor_rotation(0.016)
+	_main.object_manager.commit_rotation_capture()
 	_same(tray, pose)
 
 
