@@ -11,6 +11,7 @@ const PRACTICE_ARMY := "res://assets/tutorial/tutorial_army_p1.json"
 const PRACTICE_POINTS := 875
 const DIR := "user://e2e_setup_save"
 const FILE := DIR + "/manual.nml"
+const AUTO_DIR := DIR + "/auto"
 
 var _root_before: Array
 var _runner: GdUnitSceneRunner
@@ -20,7 +21,7 @@ var _main: Node
 func before_test() -> void:
 	Boot.arm_harness_mode()
 	_root_before = Boot.root_children(get_tree())
-	DirAccess.make_dir_recursive_absolute(DIR)
+	DirAccess.make_dir_recursive_absolute(AUTO_DIR)
 	_cleanup_files()
 	_runner = scene_runner(Boot.MAIN_SCENE)
 	_main = _runner.scene()
@@ -37,8 +38,9 @@ func after_test() -> void:
 
 
 func _cleanup_files() -> void:
-	for f in DirAccess.get_files_at(DIR):
-		DirAccess.remove_absolute(DIR.path_join(f))
+	for dir: String in [DIR, AUTO_DIR]:
+		for f in DirAccess.get_files_at(dir):
+			DirAccess.remove_absolute(dir.path_join(f))
 
 
 func _import_army() -> void:
@@ -99,3 +101,50 @@ func test_a_manual_save_is_refused_while_a_choice_is_open() -> void:
 	MapHost.clear_picks(_main)
 	SaveFacade.save_file(_main, FILE)
 	assert_bool(FileAccess.file_exists(FILE)).is_true()
+
+
+func test_a_replaced_table_drops_the_open_choice_its_clock_and_its_save(timeout := 90000) -> void:
+	await _import_army()
+	var overlay: Node3D = _main.terrain_overlay
+	_main.map_layout_editor.mission_objectives.assign([Vector2(30.0, 24.0)])   # the file's marker, in the editor's inches
+	assert_int(_main.save_manager.save_game(FILE)).is_equal(OK)   # the table that replaces this one
+	SoloHarness.autosave(_main).test_slot_dir = AUTO_DIR
+	overlay.update_objectives([Vector3(0.1, 0.0, 0.1)], [0])
+	SaveFacade.prompt_marker_move(_main, Vector3(0.4, 0.0, 0.4))
+	_main.opr_army_manager.round_advanced.emit(2)
+	await SoloHarness.load_file(_main, FILE)
+	await Boot.settle(get_tree(), 6)
+	assert_bool(MapHost.pick_open(_main)).is_false()
+	assert_bool(_main.map_layout_editor.visible).is_false()
+	assert_bool(_main.object_manager.selection_enabled).is_true()
+	var stands: Array = overlay.get_objectives()
+	assert_array(stands).has_size(1)
+	await get_tree().create_timer(21.0).timeout   # the old clock runs out
+	assert_array(overlay.get_objectives()).is_equal(stands)
+	assert_array(Array(DirAccess.get_files_at(AUTO_DIR))).is_empty()
+
+
+func test_a_restore_does_not_use_up_the_waiting_autosave() -> void:
+	await _import_army()
+	SoloHarness.autosave(_main).test_slot_dir = AUTO_DIR
+	MapHost.set_pick(_main, "secret")
+	_main.opr_army_manager.round_advanced.emit(2)
+	await _main.save_manager.begin_restore()   # the same table is being rebuilt
+	MapHost.clear_picks(_main)
+	await Boot.settle(get_tree(), 4)
+	assert_array(Array(DirAccess.get_files_at(AUTO_DIR))).is_empty()
+	_main.save_manager.end_restore()
+	await Boot.settle(get_tree(), 4)
+	assert_array(Array(DirAccess.get_files_at(AUTO_DIR))).is_equal(["autosave_1.nml"])
+
+
+func test_a_bad_list_total_is_skipped_and_the_good_ones_stay(timeout := 90000) -> void:
+	await _import_army()
+	assert_int(_main.save_manager.save_game(FILE)).is_equal(OK)
+	var saved: Dictionary = JSON.parse_string(FileAccess.get_file_as_string(FILE))
+	saved["game_state"]["list_points"] = {"1": [], "2": "900", "x": 5, "3": 500}
+	FileAccess.open(FILE, FileAccess.WRITE).store_string(JSON.stringify(saved))
+	await SoloHarness.load_file(_main, FILE)
+	assert_array([1, 2, 3].map(func(slot: int) -> int: return SaveFacade.list_points(_main, slot))).is_equal([0, 0, 500])
+	assert_int(_main.opr_army_manager.get_all_game_units().size()).is_equal(4)
+

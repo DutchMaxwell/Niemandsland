@@ -113,12 +113,15 @@ static func next_slot_path(dir_path: String) -> String:
 	return dir_path.path_join("%s%d.nml" % [SLOT_PREFIX, pick_slot(times)])
 
 
-## The held autosave runs once, as soon as the choice is made.
+## The held autosave runs once, as soon as the choice is made and no restore is building the table.
 func _process(_delta: float) -> void:
 	if not _held.is_empty() and not bool(hold.call()):
-		var reason := _held
-		_held = ""
-		_try_autosave(reason)
+		_try_autosave(_held)
+
+
+## A replaced table: the save that waited was the old one's.
+func forget_held() -> void:
+	_held = ""
 
 
 func _on_timer_tick() -> void:
@@ -139,6 +142,7 @@ func _try_autosave(reason: String) -> void:
 	if hold.is_valid() and bool(hold.call()):
 		_held = reason
 		return
+	_held = ""   # this save is tried now; a tick the gates turned away stays held
 	var path := next_slot_path(SaveManager.get_default_save_dir() if test_slot_dir.is_empty() else test_slot_dir)
 	var _prof_as_t0 := PhaseTimer.start()   # NML-1072: disk write cost of an autosave
 	var err: Error = _save_manager.save_game(path)

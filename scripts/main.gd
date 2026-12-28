@@ -16957,12 +16957,30 @@ func _on_load_replacing_table(table_gone := true) -> void:
 	_table_generation += 1   # a turn or a waiting request that wakes later stops
 	_solo_round_flow = 0   # its round end or start counts for nothing on the next table
 	if table_gone:   # not after the host's rejoin: there the same table stands and the other one still waits for this one
+		_solo_drop_open_choices()
 		# A replacement can arrive without a separate cancellation. Never answer for the old table.
 		for key: String in _solo_owner_open.keys():
 			_cancel_remote_question(key)
 		_new_board_asked = {}   # and a late yes must lay no board over the new one,
 		_cancel_rules_proposal()   # nor switch it to Automatic,
 		get_tree().call_group(&"table_question", "queue_free")   # neither from here nor from the card the other table opened
+
+
+## The replaced table's mission choices go without their answers, and with them the relic clock and the autosave that
+## waited for them: a late default must not land on the next table, nor a save of it be written for the old one.
+func _solo_drop_open_choices() -> void:
+	_solo_vip_pick = {}
+	_solo_secret_pick = {}
+	_solo_relic_drop_active = {}
+	_solo_relic_drop_queue.clear()
+	_solo_defender_markers_pick = {}
+	_solo_relic_drop_gen += 1   # the running clock answers nothing
+	if _autosave_controller != null:
+		_autosave_controller.forget_held()
+	if map_layout_editor != null and map_layout_editor.drop_pick():
+		$UI/HUD.visible = true
+		object_manager.selection_enabled = true
+		map_layout_editor.reset_zoom()
 
 
 ## Load completed callback

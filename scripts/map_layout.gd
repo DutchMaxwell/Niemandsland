@@ -1280,6 +1280,19 @@ func _sync_symmetry_checks() -> void:
 			check.disabled = custom_zone_editing or _guest_locked
 
 
+## Close a prompt that nobody answers any more: no pick stays armed and `layout_closed` is not told. False without one.
+func drop_pick() -> bool:
+	if not (relic_drop_active or vip_pick_active or marker_pick_active or defender_marker_target > 0):
+		return false
+	relic_drop_active = false
+	vip_pick_active = false
+	marker_pick_active = false
+	defender_marker_target = 0
+	_update_objectives_status()   # takes the hand-placement banner down
+	hide()
+	return true
+
+
 func _on_close_pressed() -> void:
 	if defender_marker_target > 0:
 		_on_defender_markers_confirm_pressed(false); return

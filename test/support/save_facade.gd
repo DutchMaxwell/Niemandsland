@@ -9,3 +9,11 @@ static func save_file(main: Node, path: String) -> void:
 ## The list total the points advice reads for a seat.
 static func list_points(main: Node, slot: int) -> int:
 	return main._solo_army_points(slot)
+
+
+## A mission marker the player has to move, queued and prompted the way the round end does: its 20 s clock runs.
+static func prompt_marker_move(main: Node, default_pos: Vector3) -> void:
+	main._solo_relic_drop_queue.append({"index": 0, "move": true, "default": default_pos, "placer": "P1",
+		"centre": Vector3.ZERO, "radius": 0.02})
+	main._solo_next_relic_drop_prompt()
+

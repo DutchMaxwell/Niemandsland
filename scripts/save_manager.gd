@@ -1260,8 +1260,10 @@ func _deserialize_game_state(state_data: Dictionary) -> void:
 	if army_manager != null:
 		army_manager.saved_list_points.clear()
 		var totals: Variant = state_data.get("list_points", {})
-		for seat in (totals if totals is Dictionary else {}):
-			army_manager.saved_list_points[int(seat)] = int(totals[seat])
+		for seat: Variant in (totals if totals is Dictionary else {}):
+			var total: Variant = totals[seat]   # each entry by itself: a bad one is skipped, the others stay
+			if str(seat).is_valid_int() and (total is int or total is float):
+				army_manager.saved_list_points[int(str(seat))] = int(total)
 	# current_player is not restored: there is no turn-order system yet.
 	# Restore the custom-token library before markers re-render so colors/effects resolve.
 	if radial_menu_controller and radial_menu_controller.token_library:
