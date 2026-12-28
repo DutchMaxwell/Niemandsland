@@ -5,7 +5,7 @@
 use crate::activation::{walk_models, Drop, Walk};
 use crate::io::Seams;
 use crate::acts::{rule_on, PENDING_EPOCH_AOFR_CHARGE_ALIGN};
-use crate::regiment_move::{standing_rects, turns_inside, BlockMove};
+use crate::regiment_move::{passage, standing_rects, turns_inside, BlockMove};
 use crate::sim::ADVANCE;
 use crate::state::State;
 use crate::terrain::{obb_edges_m, obb_holds_m, Obb, Terrain};
@@ -56,12 +56,20 @@ pub(crate) fn may_sweep(terrain: &Terrain, swept: &[Obb], flying: bool, long: bo
     }))
 }
 
-/// Does a base of block `u` or of its joined Heroes, turned as it stands, reach into a wall or onto impassable ground?
+/// What of the ground the bases `swept` go over that stops a walking model: a wall, a building.
+pub(crate) fn ground_met(terrain: &Terrain, swept: &[Obb], rules_epoch: u32) -> impl Iterator<Item = &'static str> {
+    let walls = if terrain.is_valid() { walls_m(terrain, false, rules_epoch) } else { Vec::new() };
+    let wall = swept.iter().any(|r| walls.iter().any(|&[a, b]| crosses_rect(r, a, b)));
+    let house = terrain.is_valid() && swept.iter().any(|r| any_point(r, |p| { let (solid, container, _) = barred(terrain, p); solid || container }));
+    [(wall, "a wall"), (house, "a building")].into_iter().filter(|w| w.0).map(|w| w.1)
+}
+
+/// Does a base of the units `who` in block `u`, turned as it stands, reach into a wall or onto impassable ground?
 /// The loose check reads a circle, which misses the corners of a turned square base.
-fn corner_barred(st: &State, u: usize, seams: Seams, terrain: &Terrain) -> bool {
+fn corner_barred(st: &State, u: usize, who: &[usize], seams: Seams, terrain: &Terrain) -> bool {
     let walls = walls_m(terrain, false, seams.rules_epoch);
-    let heights = std::iter::once(u).chain(st.attached[u].iter().copied()).flat_map(|m| st.positions[m].iter().map(|p| p[1]));
-    standing_rects(st, u).iter().zip(heights).any(|(r, y)| walls.iter().any(|&[a, b]| crosses_rect(r, a, b)) || any_point(r, |p| {
+    let models = passage::members(st, u).flat_map(|m| st.positions[m].iter().map(move |p| (m, p[1])));
+    standing_rects(st, u).iter().zip(models).filter(|(_, (m, _))| who.contains(m)).any(|(r, (_, y))| walls.iter().any(|&[a, b]| crosses_rect(r, a, b)) || any_point(r, |p| {
         let (solid, container, _) = barred(terrain, p);
         solid || container && y <= RAISED_M
     }))
@@ -73,14 +81,19 @@ pub(crate) struct BlockWalk { pub walked_in: Vec<f64>, pub difficult: bool, pub 
 
 /// May block unit `u` rest with its joined Heroes where `st` stands them: no base on impassable ground or on a wall?
 pub(crate) fn may_stand(st: &State, u: usize, seams: Seams, terrain: &Terrain) -> bool {
-    let members: Vec<usize> = std::iter::once(u).chain(st.attached[u].iter().copied()).collect();
-    !terrain.is_valid() || !crate::mv::legal::rest_illegal(st, terrain, &members, seams.rules_epoch).iter().any(|i| i.kind == "forbidden_rest")
-        && !(rule_on(seams.rules_epoch, PENDING_EPOCH_AOFR_CHARGE_ALIGN) && corner_barred(st, u, seams, terrain))
+    ground_bears(st, u, &passage::members(st, u).collect::<Vec<_>>(), seams, terrain)
+}
+
+/// The same for the units `who` of the block alone.
+fn ground_bears(st: &State, u: usize, who: &[usize], seams: Seams, terrain: &Terrain) -> bool {
+    !terrain.is_valid() || !crate::mv::legal::rest_illegal(st, terrain, who, seams.rules_epoch).iter().any(|i| i.kind == "forbidden_rest")
+        && !(rule_on(seams.rules_epoch, PENDING_EPOCH_AOFR_CHARGE_ALIGN) && corner_barred(st, u, who, seams, terrain))
 }
 
 /// The terrain verdict of block move `mv` of unit `si` (named `name`); `Err` is the player's reason: no part of a model off the
-/// table, no model resting on impassable ground, no leg through a wall (the loose mover's walls and exemptions: a Flying
-/// unit crosses them), and each model's leg through the drop check's own per-model gates (buildings, cliffs, climbs).
+/// table, no model resting on impassable ground, no leg through a wall (the loose mover's walls), and each model's leg through
+/// the drop check's own per-model gates (buildings, cliffs, climbs). A model whose own unit has Flying crosses walls and
+/// buildings, and only passes the place where the block turns (`passage`).
 pub(crate) fn block_terrain(state: &State, si: usize, name: &str, seams: Seams, terrain: &Terrain, mv: &BlockMove) -> Result<BlockWalk, String> {
     let members: Vec<usize> = std::iter::once(si).chain(state.attached[si].iter().copied()).collect();
     // after the turn every check of the ground reads the new facing, for the block and for its Hero
@@ -105,7 +118,8 @@ pub(crate) fn block_terrain(state: &State, si: usize, name: &str, seams: Seams, 
         if turns_off || !mv.rects.iter().all(|r| crate::regiment::obb_inside(r, &table)) {
             return refuse("no part of a model may ever leave the table");
         }
-        if !may_stand(&end, si, seams, terrain) || (mv.path.turn_rad != 0.0 && !may_stand(&turned, si, seams, terrain)) {
+        let on_foot: Vec<usize> = members.iter().copied().filter(|&m| !passage::flies(state, m)).collect();
+        if !may_stand(&end, si, seams, terrain) || (mv.path.turn_rad != 0.0 && !ground_bears(&turned, si, &on_foot, seams, terrain)) {
             return refuse("a model would stand on impassable terrain or on a wall");
         }
     }
@@ -113,9 +127,9 @@ pub(crate) fn block_terrain(state: &State, si: usize, name: &str, seams: Seams, 
     let counted: &[usize] = if rule_on(seams.rules_epoch, PENDING_EPOCH_AOFR_CHARGE_ALIGN) { &members } else { &members[..1] };
     let walkers: usize = counted.iter().map(|&u| state.positions[u].len()).sum();
     let mut out = BlockWalk { walked_in: vec![0.0; walkers], difficult: false, strode: false, lines: Vec::new() };
-    for (from, to) in [(state, stand(&mv.stages[0], before)), (&turned, end.clone())] {
+    for (from, to, passing) in [(state, stand(&mv.stages[0], before), true), (&turned, end.clone(), false)] {
         for &u in members.iter().filter(|&&u| from.positions[u] != to.positions[u]) {
-            let (leg, mut walk) = (Drop { mode: ADVANCE, placed: to.positions[u].clone(), ..Default::default() }, Walk::default());
+            let (leg, mut walk) = (Drop { mode: ADVANCE, placed: to.positions[u].clone(), ..Default::default() }, Walk { passing, ..Default::default() });
             let walked = walk_models(from, u, name, None, seams, terrain, &leg, &mut walk)?;
             let Some(k) = counted.iter().position(|&m| m == u) else { continue };
             if u == si {
@@ -130,13 +144,9 @@ pub(crate) fn block_terrain(state: &State, si: usize, name: &str, seams: Seams, 
     // the walls come after the per-model gates, so a building or a cliff keeps its own reason; the swept rectangles of
     // the legs come first in `rects`, the standing ones at the end pose after them
     if terrain.is_valid() {
-        let flying = state.profile(si).special_rules.iter().any(|r| r == "Flying");
-        let legs = &mv.rects[..mv.rects.len() - mv.placed.len()];
-        let crosses = crate::mv::step::walls_and_ledges_of(terrain, flying, seams.rules_epoch).0.iter().any(|w| {
-            let [a, b] = [w[0], w[1]].map(|p| { let v = terrain.from_inch(p, 0.0); [f64::from(v[0]), f64::from(v[2])] });
-            legs.iter().any(|r| crosses_rect(r, a, b))
-        });
-        if crosses {
+        let legs = mv.rects.len() - mv.placed.len();
+        let on_foot: Vec<&Obb> = mv.rects[..legs].iter().zip(&mv.of).filter(|(_, &m)| !passage::flies(state, m)).map(|(r, _)| r).collect();
+        if walls_m(terrain, on_foot.is_empty(), seams.rules_epoch).iter().any(|&[a, b]| on_foot.iter().any(|r| crosses_rect(r, a, b))) {
             return refuse("a block's move may not cross a wall");
         }
     }
