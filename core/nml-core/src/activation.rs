@@ -144,7 +144,7 @@ pub enum ActStep {
     /// `owner` is the roster key of the unit whose side answers. `lines` and `landings` are only those before
     /// the choice point (cumulative, like `NeedRoll`). `wounds` = how many an allocation the core opened itself places, else 0.
     /// Answer with `Input::Choice { id, option }`; `auto` = no answer to a question the core opened itself: its own pick stands.
-    NeedChoice { id: String, options: Vec<String>, owner: String, wounds: i64, deadly: Vec<i64>, lines: Vec<LogLine>, landings: Vec<Landing> },
+    NeedChoice { id: String, options: Vec<String>, owner: String, wounds: i64, deadly: Vec<i64>, lines: Vec<LogLine>, landings: Vec<Landing>, parry: Option<crate::parry_choice::Question> },
     /// Input `index` breaks an order rule; `reason` is the sentence the player sees.
     Refused { index: usize, reason: String },
     /// The activation was cancelled before its first die; the state is untouched
@@ -1951,11 +1951,11 @@ fn step_recorded(statics: &[UnitStatic], state: &State, unit: &str, terrain: &Te
             strike_back.retain(|w| w.1 != *id);
             strike_back.push((i, id.clone(), answer));
         } else if id.starts_with(PUSH_TO) || id.starts_with(PUSH_REPLACE) || id.starts_with(POST_MELEE) || id.starts_with(SPOT_TARGET) || id.starts_with(TAG_TARGET) || id.starts_with(MIND_CONTROL)
-            || id.starts_with(VERSATILE_DEFENSE)
+            || id.starts_with(VERSATILE_DEFENSE) || (rule_on(seams.rules_epoch, crate::acts::PENDING_EPOCH_PARRY_PICK) && id.starts_with("parry_pick:"))
             || (rule_on(seams.rules_epoch, crate::acts::EPOCH_199_MARK_GRANTS) && id.starts_with("feat:"))
             || (recovering && *id == shaken::pivot_id(unit)) {
             free.retain(|w| w.1 != *id);
-            free.push((i, id.clone(), (!option.is_empty()).then(|| option.clone())));
+            free.push((i, id.clone(), (id.starts_with("parry_pick:") || !option.is_empty()).then(|| option.clone())));
         } else if id.starts_with(BLAST_SPLIT) {
             blast.retain(|w| w.1 != *id);
             blast.push((i, id.clone(), (!option.is_empty()).then(|| option.split(',').map(String::from).collect())));
@@ -2028,7 +2028,7 @@ fn step_recorded(statics: &[UnitStatic], state: &State, unit: &str, terrain: &Te
             return ActStep::Refused { index: i, reason: format!("the open choice is {want}, not {id}") };
         }
         if option.is_empty() {
-            return ActStep::NeedChoice { id: want, options, owner, wounds: 0, deadly: Vec::new(), lines: Vec::new(), landings: Vec::new() };
+            return ActStep::NeedChoice { id: want, options, owner, wounds: 0, deadly: Vec::new(), lines: Vec::new(), landings: Vec::new(), parry: None };
         }
         let model = if let Some(hero) = option.strip_prefix("hero:").filter(|_| listed).and_then(|k| state.roster.index.get(k)) {
             TakedownModel::Hero(*hero)
@@ -2235,7 +2235,7 @@ fn step_recorded(statics: &[UnitStatic], state: &State, unit: &str, terrain: &Te
     let free_choices = reached_free.take();
     enum Pending {
         Refuse(usize, String),
-        Ask { id: String, options: Vec<String>, owner: String, lines: Vec<LogLine>, landings: Vec<Landing> },
+        Ask { id: String, options: Vec<String>, owner: String, lines: Vec<LogLine>, landings: Vec<Landing>, parry: Option<crate::parry_choice::Question> },
     }
     let mut events: Vec<(usize, usize, Pending)> = Vec::new();
     for c in &int_choices {
@@ -2249,6 +2249,7 @@ fn step_recorded(statics: &[UnitStatic], state: &State, unit: &str, terrain: &Te
                 owner: owner.clone(),
                 lines: c.lines.clone(),
                 landings: c.landings.clone(),
+                parry: None,
             }));
         }
     }
@@ -2266,6 +2267,7 @@ fn step_recorded(statics: &[UnitStatic], state: &State, unit: &str, terrain: &Te
                 owner: owner.clone(),
                 lines: c.lines.clone(),
                 landings: c.landings.clone(),
+                parry: None,
             }));
         }
     }
@@ -2282,7 +2284,7 @@ fn step_recorded(statics: &[UnitStatic], state: &State, unit: &str, terrain: &Te
         } else {
             ["strike", "hold"]
         }.map(String::from).to_vec();
-        events.push((*at, c.order, Pending::Ask { id: c.id.clone(), options, owner: owner.clone(), lines: c.lines.clone(), landings: c.landings.clone() }));
+        events.push((*at, c.order, Pending::Ask { id: c.id.clone(), options, owner: owner.clone(), lines: c.lines.clone(), landings: c.landings.clone(), parry: None }));
     }
     // Step 29d: a free answer (`push_to:`) has no option list; a spot the core refuses is refused at its input with the reason.
     for c in &free_choices {
@@ -2291,7 +2293,7 @@ fn step_recorded(statics: &[UnitStatic], state: &State, unit: &str, terrain: &Te
         if let Some(why) = &c.bad {
             events.push((*at, c.order, Pending::Refuse(index, why.clone())));
         } else if c.answer.is_none() {
-            events.push((*at, c.order, Pending::Ask { id: c.id.clone(), options: c.hints.clone(), owner: owner.clone(), lines: c.lines.clone(), landings: c.landings.clone() }));
+            events.push((*at, c.order, Pending::Ask { id: c.id.clone(), options: c.hints.clone(), owner: owner.clone(), lines: c.lines.clone(), landings: c.landings.clone(), parry: c.parry.clone() }));
         }
     }
     for c in &blast_choices {
@@ -2301,7 +2303,7 @@ fn step_recorded(statics: &[UnitStatic], state: &State, unit: &str, terrain: &Te
             let got = c.answer.as_ref().map(|a| a.join(",")).unwrap_or_default();
             events.push((*at, c.order, Pending::Refuse(index, format!("{got} is not an option of {} (options: {})", c.id, options.join(" | ")))));
         } else if c.answer.is_none() {
-            events.push((*at, c.order, Pending::Ask { id: c.id.clone(), options: options.clone(), owner: owner.clone(), lines: c.lines.clone(), landings: c.landings.clone() }));
+            events.push((*at, c.order, Pending::Ask { id: c.id.clone(), options: options.clone(), owner: owner.clone(), lines: c.lines.clone(), landings: c.landings.clone(), parry: None }));
         }
     }
     events.sort_by_key(|(at, order, _)| (*at, *order));
@@ -2315,9 +2317,9 @@ fn step_recorded(statics: &[UnitStatic], state: &State, unit: &str, terrain: &Te
         }
         return match ev {
             Pending::Refuse(index, reason) => ActStep::Refused { index, reason },
-            Pending::Ask { id, options, owner, lines, landings } => {
+            Pending::Ask { id, options, owner, lines, landings, parry } => {
                 let (wounds, deadly) = wound_choices.iter().find(|c| c.id == id).map_or((0, Vec::new()), |c| (c.wounds, c.deadly.clone()));
-                ActStep::NeedChoice { id, options, owner, wounds, deadly, lines: [moved, lines].concat(), landings }
+                ActStep::NeedChoice { id, options, owner, wounds, deadly, lines: [moved, lines].concat(), landings, parry }
             }
         };
     }
@@ -2342,6 +2344,10 @@ fn step_recorded(statics: &[UnitStatic], state: &State, unit: &str, terrain: &Te
         if let Some(c) = free_choices.iter().find(|c| c.id.starts_with("feat:") && c.reached.is_none() && c.answer.is_some()) {
             let index = free.iter().find(|w| w.1 == c.id).map_or(0, |w| w.0);
             return ActStep::Refused { index, reason: format!("no Feat choice is open for {}", c.id) };
+        }
+        if let Some(c) = free_choices.iter().find(|c| c.id.starts_with("parry_pick:") && c.reached.is_none() && c.answer.is_some()) {
+            let index = free.iter().find(|w| w.1 == c.id).map_or(0, |w| w.0);
+            return ActStep::Refused { index, reason: format!("no Parry choice is open in this activation (got {})", c.id) };
         }
         if let Some(c) = wound_choices.iter().find(|c| c.reached.is_none() && c.answer.is_some()) {
             return ActStep::Refused { index: at_wound(&c.id), reason: format!("no wound allocation is open in this activation (got {})", c.id) };
@@ -2407,7 +2413,7 @@ fn start_alone(statics: &[UnitStatic], state: &State, unit: &str, terrain: &Terr
     if let [_, _, Input::Choice { id, option }] = t {
         if *id == die {
             return if option.is_empty() && crate::sim::reckless_die_asked(statics, state, si, seams) {
-                ActStep::NeedChoice { id: die, options: vec!["roll".into(), "skip".into()], owner: state.roster.keys[si].clone(), wounds: 0, deadly: Vec::new(), lines: Vec::new(), landings: Vec::new() }
+                ActStep::NeedChoice { id: die, options: vec!["roll".into(), "skip".into()], owner: state.roster.keys[si].clone(), wounds: 0, deadly: Vec::new(), lines: Vec::new(), landings: Vec::new(), parry: None }
             } else {
                 ActStep::Done { state: state.clone(), lines: Vec::new(), landings: Vec::new(), unported: Vec::new(), revived: Vec::new(), reanimation_skip: None, volley_fired: false, speed_move: None }
             };
@@ -2460,7 +2466,7 @@ fn start_alone(statics: &[UnitStatic], state: &State, unit: &str, terrain: &Terr
         Step::Done((next, shot, reanimation_skip), lines, landings) => match (answer, reached.take()) {
             (Some((i, _)), Some(FreeChoice { bad: Some(reason), .. })) => ActStep::Refused { index: i, reason },
             (Some((_, None)), Some(FreeChoice { reached: Some((_, owner)), hints, lines, landings, .. })) =>
-                ActStep::NeedChoice { id, options: hints, owner, wounds: 0, deadly: Vec::new(), lines, landings },
+                ActStep::NeedChoice { id, options: hints, owner, wounds: 0, deadly: Vec::new(), lines, landings, parry: None },
             (Some((i, Some(_))), Some(FreeChoice { reached: None, .. })) =>
                 ActStep::Refused { index: i, reason: format!("no Reanimation choice is open in this activation start (got {id})") },
             _ => ActStep::Done { state: next, lines, landings, unported: Vec::new(), revived: shot.revived, reanimation_skip, volley_fired: false, speed_move: None },

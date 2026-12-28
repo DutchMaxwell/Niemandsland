@@ -94,7 +94,7 @@ heavy-first automatic cancellation unchanged.
 - **THEN** the defender answers before any save roll for those hits
 
 #### Scenario: A Bloodthirsty Fighter follow-up
-- **WHEN** a Bloodthirsty Fighter's failed-save one creates extra hits and the follow-up rolls Parry with a partial cancellation
+- **WHEN** a Bloodthirsty Fighter's failed-save one creates extra hits, its hits form more than one group, and the follow-up rolls Parry with a partial cancellation
 - **THEN** the follow-up opens its own pick before its own save batch
 
 #### Scenario: Impact is not asked at epoch 245

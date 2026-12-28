@@ -87,7 +87,7 @@ fn equal_profiles_of_two_strikers_stay_apart() {
     let p = blade("Blade");
     let apart = Event::new(&[hit(&a, &p, false, 0.5), hit(&b, &p, false, 0.5)], 1);
     assert_eq!(apart.groups.len(), 2, "two strikers with equal profiles are still two rows");
-    assert!(apart.ask);
+    assert!(apart.ask, "two strikers with the same Blade, one hit each, one blocked are asked");
     let axe = blade("Axe");
     let sword = blade("Sword");
     let merged = Event::new(&[hit(&a, &axe, false, 0.5), hit(&a, &sword, false, 0.5)], 1);
