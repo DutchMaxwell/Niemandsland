@@ -4670,23 +4670,30 @@ static func rolled_inches(gu: GameUnit, ring := false) -> float:
 
 ## The core's move bands of `gu` ({advance, rush, charge} inches, from its session's capture) when `gu` has a session
 ## and is on the move path; else {}: every other unit keeps the table's bands.
-static func bands(main, gu: GameUnit) -> Dictionary:
+static func bands(main, gu: GameUnit, member: GameUnit = null) -> Dictionary:
 	if not replace_pick.is_empty() and replace_pick.has("band") and replacing(gu):
 		var b := float(replace_pick["band"])   # a way back after a melee can be a fraction, like 1.19 in
 		return {"advance": b, "rush": b, "charge": b}
 	if last_move_open(gu):
 		var own := int(_last_move(gu)["in"])
 		return {"advance": own, "rush": own, "charge": own}
-	if gu == null or not _sessions.has(gu.unit_id) or not on_move_path(main, gu):
+	# A joined unit's open activation is the squad's; where its parts move by their own rules, each asks under its own name.
+	var part := member if member != null else gu
+	var host := acting(part)
+	if part == null or not _sessions.has(host.unit_id) or not on_move_path(main, host):
 		return {}
 	var sc: SoloController = main.solo_controller
 	var core: Object = sc._core_node_ready() if sc != null else null
-	var a: Dictionary = core.move_allowance(int(_sessions[gu.unit_id]["handle"]), gu.unit_id) if core != null else {}
-	if a.is_empty():
-		return {}
-	var more := rolled_inches(gu)
+	var h := int(_sessions[host.unit_id]["handle"])
+	var a: Dictionary = core.move_allowance(h, part.unit_id) if core != null else {}
+	if not bool(a.get("by_member", false)):
+		if gu != host or a.is_empty():
+			return {}
+		part = host
+		a = core.move_allowance(h, part.unit_id)
+	var more := rolled_inches(host)
 	return {"advance": a["advance"] + more, "rush": a["rush"] + more,
-		"charge": maxf(a["charge"] + more, core.charge_most(int(_sessions[gu.unit_id]["handle"]), gu.unit_id, more))}
+		"charge": maxf(a["charge"] + more, core.charge_most(h, part.unit_id, more))}
 
 
 ## Ticket 12 (DRAG-BAND-DIFFICULT): does the core's drop check hold `gu`'s move to the 6" Difficult cap, for the walked

@@ -4225,8 +4225,8 @@ func hit_and_run_proposal(unit: GameUnit, distance_in: float) -> Dictionary:
 
 ## One-core P3 step 28: the core's move bands for an open activation of a move-path unit ({} = the table's bands).
 ## ObjectManager._human_bands asks this first.
-func core_bands(gu: GameUnit) -> Dictionary:
-	return CoreActivation.bands(self, gu)
+func core_bands(gu: GameUnit, member: GameUnit = null) -> Dictionary:
+	return CoreActivation.bands(self, gu, member)
 
 
 ## Ticket 12: the core's Difficult-cap answer for the drag in flight (`now`: ObjectManager.drag_paths; -1 = not on the

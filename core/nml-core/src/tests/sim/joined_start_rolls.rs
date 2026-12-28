@@ -188,15 +188,15 @@ fn a_recorded_roll_names_the_rule_of_its_bearer() {
 
 /// How far a player may draw a charge: as far as the member who goes furthest, and one epoch below as far as the one roll takes everybody.
 #[test]
-fn a_charge_is_drawn_as_far_as_its_furthest_member_goes() {
+fn a_charge_is_drawn_for_each_member_as_far_as_he_goes() {
     let board = super::lent_moves::open_ground();
-    let most = |st: &State, statics: &[UnitStatic], inches: StartInches, epoch: u32| crate::activation::charge_most(statics, st, 0, inches, seams(epoch), &board);
+    let most = |st: &State, statics: &[UnitStatic], u: usize, inches: StartInches, epoch: u32| crate::activation::charge_most(statics, st, u, inches, seams(epoch), &board);
     for own in [[2.0, 0.0], [0.0, 2.0], [1.0, 2.0], [2.0, 1.0]] {
         let (st, statics) = unit("gf", "wolf_brothers", &["Nimble"], &["Wolfborn"], 1, 30.0, NEW);
-        assert_eq!(most(&st, &statics, keyed(&st, own), NEW), 14.0, "{own:?}");
+        assert_eq!([0, 1].map(|u| most(&st, &statics, u, keyed(&st, own), NEW)), own.map(|inches| 12.0 + inches), "{own:?}");
     }
     let (st, statics) = unit("gf", "wolf_brothers", &["Nimble"], &[], 1, 30.0, NEW - 1);
-    assert_eq!((most(&st, &statics, 2.0.into(), NEW - 1), most(&st, &statics, 0.0.into(), NEW - 1)), (14.0, 12.0));
+    assert_eq!((most(&st, &statics, 0, 2.0.into(), NEW - 1), most(&st, &statics, 0, 0.0.into(), NEW - 1)), (14.0, 12.0));
 }
 
 /// Below the epoch the squad's roll is everybody's and the Hero's rule rolls nothing; a unit without a Hero, or with a fallen one, is the same on both sides.
