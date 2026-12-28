@@ -49,9 +49,9 @@ var table_turn_getter: Callable  # () -> Array
 var table_turn: Array = []
 ## The finished deployment roll-off (DeploymentRollOffFlow.result) travels the same way; {} = none, or the game has begun.
 var roll_off_getter: Callable  # () -> Dictionary
+var roll_off: Dictionary = {}
 var match_over_getter: Callable  # () -> String: the shown result of a finished battle, "" while it runs
 var match_over := ""             # what the loaded file carried
-var roll_off: Dictionary = {}
 var network_manager: Node  # Session role: a guest never loads a save into a shared game (see load_game)
 ## P4.0-7 (D5): the unit whose activation a load just rewound ("" = none); game state carries it for the one log line.
 var core_restart := ""
@@ -1252,10 +1252,10 @@ func _deserialize_game_state(state_data: Dictionary) -> void:
 		army_manager.table_system = gs
 		if terrain_overlay and terrain_overlay.has_method("refresh_blocker_look"):
 			terrain_overlay.refresh_blocker_look()
+	match_over = str(state_data.get("match_over", ""))
 	# S1-15: a load REPLACES the Solo mission state whole (before load_completed fires). Optional key, no
 	# SAVE_VERSION bump (the rule_state reasoning above): a save without it carried no mission, and "no
 	# mission" with the default scoring is how such a save has always played.
-	match_over = str(state_data.get("match_over", ""))
 	var sm: Variant = state_data.get("solo_mission", {})
 	var mission_id := SoloController.mission_state_from_dict(sm if sm is Dictionary else {})
 	if solo_mission_id_setter.is_valid():
