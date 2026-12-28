@@ -119,9 +119,9 @@ static func next_slot_path(dir_path: String) -> String:
 	return dir_path.path_join("%s%d.nml" % [SLOT_PREFIX, pick_slot(times)])
 
 
-## The held autosave runs once, as soon as the choice is made and no restore is building the table.
+## The held autosave runs once, as soon as nothing holds it any more.
 func _process(_delta: float) -> void:
-	if not _held.is_empty() and not bool(hold.call()):
+	if not _held.is_empty():
 		_try_autosave(_held)
 
 
