@@ -806,7 +806,8 @@ func test_charge_logs_the_walk_without_the_mouse_detour() -> void:
 	var tray := blocks[0]
 	var start := tray.global_position
 	await _drag(tray, tray.facing_dir() * (4.0 * INCH_M), false, [], -1.0, false, true)
-	_walked(tray, start, 4.0)
+	assert_float(tray.global_position.distance_to(start) / INCH_M).is_equal_approx(4.0, 0.07)
+	assert_float(_main.object_manager.spent_move_inches(tray)).is_equal_approx(8.0, 0.07)
 	_preview(tray, 1, 4.0)
 	assert_bool(_logged('moves 4"')).is_true()
 	assert_bool(_logged('moves 8"')).is_false()
