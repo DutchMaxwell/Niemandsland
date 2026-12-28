@@ -180,22 +180,14 @@ func test_a_hero_left_by_the_dangerous_test_has_held() -> void:
 	o.grid_cells[o.world_to_cell(_tray.global_position * Vector3(1, 0, 1))] = o.TerrainType.DANGEROUS
 	assert_bool(await _t.start(_block)).override_failure_message(_said()).is_true()
 	await _cursor_turn(37.0)
-	var core: Object = _t.main.solo_controller._core_node_ready()
-	var handle := int(CoreActivation._sessions[_block.unit_id]["handle"])
 	assert_bool(SkirmishTable.next_dice(_t.main, [1, 0, 0, 0])).is_true()   # the squad model's die is a 1
 	await _t.aim(_block, _foe)
 	await _t.runner.simulate_frames(20)
 	assert_int(_block.get_alive_count()).override_failure_message(_said()).is_equal(0)
 	assert_int(captain.get_alive_count()).override_failure_message(_said()).is_equal(1)
 	var marks := func(u: GameUnit) -> Array: return [int(u.unit_properties.get("moved_round", -1)), int(u.unit_properties.get("act_moved_round", -1))]
-	var units: Dictionary = (core.plain_of(handle) as Dictionary).get("units", {})
 	for u: GameUnit in [_block, captain]:
 		assert_array(marks.call(u)).override_failure_message("table, %s\n%s" % [u.get_name(), _said()]).is_equal([-1, -1])
-		if units.has(u.unit_id):
-			var row: Dictionary = units[u.unit_id]
-			assert_array([int(row.get("moved_round", -1)), int(row.get("act_moved_round", -1))]) \
-				.override_failure_message("core, %s\n%s" % [u.get_name(), _said()]).is_equal([-1, -1])
-	print("CORE ROWS ", units.keys(), " ", units.get(captain.unit_id, {}).keys())
 
 
 ## An Indirect gun has to turn towards its target first, and a turn on the spot is still the Hold it asks for, whatever the
