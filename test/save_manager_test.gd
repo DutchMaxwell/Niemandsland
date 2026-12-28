@@ -89,7 +89,7 @@ func test_deserialize_object_handles_opr_unit_type() -> void:
 
 	# Create a mock army manager
 	var army_manager = OPRArmyManager.new()
-	army_manager.object_manager = Node3D.new()
+	army_manager.object_manager = ObjectManager.new()
 	add_child(army_manager.object_manager)
 	add_child(army_manager)
 	save_manager.army_manager = army_manager
@@ -130,7 +130,7 @@ func test_deserialize_opr_unit_restores_position() -> void:
 	add_child(save_manager)
 
 	var army_manager = OPRArmyManager.new()
-	army_manager.object_manager = Node3D.new()
+	army_manager.object_manager = ObjectManager.new()
 	add_child(army_manager.object_manager)
 	add_child(army_manager)
 	save_manager.army_manager = army_manager
@@ -181,7 +181,7 @@ func test_deserialize_opr_unit_links_game_unit() -> void:
 	add_child(save_manager)
 
 	var army_manager = OPRArmyManager.new()
-	army_manager.object_manager = Node3D.new()
+	army_manager.object_manager = ObjectManager.new()
 	add_child(army_manager.object_manager)
 	add_child(army_manager)
 	save_manager.army_manager = army_manager

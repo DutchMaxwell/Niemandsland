@@ -29,6 +29,26 @@ pub(crate) fn members(state: &State, u: usize, rules_epoch: u32) -> Vec<usize> {
     std::iter::once(host).chain(state.attached[host].iter().copied()).filter(|&m| state.alive[m] > 0).collect()
 }
 
+/// Does unit `u` have one of `rules` for a way it goes together? Where the members move by their own rules every living one needs it (GF /
+/// AoF Core Rules v3.6.1 p. 2, Hero), else the acting member answers for all.
+pub(crate) fn all_have(state: &State, u: usize, rules: &[&str], rules_epoch: u32) -> bool {
+    members(state, u, rules_epoch).into_iter().all(|m| crate::sim::acting_rules(state, m, rules_epoch).iter().any(|r| rules.contains(&r.as_str())))
+}
+
+/// Does Difficult Terrain hold no member of unit `u`?
+pub(crate) fn all_ignore_difficult(state: &State, u: usize, rules_epoch: u32) -> bool {
+    members(state, u, rules_epoch).into_iter().all(|m| crate::sim::ignores_difficult(state, m, rules_epoch))
+}
+
+/// The straight ways of unit `u` that Difficult Terrain could hold when it moves as `from` to `to`: the unit's own, none where nobody is
+/// held, and where it holds only some of the members, one from the place of each of those.
+pub(crate) fn held_ways(state: &State, u: usize, from: crate::geom::V3, to: crate::geom::V3, rules_epoch: u32) -> Vec<[crate::geom::V3; 2]> {
+    let who = members(state, u, rules_epoch);
+    let held: Vec<usize> = who.iter().copied().filter(|&m| !crate::sim::ignores_difficult(state, m, rules_epoch)).collect();
+    if held.len() == who.len() { return vec![[from, to]]; }
+    held.into_iter().map(|m| { let c = crate::geom::centre(&state.positions[m]); [c, crate::geom::add(c, crate::geom::sub(to, from))] }).collect()
+}
+
 /// The distance of `u`'s charge from `own`, the inches per member a caller hands over: exactly the living `members`, each once; a unit with
 /// one distance may name itself. The error says who is missing or named twice, or who has fallen, is a stranger or has no distance of his own.
 pub fn charge_of_members(state: &State, u: usize, rules_epoch: u32, own: Vec<(usize, f64)>) -> Result<ChargeBand, String> {
@@ -75,6 +95,14 @@ pub(crate) fn each_once(ways: &[(usize, BandParts)], inches: impl Fn(&BandParts)
 /// How far a charge of `u`'s unit may go: what `inches` says of each member who moves by his own rules, or of `u` alone.
 pub(crate) fn charge_band(state: &State, u: usize, rules_epoch: u32, inches: impl Fn(usize) -> f64) -> ChargeBand {
     ChargeBand::of_members(members(state, u, rules_epoch).into_iter().map(|m| (m, inches(m))).collect())
+}
+
+/// The member each model of a checked drop belongs to, the squad's models first, then each Hero's. Empty where the acting member answers
+/// for all of them, or the drop leaves the Heroes out.
+pub(crate) fn owners(state: &State, si: usize, models: usize, rules_epoch: u32) -> Vec<usize> {
+    if !by_member(state, si, rules_epoch) { return Vec::new(); }
+    let who: Vec<usize> = std::iter::once(si).chain(state.attached[si].iter().copied()).flat_map(|u| vec![u; state.positions[u].len()]).collect();
+    if who.len() == models { who } else { Vec::new() }
 }
 
 /// Each member of `si`'s unit on a checked drop of `models` models: its index, its furthest model and that model's inches. The squad's

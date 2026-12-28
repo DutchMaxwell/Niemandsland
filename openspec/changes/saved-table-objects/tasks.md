@@ -5,8 +5,8 @@
 
 ## 2. Locks and terrain
 
-- [ ] Send explicit lock changes and restore selectable locks and dimming.
-- [ ] Verify unlocking, temporary restrictions, old saves, woods and hazards across peers and reloads.
+- [x] Send explicit lock changes and restore selectable locks and dimming.
+- [x] Verify unlocking, temporary restrictions, old saves, woods and hazards across peers and reloads.
 
 ## 3. Table lifetime
 

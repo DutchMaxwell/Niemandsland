@@ -32,7 +32,8 @@ pub(crate) mod versatile_defense;
 mod feat;
 pub(crate) mod protection;
 pub use feat::Feat;
-use crate::acts::{rule_on, EPOCH_73_V36};
+use crate::acts::{rule_on, EPOCH_73_V36, PENDING_EPOCH_PARRY_PICK};
+use crate::parry_choice::{question_id, Event, Hit, Phase};
 use crate::combat::{
     cond_ap_why, cond_met, conditional_ap_bonus, conditional_ap_bonus_vs, covered_defense, deadly_multiplier, fortified_ap, guarded_defense, hit_ev, CondApTarget,
     melee_hit_modifier, fold_hit, reliable_quality, save_target,
@@ -84,6 +85,10 @@ pub struct Tray {
     /// The volley_shots record: each weapon the volley's own selection seam (`sim::volley_member_shots`) kept, in
     /// roll order. Filled only on a supplied tray (the step path), so the seeded path allocates nothing.
     shots: Vec<VolleyShot>,
+    /// The current melee pair's Parry question context: attacker key, defender key, owner key, defender is human.
+    parry_ctx: Option<(String, String, String, bool)>,
+    /// Parry event ordinals already seen this activation, per attacker:defender and phase.
+    parry_ordinals: Vec<(String, crate::parry_choice::Phase, usize)>,
 }
 
 /// One weapon a volley fires, as the resolver selected it (`sim::volley_member_shots`): the read-only
@@ -138,13 +143,13 @@ impl Tray {
     /// engine and what `GodotRng::new` mirrors; a negative seed must land on
     /// the same stream on both sides.
     pub fn seeded(seed: i64) -> Tray {
-        Tray { rng: GodotRng::new(seed), feed: None, zero_draws: false, indirect_held: None, lines: Vec::new(), landings: Vec::new(), outcome_at: None, aimed: None, consolidate: Vec::new(), push: None, shots: Vec::new() }
+        Tray { rng: GodotRng::new(seed), feed: None, zero_draws: false, indirect_held: None, lines: Vec::new(), landings: Vec::new(), outcome_at: None, aimed: None, consolidate: Vec::new(), push: None, shots: Vec::new(), parry_ctx: None, parry_ordinals: Vec::new() }
     }
 
     /// A tray that continues a generator already in flight — how a replay
     /// reaches a recorded position in the stream.
     pub fn from_rng(rng: GodotRng) -> Tray {
-        Tray { rng, feed: None, zero_draws: false, indirect_held: None, lines: Vec::new(), landings: Vec::new(), outcome_at: None, aimed: None, consolidate: Vec::new(), push: None, shots: Vec::new() }
+        Tray { rng, feed: None, zero_draws: false, indirect_held: None, lines: Vec::new(), landings: Vec::new(), outcome_at: None, aimed: None, consolidate: Vec::new(), push: None, shots: Vec::new(), parry_ctx: None, parry_ordinals: Vec::new() }
     }
 
     /// Re-seeds in place, as a second `seed_tray_rng` call would.
@@ -187,8 +192,8 @@ impl Tray {
     /// marks the tray starved. A 6 always passes a Morale test, so Mind Control
     /// and Fatigue Debuff move nothing. A wrong group still sets `mismatch`.
     pub fn supplied_with(groups: Vec<Vec<u8>>, check: bool) -> Tray {
-        let feed = Feed { groups, next: 0, starved_at: None, mismatch: None, placed: None, placed_trails: None, placed_pose: None, placed_free: false, teleport_space: None, kinds: Vec::new(), owners: Vec::new(), split_takedown: Vec::new(), wound_choices: Vec::new(), interference_choices: Vec::new(), strike_back_choices: Vec::new(), blast_choices: Vec::new(), free_choices: Vec::new(), protection_tests: crate::dice::protection::ProtectionTests::default(), blast_at: None, blast_left: Vec::new(), alloc_landed: Vec::new(), choice_seq: 0, casts: Vec::new(), cast_payments: Vec::new(), cast_refused: None, paid: (false, false, false), paid_pre_melee: [0, 0], no_step: false, no_defender_step: false, casts_only: false, check, starved_selection: false };
-        Tray { rng: GodotRng::new(0), feed: Some(feed), zero_draws: false, indirect_held: None, lines: Vec::new(), landings: Vec::new(), outcome_at: None, aimed: None, consolidate: Vec::new(), push: None, shots: Vec::new() }
+        let feed = Feed { groups, next: 0, starved_at: None, mismatch: None, placed: None, placed_trails: None, placed_pose: None, walked_way: false, placed_free: false, teleport_space: None, kinds: Vec::new(), owners: Vec::new(), split_takedown: Vec::new(), wound_choices: Vec::new(), interference_choices: Vec::new(), strike_back_choices: Vec::new(), blast_choices: Vec::new(), free_choices: Vec::new(), protection_tests: crate::dice::protection::ProtectionTests::default(), blast_at: None, blast_left: Vec::new(), alloc_landed: Vec::new(), choice_seq: 0, casts: Vec::new(), cast_payments: Vec::new(), cast_refused: None, paid: (false, false, false), paid_pre_melee: [0, 0], no_step: false, no_defender_step: false, casts_only: false, check, starved_selection: false };
+        Tray { rng: GodotRng::new(0), feed: Some(feed), zero_draws: false, indirect_held: None, lines: Vec::new(), landings: Vec::new(), outcome_at: None, aimed: None, consolidate: Vec::new(), push: None, shots: Vec::new(), parry_ctx: None, parry_ordinals: Vec::new() }
     }
 
     /// The supplied feed, if this tray has one.
@@ -313,6 +318,14 @@ impl Tray {
 
     pub fn placed_pose(&self) -> Option<crate::activation::BlockPose> {
         self.feed.as_ref().and_then(|f| f.placed_pose)
+    }
+
+    pub(crate) fn keep_way(&mut self) {
+        if let Some(feed) = self.feed.as_mut() { feed.walked_way = true; }
+    }
+
+    pub(crate) fn keeps_way(&self) -> bool {
+        self.feed.as_ref().is_some_and(|f| f.walked_way)
     }
 
     pub fn placed_trails(&self) -> Option<&[Vec<[f64; 2]>]> {
@@ -504,7 +517,7 @@ impl Tray {
 
     pub(crate) fn offer_free_for(&mut self, id: String, answer: Option<String>, defense_unit: Option<usize>) {
         if let Some(feed) = self.feed.as_mut() {
-            feed.free_choices.push(FreeChoice { id, defense_unit, hints: Vec::new(), answer, reached: None, bad: None, lines: Vec::new(), landings: Vec::new(), order: 0 });
+            feed.free_choices.push(FreeChoice { id, defense_unit, parry: None, hints: Vec::new(), answer, reached: None, bad: None, lines: Vec::new(), landings: Vec::new(), order: 0 });
         }
     }
 
@@ -537,6 +550,32 @@ impl Tray {
     pub fn refuse_free(&mut self, id: &str, why: String) {
         if let Some(c) = self.feed.as_mut().and_then(|f| f.free_choices.iter_mut().find(|c| c.id == id)) {
             c.bad = Some(why);
+        }
+    }
+
+    /// The melee pair whose Parry event is about to resolve: attacker and defender keys, owner key, defender is human.
+    pub fn set_parry_context(&mut self, attacker: &str, defender: &str, owner: &str, human: bool) {
+        self.parry_ctx = Some((attacker.to_string(), defender.to_string(), owner.to_string(), human));
+    }
+
+    /// A Parry event reaches its choice `id`: the human defender is offered one when the event needs a choice.
+    pub fn parry_pick(&mut self, id: &str, owner: &str, event: &Event, faces: &[u8], human: bool) -> Option<Vec<i64>> {
+        if !event.ask || !human { return None; }
+        if self.feed.as_ref()?.free_choices.iter().all(|c| c.id != id) {
+            self.offer_free(id.to_string(), None);
+        }
+        let answer = self.feed.as_ref()?.free_choices.iter().find(|c| c.id == id)?.answer.clone();
+        self.reach_free(id, owner);
+        if let Some(c) = self.feed.as_mut().and_then(|f| f.free_choices.iter_mut().find(|c| c.id == id)) {
+            c.parry = Some(event.question(faces));
+        }
+        let answer = answer?;
+        match event.validate(&answer) {
+            Ok(counts) => Some(counts),
+            Err(why) => {
+                if let Some(c) = self.feed.as_mut().and_then(|f| f.free_choices.iter_mut().find(|c| c.id == id)) { c.bad = Some(why); }
+                None
+            }
         }
     }
 
@@ -797,6 +836,9 @@ pub struct Feed {
     placed_trails: Option<Vec<Vec<[f64; 2]>>>,
     /// AoF: Regiments: the placed block's end pose.
     placed_pose: Option<crate::activation::BlockPose>,
+    /// The placement is a way walked under a rolled move (`activation::rolled_hold`): it is applied, and it is a move, also
+    /// when the action is a Hold or the way ends at its start.
+    pub(crate) walked_way: bool,
     placed_free: bool,
     /// One-core P3: (draw, the table's kind) from `Tray::name_next`.
     kinds: Vec<(usize, &'static str)>,
@@ -880,6 +922,7 @@ pub struct InterferenceChoice {
 #[derive(Debug, Clone)]
 pub struct FreeChoice {
     pub(crate) defense_unit: Option<usize>,
+    pub(crate) parry: Option<crate::parry_choice::Question>,
     pub id: String,
     pub hints: Vec<String>,
     pub answer: Option<String>,
@@ -3930,25 +3973,63 @@ fn fresh_save_ones(out: &ShootResult, idx: usize) -> i64 {
 /// MEL-07c-fix — the dice come from the host-plus-joined-heroes sum
 /// (`sim::parry_dice_total`, the Impact event's own source); the hand-built dice
 /// fixtures keep the old per-host read.
-fn parry_event(def: &Ctx, def_owner: &str, hits: i64, gated: bool, tray: &mut Tray, out: &mut ShootResult) -> i64 {
+fn parry_event(def: &Ctx, def_owner: &str, hits: i64, gated: bool, tray: &mut Tray, out: &mut ShootResult) -> (i64, Vec<u8>) {
     let dice = def.parry_dice_total.unwrap_or(def.parry_dice * def.models);
     let n = if gated { dice.min(hits) } else { 0 };
-    if n <= 0 { return 0; }
+    if n <= 0 { return (0, Vec::new()); }
     tray.owner_next(def.unit);
     let faces = tray.roll(n as usize);
     let k = faces.iter().filter(|&&f| f >= 6).count() as i64;
-    out.rolls.push(Roll { kind: "parry", count: n, target: 6, faces, owner: def_owner.into() });
+    out.rolls.push(Roll { kind: "parry", count: n, target: 6, faces: faces.clone(), owner: def_owner.into() });
     out.log.push(format!("Parry: {def_owner} rolls {n} dice and cancels {k} strike hits"));
     say_rule(tray, "parry", def.side, || format!("Parry: {def_owner} rolls {n} dice and cancels {k} strike hits"));
-    k
+    (k, faces)
 }
 
 /// Rules 3.6 (`EPOCH_73_V36`) — one Parry event per strike: roll min(X * carrier models,
 /// hits) dice; each 6+ cancels the highest-worth hit (its own AP plus the on-6 bonus).
 pub(crate) fn parry_strike(pending: &mut [Pending<'_>], def: &Ctx, def_owner: &str, gated: bool, tray: &mut Tray, out: &mut ShootResult) {
     let taken: i64 = pending.iter().map(|x| x.3).sum();
-    let k = parry_event(def, def_owner, taken, gated, tray, out);
+    let (k, parry_faces) = parry_event(def, def_owner, taken, gated, tray, out);
+    let mut parry_id = String::new();
+    if rule_on(def.rules_epoch, PENDING_EPOCH_PARRY_PICK) && !parry_faces.is_empty() {
+        let (attacker, defender, _owner, _human) = tray.parry_ctx.clone().unwrap_or_else(||
+            (pending.first().map_or("", |t| t.0.owner).to_string(), def_owner.to_string(), def_owner.to_string(), false));
+        let pair = format!("{attacker}:{defender}");
+        let ordinal = tray.parry_ordinals.iter().filter(|(p, ph, _)| *p == pair && *ph == Phase::Strike).map(|x| x.2).max().unwrap_or(0) + 1;
+        tray.parry_ordinals.push((pair, Phase::Strike, ordinal));
+        parry_id = question_id(&attacker, &defender, Phase::Strike, ordinal);
+    }
     if k <= 0 { return; }
+    if rule_on(def.rules_epoch, PENDING_EPOCH_PARRY_PICK) {
+        let mut hits = Vec::new();
+        let mut at = Vec::new();
+        for (i, t) in pending.iter().enumerate() {
+            let (sh, p, faces, h, _, _, mute, _) = t;
+            let sixes_hit = if *mute { 0 } else { sixes(faces).min(*h) };
+            for j in 0..*h {
+                let six = j < sixes_hit;
+                hits.push(Hit { striker: sh.att, profile: p, six, value: hit_ev(p, six, def) });
+                at.push((i, six));
+            }
+        }
+        let event = Event::new(&hits, k);
+        let owner = tray.parry_ctx.as_ref().map_or_else(|| def_owner.to_string(), |x| x.2.clone());
+        let human = tray.parry_ctx.as_ref().is_some_and(|x| x.3);
+        let chosen = event.ask.then(|| tray.parry_pick(&parry_id, &owner, &event, &parry_faces, human)).flatten();
+        let counts = chosen.as_ref().unwrap_or(&event.recommendation);
+        if let Some(c) = chosen.as_ref().filter(|c| *c != &event.recommendation) {
+            let line = event.cancel_line(def_owner, c);
+            out.log.push(line.clone());
+            say_rule(tray, "parry", def.side, || line);
+        }
+        for ((i, six), cut) in at.into_iter().zip(event.mask(counts)) {
+            if !cut { continue; }
+            pending[i].3 -= 1;
+            if let Some(pos) = if six { pending[i].2.iter().position(|&f| f == 6) } else { None } { pending[i].2.remove(pos); }
+        }
+        return;
+    }
     let mut cand: Vec<(f64, usize, bool)> = Vec::new();
     for (i, t) in pending.iter().enumerate() {
         let (_sh, p, faces, hits, _, _, mute, _) = t;
@@ -4693,7 +4774,7 @@ pub fn resolve_melee_leg_wipe(
                         .then_some((sh.att.side, sh.att.rules_epoch));
                     bt_hits += surge_attack_say(p, bt_trig, count_target, sh.owner, tray, &mut out.rolls, bt_side);
                     // MEL-07d — the follow-up is its own strike: one more Parry event, same dice count.
-                    bt_hits -= parry_event(def, def_owner, bt_hits, hits_first, tray, &mut out);
+                    bt_hits -= parry_event(def, def_owner, bt_hits, hits_first, tray, &mut out).0;
                     if bt_hits > 0 {
                         // The table resolves the extras pooled with the same
                         // effective AP (main.gd:6180-6182) — one batch, no

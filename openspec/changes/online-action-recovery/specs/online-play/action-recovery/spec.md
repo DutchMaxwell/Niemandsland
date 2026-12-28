@@ -158,6 +158,24 @@ Until then nobody SHALL begin another activation, and the host's screen SHALL sa
 - **WHEN** the guest's connection is lost, ten seconds later the host's as well, and the host is back 28 seconds after the first loss while another guest has kept the room open
 - **THEN** the host settles the activation before anybody can play on, and no new time begins
 
+### Requirement: The host's own loss takes no time from a guest
+When the host's own connection breaks, a guest who is there SHALL lose no time: theirs SHALL begin when the host is
+back, and it SHALL be forgotten when their table stands. A wait for a table that this guest was still building SHALL end
+with the host's connection; the table sent on the host's return SHALL have its own. A guest whom the relay does not name
+when the host is back SHALL count as lost from then on.
+
+#### Scenario: The host's connection alone
+- **WHEN** the host's connection breaks during a guest's attack, that guest has been there all the time, and the host is back after 40 seconds
+- **THEN** the guest makes what is left of the attack when their table stands, and a later loss of their own connection has the whole 25 seconds
+
+#### Scenario: A guest who leaves while the host is away
+- **WHEN** the acting guest leaves while the host is away, and the host comes back into the room that another guest has kept
+- **THEN** the guest counts as lost from the host's return, and 25 seconds later the host settles the activation, also when the room had to be opened again, and also when the host's connection breaks once more in that time
+
+#### Scenario: The host's connection breaks while a guest's table is built
+- **WHEN** a guest has built its table for 55 seconds, the host's connection breaks, and the host is back 10 seconds later
+- **THEN** the activation is still open, and the table that is sent now has a minute of its own
+
 ### Requirement: Who is connected in time is back in time
 A guest whose connection stands again within the 25 seconds is back. The host SHALL wait for the report that their
 table stands, 60 seconds from the return of the connection at the most; a table that has not reported by then counts
@@ -437,6 +455,34 @@ that activation still owes SHALL be asked anew by the host's table.
 #### Scenario: The attacker is gone
 - **WHEN** a guest's attack asks the host to place wounds and the guest's connection is lost before the host has answered
 - **THEN** the host's card closes, the host sees whom the table waits for, and the card opens again when the attack is settled
+
+### Requirement: After an End all tables hold the same result
+After an activation the table that ran it SHALL tell the others what it left behind: activated and Shaken, wounds and
+places, a block's facing and width, and which Hero of either army is with which unit. A table that holds something else
+SHALL be put right once, to what the first one holds, with a line in the battle log. A Hero it does not know SHALL NOT
+be made up. A correction it has not asked for, or that comes after the second check or a round later, SHALL change
+nothing.
+
+#### Scenario: A Hero is with the unit on one screen only
+- **WHEN** a unit ends its activation, and its Hero is with it at one table and on their own, or with another unit, at the other
+- **THEN** the Hero is where the table that ran the activation has them, on both screens, and the battle log says once that the tables disagreed
+- **AND** the Hero moves with the block they are with, and no longer with the one they were with
+
+#### Scenario: Two Heroes have changed places on one screen
+- **WHEN** two Heroes are each with the other's unit at one table, and a third unit ends its activation at the other
+- **THEN** both Heroes are with their own units again on both screens
+
+#### Scenario: A third table agrees
+- **WHEN** one of three tables holds something else after an End, and the third table has moved a unit since
+- **THEN** only the table that differs is put right, and the unit at the third one stays where it is
+
+#### Scenario: Two tables differ
+- **WHEN** two of three tables hold something else after the same End
+- **THEN** each is put right, and the battle log of every table says once that the tables disagreed
+
+#### Scenario: A unit is deleted before the last check of a round arrives
+- **WHEN** a round has ended, a player deletes the unit a Hero was with, and then the check of the last activation comes
+- **THEN** it is compared with what the round left behind, and no difference is reported
 
 ### Requirement: A lost connection leaves no half placement
 When a player's connection is lost during a drag, the host SHALL drop the preview: the models stand where the host

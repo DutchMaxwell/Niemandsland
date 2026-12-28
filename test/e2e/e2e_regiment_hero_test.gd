@@ -128,14 +128,14 @@ func _drag_and_turn(
 	)
 	assert_vector(other.global_position).is_equal_approx(tray.to_global(offset), Vector3.ONE * 1e-5)
 	var before := tray.rotation.y
+	manager.begin_rotation_capture()
 	if quarter_turn:
-		manager.begin_rotation_capture()
 		manager.rotate_selected_group(90.0)
-		manager.commit_rotation_capture()
 	else:
 		var target := tray.global_position + tray.global_basis.x * 0.12
 		Boot.motion_canvas(viewport, camera.unproject_position(target))
 		manager.step_regiment_cursor_rotation(0.016)
+	manager.commit_rotation_capture()
 	assert_float(absf(tray.rotation.y - before)).is_greater(0.01)
 	assert_vector(pick.global_position).is_equal_approx(
 		tray.to_global(picked_offset), Vector3.ONE * 1e-5

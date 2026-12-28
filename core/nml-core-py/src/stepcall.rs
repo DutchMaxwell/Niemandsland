@@ -167,7 +167,7 @@ fn input_of(v: &Value) -> Option<Input> {
             let surprise = o.get("surprise").and_then(Value::as_bool).unwrap_or(on("start"));
             let pre = |i: usize| o.get("pre_melee").and_then(|v| v.get(i)).and_then(Value::as_i64).unwrap_or(0);
             Input::Paid { start: on("start"), dangerous: on("dangerous"), beats: on("beats"), surprise, pre_melee: [pre(0), pre(1)],
-                wounds_start: o.get("wounds_start").and_then(Value::as_i64), bounding_in: o.get("bounding_in").and_then(Value::as_f64).unwrap_or(0.0) }
+                wounds_start: o.get("wounds_start").and_then(Value::as_i64), bounding_in: o.get("bounding_in").and_then(Value::as_f64).unwrap_or(0.0).into() }
         }
         _ => return None,
     })
@@ -185,7 +185,11 @@ fn lines_of(lines: &[LogLine]) -> Value {
 fn landings_of(state: &State, landings: &[Landing]) -> Value {
     Value::Array(landings.iter().map(|l| {
         let models = Value::Array(l.models.iter().map(|m| json!({"at": [m.at[0] as f32 as f64, m.at[1] as f32 as f64, m.at[2] as f32 as f64], "slot": m.slot as i64, "wounds_left": m.wounds_left, "dead": m.dead})).collect());
-        json!({"unit": state.roster.keys[l.unit], "models": models, "loss_line": l.loss_line, "moved_to": l.moved_to})
+        let mut landing = json!({"unit": state.roster.keys[l.unit], "models": models, "loss_line": l.loss_line, "moved_to": l.moved_to});
+        if let Some(p) = l.pose {
+            landing["pose"] = json!({"unit": state.roster.keys[l.unit], "facing": p.facing_rad, "anchor": p.anchor});
+        }
+        landing
     }).collect())
 }
 
@@ -216,10 +220,21 @@ pub fn run(statics: &[UnitStatic], state: &State, unit: &str, terrain: &Terrain,
         }),
         ActStep::Open => json!({"step": "open"}),
         // P4.0-5 / CC-9a: the same answer shape as the Godot seam's `need_choice`, with lines and landings before the choice.
-        ActStep::NeedChoice { id, options, owner, wounds, deadly, lines, landings } => json!({
-            "step": "need_choice", "id": id, "options": options, "owner": owner, "wounds": wounds, "deadly": deadly,
-            "lines": lines_of(&lines), "landings": landings_of(state, &landings),
-        }),
+        ActStep::NeedChoice { id, options, owner, wounds, deadly, lines, landings, parry } => {
+            let mut out = json!({
+                "step": "need_choice", "id": id, "options": options, "owner": owner, "wounds": wounds, "deadly": deadly,
+                "lines": lines_of(&lines), "landings": landings_of(state, &landings),
+            });
+            if let Some(q) = parry {
+                out["groups"] = json!(q.groups.iter().map(|g| json!({
+                    "sources": &g.sources, "ap": g.ap, "deadly": g.deadly, "on6": g.on6, "count": g.count
+                })).collect::<Vec<_>>());
+                out["blocked"] = json!(q.blocked);
+                out["recommendation"] = json!(q.recommendation);
+                out["faces"] = json!(q.faces);
+            }
+            out
+        }
         ActStep::Refused { index, reason } => refused(index, &reason),
         ActStep::Cancelled { lines } => json!({"step": "cancelled", "lines": lines_of(&lines)}),
         ActStep::Done { state: s, lines, landings, revived: ids, .. } => {
@@ -361,22 +376,35 @@ mod tests {
         }
     }
 
-    /// CC-9a/9c: `stepcall::run` serializes `lines` and `landings` onto `need_choice` answers (matching `actcall::run`),
-    /// both empty (Takedown) and populated (cast interference lines before the choice).
-    #[test]
-    fn need_choice_carries_lines_and_landings_arrays() {
+    fn two_units() -> State {
         let header = nmlcore::read_act_header(
             r#"{"kind":"header","knobs":{},"profiles":{"a":{"unit_id":"a","name":"Mystic","quality":4,"defense":4,"tough":1,"wounds_max":[1],"model_count":1,"caster_value":2,"base_radius":0.016,"game_system":"gf","faction_folder":"robot_legions","special_rules":[],"item_grants":[],"attached_hero_rules":[],"move_bands":{"advance":6.0,"rush":12.0},"weapons":[]},"b":{"unit_id":"b","name":"Foe","quality":4,"defense":4,"tough":1,"wounds_max":[3,3],"model_count":2,"caster_value":0,"base_radius":0.016,"game_system":"gf","faction_folder":"robot_legions","special_rules":[],"item_grants":[],"attached_hero_rules":[],"move_bands":{"advance":6.0,"rush":12.0},"weapons":[]}}}"#,
         )
         .expect("header");
         let mut cache = nmlcore::state::ProfileCache::new(header.profiles);
         let mut roster = None;
-        let st = nmlcore::io::state_from_json(
+        nmlcore::io::state_from_json(
             r#"{"round":1,"rounds_total":4,"scoring":"end","units":{"a":{"player":1,"alive":1,"wounds":[1],"radii":[0.016],"positions":[[0.0,0.0,0.0]],"in_cover":false,"shaken":false,"fatigued":false,"activated":false,"casts":4,"morale_bonus":0,"aircraft":false,"dormant":false,"ambush_arrived_round":-1,"earliest_arrival_round":-1,"wound_frac":1.0,"mods":{},"mods_base":{},"bands":{"advance":6.0,"rush":12.0}},"b":{"player":2,"alive":2,"wounds":[3,3],"radii":[0.016,0.016],"positions":[[0.2,0.0,0.0],[0.25,0.0,0.0]],"in_cover":false,"shaken":false,"fatigued":false,"activated":false,"casts":2,"morale_bonus":0,"aircraft":false,"dormant":false,"ambush_arrived_round":-1,"earliest_arrival_round":-1,"wound_frac":1.0,"mods":{},"mods_base":{},"bands":{"advance":6.0,"rush":12.0}}}}"#,
             &mut cache,
             &mut roster,
         )
-        .expect("state");
+        .expect("state")
+    }
+
+    #[test]
+    fn only_a_block_landing_includes_its_pose() {
+        let st = two_units();
+        let mut land = Landing { unit: 0, models: vec![], loss_line: false, moved_to: st.positions[0].clone(), pose: None };
+        assert!(landings_of(&st, std::slice::from_ref(&land))[0].get("pose").is_none());
+        land.pose = Some(nmlcore::state::RegimentPose { facing_rad: 1.25, anchor: [0.2, 0.0, 0.1], frontage: 1, start_models: 1 });
+        assert_eq!(landings_of(&st, &[land])[0]["pose"], json!({"unit": "a", "facing": 1.25, "anchor": [0.2, 0.0, 0.1]}));
+    }
+
+    /// CC-9a/9c: `stepcall::run` serializes `lines` and `landings` onto `need_choice` answers (matching `actcall::run`),
+    /// both empty (Takedown) and populated (cast interference lines before the choice).
+    #[test]
+    fn need_choice_carries_lines_and_landings_arrays() {
+        let st = two_units();
         let mut caster = UnitStatic { name: "Mystic".into(), is_caster: true, ..Default::default() };
         caster.spells.push(nmlcore::rules::Spell { name: "Bolt".into(), effect_kind: "damage".into(), threshold: 1, target_count: 1, ..Default::default() });
         let statics = vec![caster, UnitStatic { name: "Foe".into(), ..Default::default() }];

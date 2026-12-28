@@ -633,8 +633,13 @@ impl NmlCore {
             Ok(t) => t,
             Err(at) => return actcall::not_ok(&format!("input {at} is not understood")),
         };
-        let why = nml_core::activation::rush_shot_refusal_at(&slot.statics, state, si, declared, &t, seams.rules_epoch);
-        vdict! { "ok" => true, "reason" => why.as_deref().unwrap_or("") }
+        let flat = nml_core::terrain::Terrain::default();
+        let board = self.header.as_ref().map(|hd| &hd.terrain).filter(|t| t.is_valid()).unwrap_or(&flat);
+        let stepped = nml_core::activation::stepped_on_hold(state, si, declared, &t, seams, board);
+        let why = nml_core::activation::rush_shot_refusal_at(&slot.statics, state, si, declared, &t, seams, board);
+        let mut out = vdict! { "ok" => true, "reason" => why.as_deref().unwrap_or("") };
+        if stepped { out.set("stepped", true); }
+        out
     }
 
     #[func]
@@ -1908,6 +1913,20 @@ impl NmlCore {
         }).collect()
     }
 
+    /// The default bearer slot of a Caster Group unit (`nml_core::sim::caster_group_default`): the living carrier with
+    /// the most legal spell-and-target pairs, ties by roster order; -1 when not eligible or no living model.
+    #[func]
+    fn caster_group_default(&mut self, h: i64, unit: GString) -> i64 {
+        self.last_error.clear();
+        let Some(i) = self.index(h) else { return -1 };
+        let seams = self.seams_for_step();
+        let board = self.header.as_ref().map(|hd| &hd.terrain).filter(|t| t.is_valid());
+        let slot = self.slab[i].as_ref().unwrap();
+        let state = &slot.cap.state;
+        let Some(&u) = state.roster.index.get(&unit.to_string()) else { return -1 };
+        nml_core::sim::caster_group_default(&slot.statics, state, u, seams, board).map_or(-1, |s| s as i64)
+    }
+
     /// Extended Buff Range: the keys of the friendly units `caster`'s unit relays the rule to
     /// (`nml_core::sim::ebr_relayed`), table order; empty for an unknown handle or unit.
     #[func]
@@ -3092,9 +3111,10 @@ impl NmlCore {
         nml_core::rules::unit_rating(&crate::plain::table_member(&view).p.special_rules, &rule_name.to_string())
     }
 
-    /// A unit's spell tokens (`caster_tokens`): `value` its income per round and starting tokens, `group` whether it is a
-    /// Caster Group, `refill` its tokens after the round-start refill from `current` with the income `per_round` it holds.
-    /// `view` is `AiEv.rules_view` (its `special_rules`, `alive` and `game_system`), read as its system's book at `rules_epoch`.
+    /// A unit's spell tokens (`caster_tokens`): `value` its Caster rating, `income` its income per round and starting
+    /// tokens, `group` whether it is a Caster Group, `refill` its tokens after the round-start refill from `current`
+    /// with the income `per_round` it holds. `view` is `AiEv.rules_view` (its `special_rules`, `alive` and
+    /// `game_system`), read as its system's book at `rules_epoch`.
     #[func]
     fn caster_tokens(&self, view: VarDictionary, current: i64, per_round: i64, rules_epoch: i64) -> VarDictionary {
         let member = crate::plain::table_member(&view);
@@ -3105,6 +3125,7 @@ impl NmlCore {
         let group = nml_core::caster_tokens::is_group(rules);
         vdict! {
             "value" => nml_core::caster_tokens::value(rules, alive, system, epoch),
+            "income" => nml_core::caster_tokens::income(rules, alive, system, epoch),
             "group" => group,
             "refill" => nml_core::caster_tokens::refill(current, per_round, group, alive, system, epoch),
             "lends" => nml_core::caster_tokens::lends_value(rules),
@@ -7271,7 +7292,7 @@ mod tests {
         let run = |s: Seams| -> Vec<String> {
             let mut t = vec![
                 Input::Begin,
-                Input::Paid { start: true, dangerous: true, beats: true, surprise: true, pre_melee: [1, 0], wounds_start: None, bounding_in: 0.0 },
+                Input::Paid { start: true, dangerous: true, beats: true, surprise: true, pre_melee: [1, 0], wounds_start: None, bounding_in: 0.0.into() },
                 Input::Intent { kind: CHARGE, shoot: None, split: None, charge: Some("b".into()), no_step: false, no_defender_step: false, teleport: None },
             ];
             loop {

@@ -149,6 +149,8 @@ var radial_menu_controller: Node = null
 
 ## Loaded armies by player
 var armies: Dictionary = {}  # player_id -> OPRArmy
+## Seat -> list total the loaded file carried: a load brings back the units, not the parsed lists.
+var saved_list_points: Dictionary = {}
 ## Session-wide special-rule name -> description, populated from save/load and from
 ## the multiplayer state sync. Lets loaded saves and remote-only armies (which carry no
 ## OPRArmy) still resolve rule descriptions, not just freshly imported armies.
@@ -627,8 +629,8 @@ func form_all_regiments(army) -> void:
 ## Cycle the frontage (models per rank) of every selected regiment tray to the next
 ## value in RegimentFormation.next_frontage's cycle (5 -> 4 -> 3 -> 2 -> 1 -> 5).
 ## AoF:R v3.5.1 p.6 "Unit Formations" allows a player to reform to any width 1..N.
-## Re-ranks the block in place (tray transform is preserved), pushes one undoable
-## action per regiment, and broadcasts the new frontage to multiplayer peers.
+## Keeps the facing and, from epoch 200, the front edge. Earlier epochs keep the centre.
+## Pushes one undoable action per regiment and broadcasts the new frontage to multiplayer peers.
 ## `selected` is the ObjectManager's current selection (Array[Node3D]); non-regiment
 ## entries are ignored. Returns the number of regiments cycled.
 func cycle_selected_regiment_frontage(selected: Array) -> int:
@@ -1192,6 +1194,7 @@ func _create_army_tray(player_id: int, army_name: String, player_color: Color) -
 	# Army name label (as 3D text or just metadata for now)
 	tray.set_meta("army_name", army_name)
 	tray.set_meta("player_id", player_id)
+	tray.set_meta("tray_size", tray_size)
 	# Right-clickable (a dedicated group, NOT "selectable" so it isn't drag-selected) so the tray
 	# menu can offer "Return destroyed units" — a fully-wiped unit has no clickable model of its own.
 	tray.add_to_group("army_tray")
@@ -1917,7 +1920,8 @@ func _create_unit_model(unit: OPRApiClient.OPRUnit, player_color: Color, name_su
 					CtexLoader.apply_materials_to_mesh(glb_instance, ctex_paths["materials"])
 				else:
 					CtexLoader.apply_to_mesh(glb_instance, str(ctex_paths.get("albedo", "")),
-						str(ctex_paths.get("normal", "")), str(ctex_paths.get("orm", "")), false)
+						str(ctex_paths.get("normal", "")), str(ctex_paths.get("orm", "")), false,
+						str(ctex_paths.get("gloss", "")))
 				_brighten_ctex_materials(glb_instance)
 			else:
 				_brighten_trellis_materials(glb_instance)
@@ -2102,7 +2106,8 @@ func create_model_from_properties(props: Dictionary, model_tough: int = 0, glb_n
 					CtexLoader.apply_materials_to_mesh(glb_instance, ctex_paths["materials"])
 				else:
 					CtexLoader.apply_to_mesh(glb_instance, str(ctex_paths.get("albedo", "")),
-						str(ctex_paths.get("normal", "")), str(ctex_paths.get("orm", "")), false)
+						str(ctex_paths.get("normal", "")), str(ctex_paths.get("orm", "")), false,
+						str(ctex_paths.get("gloss", "")))
 				_brighten_ctex_materials(glb_instance)
 			else:
 				_brighten_trellis_materials(glb_instance)
@@ -2294,6 +2299,21 @@ func _word_in(haystack: String, needle: String) -> bool:
 
 func _is_word_char(c: String) -> bool:
 	return c.to_upper() != c.to_lower() or (c >= "0" and c <= "9")
+
+
+## The list total of a seat: the imported list's, else the loaded file's; 0 = unknown.
+func list_points(slot: int) -> int:
+	var army = armies.get(slot)
+	return int(army.points) if army != null else int(saved_list_points.get(slot, 0))
+
+
+## Seat -> list total, for the save.
+func all_list_points() -> Dictionary:
+	var out := saved_list_points.duplicate()
+	for slot in armies:
+		if armies[slot] != null:
+			out[slot] = int(armies[slot].points)
+	return out
 
 
 ## All players' spell lists, for the host's full-state sync to peers.
@@ -2675,6 +2695,7 @@ func clear_all() -> void:
 			army_trays[player_id].queue_free()
 
 	armies.clear()
+	saved_list_points.clear()
 	_session_spells.clear()  # the lists belong to the cleared armies; a load / join refills them
 	model_to_unit.clear()
 	unit_to_models.clear()

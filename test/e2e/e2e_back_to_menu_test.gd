@@ -151,3 +151,34 @@ func _press(title: String, text: String) -> void:
 					button.pressed.emit()
 					return
 	fail("no button '%s' on a card '%s'" % [text, title])
+
+
+## A guest who keeps the table can still end the battle even if the host never sent the last answer.
+func test_end_battle_after_leaving_the_host(door: String, wait: String, test_parameters := [
+	["stay", "ambush"], ["disconnect", "ambush"], ["failed", "ambush"],
+	["stay", "attack"], ["disconnect", "attack"], ["version", "attack"],
+]) -> void:
+	var state: Dictionary = _main.save_manager.serialize_game_state()
+	state["_host_version"] = _main.network_manager.get_game_version()
+	_main.network_manager.table_number.open_room()
+	state["table_number"] = _main.network_manager.table_number.wire()
+	state["turn_state"] = 0 if wait == "ambush" else 1
+	state["ambush_placing"] = 1 if wait == "ambush" else 0
+	state["open_attack"] = 3 if wait == "attack" else 0
+	await preload("res://test/support/army_import_flow.gd").join(_main, state)
+	assert_bool(CoreActivation.result_pending(_main)).is_true()
+	match door:
+		"stay":
+			_main.network_manager.command_received.emit("session_ended", {}, 1)
+			await E2EBoot.settle(get_tree())
+			_press("Host left", "Stay")
+		"disconnect":
+			_main.disconnect_button.pressed.emit()
+		"failed":
+			_main.internet_lobby.relay_reconnect_failed.emit("room gone")
+		"version":
+			_main.network_manager.version_rejected.emit("later", "earlier")
+	assert_bool(CoreActivation.result_pending(_main)).is_false()
+	assert_int(RoundHarness.hotseat_side_on_turn(_main)).is_equal(1)
+	_main.end_battle_btn.pressed.emit()
+	await _leaves(func() -> void: _press("End Battle", "Yes, Exit"))

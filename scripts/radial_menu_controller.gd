@@ -17,6 +17,7 @@ var radial_menu: RadialMenu = null
 
 ## Reference to the object manager for selection info
 var object_manager: Node = null
+var _selected_trays: Array[RegimentTray] = []
 
 ## Reference to the undo/redo history (injected by main.gd)
 var undo_manager: UndoManager = null
@@ -24,6 +25,7 @@ var undo_manager: UndoManager = null
 ## Reference to the OPR army manager
 var army_manager: OPRArmyManager = null
 var match_finished: Callable = func() -> bool: return false
+var copy_refuses: Callable = func() -> bool: return false   # set by main: this table is only to look at, the player is told so
 
 ## Reference to OPR stats tooltip
 var stats_tooltip: Node = null
@@ -145,6 +147,10 @@ func _ready() -> void:
 func initialize(p_object_manager: Node, p_army_manager: OPRArmyManager) -> void:
 	object_manager = p_object_manager
 	army_manager = p_army_manager
+	# By signal, not by class: the `-s` tools compile this file before the autoloads exist (see core_activation.gd).
+	if object_manager != null and object_manager.has_signal("selection_changed") \
+			and not object_manager.selection_changed.is_connected(_show_selected_trays):
+		object_manager.selection_changed.connect(_show_selected_trays)
 
 	# J9: parked-model token cleanup runs off ONE choke-point signal (see _on_loose_model_dead_changed),
 	# so the MP receive path + save/late-join restore get it too — not just the local call sites.
@@ -189,9 +195,26 @@ func initialize(p_object_manager: Node, p_army_manager: OPRArmyManager) -> void:
 		marker_dialog.token_library = token_library
 
 
+## Only change trays entering or leaving the selection, preserving a manual F toggle.
+func _show_selected_trays(objects: Array[Node3D]) -> void:
+	var trays: Array[RegimentTray] = []
+	for obj in objects:
+		if not is_instance_valid(obj):
+			continue
+		var tray := obj as RegimentTray if obj is RegimentTray else RegimentTray.host_tray(obj)
+		if tray and not trays.has(tray):
+			trays.append(tray)
+			if not _selected_trays.has(tray):
+				tray.turn_selected = true
+	for tray in _selected_trays:
+		if is_instance_valid(tray) and not trays.has(tray):
+			tray.turn_selected = false
+	_selected_trays = trays
+
+
 ## Opens the radial menu for the current selection at the given position.
 func open_menu(screen_position: Vector2, selected_objects: Array) -> void:
-	if not radial_menu or match_finished.call():
+	if not radial_menu or copy_refuses.call() or match_finished.call():
 		return
 
 	_current_selection = selected_objects
@@ -436,6 +459,12 @@ func drop_computer_units(objs: Array, refusal: String) -> Array:
 func close_menu() -> void:
 	if radial_menu and radial_menu.is_open():
 		radial_menu.close()
+
+
+func close_dialogs() -> void:
+	for dialog: Control in [wounds_dialog, casts_dialog, marker_dialog]:
+		if dialog != null and dialog.visible:
+			dialog.close()
 
 
 ## Checks if the menu is currently open.
@@ -857,6 +886,8 @@ func _speed_feat_offered(game_unit: GameUnit) -> bool:
 func _solo_auto_available(game_unit: GameUnit) -> bool:
 	var main_node := get_node_or_null("/root/Main")
 	if main_node == null or game_unit == null:
+		return false
+	if SoloController.auto_move_spent(main_node, game_unit):
 		return false
 	return bool(main_node.call("solo_auto_available", game_unit)) if main_node.has_method("solo_auto_available") else false
 

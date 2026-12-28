@@ -89,6 +89,9 @@ stated.
   After 3.16.
 - [ ] 3.19 A block's models stand in the order command group, other weapons, the rest, at the table's import and in a unit
   built from a list (RG-17c). Game system `aofr` only; who carries what stays. Ships together with 3.3.
+- [ ] 3.20 A charge on a unit that is no block (a joined Hero whose unit has fallen) ends as close as the block can come
+  when no way leads into contact, on the block's own facing or turned at the target (RG-15c, RG-15d); a player's flush drop
+  beside the searched place counts there too (RG-16c). Epoch 205. After 3.15.
 
 ## 4. Shooting
 
