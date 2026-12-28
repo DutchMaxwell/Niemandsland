@@ -191,7 +191,7 @@ const HELD_WHILE_REBUILDING: Array[String] = [
 	"sync_table_settings", "sync_unit_property", "sync_unit_visible", "sync_unit_embark", "sync_unit_created",
 	"sync_unit_delete", "clear_objects_networked", "sync_army_header", "sync_army_unit", "sync_army_complete",
 	"move_object_networked", "move_objects_batch_networked", "rotate_object_networked", "rotate_objects_batch_networked",
-	"sync_regiment_pose", "sync_regiment_frontage", "sync_object_visibility", "spawn_object_networked",
+	"sync_regiment_pose", "sync_regiment_frontage", "sync_object_visibility", "sync_object_lock", "spawn_object_networked",
 	"spawn_object_data_networked", "spawn_sandbox_terrain_networked",
 	# Commands of their own, not "rpc": a question waits behind the casualties sent before it.
 	"request_roll", "request_cancelled", "request_ambush_turn", "second_wind_request", "second_wind_close",
@@ -210,6 +210,8 @@ const WITHOUT_A_TABLE: PackedStringArray = [
 	"sync_chat_message", "session_ended", "cmd_ping", "cmd_pong",
 	"sync_game_state", "request_game_state", "table_stands", "clear_objects_networked"]
 var table_rebuilding := Callable()   # set by main: true while a restore of this table is in flight
+var seat_held_by_ai := Callable()   # set by main: true when a seat (co-op P3) is reserved for NACHTMAHR
+var seat_is_watcher := Callable()   # set by main: true when a seat watches (co-op seats > 3)
 var _held_frames: Array = []   # [from_peer, envelope]
 ## Lists on their way to this table: seat -> the peer that sends it, from its first message until the army stands here (main
 ## erases it, however it ends). What that peer sends meanwhile names units nobody has built yet, so it waits, the host's
@@ -712,6 +714,7 @@ const ANY_PEER_HANDLERS: PackedStringArray = [
 	"_rpc_report_ready",
 	"spawn_object_data_networked",
 	"sync_object_visibility",
+	"sync_object_lock",
 	"sync_army_header",
 	"sync_army_unit",
 	"sync_army_complete",
@@ -1012,6 +1015,10 @@ func _rpc_reject_rules_version(host_version: String, host_rules: String, my_rule
 	version_rejected.emit(host_text, my_text)
 
 
+func _seat_is_the_computers(slot: int) -> bool:
+	return seat_held_by_ai.is_valid() and bool(seat_held_by_ai.call(slot))
+
+
 ## Host: map a client token to its canonical slot, (re)binding the transport peer_id.
 ## STRICTLY SYNCHRONOUS (no await) so each announce binds atomically even when two
 ## guests rejoin in the same burst. A KNOWN token REBINDS its slot to the new peer and
@@ -1024,9 +1031,9 @@ func _resolve_slot_for_token(token: String, new_peer: int) -> int:
 		return _allocate_fresh_slot(new_peer)  # legacy/anonymous: no reconnect identity
 	if token_to_slot.has(token):
 		var slot: int = token_to_slot[token]
-		if slot == host_seat and new_peer != 1:
-			# Never hand the host slot to a guest; RE-HOME this token to a fresh slot so it
-			# stays stable across THIS guest's future rejoins (not refused the host's each time).
+		if (slot == host_seat or _seat_is_the_computers(slot)) and new_peer != 1:
+			# Never hand the host slot or a co-op AI seat to a guest; RE-HOME this token to a fresh slot so it
+			# stays stable across THIS guest's future rejoins (not refused each time).
 			token_to_slot.erase(token)
 			return _allocate_fresh_slot(new_peer, token)
 		var old_peer: int = int(slot_to_peer.get(slot, SLOT_RESERVED_PEER))
@@ -1053,7 +1060,7 @@ func _resolve_slot_for_token(token: String, new_peer: int) -> int:
 ## has had. A non-empty token reserves the slot for the whole session; an empty token does not (anonymous).
 func _allocate_fresh_slot(new_peer: int, token: String = "") -> int:
 	var slot := maxi(1, _free_army())
-	while slot == host_seat or slot_to_peer.has(slot):
+	while slot == host_seat or slot_to_peer.has(slot) or _seat_is_the_computers(slot):
 		slot += 1
 	if not token.is_empty():
 		token_to_slot[token] = slot
@@ -2317,6 +2324,8 @@ func seated_slots() -> Array:
 	for p in connected_peers:
 		if validated_peers.get(p, false):
 			var s: int = slot_for_peer(p)
+			if seat_is_watcher.is_valid() and bool(seat_is_watcher.call(s)):
+				continue
 			if not slots.has(s):
 				slots.append(s)
 	slots.sort()
@@ -2590,6 +2599,21 @@ func sync_object_visibility(object_id: int, is_visible: bool) -> void:
 		if child.has_meta("network_id") and int(child.get_meta("network_id")) == object_id:
 			DeletedState.apply(child, not is_visible)
 			break
+
+
+@rpc("any_peer", "call_remote", "reliable")
+func sync_object_lock(object_id: int, locked: bool) -> void:
+	var manager = get_node_or_null("/root/Main/ObjectManager")
+	var piece = manager.find_by_network_id(object_id) if manager else null
+	if piece:
+		manager.set_object_locked(piece, locked)
+	elif manager and manager.pending_imports.has(object_id):
+		manager.pending_imports[object_id]["locked"] = locked
+
+
+func broadcast_object_lock(object_id: int, locked: bool) -> void:
+	if is_multiplayer_active() and _validate_rpc_ready("broadcast_object_lock"):
+		_remote_call("sync_object_lock", [object_id, locked], 0)
 
 
 ## Broadcast a generic object's visibility change to all peers.
