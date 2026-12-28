@@ -207,7 +207,7 @@ func test_versatile_reach_never_reads_a_board_of_the_start() -> void:
 	var pair := await _picked_up_twice()
 	pair[1].unit_properties["act_moved_round"] = 1   # something else has changed: the next board taken would be stored
 	_main.solo_controller._core_node_ready().release(CoreActivation.capture(_main, false, pair[0]))
-	_asked(pair[0], pair[1], true)
+	_after_drop(pair[0], pair[1], true)
 
 
 ## A unit drawn by hand from 17" to 13.5" in two pick-ups of one activation, asked after each.
@@ -220,8 +220,19 @@ func _picked_up_twice() -> Array:
 		var was := CoreActivation.melee_gap_in(gu, foe)
 		await hand.walk(gu, step[0], 0.0, CoreActivation.CAP_CHARGE)
 		assert_float(was - CoreActivation.melee_gap_in(gu, foe)).override_failure_message("the drag").is_equal_approx(step[0], 0.05)
-		_asked(gu, foe, step[1])
+		_after_drop(gu, foe, step[1])
 	return [gu, foe]
+
+
+## The current gap still decides the extra inches, even though a drag rules out an automatic charge.
+func _after_drop(gu: GameUnit, foe: GameUnit, reaches: bool) -> void:
+	var sc: SoloController = _main.solo_controller
+	var band := CoreActivation.charge_band_vs(sc, gu, foe, 12.0)
+	var extra := float(band["versatile_in"])
+	assert_float(extra).is_equal(2.0 if reaches else 0.0)
+	assert_bool(sc.charge_illegal_why(gu, foe, 12.0 + extra).is_empty()).is_equal(reaches)
+	var intent := sc.player_intent(gu, AiDecision.Action.CHARGE, foe)
+	assert_str(str(intent.get("refused", ""))).is_equal("already moved this activation")
 
 
 ## The table is read again only after somebody moved: with the core's stored board taken away a second question finds none.

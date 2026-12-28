@@ -124,6 +124,9 @@ var _next_recreate_retry_ms: int = 0
 const RECREATE_RETRY_INTERVAL: float = 2.0
 ## Guest side: set when the relay reports the host paused, cleared when peer 1 returns.
 var _host_paused_seen: bool = false
+## The players this table expects in the room and the relay has not named yet, see `_expect`.
+var _unnamed: Array = []
+var _unnamed_until_ms: int = 0
 ## Transport ids SceneMultiplayer currently believes are connected (so we can detect a
 ## reconnect that REUSES an id and flush the stale RPC path-cache — see _emit_peer_connected).
 var _known_peers: Dictionary = {}  # Dictionary[int, bool]
@@ -216,6 +219,10 @@ func _on_connection_lost() -> void:
 		return  # a rejoin is already in flight; the reconnect timer governs the outcome
 	if _connection_status == MultiplayerPeer.CONNECTION_DISCONNECTED and not _ws_connected:
 		return  # already handled
+	# A player who has not come back into the room this host opened again is gone: their time goes on from that return, and the
+	# next return gives them no new one.
+	if _unnamed_until_ms > 0:
+		_miss_unnamed()
 	# Diagnostics: a non-1000 close code (esp. 1006 = abnormal/proxy idle) points at the
 	# network/relay; recent "main loop stalled" warnings above point at a client stall.
 	# since_ack shows how long the link was silent before we gave up.
@@ -355,6 +362,7 @@ func _poll() -> void:
 			_send_json(_join_request(_room_code))
 
 		_check_silence(now_ms)
+		_miss_late(now_ms)
 		# Drop detection: the relay acks every heartbeat. No ack for HEARTBEAT_TIMEOUT
 		# means the link is dead even if the socket hasn't reported CLOSED yet.
 		if now_ms - _last_ack_ms > int(HEARTBEAT_TIMEOUT * 1000.0):
@@ -513,6 +521,7 @@ func _close() -> void:
 	_rx_msg_count = 0
 	_tx_last_log_ms = 0
 	_known_peers.clear()
+	_unnamed = []
 	_fast_reconnect_ms = 0
 	_room_code = ""
 	_ws_connected = false
@@ -597,6 +606,7 @@ func _process_control_message(raw: String) -> void:
 
 		"peer_connected":
 			var peer_id = int(parsed.get("peer_id", 0))
+			_unnamed.erase(peer_id)
 			print("[Relay] Peer %d connected — emitting peer_connected signal" % peer_id)
 			peer_joined.emit(peer_id)
 			# Notify SceneMultiplayer so it adds the peer (flushing a stale cache on a reused-id
@@ -613,11 +623,7 @@ func _process_control_message(raw: String) -> void:
 			host_paused.emit()
 
 		"peer_disconnected":
-			var peer_id = int(parsed.get("peer_id", 0))
-			print("[Relay] Peer %d disconnected — emitting peer_disconnected signal" % peer_id)
-			_known_peers.erase(peer_id)
-			peer_left.emit(peer_id)
-			emit_signal("peer_disconnected", peer_id)
+			_player_has_left(int(parsed.get("peer_id", 0)))
 
 		"error":
 			var message = parsed.get("message", "Unknown error")
@@ -652,6 +658,45 @@ func _process_control_message(raw: String) -> void:
 
 		"heartbeat_ack":
 			_last_ack_ms = Time.get_ticks_msec()  # connection is alive
+			if _unnamed_until_ms == 0:
+				_miss_unnamed()
+
+
+func _player_has_left(peer_id: int) -> void:
+	print("[Relay] Peer %d disconnected — emitting peer_disconnected signal" % peer_id)
+	_unnamed.erase(peer_id)
+	_known_peers.erase(peer_id)
+	peer_left.emit(peer_id)
+	emit_signal("peer_disconnected", peer_id)
+
+
+## This table enters a room and expects `ids` there. The relay names everybody who is there right behind its answer, so whoever
+## is not named when the heartbeat sent here comes back is not there. `wait_s`: how long they may take to come, in a room that
+## was opened again.
+func _expect(ids: Array, wait_s := 0.0) -> void:
+	_unnamed = ids
+	_unnamed_until_ms = Time.get_ticks_msec() + int(wait_s * 1000.0) if wait_s > 0.0 else 0
+	_send_json({"type": "heartbeat"})
+
+
+## In a room that was opened again the time to come is a time of its own, however slowly the relay answers.
+func _miss_late(now_ms: int) -> void:
+	if _unnamed_until_ms > 0 and now_ms >= _unnamed_until_ms:
+		_miss_unnamed()
+
+
+## A guest came in while the host was away and nobody had told it: the host's return counts as one. A host came back and one of
+## its guests had left meanwhile: that counts as leaving now.
+func _miss_unnamed() -> void:
+	var missing := _unnamed
+	_unnamed = []
+	_unnamed_until_ms = 0
+	for id: int in missing:
+		if id != 1:
+			_player_has_left(id)
+		elif not _host_paused_seen:
+			_host_paused_seen = true
+			host_paused.emit()
 
 
 func _handle_room_created(code: String, peer_id: int) -> void:
@@ -665,6 +710,7 @@ func _handle_room_created(code: String, peer_id: int) -> void:
 	if was_reconnecting:
 		# Recovery re-create: the relay had lost our room and we re-created it with the SAME code.
 		# We're hosting again — resume + re-sync to rejoining guests, NOT a fresh room (no reset).
+		_expect(_known_peers.keys(), RECONNECT_TIMEOUT)
 		host_rejoined.emit()
 	else:
 		room_created.emit(code)
@@ -678,6 +724,7 @@ func _handle_room_joined(peer_id: int) -> void:
 	_is_reconnecting = false
 	_awaiting_recreate = false
 	_end_fast_reconnect("done: peer %d" % peer_id)
+	_expect([1])   # before the announce that follows: one sent to a host who is away is lost, and is made again on their return
 	room_joined.emit(peer_id)
 	if was_reconnecting:
 		# A rejoin after our own drop: connected_to_server won't re-fire, so trigger the
@@ -693,6 +740,7 @@ func _handle_room_rejoined_host(peer_id: int) -> void:
 	_connection_status = MultiplayerPeer.CONNECTION_CONNECTED
 	_is_reconnecting = false
 	_end_fast_reconnect("done: peer %d (host)" % peer_id)
+	_expect(_known_peers.keys())
 	host_rejoined.emit()
 
 
