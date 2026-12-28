@@ -4,6 +4,7 @@ extends GdUnitTestSuite
 ## stored steps (both stacks, open stroke, open turn); Clear Table retires history.
 
 const E2EBoot := preload("res://test/e2e/e2e_boot.gd")
+const MapHost := preload("res://test/support/map_host_facade.gd")
 
 var _runner: GdUnitSceneRunner
 var _main: Node
@@ -44,7 +45,7 @@ func _entry(world: Vector3, owner: int = 0) -> Array:
 
 
 func _receive(entries: Array) -> void:
-	_main._on_remote_table_settings_changed({"objectives": entries})
+	MapHost.remote_table_settings(_main, {"objectives": entries})
 
 
 func _assert_table_markers(expected: Array, owners: Array, why: String) -> void:
@@ -158,7 +159,7 @@ func test_clear_table_retires_map_editor_history_so_undo_cannot_bring_markers_ba
 	_ed()._toggle_objective_at_position(_center_inches() + Vector2(12.0, 0.0))
 	_ed().place_prefab("ruine_9x9", Vector2i(3, 3), 0, false, false)
 	assert_int(_ed()._undo_stack.size()).is_greater(0)
-	_main._do_clear_all()
+	await MapHost.clear_table(_main)
 	await E2EBoot.settle(get_tree())
 	assert_int(_ed()._undo_stack.size()).override_failure_message("Clear Table left the editor's undo stack").is_equal(0)
 	assert_int(_ed()._redo_stack.size()).override_failure_message("Clear Table left the editor's redo stack").is_equal(0)
