@@ -23,9 +23,13 @@ func after_test() -> void:
 	_t.teardown()
 
 
-func _deploy(side: int, centre: Vector3) -> Regiment:
+func _deploy(side: int, centre: Vector3, hit_and_run := false) -> Regiment:
 	var am: OPRArmyManager = _t.main.opr_army_manager
-	var army := am.api_client.build_army_offline(JSON.parse_string(FileAccess.get_file_as_string(LIST)))
+	var roster: Dictionary = JSON.parse_string(FileAccess.get_file_as_string(LIST))
+	if hit_and_run:
+		roster.units[0].armyId = "qtuyeoRfXKlNflK0"  # Wood Elves have Hit & Run Shooter.
+		roster.units[0].rules.append({"name": "Hit & Run Shooter", "label": "Hit & Run Shooter"})
+	var army := am.api_client.build_army_offline(roster)
 	army.player_id = side
 	am.armies[side] = army
 	await am.spawn_army(army)
@@ -57,13 +61,25 @@ func _deploy(side: int, centre: Vector3) -> Regiment:
 	return block
 
 
-func test_a_free_pivot_keeps_the_volley(recapture: bool, test_parameters := [[false], [true]]) -> void:
+func test_a_free_pivot_keeps_the_volley(recapture: bool, rush: bool,
+		# gdlint: ignore=unused-argument
+		test_parameters := [[false, false], [true, false], [false, true]]) -> void:
+	await _volley(recapture, rush, false)
+
+
+func test_equal_turns_before_and_after_a_volley() -> void:
+	await _volley(false, false, true)
+
+
+func _volley(recapture: bool, rush: bool, hit_and_run: bool) -> void:
 	var main := _t.main
-	var reg := await _deploy(2, Vector3(0, 0, -0.15))
+	var reg := await _deploy(2, Vector3(0, 0, -0.15), hit_and_run)
 	var unit: GameUnit = reg.game_unit
 	var tray: RegimentTray = reg.tray
-	var direction := tray.facing_dir().rotated(Vector3.UP, deg_to_rad(30))
-	var target: GameUnit = (await _deploy(1, Vector3(0, 0, -0.15) + direction * 14.0 * INCH)).game_unit
+	var angle := deg_to_rad(90 if hit_and_run else 30)
+	var direction := tray.facing_dir().rotated(Vector3.UP, angle)
+	var enemy := direction.rotated(Vector3.UP, deg_to_rad(7)) if hit_and_run else direction
+	var target: GameUnit = (await _deploy(1, Vector3(0, 0, -0.15) + enemy * 14.0 * INCH)).game_unit
 	SoloHarness.start(main, [2], 1)
 	SoloHarness.instant(main)
 	main.opr_army_manager.game_phase = OPRArmyManager.GamePhase.PLAYING
@@ -74,14 +90,37 @@ func test_a_free_pivot_keeps_the_volley(recapture: bool, test_parameters := [[fa
 	var h := CoreActivation.capture(main, true)
 	var before: Dictionary = core.plain_of(h).units[unit.unit_id]
 	var goal := tray.global_position + direction * WALK * INCH
-	var r := CoreActivation.ask_move(sc, h, unit, CoreActivation.CAP_ADVANCE, goal, null, 9.0)
+	var cap := CoreActivation.CAP_RUSH if rush else CoreActivation.CAP_ADVANCE
+	var r := CoreActivation.ask_move(sc, h, unit, cap, goal, null, 9.0)
 	assert_bool(r.has("pose")).override_failure_message(str(r)).is_true()
 	if not r.has("pose"):
 		core.release(h)
 		return
-	assert_float(angle_difference(before.facing, r.pose.facing)).is_equal_approx(deg_to_rad(30), 0.0001)
+	assert_float(angle_difference(before.facing, r.pose.facing)).is_equal_approx(angle, 0.0001)
 	assert_float(float(r.arc_in)).is_equal_approx(WALK, 0.001)
 	CoreActivation.land_move(sc, unit, r, 9.0, goal)
+	# The landing also has to speak when there is no volley.
+	var original: Node = main.network_manager
+	var net := SkirmishTable.WireNet.new()
+	net.is_host = true
+	main.network_manager = net
+	var check_turn := func(expected: int) -> void:
+		var sent := net.wire.filter(func(f):
+			return f.t == "rpc" and f.p.m == "sync_log_event" and str(f.p.a[1]).begins_with("Pivot:")
+		)
+		assert_int(_t.count("Pivot:")).override_failure_message(str(_t.lines)).is_equal(expected)
+		assert_array(sent).has_size(expected)
+		for frame in sent:
+			assert_array(_t.lines).contains([frame.p.a[1]])
+			if hit_and_run:
+				assert_str(str(frame.p.a[1])).contains("turns 90 degrees")
+	CoreActivation.log_move_notes(main)
+	check_turn.call(1)
+	if rush:
+		main.network_manager = original
+		net.free()
+		core.release(h)
+		return
 	unit.unit_properties["moved_round"] = 1   # the AI stamps the move before asking to shoot
 	if recapture:
 		core.release(h)
@@ -108,10 +147,17 @@ func test_a_free_pivot_keeps_the_volley(recapture: bool, test_parameters := [[fa
 	assert_str(core.step_activation(h, unit.unit_id, broken, true).step).is_equal("refused")
 	var roll: Dictionary = core.step_activation(h, unit.unit_id, tape, true)
 	assert_str(str(roll.get("kind", ""))).override_failure_message(str(roll)).is_equal("attack")
+	if hit_and_run:
+		main.seed_tray_rng(1)  # Keep a target alive for the step away.
 	var took := await CoreActivation.run_ai(main, unit, report, target, h)
 	core.release(h)
 	assert_bool(took).is_true()
 	assert_bool(sc.decision_log.any(func(row: Dictionary) -> bool: return row.get("roll_kind") == "attack")).is_true()
+	if hit_and_run:
+		assert_bool(_t.lines.any(func(line: String): return line.contains("steps up to"))).override_failure_message(str(_t.lines)).is_true()
+	check_turn.call(2 if hit_and_run else 1)
+	main.network_manager = original
+	net.free()
 
 
 ## Game 43009 R2 (and single block without a Hero): an AI block that only pivots in place (0" step)

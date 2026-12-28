@@ -96,8 +96,8 @@ fn a_block_turned_under_rush_may_shoot() {
     let (st, statics) = line();
     let (at, pose) = placed(&st, 30.0, 0.0);
     let t = [Input::Begin, Input::Placed { pose: Some(pose), at, trails: vec![], free: false }];
-    assert_eq!(rush_shot_refusal_at(&statics, &st, 0, RUSH, &t, BLOCK), None);
-    assert!(rush_shot_refusal_at(&statics, &st, 0, RUSH, &t, BLOCK - 1).is_some(), "below the block move the Rush stands");
+    assert_eq!(rush_shot_refusal_at(&statics, &st, 0, RUSH, &t, Seams { rules_epoch: BLOCK, ..Default::default() }, &Default::default()), None);
+    assert!(rush_shot_refusal_at(&statics, &st, 0, RUSH, &t, Seams { rules_epoch: BLOCK - 1, ..Default::default() }, &Default::default()).is_some(), "below the block move the Rush stands");
     // the shot is open: the core asks the tray for the attack dice
     let step = play(&st, &statics, BLOCK, RUSH, 30.0, 0.0, true).1;
     assert!(matches!(&step, ActStep::NeedRoll { kind, .. } if *kind == "attack"), "{step:?}");
@@ -168,7 +168,7 @@ fn a_joined_hero_turns_with_the_block_or_the_unit_has_moved() {
         let at: Vec<_> = st.positions[0].iter().map(turn).chain([hero]).collect();
         let t = [Input::Begin, Input::Placed { pose: Some(pose), at, trails: vec![], free: false }];
         for epoch in [BLOCK, 222] {
-            assert_eq!(rush_shot_refusal_at(&statics, &st, 0, RUSH, &t, epoch).is_none(), held, "{hero:?} at {epoch}");
+            assert_eq!(rush_shot_refusal_at(&statics, &st, 0, RUSH, &t, Seams { rules_epoch: epoch, ..Default::default() }, &Default::default()).is_none(), held, "{hero:?} at {epoch}");
         }
     }
 }

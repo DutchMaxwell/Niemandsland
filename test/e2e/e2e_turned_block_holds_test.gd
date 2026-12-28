@@ -12,18 +12,25 @@ var _block: GameUnit
 var _foe: GameUnit
 var _tray: RegimentTray
 var _yaw := 0.0
+var _epoch: int
+
+
+func before_test() -> void:
+	_epoch = AiActRecorder.rules_epoch
 
 
 func after_test() -> void:
+	AiActRecorder.rules_epoch = _epoch
 	if _t != null:
 		_t.teardown()
 	_t = null
 
 
 ## The enemy stands `foe_in` inches away in the direction `foe_deg` from the block's front, so only a turned block faces it.
-func _table(foe_deg := 120.0, weapon: Dictionary = {}, rules: Array = [], walled := false, foe_in := 12.0) -> void:
+func _table(foe_deg := 120.0, weapon: Dictionary = {}, rules: Array = [], walled := false, foe_in := 12.0,
+		epoch := 222) -> void:
 	_t = await SkirmishTable.boot(self, "H")
-	_t.need_epoch(222)
+	_t.need_epoch(epoch)
 	_block = _t.unit("aofr", 1, "Brutes", 10, 1, 0.0, 0.0, weapon, rules)
 	_foe = _t.unit("aofr", 2, "Foe", 5, 1, foe_in * sin(deg_to_rad(foe_deg)), foe_in * cos(deg_to_rad(foe_deg)))
 	for u: GameUnit in [_block, _foe]:
@@ -32,6 +39,8 @@ func _table(foe_deg := 120.0, weapon: Dictionary = {}, rules: Array = [], walled
 		for key in ["base_size_round", "base_width_mm", "base_depth_mm"]:
 			u.unit_properties[key] = 25
 	_block.unit_properties["regiment_mode"] = true
+	if rules.has("Bounding"):
+		_block.unit_properties["faction_folder"] = "goblins"   # a faction rule: the harness's own faction has none
 	_tray = _t.main.opr_army_manager.form_regiment(_block).tray as RegimentTray
 	await _t.runner.simulate_frames(4)
 	if walled:
@@ -130,6 +139,22 @@ func test_120_degrees_and_then_a_step_is_refused() -> void:
 	await _drag(Vector3(0, 0, 2) * INCH)
 	assert_float(_tray.global_position.distance_to(was)).override_failure_message(_said()).is_less(0.001)
 	assert_bool(_t.toast_shows("up to 90")).override_failure_message(_said() + _t.toast_text()).is_true()
+
+
+## Bounding: a turn and a step inside the rolled inches are still a Hold, so a Rush shoots. Before 250 it is a Rush.
+func test_a_bounding_block_turns_steps_and_still_shoots(epoch: int, holds: bool, test_parameters := [[250, true], [249, false]]) -> void:
+	await _table(60.0, {}, ["Bounding"], false, 12.0, epoch)
+	assert_float(CoreActivation.rolled_inches(_block)).override_failure_message("nothing rolled\n" + _said()).is_greater_equal(2.0)
+	Flow.set_mode(_t.main, ObjectManager.MovementCap.RUSH)
+	await _cursor_turn(60.0)
+	var was := _tray.global_position
+	await _drag(Vector3(sin(_tray.rotation.y), 0, cos(_tray.rotation.y)) * 0.8 * INCH)
+	assert_float(_tray.global_position.distance_to(was) / INCH).override_failure_message(_said() + _t.toast_text()).is_equal_approx(0.8, 0.1)
+	await _t.aim(_block, _foe)
+	await _t.runner.simulate_frames(20)
+	assert_int(_t.count("Brutes fires at Foe")).override_failure_message(_said() + _t.toast_text()).is_equal(1 if holds else 0)
+	assert_int(_t.lines.filter(func(l: String) -> bool: return l.ends_with("and still holds")).size()) \
+		.override_failure_message(_said()).is_equal(1 if holds else 0)
 
 
 ## An Indirect gun has to turn towards its target first, and a turn on the spot is still the Hold it asks for, whatever the
