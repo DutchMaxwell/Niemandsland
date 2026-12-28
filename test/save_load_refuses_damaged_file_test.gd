@@ -16,6 +16,9 @@ class NetStub extends Node:
 	func is_multiplayer_active() -> bool:
 		return true
 
+	func follows_a_host() -> bool:
+		return false
+
 	func is_any_remote_peer_busy() -> bool:
 		return false
 

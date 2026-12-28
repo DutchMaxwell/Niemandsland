@@ -17159,7 +17159,7 @@ func _on_save_game() -> void:
 ## Open load dialog
 func _on_load_game() -> void:
 	# SaveManager.load_game refuses a guest's load too; say so up front instead of after the file pick.
-	if network_manager.is_multiplayer_active() and not network_manager.is_host:
+	if network_manager != null and network_manager.follows_a_host():
 		_solo_show_toast("Only the host can load a saved game")
 		return
 	load_game_dialog.current_dir = SaveManager.get_default_save_dir()
@@ -18109,7 +18109,20 @@ func _setup_sandbox_shelf() -> void:
 		parent.move_child(_terrain_mode_btn, map_layout_btn.get_index() + 1)
 
 
+func guest_terrain_edit_refused() -> void:
+	_solo_show_toast("Only the host edits the map.")
+
+
 func _on_terrain_mode_toggled(pressed: bool) -> void:
+	if network_manager != null and network_manager.follows_a_host():
+		object_manager.set_terrain_edit_mode(false)
+		if _terrain_mode_btn != null:
+			_terrain_mode_btn.set_pressed_no_signal(false)
+		if _sandbox_shelf != null:
+			_sandbox_shelf.close()
+		if pressed:
+			guest_terrain_edit_refused()
+		return
 	object_manager.set_terrain_edit_mode(pressed)
 	if pressed:
 		_sandbox_shelf.open()
@@ -19240,7 +19253,12 @@ func _apply_map_host_role(guest: bool) -> void:
 	if map_layout_editor != null:
 		map_layout_editor.set_guest_locked(guest)
 	if guest:
+		if network_manager != null:
+			network_manager.await_first_table()
+		if radial_menu_controller != null:
+			radial_menu_controller.close_menu()
 		_close_map_editor_for_guest()
+		_on_terrain_mode_toggled(false)
 
 
 ## Handle deployment type change from Map Tool

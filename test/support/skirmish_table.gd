@@ -53,6 +53,7 @@ class WireNet extends "res://scripts/network_manager.gd":
 			_rules: Dictionary) -> void:   # the real one waits on the tree's timer between its frames
 		pass
 	func disconnect_game() -> void:   # the real one needs the tree's multiplayer API; the room is gone all the same
+		drop_held_frames()
 		var was_guest: bool = not is_host and table_number.known()
 		active = false
 		is_host = false
@@ -60,6 +61,7 @@ class WireNet extends "res://scripts/network_manager.gd":
 		peer_to_slot.clear()
 		slot_to_peer.clear()
 		table_number.leave_room()
+		_clear_all_busy_peers()
 		if was_guest:
 			left_as_guest.emit()
 

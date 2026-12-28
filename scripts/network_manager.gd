@@ -663,12 +663,12 @@ const HOST_ONLY_HANDLERS: PackedStringArray = [
 	"_rpc_ready_withdrawn",
 	"_rpc_ready_taken_back",
 	"clear_objects_networked",
+	"spawn_sandbox_terrain_networked",
 ]
 const ANY_PEER_HANDLERS: PackedStringArray = [
 	"_rpc_announce_version",
 	"_rpc_announce_rules_version",
 	"spawn_object_networked",
-	"spawn_sandbox_terrain_networked",
 	"pin_ruler_networked",
 	"clear_ruler_networked",
 	"clear_rulers_by_owner_networked",
@@ -806,6 +806,12 @@ func _is_army_frame(env: Dictionary) -> bool:
 
 func _army_is_coming(from_peer: int) -> bool:
 	return _table_is_owed or armies_on_their_way.values().has(from_peer)
+
+
+## A guest whose role has just landed and which does not know a table number yet is owed the host's first table.
+func await_first_table() -> void:
+	if not is_host and not table_number.known():
+		_set_table_is_owed(true)
 
 
 ## An army did not come through at this guest, so it plays on another table than the host: it asks for the whole table. Until
@@ -1122,6 +1128,8 @@ func _rpc_remap_peer(old_peer: int, new_peer: int, slot: int) -> void:
 ## RPC: Spawn object on remote clients only (local already spawned)
 @rpc("any_peer", "call_remote", "reliable")
 func spawn_object_networked(object_type: String, pos_x: float, pos_y: float, pos_z: float, object_id: int) -> void:
+	if object_type in ["terrain", "sandbox_terrain"] and _get_sender() > HOST_PEER_ID:
+		return
 	var pos = Vector3(pos_x, pos_y, pos_z)
 	var object_manager = get_node_or_null("/root/Main/ObjectManager")
 	if object_manager:
@@ -1194,8 +1202,10 @@ func broadcast_spawn(object_type: String, pos: Vector3, object_id: int) -> void:
 ## RPC: Spawn a free-placed sandbox terrain piece on remote clients (local already spawned).
 ## The object_id doubles as the cluster scatter seed, so forests/minefields build identically
 ## on every peer; move/rotate then reuse the generic network-id paths.
-@rpc("any_peer", "call_remote", "reliable")
+@rpc("authority", "call_remote", "reliable")
 func spawn_sandbox_terrain_networked(prop_id: String, kind: int, pos_x: float, pos_y: float, pos_z: float, object_id: int) -> void:
+	if _get_sender() > HOST_PEER_ID:
+		return
 	var object_manager = get_node_or_null("/root/Main/ObjectManager")
 	if object_manager:
 		object_manager.spawn_sandbox_terrain(prop_id, kind, Vector3(pos_x, pos_y, pos_z), false, object_id)
@@ -1413,12 +1423,13 @@ func move_objects_batch_networked(batch: Array) -> void:
 	if not om:
 		return
 	var id_to_node: Dictionary = om.pieces_by_number()   # once for the whole batch
+	var from_guest := _get_sender() > HOST_PEER_ID
 	# Apply positions: batch = [id, x, y, z, id, x, y, z, ...]
 	var i := 0
 	while i + 3 < batch.size():
 		var obj_id := int(batch[i])
 		var node: Node3D = id_to_node.get(obj_id)
-		if node:
+		if node and not (from_guest and UnitUtils.is_terrain(node)):
 			node.global_position = Vector3(float(batch[i + 1]), float(batch[i + 2]), float(batch[i + 3]))
 		i += 4
 
@@ -1771,11 +1782,12 @@ func rotate_objects_batch_networked(batch: Array) -> void:
 	if not om:
 		return
 	var id_to_node: Dictionary = om.pieces_by_number()
+	var from_guest := _get_sender() > HOST_PEER_ID
 	var i := 0
 	while i + 1 < batch.size():
 		var obj_id := int(batch[i])
 		var node: Node3D = id_to_node.get(obj_id)
-		if node:
+		if node and not (from_guest and UnitUtils.is_terrain(node)):
 			node.rotation.y = float(batch[i + 1])
 		i += 2
 
@@ -2582,6 +2594,8 @@ func reset_ready_state() -> void:
 ## the same network_id, keeping later move/delete syncs aligned.
 @rpc("any_peer", "call_remote", "reliable")
 func spawn_object_data_networked(obj_data: Dictionary) -> void:
+	if str(obj_data.get("type", "")) in ["terrain", "sandbox_terrain"] and _get_sender() > HOST_PEER_ID:
+		return
 	var main = get_node_or_null("/root/Main")
 	if main == null or main.save_manager == null:
 		return
@@ -2605,9 +2619,11 @@ func sync_object_visibility(object_id: int, is_visible: bool) -> void:
 	var object_manager = get_node_or_null("/root/Main/ObjectManager")
 	if object_manager == null:
 		return
+	var from_guest := _get_sender() > HOST_PEER_ID
 	for child in object_manager.get_children():
 		if child.has_meta("network_id") and int(child.get_meta("network_id")) == object_id:
-			DeletedState.apply(child, not is_visible)
+			if not (from_guest and UnitUtils.is_terrain(child)):
+				DeletedState.apply(child, not is_visible)
 			break
 
 
