@@ -5,7 +5,6 @@ use super::joined_placement::{set_down, unit, went};
 use super::lent_moves::open_ground;
 use super::*;
 use crate::acts::PENDING_EPOCH_JOINED_EXTRA_MOVES as NEW;
-use crate::activation::HOLD;
 
 const NEAR: &str = "keeps its position - another unit stands too close there";
 
