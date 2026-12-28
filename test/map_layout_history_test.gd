@@ -224,7 +224,7 @@ func _table_inches(points: Array) -> Array:
 	return out
 
 
-func test_host_undo_keeps_a_remote_marker_and_a_host_step_still_undoes() -> void:
+func test_host_undo_leaves_an_outside_marker_list_untouched_and_later_steps_store_markers_again() -> void:
 	_ed._toggle_objective_at_position(Vector2(30, 24))
 	var host_points: Array[Vector2] = []
 	host_points.assign(_ed.mission_objectives)
@@ -243,11 +243,15 @@ func test_host_undo_keeps_a_remote_marker_and_a_host_step_still_undoes() -> void
 
 	_ed.undo()
 	assert_int(_ed.placed_pieces.size()).is_equal(0)
-	assert_int(_ed.mission_objectives.size()).override_failure_message("Undo of the paint lost the guest's marker").is_equal(host_points.size() + 1)
+	assert_int(_ed.mission_objectives.size()).override_failure_message("Undo of the paint dropped the outside marker list").is_equal(host_points.size() + 1)
 
 	_ed.undo()
-	assert_int(_ed.mission_objectives.size()).override_failure_message("Undo of the host's marker did not keep the guest's marker").is_equal(1)
-	assert_float(_ed.mission_objectives[0].distance_to(remote_b)).override_failure_message("the guest's marker is not at its spot").is_less_equal(0.05)
+	assert_int(_ed.mission_objectives.size()).override_failure_message("Undo touched the outside marker list").is_equal(host_points.size() + 1)
+
+	_ed._toggle_objective_at_position(Vector2(10, 10))
+	assert_int(_ed._undo_stack.size()).is_equal(1)
+	_ed.undo()
+	assert_int(_ed.mission_objectives.size()).override_failure_message("A step made after the outside list no longer stored markers").is_equal(host_points.size() + 1)
 
 
 func test_redo_does_not_bring_back_a_remote_marker_a_guest_removed() -> void:
@@ -277,14 +281,12 @@ func test_a_remote_marker_reaches_an_open_paint_stroke_and_an_open_turn() -> voi
 	_ed.rotation_slider.drag_started.emit()
 	_ed.rotation_slider.value = 30.0
 	_ed.set_objectives_from_table_inches([Vector2(12.0, 0.0), Vector2(0.0, 12.0)])
+	var standing: Array = _ed.mission_objectives.duplicate()
 	_ed.rotation_slider.drag_ended.emit(true)
 	assert_int(_ed._undo_stack.size()).is_equal(1)
 	_ed.undo()
 	assert_float(_ed.grid_rotation_degrees).is_equal(0.0)
-	assert_int(_ed.mission_objectives.size()).is_equal(2)
-	var world: Array = _ed.get_objectives_for_overlay()
-	assert_float((world[0] as Vector3).distance_to(Vector3(12.0 * 0.0254, 0.0, 0.0))).is_less_equal(0.001)
-	assert_float((world[1] as Vector3).distance_to(Vector3(0.0, 0.0, 12.0 * 0.0254))).is_less_equal(0.001)
+	assert_array(_ed.mission_objectives).override_failure_message("Undo of the turn changed the outside marker list").is_equal(standing)
 
 
 func test_redo_while_the_slider_is_held_adds_no_stale_step_on_release() -> void:

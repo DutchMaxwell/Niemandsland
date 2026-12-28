@@ -163,6 +163,9 @@ var _redo_stack: Array[Dictionary] = []
 var _rotation_gesture_snapshot: Dictionary = {}
 var _rotation_gesture_active := false
 const UNDO_LIMIT := 50
+## The live owners of the markers, same order as mission_objectives (set by Main); a snapshot stores them.
+var objective_owners_provider: Callable = Callable()
+var _restored_objective_owners: Variant = null
 
 ## Available wall variants for manual edge placement (a single procedural default)
 var available_walls: Array[Dictionary] = []
@@ -1163,8 +1166,8 @@ func _snapshot() -> Dictionary:
 		"loaded_map": loaded_map,
 		"next_id": _next_piece_id,
 		"objectives": mission_objectives.duplicate(),
+		"objective_owners": objective_owners_provider.call() if objective_owners_provider.is_valid() else [],
 		"rotation": grid_rotation_degrees,
-		"objective_center": _objectives_center(),
 	}
 
 
@@ -1184,6 +1187,7 @@ func _apply_snapshot(snap: Dictionary) -> void:
 	_next_piece_id = int(snap.get("next_id", _next_piece_id))
 	if snap.has("objectives"):
 		mission_objectives.assign(snap["objectives"])
+		_restored_objective_owners = (snap.get("objective_owners", []) as Array).duplicate()
 		_update_objectives_status()
 		objectives_changed.emit(mission_objectives)
 	_rebuild_derived()
@@ -1249,6 +1253,13 @@ func redo() -> void:
 	_undo_stack.append(_snapshot())
 	_apply_snapshot(_redo_stack.pop_back())
 	_update_undo_redo_buttons()
+
+
+## Main takes the owners stored with a restored step once, then clears them.
+func take_restored_objective_owners() -> Variant:
+	var taken: Variant = _restored_objective_owners
+	_restored_objective_owners = null
+	return taken
 
 
 func _update_undo_redo_buttons() -> void:
@@ -3218,7 +3229,6 @@ func try_marker_pick(inch_pos: Vector2) -> bool:
 # ============================================================================
 
 const OBJECTIVE_SNAP_TOLERANCE := 1.5  # Inches - how close to click to remove an objective
-const OBJECTIVE_REMOTE_MATCH_TOLERANCE := 0.05  # Inches - same spot across a table-inch round trip
 
 ## Keep the same table centre for the click, existing markers and custom zones.
 func _add_objective(inch_pos: Vector2) -> void:
@@ -3316,76 +3326,23 @@ func get_objectives_for_overlay() -> Array[Vector3]:
 ## catalog resolves in; a table-centred inch is a world metre / 0.0254) as this editor's grid-origin list.
 ## The editor owns the objective list — the window close, the save and the multiplayer sync all read it —
 ## so a mission's markers have to live here too, not only on the overlay (audit S6-U1).
-func set_objectives_from_table_inches(table_inches: Array) -> void:
+func set_objectives_from_table_inches(table_inches: Array, owners: Array = []) -> void:
 	var center := _objectives_center()
-	var rotate := deg_to_rad(grid_rotation_degrees)
-	var unrotate := -rotate
-	var before: Array[Vector2] = []
-	for pos in mission_objectives:
-		before.append((pos - center).rotated(rotate))
-	var after: Array[Vector2] = []
-	for p in table_inches:
-		after.append(p as Vector2)
+	var unrotate := -deg_to_rad(grid_rotation_degrees)
 	var converted: Array[Vector2] = []
-	for p in after:
-		converted.append(p.rotated(unrotate) + center)
+	for p in table_inches:
+		converted.append((p as Vector2).rotated(unrotate) + center)
+	var live_owners: Array = objective_owners_provider.call() if objective_owners_provider.is_valid() else []
+	if converted != mission_objectives or (not owners.is_empty() and owners != live_owners):
+		for steps: Array in [_undo_stack, _redo_stack]:
+			for step: Dictionary in steps:
+				step.erase("objectives")
+				step.erase("objective_center")
+		for step: Dictionary in [_stroke_snapshot, _rotation_gesture_snapshot]:
+			step.erase("objectives")
+			step.erase("objective_center")
 	mission_objectives.assign(converted)
-	_reconcile_objective_history(before, after)
 	_update_objectives_status()
-
-
-## A wholesale list from outside (mission set-up, relic map, a guest's remote edit) is not a step of this
-## editor's history: apply the same add/remove delta in table inches to every stored snapshot, in that
-## snapshot's own grid (its rotation and centre), so Undo/Redo neither drops a remote marker nor brings a
-## removed one back.
-func _reconcile_objective_history(before: Array[Vector2], after: Array[Vector2]) -> void:
-	var removed: Array[Vector2] = []
-	for old_pos in before:
-		if not _objective_list_has(after, old_pos):
-			removed.append(old_pos)
-	var added: Array[Vector2] = []
-	for new_pos in after:
-		if not _objective_list_has(before, new_pos):
-			added.append(new_pos)
-	if removed.is_empty() and added.is_empty():
-		return
-	for snap: Dictionary in _undo_stack:
-		_reconcile_snapshot_objectives(snap, removed, added)
-	for snap: Dictionary in _redo_stack:
-		_reconcile_snapshot_objectives(snap, removed, added)
-	if not _stroke_snapshot.is_empty():
-		_reconcile_snapshot_objectives(_stroke_snapshot, removed, added)
-	if not _rotation_gesture_snapshot.is_empty():
-		_reconcile_snapshot_objectives(_rotation_gesture_snapshot, removed, added)
-
-
-func _objective_list_has(list: Array, point: Vector2) -> bool:
-	for pos: Vector2 in list:
-		if pos.distance_to(point) <= OBJECTIVE_REMOTE_MATCH_TOLERANCE:
-			return true
-	return false
-
-
-func _reconcile_snapshot_objectives(snap: Dictionary, removed_table: Array[Vector2], added_table: Array[Vector2]) -> void:
-	if not snap.has("objectives"):
-		return
-	var center: Vector2 = snap.get("objective_center", _objectives_center())
-	var unrotate := -deg_to_rad(float(snap.get("rotation", grid_rotation_degrees)))
-	var removed: Array[Vector2] = []
-	for pos in removed_table:
-		removed.append(pos.rotated(unrotate) + center)
-	var added: Array[Vector2] = []
-	for pos in added_table:
-		added.append(pos.rotated(unrotate) + center)
-	var kept: Array[Vector2] = []
-	for pos: Vector2 in snap["objectives"]:
-		if not _objective_list_has(removed, pos):
-			kept.append(pos)
-	for pos in added:
-		if not _objective_list_has(kept, pos):
-			kept.append(pos)
-	snap["objectives"] = kept
-
 
 # ============================================================================
 # Zoom Functions
