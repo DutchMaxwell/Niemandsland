@@ -17,6 +17,7 @@ var _asked := 0
 
 
 func after_test() -> void:
+	Engine.time_scale = 1.0
 	if _t != null:
 		_t.teardown()
 	_t = null
@@ -114,6 +115,11 @@ func _said(words: String) -> int:
 
 func _frames(method: String) -> Array:
 	return _t.net.wire.filter(func(f: Dictionary) -> bool: return f["p"] is Dictionary and f["p"].get("m") == method)
+
+
+## The marks this table has told: [unit, activated].
+func _marks() -> Array:
+	return _frames("sync_unit_activation").map(func(f: Dictionary) -> Array: return f["p"]["a"].slice(0, 2))
 
 
 ## Mine shoots at Foe: seven to nine of its ten dice hit. The other player's dice are all 1; its first
@@ -268,7 +274,7 @@ func test_an_end_the_host_never_heard_is_told_again() -> void:
 	assert_bool(_unit("Mine").is_activated).override_failure_message("it may act twice:\n" + _log()).is_true()
 	assert_float(_z("Mine")).is_equal(7.0)
 	assert_int(_said(AGAIN)).is_equal(0)
-	assert_array(_frames("sync_unit_activation").map(func(f: Dictionary) -> Array: return f["p"]["a"].slice(0, 2))) \
+	assert_array(_marks()) \
 		.override_failure_message("the host was not told").is_equal([[_unit("Mine").unit_id, true]])
 
 
@@ -710,6 +716,169 @@ func _only_end_is_left(z: float, left: int) -> void:
 	assert_float(_z("Mine")).override_failure_message("it walked again:\n" + _log()).is_equal(z)
 	await _t.end(_unit("Mine"))
 	assert_bool(_unit("Mine").is_activated).override_failure_message("its End does not end it:\n" + _log()).is_true()
+
+
+## From here the table plays the host, who was told `told` and has the wounds of the cut volley. The guest's seat is 1.
+func _as_host(told: Array) -> void:
+	_t.net.is_host = true
+	for f: Dictionary in told:
+		CoreActivation.on_start_told(_t.main, bytes_to_var(var_to_bytes(f["p"])), 1)
+	assert_dict(CoreActivation.told_start(1)).override_failure_message("fixture: the host knows of no start").is_not_empty()
+
+
+## Runs `job` and answers every roll that the other player is asked for with ones. Returns the kinds it was asked.
+func _answered(job: Callable) -> Array:
+	var kinds: Array = []
+	var ended: Array = []
+	_asked = _t.net.wire.filter(func(f: Dictionary) -> bool: return str(f["t"]) == "request_roll").size()
+	(func() -> void:
+		await job.call()
+		ended.append(true)).call()
+	var until := Time.get_ticks_msec() + 20000
+	while ended.is_empty() and Time.get_ticks_msec() < until:
+		var open: Array = _t.net.wire.filter(func(f: Dictionary) -> bool: return str(f["t"]) == "request_roll")
+		if _asked < open.size():
+			var p: Dictionary = open[_asked]["p"]
+			_asked += 1
+			kinds.append(str(p["kind"]))
+			_t.answer_owner(int(p["req"]), range(int(p["count"])).map(func(_i: int) -> int: return 1))
+		await get_tree().process_frame
+	assert_array(ended).override_failure_message("it never ended\n" + _log()).is_not_empty()
+	return kinds
+
+
+## Mine has walked 5 in and shot Foe below half; the link broke before Foe's Morale Test.
+func _cut_before_the_test() -> void:
+	await _table()
+	assert_bool(await _t.start(_unit("Mine"))).is_true()
+	await _walk(-5.0)
+	await _shoot("morale")
+	var told := _told()
+	await _rejoin()
+	assert_array(_unit("Foe").unit_properties.get("morale_owed", [])).override_failure_message("the host does not know of the test") \
+		.is_equal([_t.main.opr_army_manager.current_round, 10, 10, 1])
+	_as_host(told)
+
+
+func test_the_morale_test_that_was_owed_is_taken_once() -> void:
+	await _cut_before_the_test()
+	assert_array(await _answered(func() -> void: await CoreActivation.settle_cut(_t.main, 1, false))).is_equal(["morale"])
+	assert_bool(_unit("Foe").unit_properties.has("morale_owed")).is_false()
+	assert_bool(_unit("Mine").is_activated).override_failure_message("its player is back and has the End").is_false()
+	assert_array(await _answered(func() -> void: await CoreActivation.settle_cut(_t.main, 1, true))).is_empty()
+	assert_bool(_unit("Mine").is_activated).override_failure_message("its player is away now").is_true()
+
+
+## The control: a volley that ends as it should owes nothing afterwards.
+func test_a_volley_that_ends_owes_nothing() -> void:
+	await _table()
+	assert_bool(await _t.start(_unit("Mine"))).is_true()
+	await _shoot()
+	assert_int(_unit("Foe").get_alive_count()).is_less(10)
+	for who: String in ["Foe", "Mine"]:   # noted before the wounds or the Dangerous dice, taken back after them
+		var told := _frames("sync_unit_property").filter(func(f: Dictionary) -> bool:
+			return f["p"]["a"][0] == _unit(who).unit_id and f["p"]["a"][1] == "morale_owed")
+		assert_array(told.map(func(f: Dictionary) -> bool: return f["p"]["a"][2] == null)).override_failure_message(who).is_equal([false, true])
+		assert_bool(_unit(who).unit_properties.has("morale_owed")).is_false()
+
+
+## The guest closes the game or stays away: 25 seconds from the first loss, also when they were back in between.
+func test_a_player_who_stays_away(shot: bool, test_parameters := [[false], [true]]) -> void:
+	if shot:
+		await _cut_before_the_test()
+	else:
+		await _table()
+		assert_bool(await _t.start(_unit("Mine"))).is_true()
+		await _walk(-5.0)
+		CoreActivation.reset_all(_t.main)
+		_as_host(_told())
+	_t.net.peer_to_slot = {2: 2}
+	Engine.time_scale = 20.0
+	CoreActivation.wait_for_lost(_t.main)
+	await get_tree().create_timer(12.0).timeout
+	assert_dict(CoreActivation.told_start(1)).override_failure_message("settled before the time is over").is_not_empty()
+	await _answered(func() -> void: await get_tree().create_timer(40.0).timeout)
+	Engine.time_scale = 1.0
+	assert_dict(CoreActivation.told_start(1)).override_failure_message("nobody settled it:\n" + _log()).is_empty()
+	assert_bool(_unit("Mine").is_activated).override_failure_message(_log()).is_equal(shot)
+	assert_float(_z("Mine")).override_failure_message(_log()).is_equal(7.0 if shot else 12.0)
+
+
+## The attempt of the full table that the host has sent last.
+func _attempt() -> int:
+	return int(_t.net.wire.filter(func(f: Dictionary) -> bool: return str(f["t"]) == "sync_game_state").back()["p"]["state"]["attempt"])
+
+
+## The link is back in time, the table takes longer. The player is there, so it is waited for; only the report of the newest
+## table settles the seat, and only while its player is there. One that never comes ends the wait after a minute.
+func test_a_table_that_builds_slowly_is_waited_for(comes: bool, test_parameters := [[true], [false]]) -> void:
+	await _cut_before_the_test()
+	var owes := func() -> bool: return _unit("Foe").unit_properties.has("morale_owed")
+	_t.net.peer_to_slot = {1: 1, 2: 2}
+	ArmyImportFlow.send_state(_t.main, 1)
+	var before := _attempt()
+	_t.net._on_peer_disconnected(1)
+	_t.net.peer_to_slot = {2: 2}
+	CoreActivation.wait_for_lost(_t.main)
+	await ArmyImportFlow.time_passes(get_tree(), 10.0)
+	ArmyImportFlow.table_stands(_t.main, 1, before)
+	assert_bool(owes.call()).override_failure_message("a report from before the loss settled an empty seat").is_true()
+	_t.net.peer_to_slot = {1: 1, 2: 2}
+	ArmyImportFlow.send_state(_t.main, 1)
+	ArmyImportFlow.table_stands(_t.main, 1, before)
+	await ArmyImportFlow.time_passes(get_tree(), 40.0)   # 50 seconds after the loss, 40 after the return
+	assert_bool(owes.call()).override_failure_message("settled while the table is built:\n" + _log()).is_true()
+	var newest := _attempt()
+	_t.net.wire.clear()
+	await _answered(func() -> void:
+		if comes:
+			ArmyImportFlow.table_stands(_t.main, 1, newest)
+		await ArmyImportFlow.time_passes(get_tree(), 40.0))
+	assert_bool(owes.call()).override_failure_message("nobody settled it:\n" + _log()).is_false()
+	assert_bool(_unit("Mine").is_activated).override_failure_message(_log()).is_equal(not comes)   # the player who is back has the End
+	assert_array(_marks()).override_failure_message("what the other table was told").is_equal([] if comes else [[_unit("Mine").unit_id, true]])
+	assert_int(_frames("sync_turn_state").size()).override_failure_message("how often the turn went on").is_equal(0 if comes else 1)
+
+
+## The guest's table takes more than a minute, and by then this host has put the walk back. The End that the guest tells again
+## out of that table comes too late: the unit has not acted, both tables say so and the turn stays. In time, the End counts.
+## Both hold also when the host has switched the rules to Manual meanwhile.
+func test_an_end_out_of_a_table_that_took_too_long_is_refused(in_time: bool, level: int, test_parameters := [
+		[true, RulesAutomation.Level.AUTOMATIC], [false, RulesAutomation.Level.AUTOMATIC], [true, RulesAutomation.Level.MANUAL],
+		[false, RulesAutomation.Level.MANUAL]]) -> void:
+	await _table()
+	assert_bool(await _t.start(_unit("Mine"))).is_true()
+	await _walk(-5.0)
+	CoreActivation.reset_all(_t.main)
+	_as_host(_told())
+	_t.main.opr_army_manager.rules_automation = level
+	_t.net.peer_to_slot = {1: 1, 2: 2}
+	ArmyImportFlow.send_state(_t.main, 1)
+	if not in_time:
+		await ArmyImportFlow.time_passes(get_tree(), 65.0)
+	assert_float(_z("Mine")).override_failure_message("fixture: the walk").is_equal(7.0 if in_time else 12.0)
+	_t.net.wire.clear()
+	_t.net._deliver(1, {"t": "rpc", "p": {"m": "sync_unit_activation", "a": [_unit("Mine").unit_id, true, _t.main.opr_army_manager.current_round]}})
+	await _t.runner.simulate_frames(5)
+	assert_bool(_unit("Mine").is_activated).override_failure_message(_log()).is_equal(in_time)
+	if not in_time:
+		assert_array(_marks()).override_failure_message("the guest was not told").is_equal([[_unit("Mine").unit_id, false]])
+		assert_array(_frames("sync_turn_state")).override_failure_message("the turn went on").is_empty()
+
+
+## The first loss counts: back after ten seconds and lost again, 24 seconds after it, the player has one second left.
+func test_a_second_loss_does_not_start_the_time_again() -> void:
+	await _table()
+	assert_bool(await _t.start(_unit("Mine"))).is_true()
+	await _walk(-5.0)
+	CoreActivation.reset_all(_t.main)
+	_as_host(_told())
+	_t.net.peer_to_slot = {2: 2}
+	CoreActivation._lost_since[1] = Time.get_ticks_msec() - 24000
+	CoreActivation.wait_for_lost(_t.main)
+	await get_tree().create_timer(2.0).timeout
+	assert_dict(CoreActivation.told_start(1)).override_failure_message("the time began again").is_empty()
+	assert_float(_z("Mine")).is_equal(12.0)
 
 
 ## The shot is over and only the step after it is left: the unit stays where it shot from, and its End offers the step again.

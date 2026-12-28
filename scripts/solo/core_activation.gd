@@ -1702,6 +1702,7 @@ static func drive(main, h: int, unit: GameUnit, transcript: Array, ai: bool,
 	var table_no := _tables
 	var fallen := 0          # the landings of the answers so far
 	var attacked := false    # a die of the attack itself has been thrown: what lands from here on is its effect
+	var owing: Array = []    # the units this action has told `morale_owed` of
 	for step in MAX_STEPS:
 		# A question or another table's dice were waited for: the round, or the activation with its table, may be gone by now.
 		if step > 0 and (_tables != table_no or ((not ai or str(r.get("id", "")).begins_with("feat:")) and (
@@ -1751,6 +1752,9 @@ static func drive(main, h: int, unit: GameUnit, transcript: Array, ai: bool,
 		if attacked and (r.get("landings", []) as Array).size() > fallen and unit in [_shooting, _charging]:
 			if unit == _shooting: main._sync_unit_property(unit, "shot_round", round_no)   # before the wound itself
 			else: main._sync_unit_property(unit, "fought_round", round_no)
+		if not ai and not (attacked and is_charge):   # a melee has a test of its own, for its loser
+			for entry: Dictionary in (r.get("landings", []) as Array).slice(fallen):
+				owing.append(_owe_morale(main, main.opr_army_manager.game_units.get(str(entry["unit"]))))
 		fallen = (r.get("landings", []) as Array).size()
 		await land_step(main, unit, r.get("landings", []), start_models, landed)
 		_charge_landing = prev_cl
@@ -1839,6 +1843,8 @@ static func drive(main, h: int, unit: GameUnit, transcript: Array, ai: bool,
 				new_breaks(core, h, r.get("illegal", [])))
 			_beat_actor = prev_actor
 			_charge_landing = prev_cl2
+			for u: GameUnit in owing:
+				main._sync_unit_property(u, "morale_owed", null)   # tested, or not due
 			if not ai and transcript.any(func(e: Dictionary) -> bool: return str(e.get("t", "")) == "faces"):
 				tell_step(main)   # an End without dice is no step of its own: nothing of it is missing at the host
 			if not keep_handle:
@@ -5788,11 +5794,13 @@ static func ground_test(main, unit: GameUnit) -> bool:
 	s["ground_rolling"] = true
 	var were := unit.get_alive_models_with_attached()
 	var before := [SoloController.combined_alive(unit), main._solo_unit_wounds_now(unit)]
+	var owes := _owe_morale(main, unit)
 	var r := await run_dangerous(main, unit, 0, {"from_terrain": true, "session": s, "walked": (_cast_placed(main, unit, s) + [{}])[0]})
 	s.erase("ground_rolling")
 	if not is_same(s, _sessions.get(unit.unit_id)):
 		return false
 	if int(r.get("rolled", 0)) == 0:
+		main._sync_unit_property(owes, "morale_owed", null)
 		return true
 	table_paid_dangerous(unit)
 	s["ground_before"] = before
@@ -5815,6 +5823,11 @@ static func ground_tested(gu: GameUnit) -> bool:
 
 ## Core Rules v3.6.1, Morale: the wounds of a test rolled before the cast count at the activation's end (never after a melee).
 static func _ground_morale(main, gu: GameUnit) -> void:
+	await _test_ground_morale(main, gu)
+	main._sync_unit_property(gu, "morale_owed", null)
+
+
+static func _test_ground_morale(main, gu: GameUnit) -> void:
 	var s: Dictionary = _sessions.get(gu.unit_id, {})
 	if not _defer_dangerous_morale():
 		var was: Array = s.get("ground_before", [])
@@ -7247,6 +7260,10 @@ static var _begun := 0   # counts the activations this player has started
 static var _told_starts: Dictionary = {}
 ## The activations this player has ended: unit id -> [round, what the host had been told of it by then, the table it was on].
 static var _ended: Dictionary = {}
+## The host waits this long, from the first loss it sees, for the player of an open activation; then its own table settles it.
+const CUT_WAIT_S := 25.0
+const BUILD_WAIT_S := 60.0   # the most a returned player's table may take, from the return of the link
+static var _lost_since: Dictionary = {}   # seat -> msec of that first loss
 
 
 ## The host sends the same table again under an open activation: remember where it began. Another table (`gone`) forgets it.
@@ -7257,6 +7274,7 @@ static func note_cut(main, gone: bool, told := {}) -> void:
 		_cut = {}
 		_told_starts = {}
 		_ended = {}
+		_lost_since = {}
 		return
 	for id: String in _sessions:
 		var gu: GameUnit = main.opr_army_manager.get_game_unit_by_id(id)
@@ -7298,6 +7316,7 @@ static func forget_end(main, gu: GameUnit) -> void:
 	var open: GameUnit = main.opr_army_manager.get_game_unit_by_id(str(told_start(seat).get("unit", "")))
 	if open == null or main._solo_combat_unit(open) == main._solo_combat_unit(gu):
 		_told_starts.erase(seat)
+		_lost_since.erase(seat)
 	if not main.network_manager.is_host:
 		_ended.erase(gu.unit_id)
 
@@ -7314,6 +7333,78 @@ static func on_start_told(main, start: Dictionary, seat: int) -> void:
 
 static func told_start(seat: int) -> Dictionary:
 	return _told_starts.get(seat, {})
+
+
+## The host has lost a player: the time runs for every seat that has an activation open and nobody there.
+static func wait_for_lost(main) -> void:
+	for seat: int in _told_starts:
+		if main.network_manager.is_host and main._solo_peer_for_slot(seat) == 0:
+			_wait_for_seat(main, seat)
+
+
+## A second loss in the same activation does not start the time again.
+static func _wait_for_seat(main, seat: int) -> void:
+	var since: int = _lost_since.get_or_add(seat, Time.get_ticks_msec())
+	await main.get_tree().create_timer(maxf(0.0, CUT_WAIT_S - (Time.get_ticks_msec() - since) / 1000.0)).timeout
+	if is_instance_valid(main) and _lost_since.get(seat) == since and main._solo_peer_for_slot(seat) == 0:
+		await settle_cut(main, seat, true)
+
+
+## A lost player's link stands again: they are there, and their table takes its time to build. One that has not reported when
+## the longest time is over is settled as for a player who stays away.
+static func wait_for_table(main, peer: int, attempt: int) -> void:
+	await main.get_tree().create_timer(BUILD_WAIT_S).timeout
+	if is_instance_valid(main) and main.network_manager.table_number.give_up(peer, attempt):
+		await settle_cut(main, main.network_manager.slot_for_peer(peer), true)
+
+
+## The room is over: this table waits for nobody any more.
+static func settle_all(main) -> void:
+	for seat: int in _told_starts.keys():
+		await settle_cut(main, seat, true)
+
+
+## The host settles what a lost connection has left of `seat`'s activation, once: the player's table stands again, or they
+## stay away. Nothing of an attack has landed: the unit is back at its start. Otherwise the attack is made: its player still
+## has the End, and for one who stays away this table ends it. The Morale Tests for wounds that have landed are taken.
+static func settle_cut(main, seat: int, away: bool) -> void:
+	var s := told_start(seat)
+	if s.is_empty():
+		return
+	var gu: GameUnit = main.opr_army_manager.get_game_unit_by_id(str(s.get("unit", "")))
+	var made := gu != null and attack_landed(gu, main.opr_army_manager.current_round)
+	if away:
+		_cut = s
+		restart_cut(main)
+	if away or not made:
+		_told_starts.erase(seat)
+		_lost_since.erase(seat)
+	var table_no := _tables
+	for unit: GameUnit in main.opr_army_manager.get_all_game_units():
+		var owed: Array = unit.unit_properties.get("morale_owed", [])
+		if owed.is_empty() or int(owed[3]) != seat:
+			continue   # another guest's action, still running
+		main._sync_unit_property(unit, "morale_owed", null)
+		if int(owed[0]) == main.opr_army_manager.current_round and not SoloController.unit_gone(unit):
+			await run_wound_morale(main, unit, int(owed[1]), int(owed[2]), {"cause": "wounds before the lost connection"})
+			if _tables != table_no:
+				return
+	if away and made and not gu.is_activated:
+		gu.activate(1)
+		main._log_rule_event(BattleLog.Category.GENERAL, "%s: its player is away, the activation ends with what has landed." % gu.get_name())
+		main.network_manager.broadcast_unit_activation(gu)
+		await main._on_remote_activation_updated(gu)
+
+
+## A guest tells every table what `gu` was before its first wounds of this action, ahead of the wounds: after a lost connection
+## the host knows whose Morale Test is owed. Returns the unit when this call wrote it.
+static func _owe_morale(main, gu: GameUnit) -> GameUnit:
+	var unit: GameUnit = main._solo_combat_unit(gu) if gu != null else null
+	if unit == null or unit.unit_properties.has("morale_owed") or main.network_manager == null or not main.network_manager.follows_a_host():
+		return null
+	main._sync_unit_property(unit, "morale_owed",
+		[main.opr_army_manager.current_round, SoloController.combined_alive(unit), main._solo_unit_wounds_now(unit), main.network_manager.get_my_player_slot()])
+	return unit
 
 
 ## The table stands again, with the cut activation's unit where it had walked to. As after a load it begins again at its

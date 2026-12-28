@@ -6,6 +6,7 @@ extends GdUnitTestSuite
 ## wire is still ignored (step 1.4): the agreement is the only door.
 
 const E2EBoot := preload("res://test/e2e/e2e_boot.gd")
+const ReplacedTable := preload("res://test/support/replaced_table_facade.gd")
 const MANUAL := RulesAutomation.Level.MANUAL
 const AUTOMATIC := RulesAutomation.Level.AUTOMATIC
 
@@ -70,6 +71,11 @@ func _cmds(type: String) -> int:
 	return n
 
 
+## The number of the newest proposal this table has sent.
+func _asked() -> int:
+	return int(_fake.cmds.filter(func(c: Dictionary) -> bool: return c["t"] == "propose_rules_automation").back()["p"].get("id", 0))
+
+
 func _lines(needle: String) -> int:
 	var n := 0
 	for e in _main.battle_log.entries():
@@ -87,10 +93,88 @@ func test_automatic_needs_the_second_peers_confirm() -> void:
 	assert_int(_main.opr_army_manager.rules_automation).is_equal(MANUAL)
 	# Only our own proposal, answered by the peer's confirm, turns Automatic on.
 	assert_bool(_main.propose_rules_automation()).is_true()
-	_main._on_network_command("confirm_rules_automation", {}, 2)
+	_main._on_network_command("confirm_rules_automation", {"id": _asked()}, 2)
 	assert_int(_main.opr_army_manager.rules_automation).is_equal(AUTOMATIC)
 	assert_bool(_main._rules_proposal_pending).is_false()
 	assert_int(_lines("Rules automation: Automatic (agreed by P1 and P2)")).is_equal(1)
+
+
+## The first proposal ran out and a second one is open when the answer to the first one arrives: the second stays open. A
+## late Yes has switched the other table already, so that table is told to go back. The answer to the second counts, once.
+func test_an_answer_counts_for_its_own_proposal(late: String, test_parameters := [["confirm"], ["decline"]]) -> void:
+	_main.opr_army_manager.rules_automation = MANUAL
+	assert_bool(_main.propose_rules_automation()).is_true()
+	var first := _asked()
+	ReplacedTable.rules_proposal_runs_out(_main)
+	assert_bool(_main.propose_rules_automation()).is_true()
+	_fake.cmds.clear()
+	RoundHarness.network_command(_main, "%s_rules_automation" % late, {"id": first}, 2)
+	assert_int(_main.opr_army_manager.rules_automation).override_failure_message("a late answer switched the rules on").is_equal(MANUAL)
+	assert_bool(ReplacedTable.rules_proposal_pending(_main)).override_failure_message("a late answer closed the open proposal").is_true()
+	assert_int(_lines("did not agree")).is_zero()
+	assert_array(_fake.cmds).is_equal([{"t": "sync_rules_automation", "p": {"level": MANUAL, "yes": first}, "to": 2}] if late == "confirm" else [])
+	for copy in 2:
+		RoundHarness.network_command(_main, "confirm_rules_automation", {"id": first + 1}, 2)
+	assert_int(_main.opr_army_manager.rules_automation).is_equal(AUTOMATIC)
+	assert_int(_lines("Rules automation: Automatic (agreed by P1 and P2)")).is_equal(1)
+
+
+## This table's Yes came too late, so the other one sends it back to Manual. When that arrives after this table has agreed to
+## the next proposal, both have switched and it changes nothing; before, and when nothing else was asked, it counts. A player's
+## own switch to Manual always counts.
+func test_a_late_yes_is_taken_back_and_no_newer_one(case: String, level: int, test_parameters := [["alone", MANUAL],
+		["the next card is open", MANUAL], ["agreed again", AUTOMATIC], ["agreed again, then switched off", MANUAL]]) -> void:
+	_main.opr_army_manager.rules_automation = MANUAL
+	RoundHarness.network_command(_main, "propose_rules_automation", {"id": 1}, 2)
+	await _agree()
+	assert_int(_main.opr_army_manager.rules_automation).is_equal(AUTOMATIC)
+	if case != "alone":
+		RoundHarness.network_command(_main, "propose_rules_automation", {"id": 2}, 2)
+	if case.begins_with("agreed again"):
+		await _agree()
+	RoundHarness.network_command(_main, "sync_rules_automation", {"level": MANUAL, "yes": 1}, 2)
+	if case.ends_with("switched off"):
+		RoundHarness.network_command(_main, "sync_rules_automation", {"level": MANUAL}, 2)
+	assert_int(_main.opr_army_manager.rules_automation).override_failure_message(case).is_equal(level)
+	if case == "the next card is open":
+		await _agree()
+		assert_int(_main.opr_army_manager.rules_automation).override_failure_message("the Yes to the next one").is_equal(AUTOMATIC)
+
+
+## The player presses Agree on the open card.
+func _agree() -> void:
+	var cards: Array = _main.get_children().filter(func(n: Node) -> bool: return n is PromptCard and n.title == "Turn on automatic rules?" \
+			and not n.is_queued_for_deletion())
+	assert_int(cards.size()).is_equal(1)
+	(cards[0] as PromptCard).ok_button.pressed.emit()
+	await _runner.simulate_frames(2)
+
+
+## Asked again while the card is still open: one card, and its answer names the newer proposal and goes to who asked.
+func test_the_answer_names_the_newest_proposal() -> void:
+	_main.opr_army_manager.rules_automation = MANUAL
+	for id: int in [4, 5]:
+		RoundHarness.network_command(_main, "propose_rules_automation", {"id": id}, 2)
+	await _agree()
+	assert_array(_fake.cmds.filter(func(c: Dictionary) -> bool: return c["t"] == "confirm_rules_automation")) \
+		.is_equal([{"t": "confirm_rules_automation", "p": {"id": 5}, "to": 2}])
+
+
+## Another player asks while the card is open: the card names that player from then on, and the answer goes there with that
+## proposal's number.
+func test_a_second_player_who_asks_takes_the_card_over() -> void:
+	_main.opr_army_manager.rules_automation = MANUAL
+	_fake.player_names = {2: "Ann", 3: "Ben"}
+	RoundHarness.network_command(_main, "propose_rules_automation", {"id": 2}, 2)
+	await _runner.simulate_frames(2)
+	RoundHarness.network_command(_main, "propose_rules_automation", {"id": 1}, 3)
+	await _runner.simulate_frames(2)
+	var asks: Array = _main.find_children("*", "Label", true, false).filter(func(l: Label) -> bool:
+		return l.text.contains("asks to turn Rules automation on") and l.is_visible_in_tree()).map(func(l: Label) -> String: return l.text.left(3))
+	assert_array(asks).is_equal(["Ben"])
+	await _agree()
+	assert_array(_fake.cmds.filter(func(c: Dictionary) -> bool: return c["t"] == "confirm_rules_automation")) \
+		.is_equal([{"t": "confirm_rules_automation", "p": {"id": 1}, "to": 3}])
 
 
 func test_a_guest_can_propose_and_the_chip_shows_it_is_waiting() -> void:

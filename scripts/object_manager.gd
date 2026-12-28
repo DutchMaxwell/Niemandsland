@@ -5648,23 +5648,24 @@ func paste_from_clipboard(cursor_pos: Vector3) -> void:
 			continue
 
 		var copy: Node3D = null
-		var army_source := _is_army_node(obj)
+		var army_source := _is_army_node(obj) or obj.has_meta("prop_models")
 
 		# Check if it's a TTS import (has mesh URL meta)
 		if obj.has_meta("tts_mesh_url"):
 			copy = _duplicate_tts_object(obj)
 		else:
-			# Generic duplication for other objects. Assign a FRESH unique
-			# network_id (duplicate() inherits the source's, which would collide
-			# in multiplayer); +50000 keeps pasted copies clear of the per-type
-			# id offsets (miniature 0, terrain 10000, custom 20000, tts 30000,
-			# generated terrain 40000).
-			copy = obj.duplicate()
-			if army_source:
-				_strip_army_identity(copy)
+			# Reserve a separate range above the army slots even after many pastes.
+			copy = _copy_army_prop(obj) if army_source else obj.duplicate()
+			if copy == null:
+				continue
+			var offset_id := 1_000_000_000
+			if _network_manager and _network_manager.is_multiplayer_active():
+				offset_id += _network_manager.get_my_player_slot() * OPRArmyManager.OPR_NET_ID_SLOT_STRIDE
 			_object_counter += 1
+			while find_by_network_id(_object_counter + offset_id) != null:
+				_object_counter += 1
 			copy.name = obj.name.split("_")[0] + "_%d" % _object_counter
-			copy.set_meta("network_id", _object_counter + 50000)
+			copy.set_meta("network_id", _object_counter + offset_id)
 
 		if copy:
 			add_child(copy)
@@ -5674,8 +5675,7 @@ func paste_from_clipboard(cursor_pos: Vector3) -> void:
 			copy.global_position.y = obj.global_position.y  # Keep original height
 			# Select the pasted object
 			_add_to_selection(copy)
-			if not army_source:
-				_broadcast_pasted_copy(copy)
+			_broadcast_pasted_copy(copy)
 			_pasted_nodes_scratch.append(copy)
 			pasted_count += 1
 
@@ -5688,7 +5688,7 @@ func paste_from_clipboard(cursor_pos: Vector3) -> void:
 ## Meta keys and groups that tie a node to one army unit. Node.duplicate() copies metas BY REFERENCE, so a
 ## copy that keeps them resolves to the ORIGINAL's GameUnit / ModelInstance / Regiment / tray and Delete on
 ## the copy parks or deletes the original (S8-U4).
-const _ARMY_IDENTITY_METAS: Array[String] = ["game_unit", "model_instance", "model_index", "opr_unit", "regiment", RegimentTray.MEMBER_META]
+const _ARMY_IDENTITY_METAS: Array[String] = ["game_unit", "model_instance", "model_index", "opr_unit", "regiment", "opr_player_id", "network_id", RegimentTray.MEMBER_META]
 const _ARMY_IDENTITY_GROUPS: Array[String] = ["opr_unit", "unit"]
 
 
@@ -5712,11 +5712,86 @@ static func _strip_army_identity(root: Node) -> void:
 				n.remove_from_group(group_name)
 
 
-## Mirror a pasted/duplicated object to remote peers by serializing it and
-## letting SaveManager._deserialize_object reconstruct it with the same
-## network_id. Copies of OPR army nodes are never sent (paste_from_clipboard skips
-## them: they are re-imported, not pasted, and depend on per-load game-unit state
-## that peers do not have live).
+## Keep only the inputs used to draw the model and its base, never its army record.
+static func _prop_appearance(src: Node3D) -> Dictionary:
+	var unit := UnitUtils.get_game_unit(src)
+	var model := UnitUtils.get_model_instance(src)
+	var props := unit.unit_properties if unit else {}
+	var look := {"glb_name": src.get_meta("glb_name", props.get("name", ""))}
+	if src.has_meta("stand_in_height"):
+		look["stand_in_height"] = src.get_meta("stand_in_height")
+	if model and model.properties.has("item_base"):
+		props = OPRArmyManager.model_base_props(props, model)
+	elif model:
+		look["tough"] = int(model.properties.get("tough", 0))
+	for key in ["name", "faction_folder", "mount_name", "player_id", "base_width_mm", "base_depth_mm",
+			"base_size_round", "base_is_oval", "base_is_square", "base_from_tough", "base_stock_tough",
+			"size", "game_system", "special_rules"]:
+		if props.has(key):
+			look[key] = props[key]
+	return look
+
+
+func _copy_army_prop(src: Node3D) -> Node3D:
+	var models: Array = src.get_meta("prop_models", [])
+	if src is RegimentTray:
+		for member in src.get_children():
+			if member is Node3D and member.has_meta(RegimentTray.MEMBER_META):
+				var look := _prop_appearance(member)
+				var pos: Vector3 = member.position
+				var angles: Vector3 = member.rotation_degrees
+				look["offset"] = [pos.x, pos.y, pos.z]
+				look["angles"] = [angles.x, angles.y, angles.z]
+				models.append(look)
+	elif models.is_empty():
+		models.append(_prop_appearance(src))
+	if models.is_empty():
+		return null
+	var main = get_node_or_null("/root/Main")
+	var army: OPRArmyManager = main.save_manager.army_manager if main and main.save_manager else null
+	var root := detached_prop(models, army)
+	root.rotation = src.rotation
+	return root
+
+
+## Register one body immediately so moves and deletes during a download still find it.
+func detached_prop(models: Array, army: OPRArmyManager) -> StaticBody3D:
+	var root := StaticBody3D.new()
+	root.collision_layer = OPRArmyManager.MINIATURE_COLLISION_LAYER
+	root.add_to_group("selectable")
+	root.add_to_group("miniature")
+	root.set_meta("prop_models", models.duplicate(true))
+	_fill_prop(root, models, army)
+	return root
+
+
+func _fill_prop(root: StaticBody3D, models: Array, army: OPRArmyManager) -> void:
+	if army and army.model_library:
+		await army.model_library.ensure_models(ScenarioLoader.model_specs({"objects": [{"prop_models": models}]}))
+		if not is_instance_valid(root) or root.is_queued_for_deletion() or not is_instance_valid(army):
+			return
+	var builder := army if army else OPRArmyManager.new()
+	for look: Dictionary in models:
+		var figure := builder.create_model_from_properties(look, int(look.get("tough", 0)), str(look.get("glb_name", "")))
+		_strip_army_identity(figure)
+		figure.remove_from_group("selectable")
+		figure.remove_from_group("miniature")
+		if look.has("offset"):
+			figure.position = Vector3(look.offset[0], look.offset[1], look.offset[2])
+			figure.rotation_degrees = Vector3(look.angles[0], look.angles[1], look.angles[2])
+		root.add_child(figure)
+		for shape in figure.get_children():
+			if shape is CollisionShape3D:
+				var local: Transform3D = figure.transform * shape.transform
+				shape.reparent(root, false)
+				shape.transform = local
+	if not army:
+		builder.free()
+	if root.get_meta("locked", false):
+		_set_object_dimmed(root, true)
+
+
+## Send the same record as a late join, with a fresh ID for this copy.
 func _broadcast_pasted_copy(copy: Node3D) -> void:
 	if not _network_manager or not _network_manager.is_multiplayer_active():
 		return
