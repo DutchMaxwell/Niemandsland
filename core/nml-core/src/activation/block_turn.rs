@@ -27,5 +27,5 @@ pub(super) fn turned(state: &State, u: usize, declared: i64, placed: &[[f64; 3]]
     let at: Vec<[f64; 3]> = start.iter().map(|&&p| { let w = to.to_world(from.to_local(p)); [w[0], p[1], w[2]] }).collect();
     let anchor = to.to_world([0.0, from.half_extents[1]]);
     let held = near(pose.anchor, anchor) && at.len() == placed.len() && at.iter().zip(placed).all(|(a, b)| near(*a, *b));
-    held.then_some((BlockPose { anchor, facing_rad: pose.facing_rad }, at))
+    held.then_some((BlockPose { anchor, ..pose }, at))
 }
