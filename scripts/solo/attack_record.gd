@@ -117,6 +117,25 @@ static func open_attack(main, seat: int) -> int:
 	return _held(seat) if attacked(main, seat) else 0
 
 
+static func _round_mark(a: Dictionary) -> String:
+	return "fought_round" if a["charge"] else "shot_round"
+
+
+## A first die spends the attack even if the guest later plays on alone. Mark only the guest's copy.
+## The host still finishes the rolls and tells the guest when the wait is over.
+static func put_open_attack(main, seat: int, state: Dictionary) -> void:
+	state["open_attack"] = open_attack(main, seat)
+	if not state["open_attack"]:
+		return
+	var a: Dictionary = _kept[seat]
+	if a["unit"] != state["open_start"].get("unit"):
+		return
+	for unit: Dictionary in state["game_units"]:
+		if unit["unit_id"] == a["unit"]:
+			unit["unit_properties"][_round_mark(a)] = main.opr_army_manager.current_round
+			return
+
+
 ## Whether a die of `seat`'s open attack at this table is recorded: from then on the attack is made.
 static func attacked(main, seat: int) -> bool:
 	var a: Dictionary = _kept.get(seat, {})
@@ -138,7 +157,7 @@ static func finish(main, seat: int, gu: GameUnit) -> void:
 	var a: Dictionary = _kept.get(seat, {})
 	if not attacked(main, seat) or str(a["unit"]) != gu.unit_id:
 		return
-	main._sync_unit_property(gu, "fought_round" if a["charge"] else "shot_round", main.opr_army_manager.current_round)
+	main._sync_unit_property(gu, _round_mark(a), main.opr_army_manager.current_round)
 	main._ensure_solo_controller()
 	var core: Object = (main.solo_controller as SoloController)._core_node_ready()
 	core.release(CoreActivation.capture(main, true))   # the core knows this table's units and ground before it takes the board
@@ -183,7 +202,7 @@ static func ask(main, seat: int, question: Dictionary) -> Dictionary:
 	while CoreActivation.settling.get(seat, CoreActivation.GONE) != CoreActivation.GONE:
 		var peer: int = main._solo_peer_for_slot(seat)
 		if peer != 0 and CoreActivation.settling.get(seat) == CoreActivation.THERE and main.network_manager.is_multiplayer_active():
-			var reply: Dictionary = await main._owner_request(peer, question)
+			var reply: Dictionary = await main._owner_request(peer, question.merged({"again": true}))
 			if bool(reply.get("done", false)) or (main._solo_peer_for_slot(seat) == peer and main.network_manager.is_multiplayer_active()):
 				return reply   # answered, or there and silent for its whole time
 		await main.get_tree().create_timer(0.2).timeout

@@ -52,7 +52,7 @@ fn charge_rolled(st: &State, terrain: &Terrain, to: Option<([f64; 2], f64)>, rol
     let target = st.roster.keys[1].clone();
     let mut inputs = vec![Input::Begin];
     if rolled > 0.0 {
-        inputs.push(Input::Paid { start: false, dangerous: false, beats: false, surprise: false, pre_melee: [0, 0], wounds_start: None, bounding_in: rolled });
+        inputs.push(Input::Paid { start: false, dangerous: false, beats: false, surprise: false, pre_melee: [0, 0], wounds_start: None, bounding_in: rolled.into() });
     }
     if let Some(([x, z], deg)) = to {
         let yaw: f64 = deg.to_radians();
@@ -138,7 +138,7 @@ fn a_pose_within_the_tolerance_stands_exactly_on_the_end() {
 fn a_drop_short_of_every_end_is_refused_with_its_reason() {
     let st = duel(10, 5, [0.0, 6.0], 180.0);
     assert_eq!(refused(charge(&st, Some(([0.0, FRONT_Z + 0.5 * IN2M], 180.0)))),
-        "Block: a charge ends in contact, as many models as the block can bring there");
+        "Block: a charge ends in contact. 0 of 5 models in contact. Move 0.5\" closer.");
 }
 
 /// Flush on the front but with fewer models than the block can bring there: not as good, refused.
@@ -146,7 +146,7 @@ fn a_drop_short_of_every_end_is_refused_with_its_reason() {
 fn a_drop_with_fewer_models_in_contact_is_refused() {
     let st = duel(10, 5, [0.0, 6.0], 180.0);
     assert_eq!(refused(charge(&st, Some(([3.0 * BASE_M, FRONT_Z], 180.0)))),
-        "Block: a charge ends in contact, as many models as the block can bring there");
+        "Block: a charge ends in contact. 2 of 5 models in contact. Slide along the edge to reach more models.");
 }
 
 /// The computer's charge and a player's drop on the same end leave the same table.
@@ -171,7 +171,7 @@ fn a_drop_beside_the_last_place_with_every_model_takes_it() {
     let (after, _) = done(charge(&st, Some(([edge + 0.04 * IN2M, FRONT_Z], 180.0))));
     stands(&after, 0, [edge, FRONT_Z], 180.0);
     assert_eq!(refused(charge(&st, Some(([edge + 0.11 * IN2M, FRONT_Z], 180.0)))),
-        "Block: a charge ends in contact, as many models as the block can bring there");
+        "Block: a charge ends in contact. 2 of 3 models in contact. Slide along the edge to reach more models.");
 }
 
 /// RG-16c: two thin walls, each with a gap a hair wider than one base, that only a way on one slope passes. The search
@@ -216,7 +216,7 @@ fn charge_after_a_pickup_must_match_the_unrestricted_contact() {
     // The sampled pivot fixes a way with three models in contact. A free approach brings five.
     let pickup = Pose { centre: [5. * IN2M, 0., 7. * IN2M], facing_rad: 199.9391084_f64.to_radians() };
     let hit = preview(&st, 0, &statics, &terrain, [0.9144, 0.6096], Mode::Charge, 0., &[pickup], Some(1), seams).unwrap();
-    assert_eq!(hit.reason.as_deref(), Some("Block: a charge ends in contact, as many models as the block can bring there"));
+    assert_eq!(hit.reason.as_deref(), Some("Block: a charge ends in contact. 3 of 5 models in contact. Slide along the edge to reach more models."));
     assert_eq!(hit.accepted, [pickup]);
     assert_eq!(hit.pose, pickup);
     assert!(hit.target_pose.is_none());
@@ -318,13 +318,31 @@ fn a_joined_hero_s_way_is_asked_by_the_hero_s_own_rules() {
         matches!(charge_over(&st, t, Some(([0.0, (4.0 + BASE_IN) * IN2M], 180.0))), ActStep::Done { .. })
     };
     assert!(!short(8.0, &wall, "", ""), "a wall bars the only way");
-    assert!(!short(8.0, &wall, "Flying", ""), "the host flies, the Hero who has the way does not");
+    assert!(short(8.0, &wall, "Flying", ""), "the host's own models fly over the units and the wall");
     assert!(short(8.0, &wall, "", "Flying"), "the Hero flies");
     let (near, far) = (5.0 + 1.5 * BASE_IN, 8.0 + 1.5 * BASE_IN);
     assert!(short(near, &forest, "", ""), "5\" through the forest is a way");
     assert!(!short(far, &forest, "", ""), "8\" through the forest is none");
     assert!(short(far, &forest, "", "Strider"), "unless the Hero is a Strider");
     assert!(!short(far, &forest, "Strider", ""), "the host's Strider does not carry the Hero");
+}
+
+/// A unit bars the whole way. Who passes other units by his own rules still has a way, over it or through it, and the charge ends short
+/// because the rest of the block has none.
+#[test]
+fn a_model_that_passes_units_has_a_way_over_a_closed_line() {
+    let open = piece_board(0, &[], &[], &[]);
+    let short = |host: &str, hero: &str| {
+        let mut st = hero_walls(8.0, host, hero);
+        let hero_x = st.positions[3][0][0];
+        for (i, p) in st.positions[2].iter_mut().enumerate() { p[0] = hero_x + (i as f64 - 4.5) * BASE_M; }
+        charge_over(&st, &open, Some(([0.0, (4.0 + BASE_IN) * IN2M], 180.0)))
+    };
+    assert!(matches!(short("", ""), ActStep::Refused { .. }), "nobody has a way");
+    for (host, hero) in [("Flying", ""), ("", "Flying"), ("Traversal", ""), ("", "Traversal")] {
+        let (_, lines) = done(short(host, hero));
+        assert!(lines.iter().any(|l| l.contains("no way into contact")), "host {host:?}, Hero {hero:?}: {lines:?}");
+    }
 }
 
 /// Immobile and Cumbersome units may not Charge: naming a target for a placed block does not get around that, neither on a
@@ -344,5 +362,58 @@ fn a_block_that_may_not_charge_is_refused_with_its_target_named() {
             let answer = ask(&vec![slow; 4]);
             assert!(matches!(&answer, Check::Refused { reason } if reason.starts_with(&format!("Block: {why} - may only Hold"))), "{why}: {answer:?}");
         }
+    }
+}
+
+/// `st`'s target is a single model that is no block, `x` inches along its old front rank: a joined Hero whose unit fell.
+fn lone(mut st: State, x: f64) -> State {
+    let p = st.positions[1][2];
+    st.positions[1] = vec![[p[0] + x * IN2M, p[1], p[2]]];
+    st.wounds[1].truncate(1);
+    st.alive[1] = 1;
+    st.regiment[1] = None;
+    st
+}
+
+/// Spec RG-15d, a target without a block: the block stands against the walls, as close as it can come.
+#[test]
+fn a_charge_with_no_way_to_a_lone_model_ends_as_close_as_the_block_can_come() {
+    let st = lone(walls(1.2), 0.0);
+    let (after, lines) = done(charge(&st, Some(([0.0, AT_WALLS], 180.0))));
+    assert!((after.regiment[0].expect("a block").anchor[2] - (AT_WALLS - BASE_M)).abs() < 1e-6);
+    assert!(lines.iter().any(|l| l == "Block: no way into contact - the charge ends short of Block, no melee"), "{lines:?}");
+    assert_eq!((after.alive[0], after.alive[1]), (st.alive[0], st.alive[1]), "nobody strikes");
+    assert_eq!(refused(charge(&st, Some(([0.0, AT_WALLS + 2.0 * IN2M], 180.0)))),
+        "Block: no way into contact - the charge ends as close to Block as the block can come");
+}
+
+/// The same with the model off to the block's side, behind a gap one base wide: a block that turns at it comes closer
+/// than one that keeps its own facing.
+#[test]
+fn a_short_charge_on_a_lone_model_may_turn_at_it() {
+    let mut st = lone(duel(10, 5, [0.0, 8.0], 180.0), 0.0);
+    st.positions[1] = vec![[10.0 * IN2M, 0.0, 8.0 * IN2M]];
+    for (u, side) in [(2, -1.0), (3, 1.0)] {
+        put(&mut st, u, 5, 5, [6.0, 8.0 + side * (1.6 + 5.0 * BASE_IN) / 2.0], 90.0);
+        st.alive[u] = 5;
+    }
+    assert_eq!(refused(charge(&st, Some(([0.0, 8.0 * IN2M], 180.0)))),
+        "Block: no way into contact - the charge ends as close to Block as the block can come", "where it stands is not as close");
+    // turned at the model, the furthest legal place along that line, a tenth of a millimetre at a time
+    let way = |x: f64| check(&st, 0, "Block", Pose { centre: [x, 0.0, 8.0 * IN2M], facing_rad: std::f64::consts::FRAC_PI_2 }, Mode::Charge, 12.0).is_ok();
+    assert!(way(0.0), "the block may turn at the model where it stands");
+    let far = (1..).map(|k| f64::from(k) * 1e-4).take_while(|&x| way(x)).last().expect("it can come closer");
+    let (after, _) = done(charge(&st, Some(([far, 8.0 * IN2M], 90.0))));
+    let pose = after.regiment[0].expect("a block");
+    assert!((pose.facing_rad - std::f64::consts::FRAC_PI_2).abs() < 1e-3, "{pose:?}");
+}
+
+/// Spec RG-16c: a drop flush beside the place the search found counts for a lone model too.
+#[test]
+fn a_flush_drop_beside_a_lone_model_is_taken() {
+    let st = lone(duel(10, 5, [0.0, 6.0], 180.0), 0.0);
+    for x in [0.0, 1.0, 1.9] {
+        let (after, _) = done(charge(&st, Some(([x * IN2M, 2.0 * BASE_M], 180.0))));
+        assert!((after.regiment[0].expect("a block").anchor[0] - x * IN2M).abs() < 1e-3, "{x}");
     }
 }

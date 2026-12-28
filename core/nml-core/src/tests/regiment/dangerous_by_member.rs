@@ -15,7 +15,7 @@ const HERO: f64 = 0.032;
 const HERO_AT: [f64; 2] = [0.0625 + HERO / 2.0, HALF_DEPTH - HERO / 2.0];
 
 /// The block of ten (unit 0) at the table's centre with a Hero of Tough(3) (unit 1) next to it.
-fn joined(host: &[&str], hero: &[&str]) -> (State, Vec<UnitStatic>) {
+pub(super) fn joined(host: &[&str], hero: &[&str]) -> (State, Vec<UnitStatic>) {
     let mut st = alone();
     (st.positions[1], st.alive[1]) = (vec![[HERO_AT[0], 0.0, HERO_AT[1]]], 1);
     Rc::make_mut(&mut st.radii)[1] = vec![HERO / 2.0];

@@ -24,13 +24,14 @@ func after_test() -> void:
 	_t = null
 
 
-## A walker (`rules`) and an enemy whose base stands `gap_in` before his, the activation open.
+## A walker (`rules`) and an enemy whose base stands `gap_in` before his, the activation open. The enemy is too tough to rout from one fight:
+## without him the round would be over, and a new round opens every activation again.
 func _table(seat: String, system: String, gap_in: float, rules := [], epoch := EPOCH, book := "robot_legions") -> void:
 	_t = await SkirmishTable.boot(self, seat)
 	_t.need_epoch(epoch)
 	_unit = _t.unit(system, 1, "Walkers", 1, 6, START, 0.0, BLADE, rules)
 	_unit.unit_properties["faction_folder"] = book
-	_foe = _t.unit(system, 2, "Foe", 1, 6, START + gap_in + BASE_IN, 0.0)
+	_foe = _t.unit(system, 2, "Foe", 1, 12, START + gap_in + BASE_IN, 0.0)
 
 
 func _start() -> void:
@@ -51,6 +52,20 @@ func _charge(inches: float) -> void:
 	await _t.walk(_unit, inches, 0.0, CoreActivation.CAP_CHARGE)
 	assert_float(_x(_unit) - was).override_failure_message("the drag: " + _said()).is_equal_approx(inches, 0.05)
 	await _t.aim(_unit, _foe, true)
+
+
+## The click on `target` with the worst dice for him: all `attacks` hit, no save holds, his morale fails. The activation is spent all the same.
+## A Hero who steps up alone brings one of his squad's two models within reach, so two strike; where all step up, three.
+func _worst_fight(by: GameUnit, target: GameUnit, attacks: int) -> void:
+	for s in range(1, 100000):
+		var rng := RandomNumberGenerator.new()
+		rng.seed = s
+		if range(2 * attacks + 1).all(func(k: int) -> bool: return (rng.randi_range(1, 6) >= 4) == (k < attacks)):
+			_t.main.seed_tray_rng(s)
+			break
+	await _t.aim(by, target, true)
+	assert_int(_t.count("%s takes %d wound" % [target.get_name(), attacks])).override_failure_message(_said()).is_equal(1)
+	assert_bool(by.is_activated).override_failure_message(_said()).is_true()
 
 
 func _expect(fights: bool, stood: float) -> void:
@@ -100,8 +115,7 @@ func test_a_refused_charge_may_be_drawn_again() -> void:
 	await _t.runner.simulate_frames(30)
 	assert_float(_x(_unit)).override_failure_message("taken back: " + _said()).is_equal_approx(0.0, 0.05)
 	await _t.walk(_unit, 0.0, 8.5, CoreActivation.CAP_CHARGE)
-	await _t.aim(_unit, near, true)
-	assert_bool(_unit.is_activated).override_failure_message(_said()).is_true()
+	await _worst_fight(_unit, near, 1)
 
 
 ## The way counts: ten inches ahead by a way of twelve leave too little for the last step.
@@ -154,8 +168,7 @@ func test_a_fast_hero_pays_his_own_step() -> void:
 	await _t.walk(squad, 12.0, 0.0, CoreActivation.CAP_CHARGE, squad.get_alive_models())
 	await _t.walk(squad, 12.8, 0.0, CoreActivation.CAP_CHARGE, _unit.get_alive_models())
 	assert_float(_x(_unit)).override_failure_message("the Hero's drag: " + _said()).is_equal_approx(12.8, 0.05)
-	await _t.aim(squad, _foe, true)
-	assert_bool(squad.is_activated).override_failure_message(_said()).is_true()
+	await _worst_fight(squad, _foe, 2)
 
 
 ## A Fast Hero in front of his slower unit, both drawn as far as they go, the enemy 0.8 inches before the Hero. With the movement limit on
@@ -168,8 +181,7 @@ func test_the_switched_off_limit_frees_the_last_step(limit: bool, alone: float, 
 	await _t.walk(squad, 12.0, 0.0, CoreActivation.CAP_CHARGE, squad.get_alive_models())
 	await _t.walk(squad, 12.8, 0.0, CoreActivation.CAP_CHARGE, _unit.get_alive_models())
 	var ahead := _x(_unit) - _x(squad)
-	await _t.aim(squad, _foe, true)
-	assert_bool(squad.is_activated).override_failure_message(_said()).is_true()
+	await _worst_fight(squad, _foe, 2 if limit else 3)
 	var stepped := _x(_unit) - _x(squad) - ahead
 	assert_float(stepped).override_failure_message("%.2f: %s" % [stepped, _said()]).is_equal_approx(alone, 0.05)
 
@@ -181,8 +193,7 @@ func test_a_hero_nobody_moved_pays_the_step_himself() -> void:
 	await _t.walk(squad, -5.4, 0.0, CoreActivation.CAP_CHARGE, squad.get_alive_models())
 	await _t.walk(squad, 6.4, 0.0, CoreActivation.CAP_CHARGE, squad.get_alive_models())
 	assert_float(_x(squad)).override_failure_message("the unit's drag: " + _said()).is_equal_approx(1.0, 0.05)
-	await _t.aim(squad, _foe, true)
-	assert_bool(squad.is_activated).override_failure_message(_said()).is_true()
+	await _worst_fight(squad, _foe, 3)
 	assert_float(_x(_unit) - _x(squad)).override_failure_message(_said()).is_equal_approx(-0.2, 0.05)
 
 

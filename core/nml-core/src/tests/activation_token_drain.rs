@@ -60,7 +60,7 @@ fn token_drain_tray_cast_drains_unit_chain_logs_and_gates_on_pending_epoch() {
         // At the live epoch: drains host first then living joined hero, logs both, no fake buff.
         let got = step_activation(&statics, &st, "a", &Terrain::default(), seams(), &t, true);
         let ActStep::Done { state, lines, .. } = got else { panic!("{spell_name}: expected Done, got {got:?}") };
-        let delta = unit_deltas(&st, &state, None);
+        let delta = unit_deltas(&st, &state, None, None);
         assert_eq!((state.casts[2], state.casts[3]), (0, 1), "{spell_name}: host loses 1, joined hero loses 1");
         assert!(
             lines.iter().any(|l| l.text.contains(spell_name)
@@ -83,7 +83,7 @@ fn token_drain_tray_cast_drains_unit_chain_logs_and_gates_on_pending_epoch() {
         // Below EPOCH_168_SPELL_TOKEN_DRAIN: old effect-less utility behavior (no token loss, buffs_gained carries spell).
         let got_old = step_activation(&statics, &st, "a", &Terrain::default(), Seams { rules_epoch: pending - 1, ..seams() }, &t, true);
         let ActStep::Done { state: st_old, .. } = got_old else { panic!("{spell_name} old: {got_old:?}") };
-        let delta_old = unit_deltas(&st, &st_old, None);
+        let delta_old = unit_deltas(&st, &st_old, None, None);
         assert_eq!((st_old.casts[2], st_old.casts[3]), (1, 2), "{spell_name}: below pending epoch tokens stay untouched");
         assert!(
             delta_old.iter().any(|d| d.key == "b" && d.buffs_gained.iter().any(|b| b == spell_name)),
