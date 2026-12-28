@@ -8,6 +8,7 @@ const PRACTICE_ARMY := "res://assets/tutorial/tutorial_army_p1.json"
 const RUNNING := "user://e2e_finished_save_running.nml"
 const FINISHED := "user://e2e_finished_save_finished.nml"
 const AGAIN := "user://e2e_finished_save_again.nml"
+const AUTOSAVES := "user://e2e_finished_save_autosaves"
 
 var _root_before: Array
 var _runner: GdUnitSceneRunner
@@ -30,8 +31,8 @@ func after_test() -> void:
 	if _fake_net != null:
 		_fake_net.free()
 		_fake_net = null
-	for p in [RUNNING, FINISHED, AGAIN]:
-		if FileAccess.file_exists(p):
+	for p in [RUNNING, FINISHED, AGAIN, AUTOSAVES.path_join("autosave_1.nml"), AUTOSAVES]:
+		if FileAccess.file_exists(p) or DirAccess.dir_exists_absolute(ProjectSettings.globalize_path(p)):
 			DirAccess.remove_absolute(ProjectSettings.globalize_path(p))
 	ProjectSettings.set_setting("niemandsland/pending_load_path", "")
 	Boot.free_stray_root_nodes(get_tree(), _root_before)
@@ -179,14 +180,27 @@ func _recording_host() -> Node:
 	return net
 
 
-func test_a_finished_battle_stays_finished_on_a_table_that_plays_by_hand(timeout := 90000) -> void:
-	await _finished_file_on_a_fresh_table()
+## A table that plays by hand has no result of its own: it shows the file's result, its players open the next round, and
+## that round's autosave carries none.
+func test_a_table_that_plays_by_hand_goes_on_from_a_finished_file(timeout := 90000) -> void:
+	var words: String = await _finished_file_on_a_fresh_table()
 	await SoloHarness.load_file(_main, FINISHED)
 	await Boot.settle(get_tree(), 4)
 	# a room without an agreement on Automatic falls back to Manual, with no computer seat
 	_main.solo_ai_slots = {}
 	_main.opr_army_manager.rules_automation = RulesAutomation.Level.MANUAL
 	RoundHarness.update_round_button(_main)
-	assert_str(_main.next_round_btn.text).is_equal("Game over")
-	assert_bool(_main.next_round_btn.disabled).is_true()
-
+	assert_str(_result_words()).is_equal(words)
+	assert_bool(_main.next_round_btn.disabled).is_false()
+	_close_result()
+	var autosave: AutosaveController = _main.find_child("AutosaveController", true, false)
+	autosave.test_slot_dir = AUTOSAVES
+	DirAccess.make_dir_recursive_absolute(ProjectSettings.globalize_path(AUTOSAVES))
+	_main.next_round_btn.pressed.emit()
+	await Boot.settle(get_tree(), 4)
+	SoloHarness.action_confirm(_main).resolve(true)
+	await Boot.settle(get_tree(), 6)
+	assert_int(_main.opr_army_manager.current_round).is_equal(5)
+	assert_bool(RoundHarness.is_game_finished(_main)).is_false()
+	var saved: Dictionary = JSON.parse_string(FileAccess.get_file_as_string(AUTOSAVES.path_join("autosave_1.nml")))
+	assert_str(str(saved["game_state"]["match_over"])).is_equal("")

@@ -853,6 +853,8 @@ func _ready() -> void:
 	opr_army_manager.armies_cleared.connect(_solo_drop_ai_queues)
 	opr_army_manager.armies_cleared.connect(_solo_drop_mission_state.bind("the table was cleared"))   # …nor its mission
 	opr_army_manager.armies_cleared.connect(func() -> void: _solo_game_finished = false)   # …nor its result (a guest's clear too)
+	# A round played on by hand ends the old result, at both tables and before the round autosave (connected below).
+	opr_army_manager.round_advanced.connect(func(_round: int) -> void: _solo_game_finished = false)
 	opr_army_manager.armies_cleared.connect(_refresh_cited_hints)
 
 	# Set army_manager reference on SaveManager for GameUnit serialization
@@ -13716,7 +13718,7 @@ func _solo_final_round_active() -> bool:
 
 ## An Automatic table of two humans settles its match by itself too: no round opens after its result.
 func _round_action_finished() -> bool:
-	return _solo_game_finished   # at every rules level: Next Round never advances a finished game
+	return _solo_game_finished and (_solo_alternation_active() or _solo_engine_automatic())
 
 
 ## The menu and top bar share the same round action.
