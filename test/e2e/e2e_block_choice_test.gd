@@ -154,6 +154,11 @@ func _open() -> PromptCard:
 	return card
 
 
+func _guide(degrees: float) -> void:
+	assert_bool(tray.is_arc_visible()).is_true()
+	assert_float(rad_to_deg(tray.path_preview.get("left_rad", -1.0))).is_equal_approx(degrees, 0.05)
+
+
 func test_turn_then_escape_then_move() -> void:
 	await _setup_block()
 	var stood := tray.global_transform
@@ -162,14 +167,18 @@ func test_turn_then_escape_then_move() -> void:
 	var card := await _open()
 	if card == null:
 		return
+	_guide(180.0)
 	await _click(card._extra[0])
 	await _aim(face + PI * 0.75)
+	_guide(45.0)
 	assert_float(angle_difference(face, tray.global_rotation.y)).is_equal_approx(PI * 0.75, 0.001)
 	assert_bool(tray.global_position.is_equal_approx(stood.origin)).is_true()
 	await _key(KEY_ESCAPE)
 	assert_object(_card()).is_same(card)
 	assert_bool(tray.global_transform.is_equal_approx(stood)).is_true()
+	_guide(180.0)
 	await _click(card.ok_button)
+	assert_bool(tray.is_arc_visible()).is_false()
 	await _aim(face - PI / 2)
 	var inch := Vector3(0.6, 0, 0.8) * 0.0254
 	await _mouse_shift(inch * 3.05)
@@ -350,3 +359,64 @@ func test_a_table_change_drops_the_preview(cause: String, during: bool, test_par
 	assert_bool(CoreActivation.replace_pick.is_empty()).is_true()
 	assert_bool(tray.is_arc_visible()).is_false()
 	assert_array(_answers).contains_exactly(["auto"])
+
+
+func test_shaken_turn_at_the_limit(signum: int, off_table: bool, test_parameters := [[-1, false], [1, false], [1, true]]) -> void:
+	AiActRecorder.rules_epoch = 214
+	await _setup_block()
+	# A drag off the army tray can still leave the block outside the playing area.
+	tray.global_position = Vector3(-2 if off_table else 0, tray.global_position.y, 0)
+	camera.global_position = tray.global_position + Vector3.UP
+	await Boot.settle(get_tree(), 3)
+	# The only activation on the table closes the round and clears the spent flag.
+	var ended: Array = []
+	var turns: Array = []
+	_main.radial_menu_controller.activation_committed.connect(func(gu: GameUnit): ended.append(gu))
+	_main.battle_log.entry_added.connect(func(entry: Dictionary):
+		if str(entry.text).begins_with("Shaken: "): turns.append(str(entry.text)))
+	guards.is_shaken = true
+	assert_bool(await Boot.start_activation(_main, guards)).is_true()
+	var face := tray.global_rotation.y
+	var center := tray.global_position
+	_main.radial_menu_controller.card_end_activation.call_deferred(guards)
+	await Boot.settle(get_tree(), 8)
+	var card := _card()
+	assert_object(card).is_not_null()
+	if card == null:
+		return
+	assert_str(card.title).is_equal("End activation")
+	assert_str(card._text_label.text).is_equal("%s are Shaken.\nTurn in place up to 90° or stay." % guards.get_name())
+	assert_int(card._extra.size()).is_zero()
+	_guide(90.0)
+	await _click(card.ok_button)
+	await _aim(face + signum * deg_to_rad(91))
+	await _key(KEY_ENTER)
+	assert_bool(guards.is_shaken).is_true()
+	assert_str(Redeploy.last_toast(_main)).contains("90°")
+	assert_float(rad_to_deg(angle_difference(face, tray.global_rotation.y))).is_equal_approx(signum * 91.0, 0.01)
+	await _key(KEY_ESCAPE)
+	assert_object(_card()).is_same(card)
+	assert_float(angle_difference(face, tray.global_rotation.y)).is_equal_approx(0.0, 0.0001)
+	_guide(90.0)
+	await _click(card.ok_button)
+	await _aim(face + signum * deg_to_rad(90))
+	_guide(0.0)
+	await _key(KEY_ENTER)
+	await Boot.settle(get_tree(), 12)
+	if off_table:
+		assert_bool(guards.is_shaken).is_true()
+		assert_str(Redeploy.last_toast(_main)).contains("leave the table")
+		assert_float(rad_to_deg(angle_difference(face, tray.global_rotation.y))).is_equal_approx(90, 0.01)
+		await _key(KEY_ESCAPE)
+		assert_object(_card()).is_not_null()
+		await _key(KEY_ESCAPE)
+		await Boot.settle(get_tree(), 6)
+	assert_bool(guards.is_shaken).override_failure_message(Redeploy.last_toast(_main)).is_false()
+	assert_array(ended).contains_exactly([guards])
+	assert_bool(CoreActivation.session_open(guards.unit_id)).is_false()
+	assert_int(_main.opr_army_manager.current_round).is_equal(4)
+	assert_array(turns).contains_exactly([] if off_table else ["Shaken: %s turns %d degrees and stays idle" % [guards.get_name(), signum * 90]])
+	assert_object(_card()).is_null()
+	assert_float(rad_to_deg(angle_difference(face, tray.global_rotation.y))).is_equal_approx(0.0 if off_table else signum * 90.0, 0.01)
+	assert_float(center.distance_to(tray.global_position)).is_less(0.00001)
+	assert_bool(tray.is_arc_visible()).is_false()

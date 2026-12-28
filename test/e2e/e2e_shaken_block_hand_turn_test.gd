@@ -68,8 +68,10 @@ func _turned() -> float:
 
 
 func _assert_recovered(line: String) -> void:
-	await _t.end(_block)
-	await _t.runner.simulate_frames(5)
+	SoloHarness.instant(_t.main, false)
+	_t.end.call_deferred(_block)
+	await _t.runner.simulate_frames(6)
+	assert_bool(_has_question()).is_false()
 	assert_bool(_block.is_activated).override_failure_message(_said()).is_true()
 	assert_bool(_block.is_shaken).override_failure_message(_said()).is_false()
 	assert_int(_t.count(line)).override_failure_message(_said()).is_equal(1)
@@ -142,8 +144,13 @@ func test_an_undone_turn_is_no_turn(turns: Array, left: int, test_parameters := 
 	_t.main.object_manager.undo_manager.undo()
 	await _t.runner.simulate_frames(5)
 	assert_float(_turned()).is_equal_approx(float(left), 0.05)
-	await _t.end(_block)
-	await _t.runner.simulate_frames(5)
+	SoloHarness.instant(_t.main, false)
+	_t.end.call_deferred(_block)
+	await _t.runner.simulate_frames(6)
+	assert_bool(_has_question()).is_equal(left == 0)
+	if left == 0:
+		_t.runner.simulate_key_pressed(KEY_ESCAPE)
+		await _t.runner.simulate_frames(6)
 	assert_bool(_block.is_shaken).override_failure_message(_said()).is_false()
 	assert_int(_t.count("Shaken: Brutes turns %d degrees and stays idle" % (left if left != 0 else 30))) \
 		.override_failure_message(_said()).is_equal(1 if left != 0 else 0)
@@ -307,3 +314,38 @@ func test_a_shaken_hero_alone_makes_the_block_pivot(enforce: bool, test_paramete
 	assert_float(_turned()).override_failure_message(_said()).is_equal_approx(45.0, 0.05)
 	await _assert_recovered("Shaken: Brutes turns 45 degrees and stays idle")
 	assert_bool(_block.get_attached_heroes()[0].is_shaken).override_failure_message(_said()).is_false()
+
+
+func _has_question() -> bool:
+	return _t.main.get_children().any(func(child: Node) -> bool: return child is PromptCard and child.visible)
+
+
+func test_before_the_end_question() -> void:
+	await _table(213)
+	SoloHarness.instant(_t.main, false)
+	_t.end.call_deferred(_block)
+	await _t.runner.simulate_frames(6)
+	assert_bool(_has_question()).is_false()
+	assert_bool(_block.is_shaken).is_false()
+
+
+func test_untouched_block_can_stay_at_end() -> void:
+	await _table()
+	SoloHarness.instant(_t.main, false)
+	_t.end.call_deferred(_block)
+	await _t.runner.simulate_frames(6)
+	var card: PromptCard
+	for child in _t.main.get_children():
+		if child is PromptCard:
+			card = child
+	assert_object(card).is_not_null()
+	if card == null:
+		return
+	assert_str(card.title).is_equal("End activation")
+	assert_str(card.cancel_button.text).is_equal("Stay")
+	assert_str(card.ok_button.text).is_equal("Turn")
+	_t.runner.simulate_key_pressed(KEY_ESCAPE)
+	await _t.runner.simulate_frames(6)
+	assert_bool(_block.is_shaken).is_false()
+	assert_float(_turned()).is_equal_approx(0.0, 0.05)
+	assert_int(_t.count("Shaken: Brutes turns")).is_equal(0)
