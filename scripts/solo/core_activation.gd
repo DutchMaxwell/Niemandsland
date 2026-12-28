@@ -1770,9 +1770,6 @@ static func drive(main, h: int, unit: GameUnit, transcript: Array, ai: bool,
 					func(note): return str(note).begins_with(turn[0] + " degrees (")
 				):
 					continue
-			if AiActRecorder.rules_epoch >= 213 and log_text.begins_with("Consolidation: ") and log_text.ends_with(" stays as it stands") \
-					and transcript.any(func(a: Dictionary) -> bool: return str(a.get("option", "")).begins_with("pose:")):
-				continue
 			if not str(line["text"]) in _sessions.get(unit.unit_id, {}).get("said_drop", []):
 				main._log_rule_event(int(line["category"]), log_text, ai, str(line["detail"]))
 		printed = maxi(printed, lines.size())

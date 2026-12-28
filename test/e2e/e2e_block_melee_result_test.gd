@@ -72,4 +72,4 @@ func test_the_surviving_defender(result: String, test_parameters := [
 		assert_int(guard.get_alive_count()).override_failure_message(said).is_zero()
 		assert_int(hero.get_alive_count()).override_failure_message(said).is_equal(1)
 		assert_int(attacker.get_alive_count()).override_failure_message(said).is_zero()
-	assert_int(_t.count("Consolidation: Guard stays")).is_equal(0)
+	assert_int(_t.count("Consolidation: Guard stays")).override_failure_message(said).is_equal(_asked)
