@@ -8,6 +8,8 @@ use crate::{state::State, terrain::Obb, IN2M};
 pub(crate) mod passage;
 pub mod trace;
 
+mod short_end;
+
 /// Block centre in world metres and Godot facing in radians (local +Z ahead).
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Pose {
@@ -665,6 +667,12 @@ pub fn charge_placed(state: &State, charger: usize, target: usize, name: &str, b
     if answer.as_ref().map_or(true, |a| a.models == 0) {
         if let Some(own) = own_end(state, charger, target, name, band, ground, placed) {
             return own.map(|end| ChargeEnd { held: answer.as_ref().is_ok_and(|a| a.held), ..end });
+        }
+    }
+    // no way into contact at all (spec RG-15d): a valid charge still ends as close as the block can come
+    if answer.is_err() {
+        if let Some(short) = short_end::short_end(state, charger, target, name, band, ground, placed) {
+            return short;
         }
     }
     let answer = answer?;
