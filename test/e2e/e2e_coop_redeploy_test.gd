@@ -165,17 +165,20 @@ func test_coop_both_human_partners_share_one_side_cap_of_two(timeout := 120000) 
 	assert_bool(_playing()).is_true()
 
 
-## Co-op wording: pass and waiting-toast name the side ("your side" / "NACHTMAHR"), never P2 for the AI.
+## Co-op wording: pass names "your side", and when our side is on turn while only the partner still
+## has a unit on the tray, refuses_start says "Re-Deployment: every unit must be on the table first."
 func test_coop_wording_names_side_for_pass_and_wait_toast_and_keeps_non_coop_p1_p2(timeout := 120000) -> void:
 	_start_coop()
 	Setup.roll_off(_main, {"winner_is_ai": false, "phase": "done"})
 	_unit(1, "HostCarrier", Vector3(-0.6, 0, 0.0), ["Re-Deployment"])
-	_unit(2, "PartnerUnit", Vector3(-0.6, 0, 0.3))
-	# Only human side is down (AI seat 3 not on the table yet): waiting toast for slot 1 must name NACHTMAHR, not P2.
+	var partner := _unit(2, "PartnerOnTray", Vector3(4.0, 0, 0.0))
+	_unit(3, "Enemy", Vector3(0.6, 0, 0.0))
+	# Host (P1) and NACHTMAHR (P3) are on the table, only partner (P2) still has a unit off-table on tray.
 	assert_bool(Setup.refuses_start(_main, 1)).is_true()
 	assert_str(Setup.last_toast(_main)).override_failure_message(
-		"co-op waiting toast must name NACHTMAHR, not P2").is_equal("Re-Deployment: waiting for NACHTMAHR.")
-	_unit(3, "Enemy", Vector3(0.6, 0, 0.0))
+		"when our side is on turn and partner still has a unit on tray, toast must say every unit must be on the table first") \
+		.is_equal("Re-Deployment: every unit must be on the table first.")
+	E2EBoot.place_unit_at(partner, Vector3(-0.6, 0, 0.3))
 	_answer = false
 	await _press_start()
 	assert_int(_count("Re-Deployment: your side passes")).override_failure_message(

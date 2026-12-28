@@ -37,9 +37,12 @@ func refuses_start(main: Node, slot: int = -1) -> bool:
 		return false
 	var my_side: int = main.side_for_slot(slot) if slot > 0 else slot
 	if my_side > 0 and (int(_turns[0]) != my_side or not _all_down(main)):   # the books: after all units are deployed
-		var wait_side: int = int(_turns[0]) if int(_turns[0]) != my_side else 3 - my_side
-		var who: String = ("NACHTMAHR" if wait_side == 2 else "your side") if main.is_coop_table() else ("P%d" % wait_side)
-		main._solo_show_toast("%s: waiting for %s." % [CARD, who])
+		if main.is_coop_table() and int(_turns[0]) == my_side:
+			main._solo_show_toast("%s: every unit must be on the table first." % CARD)
+		else:
+			var wait_side: int = int(_turns[0]) if int(_turns[0]) != my_side else 3 - my_side
+			var who: String = ("NACHTMAHR" if wait_side == 2 else "your side") if main.is_coop_table() else ("P%d" % wait_side)
+			main._solo_show_toast("%s: waiting for %s." % [CARD, who])
 		return true
 	_ask(main)
 	return true
