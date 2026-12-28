@@ -232,6 +232,18 @@ func _questions() -> int:
 	return get_tree().get_nodes_in_group(&"table_question").filter(func(card: Node) -> bool: return not card.is_queued_for_deletion()).size()
 
 
+## The copy is that player's own table: Clear Table works there as offline.
+func test_clear_table_works_in_the_copy() -> void:
+	await _table("H", RulesAutomation.Level.AUTOMATIC)
+	await _host_is_gone("lost")
+	await _stay()
+	_t.main.clear_all_btn.pressed.emit()
+	await _t.runner.simulate_frames(2)
+	assert_bool(_t.press_button("Clear Table")).override_failure_message("the copy asked no question").is_true()
+	await _t.runner.simulate_frames(6)
+	assert_array(_t.main.opr_army_manager.get_all_game_units()).override_failure_message("the copy kept its units").is_empty()
+
+
 ## Another room replaces the copy, and there the guest plays.
 func test_another_room_ends_the_copy() -> void:
 	await _table("H", RulesAutomation.Level.AUTOMATIC)

@@ -86,7 +86,7 @@ func test_an_army_that_was_arriving_ends_with_its_table() -> void:
 		"model_index": 0}
 	_arrives("rpc", {"m": "sync_army_header", "a": [2, "List", 1]}, older)
 	assert_bool(Import.army_syncing(_t.main)).override_failure_message("fixture: no army is arriving").is_true()
-	await ReplacedTable.guest_asks_to_clear(_t.main, older)
+	await ReplacedTable.clear_table(_t.main)
 	assert_array(_t.net.table_number.wire()).override_failure_message("fixture: the host did not clear").is_not_equal(older)
 	assert_bool(Import.army_syncing(_t.main)).override_failure_message("the old table's army still loads").is_false()
 	_arrives("rpc", {"m": "sync_army_unit", "a": [list_unit, [figure], 2]}, _t.net.table_number.wire())

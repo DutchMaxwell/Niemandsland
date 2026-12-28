@@ -701,7 +701,6 @@ func _ready() -> void:
 	network_manager.remote_table_clearing.connect(_end_play_on_replaced_table)
 	network_manager.army_cut.connect(_drop_streams)
 	network_manager.remote_table_cleared.connect(_after_clear_table)
-	network_manager.clear_table_requested.connect(_on_clear_table_requested)
 	network_manager.command_received.connect(_on_network_command)
 	network_manager.peer_version_validated.connect(_on_peer_version_validated)
 	network_manager.guest_refused.connect(_on_guest_refused)
@@ -13634,6 +13633,7 @@ func _show_action_confirm(title: String, message: String, ok_text: String, actio
 	if is_instance_valid(_action_confirm_card):
 		return
 	_action_confirm_card = PromptCard.new(title, message, ok_text, "Cancel")
+	_action_confirm_card.add_to_group(&"table_question")
 	add_child(_action_confirm_card)
 	_pending_confirm_action = action
 	var card := _action_confirm_card
@@ -13643,10 +13643,18 @@ func _show_action_confirm(title: String, message: String, ok_text: String, actio
 
 
 func _on_clear_all() -> void:
+	if network_manager != null and network_manager.follows_a_host():
+		guest_clear_refused()
+		return
 	_show_action_confirm(
 		"Clear Table",
 		"Remove ALL objects from the table?\nThis clears every model, army and terrain piece and cannot be undone.",
-		"Clear Table", _do_clear_all.bind(network_manager.table_number.wire()))
+		"Clear Table", _do_clear_all)
+
+
+## The words a guest reads instead of the Clear Table question; offline and hotseat clear as before.
+func guest_clear_refused() -> void:
+	_solo_show_toast("Only the host clears the table.")
 
 
 func _on_army_clear(queued := false) -> void:
@@ -13662,31 +13670,23 @@ func _on_army_clear(queued := false) -> void:
 		_show_toast("The table was cleared. Import the army again.")
 
 
-## A guest asks the host's table to clear for everybody. It may ask only for the table that stands on its own screen.
-func _on_clear_table_requested(asked_on: Array, from_peer: int) -> void:
+func _do_clear_all() -> void:
+	if network_manager != null and network_manager.follows_a_host():
+		guest_clear_refused()
+		return
 	if not save_manager.building_army():
 		await save_manager.restore_settled()   # let a saved game finish replacing the table
-	if network_manager.table_number.builds(from_peer):
-		print("[Network] Clear Table of peer %d dropped: its table does not stand yet" % from_peer)
-		return
-	_do_clear_all(asked_on)
-
-
-## `asked_on` is the number of the table the player was asked about. The table may be gone by the time its turn comes.
-func _do_clear_all(asked_on: Array = network_manager.table_number.wire()) -> void:
-	if network_manager.follows_a_host():
-		if not network_manager.ask_host_to_clear(asked_on):
-			_show_toast("Not connected to the host. The table was not cleared.")
-		return
 	await TableLeaving.finish(self)
-	if asked_on != network_manager.table_number.wire():
-		print("[Network] Clear Table dropped: that table is gone already")
+	if network_manager != null and network_manager.follows_a_host():   # the role may have changed while waiting
+		guest_clear_refused()
 		return
 	_on_army_clear()
 	_end_play_on_replaced_table()   # first, while the units still stand: picks, actions and questions are about them
 	network_manager.broadcast_clear(true)
 	object_manager.clear_all_objects(false)
 	_after_clear_table()
+	if battle_log != null:
+		_log_rule_event(BattleLog.Category.GENERAL, "Clear Table: %s cleared the table" % _peer_display_name(network_manager.get_my_peer_id()))
 
 
 ## What a clear leaves to do once the units are gone, on every screen of the room.
@@ -20961,6 +20961,9 @@ func new_board() -> bool:
 	var why := new_board_refusal()
 	if not why.is_empty():
 		_show_toast(why)
+		return false
+	if network_manager != null and network_manager.follows_a_host() and not network_manager.is_multiplayer_active():
+		guest_terrain_edit_refused()
 		return false
 	var record := GeneratedBoard.random(str(_board_record["id"]))
 	if not record.is_empty() and network_manager != null and network_manager.is_multiplayer_active():

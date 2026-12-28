@@ -369,9 +369,12 @@ func _run_command(seq: int, action: String, payload: Dictionary) -> void:
 		ReplacedTable.open_clear_question(_main)
 	elif action == "confirm_clear":
 		var question := _find_card("Clear Table")
-		ok = question != null
-		if ok:
-			question.resolve(true)
+		if _main.network_manager.follows_a_host():
+			ok = question == null   # a guest is refused at the press, with no question to confirm
+		else:
+			ok = question != null
+			if ok:
+				question.resolve(true)
 	elif action == "answer_start_question" or action == "answer_rules_card":
 		var card := _find_card("Play with rules automation?" if action == "answer_start_question" \
 				else "Turn on automatic rules?")
