@@ -28,7 +28,7 @@ fn moved(st: &State, statics: &[UnitStatic], epoch: u32, kind: i64, x: f64, hero
     let at = vec![[x * IN2M, 0.0, 0.0], [x * IN2M, 0.0, 0.0], [hero[0] * IN2M, 0.0, hero[1] * IN2M]];
     let t = vec![
         Input::Begin,
-        Input::Placed { pose: None, at, trails: vec![] },
+        Input::Placed { pose: None, free: false, at, trails: vec![] },
         Input::Intent { kind, shoot: None, split: None, charge: None, no_step: true, no_defender_step: false, teleport: None },
     ];
     let seams = Seams { rules_epoch: epoch, hero_attach: true, sighting: true, ..Seams::default() };
@@ -122,7 +122,7 @@ fn a_charge_is_not_named() {
     let at = vec![[6.0 * IN2M, 0.0, 0.0], [6.0 * IN2M, 0.0, 0.0], [6.0 * IN2M, 0.0, 4.0 * IN2M]];
     let mut t = vec![
         Input::Begin,
-        Input::Placed { pose: None, at, trails: vec![] },
+        Input::Placed { pose: None, free: false, at, trails: vec![] },
         Input::Intent { kind: CHARGE, shoot: None, split: None, charge: Some("b".into()), no_step: true, no_defender_step: true, teleport: None },
     ];
     let seams = Seams { rules_epoch: NEW, hero_attach: true, sighting: true, tray_exact: true, ..Seams::default() };

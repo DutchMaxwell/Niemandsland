@@ -64,7 +64,7 @@ fn flight(system: &str, epoch: u32, seats: u32, guard_moved: Option<bool>, picks
         units[2].ctx.guarded_name = "Versatile Defense";
     }
     configure(&mut units, &mut st);
-    let mut input = vec![Begin, Placed { at: vec![[2.0 * gap * IN2M, 0.0, 0.0]], trails: vec![], pose: None },
+    let mut input = vec![Begin, Placed { at: vec![[2.0 * gap * IN2M, 0.0, 0.0]], trails: vec![], pose: None, free: false },
         Intent { kind, shoot: shoot.then(|| "b".into()), split: None, charge: None, no_step: false, no_defender_step: false, teleport: None }];
     input.extend(picks);
     drive_charge_at(Seams { moved_shoot: true, rules_epoch: epoch, human_seats: seats, ..melee_seams() },
