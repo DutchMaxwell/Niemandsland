@@ -20,6 +20,8 @@ use crate::step::{step_with_check, Step};
 use crate::terrain::{is_difficult, Terrain};
 use crate::unit::UnitStatic;
 
+mod rolled_hold;
+use rolled_hold::Way;
 mod block_turn;
 pub(crate) mod shaken;
 
@@ -386,21 +388,37 @@ pub fn rush_blocks_shooting(kind: i64) -> bool {
 /// Target-independent preview for an open human activation. Match the resolver's last placement
 /// and the simulator's native (including aura) and live grants. No intent, roll or state change.
 pub fn rush_shot_refusal(statics: &[UnitStatic], state: &State, si: usize, declared: i64, t: &[Input]) -> Option<String> {
-    rush_shot_refusal_at(statics, state, si, declared, t, crate::acts::CURRENT_RULES_EPOCH)
+    rush_shot_refusal_at(statics, state, si, declared, t, Seams { rules_epoch: crate::acts::CURRENT_RULES_EPOCH, ..Default::default() }, &Terrain::default())
 }
 
-/// Epoch-aware `rush_shot_refusal`: from `EPOCH_199_MARK_GRANTS` (199) an open post-Rush shot is also
-/// offered when an enemy carries a Quick Shot Mark (enforced per target when the shot intent names its target).
-pub fn rush_shot_refusal_at(statics: &[UnitStatic], state: &State, si: usize, declared: i64, t: &[Input], rules_epoch: u32) -> Option<String> {
-    let placed = t.iter().rev().find_map(|input| match input {
-        Input::Placed { at, .. } => Some(at.as_slice()),
-        _ => None,
-    });
+/// The kind the open placement of `t` makes of `declared`: the way walked under a rolled activation move first
+/// (`rolled_hold`: a walk out and home again is a move too), else the two ends (`effective_kind`).
+fn placed_kind(state: &State, si: usize, declared: i64, t: &[Input], seams: Seams, terrain: &Terrain) -> (i64, Way) {
+    let placed = t.iter().rev().find_map(|x| match x { Input::Placed { at, pose, .. } => Some((at.as_slice(), *pose)), _ => None });
+    // AoF: Regiments: a block that only turned has held and has not moved (`block_turn`).
+    if placed.is_some_and(|(p, pose)| block_turn::turned(state, si, declared, p, pose, seams.rules_epoch).is_some()) {
+        return (HOLD, Way::Unmeasured);
+    }
     // A Hero's trail can end back at its start. Compare the same models as step_recorded.
-    let whole = placed.and_then(|p| with_heroes(state, si, p.len(), rules_epoch));
-    let pose = t.iter().rev().find_map(|input| match input { Input::Placed { pose, .. } => Some(*pose), _ => None }).flatten();
-    let stood = if placed.is_some_and(|p| block_turn::turned(state, si, declared, p, pose, rules_epoch).is_some()) { HOLD } else { declared };
-    let kind = effective_kind(stood, &whole.as_ref().unwrap_or(state).positions[si], placed);
+    let whole = placed.and_then(|(p, _)| with_heroes(state, si, p.len(), seams.rules_epoch));
+    let joined = whole.as_ref().unwrap_or(state);
+    let way = rolled_hold::way(if placed.is_some_and(|p| p.1.is_some()) { state } else { joined }, si, declared, t, seams, terrain); // a block keeps its formation
+    let kind = match way {
+        Way::Stepped(_) => HOLD,
+        Way::Over => declared,
+        Way::Unmeasured => effective_kind(declared, &joined.positions[si], placed.map(|p| p.0)),
+    };
+    (kind, way)
+}
+
+/// Is the open placement of `t` a step inside the inches rolled at the start, so the unit still holds? The table asks it
+/// too: its sight and aim answers follow the Hold.
+pub fn stepped_on_hold(state: &State, si: usize, declared: i64, t: &[Input], seams: Seams, terrain: &Terrain) -> bool {
+    matches!(placed_kind(state, si, declared, t, seams, terrain).1, Way::Stepped(_))
+}
+
+pub fn rush_shot_refusal_at(statics: &[UnitStatic], state: &State, si: usize, declared: i64, t: &[Input], seams: Seams, terrain: &Terrain) -> Option<String> {
+    let (kind, rules_epoch) = (placed_kind(state, si, declared, t, seams, terrain).0, seams.rules_epoch);
     let profile = &statics[state.roster.profile[si]];
     if !rush_blocks_shooting(kind)
         || !crate::sim::rush_shooters(statics, state, si, rules_epoch).0.is_empty()
@@ -978,7 +996,8 @@ fn meets_difficult(state: &State, si: usize, terrain: &Terrain, paths: &[Vec<[f6
         let leg: Vec<[f32; 2]> = t.iter().map(|p| terrain.to_inch([p[0] as f32, 0.0, p[1] as f32])).collect();
         leg_crosses(&leg, *r, terrain, is_difficult, rules_epoch)
     };
-    paths.iter().zip(&state.radii[si]).any(|(t, r)| crosses(t, r))
+    // A bare `Terrain::default` has scale 0: an endless leg to sample, and no ground on it (as `enters_solid`).
+    paths.iter().zip(&state.radii[si]).any(|(t, r)| terrain.in2m() > 0.0 && crosses(t, r))
         || crate::mods::granted_terrain_debuff(state, si, crate::mods::DIFFICULT_TERRAIN_GRANT, crate::acts::EPOCH_27_TERRAIN_DEBUFF)
 }
 
@@ -1172,9 +1191,10 @@ fn versatile_line(state: &State, si: usize, name: &str, inches: f64) -> LogLine 
 
 /// What the models of one checked drop walked: each one's inches (climbs and drops included), whether Difficult
 /// terrain caps the move, and whether only Strider keeps a walking unit out of that cap. `bands`: the inches each member
-/// of the unit was allowed, `unpicked` the same without Versatile Reach.
+/// of the unit was allowed, `unpicked` the same without Versatile Reach. `passing`, set by the caller: the walk goes on from where it
+/// ends (a block turns there), so a Flying model does not come to rest.
 #[derive(Default)]
-pub(crate) struct Walk { pub used_in: Vec<f64>, pub difficult: bool, pub strode: bool, pub bands: Vec<(usize, f64)>, pub unpicked: Vec<(usize, f64)> }
+pub(crate) struct Walk { pub used_in: Vec<f64>, pub difficult: bool, pub strode: bool, pub bands: Vec<(usize, f64)>, pub unpicked: Vec<(usize, f64)>, pub passing: bool }
 
 /// Rules-must-log: from 199 Strider names itself when the furthest model walked past the cap it was spared.
 pub(crate) fn strider_line(state: &State, si: usize, name: &str, seams: Seams, strode: bool, x: f64, slack_in: f64) -> Option<LogLine> {
@@ -1219,7 +1239,7 @@ pub(crate) fn walk_models(state: &State, si: usize, name: &str, hop_in: Option<f
             continue;
         }
         // L-RF1: nobody walks through or ends on a building (an intact house); Flying crosses it but may not end on it.
-        let ends_inside = terrain.solid_at(b[0] / terrain.in2m(), b[1] / terrain.in2m());
+        let ends_inside = !(flying && walk.passing) && terrain.solid_at(b[0] / terrain.in2m(), b[1] / terrain.in2m());
         if ends_inside || (!flying && enters_solid(terrain, &path)) {
             return Err(format!("{name}: a building is impassable"));
         }
@@ -1374,8 +1394,9 @@ fn check_block_move(statics: &[UnitStatic], state: &State, si: usize, seams: Sea
     let off = |(a, z): (&[f64; 3], &[f64; 3])| (a[0] - z[0]).hypot(a[2] - z[2]) > PLACED_OFF_POSE_IN * INCHES_TO_METERS;
     let stray = |want: &[[f64; 3]]| !drop.placed.is_empty() && (drop.placed.len() != want.len() || drop.placed.iter().zip(want).any(off));
     let astray = || Check::Refused { reason: format!("{}: the models do not stand where the block's pose puts them", us.name) };
-    // From 205 a player's charge is judged as the computer's own: the search's end, or one as good (spec RG-16c).
-    if let Some(ti) = drop.target.filter(|_| kind == CHARGE && judged_as_block_charge(state, si, seams, terrain)) {
+    // From 205 a player's charge is judged as the computer's own: the search's end, or one as good (spec RG-16c). A unit
+    // that may not Charge takes the way below, which refuses it.
+    if let Some(ti) = drop.target.filter(|_| kind == CHARGE && !us.unmovable && !us.cumbersome && judged_as_block_charge(state, si, seams, terrain)) {
         match crate::mv::block::placed_charge(state, terrain, si, ti, &pose, al.charge_reach(drop.bounding_in, slack_in), seams.rules_epoch) {
             Some(Ok(land)) => {
                 if crate::regiment_move::stood(state, si, to).is_some_and(|st| stray(&std::iter::once(si).chain(state.attached[si].iter().copied()).flat_map(|u| st.positions[u].clone()).collect::<Vec<_>>())) {
@@ -1419,7 +1440,9 @@ fn check_block_move(statics: &[UnitStatic], state: &State, si: usize, seams: Sea
         lines.push(LogLine { rule: "move_overrun", category: Category::Movement, side: state.player[si], text, detail: capped.then(|| "Difficult terrain".into()) });
     }
     lines.extend(strider_line(state, si, &us.name, seams, strode && y > DIFFICULT_MOVE_CAP_IN, x, slack_in));
-    lines.extend(mv.lines.into_iter().map(|text| LogLine { rule: "pivot", category: Category::Movement, side: state.player[si], text, detail: None }));
+    let passed = crate::regiment_move::passage::lines(state, terrain, si, &mv.rects, &mv.of, seams.rules_epoch);
+    lines.extend(mv.lines.into_iter().map(|text| ("pivot", text)).chain(passed)
+        .map(|(rule, text)| LogLine { rule, category: Category::Movement, side: state.player[si], text, detail: None }));
     if quick && !mv.path.ahead() {
         let text = format!("Quick Shot: {} rushes sideways or back, up to half its move", us.name);
         lines.push(LogLine { rule: "quick_shot", category: Category::Movement, side: state.player[si], text, detail: None });
@@ -1817,7 +1840,12 @@ fn step_recorded(statics: &[UnitStatic], state: &State, unit: &str, terrain: &Te
     // the unit, and a unit that stays with its Hero is a Hold.
     let whole = at.zip(placed.as_ref()).and_then(|(i, (p, _))| with_heroes(state, i, p.len(), seams.rules_epoch));
     let start = at.map_or(&[][..], |i| whole.as_ref().unwrap_or(state).positions[i].as_slice());
-    let kind = if teleport.is_some() { declared } else { effective_kind(stood, start, placed.as_ref().map(|(p, _)| p.as_slice())) };
+    // A step inside the inches rolled at the start: the unit keeps its Hold and has moved (`activation::rolled_hold`).
+    let (kind, way) = match at {
+        Some(i) if teleport.is_none() && placed.is_some() && !t.contains(&Input::Exited) => placed_kind(state, i, declared, t, seams, terrain),
+        _ => (if teleport.is_some() { declared } else { effective_kind(stood, start, placed.as_ref().map(|(p, _)| p.as_slice())) }, Way::Unmeasured),
+    };
+    let stepped = match way { Way::Stepped(inches) => Some(inches), _ => None };
     // After its own exit the unit has made an Advance: it may shoot, never as a Hold, and it cannot charge.
     let exited = t.contains(&Input::Exited) && rule_on(seams.rules_epoch, crate::acts::EPOCH_199_MARK_GRANTS);
     if exited && declared == CHARGE && enforce {
@@ -2047,7 +2075,7 @@ fn step_recorded(statics: &[UnitStatic], state: &State, unit: &str, terrain: &Te
     }
     // A placed Advance can end where it began. Check its route even when effective_kind reports Hold; a block's turn
     // on a Hold is checked too.
-    let check_path = kind != HOLD || pose.is_some() || (aircraft && matches!(declared, ADVANCE | RUSH) && placed.is_some());
+    let check_path = kind != HOLD || stepped.is_some() || pose.is_some() || (aircraft && matches!(declared, ADVANCE | RUSH) && placed.is_some());
     if let Some(si) = at.filter(|&i| aircraft && !casts_alone && !check_path && declared != ADVANCE && !state.shaken[i]) {
         let reason = AIRCRAFT_ADVANCE_ONLY;
         if enforce { return ActStep::Refused { index: at_intent, reason: reason.into() }; }
@@ -2057,14 +2085,21 @@ fn step_recorded(statics: &[UnitStatic], state: &State, unit: &str, terrain: &Te
     let traced = (kind == CHARGE && paid_bounding_in > 0.0).then(|| vec![crate::io::TracedRoll { tag: "bounding_d3".into(), faces: Vec::new(), plus: paid_bounding_in as i64 }]);
     let action = Action { kind, unit: unit.to_string(), dest: None, shoot, charge, patient: false, split, traced, teleport };
     if let (true, Some((p, trails)), Some(pi), Some(si)) = (check_path, &placed, t.iter().rposition(|x| matches!(x, Input::Placed { .. })), at) {
-        let drop = Drop { mode: declared, placed: p.clone(), trails: trails.clone(), pose, bounding_in: paid_bounding_in, exited: false,
+        // A Hold with a rolled step has no mode of its own for the walk: it is checked as the Advance it could have been.
+        let mode = if stepped.is_some() && declared == HOLD { ADVANCE } else { declared };
+        let drop = Drop { mode, placed: p.clone(), trails: trails.clone(), pose, bounding_in: paid_bounding_in, exited: false,
             target: action.charge.as_deref().filter(|_| kind == CHARGE).and_then(|k| state.roster.index.get(k)).map(|&i| crate::sim::charge_target_unit(state, i, seams)), named: false };
         match check_landed_move(statics, state, si, seams, terrain, &drop, enforce) {
             Check::Refused { reason } => return ActStep::Refused { index: pi, reason },
             Check::Ok { lines } => moved = lines,
         }
+        if let Some(inches) = stepped {
+            let rule = statics[state.roster.profile[si]].bounding_place.as_ref().map_or("Bounding", |s| s.name.as_str());
+            moved.push(LogLine { rule: "bounding", category: Category::Movement, side: state.player[si], detail: None,
+                text: format!("{rule}: {name} moves {inches:.1}\" and still holds") });
+        }
         // From 199 an Advance or Rush that ends within 1" of another unit is named; the move stands (warn and allow).
-        if matches!(kind, ADVANCE | RUSH) && rule_on(seams.rules_epoch, crate::acts::EPOCH_199_MARK_GRANTS) {
+        if (matches!(kind, ADVANCE | RUSH) || stepped.is_some()) && rule_on(seams.rules_epoch, crate::acts::EPOCH_199_MARK_GRANTS) {
             if let Some(v) = crate::mv::legal::crowded(state, &placed_state(state, si, p, seams), si, seams.rules_epoch) {
                 let other = &statics[state.roster.profile[v]].name;
                 moved.push(LogLine { rule: "unit-spacing", category: Category::Movement, side: state.player[si], detail: None,
@@ -2131,12 +2166,15 @@ fn step_recorded(statics: &[UnitStatic], state: &State, unit: &str, terrain: &Te
     let reached_shots = std::cell::RefCell::new(Vec::new());
     let run = |statics: &[UnitStatic]| {
         let resolve = |tray: &mut Tray| {
-            tray.indirect_held = crate::unit::indirect_hold(stood, seams.rules_epoch);
+            tray.indirect_held = crate::unit::indirect_hold(if stepped.is_some() { HOLD } else { stood }, seams.rules_epoch);
             for &(target, model) in &picks {
                 tray.offer_split_takedown(target, model);
             }
             if let Some((p, trails)) = placed.clone() {
                 tray.place(p, trails);
+                if way != Way::Unmeasured {
+                    tray.keep_way();
+                }
                 tray.place_free(t.iter().rev().find_map(|x| match x { Input::Placed { free, .. } => Some(*free), _ => None }).unwrap_or(false));
                 if let Some(pose) = pose {
                     tray.place_pose(pose);

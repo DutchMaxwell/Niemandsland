@@ -924,6 +924,36 @@ func _difficult_left() -> float:
 	return maxf(0.0, DIFFICULT_CAP_IN / METERS_TO_INCHES - maxf(0.0, _walked_before_drag))
 
 
+## Each question owns its origins. The first ring or pickup sees the model before it moves.
+func movement_origin(node: Node3D) -> Vector3:
+	var pick := CoreActivation.replace_pick
+	if not pick.has("band") or CoreActivation.acting(_drag_unit_of(node)) != pick.unit:
+		return node.global_position
+	var origins: Dictionary = pick.get_or_add("origins", {})
+	return origins.get_or_add(node, node.global_position)
+
+
+## Stop the formation where its first model would leave its own circle. The ray starts
+## at this pickup, so the player can still move back across the original centre.
+func _limit_step(delta: Vector3) -> Vector3:
+	var pick := CoreActivation.replace_pick
+	if not pick.has("band") or delta.is_zero_approx():
+		return delta
+	var origins: Dictionary = pick.get("origins", {})
+	var radius := float(pick.band) / METERS_TO_INCHES
+	var direction := delta.normalized()
+	var distance := delta.length()
+	for node in _drag_start_positions:
+		if not origins.has(node):
+			continue
+		var offset: Vector3 = _drag_start_positions[node] - origins[node]
+		offset.y = 0.0
+		var along := offset.dot(direction)
+		var chord := sqrt(maxf(0.0, radius * radius - offset.length_squared() + along * along))
+		distance = minf(distance, maxf(0.0, chord - along))
+	return direction * distance
+
+
 ## Inches `node` has walked of the move it is on. A unit asked for a move after a melee, or to be placed, starts that move where it
 ## stands: nothing it or its joined Hero walked before counts.
 func spent_move_inches(node: Node3D, unit: GameUnit = null) -> float:
@@ -1571,6 +1601,8 @@ func _start_dragging(screen_pos: Vector2) -> void:
 	# Store start positions for the movable objects and lift them
 	for obj in movable:
 		if is_instance_valid(obj):
+			if CoreActivation.replace_pick.has("band"):
+				movement_origin(obj)
 			_drag_start_positions[obj] = obj.global_position
 			_drag_start_rotations[obj] = obj.rotation.y
 			# For rigid bodies, make them kinematic while dragging
@@ -1769,6 +1801,8 @@ func _drag_gate(objs: Array[Node3D], from_click := false) -> Array[Node3D]:
 	var main := get_node_or_null("/root/Main")
 	if main == null or not main.has_method("core_drag_blocked"):
 		return objs
+	if main.get("_copy_only") == true:   # terrain and markers too; no word, for every plain click comes here
+		return []
 	var out: Array[Node3D] = []
 	var refused: GameUnit = null
 	for obj in objs:
@@ -3151,6 +3185,7 @@ func _update_drag(screen_pos: Vector2) -> void:
 		if Input.is_key_pressed(KEY_SHIFT) and anchor is RegimentTray:
 			delta_xz = RegimentTray.project_drag_onto_facing(delta_xz, (anchor as RegimentTray).facing_dir())
 
+		delta_xz = _limit_step(delta_xz)
 		# A tracked move spends its remaining allowance along the painted path.
 		var arc_cap := _movement_cap_meters if _path_cap else _strict_cap_meters
 		if _path_cap and arc_cap == 0.0:

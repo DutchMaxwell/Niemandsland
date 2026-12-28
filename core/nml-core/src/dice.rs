@@ -192,7 +192,7 @@ impl Tray {
     /// marks the tray starved. A 6 always passes a Morale test, so Mind Control
     /// and Fatigue Debuff move nothing. A wrong group still sets `mismatch`.
     pub fn supplied_with(groups: Vec<Vec<u8>>, check: bool) -> Tray {
-        let feed = Feed { groups, next: 0, starved_at: None, mismatch: None, placed: None, placed_trails: None, placed_pose: None, placed_free: false, teleport_space: None, kinds: Vec::new(), owners: Vec::new(), split_takedown: Vec::new(), wound_choices: Vec::new(), interference_choices: Vec::new(), strike_back_choices: Vec::new(), blast_choices: Vec::new(), free_choices: Vec::new(), protection_tests: crate::dice::protection::ProtectionTests::default(), blast_at: None, blast_left: Vec::new(), alloc_landed: Vec::new(), choice_seq: 0, casts: Vec::new(), cast_payments: Vec::new(), cast_refused: None, paid: (false, false, false), paid_pre_melee: [0, 0], no_step: false, no_defender_step: false, casts_only: false, check, starved_selection: false };
+        let feed = Feed { groups, next: 0, starved_at: None, mismatch: None, placed: None, placed_trails: None, placed_pose: None, walked_way: false, placed_free: false, teleport_space: None, kinds: Vec::new(), owners: Vec::new(), split_takedown: Vec::new(), wound_choices: Vec::new(), interference_choices: Vec::new(), strike_back_choices: Vec::new(), blast_choices: Vec::new(), free_choices: Vec::new(), protection_tests: crate::dice::protection::ProtectionTests::default(), blast_at: None, blast_left: Vec::new(), alloc_landed: Vec::new(), choice_seq: 0, casts: Vec::new(), cast_payments: Vec::new(), cast_refused: None, paid: (false, false, false), paid_pre_melee: [0, 0], no_step: false, no_defender_step: false, casts_only: false, check, starved_selection: false };
         Tray { rng: GodotRng::new(0), feed: Some(feed), zero_draws: false, indirect_held: None, lines: Vec::new(), landings: Vec::new(), outcome_at: None, aimed: None, consolidate: Vec::new(), push: None, shots: Vec::new(), parry_ctx: None, parry_ordinals: Vec::new() }
     }
 
@@ -318,6 +318,14 @@ impl Tray {
 
     pub fn placed_pose(&self) -> Option<crate::activation::BlockPose> {
         self.feed.as_ref().and_then(|f| f.placed_pose)
+    }
+
+    pub(crate) fn keep_way(&mut self) {
+        if let Some(feed) = self.feed.as_mut() { feed.walked_way = true; }
+    }
+
+    pub(crate) fn keeps_way(&self) -> bool {
+        self.feed.as_ref().is_some_and(|f| f.walked_way)
     }
 
     pub fn placed_trails(&self) -> Option<&[Vec<[f64; 2]>]> {
@@ -828,6 +836,9 @@ pub struct Feed {
     placed_trails: Option<Vec<Vec<[f64; 2]>>>,
     /// AoF: Regiments: the placed block's end pose.
     placed_pose: Option<crate::activation::BlockPose>,
+    /// The placement is a way walked under a rolled move (`activation::rolled_hold`): it is applied, and it is a move, also
+    /// when the action is a Hold or the way ends at its start.
+    pub(crate) walked_way: bool,
     placed_free: bool,
     /// One-core P3: (draw, the table's kind) from `Tray::name_next`.
     kinds: Vec<(usize, &'static str)>,

@@ -478,7 +478,7 @@ func test_the_switch_to_automatic_names_a_side_that_can_act(online: bool, winner
 
 ## Everybody waits in reserve and the first arrivals are asked: nobody is on turn yet, and Next Round does not skip the question.
 @warning_ignore("unused_parameter")
-func test_next_round_waits_for_the_first_arrivals(online: bool, test_parameters := [[false], [true]]) -> void:
+func test_next_round_waits_for_the_first_arrivals(online: bool, leave: bool, test_parameters := [[false, false], [true, false], [true, true]]) -> void:
 	for pid in [1, 2]:
 		var unit := _reg(pid, "Unit %d" % pid, false)
 		unit.unit_properties["special_rules"] = ["Ambush", "Rapid Ambush"]
@@ -498,13 +498,20 @@ func test_next_round_waits_for_the_first_arrivals(online: bool, test_parameters 
 	assert_int(RoundHarness.hotseat_side_on_turn(_main)).is_equal(0)
 	if online:
 		assert_array(_frames("sync_turn_state").back()).is_equal([0])
+	if leave:
+		_main.disconnect_button.pressed.emit()
+		_main.network_manager = _real_net   # there is no guest left to answer the second prompt
+		assert_bool(Reserve.prompt_open(_main)).is_true()
+		assert_int(RoundHarness.hotseat_side_on_turn(_main)).is_equal(0)
 	Reserve.next_round(_main)
 	await _runner.simulate_frames(6)
 	assert_int(_main.opr_army_manager.current_round).is_equal(1)
 	assert_bool(Reserve.prompt_open(_main)).is_true()
 	Reserve.keep_waiting(_main)
 	await _runner.simulate_frames(6)
-	if online:
+	if leave:
+		assert_bool(_frames("request_ambush_turn").is_empty()).is_true()
+	elif online:
 		RoundHarness.network_command(_main, "ambush_turn_done", {"round": 1, "slot": 2, "placed": []}, 42)
 	else:
 		Reserve.keep_waiting(_main)
