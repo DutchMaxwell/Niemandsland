@@ -10,6 +10,7 @@ extends Node3D
 # PRELOADS
 # ==============================================================================
 const ActivationJournal = preload("res://scripts/activation_journal.gd")
+const ArmyChoice = preload("res://scripts/hud/army_choice.gd")
 const UnitBoundaryVisualizerScript = preload("res://scripts/unit_boundary_visualizer.gd")
 const RangeRingControllerScript = preload("res://scripts/range_ring_controller.gd")
 const MovementRangeControllerScript = preload("res://scripts/movement_range_controller.gd")
@@ -557,6 +558,7 @@ var _is_reconnecting: bool = false
 ## True from a fresh Join until the host's first state arrives: that state replaces this table, so its marks go.
 ## An automatic rejoin never sets it and keeps the marks of the table that still stands.
 var _joining_new_table: bool = false
+var _next_seat := 0   # the army the host has chosen, taken as soon as its table stands in the room; 0 = no choice is open
 var _full_table_build := -1   # the restore generation in which the host's full table is being built here, -1 = none
 ## A failed rejoin's status text stays up (the teardown's "Offline" must not wipe it) until the player acts or a new connect starts.
 var _reconnect_failure_shown: bool = false
@@ -878,6 +880,7 @@ func _ready() -> void:
 
 	# Set army_manager reference on NetworkManager for unit state sync
 	network_manager.army_manager = opr_army_manager
+	network_manager.armies_of_people = ArmyChoice.seats_of_people.bind(self)
 	network_manager.table_rebuilding = func() -> bool: return save_manager != null and save_manager.is_restore_in_flight()
 
 	# Initialize OPR Import Dialog
@@ -3490,7 +3493,7 @@ func _copy_refuses_key(event: InputEventKey) -> bool:
 
 ## Tells the guest that the game is over here, and what the copy is good for.
 func _offer_the_copy(title: String, text: String) -> void:
-	var card := PromptCard.new(title, text + ".\nYou can look at this table and save it. To play on, open the save as host. Whoever opens it plays Player 1's army.", "Back to menu", "Stay")
+	var card := PromptCard.new(title, text + ".\nYou can look at this table and save it. To play on, open the save as host. Whoever opens it chooses an army.", "Back to menu", "Stay")
 	add_child(card)
 	if await card.answer(false):
 		_change_to_main_menu()
@@ -15847,7 +15850,17 @@ func _on_net_host_confirmed() -> void:
 	_local_player_name = PlayerIdentity.sanitize(_net_host_name_input.text)
 	PlayerIdentity.save_name(_local_player_name)
 	_reconnect_failure_shown = false
-	internet_lobby.host_internet_game(url, _net_host_public_check.button_pressed)
+	var public := _net_host_public_check.button_pressed
+	_next_seat = await ArmyChoice.ask(self, save_manager.serialize_game_state().merged({"solo_ai_slots": solo_ai_slots.keys()}))
+	internet_lobby.host_internet_game(url, public)
+
+
+## The host sits down at the army they chose, before the other tables get the state. A choice made for a room that is gone
+## counts nowhere.
+func _take_chosen_seat() -> void:
+	if _next_seat > 0 and network_manager.is_host:
+		network_manager.take_seat(_next_seat)
+	_next_seat = 0
 
 
 func _on_join_pressed() -> void:
@@ -16141,9 +16154,11 @@ func _on_internet_room_ready(code: String) -> void:
 	print("Room code %s copied to clipboard" % display_code)
 	_set_room_code_display(code)   # permanent readout in the left bar + battle-log line
 	# Host seeds its identity HERE: the host flow goes room_created -> room_code_ready and
-	# never reaches _on_internet_connected, so this is where the host claims slot 1.
+	# never reaches _on_internet_connected, so this is where the host claims its seat.
 	if network_manager and multiplayer.is_server():
 		network_manager.is_host = multiplayer.is_server()
+		undo_manager.clear()   # moves of the time before the room may be of an army that is somebody else's now
+		_take_chosen_seat()
 		network_manager.seed_host_identity()
 		_pin_coop_from_host_setup()
 	_clamp_rules_online("the online room")   # plan 1.4: a room created from an Automatic local game is Manual
@@ -16180,9 +16195,9 @@ func _register_local_name() -> void:
 		network_manager.broadcast_player_name(_local_player_name)
 
 
-## Display name for a remote peer: its synced name, or the "Player N" fallback.
+## Display name for a peer: its synced name, or "Player N" with the number of its seat.
 func _peer_display_name(peer_id: int) -> String:
-	return PlayerIdentity.display_name(network_manager.player_names.get(peer_id, ""), peer_id)
+	return PlayerIdentity.display_name(network_manager.player_names.get(peer_id, ""), network_manager.slot_for_peer(peer_id))
 
 
 # ===== Multiplayer chat + roster panel =====
@@ -16793,6 +16808,7 @@ func _on_slot_table_synced() -> void:
 		var av = _player_avatars[pid]
 		if is_instance_valid(av) and av.has_method("set_player_color"):
 			av.set_player_color(_get_player_color(pid))
+		_on_remote_player_name_updated(pid, "")   # "Player N" carries the number of the seat
 	for pid in _remote_cursors:
 		var cur = _remote_cursors[pid]
 		if is_instance_valid(cur) and cur.has_method("set_player_color"):
@@ -17072,6 +17088,10 @@ const SAVE_MODEL_NOTICE := "Miniatures unavailable. Using stand-ins. Check your 
 func _load_player_save(path: String) -> Error:
 	var prep := {}
 	var prepare := func(state: Dictionary) -> void:
+		if network_manager.is_host:   # the other players are here or come while the table stands
+			if not state.get("solo_ai_slots") is Array:   # an older file: the computer keeps the seats it has now
+				state["solo_ai_slots"] = solo_ai_slots.keys()
+			_next_seat = await ArmyChoice.ask(self, state)
 		var specs := ScenarioLoader.model_specs(state)
 		if specs.is_empty():
 			return
@@ -17146,6 +17166,7 @@ func _on_load_replacing_table(table_gone := true) -> void:
 ## Load completed callback
 func _on_load_completed(object_count: int) -> void:
 	print("Game loaded: %d objects" % object_count)
+	_take_chosen_seat()
 	# Stamp new entries, including the activation restart below, with the restored round.
 	if battle_log != null and opr_army_manager != null:
 		battle_log.current_round = opr_army_manager.current_round
@@ -17449,7 +17470,7 @@ func _on_network_command(type: String, payload: Variant, _from_peer: int) -> voi
 			or type == DeploymentRollOff.CMD_RESULT:
 		_roll_off_wire().on_command(type, payload, _from_peer)
 	elif type in ["aura_ready", "aura_picks"] and payload is Dictionary:
-		var seat := 1 if _from_peer == 1 else _slot_for_peer(_from_peer)
+		var seat := int(network_manager.peer_to_slot.get(_from_peer, 1 if _from_peer == 1 else 0))
 		if seat == 3 - _roll_off_my_slot() and opr_army_manager.is_deployment_phase():
 			var panel := _aura_picks_before_deployment()
 			if panel != null:
@@ -17982,7 +18003,7 @@ func _on_import_opr_army() -> void:
 		# In an active session, NEVER stamp an army with a provisional peer_id slot:
 		# if assignment is still pending (slot 0, sub-second window after connect), wait
 		# for the host's slot assignment so the army's opr_player_id matches our durable
-		# slot. (The host is always slot 1 and never pends.)
+		# slot. (The host has its seat at once and never pends.)
 		if network_manager.get_my_player_slot() <= 0:
 			await network_manager.slot_assigned
 		slot = maxi(1, network_manager.get_my_player_slot())
@@ -20740,8 +20761,8 @@ func on_board_command(type: String, payload: Dictionary, from_peer: int) -> void
 ## digest check, the layout fallback) and confirms with the digest laid; Not now declines.
 func answer_new_board(accept: bool, record: Dictionary, from_peer: int) -> void:
 	if not accept:
-		network_manager.send_command("decline_new_board", {"why": "%s did not agree" % PlayerIdentity.display_name(
-			network_manager.player_names.get(network_manager.get_my_peer_id(), ""), network_manager.get_my_peer_id())})
+		network_manager.send_command("decline_new_board", {"why": "%s did not agree" % _peer_display_name(
+			network_manager.get_my_peer_id())})
 		battle_log.log_event(BattleLog.Category.GENERAL, "New board not agreed — the board stays")
 		return
 	restore_generated_board(record)
