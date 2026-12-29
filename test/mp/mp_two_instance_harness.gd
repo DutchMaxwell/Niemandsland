@@ -1502,6 +1502,7 @@ func _snapshot() -> Dictionary:
 		"board_line": JSON.stringify(AiActRecorder.tiers_of_board(_main.generated_board())).sha256_text().left(16) \
 			if _main != null else "",
 		"units": {},
+		"open": {},
 		"los": _los_result.duplicate(true),
 		"ai_slots": [],
 		"remote_save_wounds": _remote_save_wounds,
@@ -1594,11 +1595,12 @@ func _snapshot() -> Dictionary:
 				markers.append(names)
 			var transport = _main.opr_army_manager.transport_of(unit)
 			var records: Array = _main._solo_spell_mods.get(unit.get_instance_id(), [])
+			# Beside `units`, which both tables must show alike: an open activation is known only to the table that plays it.
+			state.open[str(unit_id)] = CoreActivation.session_open(unit.unit_id)
 			state.units[str(unit_id)] = {
 				"player_id": int(unit.unit_properties.get("player_id", 0)),
 				"activated": unit.is_activated,
 				"activation_round": unit.activation_round,
-				"open": CoreActivation.session_open(unit.unit_id),
 				"started": unit.unit_properties.get("activation_started_round", 0),
 				"bounding_roll": unit.unit_properties.get("bounding_roll", null),
 				"fatigued": unit.is_fatigued,

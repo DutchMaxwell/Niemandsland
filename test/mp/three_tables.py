@@ -102,7 +102,7 @@ def _starts(run) -> None:
 
     def seen(states: dict[str, dict]) -> list[tuple]:
         """Per player: is their unit being played at their table, and has it used its start there."""
-        return [(states[r]["units"][u]["open"], bool(states[r]["units"][u]["started"])) for r, u in (("host", ours), ("guest", theirs))]
+        return [(states[r]["open"][u], bool(states[r]["units"][u]["started"])) for r, u in (("host", ours), ("guest", theirs))]
 
     def expect(label: str, wanted: list[tuple], stays_s: float = 1.0) -> None:
         run.wait_condition(label, lambda s: seen(s) == wanted, timeout=20, diagnostic=lambda s: f"{seen(s)}, wanted {wanted}")
