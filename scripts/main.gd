@@ -11013,8 +11013,6 @@ func _solo_split_commit() -> void:
 		_solo_human_free_roll(attacker, a, _solo_free_roll_why(attacker, [a, b]))
 	if outcome.shot and (outcome.free_roll or CoreActivation.last_volley_fired):
 		_sync_unit_property(attacker, "shot_round", opr_army_manager.current_round)
-		if outcome.free_roll:
-			CoreActivation.note_hand_shot(self, attacker)
 	human_attack_resolved.emit(attacker, false)
 	await _solo_complete_human_attack(attacker)
 	if not CoreActivation.last_move_open(attacker):
@@ -11026,6 +11024,7 @@ func _solo_split_commit() -> void:
 ## activation exactly as after any other attack.
 func _solo_human_free_roll(attacker: GameUnit, target: GameUnit, why: String) -> void:
 	_solo_hand_roll(attacker, target, why)
+	CoreActivation.note_hand_shot(self, attacker)
 
 
 func _solo_hand_roll(attacker: GameUnit, target: GameUnit, why: String) -> void:
@@ -11824,8 +11823,6 @@ func _run_human_attack(attacker: GameUnit, target: GameUnit, melee: bool, auto: 
 		# Fable A6/F6: the shooting leg is what makes the later drag illegal — stamp it here,
 		# where the table already knows this attack was a volley.
 		_sync_unit_property(attacker, "shot_round", opr_army_manager.current_round)
-		if outcome.free_roll:
-			CoreActivation.note_hand_shot(self, attacker)
 	await _solo_complete_human_attack(attacker)
 	if not CoreActivation.last_move_open(attacker):
 		CoreActivation.close_session(self, attacker.unit_id)

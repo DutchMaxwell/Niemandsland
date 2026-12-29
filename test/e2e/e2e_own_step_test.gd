@@ -3,6 +3,7 @@ extends GdUnitTestSuite
 ## p. 2, Hero): only who fired himself, by his own rule, with his own inches and his own use of the round. In an older game the unit steps as
 ## one. Real: the main scene, the card's Activate and End, the shot, the drag with the mouse, Ctrl+Z, the Load dialog's file.
 
+const SlicePin := preload("res://test/one_core/slice_pin.gd")
 const INCH := 0.0254
 const SAVE := "user://own_step.nml"
 
@@ -166,14 +167,20 @@ func test_a_strike_on_the_way_is_the_shot_of_who_struck(seat: String, test_param
 
 
 ## A shot the core cannot resolve is rolled by hand. The table trusts the hand: who carries a ranged weapon has fired, a Hero with a sword has not.
-func test_a_hand_roll_is_a_shot_of_who_carries_a_gun(hero_gun: bool, epoch: int, test_parameters := [[false, 249], [true, 249], [true, 248]]) -> void:
-	await _table("H", "aof", [true, true if hero_gun else null], [["Harassing"], ["Harassing"]], epoch)
-	_t.main._sync_unit_property(_squad, "shot_round", 1)
-	CoreActivation.note_hand_shot(_t.main, _squad)
+func test_a_hand_roll_is_a_shot_of_who_carries_a_gun(seat: String, hero_gun: bool, epoch: int, test_parameters := [
+		["H", false, 249], ["O", true, 249], ["S", false, 249], ["H", true, 248]]) -> void:
+	await _table(seat, "aof", [true, true if hero_gun else null], [["Harassing"], ["Harassing"]], epoch)
+	SlicePin.deny(_guard)
+	await _shoot()
+	assert_int(_t.lines.filter(func(l: String) -> bool: return l.contains("free roll: roll it in the dice tray")).size()).override_failure_message("premise: a hand roll\n" + _said()).is_equal(1)
 	var line := "Rolled by hand: the table counts it as a shot of everybody who carries a ranged weapon (%s)" % ("Squad, Captain" if hero_gun else "Squad")
 	assert_int(_t.count(line)).override_failure_message(_said()).is_equal(int(epoch == 249))
-	var may := [_squad, _hero].map(func(u: GameUnit) -> String: return str(_t.main.hit_and_run_proposal(u, 2.0).get("rule", "no answer")))
-	assert_array(may).override_failure_message(_said()).is_equal(["Harassing", "Harassing" if hero_gun or epoch == 248 else ""])
+	assert_int(_t.count("Harassing: Captain stays put - it did not fire")).override_failure_message(_said()).is_equal(int(not hero_gun))
+	assert_bool(CoreActivation.last_move_open(_squad)).override_failure_message(_said()).is_true()
+	if hero_gun:
+		assert_float(await _drag(_hero, -2.0)).override_failure_message(_said()).is_equal_approx(2.0, 0.2)
+		await _end()
+		assert_array(_used()).override_failure_message(_said()).is_equal([-1, 1] if epoch == 249 else [1, -1])
 
 
 ## A table that was left between the first wound and the End knows of the shot, not of who fired it: nobody loses his step by that.
