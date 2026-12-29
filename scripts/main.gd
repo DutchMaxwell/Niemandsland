@@ -3791,11 +3791,31 @@ func _build_coop_room_state() -> Dictionary:
 		"objectives": objs,
 		"deploy_axis": terrain_overlay.deployment_axis if terrain_overlay != null else "z",
 		"deploy_flipped": terrain_overlay.deployment_colors_flipped if terrain_overlay != null else false,
-		"deploy_fsm": fsm,
+		"deploy_fsm": fsm, "deploy_prompt": _coop_deploy_prompt(),
 		"redeploy": _redeploy_setup.snapshot(),
 		"redeploy_done": solo_controller._redeploy_done if solo_controller != null else false,
 		"pending_replies": _solo_pending_replies, "ai_took_last_activation": _solo_ai_took_last_activation,
 	}
+
+
+func _coop_deploy_prompt() -> Dictionary:
+	if opr_army_manager == null or not opr_army_manager.is_deployment_phase(): return {}
+	var phase := str(_solo_deploy_fsm.get("phase", ""))
+	if phase == "rolloff": return {"text": "Host is rolling off for deployment…"}
+	if phase == "side": return {"text": "Host is choosing the deployment side…"}
+	if phase not in ["main", "scout"]: return {}
+	if bool(_solo_deploy_fsm.get("human_turn", false)) and _solo_deploy_ui != null \
+			and is_instance_valid(_solo_deploy_ui) and _solo_deploy_ui.visible and _solo_deploy_ui_label != null:
+		return {"text": _solo_deploy_ui_label.text}
+	return {"text": "NACHTMAHR is deploying (%s)…" % phase}
+
+
+func _sync_coop_deploy_panel(prompt: Dictionary) -> void:
+	if prompt.is_empty() or opr_army_manager == null or not opr_army_manager.is_deployment_phase():
+		if _solo_deploy_ui != null and is_instance_valid(_solo_deploy_ui) and _solo_deploy_ui.visible:
+			_solo_deploy_ui_hide()
+		return
+	_solo_deploy_ui_show(str(prompt.get("text", "")), "", Callable())
 
 
 func _broadcast_coop_room_state(target_peer: int = 0) -> void:
@@ -3838,6 +3858,7 @@ func _apply_coop_room_state(s: Dictionary) -> void:
 	_solo_restore_drawn_sides()
 	_solo_rebind_carried_after_load()
 	sync_scout_phase_overlay()
+	_sync_coop_deploy_panel(s.get("deploy_prompt", {}) if s.get("deploy_prompt") is Dictionary else {})
 
 
 ## True while this table is pinned as a co-op table (survives disconnects, guest leaves and offline loads).
@@ -5118,10 +5139,11 @@ func _solo_deploy_side_prompt(you_roll: int, ai_roll: int) -> void:
 			buttons.append([str(labels.get(e, e)), func() -> void: _solo_deploy_pick_edge(e)])
 		_solo_deploy_ui_show(head, buttons[0][0], buttons[0][1], buttons[1][0], buttons[1][1], true,
 			buttons[2][0], buttons[2][1], buttons[3][0], buttons[3][1])
-		return
-	_solo_deploy_ui_show(head,
-		"Keep my zone", func() -> void: _solo_deploy_pick_side(false),
-		"Take the other zone", func() -> void: _solo_deploy_pick_side(true), true)
+	else:
+		_solo_deploy_ui_show(head,
+			"Keep my zone", func() -> void: _solo_deploy_pick_side(false),
+			"Take the other zone", func() -> void: _solo_deploy_pick_side(true), true)
+	_broadcast_coop_room_state()
 
 
 ## Fire one strip button. The callbacks used to live inside `_solo_deploy_fsm`, which is REASSIGNED
@@ -5206,6 +5228,7 @@ func _solo_deploy_ui_show(text: String, b1: String, cb1: Callable, b2: String = 
 		box.add_child(hint)
 		add_child(_solo_deploy_ui)
 	_solo_deploy_ui_label.text = text
+	_solo_deploy_ui_btn1.visible = not b1.is_empty()
 	_solo_deploy_ui_btn1.text = b1
 	_solo_strip_cb1 = cb1
 	_solo_strip_cb2 = cb2
@@ -5399,7 +5422,7 @@ func _solo_deploy_begin_side(ai_edge: Variant) -> void:
 			network_manager.broadcast_unit_visible(gu as GameUnit, true)
 	if not set_aside.is_empty() and battle_log != null:
 		var aside_names := set_aside.map(AuraPicks.display_name)
-		battle_log.log_event(BattleLog.Category.GENERAL,
+		_log_rule_event(BattleLog.Category.GENERAL,
 			"You hold %d Ambush unit(s) in reserve on your tray (%s) — placement alternates from round 2 (%s)." % [
 				set_aside.size(), ", ".join(aside_names), OPRApiClient.rules_cite(_solo_rules_system())], false)
 	# The player's SCOUT units are set aside for the scout phase (p.14: "May be set aside before
@@ -5408,7 +5431,7 @@ func _solo_deploy_begin_side(ai_edge: Variant) -> void:
 	for gu in solo_controller.scouts_set_aside(_deploy_human_units()):
 		human_scouts.append((gu as GameUnit).get_name())
 	if not human_scouts.is_empty() and battle_log != null:
-		battle_log.log_event(BattleLog.Category.GENERAL,
+		_log_rule_event(BattleLog.Category.GENERAL,
 			"Scout phase later: keep %s on the tray — scouts deploy AFTER all other units (%s)" % [", ".join(human_scouts), OPRApiClient.rules_cite(_solo_rules_system())], false)
 	_solo_deploy_fsm["human_scouts"] = human_scouts
 	_solo_deploy_fsm["phase"] = "main"
@@ -5751,6 +5774,7 @@ func _solo_deploy_show_human_turn(handoff: bool = false) -> void:
 		_solo_deploy_fsm.merge({"handoff_units": (_solo_deploy_fsm.get("ai_placed", []) as Array).duplicate(), "ai_placed": [], "handoff_seq": int(_solo_deploy_fsm.get("handoff_seq", 0)) + 1}, true)
 	if _solo_deploy_fsm.has("phases"):   # D7a: the phase panel, never the one-for-one alternation text
 		_solo_phase_panel(handoff)
+		_broadcast_coop_room_state()
 		return
 	var phase := str(_solo_deploy_fsm.get("phase", "main"))
 	var ai_left: int = solo_controller.deploy_pending() if phase == "main" else solo_controller.deploy_scouts_pending()
@@ -5874,7 +5898,7 @@ func _solo_deploy_newly_placed_human() -> Array:
 			if _online_ai_room() and _turn_is_host():
 				network_manager.broadcast_unit_visible(gu, true)
 			if battle_log != null:
-				battle_log.log_event(BattleLog.Category.GENERAL,
+				_log_rule_event(BattleLog.Category.GENERAL,
 					"%s deploys normally — Ambush not used (%s: 'may be set aside')." % [gu.get_name(), OPRApiClient.rules_cite(RulesRegistry.system_of_unit(gu))], false)
 	return out
 
@@ -6022,7 +6046,7 @@ func _solo_deploy_follow(step: Dictionary) -> bool:
 		f["human_out"] = false   # adapter: an "I am out" holds for one stage (the core's rule)
 		sync_scout_phase_overlay()
 		if battle_log != null:
-			battle_log.log_event(BattleLog.Category.GENERAL, "SCOUT phase: players alternate placing scouts — %s (%s)" % [solo_scout_band_words(), OPRApiClient.rules_cite(_solo_rules_system())], false)
+			_log_rule_event(BattleLog.Category.GENERAL, "SCOUT phase: players alternate placing scouts — %s (%s)" % [solo_scout_band_words(), OPRApiClient.rules_cite(_solo_rules_system())], false)
 	if stage == "done":
 		return true
 	if ai_named:   # adapter: the named side's turn
@@ -6062,6 +6086,7 @@ func _solo_deploy_done_tail() -> void:
 			return
 		_solo_deploy_fsm["phase"] = "done"
 		_solo_deploy_ui_hide()
+		_broadcast_coop_room_state()
 		if network_manager != null and network_manager.is_multiplayer_active():
 			if not network_manager.is_local_ready():
 				network_manager.set_local_ready(true)
@@ -6071,7 +6096,6 @@ func _solo_deploy_done_tail() -> void:
 			_log_rule_event(BattleLog.Category.GENERAL, "Deployment complete — the battle begins", true)
 		_solo_ensure_playing_phase()
 		_solo_begin_opening_turn()
-		_broadcast_coop_room_state()
 
 
 func _solo_begin_opening_turn() -> void:
@@ -17873,8 +17897,7 @@ func _on_network_command(type: String, payload: Variant, _from_peer: int) -> voi
 		CoreActivation.on_correct_joins(self, payload, _from_peer)
 	elif type == "vfx_cue" and payload is Dictionary:
 		_vfx_draw(payload, _from_peer)
-	elif type == DeploymentRollOff.CMD_REQUEST or type == DeploymentRollOff.CMD_DIE \
-			or type == DeploymentRollOff.CMD_RESULT:
+	elif type in [DeploymentRollOff.CMD_REQUEST, DeploymentRollOff.CMD_DIE, DeploymentRollOff.CMD_RESULT] and not _online_ai_room():
 		_roll_off_wire().on_command(type, payload, _from_peer)
 	elif type in ["aura_ready", "aura_picks"] and payload is Dictionary:
 		var seat := int(network_manager.peer_to_slot.get(_from_peer, 1 if _from_peer == 1 else 0))
@@ -20937,6 +20960,10 @@ func _update_game_phase_ui() -> void:
 ## die in turn; on the shared hot-seat screen the button names whose press comes next. The guided solo deployment
 ## rolls off on its own strip instead.
 func _update_roll_off_button(playing: bool) -> void:
+	if _online_ai_room():
+		_roll_off_button.visible = false
+		_roll_off_button.disabled = true
+		return
 	var in_mp: bool = network_manager != null and network_manager.is_multiplayer_active()
 	var hotseat: bool = not in_mp and solo_ai_slots.is_empty() and not _tutorial_mode
 	_roll_off_button.visible = (in_mp or hotseat) and not playing
@@ -20963,6 +20990,7 @@ func _update_roll_off_button(playing: bool) -> void:
 ## A player pressed "Roll off" (the button, or the two-instance harness as a player would): the host rolls the next
 ## die through the rules core, a guest asks the host for its own die.
 func press_roll_off() -> void:
+	if _online_ai_room(): return
 	_roll_off_wire().press()
 	_update_game_phase_ui()
 
