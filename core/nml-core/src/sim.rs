@@ -4714,8 +4714,8 @@ pub(crate) fn teleport_beat(
     // L-RF1 F7: a placement never ends on a building (the rule text is silent on terrain; lead call: refuse)
     let board = match cover { Cover::Board(t) => Some(t), _ => None };
     let charged = action.charge.as_deref().filter(|_| action.kind == CHARGE).and_then(|k| next.roster.index.get(k).copied());
-    let barred = if stranger { Some(NOT_HIS) }
-        else if board.is_some_and(|t| lands_in_house(t, next, &chain, [dx, dz])) { Some("a building is impassable") }
+    let barred = if stranger { Some(NOT_HIS.to_string()) }
+        else if board.is_some_and(|t| lands_in_house(t, next, &chain, [dx, dz])) { Some("a building is impassable".into()) }
         else { crate::placement::barred(next, si, &chain, [dx, dz], charged, board, seams.rules_epoch) };
     if let Some(why) = barred {
         let line = format!("{name}: {rule} keeps its position - {why}");
@@ -4844,15 +4844,19 @@ pub(crate) fn teleport_probe(
         obj + thr + terrain.map(|t| gives_cover(t.type_at(p)) as i64 as f64 * 2.0).unwrap_or(0.0)
     };
     let stay = ev_at(from);
-    probes.iter().copied()
+    let mut spots: Vec<(f64, V3)> = probes.iter().copied()
         .filter(|&p| teleport_candidate_in_range(cap_in, from, p))
         .filter(|&p| table.is_none_or(|t| t.allows([p[0], p[2]])))
-        .filter(|&p| !terrain.is_some_and(|t| lands_in_house(t, next, &chain, [p[0] - from[0], p[2] - from[2]])))
-        .filter(|&p| crate::placement::barred(next, si, &chain, [p[0] - from[0], p[2] - from[2]], None, terrain, seams.rules_epoch).is_none())
         .map(|p| (ev_at(p), p))
-        .max_by(|a, b| a.0.partial_cmp(&b.0).unwrap_or(std::cmp::Ordering::Equal))
         .filter(|(v, _)| *v > stay + TELEPORT_EV_MARGIN)
-        .map(|(_, p)| [p[0] as f64, p[2] as f64])
+        .collect();
+    // best spot first, the later of two equal ones: what stands in the way of a landing is asked only until one is free
+    spots.reverse();
+    spots.sort_by(|a, b| b.0.partial_cmp(&a.0).unwrap_or(std::cmp::Ordering::Equal));
+    spots.into_iter().map(|(_, p)| (p, [p[0] - from[0], p[2] - from[2]]))
+        .find(|&(_, d)| !terrain.is_some_and(|t| lands_in_house(t, next, &chain, d))
+            && crate::placement::barred(next, si, &chain, d, None, terrain, seams.rules_epoch).is_none())
+        .map(|(p, _)| [p[0] as f64, p[2] as f64])
 }
 
 /// L-RF1 F7: would any model of `chain`, shifted by `d` (world XZ metres), stand over a solid tier cell (an intact house)
