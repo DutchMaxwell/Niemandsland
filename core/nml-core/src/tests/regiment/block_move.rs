@@ -500,7 +500,7 @@ fn a_hero_beside_the_block_counts_with_his_printed_base() {
     let st = at(edge);
     let mv = check(&st, 0, "a", ahead(edge), Mode::Advance, 6.0).unwrap();
     let seams = crate::sim::Seams { rules_epoch: NEW, ..Default::default() };
-    let inside = crate::regiment_terrain::block_terrain(&st, 0, "a", seams, &board(), &mv).map(|_| ());
+    let inside = crate::regiment_terrain::block_terrain(&st, 0, "a", seams, &board(), &mv, 0.0).map(|_| ());
     assert!(inside.is_ok(), "0.1\" inside the table: {inside:?}");
 }
 

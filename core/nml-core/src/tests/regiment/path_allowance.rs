@@ -47,6 +47,27 @@ fn pickups_match_the_player_at_both_distance_gates() {
     }
 }
 
+/// 3" rolled at the start: from the pending epoch on they come on top of the 6" of Difficult terrain, in the drag as in the drop.
+#[test]
+fn rolled_inches_come_on_top_of_the_difficult_gate() {
+    let forest = piece_board(FOREST, &[[13., 13.]], &[], &[]);
+    let new = crate::acts::PENDING_EPOCH_START_STEP_LIMIT;
+    for (epoch, most) in [(new - 1, 6.), (new, 9.)] {
+        let (mut st, stats, mut seams) = line("");
+        (st.command_epoch, seams.rules_epoch) = (epoch, epoch);
+        for (inches, legal) in [(most + 0.005, true), (most + 0.015, false)] {
+            let p = pickup(inches, 0.);
+            let front = BlockPose { anchor: [0., 0., p.centre[2] + BASE_M], facing_rad: 0., ranks: None };
+            let drop = Drop { mode: crate::sim::RUSH, pose: Some(front), bounding_in: 3.0.into(), ..Default::default() };
+            let passed = matches!(check_move(&stats, &st, 0, seams, &forest, &drop, true), Check::Ok { .. });
+            assert_eq!(passed, legal, "drop {epoch} {inches}");
+            let reply = preview(&st, 0, &stats, &forest, [24. * IN2M; 2], Mode::Rush, 3., &[p], None, seams).unwrap();
+            assert_eq!(reply.reason.is_none(), legal, "pickup {epoch} {inches}: {:?}", reply.reason);
+            if legal { assert_eq!(reply.left_in, 0.); }
+        }
+    }
+}
+
 #[test]
 fn usable_rush_before_a_leg_counts_the_host_and_hero() {
     for (rule, limit) in [("", 6.), ("Flying", 12.), ("Strider", 12.)] {

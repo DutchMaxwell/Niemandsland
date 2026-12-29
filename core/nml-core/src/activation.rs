@@ -22,6 +22,7 @@ use crate::terrain::{is_difficult, Terrain};
 use crate::unit::UnitStatic;
 
 pub(crate) mod rolled_hold;
+pub(crate) mod start_step;
 use rolled_hold::Way;
 pub(crate) mod block_turn;
 pub(crate) mod shaken;
@@ -983,6 +984,13 @@ fn ruin_floor_y(seams: Seams, at: &[f64; 3]) -> Option<f64> {
     rule_on(seams.rules_epoch, crate::acts::EPOCH_107_RUIN_LEDGES).then_some(at[1])
 }
 
+/// The inches of the slab drops on `path` that the ledges charge already (`EPOCH_164_CLIMB_LEDGES`).
+fn slab_priced_in(terrain: &Terrain, path: &[[f64; 2]], floor_y: Option<f64>, seams: Seams) -> f64 {
+    let Some(y) = floor_y.filter(|_| rule_on(seams.rules_epoch, crate::acts::EPOCH_164_CLIMB_LEDGES)) else { return 0.0 };
+    terrain.slab_drops(path, y).into_iter()
+        .filter(|d| d.dy_in > crate::mv::cost::CLIMB_FREE_IN + 1e-6 && d.dy_in <= crate::mv::cost::LEDGE_CLIMB_MAX_IN + 1e-3).map(|d| d.dy_in).sum()
+}
+
 fn jumps_on(state: &State, si: usize, seams: Seams) -> bool {
     state.book(si).vertical_moves && rule_on(seams.rules_epoch, crate::acts::EPOCH_100_SKIRMISH_JUMP)
 }
@@ -1059,15 +1067,24 @@ fn meets_difficult(state: &State, si: usize, terrain: &Terrain, paths: &[Vec<[f6
 /// Does `check_move` hold this drop to the 6" Difficult cap? The same paths and the same test, read without the
 /// refusals, so the table's drag band shrinks exactly where the drop check would cap it (a display question only).
 pub fn drop_difficult(state: &State, si: usize, terrain: &Terrain, drop: &Drop, seams: Seams) -> bool {
+    drop_difficult_cap(state, si, terrain, drop, seams).is_some()
+}
+
+/// The inches that cap leaves the drop in all; where the members rolled different inches, the least of those that walk.
+pub fn drop_difficult_cap(state: &State, si: usize, terrain: &Terrain, drop: &Drop, seams: Seams) -> Option<f64> {
     let si = standing_member(state, si, seams).unwrap_or(si);
     let who = model_allowance::owners(state, si, drop.placed.len(), seams.rules_epoch);
     let whole = with_heroes(state, si, drop.placed.len(), seams.rules_epoch);
     let state = whole.as_ref().unwrap_or(state);
-    if aircraft_passage(state.aircraft[si], seams.rules_epoch) { return false; }
+    if aircraft_passage(state.aircraft[si], seams.rules_epoch) { return None; }
     let paths: Vec<Vec<[f64; 2]>> = state.positions[si].iter().zip(&drop.placed).enumerate()
         .map(|(i, (a, b))| walked_path([a[0], a[2]], [b[0], b[2]], drop.trails.get(i).filter(|t| t.len() >= 2)))
         .collect();
-    difficult_caps(state, si, &who, terrain, &paths, seams.rules_epoch)
+    let first: Vec<f64> = (0..paths.len()).map(|i| start_step::own_move_in(
+        drop.bounding_in.of(state, si, who.get(i).copied().unwrap_or(si), seams.rules_epoch), seams.rules_epoch)).collect();
+    let rest = start_step::rest(state, si, &who, terrain, &paths, &first, seams);
+    let least = paths.iter().zip(&first).filter(|(p, _)| walks(p)).map(|(_, f)| *f).reduce(f64::min).unwrap_or(0.0);
+    difficult_caps(state, si, &who, terrain, &rest, seams.rules_epoch).then_some(DIFFICULT_MOVE_CAP_IN + least)
 }
 
 /// GF Core Rules v3.6.1 p.2, Aircraft. Earlier recordings retain the ground checks on a placed flight.
@@ -1281,6 +1298,8 @@ pub(crate) struct Walk {
     pub who: Vec<usize>,
     /// Asked: how far each model was placed on beyond its trail, in inches at most; empty where `hop_in` holds for all.
     pub hops: Vec<f64>,
+    /// Asked: the first inches of each model that are a move of their own (`start_step`); empty where nobody has any.
+    pub first_in: Vec<f64>,
     pub bands: ChargeBand,
     pub unpicked: ChargeBand,
     pub passing: bool,
@@ -1367,14 +1386,12 @@ pub(crate) fn walk_models(state: &State, si: usize, name: &str, hop_in: Option<f
             flown = flown.max(level(a) - level(b));
         }
         // From EPOCH_164_CLIMB_LEDGES, <=3" slab drops are already priced in `world_ledges_of`: avoid charging twice.
-        let slab_priced: f64 = if !flying && rule_on(seams.rules_epoch, crate::acts::EPOCH_164_CLIMB_LEDGES) {
-            floor_y.map_or(0.0, |y| terrain.slab_drops(&path, y).into_iter()
-                .filter(|d| d.dy_in > crate::mv::cost::CLIMB_FREE_IN + 1e-6 && d.dy_in <= crate::mv::cost::LEDGE_CLIMB_MAX_IN + 1e-3).map(|d| d.dy_in).sum())
-        } else { 0.0 };
+        let slab_priced = if flying { 0.0 } else { slab_priced_in(terrain, &path, floor_y, seams) };
         walk.used_in.push((drop_in - slab_priced).max(0.0) + if path.is_empty() { inch(a, b) } else { crate::mv::step::trail_walk_in_epoch(&path, ledges, seams.rules_epoch).0 });
         x = x.max(walk.used_in[walk.used_in.len() - 1]);
         paths.push(path);
     }
+    let paths = start_step::rest(state, si, &who, terrain, &paths, &walk.first_in, seams);
     walk.difficult = !aircraft && difficult_caps(state, si, &who, terrain, &paths, seams.rules_epoch);
     let mut members = if who.is_empty() { vec![si] } else { who.clone() };
     members.dedup();
@@ -1417,6 +1434,8 @@ fn check_models(statics: &[UnitStatic], state: &State, moved: &State, si: usize,
         let hop = |u: &usize| if placed(*u) { least } else { 0.0 };
         walk.hops = walk.who.iter().map(hop).collect();
     }
+    let rolled = |who: usize| start_step::own_move_in(drop.bounding_in.of(state, si, who, seams.rules_epoch), seams.rules_epoch);
+    walk.first_in = (0..start.len()).map(|i| rolled(walk.who.get(i).copied().unwrap_or(si))).collect();
     let Walked { x, dropped, flown, lines: mut jump_lines, flight_error } = match walk_models(moved, si, name, hop_in, seams, terrain, drop, walk) {
         Ok(walked) => walked,
         Err(reason) => return Check::Refused { reason },
@@ -1431,8 +1450,9 @@ fn check_models(statics: &[UnitStatic], state: &State, moved: &State, si: usize,
         let a = allowance(statics, state, who, seams, terrain);
         let plain = [a.advance, a.rush, a.charge][m] + drop.bounding_in.of(state, si, who, seams.rules_epoch);
         let (full, vr_in) = if drop.mode == CHARGE { charge_touching(statics, state, (si, who, change), drop, seams, terrain) } else { None }.unwrap_or((change.apply(plain, drop.mode), 0.0));
-        let capped = difficult && full > DIFFICULT_MOVE_CAP_IN;
-        (who, a, vr_in, capped, if capped { DIFFICULT_MOVE_CAP_IN } else { full })
+        let cap = DIFFICULT_MOVE_CAP_IN + rolled(who);
+        let capped = difficult && full > cap;
+        (who, a, vr_in, capped, if capped { cap } else { full })
     };
     // The drop is judged by the model furthest past its own limit; where one distance holds for all, by the furthest one.
     let walked = model_allowance::walks(state, si, start.len(), &walk.used_in, x, seams.rules_epoch);
@@ -1459,7 +1479,7 @@ fn check_models(statics: &[UnitStatic], state: &State, moved: &State, si: usize,
     let mut noted = None;
     let strode: Vec<LogLine> = judged.iter().filter(|(_, l)| walk.strode.contains(&l.0)).filter_map(|(x, l)| {
         if noted == Some(l.0) { return None; }
-        let line = strider_line(state, si, &statics[state.roster.profile[l.0]].name, seams, l.4 > DIFFICULT_MOVE_CAP_IN, *x, slack_in)?;
+        let line = strider_line(state, si, &statics[state.roster.profile[l.0]].name, seams, l.4.min(*x - slack_in) > DIFFICULT_MOVE_CAP_IN + rolled(l.0), *x, slack_in)?;
         noted = Some(l.0);
         Some(line)
     }).collect();
@@ -1478,7 +1498,8 @@ fn check_models(statics: &[UnitStatic], state: &State, moved: &State, si: usize,
     }
     // The Difficult cap names itself: "the Rush allowance is 6.0"" alone read as a wrong Rush band to the player.
     let against = drop.target.filter(|_| drop.named).map_or(String::new(), |t| format!(" against {}", statics[state.roster.profile[t]].name));
-    let why = if capped { " in Difficult terrain" } else { against.as_str() };
+    let of = start_step::said(rolled(who));
+    let why = if capped { format!(" in Difficult terrain{of}") } else { against };
     let text = format!("{name}: a model moved {x:.1}\" - the {mode} allowance is {y:.1}\"{why}.");
     if enforce {
         return Check::Refused { reason: text };
@@ -1607,7 +1628,9 @@ fn check_block_move(statics: &[UnitStatic], state: &State, si: usize, seams: Sea
         Ok(mv) => mv,
         Err(reason) => return Check::Refused { reason },
     };
-    let walk = match crate::regiment_terrain::block_terrain(state, si, &us.name, seams, terrain, &mv) {
+    // half of the rolled inches sideways or back, as of the move they lengthen
+    let own = start_step::own_move_in(if mv.path.ahead() { rolled } else { rolled / 2.0 }, seams.rules_epoch);
+    let walk = match crate::regiment_terrain::block_terrain(state, si, &us.name, seams, terrain, &mv, own) {
         Ok(walk) => walk,
         Err(reason) => return Check::Refused { reason },
     };
@@ -1617,17 +1640,18 @@ fn check_block_move(statics: &[UnitStatic], state: &State, si: usize, seams: Sea
     let (mut lines, walked, difficult, strode) = (walk.lines, walk.walked_in, walk.difficult, walk.strode);
     let (x, ahead) = (walked.into_iter().fold(0.0, f64::max), mv.path.ahead());
     let y = if ahead { full } else { full / 2.0 };
-    let capped = difficult && y > DIFFICULT_MOVE_CAP_IN;
-    let y = if capped { DIFFICULT_MOVE_CAP_IN } else { y };
+    let cap = DIFFICULT_MOVE_CAP_IN + own;
+    let capped = difficult && y > cap;
+    let y = if capped { cap } else { y };
     if x > y + slack_in {
-        let why = if capped { " in Difficult terrain" } else if ahead { "" } else { " sideways or back" };
+        let why = if capped { format!(" in Difficult terrain{}", start_step::said(own)) } else if ahead { String::new() } else { " sideways or back".into() };
         let text = format!("{}: the block moved {x:.1}\" - the {mode:?} allowance is {y:.1}\"{why}.", us.name);
         if enforce {
             return Check::Refused { reason: text };
         }
         lines.push(LogLine { rule: "move_overrun", category: Category::Movement, side: state.player[si], text, detail: capped.then(|| "Difficult terrain".into()) });
     }
-    lines.extend(strider_line(state, si, &us.name, seams, strode && y > DIFFICULT_MOVE_CAP_IN, x, slack_in));
+    lines.extend(strider_line(state, si, &us.name, seams, strode && y.min(x - slack_in) > cap, x, slack_in));
     let passed = crate::regiment_move::passage::lines(state, terrain, si, &mv.rects, &mv.of, seams.rules_epoch);
     lines.extend(mv.lines.into_iter().map(|text| ("pivot", text)).chain(passed)
         .map(|(rule, text)| LogLine { rule, category: Category::Movement, side: state.player[si], text, detail: None }));

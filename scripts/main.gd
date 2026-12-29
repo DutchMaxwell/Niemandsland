@@ -4425,7 +4425,7 @@ func core_bands(gu: GameUnit, member: GameUnit = null, model: ModelInstance = nu
 	return CoreActivation.bands(self, gu, member, model)
 
 
-## Ticket 12: the core's Difficult-cap answer for the drag in flight (`now`: ObjectManager.drag_paths; -1 = not on the
+## Ticket 12: the core's Difficult-cap answer for the drag in flight (`now`: ObjectManager.drag_paths; in inches, -1 = not on the
 ## core move path).
 func core_drag_difficult(gu: GameUnit, now: Dictionary) -> int:
 	return CoreActivation.drag_difficult(self, gu, now)

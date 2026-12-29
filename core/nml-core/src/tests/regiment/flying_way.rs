@@ -58,7 +58,7 @@ fn drop_at(st: &State, t: &Terrain, epoch: u32, [x, z]: [f64; 2], deg: f64, mode
     let c = crate::regiment::block(st, SQUAD).unwrap().centre;
     let to = Pose { centre: [c[0] + x * IN2M, 0.0, c[2] + z * IN2M], facing_rad: deg.to_radians() };
     let mv = check(st, SQUAD, "A", to, mode, band)?;
-    block_terrain(st, SQUAD, "A", Seams { rules_epoch: epoch, ..Default::default() }, t, &mv).map(|_| mv)
+    block_terrain(st, SQUAD, "A", Seams { rules_epoch: epoch, ..Default::default() }, t, &mv, 0.0).map(|_| mv)
 }
 
 /// Advance and Rush straight ahead over one model of another unit, an enemy or a friend, that stands clear of both ends.
