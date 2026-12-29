@@ -111,3 +111,32 @@ func test_the_computers_second_wind_activation_rolls_again() -> void:
 		sc._rng.seed = seed_value
 		again[float(sc._act(att)["bounding_in"])] = true
 	assert_int(again.size()).override_failure_message("first %s, then %s" % [first, again.keys()]).is_greater(1)
+
+
+## A joined unit whose members roll for themselves (openspec joined-model-movement, task 2.1, the computer's way): with the
+## rule on the Hero alone the computer hands the core his inches under his key, and says so. Before that version the squad's
+## rules decide, and it has none.
+func test_the_computer_rolls_the_joined_heros_own_inches() -> void:
+	ParityTable._make_unit(_main, SIDE.merged({"player": 1, "name": "Def", "x_in": 18.0, "rules": [], "game_system": "gf"}, true), RIFLE)
+	var squad := ParityTable._make_unit(_main, SIDE.merged({"player": 2, "name": "Squad", "x_in": -14.0, "rules": [],
+		"game_system": "gf", "models": 3}, true), RIFLE)
+	var hero := ParityTable._make_unit(_main, SIDE.merged({"player": 2, "name": "Boss", "x_in": -15.5, "rules": ["Hero", "Wolfborn"],
+		"game_system": "gf"}, true), RIFLE)
+	EquipmentDistributor.attach_hero_to_unit(hero, squad)
+	var epoch := AiActRecorder.rules_epoch
+	for at: int in [249, 248]:
+		AiActRecorder.rules_epoch = at
+		_main.solo_controller._rng.seed = 3
+		var report: Dictionary = _main.solo_controller._act(squad)
+		var paid: Dictionary = CoreActivation.ai_transcript(_main, squad, report, null)[1]
+		var said := "\n".join((report.get("rule_notes", []) as Array).map(func(n: Variant) -> String: return str((n as Dictionary)["text"])))
+		if at == 248:
+			assert_bool(paid.has("bounding_in")).override_failure_message("%s\n%s" % [paid, said]).is_false()
+			continue
+		var own: Variant = paid.get("bounding_in", 0.0)
+		assert_bool(own is Dictionary).override_failure_message("%s\n%s" % [paid, said]).is_true()
+		if own is Dictionary:
+			assert_array((own as Dictionary).keys()).contains_exactly([hero.unit_id])
+			assert_float(float(own[hero.unit_id])).is_between(1.0, 3.0)
+			assert_str(said).contains("Wolfborn: Boss +%.0f\"" % float(own[hero.unit_id]))
+	AiActRecorder.rules_epoch = epoch

@@ -127,16 +127,16 @@ fn control_gap_memo(state: &State, i: usize, obj_pos: [f64; 3]) -> f64 {
     })
 }
 
-/// The live Rush band of each unit, read ONCE per score call. `activations_needed` asks `live_bands_of(i)` for every
+/// The first and later Rush bands of each unit, read ONCE per score call. `activations_needed` asks `live_bands_of(i)` for every
 /// (unit, marker) pair, but the answer depends only on the state and the unit, never on the marker: with 3-6 markers
 /// that was 3-6 identical reads per unit (the grant fold walks the unit's mods). The cache lives for ONE score call on
 /// ONE immutable state, so a hit is the same value a fresh read returns. `off()` reads through (the `presence` entry
 /// point used by feature reconstruction).
-pub(crate) struct RushCache(Option<std::cell::RefCell<Vec<f64>>>);
+pub(crate) struct RushCache(Option<std::cell::RefCell<Vec<[f64; 2]>>>);
 
 impl RushCache {
     fn new(units: usize) -> Self {
-        RushCache(Some(std::cell::RefCell::new(vec![f64::NAN; units])))
+        RushCache(Some(std::cell::RefCell::new(vec![[f64::NAN; 2]; units])))
     }
 
     fn off() -> Self {
@@ -144,16 +144,21 @@ impl RushCache {
     }
 
     #[inline]
-    fn rush(&self, state: &State, statics: &[UnitStatic], i: usize) -> f64 {
+    fn rush(&self, state: &State, statics: &[UnitStatic], i: usize) -> [f64; 2] {
+        let read = || {
+            let later = crate::sim::live_bands_of(statics, state, i).1;
+            let first = crate::sim::marked_move_in(statics, state, i, crate::sim::RUSH).unwrap_or(later);
+            [first, later]
+        };
         match &self.0 {
             Some(c) => {
                 let mut c = c.borrow_mut();
-                if c[i].is_nan() {
-                    c[i] = crate::sim::live_bands_of(statics, state, i).1;
+                if c[i][0].is_nan() {
+                    c[i] = read();
                 }
                 c[i]
             }
-            None => crate::sim::live_bands_of(statics, state, i).1,
+            None => read(),
         }
     }
 }
@@ -187,13 +192,19 @@ fn activations_needed(
     // would answer 12" for a unit that picked up a `Slow` aura mid-game.
     // evmove — and the granted solo family's delta rides the same read
     // (`sim::live_bands_of`, quiet): a Slow/Fast grant moves the reach.
-    let rush = rc.rush(state, statics, i);
+    let [first, rush] = rc.rush(state, statics, i);
     // An empty position array gives d = INF; the cast then saturates at i64::MAX
     // and `needed > moves_left` drops the unit — the same answer GDScript's
     // int(ceil(INF)) path produces.
     let mut needed: i64 = 0;
     if d > OBJECTIVE_CONTROL_IN + CONTROL_EPS {
-        needed = ((d - OBJECTIVE_CONTROL_IN) / rush.max(1.0)).ceil() as i64;
+        let distance = d - OBJECTIVE_CONTROL_IN;
+        needed = if first == rush {
+            (distance / rush.max(1.0)).ceil() as i64
+        } else {
+            // Count the shortened first Rush once. Later moves have their usual reach.
+            1_i64.saturating_add(((distance - first).max(0.0) / rush.max(1.0)).ceil() as i64)
+        };
     }
     if arrived_now {
         needed = needed.max(1);

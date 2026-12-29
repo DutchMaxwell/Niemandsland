@@ -170,7 +170,7 @@ fn who_only_stands_in_a_wood_holds_nobody() {
                 let of_third = if hero && epoch >= NEW { own } else { squad };
                 let touches = epoch < HELD || walked == 0.0 || of_third.contains(&"Strider");
                 let charge = landed((squad, own), hero, &ends, &arcs, [7.5, 0.5], epoch);
-                let band = if hero { ChargeBand { far_in: 12.0, own: vec![(0, 12.0), (1, walked)] } } else { 12.0.into() };
+                let band = if hero { ChargeBand { far_in: 12.0, own: vec![(0, 12.0), (1, walked)], ..Default::default() } } else { 12.0.into() };
                 for gaps in both_ways(&charge, (&arcs, 0.0), &band, &wood, epoch) {
                     assert_eq!(gaps[1] <= 0.05, touches, "squad {squad:?}, third (Hero: {hero}) {own:?}, {walked} walked, epoch {epoch}: {gaps:?}");
                 }
