@@ -12373,6 +12373,15 @@ func _reinforcement_sacrifice(unit: GameUnit) -> void:
 				unit.get_name(), trigger, SoloController.reinforcement_zone_text(zone), due], ai)
 
 
+## A unit that was removed for its copy and is brought back by hand stands here itself: no copy of it arrives.
+func reinforcement_taken_back(unit: GameUnit) -> void:
+	if SoloController.reinforcement_due_round(unit) < 0:
+		return
+	_sync_unit_property(unit, "reinforcement_due_round", null)
+	_log_rule_event(BattleLog.Category.GENERAL,
+		"Reinforcement: %s is back on the table by hand, so no copy of it arrives" % unit.get_name(), _solo_is_ai_unit(unit))
+
+
 ## The Reinforcement beat of a round start, after the Ambushers, decided by the rules core (rules epoch 121).
 func _reinforcement_round_start(round_number: int) -> void:
 	# `NmlCore.reinforcement_round_start`: the whole copy at its one moment, or the return is lost (RULING 08.12.b).
