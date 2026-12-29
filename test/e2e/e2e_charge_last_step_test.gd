@@ -120,9 +120,13 @@ func test_end_leaves_an_illegal_charge_open_for_correction() -> void:
 	await _t.walk(_unit, 17.0, 0.0, CoreActivation.CAP_CHARGE)
 	assert_float(_x(_unit)).override_failure_message(_said()).is_equal_approx(17.0, 0.05)
 	GraphicsSettings.enforce_movement_limit = true
+	var before := _t.lines.size()
 	await _t.end(_unit)
 	assert_bool(_unit.is_activated).is_false()
-	assert_bool(_t.toast_text().contains("the Charge allowance")).override_failure_message(_said()).is_true()
+	var reason := 'Walkers: a model moved 17.0" - the Charge allowance is 14.0".'
+	assert_bool(_t.lines.slice(before).has(reason)).override_failure_message(_said()).is_true()
+	assert_bool(_t.main.get_node("UI").get_children().any(func(n: Node) -> bool:
+		return n is Label and n.is_visible_in_tree() and n.text == reason)).is_true()
 	assert_bool(CoreActivation.session_open(_unit.unit_id)).override_failure_message(_said()).is_true()
 	assert_bool(CoreActivation.resolved_by_core(_t.main, _unit)).is_false()
 
