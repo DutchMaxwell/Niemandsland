@@ -121,3 +121,34 @@ fn the_hero_keeps_his_own_limit_until_the_whole_block_moves_together() {
     assert_eq!(charge_most(&statics, &st, 0, 0., s, &terrain), 8.);
     assert_eq!(block_charge_band_in(&statics, &st, 0, 0., s, &terrain), 8. + DOOR_BAND_SLACK_IN + MOVE_NOISE_IN);
 }
+
+#[test]
+fn leaving_a_transport_spends_the_advance_without_shortening_the_exit() {
+    let (mut st, statics, s) = marked();
+    // Disembarkation has placed the model. The exit is its Advance even if it now stands still.
+    st.positions[0] = east(5.5);
+    let terrain = Terrain::default();
+    let advance = |state| model_allowance(&statics, state, 0, 0, s, &terrain).advance;
+    assert_eq!(advance(&st), 4.);
+    let t = [Begin, Input::Exited, placed(east(5.5)), intent(ADVANCE, None)];
+    let step = |s| step_activation(&statics, &st, "a", &terrain, s, &t, true);
+    let old = step(Seams { rules_epoch: 246, ..s });
+    let ActStep::Done { state, lines, .. } = old else { panic!("{old:?}") };
+    assert_eq!(state.speed_debuff[0], st.speed_debuff[0]);
+    assert!(lines.iter().all(|l| l.rule != "speed_debuff"));
+    let answer = step(s);
+    let ActStep::Done { state, lines, .. } = answer else { panic!("{answer:?}") };
+    assert_eq!(lines.iter().filter(|l| l.rule == "speed_debuff").count(), 1);
+    assert!(state.speed_debuff[0].is_empty());
+    assert_eq!(state.positions[0], st.positions[0]);
+    assert_eq!(advance(&state), 6.);
+}
+
+#[test]
+fn cancelling_the_exit_keeps_the_mark() {
+    let (st, statics, s) = marked();
+    let t = [Begin, Input::Exited, intent(ADVANCE, None), Cancel];
+    let ActStep::Cancelled { lines } = step_activation(&statics, &st, "a", &Terrain::default(), s, &t, true) else { panic!("cancel") };
+    assert!(lines.iter().all(|l| l.rule != "speed_debuff"));
+    assert_eq!(st.speed_debuff[0], [SpeedDebuff(0, 1)]);
+}
