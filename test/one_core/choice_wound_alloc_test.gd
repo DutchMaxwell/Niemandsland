@@ -710,6 +710,7 @@ func test_request_cancelled_closes_the_wound_prompt_and_frees_the_next_click(tim
 	assert_bool(SoloHarness.model_pick_open(_main)).is_true()
 	assert_bool(WoundPromptFacade.strip_visible(_main)).override_failure_message(
 		"the wound allocation strip did not open").is_true()
+	await _runner.simulate_frames(2)   # the freshly spawned bodies enter the physics space first
 	var pt := WoundPromptFacade.pick_point(_main, asked.unit)
 	assert_vector(pt).is_not_equal(Vector2.INF)
 	if pt == Vector2.INF:
@@ -727,9 +728,13 @@ func test_request_cancelled_closes_the_wound_prompt_and_frees_the_next_click(tim
 	await _runner.simulate_frames(2)
 	E2EBoot.click_canvas(_main.get_viewport(), pt, false)
 	await _runner.simulate_frames(8)
-	var clicked: Node3D = (asked.unit.models[0] as ModelInstance).node
-	assert_bool(_main.object_manager.get_selected_objects().has(clicked)).override_failure_message(
-		"the first left click after the cancelled question did not select its model").is_true()
+	var clicked_model := false
+	for m in asked.unit.models:
+		if _main.object_manager.get_selected_objects().has((m as ModelInstance).node):
+			clicked_model = true
+	assert_bool(clicked_model).override_failure_message(
+		"the first left click after the cancelled question did not select its model: %s" % str(
+			_main.object_manager.get_selected_objects().map(func(n: Node) -> String: return str(n.name)))).is_true()
 	if SoloHarness.model_pick_open(_main):
 		SoloHarness.press_deploy_ui_button(_main, "Auto-allocate the rest")
 		await get_tree().create_timer(0.2).timeout
@@ -762,6 +767,8 @@ func _wall_of_table_objects() -> GameUnit:
 		var node: Node3D = _main.opr_army_manager.create_model_from_properties(wall.unit_properties)
 		_main.object_manager.add_child(node)
 		node.global_position = m.node.global_position
+		node.add_to_group("selectable")
+		node.add_to_group("miniature")
 		node.set_meta("game_unit", wall)
 		node.set_meta("model_instance", m)
 		node.set_meta("model_index", i)

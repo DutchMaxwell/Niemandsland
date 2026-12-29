@@ -651,7 +651,7 @@ func test_a_host_link_loss_releases_the_open_owner_request_at_once(timeout := 12
 	assert_bool(_req_done).override_failure_message(
 		"the host link loss left the question waiting for its timeout").is_true()
 	assert_bool(bool(_req_result.get("done", true))).is_false()
-	assert_bool(_main._solo_remote_save_waiters.has(req)).is_false()
+	assert_bool(_rejoin.is_pending(req)).is_false()
 	await _drain()
 	_end_session()
 
@@ -670,7 +670,7 @@ func test_a_guest_session_end_frees_its_seat_and_open_request(timeout := 120000)
 	assert_bool(_req_done).override_failure_message(
 		"the departed owner's question waited for its timeout").is_true()
 	assert_bool(bool(_req_result.get("done", true))).is_false()
-	assert_bool(_main._solo_remote_save_waiters.has(req)).is_false()
+	assert_bool(_rejoin.is_pending(req)).is_false()
 	assert_bool(_net.slot_to_peer.has(2)).override_failure_message(
 		"the departed guest's seat stayed occupied").is_false()
 	assert_bool(_net.peer_to_slot.has(GUEST_PEER)).override_failure_message(

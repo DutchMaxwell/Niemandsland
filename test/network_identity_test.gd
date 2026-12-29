@@ -226,7 +226,8 @@ func test_forgetting_a_departed_peer_frees_the_seat_token_and_name() -> void:
 	nm.peer_to_slot[7] = 2
 	nm.player_names[7] = "Bob"
 	if not nm.has_method("forget_peer"):
-		assert_bool(false).override_failure_message("NetworkManager has no final-departure cleanup").is_true()
+		assert_bool(false).override_failure_message(
+			"NetworkManager has no final-departure cleanup").is_true()
 		return
 	nm.forget_peer(7)
 	assert_bool(nm.slot_to_peer.has(2)).is_false()
