@@ -3237,8 +3237,8 @@ pub(crate) fn tray_strafing(
         mods::spend_mark_vs(next, target, "Bane Mark");
     }
     // Crossing Strike (army books v3.6.1) is a shot: whoever used the weapon may take the step after shooting.
-    shot.struck = r.volley_fired && rule_on(seams.rules_epoch, crate::acts::PENDING_EPOCH_JOINED_EXTRA_MOVES);
-    step_after::note_shots(next, &r.fired, seams.rules_epoch);
+    step_after::note_shots(next, &r.fired, !shot.struck, seams.rules_epoch);
+    shot.struck |= r.volley_fired && rule_on(seams.rules_epoch, crate::acts::PENDING_EPOCH_JOINED_EXTRA_MOVES);
     let spill = std::mem::take(&mut r.blast_spill);
     let phantom = r.scourge_wounds;
     let def_incoming = r.caused > 0;
@@ -6482,6 +6482,8 @@ pub struct HitAndRunProposal {
     pub move_in: f64,
     pub log: String,
     pub note: String,
+    /// Each member of this joined unit has a step of his own, so the table asks for each.
+    pub each: bool,
 }
 
 pub fn hit_and_run_proposal(
@@ -6494,7 +6496,7 @@ pub fn hit_and_run_proposal(
     let name = &state.profile(at).name;
     let mut answer = HitAndRunProposal {
         refused: false, hit_and_run_round: if step_taken(state, at, epoch) { state.round } else { state.hit_and_run_round[at] },
-        rule: String::new(), move_in: 0.0, log: String::new(), note: String::new(),
+        rule: String::new(), move_in: 0.0, log: String::new(), note: String::new(), each,
     };
     if replacing || shot_round != state.round {
         return answer;
@@ -6515,7 +6517,11 @@ pub fn hit_and_run_proposal(
             .map(|(n, _, _)| n)
     };
     let fired = !each || state.fired_round[at] == state.round;
-    let rule = (distance_in > 0.0 && state.alive[at] > 0 && fired).then(|| pick(at)).flatten();
+    let carried = (state.alive[at] > 0).then(|| pick(at)).flatten();
+    if let (false, Some(rule)) = (fired, &carried) {
+        answer.note = format!("{rule}: {name} stays put - it did not fire");
+    }
+    let rule = carried.filter(|_| distance_in > 0.0 && fired);
     if let Some(rule) = rule {
         if rule_on(epoch, crate::acts::EPOCH_73_V36) && !each
             && state.attached[si].iter().any(|&h| state.alive[h] > 0 && pick(h).is_none())
@@ -18328,7 +18334,6 @@ fn resolve_with(
     // Attack in the table's own pre-attack slot order), every action kind with
     // a tray — see `tray_strafing`; no move trail, no carrier, no crossed
     // enemy rolls nothing.
-    if dice.is_some() { step_after::forget_shots(&mut next, si, seams.rules_epoch); }
     if let (true, Some((tray, shot))) = (beats, dice.as_mut()) {
         tray_strafing(statics, state, &mut next, si, seams, tray, shot, cover);
     }
@@ -19068,8 +19073,8 @@ fn resolve_with(
                                 tray,
                             );
                             // Only the ordinary volley (including split groups), never a cast or a move-through attack.
+                            step_after::note_shots(&mut next, &r.fired, !shot.struck && !shot.volley_fired, seams.rules_epoch);
                             shot.volley_fired |= r.volley_fired;
-                            step_after::note_shots(&mut next, &r.fired, seams.rules_epoch);
                             // WAVE 3, rules-must-log — the arm lowered a
                             // save target; the volley is the one leg whose
                             // over-9" gate can fire the gated aliases.
