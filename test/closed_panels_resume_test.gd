@@ -1,0 +1,145 @@
+extends GdUnitTestSuite
+## A panel closed before its next-frame follow-up must not resume a method on the freed node.
+## Each case starts the follow-up and closes the panel in the same frame. On the old code the engine
+## writes "Resumed function ... after await, but class instance is gone" to the run log;
+## the proof is a grep for that line, not only the case colour.
+
+const DIALOG_SCRIPT := "res://scripts/whats_new_dialog.gd"
+const STATE := "user://closed_panels_resume_test.cfg"
+
+
+func _unit(id: String, rules: Array) -> GameUnit:
+	var unit := GameUnit.new()
+	unit.unit_id = id
+	unit.unit_properties = {"name": id, "cost": 100, "quality": 4, "defense": 4, "special_rules": rules}
+	var model := ModelInstance.new()
+	model.is_alive = true
+	unit.models = [model]
+	return unit
+
+
+func after_test() -> void:
+	DirAccess.remove_absolute(STATE)
+
+
+func _frames(count: int) -> void:
+	for _i in count:
+		await get_tree().process_frame
+
+
+## A process_frame callback runs before the coroutine waiting on that same signal resumes.
+func _close_on_next_frame(node: Node) -> void:
+	get_tree().process_frame.connect(func() -> void: node.free(), CONNECT_ONE_SHOT)
+
+
+## Start the wait without awaiting it here, so it works whether answer() is a coroutine (main)
+## or returns an awaitable signal (this branch).
+func _answer_into(card: PromptCard, answers: Array) -> void:
+	answers.append(await card.answer())
+
+
+func test_battle_log_panel_closed_after_its_scroll_pin_started() -> void:
+	var log_node: BattleLog = auto_free(BattleLog.new())
+	log_node.log_event(BattleLog.Category.GENERAL, "one entry")
+	var panel := BattleLogPanel.new()
+	add_child(panel)
+	_close_on_next_frame(panel)
+	panel.bind(log_node)  # _rebuild -> _pin_to_newest awaits the next frame
+	await _frames(2)
+
+
+func test_prompt_card_closed_after_answer_wait_started() -> void:
+	var card := PromptCard.new("Question", "Body", "Yes", "No")
+	add_child(card)
+	_close_on_next_frame(card)
+	card.answer()  # waits for an answer across frames
+	await _frames(2)
+
+
+func test_prompt_card_closed_after_fade_started() -> void:
+	var card := PromptCard.new("Question", "Body", "Yes", "No")
+	card.animate = true
+	_close_on_next_frame(card)
+	add_child(card)  # _ready -> _fade(true) awaits the next frame
+	await _frames(2)
+
+
+func test_whats_new_dialog_closed_after_fit_started() -> void:
+	DirAccess.remove_absolute(STATE)
+	var dialog: WhatsNewDialog = load(DIALOG_SCRIPT).new()
+	dialog.state_path = STATE
+	_close_on_next_frame(dialog)
+	add_child(dialog)
+	dialog.open()  # -> _fit_to_cards awaits the next frame
+	await _frames(2)
+
+
+func test_unit_dock_closed_after_presented_fit_started() -> void:
+	var army: OPRArmyManager = auto_free(OPRArmyManager.new())
+	var unit := GameUnit.new()
+	unit.unit_id = "resume_unit"
+	unit.unit_properties = {"name": "Resume Unit", "cost": 100, "quality": 4, "defense": 4}
+	var model := ModelInstance.new()
+	model.is_alive = true
+	unit.models = [model]
+	army.game_units[unit.unit_id] = unit
+	var dock := UnitDock.new()
+	add_child(dock)
+	dock.setup(army, null, null, null, null)
+	_close_on_next_frame(dock)
+	dock.present_unit(unit)  # -> _resize_presented_to_fit awaits two frames
+	await _frames(3)
+
+
+func test_three_log_lines_in_one_frame() -> void:
+	var log_node: BattleLog = auto_free(BattleLog.new())
+	var panel: BattleLogPanel = auto_free(BattleLogPanel.new())
+	add_child(panel)
+	panel.bind(log_node)
+	for i in 3:
+		log_node.log_event(BattleLog.Category.GENERAL, "entry %d" % i)
+	await _frames(3)
+
+
+func test_the_newest_card_is_measured_when_two_are_built_in_one_frame() -> void:
+	var army: OPRArmyManager = auto_free(OPRArmyManager.new())
+	var small := _unit("small_unit", [])
+	var big := _unit("big_unit", ["Tough(3)", "Fast", "Fearless", "Furious", "Regeneration", "Strider", "Scout", "Ambush", "Stealth", "Relentless", "Impact(3)"])
+	for u: GameUnit in [small, big]:
+		army.game_units[u.unit_id] = u
+	var dock: UnitDock = auto_free(UnitDock.new())
+	add_child(dock)
+	dock.setup(army, null, null, null, null)
+	dock.present_unit(small)
+	await _frames(6)
+	dock.present_unit(big)
+	dock.present_unit(small)
+	dock.present_unit(big)
+	await _frames(6)
+	var want: float = dock._presented_height(dock._presented_content)
+	assert_float(absf(want - dock._presented.size.y)).is_less_equal(1.0)
+
+
+func test_prompt_card_freed_while_fading_out_still_answers() -> void:
+	var card := PromptCard.new("Question", "Body", "Yes", "No")
+	card.animate = true
+	add_child(card)
+	var answers: Array = []
+	_answer_into(card, answers)
+	await _frames(1)
+	card.ok_button.pressed.emit()
+	_close_on_next_frame(card)
+	await _frames(10)
+	assert_array(answers).contains_exactly([true])
+
+
+func test_prompt_card_freed_without_an_answer_ends_the_caller_silently() -> void:
+	var card := PromptCard.new("Question", "Body", "Yes", "No")
+	card.animate = true
+	add_child(card)
+	var answers: Array = []
+	_answer_into(card, answers)
+	await _frames(1)
+	_close_on_next_frame(card)
+	await _frames(10)
+	assert_array(answers).is_empty()

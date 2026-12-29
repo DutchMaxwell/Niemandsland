@@ -754,7 +754,7 @@ func test_nobody_begins_while_a_guest_is_asked_after_the_end(leaves: bool, test_
 	assert_object(_redeploy_card()).override_failure_message("asked twice").is_null()
 	assert_bool(SoloController.unit_in_reserve(theirs)).is_equal(leaves)
 	var asked := _sent("activation_ask").filter(func(p: Dictionary) -> bool: return p.get("unit") == "")
-	assert_int(asked.size()).override_failure_message("the computer owes one answer:\n" + "\n".join(_t.lines)).is_equal(1)
+	assert_int(asked.size()).override_failure_message("the host drives the computer:\n" + "\n".join(_t.lines)).is_equal(0)
 
 
 ## The same for the host's own unit: a guest's start is refused as long as the question is open.

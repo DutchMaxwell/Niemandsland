@@ -122,7 +122,8 @@ fn the_hero_keeps_his_own_limit_until_the_whole_block_moves_together() {
     st.regiment = vec![None; 4];
     st.regiment[0] = Some(crate::state::RegimentPose { facing_rad: 0., anchor: [0.; 3], frontage: 1, start_models: 1 });
     assert_eq!(charge_most(&statics, &st, 0, 0., s, &terrain), 8.);
-    assert_eq!(block_charge_band_in(&statics, &st, 0, 0., s, &terrain), 8. + DOOR_BAND_SLACK_IN + MOVE_NOISE_IN);
+    let foe = (0..st.units()).find(|&u| st.player[u] != st.player[0]).expect("an enemy");
+    assert_eq!(block_charge_bands(&statics, &st, 0, foe, 0., s, &terrain).cut, [8.; 2]);
 }
 
 #[test]
