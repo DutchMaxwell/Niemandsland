@@ -13974,13 +13974,7 @@ func set_rules_automation(level: int, who: String) -> bool:
 		if not network_manager.is_multiplayer_active() or _rules_link_down():
 			_sync_rules_switch()
 			return false
-		if network_manager.is_host:
-			var host_seat: int = network_manager.get_my_player_slot()
-			var actor := "P%d" % host_seat if host_seat > 0 else who
-			_host_apply_rules_wish(host_seat, _host_room_token(), level == RulesAutomation.Level.AUTOMATIC, actor)
-		else:
-			network_manager.send_command("rules_wish", {"on": level == RulesAutomation.Level.AUTOMATIC}, 1)
-			_sync_rules_switch()
+		_send_room_wish(level == RulesAutomation.Level.AUTOMATIC)
 		return true
 	var changed: bool = opr_army_manager.rules_automation != level
 	opr_army_manager.rules_automation = level
@@ -14185,21 +14179,6 @@ func _room_tokens() -> Array:
 	return tokens
 
 
-func _room_wants_seats() -> Array:
-	var wants: Array = []
-	for seat: int in _room_seats():
-		if _rules_room.wants(network_manager.token_for_slot(seat)):
-			wants.append(seat)
-	wants.sort()
-	return wants
-
-
-func _host_room_token() -> String:
-	if network_manager == null or not network_manager.is_host:
-		return ""
-	return network_manager.token_for_slot(network_manager.host_seat)
-
-
 func _seat_list_text(seats: Array) -> String:
 	var text := ""
 	for i in seats.size():
@@ -14217,36 +14196,36 @@ func _settle_rules_room(line: String = "") -> void:
 	var before: int = opr_army_manager.rules_automation
 	var computer := not solo_ai_slots.is_empty()
 	var level: int = _rules_room.decide(_room_tokens(), computer, before)
-	var wants: Array = _room_wants_seats()
+	var wants: Array = []
+	for seat: int in _room_seats():
+		if _rules_room.wants(network_manager.token_for_slot(seat)):
+			wants.append(seat)
 	var out_line := line if level == RulesAutomation.Level.MANUAL else ""
 	if level != before:
 		if level == RulesAutomation.Level.AUTOMATIC:
 			out_line = "Rules automation: Automatic (agreed by %s)" % _seat_list_text(_room_seats())
 		elif out_line.is_empty():
 			out_line = "Rules automation: Manual (changed by the rules room)"
-	_apply_rules_state(level, wants, out_line, false)
 	if network_manager.is_multiplayer_active():
 		network_manager.send_command("rules_state", {"level": level, "wants": wants, "line": out_line}, 0)
-	if before != level:
-		_name_turn_on_automatic()
+	_apply_rules_state(level, wants, out_line)
 
 
 ## Every table: adopt the host's room state and draw the switch, chip and card from it.
-func _apply_rules_state(level: int, wants: Array, line: String, announce_turn := true) -> void:
+func _apply_rules_state(level: int, wants: Array, line: String) -> void:
 	var seats: Array = []
 	for seat: Variant in wants:
 		seats.append(int(seat))
 	seats.sort()
 	_room_wants = seats
-	var normalized: int = RulesAutomation.Level.AUTOMATIC if int(level) == RulesAutomation.Level.AUTOMATIC \
-		else RulesAutomation.Level.MANUAL
+	var normalized := int(level)
 	var changed := opr_army_manager != null and opr_army_manager.rules_automation != normalized
 	if opr_army_manager != null:
 		opr_army_manager.rules_automation = normalized
 	if not line.is_empty():
 		_log_rules_line(line)
 	_update_round_button()
-	if changed and announce_turn:
+	if changed:
 		_name_turn_on_automatic()
 	_sync_rules_switch()
 	_sync_room_rules_card()
@@ -14278,12 +14257,12 @@ func _on_rules_wish(from_peer: int, payload: Variant) -> void:
 	var token: String = str(network_manager.token_for_slot(seat))
 	if token.is_empty():
 		return
-	_host_apply_rules_wish(seat, token, bool((payload as Dictionary)["on"]), "P%d" % seat)
+	_host_apply_rules_wish(seat, token, bool((payload as Dictionary)["on"]))
 
 
 ## Host: the same wish path for a guest and for the host's own table.
-func _host_apply_rules_wish(seat: int, token: String, on: bool, actor: String = "") -> void:
-	if network_manager == null or not network_manager.is_host or opr_army_manager == null or token.is_empty():
+func _host_apply_rules_wish(seat: int, token: String, on: bool) -> void:
+	if token.is_empty():
 		return
 	var was_yes: bool = _rules_room.wants(token)
 	var before: int = opr_army_manager.rules_automation
@@ -14294,7 +14273,7 @@ func _host_apply_rules_wish(seat: int, token: String, on: bool, actor: String = 
 	_rules_room.yes.clear()
 	var line := ""
 	if before == RulesAutomation.Level.AUTOMATIC:
-		line = "Rules automation: Manual (changed by %s)" % (actor if not actor.is_empty() else "P%d" % seat)
+		line = "Rules automation: Manual (changed by P%d)" % seat
 	elif not was_yes:
 		line = "P%d did not agree — rules stay manual" % seat
 	_settle_rules_room(line)
@@ -14304,9 +14283,11 @@ func _send_room_wish(on: bool) -> void:
 	if network_manager == null or not network_manager.is_multiplayer_active():
 		return
 	if network_manager.is_host:
-		_host_apply_rules_wish(network_manager.get_my_player_slot(), _host_room_token(), on)
+		var seat: int = network_manager.get_my_player_slot()
+		_host_apply_rules_wish(seat, network_manager.token_for_slot(seat), on)
 	elif network_manager.follows_a_host():
 		network_manager.send_command("rules_wish", {"on": on}, 1)
+		_sync_rules_switch()
 
 
 func _room_rules_card_should_stand() -> bool:
