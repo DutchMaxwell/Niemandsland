@@ -8579,8 +8579,21 @@ func _solo_choice_local(unit: GameUnit, id: String, options: Array, wounds := 0,
 	if _solo_batch:
 		return ""
 	if id.get_slice(":", 0) == "parry_pick":
-		var attacker := opr_army_manager.get_game_unit_by_id(id.get_slice(":", 1))
-		return await ParryPickCard.ask(self, attacker.get_name() if attacker != null else "the attacker", ctx.get("parry", {}))
+		var parry: Dictionary = ctx.get("parry", {})
+		var attacker := str(parry.get("attacker", ""))
+		if attacker.is_empty():
+			var attacker_unit := opr_army_manager.get_game_unit_by_id(id.get_slice(":", 1))
+			attacker = attacker_unit.get_name() if attacker_unit != null else "the attacker"
+		var live := {"card": null, "over": false}
+		var owner_key := _bind_owner_cancel(func() -> void:
+			live["over"] = true
+			var c: Variant = live.get("card")
+			if is_instance_valid(c) and c is PromptCard:
+				(c as PromptCard).resolve(""))
+		var picked: String = await ParryPickCard.ask(self, attacker, parry, live)
+		if not owner_key.is_empty():
+			_solo_owner_cancel.erase(owner_key)
+		return picked
 	if id.begins_with("reanimation:"):
 		return await _solo_prompt_core_reanimation(unit, wounds, options, ctx.get("spots", []))
 	if id.get_slice(":", 0) == "reckless_piercing":
