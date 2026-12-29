@@ -16,6 +16,7 @@ mod melee_losses;
 mod owner_step;
 pub(crate) mod post_melee_block;
 mod split_ask;
+mod step_after;
 
 pub(crate) use hero_alone::{acting_rules, flies_over_dangerous, ignores_difficult, over_dangerous, rules_member, standing_member};
 use charge_closest::ChargeClosest;
@@ -18577,6 +18578,7 @@ fn resolve_with(
                         let defer_att = rule_on(seams.rules_epoch, crate::acts::EPOCH_199_MARK_GRANTS);
                         let (mut volley, mut any_fired) = (Blow::default(), false);
                         let mut fired_heroes: Vec<usize> = Vec::new();
+                        step_after::forget_shots(&mut next, si, seams.rules_epoch);
                         for (gi, g) in gs.iter().enumerate() {
                             let redirected = next.roster.index.get(g.key.as_str()).copied().filter(|&k| k != g.ti);
                             let lone_host = redirected.filter(|&k| lone_hero_of(&next, k, seams) == Some(g.ti));
@@ -18962,6 +18964,7 @@ fn resolve_with(
                             );
                             // Only the ordinary volley (including split groups), never a cast or a move-through attack.
                             shot.volley_fired |= r.volley_fired;
+                            step_after::note_shots(&mut next, &r.fired, seams.rules_epoch);
                             // WAVE 3, rules-must-log — the arm lowered a
                             // save target; the volley is the one leg whose
                             // over-9" gate can fire the gated aliases.
