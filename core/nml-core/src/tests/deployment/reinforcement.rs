@@ -410,6 +410,7 @@ fn book_199_trade_federations_return_at_full_strength() {
     beat(&statics, &board, &mut st, 2);
     assert!(!st.dormant[i]);
     assert_eq!(st.alive[i], 3);
+    }
 
     /// A Regiments copy comes back as its block: set down in its formation, its frame at the ground's height.
     #[test]
@@ -443,4 +444,3 @@ fn book_199_trade_federations_return_at_full_strength() {
             assert!(m[1] > 0.1 && (m[1] - at[1]).abs() < 1e-9, "model at height {}, its frame at {}", m[1], at[1]);
         }
     }
-}
