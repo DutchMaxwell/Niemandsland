@@ -88,11 +88,11 @@ pub struct SpeedDebuff(pub usize, pub i64);
 
 impl State {
     // When the table supplied no numbers, freeze the initial slot order before a casualty changes it.
-    pub(crate) fn keep_model_numbers(&mut self, u: usize) {
+    pub(crate) fn keep_model_numbers(&mut self, u: usize, count: usize) {
         if !rule_on(self.command_epoch, crate::acts::PENDING_EPOCH_SPEED_DEBUFF_MODEL) { return; }
         if self.model_numbers.len() <= u { self.model_numbers.resize_with(u + 1, Vec::new); }
         if self.model_numbers[u].is_empty() {
-            self.model_numbers[u] = (1..=self.radii[u].len() as i64).collect();
+            self.model_numbers[u] = (1..=count as i64).collect();
         }
     }
 
@@ -100,6 +100,7 @@ impl State {
         if !rule_on(self.command_epoch, crate::acts::PENDING_EPOCH_SPEED_DEBUFF_MODEL)
             || pick.0 >= self.wounds[u].len() || self.wounds[u][pick.0] <= 0
             || self.speed_model_number(u, pick.0) != pick.1 { return; }
+        self.keep_model_numbers(u, self.wounds[u].len());
         if self.speed_debuff.len() <= u { self.speed_debuff.resize_with(u + 1, Vec::new); }
         if !self.speed_debuff[u].contains(&pick) { self.speed_debuff[u].push(pick); }
     }

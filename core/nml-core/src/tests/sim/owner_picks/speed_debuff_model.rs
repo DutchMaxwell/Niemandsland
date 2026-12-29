@@ -129,3 +129,35 @@ fn returning_bases_shift_the_live_slot_and_do_not_inherit_the_pick() {
     assert_eq!(plain_of(&state)["units"]["b"]["speed_debuff"], serde_json::json!([[2, 8]]));
     assert_ne!(state.model_numbers[2][0], state.model_numbers[2][1]);
 }
+
+#[test]
+fn a_hidden_base_cannot_borrow_its_joined_heros_height() {
+    let (mut st, statics) = line();
+    for (u, x, z, diameter) in [(0, 0., 0., 32.), (1, 7., 0., 40.), (2, 14., 0., 32.), (3, 14., 2., 60.)] {
+        st.positions[u] = vec![[x * IN2M, 0., z * IN2M]];
+        Rc::make_mut(&mut st.radii)[u] = vec![diameter / 2000.];
+        st.wounds[u] = vec![1];
+        st.alive[u] = 1;
+    }
+    let ActStep::Done { state, .. } = declare_at(EPOCH, &st, &statics, Some("")) else {
+        panic!("only the Hero is visible above the blocker");
+    };
+    assert_eq!(plain_of(&state)["units"]["bh"]["speed_debuff"], serde_json::json!([[0, 1]]));
+    assert!(plain_of(&state)["units"]["b"].get("speed_debuff").is_none());
+}
+
+#[test]
+fn a_first_mark_without_radii_or_numbers_survives_loss_and_reload() {
+    let (mut st, _) = line();
+    st.positions[2].truncate(2);
+    st.wounds[2].truncate(2);
+    st.alive[2] = 2;
+    Rc::make_mut(&mut st.radii)[2].clear();
+    st.model_numbers.clear();
+    st.mark_speed_debuff(2, mods::SpeedDebuff(1, 2));
+    land_wounds_in_order(&mut st, 2, 1, vec![0]);
+    let saved = plain_of(&st).to_string();
+    let mut profiles = crate::state::ProfileCache::new(st.profiles.clone());
+    let loaded = crate::io::state_from_json_with_epoch(&saved, &mut profiles, &mut None, EPOCH).unwrap();
+    assert_eq!(plain_of(&loaded)["units"]["b"]["speed_debuff"], serde_json::json!([[0, 2]]));
+}

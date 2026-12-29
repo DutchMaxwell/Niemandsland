@@ -1183,7 +1183,7 @@ impl State {
     }
     /// Drop model `slot` of unit `u` from both per-model lists, as a casualty does.
     pub(crate) fn remove_model_at(&mut self, u: usize, slot: usize) {
-        self.keep_model_numbers(u);
+        self.keep_model_numbers(u, self.radii[u].len());
         if let Some(picks) = self.speed_debuff.get_mut(u) {
             picks.retain_mut(|p| {
                 if p.0 == slot { return false; }
@@ -1204,7 +1204,7 @@ impl State {
     /// Insert a revived model at `slot` of unit `u`: its radius `r`, and its turn 0 (straight) only
     /// when the unit already carries a turn list.
     pub(crate) fn insert_model_at(&mut self, u: usize, slot: usize, r: f64) {
-        self.keep_model_numbers(u);
+        self.keep_model_numbers(u, self.radii[u].len());
         if let Some(picks) = self.speed_debuff.get_mut(u) {
             for p in picks.iter_mut().filter(|p| p.0 >= slot) { p.0 += 1; }
         }

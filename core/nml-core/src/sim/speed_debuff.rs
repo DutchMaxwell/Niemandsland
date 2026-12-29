@@ -18,7 +18,7 @@ pub(super) fn pick(
         // A single carrier must both see this base and reach it. Keep every other unit as a sight blocker.
         let mut pair = source.as_ref().clone();
         // Unit sight includes joined Heroes. They are separate candidates here.
-        for &hero in &state.attached[u] { pair.positions[hero].clear(); }
+        for &hero in &state.attached[u] { carrier_origin::narrow(state, &mut pair, hero, &[]); }
         for slot in 0..state.positions[u].len() {
             if state.wounds[u].get(slot).is_none_or(|&w| w <= 0) { continue; }
             carrier_origin::narrow(state, &mut pair, u, &[slot]);
