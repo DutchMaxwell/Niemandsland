@@ -544,6 +544,9 @@ func _on_peer_disconnected(id: int) -> void:
 			player_names.erase(id)
 	else:
 		player_names.erase(id)
+	var om := _object_manager()
+	if om != null and om.has_method("restore_remote_previews"):
+		om.restore_remote_previews(id)
 	player_disconnected.emit(id)
 
 
@@ -1463,7 +1466,19 @@ func broadcast_move_batch(batch: Array) -> void:
 		return
 	if not _validate_rpc_ready("broadcast_move_batch"):
 		return
+	var om := _object_manager()
+	if om != null and om.has_method("note_local_authoritative_move"):
+		om.note_local_authoritative_move(batch)
 	_remote_call("move_objects_batch_networked", [batch], 0)
+
+
+## A held drag's 20 Hz preview: the other table may drop it if the dragger's link goes before the release.
+func broadcast_move_preview_batch(batch: Array) -> void:
+	if not is_multiplayer_active():
+		return
+	if not _validate_rpc_ready("broadcast_move_preview_batch"):
+		return
+	_remote_call("move_objects_batch_networked", [batch, true], 0)
 
 
 ## A finished (dropped) move as per-unit log summaries — RELIABLE, unlike the drag stream above,
@@ -1509,13 +1524,15 @@ func sync_log_event(category: int, text: String, ai: bool = false, detail: Strin
 
 
 ## RPC: Move multiple objects in one message. Format: [id, x, y, z, id, x, y, z, ...]
+## `preview`: the held drag stream (20 Hz), not an accepted move; a later authoritative move decides.
 @rpc("any_peer", "call_remote", "unreliable_ordered")
-func move_objects_batch_networked(batch: Array) -> void:
+func move_objects_batch_networked(batch: Array, preview := false) -> void:
 	var om := _object_manager()
 	if not om:
 		return
 	var id_to_node: Dictionary = om.pieces_by_number()   # once for the whole batch
-	var from_guest := _get_sender() > HOST_PEER_ID
+	var sender := _get_sender()
+	var from_guest := sender > HOST_PEER_ID
 	# Apply positions: batch = [id, x, y, z, id, x, y, z, ...]
 	var i := 0
 	while i + 3 < batch.size():
@@ -1523,8 +1540,11 @@ func move_objects_batch_networked(batch: Array) -> void:
 		var node: Node3D = id_to_node.get(obj_id)
 		if node and not (from_guest and UnitUtils.is_terrain(node)):
 			var at := Vector3(float(batch[i + 1]), float(batch[i + 2]), float(batch[i + 3]))
-			if om.has_method("on_authoritative_move_networked"):
-				om.on_authoritative_move_networked(node, at)
+			if preview:
+				if om.has_method("note_move_preview"):
+					om.note_move_preview(obj_id, node, sender)
+			elif om.has_method("on_authoritative_move_networked"):
+				om.on_authoritative_move_networked(obj_id, node, at, sender)
 			node.global_position = at
 		i += 4
 
