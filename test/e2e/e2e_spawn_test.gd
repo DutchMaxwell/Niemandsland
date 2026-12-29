@@ -16,6 +16,10 @@ class Offers extends "res://scripts/main.gd":
 	var hold_first := false
 	var screen: Node
 
+	# There is no scene to clean up here. The real host pause still interrupts the start.
+	func _let_go() -> void:
+		pass
+
 	func run_start(carrier: GameUnit, start: Dictionary) -> bool:
 		return await _run_start_rules(carrier, start)
 
