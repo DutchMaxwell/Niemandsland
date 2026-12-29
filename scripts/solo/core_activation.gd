@@ -4448,6 +4448,7 @@ static func _land_stamps(main, gu: GameUnit, d: Dictionary) -> void:
 		# of melee-only once-per-round stamps (`growth_strike_round` -> `regenerative_strength_round`).
 		var first_pick: bool = key == "versatile_pick_round" and value == int(main.opr_army_manager.current_round) and was < value   # the core latched this round, the table did not (see `_land_versatile_mode`)
 		first_pick = first_pick or key == "act_moved_round"   # lead ruling R2: the core is the only writer of the own-activation move stamp
+		first_pick = first_pick or key == "fired_round"   # the core is the only writer of who fired in a joined unit
 		first_pick = first_pick or key == "vs_mark_round"   # the core is the only writer of the Mark latch: the table writer left the volley with #3546
 		first_pick = first_pick or key == "spot_round"   # R5: the core is the only writer of the Spotter's stamp (the radial records a pick)
 		first_pick = first_pick or key == "mind_control_moved_round"   # the core is the only writer: an ability or a spell moves the target there
