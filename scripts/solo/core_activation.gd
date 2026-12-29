@@ -2351,12 +2351,13 @@ static func run_start(main, unit: GameUnit) -> Dictionary:
 	var outcome := {"acted": false}
 	var table_no := _tables
 	var table_gen: int = main._table_generation
-	var online: bool = main.network_manager != null and main.network_manager.is_multiplayer_active()
+	var guest: bool = main.network_manager != null and main.network_manager.is_multiplayer_active() and not main.network_manager.is_host
+	var arrival: int = main._states_arrived   # A host pause expires the guest's table even while its relay link is up.
 	for _step in 8:
 		if _tables != table_no or main._table_generation != table_gen:
 			_say_cut(main, unit)
 			break
-		if online and (main.network_manager == null or not main.network_manager.is_multiplayer_active()):
+		if guest and (arrival != main._states_arrived or main.network_manager == null or not main.network_manager.is_multiplayer_active()):
 			if main.battle_log != null:
 				main.battle_log.log_event(BattleLog.Category.GENERAL, "%s cannot finish Reanimation because the connection was lost." % unit.get_name())
 			outcome = {"acted": false, "cut": true}

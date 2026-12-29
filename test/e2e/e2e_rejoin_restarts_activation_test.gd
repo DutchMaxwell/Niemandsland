@@ -611,6 +611,49 @@ func test_a_shaken_block_has_its_pivot_again() -> void:
 	assert_float(rad_to_deg(angle_difference(start, again.rotation.y))).override_failure_message(_log()).is_equal_approx(90.0, 0.1)
 
 
+func test_activate_loses_the_link_during_reanimation(host: bool, pause: bool,
+		test_parameters := [[true, false], [false, false], [false, true]]) -> void:
+	await _table("gf", false, _row("a", "Mine", 2))
+	var mine := _unit("Mine")
+	mine.unit_properties["special_rules"] = ["Reanimation"]
+	mine.unit_properties["faction_folder"] = "robot_legions"
+	mine.models[1].wounds_current = 0
+	mine.models[1].is_alive = false
+	var before := _state()
+	_t.net.is_host = host
+	var rolls := [0]
+	_t.main.dice_roller_control.roll_started.connect(func() -> void: rolls[0] += 1)
+	_t.main.dice_roller_control.roll_started.connect(func() -> void:
+		if pause:
+			ArmyImportFlow.host_paused(_t.main)   # The guest still has a connection to the relay.
+		else:
+			_t.net.active = false
+			_t.net.is_host = false, CONNECT_ONE_SHOT)
+	assert_bool(SkirmishTable.next_dice(_t.main, [6])).is_true()
+	await _t.main.radial_menu_controller.card_start_activation(mine)
+	assert_int(rolls[0]).is_equal(1)
+	assert_bool(CoreActivation.start_running(_t.main, mine)).is_false()
+	assert_bool(CoreActivation.session_open(mine.unit_id)).is_equal(host)
+	assert_bool(mine.models[1].is_alive).is_equal(host)
+	assert_int(mine.models[1].wounds_current).is_equal(int(host))
+	assert_bool(mine.unit_properties.has("reanimated_round")).is_equal(host)
+	assert_bool(mine.unit_properties.has("activation_started_round")).is_equal(host)
+	assert_array(_frames("sync_reanimation")).is_empty()
+
+	_t.net.active = true
+	await _rejoin(_state() if host else before)
+	var loaded := _unit("Mine")
+	if not host:
+		assert_bool(SkirmishTable.next_dice(_t.main, [6])).is_true()
+		await _t.main.radial_menu_controller.card_start_activation(loaded)
+		assert_bool(CoreActivation.session_open(loaded.unit_id)).is_true()
+		assert_array(_frames("sync_reanimation")).has_size(1)
+	assert_int(rolls[0]).is_equal(1 if host else 2)
+	assert_bool(loaded.models[1].is_alive).is_true()
+	assert_int(int(loaded.unit_properties.get("reanimated_round", -1))).is_equal(1)
+	assert_int(int(loaded.unit_properties.get("activation_started_round", -1))).is_equal(1)
+
+
 ## A waiting Reanimation choice is cut by a rejoin whose newer host state has the round's stamps already (and an
 ## observer peer is connected): the cut start sends nothing that takes the loaded stamps back.
 func test_a_rejoin_with_newer_stamps_leaves_them_alone() -> void:

@@ -4324,11 +4324,11 @@ func core_activation_start(gu: GameUnit) -> bool:
 	var host := _solo_combat_unit(gu)
 	var rean_before: Variant = host.unit_properties.get("reanimated_round") if host != null else null
 	var again: bool = host != null and host.unit_properties.get("activation_started_round") == opr_army_manager.current_round
-	var start_acted: bool = await begin_activation(gu)
-	if opr_army_manager.get_game_unit_by_id(gu.unit_id) != gu: return true   # a load took the table away: nothing begins on the new one
-	var landing := {}
-	if await CoreActivation.followed_up(TeleportLanding.offer.bind(self, gu, [], landing)): start_acted = true
-	if landing.has("cut"): return true   # a player was lost or the round is over: this start ends, the unit can start again
+	var start := {}
+	var start_acted: bool = await begin_activation(gu, start)
+	if start.has("cut") or opr_army_manager.get_game_unit_by_id(gu.unit_id) != gu: return true
+	if await CoreActivation.followed_up(TeleportLanding.offer.bind(self, gu, [], start)): start_acted = true
+	if start.has("cut"): return true   # The unit can start again without paying for an interrupted start.
 	if not CoreActivation.open_session(self, gu, rean_before, again):
 		push_error("core_activation_start: no session for %s (the capture failed)" % gu.get_name())
 		return false
@@ -7356,7 +7356,7 @@ func _solo_models_with_rule(unit: GameUnit, rule: String) -> Vector2i:
 ## by its own round stamp, and only at a COMMITTED action: the resolving attack/cast/spot pick, the
 ## manual activation toggle, embark/disembark, the AI's peeked pick. Opening a window and cancelling
 ## it starts nothing (it used to bank a free Reanimation). Stage 2's "Activate" button calls this too.
-func begin_activation(unit: GameUnit) -> bool:
+func begin_activation(unit: GameUnit, start: Dictionary = {}) -> bool:
 	if _solo_game_finished:
 		return false
 	if _refuse_foreign_activation(unit):
@@ -7370,15 +7370,16 @@ func begin_activation(unit: GameUnit) -> bool:
 	if host == null or opr_army_manager.game_phase != OPRArmyManager.GamePhase.PLAYING:
 		return false
 	if host.unit_properties.get("activation_started_round") == opr_army_manager.current_round: return false
-	return await CoreActivation.followed_up(_run_start_rules.bind(host))
+	return await CoreActivation.followed_up(_run_start_rules.bind(host, start))
 
 
-func _run_start_rules(host: GameUnit) -> bool:
+func _run_start_rules(host: GameUnit, start: Dictionary) -> bool:
 	var mark: Array = CoreActivation.begin_start_mark(self, host)
 	if mark.is_empty(): return false
 	var spawned: bool = await _solo_try_spawn(host)
 	if not CoreActivation.start_mark_live(self, host, mark):
 		CoreActivation.finish_start_mark(self, host, mark)
+		start["cut"] = true
 		return spawned
 	var started: Dictionary = await CoreActivation.run_start(self, host)
 	if CoreActivation.finish_start_mark(self, host, mark) and not started.get("cut", false):
@@ -7389,6 +7390,8 @@ func _run_start_rules(host: GameUnit) -> bool:
 				network_manager.broadcast_reanimation(host.unit_id, round_no, started.reanimation)
 		else:
 			_sync_unit_property(host, "activation_started_round", round_no)
+	else:
+		start["cut"] = true
 	return spawned or bool(started.get("acted", false))
 
 

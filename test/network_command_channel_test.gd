@@ -101,6 +101,30 @@ func test_a_held_start_uses_the_senders_seat_when_it_arrived(known: bool, test_p
 	assert_bool(unit.is_activated).is_equal(known)
 
 
+func test_a_return_for_another_acting_unit_refuses_the_whole_start() -> void:
+	var made := _guest_with_unit([false])
+	var nm: Node = made[0]
+	var model: ModelInstance = made[1]
+	var other := GameUnit.new()
+	other.unit_id = "u2"
+	var target := ModelInstance.new()
+	target.unit = other
+	target.wounds_max = 3
+	target.wounds_current = 1
+	other.models.append(target)
+	nm.army_manager.game_units[other.unit_id] = other
+	model.wounds_current = 1
+	var logger := LineLogger.new()
+	OS.add_logger(logger)
+	nm._on_raw_command(HOST, _rpc_frame("sync_reanimation", ["u1", 1, [["u1", 0, 3, null], ["u2", 0, 3, null]]]))
+	OS.remove_logger(logger)
+	assert_array(logger.warnings).has_size(1)
+	assert_str(str(logger.warnings)).contains("u2 belongs to a different unit")
+	assert_int(model.wounds_current).is_equal(1)
+	assert_int(target.wounds_current).is_equal(1)
+	assert_bool(model.unit.unit_properties.has("activation_started_round")).is_false()
+
+
 func test_a_start_arrives_whole_on_the_right_table_or_leaves_it_untouched() -> void:
 	var rebuilding := [false]
 	var made := _guest_with_unit(rebuilding)
