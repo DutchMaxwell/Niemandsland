@@ -285,7 +285,7 @@ func test_the_captains_own_step_is_taken_back(fell: bool, test_parameters := [[t
 	var captain := _unit("Captain")
 	var began := _places()
 	var marks := _marks()
-	var stood: Vector3 = captain.models[0].node.global_position
+	var stood: Transform3D = captain.models[0].node.global_transform
 	await _drag(1.0, "Captain")
 	assert_array(_marks()).override_failure_message("fixture: he has not stepped\n" + _log()).is_not_equal(marks)
 	if fell:
@@ -297,7 +297,7 @@ func test_the_captains_own_step_is_taken_back(fell: bool, test_parameters := [[t
 	else:
 		await _t.walk(_unit("Mine"), 0.0, -1.0, CoreActivation.CAP_ADVANCE, captain.get_alive_models())   # he alone
 		assert_array(_t.main.move_trails.ledger.entries_for_unit(_unit("Mine").unit_id)).override_failure_message("fixture: the squad walked").is_empty()
-		captain.models[0].node.global_position = stood   # to the millimetre: only his drops tell that he walked
+		captain.models[0].node.global_transform = stood   # the very same pose: only his drops tell that he walked
 	await _host_ends_it()
 	assert_array(_places()).override_failure_message(_log()).is_equal(began)
 	assert_array(_marks()).override_failure_message("a mark stays:\n" + _log()).is_equal(marks)
