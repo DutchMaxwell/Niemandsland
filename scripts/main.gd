@@ -8463,6 +8463,8 @@ func _owner_answer(unit: GameUnit, id: String, options: Array, purpose: String, 
 	if owner_peer != 0 or seat != 0:
 		if id.begins_with("interference:") and battle_log != null:   # CC-14a: the table says whom it waits for
 			battle_log.log_event(BattleLog.Category.COMBAT, "Waiting for %s — interference against %s" % [_solo_owner_name(unit), purpose], true)
+		elif id.begins_with("boost:") and battle_log != null:
+			battle_log.log_event(BattleLog.Category.COMBAT, "Waiting for %s — boost for %s" % [_solo_owner_name(unit), purpose], true)
 		var block: bool = AiActRecorder.rules_epoch >= 213 and id.begins_with("post_melee:") and options.size() >= 3 and options[2] == "block"
 		block = block or (AiActRecorder.rules_epoch >= 214 and id.begins_with("shaken_pivot:"))
 		if block: _solo_show_toast("Waiting for %s…" % unit.get_name(), 0)
@@ -8492,6 +8494,10 @@ func _owner_answer(unit: GameUnit, id: String, options: Array, purpose: String, 
 	elif id.begins_with("interference:"):   # CC-14a (O3): the table's own words for a foe nobody answers for
 		_log_rule_event(BattleLog.Category.COMBAT, ("%s: %s's seat is empty — no interference" if owner_peer == 0
 			else "%s: no answer from %s — no interference") % [purpose, _solo_owner_name(unit)], true)
+	elif id.begins_with("boost:"):
+		_log_rule_event(BattleLog.Category.COMBAT, ("%s: %s's seat is empty — no partner boost" if owner_peer == 0
+			else "%s: no answer from %s — no partner boost") % [purpose, _solo_owner_name(unit)], true)
+		return "0"
 	elif id.begins_with("push_replace:"):   # step 29e-2a/b: the timeout is named on both tables, the core places the rest
 		_log_rule_event(BattleLog.Category.MOVEMENT, ("Push: %s's seat is empty - the core places the rest within 1 in" if owner_peer == 0
 			else "Push: no answer from %%s within %d s - the core places the rest within 1 in" % ceili(_owner_roll_timeout_s)) % _solo_owner_name(unit), true)
@@ -8531,7 +8537,7 @@ func _owner_choice_fallback(id: String, options: Array, ctx: Dictionary) -> Stri
 func _solo_choice_local(unit: GameUnit, id: String, options: Array, wounds := 0, ctx := {}) -> String:
 	if _solo_is_ai_unit(unit):
 		return ""
-	if id.get_slice(":", 0) == "interference":   # CC-14b: the table's own prompt never looked at the batch flag, neither does the door's
+	if id.get_slice(":", 0) in ["interference", "boost"]:   # CC-14b: the table's own prompt never looked at the batch flag, neither does the door's
 		if _solo_leaving: return ""   # a table that goes opens no new dialog
 		return await _solo_pick_interference(options, ctx)
 	if id.get_slice(":", 0) == "strike_back":   # Plan E-25: the table's own prompt, asked whatever the batch flag (as on the table)
@@ -8664,7 +8670,7 @@ func _solo_pick_interference(options: Array, ctx: Dictionary) -> String:
 			dlg.cancel())
 	var spent: int = await dlg.ask(str(ctx.get("caster", "")), str(ctx.get("spell", "")), str(ctx.get("targets", "")),
 		int(ctx.get("base", AiEv.core.spell_defaults()["cast_target"])), int(ctx.get("boost", 0)), options.size() - 1,
-		"interfere", str(ctx.get("effect_text", "")))
+		str(ctx.get("mode", "interfere")), str(ctx.get("effect_text", "")))
 	if not owner_key.is_empty():
 		_solo_owner_cancel.erase(owner_key)
 	return str(clampi(spent, 0, options.size() - 1))
@@ -10474,7 +10480,10 @@ func solo_begin_cast(unit: GameUnit) -> void:
 	var member := RadialMenu._caster_member_of(unit)
 	if member == null:
 		if battle_log != null:
-			battle_log.log_event(BattleLog.Category.GENERAL, "%s has no caster with spell tokens" % unit.get_name())
+			var foreign := RadialMenu.foreign_caster_of(unit)
+			battle_log.log_event(BattleLog.Category.GENERAL,
+				("%s belongs to P%d" % [foreign.get_name(), int(foreign.unit_properties.get("player_id", 0))]) if foreign != null
+				else ("%s has no caster with spell tokens" % unit.get_name()))
 		return
 	var spells: Array = SpellsRegistry.spells_for_unit(member)
 	if spells.is_empty():
@@ -10574,6 +10583,10 @@ func _run_human_cast_core(unit: GameUnit, member: GameUnit, entry: Dictionary, t
 		return
 	if _refuse_not_started_activation():
 		return
+	var u_slot := unit_owner_slot(unit.unit_properties)
+	if u_slot != 0 and unit_owner_slot(member.unit_properties) != u_slot:
+		_log_rule_event(BattleLog.Category.GENERAL, "%s belongs to P%d" % [member.get_name(), unit_owner_slot(member.unit_properties)])
+		return
 	var spell_name := str(entry.get("name", "?"))
 	var threshold := int(entry.get("threshold", 1))
 	if (CoreActivation.cast_payers(solo_controller, member, [threshold])[threshold] as Array).is_empty():   # GF v3.6.1 p.2 Caster: the core prices the attempt
@@ -10598,13 +10611,13 @@ func _run_human_cast_core(unit: GameUnit, member: GameUnit, entry: Dictionary, t
 	var sides: Dictionary = _solo_cast_sides(unit)
 	var own_slot: int = int(sides["own"])
 	var base_target := int(AiEv.core.spell_defaults()["cast_target"])
+	var cast_target := solo_controller.caster_cast_target(member)
 	var cast := {"caster": member, "caster_unit": unit, "spell": entry, "name": spell_name, "targets": targets, "boost": 0,
 		"interference": 0, "base_target": base_target, "threshold": threshold, "boost_sources": [],
 		"interference_sources": [], "pools": [], "interference_open": false}
 	var cond: Dictionary = solo_controller.caster_conduit(member)
 	cast["conduit"] = cond.get("unit")
 	cast["conduit_shaken"] = cond.get("shaken", [])
-	_solo_log_shaken_lenders(own_slot)
 	# Every payer lends only what the attempt leaves (the core's price); no count is touched here.
 	var price: Array = CoreActivation.cast_payers(solo_controller, member, [threshold])[threshold]
 	cast["lent"] = price.slice(1)
@@ -10617,16 +10630,52 @@ func _run_human_cast_core(unit: GameUnit, member: GameUnit, entry: Dictionary, t
 	if pool > 0:
 		var dlg := InterferenceDialog.new()
 		add_child(dlg)
-		cast["boost"] = await dlg.ask(member.get_name(), spell_name, _solo_cast_target_label(targets), base_target, 0, pool, "boost",
+		cast["boost"] = await dlg.ask(member.get_name(), spell_name, _solo_cast_target_label(targets), cast_target, 0, pool, "boost",
 			CoreActivation.spell_book_text(self, member, spell_name))
 		cast["boost_sources"] = CoreActivation.draw_aura_tokens(helpers, int(cast["boost"]))
 		var payers := PackedStringArray((cast["boost_sources"] as Array).map(func(d: Dictionary) -> String: return "%s ×%d" % [(d["unit"] as GameUnit).get_name(), int(d["tokens"])]))
 		if int(cast["boost"]) > 0:
 			_log_rule_event(BattleLog.Category.COMBAT, "Boost: %s spend%s %d token%s — the cast roll improves to %d+%s" % [", ".join(payers),
 				("s" if payers.size() == 1 else ""), int(cast["boost"]), ("" if int(cast["boost"]) == 1 else "s"),
-				AiSpell.cast_target(int(cast["boost"]), 0, base_target), _solo_aura_pool_note()])
+				AiSpell.cast_target(int(cast["boost"]), 0, cast_target), _solo_aura_pool_note()])
 	elif own_has_left:
 		_log_rule_event(BattleLog.Category.COMBAT, "%s: no caster of P%d %s — no boost" % [spell_name, own_slot, _solo_aura_reach_words()], true)
+	if is_coop_table():
+		var table := _table_generation
+		for p_slot: int in _solo_ai_cast_foes():
+			if p_slot == own_slot:
+				continue
+			_solo_log_shaken_lenders(p_slot)
+			var p_helpers: Array = solo_controller._aura_casters(p_slot, unit, null, priced)
+			var p_pool := 0
+			for h in p_helpers:
+				p_pool += int((h as Dictionary)["tokens"])
+			if p_pool <= 0:
+				continue
+			var holder: GameUnit = (p_helpers[0] as Dictionary)["unit"] as GameUnit
+			var ask_unit := opr_army_manager.get_game_unit_by_id(holder.unit_id.trim_suffix("+"))
+			var opts: Array = range(p_pool + 1).map(func(n: int) -> String: return str(n))
+			var ctx := {"mode": "boost", "caster": member.get_name(), "spell": spell_name,
+				"targets": _solo_cast_target_label(targets), "base": maxi(2, cast_target - int(cast["boost"])),
+				"boost": 0, "effect_text": CoreActivation.spell_book_text(self, member, spell_name)}
+			var ans: String = await _owner_choice(ask_unit if ask_unit != null else holder,
+				"boost:0:%s:%d" % [member.unit_id, p_slot], opts, spell_name, 0, ctx)
+			if table != _table_generation:
+				return
+			var add := clampi(int(ans), 0, p_pool) if ans.is_valid_int() else 0
+			if add > 0:
+				var p_sources := CoreActivation.draw_aura_tokens(p_helpers, add)
+				var p_rows: Array = p_sources.map(func(d: Dictionary) -> Array: return [(d["unit"] as GameUnit).unit_id, int(d["tokens"])])
+				var gone := CoreActivation.payer_gone(self, p_rows, add)
+				if gone != "":
+					_log_rule_event(BattleLog.Category.COMBAT, "%s no longer has the spell tokens: no partner boost." % gone, true)
+				else:
+					cast["boost"] = int(cast["boost"]) + add
+					cast["boost_sources"] = (cast["boost_sources"] as Array) + p_sources
+					var p_payers := PackedStringArray(p_sources.map(func(d: Dictionary) -> String: return "%s ×%d" % [(d["unit"] as GameUnit).get_name(), int(d["tokens"])]))
+					_log_rule_event(BattleLog.Category.COMBAT, "Boost: %s spend%s %d token%s — the cast roll improves to %d+%s" % [", ".join(p_payers),
+						("s" if p_payers.size() == 1 else ""), add, ("" if add == 1 else "s"),
+						AiSpell.cast_target(int(cast["boost"]), 0, cast_target), _solo_aura_pool_note()])
 	var effect_kind := str((entry.get("effect", {}) as Dictionary).get("kind", ""))
 	if not solo_ai_slots.is_empty():   # the AI's counter, shown after the player committed (rules-sequential, no leak)
 		_solo_log_shaken_lenders(solo_controller.ai_slot)
