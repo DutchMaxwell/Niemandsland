@@ -70,6 +70,7 @@ use super::*;
             vp_memo: None,
             cast_events: vec![],
             player: vec![0, 1],
+            owner: Vec::new(),
             alive: vec![1; n],
             activated: vec![false; n],
             shaken: vec![false; n],

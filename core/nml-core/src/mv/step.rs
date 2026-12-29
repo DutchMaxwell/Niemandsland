@@ -2901,6 +2901,7 @@ pub(crate) mod tests {
             vp_memo: None,
             cast_events: vec![],
             player: (0..n).map(|i| i as i64).collect(),
+            owner: Vec::new(),
             alive: vec![1; n],
             activated: vec![false; n],
             shaken: vec![false; n],
