@@ -601,6 +601,9 @@ pub struct State {
     pub cast_events: Vec<Rc<serde_json::Value>>,
     // --- per-unit arrays, indexed by `roster` order (= capture order) ---
     pub player: Vec<i64>,
+    /// Real owner seat per unit when it differs from the projected side in `player` (co-op).
+    /// Empty whenever every unit's owner equals its side (all non-co-op games and old replays).
+    pub owner: Vec<i64>,
     pub alive: Vec<i64>,
     pub activated: Vec<bool>,
     pub shaken: Vec<bool>,
@@ -1135,6 +1138,8 @@ impl State {
     pub fn key(&self, i: usize) -> &str {
         &self.roster.keys[i]
     }
+    /// Real owner seat of unit `i`: reads `owner[i]` when present, else `player[i]`.
+    pub fn owner_of(&self, i: usize) -> i64 { self.owner.get(i).copied().unwrap_or(self.player[i]) }
     /// Combined count for the activation summary and the existing observation column.
     pub fn growth_total(&self, i: usize) -> i64 {
         self.growth_markers[i] + self.growth_regenerative_strength[i]
