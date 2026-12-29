@@ -22,11 +22,11 @@ func _boot(seat: String) -> void:
 	_rejoin = OwnerResendHarness.new(_t.main)
 
 
-func _units(rending := true) -> Array:
+func _units(rending := true, attacks := 2, parry := 1) -> Array:
 	var weapon := {
 		"name": "Blade",
 		"range_in": 0,
-		"attacks": 2,
+		"attacks": attacks,
 		"count": 1,
 		"rules": ["Rending"] if rending else []
 	}
@@ -40,23 +40,34 @@ func _units(rending := true) -> Array:
 		2.0,
 		0.0,
 		{"name": "Hand", "range_in": 0, "attacks": 1, "count": 1, "rules": []},
-		["Parry(1)"]
+		["Parry(%d)" % parry]
 	)
 	return [attacker, defender]
 
 
-func _transcript(defender: GameUnit, rending := true) -> Array:
-	var attack := [6, 4] if rending else [4, 4]
+func _transcript(
+	defender: GameUnit, rending := true, attack_faces: Array = [], parry_faces: Array = []
+) -> Array:
+	var attack: Array = (
+		attack_faces if not attack_faces.is_empty() else ([6, 4] if rending else [4, 4])
+	)
+	var parry: Array = parry_faces if not parry_faces.is_empty() else [6]
 	return [
 		{"t": "begin"},
 		{"t": "intent", "kind": AiDecision.Action.CHARGE, "charge": defender.unit_id},
 		{"t": "faces", "faces": attack},
-		{"t": "faces", "faces": [6]},
+		{"t": "faces", "faces": parry},
 		{"t": "faces", "faces": [1]}
 	]
 
 
-func _start_drive(attacker: GameUnit, defender: GameUnit, rending := true) -> Dictionary:
+func _start_drive(
+	attacker: GameUnit,
+	defender: GameUnit,
+	rending := true,
+	attack_faces: Array = [],
+	parry_faces: Array = []
+) -> Dictionary:
 	var done := {}
 	(
 		(func() -> void:
@@ -64,12 +75,48 @@ func _start_drive(attacker: GameUnit, defender: GameUnit, rending := true) -> Di
 				_t.main,
 				CoreActivation.capture(_t.main),
 				attacker,
-				_transcript(defender, rending),
+				_transcript(defender, rending, attack_faces, parry_faces),
 				false
 			))
 		. call()
 	)
 	return done
+
+
+func _parry_two_blocks() -> Dictionary:
+	return {
+		"attacker": "Striker",
+		"groups":
+		[
+			{"sources": ["Blade"], "ap": 1, "deadly": 0, "on6": false, "count": 1},
+			{"sources": ["Axe"], "ap": 0, "deadly": 0, "on6": false, "count": 1}
+		],
+		"blocked": 2,
+		"recommendation": [1, 1],
+		"faces": [6],
+		"mark": "mark"
+	}
+
+
+func _card_has_text(card: PromptCard, needle: String) -> bool:
+	return card.find_children("*", "Label", true, false).any(
+		func(l: Node) -> bool: return str((l as Label).text).contains(needle)
+	)
+
+
+func _second_card_started(after_id: int) -> bool:
+	var c := _card()
+	return c != null and c.get_instance_id() != after_id and c.rows.get_child_count() == 1
+
+
+func _first_card_fading() -> bool:
+	var c := _card()
+	var face: Control = (c.find_child("Card", true, false) as Control) if c != null else null
+	return c != null and not c.is_queued_for_deletion() and face != null and face.modulate.a < 1.0
+
+
+func _no_owner_question() -> bool:
+	return _card() == null and _rejoin.owner_cancel_keys().is_empty()
 
 
 func _wait_until(check: Callable, limit_ms: int = 15000) -> bool:
@@ -79,11 +126,21 @@ func _wait_until(check: Callable, limit_ms: int = 15000) -> bool:
 	return bool(check.call())
 
 
-func _card() -> PromptCard:
+func _cards() -> Array:
+	var out: Array = []
 	for c in _t.main.get_children():
-		if c is PromptCard and not c.is_queued_for_deletion() and c.name == "ParryPickCard":
-			return c
-	return null
+		if (
+			c is PromptCard
+			and not c.is_queued_for_deletion()
+			and str((c as PromptCard).title).begins_with("Parry blocks ")
+		):
+			out.append(c)
+	return out
+
+
+func _card() -> PromptCard:
+	var cards := _cards()
+	return cards[0] if not cards.is_empty() else null
 
 
 func _parry_requests() -> Array:
@@ -216,16 +273,29 @@ func test_an_off_turn_owner_gets_the_card_and_the_same_facts() -> void:
 func test_a_rebuilt_guest_gets_the_same_parry_question_and_mark_after_reconnect() -> void:
 	await _boot("O")
 	_t.seat_guest(15.0)
-	var pair := _units()
+	var pair := _units(true, 3, 2)
 	var attacker: GameUnit = pair[0]
 	var defender: GameUnit = pair[1]
-	var done := _start_drive(attacker, defender)
+	var done := _start_drive(attacker, defender, true, [6, 4, 4], [6, 6])
 	assert_bool(await _wait_until(func() -> bool: return _parry_requests().size() == 1)).is_true()
 	if _parry_requests().is_empty():
 		return
 	var first: Dictionary = _parry_requests()[0]["p"]
 	var mark := str(first["ask"]["choice"]["ctx"]["parry"]["mark"])
 	assert_bool(str(mark).is_empty()).is_false()
+	_deliver_to_guest(first)
+	assert_bool(await _wait_until(func() -> bool: return _card() != null)).is_true()
+	var first_card := _card()
+	if first_card == null:
+		return
+	var first_id := first_card.get_instance_id()
+	assert_int(first_card.rows.get_child_count()).is_equal(2)
+	(first_card.rows.get_child(0) as Button).pressed.emit()
+	assert_bool(await _wait_until(func() -> bool: return _second_card_started(first_id))).is_true()
+	assert_int(_guest_results().size()).is_equal(0)
+	_rejoin.release_host_waits()
+	assert_bool(await _wait_until(func() -> bool: return _no_owner_question())).is_true()
+	assert_int(_guest_results().size()).is_equal(0)
 	_t.net.peer_to_slot = {1: 1, 3: 2}
 	_t.net.slot_to_peer = {1: 1, 3: 2}
 	_t.net.connected_peers.assign([3])
@@ -250,18 +320,27 @@ func test_a_rebuilt_guest_gets_the_same_parry_question_and_mark_after_reconnect(
 	var card := _card()
 	if card == null:
 		return
-	assert_str(card.title).contains("Striker")
-	var want := _click_other_group(card, again["ask"]["choice"]["ctx"]["parry"])
+	assert_int(card.rows.get_child_count()).is_equal(2)
+	assert_bool(_card_has_text(card, "Choose hit 1 of 2")).is_true()
+	var card_id := card.get_instance_id()
+	(card.rows.get_child(0) as Button).pressed.emit()
+	assert_bool(await _wait_until(func() -> bool: return _second_card_started(card_id))).is_true()
+	var second := _card()
+	if second == null:
+		return
+	assert_bool(_card_has_text(second, "Choose hit 2 of 2")).is_true()
+	(second.rows.get_child(0) as Button).pressed.emit()
 	assert_bool(await _wait_until(func() -> bool: return _guest_results().size() == 1)).is_true()
 	if _guest_results().is_empty():
 		return
 	var reply: Dictionary = _guest_results()[0]["p"]
-	assert_array(reply.get("faces", [])).is_equal([want])
+	assert_array(reply.get("faces", [])).is_equal(["1,1@" + mark])
 	_as_host()
 	_rejoin.route("roll_result", reply, 3)
 	assert_bool(await _wait_until(func() -> bool: return done.has("r"))).is_true()
 	assert_str(str((done.get("r", {}) as Dictionary).get("step", ""))).is_equal("done")
 	assert_int(_parry_requests().size()).is_equal(2)
+	assert_int(_guest_results().size()).is_equal(1)
 	var lines := _parry_cancel_lines("Guard")
 	assert_int(lines.size()).is_equal(1)
 	if lines.size() == 1:
@@ -350,6 +429,128 @@ func test_a_released_question_closes_the_card_without_an_answer() -> void:
 	assert_int(lines.size()).is_equal(1)
 	if lines.size() == 1:
 		assert_str(str(lines[0])).ends_with(" (suggested)")
+
+
+func test_the_switch_off_keeps_the_core_suggestion_and_asks_nobody() -> void:
+	await _boot("O")
+	_t.seat_guest(15.0)
+	CoreActivation._choice_on["parry_pick"] = false
+	var pair := _units()
+	var attacker: GameUnit = pair[0]
+	var defender: GameUnit = pair[1]
+	var done := _start_drive(attacker, defender)
+	assert_bool(await _wait_until(func() -> bool: return done.has("r"))).is_true()
+	assert_str(str((done.get("r", {}) as Dictionary).get("step", ""))).is_equal("done")
+	assert_int(_parry_requests().size()).is_equal(0)
+	assert_object(_card()).is_null()
+	var lines := _parry_cancel_lines("Guard")
+	assert_int(lines.size()).is_equal(1)
+	if lines.size() == 1:
+		assert_str(str(lines[0])).ends_with(" (suggested)")
+
+
+func test_cancelling_during_the_first_card_fade_ends_the_parry_question() -> void:
+	await _boot("H")
+	var pair := _units()
+	var done := {}
+	(
+		(func() -> void:
+			done["r"] = await _rejoin.local_parry_choice(
+				pair[1],
+				"parry_pick:%s:%s:melee:strike#1" % [pair[0].unit_id, pair[1].unit_id],
+				_parry_two_blocks()
+			))
+		. call()
+	)
+	assert_bool(await _wait_until(func() -> bool: return _card() != null)).is_true()
+	var card := _card()
+	if card == null:
+		return
+	assert_bool(_rejoin.owner_cancel_keys().is_empty()).is_false()
+	card.animate = true
+	(card.rows.get_child(0) as Button).pressed.emit()
+	assert_bool(await _wait_until(func() -> bool: return _first_card_fading())).is_true()
+	assert_bool(_rejoin.cancel_owner_question()).is_true()
+	assert_bool(await _wait_until(func() -> bool: return done.has("r"))).is_true()
+	assert_str(str(done.get("r", "missing"))).is_equal("")
+	assert_object(_card()).is_null()
+	assert_bool(_rejoin.owner_cancel_keys().is_empty()).is_true()
+
+
+func test_cancelling_between_two_hit_cards_ends_the_parry_question() -> void:
+	await _boot("H")
+	var pair := _units()
+	var done := {}
+	(
+		(func() -> void:
+			done["r"] = await _rejoin.local_parry_choice(
+				pair[1],
+				"parry_pick:%s:%s:melee:strike#1" % [pair[0].unit_id, pair[1].unit_id],
+				_parry_two_blocks()
+			))
+		. call()
+	)
+	assert_bool(await _wait_until(func() -> bool: return _card() != null)).is_true()
+	var first := _card()
+	if first == null:
+		return
+	var cancelled := {"fired": false}
+	first.tree_exiting.connect(func() -> void: cancelled["fired"] = _rejoin.cancel_owner_question())
+	first.animate = false
+	(first.rows.get_child(0) as Button).pressed.emit()
+	assert_bool(await _wait_until(func() -> bool: return done.has("r"))).is_true()
+	assert_bool(bool(cancelled["fired"])).is_true()
+	assert_str(str(done.get("r", "missing"))).is_equal("")
+	assert_object(_card()).is_null()
+	assert_bool(_rejoin.owner_cancel_keys().is_empty()).is_true()
+
+
+func test_cancelling_one_parry_question_keeps_the_other_card_open() -> void:
+	await _boot("H")
+	var pair := _units()
+	var first_done := {}
+	var second_done := {}
+	var first_parry := _parry_two_blocks()
+	first_parry["mark"] = "firstmark"
+	var second_parry := _parry_two_blocks()
+	second_parry["mark"] = "secondmark"
+	var id := "parry_pick:%s:%s:melee:strike#1" % [pair[0].unit_id, pair[1].unit_id]
+	(
+		(func() -> void:
+			first_done["r"] = await _rejoin.local_parry_choice(pair[1], id, first_parry))
+		. call()
+	)
+	assert_bool(await _wait_until(func() -> bool: return _cards().size() == 1)).is_true()
+	(
+		(func() -> void:
+			second_done["r"] = await _rejoin.local_parry_choice(pair[1], id, second_parry))
+		. call()
+	)
+	assert_bool(await _wait_until(func() -> bool: return _cards().size() == 2)).is_true()
+	var cards := _cards()
+	if cards.size() != 2:
+		return
+	var second_card: PromptCard = cards[1]
+	assert_bool(_rejoin.cancel_owner_question()).is_true()
+	assert_bool(await _wait_until(func() -> bool: return first_done.has("r"))).is_true()
+	assert_str(str(first_done.get("r", "missing"))).is_equal("")
+	(
+		assert_bool(is_instance_valid(second_card) and not second_card.is_queued_for_deletion())
+		. is_true()
+	)
+	assert_bool(second_done.has("r")).is_false()
+	second_card.animate = false
+	var second_id := second_card.get_instance_id()
+	(second_card.rows.get_child(0) as Button).pressed.emit()
+	assert_bool(await _wait_until(func() -> bool: return _second_card_started(second_id))).is_true()
+	var next_card := _card()
+	if next_card == null:
+		return
+	next_card.animate = false
+	(next_card.rows.get_child(0) as Button).pressed.emit()
+	assert_bool(await _wait_until(func() -> bool: return second_done.has("r"))).is_true()
+	assert_str(str(second_done.get("r", "missing"))).is_equal("1,1@secondmark")
+	assert_bool(_rejoin.owner_cancel_keys().is_empty()).is_true()
 
 
 func test_a_single_group_parry_asks_no_card_and_writes_no_pick_line() -> void:

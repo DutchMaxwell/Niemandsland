@@ -8507,11 +8507,13 @@ func _solo_choice_local(unit: GameUnit, id: String, options: Array, wounds := 0,
 		if attacker.is_empty():
 			var attacker_unit := opr_army_manager.get_game_unit_by_id(id.get_slice(":", 1))
 			attacker = attacker_unit.get_name() if attacker_unit != null else "the attacker"
+		var live := {"card": null, "over": false}
 		var owner_key := _bind_owner_cancel(func() -> void:
-			for c in get_children():
-				if c is PromptCard and c.name == "ParryPickCard" and not c.is_queued_for_deletion():
-					c.resolve(""))
-		var picked: String = await ParryPickCard.ask(self, attacker, parry)
+			live["over"] = true
+			var c: Variant = live.get("card")
+			if is_instance_valid(c) and c is PromptCard:
+				(c as PromptCard).resolve(""))
+		var picked: String = await ParryPickCard.ask(self, attacker, parry, live)
 		if not owner_key.is_empty():
 			_solo_owner_cancel.erase(owner_key)
 		return picked

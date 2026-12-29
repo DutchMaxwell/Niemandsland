@@ -1854,10 +1854,12 @@ static func drive(main, h: int, unit: GameUnit, transcript: Array, ai: bool,
 			var parry_ctx := {"attacker": parry_attacker.get_name() if parry_attacker != null else "",
 				"groups": r.get("groups", []), "blocked": r.get("blocked", 0),
 				"recommendation": r.get("recommendation", []), "faces": r.get("faces", []), "mark": r.get("mark", "")}
-			var option: String = await ask_who_tests(main, owner, id, options) if id.begins_with("hero_morale:") \
-				else await main._owner_choice(owner, id, options, str(words.get("name", choice_purpose(id, transcript))), wounds,
-					_interference_context(main, cx) if interference else words.merged(_versatile_context(main, unit, transcript, id)).merged({"deadly": r.get("deadly", []), "parry": parry_ctx}),
-					AttackRecord.seat_of(resume, owner, id))
+			var option := ""
+			if id.get_slice(":", 0) != "parry_pick" or choice_enabled(id):
+				option = await ask_who_tests(main, owner, id, options) if id.begins_with("hero_morale:") \
+					else await main._owner_choice(owner, id, options, str(words.get("name", choice_purpose(id, transcript))), wounds,
+						_interference_context(main, cx) if interference else words.merged(_versatile_context(main, unit, transcript, id)).merged({"deadly": r.get("deadly", []), "parry": parry_ctx}),
+						AttackRecord.seat_of(resume, owner, id))
 			if is_charge and not ai and id.begins_with("post_melee:") and _charging != unit:
 				return {"step": "cancelled"}   # reset_all released the source handle during the prompt
 			probes.erase(id)   # asked once: the answer follows, or the core's automatic pick stands
