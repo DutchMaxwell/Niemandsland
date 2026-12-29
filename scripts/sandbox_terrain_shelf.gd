@@ -134,14 +134,9 @@ func _on_item_selected(index: int) -> void:
 		_ghost.arm(entry)
 
 
-## Nothing is to be placed any more. A cleared table has taken the ghost with it.
-func cancel_placement() -> void:
-	if is_instance_valid(_ghost):
-		_ghost.cancel()
-
-
 func _emit_closed() -> void:
-	cancel_placement()
+	if _ghost != null:
+		_ghost.cancel()
 	hide()
 	closed.emit()
 

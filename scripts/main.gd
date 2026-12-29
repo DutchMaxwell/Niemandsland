@@ -3532,10 +3532,8 @@ func _let_go() -> void:
 	if not _solo_target_mode.is_empty():
 		_solo_end_targeting()
 	if _ambush_placing != 0 and not _ambush_hosting:
-		_cancel_ambush()
+		_close_ambush_question()
 	SecondWindPrompt.close(self)
-	if _sandbox_shelf != null:
-		_sandbox_shelf.cancel_placement()
 	object_manager.put_back_what_is_held()
 	radial_menu_controller.close_menu()
 	radial_menu_controller.close_dialogs()
@@ -3983,13 +3981,18 @@ func _set_ambush_placing(slot: int) -> void:
 
 
 func _cancel_ambush() -> void:
-	_ambush_generation += 1
+	_close_ambush_question()
 	if not _solo_leaving: _rule_state().erase("open_arrivals")   # a save made while the table is leaving keeps the question
+	_set_ambush_placing(0)
+
+
+## The question goes from the screen without an answer. The arrivals stay open: who places, and the note that a save carries.
+func _close_ambush_question() -> void:
+	_ambush_generation += 1
 	_ambush_turn_waiters.clear()
 	if not _arrival_pool_ids.is_empty():
 		_solo_deploy_ui_hide()
 		_solo_unlock_table()
-	_set_ambush_placing(0)
 
 
 ## Begin a hotseat round: the opener takes the turn (a wiped opener yields to the other side). The round-start beats
@@ -16108,7 +16111,8 @@ func _release_host_waits() -> void:
 	_close_reanimation_choice()
 	if not _ambush_hosting and _hotseat_side_on_turn() == 0: _apply_turn_token(1)
 	if _ambush_placing != 0 and not _ambush_hosting:
-		_cancel_ambush()
+		_close_ambush_question()   # nobody places here any more, but the save of the copy goes on with the arrivals
+		_set_ambush_placing(0)
 	elif not _ambush_turn_waiters.get(_ambush_placing, true):
 		# Only an unanswered guest passes. A local prompt stays open and a received reply still counts.
 		_ambush_turn_waiters.erase(_ambush_placing)

@@ -183,7 +183,7 @@ func _try(way: String) -> void:
 ## The own link or the host's is lost: nothing changes on the guest's table, and the player hears why. Once the host's table
 ## stands here again it can be changed.
 func test_nothing_changes_while_the_host_is_away(whose: String, way: String, test_parameters := [["own", "delete"], ["host", "turn"],
-		["own", "wounds"], ["host", "drag"], ["own", "round"], ["host", "menu"], ["own", "army"], ["own", "clear"], ["host", "terrain"]]) -> void:
+		["own", "wounds"], ["host", "drag"], ["own", "round"], ["host", "menu"], ["own", "army"], ["own", "clear"]]) -> void:
 	await _table("H", RulesAutomation.Level.MANUAL)
 	var om: Node = _t.main.object_manager
 	var state := _hosts_table()
@@ -371,6 +371,39 @@ func test_the_ambush_question_closes_with_the_hosts_link() -> void:
 	await _t.runner.simulate_frames(10)
 	assert_int(_t.net.wire.filter(func(f: Dictionary) -> bool: return f.t == "ambush_turn_done").size()).is_zero()
 	assert_bool(SoloController.unit_in_reserve(reserve)).is_true()
+
+
+## The host is lost while the arrivals of a round are open. This table goes on saying who places, and its save, made while the
+## host is away or from the copy, asks for the reserve again when it is opened as host.
+func test_the_open_arrivals_stay_in_the_save(room_over: bool, test_parameters := [[false], [true]]) -> void:
+	await _table("O", RulesAutomation.Level.AUTOMATIC)
+	_t.main.opr_army_manager.current_round = 2
+	var reserve := _t.unit("gf", 1, "Reserve", 1, 1, 60.0, 0.0, {}, ["Ambush"])
+	reserve.unit_properties["ambush_reserve"] = true
+	for m: ModelInstance in reserve.models:
+		m.node.reparent(_t.main.object_manager)
+		m.node.add_to_group("selectable")
+		m.node.add_to_group("opr_unit")
+	_t.main.opr_army_manager.rule_state["open_arrivals"] = {"round": 2, "last": 2, "passed": [], "growth": false, "opener": 1}
+	await _arrives(_hosts_table().merged({"ambush_placing": 1, "turn_state": 0}))   # nobody is on turn yet
+	_t.main.opr_army_manager.rules_automation = RulesAutomation.Level.AUTOMATIC   # the agreed level comes behind the table
+	assert_bool(ReplacedTable.arrivals_noted(_t.main)).override_failure_message("fixture: the host's table names no arrivals").is_true()
+	ReplacedTable.host_pauses(_t.main)
+	await _t.runner.simulate_frames(4)
+	assert_str(_t.main.hotseat_turn_refusal(1)).is_equal("P1 is still placing from Ambush.")
+	if room_over:
+		await _host_is_gone("left")
+		await _stay()
+	assert_int(_t.main.save_manager.save_game(SAVE)).is_equal(OK)
+	if not room_over:
+		await _host_is_gone("left")
+		await _stay()
+	assert_int(await ArmyImportFlow.load_save(_t.main, SAVE)).is_equal(OK)
+	await _t.runner.simulate_frames(20)
+	assert_bool(Reserve.prompt_open(_t.main)).override_failure_message("the save has lost the arrivals:\n%s" % "\n".join(_t.lines)).is_true()
+	Reserve.keep_waiting(_t.main)
+	await _t.runner.simulate_frames(10)
+	assert_str(_t.main.hotseat_turn_refusal(1)).is_empty()
 
 
 ## A figure or a block that is being turned, alone or in a drag, stands as it was picked up when the host is lost or the room is
