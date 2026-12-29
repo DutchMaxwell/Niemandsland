@@ -60,6 +60,10 @@ pub(super) fn dangerous_board(c: [f64; 2], he: [f64; 2]) -> Terrain {
 
 /// Unit 0's whole Advance toward `dest` (inches) on `t` at `epoch`, resolved with dice: the lines it logs.
 fn advance_log(st: &State, t: &Terrain, epoch: u32, dest: [f64; 2]) -> Vec<String> {
+    resolve_walk(st, t, epoch, dest, crate::sim::ADVANCE).1.log
+}
+
+fn resolve_walk(st: &State, t: &Terrain, epoch: u32, dest: [f64; 2], kind: i64) -> (State, crate::dice::ShootResult) {
     let mut st = st.clone();
     let n = st.positions[0].len();
     let radii: Vec<Vec<f64>> = (0..4).map(|u| if u == 0 { vec![BASE / 2.0; n] } else { st.radii[u].clone() }).collect();
@@ -69,11 +73,53 @@ fn advance_log(st: &State, t: &Terrain, epoch: u32, dest: [f64; 2]) -> Vec<Strin
     st.roster = std::rc::Rc::new(crate::state::Roster { keys, index, profile: st.roster.profile.clone() });
     let statics: Vec<crate::unit::UnitStatic> = st.profiles.list.iter()
         .map(|p| crate::unit::UnitStatic { name: p.name.clone(), rules_epoch: epoch, wounds_max: vec![1; n], ..Default::default() }).collect();
-    let act = crate::io::Action { kind: crate::sim::ADVANCE, unit: st.roster.keys[0].clone(), dest: Some([dest[0] * IN2M, 0.0, dest[1] * IN2M]),
+    let act = crate::io::Action { kind, unit: st.roster.keys[0].clone(), dest: Some([dest[0] * IN2M, 0.0, dest[1] * IN2M]),
         shoot: None, charge: None, patient: false, split: None, traced: None, teleport: None };
     let seams = crate::sim::Seams { rules_epoch: epoch, movement: true, hero_attach: true, ..Default::default() };
     let (mut tray, mut rng) = (crate::dice::Tray::seeded(11), crate::rng::GodotRng::new(0));
-    crate::sim::resolve_stochastic_tray_on_board(&statics, &st, &act, t, seams, &mut rng, &mut tray).expect("the Advance resolves").1.log
+    crate::sim::resolve_stochastic_tray_on_board(&statics, &st, &act, t, seams, &mut rng, &mut tray).expect("the walk resolves")
+}
+
+// A computer Rush with the same small turn as the Ghost Revenants in round two.
+fn computer_turn(inches: f64, t: &Terrain) -> (State, crate::dice::ShootResult) {
+    let mut st = table("aofr", 10);
+    (st.round, st.moved_round[0], st.act_moved_round[0]) = (2, 1, 1);
+    let angle = 1.8_f64.to_radians();
+    let (s, c) = angle.sin_cos();
+    let (end, shot) = resolve_walk(&st, t, NEW, [s * inches, c * inches], crate::sim::RUSH);
+    let frame = block(&end, 0).unwrap();
+    assert!((frame.facing_rad - angle).abs() < 1e-6, "retain the facing: {frame:?}");
+    (end, shot)
+}
+
+#[test]
+fn computer_turn_holds_inside_the_drop_floor() {
+    let (end, shot) = computer_turn(0.04, &board());
+    assert_eq!((end.moved_round[0], end.act_moved_round[0]), (1, 1));
+    let frame = block(&end, 0).unwrap();
+    assert!(frame.centre[0].hypot(frame.centre[2]) < SAME_M);
+    assert_eq!(shot.speed_move, None);
+    assert!(shot.log.iter().any(|line| line.contains("holds")), "{:?}", shot.log);
+    for (p, slot) in end.positions[0].iter().zip(slots(&frame, 10)) {
+        assert!((p[0] - slot[0]).hypot(p[2] - slot[2]) < SAME_M);
+    }
+}
+
+#[test]
+fn computer_turn_only_tests_dangerous_when_it_walks() {
+    let patch = dangerous_board([0.0, 0.0], [0.2, 0.2]);
+    let crosses = |inches| computer_turn(inches, &patch).1.log.iter().any(|l| l.starts_with("Dangerous terrain:"));
+    assert!(crosses(0.2));
+    assert!(!crosses(0.04));
+}
+
+#[test]
+fn computer_turn_walks_outside_the_drop_floor() {
+    let (end, shot) = computer_turn(0.2, &board());
+    assert_eq!((end.moved_round[0], end.act_moved_round[0]), (2, 2));
+    let centre = block(&end, 0).unwrap().centre;
+    assert!((centre[0].hypot(centre[2]) - 0.2 * IN2M).abs() < 1e-4, "{centre:?}");
+    assert_eq!(shot.speed_move, Some(crate::sim::RUSH));
 }
 
 /// Unit 0's move toward `dest` (inches) with `band_in` at `epoch`.

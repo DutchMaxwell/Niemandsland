@@ -17768,6 +17768,9 @@ fn resolve_with(
             }
         }
     }
+    // A block that only pivoted keeps its turned pose. Its action, including the volley, is a Hold.
+    let turned = landing.as_mut().is_some_and(|land| land.settle_block_turn(&next, kind, seams.rules_epoch));
+    let kind = if turned { HOLD } else { kind };
     // `Seams::legal_landing` judges the move this resolve SOLVED (a plain Advance / Rush). A root charge carries no landing
     // here (`plain_only`): the table lands a charge through its own charge solve, snap and step, so it is not judged.
     if let (true, Some(land), Cover::Board(t)) = (seams.legal_landing, landing.as_ref(), cover) {
@@ -17777,7 +17780,7 @@ fn resolve_with(
     }
     if let Some(land) = landing.as_ref() {
         land.spend_sidestep(&mut next);
-        moved = true;
+        moved = !turned;
         // G4-C7b (Regroup, `EPOCH_73_V36`): a unit that starts out of coherency spends its advance gathering — the
         // move port ran the placement gate on it; the log names the rule.
         if let (Cover::Board(t), true, Some((_, shot))) = (cover, kind == ADVANCE, dice.as_mut()) {
@@ -17786,7 +17789,11 @@ fn resolve_with(
             }
         }
         // Wave 4 (port-entrenched) — every EXECUTED move stamps (main.gd:7786).
-        stamp_moved(&mut next, si, seams.hero_attach, seams.rules_epoch);
+        if moved {
+            stamp_moved(&mut next, si, seams.hero_attach, seams.rules_epoch);
+        } else if let Some((tray, shot)) = dice.as_mut() {
+            say_move_lines(vec![format!("Hold: {} turns on the spot and holds", statics[pi_s].name)], next.player[si], tray, shot);
+        }
         land.place(&mut next);
         if let Some((tray, shot)) = dice.as_mut() { say_move_lines(land.notes.lines.clone(), next.player[si], tray, shot); }
         // Rules-must-log (main.gd:1210-1212): a climb names the Terrain rule and the inches it cost.
@@ -18119,7 +18126,7 @@ fn resolve_with(
     // ACTIVATES in it, a Hold included. The table asks for it whenever the activation moved nothing
     // (`_dangerous_standing_counts` solo_controller.gd:5943: Aircraft and reserve skip it, Flying is
     // guarded in `dangerous_dice`). Below 73 only a move tests.
-    let activated_in_it = !moved
+    let activated_in_it = !moved && !turned
         && rule_on(seams.rules_epoch, crate::acts::EPOCH_73_V36)
         && !next.aircraft[si]
         && !next.dormant[si];
