@@ -6,6 +6,7 @@ extends GdUnitTestSuite
 
 const ArmyImportFlow := preload("res://test/support/army_import_flow.gd")
 const StrafeFacade := preload("res://test/support/strafe_facade.gd")
+const ReplacedTable := preload("res://test/support/replaced_table_facade.gd")
 const INCH := 0.0254
 const BOOK := {"gf": "ewbra8nv3nq3k27p", "aof": "qtuyeoRfXKlNflK0", "aofr": "qtuyeoRfXKlNflK0"}   # Custodian Brothers, Wood Elves
 const BACK := "Mine: the step after its shot was cut off and goes back to where it began."
@@ -318,6 +319,22 @@ func test_the_round_goes_on_without_the_player() -> void:
 	assert_int(_t.main.opr_army_manager.current_round).override_failure_message(_log()).is_equal(2)
 	assert_array(_places()).override_failure_message("half a step stays:\n" + _log()).is_equal(began)
 	assert_int(_said(BACK)).override_failure_message(_log()).is_equal(1)
+
+
+## The table is replaced while Next Round still settles the old one: that press does not end the round of the new one.
+func test_the_press_ends_no_round_of_a_replaced_table() -> void:
+	await _step_open("gf")
+	_forgotten(_told())
+	_t.net.peer_to_slot = {2: 2}
+	_t.main.solo_ai_slots = {3: true}
+	_t.main._is_reconnecting = true   # what the settling has to say waits for the host's link
+	assert_bool(await _t.confirm_next_round()).override_failure_message("fixture: no Next Round").is_true()
+	assert_bool(CoreActivation.settling.has(1)).override_failure_message("fixture: nothing waits\n" + _log()).is_true()
+	assert_int(_t.main.opr_army_manager.current_round).is_equal(1)
+	ReplacedTable.replace_table(_t.main)
+	_t.main._is_reconnecting = false
+	await get_tree().create_timer(0.6).timeout
+	assert_int(_t.main.opr_army_manager.current_round).override_failure_message("the new table's round has ended:\n" + _log()).is_equal(1)
 
 
 ## Nobody has moved for the step yet: there is nothing to take back and nothing to say.

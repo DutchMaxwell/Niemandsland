@@ -14058,7 +14058,10 @@ func _do_next_round(asked_in := 0) -> void:
 		if network_manager != null:
 			network_manager.send_command("request_next_round", {"round": opr_army_manager.current_round}, 0)
 		return
-	if await CoreActivation.settle_away(self):
+	var table := _table_generation
+	var settled: bool = await CoreActivation.settle_away(self)
+	if table != _table_generation: return   # replaced meanwhile: the press was the old table's
+	if settled:
 		await _do_next_round(asked_in)   # every hold above is asked again
 		return
 	if _solo_alternation_active():
