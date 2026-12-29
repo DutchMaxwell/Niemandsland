@@ -1273,7 +1273,15 @@ func _solo_activation_unit_gone(unit: GameUnit) -> bool:
 ## destroyed-mid-activation returns included), always with the board in its settled end state.
 func _solo_activate_one_ai(restart: GameUnit = null) -> GameUnit:
 	var table := _table_generation
+	var mine := ActionReservation.stamp
+	var own := _turn_is_host()   # it asks its own table: a broken link only makes it ask again
+	var grant := await ActionReservation.ask(self, null)
+	while grant == 0:   # somebody else plays; a guest's turn is void with its round and its link, and the host's table says what follows
+		await get_tree().create_timer(0.5).timeout
+		if table != _table_generation or _solo_leaving or _solo_game_finished or mine != ActionReservation.stamp and not own: return null
+		grant = await ActionReservation.ask(self, null)
 	var done: GameUnit = await _solo_activate_one_ai_body(restart)
+	ActionReservation.give_back(self, grant)
 	if table != _table_generation: return null   # replaced: the capture and save mark may be the new table's
 	if _lesson_return_view.is_valid():
 		if _scenario_mode:
@@ -3530,8 +3538,9 @@ func copy_refuses() -> bool:
 	return not why.is_empty()
 
 
-## At a guest nothing new begins until the host's table stands here again.
+## The link to the others is broken: no start outlives it. At a guest nothing new begins until the host's table stands here again.
 func _host_goes_away() -> void:
+	ActionReservation.reset()
 	if network_manager.is_host:
 		return
 	_host_lost_after = _states_arrived
@@ -4336,12 +4345,8 @@ func core_drag_difficult(gu: GameUnit, now: Dictionary) -> int:
 	return CoreActivation.drag_difficult(self, gu, now)
 
 
-## One-core P3 step 29 (O9, O14 (1b)): "Activate" STARTS the activation of a lifecycle unit - the lock first (O5), then
-## the session. Multiplayer sends the round mark and one log line. The mark records a start this round.
-## The open session stays local.
-## The unit stays NOT activated and begin_activation does not run (D23: the first committed door still fires it).
-## True = handled; false = the old path runs (not a lifecycle unit, already activated, or its session is open).
-func core_activation_start(gu: GameUnit) -> bool:
+## What forbids a start, said to the player: asked at the press and once more when the host has given its word.
+func _start_refused(gu: GameUnit) -> bool:
 	if _coordinate_blocks(gu):
 		return true
 	if _solo_game_finished:
@@ -4355,7 +4360,18 @@ func core_activation_start(gu: GameUnit) -> bool:
 		return true
 	if _reserve_activation_refused(gu):
 		return true   # handled: a reserve unit arrives at a round start, it is never activated from the tray
-	if not CoreActivation.is_lifecycle_unit(self, gu) or gu.is_activated or CoreActivation.session_open(gu.unit_id):
+	return false
+
+
+## One-core P3 step 29 (O9, O14 (1b)): "Activate" STARTS the activation of a lifecycle unit - the lock first (O5), then
+## the session. Multiplayer sends the round mark and one log line. The mark records a start this round.
+## The open session stays local.
+## The unit stays NOT activated and begin_activation does not run (D23: the first committed door still fires it).
+## True = handled; false = the old path runs (not a lifecycle unit, already activated, or its session is open).
+func core_activation_start(gu: GameUnit) -> bool:
+	if _start_refused(gu):
+		return true
+	if not CoreActivation.can_begin(self, gu):
 		return false
 	if CoreActivation.start_running(self, _solo_combat_unit(gu)):
 		return true
@@ -4366,17 +4382,20 @@ func core_activation_start(gu: GameUnit) -> bool:
 	if core == null:
 		push_error("core_activation_start: no core for %s" % gu.get_name())
 		return false
-	var grant := ActionReservation.ask(self, gu)
+	var mine := ActionReservation.stamp
+	var grant := await ActionReservation.ask(self, gu)
 	if grant == 0:
 		return true   # handled: nothing is thrown, spent or marked
-	var begun: bool = await _granted_start(gu, core)
+	var begun: bool = await _granted_start(gu, core, mine)
 	ActionReservation.give_back(self, grant)
 	return begun
 
 
 ## The start itself, once the host has granted it.
-func _granted_start(gu: GameUnit, core: Object) -> bool:
+func _granted_start(gu: GameUnit, core: Object, mine: int) -> bool:
+	if not ActionReservation.stands(self, gu, mine): return true   # void: the host's word came too late
 	await HandWounds.close(self)
+	if not ActionReservation.stands(self, gu, mine): return true
 	var verdict: Dictionary = core.check_begin(CoreActivation.open_unit_name(self, gu))
 	if not bool(verdict.get("ok", false)):
 		_log_rule_event(BattleLog.Category.MOVEMENT, str(verdict.get("reason", "")))
@@ -4387,9 +4406,9 @@ func _granted_start(gu: GameUnit, core: Object) -> bool:
 	var again: bool = host != null and host.unit_properties.get("activation_started_round") == opr_army_manager.current_round
 	var start := {}
 	var start_acted: bool = await begin_activation(gu, start)
-	if start.has("cut") or opr_army_manager.get_game_unit_by_id(gu.unit_id) != gu: return true
+	if start.has("cut") or not ActionReservation.stands(self, gu, mine): return true
 	if await CoreActivation.followed_up(TeleportLanding.offer.bind(self, gu, [], start)): start_acted = true
-	if start.has("cut"): return true   # The unit can start again without paying for an interrupted start.
+	if start.has("cut") or not ActionReservation.stands(self, gu, mine): return true   # The unit can start again without paying for an interrupted start.
 	if not CoreActivation.open_session(self, gu, rean_before, again):
 		push_error("core_activation_start: no session for %s (the capture failed)" % gu.get_name())
 		return true   # handled: `false` would mark the unit as activated, here and on the other tables
@@ -16689,7 +16708,6 @@ func _on_relay_connection_lost() -> void:
 	network_manager.drop_held_frames()
 	_retry_after_clear = false
 	network_manager.table_number.host_lost()   # at a guest nobody builds
-	ActionReservation.reset()
 	_host_goes_away()
 	_army_panel.connection_lost()
 	network_manager.broadcast_peer_busy(_army_panel.building_army())
@@ -17789,6 +17807,8 @@ func _on_network_command(type: String, payload: Variant, _from_peer: int) -> voi
 		CoreActivation.on_start_told(self, payload, network_manager.slot_for_peer(_from_peer))
 	elif type == "activation_ask" and payload is Dictionary:
 		ActionReservation.on_asked(self, payload, _from_peer)
+	elif type == "activation_answer" and _from_peer == 1 and payload is Dictionary:
+		ActionReservation.on_answer(self, payload)
 	elif type == "attack_record" and payload is Dictionary:
 		CoreActivation.AttackRecord.keep(self, payload, network_manager.slot_for_peer(_from_peer))
 	elif type == "attack_finished" and _from_peer == 1 and payload == CoreActivation.AttackRecord.at_host:

@@ -374,3 +374,18 @@ use super::*;
         assert_eq!(probe(&hero_house, false), Some(p0), "without hero_attach the hero does not move: the landing stays");
         assert_ne!(probe(&hero_house, true), Some(p0), "with hero_attach the probe skips a landing where only the hero hits a house");
     }
+
+    #[test]
+    fn speed_debuff_move_direct_teleport_keeps_the_mark() {
+        let (mut st, statics) = tp_line(247);
+        st.command_epoch = 247;
+        st.mark_speed_debuff(0, crate::mods::SpeedDebuff(0, 1));
+        let mut action = buff_action(None);
+        (action.kind, action.dest, action.teleport) = (ADVANCE, None, Some([2. * IN2M, 0.]));
+        let mut tray = Tray::supplied(vec![]);
+        let (after, _) = resolve_stochastic_tray_on_board(&statics, &st, &action, &crate::terrain::Terrain::default(),
+            Seams { rules_epoch: 247, ..Default::default() }, &mut crate::rng::GodotRng::new(0), &mut tray).unwrap();
+        assert!(after.teleport_used[0]);
+        assert_eq!(after.speed_debuff[0], st.speed_debuff[0]);
+        assert!(!tray.all_lines().iter().any(|line| line.rule == "speed_debuff"));
+    }

@@ -96,6 +96,18 @@ impl State {
         }
     }
 
+    pub(crate) fn movement_change(&self, u: usize, model: usize, epoch: u32) -> crate::model_allowance::Change {
+        if self.has_movement_change(u, epoch) && self.speed_debuff[u].iter().any(|pick| pick.0 == model) {
+            crate::model_allowance::Change { advance: SPEED_DEBUFF_ADVANCE_IN, rush: SPEED_DEBUFF_RUSH_IN }
+        } else {
+            Default::default()
+        }
+    }
+
+    pub(crate) fn has_movement_change(&self, u: usize, epoch: u32) -> bool {
+        rule_on(epoch, crate::acts::PENDING_EPOCH_SPEED_DEBUFF_MODEL) && self.speed_debuff.get(u).is_some_and(|row| !row.is_empty())
+    }
+
     pub(crate) fn mark_speed_debuff(&mut self, u: usize, pick: SpeedDebuff) {
         if !rule_on(self.command_epoch, crate::acts::PENDING_EPOCH_SPEED_DEBUFF_MODEL)
             || pick.0 >= self.wounds[u].len() || self.wounds[u][pick.0] <= 0
