@@ -260,7 +260,7 @@ class MoveAction extends UndoableAction:
 ## take-back would read as a glitch). NOT redoable — a redone take-back would re-place
 ## the models without their proof, so it never enters the redo stack.
 class MoveTakebackAction extends UndoableAction:
-	const MOVE_MARKS := ["moved_round", "act_moved_round"]
+	const MOVE_MARKS := ["moved_round", "act_moved_round", "speed_debuff"]
 	var unit_key: String = ""
 	var _models: Array[Node3D] = []
 	var _from_pos: Array[Vector3] = []
@@ -311,6 +311,8 @@ class MoveTakebackAction extends UndoableAction:
 		for unit in _previous_marks:
 			var previous := _previous_marks[unit]
 			for key in MOVE_MARKS:
+				if key == "speed_debuff" and not previous.has(key) and not unit.unit_properties.has(key):
+					continue
 				if previous.has(key):
 					unit.unit_properties[key] = previous[key]
 				else:
