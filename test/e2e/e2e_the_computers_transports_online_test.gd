@@ -67,6 +67,7 @@ func _armies(sys: String, joined: bool, gap: float) -> Array:
 		var side := {"squad": squad, "truck": t.unit(sys, 2, "Truck", 1, 6, -22.0, 0.0, {}, ["Transport(11)"]),
 			"foe": t.unit(sys, 1, "Foe", 3, 3, -20.0 + gap, 0.0)}
 		if sys == "aofr":
+			squad.unit_properties.merge({"regiment_mode": true, "base_size_round": 25, "base_width_mm": 25, "base_depth_mm": 25}, true)
 			t.main.opr_army_manager.form_regiment(squad).tray.set_meta("network_id", 900)
 		var number := 1000   # as spawned ones: a message finds them by their number, the same one at both tables
 		for u: GameUnit in [squad] + squad.get_attached_heroes() + [side["truck"], side["foe"]]:
@@ -126,6 +127,8 @@ func test_who_gets_out_stands_there_at_both_tables(sys: String, joined: bool, ga
 		var side: Dictionary = sides[i]
 		side["truck"].activate(1)
 		assert_bool([_t, _other][i].main.opr_army_manager.set_unit_embarked(side["squad"], side["truck"], true)).is_true()
+	if sys == "aofr":   # turned away there: only the place the first table tells puts it right
+		_other.main.opr_army_manager.regiments[sides[1]["squad"].unit_id].tray.rotation.y += 0.5
 	await _gets_out(sides, [])
 
 
