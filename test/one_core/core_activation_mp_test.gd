@@ -112,7 +112,7 @@ func _start_and_end(u: GameUnit) -> void:
 
 ## ---- Step 29 fix: an agreed online room has no solo controller before its first Activate ----
 
-## The room as the agreement leaves it (`_apply_rules_automatic_agreed`: Automatic, no AI seat) - and nobody builds the
+## The room as the agreement leaves it (`_apply_rules_state`: Automatic, no AI seat) - and nobody builds the
 ## solo controller (the other cases' `_room` does, as an attack or a round end would). The first Activate must still
 ## open a live session, and the unit's drag must lift.
 func test_the_first_activate_in_an_agreed_room_opens_a_session_and_the_drag_lifts() -> void:
@@ -120,7 +120,7 @@ func test_the_first_activate_in_an_agreed_room_opens_a_session_and_the_drag_lift
 	_net.army_manager = _main.opr_army_manager
 	_main.network_manager = _net
 	_main.radial_menu_controller.network_manager = _net
-	_main._apply_rules_automatic_agreed()
+	_main._apply_rules_state(RulesAutomation.Level.AUTOMATIC, [1], "")
 	_main._apply_turn_token(1)
 	var u := _plain(1, "Rifles", 0.0)
 	_plain(2, "Guards", 18.0)

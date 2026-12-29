@@ -651,7 +651,7 @@ func test_a_withdrawn_second_wind_question_leaves_no_card_after_a_rebuild(timeou
 	var question := {"slot": 2, "round": 1, "units": [asked.unit.unit_id]}
 	for withdrawn: bool in [false, true]:
 		ArmyImportFlow.join(_main, asked.state)
-		_frame("restore_rules_automation", {})   # the rebuild clamps the level the question needs
+		_frame("rules_state", {"level": RulesAutomation.Level.AUTOMATIC, "wants": [1, 2], "line": ""})   # the rebuild applies the room level the question needs
 		_frame("second_wind_request", question)
 		if withdrawn:
 			_frame("second_wind_close", {})

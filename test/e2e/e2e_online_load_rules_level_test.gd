@@ -1,7 +1,7 @@
 extends GdUnitTestSuite
-## The host loads a game in an online room. Afterwards both tables play by the same rules level: Automatic when both players had agreed
-## to it before and the file is an Automatic game. Otherwise Manual, and the host is asked the usual start question again.
-## Real: the main scene of each seat, one after the other; the guest's table gets the frames the host's table sent.
+## The host loads a game in an online room. Afterwards both tables play the room's level: Automatic when every person had agreed
+## to it before, else Manual; the loaded file's own level does not overrule the room. A load that leaves the room Manual asks the
+## host's start question again. Real: the main scene of each seat, one after the other; the guest's table gets the host's frames.
 
 const RoundHarness := preload("res://test/support/round_harness.gd")
 const SAVE := "user://online_rules_level.nml"
@@ -30,7 +30,12 @@ func _seat(host: bool, level: int) -> void:
 	_t.net.is_host = host
 	_t.net.my_slot = 1 if host else 2
 	_t.net.human_slots = [2 if host else 1]
-	_t.main.opr_army_manager.rules_automation = level
+	if host:
+		_t.net.validated_peers[2] = true
+	var wants: Array = [1, 2] if level == AUTOMATIC else []
+	if host:
+		_t.seed_room(wants, level)
+	_t.main._apply_rules_state(level, wants, "")
 
 
 func _level() -> int:
@@ -73,6 +78,14 @@ func _receive(frames: Array, from_peer: int) -> void:
 		_t.net.command_received.emit(f.t, f.p, from_peer)
 
 
+## The guest holds `rules_state` while its table is rebuilt, so the room state lands after the rebuild.
+func _receive_built(frames: Array, from_peer: int) -> void:
+	_receive(frames.filter(func(f: Dictionary) -> bool: return f.t != "rules_state"), from_peer)
+	assert_bool(await _rebuilt()).is_true()
+	_receive(frames.filter(func(f: Dictionary) -> bool: return f.t == "rules_state"), from_peer)
+	await _t.runner.simulate_frames(2)
+
+
 func _rebuilt() -> bool:
 	var end := Time.get_ticks_msec() + 12000
 	while Time.get_ticks_msec() < end:
@@ -90,6 +103,7 @@ func _turn_frames() -> Array:
 
 func _guest_returns() -> void:
 	_t.seat_guest(20.0)
+	_t.net.validated_peers[2] = true
 	_t.net._rejoined_peers[2] = true
 	if not _t.net.peer_version_validated.is_connected(Callable(_t.main, "_on_peer_version_validated")):
 		_t.net.peer_version_validated.connect(Callable(_t.main, "_on_peer_version_validated"))
@@ -97,27 +111,21 @@ func _guest_returns() -> void:
 	await _t.runner.simulate_frames(4)
 
 
-func _proposals() -> Array:
-	return _frames().filter(func(f: Dictionary) -> bool: return f.t == "propose_rules_automation")
+func _wishes() -> Array:
+	return _frames().filter(func(f: Dictionary) -> bool: return f.t == "rules_state")
 
 
-## `guest`: "here", "away" (comes back after the load) or "asked" (has an open question of the old table).
-## Whatever the level was: at the end both tables are Automatic, and each side activates a unit in turn.
+## `guest`: "here" or "away" (comes back after the load). Whatever the file says: both tables play the room's level, and at the end
+## both play Automatic and each side activates a unit in turn.
 @warning_ignore("unused_parameter")
 func test_both_tables_play_by_the_same_level(agreed: bool, file_level: int, guest: String, test_parameters := [
-		[true, AUTOMATIC, "here"], [true, AUTOMATIC, "asked"], [true, AUTOMATIC, "away"], [false, AUTOMATIC, "here"], [false, AUTOMATIC, "away"],
+		[true, AUTOMATIC, "here"], [true, AUTOMATIC, "away"], [false, AUTOMATIC, "here"], [false, AUTOMATIC, "away"],
 		[true, MANUAL, "here"], [true, MANUAL, "away"], [false, MANUAL, "here"]]) -> void:
 	var before := AUTOMATIC if agreed else MANUAL
-	var after := AUTOMATIC if agreed and file_level == AUTOMATIC else MANUAL
+	var after := AUTOMATIC if agreed else MANUAL
 	await _seat(true, before)
 	_file(file_level)
-	if guest == "asked":
-		(func() -> void: await CoreActivation.run_dangerous(_t.main, _unit("Theirs"), 4)).call()
-		for i in 120:
-			if _t.net.wire.any(func(f: Dictionary) -> bool: return f.t == "request_roll"):
-				break
-			await get_tree().process_frame
-	elif guest == "away":
+	if guest == "away":
 		_t.guest_leaves()
 	await SoloHarness.load_file(_t.main, SAVE)
 	await _t.runner.simulate_frames(4)
@@ -130,7 +138,8 @@ func test_both_tables_play_by_the_same_level(agreed: bool, file_level: int, gues
 	if after == MANUAL:
 		(_cards(QUESTION)[0] as PromptCard).ok_button.pressed.emit()
 		await _t.runner.simulate_frames(2)
-		_receive([{"t": "confirm_rules_automation", "p": {"id": _proposals().back().p.get("id", 0)}}], 2)
+		_receive([{"t": "rules_wish", "p": {"on": true}}], 2)
+		await _t.runner.simulate_frames(2)
 	assert_int(_level()).is_equal(AUTOMATIC)
 	var mine := _unit("Mine")
 	assert_bool(await _t.start(mine)).is_true()
@@ -139,13 +148,9 @@ func test_both_tables_play_by_the_same_level(agreed: bool, file_level: int, gues
 	var frames := _frames()
 
 	await _seat(false, before)
-	_receive(frames, 1)
-	if after == MANUAL:   # the guest agrees at once, while its table is still being built
-		await get_tree().process_frame
-		assert_int(_cards(PROPOSAL).size()).is_equal(1)
-		(_cards(PROPOSAL)[0] as PromptCard).ok_button.pressed.emit()
-	assert_bool(await _rebuilt()).override_failure_message("the guest's table is never built").is_true()
+	await _receive_built(frames, 1)
 	assert_int(_level()).override_failure_message("the guest's level: %s" % [_t.lines]).is_equal(AUTOMATIC)
+	assert_array(_cards(PROPOSAL)).override_failure_message("an agreed room leaves no card").is_empty()
 	var theirs := _unit("Theirs")
 	assert_bool(await _t.start(theirs)).override_failure_message("the guest acts before its turn").is_false()
 	_t.net.turn_state_received.emit(2)
@@ -173,6 +178,8 @@ func test_an_open_start_question_goes_when_nobody_can_agree(why: String, test_pa
 		computer = [3]
 	_file(AUTOMATIC, computer)
 	if why.ends_with("during the load"):
+		_t.net.validated_peers[3] = true
+		_t.net.connected_peers.append(3)
 		_t.net.peer_version_validated.connect(Callable(_t.main, "_on_peer_version_validated"))
 		_t.main.save_manager.table_replacing.connect(func() -> void: _t.net.peer_version_validated.emit(3))
 	else:
@@ -183,26 +190,34 @@ func test_an_open_start_question_goes_when_nobody_can_agree(why: String, test_pa
 	await SoloHarness.load_file(_t.main, SAVE)
 	await _t.runner.simulate_frames(4)
 	assert_array(_cards(QUESTION)).override_failure_message("the old question stands").is_empty()
-	assert_array(_proposals()).is_empty()
+	assert_array(_cards(PROPOSAL)).override_failure_message("no automatic-rules card yet").is_empty()
 	if why == "the guest left":
 		await _guest_returns()
 		assert_int(_cards(QUESTION).size()).override_failure_message("asked at the return").is_equal(1)
 
 
-## Yes to a question nobody can answer any more proposes nothing. A guest who left is asked for again at the return.
-func test_a_late_yes_proposes_nothing(why: String, test_parameters := [["the guest left"], ["a computer seat"]]) -> void:
+## A guest who left is not asked through the start card on return when the host's standing yes is already waiting: the guest gets the
+## ordinary automatic-rules card. A computer seat closes the start card and records no wish.
+func test_a_late_yes_keeps_the_wish(why: String, test_parameters := [["the guest left"], ["a computer seat"]]) -> void:
 	await _seat(true, MANUAL)
 	SoloHarness.ask_rules_start_question(_t.main)
 	if why == "the guest left":
 		_t.guest_leaves()
-	else:
-		SoloHarness.start(_t.main, [3])
-	(_cards(QUESTION)[0] as PromptCard).ok_button.pressed.emit()
-	await _t.runner.simulate_frames(2)
-	assert_array(_proposals()).is_empty()
-	if why == "the guest left":
+		_t.net.seats_away[2] = Time.get_ticks_msec()
+		(_cards(QUESTION)[0] as PromptCard).ok_button.pressed.emit()
+		await _t.runner.simulate_frames(2)
+		assert_int(_level()).is_equal(MANUAL)
+		assert_array(_cards(PROPOSAL)).is_empty()
 		await _guest_returns()
-		assert_int(_cards(QUESTION).size()).is_equal(1)
+		assert_array(_cards(QUESTION)).is_empty()
+		var state: Dictionary = _wishes().back().p
+		assert_array(state.wants).is_equal([1])
+		assert_int(_level()).is_equal(MANUAL)
+	else:
+		_t.main._on_solo_ai_toggled(true, 3)
+		await _t.runner.simulate_frames(2)
+		assert_array(_cards(QUESTION)).is_empty()
+		assert_array(_wishes().filter(func(f: Dictionary) -> bool: return not f.p.wants.is_empty())).is_empty()
 
 
 ## The file of a solo game, loaded while a friend holds the computer's seat: the friend plays it, on both tables.
@@ -217,18 +232,15 @@ func test_a_seat_a_player_holds_is_no_computer_seat(agreed: bool, test_parameter
 	if not agreed:
 		(_cards(QUESTION)[0] as PromptCard).ok_button.pressed.emit()
 		await _t.runner.simulate_frames(2)
-		_receive([{"t": "confirm_rules_automation", "p": {"id": _proposals().back().p.get("id", 0)}}], 2)
+		_receive([{"t": "rules_wish", "p": {"on": true}}], 2)
+		await _t.runner.simulate_frames(2)
 	var mine := _unit("Mine")
 	assert_bool(await _t.start(mine)).override_failure_message("%s" % [_t.lines]).is_true()
 	await _t.end(mine)
 	assert_array(_turn_frames()).override_failure_message("the friend's turn: %s" % [_t.lines]).contains([2])
 	var frames := _frames()
 	await _seat(false, AUTOMATIC if agreed else MANUAL)
-	_receive(frames, 1)
-	if not agreed:
-		await get_tree().process_frame
-		(_cards(PROPOSAL)[0] as PromptCard).ok_button.pressed.emit()
-	assert_bool(await _rebuilt()).is_true()
+	await _receive_built(frames, 1)
 	assert_dict(_t.main.solo_ai_slots).is_empty()
 	assert_int(_level()).override_failure_message("a Manual table lets anybody start").is_equal(AUTOMATIC)
 	_t.net.turn_state_received.emit(2)
@@ -243,15 +255,17 @@ func test_a_change_during_the_load_counts(how: String, test_parameters := [["a n
 	_t.net.peer_version_validated.connect(Callable(_t.main, "_on_peer_version_validated"))
 	_t.main.save_manager.table_replacing.connect(func() -> void:
 		if how == "a new player joins":
+			_t.net.validated_peers[3] = true
+			_t.net.connected_peers.append(3)
 			_t.net.peer_version_validated.emit(3)
 		else:
-			_receive([{"t": "sync_rules_automation", "p": {"level": MANUAL}}], 2))
+			_receive([{"t": "rules_wish", "p": {"on": false}}], 2))
 	var before := _t.net.wire.size()
 	await SoloHarness.load_file(_t.main, SAVE)
 	await _t.runner.simulate_frames(4)
 	assert_int(_level()).override_failure_message("%s" % [_t.lines]).is_equal(MANUAL)
 	assert_array(_frames(before).filter(func(f: Dictionary) -> bool: return f.t == "restore_rules_automation")).is_empty()
-	assert_int(_cards(QUESTION).size()).is_equal(1)
+	assert_int(_cards(QUESTION).size()).override_failure_message("somebody already wants Automatic" if how == "a new player joins" else "the room is Manual").is_equal(0 if how == "a new player joins" else 1)
 
 
 ## The players take the level back while the guest's table is still being built: it stays Manual.
@@ -260,10 +274,11 @@ func test_manual_during_the_rebuild_stays_manual() -> void:
 	_file(AUTOMATIC)
 	await SoloHarness.load_file(_t.main, SAVE)
 	await _t.runner.simulate_frames(4)
+	_receive([{"t": "rules_wish", "p": {"on": false}}], 2)
+	await _t.runner.simulate_frames(2)
 	var frames := _frames()
 	await _seat(false, AUTOMATIC)
-	_receive(frames + [{"t": "sync_rules_automation", "p": {"level": MANUAL}}], 1)
-	assert_bool(await _rebuilt()).is_true()
+	await _receive_built(frames, 1)
 	assert_int(_level()).is_equal(MANUAL)
 
 

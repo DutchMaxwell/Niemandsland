@@ -104,7 +104,7 @@ func _state(replaced := false) -> Dictionary:
 func _rejoin(state := _state()) -> void:
 	_t.net.wire.clear()
 	_asked = 0
-	_t.net.command_received.emit.call_deferred("restore_rules_automation", {}, 1)
+	_t.net.command_received.emit.call_deferred("rules_state", {"level": RulesAutomation.Level.AUTOMATIC, "wants": [1, 2], "line": ""}, 1)
 	await ArmyImportFlow.join(_t.main, state)
 	await _t.runner.simulate_frames(10)
 	assert_int(_t.main.opr_army_manager.rules_automation).override_failure_message("the room is not Automatic").is_equal(RulesAutomation.Level.AUTOMATIC)

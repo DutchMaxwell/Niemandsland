@@ -16,7 +16,7 @@ const RECEIVE_DOORS := [["remote_activation_updated", "_on_remote_activation_upd
 	["turn_state_received", "_on_turn_state_received"], ["command_received", "_on_network_command"],
 	["remote_wounds_updated", "_on_remote_wounds_updated"], ["remote_round_advanced", "_on_remote_round_advanced"],
 	["player_disconnected", "_on_player_left"], ["remote_spell_mods_updated", "_on_remote_spell_mods_updated"],
-	["left_as_guest", "_on_left_as_guest"]]
+	["left_as_guest", "_on_left_as_guest"], ["seat_settled", "_on_room_seat_settled"]]
 
 ## Every epoch a feature test pinned through `need_epoch` (the shipped-epoch gate reads it).
 static var pins: Array[int] = []
@@ -129,6 +129,9 @@ static func boot(suite: Node, seat: String, build_controller := true) -> Skirmis
 			# until the next suite overflows the stack.
 			t.net = suite.auto_free(WireNet.new())
 			t.net.is_host = true   # this table is the host, slot 1: it owns the turn token
+			t.net.token_to_slot = {"tok-1": 1}
+			t.net.slot_to_peer = {1: 1}
+			t.net.peer_to_slot = {1: 1}
 			t.net.army_manager = t.main.opr_army_manager
 			t.main.network_manager = t.net
 			t.main.radial_menu_controller.network_manager = t.net
@@ -520,11 +523,22 @@ func toast_shows(needle: String) -> bool:
 ## O seat: a human guest (peer 2) holds slot 2 - its units' owner choices go over the wire; `timeout_s` bounds the wait.
 func seat_guest(timeout_s: float) -> void:
 	net.human_slots = [2]
+	net.token_to_slot = {"tok-1": 1, "tok-2": 2}
 	net.peer_to_slot = {1: 1, 2: 2}
 	net.slot_to_peer = {1: 1, 2: 2}
 	net.connected_peers.assign([2])
 	net.table_number.open_room()
 	main._owner_requests_instance().timeout_s = timeout_s
+
+
+## This host's room holds the wishes of `seats` (their tokens), and the level is `level`.
+func seed_room(seats: Array, level := RulesAutomation.Level.AUTOMATIC) -> void:
+	main._rules_room.yes.clear()
+	for seat: int in seats:
+		var token := net.token_for_slot(seat)
+		if not token.is_empty():
+			main._rules_room.yes[token] = true
+	main.opr_army_manager.rules_automation = level
 
 
 ## The guest's link closes: the manager's own handler frees the seat and tells the table.

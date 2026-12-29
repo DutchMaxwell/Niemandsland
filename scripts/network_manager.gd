@@ -198,6 +198,7 @@ const HELD_WHILE_REBUILDING: Array[String] = [
 	"second_wind_spent", "activation_check", "activation_mismatch", "correct_unit_activated", "correct_joins", "sync_ai_slots",
 	"redeploy_step", "ambush_placing", "aura_ready", "aura_picks", "attack_finished",
 	"ask_new_board", "settle_new_board",
+	"rules_state",
 	"_rpc_report_ready", "request_game_state"]   # only a host gets these: they wait until the army that is on its way stands
 const READY_VOTE := "_rpc_report_ready"
 const HOSTS_CLEAR := "clear_objects_networked"
@@ -209,7 +210,7 @@ const WITHOUT_A_TABLE: PackedStringArray = [
 	"_rpc_assign_slot", "_rpc_remap_peer", "sync_slot_table", "sync_player_roster", "sync_player_name",
 	"sync_peer_busy", "sync_peer_busy_proxy", "sync_cursor_position", "sync_camera_direction", "sync_camera_position",
 	"sync_chat_message", "session_ended", "cmd_ping", "cmd_pong",
-	"sync_game_state", "request_game_state", "table_stands", "clear_objects_networked"]
+	"sync_game_state", "request_game_state", "table_stands", "clear_objects_networked", "rules_wish", "rules_state"]
 var table_rebuilding := Callable()   # set by main: true while a restore of this table is in flight
 var seat_held_by_ai := Callable()   # set by main: true when a seat (co-op P3) is reserved for NACHTMAHR
 var seat_is_watcher := Callable()   # set by main: true when a seat watches (co-op seats > 3)
@@ -429,6 +430,14 @@ func get_my_player_slot() -> int:
 ## peer id when unmapped, e.g. single-player or a pre-handshake peer).
 func slot_for_peer(peer_id: int) -> int:
 	return int(peer_to_slot.get(peer_id, peer_id))
+
+
+## Host: the stable token reserved for `slot`, or "" when the seat has no token (anonymous).
+func token_for_slot(slot: int) -> String:
+	for token: Variant in token_to_slot:
+		if int(token_to_slot[token]) == slot:
+			return str(token)
+	return ""
 
 
 ## Host: claim our seat (idempotent — also called on a rehost to restore our binding).
@@ -725,7 +734,7 @@ const ANY_PEER_HANDLERS: PackedStringArray = [
 ]
 ## Main-owned command types (forwarded via command_received) that only the host may send:
 ## main._rpc_sync_game_state is @rpc("authority") and rebuilds the receiver's whole table.
-const HOST_ONLY_COMMAND_TYPES: PackedStringArray = ["sync_game_state", "roll_off_result", "roll_off_die"]
+const HOST_ONLY_COMMAND_TYPES: PackedStringArray = ["sync_game_state", "roll_off_result", "roll_off_die", "rules_state"]
 
 
 ## Validate one "rpc" frame: the handler must be allow-listed, and host-only handlers must come
@@ -2321,6 +2330,8 @@ signal remote_game_phase_changed(phase: int)
 signal ready_taken_back(no_army: bool)   # true: the army they play with never reached the host
 ## This table followed a host and does not any more, whoever ended it.
 signal left_as_guest
+## The host stopped waiting for `slot`: its time away is over and nobody is there.
+signal seat_settled(slot: int)
 ## Set by main, asked at the host: the seats with a unit that must be on the table and is not.
 var undeployed_seats := Callable()
 ## Set by main: this table's own link is broken and comes back.
@@ -2386,6 +2397,7 @@ func _wait_for_seat(slot: int) -> void:
 ## The start does not wait for `slot` any longer: the votes, armies and trays of the players who are there count.
 func seat_is_settled(slot: int) -> void:
 	if seats_away.erase(slot):
+		seat_settled.emit(slot)
 		ready_state_changed.emit(all_players_ready(), ready_count(), seated_slots().size())
 		if all_players_ready():
 			start_game_networked()

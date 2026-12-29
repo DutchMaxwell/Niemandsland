@@ -31,6 +31,7 @@ func _room() -> void:
 	_t.net.validated_peers[GUEST_PEER] = true
 	_t.net.peer_to_slot = {1: 1, GUEST_PEER: 2}
 	_t.net.slot_to_peer = {1: 1, 2: GUEST_PEER}
+	_t.net.token_to_slot = {"tok-1": 1, "tok-2": 2}
 	_t.net.human_slots = [2]
 	Import.wire_ready(_t.main, _t.net)
 
@@ -287,12 +288,9 @@ func test_switching_automation_off_and_on_during_play_keeps_a_placed_held_squad_
 	var since := _t.net.wire.size()
 	assert_bool(_t.main.set_rules_automation(RulesAutomation.Level.MANUAL, "P1")).is_true()
 	assert_bool(_t.main.set_rules_automation(RulesAutomation.Level.AUTOMATIC, "P1")).is_true()
-	var proposal_id := 0
-	for frame: Dictionary in _t.net.wire:
-		if str(frame.get("t", "")) == "propose_rules_automation":
-			proposal_id = int((frame.get("p", {}) as Dictionary).get("id", 0))
-	assert_int(proposal_id).override_failure_message("the Automatic switch sent no proposal to the guest").is_greater(0)
-	_t.net.command_received.emit("confirm_rules_automation", {"id": proposal_id}, GUEST_PEER)
+	var states := _t.net.wire.filter(func(f: Dictionary) -> bool: return str(f.get("t", "")) == "rules_state")
+	assert_int(states.size()).override_failure_message("the Automatic switch sent no room state to the guest").is_greater(0)
+	_t.net.command_received.emit("rules_wish", {"on": true}, GUEST_PEER)
 	await _t.runner.simulate_frames(2)
 	assert_int(int(_t.main.opr_army_manager.rules_automation)).is_equal(RulesAutomation.Level.AUTOMATIC)
 	assert_bool(SoloController.unit_in_reserve(held)) \

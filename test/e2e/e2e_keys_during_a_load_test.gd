@@ -113,7 +113,7 @@ func test_nor_does_a_guest_who_joins(timeout := 120000) -> void:
 		if str(f["t"]) == "sync_game_state":
 			state = bytes_to_var(var_to_bytes(f["p"]["state"]))
 	assert_dict(state).override_failure_message("fixture: the host sent no table").is_not_empty()
-	_t.net.command_received.emit.call_deferred("restore_rules_automation", {}, 1)
+	_t.net.command_received.emit.call_deferred("rules_state", {"level": RulesAutomation.Level.AUTOMATIC, "wants": [1, 2], "line": ""}, 1)
 	await _nobody_gets_a_name(ArmyImportFlow.join.bind(state))
 
 

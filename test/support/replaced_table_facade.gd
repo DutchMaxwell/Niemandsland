@@ -40,14 +40,14 @@ static func board_command(main: Node, type: String, payload: Dictionary, from_pe
 	main._on_network_command(type, payload, from_peer)
 
 
-## This table proposed Automatic and waits for the other one.
+## This table shows the room's "Turn on automatic rules?" card.
 static func rules_proposal_pending(main: Node) -> bool:
-	return main._rules_proposal_pending
+	return main._room_rules_card != null and is_instance_valid(main._room_rules_card)
 
 
-## The 30 seconds of this table's proposal are over.
-static func rules_proposal_runs_out(main: Node) -> void:
-	main._on_rules_agreement_timeout()
+## A room card open on this table while it clears.
+static func room_rules_card(main: Node) -> PromptCard:
+	return main._room_rules_card if main._room_rules_card != null and is_instance_valid(main._room_rules_card) else null
 
 
 ## The link is lost for good, the table stays: the failed rejoin, or leaving the online session.
@@ -86,9 +86,20 @@ static func computer_busy(main: Node) -> bool:
 	return main._solo_ai_busy
 
 
-## The other table asks to turn Rules automation on.
+## The other table wants Rules automation on, so this table shows the room card.
 static func receive_rules_proposal(main: Node, from_peer: int) -> void:
-	main._on_rules_proposal(from_peer)
+	var net: Node = main.network_manager
+	if net.is_host:
+		if net.token_to_slot.is_empty():
+			net.token_to_slot = {"tok-1": 1, "tok-2": 2}
+		var seat := int(net.slot_for_peer(from_peer))
+		var token: String = net.token_for_slot(seat)
+		if not token.is_empty():
+			main._rules_room.yes[token] = true
+		main._settle_rules_room()
+	else:
+		main._on_network_command("rules_state", {"level": RulesAutomation.Level.MANUAL,
+			"wants": [from_peer], "line": ""}, 1)
 
 
 ## The round-start recovery rolls of every Shaken unit that has such a rule.
