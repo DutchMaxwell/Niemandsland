@@ -330,7 +330,6 @@ func _connection_status_name(status: int) -> String:
 func disconnect_game() -> void:
 	print("[Network] disconnect_game() called (rpc_errors=%d)" % _rpc_error_count)
 	drop_held_frames()
-	_notify_link_lost()
 	var was_guest: bool = not is_host and table_number.known()
 	if peer:
 		peer.close()
@@ -362,6 +361,7 @@ func disconnect_game() -> void:
 	print("[Network] === DISCONNECTED ===")
 	if was_guest:
 		left_as_guest.emit()
+	_notify_link_lost()
 
 
 ## Validate that the peer is still connected before sending an RPC.
@@ -567,6 +567,7 @@ func _on_connection_failed() -> void:
 func _on_server_disconnected() -> void:
 	cancel_army_replacement()
 	push_warning("[Network] === SERVER DISCONNECTED === (rpc_errors=%d, was_host=%s)" % [_rpc_error_count, is_host])
+	var was_guest: bool = not is_host and table_number.known()
 	peer = null
 	multiplayer.multiplayer_peer = null
 	is_host = false
@@ -574,6 +575,9 @@ func _on_server_disconnected() -> void:
 	_peer_connections.clear()
 	_clear_all_busy_peers()
 	_last_connection_status = -1
+	table_number.leave_room()
+	if was_guest:
+		left_as_guest.emit()
 	_notify_link_lost()
 	server_disconnected.emit()
 
@@ -817,6 +821,14 @@ func clear_waiting() -> bool:
 ## Commands of the kind `what` that wait here for the table are not handed out any more.
 func drop_held_commands(what: String) -> void:
 	_held_frames = _held_frames.filter(func(f: Array) -> bool: return _name_of(f[1]) != what)
+
+
+## The host is away. What it sent before and still waits here is not handed out: its next full table holds it, and what it has
+## to ask it asks again after that. Its word on the aura picks alone stays: it is in no table, and it is given once.
+func drop_held_of_host() -> void:
+	for f: Array in _held_frames.filter(func(f: Array) -> bool: return f[0] == HOST_PEER_ID and _name_of(f[1]) == "_rpc_ready_taken_back"):
+		_deliver(f[0], f[1])   # at once: a Ready that is refused must not be told again on the way back
+	_held_frames = _held_frames.filter(func(f: Array) -> bool: return f[0] != HOST_PEER_ID or _name_of(f[1]).begins_with("aura_"))
 
 
 ## True for a message that does not run now: one for a table that is gone does nothing, one for a table that is still on its
