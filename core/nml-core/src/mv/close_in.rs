@@ -223,7 +223,7 @@ struct Spot<'a> {
 #[allow(clippy::too_many_arguments)]
 pub fn table_charge_close_in(state: &State, t: &Terrain, charger: usize, target: usize, origins: &[[f64; 3]],
     band: impl Into<super::charge_band::ChargeBand>, toll: Toll, rules_epoch: u32) -> Option<(usize, State)> {
-    let band = band.into();
+    let band = crate::model_allowance::table_charge(state, charger, rules_epoch, band.into());
     let budget = band.each(state, charger);
     if origins.len() != budget.len() { return None; }
     let mut out = state.clone();

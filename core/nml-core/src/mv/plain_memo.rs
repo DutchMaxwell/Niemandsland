@@ -33,6 +33,7 @@ pub(crate) struct Args {
     pub si: usize,
     pub dest: [u32; 3],
     pub band_in: u64,
+    pub limits: Vec<u64>,
     pub hero_attach: bool,
     pub fast_planner: bool,
     pub guard: i64,
@@ -98,7 +99,7 @@ pub fn stats() -> (u64, u64) {
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn run(
     rules_epoch: u32, state: &State, t: &Terrain, si: usize, dest: V3, band_in: f64, hero_attach: bool,
-    fast_planner: bool, guard: i64, fresh: impl FnOnce() -> Option<Landing>,
+    fast_planner: bool, guard: i64, limits: &[f64], fresh: impl FnOnce() -> Option<Landing>,
 ) -> Option<Landing> {
     let armed = MEMO.with(|m| m.borrow().armed);
     if !armed || t.uid() == 0 || trace_rules_on()
@@ -107,7 +108,7 @@ pub(crate) fn run(
     }
     let args = Args {
         rules_epoch, terrain_uid: t.uid(), si, dest: dest.map(f32::to_bits), band_in: band_in.to_bits(),
-        hero_attach, fast_planner, guard,
+        limits: limits.iter().map(|x| x.to_bits()).collect(), hero_attach, fast_planner, guard,
     };
     let h = bucket(&args, state);
     let hit = MEMO.with(|m| {

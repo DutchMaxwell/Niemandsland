@@ -60,7 +60,7 @@ pub fn charge_of_members(state: &State, u: usize, rules_epoch: u32, own: Vec<(us
     if let Some(o) = own.iter().find(|o| !living.contains(&o.0)) { return Err(format!("{} does not charge with {}", state.key(o.0), state.key(u))); }
     if let Some(m) = living.iter().find(|m| own.iter().all(|o| o.0 != **m)) { return Err(format!("no distance for {}", state.key(*m))); }
     if own.len() != living.len() { return Err(format!("more than one distance for a member of {}", state.key(u))); }
-    Ok(if own.len() == 1 { own[0].1.into() } else { ChargeBand { far_in: own.iter().map(|o| o.1).fold(0.0, f64::max), own } })
+    Ok(if own.len() == 1 { own[0].1.into() } else { ChargeBand { far_in: own.iter().map(|o| o.1).fold(0.0, f64::max), own, ..Default::default() } })
 }
 
 /// A live model's adjustment to the complete band, before terrain and other caps.
@@ -80,6 +80,28 @@ impl Change {
 
 pub(crate) fn varies(state: &State, u: usize, epoch: u32) -> bool {
     state.has_movement_change(u, epoch) || state.attached[u].iter().any(|&h| state.has_movement_change(h, epoch))
+}
+
+/// Keep the limits from take-off even after the adjustment is spent. A rigid block already has one shared limit.
+pub(crate) fn per_mover(state: &State, u: usize, epoch: u32, band: &mut ChargeBand, limit: impl Fn(usize, Change) -> f64) {
+    if !band.models.is_empty() || !varies(state, u, epoch) || crate::mv::block::closes_as_block(state, u, epoch) { return; }
+    let separate = by_member(state, u, epoch);
+    for m in crate::mv::step::movers_of(state, u) {
+        let owner = if separate { m.unit } else { u };
+        band.models.push((m, limit(owner, state.movement_change(m.unit, m.model, epoch))));
+    }
+}
+
+/// A table band already includes each member's adjustment. Only a slower model in a mixed member needs a shorter limit.
+pub(crate) fn table_charge(state: &State, u: usize, epoch: u32, mut band: ChargeBand) -> ChargeBand {
+    if varies(state, u, epoch) && band.models.is_empty() {
+        let given = band.clone();
+        per_mover(state, u, epoch, &mut band, |owner, change| {
+            let inches = given.of(owner);
+            if change == group_change(state, owner, epoch) { inches } else { change.apply(inches, crate::sim::CHARGE) }
+        });
+    }
+    band
 }
 
 /// A block must take everyone along. For a loose formation the outer ring can be reached by any one base.

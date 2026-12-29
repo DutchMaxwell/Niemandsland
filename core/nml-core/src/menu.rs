@@ -743,6 +743,10 @@ pub fn best_charge(
 fn charge_paths_blocked(state: &State, terrain: &Terrain, statics: &[UnitStatic], ix: &crate::mv::reach::ReachIndex, i: usize, e: usize) -> bool {
     let epoch = statics.get(state.roster.profile[i]).map_or(0, |s| s.rules_epoch);
     let members = crate::model_allowance::members(state, i, epoch);
+    // A group path omits which model has the shorter allowance. Ask the contact planner on the live board.
+    if crate::model_allowance::varies(state, i, state.command_epoch) {
+        return !charge_executes_at(state, terrain, statics, i, e, state.command_epoch);
+    }
     // The disc index cannot pick the closest pair or the contact point of a turned oval.
     if rule_on(state.command_epoch, crate::acts::PENDING_EPOCH_TURNED_OVAL_BASE)
         && members.iter().chain([&e]).any(|&u| matches!(state.base_shape(u), geom::BaseShape::Oval { .. }))
@@ -830,7 +834,7 @@ pub(crate) fn charge_executes_at(
     if !rule_on(epoch, EPOCH_73_V36) || !terrain.is_valid() {
         return true;
     }
-    let band = crate::model_allowance::charge_band(state, i, epoch, |m| crate::gate::own_charge_in(state, statics, Some(terrain), m, e));
+    let band = crate::gate::planned_charge(state, statics, Some(terrain), i, e, epoch);
     crate::mv::step::MoveRules { rules_epoch: epoch }.charge_reaches_contact(state, terrain, i, e, band, true)
 }
 

@@ -1787,6 +1787,7 @@ mod placed_charge_step;
 mod joined_charge_offer;
 mod joined_charge_doors;
 mod speed_debuff_move;
+mod speed_debuff_plan;
 mod joined_passage;
 mod joined_passage_drop;
 mod joined_passage_plan;
