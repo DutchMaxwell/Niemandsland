@@ -115,9 +115,10 @@ pub fn drop_turns(state: &State, u: usize, pose: crate::activation::BlockPose, h
 }
 
 /// The pose of a walk's `trace` whose depth the whole walk is read with: the last one that turns and names its ranks. A
-/// straight walk reads the same at every depth.
+/// straight walk reads the same at every depth. A turn is what `drop_turns` calls one: the start may have been read
+/// from the table again since a row was noted, a wobble away from it.
 pub fn turned_with(state: &State, u: usize, trace: &[crate::activation::BlockPose]) -> Option<crate::activation::BlockPose> {
-    trace.iter().rev().copied().find(|p| p.ranks.is_some() && turns(state, u, p.facing_rad))
+    trace.iter().rev().copied().find(|p| p.ranks.is_some() && drop_turns(state, u, *p, false))
 }
 
 /// `state` with block unit `u` read at the depth its walk was judged with, when the drop's pose names one: a rank lost to

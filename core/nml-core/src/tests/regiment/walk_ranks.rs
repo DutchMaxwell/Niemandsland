@@ -69,7 +69,7 @@ fn walk(hero: Option<f64>, legs: &[(f64, f64)], lost: usize, made: f64, ranks: O
     let pose = BlockPose { anchor, facing_rad: facing, ranks };
     let statics = vec![crate::unit::UnitStatic { name: "Block".into(), ..Default::default() }; 4];
     let seams = crate::plan::table_step_seams(crate::io::Seams { rules_epoch: MOVE, tray_exact: true, hero_attach: true, ..Default::default() });
-    let paid = Input::Paid { start: true, dangerous: true, beats: false, surprise: true, pre_melee: [0, 0], wounds_start: None, bounding_in: 0.0 };
+    let paid = Input::Paid { start: true, dangerous: true, beats: false, surprise: true, pre_melee: [0, 0], wounds_start: None, bounding_in: 0.0.into() };
     let inputs = [Input::Begin, paid, Input::Placed { at, trails: vec![], pose: Some(pose), free: false },
         Input::Intent { kind: ADVANCE, shoot: None, split: None, charge: None, no_step: false, no_defender_step: false, teleport: None }];
     step_activation(&statics, &st, "a", &crate::mv::step::tests::board(vec![]), seams, &inputs, true)
@@ -160,7 +160,7 @@ fn drop_and_charge(st: State, b: crate::regiment::Block, end: crate::regiment::B
     // from this epoch the block also steps back as one after the melee
     let epoch = crate::acts::PENDING_EPOCH_AOFR_RIGID_SEPARATION;
     let seams = crate::plan::table_step_seams(crate::io::Seams { rules_epoch: epoch, tray_exact: true, hero_attach: true, ..Default::default() });
-    let paid = Input::Paid { start: true, dangerous: true, beats: false, surprise: true, pre_melee: [0, 0], wounds_start: None, bounding_in: 0.0 };
+    let paid = Input::Paid { start: true, dangerous: true, beats: false, surprise: true, pre_melee: [0, 0], wounds_start: None, bounding_in: 0.0.into() };
     let target = Some(st.roster.keys[1].clone());
     let mut inputs = vec![Input::Begin, paid, Input::Placed { at, trails: vec![], pose: Some(pose), free: false },
         Input::Intent { kind: crate::sim::CHARGE, shoot: None, charge: target, split: None, no_step: true, no_defender_step: true, teleport: None }];
@@ -254,4 +254,16 @@ fn a_number_is_cut_to_the_full_block() {
 #[test]
 fn a_number_is_never_below_the_ranks_that_stand() {
     assert_eq!(read_with(10, 9, None, 1), 2);
+}
+
+/// A cast reads the block's start from the table again, so a straight row noted before it may be a wobble off the new
+/// start. That is no turn, and the walk is not read at that row's depth.
+#[test]
+fn a_row_a_wobble_off_the_start_names_no_depth() {
+    let mut st = six(None);
+    st.regiment[0].as_mut().expect("a block").facing_rad = 0.001;
+    let row = |facing_rad: f64| BlockPose { anchor: [0.0, 0.0, FRONT_Z], facing_rad, ranks: Some(2) };
+    let read = |facing_rad: f64| crate::regiment::turned_with(&st, 0, &[row(facing_rad)]).and_then(|p| p.ranks);
+    assert_eq!(read(0.0), None, "a corner moves less than 0.01\"");
+    assert_eq!(read(35f64.to_radians()), Some(2), "a turn still names its depth");
 }

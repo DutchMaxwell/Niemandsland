@@ -259,6 +259,25 @@ func test_a_charge_is_named_after_the_spell_took_the_rank(first: float, then: fl
 	assert_str(_said()).not_contains("at most one pivot")
 
 
+## A turned walk, a spell takes the back rank, then the enemy is named by mouse: the walk the charge offers is read with
+## the depth of the turn, and what the drop noted beside its pose does not read as a changed table.
+func test_a_charge_named_by_mouse_after_a_turn_and_a_loss_is_walked() -> void:
+	await _table()
+	_t.need_epoch(205)
+	await _foes_after(35.0, 5.0)
+	await _turned_walk(35.0, ObjectManager.MovementCap.CHARGE, 3.0)
+	_three_ones()
+	await SoloHarness.cast(_t.main, _guards, TEMPEST, [_target])
+	await Boot.settle(get_tree(), 6)
+	assert_int(_guards.get_alive_count()).override_failure_message(_said()).is_equal(3)
+	await _t.aim(_guards, _target, true)
+	await get_tree().create_timer(1.5).timeout
+	await Boot.settle(get_tree(), 6)
+	assert_str(_said()).not_contains("The table has changed")
+	assert_str(_said()).contains("Charge: Guards hits Target in the FRONT")
+	assert_str(_said()).contains("Melee result:")
+
+
 ## A charge with a 45 degree turn that ends flush on a block's front, loses its rear rank on the way and then fights:
 ## eleven Guards stand five wide with one in the third rank.
 func test_a_charge_that_lost_a_rank_on_the_way_still_fights() -> void:

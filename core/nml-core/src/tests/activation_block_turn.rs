@@ -255,7 +255,7 @@ fn a_rolled_step_after_a_lost_rank_is_measured_at_the_walks_depth() {
     let placed = st.positions[0].iter().map(|p| to.to_world(from.to_local(*p))).collect();
     let pose = BlockPose { anchor: to.to_world([0.0, from.half_extents[1]]), facing_rad: to.facing_rad, ranks: Some(2) };
     let drop = Drop { mode: ADVANCE, placed, pose: Some(pose), ..Default::default() };
-    let walked = super::rolled_hold::walked_each(&st, 0, &drop, seams(BLOCK), &table()).expect("the step is judged")[0].1;
+    let walked = super::rolled_hold::walked_each(&st, 0, &drop, seams(BLOCK), &table()).expect("a way the judge takes")[0].1;
     assert!((walked - 0.2).abs() < 0.02, "walked {walked}");
 }
 
