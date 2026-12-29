@@ -453,6 +453,7 @@
         "scripts/solo/redeploy_setup.gd:_button": "names the go-on button for a toast (Ready in a room, Start otherwise); decides nothing",
         "scripts/solo/redeploy_setup.gd:_units": "lists a side's units on the table with their centres; decides nothing",
         "scripts/solo/redeploy_setup.gd:_ask": "asks the side on turn (redeploy or pass) and records the positions; a pass drops that side's remaining turns",
+        "scripts/solo/redeploy_setup.gd:skip_gone": "at the host only, passes an absent side in an online room so Ready never stalls; decides nothing",
         "scripts/solo/redeploy_setup.gd:_settle": "hands the moved units to the core door redeploy_move and applies its verdict; writes the line"
       }
     },
