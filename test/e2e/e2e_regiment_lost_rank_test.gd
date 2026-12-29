@@ -317,11 +317,13 @@ func test_the_computers_walk_keeps_its_depth_when_the_start_board_is_captured_ag
 		var goal := sc.unit_centre(_guards) + way * WALK_IN * INCH
 		var walk := CoreActivation.unit_move(sc, _guards, CoreActivation.CAP_ADVANCE, goal, null, 6.0)
 		assert_bool(bool(walk.get("moved", false))).override_failure_message(str(walk)).is_true()
-		for model: ModelInstance in _guards.get_alive_models().slice(3):
-			model.apply_damage(1)
+		var armies: OPRArmyManager = _t.main.opr_army_manager
+		armies.apply_regiment_wounds(armies.regiments[_guards.unit_id], 3, null, true, false, true)
 		assert_int(_guards.get_alive_count()).is_equal(3)
 		var pose: Dictionary = sc.last_move_block.get("pose", {})
 		assert_int(int(pose.get("ranks", 0))).override_failure_message(str(pose)).is_equal(2)
 	await MovedVolley.shoot(_t.main, report, move)
 	assert_bool(bool(report.get("core_paid", false))).override_failure_message(_said()).is_true()
 	assert_bool(bool(report.get("volley_fired", false))).override_failure_message(_said()).is_true()
+	assert_int(_guards.get_alive_count()).is_equal(3)
+	assert_int(_t.main.opr_army_manager.regiments[_guards.unit_id].wounds_taken).is_equal(3)
