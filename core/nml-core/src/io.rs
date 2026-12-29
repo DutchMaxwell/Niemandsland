@@ -1260,6 +1260,7 @@ pub(crate) fn state_of(
         speed_debuff: Vec::new(),
         bearers: Vec::with_capacity(n),
         carried_rules: Vec::with_capacity(n),
+        outfits: Rc::default(),
         regiment: Vec::new(),
         mods: Vec::with_capacity(n),
         mods_base: Vec::with_capacity(n),
@@ -1455,6 +1456,7 @@ pub(crate) fn state_of(
     st.attached_to = Rc::new(
         host_keys.iter().map(|k| st.roster.index.get(k.as_str()).copied()).collect(),
     );
+    st.outfits = crate::returned_gear::at_start(&st, rules_epoch);
     st.rebuild_sees();
     st
 }
@@ -1492,8 +1494,9 @@ pub fn fold_ledger(
     st.vs_mark_round[ui] = ledger.vs_mark_round;
     st.second_wind_used[ui] = ledger.second_wind_used;
     if let Some(count) = ledger.second_wind_start.filter(|_| crate::sim::tracks_second_wind_start(rules_epoch)) {
-        Rc::make_mut(&mut st.second_wind_start).insert(st.player[ui], count);
-        st.set_second_wind_uses(rules_epoch, st.player[ui], ledger.second_wind_uses);
+        let owner = st.owner_of(ui);
+        Rc::make_mut(&mut st.second_wind_start).insert(owner, count);
+        st.set_second_wind_uses(rules_epoch, owner, ledger.second_wind_uses);
     }
     st.surprise_attack_used[ui] = ledger.surprise_attack_used;
     st.reinforcement_used[ui] = ledger.reinforcement_used;

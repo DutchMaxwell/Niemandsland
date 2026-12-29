@@ -9,6 +9,7 @@ use nmlcore::io::Seams;
 use nmlcore::landing::Landing;
 use nmlcore::logline::LogLine;
 use nmlcore::mv::legal;
+use nmlcore::start_rolls::StartInches;
 use nmlcore::state::State;
 use nmlcore::terrain::Terrain;
 use nmlcore::unit::UnitStatic;
@@ -128,6 +129,14 @@ pub(crate) fn consolidate_of(o: &serde_json::Map<String, Value>) -> Option<Conso
     })
 }
 
+/// `paid`'s `bounding_in`: one number for the unit, or `{unit key: inches}` where the bearers of a joined unit rolled for themselves.
+fn start_inches_of(v: Option<&Value>) -> StartInches {
+    match v.and_then(Value::as_object) {
+        Some(each) => StartInches { unit: 0.0, own: each.iter().map(|(k, x)| (k.clone(), x.as_f64().unwrap_or(0.0))).collect() },
+        None => v.and_then(Value::as_f64).unwrap_or(0.0).into(),
+    }
+}
+
 fn input_of(v: &Value) -> Option<Input> {
     let o = v.as_object()?;
     Some(match o.get("t")?.as_str()? {
@@ -168,7 +177,7 @@ fn input_of(v: &Value) -> Option<Input> {
             let surprise = o.get("surprise").and_then(Value::as_bool).unwrap_or(on("start"));
             let pre = |i: usize| o.get("pre_melee").and_then(|v| v.get(i)).and_then(Value::as_i64).unwrap_or(0);
             Input::Paid { start: on("start"), dangerous: on("dangerous"), beats: on("beats"), surprise, pre_melee: [pre(0), pre(1)],
-                wounds_start: o.get("wounds_start").and_then(Value::as_i64), bounding_in: o.get("bounding_in").and_then(Value::as_f64).unwrap_or(0.0).into() }
+                wounds_start: o.get("wounds_start").and_then(Value::as_i64), bounding_in: start_inches_of(o.get("bounding_in")) }
         }
         _ => return None,
     })
@@ -313,6 +322,17 @@ mod tests {
             conduit: "u3".into(), conduit_shaken: vec!["u4".into()], pools: vec![(1, vec![pay("f1", 2), pay("f2", 1)]), (0, vec![])], once: true, open: true,
         };
         assert_eq!(input_of(&full_cast()), Some(Input::Cast(want)));
+    }
+
+    /// `paid`'s roll is one number for the unit, or one for each bearer under his key. RED: a keyed object read as a number is zero.
+    #[test]
+    fn a_paid_input_keeps_each_bearers_own_roll() {
+        let roll = |bounding_in: Value| match input_of(&json!({"t": "paid", "start": true, "bounding_in": bounding_in})) {
+            Some(Input::Paid { bounding_in, .. }) => (bounding_in.unit, bounding_in.own),
+            other => panic!("not a paid input: {other:?}"),
+        };
+        assert_eq!(roll(json!({"ah": 2.0})), (0.0, vec![("ah".to_string(), 2.0)]));
+        assert_eq!(roll(json!(3.0)), (3.0, Vec::new()));
     }
 
     /// The optional fields default when absent or null; the required ones do not, and a present field of the wrong shape is

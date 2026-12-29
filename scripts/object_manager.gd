@@ -107,6 +107,8 @@ const SORT_ANIM_RESTING_Y: float = 0.0  # Table surface height for all models
 var _drag_start_positions: Dictionary = {}  # Object -> start position mapping
 # True while the drag in flight began on a live link, so losing the link puts it back.
 var _drag_was_networked := false
+# Held previews received from another table: network_id -> {node, pos (drag start), owner peer}.
+var _remote_preview_starts: Dictionary = {}
 # #162: pre-drag yaw per object — auto-face rewrites rotation.y on drop; the take-back
 # must restore the ORIGINAL facing.
 var _drag_start_rotations: Dictionary = {}
@@ -401,6 +403,8 @@ func _process(delta: float) -> void:
 			on_link_lost()
 		else:
 			_send_held(delta)
+	elif not _remote_preview_starts.is_empty() and _network_manager != null and not _is_networked():
+		restore_remote_previews(-1)
 
 
 ## Game-state gate — NOT a UI gate. Mouse OCCLUSION is the engine's job now (see _unhandled_input);
@@ -1103,7 +1107,8 @@ func _resolve_drag_caps() -> void:
 func _human_bands(node: Node3D) -> Dictionary:
 	var main := get_node_or_null("/root/Main")
 	if main != null and main.has_method("core_bands"):
-		var core: Dictionary = main.call("core_bands", _activation_unit_of(node), _drag_unit_of(node))
+		var core: Dictionary = main.call("core_bands", _activation_unit_of(node), _drag_unit_of(node),
+			UnitUtils.get_model_instance(node))
 		if not core.is_empty():
 			return core
 	if movement_range_controller.has_method("ui_bands_for_model"):
@@ -2026,12 +2031,30 @@ func _send_held(delta: float) -> void:
 		if is_instance_valid(obj) and obj.has_meta("network_id"):
 			batch.append_array([int(obj.get_meta("network_id")), obj.global_position.x, obj.global_position.y, obj.global_position.z])
 	if not batch.is_empty():
-		_network_manager.broadcast_move_batch(batch)
+		if _network_manager.has_method("broadcast_move_preview_batch"):
+			_network_manager.broadcast_move_preview_batch(batch)
+		else:
+			_network_manager.broadcast_move_batch(batch)
 
 
-## A figure this table holds gets an incoming authoritative move as its rollback pose, even off turn, so
-## release or Escape leaves it on the moved place instead of bringing it back to the drag's start.
-func on_authoritative_move_networked(node: Node3D, at: Vector3) -> void:
+## A held drag preview from another table: on its first frame remember where the figure stood, so a lost
+## dragger can put it back there without undoing a later authoritative move.
+func note_move_preview(id: int, node: Node3D, owner: int) -> void:
+	if not _remote_preview_starts.has(id) or not is_instance_valid(_remote_preview_starts[id].get("node")):
+		_remote_preview_starts[id] = {"node": node, "pos": node.global_position, "owner": owner}
+
+
+## An authoritative move: the sender's own accepted release/refusal clears its preview entry; any other move
+## is a push and becomes the place a lost dragger restores to. A figure this table holds gets the new place
+## as its rollback pose, even off turn, so release or Escape leaves it on the moved place instead of
+## bringing it back to the drag's start.
+func on_authoritative_move_networked(id: int, node: Node3D, at: Vector3, sender: int) -> void:
+	if _remote_preview_starts.has(id):
+		var entry: Dictionary = _remote_preview_starts[id]
+		if int(entry.get("owner", 0)) == sender:
+			_remote_preview_starts.erase(id)
+		else:
+			entry["pos"] = at
 	if _is_dragging and node != null and _drag_start_positions.has(node):
 		_drag_start_positions[node] = at
 		if node == _drag_anchor_object:
@@ -2039,10 +2062,36 @@ func on_authoritative_move_networked(node: Node3D, at: Vector3) -> void:
 			_drag_path_points = PackedVector2Array([Vector2(at.x, at.z)])
 
 
+## This table's own authoritative move (sent, not received): move the baseline of any preview from the other
+## table so a later link loss does not undo it. Local drag starts are not touched here.
+func note_local_authoritative_move(batch: Array) -> void:
+	var i := 0
+	while i + 3 < batch.size():
+		var id := int(batch[i])
+		if _remote_preview_starts.has(id):
+			_remote_preview_starts[id]["pos"] = Vector3(float(batch[i + 1]), float(batch[i + 2]), float(batch[i + 3]))
+		i += 4
+
+
+## Put previewed figures back at their recorded starts and forget them. `owner_filter` >= 0 restores only one
+## peer's drags (0 = unknown direct replay, treated as every peer's). Silent: nothing is broadcast.
+func restore_remote_previews(owner_filter: int = -1) -> void:
+	for id in _remote_preview_starts.keys():
+		var entry: Dictionary = _remote_preview_starts[id]
+		var owner := int(entry.get("owner", 0))
+		if owner_filter >= 0 and owner != owner_filter and owner != 0:
+			continue
+		var node = entry.get("node")
+		if is_instance_valid(node):
+			(node as Node3D).global_position = entry.get("pos", (node as Node3D).global_position)
+		_remote_preview_starts.erase(id)
+
+
 ## The link is gone (server lost, host paused, session closed): put back what the hand holds without
 ## announcing into the dead link. Idempotent with the guest's close (`_let_go`): whichever runs first
 ## restores, the second finds nothing held.
 func on_link_lost() -> void:
+	restore_remote_previews(-1)
 	if _is_dragging or not _rotation_capture.is_empty():
 		put_back_what_is_held()
 
@@ -5111,6 +5160,7 @@ func clear_all_objects(broadcast: bool = true) -> void:
 
 	_selected_objects.clear()
 	_clipboard.clear()
+	_remote_preview_starts.clear()
 	_object_counter = 0
 	_unit_row_gap_steps.clear()
 	_last_row_arrange_key = ""

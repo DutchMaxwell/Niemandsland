@@ -63,6 +63,11 @@ static func lose_the_link(main: Node, how: String) -> void:
 		main._end_online_session(false)
 
 
+## At a guest: the host is lost, or its table has come again since.
+static func set_host_away(main: Node, away: bool) -> void:
+	main._host_lost_after = 0 if away else -1
+
+
 ## The records whose rule grant was revoked (noted beside the spell list, never on the record).
 static func note_ended_record(main: Node, record: Dictionary) -> void:
 	main._solo_ended_records.append(record)

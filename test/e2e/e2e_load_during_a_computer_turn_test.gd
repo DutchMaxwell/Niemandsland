@@ -386,7 +386,9 @@ func test_a_load_does_not_wait_for_the_players_consolidation() -> void:
 			if (card as PromptCard).title.begins_with("Strike back") and not card.is_queued_for_deletion():
 				(card as PromptCard).resolve(true)
 		if SoloHarness.model_pick_open(_t.main):   # a die got through: the player's own wound
-			SoloHarness.click_model_pick(_t.main, mine, 0)
+			var alive := mine.get_alive_models()
+			if not alive.is_empty():
+				SoloHarness.click_model_pick(_t.main, mine, mine.models.find(alive[0]))
 		return not CoreActivation.replace_pick.is_empty()
 	var came := await _until(asked, 30000)
 	assert_bool(came).override_failure_message("no consolidation is asked for: %s / %s / pick %s" % [_t.lines, _open_questions(),

@@ -162,12 +162,14 @@ def read_game(d: Path) -> tuple[dict, list[dict], list[dict], int]:
     for i, a in enumerate((x for x in acts[1:] if x.get("kind") in ("act", "auto")), 1):
         if a.get("kind") == "act":
             lines.append(dict(a, act=i))
-    # Who was set down by Teleport or Ethereal stands in rows of its own behind the act line (`placed_units`).
+    # Rows of their own behind the act line: who was set down by Teleport or Ethereal (`placed_units`), and each bearer's start roll.
     for a in lines:
-        went = [{"tag": "placed", "unit": r.get("unit")} for r in acts[1:] if r.get("kind") == "traced" and r.get("tag") == "placed" and int(r["act"]) == a["act"]]
-        if went and (a.get("pick") or {}).get("action"):
+        rows = [{"tag": "placed", "unit": r.get("unit")} if r["tag"] == "placed" else {k: r[k] for k in ("tag", "unit", "faces", "plus")}
+                for r in acts[1:] if r.get("kind") == "traced" and int(r["act"]) == a["act"]
+                and (r.get("tag") == "placed" or (r.get("tag") == "bounding_d3" and r.get("unit")))]
+        if rows and (a.get("pick") or {}).get("action"):
             action = a["pick"]["action"]
-            a["pick"] = dict(a["pick"], action=dict(action, traced=[*(action.get("traced") or []), *went]))
+            a["pick"] = dict(a["pick"], action=dict(action, traced=[*(action.get("traced") or []), *rows]))
     dice = [json.loads(x) for x in (d / "dice.jsonl").read_text().splitlines() if x.strip()]
     arena = next(d.glob("arena_*.json"))
     return head, lines, dice, int(json.loads(arena.read_text())["dice_seed"])
