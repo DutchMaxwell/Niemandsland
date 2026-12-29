@@ -1969,6 +1969,7 @@ mod joined_placement;
 mod placement_spacing;
 mod joined_start_rolls;
 mod joined_step_after;
+mod steps_are_moves;
 mod retreating_strike;
 mod closest_base_reach;
     mod reply_speed;

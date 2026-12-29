@@ -396,12 +396,13 @@ func test_a_guests_last_activation_ends_the_round_through_the_host_once(timeout 
 	a["fake"].sent.clear()
 	b["fake"].sent.clear()
 	var last: GameUnit = b["units"]["Raider"]
-	last.is_activated = true
+	last.activate(1)
 	await b["main"]._solo_finish_human_activation(last)
+	b["fake"].broadcast_unit_activation(last)
 	await E2EBoot.settle(get_tree())
 	var requests: Array = b["fake"].sent.filter(func(f: Dictionary) -> bool:
 		return str(f.get("t", "")) == "request_next_round")
-	assert_int(requests.size()).override_failure_message("the guest did not ask the host to end its round").is_equal(1)
+	assert_int(requests.size()).override_failure_message("the guest must not drive round end locally").is_zero()
 	_deliver_frames(b, a, 42)
 	await _wait(func() -> bool: return a["main"].opr_army_manager.current_round == 2 \
 		and not _rpc_frames(a, "sync_turn_state").is_empty())
@@ -451,16 +452,12 @@ func test_a_hosts_next_round_pressed_with_the_guests_last_activation_advances_on
 	a["fake"].sent.clear()
 	b["fake"].sent.clear()
 	var last: GameUnit = b["units"]["Raider"]
-	last.is_activated = true
+	last.activate(1)
 	await b["main"]._solo_finish_human_activation(last)
+	b["fake"].broadcast_unit_activation(last)
 	await E2EBoot.settle(get_tree())
-	var requests: Array = b["fake"].sent.filter(func(f: Dictionary) -> bool:
-		return str(f.get("t", "")) == "request_next_round")
-	assert_int(requests.size()).override_failure_message("the guest sent no request for its last activation").is_equal(1)
-	if requests.is_empty():
-		return
 	a["main"]._do_next_round(1)
-	a["fake"].command_received.emit("request_next_round", (requests.front() as Dictionary)["p"], 42)
+	_deliver_frames(b, a, 42)
 	await _wait(func() -> bool: return a["main"].opr_army_manager.current_round == 2 \
 		and not _rpc_frames(a, "sync_turn_state").is_empty())
 	await E2EBoot.settle(get_tree())
@@ -505,14 +502,10 @@ func test_a_guests_last_activation_ending_the_final_round_tells_the_guest(timeou
 	a["fake"].sent.clear()
 	b["fake"].sent.clear()
 	var last: GameUnit = b["units"]["Raider"]
-	last.is_activated = true
+	last.activate(1)
 	await b["main"]._solo_finish_human_activation(last)
+	b["fake"].broadcast_unit_activation(last)
 	await E2EBoot.settle(get_tree())
-	var requests: Array = b["fake"].sent.filter(func(f: Dictionary) -> bool:
-		return str(f.get("t", "")) == "request_next_round")
-	assert_int(requests.size()).override_failure_message("the guest sent no request for its final activation").is_equal(1)
-	if requests.is_empty():
-		return
 	_deliver_frames(b, a, 42)
 	await _wait(func() -> bool: return a["main"]._solo_game_finished)
 	await E2EBoot.settle(get_tree())

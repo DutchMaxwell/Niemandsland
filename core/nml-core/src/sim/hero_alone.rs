@@ -59,12 +59,20 @@ pub(crate) fn step_taken(state: &State, at: usize, epoch: u32) -> bool {
     if crate::start_rolls::each_for_himself(state, at, epoch) { state.hit_and_run_round[at] == state.round } else { this_round(state, &state.hit_and_run_round, at, epoch) }
 }
 
-/// `who` took that step: the unit and the member that moved it, or each member that moved.
-pub(crate) fn note_step(state: &mut State, who: &[usize]) {
+/// `who` took that step: the unit and the member that moved it, or each member that moved. `own`: in the unit's own activation.
+pub(crate) fn note_step(state: &mut State, who: &[usize], own: bool) {
     for &u in who {
         state.hit_and_run_round[u] = state.round;
         state.moved_round[u] = state.round;
+        if own { state.act_moved_round[u] = state.round; }
     }
+}
+
+/// The move marks a step has set, as the table writes them: (unit, mark, round).
+pub type MoveMarks = Vec<(usize, &'static str, i64)>;
+pub(super) fn marks_set(before: &State, after: &State) -> MoveMarks {
+    [("moved_round", &before.moved_round, &after.moved_round), ("act_moved_round", &before.act_moved_round, &after.act_moved_round)].into_iter()
+        .flat_map(|(mark, was, is)| (0..is.len()).filter(|&u| is[u] != was[u]).map(move |u| (u, mark, is[u]))).collect()
 }
 
 /// The marker tokens of a unit and its joined Hero count together (GF and AoF Core Rules v3.6.1 p. 2, Hero): when an attack at `ti`
