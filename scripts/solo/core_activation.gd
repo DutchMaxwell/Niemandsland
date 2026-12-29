@@ -1470,8 +1470,15 @@ static func pick_post_melee(main, gu: GameUnit, hints: Array, retry := {}) -> St
 		main._log_rule_event(BattleLog.Category.MOVEMENT, msg)
 	main._show_toast(msg)
 	var out: Array = replace_pick["out"]
+	var key: String = main._bind_owner_cancel(func() -> void:   # nobody waits for the answer any more: nothing is dragged for it either
+		if is_same(replace_pick.get("out"), out):
+			main.object_manager.put_back_what_is_held()
+			main.answer_stands()   # and no take-back leads to a place that was only shown
+			replace_pick = {})
 	while out.is_empty() and is_instance_valid(main) and main.is_inside_tree() and is_same(replace_pick.get("out"), out):
 		await main.get_tree().process_frame
+	if is_instance_valid(main):   # the table may be gone, and the drag with it
+		main._solo_owner_cancel.erase(key)
 	if not is_same(replace_pick.get("out"), out):
 		return "auto" if block else ""   # A load or teardown discarded this choice. Never restore its old positions.
 	replace_pick = {}
@@ -1487,9 +1494,9 @@ static func pick_post_melee(main, gu: GameUnit, hints: Array, retry := {}) -> St
 	var spots := PackedStringArray()
 	for k in alive.size():
 		var nd: Node3D = (alive[k] as ModelInstance).node
-		if nd == null: continue
+		if nd == null or main.object_manager.is_parked(nd): continue   # removed meanwhile: the core takes a list without it
 		if ok:
-			var p: Vector3 = main.object_manager.resting_position(nd) if main.object_manager != null else nd.global_position
+			var p: Vector3 = main.object_manager.resting_position(nd)
 			spots.append("%d:%f,%f,%f" % [k, p.x, p.y, p.z])
 		nd.global_position = before[k]
 	if block:   # the core judges the step: move or turn, never both
@@ -1497,7 +1504,7 @@ static func pick_post_melee(main, gu: GameUnit, hints: Array, retry := {}) -> St
 			return "auto"
 		var anchor: Vector3 = pose["anchor"]
 		return "pose:%f;%f,%f" % [float(pose["facing"]), anchor.x, anchor.z]
-	return ";".join(spots) if ok else ("stay" if step else "")
+	return ";".join(spots) if not spots.is_empty() else ("stay" if step else "")
 
 
 ## A refused pull-back reads with two decimals and the explicit excess: a move of 1.09" against a 1.06" allowance must
