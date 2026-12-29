@@ -115,6 +115,7 @@ def _starts(run) -> None:
         run.command(role, "computer_seat", {"slot": 4})
     # Both press while neither can hear of the other: the host's table decides, the guest reads why.
     run.proxies["guest"].freeze(2.0)
+    time.sleep(0.2)  # what the proxy had begun to read is through, nothing after it
     run.command("guest", "press_activate", {"unit": theirs})
     run.command("host", "press_activate", {"unit": ours})
     run.wait_condition(
@@ -125,6 +126,7 @@ def _starts(run) -> None:
     expect("the host's activation is over", [(False, True), (False, False)])
     # The host does not answer for ten seconds: the guest waits, and nothing is spent before the answer.
     run.proxies["guest"].freeze(10.0)
+    time.sleep(0.2)  # else the request and its answer can still slip through
     run.command("guest", "press_activate", {"unit": theirs})
     time.sleep(2.0)
     expect("a silent host is waited for", [(False, True), (False, False)], 4.0)
