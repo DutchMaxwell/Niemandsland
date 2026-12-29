@@ -17679,8 +17679,6 @@ fn resolve_with(
             shot.log.push(line);
         }
     }
-    // Keep the Speed Feat line before any flight, but wait for the landing to decide whether to spend it.
-    let feat_log_at = dice.as_ref().map_or(0, |(_, shot)| shot.log.len());
     let mut moved = false;
     // D5-1 — what the band still has left after the charge move, and so what
     // the melee snap may spend (solo_controller.gd:8659). Infinite while the
@@ -17702,6 +17700,7 @@ fn resolve_with(
     let mut hold = false;
     // Rules 3.6 Aircraft (`EPOCH_73_V36`): the straight run replaces the band move, no planner/spacing/Dangerous test (:3080).
     let mut flew = false;
+    let mut flight_log = None; // Speed Feat precedes the flight in the log, but needs the landing verdict.
     // One-core P3: a supplied tray may carry the player's own per-model end positions for an
     // ADVANCE or RUSH, and from `EPOCH_115_PLACED_CHARGE` a CHARGE; they replace every move arm below. Seeded trays never
     // carry one (inert); a placed CHARGE recorded below the epoch keeps the core's own charge move (ff golden g7_melee).
@@ -17727,7 +17726,7 @@ fn resolve_with(
                 statics[pi_s].name, (d[2] as f64).atan2(d[0] as f64).to_degrees()
             );
             trace_rule("aircraft", "Aircraft", &line);
-            if let Some((_, shot)) = dice.as_mut() { shot.log.push(line); }
+            flight_log = Some(line);
         }
     }
     if placed.is_none() && seams.movement && !seams.plain_only && kind == CHARGE && band_in > 0.0 {
@@ -17770,13 +17769,14 @@ fn resolve_with(
         let feat = statics[next.roster.profile[at]].speed_feat.as_ref().expect("granted ⇒ stamped");
         Rc::make_mut(&mut next.feats_used)[si].push(feat.name.clone());
         if let Some((_, shot)) = dice.as_mut() {
-            shot.log.insert(feat_log_at, format!(
+            shot.log.push(format!(
                 "Speed Feat: {} — +{feat_in:.0}\" {} band this activation (once per game)",
                 statics[pi_s].name,
                 if kind == ADVANCE { "Advance" } else { "Rush" }
             ));
         }
     }
+    if let (Some(line), Some((_, shot))) = (flight_log, dice.as_mut()) { shot.log.push(line); }
     let kind = if turned { HOLD } else { kind };
     // `Seams::legal_landing` judges the move this resolve SOLVED (a plain Advance / Rush). A root charge carries no landing
     // here (`plain_only`): the table lands a charge through its own charge solve, snap and step, so it is not judged.
