@@ -290,6 +290,25 @@ func test_only_the_placement_uses_teleport_up(sys: String, skip: bool, test_para
 	assert_int(_records()).override_failure_message(_said()).is_equal(1 if skip else 0)
 
 
+## Lent again in the next round, the placement is offered again: the one of the last activation does not count any more.
+@warning_ignore("unused_parameter")
+func test_a_placement_lent_again_is_offered_again(seat: String, sys: String, book: String, spell: String, test_parameters := [
+		["H", "gf", "soul_snatcher_cults", "Bio-Displacer"], ["S", "gff", "soul_snatcher_cults", "Bio-Displacer"], ["O", "gf", "soul_snatcher_cults", "Bio-Displacer"]]) -> void:
+	await _table(seat, sys, book, spell)
+	await _start_and_cast()
+	for turn in [1, 2]:
+		if turn == 2:
+			await _next_round()
+			_seer.casts_current = int(SpellsRegistry.entry_for(_sys, _book, _spell)["threshold"])
+			await _cast()
+		_t.main.object_manager.set_movement_cap(ADVANCE)
+		var asked := []
+		_answer_landing.call_deferred(false, asked)
+		await _t.end(_seer)
+		assert_int(asked.size()).override_failure_message("activation %d, no landing was offered:\n%s" % [turn, _said()]).is_equal(1)
+		assert_int(_records()).override_failure_message(_said()).is_equal(0)
+
+
 func _answer_landing(skip: bool, asked: Array) -> void:
 	var ghost := _t.main.get_node_or_null("TeleportLanding") as PlacementGhost
 	if ghost == null:
