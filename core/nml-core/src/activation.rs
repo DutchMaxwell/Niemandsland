@@ -21,9 +21,9 @@ use crate::step::{step_with_check, Step};
 use crate::terrain::{is_difficult, Terrain};
 use crate::unit::UnitStatic;
 
-mod rolled_hold;
+pub(crate) mod rolled_hold;
 use rolled_hold::Way;
-mod block_turn;
+pub(crate) mod block_turn;
 pub(crate) mod shaken;
 
 /// One thing the table tells the core during an activation, in order.
@@ -1157,7 +1157,7 @@ fn check_move_within(statics: &[UnitStatic], state: &State, moved: &State, si: u
 /// A Charge the player put on the table by hand, from `PENDING_EPOCH_PLACED_CHARGE_STEP`: where each model stands, the inches it walked
 /// there and what each member of the unit may go, with Versatile Reach and without (`unpicked`). The step from there into base contact
 /// belongs to the same charge.
-pub(crate) struct PlacedCharge { ends: Vec<[f64; 3]>, used_in: Vec<f64>, difficult: bool, band: ChargeBand, unpicked: ChargeBand }
+pub(crate) struct PlacedCharge { ends: Vec<[f64; 3]>, used_in: Vec<f64>, difficult: bool, pub(crate) band: ChargeBand, unpicked: ChargeBand }
 
 impl PlacedCharge {
     /// `drop` as such a charge at its target. `None` below the epoch, and for a block, whose own end is judged.
@@ -1464,7 +1464,9 @@ fn check_block_move(statics: &[UnitStatic], state: &State, si: usize, seams: Sea
     // AoF: Regiments army books 3.6.1, Quick Shot: a Rush may move sideways or back too, up to half its move
     let quick = mode == Mode::Rush && rule_on(seams.rules_epoch, crate::acts::PENDING_EPOCH_AOFR_QUICK_SHOT_RUSH)
         && crate::sim::has_quick_shot(us, state, si);
-    let band = if us.unmovable { Band::Immobile } else if us.cumbersome { Band::Cumbersome(reach) } else if quick { Band::Quick(reach) } else { Band::Normal(reach) };
+    let stepped = rolled_hold::anybody(state, si, drop.mode, &drop.bounding_in, seams.rules_epoch) && rolled_hold::walked_each(state, si, drop, seams, terrain)
+        .is_some_and(|walked| rolled_hold::all_inside(state, si, drop.mode, &walked, &drop.bounding_in, seams.rules_epoch));
+    let band = if us.unmovable { Band::Immobile } else if us.cumbersome { Band::Cumbersome(reach) } else if stepped { Band::Stepping(reach) } else if quick { Band::Quick(reach) } else { Band::Normal(reach) };
     let mv = match check(state, si, &us.name, to, mode, band) {
         Ok(mv) => mv,
         Err(reason) => return Check::Refused { reason },

@@ -9,6 +9,7 @@ const ArmyImportFlow := preload("res://test/support/army_import_flow.gd")
 const MapHostFacade := preload("res://test/support/map_host_facade.gd")
 const StrafeFacade := preload("res://test/support/strafe_facade.gd")
 const OwnerResendHarness := preload("res://test/support/owner_resend_harness.gd")
+const AutosaveRecorder := preload("res://test/support/autosave_recorder.gd")
 const INCH := 0.0254
 const AGAIN := ": the activation restarts from its start."
 const HERO := {"id": "h", "selectionId": "hs", "joinToUnit": "as", "name": "Captain", "size": 1, "cost": 50, "quality": 3, "defense": 3,
@@ -1079,6 +1080,83 @@ func test_a_cut_volley_goes_on_at_the_host(away: bool, marked: bool, test_parame
 	assert_int(int(_unit("Mine").unit_properties.get("shot_round", -1))).is_equal(_t.main.opr_army_manager.current_round)
 	assert_array(_t.net.wire.filter(func(f: Dictionary) -> bool: return str(f["t"]) == "attack_finished") \
 		.map(func(f: Dictionary) -> int: return f["p"])).override_failure_message("the host names the attack it has closed").is_equal([] if away else [_cut_number])
+
+
+## The host's autosave is due between two weapons of a guest's attack. It waits for the player, for the rest of the attack and
+## for the End, which is theirs or, when they stay away, the host's, and is written once.
+func test_the_hosts_autosave_waits_for_a_guests_activation(away: bool, test_parameters := [[false], [true]]) -> void:
+	await _table("gf", false, _two_weapons())
+	var saves := AutosaveRecorder.attach(_t.main, func() -> bool: return _unit("Mine").is_activated)
+	assert_bool(await _t.start(_unit("Mine"))).is_true()
+	await _walk(-5.0)
+	await _shoot("defense")
+	await _cut_in_the_attack(_told())
+	if away:
+		_t.net.peer_to_slot = {2: 2}
+	saves.tick()
+	await _t.runner.simulate_frames(5)
+	assert_array(saves.written).override_failure_message("written while the attacker is waited for").is_empty()
+	assert_array(await _answered(func() -> void: await CoreActivation.settle_cut(_t.main, 1, away))).contains(["morale"])
+	if not away:
+		await _t.runner.simulate_frames(5)
+		assert_array(saves.written).override_failure_message("written before the attacker's End").is_empty()
+		_unit("Mine").activate(1)
+		_t.net.remote_activation_updated.emit(_unit("Mine"))
+	await _t.runner.simulate_frames(5)
+	assert_array(saves.written).is_equal([true])
+
+
+## The activation is over and leaves a Morale Test to take: an autosave that is due while its dice are asked for waits for them.
+## A Start that nobody takes back holds one autosave until the next is due, and not the ones after it.
+func test_a_start_without_an_end_holds_an_autosave_only_until_the_next(by_round: bool, test_parameters := [[false], [true]]) -> void:
+	await _table()
+	assert_bool(await _t.start(_unit("Mine"))).is_true()
+	var told := _told()
+	_forget()   # the session is the guest's: the host has only heard of it
+	_as_host(told)
+	var saves := AutosaveRecorder.attach(_t.main)
+	saves.tick()
+	await _t.runner.simulate_frames(5)
+	assert_array(saves.written).override_failure_message("written at once").is_empty()
+	if by_round:
+		_t.main.opr_army_manager.round_advanced.emit(2)
+	else:
+		saves.tick()
+	await _t.runner.simulate_frames(5)
+	assert_int(saves.written.size()).override_failure_message("the next one is due: written once").is_equal(1)
+
+
+## The computer has the seat of a lost guest and has marked their unit already: with its attack settled the Start is gone too.
+func test_a_settled_start_goes_also_when_its_unit_is_spent() -> void:
+	await _table("gf", false, _two_weapons())
+	assert_bool(await _t.start(_unit("Mine"))).is_true()
+	await _walk(-5.0)
+	await _shoot("defense")
+	await _cut_in_the_attack(_told())
+	_t.net.peer_to_slot = {2: 2}
+	_unit("Mine").activate(1)
+	await _answered(func() -> void: await CoreActivation.settle_cut(_t.main, 1, true))
+	assert_dict(CoreActivation.told_start(1)).is_empty()
+	assert_bool(CoreActivation.work_is_open()).is_false()
+
+
+func test_an_autosave_waits_for_a_morale_test_that_is_owed() -> void:
+	await _cut_before_the_test()
+	var saves := AutosaveRecorder.attach(_t.main)
+	CoreActivation.on_start_told(_t.main, {"over": CoreActivation.told_start(1)["nr"], "table": _t.net.table_number.wire()}, 1)
+	var early: Array = []
+	var asked := await _answered(func() -> void:
+		var ended: Array = []
+		(func() -> void:
+			await CoreActivation.run_wound_morale(_t.main, _unit("Foe"), 10, 10)
+			ended.append(true)).call()
+		saves.tick()
+		early.append(saves.written.size())
+		await _until(func() -> bool: return not ended.is_empty()))
+	assert_array(asked).override_failure_message("fixture: no test\n" + _log()).is_equal(["morale"])
+	assert_array(early).override_failure_message("written under the open test").is_equal([0])
+	await _t.runner.simulate_frames(5)
+	assert_int(saves.written.size()).is_equal(1)
 
 
 ## The attacker's time is over and the first weapon's blocks take long. They come back meanwhile: the attack ends as for one who

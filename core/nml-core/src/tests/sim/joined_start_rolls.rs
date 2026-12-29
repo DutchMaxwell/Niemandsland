@@ -148,6 +148,25 @@ fn each_member_holds_inside_his_own_roll() {
     }
 }
 
+/// The computer's own move asks the same: a Hold only where every model stayed inside the roll of its own member. It walks its
+/// unit in one piece, so the squad without a roll, or the shorter roll of either, ends the Hold.
+#[test]
+fn the_computers_move_holds_only_inside_every_members_roll() {
+    const HOLDS: u32 = crate::acts::PENDING_EPOCH_BOUNDING_ON_HOLD;
+    for (own, holds) in [([6.0, 6.0], true), ([6.0, 1.0], false), ([1.0, 6.0], false), ([0.0, 6.0], false), ([6.0, 0.0], false)] {
+        let (st, statics) = unit("gf", "wolf_brothers", &["Nimble"], &["Wolfborn"], 1, 30.0, HOLDS);
+        let c = crate::geom::centre(&st.positions[0]).map(f64::from);
+        let mut action = buff_action(None);
+        (action.kind, action.dest, action.traced) = (ADVANCE, Some([c[0] - 2.0 * IN2M, c[1], c[2]]), Some(keyed(&st, own).traced()));
+        let mut tray = Tray::supplied(Vec::new());
+        let (next, _) = resolve_stochastic_tray_on_board(&statics, &st, &action, &super::lent_moves::open_ground(), seams(HOLDS), &mut GodotRng::new(3), &mut tray).unwrap();
+        let went = (next.positions[0][0][0] - st.positions[0][0][0]).abs() / IN2M;
+        assert!(went > 1.5 && went < 2.5, "{own:?}: past the roll of 1, inside the roll of 6: {went}");
+        let said: Vec<String> = tray.lines_upto(usize::MAX).iter().map(|l| l.text.clone()).collect();
+        assert_eq!(said.iter().filter(|l| l.contains("still holds")).count(), usize::from(holds), "{own:?}: {said:?}");
+    }
+}
+
 /// The inches of the members under their keys, a zero left out.
 fn keyed(st: &State, own: [f64; 2]) -> StartInches {
     StartInches { unit: 0.0, own: (0..2).filter(|&u| own[u] > 0.0).map(|u| (st.key(u).to_string(), own[u])).collect() }

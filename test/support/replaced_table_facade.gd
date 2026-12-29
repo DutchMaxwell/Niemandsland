@@ -27,13 +27,17 @@ static func end_the_match(main: Node) -> void:
 	main._solo_game_finished = true
 
 
-## The board this table proposed and the other one has not answered yet.
+## The board that was proposed and that not everybody has answered yet.
 static func new_board_asked(main: Node) -> Dictionary:
-	return main._new_board_asked
+	return main._board_vote._open.get("board", {})
 
 
 static func set_new_board_asked(main: Node, record: Dictionary) -> void:
-	main._new_board_asked = record
+	main._board_vote._open = {"id": 1, "board": record, "by": 1, "asked": [2]}
+
+
+static func board_command(main: Node, type: String, payload: Dictionary, from_peer: int) -> void:
+	main._on_network_command(type, payload, from_peer)
 
 
 ## This table proposed Automatic and waits for the other one.
