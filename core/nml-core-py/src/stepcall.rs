@@ -19,10 +19,10 @@ use serde_json::{json, Value};
 use crate::{to_py, value_of, Core, PyState, Unsupported};
 
 /// The table's activation step path: the header epoch's seams with the moving shot ON and the table's sight.
-pub fn seams_for_step(knobs: &Knobs) -> Seams {
+pub fn seams_for_step(knobs: &Knobs, human_seats: u32) -> Seams {
     let base = nmlcore::plan::seams_of(knobs);
     let base = Seams { path: knobs.seam_path || base.path, ..base };
-    Seams { moved_shoot: true, sighting: true, shelf_sight: true, ..base }
+    Seams { moved_shoot: true, sighting: true, shelf_sight: true, human_seats, ..base }
 }
 
 fn int(v: &Value) -> Option<i64> {
@@ -152,7 +152,8 @@ fn input_of(v: &Value) -> Option<Input> {
                 None => None,
                 Some(p) => {
                     let a = coords(p.get("anchor")?, 3)?;
-                    Some(nmlcore::activation::BlockPose { anchor: [a[0], a[1], a[2]], facing_rad: p.get("facing")?.as_f64()? })
+                    Some(nmlcore::activation::BlockPose { anchor: [a[0], a[1], a[2]], facing_rad: p.get("facing")?.as_f64()?,
+                        ranks: p.get("ranks").and_then(|v| v.as_u64()).and_then(|n| u8::try_from(n).ok()) })
                 }
             };
             Input::Placed { at, trails, pose, free: o.get("free").and_then(Value::as_bool).unwrap_or(false) }
@@ -235,6 +236,7 @@ pub fn run(statics: &[UnitStatic], state: &State, unit: &str, terrain: &Terrain,
                 out["blocked"] = json!(q.blocked);
                 out["recommendation"] = json!(q.recommendation);
                 out["faces"] = json!(q.faces);
+                out["mark"] = json!(q.mark);
             }
             out
         }
@@ -267,13 +269,13 @@ pub(crate) fn rest(core: &Core, py: Python<'_>, state: &PyState, unit_ids: &[Str
 
 /// `Core.step_activation`'s body: parse, run one step on the table's seams, hand the answer back. On `done`
 /// the new state rides `"state"` (the binding's `"handle"`), keeping the caller's `prof` blocks as `copy` does.
-pub(crate) fn answer(core: &mut Core, py: Python<'_>, state: &PyState, unit: &str, transcript: &Bound<'_, PyAny>, enforce: bool) -> PyResult<Py<PyAny>> {
+pub(crate) fn answer(core: &mut Core, py: Python<'_>, state: &PyState, unit: &str, transcript: &Bound<'_, PyAny>, enforce: bool, human_seats: u32) -> PyResult<Py<PyAny>> {
     let transcript = value_of(transcript)?;
     let Some(t) = transcript.as_array() else { return Err(Unsupported::new_err("transcript must be a list of input dicts")) };
     let statics = core.statics_for(&state.inner)?;
     let (answer, next) = match inputs_of(t) {
         Err(at) => (refused(at, &format!("input {at} is not understood")), None),
-        Ok(inputs) => run(&statics, &state.inner, unit, &core.terrain, seams_for_step(&core.knobs), &inputs, enforce),
+        Ok(inputs) => run(&statics, &state.inner, unit, &core.terrain, seams_for_step(&core.knobs, human_seats), &inputs, enforce),
     };
     let answer = to_py(py, &answer)?;
     if let Some(next) = next {

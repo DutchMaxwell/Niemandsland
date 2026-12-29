@@ -622,6 +622,7 @@ pub fn build_state(
         caster_bearer: Vec::new(),
         caster_committed: Vec::new(),
         model_numbers: Vec::new(),
+        speed_debuff: Vec::new(),
         bearers: Vec::with_capacity(n),
         carried_rules: Vec::with_capacity(n),
         regiment: Vec::new(),
@@ -663,6 +664,7 @@ pub fn build_state(
         second_wind_start: Default::default(),
         second_wind_round: -1,
         second_wind_uses: Default::default(),
+        walk_ranks: None,
         sidestep_budget: nml_core::state::SidestepBudget {
             round: dint(&sub_dict(plain, "sidestep_budget"), "round", 0),
             used: dint(&sub_dict(plain, "sidestep_budget"), "used", 0),

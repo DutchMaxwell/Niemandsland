@@ -64,6 +64,11 @@ static func link_lost(main: Node) -> void:
 	main._on_relay_connection_lost()
 
 
+## The button Disconnect.
+static func leave_the_room(main: Node) -> void:
+	main._on_disconnect_pressed()
+
+
 ## The host is back in its room; the relay has not named anybody yet.
 static func link_is_back(main: Node) -> void:
 	main._on_host_rejoined()

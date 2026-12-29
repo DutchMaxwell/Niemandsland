@@ -451,10 +451,28 @@ func spend_caster_points(amount: int) -> bool:
 	return false
 
 
-## Resets caster points to the per-round value (for game reset).
+## Resets caster points to the per-round value (for game reset). From the Caster Group epoch an eligible group
+## is also bounded by the core's income, so an older stored income cannot refill the pool above its cap.
 func reset_caster_points() -> void:
-	casts_current = casts_per_round
+	if AiActRecorder.rules_epoch >= BattleSim.CASTER_GROUP_NUMBERS_EPOCH and caster_group_eligible():
+		casts_current = mini(casts_per_round, get_caster_income())
+	else:
+		casts_current = casts_per_round
 	_open_pool(-1)
+
+
+## Takes over a saved or joined Caster Group at the Caster Group epoch: an old pool above the cap or income
+## above the core's income is cut once, smaller values stay, and only a lost excess is reported.
+func _adopt_caster_points() -> void:
+	if AiActRecorder.rules_epoch < BattleSim.CASTER_GROUP_NUMBERS_EPOCH or not caster_group_eligible():
+		return
+	var was := casts_current
+	casts_per_round = mini(casts_per_round, get_caster_income())
+	casts_current = mini(casts_current, CASTER_POINTS_CAP)
+	if was > casts_current and BattleLog.live != null:
+		BattleLog.live.log_event(BattleLog.Category.GENERAL,
+			"Caster Group: %s - %d spell token(s) above the cap are lost (%d to %d)" % [
+				get_name(), was - casts_current, was, casts_current])
 
 
 ## Sets caster points to a specific value (for manual adjustment).
@@ -581,6 +599,7 @@ static func from_dict(data: Dictionary) -> GameUnit:
 	# Initialize caster points for old saves that don't have them
 	if unit.casts_per_round == 0 and unit.casts_current == 0:
 		unit.initialize_caster_points()
+	unit._adopt_caster_points()
 	unit._open_pool(int(data.get("lends", -1)))
 
 	return unit

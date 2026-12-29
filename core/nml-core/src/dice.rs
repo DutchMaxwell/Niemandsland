@@ -118,6 +118,9 @@ pub struct VolleyShot {
     pub hold_lost: bool,
 }
 
+/// What the human defender's Parry pick resolved to: an explicit answer, the suggested pick (empty/auto/closed), or a refused answer.
+pub enum ParryPick { Answered(Vec<i64>), Suggested, Refused }
+
 impl Tray {
     /// Notes one volley selection (`VolleyShot`); a no-op on a seeded tray.
     pub fn note_shot(&mut self, shot: impl FnOnce(bool) -> VolleyShot) {
@@ -560,7 +563,7 @@ impl Tray {
     }
 
     /// A Parry event reaches its choice `id`: the human defender is offered one when the event needs a choice.
-    pub fn parry_pick(&mut self, id: &str, owner: &str, event: &Event, faces: &[u8], human: bool) -> Option<Vec<i64>> {
+    pub fn parry_pick(&mut self, id: &str, owner: &str, event: &Event, faces: &[u8], human: bool) -> Option<ParryPick> {
         if !event.ask || !human { return None; }
         if self.feed.as_ref()?.free_choices.iter().all(|c| c.id != id) {
             self.offer_free(id.to_string(), None);
@@ -571,11 +574,13 @@ impl Tray {
             c.parry = Some(event.question(faces));
         }
         let answer = answer?;
-        match event.validate(&answer) {
-            Ok(counts) => Some(counts),
+        let suggested = answer.is_empty() || answer == "auto";
+        match event.validate(&answer, faces) {
+            Ok(_) if suggested => Some(ParryPick::Suggested),
+            Ok(counts) => Some(ParryPick::Answered(counts)),
             Err(why) => {
                 if let Some(c) = self.feed.as_mut().and_then(|f| f.free_choices.iter_mut().find(|c| c.id == id)) { c.bad = Some(why); }
-                None
+                Some(ParryPick::Refused)
             }
         }
     }
@@ -1063,6 +1068,8 @@ pub struct ShootResult {
     pub volley_fired: bool,
     /// The units whose own weapons rolled those attacks.
     pub(crate) fired: Vec<usize>,
+    /// The strike of a move through an enemy rolled attacks (`sim::tray_strafing`): that is shooting too, from 249.
+    pub(crate) struck: bool,
     /// The move that used the speed band. The table folds its own one-use records into that band.
     pub(crate) speed_move: Option<i64>,
     /// Unsaved wounds after Deadly, Shred and Regeneration — handed to the
@@ -4022,11 +4029,17 @@ pub(crate) fn parry_strike(pending: &mut [Pending<'_>], def: &Ctx, def_owner: &s
         let owner = tray.parry_ctx.as_ref().map_or_else(|| def_owner.to_string(), |x| x.2.clone());
         let human = tray.parry_ctx.as_ref().is_some_and(|x| x.3);
         let chosen = event.ask.then(|| tray.parry_pick(&parry_id, &owner, &event, &parry_faces, human)).flatten();
-        let counts = chosen.as_ref().unwrap_or(&event.recommendation);
-        if let Some(c) = chosen.as_ref().filter(|c| *c != &event.recommendation) {
-            let line = event.cancel_line(def_owner, c);
-            out.log.push(line.clone());
-            say_rule(tray, "parry", def.side, || line);
+        let counts = match &chosen { Some(ParryPick::Answered(c)) => c, _ => &event.recommendation };
+        if human && event.ask {
+            let line = match &chosen {
+                Some(ParryPick::Answered(c)) => event.cancel_line(def_owner, c),
+                Some(ParryPick::Suggested) => format!("{} (suggested)", event.cancel_line(def_owner, &event.recommendation)),
+                _ => String::new(),
+            };
+            if !line.is_empty() {
+                out.log.push(line.clone());
+                say_rule(tray, "parry", def.side, || line);
+            }
         }
         for ((i, six), cut) in at.into_iter().zip(event.mask(counts)) {
             if !cut { continue; }
