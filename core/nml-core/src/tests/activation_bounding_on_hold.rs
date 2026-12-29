@@ -68,6 +68,34 @@ fn a_hold_past_its_roll_is_refused() {
     }
 }
 
+/// The child of the test below: one Advance or Rush after a paid start, run where the rules trace is on.
+#[test]
+fn paid_roll_trace_child() {
+    let Ok(case) = std::env::var("NML_PAID_ROLL_CASE") else { return };
+    let (kind, roll) = case.split_once(' ').expect("a move kind and the inches rolled");
+    let end = run(ON, &game(false), kind.parse().expect("kind"), false, roll.parse().expect("inches"), 5.0).0;
+    assert!(matches!(end, ActStep::Done { .. }), "{case}: {end:?}");
+}
+
+/// A start the table paid is rolled there: at an Advance or a Rush the core takes those inches and rolls none of its own.
+/// No inches in a paid start: the player let the roll be.
+#[test]
+fn a_paid_roll_is_not_rolled_again_at_advance_or_rush() {
+    for kind in [ADVANCE, RUSH] {
+        for roll in [2.0, 0.0] {
+            let out = std::process::Command::new(std::env::current_exe().expect("test binary"))
+                .args(["--exact", concat!(module_path!(), "::paid_roll_trace_child").split_once("::").expect("crate").1, "--nocapture"])
+                .env("NML_TRACE_RULES", "1")
+                .env("NML_PAID_ROLL_CASE", format!("{kind} {roll}"))
+                .output()
+                .expect("spawn the trace child");
+            let (said, ran) = (String::from_utf8_lossy(&out.stderr), String::from_utf8_lossy(&out.stdout));
+            assert!(out.status.success() && ran.contains("1 passed"), "kind {kind}, roll {roll}: {ran}{said}");
+            assert!(!said.contains("[bounding]"), "kind {kind}, roll {roll}: the core rolled again: {said}");
+        }
+    }
+}
+
 #[test]
 fn a_rush_inside_the_roll_still_shoots() {
     let g = game(false);

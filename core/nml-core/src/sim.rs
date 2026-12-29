@@ -17529,20 +17529,20 @@ fn resolve_with(
         && bounding_bonus_in(action).is_none()
         && matches!(kind, ADVANCE | RUSH | CHARGE)
     {
+        // A start the table paid is rolled there: no inches in the act means that nobody rolled any, or that the player let them be.
+        let fresh = rng.as_deref_mut().filter(|_| !dice.as_ref().is_some_and(|(tray, _)| tray.paid_start()));
         if crate::start_rolls::asks_each(&next, si, seams.rules_epoch) {
-            // A start the table paid is rolled there: no inches in the act means that nobody rolled any, or that the player let them be.
-            let fresh = rng.as_deref_mut().filter(|_| !dice.as_ref().is_some_and(|(tray, _)| tray.paid_start()));
             let (inches, lines) = fresh.map(|r| crate::start_rolls::roll_each(statics, &next, si, seams.rules_epoch, r)).unwrap_or_default();
             own_d3 = Some(inches);
             lines
         } else { statics[pi_r].bounding_place.as_ref().and_then(|spec| {
             if rule_on(seams.rules_epoch, crate::acts::EPOCH_73_V36) {
-                bounding_move_in(spec, rng.as_deref_mut()).map(|(inches, line)| {
+                bounding_move_in(spec, fresh).map(|(inches, line)| {
                     move_d3_in = inches;
                     line
                 })
             } else {
-                place_d3_hop(&mut next, si, cover, spec, rng.as_deref_mut())
+                place_d3_hop(&mut next, si, cover, spec, fresh)
             }
         }).into_iter().collect() }
     } else {
