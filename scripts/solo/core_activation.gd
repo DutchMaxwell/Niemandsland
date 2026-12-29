@@ -8082,7 +8082,8 @@ static func settle_cut(main, seat: int, away: bool) -> void:
 	if s.is_empty():
 		AttackRecord.close(main, seat)
 		return
-	var made := gu != null and (attack_landed(gu, main.opr_army_manager.current_round) or AttackRecord.attacked(main, seat))
+	var made: bool = gu != null and (attack_landed(gu, main.opr_army_manager.current_round) or AttackRecord.attacked(main, seat) \
+		or SoloController.unit_gone(gu) and int(s["round"]) == main.opr_army_manager.current_round)   # nobody of it is left to begin again
 	if away and not made:
 		_cut = s
 		restart_cut(main)
@@ -8110,10 +8111,12 @@ static func settle_cut(main, seat: int, away: bool) -> void:
 	away = away or settling.get(seat) == GONE   # back, and lost for good on the way
 	settling.erase(seat)
 	AttackRecord.close(main, seat)
-	if away and not gu.is_activated:
+	var fallen := SoloController.unit_gone(gu)   # a dead unit has no End button after a rebuild: this table ends it for its player too
+	if (away or fallen) and not gu.is_activated:
 		_step_back(main, gu, s)
 		gu.activate(1)
-		main._log_rule_event(BattleLog.Category.GENERAL, "%s: its player is away, the activation ends with what has landed." % gu.get_name())
+		main._log_rule_event(BattleLog.Category.GENERAL, "%s: %s, the activation ends with what has landed." % [gu.get_name(),
+			"no model of it is left" if fallen else "its player is away"])
 		var over: bool = not main.network_manager.is_multiplayer_active()   # asked once: the link may change under a card below
 		main.network_manager.broadcast_unit_activation(gu)
 		await main._on_remote_activation_updated(gu)   # forgets the start, not before: who comes back is told that the attack is open
