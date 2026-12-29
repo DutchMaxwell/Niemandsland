@@ -683,8 +683,9 @@ static func _spotter_member_of(game_unit: GameUnit) -> GameUnit:
 	return null
 
 
-## The unit member (unit itself or a joined hero) that can pay for a cast right now, or null.
+## The unit member (unit itself or a joined hero) that belongs to the acting seat and can cast, or null.
 static func _caster_member_of(game_unit: GameUnit) -> GameUnit:
+	var seat := int(game_unit.unit_properties.get("player_id", 0))
 	var members: Array = [game_unit]
 	if game_unit.has_method("get_attached_heroes"):
 		members = members + game_unit.get_attached_heroes()
@@ -692,7 +693,21 @@ static func _caster_member_of(game_unit: GameUnit) -> GameUnit:
 		var mu := m as GameUnit
 		# No casts_current gate (maintainer 2026-07-22): with 0 tokens the entry must still be
 		# DISCOVERABLE — the spell picker then shows every spell disabled with the token count.
-		if mu != null and mu.is_caster() and mu.get_alive_count() > 0:
+		if mu != null and mu.is_caster() and mu.get_alive_count() > 0 \
+				and (seat == 0 or int(mu.unit_properties.get("player_id", seat)) == seat):
+			return mu
+	return null
+
+
+## A living caster hero attached to `game_unit` that belongs to another seat, or null.
+static func foreign_caster_of(game_unit: GameUnit) -> GameUnit:
+	var seat := int(game_unit.unit_properties.get("player_id", 0))
+	if seat == 0 or not game_unit.has_method("get_attached_heroes"):
+		return null
+	for m in game_unit.get_attached_heroes():
+		var mu := m as GameUnit
+		if mu != null and mu.is_caster() and mu.get_alive_count() > 0 \
+				and int(mu.unit_properties.get("player_id", seat)) != seat:
 			return mu
 	return null
 

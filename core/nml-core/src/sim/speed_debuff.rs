@@ -48,3 +48,18 @@ pub(super) fn pick(
         t.say(|| LogLine { rule: "utility_buff", category: Category::Combat, side: state.player[bearer], text, detail: None });
     }
 }
+
+/// Spend the pending adjustments of this activation together, even if a model stayed where it was.
+pub(super) fn spend(statics: &[UnitStatic], state: &mut State, si: usize, mut tray: Option<&mut Tray>) {
+    let host = state.attached_to[si].unwrap_or(si);
+    for u in std::iter::once(host).chain(state.attached[host].iter().copied()) {
+        let Some(picks) = state.speed_debuff.get_mut(u) else { continue };
+        for mods::SpeedDebuff(slot, _) in std::mem::take(picks) {
+            if let Some(t) = tray.as_deref_mut() {
+                let target = &statics[state.roster.profile[u]].name;
+                let model = crate::caster_group::model_label(state, u, slot);
+                say_rule(t, "speed_debuff", state.player[u], || format!("Speed Debuff: {target}, {model}, spent on this move"));
+            }
+        }
+    }
+}
