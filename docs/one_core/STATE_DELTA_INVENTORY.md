@@ -83,6 +83,7 @@ same commit as the struct change.
 | `speed_debuff` | pending table support for Speed Debuff | no | no | yes - pending [live slot, model number] pairs per member from pending epoch 247, absent when empty |
 | `bearers` | battle_sim.gd `_model_kit` (`auras` and `carries` of a `kits` entry) | no | no | no (capture input) |
 | `carried_rules` | battle_sim.gd `capture` (`AuraPicks.carried_entry`) | no | no | no (capture input) |
+| `gear_at_start` | — (built by the core when it reads the board, from `kits`, `bearers` and the command bearers) | no | no | no (core-derived; from pending epoch 256, empty below it; the table asks for a return as a step of its own and reads the board anew) |
 | `regiment` | battle_sim.gd:407 (AoF: Regiments tray yaw, front-edge anchor, frontage, starting models) | no | no | no (capture input; no activation writer yet) |
 | `mods` | battle_sim.gd:2119 | no | no | no (capture input) |
 | `mods_base` | battle_sim.gd:2122 | no | no | no (capture input) |
