@@ -7636,7 +7636,7 @@ static var _follow_ups := 0   # what runs now outside a noted activation: its st
 
 ## At the host a guest's activation is open until its End is here or the host has settled it, also while they are away.
 static func work_is_open() -> bool:
-	return _follow_ups > 0 or not _told_starts.is_empty() or not settling.is_empty()
+	return _follow_ups > 0 or not (_told_starts.is_empty() and settling.is_empty() and ActionReservation.open_grant.is_empty())
 
 
 static func followed_up(step: Callable) -> Variant:
@@ -7733,6 +7733,7 @@ static func told_start(seat: int) -> Dictionary:
 
 ## The host has lost a player: the time runs for every seat that has an activation open and nobody there.
 static func wait_for_lost(main) -> void:
+	ActionReservation.player_lost(main)
 	for seat: int in _told_starts:
 		if main.network_manager.is_host and main._solo_peer_for_slot(seat) == 0:
 			if settling.get(seat) == THERE: settling[seat] = LOST
@@ -7767,6 +7768,7 @@ static func wait_for_table(main, peer: int, attempt: int) -> void:
 
 ## The room is over: this table waits for nobody any more.
 static func settle_all(main) -> void:
+	ActionReservation.reset()
 	for seat: int in _told_starts.keys():
 		await settle_cut(main, seat, true)
 
@@ -8015,6 +8017,7 @@ static func _say_cut(main, unit: GameUnit) -> void:
 static func reset_all(main) -> void:
 	_tables += 1
 	_follow_ups = 0
+	ActionReservation.reset()
 	for id in _sessions.keys():
 		close_session(main, id, false)   # the host keeps where it began: this game may be closed before it goes back there
 	if main != null and main.save_manager != null:
