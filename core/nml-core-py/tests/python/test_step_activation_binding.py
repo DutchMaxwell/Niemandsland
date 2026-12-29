@@ -238,3 +238,77 @@ def test_a_reanimation_start_asks_its_pool_and_lists_the_revived_model():
     assert [(r["unit"], r["wounds"]) for r in done["revived"]] == [(unit, 1)], done["revived"]
     assert len(done["revived"][0]["at"]) == 3
     assert done["state"].plain()["units"][unit]["alive"] == carrier["alive"] + 1
+
+
+def test_a_parry_question_asks_only_with_human_seats_and_carries_its_mark():
+    """Parry at epoch 245 through the public Python call: a human defender asks one choice whose dictionary is the Godot
+    binding's shape, including `mark` beside `faces`; without the human-seats mask the core resolves it automatically."""
+    import nml_core
+
+    source = json.loads(SOURCE.read_text())
+    header = source["header"]
+    template = header["profiles"]["1793356002.9857_2392302156"]
+    charger, defender = json.loads(json.dumps(template)), json.loads(json.dumps(template))
+    for key, profile in (("a", charger), ("b", defender)):
+        profile.update({
+            "unit_id": key, "attached_hero_rules": [], "item_grants": [], "special_rules": [],
+            "model_count": 1, "wounds_max": [3], "tough": 3, "quality": 3, "defense": 4,
+            "move_bands": {"advance": 6.0, "rush": 12.0, "charge": 12.0},
+        })
+    charger.update(name="Charger", weapons=[
+        {"name": "Blade", "attacks": 1, "count": 1, "range": 0, "ap": 0, "rules": []},
+        {"name": "Heavy", "attacks": 1, "count": 1, "range": 0, "ap": 1, "rules": ["AP(1)"]},
+    ])
+    defender.update(name="Defender", weapons=[], special_rules=["Parry(1)"])
+    header["profiles"] = {"a": charger, "b": defender}
+    header["knobs"]["rules_epoch"] = 245
+    state = {
+        "objectives": source["state"].get("objectives", []), "round": 1, "rounds_total": 4, "scoring": "end",
+        "unit_order": ["a", "b"],
+        "units": {
+            "a": {"player": 1, "alive": 1, "positions": [[-0.270793080329895, 0.0, -0.10872817039489746]],
+                  "wounds": [3], "radii": [0.02], "activated": False,
+                  "kits": [{"equipment": 0, "weapons": ["Blade", "Heavy"], "wounds_max": 3}]},
+            "b": {"player": 2, "alive": 1, "positions": [[-0.230793080329895, 0.0, -0.10872817039489746]],
+                  "wounds": [3], "radii": [0.02], "activated": False,
+                  "kits": [{"equipment": 0, "weapons": [], "wounds_max": 3}]},
+        },
+    }
+    core = nml_core.load(str(REPO))
+    core.set_header(header)
+    state = core.state_of(state)
+    start = [{"t": "begin"}, {"t": "intent", "kind": 3, "charge": "b", "no_step": False, "no_defender_step": False}]
+
+    def drive(seats=None, prefix=()):
+        transcript = start + list(prefix)
+        for _ in range(30):
+            answer = core.step_activation(state, "a", transcript, False) if seats is None else core.step_activation(state, "a", transcript, False, seats)
+            if answer["step"] == "need_roll":
+                kind, count = answer["kind"], answer["faces"]
+                transcript.append({"t": "faces", "faces": [6 if kind not in ("defense", "morale") else 1] * count})
+            else:
+                return answer, transcript
+        raise AssertionError("the activation did not settle")
+
+    auto, _ = drive()
+    assert auto["step"] == "done", auto
+    explicit_zero, _ = drive(0)
+    assert explicit_zero["step"] == "done", explicit_zero
+    asked, transcript = drive(1 << 2)
+    assert asked["step"] == "need_choice", asked
+    assert set(asked) == {"step", "id", "options", "owner", "wounds", "deadly", "lines", "landings",
+                          "groups", "blocked", "recommendation", "faces", "mark"}
+    assert (asked["id"], asked["owner"], asked["options"], asked["wounds"], asked["deadly"]) == (
+        "parry_pick:a:b:melee:strike#1", "b", [], 0, [])
+    assert asked["groups"] == [
+        {"sources": ["Blade"], "ap": 0, "deadly": 0, "on6": False, "count": 1},
+        {"sources": ["Heavy"], "ap": 1, "deadly": 0, "on6": False, "count": 1},
+    ]
+    assert (asked["blocked"], asked["recommendation"], asked["faces"]) == (1, [0, 1], [6])
+    assert len(asked["mark"]) == 16 and all(c in "0123456789abcdef" for c in asked["mark"]), asked["mark"]
+
+    answer = {"t": "choice", "id": asked["id"], "option": f"1,0@{asked['mark']}"}
+    done, _ = drive(1 << 2, [answer])
+    assert done["step"] == "done", done
+    wrong = core.step_activation(state, "a", transcript + [{"t": "choice", "id": asked["id"], "option": "1,0@0000000000000000"}], False, 1 << 2)
+    assert wrong["step"] == "refused" and "this answer belongs to another Parry roll" in wrong["reason"], wrong
