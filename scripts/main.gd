@@ -1290,6 +1290,7 @@ func _solo_activate_one_ai_body(restart: GameUnit = null) -> GameUnit:
 	# is skipped in batch, so every headless harness stays byte-identical.
 	if not _solo_batch:
 		await get_tree().process_frame
+	if table != _table_generation: return null
 	if _solo_game_finished:
 		return null
 	# #162: the AI's activation is "the next activation" — open take-backs expire.
@@ -1307,6 +1308,7 @@ func _solo_activate_one_ai_body(restart: GameUnit = null) -> GameUnit:
 	else:
 		# The saved board already includes Spawn and Reanimation. Rebuild only the wound baseline.
 		_solo_snapshot_activation_wounds(peek)
+	if table != _table_generation: return null
 	# One-core P3 step 42 (flag on): a plain unit's board BEFORE its move, for the core's volley (_run_ai_shooting).
 	_solo_core_ai_h = CoreActivation.capture(self, true) \
 		if peek != null and CoreActivation.applies(self) and CoreActivation.is_plain(peek) else 0
@@ -4298,6 +4300,8 @@ func core_activation_start(gu: GameUnit) -> bool:
 		return true   # handled: a reserve unit arrives at a round start, it is never activated from the tray
 	if not CoreActivation.is_lifecycle_unit(self, gu) or gu.is_activated or CoreActivation.session_open(gu.unit_id):
 		return false
+	if CoreActivation.start_running(self, _solo_combat_unit(gu)):
+		return true
 	if CoreActivation.result_pending(self):
 		return true
 	_ensure_solo_controller()   # an agreed online room (no AI seat) has none until its first attack or round end
@@ -7364,9 +7368,15 @@ func begin_activation(unit: GameUnit) -> bool:
 
 
 func _run_start_rules(host: GameUnit) -> bool:
-	_sync_unit_property(host, "activation_started_round", opr_army_manager.current_round)
+	var mark: Array = CoreActivation.begin_start_mark(self, host)
+	if mark.is_empty(): return false
 	var spawned: bool = await _solo_try_spawn(host)
+	if not CoreActivation.start_mark_live(self, host, mark):
+		CoreActivation.finish_start_mark(self, host, mark)
+		return spawned
 	var started: Dictionary = await CoreActivation.run_start(self, host)
+	if CoreActivation.finish_start_mark(self, host, mark):
+		_sync_unit_property(host, "activation_started_round", opr_army_manager.current_round)
 	return spawned or bool(started.get("acted", false))
 
 
@@ -13811,6 +13821,8 @@ func _solo_waiting_for_start() -> bool:
 func _on_next_round() -> void:
 	if _round_action_finished() or _solo_waiting_for_start():
 		return
+	if CoreActivation.next_round_start_hold(self):
+		return
 	var rnd: int = opr_army_manager.current_round if opr_army_manager != null else 1
 	var fin: bool = _solo_final_round_active()
 	# Solo (acceptance 0.3.16): the question names the player's activations still open, which moving on skips.
@@ -13833,7 +13845,8 @@ func _do_next_round(asked_in := 0) -> void:
 		return
 	if asked_in > 0 and opr_army_manager != null and asked_in != opr_army_manager.current_round:
 		return
-	if _round_action_finished() or _solo_waiting_for_start() or CoreActivation.result_pending(self):
+	if _round_action_finished() or _solo_waiting_for_start() or CoreActivation.result_pending(self) \
+			or CoreActivation.next_round_start_hold(self):
 		return
 	if CoreActivation.next_round_morale_hold(self):
 		return
