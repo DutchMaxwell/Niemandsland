@@ -386,21 +386,19 @@ func test_sync_game_state_from_host_is_forwarded() -> void:
 
 # ===== Clear Table belongs to the host =====
 
-## Only the host's clear replaces the table; what a guest sends is a request, and only the host hears it.
-func test_only_the_host_clears_and_a_guest_asks() -> void:
+## Only the host's clear replaces the table; a guest's clear and a raw request are ignored, with no answer.
+func test_only_the_host_clears_and_a_guest_cannot_ask() -> void:
 	var nm := _make_manager()
 	var cleared: Array = []
-	var asked: Array = []
 	nm.remote_table_clearing.connect(func() -> void: cleared.append(1))
-	nm.clear_table_requested.connect(func(number: Array, from: int) -> void: asked.append([number, from]))
 	nm._on_raw_command(GUEST, _rpc_frame("clear_objects_networked", [["a room", 4], true]))
 	assert_array(cleared).override_failure_message("a guest's clear emptied this table").is_empty()
 	assert_array(nm.table_number.wire()).override_failure_message("a guest's clear named this table").is_empty()
-	nm._on_raw_command(GUEST, _rpc_frame("request_clear_table", [["a room", 4]]))
-	assert_array(asked).override_failure_message("a guest took another guest's request").is_empty()
 	nm.is_host = true
 	nm._on_raw_command(GUEST, _rpc_frame("request_clear_table", [["a room", 4]]))
-	assert_array(asked).is_equal([[["a room", 4], GUEST]])
+	assert_array(cleared).override_failure_message("a guest's request cleared this table").is_empty()
+	assert_array(nm.table_number.wire()).override_failure_message("a guest's request named this table").is_empty()
+	assert_bool(nm.has_method("request_clear_table")).override_failure_message("the request handler still exists").is_false()
 	nm.is_host = false
 	nm._on_raw_command(HOST, _rpc_frame("clear_objects_networked", [["a room", 5], true]))
 	assert_int(cleared.size()).is_equal(1)

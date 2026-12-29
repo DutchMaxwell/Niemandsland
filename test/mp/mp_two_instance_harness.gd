@@ -375,11 +375,17 @@ func _run_command(seq: int, action: String, payload: Dictionary) -> void:
 		ReplacedTable.open_clear_question(_main)
 	elif action == "confirm_clear":
 		var question := _find_card("Clear Table")
-		ok = question != null
-		if ok:
-			question.resolve(true)
+		if _main.network_manager.follows_a_host():
+			ok = question == null   # a guest is refused at the press, with no question to confirm
+		else:
+			ok = question != null
+			if ok:
+				question.resolve(true)
 	elif action in CARDS:
 		var card := _find_card(CARDS[action])
+		ok = card != null
+		if ok:
+			card.resolve(bool(payload.get("yes", false)))
 		ok = card != null
 		if ok:
 			card.resolve(bool(payload.get("yes", false)))
