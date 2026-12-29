@@ -394,7 +394,7 @@ impl NmlCore {
         let state = &mut self.slab[i].as_mut().unwrap().cap.state;
         let absent = Terrain::absent();
         let terrain = self.header.as_ref().map(|hd| &hd.terrain).unwrap_or(&absent);
-        let Some(stood) = nml_core::activation::stand_after_exit(state, &unit.to_string(), &at, seams, terrain) else { self.release(copy); return 0 };
+        let Some(stood) = nml_core::activation::stand_after_exit(state, &unit.to_string(), &at, None, seams, terrain) else { self.release(copy); return 0 };
         *state = stood;
         copy
     }

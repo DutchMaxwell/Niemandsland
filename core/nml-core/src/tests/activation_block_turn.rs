@@ -337,3 +337,21 @@ fn a_block_turn_only_is_reported_with_and_without_hero() {
     let pose_solo = BlockPose { anchor: to.to_world([0.0, to.half_extents[1]]), facing_rad: to.facing_rad, ranks: None };
     assert!(block_only_turned(&st_solo, 0, ADVANCE, &at_solo, Some(pose_solo), BLOCK), "single block 45 deg turn is Hold");
 }
+
+#[test]
+fn a_block_that_arrives_stands_with_its_front() {
+    let (mut held, statics) = line();
+    held.positions[0] = Vec::new();   // held in reserve
+    (held.dormant_models, held.dormant_wounds) = (vec![0; held.positions.len()], vec![Vec::new(); held.positions.len()]);
+    (held.dormant_models[0], held.dormant_wounds[0]) = (2, vec![1; 2]);
+    let arrive = |epoch| {
+        let mut st = held.clone();
+        crate::deployment::arrive_unit(&mut st, 0, (0.3, 0.6), 2, &statics[0], &[(0.0, 0.0), (0.025, 0.0)], epoch);
+        let mid = st.positions[0].iter().fold([0.0, 0.0], |a, p| [a[0] + p[0] / 2.0, a[1] + p[2] / 2.0]);
+        let centre = crate::regiment::block(&st, 0).unwrap().centre;
+        ((centre[0] - mid[0]).hypot(centre[2] - mid[1]) / INCHES_TO_METERS, st.regiment[0].unwrap().anchor)
+    };
+    let (off, _) = arrive(BLOCK);
+    assert!(off < 0.01, "the front stayed {off:.1}\" behind");
+    assert_eq!(arrive(BLOCK - 1).1, held.regiment[0].unwrap().anchor);
+}
