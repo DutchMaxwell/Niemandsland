@@ -288,8 +288,8 @@ func test_an_army_that_never_came_takes_its_ready_along() -> void:
 
 
 ## A request the host had sent before it paused (an Ambush turn question) is not asked again once it is back: its next
-## full table is asked from scratch, and a stale answer would answer the wrong question. The aura pick signal alone stays,
-## because nothing asks it again on its own.
+## full table is asked from scratch, and a stale answer would answer the wrong question. So does its word that its aura picks
+## stand: it says it again when this table stands.
 func test_a_held_request_of_the_host_goes_when_it_pauses() -> void:
 	var rebuilding := [true]
 	var made := _guest_with_unit(rebuilding)
@@ -301,7 +301,7 @@ func test_a_held_request_of_the_host_goes_when_it_pauses() -> void:
 	nm.drop_held_of_host()
 	rebuilding[0] = false
 	nm._process(0.0)
-	assert_array(seen).is_equal(["aura_ready"])
+	assert_array(seen).is_empty()
 
 
 ## The host had refused this guest's Ready and went away before that was handed out: it counts at once, or the way back would
