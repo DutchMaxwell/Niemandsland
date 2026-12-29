@@ -1119,6 +1119,21 @@ fn with_heroes(state: &State, si: usize, models: usize, rules_epoch: u32) -> Opt
     Some(all)
 }
 
+/// The action after disembarking and whether the exit spent the move. Keep a Charge for the refusal below.
+fn after_exit(declared: i64, kind: i64, recorded: bool, rules_epoch: u32) -> (i64, bool) {
+    let exited = recorded && rule_on(rules_epoch, crate::acts::EPOCH_199_MARK_GRANTS);
+    (if exited && declared != CHARGE { ADVANCE } else { kind }, exited)
+}
+
+/// The landing ring previews an intent with a teleport, so the declared action stands until the exit is applied.
+pub fn teleport_reach_in(rule: &str, declared: i64, exited: bool, rules_epoch: u32) -> f64 {
+    let (kind, _) = after_exit(declared, declared, exited, rules_epoch);
+    if rule == "Teleport" && kind == HOLD {
+        return 0.0;
+    }
+    crate::unit::teleport_cap_in(rule, kind == RUSH)
+}
+
 /// Leaving a transport spends the unit's move action: no second move and no charge remain.
 fn exited_refusal(name: &str) -> String {
     format!("{name} left its transport - the exit was its Advance, it cannot move or charge.")
@@ -1909,11 +1924,10 @@ fn step_recorded(statics: &[UnitStatic], state: &State, unit: &str, terrain: &Te
     };
     let stepped = match way { Way::Stepped(who, inches) => Some((who, inches)), _ => None };
     // After its own exit the unit has made an Advance: it may shoot, never as a Hold, and it cannot charge.
-    let exited = t.contains(&Input::Exited) && rule_on(seams.rules_epoch, crate::acts::EPOCH_199_MARK_GRANTS);
+    let (kind, exited) = after_exit(declared, kind, t.contains(&Input::Exited), seams.rules_epoch);
     if exited && declared == CHARGE && enforce {
         return ActStep::Refused { index: at_intent, reason: exited_refusal(name) };
     }
-    let kind = if exited && declared != CHARGE { ADVANCE } else { kind };
     // The exit was that Advance: it uses up the lent rules an Advance uses up.
     let mut left = None;
     if let (true, Some(i)) = (exited, at) {
@@ -6822,6 +6836,16 @@ mod tests {
     }
 
     const OK: Check = Check::Ok { lines: Vec::new() };
+
+    #[test]
+    fn teleport_reach_after_exit_uses_the_action_the_unit_took() {
+        assert_eq!(teleport_reach_in("Teleport", HOLD, false, 199), 0.0);
+        assert_eq!(teleport_reach_in("Teleport", HOLD, true, 199), 3.0);
+        assert_eq!(teleport_reach_in("Teleport", RUSH, true, 199), 3.0);
+        assert_eq!(teleport_reach_in("Teleport", RUSH, false, 199), 6.0);
+        assert_eq!(teleport_reach_in("Teleport", RUSH, true, 198), 6.0);
+        assert_eq!(teleport_reach_in("Ethereal", RUSH, true, 199), 6.0);
+    }
 
     #[test]
     fn a_drop_after_the_exit_from_a_transport_is_refused_from_199() {
