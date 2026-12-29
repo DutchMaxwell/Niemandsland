@@ -550,7 +550,7 @@ static func seeded_volley(main: Node, att: GameUnit, foe: GameUnit, human: bool)
 	var before := tray_rng_state(main)
 	var started := true
 	if human:
-		started = await main.core_activation_start(att)
+		started = await main.core_activation_start(att) and CoreActivation.session_open(att.unit_id)
 		if started:
 			await fire(main, att, foe)
 	else:
