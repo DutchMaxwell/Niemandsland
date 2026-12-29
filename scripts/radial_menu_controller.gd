@@ -1545,7 +1545,8 @@ func _end_fallen_units_activation(unit: GameUnit) -> void:
 
 
 func _wounds_card_on(game_unit: GameUnit) -> bool:
-	return wounds_dialog != null and wounds_dialog.visible and _wounds_dialog_unit == game_unit
+	return wounds_dialog != null and wounds_dialog.visible and _wounds_dialog_unit != null \
+		and CoreActivation.acting(_wounds_dialog_unit) == game_unit
 
 
 ## If the model belongs to a regiment movement-tray block, re-rank the block so the

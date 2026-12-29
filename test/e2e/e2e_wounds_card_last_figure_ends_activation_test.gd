@@ -164,10 +164,10 @@ func _count_spell_toast(node: Node) -> void:
 		_spell_toasts += 1
 
 
-func _activation_log_lines() -> int:
+func _activation_log_lines(unit_name := "Mine") -> int:
 	var count := 0
 	for line in _t.lines:
-		if str(line).contains("Mine activated"):
+		if str(line).contains(unit_name + " activated"):
 			count += 1
 	return count
 
@@ -227,3 +227,26 @@ func test_two_received_edits_end_the_fallen_unit_once() -> void:
 	await _t.runner.simulate_frames(6)
 	assert_bool(mine.is_activated).override_failure_message("two edits did not end the fallen unit").is_true()
 	assert_int(_activation_log_lines()).override_failure_message("two edits ended the unit more than once").is_equal(1)
+
+func test_online_a_received_kill_waits_for_the_open_card_of_a_joined_hero() -> void:
+	_t = await SkirmishTable.boot(self, "O")
+	_t.net.human_slots = [2]
+	_t.net.peer_to_slot = {1: 1, 2: 2}
+	_t.net.slot_to_peer = {1: 1, 2: 2}
+	var squad := _t.unit("aof", 1, "Squad", 1, 1, 0.0, 0.0)
+	var leader := _t.unit("aof", 1, "Leader", 1, 3, 0.0, 2.0, {}, ["Hero"])
+	_t.unit("aof", 1, "Other", 1, 1, -10.0, 0.0)
+	_t.unit("aof", 2, "Foe", 1, 1, 10.0, 0.0)
+	EquipmentDistributor.attach_hero_to_unit(leader, squad)
+	assert_bool(await _t.start(squad)).is_true()
+	_t.net._deliver(2, {"t": "rpc", "p": {"m": "sync_model_wounds", "a": [squad.unit_id, 0, 0, false]}})
+	await _t.runner.simulate_frames(4)
+	assert_bool(squad.is_activated).override_failure_message("fixture: the host's fall already ended the activation").is_false()
+	_t.main.radial_menu_controller.card_open_wounds(leader)
+	_t.net._deliver(2, {"t": "rpc", "p": {"m": "sync_model_wounds", "a": [leader.unit_id, 0, 0, false]}})
+	await _t.runner.simulate_frames(6)
+	assert_bool(squad.is_activated).override_failure_message("the received kill ended the activation under the joined Hero's open card").is_false()
+	_card().close()
+	await _t.runner.simulate_frames(6)
+	assert_bool(squad.is_activated).override_failure_message("closing the joined Hero's card did not end the fallen unit's activation").is_true()
+	assert_int(_activation_log_lines("Squad")).override_failure_message("the joined Hero's end was logged more than once").is_equal(1)
