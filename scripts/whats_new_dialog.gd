@@ -55,7 +55,11 @@ func open(unseen_only: bool = false, in_game: bool = false) -> bool:
 ## leave the lower half of a tall sheet empty (gap review 28.11., sheet 08). Measured one
 ## frame on, once the cards are wrapped at their width.
 func _fit_to_cards() -> void:
-	await get_tree().process_frame
+	if not get_tree().process_frame.is_connected(_apply_fit_to_cards):
+		get_tree().process_frame.connect(_apply_fit_to_cards, CONNECT_ONE_SHOT)
+
+
+func _apply_fit_to_cards() -> void:
 	var spare := (_cards.get_parent() as Control).size.y - _cards.size.y
 	if visible and spare > 1.0:
 		size.y = int(size.y - spare)

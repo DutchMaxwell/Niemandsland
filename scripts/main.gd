@@ -1416,6 +1416,8 @@ func _solo_activate_one_ai_body(restart: GameUnit = null, over := Callable()) ->
 			_log_rule_event(BattleLog.Category.GENERAL, "%s spends its activation idle — recovers from Shaken" % unit.get_name(), true)
 		return unit
 	var has_move: bool = not solo_controller.last_move_paths.is_empty()
+	# A pivot can animate every base while the whole regiment stands.
+	var spends_speed: bool = has_move and not report.get("only_turned", false)
 	var target: GameUnit = report.get("target")
 	if battle_log != null and bool(report.get("aircraft", false)):
 		# Aircraft narration (GF v3.5.1): the move is a straight strafing lane, never a ground walk —
@@ -1468,6 +1470,7 @@ func _solo_activate_one_ai_body(restart: GameUnit = null, over := Callable()) ->
 	if has_move:
 		await _solo_pace_attention()   # (f) before attacks resolve
 		if table != _table_generation: return unit
+	if spends_speed:
 		_solo_spend_once_kind(unit, ["speed"], "", int(report["action"]))
 	# Dangerous terrain (goal 003 P3 + Bug 23): every affected model — crossed OR activated in it —
 	# rolls its TOUGH value in dice (GF v3.5.1 p.12); each 1 wounds the unit.
