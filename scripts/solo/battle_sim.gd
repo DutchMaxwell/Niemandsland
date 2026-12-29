@@ -232,6 +232,8 @@ static func _living_centre(u: GameUnit) -> Variant:
 const TWO_BEARERS_EPOCH := 104
 ## Mirror of the core's `PENDING_EPOCH_TURNED_OVAL_BASE`: oval base turns are captured from this epoch on.
 const TURNED_OVAL_BASE_EPOCH := 240
+## Mirror of the core's `PENDING_EPOCH_CASTER_GROUP`: the card's model numbers are captured from this epoch on.
+const CASTER_GROUP_NUMBERS_EPOCH := 246
 
 
 ## KIT-BEARER-NAME: the index in `u.models` of the model carrying `rule` (Banner or Musician) - the first whose equipment
@@ -337,6 +339,8 @@ static func capture(army: OPRArmyManager, objectives_provider: Callable = Callab
 		var wounds: Array = []
 		var radii: Array = []
 		var base_turns: Array = []
+		var model_numbers: Array = []   # Caster Group: card's 1-based model numbers, slot-aligned with wounds
+		var collect_numbers := AiActRecorder.rules_epoch >= CASTER_GROUP_NUMBERS_EPOCH and u.has_special_rule("Caster Group")
 		var kits: Array = []   # tray-exact S2: one _model_kit per living model, aligned with positions
 		# Arrivals S1: a unit still on the tray (Ambush reserve) enters the
 		# snapshot DORMANT — zero table presence (alive=0, so every existing
@@ -370,6 +374,8 @@ static func capture(army: OPRArmyManager, objectives_provider: Callable = Callab
 				radii.append(SoloController.model_base_radius_m(m as ModelInstance))
 				if bool(u.unit_properties.get("base_is_oval", false)) and AiActRecorder.rules_epoch >= TURNED_OVAL_BASE_EPOCH:
 					base_turns.append(m.node.global_rotation.y)
+				if collect_numbers:
+					model_numbers.append(int((m as ModelInstance).model_index) + 1)
 				kits.append(_model_kit(m as ModelInstance))
 		# NML-1073 S1: attachment as snapshot KEYS (not GameUnit refs — the plain-state
 		# encoder can't carry object references) — lets _spacing_fraction exempt a
@@ -435,6 +441,8 @@ static func capture(army: OPRArmyManager, objectives_provider: Callable = Callab
 			var musician := _command_bearer(u, "Musician") if named else bearer
 			if kit.has("Banner") and kit.has("Musician") and musician != bearer:
 				units[uid]["cmd_musician"] = _bearer_slot(u, musician)
+		if not dormant and not model_numbers.is_empty() and u.caster_group_eligible():
+			units[uid]["model_numbers"] = model_numbers
 		if dormant:
 			var du: Dictionary = units[uid]
 			du["dormant"] = true
@@ -533,7 +541,8 @@ const _UNIT_DYNAMIC := ["alive", "wounds", "radii", "base_turns", "in_cover", "s
 	"attached", "attached_to",   # NML-1073 S1: capture()'s attachment keys, verbatim
 	"kits",   # tray-exact S2: casualty_order's per-model read, aligned with positions (io.rs PlainKit)
 	"cmd_bearer",   # ruling D16: the command-group bearer's slot, -1 = killed (io.rs `cmd_bearer`)
-	"cmd_musician", "carried_rules"]   # KIT-BEARER-NAME: the Musician's own slot; rule -> item carriers at the start (io.rs)
+	"cmd_musician", "carried_rules",   # KIT-BEARER-NAME: the Musician's own slot; rule -> item carriers at the start (io.rs)
+	"model_numbers"]   # Caster Group: card's 1-based model numbers, slot-aligned with positions (io.rs)
 ## `with_profile` false skips the per-unit STATIC profile (identical on every
 ## node of one game — a recorder that already wrote it once, e.g. NML-1073's
 ## nodes.jsonl header line, passes false to save the recompute AND the bytes).

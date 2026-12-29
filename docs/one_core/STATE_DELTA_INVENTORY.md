@@ -51,6 +51,7 @@ same commit as the struct change.
 | `vp_memo` | battle_sim.gd:2188 | no | no | no (mission ledger) |
 | `cast_events` | battle_sim.gd:2286 | no | no | no (cast log input) |
 | `player` | battle_sim.gd:2108 | no | no | no (structural input) |
+| `owner` | battle_sim.gd:549 (real owner seat when co-op projects `player` to a side; empty when equal) | no | no | no (structural input) |
 | `alive` | battle_sim.gd:2110 | guard (`removed`/`alive`) | per model `is_alive` | no |
 | `activated` | battle_sim.gd:2125 | no | yes | no (the table sets it) |
 | `shaken` | battle_sim.gd:2123 | yes (`land_delta`) | yes | no |
@@ -78,6 +79,8 @@ same commit as the struct change.
 | `cmd_musician` | not yet (AoF: Skirmish command groups, the Musician on its own model) | no | no | yes - the table must carry it each call beside `cmd_bearer` (KIT-BEARER-NAME, table side) |
 | `caster_bearer` | not yet (Caster Group, table side P6/P7) | no | no | yes - the table must carry it each call (Caster Group, table side) |
 | `caster_committed` | not yet (Caster Group, table side P6/P7) | no | no | yes - the table must carry it each call (Caster Group, table side) |
+| `model_numbers` | battle_sim.gd:444 (1-based card numbers, slot-aligned with positions) | no | no | yes - retain through losses for Caster Group and Speed Debuff from pending epoch 247 |
+| `speed_debuff` | pending table support for Speed Debuff | no | no | yes - pending [live slot, model number] pairs per member from pending epoch 247, absent when empty |
 | `bearers` | battle_sim.gd `_model_kit` (`auras` and `carries` of a `kits` entry) | no | no | no (capture input) |
 | `carried_rules` | battle_sim.gd `capture` (`AuraPicks.carried_entry`) | no | no | no (capture input) |
 | `regiment` | battle_sim.gd:407 (AoF: Regiments tray yaw, front-edge anchor, frontage, starting models) | no | no | no (capture input; no activation writer yet) |
@@ -96,12 +99,13 @@ same commit as the struct change.
 | `buffs` | main.gd:447 | spent once buffs (`land_delta`, C-15 / #2924); a buff the core ADDS is not carried. A record's `model` flag (picked for one model, `LiveMod::model`) lives in the table's `spell_records`, travels to the other table and into the save with them; no other model of the chain reads or spends it | no | no (delta) |
 | `cast_buffs` | none (core bookkeeping) | names the buff / debuff effects this activation's casts landed: the ones its volley or next cast spent (`buffs_spent`, CAST-O7) and the ones still standing (`buffs_gained`, CC-8c; effect-less spells included) | no | no (report-only list, cleared at the activation start) |
 | `beat_buffs` | none (core bookkeeping) | unspent pre-attack beat buff / debuff records this activation placed (`UnitDelta::beat_buffs_left`, landed by `CoreActivation._land_beat_buffs`; its `model` flag goes into the `spell_records` entry) | no | no (transient per-activation ledger, cleared at the activation start) |
-| `beat_teleported` | none (core bookkeeping) | unit index whose Teleport / Ethereal reposition executed in this activation (`UnitDelta::teleport_used`, landed by `CoreActivation._land_teleport`) | no | no (transient per-activation ledger, cleared at the activation start) |
+| `beat_teleported` | none (core bookkeeping) | the units whose Teleport / Ethereal reposition executed in this activation: the unit itself, from 249 in a joined unit each member it placed (`UnitDelta::teleport_used`, landed by `CoreActivation._land_teleport`) | no | no (transient per-activation ledger, cleared at the activation start) |
 | `step_offered` | none (core bookkeeping) | the lent rules for the move after a volley that the core leaves to the unit's player (`UnitDelta::buffs_offered`, landed by `CoreActivation._land_buffs`, which marks the table's record) | no | yes, through the record's mark `offered` (`spell_records`) |
 | `lent_late` | none (core bookkeeping) | the rules for a move that a spell lent the acting unit after its move: the end of this activation does not use them up (`lent::moved`) | no | no (written by the cast, read and cleared when the activation is resolved) |
 | `casualty_f32` | none (core bookkeeping) | `EPOCH_94_PARITY_BATCH`: the casualty order measures distance the table's way (f32); set from the seams at the activation's start | no | no (not serialised, false on a board that never ran an activation) |
 | `vs_mark_round` | main.gd:24332 | yes (`land_delta`, P4.0-4e) | no | no (delta) |
 | `hit_and_run_round` | act_recorder.gd:1153 | yes (`_land_own_step`, including a step with no room to move) | no | no (delta) |
+| `fired_round` | none yet (the table's own `shot_round` is the lock of the whole unit and is no source for it) | the round in which this member rolled attacks in the last volley of his unit, a miss counts; written for the members of a joined unit from `PENDING_EPOCH_JOINED_EXTRA_MOVES`, emptied when the unit's next volley begins, read by the step after a volley (`sim::step_after`) | no | no (delta, `stamps`; never sent below that epoch) |
 | `dash_round` | act_recorder.gd:1156 | yes (`_land_own_step`, end-of-activation Dash) | no | no (delta) |
 | `moved_round` | act_recorder.gd:1279 | yes (`_land_stamps`, also `_land_own_step` for Dash and Hit & Run) | X/Z only | no (delta) |
 | `act_moved_round` | act_recorder.gd:1193 | yes (`STEP_STAMPS`, core-owned since epoch 110) | no | no (delta) |

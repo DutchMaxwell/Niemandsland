@@ -20,7 +20,7 @@ const TOUCH_IN: f64 = 0.0025 / IN2M;
 /// A model this far above the table stands on something it climbed.
 const RAISED_M: f64 = 0.005;
 
-fn on_table(st: &State, u: usize) -> bool { st.alive[u] > 0 && !st.positions[u].is_empty() }
+pub(crate) fn on_table(st: &State, u: usize) -> bool { st.alive[u] > 0 && !st.positions[u].is_empty() }
 
 fn host_of(st: &State, u: usize) -> usize {
     st.attached_to.get(u).copied().flatten().unwrap_or(u)
@@ -122,18 +122,20 @@ pub fn rest_illegal(st: &State, t: &Terrain, units: &[usize], rules_epoch: u32) 
 
 /// GF and AoF Core Rules v3.6.1, General Movement: a unit comes within 1" of another unit only when it charges. The
 /// nearest other unit, friend or enemy, that a model of `si` or its joined Heroes stands within 1" of at `after`, unless
-/// it stood that close to it at `before` and came no closer. Aircraft and Regiments blocks are not measured.
-pub(crate) fn crowded(before: &State, after: &State, si: usize, rules_epoch: u32) -> Option<usize> {
+/// it stood that close to it at `before` and came no closer. The unit it has `charged` may be touched, never stood upon.
+/// Aircraft and Regiments blocks are not measured.
+pub(crate) fn crowded(before: &State, after: &State, si: usize, charged: Option<usize>, rules_epoch: u32) -> Option<usize> {
     let loose = |u| crate::activation::aircraft_passage(before.aircraft[u], rules_epoch) || crate::regiment::block(before, u).is_some();
     let me = host_of(before, si);
     let gap = |st: &State, v: usize| formation_units(st, me)
         .flat_map(|u| (0..st.positions[u].len()).map(move |k| (u, k)))
         .flat_map(|(u, k)| formation_units(st, v).flat_map(move |w| (0..st.positions[w].len()).map(move |j| gap_in(st, u, k, w, j))))
         .fold(f64::INFINITY, f64::min);
-    let near = 1.0 - ENEMY_EPS_IN;
+    let foe = charged.map(|c| host_of(before, c));
+    let near = |v: usize| if foe == Some(v) { -OVERLAP_EPS_IN } else { 1.0 - ENEMY_EPS_IN };
     (0..after.units()).filter(|&v| !loose(me) && v != me && host_of(after, v) == v && !loose(v))
         .map(|v| (gap(after, v), gap(before, v), v))
-        .filter(|&(now, was, _)| now < near && (was >= near || now < was - ENEMY_EPS_IN))
+        .filter(|&(now, was, v)| now < near(v) && (was >= near(v) || now < was - ENEMY_EPS_IN))
         .min_by(|a, b| a.0.total_cmp(&b.0))
         .map(|(_, _, v)| v)
 }

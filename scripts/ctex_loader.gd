@@ -21,12 +21,25 @@ static func ctex_compatible(manifest_godot_version: String) -> bool:
 ## Equal texture sets share a material, provided ALL other rendering properties match.
 ## Weak values and resource IDs in keys do not retain an unloaded army's textures.
 static var _material_cache: Dictionary = {}
+const GLOSS_META: String = "ctex_gloss"
+static var _missing_gloss_warned: Dictionary = {}
+
+
+static func load_gloss(path: String) -> Texture2D:
+	if path.is_empty():
+		return null
+	var tex := load_ctex(path)
+	if tex == null and OS.is_debug_build() and not _missing_gloss_warned.has(path):
+		_missing_gloss_warned[path] = true
+		push_warning("ctex: gloss map could not be loaded (%s); the figure stays matt" % path)
+	return tex
 
 
 static func _shared_material(base: Material, changes: Dictionary) -> StandardMaterial3D:
 	var source := base as StandardMaterial3D
 	if source == null:
 		source = StandardMaterial3D.new()
+	var gloss_mark: bool = bool(changes.get(GLOSS_META, false))
 	var signature: Array = []
 	for prop in source.get_property_list():
 		var key: String = prop.name
@@ -35,13 +48,17 @@ static func _shared_material(base: Material, changes: Dictionary) -> StandardMat
 		var value: Variant = changes.get(key, source.get(key))
 		signature.append(key)
 		signature.append(value.get_instance_id() if value is Resource else value)
+	signature.append(gloss_mark)
 	if _material_cache.has(signature):
 		var existing: StandardMaterial3D = _material_cache[signature].get_ref()
 		if existing != null:
 			return existing
 	var material := source.duplicate() as StandardMaterial3D
 	for key in changes:
-		material.set(key, changes[key])
+		if key != GLOSS_META:
+			material.set(key, changes[key])
+	if gloss_mark:
+		material.set_meta(GLOSS_META, true)
 	_material_cache[signature] = weakref(material)
 	return material
 
@@ -53,8 +70,11 @@ static func brighten_once(material: StandardMaterial3D) -> void:
 		return
 	material.metallic = 0.0
 	material.metallic_texture = null
-	material.roughness = 0.7
-	material.roughness_texture = null
+	if material.has_meta(GLOSS_META):
+		material.roughness = 1.0
+	else:
+		material.roughness = 0.7
+		material.roughness_texture = null
 	material.texture_filter = BaseMaterial3D.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS_ANISOTROPIC
 	material.set_meta("ctex_brightened", true)
 
@@ -107,12 +127,13 @@ static func build_material(albedo_path: String, normal_path: String = "", orm_pa
 ## (e.g. vehicles: albedo + normal, no ORM) keeps it, while a class with an ORM has metallic/roughness
 ## driven by the texture. Albedo always applied; normal/orm optional. This is the real per-model entry
 ## (build_material() is the from-scratch variant for a single prop).
-static func apply_to_mesh(mesh_root: Node3D, albedo_path: String, normal_path: String = "", orm_path: String = "", orm_has_ao: bool = false) -> void:
+static func apply_to_mesh(mesh_root: Node3D, albedo_path: String, normal_path: String = "", orm_path: String = "", orm_has_ao: bool = false, gloss_path: String = "") -> void:
 	if mesh_root == null:
 		return
 	var albedo := load_ctex(albedo_path)
 	var normal := load_ctex(normal_path)
 	var orm := load_ctex(orm_path)
+	var gloss := load_gloss(gloss_path)
 	for node in mesh_root.find_children("*", "MeshInstance3D", true, false):
 		var mi := node as MeshInstance3D
 		if mi.mesh == null:
@@ -130,6 +151,10 @@ static func apply_to_mesh(mesh_root: Node3D, albedo_path: String, normal_path: S
 				if orm_has_ao:
 					changes.merge({"ao_enabled": true, "ao_texture": orm,
 						"ao_texture_channel": BaseMaterial3D.TEXTURE_CHANNEL_RED})
+			if gloss != null:
+				changes.merge({"roughness": 1.0, "roughness_texture": gloss,
+					"roughness_texture_channel": BaseMaterial3D.TEXTURE_CHANNEL_RED})
+				changes[GLOSS_META] = true
 			mi.set_surface_override_material(s, _shared_material(mi.mesh.surface_get_material(s), changes))
 
 
@@ -147,6 +172,8 @@ static func apply_materials_to_mesh(mesh_root: Node3D, surfaces: Array) -> void:
 		var tex: Dictionary = {"albedo": load_ctex(str(entry.get("albedo", "")))}
 		if entry.has("normal"):
 			tex["normal"] = load_ctex(str(entry.get("normal", "")))
+		if entry.has("gloss"):
+			tex["gloss"] = load_gloss(str(entry.get("gloss", "")))
 		by_index[int(entry.get("surface", -1))] = tex
 	var global_index: int = 0
 	for node in mesh_root.find_children("*", "MeshInstance3D", true, false):
@@ -161,5 +188,9 @@ static func apply_materials_to_mesh(mesh_root: Node3D, surfaces: Array) -> void:
 					changes["albedo_texture"] = tex["albedo"]
 				if tex.get("normal") != null:
 					changes.merge({"normal_enabled": true, "normal_texture": tex["normal"]})
+				if tex.get("gloss") != null:
+					changes.merge({"roughness": 1.0, "roughness_texture": tex["gloss"],
+						"roughness_texture_channel": BaseMaterial3D.TEXTURE_CHANNEL_RED})
+					changes[GLOSS_META] = true
 				mi.set_surface_override_material(s, _shared_material(mi.mesh.surface_get_material(s), changes))
 			global_index += 1

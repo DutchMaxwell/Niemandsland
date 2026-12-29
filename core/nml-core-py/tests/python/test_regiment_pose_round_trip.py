@@ -134,3 +134,28 @@ def test_a_placed_pose_names_the_ranks_its_walk_was_judged_with():
 
     assert step({})["step"] == "refused"
     assert step({"ranks": 2})["step"] == "done"
+
+
+def test_placed_block_keeps_the_front_of_both_ranks_on_advance():
+    from math import pi, sqrt
+
+    core, plain = _block_plain(221)
+    state = core.state_of(plain)
+    start = state.plain()["units"]["block"]
+    assert start["anchor"] == pytest.approx([0, 0, 0.032])
+    assert start["facing"] == 0
+    # Match the Godot unit_move fixture at (0.08, 0, 0.08) after a 45 degree turn.
+    front = 0.08 + 0.032 / sqrt(2)
+    positions = [[0.08 + (x + z) / sqrt(2), y, 0.08 + (z - x) / sqrt(2)]
+                 for x, y, z in start["positions"]]
+    pose = dict(anchor=[front, 0, front], facing=pi / 4)
+    transcript = [{"t": "begin"}, {"t": "intent", "kind": nml_core.ADVANCE},
+                  {"t": "placed", "positions": positions, "pose": pose}]
+    result = core.step_activation(state, "block", transcript, True)
+    assert result["step"] == "done", result
+    after = result["state"].plain()["units"]["block"]
+    assert after["anchor"] == pytest.approx(pose["anchor"])
+    assert after["facing"] == pytest.approx(pose["facing"])
+    assert after["frontage"] == 5 and after["start_models"] == 10
+    for actual, expected in zip(after["positions"], positions, strict=True):
+        assert actual == pytest.approx(expected, abs=1e-6)

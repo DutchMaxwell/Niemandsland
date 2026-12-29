@@ -143,6 +143,7 @@ pub fn step_effect_hits(
             seams,
             tray,
         );
+        crate::caster_group::emit_logs(state, &next, tray);
         protection = tray.feed().and_then(|f| f.free_choices.first().cloned());
         *reached.borrow_mut() = tray.feed().map(|f| f.wound_choices.clone()).unwrap_or_default();
         (next, shot, wounds, spent)
@@ -286,6 +287,7 @@ pub fn step_surprise(
         let mut shot = crate::dice::ShootResult::default();
         crate::sim::mark_near_terrain(statics, &mut next, crate::sim::Cover::Board(terrain), seams);
         crate::sim::tray_surprise_attack(statics, state, &mut next, si, seams, tray, &mut shot, Some(terrain).filter(|t| t.is_valid()));
+        crate::caster_group::emit_logs(state, &next, tray);
         *reached.borrow_mut() = tray.feed().map_or((Vec::new(), Vec::new(), Vec::new()),
             |f| (f.wound_choices.clone(), f.strike_back_choices.clone(), f.free_choices.clone()));
         (next, shot)
@@ -747,7 +749,7 @@ mod tests {
         let (st, statics) = two_foes_in_reach();
         let seams = Seams { rules_epoch: crate::acts::EPOCH_199_MARK_GRANTS, ..v36() };
         let run = |answer: &str, faces: &[Vec<u8>]| {
-            let mut t = vec![Input::Begin, Input::Paid { start: true, dangerous: true, beats: true, surprise: false, pre_melee: [0, 0], wounds_start: None, bounding_in: 0.0 },
+            let mut t = vec![Input::Begin, Input::Paid { start: true, dangerous: true, beats: true, surprise: false, pre_melee: [0, 0], wounds_start: None, bounding_in: 0.0.into() },
                 Input::Intent { kind: crate::sim::HOLD, shoot: None, split: None, charge: None, no_step: false, no_defender_step: false, teleport: None },
                 Input::Choice { id: PICK.into(), option: answer.into() }];
             t.extend(faces.iter().cloned().map(Input::Faces));
@@ -806,7 +808,7 @@ mod tests {
         for faces in [vec![vec![6, 6], vec![1, 1], vec![6]], vec![vec![1, 2], vec![1]], vec![vec![6, 1], vec![6]]] {
             let SurpriseStep::Done { state: alone, lines: alone_lines, .. } = step_surprise(&statics, &st, "a", &crate::terrain::Terrain::absent(), &[], &[], seams, &faces)
             else { panic!("{faces:?}: standalone not done") };
-            let mut t = vec![Input::Begin, Input::Paid { start: true, dangerous: true, beats: true, surprise: false, pre_melee: [0, 0], wounds_start: None, bounding_in: 0.0 },
+            let mut t = vec![Input::Begin, Input::Paid { start: true, dangerous: true, beats: true, surprise: false, pre_melee: [0, 0], wounds_start: None, bounding_in: 0.0.into() },
                 Input::Intent { kind: crate::sim::HOLD, shoot: None, split: None, charge: None, no_step: false, no_defender_step: false, teleport: None }];
             t.extend(faces.iter().cloned().map(Input::Faces));
             let ActStep::Done { state: act, lines: act_lines, .. } = step_activation(&statics, &st, "a", &crate::terrain::Terrain::default(), seams, &t, true)
@@ -816,5 +818,59 @@ mod tests {
             assert_eq!((alone.alive[2], alone.wounds[2].clone(), alone.shaken[2]), (act.alive[2], act.wounds[2].clone(), act.shaken[2]), "{faces:?}");
         }
     }
-}
 
+
+    #[test]
+    fn a_lethal_trap_in_the_standalone_step_says_the_handover_line_once() {
+        for picked in [false, true] {
+            let (mut st, statics) = trap_board(2, 1, 4, false, false);
+            let mut list = st.profiles.list.clone();
+            list[0].special_rules = vec!["Caster Group".into()];
+            let index = st.profiles.index.clone();
+            st.profiles = Rc::new(crate::state::Profiles { list, index });
+            st.model_numbers = vec![vec![3, 5], vec![], vec![], vec![]];
+            st.caster_bearer = vec![Some(0), None, None, None];
+            st.caster_committed = vec![true, false, false, false];
+            st.casts = vec![2, 0, 0, 0];
+            st.command_epoch = crate::acts::PENDING_EPOCH_CASTER_GROUP;
+            let seams = Seams { rules_epoch: crate::acts::PENDING_EPOCH_CASTER_GROUP, ..Default::default() };
+            let args = EffectHitsArgs { name: "Trap".into(), mission_trap: false, hits: 1, human_owner: picked, protection: None, ..Default::default() };
+            let mut step = step_effect_hits(&statics, &st, "a", &args, seams, &[vec![1]], None).0;
+            if let EffectStep::NeedChoice { id, .. } = &step {
+                assert!(picked, "only the human owner is asked: {step:?}");
+                assert_eq!(id, "wound_alloc:effect:a:0");
+                step = step_effect_hits(&statics, &st, "a", &args, seams, &[vec![1]], Some("slot:0")).0;
+            }
+            let EffectStep::Done { lines, .. } = step else { panic!("picked {picked}: {step:?}") };
+            assert_eq!(lines.iter().filter(|l| l.rule == "Caster Group"
+                && l.text == "Caster Group: u - model 3 fell, model 5 takes over with 2 spell tokens.").count(), 1,
+                "picked {picked}: {:?}", lines.iter().map(|l| (&l.rule, &l.text)).collect::<Vec<_>>());
+        }
+    }
+
+    #[test]
+    fn a_lethal_surprise_attack_in_the_standalone_step_retires_the_pool_once() {
+        for offered in [false, true] {
+            let (mut st, statics) = surprise_board(4.0, 1, 1);
+            let mut list = st.profiles.list.clone();
+            list[2].special_rules = vec!["Caster Group".into()];
+            let index = st.profiles.index.clone();
+            st.profiles = Rc::new(crate::state::Profiles { list, index });
+            st.model_numbers = vec![vec![], vec![], vec![5], vec![]];
+            st.caster_bearer = vec![None, None, Some(0), None];
+            st.caster_committed = vec![false, false, true, false];
+            st.casts = vec![0, 0, 2, 0];
+            st.command_epoch = crate::acts::PENDING_EPOCH_CASTER_GROUP;
+            let seams = Seams { rules_epoch: crate::acts::PENDING_EPOCH_CASTER_GROUP, ..Default::default() };
+            let faces = [vec![6, 6], vec![1, 1]];
+            let id = "wound_alloc:a:b:surprise".to_string();
+            let offers = if offered { vec![id.clone()] } else { Vec::new() };
+            let answers = if offered { vec![(id.clone(), "slot:0".to_string())] } else { Vec::new() };
+            let step = step_surprise(&statics, &st, "a", &crate::terrain::Terrain::absent(), &offers, &answers, seams, &faces);
+            let SurpriseStep::Done { lines, .. } = step else { panic!("offered {offered}: {step:?}") };
+            assert_eq!(lines.iter().filter(|l| l.rule == "Caster Group"
+                && l.text.contains("model 5 fell") && l.text.contains("retired")).count(), 1,
+                "offered {offered}: {:?}", lines.iter().map(|l| (&l.rule, &l.text)).collect::<Vec<_>>());
+        }
+    }
+}

@@ -3,6 +3,7 @@ extends PlacementGhost
 ## A human chooses a translation. The core owns range, clear ground and the cost of Ethereal.
 signal chosen(positions: Array)
 var _space: Dictionary
+var _cut := false   # the start that asked is over: nobody answers any more
 
 
 static func attach(session: Dictionary, tape: Array) -> bool:
@@ -16,12 +17,13 @@ static func attach(session: Dictionary, tape: Array) -> bool:
 static func offer(main, unit: GameUnit, tape: Array = [], session: Dictionary = {}, target: GameUnit = null) -> bool:
 	if session.has("landing"): return attach(session, tape)
 	var early := tape.is_empty()
+	if early:   # for every unit that starts: a spell may lend it the rule in this activation, as it did in an earlier one
+		unit.unit_properties.erase("teleport_used_this_activation")
+		CoreActivation.rules_holder(unit).unit_properties.erase("teleport_activation")
 	var rule := CoreActivation.teleport_rule_name(unit)
 	if rule.is_empty() or CoreActivation.whole_unit_shaken(unit) or SoloController.unit_gone(unit) or (main.solo_ai_slots.is_empty() and not main._solo_engine_automatic()):
 		return false
 	if early:
-		unit.unit_properties.erase("teleport_used_this_activation")
-		CoreActivation.rules_holder(unit).unit_properties.erase("teleport_activation")
 		if rule != "Ethereal" or not CoreActivation.is_core_unit(main, unit): return false
 	elif unit.unit_properties.get("teleport_used_this_activation", false): return false
 	var mode := AiDecision.Action.HOLD if early else int(tape[-1].kind)
@@ -41,8 +43,8 @@ static func offer(main, unit: GameUnit, tape: Array = [], session: Dictionary = 
 		"walls": sc._rest_walls().duplicate(true), "discs": sc._spacing_zones_world(unit, target)}
 	var cap_in := SoloController.teleport_cap_in(rule, mode == AiDecision.Action.RUSH)
 	pick["space"] = ghost._space
-	# Only a player answer resumes the activation. Losing the table discards the pending action.
-	var abort := ghost._abort.bind(unit.unit_id)
+	# Only a player answer resumes the activation. Losing the table discards the pending action; a start ends there.
+	var abort := ghost._abort.bind(unit.unit_id, early)
 	for event: Signal in [main.opr_army_manager.round_advanced, main.radial_menu_controller.unit_deleted,
 			main.save_manager.load_completed, main.network_manager.player_disconnected]:
 		event.connect(abort.unbind(1))
@@ -53,6 +55,9 @@ static func offer(main, unit: GameUnit, tape: Array = [], session: Dictionary = 
 	main._solo_deploy_ui_show("%s · %s — Click a landing within %.0f\".%s" % [rule, unit.get_name(), cap_in, cost],
 		"Later" if early else "Skip", ghost._finish.bind(false))
 	var positions: Array = await ghost.chosen
+	if ghost._cut:
+		session["cut"] = true
+		return false
 	main._solo_deploy_ui_hide()
 	if positions.is_empty():
 		if not early: main._log_rule_event(BattleLog.Category.MOVEMENT, "%s: %s stays in place." % [rule, unit.get_name()])
@@ -87,10 +92,13 @@ static func _fits(main, unit: GameUnit, mode: int, entry: Dictionary) -> bool:
 	return false
 
 
-func _abort(unit_id: String) -> void:
+func _abort(unit_id: String, early: bool) -> void:
 	get_parent()._solo_deploy_ui_hide()
 	get_parent()._solo_end_targeting()
 	CoreActivation.close_session(get_parent(), unit_id)
+	if early:
+		_cut = true
+		chosen.emit([])
 	set_block_signals(true)
 	queue_free()
 

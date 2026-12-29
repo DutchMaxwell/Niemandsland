@@ -153,7 +153,7 @@ func _refresh() -> void:
 		who.size_flags_horizontal = SIZE_EXPAND_FILL
 		line.add_child(who)
 		if nm.is_host or id == me:
-			var ready: bool = nm.is_slot_ready(1 if id == me else nm.slot_for_peer(id)) if nm.is_host else nm.is_local_ready()
+			var ready: bool = nm.is_slot_ready(nm.slot_for_peer(id)) if nm.is_host else nm.is_local_ready()
 			var tag := _text("Ready" if ready else "Not ready", 12, HouseStyle.mono(), HouseStyle.GOLD if ready else HouseStyle.MUTED)
 			tag.uppercase = true
 			var chip := PanelContainer.new()   # a bordered chip (sheet 02b)

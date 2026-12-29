@@ -19,10 +19,10 @@ use serde_json::{json, Value};
 use crate::{to_py, value_of, Core, PyState, Unsupported};
 
 /// The table's activation step path: the header epoch's seams with the moving shot ON and the table's sight.
-pub fn seams_for_step(knobs: &Knobs) -> Seams {
+pub fn seams_for_step(knobs: &Knobs, human_seats: u32) -> Seams {
     let base = nmlcore::plan::seams_of(knobs);
     let base = Seams { path: knobs.seam_path || base.path, ..base };
-    Seams { moved_shoot: true, sighting: true, shelf_sight: true, ..base }
+    Seams { moved_shoot: true, sighting: true, shelf_sight: true, human_seats, ..base }
 }
 
 fn int(v: &Value) -> Option<i64> {
@@ -168,7 +168,7 @@ fn input_of(v: &Value) -> Option<Input> {
             let surprise = o.get("surprise").and_then(Value::as_bool).unwrap_or(on("start"));
             let pre = |i: usize| o.get("pre_melee").and_then(|v| v.get(i)).and_then(Value::as_i64).unwrap_or(0);
             Input::Paid { start: on("start"), dangerous: on("dangerous"), beats: on("beats"), surprise, pre_melee: [pre(0), pre(1)],
-                wounds_start: o.get("wounds_start").and_then(Value::as_i64), bounding_in: o.get("bounding_in").and_then(Value::as_f64).unwrap_or(0.0) }
+                wounds_start: o.get("wounds_start").and_then(Value::as_i64), bounding_in: o.get("bounding_in").and_then(Value::as_f64).unwrap_or(0.0).into() }
         }
         _ => return None,
     })
@@ -221,10 +221,25 @@ pub fn run(statics: &[UnitStatic], state: &State, unit: &str, terrain: &Terrain,
         }),
         ActStep::Open => json!({"step": "open"}),
         // P4.0-5 / CC-9a: the same answer shape as the Godot seam's `need_choice`, with lines and landings before the choice.
-        ActStep::NeedChoice { id, options, owner, wounds, deadly, lines, landings } => json!({
-            "step": "need_choice", "id": id, "options": options, "owner": owner, "wounds": wounds, "deadly": deadly,
-            "lines": lines_of(&lines), "landings": landings_of(state, &landings),
-        }),
+        ActStep::NeedChoice { id, options, owner, wounds, deadly, lines, landings, parry, payers } => {
+            let mut out = json!({
+                "step": "need_choice", "id": id, "options": options, "owner": owner, "wounds": wounds, "deadly": deadly,
+                "lines": lines_of(&lines), "landings": landings_of(state, &landings),
+            });
+            if !payers.is_empty() {
+                out["payers"] = json!(payers);
+            }
+            if let Some(q) = parry {
+                out["groups"] = json!(q.groups.iter().map(|g| json!({
+                    "sources": &g.sources, "ap": g.ap, "deadly": g.deadly, "on6": g.on6, "count": g.count
+                })).collect::<Vec<_>>());
+                out["blocked"] = json!(q.blocked);
+                out["recommendation"] = json!(q.recommendation);
+                out["faces"] = json!(q.faces);
+                out["mark"] = json!(q.mark);
+            }
+            out
+        }
         ActStep::Refused { index, reason } => refused(index, &reason),
         ActStep::Cancelled { lines } => json!({"step": "cancelled", "lines": lines_of(&lines)}),
         ActStep::Done { state: s, lines, landings, revived: ids, .. } => {
@@ -254,13 +269,13 @@ pub(crate) fn rest(core: &Core, py: Python<'_>, state: &PyState, unit_ids: &[Str
 
 /// `Core.step_activation`'s body: parse, run one step on the table's seams, hand the answer back. On `done`
 /// the new state rides `"state"` (the binding's `"handle"`), keeping the caller's `prof` blocks as `copy` does.
-pub(crate) fn answer(core: &mut Core, py: Python<'_>, state: &PyState, unit: &str, transcript: &Bound<'_, PyAny>, enforce: bool) -> PyResult<Py<PyAny>> {
+pub(crate) fn answer(core: &mut Core, py: Python<'_>, state: &PyState, unit: &str, transcript: &Bound<'_, PyAny>, enforce: bool, human_seats: u32) -> PyResult<Py<PyAny>> {
     let transcript = value_of(transcript)?;
     let Some(t) = transcript.as_array() else { return Err(Unsupported::new_err("transcript must be a list of input dicts")) };
     let statics = core.statics_for(&state.inner)?;
     let (answer, next) = match inputs_of(t) {
         Err(at) => (refused(at, &format!("input {at} is not understood")), None),
-        Ok(inputs) => run(&statics, &state.inner, unit, &core.terrain, seams_for_step(&core.knobs), &inputs, enforce),
+        Ok(inputs) => run(&statics, &state.inner, unit, &core.terrain, seams_for_step(&core.knobs, human_seats), &inputs, enforce),
     };
     let answer = to_py(py, &answer)?;
     if let Some(next) = next {

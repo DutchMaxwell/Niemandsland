@@ -553,7 +553,12 @@ func _unhandled_input(event: InputEvent) -> void:
 						# Gate on dead_slot (J3): only a tray-parked model has it, so a blood stain
 						# (collider-less — the ray falls through to a hidden delete wrapper underneath)
 						# never opens the revive menu.
-						if (bool(clicked_object.get_meta("deleted", false)) and clicked_object.has_meta("dead_slot")) \
+						if _guest_terrain(_regiment_root(clicked_object)):
+							var main := get_node_or_null("/root/Main")
+							if main != null:
+								main.call("guest_terrain_edit_refused")
+							get_viewport().set_input_as_handled()
+						elif (bool(clicked_object.get_meta("deleted", false)) and clicked_object.has_meta("dead_slot")) \
 								or bool(clicked_object.get_meta("embarked", false)):
 							# Dead OR embarked tray models skip selection — straight to their
 							# single-action menu (revive / disembark, NML-105).
@@ -653,6 +658,8 @@ func _try_select_unit_at_mouse(screen_pos: Vector2) -> void:
 		# _start_box_selection() clears the selection itself, so the old _deselect_all() is kept.
 		_try_select_at_mouse(screen_pos, false)
 		return
+	if _guest_terrain(obj):
+		return
 	var tray := _regiment_tray_of(obj)
 	if tray != null:
 		_deselect_all()
@@ -701,8 +708,11 @@ func _try_select_at_mouse(screen_pos: Vector2, alt_pressed: bool = false) -> voi
 
 		# Check if it's a selectable object (not the table)
 		if collider.is_in_group("selectable"):
-			# Skip locked objects
+			# A lock click is for L alone. A regular selection would also allow rotation.
 			if is_object_locked(collider):
+				_deselect_all()
+				if not _temporary_hold(collider) and not collider.is_in_group("objective"):
+					_unlock_target = collider if collider.get_meta("locked", false) else _regiment_root(collider)
 				return
 
 			# Objectives are fixed by the map: right-click captures them (radial
@@ -713,6 +723,8 @@ func _try_select_at_mouse(screen_pos: Vector2, alt_pressed: bool = false) -> voi
 			# Regiments (AoF:R): clicking a model selects its movement-tray block, so
 			# drag/rotate act on the whole regiment. Loose models resolve to themselves.
 			var target := _regiment_root(collider)
+			if _guest_terrain(target):
+				return
 
 			# NOTE: another player's models CAN be selected (to inspect their stats and
 			# show range/movement rings on them) — they just can't be MOVED. The own-only
@@ -822,11 +834,21 @@ func _activation_owner_refused(obj: Object) -> bool:
 	return owner != my_slot
 
 
+func guest_terrain_editor() -> bool:
+	return _network_manager != null and _network_manager.follows_a_host()
+
+
+func _guest_terrain(obj: Node3D) -> bool:
+	return obj != null and UnitUtils.is_terrain(obj) and guest_terrain_editor()
+
+
 ## Add an object to the current selection. Another player's models may be selected (to
 ## inspect / ring them); the own-only restriction is on MOVEMENT (the drag path), not here.
-func _add_to_selection(obj: Node3D) -> void:
+func _add_to_selection(obj: Node3D) -> bool:
+	if _guest_terrain(obj):
+		return false
 	if obj in _selected_objects:
-		return
+		return true
 
 	_selected_objects.append(obj)
 	# Clear any gold hover overlay on this object first, then apply the green glow,
@@ -835,6 +857,7 @@ func _add_to_selection(obj: Node3D) -> void:
 	_highlight_object(obj)
 	AudioManager.play_sfx(AudioManager.SFXType.MODEL_SELECT)
 	selection_changed.emit(_selected_objects)
+	return true
 
 
 ## Remove an object from the current selection
@@ -858,6 +881,7 @@ func _toggle_object_selection(obj: Node3D) -> void:
 
 ## Deselect all objects
 func _deselect_all() -> void:
+	_unlock_target = null
 	for obj in _selected_objects:
 		if is_instance_valid(obj):
 			_unhighlight_object(obj)
@@ -956,15 +980,18 @@ func _limit_step(delta: Vector3) -> Vector3:
 
 ## Inches `node` has walked of the move it is on. A unit asked for a move after a melee, or to be placed, starts that move where it
 ## stands: nothing it or its joined Hero walked before counts.
-func spent_move_inches(node: Node3D, unit: GameUnit = null) -> float:
+func spent_move_inches(node: Node3D, unit: GameUnit = null, fetched := {}) -> float:
 	var u := unit if unit != null else _activation_unit_of(node)
 	if u == null or CoreActivation.replacing(u):
 		return 0.0
 	var main := get_parent()
+	var host := CoreActivation.acting(u)
 	# A block moves as one tray. Its ledger has one walk per drop, keyed by the tray.
-	if main != null and CoreActivation.applies(main) and CoreActivation.session_open(u.unit_id) \
+	if main != null and CoreActivation.applies(main) and CoreActivation.session_open(host.unit_id) \
 			and not (node is RegimentTray and AiActRecorder.rules_epoch >= AiActRecorder.EPOCH_AOFR_BLOCK_MOVE):
-		var paths := CoreActivation.pickup_paths(main, u)
+		if not fetched.has(host):
+			fetched[host] = CoreActivation.pickup_paths(main, host)
+		var paths: Dictionary = fetched[host]
 		return priced_walk_inches(paths[node], node) if paths.has(node) else 0.0
 	if move_trails != null and move_trails.ledger != null:
 		return move_trails.ledger.travel_inches(int(u.unit_properties.get("player_id", 0)), u.unit_id, int(node.get_meta("network_id", 0)))
@@ -976,11 +1003,12 @@ func spent_move_inches(node: Node3D, unit: GameUnit = null) -> float:
 func _free_play_budget() -> float:
 	var remaining := INF
 	var limit := 0.0
+	var fetched := {}   # acting unit -> its pick-up paths, read once for all its models
 	for node in _drag_start_positions:
 		var unit := _drag_unit_of(node)
 		if unit == null:
 			continue
-		var spent: float = spent_move_inches(node, unit)
+		var spent: float = spent_move_inches(node, unit, fetched)
 		var band := _cap_band_inches(_human_bands(_cap_model_of(node)))
 		if band - spent < remaining:
 			remaining = band - spent
@@ -1008,6 +1036,11 @@ func _resolve_drag_caps() -> void:
 	var full := _strict_cap_meters if _strict_cap_meters > 0.0 else _movement_cap_meters
 	if _free_play and full > 0.0:
 		full = _free_play_budget()
+	elif full > 0.0 and _walked_before_drag >= 0.0:
+		# The least any picked model has left holds the formation; `_walked_before_drag` stays the furthest walked (Difficult cap).
+		var most := _walked_before_drag
+		full = most + _free_play_budget() - _walked_before_drag
+		_walked_before_drag = most
 	# A unit that left its transport gets no "used up" band (it would hold still, silently): the drop is refused, with the sentence.
 	_path_cap = _walked_before_drag >= 0.0 and full > 0.0 and not CoreActivation.exit_spent(_activation_unit_of(_cap_anchor_model_node()))
 	if not _path_cap:
@@ -1029,7 +1062,7 @@ func _resolve_drag_caps() -> void:
 func _human_bands(node: Node3D) -> Dictionary:
 	var main := get_node_or_null("/root/Main")
 	if main != null and main.has_method("core_bands"):
-		var core: Dictionary = main.call("core_bands", _activation_unit_of(node))
+		var core: Dictionary = main.call("core_bands", _activation_unit_of(node), _drag_unit_of(node))
 		if not core.is_empty():
 			return core
 	if movement_range_controller.has_method("ui_bands_for_model"):
@@ -1489,8 +1522,7 @@ func _finish_box_selection(alt_pressed: bool) -> void:
 			if alt_pressed and child in _selected_objects:
 				# Alt + box select: toggle off if already selected
 				_remove_from_selection(child)
-			elif child not in _selected_objects:
-				_add_to_selection(child)
+			elif child not in _selected_objects and _add_to_selection(child):
 				added.append(child)
 
 	# Clean up
@@ -1565,7 +1597,8 @@ func _destroy_box_select_rect() -> void:
 func _movable_selection(for_drag := false) -> Array[Node3D]:
 	var out: Array[Node3D] = []
 	for obj in _selected_objects:
-		if is_instance_valid(obj) and (_foreign_owner_slot(obj) <= 0 or (for_drag and CoreActivation.push_handle(_drag_unit_of(obj)))):
+		if is_instance_valid(obj) and not is_object_locked(obj) \
+				and (_foreign_owner_slot(obj) <= 0 or (for_drag and CoreActivation.push_handle(_drag_unit_of(obj)))):
 			out.append(obj)
 	return out
 
@@ -1692,7 +1725,7 @@ func _stop_dragging() -> void:
 		var drop_batch: Array = []
 
 		# Smoothly lower objects back down and re-enable physics for rigid bodies
-		for obj in _selected_objects:
+		for obj in _drag_start_positions:
 			if is_instance_valid(obj):
 				obj.remove_meta("drag_lift")
 				# For static bodies, snap to table surface (y=0)
@@ -1801,7 +1834,7 @@ func _drag_gate(objs: Array[Node3D], from_click := false) -> Array[Node3D]:
 	var main := get_node_or_null("/root/Main")
 	if main == null or not main.has_method("core_drag_blocked"):
 		return objs
-	if main.get("_copy_only") == true:   # terrain and markers too; no word, for every plain click comes here
+	if main.has_method("only_to_look_at") and not main.only_to_look_at().is_empty():   # terrain and markers too; no word, for every plain click comes here
 		return []
 	var out: Array[Node3D] = []
 	var refused: GameUnit = null
@@ -1863,12 +1896,29 @@ func _drop_models(unit: GameUnit) -> Array:
 func _snapback_off_turn_drag() -> bool:
 	if not _selection_refused(_drag_start_positions.keys(), _drag_moved_at_all()):
 		return false
-	_is_rotating = false   # the turn still held with R ends with the drag, and is not told again when the key comes up
+	_forget_held_turn()   # the turn still held with R ends with the drag, and is not told again when the key comes up
+	_restore_drag_start(true)
+	return true
+
+
+func _forget_held_turn() -> void:
+	_is_rotating = false
 	for held in [_rotation_capture, _rotation_capture_pos, _turned_around]:
 		held.clear()
 	commit_rotation_capture()   # nothing of it is left to tell or to undo
-	_restore_drag_start(true)
-	return true
+
+
+## What the player drags or turns stands where they took it up again, and the gesture leaves nothing to tell or to undo.
+func put_back_what_is_held() -> void:
+	for obj in _rotation_capture:
+		if is_instance_valid(obj):
+			obj.rotation.y = _rotation_capture[obj]
+			obj.global_position = _rotation_capture_pos.get(obj, obj.global_position)
+			if obj is RegimentTray and not obj.path_preview.is_empty():
+				CoreActivation.preview_block(get_parent(), obj)
+	_forget_held_turn()
+	_cancel_drag(false)
+	end_held_input()
 
 
 ## A turn is held, and no refused drop has ended it.
@@ -1937,10 +1987,10 @@ func _send_held(delta: float) -> void:
 		_network_manager.broadcast_move_batch(batch)
 
 
-func _restore_drag_start(restore_facing: bool) -> void:
+func _restore_drag_start(restore_facing: bool, told := true) -> void:
 	var restore_batch: Array = []
 	var turned_back: Array = []
-	for obj in _selected_objects:
+	for obj in _drag_start_positions:
 		if not is_instance_valid(obj) or not _drag_start_positions.has(obj):
 			continue
 		obj.global_position = _drag_start_positions[obj]
@@ -1959,7 +2009,7 @@ func _restore_drag_start(restore_facing: bool) -> void:
 			obj.remove_meta("drag_lift")
 		if obj is RigidBody3D:
 			obj.freeze = false
-	if not restore_batch.is_empty() and _network_manager and _network_manager.is_multiplayer_active():
+	if told and not restore_batch.is_empty() and _network_manager and _network_manager.is_multiplayer_active():
 		_network_manager.broadcast_move_batch(restore_batch)
 		if not turned_back.is_empty():
 			_network_manager.broadcast_rotation_batch(turned_back)
@@ -2025,6 +2075,7 @@ func _drag_moved_at_all() -> bool:
 func _reset_drag_state() -> void:
 	_release_positions.clear()
 	_is_dragging = false
+	_held_unsent = false
 	_move_broadcast_timer = 0.0
 	_coherency_update_timer = 0.0
 	_drag_start_positions.clear()
@@ -2082,7 +2133,8 @@ func shorter_landing(legal: Callable) -> bool:
 ## anti-stacking) runs, x/z and the settled y (as _stop_dragging reads it) are read, and every node
 ## goes back to its position. Returns {node: Vector3}. Display only: nothing is emitted or synced.
 func preview_drop_landing() -> Dictionary:
-	var movable := _movable_selection(true)
+	# A mid-drag unlock only takes effect on the next pickup.
+	var movable := _drag_start_positions.keys()
 	var before: Dictionary = {}
 	for obj in movable:
 		before[obj] = obj.global_position
@@ -2199,7 +2251,7 @@ func _resolve_drop_separation() -> bool:
 	var army := get_node_or_null("/root/Main/OPRArmyManager")
 	if army == null or not army.has_method("get_all_game_units"):
 		return false
-	var movable := _movable_selection(true)
+	var movable := _drag_start_positions.keys()
 	if movable.is_empty():
 		return false
 
@@ -2435,12 +2487,12 @@ func end_held_input() -> void:
 
 
 ## Cancel drag and restore all objects to their original positions
-func _cancel_drag() -> void:
+func _cancel_drag(told := true) -> void:
 	if not _is_dragging:
 		return
 
 	_end_grab_turn()
-	_restore_drag_start(_drag_start_positions.keys().any(func(obj): return is_instance_valid(obj) and obj is RegimentTray))
+	_restore_drag_start(not told or _drag_start_positions.keys().any(func(obj): return is_instance_valid(obj) and obj is RegimentTray), told)
 
 	# Cancelled = no move executed: the live ribbons vanish, nothing is committed.
 	if move_trails != null:
@@ -2610,12 +2662,8 @@ func _record_move_for_undo() -> void:
 ## Whether the current selection is exclusively RegimentTray blocks (so R-hold uses
 ## mouse-follow rotation instead of the continuous spin).
 func _selection_is_regiment_only() -> bool:
-	if _selected_objects.is_empty():
-		return false
-	for obj in _selected_objects:
-		if not (obj is RegimentTray):
-			return false
-	return true
+	var movable := rotation_objects()
+	return not movable.is_empty() and movable.all(func(obj): return obj is RegimentTray)
 
 
 ## Whether the current selection is exclusively RegimentTray blocks (so R-hold uses
@@ -2657,7 +2705,7 @@ func _rotate_regiments_to_cursor(delta: float) -> void:
 	var any_rotated := false
 	var first_delta_deg := 0.0
 	var found_first := false
-	var movable := _movable_selection()
+	var movable := rotation_objects()
 	if not _is_dragging and _drag_gate(movable).size() != movable.size():
 		_group_turn_refused = true
 		return
@@ -2688,7 +2736,7 @@ func _rotate_regiments_to_cursor(delta: float) -> void:
 	if _rotation_broadcast_timer >= ROTATION_BROADCAST_INTERVAL and _network_manager:
 		_rotation_broadcast_timer = 0.0
 		var batch: Array = []
-		for obj in _selected_objects:
+		for obj in movable:
 			if is_instance_valid(obj) and obj.has_meta("network_id"):
 				batch.append(obj.get_meta("network_id"))
 				batch.append(obj.rotation.y)
@@ -2714,7 +2762,8 @@ func _rotate_loose_to_cursor(delta: float) -> void:
 	var any_rotated := false
 	var first_delta_deg := 0.0
 	var found_first := false
-	for obj in _selected_objects:
+	var movable := rotation_objects()
+	for obj in movable:
 		if obj is RegimentTray or not is_instance_valid(obj):
 			continue
 		var to_cursor := Vector2(cursor.x - obj.global_position.x, cursor.z - obj.global_position.z)
@@ -2736,7 +2785,7 @@ func _rotate_loose_to_cursor(delta: float) -> void:
 	if _rotation_broadcast_timer >= ROTATION_BROADCAST_INTERVAL and _network_manager:
 		_rotation_broadcast_timer = 0.0
 		var batch: Array = []
-		for obj in _selected_objects:
+		for obj in movable:
 			if obj is RegimentTray or not is_instance_valid(obj) or not obj.has_meta("network_id"):
 				continue
 			batch.append(obj.get_meta("network_id"))
@@ -2745,17 +2794,22 @@ func _rotate_loose_to_cursor(delta: float) -> void:
 			_network_manager.broadcast_rotation_batch(batch)
 
 
+## Only the pieces captured for this turn can rotate or be sent to peers.
+func rotation_objects() -> Array[Node3D]:
+	return _movable_selection().filter(func(o): return _rotation_capture.has(o))
+
+
 ## Snapshots rotation.y of the current selection at the start of a rotate gesture.
 func begin_rotation_capture() -> void:
 	_rotation_capture.clear()
 	_rotation_capture_pos.clear()
 	_group_turn_refused = false
-	# Only while a block turns: a group turn of loose models records its own drop, which this gesture never takes back.
-	_turn_drop_id = Time.get_ticks_usec() if _selected_objects.any(func(o): return o is RegimentTray) else -1
-	for obj in _selected_objects:
+	for obj in _movable_selection():
 		if is_instance_valid(obj):
 			_rotation_capture[obj] = obj.rotation.y
 			_rotation_capture_pos[obj] = obj.global_position
+	# Only while a block turns: a group turn of loose models records its own drop, which this gesture never takes back.
+	_turn_drop_id = Time.get_ticks_usec() if _rotation_capture.keys().any(func(o): return o is RegimentTray) else -1
 	# Reset the cumulative-rotation counter; the label itself is shown only while a
 	# continuous rotate is in progress (update_rotation_label), not for one-shot snaps.
 	_rotation_accumulated_deg = 0.0
@@ -2850,10 +2904,12 @@ func commit_rotation_capture() -> void:
 ## preview goes out every 66 or 100 ms, so the last one is not in it.
 func _send_turned() -> void:
 	var batch: Array = []
-	for obj: Variant in _rotation_capture:
+	# A new pickup can replace the selection before this turn ends. Recheck permission on the captured pieces.
+	var movable := _rotation_capture.keys().filter(func(o): return is_instance_valid(o) and not is_object_locked(o) and _foreign_owner_slot(o) <= 0)
+	for obj in movable:
 		if is_instance_valid(obj) and obj.has_meta("network_id"):
 			batch.append_array([int(obj.get_meta("network_id")), obj.rotation.y])
-	_broadcast_arrange_positions(_turned_around)
+	_broadcast_arrange_positions(_turned_around.filter(func(o): return o in movable))
 	_turned_around.clear()
 	if not batch.is_empty() and _is_networked():
 		_network_manager.broadcast_rotation_batch(batch)
@@ -3051,11 +3107,11 @@ func _surface_y_under(xz: Vector3, exclude: Array = [], top_y: float = SURFACE_P
 	return _pick_surface_y(hit, 0.0)
 
 
-## Physics RIDs of the currently-selected bodies, so a drag's surface probe ignores the
+## Physics RIDs of the lifted bodies, so a drag's surface probe ignores the
 ## objects being dragged (they must not rest on themselves).
 func _dragged_body_rids() -> Array:
 	var rids: Array = []
-	for obj in _selected_objects:
+	for obj in _drag_start_positions:
 		if is_instance_valid(obj) and obj is CollisionObject3D:
 			rids.append((obj as CollisionObject3D).get_rid())
 	return rids
@@ -3164,8 +3220,7 @@ func _update_drag(screen_pos: Vector2) -> void:
 	var from = camera.project_ray_origin(screen_pos)
 	var dir = camera.project_ray_normal(screen_pos)
 
-	# Use first selected object as reference for drag plane
-	var anchor = _selected_objects[0]
+	var anchor = _drag_anchor_object
 	if not is_instance_valid(anchor):
 		return
 
@@ -3937,6 +3992,8 @@ func spawn_miniature(pos: Vector3, broadcast: bool = true, network_id: int = -1)
 ## Spawn terrain piece at the given position
 ## If broadcast is true and multiplayer is active, syncs to other clients
 func spawn_terrain(pos: Vector3, broadcast: bool = true, network_id: int = -1) -> StaticBody3D:
+	if broadcast and guest_terrain_editor():
+		return null
 	_object_counter += 1
 
 	# Generate network ID if not provided
@@ -4113,12 +4170,17 @@ func _get_hazards_library() -> HazardsLibrary:
 ## (several tree/mine visuals on one draggable base). Either way it is a first-class
 ## selectable object, so the existing drag/rotate/undo/multiplayer paths move it. Syncs to
 ## peers when `broadcast` and multiplayer is active.
-func spawn_sandbox_terrain(prop_id: String, kind: int, pos: Vector3, broadcast: bool = true, network_id: int = -1) -> Node3D:
+func spawn_sandbox_terrain(prop_id: String, kind: int, pos: Vector3, broadcast: bool = true, network_id: int = -1, scatter_seed: int = -1) -> Node3D:
+	if broadcast and guest_terrain_editor():
+		return null
 	# A kind this build does not know (a newer save or peer, a corrupt record) builds nothing: as a ruin it
 	# would silently get a ruin's cover and area sight. The shelf, save load and MP spawn all handle null.
 	if kind != SandboxPropKind.RUIN and kind != SandboxPropKind.FOREST and kind != SandboxPropKind.HAZARD_CLUSTER \
 			and kind != SandboxPropKind.BLOCKER:
 		print("[Terrain] unknown sandbox kind %d (prop '%s') skipped" % [kind, prop_id])
+		return null
+	# What a load or another player's table brings here is not told on, and passes.
+	if broadcast and get_parent() != null and get_parent().has_method("copy_refuses") and get_parent().copy_refuses():
 		return null
 	_object_counter += 1
 	var obj_network_id: int = network_id if network_id >= 0 else _object_counter + SANDBOX_TERRAIN_NETWORK_OFFSET
@@ -4145,8 +4207,8 @@ func spawn_sandbox_terrain(prop_id: String, kind: int, pos: Vector3, broadcast: 
 	if spawned is SandboxTerrainProp:
 		(spawned as SandboxTerrainProp).build_visual(_get_ruins_library())
 	elif spawned is TerrainGroupBase:
-		# Seed from the (synced) network id so every client builds an identical cluster.
-		(spawned as TerrainGroupBase).build(obj_network_id, _get_trees_library(), _get_biome_library(), _get_hazards_library())
+		# New clusters and old saves use the synced ID. Copies carry the original layout.
+		(spawned as TerrainGroupBase).build(scatter_seed if scatter_seed >= 0 else obj_network_id, _get_trees_library(), _get_biome_library(), _get_hazards_library())
 
 	# Freshly placed terrain stays UNLOCKED so the player can drag it into position right away; it
 	# only locks when the player manually locks it (select + L). No auto-lock tied to the shelf.
@@ -4975,14 +5037,19 @@ func _create_tree_mesh() -> Mesh:
 ## Clear all objects from the table
 ## If broadcast is true and multiplayer is active, syncs to other clients
 func clear_all_objects(broadcast: bool = true) -> void:
+	pending_imports.clear()
 	# Broadcast to other clients if in multiplayer (before clearing locally)
 	if broadcast and _network_manager and _network_manager.is_multiplayer_active():
 		_network_manager.broadcast_clear()
 
 	for child in get_children():
+		if child is SandboxPlacementGhost:
+			child.cancel()
+			continue
 		child.queue_free()
 
 	_selected_objects.clear()
+	_clipboard.clear()
 	_object_counter = 0
 	_unit_row_gap_steps.clear()
 	_last_row_arrange_key = ""
@@ -5683,6 +5750,9 @@ func paste_from_clipboard(cursor_pos: Vector3) -> void:
 	if _clipboard.is_empty():
 		push_warning("Clipboard is empty")
 		return
+	# Finish the original gesture while undo still sees the pickup selection.
+	if _is_dragging:
+		_stop_dragging()
 	_pasted_nodes_scratch = []
 
 	# Calculate center of clipboard objects
@@ -5690,6 +5760,12 @@ func paste_from_clipboard(cursor_pos: Vector3) -> void:
 	var valid_count = 0
 	for obj in _clipboard:
 		if is_instance_valid(obj):
+			# A copy must start at the resting height even during the short drop animation.
+			if obj.has_meta("drop_tween"):
+				var drop: Tween = obj.get_meta("drop_tween")
+				if drop.is_valid():
+					drop.custom_step(1.0)
+				obj.remove_meta("drop_tween")
 			clipboard_center += obj.global_position
 			valid_count += 1
 
@@ -5714,10 +5790,14 @@ func paste_from_clipboard(cursor_pos: Vector3) -> void:
 		if obj.has_meta("tts_mesh_url"):
 			copy = _duplicate_tts_object(obj)
 		else:
-			# Reserve a separate range above the army slots even after many pastes.
-			copy = _copy_army_prop(obj) if army_source else obj.duplicate()
+			if obj is TerrainGroupBase:
+				copy = _build_terrain_group(obj.prop_id, obj.prop_kind, -1)
+				copy.rotation = obj.rotation
+			else:
+				copy = _copy_army_prop(obj) if army_source else obj.duplicate()
 			if copy == null:
 				continue
+			# Reserve a separate range above the army slots even after many pastes.
 			var offset_id := 1_000_000_000
 			if _network_manager and _network_manager.is_multiplayer_active():
 				offset_id += _network_manager.get_my_player_slot() * OPRArmyManager.OPR_NET_ID_SLOT_STRIDE
@@ -5733,6 +5813,8 @@ func paste_from_clipboard(cursor_pos: Vector3) -> void:
 			var offset = obj.global_position - clipboard_center
 			copy.global_position = cursor_pos + offset
 			copy.global_position.y = obj.global_position.y  # Keep original height
+			if copy is TerrainGroupBase:
+				copy.build(obj.scatter_seed(), _get_trees_library(), _get_biome_library(), _get_hazards_library())
 			# Select the pasted object
 			_add_to_selection(copy)
 			_broadcast_pasted_copy(copy)
@@ -5848,7 +5930,7 @@ func _fill_prop(root: StaticBody3D, models: Array, army: OPRArmyManager) -> void
 	if not army:
 		builder.free()
 	if root.get_meta("locked", false):
-		_set_object_dimmed(root, true)
+		set_object_dimmed(root, true)
 
 
 ## Send the same record as a late join, with a fresh ID for this copy.
@@ -5887,60 +5969,74 @@ func _duplicate_tts_object(original: Node3D) -> Node3D:
 ## Lock/Unlock System
 ## ============================================================================
 
+var _unlock_target: Node3D
+# Live pastes can still be fetching their mesh when a lock arrives.
+var pending_imports := {}
+
+
 ## Toggle lock state of selected objects
 func toggle_lock_selected() -> void:
-	if _selected_objects.is_empty():
+	var targets := _selected_objects.duplicate()
+	if targets.is_empty() and is_instance_valid(_unlock_target) and _unlock_target.is_inside_tree() \
+			and _unlock_target.get_meta("locked", false) and not _temporary_hold(_unlock_target):
+		targets.append(_unlock_target)
+	if targets.is_empty():
 		return
 
 	# Check if any are unlocked - if so, lock all. Otherwise unlock all.
 	var any_unlocked = false
-	for obj in _selected_objects:
+	for obj in targets:
 		if is_instance_valid(obj) and not obj.get_meta("locked", false):
 			any_unlocked = true
 			break
 
 	var new_state = any_unlocked  # Lock if any unlocked, unlock if all locked
 
-	for obj in _selected_objects:
+	for obj in targets:
 		if is_instance_valid(obj):
-			_set_object_locked(obj, new_state)
+			set_object_locked(obj, new_state, true)
 
-	lock_state_changed.emit(_selected_objects.duplicate(), new_state)
-
-	# Deselect if locking
-	if new_state:
-		_deselect_all()
+	lock_state_changed.emit(targets, new_state)
 
 
 ## Set lock state of a single object
-func _set_object_locked(obj: Node3D, locked: bool) -> void:
+func set_object_locked(obj: Node3D, locked: bool, broadcast := false) -> void:
+	if obj.get_meta("locked", false) == locked:
+		return
+	if obj == _unlock_target:
+		_unlock_target = null
+	if locked and obj in _selected_objects:
+		_cancel_drag()
+		_deselect_all()
 	obj.set_meta("locked", locked)
 
 	# Visual feedback - change material or add indicator
 	if locked:
 		obj.add_to_group("locked")
-		# Dim the object slightly to indicate locked state
-		_set_object_dimmed(obj, true)
 	else:
 		obj.remove_from_group("locked")
-		_set_object_dimmed(obj, false)
+	set_object_dimmed(obj, locked)
+	if broadcast and obj.has_meta("network_id") and _network_manager:
+		_network_manager.broadcast_object_lock(obj.get_meta("network_id"), locked)
 
 
-## Check if object is locked
+## Check temporary movement gates separately from a player's lock.
 func is_object_locked(obj: Node3D, allow_embarked := false) -> bool:
+	return _temporary_hold(obj, allow_embarked) or obj.get_meta("locked", false) or _regiment_root(obj).get_meta("locked", false)
+
+
+func _temporary_hold(obj: Node3D, allow_embarked := false) -> bool:
 	# NML-1085: while a placement prompt owns the table for particular units (the Ambush arrival),
 	# everything else is locked for its duration — see placement_only_nodes.
 	if not placement_only_nodes.is_empty() and not placement_only_nodes.has(obj):
 		return true
 	# NML-105: an EMBARKED model is un-draggable while inside its transport — selection and the
 	# move gesture treat it like a locked object; its radial (Disembark) routes separately.
-	if allow_embarked:
-		return obj.get_meta("locked", false)
-	return obj.get_meta("locked", false) or obj.get_meta("embarked", false)
+	return not allow_embarked and obj.get_meta("embarked", false)
 
 
 ## Apply dimming effect to show locked state
-func _set_object_dimmed(obj: Node3D, dimmed: bool) -> void:
+static func set_object_dimmed(obj: Node3D, dimmed: bool, terrain_member := false) -> void:
 	# Find all MeshInstance3D children and adjust their material
 	for child in obj.get_children():
 		if child is MeshInstance3D:
@@ -5953,12 +6049,28 @@ func _set_object_dimmed(obj: Node3D, dimmed: bool) -> void:
 				var mat = mesh_inst.material_override as StandardMaterial3D
 				if mat:
 					if dimmed:
-						mat.albedo_color = mat.albedo_color.darkened(0.3)
-					else:
-						mat.albedo_color = mat.albedo_color.lightened(0.3)
+						mesh_inst.set_meta("unlocked_material", mat)
+						mesh_inst.material_override = mat.duplicate()
+						mesh_inst.material_override.albedo_color = mat.albedo_color.darkened(0.3)
+					elif mesh_inst.has_meta("unlocked_material"):
+						mesh_inst.material_override = mesh_inst.get_meta("unlocked_material")
+						mesh_inst.remove_meta("unlocked_material")
+			elif terrain_member and mesh_inst.mesh:
+				# Downloaded trees share their mesh. Tint only this instance's surfaces.
+				for i in mesh_inst.mesh.get_surface_count():
+					var key := "unlocked_surface_%d" % i
+					var surface := mesh_inst.get_active_material(i) as StandardMaterial3D
+					if dimmed and surface:
+						mesh_inst.set_meta(key, [mesh_inst.get_surface_override_material(i)])
+						var tint := surface.duplicate() as StandardMaterial3D
+						tint.albedo_color = surface.albedo_color.darkened(0.3)
+						mesh_inst.set_surface_override_material(i, tint)
+					elif mesh_inst.has_meta(key):
+						mesh_inst.set_surface_override_material(i, mesh_inst.get_meta(key)[0])
+						mesh_inst.remove_meta(key)
 		# Recurse into children
 		if child.get_child_count() > 0:
-			_set_object_dimmed(child, dimmed)
+			set_object_dimmed(child, dimmed, terrain_member or child.has_meta(TerrainGroupBase.MEMBER_META))
 
 
 ## ============================================================================
@@ -5967,9 +6079,8 @@ func _set_object_dimmed(obj: Node3D, dimmed: bool) -> void:
 
 ## Rotate selected objects as a group around the first object (Shift+R)
 ## Called continuously while Shift+R is held, so no print statements
-func rotate_selected_group(angle_degrees: float) -> void:
+func rotate_selected_group(angle_degrees: float, movable: Array[Node3D] = _movable_selection()) -> void:
 	# Only OWN (or unowned) objects rotate; another player's selected models stay put.
-	var movable := _movable_selection()
 	if movable.size() >= 2 or (movable.size() == 1 and movable[0] is RegimentTray):
 		if _group_turn_refused:
 			return   # held Shift+R calls this every frame: the refusal's toast and line come once per gesture

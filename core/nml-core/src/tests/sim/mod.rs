@@ -62,6 +62,7 @@
             vp_memo: None,
             cast_events: vec![],
             player: vec![0, 0, 1, 1],
+            owner: Vec::new(),
             alive: vec![1; 4],
             activated: vec![false; 4],
             shaken: vec![false; 4],
@@ -89,6 +90,8 @@
             cmd_musician: Vec::new(),
             caster_bearer: Vec::new(),
             caster_committed: Vec::new(),
+            model_numbers: Vec::new(),
+            speed_debuff: Vec::new(),
             bearers: Vec::new(),
             carried_rules: Vec::new(),
             regiment: Vec::new(),
@@ -104,9 +107,10 @@
             charge_no_difficult: vec![false; 4],
             charge_probe_r: vec![0.0; 4],
             buffs: vec![Vec::new(); 4],
-            cast_buffs: Vec::new(), beat_buffs: Vec::new(), beat_teleported: None, step_offered: Vec::new(), lent_late: Vec::new(), casualty_f32: false,
+            cast_buffs: Vec::new(), beat_buffs: Vec::new(), beat_teleported: Vec::new(), step_offered: Vec::new(), lent_late: Vec::new(), casualty_f32: false,
             vs_mark_round: vec![-1; 4],
             hit_and_run_round: vec![-1; 4],
+            fired_round: vec![-1; 4],
             dash_round: vec![-1; 4],
             moved_round: vec![-1; 4],
             act_moved_round: vec![-1; 4],
@@ -1775,12 +1779,16 @@ mod ap_def_reads;
 mod band_parts;
 mod hero_drop;
 mod joined_allowance;
+mod charge_count;
+mod charge_counts_the_hero;
 mod charge_seeks_contact;
 mod joined_charge;
 mod placed_charge_step;
 mod joined_charge_offer;
 mod joined_charge_doors;
 mod joined_passage;
+mod joined_passage_drop;
+mod joined_passage_plan;
 mod breath_attack;
 mod breath_score;
 mod buff_consumption_bridge;
@@ -1952,6 +1960,10 @@ mod ledger_lines;
 mod ledger_lines2;
 mod melee_landing_gaps;
 mod joined_retaliate;
+mod joined_placement;
+mod placement_spacing;
+mod joined_start_rolls;
+mod joined_step_after;
 mod retreating_strike;
 mod closest_base_reach;
     mod reply_speed;
@@ -1979,6 +1991,8 @@ mod mark_grants_199;
 mod unit_spacing;
 mod owner_marks;
 mod carrier_origin;
+mod caster_group_origin;
+mod caster_group_default;
 mod shaken_active_199;
 mod shaken_idle_rules_199;
 mod spell_accumulator;

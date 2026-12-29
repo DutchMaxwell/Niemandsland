@@ -37,9 +37,9 @@ static func sanitize(raw: String) -> String:
 
 ## Display name for a player: the sanitized name, or the "Player N" fallback when
 ## no name is set. Used for remote players and the roster.
-static func display_name(raw_name: String, peer_id: int) -> String:
+static func display_name(raw_name: String, seat: int) -> String:
 	var clean := sanitize(raw_name)
-	return clean if not clean.is_empty() else "Player %d" % peer_id
+	return clean if not clean.is_empty() else "Player %d" % seat
 
 
 # === Public: persistence ===

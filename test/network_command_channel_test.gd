@@ -105,7 +105,7 @@ func test_the_phase_waits_too_and_a_stranger_cannot_empty_the_queue() -> void:
 ## Commands of their own that name a unit or carry table state wait like the rest.
 func test_every_command_that_names_table_state_waits() -> void:
 	for type: String in ["request_ambush_turn", "second_wind_request", "second_wind_close", "second_wind_spent",
-			"activation_check", "activation_mismatch", "correct_unit_activated", "sync_ai_slots", "redeploy_step",
+			"activation_check", "activation_mismatch", "correct_unit_activated", "correct_joins", "sync_ai_slots", "redeploy_step",
 			"ambush_placing", "aura_ready", "aura_picks"]:
 		var rebuilding := [true]
 		var nm: Node = _guest_with_unit(rebuilding)[0]
@@ -285,6 +285,38 @@ func test_an_army_that_never_came_takes_its_ready_along() -> void:
 	nm.army_is_over(3, true)
 	nm._process(0.0)
 	assert_bool(bool(nm._ready_by_slot.get(3, false))).is_true()
+
+
+## A request the host had sent before it paused (an Ambush turn question) is not asked again once it is back: its next
+## full table is asked from scratch, and a stale answer would answer the wrong question. The aura pick signal alone stays,
+## because nothing asks it again on its own.
+func test_a_held_request_of_the_host_goes_when_it_pauses() -> void:
+	var rebuilding := [true]
+	var made := _guest_with_unit(rebuilding)
+	var nm: Node = made[0]
+	var seen: Array = []
+	nm.command_received.connect(func(kind: String, _p: Variant, _from: int) -> void: seen.append(kind))
+	nm._on_raw_command(HOST, MPCommand.encode("request_ambush_turn", 1, {"round": 2, "slot": 1}))
+	nm._on_raw_command(HOST, MPCommand.encode("aura_ready", 2, {}))
+	nm.drop_held_of_host()
+	rebuilding[0] = false
+	nm._process(0.0)
+	assert_array(seen).is_equal(["aura_ready"])
+
+
+## The host had refused this guest's Ready and went away before that was handed out: it counts at once, or the way back would
+## tell the refused Ready again. A Ready pressed since then stays.
+func test_a_ready_the_host_refused_is_off_when_it_pauses(pressed_again: bool, test_parameters := [[false], [true]]) -> void:
+	var nm: Node = _guest_with_unit([true])[0]
+	nm._local_ready = true
+	nm._my_vote = 3
+	nm._on_raw_command(HOST, _rpc_frame("_rpc_ready_taken_back", [3]))
+	assert_bool(nm.is_local_ready()).override_failure_message("fixture: it does not wait for the table").is_true()
+	if pressed_again:
+		nm._my_vote = 4
+	nm.drop_held_of_host()
+	assert_bool(nm.is_local_ready()).is_equal(pressed_again)
+	assert_array(nm._held_frames).is_empty()
 
 
 # ===== unlisted methods (inherited engine methods included) never run =====

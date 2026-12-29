@@ -248,7 +248,7 @@ fn repeat_round_teleport_reports_delta_teleport_used_even_when_prior_latch_was_t
     let host_delta = delta.iter().find(|d| d.key == "a").expect("host delta");
     assert!(host_delta.teleport_used, "repeat-round teleport must report teleport_used=true even when before.teleport_used was true");
     let mut stripped = after.clone();
-    stripped.beat_teleported = None;
+    stripped.beat_teleported.clear();
     assert_eq!(crate::io::plain_of(&after), crate::io::plain_of(&stripped), "plain_of ignores beat_teleported");
 
     // Zero-displacement repeat-round teleport still emits a delta row with teleport_used=true via the guard.
@@ -271,16 +271,16 @@ fn repeat_round_teleport_reports_delta_teleport_used_even_when_prior_latch_was_t
 fn proposed_teleport_veto_keeps_the_board_and_the_stamp() {
     let (st, statics) = beat_scene("gf", "daemons_of_change", &["Teleport"], 1);
     let table = crate::sim::TeleportClearance { discs: vec![([0.05, 0.0], 0.03)], ..Default::default() };
-    let space = Input::TeleportSpace { from: [0.0; 3], table };
+    let space = Input::TeleportSpace { from: [0.0; 3], table, who: Vec::new() };
     for to in [[0.05, 0.0], [0.0, 0.08]] {
         let intent = Input::Intent { kind: ADVANCE, shoot: None, split: None, charge: None, no_step: false, no_defender_step: false, teleport: Some(to) };
         let (after, lines, landings) = run_done(&statics, &st, &Terrain::default(), vec![Input::Begin, space.clone(), intent.clone()]);
         assert_eq!(after.positions, st.positions);
-        assert!(after.beat_teleported.is_none() && !after.teleport_used[0] && landings.is_empty());
+        assert!(after.beat_teleported.is_empty() && !after.teleport_used[0] && landings.is_empty());
         assert!(lines.iter().any(|l| l.rule == "teleport" && l.text.contains("keeps its position")));
         // Recorded centroids carry no live geometry and still replay verbatim.
         let (old, _, _) = run_done(&statics, &st, &Terrain::default(), vec![Input::Begin, intent]);
-        assert_eq!(old.beat_teleported, Some(0));
+        assert_eq!(old.beat_teleported, [0]);
     }
 }
 
@@ -295,7 +295,7 @@ fn live_charge_tests_contact_after_the_landing_but_checks_the_walk_separately() 
         let t = [
             Input::Begin,
             Input::Placed { at: vec![[x, 0.0, 0.0]], trails: vec![], pose: None, free: false },
-            Input::TeleportSpace { from: [x as f32, 0.0, 0.0], table },
+            Input::TeleportSpace { from: [x as f32, 0.0, 0.0], table, who: Vec::new() },
             Input::Intent { kind: CHARGE, shoot: None, split: None, charge: Some("b".into()), no_step: true,
                 no_defender_step: true, teleport: Some([land * crate::IN2M, 0.0]) },
         ];

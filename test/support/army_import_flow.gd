@@ -64,6 +64,11 @@ static func link_lost(main: Node) -> void:
 	main._on_relay_connection_lost()
 
 
+## The button Disconnect.
+static func leave_the_room(main: Node) -> void:
+	main._on_disconnect_pressed()
+
+
 ## The host is back in its room; the relay has not named anybody yet.
 static func link_is_back(main: Node) -> void:
 	main._on_host_rejoined()
@@ -159,3 +164,7 @@ static func time_passes(tree: SceneTree, seconds: float) -> void:
 	Engine.time_scale = 10.0
 	await tree.create_timer(seconds).timeout
 	Engine.time_scale = 1.0
+
+
+static func loading(main: Node) -> bool:
+	return is_instance_valid(main._progress_overlay())

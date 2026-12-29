@@ -1913,6 +1913,20 @@ impl NmlCore {
         }).collect()
     }
 
+    /// The default bearer slot of a Caster Group unit (`nml_core::sim::caster_group_default`): the living carrier with
+    /// the most legal spell-and-target pairs, ties by roster order; -1 when not eligible or no living model.
+    #[func]
+    fn caster_group_default(&mut self, h: i64, unit: GString) -> i64 {
+        self.last_error.clear();
+        let Some(i) = self.index(h) else { return -1 };
+        let seams = self.seams_for_step();
+        let board = self.header.as_ref().map(|hd| &hd.terrain).filter(|t| t.is_valid());
+        let slot = self.slab[i].as_ref().unwrap();
+        let state = &slot.cap.state;
+        let Some(&u) = state.roster.index.get(&unit.to_string()) else { return -1 };
+        nml_core::sim::caster_group_default(&slot.statics, state, u, seams, board).map_or(-1, |s| s as i64)
+    }
+
     /// Extended Buff Range: the keys of the friendly units `caster`'s unit relays the rule to
     /// (`nml_core::sim::ebr_relayed`), table order; empty for an unknown handle or unit.
     #[func]
@@ -3116,6 +3130,14 @@ impl NmlCore {
             "refill" => nml_core::caster_tokens::refill(current, per_round, group, alive, system, epoch),
             "lends" => nml_core::caster_tokens::lends_value(rules),
         }
+    }
+
+    /// Whether `view` is a Caster Group unit the rules core reads at `rules_epoch` (`nml_core::caster_group::eligible`).
+    #[func]
+    fn caster_group_eligible(&self, view: VarDictionary, rules_epoch: i64) -> bool {
+        let member = crate::plain::rules_member(&view);
+        let epoch = u32::try_from(rules_epoch.max(0)).unwrap_or(0);
+        nml_core::caster_group::eligible(&member.p, epoch)
     }
 
     /// The per-activation charge exemption from the live unit's own rule entries.
@@ -7278,7 +7300,7 @@ mod tests {
         let run = |s: Seams| -> Vec<String> {
             let mut t = vec![
                 Input::Begin,
-                Input::Paid { start: true, dangerous: true, beats: true, surprise: true, pre_melee: [1, 0], wounds_start: None, bounding_in: 0.0 },
+                Input::Paid { start: true, dangerous: true, beats: true, surprise: true, pre_melee: [1, 0], wounds_start: None, bounding_in: 0.0.into() },
                 Input::Intent { kind: CHARGE, shoot: None, split: None, charge: Some("b".into()), no_step: false, no_defender_step: false, teleport: None },
             ];
             loop {

@@ -29,7 +29,7 @@ use nml_core::{
 /// writes, minus the two this port does not model (see `DROPPED`). Bit `i` of a
 /// capture mask says "the plain form carried key `i`", so `plain_of` writes back
 /// exactly the key set that came in — `state_to_plain` is `if su.has(k)` too.
-pub const UNIT_KEYS: [&str; 29] = [
+pub const UNIT_KEYS: [&str; 33] = [
     "alive",
     "wounds",
     "radii",
@@ -70,12 +70,19 @@ pub const UNIT_KEYS: [&str; 29] = [
     "lends",
     // M5: per-model base turn in radians (Godot's `rotation.y`); appended, no bit moves.
     "base_turns",
+    // The Caster Group bearer's live slot (-1 cleared) and its first-cast lock; appended, no bit moves.
+    "caster_bearer",
+    "caster_committed",
+    // The card's model numbers (1-based), slot-aligned with positions; appended, no bit moves.
+    "model_numbers",
+    // The owner's real seat when player holds a projected side; appended, no bit moves.
+    "owner",
 ];
 
 /// A unit's capture mask: bit `i` = `UNIT_KEYS[i]` is in the plain form. `kits` below epoch 75 stays out, so
 /// `plain_of` writes none back (the shape a record had before the seam carried them).
-fn unit_mask(has_key: impl Fn(&str) -> bool, rules_epoch: u32) -> u32 {
-    let mut m = 0u32;
+fn unit_mask(has_key: impl Fn(&str) -> bool, rules_epoch: u32) -> u64 {
+    let mut m = 0u64;
     for (i, k) in UNIT_KEYS.iter().enumerate() {
         if has_key(k) && (*k != "kits" || nml_core::io::seam_reads_kits(rules_epoch)) {
             m |= 1 << i;
@@ -413,7 +420,7 @@ pub struct Captured {
     /// `state_to_plain` writes `if su.has(k)` PER UNIT (battle_sim.gd:1262-1264),
     /// so the key set is not uniform across a state and a union mask would
     /// invent keys on the units that never had them.
-    pub mask: Vec<u32>,
+    pub mask: Vec<u64>,
     /// Any unit carried a `los` row (`BattleSim.sees`).
     pub has_los: bool,
     /// Keys of `DROPPED` seen in the input; empty is the normal case.
@@ -586,6 +593,7 @@ pub fn build_state(
         vp_memo: plain.get("vp_memo").map(|v| Rc::new(crate::mvcall::flat(&v))),
         cast_events: Vec::new(),
         player: Vec::with_capacity(n),
+        owner: Vec::with_capacity(n),
         alive: Vec::with_capacity(n),
         activated: Vec::with_capacity(n),
         shaken: Vec::with_capacity(n),
@@ -613,6 +621,8 @@ pub fn build_state(
         cmd_musician: Vec::with_capacity(n),
         caster_bearer: Vec::new(),
         caster_committed: Vec::new(),
+        model_numbers: Vec::new(),
+        speed_debuff: Vec::new(),
         bearers: Vec::with_capacity(n),
         carried_rules: Vec::with_capacity(n),
         regiment: Vec::new(),
@@ -627,9 +637,10 @@ pub fn build_state(
         charge_no_difficult: Vec::with_capacity(n),
         charge_probe_r: Vec::with_capacity(n),
         buffs: vec![Vec::new(); n],
-        cast_buffs: Vec::new(), beat_buffs: Vec::new(), beat_teleported: None, step_offered: Vec::new(), lent_late: Vec::new(), casualty_f32: false,
+        cast_buffs: Vec::new(), beat_buffs: Vec::new(), beat_teleported: Vec::new(), step_offered: Vec::new(), lent_late: Vec::new(), casualty_f32: false,
         vs_mark_round: vec![-1; n],
         hit_and_run_round: vec![-1; n],
+        fired_round: vec![-1; n],
         dash_round: vec![-1; n],
         moved_round: vec![-1; n],
         act_moved_round: vec![-1; n],
@@ -673,7 +684,7 @@ pub fn build_state(
         feats_used: Rc::new(vec![Vec::new(); n]),
         los_pairs,
     };
-    let mut mask: Vec<u32> = Vec::with_capacity(n);
+    let mut mask: Vec<u64> = Vec::with_capacity(n);
     let mut has_los = false;
     let mut dropped: Vec<String> = Vec::new();
     // The attachment keys only resolve once every unit key is known.
@@ -693,6 +704,7 @@ pub fn build_state(
             }
         }
         st.player.push(dint(&u, "player", 0));
+        st.owner.push(dint(&u, "owner", *st.player.last().unwrap()));
         st.alive.push(dint(&u, "alive", 0));
         st.activated.push(dflag(&u, "activated"));
         st.shaken.push(dflag(&u, "shaken"));
@@ -740,6 +752,14 @@ pub fn build_state(
             Some(b) if b < 0 => None,
             Some(b) => Some(b as usize),
         });
+        st.caster_bearer.push(match u.get("caster_bearer").map(|v| int(&v)) {
+            None => None,
+            Some(b) if b < 0 => Some(nml_core::caster_group::CLEARED),
+            Some(b) => Some(b as usize),
+        });
+        st.caster_committed.push(dflag(&u, "caster_committed"));
+        let numbers: Vec<i64> = darr(&u, "model_numbers").iter_shared().map(|v| int(&v)).collect();
+        st.model_numbers.push(if numbers.len() == st.wounds[st.wounds.len() - 1].len() { numbers } else { Vec::new() });
         st.regiment.push(match (
             u.get("facing").map(|v| num(&v)),
             u.get("anchor").map(|v| vec3(&v)),
@@ -845,6 +865,7 @@ pub fn build_state(
         }
         st.second_wind_round = dint(&sw, "round", st.second_wind_round);
     }
+    if st.owner == st.player { st.owner.clear(); }
     if st.regiment.iter().all(Option::is_none) {
         st.regiment.clear();
     }
@@ -997,6 +1018,7 @@ pub fn plain_of(cap: &Captured) -> VarDictionary {
         if has("player") {
             u.set("player", st.player[i]);
         }
+        if has("owner") { u.set("owner", st.owner_of(i)); }
         if has("morale_bonus") {
             u.set("morale_bonus", st.morale_bonus[i]);
         }
@@ -1011,6 +1033,19 @@ pub fn plain_of(cap: &Captured) -> VarDictionary {
         }
         if has("cmd_musician") {
             u.set("cmd_musician", st.cmd_musician.get(i).copied().flatten().map_or(-1, |b| b as i64));
+        }
+        if let Some(b) = st.caster_bearer.get(i).copied().flatten() {
+            u.set("caster_bearer", if b == nml_core::caster_group::CLEARED { -1 } else { b as i64 });
+        }
+        if st.caster_committed.get(i).copied().unwrap_or(false) {
+            u.set("caster_committed", true);
+        }
+        if let Some(numbers) = st.model_numbers.get(i).filter(|n| !n.is_empty()) {
+            let mut a = VarArray::new();
+            for n in numbers {
+                a.push(*n);
+            }
+            u.set("model_numbers", &a);
         }
         if let Some(c) = st.carried_rules.get(i).filter(|c| !c.is_empty()) {
             let mut d = VarDictionary::new();
@@ -1542,8 +1577,8 @@ mod tests {
     /// The capture mask carries the `kits` bit (bit 20) from epoch 75 and not below it; no other bit moves.
     #[test]
     fn the_capture_mask_has_the_kits_bit_from_epoch_75_only() {
-        let all = (1u32 << super::UNIT_KEYS.len()) - 1;
-        let kits_bit = 1u32 << 20;
+        let all = u64::MAX >> (64 - super::UNIT_KEYS.len() as u32);
+        let kits_bit = 1u64 << 20;
         assert_eq!(super::UNIT_KEYS[20], "kits");
         assert_eq!(super::unit_mask(|_| true, EPOCH_75_TABLE_FIXES), all);
         assert_eq!(super::unit_mask(|_| true, EPOCH_74_CLIMB_COST), all & !kits_bit);
@@ -1607,10 +1642,19 @@ mod cmd_bearer_tests {
     #[test]
     fn the_capture_mask_carries_cmd_bearer_as_its_own_bit() {
         assert_eq!(UNIT_KEYS[21], "cmd_bearer");
-        assert_eq!(unit_mask(|k| k == "cmd_bearer", 0), 1u32 << 21);
-        assert_eq!(unit_mask(|k| k != "cmd_bearer", 0) & (1u32 << 21), 0, "absent key, absent bit");
+        assert_eq!(unit_mask(|k| k == "cmd_bearer", 0), 1u64 << 21);
+        assert_eq!(unit_mask(|k| k != "cmd_bearer", 0) & (1u64 << 21), 0, "absent key, absent bit");
         assert_eq!(UNIT_KEYS[22], "cmd_musician", "KIT-BEARER-NAME: appended after cmd_bearer, no bit moves");
         assert_eq!((UNIT_KEYS[7], UNIT_KEYS[26], UNIT_KEYS[27]), ("casts", "start_models", "lends"), "the second pool is appended");
-        assert_eq!(unit_mask(|k| k == "cmd_musician", 0), 1u32 << 22);
+        assert_eq!(unit_mask(|k| k == "cmd_musician", 0), 1u64 << 22);
+        assert_eq!((UNIT_KEYS[32], unit_mask(|k| k == "owner", 0), unit_mask(|k| k != "owner", 0) & (1u64 << 32)), ("owner", 1u64 << 32, 0));
+    }
+
+    #[test]
+    fn the_caster_and_model_number_keys_take_the_last_three_bits() {
+        assert_eq!(&UNIT_KEYS[29..32], ["caster_bearer", "caster_committed", "model_numbers"]);
+        assert_eq!(unit_mask(|k| k == "caster_bearer", 0), 1u64 << 29);
+        assert_eq!(unit_mask(|k| k == "caster_committed", 0), 1u64 << 30);
+        assert_eq!(unit_mask(|k| k == "model_numbers", 0), 1u64 << 31);
     }
 }

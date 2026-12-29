@@ -7,9 +7,11 @@ extends GdUnitTestSuite
 const E2EBoot := preload("res://test/e2e/e2e_boot.gd")
 const ReplacedTable := preload("res://test/support/replaced_table_facade.gd")
 const SAVE := "user://waiting_rule.nml"
+const SAVE_OTHER := "user://waiting_rule_other.nml"
 const RIFLE := {"name": "Rifle", "range_in": 24, "attacks": 1, "count": 1, "rules": []}
 
 var _t: SkirmishTable
+var _other: SkirmishTable
 var _answered := {}
 
 
@@ -17,18 +19,24 @@ func after_test() -> void:
 	if _t != null:
 		_t.teardown()
 	_t = null
+	if _other != null:
+		_other.teardown()
+	_other = null
 	_answered = {}
-	if FileAccess.file_exists(SAVE):
-		DirAccess.remove_absolute(ProjectSettings.globalize_path(SAVE))
+	for path: String in [SAVE, SAVE_OTHER]:
+		if FileAccess.file_exists(path):
+			DirAccess.remove_absolute(ProjectSettings.globalize_path(path))
 
 
-func _save() -> void:
-	for unit: GameUnit in _t.main.opr_army_manager.get_all_game_units():   # only models that stand as spawned ones do are saved
+func _save(path := SAVE, table: SkirmishTable = null) -> void:
+	if table == null:
+		table = _t
+	for unit: GameUnit in table.main.opr_army_manager.get_all_game_units():   # only models that stand as spawned ones do are saved
 		for model: ModelInstance in unit.models:
-			model.node.reparent(_t.main.object_manager)
+			model.node.reparent(table.main.object_manager)
 			model.node.add_to_group("selectable")
 			model.node.add_to_group("opr_unit")
-	assert_int(_t.main.save_manager.save_game(SAVE)).is_equal(OK)
+	assert_int(table.main.save_manager.save_game(path)).is_equal(OK)
 
 
 func _unit(called: String) -> GameUnit:
@@ -199,6 +207,121 @@ func test_a_reanimation_that_waits_for_its_player_ends_with_its_table() -> void:
 		.override_failure_message(said).is_equal(1)
 
 
+## Another save with the same unit id and round already resolved Reanimation: cutting this table's waiting choice must
+## not take the loaded unit's stamps back.
+func test_a_cut_reanimation_leaves_another_saves_stamps_alone() -> void:
+	_other = await SkirmishTable.boot(self, "H")
+	_other.main.opr_army_manager.current_round = 2
+	var theirs := _other.unit("gf", 1, "Mine", 3, 3, 0.0, 0.0, {}, ["Reanimation"])
+	_other.unit("gf", 2, "Foe", 1, 12, 20.0, 0.0, RIFLE)
+	(theirs.models[2] as ModelInstance).apply_damage(3)
+	(theirs.models[1] as ModelInstance).wounds_current = 1
+	(theirs.models[2] as ModelInstance).node.reparent(_other.main.object_manager)
+	(theirs.models[2] as ModelInstance).node.hide()
+	assert_bool(SkirmishTable.next_dice(_other.main, [6, 1, 1, 1, 1])).is_true()
+	var ask := func(e: Dictionary) -> void:
+		if str(e["text"]).begins_with("P1: "):
+			SoloHarness.instant(_other.main, false)
+	_other.main.battle_log.entry_added.connect(ask)
+	var done := [false]
+	(func() -> void:
+		await _other.start(theirs)
+		done[0] = true).call()
+	var until := Time.get_ticks_msec() + 15000
+	while not SoloHarness.model_pick_open(_other.main) and not done[0] and Time.get_ticks_msec() < until:
+		await get_tree().process_frame
+	_other.main.battle_log.entry_added.disconnect(ask)
+	assert_bool(SoloHarness.model_pick_open(_other.main)).override_failure_message("the other save's choice is open: %s" % [_other.lines]).is_true()
+	SoloHarness.click_model_pick(_other.main, theirs, 2)
+	until = Time.get_ticks_msec() + 15000
+	while not done[0] and Time.get_ticks_msec() < until:
+		await get_tree().process_frame
+	assert_bool(done[0]).override_failure_message("fixture: the other save did not resolve").is_true()
+	assert_int(theirs.get_alive_count()).override_failure_message("fixture: the other save restored no model").is_equal(3)
+	assert_int(int(theirs.unit_properties.get("reanimated_round", -1))).is_equal(2)
+	assert_int(int(theirs.unit_properties.get("activation_started_round", -1))).is_equal(2)
+	_save(SAVE_OTHER, _other)
+	_other.teardown()
+	_other = null
+
+	_t = await SkirmishTable.boot(self, "H")
+	_t.main.opr_army_manager.current_round = 2
+	var mine := _t.unit("gf", 1, "Mine", 3, 3, 0.0, 0.0, {}, ["Reanimation"])
+	_t.unit("gf", 2, "Foe", 1, 12, 20.0, 0.0, RIFLE)
+	(mine.models[2] as ModelInstance).apply_damage(3)
+	(mine.models[1] as ModelInstance).wounds_current = 1
+	(mine.models[2] as ModelInstance).node.reparent(_t.main.object_manager)
+	(mine.models[2] as ModelInstance).node.hide()
+	assert_bool(SkirmishTable.next_dice(_t.main, [6, 1, 1, 1, 1])).is_true()
+	var ask_mine := func(e: Dictionary) -> void:
+		if str(e["text"]).begins_with("P1: "):
+			SoloHarness.instant(_t.main, false)
+	_t.main.battle_log.entry_added.connect(ask_mine)
+	done[0] = false
+	(func() -> void:
+		await _t.start(mine)
+		done[0] = true).call()
+	until = Time.get_ticks_msec() + 15000
+	while not SoloHarness.model_pick_open(_t.main) and not done[0] and Time.get_ticks_msec() < until:
+		await get_tree().process_frame
+	_t.main.battle_log.entry_added.disconnect(ask_mine)
+	assert_bool(SoloHarness.model_pick_open(_t.main)).override_failure_message("the choice is open: %s" % [_t.lines]).is_true()
+	await SoloHarness.load_file(_t.main, SAVE_OTHER)
+	await _t.runner.simulate_frames(60)
+	var loaded := _unit("Mine")
+	assert_int(loaded.get_alive_count()).override_failure_message("the loaded save lost the models it had restored").is_equal(3)
+	assert_int(int(loaded.unit_properties.get("reanimated_round", -1))).override_failure_message("the loaded save lost its Reanimation stamp").is_equal(2)
+	assert_int(int(loaded.unit_properties.get("activation_started_round", -1))).override_failure_message("the loaded save lost its start stamp").is_equal(2)
+
+
+## A save written while the choice is open has no stamp yet; loaded in a fresh table, the unit rolls again.
+func test_a_choice_saved_while_open_rolls_again_in_a_fresh_table() -> void:
+	_other = await SkirmishTable.boot(self, "H")
+	_other.main.opr_army_manager.current_round = 2
+	var mine := _other.unit("gf", 1, "Mine", 3, 3, 0.0, 0.0, {}, ["Reanimation"])
+	_other.unit("gf", 2, "Foe", 1, 12, 20.0, 0.0, RIFLE)
+	(mine.models[2] as ModelInstance).apply_damage(3)
+	(mine.models[1] as ModelInstance).wounds_current = 1
+	(mine.models[2] as ModelInstance).node.reparent(_other.main.object_manager)
+	(mine.models[2] as ModelInstance).node.hide()
+	assert_bool(SkirmishTable.next_dice(_other.main, [6, 1, 1, 1, 1])).is_true()
+	var ask := func(e: Dictionary) -> void:
+		if str(e["text"]).begins_with("P1: "):
+			SoloHarness.instant(_other.main, false)
+	_other.main.battle_log.entry_added.connect(ask)
+	var done := [false]
+	(func() -> void:
+		await _other.start(mine)
+		done[0] = true).call()
+	var until := Time.get_ticks_msec() + 15000
+	while not SoloHarness.model_pick_open(_other.main) and not done[0] and Time.get_ticks_msec() < until:
+		await get_tree().process_frame
+	_other.main.battle_log.entry_added.disconnect(ask)
+	assert_bool(SoloHarness.model_pick_open(_other.main)).override_failure_message("the choice is open: %s" % [_other.lines]).is_true()
+	assert_bool(mine.unit_properties.has("reanimated_round")).override_failure_message("Reanimation is stamped before the choice is answered").is_false()
+	assert_bool(mine.unit_properties.has("activation_started_round")).override_failure_message("the start is stamped before the choice is answered").is_false()
+	assert_bool(await _other.main.begin_activation(mine)).override_failure_message("a second start ran while the first waits").is_false()
+	_save(SAVE, _other)
+	SoloHarness.click_model_pick(_other.main, mine, 2)
+	until = Time.get_ticks_msec() + 15000
+	while not done[0] and Time.get_ticks_msec() < until:
+		await get_tree().process_frame
+	_other.teardown()
+	_other = null
+
+	_t = await SkirmishTable.boot(self, "H")
+	await SoloHarness.load_file(_t.main, SAVE)
+	var loaded := _unit("Mine")
+	assert_bool(loaded.unit_properties.has("reanimated_round")).override_failure_message("the open choice's stamp was saved").is_false()
+	assert_bool(loaded.unit_properties.has("activation_started_round")).override_failure_message("the open choice saved its start stamp").is_false()
+	assert_bool(SkirmishTable.next_dice(_t.main, [6, 1, 1, 1, 1])).is_true()
+	assert_bool(await _t.start(loaded)).override_failure_message("the loaded unit did not activate").is_true()
+	assert_int(_t.lines.filter(func(l: String) -> bool: return l.contains("Reanimation: Mine rolls")).size()) \
+		.override_failure_message("the loaded unit did not roll Reanimation again: %s" % [_t.lines]).is_equal(1)
+	assert_int(int(loaded.unit_properties.get("reanimated_round", -1))).is_equal(2)
+	assert_int(int(loaded.unit_properties.get("activation_started_round", -1))).is_equal(2)
+
+
 ## The link to the guest is lost while the guest is asked to throw. The table stays, so the rule goes on with the visible
 ## fallback throw; it is not left to be resolved by hand.
 @warning_ignore("unused_parameter")
@@ -314,3 +437,98 @@ func test_an_answer_that_arrives_during_the_load_spends_nothing() -> void:
 		.override_failure_message("the old answer spends the loaded unit's feat\n" + said).is_false()
 	assert_bool(said.contains("spends its once-per-game")).override_failure_message(said).is_false()
 	assert_bool(done[0]).is_true()
+
+
+func _until_now(cond: Callable, ms := 20000) -> bool:
+	var until := Time.get_ticks_msec() + ms
+	while not cond.call() and Time.get_ticks_msec() < until:
+		await get_tree().process_frame
+	return cond.call()
+
+
+## A player's unit starts its Reanimation in round 2 and waits for the model pick; `done[0]` becomes true when the start
+## returns. `via_card` runs the card's own door (`core_activation_start`) instead of `begin_activation`.
+func _open_reanimation_start(via_card: bool) -> Array:
+	_t.main.opr_army_manager.current_round = 2
+	var mine := _t.unit("gf", 1, "Mine", 3, 3, 0.0, 0.0, {}, ["Reanimation"])
+	_t.unit("gf", 2, "Foe", 1, 12, 20.0, 0.0, RIFLE)
+	(mine.models[2] as ModelInstance).apply_damage(3)
+	(mine.models[1] as ModelInstance).wounds_current = 1
+	assert_bool(SkirmishTable.next_dice(_t.main, [6, 1, 1, 1, 1])).is_true()
+	var ask := func(e: Dictionary) -> void:
+		if str(e["text"]).begins_with("P1: "):
+			SoloHarness.instant(_t.main, false)
+	_t.main.battle_log.entry_added.connect(ask)
+	var done := [false]
+	(func() -> void:
+		if via_card:
+			await _t.main.core_activation_start(mine)
+		else:
+			await _t.main.begin_activation(mine)
+		done[0] = true).call()
+	assert_bool(await _until_now(func() -> bool: return SoloHarness.model_pick_open(_t.main))) \
+		.override_failure_message("the player is asked: %s" % [_t.lines]).is_true()
+	_t.main.battle_log.entry_added.disconnect(ask)
+	return [mine, done]
+
+
+## Finding 3: a second press on the same card while its start waits does nothing: no session, no line, the first start goes on.
+func test_a_second_press_while_the_start_waits_does_nothing() -> void:
+	_t = await SkirmishTable.boot(self, "H")
+	var started: Array = await _open_reanimation_start(true)
+	var mine: GameUnit = started[0]
+	var done: Array = started[1]
+	var lines_before: int = _t.lines.size()
+	assert_bool(await _t.main.core_activation_start(mine)).override_failure_message("the second press was not handled").is_true()
+	assert_bool(CoreActivation.session_open(mine.unit_id)) \
+		.override_failure_message("the second press opened a session while the first start still waits: %s" % [_t.lines]) \
+		.is_false()
+	assert_array(_t.lines.slice(lines_before).filter(func(l: String) -> bool: return l.contains("begins its activation"))) \
+		.override_failure_message("the second press spoke for the unit: %s" % [_t.lines.slice(lines_before)]) \
+		.is_empty()
+	assert_bool(SoloHarness.click_model_pick(_t.main, mine, 2)).is_true()
+	assert_bool(await _until_now(func() -> bool: return done[0])).is_true()
+	assert_bool(mine.models[2].is_alive).is_true()
+
+
+## Finding 4: another unit is refused with the core's existing words while the first unit's start waits.
+func test_another_units_card_is_refused_while_a_start_waits() -> void:
+	_t = await SkirmishTable.boot(self, "H")
+	var started: Array = await _open_reanimation_start(true)
+	var mine: GameUnit = started[0]
+	var done: Array = started[1]
+	var other := _t.unit("gf", 1, "Other", 1, 3, 4.0, 0.0)
+	assert_bool(await _t.main.core_activation_start(other)).is_true()
+	assert_bool(_t.lines.any(func(l: String) -> bool: return l.contains("Finish Mine's activation first."))) \
+		.override_failure_message("the second unit was not refused with the core's words: %s" % [_t.lines]) \
+		.is_true()
+	assert_bool(CoreActivation.session_open(other.unit_id)) \
+		.override_failure_message("the second unit opened a session while Mine's start waits") \
+		.is_false()
+	assert_bool(SoloHarness.click_model_pick(_t.main, mine, 2)).is_true()
+	assert_bool(await _until_now(func() -> bool: return done[0])).is_true()
+
+
+## The round does not go on while a start waits for its answer; the words name the unit, the choice still resolves in
+## its round, and Next Round works after the start ends.
+func test_next_round_waits_while_a_reanimation_choice_is_open() -> void:
+	_t = await SkirmishTable.boot(self, "H")
+	var started: Array = await _open_reanimation_start(true)
+	var mine: GameUnit = started[0]
+	var done: Array = started[1]
+	mine.is_activated = true
+	(_unit("Foe") as GameUnit).is_activated = true   # the round is spent, so the Next Round button is offered
+	assert_int(_t.main.opr_army_manager.current_round).is_equal(2)
+	assert_bool(await _t.confirm_next_round()).override_failure_message("Next Round opened a question under the start").is_false()
+	assert_int(_t.main.opr_army_manager.current_round).override_failure_message("the round moved on under the open choice: %s" % [_t.lines]).is_equal(2)
+	assert_bool(_t.toast_shows("Finish the start of Mine first.")).override_failure_message("the hold does not name the unit: %s" % [_t.lines]).is_true()
+	assert_bool(SoloHarness.click_model_pick(_t.main, mine, 2)).is_true()
+	assert_bool(await _until_now(func() -> bool: return done[0])).is_true()
+	assert_bool(mine.models[2].is_alive).is_true()
+	assert_int(int(mine.unit_properties.get("reanimated_round", -1))).is_equal(2)
+	assert_int(int(mine.unit_properties.get("activation_started_round", -1))).is_equal(2)
+	assert_int(_t.lines.filter(func(l: String) -> bool: return l.contains("Reanimation: Mine rolls")).size()) \
+		.override_failure_message("the choice did not keep one Reanimation roll: %s" % [_t.lines]).is_equal(1)
+	assert_bool(await _t.confirm_next_round()).override_failure_message("Next Round is unavailable after the start: %s" % [_t.lines]).is_true()
+	assert_bool(await _until_now(func() -> bool: return _t.main.opr_army_manager.current_round == 3)) \
+		.override_failure_message("Next Round did not advance after the start: %s" % [_t.lines]).is_true()

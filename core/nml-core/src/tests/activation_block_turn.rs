@@ -255,6 +255,85 @@ fn a_rolled_step_after_a_lost_rank_is_measured_at_the_walks_depth() {
     let placed = st.positions[0].iter().map(|p| to.to_world(from.to_local(*p))).collect();
     let pose = BlockPose { anchor: to.to_world([0.0, from.half_extents[1]]), facing_rad: to.facing_rad, ranks: Some(2) };
     let drop = Drop { mode: ADVANCE, placed, pose: Some(pose), ..Default::default() };
-    let walked = super::rolled_hold::walked_in(&st, 0, &drop, seams(BLOCK), &table());
+    let walked = super::rolled_hold::walked_each(&st, 0, &drop, seams(BLOCK), &table()).expect("the step is judged")[0].1;
     assert!((walked - 0.2).abs() < 0.02, "walked {walked}");
+}
+
+/// The Dangerous test of a turned block takes its last squad model before the attack: what was a Hold when the block
+/// turned stays one for the Hero who is left (AoF: Regiments Advanced Rules v3.6.1, Hold and Pivoting).
+#[test]
+fn a_loss_after_the_turn_keeps_the_hold() {
+    let (mut st, statics) = line();
+    (st.wounds[0], st.alive[0]) = (vec![1], 1);
+    st.positions[0].truncate(1);
+    std::rc::Rc::make_mut(&mut st.radii)[0] = vec![0.0125];
+    let bad = Terrain::build(&crate::terrain::PlainTerrain {
+        cells: (0..24).flat_map(|x| (0..16).map(move |y| [f64::from(x), f64::from(y), crate::terrain::DANGEROUS as f64])).collect(),
+        cell_params: crate::terrain::CellParams { table_size_feet: [6.0, 4.0], grid_rotation_degrees: 0.0, grid_size_inches: 3.0, inches_to_meters: INCHES_TO_METERS },
+        ..Default::default()
+    });
+    let (at, pose) = placed(&st, 37.0, 0.0);
+    let args = crate::dangerous::DangerousArgs { walked: Some((at.clone(), vec![Vec::new(); 2])), pose: Some(pose), ..Default::default() };
+    let faces: Vec<u8> = std::iter::once(1).chain(std::iter::repeat_n(6, 11)).collect();
+    let step = |faces: &[Vec<u8>]| crate::dangerous::step_dangerous(&statics, &st, "a", &bad, &args, seams(BLOCK), faces, "");
+    let crate::dangerous::DangerousStep::NeedRoll { count, .. } = step(&[]) else { panic!("the turn is taken in Dangerous Terrain") };
+    let crate::dangerous::DangerousStep::Done { state: next, .. } = step(&[faces[..count as usize].to_vec()]) else { panic!("done") };
+    assert!(next.positions[0].is_empty() && next.positions[1].len() == 1, "the squad is gone, the Hero is left");
+    let paid = Input::Paid { start: true, dangerous: true, beats: true, surprise: false, pre_melee: [0, 0], wounds_start: None, bounding_in: 0.0.into() };
+    let order = [Input::Begin, paid, Input::Placed { pose: Some(pose), at: vec![at[1]], trails: vec![], free: false }, intent(ADVANCE, None)];
+    let (end, _, _) = done(step_activation(&statics, &next, "a", &bad, seams(BLOCK), &order, true));
+    for u in [0, 1] {
+        assert_eq!((end.moved_round[u], end.act_moved_round[u]), (st.moved_round[u], st.act_moved_round[u]), "unit {u}");
+    }
+    assert!((end.positions[1][0][0] - at[1][0]).abs() + (end.positions[1][0][2] - at[1][2]).abs() < 1e-6, "the Hero stands where the turn put him");
+}
+
+/// Game 43009 R4 (Elite Weapon Masters): charger starts with `moved_round == round` already stamped by the
+/// pre-charge glide, charges 1" into contact, loses a host model, and steps back 1" to the exact route-start
+/// coordinates and pose. `step_delta` must still mark charger + joined Hero as `moved` with `positions` and `pose`,
+/// so `_land_positions` moves the table back out of contact.
+#[test]
+fn a_charge_returning_to_start_still_sends_positions_and_pose() {
+    let (mut before, _) = line();
+    before.round = 4;
+    before.moved_round[0] = 4;
+    before.moved_round[1] = 4;
+    let mut after = before.clone();
+    // Charger loses 1 host model in melee, steps back to exact route-start spot & pose.
+    after.positions[0].pop();
+    after.wounds[0].pop();
+    after.alive[0] = 1;
+    let charge_t = [
+        Input::Begin,
+        Input::Intent { kind: CHARGE, shoot: None, charge: Some("b".into()), split: None, teleport: None, no_step: false, no_defender_step: false },
+    ];
+    let rows = step_delta(&before, &after, "a", &charge_t);
+    let host = rows.iter().find(|r| r.key == "a").expect("charger row");
+    assert!(host.moved, "charger must be marked moved even when end matches start");
+    assert_eq!(host.positions, after.positions[0], "charger end positions must be sent");
+    assert_eq!(host.pose, after.regiment[0], "charger end pose must be sent");
+    let hero = rows.iter().find(|r| r.key == before.roster.keys[1]).expect("joined hero row");
+    assert!(hero.moved, "joined hero of charger must be marked moved");
+    assert_eq!(hero.positions, after.positions[1], "joined hero end positions must be sent");
+}
+
+/// Game 43009 R2 (Scorchers + Harbinger of Change) and a single block without a Hero: a pure turn about the start
+/// centre reports `block_only_turned == true` (a Hold, no `moved_round` stamp), while translating or charging is `false`.
+#[test]
+fn a_block_turn_only_is_reported_with_and_without_hero() {
+    let (st_hero, _) = line();
+    let (at_turn, pose_turn) = placed(&st_hero, 4.0, 0.0);
+    assert!(block_only_turned(&st_hero, 0, ADVANCE, &at_turn, Some(pose_turn), BLOCK), "hero-joined 4 deg turn is Hold");
+    assert!(!block_only_turned(&st_hero, 0, CHARGE, &at_turn, Some(pose_turn), BLOCK), "Charge is never turn-only");
+    let (at_walk, pose_walk) = placed(&st_hero, 4.0, 2.0);
+    assert!(!block_only_turned(&st_hero, 0, ADVANCE, &at_walk, Some(pose_walk), BLOCK), "2 in translation is moved");
+
+    // Single block without a joined Hero (previously skipped by `alive.size() > 1`).
+    let (mut st_solo, _) = line();
+    (st_solo.attached, st_solo.attached_to) = (std::rc::Rc::new(vec![vec![]; 4]), std::rc::Rc::new(vec![None; 4]));
+    let from = block(&st_solo, 0).unwrap();
+    let to = Block { facing_rad: from.facing_rad + 45.0_f64.to_radians(), ..from };
+    let at_solo: Vec<_> = st_solo.positions[0].iter().map(|p| to.to_world(from.to_local(*p))).collect();
+    let pose_solo = BlockPose { anchor: to.to_world([0.0, to.half_extents[1]]), facing_rad: to.facing_rad, ranks: None };
+    assert!(block_only_turned(&st_solo, 0, ADVANCE, &at_solo, Some(pose_solo), BLOCK), "single block 45 deg turn is Hold");
 }

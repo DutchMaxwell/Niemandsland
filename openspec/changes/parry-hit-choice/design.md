@@ -31,9 +31,9 @@ effect.
 - **recommendation**: the exact ranked hits the existing expected-loss order takes, kept with their
   indices, and expressed as a count per group. It is shown as the suggested answer and is the answer
   used by the computer and by any fallback.
-- **pending pick**: the question id, hit groups, blocked-hit total, recommendation, Parry roll faces
-  and current answer stored for an activation that is waiting for its owner, saved and resumed without
-  drawing new dice.
+- **pending pick**: the open Parry question for an activation that is waiting for its owner. Nothing
+  about it is stored on the board; the tape's dice ask the same question again on replay, and the
+  answer carries a mark of the roll faces and the ordered group rows. See D7.
 - Existing glossary terms used as defined: rules core, table, door, activation, battle log, rules
   epoch, owner request, unit owner, side on turn, living spec, capability, snapshot pin, digest.
 
@@ -102,12 +102,15 @@ taken without a card.
 
 An empty seat, a timeout, a closed card or a lost connection keeps the recommendation and is logged as
 the automatic answer. A reconnect during an unresolved pick reuses the same question id and resolves
-the pick once; a duplicate or replayed answer returns the already recorded answer and never lands the
-cancellations twice. An answer counts only for its own event: before it is accepted, the stored
-question id with its number, the ordered groups with their counts and the faces of the Parry roll are
-all compared with the current event (task 1.2). An answer with the wrong number of group counts, a
-count above a group's remaining hits, a wrong total, a different group order or a stale roll is
-rejected as a whole before any save.
+the pick once; the owner-request journal returns the same answer on a duplicate, and a replayed answer
+never lands the cancellations twice. An answer counts only for its own event: it carries a short checksum mark of
+the faces of the Parry roll and of the ordered groups with their counts and full row keys (striker
+and printed profile, as `RowKey` holds them), so two rows that display alike but differ in Shred
+still have different marks. `Event::validate` compares the mark with the current event before
+accepting the counts and refuses another roll with "this answer belongs to another Parry roll". An
+answer with the wrong number of group counts, a count above a group's remaining hits, a wrong total
+or a stale mark is rejected as a whole before any save. An answer without a mark is still checked by
+the counts alone.
 
 ### D4. Question id and answer shape
 
@@ -124,13 +127,18 @@ events, and several Bloodthirsty Fighter profiles, weapons or joined heroes crea
 follows the existing `wound_alloc:` and `blast_split:` convention.
 
 The core sends no list of every legal answer. It sends the hit groups, their remaining counts, the
-total number of blocked hits and the recommendation. Each group's display facts (its weapon names,
-printed AP, Deadly and its on-six marker) come from the group's row and are for display only. The
-table returns one answer string with one cancelled count per displayed group, in displayed group
-order, separated by commas (for example `2,0` for two groups). An empty answer or `auto` means the
-recommendation stands. The core validates an answer by rule, as it validates `wound_alloc`: the string
-has one count per displayed group, no count exceeds that group's remaining hits and the counts sum to
-the blocked-hit total. There is no per-die option.
+total number of blocked hits, the recommendation, the Parry roll faces and the mark. Each group's
+display facts (its weapon names, printed AP, Deadly and its on-six marker) come from the group's row
+and are for display only. The mark is a short core-made checksum of the roll faces and the ordered
+groups with their counts and full row keys (striker, printed profile and six flag), not the
+recommendation, because the counts say how many hits of each group are blocked and hits inside a
+group are alike by their key. The table
+returns one answer string written as `<counts>@<mark>`, for example `1,0@9f3c…`, with one cancelled
+count per displayed group in displayed group order, separated by commas. An answer without a mark is
+checked by the counts alone, as before. An empty answer or `auto` means the recommendation stands.
+The core validates an answer by rule, as it validates `wound_alloc`: the mark must belong to this
+event and roll, the string has one count per displayed group, no count exceeds that group's remaining
+hits and the counts sum to the blocked-hit total. There is no per-die option.
 
 Every new id shape and every new answer token has its row and scenario in
 `test/one_core/choice_coverage_test.gd`. The new kind is enabled by default with the other shipped
@@ -186,22 +194,24 @@ line is added, and the existing Parry roll line keeps its meaning. The known iss
 
 ### D7. Resume, state and bindings
 
-The pending pick belongs to the activation state: question id with its event ordinal and phase,
-ordered group description and counts, blocked-hit total, recommendation, Parry roll faces and the
-chosen answer. It is stored only from epoch 245, serialized with `#[serde(default)]` and omitted when
-absent, so older saves parse unchanged and older epochs never read it. The same facts are returned
-through the Godot activation call and the Python step call. Before an answer is accepted the stored
-id, ordered groups and roll faces are compared with the current event; a good answer is applied once
-with no extra dice, a resumed pick rejects an overdraw or a stale answer before any save batch and
-uses the recommendation when no valid answer is available.
+Nothing is stored on the board or in the activation state for an open pick. The tape has the dice,
+so a replay asks the same question again; the answer carries the mark of the question it was given
+to. There is no pending-pick record, no clearing at the end of an activation and no retained answer:
+a record shared by handles would have to be written, compared, cleared and carried at every exit,
+and each exit would be a gap. The same question facts, including the mark, are returned through the
+Godot activation call and the Python step call. The Python step also takes the `human_seats` mask
+(default 0), so a caller can be asked at all; the Godot seam already has it. Before an answer is
+accepted the mark is compared with the current event's faces and rows; a good answer is applied once
+with no extra dice, a stale or overdraw answer is refused before any save batch, and the
+recommendation stands when no valid answer is available.
 
 ### D8. Epoch
 
 `core/nml-core/src/pending/parry_pick.rs` defines `PENDING_EPOCH_PARRY_PICK: u32 = 245`. Live play
 stays on epoch 199 until the release switch. Every recorded epoch below 245 keeps the existing
 cancellation order, dice consumption and battle-log lines byte-exact, including the pre-75 Impact
-heavy-first order. At epoch 245 the grouped pick and its state are active. A missing pick field below 245 reads as
-absent and the old automatic cancellation runs unchanged.
+heavy-first order. At epoch 245 the grouped pick and its marked answers are active. Below 245 no mark
+is produced and the old automatic cancellation runs unchanged.
 
 ## Module structure
 
@@ -215,15 +225,14 @@ absent and the old automatic cancellation runs unchanged.
 - `core/nml-core/src/dice.rs` and `core/nml-core/src/combat.rs`: keep only the call sites and the
   existing expected-loss ranking; the logic lives in the new module. `sim.rs` keeps the pre-75 Impact
   path and state glue unchanged; it calls no pick for Impact at 245.
-- Core state and I/O (`core/nml-core/src/io.rs` and the activation state): optional pending-pick record
-  with serde defaults, omitted for old epochs.
-- Bindings: `core/nml-core-godot` exposes the choice facts/answer through the activation call;
-  `core/nml-core-py` exposes the same through the Python step call. Both run the same validation.
+- Bindings: `core/nml-core-godot` exposes the choice facts and mark through the activation call;
+  `core/nml-core-py` exposes the same through the Python step call, with the `human_seats` mask.
+  Both run the same validation.
 - Table: `scripts/solo/core_activation.gd` probes and routes the choice, `scripts/owner_requests.gd`
   carries the remote owner request and reconnect replay, and `scripts/solo/parry_pick.gd` (new) holds
   the card presentation over the existing `PromptCard`. `scripts/main.gd` only dispatches the kind to
   that card. The table never computes an effect or a legal allocation.
-- Tests: Rust unit cases for grouping, silence, validation, resume and epoch digests; Python step
+- Tests: Rust unit cases for grouping, silence, validation, replay and epoch digests; Python step
   cases; Godot choice coverage rows; the table card/owner/reconnect suite; a still of the card and a
   log-line check.
 
@@ -244,7 +253,7 @@ absent and the old automatic cancellation runs unchanged.
    in `parry_choice.rs`; only calls are added to the shared files and the touched functions are named
    before the core task starts.
 4. Remote owner, reconnect and two resolvers can ask twice or land the pick twice. Mitigation: reuse
-   the owner-request journal/replay, reuse the same question id, return the recorded answer on a
+   the owner-request journal/replay, reuse the same question id, return the same answer on a
    duplicate and resolve once.
 5. A new card subsystem would add table code. Mitigation: reuse one existing `PromptCard` in place
    and ask hit by hit, which keeps the card and its payload small. Merge risk: two-way door; blast

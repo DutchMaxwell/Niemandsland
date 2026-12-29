@@ -6,6 +6,7 @@ extends GdUnitTestSuite
 
 const E2EBoot := preload("res://test/e2e/e2e_boot.gd")
 const ReplacedTable := preload("res://test/support/replaced_table_facade.gd")
+const AutosaveRecorder := preload("res://test/support/autosave_recorder.gd")
 const SAVE := "user://computer_turn.nml"
 const RESUMED := "user://computer_turn_arrivals.nml"
 const OWED := "user://computer_turn_owed.nml"
@@ -116,6 +117,32 @@ func test_a_load_ends_the_computers_turn(moment: String, foes: int, x: float, we
 		.override_failure_message("the old turn still speaks:\n" + said).is_empty()
 	assert_int(_t.lines.slice(before).filter(func(l: String) -> bool: return l.contains("the table was replaced")).size()) \
 		.override_failure_message(said).is_less_equal(1)
+
+
+## An autosave is due while the computer rolls its unit's Reanimation, before any snapshot of the activation: it is written when the
+## unit is done, and the file holds the model that came back.
+func test_an_autosave_waits_for_the_start_of_a_computers_activation() -> void:
+	var mine := await _board(1, 14.0, GUN, ["Reanimation"])
+	var foe := _unit("Foe0")
+	assert_bool(SkirmishTable.next_dice(_t.main, [6, 6, 6, 6])).is_true()
+	SkirmishTable.seed_every_throw(_t.main)
+	SoloHarness.instant(_t.main, false)
+	SoloHarness.auto_saves(_t.main)
+	var saves := AutosaveRecorder.attach(_t.main, func() -> int:
+		_save()
+		return foe.get_alive_count())
+	assert_bool(await _t.start(mine)).is_true()
+	(func() -> void: await _t.end(mine)).call()
+	assert_bool(await _until(func() -> bool: return _t.main._solo_tray_busy)).override_failure_message("no roll: %s" % [_t.lines]).is_true()
+	assert_int(foe.get_alive_count()).override_failure_message("fixture: the model is back before the roll").is_equal(1)
+	saves.tick()
+	await _until(func() -> bool: return not _t.main._solo_tray_busy or not saves.written.is_empty())
+	assert_array(saves.written).override_failure_message("written under the roll").is_empty()
+	SoloHarness.instant(_t.main)   # nobody is asked who takes the wounds of its shot
+	assert_bool(await _until(func() -> bool: return not saves.written.is_empty())).override_failure_message("never written: %s" % [_t.lines]).is_true()
+	assert_array(saves.written).is_equal([2])
+	await SoloHarness.load_file(_t.main, SAVE)
+	assert_int(_unit("Foe0").get_alive_count()).is_equal(2)
 
 
 ## Two files: SAVE before anybody acts, OWED in the middle of the computer's shot, which still waits for the player's pick.
@@ -431,3 +458,23 @@ func test_a_resumed_arrival_question_does_not_hold_the_next_load() -> void:
 	await SoloHarness.load_file(_t.main, RESUMED)
 	assert_int(noted[0]).override_failure_message("the load stands still for %d ms" % noted[0]).is_less(1000)
 	assert_bool(noted[1]).override_failure_message("the note went while the old table stood").is_true()
+
+
+## Finding 2: a load while the computer's own Reanimation waits does not let the old activation write its save snapshot
+## on the new table or choose a unit of the loaded game.
+func test_a_load_while_the_computers_reanimation_waits_leaves_the_loaded_table_alone() -> void:
+	var mine := await _board(1, 14.0, GUN, ["Reanimation"])
+	_save()
+	SoloHarness.instant(_t.main, false)
+	SoloHarness.auto_saves(_t.main)
+	var done := [false]
+	(func() -> void:
+		await _t.main._solo_activate_one_ai()
+		done[0] = true).call()
+	assert_bool(await _until(func() -> bool: return _t.main._solo_tray_busy)) 		.override_failure_message("the computer's Reanimation never waits: %s" % [_t.lines]).is_true()
+	await SoloHarness.load_file(_t.main, SAVE)
+	assert_bool(await _until(func() -> bool: return done[0], 10000)) 		.override_failure_message("the old activation never ends: %s" % [_t.lines]).is_true()
+	await _t.runner.simulate_frames(30)
+	assert_bool(_t.main.save_manager.activation_start.is_empty()) 		.override_failure_message("the old activation wrote a snapshot on the new table: %s" % [_t.lines]) 		.is_true()
+	for unit: GameUnit in _t.main.opr_army_manager.get_all_game_units():
+		assert_bool(unit.is_activated).override_failure_message("%s of the loaded game acted unasked: %s" % [unit.get_name(), _t.lines]) 			.is_false()

@@ -601,6 +601,9 @@ pub struct State {
     pub cast_events: Vec<Rc<serde_json::Value>>,
     // --- per-unit arrays, indexed by `roster` order (= capture order) ---
     pub player: Vec<i64>,
+    /// Real owner seat per unit when it differs from the projected side in `player` (co-op).
+    /// Empty whenever every unit's owner equals its side (all non-co-op games and old replays).
+    pub owner: Vec<i64>,
     pub alive: Vec<i64>,
     pub activated: Vec<bool>,
     pub shaken: Vec<bool>,
@@ -658,6 +661,10 @@ pub struct State {
     pub caster_bearer: Vec<Option<usize>>,
     /// Caster Group: per unit, true once this group's first cast attempt has locked its bearer for the game.
     pub caster_committed: Vec<bool>,
+    /// Card numbers aligned with positions for Caster Group and Speed Debuff. Empty falls back to slot + 1.
+    pub model_numbers: Vec<Vec<i64>>,
+    /// Pending Speed Debuff picks per member. Empty for games without a pick.
+    pub speed_debuff: Vec<Vec<crate::mods::SpeedDebuff>>,
     /// (slot, rule) for every rule a model lends through an item: its auras (names ending " Aura", from the kit's `auras`)
     /// and the other rules its item gives (the kit's `carries`). Shifts with `kit_remove`.
     pub bearers: Vec<Rc<Vec<(usize, String)>>>,
@@ -729,9 +736,9 @@ pub struct State {
     /// activation; `delta_of` reads unspent entries into `beat_buffs_left` (deriving duration from `once` / `game`).
     /// Cleared at activation start and not serialised (same shape as `cast_buffs`).
     pub beat_buffs: Vec<(usize, crate::mods::LiveMod, bool)>,
-    /// Unit index whose Teleport / Ethereal reposition executed in this activation (`sim::teleport_beat`).
-    /// Cleared to `None` at activation start and not serialised (`plain_of` ignores it, same lifecycle as `beat_buffs`).
-    pub beat_teleported: Option<usize>,
+    /// Whose Teleport / Ethereal reposition executed in this activation (`sim::teleport_beat`): each member it placed, or the unit placed
+    /// as a whole. Cleared at activation start and not serialised (`plain_of` ignores it, same lifecycle as `beat_buffs`).
+    pub beat_teleported: Vec<usize>,
     /// The lent rules (unit, record, offered by this activation) for the move after a volley that the core leaves to its player
     /// (`lent::offer`): the drag is judged by the unit's rules, so they stay as long as a printed rule allows it. The offer ends
     /// with that drag (the table's), when the unit starts again (`lent::end_offers`) and with the round. Not serialised.
@@ -750,6 +757,9 @@ pub struct State {
     /// 9685), the once-per-ROUND stamp of the Hit & Run free move, -1 for
     /// never; the same shape as `vs_mark_round`.
     pub hit_and_run_round: Vec<i64>,
+    /// `unit_properties["fired_round"]`: the round in which this member of a joined unit rolled attacks in the last volley of his unit, a miss
+    /// counts; -1 when he did not. Kept by `sim::step_after` alone, and not the table's `shot_round`, which any member's shot sets.
+    pub fired_round: Vec<i64>,
     /// `EPOCH_198_GRANT_SCOPE` (198): round stamp of the once-per-round end-of-activation Dash move (-1 = never).
     pub dash_round: Vec<i64>,
     /// Wave 4 (port-entrenched) — `unit_properties["moved_round"]`
@@ -1094,6 +1104,7 @@ impl State {
         }
         // a unit with no model left has no bearer; a revived body is not the bearer come back
         if self.positions.get(u).is_some_and(|p| p.is_empty()) {
+            if let Some(picks) = self.speed_debuff.get_mut(u) { picks.clear(); }
             for b in [self.cmd_bearer.get_mut(u), self.cmd_musician.get_mut(u)].into_iter().flatten() {
                 *b = None;
             }
@@ -1131,6 +1142,8 @@ impl State {
     pub fn key(&self, i: usize) -> &str {
         &self.roster.keys[i]
     }
+    /// Real owner seat of unit `i`: reads `owner[i]` when present, else `player[i]`.
+    pub fn owner_of(&self, i: usize) -> i64 { self.owner.get(i).copied().unwrap_or(self.player[i]) }
     /// Combined count for the activation summary and the existing observation column.
     pub fn growth_total(&self, i: usize) -> i64 {
         self.growth_markers[i] + self.growth_regenerative_strength[i]
@@ -1172,26 +1185,54 @@ impl State {
     }
     /// Drop model `slot` of unit `u` from both per-model lists, as a casualty does.
     pub(crate) fn remove_model_at(&mut self, u: usize, slot: usize) {
+        self.keep_model_numbers(u, self.radii[u].len());
+        if let Some(picks) = self.speed_debuff.get_mut(u) {
+            picks.retain_mut(|p| {
+                if p.0 == slot { return false; }
+                if p.0 > slot { p.0 -= 1; }
+                true
+            });
+        }
         if slot < self.radii[u].len() {
             Rc::make_mut(&mut self.radii)[u].remove(slot);
         }
         if self.base_turns.get(u).is_some_and(|t| slot < t.len()) {
             Rc::make_mut(&mut self.base_turns)[u].remove(slot);
         }
+        if self.model_numbers.get(u).is_some_and(|n| slot < n.len()) {
+            self.model_numbers[u].remove(slot);
+        }
     }
     /// Insert a revived model at `slot` of unit `u`: its radius `r`, and its turn 0 (straight) only
     /// when the unit already carries a turn list.
     pub(crate) fn insert_model_at(&mut self, u: usize, slot: usize, r: f64) {
+        self.keep_model_numbers(u, self.radii[u].len());
+        if let Some(picks) = self.speed_debuff.get_mut(u) {
+            for p in picks.iter_mut().filter(|p| p.0 >= slot) { p.0 += 1; }
+        }
         Rc::make_mut(&mut self.radii)[u].insert(slot, r);
         if let Some(len) = self.base_turns.get(u).map(Vec::len).filter(|&len| len > 0) {
             Rc::make_mut(&mut self.base_turns)[u].insert(slot.min(len), 0.0);
         }
+        if let Some(numbers) = self.model_numbers.get_mut(u).filter(|n| !n.is_empty()) {
+            // Distinguish returned bases for picks while keeping them outside the card's positive numbers.
+            let number = if crate::acts::rule_on(self.command_epoch, crate::acts::PENDING_EPOCH_SPEED_DEBUFF_MODEL) {
+                numbers.iter().copied().min().unwrap_or(0).min(0).saturating_sub(1)
+            } else { 0 };
+            numbers.insert(slot.min(numbers.len()), number);
+        }
     }
     /// Clear both per-model lists of unit `u` when it leaves the table.
     pub(crate) fn clear_models(&mut self, u: usize) {
+        // Retire the group while the card's model numbers are still slot-aligned (the wounds are gone by now).
+        crate::caster_group::sync(self, u, self.command_epoch);
+        if let Some(picks) = self.speed_debuff.get_mut(u) { picks.clear(); }
         Rc::make_mut(&mut self.radii)[u].clear();
         if self.base_turns.get(u).is_some_and(|t| !t.is_empty()) {
             Rc::make_mut(&mut self.base_turns)[u].clear();
+        }
+        if let Some(numbers) = self.model_numbers.get_mut(u) {
+            numbers.clear();
         }
     }
     /// Replace unit `u`'s model radii with a fresh full-strength list; fresh models stand straight

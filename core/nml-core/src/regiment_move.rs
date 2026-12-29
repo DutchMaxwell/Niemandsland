@@ -40,6 +40,8 @@ pub enum Band {
     Cumbersome(f64),
     /// A unit with Quick Shot: its Rush may go sideways or back too (AoF: Regiments army books 3.6.1, Quick Shot).
     Quick(f64),
+    /// The rolled step a Hold keeps (`activation::rolled_hold`): the block may turn by as much as a Hold turns, 180 degrees.
+    Stepping(f64),
     Immobile,
 }
 
@@ -113,7 +115,7 @@ fn decompose_within(from: Pose, to: Pose, mode: Mode, band_in: Band, eps_m: f64,
         Band::Immobile if mode != Hold => return Err(Immobile),
         Band::Immobile => 0.0,
         Band::Cumbersome(_) if matches!(mode, Rush | Charge) => return Err(Cumbersome),
-        Band::Normal(n) | Band::Cumbersome(n) | Band::Quick(n) => n,
+        Band::Normal(n) | Band::Cumbersome(n) | Band::Quick(n) | Band::Stepping(n) => n,
     };
     let [x, y, z] = from.centre;
     let (dx, dz) = (to.centre[0] - x, to.centre[2] - z);
@@ -128,7 +130,8 @@ fn decompose_within(from: Pose, to: Pose, mode: Mode, band_in: Band, eps_m: f64,
         let still = Legs { dir: [0.0; 2], first_m: 0.0, second_m: 0.0 };
         return if dx.hypot(dz) <= eps_m { Ok((path(from.centre, 0.0), still)) } else { Err(HoldTranslation) };
     }
-    if turn_rad.abs() > MOVE_TURN_RAD + eps_rad {
+    let widest = if matches!(band_in, Band::Stepping(_)) { std::f64::consts::PI } else { MOVE_TURN_RAD };
+    if turn_rad.abs() > widest + eps_rad {
         return Err(PivotLimit);
     }
 
@@ -678,12 +681,15 @@ pub fn charge_placed(state: &State, charger: usize, target: usize, name: &str, b
         }
     }
     let answer = answer?;
-    let wall = answer.side.and_then(|arc| side_rect(state, target, arc));
+    let lone = block(state, target).is_none();
+    let wall = answer.side.and_then(|arc| side_rect(state, target, arc))
+        .or_else(|| lone.then(|| model_side(state, target, answer.charger)).flatten());
+    let models = if lone { 1 } else { answer.models };
     let stretches = std::cell::RefCell::new(Vec::new());
-    let found = closing_ways(state, charger, target, answer.side, name, band, ground, Some(placed), Some((answer.models, 0)), &|there, long| {
-        if answer.target.is_none() && answer.models > 0 {
+    let found = closing_ways(state, charger, target, answer.side, name, band, ground, Some(placed), Some((models, 0)), &|there, long| {
+        if answer.target.is_none() && models > 0 {
             return close_up(there, charger, Arc::Front, wall.as_ref()?, target, long, ground, &mut stretches.borrow_mut(), Some(placed), false)
-                .filter(|c| c.models >= answer.models);
+                .filter(|c| c.models >= models);
         }
         // the charger stops where it came into contact; the target turns, or nobody closes up
         let stop = Pose::from(&block(there, charger)?);
@@ -696,11 +702,18 @@ pub fn charge_placed(state: &State, charger: usize, target: usize, name: &str, b
         close_up(there, target, answer.side?, &side_rect(there, charger, Arc::Front)?, charger, false, ground, &mut Vec::new(), None, true)
             .filter(|c| c.models >= answer.models)
     })?;
-    let (approach, c) = found.1.ok_or_else(|| too_few(state, charger, target, placed, answer.models, name))?;
+    let (approach, c) = found.1.ok_or_else(|| too_few(state, charger, target, placed, models, name))?;
     Ok(match answer.target {
         Some(_) => ChargeEnd { side: answer.side, charger: approach.path.to, target: Some(c.pose), via: c.via, models: c.models, held: answer.held, approach },
-        None => ChargeEnd { side: answer.side, charger: c.pose, target: None, via: c.via, models: c.models, held: answer.held, approach },
+        None => ChargeEnd { side: answer.side, charger: c.pose, target: None, via: c.via, models: if lone { answer.models } else { c.models }, held: answer.held, approach },
     })
+}
+
+/// The one model of a unit that is no block, as the side a player's drop may close on (RG-15c: such a charge counts as a
+/// front charge): its base, squared to the searched end.
+fn model_side(state: &State, u: usize, end: Pose) -> Option<Obb> {
+    let (p, (w, d)) = (*state.positions.get(u)?.first()?, crate::regiment::base_m(state, u));
+    Some(rect(p, [w / 2.0, d / 2.0], end.facing_rad + std::f64::consts::PI))
 }
 
 /// The end a player placed, judged by itself: an approach that aims at it (or any other of the search's), the closing turn
@@ -767,9 +780,14 @@ const KEEP_OFF_IN: f64 = 1.0;
 /// path (`corner_m`: the block's centre-to-corner distance, so no corner moves more than that) become exact, a turn
 /// past the limit by that much becomes the limit. A pose with no path that close is returned unchanged.
 pub fn snap(from: Pose, to: Pose, mode: Mode, corner_m: f64) -> Pose {
+    snap_as(from, to, mode, corner_m, Band::Normal(f64::MAX))
+}
+
+/// `snap` read with `any`, the kind of band the move has: a stepping one turns as wide as a Hold.
+fn snap_as(from: Pose, to: Pose, mode: Mode, corner_m: f64, any: Band) -> Pose {
     let eps_rad = SNAP_M / corner_m.max(SNAP_M);
-    let Ok((path, legs)) = decompose_within(from, to, mode, Band::Normal(f64::MAX), SNAP_M, eps_rad) else { return to };
-    let limit = if mode == Mode::Hold { std::f64::consts::PI } else { MOVE_TURN_RAD };
+    let Ok((path, legs)) = decompose_within(from, to, mode, any, SNAP_M, eps_rad) else { return to };
+    let limit = if mode == Mode::Hold || matches!(any, Band::Stepping(_)) { std::f64::consts::PI } else { MOVE_TURN_RAD };
     let turn = if path.turn_rad.abs() <= eps_rad { 0.0 } else { path.turn_rad.clamp(-limit, limit) };
     let ([ax, az], (s, c)) = (legs.dir, turn.sin_cos());
     let (after, f, (a, b)) = ([ax * c + az * s, az * c - ax * s], from.centre, (legs.first_m, legs.second_m));
@@ -822,6 +840,44 @@ pub(crate) fn standing_rects(state: &State, u: usize) -> Vec<Obb> {
     moved_bases(state, u).into_iter().map(|(p, he)| Obb { c: [p[0], p[2]], he, yaw, kind: crate::terrain::NONE, slabs: Vec::new() }).collect()
 }
 
+/// Does block `u` at `ends`, within 1" of `v`'s unit (its joined Heroes are part of it), come closer than 1" or closer than
+/// it stands? One that stands that close already may stay, turn or step away (General Movement, as `mv::legal::crowded`).
+fn closer(state: &State, u: usize, v: usize, ends: &[Obb]) -> bool {
+    let unit = state.attached_to[v].unwrap_or(v);
+    let gap_m = |rects: &[Obb]| std::iter::once(unit).chain(state.attached[unit].iter().copied())
+        .map(|w| crate::regiment::rects_gap_m(rects, state, w)).fold(f64::INFINITY, f64::min);
+    let (now, stood) = (gap_m(ends), gap_m(&standing_rects(state, u)));
+    now < KEEP_OFF_IN * IN2M - SNAP_M && (stood >= KEEP_OFF_IN * IN2M - SNAP_M || now < stood - SNAP_M)
+}
+
+/// Why a block may not end at `ends` beside unit `v`: on one of its models.
+fn ends_on(state: &State, v: usize, ends: &[Obb]) -> Option<String> {
+    crate::regiment::rects_hit(ends, state, v, OVERLAP_M).then(|| format!("the block would end on {}", state.profile(v).name))
+}
+
+/// The same for the inch it keeps from `v` when it does not charge it.
+fn ends_near(state: &State, u: usize, v: usize, ends: &[Obb]) -> Option<String> {
+    let gap_in = crate::regiment::rects_gap_m(ends, state, v) / IN2M;
+    (gap_in < KEEP_OFF_IN - SNAP_M / IN2M && closer(state, u, v, ends))
+        .then(|| format!("ends {gap_in:.2}\" from {} - never within 1\" of another unit unless charging", state.profile(v).name))
+}
+
+/// Why block `u` of `state` may not be set down as `end` stands it (army books v3.6.1: Teleport, Ethereal): what a walk's end is refused for
+/// (`check`, `regiment_terrain::block_terrain`). The unit it has `charged` may be touched, never stood upon. `None` for a unit without a block.
+pub(crate) fn set_down(state: &State, end: &State, u: usize, charged: Option<usize>, board: Option<&crate::terrain::Terrain>, rules_epoch: u32) -> Option<String> {
+    block(state, u)?;
+    let (ends, unit) = (crate::regiment::joined(&standing_rects(end, u)), |v: usize| state.attached_to[v].unwrap_or(v));
+    let foe = charged.map(unit);
+    if let Some(why) = others(state, u).into_iter().find_map(|v| ends_on(state, v, &ends).or_else(|| ends_near(state, u, v, &ends).filter(|_| foe != Some(unit(v))))) {
+        return Some(why);
+    }
+    let t = board.filter(|t| t.is_valid())?;
+    let table = Obb { c: [0.0; 2], he: t.board_in().map(|v| v * t.in2m() / 2.0 + 1e-6), yaw: 0.0, kind: crate::terrain::NONE, slabs: Vec::new() };
+    if !ends.iter().all(|r| crate::regiment::obb_inside(r, &table)) { return Some(crate::placement::OFF_TABLE.into()); }
+    let seams = crate::io::Seams { rules_epoch, ..Default::default() };
+    (!crate::regiment_terrain::may_stand(end, u, seams, t)).then(|| "a model would stand on impassable terrain or on a wall".into())
+}
+
 /// The block move of regiment unit `u` (named `name`) to the end pose `to`, by `mode` within `band`: the path through
 /// `snap` and `decompose`, every model moved as one rigid frame, no base swept THROUGH another unit's models on a leg
 /// (Charge too; the pivot ignores units and terrain, and `passage` names the models that pass units), and the end clear of
@@ -833,7 +889,8 @@ pub fn check(state: &State, u: usize, name: &str, to: Pose, mode: Mode, band: im
     let band = band.into();
     // a Quick Shot Rush moves as an Advance may, so its end snaps to the same directions
     let snap_mode = if mode == Mode::Rush && matches!(band, Band::Quick(_)) { Mode::Advance } else { mode };
-    let to = snap(from, to, snap_mode, b.half_extents[0].hypot(b.half_extents[1]));
+    let any = if matches!(band, Band::Stepping(_)) { Band::Stepping(f64::MAX) } else { Band::Normal(f64::MAX) };
+    let to = snap_as(from, to, snap_mode, b.half_extents[0].hypot(b.half_extents[1]), any);
     let path = decompose(from, to, mode, band).map_err(|r| refusal_text(name, mode, r))?;
     let frames = [from.facing_rad, from.facing_rad, to.facing_rad, to.facing_rad];
     let centres = [from.centre, path.pivot_m, path.pivot_m, to.centre];
@@ -865,18 +922,13 @@ pub fn check(state: &State, u: usize, name: &str, to: Pose, mode: Mode, band: im
     }
     for v in (0..state.units()).filter(|v| !members.contains(v) && state.alive[*v] > 0 && !state.positions[*v].is_empty()) {
         let other = &state.profile(v).name;
-        if crate::regiment::rects_hit(&ends, state, v, OVERLAP_M) {
-            return Err(format!("{name}: the block would end on {other}"));
-        }
+        if let Some(why) = ends_on(state, v, &ends) { return Err(format!("{name}: {why}")); }
         if let Some(m) = passage::stopped_at(state, u, v, &swept, &of) {
             return Err(if m == u { format!("{name}: a block may never move through another unit ({other})") } else { format!("{name}: {} cannot move through {other}", state.profile(m).name) });
         }
-        let gap_in = crate::regiment::rects_gap_m(&ends, state, v) / IN2M;
-        if mode != Mode::Charge && gap_in < KEEP_OFF_IN - SNAP_M / IN2M {
-            return Err(format!("{name}: ends {gap_in:.2}\" from {other} - never within 1\" of another unit unless charging"));
-        }
+        if let Some(why) = ends_near(state, u, v, &ends).filter(|_| mode != Mode::Charge) { return Err(format!("{name}: {why}")); }
     }
-    let limit = if mode == Mode::Hold { 180 } else { 90 };
+    let (mode, limit) = if mode == Mode::Hold || matches!(band, Band::Stepping(_)) { (Mode::Hold, 180) } else { (mode, 90) };
     let lines = (path.turn_rad != 0.0).then(|| format!("Pivot: {name} turns {:.0} degrees ({mode:?}: up to {limit})", path.turn_rad.abs().to_degrees()));
     swept.extend(ends);
     of.extend(owners);
@@ -916,7 +968,7 @@ fn reach_from(state: &State, charger: usize, target: usize, side: Option<Arc>, n
     let b = block(state, charger).ok_or_else(|| format!("{name}: not a regiment block"))?;
     let from = Pose::from(&b);
     decompose(from, from, Mode::Charge, band).map_err(refuse)?; // a unit that may not Charge at all
-    let reach_m = match band { Band::Normal(n) | Band::Cumbersome(n) | Band::Quick(n) => n * IN2M, Band::Immobile => 0.0 };
+    let reach_m = match band { Band::Normal(n) | Band::Cumbersome(n) | Band::Quick(n) | Band::Stepping(n) => n * IN2M, Band::Immobile => 0.0 };
 
     // the charger's outline in its tray's frame, and at any pose
     let bases: Vec<Obb> = moved_bases(state, charger).into_iter().map(|(p, he)| { let l = b.to_local(p); rect([l[0], 0.0, l[1]], he, 0.0) }).collect();
