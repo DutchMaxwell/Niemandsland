@@ -95,6 +95,7 @@ var _wounds_edit_model: ModelInstance = null
 var _wounds_edit_from: int = 0
 ## The unit whose figure the open wounds card edits (per-model or pooled regiment); null while closed.
 var _wounds_dialog_unit: GameUnit = null
+var _ending_fallen_units: Dictionary = {}
 
 ## Is the radial menu scene loaded
 var _menu_scene: PackedScene = null
@@ -1518,27 +1519,26 @@ func _on_wounds_dialog_closed() -> void:
 
 ## A unit whose last figure fell by the wounds card during its own open activation has no living figure left to press
 ## End. The table that took the figure ends the activation once the card is closed; Plus in the open card may give the
-## figure back first. Online only its own player's table ends it, and a seat the lost-connection code already settles
-## (CoreActivation.settling) is left to that code. A card still open on the unit or a result still running waits first.
+## figure back first. A card still open on the unit or a result still running waits first; a seat in the
+## lost-connection settlement waits for that settlement to clear and is then ended here if its activation is
+## still open, so a fallen unit is never left without an End. Online only its own player's table ends it.
 func _end_fallen_units_activation(unit: GameUnit) -> void:
 	var game_unit := CoreActivation.acting(unit)
-	if game_unit == null:
+	if game_unit == null or _ending_fallen_units.has(game_unit.unit_id):
 		return
+	var unit_id := game_unit.unit_id
+	_ending_fallen_units[unit_id] = true
 	var main_node := get_node_or_null("/root/Main")
 	while main_node != null and is_instance_valid(main_node) \
 			and (_wounds_card_on(game_unit) or CoreActivation.result_open(main_node)):
 		await main_node.get_tree().process_frame
-	if main_node == null or not is_instance_valid(main_node):
+	if main_node == null or not is_instance_valid(main_node) or not is_instance_valid(game_unit) \
+			or not CoreActivation.session_open(unit_id) or game_unit.is_activated \
+			or not SoloController.unit_gone(game_unit) or _foreign_activation_refused(game_unit):
+		_ending_fallen_units.erase(unit_id)
 		return
-	if not CoreActivation.session_open(game_unit.unit_id) or game_unit.is_activated:
-		return
-	if not SoloController.unit_gone(game_unit):
-		return
-	if CoreActivation.settling.has(int(game_unit.unit_properties.get("player_id", 1))):
-		return
-	if _foreign_activation_refused(game_unit):
-		return
-	card_end_activation(game_unit)
+	await card_end_activation(game_unit)
+	_ending_fallen_units.erase(unit_id)
 
 
 func _wounds_card_on(game_unit: GameUnit) -> bool:

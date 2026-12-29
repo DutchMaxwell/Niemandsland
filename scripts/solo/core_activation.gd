@@ -6080,7 +6080,7 @@ static func _await_result(label: String, resolve: Callable) -> Dictionary:
 static func result_open(main) -> bool:
 	if AttackRecord.at_host or not settling.is_empty():
 		return true
-	if _sessions.keys().any(func(id: String) -> bool: return cast_pending(main, main.opr_army_manager.get_game_unit_by_id(id))):
+	if _sessions.values().any(func(s: Dictionary) -> bool: return bool(s.get("casting", false))):
 		return true
 	if _charging != null or _shooting != null or replace_pick.has("band"):
 		return true

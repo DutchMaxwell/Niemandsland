@@ -6,6 +6,7 @@ const E2EBoot := preload("res://test/e2e/e2e_boot.gd")
 
 var _t: SkirmishTable
 var _pending_key: RefCounted = null
+var _spell_toasts := 0
 
 
 func after_test() -> void:
@@ -157,3 +158,72 @@ func test_online_a_received_kill_waits_for_a_pending_result() -> void:
 	_pending_key = null
 	await _t.runner.simulate_frames(6)
 	assert_bool(mine.is_activated).override_failure_message("the end was lost while the result was pending").is_true()
+
+func _count_spell_toast(node: Node) -> void:
+	if node is Label and (node as Label).text.contains("Finish the spell first."):
+		_spell_toasts += 1
+
+
+func _activation_log_lines() -> int:
+	var count := 0
+	for line in _t.lines:
+		if str(line).contains("Mine activated"):
+			count += 1
+	return count
+
+
+func test_online_a_received_kill_while_casting_is_silent_and_waits() -> void:
+	_t = await SkirmishTable.boot(self, "O")
+	_t.net.human_slots = [2]
+	_t.net.peer_to_slot = {1: 1, 2: 2}
+	_t.net.slot_to_peer = {1: 1, 2: 2}
+	var mine := _t.unit("aof", 1, "Mine", 1, 1, 0.0, 0.0)
+	_t.unit("aof", 1, "Other", 1, 1, -10.0, 0.0)
+	_t.unit("aof", 2, "Foe", 1, 1, 10.0, 0.0)
+	assert_bool(await _t.start(mine)).is_true()
+	assert_bool(CoreActivation._sessions.has(mine.unit_id)).override_failure_message("fixture: no open session").is_true()
+	CoreActivation._sessions[mine.unit_id]["casting"] = true
+	_spell_toasts = 0
+	_t.main.get_node("UI").child_entered_tree.connect(_count_spell_toast)
+	_t.net._deliver(2, {"t": "rpc", "p": {"m": "sync_model_wounds", "a": [mine.unit_id, 0, 0, false]}})
+	await _t.runner.simulate_frames(6)
+	assert_int(_spell_toasts).override_failure_message("the waiting end filled the screen with the spell toast").is_equal(0)
+	assert_bool(mine.is_activated).override_failure_message("the received kill ended the activation while a spell was open").is_false()
+	CoreActivation._sessions[mine.unit_id]["casting"] = false
+	await _t.runner.simulate_frames(6)
+	assert_bool(mine.is_activated).override_failure_message("the end was lost after the spell closed").is_true()
+
+
+func test_online_settling_waits_then_ends_the_still_open_unit_once() -> void:
+	_t = await SkirmishTable.boot(self, "O")
+	_t.net.human_slots = [2]
+	_t.net.peer_to_slot = {1: 1, 2: 2}
+	_t.net.slot_to_peer = {1: 1, 2: 2}
+	var mine := _t.unit("aof", 1, "Mine", 1, 1, 0.0, 0.0)
+	_t.unit("aof", 1, "Other", 1, 1, -10.0, 0.0)
+	_t.unit("aof", 2, "Foe", 1, 1, 10.0, 0.0)
+	assert_bool(await _t.start(mine)).is_true()
+	CoreActivation.settling[1] = CoreActivation.THERE
+	_t.net._deliver(2, {"t": "rpc", "p": {"m": "sync_model_wounds", "a": [mine.unit_id, 0, 0, false]}})
+	await _t.runner.simulate_frames(6)
+	assert_bool(mine.is_activated).override_failure_message("the end skipped the settlement wait").is_false()
+	CoreActivation.settling.erase(1)
+	await _t.runner.simulate_frames(6)
+	assert_bool(mine.is_activated).override_failure_message("the still-open fallen unit was left without an end").is_true()
+	assert_int(_activation_log_lines()).override_failure_message("the settlement end was logged more than once").is_equal(1)
+
+
+func test_two_received_edits_end_the_fallen_unit_once() -> void:
+	_t = await SkirmishTable.boot(self, "O")
+	_t.net.human_slots = [2]
+	_t.net.peer_to_slot = {1: 1, 2: 2}
+	_t.net.slot_to_peer = {1: 1, 2: 2}
+	var mine := _t.unit("aof", 1, "Mine", 1, 1, 0.0, 0.0)
+	_t.unit("aof", 1, "Other", 1, 1, -10.0, 0.0)
+	_t.unit("aof", 2, "Foe", 1, 1, 10.0, 0.0)
+	assert_bool(await _t.start(mine)).is_true()
+	for i in 2:
+		_t.net._deliver(2, {"t": "rpc", "p": {"m": "sync_model_wounds", "a": [mine.unit_id, 0, 0, false]}})
+	await _t.runner.simulate_frames(6)
+	assert_bool(mine.is_activated).override_failure_message("two edits did not end the fallen unit").is_true()
+	assert_int(_activation_log_lines()).override_failure_message("two edits ended the unit more than once").is_equal(1)
