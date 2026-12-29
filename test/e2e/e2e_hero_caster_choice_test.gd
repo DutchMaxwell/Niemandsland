@@ -146,3 +146,79 @@ func test_the_cast_window_uses_the_heros_tokens_when_the_group_has_none() -> voi
 		if not out.is_empty():
 			break
 	assert_array(out).is_equal([true])
+
+
+func _who_casts_cards() -> int:
+	var count := 0
+	for n in _t.main.get_children():
+		if n is PromptCard and not n.is_queued_for_deletion() and str(n.title) == "Who casts?":
+			count += 1
+	return count
+
+
+func _spell_pickers() -> int:
+	var count := 0
+	for n in _t.main.get_children():
+		if n is SpellPickerDialog and not n.is_queued_for_deletion():
+			count += 1
+	return count
+
+
+func test_a_second_cast_press_while_who_casts_is_open_shows_no_second_card() -> void:
+	await _table(1, 1)
+	assert_bool(await _t.start(_guard)).is_true()
+	_t.main.solo_begin_cast(_guard)
+	var card := await _prompt("Who casts?")
+	assert_object(card).is_not_null()
+	if card == null:
+		return
+	_t.main.solo_begin_cast(_guard)
+	for i in 10:
+		await get_tree().process_frame
+	assert_int(_who_casts_cards()).override_failure_message("the second Cast press opened a second chooser").is_equal(1)
+	_button_in(card, "Seer").pressed.emit()
+	var picker := await _spell_picker("Seer")
+	assert_object(picker).is_not_null()
+	if picker == null:
+		return
+	for i in 10:
+		await get_tree().process_frame
+	assert_int(_who_casts_cards()).override_failure_message("a chooser card was left standing after the answer").is_equal(0)
+	assert_int(_spell_pickers()).override_failure_message("the answer opened more than one spell picker").is_equal(1)
+
+
+func test_answering_who_casts_after_the_chosen_caster_fell_asks_nothing_more() -> void:
+	await _table(1, 1)
+	assert_bool(await _t.start(_guard)).is_true()
+	_t.main.solo_begin_cast(_guard)
+	var card := await _prompt("Who casts?")
+	assert_object(card).is_not_null()
+	if card == null:
+		return
+	for m: ModelInstance in _seer.models:
+		m.is_alive = false
+	_button_in(card, "Seer").pressed.emit()
+	for i in 20:
+		await get_tree().process_frame
+	assert_int(_spell_pickers()).override_failure_message("a spell picker opened for a caster who had fallen").is_equal(0)
+
+
+@warning_ignore("unused_parameter")
+func test_answering_who_casts_after_the_activation_ended_asks_nothing_more(how: String,
+		test_parameters := [["ended"], ["cancelled"]]) -> void:
+	await _table(1, 1)
+	assert_bool(await _t.start(_guard)).is_true()
+	_t.main.solo_begin_cast(_guard)
+	var card := await _prompt("Who casts?")
+	assert_object(card).is_not_null()
+	if card == null:
+		return
+	if how == "ended":
+		await _t.end(_guard)
+	else:
+		_t.main.core_activation_cancel(_guard)
+	if is_instance_valid(card) and not card.is_queued_for_deletion():
+		_button_in(card, "Seer").pressed.emit()
+	for i in 20:
+		await get_tree().process_frame
+	assert_int(_spell_pickers()).override_failure_message("a spell picker opened after the activation had ended").is_equal(0)
