@@ -396,7 +396,7 @@ func test_a_guests_last_activation_ends_the_round_through_the_host_once(timeout 
 	a["fake"].sent.clear()
 	b["fake"].sent.clear()
 	var last: GameUnit = b["units"]["Raider"]
-	last.is_activated = true
+	last.activate(1)
 	await b["main"]._solo_finish_human_activation(last)
 	b["fake"].broadcast_unit_activation(last)
 	await E2EBoot.settle(get_tree())
@@ -452,7 +452,7 @@ func test_a_hosts_next_round_pressed_with_the_guests_last_activation_advances_on
 	a["fake"].sent.clear()
 	b["fake"].sent.clear()
 	var last: GameUnit = b["units"]["Raider"]
-	last.is_activated = true
+	last.activate(1)
 	await b["main"]._solo_finish_human_activation(last)
 	b["fake"].broadcast_unit_activation(last)
 	await E2EBoot.settle(get_tree())
@@ -502,7 +502,7 @@ func test_a_guests_last_activation_ending_the_final_round_tells_the_guest(timeou
 	a["fake"].sent.clear()
 	b["fake"].sent.clear()
 	var last: GameUnit = b["units"]["Raider"]
-	last.is_activated = true
+	last.activate(1)
 	await b["main"]._solo_finish_human_activation(last)
 	b["fake"].broadcast_unit_activation(last)
 	await E2EBoot.settle(get_tree())

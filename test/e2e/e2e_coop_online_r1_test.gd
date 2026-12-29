@@ -88,6 +88,9 @@ class WiredNet extends "res://scripts/network_manager.gd":
 	func rotate_objects_batch_networked(_batch: Array) -> void:
 		pass
 
+	func sync_move_trails(_a: int, _b: String, _c: String, _d: int, _e: int, _f: Array) -> void:
+		pass
+
 
 var _tables: Array = []
 var _root_before: Array
@@ -205,6 +208,8 @@ func _mirror_unit(pair: Dictionary, pid: int, uname: String, x_in: float, z_in: 
 			if mi != null and mi.node != null:
 				mi.model_index = i
 				mi.node.global_position.z += z_in * 0.0254
+				if mi.node.get_parent() != m.object_manager:
+					mi.node.reparent(m.object_manager)
 				mi.node.set_meta("network_id", base_nid + i)
 		created[key] = u
 	return {"id": uid, "h": created["hmain"] as GameUnit, "g": created["gmain"] as GameUnit}
@@ -257,6 +262,23 @@ func _assert_tables_match(pair: Dictionary, units: Array, label: String) -> void
 				).is_less(0.02)
 
 
+func _ai_moved(entries: Array, spawns: Dictionary) -> bool:
+	for entry in entries:
+		var hu: GameUnit = entry["h"]
+		if not hu.is_activated:
+			continue
+		var origin: Vector3 = spawns[entry["id"]]
+		for m in hu.models:
+			var mi := m as ModelInstance
+			if mi != null and mi.is_alive and mi.node != null and mi.node.global_position.distance_to(origin) > 0.02:
+				return true
+	return false
+
+
+func _spawn_pos(entry: Dictionary) -> Vector3:
+	return ((entry["h"] as GameUnit).models[0] as ModelInstance).node.global_position
+
+
 ## R1 core case (both seat orders: computer on seat 3 AND computer on seat 1):
 ## Partner ends an activation via the real radial door -> ONLY the host runs NACHTMAHR once ->
 ## positions, wounds, activation marks, and turn state match on both tables afterwards.
@@ -266,10 +288,12 @@ func test_partner_ends_activation_host_runs_ai_once_and_both_tables_match_in_bot
 		var host_seat: int = pair["host_seat"]
 		var guest_seat: int = pair["guest_seat"]
 		var gun := {"name": "Rifle", "range_in": 24, "attacks": 3, "count": 2, "rules": ["AP(1)"]}
-		var u_host := _mirror_unit(pair, host_seat, "HostSquad_%d" % ai_seat, -18.0, -6.0, [], {}, 3, 2)
+		# Keep HostSquad alive through one AI volley (tough=6 -> 18W vs 6 shots) so alternation waits for it.
+		var u_host := _mirror_unit(pair, host_seat, "HostSquad_%d" % ai_seat, -18.0, -6.0, [], {}, 3, 6)
 		var u_guest := _mirror_unit(pair, guest_seat, "GuestSquad_%d" % ai_seat, -8.0, 0.0, [], {}, 3, 2)
 		var u_ai_a := _mirror_unit(pair, ai_seat, "AiAlpha_%d" % ai_seat, 8.0, 0.0, [], gun, 2, 1)
 		var u_ai_b := _mirror_unit(pair, ai_seat, "AiBeta_%d" % ai_seat, 16.0, 8.0, [], gun, 2, 1)
+		var ai_spawns := {u_ai_a["id"]: _spawn_pos(u_ai_a), u_ai_b["id"]: _spawn_pos(u_ai_b)}
 		var hnet: WiredNet = pair["hnet"]
 		var gnet: WiredNet = pair["gnet"]
 		hnet.sent.clear()
@@ -291,6 +315,8 @@ func test_partner_ends_activation_host_runs_ai_once_and_both_tables_match_in_bot
 		assert_int(ai_acted_host).override_failure_message(
 			"AI seat %d: host must run NACHTMAHR exactly once after partner ends activation (got %d)" % [ai_seat, ai_acted_host]
 		).is_equal(1)
+		assert_bool(_ai_moved([u_ai_a, u_ai_b], ai_spawns)).override_failure_message(
+			"AI seat %d: the computer unit did not move from its spawn on the host" % ai_seat).is_true()
 		assert_int(_sent_rpc_count(hnet, "sync_turn_state")).override_failure_message(
 			"AI seat %d: host must broadcast turn state after partner activation + AI reply" % ai_seat).is_greater_equal(1)
 		assert_bool(Facade.ai_took_last_activation(pair["gmain"])).override_failure_message(
@@ -311,6 +337,7 @@ func test_partner_delayed_action_counts_whole_side_and_passes_to_host_ai(timeout
 	var u_passer := _mirror_unit(pair, 2, "GuestPasser", -14.0, 4.0, ["Delayed Action"], {}, 2, 1)
 	var u_ai_a := _mirror_unit(pair, 3, "AiOne", 12.0, -4.0, [], {}, 2, 1)
 	var u_ai_b := _mirror_unit(pair, 3, "AiTwo", 12.0, 4.0, [], {}, 2, 1)
+	var ai_spawns := {u_ai_a["id"]: _spawn_pos(u_ai_a), u_ai_b["id"]: _spawn_pos(u_ai_b)}
 	var hnet: WiredNet = pair["hnet"]
 	var gnet: WiredNet = pair["gnet"]
 	hnet.sent.clear()
@@ -339,6 +366,8 @@ func test_partner_delayed_action_counts_whole_side_and_passes_to_host_ai(timeout
 	var ai_after_pass := int((u_ai_a["h"] as GameUnit).is_activated) + int((u_ai_b["h"] as GameUnit).is_activated)
 	assert_int(ai_after_pass).override_failure_message(
 		"Host must run exactly one AI activation after partner's legal Delayed Action pass").is_equal(1)
+	assert_bool(_ai_moved([u_ai_a, u_ai_b], ai_spawns)).override_failure_message(
+		"Delayed Action: the computer unit did not move from its spawn on the host").is_true()
 	assert_bool((u_passer["h"] as GameUnit).is_activated).is_false()
 	assert_bool((u_passer["g"] as GameUnit).is_activated).is_false()
 	assert_bool(SoloController.delayed_action_used_this_round(u_passer["h"], 1)).is_true()
@@ -547,6 +576,7 @@ func test_late_joined_guest_without_controller_can_pass_delayed_action(timeout :
 	var u_passer := _mirror_unit(pair, 2, "GuestLatePass", -14.0, 4.0, ["Delayed Action"], {}, 2, 1)
 	var u_ai_a := _mirror_unit(pair, 3, "AiLateA", 12.0, -4.0, [], {}, 2, 1)
 	var u_ai_b := _mirror_unit(pair, 3, "AiLateB", 12.0, 4.0, [], {}, 2, 1)
+	var ai_spawns := {u_ai_a["id"]: _spawn_pos(u_ai_a), u_ai_b["id"]: _spawn_pos(u_ai_b)}
 	(u_host["h"] as GameUnit).activate(1)
 	(u_host["g"] as GameUnit).activate(1)
 	# Simulate a guest that just joined late and has no SoloController yet.
@@ -560,6 +590,8 @@ func test_late_joined_guest_without_controller_can_pass_delayed_action(timeout :
 	var ai_acted := int((u_ai_a["h"] as GameUnit).is_activated) + int((u_ai_b["h"] as GameUnit).is_activated)
 	assert_int(ai_acted).override_failure_message(
 		"Late-joined guest without controller must still pass Delayed Action to host AI (got %d)" % ai_acted).is_equal(1)
+	assert_bool(_ai_moved([u_ai_a, u_ai_b], ai_spawns)).override_failure_message(
+		"Late guest Delayed Action: the computer unit did not move from its spawn on the host").is_true()
 	assert_bool(SoloController.delayed_action_used_this_round(u_passer["h"], 1)).is_true()
 	assert_bool(SoloController.delayed_action_used_this_round(u_passer["g"], 1)).is_true()
 	_assert_tables_match(pair, [u_host, u_passer, u_ai_a, u_ai_b], "Late guest Delayed Action")

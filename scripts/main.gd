@@ -17772,6 +17772,8 @@ func _solo_rebind_ai_reserves_after_load(restarting := false) -> void:
 	var held: Array = []
 	var mission: Array = []
 	_solo_restore_coordinate_hold()
+	if _online_ai_room() and _turn_is_host() and _solo_coordinate_hold_id != 0 and _solo_pending_replies == 0:
+		_solo_pending_replies = 1
 	for unit in opr_army_manager.get_all_game_units():
 		if solo_ai_slots.has(int(unit.unit_properties.get("player_id", 0))) \
 				and SoloController.unit_in_reserve(unit) and not unit.is_destroyed():
@@ -17790,13 +17792,13 @@ func _solo_rebind_ai_reserves_after_load(restarting := false) -> void:
 
 
 ## Coordinate: a player's unit that was handed the turn still activates next, before the computer's reply or the other player. In an
-## online game with a computer that is kept at the table of the unit's own player, as in the running game.
+## online game with a computer the host tracks the hand-off for every human seat; a guest only tracks its own.
 func _solo_restore_coordinate_hold() -> void:
 	_solo_coordinate_hold_id = 0
 	_table_coordinate_bearer_id = 0
 	for unit in opr_army_manager.get_all_game_units():
 		var slot := unit_owner_slot(unit.unit_properties)
-		if not unit.was_activated_via_coordinate() or _solo_is_ai_unit(unit) or _online_ai_room() and slot != _local_slot():
+		if not unit.was_activated_via_coordinate() or _solo_is_ai_unit(unit) or _online_ai_room() and not _turn_is_host() and slot != _local_slot():
 			continue
 		_solo_coordinate_hold_id = unit.get_instance_id()
 		if not _solo_coordinate_hold_active():
@@ -18385,10 +18387,7 @@ func _rpc_sync_game_state(state: Dictionary) -> void:
 	if state.get("solo_ai_slots") is Array:
 		_rpc_sync_ai_slots(state["solo_ai_slots"], state.get("coop_table"))
 	_solo_restore_coordinate_hold()
-	var owed := _solo_coordinate_hold_id != 0 and _online_ai_room()
-	if owed:
-		_ensure_solo_controller()   # a new controller starts without a debt
-	_solo_pending_replies = int(owed)   # the host's table plays the rest of what the computer owes
+	_solo_pending_replies = 0   # the host drives the computer and owes every reply
 	# What the state alone does not put on screen, as a load does it (_on_load_completed): the log's round, the carried
 	# relic at its bearer and the unit strip.
 	if battle_log != null and opr_army_manager != null:
