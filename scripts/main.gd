@@ -10203,7 +10203,8 @@ func solo_begin_auto(unit: GameUnit, verb: int) -> void:
 	# Match player_intent: sample the whole unit, include Musician and the inches rolled at the activation's start.
 	var bands: Dictionary = CoreActivation.rules_core().human_preview_bands(
 		SoloController.move_bands_for_unit(unit, solo_controller.movement_range, false),
-		SoloController.musician_move_bonus_in(unit), CoreActivation.rolled_inches(unit))
+		SoloController.musician_move_bonus_in(unit), CoreActivation.rolled_inches(unit)) \
+		.merged(CoreActivation.bearer_bands(solo_controller, unit), true)
 	var band: float
 	var verb_label: String
 	match verb:

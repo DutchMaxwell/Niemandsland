@@ -1798,8 +1798,7 @@ func _start_roll(board: int, unit: GameUnit, report: Dictionary) -> Dictionary:
 		report["bounding_in"] = own   # `CoreActivation.ai_transcript` tells the core
 	for line in each["lines"]:
 		_rule_note(report, str(line), true)
-	for key in own:
-		AiActRecorder.traced(_move_act_seq, "bounding_d3", [], int(own[key]), float(own[key]), str(key))
+	AiActRecorder.traced_rolls(_move_act_seq, own)
 	return {"each": own}
 
 
@@ -2853,9 +2852,10 @@ func player_intent(unit: GameUnit, verb: int, target: GameUnit, point: Variant =
 		return {"refused": "already moved this activation"}
 	var bands: Dictionary = move_bands_for_unit(unit, movement_range, log_verdict)
 	var more_in := musician_move_bonus_in(unit) + CoreActivation.rolled_inches(unit)
-	var advance := float(bands.get("advance", 6)) + more_in
-	var rush := float(bands.get("rush", 12)) + more_in
-	var charge := float(bands.get("charge", bands.get("rush", 12))) + more_in
+	var each := CoreActivation.bearer_bands(self, unit, target)   # each bearer's own start roll, else {}
+	var advance := float(each.get("advance", float(bands.get("advance", 6)) + more_in))
+	var rush := float(each.get("rush", float(bands.get("rush", 12)) + more_in))
+	var charge := float(each.get("charge", float(bands.get("charge", bands.get("rush", 12))) + more_in))
 	# Automodus 1.8b/1.8f (OD 5, OD 13): a Rush or an Advance to a FREE POINT is the AI's own move-to-position
 	# intent — with to_objective, execute_intent steers at the goal and stops at the reach or the point, whichever
 	# is nearer. It never shoots by itself: main lights the targets from the landing and the player picks the shot.
@@ -2879,7 +2879,7 @@ func player_intent(unit: GameUnit, verb: int, target: GameUnit, point: Variant =
 			# charge_band_in would double-count both. The intent's execution band still gets the full
 			# adjustment; only the legality check reads the raw pre-adjustment band.
 			# Versatile Reach: a charge that needs the inches picks them (main says it when the charge runs).
-			var vs := CoreActivation.charge_band_vs(self, unit, target, charge)
+			var vs := CoreActivation.charge_band_vs(self, unit, target, each.get("reach_own", charge))
 			extra["versatile_in"] = float(vs["versatile_in"])
 			var reach: Variant = vs.get("picked_own", charge + float(vs["versatile_in"]))
 			vs = CoreActivation.charge_band_vs(self, unit, target, reach)

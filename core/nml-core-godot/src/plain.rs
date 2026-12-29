@@ -625,6 +625,7 @@ pub fn build_state(
         speed_debuff: Vec::new(),
         bearers: Vec::with_capacity(n),
         carried_rules: Vec::with_capacity(n),
+        outfits: Rc::default(),
         regiment: Vec::new(),
         mods: Vec::with_capacity(n),
         mods_base: Vec::with_capacity(n),
@@ -869,6 +870,7 @@ pub fn build_state(
     if st.regiment.iter().all(Option::is_none) {
         st.regiment.clear();
     }
+    st.outfits = nml_core::returned_gear::at_start(&st, rules_epoch);
     st.rebuild_sees();
     Ok(Captured { state: st, extras, mask, has_los, dropped })
 }
