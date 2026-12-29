@@ -15,7 +15,7 @@ const MUSICIAN_IN: f64 = 1.0;
 
 /// Does unit `u`, a squad or a joined Hero, belong to a joined unit whose members move by their own rules? A Hero who is the only one
 /// left is asked under his squad's index and moves by his own rules since `EPOCH_199_MARK_GRANTS` (`sim::standing_member`).
-pub(crate) fn by_member(state: &State, u: usize, rules_epoch: u32) -> bool {
+pub fn by_member(state: &State, u: usize, rules_epoch: u32) -> bool {
     let host = state.attached_to[u].unwrap_or(u);
     rule_on(rules_epoch, PENDING_EPOCH_JOINED_MOVEMENT)
         && matches!(state.profile(u).game_system.as_str(), "gf" | "aof")
