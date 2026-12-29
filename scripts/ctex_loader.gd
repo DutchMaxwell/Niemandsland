@@ -25,7 +25,7 @@ const GLOSS_META: String = "ctex_gloss"
 static var _missing_gloss_warned: Dictionary = {}
 
 
-static func _load_gloss(path: String) -> Texture2D:
+static func load_gloss(path: String) -> Texture2D:
 	if path.is_empty():
 		return null
 	var tex := load_ctex(path)
@@ -133,7 +133,7 @@ static func apply_to_mesh(mesh_root: Node3D, albedo_path: String, normal_path: S
 	var albedo := load_ctex(albedo_path)
 	var normal := load_ctex(normal_path)
 	var orm := load_ctex(orm_path)
-	var gloss := _load_gloss(gloss_path)
+	var gloss := load_gloss(gloss_path)
 	for node in mesh_root.find_children("*", "MeshInstance3D", true, false):
 		var mi := node as MeshInstance3D
 		if mi.mesh == null:
@@ -173,7 +173,7 @@ static func apply_materials_to_mesh(mesh_root: Node3D, surfaces: Array) -> void:
 		if entry.has("normal"):
 			tex["normal"] = load_ctex(str(entry.get("normal", "")))
 		if entry.has("gloss"):
-			tex["gloss"] = _load_gloss(str(entry.get("gloss", "")))
+			tex["gloss"] = load_gloss(str(entry.get("gloss", "")))
 		by_index[int(entry.get("surface", -1))] = tex
 	var global_index: int = 0
 	for node in mesh_root.find_children("*", "MeshInstance3D", true, false):

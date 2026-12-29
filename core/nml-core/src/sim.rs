@@ -3236,6 +3236,9 @@ pub(crate) fn tray_strafing(
     if parts.iter().any(|(_, _, att)| att.bane_mark_grant) {
         mods::spend_mark_vs(next, target, "Bane Mark");
     }
+    // Crossing Strike (army books v3.6.1) is a shot: whoever used the weapon may take the step after shooting.
+    shot.struck = r.volley_fired && rule_on(seams.rules_epoch, crate::acts::PENDING_EPOCH_JOINED_EXTRA_MOVES);
+    step_after::note_shots(next, &r.fired, seams.rules_epoch);
     let spill = std::mem::take(&mut r.blast_spill);
     let phantom = r.scourge_wounds;
     let def_incoming = r.caused > 0;
@@ -17882,6 +17885,8 @@ fn resolve_with(
         let stamps: Vec<(usize, i64, i64)> = chain.iter().map(|&u| (u, next.moved_round[u], next.act_moved_round[u])).collect();
         let left_place = chain.iter().flat_map(|&u| next.positions[u].iter()).zip(p.iter())
             .any(|(a, b)| geom::length(geom::sub(geom::to_f32(*a), geom::to_f32(*b))) > 0.0005);
+        // the walk and the charge that ends it keep the depth they were judged with
+        next.walk_ranks = dice.as_ref().and_then(|d| d.0.placed_pose()).and_then(|p| p.ranks).map(|r| (si, r));
         // From 205 a player's block charge lands as the search lands one (spec RG-16c): the end it was judged as, both
         // legs walked, the side reached and the target's own turn.
         let block_land = match (cover, ci, dice.as_ref().and_then(|d| d.0.placed_pose())) {
@@ -17923,6 +17928,7 @@ fn resolve_with(
         if let Some(land) = block_land.as_ref() {
             land.place(&mut next); // the exact pose of the end, not the drag's
         }
+        next.walk_ranks = None;
         // A block moves on a Hold only by a rolled step: its centre left the start's.
         moved = pose.is_none() || action.kind != HOLD || dice.as_ref().is_some_and(|d| d.0.keeps_way());
         if moved {
@@ -18269,6 +18275,7 @@ fn resolve_with(
     // Attack in the table's own pre-attack slot order), every action kind with
     // a tray — see `tray_strafing`; no move trail, no carrier, no crossed
     // enemy rolls nothing.
+    if dice.is_some() { step_after::forget_shots(&mut next, si, seams.rules_epoch); }
     if let (true, Some((tray, shot))) = (beats, dice.as_mut()) {
         tray_strafing(statics, state, &mut next, si, seams, tray, shot, cover);
     }
@@ -18624,7 +18631,6 @@ fn resolve_with(
                         let defer_att = rule_on(seams.rules_epoch, crate::acts::EPOCH_199_MARK_GRANTS);
                         let (mut volley, mut any_fired) = (Blow::default(), false);
                         let mut fired_heroes: Vec<usize> = Vec::new();
-                        step_after::forget_shots(&mut next, si, seams.rules_epoch);
                         for (gi, g) in gs.iter().enumerate() {
                             let redirected = next.roster.index.get(g.key.as_str()).copied().filter(|&k| k != g.ti);
                             let lone_host = redirected.filter(|&k| lone_hero_of(&next, k, seams) == Some(g.ti));
@@ -19596,7 +19602,8 @@ fn resolve_with(
 
     // Hit & Run: older records step even when a declared charge fell short or a named target drew no fire.
     if dice.is_some() {
-        let shot_leg = !shoot_key.is_empty()
+        let struck = fought.is_none() && dice.as_ref().is_some_and(|(_, shot)| shot.struck);
+        let shot_leg = struck || !shoot_key.is_empty()
             && (kind == HOLD || kind == ADVANCE || (kind == RUSH && quick_shot_active));
         let hnr_attacked = shot_leg || kind == CHARGE;
         let at = standing_member(&next, si, seams).unwrap_or(si);
@@ -19605,7 +19612,7 @@ fn resolve_with(
         let step_open = each.as_ref().map_or(!step_taken(&next, at, seams.rules_epoch), |who| !who.is_empty());
         // Step 20: a human bearer's step is the player's drag (`Input::Intent { no_step }`): the core takes none.
         let hnr_attacked = hnr_attacked && !dice.as_ref().is_some_and(|(tray, _)| tray.no_step());
-        let fired = dice.as_ref().is_some_and(|(_, shot)| shot.volley_fired);
+        let fired = struck || dice.as_ref().is_some_and(|(_, shot)| shot.volley_fired);
         let refusal = missing_attack(us, shot_leg, fired || fought.is_some(), seams.rules_epoch);
         let mut said = late_move::Walked::default();
         if let Some(why) = refusal.filter(|_| hnr_attacked && next.alive[at] > 0) {

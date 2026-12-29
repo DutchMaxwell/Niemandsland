@@ -1049,12 +1049,10 @@ func test_the_next_room_hears_only_about_a_build_that_is_still_running(
 	# Let the deferred disconnect finish before placement can resume on the next frame.
 	call_deferred("emit_signal", &"departure_processed")
 	await departure_processed
-	var cards := _main.get_children().filter(
+	var cards := func() -> Array: return _main.get_children().filter(
 		func(c: Node) -> bool: return c is PromptCard and c.title == "Host left"
 	)
-	assert_int(cards.size()).is_equal(1)
-	if cards.size() == 1:
-		cards.front().resolve(false)
+	assert_array(cards.call()).override_failure_message("told before the table stands").is_empty()
 	net.is_host = true
 	net.seed_host_identity()
 	net.wire.clear()
@@ -1065,6 +1063,13 @@ func test_the_next_room_hears_only_about_a_build_that_is_still_running(
 		await _wait_for_return()
 		assert_object(_main.object_manager.find_by_network_id(2011)).is_not_null()
 		assert_bool(_last_busy(net)).is_false()
+	for i in 600:
+		if not cards.call().is_empty():
+			break
+		await get_tree().process_frame
+	assert_int(cards.call().size()).override_failure_message("told once, when the table stands").is_equal(1)
+	if cards.call().size() == 1:
+		cards.call().front().resolve(false)
 	await Boot.settle(get_tree(), 35)
 	assert_bool(Import.loading(_main)).is_false()
 	assert_bool(_main.save_manager.is_restore_in_flight()).is_false()
