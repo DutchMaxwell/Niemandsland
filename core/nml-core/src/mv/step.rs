@@ -362,7 +362,7 @@ pub(crate) fn movers(state: &State, u: usize) -> impl Iterator<Item = Mover> + '
 
 /// `SoloController.unit_centre` :8510 — the unit's OWN alive models, falling
 /// back to its attached heroes' when the hero is the sole survivor.
-fn unit_centre(state: &State, u: usize) -> V3 {
+pub(crate) fn unit_centre(state: &State, u: usize) -> V3 {
     if !state.positions[u].is_empty() {
         return geom::centre(&state.positions[u]);
     }

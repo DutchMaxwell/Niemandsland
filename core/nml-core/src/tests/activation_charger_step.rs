@@ -214,11 +214,14 @@ fn a_member_steps_out_of_a_melee_by_his_own_rule() {
             assert!(matches!(run(&drags(&at, [3.5, 3.5])), ActStep::Refused { .. }), "past three inches");
         }
     }
-    // no step for a rule that asks for a shot, and the computer keeps a unit together that may not step as a whole
+    // no step for a rule that asks for a shot, and the computer steps with who has the rule
     let silent = |player: bool, rules: [&str; 2]| done(charge_at(NEW, player, 6, &joined_charger(rules), &[(ID, "")])).1.into_iter().map(|l| l.text).filter(|t| t.contains("step")).collect::<Vec<_>>();
     assert_eq!(silent(true, ["Hit & Run Shooter", "Hit & Run Shooter"]), Vec::<String>::new());
-    for rules in [["Hit & Run", ""], ["", "Hit & Run"]] {
-        assert_eq!(silent(false, rules), ["Hit & Run: Charger stays put - the computer steps only when all its models may"]);
+    for (rules, who) in [(["Hit & Run", ""], 0), (["", "Hit & Run"], 1)] {
+        let game = joined_charger(rules);
+        assert_eq!(silent(false, rules), [format!("Hit & Run: {} steps up to 3\" after its attack", game.1[who].name)]);
+        let (state, _) = done(charge_at(NEW, false, 6, &game, &[(ID, "")]));
+        assert_eq!([0, 1].map(|u| state.hit_and_run_round[u] == state.round), [who == 0, who == 1]);
     }
 }
 
@@ -263,22 +266,41 @@ fn who_stays_is_named() {
     }
 }
 
-/// The computer's charged unit goes as far as its slower member may, and says so.
-#[test]
-fn the_computers_defender_names_the_inches_it_goes() {
+/// The computer's squad "b" and its Hero "b2" are charged; `may` = who has Harassing. The board after it and what is said of the step.
+fn charged(may: [bool; 2], enhanced: bool) -> (State, Vec<String>, Vec<UnitStatic>) {
     let mut game = joined_charger(["", ""]);
     (game.0.attached, game.0.attached_to) = (Rc::new(vec![vec![], vec![], vec![3], vec![]]), Rc::new(vec![None, None, None, Some(2)]));
     game.0.positions[1] = vec![[-20.0 * IN2M, 0.0, 20.0 * IN2M]];
     game.0.positions[3] = vec![[6.0 * IN2M, 0.0, 1.5 * IN2M]];
-    Rc::get_mut(&mut game.0.profiles).unwrap().list[2..].iter_mut().for_each(|p| p.special_rules = vec!["Harassing".into()]);
-    for u in [2, 3] { game.1[u].hit_and_run_active = true; }
-    (game.1[2].hit_and_run_rule, game.1[2].hit_and_run_move_in) = ("Enhanced Harassing".into(), 6.0);
+    for (u, p) in Rc::get_mut(&mut game.0.profiles).unwrap().list[2..4].iter_mut().enumerate() { p.special_rules = if may[u] { vec!["Harassing".into()] } else { vec![] }; }
+    for u in [2, 3] { game.1[u].hit_and_run_active = may[u - 2]; }
+    if enhanced { (game.1[2].hit_and_run_rule, game.1[2].hit_and_run_move_in) = ("Enhanced Harassing".into(), 6.0); }
     let tape = vec![Begin, Intent { kind: CHARGE, shoot: None, split: None, charge: Some("b".into()), no_step: true, no_defender_step: false, teleport: None }];
     let (state, lines) = done(drive_charge_at(Seams { rules_epoch: NEW, ..melee_seams() }, &game.1, &game.0, &flat_board(), tape,
         |kind, n| vec![if kind == "morale" { 6 } else { 1 }; n]));
-    let said: Vec<_> = lines.iter().filter(|l| l.text.contains("out of the melee")).map(|l| l.text.clone()).collect();
-    assert_eq!(said, [format!("Enhanced Harassing / Harassing: {} steps up to 3\" out of the melee", game.1[2].name)]);
+    (state, lines.into_iter().map(|l| l.text).filter(|t| t.contains("out of the melee")).collect(), game.1)
+}
+
+/// The computer's charged unit goes as far as its slower member may, and says so.
+#[test]
+fn the_computers_defender_names_the_inches_it_goes() {
+    let (state, said, stats) = charged([true, true], true);
+    assert_eq!(said, [format!("Enhanced Harassing / Harassing: {} steps up to 3\" out of the melee", stats[2].name)]);
     assert_eq!([2, 3].map(|u| state.hit_and_run_round[u] == state.round), [true, true]);
+}
+
+/// Where only the charged squad or only its Hero has the rule, he steps alone and the other one stands where the melee left him.
+#[test]
+fn a_charged_bearer_of_the_computer_steps_alone() {
+    let (still, none, _) = charged([false, false], false);
+    assert!(none.is_empty(), "{none:?}");
+    for may in [[true, false], [false, true]] {
+        let (state, said, stats) = charged(may, false);
+        let who = if may[0] { 2 } else { 3 };
+        assert_eq!(said, [format!("Harassing: {} steps up to 3\" out of the melee", stats[who].name)]);
+        assert_eq!([2, 3].map(|u| state.hit_and_run_round[u] == state.round), may);
+        assert_eq!([2, 3].map(|u| state.positions[u] != still.positions[u]), may, "{may:?}");
+    }
 }
 
 /// The Hero brings the strike, the charged enemy falls, so the strike is still ready when the step is asked; `answer` is the step's.
