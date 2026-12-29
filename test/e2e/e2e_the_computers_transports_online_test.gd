@@ -63,8 +63,12 @@ func _armies(sys: String, joined: bool, gap: float) -> Array:
 		var squad := t.unit(sys, 2, "Squad", 3, 1, -20.0, 0.0, gun)
 		if joined:
 			EquipmentDistributor.attach_hero_to_unit(t.unit(sys, 2, "Hero", 1, 3, -20.0, 1.5, gun), squad)
-		return {"squad": squad, "truck": t.unit(sys, 2, "Truck", 1, 6, -22.0, 0.0, {}, ["Transport(11)"]),
-			"foe": t.unit(sys, 1, "Foe", 3, 3, -20.0 + gap, 0.0)})
+		var side := {"squad": squad, "truck": t.unit(sys, 2, "Truck", 1, 6, -22.0, 0.0, {}, ["Transport(11)"]),
+			"foe": t.unit(sys, 1, "Foe", 3, 3, -20.0 + gap, 0.0)}
+		for u: GameUnit in t.main.opr_army_manager.get_all_game_units():   # as spawned ones: a message finds them by their number
+			for m: ModelInstance in u.models:
+				m.node.reparent(t.main.object_manager)
+		return side)
 
 
 ## Everything the host has said about units and pieces reaches the other table.
