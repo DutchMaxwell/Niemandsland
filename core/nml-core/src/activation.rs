@@ -712,10 +712,10 @@ fn shrouded(statics: &[UnitStatic], state: &State, e: usize, full: f64, seams: S
 }
 
 /// The longest charge unit `si` has against any living enemy (`NmlCore.charge_most`, the player's drag cap on Charge).
-/// Where the members go each their own distance it is the one of the member that goes furthest; the drop judges each by his own.
+/// Where the members of a joined unit move by their own rules, `si` may name the squad or a Hero and the answer is that one's own.
 pub fn charge_most(statics: &[UnitStatic], state: &State, si: usize, bounding_in: impl Into<StartInches>, seams: Seams, terrain: &Terrain) -> f64 {
-    let (rolled, each) = (bounding_in.into(), model_allowance::members(state, si, seams.rules_epoch));
-    let most = |e: usize| each.iter().map(|&u| charge_band_at(statics, state, u, e, rolled.of(state, si, u, seams.rules_epoch), seams, terrain).0).fold(0.0, f64::max);
+    let rolled = bounding_in.into().of(state, state.attached_to[si].unwrap_or(si), si, seams.rules_epoch);
+    let most = |e: usize| charge_band_at(statics, state, si, e, rolled, seams, terrain).0;
     (0..state.units()).filter(|&e| state.player[e] != state.player[si] && state.alive[e] > 0 && !state.positions[e].is_empty())
         .map(|e| shrouded(statics, state, e, most(e), seams)).fold(0.0, f64::max)
 }
