@@ -4343,8 +4343,8 @@ func hit_and_run_proposal(unit: GameUnit, distance_in: float) -> Dictionary:
 
 ## One-core P3 step 28: the core's move bands for an open activation of a move-path unit ({} = the table's bands).
 ## ObjectManager._human_bands asks this first.
-func core_bands(gu: GameUnit, member: GameUnit = null) -> Dictionary:
-	return CoreActivation.bands(self, gu, member)
+func core_bands(gu: GameUnit, member: GameUnit = null, model: ModelInstance = null) -> Dictionary:
+	return CoreActivation.bands(self, gu, member, model)
 
 
 ## Ticket 12: the core's Difficult-cap answer for the drag in flight (`now`: ObjectManager.drag_paths; -1 = not on the
@@ -8644,7 +8644,9 @@ func _solo_choice_local(unit: GameUnit, id: String, options: Array, wounds := 0,
 		if marked == null or options.is_empty():
 			return ""
 		return str(await _solo_ask_spot_markers(unit, marked, options.size() - 1, "spot_ap" if id.ends_with(":ap") else "spot"))
-	if id.get_slice(":", 0) == "tag_target":   # one-core-beats 6.1: human owner picks the Precision Tag target
+	if id.get_slice(":", 0) == "tag_target":
+		if id.ends_with(":Speed Debuff") and options.size() > 1 and str(options[1]).count("#") == 2:
+			return await _solo_pick_speed_model(options)
 		return await _solo_ask_tag_target(opr_army_manager.get_game_unit_by_id(id.get_slice(":", 1)), options, ctx)
 	if id.get_slice(":", 0) != "takedown_model":
 		return ""
@@ -11391,7 +11393,8 @@ func _solo_model_under_cursor(screen_pos: Vector2) -> ModelInstance:
 	var col: Object = hit.get("collider")
 	if col is Node and (col as Node).has_meta("model_instance"):
 		var mi := (col as Node).get_meta("model_instance") as ModelInstance
-		if mi != null and mi.is_alive and chain.has(mi.unit):
+		if mi != null and mi.is_alive and chain.has(mi.unit) \
+				and (not _solo_model_pick.has("allowed") or _solo_model_pick.allowed.has(mi)):
 			return mi
 	return null
 
@@ -11852,6 +11855,49 @@ func _solo_split_fire_choice(target_a: GameUnit, names: Array) -> Dictionary:
 		if not picked.has(n):
 			rest.append(n)
 	return {"split": true, "names": picked, "rest": rest}
+
+
+## Only the core's offered bases are clickable. Check both the live slot and the card number
+## so that a casualty while the question is travelling cannot redirect a click to a neighbour.
+func _solo_pick_speed_model(options: Array) -> String:
+	if _solo_leaving:
+		return "auto"
+	var allowed := {}
+	var chain: Array = []
+	var rings: Array = []
+	for key: String in options.slice(1):
+		var u := opr_army_manager.get_game_unit_by_id(key.get_slice("#", 0))
+		var slot := int(key.get_slice("#", 1))
+		if u == null or slot < 0 or slot >= u.get_alive_count():
+			continue
+		var m := u.get_alive_models()[slot]
+		if m.model_index + 1 != int(key.get_slice("#", 2)) or not is_instance_valid(m.node):
+			continue
+		allowed[m] = key
+		if not chain.has(u):
+			chain.append(u)
+		var ring := _solo_spawn_picked_ring(m.node.global_position)
+		ring.scale = Vector3.ONE * SoloController.model_base_radius_m(m) / 0.055
+		rings.append(ring)
+	if allowed.is_empty():
+		return "auto"
+	var strip := "Speed Debuff: click the model to slow down."
+	var outcome: Array = []
+	_solo_model_pick = {"chain": chain, "allowed": allowed, "outcome": outcome, "strip": strip}
+	var skip := func() -> void: outcome.append({})
+	var owner_key := _bind_owner_cancel(skip)
+	_solo_deploy_ui_show(strip, "Automatic", skip)
+	while outcome.is_empty() and not _solo_model_pick.is_empty() and is_inside_tree() and not _solo_leaving:
+		await get_tree().process_frame
+	_solo_owner_cancel.erase(owner_key)
+	_solo_deploy_ui_hide()
+	_solo_clear_announce(rings)
+	_solo_model_pick = {}
+	if not outcome.is_empty():
+		for m: ModelInstance in allowed:
+			if m.is_alive and m.unit == outcome[0].get("unit") and m.model_index == outcome[0].get("index"):
+				return allowed[m]
+	return "auto"
 
 
 ## The owner's pick among units (`tag_target:..`, the Retreating Strike target): one check box per option, up to the card's `max`.
@@ -14605,6 +14651,7 @@ func _change_to_main_menu(scene := "res://scenes/startup_menu.tscn") -> void:
 ## close the relay peer, clear the MultiplayerAPI peer, reset NetworkManager. The next scene is offline.
 func _end_online_session(notify: bool = true) -> void:
 	_is_reconnecting = false
+	ActionReservation.reset()   # nobody answers a start that waits any more
 	for key: String in _solo_owner_open.keys():
 		_cancel_remote_question(key)
 	if notify and network_manager != null and network_manager.is_multiplayer_active():
@@ -21846,6 +21893,7 @@ func _init_radial_menu() -> void:
 	model_auras.name = "ModelAuras"
 	add_child(model_auras)
 	radial_menu_controller.model_deleted.connect(_on_model_removed_stain)
+	radial_menu_controller.model_deleted.connect(_drop_removed_speed_mark)
 	radial_menu_controller.unit_deleted.connect(_on_unit_deleted)
 
 	# Connect object manager's right-click signal to open the menu
@@ -21858,6 +21906,15 @@ func _init_radial_menu() -> void:
 	# same HUD treatment. The dock only ever rebuilt on army_spawned, so without this a runtime unit
 	# was on the table but had no card and no markers.
 	opr_army_manager.runtime_unit_created.connect(_on_runtime_unit_created)
+
+
+## Remove and a manual wound loss both park the model. Revive must not bring its mark back.
+func _drop_removed_speed_mark(model: ModelInstance) -> void:
+	var unit := model.unit as GameUnit
+	if unit != null and unit.unit_properties.has("speed_debuff"):
+		var numbers := unit.get_alive_models().map(func(m: ModelInstance): return m.model_index + 1)
+		var marks := unit.live_speed_marks(numbers)
+		_sync_unit_property(unit, "speed_debuff", marks if not marks.is_empty() else null)
 
 
 ## Handle context menu request from object manager

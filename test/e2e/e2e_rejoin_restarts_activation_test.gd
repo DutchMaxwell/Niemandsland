@@ -973,6 +973,48 @@ func test_the_computer_waits_for_a_lost_players_seat(door: String, attack: bool,
 	assert_array(_t.main.solo_ai_slots.keys()).override_failure_message("the seat is never free again").is_equal([2])
 
 
+## The last model of a unit that has begun is taken away while its player is lost. They come back and have no End for it: the
+## host ends the activation, the turn goes on, and nobody waits for the dead unit.
+func test_a_unit_that_fell_while_its_player_was_away_has_ended(shot: bool, test_parameters := [[false], [true]]) -> void:
+	if shot:
+		await _cut_before_the_test()
+	else:
+		await _table()
+		assert_bool(await _t.start(_unit("Mine"))).is_true()
+		await _walk(-5.0)
+		CoreActivation.reset_all(_t.main)
+		_as_host(_told())
+	for m: ModelInstance in _unit("Mine").models:
+		m.is_alive = false
+	_t.net.wire.clear()
+	await _answered(func() -> void: await CoreActivation.settle_cut(_t.main, 1, false))
+	assert_dict(CoreActivation.told_start(1)).override_failure_message("the others wait for a dead unit:\n" + _log()).is_empty()
+	assert_bool(_unit("Mine").is_activated).override_failure_message("its activation is not over:\n" + _log()).is_true()
+	assert_array(_marks()).override_failure_message("the other tables hear of no End").is_equal([[_unit("Mine").unit_id, true]])
+	assert_int(_said("Mine: no model of it is left, the activation ends with what has landed.")).is_equal(1)
+	assert_bool(CoreActivation.work_is_open()).is_false()
+
+
+## The same start, but the host has gone on to the next round meanwhile: it is forgotten, and the dead unit spends nothing there.
+func test_a_fallen_units_start_of_an_older_round_is_forgotten(away: bool, test_parameters := [[false], [true]]) -> void:
+	await _table()
+	assert_bool(await _t.start(_unit("Mine"))).is_true()
+	await _walk(-5.0)
+	CoreActivation.reset_all(_t.main)
+	_as_host(_told())
+	for m: ModelInstance in _unit("Mine").models:
+		m.is_alive = false
+	_t.main.opr_army_manager.current_round += 1
+	_t.net.wire.clear()
+	var said := _t.lines.size()
+	await _answered(func() -> void: await CoreActivation.settle_cut(_t.main, 1, away))
+	assert_dict(CoreActivation.told_start(1)).override_failure_message("the others wait for a dead unit:\n" + _log()).is_empty()
+	assert_bool(_unit("Mine").is_activated).override_failure_message("it has acted in a round it never saw:\n" + _log()).is_false()
+	assert_array(_t.net.wire).override_failure_message("a mark or a turn went out").is_empty()
+	assert_array(_t.lines.slice(said)).is_empty()
+	assert_bool(CoreActivation.work_is_open()).is_false()
+
+
 ## The attempt of the full table that the host has sent last.
 func _attempt() -> int:
 	return int(_t.net.wire.filter(func(f: Dictionary) -> bool: return str(f["t"]) == "sync_game_state").back()["p"]["state"]["attempt"])
