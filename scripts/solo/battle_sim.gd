@@ -307,9 +307,9 @@ static func _stamp_los(units: Dictionary, los_of: Callable, key: Variant) -> voi
 ## (GF/AoF v3.5.1 p.5): its reserve and transport state, joins, Aircraft flag and per standing model the node, place, facing and
 ## base. Compared by value (a Dictionary key), so two different boards never share answers. Plain values only: a
 ## Callable kept in a static outlives its script at shutdown and corrupts the heap (`los_env` holds ids, no Callables).
-static func _los_key(army: OPRArmyManager, los_of: Callable, los_env: Variant) -> Array:
+static func _los_key(army: OPRArmyManager, los_of: Callable, los_env: Variant, coop: bool = false, ai_slots: Array = []) -> Array:
 	var board: Array = [los_of.get_object_id(), los_of.get_method(), los_of.hash(), los_env, AiActRecorder.rules_epoch,
-		army.get_instance_id()]
+		army.get_instance_id(), coop, ai_slots.duplicate()]
 	for uid in army.game_units:
 		var u: GameUnit = army.game_units[uid]
 		var host: Variant = u.get_attached_to()
@@ -476,7 +476,7 @@ static func capture(army: OPRArmyManager, objectives_provider: Callable = Callab
 		(units[by_sel[key]]["attached"] as Array).append(k)
 	_stamp_hero_aura(units)
 	if los_of.is_valid():
-		_stamp_los(units, los_of, null if los_env == null else _los_key(army, los_of, los_env))
+		_stamp_los(units, los_of, null if los_env == null else _los_key(army, los_of, los_env, coop, ai_slots))
 	var objectives: Array = []
 	if objectives_provider.is_valid():
 		var objs: Variant = objectives_provider.call()
@@ -507,11 +507,11 @@ static func capture(army: OPRArmyManager, objectives_provider: Callable = Callab
 		# destruction state, or they optimise a mission that no longer exists.
 		var mm: Array = []
 		for mk in SoloController.mission_markers:
-			mm.append(mask_secret_for((mk as Dictionary).duplicate(), viewer))
+			mm.append(mask_secret_for((mk as Dictionary).duplicate(), viewer, coop, ai_slots))
 		state["markers_meta"] = mm
 		state["destroy_seq"] = [int(SoloController.mission_destroy_seq[0])]
 	if not SoloController.mission_roles.is_empty():   # D2a: absent for every roles-less mission
-		state["attacker"] = int(SoloController.mission_roles["attacker"])
+		state["attacker"] = TeamSides.side_for(int(SoloController.mission_roles["attacker"]), coop, ai_slots)
 	if terrain_at.is_valid():   # absent key = pre-T2b snapshot, byte-identical
 		state["terrain_at"] = terrain_at
 	return state
@@ -521,8 +521,8 @@ static func capture(army: OPRArmyManager, objectives_provider: Callable = Callab
 ## `secret` kind goes, and so do `carry` / `carried_by`, which only the relic carries and would give
 ## it away. `revealed: false` stays, so a viewer can still tell "a marker I know nothing about".
 ## `viewer` 0 (the default) = no viewing seat, nothing is masked.
-static func mask_secret_for(mk: Dictionary, viewer: int) -> Dictionary:
-	if viewer == 0 or int(SoloController.mission_roles.get("attacker", 0)) != viewer:
+static func mask_secret_for(mk: Dictionary, viewer: int, coop: bool = false, ai_slots: Array = []) -> Dictionary:
+	if viewer == 0 or TeamSides.side_for(int(SoloController.mission_roles.get("attacker", 0)), coop, ai_slots) != TeamSides.side_for(viewer, coop, ai_slots):
 		return mk
 	if mk.has("secret") and not bool(mk.get("revealed", false)):
 		mk.erase("secret")
