@@ -724,10 +724,7 @@ func activate_next_ai_unit() -> GameUnit:
 		var foe := last_report.get("target") as GameUnit
 		face_nearest_enemy(unit, foe if foe != null and int(last_report.get("action", -1)) == AiDecision.Action.CHARGE
 			and CoreActivation.melee_gap_in(unit, foe) <= MELEE_ENGAGE_IN else null)
-	if last_move_paths.is_empty() and not last_report.get("only_turned", false):
-		var standing: Dictionary = _dangerous_standing_counts(unit)
-		last_report["dangerous_models"] = int(standing["models"])
-		last_report["dangerous_dice"] = int(standing["dice"])
+	_record_standing_dangerous(unit)
 	if act_wall_enabled():
 		_phase_mark("act", _ph_act)
 	var _ph_book := 0
@@ -5464,10 +5461,17 @@ func _move_away(unit: GameUnit, from_world: Vector3, inches: float) -> int:
 	return _door_move(unit, CoreActivation.clamp_to_table(self, goal), inches, false, null)
 
 
+func _record_standing_dangerous(unit: GameUnit) -> void:
+	if last_move_paths.is_empty() or last_report.get("only_turned", false):
+		var standing := _dangerous_standing_counts(unit, last_move_block.get("starts", {}))
+		last_report["dangerous_models"] = int(standing["models"])
+		last_report["dangerous_dice"] = int(standing["dice"])
+
+
 ## GF Core Rules v3.6.1 p.1, Dangerous Terrain. The core samples the standing bases.
 ## A living model without a node adds wounds to the joined total but cannot trigger the test. Each row says whether
 ## its own unit flies: the core asks a regiment block member by member (AoF: Regiments v3.6.1 p.16).
-func _dangerous_standing_counts(unit: GameUnit) -> Dictionary:
+func _dangerous_standing_counts(unit: GameUnit, starts: Dictionary = {}) -> Dictionary:
 	var flies := func(u: GameUnit) -> bool: return u.has_special_rule("Flying")
 	var flags := {"aircraft": is_aircraft(unit), "reserve": off_field(unit),
 		"embarked": army_manager != null and army_manager.transport_of(unit) != null,
@@ -5475,7 +5479,7 @@ func _dangerous_standing_counts(unit: GameUnit) -> Dictionary:
 	var rows := PackedFloat64Array()
 	for model: ModelInstance in unit.get_alive_models_with_attached():
 		var placed := is_instance_valid(model.node)
-		var pos := model.node.global_position if placed else Vector3.ZERO
+		var pos: Vector3 = starts.get(model, model.node.global_position) if placed else Vector3.ZERO
 		var radius := model_base_radius_m(model) if placed else 0.0
 		rows.append_array(PackedFloat64Array([pos.x, pos.y, pos.z, radius,
 			model.wounds_max, model.wounds_current, int(placed), int(flies.call(model.unit if model.unit != null else unit))]))

@@ -185,6 +185,12 @@ func test_a_computers_rush_that_only_turns_holds_and_may_shoot() -> void:
 	var centre := tray.global_position
 	var direction := tray.facing_dir().rotated(Vector3.UP, angle)
 	var goal := centre + direction * 0.04 * INCH
+	# Only the outer file's starting spot is dangerous. The base leaves that sample as the tray turns.
+	var corner: Vector3 = unit.models[0].node.global_position
+	sc.terrain_type_at = func(at: Vector3) -> int:
+		return TerrainRules.TerrainType.DANGEROUS if at.distance_to(corner) < 0.00001 else TerrainRules.TerrainType.NONE
+	var hold := sc._dangerous_standing_counts(unit)
+	assert_int(hold.dice).is_greater(0)
 	var intent := ActIntent.make(unit, AiDecision.Action.RUSH, target, goal, 12.0, false,
 		{"shoot_range_in": 24.0, "enemy_dist_in": 14.0})
 	var report := ActIntent.blank_report(unit)
@@ -196,6 +202,10 @@ func test_a_computers_rush_that_only_turns_holds_and_may_shoot() -> void:
 	assert_bool(report.can_shoot).is_true()
 	assert_int(report.dangerous_models).is_equal(0)
 	assert_int(report.dangerous_dice).is_equal(0)
+	sc.last_report = report
+	sc._record_standing_dangerous(unit)
+	assert_int(report.dangerous_models).is_equal(hold.models)
+	assert_int(report.dangerous_dice).is_equal(hold.dice)
 	await SoloHarness.glide(_t.main, sc.last_move_paths)
 	assert_float(tray.facing_dir().distance_to(direction)).is_less(0.0001)
 	assert_float((tray.global_position - centre).length()).is_less(0.00001)

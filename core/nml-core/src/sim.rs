@@ -18140,13 +18140,15 @@ fn resolve_with(
     // ACTIVATES in it, a Hold included. The table asks for it whenever the activation moved nothing
     // (`_dangerous_standing_counts` solo_controller.gd:5943: Aircraft and reserve skip it, Flying is
     // guarded in `dangerous_dice`). Below 73 only a move tests.
-    let activated_in_it = !moved && !turned
+    let activated_in_it = !moved
         && rule_on(seams.rules_epoch, crate::acts::EPOCH_73_V36)
         && !next.aircraft[si]
         && !next.dormant[si];
     if ((moved && !flew) || activated_in_it) && !seams.no_dangerous {
         if let Some((tray, shot)) = dice.as_mut() {
-            let n = dangerous_dice(statics, state, &next, si, seams, landing.as_ref(), cover, shot, false);
+            // A pivot is a Hold. Test the starting bases, then take losses on the turned block.
+            let (at, way) = if moved { (&next, landing.as_ref()) } else { (state, None) };
+            let n = dangerous_dice(statics, state, at, si, seams, way, cover, shot, false);
             if n > 0 {
                 let (ignored, hurt) = crate::dangerous::take_toll(statics, &mut next, si, n, cover, seams, tray, shot);
                 if let Some(before) = hurt {
