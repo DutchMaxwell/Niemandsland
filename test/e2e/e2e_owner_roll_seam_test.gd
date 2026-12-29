@@ -11,6 +11,7 @@ extends GdUnitTestSuite
 
 const E2EBoot := preload("res://test/e2e/e2e_boot.gd")
 const OwnerResendHarness := preload("res://test/support/owner_resend_harness.gd")
+const LeaveSessionHarness := preload("res://test/support/leave_session_harness.gd")
 const GUEST_PEER := 42
 
 var _runner: GdUnitSceneRunner
@@ -636,6 +637,40 @@ func _rejoin_into_slot(new_peer: int, slot: int) -> void:
 	_rejoin.peer_joined(new_peer)
 	for _i in 6:
 		await get_tree().process_frame
+
+
+## A lost host link must end the question the guest's table is waiting for at once, not after the 120 s bound.
+func test_a_host_link_loss_releases_the_open_owner_request_at_once(timeout := 120000) -> void:
+	assert_bool(_seam_exists()).is_true()
+	if not _seam_exists():
+		return
+	_fake_session({1: 1, GUEST_PEER: 2}, {GUEST_PEER: "Guest"})
+	var req := await _started_request(1)
+	LeaveSessionHarness.link_lost(_main)
+	await _wait_for_request(0.5)
+	assert_bool(_req_done).override_failure_message(
+		"the host link loss left the question waiting for its timeout").is_true()
+	assert_bool(bool(_req_result.get("done", true))).is_false()
+	assert_bool(_rejoin.is_pending(req)).is_false()
+	await _drain()
+	_end_session()
+
+
+## A guest who ends their session for good ends the open question on this table at once.
+func test_a_guest_session_end_ends_its_open_request(timeout := 120000) -> void:
+	assert_bool(_seam_exists()).is_true()
+	if not _seam_exists():
+		return
+	_fake_session({1: 1, GUEST_PEER: 2}, {GUEST_PEER: "Guest"})
+	var req := await _started_request(GUEST_PEER)
+	_rejoin.route("session_ended", {}, GUEST_PEER)
+	await _wait_for_request(0.5)
+	assert_bool(_req_done).override_failure_message(
+		"the departed owner's question waited for its timeout").is_true()
+	assert_bool(bool(_req_result.get("done", true))).is_false()
+	assert_bool(_rejoin.is_pending(req)).is_false()
+	await _drain()
+	_end_session()
 
 
 ## The request ids on the wire addressed to one peer.
