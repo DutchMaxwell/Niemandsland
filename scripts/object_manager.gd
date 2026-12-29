@@ -596,9 +596,7 @@ func _unhandled_input(event: InputEvent) -> void:
 				begin_rotation_capture()
 			_is_rotating = true
 	elif event.is_action_released("rotate_object"):
-		if _is_rotating:
-			commit_rotation_capture()
-		_is_rotating = false
+		end_key_turn()
 
 	# ESC cancels current drag and restores original positions
 	elif event.is_action_pressed("ui_cancel"):
@@ -989,11 +987,16 @@ static func is_parked(node: Node3D) -> bool:
 	return node.get_meta("deleted", false) or node.get_meta("embarked", false)
 
 
-## Lets go of what is held or turned, as the mouse and the key do.
-func put_down() -> void:
+## Letting go of the turn key lands the open turn. A door that reads the table while the key is held does it first.
+func end_key_turn() -> void:
 	if _is_rotating:
 		commit_rotation_capture()
 		_is_rotating = false
+
+
+## Lets go of what is held or turned, as the mouse and the key do.
+func put_down() -> void:
+	end_key_turn()
 	if _is_dragging:
 		_stop_dragging()
 

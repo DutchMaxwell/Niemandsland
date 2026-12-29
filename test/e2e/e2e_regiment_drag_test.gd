@@ -1906,3 +1906,29 @@ func test_turn_in_hand_logs_only_the_accepted_drop(
 		assert_float(walk).is_equal_approx(2.0, 0.05)
 		assert_float(tray.global_basis.z.angle_to(start.basis.z)).is_equal_approx(PI / 6.0, 0.001)
 		assert_int(moves.call()).is_equal(before + 1)
+
+
+## A door that reads the table while R is still held lands the turn first, as letting go of the key does.
+func test_a_door_takes_the_turn_the_key_still_holds(door: String, step_base_mm: int, test_parameters := [["end", -1], ["charge", 0], ["shot", -1]]) -> void:
+	var charge := door == "charge"
+	var blocks := await _on_table(2.5 if charge else 22.0, ObjectManager.MovementCap.CHARGE if charge else ObjectManager.MovementCap.ADVANCE,
+		BLOCK_MOVE, false, false, false, step_base_mm)
+	var tray := blocks[0]
+	var guards := UnitUtils.get_game_unit(tray)
+	var manager: ObjectManager = _main.object_manager
+	manager.select_objects([tray])
+	var key := InputEventAction.new()
+	key.action = "rotate_object"
+	key.pressed = true
+	_main.get_viewport().push_input(key)
+	manager.rotate_selected_group(5.0 if charge else 10.0)
+	var turned := tray.rotation.y
+	if charge:
+		assert_bool(await CoreActivation.human_charge(_main, guards, UnitUtils.get_game_unit(blocks[1]))).is_true()
+	elif door == "shot":
+		await CoreActivation.human_shoot(_main, guards, UnitUtils.get_game_unit(blocks[1]))
+	else:
+		assert_bool(await CoreActivation.end(_main, guards)).is_false()   # true = the activation stays open
+		await Boot.settle(get_tree(), 5)
+		assert_float(absf(angle_difference(turned, tray.rotation.y))).override_failure_message("the key still turns").is_less(0.001)
+	assert_bool(_logged("is set down with its pose")).is_false()

@@ -2196,7 +2196,8 @@ fn step_recorded(statics: &[UnitStatic], state: &State, unit: &str, terrain: &Te
     }
     // AoF: Regiments: a block's models set down somewhere else name its pose, else its front stays behind.
     if let (None, Some((p, _)), Some(si)) = (block_pose, &placed, at) {
-        let off = !stood_still(&state.positions[si], &p[..state.positions[si].len().min(p.len())]);
+        let after = placed_state(state, si, p, seams);
+        let off = std::iter::once(si).chain(state.attached[si].iter().copied()).any(|u| !stood_still(&state.positions[u], &after.positions[u]));
         if off && rule_on(seams.rules_epoch, crate::acts::PENDING_EPOCH_AOFR_BLOCK_MOVE) && crate::regiment::block(state, si).is_some() {
             return ActStep::Refused { index: at_intent, reason: format!("{name}: a block is set down with its pose") };
         }
