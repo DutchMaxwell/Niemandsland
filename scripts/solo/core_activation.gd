@@ -6499,7 +6499,7 @@ static func _begin_last_move(main, gu: GameUnit, inches: float, rule: String, wh
 		from[int(m.node.get_meta("network_id", 0))] = Vector2(m.node.global_position.x, m.node.global_position.z)
 	for tray: RegimentTray in RegimentTray.trays_of(models):
 		from[int(tray.get_meta("network_id", 0))] = Vector2(tray.global_position.x, tray.global_position.z)
-	_sessions[gu.unit_id]["last_move"] = {"rule": rule, "in": inches, "step": step, "own": own, "from": from, "was": int(gu.unit_properties.get("hit_and_run_round", -1)),
+	_sessions[gu.unit_id]["last_move"] = {"rule": rule, "in": inches, "step": step, "own": own, "from": from, "back": _step_start(main, gu) if step else {}, "was": int(gu.unit_properties.get("hit_and_run_round", -1)),
 		"mark": main.move_trails.ledger.entries.size() if main.move_trails != null else 0}
 	_sessions[gu.unit_id]["dice"] = true
 	if main.undo_manager != null:
@@ -6507,6 +6507,23 @@ static func _begin_last_move(main, gu: GameUnit, inches: float, rule: String, wh
 	var msg := "%s — drag%s, then press End" % [what, " up to %.0f\"" % inches if own.is_empty() else ""]
 	main._log_rule_event(BattleLog.Category.MOVEMENT, msg)
 	main._show_toast(msg)
+
+
+## Where the step of `gu` begins, in the words of `_start_of`: who comes back after a lost connection starts it again from there.
+static func _step_start(main, gu: GameUnit) -> Dictionary:
+	var units: Array = [gu] + gu.get_attached_heroes()
+	var marks := func(key: String) -> Dictionary:
+		var was := {}
+		for u: GameUnit in units:
+			was[u.unit_id] = u.unit_properties.get(key)
+		return was
+	var rows := {}
+	var models := gu.get_alive_models_with_attached()
+	for node: Node3D in models.map(func(m: ModelInstance) -> Node3D: return m.node) + RegimentTray.trays_of(models):
+		rows[int(node.get_meta("network_id", 0))] = [node.global_position, node.rotation.y]
+	var entries: Array = main.move_trails.ledger.entries if main.move_trails != null else []
+	return {"rows": rows, "moved_before": marks.call("moved_round"), "act_moved_before": marks.call("act_moved_round"),
+		"stepped_before": marks.call("hit_and_run_round"), "older_drops": entries.map(func(e: Dictionary) -> int: return int(e.get("drop_id", -1)))}
 
 
 ## The End of the last move. A step after a shot is the round's one use only if a model moved, however often it was dragged
@@ -7722,6 +7739,8 @@ static func _moved_model(start_models: Array, gu: GameUnit, to: Array) -> ModelI
 static func _activation_entries(main, gu: GameUnit, unit_id: String) -> Array:
 	var s: Dictionary = _sessions.get(gu.unit_id, {})
 	var ledger: MoveLedger = main.move_trails.ledger
+	if s.has("older_drops"):   # a cut step goes back, the move before the shot stands
+		return ledger.entries_for_unit(unit_id).filter(func(e: Dictionary) -> bool: return not int(e.get("drop_id", -1)) in s["older_drops"])
 	if s.has("block_tray") and _resolved_before(main, gu):
 		return ledger.entries.slice(int(s["ledger_mark"])).filter(func(e: Dictionary): return e["unit"] == unit_id)
 	return ledger.entries_for_unit(unit_id)
@@ -7862,7 +7881,7 @@ static func _start_of(main, gu: GameUnit) -> Dictionary:
 	var s: Dictionary = _sessions[gu.unit_id]
 	return {"unit": gu.unit_id, "nr": s["nr"], "round": main.opr_army_manager.current_round, "rows": rows,
 		"moved_before": s["moved_before"], "act_moved_before": s["act_moved_before"], "told": s.get("told", 0),
-		"table": s.get("table", [])}
+		"table": s.get("table", []), "step": _last_move(gu).get("back", {})}
 
 
 ## A guest tells the host where its activation began, and again after each step of it (a release, an undo, an exit, dice that
@@ -8004,6 +8023,7 @@ static func settle_cut(main, seat: int, away: bool) -> void:
 	settling.erase(seat)
 	AttackRecord.close(main, seat)
 	if away and not gu.is_activated:
+		_step_back(main, gu, s)
 		gu.activate(1)
 		main._log_rule_event(BattleLog.Category.GENERAL, "%s: its player is away, the activation ends with what has landed." % gu.get_name())
 		var over: bool = not main.network_manager.is_multiplayer_active()   # asked once: the link may change under a card below
@@ -8052,7 +8072,27 @@ static func _restart(main, s: Dictionary) -> void:
 		main._log_rule_event(BattleLog.Category.GENERAL, "%s has ended its activation: told again after the lost connection." % gu.get_name())
 		return
 	if attack_landed(gu, round_no) or AttackRecord.at_host or gu.unit_properties.has("embarked_in"):
+		if not AttackRecord.at_host:
+			_step_back(main, gu, s)
 		return   # an attack that is made (`last_move_only`: End is left), and a unit aboard: its models lie on a tray
+	_put_back(main, gu, s)
+	main._log_rule_event(BattleLog.Category.GENERAL, "%s: the activation restarts from its start." % gu.get_name())
+
+
+## The step after a shot was open when the connection broke. Nothing of it is rolled before its End: it goes back to where it began, with
+## its marks. Who comes back has the whole step again; for one who stays away there was none.
+static func _step_back(main, gu: GameUnit, s: Dictionary) -> void:
+	var step: Dictionary = s.get("step", {})
+	if step.is_empty() or SoloController.unit_gone(gu) or gu.unit_properties.has("embarked_in"):
+		return
+	_put_back(main, gu, step)
+	for u: GameUnit in [gu] + gu.get_attached_heroes():
+		main._sync_unit_property(u, "hit_and_run_round", step["stepped_before"].get(u.unit_id))
+	main._log_rule_event(BattleLog.Category.MOVEMENT, "%s: the step after its shot was cut off and goes back to where it began." % gu.get_name())
+
+
+## `gu` stands again where `s` says it began, at every table.
+static func _put_back(main, gu: GameUnit, s: Dictionary) -> void:
 	var here: Array = gu.get_alive_models_with_attached().filter(func(m: ModelInstance) -> bool:
 		return m.node != null and s["rows"].has(int(m.node.get_meta("network_id", 0))))
 	var from: Array = here.map(func(m: ModelInstance) -> Array: return s["rows"][int(m.node.get_meta("network_id", 0))])
@@ -8064,7 +8104,6 @@ static func _restart(main, s: Dictionary) -> void:
 			or absf(angle_difference(row[0].rotation.y, row[2])) > 0.001):   # 1 mm, 0.06 degrees: a small turn alone goes back too
 		reset_to_start(main, gu, "")
 	_sessions.erase(gu.unit_id)
-	main._log_rule_event(BattleLog.Category.GENERAL, "%s: the activation restarts from its start." % gu.get_name())
 
 
 static func group_has_moved(main, host: GameUnit, rows: Array = []) -> bool:
