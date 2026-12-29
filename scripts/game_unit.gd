@@ -380,6 +380,11 @@ func is_caster() -> bool:
 	return AuraPicks.has_rule(self, "Caster", false) or AuraPicks.has_rule(self, "Caster Group", false)
 
 
+## The rules core's answer whether this unit is a Caster Group unit at the current rules epoch (`gf`, `aof` or `aofr`).
+func caster_group_eligible() -> bool:
+	return CoreActivation.rules_core().caster_group_eligible(AiEv.rules_view(self, false), AiActRecorder.rules_epoch)
+
+
 ## The rules core's answer for this unit's spell tokens (`NmlCore.caster_tokens`, Caster(X) / Caster Group / Spell
 ## Accumulator(X)): {value: Caster rating, income: tokens per round and at the start, group: a Caster Group, refill:
 ## the tokens after the round start's refill}. The table holds the numbers; the core decides them.

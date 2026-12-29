@@ -213,6 +213,38 @@ fn the_first_cast_attempt_locks_the_bearer_even_when_it_fails() {
 }
 
 #[test]
+fn the_lock_and_hand_over_lines_name_the_cards_model_numbers() {
+    let mut st = board("aof");
+    st.model_numbers = vec![vec![7, 8, 9, 10], vec![], vec![], vec![]];
+    st.caster_bearer[0] = Some(2);
+    let statics = statics("aof");
+    let c = crate::activation::CastInput {
+        seq: 0, caster: "a".into(), spell: "bolt".into(), targets: vec!["b".into()],
+        base: 4, threshold: 1, ..Default::default()
+    };
+    let seams = Seams { rules_epoch: E, ..Default::default() };
+    let mut tray = crate::dice::Tray::supplied(vec![vec![1]]);
+    let mut shot = crate::dice::ShootResult::default();
+    crate::sim::tray_cast(&statics, &mut st, 0, &c, &[("a".into(), 1)], crate::sim::Cover::Recorded(None), seams, &mut tray, &mut shot);
+    assert!(tray.all_lines().iter().any(|l| l.rule == "cast" && l.text == "Caster Group: model 9 of Cultists is the caster for the rest of the game."));
+    let before = st.cast_events.len();
+    crate::sim::land_wounds_with(&mut st, 0, 3, false, E);
+    let logs: Vec<String> = st.cast_events.iter().skip(before).filter_map(|e| e.get("log").and_then(|v| v.as_str()).map(str::to_string)).collect();
+    assert_eq!(logs, vec!["Caster Group: Cultists - model 9 fell, model 10 takes over with 3 spell tokens."]);
+    assert_eq!(st.model_numbers[0], vec![10]);
+}
+
+#[test]
+fn model_numbers_round_trip_in_the_plain_state() {
+    let st = board("gf");
+    assert!(!plain_of(&st)["units"]["a"].as_object().unwrap().contains_key("model_numbers"));
+    let mut with = board("gf");
+    with.model_numbers = vec![vec![2, 5, 8, 11], vec![], vec![], vec![]];
+    assert_eq!(plain_of(&with)["units"]["a"]["model_numbers"], serde_json::json!([2, 5, 8, 11]));
+    assert_eq!(reload(&with, "gf", E, false).model_numbers[0], vec![2, 5, 8, 11]);
+}
+
+#[test]
 fn the_skirmish_books_keep_the_unit_level_caster_group() {
     for system in ["gff", "aofs"] {
         let mut st = board(system);
@@ -493,6 +525,142 @@ fn hero_board_and_statics(system: &str) -> (State, Vec<UnitStatic>) {
     let mut reg = Registries::new(&format!("{}/../..", env!("CARGO_MANIFEST_DIR")));
     let statics = st.profiles.list.iter().map(|p| UnitStatic::build_for(&mut reg, p, E)).collect();
     (st, statics)
+}
+
+#[test]
+fn a_whole_unit_retirement_announces_the_fallen_models_card_number() {
+    let mut st = board("aof");
+    st.wounds[0] = vec![1, 1];
+    st.positions[0].truncate(2);
+    st.alive[0] = 2;
+    st.casts[0] = 2;
+    st.model_numbers = vec![vec![3, 5], vec![], vec![], vec![]];
+    st.caster_bearer[0] = Some(1);
+    st.caster_committed[0] = true;
+    st.wounds[0].clear();
+    st.positions[0].clear();
+    st.clear_models(0);
+    st.kits_drop(0);
+    st.alive[0] = 0;
+    assert_eq!(group_logs(&st).iter().filter(|l| *l == "Caster Group: Cultists - model 5 fell and the pool of 2 spell tokens retired.").count(), 1,
+        "{:?}", group_logs(&st));
+
+    let mut withdrawn = board("aof");
+    withdrawn.wounds[0] = vec![1, 1];
+    withdrawn.positions[0].truncate(2);
+    withdrawn.alive[0] = 2;
+    withdrawn.casts[0] = 2;
+    withdrawn.model_numbers = vec![vec![3, 5], vec![], vec![], vec![]];
+    withdrawn.caster_bearer[0] = Some(1);
+    withdrawn.caster_committed[0] = true;
+    crate::deployment::withdraw_as_destroyed(&mut withdrawn, 0, 1);
+    assert_eq!(group_logs(&withdrawn).iter().filter(|l| *l == "Caster Group: Cultists - model 5 fell and the pool of 2 spell tokens retired.").count(), 1,
+        "{:?}", group_logs(&withdrawn));
+}
+
+#[test]
+fn a_returned_model_without_a_card_number_is_named_as_such() {
+    let mut st = board("aof");
+    st.wounds[0] = vec![1, 1];
+    st.positions[0].truncate(2);
+    st.alive[0] = 2;
+    st.casts[0] = 2;
+    st.model_numbers = vec![vec![1, 0], vec![], vec![], vec![]];
+    st.caster_bearer[0] = Some(0);
+    st.wounds[0][0] = 0;
+    sync(&mut st, 0, E);
+    assert_eq!(group_logs(&st).iter().filter(|l| l.contains("model 1 fell, a returned model takes over")).count(), 1,
+        "{:?}", group_logs(&st));
+
+    let mut fallen = board("aof");
+    fallen.wounds[0] = vec![1, 1];
+    fallen.positions[0].truncate(2);
+    fallen.alive[0] = 2;
+    fallen.casts[0] = 2;
+    fallen.model_numbers = vec![vec![0, 1], vec![], vec![], vec![]];
+    fallen.caster_bearer[0] = Some(0);
+    fallen.wounds[0][0] = 0;
+    sync(&mut fallen, 0, E);
+    assert_eq!(group_logs(&fallen).iter().filter(|l| l.contains("a returned model fell, model 1 takes over")).count(), 1,
+        "{:?}", group_logs(&fallen));
+}
+
+#[test]
+fn a_crooked_number_list_is_treated_as_absent() {
+    let st = board("gf");
+    let mut plain = plain_of(&st);
+    plain["units"]["a"]["model_numbers"] = serde_json::json!([2, 7]);
+    let mut cache = ProfileCache::new(profiles("gf"));
+    let mut roster = None;
+    let loaded = state_from_json_with_epoch(&plain.to_string(), &mut cache, &mut roster, E).expect("state");
+    assert!(loaded.model_numbers[0].is_empty(), "a list that does not match the wounds is no list");
+    assert_eq!(model_number(&loaded, 0, 0), Some(1), "an absent list keeps slot + 1");
+}
+
+#[test]
+fn the_writer_omits_an_absent_bearer_and_keeps_what_the_core_learned() {
+    let mut st = board("aof");
+    st.caster_bearer = vec![None, None, None, None];
+    st.caster_committed = vec![false; 4];
+    let plain = plain_of(&st);
+    assert!(!plain["units"]["a"].as_object().unwrap().contains_key("caster_bearer"),
+        "None is no key at all, never -1");
+    let mut learned = board("aof");
+    learned.caster_bearer.clear();
+    learned.caster_committed.clear();
+    assert!(commit(&mut learned, 0, E));
+    let plain = plain_of(&learned);
+    assert_eq!(plain["units"]["a"]["caster_bearer"], serde_json::json!(0));
+    assert_eq!(plain["units"]["a"]["caster_committed"], serde_json::json!(true));
+}
+
+#[test]
+fn a_standalone_dangerous_test_says_the_caster_group_line() {
+    use crate::dangerous::{step_dangerous, DangerousArgs, DangerousStep};
+    let mut st = board("aof");
+    st.wounds[0] = vec![1, 1];
+    st.positions[0].truncate(2);
+    st.alive[0] = 2;
+    st.casts[0] = 2;
+    st.model_numbers = vec![vec![3, 5], vec![], vec![], vec![]];
+    st.caster_bearer[0] = Some(0);
+    st.caster_committed[0] = true;
+    let statics = statics("aof");
+    let seams = Seams { rules_epoch: E, ..Default::default() };
+    let args = DangerousArgs { dice: 1, ..Default::default() };
+    let terrain = crate::terrain::Terrain::absent();
+    match step_dangerous(&statics, &st, "a", &terrain, &args, seams, &[vec![1]], "auto") {
+        DangerousStep::Done { lines, .. } => {
+            assert_eq!(lines.iter().filter(|l| l.rule == "Caster Group"
+                && l.text == "Caster Group: Cultists - model 3 fell, model 5 takes over with 2 spell tokens.").count(), 1,
+                "{:?}", lines.iter().map(|l| (&l.rule, &l.text)).collect::<Vec<_>>());
+        }
+        other => panic!("expected Done, got {other:?}"),
+    }
+}
+
+#[test]
+fn a_standalone_morale_test_says_the_caster_group_line() {
+    use crate::round::{step_morale, MoraleArgs, MoraleStep};
+    let mut st = board("aof");
+    st.wounds[0] = vec![1];
+    st.positions[0].truncate(1);
+    st.alive[0] = 1;
+    st.casts[0] = 2;
+    st.model_numbers = vec![vec![5], vec![], vec![], vec![]];
+    st.caster_bearer[0] = Some(0);
+    st.caster_committed[0] = true;
+    let statics = statics("aof");
+    let seams = Seams { rules_epoch: E, ..Default::default() };
+    let args = MoraleArgs { melee: true, land: true, ..Default::default() };
+    match step_morale(&statics, &st, "a", &args, seams, &[vec![2]]) {
+        MoraleStep::Done { lines, .. } => {
+            assert_eq!(lines.iter().filter(|l| l.rule == "Caster Group"
+                && l.text == "Caster Group: Cultists - model 5 fell and the pool of 2 spell tokens retired.").count(), 1,
+                "{:?}", lines.iter().map(|l| (&l.rule, &l.text)).collect::<Vec<_>>());
+        }
+        other => panic!("expected Done, got {other:?}"),
+    }
 }
 
 #[test]

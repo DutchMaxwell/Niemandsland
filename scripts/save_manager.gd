@@ -50,6 +50,8 @@ var table_turn: Array = []
 ## The finished deployment roll-off (DeploymentRollOffFlow.result) travels the same way; {} = none, or the game has begun.
 var roll_off_getter: Callable  # () -> Dictionary
 var roll_off: Dictionary = {}
+var match_over_getter: Callable  # () -> String: the shown result of a finished battle, "" while it runs
+var match_over := ""             # what the loaded file carried
 var network_manager: Node  # Session role: a guest never loads a save into a shared game (see load_game)
 ## P4.0-7 (D5): the unit whose activation a load just rewound ("" = none); game state carries it for the one log line.
 var core_restart := ""
@@ -391,6 +393,8 @@ func _serialize_game_state() -> Dictionary:
 		"current_player": 1,  # No turn-order system yet; players track this themselves
 		"table_turn": table_turn_getter.call() if table_turn_getter.is_valid() else [],   # optional key, as rule_state
 		"roll_off": roll_off_getter.call() if roll_off_getter.is_valid() else {},   # optional too
+		# The result of a finished battle, so a load does not play it on. Optional key, as rule_state.
+		"match_over": str(match_over_getter.call()) if match_over_getter.is_valid() else "",
 		"token_library": lib,
 		# Seat -> list total, for the points advice after CONTINUE. Optional key, as rule_state: without it, unknown.
 		"list_points": army_manager.all_list_points() if army_manager else {},
@@ -579,7 +583,7 @@ func _load_game(path: String, held: Array, prepare_models: Callable) -> Error:
 	# The host owns the shared table: every peer mirrors the host's state (_rpc_sync_game_state is authority-only)
 	# and only a host re-syncs after a load. A guest load used to broadcast a table clear to everyone and then
 	# rebuild only its own screen, wiping the host's table. Offline and host loads are untouched.
-	if network_manager != null and network_manager.is_multiplayer_active() and not network_manager.is_host:
+	if network_manager != null and network_manager.follows_a_host():
 		load_failed.emit("Only the host can load a saved game during a multiplayer session")
 		return ERR_UNAUTHORIZED
 	var result := read_save(path)
@@ -599,8 +603,14 @@ func _load_game(path: String, held: Array, prepare_models: Callable) -> Error:
 	# before replacing the old table or resolving any of the new models.
 	if prepare_models.is_valid():
 		await prepare_models.call(state)
+	if network_manager != null and network_manager.follows_a_host():
+		load_failed.emit("Only the host can load a saved game during a multiplayer session")
+		return ERR_UNAUTHORIZED
 	if before_table_replaced.is_valid():
 		await before_table_replaced.call()
+	if network_manager != null and network_manager.follows_a_host():
+		load_failed.emit("Only the host can load a saved game during a multiplayer session")
+		return ERR_UNAUTHORIZED
 
 	# Clear current state
 	table_replacing.emit()
@@ -1311,6 +1321,7 @@ func _deserialize_game_state(state_data: Dictionary) -> void:
 		army_manager.table_system = gs
 		if terrain_overlay and terrain_overlay.has_method("refresh_blocker_look"):
 			terrain_overlay.refresh_blocker_look()
+	match_over = str(state_data.get("match_over", ""))
 	# S1-15: a load REPLACES the Solo mission state whole (before load_completed fires). Optional key, no
 	# SAVE_VERSION bump (the rule_state reasoning above): a save without it carried no mission, and "no
 	# mission" with the default scoring is how such a save has always played.

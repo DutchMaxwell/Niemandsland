@@ -3150,6 +3150,14 @@ impl NmlCore {
         }
     }
 
+    /// Whether `view` is a Caster Group unit the rules core reads at `rules_epoch` (`nml_core::caster_group::eligible`).
+    #[func]
+    fn caster_group_eligible(&self, view: VarDictionary, rules_epoch: i64) -> bool {
+        let member = crate::plain::rules_member(&view);
+        let epoch = u32::try_from(rules_epoch.max(0)).unwrap_or(0);
+        nml_core::caster_group::eligible(&member.p, epoch)
+    }
+
     /// The per-activation charge exemption from the live unit's own rule entries.
     #[func]
     fn charge_ignores_difficult(&self, rules: VarArray) -> bool {

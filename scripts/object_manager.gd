@@ -553,7 +553,12 @@ func _unhandled_input(event: InputEvent) -> void:
 						# Gate on dead_slot (J3): only a tray-parked model has it, so a blood stain
 						# (collider-less — the ray falls through to a hidden delete wrapper underneath)
 						# never opens the revive menu.
-						if (bool(clicked_object.get_meta("deleted", false)) and clicked_object.has_meta("dead_slot")) \
+						if _guest_terrain(_regiment_root(clicked_object)):
+							var main := get_node_or_null("/root/Main")
+							if main != null:
+								main.call("guest_terrain_edit_refused")
+							get_viewport().set_input_as_handled()
+						elif (bool(clicked_object.get_meta("deleted", false)) and clicked_object.has_meta("dead_slot")) \
 								or bool(clicked_object.get_meta("embarked", false)):
 							# Dead OR embarked tray models skip selection — straight to their
 							# single-action menu (revive / disembark, NML-105).
@@ -653,6 +658,8 @@ func _try_select_unit_at_mouse(screen_pos: Vector2) -> void:
 		# _start_box_selection() clears the selection itself, so the old _deselect_all() is kept.
 		_try_select_at_mouse(screen_pos, false)
 		return
+	if _guest_terrain(obj):
+		return
 	var tray := _regiment_tray_of(obj)
 	if tray != null:
 		_deselect_all()
@@ -716,6 +723,8 @@ func _try_select_at_mouse(screen_pos: Vector2, alt_pressed: bool = false) -> voi
 			# Regiments (AoF:R): clicking a model selects its movement-tray block, so
 			# drag/rotate act on the whole regiment. Loose models resolve to themselves.
 			var target := _regiment_root(collider)
+			if _guest_terrain(target):
+				return
 
 			# NOTE: another player's models CAN be selected (to inspect their stats and
 			# show range/movement rings on them) — they just can't be MOVED. The own-only
@@ -825,11 +834,21 @@ func _activation_owner_refused(obj: Object) -> bool:
 	return owner != my_slot
 
 
+func guest_terrain_editor() -> bool:
+	return _network_manager != null and _network_manager.follows_a_host()
+
+
+func _guest_terrain(obj: Node3D) -> bool:
+	return obj != null and UnitUtils.is_terrain(obj) and guest_terrain_editor()
+
+
 ## Add an object to the current selection. Another player's models may be selected (to
 ## inspect / ring them); the own-only restriction is on MOVEMENT (the drag path), not here.
-func _add_to_selection(obj: Node3D) -> void:
+func _add_to_selection(obj: Node3D) -> bool:
+	if _guest_terrain(obj):
+		return false
 	if obj in _selected_objects:
-		return
+		return true
 
 	_selected_objects.append(obj)
 	# Clear any gold hover overlay on this object first, then apply the green glow,
@@ -838,6 +857,7 @@ func _add_to_selection(obj: Node3D) -> void:
 	_highlight_object(obj)
 	AudioManager.play_sfx(AudioManager.SFXType.MODEL_SELECT)
 	selection_changed.emit(_selected_objects)
+	return true
 
 
 ## Remove an object from the current selection
@@ -960,7 +980,7 @@ func _limit_step(delta: Vector3) -> Vector3:
 
 ## Inches `node` has walked of the move it is on. A unit asked for a move after a melee, or to be placed, starts that move where it
 ## stands: nothing it or its joined Hero walked before counts.
-func spent_move_inches(node: Node3D, unit: GameUnit = null) -> float:
+func spent_move_inches(node: Node3D, unit: GameUnit = null, fetched := {}) -> float:
 	var u := unit if unit != null else _activation_unit_of(node)
 	if u == null or CoreActivation.replacing(u):
 		return 0.0
@@ -969,7 +989,9 @@ func spent_move_inches(node: Node3D, unit: GameUnit = null) -> float:
 	# A block moves as one tray. Its ledger has one walk per drop, keyed by the tray.
 	if main != null and CoreActivation.applies(main) and CoreActivation.session_open(host.unit_id) \
 			and not (node is RegimentTray and AiActRecorder.rules_epoch >= AiActRecorder.EPOCH_AOFR_BLOCK_MOVE):
-		var paths := CoreActivation.pickup_paths(main, host)
+		if not fetched.has(host):
+			fetched[host] = CoreActivation.pickup_paths(main, host)
+		var paths: Dictionary = fetched[host]
 		return priced_walk_inches(paths[node], node) if paths.has(node) else 0.0
 	if move_trails != null and move_trails.ledger != null:
 		return move_trails.ledger.travel_inches(int(u.unit_properties.get("player_id", 0)), u.unit_id, int(node.get_meta("network_id", 0)))
@@ -981,11 +1003,12 @@ func spent_move_inches(node: Node3D, unit: GameUnit = null) -> float:
 func _free_play_budget() -> float:
 	var remaining := INF
 	var limit := 0.0
+	var fetched := {}   # acting unit -> its pick-up paths, read once for all its models
 	for node in _drag_start_positions:
 		var unit := _drag_unit_of(node)
 		if unit == null:
 			continue
-		var spent: float = spent_move_inches(node, unit)
+		var spent: float = spent_move_inches(node, unit, fetched)
 		var band := _cap_band_inches(_human_bands(_cap_model_of(node)))
 		if band - spent < remaining:
 			remaining = band - spent
@@ -1499,8 +1522,7 @@ func _finish_box_selection(alt_pressed: bool) -> void:
 			if alt_pressed and child in _selected_objects:
 				# Alt + box select: toggle off if already selected
 				_remove_from_selection(child)
-			elif child not in _selected_objects:
-				_add_to_selection(child)
+			elif child not in _selected_objects and _add_to_selection(child):
 				added.append(child)
 
 	# Clean up
@@ -1951,7 +1973,7 @@ func _send_held(delta: float) -> void:
 func _restore_drag_start(restore_facing: bool) -> void:
 	var restore_batch: Array = []
 	var turned_back: Array = []
-	for obj in _selected_objects:
+	for obj in _drag_start_positions:
 		if not is_instance_valid(obj) or not _drag_start_positions.has(obj):
 			continue
 		obj.global_position = _drag_start_positions[obj]
@@ -2036,6 +2058,7 @@ func _drag_moved_at_all() -> bool:
 func _reset_drag_state() -> void:
 	_release_positions.clear()
 	_is_dragging = false
+	_held_unsent = false
 	_move_broadcast_timer = 0.0
 	_coherency_update_timer = 0.0
 	_drag_start_positions.clear()
@@ -3952,6 +3975,8 @@ func spawn_miniature(pos: Vector3, broadcast: bool = true, network_id: int = -1)
 ## Spawn terrain piece at the given position
 ## If broadcast is true and multiplayer is active, syncs to other clients
 func spawn_terrain(pos: Vector3, broadcast: bool = true, network_id: int = -1) -> StaticBody3D:
+	if broadcast and guest_terrain_editor():
+		return null
 	_object_counter += 1
 
 	# Generate network ID if not provided
@@ -4129,6 +4154,8 @@ func _get_hazards_library() -> HazardsLibrary:
 ## selectable object, so the existing drag/rotate/undo/multiplayer paths move it. Syncs to
 ## peers when `broadcast` and multiplayer is active.
 func spawn_sandbox_terrain(prop_id: String, kind: int, pos: Vector3, broadcast: bool = true, network_id: int = -1, scatter_seed: int = -1) -> Node3D:
+	if broadcast and guest_terrain_editor():
+		return null
 	# A kind this build does not know (a newer save or peer, a corrupt record) builds nothing: as a ruin it
 	# would silently get a ruin's cover and area sight. The shelf, save load and MP spawn all handle null.
 	if kind != SandboxPropKind.RUIN and kind != SandboxPropKind.FOREST and kind != SandboxPropKind.HAZARD_CLUSTER \
@@ -4996,9 +5023,13 @@ func clear_all_objects(broadcast: bool = true) -> void:
 		_network_manager.broadcast_clear()
 
 	for child in get_children():
+		if child is SandboxPlacementGhost:
+			child.cancel()
+			continue
 		child.queue_free()
 
 	_selected_objects.clear()
+	_clipboard.clear()
 	_object_counter = 0
 	_unit_row_gap_steps.clear()
 	_last_row_arrange_key = ""

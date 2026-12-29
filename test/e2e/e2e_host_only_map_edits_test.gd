@@ -32,6 +32,8 @@ class WireNet extends "res://scripts/network_manager.gd":
 		return slot
 	func announce_version_to_host() -> void:
 		pass
+	func await_first_table() -> void:   # this suite models an established guest; the first-table gate has its own suite
+		_set_table_is_owed(false)
 	func seed_host_identity() -> void:
 		pass
 	func disconnect_game() -> void:

@@ -8,7 +8,7 @@ use crate::rules::{book, has_special_rule};
 use crate::state::{Profile, State};
 use std::rc::Rc;
 
-pub(crate) const CLEARED: usize = usize::MAX;
+pub const CLEARED: usize = usize::MAX;
 
 /// Whether `profile` is a Caster Group unit this rule reads: `gf`, `aof` or `aofr`, from the pending epoch on.
 pub fn eligible(profile: &Profile, rules_epoch: u32) -> bool {
@@ -24,6 +24,22 @@ pub fn unit_eligible(state: &State, unit: usize, rules_epoch: u32) -> bool {
 
 fn alive_slot(state: &State, unit: usize, slot: usize) -> bool {
     state.wounds.get(unit).and_then(|w| w.get(slot)).is_some_and(|&w| w > 0)
+}
+
+/// The card's model number for `slot` (`model_numbers` is slot-aligned before a removal); `None` for a returned model
+/// without a known card number, and `Some(slot + 1)` when the unit supplied no number list.
+pub fn model_number(state: &State, unit: usize, slot: usize) -> Option<i64> {
+    match state.model_numbers.get(unit) {
+        Some(n) if !n.is_empty() => n.get(slot).copied().filter(|&n| n > 0),
+        _ => Some((slot + 1) as i64),
+    }
+}
+
+pub fn model_label(state: &State, unit: usize, slot: usize) -> String {
+    match model_number(state, unit, slot) {
+        Some(n) => format!("model {n}"),
+        None => "a returned model".into(),
+    }
 }
 
 fn living_slot(state: &State, unit: usize) -> Option<usize> {
@@ -68,14 +84,14 @@ fn sync_after(state: &mut State, unit: usize, rules_epoch: u32, fallen: Option<u
         state.caster_bearer[unit] = new;
         if let (Some(old), Some(new_slot)) = (old, new) {
             if fallen.is_some() || new_slot != old {
-                let new_num = match fallen {
-                    Some(removed) if new_slot >= removed => new_slot + 2,
-                    _ => new_slot + 1,
+                let new_slot = match fallen {
+                    Some(removed) if new_slot >= removed => new_slot + 1,
+                    _ => new_slot,
                 };
                 let name = state.profile(unit).name.clone();
                 let line = format!(
-                    "Caster Group: {name} - model {} fell, model {new_num} takes over with {tokens} spell token{}.",
-                    old + 1, if tokens == 1 { "" } else { "s" }
+                    "Caster Group: {name} - {} fell, {} takes over with {tokens} spell token{}.",
+                    model_label(state, unit, old), model_label(state, unit, new_slot), if tokens == 1 { "" } else { "s" }
                 );
                 say_group(state, unit, line);
             }
@@ -90,8 +106,8 @@ fn sync_after(state: &mut State, unit: usize, rules_epoch: u32, fallen: Option<u
         let name = state.profile(unit).name.clone();
         let line = match old {
             Some(old) => format!(
-                "Caster Group: {name} - model {} fell and the pool of {tokens} spell token{} retired.",
-                old + 1, if tokens == 1 { "" } else { "s" }
+                "Caster Group: {name} - {} fell and the pool of {tokens} spell token{} retired.",
+                model_label(state, unit, old), if tokens == 1 { "" } else { "s" }
             ),
             None => format!(
                 "Caster Group: {name} - the last caster fell and the pool of {tokens} spell token{} retired.",

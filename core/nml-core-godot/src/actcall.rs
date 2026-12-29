@@ -726,7 +726,7 @@ pub fn run(statics: &[UnitStatic], state: &State, unit: &str, terrain: &Terrain,
             out.set("landings", &landings_of(state, &landings));
         }
         ActStep::Open => out.set("step", "open"),
-        ActStep::NeedChoice { id, options, owner, wounds, deadly, lines, landings, parry } => {
+        ActStep::NeedChoice { id, options, owner, wounds, deadly, lines, landings, parry, payers } => {
             out.set("step", "need_choice");
             out.set("id", id.as_str());
             out.set("wounds", wounds);
@@ -739,6 +739,16 @@ pub fn run(statics: &[UnitStatic], state: &State, unit: &str, terrain: &Terrain,
             out.set("owner", owner.as_str());
             out.set("lines", &lines_of(&lines));
             out.set("landings", &landings_of(state, &landings));
+            if !payers.is_empty() {
+                let mut ps = VarArray::new();
+                for (k, n) in &payers {
+                    let mut row = VarArray::new();
+                    row.push(&k.as_str().to_variant());
+                    row.push(&n.to_variant());
+                    ps.push(&row.to_variant());
+                }
+                out.set("payers", &ps);
+            }
             if let Some(q) = parry {
                 let mut gs = VarArray::new();
                 for g in &q.groups {
