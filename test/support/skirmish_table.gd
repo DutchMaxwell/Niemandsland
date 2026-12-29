@@ -35,6 +35,8 @@ class WireNet extends "res://scripts/network_manager.gd":
 		wire.append({"t": type, "p": payload, "to": target_peer, "n": number_for(type, payload)})
 		if host_grants and type == "activation_ask" and payload.has("unit"):   # the host's table is not here to answer
 			command_received.emit("activation_answer", {"nr": payload["nr"], "no": ""}, 1)
+		if host_grants and type == "coordinate_activation":
+			command_received.emit("coordinate_answer", payload.merged({"yes": true}), 1)
 		return sends
 	var sends := true
 	var host_grants := true   # these suites play what one table does; whether the host grants a start has a suite of its own
