@@ -50,5 +50,26 @@ static func vip_apply(main: Node, start: Dictionary) -> void:
 	main._solo_vip_apply(start)
 
 
+static func vip_setup(main: Node, batch: bool) -> Dictionary:
+	var prev_batch: bool = main._solo_batch
+	main._solo_batch = batch
+	main._solo_vip_pick = {}
+	main._solo_vip_setup()
+	var pick: Dictionary = main._solo_vip_pick.duplicate(true)
+	if not pick.is_empty() and main.map_layout_editor != null:
+		main.map_layout_editor.hide()
+	main._solo_batch = prev_batch
+	return pick
+
+
+static func vip_pick_finished(main: Node) -> void:
+	main._solo_vip_pick_finished()
+
+
+static func deploy_begin_side(main: Node, edge: String) -> void:
+	main._solo_deploy_fsm = {"w": 1.8288, "d": 1.2192, "objectives": [], "seed": 1, "human_placed": {}, "phase": "side"}
+	await main._solo_deploy_begin_side(edge)
+
+
 static func set_mission_id(main: Node, mission_id: String) -> void:
 	main._solo_mission_id = mission_id

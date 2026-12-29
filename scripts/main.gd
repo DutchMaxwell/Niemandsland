@@ -3270,7 +3270,7 @@ func _solo_vip_setup() -> void:
 	if not bool(spec.get("mobile", false)) or terrain_overlay == null or table == null:
 		return
 	var defender := int(SoloController.mission_roles.get("defender", 0))
-	if solo_controller != null and defender == solo_controller.human_slot and not _solo_batch \
+	if solo_controller != null and side_for_slot(defender) == side_for_slot(solo_controller.human_slot) and not _solo_batch \
 			and not _solo_both_ai and map_layout_editor != null:
 		# Maintainer choice B: the Map Tool shades all four 6" edge bands, ONE click picks the spot.
 		_solo_vip_pick = {"spot": null}
@@ -3278,7 +3278,7 @@ func _solo_vip_setup() -> void:
 		map_layout_editor.begin_vip_pick()
 		_show_toast(MissionCatalog.vip_text("pick"))
 		return
-	var start := MissionCatalog.vip_start(defender, table.table_size.y * 12.0)
+	var start := MissionCatalog.vip_start(side_for_slot(defender), table.table_size.y * 12.0)
 	var board := _deploy_board_in()
 	var spot: Dictionary = solo_controller._core_node_ready().objectives_band_spot(JSON.stringify({
 		"seed": int(_solo_deploy_fsm.get("seed", 0)), "band_in": int(map_layout_editor.VIP_BAND_IN),
@@ -3344,7 +3344,7 @@ func _solo_vip_spot_chosen(spot: Vector2) -> void:
 func _solo_vip_pick_finished() -> void:
 	var picked: Variant = _solo_vip_pick.get("spot")
 	_solo_vip_pick = {}
-	var start := MissionCatalog.vip_start(int(SoloController.mission_roles.get("defender", 0)), table.table_size.y * 12.0)
+	var start := MissionCatalog.vip_start(side_for_slot(int(SoloController.mission_roles.get("defender", 0))), table.table_size.y * 12.0)
 	_solo_vip_apply(start, picked)
 
 
@@ -5228,15 +5228,15 @@ func _solo_deploy_begin_side(ai_edge: Variant) -> void:
 		_solo_rotate_mission_markers_for_axis("x")
 	# The core sets the side up (P-4): the AI's strip at its edge, and on Sabotage/Demolition who owns the first /
 	# second edge marker (the side chosen at the roll-off, not slot order), written into the markers by the adapter.
-	var setup: Dictionary = SoloController.deploy_side_setup(_solo_mission_id, ai_neg_z, solo_controller.ai_slot,
-		solo_controller.human_slot, float(_solo_deploy_fsm.get("w", 0.0)), float(_solo_deploy_fsm.get("d", 0.0)),
+	var setup: Dictionary = SoloController.deploy_side_setup(_solo_mission_id, ai_neg_z, side_for_slot(solo_controller.ai_slot),
+		side_for_slot(solo_controller.human_slot), float(_solo_deploy_fsm.get("w", 0.0)), float(_solo_deploy_fsm.get("d", 0.0)),
 		edge, _solo_rules_system(), AiActRecorder.rules_epoch)
 	if setup.is_empty():
 		return   # fail closed (pushed): without the core's strip the AI queues nothing
 	var owners: PackedInt64Array = setup["marker_owners"]
 	if owners.size() == 2 and SoloController.mission_markers.size() >= 2 and battle_log != null:
-		_log_rule_event(BattleLog.Category.GENERAL, "%s: P%d owns the first-edge marker; P%d owns the second-edge marker" % [
-			MissionCatalog.display_name(_solo_mission_id), owners[0], owners[1]], true)
+		_log_rule_event(BattleLog.Category.GENERAL, "%s: %s owns the first-edge marker; %s owns the second-edge marker" % [
+			MissionCatalog.display_name(_solo_mission_id), ("NACHTMAHR" if owners[0] == 2 else "your side") if is_coop_table() else ("P%d" % owners[0]), ("NACHTMAHR" if owners[1] == 2 else "your side") if is_coop_table() else ("P%d" % owners[1])], true)
 	_solo_rapid_round_one_done = false   # a fresh game owes its round-1 Rapid Ambush beat again
 	_solo_deploy_fsm["ai_neg_z"] = ai_neg_z   # D14.2: the phases' "own" zone follows the side actually chosen
 	_solo_deploy_fsm["ai_edge"] = edge

@@ -137,7 +137,10 @@ static func mission_state_from_dict(data: Dictionary) -> String:
 	if raw_markers is Array:
 		for mk in raw_markers:
 			if mk is Dictionary:
-				markers.append(_ints_from_json(mk))
+				var m: Dictionary = _ints_from_json(mk)
+				if int(m.get("owned_by", 0)) == 3:
+					m["owned_by"] = 2   # old co-op save stored computer seat 3 instead of side 2
+				markers.append(m)
 	mission_reset(scoring if scoring is String else "end",
 		(flavour as Dictionary).duplicate(true) if flavour is Dictionary else {}, markers)
 	var vp: Variant = _ints_from_json(data.get("vp"))

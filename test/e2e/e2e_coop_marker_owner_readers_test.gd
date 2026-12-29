@@ -212,3 +212,84 @@ func test_coop_survivor_fallback_sums_living_models_by_side_in_both_seat_orders(
 		assert_str(words).override_failure_message(
 			"AI seat %d: NACHTMAHR must win 5 to 4 surviving models\n%s" % [ai_seat, words]).contains("NACHTMAHR claims the field.")
 
+
+## Sabotage in co-op (both seat orders: AI on seat 3 and AI on seat 1 with people on seats 2 and 3):
+## deploy_side_setup writes sides (1/2) into mission_markers[].owned_by so both the summary text and
+## NmlCore's winner agree; old co-op saves with owned_by == 3 normalize to side 2 on load.
+func test_coop_sabotage_owned_by_and_summary_agree_with_core_in_both_seat_orders(timeout := 120000) -> void:
+	for ai_seat: int in [3, 1]:
+		var partner_seat := 2 if ai_seat == 3 else 3
+		var human_seat := _setup_coop(ai_seat)
+		_main.opr_army_manager.game_units.clear()
+		_unit(human_seat, "SabHost_%d" % ai_seat, Vector3(-0.4, 0, 0.0))
+		_unit(partner_seat, "SabPartner_%d" % ai_seat, Vector3(-0.4, 0, 0.3))
+		_unit(ai_seat, "SabAi_%d" % ai_seat, Vector3(0.4, 0, 0.0))
+		Facade.set_mission_id(_main, "sabotage")
+		var spec: Dictionary = MissionCatalog.get_mission("sabotage")["markers"]
+		SoloController.mission_reset("sabotage", {}, SoloController.marker_metadata(spec))
+		_set_markers([Vector3(0.0, 0, -0.45), Vector3(0.0, 0, 0.45)], [0, 0])
+		await Facade.deploy_begin_side(_main, "pos_z")
+		assert_int(int(SoloController.mission_markers[0].get("owned_by", 0))).override_failure_message(
+			"AI seat %d: first-edge (-z) sabotage marker must be owned_by side 1" % ai_seat).is_equal(1)
+		assert_int(int(SoloController.mission_markers[1].get("owned_by", 0))).override_failure_message(
+			"AI seat %d: second-edge (+z) sabotage marker must be owned_by side 2" % ai_seat).is_equal(2)
+		# People's marker (index 0, side 1) is destroyed; computer's marker (index 1, side 2) stays intact.
+		SoloController.mission_markers[0]["destroyed"] = true
+		SoloController.mission_markers[1]["destroyed"] = false
+		var core_winner: String = SoloController.winner_side(_main.solo_controller, [0, 0], 1, 1)
+		assert_str(core_winner).override_failure_message(
+			"AI seat %d: core sabotage_winner must name side 2 (p2), got %s" % [ai_seat, core_winner]).is_equal("p2")
+		var words := Facade.show_game_summary(_main)
+		Facade.close_result_panel(_main)
+		assert_str(words).override_failure_message(
+			"AI seat %d: summary must show You: destroyed\n%s" % [ai_seat, words]).contains("  You: destroyed\n")
+		assert_str(words).override_failure_message(
+			"AI seat %d: summary must show NACHTMAHR: intact (not unknown/destroyed)\n%s" % [ai_seat, words]).contains("  NACHTMAHR: intact")
+		assert_str(words).override_failure_message(
+			"AI seat %d: summary verdict must agree with core (NACHTMAHR wins)\n%s" % [ai_seat, words]).contains("NACHTMAHR claims the field.")
+	# Old co-op save with raw seat 3 in owned_by normalizes 3 -> side 2 on load.
+	SoloController.mission_state_from_dict({
+		"id": "sabotage", "scoring": "sabotage",
+		"markers": [{"owned_by": 1, "destructible": true, "destroyed": true},
+			{"owned_by": 3, "destructible": true, "destroyed": false}],
+	})
+	assert_int(int(SoloController.mission_markers[1].get("owned_by", 0))).override_failure_message(
+		"old co-op save owned_by=3 must normalize to side 2").is_equal(2)
+
+
+## VIP setup in co-op: the second human player (partner defending on seat 2 or seat 3) is asked for
+## the VIP's placement, and vip_start uses the defender's side (side 1 -> edge -1, side 2 -> edge +1).
+func test_coop_vip_setup_asks_second_player_and_uses_side_edge_in_both_seat_orders(timeout := 120000) -> void:
+	for ai_seat: int in [3, 1]:
+		var partner_seat := 2 if ai_seat == 3 else 3
+		_setup_coop(ai_seat)
+		Facade.set_mission_id(_main, "vip_escort")
+		SoloController.mission_roles = {"attacker": ai_seat, "defender": partner_seat}
+		var pick := Facade.vip_setup(_main, false)
+		assert_bool(pick.has("spot")).override_failure_message(
+			"AI seat %d: partner seat %d defending must be asked for VIP placement" % [ai_seat, partner_seat]).is_true()
+		if pick.has("spot"):
+			Facade.vip_pick_finished(_main)
+			assert_int(int(SoloController.mission_markers[0].get("deploy_edge", 0))).override_failure_message(
+				"AI seat %d: people's side 1 VIP default edge must be -1" % ai_seat).is_equal(-1)
+			assert_int(_main.terrain_overlay.get_objective_owner(0)).is_equal(1)
+	# AI defending on seat 1 (side 2) must use the same side-2 VIP band orientation as AI defending on seat 3.
+	_setup_coop(3)
+	Facade.set_mission_id(_main, "vip_escort")
+	SoloController.mission_roles = {"attacker": 1, "defender": 3}
+	Facade.vip_setup(_main, true)
+	var seat3_edge := int(SoloController.mission_markers[0].get("deploy_edge", 0))
+	var seat3_pos: Vector3 = _main.terrain_overlay.get_objectives()[0]
+	assert_int(_main.terrain_overlay.get_objective_owner(0)).is_equal(2)
+	_setup_coop(1)
+	Facade.set_mission_id(_main, "vip_escort")
+	SoloController.mission_roles = {"attacker": 2, "defender": 1}
+	Facade.vip_setup(_main, true)
+	var seat1_pos: Vector3 = _main.terrain_overlay.get_objectives()[0]
+	assert_int(int(SoloController.mission_markers[0].get("deploy_edge", 0))).override_failure_message(
+		"AI defending on seat 1 (side 2) must match AI seat 3 VIP deploy_edge (%d)" % seat3_edge).is_equal(seat3_edge)
+	assert_bool(seat1_pos.is_equal_approx(seat3_pos)).override_failure_message(
+		"AI defending on seat 1 (side 2) must match AI seat 3 VIP spot %s, got %s" % [seat3_pos, seat1_pos]).is_true()
+	assert_int(_main.terrain_overlay.get_objective_owner(0)).is_equal(2)
+
+
