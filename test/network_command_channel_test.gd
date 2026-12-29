@@ -330,6 +330,8 @@ func test_the_answer_to_a_withdrawal_passes_the_hosts_army() -> void:
 func test_the_same_end_twice_counts_once_at_the_host() -> void:
 	var nm: Node = _guest_with_unit([false])[0]
 	nm.is_host = true
+	nm.peer_to_slot[GUEST] = 2
+	nm.army_manager.get_game_unit_by_id("u1").unit_properties["player_id"] = 2
 	var heard: Array = []
 	nm.remote_activation_updated.connect(func(gu: GameUnit) -> void: heard.append(gu.is_activated))
 	for activated: bool in [true, true, false, true]:
