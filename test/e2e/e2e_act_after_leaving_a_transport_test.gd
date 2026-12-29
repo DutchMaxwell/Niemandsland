@@ -148,3 +148,29 @@ func test_a_file_saved_after_the_exit(early: bool, test_parameters := [[false], 
 	assert_bool(CoreActivation.shoot_verdict(_t.main, _seer, _foe)["ok"]).override_failure_message(_said()).is_true()
 	await _t.shoot(_seer, _foe)
 	assert_int(_t.count("Seer fires Carbine at Foe")).override_failure_message(_said()).is_equal(1)
+
+
+func test_a_computer_unit_that_leaves_its_truck_shoots_as_moved() -> void:
+	_t = await SkirmishTable.boot(self, "S")
+	var main = _t.main
+	var tray := Node3D.new()
+	main.add_child(tray)
+	main.opr_army_manager.army_trays[2] = tray
+	var gun := {"name": "Mortar", "range_in": 36, "attacks": 2, "count": 1, "rules": ["Indirect"]}
+	var unit := _t.unit("gf", 2, "Gunners", 1, 3, -12.0, 0.0, gun, ["Mobile Artillery"])
+	unit.unit_properties["faction_folder"] = "human_defense_force"
+	var truck := _t.unit("gf", 2, "Truck", 1, 6, -12.0, 0.0, {}, ["Transport(11)"])
+	var foe := _t.unit("gf", 1, "Foe", 1, 12, 12.0, 0.0)
+	assert_bool(main.opr_army_manager.set_unit_embarked(unit, truck, true)).is_true()
+	var report: Dictionary = main.solo_controller._act_disembark(unit)
+	assert_bool(report.disembarked).is_true()
+	assert_bool(report.target == foe).is_true()
+	# The table captures the board after the exit. The gunners shoot from that spot.
+	main.seed_tray_rng(7)
+	var h := CoreActivation.capture(main, true)
+	var took := await CoreActivation.run_ai(main, unit, report, foe, h)
+	main.solo_controller._core_node_ready().release(h)
+	assert_bool(took).override_failure_message(_said()).is_true()
+	assert_bool(_said().contains("Mobile Artillery +1")).override_failure_message(_said()).is_false()
+	assert_bool(_t.lines.any(func(line: String) -> bool:
+		return line.begins_with("AI (Gunners):") and line.contains("(4+)"))).override_failure_message(_said()).is_true()
