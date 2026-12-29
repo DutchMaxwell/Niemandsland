@@ -160,6 +160,7 @@ pub(crate) fn input_of(v: &Variant) -> Option<Input> {
         "casts" => Input::Casts,
         "cancel" => Input::Cancel,
         "exited" => Input::Exited,
+        "missed_charge" => Input::MissedCharge,
         "teleport_space" => {
             let p = field("from")?.try_to::<Vector2>().ok()?;
             let table = teleport_space(field("radius")?.try_to().ok()?, field("walls")?.try_to().ok()?, field("discs")?.try_to().ok()?)?;
