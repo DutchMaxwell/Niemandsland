@@ -234,3 +234,178 @@ fn token_drain_tray_cast_enforces_interference_reservation_planned_and_open() {
     assert_eq!((st_both_fail.casts[2], st_both_fail.casts[3]), (2, 0),
         "interference drew 2 from Other Caster (bh), leaving target (b) untouched on failed cast");
 }
+
+/// Co-op C6: `State::owner` isolates token ownership across partners sharing side 1, while
+/// staying empty (falling back to `player`) on non-co-op boards and pre-epoch replays.
+#[test]
+fn coop_owner_isolates_token_lenders_and_old_replays_default_empty() {
+    let (mut st, mut statics) = token_drain_line();
+    // Side 2 = AI ("a" owner 3), Side 1 = P1 ("b" owner 1) + P2 ("bh" owner 2), separate units.
+    st.attached = Rc::new(vec![Vec::new(); 4]);
+    st.attached_to = Rc::new(vec![None; 4]);
+    st.player = vec![2, 2, 1, 1];
+    st.owner = vec![3, 3, 1, 2];
+    st.casts = vec![2, 0, 0, 2];
+    statics[2].is_caster = true;
+    statics[3].is_caster = true;
+    statics[3].spell_accumulator = true;
+    statics[3].lends_per_round = 2;
+    st.lends = vec![0, 0, 0, 2];
+    st.shaken = vec![false, false, false, true];
+
+    // P1 ("b", owner 1, 0 tokens) cannot pay a threshold-1 spell from P2's Spell Accumulator ("bh", owner 2).
+    assert!(
+        crate::sim::cast_payers(&statics, &st, 2, 1, seams()).is_none(),
+        "P1 mandatory spell price must not draw from partner P2's Spell Accumulator"
+    );
+    // Shaken batteries are filtered by owner seat: P1 has none, P2 has "bh".
+    assert!(crate::sim::shaken_spell_lenders(&statics, &st, 1).is_empty());
+    assert_eq!(crate::sim::shaken_spell_lenders(&statics, &st, 2), vec![3]);
+
+    // Open AI interference with pools [(1, []), (2, [("bh", 2)])]:
+    // slot 1 has no caster tokens of its own (no false "no caster of P1" line), only slot 2 is asked.
+    st.shaken[3] = false;
+    statics[0].spells.push(util_spell("Bolt"));
+    let open = CastInput {
+        seq: 0,
+        caster: "a".into(),
+        spell: "Bolt".into(),
+        targets: vec!["b".into()],
+        base: 4,
+        threshold: 1,
+        open: true,
+        pools: vec![(1, vec![]), (2, vec![("bh".into(), 2)])],
+        ..Default::default()
+    };
+    let probe_p2 = Input::Choice { id: "interference:0:a:2".into(), option: String::new() };
+    let t_probe = vec![Begin, Input::Casts, Input::Cast(open.clone()), probe_p2];
+    let got_probe = step_activation(&statics, &st, "a", &Terrain::default(), seams(), &t_probe, true);
+    assert!(
+        matches!(got_probe, ActStep::NeedChoice { ref id, ref options, .. } if id == "interference:0:a:2" && options == &["0", "1", "2"]),
+        "only P2 slot 2 is prompted for interference: {got_probe:?}"
+    );
+    let t_decline = vec![
+        Begin, Input::Casts, Input::Cast(open),
+        Input::Choice { id: "interference:0:a:2".into(), option: "0".into() },
+        Faces(vec![5]),
+    ];
+    let ActStep::Done { state: after, lines, .. } =
+        step_activation(&statics, &st, "a", &Terrain::default(), seams(), &t_decline, true)
+    else {
+        panic!("expected Done on declined co-op interference");
+    };
+    assert_eq!(after.casts[3], 2, "declining leaves P2's tokens untouched");
+    assert!(
+        !lines.iter().any(|l| l.text.contains("no caster of P1")),
+        "P1 owns no casters, so slot 1 must not log 'no caster of P1': {:?}",
+        lines.iter().map(|l| &l.text).collect::<Vec<_>>()
+    );
+
+    // Pre-epoch replay proof: PlainState without any "owner" field deserializes with owner.is_empty()
+    // and reads owner_of(u) == player[u] identically below EPOCH_199_MARK_GRANTS.
+    let raw = serde_json::json!({
+        "round": 1, "rounds_total": 4,
+        "units": {
+            "a": {"player": 1, "alive": 1, "casts": 2, "positions": [[0.0, 0.0, 0.0]], "wounds": [1], "radii": [0.016]},
+            "b": {"player": 2, "alive": 1, "casts": 1, "positions": [[0.3, 0.0, 0.0]], "wounds": [1], "radii": [0.016]}
+        },
+        "objectives": []
+    });
+    let plain: crate::io::PlainState = serde_json::from_value(raw).unwrap();
+    let mut profs = crate::state::Profiles::default();
+    for (i, k) in ["a", "b"].iter().enumerate() {
+        let p: crate::state::Profile = serde_json::from_value(serde_json::json!({
+            "unit_id": k, "name": k, "quality": 4, "defense": 4, "tough": 1,
+            "wounds_max": [1], "model_count": 1, "weapons": []
+        })).unwrap();
+        profs.index.insert((*k).into(), i);
+        profs.list.push(p);
+    }
+    let old_epoch = crate::acts::EPOCH_199_MARK_GRANTS - 1;
+    let profs = Rc::new(profs);
+    let mut cache = None;
+    let roster = crate::io::roster_of(&plain, &profs, &mut cache).unwrap();
+    let replayed = crate::io::state_of(plain, &profs, roster, old_epoch);
+    assert!(replayed.owner.is_empty(), "old replay without owner key must keep State::owner empty");
+    assert_eq!((replayed.owner_of(0), replayed.owner_of(1)), (1, 2));
+}
+
+/// Co-op C6 cure (d): a unit of player 2 written by `io::plain_of` and read again by `io::state_of`
+/// keeps owner 2, and a summon minted for player 2 via `mint_template_slot` keeps owner 2.
+#[test]
+fn coop_owner_survives_plain_of_roundtrip_and_mint_template_slot() {
+    let (mut st, statics) = token_drain_line();
+    st.attached = Rc::new(vec![Vec::new(); 4]);
+    st.attached_to = Rc::new(vec![None; 4]);
+    st.player = vec![2, 2, 1, 1];
+    st.owner = vec![3, 3, 1, 2];
+
+    // 1) io::plain_of -> io::state_of roundtrip keeps P2's owner seat (2) and AI's owner seat (3).
+    let raw = crate::io::plain_of(&st);
+    let plain: crate::io::PlainState = serde_json::from_value(raw).unwrap();
+    let reread = crate::io::state_of(plain, &st.profiles, st.roster.clone(), crate::acts::CURRENT_RULES_EPOCH);
+    assert_eq!(reread.owner_of(3), 2, "P2 unit written by io::plain_of and reread must still belong to P2");
+    assert_eq!(reread.owner_of(0), 3, "AI seat 3 unit written by io::plain_of and reread must still belong to seat 3");
+    assert_eq!(reread.owner_of(2), 1, "P1 unit keeps owner 1");
+
+    // 2) mint_template_slot for P2 carrier (index 3) appends owner 2 onto st.owner.
+    let spawned = crate::rollout::mint_template_slot(&statics, &mut st, 3, 0, "Spawn");
+    assert_eq!(st.owner.len(), st.units(), "mint_template_slot must keep st.owner aligned with st.units()");
+    assert_eq!(st.owner_of(spawned), 2, "summon of player 2 must belong to player 2, not side 1");
+}
+
+/// Co-op C6 cure 2: `NeedChoice.payers` carries the exact post-reservation payers in debit order
+/// (including across two casts in one activation), matching the tokens debited when answered.
+#[test]
+fn need_choice_payers_match_actual_debits_across_two_casts_with_reservation() {
+    let (mut st, mut statics) = token_drain_line();
+    st.attached = Rc::new(vec![Vec::new(); 4]);
+    st.attached_to = Rc::new(vec![None; 4]);
+    st.player = vec![2, 2, 1, 1];
+    st.owner = vec![3, 3, 1, 1];
+    // Cast 0: ordinary spell ("Bolt") targeting "b"; Cast 1: token-drain ("Burn the Heretic") targeting "b".
+    // P1 has A ("b") = 3 tokens, B ("bh") = 1 token. Raw pool frozen before cast 0 is [("b", 3), ("bh", 1)].
+    st.casts = vec![2, 0, 3, 1];
+    statics[0].spells.push(util_spell("Bolt"));
+    statics[0].spells.push(util_spell("Burn the Heretic"));
+    let raw_pool = vec![("b".into(), 3), ("bh".into(), 1)];
+    let c0 = CastInput {
+        seq: 0, caster: "a".into(), spell: "Bolt".into(), targets: vec!["b".into()],
+        base: 4, threshold: 1, open: true, pools: vec![(1, raw_pool.clone())], ..Default::default()
+    };
+    let c1 = CastInput {
+        seq: 1, caster: "a".into(), spell: "Burn the Heretic".into(), targets: vec!["b".into()],
+        base: 4, threshold: 1, open: true, pools: vec![(1, raw_pool)], ..Default::default()
+    };
+    let p0 = Input::Choice { id: "interference:0:a:1".into(), option: String::new() };
+    let p1 = Input::Choice { id: "interference:1:a:1".into(), option: String::new() };
+    // Ask cast 0: A has 3 free, B has 1 free.
+    let step0 = step_activation(&statics, &st, "a", &Terrain::default(), seams(), &[Begin, Input::Casts, Input::Cast(c0.clone()), Input::Cast(c1.clone()), p0, p1.clone()], true);
+    let ActStep::NeedChoice { id: id0, payers: payers0, .. } = step0 else { panic!("expected cast 0 NeedChoice, got {step0:?}") };
+    assert_eq!(id0, "interference:0:a:1");
+    assert_eq!(payers0, vec![("b".into(), 3), ("bh".into(), 1)]);
+
+    // Answer cast 0 with "1" (A drops 3 -> 2), roll face 1 (Bolt fails), now ask cast 1 (Burn the Heretic reserves 2 on "b"):
+    // Only "bh" (1 free token) remains eligible! `NeedChoice.payers` must name [("bh", 1)] alone.
+    let t1 = vec![
+        Begin, Input::Casts, Input::Cast(c0.clone()), Input::Cast(c1.clone()),
+        Input::Choice { id: "interference:0:a:1".into(), option: "1".into() },
+        Faces(vec![1]),
+        p1,
+    ];
+    let step1 = step_activation(&statics, &st, "a", &Terrain::default(), seams(), &t1, true);
+    let ActStep::NeedChoice { id: id1, payers: payers1, .. } = step1 else { panic!("expected cast 1 NeedChoice, got {step1:?}") };
+    assert_eq!(id1, "interference:1:a:1");
+    assert_eq!(payers1, vec![("bh".into(), 1)], "Burn the Heretic reserves A's remaining 2, so NeedChoice.payers names only B");
+
+    // Answer cast 1 with "1" and fail cast 1 die: actual debits match payers0[0] ("b": 3->2) + payers1[0] ("bh": 1->0).
+    let t_done = vec![
+        Begin, Input::Casts, Input::Cast(c0), Input::Cast(c1),
+        Input::Choice { id: "interference:0:a:1".into(), option: "1".into() },
+        Faces(vec![1]),
+        Input::Choice { id: "interference:1:a:1".into(), option: "1".into() },
+        Faces(vec![1]),
+    ];
+    let ActStep::Done { state: end, .. } = step_activation(&statics, &st, "a", &Terrain::default(), seams(), &t_done, true) else { panic!("expected Done") };
+    assert_eq!((end.casts[2], end.casts[3]), (2, 0), "actual debits match NeedChoice.payers across both casts");
+}

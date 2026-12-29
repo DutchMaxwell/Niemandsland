@@ -173,6 +173,7 @@ fn neg_one() -> i64 {
 pub(crate) struct PlainUnit {
     #[serde(default)]
     player: i64,
+    #[serde(default)] owner: Option<i64>,
     #[serde(default)]
     alive: i64,
     #[serde(default)]
@@ -1225,6 +1226,7 @@ pub(crate) fn state_of(
         vp_memo: plain.vp_memo.map(Rc::new),
         cast_events: plain.cast_events.into_iter().map(Rc::new).collect(),
         player: Vec::with_capacity(n),
+        owner: Vec::with_capacity(n),
         alive: Vec::with_capacity(n),
         activated: Vec::with_capacity(n),
         shaken: Vec::with_capacity(n),
@@ -1342,6 +1344,7 @@ pub(crate) fn state_of(
         let is_attached = !u.attached_to.is_empty();
         host_keys.push(u.attached_to);
         st.player.push(u.player);
+        st.owner.push(u.owner.unwrap_or(u.player));
         st.alive.push(u.alive);
         st.activated.push(u.activated);
         st.shaken.push(u.shaken);
@@ -1429,6 +1432,7 @@ pub(crate) fn state_of(
             fold_ledger(&mut st, ui, &ledger, rules_epoch, u.alive, is_attached, u.ambush_arrived_round);
         }
     }
+    if st.owner == st.player { st.owner.clear(); }
     if st.regiment.iter().all(Option::is_none) {
         st.regiment.clear(); // no regiment pose: the state every record before them builds
     }
@@ -1727,6 +1731,7 @@ pub fn plain_of(st: &State) -> serde_json::Value {
     for i in 0..n {
         let mut u = Map::new();
         u.insert("player".into(), st.player[i].into());
+        if st.owner_of(i) != st.player[i] { u.insert("owner".into(), st.owner_of(i).into()); }
         u.insert("alive".into(), st.alive[i].into());
         u.insert("activated".into(), st.activated[i].into());
         u.insert("shaken".into(), st.shaken[i].into());
