@@ -1120,6 +1120,9 @@ fn after_exit(declared: i64, kind: i64, recorded: bool, rules_epoch: u32) -> (i6
 /// The landing ring previews an intent with a teleport, so the declared action stands until the exit is applied.
 pub fn teleport_reach_in(rule: &str, declared: i64, exited: bool, rules_epoch: u32) -> f64 {
     let (kind, _) = after_exit(declared, declared, exited, rules_epoch);
+    if rule == "Teleport" && kind == HOLD {
+        return 0.0;
+    }
     crate::unit::teleport_cap_in(rule, kind == RUSH)
 }
 
@@ -6823,6 +6826,8 @@ mod tests {
 
     #[test]
     fn teleport_reach_after_exit_uses_the_action_the_unit_took() {
+        assert_eq!(teleport_reach_in("Teleport", HOLD, false, 199), 0.0);
+        assert_eq!(teleport_reach_in("Teleport", HOLD, true, 199), 3.0);
         assert_eq!(teleport_reach_in("Teleport", RUSH, true, 199), 3.0);
         assert_eq!(teleport_reach_in("Teleport", RUSH, false, 199), 6.0);
         assert_eq!(teleport_reach_in("Teleport", RUSH, true, 198), 6.0);

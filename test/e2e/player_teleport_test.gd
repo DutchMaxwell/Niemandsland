@@ -1,5 +1,5 @@
 extends GdUnitTestSuite
-## A player supplies a landing on the live table. No injected intent or AI plan.
+## A player supplies a landing on the live table.
 const E2EBoot := preload("res://test/e2e/e2e_boot.gd")
 const INCH := 0.0254
 var _runner: GdUnitSceneRunner
@@ -191,6 +191,19 @@ func test_full_advance_leaves_no_free_ethereal_at_end() -> void:
 
 func test_gf_rush_uses_longer_teleport() -> void:
 	await _end("gf", "wormhole_daemons_of_change", "Teleport", 6, false, true)
+
+
+func test_hold_after_leaving_a_transport_offers_three_inches_of_teleport() -> void:
+	SoloHarness.controller(_main)
+	var u := _unit(1, "Scout", Vector3.ZERO, "gf")
+	u.unit_properties.merge({"faction_folder": "wormhole_daemons_of_change", "special_rules": ["Teleport"],
+		"exit_move_round": _main.opr_army_manager.current_round}, true)
+	await _main.radial_menu_controller.card_start_activation(u)
+	var tape: Array = CoreActivation._sessions[u.unit_id].transcript + [{"t": "intent", "kind": AiDecision.Action.HOLD}]
+	_answer.call_deferred("Teleport", 3, false, false, false)
+	assert_bool(await TeleportLanding.offer(_main, u, tape)).is_true()
+	assert_bool(_asked).is_true()
+	assert_bool(tape[-1].has("teleport")).is_true()
 
 
 func test_a_rush_after_leaving_a_transport_offers_three_inches_of_teleport() -> void:
