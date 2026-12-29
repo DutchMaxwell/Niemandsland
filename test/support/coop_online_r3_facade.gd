@@ -136,3 +136,18 @@ static func deploy_done_one(main: Node) -> void:
 static func newly_placed_all(main: Node) -> Array:
 	var all := all_seats(main)
 	return main._solo_deploy_newly_placed_human(main._solo_deploy_presence(all)["placed"])
+
+
+static func start_mission_deploy(main: Node, mission_id: String, roles: Dictionary, edge: String) -> void:
+	main._solo_batch = true
+	main._solo_mission_id = mission_id
+	SoloController.mission_roles = roles.duplicate()
+	main._solo_deploy_fsm = {
+		"phase": "side", "winner_is_ai": true, "human_turn": false, "human_out": false,
+		"objectives": [], "blocked_normal": Callable(), "blocked_flying": Callable(), "seed": 7,
+		"w": main.table.table_size.x * 0.3048, "d": main.table.table_size.y * 0.3048,
+		"human_placed": {}, "outcome": [],
+	}
+	main.terrain_overlay.set_deployment_axis(SoloController.edge_axis(edge))
+	main.terrain_overlay.set_deployment_colors_flipped(false)
+	await main._solo_deploy_begin_side(edge)

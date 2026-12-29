@@ -63,7 +63,7 @@ class WiredNet extends "res://scripts/network_manager.gd":
 		callv(method, args)
 		_sender_override = 0
 
-	func move_objects_batch_networked(batch: Array) -> void:
+	func move_objects_batch_networked(batch: Array, _preview := false) -> void:
 		if owner_main == null or owner_main.object_manager == null:
 			return
 		var id_to_node: Dictionary = owner_main.object_manager.pieces_by_number()
@@ -386,6 +386,71 @@ func test_pre_start_ambush_reconcile_releases_on_board_and_keeps_tray_in_reserve
 	assert_bool(SoloController.unit_in_reserve(pamb_on["gmain"])).is_false()
 	assert_bool(SoloController.unit_in_reserve(pamb_tray["hmain"])).override_failure_message(
 		"Ambush unit still on tray must stay in reserve").is_true()
+
+
+## 5. R3b-1 round 7 point 1: phased missions (The Raid) still credit both human seats when the host
+##    clicks Unit placed while the partner has no Ready wire yet.
+func test_the_raid_phase_panel_counts_both_human_units_in_r3b1() -> void:
+	var pair := await _boot_pair()
+	var hmain: Node = pair["hmain"]
+	var tray := Vector3(5.0, 0.0, 0.0)
+	var inch := 0.0254
+	var h1 := _add_unit(pair, 1, "u_r_h1", "RaidHost", tray)
+	var p1 := _add_unit(pair, 2, "u_r_p1", "RaidPartner", tray)
+	var ai1 := _add_unit(pair, 3, "u_r_ai1", "RaidDef1", tray)
+	var ai2 := _add_unit(pair, 3, "u_r_ai2", "RaidDef2", tray)
+	await Facade.start_mission_deploy(hmain, "the_raid", {"attacker": 1, "defender": 3}, "neg_z")
+	await _settle_both(pair)
+	Facade.set_human_deploy(hmain)
+	var fsm := Facade.deploy_fsm(hmain)
+	assert_bool(fsm.has("phases")).override_failure_message("The Raid must use phased deployment").is_true()
+	assert_int(int(fsm.get("phase_left", 0))).is_equal(2)
+	# Place both human units legally inside edge_band_12, then click Unit placed on the host panel.
+	_move_both(pair, h1, Vector3(-20.0 * inch, 0.0, -20.0 * inch))
+	_move_both(pair, p1, Vector3(20.0 * inch, 0.0, -20.0 * inch))
+	Facade.deploy_panel_btn1(hmain).pressed.emit()
+	await _settle_both(pair)
+	assert_bool(Facade.deploy_fsm(hmain).has("phases")).override_failure_message(
+		"Host Unit placed in The Raid must credit both human seats and finish the attack phase"
+	).is_false()
+	assert_bool((ai1["hmain"] as GameUnit).models[0].node.global_position.x < 1.5).is_true()
+	assert_bool((ai2["hmain"] as GameUnit).models[0].node.global_position.x < 1.5).override_failure_message(
+		"Second Raid defender must deploy after both humans are credited").is_true()
+
+
+## 6. R3b-1 round 7 point 2: after host seat 1 is booked and seat 2 is refused, if seat 2 then
+##    places legally and leaves for good, a second host Done press must close the stage.
+func test_refusal_followed_by_partner_departure_closes_on_host_retry() -> void:
+	var pair := await _boot_pair()
+	var hmain: Node = pair["hmain"]
+	var hnet: WiredNet = pair["hnet"]
+	var tray := Vector3(5.0, 0.0, 0.0)
+	var h1 := _add_unit(pair, 1, "u_d_h1", "HostBooked", tray)
+	var p1 := _add_unit(pair, 2, "u_d_p1", "PartnerLeft", tray)
+	var _ai1 := _add_unit(pair, 3, "u_d_ai1", "Nacht1", tray)
+	await Facade.deploy_begin_side(hmain, "south", false)
+	await _settle_both(pair)
+	Facade.set_human_deploy(hmain)
+
+	# Host places legally while partner is still on tray -> seat 1 booked, seat 2 refused.
+	_move_both(pair, h1, Vector3(-0.3, 0.0, 0.3))
+	Facade.clear_toast(hmain)
+	Facade.deploy_panel_btn2(hmain).pressed.emit()
+	await _settle_both(pair)
+	assert_str(Facade.toast_text(hmain)).contains("PartnerLeft")
+	assert_bool((Facade.deploy_fsm(hmain).get("out_seats", []) as Array).has(1)).is_true()
+	assert_str(str(Facade.deploy_fsm(hmain).get("phase", ""))).is_equal("main")
+
+	# Partner places legally, then disconnects and its grace expires before the host retries Done.
+	_move_both(pair, p1, Vector3(0.3, 0.0, 0.3))
+	hnet.connected_peers.erase(42)
+	hnet.peer_to_slot.erase(42)
+	hnet.slot_to_peer.erase(2)
+	hnet.seats_away.erase(2)
+	Facade.deploy_panel_btn2(hmain).pressed.emit()
+	await _settle_both(pair)
+	assert_str(str(Facade.deploy_fsm(hmain).get("phase", ""))).override_failure_message(
+		"Host retry after partner refusal and departure must close the stage").is_equal("done")
 
 
 ## 5. Host pressing during reconnect (`active == false`, `table_number.known() == true`) keeps

@@ -3882,6 +3882,7 @@ func _coop_close_seat(seat: int) -> String:
 
 
 func _coop_close_all_seats() -> String:
+	(_solo_deploy_fsm.get_or_add("out_seats", []) as Array).clear()
 	for s in _coop_human_seats():
 		var why := _coop_close_seat(s)
 		if not why.is_empty():
@@ -5614,7 +5615,7 @@ func _solo_phase_panel(handoff: bool = false) -> void:
 	if handoff and is_coop_table():
 		_log_rule_event(BattleLog.Category.GENERAL, line, false)
 	_solo_deploy_ui_show(line, "✓ Unit placed",
-		func() -> void: var s := _deploy_local_press_seat(); _solo_deploy_human_done_one(s, _solo_deploy_presence(s)["placed"]))
+		func() -> void: _solo_deploy_human_done_one(DEPLOY_ALL_SEATS, _solo_deploy_presence(DEPLOY_ALL_SEATS)["placed"]))
 
 
 ## D8a: the catalog's reserve rules ({} = none): `who` ("both"/"attacker"/"defender"), `arrive_on`,
