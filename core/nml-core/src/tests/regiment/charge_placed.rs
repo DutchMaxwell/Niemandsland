@@ -58,7 +58,7 @@ fn charge_rolled(st: &State, terrain: &Terrain, to: Option<([f64; 2], f64)>, rol
         let yaw: f64 = deg.to_radians();
         let at = check(st, 0, "Block", Pose { centre: [x, 0.0, z], facing_rad: yaw }, Mode::Charge, 40.0).map_or_else(|_| placed(st, [x, z], deg), |mv| mv.placed);
         let half = crate::regiment::block(st, 0).expect("a block").half_extents[1];
-        let pose = BlockPose { anchor: [x + yaw.sin() * half, 0.0, z + yaw.cos() * half], facing_rad: yaw, ranks: None };
+        let pose = BlockPose { anchor: [x + yaw.sin() * half, 0.0, z + yaw.cos() * half], facing_rad: yaw, ranks: None, walk: None };
         inputs.push(Input::Placed { at, trails: vec![], pose: Some(pose), free: false });
     }
     inputs.push(Input::Intent { kind: CHARGE, shoot: None, charge: Some(target), split: None, no_step: true, no_defender_step: true, teleport: None });
@@ -358,7 +358,7 @@ fn a_block_that_may_not_charge_is_refused_with_its_target_named() {
     let seams = crate::plan::table_step_seams(Seams { rules_epoch: NEW, tray_exact: true, hero_attach: true, ..Default::default() });
     let board = crate::mv::step::tests::board(vec![]);
     for (st, centre_z) in [(duel(10, 5, [0.0, 6.0], 180.0), FRONT_Z), (walls(1.2), AT_WALLS)] {
-        let pose = BlockPose { anchor: [0.0, 0.0, centre_z - BASE_M], facing_rad: std::f64::consts::PI, ranks: None };
+        let pose = BlockPose { anchor: [0.0, 0.0, centre_z - BASE_M], facing_rad: std::f64::consts::PI, ranks: None, walk: None };
         let drop = Drop { mode: CHARGE, pose: Some(pose), target: Some(1), ..Default::default() };
         let ask = |statics: &[UnitStatic]| check_move(statics, &st, 0, seams, &board, &drop, true);
         let free = UnitStatic { name: "Block".into(), ..Default::default() };
