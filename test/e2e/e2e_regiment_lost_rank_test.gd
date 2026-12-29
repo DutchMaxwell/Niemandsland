@@ -317,12 +317,16 @@ func test_the_computers_walk_keeps_its_depth_when_the_start_board_is_captured_ag
 		var goal := sc.unit_centre(_guards) + way * WALK_IN * INCH
 		var walk := CoreActivation.unit_move(sc, _guards, CoreActivation.CAP_ADVANCE, goal, null, 6.0)
 		assert_bool(bool(walk.get("moved", false))).override_failure_message(str(walk)).is_true()
+		await SoloHarness.glide(_t.main, sc.last_move_paths)
 		var armies: OPRArmyManager = _t.main.opr_army_manager
+		assert_int(int(_guards.unit_properties.get("moved_round", -1))).is_equal(armies.current_round)
 		armies.apply_regiment_wounds(armies.regiments[_guards.unit_id], 3, null, true, false, true)
 		assert_int(_guards.get_alive_count()).is_equal(3)
 		var pose: Dictionary = sc.last_move_block.get("pose", {})
 		assert_int(int(pose.get("ranks", 0))).override_failure_message(str(pose)).is_equal(2)
+	var splits := CoreActivation.stamp_splits
 	await MovedVolley.shoot(_t.main, report, move)
+	assert_int(CoreActivation.stamp_splits).is_equal(splits)
 	assert_bool(bool(report.get("core_paid", false))).override_failure_message(_said()).is_true()
 	assert_bool(bool(report.get("volley_fired", false))).override_failure_message(_said()).is_true()
 	assert_int(_guards.get_alive_count()).is_equal(3)
