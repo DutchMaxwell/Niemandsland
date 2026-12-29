@@ -647,7 +647,7 @@ pub fn activation_bands(statics: &[UnitStatic], state: &State, si: usize, ti: im
     let (advance, rush, charge) = (own(ADVANCE, a), own(RUSH, r), own(CHARGE, c));
     let shroud = ti.and_then(|target| target_shroud(statics, state, target, seams.rules_epoch));
     let total = distance(CHARGE, c, charge);
-    let raw = |p: BandParts| BandParts { rapid_mark: 0.0, ..p }.total();
+    let raw = BandParts::raw_charge;
     let reach_own = if !model_allowance::by_member(state, si, seams.rules_epoch) { Vec::new() } else {
         model_allowance::members(state, si, seams.rules_epoch).into_iter().map(|u| (u, raw(own(CHARGE, u)))).collect()
     };
@@ -788,8 +788,7 @@ pub fn charge_vs(statics: &[UnitStatic], state: &State, si: usize, ti: usize, ba
     let raw = |u: usize| if band.own.is_empty() { band.far_in + (printed(u) - printed(si)) } else { band.of(u) };
     let one = |u: usize| {
         let rapid_mark = crate::sim::rapid_charge_mark_bonus_in(statics, state, u, Some(ti), CHARGE, rules_epoch);
-        let charge = rapid_mark + raw(u);
-        let charge = group_change(state, u, rules_epoch).apply(charge, CHARGE);
+        let charge = crate::sim::charge_before_pick(state, u, raw(u), rapid_mark, rules_epoch);
         ChargeVs { rapid_mark, charge, charge_band: shroud.map_or(charge, |[pen, floor]| crate::combat::shrouded_reach(charge, pen, floor)), shroud,
             versatile: crate::sim::versatile_ring_in(statics, state, u, ti, charge, rules_epoch), own: Vec::new(), picked: Vec::new(), gap: None }
     };

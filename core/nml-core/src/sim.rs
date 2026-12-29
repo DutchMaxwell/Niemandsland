@@ -15825,6 +15825,11 @@ pub(crate) fn rapid_charge_mark_bonus_in(
     } else { 0.0 }
 }
 
+/// The offer and the resolver test the same charge before choosing Versatile Reach.
+pub(crate) fn charge_before_pick(state: &State, u: usize, raw: f64, rapid_mark: f64, epoch: u32) -> f64 {
+    crate::model_allowance::group_change(state, u, epoch).apply(raw + rapid_mark, CHARGE)
+}
+
 /// Versatile Reach (solo_controller.gd:1781-1827) — the CHARGE half of the
 /// per-activation "pick one". The ACTION is the witness: at the table the
 /// charge execution (:2213) is reachable with a gap in the unlock ring only if
@@ -15845,19 +15850,13 @@ pub(crate) fn rapid_charge_mark_bonus_in(
 #[allow(clippy::too_many_arguments)]
 fn versatile_reach_charge_in(
     statics: &[UnitStatic], state: &State, si: usize, kind: i64,
-    ci: Option<usize>, bounding_in: f64, versatile_reach: bool, rules_epoch: u32,
+    ci: Option<usize>, parts: BandParts, versatile_reach: bool, rules_epoch: u32,
 ) -> f64 {
     if kind != CHARGE || !versatile_reach { return 0.0; }
     let Some(ti) = ci else { return 0.0 };
-    // = the table's `charge_reach` (solo_controller.gd:1647). The distinct
-    // charge band reads from `EPOCH_10_CHARGE_BAND` on; below it the pre-port
-    // reading stays `rush`, so every existing corpus replays byte-exact.
-    let band = if rule_on(rules_epoch, EPOCH_10_CHARGE_BAND) {
-        state.bands[si].charge.unwrap_or(state.bands[si].rush) + bounding_in
-    } else {
-        state.bands[si].rush + bounding_in
-    } + rapid_charge_mark_bonus_in(statics, state, si, ci, kind, rules_epoch);
-    let band = crate::model_allowance::group_change(state, si, rules_epoch).apply(band, kind);
+    // Keep the historical pick for moves without a model adjustment.
+    let raw = if crate::model_allowance::varies(state, si, rules_epoch) { parts.raw_charge() } else { parts.base + parts.bounding };
+    let band = charge_before_pick(state, si, raw, parts.rapid_mark, rules_epoch);
     versatile_ring_in(statics, state, si, ti, band, rules_epoch)
 }
 
@@ -17300,6 +17299,10 @@ pub(crate) struct BandParts {
 }
 
 impl BandParts {
+    pub(crate) fn raw_charge(self) -> f64 {
+        Self { rapid_mark: 0.0, ..self }.total()
+    }
+
     pub(crate) fn total(&self) -> f64 {
         self.base + self.bounding + self.vr + self.gs + self.feat + self.buff + self.grant + self.rapid_mark + self.cmd
     }
@@ -17314,7 +17317,6 @@ pub(crate) fn band_parts(
 ) -> BandParts {
     let si = standing_member(next, si, seams).unwrap_or(si);
     let vr_on = seams.versatile_reach || rule_on(seams.rules_epoch, 1);
-    let vr = versatile_reach_charge_in(statics, next, si, kind, ci, bounding_in, vr_on, seams.rules_epoch);
     let gs = grounded_speed_bonus_in(statics, state, si, cover, seams.rules_epoch, kind);
     // The unit spends its squad's Speed Feat; a joined Hero's own one is not used yet.
     let joined = next.attached_to[si].is_some() && crate::model_allowance::by_member(next, si, seams.rules_epoch);
@@ -17335,7 +17337,9 @@ pub(crate) fn band_parts(
     let moving = matches!(kind, ADVANCE | RUSH | CHARGE);
     let cmd = command_musician_in(statics, next, si, kind, seams.rules_epoch).0
         + if moving { crate::model_allowance::musician_beside_in(next, si, seams.rules_epoch) } else { 0.0 };
-    BandParts { base, bounding: bounding_in, vr, gs, feat, buff, grant, rapid_mark, cmd }
+    let mut parts = BandParts { base, bounding: bounding_in, vr: 0.0, gs, feat, buff, grant, rapid_mark, cmd };
+    parts.vr = versatile_reach_charge_in(statics, next, si, kind, ci, parts, vr_on, seams.rules_epoch);
+    parts
 }
 
 /// The printed rule (including Quick Shot Aura) or a live grant to the shooter.
@@ -17532,9 +17536,8 @@ fn resolve_with(
     // (see `solo_move_grant_delta_in`): the same live read the census loop
     // below only logs below the gate.
     let distance = |u, parts: BandParts| crate::model_allowance::group_change(&next, u, seams.rules_epoch).apply(parts.total(), kind);
-    let rigid = |u, parts: BandParts| crate::model_allowance::rigid_change(&next, u, seams.rules_epoch).apply(parts.total(), kind);
-    let slowest = crate::model_allowance::slowest(&next, si, seams.rules_epoch,
-        |u| rigid(u, band_parts(statics, state, &next, u, kind, ci, start_of(&next, u), cover, seams, false)));
+    let read = |u| band_parts(statics, state, &next, u, kind, ci, start_of(&next, u), cover, seams, false);
+    let slowest = crate::model_allowance::slowest(&next, si, seams.rules_epoch, |u| distance(u, read(u)));
     let parts = band_parts(statics, state, &next, slowest, kind, ci, start_of(&next, slowest), cover, seams, true);
     // In a charge each member goes its own distance: what lengthened the way of a faster one is named too, and the squad spends its feat
     // although the Hero is the slower one (his own is not in his parts).
@@ -17553,7 +17556,20 @@ fn resolve_with(
     let charge_band = if ways.len() == 1 { shrouded(distance(slowest, parts)).into() } else {
         crate::mv::charge_band::ChargeBand::of_members(ways.iter().map(|(u, own)| (*u, shrouded(distance(*u, *own)))).collect())
     };
-    let rigid_in = shrouded(rigid(slowest, parts));
+    // A shared translation needs the shortest individual limit, not the outer reach used to plan.
+    let rigid_in = if crate::model_allowance::varies(&next, si, seams.rules_epoch) {
+        let rigid = |u| crate::model_allowance::rigid_change(&next, u, seams.rules_epoch).apply(read(u).total(), kind);
+        shrouded(rigid(crate::model_allowance::slowest(&next, si, seams.rules_epoch, rigid)))
+    } else { shrouded(parts.total()) };
+    // A solved walk routes the group together, then trims the path of each slower base.
+    let mut limits = Vec::new();
+    if seams.movement && !seams.move_rigid && kind != CHARGE && rigid_in < charge_band.slowest_in() {
+        let separate = crate::model_allowance::by_member(&next, si, seams.rules_epoch);
+        for m in crate::mv::step::movers_of(&next, si) {
+            let full = read(if separate { m.unit } else { si }).total();
+            limits.push(next.movement_change(m.unit, m.model, seams.rules_epoch).apply(full, kind));
+        }
+    }
     if feat_in != 0.0 {
         let at = standing_member(&next, si, seams).unwrap_or(si); // the member whose feat the band above read
         Rc::make_mut(&mut next.feats_used)[si].push(
@@ -17713,16 +17729,15 @@ fn resolve_with(
             let (dest, band) =
                 s10_dest_arms(statics, &next, si, kind, dest, band_in, &mut hold);
             if !hold {
-                landing = (crate::mv::step::MoveRules { rules_epoch: seams.rules_epoch }).plain_move(
-                    &next,
-                    t,
-                    si,
-                    geom::to_f32(dest),
-                    band,
-                    seams.hero_attach,
-                    true,
-                    crate::mv::FAST_PLANNER_GUARD,
-                );
+                let rules = crate::mv::step::MoveRules { rules_epoch: seams.rules_epoch };
+                let goal = geom::to_f32(dest);
+                let guard = crate::mv::FAST_PLANNER_GUARD;
+                landing = if limits.is_empty() {
+                    rules.plain_move(&next, t, si, goal, band, seams.hero_attach, true, guard)
+                } else {
+                    // The shared path cache has no key for individual limits.
+                    rules.plain_move_fresh(&next, t, si, goal, band, seams.hero_attach, true, guard, false, &limits)
+                };
             }
         }
     }
@@ -18047,7 +18062,11 @@ fn resolve_with(
     } else {
         kind
     };
-    if !by_player { spend(&mut next, kind, dice.as_mut().map(|(tray, _)| &mut **tray)); }
+    // A direct search action can name only a Teleport. It has no recorded walk to pay for.
+    if !by_player {
+        let walked = if kind != CHARGE && !moved && action.teleport.is_some() && action.dest.is_none() { HOLD } else { kind };
+        spend(&mut next, walked, dice.as_mut().map(|(tray, _)| &mut **tray));
+    }
     if moved && !(kind == HOLD && rule_on(seams.rules_epoch, crate::acts::PENDING_EPOCH_BOUNDING_ON_HOLD)) && rule_on(seams.rules_epoch, EPOCH_76_MOVE_FIXES) {
         let at = standing_member(&next, si, seams).unwrap_or(si); // the member whose rows the band above read
         spend_move_rows(statics, &mut next, at, kind, seams.rules_epoch, dice.as_mut().map(|(t, _)| &mut **t));
