@@ -146,7 +146,7 @@ pub enum ActStep {
     /// `owner` is the roster key of the unit whose side answers. `lines` and `landings` are only those before
     /// the choice point (cumulative, like `NeedRoll`). `wounds` = how many an allocation the core opened itself places, else 0.
     /// Answer with `Input::Choice { id, option }`; `auto` = no answer to a question the core opened itself: its own pick stands.
-    NeedChoice { id: String, options: Vec<String>, owner: String, wounds: i64, deadly: Vec<i64>, lines: Vec<LogLine>, landings: Vec<Landing>, parry: Option<crate::parry_choice::Question> },
+    NeedChoice { id: String, options: Vec<String>, owner: String, wounds: i64, deadly: Vec<i64>, lines: Vec<LogLine>, landings: Vec<Landing>, parry: Option<crate::parry_choice::Question>, payers: Vec<(String, i64)> },
     /// Input `index` breaks an order rule; `reason` is the sentence the player sees.
     Refused { index: usize, reason: String },
     /// The activation was cancelled before its first die; the state is untouched
@@ -2080,7 +2080,7 @@ fn step_recorded(statics: &[UnitStatic], state: &State, unit: &str, terrain: &Te
             return ActStep::Refused { index: i, reason: format!("the open choice is {want}, not {id}") };
         }
         if option.is_empty() {
-            return ActStep::NeedChoice { id: want, options, owner, wounds: 0, deadly: Vec::new(), lines: Vec::new(), landings: Vec::new(), parry: None };
+            return ActStep::NeedChoice { id: want, options, owner, wounds: 0, deadly: Vec::new(), lines: Vec::new(), landings: Vec::new(), parry: None, payers: Vec::new() };
         }
         let model = if let Some(hero) = option.strip_prefix("hero:").filter(|_| listed).and_then(|k| state.roster.index.get(k)) {
             TakedownModel::Hero(*hero)
@@ -2297,7 +2297,7 @@ fn step_recorded(statics: &[UnitStatic], state: &State, unit: &str, terrain: &Te
     let free_choices = reached_free.take();
     enum Pending {
         Refuse(usize, String),
-        Ask { id: String, options: Vec<String>, owner: String, lines: Vec<LogLine>, landings: Vec<Landing>, parry: Option<crate::parry_choice::Question> },
+        Ask { id: String, options: Vec<String>, owner: String, lines: Vec<LogLine>, landings: Vec<Landing>, parry: Option<crate::parry_choice::Question>, payers: Vec<(String, i64)> },
     }
     let mut events: Vec<(usize, usize, Pending)> = Vec::new();
     for c in &int_choices {
@@ -2312,6 +2312,7 @@ fn step_recorded(statics: &[UnitStatic], state: &State, unit: &str, terrain: &Te
                 lines: c.lines.clone(),
                 landings: c.landings.clone(),
                 parry: None,
+                payers: c.payers.clone(),
             }));
         }
     }
@@ -2330,6 +2331,7 @@ fn step_recorded(statics: &[UnitStatic], state: &State, unit: &str, terrain: &Te
                 lines: c.lines.clone(),
                 landings: c.landings.clone(),
                 parry: None,
+                payers: Vec::new(),
             }));
         }
     }
@@ -2346,7 +2348,7 @@ fn step_recorded(statics: &[UnitStatic], state: &State, unit: &str, terrain: &Te
         } else {
             ["strike", "hold"]
         }.map(String::from).to_vec();
-        events.push((*at, c.order, Pending::Ask { id: c.id.clone(), options, owner: owner.clone(), lines: c.lines.clone(), landings: c.landings.clone(), parry: None }));
+        events.push((*at, c.order, Pending::Ask { id: c.id.clone(), options, owner: owner.clone(), lines: c.lines.clone(), landings: c.landings.clone(), parry: None, payers: Vec::new() }));
     }
     // Step 29d: a free answer (`push_to:`) has no option list; a spot the core refuses is refused at its input with the reason.
     for c in &free_choices {
@@ -2355,7 +2357,7 @@ fn step_recorded(statics: &[UnitStatic], state: &State, unit: &str, terrain: &Te
         if let Some(why) = &c.bad {
             events.push((*at, c.order, Pending::Refuse(index, why.clone())));
         } else if c.answer.is_none() {
-            events.push((*at, c.order, Pending::Ask { id: c.id.clone(), options: c.hints.clone(), owner: owner.clone(), lines: c.lines.clone(), landings: c.landings.clone(), parry: c.parry.clone() }));
+            events.push((*at, c.order, Pending::Ask { id: c.id.clone(), options: c.hints.clone(), owner: owner.clone(), lines: c.lines.clone(), landings: c.landings.clone(), parry: c.parry.clone(), payers: Vec::new() }));
         }
     }
     for c in &blast_choices {
@@ -2365,7 +2367,7 @@ fn step_recorded(statics: &[UnitStatic], state: &State, unit: &str, terrain: &Te
             let got = c.answer.as_ref().map(|a| a.join(",")).unwrap_or_default();
             events.push((*at, c.order, Pending::Refuse(index, format!("{got} is not an option of {} (options: {})", c.id, options.join(" | ")))));
         } else if c.answer.is_none() {
-            events.push((*at, c.order, Pending::Ask { id: c.id.clone(), options: options.clone(), owner: owner.clone(), lines: c.lines.clone(), landings: c.landings.clone(), parry: None }));
+            events.push((*at, c.order, Pending::Ask { id: c.id.clone(), options: options.clone(), owner: owner.clone(), lines: c.lines.clone(), landings: c.landings.clone(), parry: None, payers: Vec::new() }));
         }
     }
     events.sort_by_key(|(at, order, _)| (*at, *order));
@@ -2379,9 +2381,9 @@ fn step_recorded(statics: &[UnitStatic], state: &State, unit: &str, terrain: &Te
         }
         return match ev {
             Pending::Refuse(index, reason) => ActStep::Refused { index, reason },
-            Pending::Ask { id, options, owner, lines, landings, parry } => {
+            Pending::Ask { id, options, owner, lines, landings, parry, payers } => {
                 let (wounds, deadly) = wound_choices.iter().find(|c| c.id == id).map_or((0, Vec::new()), |c| (c.wounds, c.deadly.clone()));
-                ActStep::NeedChoice { id, options, owner, wounds, deadly, lines: [moved, lines].concat(), landings, parry }
+                ActStep::NeedChoice { id, options, owner, wounds, deadly, lines: [moved, lines].concat(), landings, parry, payers }
             }
         };
     }
@@ -2475,7 +2477,7 @@ fn start_alone(statics: &[UnitStatic], state: &State, unit: &str, terrain: &Terr
     if let [_, _, Input::Choice { id, option }] = t {
         if *id == die {
             return if option.is_empty() && crate::sim::reckless_die_asked(statics, state, si, seams) {
-                ActStep::NeedChoice { id: die, options: vec!["roll".into(), "skip".into()], owner: state.roster.keys[si].clone(), wounds: 0, deadly: Vec::new(), lines: Vec::new(), landings: Vec::new(), parry: None }
+                ActStep::NeedChoice { id: die, options: vec!["roll".into(), "skip".into()], owner: state.roster.keys[si].clone(), wounds: 0, deadly: Vec::new(), lines: Vec::new(), landings: Vec::new(), parry: None, payers: Vec::new() }
             } else {
                 ActStep::Done { state: state.clone(), lines: Vec::new(), landings: Vec::new(), unported: Vec::new(), revived: Vec::new(), reanimation_skip: None, volley_fired: false, speed_move: None }
             };
@@ -2528,7 +2530,7 @@ fn start_alone(statics: &[UnitStatic], state: &State, unit: &str, terrain: &Terr
         Step::Done((next, shot, reanimation_skip), lines, landings) => match (answer, reached.take()) {
             (Some((i, _)), Some(FreeChoice { bad: Some(reason), .. })) => ActStep::Refused { index: i, reason },
             (Some((_, None)), Some(FreeChoice { reached: Some((_, owner)), hints, lines, landings, .. })) =>
-                ActStep::NeedChoice { id, options: hints, owner, wounds: 0, deadly: Vec::new(), lines, landings, parry: None },
+                ActStep::NeedChoice { id, options: hints, owner, wounds: 0, deadly: Vec::new(), lines, landings, parry: None, payers: Vec::new() },
             (Some((i, Some(_))), Some(FreeChoice { reached: None, .. })) =>
                 ActStep::Refused { index: i, reason: format!("no Reanimation choice is open in this activation start (got {id})") },
             _ => ActStep::Done { state: next, lines, landings, unported: Vec::new(), revived: shot.revived, reanimation_skip, volley_fired: false, speed_move: None },
@@ -2889,7 +2891,7 @@ fn unit_deltas(before: &State, after: &State, pending: Option<usize>, charger: O
         if j < a.len() || unknown {
             removed.clear();
         }
-        let stamps_changed = stamps_of(before, u) != stamps_of(after, u);
+        let stamps_changed = stamps_of(before, u) != stamps_of(after, u) || before.fired_round[u] != after.fired_round[u];
         let pools_changed = pools_of(before, u) != pools_of(after, u);
         let beat_buffs_left = beat_buffs_left_of(after, u);
         let teleport_used = after.beat_teleported.contains(&u);
@@ -2914,6 +2916,8 @@ fn unit_deltas(before: &State, after: &State, pending: Option<usize>, charger: O
             || !beat_buffs_left.is_empty()
         {
             let mut stamps = stamps_of(after, u);
+            // not where nobody ever wrote it; -1 where it was emptied
+            if before.fired_round[u].max(after.fired_round[u]) >= 0 { stamps.push(("fired_round", after.fired_round[u])); }
             if pending.is_some_and(|host| u == host || before.attached[host].contains(&u)) {
                 stamps.retain(|&(key, value)| match key {
                     "moved_round" => value != before.moved_round[u],
@@ -4556,6 +4560,7 @@ mod tests {
         st.buffs = vec![Vec::new(); n];
         st.vs_mark_round = vec![-1; n];
         st.hit_and_run_round = vec![-1; n];
+        st.fired_round = vec![-1; n];
         st.dash_round = vec![-1; n];
         st.moved_round = vec![-1; n];
         st.act_moved_round = vec![-1; n];
@@ -7688,7 +7693,7 @@ mod tests {
         assert!(moved.casts[0] < st.casts[0], "the cast's tokens are spent on the answer's board");
         let rows = step_delta(&st, &moved, "a", &placed_cast);
         let caster = rows.iter().find(|row| row.key == "a").unwrap();
-        assert!(!caster.stamps.iter().any(|(key, _)| matches!(*key, "moved_round" | "act_moved_round")));
+        assert!(!caster.stamps.iter().any(|(key, _)| matches!(*key, "moved_round" | "act_moved_round" | "fired_round")), "nobody fired: no mark in the row");
         assert_eq!(caster.stamps.len(), stamps_of(&st, 0).len() - 2);
         let stationary = step_delta(&st, &still, "a", &head(None));
         assert_eq!(stationary.iter().find(|row| row.key == "a").unwrap().stamps, stamps_of(&still, 0));

@@ -86,6 +86,17 @@ func test_the_mass_battle_books_keep_the_group_form() -> void:
 		assert_int(u.casts_per_round).override_failure_message(system).is_equal(3)
 
 
+func test_caster_group_eligibility_is_one_question_for_the_three_books() -> void:
+	var saved := AiActRecorder.rules_epoch
+	AiActRecorder.rules_epoch = 246
+	for system in ["gf", "aof", "aofr"]:
+		assert_bool(_unit(["Caster Group"], 3, 0, system).caster_group_eligible()).override_failure_message(system).is_true()
+	for system in ["gff", "aofs"]:
+		assert_bool(_unit(["Caster Group"], 3, 0, system).caster_group_eligible()).override_failure_message(system).is_false()
+	assert_bool(_unit(["Caster(2)"], 1).caster_group_eligible()).is_false()
+	AiActRecorder.rules_epoch = saved
+
+
 func test_ten_carriers_keep_rating_ten_and_pool_six_from_the_caster_group_epoch() -> void:
 	var saved := AiActRecorder.rules_epoch
 	for system in ["gf", "aof", "aofr"]:

@@ -601,6 +601,9 @@ pub struct State {
     pub cast_events: Vec<Rc<serde_json::Value>>,
     // --- per-unit arrays, indexed by `roster` order (= capture order) ---
     pub player: Vec<i64>,
+    /// Real owner seat per unit when it differs from the projected side in `player` (co-op).
+    /// Empty whenever every unit's owner equals its side (all non-co-op games and old replays).
+    pub owner: Vec<i64>,
     pub alive: Vec<i64>,
     pub activated: Vec<bool>,
     pub shaken: Vec<bool>,
@@ -658,6 +661,9 @@ pub struct State {
     pub caster_bearer: Vec<Option<usize>>,
     /// Caster Group: per unit, true once this group's first cast attempt has locked its bearer for the game.
     pub caster_committed: Vec<bool>,
+    /// Caster Group: per unit, the card's model numbers (1-based durable ids), slot-aligned with `positions`; EMPTY = not
+    /// supplied, and the log lines fall back to slot + 1. Used only for the lock and hand-over lines.
+    pub model_numbers: Vec<Vec<i64>>,
     /// (slot, rule) for every rule a model lends through an item: its auras (names ending " Aura", from the kit's `auras`)
     /// and the other rules its item gives (the kit's `carries`). Shifts with `kit_remove`.
     pub bearers: Vec<Rc<Vec<(usize, String)>>>,
@@ -748,6 +754,9 @@ pub struct State {
     /// 9685), the once-per-ROUND stamp of the Hit & Run free move, -1 for
     /// never; the same shape as `vs_mark_round`.
     pub hit_and_run_round: Vec<i64>,
+    /// `unit_properties["fired_round"]`: the round in which this member of a joined unit rolled attacks in the last volley of his unit, a miss
+    /// counts; -1 when he did not. Kept by `sim::step_after` alone, and not the table's `shot_round`, which any member's shot sets.
+    pub fired_round: Vec<i64>,
     /// `EPOCH_198_GRANT_SCOPE` (198): round stamp of the once-per-round end-of-activation Dash move (-1 = never).
     pub dash_round: Vec<i64>,
     /// Wave 4 (port-entrenched) — `unit_properties["moved_round"]`
@@ -1129,6 +1138,8 @@ impl State {
     pub fn key(&self, i: usize) -> &str {
         &self.roster.keys[i]
     }
+    /// Real owner seat of unit `i`: reads `owner[i]` when present, else `player[i]`.
+    pub fn owner_of(&self, i: usize) -> i64 { self.owner.get(i).copied().unwrap_or(self.player[i]) }
     /// Combined count for the activation summary and the existing observation column.
     pub fn growth_total(&self, i: usize) -> i64 {
         self.growth_markers[i] + self.growth_regenerative_strength[i]
@@ -1176,6 +1187,9 @@ impl State {
         if self.base_turns.get(u).is_some_and(|t| slot < t.len()) {
             Rc::make_mut(&mut self.base_turns)[u].remove(slot);
         }
+        if self.model_numbers.get(u).is_some_and(|n| slot < n.len()) {
+            self.model_numbers[u].remove(slot);
+        }
     }
     /// Insert a revived model at `slot` of unit `u`: its radius `r`, and its turn 0 (straight) only
     /// when the unit already carries a turn list.
@@ -1184,12 +1198,20 @@ impl State {
         if let Some(len) = self.base_turns.get(u).map(Vec::len).filter(|&len| len > 0) {
             Rc::make_mut(&mut self.base_turns)[u].insert(slot.min(len), 0.0);
         }
+        if let Some(numbers) = self.model_numbers.get_mut(u).filter(|n| !n.is_empty()) {
+            numbers.insert(slot.min(numbers.len()), 0);
+        }
     }
     /// Clear both per-model lists of unit `u` when it leaves the table.
     pub(crate) fn clear_models(&mut self, u: usize) {
+        // Retire the group while the card's model numbers are still slot-aligned (the wounds are gone by now).
+        crate::caster_group::sync(self, u, self.command_epoch);
         Rc::make_mut(&mut self.radii)[u].clear();
         if self.base_turns.get(u).is_some_and(|t| !t.is_empty()) {
             Rc::make_mut(&mut self.base_turns)[u].clear();
+        }
+        if let Some(numbers) = self.model_numbers.get_mut(u) {
+            numbers.clear();
         }
     }
     /// Replace unit `u`'s model radii with a fresh full-strength list; fresh models stand straight
