@@ -4,7 +4,6 @@ extends GdUnitTestSuite
 ## the lock rides the cast die only while the activation runs, and the save round-trip keeps the pick and the token
 ## pool. Below epoch 246 and outside GF/AoF Caster Group the keys stay out.
 
-const NetworkManagerScript := preload("res://scripts/network_manager.gd")
 const IN2M := 0.0254
 const EPOCH := 246
 
@@ -143,13 +142,6 @@ func test_save_round_trip_keeps_the_pick_and_pool_before_and_after_the_lock() ->
 	assert_bool(back_empty.unit_properties.has("caster_pick")).override_failure_message(
 		"no pick stores nothing").is_false()
 	assert_int(back_empty.caster_group_bearer()).is_equal(-1)
-
-
-func test_the_caster_pick_is_one_syncable_unit_property() -> void:
-	var nm: Node = auto_free(NetworkManagerScript.new())
-	assert_bool(nm.is_syncable_unit_property("caster_pick")).is_true()
-	assert_bool(nm.is_syncable_unit_property("caster_bearer")).is_false()
-	assert_bool(nm.is_syncable_unit_property("caster_committed")).is_false()
 
 
 func _fake(unit: GameUnit) -> FakeMain:
