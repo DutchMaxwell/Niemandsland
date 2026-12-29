@@ -722,7 +722,7 @@ func activate_next_ai_unit() -> GameUnit:
 	if bool(last_report.get("moved", false)):
 		# Whoever attacks it later this round asks whether it moved in its own activation (GF / AoF army books v3.6.1: Guarded,
 		# Screened, Ranged Shrouding). The core's call does not say so for a move without a shot, nor for a unit that has just got out.
-		for member: GameUnit in [unit] + unit.get_attached_heroes():
+		for member: GameUnit in [unit] + unit.get_attached_heroes().filter(func(h: GameUnit) -> bool: return h.get_alive_count() > 0):
 			for key in ["moved_round", "act_moved_round"]:
 				_sync_unit_latch(member, key, _current_round())
 	if not last_move_paths.is_empty():   # it moved: face the enemy (a reached charge: the charged unit)
