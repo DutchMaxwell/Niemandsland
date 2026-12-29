@@ -6218,6 +6218,8 @@ static func end(main, gu: GameUnit, on_throw: Callable = Callable()) -> bool:
 	_ending.erase(gu.unit_id)
 	if str(r["step"]) == "done":
 		_note_resolved(main, gu, r)
+		if bool(r.get("volley_fired", false)):   # a strike while it moved is a shot: a step after shooting is offered
+			main._sync_unit_property(gu, "shot_round", main.opr_army_manager.current_round)
 		if not _defer_dangerous_morale():
 			await _ground_morale(main, gu)
 			return (_sessions.has(gu.unit_id) and (_sessions[gu.unit_id] as Dictionary).has("fall_replace") and fall_lock(main, gu)) or _open_last_move(main, gu)
