@@ -63,10 +63,10 @@ func _at(gu: GameUnit) -> Vector2:
 	return Vector2(p.x, p.z) / INCH
 
 
-## A drag of one of them with the mouse, `dz` inches along z; the inches he really went.
-func _drag(gu: GameUnit, dz: float) -> float:
+## A drag of one of them with the mouse, `far` inches away from the other one (below 0: towards him); the inches he really went.
+func _drag(gu: GameUnit, far: float) -> float:
 	var from := _at(gu)
-	await _t.walk(gu, 0.0, dz, int(_t.main.object_manager._movement_cap))
+	await _t.walk(gu, 0.0, far if gu == _hero else -far, int(_t.main.object_manager._movement_cap))
 	return from.distance_to(_at(gu))
 
 
@@ -116,7 +116,7 @@ func test_each_has_his_own_inches(seat: String, hero_goes: bool, test_parameters
 	await _table(seat, "aof", [true, true], [["Harassing"], ["Harassing"]])
 	await _shoot()
 	assert_int(_t.count("Harassing: Squad may step up to 3\"; Harassing: Captain may step up to 3\" after its shot — drag, then press End")).override_failure_message(_said()).is_equal(1)
-	assert_float(await _drag(_squad, -2.8)).override_failure_message(_said()).is_equal_approx(2.8, 0.2)
+	assert_float(await _drag(_squad, 2.8)).override_failure_message(_said()).is_equal_approx(2.8, 0.2)
 	if hero_goes:
 		assert_float(await _drag(_hero, -2.8)).override_failure_message("the squad's step takes the Hero's inches:\n" + _said()).is_equal_approx(2.8, 0.2)
 	await _end()
@@ -137,7 +137,7 @@ func test_ctrl_z_gives_the_step_back(seat: String, test_parameters := [["H"], ["
 
 
 ## Only the Hero has the rule. He fired: he steps alone. Only the squad fired: nobody steps, and the log says why. In an older game the
-## Hero never went: the unit steps as one, and not every model has the rule.
+## unit stepped as one by the squad's rule: nobody steps.
 func test_a_hero_with_the_rule_beside_a_squad_without(seat: String, hero_fires: bool, epoch: int, test_parameters := [
 		["H", true, 249], ["S", false, 249], ["H", true, 248]]) -> void:
 	await _table(seat, "aof", [true, hero_fires], [[], ["Harassing"]], epoch)
@@ -145,7 +145,6 @@ func test_a_hero_with_the_rule_beside_a_squad_without(seat: String, hero_fires: 
 	var goes := hero_fires and epoch == 249
 	assert_bool(CoreActivation.last_move_open(_squad)).override_failure_message(_said()).is_equal(goes)
 	assert_int(_t.count("Harassing: Captain stays put - it did not fire")).override_failure_message(_said()).is_equal(int(not hero_fires))
-	assert_int(_t.count("Harassing: Squad stays put - not every model in the unit has the rule") + _t.count("Hit & Run: Squad stays put")).override_failure_message(_said()).is_equal(int(epoch == 248))
 	if goes:
 		assert_float(await _drag(_hero, 2.0)).override_failure_message(_said()).is_equal_approx(2.0, 0.2)
 		await _end()
@@ -161,7 +160,7 @@ func test_a_strike_on_the_way_is_the_shot_of_who_struck(seat: String, test_param
 	assert_int(_t.count("Crossing Strike: Squad passes over Low")).override_failure_message(_said()).is_equal(1)
 	assert_int(_t.count("Harassing: Squad may step up to 3\" after its shot — drag, then press End")).override_failure_message(_said()).is_equal(1)
 	assert_int(_t.count("Harassing: Captain stays put - it did not fire")).override_failure_message(_said()).is_equal(1)
-	assert_float(await _drag(_squad, -2.0)).override_failure_message(_said()).is_equal_approx(2.0, 0.2)
+	assert_float(await _drag(_squad, 2.0)).override_failure_message(_said()).is_equal_approx(2.0, 0.2)
 	await _end()
 	assert_array(_used()).override_failure_message(_said()).is_equal([1, -1])
 
@@ -178,7 +177,7 @@ func test_a_hand_roll_is_a_shot_of_who_carries_a_gun(seat: String, hero_gun: boo
 	assert_int(_t.count("Harassing: Captain stays put - it did not fire")).override_failure_message(_said()).is_equal(int(not hero_gun))
 	assert_bool(CoreActivation.last_move_open(_squad)).override_failure_message(_said()).is_true()
 	if hero_gun:
-		assert_float(await _drag(_hero, -2.0)).override_failure_message(_said()).is_equal_approx(2.0, 0.2)
+		assert_float(await _drag(_hero, 2.0)).override_failure_message(_said()).is_equal_approx(2.0, 0.2)
 		await _end()
 		assert_array(_used()).override_failure_message(_said()).is_equal([-1, 1] if epoch == 249 else [1, -1])
 
@@ -193,8 +192,21 @@ func test_a_shot_that_was_cut_off_is_counted_like_a_hand_roll() -> void:
 	assert_int(_t.count("Harassing: Captain stays put - it did not fire")).override_failure_message(_said()).is_equal(1)
 
 
-## A file of the open step: the one who has gone is done, the other one still has his step.
-func test_a_load_gives_back_only_the_step_that_is_left() -> void:
+## The link of a joined player broke after one of the two had gone: the host still has the marks, the open step is lost. End offers only what is left.
+func test_a_broken_link_gives_back_only_the_step_that_is_left() -> void:
+	await _table("H", "aof", [true, true], [["Harassing"], ["Harassing"]])
+	for mark: Array in [[_squad, "shot_round"], [_squad, "fired_round"], [_hero, "fired_round"], [_hero, "hit_and_run_round"]]:
+		_t.main._sync_unit_property(mark[0], mark[1], 1)
+	await _end()
+	assert_int(_t.count("Harassing: Squad may step up to 3\" after its shot — drag, then press End")).override_failure_message(_said()).is_equal(1)
+	assert_float(await _drag(_hero, 1.0)).override_failure_message("a second step:\n" + _said()).is_equal_approx(0.0, 0.05)
+	assert_float(await _drag(_squad, 2.0)).override_failure_message(_said()).is_equal_approx(2.0, 0.2)
+	await _end()
+	assert_array(_used()).override_failure_message(_said()).is_equal([1, 1])
+
+
+## A file of the open step holds the start of the activation: after the load nobody has fired and nobody has gone.
+func test_a_load_begins_the_activation_again() -> void:
 	await _table("H", "aof", [true, true], [["Harassing"], ["Harassing"]])
 	for unit: GameUnit in _t.main.opr_army_manager.get_all_game_units():   # only models that stand as spawned ones do are saved
 		for model: ModelInstance in unit.models:
@@ -211,10 +223,8 @@ func test_a_load_gives_back_only_the_step_that_is_left() -> void:
 			_squad = unit
 		elif unit.get_name() == "Captain":
 			_hero = unit
+	assert_array(_used()).override_failure_message(_said()).is_equal([-1, -1])
 	assert_bool(await _t.start(_squad)).override_failure_message(_said()).is_true()
 	await _end()
-	assert_int(_t.count("Harassing: Squad may step up to 3\" after its shot — drag, then press End")).override_failure_message(_said()).is_equal(1)
-	assert_float(await _drag(_hero, 1.0)).override_failure_message("a second step:\n" + _said()).is_equal_approx(0.0, 0.05)
-	assert_float(await _drag(_squad, 2.0)).override_failure_message(_said()).is_equal_approx(2.0, 0.2)
-	await _end()
-	assert_array(_used()).override_failure_message(_said()).is_equal([1, 1])
+	assert_int(_t.lines.filter(func(l: String) -> bool: return l.contains("may step up to")).size()).override_failure_message("a step without a shot:\n" + _said()).is_equal(1)
+	assert_array(_used()).override_failure_message(_said()).is_equal([-1, -1])
