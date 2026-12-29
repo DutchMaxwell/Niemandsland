@@ -14058,6 +14058,9 @@ func _do_next_round(asked_in := 0) -> void:
 		if network_manager != null:
 			network_manager.send_command("request_next_round", {"round": opr_army_manager.current_round}, 0)
 		return
+	if await CoreActivation.settle_away(self):
+		await _do_next_round(asked_in)   # every hold above is asked again
+		return
 	if _solo_alternation_active():
 		_ensure_solo_controller()
 		CoreActivation.close_all(self)   # release the open unit and its restart snapshot before the round autosave

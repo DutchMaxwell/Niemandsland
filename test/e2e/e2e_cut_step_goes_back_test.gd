@@ -29,8 +29,8 @@ func _row(sys: String, id: String, called: String, size: int, rules: Array, more
 		"weapons": [], "loadout": [{"type": "ArmyBookWeapon", "id": id + "w", "name": "Rifle", "range": 24, "attacks": 2, "count": size, "specialRules": []}]}.merged(more, true)
 
 
-## This table is the guest: Mine (with a Captain or as a block) has walked 2" and shot at Foe. Its step is open.
-func _step_open(sys: String, joined := false, rules: Array = ["Hit & Run"]) -> void:
+## This table is the guest: Mine (with a Captain or as a block) has walked 2" (or `stood`) and shot at Foe. Its step is open.
+func _step_open(sys: String, joined := false, rules: Array = ["Hit & Run"], stood := false) -> void:
 	GraphicsSettings.enforce_movement_limit = true
 	_t = await SkirmishTable.boot(self, "O")
 	_t.need_epoch(249)
@@ -55,7 +55,8 @@ func _step_open(sys: String, joined := false, rules: Array = ["Hit & Run"]) -> v
 	_t.net.is_host = false
 	await _t.runner.simulate_frames(5)
 	assert_bool(await _t.start(_unit("Mine"))).override_failure_message(_log()).is_true()
-	await _drag(-2.0)
+	if not stood:
+		await _drag(-2.0)
 	await _shoot()
 	assert_int(int(_unit("Mine").unit_properties.get("shot_round", -1))).override_failure_message("fixture: no shot\n" + _log()).is_equal(1)
 	assert_int(_offers()).override_failure_message("fixture: no step\n" + _log()).is_equal(1)
@@ -140,9 +141,13 @@ func _rejoin() -> void:
 		_tray.node = (_t.main.opr_army_manager.regiments[_unit("Mine").unit_id] as Regiment).tray
 
 
-## The activation is gone here, and this table knows of it what the host was told.
-func _forgotten() -> void:
-	var told: Array = _t.net.wire.filter(func(f: Dictionary) -> bool: return str(f["t"]) == "activation_start").duplicate(true)
+## What the guest has told the host of its activation.
+func _told() -> Array:
+	return _t.net.wire.filter(func(f: Dictionary) -> bool: return str(f["t"]) == "activation_start").duplicate(true)
+
+
+## The activation is gone here, and this table knows of it what the host was told (`told`: what reached it).
+func _forgotten(told: Array) -> void:
 	for id: String in CoreActivation._sessions.keys():
 		CoreActivation.close_session(_t.main, id, false)
 	_t.net.is_host = true
@@ -152,8 +157,8 @@ func _forgotten() -> void:
 
 
 ## The guest stays away: this table is the host now.
-func _host_ends_it() -> void:
-	_forgotten()
+func _host_ends_it(told := _told()) -> void:
+	_forgotten(told)
 	_t.net.peer_to_slot = {2: 2}
 	await CoreActivation.settle_cut(_t.main, 1, true)
 	assert_bool(_unit("Mine").is_activated).override_failure_message(_log()).is_true()
@@ -208,6 +213,7 @@ func test_the_ground_is_tested_once(away: bool, test_parameters := [[false], [tr
 	_mines()
 	await _drag(1.0)
 	assert_int(_dangerous()).override_failure_message("fixture: tested before End\n" + _log()).is_equal(0)
+	var tests := CoreActivation.dangerous_core_runs
 	if away:
 		await _host_ends_it()
 		assert_int(_dangerous()).override_failure_message(_log()).is_equal(0)
@@ -219,7 +225,7 @@ func test_the_ground_is_tested_once(away: bool, test_parameters := [[false], [tr
 	_mines()
 	await _drag(1.0)
 	await _t.end(_unit("Mine"))
-	assert_int(_dangerous()).override_failure_message("no test for the step that ended:\n" + _log()).is_greater(0)
+	assert_int(CoreActivation.dangerous_core_runs - tests).override_failure_message("one test for the step that ended:\n" + _log()).is_equal(1)
 
 
 ## The step has ended and the dice for the ground under it are still out: it is booked, a lost link leaves it. The guest comes back, comes back
@@ -244,7 +250,7 @@ func test_a_step_whose_ground_is_tested_stays(how: String, test_parameters := [[
 		await _host_ends_it()
 	else:
 		if how == "anew":
-			_forgotten()
+			_forgotten(_told())
 			_t.net.peer_to_slot = {2: 1}   # whose start the state to peer 2 carries
 		await _rejoin()
 	assert_array(_places()).override_failure_message(_log()).is_equal(stood)
@@ -253,6 +259,62 @@ func test_a_step_whose_ground_is_tested_stays(how: String, test_parameters := [[
 	dice.set_physics_process(true)
 	dice.show_faces(range(dice.dice_count).map(func(_i: int) -> int: return 6))
 	await _t.runner.simulate_frames(30)
+
+
+## The host knows where the step began before anything of it can reach it: a figure the guest holds shows there without a drop, and the use of a
+## first drop goes out ahead of the word that follows it.
+func test_the_host_knows_the_step_from_its_opening(held: bool, test_parameters := [[true], [false]]) -> void:
+	await _step_open("gf")
+	var began := _places()
+	var marks := _marks()
+	var told := _told()
+	if held:
+		for m: ModelInstance in _unit("Mine").get_alive_models():
+			m.node.global_position.z += INCH   # as the host shows it
+	else:
+		await _drag(1.0)
+	await _host_ends_it(told)
+	assert_array(_places()).override_failure_message("not where the step began:\n" + _log()).is_equal(began)
+	assert_array(_marks()).override_failure_message(_log()).is_equal(marks)
+	assert_int(_said(BACK)).override_failure_message(_log()).is_equal(1)
+
+
+## Only the Captain stepped. He fell afterwards, or he walked back to where he stood: his drops and the marks go, as if he had not.
+func test_the_captains_own_step_is_taken_back(fell: bool, test_parameters := [[true], [false]]) -> void:
+	await _step_open("gf", true, ["Hit & Run"], true)
+	var captain := _unit("Captain")
+	var began := _places()
+	var marks := _marks()
+	await _drag(1.0, "Captain")
+	assert_array(_marks()).override_failure_message("fixture: he has not stepped\n" + _log()).is_not_equal(marks)
+	if fell:
+		var m: ModelInstance = captain.models[0]
+		m.is_alive = false
+		m.wounds_current = 0
+		_t.main.opr_army_manager.set_loose_model_dead(m.node, 1, true, captain.unit_id)
+		began.pop_back()
+	else:
+		await _drag(-1.0, "Captain")
+	await _host_ends_it()
+	assert_array(_places()).override_failure_message(_log()).is_equal(began)
+	assert_array(_marks()).override_failure_message("a mark stays:\n" + _log()).is_equal(marks)
+	assert_array(_t.main.move_trails.ledger.entries_for_unit(captain.unit_id)).override_failure_message("a trail stays").is_empty()
+	assert_int(_said(BACK)).override_failure_message(_log()).is_equal(1)
+
+
+## The host goes on to the next round while the player is away: the step is settled first.
+func test_the_round_goes_on_without_the_player() -> void:
+	await _step_open("gf")
+	var began := _places()
+	await _drag(1.0)
+	_forgotten(_told())
+	_t.net.peer_to_slot = {2: 2}
+	_t.main.solo_ai_slots = {3: true}   # a room with the computer, which has nothing to do
+	assert_bool(await _t.confirm_next_round()).override_failure_message("fixture: no Next Round").is_true()
+	await _t.runner.simulate_frames(10)
+	assert_int(_t.main.opr_army_manager.current_round).override_failure_message(_log()).is_equal(2)
+	assert_array(_places()).override_failure_message("half a step stays:\n" + _log()).is_equal(began)
+	assert_int(_said(BACK)).override_failure_message(_log()).is_equal(1)
 
 
 ## Nobody has moved for the step yet: there is nothing to take back and nothing to say.

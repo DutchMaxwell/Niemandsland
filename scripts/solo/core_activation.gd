@@ -6507,6 +6507,8 @@ static func _begin_last_move(main, gu: GameUnit, inches: float, rule: String, wh
 	var msg := "%s — drag%s, then press End" % [what, " up to %.0f\"" % inches if own.is_empty() else ""]
 	main._log_rule_event(BattleLog.Category.MOVEMENT, msg)
 	main._show_toast(msg)
+	if step:
+		_tell_start(main, gu)   # before the first drag: a held figure shows at the other tables ahead of its drop
 
 
 ## Where the step of `gu` begins, in the words of `_start_of`: who comes back after a lost connection starts it again from there.
@@ -7782,7 +7784,7 @@ static func reset_to_start(main, gu: GameUnit, line: String) -> void:
 		UndoManager.MoveTakebackAction.new(block, block_at, block_rot, 0, gu.unit_id, gu.get_name(),
 			-1, null, null, null).undo()
 	var round_no: int = main.opr_army_manager.current_round
-	var units: Array = [gu] + gu.get_attached_heroes()   # a joined hero's models record their drops under its own key
+	var units: Array = s.get("began", [gu] + gu.get_attached_heroes())   # a joined hero's models record their drops under its own key
 	var drops: Array = []   # [unit, drop id] of this round
 	for u in units:
 		for e in _activation_entries(main, gu, u.unit_id):
@@ -7983,6 +7985,14 @@ static func settle_all(main) -> void:
 		await settle_cut(main, seat, true)
 
 
+## The round is to go on while a player is away: what the lost connection has left is settled first, as when their time is over. True: it was.
+static func settle_away(main) -> bool:
+	var gone: Array = _told_starts.keys().filter(func(seat: int) -> bool: return main._solo_peer_for_slot(seat) == 0)
+	for seat: int in gone:
+		await settle_cut(main, seat, true)
+	return gone.any(func(seat: int) -> bool: return told_start(seat).is_empty())
+
+
 ## The host settles what a lost connection has left of `seat`'s activation, once: the player's table stands again, or they
 ## stay away. No die of an attack is recorded: the unit is back at its start. Otherwise this table finishes the attack; its
 ## player still has the End, and for one who stays away this table ends it. The Morale Tests for other wounds are taken.
@@ -8089,9 +8099,14 @@ static func _step_back(main, gu: GameUnit, s: Dictionary) -> void:
 	if step.is_empty() or SoloController.unit_gone(gu) or gu.unit_properties.has("embarked_in"):
 		return
 	var went := _put_back(main, gu, step)
-	for u: GameUnit in [gu] + gu.get_attached_heroes():
+	for u: GameUnit in _who_began(main, step):
 		main._sync_unit_property(u, "hit_and_run_round", step["stepped_before"].get(u.unit_id))
 	if went: main._log_rule_event(BattleLog.Category.MOVEMENT, "%s: the step after its shot was cut off and goes back to where it began." % gu.get_name())
+
+
+## The squad and the Heroes it had when `s` was noted: one of them may have fallen since.
+static func _who_began(main, s: Dictionary) -> Array:
+	return s["moved_before"].keys().map(main.opr_army_manager.get_game_unit_by_id).filter(func(u: GameUnit) -> bool: return u != null)
 
 
 ## `gu` stands again where `s` says it began, at every table. False: it had not left.
@@ -8100,10 +8115,10 @@ static func _put_back(main, gu: GameUnit, s: Dictionary) -> bool:
 		return m.node != null and s["rows"].has(int(m.node.get_meta("network_id", 0))))
 	var from: Array = here.map(func(m: ModelInstance) -> Array: return s["rows"][int(m.node.get_meta("network_id", 0))])
 	var trays: Array = RegimentTray.trays_of(here).filter(func(t: RegimentTray) -> bool: return s["rows"].has(int(t.get_meta("network_id", 0))))
-	_sessions[gu.unit_id] = s.merged({"start_own": here, "start_pos": from.map(func(r: Array) -> Vector3: return r[0]),
+	_sessions[gu.unit_id] = s.merged({"began": _who_began(main, s), "start_own": here, "start_pos": from.map(func(r: Array) -> Vector3: return r[0]),
 		"start_trays": trays.map(func(t: RegimentTray) -> Array: return [t] + s["rows"][int(t.get_meta("network_id", 0))]),
 		"start_rot": from.map(func(r: Array) -> float: return r[1]), "transcript": []})
-	var left: bool = has_moved(main, gu) or back_rows(gu).any(func(row: Array) -> bool: return row[0].global_position.distance_to(row[1]) > 0.001 \
+	var left: bool = _who_began(main, s).any(func(u: GameUnit) -> bool: return _dropped(main, gu, u)) or back_rows(gu).any(func(row: Array) -> bool: return row[0].global_position.distance_to(row[1]) > 0.001 \
 			or absf(angle_difference(row[0].rotation.y, row[2])) > 0.001)   # 1 mm, 0.06 degrees: a small turn alone goes back too
 	if left:
 		reset_to_start(main, gu, "")
@@ -8119,13 +8134,17 @@ static func group_has_moved(main, host: GameUnit, rows: Array = []) -> bool:
 	return false
 
 
+## Has `member` a drop of this round in the activation of `gu`?
+static func _dropped(main, gu: GameUnit, member: GameUnit) -> bool:
+	return _activation_entries(main, gu, member.unit_id).any(func(e: Dictionary) -> bool:
+		return int(e.get("round", -1)) == main.opr_army_manager.current_round)
+
+
 ## Step 33: whether a model of `gu` moved this activation: more than the table's drop floor (0.1") from its start, or an
 ## entry of this round in the unit's ledger.
 static func has_moved(main, gu: GameUnit, rows: Array = []) -> bool:
-	var round_no: int = main.opr_army_manager.current_round
-	for e in _activation_entries(main, gu, gu.unit_id):
-		if int(e.get("round", -1)) == round_no:
-			return true
+	if _dropped(main, gu, gu):
+		return true
 	for row in (start_rows(gu) if rows.is_empty() else rows):
 		var p: Vector3 = (row[0] as Node3D).global_position
 		if Vector2(p.x, p.z).distance_to(Vector2((row[1] as Vector3).x, (row[1] as Vector3).z)) * 39.3701 > 0.1:
