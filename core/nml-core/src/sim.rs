@@ -6517,7 +6517,11 @@ pub fn hit_and_run_proposal(
             .map(|(n, _, _)| n)
     };
     let fired = !each || state.fired_round[at] == state.round;
-    let rule = (distance_in > 0.0 && state.alive[at] > 0 && fired).then(|| pick(at)).flatten();
+    let carried = (state.alive[at] > 0).then(|| pick(at)).flatten();
+    if let (false, Some(rule)) = (fired, &carried) {
+        answer.note = format!("{rule}: {name} stays put - it did not fire");
+    }
+    let rule = carried.filter(|_| distance_in > 0.0 && fired);
     if let Some(rule) = rule {
         if rule_on(epoch, crate::acts::EPOCH_73_V36) && !each
             && state.attached[si].iter().any(|&h| state.alive[h] > 0 && pick(h).is_none())
@@ -6538,9 +6542,6 @@ pub fn hit_and_run_proposal(
                 return answer;
             }
         }
-    }
-    if let Some(rule) = (!fired && state.alive[at] > 0).then(|| pick(at)).flatten() {
-        answer.note = format!("{rule}: {name} stays put - it did not fire");
     }
     answer.refused = true;
     answer.log = if fired { format!("{name} has already shot this round — it cannot move now") } else { format!("{name} did not fire - it has no step after the volley") };
