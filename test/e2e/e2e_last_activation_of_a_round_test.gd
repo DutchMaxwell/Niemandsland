@@ -98,7 +98,7 @@ func test_a_declined_landing_that_ends_the_round_leaves_nothing_to_do_by_hand(se
 ## The control: an End the core did not take still names its rule, once.
 func test_an_end_the_core_did_not_take_is_still_named(timeout := 120000) -> void:
 	await _setup("H", "gff", "Mend")
-	await _walk_too_far()
+	bearer.source_data = null   # A unit without an army profile ends by hand.
 	t.end(bearer)
 	await _until_handed_over("")
 	assert_array(_by_hand()).is_equal(["Bearer: resolve Mend by hand (activation)"])
@@ -143,22 +143,14 @@ func test_a_dropped_activation_does_not_answer_for_the_next_one(core_first: bool
 	assert_array(_by_hand()).is_equal(["Bearer: resolve Precision Spotter by hand (activation)"] if core_first else [])
 
 
-## A move under Charge that makes no charge and goes farther than a Rush, ended while the table enforces the move limit: the
-## core refuses this End and the table ends the activation beside it.
-func _walk_too_far() -> void:
-	GraphicsSettings.enforce_movement_limit = false
-	await t.walk(bearer, 0.0, -15.0, CoreActivation.CAP_CHARGE)
-	GraphicsSettings.enforce_movement_limit = true
-
-
-## Ends the bearer's activation up to its withdrawal card, taken by the core or not (`_walk_too_far`).
+## Leave the unit without an army profile for an End the core cannot take.
 func _end_with_card(core: bool) -> void:
-	if core:
-		t.main.object_manager.set_movement_cap(CoreActivation.CAP_ADVANCE)
-	else:
-		await _walk_too_far()
+	var profile = bearer.source_data
+	if not core:
+		bearer.source_data = null
 	t.end(bearer)
 	await _until(func() -> bool: return _card() != null)
+	bearer.source_data = profile
 	assert_bool(CoreActivation.resolved_by_core(t.main, bearer)).override_failure_message("whether the core took this End").is_equal(core)
 
 

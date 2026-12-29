@@ -16,7 +16,7 @@ pub(super) fn own_steps(state: &State, u: usize, epoch: u32) -> Vec<usize> {
     std::iter::once(host).chain(state.attached[host].iter().copied()).collect()
 }
 
-/// A volley of `si`'s unit begins: only who fires in it has fired.
+/// An activation of `si`'s unit: only who fires in it, or strikes while it moves, has fired.
 pub(super) fn forget_shots(state: &mut State, si: usize, epoch: u32) {
     for u in own_steps(state, si, epoch) { state.fired_round[u] = -1; }
 }

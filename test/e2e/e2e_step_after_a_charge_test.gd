@@ -270,6 +270,13 @@ func test_the_hero_gets_its_full_ring_back(seat: String, end: bool, test_paramet
 		_t.main.opr_army_manager.advance_round()
 		assert_int(_t.main.opr_army_manager.current_round).is_equal(2)
 	assert_float(_hero_inches(hero)).is_equal(0.0)
+	if not end:
+		# While the activation is open its walk counts, on the Hero as on its unit; the game's round end closes it first.
+		var units := _t.ring(_runner.models[0])
+		await _t.runner.simulate_frames(2)   # the ring just cleared still has its labels in this frame
+		assert_str(_t.ring(hero.models[0])).is_equal(units)
+		CoreActivation.close_all(_t.main)
+		await _t.runner.simulate_frames(2)
 	assert_str(_t.ring(hero.models[0])).is_equal(full)
 
 
