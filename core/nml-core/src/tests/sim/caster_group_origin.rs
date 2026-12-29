@@ -514,7 +514,7 @@ fn the_default_bearer_sees_from_its_own_base_behind_a_wall() {
 fn a_conduit_carrier_behind_a_wall_does_not_count_a_pair() {
     let seams = Seams { rules_epoch: E, ..Default::default() };
     let (mut st, mut statics) = caster_line(
-        vec![[30. * IN2M, 0., 0.], [-1. * IN2M, 0., 0.]],
+        vec![[30. * IN2M, 0., 0.], [-IN2M, 0., 0.]],
         Some([8. * IN2M, 0., 0.]),
         Some([0., 0., 0.]),
         "Spell Conduit",
