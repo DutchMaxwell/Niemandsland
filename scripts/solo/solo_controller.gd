@@ -4128,6 +4128,7 @@ func _core_plan(state: Dictionary, me: int) -> Dictionary:
 		core_join_units(_core_node, state)
 	var plain: Dictionary = BattleSim.state_to_plain(state, false)
 	AiActRecorder._stamp_gate_reads(state, plain)   # M2-0d per-unit charge-gate reads
+	plain["second_wind"] = CoreActivation.second_wind_plain(state, self)
 	var statics := {"opener_seat": AiPlanner.opener_seat,
 		"playout_search": AiPlanner.playout_search,
 		"fit_mode": false, "playout_net": {}}
@@ -9053,10 +9054,10 @@ func spend_second_wind(unit: GameUnit) -> String:
 				_sync_unit_latch(m, "vs_mark_round", null)
 	unit.is_activated = spend.activated
 	unit.is_fatigued = spend.fatigued
-	# In co-op either machine can book a new activation, including the computer's.
-	if _preview_depth == 0 and is_ai_seat.is_valid() and is_ai_seat.call(ai_slot) \
+	# In co-op the computer's spend has no prompt wrapper, so send it here (human spends go via SecondWindPrompt._spend).
+	if _preview_depth == 0 and is_ai_seat.is_valid() and is_ai_seat.call(int(unit.unit_properties.get("player_id", 0))) \
 			and network_manager != null and network_manager.is_multiplayer_active():
-		network_manager.send_command("second_wind_spent", {"unit_id": unit.unit_id, "uses": {key: spend.uses}}, 0)
+		network_manager.send_command("second_wind_spent", {"unit_id": unit.unit_id, "uses": _second_wind_round_uses.duplicate()}, 0)
 	for e in RulesRegistry.unit_rules_of_primitive(unit, "Second Wind"):
 		return str((e as Dictionary)["name"])
 	return "Second Wind"

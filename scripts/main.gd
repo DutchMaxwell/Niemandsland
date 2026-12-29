@@ -2551,7 +2551,9 @@ func _solo_after_activation() -> void:
 		return
 	# Coverage wave — Second Wind (Inquisitorial Agent / Martial Prowess): before the round closes,
 	# a carrier may buy a SECOND activation (once per game, 1/3-of-carriers cap per round).
-	if await TableLeaving.counted(self, SecondWindPrompt.offer.bind(self, [solo_controller.human_slot])) != 0:
+	var sw_seats := CoreActivation.human_seats(self)
+	sw_seats.sort()
+	if await TableLeaving.counted(self, SecondWindPrompt.offer.bind(self, sw_seats)) != 0:
 		return
 	var sw := solo_controller.second_wind_candidate()
 	var sw_rule := solo_controller.spend_second_wind(sw) if sw != null else ""
@@ -8579,8 +8581,21 @@ func _solo_choice_local(unit: GameUnit, id: String, options: Array, wounds := 0,
 	if _solo_batch:
 		return ""
 	if id.get_slice(":", 0) == "parry_pick":
-		var attacker := opr_army_manager.get_game_unit_by_id(id.get_slice(":", 1))
-		return await ParryPickCard.ask(self, attacker.get_name() if attacker != null else "the attacker", ctx.get("parry", {}))
+		var parry: Dictionary = ctx.get("parry", {})
+		var attacker := str(parry.get("attacker", ""))
+		if attacker.is_empty():
+			var attacker_unit := opr_army_manager.get_game_unit_by_id(id.get_slice(":", 1))
+			attacker = attacker_unit.get_name() if attacker_unit != null else "the attacker"
+		var live := {"card": null, "over": false}
+		var owner_key := _bind_owner_cancel(func() -> void:
+			live["over"] = true
+			var c: Variant = live.get("card")
+			if is_instance_valid(c) and c is PromptCard:
+				(c as PromptCard).resolve(""))
+		var picked: String = await ParryPickCard.ask(self, attacker, parry, live)
+		if not owner_key.is_empty():
+			_solo_owner_cancel.erase(owner_key)
+		return picked
 	if id.begins_with("reanimation:"):
 		return await _solo_prompt_core_reanimation(unit, wounds, options, ctx.get("spots", []))
 	if id.get_slice(":", 0) == "reckless_piercing":
@@ -12379,6 +12394,15 @@ func _reinforcement_sacrifice(unit: GameUnit) -> void:
 				unit.get_name(), trigger, SoloController.reinforcement_zone_text(zone), due], ai)
 
 
+## A unit that was removed for its copy and is brought back by hand stands here itself: no copy of it arrives.
+func reinforcement_taken_back(unit: GameUnit) -> void:
+	if SoloController.reinforcement_due_round(unit) < 0:
+		return
+	_sync_unit_property(unit, "reinforcement_due_round", null)
+	_log_rule_event(BattleLog.Category.GENERAL,
+		"Reinforcement: %s is back on the table by hand, so no copy of it arrives" % unit.get_name(), _solo_is_ai_unit(unit))
+
+
 ## The Reinforcement beat of a round start, after the Ambushers, decided by the rules core (rules epoch 121).
 func _reinforcement_round_start(round_number: int) -> void:
 	# `NmlCore.reinforcement_round_start`: the whole copy at its one moment, or the return is lost (RULING 08.12.b).
@@ -14121,6 +14145,12 @@ func _do_next_round(asked_in := 0) -> void:
 	if (_online_turn_room() or _online_ai_room()) and not _turn_is_host():
 		if network_manager != null:
 			network_manager.send_command("request_next_round", {"round": opr_army_manager.current_round}, 0)
+		return
+	var table := _table_generation
+	var settled: bool = await CoreActivation.settle_away(self)
+	if table != _table_generation: return   # replaced meanwhile: the press was the old table's
+	if settled:
+		await _do_next_round(asked_in)   # every hold above is asked again
 		return
 	if _solo_alternation_active():
 		_ensure_solo_controller()

@@ -881,6 +881,9 @@ func _log_manual_toggle(game_unit: GameUnit, status: String, on: bool) -> void:
 func _log_manual_revive(game_unit: GameUnit, scope: String) -> void:
 	var pid: int = int(game_unit.unit_properties.get("player_id", 1))
 	_log_manual_correction("P%d revives %s%s" % [pid, scope, game_unit.get_name()])
+	var main_node := get_node_or_null("/root/Main")
+	if main_node != null and main_node.has_method("reinforcement_taken_back"):
+		main_node.reinforcement_taken_back(game_unit)
 
 
 ## Helper to get GameUnit from context (supports both unit and model selection)
