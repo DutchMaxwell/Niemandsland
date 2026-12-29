@@ -11192,6 +11192,7 @@ func _solo_split_commit() -> void:
 ## activation exactly as after any other attack.
 func _solo_human_free_roll(attacker: GameUnit, target: GameUnit, why: String) -> void:
 	_solo_hand_roll(attacker, target, why)
+	CoreActivation.note_hand_shot(self, attacker)
 
 
 func _solo_hand_roll(attacker: GameUnit, target: GameUnit, why: String) -> void:
