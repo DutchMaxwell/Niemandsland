@@ -114,6 +114,7 @@ const SYNCABLE_UNIT_PROPERTIES: PackedStringArray = [
 	"reckless_backfire_round",      # Reckless Piercing: the round enemies carry AP(+1) against it (int)
 	"mind_control_moved_round",     # the round Mind Control last moved this unit (int; once per round)
 	"hit_and_run_round", "strafe_round", "shot_round", "fought_round",
+	"fired_round",                  # the round in which this member of a joined unit fired (int): his own step after a shot
 	"activated_via_coordinate", "disembarked_round", "exit_move_round", "reanimated_round", "activation_started_round",
 	"morale_owed",   # [round, models, wounds, seat] before the first wounds of `seat`'s open action (CoreActivation.settle_cut)
 	"spawn_offered_round", "spawn_spent",   # per model and rule
