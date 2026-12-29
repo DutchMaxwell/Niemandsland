@@ -217,8 +217,10 @@ static func _watch_answer(card: PromptCard, wait: AnswerWait, unanswered: Varian
 	var tree := Engine.get_main_loop() as SceneTree
 	await tree.process_frame
 	while is_instance_valid(card) and card._outcome.is_empty() and card.is_inside_tree():
-		await card.get_tree().process_frame
-	var result: Variant = unanswered if not is_instance_valid(card) or card._outcome.is_empty() else card._outcome[0]
+		await tree.process_frame
+	if not is_instance_valid(card):
+		return   # freed without an answer: the caller ends silently, as on main
+	var result: Variant = unanswered if card._outcome.is_empty() else card._outcome[0]
 	if is_instance_valid(card) and card.animate and card.is_inside_tree() and not UiMotion.reduced():
 		var tween := card._fade(false)
 		while is_instance_valid(card) and tween != null and tween.is_valid() and tween.is_running():

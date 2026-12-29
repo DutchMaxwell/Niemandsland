@@ -126,3 +126,16 @@ func test_prompt_card_freed_while_fading_out_still_answers() -> void:
 	_close_on_next_frame(card)
 	await _frames(10)
 	assert_array(answers).contains_exactly([true])
+
+
+func test_prompt_card_freed_without_an_answer_ends_the_caller_silently() -> void:
+	var card := PromptCard.new("Question", "Body", "Yes", "No")
+	card.animate = true
+	add_child(card)
+	var answers: Array = []
+	var wait := card.answer()
+	wait.connect(func(value: Variant) -> void: answers.append(value))
+	await _frames(1)
+	_close_on_next_frame(card)
+	await _frames(10)
+	assert_array(answers).is_empty()
