@@ -17961,10 +17961,12 @@ func _on_network_command(type: String, payload: Variant, _from_peer: int) -> voi
 		var attempt := int(payload.get("attempt", 0))
 		if network_manager.table_number.stands(_from_peer, attempt):
 			print("[StateSync] The table of peer %d stands (attempt %d)" % [_from_peer, attempt])
-			CoreActivation.settle_cut(self, network_manager.slot_for_peer(_from_peer), false)
-			network_manager.seat_is_settled(network_manager.slot_for_peer(_from_peer))
-			if has_node("AuraPickPanel"):
-				$AuraPickPanel.begin_again()
+			var seat := int(network_manager.peer_to_slot.get(_from_peer, 0))
+			if seat > 0:
+				CoreActivation.settle_cut(self, seat, false)
+				network_manager.seat_is_settled(seat)
+				if has_node("AuraPickPanel"):
+					$AuraPickPanel.begin_again()
 	elif type == "sync_ai_slots" and payload is Dictionary \
 			and (payload as Dictionary).get("slots") is Array \
 			and _from_peer == 1 and not _turn_is_host():
