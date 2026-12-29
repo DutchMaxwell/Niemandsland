@@ -394,3 +394,38 @@ use super::*;
         assert!(!joined_second_wind_used(CURRENT_RULES_EPOCH, false), "the live epoch checks every joined hero");
         assert!(joined_second_wind_used(CURRENT_RULES_EPOCH, true), "a joined hero with the rule keeps the use");
     }
+
+    /// Co-op C6c: Second Wind start & uses are keyed by owner seat (never folded under side 1) in both
+    /// roster orders, and round-end `finish_activation` still reopens P2 after P1 spent theirs.
+    #[test]
+    fn coop_second_wind_is_tracked_per_owner_in_both_roster_orders() {
+        let epoch = crate::acts::EPOCH_199_MARK_GRANTS;
+        let l_p1: crate::io::PlainLedger =
+            serde_json::from_str(r#"{"second_wind_start":1,"second_wind_uses":1,"second_wind_used":true}"#).unwrap();
+        let l_p2: crate::io::PlainLedger =
+            serde_json::from_str(r#"{"second_wind_start":4,"second_wind_uses":0,"second_wind_used":false}"#).unwrap();
+        for p1_first in [true, false] {
+            let (mut st, mut statics) = buff_line();
+            st.attached = Rc::new(vec![Vec::new(); 4]);
+            st.attached_to = Rc::new(vec![None; 4]);
+            let (i1, i2) = if p1_first { (0, 1) } else { (1, 0) };
+            st.player = vec![1, 1, 2, 2];
+            st.owner = if p1_first { vec![1, 2, 3, 3] } else { vec![2, 1, 3, 3] };
+            st.alive = vec![2, 2, 2, 0];
+            st.activated = vec![true, true, true, true];
+            for s in &mut statics { s.second_wind_active = true; }
+            crate::io::fold_ledger(&mut st, i1, &l_p1, epoch, 2, false, -1);
+            crate::io::fold_ledger(&mut st, i2, &l_p2, epoch, 2, false, -1);
+            assert_eq!(st.second_wind_start.get(&1).copied(), Some(1), "p1_first={p1_first}: P1 start stays 1");
+            assert_eq!(st.second_wind_start.get(&2).copied(), Some(4), "p1_first={p1_first}: P2 start stays 4");
+            assert_eq!(st.second_wind_uses_at(epoch, 1), 1, "p1_first={p1_first}: P1 used 1");
+            assert_eq!(st.second_wind_uses_at(epoch, 2), 0, "p1_first={p1_first}: P2 used 0");
+            assert_eq!(second_wind_candidate(&statics, &st, 1, epoch), None, "p1_first={p1_first}: P1 cap full");
+            assert_eq!(second_wind_candidate(&statics, &st, 2, epoch), Some(i2), "p1_first={p1_first}: P2 still eligible");
+            let seams = Seams { rules_epoch: epoch, hero_attach: true, ..Seams::default() };
+            let after = crate::sim::finish_activation(&statics, &st, st.clone(), i1, seams, Cover::Recorded(None));
+            assert!(!after.activated[i2], "p1_first={p1_first}: round end reopens P2's carrier after P1 spent theirs");
+            assert_eq!(after.second_wind_uses_at(epoch, 2), 1, "p1_first={p1_first}: P2 spend booked under owner 2");
+            assert_eq!(after.second_wind_uses_at(epoch, 1), 1, "p1_first={p1_first}: P1 uses untouched");
+        }
+    }

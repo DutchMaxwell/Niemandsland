@@ -86,7 +86,7 @@ func before_test() -> void:
 	_main.solo_ai_slots = {}
 	SoloHarness.instant(_main, false)
 	# The core checks Hero and Versatile Defense for human units. Keep this transcript specific to Takedown.
-	CoreActivation._choice_on = {"feat": false, "takedown_model": false, "wound_alloc": false, "hero_morale": false, "versatile_defense": false}
+	CoreActivation._choice_on = {"feat": false, "takedown_model": false, "wound_alloc": false, "hero_morale": false, "versatile_defense": false, "parry_pick": false}
 
 
 func after_test() -> void:
