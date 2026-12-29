@@ -1071,7 +1071,7 @@ fn straight_flight(path: &[[f64; 2]]) -> bool {
 }
 
 /// Float noise of the distance check, in inches (the trail arrives as f32 world points).
-const MOVE_NOISE_IN: f64 = 1e-3;
+pub(crate) const MOVE_NOISE_IN: f64 = 1e-3;
 /// A player's own drop: the book gives no tolerance, 0.01" is float noise only.
 pub(crate) const PLAYER_DROP_SLACK_IN: f64 = 0.01;
 
@@ -1470,10 +1470,34 @@ pub(crate) fn judged_as_block_charge(state: &State, si: usize, seams: Seams, ter
     terrain.is_valid() && crate::mv::block::closes_as_block(state, si, seams.rules_epoch)
 }
 
-/// The inches that search is given on the activation step, for the check and the landing alike.
-pub(crate) fn block_charge_band_in(statics: &[UnitStatic], state: &State, si: usize, bounding_in: f64, seams: Seams, terrain: &Terrain) -> f64 {
-    let full = allowance(statics, state, si, seams, terrain).charge + bounding_in;
-    group_change(state, si, seams.rules_epoch).apply(full, CHARGE) + DOOR_BAND_SLACK_IN + MOVE_NOISE_IN
+/// AoF: Regiments: unit `si`'s block Charge band at `ti` with `rolled_in` inches rolled, `[without, with]` Versatile Reach
+/// (equal where it has none): every rule of a Charge at that enemy counts and its Melee Shrouding cuts, as for a model's drop.
+pub(crate) fn block_charge_bands(statics: &[UnitStatic], state: &State, si: usize, ti: usize, rolled_in: f64, seams: Seams, terrain: &Terrain) -> [f64; 2] {
+    let (full, vr) = charge_band_at(statics, state, si, ti, rolled_in, seams, terrain);
+    let us = &statics[state.roster.profile[si]];
+    let reach = us.versatile_reach_charge_in.filter(|_| !us.melee.is_empty()).unwrap_or_default();
+    let change = group_change(state, si, seams.rules_epoch);
+    [full - vr, full - vr + reach].map(|b| shrouded(statics, state, ti, change.apply(b, CHARGE), seams))
+}
+
+/// The log lines of the rules in `bands` against `ti`; `picked` = the Charge needs Versatile Reach.
+fn block_charge_lines(statics: &[UnitStatic], state: &State, (si, ti): (usize, usize), [plain, with]: [f64; 2], picked: bool, seams: Seams) -> Vec<LogLine> {
+    let name = |u: usize| &statics[state.roster.profile[u]].name;
+    let cut = target_shroud(statics, state, ti, seams.rules_epoch).map(|_| LogLine { rule: "melee_shrouding", category: Category::Movement, side: state.player[ti],
+        text: format!("Melee Shrouding: the charge at {} is cut to {:.0}\"", name(ti), if picked { with } else { plain }), detail: None });
+    cut.into_iter().chain(picked.then(|| versatile_line(state, si, name(si), with - plain))).collect()
+}
+
+/// The block search's Charge at `ti` ending in `pose`, for the check and the landing alike: judged without Versatile Reach
+/// first, which is picked only where the block gets there no other way. `true` = picked.
+#[allow(clippy::too_many_arguments)]
+pub(crate) fn judge_block_charge(state: &State, terrain: &Terrain, (si, ti): (usize, usize), pose: &BlockPose, [plain, with]: [f64; 2], slack_in: f64, rules_epoch: u32)
+    -> Option<(Result<crate::mv::step::Landing, String>, bool)> {
+    let judge = |band| crate::mv::block::placed_charge(state, terrain, si, ti, pose, band + slack_in, rules_epoch);
+    match judge(plain) {
+        Some(Err(_)) if with > plain => judge(with).map(|r| (r, true)),
+        other => other.map(|r| (r, false)),
+    }
 }
 
 /// AoF: Regiments: block `b` of unit `si` moves to `pose` by `kind` (a Hold only turns in place). The core checks it as
@@ -1496,6 +1520,9 @@ fn check_block_move(statics: &[UnitStatic], state: &State, si: usize, seams: Sea
         _ => return Check::Refused { reason: "movement mode not declared".to_string() },
     };
     let full = group_change(state, si, seams.rules_epoch).apply(full, kind);
+    // a named Charge is held to the band at that enemy
+    let at = drop.target.filter(|_| kind == CHARGE).map(|t| (t, block_charge_bands(statics, state, si, t, rolled, seams, terrain)));
+    let full = at.map_or(full, |(_, bands)| bands[1]);
     let ((s, c), a, deep) = (pose.facing_rad.sin_cos(), pose.anchor, b.half_extents[1]);
     let to = Pose { centre: [a[0] - s * deep, a[1], a[2] - c * deep], facing_rad: pose.facing_rad };
     // a drop that also names where the models stand must stand them where the pose puts them
@@ -1505,15 +1532,22 @@ fn check_block_move(statics: &[UnitStatic], state: &State, si: usize, seams: Sea
     // From 205 a player's charge is judged as the computer's own: the search's end, or one as good (spec RG-16c). A unit
     // that may not Charge takes the way below, which refuses it.
     if let Some(ti) = drop.target.filter(|_| kind == CHARGE && !us.unmovable && !us.cumbersome && judged_as_block_charge(state, si, seams, terrain)) {
-        match crate::mv::block::placed_charge(state, terrain, si, ti, &pose, full + slack_in, seams.rules_epoch) {
-            Some(Ok(land)) => {
+        let bands = block_charge_bands(statics, state, si, ti, rolled, seams, terrain);
+        match judge_block_charge(state, terrain, (si, ti), &pose, bands, slack_in, seams.rules_epoch) {
+            Some((Ok(land), picked)) => {
                 if crate::regiment_move::stood(state, si, to).is_some_and(|st| stray(&std::iter::once(si).chain(state.attached[si].iter().copied()).flat_map(|u| st.positions[u].clone()).collect::<Vec<_>>())) {
                     return astray();
                 }
                 let line = |text| LogLine { rule: "pivot", category: Category::Movement, side: state.player[si], text, detail: None };
-                return Check::Ok { lines: land.notes.lines.into_iter().map(line).collect() };
+                let lines = block_charge_lines(statics, state, (si, ti), bands, picked, seams);
+                return Check::Ok { lines: lines.into_iter().chain(land.notes.lines.into_iter().map(line)).collect() };
             }
-            Some(Err(reason)) if enforce => return Check::Refused { reason },
+            Some((Err(mut reason), _)) if enforce => {
+                if target_shroud(statics, state, ti, seams.rules_epoch).is_some() {
+                    reason.push_str(&format!(" Melee Shrouding cuts this charge to {:.0}\".", bands[1]));
+                }
+                return Check::Refused { reason };
+            }
             _ => {}
         }
     }
@@ -1557,6 +1591,7 @@ fn check_block_move(statics: &[UnitStatic], state: &State, si: usize, seams: Sea
         let text = format!("Quick Shot: {} rushes sideways or back, up to half its move", us.name);
         lines.push(LogLine { rule: "quick_shot", category: Category::Movement, side: state.player[si], text, detail: None });
     }
+    lines.extend(at.into_iter().flat_map(|(t, bands)| block_charge_lines(statics, state, (si, t), bands, x > bands[0] + slack_in && bands[1] > bands[0], seams)));
     Check::Ok { lines }
 }
 

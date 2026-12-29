@@ -42,7 +42,11 @@ pub fn preview(state: &State, u: usize, statics: &[UnitStatic], terrain: &Terrai
         Mode::Rush => change.apply(al.rush + rolled, crate::sim::RUSH),
         Mode::Charge => change.apply(al.charge + rolled, crate::sim::CHARGE),
     };
-    let named = target.map(|v| (v, change.apply(al.charge + rolled, crate::sim::CHARGE) + PLAYER_DROP_SLACK_IN));
+    // a named Charge is held to the band at that enemy (`follow` refuses a target that is none)
+    let at = target.filter(|&v| v < state.units() && !state.positions[v].is_empty())
+        .map(|v| crate::activation::block_charge_bands(statics, state, u, v, rolled, seams, terrain)[1]);
+    let band = if mode == Mode::Charge { at.unwrap_or(band) } else { band };
+    let named = target.map(|v| (v, at.unwrap_or(band) + PLAYER_DROP_SLACK_IN));
     // The rolled step a Hold keeps (`activation::rolled_hold`) may come with a turn as wide as a Hold's.
     // The roll is asked first: nothing dragged yet is a step only for a unit that rolled one.
     let step = |inches| crate::activation::rolled_hold::within_roll(crate::sim::ADVANCE, inches, rolled, state.command_epoch);

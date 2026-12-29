@@ -17938,8 +17938,9 @@ fn resolve_with(
         // legs walked, the side reached and the target's own turn.
         let block_land = match (cover, ci, dice.as_ref().and_then(|d| d.0.placed_pose())) {
             (Cover::Board(t), Some(ti), Some(pose)) if kind == CHARGE && crate::activation::judged_as_block_charge(&next, si, seams, t) => {
-                let band = crate::activation::block_charge_band_in(statics, &next, si, start_of(&next, si), seams, t);
-                crate::mv::block::placed_charge(&next, t, si, ti, &pose, band, seams.rules_epoch).and_then(Result::ok)
+                let bands = crate::activation::block_charge_bands(statics, &next, si, ti, start_of(&next, si), seams, t);
+                let slack = crate::mv::step::DOOR_BAND_SLACK_IN + crate::activation::MOVE_NOISE_IN;
+                crate::activation::judge_block_charge(&next, t, (si, ti), &pose, bands, slack, seams.rules_epoch).and_then(|(land, _)| land.ok())
             }
             _ => None,
         };
