@@ -822,11 +822,16 @@ func _act_disembark(unit: GameUnit) -> Dictionary:
 func _set_embarked(unit: GameUnit, transport: GameUnit, embarked: bool, toward := Vector3.INF, spots := []) -> bool:
 	if not army_manager.set_unit_embarked(unit, transport, embarked, toward, spots):
 		return false
-	if network_manager != null and network_manager.has_method("broadcast_unit_embark"):
-		network_manager.broadcast_unit_embark(unit.unit_id, transport.unit_id, embarked)
-	if not embarked:
-		_broadcast_positions(unit)
+	tell_embarked(network_manager, unit, transport, embarked)
 	return true
+
+
+## Tells the other tables that `unit` got into or out of `transport` here. Who got out stands there where they stand here.
+static func tell_embarked(net: Object, unit: GameUnit, transport: GameUnit, embarked: bool) -> void:
+	if net != null and net.has_method("broadcast_unit_embark"):
+		net.broadcast_unit_embark(unit.unit_id, transport.unit_id, embarked)
+	if not embarked:
+		_tell_positions(net, unit)
 
 
 func eligible_ai_units() -> Array:
@@ -8877,7 +8882,7 @@ func occupied_from_live_bases() -> Array:
 	return out
 
 
-func _deploy_models(unit: GameUnit) -> Array:
+static func _deploy_models(unit: GameUnit) -> Array:
 	# Joined heroes deploy in the same grid as their host.
 	var out: Array = unit.get_alive_models()
 	if unit.has_method("get_attached_heroes"):
@@ -8946,7 +8951,11 @@ func _place_unit_at(unit: GameUnit, spot: Vector2, leg := "") -> void:
 
 ## Broadcast the unit's CURRENT model positions (incl. attached heroes) as one move batch (MP mirror).
 func _broadcast_positions(unit: GameUnit) -> void:
-	if network_manager == null or not network_manager.has_method("broadcast_move_batch"):
+	_tell_positions(network_manager, unit)
+
+
+static func _tell_positions(net: Object, unit: GameUnit) -> void:
+	if net == null or not net.has_method("broadcast_move_batch"):
 		return
 	var batch: Array = []
 	for m in _deploy_models(unit):
@@ -8957,8 +8966,8 @@ func _broadcast_positions(unit: GameUnit) -> void:
 			batch.append(node.global_position.y)
 			batch.append(node.global_position.z)
 	if not batch.is_empty():
-		network_manager.broadcast_move_batch(batch)
-	RegimentTray.broadcast_poses(network_manager, _deploy_models(unit))   # a regiment's members: by its tray's pose
+		net.broadcast_move_batch(batch)
+	RegimentTray.broadcast_poses(net, _deploy_models(unit))   # a regiment's members: by its tray's pose
 
 
 ## Coverage wave — Second Wind (Inquisitorial Agent / Martial Prowess): once per game a full-
