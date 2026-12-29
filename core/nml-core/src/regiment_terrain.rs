@@ -86,7 +86,9 @@ pub(crate) fn may_stand(st: &State, u: usize, seams: Seams, terrain: &Terrain) -
 
 /// The same for the units `who` of the block alone.
 fn ground_bears(st: &State, u: usize, who: &[usize], seams: Seams, terrain: &Terrain) -> bool {
-    !terrain.is_valid() || !crate::mv::legal::rest_illegal(st, terrain, who, seams.rules_epoch).iter().any(|i| i.kind == "forbidden_rest")
+    let held_off = |&m: &usize| !crate::activation::aircraft_passage(st.aircraft[m], seams.rules_epoch) && crate::mv::legal::on_table(st, m)
+        && st.positions[m].iter().zip(&st.radii[m]).any(|(p, r)| crate::mv::legal::rest_barred(terrain, *p, r / crate::IN2M));
+    !terrain.is_valid() || !who.iter().any(held_off)
         && !(rule_on(seams.rules_epoch, PENDING_EPOCH_AOFR_CHARGE_ALIGN) && corner_barred(st, u, who, seams, terrain))
 }
 

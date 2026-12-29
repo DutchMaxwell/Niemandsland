@@ -121,3 +121,51 @@ fn the_computer_never_lands_on_a_unit() {
         }
     }
 }
+
+/// All four edges of the table, for the rim of the base.
+#[test]
+fn every_edge_of_the_table_holds() {
+    let ((mut st, _), who) = one_model(false, NEW);
+    st.positions[1] = vec![[-20.0 * IN2M, 0.0, -12.0 * IN2M]]; // both others far from all four landings
+    stands(&mut st, [-20.0 * IN2M, 0.0, 12.0 * IN2M], false);
+    let (at, r) = (st.positions[who][0], st.radii[who][0] / IN2M);
+    for (k, half) in [(0, 36.0), (2, 24.0)] {
+        for sign in [1.0, -1.0] {
+            let why = [-0.1, 0.1].map(|over| {
+                let mut d = [0.0f32; 2];
+                d[k / 2] = ((sign * (half - r + over)) * IN2M - at[k]) as f32;
+                crate::placement::barred(&st, 0, &[who], d, None, Some(&open_ground()), NEW)
+            });
+            assert_eq!(why, [None, Some(crate::placement::OFF_TABLE.to_string())], "axis {k}, side {sign}");
+        }
+    }
+}
+
+/// Nobody is set down over the table edge, by hand or by the computer: with no objective left to go for, it flees from the enemy beside it as
+/// far as the rule takes it, and one epoch below that was off the table.
+#[test]
+fn nobody_is_set_down_off_the_table() {
+    for joined in [true, false] {
+        for epoch in [NEW, NEW - 1] {
+            if joined && epoch < NEW { continue; } // below the epoch a Hero places nobody
+            let ((mut st, statics), who) = one_model(joined, epoch);
+            let dx = 33.0 * IN2M - st.positions[who][0][0];
+            for p in st.positions[..2].iter_mut().flatten() { p[0] += dx; }
+            if joined { for p in &mut st.positions[0] { p[0] += 1.4 * IN2M; } } // the squad stands beside him, so that he can go there and stay with it
+            let level = st.positions[who][0][2];
+            stands(&mut st, [30.7 * IN2M, 0.0, level], false);
+            let edge = 36.0 - st.radii[who][0] / IN2M;
+            let on = (st, statics);
+            for (x, lands) in [(edge - 0.1, true), (edge + 0.1, epoch < NEW)] {
+                let (after, lines) = set_down(&on, HOLD, who, [x - 33.0, 0.0], &[], epoch);
+                assert_eq!((went(&on.0, &after)[who] > 0.0, lines.iter().any(|l| l.ends_with(crate::placement::OFF_TABLE))), (lands, !lands), "joined {joined}, {x}, {epoch}: {lines:?}");
+            }
+            let mut act = buff_action(None);
+            act.kind = REPOSITION;
+            let out = |x: f64| x > edge + 0.01;
+            let (after, shot) = resolve_stochastic_tray_on_board(&on.1, &on.0, &act, &open_ground(), seams(epoch), &mut crate::rng::GodotRng::new(0), &mut Tray::seeded(9)).unwrap();
+            let offered = crate::menu::candidates(&on.0, &open_ground(), &on.1, 0).into_iter().filter(|c| c.kind == REPOSITION).any(|c| out(c.dest.unwrap()[0] / IN2M));
+            assert_eq!((offered, out(after.positions[who][0][0] / IN2M)), (epoch < NEW, epoch < NEW), "joined {joined}, {epoch}: {:?}", shot.log);
+        }
+    }
+}
