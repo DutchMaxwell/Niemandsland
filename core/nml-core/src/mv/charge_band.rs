@@ -30,6 +30,19 @@ impl ChargeBand {
         if own.iter().all(|o| o.1 == far_in) { far_in.into() } else { ChargeBand { far_in, own, ..Default::default() } }
     }
 
+    /// The table returns the declaration in mover order, or the survivors in their new order.
+    pub fn from_models(state: &State, si: usize, limits: &[f64]) -> Option<Self> {
+        let movers = movers_of(state, si);
+        if movers.is_empty() || movers.len() != limits.len() || limits.iter().any(|b| !b.is_finite() || *b < 0.0) { return None; }
+        let mut own: Vec<(usize, f64)> = Vec::new();
+        for (m, &b) in movers.iter().zip(limits) {
+            if let Some(last) = own.last_mut().filter(|v| v.0 == m.unit) { last.1 = last.1.max(b); }
+            else { own.push((m.unit, b)); }
+        }
+        Some(Self { far_in: limits.iter().copied().fold(0.0, f64::max), own,
+            models: movers.into_iter().zip(limits.iter().copied()).collect() })
+    }
+
     /// What a model of `unit` may go.
     pub fn of(&self, unit: usize) -> f64 { self.own.iter().find(|o| o.0 == unit).map_or(self.far_in, |o| o.1.min(self.far_in)) }
 
@@ -44,7 +57,8 @@ impl ChargeBand {
         if left.len() == self.models.len() { return; }
         self.models = left.into_iter().map(|m| {
             let was = self.models.iter().enumerate().find(|(i, (o, _))| o.unit == m.unit && end(*i) == now.positions[m.unit][m.model]);
-            (m, was.map_or(0.0, |(_, (_, inches))| *inches))
+            (m, was.map_or_else(|| self.models.iter().filter(|(o, _)| o.unit == m.unit)
+                .map(|p| p.1).fold(self.far_in, f64::min), |(_, (_, inches))| *inches))
         }).collect();
     }
 

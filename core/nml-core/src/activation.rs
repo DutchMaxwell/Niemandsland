@@ -650,7 +650,7 @@ pub fn activation_bands(statics: &[UnitStatic], state: &State, si: usize, ti: im
     let shroud = ti.and_then(|target| target_shroud(statics, state, target, seams.rules_epoch));
     let total = distance(CHARGE, c, charge);
     let raw = BandParts::raw_charge;
-    let reach_own = if !model_allowance::by_member(state, si, seams.rules_epoch) { Vec::new() } else {
+    let reach_own = if !model_allowance::by_member(state, si, seams.rules_epoch) && !model_allowance::varies(state, si, seams.rules_epoch) { Vec::new() } else {
         model_allowance::members(state, si, seams.rules_epoch).into_iter().map(|u| (u, raw(own(CHARGE, u)))).collect()
     };
     let versus = ti.filter(|_| !reach_own.is_empty()).map(|t| charge_vs(statics, state, si, t, ChargeBand { far_in: f64::INFINITY, own: reach_own.clone(), ..Default::default() }, seams.rules_epoch));
@@ -694,6 +694,7 @@ pub struct ChargeVs {
     pub rapid_mark: f64, pub charge: f64, pub charge_band: f64, pub shroud: Option<[f64; 2]>, pub versatile: f64,
     /// Where a joined Hero and his squad go each their own distance: the charge band of each, and the numbers above are those of the one
     /// with the most to spare, `gap` inches from the target. `picked`: the caller's band of each once the bearers of Versatile Reach pick it.
+    pub models: Vec<(crate::mv::step::Mover, f64)>,
     pub own: Vec<(usize, f64)>, pub picked: Vec<(usize, f64)>, pub gap: Option<f64>,
 }
 
@@ -789,27 +790,24 @@ pub fn charge_vs(statics: &[UnitStatic], state: &State, si: usize, ti: usize, ba
     let printed = |u: usize| state.bands[u].charge.unwrap_or(state.bands[u].rush) + model_allowance::musician_beside_in(state, u, rules_epoch);
     // The table returns the picked distances as input. Only the final limit carries a model adjustment.
     let raw = |u: usize| if band.own.is_empty() { band.far_in + (printed(u) - printed(si)) } else { band.of(u) };
-    let one = |u: usize| {
+    let mut models = Vec::new();
+    let separate = model_allowance::by_member(state, si, rules_epoch) || model_allowance::varies(state, si, rules_epoch);
+    let mut one = |u: usize| {
         let rapid_mark = crate::sim::rapid_charge_mark_bonus_in(statics, state, u, Some(ti), CHARGE, rules_epoch);
-        let charge = crate::sim::charge_before_pick(state, u, raw(u), rapid_mark, rules_epoch);
-        ChargeVs { rapid_mark, charge, charge_band: cut(charge), shroud,
-            versatile: crate::sim::versatile_ring_in(statics, state, u, ti, charge, rules_epoch), own: Vec::new(), picked: Vec::new(), gap: None }
+        let (gap, charge, versatile) = crate::gate::charge_contact(state, statics, u, ti, raw(u) + rapid_mark, rules_epoch, |m, b| models.push((m, b)));
+        ChargeVs { rapid_mark, charge, charge_band: cut(charge), shroud, versatile,
+            models: Vec::new(), own: Vec::new(), picked: Vec::new(), gap: separate.then_some(gap) }
     };
-    if !model_allowance::by_member(state, si, rules_epoch) { return one(si); }
-    let all: Vec<(usize, ChargeVs)> = model_allowance::members(state, si, rules_epoch).into_iter().map(|u| (u, one(u))).collect();
-    let contact = |u, charge| crate::gate::best_contact(state, u, ti, charge, rules_epoch, cut);
-    let spare = |(u, c): &(usize, ChargeVs)| {
-        let (gap, band) = contact(*u, c.charge);
-        cut(band) - gap
-    };
-    let (u, best) = all.iter().max_by(|p, q| spare(p).total_cmp(&spare(q))).expect("a member lives");
+    if !separate { return one(si); }
+    let all: Vec<_> = model_allowance::members(state, si, rules_epoch).into_iter().map(|u| (u, one(u))).collect();
+    let spare = |c: &ChargeVs| c.charge_band - c.gap.expect("member gap");
+    let (_, best) = all.iter().max_by(|p, q| spare(&p.1).total_cmp(&spare(&q.1))).expect("a member lives");
     // Versatile Reach is picked only where nobody gets there without it.
-    let versatile = if spare(&(*u, best.clone())) >= 0.0 { 0.0 } else { all.iter().map(|(_, c)| c.versatile).fold(0.0, f64::max) };
+    let versatile = if spare(best) >= 0.0 { 0.0 } else { all.iter().map(|(_, c)| c.versatile).fold(0.0, f64::max) };
     let bears = |u: usize| statics[state.roster.profile[u]].versatile_reach_charge_in.is_some();
     let picked = all.iter().map(|(u, _)| (*u, raw(*u) + if bears(*u) { versatile } else { 0.0 })).collect();
-    let (gap, charge) = contact(*u, best.charge);
-    let charge_band = cut(charge);
-    ChargeVs { versatile, picked, charge, charge_band, own: all.iter().map(|(u, c)| (*u, c.charge_band)).collect(), gap: Some(gap), ..best.clone() }
+    let own = all.iter().map(|&(u, ref c)| (u, models.iter().filter(|(m, _)| m.unit == u).map(|p| p.1).fold(c.charge_band, f64::max))).collect();
+    ChargeVs { versatile, picked, models, own, ..best.clone() }
 }
 
 /// One drop: the declared mode, each model's position (`state.positions` order) and each model's
@@ -1400,7 +1398,7 @@ fn check_models(statics: &[UnitStatic], state: &State, moved: &State, si: usize,
     };
     // The drop is judged by the model furthest past its own limit; where one distance holds for all, by the furthest one.
     let walked = model_allowance::walks(state, si, start.len(), &walk.used_in, x, seams.rules_epoch);
-    let judged: Vec<_> = walked.into_iter().map(|(who, change, x)| (x, limit(who, change))).collect();
+    let judged: Vec<_> = walked.iter().map(|&(who, change, x)| (x, limit(who, change))).collect();
     let band = |picked: bool| {
         let inches = |full, capped, vr| if picked || capped { full } else { full - vr };
         let mut own: Vec<_> = judged.iter().map(|(_, l)| (l.0, inches(l.4, l.3, l.2))).collect();
@@ -1408,6 +1406,10 @@ fn check_models(statics: &[UnitStatic], state: &State, moved: &State, si: usize,
         let mut band = ChargeBand::of_members(own);
         if drop.mode == CHARGE {
             model_allowance::per_mover(state, si, seams.rules_epoch, &mut band, |who, change| {
+                if let Some(i) = walked.iter().position(|&(w, c, _)| (w, c) == (who, change)) {
+                    let l = &judged[i].1;
+                    return inches(l.4, l.3, l.2);
+                }
                 let l = limit(who, change);
                 inches(l.4, l.3, l.2)
             });
@@ -6992,7 +6994,7 @@ mod tests {
         let b = st.roster.index["b"];
         let epoch = seams().rules_epoch;
         assert_eq!(charge_vs(&statics, &st, 0, b, 12.0, epoch), ChargeVs { rapid_mark: 0.0, charge: 12.0, charge_band: 12.0, shroud: None, versatile: 0.0,
-            own: Vec::new(), picked: Vec::new(), gap: None });
+            models: Vec::new(), own: Vec::new(), picked: Vec::new(), gap: None });
         statics[0].rapid_charge_grant_in = 4.0;
         for (scope, name) in [("", "World of Pain"), ("melee", "Rapid Charge Mark")] {
             st.buffs[b] = vec![crate::mods::LiveMod { hit_mod: 0, casting_mod: 0, morale_mod: 0, ap_mod: 0, def_mod: 0, defense_mod: 0,

@@ -135,7 +135,7 @@ pub fn charge_clauses(state: &State, terrain: &Terrain, attacker: usize, victim:
         difficult: difficult_capped(state, terrain, who, gap_in, from, to, rules_epoch, true),
     };
     if model_allowance::varies(state, attacker, rules_epoch) {
-        let band = model_allowance::table_charge(state, attacker, rules_epoch, band);
+        if band.models.is_empty() && model_allowance::individual(state, attacker, rules_epoch) { return clauses(attacker, 0.0, f64::INFINITY, from); }
         return contacts(state, attacker, victim, &band).map(|(m, gap, inches, start)| clauses(m, inches, gap, start))
             .min_by_key(|c| (c.out_of_band, c.difficult)).unwrap_or_else(|| clauses(attacker, 0.0, f64::INFINITY, from));
     }
@@ -158,22 +158,37 @@ pub fn charge_probe_end(a: V3, b: V3, gap_in: f64) -> V3 {
 }
 
 fn contacts<'a>(state: &'a State, attacker: usize, victim: usize, band: &'a ChargeBand) -> impl Iterator<Item = (usize, f64, f64, V3)> + 'a {
-    crate::mv::step::movers_of(state, attacker).into_iter().map(move |m| {
+    crate::mv::step::movers(state, attacker).map(move |m| {
         (m.unit, crate::sim::mover_gap_in(state, m, victim), band.mover(m), geom::to_f32(state.positions[m.unit][m.model]))
     })
 }
 
-/// Keep a model's own gap and distance together when judging whether to pick a longer charge.
-pub(crate) fn best_contact(state: &State, u: usize, target: usize, inches: f64, epoch: u32, cut: impl Fn(f64) -> f64) -> (f64, f64) {
-    if model_allowance::varies(state, u, epoch) {
-        let band = model_allowance::table_charge(state, u, epoch, inches.into());
+/// Compare each gap with the same base's final reach, both before and after the optional pick.
+/// The table keeps these limits for the declaration, landing and close-in.
+pub(crate) fn charge_contact(state: &State, statics: &[UnitStatic], u: usize, target: usize, raw: f64, epoch: u32,
+    mut record: impl FnMut(crate::mv::step::Mover, f64)) -> (f64, f64, f64) {
+    let us = &statics[state.roster.profile[u]];
+    let bonus = us.versatile_reach_charge_in.filter(|_| !us.melee.is_empty()).unwrap_or_default();
+    let cut = |b| melee_shroud_charge_in(b, state, statics, target);
+    let mut helps = false;
+    if model_allowance::individual(state, state.attached_to[u].unwrap_or(u), epoch) {
         let joined = model_allowance::by_member(state, u, epoch);
-        let best = band.models.iter().filter(|(m, _)| !joined || m.unit == u)
-            .map(|(m, b)| (crate::sim::mover_gap_in(state, *m, target), *b))
-            .max_by(|a, b| (cut(a.1) - a.0).total_cmp(&(cut(b.1) - b.0)));
-        if let Some(pair) = best { return pair; }
+        let best = crate::mv::step::movers(state, u).filter(|m| !joined || m.unit == u).map(|m| {
+            let gap = crate::sim::mover_gap_in(state, m, target);
+            let change = state.movement_change(m.unit, m.model, epoch);
+            let charge = change.apply(raw, crate::sim::CHARGE);
+            let limit = cut(charge);
+            record(m, limit);
+            helps |= bonus > 0.0 && gap <= cut(change.apply(raw + bonus, crate::sim::CHARGE));
+            (gap, charge, limit - gap)
+        }).max_by(|a, b| a.2.total_cmp(&b.2));
+        if let Some((gap, charge, spare)) = best { return (gap, charge, if spare < 0.0 && helps { bonus } else { 0.0 }); }
     }
-    (own_gap_in(state, u, target, epoch), inches)
+    let gap = own_gap_in(state, u, target, epoch);
+    let change = model_allowance::group_change(state, u, epoch);
+    let charge = change.apply(raw, crate::sim::CHARGE);
+    let reaches = |b| gap <= if model_allowance::varies(state, u, epoch) { cut(b) } else { b };
+    (gap, charge, if !reaches(charge) && reaches(change.apply(raw + bonus, crate::sim::CHARGE)) { bonus } else { 0.0 })
 }
 
 pub(crate) fn planned_charge(state: &State, statics: &[UnitStatic], board: Option<&Terrain>, u: usize, victim: usize, epoch: u32) -> ChargeBand {

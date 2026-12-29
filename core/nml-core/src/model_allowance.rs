@@ -84,24 +84,24 @@ pub(crate) fn varies(state: &State, u: usize, epoch: u32) -> bool {
 
 /// Keep the limits from take-off even after the adjustment is spent. A rigid block already has one shared limit.
 pub(crate) fn per_mover(state: &State, u: usize, epoch: u32, band: &mut ChargeBand, limit: impl Fn(usize, Change) -> f64) {
-    if !band.models.is_empty() || !varies(state, u, epoch) || crate::mv::block::closes_as_block(state, u, epoch) { return; }
+    if !band.models.is_empty() || !individual(state, u, epoch) { return; }
     let separate = by_member(state, u, epoch);
-    for m in crate::mv::step::movers_of(state, u) {
+    let mut limits = Vec::new();
+    for m in crate::mv::step::movers(state, u) {
         let owner = if separate { m.unit } else { u };
-        band.models.push((m, limit(owner, state.movement_change(m.unit, m.model, epoch))));
+        let key = (owner, state.movement_change(m.unit, m.model, epoch));
+        let inches = limits.iter().find(|(k, _)| *k == key).map(|(_, v)| *v).unwrap_or_else(|| {
+            let v = limit(owner, key.1);
+            limits.push((key, v));
+            v
+        });
+        band.models.push((m, inches));
     }
 }
 
-/// A table band already includes each member's adjustment. Only a slower model in a mixed member needs a shorter limit.
-pub(crate) fn table_charge(state: &State, u: usize, epoch: u32, mut band: ChargeBand) -> ChargeBand {
-    if varies(state, u, epoch) && band.models.is_empty() {
-        let given = band.clone();
-        per_mover(state, u, epoch, &mut band, |owner, change| {
-            let inches = given.of(owner);
-            if change == group_change(state, owner, epoch) { inches } else { change.apply(inches, crate::sim::CHARGE) }
-        });
-    }
-    band
+/// Only a loose group with a live adjustment needs a limit for every base.
+pub(crate) fn individual(state: &State, u: usize, epoch: u32) -> bool {
+    varies(state, u, epoch) && !crate::mv::block::closes_as_block(state, u, epoch)
 }
 
 /// A block must take everyone along. For a loose formation the outer ring can be reached by any one base.
@@ -118,8 +118,7 @@ pub(crate) fn rigid_change(state: &State, u: usize, epoch: u32) -> Change {
 fn extreme_change(state: &State, u: usize, epoch: u32, together: bool) -> Change {
     if !varies(state, u, epoch) { return Change::default(); }
     let separate = by_member(state, u, epoch);
-    let movers = crate::mv::step::movers_of(state, u);
-    let changes = movers.iter().filter(|m| !separate || m.unit == u).map(|m| state.movement_change(m.unit, m.model, epoch));
+    let changes = crate::mv::step::movers(state, u).filter(|m| !separate || m.unit == u).map(|m| state.movement_change(m.unit, m.model, epoch));
     if together || crate::mv::block::closes_as_block(state, u, epoch) { changes.min_by_key(|c| c.rush) } else { changes.max_by_key(|c| c.rush) }.unwrap_or_default()
 }
 
@@ -184,7 +183,7 @@ pub(crate) fn walks(state: &State, si: usize, models: usize, used: &[f64], far: 
     }
     let separate = by_member(state, si, epoch);
     let mut out: Vec<(usize, Change, f64)> = Vec::new();
-    for (m, &x) in crate::mv::step::movers_of(state, si).into_iter().zip(used) {
+    for (m, &x) in crate::mv::step::movers(state, si).zip(used) {
         let u = if separate { m.unit } else { si };
         let change = state.movement_change(m.unit, m.model, epoch);
         if let Some(row) = out.iter_mut().find(|row| row.0 == u && row.1 == change) {

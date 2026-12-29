@@ -24,7 +24,10 @@ fn the_front_model_cannot_borrow_the_rear_models_charge() {
 
 #[test]
 fn the_table_checks_each_gap_against_its_own_models_distance() {
-    let (st, _) = line(10., 0);
+    let (st, statics) = line(10., 0);
+    let band = crate::gate::planned_charge(&st, &statics, None, 0, 2, EPOCH);
+    assert!(crate::gate::charge_clauses(&st, &open_ground(), 0, 2, &band, 10.,
+        geom::centre(&st.positions[0]), geom::centre(&st.positions[2]), EPOCH).out_of_band);
     let clauses = crate::gate::charge_clauses(&st, &open_ground(), 0, 2, 12., 10.,
         geom::centre(&st.positions[0]), geom::centre(&st.positions[2]), EPOCH);
     assert!(clauses.out_of_band);
@@ -52,14 +55,15 @@ fn reversing_the_mark_rechecks_contact_on_the_same_board() {
 
 #[test]
 fn close_in_respects_the_spent_models_own_origin() {
-    let (mut st, _) = line(10., 0);
+    let (mut st, statics) = line(10., 0);
+    let band = crate::gate::planned_charge(&st, &statics, None, 0, 2, EPOCH);
     let mut origin = st.positions[0].clone();
     origin.extend_from_slice(&st.positions[1]);
     for p in st.positions[..2].iter_mut().flatten() { p[0] += 8. * IN2M; }
-    let close = |s: &State| crate::mv::close_in::table_charge_close_in(s, &open_ground(), 0, 2, &origin, 12., Toll::Free, EPOCH).unwrap().1;
-    assert_eq!(close(&st).positions[0][0], st.positions[0][0]);
+    let close = |s: &State, band: crate::mv::charge_band::ChargeBand| crate::mv::close_in::table_charge_close_in(s, &open_ground(), 0, 2, &origin, band, Toll::Free, EPOCH).unwrap().1;
+    assert_eq!(close(&st, band).positions[0][0], st.positions[0][0]);
     st.speed_debuff[0].clear();
-    assert!(close(&st).positions[0][0][0] > st.positions[0][0][0]);
+    assert!(close(&st, 12.0.into()).positions[0][0][0] > st.positions[0][0][0]);
 }
 
 #[test]
@@ -116,4 +120,70 @@ fn shrouding_keeps_the_front_models_minimum_distance() {
     assert_eq!((vs.charge, vs.charge_band), (8., 6.));
     assert!((vs.gap.unwrap() - 5.9).abs() < 0.001);
     assert!(valid_charge_target(&st, &statics, Some(&open_ground()), 0, 2));
+    let limits: Vec<_> = vs.models.iter().map(|p| p.1).collect();
+    let band = crate::mv::charge_band::ChargeBand::from_models(&st, 0, &limits).unwrap();
+    assert_eq!(band.models, vs.models);
+    assert_eq!(band.own, vs.own);
+    assert!(crate::mv::charge_band::ChargeBand::from_models(&st, 0, &limits[..1]).is_none());
+    assert!(crate::mv::step::MoveRules { rules_epoch: EPOCH }.charge_reach(&st, &open_ground(), 0, 2, &band, true).unwrap().reaches);
+    assert_eq!(band.models[0].1, 6.);
+    let clauses = crate::gate::charge_clauses(&st, &open_ground(), 0, 2, &band, 5.9,
+        geom::centre(&st.positions[0]), geom::centre(&st.positions[2]), EPOCH);
+    assert!(!clauses.out_of_band);
+}
+
+#[test]
+fn versatile_reach_pays_for_the_shrouded_gap() {
+    let (mut st, mut statics) = line(7.8, 0);
+    statics[0].versatile_reach_charge_in = Some(2.);
+    st.shroud[2] = Some([2., 6.]);
+    assert_eq!(crate::activation::charge_vs(&statics, &st, 0, 2, 12., EPOCH).versatile, 2.);
+    assert!(offered_over(&open_ground(), false, &st, &statics, EPOCH));
+    assert!(super::joined_charge::charged(&st, &statics, EPOCH).1);
+}
+
+#[test]
+fn difficult_ground_caps_each_base_separately() {
+    let (mut st, statics) = board(&["Slow"], &["Slow"], 0, 5.5, EPOCH);
+    st.command_epoch = EPOCH;
+    st.mark_speed_debuff(0, SpeedDebuff(1, 2));
+    let t = super::joined_charge::wood(0, 12);
+    assert!(offered_over(&t, true, &st, &statics, EPOCH));
+    assert!(super::joined_charge::charged_over(&t, &st, &statics, EPOCH).1);
+}
+
+#[test]
+fn a_displaced_survivor_gets_the_lower_limit() {
+    let (mut st, statics) = line(7., 1);
+    let mut band = crate::gate::planned_charge(&st, &statics, None, 0, 2, EPOCH);
+    st.positions[0].remove(0);
+    band.survivors(&st, 0, |_| [99.; 3]);
+    assert_eq!(band.each(&st, 0)[0], 8.);
+}
+
+#[test]
+fn the_second_base_keeps_its_own_charge_after_the_first_falls_to_a_volley() {
+    for slot in [0, 1] {
+        let (st, mut statics) = line(7., slot);
+        let t = open_ground();
+        let mr = crate::mv::step::MoveRules { rules_epoch: EPOCH };
+        let planned = crate::gate::planned_charge(&st, &statics, Some(&t), 0, 2, EPOCH);
+        let land = mr.charge_move_direct(&st, &t, 0, 2, &planned, true, true, crate::mv::FAST_PLANNER_GUARD).unwrap();
+        let mut landed = st.clone();
+        land.place(&mut landed);
+        let mut band = land.band();
+        landed.speed_debuff[0].clear();
+        statics[2].shoot = vec![gun("Rifle", 1, 24)];
+        statics[0].ctx.defense = 6;
+        let mut action = buff_action(Some("a"));
+        action.unit = "b".into();
+        let (mut after, _) = resolve_stochastic_tray_on_board(&statics, &landed, &action, &t, super::joined_allowance::seams(EPOCH),
+            &mut crate::rng::GodotRng::new(0), &mut Tray::supplied_with(vec![vec![6],vec![1]], true)).unwrap();
+        assert_eq!(after.positions[0], vec![landed.positions[0][1]]);
+        let from = land.origins_left(&st, &after, 0).unwrap();
+        band.survivors(&after, 0, |i| geom::to_f64(land.end[i]));
+        let budgets = band.each(&after, 0);
+        assert_eq!(budgets[0], if slot == 0 { 12. } else { 8. });
+        mr.charge_close_in_from(&mut after, &t, 0, 2, from, budgets, band.far_in, true, Toll::Free);
+    }
 }

@@ -325,12 +325,12 @@ fn pos_of(state: &State, m: Mover) -> V3 {
 
 /// `_moving_models` :5375 — own models first, then each attached hero's.
 pub(crate) fn movers_of(state: &State, u: usize) -> Vec<Mover> {
-    let mut out: Vec<Mover> =
-        (0..state.positions[u].len()).map(|model| Mover { unit: u, model }).collect();
-    for &h in state.attached[u].iter() {
-        out.extend((0..state.positions[h].len()).map(|model| Mover { unit: h, model }));
-    }
-    out
+    movers(state, u).collect()
+}
+
+pub(crate) fn movers(state: &State, u: usize) -> impl Iterator<Item = Mover> + '_ {
+    std::iter::once(u).chain(state.attached[u].iter().copied())
+        .flat_map(move |unit| (0..state.positions[unit].len()).map(move |model| Mover { unit, model }))
 }
 
 /// `SoloController.unit_centre` :8510 — the unit's OWN alive models, falling
@@ -2439,7 +2439,7 @@ pub fn charge_reaches_contact(self, state: &State, t: &Terrain, si: usize, ci: u
 /// uses (`fast_planner = true`, `FAST_PLANNER_GUARD`). `None` when the board or models are absent.
 pub fn charge_reach(self, state: &State, t: &Terrain, si: usize, ci: usize,
     band: impl Into<ChargeBand>, hero_attach: bool) -> Option<ChargeReach> {
-    let band = crate::model_allowance::table_charge(state, si, self.rules_epoch, band.into());
+    let band = band.into();
     let (land, short, closest, failed_clauses) =
         self.charge_eval(state, t, si, ci, &band, hero_attach, true, crate::mv::FAST_PLANNER_GUARD)?;
     Some(ChargeReach {
@@ -2565,6 +2565,7 @@ fn charge_landing(self, state: &State, t: &Terrain, si: usize, ci: usize,
 #[allow(clippy::too_many_arguments)]
 fn charge_eval(self, state: &State, t: &Terrain, si: usize, ci: usize,
     band: &ChargeBand, hero_attach: bool, fast_planner: bool, guard: i64) -> Option<(Landing, bool, f64, String)> {
+    if band.models.is_empty() && crate::model_allowance::individual(state, si, self.rules_epoch) { return None; }
     let by = |open| self.charge_by(state, t, si, ci, band, hero_attach, fast_planner, guard, open);
     let first = by([false; 2])?;
     if !first.1 || !hero_attach || !rule_on(self.rules_epoch, crate::acts::EPOCH_199_MARK_GRANTS)
@@ -2662,11 +2663,14 @@ fn charge_by(self, state: &State, t: &Terrain, si: usize, ci: usize, band: &Char
         open,
     };
     let mut land = ch.execute(band_in, avoid_diff, &radii_m);
-    // Together they go as far as the slowest member may. What a faster one has left he spends on the last steps, unless Difficult
-    // Terrain holds the whole unit.
-    if (!band.models.is_empty() || !band.own.is_empty()) && land.budget_in >= band_in && (ignores_difficult || !self.cap_after_snap(state, t, &land, si)) {
-        land.notes.models.clone_from(&band.models);
-        (land.budget_in, land.notes.own) = (band.far_in, band.own.clone());
+    // After the shared approach, each base has its own distance left. Difficult ground caps each at six.
+    if !band.models.is_empty() || !band.own.is_empty() {
+        let capped = land.budget_in < band_in || (!ignores_difficult && self.cap_after_snap(state, t, &land, si));
+        if !capped || !band.models.is_empty() {
+            land.notes.models.clone_from(&band.models);
+            land.notes.own.clone_from(&band.own);
+            land.budget_in = if capped { band.far_in.min(super::close_in::DIFFICULT_CAP_IN) } else { band.far_in };
+        }
     }
     let ext = if land.charge_cut { ch.external_discs() } else { Vec::new() };
     // #857. The table RE-GATES a charge whose executable corridor cannot reach

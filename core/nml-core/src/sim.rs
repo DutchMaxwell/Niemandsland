@@ -15841,11 +15841,6 @@ pub(crate) fn rapid_charge_mark_bonus_in(
     } else { 0.0 }
 }
 
-/// The offer and the resolver test the same charge before choosing Versatile Reach.
-pub(crate) fn charge_before_pick(state: &State, u: usize, raw: f64, rapid_mark: f64, epoch: u32) -> f64 {
-    crate::model_allowance::group_change(state, u, epoch).apply(raw + rapid_mark, CHARGE)
-}
-
 /// Versatile Reach (solo_controller.gd:1781-1827) — the CHARGE half of the
 /// per-activation "pick one". The ACTION is the witness: at the table the
 /// charge execution (:2213) is reachable with a gap in the unlock ring only if
@@ -15868,23 +15863,12 @@ fn versatile_reach_charge_in(
     statics: &[UnitStatic], state: &State, si: usize, kind: i64,
     ci: Option<usize>, parts: BandParts, versatile_reach: bool, rules_epoch: u32,
 ) -> f64 {
-    if kind != CHARGE || !versatile_reach { return 0.0; }
+    if kind != CHARGE || !versatile_reach || statics[state.roster.profile[si]].versatile_reach_charge_in.is_none() { return 0.0; }
     let Some(ti) = ci else { return 0.0 };
     // Keep the historical pick for moves without a model adjustment.
-    let raw = if crate::model_allowance::varies(state, si, rules_epoch) { parts.raw_charge() } else { parts.base + parts.bounding };
-    let band = charge_before_pick(state, si, raw, parts.rapid_mark, rules_epoch);
-    versatile_ring_in(statics, state, si, ti, band, rules_epoch)
+    let raw = if crate::model_allowance::varies(state, state.attached_to[si].unwrap_or(si), rules_epoch) { parts.raw_charge() } else { parts.base + parts.bounding };
+    crate::gate::charge_contact(state, statics, si, ti, raw + parts.rapid_mark, rules_epoch, |_, _| {}).2
 }
-
-/// The Versatile Reach inches a charge of `si` at `ti` takes on top of `band` (inches): its bonus when the enemy stands past
-/// the band but within the bonus, else 0 (the unit then has no need to pick the charge half).
-pub(crate) fn versatile_ring_in(statics: &[UnitStatic], state: &State, si: usize, ti: usize, band: f64, rules_epoch: u32) -> f64 {
-    let us = &statics[state.roster.profile[si]];
-    let Some(bonus) = us.versatile_reach_charge_in.filter(|_| !us.melee.is_empty()) else { return 0.0 }; // solo_controller.gd:1791
-    let (gap, band) = crate::gate::best_contact(state, si, ti, band, rules_epoch, |b| b);
-    if gap > band && gap <= band + bonus { bonus } else { 0.0 }
-}
-
 
 /// Speed Feat applies to one activation. Once the unit has activated, no new spend is possible
 /// this round. Resolving a recorded move still reads the latch independently of this window.
@@ -17575,7 +17559,7 @@ fn resolve_with(
         crate::mv::charge_band::ChargeBand::of_members(ways.iter().map(|(u, own)| (*u, shrouded(distance(*u, *own)))).collect())
     };
     if kind == CHARGE {
-        crate::model_allowance::per_mover(&next, si, seams.rules_epoch, &mut charge_band, |u, change| shrouded(change.apply(read(u).total(), kind)));
+        crate::model_allowance::per_mover(&next, si, seams.rules_epoch, &mut charge_band, |u, change| shrouded(change.apply(ways.iter().find(|w| w.0 == u).expect("member").1.total(), kind)));
     }
     // A shared translation needs the shortest individual limit, not the outer reach used to plan.
     let rigid_in = if crate::model_allowance::varies(&next, si, seams.rules_epoch) {
@@ -19301,11 +19285,16 @@ fn resolve_with(
             // may cross all such ground.
             let left = landing.as_ref().filter(|_| seams.hero_attach && rule_on(seams.rules_epoch, crate::acts::EPOCH_199_MARK_GRANTS))
                 .and_then(|l| l.origins_left(state, &next, si));
+            if let (Some(l), Some((arcs, band))) = (&landing, charge_arcs.as_mut()) {
+                let count = band.models.len();
+                band.survivors(&next, si, |i| geom::to_f64(l.end[i]));
+                // Without reliable starts no survivor can borrow another base's unused distance.
+                if count != band.models.len() && left.is_none() { *arcs = band.each(&next, si); }
+            }
             let closed_left = match (left, charge_arcs.as_mut(), cover) {
                 (Some(from), Some((arcs, band)), Cover::Board(t)) => {
                     // from 241 the Difficult ground the unit's way entered holds the survivors as it held the unit
                     if landing.as_ref().is_some_and(|l| mr.cap_after_snap(state, t, l, si)) { *band = band.within(crate::mv::close_in::DIFFICULT_CAP_IN); }
-                    if let Some(l) = &landing { band.survivors(&next, si, |i| geom::to_f64(l.end[i])); }
                     *arcs = band.each(&next, si);
                     let paid = if toll > Toll::Free { Toll::Dangerous } else { toll };
                     Some(mr.charge_close_in_from(&mut next, t, si, ti, from, arcs.clone(), band.far_in, true, paid))
