@@ -1920,10 +1920,11 @@ impl NmlCore {
         self.last_error.clear();
         let Some(i) = self.index(h) else { return -1 };
         let seams = self.seams_for_step();
+        let board = self.header.as_ref().map(|hd| &hd.terrain).filter(|t| t.is_valid());
         let slot = self.slab[i].as_ref().unwrap();
         let state = &slot.cap.state;
         let Some(&u) = state.roster.index.get(&unit.to_string()) else { return -1 };
-        nml_core::sim::caster_group_default(&slot.statics, state, u, seams).map_or(-1, |s| s as i64)
+        nml_core::sim::caster_group_default(&slot.statics, state, u, seams, board).map_or(-1, |s| s as i64)
     }
 
     /// Extended Buff Range: the keys of the friendly units `caster`'s unit relays the rule to

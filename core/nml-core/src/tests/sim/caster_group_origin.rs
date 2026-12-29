@@ -337,7 +337,7 @@ fn the_default_counts_a_target_unit_once_with_its_joined_hero() {
     st.attached = Rc::new(vec![vec![], vec![], vec![], vec![2]]);
     st.attached_to = Rc::new(vec![None, None, Some(3), None]);
     let seams = Seams { rules_epoch: E, hero_attach: true, ..Default::default() };
-    assert_eq!(caster_group_default(&statics, &st, 0, seams), Some(0),
+    assert_eq!(caster_group_default(&statics, &st, 0, seams, None), Some(0),
         "both candidates reach one target unit each; roster order breaks the tie");
 }
 
@@ -363,7 +363,7 @@ fn the_default_counts_a_host_whose_only_survivor_is_its_joined_hero() {
     st.attached = Rc::new(vec![vec![], vec![2], vec![], vec![]]);
     st.attached_to = Rc::new(vec![None, None, Some(1), None]);
     let seams = Seams { rules_epoch: E, hero_attach: true, ..Default::default() };
-    assert_eq!(caster_group_default(&statics, &st, 0, seams), Some(0),
+    assert_eq!(caster_group_default(&statics, &st, 0, seams, None), Some(0),
         "candidate 0 reaches the host through its surviving joined Hero, candidate 1 reaches unit 3: one target each");
 }
 
@@ -460,7 +460,7 @@ fn the_default_does_not_count_a_target_four_inches_up() {
         Some([10. * IN2M, 0., 0.]),
     );
     statics[0].spells = vec![bolt(5., false)];
-    assert_eq!(caster_group_default(&statics, &st, 0, seams), Some(1),
+    assert_eq!(caster_group_default(&statics, &st, 0, seams, None), Some(1),
         "the slot 0 target is 4\" up and does not count; slot 1 reaches the ground target");
 }
 
@@ -475,7 +475,7 @@ fn only_the_second_model_that_reaches_the_enemy_wins_the_default() {
         None,
     );
     statics[0].spells = vec![bolt(5., false)];
-    assert_eq!(caster_group_default(&statics, &st, 0, seams), Some(1),
+    assert_eq!(caster_group_default(&statics, &st, 0, seams, None), Some(1),
         "only the second model is within 5\" of the enemy");
 }
 
@@ -490,6 +490,52 @@ fn a_conduit_helps_only_the_model_that_reaches_it_itself() {
         Some([30. * IN2M, 0., 0.]),
     );
     statics[0].spells = vec![bolt(5., false)];
-    assert_eq!(caster_group_default(&statics, &st, 0, seams), Some(0),
+    assert_eq!(caster_group_default(&statics, &st, 0, seams, None), Some(0),
         "slot 0 reaches the conduit; slot 1 only reaches the second enemy directly, so the pair counts tie and roster order picks slot 0");
+}
+
+#[test]
+fn the_default_bearer_sees_from_its_own_base_behind_a_wall() {
+    let seams = Seams { rules_epoch: E, ..Default::default() };
+    let (st, statics) = caster_line(
+        vec![[0., 0., 0.], [0., 0., 6. * IN2M]],
+        Some([8. * IN2M, 0., 0.]),
+        None,
+        "",
+        None,
+    );
+    let board = wall_board();
+    assert!(st.sees_idx(0, 1), "the unit's recorded sight row says it sees the enemy");
+    assert_eq!(caster_group_default(&statics, &st, 0, seams, Some(&board)), Some(1),
+        "the near bearer is blind behind the wall; the far bearer sees the enemy from its own base");
+}
+
+#[test]
+fn a_conduit_carrier_behind_a_wall_does_not_count_a_pair() {
+    let seams = Seams { rules_epoch: E, ..Default::default() };
+    let (mut st, mut statics) = caster_line(
+        vec![[30. * IN2M, 0., 0.], [-1. * IN2M, 0., 0.]],
+        Some([8. * IN2M, 0., 0.]),
+        Some([0., 0., 0.]),
+        "Spell Conduit",
+        None,
+    );
+    let mut profiles = st.profiles.list.clone();
+    profiles[2] = profile("conduit", "gf", "battle_brothers", &[], 2);
+    st.profiles = Rc::new(Profiles { list: profiles, index: HashMap::new() });
+    let mut reg = Registries::new(&format!("{}/../..", env!("CARGO_MANIFEST_DIR")));
+    statics[2] = UnitStatic::build_for(&mut reg, &st.profiles.list[2], E);
+    statics[2].spell_conduit = true;
+    statics[2].spell_conduit_reach_in = 12.;
+    st.alive[2] = 2;
+    st.positions[2] = vec![[0., 0., 0.], [0., 0., 6. * IN2M]];
+    st.wounds[2] = vec![1, 1];
+    Rc::make_mut(&mut st.radii)[2] = vec![R; 2];
+    st.bearers = vec![Rc::default(); 4];
+    st.bearers[2] = Rc::new(vec![(0, "Spell Conduit".to_string())]);
+    st.carried_rules = vec![Rc::default(); 4];
+    st.carried_rules[2] = Rc::new([("Spell Conduit".to_string(), 1)].into_iter().collect());
+    let board = wall_board();
+    assert_eq!(caster_group_default(&statics, &st, 0, seams, Some(&board)), Some(0),
+        "the carrier is blind behind the wall though the conduit unit's other model sees: the conduit pair does not count");
 }

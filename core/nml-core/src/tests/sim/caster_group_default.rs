@@ -108,16 +108,16 @@ fn the_default_bearer_ranks_by_legal_spell_and_target_pairs_then_roster_order() 
         Some([30. * IN2M, 0., 10. * IN2M]),
     );
     statics[0].spells = vec![bolt(12., false)];
-    assert_eq!(caster_group_default(&statics, &st, 0, seams), Some(1),
+    assert_eq!(caster_group_default(&statics, &st, 0, seams, None), Some(1),
         "slot 0 reaches nothing; slots 1 and 2 tie on one pair, so roster order picks slot 1");
     st.positions[0][2] = [20. * IN2M, 0., 5. * IN2M];
-    assert_eq!(caster_group_default(&statics, &st, 0, seams), Some(2),
+    assert_eq!(caster_group_default(&statics, &st, 0, seams, None), Some(2),
         "slot 2 reaches both enemies");
     st.alive[1] = 0;
     st.alive[3] = 0;
     st.positions[1].clear();
     st.positions[3].clear();
-    assert_eq!(caster_group_default(&statics, &st, 0, seams), Some(0),
+    assert_eq!(caster_group_default(&statics, &st, 0, seams, None), Some(0),
         "no legal target anywhere: roster order picks the first living model");
 }
 
@@ -131,7 +131,7 @@ fn a_friendly_buff_counts_its_legal_friendly_targets_from_the_ranked_model() {
         None,
     );
     statics[0].spells = vec![buff(12.)];
-    assert_eq!(caster_group_default(&statics, &st, 0, seams), Some(1),
+    assert_eq!(caster_group_default(&statics, &st, 0, seams, None), Some(1),
         "slot 0 is 13\" from the ally, slot 1 is 11\" within the 12\" buff: slot 1 has one more legal pair");
 }
 
@@ -146,6 +146,6 @@ fn a_passenger_group_takes_the_first_living_model_in_roster_order() {
     );
     st.positions[0].clear();
     st.alive[0] = 2;
-    assert_eq!(caster_group_default(&statics, &st, 0, seams), Some(0),
+    assert_eq!(caster_group_default(&statics, &st, 0, seams, None), Some(0),
         "a passenger group has no bases on the board, but its first living model is still the default");
 }

@@ -8811,7 +8811,7 @@ pub(crate) fn lends_price(statics: &[UnitStatic], state: &State, u: usize, ci: u
         && state.player[u] == state.player[ci] && state.on_field(ci) && state.on_field(u) && !state.dormant[u] && root(u) != root(ci)
 }
 
-fn caster_group_pairs(statics: &[UnitStatic], state: &State, unit: usize, seams: Seams) -> usize {
+fn caster_group_pairs(statics: &[UnitStatic], state: &State, unit: usize, seams: Seams, board: Option<&Terrain>) -> usize {
     let epoch = seams.rules_epoch;
     let spells = &statics[state.roster.profile[unit]].spells;
     if spells.is_empty() { return 0; }
@@ -8819,21 +8819,14 @@ fn caster_group_pairs(statics: &[UnitStatic], state: &State, unit: usize, seams:
         at: s.positions[u][m],
         foot: s.shape_at(u, m).footprint(s.radii[u].get(m).copied().unwrap_or(DEFAULT_BASE_RADIUS_M)),
     };
-    let caster_origin = crate::caster_group::bearer(state, unit, epoch)
-        .and_then(|m| state.positions.get(unit).and_then(|p| p.get(m).map(|_| vec![contact(state, unit, m)])));
+    let sources: Vec<Cow<State>> = (0..state.units()).map(|o| spell_origin(state, unit, o, epoch)).collect();
     let own = state.player[unit];
     let other = state.player.iter().copied().find(|&p| p != own).unwrap_or(1 - own);
     let rows: Vec<SpellUnit> = (0..state.units()).map(|u| {
         let s = &statics[state.roster.profile[u]];
-        let origin = if u == unit {
-            caster_origin.clone()
-        } else if s.spell_conduit {
-            match rule_origin(state, u, "Spell Conduit", epoch) {
-                Cow::Owned(source) => Some((0..source.positions[u].len()).map(|m| contact(&source, u, m)).collect()),
-                Cow::Borrowed(_) => None,
-            }
-        } else {
-            None
+        let origin = match &sources[u] {
+            Cow::Owned(source) => Some((0..source.positions[u].len()).map(|m| contact(source, u, m)).collect()),
+            Cow::Borrowed(_) => None,
         };
         let host = state.attached_to.get(u).copied().flatten();
         SpellUnit {
@@ -8871,15 +8864,17 @@ fn caster_group_pairs(statics: &[UnitStatic], state: &State, unit: usize, seams:
             needs_los: entry.needs_los,
             epoch,
         };
-        pairs += table_spell_targets(&rows, &cast,
-            |o, t| state.sees_idx(o, t) && (o == unit || state.los_clear(o, t))).len();
+        pairs += table_spell_targets(&rows, &cast, |o, t| match &sources[o] {
+            Cow::Owned(s) => rule_sight(s, board, o, t, seams),
+            Cow::Borrowed(_) => state.sees_idx(o, t) && (o == unit || state.los_clear(o, t)),
+        }).len();
     }
     pairs
 }
 
 /// The legal default bearer of a Caster Group unit: the living carrier with the most legal spell-and-target pairs,
 /// ties broken by roster order. `None` when the unit is not an eligible Caster Group unit or has no living model.
-pub fn caster_group_default(statics: &[UnitStatic], state: &State, unit: usize, seams: Seams) -> Option<usize> {
+pub fn caster_group_default(statics: &[UnitStatic], state: &State, unit: usize, seams: Seams, board: Option<&Terrain>) -> Option<usize> {
     if !crate::caster_group::unit_eligible(state, unit, seams.rules_epoch) { return None; }
     let living = |slot: usize| state.wounds.get(unit).and_then(|w| w.get(slot)).is_some_and(|&w| w > 0);
     let mut best: Option<(usize, usize)> = None;
@@ -8888,7 +8883,7 @@ pub fn caster_group_default(statics: &[UnitStatic], state: &State, unit: usize, 
         let mut probe = state.clone();
         if probe.caster_bearer.len() <= unit { probe.caster_bearer.resize(unit + 1, None); }
         probe.caster_bearer[unit] = Some(slot);
-        let pairs = caster_group_pairs(statics, &probe, unit, seams);
+        let pairs = caster_group_pairs(statics, &probe, unit, seams, board);
         if best.is_none_or(|(_, count)| pairs > count) { best = Some((slot, pairs)); }
     }
     best.map(|(slot, _)| slot)
