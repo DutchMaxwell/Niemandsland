@@ -3451,6 +3451,7 @@ pub(crate) fn tray_utility_buff(statics: &[UnitStatic], next: &mut State, si: us
         if statics[pb].reposition_artillery_active {
             reposition_artillery_for(statics, next, bearer, seams, terrain);
         }
+        let mut speed_picked = false;
         for b in &statics[pb].utility_buffs {
             // :16495 the Mark arm and :16497 the movement arm both `continue`
             // out of the table's own loop before the pick below.
@@ -3459,6 +3460,13 @@ pub(crate) fn tray_utility_buff(statics: &[UnitStatic], next: &mut State, si: us
             }
             // The precision rows ride `utility_buffs` too (`bonus`): `tray_precision_markers` asks and logs, the table's
             // Utility Buff loop never sees them.
+            if speed_debuff::by_model(&b.name, seams.rules_epoch) {
+                if !speed_picked {
+                    speed_debuff::pick(statics, next, bearer, b, seams, board_of(cover), tray.as_deref_mut());
+                    speed_picked = true;
+                }
+                continue;
+            }
             let talk = b.bonus.is_empty();
             let auto = utility_targets(statics, next, bearer, b, seams, board_of(cover));
             let (picks, how) = before_attacking::picks(statics, next, bearer, b, auto, seams, board_of(cover), tray.as_deref_mut().filter(|_| talk));
@@ -3739,7 +3747,8 @@ fn utility_targets(
     let speed_debuff = rule_on(seams.rules_epoch, crate::acts::EPOCH_73_V36)
         && b.target == "enemy" && crate::rules::base_rule_name(&b.grants_rule) == "Slow";
     // From 199 the rules that pick a model take each joined Hero as a candidate of its own.
-    let by_member = rule_on(seams.rules_epoch, crate::acts::EPOCH_199_MARK_GRANTS) && before_attacking::PICKS_BY_MEMBER.contains(&b.name.as_str());
+    let by_member = speed_debuff::by_model(&b.name, seams.rules_epoch)
+        || rule_on(seams.rules_epoch, crate::acts::EPOCH_199_MARK_GRANTS) && before_attacking::PICKS_BY_MEMBER.contains(&b.name.as_str());
     let mut scored: Vec<(f64, usize)> = Vec::new();
     for u in 0..state.units() {
         if (state.player[u] == own) == enemy || state.alive[u] <= 0 || state.dormant[u] {
@@ -4322,6 +4331,7 @@ fn tray_vs_marks(
 
 mod before_attacking;
 mod carrier_origin;
+mod speed_debuff;
 use carrier_origin::{accumulator_origin, casters_origin, narrow_casters, rule_origin, spell_origin};
 pub use before_attacking::{open_pick_ids, option_note, pick_card, pick_card_at, PickCard};
 

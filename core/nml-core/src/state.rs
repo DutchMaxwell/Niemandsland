@@ -661,9 +661,10 @@ pub struct State {
     pub caster_bearer: Vec<Option<usize>>,
     /// Caster Group: per unit, true once this group's first cast attempt has locked its bearer for the game.
     pub caster_committed: Vec<bool>,
-    /// Caster Group: per unit, the card's model numbers (1-based durable ids), slot-aligned with `positions`; EMPTY = not
-    /// supplied, and the log lines fall back to slot + 1. Used only for the lock and hand-over lines.
+    /// Card numbers aligned with positions for Caster Group and Speed Debuff. Empty falls back to slot + 1.
     pub model_numbers: Vec<Vec<i64>>,
+    /// Pending Speed Debuff picks per member. Empty for games without a pick.
+    pub speed_debuff: Vec<Vec<crate::mods::SpeedDebuff>>,
     /// (slot, rule) for every rule a model lends through an item: its auras (names ending " Aura", from the kit's `auras`)
     /// and the other rules its item gives (the kit's `carries`). Shifts with `kit_remove`.
     pub bearers: Vec<Rc<Vec<(usize, String)>>>,
@@ -1101,6 +1102,7 @@ impl State {
         }
         // a unit with no model left has no bearer; a revived body is not the bearer come back
         if self.positions.get(u).is_some_and(|p| p.is_empty()) {
+            if let Some(picks) = self.speed_debuff.get_mut(u) { picks.clear(); }
             for b in [self.cmd_bearer.get_mut(u), self.cmd_musician.get_mut(u)].into_iter().flatten() {
                 *b = None;
             }
@@ -1181,6 +1183,14 @@ impl State {
     }
     /// Drop model `slot` of unit `u` from both per-model lists, as a casualty does.
     pub(crate) fn remove_model_at(&mut self, u: usize, slot: usize) {
+        self.keep_model_numbers(u);
+        if let Some(picks) = self.speed_debuff.get_mut(u) {
+            picks.retain_mut(|p| {
+                if p.0 == slot { return false; }
+                if p.0 > slot { p.0 -= 1; }
+                true
+            });
+        }
         if slot < self.radii[u].len() {
             Rc::make_mut(&mut self.radii)[u].remove(slot);
         }
@@ -1194,18 +1204,27 @@ impl State {
     /// Insert a revived model at `slot` of unit `u`: its radius `r`, and its turn 0 (straight) only
     /// when the unit already carries a turn list.
     pub(crate) fn insert_model_at(&mut self, u: usize, slot: usize, r: f64) {
+        self.keep_model_numbers(u);
+        if let Some(picks) = self.speed_debuff.get_mut(u) {
+            for p in picks.iter_mut().filter(|p| p.0 >= slot) { p.0 += 1; }
+        }
         Rc::make_mut(&mut self.radii)[u].insert(slot, r);
         if let Some(len) = self.base_turns.get(u).map(Vec::len).filter(|&len| len > 0) {
             Rc::make_mut(&mut self.base_turns)[u].insert(slot.min(len), 0.0);
         }
         if let Some(numbers) = self.model_numbers.get_mut(u).filter(|n| !n.is_empty()) {
-            numbers.insert(slot.min(numbers.len()), 0);
+            // Distinguish returned bases for picks while keeping them outside the card's positive numbers.
+            let number = if crate::acts::rule_on(self.command_epoch, crate::acts::PENDING_EPOCH_SPEED_DEBUFF_MODEL) {
+                numbers.iter().copied().min().unwrap_or(0).min(0).saturating_sub(1)
+            } else { 0 };
+            numbers.insert(slot.min(numbers.len()), number);
         }
     }
     /// Clear both per-model lists of unit `u` when it leaves the table.
     pub(crate) fn clear_models(&mut self, u: usize) {
         // Retire the group while the card's model numbers are still slot-aligned (the wounds are gone by now).
         crate::caster_group::sync(self, u, self.command_epoch);
+        if let Some(picks) = self.speed_debuff.get_mut(u) { picks.clear(); }
         Rc::make_mut(&mut self.radii)[u].clear();
         if self.base_turns.get(u).is_some_and(|t| !t.is_empty()) {
             Rc::make_mut(&mut self.base_turns)[u].clear();
