@@ -683,20 +683,34 @@ static func _spotter_member_of(game_unit: GameUnit) -> GameUnit:
 	return null
 
 
-## The unit member (unit itself or a joined hero) that belongs to the acting seat and can cast, or null.
-static func _caster_member_of(game_unit: GameUnit) -> GameUnit:
+## The living casters of `game_unit` that belong to its acting seat (the unit itself and joined Heroes).
+## With `only_with_tokens` the token-holders come first; if none hold tokens all stay discoverable.
+static func caster_members_of(game_unit: GameUnit, only_with_tokens := false) -> Array[GameUnit]:
+	var out: Array[GameUnit] = []
+	if game_unit == null:
+		return out
 	var seat := int(game_unit.unit_properties.get("player_id", 0))
 	var members: Array = [game_unit]
 	if game_unit.has_method("get_attached_heroes"):
 		members = members + game_unit.get_attached_heroes()
 	for m in members:
 		var mu := m as GameUnit
-		# No casts_current gate (maintainer 2026-07-22): with 0 tokens the entry must still be
-		# DISCOVERABLE — the spell picker then shows every spell disabled with the token count.
+		# No casts_current gate on the default list (maintainer 2026-07-22): with 0 tokens the entry must
+		# still be DISCOVERABLE — the spell picker then shows every spell disabled with the token count.
 		if mu != null and mu.is_caster() and mu.get_alive_count() > 0 \
 				and (seat == 0 or int(mu.unit_properties.get("player_id", seat)) == seat):
-			return mu
-	return null
+			out.append(mu)
+	if only_with_tokens:
+		var paid := out.filter(func(c: GameUnit) -> bool: return c.casts_current > 0)
+		if not paid.is_empty():
+			return paid
+	return out
+
+
+## The first caster member of `game_unit`, or null (see `caster_members_of` for the full choice).
+static func _caster_member_of(game_unit: GameUnit) -> GameUnit:
+	var casters := caster_members_of(game_unit)
+	return casters[0] if not casters.is_empty() else null
 
 
 ## A living caster hero attached to `game_unit` that belongs to another seat, or null.
