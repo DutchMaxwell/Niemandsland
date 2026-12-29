@@ -720,6 +720,10 @@ func activate_next_ai_unit() -> GameUnit:
 				if bool(start.get("idle_shaken", false)):
 					# The mandatory flight happened; the core's gate kept a Shaken aircraft's shot.
 					last_report["idle_shaken"] = true
+	if bool(last_report.get("disembarked", false)):   # an exit is a move (GF / AoF Core Rules v3.6.1, Transport) and does not glide: a walk is marked there
+		for member: GameUnit in [unit] + unit.get_attached_heroes().filter(func(h: GameUnit) -> bool: return h.get_alive_count() > 0):
+			for key: String in ["moved_round", "act_moved_round"]:
+				_sync_unit_latch(member, key, _current_round())
 	if not last_move_paths.is_empty():   # it moved: face the enemy (a reached charge: the charged unit)
 		var foe := last_report.get("target") as GameUnit
 		face_nearest_enemy(unit, foe if foe != null and int(last_report.get("action", -1)) == AiDecision.Action.CHARGE

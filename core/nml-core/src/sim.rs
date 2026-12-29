@@ -17072,7 +17072,7 @@ fn consolidate_after_melee(next: &mut State, statics: &[UnitStatic], cover: Cove
                 end: r.end,
                 budget_in: r.dist_in,
                 arc_in: r.dist_in,
-                climb_in: 0.0,
+                climb_in: 0.0, climbs: vec![],
                 dangerous,
                 trails,
                 call: None,
