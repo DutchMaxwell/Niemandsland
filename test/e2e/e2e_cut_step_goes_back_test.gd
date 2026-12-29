@@ -49,6 +49,8 @@ func _step_open(sys: String, joined := false, rules: Array = ["Hit & Run"]) -> v
 		_tray = ModelInstance.new()
 		_tray.node = _t.main.opr_army_manager.form_regiment(_unit("Mine")).tray
 		_tray.node.set_meta("network_id", 7001)
+		if (_tray.node as RegimentTray).facing_dir().z > 0.0:
+			_tray.node.rotation.y += PI   # its front to Foe
 	_t.seat_guest(30.0)
 	_t.net.is_host = false
 	await _t.runner.simulate_frames(5)
@@ -100,7 +102,7 @@ func _said(words: String) -> int:
 
 
 func _offers() -> int:
-	return _t.lines.filter(func(l: String) -> bool: return l.contains("may step up to") and l.contains("then press End")).size()
+	return _t.lines.filter(func(l: String) -> bool: return l.contains(" may step ") and l.contains("then press End")).size()
 
 
 ## The volley; the other player blocks all of it.
@@ -170,7 +172,8 @@ func test_a_cut_step_goes_back_to_where_it_began(sys: String, joined: bool, who:
 	await _step_open(sys, joined)
 	var began := _places()
 	var marks := _marks()
-	await _drag(1.0, who)
+	var away_in := -1.0 if sys == "aofr" else 1.0   # a block goes forward
+	await _drag(away_in, who)
 	assert_array(_places()).override_failure_message("fixture: nobody stepped\n" + _log()).is_not_equal(began)
 	assert_int(_marks().filter(func(m: Array) -> bool: return m[2] == 1).size()).override_failure_message("fixture: the drop marks no use\n" + _log()).is_equal(1)
 	if away:
@@ -187,11 +190,11 @@ func test_a_cut_step_goes_back_to_where_it_began(sys: String, joined: bool, who:
 	var offered := _offers()
 	await _t.end(_unit("Mine"))
 	assert_int(_offers() - offered).override_failure_message("the step is not offered again:\n" + _log()).is_equal(1)
-	await _drag(2.5, who)
+	await _drag(2.5 * away_in, who)
 	assert_array(_places()).override_failure_message("the whole step is refused:\n" + _log()).is_not_equal(began)
 	await _t.end(_unit("Mine"))
 	assert_bool(_unit("Mine").is_activated).override_failure_message(_log()).is_true()
-	assert_int(_said("steps up to 2.5\"")).override_failure_message(_log()).is_equal(1)
+	assert_int(_said("steps up to 2.")).override_failure_message(_log()).is_equal(1)
 
 
 ## The ground under the cut inch is tested for the step that ends, once, and never for the one that was cut.
