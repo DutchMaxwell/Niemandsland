@@ -31,7 +31,9 @@ func after_test() -> void:
 ## Squad and Hero 12" from the enemy; `guns`: whose gun reaches him (null: he has none at all); `rules` of each; `on_gun`: rules of the squad's gun, with an enemy
 ## 3" away on its way.
 func _table(seat: String, sys: String, guns: Array, rules: Array, epoch := 249, on_gun: Array = []) -> void:
-	_t = await SkirmishTable.boot(self, seat)
+	_t = await SkirmishTable.boot(self, "O" if seat == "G" else seat)
+	if seat == "G":
+		_t.net.is_host = false
 	_t.need_epoch(epoch)
 	var gun := func(far: Variant) -> Dictionary:
 		return {"name": "Rifle" if far != null else "Sword", "range_in": 0 if far == null else 24 if far else 6, "attacks": 4, "count": 1, "rules": []}
