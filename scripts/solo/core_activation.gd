@@ -8093,7 +8093,7 @@ static func forget_end(main, gu: GameUnit) -> void:
 
 ## The host keeps a guest's start; one for a table that is gone counts nothing.
 static func on_start_told(main, start: Dictionary, seat: int) -> void:
-	if not main.network_manager.is_host or start.get("table") != main.network_manager.table_number.wire():
+	if seat <= 0 or not main.network_manager.is_host or start.get("table") != main.network_manager.table_number.wire():
 		return
 	if start.has("unit"):
 		if start["unit"] != told_start(seat).get("unit"):
