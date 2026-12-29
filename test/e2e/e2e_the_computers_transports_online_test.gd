@@ -1,8 +1,9 @@
 extends GdUnitTestSuite
-## Online the computer's transports are loaded and unloaded at every table. Two real tables: the host plays the computer's seat, and its
+## Online transports are loaded, unloaded and removed at every table. Two real tables: the host plays the computer's seat, and its
 ## messages go through the other table's own receiver.
 
 const E2EBoot := preload("res://test/e2e/e2e_boot.gd")
+const Transports := preload("res://test/support/transport_facade.gd")
 const INCH := SkirmishTable.INCH
 
 
@@ -53,19 +54,19 @@ func _two_tables() -> void:
 		t.main.opr_army_manager.current_round = 1
 		var tray := Node3D.new()
 		t.main.add_child(tray)
-		t.main.opr_army_manager.army_trays[2] = tray
+		t.main.opr_army_manager.army_trays = {1: tray, 2: tray}
 
 
-## The computer's truck and squad (with a Hero when `joined`) and the player's unit `gap` inches away, the same at both tables. The squad of
-## AoF: Regiments is a block on its tray.
-func _armies(sys: String, joined: bool, gap: float) -> Array:
+## The computer's truck and squad (with a Hero when `joined`) and the player's unit `gap` inches away, the same at both tables; or the
+## player of seat 1 has the truck. The squad of AoF: Regiments is a block on its tray.
+func _armies(sys: String, joined: bool, gap: float, seat := 2) -> Array:
 	var gun := {"name": "Rifle", "range_in": 12, "attacks": 2, "count": 3, "rules": []}
 	return [_t, _other].map(func(t: SkirmishTable) -> Dictionary:
-		var squad := t.unit(sys, 2, "Squad", 3, 1, -20.0, 0.0, gun)
+		var squad := t.unit(sys, seat, "Squad", 3, 1, -20.0, 0.0, gun)
 		if joined:
-			EquipmentDistributor.attach_hero_to_unit(t.unit(sys, 2, "Hero", 1, 3, -20.0, 1.5, gun), squad)
-		var side := {"squad": squad, "truck": t.unit(sys, 2, "Truck", 1, 6, -22.0, 0.0, {}, ["Transport(11)"]),
-			"foe": t.unit(sys, 1, "Foe", 3, 3, -20.0 + gap, 0.0)}
+			EquipmentDistributor.attach_hero_to_unit(t.unit(sys, seat, "Hero", 1, 3, -20.0, 1.5, gun), squad)
+		var side := {"squad": squad, "truck": t.unit(sys, seat, "Truck", 1, 6, -22.0, 0.0, {}, ["Transport(11)"]),
+			"foe": t.unit(sys, 3 - seat, "Foe", 3, 3, -20.0 + gap, 0.0)}
 		if sys == "aofr":
 			squad.unit_properties.merge({"regiment_mode": true, "base_size_round": 25, "base_width_mm": 25, "base_depth_mm": 25}, true)
 			t.main.opr_army_manager.form_regiment(squad).tray.set_meta("network_id", 900)
@@ -85,7 +86,7 @@ func _deliver() -> Array:
 	for frame: Dictionary in _t.net.wire:
 		var method := str(frame["p"].get("m", "")) if frame["t"] == "rpc" else ""
 		if method in ["sync_unit_embark", "move_object_networked", "move_objects_batch_networked", "sync_regiment_pose", "sync_unit_property",
-				"sync_unit_activation"]:
+				"sync_unit_activation", "sync_model_wounds"]:
 			said.append(method)
 			_other_net._on_raw_command(1, MPCommand.encode(frame["t"], 1, frame["p"], frame.get("n", [])))
 	_t.net.wire.clear()
@@ -145,3 +146,45 @@ func test_the_computers_deployment_loads_the_truck_at_both_tables(joined: bool, 
 	_t.main.opr_army_manager.game_phase = OPRArmyManager.GamePhase.PLAYING
 	sides[0]["truck"].activate(1)
 	await _gets_out(sides, said)
+
+
+## The player's squad is aboard the player's truck at both tables. The second list names what spilled at the other table.
+func _aboard(sys: String, joined: bool) -> Array:
+	await _two_tables()
+	var sides := _armies(sys, joined, 38.0, 1)
+	for i in 2:
+		assert_bool([_t, _other][i].main.opr_army_manager.set_unit_embarked(sides[i]["squad"], sides[i]["truck"], true)).is_true()
+	var spilled := []
+	_other.main.opr_army_manager.transport_cargo_spilled.connect(func(_truck: GameUnit, units: Array) -> void: spilled.append_array(units))
+	return [sides, spilled]
+
+
+func _same_places(sides: Array, said: Array) -> void:
+	var here: GameUnit = sides[0]["squad"]
+	var there: GameUnit = sides[1]["squad"]
+	assert_array(_t.main.opr_army_manager.cargo_units(sides[0]["truck"]) + _other.main.opr_army_manager.cargo_units(sides[1]["truck"])).is_empty()
+	assert_array(_stand(there)).override_failure_message("here %s\nthere %s\n%s" % [_stand(here), _stand(there), said]).is_equal(_stand(here))
+	assert_array(_block(_other, there)).override_failure_message("the tray: here %s\nthere %s" % [_block(_t, here), _block(_other, there)]).is_equal(_block(_t, here))
+
+
+## The wheel's Delete on a loaded truck: nobody aboard is Shaken or tested at either table.
+func test_a_removed_transport_puts_its_passengers_down_at_both_tables(sys: String, joined: bool, test_parameters := [
+		["gf", false], ["gf", true], ["aof", true], ["aofr", false], ["aofr", true]]) -> void:
+	var set_up: Array = await _aboard(sys, joined)
+	var sides: Array = set_up[0]
+	Transports.remove(_t.main, sides[0]["truck"])
+	var said := _deliver()
+	assert_bool(sides[0]["truck"].is_destroyed() and sides[1]["truck"].is_destroyed()).override_failure_message("still on a table: %s" % [said]).is_true()
+	assert_array(set_up[1]).override_failure_message("taken for destroyed at the other table: %s" % [said]).is_empty()
+	assert_bool(sides[0]["squad"].is_shaken or sides[1]["squad"].is_shaken).is_false()
+	_same_places(sides, said)
+
+
+## A truck that is destroyed still spills its passengers at the other table.
+func test_a_destroyed_transport_still_spills_at_both_tables() -> void:
+	var set_up: Array = await _aboard("gf", true)
+	var sides: Array = set_up[0]
+	Transports.destroy(_t.main, sides[0]["truck"])
+	_deliver()
+	assert_array(set_up[1]).is_equal([sides[1]["squad"]])
+	assert_bool(sides[0]["squad"].is_shaken and sides[1]["squad"].is_shaken).is_true()
