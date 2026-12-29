@@ -16088,6 +16088,7 @@ func _set_table_size(size_feet: Vector2) -> void:
 	# Update map layout editor with new table size (this clears terrain/objectives data)
 	if map_layout_editor and map_layout_editor.has_method("set_table_size"):
 		map_layout_editor.set_table_size(size_feet)
+		map_layout_editor.clear_history()
 
 	# Clear and update terrain overlay (must always update, even with empty data)
 	if terrain_overlay:
@@ -19652,14 +19653,6 @@ func _on_map_layout_updated(grid_cells: Dictionary, table_size: Vector2,
 		push_warning("TerrainOverlay missing update_overlay method")
 		return
 
-	var resized := false
-	if table != null and table_size != table.table_size:
-		resized = true
-		if network_manager != null:
-			network_manager.table_number.raise()
-		table.setup_table(table_size)
-		_adjust_camera_for_table_size(table_size)
-
 	terrain_overlay.update_overlay(grid_cells, table_size, grid_rotation)
 
 	# Update wall models in 3D
@@ -19669,9 +19662,6 @@ func _on_map_layout_updated(grid_cells: Dictionary, table_size: Vector2,
 	# Update placed objects (trees, containers) in 3D
 	if terrain_overlay.has_method("update_placed_objects"):
 		terrain_overlay.update_placed_objects(placed_objects, table_size, grid_rotation)
-
-	if resized:
-		_broadcast_table_settings_update("table_size", [table_size.x, table_size.y])
 
 
 ## ============================================================================

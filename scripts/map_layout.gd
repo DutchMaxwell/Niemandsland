@@ -1163,7 +1163,6 @@ func _clear_free_terrain() -> void:
 
 func _snapshot() -> Dictionary:
 	return {
-		"table": table_size_feet,
 		"deployment": deployment_type,
 		"zone_p1": custom_zone_vertices_p1.duplicate(),
 		"zone_p2": custom_zone_vertices_p2.duplicate(),
@@ -1186,15 +1185,21 @@ func _apply_snapshot(snap: Dictionary) -> void:
 			_table_notice.visible = false
 	grid_rotation_degrees = float(snap.get("rotation", grid_rotation_degrees))
 	_sync_rotation_control()
-	var deployment_restored := snap.has("deployment")
-	if deployment_restored:
-		deployment_type = int(snap["deployment"])
-		if deployment_type_option:
-			deployment_type_option.selected = deployment_type
+	var deployment_changed := false
+	if snap.has("deployment"):
+		var restored_type := int(snap["deployment"])
+		if restored_type != deployment_type:
+			deployment_changed = true
+			deployment_type = restored_type
+			if deployment_type_option:
+				deployment_type_option.selected = deployment_type
+			_update_custom_zone_ui_visibility()
+	if snap.has("zone_p1") and _zone_snapshot_differs(snap):
+		deployment_changed = true
+	if deployment_changed and snap.has("deployment"):
 		show_deployment_zones = deployment_type > 0
 		if deployment_check:
 			deployment_check.set_pressed_no_signal(show_deployment_zones)
-		_update_custom_zone_ui_visibility()
 	placed_pieces.assign((snap["pieces"] as Array).duplicate(true))
 	free_cells = (snap["free_cells"] as Dictionary).duplicate(true)
 	free_walls.assign((snap["free_walls"] as Array).duplicate(true))
@@ -1209,10 +1214,17 @@ func _apply_snapshot(snap: Dictionary) -> void:
 		objectives_changed.emit(mission_objectives)
 	_rebuild_derived()
 	_update_modular_status()
-	if deployment_restored:
+	if deployment_changed and (snap.has("deployment") or deployment_type == DeploymentType.CUSTOM):
 		deployment_type_changed.emit(deployment_type)
-	elif snap.has("zone_p1") and deployment_type == DeploymentType.CUSTOM:
-		deployment_type_changed.emit(DeploymentType.CUSTOM)
+
+
+func _zone_snapshot_differs(snap: Dictionary) -> bool:
+	if snap.get("zone_p1", []) != custom_zone_vertices_p1:
+		return true
+	if snap.get("zone_p2", []) != custom_zone_vertices_p2:
+		return true
+	var stale: Array = snap.get("zone_stale", [_custom_zone_stale_p1, _custom_zone_stale_p2])
+	return bool(stale[0]) != _custom_zone_stale_p1 or bool(stale[1]) != _custom_zone_stale_p2
 
 
 func _sync_rotation_control() -> void:
@@ -1260,22 +1272,22 @@ func undo() -> void:
 	_rotation_gesture_snapshot = {}
 	if _undo_stack.is_empty():
 		return
+	_end_custom_zone_drawing()
 	_redo_stack.append(_snapshot())
 	_apply_snapshot(_undo_stack.pop_back())
 	_update_undo_redo_buttons()
-	if not _guest_locked:
-		_emit_layout_update()
 
 
 func redo() -> void:
 	_rotation_gesture_snapshot = {}
 	if _redo_stack.is_empty():
 		return
+	_end_custom_zone_drawing()
+	if _redo_stack.is_empty():
+		return
 	_undo_stack.append(_snapshot())
 	_apply_snapshot(_redo_stack.pop_back())
 	_update_undo_redo_buttons()
-	if not _guest_locked:
-		_emit_layout_update()
 
 
 ## Main takes the owners stored with a restored step once, then clears them.
@@ -1542,15 +1554,20 @@ func _on_objectives_clear() -> void:
 	objectives_changed.emit(mission_objectives)
 
 
-## Clear Table removes the markers and retires this editor's history, so no later Undo/Redo brings one back.
-func clear_objectives_and_history() -> void:
-	mission_objectives.clear()
+## Retires the editor's history without touching the map, as a live table-size change does.
+func clear_history() -> void:
 	_undo_stack.clear()
 	_redo_stack.clear()
 	_stroke_snapshot = {}
 	_rotation_gesture_snapshot = {}
 	_rotation_gesture_active = false
 	_update_undo_redo_buttons()
+
+
+## Clear Table removes the markers and retires this editor's history, so no later Undo/Redo brings one back.
+func clear_objectives_and_history() -> void:
+	mission_objectives.clear()
+	clear_history()
 	_update_objectives_status()
 	if grid_container:
 		grid_container.queue_redraw()

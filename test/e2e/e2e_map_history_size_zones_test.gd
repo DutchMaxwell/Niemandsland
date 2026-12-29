@@ -1,7 +1,7 @@
 extends GdUnitTestSuite
-## Map edit history, part two: an undone table size change restores the physical table without the clear that
-## comes with a size change by hand; an undone deployment choice or custom-zone clear reaches the table and a
-## guest, the restored polygon with its vertices.
+## Map edit history, part two: a live table-size change retires the editor's history; an undone deployment
+## choice or custom-zone clear reaches the table and a guest, the restored polygon with its vertices; an undo
+## that changes no deployment says nothing and leaves hidden zones hidden.
 
 const E2EBoot := preload("res://test/e2e/e2e_boot.gd")
 const MapHost := preload("res://test/support/map_host_facade.gd")
@@ -70,35 +70,43 @@ func _settings(key: String) -> Array:
 	return out
 
 
-func test_undo_of_a_size_change_restores_the_physical_table_without_clearing_objects(timeout := 120000) -> void:
+func test_a_size_change_at_the_live_table_retires_the_editor_history(timeout := 120000) -> void:
 	MapHost.open_map(main)
 	var ed := _ed()
 	ed.place_prefab("ruine_9x9", Vector2i(3, 3), 0, false, false)
+	assert_int(ed._undo_stack.size()).is_equal(1)
 	MapHost.resize_table(main, Vector2(4, 4))
 	await E2EBoot.settle(get_tree())
-	assert_vector(main.table.table_size).is_equal(Vector2(4, 4))
-	var prop: Node3D = main.object_manager.spawn_sandbox_terrain(
-		"forest_small", ObjectManager.SandboxPropKind.FOREST, Vector3(0.5, 0.0, 0.5), false)
-	assert_object(prop).is_not_null()
+	assert_vector(main.table.table_size).override_failure_message("the live table did not take the new size").is_equal(Vector2(4, 4))
+	assert_vector(ed.table_size_feet).is_equal(Vector2(4, 4))
+	assert_int(ed._undo_stack.size()).override_failure_message("the live size change left Undo alive").is_equal(0)
+	assert_int(ed._redo_stack.size()).is_equal(0)
+	ed.undo()
+	await E2EBoot.settle(get_tree())
+	assert_vector(main.table.table_size).override_failure_message("Undo after the live size change resized the table").is_equal(Vector2(4, 4))
+	assert_int(ed._undo_stack.size()).is_equal(0)
+
+
+func test_undo_of_a_terrain_piece_keeps_hidden_zones_and_sends_no_settings(timeout := 120000) -> void:
+	MapHost.open_map(main)
+	var ed := _ed()
+	ed._on_deployment_type_selected(1)
+	main.deployment_zone_check.button_pressed = false
+	ed.deployment_check.button_pressed = false
+	await E2EBoot.settle(get_tree())
+	assert_int(_overlay().current_deployment_type).is_equal(1)
+	assert_bool(_overlay().deployment_zones_visible).is_false()
+	assert_bool(main.deployment_zone_check.button_pressed).is_false()
+	ed.place_prefab("ruine_9x9", Vector2i(3, 3), 0, false, false)
+	await E2EBoot.settle(get_tree())
 	fake.sent.clear()
 	ed.undo()
 	await E2EBoot.settle(get_tree())
-	assert_vector(ed.table_size_feet).override_failure_message("the editor did not restore the old table size").is_equal(Vector2(6, 4))
-	assert_vector(main.table.table_size).override_failure_message("the physical table kept the new size after Undo").is_equal(Vector2(6, 4))
-	assert_vector(_overlay().table_size_feet).override_failure_message("the overlay kept the new size after Undo").is_equal(Vector2(6, 4))
-	assert_int(ed.placed_pieces.size()).is_equal(1)
-	assert_bool(is_instance_valid(prop) and prop.is_inside_tree()) \
-		.override_failure_message("Undo of the size change cleared the objects on the table").is_true()
-	var sizes: Array = _settings("table_size")
-	assert_int(sizes.size()).override_failure_message("the restored size was not sent to a guest").is_greater(0)
-	if sizes.is_empty():
-		return
-	var ts: Array = sizes.back()["table_size"]
-	assert_vector(Vector2(float(ts[0]), float(ts[1]))).is_equal(Vector2(6, 4))
-	fake.is_host = false
-	main.table.setup_table(Vector2(4, 4))
-	MapHost.remote_table_settings(main, sizes.back())
-	assert_vector(main.table.table_size).override_failure_message("the guest table kept the new size").is_equal(Vector2(6, 4))
+	assert_int(ed.placed_pieces.size()).is_equal(0)
+	assert_bool(ed.show_deployment_zones).override_failure_message("Undo switched the editor's zones back on").is_false()
+	assert_bool(_overlay().deployment_zones_visible).override_failure_message("Undo switched the table's zones back on").is_false()
+	assert_bool(main.deployment_zone_check.button_pressed).override_failure_message("Undo ticked Show Deployment Zones again").is_false()
+	assert_array(_settings("deployment_type")).override_failure_message("Undo sent a deployment settings message").is_empty()
 
 
 func test_undo_of_cleared_custom_zones_sends_the_polygon_vertices_to_a_guest(timeout := 120000) -> void:
