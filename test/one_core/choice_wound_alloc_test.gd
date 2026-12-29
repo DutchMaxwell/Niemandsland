@@ -700,6 +700,41 @@ func test_a_link_drop_throws_away_what_was_held(timeout := 120000) -> void:
 	assert_array(_wounds(asked.unit)).is_equal([3, 3, 3])
 
 
+## A cancelled wound question is the core's fallback: close the prompt and its strip, send no answer, and let
+## the very next left click select again instead of being swallowed by a question nobody waits for.
+func test_request_cancelled_closes_the_wound_prompt_and_frees_the_next_click(timeout := 120000) -> void:
+	var asked := _guest_wound_question(21)
+	var rq: Dictionary = asked["rq"]
+	_asks(rq)
+	await _wait_for_card()
+	assert_bool(SoloHarness.model_pick_open(_main)).is_true()
+	assert_bool(WoundPromptFacade.strip_visible(_main)).override_failure_message(
+		"the wound allocation strip did not open").is_true()
+	var pt := WoundPromptFacade.pick_point(_main, asked.unit)
+	assert_vector(pt).is_not_equal(Vector2.INF)
+	if pt == Vector2.INF:
+		return
+	_router.cancel_on_wire(int(rq["req"]), str(rq["rs"]), 1)
+	await get_tree().create_timer(0.2).timeout
+	assert_bool(SoloHarness.model_pick_open(_main)).override_failure_message(
+		"the cancelled wound question stayed open").is_false()
+	assert_bool(WoundPromptFacade.strip_visible(_main)).override_failure_message(
+		"the allocation strip stayed on screen after its question was cancelled").is_false()
+	assert_array(_answers()).override_failure_message(
+		"a cancelled wound question sent an answer").is_empty()
+	E2EBoot.motion_canvas(_main.get_viewport(), pt)
+	E2EBoot.click_canvas(_main.get_viewport(), pt, true)
+	await _runner.simulate_frames(2)
+	E2EBoot.click_canvas(_main.get_viewport(), pt, false)
+	await _runner.simulate_frames(8)
+	var clicked: Node3D = (asked.unit.models[0] as ModelInstance).node
+	assert_bool(_main.object_manager.get_selected_objects().has(clicked)).override_failure_message(
+		"the first left click after the cancelled question did not select its model").is_true()
+	if SoloHarness.model_pick_open(_main):
+		SoloHarness.press_deploy_ui_button(_main, "Auto-allocate the rest")
+		await get_tree().create_timer(0.2).timeout
+
+
 ## This table as the guest's: seat 2, in the tree so it hands on what it held, its commands reaching main's router.
 func _wire_guest() -> void:
 	_net.my_slot = 2
