@@ -12,7 +12,7 @@ fn flown(rule: fn(&mut UnitStatic), kind: i64, shoot: bool, beside: f64, epoch: 
 
 fn flown_in(system: &str, rule: fn(&mut UnitStatic), kind: i64, shoot: bool, beside: f64, epoch: u32) -> (f64, Vec<String>) {
     let (mut st, mut statics) = super::strafing::strafe_line();
-    for p in &mut Rc::make_mut(&mut st.profiles).list { p.game_system = system.into(); }
+    play(&mut st, system);
     if system == "aofr" {   // a block that faces the way it goes
         st.regiment = vec![Some(crate::state::RegimentPose { facing_rad: std::f64::consts::FRAC_PI_2, anchor: [IN2M, 0.0, 0.0], frontage: 1, start_models: 1 }), None];
     }
@@ -25,6 +25,12 @@ fn flown_in(system: &str, rule: fn(&mut UnitStatic), kind: i64, shoot: bool, bes
     let at = next.positions[0][0];
     let lines = shot.log.iter().filter(|l| l.contains("steps up to") || l.contains("stays put")).cloned().collect();
     ((at[0] / IN2M - 12.0).hypot(at[2] / IN2M), lines)
+}
+
+fn play(st: &mut State, system: &str) {
+    let mut list = st.profiles.list.clone();
+    list.iter_mut().for_each(|p| p.game_system = system.into());
+    st.profiles = Rc::new(Profiles { list, index: HashMap::new() });
 }
 
 fn both(us: &mut UnitStatic) { us.hit_and_run_active = true; }
@@ -76,7 +82,7 @@ fn struck(strikes: [bool; 2], guns: [bool; 2], epoch: u32) -> ([bool; 2], [bool;
 
 fn struck_in(system: &str, rules: [&[&str]; 2], strikes: [bool; 2], guns: [bool; 2], epoch: u32) -> ([bool; 2], [bool; 2], Vec<String>) {
     let (mut st, mut statics) = unit(rules, guns, epoch);
-    for p in &mut Rc::make_mut(&mut st.profiles).list { p.game_system = system.into(); }
+    play(&mut st, system);
     for u in [0, 1] {
         st.bands[u].advance = 12.0;
         statics[u].strafe_shoot = if strikes[u] { bombs() } else { vec![] };
