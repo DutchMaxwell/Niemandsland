@@ -142,3 +142,40 @@ func test_departed_opponent_passed_while_present_host_carrier_still_gets_turn(ti
 	Setup.press_start(_main)
 	await _runner.simulate_frames(4)
 	assert_bool(phases.has(OPRArmyManager.GamePhase.PLAYING)).is_true()
+
+
+## Point 1: Only the host knows seats_away and may pass an absent side; a guest table pressing Ready
+## while another seat is missing from its peer_to_slot sends nothing, logs nothing, and waits.
+func test_guest_table_never_passes_absent_side_when_pressing_ready(timeout := 120000) -> void:
+	_unit(1, "HostGuard", Vector3(-0.3, 0, 0))
+	_unit(2, "MissingCarrier", Vector3(0.3, 0, 0), ["Re-Deployment"])
+	_net.is_host = false
+	_net.my_slot = 3
+	_net.peer_to_slot = {1: 1, 9: 3}
+	_net.slot_to_peer = {1: 1, 3: 9}
+	_net.seats_away.clear()
+	_net.sent.clear()
+
+	Setup.press_start(_main)
+	await _runner.simulate_frames(4)
+	assert_bool(_net.is_local_ready()).override_failure_message(
+		"Guest must wait and never pass an absent side locally").is_false()
+	assert_int(_count("Re-Deployment: P2 passes")).override_failure_message(
+		"Guest must not log a pass for a missing seat").is_equal(0)
+	assert_bool(_net.sent.any(func(m: Dictionary) -> bool: return str(m["t"]) == "redeploy_step")).override_failure_message(
+		"Guest must not send redeploy_step for a missing seat").is_false()
+
+
+## Point 2: The host's empty pass counts by itself even while the leaver still stands in the
+## receiver's older peer_to_slot.
+func test_host_empty_pass_accepted_even_while_leaver_still_in_receivers_peer_list(timeout := 120000) -> void:
+	_unit(1, "HostGuard", Vector3(-0.3, 0, 0))
+	_unit(2, "LeaverCarrier", Vector3(0.3, 0, 0), ["Re-Deployment"])
+	_net.is_host = false
+	_net.my_slot = 3
+	_net.peer_to_slot = {1: 1, 7: 2, 9: 3}
+	_net.slot_to_peer = {1: 1, 2: 7, 3: 9}
+
+	Setup.remote_answer(_main, {"pid": 2, "unit": ""}, 1)
+	assert_int(_count("Re-Deployment: P2 passes")).override_failure_message(
+		"Host's empty pass must be accepted even while seat 2 is still in receiver's peer_to_slot").is_equal(1)

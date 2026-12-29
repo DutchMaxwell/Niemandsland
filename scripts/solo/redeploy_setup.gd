@@ -115,18 +115,14 @@ func _answer(main: Node, pid: int, unit_id: String) -> void:
 		main.network_manager.send_command("redeploy_step", {"pid": pid, "unit": unit_id})
 
 
-func _side_present(main: Node, side: int) -> bool:
-	if main.network_manager == null or not main.network_manager.is_multiplayer_active(): return true
-	for s in main.network_manager.peer_to_slot.values() + main.network_manager.seats_away.keys():
-		if not main.solo_ai_slots.has(int(s)) and main.side_for_slot(int(s)) == side: return true
-	return false
-
-
 func skip_gone(main: Node) -> void:
-	while not _turns.is_empty() and not _side_present(main, int(_turns[0])):
+	var net: Node = main.network_manager
+	if net == null or not net.is_multiplayer_active() or not net.is_host: return
+	var live: Array = net.peer_to_slot.values() + net.seats_away.keys()
+	while not _turns.is_empty() and not live.any(func(s: Variant) -> bool: return not main.solo_ai_slots.has(int(s)) and main.side_for_slot(int(s)) == int(_turns[0])):
 		var gone: int = _turns[0]
 		_apply(main, gone, "")
-		main.network_manager.send_command("redeploy_step", {"pid": gone, "unit": ""})
+		net.send_command("redeploy_step", {"pid": gone, "unit": ""})
 		_computer_turns(main)
 
 
@@ -136,8 +132,7 @@ func apply_remote(main: Node, payload: Dictionary, from_peer: int) -> void:
 	var unit_id := str(payload.get("unit", ""))
 	var sender := int(main.network_manager.peer_to_slot.get(from_peer, 1 if from_peer == 1 else 0))
 	var unit := main.opr_army_manager.game_units.get(unit_id) as GameUnit
-	var host_pass: bool = from_peer == 1 and unit_id.is_empty() and not _side_present(main, pid)
-	if (not host_pass and main.side_for_slot(sender) != pid) or (not unit_id.is_empty() and (unit == null or main.side_for_slot(int(unit.unit_properties.get("player_id", 0))) != pid)):
+	if (not (from_peer == 1 and unit_id.is_empty()) and main.side_for_slot(sender) != pid) or (not unit_id.is_empty() and (unit == null or main.side_for_slot(int(unit.unit_properties.get("player_id", 0))) != pid)):
 		push_warning("[Network] Dropped a Re-Deployment answer from peer %d for player %d" % [from_peer, pid])
 		return
 	if _answers.has([pid, unit_id]): return   # delivered twice: a unit is deployed again once, a side passes once
