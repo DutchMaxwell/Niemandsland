@@ -4701,7 +4701,7 @@ static func bands(main, gu: GameUnit, member: GameUnit = null) -> Dictionary:
 		return {"advance": b, "rush": b, "charge": b}
 	if last_move_open(gu):
 		var steps: Dictionary = _last_move(gu)["own"]
-		var own := int(_last_move(gu)["in"] if member == null or steps.is_empty() else steps.get(member, {}).get("move_in", 0.0))
+		var own := int(_last_move(gu)["in"] if steps.is_empty() else steps.get(member if member != null else gu, {}).get("move_in", 0.0))
 		return {"advance": own, "rush": own, "charge": own}
 	# A joined unit's open activation is the squad's; where its parts move by their own rules, each asks under its own name.
 	var part := member if member != null else gu

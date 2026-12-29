@@ -27,16 +27,20 @@ func after_test() -> void:
 		DirAccess.remove_absolute(ProjectSettings.globalize_path(SAVE))
 
 
-## Squad and Hero 12" from the enemy; `guns`: whose gun reaches him (null: he has none at all); `rules` of each.
-func _table(seat: String, sys: String, guns: Array, rules: Array, epoch := 249) -> void:
+## Squad and Hero 12" from the enemy; `guns`: whose gun reaches him (null: he has none at all); `rules` of each; `on_gun`: rules of the squad's gun, with an enemy
+## 3" away on its way.
+func _table(seat: String, sys: String, guns: Array, rules: Array, epoch := 249, on_gun: Array = []) -> void:
 	_t = await SkirmishTable.boot(self, seat)
 	_t.need_epoch(epoch)
 	var gun := func(far: Variant) -> Dictionary:
 		return {"name": "Rifle" if far != null else "Sword", "range_in": 0 if far == null else 24 if far else 6, "attacks": 4, "count": 1, "rules": []}
-	_squad = _t.unit(sys, 1, "Squad", 1, 9, 0.0, 0.0, gun.call(guns[0]), rules[0])
+	_squad = _t.unit(sys, 1, "Squad", 1, 9, 0.0, 0.0, gun.call(guns[0]).merged({"rules": on_gun}, true), rules[0])
 	_hero = _t.unit(sys, 1, "Captain", 1, 3, 0.0, 1.5, gun.call(guns[1]), rules[1])
 	for u: GameUnit in [_squad, _hero]:
 		u.unit_properties["faction_folder"] = "custodian_brothers" if sys == "gf" else "dark_elves"
+	if not on_gun.is_empty():   # as an import leaves it: the wounds of the weapon's own rule land on the model that carries it
+		(_squad.models[0] as ModelInstance).properties["weapons"] = [{"name": "Rifle"}]
+		_t.unit(sys, 2, "Low", 1, 18, 3.0, 0.0).is_activated = true
 	EquipmentDistributor.attach_hero_to_unit(_hero, _squad)
 	_guard = _t.unit(sys, 2, "Guard", 1, 18, 12.0, 0.0)
 	_t.unit(sys, 1, "Spare", 1, 3, -16.0, 10.0)
@@ -88,6 +92,9 @@ func test_only_who_fired_steps(seat: String, sys: String, rule: String, hero_fir
 	var other := _squad if hero_fires else _hero
 	assert_int(_t.count("%s: %s may step up to 3\" after its shot — drag, then press End" % [rule, who.get_name()])).override_failure_message(_said()).is_equal(1)
 	assert_int(_t.count("%s: %s stays put - it did not fire" % [rule, other.get_name()])).override_failure_message(_said()).is_equal(1)
+	for u: GameUnit in [who, other]:
+		assert_str(_t.ring(u.models[0])).override_failure_message("the ring of %s" % u.get_name()).contains("Advance %d\"" % (3 if u == who else 0))
+		await _t.runner.simulate_frames(2)   # the ring just cleared still has its labels in this frame
 	assert_float(await _drag(other, 2.0)).override_failure_message("he goes without a shot:\n" + _said()).is_equal_approx(0.0, 0.05)
 	assert_int(_t.count("%s did not fire - it has no step after the volley" % other.get_name())).override_failure_message(_said()).is_equal(1)
 	assert_array(_used()).override_failure_message("a refused drop marks a use").is_equal([-1, -1])
@@ -142,6 +149,20 @@ func test_a_hero_with_the_rule_beside_a_squad_without(seat: String, hero_fires: 
 		assert_float(await _drag(_hero, 2.0)).override_failure_message(_said()).is_equal_approx(2.0, 0.2)
 		await _end()
 	assert_array(_used()).override_failure_message(_said()).is_equal([-1, 1 if goes else -1])
+
+
+## Crossing Strike (AoF army books v3.6.1) of the squad on the way, and nobody fires: the squad has its step at End, the Hero who flew with it has none.
+func test_a_strike_on_the_way_is_the_shot_of_who_struck(seat: String, test_parameters := [["H"], ["S"], ["O"]]) -> void:
+	await _table(seat, "aof", [false, false], [["Harassing", "Flying"], ["Harassing", "Flying"]], 249, ["Crossing Strike"])
+	await _t.walk(_squad, 6.0, 0.0, CoreActivation.CAP_ADVANCE, _squad.get_alive_models_with_attached())
+	_t.main.seed_tray_rng(1)
+	await _end()
+	assert_int(_t.count("Crossing Strike: Squad passes over Low")).override_failure_message(_said()).is_equal(1)
+	assert_int(_t.count("Harassing: Squad may step up to 3\" after its shot — drag, then press End")).override_failure_message(_said()).is_equal(1)
+	assert_int(_t.count("Harassing: Captain stays put - it did not fire")).override_failure_message(_said()).is_equal(1)
+	assert_float(await _drag(_squad, -2.0)).override_failure_message(_said()).is_equal_approx(2.0, 0.2)
+	await _end()
+	assert_array(_used()).override_failure_message(_said()).is_equal([1, -1])
 
 
 ## A shot the core cannot resolve is rolled by hand. The table trusts the hand: who carries a ranged weapon has fired, a Hero with a sword has not.
