@@ -170,13 +170,7 @@ func test_the_step_is_dragged_after_the_shot(seat: String, sys: String, rules: A
 func test_a_strike_on_the_way_gives_the_step(seat: String, sys: String, rule: String, faction: String, beside: float, epoch: int, test_parameters := [
 		["H", "gf", "Guerrilla", "rebel_guerrillas", 0.0, 249], ["S", "aof", "Harassing", "dark_elves", 0.0, 249], ["O", "gf", SHOOTER, "custodian_brothers", 0.0, 249],
 		["H", "gf", "Guerrilla", "rebel_guerrillas", 5.0, 249], ["S", "gf", "Guerrilla", "rebel_guerrillas", 0.0, 248]]) -> void:
-	await _table(seat, sys, [rule, "Flying"], faction, true, ["Crossing Strike"])
-	_t.need_epoch(epoch)
-	_t.unit(sys, 2, "Low", 1, 18, 3.0, beside, RIFLE).is_activated = true
-	assert_bool(await _t.start(_runner)).override_failure_message(_said()).is_true()
-	await _t.walk(_runner, 6.0, 0.0, CoreActivation.CAP_ADVANCE)
-	assert_vector(_at(_runner)).override_failure_message("premise: it flew over him\n" + _said()).is_equal_approx(Vector2(6.0, 0.0), Vector2(0.2, 0.2))
-	await _end()
+	await _fly_and_end(seat, sys, rule, faction, beside, epoch)
 	var over := beside == 0.0
 	assert_int(_t.count("Crossing Strike: Runner passes over Low")).override_failure_message(_said()).is_equal(int(over))
 	var steps := over and epoch == 249
@@ -188,6 +182,53 @@ func test_a_strike_on_the_way_gives_the_step(seat: String, sys: String, rule: St
 	assert_bool(_spent()).override_failure_message(_said()).is_equal(steps)
 	assert_int(_stepped()).override_failure_message(_said()).is_equal(int(steps))
 	await _handed_over(seat)
+
+
+## The Runner flies 6" along x, with an enemy half way and `beside` inches off its path, fires at nobody and ends.
+func _fly_and_end(seat: String, sys: String, rule: String, faction: String, beside: float, epoch: int) -> GameUnit:
+	await _table(seat, sys, [rule, "Flying"], faction, true, ["Crossing Strike"])
+	_t.need_epoch(epoch)
+	var low := _t.unit(sys, 2, "Low", 1, 18, 3.0, beside, RIFLE)
+	low.is_activated = true
+	_stand_as_spawned()
+	assert_bool(await _t.start(_runner)).override_failure_message(_said()).is_true()
+	await _t.walk(_runner, 6.0, 0.0, CoreActivation.CAP_ADVANCE)
+	assert_vector(_at(_runner)).override_failure_message("premise: it flew over him\n" + _said()).is_equal_approx(Vector2(6.0, 0.0), Vector2(0.2, 0.2))
+	_t.main.seed_tray_rng(1)
+	await _end()
+	return low
+
+
+## A guest who loses the connection between the flight and the step comes back to the host's table: the step is offered again, the
+## strike is not made again.
+func test_a_strike_is_made_once_and_its_step_is_offered_again() -> void:
+	var low := await _fly_and_end("G", "gf", SHOOTER, "custodian_brothers", 0.0, 249)
+	var wounds := (low.models[0] as ModelInstance).wounds_current
+	assert_int(wounds).override_failure_message("the strike hurt nobody, the case proves nothing:\n" + _said()).is_less(18)
+	await _back_from_the_hosts_state(false)
+	assert_bool(await _t.start(_runner)).override_failure_message(_said()).is_true()
+	await _t.shoot(_runner, _guard)
+	assert_int(_wounds()).override_failure_message("a shot after the strike's activation:\n" + _said()).is_equal(18)
+	await _end()
+	assert_int((low.models[0] as ModelInstance).wounds_current).override_failure_message("a second strike:\n" + _said()).is_equal(wounds)
+	assert_int(_offers(SHOOTER, 3)).override_failure_message(_said()).is_equal(2)
+	assert_float(await _drag(2.0)).override_failure_message(_said()).is_equal_approx(2.0, 0.2)
+	await _end()
+	assert_bool(_spent()).override_failure_message(_said()).is_true()
+	await _handed_over("G")
+
+
+## The computer's bomber flies over an enemy and fires at nobody: it steps all the same, in an older game it does not.
+func test_the_computers_strike_gives_the_step(epoch: int, test_parameters := [[249], [248]]) -> void:
+	await _table("S", "aof", [])
+	_t.need_epoch(epoch)
+	_guard.is_activated = true
+	var bomber := _t.unit("aof", 2, "Bomber", 1, 6, -20.0, 0.0, {"name": "Bombs", "range_in": 0, "attacks": 2, "count": 1, "rules": ["Crossing Strike"]}, ["Aircraft", "Harassing"])
+	bomber.unit_properties["faction_folder"] = "dark_elves"
+	_t.main.seed_tray_rng(1)
+	assert_object(await SoloHarness.activate_one_ai(_t.main)).is_same(bomber)
+	assert_int(_t.count("Crossing Strike: Bomber passes over")).override_failure_message(_said()).is_equal(1)
+	assert_int(_t.count("Harassing: Bomber steps up to 3")).override_failure_message(_said()).is_equal(int(epoch == 249))
 
 
 ## The drags of one step share its inches.
