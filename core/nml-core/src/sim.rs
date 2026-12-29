@@ -15850,7 +15850,7 @@ fn bounding_move_in(spec: &crate::unit::PlaceSpec, rng: Option<&mut GodotRng>) -
 /// The attackers-side Rapid Charge grant on the target: the Mark's `scope: "melee"` record, and from
 /// `EPOCH_134_SPELL_RAPID_CHARGE` a spell debuff with no scope (World of Pain, Running Shock: "which friendly units
 /// gets Rapid Charge against once"). Below 134 the scope-less record is not read, so older records replay byte-exact.
-fn rapid_charge_grant_on(state: &State, ti: usize, rules_epoch: u32) -> Option<&mods::LiveMod> {
+pub(crate) fn rapid_charge_grant_on(state: &State, ti: usize, rules_epoch: u32) -> Option<&mods::LiveMod> {
     let spell = rule_on(rules_epoch, EPOCH_134_SPELL_RAPID_CHARGE);
     state.buffs[ti].iter().find(|r| (r.scope.as_ref() == "melee" || (spell && r.scope.is_empty()))
         && r.grants_rule.as_ref() == "Rapid Charge"

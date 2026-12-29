@@ -4,7 +4,7 @@
 use super::block_move::piece_board;
 use super::charge_placed::{duel, placed};
 use super::charge_reach::BASE_M;
-use crate::activation::{check_move, step_activation, ActStep, BlockPose, Check, Drop, Input};
+use crate::activation::{block_charge_bands, check_move, step_activation, ActStep, BlockPose, Check, Drop, Input};
 use crate::acts::{PENDING_EPOCH_AOFR_BLOCK_MOVE as BLOCK_MOVE, PENDING_EPOCH_AOFR_CHARGE_ALIGN as NEW};
 use crate::io::Seams;
 use crate::regiment_move::{trace::preview, Mode, Pose};
@@ -30,16 +30,20 @@ fn facing(start_in: f64, reach: Option<f64>, shroud: Option<[f64; 2]>) -> (State
 /// The player drags the block flush onto the target's front and declares the Charge.
 fn drop_flush(start_in: f64, reach: Option<f64>, shroud: Option<[f64; 2]>) -> ActStep {
     let (st, statics, seams) = facing(start_in, reach, shroud);
-    let half = crate::regiment::block(&st, 0).expect("a block").half_extents[1];
+    drop_on(&st, &statics, seams)
+}
+
+fn drop_on(st: &State, statics: &[UnitStatic], seams: Seams) -> ActStep {
+    let half = crate::regiment::block(st, 0).expect("a block").half_extents[1];
     let pose = BlockPose { anchor: [0.0, 0.0, FRONT_Z - half], facing_rad: std::f64::consts::PI, ranks: None };
     let inputs = [
         Input::Begin,
-        Input::Placed { at: placed(&st, [0.0, FRONT_Z], 180.0), trails: vec![], pose: Some(pose), free: false },
+        Input::Placed { at: placed(st, [0.0, FRONT_Z], 180.0), trails: vec![], pose: Some(pose), free: false },
         Input::Intent { kind: CHARGE, shoot: None, charge: Some(st.roster.keys[1].clone()), split: None, no_step: true, no_defender_step: true, teleport: None },
     ];
     let mut faces = inputs.to_vec();
     loop {
-        match step_activation(&statics, &st, &st.roster.keys[0], &crate::mv::step::tests::board(vec![]), seams, &faces, true) {
+        match step_activation(statics, st, &st.roster.keys[0], &crate::mv::step::tests::board(vec![]), seams, &faces, true) {
             ActStep::NeedRoll { faces: n, .. } => faces.push(Input::Faces(vec![1; n])),
             done => return done,
         }
@@ -68,7 +72,7 @@ fn melee_shrouding_cuts_a_named_block_charge() {
 fn versatile_reach_is_picked_only_where_the_block_needs_it() {
     assert!(matches!(drop_flush(15.0, None, None), ActStep::Refused { .. }), "13\" gap, no reach");
     let said = lines(drop_flush(15.0, REACH, None));
-    assert!(said.iter().any(|l| l == "Versatile Reach: Block picks +2\" when charging"), "{said:?}");
+    assert!(said.iter().any(|l| l == "Versatile Reach: Block picks +2\" when charging (14\" in all)"), "{said:?}");
     let said = lines(drop_flush(12.0, REACH, None));
     assert!(said.iter().all(|l| !l.starts_with("Versatile Reach")), "{said:?}");
 }
@@ -95,4 +99,55 @@ fn the_walk_check_names_the_rule_too() {
     let drop = Drop { mode: CHARGE, placed: placed(&st, [0.0, FRONT_Z], 180.0), pose: Some(pose), target: Some(1), ..Default::default() };
     let Check::Ok { lines } = check_move(&statics, &st, 0, seams, &piece_board(0, &[], &[], &[]), &drop, true) else { panic!("refused") };
     assert!(lines.iter().any(|l| l.rule == "melee_shrouding"), "{lines:?}");
+}
+
+/// A block moves as one: Versatile Reach adds only what every living member has.
+#[test]
+fn a_block_with_a_joined_hero_reaches_only_as_far_as_every_member() {
+    let (mut st, statics, seams) = facing(15.0, None, None);
+    st.attached = std::rc::Rc::new(vec![vec![2], vec![], vec![], vec![]]);
+    st.alive[2] = 1;
+    let mut roster = (*st.roster).clone();
+    roster.profile = vec![0, 0, 1, 0];
+    st.roster = std::rc::Rc::new(roster);
+    let reach = |squad: Option<f64>, hero: Option<f64>, hero_alive: bool| {
+        let (mut st, mut both) = (st.clone(), vec![statics[0].clone(); 2]);
+        (both[0].versatile_reach_charge_in, both[1].versatile_reach_charge_in) = (squad, hero);
+        st.alive[2] = u8::from(hero_alive).into();
+        block_charge_bands(&both, &st, 0, 1, 0.0, seams, &piece_board(0, &[], &[], &[])).reach
+    };
+    assert_eq!([reach(REACH, None, true), reach(None, REACH, true), reach(REACH, REACH, true)], [0.0, 0.0, 2.0]);
+    assert_eq!(reach(REACH, None, false), 2.0, "a fallen Hero takes nothing away");
+}
+
+/// The preview shows the band it took, and names Melee Shrouding only where it alone stands in the way.
+#[test]
+fn the_drag_preview_shows_the_band_it_took_and_names_the_cut() {
+    let show = |start_in: f64, reach, shroud, dragged: bool| {
+        let (st, statics, seams) = facing(start_in, reach, shroud);
+        let to = [Pose { centre: [0.0, 0.0, FRONT_Z], facing_rad: std::f64::consts::PI }];
+        let trace: &[Pose] = if dragged { &to } else { &[] };
+        preview(&st, 0, &statics, &piece_board(0, &[], &[], &[]), [24.0 * crate::IN2M; 2], Mode::Charge, 0.0, trace, Some(1), seams).unwrap()
+    };
+    let held = show(12.0, REACH, None, false).left_in;
+    assert!((held - show(12.0, None, None, false).left_in).abs() < 1e-9, "Reach is not spent before it is needed: {held}");
+    let cut = show(12.0, None, SHROUD, true).reason.expect("10\" against 9\"");
+    assert!(cut.ends_with("Melee Shrouding cuts this charge to 9\"."), "{cut}");
+    let far = show(20.0, None, SHROUD, true).reason.expect("18\" is out of reach without the cut too");
+    assert!(!far.contains("Melee Shrouding"), "{far}");
+}
+
+#[test]
+fn the_log_names_only_what_the_charge_used() {
+    let said = lines(drop_flush(10.0, None, Some([3.0, 12.0])));
+    assert!(said.iter().all(|l| !l.starts_with("Melee Shrouding")), "the floor leaves the band whole: {said:?}");
+    let (mut st, mut statics, seams) = facing(17.0, None, None);
+    statics.iter_mut().for_each(|u| u.rapid_charge_grant_in = 4.0);
+    st.buffs[1].push(crate::mods::LiveMod { hit_mod: 0, casting_mod: 0, morale_mod: 0, ap_mod: 0, def_mod: 0, defense_mod: 0, move_mod: 0,
+        range_in: 0, grants_rule: "Rapid Charge".into(), scope: "".into(), model: false, attackers: true, once: true, game: false, name: "Rapid Charge Mark".into() });
+    let said = lines(drop_on(&st, &statics, seams));
+    assert_eq!(said.iter().filter(|l| l.as_str() == "Rapid Charge Mark: +4\" charge reach against Block").count(), 1, "{said:?}");
+    assert_eq!(said.iter().filter(|l| l.contains("charge reach against")).count(), 1, "{said:?}");
+    let near = lines(drop_on(&facing(12.0, None, None).0, &statics, seams));
+    assert!(near.iter().all(|l| !l.contains("charge reach against")), "{near:?}");
 }

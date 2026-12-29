@@ -42,17 +42,26 @@ pub fn preview(state: &State, u: usize, statics: &[UnitStatic], terrain: &Terrai
         Mode::Rush => change.apply(al.rush + rolled, crate::sim::RUSH),
         Mode::Charge => change.apply(al.charge + rolled, crate::sim::CHARGE),
     };
-    // a named Charge is held to the band at that enemy (`follow` refuses a target that is none)
-    let at = target.filter(|&v| v < state.units() && !state.positions[v].is_empty())
-        .map(|v| crate::activation::block_charge_bands(statics, state, u, v, rolled, seams, terrain)[1]);
-    let band = if mode == Mode::Charge { at.unwrap_or(band) } else { band };
-    let named = target.map(|v| (v, at.unwrap_or(band) + PLAYER_DROP_SLACK_IN));
     // The rolled step a Hold keeps (`activation::rolled_hold`) may come with a turn as wide as a Hold's.
     // The roll is asked first: nothing dragged yet is a step only for a unit that rolled one.
     let step = |inches| crate::activation::rolled_hold::within_roll(crate::sim::ADVANCE, inches, rolled, state.command_epoch);
     let stepping = matches!(mode, Mode::Advance | Mode::Rush) && step(0.) && block(state, u).is_some_and(|b| trace.iter()
         .all(|p| step((p.centre[0] - b.centre[0]).hypot(p.centre[2] - b.centre[2]) / crate::IN2M)));
-    follow(state, u, &statics[state.roster.profile[u]], terrain, half_m, mode, band, trace, named, stepping)
+    let show = |band: f64| {
+        let named = target.map(|v| (v, band + PLAYER_DROP_SLACK_IN));
+        follow(state, u, &statics[state.roster.profile[u]], terrain, half_m, mode, band, trace, named, stepping)
+    };
+    // a named Charge is held to the band at that enemy (`follow` refuses a target that is none)
+    let Some(charge) = target.filter(|&v| mode == Mode::Charge && v < state.units() && !state.positions[v].is_empty())
+        .map(|v| crate::activation::block_charge_bands(statics, state, u, v, rolled, seams, terrain)) else { return show(band) };
+    // as the check judges it: without Versatile Reach first, with it only where needed
+    let [plain, with] = charge.cut;
+    let mut shown = show(plain)?;
+    if shown.reason.is_some() && with > plain { shown = show(with)?; }
+    if shown.reason.is_some() && charge.uncut[1] > with && show(charge.uncut[1])?.reason.is_none() {
+        shown.reason = shown.reason.map(|why| format!("{}. {}", why.trim_end_matches('.'), crate::activation::shroud_cause(charge)));
+    }
+    Ok(shown)
 }
 
 #[allow(clippy::too_many_arguments)]
