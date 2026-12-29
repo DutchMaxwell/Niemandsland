@@ -274,7 +274,7 @@ func test_partner_receives_notices_and_read_only_stage_panel_closing_on_done(tim
 
 	var u_p1 := _mirror_unit(pair, 1, "HostTrooper", 42.0, -6.0)
 	_mirror_unit(pair, 2, "PartnerAmbush", 42.0, 0.0, ["Ambush"])
-	_mirror_unit(pair, 2, "PartnerScout", 42.0, 6.0, ["Scout"])
+	var u_p2_scout := _mirror_unit(pair, 2, "PartnerScout", 42.0, 6.0, ["Scout"])
 	_mirror_unit(pair, 3, "AiTrooper", -42.0, -4.0)
 
 	Facade.clear_log(gmain)
@@ -293,16 +293,19 @@ func test_partner_receives_notices_and_read_only_stage_panel_closing_on_done(tim
 	assert_bool(Facade.deploy_panel_btn2(gmain).visible).override_failure_message(
 		"R3a partner panel must be read-only (no button 2)").is_false()
 
-	# Host places its unit, closes main -> Scout stage notice & panel update -> closes Scout -> done hides panel.
+	# Host places its unit, both seats close main -> Scout stage notice & panel update -> Scout placed & both close -> done.
 	_move_unit_on_table(u_p1["h"] as GameUnit, hnet, -0.3, 0.45)
 	await hrun.simulate_frames(4)
 	Facade.deploy_panel_btn1(hmain).pressed.emit()
 	await hrun.simulate_frames(8)
 	Facade.deploy_panel_btn1(hmain).pressed.emit()
+	Facade.human_out(hmain, 2)
 	await hrun.simulate_frames(8)
 	assert_bool(Facade.log_text(gmain).contains("SCOUT phase:")).is_true()
 	assert_bool(Facade.deploy_panel_text(gmain).to_lower().contains("scout")).is_true()
+	_move_unit_on_table(u_p2_scout["h"] as GameUnit, hnet, 0.3, 0.45)
 	Facade.deploy_panel_btn1(hmain).pressed.emit()
+	Facade.human_out(hmain, 2)
 	await hrun.simulate_frames(8)
 	assert_str(str(Facade.deploy_fsm(gmain).get("phase", ""))).is_equal("done")
 	assert_bool(Facade.deploy_panel_visible(gmain)).is_false()
