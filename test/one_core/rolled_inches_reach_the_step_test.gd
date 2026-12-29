@@ -111,3 +111,22 @@ func test_the_computers_second_wind_activation_rolls_again() -> void:
 		sc._rng.seed = seed_value
 		again[float(sc._act(att)["bounding_in"])] = true
 	assert_int(again.size()).override_failure_message("first %s, then %s" % [first, again.keys()]).is_greater(1)
+
+
+## The computer's charge is a second call with its own transcript (`run_ai_charge`), and there the core moves the charger itself.
+## It rolled 1", so it charges 13"; the target stands 14.7" away, base to base. A core that rolls again (its own seed: 3") lands
+## the charger in contact and it strikes. RED without `bounding_in` in that transcript: it went 13.7" (contact, one inch back).
+@warning_ignore("unused_parameter")
+func test_the_computers_charge_goes_by_the_inches_it_rolled(system: String, faction: String, rule: String, test_parameters := [
+		["gf", "wolf_brothers", "Wolfborn"], ["aof", "deep_sea_elves", "Wave-Step"]]) -> void:
+	SoloHarness.auto_saves(_main)
+	SoloHarness.fast(_main)
+	var side := SIDE.merged({"game_system": system, "faction_folder": faction}, true)
+	var att := ParityTable._make_unit(_main, side.merged({"player": 2, "name": "Att", "x_in": 0.0, "rules": [rule]}, true), RIFLE)
+	var def := ParityTable._make_unit(_main, side.merged({"player": 1, "name": "Def", "x_in": 16.0, "rules": []}, true), RIFLE)
+	att.unit_properties["moved_round"] = 1   # the AI body stamps its move before the core's call
+	var from: float = (att.models[0] as ModelInstance).node.global_position.x
+	await CoreActivation.run_ai_charge(_main, att, {"unit": att, "target": def, "action": AiDecision.Action.CHARGE, "moved": true,
+		"bounding_in": 1.0})
+	var went: float = ((att.models[0] as ModelInstance).node.global_position.x - from) / INCH
+	assert_float(went).override_failure_message("%.2f\" on 12\" and 1\" rolled" % went).is_between(12.0, 13.05)
