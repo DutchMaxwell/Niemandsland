@@ -1196,7 +1196,7 @@ impl PlacedCharge {
         let used = |at: [f64; 3]| self.ends.iter().position(|e| *e == at).map_or(f64::INFINITY, |i| (self.used_in[i] - PLAYER_DROP_SLACK_IN).max(0.0));
         let arcs: Vec<f64> = crate::mv::step::movers_of(after, si).iter().map(|m| used(after.positions[m.unit][m.model])).collect();
         let mut band = self.band.clone();
-        band.survivors(after, si, |i| self.ends[i]);
+        band.survivors(after, si, self.band.models.iter().map(|p| p.0).zip(self.ends.iter().copied()));
         MoveRules { rules_epoch: seams.rules_epoch }.snap_placed_charge(after, terrain, si, ti, &arcs, &band, seams.hero_attach)
     }
 

@@ -157,7 +157,7 @@ fn a_displaced_survivor_gets_the_lower_limit() {
     let (mut st, statics) = line(7., 1);
     let mut band = crate::gate::planned_charge(&st, &statics, None, 0, 2, EPOCH);
     st.positions[0].remove(0);
-    band.survivors(&st, 0, |_| [99.; 3]);
+    band.survivors(&st, 0, std::iter::empty());
     assert_eq!(band.each(&st, 0)[0], 8.);
 }
 
@@ -181,9 +181,64 @@ fn the_second_base_keeps_its_own_charge_after_the_first_falls_to_a_volley() {
             &mut crate::rng::GodotRng::new(0), &mut Tray::supplied_with(vec![vec![6],vec![1]], true)).unwrap();
         assert_eq!(after.positions[0], vec![landed.positions[0][1]]);
         let from = land.origins_left(&st, &after, 0).unwrap();
-        band.survivors(&after, 0, |i| geom::to_f64(land.end[i]));
+        band.survivors(&after, 0, land.landed());
         let budgets = band.each(&after, 0);
         assert_eq!(budgets[0], if slot == 0 { 12. } else { 8. });
         mr.charge_close_in_from(&mut after, &t, 0, 2, from, budgets, band.far_in, true, Toll::Free);
+        let gap = |u: usize| geom::edge_gap_in(&after.positions[u], &after.radii[u], &after.positions[2], &after.radii[2], DEFAULT_BASE_RADIUS_M);
+        assert!(gap(1).abs() < 0.05, "the Hero reaches the target");
+        if slot == 0 { assert!(gap(0).abs() < 0.05, "the unmarked survivor closes"); }
+        else { assert!(gap(0) > 1., "the marked survivor stays short"); }
+    }
+}
+
+#[test]
+fn carried_difficult_caps_the_unmarked_base_even_on_open_ground() {
+    let (mut st, statics) = board(&["Slow"], &["Slow"], 0, 6.5, EPOCH);
+    st.command_epoch = EPOCH;
+    st.mark_speed_debuff(0, SpeedDebuff(1, 2));
+    st.buffs[0].push(super::v361_buff_grants::grant("Difficult Terrain"));
+    let t = open_ground();
+    let mr = crate::mv::step::MoveRules { rules_epoch: EPOCH };
+    let vs = crate::activation::charge_vs(&statics, &st, 0, 2, 8., EPOCH);
+    let limits: Vec<_> = vs.models.iter().map(|p| p.1).collect();
+    let planned = crate::mv::charge_band::ChargeBand::from_models(&st, 0, &limits).unwrap();
+    let land = mr.charge_move_direct(&st, &t, 0, 2, &planned, true, true, crate::mv::FAST_PLANNER_GUARD).unwrap();
+    assert_eq!(land.band().each(&st, 0), [6., 4., 6.]);
+    assert!(!mr.charge_reaches_contact(&st, &t, 0, 2, &planned, true));
+}
+
+#[test]
+fn a_survivor_without_a_start_cannot_spend_the_fallen_models_inches() {
+    for attached in [false, true] {
+        let (mut st, statics) = board(&[], &[], 0, 6.1, EPOCH);
+        st.command_epoch = EPOCH;
+        if !attached {
+            Rc::make_mut(&mut st.attached)[0].clear();
+            Rc::make_mut(&mut st.attached_to)[1] = None;
+        }
+        st.mark_speed_debuff(0, SpeedDebuff(1, 2));
+        st.buffs[0].push(super::v361_buff_grants::grant("Dangerous Terrain"));
+        let t = open_ground();
+        let mut action = buff_action(None);
+        (action.kind, action.charge) = (CHARGE, Some("b".into()));
+        // Only the squad moves. A joined Hero has a limit but no landing.
+        let mut seams = super::joined_allowance::seams(EPOCH);
+        seams.hero_attach = false;
+        seams.charge_direct = true;
+        let mr = crate::mv::step::MoveRules { rules_epoch: EPOCH };
+        let planned = crate::gate::planned_charge(&st, &statics, Some(&t), 0, 2, EPOCH);
+        let land = mr.charge_move_direct(&st, &t, 0, 2, &planned, false, true, crate::mv::FAST_PLANNER_GUARD).unwrap();
+        assert_eq!(land.end.len(), 2);
+        assert_eq!(land.band().models.len(), if attached { 3 } else { 2 });
+        let end = geom::to_f64(land.end[1]);
+        let gap = (end[0] - st.positions[2][0][0]).hypot(end[2]) / IN2M - 2.;
+        assert!(gap > BASE_CONTACT_EPSILON_IN && gap < MELEE_ENGAGE_IN);
+        // The first dies on the way. The second spent all eight inches, so cannot snap into contact.
+        let (after, shot) = resolve_stochastic_tray_on_board(&statics, &st, &action, &t, seams,
+            &mut crate::rng::GodotRng::new(0), &mut Tray::supplied_with(vec![vec![1, 6]], true)).unwrap();
+        assert_eq!(after.positions[0], vec![end]);
+        assert_eq!(after.positions[1], st.positions[1]);
+        assert_eq!(shot.rolls.len(), 1, "only the Dangerous Terrain test");
     }
 }

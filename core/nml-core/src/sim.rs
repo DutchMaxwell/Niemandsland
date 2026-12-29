@@ -19287,7 +19287,7 @@ fn resolve_with(
                 .and_then(|l| l.origins_left(state, &next, si));
             if let (Some(l), Some((arcs, band))) = (&landing, charge_arcs.as_mut()) {
                 let count = band.models.len();
-                band.survivors(&next, si, |i| geom::to_f64(l.end[i]));
+                band.survivors(&next, si, l.landed());
                 // Without reliable starts no survivor can borrow another base's unused distance.
                 if count != band.models.len() && left.is_none() { *arcs = band.each(&next, si); }
             }

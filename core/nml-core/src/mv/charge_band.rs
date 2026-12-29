@@ -51,14 +51,15 @@ impl ChargeBand {
     }
 
     /// Losses renumber models after the adjustment was spent. Match each survivor to its recorded landing.
-    pub(crate) fn survivors(&mut self, now: &State, si: usize, end: impl Fn(usize) -> [f64; 3]) {
+    pub(crate) fn survivors(&mut self, now: &State, si: usize, ends: impl Iterator<Item = (Mover, [f64; 3])> + Clone) {
         if self.models.is_empty() { return; }
         let left = movers_of(now, si);
         if left.len() == self.models.len() { return; }
         self.models = left.into_iter().map(|m| {
-            let was = self.models.iter().enumerate().find(|(i, (o, _))| o.unit == m.unit && end(*i) == now.positions[m.unit][m.model]);
+            let was = ends.clone().find(|(o, e)| o.unit == m.unit && *e == now.positions[m.unit][m.model])
+                .and_then(|(old, _)| self.models.iter().find(|(o, _)| *o == old));
             (m, was.map_or_else(|| self.models.iter().filter(|(o, _)| o.unit == m.unit)
-                .map(|p| p.1).fold(self.far_in, f64::min), |(_, (_, inches))| *inches))
+                .map(|p| p.1).fold(self.far_in, f64::min), |(_, inches)| *inches))
         }).collect();
     }
 

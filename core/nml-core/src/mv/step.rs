@@ -191,6 +191,8 @@ pub struct MoveNotes {
     /// A charge whose members go each their own distance (`ChargeBand::own`).
     pub own: Vec<(usize, f64)>,
     pub models: Vec<(Mover, f64)>,
+    /// Difficult Terrain applies even when the slowest model already had less than six inches.
+    pub difficult_cap: bool,
 }
 
 /// #3090 `Move::danger_detour`'s clamp note.
@@ -255,6 +257,10 @@ pub(crate) fn toll(&self) -> Toll {
         left.iter().map(|m| self.movers.iter().zip(&self.end)
             .find(|(o, e)| o.unit == m.unit && geom::to_f64(**e) == now.positions[m.unit][m.model])
             .map(|(o, _)| start.positions[o.unit][o.model])).collect()
+    }
+
+    pub(crate) fn landed(&self) -> impl Iterator<Item = (Mover, [f64; 3])> + Clone + '_ {
+        self.movers.iter().zip(&self.end).map(|(m, e)| (*m, geom::to_f64(*e)))
     }
 
     pub(crate) fn spend_sidestep(&self, state: &mut State) {
@@ -1507,7 +1513,8 @@ fn execute(&self, band_in: f64, mut avoid_diff: bool, radii_m: &[f64]) -> Landin
             return self.goal_notes(land, band_in);
         }
     }
-    let land = self.execute_from(band_in, avoid_diff, radii_m, (reach, planned, trails, call));
+    let mut land = self.execute_from(band_in, avoid_diff, radii_m, (reach, planned, trails, call));
+    land.notes.difficult_cap = capped;
     self.goal_notes(land, band_in)
 }
 
@@ -2665,7 +2672,8 @@ fn charge_by(self, state: &State, t: &Terrain, si: usize, ci: usize, band: &Char
     let mut land = ch.execute(band_in, avoid_diff, &radii_m);
     // After the shared approach, each base has its own distance left. Difficult ground caps each at six.
     if !band.models.is_empty() || !band.own.is_empty() {
-        let capped = land.budget_in < band_in || (!ignores_difficult && self.cap_after_snap(state, t, &land, si));
+        let capped = land.budget_in < band_in || (!band.models.is_empty() && land.notes.difficult_cap)
+            || (!ignores_difficult && self.cap_after_snap(state, t, &land, si));
         if !capped || !band.models.is_empty() {
             land.notes.models.clone_from(&band.models);
             land.notes.own.clone_from(&band.own);
