@@ -1270,16 +1270,20 @@ func _solo_activation_unit_gone(unit: GameUnit) -> bool:
 
 ## Thin wrapper so the harness seam fires on EVERY exit path of the body below (Shaken idle and the
 ## destroyed-mid-activation returns included), always with the board in its settled end state.
-func _solo_activate_one_ai(restart: GameUnit = null) -> GameUnit:
+## `rides`: Coordinate hands over inside the bearer's activation. Its grant holds for the receiver too: nobody begins between
+## the two, and the receiver does not wait for the turn it belongs to.
+func _solo_activate_one_ai(restart: GameUnit = null, rides := false) -> GameUnit:
 	var table := _table_generation
 	var mine := ActionReservation.stamp
 	var own := _turn_is_host()   # it asks its own table: a broken link only makes it ask again
-	var grant := await ActionReservation.ask(self, null)
-	while grant == 0:   # somebody else plays; a guest's turn is void with its round and its link, and the host's table says what follows
+	# A guest's turn is void with its round and its link, and the host's table says what follows.
+	var over := func() -> bool: return table != _table_generation or _solo_leaving or _solo_game_finished or mine != ActionReservation.stamp and not own
+	var grant := ActionReservation.NOT_NEEDED if rides else await ActionReservation.ask(self, null)
+	while grant == 0:   # somebody else plays
 		await get_tree().create_timer(0.5).timeout
-		if table != _table_generation or _solo_leaving or _solo_game_finished or mine != ActionReservation.stamp and not own: return null
+		if over.call(): return null
 		grant = await ActionReservation.ask(self, null)
-	var done: GameUnit = await _solo_activate_one_ai_body(restart)
+	var done: GameUnit = await _solo_activate_one_ai_body(restart, over)
 	ActionReservation.give_back(self, grant)
 	if table != _table_generation: return null   # replaced: the capture and save mark may be the new table's
 	if _lesson_return_view.is_valid():
@@ -1296,7 +1300,7 @@ func _solo_activate_one_ai(restart: GameUnit = null) -> GameUnit:
 	return done
 
 
-func _solo_activate_one_ai_body(restart: GameUnit = null) -> GameUnit:
+func _solo_activate_one_ai_body(restart: GameUnit = null, over := Callable()) -> GameUnit:
 	var table := _table_generation
 	# Community #163: guarantee one OS message-pump tick per unit. A run of HOLD/idle
 	# units used to await NOTHING (the pace/animate awaits are has_move-gated), so the
@@ -1569,8 +1573,8 @@ func _solo_activate_one_ai_body(restart: GameUnit = null) -> GameUnit:
 		await _solo_try_ambush_redeploy(unit)
 	# Coordinate fires at the same end-of-activation moment and may pull a SECOND AI unit straight
 	# into play. It rides this activation's reply, so the alternation count never moves.
-	if unit != null:
-		if not _solo_leaving: await _solo_try_coordinate_ai(unit)
+	if unit != null and not (over.is_valid() and over.call()):
+		await _solo_try_coordinate_ai(unit)
 	return unit
 
 
@@ -1863,7 +1867,7 @@ func _solo_try_coordinate_ai(bearer: GameUnit) -> void:
 		_log_rule_event(BattleLog.Category.GENERAL,
 			"Coordinate: %s hands off to %s (%.1f\") — %s activates immediately" % [
 				bearer.get_name(), receiver.get_name(), gap, receiver.get_name()], true)
-	await _solo_activate_one_ai()
+	await _solo_activate_one_ai(null, true)
 
 
 ## YOUR hand-off: candidate rings + a target click, the solo_begin_spot pattern (no radial, the
@@ -3502,6 +3506,7 @@ func _on_left_as_guest() -> void:
 	var start: Dictionary = save_manager.activation_start
 	var unit: String = save_manager.activation_unit
 	_let_go()
+	_close_aura_picks()
 	_left_build = -1 if save_manager.restore_superseded(_full_table_build) else _full_table_build
 	if _left_build >= 0:   # it has come whole, and it becomes the copy once it stands
 		return
@@ -4404,11 +4409,11 @@ func _granted_start(gu: GameUnit, core: Object, mine: int) -> bool:
 	var host := _solo_combat_unit(gu)
 	var rean_before: Variant = host.unit_properties.get("reanimated_round") if host != null else null
 	var again: bool = host != null and host.unit_properties.get("activation_started_round") == opr_army_manager.current_round
-	var start_acted: bool = await begin_activation(gu)
-	if not ActionReservation.stands(self, gu, mine): return true
-	var landing := {}
-	if await CoreActivation.followed_up(TeleportLanding.offer.bind(self, gu, [], landing)): start_acted = true
-	if landing.has("cut") or not ActionReservation.stands(self, gu, mine): return true   # this start ends, the unit can start again
+	var start := {}
+	var start_acted: bool = await begin_activation(gu, start)
+	if start.has("cut") or not ActionReservation.stands(self, gu, mine): return true
+	if await CoreActivation.followed_up(TeleportLanding.offer.bind(self, gu, [], start)): start_acted = true
+	if start.has("cut") or not ActionReservation.stands(self, gu, mine): return true   # The unit can start again without paying for an interrupted start.
 	if not CoreActivation.open_session(self, gu, rean_before, again):
 		push_error("core_activation_start: no session for %s (the capture failed)" % gu.get_name())
 		return true   # handled: `false` would mark the unit as activated, here and on the other tables
@@ -7451,7 +7456,7 @@ func _solo_models_with_rule(unit: GameUnit, rule: String) -> Vector2i:
 ## by its own round stamp, and only at a COMMITTED action: the resolving attack/cast/spot pick, the
 ## manual activation toggle, embark/disembark, the AI's peeked pick. Opening a window and cancelling
 ## it starts nothing (it used to bank a free Reanimation). Stage 2's "Activate" button calls this too.
-func begin_activation(unit: GameUnit) -> bool:
+func begin_activation(unit: GameUnit, start: Dictionary = {}) -> bool:
 	if _solo_game_finished:
 		return false
 	if _refuse_foreign_activation(unit):
@@ -7465,18 +7470,24 @@ func begin_activation(unit: GameUnit) -> bool:
 	if host == null or opr_army_manager.game_phase != OPRArmyManager.GamePhase.PLAYING:
 		return false
 	if host.unit_properties.get("activation_started_round") == opr_army_manager.current_round: return false
-	return await CoreActivation.followed_up(_run_start_rules.bind(host))
+	return await CoreActivation.followed_up(_run_start_rules.bind(host, start))
 
 
-func _run_start_rules(host: GameUnit) -> bool:
+func _run_start_rules(host: GameUnit, start: Dictionary) -> bool:
 	var mark: Array = CoreActivation.begin_start_mark(self, host)
-	if mark.is_empty(): return false
-	var spawned: bool = await _solo_try_spawn(host)
+	var spawned: bool = not mark.is_empty() and await _solo_try_spawn(host)
 	if not CoreActivation.start_mark_live(self, host, mark):
 		CoreActivation.finish_start_mark(self, host, mark)
+		start["cut"] = true
 		return spawned
 	var started: Dictionary = await CoreActivation.run_start(self, host)
-	if CoreActivation.finish_start_mark(self, host, mark):
+	if not CoreActivation.finish_start_mark(self, host, mark):
+		start["cut"] = true
+	elif started.has("reanimation"):
+		host.unit_properties["activation_started_round"] = opr_army_manager.current_round
+		if not _mp_applying_remote_state and network_manager != null and network_manager.has_method("broadcast_reanimation"):
+			network_manager.broadcast_reanimation(host.unit_id, opr_army_manager.current_round, started.reanimation)
+	else:
 		_sync_unit_property(host, "activation_started_round", opr_army_manager.current_round)
 	return spawned or bool(started.get("acted", false))
 
@@ -7544,6 +7555,8 @@ func _solo_prompt_core_reanimation(unit: GameUnit, successes: int, options: Arra
 		"recommended": {}, "outcome": [], "spots": pick_spots, "reanimation_request": _solo_owner_active_key}
 	var outcome: Array = _solo_model_pick["outcome"]
 	var skipped: Array = []
+	# A remote request follows its own cancellation, independent of the local start.
+	var cut := _start_cut(unit if _solo_owner_active_key.is_empty() else null)
 	var owner_key := _bind_owner_cancel(func() -> void: skipped.append(true))
 	var slot_picks: Array[String] = []
 	var dead_clicks: Array[String] = []
@@ -7559,6 +7572,7 @@ func _solo_prompt_core_reanimation(unit: GameUnit, successes: int, options: Arra
 			if not is_inside_tree():
 				break
 			await get_tree().process_frame
+			if cut.call(): skipped.append(true)
 		if not is_inside_tree() and outcome.is_empty() and skipped.is_empty() and not _solo_model_pick.is_empty():
 			break
 		if not skipped.is_empty() or _solo_model_pick.is_empty():
@@ -7906,7 +7920,7 @@ func _solo_log_versatile_pick(member: GameUnit, ap_mode: bool) -> void:
 ## means: the safe refusal for a yes / no question, the RECOMMENDED mode where both buttons are game
 ## options (Versatile, UI audit A-4).
 func _solo_ask(title: String, text: String, ok_text: String, cancel_text: String,
-		unanswered: bool = false, close_accepts := false) -> bool:
+		unanswered: bool = false, close_accepts := false, cut := Callable()) -> bool:
 	if _solo_leaving: return unanswered   # the table is going: nobody is asked any more
 	var card := PromptCard.new(title, text, ok_text, cancel_text)
 	card.close_accepts = close_accepts
@@ -7914,7 +7928,7 @@ func _solo_ask(title: String, text: String, ok_text: String, cancel_text: String
 	var owner_key := _bind_owner_cancel(func() -> void:
 		if is_instance_valid(card):
 			card.resolve(unanswered))
-	var res: bool = await card.answer(unanswered)
+	var res: bool = await card.answer(unanswered, cut)
 	if not owner_key.is_empty():
 		_solo_owner_cancel.erase(owner_key)
 	return res
@@ -8441,6 +8455,16 @@ func _owner_roll_fallback(unit: GameUnit, count: int, target: int, roll_kind: St
 ## `seat` is given for what an attacker may do in an attack that goes on after a lost connection (`AttackRecord.ask`): it comes
 ## before anything else, for while the host's own link is down every unit counts as its own.
 func _owner_choice(unit: GameUnit, id: String, options: Array, purpose: String, wounds := 0, ctx := {}, seat := 0) -> String:
+	var dragged := id.begins_with("push_replace:") or id.begins_with("post_melee:") and not id.ends_with(":target")
+	var stood: Dictionary = object_manager.loose_places(unit) if dragged else {}
+	var table := _table_generation
+	var answer := await _owner_answer(unit, id, options, purpose, wounds, ctx, seat)
+	if table == _table_generation:   # never the places of another table
+		object_manager.put_back(stood)
+	return answer
+
+
+func _owner_answer(unit: GameUnit, id: String, options: Array, purpose: String, wounds: int, ctx: Dictionary, seat: int) -> String:
 	if seat == 0 and (_solo_is_ai_unit(unit) or _solo_i_own_unit(unit)):
 		return await _solo_choice_local(unit, id, options, wounds, ctx)
 	var table := _table_generation
@@ -8454,6 +8478,8 @@ func _owner_choice(unit: GameUnit, id: String, options: Array, purpose: String, 
 	if owner_peer != 0 or seat != 0:
 		if id.begins_with("interference:") and battle_log != null:   # CC-14a: the table says whom it waits for
 			battle_log.log_event(BattleLog.Category.COMBAT, "Waiting for %s — interference against %s" % [_solo_owner_name(unit), purpose], true)
+		elif id.begins_with("boost:") and battle_log != null:
+			battle_log.log_event(BattleLog.Category.COMBAT, "Waiting for %s — boost for %s" % [_solo_owner_name(unit), purpose], true)
 		var block: bool = AiActRecorder.rules_epoch >= 213 and id.begins_with("post_melee:") and options.size() >= 3 and options[2] == "block"
 		block = block or (AiActRecorder.rules_epoch >= 214 and id.begins_with("shaken_pivot:"))
 		if block: _solo_show_toast("Waiting for %s…" % unit.get_name(), 0)
@@ -8483,6 +8509,10 @@ func _owner_choice(unit: GameUnit, id: String, options: Array, purpose: String, 
 	elif id.begins_with("interference:"):   # CC-14a (O3): the table's own words for a foe nobody answers for
 		_log_rule_event(BattleLog.Category.COMBAT, ("%s: %s's seat is empty — no interference" if owner_peer == 0
 			else "%s: no answer from %s — no interference") % [purpose, _solo_owner_name(unit)], true)
+	elif id.begins_with("boost:"):
+		_log_rule_event(BattleLog.Category.COMBAT, ("%s: %s's seat is empty — no partner boost" if owner_peer == 0
+			else "%s: no answer from %s — no partner boost") % [purpose, _solo_owner_name(unit)], true)
+		return "0"
 	elif id.begins_with("push_replace:"):   # step 29e-2a/b: the timeout is named on both tables, the core places the rest
 		_log_rule_event(BattleLog.Category.MOVEMENT, ("Push: %s's seat is empty - the core places the rest within 1 in" if owner_peer == 0
 			else "Push: no answer from %%s within %d s - the core places the rest within 1 in" % ceili(_owner_roll_timeout_s)) % _solo_owner_name(unit), true)
@@ -8522,7 +8552,7 @@ func _owner_choice_fallback(id: String, options: Array, ctx: Dictionary) -> Stri
 func _solo_choice_local(unit: GameUnit, id: String, options: Array, wounds := 0, ctx := {}) -> String:
 	if _solo_is_ai_unit(unit):
 		return ""
-	if id.get_slice(":", 0) == "interference":   # CC-14b: the table's own prompt never looked at the batch flag, neither does the door's
+	if id.get_slice(":", 0) in ["interference", "boost"]:   # CC-14b: the table's own prompt never looked at the batch flag, neither does the door's
 		if _solo_leaving: return ""   # a table that goes opens no new dialog
 		return await _solo_pick_interference(options, ctx)
 	if id.get_slice(":", 0) == "strike_back":   # Plan E-25: the table's own prompt, asked whatever the batch flag (as on the table)
@@ -8655,7 +8685,7 @@ func _solo_pick_interference(options: Array, ctx: Dictionary) -> String:
 			dlg.cancel())
 	var spent: int = await dlg.ask(str(ctx.get("caster", "")), str(ctx.get("spell", "")), str(ctx.get("targets", "")),
 		int(ctx.get("base", AiEv.core.spell_defaults()["cast_target"])), int(ctx.get("boost", 0)), options.size() - 1,
-		"interfere", str(ctx.get("effect_text", "")))
+		str(ctx.get("mode", "interfere")), str(ctx.get("effect_text", "")))
 	if not owner_key.is_empty():
 		_solo_owner_cancel.erase(owner_key)
 	return str(clampi(spent, 0, options.size() - 1))
@@ -10465,7 +10495,10 @@ func solo_begin_cast(unit: GameUnit) -> void:
 	var member := RadialMenu._caster_member_of(unit)
 	if member == null:
 		if battle_log != null:
-			battle_log.log_event(BattleLog.Category.GENERAL, "%s has no caster with spell tokens" % unit.get_name())
+			var foreign := RadialMenu.foreign_caster_of(unit)
+			battle_log.log_event(BattleLog.Category.GENERAL,
+				("%s belongs to P%d" % [foreign.get_name(), int(foreign.unit_properties.get("player_id", 0))]) if foreign != null
+				else ("%s has no caster with spell tokens" % unit.get_name()))
 		return
 	var spells: Array = SpellsRegistry.spells_for_unit(member)
 	if spells.is_empty():
@@ -10565,6 +10598,10 @@ func _run_human_cast_core(unit: GameUnit, member: GameUnit, entry: Dictionary, t
 		return
 	if _refuse_not_started_activation():
 		return
+	var u_slot := unit_owner_slot(unit.unit_properties)
+	if u_slot != 0 and unit_owner_slot(member.unit_properties) != u_slot:
+		_log_rule_event(BattleLog.Category.GENERAL, "%s belongs to P%d" % [member.get_name(), unit_owner_slot(member.unit_properties)])
+		return
 	var spell_name := str(entry.get("name", "?"))
 	var threshold := int(entry.get("threshold", 1))
 	if (CoreActivation.cast_payers(solo_controller, member, [threshold])[threshold] as Array).is_empty():   # GF v3.6.1 p.2 Caster: the core prices the attempt
@@ -10589,13 +10626,13 @@ func _run_human_cast_core(unit: GameUnit, member: GameUnit, entry: Dictionary, t
 	var sides: Dictionary = _solo_cast_sides(unit)
 	var own_slot: int = int(sides["own"])
 	var base_target := int(AiEv.core.spell_defaults()["cast_target"])
+	var cast_target := solo_controller.caster_cast_target(member)
 	var cast := {"caster": member, "caster_unit": unit, "spell": entry, "name": spell_name, "targets": targets, "boost": 0,
 		"interference": 0, "base_target": base_target, "threshold": threshold, "boost_sources": [],
 		"interference_sources": [], "pools": [], "interference_open": false}
 	var cond: Dictionary = solo_controller.caster_conduit(member)
 	cast["conduit"] = cond.get("unit")
 	cast["conduit_shaken"] = cond.get("shaken", [])
-	_solo_log_shaken_lenders(own_slot)
 	# Every payer lends only what the attempt leaves (the core's price); no count is touched here.
 	var price: Array = CoreActivation.cast_payers(solo_controller, member, [threshold])[threshold]
 	cast["lent"] = price.slice(1)
@@ -10608,16 +10645,52 @@ func _run_human_cast_core(unit: GameUnit, member: GameUnit, entry: Dictionary, t
 	if pool > 0:
 		var dlg := InterferenceDialog.new()
 		add_child(dlg)
-		cast["boost"] = await dlg.ask(member.get_name(), spell_name, _solo_cast_target_label(targets), base_target, 0, pool, "boost",
+		cast["boost"] = await dlg.ask(member.get_name(), spell_name, _solo_cast_target_label(targets), cast_target, 0, pool, "boost",
 			CoreActivation.spell_book_text(self, member, spell_name))
 		cast["boost_sources"] = CoreActivation.draw_aura_tokens(helpers, int(cast["boost"]))
 		var payers := PackedStringArray((cast["boost_sources"] as Array).map(func(d: Dictionary) -> String: return "%s ×%d" % [(d["unit"] as GameUnit).get_name(), int(d["tokens"])]))
 		if int(cast["boost"]) > 0:
 			_log_rule_event(BattleLog.Category.COMBAT, "Boost: %s spend%s %d token%s — the cast roll improves to %d+%s" % [", ".join(payers),
 				("s" if payers.size() == 1 else ""), int(cast["boost"]), ("" if int(cast["boost"]) == 1 else "s"),
-				AiSpell.cast_target(int(cast["boost"]), 0, base_target), _solo_aura_pool_note()])
+				AiSpell.cast_target(int(cast["boost"]), 0, cast_target), _solo_aura_pool_note()])
 	elif own_has_left:
 		_log_rule_event(BattleLog.Category.COMBAT, "%s: no caster of P%d %s — no boost" % [spell_name, own_slot, _solo_aura_reach_words()], true)
+	if is_coop_table():
+		var table := _table_generation
+		for p_slot: int in _solo_ai_cast_foes():
+			if p_slot == own_slot:
+				continue
+			_solo_log_shaken_lenders(p_slot)
+			var p_helpers: Array = solo_controller._aura_casters(p_slot, unit, null, priced)
+			var p_pool := 0
+			for h in p_helpers:
+				p_pool += int((h as Dictionary)["tokens"])
+			if p_pool <= 0:
+				continue
+			var holder: GameUnit = (p_helpers[0] as Dictionary)["unit"] as GameUnit
+			var ask_unit := opr_army_manager.get_game_unit_by_id(holder.unit_id.trim_suffix("+"))
+			var opts: Array = range(p_pool + 1).map(func(n: int) -> String: return str(n))
+			var ctx := {"mode": "boost", "caster": member.get_name(), "spell": spell_name,
+				"targets": _solo_cast_target_label(targets), "base": maxi(2, cast_target - int(cast["boost"])),
+				"boost": 0, "effect_text": CoreActivation.spell_book_text(self, member, spell_name)}
+			var ans: String = await _owner_choice(ask_unit if ask_unit != null else holder,
+				"boost:0:%s:%d" % [member.unit_id, p_slot], opts, spell_name, 0, ctx)
+			if table != _table_generation:
+				return
+			var add := clampi(int(ans), 0, p_pool) if ans.is_valid_int() else 0
+			if add > 0:
+				var p_sources := CoreActivation.draw_aura_tokens(p_helpers, add)
+				var p_rows: Array = p_sources.map(func(d: Dictionary) -> Array: return [(d["unit"] as GameUnit).unit_id, int(d["tokens"])])
+				var gone := CoreActivation.payer_gone(self, p_rows, add)
+				if gone != "":
+					_log_rule_event(BattleLog.Category.COMBAT, "%s no longer has the spell tokens: no partner boost." % gone, true)
+				else:
+					cast["boost"] = int(cast["boost"]) + add
+					cast["boost_sources"] = (cast["boost_sources"] as Array) + p_sources
+					var p_payers := PackedStringArray(p_sources.map(func(d: Dictionary) -> String: return "%s ×%d" % [(d["unit"] as GameUnit).get_name(), int(d["tokens"])]))
+					_log_rule_event(BattleLog.Category.COMBAT, "Boost: %s spend%s %d token%s — the cast roll improves to %d+%s" % [", ".join(p_payers),
+						("s" if p_payers.size() == 1 else ""), add, ("" if add == 1 else "s"),
+						AiSpell.cast_target(int(cast["boost"]), 0, cast_target), _solo_aura_pool_note()])
 	var effect_kind := str((entry.get("effect", {}) as Dictionary).get("kind", ""))
 	if not solo_ai_slots.is_empty():   # the AI's counter, shown after the player committed (rules-sequential, no leak)
 		_solo_log_shaken_lenders(solo_controller.ai_slot)
@@ -11125,6 +11198,7 @@ func _solo_split_commit() -> void:
 ## activation exactly as after any other attack.
 func _solo_human_free_roll(attacker: GameUnit, target: GameUnit, why: String) -> void:
 	_solo_hand_roll(attacker, target, why)
+	CoreActivation.note_hand_shot(self, attacker)
 
 
 func _solo_hand_roll(attacker: GameUnit, target: GameUnit, why: String) -> void:
@@ -11189,7 +11263,9 @@ func _unhandled_input(event: InputEvent) -> void:
 		if CoreActivation.skip_push_pick() or CoreActivation.finish_replace_pick(false):   # 29e-1/2a: Esc skips / places for me
 			get_viewport().set_input_as_handled()
 			return
-	if key != null and key.pressed and not key.echo and key.keycode in [KEY_ENTER, KEY_KP_ENTER] and CoreActivation.finish_replace_pick(true):
+	if key != null and key.pressed and not key.echo and key.keycode in [KEY_ENTER, KEY_KP_ENTER] and not CoreActivation.replace_pick.is_empty():
+		object_manager.put_down()   # no step is sent after the answer
+		CoreActivation.finish_replace_pick(true)
 		get_viewport().set_input_as_handled()   # step 29e-2a: Enter answers the placed spots
 		return
 	if key != null and key.pressed and not key.echo and key.keycode == KEY_ESCAPE:
@@ -13717,6 +13793,7 @@ func _delete_selected_objects() -> void:
 	var selected: Array[Node3D] = object_manager.get_selected_objects()
 	if selected.is_empty():
 		return
+	object_manager.end_held_input()   # a drag that goes on would bring back what is removed here
 	radial_menu_controller.delete_objects(radial_menu_controller.drop_computer_units(selected.duplicate(),
 		RadialMenuController.AI_UNIT_REMOVE_REFUSAL))
 	object_manager.deselect_all()
@@ -14529,6 +14606,8 @@ func _end_online_session(notify: bool = true) -> void:
 	multiplayer.multiplayer_peer = OfflineMultiplayerPeer.new()   # the engine default, not null
 	if _owner_requests != null:
 		_owner_requests.release()
+	if has_node("AuraPickPanel"):
+		$AuraPickPanel.look_who_is_there()
 
 
 ## Closing the game window hides it at once, before the engine's teardown can keep it on screen.
@@ -17498,6 +17577,7 @@ func _on_load_replacing_table(table_gone := true) -> void:
 	_vanguard = VanguardPlacement.new(self)
 	if solo_controller != null: solo_controller._peeked_unit = null
 	_table_generation += 1   # a turn or a waiting request that wakes later stops
+	_close_aura_picks()
 	_solo_round_flow = 0   # its round end or start counts for nothing on the next table
 	if table_gone:   # not after the host's rejoin: there the same table stands and the other one still waits for this one
 		_solo_drop_open_choices()
@@ -17790,6 +17870,8 @@ func _on_network_command(type: String, payload: Variant, _from_peer: int) -> voi
 			print("[StateSync] The table of peer %d stands (attempt %d)" % [_from_peer, attempt])
 			CoreActivation.settle_cut(self, network_manager.slot_for_peer(_from_peer), false)
 			network_manager.seat_is_settled(network_manager.slot_for_peer(_from_peer))
+			if has_node("AuraPickPanel"):
+				$AuraPickPanel.begin_again()
 	elif type == "sync_ai_slots" and payload is Dictionary \
 			and (payload as Dictionary).get("slots") is Array \
 			and _from_peer == 1 and not _turn_is_host():
@@ -17857,6 +17939,7 @@ func _on_network_command(type: String, payload: Variant, _from_peer: int) -> voi
 			_on_sync_rules_automation((payload as Dictionary).get("level"), _from_peer)
 	elif type == "restore_rules_automation" and _from_peer == 1:
 		_apply_rules_automatic_agreed()   # the host re-sends the agreed level to a rejoined guest
+		_open_aura_picks_again()
 	elif type.ends_with("_new_board") and payload is Dictionary:
 		_board_vote.on_command(type, payload, _from_peer)
 	elif type == "propose_rules_automation" and payload is Dictionary:
@@ -18304,6 +18387,7 @@ func _rpc_sync_game_state(state: Dictionary) -> void:
 		_host_lost_after = -1 if arrival > _host_lost_after else _host_lost_after   # not the one that was being built then
 		CoreActivation.restart_cut(self)
 		network_manager.send_command("table_stands", {"attempt": state.get("attempt", 0)}, 1)
+		_open_aura_picks_again()
 	if not str(state.get("match_over", "")).is_empty():   # the match ended while this guest was away, or with the file the host loaded
 		_finish_match_once(str(state["match_over"]))
 	if _left_build == restore_gen:
@@ -20965,10 +21049,26 @@ func _aura_picks_before_deployment() -> Node:
 		if unit_dock != null:
 			unit_dock.refresh_aura_picks()
 		return null
+	if only_to_look_at() != "":
+		return null
 	panel = preload("res://scenes/aura_picks/panel.tscn").instantiate()
 	add_child(panel)
 	panel.begin(self, pending, _roll_off_my_slot())
 	return panel
+
+
+## A guest is back in a deployment whose auras were not picked yet. The agreed level may come before or after the table.
+func _open_aura_picks_again() -> void:
+	if not roll_off_result().is_empty():
+		_aura_picks_before_deployment()
+
+
+## The window names the units of one table and waits for the other player of one room. It goes with either, unanswered.
+func _close_aura_picks() -> void:
+	var panel := get_node_or_null("AuraPickPanel")
+	if panel != null:
+		remove_child(panel)
+		panel.queue_free()
 
 
 func _forget_roll_off() -> void:
@@ -22131,7 +22231,13 @@ func _solo_plan_teleport(unit: GameUnit, report: Dictionary) -> bool:
 	return true
 
 
+func _start_cut(unit: GameUnit) -> Callable:
+	var mark := CoreActivation.start_mark(unit) if unit != null else []
+	return func() -> bool: return not mark.is_empty() and not CoreActivation.start_mark_live(self, unit, mark)
+
+
 func _solo_try_spawn(unit: GameUnit) -> bool:
+	var cut := _start_cut(unit)
 	var placed := false
 	var core: Object = ClassDB.instantiate("NmlCore")
 	var members: Array = [unit] + unit.get_attached_heroes()
@@ -22157,10 +22263,11 @@ func _solo_try_spawn(unit: GameUnit) -> bool:
 				if not plan.eligible:
 					continue
 				var key: String = plan.key
+				var inserted := await _solo_create_rule_unit(member, model, str(raw), plan.reach, "spawn")
+				if cut.call(): return placed
 				# Replace the maps so the previous value is still available for the sync comparison.
 				offered = offered.merged({key: opr_army_manager.current_round}, true)
 				_sync_unit_property(member, "spawn_offered_round", offered)
-				var inserted := await _solo_create_rule_unit(member, model, str(raw), plan.reach, "spawn")
 				spent = spent.merged(core.spawn_commit(key, inserted), true)
 				_sync_unit_property(member, "spawn_spent", spent)
 				placed = placed or inserted
@@ -22169,6 +22276,7 @@ func _solo_try_spawn(unit: GameUnit) -> bool:
 
 func _solo_create_rule_unit(carrier: GameUnit, anchor: ModelInstance, raw: String,
 		reach_in: float, origin: String, pooled_casualty := false) -> bool:
+	var cut := _start_cut(_solo_combat_unit(carrier) if origin == "spawn" else null)
 	var rule := RulesRegistry.base_rule_name(raw)
 	var pattern := RegEx.new()
 	pattern.compile("^[^(]+\\((.+) \\[(\\d+)\\]\\)$")
@@ -22186,13 +22294,15 @@ func _solo_create_rule_unit(carrier: GameUnit, anchor: ModelInstance, raw: Strin
 	var faction := RulesRegistry.faction_of_unit(carrier)
 	var profile: OPRApiClient.OPRUnit = await opr_army_manager.api_client.named_unit_profile(
 		army.army_id if army != null else "", RulesRegistry.system_of_unit(carrier), faction, unit_name, count)
+	if cut.call(): return false
 	if profile == null:
 		_log_rule_event(BattleLog.Category.GENERAL, "%s: %s profile is unavailable" % [rule, unit_name], true)
 		return false
 	var remote := not (_solo_is_ai_unit(carrier) or _solo_i_own_unit(carrier))   # Split online: the owner decides
 	var interactive := not (remote or _solo_batch or _solo_is_ai_unit(carrier)) and DisplayServer.get_name() != "headless"
-	if interactive and not await _solo_confirm_rule_unit(rule, unit_name, count):
+	if interactive and not await _solo_confirm_rule_unit(rule, unit_name, count, cut):
 		return false
+	if cut.call(): return false
 	var radius := float(maxi(profile.base_size_round, maxi(profile.base_width_mm, profile.base_depth_mm))) * 0.0005
 	if radius <= 0.0:
 		radius = SeparationChecker.DEFAULT_BASE_RADIUS_M
@@ -22213,9 +22323,10 @@ func _solo_create_rule_unit(carrier: GameUnit, anchor: ModelInstance, raw: Strin
 		_log_rule_event(BattleLog.Category.GENERAL, "%s: no legal placement for %s [%d]" % [rule, unit_name, count], true)
 		return false
 	if interactive:
-		positions = await _solo_rule_unit_ghost(shape, zone, blockers, bounds)
+		positions = await _solo_rule_unit_ghost(shape, zone, blockers, bounds, cut)
 	elif remote:
 		positions = await _reinforcement_owner_spots(carrier, [rule, unit_name, count, shape, zone, blockers, bounds, positions], positions, "rule_unit")
+	if cut.call(): return false
 	if CoreActivation.left_behind(self, carrier): return false
 	# A lethal regiment hit has already decided the casualty. Its last model still
 	# blocks space above until Split finishes and the pool takes the final wound.
@@ -22299,8 +22410,8 @@ func _solo_spawn_profile_stamp(carrier: GameUnit, raw: String) -> Dictionary:
 	return stamp
 
 
-func _solo_confirm_rule_unit(rule: String, unit_name: String, count: int) -> bool:
-	return await _solo_ask(rule, "Place %s [%d]?" % [unit_name, count], "OK", "Cancel")
+func _solo_confirm_rule_unit(rule: String, unit_name: String, count: int, cut := Callable()) -> bool:
+	return await _solo_ask(rule, "Place %s [%d]?" % [unit_name, count], "OK", "Cancel", false, false, cut)
 
 
 ## The owner's half of a new unit another machine creates: the same card and ghost (headless: the asker's spots).
@@ -22363,7 +22474,7 @@ func _solo_rule_unit_spots(shape: Array, zone: Dictionary, blockers: Array, boun
 	return []
 
 
-func _solo_rule_unit_ghost(shape: Array, zone: Dictionary, blockers: Array, bounds: Rect2) -> Array:
+func _solo_rule_unit_ghost(shape: Array, zone: Dictionary, blockers: Array, bounds: Rect2, cut := Callable()) -> Array:
 	var ghost := PlacementGhost.new()
 	add_child(ghost)
 	var chosen: Array = []
@@ -22377,6 +22488,7 @@ func _solo_rule_unit_ghost(shape: Array, zone: Dictionary, blockers: Array, boun
 		if not is_inside_tree():
 			return []   # left the tree (End Battle) — no placement
 		await get_tree().process_frame
+		if not answer.done and is_instance_valid(ghost) and cut.is_valid() and cut.call(): ghost.cancel()
 	return chosen
 
 

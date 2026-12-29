@@ -16,13 +16,10 @@ pub(super) fn own_steps(state: &State, u: usize, epoch: u32) -> Vec<usize> {
     std::iter::once(host).chain(state.attached[host].iter().copied()).collect()
 }
 
-/// An activation of `si`'s unit: only who fires in it, or strikes while it moves, has fired.
-pub(super) fn forget_shots(state: &mut State, si: usize, epoch: u32) {
-    for u in own_steps(state, si, epoch) { state.fired_round[u] = -1; }
-}
-
-/// These members rolled attacks in it, a miss counts. It stays theirs when others fall.
-pub(super) fn note_shots(state: &mut State, who: &[usize], epoch: u32) {
+/// These members rolled attacks in a volley or a strike, a miss counts. It stays theirs when others fall. The `first` ones of an activation
+/// wipe out who fired in an earlier one; where nobody fires, as at an End after a lost connection, the note of the shot that was made stays.
+pub(super) fn note_shots(state: &mut State, who: &[usize], first: bool, epoch: u32) {
+    for u in who.first().filter(|_| first).map_or_else(Vec::new, |&u| own_steps(state, u, epoch)) { state.fired_round[u] = -1; }
     for &u in who { if own_steps(state, u, epoch).contains(&u) { state.fired_round[u] = state.round; } }
 }
 
