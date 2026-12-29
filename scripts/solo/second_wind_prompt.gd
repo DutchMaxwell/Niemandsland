@@ -42,10 +42,14 @@ static func offer(main: Node, seats: Array) -> int:
 	return 0
 
 
+static func _online_room(main: Node) -> bool:
+	return main._online_turn_room() or main._online_ai_room()
+
+
 ## The seat's pick (a unit id, "" = none): the card here, or on the other screen when the seat sits there, bounded
 ## like the online Ambush ask.
 static func _ask(main: Node, seat: int, units: Array[GameUnit], round_no: int) -> String:
-	if not main._online_turn_room() or seat == main._local_slot():
+	if not _online_room(main) or seat == main._local_slot():
 		return await _card(main, seat, units)
 	var peer: int = main._solo_peer_for_slot(seat)
 	if peer == 0:
@@ -77,28 +81,11 @@ static func _card(main: Node, seat: int, units: Array[GameUnit]) -> String:
 	return await _answer(main, card, CLOSED)
 
 
-## Only the acting army's current count can increase. A duplicate or late frame is harmless.
-static func _mirror_coop_uses(main: Node, unit: GameUnit, p: Dictionary) -> void:
-	if not p.get("uses") is Dictionary:
-		return
-	var army: OPRArmyManager = main.opr_army_manager
-	var key := "%d:%d" % [army.current_round, int(unit.unit_properties.get("player_id", 0))]
-	var uses: Dictionary = army.rule_state.get_or_add("second_wind_round_uses", {})
-	var count := int(p.uses.get(key, 0))
-	if count > int(uses.get(key, 0)):
-		uses[key] = count
-		unit.is_fatigued = false
-		reopen(main, unit)
-
-
 ## The other machine's messages (`main._on_network_command`).
 static func on_command(main: Node, type: String, p: Dictionary, from_peer: int) -> void:
-	var unit: GameUnit = main.opr_army_manager.game_units.get(str(p.get("unit_id", "")))
-	if not main._online_turn_room():
-		if type == "second_wind_spent" and unit != null and main._solo_alternation_active() \
-				and main.network_manager != null and main.network_manager.is_multiplayer_active():
-			_mirror_coop_uses(main, unit, p)
+	if not _online_room(main):
 		return
+	var unit: GameUnit = main.opr_army_manager.game_units.get(str(p.get("unit_id", "")))
 	if not main._turn_is_host():
 		if from_peer != 1:
 			return
@@ -165,7 +152,7 @@ static func restart(main: Node, unit: GameUnit) -> void:
 	if main.solo_controller == null or unit == null or _is_asking(main) or not main.second_wind_offered(unit):
 		return
 	var host := carrier(main, unit)
-	var guest: bool = main._online_turn_room() and not main._turn_is_host()
+	var guest: bool = _online_room(main) and not main._turn_is_host()
 	var why := _refusal(main, host, not guest)
 	if not why.is_empty():
 		main._log_rule_event(BattleLog.Category.GENERAL, why, true)
@@ -214,15 +201,21 @@ static func _spend(main: Node, unit: GameUnit) -> bool:
 		return false
 	reopen(main, unit)
 	main._log_rule_event(BattleLog.Category.GENERAL, USED_LINE % [rule, unit.get_name()], true)
-	if main._online_turn_room():
+	if _online_room(main):
 		main.network_manager.send_command("second_wind_spent", {"unit_id": unit.unit_id,
 			"uses": main.opr_army_manager.rule_state.get("second_wind_round_uses", {})}, 0)
 	return true
 
 
-## Guest: book what the host booked. Absolute values, so a state push for the same spend stamps nothing twice.
+## Guest: book what the host booked. Only an increase for the current round's acting seat reopens, so a duplicate
+## or late frame is harmless and a single-seat AI update merges without dropping another seat's count.
 static func _mirror(main: Node, unit: GameUnit, p: Dictionary) -> void:
-	main.opr_army_manager.rule_state["second_wind_round_uses"] = (p.get("uses", {}) as Dictionary).duplicate()
+	var incoming: Dictionary = p.get("uses", {}) as Dictionary
+	var key := "%d:%d" % [main.opr_army_manager.current_round, int(unit.unit_properties.get("player_id", 0))]
+	var uses: Dictionary = main.opr_army_manager.rule_state.get_or_add("second_wind_round_uses", {})
+	if int(incoming.get(key, 0)) <= int(uses.get(key, 0)):
+		return
+	uses.merge(incoming, true)
 	unit.unit_properties["second_wind_used"] = true
 	unit.is_fatigued = false
 	reopen(main, unit)
