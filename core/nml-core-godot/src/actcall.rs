@@ -340,6 +340,9 @@ fn pack_delta(rows: Vec<UnitDelta>, after: &State, statics: &[UnitStatic], rules
             }
             d.set(key, &list);
         }
+        if let Some(picks) = &u.speed_debuff {
+            d.set("speed_debuff", &crate::plain::variant_of(&serde_json::json!(picks)));
+        }
         d.set("growth_markers", u.growth_markers);
         let balances = nml_core::activation::growth_by_rule(statics, after, &u.key, rules_epoch);
         if !balances.is_empty() {

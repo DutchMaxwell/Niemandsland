@@ -122,6 +122,8 @@ pub struct Landing {
     pub arc_in: f64,
     /// `last_move_climb_in` — the largest climb any model's route paid over a container edge, 0 when none.
     pub climb_in: f64,
+    /// Climb paid per mover, in trail order. Missing entries cost zero.
+    pub climbs: Vec<f64>,
     /// `Move::crosses_dangerous` for each trail and radius, in `movers` order:
     /// did this model's ROUTE cross a DANGEROUS cell? Read off the trails at the
     /// same point the table reads them — after the distance-truth trim, BEFORE
@@ -296,14 +298,16 @@ pub(crate) fn toll(&self) -> Toll {
         Some(snap)
     }
 
-    /// #183: each mover's own published trail length (inches), 0 for a mover without one. A landing the close-in finished has
+    /// #183: each mover's own published trail length plus its climb (inches), 0 for a mover without one. A landing the close-in finished has
     /// spent the whole band: every model stands as close as that allows, and the trails do not know its last way.
     pub fn arcs(&self) -> Vec<f64> {
         if self.notes.closed_in > 0 {
             let band = self.band();
             return self.movers.iter().map(|m| band.mover(*m)).collect();
         }
-        (0..self.movers.len()).map(|i| self.trails.get(i).map_or(0.0, |t| g2::polyline_length(t))).collect()
+        (0..self.movers.len()).map(|i| {
+            self.trails.get(i).map_or(0.0, |t| g2::polyline_length(t)) + self.climbs.get(i).copied().unwrap_or_default()
+        }).collect()
     }
 
     /// How far each mover has gone, the last step into contact (`snap_charge_on`) included, inches.
@@ -568,7 +572,7 @@ pub fn aircraft_landing(state: &State, u: usize, heading: V2, move_in: f64, half
     };
     let arc_in = starts.iter().zip(&end).map(|(&a, &b)| f64::from(geom::length(geom::sub(b, a))) / IN2M).fold(0.0, f64::max);
     Landing { sidestep_spent: false, shorten_covered: false, dangerous: vec![false; movers.len()], trails: Vec::new(),
-        movers, end, budget_in: move_in, arc_in, climb_in: 0.0, call: None, charge_cut: false, notes: MoveNotes::default(), pose: None, hit: None }
+        movers, end, budget_in: move_in, arc_in, climb_in: 0.0, climbs: vec![], call: None, charge_cut: false, notes: MoveNotes::default(), pose: None, hit: None }
 }
 
 /// `MoveIntent.plan_unit_move` move_intent.gd:49 — anchor, clamp, rigid delta.
@@ -988,6 +992,9 @@ pub(crate) fn walked_landing(state: &State, si: usize, t: &Terrain, legs: &[Vec<
         budget_in,
         arc_in: walks.iter().map(|w| w.0).fold(0.0, f64::max),
         climb_in: walks.iter().map(|w| w.1).fold(0.0, f64::max),
+        climbs: if rule_on(rules_epoch, crate::acts::PENDING_EPOCH_CHARGE_CLIMB) && walks.iter().any(|w| w.1 > 0.0) {
+            walks.iter().map(|w| w.1).collect()
+        } else { vec![] },
         dangerous: inch.iter().enumerate().map(|(i, own)| {
             let r = radius_of(state, movers[i]);
             let crosses = |class: fn(i32) -> bool| own.iter().any(|leg| leg_crosses(leg, r, t, class, rules_epoch));
@@ -1822,7 +1829,7 @@ fn execute_from(&self, band_in: f64, mut avoid_diff: bool, radii_m: &[f64],
             // test for a move it never made.
             if rule_on(self.rules_epoch, EPOCH_6_TABLE_RULES) && !best_coherent && start_coherent {
                 return Landing { sidestep_spent: false, shorten_covered: true, budget_in: 0.0,
-                    movers: self.movers.clone(), end: self.pos.clone(), arc_in: 0.0, climb_in: 0.0,
+                    movers: self.movers.clone(), end: self.pos.clone(), arc_in: 0.0, climb_in: 0.0, climbs: vec![],
                     dangerous: vec![false; self.movers.len()], trails: Vec::new(), call: best_call, charge_cut: false, notes, pose: None, hit: None };
             }
             if best_reach < budget_in && rule_on(self.rules_epoch, crate::acts::EPOCH_199_MARK_GRANTS) { notes.shortened_from = Some(budget_in); }
@@ -1884,6 +1891,7 @@ fn execute_from(&self, band_in: f64, mut avoid_diff: bool, radii_m: &[f64],
     }
     let (walls, ledges) = self.walls_and_ledges();
     let mut climb_in = 0.0f64;
+    let mut climbs = Vec::new();
     // The retrace and the AIG-L6/L6b wall truth (`wall_true`) as one step, so the #183 cap can
     // re-run it on a shortened end. Returns the published polyline, the end it lands on and whether a container cut it.
     let wall_true = |leg: &[V2], i: usize, gated: V2| -> (Vec<V2>, V2, bool) {
@@ -1990,6 +1998,10 @@ fn execute_from(&self, band_in: f64, mut avoid_diff: bool, radii_m: &[f64],
         let climb: f64 = leg.windows(2).map(|w| ledge_cost(w[0], w[1], &ledges)).sum();
         arc_in = arc_in.max(g2::polyline_length(leg) + climb);
         climb_in = climb_in.max(climb);
+        if climb > 0.0 && rule_on(self.rules_epoch, crate::acts::PENDING_EPOCH_CHARGE_CLIMB) {
+            climbs.resize(i + 1, 0.0);
+            climbs[i] = climb;
+        }
     }
     if cap && planned.len() > 1 {
         let shapes: Vec<_> = self.movers.iter().map(|m| state.shape_at(m.unit, m.model)).collect();
@@ -2040,7 +2052,7 @@ fn execute_from(&self, band_in: f64, mut avoid_diff: bool, radii_m: &[f64],
         })
         .collect();
     Landing { sidestep_spent, shorten_covered: !self.allow_contact && rule_on(self.rules_epoch, EPOCH_6_TABLE_RULES),
-        movers: self.movers.clone(), end, budget_in, arc_in, climb_in, dangerous, trails, call, charge_cut, notes, pose: None, hit: None }
+        movers: self.movers.clone(), end, budget_in, arc_in, climb_in, climbs, dangerous, trails, call, charge_cut, notes, pose: None, hit: None }
 }
 }
 
@@ -2972,6 +2984,7 @@ pub(crate) mod tests {
             speed_debuff: Vec::new(),
             bearers: Vec::new(),
             carried_rules: Vec::new(),
+            outfits: Rc::default(),
             regiment: Vec::new(),
             mods: vec![Mods::default(); n],
             mods_base: (0..n).map(|_| Rc::new(Mods::default())).collect(),
@@ -3222,7 +3235,7 @@ pub(crate) mod tests {
             end: vec![away; 3],
             budget_in: 6.0,
             arc_in: 0.0,
-            climb_in: 0.0,
+            climb_in: 0.0, climbs: vec![],
             dangerous: dang,
             trails: Vec::new(),
             call: None,
@@ -3928,6 +3941,26 @@ pub(crate) mod tests {
         MoveRules { rules_epoch: epoch }
             .plain_move(&state, t, 0, [(to[0] * IN2M) as f32, 0.0, (to[1] * IN2M) as f32], band_in, true, true, crate::mv::FAST_PLANNER_GUARD)
             .expect("the port moves the unit")
+    }
+
+    #[test]
+    fn charge_climb_leaves_no_half_inch_for_contact() {
+        let t = terrain::tier_board_for_test(6, 4, (0..24).map(|i| if i % 6 >= 3 { 2.0 } else { 0.0 }).collect(), vec![[8, 9]]);
+        let up = |epoch| advance_on(&t, epoch, [-2.0, -1.5], [6.0, -1.5], 8.0);
+        let landed = up(257);
+        assert!((landed.arc_in - 8.0).abs() < 0.05 && (landed.climb_in - 2.0).abs() < 1e-6);
+        assert_eq!(snap_pick(&[0.5], &up(256).arcs(), &[8.0]), Some(0));
+        assert_eq!(snap_pick(&[0.5], &landed.arcs(), &[8.0]), None);
+    }
+
+    #[test]
+    fn charge_climb_only_costs_the_mover_who_climbed() {
+        let t = laddered();
+        let state = units_state(vec![vec![[0.0; 3]; 2]], vec![vec![0.5 * IN2M; 2]], vec![vec![]]);
+        let leg = |x: f64| vec![vec![[x * IN2M, -1.5 * IN2M], [(x + 4.0) * IN2M, -1.5 * IN2M]]];
+        let land = walked_landing(&state, 0, &t, &[leg(-2.0), leg(-5.0)], 7.0, true, 257);
+        assert_eq!(land.climb_in, 3.0);
+        assert_eq!(snap_pick(&[0.25, 0.5], &land.arcs(), &[7.0; 2]), Some(1));
     }
 
     /// Heightfield plan step 11. Red before: the planner saw no tier edge, so the ladder cost nothing and the end stood
