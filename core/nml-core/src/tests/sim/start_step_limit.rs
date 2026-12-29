@@ -14,7 +14,7 @@ fn wood(cells: std::ops::Range<i32>) -> Terrain {
 }
 
 /// The squad (two models) and its Hero beside it, all at x = 0 with bases of one inch.
-fn unit(rules: [&[&str]; 2], epoch: u32) -> (State, Vec<UnitStatic>) {
+pub(super) fn unit(rules: [&[&str]; 2], epoch: u32) -> (State, Vec<UnitStatic>) {
     let (mut st, statics) = joined("gf", "robot_legions", rules[0], rules[1], epoch);
     st.positions[0] = vec![[0.0, 0.0, -1.1 * IN2M], [0.0, 0.0, -3.2 * IN2M]];
     st.positions[1] = vec![[0.0, 0.0, 1.5 * IN2M]];
@@ -23,7 +23,7 @@ fn unit(rules: [&[&str]; 2], epoch: u32) -> (State, Vec<UnitStatic>) {
 }
 
 /// Each of the two rolled for himself.
-fn rolled(st: &State, own: [f64; 2]) -> StartInches {
+pub(super) fn rolled(st: &State, own: [f64; 2]) -> StartInches {
     StartInches { unit: 0.0, own: (0..2).filter(|&u| own[u] > 0.0).map(|u| (st.key(u).to_string(), own[u])).collect() }
 }
 
@@ -46,7 +46,7 @@ fn ask(rules: [&[&str]; 2], own: [f64; 2], t: &Terrain, from: f64, goes: [f64; 2
     (check_move(&statics, &st, 0, seams(epoch), t, &drop, true), drop_difficult_left(&st, 0, t, &drop, spent, seams(epoch)))
 }
 
-const PLAIN: [&[&str]; 2] = [&[], &[]];
+pub(super) const PLAIN: [&[&str]; 2] = [&[], &[]];
 
 /// The wood lies beyond the rolled inches, or everywhere: 6" and the roll, 3" of one die or 6" of the Enhanced form's two.
 #[test]

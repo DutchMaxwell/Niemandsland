@@ -17761,7 +17761,10 @@ fn resolve_with(
                 let rules = crate::mv::step::MoveRules { rules_epoch: seams.rules_epoch };
                 let goal = geom::to_f32(dest);
                 let guard = crate::mv::FAST_PLANNER_GUARD;
+                // the rolled inches are a move of their own: the mover holds only the rest to the Difficult limit
+                if rule_on(seams.rules_epoch, crate::acts::PENDING_EPOCH_START_STEP_LIMIT) { next.walk_start = start_in.clone(); }
                 landing = rules.plain_move_with_limits(&next, t, si, goal, band, seams.hero_attach, true, guard, &limits);
+                next.walk_start = Default::default();
             }
         }
     }

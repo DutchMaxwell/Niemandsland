@@ -667,6 +667,7 @@ pub fn build_state(
         second_wind_round: -1,
         second_wind_uses: Default::default(),
         walk_ranks: None,
+        walk_start: plain.get("walk_start").map_or_else(Default::default, |v| crate::actcall::start_inches(v)),
         sidestep_budget: nml_core::state::SidestepBudget {
             round: dint(&sub_dict(plain, "sidestep_budget"), "round", 0),
             used: dint(&sub_dict(plain, "sidestep_budget"), "used", 0),

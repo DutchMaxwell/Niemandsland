@@ -6983,7 +6983,7 @@ static func _land_core_moves(main, gu: GameUnit, r: Dictionary, what: String) ->
 
 static func unit_move(sc: SoloController, unit: GameUnit, kind: int, goal: Vector3, target: GameUnit, band_in: float,
 		player := false) -> Dictionary:
-	var h := move_board(sc)
+	var h := move_board(sc, null, sc._walk_start if kind != CAP_CHARGE else 0.0)
 	if h == 0:
 		return {"ok": false, "reason": "the core could not read the board"}
 	var r := ask_move(sc, h, unit, kind, goal, target, band_in, player)
@@ -7010,9 +7010,10 @@ static func aircraft_move(sc: SoloController, unit: GameUnit, dir: Vector2, move
 
 
 ## The move door's board: a capture of the table as it stands, stamped with this round's lateral-escape budget. 0 = no core.
-## The caller releases it.
-static func move_board(sc: SoloController, gather: GameUnit = null) -> int:
+## `rolled`: the inches rolled at the start of the activation that moves now. The caller releases it.
+static func move_board(sc: SoloController, gather: GameUnit = null, rolled: Variant = 0.0) -> int:
 	return capture_sc(sc, func(plain: Dictionary) -> void:   # the table's lateral-escape budget of this round
+		plain["walk_start"] = rolled
 		plain["sidestep_budget"] = {"round": int(plain.get("round", sc._current_round())),
 			"used": SoloController.SIDESTEP_BUDGET_PER_ROUND - sc._sidestep_budget}, -1, gather)
 
@@ -7034,12 +7035,12 @@ static func ask_move(sc: SoloController, h: int, unit: GameUnit, kind: int, goal
 	var trails := []
 	for i in positions.size():
 		trails.append(Array(r["trails"][i]).map(func(v: Vector3) -> Vector2: return Vector2(v.x, v.z)))
-	var check: Dictionary = core.move_difficult(h, unit.unit_id, {"positions": positions, "trails": trails})
+	var check: Dictionary = core.move_difficult(h, unit.unit_id, {"positions": positions, "trails": trails, "bounding_in": sc._walk_start})
 	if not check.get("ok", false):
 		return check
-	if not check["difficult"]:
+	if not check["difficult"] or r["budget_in"] <= check["cap_in"]:
 		return r
-	return core.unit_move(h, unit.unit_id, kind, goal, target_id, CAP,
+	return core.unit_move(h, unit.unit_id, kind, goal, target_id, check["cap_in"],
 		SoloController.fast_planner, SoloController.fast_planner_guard, AiActRecorder.rules_epoch, player)
 
 
