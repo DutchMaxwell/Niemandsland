@@ -1308,6 +1308,7 @@ pub(crate) fn state_of(
         second_wind_start: Default::default(),
         second_wind_round: -1,
         second_wind_uses: Default::default(),
+        walk_ranks: None,
         sidestep_budget: plain.sidestep_budget,
         limited_used: Rc::new(vec![Vec::new(); n]),
         // C-12: the `used` flag folds from the ledger below (the bearer's once-per-game placement

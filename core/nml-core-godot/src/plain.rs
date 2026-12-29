@@ -665,6 +665,7 @@ pub fn build_state(
         second_wind_start: Default::default(),
         second_wind_round: -1,
         second_wind_uses: Default::default(),
+        walk_ranks: None,
         sidestep_budget: nml_core::state::SidestepBudget {
             round: dint(&sub_dict(plain, "sidestep_budget"), "round", 0),
             used: dint(&sub_dict(plain, "sidestep_budget"), "used", 0),

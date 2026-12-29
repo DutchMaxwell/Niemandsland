@@ -47,6 +47,11 @@ pub fn given(state: &State, si: usize, rules_epoch: u32, band: &Variant) -> Resu
 
 /// `given` for a move: members with the same distance move as one.
 pub fn band_of(state: &State, si: usize, rules_epoch: u32, band: &Variant) -> Result<ChargeBand, String> {
+    if let Some(v) = band.try_to::<VarDictionary>().ok().and_then(|d| d.get(-1)) {
+        if !nml_core::acts::rule_on(rules_epoch, nml_core::acts::PENDING_EPOCH_SPEED_DEBUFF_MODEL) { return Err(NO_BAND.into()); }
+        let limits = v.try_to::<PackedFloat64Array>().map_err(|_| NO_BAND)?;
+        return ChargeBand::from_models(state, si, limits.as_slice()).ok_or(NO_BAND.into());
+    }
     given(state, si, rules_epoch, band).map(|b| if b.own.is_empty() { b } else { ChargeBand::of_members(b.own) })
 }
 
@@ -78,10 +83,14 @@ pub fn unit_move_of(state: &State, t: &Terrain, ask: &Ask) -> VarDictionary {
     let (kept, illegal) = legal::move_new_illegal(state, t, &land, ask.kind == CHARGE, ask.kind == SEPARATION, ask.rules_epoch);
     let mut d = answer(state, t, &land);
     let end64: Vec<[f64; 3]> = land.end.iter().map(|&p| nml_core::geom::to_f64(p)).collect();
-    let end_pose = land.pose.filter(|&(u, _)| u == si).map(|(_, p)| nml_core::activation::BlockPose { facing_rad: p.facing_rad, anchor: p.anchor });
+    let end_pose = land.pose.filter(|&(u, _)| u == si).map(|(_, p)| nml_core::activation::BlockPose { facing_rad: p.facing_rad, anchor: p.anchor, ranks: None });
     d.set("only_turned", nml_core::activation::block_only_turned(state, si, ask.kind, &end64, end_pose, ask.rules_epoch));
     d.set("snap_in", &snap_in.map_or(Variant::nil(), |v| v.to_variant()));
     d.set("close_in", close_in as i64);
+    if !land.notes.models.is_empty() {
+        let limits: PackedFloat64Array = land.notes.models.iter().map(|(_, b)| b.min(land.budget_in)).collect();
+        d.set("model_limits", &limits);
+    }
     if !land.notes.own.is_empty() {
         d.set("budget_own", &crate::actcall::own_of(state, &land.notes.own));
     }

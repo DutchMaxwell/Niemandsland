@@ -677,6 +677,8 @@ pub struct State {
     /// AoF: Regiments (RG-01, design L14): per unit, the pose the table set on a regiment's tray, `None` for every other
     /// unit. EMPTY = no unit carries one (every record before it, every other game system: readers use `regiment::block`).
     pub regiment: Vec<Option<RegimentPose>>,
+    /// (unit, ranks) while a block's walk and the charge that ends it are judged (`regiment::walked`); `None` otherwise.
+    pub walk_ranks: Option<(usize, u8)>,
     pub mods: Vec<Mods>,
     pub mods_base: Vec<Rc<Mods>>,
     /// `capture()`'s attachment keys resolved to ROSTER indices — battle_sim.gd:

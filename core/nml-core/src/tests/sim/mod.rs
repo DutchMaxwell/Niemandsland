@@ -134,6 +134,7 @@
             second_wind_start: Default::default(),
             second_wind_round: -1,
             second_wind_uses: Default::default(),
+            walk_ranks: None,
             sidestep_budget: Default::default(),
             limited_used: Rc::new(vec![Vec::new(); 4]),
             piercing_tag_used: vec![false; 4],
@@ -1787,6 +1788,9 @@ mod joined_charge;
 mod placed_charge_step;
 mod joined_charge_offer;
 mod joined_charge_doors;
+mod speed_debuff_move;
+mod speed_debuff_plan;
+mod speed_debuff_estimate;
 mod joined_passage;
 mod joined_passage_drop;
 mod joined_passage_plan;
@@ -2005,6 +2009,7 @@ mod split_fire;
 mod regiment_split_wound;
 mod strafing;
 mod strafing_joined_target;
+mod strike_step;
 mod terrain_debuff;
 mod traversal;
 mod v36_g4r4_granted_range;

@@ -105,6 +105,8 @@ const SORT_ANIM_RESTING_Y: float = 0.0  # Table surface height for all models
 
 # Drag distance tracking
 var _drag_start_positions: Dictionary = {}  # Object -> start position mapping
+# True while the drag in flight began on a live link, so losing the link puts it back.
+var _drag_was_networked := false
 # #162: pre-drag yaw per object — auto-face rewrites rotation.y on drop; the take-back
 # must restore the ORIGINAL facing.
 var _drag_start_rotations: Dictionary = {}
@@ -395,7 +397,10 @@ func _process(delta: float) -> void:
 	else:
 		_rotation_broadcast_timer = 0.0
 	if _is_dragging:
-		_send_held(delta)
+		if _drag_was_networked and not _is_networked():
+			on_link_lost()
+		else:
+			_send_held(delta)
 
 
 ## Game-state gate — NOT a UI gate. Mouse OCCLUSION is the engine's job now (see _unhandled_input);
@@ -957,6 +962,42 @@ func movement_origin(node: Node3D) -> Vector3:
 	return origins.get_or_add(node, node.global_position)
 
 
+## Where the loose figures of `unit` and its Heroes stand while a question is answered by a drag. A block goes back with its tray.
+func loose_places(unit: GameUnit) -> Dictionary:
+	var stood := {}
+	for m: ModelInstance in unit.get_alive_models_with_attached():
+		if is_instance_valid(m.node) and not m.node.get_parent() is RegimentTray:
+			stood[m.node] = m.node.global_position
+	return stood
+
+
+## Every step of a drag is sent as it goes. The answer lands from where the figures stood, and a place nobody has confirmed was
+## only shown: back with them, here and on every other table. All are sent, moved or not: another table may be a step ahead.
+func put_back(stood: Dictionary) -> void:
+	var batch: Array = []
+	for node in stood:
+		if is_instance_valid(node) and not is_parked(node):
+			node.global_position = stood[node]
+			if node.has_meta("network_id"):
+				batch.append_array([int(node.get_meta("network_id")), node.global_position.x, node.global_position.y, node.global_position.z])
+	if not batch.is_empty() and _is_networked():
+		_network_manager.broadcast_move_batch(batch)
+
+
+## A figure that has fallen, was removed or is aboard a transport: it lies beside the table and stays there.
+static func is_parked(node: Node3D) -> bool:
+	return node.get_meta("deleted", false) or node.get_meta("embarked", false)
+
+
+## Lets go of what is held or turned, as the mouse and the key do.
+func put_down() -> void:
+	if _is_rotating:
+		commit_rotation_capture()
+		_is_rotating = false
+	if _is_dragging:
+		_stop_dragging()
+
+
 ## Stop the formation where its first model would leave its own circle. The ray starts
 ## at this pickup, so the player can still move back across the original centre.
 func _limit_step(delta: Vector3) -> Vector3:
@@ -980,15 +1021,18 @@ func _limit_step(delta: Vector3) -> Vector3:
 
 ## Inches `node` has walked of the move it is on. A unit asked for a move after a melee, or to be placed, starts that move where it
 ## stands: nothing it or its joined Hero walked before counts.
-func spent_move_inches(node: Node3D, unit: GameUnit = null) -> float:
+func spent_move_inches(node: Node3D, unit: GameUnit = null, fetched := {}) -> float:
 	var u := unit if unit != null else _activation_unit_of(node)
 	if u == null or CoreActivation.replacing(u):
 		return 0.0
 	var main := get_parent()
+	var host := CoreActivation.acting(u)
 	# A block moves as one tray. Its ledger has one walk per drop, keyed by the tray.
-	if main != null and CoreActivation.applies(main) and CoreActivation.session_open(u.unit_id) \
+	if main != null and CoreActivation.applies(main) and CoreActivation.session_open(host.unit_id) \
 			and not (node is RegimentTray and AiActRecorder.rules_epoch >= AiActRecorder.EPOCH_AOFR_BLOCK_MOVE):
-		var paths := CoreActivation.pickup_paths(main, u)
+		if not fetched.has(host):
+			fetched[host] = CoreActivation.pickup_paths(main, host)
+		var paths: Dictionary = fetched[host]
 		return priced_walk_inches(paths[node], node) if paths.has(node) else 0.0
 	if move_trails != null and move_trails.ledger != null:
 		return move_trails.ledger.travel_inches(int(u.unit_properties.get("player_id", 0)), u.unit_id, int(node.get_meta("network_id", 0)))
@@ -1000,11 +1044,12 @@ func spent_move_inches(node: Node3D, unit: GameUnit = null) -> float:
 func _free_play_budget() -> float:
 	var remaining := INF
 	var limit := 0.0
+	var fetched := {}   # acting unit -> its pick-up paths, read once for all its models
 	for node in _drag_start_positions:
 		var unit := _drag_unit_of(node)
 		if unit == null:
 			continue
-		var spent: float = spent_move_inches(node, unit)
+		var spent: float = spent_move_inches(node, unit, fetched)
 		var band := _cap_band_inches(_human_bands(_cap_model_of(node)))
 		if band - spent < remaining:
 			remaining = band - spent
@@ -1032,6 +1077,11 @@ func _resolve_drag_caps() -> void:
 	var full := _strict_cap_meters if _strict_cap_meters > 0.0 else _movement_cap_meters
 	if _free_play and full > 0.0:
 		full = _free_play_budget()
+	elif full > 0.0 and _walked_before_drag >= 0.0:
+		# The least any picked model has left holds the formation; `_walked_before_drag` stays the furthest walked (Difficult cap).
+		var most := _walked_before_drag
+		full = most + _free_play_budget() - _walked_before_drag
+		_walked_before_drag = most
 	# A unit that left its transport gets no "used up" band (it would hold still, silently): the drop is refused, with the sentence.
 	_path_cap = _walked_before_drag >= 0.0 and full > 0.0 and not CoreActivation.exit_spent(_activation_unit_of(_cap_anchor_model_node()))
 	if not _path_cap:
@@ -1053,7 +1103,7 @@ func _resolve_drag_caps() -> void:
 func _human_bands(node: Node3D) -> Dictionary:
 	var main := get_node_or_null("/root/Main")
 	if main != null and main.has_method("core_bands"):
-		var core: Dictionary = main.call("core_bands", _activation_unit_of(node))
+		var core: Dictionary = main.call("core_bands", _activation_unit_of(node), _drag_unit_of(node))
 		if not core.is_empty():
 			return core
 	if movement_range_controller.has_method("ui_bands_for_model"):
@@ -1609,6 +1659,7 @@ func _start_dragging(screen_pos: Vector2) -> void:
 		return
 
 	_is_dragging = true
+	_drag_was_networked = _is_networked()
 	_hover_glow.set_target(null)
 	if _hover_hint_obj != null:
 		_hover_hint_obj = null
@@ -1825,7 +1876,7 @@ func _drag_gate(objs: Array[Node3D], from_click := false) -> Array[Node3D]:
 	var main := get_node_or_null("/root/Main")
 	if main == null or not main.has_method("core_drag_blocked"):
 		return objs
-	if main.get("_copy_only") == true:   # terrain and markers too; no word, for every plain click comes here
+	if main.has_method("only_to_look_at") and not main.only_to_look_at().is_empty():   # terrain and markers too; no word, for every plain click comes here
 		return []
 	var out: Array[Node3D] = []
 	var refused: GameUnit = null
@@ -1887,12 +1938,29 @@ func _drop_models(unit: GameUnit) -> Array:
 func _snapback_off_turn_drag() -> bool:
 	if not _selection_refused(_drag_start_positions.keys(), _drag_moved_at_all()):
 		return false
-	_is_rotating = false   # the turn still held with R ends with the drag, and is not told again when the key comes up
+	_forget_held_turn()   # the turn still held with R ends with the drag, and is not told again when the key comes up
+	_restore_drag_start(true)
+	return true
+
+
+func _forget_held_turn() -> void:
+	_is_rotating = false
 	for held in [_rotation_capture, _rotation_capture_pos, _turned_around]:
 		held.clear()
 	commit_rotation_capture()   # nothing of it is left to tell or to undo
-	_restore_drag_start(true)
-	return true
+
+
+## What the player drags or turns stands where they took it up again, and the gesture leaves nothing to tell or to undo.
+func put_back_what_is_held() -> void:
+	for obj in _rotation_capture:
+		if is_instance_valid(obj):
+			obj.rotation.y = _rotation_capture[obj]
+			obj.global_position = _rotation_capture_pos.get(obj, obj.global_position)
+			if obj is RegimentTray and not obj.path_preview.is_empty():
+				CoreActivation.preview_block(get_parent(), obj)
+	_forget_held_turn()
+	_cancel_drag(false)
+	end_held_input()
 
 
 ## A turn is held, and no refused drop has ended it.
@@ -1961,7 +2029,25 @@ func _send_held(delta: float) -> void:
 		_network_manager.broadcast_move_batch(batch)
 
 
-func _restore_drag_start(restore_facing: bool) -> void:
+## A figure this table holds gets an incoming authoritative move as its rollback pose, even off turn, so
+## release or Escape leaves it on the moved place instead of bringing it back to the drag's start.
+func on_authoritative_move_networked(node: Node3D, at: Vector3) -> void:
+	if _is_dragging and node != null and _drag_start_positions.has(node):
+		_drag_start_positions[node] = at
+		if node == _drag_anchor_object:
+			_drag_anchor_position = at
+			_drag_path_points = PackedVector2Array([Vector2(at.x, at.z)])
+
+
+## The link is gone (server lost, host paused, session closed): put back what the hand holds without
+## announcing into the dead link. Idempotent with the guest's close (`_let_go`): whichever runs first
+## restores, the second finds nothing held.
+func on_link_lost() -> void:
+	if _is_dragging or not _rotation_capture.is_empty():
+		put_back_what_is_held()
+
+
+func _restore_drag_start(restore_facing: bool, told := true) -> void:
 	var restore_batch: Array = []
 	var turned_back: Array = []
 	for obj in _drag_start_positions:
@@ -1983,7 +2069,7 @@ func _restore_drag_start(restore_facing: bool) -> void:
 			obj.remove_meta("drag_lift")
 		if obj is RigidBody3D:
 			obj.freeze = false
-	if not restore_batch.is_empty() and _network_manager and _network_manager.is_multiplayer_active():
+	if told and not restore_batch.is_empty() and _network_manager and _network_manager.is_multiplayer_active():
 		_network_manager.broadcast_move_batch(restore_batch)
 		if not turned_back.is_empty():
 			_network_manager.broadcast_rotation_batch(turned_back)
@@ -2049,6 +2135,7 @@ func _drag_moved_at_all() -> bool:
 func _reset_drag_state() -> void:
 	_release_positions.clear()
 	_is_dragging = false
+	_drag_was_networked = false
 	_held_unsent = false
 	_move_broadcast_timer = 0.0
 	_coherency_update_timer = 0.0
@@ -2461,12 +2548,12 @@ func end_held_input() -> void:
 
 
 ## Cancel drag and restore all objects to their original positions
-func _cancel_drag() -> void:
+func _cancel_drag(told := true) -> void:
 	if not _is_dragging:
 		return
 
 	_end_grab_turn()
-	_restore_drag_start(_drag_start_positions.keys().any(func(obj): return is_instance_valid(obj) and obj is RegimentTray))
+	_restore_drag_start(not told or _drag_start_positions.keys().any(func(obj): return is_instance_valid(obj) and obj is RegimentTray), told)
 
 	# Cancelled = no move executed: the live ribbons vanish, nothing is committed.
 	if move_trails != null:
@@ -4153,6 +4240,9 @@ func spawn_sandbox_terrain(prop_id: String, kind: int, pos: Vector3, broadcast: 
 			and kind != SandboxPropKind.BLOCKER:
 		print("[Terrain] unknown sandbox kind %d (prop '%s') skipped" % [kind, prop_id])
 		return null
+	# What a load or another player's table brings here is not told on, and passes.
+	if broadcast and get_parent() != null and get_parent().has_method("copy_refuses") and get_parent().copy_refuses():
+		return null
 	_object_counter += 1
 	var obj_network_id: int = network_id if network_id >= 0 else _object_counter + SANDBOX_TERRAIN_NETWORK_OFFSET
 
@@ -5721,6 +5811,9 @@ func paste_from_clipboard(cursor_pos: Vector3) -> void:
 	if _clipboard.is_empty():
 		push_warning("Clipboard is empty")
 		return
+	# Finish the original gesture while undo still sees the pickup selection.
+	if _is_dragging:
+		_stop_dragging()
 	_pasted_nodes_scratch = []
 
 	# Calculate center of clipboard objects
@@ -5728,6 +5821,12 @@ func paste_from_clipboard(cursor_pos: Vector3) -> void:
 	var valid_count = 0
 	for obj in _clipboard:
 		if is_instance_valid(obj):
+			# A copy must start at the resting height even during the short drop animation.
+			if obj.has_meta("drop_tween"):
+				var drop: Tween = obj.get_meta("drop_tween")
+				if drop.is_valid():
+					drop.custom_step(1.0)
+				obj.remove_meta("drop_tween")
 			clipboard_center += obj.global_position
 			valid_count += 1
 
