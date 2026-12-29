@@ -719,13 +719,9 @@ func activate_next_ai_unit() -> GameUnit:
 				if bool(start.get("idle_shaken", false)):
 					# The mandatory flight happened; the core's gate kept a Shaken aircraft's shot.
 					last_report["idle_shaken"] = true
-	if bool(last_report.get("moved", false)):
-		# Whoever attacks it later this round asks whether it moved in its own activation (GF / AoF army books v3.6.1: Guarded,
-		# Screened, Ranged Shrouding). The core's call does not say so for a move without a shot, nor for a unit that has just got out.
-		# The glide of a walk writes and sends `moved_round` itself; a unit that gets out does not glide.
-		var marks := ["act_moved_round"] if not last_move_paths.is_empty() else ["moved_round", "act_moved_round"]
+	if bool(last_report.get("disembarked", false)):   # an exit is a move (GF / AoF Core Rules v3.6.1, Transport) and does not glide: a walk is marked there
 		for member: GameUnit in [unit] + unit.get_attached_heroes().filter(func(h: GameUnit) -> bool: return h.get_alive_count() > 0):
-			for key in marks:
+			for key: String in ["moved_round", "act_moved_round"]:
 				_sync_unit_latch(member, key, _current_round())
 	if not last_move_paths.is_empty():   # it moved: face the enemy (a reached charge: the charged unit)
 		var foe := last_report.get("target") as GameUnit
@@ -819,7 +815,7 @@ func _act_disembark(unit: GameUnit) -> Dictionary:
 	var action := int(answer.get("action", AiDecision.Action.HOLD))
 	var moved := action != AiDecision.Action.HOLD and foe != null
 	return {"unit": unit, "target": foe if moved else null, "action": action, "disembarked": ok,
-		"moved": ok, "toward": AiDecision.Toward.ENEMY, "shoot": bool(answer.get("shoot", false)),
+		"toward": AiDecision.Toward.ENEMY, "shoot": bool(answer.get("shoot", false)),
 		"can_shoot": bool(answer.get("can_shoot", false)),
 		"dist_in": CoreActivation.melee_gap_in(unit, foe) if moved else INF, "dangerous_models": 0}
 

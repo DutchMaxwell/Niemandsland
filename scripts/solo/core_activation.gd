@@ -6687,7 +6687,7 @@ static func hit_and_run(sc: SoloController, gu: GameUnit, after_shoot: bool, att
 			sc._apply_model_positions(models, to, [], r.get("pose", {}) if mover == gu else {})
 	var round_no := int(sc._current_round())
 	sc._sync_unit_latch(gu, "hit_and_run_round", round_no)
-	sc._sync_unit_latch(gu, "moved_round", round_no)
+	if int(gu.unit_properties.get("moved_round", -1)) != round_no: sc._sync_unit_latch(gu, "moved_round", round_no)
 	step_dice = int(r.get("dice", 0))
 	return true
 
@@ -6717,7 +6717,7 @@ static func dash_step(sc: SoloController, gu: GameUnit) -> Dictionary:
 			if not ps.is_empty():
 				sc._apply_model_positions(alive.slice(0, ps.size()), ps)
 	sc._sync_unit_latch(gu, "dash_round", round_no)
-	sc._sync_unit_latch(gu, "moved_round", round_no)
+	if int(gu.unit_properties.get("moved_round", -1)) != round_no: sc._sync_unit_latch(gu, "moved_round", round_no)
 	return r
 
 

@@ -15,7 +15,7 @@ func after_test() -> void:
 
 ## The computer's squad (with a Hero when `joined`), alone or aboard a truck, and the player's unit `gap` inches away. `does`: it
 ## shoots after its move, has swords only and "walks", "holds" as the lesson makes it, or has not acted yet ("waits").
-func _table(sys: String, joined: bool, aboard: bool, gap: float, does: String, online := false) -> GameUnit:
+func _table(sys: String, joined: bool, aboard: bool, gap: float, does: String, online := false, dash := false) -> GameUnit:
 	_t = await SkirmishTable.boot(self, "S")
 	var main = _t.main
 	if online:   # a room with this computer seat: the table and the controller share one net, as in a game
@@ -32,6 +32,8 @@ func _table(sys: String, joined: bool, aboard: bool, gap: float, does: String, o
 	var gun := {"name": "Sword" if does == "walks" else "Rifle", "range_in": 0 if does == "walks" else 12, "attacks": 2, "count": 3, "rules": []}
 	var squad := _t.unit(sys, 2, "Squad", 3, 1, -20.0, 0.0, gun, ["Screened"])
 	squad.unit_properties["faction_folder"] = "change_disciples"
+	if dash:
+		squad.unit_properties.merge({"special_rules": ["Dash"], "faction_folder": "custodian_brothers"}, true)
 	if joined:
 		var hero := _t.unit(sys, 2, "Hero", 1, 3, -20.0, 1.5, gun, ["Screened"])
 		hero.unit_properties["faction_folder"] = "change_disciples"
@@ -81,10 +83,12 @@ func test_the_players_shot_at_it(does: String, aboard: bool, gap: float, test_pa
 	assert_bool(said.contains("Screened")).override_failure_message(said).is_equal(does in ["waits", "holds"])
 
 
-## The other tables hear each mark of each member, and once.
-func test_the_marks_go_over_the_wire_once(aboard: bool, gap: float, does: String, test_parameters := [
-		[false, 38.0, "walks"], [true, 38.0, "walks"], [true, 9.0, "shoots"], [false, 7.0, "walks"]]) -> void:
-	var squad := await _table("gf", true, aboard, gap, does, true)
+## The other tables hear each mark of each member, and once, also when a Dash follows at the End.
+func test_the_marks_go_over_the_wire_once(aboard: bool, gap: float, does: String, dash: bool, test_parameters := [
+		[false, 38.0, "walks", false], [true, 38.0, "walks", false], [true, 9.0, "shoots", false], [false, 7.0, "walks", false],
+		[true, 38.0, "walks", true], [false, 38.0, "walks", true]]) -> void:
+	var squad := await _table("gf", true, aboard, gap, does, true, dash)
+	assert_bool(_t.lines.any(func(line: String) -> bool: return line.begins_with("Dash: Squad rolled"))).override_failure_message("\n".join(_t.lines)).is_equal(dash)
 	var sent := []
 	for frame: Dictionary in _t.net.wire:
 		if frame["p"] is Dictionary and str(frame["p"].get("m", "")) == "sync_unit_property" and str(frame["p"]["a"][1]) in ["moved_round", "act_moved_round"]:
@@ -95,3 +99,73 @@ func test_the_marks_go_over_the_wire_once(aboard: bool, gap: float, does: String
 	sent.sort()
 	wanted.sort()
 	assert_array(sent).override_failure_message("%s\n%s" % [sent, "\n".join(_t.lines)]).is_equal(wanted)
+
+
+## The move is chosen here; the planner, the landing, the glide and the marks run as in play.
+class Chooser extends SoloController:
+	var step := Vector3.ZERO
+	var band_in := 6.0
+	var gathers := false
+
+	func _act(unit: GameUnit, _start: Dictionary = {}) -> Dictionary:
+		var report := {"unit": unit, "target": null, "action": AiDecision.Action.ADVANCE, "to_objective": true, "shoot": false, "can_shoot": false}
+		if gathers:
+			return _act_regroup(unit, report)
+		execute_intent({"unit": unit, "action": AiDecision.Action.ADVANCE, "target": null, "goal": unit_centre(unit) + step, "band_in": band_in,
+			"to_objective": true, "enemy_dist_in": INF, "source": "ai"}, report)
+		return report
+
+	func _regroup_pick(_unit: GameUnit, _goal: Vector3) -> Dictionary:
+		return {"answer": {"ok": false, "reason": "no room"}, "kind": CoreActivation.CAP_ADVANCE, "band_in": 0.0}
+
+
+func _chooser() -> Chooser:
+	var main = _t.main
+	var sc := Chooser.new()
+	main.add_child(sc)
+	sc.setup(main.opr_army_manager, main.network_manager, main.movement_range_controller)
+	main.solo_controller.queue_free()
+	main.solo_controller = sc
+	SoloHarness.start(main, [2], 1)
+	return sc
+
+
+func _both_marks(squad: GameUnit, moved: bool) -> void:
+	assert_object(await _t.main._solo_activate_one_ai()).is_same(squad)
+	for mark: Array in _marks(squad):
+		assert_array(mark).override_failure_message("%s\n%s" % [_marks(squad), "\n".join(_t.lines)]).is_equal([1, 1] if moved else [-1, -1])
+
+
+## Who stays where he was has moved for neither mark, whatever the plan was called. `inches`: the way to the goal.
+func test_a_plan_without_a_move_marks_nobody(joined: bool, gathers: bool, inches: float, moved: bool, test_parameters := [
+		[true, true, 0.0, false], [false, true, 0.0, false], [true, false, 0.05, false], [false, false, 0.05, false], [true, false, 3.0, true]]) -> void:
+	var squad := await _table("gf", joined, false, 38.0, "waits")
+	var sc := _chooser()
+	sc.gathers = gathers
+	sc.step = Vector3(inches * SkirmishTable.INCH, 0.0, 0.0)
+	await _both_marks(squad, moved)
+	assert_bool(_t.lines.any(func(line: String) -> bool: return line.contains("refused the regroup"))).is_equal(gathers)
+
+
+## A block that only turns on the spot has held, its joined Hero too, although its outer figures stand elsewhere now.
+func test_a_block_that_only_turns_marks_nobody(moved: bool, test_parameters := [[false], [true]]) -> void:
+	_t = await SkirmishTable.boot(self, "S")
+	_t.need_epoch(AiActRecorder.EPOCH_AOFR_BLOCK_MOVE)
+	var am: OPRArmyManager = _t.main.opr_army_manager
+	var army := am.api_client.build_army_offline({"gameSystem": "aofr", "name": "Patrol", "units": [
+		{"id": "guards", "selectionId": "a", "name": "Guards", "size": 10, "bases": {"square": "25"}, "rules": ["Screened"]},
+		{"id": "captain", "selectionId": "b", "joinToUnit": "a", "name": "Captain", "size": 1, "bases": {"square": "25"}, "rules": ["Hero", "Tough(3)", "Screened"]}]})
+	army.player_id = 2
+	am.armies[2] = army
+	await am.spawn_army(army)
+	await get_tree().create_timer(OPRArmyManager.TRAY_DROP_DURATION + 0.3).timeout
+	var squad: GameUnit = am.unit_to_game_unit[army.units[0]]
+	var tray: RegimentTray = am.regiments[squad.unit_id].tray
+	tray.global_position = Vector3(0.0, tray.global_position.y, 0.0)
+	assert_array(squad.get_attached_heroes()).has_size(1)
+	var sc := _chooser()
+	sc.step = tray.facing_dir().rotated(Vector3.UP, deg_to_rad(45.0)) * (5.0 * SkirmishTable.INCH if moved else 0.01)
+	sc.band_in = 6.0 if moved else 0.0
+	var before := tray.rotation.y
+	await _both_marks(squad, moved)
+	assert_float(absf(angle_difference(before, tray.rotation.y))).is_greater(0.1)
