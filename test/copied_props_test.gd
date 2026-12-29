@@ -10,6 +10,9 @@ class Wire extends Node:
 	func is_multiplayer_active() -> bool:
 		return true
 
+	func follows_a_host() -> bool:
+		return false
+
 	func get_my_player_slot() -> int:
 		return 1
 
