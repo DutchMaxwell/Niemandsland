@@ -111,7 +111,7 @@ func choose(new_way: String) -> bool:
 		return true
 	editor._clear_terrain()
 	if way == "board":
-		editor._on_deployment_type_selected(1)   # Front Line: the board's deployment bands face the long edges
+		editor._on_deployment_type_selected(1, false)   # Front Line: the board's deployment bands face the long edges
 	changed.emit()
 	return true
 
@@ -145,7 +145,7 @@ func use_code(text: String) -> String:
 	way = "board"
 	note = ""
 	editor._clear_terrain()
-	editor._on_deployment_type_selected(1)   # Front Line, as choose("board")
+	editor._on_deployment_type_selected(1, false)   # Front Line, as choose("board")
 	changed.emit()
 	return ""
 
@@ -186,7 +186,7 @@ func set_mirror(on: bool) -> void:
 
 ## The editor's deployment type (0 none, 1 front line, 2 custom zones).
 func set_deployment(type: int) -> void:
-	editor._on_deployment_type_selected(type)
+	editor._on_deployment_type_selected(type, false)
 	changed.emit()
 
 
