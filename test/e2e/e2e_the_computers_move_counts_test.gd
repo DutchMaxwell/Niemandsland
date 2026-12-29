@@ -104,14 +104,20 @@ func test_the_marks_go_over_the_wire_once(aboard: bool, gap: float, does: String
 ## The move is chosen here; the planner, the landing, the glide and the marks run as in play.
 class Chooser extends SoloController:
 	var step := Vector3.ZERO
-	var band_in := 6.0
 	var gathers := false
+	var turns := false
 
 	func _act(unit: GameUnit, _start: Dictionary = {}) -> Dictionary:
-		var report := {"unit": unit, "target": null, "action": AiDecision.Action.ADVANCE, "to_objective": true, "shoot": false, "can_shoot": false}
+		var report := ActIntent.blank_report(unit).merged({"action": AiDecision.Action.ADVANCE, "to_objective": true}, true)
 		if gathers:
 			return _act_regroup(unit, report)
-		execute_intent({"unit": unit, "action": AiDecision.Action.ADVANCE, "target": null, "goal": unit_centre(unit) + step, "band_in": band_in,
+		if turns:   # an answer of the core that only turns the block, landed as every other walk
+			var handle := CoreActivation.capture(get_parent(), true)
+			var answer := CoreActivation.ask_move(self, handle, unit, CoreActivation.CAP_ADVANCE, unit_centre(unit) + step, null, 0.0)
+			CoreActivation.land_move(self, unit, answer, 0.0, unit_centre(unit) + step)
+			_core_node_ready().release(handle)
+			return report.merged({"moved": true, "only_turned": answer.get("only_turned", false)}, true)
+		execute_intent({"unit": unit, "action": AiDecision.Action.ADVANCE, "target": null, "goal": unit_centre(unit) + step, "band_in": 6.0,
 			"to_objective": true, "enemy_dist_in": INF, "source": "ai"}, report)
 		return report
 
@@ -127,6 +133,7 @@ func _chooser() -> Chooser:
 	main.solo_controller.queue_free()
 	main.solo_controller = sc
 	SoloHarness.start(main, [2], 1)
+	sc.round_provider = func() -> int: return main.opr_army_manager.current_round
 	return sc
 
 
@@ -164,8 +171,9 @@ func test_a_block_that_only_turns_marks_nobody(moved: bool, test_parameters := [
 	tray.global_position = Vector3(0.0, tray.global_position.y, 0.0)
 	assert_array(squad.get_attached_heroes()).has_size(1)
 	var sc := _chooser()
+	sc.turns = not moved
 	sc.step = tray.facing_dir().rotated(Vector3.UP, deg_to_rad(45.0)) * (5.0 * SkirmishTable.INCH if moved else 0.01)
-	sc.band_in = 6.0 if moved else 0.0
 	var before := tray.rotation.y
 	await _both_marks(squad, moved)
-	assert_float(absf(angle_difference(before, tray.rotation.y))).is_greater(0.1)
+	assert_bool(bool(sc.last_report.get("only_turned", false))).is_equal(not moved)
+	assert_float(absf(angle_difference(before, tray.rotation.y))).override_failure_message("fixture: the block did not turn").is_greater(0.1)
