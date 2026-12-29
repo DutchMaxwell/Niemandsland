@@ -75,7 +75,8 @@ func test_the_table_leaving_while_the_card_is_up_returns_empty_without_an_error(
 			{"sources": ["Axe"], "ap": 0, "deadly": 0, "on6": false, "count": 1}],
 		"blocked": 1, "recommendation": [1, 0], "mark": "mark"}
 	var done := {}
-	(func() -> void: done["r"] = await ParryPickCard.ask(_main, "Striker", parry)).call()
+	var live := {"card": null, "over": false}
+	(func() -> void: done["r"] = await ParryPickCard.ask(_main, "Striker", parry, live)).call()
 	var card := _card()
 	assert_object(card).is_not_null()
 	(card.rows.get_child(0) as Button).pressed.emit()

@@ -32,6 +32,33 @@ func owner_choice(unit: GameUnit, id: String, options: Array, purpose: String) -
 	return await _main._owner_choice(unit, id, options, purpose)
 
 
+## One local Parry card through the production seam (`main._solo_choice_local`), with the core's facts.
+func local_parry_choice(unit: GameUnit, id: String, parry: Dictionary) -> String:
+	return await _main._solo_choice_local(unit, id, [], 0, {"parry": parry})
+
+
+## The open owner-question cancellation keys (`main._solo_owner_cancel`).
+func owner_cancel_keys() -> Array:
+	return _main._solo_owner_cancel.keys()
+
+
+## Runs the cancellation bound to the question at `at` among the open owner questions; true when one was bound.
+func cancel_owner_question(at: int = 0) -> bool:
+	var keys: Array = _main._solo_owner_cancel.keys()
+	if at < 0 or at >= keys.size():
+		return false
+	var fn: Variant = _main._solo_owner_cancel[keys[at]]
+	if fn is Callable and (fn as Callable).is_valid():
+		(fn as Callable).call()
+		return true
+	return false
+
+
+## The guest leaves for good: the final-departure path cancels the open owner question (main._release_host_waits).
+func release_host_waits() -> void:
+	_main._release_host_waits()
+
+
 ## The table is replaced (a load, Clear Table) through the production handler.
 func replace_table() -> void:
 	_main._end_play_on_replaced_table()
