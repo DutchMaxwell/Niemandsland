@@ -422,7 +422,13 @@ pub fn activation_bands_of(statics: &[UnitStatic], state: &State, unit: &str, ta
 fn each_own(d: &mut VarDictionary, state: &State, versus: Option<&nml_core::activation::ChargeVs>) {
     let Some((c, gap)) = versus.and_then(|c| Some((c, c.gap?))) else { return };
     for (k, v) in [("gap_in", gap), ("versatile_in", c.versatile)] { d.set(k, v); }
-    d.set("charge_own", &own_of(state, &c.own));
+    let mut own = own_of(state, &c.own);
+    if !c.models.is_empty() {
+        // Unit keys are strings. The integer key holds final inches in mover order.
+        let limits: PackedFloat64Array = c.models.iter().map(|(_, b)| *b).collect();
+        own.set(-1, &limits);
+    }
+    d.set("charge_own", &own);
     d.set("picked_own", &own_of(state, &c.picked));
 }
 

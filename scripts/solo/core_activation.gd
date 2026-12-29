@@ -6619,12 +6619,18 @@ static func charge_close_in(main, charger: GameUnit, target: GameUnit) -> Array:
 		return []
 	var sc: SoloController = main.solo_controller
 	var start_of := {}
+	var limit_of := {}
 	for mp in sc.last_move_paths:
+		if mp.has("limit"):
+			limit_of[mp["model"]] = mp["limit"]
 		var path: Array = (mp as Dictionary).get("path", [])
 		if not path.is_empty():
 			start_of[(mp as Dictionary).get("model")] = path[0]
 	var origins := PackedVector3Array()
+	var limits := PackedFloat64Array()
 	for m in sc._moving_models(charger):
+		if limit_of.has(m):
+			limits.append(limit_of[m])
 		if not start_of.has(m):
 			return []
 		origins.append(start_of[m])
@@ -6632,9 +6638,13 @@ static func charge_close_in(main, charger: GameUnit, target: GameUnit) -> Array:
 	if h == 0:
 		return []
 	var core: Object = sc._core_node_ready()
+	var budget: Variant = sc.last_move_budget_in
+	if not limits.is_empty():
+		budget = {-1: limits}
+	elif not sc.last_move_budget_own.is_empty():
+		budget = sc.last_move_budget_own
 	var r: Dictionary = core.charge_close_in(h, charger.unit_id, target.unit_id, origins,
-		sc.last_move_budget_in if sc.last_move_budget_own.is_empty() else sc.last_move_budget_own,
-		AiActRecorder.rules_epoch)
+		budget, AiActRecorder.rules_epoch)
 	core.release(h)
 	return _land_core_moves(main, charger, r, "charge close-in")
 
@@ -6778,6 +6788,8 @@ static func land_move(sc: SoloController, unit: GameUnit, r: Dictionary, band_in
 	for i in models.size():
 		sc.last_move_paths.append({"model": models[i], "path": Array(r["trails"][i]), "end": ends[i],
 			"radius_m": SoloController.model_base_radius_m(models[i])})
+		if r.has("model_limits"):
+			sc.last_move_paths[-1]["limit"] = r["model_limits"][i]
 	if bool(r.get("only_turned", false)):
 		for entry in sc.last_move_paths:
 			entry["group_stands"] = true
@@ -7208,6 +7220,8 @@ static func charge_reach(sc: SoloController, unit: GameUnit, target: GameUnit, b
 
 ## The furthest any model goes: `band_in` is inches for the whole unit, or {unit key: inches}.
 static func far_in(band_in: Variant) -> float:
+	if band_in is Dictionary and band_in.has(-1):
+		return float(Array(band_in[-1]).max())
 	return float((band_in as Dictionary).values().max()) if band_in is Dictionary else float(band_in)
 
 
