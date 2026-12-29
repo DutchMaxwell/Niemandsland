@@ -34,6 +34,7 @@ static func offer(main, unit: GameUnit, tape: Array = [], session: Dictionary = 
 	var ghost := TeleportLanding.new()
 	ghost.name = "TeleportLanding"
 	main.add_child(ghost)
+	if early: ghost.add_to_group(&"start_landing")
 	var sc: SoloController = main.solo_controller
 	var centre := sc.unit_centre(unit)
 	var origin := Vector2(centre.x, centre.z)

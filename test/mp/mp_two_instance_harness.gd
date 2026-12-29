@@ -542,6 +542,12 @@ func _run_command(seq: int, action: String, payload: Dictionary) -> void:
 			CoreActivation.announce(_main, _unit("mp2_oc_g1"))
 	elif action == "move_untold":   # on this table alone, nothing goes out
 		(_unit(str(payload["unit"])).models[0] as ModelInstance).node.global_position.z += float(payload["dz_in"]) * IN2M
+	elif action == "computer_seat":   # with one, everybody is on the side against it and may act at any time
+		_main.solo_ai_slots = {int(payload["slot"]): true} if int(payload["slot"]) > 0 else {}
+	elif action == "press_activate":   # not waited for: the state shows what became of it
+		_main.radial_menu_controller.card_start_activation(_unit(str(payload["unit"])))
+	elif action == "press_end":
+		_main.radial_menu_controller.card_end_activation(_unit(str(payload["unit"])))
 	elif action == "end_again":   # the check that follows the End of an activation this table ran
 		CoreActivation._note_resolved(_main, _unit(str(payload["unit"])))
 		CoreActivation.announce(_main, _unit(str(payload["unit"])))
@@ -1533,6 +1539,8 @@ func _snapshot() -> Dictionary:
 	}
 	if _args.has("three-tables") and _main != null:
 		state["table_number"] = nm.table_number.wire() if nm != null and nm.get("table_number") != null else []
+		var notice := SoloHarness.notice_label(_main)
+		state["notice"] = notice.text if notice != null else ""
 		state["marks"] = _main.pinned_rulers.ruler_count() + _main.battlefield_stains.get_children().filter(
 			func(c: Node) -> bool: return not c is HazardsLibrary and not c.is_queued_for_deletion()).size()
 	if _main != null and _main.get("object_manager") != null:
@@ -1588,6 +1596,8 @@ func _snapshot() -> Dictionary:
 				"player_id": int(unit.unit_properties.get("player_id", 0)),
 				"activated": unit.is_activated,
 				"activation_round": unit.activation_round,
+				"open": CoreActivation.session_open(unit.unit_id),
+				"started": unit.unit_properties.get("activation_started_round", 0),
 				"bounding_roll": unit.unit_properties.get("bounding_roll", null),
 				"fatigued": unit.is_fatigued,
 				"status_markers": {
