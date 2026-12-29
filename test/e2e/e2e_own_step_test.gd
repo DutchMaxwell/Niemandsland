@@ -192,17 +192,37 @@ func test_a_shot_that_was_cut_off_is_counted_like_a_hand_roll() -> void:
 	assert_int(_t.count("Harassing: Captain stays put - it did not fire")).override_failure_message(_said()).is_equal(1)
 
 
-## The link of a joined player broke after one of the two had gone: the host still has the marks, the open step is lost. End offers only what is left.
-func test_a_broken_link_gives_back_only_the_step_that_is_left() -> void:
-	await _table("H", "aof", [true, true], [["Harassing"], ["Harassing"]])
-	for mark: Array in [[_squad, "shot_round"], [_squad, "fired_round"], [_hero, "fired_round"], [_hero, "hit_and_run_round"]]:
-		_t.main._sync_unit_property(mark[0], mark[1], 1)
+## The link of a joined player breaks between the shot and the End. The host's table has the shot and who fired it, not the open step: the player
+## comes back to that, and End offers only the step that is left, to nobody who did not fire.
+func test_a_broken_link_gives_back_only_the_step_that_is_left(hero_fires: bool, hero_went: bool, test_parameters := [[false, false], [true, false], [true, true]]) -> void:
+	await _table("G", "aof", [true, hero_fires], [["Harassing"], ["Harassing"]])
+	await _shoot()
+	if hero_went:
+		assert_float(await _drag(_hero, 2.0)).override_failure_message(_said()).is_equal_approx(2.0, 0.2)
+	CoreActivation.reset_all(_t.main)
+	assert_bool(await _t.start(_squad)).override_failure_message(_said()).is_true()
 	await _end()
-	assert_int(_t.count("Harassing: Squad may step up to 3\" after its shot — drag, then press End")).override_failure_message(_said()).is_equal(1)
-	assert_float(await _drag(_hero, 1.0)).override_failure_message("a second step:\n" + _said()).is_equal_approx(0.0, 0.05)
+	var offers := ["Harassing: Squad may step up to 3\"", "Harassing: Squad may step up to 3\"; Harassing: Captain may step up to 3\""].map(
+		func(who: String) -> int: return _t.count(who + " after its shot — drag, then press End"))
+	assert_array(offers).override_failure_message(_said()).is_equal([1, 1] if hero_went else [0, 2] if hero_fires else [2, 0])
+	assert_bool(_said().contains("The shot was cut off")).override_failure_message(_said()).is_false()
+	var goes := 2.0 if hero_fires and not hero_went else 0.0
+	assert_float(await _drag(_hero, 2.0)).override_failure_message(_said()).is_equal_approx(goes, 0.2)
 	assert_float(await _drag(_squad, 2.0)).override_failure_message(_said()).is_equal_approx(2.0, 0.2)
 	await _end()
-	assert_array(_used()).override_failure_message(_said()).is_equal([1, 1])
+	assert_array(_used()).override_failure_message(_said()).is_equal([1, 1 if hero_fires else -1])
+
+
+## With the movement limit off a drop of somebody who has no step stands. The log names it, and no use is booked for him.
+func test_without_the_limit_a_drop_of_who_has_no_step_books_no_use() -> void:
+	await _table("H", "aof", [true, false], [["Harassing"], ["Harassing"]])
+	GraphicsSettings.enforce_movement_limit = false
+	await _shoot()
+	assert_float(await _drag(_hero, 2.0)).override_failure_message(_said()).is_equal_approx(2.0, 0.2)
+	assert_int(_t.count("Captain did not fire - it has no step after the volley")).override_failure_message(_said()).is_equal(1)
+	assert_array(_used()).override_failure_message(_said()).is_equal([-1, -1])
+	await _end()
+	assert_array(_used()).override_failure_message(_said()).is_equal([-1, -1])
 
 
 ## A file of the open step holds the start of the activation: after the load nobody has fired and nobody has gone.

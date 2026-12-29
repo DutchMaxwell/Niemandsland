@@ -85,6 +85,18 @@ fn a_new_volley_begins_with_an_empty_record() {
     assert!(row.stamps.contains(&("fired_round", -1)), "the table hears that the Hero's shot is over: {:?}", row.stamps);
 }
 
+/// An activation in which nobody fires is no new volley: after a lost connection the End of a unit that has shot is run like that.
+#[test]
+fn an_end_without_an_attack_keeps_who_fired() {
+    for guns in [[true, false], [false, true]] {
+        let game = unit([&[], &[]], guns, NEW);
+        let after = (volley(&game, NEW).0, game.1);
+        let ended = volley_of(&after, &buff_action(None), NEW).0;
+        assert_eq!(marks(&ended), guns);
+        assert!(crate::activation::delta_of(&after.0, &ended).iter().all(|row| row.stamps.iter().all(|(k, v)| *k != "fired_round" || *v != -1)));
+    }
+}
+
 /// Who fired is settled by the volley, whoever falls to his own weapon in it or has fallen before.
 #[test]
 fn a_shot_stays_with_him_who_fired() {

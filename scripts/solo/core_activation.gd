@@ -5029,7 +5029,7 @@ static func _last_move_refused(main, gu: GameUnit) -> bool:
 			over.append("%s: a model moved %.1f\" - the %s allowance is %.1f\"." % [unit.get_name(), x, movers[unit]["rule"], y])
 	var held: bool = not over.is_empty() and main.object_manager._strict_movement_enforced()
 	for unit: GameUnit in movers:
-		if _last_move(gu)["step"] and not held and float(movers[unit]["walked"]) > STOOD_IN:
+		if _last_move(gu)["step"] and not held and float(movers[unit]["walked"]) > STOOD_IN and float(movers[unit].get("move_in", 0.0)) > 0.0:
 			main._sync_unit_property(unit, "hit_and_run_round", main.opr_army_manager.current_round)
 	for text: String in over:
 		main._log_rule_event(BattleLog.Category.MOVEMENT, text)

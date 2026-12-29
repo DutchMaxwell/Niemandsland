@@ -3237,8 +3237,8 @@ pub(crate) fn tray_strafing(
         mods::spend_mark_vs(next, target, "Bane Mark");
     }
     // Crossing Strike (army books v3.6.1) is a shot: whoever used the weapon may take the step after shooting.
-    shot.struck = r.volley_fired && rule_on(seams.rules_epoch, crate::acts::PENDING_EPOCH_JOINED_EXTRA_MOVES);
-    step_after::note_shots(next, &r.fired, seams.rules_epoch);
+    step_after::note_shots(next, &r.fired, !shot.struck, seams.rules_epoch);
+    shot.struck |= r.volley_fired && rule_on(seams.rules_epoch, crate::acts::PENDING_EPOCH_JOINED_EXTRA_MOVES);
     let spill = std::mem::take(&mut r.blast_spill);
     let phantom = r.scourge_wounds;
     let def_incoming = r.caused > 0;
@@ -18278,7 +18278,6 @@ fn resolve_with(
     // Attack in the table's own pre-attack slot order), every action kind with
     // a tray — see `tray_strafing`; no move trail, no carrier, no crossed
     // enemy rolls nothing.
-    if dice.is_some() { step_after::forget_shots(&mut next, si, seams.rules_epoch); }
     if let (true, Some((tray, shot))) = (beats, dice.as_mut()) {
         tray_strafing(statics, state, &mut next, si, seams, tray, shot, cover);
     }
@@ -19018,8 +19017,8 @@ fn resolve_with(
                                 tray,
                             );
                             // Only the ordinary volley (including split groups), never a cast or a move-through attack.
+                            step_after::note_shots(&mut next, &r.fired, !shot.struck && !shot.volley_fired, seams.rules_epoch);
                             shot.volley_fired |= r.volley_fired;
-                            step_after::note_shots(&mut next, &r.fired, seams.rules_epoch);
                             // WAVE 3, rules-must-log — the arm lowered a
                             // save target; the volley is the one leg whose
                             // over-9" gate can fire the gated aliases.
