@@ -3236,7 +3236,7 @@ pub(crate) fn tray_strafing(
     if parts.iter().any(|(_, _, att)| att.bane_mark_grant) {
         mods::spend_mark_vs(next, target, "Bane Mark");
     }
-    // "As if it was shooting" (Crossing Strike, army books v3.6.1): whoever used the weapon has shot, for the step after it as well.
+    // Crossing Strike (army books v3.6.1) is a shot: whoever used the weapon may take the step after shooting.
     shot.struck = r.volley_fired && rule_on(seams.rules_epoch, crate::acts::PENDING_EPOCH_JOINED_EXTRA_MOVES);
     step_after::note_shots(next, &r.fired, seams.rules_epoch);
     let spill = std::mem::take(&mut r.blast_spill);

@@ -1,5 +1,5 @@
-//! Crossing Strike attacks "as if it was shooting" (army books v3.6.1): from 249 who used the weapon may take the step after shooting
-//! (Hit & Run, Guerrilla, Harassing, Hit & Run Shooter), once per round, also when the unit fires at nobody.
+//! Crossing Strike (army books v3.6.1) is a shot: from 249 who used the weapon may take the step after shooting (Hit & Run, Guerrilla,
+//! Harassing, Hit & Run Shooter), once per round, also when the unit fires at nobody.
 use super::joined_step_after::{marks, unit};
 use super::*;
 use crate::acts::{EPOCH_199_MARK_GRANTS, PENDING_EPOCH_JOINED_EXTRA_MOVES as NEW};
