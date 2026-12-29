@@ -231,7 +231,9 @@ func test_the_computers_coordinated_unit_acts_again_once(fresh: bool, test_param
 	assert_bool(await _until(func() -> bool: return _foes_done() == 3)).override_failure_message("\n".join(_t.lines.slice(said))).is_true()
 
 
-## Online the host's computer plays what it owes. The guest's table owes nothing: its next activation earns one reply, not two.
+## Online the host's computer plays what it owes. The guest never runs the computer locally (0 replies, 1 End sent to
+## the host); delivering that End to a host table with the same loaded state earns 1 reply and no second one for 2 s.
+## Without host-owned computer replies, half (b) yields 0 host replies because the host ignored a guest's End.
 func test_the_guest_does_not_pay_the_hosts_reply_again() -> void:
 	_t = await SkirmishTable.boot(self, "O")
 	SoloHarness.start(_t.main, [3])
@@ -251,18 +253,40 @@ func test_the_guest_does_not_pay_the_hosts_reply_again() -> void:
 	var sent := _t.net.wire.filter(func(f: Dictionary) -> bool: return f.t == "sync_game_state")
 	assert_int(sent.size()).is_equal(1)
 	var state: Variant = bytes_to_var(var_to_bytes(sent[0].p))   # as the wire carries it
+	# (a) Guest table: receives host's loaded state, ends its own unit -> 0 local replies and 1 End to the host.
 	_t.teardown()
 	_t = await SkirmishTable.boot(self, "O")
 	SoloHarness.start(_t.main, [3])
 	_t.net.is_host = false
+	_t.net.my_slot = 2
+	_t.net.my_peer = 2
 	_t.net.command_received.emit("sync_game_state", state, 1)
 	assert_bool(await _until(func() -> bool: return _t.net.wire.any(func(f: Dictionary) -> bool:
 		return f.t == "rpc" and f.p.m == "sync_peer_busy" and f.p.a == [false]))).is_true()
 	await _t.runner.simulate_frames(6)
 	assert_int(_foes_done()).is_zero()
-	var mine := _unit("Mine0")
-	mine.activate(2)
-	await SoloHarness.human_activation(_t.main, mine)
+	_t.net.wire.clear()
+	var mine := _unit("Mine1")
+	assert_bool(await _t.start(mine)).is_true()
+	await _t.end(mine)
+	await get_tree().create_timer(2.0).timeout
+	assert_int(_foes_done()).override_failure_message("the guest ran the computer locally:\n" + "\n".join(_t.lines)).is_zero()
+	var ends := _t.net.wire.filter(func(f: Dictionary) -> bool:
+		return f.t == "rpc" and f.p.m == "sync_unit_activation" and f.p.a[0] == mine.unit_id and bool(f.p.a[1]))
+	assert_int(ends.size()).override_failure_message("the guest did not send one End to the host").is_equal(1)
+	var end_args: Array = (ends[0].p.a as Array).duplicate(true)
+	# (b) Host table with the same loaded state: plays its owed reply on load (1), then answers the guest's End once (2)
+	# and stays at 2 for 2 s. Without host-owned replies, the host ignores the guest's End and stays at 1.
+	_t.teardown()
+	_t = await SkirmishTable.boot(self, "O")
+	SoloHarness.start(_t.main, [3])
+	_t.seat_guest(20.0)
+	await _load()
 	assert_bool(await _until(func() -> bool: return _foes_done() > 0)).is_true()
 	await get_tree().create_timer(2.0).timeout
-	assert_int(_foes_done()).override_failure_message("two replies to one activation:\n" + "\n".join(_t.lines)).is_equal(1)
+	assert_int(_foes_done()).is_equal(1)
+	_t.net.callv("sync_unit_activation", end_args)
+	assert_bool(await _until(func() -> bool: return _foes_done() >= 2)) \
+		.override_failure_message("the host did not answer the guest's End:\n" + "\n".join(_t.lines)).is_true()
+	await get_tree().create_timer(2.0).timeout
+	assert_int(_foes_done()).override_failure_message("two replies to one activation:\n" + "\n".join(_t.lines)).is_equal(2)
