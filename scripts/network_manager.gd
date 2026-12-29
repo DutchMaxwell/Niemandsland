@@ -2509,7 +2509,7 @@ func _host_record_ready(slot: int, ready: bool) -> void:
 ## Host-only: broadcast the authoritative deployment->playing transition to all peers and apply it
 ## locally (via remote_game_phase_changed). Clears the ready roster so a later re-deploy re-arms it.
 func start_game_networked() -> void:
-	if not is_host or (on_the_way_back.is_valid() and on_the_way_back.call()):   # the votes wait for the link
+	if not is_host or (on_the_way_back.is_valid() and on_the_way_back.call()) or _table_is_rebuilding():   # the votes wait for the link and the build
 		return
 	# Check the host's phase gate before spending any votes or telling the guests to play.
 	if army_manager != null and not army_manager.settle_regiment_drops():
@@ -2547,8 +2547,8 @@ func _rpc_ready_taken_back(vote: int, no_army := false) -> void:
 	ready_taken_back.emit(no_army)
 
 
-## Recheck the current roster after the importer returns. A player may have withdrawn Ready.
-func _retry_ready_start(_army: OPRApiClient.OPRArmy, _models: Array[Node3D]) -> void:
+## Recheck the current roster after the importer returns, or after a table/army build ends. A player may have withdrawn Ready.
+func _retry_ready_start(_army: OPRApiClient.OPRArmy = null, _models: Array[Node3D] = []) -> void:
 	if is_host and all_players_ready():
 		start_game_networked()
 
