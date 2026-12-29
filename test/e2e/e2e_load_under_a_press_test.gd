@@ -107,7 +107,7 @@ func test_a_load_under_activate(seat: String, waits_for: String,
 	await _load_and_look(mine, "Mine")
 
 
-## The move went farther than a Rush (Rapid Charge), so End tests the terrain and the morale beside the core's own End.
+## After Rapid Charge beyond Rush range, End still tests the terrain and morale.
 @warning_ignore("unused_parameter")
 func test_a_load_under_end(seat: String, test_parameters := [["H"], ["O"]]) -> void:
 	GraphicsSettings.enforce_movement_limit = true

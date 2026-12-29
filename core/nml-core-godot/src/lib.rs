@@ -763,6 +763,11 @@ impl NmlCore {
     }
 
     #[func]
+    fn teleport_reach_in(&self, rule: GString, declared: i64, exited: bool, rules_epoch: i64) -> f64 {
+        nml_core::activation::teleport_reach_in(&rule.to_string(), declared, exited, rules_epoch.max(0) as u32)
+    }
+
+    #[func]
     fn teleport_cap_in(&self, rule: GString, rush: bool) -> f64 {
         nml_core::unit::teleport_cap_in(&rule.to_string(), rush)
     }

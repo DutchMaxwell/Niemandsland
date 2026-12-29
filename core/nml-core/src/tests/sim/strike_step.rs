@@ -7,7 +7,15 @@ use crate::acts::{EPOCH_199_MARK_GRANTS, PENDING_EPOCH_JOINED_EXTRA_MOVES as NEW
 /// The unit "a" flies 12" along x, over an enemy 5" ahead or past him (`beside` in inches); every die is a 1.
 /// How far it goes on after the flight, and the lines about that.
 fn flown(rule: fn(&mut UnitStatic), kind: i64, shoot: bool, beside: f64, epoch: u32) -> (f64, Vec<String>) {
+    flown_in("gf", rule, kind, shoot, beside, epoch)
+}
+
+fn flown_in(system: &str, rule: fn(&mut UnitStatic), kind: i64, shoot: bool, beside: f64, epoch: u32) -> (f64, Vec<String>) {
     let (mut st, mut statics) = super::strafing::strafe_line();
+    play(&mut st, system);
+    if system == "aofr" {   // a block that faces the way it goes
+        st.regiment = vec![Some(crate::state::RegimentPose { facing_rad: std::f64::consts::FRAC_PI_2, anchor: [IN2M, 0.0, 0.0], frontage: 1, start_models: 1 }), None];
+    }
     rule(&mut statics[0]);
     (st.round, st.bands[0].rush, st.positions[1][0][2]) = (1, 12.0, beside * IN2M);
     let action = Action { kind, shoot: shoot.then(|| "b".into()), ..advance_to(12.0) };
@@ -17,6 +25,12 @@ fn flown(rule: fn(&mut UnitStatic), kind: i64, shoot: bool, beside: f64, epoch: 
     let at = next.positions[0][0];
     let lines = shot.log.iter().filter(|l| l.contains("steps up to") || l.contains("stays put")).cloned().collect();
     ((at[0] / IN2M - 12.0).hypot(at[2] / IN2M), lines)
+}
+
+fn play(st: &mut State, system: &str) {
+    let mut list = st.profiles.list.clone();
+    list.iter_mut().for_each(|p| p.game_system = system.into());
+    st.profiles = Rc::new(Profiles { list, index: HashMap::new() });
 }
 
 fn both(us: &mut UnitStatic) { us.hit_and_run_active = true; }
@@ -32,6 +46,17 @@ fn a_strike_is_enough_for_the_step_after_shooting() {
         assert_eq!(round(flown(shooter, kind, false, 0.0, NEW)), steps, "{kind}, the half after shooting");
         for (rule, beside, epoch) in [(both as fn(&mut UnitStatic), 0.0, NEW - 1), (both, 0.0, EPOCH_199_MARK_GRANTS), (both, 6.0, NEW), (fighter, 0.0, NEW)] {
             assert_eq!(round(flown(rule, kind, false, beside, epoch)), (0.0, vec![]), "{kind}, {beside}\" beside, {epoch}");
+        }
+    }
+}
+
+/// The army books v3.6.1 of all five games give Crossing Strike and Hit & Run the same words.
+#[test]
+fn a_strike_is_a_shot_in_every_game() {
+    for system in ["gf", "gff", "aof", "aofs", "aofr"] {
+        for (epoch, wanted) in [(NEW - 1, 0.0), (NEW, 3.0)] {
+            let (far, lines) = flown_in(system, both, RUSH, false, 0.0, epoch);
+            assert!((far - wanted).abs() < 0.05, "{system} at {epoch}: {far}, {lines:?}");
         }
     }
 }
@@ -52,7 +77,12 @@ fn bombs() -> Vec<crate::unit::ShootProfile> {
 /// Squad "a" and Hero "ah" with rifles as in `guns`; who of them strikes on the way over the enemy; the marks of that activation, whose
 /// step is spent, and the log.
 fn struck(strikes: [bool; 2], guns: [bool; 2], epoch: u32) -> ([bool; 2], [bool; 2], Vec<String>) {
-    let (mut st, mut statics) = unit([&["Harassing"], &["Harassing"]], guns, epoch);
+    struck_in("aof", [&["Harassing"], &["Harassing"]], strikes, guns, epoch)
+}
+
+fn struck_in(system: &str, rules: [&[&str]; 2], strikes: [bool; 2], guns: [bool; 2], epoch: u32) -> ([bool; 2], [bool; 2], Vec<String>) {
+    let (mut st, mut statics) = unit(rules, guns, epoch);
+    play(&mut st, system);
     for u in [0, 1] {
         st.bands[u].advance = 12.0;
         statics[u].strafe_shoot = if strikes[u] { bombs() } else { vec![] };
@@ -94,6 +124,17 @@ fn a_strike_on_the_way_into_a_melee_leaves_the_step_to_the_melee() {
             let said = |what: &str| shot.log.iter().filter(|l| l.contains(what)).count();
             assert_eq!((said("passes over"), said("steps up to")), (usize::from(strikes), steps), "{rule} at {epoch}, strikes {strikes}: {:?}", shot.log);
         }
+    }
+}
+
+/// In the other games a joined unit still steps as one: no member has a mark of his own, and nobody goes when one of them may not.
+#[test]
+fn a_joined_hero_of_the_other_games_steps_with_his_unit() {
+    for system in ["gff", "aofs", "aofr"] {
+        let (marks, stepped, log) = struck_in(system, [&["Harassing"], &["Harassing"]], [false, true], [false, false], NEW);
+        assert_eq!((marks, stepped[0]), ([false, false], true), "{system}: {log:?}");
+        let (marks, stepped, log) = struck_in(system, [&[], &["Harassing"]], [false, true], [false, false], NEW);
+        assert_eq!((marks, stepped), ([false, false], [false, false]), "{system}, the squad has no such rule: {log:?}");
     }
 }
 

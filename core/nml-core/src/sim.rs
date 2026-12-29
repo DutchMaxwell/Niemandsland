@@ -17891,6 +17891,8 @@ fn resolve_with(
         let stamps: Vec<(usize, i64, i64)> = chain.iter().map(|&u| (u, next.moved_round[u], next.act_moved_round[u])).collect();
         let left_place = chain.iter().flat_map(|&u| next.positions[u].iter()).zip(p.iter())
             .any(|(a, b)| geom::length(geom::sub(geom::to_f32(*a), geom::to_f32(*b))) > 0.0005);
+        // the walk and the charge that ends it keep the depth they were judged with
+        next.walk_ranks = dice.as_ref().and_then(|d| d.0.placed_pose()).and_then(|p| p.ranks).map(|r| (si, r));
         // From 205 a player's block charge lands as the search lands one (spec RG-16c): the end it was judged as, both
         // legs walked, the side reached and the target's own turn.
         let block_land = match (cover, ci, dice.as_ref().and_then(|d| d.0.placed_pose())) {
@@ -17932,6 +17934,7 @@ fn resolve_with(
         if let Some(land) = block_land.as_ref() {
             land.place(&mut next); // the exact pose of the end, not the drag's
         }
+        next.walk_ranks = None;
         // A block moves on a Hold only by a rolled step: its centre left the start's.
         moved = pose.is_none() || action.kind != HOLD || dice.as_ref().is_some_and(|d| d.0.keeps_way());
         if moved {
