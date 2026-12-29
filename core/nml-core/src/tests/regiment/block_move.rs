@@ -120,6 +120,34 @@ fn hold_dice(t: &Terrain) -> i64 {
     resolve_walk(&turn_start(), t, NEW, [0.0; 2], crate::sim::HOLD).1.rolls.first().map_or(0, |r| r.count)
 }
 
+#[test]
+fn a_hold_after_a_hop_keeps_both_dangerous_endpoints() {
+    let (st, mut statics, seams) = walk_fixture(&turn_start(), NEW);
+    statics[st.roster.profile[0]].teleport = Some(crate::unit::TeleportSpec { name: "Ethereal".into(), standalone_reposition: true });
+    let mut act = crate::sim::tests::buff_action(None);
+    act.unit = st.key(0).to_string();
+    let hop = 4.0 * IN2M;
+    let patch = |z| dangerous_board([0.0, z], [0.01; 2]);
+    let dice = hold_dice(&patch(0.0));
+    assert!(dice > 0);
+    for (z, expected) in [(0.0, dice), (hop / 2.0, 0), (hop, dice)] {
+        let (t, mut landed) = (patch(z), st.clone());
+        act.teleport = Some([0.0, hop]);
+        assert!(crate::sim::teleport_beat(&statics, &mut landed, 0, &act, seams, None, crate::sim::Cover::Board(&t)));
+        // Replay the completed hop as a placement with no walked path. The Hold must see both ends.
+        act.teleport = None;
+        let pose = landed.regiment[0].unwrap();
+        let mut tray = crate::dice::Tray::supplied(vec![vec![6; dice as usize]]);
+        tray.place(landed.positions[0].clone(), vec![]);
+        tray.place_pose(crate::activation::BlockPose { anchor: pose.anchor, facing_rad: pose.facing_rad, ranks: None });
+        let (end, shot) = crate::sim::resolve_stochastic_tray_on_board(&statics, &st, &act, &t, seams,
+            &mut crate::rng::GodotRng::new(0), &mut tray).unwrap();
+        assert_eq!(end.moved_round[0], st.moved_round[0]);
+        assert!((block(&end, 0).unwrap().centre[2] - hop).abs() < SAME_M);
+        assert_eq!(shot.rolls.first().map_or(0, |r| r.count), expected, "Dangerous at z={z}");
+    }
+}
+
 fn turn_dice(inches: f64, t: &Terrain) -> i64 {
     computer_turn(inches, t).1.rolls.first().map_or(0, |r| r.count)
 }

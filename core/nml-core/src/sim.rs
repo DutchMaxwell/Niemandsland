@@ -18146,8 +18146,11 @@ fn resolve_with(
         && !next.dormant[si];
     if ((moved && !flew) || activated_in_it) && !seams.no_dangerous {
         if let Some((tray, shot)) = dice.as_mut() {
-            // A pivot is a Hold. Test the starting bases, then take losses on the turned block.
-            let (at, way) = if moved { (&next, landing.as_ref()) } else { (state, None) };
+            // Only a pivot ignores the end bases. A regular Hold can follow a placement.
+            let pivot = !moved && (turned || tray.placed().is_some_and(|p| {
+                crate::activation::block_only_turned(state, si, kind, p, tray.placed_pose(), seams.rules_epoch)
+            }));
+            let (at, way) = if pivot { (state, None) } else { (&next, landing.as_ref()) };
             let n = dangerous_dice(statics, state, at, si, seams, way, cover, shot, false);
             if n > 0 {
                 let (ignored, hurt) = crate::dangerous::take_toll(statics, &mut next, si, n, cover, seams, tray, shot);
