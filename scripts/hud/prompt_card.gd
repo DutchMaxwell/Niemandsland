@@ -216,6 +216,7 @@ func answer(unanswered: Variant = false, cut := Callable()) -> Signal:
 static func _watch_answer(card: PromptCard, wait: AnswerWait, unanswered: Variant,
 		cut := Callable()) -> void:
 	var tree := Engine.get_main_loop() as SceneTree
+	await tree.process_frame
 	while is_instance_valid(card) and card._outcome.is_empty() and card.is_inside_tree() \
 			and not (cut.is_valid() and cut.call()):
 		await tree.process_frame
