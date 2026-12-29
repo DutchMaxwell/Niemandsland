@@ -2921,6 +2921,7 @@ func _solo_sync_relic_map() -> void:
 		positions.append(Vector2((pos as Vector3).x, (pos as Vector3).z) / 0.0254)
 	map_layout_editor.set_objectives_from_table_inches(positions)
 	map_layout_editor.grid_container.queue_redraw()
+	_broadcast_coop_room_state()
 
 
 func _solo_log_relic_drop(entry: Dictionary) -> void:
@@ -3141,6 +3142,7 @@ func _solo_core_round_end() -> int:
 			battle_log.log_event(int(line["category"]), str(line["text"]), true)
 	for victim in trap_victims:
 		_solo_secret_trap_hits(victim)
+	_broadcast_coop_room_state()
 	if solo_controller == null:
 		core.release(int(r["handle"]))
 		return -1
@@ -3379,6 +3381,7 @@ func _solo_secret_apply(kinds: Array, relic := -1, trap := -1) -> void:
 		(markers[i] as Dictionary).merge(changes[i], true)
 	_log_rule_event(BattleLog.Category.GENERAL, "Defender (%s) hides the trap and the relic among %d markers" % [
 		_solo_player_label(int(SoloController.mission_roles.get("defender", 0))), markers.size()], true)
+	_broadcast_coop_room_state()
 
 
 ## Smash & Grab defender confirmed exact D3+2 hand layout or requested the seeded core layout.
@@ -3768,6 +3771,89 @@ func _online_turn_room() -> bool:
 ## Online co-op (#673): a live room with an AI seat. The host owns the round advance and turn debt.
 func _online_ai_room() -> bool:
 	return network_manager != null and network_manager.is_multiplayer_active() and not solo_ai_slots.is_empty()
+
+
+## One state of an online co-op room: host builds it whole, partner applies it whole (live, join, rejoin, load).
+func _build_coop_room_state() -> Dictionary:
+	var objs: Array = []
+	if terrain_overlay != null:
+		var pts: Array = terrain_overlay.get_objectives()
+		var owners: Array = terrain_overlay.get_objective_owners()
+		for i in range(pts.size()):
+			var p: Vector3 = pts[i]
+			objs.append([p.x, p.y, p.z, int(owners[i]) if i < owners.size() else 0])
+	var fsm := {}
+	for k: String in ["phase", "human_turn", "winner_is_ai", "phase_i", "phase_left", "human_out", "ai_edge"]:
+		if _solo_deploy_fsm.has(k): fsm[k] = _solo_deploy_fsm[k]
+	var m_res: Array = []
+	var a_res: Array = []
+	if opr_army_manager != null:
+		for u in opr_army_manager.get_all_game_units():
+			var gu := u as GameUnit
+			if gu != null and bool(gu.unit_properties.get("mission_reserve", false)): m_res.append(gu.unit_id)
+			if gu != null and bool(gu.unit_properties.get("ambush_reserve", false)): a_res.append(gu.unit_id)
+	return {
+		"mission": SoloController.mission_state_to_dict(_solo_mission_id),
+		"game_rounds": solo_controller.game_rounds if solo_controller != null else _solo_mission_rounds(_solo_mission_id),
+		"objectives": objs,
+		"deploy_axis": terrain_overlay.deployment_axis if terrain_overlay != null else "z",
+		"deploy_flipped": terrain_overlay.deployment_colors_flipped if terrain_overlay != null else false,
+		"deploy_fsm": fsm, "mission_reserves": m_res, "ambush_reserves": a_res,
+		"redeploy": _redeploy_setup.snapshot(),
+		"redeploy_done": solo_controller._redeploy_done if solo_controller != null else false,
+		"pending_replies": _solo_pending_replies, "ai_took_last_activation": _solo_ai_took_last_activation,
+	}
+
+
+func _broadcast_coop_room_state(target_peer: int = 0) -> void:
+	if _online_ai_room() and _turn_is_host():
+		network_manager.send_command("coop_room_state", _build_coop_room_state(), target_peer)
+
+
+func _apply_coop_room_state(s: Dictionary) -> void:
+	if not _online_ai_room() or _turn_is_host(): return
+	if s.get("mission") is Dictionary:
+		_solo_mission_id = SoloController.mission_state_from_dict(s["mission"])
+		if solo_controller != null and s.has("game_rounds"): solo_controller.game_rounds = int(s["game_rounds"])
+		if solo_mission_option != null:
+			for i in range(solo_mission_option.item_count):
+				if str(solo_mission_option.get_item_metadata(i)) == _solo_mission_id:
+					solo_mission_option.select(i); break
+	if terrain_overlay != null:
+		if s.has("deploy_axis"): terrain_overlay.set_deployment_axis(str(s["deploy_axis"]))
+		if s.has("deploy_flipped"): terrain_overlay.set_deployment_colors_flipped(bool(s["deploy_flipped"]))
+		if s.get("objectives") is Array:
+			var pts: Array[Vector3] = []
+			var owners: Array[int] = []
+			for row in s["objectives"]:
+				if row is Array and (row as Array).size() >= 4:
+					pts.append(Vector3(float(row[0]), float(row[1]), float(row[2])))
+					owners.append(int(row[3]))
+			terrain_overlay.update_objectives(pts, owners)
+			for i in range(mini(pts.size(), SoloController.mission_markers.size())):
+				var mk := SoloController.mission_markers[i] as Dictionary
+				var carried := not str(mk.get("carried_by", "")).is_empty()
+				var hidden := bool(mk.get("revealed", false)) and str(mk.get("secret", "")) in ["relic", "trap"]
+				terrain_overlay.set_objective_carried(i, carried or hidden)
+			_solo_sync_relic_map()
+	if s.get("deploy_fsm") is Dictionary: _solo_deploy_fsm = (s["deploy_fsm"] as Dictionary).duplicate(true)
+	if opr_army_manager != null and s.get("mission_reserves") is Array and s.get("ambush_reserves") is Array:
+		var m_set := {}; var a_set := {}
+		for id in s["mission_reserves"]: m_set[str(id)] = true
+		for id in s["ambush_reserves"]: a_set[str(id)] = true
+		for u in opr_army_manager.get_all_game_units():
+			var gu := u as GameUnit
+			if gu == null: continue
+			if m_set.has(gu.unit_id): gu.unit_properties["mission_reserve"] = true
+			else: gu.unit_properties.erase("mission_reserve")
+			gu.unit_properties["ambush_reserve"] = a_set.has(gu.unit_id)
+	if s.get("redeploy") is Array: _redeploy_setup.restore(s["redeploy"])
+	if solo_controller != null and s.has("redeploy_done"): solo_controller._redeploy_done = bool(s["redeploy_done"])
+	if s.has("pending_replies"): _solo_pending_replies = int(s["pending_replies"])
+	if s.has("ai_took_last_activation"): _solo_ai_took_last_activation = bool(s["ai_took_last_activation"])
+	_solo_restore_drawn_sides()
+	_solo_rebind_carried_after_load()
+	sync_scout_phase_overlay()
 
 
 ## True while this table is pinned as a co-op table (survives disconnects, guest leaves and offline loads).
@@ -4750,6 +4836,7 @@ func _solo_apply_mission_if_chosen(layout_seed: int = 0) -> void:
 				_solo_set_mission_markers(resolved)
 	# Maintainer policy (2026-07-19): every applied rule surfaces in the battle log.
 	_log_rule_event(BattleLog.Category.GENERAL, "Mission: %s" % MissionCatalog.display_name(_solo_mission_id), true)
+	_broadcast_coop_room_state()
 
 
 ## Put the mission's markers (table inches) on the overlay and the map editor; update the deployment's objective list.
@@ -5025,6 +5112,7 @@ func _solo_roles_set(winner_slot: int, winner_role: String) -> void:
 		_log_rule_event(BattleLog.Category.GENERAL, "Points: attacker %d, defender %d (ratio %.2f, target %.2f)" % [
 			_solo_army_points(atk), _solo_army_points(dfn),
 			float(_solo_army_points(atk)) / float(_solo_army_points(dfn)), _solo_points_factor()], true)
+	_broadcast_coop_room_state()
 
 
 ## Mission phases override the usual roll-off order. Name the role the deployment panel will ask for.
@@ -5342,6 +5430,7 @@ func _solo_deploy_begin_side(ai_edge: Variant) -> void:
 	_solo_deploy_fsm["phase"] = "main"
 	_solo_deploy_fsm["human_out"] = false
 	_solo_flush_dev()
+	_broadcast_coop_room_state()
 	var phases: Array = SoloController.deploy_phases_of(MissionCatalog.get_mission(_solo_mission_id)) \
 		if _solo_mission_has_roles() and not SoloController.mission_roles.is_empty() else []
 	if not phases.is_empty():   # D7a: Attack & Defend phases replace the one-for-one alternation
@@ -5473,6 +5562,7 @@ func _solo_mission_reserves_set_aside() -> void:
 			_log_rule_event(BattleLog.Category.GENERAL, "%s sets %d unit(s) aside in reserve (%s) — each arrives on %d+ from round %d" % [
 				_solo_player_label(slot), units.size(), ", ".join(names), int(cfg.get("arrive_on", 4)),
 				int(cfg.get("from_round", 2))], slot == solo_controller.ai_slot)
+	_broadcast_coop_room_state()
 
 
 ## D11a (Last Stand, R8a): a covered side's unit that is destroyed for the FIRST time comes back as a
@@ -5508,6 +5598,7 @@ func _solo_recycle_if_due(gu: GameUnit) -> void:
 	solo_controller.mission_reserve_set([copy])
 	_log_rule_event(BattleLog.Category.GENERAL, "%s is destroyed — a full-strength copy returns to reserve ONCE, arriving on %d+ from round %d" % [
 		gu.get_name(), int(cfg.get("arrive_on", 6)), int(cfg.get("from_round", 2))], pid == solo_controller.ai_slot)
+	_broadcast_coop_room_state()
 
 
 ## D11a adapter: a covered side the core door mission_reserve_round says has no unit on the table at this round start
@@ -5698,6 +5789,7 @@ func _solo_deploy_show_human_turn(handoff: bool = false) -> void:
 		if coop and handoff:
 			_log_rule_event(BattleLog.Category.GENERAL, done_line, false)
 		_solo_deploy_ui_show(done_line, "✓ Done — close the phase", func() -> void: _solo_deploy_human_out())
+	_broadcast_coop_room_state()
 
 
 func _solo_deploy_human_done_one() -> void:
@@ -5997,6 +6089,7 @@ func _solo_deploy_done_tail() -> void:
 			_log_rule_event(BattleLog.Category.GENERAL, "Deployment complete — the battle begins", true)
 		_solo_ensure_playing_phase()
 		_solo_begin_opening_turn()
+		_broadcast_coop_room_state()
 
 
 func _solo_begin_opening_turn() -> void:
@@ -16306,6 +16399,7 @@ func _send_join_state(peer_id: int) -> void:
 				_ambush_turn_waited_s = 0.0
 	if _rules_start_question_due():
 		_ask_rules_start_question()
+	_broadcast_coop_room_state(peer_id)
 
 
 ## Host, second player seated: is the one-time "play with rules automation?" question due? Never on a local
@@ -17774,6 +17868,9 @@ func _on_network_command(type: String, payload: Variant, _from_peer: int) -> voi
 		_receive_coordinate(payload, _from_peer)
 	elif type == "redeploy_step" and payload is Dictionary:
 		_redeploy_setup.apply_remote(self, payload, _from_peer)
+	elif type == "coop_room_state" and _from_peer == 1 and payload is Dictionary:
+		await save_manager.restore_settled()
+		_apply_coop_room_state(payload)
 	elif type == "activation_check" and payload is Dictionary:
 		CoreActivation.on_check(self, payload, _from_peer)   # one-core P3 step 51 (N6 b)
 	elif type == "activation_start" and payload is Dictionary:
@@ -18032,6 +18129,7 @@ func _sync_loaded_state_to_clients(round_starts := false) -> void:
 		network_manager.send_command("restore_rules_automation", {}, 0)   # as at a rejoin
 	elif _rules_start_question_due():
 		_ask_rules_start_question()
+	_broadcast_coop_room_state(0)
 
 
 ## Every full table names itself, so a returning guest sees one that was replaced while it was away, and the attempt to
@@ -19732,6 +19830,7 @@ func _refresh_solo_panel() -> void:
 		if mission_ids[i] == _solo_mission_id:
 			mission_idx = i + 1
 	solo_mission_option.select(mission_idx)
+	solo_mission_option.disabled = _online_ai_room() and not _turn_is_host()
 	var points_advice := Label.new()
 	points_advice.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	points_advice.theme_type_variation = HouseStyle.CAPTION
@@ -19740,7 +19839,8 @@ func _refresh_solo_panel() -> void:
 	solo_mission_option.item_selected.connect(func(idx: int) -> void:
 		_solo_mission_id = str(solo_mission_option.get_item_metadata(idx))
 		points_advice.text = _solo_points_advice_text()
-		points_advice.visible = not points_advice.text.is_empty())
+		points_advice.visible = not points_advice.text.is_empty()
+		_broadcast_coop_room_state())
 	DropdownPlacement.keep_button_clear(solo_mission_option)
 	solo_panel_box.add_child(solo_mission_option)
 	points_advice.text = _solo_points_advice_text()
@@ -20749,7 +20849,7 @@ func _on_remote_game_phase_changed(phase: int) -> void:
 	# moves forward" confusion actually strikes. Toast for the moment, log line for the record.
 	if was_deploying and not opr_army_manager.is_deployment_phase() \
 			and network_manager != null and network_manager.is_multiplayer_active():
-		var auto_mp: bool = _solo_engine_automatic()
+		var auto_mp: bool = _solo_engine_automatic() or _online_ai_room()
 		_show_toast("Round 1 — rules automation is on: the game applies the rules it models" if auto_mp
 			else "Round 1 — multiplayer is manual: take turns like at a real table")
 		if network_manager.is_host:
@@ -20838,7 +20938,7 @@ func _update_game_phase_ui() -> void:
 				# pairs read the quiet post-Ready table as a hang. The notice stands for the whole
 				# MP deployment so it is read BEFORE both players are waiting on each other.
 				_game_phase_status_label.text = ("Rules automation is on — deploy, ready up,\nthen the game applies the rules it models"
-					if _solo_engine_automatic()
+					if _solo_engine_automatic() or _online_ai_room()
 					else "Manual play for now — deploy, ready up, then take turns\nlike at a real table. Rules automation starts once both agree.")
 				_game_phase_status_label.visible = true
 	else:
