@@ -573,7 +573,7 @@ impl Tray {
             c.parry = Some(event.question(faces));
         }
         let answer = answer?;
-        match event.validate(&answer) {
+        match event.validate(&answer, faces) {
             Ok(counts) => Some(counts),
             Err(why) => {
                 if let Some(c) = self.feed.as_mut().and_then(|f| f.free_choices.iter_mut().find(|c| c.id == id)) { c.bad = Some(why); }

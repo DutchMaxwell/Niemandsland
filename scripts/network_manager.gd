@@ -277,6 +277,8 @@ var armies_of_people := Callable()   # set by main: the seats whose armies on th
 var _last_connection_status: int = -1
 var _poll_timer: float = 0.0
 var _rpc_error_count: int = 0
+var _peer_connections: Dictionary = {}   # peer_id -> attempt serial; a timer keeps its own
+var _next_connection: int = 0
 
 
 func _ready() -> void:
@@ -333,6 +335,7 @@ func disconnect_game() -> void:
 	is_host = false
 	connected_peers.clear()
 	validated_peers.clear()
+	_peer_connections.clear()
 	_clear_all_busy_peers()
 	reset_ready_state()  # deployment-ready flags belong to the session that just ended
 	seats_away.clear()
@@ -493,18 +496,21 @@ func _on_peer_connected(id: int) -> void:
 	print("[Network] Player connected: Peer ID %d (total peers: %d, dup=%s)" % [id, connected_peers.size() + (0 if already else 1), already])
 	if not already:
 		connected_peers.append(id)
+	_peer_connections.erase(id)
+	_next_connection += 1
+	_peer_connections[id] = _next_connection
 	player_connected.emit(id)
 	# State sync is handled by main.gd via the player_connected signal — but only
-	# after the version handshake. Arm the grace-period kick ONLY for a genuinely
-	# new, unvalidated peer: re-arming it for an already-validated guest on a
-	# rehost replay risks a spurious kick (RC6). 29(b): a REUSED transport id is a
-	# returning player whose socket is still mid-rejoin — it gets the long window.
-	if multiplayer.is_server() and not already and not is_peer_validated(id):
+	# after the version handshake. Arm the grace-period kick for a connect of an
+	# unvalidated peer: a validated guest gets no timer, so a rehost replay cannot
+	# kick it (RC6). 29(b): a REUSED transport id is a returning player whose
+	# socket is still mid-rejoin — it gets the long window.
+	if multiplayer.is_server() and not is_peer_validated(id):
 		var mp: MultiplayerPeer = multiplayer.multiplayer_peer
 		var returning: bool = mp != null and mp.has_method("is_known_peer") \
 			and bool(mp.call("is_known_peer", id))
 		get_tree().create_timer(handshake_grace(returning)).timeout.connect(
-			enforce_version_handshake_timeout.bind(id))
+			enforce_version_handshake_timeout.bind(id, _connection_guard(id)))
 
 
 func _on_peer_disconnected(id: int) -> void:
@@ -513,6 +519,7 @@ func _on_peer_disconnected(id: int) -> void:
 	connected_peers.erase(id)   # first: an unknown id once logged "remaining peers: -1"
 	push_warning("[Network] Player disconnected: Peer ID %d (remaining peers: %d, rpc_errors=%d)" % [id, connected_peers.size(), _rpc_error_count])
 	validated_peers.erase(id)
+	_peer_connections.erase(id)
 	table_number.lost(id)
 	# Failsafe: a peer that crashed/dropped mid-load must not freeze the table forever.
 	# Clear its busy flag (fires session_busy_changed if it was the last busy peer).
@@ -547,6 +554,7 @@ func _on_connection_failed() -> void:
 	peer = null
 	multiplayer.multiplayer_peer = null
 	_last_connection_status = -1
+	_peer_connections.clear()
 	connection_failed.emit()
 
 
@@ -557,6 +565,7 @@ func _on_server_disconnected() -> void:
 	multiplayer.multiplayer_peer = null
 	is_host = false
 	connected_peers.clear()
+	_peer_connections.clear()
 	_clear_all_busy_peers()
 	_last_connection_status = -1
 	server_disconnected.emit()
@@ -931,7 +940,9 @@ func announce_version_to_host() -> void:
 
 ## Host: kick a peer that never announced a (matching) version within the grace
 ## period. A pre-handshake client simply never calls _rpc_announce_version.
-func enforce_version_handshake_timeout(peer_id: int) -> void:
+func enforce_version_handshake_timeout(peer_id: int, guard: Array = []) -> void:
+	if not _same_connection(peer_id, guard):
+		return
 	if not multiplayer.is_server():
 		return
 	if is_peer_validated(peer_id):
@@ -945,13 +956,33 @@ func enforce_version_handshake_timeout(peer_id: int) -> void:
 	if peer_to_slot.has(peer_id) and int(slot_to_peer.get(peer_to_slot[peer_id], peer_id)) != peer_id:
 		return
 	push_warning("[Network] Peer %d failed version handshake (no announce in %.0fs) — kicking" % [peer_id, VERSION_HANDSHAKE_TIMEOUT])
-	_disconnect_peer_safe(peer_id)
+	_disconnect_peer_safe(peer_id, guard)
+
+
+func _connection_guard(peer_id: int) -> Array:
+	if not _peer_connections.has(peer_id):
+		_next_connection += 1
+		_peer_connections[peer_id] = _next_connection
+	return [multiplayer.multiplayer_peer, int(_peer_connections[peer_id])]
+
+
+func _same_connection(peer_id: int, guard: Array) -> bool:
+	if guard.is_empty():
+		return true
+	if multiplayer == null or guard[0] == null or multiplayer.multiplayer_peer != guard[0]:
+		return false
+	var current := int(_peer_connections.get(peer_id, 0))
+	return current != 0 and current == int(guard[1])
 
 
 ## Disconnect a single peer if the active multiplayer peer supports it
 ## (ENet does; a relay peer may not — the client also self-disconnects on reject).
-func _disconnect_peer_safe(id: int) -> void:
-	var mp = multiplayer.multiplayer_peer
+func _disconnect_peer_safe(id: int, guard: Array = []) -> void:
+	if not _same_connection(id, guard):
+		return
+	if is_peer_validated(id):
+		return
+	var mp = guard[0] if not guard.is_empty() else multiplayer.multiplayer_peer
 	if mp and mp.has_method("disconnect_peer"):
 		mp.disconnect_peer(id)
 
@@ -980,10 +1011,11 @@ func _rpc_announce_version(client_version: String, client_token: String = "") ->
 	var host_version := get_game_version()
 	if client_version != host_version:
 		push_warning("[Network] Version mismatch: host=%s, peer %d=%s — rejecting" % [host_version, sender, client_version])
+		var guard := _connection_guard(sender)
 		guest_refused.emit("game", client_version, host_version)
 		_remote_call("_rpc_reject_version", [host_version], sender)
 		# Let the reject RPC flush, then drop the peer host-side.
-		get_tree().create_timer(0.5).timeout.connect(_disconnect_peer_safe.bind(sender))
+		get_tree().create_timer(0.5).timeout.connect(_disconnect_peer_safe.bind(sender, guard))
 		return
 	# Same game version: the rules must match too (major.minor). No rules message = a build from
 	# before 0.3.15 = refused. Only a peer that passed the game check gets here, so it is new enough
@@ -992,9 +1024,10 @@ func _rpc_announce_version(client_version: String, client_token: String = "") ->
 	if OPRApiClient._major_minor(client_rules) != OPRApiClient._major_minor(host_rules):
 		push_warning("[Network] Rules mismatch: host=%s, peer %d=%s — rejecting" % [
 			host_rules, sender, client_rules if not client_rules.is_empty() else "none"])
+		var guard := _connection_guard(sender)
 		guest_refused.emit("rules", client_rules, host_rules)
 		_remote_call("_rpc_reject_rules_version", [host_version, host_rules, client_rules], sender)
-		get_tree().create_timer(0.5).timeout.connect(_disconnect_peer_safe.bind(sender))
+		get_tree().create_timer(0.5).timeout.connect(_disconnect_peer_safe.bind(sender, guard))
 		return
 	# One join = one handshake: a repeat announce from a peer already validated in its unchanged slot
 	# re-ran the whole state sync + biome push. A rejoin clears the validation first, so it re-syncs.

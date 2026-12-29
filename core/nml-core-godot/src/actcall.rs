@@ -365,7 +365,8 @@ fn pack_delta(rows: Vec<UnitDelta>, after: &State, statics: &[UnitStatic], rules
 }
 
 /// `NmlCore.move_allowance`: the unit's move allowance in inches per mode at its activation start, and the rules
-/// that widen it. Empty for a unit the roster does not know.
+/// that widen it. Empty for a unit the roster does not know. `by_member`: the unit is part of a joined unit whose squad and Heroes
+/// move by their own rules, so the answer is for this part alone.
 pub fn allowance_of(statics: &[UnitStatic], state: &State, unit: &str, terrain: &Terrain, seams: Seams) -> VarDictionary {
     let mut d = VarDictionary::new();
     let Some(&si) = state.roster.index.get(unit) else { return d };
@@ -378,6 +379,7 @@ pub fn allowance_of(statics: &[UnitStatic], state: &State, unit: &str, terrain: 
     d.set("rush", a.rush);
     d.set("charge", a.charge);
     d.set("widened_by", &by);
+    d.set("by_member", nml_core::model_allowance::by_member(state, si, seams.rules_epoch));
     d
 }
 
@@ -730,6 +732,7 @@ pub fn run(statics: &[UnitStatic], state: &State, unit: &str, terrain: &Terrain,
                 out.set("blocked", q.blocked);
                 out.set("recommendation", &q.recommendation.iter().map(|x| x.to_variant()).collect::<VarArray>());
                 out.set("faces", &q.faces.iter().map(|x| x.to_variant()).collect::<VarArray>());
+                out.set("mark", q.mark.as_str());
             }
         }
         ActStep::Refused { index, reason } => out = refused(index, &reason),
