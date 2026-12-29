@@ -1446,7 +1446,6 @@ pub(crate) fn state_of(
         crate::caster_group::sync(&mut st, i, rules_epoch);
     }
     st.cast_events.truncate(cast_log);
-    st.outfits = crate::returned_gear::at_start(&st, rules_epoch);
     st.attached = Rc::new(
         attached_keys
             .iter()
@@ -1456,6 +1455,7 @@ pub(crate) fn state_of(
     st.attached_to = Rc::new(
         host_keys.iter().map(|k| st.roster.index.get(k.as_str()).copied()).collect(),
     );
+    st.outfits = crate::returned_gear::at_start(&st, rules_epoch);
     st.rebuild_sees();
     st
 }

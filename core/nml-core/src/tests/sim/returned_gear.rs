@@ -14,6 +14,7 @@ fn squad(epoch: u32, whole: bool, max: &[i64], launcher: usize, banner: usize) -
     let (mut st, statics) = carrier(max.len() + usize::from(!whole), 1, max);
     let mut list = st.profiles.list.clone();
     list[0].wounds_max.splice(..max.len(), max.iter().copied());
+    list[0].special_rules = vec!["Reanimation".into()];
     st.profiles = Rc::new(Profiles { list, index: HashMap::new() });
     st.command_epoch = epoch;
     st.kits = vec![Rc::new((0..max.len()).map(|m| Kit { weapons: vec![u16::from(m == launcher)], equipment: 0, wounds_max: max[m] }).collect())];
@@ -109,6 +110,22 @@ fn the_gear_goes_along_when_the_returned_models_change_places() {
     starts(&mut game, &[6, 6, 1], Some("auto"));
     assert_eq!(seen(&game.0), (vec![1], Some(1), Some(0), Some(0)));
     assert_eq!(game.0.kits[0].iter().map(|k| k.wounds_max).collect::<Vec<_>>(), [1, 2, 1, 1]);
+}
+
+/// Only the gear of a unit that may get models back is noted: by its own rule or by the aura of a joined Hero.
+#[test]
+fn a_unit_whose_models_never_return_is_not_noted() {
+    let (mut st, _) = squad(NEW, true, &[1; 4], 2, 3);
+    let noted = |st: &State| crate::returned_gear::at_start(st, NEW).iter().map(|o| *o != Default::default()).collect::<Vec<_>>();
+    assert_eq!(noted(&st), [true, false, false, false]);
+    let mut list = st.profiles.list.clone();
+    list[0].special_rules.clear();
+    st.profiles = Rc::new(Profiles { list: list.clone(), index: HashMap::new() });
+    assert!(noted(&st).is_empty());
+    list[1].special_rules = vec!["Reanimation Aura".into()];
+    st.profiles = Rc::new(Profiles { list, index: HashMap::new() });
+    (st.attached, st.attached_to) = (Rc::new(vec![vec![1], vec![], vec![], vec![]]), Rc::new(vec![None, Some(0), None, None]));
+    assert_eq!(noted(&st), [true, false, false, false]);
 }
 
 /// A game read after a loss does not say who fell: the carriers that stand are still known, the kit of the returned model is not.
