@@ -26,9 +26,6 @@ Throughout this section, including **Online play**, a **0.3.18** mark means we p
   when one model is in range and only another can see the target. With seven
   or more models, your group can get more than six spell tokens. A fix is
   planned for 0.3.18.
-- **Parry.** When you can block only some melee hits, the game cancels the hits
-  it expects to do the most damage. You cannot choose which hits to block.
-  A fix is planned for 0.3.18.
 - **Oval bases.** When you drag a model, it turns to face the direction it moved.
   If its oval base ends up at an angle, the game measures its mirror image. Checks for
   spacing, unit coherency, shooting range, contact on a charge and melee contact can
