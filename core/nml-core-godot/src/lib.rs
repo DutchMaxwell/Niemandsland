@@ -893,6 +893,22 @@ impl NmlCore {
         slot.cap.state.roster.index.get(&unit.to_string()).map_or(0.0, |&si| nml_core::activation::charge_most(&slot.statics, &slot.cap.state, si, bounding_in, seams, terrain))
     }
 
+    /// A model's own movement rings when a mark is live in its unit.
+    #[func]
+    fn mover_preview(&mut self, h: i64, unit: GString, number: i64, bounding_in: f64) -> VarDictionary {
+        let Some(i) = self.index(h) else { return VarDictionary::new() };
+        let seams = self.seams_for_step();
+        let absent = Terrain::absent();
+        let terrain = self.header.as_ref().map(|hd| &hd.terrain).unwrap_or(&absent);
+        let slot = self.slab[i].as_ref().unwrap();
+        let state = &slot.cap.state;
+        let Some(&si) = state.roster.index.get(&unit.to_string()) else { return VarDictionary::new() };
+        match nml_core::activation::mover_preview(&slot.statics, state, (si, number), bounding_in, seams, terrain) {
+            Some([a, r, c]) => vdict! { "advance" => a, "rush" => r, "charge" => c },
+            None => VarDictionary::new(),
+        }
+    }
+
     /// Preview the entire regiment trace against the captured start, without advancing state or dice.
     #[func]
     fn block_path(&self, h: i64, spec: VarDictionary) -> VarDictionary {
