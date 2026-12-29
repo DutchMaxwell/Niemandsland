@@ -3062,7 +3062,8 @@ func _solo_core_round_end() -> int:
 		var st := BattleSim.capture(opr_army_manager,
 			func() -> Array: return terrain_overlay.get_objectives(),
 			func(i: int) -> int: return terrain_overlay.get_objective_owner(i),
-			opr_army_manager.current_round, _solo_total_rounds())
+			opr_army_manager.current_round, _solo_total_rounds(), Callable(), Callable(), Callable(), 0, null,
+			is_coop_table(), solo_ai_slots.keys())
 		if core != null:
 			core.set_repo_root(CoreAssets.root())
 			if bool(core.set_game_header(AiActRecorder._header_line(st, Callable()))):
@@ -4624,6 +4625,7 @@ func _ensure_solo_controller(geometry := false) -> void:
 		solo_controller.is_ai_seat = func(slot: int) -> bool:
 			return solo_ai_slots.has(slot)
 		solo_controller.side_for_slot_fn = side_for_slot
+		solo_controller.coop_ctx = func() -> Dictionary: return {"coop": is_coop_table(), "ai_slots": solo_ai_slots.keys()}
 	_solo_apply_difficulty()
 
 
@@ -6096,7 +6098,7 @@ func _run_ai_shooting(report: Dictionary) -> void:
 	var unshootable: Dictionary = {}   # P4.D-13c: target unit_id -> true, one line each
 	# Instinctive: the core says once which enemies this volley may not aim at, or it refuses the whole of it.
 	var barred: Dictionary = CoreActivation.instinctive_check(solo_controller, unit, AiDecision.Action.HOLD, PackedStringArray(
-		opr_army_manager.get_game_units_for_player(solo_controller.human_slot).map(func(h) -> String: return h.unit_id)),
+		_side_units_for_slot(solo_controller.human_slot).map(func(h) -> String: return h.unit_id)),
 		0 if report.get("table_paid", false) else _solo_core_ai_h).get("refused", {})   # the board the core judges on; paid: rebuilt
 	for shot in shots:
 		var overlay: int = AiTargeting.weapon_overlay((shot["profile"] as Dictionary).get("rules", []))
@@ -6223,13 +6225,27 @@ func _solo_ai_casts(unit: GameUnit, report: Dictionary, core_takes: bool) -> boo
 ## core asks each foe's owner once through `_owner_choice`, as the table's prompt asks each (online co-op, #673).
 func _solo_ai_cast_pools(report: Dictionary) -> void:
 	var foes := _solo_ai_cast_foes()
-	if foes.size() < 2 or solo_controller == null:
+	if foes.is_empty() or solo_controller == null:
+		return
+	if foes.size() == 1 and int(foes[0]) == solo_controller.human_slot:
 		return
 	for c in report.get("casts", []):
 		var cast := c as Dictionary
-		if bool(cast.get("interference_open", false)):
-			cast["pools"] = foes.map(func(slot: Variant) -> Array: return [int(slot),
-				solo_controller._aura_casters(int(slot), cast.get("caster_unit", cast["caster"]), null)])
+		if bool(cast.get("interference_auto", not bool(cast.get("interference_open", false)))):
+			continue
+		var spell_name := str(cast.get("name", ""))
+		var kind := str(((cast.get("spell", {}) as Dictionary).get("effect", {}) as Dictionary).get("kind", ""))
+		var targets: Array = cast.get("targets", [])
+		var pools: Array = []
+		var has_tokens := false
+		for slot in foes:
+			var raw: Array = solo_controller._aura_casters(int(slot), cast.get("caster_unit", cast["caster"]), null)
+			var capped: Array = CoreActivation.cap_interference_helpers(spell_name, kind, targets, raw)
+			pools.append([int(slot), capped])
+			if not raw.is_empty():
+				has_tokens = true
+		cast["pools"] = pools
+		cast["interference_open"] = has_tokens
 
 
 ## Whether the core takes this AI activation, decided before its first beat, and the activation start's Surprise Attack burst. D19 (a),
@@ -7072,7 +7088,7 @@ func _solo_pick_overlay_target(attacker: GameUnit, overlay: int, max_range: floa
 	var refs: Array = []
 	var evs: Array = []
 	var dists: Array = []
-	for h in opr_army_manager.get_game_units_for_player(solo_controller.human_slot):
+	for h in _side_units_for_slot(solo_controller.human_slot):
 		var hu := h as GameUnit
 		if hu == null or _solo_combined_alive(hu) <= 0 or SoloController.off_field(hu) or barred.has(hu.unit_id):
 			continue   # skip empty units, any still off-table (findings 3/4) and any Instinctive bars
@@ -9729,7 +9745,8 @@ func _solo_capture_for_morale(unit: GameUnit) -> Dictionary:
 		core = ClassDB.instantiate("NmlCore")
 		if core != null:
 			core.set_repo_root(CoreAssets.root())
-			var st := BattleSim.capture(opr_army_manager, Callable(), Callable(), opr_army_manager.current_round, _solo_total_rounds())
+			var st := BattleSim.capture(opr_army_manager, Callable(), Callable(), opr_army_manager.current_round, _solo_total_rounds(),
+				Callable(), Callable(), Callable(), 0, null, is_coop_table(), solo_ai_slots.keys())
 			if bool(core.set_game_header(AiActRecorder._header_line(st, Callable()))):
 				var plain := BattleSim.state_to_plain(st)
 				AiActRecorder._stamp_gate_reads(st, plain)
@@ -9870,8 +9887,8 @@ func _engine_enemy(attacker: GameUnit, target: GameUnit) -> bool:
 	var ai := _solo_is_ai_unit(target)
 	var automatic := opr_army_manager != null and RulesAutomation.effective(
 			opr_army_manager.rules_automation, not solo_ai_slots.is_empty()) == RulesAutomation.Level.AUTOMATIC
-	return CoreActivation.rules_core().targeting_enemy(unit_owner_slot(attacker.unit_properties),
-			unit_owner_slot(target.unit_properties), ai, automatic,
+	return CoreActivation.rules_core().targeting_enemy(side_for_slot(unit_owner_slot(attacker.unit_properties)),
+			side_for_slot(unit_owner_slot(target.unit_properties)), ai, automatic,
 			0 if ai else _solo_combined_alive(target), SoloController.off_field(target))
 
 
