@@ -1063,6 +1063,8 @@ pub struct ShootResult {
     pub volley_fired: bool,
     /// The units whose own weapons rolled those attacks.
     pub(crate) fired: Vec<usize>,
+    /// The strike of a move through an enemy rolled attacks (`sim::tray_strafing`): that is shooting too, from 249.
+    pub(crate) struck: bool,
     /// The move that used the speed band. The table folds its own one-use records into that band.
     pub(crate) speed_move: Option<i64>,
     /// Unsaved wounds after Deadly, Shred and Regeneration — handed to the

@@ -2530,7 +2530,7 @@ func _solo_after_activation() -> void:
 		return
 	# Coverage wave — Second Wind (Inquisitorial Agent / Martial Prowess): before the round closes,
 	# a carrier may buy a SECOND activation (once per game, 1/3-of-carriers cap per round).
-	if await SecondWindPrompt.offer(self, [solo_controller.human_slot]) != 0:
+	if await TableLeaving.counted(self, SecondWindPrompt.offer.bind(self, [solo_controller.human_slot])) != 0:
 		return
 	var sw := solo_controller.second_wind_candidate()
 	var sw_rule := solo_controller.spend_second_wind(sw) if sw != null else ""
@@ -3865,7 +3865,7 @@ func hotseat_record_activation(slot: int) -> void:
 		_hotseat_turn.side_on_turn = _hotseat_turn.slot_a
 	_hotseat_turn.after_activation(slot, _hotseat_eligible_counts())
 	if _hotseat_turn.side_on_turn == TwoHumanTurn.NONE:
-		await _hotseat_close_round(slot)
+		await TableLeaving.counted(self, _hotseat_close_round.bind(slot))
 	else:
 		_hotseat_handover(slot)
 
@@ -4363,6 +4363,16 @@ func core_activation_start(gu: GameUnit) -> bool:
 	if core == null:
 		push_error("core_activation_start: no core for %s" % gu.get_name())
 		return false
+	var grant := ActionReservation.ask(self, gu)
+	if grant == 0:
+		return true   # handled: nothing is thrown, spent or marked
+	var begun: bool = await _granted_start(gu, core)
+	ActionReservation.give_back(self, grant)
+	return begun
+
+
+## The start itself, once the host has granted it.
+func _granted_start(gu: GameUnit, core: Object) -> bool:
 	await HandWounds.close(self)
 	var verdict: Dictionary = core.check_begin(CoreActivation.open_unit_name(self, gu))
 	if not bool(verdict.get("ok", false)):
@@ -4379,9 +4389,9 @@ func core_activation_start(gu: GameUnit) -> bool:
 	if landing.has("cut"): return true   # a player was lost or the round is over: this start ends, the unit can start again
 	if not CoreActivation.open_session(self, gu, rean_before, again):
 		push_error("core_activation_start: no session for %s (the capture failed)" % gu.get_name())
-		return false
+		return true   # handled: `false` would mark the unit as activated, here and on the other tables
 	await CoreActivation.ask_reckless(self, gu)
-	if not CoreActivation.session_open(gu.unit_id): return false   # a load closed it
+	if not CoreActivation.session_open(gu.unit_id): return true   # a load closed it
 	if _drag_advice_unit == gu:
 		if _scenario_mode:
 			_solo_hide_toast()
@@ -12075,6 +12085,7 @@ func _solo_set_fatigued(unit: GameUnit) -> void:
 ## Solo auto-game round change (goal 003 P1). Gated on an active Solo AI so manual/MP games keep managing
 ## their own markers by hand. Fires with the NEW round number.
 func _on_solo_round_advanced(_round_number: int) -> void:
+	ActionReservation.reset()
 	if move_trails:
 		move_trails.on_round_advance()
 	_cancel_table_coordinate()
@@ -13892,7 +13903,7 @@ func _solo_waiting_for_start() -> bool:
 func _on_next_round() -> void:
 	if _round_action_finished() or _solo_waiting_for_start() or copy_refuses():
 		return
-	if CoreActivation.next_round_start_hold(self):
+	if CoreActivation.next_round_start_hold(self) or ActionReservation.holds_the_round(self):   # its own start first: that word names it
 		return
 	var rnd: int = opr_army_manager.current_round if opr_army_manager != null else 1
 	var fin: bool = _solo_final_round_active()
@@ -13918,7 +13929,7 @@ func _do_next_round(asked_in := 0) -> void:
 	if asked_in > 0 and opr_army_manager != null and asked_in != opr_army_manager.current_round:
 		return
 	if _round_action_finished() or _solo_waiting_for_start() or CoreActivation.result_pending(self) \
-			or CoreActivation.next_round_start_hold(self):
+			or CoreActivation.next_round_start_hold(self) or ActionReservation.holds_the_round(self):
 		return
 	if CoreActivation.next_round_morale_hold(self):
 		return
@@ -13936,7 +13947,7 @@ func _do_next_round(asked_in := 0) -> void:
 		return
 	if _solo_engine_automatic():
 		CoreActivation.close_all(self)
-		await _hotseat_close_round()
+		await TableLeaving.counted(self, _hotseat_close_round)
 		return
 	if opr_army_manager:
 		opr_army_manager.advance_round()
@@ -16674,6 +16685,7 @@ func _on_relay_connection_lost() -> void:
 	network_manager.drop_held_frames()
 	_retry_after_clear = false
 	network_manager.table_number.host_lost()   # at a guest nobody builds
+	ActionReservation.reset()
 	_host_goes_away()
 	_army_panel.connection_lost()
 	network_manager.broadcast_peer_busy(_army_panel.building_army())
@@ -17082,6 +17094,7 @@ func _on_peer_remapped(old_peer: int, new_peer: int, _slot: int) -> void:
 		return
 	_cleanup_peer_presence(old_peer)
 	_cleanup_peer_presence(new_peer)
+	ActionReservation.player_lost(self)
 	_spawn_player_avatar(new_peer)
 	_rebuild_roster()
 
@@ -17770,6 +17783,8 @@ func _on_network_command(type: String, payload: Variant, _from_peer: int) -> voi
 		CoreActivation.on_check(self, payload, _from_peer)   # one-core P3 step 51 (N6 b)
 	elif type == "activation_start" and payload is Dictionary:
 		CoreActivation.on_start_told(self, payload, network_manager.slot_for_peer(_from_peer))
+	elif type == "activation_ask" and payload is Dictionary:
+		ActionReservation.on_asked(self, payload, _from_peer)
 	elif type == "attack_record" and payload is Dictionary:
 		CoreActivation.AttackRecord.keep(self, payload, network_manager.slot_for_peer(_from_peer))
 	elif type == "attack_finished" and _from_peer == 1 and payload == CoreActivation.AttackRecord.at_host:
