@@ -124,12 +124,13 @@ def _starts(run) -> None:
     expect("two starts in one moment are one", [(True, True), (False, False)])
     run.command("host", "press_end", {"unit": ours})
     expect("the host's activation is over", [(False, True), (False, False)])
-    # The host does not answer for ten seconds: the guest waits, and nothing is spent before the answer.
-    run.proxies["guest"].freeze(10.0)
+    # The host does not answer for eight seconds: the guest waits, and nothing is spent before the answer. After ten the guest
+    # gives the silent link up, and a start belongs to one unbroken link.
+    run.proxies["guest"].freeze(8.0)
     time.sleep(0.2)  # else the request and its answer can still slip through
     run.command("guest", "press_activate", {"unit": theirs})
     time.sleep(2.0)
-    expect("a silent host is waited for", [(False, True), (False, False)], 4.0)
+    expect("a silent host is waited for", [(False, True), (False, False)], 3.0)
     expect("the start begins with the answer", [(False, True), (True, True)])
     run.command("guest", "press_end", {"unit": theirs})
     expect("the guest's activation is over", [(False, True), (False, True)])
