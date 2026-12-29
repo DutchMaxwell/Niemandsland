@@ -797,7 +797,7 @@ func _act_disembark(unit: GameUnit) -> Dictionary:
 	# The manager's fallback restores saved positions even when no formation fits.
 	var spots := army_manager.solo_disembark_positions(tr, unit, toward)
 	var fits := not spots.is_empty()
-	var placed := fits and army_manager.set_unit_embarked(unit, tr, false, toward, spots)
+	var placed := fits and _set_embarked(unit, tr, false, toward, spots)
 	# The rules core reports the exit and its shot window (`NmlCore.passenger_action`; GF 3.6.1 pp.1-2, Solo p.60).
 	# Advance is the AI's move preference; range and sight stay with the volley checks.
 	var answer: Dictionary = CoreActivation.rules_core().passenger_action(fits, placed, foe != null,
@@ -816,6 +816,17 @@ func _act_disembark(unit: GameUnit) -> Dictionary:
 		"toward": AiDecision.Toward.ENEMY, "shoot": bool(answer.get("shoot", false)),
 		"can_shoot": bool(answer.get("can_shoot", false)),
 		"dist_in": CoreActivation.melee_gap_in(unit, foe) if moved else INF, "dangerous_models": 0}
+
+
+## The computer loads or unloads a transport, here and at the other tables. Who gets out stands there where they stand here.
+func _set_embarked(unit: GameUnit, transport: GameUnit, embarked: bool, toward := Vector3.INF, spots := []) -> bool:
+	if not army_manager.set_unit_embarked(unit, transport, embarked, toward, spots):
+		return false
+	if network_manager != null and network_manager.has_method("broadcast_unit_embark"):
+		network_manager.broadcast_unit_embark(unit.unit_id, transport.unit_id, embarked)
+	if not embarked:
+		_broadcast_positions(unit)
+	return true
 
 
 func eligible_ai_units() -> Array:
@@ -7464,7 +7475,7 @@ func deploy_begin(zone: Rect2, objectives: Array, _blocked_normal: Callable, _bl
 	for k in range(0, fills.size() - 1, 2):
 		var tr0: GameUnit = fill_cands[fills[k]]
 		var pick: GameUnit = fill_cands[fills[k + 1]]
-		if army_manager.set_unit_embarked(pick, tr0, true):
+		if _set_embarked(pick, tr0, true):
 			record_decision({"kind": "mission", "unit": tr0.get_name(),
 				"rule": "Official Solo rules p.58: the AI fills each transport with random units up to its cargo limit",
 				"candidates": [], "chosen": "loads %s" % pick.get_name(),
