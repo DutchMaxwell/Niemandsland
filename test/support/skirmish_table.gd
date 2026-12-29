@@ -32,8 +32,11 @@ class WireNet extends "res://scripts/network_manager.gd":
 		return active
 	func send_command(type: String, payload: Variant = {}, target_peer: int = 0) -> bool:
 		wire.append({"t": type, "p": payload, "to": target_peer, "n": number_for(type, payload)})
+		if host_grants and type == "activation_ask" and payload.has("unit"):   # the host's table is not here to answer
+			command_received.emit("activation_answer", {"nr": payload["nr"], "no": ""}, 1)
 		return sends
 	var sends := true
+	var host_grants := true   # these suites play what one table does; whether the host grants a start has a suite of its own
 	var human_slots: Array = []   # the slots a human peer plays (their units are asked through the wire)
 	func slot_has_human_peer(slot: int) -> bool:
 		return human_slots.has(slot)

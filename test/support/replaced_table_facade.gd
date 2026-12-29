@@ -24,11 +24,6 @@ static func sort_table(main: Node) -> void:
 	main._do_sort_table()
 
 
-## A guest's Clear Table arriving at the host, confirmed on the table `number`.
-static func guest_asks_to_clear(main: Node, number: Array, peer := 2) -> void:
-	await main._on_clear_table_requested(number, peer)
-
-
 static func match_is_over(main: Node) -> bool:
 	return main._solo_game_finished
 

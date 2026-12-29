@@ -21,7 +21,7 @@ The core pick and record ship together. The table pick and persistence follow th
 
 ## 3. Movement allowance and spend
 
-- [ ] 3.1 Compute the per-model allowance: subtract 2 inches on Advance and 4 inches on Rush or Charge before the
+- [x] 3.1 Compute the per-model allowance: subtract 2 inches on Advance and 4 inches on Rush or Charge before the
   normal caps, floored at zero, with the full travelled charge trail. Spend at commitment of Advance, Rush or Charge,
   including at zero inches; Hold, Cancel, placement, reaction, preview, refusal and round change retain it. Match the
   movement spend lines. Depends on 2 and on the `model_allowance` interface delivered by the joined-movement work
