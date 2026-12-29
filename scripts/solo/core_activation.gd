@@ -8013,6 +8013,8 @@ static var _begun := 0   # counts the activations this player has started
 static var _told_starts: Dictionary = {}
 ## The activations this player has ended: unit id -> [round, what the host had been told of it by then, the table it was on].
 static var _ended: Dictionary = {}
+## At a guest: the unit that has ended here while its player still chooses who acts next (Coordinate), also over a broken link.
+static var choosing := ""
 ## The host waits this long, from the first loss it sees, for the player of an open activation; then its own table settles it.
 const CUT_WAIT_S := 25.0
 const BUILD_WAIT_S := 60.0   # the most a returned player's table may take, from the return of the link
@@ -8049,6 +8051,7 @@ static func note_cut(main, gone: bool, told := {}) -> void:
 		_settled = {}
 		_told_starts = {}
 		_ended = {}
+		choosing = ""
 		_lost_since = {}
 		_hosts_loss = {}
 		settling = {}
@@ -8199,7 +8202,7 @@ static func settle_away(main) -> bool:
 ## The host settles what a lost connection has left of `seat`'s activation, once: the player's table stands again, or they
 ## stay away. No die of an attack is recorded: the unit is back at its start. Otherwise this table finishes the attack; its
 ## player still has the End, and for one who stays away this table ends it. The Morale Tests for other wounds are taken.
-static func settle_cut(main, seat: int, away: bool) -> void:
+static func settle_cut(main, seat: int, away: bool, still_choosing := "") -> void:
 	var s := told_start(seat)
 	var gu: GameUnit = main.opr_army_manager.get_game_unit_by_id(str(s.get("unit", "")))
 	if _hosts_loss.erase(seat) and not away:
@@ -8219,7 +8222,7 @@ static func settle_cut(main, seat: int, away: bool) -> void:
 	if away and not made:
 		_cut = s
 		restart_cut(main)
-	if not made:   # at once: their player may begin and attack again while the tests below are taken
+	if not made and (away or s["unit"] != still_choosing):   # at once: their player may begin and attack again while the tests below are taken
 		_forget_start(main, seat)
 		_lost_since.erase(seat)
 		AttackRecord.close(main, seat)
@@ -8271,11 +8274,14 @@ static func _owe_morale(main, gu: GameUnit) -> GameUnit:
 
 ## The table stands again, with the cut activation's unit where it had walked to. As after a load it begins again at its
 ## start: the walk is taken back at every table, before anybody can move onto that place. What it caused stays.
-static func restart_cut(main) -> void:
+## `level_comes`: this room is Automatic, and the host's word on it is still on its way to this table.
+static func restart_cut(main, level_comes := false) -> void:
 	var own := _cut if _cut.get("table") == main.network_manager.table_number.wire() else {}   # joined anew, it may be another table
 	var hosts := _host_cut
+	var chose := choosing
 	_cut = {}
 	_host_cut = {}
+	choosing = ""
 	if main.network_manager.follows_a_host():
 		var word: Dictionary = _settled.get(0, {})
 		_settled.erase(0)
@@ -8285,10 +8291,10 @@ static func restart_cut(main) -> void:
 			hosts = {} if [hosts.get("unit"), hosts.get("nr")] == over else hosts
 	if not own.is_empty() and own["unit"] != hosts.get("unit"):   # the host never heard that this one has ended and the next has begun
 		_restart(main, hosts)
-	_restart(main, own if not own.is_empty() else hosts)
+	_restart(main, own if not own.is_empty() else hosts, chose, level_comes)
 
 
-static func _restart(main, s: Dictionary) -> void:
+static func _restart(main, s: Dictionary, chose := "", level_comes := false) -> void:
 	var gu: GameUnit = main.opr_army_manager.get_game_unit_by_id(str(s.get("unit", "")))
 	var round_no: int = main.opr_army_manager.current_round
 	if SoloController.unit_gone(gu) or gu.is_activated or int(s["round"]) != round_no \
@@ -8298,8 +8304,9 @@ static func _restart(main, s: Dictionary) -> void:
 	if _ended.get(gu.unit_id) == [round_no, s.get("told"), main.network_manager.table_number.wire()]:
 		gu.activate(1)
 		main.radial_menu_controller._update_activated_markers(gu)
-		main.network_manager.broadcast_unit_activation(gu)
-		main._log_rule_event(BattleLog.Category.GENERAL, "%s has ended its activation: told again after the lost connection." % gu.get_name())
+		choosing = chose if chose == gu.unit_id else ""
+		if not level_comes or choosing == "":
+			choose_again(main, gu)
 		return
 	if attack_landed(gu, round_no) or AttackRecord.at_host or gu.unit_properties.has("embarked_in"):
 		if not AttackRecord.at_host:
@@ -8348,6 +8355,15 @@ static func _put_back(main, gu: GameUnit, s: Dictionary) -> bool:
 		reset_to_start(main, gu, "")
 	_sessions.erase(gu.unit_id)
 	return left
+
+
+## The rings of a choice that was open when the link broke stand again. Without one, or with nobody left to choose, the End
+## alone is told again.
+static func choose_again(main, gu: GameUnit) -> void:
+	if choosing == "" or not main.hotseat_offer_coordinate(gu):
+		choosing = ""
+		main.network_manager.broadcast_unit_activation(gu)
+		main._log_rule_event(BattleLog.Category.GENERAL, "%s has ended its activation: told again after the lost connection." % gu.get_name())
 
 
 static func group_has_moved(main, host: GameUnit, rows: Array = []) -> bool:
