@@ -63,15 +63,48 @@ pub fn charge_of_members(state: &State, u: usize, rules_epoch: u32, own: Vec<(us
     Ok(if own.len() == 1 { own[0].1.into() } else { ChargeBand { far_in: own.iter().map(|o| o.1).fold(0.0, f64::max), own } })
 }
 
+/// A live model's adjustment to the complete band, before terrain and other caps.
+#[derive(Clone, Copy, Default, PartialEq, Eq)]
+pub(crate) struct Change { pub advance: i64, pub rush: i64 }
+
+impl Change {
+    pub(crate) fn apply(self, inches: f64, kind: i64) -> f64 {
+        let delta = match kind {
+            crate::sim::ADVANCE => self.advance,
+            crate::sim::RUSH | crate::sim::CHARGE => self.rush,
+            _ => 0,
+        };
+        if delta == 0 { inches } else { (inches + delta as f64).max(0.0) }
+    }
+}
+
+pub(crate) fn varies(state: &State, u: usize, epoch: u32) -> bool {
+    state.has_movement_change(u, epoch) || state.attached[u].iter().any(|&h| state.has_movement_change(h, epoch))
+}
+
+/// A block must take everyone along. For a loose formation the outer ring can be reached by any one base.
+/// A drop still has to fit each model's own band, even when two of them share the same printed speed.
+pub(crate) fn group_change(state: &State, u: usize, epoch: u32) -> Change {
+    if !varies(state, u, epoch) { return Change::default(); }
+    let block = crate::mv::block::closes_as_block(state, u, epoch);
+    let separate = by_member(state, u, epoch);
+    let movers = crate::mv::step::movers_of(state, u);
+    let changes = movers.iter().filter(|m| !separate || m.unit == u).map(|m| state.movement_change(m.unit, m.model, epoch));
+    if block { changes.min_by_key(|c| c.rush) } else { changes.max_by_key(|c| c.rush) }.unwrap_or_default()
+}
+
 /// The furthest one model may go this activation, per declared mode (inches): `model` of `member`, the squad's or the Hero's index.
 /// A model that has fallen or never was goes nowhere.
-/// All living models of one member have one answer: no army book of 3.6.1 lets a unit of several models buy an item with a movement
-/// rule for only some of them, so the one wearer who differs from the unit is the Hero.
 pub fn model_allowance(statics: &[UnitStatic], state: &State, member: usize, model: usize, seams: Seams, terrain: &Terrain) -> Allowance {
     if state.wounds[member].get(model).is_none_or(|&w| w <= 0) {
         return Allowance { advance: 0.0, rush: 0.0, charge: 0.0, widened_by: Vec::new() };
     }
-    allowance(statics, state, member, seams, terrain)
+    let mut band = allowance(statics, state, member, seams, terrain);
+    let change = state.movement_change(member, model, seams.rules_epoch);
+    band.advance = change.apply(band.advance, crate::sim::ADVANCE);
+    band.rush = change.apply(band.rush, crate::sim::RUSH);
+    band.charge = change.apply(band.charge, crate::sim::CHARGE);
+    band
 }
 
 /// The inch of a Musician in another member of `u`'s unit. AoF army books 3.6.1: the model that has it and its unit move an inch more. His
@@ -107,6 +140,31 @@ pub(crate) fn owners(state: &State, si: usize, models: usize, rules_epoch: u32) 
     if !by_member(state, si, rules_epoch) { return Vec::new(); }
     let who: Vec<usize> = std::iter::once(si).chain(state.attached[si].iter().copied()).flat_map(|u| vec![u; state.positions[u].len()]).collect();
     if who.len() == models { who } else { Vec::new() }
+}
+
+/// Keep the furthest walk for each distinct allowance. Within a member the longest band comes first
+/// for the unit-wide charge envelope, even if a slower model actually walked further.
+pub(crate) fn walks(state: &State, si: usize, models: usize, used: &[f64], far: f64, epoch: u32) -> Vec<(usize, Change, f64)> {
+    if !varies(state, si, epoch) {
+        return walked_by_member(state, si, models, used, epoch).unwrap_or_else(|| vec![(si, 0, far)])
+            .into_iter().map(|(u, _, x)| (u, Change::default(), x)).collect();
+    }
+    if used.len() != models || used.is_empty() || crate::mv::block::closes_as_block(state, si, epoch) {
+        return vec![(si, group_change(state, si, epoch), far)];
+    }
+    let separate = by_member(state, si, epoch);
+    let mut out: Vec<(usize, Change, f64)> = Vec::new();
+    for (m, &x) in crate::mv::step::movers_of(state, si).into_iter().zip(used) {
+        let u = if separate { m.unit } else { si };
+        let change = state.movement_change(m.unit, m.model, epoch);
+        if let Some(row) = out.iter_mut().find(|row| row.0 == u && row.1 == change) {
+            row.2 = row.2.max(x);
+        } else {
+            out.push((u, change, x));
+        }
+    }
+    out.sort_by_key(|r| (r.0, std::cmp::Reverse(r.1.rush)));
+    out
 }
 
 /// Each member of `si`'s unit on a checked drop of `models` models: its index, its furthest model and that model's inches. The squad's

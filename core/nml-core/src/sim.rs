@@ -17495,8 +17495,9 @@ fn resolve_with(
     // EPOCH_19 — the granted SOLO move family, folded for real at the spend
     // (see `solo_move_grant_delta_in`): the same live read the census loop
     // below only logs below the gate.
+    let distance = |u, parts: BandParts| crate::model_allowance::group_change(&next, u, seams.rules_epoch).apply(parts.total(), kind);
     let slowest = crate::model_allowance::slowest(&next, si, seams.rules_epoch,
-        |u| band_parts(statics, state, &next, u, kind, ci, start_of(&next, u), cover, seams, false).total());
+        |u| distance(u, band_parts(statics, state, &next, u, kind, ci, start_of(&next, u), cover, seams, false)));
     let parts = band_parts(statics, state, &next, slowest, kind, ci, start_of(&next, slowest), cover, seams, true);
     // In a charge each member goes its own distance: what lengthened the way of a faster one is named too, and the squad spends its feat
     // although the Hero is the slower one (his own is not in his parts).
@@ -17512,8 +17513,8 @@ fn resolve_with(
         Some(ti) if kind == CHARGE && rule_on(seams.rules_epoch, EPOCH_92_MELEE_CAUSES) => crate::gate::melee_shroud_charge_in(inches, &next, statics, ti),
         _ => inches,
     };
-    let charge_band = if ways.len() == 1 { shrouded(parts.total()).into() } else {
-        crate::mv::charge_band::ChargeBand::of_members(ways.iter().map(|(u, own)| (*u, shrouded(own.total()))).collect())
+    let charge_band = if ways.len() == 1 { shrouded(distance(slowest, parts)).into() } else {
+        crate::mv::charge_band::ChargeBand::of_members(ways.iter().map(|(u, own)| (*u, shrouded(distance(*u, *own)))).collect())
     };
     if feat_in != 0.0 {
         let at = standing_member(&next, si, seams).unwrap_or(si); // the member whose feat the band above read
@@ -17997,6 +17998,10 @@ fn resolve_with(
     } else {
         kind
     };
+    let committed = dice.as_ref().and_then(|d| d.0.committed_move).unwrap_or(kind);
+    if !charge_void && speed_feat_moves(committed) && rule_on(seams.rules_epoch, crate::acts::PENDING_EPOCH_SPEED_DEBUFF_MODEL) {
+        speed_debuff::spend(statics, &mut next, si, dice.as_mut().map(|(tray, _)| &mut **tray));
+    }
     if moved && !(kind == HOLD && rule_on(seams.rules_epoch, crate::acts::PENDING_EPOCH_BOUNDING_ON_HOLD)) && rule_on(seams.rules_epoch, EPOCH_76_MOVE_FIXES) {
         let at = standing_member(&next, si, seams).unwrap_or(si); // the member whose rows the band above read
         spend_move_rows(statics, &mut next, at, kind, seams.rules_epoch, dice.as_mut().map(|(t, _)| &mut **t));
