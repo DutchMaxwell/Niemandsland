@@ -167,10 +167,7 @@ pub fn start_rolls_of(statics: &[UnitStatic], state: &State, unit: &str, stream:
     if !start_rolls::asks_each(state, si, rules_epoch) { return d; }
     let mut rng = GodotRng { state: stream as u64, inc: (PCG_DEFAULT_INC_64 << 1) | 1 };
     let (rolled, lines) = start_rolls::roll_each(statics, state, si, rules_epoch, &mut rng);
-    let mut own = VarDictionary::new();
-    for (key, inches) in &rolled.own {
-        own.set(key.as_str(), *inches);
-    }
+    let own: VarDictionary = rolled.own.iter().map(|(key, inches)| (key.as_str().to_variant(), inches.to_variant())).collect();
     let lines: VarArray = lines.iter().map(|line| line.as_str().to_variant()).collect();
     d.set("own", &own);
     d.set("lines", &lines);
