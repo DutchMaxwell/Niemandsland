@@ -35,13 +35,14 @@ fn extends(old: BlockPath, next: BlockPath) -> bool {
 pub fn preview(state: &State, u: usize, statics: &[UnitStatic], terrain: &Terrain, half_m: [f64; 2], mode: Mode,
                rolled: f64, trace: &[Pose], target: Option<usize>, seams: Seams) -> Result<Preview, &'static str> {
     let al = crate::activation::allowance(statics, state, u, seams, terrain);
+    let change = crate::model_allowance::group_change(state, u, seams.rules_epoch);
     let band = match mode {
         Mode::Hold => 0.,
-        Mode::Advance => al.advance + rolled,
-        Mode::Rush => al.rush + rolled,
-        Mode::Charge => al.charge + rolled,
+        Mode::Advance => change.apply(al.advance + rolled, crate::sim::ADVANCE),
+        Mode::Rush => change.apply(al.rush + rolled, crate::sim::RUSH),
+        Mode::Charge => change.apply(al.charge + rolled, crate::sim::CHARGE),
     };
-    let named = target.map(|v| (v, al.charge_reach(rolled, PLAYER_DROP_SLACK_IN)));
+    let named = target.map(|v| (v, change.apply(al.charge + rolled, crate::sim::CHARGE) + PLAYER_DROP_SLACK_IN));
     // The rolled step a Hold keeps (`activation::rolled_hold`) may come with a turn as wide as a Hold's.
     // The roll is asked first: nothing dragged yet is a step only for a unit that rolled one.
     let step = |inches| crate::activation::rolled_hold::within_roll(crate::sim::ADVANCE, inches, rolled, state.command_epoch);
@@ -127,7 +128,7 @@ fn follow(state: &State, u: usize, us: &UnitStatic, terrain: &Terrain, half_m: [
         if let Some((v, reach)) = target {
             let judged = |at: Pose| {
                 let frame = crate::regiment::Block { centre: at.centre, facing_rad: at.facing_rad, ..start };
-                let pose = crate::activation::BlockPose { anchor: frame.to_world([0., frame.half_extents[1]]), facing_rad: frame.facing_rad };
+                let pose = crate::activation::BlockPose { anchor: frame.to_world([0., frame.half_extents[1]]), facing_rad: frame.facing_rad, ranks: None };
                 crate::mv::block::placed_charge(state, terrain, u, v, &pose, reach, rules_epoch).ok_or_else(|| "not a regiment block".to_string())?
             };
             let end = match crate::mv::block::with_charge_ground(state, terrain, u, v, reach, rules_epoch, |ground, name, holds| {

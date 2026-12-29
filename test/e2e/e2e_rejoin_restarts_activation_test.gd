@@ -611,6 +611,49 @@ func test_a_shaken_block_has_its_pivot_again() -> void:
 	assert_float(rad_to_deg(angle_difference(start, again.rotation.y))).override_failure_message(_log()).is_equal_approx(90.0, 0.1)
 
 
+func test_activate_loses_the_link_during_reanimation(host: bool, pause: bool,
+		test_parameters := [[true, false], [false, false], [false, true]]) -> void:
+	await _table("gf", false, _row("a", "Mine", 2))
+	var mine := _unit("Mine")
+	mine.unit_properties["special_rules"] = ["Reanimation"]
+	mine.unit_properties["faction_folder"] = "robot_legions"
+	mine.models[1].wounds_current = 0
+	mine.models[1].is_alive = false
+	var before := _state()
+	_t.net.is_host = host
+	var rolls := [0]
+	_t.main.dice_roller_control.roll_started.connect(func() -> void: rolls[0] += 1)
+	_t.main.dice_roller_control.roll_started.connect(func() -> void:
+		if pause:
+			ArmyImportFlow.host_paused(_t.main)   # The guest still has a connection to the relay.
+		else:
+			_t.net.active = false
+			_t.net.is_host = false, CONNECT_ONE_SHOT)
+	assert_bool(SkirmishTable.next_dice(_t.main, [6])).is_true()
+	await _t.main.radial_menu_controller.card_start_activation(mine)
+	assert_int(rolls[0]).is_equal(1)
+	assert_bool(CoreActivation.start_running(_t.main, mine)).is_false()
+	assert_bool(CoreActivation.session_open(mine.unit_id)).is_equal(host)
+	assert_bool(mine.models[1].is_alive).is_equal(host)
+	assert_int(mine.models[1].wounds_current).is_equal(int(host))
+	assert_bool(mine.unit_properties.has("reanimated_round")).is_equal(host)
+	assert_bool(mine.unit_properties.has("activation_started_round")).is_equal(host)
+	assert_array(_frames("sync_reanimation")).is_empty()
+
+	_t.net.active = true
+	await _rejoin(_state() if host else before)
+	var loaded := _unit("Mine")
+	if not host:
+		assert_bool(SkirmishTable.next_dice(_t.main, [6])).is_true()
+		await _t.main.radial_menu_controller.card_start_activation(loaded)
+		assert_bool(CoreActivation.session_open(loaded.unit_id)).is_true()
+		assert_array(_frames("sync_reanimation")).has_size(1)
+	assert_int(rolls[0]).is_equal(1 if host else 2)
+	assert_bool(loaded.models[1].is_alive).is_true()
+	assert_int(int(loaded.unit_properties.get("reanimated_round", -1))).is_equal(1)
+	assert_int(int(loaded.unit_properties.get("activation_started_round", -1))).is_equal(1)
+
+
 ## A waiting Reanimation choice is cut by a rejoin whose newer host state has the round's stamps already (and an
 ## observer peer is connected): the cut start sends nothing that takes the loaded stamps back.
 func test_a_rejoin_with_newer_stamps_leaves_them_alone() -> void:
@@ -658,6 +701,7 @@ func test_a_rejoin_with_newer_stamps_leaves_them_alone() -> void:
 	var changed: Array = _frames("sync_unit_property").filter(func(f: Dictionary) -> bool:
 		var a: Array = f["p"]["a"]
 		return a.size() >= 2 and str(a[0]) == mine.unit_id and str(a[1]) in ["reanimated_round", "activation_started_round"])
+	changed.append_array(_frames("sync_reanimation"))
 	assert_array(changed).override_failure_message("the cut start sends a stamp change after the rejoin: %s" % [changed]).is_empty()
 	var loaded := _unit("Mine")
 	assert_int(int(loaded.unit_properties.get("reanimated_round", -1))).override_failure_message("the newer state's Reanimation stamp was taken back").is_equal(2)
@@ -891,6 +935,42 @@ func test_a_player_who_stays_away(shot: bool, test_parameters := [[false], [true
 	assert_dict(CoreActivation.told_start(1)).override_failure_message("nobody settled it:\n" + _log()).is_empty()
 	assert_bool(_unit("Mine").is_activated).override_failure_message(_log()).is_equal(shot)
 	assert_float(_z("Mine")).override_failure_message(_log()).is_equal(7.0 if shot else 12.0)
+
+
+## The host gives a lost player's seat to the computer only when the player's time is over and nothing of theirs is open here:
+## the computer would act with the unit whose attack is still to be finished, and the player would come back to a seat that is gone.
+func test_the_computer_waits_for_a_lost_players_seat(door: String, attack: bool, test_parameters := [["F11", false], ["F11", true],
+		["switch", false], ["ask", false]]) -> void:
+	await _table()
+	_t.net.is_host = true
+	_t.guest_leaves()
+	_t.net.seats_away[2] = Time.get_ticks_msec()   # this net stands outside the tree and keeps no time of its own
+	if attack:   # the time is over, and this table still finishes what the player had begun
+		CoreActivation.on_start_told(_t.main, {"unit": _unit("Foe").unit_id, "nr": 1, "round": _t.main.opr_army_manager.current_round,
+			"table": _t.net.table_number.wire()}, 2)
+		_t.net.seat_is_settled(2)
+	_t.net.wire.clear()
+	match door:
+		"F11":
+			await _t.main._run_solo_ai_turn()
+		"switch":
+			_t.main._on_solo_ai_toggled(true, 2)
+		"ask":
+			_t.main._on_solo_ai_toggled(true, 2, 3)
+	await _t.runner.simulate_frames(3)
+	assert_dict(_t.main.solo_ai_slots).override_failure_message("the computer has the seat").is_empty()
+	assert_bool(_unit("Foe").is_activated).override_failure_message("the computer has played it:\n" + _log()).is_false()
+	var said := "P2 lost the connection and may still come back"
+	if door == "ask":
+		assert_str(str(_t.net.wire.filter(func(f: Dictionary) -> bool: return f["t"] == "ask_ai_seat"))).contains(said)
+	else:
+		assert_bool(_t.toast_shows(said)).override_failure_message("the host does not read why").is_true()
+	if attack:
+		CoreActivation.forget_end(_t.main, _unit("Foe"))
+	else:
+		_t.net.seat_is_settled(2)
+	_t.main._on_solo_ai_toggled(true, 2)
+	assert_array(_t.main.solo_ai_slots.keys()).override_failure_message("the seat is never free again").is_equal([2])
 
 
 ## The attempt of the full table that the host has sent last.

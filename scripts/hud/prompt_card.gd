@@ -207,16 +207,17 @@ func set_title_tone(colour: Color) -> void:
 	_title_label.add_theme_color_override(&"font_color", colour)
 
 
-func answer(unanswered: Variant = false) -> Signal:
+func answer(unanswered: Variant = false, cut := Callable()) -> Signal:
 	var wait := AnswerWait.new()
-	_watch_answer(self, wait, unanswered)
+	_watch_answer(self, wait, unanswered, cut)
 	return wait.done
 
 
-static func _watch_answer(card: PromptCard, wait: AnswerWait, unanswered: Variant) -> void:
+static func _watch_answer(card: PromptCard, wait: AnswerWait, unanswered: Variant,
+		cut := Callable()) -> void:
 	var tree := Engine.get_main_loop() as SceneTree
-	await tree.process_frame
-	while is_instance_valid(card) and card._outcome.is_empty() and card.is_inside_tree():
+	while is_instance_valid(card) and card._outcome.is_empty() and card.is_inside_tree() \
+			and not (cut.is_valid() and cut.call()):
 		await tree.process_frame
 	if not is_instance_valid(card):
 		return   # freed without an answer: the caller ends silently, as on main

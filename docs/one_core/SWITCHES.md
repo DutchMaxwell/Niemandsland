@@ -19,12 +19,13 @@ set it before the game starts; the tests bypass the env and set the static seam 
 | `NML_ONE_CORE_CHOICE_TAKEDOWN_MODEL` | ON (`0` / `off` turns it off) | `scripts/solo/core_activation.gd:461` (built from `CHOICE_KINDS`, `:448` / `CHOICE_DEFAULT_ON`, `:449`) | In solo play the player picks a model for Takedown Shot or Takedown Strike. From epoch 192 a volley aimed at a joined Hero offers the whole unit, including the Hero. A melee attack against the unit also offers the Hero. Turning this off leaves the pick to the core. | no step named yet; the kill-credit widening P4.D-34 needs the choice, no retirement step is written |
 | `NML_ONE_CORE_CHOICE_STRIKE_BACK` | ON (`0` / `off` turns it off) | `scripts/solo/core_activation.gd:461` (built from `CHOICE_KINDS`, `:448` / `CHOICE_DEFAULT_ON`, `:449`) | The same family's melee strike-back member: with it on a charge against a human-owned defender probes `strike_back:<charger>:<defender>` so the defender chooses whether to strike back; off = automatic strike-back | no step named yet |
 | `NML_ONE_CORE_CHOICE_REANIMATION` | ON (`0` / `off` turns it off) | `scripts/solo/core_activation.gd:461` (built from `CHOICE_KINDS`, `:448` / `CHOICE_DEFAULT_ON`, `:450`) | The same family's Reanimation member: with it on a human-owned activation start outside online rooms probes `reanimation:<unit>` so the owner allocates restored models; off = automatic allocation | no step named yet |
+| `NML_ONE_CORE_CHOICE_PARRY_PICK` | OFF (`1` / `on` turns it on; from rules epoch 245) | `scripts/solo/core_activation.gd:501` (built from `CHOICE_KINDS`, `:488`) | The same family's Parry member: with it on, from rules epoch 245, a melee defender whose Parry roll can cancel only some hits from more than one group is asked which hits to block; the answer is `<counts>@<mark>` and the core applies it. Off = the core keeps its suggested hits | no step named yet |
 
 The choice switches share one read (`NML_ONE_CORE_CHOICE_<KIND>`, upper-cased id prefix at `:461`).
-`CHOICE_KINDS` (`:448`) lists the five probe-gated kinds tabled above (`takedown_model`, `wound_alloc`,
-`interference`, `strike_back`, `reanimation`) checked by `any_choice_enabled()`. `CHOICE_DEFAULT_ON`
-(`:449`–`:450`) decides which kinds start ON (`0` / `off` opts out) — covering those five plus the
-inline runtime choice kinds (`versatile_mode`, `spot_markers`, `blast_split`, `push`, `push_to`,
+`CHOICE_KINDS` (`:448`) lists the six probe-gated kinds tabled above (`takedown_model`, `wound_alloc`,
+`interference`, `strike_back`, `reanimation`, `parry_pick`) checked by `any_choice_enabled()`. `CHOICE_DEFAULT_ON`
+(`:449`–`:450`) decides which kinds start ON (`0` / `off` opts out) — covering five of those six (`parry_pick`
+is off unless turned on) plus the inline runtime choice kinds (`versatile_mode`, `spot_markers`, `blast_split`, `push`, `push_to`,
 `push_replace`, `post_melee`, `hero_morale`, `tag_target`, `mind_control`). The last two let the player
 pick Precision Tag targets and direct a forced move after a failed morale test. Set
 `NML_ONE_CORE_CHOICE_TAG_TARGET` or `NML_ONE_CORE_CHOICE_MIND_CONTROL` to `0` or `off` to

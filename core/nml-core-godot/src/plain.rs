@@ -625,6 +625,7 @@ pub fn build_state(
         speed_debuff: Vec::new(),
         bearers: Vec::with_capacity(n),
         carried_rules: Vec::with_capacity(n),
+        outfits: Rc::default(),
         regiment: Vec::new(),
         mods: Vec::with_capacity(n),
         mods_base: Vec::with_capacity(n),
@@ -664,6 +665,7 @@ pub fn build_state(
         second_wind_start: Default::default(),
         second_wind_round: -1,
         second_wind_uses: Default::default(),
+        walk_ranks: None,
         sidestep_budget: nml_core::state::SidestepBudget {
             round: dint(&sub_dict(plain, "sidestep_budget"), "round", 0),
             used: dint(&sub_dict(plain, "sidestep_budget"), "used", 0),
@@ -868,6 +870,7 @@ pub fn build_state(
     if st.regiment.iter().all(Option::is_none) {
         st.regiment.clear();
     }
+    st.outfits = nml_core::returned_gear::at_start(&st, rules_epoch);
     st.rebuild_sees();
     Ok(Captured { state: st, extras, mask, has_los, dropped })
 }

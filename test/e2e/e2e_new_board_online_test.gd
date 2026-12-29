@@ -61,6 +61,21 @@ func _other(number := 913825) -> Dictionary:
 	return rec
 
 
+## A guest whose link is down is told and lays no board; the table stays.
+@warning_ignore('unused_parameter')
+func test_a_guest_without_a_link_is_told_and_lays_no_board(timeout := 120000, do_skip := not ClassDB.class_exists("NmlCore"),
+		skip_reason := "NmlCore extension not loaded") -> void:
+	_t.net.is_host = false
+	_t.net.table_number.open_room()
+	_t.net.active = false
+	var before := _code()
+	_t.net.wire.clear()
+	assert_bool(_t.main.new_board()).override_failure_message("the guest with a broken link laid a board").is_false()
+	assert_str(_code()).override_failure_message("the guest laid a board").is_equal(before)
+	assert_array(_sent("propose_new_board")).override_failure_message("the guest asked with its link down").is_empty()
+	assert_bool(_t.toast_shows("Only the host edits the map.")).override_failure_message("nobody told the player: " + _t.toast_text()).is_true()
+
+
 ## The open questions about a board; the host's question about the rules also comes when somebody joins.
 func _cards() -> Array:
 	return _t.main.get_children().filter(func(c: Node) -> bool:
