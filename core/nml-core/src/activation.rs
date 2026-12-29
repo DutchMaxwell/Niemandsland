@@ -2143,6 +2143,13 @@ fn step_recorded(statics: &[UnitStatic], state: &State, unit: &str, terrain: &Te
             return ActStep::Refused { index: at_intent, reason: "placement does not match the unit's models".to_string() };
         }
     }
+    // AoF: Regiments: a block's models set down somewhere else name its pose, else its front stays behind.
+    if let (None, Some((p, _)), Some(si)) = (block_pose, &placed, at) {
+        let off = !stood_still(&state.positions[si], &p[..state.positions[si].len().min(p.len())]);
+        if off && rule_on(seams.rules_epoch, crate::acts::PENDING_EPOCH_AOFR_BLOCK_MOVE) && crate::regiment::block(state, si).is_some() {
+            return ActStep::Refused { index: at_intent, reason: format!("{name}: a block is set down with its pose") };
+        }
+    }
     // A placed Advance can end where it began. Check its route even when effective_kind reports Hold; a block's turn
     // on a Hold is checked too.
     let check_path = kind != HOLD || stepped.is_some() || pose.is_some() || (aircraft && matches!(declared, ADVANCE | RUSH) && placed.is_some());
@@ -2196,6 +2203,7 @@ fn step_recorded(statics: &[UnitStatic], state: &State, unit: &str, terrain: &Te
         if kind == CHARGE && !searched && rule_on(seams.rules_epoch, crate::acts::EPOCH_115_PLACED_CHARGE) {
             if let Some(tid) = action.charge.as_deref().and_then(|k| state.roster.index.get(k).copied()) {
                 let mut trial = placed_state(state, si, p, seams);
+                stand_block(&mut trial, si, pose, seams.rules_epoch);   // the hop below is judged from where the block stands
                 // Only live placement brings landing geometry. Check contact after the same validated jump as combat.
                 if let (false, Some(Input::TeleportSpace { from, table, .. })) = (paid_beats, t.get(at_intent - 1)) {
                     let mut tray = Tray::supplied(Vec::new());

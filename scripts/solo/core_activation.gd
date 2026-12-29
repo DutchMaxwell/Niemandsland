@@ -2972,8 +2972,9 @@ static func ai_transcript(main, unit: GameUnit, report: Dictionary, target: Game
 		paid_entry["bounding_in"] = float(report["bounding_in"])
 	var placed := {"t": "placed", "positions": at, "trails": trails}
 	var block := _ai_block(main.solo_controller, unit)
-	if not block.is_empty():
-		placed["pose"] = block.pose
+	var pose: Dictionary = block.pose if not block.is_empty() else _block_drop_pose(main, unit)   # a block always names its pose
+	if not pose.is_empty():
+		placed["pose"] = pose
 	var tape := [{"t": "begin"}] + ([paid_entry] if start_paid_input else []) + [placed]
 	if intent.has("teleport") and report.has("teleport_space"):
 		tape.append(report["teleport_space"])

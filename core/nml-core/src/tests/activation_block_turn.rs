@@ -355,3 +355,18 @@ fn a_block_that_arrives_stands_with_its_front() {
     assert!(off < 0.01, "the front stayed {off:.1}\" behind");
     assert_eq!(arrive(BLOCK - 1).1, held.regiment[0].unwrap().anchor);
 }
+
+/// Models set down without the block's pose would leave its front where it stood.
+#[test]
+fn a_block_placed_without_its_pose_is_refused() {
+    let (st, statics) = line();
+    let step = |epoch, east: f64| {
+        let (at, _) = placed(&st, 0.0, east);
+        let order = [Input::Begin, Input::Placed { pose: None, at, trails: vec![], free: false }, intent(ADVANCE, None)];
+        step_activation(&statics, &st, "a", &table(), seams(epoch), &order, true)
+    };
+    let refused = |s| matches!(s, ActStep::Refused { reason, .. } if reason == "Guard: a block is set down with its pose");
+    assert!(refused(step(BLOCK, 3.0)));
+    done(step(BLOCK, 0.0));   // the rows of a cast or a charge name where the models stand
+    assert!(!refused(step(BLOCK - 1, 3.0)));
+}
