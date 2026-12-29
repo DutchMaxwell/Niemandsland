@@ -638,6 +638,7 @@ func test_online_the_guests_hero_alone_is_booked_on_both_tables(timeout := 12000
 		return
 	_net.is_host = false
 	_net.my_slot = 2
+	_main.opr_army_manager.rule_state.erase("second_wind_round_uses")
 	for u: GameUnit in [hero, hero.get_attached_to()]:
 		u.is_activated = true
 	await _command("second_wind_spent", booked[0].p, 1)
