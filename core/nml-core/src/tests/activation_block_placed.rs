@@ -50,7 +50,7 @@ fn a_walk_after_a_placement_starts_at_the_new_front() {
     let (st, statics) = facing(30.0);
     let after = set_down(&st, &statics, BLOCK, 6.0);
     let at: Vec<[f64; 3]> = after.positions[0].iter().chain(&after.positions[1]).map(|p| [p[0], p[1], p[2] + 5.0 * IN]).collect();
-    let pose = BlockPose { anchor: [0.3, 0.0, FRONT + 11.0 * IN], facing_rad: 0.0 };
+    let pose = BlockPose { anchor: [0.3, 0.0, FRONT + 11.0 * IN], facing_rad: 0.0, ranks: None };
     let drop = Drop { mode: ADVANCE, placed: at, pose: Some(pose), ..Default::default() };
     let check = check_move(&statics, &after, 0, seams(BLOCK), &table(), &drop, true);
     assert!(matches!(check, Check::Ok { .. }), "{check:?}");
