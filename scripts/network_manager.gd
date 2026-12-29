@@ -1573,13 +1573,10 @@ func broadcast_sort_table() -> void:
 
 
 func _reanimation_refusal(unit_id: String, restored: Array) -> String:
-	if not army_manager:
-		return "the table has no army manager"
+	if not army_manager: return "the table has no army manager"
 	var unit: GameUnit = army_manager.get_game_unit_by_id(unit_id)
-	if unit == null:
-		return "unknown unit"
-	if unit.is_attached():
-		return "a joined Hero cannot start alone"
+	if unit == null: return "unknown unit"
+	if unit.is_attached(): return "a joined Hero cannot start alone"
 	var sender := _get_sender()
 	if sender > HOST_PEER_ID and not _sender_owns(sender, unit):
 		return "the sender does not own the unit"
@@ -1587,13 +1584,11 @@ func _reanimation_refusal(unit_id: String, restored: Array) -> String:
 		if not row is Array or row.size() != 4 or not row[0] is String or not row[1] is int or not row[2] is int:
 			return "invalid model row"
 		var owner: GameUnit = army_manager.get_game_unit_by_id(row[0])
-		if owner == null:
-			return "unknown unit %s" % row[0]
+		if owner == null: return "unknown unit %s" % row[0]
 		if CoreActivation.acting(owner) != unit:
 			return "%s belongs to a different unit" % row[0]
 		var model := owner.get_model(row[1])
-		if model == null:
-			return "unknown model %s[%d]" % [row[0], row[1]]
+		if model == null: return "unknown model %s[%d]" % [row[0], row[1]]
 		if row[2] < 1 or row[2] > model.wounds_max:
 			return "invalid wounds for %s[%d]" % [row[0], row[1]]
 		if row[3] != null and (not row[3] is Vector3 or not row[3].is_finite() or not is_instance_valid(model.node)):

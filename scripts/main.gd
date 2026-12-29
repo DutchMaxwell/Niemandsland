@@ -7455,6 +7455,8 @@ func _solo_prompt_core_reanimation(unit: GameUnit, successes: int, options: Arra
 		"recommended": {}, "outcome": [], "spots": pick_spots, "reanimation_request": _solo_owner_active_key}
 	var outcome: Array = _solo_model_pick["outcome"]
 	var skipped: Array = []
+	# A remote request follows its own cancellation, independent of the local start.
+	var cut := _start_cut(unit if _solo_owner_active_key.is_empty() else null)
 	var owner_key := _bind_owner_cancel(func() -> void: skipped.append(true))
 	var slot_picks: Array[String] = []
 	var dead_clicks: Array[String] = []
@@ -7470,6 +7472,7 @@ func _solo_prompt_core_reanimation(unit: GameUnit, successes: int, options: Arra
 			if not is_inside_tree():
 				break
 			await get_tree().process_frame
+			if cut.call(): skipped.append(true)
 		if not is_inside_tree() and outcome.is_empty() and skipped.is_empty() and not _solo_model_pick.is_empty():
 			break
 		if not skipped.is_empty() or _solo_model_pick.is_empty():
@@ -7817,7 +7820,7 @@ func _solo_log_versatile_pick(member: GameUnit, ap_mode: bool) -> void:
 ## means: the safe refusal for a yes / no question, the RECOMMENDED mode where both buttons are game
 ## options (Versatile, UI audit A-4).
 func _solo_ask(title: String, text: String, ok_text: String, cancel_text: String,
-		unanswered: bool = false, close_accepts := false) -> bool:
+		unanswered: bool = false, close_accepts := false, cut := Callable()) -> bool:
 	if _solo_leaving: return unanswered   # the table is going: nobody is asked any more
 	var card := PromptCard.new(title, text, ok_text, cancel_text)
 	card.close_accepts = close_accepts
@@ -7825,7 +7828,7 @@ func _solo_ask(title: String, text: String, ok_text: String, cancel_text: String
 	var owner_key := _bind_owner_cancel(func() -> void:
 		if is_instance_valid(card):
 			card.resolve(unanswered))
-	var res: bool = await card.answer(unanswered)
+	var res: bool = await card.answer(unanswered, cut)
 	if not owner_key.is_empty():
 		_solo_owner_cancel.erase(owner_key)
 	return res
@@ -21997,8 +22000,13 @@ func _solo_plan_teleport(unit: GameUnit, report: Dictionary) -> bool:
 	return true
 
 
+func _start_cut(unit: GameUnit) -> Callable:
+	var mark := CoreActivation.start_mark(unit) if unit != null else []
+	return func() -> bool: return not mark.is_empty() and not CoreActivation.start_mark_live(self, unit, mark)
+
+
 func _solo_try_spawn(unit: GameUnit) -> bool:
-	var mark := CoreActivation.start_mark(unit)
+	var cut := _start_cut(unit)
 	var placed := false
 	var core: Object = ClassDB.instantiate("NmlCore")
 	var members: Array = [unit] + unit.get_attached_heroes()
@@ -22024,11 +22032,11 @@ func _solo_try_spawn(unit: GameUnit) -> bool:
 				if not plan.eligible:
 					continue
 				var key: String = plan.key
+				var inserted := await _solo_create_rule_unit(member, model, str(raw), plan.reach, "spawn")
+				if cut.call(): return placed
 				# Replace the maps so the previous value is still available for the sync comparison.
 				offered = offered.merged({key: opr_army_manager.current_round}, true)
 				_sync_unit_property(member, "spawn_offered_round", offered)
-				var inserted := await _solo_create_rule_unit(member, model, str(raw), plan.reach, "spawn")
-				if not mark.is_empty() and not CoreActivation.start_mark_live(self, unit, mark): return placed
 				spent = spent.merged(core.spawn_commit(key, inserted), true)
 				_sync_unit_property(member, "spawn_spent", spent)
 				placed = placed or inserted
@@ -22037,8 +22045,7 @@ func _solo_try_spawn(unit: GameUnit) -> bool:
 
 func _solo_create_rule_unit(carrier: GameUnit, anchor: ModelInstance, raw: String,
 		reach_in: float, origin: String, pooled_casualty := false) -> bool:
-	var host := _solo_combat_unit(carrier)
-	var mark := CoreActivation.start_mark(host) if origin == "spawn" else []
+	var cut := _start_cut(_solo_combat_unit(carrier) if origin == "spawn" else null)
 	var rule := RulesRegistry.base_rule_name(raw)
 	var pattern := RegEx.new()
 	pattern.compile("^[^(]+\\((.+) \\[(\\d+)\\]\\)$")
@@ -22056,15 +22063,15 @@ func _solo_create_rule_unit(carrier: GameUnit, anchor: ModelInstance, raw: Strin
 	var faction := RulesRegistry.faction_of_unit(carrier)
 	var profile: OPRApiClient.OPRUnit = await opr_army_manager.api_client.named_unit_profile(
 		army.army_id if army != null else "", RulesRegistry.system_of_unit(carrier), faction, unit_name, count)
-	if not mark.is_empty() and not CoreActivation.start_mark_live(self, host, mark): return false
+	if cut.call(): return false
 	if profile == null:
 		_log_rule_event(BattleLog.Category.GENERAL, "%s: %s profile is unavailable" % [rule, unit_name], true)
 		return false
 	var remote := not (_solo_is_ai_unit(carrier) or _solo_i_own_unit(carrier))   # Split online: the owner decides
 	var interactive := not (remote or _solo_batch or _solo_is_ai_unit(carrier)) and DisplayServer.get_name() != "headless"
-	if interactive and not await _solo_confirm_rule_unit(rule, unit_name, count):
+	if interactive and not await _solo_confirm_rule_unit(rule, unit_name, count, cut):
 		return false
-	if not mark.is_empty() and not CoreActivation.start_mark_live(self, host, mark): return false
+	if cut.call(): return false
 	var radius := float(maxi(profile.base_size_round, maxi(profile.base_width_mm, profile.base_depth_mm))) * 0.0005
 	if radius <= 0.0:
 		radius = SeparationChecker.DEFAULT_BASE_RADIUS_M
@@ -22085,10 +22092,10 @@ func _solo_create_rule_unit(carrier: GameUnit, anchor: ModelInstance, raw: Strin
 		_log_rule_event(BattleLog.Category.GENERAL, "%s: no legal placement for %s [%d]" % [rule, unit_name, count], true)
 		return false
 	if interactive:
-		positions = await _solo_rule_unit_ghost(shape, zone, blockers, bounds)
+		positions = await _solo_rule_unit_ghost(shape, zone, blockers, bounds, cut)
 	elif remote:
 		positions = await _reinforcement_owner_spots(carrier, [rule, unit_name, count, shape, zone, blockers, bounds, positions], positions, "rule_unit")
-	if not mark.is_empty() and not CoreActivation.start_mark_live(self, host, mark): return false
+	if cut.call(): return false
 	if CoreActivation.left_behind(self, carrier): return false
 	# A lethal regiment hit has already decided the casualty. Its last model still
 	# blocks space above until Split finishes and the pool takes the final wound.
@@ -22172,8 +22179,8 @@ func _solo_spawn_profile_stamp(carrier: GameUnit, raw: String) -> Dictionary:
 	return stamp
 
 
-func _solo_confirm_rule_unit(rule: String, unit_name: String, count: int) -> bool:
-	return await _solo_ask(rule, "Place %s [%d]?" % [unit_name, count], "OK", "Cancel")
+func _solo_confirm_rule_unit(rule: String, unit_name: String, count: int, cut := Callable()) -> bool:
+	return await _solo_ask(rule, "Place %s [%d]?" % [unit_name, count], "OK", "Cancel", false, false, cut)
 
 
 ## The owner's half of a new unit another machine creates: the same card and ghost (headless: the asker's spots).
@@ -22236,7 +22243,7 @@ func _solo_rule_unit_spots(shape: Array, zone: Dictionary, blockers: Array, boun
 	return []
 
 
-func _solo_rule_unit_ghost(shape: Array, zone: Dictionary, blockers: Array, bounds: Rect2) -> Array:
+func _solo_rule_unit_ghost(shape: Array, zone: Dictionary, blockers: Array, bounds: Rect2, cut := Callable()) -> Array:
 	var ghost := PlacementGhost.new()
 	add_child(ghost)
 	var chosen: Array = []
@@ -22250,6 +22257,7 @@ func _solo_rule_unit_ghost(shape: Array, zone: Dictionary, blockers: Array, boun
 		if not is_inside_tree():
 			return []   # left the tree (End Battle) — no placement
 		await get_tree().process_frame
+		if not answer.done and is_instance_valid(ghost) and cut.is_valid() and cut.call(): ghost.cancel()
 	return chosen
 
 
