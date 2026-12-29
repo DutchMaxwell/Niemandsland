@@ -5259,7 +5259,7 @@ func _aura_casters(slot: int, caster_unit: GameUnit, exclude: GameUnit, priced :
 	# Keep both appearances of an attached hero. The core deduplicates by instance after the
 	# host checks, so a destroyed host does not hide a surviving hero's own roster entry.
 	var rows: Array = []
-	for host: GameUnit in army_manager.get_game_units_for_player(slot):
+	for host: GameUnit in _side_units(slot):
 		if host == null:
 			continue
 		var host_live := not host.is_destroyed()
@@ -5267,12 +5267,14 @@ func _aura_casters(slot: int, caster_unit: GameUnit, exclude: GameUnit, priced :
 		for member: GameUnit in [host] + host.get_attached_heroes():
 			if member == null:
 				continue
+			var owned := int(member.unit_properties.get("player_id", 0)) == slot
 			var is_battery: bool = AuraPicks.has_rule(member, "Spell Accumulator") \
 					or not RulesRegistry.unit_rules_of_primitive(member, "Spell Accumulator").is_empty()
 			var id := member.get_instance_id()
 			var at: GameUnit = member if member.models.size() > 0 else host
 			var battery := AuraPicks.origin(at, "Spell Accumulator") if is_battery else at
-			rows.append({"host": host, "unit": member, "id": id, "tokens": int(priced.get(id, member.casts_current)),
+			rows.append({"host": host, "unit": member, "id": id,
+				"tokens": int(priced.get(id, member.casts_current)) if owned else 0,
 				"d": MoveIntent.distance_inches(from, unit_centre(at)), "same": host == caster_unit, "at": at, "source": battery,
 				"of": (member.get_attached_to() if member.is_attached() else member).get_instance_id(),
 				"gap": CoreActivation.own_base_gap_in(caster_unit, at if member.is_caster() else battery),
@@ -5280,7 +5282,7 @@ func _aura_casters(slot: int, caster_unit: GameUnit, exclude: GameUnit, priced :
 				"caster": member.is_caster(), "battery": is_battery and (member.pool == null or member.is_caster()), "blocked": blocked.has(id)})
 			if member.pool != null:
 				rows.insert(-1, rows[-1].merged({"unit": member.pool, "id": member.pool.get_instance_id(), "caster": false, "battery": is_battery,
-					"tokens": int(priced.get(member.pool.get_instance_id(), member.pool.casts_current))}, true))
+					"tokens": int(priced.get(member.pool.get_instance_id(), member.pool.casts_current)) if owned else 0}, true))
 	# A battery row carries its base gap to every caster row: the core decides who may spend its tokens.
 	for row: Dictionary in rows:
 		if row.battery:
