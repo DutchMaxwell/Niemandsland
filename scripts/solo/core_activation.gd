@@ -4022,8 +4022,12 @@ static func land_step(main, active: GameUnit, landings: Array, start_models: Arr
 			elif (by_slot[slot] if slot >= 0 and slot < by_slot.size() else null) != m:
 				push_error("CoreActivation.land_step: slot %d of %s is not the model at %s" % [slot, entry["unit"], lm["at"]])
 			done[landed_key] = m
-			if not m.is_alive and not bool(lm["dead"]):   # taken off by hand under the dice: it does not come back
-				main._log_rule_event(BattleLog.Category.COMBAT, "%s: a model left the table under the dice, its wounds go with it." % lgu.get_name())
+			# Only a living model of the core's board is landed on, and Reanimation stands its own up (`_land_reanimation`). So this one was
+			# taken off by hand under the dice, and it does not come back - or a cut attack goes on and tells of its death further down.
+			if not m.is_alive and not bool(lm["dead"]):
+				if not landings.any(func(l: Dictionary) -> bool: return l["unit"] == entry["unit"] and l["models"].any(
+						func(x: Dictionary) -> bool: return int(x["slot"]) == slot and bool(x["dead"]))):
+					main._log_rule_event(BattleLog.Category.COMBAT, "%s: a model left the table under the dice, its wounds go with it." % lgu.get_name())
 				continue
 			var before := m.wounds_current
 			if bool(lm["dead"]) and m.is_alive:   # not alive: a cut attack goes on, the wound came through and the record of it did not

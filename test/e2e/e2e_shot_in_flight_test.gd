@@ -122,3 +122,19 @@ func test_a_target_taken_off_under_the_shot(gone: Array, test_parameters := [[[0
 	assert_int(t.count("Enemy: a model left the table under the dice")).override_failure_message("%s" % [t.lines]).is_equal(1 if 0 in gone else 0)
 	for m: ModelInstance in foe.get_alive_models():
 		assert_int(m.wounds_current).override_failure_message("asked %s: %s" % [asked, t.lines]).is_equal(TOUGH if 0 in gone else TOUGH - hits)
+
+
+## An attack that was cut off goes on after its wounds came through and the record of them did not: the core tells again of a model's
+## wounds and then of its death. It fell by those, so it does not come back in between and nobody says that it was taken off.
+func test_a_death_told_again_is_no_model_taken_off() -> void:
+	await _shot_waits(true, 2)
+	var start := CoreActivation._start_models(t.main)
+	var fallen := foe.models[0] as ModelInstance
+	var at: Vector3 = fallen.node.global_position
+	fallen.apply_damage(TOUGH)
+	var told := func(left: int) -> Dictionary: return {"unit": foe.unit_id, "loss_line": false,
+			"models": [{"slot": 0, "at": at, "wounds_left": left, "dead": left == 0}]}
+	await CoreActivation.land_step(t.main, shooter, [told.call(1), told.call(0)], start, {})
+	assert_bool(fallen.is_alive).override_failure_message("it came back: %s" % [t.lines]).is_false()
+	assert_int(t.count("Enemy: a model left the table under the dice")).override_failure_message("%s" % [t.lines]).is_equal(0)
+	assert_int(foe.get_alive_count()).is_equal(1)
