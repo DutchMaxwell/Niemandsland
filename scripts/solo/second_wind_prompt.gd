@@ -81,28 +81,11 @@ static func _card(main: Node, seat: int, units: Array[GameUnit]) -> String:
 	return await _answer(main, card, CLOSED)
 
 
-## Only the acting army's current count can increase. A duplicate or late frame is harmless.
-static func _mirror_coop_uses(main: Node, unit: GameUnit, p: Dictionary) -> void:
-	if not p.get("uses") is Dictionary:
-		return
-	var army: OPRArmyManager = main.opr_army_manager
-	var key := "%d:%d" % [army.current_round, int(unit.unit_properties.get("player_id", 0))]
-	var uses: Dictionary = army.rule_state.get_or_add("second_wind_round_uses", {})
-	var count := int(p.uses.get(key, 0))
-	if count > int(uses.get(key, 0)):
-		uses[key] = count
-		unit.is_fatigued = false
-		reopen(main, unit)
-
-
 ## The other machine's messages (`main._on_network_command`).
 static func on_command(main: Node, type: String, p: Dictionary, from_peer: int) -> void:
-	var unit: GameUnit = main.opr_army_manager.game_units.get(str(p.get("unit_id", "")))
 	if not _online_room(main):
-		if type == "second_wind_spent" and unit != null and main._solo_alternation_active() \
-				and main.network_manager != null and main.network_manager.is_multiplayer_active():
-			_mirror_coop_uses(main, unit, p)
 		return
+	var unit: GameUnit = main.opr_army_manager.game_units.get(str(p.get("unit_id", "")))
 	if not main._turn_is_host():
 		if from_peer != 1:
 			return
@@ -224,9 +207,15 @@ static func _spend(main: Node, unit: GameUnit) -> bool:
 	return true
 
 
-## Guest: book what the host booked. Absolute values, so a state push for the same spend stamps nothing twice.
+## Guest: book what the host booked. Only an increase for the current round's acting seat reopens, so a duplicate
+## or late frame is harmless and a single-seat AI update merges without dropping another seat's count.
 static func _mirror(main: Node, unit: GameUnit, p: Dictionary) -> void:
-	main.opr_army_manager.rule_state["second_wind_round_uses"] = (p.get("uses", {}) as Dictionary).duplicate()
+	var incoming: Dictionary = p.get("uses", {}) as Dictionary
+	var key := "%d:%d" % [main.opr_army_manager.current_round, int(unit.unit_properties.get("player_id", 0))]
+	var uses: Dictionary = main.opr_army_manager.rule_state.get_or_add("second_wind_round_uses", {})
+	if int(incoming.get(key, 0)) <= int(uses.get(key, 0)):
+		return
+	uses.merge(incoming, true)
 	unit.unit_properties["second_wind_used"] = true
 	unit.is_fatigued = false
 	reopen(main, unit)

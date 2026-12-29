@@ -9046,10 +9046,10 @@ func spend_second_wind(unit: GameUnit) -> String:
 				_sync_unit_latch(m, "vs_mark_round", null)
 	unit.is_activated = spend.activated
 	unit.is_fatigued = spend.fatigued
-	# In co-op either machine can book a new activation, including the computer's.
-	if _preview_depth == 0 and is_ai_seat.is_valid() and is_ai_seat.call(ai_slot) \
+	# In co-op the computer's spend has no prompt wrapper, so send it here (human spends go via SecondWindPrompt._spend).
+	if _preview_depth == 0 and is_ai_seat.is_valid() and is_ai_seat.call(int(unit.unit_properties.get("player_id", 0))) \
 			and network_manager != null and network_manager.is_multiplayer_active():
-		network_manager.send_command("second_wind_spent", {"unit_id": unit.unit_id, "uses": {key: spend.uses}}, 0)
+		network_manager.send_command("second_wind_spent", {"unit_id": unit.unit_id, "uses": _second_wind_round_uses.duplicate()}, 0)
 	for e in RulesRegistry.unit_rules_of_primitive(unit, "Second Wind"):
 		return str((e as Dictionary)["name"])
 	return "Second Wind"

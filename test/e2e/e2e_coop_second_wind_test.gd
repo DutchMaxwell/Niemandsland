@@ -6,6 +6,7 @@ extends GdUnitTestSuite
 ## - Non-co-op solo control keeps existing behavior unchanged.
 
 const E2EBoot := preload("res://test/e2e/e2e_boot.gd")
+const ParityTable := preload("res://test/parity/parity_table.gd")
 const RulesFacade := preload("res://test/support/coop_rules_facade.gd")
 const P1_AT := Vector3(-0.30, 0.0, 0.20)
 const P2_AT := Vector3(-0.10, 0.0, 0.20)
@@ -233,3 +234,58 @@ func test_non_coop_solo_second_wind_unchanged(timeout := 120000) -> void:
 		await get_tree().process_frame
 	assert_bool(saw_p1).is_true()
 	assert_bool(p1.is_activated).is_false()
+
+
+func test_solo_ai_core_plan_does_not_count_on_second_wind_after_round_cap_spent() -> void:
+	_main.solo_coop_table = false
+	_main.solo_ai_slots = {2: true}
+	_main.opr_army_manager.current_round = 4
+	SoloHarness.start(_main, [2], 1)
+	var sc: SoloController = _main.solo_controller
+	sc.game_rounds = 4
+	sc.objectives_provider = func() -> Array: return [Vector3.ZERO]
+	sc.objective_owner_of = func(_i: int) -> int: return 0
+	sc.set_difficulty(2, SoloDifficulty.for_grade("planner_v0"))
+	var p1 := ParityTable._make_unit(_main, {
+		"player": 1, "name": "P1 Far", "models": 2, "tough": 1,
+		"quality": 4, "defense": 4, "x_in": -24.0, "z_step_in": 1.2,
+		"game_system": "gff", "faction_folder": "human_inquisition", "rules": [],
+	}, {})
+	p1.is_activated = true
+	var agent_a := ParityTable._make_unit(_main, {
+		"player": 2, "name": "AI Agent A", "models": 2, "tough": 1,
+		"quality": 4, "defense": 4, "x_in": 24.0, "z_step_in": 1.2,
+		"game_system": "gff", "faction_folder": "human_inquisition", "rules": ["Inquisitorial Agent"],
+	}, {})
+	# 16" from the sole objective at (0,0): one 12" Rush stops 4" short; a Second Wind Rush reaches it and wins round 4.
+	var agent_b := ParityTable._make_unit(_main, {
+		"player": 2, "name": "AI Agent B", "models": 2, "tough": 1,
+		"quality": 4, "defense": 4, "x_in": 16.0, "z_step_in": 1.2,
+		"game_system": "gff", "faction_folder": "human_inquisition", "rules": ["Inquisitorial Agent"],
+	}, {})
+	agent_a.is_activated = true
+	agent_a.unit_properties["second_wind_used"] = true
+	agent_b.is_activated = false
+	for u: GameUnit in [p1, agent_a, agent_b]:
+		u.unit_properties["cost"] = 100
+	SoloController.capture_second_wind_start(_main.opr_army_manager)
+
+	# Control: 0 Second Wind uses recorded -> after Agent B's Rush closes round 4, the search grants it a Second Wind
+	# to reach the objective, so it picks Rush and scores strictly higher than when the round cap is already spent.
+	_main.opr_army_manager.rule_state["second_wind_round_uses"] = {}
+	var st_fresh: Dictionary = sc.capture_board()
+	var pick_fresh: Dictionary = sc._core_plan(st_fresh, 2)
+	assert_bool(bool(pick_fresh.get("used", false))).is_true()
+
+	# Once AI seat 2 has spent its 1 Second Wind grant this round, _core_plan must NOT count on another.
+	_main.opr_army_manager.rule_state["second_wind_round_uses"] = {"4:2": 1}
+	var st_spent: Dictionary = sc.capture_board()
+	var pick_spent: Dictionary = sc._core_plan(st_spent, 2)
+	assert_bool(bool(pick_spent.get("used", false))).is_true()
+	assert_int(int((pick_fresh["action"] as Dictionary).get("kind", -1))).is_equal(AiDecision.Action.RUSH)
+	assert_int(int((pick_spent["action"] as Dictionary).get("kind", -1))).is_equal(AiDecision.Action.HOLD)
+	var fresh_after := float((pick_fresh["expectation"] as Dictionary)["after"])
+	var spent_after := float((pick_spent["expectation"] as Dictionary)["after"])
+	assert_float(fresh_after).override_failure_message(
+		"unspent Second Wind rollout (%.4f) must value the extra activation strictly higher than spent (%.4f):\nfresh=%s\nspent=%s" % [
+			fresh_after, spent_after, str(pick_fresh), str(pick_spent)]).is_greater(spent_after)
