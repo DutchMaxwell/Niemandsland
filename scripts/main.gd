@@ -2968,13 +2968,13 @@ func _solo_mobile_marker_round_start() -> void:
 	var defender := int(SoloController.mission_roles["defender"])
 	var attacker := int(SoloController.mission_roles.get("attacker", 0))
 	var owners: Array = terrain_overlay.get_objective_owners()
-	var human_moves := solo_controller != null and defender == solo_controller.human_slot \
+	var human_moves := solo_controller != null and side_for_slot(defender) == side_for_slot(solo_controller.human_slot) \
 		and not _solo_batch and not _solo_both_ai
 	for i in range(SoloController.mission_markers.size()):
 		var mk: Dictionary = SoloController.mission_markers[i]
 		var edge := int(mk.get("deploy_edge", 0))
 		if i >= owners.size() or not bool(ClassDB.instantiate("NmlCore").call("marker_walks", bool(mk.get("mobile", false)),
-				bool(mk.get("destroyed", false)), edge, int(owners[i]), attacker)):
+				bool(mk.get("destroyed", false)), edge, int(owners[i]), side_for_slot(attacker))):
 			continue   # the rules core names the markers that walk (mission::marker_walks)
 		var from: Vector3 = terrain_overlay.get_objectives()[i]
 		var to: Vector3 = CoreActivation.rules_core().vip_walk(from, edge, table.table_size * 12.0)
@@ -3319,7 +3319,7 @@ func _solo_defender_disc_marker() -> void:
 func _solo_vip_apply(start: Dictionary, picked: Variant = null) -> void:
 	var spec: Dictionary = MissionCatalog.get_mission(_solo_mission_id).get("markers", {})
 	var defender := int(SoloController.mission_roles.get("defender", 0))
-	var setup: Dictionary = CoreActivation.rules_core().vip_setup(defender, start.pos, start.deploy_edge, picked, table.table_size * 12.0)
+	var setup: Dictionary = CoreActivation.rules_core().vip_setup(side_for_slot(defender), start.pos, start.deploy_edge, picked, table.table_size * 12.0)
 	var pos: Vector2 = setup.pos
 	SoloController.mission_markers = SoloController.marker_metadata(spec)
 	for mk in SoloController.mission_markers:
@@ -3329,7 +3329,7 @@ func _solo_vip_apply(start: Dictionary, picked: Variant = null) -> void:
 	DeploymentCatalog.register_style("marker_disc_12", DeploymentCatalog.disc_style(pos, setup.radius_in))
 	var gaps: Vector2 = table.table_size * 6.0 - pos.abs()
 	_log_rule_event(BattleLog.Category.GENERAL, MissionCatalog.vip_text("set") % [
-		_solo_player_label(setup.owner), minf(gaps.x, gaps.y)], true)
+		_solo_player_label(defender), minf(gaps.x, gaps.y)], true)
 
 
 ## The human defender's click: the spot is taken, the Map Tool closes, and the close handler applies it.
@@ -3538,11 +3538,13 @@ func _solo_show_game_summary() -> void:
 	var human_held := 0
 	var neutral := 0
 	var human_slot := solo_offline_human_slot(true)
+	var side_a := side_for_slot(human_slot)
+	var side_b := side_for_slot(ai_slot)
 	for i in range(objectives.size()):
 		var o: int = terrain_overlay.get_objective_owner(i)
 		if o == 0:
 			neutral += 1
-		elif o == ai_slot:
+		elif o == side_b:
 			ai_held += 1
 		else:
 			human_held += 1
@@ -3566,21 +3568,21 @@ func _solo_show_game_summary() -> void:
 	var summary_owners: Array = terrain_overlay.get_objective_owners() if terrain_overlay != null else []
 	var alive := {1: _solo_side_alive(1), 2: _solo_side_alive(2)}
 	var winner_side: String = SoloController.winner_side(solo_controller, summary_owners, alive[1], alive[2])
-	var human_won: bool = winner_side == ("p%d" % human_slot)
-	var ai_won: bool = winner_side == ("p%d" % ai_slot)
+	var human_won: bool = winner_side == ("p%d" % side_a)
+	var ai_won: bool = winner_side == ("p%d" % side_b)
 	var verdict: String = win_a if human_won else (win_b if ai_won else "Draw")
 	var survivors := ""
-	if summary_owners.is_empty() and SoloController.mission_scoring == "end" and alive.has(ai_slot):
+	if summary_owners.is_empty() and SoloController.mission_scoring == "end" and alive.has(side_b):
 		survivors = "No objective markers were on the table. As a fallback, this table counts surviving models." \
 			+ " OPR missions always use markers.\n  %s: %d\n  %s: %d" % [
-			side_a_label if by_name else "You", alive[human_slot], side_b_label, alive[ai_slot]]
+			side_a_label if by_name else "You", alive[side_a], side_b_label, alive[side_b]]
 	# The ledger IS the rule on a progressive mission, so the player has to see it next to the markers.
 	# Read it the way the referee reads it — guarded by size. A ledger shorter than the two seats is a
 	# state NmlCore.mission_winner answers with 0, and a face-off game does not own one at all, so an
 	# unguarded read here would take the whole game-over dialog down over a figure that mission never uses.
 	var ledger: Array = SoloController.mission_vp
-	var vp_a: int = int(ledger[human_slot - 1]) if ledger.size() >= human_slot else 0
-	var vp_b: int = int(ledger[ai_slot - 1]) if ledger.size() >= ai_slot else 0
+	var vp_a: int = int(ledger[side_a - 1]) if ledger.size() >= side_a else 0
+	var vp_b: int = int(ledger[side_b - 1]) if ledger.size() >= side_b else 0
 	var scored_by_vp: bool = SoloController.mission_scoring == "round_vp"
 	var sabotage := ""
 	if SoloController.mission_scoring == "sabotage":
@@ -3589,8 +3591,8 @@ func _solo_show_game_summary() -> void:
 			if marker is Dictionary:
 				status[int(marker.get("owned_by", 0))] = "destroyed" if marker.get("destroyed", false) else "intact"
 		sabotage = "Sabotage — the side with the only intact marker wins.\n  %s: %s\n  %s: %s" % [
-			side_a_label if by_name else "You", status.get(human_slot, "unknown"),
-			side_b_label, status.get(ai_slot, "unknown")]
+			side_a_label if by_name else "You", status.get(side_a, "unknown"),
+			side_b_label, status.get(side_b, "unknown")]
 	if battle_log != null:
 		_log_rule_event(BattleLog.Category.GENERAL, "=== GAME OVER — %d rounds played ===" % _solo_total_rounds(), true)
 		if not sabotage.is_empty():
