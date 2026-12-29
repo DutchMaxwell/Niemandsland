@@ -6152,8 +6152,8 @@ static var _ending: Dictionary = {}
 ## shot tests Dangerous terrain along its walked path too (steps 59-61). The declared intent has no target (the core turns it
 ## into Hold when nothing moved); the session's transcript is not touched. False = not taken, the door ends the activation:
 ## not a core unit, no session, a shot already went through the core (its run held the move's tests), or no declaration
-## (declared_mode reported it); also `done`, whose throws have landed. A selector on Charge with no charge made is a Rush; one
-## the core refuses ends beside it (`_end_aside`). True = the activation stays open: the core refused (the reason is logged and
+## (declared_mode reported it); also `done`, whose throws have landed. A missed charge keeps the allowance used to drag.
+## Its action is a Rush if the unit moved. True = the activation stays open: the core refused (the reason is logged and
 ## toasted, the player sees why), or answered otherwise (a defect, reported), or this End is already running (a second press
 ## while the dice roll).
 static func end(main, gu: GameUnit, on_throw: Callable = Callable()) -> bool:
@@ -6176,14 +6176,16 @@ static func end(main, gu: GameUnit, on_throw: Callable = Callable()) -> bool:
 	if _resolved_before(main, gu):
 		return await _end_last_move(main, gu)   # one-core-beats 2.3: not run again; a Dash not yet taken this round still opens
 	var mode := declared_mode(main, gu)
-	var no_charge := mode == AiDecision.Action.CHARGE   # a move under Charge that ends without a charge is a Rush
-	if no_charge:
+	var missed_charge := mode == AiDecision.Action.CHARGE
+	if missed_charge:
 		mode = AiDecision.Action.RUSH
 	if mode == 0:
 		return await _end_aside(main, gu)
 	if _defer_dangerous_morale() and not await ground_test(main, gu):
 		return true   # nobody is left, or another door waits for its dice
 	var t := _tape(main, gu, _sessions[gu.unit_id])
+	if missed_charge:
+		t.append({"t": "missed_charge"})
 	t.append({"t": "intent", "kind": mode, "shoot": "", "no_step": true})
 	_ending[gu.unit_id] = true
 	await TeleportLanding.offer(main, gu, t)
@@ -6201,8 +6203,6 @@ static func end(main, gu: GameUnit, on_throw: Callable = Callable()) -> bool:
 		await _ground_morale(main, gu)
 		return false
 	if str(r["step"]) == "refused" and int(r["index"]) < t.size():
-		if no_charge:   # farther than a Rush goes (a charge bonus), move limit enforced: the unit is not held open
-			return await _end_aside(main, gu)
 		main._log_rule_event(BattleLog.Category.MOVEMENT, str(r["reason"]))
 		main._show_toast(str(r["reason"]))
 	elif str(r["step"]) != "cancelled":
