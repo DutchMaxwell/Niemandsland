@@ -255,6 +255,33 @@ func test_an_old_report_does_not_settle_the_seat() -> void:
 	assert_array(_host.seats_away.keys()).is_empty()
 
 
+## An old connection whose ID equals a real seat, but which no longer holds a seat in peer_to_slot,
+## must not settle that seat or end its grace period — neither on table_stands nor on build timeout.
+func test_unmapped_peer_report_and_timeout_leave_away_seat_untouched(by_timeout: bool, test_parameters := [[false], [true]]) -> void:
+	var old_attempt: int = int(_host.table_number.sent_to([2]))
+	_host.peer_to_slot.erase(2)
+	_host.connected_peers.append(42)
+	_host.validated_peers[42] = true
+	_host.peer_to_slot[42] = 2
+	_host.slot_to_peer[2] = 42
+	if by_timeout:
+		_host.seats_away[2] = Time.get_ticks_msec()
+		_host.table_number.sent_to([42])
+		_press(_main)
+		assert_array(_host.seats_away.keys()).is_equal([2])
+		CoreActivation.wait_for_table(_main, 2, old_attempt)
+		await Import.time_passes(get_tree(), 65.0)
+	else:
+		Import.peer_lost(_host, 42)
+		_press(_main)
+		assert_array(_host.seats_away.keys()).is_equal([2])
+		Import.table_stands(_main, 2, old_attempt)
+	assert_array(_host.seats_away.keys()).override_failure_message(
+		"Unmapped peer matching seat 2 must leave seat 2 away").is_equal([2])
+	assert_array(_starts).override_failure_message(
+		"Unmapped peer must not let the battle start while seat 2 is still away").is_empty()
+
+
 ## The link is back within the 25 seconds and the table takes longer to build: the start waits for it, 60 seconds at the most.
 ## Lost once more after the 25: nobody is there and the time is over.
 func test_a_slow_table_is_waited_for(lost_again: bool, test_parameters := [[false], [true]]) -> void:
