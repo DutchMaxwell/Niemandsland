@@ -21,7 +21,7 @@ func _saves_asked() -> Array:
 
 
 ## The shooter's volley has thrown its hits and waits for the other table's saves.
-func _shot_waits(host: bool) -> void:
+func _shot_waits(host: bool, targets := 1) -> void:
 	t = await SkirmishTable.boot(self, "O")
 	t.net.is_host = host
 	t.net.peer_to_slot[1] = 1 if host else 2   # the peer that owns the target
@@ -30,7 +30,7 @@ func _shot_waits(host: bool) -> void:
 	t.main.opr_army_manager.current_round = ROUND
 	shooter = t.unit("gff", 1, "Leader", 1, 3, -6, 0, {"name": "Rifle", "range_in": 24, "attacks": 6, "count": 1, "rules": []})
 	shooter.unit_properties["quality"] = 2
-	foe = t.unit("gff", 2, "Enemy", 1, TOUGH, 8, 0)
+	foe = t.unit("gff", 2, "Enemy", targets, TOUGH, 8, 0)
 	t.unit("gff", 1, "Second", 1, 1, -6, 8)
 	await t.start(shooter)
 	SoloHarness.fire(t.main, shooter, foe)
@@ -97,3 +97,28 @@ func test_the_round_waits_for_a_shot_on_one_table() -> void:
 		await get_tree().process_frame
 	assert_bool(shooter.is_activated).override_failure_message("the shot never landed").is_true()
 	assert_bool(t.lines.has("unknown handle")).is_false()
+
+
+## The owner takes figures of the target off the table while the saves are out, then puts the wounds on the first one. If that one is
+## gone, its wounds go with it: it does not come back, one line says so, and the other keeps its own. The shooter's activation ends.
+func test_a_target_taken_off_under_the_shot(gone: Array, test_parameters := [[[0]], [[1]], [[0, 1]]]) -> void:
+	await _shot_waits(false, 2)
+	for i: int in gone:
+		t.net._on_raw_command(1, MPCommand.encode("rpc", 1, {"m": "sync_model_wounds", "a": [foe.unit_id, i, 0, false]}, t.net.table_number.wire()))
+	await t.runner.simulate_frames(3)
+	assert_int(foe.get_alive_count()).override_failure_message("fixture: the figures are still there").is_equal(2 - gone.size())
+	var hits := int(_saves_asked()[0].p.count)
+	var asked: Array = []   # the saves, then what the owner is asked for the figures that are left: all ones
+	var t0 := Time.get_ticks_msec()
+	while not shooter.is_activated and Time.get_ticks_msec() - t0 < 20000:
+		if asked.size() < _saves_asked().size():
+			var ask: Dictionary = _saves_asked()[asked.size()].p
+			asked.append([ask.get("kind"), ask.get("ask", {}).get("choice", {}).get("id")])
+			SoloHarness.owner_roll_result(t.main, int(ask.req), range(int(ask.count)).map(func(_i: int) -> int: return 1))
+		await get_tree().process_frame
+	assert_bool(shooter.is_activated).override_failure_message("the activation hangs, asked %s: %s" % [asked, t.lines]).is_true()
+	for i: int in gone:
+		assert_bool((foe.models[i] as ModelInstance).is_alive).override_failure_message("figure %d came back" % i).is_false()
+	assert_int(t.count("Enemy: a model left the table under the dice")).override_failure_message("%s" % [t.lines]).is_equal(1 if 0 in gone else 0)
+	for m: ModelInstance in foe.get_alive_models():
+		assert_int(m.wounds_current).override_failure_message("asked %s: %s" % [asked, t.lines]).is_equal(TOUGH if 0 in gone else TOUGH - hits)

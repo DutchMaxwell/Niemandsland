@@ -4022,6 +4022,9 @@ static func land_step(main, active: GameUnit, landings: Array, start_models: Arr
 			elif (by_slot[slot] if slot >= 0 and slot < by_slot.size() else null) != m:
 				push_error("CoreActivation.land_step: slot %d of %s is not the model at %s" % [slot, entry["unit"], lm["at"]])
 			done[landed_key] = m
+			if not m.is_alive and not bool(lm["dead"]):   # taken off by hand under the dice: it does not come back
+				main._log_rule_event(BattleLog.Category.COMBAT, "%s: a model left the table under the dice, its wounds go with it." % lgu.get_name())
+				continue
 			var before := m.wounds_current
 			if bool(lm["dead"]) and m.is_alive:   # not alive: a cut attack goes on, the wound came through and the record of it did not
 				m.apply_damage(before)
@@ -5914,6 +5917,8 @@ static func human_shoot(main, attacker: GameUnit, target: GameUnit, on_throw: Ca
 	if s.is_empty():
 		push_error("human_shoot: %s has no session after the door let it through" % attacker.get_name())
 		return true
+	if TableWatch.gone(main, attacker, target):
+		return true
 	if auto:
 		var p := place(main, attacker, mode, {})
 		if not bool(p.get("ok", false)) or table_struck(attacker):
@@ -5927,6 +5932,8 @@ static func human_shoot(main, attacker: GameUnit, target: GameUnit, on_throw: Ca
 	var t := _tape(main, attacker, s)
 	t.append({"t": "intent", "kind": declared if auto_hold else mode, "shoot": target.unit_id, "no_step": true})   # step 21: the player drags a Hit & Run step
 	await TeleportLanding.offer(main, attacker, t, {} if auto else s)
+	if TableWatch.gone(main, attacker, target):
+		return true
 	_shooting = attacker
 	# Step 38b: the table's presentation of a human volley (_present_human); its stage opens before the core's first line.
 	var shots := _human_shots(main, attacker, target, int(s["handle"]), t)
@@ -5981,6 +5988,8 @@ static func human_shoot_split(main, attacker: GameUnit, target_a: GameUnit, targ
 	if s.is_empty():
 		push_error("human_shoot_split: %s has no session after the door let it through" % attacker.get_name())
 		return true
+	if TableWatch.gone(main, attacker, target_a) or TableWatch.gone(main, attacker, target_b):
+		return true
 	var parts: Array = [
 		{"target": target_a, "shots": _human_shots(main, attacker, target_a, 0, []).filter(
 			func(sh: Dictionary) -> bool: return not b_names.has(str((sh["profile"] as Dictionary).get("name", ""))))},
@@ -5998,6 +6007,8 @@ static func human_shoot_split(main, attacker: GameUnit, target_a: GameUnit, targ
 	mode = human_shot_mode(main, attacker)
 	t.append({"t": "intent", "kind": mode, "shoot": target_a.unit_id, "split": aim, "no_step": true})
 	await TeleportLanding.offer(main, attacker, t, s)
+	if TableWatch.gone(main, attacker, target_a) or TableWatch.gone(main, attacker, target_b):
+		return true
 	_shooting = attacker
 	var sts: Array = parts.map(func(p: Dictionary) -> Dictionary: return {"n": 0, "open": false, "result": false})
 	var at := [0]
@@ -6178,6 +6189,8 @@ static func human_charge(main, attacker: GameUnit, target: GameUnit, auto := fal
 	main._ensure_solo_controller()
 	var core: Object = (main.solo_controller as SoloController)._core_node_ready() if main.solo_controller != null else null
 	if core == null: return false
+	if TableWatch.gone(main, attacker, target):
+		return true
 	var s: Dictionary = _sessions.get(attacker.unit_id, {})
 	var tu: GameUnit = main._solo_combat_unit(target)
 	var recapture := auto or s.is_empty() or cast_this_activation(attacker) or int(attacker.unit_properties.get("reanimated_round", -1)) == int(main.opr_army_manager.current_round)
@@ -6225,6 +6238,10 @@ static func human_charge(main, attacker: GameUnit, target: GameUnit, auto := fal
 	t.append({"t": "intent", "kind": AiDecision.Action.CHARGE, "charge": target.unit_id, "no_step": true,
 		"no_defender_step": not main._solo_is_ai_unit(target)})
 	await TeleportLanding.offer(main, attacker, t, {} if auto else s, target)
+	if TableWatch.gone(main, attacker, target):
+		if temp_h != 0: core.release(temp_h)
+		_return_walk(main, attacker, s, before)
+		return true
 	if auto: t.append({"t": "choice", "id": "post_melee:%s" % attacker.unit_id, "option": "auto"})
 	elif s.has("pick_line"): main._log_rule_event(BattleLog.Category.MOVEMENT, str(s["pick_line"]))
 	s.erase("pick_line")
