@@ -38,8 +38,9 @@ class WireNet extends "res://scripts/network_manager.gd":
 		return human_slots.has(slot)
 	func _is_session_host() -> bool:   # asks the tree's multiplayer API too
 		return is_host
+	var my_peer := 1
 	func get_my_peer_id() -> int:
-		return 1
+		return my_peer
 	var my_slot := 1   # 2 for a guest's table
 	func get_my_player_slot() -> int:
 		return host_seat if is_host and my_slot == 1 else my_slot   # a case that sets it plays that seat's table

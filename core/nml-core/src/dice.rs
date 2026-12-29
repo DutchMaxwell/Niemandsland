@@ -456,20 +456,21 @@ impl Tray {
     /// `answer` is `Some`). A supplied tray keeps it; a seeded tray ignores the call.
     pub fn offer_interference(&mut self, id: String, answer: Option<i64>) {
         if let Some(feed) = self.feed.as_mut() {
-            feed.interference_choices.push(InterferenceChoice { id, answer, reached: None, bad: None, lines: Vec::new(), landings: Vec::new(), order: 0 });
+            feed.interference_choices.push(InterferenceChoice { id, answer, reached: None, bad: None, payers: Vec::new(), lines: Vec::new(), landings: Vec::new(), order: 0 });
         }
     }
 
     /// CC-9c: `tray_cast` reaches interference choice `id` for a foe slot with `pool` available tokens and `owner`
     /// (first pool unit's roster key). `Some(n)` = valid token spend `0..=pool`; `None` = unanswered ask or out-of-range
-    /// answer (kept in `bad`). Captures pre-choice lines and landings when unanswered.
-    pub fn interference(&mut self, id: &str, pool: i64, owner: &str) -> Option<i64> {
+    /// answer (kept in `bad`). Captures pre-choice lines, landings, and exact post-reservation `payers` when unanswered.
+    pub fn interference(&mut self, id: &str, pool: i64, owner: &str, payers: Vec<(String, i64)>) -> Option<i64> {
         let feed = self.feed.as_mut()?;
         let c = feed.interference_choices.iter_mut().find(|c| c.id == id)?;
         if c.reached.is_some() && c.answer.is_none() {
             return None; // asked where it was first reached (split fire asks for every target before the first die)
         }
         c.reached = Some((feed.next, pool, owner.to_string()));
+        c.payers = payers;
         c.order = feed.choice_seq;
         feed.choice_seq += 1;
         c.bad = c.answer.filter(|&n| n < 0 || n > pool);
@@ -570,7 +571,7 @@ impl Tray {
             c.parry = Some(event.question(faces));
         }
         let answer = answer?;
-        match event.validate(&answer) {
+        match event.validate(&answer, faces) {
             Ok(counts) => Some(counts),
             Err(why) => {
                 if let Some(c) = self.feed.as_mut().and_then(|f| f.free_choices.iter_mut().find(|c| c.id == id)) { c.bad = Some(why); }
@@ -912,6 +913,7 @@ pub struct InterferenceChoice {
     pub answer: Option<i64>,
     pub reached: Option<(usize, i64, String)>,
     pub bad: Option<i64>,
+    pub payers: Vec<(String, i64)>,
     pub lines: Vec<LogLine>,
     pub landings: Vec<Landing>,
     pub order: usize,
@@ -1059,6 +1061,8 @@ pub struct ShootResult {
     pub(crate) impact_rolled: bool, // The charge rolled Impact dice: it attacked, even if nothing strikes after them.
     /// A ranged weapon actually rolled attacks, even if none hit. Only regular volley groups contribute to the activation.
     pub volley_fired: bool,
+    /// The units whose own weapons rolled those attacks.
+    pub(crate) fired: Vec<usize>,
     /// The move that used the speed band. The table folds its own one-use records into that band.
     pub(crate) speed_move: Option<i64>,
     /// Unsaved wounds after Deadly, Shred and Regeneration — handed to the
@@ -2916,6 +2920,7 @@ pub(crate) fn resolve_volley_with_pick_label(
             tray.owner_next(sh.att.unit);
             let faces = tray.roll(n as usize);
             out.volley_fired = true;
+            out.fired.extend(sh.att.unit);
             out.rolls.push(Roll { kind: "attack", count: n, target, faces: faces.clone(), owner: sh.owner.into() });
             faces
         };

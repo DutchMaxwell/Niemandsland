@@ -26,6 +26,10 @@ func ask_for_the_table() -> void:
 	pass
 
 
+func _retry_ready_start() -> void:
+	pass
+
+
 func clear_waiting() -> bool:
 	return false
 

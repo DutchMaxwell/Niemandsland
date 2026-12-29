@@ -263,6 +263,11 @@ func _poll_command() -> void:
 	_run_command(seq, str(data.get("action", "")), data.get("args", {}))
 
 
+## The action that answers a question -> the question's title.
+const CARDS := {"answer_start_question": "Play with rules automation?", "answer_rules_card": "Turn on automatic rules?",
+	"answer_board_card": "Lay a new board?"}
+
+
 func _run_command(seq: int, action: String, payload: Dictionary) -> void:
 	var ok := true
 	var error := ""
@@ -271,7 +276,8 @@ func _run_command(seq: int, action: String, payload: Dictionary) -> void:
 			and not _session_ready():   # confirm_clear: a clear while one is away
 		ok = false
 		error = "session is not ready"
-	elif action not in ["setup", "quit", "snapshot", "leave_to_menu", "close_window", "answer_start_question", "answer_rules_card", "set_game_system", "lay_board", "roll_off"] and not _fixture_ready \
+	elif action not in ["setup", "quit", "snapshot", "leave_to_menu", "close_window", "answer_start_question", "answer_rules_card", "answer_board_card", "set_game_system",
+			"lay_board", "new_board", "roll_off"] and not _fixture_ready \
 			and not _args.has("redeploy-setup"):   # its rejoined guest never runs setup, the table comes from the host
 		ok = false
 		error = "fixture is not ready"
@@ -375,9 +381,11 @@ func _run_command(seq: int, action: String, payload: Dictionary) -> void:
 			ok = question != null
 			if ok:
 				question.resolve(true)
-	elif action == "answer_start_question" or action == "answer_rules_card":
-		var card := _find_card("Play with rules automation?" if action == "answer_start_question" \
-				else "Turn on automatic rules?")
+	elif action in CARDS:
+		var card := _find_card(CARDS[action])
+		ok = card != null
+		if ok:
+			card.resolve(bool(payload.get("yes", false)))
 		ok = card != null
 		if ok:
 			card.resolve(bool(payload.get("yes", false)))
@@ -392,6 +400,9 @@ func _run_command(seq: int, action: String, payload: Dictionary) -> void:
 	elif action == "roll_off":
 		# one-core-deploy/roll-off: a player presses for their own die (the guest asks the host; the host draws from the core).
 		_main.press_roll_off()
+	elif action == "new_board":
+		ok = _main.new_board()
+		error = "" if ok else str(_main.new_board_refusal())
 	elif action == "lay_board":
 		# GEN-12: the host lays a generated board (Tiefwerk) on a 4 x 4 ft table through the release door; `plant` gives the
 		# record a wrong digest, so a joining guest's GEN-11 check must refuse it (the check can fail).
@@ -1502,6 +1513,7 @@ func _snapshot() -> Dictionary:
 		"start_question_visible": false,
 		"start_question_count": _start_q_count,
 		"rules_card_visible": _find_card("Turn on automatic rules?") != null,
+		"board_card_visible": _find_card(CARDS["answer_board_card"]) != null,
 		# Bug 4 (silence scenario): our transport id, the relay's takeover capability, the host's peer -> slot
 		# map (a phantom seat shows up here), the table objects by network id (a duplicate shows up here) and
 		# the status texts shown so far.

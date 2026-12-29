@@ -62,6 +62,7 @@
             vp_memo: None,
             cast_events: vec![],
             player: vec![0, 0, 1, 1],
+            owner: Vec::new(),
             alive: vec![1; 4],
             activated: vec![false; 4],
             shaken: vec![false; 4],
@@ -89,6 +90,8 @@
             cmd_musician: Vec::new(),
             caster_bearer: Vec::new(),
             caster_committed: Vec::new(),
+            model_numbers: Vec::new(),
+            speed_debuff: Vec::new(),
             bearers: Vec::new(),
             carried_rules: Vec::new(),
             regiment: Vec::new(),
@@ -107,6 +110,7 @@
             cast_buffs: Vec::new(), beat_buffs: Vec::new(), beat_teleported: Vec::new(), step_offered: Vec::new(), lent_late: Vec::new(), casualty_f32: false,
             vs_mark_round: vec![-1; 4],
             hit_and_run_round: vec![-1; 4],
+            fired_round: vec![-1; 4],
             dash_round: vec![-1; 4],
             moved_round: vec![-1; 4],
             act_moved_round: vec![-1; 4],
@@ -1956,7 +1960,9 @@ mod ledger_lines2;
 mod melee_landing_gaps;
 mod joined_retaliate;
 mod joined_placement;
+mod placement_spacing;
 mod joined_start_rolls;
+mod joined_step_after;
 mod retreating_strike;
 mod closest_base_reach;
     mod reply_speed;

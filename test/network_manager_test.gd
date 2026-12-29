@@ -8,6 +8,41 @@ extends GdUnitTestSuite
 const NetworkManagerScript := preload("res://scripts/network_manager.gd")
 
 
+class FakeTransport extends "res://scripts/relay_multiplayer_peer.gd":
+	var kicked: Array = []
+	var known: bool = false
+
+	func _disconnect_peer(p_peer: int, _p_force: bool) -> void:
+		kicked.append(p_peer)
+
+	func _is_server() -> bool:
+		return true
+
+	func _get_unique_id() -> int:
+		return 1
+
+	func _get_connection_status() -> int:
+		return MultiplayerPeer.CONNECTION_CONNECTED
+
+	func is_known_peer(_peer_id: int) -> bool:
+		return known
+
+
+class RecordingManager extends "res://scripts/network_manager.gd":
+	var sent: Array = []
+
+	func _remote_call(method: String, args: Array, target_peer: int = 0) -> void:
+		sent.append([method, args, target_peer])
+
+
+func before_test() -> void:
+	get_tree().get_multiplayer().multiplayer_peer = OfflineMultiplayerPeer.new()
+
+
+func after_test() -> void:
+	get_tree().get_multiplayer().multiplayer_peer = OfflineMultiplayerPeer.new()
+
+
 func _make_manager() -> Node:
 	var nm: Node = auto_free(NetworkManagerScript.new())
 	add_child(nm)
@@ -305,3 +340,76 @@ func test_presence_and_cursor_outside_tree_are_safe() -> void:
 		cursors.append([peer_id, x, z]))
 	nm.sync_cursor_position(1.5, 2.5)
 	assert_array(cursors).is_equal([[0, 1.5, 2.5]])
+
+
+# ===== Delayed kicks belong to the connection that earned them =====
+
+func _announce_wrong_game_version(nm: Node) -> void:
+	var rules := OPRApiClient.rules_core_version("gf")
+	nm._on_raw_command(2, MPCommand.encode("rpc", 1, {"m": "_rpc_announce_rules_version", "a": [rules]}))
+	nm._on_raw_command(2, MPCommand.encode("rpc", 1, {"m": "_rpc_announce_version", "a": ["0.0.0-wrong", "guest-token"]}))
+
+
+func test_a_delayed_version_kick_leaves_a_reused_peer_number_alone() -> void:
+	var peer := FakeTransport.new()
+	get_tree().get_multiplayer().multiplayer_peer = peer
+	var nm := auto_free(RecordingManager.new()) as RecordingManager
+	add_child(nm)
+	nm._on_peer_connected(2)
+	_announce_wrong_game_version(nm)
+	nm._on_peer_disconnected(2)
+	nm._on_peer_connected(2)
+	nm.validated_peers[2] = true
+	await get_tree().create_timer(0.75).timeout
+	assert_array(peer.kicked).is_empty()
+
+
+func test_a_delayed_version_kick_stays_with_its_original_transport() -> void:
+	var peer := FakeTransport.new()
+	get_tree().get_multiplayer().multiplayer_peer = peer
+	var nm := auto_free(RecordingManager.new()) as RecordingManager
+	add_child(nm)
+	nm._on_peer_connected(2)
+	_announce_wrong_game_version(nm)
+	var next_peer := FakeTransport.new()
+	get_tree().get_multiplayer().multiplayer_peer = next_peer
+	nm.validated_peers[2] = true
+	await get_tree().create_timer(0.75).timeout
+	assert_array(peer.kicked).is_empty()
+	assert_array(next_peer.kicked).is_empty()
+
+
+func test_an_old_handshake_timer_leaves_a_new_attempt_alone() -> void:
+	var peer := FakeTransport.new()
+	get_tree().get_multiplayer().multiplayer_peer = peer
+	var nm := auto_free(RecordingManager.new()) as RecordingManager
+	add_child(nm)
+	nm._on_peer_connected(2)
+	peer.known = true
+	nm._on_peer_disconnected(2)
+	nm._on_peer_connected(2)
+	await get_tree().create_timer(8.25).timeout
+	assert_array(peer.kicked).is_empty()
+
+
+func test_a_connect_without_a_seen_disconnect_takes_a_new_number() -> void:
+	var peer := FakeTransport.new()
+	get_tree().get_multiplayer().multiplayer_peer = peer
+	var nm := auto_free(RecordingManager.new()) as RecordingManager
+	add_child(nm)
+	nm._on_peer_connected(2)
+	_announce_wrong_game_version(nm)
+	nm._on_peer_connected(2)
+	await get_tree().create_timer(0.75).timeout
+	assert_array(peer.kicked).is_empty()
+
+
+func test_a_second_connect_without_an_announce_gets_the_kick() -> void:
+	var peer := FakeTransport.new()
+	get_tree().get_multiplayer().multiplayer_peer = peer
+	var nm := auto_free(RecordingManager.new()) as RecordingManager
+	add_child(nm)
+	nm._on_peer_connected(2)
+	nm._on_peer_connected(2)
+	await get_tree().create_timer(8.25).timeout
+	assert_array(peer.kicked).is_equal([2])

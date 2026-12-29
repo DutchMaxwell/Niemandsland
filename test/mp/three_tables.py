@@ -1,4 +1,5 @@
-"""One host and two guests over the real relay: whose table stands after a clear, a lost link and a return.
+"""One host and two guests over the real relay: whose table stands after a clear, a lost link and a return, and who has to
+agree to a new board.
 
 Every table carries local marks that no other table sends back (a pinned ruler and a stain), so a table that is taken
 for another one on return shows at once: its marks are gone.
@@ -137,3 +138,51 @@ def scenario(run) -> None:
     run.proxies["guest"].restore()
     count += 1
     _same_table(run, "a clear missed while away is seen on return", count, 0, 0)
+
+    _new_boards(run)
+
+
+def _boards(states: dict[str, dict]) -> str:
+    return repr({role: (s.get("board"), s.get("board_card_visible")) for role, s in states.items()})
+
+
+def _wait_boards(run, label: str, board: str, asked: tuple[str, ...]) -> None:
+    """All three show `board`, and the question stands on the screens of `asked` only; it stays like that."""
+    def shown(states: dict[str, dict]) -> bool:
+        return all(s.get("board") == board and s.get("board_card_visible") == (role in asked) for role, s in states.items())
+
+    run.wait_condition(label, shown, timeout=30, diagnostic=_boards)
+    time.sleep(1.0)
+    if not shown(run.states()):
+        raise RuntimeError(f"{label}: it did not stay like that: {_boards(run.states())}")
+    print(f"[mp2] PASS {label}")
+
+
+def _new_boards(run) -> None:
+    run.command("host", "lay_board", {"seed": 42})
+    for role in GUESTS:
+        _returns(run, role)  # the board comes with the full table
+    old = str(run.states()["host"].get("board"))
+    _wait_boards(run, "one board on three tables", old, ())
+
+    # 6. A guest asks. The host's Yes is not enough, the third player's is the last one.
+    run.command("guest", "new_board")
+    _wait_boards(run, "a guest asks, the two others have the question", old, ("host", "guest2"))
+    run.command("host", "answer_board_card", {"yes": True})
+    _wait_boards(run, "one Yes of two lays nothing", old, ("guest2",))
+    run.command("guest2", "answer_board_card", {"yes": True})
+    states = run.wait_condition("the last Yes lays a new board",
+                                lambda s: all(v.get("board") not in ("", old) for v in s.values()), timeout=30, diagnostic=_boards)
+    new = str(states["host"].get("board"))
+    _wait_boards(run, "the same new board on three tables", new, ())
+
+    # 7. The host asks. One No ends it for everybody; so does a player who loses the link.
+    run.command("host", "new_board")
+    _wait_boards(run, "the host asks both guests", new, GUESTS)
+    run.command("guest", "answer_board_card", {"yes": False})
+    _wait_boards(run, "one No ends it on every table", new, ())
+    run.command("host", "new_board")
+    _wait_boards(run, "the host asks once more", new, GUESTS)
+    run.command("guest", "answer_board_card", {"yes": True})
+    _returns(run, "guest2")
+    _wait_boards(run, "a lost link ends it, and the old board stays", new, ())

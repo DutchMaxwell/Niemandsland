@@ -1,12 +1,13 @@
 extends GdUnitTestSuite
-## New board online (maintainer ruling 29.11.): "New board" needs both players. The table that presses it sends the drawn board
-## (record + its layout) as the live command `propose_new_board` and keeps its own board until the other table answers;
-## the other table checks it may (no unit deployed), asks its player, lays the record through the join's door (the
-## digest check, the layout fallback) and answers `confirm_new_board` with the digest it laid; the proposer then lays
-## its record and compares the digests. "Not now" (or a refusal) answers `decline_new_board`: both boards stay.
-## Real: the main scene on the online seat (the WireNet transport, the command door), the board's release door, the core.
+## New board online: everybody at the table is asked, and the host settles the proposal once for all of them. A guest's
+## proposal and every answer go to the host (`propose_new_board`, `answer_new_board`); the host asks (`ask_new_board`) and
+## gives its word (`settle_new_board`): one No and the board stays, the last Yes and it is laid, first at the host.
+## Real: the main scene on the online seat (the WireNet transport, the command door), the question, the board's release door,
+## the core. Constructed: the other players, who send their commands by hand.
 
+const HostSeat := preload("res://test/support/host_seat_facade.gd")
 const BOARD := {"id": "tiefwerk", "theme": "deepworks", "seed": 42, "version": 1, "digest": "cbcd64fada596527"}
+const OLD := "TW-1-42"
 
 var _t: SkirmishTable
 
@@ -24,17 +25,38 @@ func after_test() -> void:
 	_t = null
 
 
+## The players `others` are at the table beside the host.
+func _host(others: Array) -> void:
+	_t.net.connected_peers.assign(others)
+	for peer: int in others:
+		_t.net.validated_peers[peer] = true
+		_t.net.peer_to_slot[peer] = peer
+
+
+## This table is a guest's.
+func _guest() -> void:
+	_t.net.is_host = false
+	_t.net.my_peer = 2
+	_t.net.my_slot = 2
+	_t.net.table_number.take_over(["room", 1])
+
+
 func _sent(type: String) -> Array:
-	return _t.net.wire.filter(func(c: Dictionary) -> bool: return str(c["t"]) == type)
+	return _t.net.wire.filter(func(c: Dictionary) -> bool: return str(c["t"]) == type).map(func(c: Dictionary) -> Variant: return c["p"])
+
+
+func _says(peer: int, type: String, payload: Dictionary) -> void:
+	_t.net.command_received.emit(type, payload, peer)
+	await _t.runner.simulate_frames(3)
 
 
 func _code() -> String:
 	return GeneratedBoard.code(_t.main.generated_board())
 
 
-## A board record of another seed, as a proposing table sends it.
-func _other() -> Dictionary:
-	var rec := GeneratedBoard.resolve("tiefwerk", 913825)
+## A board record of another seed, as a table that proposes it sends it.
+func _other(number := 913825) -> Dictionary:
+	var rec := GeneratedBoard.resolve("tiefwerk", number)
 	rec["layout"] = str(_t.main.generated_board().get("layout", ""))   # any carried layout; the digest check decides
 	return rec
 
@@ -54,68 +76,203 @@ func test_a_guest_without_a_link_is_told_and_lays_no_board(timeout := 120000, do
 	assert_bool(_t.toast_shows("Only the host edits the map.")).override_failure_message("nobody told the player: " + _t.toast_text()).is_true()
 
 
-@warning_ignore('unused_parameter')
-func test_the_press_asks_and_the_confirm_lays(timeout := 120000, do_skip := not ClassDB.class_exists("NmlCore"),
-		skip_reason := "NmlCore extension not loaded") -> void:
+## The open questions about a board; the host's question about the rules also comes when somebody joins.
+func _cards() -> Array:
+	return _t.main.get_children().filter(func(c: Node) -> bool:
+		return c is PromptCard and c.title == "Lay a new board?" and not c.is_queued_for_deletion())
+
+
+func test_the_last_yes_lays_the_board(others: Array, test_parameters := [[[2]], [[2, 3]], [[]]]) -> void:
+	_host(others)
 	var button := _t.main.find_child("NewBoardButton", true, false) as Button
 	assert_bool(button != null and button.visible).override_failure_message("New board shows online too").is_true()
 	assert_bool(_t.main.new_board()).is_true()
-	var asked := _sent("propose_new_board")
-	assert_int(asked.size()).override_failure_message("one proposal on the wire").is_equal(1)
-	if asked.is_empty():
-		return
-	var rec: Dictionary = (asked[0]["p"] as Dictionary)["board"]
-	assert_str(str(rec.get("layout", ""))).override_failure_message("the proposal carries its layout").is_not_empty()
-	assert_str(_code()).override_failure_message("nothing changes before the answer").is_equal("TW-1-42")
-	_t.net.command_received.emit("confirm_new_board", {"digest": str(rec["digest"])}, 2)
-	assert_str(_code()).is_equal(GeneratedBoard.code(rec))
-	assert_int(_t.count("New board: %s (agreed by both players)" % GeneratedBoard.code(rec))).is_equal(1)
+	assert_array(_cards()).override_failure_message("who proposes is not asked").is_empty()
+	for peer: int in others:
+		assert_str(_code()).override_failure_message("laid before player %d has answered" % peer).is_equal(OLD)
+		assert_array(_sent("settle_new_board")).is_empty()
+		await _says(peer, "answer_new_board", {"id": _sent("ask_new_board")[0]["id"], "why": ""})
+	var word := _sent("settle_new_board")
+	assert_int(word.size()).override_failure_message("the host gives its word once").is_equal(1)
+	assert_str(str(word[0]["why"])).is_empty()
+	assert_str(str(word[0]["board"].get("layout", ""))).override_failure_message("the word carries the layout").is_not_empty()
+	assert_str(_code()).is_equal(GeneratedBoard.code(word[0]["board"]))
+	assert_str(_code()).is_not_equal(OLD)
+	assert_int(_t.count("New board: %s (agreed by all players" % _code())).is_equal(1)
 
 
-@warning_ignore('unused_parameter')
-func test_a_confirm_with_another_digest_is_named(timeout := 120000, do_skip := not ClassDB.class_exists("NmlCore"),
-		skip_reason := "NmlCore extension not loaded") -> void:
+## One No ends it for everybody, and a Yes that comes later lays nothing.
+func test_one_no_ends_it_for_everybody() -> void:
+	_host([2, 3])
 	_t.main.new_board()
-	_t.net.command_received.emit("confirm_new_board", {"digest": "0000000000000000"}, 2)
-	assert_int(_t.lines.filter(func(l: String) -> bool: return l.begins_with("⚠ New board") and l.contains("0000000000000000")).size()) \
-		.override_failure_message("the mismatch is named: %s" % [_t.lines]).is_equal(1)
-
-
-@warning_ignore('unused_parameter')
-func test_agreeing_lays_the_proposed_board_and_confirms(timeout := 120000, do_skip := not ClassDB.class_exists("NmlCore"),
-		skip_reason := "NmlCore extension not loaded") -> void:
-	var rec := _other()
-	_t.main.answer_new_board(true, rec, 2)
-	assert_str(_code()).is_equal(GeneratedBoard.code(rec))
-	assert_str(str(_t.main.generated_board().get("digest", ""))).is_equal(str(rec["digest"]))
-	var ok := _sent("confirm_new_board")
-	assert_int(ok.size()).is_equal(1)
-	if not ok.is_empty():
-		assert_str(str((ok[0]["p"] as Dictionary)["digest"])).is_equal(str(rec["digest"]))
-
-
-@warning_ignore('unused_parameter')
-func test_not_now_keeps_both_boards(timeout := 120000, do_skip := not ClassDB.class_exists("NmlCore"),
-		skip_reason := "NmlCore extension not loaded") -> void:
-	_t.main.answer_new_board(false, _other(), 2)
-	assert_str(_code()).is_equal("TW-1-42")
-	assert_int(_sent("decline_new_board").size()).is_equal(1)
-	_t.main.new_board()
-	_t.net.command_received.emit("decline_new_board", {"why": "Bea did not agree"}, 2)
-	assert_str(_code()).is_equal("TW-1-42")
+	var id: int = _sent("ask_new_board")[0]["id"]
+	await _says(3, "answer_new_board", {"id": id, "why": "Bea did not agree"})
+	await _says(2, "answer_new_board", {"id": id, "why": ""})
+	assert_str(_code()).is_equal(OLD)
+	assert_array(_sent("settle_new_board").map(func(w: Dictionary) -> String: return w["why"])).is_equal(["Bea did not agree"])
 	assert_int(_t.count("Bea did not agree — the board stays")).override_failure_message("%s" % [_t.lines]).is_equal(1)
 
 
-@warning_ignore('unused_parameter')
-func test_a_proposal_after_deployment_began_is_declined_unasked(timeout := 120000, do_skip := not ClassDB.class_exists("NmlCore"),
-		skip_reason := "NmlCore extension not loaded") -> void:
-	_t.unit("gff", 2, "Raiders", 1, 1, 0.0, 18.0)   # a unit on the table
-	_t.net.command_received.emit("propose_new_board", {"board": _other()}, 2)
-	await _t.runner.simulate_frames(2)
-	assert_bool(_t.main.get_children().any(func(c: Node) -> bool: return c is PromptCard)) \
-		.override_failure_message("nobody is asked").is_false()
-	var no := _sent("decline_new_board")
+## A player answers one proposal, once. A late Yes to the older one leaves the newer one open.
+func test_an_answer_counts_for_its_own_proposal() -> void:
+	_host([2, 3])
+	_t.main.new_board()
+	_t.main.new_board()
+	var asked := _sent("ask_new_board")
+	assert_int(asked.size()).is_equal(2)
+	for id: int in [asked[0]["id"], asked[1]["id"]]:
+		await _says(2, "answer_new_board", {"id": id, "why": ""})
+		await _says(2, "answer_new_board", {"id": id, "why": ""})
+	await _says(3, "answer_new_board", {"id": asked[0]["id"], "why": ""})
+	assert_str(_code()).is_equal(OLD)
+	await _says(3, "answer_new_board", {"id": asked[1]["id"], "why": ""})
+	assert_str(_code()).is_equal(GeneratedBoard.code(asked[1]["board"]))
+
+
+## A guest proposes. The host asks its own player and the third one, and counts both.
+func test_a_guests_proposal_goes_through_the_host(agree: bool, test_parameters := [[true], [false]]) -> void:
+	_host([2, 3])
+	await _says(2, "propose_new_board", {"board": _other()})
+	assert_array(_sent("ask_new_board").map(func(q: Dictionary) -> int: return q["by"])).is_equal([2])
+	assert_int(_cards().size()).override_failure_message("the host is not asked").is_equal(1)
+	assert_bool(_t.press_button("Agree" if agree else "Not now")).is_true()
+	await _t.runner.simulate_frames(3)
+	assert_str(_code()).is_equal(OLD)
+	assert_int(_sent("settle_new_board").size()).is_equal(0 if agree else 1)
+	await _says(3, "answer_new_board", {"id": _sent("ask_new_board")[0]["id"], "why": ""})
+	assert_str(_code()).is_equal(GeneratedBoard.code(_other()) if agree else OLD)
+	assert_int(_sent("settle_new_board").size()).is_equal(1)
+
+
+## Two guests propose at the same time: one question stands, for the newer board.
+func test_a_newer_proposal_takes_the_older_questions_place(host: bool, test_parameters := [[true], [false]]) -> void:
+	if host:
+		_host([2, 3])
+	else:
+		_guest()
+	for number: int in [913825, 77]:
+		var board := _other(number)
+		if host:
+			await _says(2 if number == 77 else 3, "propose_new_board", {"board": board})
+		else:
+			await _says(1, "ask_new_board", {"id": number, "board": board, "by": 3})
+	var cards := _cards()
+	assert_int(cards.size()).is_equal(1)
+	assert_str((cards[0] as PromptCard).find_children("*", "Label", true, false).reduce(func(text: String, label: Label) -> String:
+		return text + label.text, "")).contains(GeneratedBoard.code(_other(77)))
+
+
+## A proposal is for the players who are at the table. Somebody goes, or comes: it ends at once, also on the host's screen, and
+## nobody waits for a player who is gone.
+func test_it_ends_when_somebody_leaves_or_joins(how: String, test_parameters := [["leaves"], ["joins"]]) -> void:
+	_host([2, 3])
+	await _says(2, "propose_new_board", {"board": _other()})
+	assert_int(_cards().size()).is_equal(1)
+	if how == "leaves":
+		HostSeat.is_sent_away(_t.net, 3)
+	else:
+		HostSeat.has_joined(_t.main, 4)
+	await _t.runner.simulate_frames(3)
+	assert_array(_cards()).override_failure_message("the question still stands").is_empty()
+	assert_int(_sent("settle_new_board").size()).is_equal(1)
+	await _says(3, "answer_new_board", {"id": _sent("ask_new_board")[0]["id"], "why": ""})
+	assert_str(_code()).is_equal(OLD)
+	assert_int(_t.lines.filter(func(l: String) -> bool: return l.ends_with("— the board stays")).size()).is_equal(1)
+
+
+## Nobody is asked while a player is on the way back, and nobody lays a board alone while their own connection is.
+func test_no_board_without_a_player_who_comes_back(own: bool, test_parameters := [[false], [true]]) -> void:
+	_host([] if own else [2])
+	_t.net.active = not own
+	HostSeat.is_on_the_way_back(_t.main, own)
+	_t.net.seats_away = {3: Time.get_ticks_msec()}
+	assert_bool(_t.main.new_board()).is_equal(not own)
+	assert_array(_sent("ask_new_board")).is_empty()
+	assert_str(_code()).is_equal(OLD)
+
+
+## A unit stands on the table: the player is not asked, and the table says why it lays no board.
+func test_a_table_with_a_deployed_unit_is_not_asked(host: bool, test_parameters := [[true], [false]]) -> void:
+	_t.unit("gff", 2, "Raiders", 1, 1, 0.0, 18.0)
+	if host:
+		_host([2, 3])
+		await _says(2, "propose_new_board", {"board": _other()})
+	else:
+		_guest()
+		await _says(1, "ask_new_board", {"id": 5, "board": _other(), "by": 1})
+	assert_array(_cards()).override_failure_message("the player is asked").is_empty()
+	var no := _sent("settle_new_board" if host else "answer_new_board")
 	assert_int(no.size()).is_equal(1)
-	if not no.is_empty():
-		assert_str(str((no[0]["p"] as Dictionary)["why"])).contains("before any unit is deployed")
-	assert_str(_code()).is_equal("TW-1-42")
+	assert_str(str(no[0]["why"])).contains("before any unit is deployed")
+	assert_str(_code()).is_equal(OLD)
+
+
+## At a guest: the answer goes to the host and changes nothing here. The host's word does.
+func test_a_guest_lays_the_board_on_the_hosts_word(agree: bool, test_parameters := [[true], [false]]) -> void:
+	_guest()
+	await _says(1, "ask_new_board", {"id": 5, "board": _other(), "by": 3})
+	assert_bool(_t.press_button("Agree" if agree else "Not now")).is_true()
+	await _t.runner.simulate_frames(3)
+	assert_array(_sent("answer_new_board").map(func(a: Dictionary) -> Array: return [a["id"], str(a["why"]).is_empty()])).is_equal([[5, agree]])
+	assert_str(_code()).override_failure_message("laid before the host's word").is_equal(OLD)
+	await _says(3, "settle_new_board", {"why": "", "board": _other(), "by": 3})
+	assert_str(_code()).override_failure_message("another guest gives no word").is_equal(OLD)
+	await _says(1, "settle_new_board", {"why": "" if agree else "Bea did not agree", "board": _other(), "by": 3})
+	assert_str(_code()).is_equal(GeneratedBoard.code(_other()) if agree else OLD)
+
+
+## The host's table is still being built at a guest: the question waits for it, and no No goes out because no board lies there yet.
+func test_the_question_waits_for_the_table() -> void:
+	var build_ends := await _asked_while_it_builds()
+	await build_ends.call()
+	assert_int(_cards().size()).is_equal(1)
+	assert_array(_sent("answer_new_board")).is_empty()
+
+
+## The host is lost while the question still waits for this table: the proposal is over, and nobody is asked any more.
+func test_a_waiting_question_goes_with_the_hosts_link() -> void:
+	var build_ends := await _asked_while_it_builds()
+	_t.main.internet_lobby.host_paused.emit()
+	await build_ends.call()
+	assert_array(_cards()).is_empty()
+	assert_array(_sent("answer_new_board")).is_empty()
+
+
+## The host asks a guest whose table is still being built. Returns what ends the build.
+func _asked_while_it_builds() -> Callable:
+	_guest()
+	var builds := [true]
+	_t.net.table_rebuilding = func() -> bool: return builds[0]
+	_t.net._on_raw_command(1, MPCommand.encode("ask_new_board", 1, {"id": 5, "board": _other(), "by": 3}, _t.net.table_number.wire()))
+	await _t.runner.simulate_frames(3)
+	assert_array(_cards()).override_failure_message("asked on a half-built table").is_empty()
+	return func() -> void:
+		builds[0] = false
+		_t.net.hand_out_held()
+		await _t.runner.simulate_frames(3)
+
+
+## The host's word is a Yes, but this table cannot lay that board: its log does not say that a board was laid.
+func test_a_board_that_is_refused_is_not_logged_as_laid() -> void:
+	_guest()
+	var strange := _other()
+	strange["digest"] = "another build"
+	strange.erase("layout")
+	await _says(1, "settle_new_board", {"why": "", "board": strange, "by": 1})
+	assert_str(_code()).override_failure_message("fixture: it was laid").is_not_equal(GeneratedBoard.code(strange))
+	assert_int(_t.count("New board: ")).is_equal(0)
+
+
+## A guest who presses New board sends it to the host and waits. The others' question closes with the host's word.
+func test_a_guest_proposes_to_the_host_and_a_word_closes_the_question() -> void:
+	_guest()
+	assert_bool(_t.main.new_board()).is_true()
+	assert_array(_t.net.wire.filter(func(c: Dictionary) -> bool: return c["t"] == "propose_new_board").map(
+		func(c: Dictionary) -> int: return c["to"])).is_equal([1])
+	await _says(1, "ask_new_board", {"id": 1, "board": _other(), "by": 2})
+	assert_array(_cards()).override_failure_message("who proposes is asked").is_empty()
+	await _says(1, "ask_new_board", {"id": 2, "board": _other(), "by": 3})
+	assert_int(_cards().size()).is_equal(1)
+	await _says(1, "settle_new_board", {"why": "A player has left", "board": _other(), "by": 3})
+	assert_array(_cards()).override_failure_message("the question outlives the proposal").is_empty()
+	assert_array(_sent("answer_new_board")).is_empty()

@@ -60,6 +60,11 @@ static func is_game_finished(main: Node) -> bool:
 	return bool(main._solo_game_finished)
 
 
+## The host's tick on a computer seat of the Solo panel.
+static func set_ai_seat(main: Node, pressed: bool, slot: int) -> void:
+	main._on_solo_ai_toggled(pressed, slot)
+
+
 static func is_alternation_active(main: Node) -> bool:
 	return bool(main._solo_alternation_active())
 
@@ -236,3 +241,9 @@ static func seize(unit_infos: Array, objectives: Array, owners: Array, markers: 
 static func last_to_act(main: Node, slot: int) -> void:
 	main._hotseat_turn = TwoHumanTurn.new()
 	main._hotseat_turn.from_save([TwoHumanTurn.NONE, slot])
+
+
+## The Next Round button read again, as after a change of the table's rules.
+static func update_round_button(main: Node) -> void:
+	main._update_round_button()
+

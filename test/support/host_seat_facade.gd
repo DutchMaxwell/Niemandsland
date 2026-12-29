@@ -52,6 +52,10 @@ static func has_joined(main: Node, peer: int) -> void:
 	main._on_peer_version_validated(peer)
 
 
+static func is_on_the_way_back(main: Node, away: bool) -> void:
+	main._is_reconnecting = away
+
+
 static func votes_ready(net: Node, slot: int) -> void:
 	net._host_record_ready(slot, true)
 

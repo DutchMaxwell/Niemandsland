@@ -41,7 +41,8 @@ on two tables over a real relay unless it says otherwise. Tasks marked *parallel
 - [ ] 2.4 Drag, undo, delete, Next round and End Battle respect the open activation. Depends on 2.2. Proof: each of
   them pressed during an attack and during a step back.
 - [ ] 2.5 Questions, answers and proposals count only for their own question. Depends on 1.3. *Parallel* to 2.1 to
-  2.4. Proof: a late yes to an old proposal leaves the new one open.
+  2.4. Proof: a late yes to an old proposal leaves the new one open; with three players a new board waits for both
+  answers, one No ends it for all, and a player who leaves holds nothing up.
 
 ## 3. The way back
 - [ ] 3.1 The host's activation record: start places, releases with their count, distance left, landed effects.

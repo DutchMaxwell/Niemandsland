@@ -2446,17 +2446,23 @@ pub fn charge_reach(self, state: &State, t: &Terrain, si: usize, ci: usize,
 fn landed_charge(self, state: &State, t: &Terrain, land: &Landing, si: usize, ci: usize) -> Option<Landing> {
     let (mut snapped, mut closed) = (land.clone(), land.clone());
     let paid = snapped.snap_charge_on(state, t, si, ci, self.rules_epoch).is_some_and(|s| s >= 0.0);
-    if paid && self.charge_allowed(state, t, &snapped) { return Some(land.clone()); }
+    if paid && !self.past_the_cap(state, t, &snapped, si) && self.charge_allowed(state, t, &snapped) { return Some(land.clone()); }
     let cap = self.cap_after_snap(state, t, &snapped, si);
     let done = self.close_charge_capped(state, t, &mut closed, si, ci, cap)
-        && closed.snap_charge_on(state, t, si, ci, self.rules_epoch).is_some_and(|s| s >= 0.0);
+        && closed.snap_charge_on(state, t, si, ci, self.rules_epoch).is_some_and(|s| s >= 0.0) && !self.past_the_cap(state, t, &closed, si);
     done.then_some(closed)
 }
 
-    fn cap_after_snap(self, state: &State, t: &Terrain, land: &Landing, si: usize) -> bool {
+/// Does Difficult ground that the way of `land` entered, its last step into contact included, hold the whole unit to 6" from 241?
+pub(crate) fn cap_after_snap(self, state: &State, t: &Terrain, land: &Landing, si: usize) -> bool {
         rule_on(self.rules_epoch, crate::acts::PENDING_EPOCH_DIFFICULT_CHARGE_CONTACT) && land.movers.iter().zip(land.gone_in(state, t)).zip(&land.end).any(|((m, gone_in), to)|
             way_enters_difficult(state, t, self.mover_rules(state, si, m), *m, gone_in, state.positions[m.unit][m.model], geom::to_f64(*to), self.rules_epoch))
     }
+
+/// Has a model of `land` gone further than the 6" such ground holds the whole unit to? The plan within them is asked then (`charge_eval`).
+fn past_the_cap(self, state: &State, t: &Terrain, land: &Landing, si: usize) -> bool {
+    land.arcs().iter().any(|gone| *gone > super::close_in::DIFFICULT_CAP_IN + STANDS_IN) && self.cap_after_snap(state, t, land, si)
+}
 
 /// Is this charge asked for free contact spots when its plan ends short, and for its coherency? Where the members go each their own
 /// distance, and from `PENDING_EPOCH_CHARGE_SEEKS_CONTACT` everywhere.
@@ -2895,6 +2901,7 @@ pub(crate) mod tests {
             vp_memo: None,
             cast_events: vec![],
             player: (0..n).map(|i| i as i64).collect(),
+            owner: Vec::new(),
             alive: vec![1; n],
             activated: vec![false; n],
             shaken: vec![false; n],
@@ -2925,6 +2932,8 @@ pub(crate) mod tests {
             cmd_musician: Vec::new(),
             caster_bearer: Vec::new(),
             caster_committed: Vec::new(),
+            model_numbers: Vec::new(),
+            speed_debuff: Vec::new(),
             bearers: Vec::new(),
             carried_rules: Vec::new(),
             regiment: Vec::new(),
@@ -2943,6 +2952,7 @@ pub(crate) mod tests {
             cast_buffs: Vec::new(), beat_buffs: Vec::new(), beat_teleported: Vec::new(), step_offered: Vec::new(), lent_late: Vec::new(), casualty_f32: false,
             vs_mark_round: vec![-1; n],
             hit_and_run_round: vec![-1; n],
+            fired_round: vec![-1; n],
             dash_round: vec![-1; n],
             moved_round: vec![-1; n],
             act_moved_round: vec![-1; n],
@@ -3730,6 +3740,7 @@ pub(crate) mod tests {
             ("charge_probe_r", Box::new(|s| s.charge_probe_r[0] = 3.0)),
             ("moved_round", Box::new(|s| s.moved_round[0] = 1)),
             ("hit_and_run_round", Box::new(|s| s.hit_and_run_round[0] = 1)),
+            ("fired_round", Box::new(|s| s.fired_round[0] = 1)),
             ("second_wind_round", Box::new(|s| s.second_wind_round = 4)),
             ("limited_used", Box::new(|s| Rc::make_mut(&mut s.limited_used)[0].push("x".into()))),
             ("teleport_used", Box::new(|s| s.teleport_used[0] = true)),

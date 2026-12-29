@@ -11,6 +11,7 @@ extends Node3D
 # ==============================================================================
 const ActivationJournal = preload("res://scripts/activation_journal.gd")
 const ArmyChoice = preload("res://scripts/hud/army_choice.gd")
+const BoardVote = preload("res://scripts/board_vote.gd")
 const UnitBoundaryVisualizerScript = preload("res://scripts/unit_boundary_visualizer.gd")
 const RangeRingControllerScript = preload("res://scripts/range_ring_controller.gd")
 const MovementRangeControllerScript = preload("res://scripts/movement_range_controller.gd")
@@ -427,6 +428,7 @@ var _table_generation := 0               # goes up with each replaced table: a r
 var _solo_game_finished: bool = false:       # summary shown after SOLO_GAME_ROUNDS — no further auto-advance
 	get: return _solo_game_finished or _copy_only
 var _copy_only := false                      # what is left of an online game whose host is gone: to look at and to save, not to play on
+var _host_lost_after := -1                   # at a guest: how many full tables had come when the host was lost, until a later one stands
 var _result_panel: CanvasLayer = null
 var _match_words := ""                       # the shown result; online it rides the full-state push to a guest who rejoins
 var _solo_cargo_hint_round: int = -1         # #338: passengers-left hint printed once per round
@@ -527,7 +529,7 @@ var deployment_flip_check: CheckBox = null
 # Game-phase (deployment -> playing) gate UI: the Start-Game / Ready button + its MP status line.
 var _start_game_button: Button = null
 var _new_board_button: Button = null   # "New board" beside Start, while a generated board stands in deployment
-var _new_board_asked := {}   # New board online: the board this table proposed, until the other table answers
+var _board_vote := BoardVote.new(self)   # New board online: everybody at the table is asked, the host counts the answers
 var _proposals := 0          # how many times this table has asked for Rules automation: each names its number, and so does its answer; the newest is the open one
 var _rules_asked_id := 0     # the number of the rules proposal whose card is open here
 var _rules_accepted := []    # the last one this table agreed to: [its sender, its number]
@@ -548,10 +550,13 @@ var _camera_broadcast_timer: float = 0.0
 const CURSOR_BROADCAST_INTERVAL: float = 0.066  # ~15 Hz
 const CAMERA_BROADCAST_INTERVAL: float = 0.2  # 5 Hz
 
+var _armies_sending := 0
 ## True while army batches are being sent OR a remote army is being received — suppresses
 ## presence broadcasts so the heavy sync doesn't add to the relay message rate (the army
 ## burst + 15/5 Hz cursor/camera together can trip the relay rate limit -> a drop cascade).
-var _is_army_syncing: bool = false
+var _is_army_syncing: bool:
+	get:
+		return _armies_sending > 0 or not _incoming_armies.is_empty() or _army_panel.receiving()
 ## True from the moment the relay link drops until we are reconnected (or the session ends).
 ## While set, presence broadcasts are paused so we don't flood a half-dead/rebuilding link
 ## with RPCs that fail and log "ID X not found in cache" (which only feeds the rate limit).
@@ -561,6 +566,7 @@ var _is_reconnecting: bool = false
 var _joining_new_table: bool = false
 var _next_seat := 0   # the army the host has chosen, taken as soon as its table stands in the room; 0 = no choice is open
 var _full_table_build := -1   # the restore generation in which the host's full table is being built here, -1 = none
+var _left_build := -1         # the one in which the room ended, -1 = none
 ## A failed rejoin's status text stays up (the teardown's "Offline" must not wipe it) until the player acts or a new connect starts.
 var _reconnect_failure_shown: bool = false
 ## Buffers an incoming remote army between its header and complete RPCs, so all units are
@@ -864,6 +870,8 @@ func _ready() -> void:
 	opr_army_manager.armies_cleared.connect(_solo_drop_ai_queues)
 	opr_army_manager.armies_cleared.connect(_solo_drop_mission_state.bind("the table was cleared"))   # …nor its mission
 	opr_army_manager.armies_cleared.connect(func() -> void: _solo_game_finished = false; _copy_only = false)   # …nor its result (a guest's clear too)
+	# A round played on by hand ends the old result, at both tables and before the round autosave (connected below).
+	opr_army_manager.round_advanced.connect(func(_round: int) -> void: _solo_game_finished = false)
 	opr_army_manager.armies_cleared.connect(_refresh_cited_hints)
 
 	# Set army_manager reference on SaveManager for GameUnit serialization
@@ -890,6 +898,9 @@ func _ready() -> void:
 	network_manager.army_manager = opr_army_manager
 	network_manager.armies_of_people = ArmyChoice.seats_of_people.bind(self)
 	network_manager.table_rebuilding = func() -> bool: return save_manager != null and save_manager.is_restore_in_flight()
+	save_manager._restore_unlocked.connect(func() -> void:
+		if network_manager != null:
+			network_manager._retry_ready_start(), CONNECT_DEFERRED)
 	network_manager.seat_held_by_ai = func(s: int) -> bool: return s == 3 and is_coop_table() and solo_ai_slots.has(3)
 	network_manager.seat_is_watcher = func(s: int) -> bool: return is_coop_table() and s > 3
 
@@ -1043,6 +1054,7 @@ func _ready() -> void:
 	save_manager.coop_table_setter = _adopt_saved_coop_table
 	save_manager.solo_mission_id_getter = func() -> String: return _solo_mission_id
 	save_manager.roll_off_getter = roll_off_result
+	save_manager.match_over_getter = func() -> String: return _match_words if _solo_game_finished else ""
 	save_manager.table_turn_getter = func() -> Array:
 		return [] if not solo_ai_slots.is_empty() else (_hotseat_turn if _hotseat_turn != null else TwoHumanTurn.new()).to_save()
 	save_manager.solo_mission_id_setter = func(mission_id: String) -> void: _solo_mission_id = mission_id
@@ -1286,6 +1298,7 @@ func _solo_activate_one_ai_body(restart: GameUnit = null) -> GameUnit:
 	# is skipped in batch, so every headless harness stays byte-identical.
 	if not _solo_batch:
 		await get_tree().process_frame
+	if table != _table_generation: return null
 	if _solo_game_finished:
 		return null
 	# #162: the AI's activation is "the next activation" — open take-backs expire.
@@ -1303,6 +1316,7 @@ func _solo_activate_one_ai_body(restart: GameUnit = null) -> GameUnit:
 	else:
 		# The saved board already includes Spawn and Reanimation. Rebuild only the wound baseline.
 		_solo_snapshot_activation_wounds(peek)
+	if table != _table_generation: return null
 	# One-core P3 step 42 (flag on): a plain unit's board BEFORE its move, for the core's volley (_run_ai_shooting).
 	_solo_core_ai_h = CoreActivation.capture(self, true) \
 		if peek != null and CoreActivation.applies(self) and CoreActivation.is_plain(peek) else 0
@@ -1564,6 +1578,8 @@ func _solo_activate_one_ai_body(restart: GameUnit = null) -> GameUnit:
 ## chalk from #131, movement limits, phase UI) behaves. Idempotent; has_method-guarded so the call
 ## is inert on checkouts that predate the phase gate.
 func _solo_ensure_playing_phase() -> void:
+	if _online_deployment_running():
+		return   # online: the shared start (both Ready) begins the battle, never one table
 	# Safety fill-up: the game is starting while the AI still has queued deployments (the human
 	# began fighting mid-deployment) — the remainder deploys at once, logged, panel closed. Only for
 	# a designated AI seat (#1719): a queue without one is a ticked game's leftover, never NACHTMAHR's.
@@ -2170,6 +2186,8 @@ func second_wind_offered(unit: GameUnit) -> bool:
 
 ## The ring's "Second Wind" on a spent carrier (`SecondWindPrompt.restart`).
 func solo_begin_second_wind(unit: GameUnit) -> void:
+	if _refuse_not_started_activation():
+		return
 	_ensure_solo_controller()
 	await SecondWindPrompt.restart(self, unit)
 
@@ -2252,7 +2270,7 @@ func _request_delayed_action(payload: Dictionary, peer: int) -> void:
 ## not offer it again), the bonus as a round-long speed record (its spell_move_mod stamp feeds the move bands and travels,
 ## NML-929), the AI's own log words, and rebuilds any shown move rings at once.
 func solo_spend_speed_feat(unit: GameUnit) -> void:
-	if unit == null or _solo_is_ai_unit(unit):
+	if unit == null or _solo_is_ai_unit(unit) or _refuse_not_started_activation():
 		return
 	var feat := CoreActivation.speed_feat_spend(solo_controller, unit)
 	if not bool(feat.get("open", false)):
@@ -3472,16 +3490,19 @@ func _stop_play() -> void:
 func _on_left_as_guest() -> void:
 	if _closing:
 		return
-	get_tree().call_group(&"table_question", "queue_free")   # nobody hears an answer any more
-	_new_board_asked = {}
-	if opr_army_manager.get_all_game_units().is_empty():
-		return
 	var start: Dictionary = save_manager.activation_start
 	var unit: String = save_manager.activation_unit
-	object_manager.end_held_input()
+	_let_go()
+	_left_build = -1 if save_manager.restore_superseded(_full_table_build) else _full_table_build
+	if _left_build >= 0:   # it has come whole, and it becomes the copy once it stands
+		return
+	_states_arrived += 1   # one that waits for its turn is not built any more
+	_end_army_panel("join")
+	if opr_army_manager.get_all_game_units().is_empty():
+		return
+	if not _solo_game_finished: _match_words = ""   # the copy carries no result of an earlier battle
 	_copy_only = true
 	_stop_play()
-	radial_menu_controller.close_dialogs()
 	save_manager.activation_start = start
 	save_manager.activation_unit = unit
 	_update_game_phase_ui()
@@ -3489,23 +3510,62 @@ func _on_left_as_guest() -> void:
 
 const COPY_TEXT := "This is a copy of the host's game, to look at and to save. To play on, open the save as host."
 
-## The one gate of a copy: every way that changes a figure, a counter or the board asks here, and the player hears the same.
-func copy_refuses() -> bool:
+## Why this table is only to look at now, "" when it may be changed. While the host is away, or the host's table is being
+## built here, whatever is changed would be gone with the next full table. A table that is no host's any more, or not yet,
+## waits for nobody: the number of its table goes with every end of the room.
+func only_to_look_at() -> String:
 	if _copy_only:
-		_show_toast(COPY_TEXT)
-	return _copy_only
+		return COPY_TEXT
+	var away: bool = _host_lost_after >= 0 and not network_manager.is_host and network_manager.table_number.known()
+	var building: bool = _full_table_build >= 0 and save_manager.is_restore_in_flight()
+	return "Wait until the host's table stands here again." if away or building else ""
+
+
+## The one gate: every way that changes a figure, a counter or the board asks here, and the player hears the same.
+func copy_refuses() -> bool:
+	var why := only_to_look_at()
+	if not why.is_empty():
+		_show_toast(why)
+	return not why.is_empty()
+
+
+## At a guest nothing new begins until the host's table stands here again.
+func _host_goes_away() -> void:
+	if network_manager.is_host:
+		return
+	_host_lost_after = _states_arrived
+	_let_go()
+
+
+## What a guest holds in the hand goes back and what is open closes without an answer. Nothing of it is sent.
+func _let_go() -> void:
+	get_tree().call_group(&"table_question", "queue_free")
+	if not _solo_target_mode.is_empty():
+		_solo_end_targeting()
+	if _ambush_placing != 0 and not _ambush_hosting:
+		_close_ambush_question()
+	SecondWindPrompt.close(self)
+	object_manager.put_back_what_is_held()
+	radial_menu_controller.close_menu()
+	radial_menu_controller.close_dialogs()
 
 
 ## An edit key of a copy. F only shows arcs and ranges; a bare letter that needs Ctrl or Shift to edit is a camera key or none.
 func _copy_refuses_key(event: InputEventKey) -> bool:
 	var bare := not event.ctrl_pressed and not event.shift_pressed
-	return _copy_only and event.keycode != KEY_F and not (bare and event.keycode in [KEY_A, KEY_C, KEY_D, KEY_V, KEY_Y, KEY_Z]) \
+	return not only_to_look_at().is_empty() and event.keycode != KEY_F and not (bare and event.keycode in [KEY_A, KEY_C, KEY_D, KEY_V, KEY_Y, KEY_Z]) \
 		and copy_refuses()
 
 
-## Tells the guest that the game is over here, and what the copy is good for.
-func _offer_the_copy(title: String, text: String) -> void:
-	var card := PromptCard.new(title, text + ".\nYou can look at this table and save it. To play on, open the save as host. Whoever opens it chooses an army.", "Back to menu", "Stay")
+## Tells the guest that the game is over here, and what the copy is good for, as soon as it stands. `always`: also where
+## there is none.
+func _offer_the_copy(title: String, text: String, always := false) -> void:
+	await save_manager.restore_settled()
+	if not _copy_only and not always:
+		return
+	if _copy_only:
+		text += ".\nYou can look at this table and save it. To play on, open the save as host. Whoever opens it chooses an army."
+	var card := PromptCard.new(title, text, "Back to menu", "Stay")
 	add_child(card)
 	if await card.answer(false):
 		_change_to_main_menu()
@@ -3932,13 +3992,18 @@ func _set_ambush_placing(slot: int) -> void:
 
 
 func _cancel_ambush() -> void:
-	_ambush_generation += 1
+	_close_ambush_question()
 	if not _solo_leaving: _rule_state().erase("open_arrivals")   # a save made while the table is leaving keeps the question
+	_set_ambush_placing(0)
+
+
+## The question goes from the screen without an answer. The arrivals stay open: who places, and the note that a save carries.
+func _close_ambush_question() -> void:
+	_ambush_generation += 1
 	_ambush_turn_waiters.clear()
 	if not _arrival_pool_ids.is_empty():
 		_solo_deploy_ui_hide()
 		_solo_unlock_table()
-	_set_ambush_placing(0)
 
 
 ## Begin a hotseat round: the opener takes the turn (a wiped opener yields to the other side). The round-start beats
@@ -4153,12 +4218,32 @@ func _refuse_foreign_activation(unit: GameUnit) -> bool:
 	return true
 
 
+## Online, during deployment the battle is not running yet: only the shared start (both Ready) begins it.
+func _online_deployment_running() -> bool:
+	return network_manager != null and (network_manager.is_multiplayer_active() or _is_reconnecting) \
+		and opr_army_manager != null and opr_army_manager.game_phase == OPRArmyManager.GamePhase.DEPLOYMENT
+
+
+func _battle_not_started_reason() -> String:
+	return "The battle has not started yet. Press Ready when your army is deployed."
+
+
+## True = an activation verb was refused because online deployment is still running (toast, no wire frame).
+func _refuse_not_started_activation() -> bool:
+	if not _online_deployment_running():
+		return false
+	_solo_show_toast(_battle_not_started_reason())
+	return true
+
+
 ## Guard for the combat verbs (Shoot/Fight/Cast/Pass): true means the caller must stop.
 func _hotseat_verb_refused(unit: GameUnit, acting_slot := 0) -> bool:
 	if _coordinate_blocks(unit):
 		return true
 	if _activation_owner_refused(unit, acting_slot):
 		hotseat_log_refusal(_activation_owner_refusal_text(unit))
+		return true
+	if _refuse_not_started_activation():
 		return true
 	var refusal := hotseat_turn_refusal(unit_owner_slot(unit.unit_properties))
 	if refusal == "":
@@ -4238,8 +4323,8 @@ func hit_and_run_proposal(unit: GameUnit, distance_in: float) -> Dictionary:
 
 ## One-core P3 step 28: the core's move bands for an open activation of a move-path unit ({} = the table's bands).
 ## ObjectManager._human_bands asks this first.
-func core_bands(gu: GameUnit) -> Dictionary:
-	return CoreActivation.bands(self, gu)
+func core_bands(gu: GameUnit, member: GameUnit = null) -> Dictionary:
+	return CoreActivation.bands(self, gu, member)
 
 
 ## Ticket 12: the core's Difficult-cap answer for the drag in flight (`now`: ObjectManager.drag_paths; -1 = not on the
@@ -4260,6 +4345,8 @@ func core_activation_start(gu: GameUnit) -> bool:
 		return true   # handled: do not fall through to a manual activation
 	if _refuse_foreign_activation(gu):
 		return true
+	if _refuse_not_started_activation():
+		return true
 	if _solo_resuming_reply:
 		_solo_show_toast("Wait for the computer to finish its interrupted activation.")
 		return true
@@ -4267,6 +4354,8 @@ func core_activation_start(gu: GameUnit) -> bool:
 		return true   # handled: a reserve unit arrives at a round start, it is never activated from the tray
 	if not CoreActivation.is_lifecycle_unit(self, gu) or gu.is_activated or CoreActivation.session_open(gu.unit_id):
 		return false
+	if CoreActivation.start_running(self, _solo_combat_unit(gu)):
+		return true
 	if CoreActivation.result_pending(self):
 		return true
 	_ensure_solo_controller()   # an agreed online room (no AI seat) has none until its first attack or round end
@@ -7320,6 +7409,8 @@ func begin_activation(unit: GameUnit) -> bool:
 		return false
 	if _refuse_foreign_activation(unit):
 		return false
+	if _online_deployment_running():
+		return false
 	_solo_snapshot_activation_wounds(unit)
 	if unit == null or opr_army_manager == null or solo_controller == null:
 		return false
@@ -7331,9 +7422,15 @@ func begin_activation(unit: GameUnit) -> bool:
 
 
 func _run_start_rules(host: GameUnit) -> bool:
-	_sync_unit_property(host, "activation_started_round", opr_army_manager.current_round)
+	var mark: Array = CoreActivation.begin_start_mark(self, host)
+	if mark.is_empty(): return false
 	var spawned: bool = await _solo_try_spawn(host)
+	if not CoreActivation.start_mark_live(self, host, mark):
+		CoreActivation.finish_start_mark(self, host, mark)
+		return spawned
 	var started: Dictionary = await CoreActivation.run_start(self, host)
+	if CoreActivation.finish_start_mark(self, host, mark):
+		_sync_unit_property(host, "activation_started_round", opr_army_manager.current_round)
 	return spawned or bool(started.get("acted", false))
 
 
@@ -8324,28 +8421,49 @@ func _owner_choice(unit: GameUnit, id: String, options: Array, purpose: String, 
 			var option := str(answered[0]) if not answered.is_empty() else ""
 			if CoreActivation.answer_fits(id, options, option):
 				return option
+			if not option.is_empty():
+				var owner_name := _solo_owner_name(unit)
+				if id.begins_with("feat:") or bool(ctx.get("keep", false)):
+					_log_rule_event(BattleLog.Category.COMBAT, "%s: the answer for %s does not fit any more — %s is kept for later" % [
+						owner_name, unit.get_name(), CoreActivation.feat_rule_name(id) if id.begins_with("feat:") else str(ctx.get("title", purpose))], true)
+				else:
+					_log_rule_event(BattleLog.Category.COMBAT, "%s: the answer for %s does not fit any more — the automatic pick stands" % [
+						owner_name, unit.get_name()], true)
+			return _owner_choice_fallback(id, options, ctx)
 	if id.begins_with("feat:") or bool(ctx.get("keep", false)):
 		_log_rule_event(BattleLog.Category.COMBAT, "%s: no answer from %s - %s is kept for later" % [
 			unit.get_name(), _solo_owner_name(unit), CoreActivation.feat_rule_name(id) if id.begins_with("feat:") else str(ctx.get("title", purpose))], true)
-		return "keep"
-	if id.begins_with("interference:"):   # CC-14a (O3): the table's own words for a foe nobody answers for
+	elif id.begins_with("interference:"):   # CC-14a (O3): the table's own words for a foe nobody answers for
 		_log_rule_event(BattleLog.Category.COMBAT, ("%s: %s's seat is empty — no interference" if owner_peer == 0
 			else "%s: no answer from %s — no interference") % [purpose, _solo_owner_name(unit)], true)
 	elif id.begins_with("push_replace:"):   # step 29e-2a/b: the timeout is named on both tables, the core places the rest
 		_log_rule_event(BattleLog.Category.MOVEMENT, ("Push: %s's seat is empty - the core places the rest within 1 in" if owner_peer == 0
 			else "Push: no answer from %%s within %d s - the core places the rest within 1 in" % ceili(_owner_roll_timeout_s)) % _solo_owner_name(unit), true)
 	elif id.begins_with("reckless_piercing:"):
-		return "skip"   # nobody answers: the unit does not gamble, and the core says so
+		pass   # nobody answers: the unit does not gamble, and the core says so
 	elif id.begins_with("post_melee:") and id.ends_with(":step"):
-		return "stay"   # No volunteer for the optional step. The core logs the decline.
+		pass   # No volunteer for the optional step. The core logs the decline.
 	elif id.begins_with("post_melee:") and id.ends_with(":target"):
-		return "auto"
+		pass
 	elif id.begins_with("post_melee:") and battle_log != null:
 		battle_log.log_event(BattleLog.Category.MOVEMENT, "%s: no answer to the %s — the core moves %s" % [_solo_owner_name(unit), purpose, unit.get_name()], true)
 	elif battle_log != null:
 		battle_log.log_event(BattleLog.Category.COMBAT,
 			"%s: no answer to the %s — the automatic pick stands" % [_solo_owner_name(unit), purpose], true)
 	# A block's step is never asked twice: without an answer the core takes it ("" would be asked again).
+	return _owner_choice_fallback(id, options, ctx)
+
+
+## The pick the core takes when the owner gave no usable answer (Automatic, invalid, timeout).
+func _owner_choice_fallback(id: String, options: Array, ctx: Dictionary) -> String:
+	if id.begins_with("feat:") or bool(ctx.get("keep", false)):
+		return "keep"
+	if id.begins_with("reckless_piercing:"):
+		return "skip"
+	if id.begins_with("post_melee:") and id.ends_with(":step"):
+		return "stay"
+	if id.begins_with("post_melee:") and id.ends_with(":target"):
+		return "auto"
 	return "auto" if id.begins_with("post_melee:") and options.size() >= 3 and str(options[2]) == "block" else ""
 
 
@@ -9895,6 +10013,8 @@ func solo_begin_targeting(unit: GameUnit, melee: bool) -> void:
 		return
 	if _refuse_foreign_activation(unit):
 		return
+	if _refuse_not_started_activation():
+		return
 	# X1 belt-and-braces for a stale radial: the menu may have been built before the unit activated.
 	var turn: Variant = _hotseat_side_on_turn() if _solo_engine_automatic() else null
 	var refusal: String = CoreActivation.rules_core().targeting_refusal(
@@ -9986,6 +10106,8 @@ func solo_begin_auto(unit: GameUnit, verb: int) -> void:
 	if cumbersome_why != "":
 		if battle_log != null:
 			battle_log.log_event(BattleLog.Category.GENERAL, cumbersome_why)
+		return
+	if _refuse_not_started_activation():
 		return
 	if await _solo_confirm_cast_first(unit):
 		solo_begin_cast(unit)
@@ -10079,6 +10201,8 @@ func solo_begin_auto(unit: GameUnit, verb: int) -> void:
 ## the overkill ledger for the same reason).
 func _run_player_intent(unit: GameUnit, verb: int, target: GameUnit, point: Variant = null) -> void:
 	if _refuse_foreign_activation(unit):
+		return
+	if _refuse_not_started_activation():
 		return
 	if CoreActivation.attack_pending(self) or _core_door_defect(unit, "_run_player_intent"):
 		return
@@ -10385,6 +10509,8 @@ func _solo_cast_sides(unit: GameUnit) -> Dictionary:
 ## through the core's `interference:` choice (`pools`), and the core pays every token (`CoreActivation.human_cast`).
 func _run_human_cast_core(unit: GameUnit, member: GameUnit, entry: Dictionary, targets: Array) -> void:
 	if _refuse_foreign_activation(unit):
+		return
+	if _refuse_not_started_activation():
 		return
 	var spell_name := str(entry.get("name", "?"))
 	var threshold := int(entry.get("threshold", 1))
@@ -10911,6 +11037,8 @@ func _solo_split_commit() -> void:
 	if attacker == null or a == null or b == null or _core_door_defect(attacker, "_solo_split_commit"):
 		return
 	if _refuse_foreign_activation(attacker):
+		return
+	if _refuse_not_started_activation():
 		return
 	if _shaken_attack_refused(attacker):
 		return
@@ -11705,6 +11833,8 @@ func _run_human_attack(attacker: GameUnit, target: GameUnit, melee: bool, auto: 
 		return
 	if _refuse_foreign_activation(attacker):
 		return
+	if _refuse_not_started_activation():
+		return
 	if _shaken_attack_refused(attacker) or _core_door_defect(attacker, "_run_human_attack"):
 		return
 	# Reuse this click's search only if starting the activation did not yield or change the board.
@@ -11763,7 +11893,7 @@ func _solo_ask_spot_markers(attacker: GameUnit, target: GameUnit, sm: int, mode:
 ## (book 3.6: once per activation, before attacking, one enemy within 30" in this model's line of sight; roll one die, 4+ places a marker on it). The rules
 ## core rings its candidates (`CoreActivation.spot_targets`) and rolls the 4+ when the activation's action resolves.
 func solo_begin_spot(unit: GameUnit) -> void:
-	if unit == null:
+	if unit == null or _refuse_not_started_activation():
 		return
 	_ensure_solo_controller()   # NML-967: build the controller before refusing (mirror ~2198), not a silent bail
 	if solo_controller == null or opr_army_manager == null:
@@ -13363,7 +13493,8 @@ func _unhandled_key_input(event: InputEvent) -> void:
 	# its un-activated units advances toward the nearest player-1 unit and is marked activated. Movement
 	# only (no combat yet). This is the M1 walking-skeleton entry point until the solo-game setup UI lands.
 	if event is InputEventKey and event.pressed and not event.echo and event.keycode == KEY_F11:
-		_run_solo_ai_turn()
+		if not copy_refuses():
+			_run_solo_ai_turn()
 		get_viewport().set_input_as_handled()
 		return
 	# While a text field (e.g. the chat input) is focused, no game shortcut may
@@ -13677,6 +13808,7 @@ func _do_clear_all() -> void:
 	var asked_on: Array = network_manager.table_number.wire()
 	if not save_manager.building_army():
 		await save_manager.restore_settled()   # let a saved game finish replacing the table
+
 	await TableLeaving.finish(self)
 	if network_manager != null and network_manager.follows_a_host():   # the role may have changed while waiting
 		guest_clear_refused()
@@ -13728,10 +13860,12 @@ func _on_sort_table() -> void:
 		"Sort Table",
 		"Sort the whole table?\nEvery unit is reset to its import state and all models return to their starting positions.",
 		"Sort Table", _do_sort_table)
+	_action_confirm_card.add_to_group(&"table_question")
 
 
 func _do_sort_table() -> void:
-	object_manager.sort_table()
+	if not copy_refuses():
+		object_manager.sort_table()
 
 
 ## A remote peer ran Sort Table — re-run the reset locally WITHOUT re-broadcasting (no echo loop).
@@ -13748,7 +13882,9 @@ func _solo_waiting_for_start() -> bool:
 ## ONTO (community request, GitHub #161) — and in an Automatic match's final round it says
 ## plainly that advancing ends the game.
 func _on_next_round() -> void:
-	if _round_action_finished() or _solo_waiting_for_start():
+	if _round_action_finished() or _solo_waiting_for_start() or copy_refuses():
+		return
+	if CoreActivation.next_round_start_hold(self):
 		return
 	var rnd: int = opr_army_manager.current_round if opr_army_manager != null else 1
 	var fin: bool = _solo_final_round_active()
@@ -13762,6 +13898,7 @@ func _on_next_round() -> void:
 		next_round_button_label(rnd, fin),
 		next_round_confirm_body(rnd, fin, left),
 		next_round_button_label(rnd, fin), _do_next_round.bind(rnd))
+	_action_confirm_card.add_to_group(&"table_question")
 
 
 ## Automatic tables use the same settlement as the final activation.
@@ -13772,7 +13909,8 @@ func _do_next_round(asked_in := 0) -> void:
 		return
 	if asked_in > 0 and opr_army_manager != null and asked_in != opr_army_manager.current_round:
 		return
-	if _round_action_finished() or _solo_waiting_for_start() or CoreActivation.result_pending(self):
+	if _round_action_finished() or _solo_waiting_for_start() or CoreActivation.result_pending(self) \
+			or CoreActivation.next_round_start_hold(self):
 		return
 	if CoreActivation.next_round_morale_hold(self):
 		return
@@ -14150,6 +14288,8 @@ func _on_rules_proposal(from_peer: int, id := 0) -> void:
 
 ## The other side can no longer answer or be answered: the proposal ends without an answer and the rules stay as they were.
 func _end_rules_proposal(why: String) -> void:
+	_board_vote.forget()   # nor can anybody answer the question about a board, also one that still waits for this table
+	network_manager.drop_held_commands("ask_new_board")
 	if _rules_agreement_mode == 0:
 		return
 	var card := _rules_agreement_card
@@ -14172,7 +14312,6 @@ func _end_rules_proposal_after_flush(peer_id: int) -> void:
 
 func _expire_waiting_table() -> void:
 	_states_arrived += 1   # a table still waiting for the army belongs to the lost connection
-	_army_panel.done("join")
 	if _roll_off != null:
 		_roll_off.discard_hold()
 
@@ -14366,7 +14505,7 @@ func _on_peer_session_ended(from_peer: int) -> void:
 		return
 	SecondWindPrompt.close(self)
 	_end_online_session(false)
-	_offer_the_copy("Host left", text)
+	_offer_the_copy("Host left", text, _left_build < 0)
 
 
 ## Display distance while dragging or measuring
@@ -16055,18 +16194,21 @@ func _release_host_waits() -> void:
 	_close_reanimation_choice()
 	if not _ambush_hosting and _hotseat_side_on_turn() == 0: _apply_turn_token(1)
 	if _ambush_placing != 0 and not _ambush_hosting:
-		_cancel_ambush()
+		_close_ambush_question()   # nobody places here any more, but the save of the copy goes on with the arrivals
+		_set_ambush_placing(0)
 	elif not _ambush_turn_waiters.get(_ambush_placing, true):
 		# Only an unanswered guest passes. A local prompt stays open and a received reply still counts.
 		_ambush_turn_waiters.erase(_ambush_placing)
 	SecondWindPrompt.close(self)
 	_end_connection_waits()
+	_end_army_panel("join")
 
 
 func _on_network_disconnected() -> void:
 	_release_host_waits()
 	_update_network_ui(false, false)
 	GameMenu.set_status(network_status_label, "Server disconnected", HouseStyle.TONE_DANGER)
+	_offer_the_copy("Connection lost", "The connection to the host is over")
 
 
 func _on_player_joined(peer_id: int) -> void:
@@ -16089,6 +16231,7 @@ func _on_peer_version_validated(peer_id: int) -> void:
 	if not multiplayer.is_server():
 		return
 	network_status_label.text = "Hosting (peer %d joined)" % peer_id
+	_board_vote.players_changed("A player has joined")
 	# #196 — the slot belongs to a HUMAN now: strip any AI designation it carried (e.g. a
 	# solo session that rolled into hosting), BEFORE the state push, so the guest never
 	# receives a table where NACHTMAHR claims its army.
@@ -16131,9 +16274,10 @@ func _send_join_state(peer_id: int) -> void:
 	# Zones" tick was a silent no-op (visibility only flips existing meshes).
 	if map_layout_editor != null and int(map_layout_editor.deployment_type) > 0:
 		network_manager.broadcast_table_settings({"deployment_type": int(map_layout_editor.deployment_type)})
-	# Late joiners also need the session's free-move state (host-operated, applies to everyone).
-	if object_manager != null and object_manager.host_free_move:
-		network_manager.broadcast_table_settings({"free_move": true})
+	# Late joiners also need the session's free-move state (host-operated, applies to everyone): off as well, a guest who was
+	# away has not heard that it ended.
+	if object_manager != null:
+		network_manager.broadcast_table_settings({"free_move": object_manager.host_free_move})
 	# Replay the current pinned rulers so the late-joiner sees existing measurements
 	# (session-only state, not part of the .nml save).
 	network_manager.sync_rulers_to_peer(peer_id)
@@ -16247,6 +16391,7 @@ func _on_player_left(peer_id: int) -> void:
 	# real departure, one frame later).
 	_release_owner_waiters_after_flush(peer_id)
 	_drop_streams_after_flush(peer_id)
+	_board_vote.players_changed("A player has left")
 	_end_rules_proposal_after_flush(peer_id)
 	CoreActivation.wait_for_lost(self)
 	var player_count = network_manager.connected_peers.size()
@@ -16514,15 +16659,16 @@ func _on_internet_disconnected() -> void:
 ## reclaim peer id 1 and re-sync state, instead of ending everyone's game on a Wi-Fi blip.
 func _on_relay_connection_lost() -> void:
 	_end_connection_waits()
+	_army_panel.done("join")   # Announce once below, after dropping interrupted transfers.
 	_is_reconnecting = true  # pause presence broadcasts until we're back (Fix A)
 	if save_manager:
 		save_manager.reset_restore_lock()  # a drop can strand an in-flight restore; don't deadlock the re-sync
 	network_manager.drop_held_frames()
 	_retry_after_clear = false
 	network_manager.table_number.host_lost()   # at a guest nobody builds
-	# Clear our own busy flag so a drop mid-load doesn't leave us marked busy to a late joiner
-	# after we rejoin (the re-sync sets it true→false anyway; this is belt-and-braces, offline-safe).
-	network_manager.broadcast_peer_busy(false)
+	_host_goes_away()
+	_army_panel.connection_lost()
+	network_manager.broadcast_peer_busy(_army_panel.building_army())
 	_drop_streams(network_manager.is_host)   # only the host's table is not pushed to it again
 	var role := "host" if network_manager.is_host else "guest"
 	push_warning("[Network] Connection lost — attempting to rejoin the room (%s)…" % role)
@@ -16560,8 +16706,7 @@ func _on_relay_reconnect_failed(reason: String) -> void:
 		network_manager.player_names.clear()
 	_update_network_ui(false, false)
 	_cleanup_all_presence()
-	if _copy_only:
-		_offer_the_copy("Connection lost", "The connection to the host did not come back")
+	_offer_the_copy("Connection lost", "The connection to the host did not come back")
 
 
 ## Guest side: the host dropped but the room is preserved. Wait for it to return (the
@@ -16569,7 +16714,10 @@ func _on_relay_reconnect_failed(reason: String) -> void:
 func _on_host_paused() -> void:
 	if _full_table_build < 0 or save_manager.restore_superseded(_full_table_build):
 		_expire_waiting_table()   # an accepted table can finish, a waiting one needs a fresh push
+		_end_army_panel("join")
+	_host_goes_away()
 	network_manager.cancel_army_replacement()
+	network_manager.drop_held_of_host()
 	_drop_streams(false, 1)   # the host's half-sent army; its table is pushed again when it is back
 	_end_rules_proposal("The host's connection dropped before the rules question was answered")
 	GameMenu.set_status(network_status_label, "Host disconnected — waiting for reconnect…", HouseStyle.TONE_WARN)
@@ -16591,6 +16739,8 @@ func _on_guest_reconnected() -> void:
 	if network_manager:
 		network_manager.is_host = multiplayer.is_server()
 		_apply_map_host_role(not network_manager.is_host)
+		if _army_panel.building_army():
+			network_manager.broadcast_peer_busy(true)
 		# NOTE: the re-announce is driven by the room_joined -> internet_connected path on every
 		# (re)join (reliable over the command channel now), so we must NOT announce again here —
 		# a second announce makes the host re-validate + re-push full state twice per reconnect,
@@ -16617,6 +16767,8 @@ func _on_host_rejoined() -> void:
 			# missing-resync gap after a host rehost.
 			network_manager.announce_version_to_host()
 			_register_local_name()
+		if _army_panel.building_army():
+			network_manager.broadcast_peer_busy(true)
 	GameMenu.set_status(network_status_label, "Reconnected", HouseStyle.TONE_OK)
 
 
@@ -17289,9 +17441,10 @@ func _on_load_replacing_table(table_gone := true) -> void:
 		# A replacement can arrive without a separate cancellation. Never answer for the old table.
 		for key: String in _solo_owner_open.keys():
 			_cancel_remote_question(key)
-		_new_board_asked = {}   # and a late yes must lay no board over the new one,
+		_board_vote.forget()   # and a late yes must lay no board over the new one,
 		_cancel_rules_proposal()   # nor switch it to Automatic,
 		get_tree().call_group(&"table_question", "queue_free")   # neither from here nor from the card the other table opened
+		if is_instance_valid(_result_panel): _result_panel.free()   # the old table's result
 
 
 ## The replaced table's mission choices go without their answers, and with them the relic clock and the autosave that
@@ -17358,6 +17511,10 @@ func _on_load_completed(object_count: int) -> void:
 	var playing := solo_ai_slots.size() == 1 and opr_army_manager.game_phase == OPRArmyManager.GamePhase.PLAYING
 	_solo_rebind_ai_reserves_after_load(reply != null or playing)
 	_refresh_solo_panel()   # step 17: a fresh-process load leaves armies[] empty; the trays carry the seats
+	if not save_manager.match_over.is_empty():   # the file of a finished battle: over again, after the seats and their controller stand
+		if not solo_ai_slots.is_empty():
+			_ensure_solo_controller()   # a new one would clear the result
+		_finish_match_once(save_manager.match_over)
 
 	# An unmarked save can already be past "keep waiting". Consume the checkpoint before
 	# any sync or await so a second load notification cannot roll the same reserves again.
@@ -17574,7 +17731,7 @@ func _on_network_command(type: String, payload: Variant, _from_peer: int) -> voi
 			and (payload as Dictionary).get("slots") is Array \
 			and _from_peer == 1 and not _turn_is_host():
 		var p := payload as Dictionary
-		_rpc_sync_ai_slots(p["slots"], p.get("coop"), bool(p.get("drop_mission", false)))
+		_rpc_sync_ai_slots(p["slots"], p.get("coop"), bool(p.get("drop_mission", false)), bool(p.get("over", true)))
 	elif type == "ask_ai_seat" and payload is Dictionary:
 		var p := payload as Dictionary
 		if _from_peer > 1 and _is_host_online():
@@ -17634,7 +17791,7 @@ func _on_network_command(type: String, payload: Variant, _from_peer: int) -> voi
 	elif type == "restore_rules_automation" and _from_peer == 1:
 		_apply_rules_automatic_agreed()   # the host re-sends the agreed level to a rejoined guest
 	elif type.ends_with("_new_board") and payload is Dictionary:
-		on_board_command(type, payload, _from_peer)   # New board online
+		_board_vote.on_command(type, payload, _from_peer)
 	elif type == "propose_rules_automation" and payload is Dictionary:
 		_on_rules_proposal(_from_peer, int(payload.get("id", 0)))
 	elif type == "confirm_rules_automation" and payload is Dictionary:
@@ -17767,7 +17924,7 @@ func _solo_broadcast_ai_slots(drop_mission: bool = false) -> void:
 	if not _is_host_online():
 		return
 	_reset_ready_on_seat_change()
-	var payload := {"slots": ai_slots_sync_payload(solo_ai_slots), "coop": solo_coop_table}
+	var payload := {"slots": ai_slots_sync_payload(solo_ai_slots), "coop": solo_coop_table, "over": _solo_game_finished}
 	if drop_mission:
 		payload["drop_mission"] = true
 	network_manager.send_command("sync_ai_slots", payload, 0)
@@ -17775,8 +17932,11 @@ func _solo_broadcast_ai_slots(drop_mission: bool = false) -> void:
 
 ## Receive path (command channel, below @rpc — see _rpc_sync_game_state for the convention).
 @rpc("any_peer", "call_remote", "reliable")
-func _rpc_sync_ai_slots(slots: Array, coop: Variant = null, drop_mission: bool = false) -> void:
+func _rpc_sync_ai_slots(slots: Array, coop: Variant = null, drop_mission: bool = false, over := true) -> void:
 	apply_ai_slots_sync(solo_ai_slots, slots)
+	if not over and _solo_game_finished:   # the host's table goes on; a result still comes with its own message
+		_solo_game_finished = false
+		_update_round_button()
 	if coop is bool:
 		solo_coop_table = bool(coop) and not solo_ai_slots.is_empty()
 	elif solo_ai_slots.is_empty():
@@ -17847,6 +18007,8 @@ func _sync_loaded_state_to_clients(round_starts := false) -> void:
 	state["roll_off"] = roll_off_result()
 	state["solo_ai_slots"] = ai_slots_sync_payload(solo_ai_slots)   # as at a join: the file names its own computer seats
 	state["coop_table"] = solo_coop_table
+	if _solo_game_finished:   # as at a join
+		state["match_over"] = _match_words
 	network_manager.send_command("sync_game_state", {"state": state}, 0)
 	if _online_turn_room():
 		network_manager.send_command("restore_rules_automation", {}, 0)   # as at a rejoin
@@ -17925,12 +18087,7 @@ func _rpc_sync_game_state(state: Dictionary) -> void:
 	_roll_off_wire().hold()   # keep later dice in order, even while the army still owns the table
 	print("[StateSync] Received game state from host: %d objects, %d game_units" % [obj_count, unit_count])
 
-	# Show the same loading overlay as a self-import while we rebuild the table + download models.
-	_army_panel.open(get_tree(), "join", "JOINING — LOADING TABLE")
-
-	# Tell other peers we are loading so their object move/edit input is gated while we rebuild
-	# the table (mirrors begin_restore/end_restore; cleared after end_restore below).
-	network_manager.broadcast_peer_busy(true)
+	var panel_holder := _begin_army_build(ArmyLoadingPanel.Build.JOIN)
 
 	# Serialize against the per-army broadcast restore: both clear _loaded_game_units, and an
 	# interleave (host imports while we join) wipes it mid-restore. Released below before return.
@@ -18060,11 +18217,8 @@ func _rpc_sync_game_state(state: Dictionary) -> void:
 	_solo_rebind_carried_after_load()
 	if unit_dock != null:
 		unit_dock.rebuild()
-	save_manager.end_restore(restore_gen)
 	_full_table_build = -1
-	network_manager.broadcast_peer_busy(false)  # join load done — release the other peers' gate
-
-	_army_panel.done("join")
+	_finish_army_build(restore_gen, panel_holder)
 
 	print("Synced %d objects from host (counter=%d)" % [loaded_count, object_manager._object_counter])
 
@@ -18080,10 +18234,13 @@ func _rpc_sync_game_state(state: Dictionary) -> void:
 	else:
 		_set_rules_manual_logged("the online room")
 	if arrival == _states_arrived:   # a newer state waits or builds: written before this way back, so that one ends with it
+		_host_lost_after = -1 if arrival > _host_lost_after else _host_lost_after   # not the one that was being built then
 		CoreActivation.restart_cut(self)
 		network_manager.send_command("table_stands", {"attempt": state.get("attempt", 0)}, 1)
-	if state.has("match_over"):   # the match ended while this guest was away
+	if not str(state.get("match_over", "")).is_empty():   # the match ended while this guest was away, or with the file the host loaded
 		_finish_match_once(str(state["match_over"]))
+	if _left_build == restore_gen:
+		_on_left_as_guest()
 
 
 ## ============================================================================
@@ -18319,14 +18476,7 @@ func _on_opr_army_imported(army: OPRApiClient.OPRArmy, player_id: int, ai_contro
 	if ai_controlled and network_manager != null and network_manager.slot_has_human_peer(player_id):
 		ai_controlled = false
 		_solo_show_toast("P%d is a connected human player — AI designation refused" % player_id)
-	# Full-screen loading overlay for the whole import — visible above the (now hidden)
-	# import window and present even when the models are already cached. Model caching,
-	# if any, drives its bar (see _on_model_caching_progress); otherwise it creeps.
-	var panel_holder := "import:%d" % army.get_instance_id()
-	_army_panel.open(get_tree(), panel_holder, "LOADING ARMY")
-	# Tell other peers we are loading so their object move/edit input is gated meanwhile
-	# (mirrors begin_restore/end_restore; cleared on every exit below).
-	network_manager.broadcast_peer_busy(true)
+	var panel_holder := _begin_army_build(ArmyLoadingPanel.Build.IMPORT)
 	# Withdraw before the first loading frame. Keep an occupied seat until the
 	# host confirms that it has not already spent the vote on the old army.
 	var accepted := true
@@ -18342,8 +18492,7 @@ func _on_opr_army_imported(army: OPRApiClient.OPRArmy, player_id: int, ai_contro
 	await get_tree().process_frame
 
 	if not accepted:
-		network_manager.broadcast_peer_busy(false)
-		_army_panel.done(panel_holder)
+		_end_army_panel(panel_holder)
 		_show_toast("The battle has started with your previous army." if not opr_army_manager.is_deployment_phase() else "Army unchanged. The host did not confirm the replacement.")
 		return false
 
@@ -18357,9 +18506,7 @@ func _on_opr_army_imported(army: OPRApiClient.OPRArmy, player_id: int, ai_contro
 	# A different army can arrive while the confirmation or the restore lock is pending.
 	if (build_table != opr_army_manager.table_generation
 			or held != opr_army_manager.get_game_units_for_player(player_id) or not _army_import_allowed(player_id)):
-		save_manager.end_restore(import_gen)
-		network_manager.broadcast_peer_busy(false)
-		_army_panel.done(panel_holder)
+		_finish_army_build(import_gen, panel_holder)
 		return false
 	# Solo (goal 001): remember the designation; the Solo panel + F11 read it. Re-importing the slot
 	# without the checkbox clears a stale designation. Online, guests ask the host instead of writing locally.
@@ -18385,14 +18532,13 @@ func _on_opr_army_imported(army: OPRApiClient.OPRArmy, player_id: int, ai_contro
 	var spawned = await opr_army_manager.spawn_army(army)
 	save_manager.end_restore(import_gen)
 	print("Spawned %d models for army '%s' on Player %d's tray" % [spawned.size(), army.name, player_id])
-	_army_panel.done(panel_holder)
 	if build_table != opr_army_manager.table_generation:
-		network_manager.broadcast_peer_busy(false)
+		_end_army_panel(panel_holder)
 		return false
 	_ready_asked_again = ""   # whatever it asked for: a new list needs a Ready of its own
 	_update_game_phase_ui()
 	if army.game_system_abbrev == "aofr" and spawned.is_empty():
-		network_manager.broadcast_peer_busy(false)
+		_end_army_panel(panel_holder)
 		return false   # The table or this seat was cleared during the import.
 
 	# Auto-create buff tokens for the army's special rules (auras / re-rolls / +1-−1), synced.
@@ -18401,7 +18547,7 @@ func _on_opr_army_imported(army: OPRApiClient.OPRArmy, player_id: int, ai_contro
 	# Sync to other peers if in multiplayer (header leaves synchronously before peer_busy clears).
 	if network_manager.is_multiplayer_active():
 		_broadcast_army_import(army, spawned)
-	network_manager.broadcast_peer_busy(false)  # load done — header is already on the wire ahead of this
+	_end_army_panel(panel_holder)  # load done — header is already on the wire ahead of this
 	return true
 
 
@@ -18500,9 +18646,9 @@ func _broadcast_army_import(army: OPRApiClient.OPRArmy, spawned_models: Array[No
 	if opr_army_manager and opr_army_manager.has_method("get_all_rule_descriptions"):
 		rule_descs = opr_army_manager.get_all_rule_descriptions()
 	print("[ArmySync] Broadcasting army in batches: %d units (player_id=%d, army='%s', %d rule descriptions)" % [units_data.size(), army.player_id, army.name, rule_descs.size()])
-	_is_army_syncing = true
+	_armies_sending += 1
 	await network_manager.broadcast_army_batched(units_data, objects_per_unit, army.player_id, army.name, rule_descs)
-	_is_army_syncing = false
+	_armies_sending -= 1
 
 
 ## Receive an army header from a remote peer — keep the old tray, open the same loading overlay
@@ -18512,7 +18658,6 @@ func _on_remote_army_header(player_id: int, army_name: String, unit_count: int) 
 		_solo_show_toast(COOP_WATCHER_MSG)
 		network_manager.army_is_over(player_id, false)
 		return
-	_is_army_syncing = true  # pause our presence broadcasts while we build the incoming army (Fix A)
 	print("[ArmySync] Header: '%s' — expecting %d units (player_id=%d)" % [army_name, unit_count, player_id])
 	_incoming_armies[player_id] = {"army_name": army_name, "expected": unit_count, "units": [], "objects": [],
 		"table_generation": opr_army_manager.table_generation,
@@ -18570,9 +18715,8 @@ func _on_remote_army_complete(player_id: int, rule_descriptions: Dictionary, spe
 	var units: Array = buf.units
 	var object_groups: Array = buf.objects
 
-	# Tell other peers we are loading so their object move/edit input is gated while we build
-	# the incoming army (mirrors begin_restore/end_restore; cleared after end_restore below).
-	network_manager.broadcast_peer_busy(true)
+	buf.holder = _begin_army_build(ArmyLoadingPanel.Build.RECEIVE)
+	_army_panel.done("stream:%d" % player_id)
 
 	# Serialize against the join state-sync restore: both clear _loaded_game_units. Released below
 	# (by generation: after a connection drop the re-sync holds the lock, and this build must not free it).
@@ -18652,6 +18796,7 @@ func _on_remote_army_complete(player_id: int, rule_descriptions: Dictionary, spe
 				if c > max_counter:
 					max_counter = c
 	object_manager._object_counter = max_counter
+	_army_panel.placing(buf.holder)
 	await save_manager._deserialize_objects(all_objects, restore_gen, buf.table_generation)
 	if _stop_stale_army_stream(restore_gen, player_id, buf):
 		return
@@ -18663,37 +18808,50 @@ func _on_remote_army_complete(player_id: int, rule_descriptions: Dictionary, spe
 	solo_rehydrate_spell_state()   # NML-949: rebuild the spell bookkeeping the units carried in
 	_refresh_cited_hints()   # after the spawned models register their units, so the resolved system sees them
 
-	_finish_army_stream(restore_gen, player_id, buf.number, true)
+	_finish_army_stream(restore_gen, player_id, buf, true)
 	print("[ArmySync] Army built for player_id=%d (%d units)" % [player_id, units.size()])
 
 
 func _stop_stale_army_stream(restore_gen: int, slot: int, buf: Dictionary) -> bool:
 	if not save_manager.restore_superseded(restore_gen) and buf.table_generation == opr_army_manager.table_generation:
 		return false
-	_finish_army_stream(restore_gen, slot, buf.number, false)
+	_finish_army_stream(restore_gen, slot, buf, false)
 	return true
 
 
 func _refuse_army_stream(restore_gen: int, buf: Dictionary, slot: int, reason: String) -> void:
 	push_warning("[ArmySync] Refused army from peer %d for seat %d: %s" % [buf.peer, slot, reason])
 	_show_toast(reason)
-	_finish_army_stream(restore_gen, slot, buf.number, false)
+	_finish_army_stream(restore_gen, slot, buf, false)
 	network_manager.ask_for_the_table()
 
 
-func _finish_army_stream(restore_gen: int, slot: int, number: int, came: bool) -> void:
-	save_manager.end_restore(restore_gen)
-	network_manager.broadcast_peer_busy(false)
-	_stream_panel_done(slot, came, number)
+func _finish_army_stream(restore_gen: int, slot: int, buf: Dictionary, came: bool) -> void:
+	_finish_army_build(restore_gen, buf.holder)
+	_stream_panel_done(slot, came, buf.number)
 
 
 ## The army for `slot` no longer loads - unless a new one for that seat is already on its way. `came`: it stands here now.
 func _stream_panel_done(slot: int, came: bool, number: int = network_manager.army_numbers.get(slot, 0)) -> void:
-	if _incoming_armies.is_empty():
-		_is_army_syncing = false  # nothing arrives any more: resume presence broadcasts (Fix A)
 	if not _incoming_armies.has(slot) and number == network_manager.army_numbers.get(slot, 0):
 		network_manager.army_is_over(slot, came)
 		_army_panel.done("stream:%d" % slot)
+
+
+func _begin_army_build(kind: ArmyLoadingPanel.Build) -> String:
+	var holder := _army_panel.begin(get_tree(), kind)
+	network_manager.broadcast_peer_busy(true)
+	return holder
+
+
+func _finish_army_build(restore_gen: int, holder: String) -> void:
+	save_manager.end_restore(restore_gen)   # may immediately wake the next build
+	_end_army_panel(holder)
+
+
+func _end_army_panel(holder: String) -> void:
+	if _army_panel.done(holder):
+		network_manager.broadcast_peer_busy(false)
 
 
 ## Arm (or re-arm) the guest's inactivity timeout for an in-flight remote army import. `gen` is
@@ -19749,6 +19907,8 @@ func _on_host_free_move_toggled(pressed: bool) -> void:
 
 func _apply_free_move(enabled: bool) -> void:
 	if object_manager != null:
+		if object_manager.host_free_move == enabled:
+			return   # told again along with a table: nothing is new
 		object_manager.host_free_move = enabled
 	if _host_free_move_check != null:
 		_host_free_move_check.set_pressed_no_signal(enabled)
@@ -20400,6 +20560,8 @@ func _table_warn_deployment(units: Array) -> void:
 ## Start-Game / Ready button pressed. Single-player: start play now. Multiplayer: toggle THIS player's
 ## ready flag and report it to the host — the host's both-ready gate fires the authoritative transition.
 func _on_start_game_pressed() -> void:
+	if copy_refuses():
+		return
 	if network_manager != null and network_manager.is_multiplayer_active():
 		var want_ready: bool = not network_manager.is_local_ready()
 		# Readying UP is a start intent and faces the gate; un-readying never is.
@@ -20950,6 +21112,8 @@ func _lay_generated_board(record: Dictionary) -> bool:
 func new_board_refusal() -> String:
 	if generated_board().is_empty() or not _board_record.has("id"):
 		return "New board needs a generated board on the table"
+	if _is_reconnecting:
+		return "A new board only when the connection is back"
 	if opr_army_manager == null or not opr_army_manager.is_deployment_phase():
 		return "A new board only before any unit is deployed — the battle has begun"
 	var trect := _table_rect()
@@ -20973,58 +21137,14 @@ func new_board() -> bool:
 	if not record.is_empty() and network_manager != null and network_manager.is_multiplayer_active():
 		record["layout"] = JSON.stringify((ClassDB.instantiate("NmlCore") as Object).call(
 			"boardgen_layout_themed", int(record["seed"]), str(record["theme"])))   # the peer's layout fallback
-		_new_board_asked = record
-		network_manager.send_command("propose_new_board", {"board": record})
-		_show_toast("New board %s: waiting for the other player to agree" % GeneratedBoard.code(record))
+		_show_toast("New board %s: everybody at the table is asked" % GeneratedBoard.code(record))
+		_board_vote.propose(record)
 		return true
 	if record.is_empty() or not _lay_generated_board(record):
 		_show_toast("No new board could be made")
 		return false
 	_log_rule_event(BattleLog.Category.GENERAL, "New board: %s" % GeneratedBoard.code(record))
 	return true
-
-
-## New board online, the live commands (main's network door dispatches them here): a proposal is refused unasked when this
-## table may not (a unit deployed), else its player is asked; a confirm lays the asked board and compares the digest the
-## other table laid; a decline keeps the board. Each table writes its own line.
-func on_board_command(type: String, payload: Dictionary, from_peer: int) -> void:
-	if type == "propose_new_board":
-		var why := new_board_refusal()
-		if not why.is_empty():
-			network_manager.send_command("decline_new_board", {"why": why})
-			return
-		var rec: Dictionary = payload.get("board", {})
-		var card := PromptCard.new("Lay a new board?", "%s asks for a new board (%s). Both must agree; the board on the table goes." % [
-			_peer_display_name(from_peer), GeneratedBoard.code(rec)], "Agree", "Not now")
-		card.add_to_group(&"table_question")
-		add_child(card)
-		answer_new_board(bool(await card.answer(false)), rec, from_peer)
-	elif type == "confirm_new_board" and not _new_board_asked.is_empty():
-		var rec := _new_board_asked
-		_new_board_asked = {}
-		_lay_generated_board(rec)
-		var theirs := str(payload.get("digest", ""))
-		battle_log.log_event(BattleLog.Category.GENERAL, ("New board: %s (agreed by both players)" % GeneratedBoard.code(rec))
-			if theirs == str(rec.get("digest", "")) else "⚠ New board %s: the other table laid digest %s, this one %s" % [
-				GeneratedBoard.code(rec), theirs, str(rec.get("digest", ""))])
-	elif type == "decline_new_board":
-		_new_board_asked = {}
-		battle_log.log_event(BattleLog.Category.GENERAL, "%s — the board stays" % str(payload.get("why", "Not agreed")))
-
-
-## New board online: this table's answer to the other table's proposal `record`. Agree lays it through the join's door (the
-## digest check, the layout fallback) and confirms with the digest laid; Not now declines.
-func answer_new_board(accept: bool, record: Dictionary, from_peer: int) -> void:
-	if not accept:
-		network_manager.send_command("decline_new_board", {"why": "%s did not agree" % _peer_display_name(
-			network_manager.get_my_peer_id())})
-		battle_log.log_event(BattleLog.Category.GENERAL, "New board not agreed — the board stays")
-		return
-	restore_generated_board(record)
-	var laid := generated_board()
-	network_manager.send_command("confirm_new_board", {"digest": str(laid.get("digest", ""))})
-	battle_log.log_event(BattleLog.Category.GENERAL, "New board: %s (agreed by both players, asked by %s)" % [
-		GeneratedBoard.code(laid), _peer_display_name(from_peer)])
 
 
 ## GEN-10: a load or a join lays the board its table block carries, or takes a standing board away ({}). Without

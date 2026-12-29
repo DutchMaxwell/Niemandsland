@@ -417,6 +417,18 @@ The game SHALL go on when somebody opens that save as host. The copy SHALL never
 - **WHEN** a guest's unit is walking and the host's connection is lost for ten seconds
 - **THEN** after the return the unit stands at its start on both screens, is not activated, and the guest may activate it
 
+#### Scenario: Something is in the hand or open
+- **WHEN** a guest drags or turns a piece, or a question or the choice of a target is open, and the guest's own connection or the host's is lost
+- **THEN** at the guest the piece goes back to where it was picked up, and what is open closes without an answer; nothing of it is sent or can be undone
+
+#### Scenario: The room ends while the host's table is being built
+- **WHEN** the room is over for a guest while the host's full table is still being built there
+- **THEN** the build goes on, what stands then is the copy, and the guest is told once it stands; where no table was coming and none stands, there is no copy and no offer to save
+
+#### Scenario: A question waits for a table and the host is lost
+- **WHEN** a question of the host waits at a guest until the host's full table stands there, and the host is lost before that
+- **THEN** the guest is not asked on the closed table; the host asks again after its return
+
 #### Scenario: The host does not return
 - **WHEN** the host closes the game without leaving the room and does not come back
 - **THEN** the guest is told that the host did not return, may look at the table, save it or go back to the menu, and cannot begin an activation
@@ -467,6 +479,24 @@ and a time limit SHALL act on that question only, and the first answer SHALL cou
 #### Scenario: Yes to an old proposal
 - **WHEN** a proposal for rules automation has run out, a second one is open, and the yes to the first one arrives
 - **THEN** the second one is still open
+
+### Requirement: The host settles a new board once for everybody
+A proposal for a new board SHALL go to the host, who asks every other player at the table and counts the answers. The first
+No SHALL end it for everybody; the last Yes SHALL lay the board, at the host first and then at all others on the host's
+word. A newer proposal SHALL take the place of the open one. While a player is on the way back, nobody SHALL be asked and
+the board stays.
+
+#### Scenario: Three players
+- **WHEN** a guest asks for a new board, the host agrees and the third player has not answered yet
+- **THEN** the old board stands on all three screens, until the third player agrees or one player says Not now
+
+#### Scenario: Somebody leaves or joins
+- **WHEN** a proposal is open, and a player loses the connection or a new player joins
+- **THEN** the proposal ends, its question closes on every screen, and the old board stays
+
+#### Scenario: The room ends before the answer
+- **WHEN** the host has asked for a new board, and the room ends before a guest has answered
+- **THEN** the guest's question closes, and the old board stays
 
 ### Requirement: A question without an answer ends by itself
 A question of play SHALL be answered by the automatic choice after 120 seconds, and a proposal of rules automation by

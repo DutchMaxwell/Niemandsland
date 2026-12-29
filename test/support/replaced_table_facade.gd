@@ -14,6 +14,16 @@ static func open_clear_question(main: Node) -> void:
 	main._on_clear_all()
 
 
+## The HUD menu's Sort Table is pressed: the question opens.
+static func open_sort_question(main: Node) -> void:
+	main._on_sort_table()
+
+
+## The HUD menu's Sort Table, confirmed.
+static func sort_table(main: Node) -> void:
+	main._do_sort_table()
+
+
 static func match_is_over(main: Node) -> bool:
 	return main._solo_game_finished
 
@@ -22,13 +32,17 @@ static func end_the_match(main: Node) -> void:
 	main._solo_game_finished = true
 
 
-## The board this table proposed and the other one has not answered yet.
+## The board that was proposed and that not everybody has answered yet.
 static func new_board_asked(main: Node) -> Dictionary:
-	return main._new_board_asked
+	return main._board_vote._open.get("board", {})
 
 
 static func set_new_board_asked(main: Node, record: Dictionary) -> void:
-	main._new_board_asked = record
+	main._board_vote._open = {"id": 1, "board": record, "by": 1, "asked": [2]}
+
+
+static func board_command(main: Node, type: String, payload: Dictionary, from_peer: int) -> void:
+	main._on_network_command(type, payload, from_peer)
 
 
 ## This table proposed Automatic and waits for the other one.
@@ -114,6 +128,27 @@ static func receive_table(main: Node, replaced: bool, count := -1, room := ROOM)
 ## The link closes without a word; the way back starts.
 static func link_drops(main: Node) -> void:
 	main._on_relay_connection_lost()
+
+
+## The host's link closes; the room waits for the host.
+static func host_pauses(main: Node) -> void:
+	main._on_host_paused()
+
+
+## A fresh Join is on its way; the host's first table has not come yet.
+static func join_begins(main: Node) -> void:
+	main.network_manager.is_host = false
+	main._join_a_new_table()
+
+
+## The table's own terrain shelf, as a cleared table has left it.
+static func terrain_shelf(main: Node) -> SandboxTerrainShelf:
+	return main._sandbox_shelf
+
+
+## The connection to the host is over and no way back is tried.
+static func server_gone(main: Node) -> void:
+	main.network_manager._on_server_disconnected()
 
 
 ## A full table of the host as it arrives; `ended` grows when its build is over, finished or not.
