@@ -20,7 +20,7 @@ mod step_after;
 
 pub(crate) use hero_alone::{acting_rules, flies_over_dangerous, ignores_difficult, over_dangerous, rules_member, standing_member};
 use charge_closest::ChargeClosest;
-use hero_alone::{note_step, step_taken, this_round};
+use hero_alone::{marks_set, note_step, step_taken, this_round, MoveMarks};
 use std::borrow::Cow;
 use std::collections::HashMap;
 use std::rc::Rc;
@@ -6400,6 +6400,7 @@ fn tray_hit_and_run_said(
     let own = if us.hit_and_run_move_in > 0.0 { us.hit_and_run_move_in } else { HIT_AND_RUN_MOVE_IN };
     let band = each.as_deref().map_or(own, step_after::least_in);
     let who = each.map_or(vec![unit, si], |who| who.into_iter().map(|w| w.0).collect());
+    let own_move = after_shoot && rule_on(seams.rules_epoch, crate::acts::PENDING_EPOCH_STEPS_ARE_MOVES);
     // EPOCH_96_PARITY_BATCH: the anchor is the table's `_nearest_enemy_of` pick (`nearest_enemy_of`: plain nearest, joined
     // heroes skipped) for the early outs and the board-less rigid kite too, not the not-activated-first reposition pick.
     let anchor = if rule_on(seams.rules_epoch, crate::acts::EPOCH_96_PARITY_BATCH) {
@@ -6452,7 +6453,7 @@ fn tray_hit_and_run_said(
                 // Only a solved block move can supply a pose. The rigid fallback is a translation.
                 said.pose = land.pose.filter(|(u, _)| after_shoot && *u == unit).map(|(_, p)| p);
                 said.lines.extend(land.notes.lines);
-                note_step(next, &who);
+                note_step(next, &who, own_move);
                 return true;
             }
         }
@@ -6480,7 +6481,7 @@ fn tray_hit_and_run_said(
         }
     }
     said.dice = late_move::owed(statics, &before, next, si, seams, None, cover);
-    note_step(next, &who);
+    note_step(next, &who, own_move);
     true
 }
 
@@ -6575,6 +6576,7 @@ pub struct HitAndRunAnswer {
     pub units: Vec<(usize, Vec<[f64; 3]>)>,
     /// The dice of the step's Dangerous terrain test, 0 = none.
     pub dice: i64,
+    pub marks: MoveMarks,
 }
 
 // Harassing and the two Hit & Run halves say "after shooting" or "being in melee". An all-miss volley counts.
@@ -6635,6 +6637,7 @@ fn tray_dash(
     if next.positions[at] == before { return None; }
     next.dash_round[si] = next.round;
     for u in [si, at] { next.moved_round[u] = next.round; }
+    if rule_on(seams.rules_epoch, crate::acts::PENDING_EPOCH_STEPS_ARE_MOVES) { stamp_moved(next, si, seams.hero_attach, seams.rules_epoch); }
     let line = format!("{}: {} rolled {reach_in:.0}\" and moves at the end of its activation", spec.name, statics[next.roster.profile[at]].name);
     if let Some((tray, shot)) = dice {
         for u in std::iter::once(si).chain(next.attached[si].iter().copied().filter(|&h| seams.hero_attach && next.alive[h] > 0)) {
@@ -6649,18 +6652,18 @@ fn tray_dash(
 }
 
 /// Answer of `dash_step` for the AI end-of-activation Dash door (`EPOCH_198_GRANT_SCOPE`, 198). `dice` = its Dangerous terrain test.
-pub struct DashAnswer { pub moved: bool, pub rule: String, pub inches: f64, pub units: Vec<(usize, Vec<[f64; 3]>)>, pub dice: i64 }
+pub struct DashAnswer { pub moved: bool, pub rule: String, pub inches: f64, pub units: Vec<(usize, Vec<[f64; 3]>)>, pub dice: i64, pub marks: MoveMarks }
 
 /// Pure end-of-activation Dash step on a clone (`EPOCH_198_GRANT_SCOPE`, 198).
 pub fn dash_step(statics: &[UnitStatic], state: &State, si: usize, seams: Seams, cover: Cover, rng: &mut GodotRng) -> Option<DashAnswer> {
     if si >= state.units() { return None; }
     let mut next = state.clone();
     let Some((rule, inches, dice)) = tray_dash(statics, &mut next, si, seams, cover, Some(rng), None) else {
-        return Some(DashAnswer { moved: false, rule: String::new(), inches: 0.0, units: Vec::new(), dice: 0 });
+        return Some(DashAnswer { moved: false, rule: String::new(), inches: 0.0, units: Vec::new(), dice: 0, marks: Vec::new() });
     };
     let units = std::iter::once(si).chain(next.attached[si].iter().copied().filter(|&h| next.alive[h] > 0))
         .filter(|&u| next.positions[u] != state.positions[u]).map(|u| (u, next.positions[u].clone())).collect();
-    Some(DashAnswer { moved: true, rule, inches, units, dice })
+    Some(DashAnswer { moved: true, rule, inches, units, dice, marks: marks_set(state, &next) })
 }
 
 pub fn hit_and_run_step(statics: &[UnitStatic], state: &State, si: usize, seams: Seams, cover: Cover, after_shoot: bool, attacked: bool) -> Option<HitAndRunAnswer> {
@@ -6691,7 +6694,7 @@ pub fn hit_and_run_step(statics: &[UnitStatic], state: &State, si: usize, seams:
             }
         }
     }
-    Some(HitAndRunAnswer { moved, mixed, refusal, rule, move_in, units, dice: step.dice, pose: step.pose })
+    Some(HitAndRunAnswer { moved, mixed, refusal, rule, move_in, units, dice: step.dice, pose: step.pose, marks: marks_set(state, &next) })
 }
 
 fn strike_available(statics: &[UnitStatic], next: &State, unit: usize, seams: Seams) -> bool {
@@ -6751,7 +6754,7 @@ fn owner_retreat(statics: &[UnitStatic], next: &mut State, (si, unit): (usize, u
         }
     };
     if moved {
-        note_step(next, &who);
+        note_step(next, &who, false);
         lent::spend(statics, next, ti, Part::Step, true);
         if !strike || dice > 0 { land_melee_positions(next, ti, tray); }
     }
