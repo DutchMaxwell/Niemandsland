@@ -140,3 +140,26 @@ func test_the_computer_rolls_the_joined_heros_own_inches() -> void:
 			assert_float(float(own[hero.unit_id])).is_between(1.0, 3.0)
 			assert_str(said).contains("Wolfborn: Boss +%.0f\"" % float(own[hero.unit_id]))
 	AiActRecorder.rules_epoch = epoch
+
+
+## The computer's charge is a second call with its own transcript (`run_ai_charge`), and there the core moves the charger itself.
+## It rolled 1", so it charges 13"; the target stands 14.7" away, base to base. A core that rolls again (its own seed: 3") lands
+## the charger in contact and it strikes. RED without `bounding_in` in that transcript: it went 13.7" (contact, one inch back).
+@warning_ignore("unused_parameter")
+func test_the_computers_charge_goes_by_the_inches_it_rolled(system: String, faction: String, rule: String, keyed: bool, test_parameters := [
+		["gf", "wolf_brothers", "Wolfborn", false], ["aof", "deep_sea_elves", "Wave-Step", false], ["gf", "wolf_brothers", "Wolfborn", true]]) -> void:
+	SoloHarness.auto_saves(_main)
+	SoloHarness.fast(_main)
+	var side := SIDE.merged({"game_system": system, "faction_folder": faction}, true)
+	var att := ParityTable._make_unit(_main, side.merged({"player": 2, "name": "Att", "x_in": 0.0, "rules": [rule]}, true), RIFLE)
+	var def := ParityTable._make_unit(_main, side.merged({"player": 1, "name": "Def", "x_in": 16.0, "rules": []}, true), RIFLE)
+	att.unit_properties["moved_round"] = 1   # the AI body stamps its move before the core's call
+	var from: float = (att.models[0] as ModelInstance).node.global_position.x
+	var epoch := AiActRecorder.rules_epoch
+	if keyed:   # from this version the inches can stand under the bearer's own key
+		AiActRecorder.rules_epoch = 249
+	await CoreActivation.run_ai_charge(_main, att, {"unit": att, "target": def, "action": AiDecision.Action.CHARGE, "moved": true,
+		"bounding_in": {att.unit_id: 1.0} if keyed else 1.0})
+	AiActRecorder.rules_epoch = epoch
+	var went: float = ((att.models[0] as ModelInstance).node.global_position.x - from) / INCH
+	assert_float(went).override_failure_message("%.2f\" on 12\" and 1\" rolled" % went).is_between(12.0, 13.05)

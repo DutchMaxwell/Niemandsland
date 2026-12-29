@@ -829,11 +829,11 @@ func drop_held_commands(what: String) -> void:
 
 
 ## The host is away. What it sent before and still waits here is not handed out: its next full table holds it, and what it has
-## to ask it asks again after that. Its word on the aura picks alone stays: it is in no table, and it is given once.
+## to ask or to say it asks and says again after that.
 func drop_held_of_host() -> void:
 	for f: Array in _held_frames.filter(func(f: Array) -> bool: return f[0] == HOST_PEER_ID and _name_of(f[1]) == "_rpc_ready_taken_back"):
 		_deliver(f[0], f[1])   # at once: a Ready that is refused must not be told again on the way back
-	_held_frames = _held_frames.filter(func(f: Array) -> bool: return f[0] != HOST_PEER_ID or _name_of(f[1]).begins_with("aura_"))
+	_held_frames = _held_frames.filter(func(f: Array) -> bool: return f[0] != HOST_PEER_ID)
 
 
 ## True for a message that does not run now: one for a table that is gone does nothing, one for a table that is still on its

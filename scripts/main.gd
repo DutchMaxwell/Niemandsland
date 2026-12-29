@@ -1270,16 +1270,20 @@ func _solo_activation_unit_gone(unit: GameUnit) -> bool:
 
 ## Thin wrapper so the harness seam fires on EVERY exit path of the body below (Shaken idle and the
 ## destroyed-mid-activation returns included), always with the board in its settled end state.
-func _solo_activate_one_ai(restart: GameUnit = null) -> GameUnit:
+## `rides`: Coordinate hands over inside the bearer's activation. Its grant holds for the receiver too: nobody begins between
+## the two, and the receiver does not wait for the turn it belongs to.
+func _solo_activate_one_ai(restart: GameUnit = null, rides := false) -> GameUnit:
 	var table := _table_generation
 	var mine := ActionReservation.stamp
 	var own := _turn_is_host()   # it asks its own table: a broken link only makes it ask again
-	var grant := await ActionReservation.ask(self, null)
-	while grant == 0:   # somebody else plays; a guest's turn is void with its round and its link, and the host's table says what follows
+	# A guest's turn is void with its round and its link, and the host's table says what follows.
+	var over := func() -> bool: return table != _table_generation or _solo_leaving or _solo_game_finished or mine != ActionReservation.stamp and not own
+	var grant := ActionReservation.NOT_NEEDED if rides else await ActionReservation.ask(self, null)
+	while grant == 0:   # somebody else plays
 		await get_tree().create_timer(0.5).timeout
-		if table != _table_generation or _solo_leaving or _solo_game_finished or mine != ActionReservation.stamp and not own: return null
+		if over.call(): return null
 		grant = await ActionReservation.ask(self, null)
-	var done: GameUnit = await _solo_activate_one_ai_body(restart)
+	var done: GameUnit = await _solo_activate_one_ai_body(restart, over)
 	ActionReservation.give_back(self, grant)
 	if table != _table_generation: return null   # replaced: the capture and save mark may be the new table's
 	if _lesson_return_view.is_valid():
@@ -1296,7 +1300,7 @@ func _solo_activate_one_ai(restart: GameUnit = null) -> GameUnit:
 	return done
 
 
-func _solo_activate_one_ai_body(restart: GameUnit = null) -> GameUnit:
+func _solo_activate_one_ai_body(restart: GameUnit = null, over := Callable()) -> GameUnit:
 	var table := _table_generation
 	# Community #163: guarantee one OS message-pump tick per unit. A run of HOLD/idle
 	# units used to await NOTHING (the pace/animate awaits are has_move-gated), so the
@@ -1569,8 +1573,8 @@ func _solo_activate_one_ai_body(restart: GameUnit = null) -> GameUnit:
 		await _solo_try_ambush_redeploy(unit)
 	# Coordinate fires at the same end-of-activation moment and may pull a SECOND AI unit straight
 	# into play. It rides this activation's reply, so the alternation count never moves.
-	if unit != null:
-		if not _solo_leaving: await _solo_try_coordinate_ai(unit)
+	if unit != null and not (over.is_valid() and over.call()):
+		await _solo_try_coordinate_ai(unit)
 	return unit
 
 
@@ -1863,7 +1867,7 @@ func _solo_try_coordinate_ai(bearer: GameUnit) -> void:
 		_log_rule_event(BattleLog.Category.GENERAL,
 			"Coordinate: %s hands off to %s (%.1f\") — %s activates immediately" % [
 				bearer.get_name(), receiver.get_name(), gap, receiver.get_name()], true)
-	await _solo_activate_one_ai()
+	await _solo_activate_one_ai(null, true)
 
 
 ## YOUR hand-off: candidate rings + a target click, the solo_begin_spot pattern (no radial, the
@@ -3502,6 +3506,7 @@ func _on_left_as_guest() -> void:
 	var start: Dictionary = save_manager.activation_start
 	var unit: String = save_manager.activation_unit
 	_let_go()
+	_close_aura_picks()
 	_left_build = -1 if save_manager.restore_superseded(_full_table_build) else _full_table_build
 	if _left_build >= 0:   # it has come whole, and it becomes the copy once it stands
 		return
@@ -8450,7 +8455,8 @@ func _owner_roll_fallback(unit: GameUnit, count: int, target: int, roll_kind: St
 ## `seat` is given for what an attacker may do in an attack that goes on after a lost connection (`AttackRecord.ask`): it comes
 ## before anything else, for while the host's own link is down every unit counts as its own.
 func _owner_choice(unit: GameUnit, id: String, options: Array, purpose: String, wounds := 0, ctx := {}, seat := 0) -> String:
-	var stood: Dictionary = object_manager.loose_places(unit) if id.begins_with("post_melee:") and not id.ends_with(":target") else {}
+	var dragged := id.begins_with("push_replace:") or id.begins_with("post_melee:") and not id.ends_with(":target")
+	var stood: Dictionary = object_manager.loose_places(unit) if dragged else {}
 	var table := _table_generation
 	var answer := await _owner_answer(unit, id, options, purpose, wounds, ctx, seat)
 	if table == _table_generation:   # never the places of another table
@@ -14600,6 +14606,8 @@ func _end_online_session(notify: bool = true) -> void:
 	multiplayer.multiplayer_peer = OfflineMultiplayerPeer.new()   # the engine default, not null
 	if _owner_requests != null:
 		_owner_requests.release()
+	if has_node("AuraPickPanel"):
+		$AuraPickPanel.look_who_is_there()
 
 
 ## Closing the game window hides it at once, before the engine's teardown can keep it on screen.
@@ -17569,6 +17577,7 @@ func _on_load_replacing_table(table_gone := true) -> void:
 	_vanguard = VanguardPlacement.new(self)
 	if solo_controller != null: solo_controller._peeked_unit = null
 	_table_generation += 1   # a turn or a waiting request that wakes later stops
+	_close_aura_picks()
 	_solo_round_flow = 0   # its round end or start counts for nothing on the next table
 	if table_gone:   # not after the host's rejoin: there the same table stands and the other one still waits for this one
 		_solo_drop_open_choices()
@@ -17861,6 +17870,8 @@ func _on_network_command(type: String, payload: Variant, _from_peer: int) -> voi
 			print("[StateSync] The table of peer %d stands (attempt %d)" % [_from_peer, attempt])
 			CoreActivation.settle_cut(self, network_manager.slot_for_peer(_from_peer), false)
 			network_manager.seat_is_settled(network_manager.slot_for_peer(_from_peer))
+			if has_node("AuraPickPanel"):
+				$AuraPickPanel.begin_again()
 	elif type == "sync_ai_slots" and payload is Dictionary \
 			and (payload as Dictionary).get("slots") is Array \
 			and _from_peer == 1 and not _turn_is_host():
@@ -17928,6 +17939,7 @@ func _on_network_command(type: String, payload: Variant, _from_peer: int) -> voi
 			_on_sync_rules_automation((payload as Dictionary).get("level"), _from_peer)
 	elif type == "restore_rules_automation" and _from_peer == 1:
 		_apply_rules_automatic_agreed()   # the host re-sends the agreed level to a rejoined guest
+		_open_aura_picks_again()
 	elif type.ends_with("_new_board") and payload is Dictionary:
 		_board_vote.on_command(type, payload, _from_peer)
 	elif type == "propose_rules_automation" and payload is Dictionary:
@@ -18375,6 +18387,7 @@ func _rpc_sync_game_state(state: Dictionary) -> void:
 		_host_lost_after = -1 if arrival > _host_lost_after else _host_lost_after   # not the one that was being built then
 		CoreActivation.restart_cut(self)
 		network_manager.send_command("table_stands", {"attempt": state.get("attempt", 0)}, 1)
+		_open_aura_picks_again()
 	if not str(state.get("match_over", "")).is_empty():   # the match ended while this guest was away, or with the file the host loaded
 		_finish_match_once(str(state["match_over"]))
 	if _left_build == restore_gen:
@@ -21036,10 +21049,26 @@ func _aura_picks_before_deployment() -> Node:
 		if unit_dock != null:
 			unit_dock.refresh_aura_picks()
 		return null
+	if only_to_look_at() != "":
+		return null
 	panel = preload("res://scenes/aura_picks/panel.tscn").instantiate()
 	add_child(panel)
 	panel.begin(self, pending, _roll_off_my_slot())
 	return panel
+
+
+## A guest is back in a deployment whose auras were not picked yet. The agreed level may come before or after the table.
+func _open_aura_picks_again() -> void:
+	if not roll_off_result().is_empty():
+		_aura_picks_before_deployment()
+
+
+## The window names the units of one table and waits for the other player of one room. It goes with either, unanswered.
+func _close_aura_picks() -> void:
+	var panel := get_node_or_null("AuraPickPanel")
+	if panel != null:
+		remove_child(panel)
+		panel.queue_free()
 
 
 func _forget_roll_off() -> void:

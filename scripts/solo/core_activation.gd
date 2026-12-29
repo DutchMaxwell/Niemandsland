@@ -1410,6 +1410,7 @@ static func pick_push_replace(main, gu: GameUnit, hints: Array) -> String:
 	if slot < 0 or slot >= alive.size():
 		return "auto"
 	var pushed: ModelInstance = alive[slot]
+	var asked: String = main._solo_owner_active_key   # the other table's question: the card below takes it, and the drag ends with it too
 	if not await main._solo_ask("Place the rest", "%s's model %d was pushed.\nPlace the other models within 1 in of it?" % [gu.get_name(), slot + 1],
 			"I place", "Place for me"):
 		return "auto"
@@ -1422,24 +1423,45 @@ static func pick_push_replace(main, gu: GameUnit, hints: Array) -> String:
 	var r := SoloController.model_base_radius_m(pushed) + 0.0254
 	(ring.mesh as TorusMesh).inner_radius = r - 0.003
 	(ring.mesh as TorusMesh).outer_radius = r + 0.003
+	var stood: Dictionary = main.object_manager.loose_places(gu)
 	replace_pick = {"unit": gu, "out": []}
 	main._log_rule_event(BattleLog.Category.MOVEMENT, "Push: drag %s's other models within 1 in of model %d, then Enter - Esc places for you" % [gu.get_name(), slot + 1])
 	var out: Array = replace_pick["out"]
-	while out.is_empty() and is_instance_valid(main) and main.is_inside_tree() and not replace_pick.is_empty():
-		await main.get_tree().process_frame
+	main._solo_owner_active_key = asked
+	var placed := await _placed(main, out)
 	if is_instance_valid(ring):
 		ring.queue_free()
-	replace_pick = {}
-	if not out.is_empty():
-		main.answer_stands()
-	if out.is_empty() or str(out[0]) != "done":
+	if not placed:
 		return "auto"
+	replace_pick = {}
+	main.answer_stands()
+	var ok := not out.is_empty() and str(out[0]) == "done"
 	var spots := PackedStringArray()
-	for k in alive.size():
-		if k != slot and (alive[k] as ModelInstance).node != null:
-			var p: Vector3 = (alive[k] as ModelInstance).node.global_position
-			spots.append("%d:%f,%f,%f" % [k, p.x, p.y, p.z])
+	for k in (alive.size() if ok else 0):
+		var nd: Node3D = (alive[k] as ModelInstance).node
+		if k != slot and nd != null and not main.object_manager.is_parked(nd):   # removed meanwhile: no place
+			spots.append("%d:%f,%f,%f" % [k, nd.global_position.x, nd.global_position.y, nd.global_position.z])
+	for node in stood:   # the answer lands from where they stood
+		if is_instance_valid(node) and not main.object_manager.is_parked(node):
+			node.global_position = stood[node]
 	return ";".join(spots) if not spots.is_empty() else "auto"
+
+
+## Waits until the drag of `replace_pick` is answered into `out`. Nobody waits for the answer any more (the time is over, the one
+## who asked is gone): it closes, what is held goes back, and no take-back leads to a place that was only shown. False then, and
+## when a load or a teardown has discarded it.
+static func _placed(main, out: Array) -> bool:
+	var key: String = main._bind_owner_cancel(func() -> void:
+		if is_same(replace_pick.get("out"), out):
+			main.object_manager.put_back_what_is_held()
+			main.answer_stands()
+			replace_pick = {})
+	while out.is_empty() and is_instance_valid(main) and main.is_inside_tree() and is_same(replace_pick.get("out"), out):
+		await main.get_tree().process_frame
+	if not is_instance_valid(main):   # the table is gone, and the drag with it
+		return false
+	main._solo_owner_cancel.erase(key)
+	return is_same(replace_pick.get("out"), out)
 
 
 ## Player drag for a post-melee consolidation (up to 3") or 1" pull-back (`post_melee:<unit>`): reuses `replace_pick`
@@ -1470,16 +1492,7 @@ static func pick_post_melee(main, gu: GameUnit, hints: Array, retry := {}) -> St
 		main._log_rule_event(BattleLog.Category.MOVEMENT, msg)
 	main._show_toast(msg)
 	var out: Array = replace_pick["out"]
-	var key: String = main._bind_owner_cancel(func() -> void:   # nobody waits for the answer any more: nothing is dragged for it either
-		if is_same(replace_pick.get("out"), out):
-			main.object_manager.put_back_what_is_held()
-			main.answer_stands()   # and no take-back leads to a place that was only shown
-			replace_pick = {})
-	while out.is_empty() and is_instance_valid(main) and main.is_inside_tree() and is_same(replace_pick.get("out"), out):
-		await main.get_tree().process_frame
-	if is_instance_valid(main):   # the table may be gone, and the drag with it
-		main._solo_owner_cancel.erase(key)
-	if not is_same(replace_pick.get("out"), out):
+	if not await _placed(main, out):
 		return "auto" if block else ""   # A load or teardown discarded this choice. Never restore its old positions.
 	replace_pick = {}
 	main.answer_stands()
@@ -2931,6 +2944,8 @@ static func run_ai_charge(main, unit: GameUnit, report: Dictionary) -> bool:
 	var t: Array = [{"t": "begin"}, {"t": "paid", "start": true, "dangerous": true, "beats": not report.has("charge_door"),
 		"surprise": not report.has("charge_door"), "pre_melee": pre_melee}.merged(wounds_start(main, unit)),
 		{"t": "intent", "kind": AiDecision.Action.CHARGE, "charge": target.unit_id, "no_defender_step": not main._solo_is_ai_unit(target)}]
+	if report.has("bounding_in"):   # the start is paid, rolled inches and all: without them the core rolls again from its own seed
+		(t[1] as Dictionary)["bounding_in"] = report["bounding_in"]
 	var wounds := [main._solo_unit_wounds_now(unit), main._solo_unit_wounds_now(target), main._solo_combined_alive(target)]
 	main._solo_stage_begin("%s charges %s" % [unit.get_name(), target.get_name()])
 	_charge_landing = true
