@@ -7907,6 +7907,9 @@ static var _starts_running: Dictionary = {}
 ## Units whose cut line this table has already said (acting unit instance id): one line per cut.
 static var _cut_said: Dictionary = {}
 static var _host_cut: Dictionary = {}   # a guest: what the newest state of the host says of it
+## The starts that the host has settled because their player was away or took too long to build. At the host by seat; a guest keeps the
+## host's word of its own under 0 until its table stands: it does not settle that start again.
+static var _settled: Dictionary = {}
 static var _begun := 0   # counts the activations this player has started
 ## At the host: seat -> where that guest's newest activation began, in the same words. It outlives the guest's game.
 static var _told_starts: Dictionary = {}
@@ -7941,8 +7944,11 @@ static func followed_up(step: Callable) -> Variant:
 ## `told`: what the host knows of it. A guest whose game was closed meanwhile has no activation of its own to remember.
 static func note_cut(main, gone: bool, told := {}) -> void:
 	_host_cut = {} if gone else told
+	if told.has("settled"):
+		_settled[0] = told
 	if gone:
 		_cut = {}
+		_settled = {}
 		_told_starts = {}
 		_ended = {}
 		_lost_since = {}
@@ -7998,6 +8004,8 @@ static func forget_end(main, gu: GameUnit) -> void:
 
 ## The host keeps a guest's start; one for a table that is gone counts nothing.
 static func on_start_told(main, start: Dictionary, seat: int) -> void:
+	if not main.network_manager.is_host and start.has("settled"):
+		_settled[0] = start
 	if not main.network_manager.is_host or start.get("table") != main.network_manager.table_number.wire():
 		return
 	if start.has("unit"):
@@ -8007,6 +8015,7 @@ static func on_start_told(main, start: Dictionary, seat: int) -> void:
 			if gu != null:   # this table stands at that start now: a save on the way holds it, as for an own activation
 				main.save_manager.note_activation_start(gu.get_name(), gu.unit_id)
 		_told_starts[seat] = start
+		_settled.erase(seat)
 	elif told_start(seat).get("nr") == start.get("over"):
 		_forget_start(main, seat)
 
@@ -8019,6 +8028,11 @@ static func _forget_start(main, seat: int) -> void:
 
 static func told_start(seat: int) -> Dictionary:
 	return _told_starts.get(seat, {})
+
+
+## What a full state says to the player of `seat`: their open start, or that this table has settled it.
+static func start_for(seat: int) -> Dictionary:
+	return _told_starts.get(seat, _settled.get(seat, {}))
 
 
 ## At the host: the player of `seat` has an activation open here, or this table finishes it for them.
@@ -8092,6 +8106,10 @@ static func settle_cut(main, seat: int, away: bool) -> void:
 		return
 	var made: bool = gu != null and (attack_landed(gu, main.opr_army_manager.current_round) or AttackRecord.attacked(main, seat) \
 		or SoloController.unit_gone(gu) and int(s["round"]) == main.opr_army_manager.current_round)   # nobody of it is left to begin again
+	if away:
+		_settled[seat] = {"settled": s["unit"], "nr": s["nr"], "table": s["table"]}
+		if main._solo_peer_for_slot(seat) != 0:   # there, but their table still builds
+			main.network_manager.send_command("activation_start", _settled[seat], main._solo_peer_for_slot(seat))
 	if away and not made:
 		_cut = s
 		restart_cut(main)
@@ -8152,6 +8170,13 @@ static func restart_cut(main) -> void:
 	var hosts := _host_cut
 	_cut = {}
 	_host_cut = {}
+	if main.network_manager.follows_a_host():
+		var word: Dictionary = _settled.get(0, {})
+		_settled.erase(0)
+		if word.get("table") == main.network_manager.table_number.wire():
+			var over := [word["settled"], word["nr"]]
+			own = {} if [own.get("unit"), own.get("nr")] == over else own
+			hosts = {} if [hosts.get("unit"), hosts.get("nr")] == over else hosts
 	if not own.is_empty() and own["unit"] != hosts.get("unit"):   # the host never heard that this one has ended and the next has begun
 		_restart(main, hosts)
 	_restart(main, own if not own.is_empty() else hosts)

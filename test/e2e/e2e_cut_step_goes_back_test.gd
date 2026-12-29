@@ -9,10 +9,12 @@ const StrafeFacade := preload("res://test/support/strafe_facade.gd")
 const ReplacedTable := preload("res://test/support/replaced_table_facade.gd")
 const INCH := 0.0254
 const BOOK := {"gf": "ewbra8nv3nq3k27p", "aof": "qtuyeoRfXKlNflK0", "aofr": "qtuyeoRfXKlNflK0"}   # Custodian Brothers, Wood Elves
+const AGAIN := "Mine: the activation restarts from its start."
 const BACK := "Mine: the step after its shot was cut off and goes back to where it began."
 
 var _t: SkirmishTable
 var _tray: ModelInstance
+var _from: Array   # where Mine stood at its Start
 var _limit: bool = GraphicsSettings.enforce_movement_limit
 
 
@@ -31,7 +33,8 @@ func _row(sys: String, id: String, called: String, size: int, rules: Array, more
 
 
 ## This table is the guest: Mine (with a Captain or as a block) has walked 2" (or `stood`) and shot at Foe. Its step is open.
-func _step_open(sys: String, joined := false, rules: Array = ["Hit & Run"], stood := false) -> void:
+## `only_walk`: it has not shot yet.
+func _step_open(sys: String, joined := false, rules: Array = ["Hit & Run"], stood := false, only_walk := false) -> void:
 	GraphicsSettings.enforce_movement_limit = true
 	_t = await SkirmishTable.boot(self, "O")
 	_t.need_epoch(249)
@@ -56,8 +59,11 @@ func _step_open(sys: String, joined := false, rules: Array = ["Hit & Run"], stoo
 	_t.net.is_host = false
 	await _t.runner.simulate_frames(5)
 	assert_bool(await _t.start(_unit("Mine"))).override_failure_message(_log()).is_true()
+	_from = _places()
 	if not stood:
 		await _drag(-2.0)
+	if only_walk:
+		return
 	await _shoot()
 	assert_int(int(_unit("Mine").unit_properties.get("shot_round", -1))).override_failure_message("fixture: no shot\n" + _log()).is_equal(1)
 	assert_int(_offers()).override_failure_message("fixture: no step\n" + _log()).is_equal(1)
@@ -367,3 +373,55 @@ func test_a_step_that_has_ended_stays(away: bool, test_parameters := [[false], [
 	assert_array(_places()).override_failure_message(_log()).is_equal(stood)
 	assert_array(_marks()).override_failure_message(_log()).is_equal(marks)
 	assert_int(_said(BACK)).override_failure_message(_log()).is_equal(0)
+
+
+## The host has put the step (or the walk) back itself, before the guest's table stands: its table takes longer than the host waits, or the guest
+## comes back `late`. It hears so and does not do it again. `anew`: its game was opened again, and it knows of the step what the host told it.
+func test_a_step_the_host_has_settled_goes_back_once(walk: bool, anew: bool, late: bool, test_parameters := [
+		[false, false, false], [false, true, false], [true, false, false], [true, true, false], [true, false, true]]) -> void:
+	await _step_open("gf", false, ["Hit & Run"], false, walk)
+	var began := _from if walk else _places()
+	if not walk:
+		await _drag(1.0)
+	var mine := CoreActivation._sessions.duplicate()
+	_forgotten(_told())
+	_t.net.wire.clear()
+	_t.net.peer_to_slot = {2: 2} if late else {1: 1, 2: 2}
+	if late:
+		await CoreActivation.settle_cut(_t.main, 1, true)
+		_t.net.wire.clear()
+		_t.net.peer_to_slot = {1: 1, 2: 2}
+	ArmyImportFlow.send_state(_t.main, 1)
+	var state: Dictionary = bytes_to_var(var_to_bytes(_t.net.wire.filter(func(f: Dictionary) -> bool: return str(f["t"]) == "sync_game_state").back()["p"]["state"]))
+	_t.net.wire.clear()
+	if not late:
+		await ArmyImportFlow.time_passes(get_tree(), 65.0)   # nobody reports
+	assert_array(_places()).override_failure_message("fixture: the host did not put it back\n" + _log()).is_equal(began)
+	var sent := _t.net.wire.duplicate(true)
+	_t.net.wire.clear()
+	_t.lines.clear()
+	_t.net.is_host = false
+	_t.net.army_manager = _t.main.opr_army_manager
+	_t.net.table_rebuilding = _t.real_net().table_rebuilding
+	CoreActivation.reset_all(_t.main)
+	CoreActivation._sessions = {} if anew else mine
+	var stands: Array = []
+	(func() -> void:
+		await ArmyImportFlow.join(_t.main, state)
+		stands.append(true)).call()
+	for f: Dictionary in sent:   # what the host has said meanwhile
+		if int(f["to"]) in [0, 1]:
+			if f["t"] == "activation_start":
+				ArmyImportFlow.command(_t.main, f["t"], f["p"], 1)
+			else:
+				_t.net._on_raw_command(1, MPCommand.encode(f["t"], 1, f["p"], f["n"]))
+	while stands.is_empty():
+		await get_tree().process_frame
+	_t.net.hand_out_held()
+	await _t.runner.simulate_frames(10)
+	assert_array(_places()).override_failure_message(_log()).is_equal(began)
+	assert_bool(_unit("Mine").is_activated).override_failure_message(_log()).is_equal(not walk)
+	var again: Array = _t.net.wire.filter(func(f: Dictionary) -> bool:   # cursor, camera and the like name no table
+		return str(f["t"]) == "rpc" and not _t.net.WITHOUT_A_TABLE.has(f["p"]["m"])).map(func(f: Dictionary) -> Array: return [f["p"]["m"], f["p"]["a"]])
+	assert_array(again).override_failure_message("told the others again: %s\n%s" % [again, _log()]).is_empty()
+	assert_int(_said(AGAIN if walk else BACK)).override_failure_message(_log()).is_equal(0)   # the host's own line comes over the wire

@@ -99,7 +99,12 @@ static func send_loaded(main: Node) -> void:
 
 ## A guest's report at the host: the full table of `attempt` stands there.
 static func table_stands(main: Node, peer: int, attempt: int) -> void:
-	main._on_network_command("table_stands", {"attempt": attempt}, peer)
+	command(main, "table_stands", {"attempt": attempt}, peer)
+
+
+## Any command of `peer` that the table itself takes.
+static func command(main: Node, type: String, what: Dictionary, peer: int) -> void:
+	main._on_network_command(type, what, peer)
 
 
 ## A carried relic as a load leaves it: at its bearer and hidden.
