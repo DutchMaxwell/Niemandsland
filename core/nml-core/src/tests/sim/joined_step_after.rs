@@ -6,7 +6,7 @@ use super::*;
 use crate::acts::PENDING_EPOCH_JOINED_EXTRA_MOVES as NEW;
 
 /// Squad "a" (two models) and Hero "ah" of the Dark Elves with these rules; who has a gun; the enemy 12" away.
-fn unit(rules: [&[&str]; 2], guns: [bool; 2], epoch: u32) -> (State, Vec<UnitStatic>) {
+pub(super) fn unit(rules: [&[&str]; 2], guns: [bool; 2], epoch: u32) -> (State, Vec<UnitStatic>) {
     let (mut st, mut statics) = joined("aof", "dark_elves", rules[0], rules[1], epoch);
     let mut list = st.profiles.list.clone();
     list.iter_mut().for_each(|p| p.faction_folder = "dark_elves".into());
@@ -32,7 +32,7 @@ fn volley_of((st, statics): &(State, Vec<UnitStatic>), action: &Action, epoch: u
 
 fn volley(game: &(State, Vec<UnitStatic>), epoch: u32) -> (State, ShootResult) { volley_of(game, &buff_action(Some("b")), epoch) }
 
-fn marks(st: &State) -> [bool; 2] { [0, 1].map(|u| st.fired_round[u] == st.round) }
+pub(super) fn marks(st: &State) -> [bool; 2] { [0, 1].map(|u| st.fired_round[u] == st.round) }
 
 /// The squad falls.
 fn fall(st: &mut State) { (st.alive[0], st.wounds[0], st.positions[0]) = (0, vec![], vec![]); }
