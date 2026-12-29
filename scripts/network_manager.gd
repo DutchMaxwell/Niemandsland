@@ -184,7 +184,7 @@ var table_number := TableNumber.new()   # which table this room plays on; the ho
 ## What changes the table, or asks about a unit on it. A guest that is rebuilding its table from the host's state holds
 ## these back, in the order they arrived: they were sent after that state was written, and what they name is not there yet.
 const HELD_WHILE_REBUILDING: Array[String] = [
-	"sync_model_wounds", "sync_regiment_wounds", "sync_unit_casts", "sync_unit_activation", "sync_round_advance",
+	"sync_model_wounds", "sync_reanimation", "sync_regiment_wounds", "sync_unit_casts", "sync_unit_activation", "sync_round_advance",
 	"sync_model_marker", "sync_unit_marker", "sync_model_marker_value", "sync_unit_marker_value", "sync_spell_mods",
 	"sync_token_define", "sync_token_edit", "sync_objective_owner", "_rpc_set_game_phase", "_rpc_ready_withdrawn", "_rpc_ready_taken_back",
 	"sync_turn_state", "objective_edit",
@@ -695,6 +695,7 @@ const ANY_PEER_HANDLERS: PackedStringArray = [
 	"sync_turn_state",
 	"sync_unit_activation",
 	"sync_model_wounds",
+	"sync_reanimation",
 	"sync_regiment_frontage",
 	"sync_regiment_wounds",
 	"sync_regiment_pose",
@@ -1562,6 +1563,38 @@ func broadcast_sort_table() -> void:
 		_remote_call("sync_sort_table", [], 0)
 
 
+## Accept the whole start before changing the first model. A row is the owning unit,
+## model index, final wounds and (only for a loose model coming back) landing point.
+@rpc("any_peer", "call_remote", "reliable")
+func sync_reanimation(unit_id: String, round_no: int, restored: Array) -> void:
+	if not army_manager or round_no != army_manager.current_round:
+		return
+	var unit: GameUnit = army_manager.get_game_unit_by_id(unit_id)
+	if unit == null or unit.is_attached():
+		return
+	var sender := _get_sender()
+	if sender > HOST_PEER_ID and int(peer_to_slot.get(sender, -1)) != int(unit.unit_properties.get("player_id", 0)):
+		return
+	for row in restored:
+		if not row is Array or row.size() != 4 or not row[0] is String or not row[1] is int or not row[2] is int:
+			return
+		var owner: GameUnit = army_manager.get_game_unit_by_id(row[0])
+		if CoreActivation.acting(owner) != unit:
+			return
+		var model := owner.get_model(row[1])
+		if model == null or row[2] < 1 or row[2] > model.wounds_max:
+			return
+		if row[3] != null and (not row[3] is Vector3 or not row[3].is_finite()
+				or not is_instance_valid(model.node) or model.node.has_meta(RegimentTray.MEMBER_META)):
+			return
+	for row in restored:
+		sync_model_wounds(row[0], row[1], row[2], true)
+		if row[3] != null:
+			army_manager.get_game_unit_by_id(row[0]).get_model(row[1]).node.global_position = row[3]
+	sync_unit_property(unit_id, "reanimated_round", round_no)
+	sync_unit_property(unit_id, "activation_started_round", round_no)
+
+
 ## RPC: Sync model wounds
 @rpc("any_peer", "call_remote", "reliable")
 func sync_model_wounds(unit_id: String, model_index: int, wounds: int, is_alive: bool, dead_slot: int = -1) -> void:
@@ -1865,6 +1898,11 @@ func broadcast_turn_state(slot: int, pending_replies: int = -1, ai_took_last_act
 func broadcast_unit_activation(game_unit: GameUnit) -> void:
 	if is_multiplayer_active() and game_unit:
 		_remote_call("sync_unit_activation", [game_unit.unit_id, game_unit.is_activated, game_unit.activation_round], 0)
+
+
+func broadcast_reanimation(unit_id: String, round_no: int, restored: Array) -> void:
+	if is_multiplayer_active():
+		_remote_call("sync_reanimation", [unit_id, round_no, restored], 0)
 
 
 ## Broadcast model wounds change

@@ -2348,7 +2348,7 @@ static func run_start(main, unit: GameUnit) -> Dictionary:
 	var t: Array = [{"t": "begin"}, {"t": "start"}]
 	var rolled := false
 	var successes := 0
-	var acted := false
+	var outcome := {"acted": false}
 	var table_no := _tables
 	var table_gen: int = main._table_generation
 	for _step in 8:
@@ -2364,7 +2364,7 @@ static func run_start(main, unit: GameUnit) -> Dictionary:
 		var kind_step := str(r.get("step", ""))
 		if kind_step == "need_roll":
 			rolled = true
-			acted = true
+			outcome["acted"] = true
 			var target := int(r.get("target", 5))
 			var label: String = "AI (%s)" % unit.get_name() if ai else main._roller_label(unit)
 			var purpose := "Reanimation: %d+ restores models/wounds" % target
@@ -2402,15 +2402,16 @@ static func run_start(main, unit: GameUnit) -> Dictionary:
 				var txt := str((line as Dictionary).get("text", ""))
 				main._log_rule_event(int((line as Dictionary).get("category", BattleLog.Category.COMBAT)),
 					txt, ai, str((line as Dictionary).get("detail", "")))
-			if rolled or bool(r["shaken_skip"]):
-				main._sync_unit_property(unit, "reanimated_round", cur_round)
 			var landed := _land_reanimation(main, unit, r.get("revived", []), r.get("healed", []), alive_slots, dead_pools)
-			acted = rolled or int(landed["models"]) > 0 or int(landed["wounds"]) > 0
+			if rolled or bool(r["shaken_skip"]):
+				unit.unit_properties["reanimated_round"] = cur_round
+				outcome["reanimation"] = landed.restored
+			outcome["acted"] = rolled or int(landed["models"]) > 0 or int(landed["wounds"]) > 0
 			break
 		push_error("CoreActivation.run_start: %s unexpected step %s" % [unit.get_name(), r])
 		break
 	core.release(h)
-	return {"acted": acted or rolled}
+	return outcome
 
 
 ## Snap a world point onto the table surface height (the surface provider the solo controller carries).
@@ -2422,9 +2423,10 @@ static func surface_snap(main, p: Vector3) -> Vector3:
 ## Land `done["healed"]` and `done["revived"]` from `step_activation` `Start` onto the live table models.
 ## Each revived entry names its casualty (`dead`: the ordinal among the unit's casualties at the start, `dead_pools[unit][dead]`):
 ## the door lands exactly that model and picks none itself; an entry without a valid name is a defect (push_error, skipped).
-## Regiment members keep their tray rank (no world-position write, no broadcast_move); loose models snap to surface and sync wounds then move.
+## Collect final wounds and loose positions for a single start message. The tray places its own members.
 static func _land_reanimation(main, unit: GameUnit, revived: Array, healed: Array,
 		alive_slots: Dictionary, dead_pools: Dictionary) -> Dictionary:
+	var restored: Array = []
 	var models_back := 0
 	var wounds_back := 0
 	for item in healed:
@@ -2441,8 +2443,7 @@ static func _land_reanimation(main, unit: GameUnit, revived: Array, healed: Arra
 		wounds_back += maxi(m.wounds_current - before_w, 0)
 		if main.radial_menu_controller != null:
 			main.radial_menu_controller._update_wound_marker(m)
-		if main.network_manager != null and main.network_manager.has_method("broadcast_model_wounds"):
-			main.network_manager.broadcast_model_wounds(m)
+		restored.append([uid, m.model_index, m.wounds_current, null])
 	var landed_dead := {}
 	for item in revived:
 		var d := item as Dictionary
@@ -2461,9 +2462,7 @@ static func _land_reanimation(main, unit: GameUnit, revived: Array, healed: Arra
 		landed_dead[uid] = landed_k
 		var m := dp[k] as ModelInstance
 		if main.radial_menu_controller != null:
-			# Send the block's final wounds once. A temporary full heal would erase a peer's picked loss.
-			var pooled := AiActRecorder.rules_epoch >= AiActRecorder.EPOCH_AOFR_BLOCK_MOVE and RegimentTray.host_tray(m.node) != null
-			main.radial_menu_controller._revive_single_model(m, gu, not pooled)
+			main.radial_menu_controller._revive_single_model(m, gu, false)
 		else:
 			m.reset_wounds()
 		m.wounds_current = clampi(w, 1, maxi(m.wounds_max, 1))
@@ -2476,13 +2475,11 @@ static func _land_reanimation(main, unit: GameUnit, revived: Array, healed: Arra
 		wounds_back += maxi(m.wounds_current - 1, 0)
 		if main.radial_menu_controller != null:
 			main.radial_menu_controller._update_wound_marker(m)
-		if main.network_manager != null and main.network_manager.has_method("broadcast_model_wounds"):
-			main.network_manager.broadcast_model_wounds(m)
-		if not in_regiment:
-			main._broadcast_restored_position(m)
+		var at = m.node.global_position if not in_regiment and is_instance_valid(m.node) else null
+		restored.append([uid, m.model_index, m.wounds_current, at])
 	if models_back > 0 or wounds_back > 0:
 		main._solo_rule_float(unit, "Reanimation +%d" % (models_back + wounds_back), Color(0.5, 1.0, 0.6))
-	return {"models": models_back, "wounds": wounds_back}
+	return {"models": models_back, "wounds": wounds_back, "restored": restored}
 
 ## The success target the tray stamps on a Dangerous test's roll (`sim.rs` DANGEROUS_TARGET): a 1 wounds, never a 6.
 const DANGEROUS_TARGET := 6

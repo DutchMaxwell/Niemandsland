@@ -7382,7 +7382,13 @@ func _run_start_rules(host: GameUnit) -> bool:
 		return spawned
 	var started: Dictionary = await CoreActivation.run_start(self, host)
 	if CoreActivation.finish_start_mark(self, host, mark):
-		_sync_unit_property(host, "activation_started_round", opr_army_manager.current_round)
+		var round_no: int = opr_army_manager.current_round
+		if started.has("reanimation"):
+			host.unit_properties["activation_started_round"] = round_no
+			if not _mp_applying_remote_state and network_manager != null and network_manager.has_method("broadcast_reanimation"):
+				network_manager.broadcast_reanimation(host.unit_id, round_no, started.reanimation)
+		else:
+			_sync_unit_property(host, "activation_started_round", round_no)
 	return spawned or bool(started.get("acted", false))
 
 

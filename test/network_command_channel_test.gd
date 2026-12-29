@@ -58,6 +58,38 @@ func test_wounds_that_arrive_during_a_rebuild_are_applied_after_it_in_order() ->
 	assert_int(model.wounds_current).override_failure_message("the held frame was lost or laid over the newer").is_equal(1)
 
 
+func test_a_start_arrives_whole_on_the_right_table_or_leaves_it_untouched() -> void:
+	var rebuilding := [false]
+	var made := _guest_with_unit(rebuilding)
+	var nm: Node = made[0]
+	var model: ModelInstance = made[1]
+	var unit := model.unit as GameUnit
+	unit.unit_properties["player_id"] = 1
+	nm.peer_to_slot[GUEST] = 2
+	nm.army_manager.current_round = 2
+	model.wounds_current = 1
+	var healed := ["u1", 0, 3, null]
+	var frame := _rpc_frame("sync_reanimation", ["u1", 2, [healed]])
+	nm._on_raw_command(HOST, _rpc_frame("sync_reanimation", ["u1", 2, [healed, ["u1", 9, 1, null]]]))
+	nm._on_raw_command(HOST, _rpc_frame("sync_reanimation", ["u1", 1, [healed]]))
+	nm._on_raw_command(GUEST, frame)
+	rebuilding[0] = true
+	nm._on_raw_command(HOST, frame)
+	nm._process(0.0)
+	assert_int(model.wounds_current).is_equal(1)
+	assert_bool(unit.unit_properties.has("reanimated_round")).is_false()
+	assert_bool(unit.unit_properties.has("activation_started_round")).is_false()
+	rebuilding[0] = false
+	nm._process(0.0)
+	assert_int(model.wounds_current).is_equal(3)
+	assert_int(unit.unit_properties.get("reanimated_round", -1)).is_equal(2)
+	assert_int(unit.unit_properties.get("activation_started_round", -1)).is_equal(2)
+	nm.army_manager.current_round = 3
+	nm._on_raw_command(HOST, _rpc_frame("sync_reanimation", ["u1", 3, []]))
+	assert_int(unit.unit_properties.get("reanimated_round", -1)).is_equal(3)
+	assert_int(unit.unit_properties.get("activation_started_round", -1)).is_equal(3)
+
+
 func test_frames_held_for_an_overtaken_rebuild_are_dropped_with_the_next_state() -> void:
 	var rebuilding := [true]
 	var made := _guest_with_unit(rebuilding)

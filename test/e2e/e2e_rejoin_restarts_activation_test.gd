@@ -658,6 +658,7 @@ func test_a_rejoin_with_newer_stamps_leaves_them_alone() -> void:
 	var changed: Array = _frames("sync_unit_property").filter(func(f: Dictionary) -> bool:
 		var a: Array = f["p"]["a"]
 		return a.size() >= 2 and str(a[0]) == mine.unit_id and str(a[1]) in ["reanimated_round", "activation_started_round"])
+	changed.append_array(_frames("sync_reanimation"))
 	assert_array(changed).override_failure_message("the cut start sends a stamp change after the rejoin: %s" % [changed]).is_empty()
 	var loaded := _unit("Mine")
 	assert_int(int(loaded.unit_properties.get("reanimated_round", -1))).override_failure_message("the newer state's Reanimation stamp was taken back").is_equal(2)
