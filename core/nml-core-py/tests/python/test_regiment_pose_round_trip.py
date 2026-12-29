@@ -103,13 +103,15 @@ def test_a_recorded_regiment_block_move_replays_its_new_pose():
     core, nxt = _advance_block(201)
     old_plain = old.plain()["units"]["block"]
     new_plain = nxt.plain()["units"]["block"]
-    if old_plain == new_plain:
-        pytest.skip("PENDING_EPOCH_AOFR_BLOCK_MOVE (201) is not in this core yet")
-    assert new_plain["facing"] == pytest.approx(0.7853981633974483, abs=1e-6)
-    assert new_plain["anchor"] != old_plain["anchor"]
+    # this call moves the block straight: the facing stays, and from 201 the front goes with the models
+    went = [new_plain["positions"][0][i] - _block_plain(201)[1]["units"]["block"]["positions"][0][i] for i in range(3)]
+    assert went[0] > 0.05
+    assert new_plain["facing"] == 0.0
+    assert new_plain["anchor"] == pytest.approx([went[0], 0.0, 0.032 + went[2]], abs=1e-6)
+    assert old_plain["anchor"] == pytest.approx([0.0, 0.0, 0.032])
     assert new_plain["frontage"] == old_plain["frontage"] == 5
     assert new_plain["start_models"] == old_plain["start_models"] == 10
-    assert new_plain["positions"] != old_plain["positions"]
+    assert new_plain["positions"] == old_plain["positions"]
     round_trip = core.state_of(nxt.plain()).plain()["units"]["block"]
     assert [round_trip.get(k) for k in KEYS] == [new_plain.get(k) for k in KEYS]
 
