@@ -1010,7 +1010,9 @@ func test_a_fallen_units_start_of_an_older_round_is_forgotten(away: bool, test_p
 	await _answered(func() -> void: await CoreActivation.settle_cut(_t.main, 1, away))
 	assert_dict(CoreActivation.told_start(1)).override_failure_message("the others wait for a dead unit:\n" + _log()).is_empty()
 	assert_bool(_unit("Mine").is_activated).override_failure_message("it has acted in a round it never saw:\n" + _log()).is_false()
-	assert_array(_t.net.wire).override_failure_message("a mark or a turn went out").is_empty()
+	# a seat that was away hears one word, that its start is settled, and no table hears of a mark or a turn
+	assert_array(_t.net.wire.map(func(f: Dictionary) -> Array: return [f["t"], f["p"].get("settled")])) \
+			.override_failure_message("a mark or a turn went out: %s" % [_t.net.wire]).is_equal([["activation_start", _unit("Mine").unit_id]] if away else [])
 	assert_array(_t.lines.slice(said)).is_empty()
 	assert_bool(CoreActivation.work_is_open()).is_false()
 
