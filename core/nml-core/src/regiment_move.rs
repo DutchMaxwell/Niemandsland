@@ -91,7 +91,7 @@ const SIDE_OR_BACK: f64 = 0.5;
 
 // Two poses can each have rounded through a Godot Vector3 (f32) at the table boundary.
 const EPS_M: f64 = 2.0 * f32::EPSILON as f64;
-const EPS_RAD: f64 = 2.0 * f32::EPSILON as f64;
+pub(crate) const EPS_RAD: f64 = 2.0 * f32::EPSILON as f64;
 
 /// Find a legal pair of straight legs with at most one centre pivot. Each leg uses the same
 /// direction relative to the block. The band and total distance are in inches.
@@ -324,6 +324,8 @@ pub struct Ground<'a> {
     pub way: &'a dyn Fn(&BlockMove) -> Result<bool, String>,
     pub stands: &'a dyn Fn(&State, usize) -> bool,
     pub sweeps: &'a dyn Fn(&[Obb], usize, bool) -> bool,
+    /// The way a player already walked by hand: a Charge goes on from it (spec RG-16c). `None` searches from the start.
+    pub walked: Option<BlockPath>,
 }
 
 /// How a block closes up on a side: where it ends, how many models of its front row and how much of its frontage (in
@@ -575,7 +577,7 @@ fn closing_ways(state: &State, charger: usize, target: usize, side: Option<Arc>,
     toward: Option<Pose>, enough: Option<(usize, i64)>, close: &dyn Fn(&State, bool) -> Option<Closing>) -> Result<(BlockMove, Option<(BlockMove, Closing)>), String> {
     let (first, best) = (std::cell::RefCell::new(None), std::cell::RefCell::new(None::<(BlockMove, Closing)>));
     let toward = toward.map(|p| [p.centre[0], p.centre[2]]);
-    let taken = charge_reach(state, charger, target, side, name, band, toward, &|mv| {
+    let taken = reach_from(state, charger, target, side, name, band, toward, ground.walked, &|mv| {
         let long = (ground.way)(mv).map_err(Some)?;
         first.borrow_mut().get_or_insert_with(|| mv.clone());
         let Some(enough) = enough else { return Ok(()) };
@@ -746,6 +748,9 @@ fn lies_on(state: &State, u: usize, wall: &Obb, placed: Pose) -> bool {
     near(state, u, Pose { centre: [flush.centre[0] + along[0] * d, flush.centre[1], flush.centre[2] + along[2] * d], ..flush }, placed)
 }
 
+/// What `too_few` says to a hand that can still move the block along the edge.
+pub(crate) const SLIDE_HINT: &str = "Slide along the edge to reach more models.";
+
 /// Why a placed end is refused when the block can bring more models into contact than it does there.
 fn too_few(state: &State, u: usize, target: usize, placed: Pose, best: usize, name: &str) -> String {
     let reason = format!("{name}: a charge ends in contact.");
@@ -759,7 +764,7 @@ fn too_few(state: &State, u: usize, target: usize, placed: Pose, best: usize, na
     let next = if gap > SNAP_M {
         format!("Move {:.1}\" closer.", (gap / IN2M).max(0.1))
     } else {
-        "Slide along the edge to reach more models.".to_owned()
+        SLIDE_HINT.to_owned()
     };
     format!("{reason} {count} of {best} models in contact. {next}")
 }
@@ -947,6 +952,13 @@ const AIMS: [f64; 7] = [0.0, -0.25, 0.25, -0.5, 0.5, -0.75, 0.75];
 /// `toward`: a place each pivot aims at first (where a player dropped the block).
 #[allow(clippy::too_many_arguments)] // the search's inputs, each its own kind; a struct would only rename them
 pub fn charge_reach(state: &State, charger: usize, target: usize, side: Option<Arc>, name: &str, band: impl Into<Band>, toward: Option<[f64; 2]>, take: &dyn Fn(&BlockMove) -> Result<(), Option<String>>) -> Result<BlockMove, String> {
+    reach_from(state, charger, target, side, name, band, toward, None, take)
+}
+
+/// `charge_reach` after a way walked by hand: with a pivot in it there is one way on, that pivot and then straight ahead;
+/// a straight leg goes on from its end, which is one more place to pivot.
+#[allow(clippy::too_many_arguments)]
+fn reach_from(state: &State, charger: usize, target: usize, side: Option<Arc>, name: &str, band: impl Into<Band>, toward: Option<[f64; 2]>, walked: Option<BlockPath>, take: &dyn Fn(&BlockMove) -> Result<(), Option<String>>) -> Result<BlockMove, String> {
     use crate::regiment::{joined, obb_gap_m, rects_ahead_m, rects_gap_m, shapes};
     let band = band.into();
     let refuse = |r: Refusal| refusal_text(name, Mode::Charge, r);
@@ -991,11 +1003,15 @@ pub fn charge_reach(state: &State, charger: usize, target: usize, side: Option<A
     let (mut turned_in, mut blocked, mut ground_says) = (false, None, None);
     let ahead_of = |rects: &[Obb], met: &[Shapes]| least(&mut met.iter().map(|m| rects_ahead_m(rects, m)));
     let open_m = ahead_of(&stand(&stopped, from), &others).min(ahead_of(&start, &goal)).min(reach_m);
-    for (first_m, pivot) in (0..).map(|k| f64::from(k) * PIVOT_STEP_M).take_while(|&m| m <= open_m).map(|m| (m, ahead(from, m))) {
+    let made = walked.filter(|w| w.turn_rad.abs() > EPS_RAD);
+    let gone_m = walked.map(|w| { let p = made.map_or(w.to.centre, |m| m.pivot_m); (p[0] - from.centre[0]).hypot(p[2] - from.centre[2]) });
+    let grid = (0..).map(|k| f64::from(k) * PIVOT_STEP_M).skip_while(|&m| gone_m.is_some_and(|g| m <= g + EPS_M));
+    for (first_m, pivot) in gone_m.into_iter().chain(grid.take_while(|&m| made.is_none() && m <= open_m)).map(|m| (m, ahead(from, m))) {
         let p = pivot.centre;
         let aims = AIMS.iter().map(|k| k * (aim.he[0] + b.half_extents[0])).map(|m| facing(p, [aim.c[0] + m * c, aim.c[1] - m * s]));
         let past = corners.iter().flat_map(|&(q, r)| [left + r, right - r].map(|x| facing(p, q) - (x / (q[0] - p[0]).hypot(q[1] - p[2])).asin()));
-        for yaw in toward.map(|q| facing(p, q)).into_iter().chain((first_m == 0.0).then_some(from.facing_rad)).chain(aims).chain(past) {
+        let free = toward.map(|q| facing(p, q)).into_iter().chain((first_m <= gone_m.unwrap_or(0.0)).then_some(from.facing_rad)).chain(aims).chain(past);
+        for yaw in made.map(|w| from.facing_rad + w.turn_rad).into_iter().chain(free.take_while(|_| made.is_none())) {
             let turn = (yaw - from.facing_rad).sin().atan2((yaw - from.facing_rad).cos());
             // no such way past the corner (NaN), or more than the one pivot allows
             if turn.is_nan() || turn.abs() > MOVE_TURN_RAD + EPS_RAD { continue; }
@@ -1015,8 +1031,12 @@ pub fn charge_reach(state: &State, charger: usize, target: usize, side: Option<A
             blocked.get_or_insert(to);
         }
     }
-    let no_way = if turned_in { format!("{name}: found no way onto the charged side of {} within the Charge move", state.profile(target).name) } else { refuse(Refusal::PivotLimit) };
-    Err(ground_says.or_else(|| blocked.and_then(|to| check(state, charger, name, to, Mode::Charge, band).err())).unwrap_or(no_way))
+    let other = &state.profile(target).name;
+    let no_way = if made.is_some() { format!("{name}: straight on from the turn it does not reach {other} within the Charge move") }
+        else if turned_in { format!("{name}: found no way onto the charged side of {other} within the Charge move") }
+        else { refuse(Refusal::PivotLimit) };
+    let why = ground_says.or_else(|| blocked.and_then(|to| check(state, charger, name, to, Mode::Charge, band).err())).unwrap_or(no_way);
+    Err(if made.is_some() { format!("{why} - take the turn back") } else { why })
 }
 
 #[cfg(test)]

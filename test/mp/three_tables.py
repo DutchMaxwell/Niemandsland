@@ -96,26 +96,69 @@ def _repairs(run) -> None:
     expect("two tables ask about one End", [(0.0, 0, 2), (0.0, 2, 2), (0.0, 2, 1)])
 
 
+def _starts(run) -> None:
+    """All players are on one side, so the host and a guest may both act. One activation at a time, and nothing is spent before."""
+    ours, theirs = "mp2_los_host", "mp2_los_guest"
+
+    def seen(states: dict[str, dict]) -> list[tuple]:
+        """Per player: is their unit being played at their table, and has it used its start there."""
+        return [(states[r]["open"][u], bool(states[r]["units"][u]["started"])) for r, u in (("host", ours), ("guest", theirs))]
+
+    def expect(label: str, wanted: list[tuple], stays_s: float = 1.0) -> None:
+        run.wait_condition(label, lambda s: seen(s) == wanted, timeout=20, diagnostic=lambda s: f"{seen(s)}, wanted {wanted}")
+        time.sleep(stays_s)
+        if seen(run.states()) != wanted:
+            raise RuntimeError(f"{label}: it did not stay like that: {seen(run.states())}")
+        print(f"[mp2] PASS {label}: {wanted}")
+
+    for role in run.clients:
+        run.command(role, "computer_seat", {"slot": 4})
+    # Both press while neither can hear of the other: the host's table decides, the guest reads why.
+    run.proxies["guest"].freeze(2.0)
+    time.sleep(0.2)  # what the proxy had begun to read is through, nothing after it
+    run.command("guest", "press_activate", {"unit": theirs})
+    run.command("host", "press_activate", {"unit": ours})
+    run.wait_condition(
+        "the guest reads who plays", lambda s: s["guest"]["notice"].startswith("Wait. "), timeout=20,
+        diagnostic=lambda s: f"{s['guest']['notice']!r} {seen(s)}")   # read at once: a message is gone after four seconds
+    expect("two starts in one moment are one", [(True, True), (False, False)])
+    run.command("host", "press_end", {"unit": ours})
+    expect("the host's activation is over", [(False, True), (False, False)])
+    # The host does not answer for eight seconds: the guest waits, and nothing is spent before the answer. After ten the guest
+    # gives the silent link up, and a start belongs to one unbroken link.
+    run.proxies["guest"].freeze(8.0)
+    time.sleep(0.2)  # else the request and its answer can still slip through
+    run.command("guest", "press_activate", {"unit": theirs})
+    time.sleep(2.0)
+    expect("a silent host is waited for", [(False, True), (False, False)], 3.0)
+    expect("the start begins with the answer", [(False, True), (True, True)])
+    run.command("guest", "press_end", {"unit": theirs})
+    expect("the guest's activation is over", [(False, True), (False, True)])
+    for role in run.clients:
+        run.command(role, "computer_seat", {"slot": 0})
+
+
 def scenario(run) -> None:
     _all(run, "setup")
     states = run.wait_condition("fixture on three tables", lambda s: all(v.get("fixture_ready") for v in s.values()))
     _repairs(run)
+    _starts(run)
     figures = len(states["host"]["objects"])
     count = int((states["host"].get("table_number") or ["", 0])[1])
 
-    # 1. The request is on its way when the link breaks: the host never had it, nothing is cleared.
+    # 1. A guest's Clear Table is refused, also while its link is breaking: nothing is sent and nothing is cleared.
     run.command("guest", "ask_clear")
     run.proxies["guest"].freeze(60.0)
     time.sleep(0.2)  # longer than one look of the proxy: what it had begun to read is through, nothing after it
     run.command("guest", "confirm_clear")
     _returns(run, "guest")
-    _same_table(run, "a clear that never reached the host clears nothing", count, figures, 0)
+    _same_table(run, "a guest's clear changes nothing", count, figures, 0)
 
-    # 2. One guest clears: every table is empty under one new number.
-    run.command("guest", "ask_clear")
-    run.command("guest", "confirm_clear")
+    # 2. The host clears: every table is empty under one new number.
+    run.command("host", "ask_clear")
+    run.command("host", "confirm_clear")
     count += 1
-    _same_table(run, "a guest's clear empties every table once", count, 0, 0)
+    _same_table(run, "the host's clear empties every table once", count, 0, 0)
 
     # 3. New marks everywhere; each guest in turn is away for a moment. Nobody replaced the table.
     _all(run, "mark")
@@ -123,11 +166,11 @@ def scenario(run) -> None:
         _returns(run, role)
         _same_table(run, f"{role} keeps the new marks on its return", count, 0, 2)
 
-    # 4. Three answers to the same question about the same table: one clear.
+    # 4. Three presses at the same moment: the guests are refused, the host's one clear counts.
     _all(run, "ask_clear")
     _all(run, "confirm_clear")
     count += 1
-    _same_table(run, "three clears at the same moment are one", count, 0, 0)
+    _same_table(run, "three presses at the same moment are one clear", count, 0, 0)
 
     # 5. The host clears while a guest is away: the guest's old marks go with the old table.
     _all(run, "mark")

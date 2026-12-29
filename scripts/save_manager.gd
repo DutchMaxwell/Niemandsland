@@ -963,6 +963,9 @@ func _deserialize_object(data: Dictionary, generation: int = -1, army_table: int
 			return false
 
 	if spawned_obj:
+		# Shelf placement starts on the floor. A saved or copied cluster already has a height.
+		if spawned_obj is TerrainGroupBase:
+			spawned_obj.global_position.y = position.y
 		spawned_obj.rotation_degrees = rotation
 		# Preserve serialized network_id for all object types (TTS, custom models, etc.)
 		if net_id >= 0:

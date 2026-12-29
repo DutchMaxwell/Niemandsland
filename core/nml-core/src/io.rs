@@ -1260,6 +1260,7 @@ pub(crate) fn state_of(
         speed_debuff: Vec::new(),
         bearers: Vec::with_capacity(n),
         carried_rules: Vec::with_capacity(n),
+        outfits: Rc::default(),
         regiment: Vec::new(),
         mods: Vec::with_capacity(n),
         mods_base: Vec::with_capacity(n),
@@ -1307,6 +1308,7 @@ pub(crate) fn state_of(
         second_wind_start: Default::default(),
         second_wind_round: -1,
         second_wind_uses: Default::default(),
+        walk_ranks: None,
         sidestep_budget: plain.sidestep_budget,
         limited_used: Rc::new(vec![Vec::new(); n]),
         // C-12: the `used` flag folds from the ledger below (the bearer's once-per-game placement
@@ -1454,6 +1456,7 @@ pub(crate) fn state_of(
     st.attached_to = Rc::new(
         host_keys.iter().map(|k| st.roster.index.get(k.as_str()).copied()).collect(),
     );
+    st.outfits = crate::returned_gear::at_start(&st, rules_epoch);
     st.rebuild_sees();
     st
 }
