@@ -595,3 +595,58 @@ func test_late_joined_guest_without_controller_can_pass_delayed_action(timeout :
 	assert_bool(SoloController.delayed_action_used_this_round(u_passer["h"], 1)).is_true()
 	assert_bool(SoloController.delayed_action_used_this_round(u_passer["g"], 1)).is_true()
 	_assert_tables_match(pair, [u_host, u_passer, u_ai_a, u_ai_b], "Late guest Delayed Action")
+
+
+## Partner End with Ambush Re-Deployment: while the card is open on the guest no End goes out and
+## the host runs 0 AI turns; answering the card (stay or leave) sends one End to the host (0 guest
+## computer activation_ask messages) and the host plays exactly ONE reply of the computer.
+func test_guest_end_after_ambush_redeployment_brings_one_host_computer_reply(
+		leaves: bool, test_parameters := [[false], [true]]) -> void:
+	var pair := await _boot_coop_pair(3)
+	Facade.set_batch(pair["gmain"], false)
+	var u_host := _mirror_unit(pair, 1, "HostAmbR", -16.0, -8.0, [], {}, 3, 6)
+	var u_guest := _mirror_unit(pair, 2, "GuestAmbR", -12.0, 2.0, ["Ambush", "Ambush Re-Deployment"], {}, 2, 1)
+	var u_ai_a := _mirror_unit(pair, 3, "AiAmbRA", 12.0, -4.0, [], {}, 2, 1)
+	var u_ai_b := _mirror_unit(pair, 3, "AiAmbRB", 12.0, 4.0, [], {}, 2, 1)
+	var hnet: WiredNet = pair["hnet"]
+	var gnet: WiredNet = pair["gnet"]
+	var hrun: GdUnitSceneRunner = pair["hrun"]
+	await Facade.start_activation_via_radial(pair["gmain"], pair["hmain"], u_guest["g"])
+	await hrun.simulate_frames(4)
+	hnet.sent.clear()
+	gnet.sent.clear()
+
+	var h_name: String = pair["hmain"].name
+	var g_name: String = pair["gmain"].name
+	pair["hmain"].name = "_OtherTable"
+	pair["gmain"].name = "Main"
+	pair["gmain"].radial_menu_controller.card_end_activation(u_guest["g"])
+	await hrun.simulate_frames(10)
+	var card: PromptCard = null
+	for c in pair["gmain"].get_children():
+		if c is PromptCard and (c as PromptCard).title == "Ambush Re-Deployment":
+			card = c
+	assert_object(card).override_failure_message("Ambush Re-Deployment card must open on guest").is_not_null()
+	if card == null:
+		pair["gmain"].name = g_name
+		pair["hmain"].name = h_name
+		return
+	assert_int(_sent_rpc_count(gnet, "sync_unit_activation")).override_failure_message(
+		"Guest must hold End until Ambush Re-Deployment card is answered").is_equal(0)
+	assert_int(int((u_ai_a["h"] as GameUnit).is_activated) + int((u_ai_b["h"] as GameUnit).is_activated)).is_equal(0)
+
+	card.resolve(leaves)
+	await hrun.simulate_frames(4)
+	pair["gmain"].name = g_name
+	pair["hmain"].name = h_name
+	await _wait_settled(pair)
+	assert_int(_sent_rpc_count(gnet, "sync_unit_activation", u_guest["id"])).is_equal(1)
+	var guest_ai_asks := gnet.sent.filter(func(e: Dictionary) -> bool:
+		return str(e.get("t", "")) == "activation_ask" and str((e.get("p", {}) as Dictionary).get("unit", "x")).is_empty())
+	assert_int(guest_ai_asks.size()).override_failure_message("the host drives the computer").is_equal(0)
+	var ai_acted := int((u_ai_a["h"] as GameUnit).is_activated) + int((u_ai_b["h"] as GameUnit).is_activated)
+	assert_int(ai_acted).override_failure_message(
+		"Host must run exactly ONE computer reply after guest answers Ambush Re-Deployment (leaves=%s, got %d)" % [str(leaves), ai_acted]).is_equal(1)
+	assert_bool(SoloController.unit_in_reserve(u_guest["h"])).is_equal(leaves)
+	assert_bool(SoloController.unit_in_reserve(u_guest["g"])).is_equal(leaves)
+	_assert_tables_match(pair, [u_host, u_guest, u_ai_a, u_ai_b], "Ambush Re-Deployment leaves=%s" % str(leaves))
