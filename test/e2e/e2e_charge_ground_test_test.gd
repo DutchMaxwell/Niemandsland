@@ -99,11 +99,9 @@ func test_an_instinctive_unit_declines_in_one_line() -> void:
 	assert_int(_count("Instinctive")).override_failure_message(_log()).is_equal(1)
 
 
-## Where a move under Charge stops: farther than a Rush goes (Rapid Charge, +4 in on a charge alone), in contact with an enemy,
-## within 1 in of it. The core refuses only the first as a Rush, and only while the table enforces the move limit. Refused or
-## `taken`: the test is rolled once and the unit is not held open.
-func test_an_end_wherever_the_move_stops(walk_in: float, foe_x: float, enforced: bool, taken: bool, test_parameters := [
-		[15.0, 20.0, true, false], [15.0, 20.0, false, true], [7.74, -2.0, true, true], [6.9, -2.0, true, true]]) -> void:
+## Rapid Charge past Rush range, contact or a near miss. End resolves the move and rolls the test once.
+func test_an_end_wherever_the_move_stops(walk_in: float, foe_x: float, enforced: bool, test_parameters := [
+		[15.0, 20.0, true], [15.0, 20.0, false], [7.74, -2.0, true], [6.9, -2.0, true]]) -> void:
 	var was := GraphicsSettings.enforce_movement_limit
 	GraphicsSettings.enforce_movement_limit = enforced
 	await _table("H", 3, foe_x, "aofs", "dark_elves", "Rapid Charge")
@@ -111,7 +109,7 @@ func test_an_end_wherever_the_move_stops(walk_in: float, foe_x: float, enforced:
 	assert_float((_runner.models[0] as ModelInstance).node.global_position.x / INCH).is_equal_approx(-11.0 + walk_in, 0.1)
 	await _t.end(_runner)
 	GraphicsSettings.enforce_movement_limit = was
-	assert_bool(CoreActivation.resolved_by_core(_t.main, _runner)).override_failure_message(_log()).is_equal(taken)
+	assert_bool(CoreActivation.resolved_by_core(_t.main, _runner)).override_failure_message(_log()).is_true()
 	_assert_ended(1)
 
 

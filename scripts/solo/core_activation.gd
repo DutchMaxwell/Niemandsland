@@ -4448,6 +4448,7 @@ static func _land_stamps(main, gu: GameUnit, d: Dictionary) -> void:
 		# of melee-only once-per-round stamps (`growth_strike_round` -> `regenerative_strength_round`).
 		var first_pick: bool = key == "versatile_pick_round" and value == int(main.opr_army_manager.current_round) and was < value   # the core latched this round, the table did not (see `_land_versatile_mode`)
 		first_pick = first_pick or key == "act_moved_round"   # lead ruling R2: the core is the only writer of the own-activation move stamp
+		first_pick = first_pick or key == "fired_round"   # the core is the only writer of who fired in a joined unit
 		first_pick = first_pick or key == "vs_mark_round"   # the core is the only writer of the Mark latch: the table writer left the volley with #3546
 		first_pick = first_pick or key == "spot_round"   # R5: the core is the only writer of the Spotter's stamp (the radial records a pick)
 		first_pick = first_pick or key == "mind_control_moved_round"   # the core is the only writer: an ability or a spell moves the target there
@@ -4694,23 +4695,30 @@ static func rolled_inches(gu: GameUnit, ring := false) -> float:
 
 ## The core's move bands of `gu` ({advance, rush, charge} inches, from its session's capture) when `gu` has a session
 ## and is on the move path; else {}: every other unit keeps the table's bands.
-static func bands(main, gu: GameUnit) -> Dictionary:
+static func bands(main, gu: GameUnit, member: GameUnit = null) -> Dictionary:
 	if not replace_pick.is_empty() and replace_pick.has("band") and replacing(gu):
 		var b := float(replace_pick["band"])   # a way back after a melee can be a fraction, like 1.19 in
 		return {"advance": b, "rush": b, "charge": b}
 	if last_move_open(gu):
 		var own := int(_last_move(gu)["in"])
 		return {"advance": own, "rush": own, "charge": own}
-	if gu == null or not _sessions.has(gu.unit_id) or not on_move_path(main, gu):
+	# A joined unit's open activation is the squad's; where its parts move by their own rules, each asks under its own name.
+	var part := member if member != null else gu
+	var host := acting(part)
+	if part == null or not _sessions.has(host.unit_id) or not on_move_path(main, host):
 		return {}
 	var sc: SoloController = main.solo_controller
 	var core: Object = sc._core_node_ready() if sc != null else null
-	var a: Dictionary = core.move_allowance(int(_sessions[gu.unit_id]["handle"]), gu.unit_id) if core != null else {}
-	if a.is_empty():
-		return {}
-	var more := rolled_inches(gu)
+	var h := int(_sessions[host.unit_id]["handle"])
+	var a: Dictionary = core.move_allowance(h, part.unit_id) if core != null else {}
+	if not bool(a.get("by_member", false)):
+		if gu != host or a.is_empty():
+			return {}
+		part = host
+		a = core.move_allowance(h, part.unit_id)
+	var more := rolled_inches(host)
 	return {"advance": a["advance"] + more, "rush": a["rush"] + more,
-		"charge": maxf(a["charge"] + more, core.charge_most(int(_sessions[gu.unit_id]["handle"]), gu.unit_id, more))}
+		"charge": maxf(a["charge"] + more, core.charge_most(h, part.unit_id, more))}
 
 
 ## Ticket 12 (DRAG-BAND-DIFFICULT): does the core's drop check hold `gu`'s move to the 6" Difficult cap, for the walked
@@ -5094,6 +5102,16 @@ static func _block_drop_pose(main, gu: GameUnit) -> Dictionary:
 	return pose
 
 
+## AoF: Regiments: after a drop that turned the block, a later drop of the same activation is read with the ranks that
+## turn was made with, so a model lost in between does not change the walk already made. Whether it turned is the core's
+## answer; a straight walk reads the same at every depth and hands nothing on.
+static func _hand_on_ranks(s: Dictionary, pose: Dictionary) -> void:
+	var prior := (s["transcript"] as Array).filter(func(e: Dictionary) -> bool: return str(e["t"]) == "placed").slice(-1)
+	var walked: Dictionary = prior[0].get("pose", {}) if not prior.is_empty() else {}
+	if walked.get("turned", false) and walked.has("ranks"):
+		pose["ranks"] = walked["ranks"]
+
+
 ## The core's drop check of `gu`'s placement (an open session): every alive model where it stands now, at `mode`, with the walked
 ## trails (`now`: the drag in flight, ObjectManager.drag_paths()). The core's answer: ok = the placement replaces the
 ## session's one and its lines are written; not ok = nothing changes (the caller says why). {} = no core: reported, unchecked.
@@ -5109,6 +5127,7 @@ static func place(main, gu: GameUnit, mode: int, now: Dictionary, check_only := 
 	var drop := {"mode": mode, "positions": PackedVector3Array(at), "trails": trails}
 	var pose := _block_drop_pose(main, gu)
 	if not pose.is_empty():
+		_hand_on_ranks(s, pose)
 		drop["pose"] = pose
 	if not target_id.is_empty(): drop.target = target_id
 	var r := _check_drop(main, gu, drop)
@@ -5131,6 +5150,8 @@ static func place(main, gu: GameUnit, mode: int, now: Dictionary, check_only := 
 	s["transcript"] = (s["transcript"] as Array).filter(func(e: Dictionary) -> bool: return str(e["t"]) != "placed") \
 		+ [{"t": "placed", "positions": at, "trails": session_trails(main, gu, now, false, at)}]
 	if not pose.is_empty():
+		for k in ["ranks", "turned"]:   # what the walk was judged with stays with it
+			if r.has(k): pose[k] = r[k]
 		s["transcript"][-1]["pose"] = pose
 		if r.has("trace"):
 			s["transcript"][-1]["trace"] = r.trace
@@ -5185,6 +5206,7 @@ static func _check_drop(main, gu: GameUnit, drop: Dictionary, enforce := true) -
 		drop.merged({"bounding_in": rolled_inches(gu), "exited": exit_spent(gu)}), enforce and main.object_manager._strict_movement_enforced())
 	if not path.is_empty() and result.get("ok", false):
 		result["trace"] = path.accepted if path.get("ok", false) else []
+		if path.get("ok", false): result["turned"] = path.turned   # the accepted way's, a drifting hand taken out
 	elif not path.is_empty():
 		_block_path(main, _sessions[gu.unit_id].block_tray, drop.mode)
 	return result
@@ -5216,7 +5238,9 @@ static func _charge_change(main, gu: GameUnit, target: GameUnit, s: Dictionary, 
 	# Closing ranks after a loss moves the centre but keeps the front midpoint.
 	var start: Dictionary = old[gu.unit_id]
 	var pose := _block_drop_pose(main, gu)
-	if not landing and (pose.is_empty() or (last != null and pose != last.pose)): return _table_changed(gu)
+	# the noted pose also keeps what the walk was judged with (ranks, turned): compare what a fresh read of the tray holds
+	var moved: bool = last != null and pose.keys().any(func(k: String) -> bool: return last.pose.get(k) != pose[k])
+	if not landing and (pose.is_empty() or moved): return _table_changed(gu)
 	if not landing and last == null and (not pose.anchor.is_equal_approx(BattleSim._vec3_of(start.anchor)) \
 			or not is_zero_approx(angle_difference(start.facing, pose.facing))): return _table_changed(gu)
 	var fresh := capture_sc(main.solo_controller, func(plain: Dictionary) -> void:
@@ -6171,8 +6195,8 @@ static var _ending: Dictionary = {}
 ## shot tests Dangerous terrain along its walked path too (steps 59-61). The declared intent has no target (the core turns it
 ## into Hold when nothing moved); the session's transcript is not touched. False = not taken, the door ends the activation:
 ## not a core unit, no session, a shot already went through the core (its run held the move's tests), or no declaration
-## (declared_mode reported it); also `done`, whose throws have landed. A selector on Charge with no charge made is a Rush; one
-## the core refuses ends beside it (`_end_aside`). True = the activation stays open: the core refused (the reason is logged and
+## (declared_mode reported it); also `done`, whose throws have landed. A missed charge keeps the allowance used to drag.
+## Its action is a Rush if the unit moved. True = the activation stays open: the core refused (the reason is logged and
 ## toasted, the player sees why), or answered otherwise (a defect, reported), or this End is already running (a second press
 ## while the dice roll).
 static func end(main, gu: GameUnit, on_throw: Callable = Callable()) -> bool:
@@ -6195,14 +6219,16 @@ static func end(main, gu: GameUnit, on_throw: Callable = Callable()) -> bool:
 	if _resolved_before(main, gu):
 		return await _end_last_move(main, gu)   # one-core-beats 2.3: not run again; a Dash not yet taken this round still opens
 	var mode := declared_mode(main, gu)
-	var no_charge := mode == AiDecision.Action.CHARGE   # a move under Charge that ends without a charge is a Rush
-	if no_charge:
+	var missed_charge := mode == AiDecision.Action.CHARGE
+	if missed_charge:
 		mode = AiDecision.Action.RUSH
 	if mode == 0:
 		return await _end_aside(main, gu)
 	if _defer_dangerous_morale() and not await ground_test(main, gu):
 		return true   # nobody is left, or another door waits for its dice
 	var t := _tape(main, gu, _sessions[gu.unit_id])
+	if missed_charge:
+		t.append({"t": "missed_charge"})
 	t.append({"t": "intent", "kind": mode, "shoot": "", "no_step": true})
 	_ending[gu.unit_id] = true
 	await TeleportLanding.offer(main, gu, t)
@@ -6222,8 +6248,6 @@ static func end(main, gu: GameUnit, on_throw: Callable = Callable()) -> bool:
 		await _ground_morale(main, gu)
 		return false
 	if str(r["step"]) == "refused" and int(r["index"]) < t.size():
-		if no_charge:   # farther than a Rush goes (a charge bonus), move limit enforced: the unit is not held open
-			return await _end_aside(main, gu)
 		main._log_rule_event(BattleLog.Category.MOVEMENT, str(r["reason"]))
 		main._show_toast(str(r["reason"]))
 	elif str(r["step"]) != "cancelled":

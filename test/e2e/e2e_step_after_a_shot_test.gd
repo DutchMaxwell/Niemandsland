@@ -299,6 +299,10 @@ func test_a_joined_hero_shares_the_step(seat: String, sys: String, faction: Stri
 		await _handed_over(seat)
 		return
 	assert_int(_offers("Hit & Run", 3)).override_failure_message(_said()).is_equal(1)
+	var heros := _t.ring(hero.models[0])
+	assert_str(heros).override_failure_message("the Hero's ring is not the step's:\n" + _said()).contains("Advance 3\"")
+	await _t.runner.simulate_frames(2)   # the ring just cleared still has its labels in this frame
+	assert_str(_t.ring(_runner.models[0])).is_equal(heros)
 	assert_float(await _drag(2.0, hero)).override_failure_message("the Hero's drag was refused:\n" + _said()).is_equal_approx(2.0, 0.2)
 	await _drag(2.0, hero)
 	assert_float(_at(hero).distance_to(shot_from)).override_failure_message("the Hero goes past 3\":\n" + _said()).is_between(1.8, 3.1)

@@ -2,21 +2,27 @@
 use super::*;
 
 pub(super) fn rule_origin<'a>(state: &'a State, u: usize, rule: &str, epoch: u32) -> Cow<'a, State> {
-    if !rule_on(epoch, crate::acts::EPOCH_199_MARK_GRANTS)
+    let speed = speed_debuff::by_model(rule, epoch);
+    if !speed && (!rule_on(epoch, crate::acts::EPOCH_199_MARK_GRANTS)
         || !matches!(rule, "Precision Spotter" | "Piercing Spotter" | "Precision Target" | "Piercing Target"
             | "Precision Tag" | "Piercing Tag" | "Mend" | "Spell Drain" | "Spell Conduit" | "Spell Accumulator"
             | "Stealth Buff" | "Precision Fighter Buff" | "Versatile Warrior Buff" | "Enhanced Angelic Blessing Buff"
-            | "Precision Debuff" | "Morale Debuff") {
+            | "Precision Debuff" | "Morale Debuff")) {
         return Cow::Borrowed(state);
     }
     let count = state.carrier_count(u, rule) as usize;
     if (count == 0 && state.carried_at_start(u, rule) == 0) || count == state.positions[u].len()
-        || !matches!(state.profile(u).game_system.as_str(), "gf" | "gff" | "aof" | "aofs")
+        || !speed && !matches!(state.profile(u).game_system.as_str(), "gf" | "gff" | "aof" | "aofs")
     {
         return Cow::Borrowed(state);
     }
     let mut source = state.clone();
     let slots: Vec<usize> = state.carrier_slots(u, rule).collect();
+    narrow(state, &mut source, u, &slots);
+    Cow::Owned(source)
+}
+
+pub(super) fn narrow(state: &State, source: &mut State, u: usize, slots: &[usize]) {
     source.positions[u] = slots.iter().filter_map(|&s| state.positions[u].get(s).copied()).collect();
     Rc::make_mut(&mut source.radii)[u] = slots.iter()
         .map(|&s| state.radii[u].get(s).copied().unwrap_or(DEFAULT_BASE_RADIUS_M)).collect();
@@ -24,7 +30,6 @@ pub(super) fn rule_origin<'a>(state: &'a State, u: usize, rule: &str, epoch: u32
         let old = state.base_turns[u].clone();
         Rc::make_mut(&mut source.base_turns)[u] = slots.iter().map(|&s| old.get(s).copied().unwrap_or(0.0)).collect();
     }
-    Cow::Owned(source)
 }
 
 pub(super) fn narrow_casters<'a>(state: &'a State, mut source: Cow<'a, State>, units: &[usize], epoch: u32) -> Cow<'a, State> {
