@@ -219,7 +219,7 @@ func test_a_strike_is_made_once_and_its_step_is_offered_again() -> void:
 
 
 ## The computer's unit flies over an enemy and fires at nobody, as an Aircraft or in a Rush to an objective behind him: it steps all the
-## same, in an older game it does not.
+## same, in an older game it does not. The core makes that step with the activation.
 func test_the_computers_strike_gives_the_step(moves_as: String, epoch: int, test_parameters := [["Aircraft", 249], ["Aircraft", 248], ["Flying", 249], ["Flying", 248]]) -> void:
 	await _table("S", "aof", [])
 	_t.need_epoch(epoch)
