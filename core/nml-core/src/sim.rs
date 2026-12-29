@@ -15824,6 +15824,7 @@ fn versatile_reach_charge_in(
     } else {
         state.bands[si].rush + bounding_in
     } + rapid_charge_mark_bonus_in(statics, state, si, ci, kind, rules_epoch);
+    let band = crate::model_allowance::group_change(state, si, rules_epoch).apply(band, kind);
     versatile_ring_in(statics, state, si, ti, band, rules_epoch)
 }
 
@@ -17496,8 +17497,9 @@ fn resolve_with(
     // (see `solo_move_grant_delta_in`): the same live read the census loop
     // below only logs below the gate.
     let distance = |u, parts: BandParts| crate::model_allowance::group_change(&next, u, seams.rules_epoch).apply(parts.total(), kind);
+    let rigid = |u, parts: BandParts| crate::model_allowance::rigid_change(&next, u, seams.rules_epoch).apply(parts.total(), kind);
     let slowest = crate::model_allowance::slowest(&next, si, seams.rules_epoch,
-        |u| distance(u, band_parts(statics, state, &next, u, kind, ci, start_of(&next, u), cover, seams, false)));
+        |u| rigid(u, band_parts(statics, state, &next, u, kind, ci, start_of(&next, u), cover, seams, false)));
     let parts = band_parts(statics, state, &next, slowest, kind, ci, start_of(&next, slowest), cover, seams, true);
     // In a charge each member goes its own distance: what lengthened the way of a faster one is named too, and the squad spends its feat
     // although the Hero is the slower one (his own is not in his parts).
@@ -17516,6 +17518,7 @@ fn resolve_with(
     let charge_band = if ways.len() == 1 { shrouded(distance(slowest, parts)).into() } else {
         crate::mv::charge_band::ChargeBand::of_members(ways.iter().map(|(u, own)| (*u, shrouded(distance(*u, *own)))).collect())
     };
+    let rigid_in = shrouded(rigid(slowest, parts));
     if feat_in != 0.0 {
         let at = standing_member(&next, si, seams).unwrap_or(si); // the member whose feat the band above read
         Rc::make_mut(&mut next.feats_used)[si].push(
@@ -17728,13 +17731,14 @@ fn resolve_with(
                 land_cover(statics, &mut next, si, t, seams, dice.as_mut().map(|d| &mut *d.1));
             }
         }
-    } else if let Some(dest_raw) = action.dest.filter(|_| placed.is_none() && band_in > 0.0
+    } else if let Some(dest_raw) = action.dest.filter(|_| placed.is_none() && band_in > 0.0 && rigid_in > 0.0
         && !hold
         && !flew
         && !next.positions[si].is_empty())
     {
         moved = true;
         stamp_moved(&mut next, si, seams.hero_attach, seams.rules_epoch);
+        let band_in = band_in.min(rigid_in);
         let dest = geom::to_f32(dest_raw);
         let centre = geom::centre(&next.positions[si]);
         let mut delta = geom::sub(dest, centre);
@@ -17837,6 +17841,15 @@ fn resolve_with(
     // The skirmish Falling rule: the unit's (alive, wounds) before its first fall wound, for the end-of-activation test.
     let mut fall_morale_due: Option<(i64, i64)> = None;
     // One-core P3: a supplied placement IS the move — every model lands where the player put it.
+    // A hand placement has already been judged. Spend before a fall can remove the model and its mark.
+    // A planned move must first be checked against any free step rolled at the start.
+    let by_player = placed.is_some();
+    let spend = |next: &mut State, mode, tray: Option<&mut Tray>| {
+        let committed = tray.as_ref().and_then(|t| t.committed_move).unwrap_or(mode);
+        if !charge_void && speed_feat_moves(committed) && rule_on(seams.rules_epoch, crate::acts::PENDING_EPOCH_SPEED_DEBUFF_MODEL) {
+            speed_debuff::spend(statics, next, si, tray);
+        }
+    };
     let mut by_hand: Option<crate::activation::PlacedCharge> = None;
     if let Some(p) = placed {
         // One-core P3 step 61: the walked paths the tray carries become the move's landing, so the Dangerous test
@@ -17894,6 +17907,7 @@ fn resolve_with(
         if moved {
             stamp_moved(&mut next, si, seams.hero_attach, seams.rules_epoch);
         }
+        spend(&mut next, kind, dice.as_mut().map(|(tray, _)| &mut **tray));
         // Jumping (3.6 skirmish p.15): each jumping model rolls one die per inch at 2+; any miss and that model falls.
         if let Some((tray, shot)) = dice.as_mut() {
             let name = statics[pi_s].name.clone();
@@ -17998,10 +18012,7 @@ fn resolve_with(
     } else {
         kind
     };
-    let committed = dice.as_ref().and_then(|d| d.0.committed_move).unwrap_or(kind);
-    if !charge_void && speed_feat_moves(committed) && rule_on(seams.rules_epoch, crate::acts::PENDING_EPOCH_SPEED_DEBUFF_MODEL) {
-        speed_debuff::spend(statics, &mut next, si, dice.as_mut().map(|(tray, _)| &mut **tray));
-    }
+    if !by_player { spend(&mut next, kind, dice.as_mut().map(|(tray, _)| &mut **tray)); }
     if moved && !(kind == HOLD && rule_on(seams.rules_epoch, crate::acts::PENDING_EPOCH_BOUNDING_ON_HOLD)) && rule_on(seams.rules_epoch, EPOCH_76_MOVE_FIXES) {
         let at = standing_member(&next, si, seams).unwrap_or(si); // the member whose rows the band above read
         spend_move_rows(statics, &mut next, at, kind, seams.rules_epoch, dice.as_mut().map(|(t, _)| &mut **t));

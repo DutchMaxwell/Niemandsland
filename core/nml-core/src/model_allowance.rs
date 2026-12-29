@@ -85,12 +85,20 @@ pub(crate) fn varies(state: &State, u: usize, epoch: u32) -> bool {
 /// A block must take everyone along. For a loose formation the outer ring can be reached by any one base.
 /// A drop still has to fit each model's own band, even when two of them share the same printed speed.
 pub(crate) fn group_change(state: &State, u: usize, epoch: u32) -> Change {
+    extreme_change(state, u, epoch, false)
+}
+
+/// Translating all bases by the same vector always requires the shortest allowance.
+pub(crate) fn rigid_change(state: &State, u: usize, epoch: u32) -> Change {
+    extreme_change(state, u, epoch, true)
+}
+
+fn extreme_change(state: &State, u: usize, epoch: u32, together: bool) -> Change {
     if !varies(state, u, epoch) { return Change::default(); }
-    let block = crate::mv::block::closes_as_block(state, u, epoch);
     let separate = by_member(state, u, epoch);
     let movers = crate::mv::step::movers_of(state, u);
     let changes = movers.iter().filter(|m| !separate || m.unit == u).map(|m| state.movement_change(m.unit, m.model, epoch));
-    if block { changes.min_by_key(|c| c.rush) } else { changes.max_by_key(|c| c.rush) }.unwrap_or_default()
+    if together || crate::mv::block::closes_as_block(state, u, epoch) { changes.min_by_key(|c| c.rush) } else { changes.max_by_key(|c| c.rush) }.unwrap_or_default()
 }
 
 /// The furthest one model may go this activation, per declared mode (inches): `model` of `member`, the squad's or the Hero's index.
