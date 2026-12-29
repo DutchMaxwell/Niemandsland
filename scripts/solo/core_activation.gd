@@ -5994,6 +5994,21 @@ static func _await_result(label: String, resolve: Callable) -> Dictionary:
 	return result
 
 
+## Quiet twin of `result_pending` for a caller that waits instead of refusing with a toast.
+static func result_open(main) -> bool:
+	if AttackRecord.at_host or not settling.is_empty():
+		return true
+	if _sessions.keys().any(func(id: String) -> bool: return cast_pending(main, main.opr_army_manager.get_game_unit_by_id(id))):
+		return true
+	if _charging != null or _shooting != null or replace_pick.has("band"):
+		return true
+	if _sessions.values().any(func(s: Dictionary) -> bool: return s.has("ground_rolling")):
+		return true
+	if main._ambush_placing != 0 or main._solo_ai_busy:
+		return true
+	return not _pending_results.is_empty()
+
+
 ## A move requested by the current rule must still reach its own drag checks.
 static func result_pending(main, drag: GameUnit = null) -> bool:
 	if drag != null and (replacing(drag) or main._arrival_pool_ids.has(main._solo_combat_unit(drag).unit_id)):

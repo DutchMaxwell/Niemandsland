@@ -1502,10 +1502,18 @@ func _on_wounds_dialog_closed() -> void:
 ## A unit whose last figure fell by the wounds card during its own open activation has no living figure left to press
 ## End. The table that took the figure ends the activation once the card is closed; Plus in the open card may give the
 ## figure back first. Online only its own player's table ends it, and a seat the lost-connection code already settles
-## (CoreActivation.settling) is left to that code.
+## (CoreActivation.settling) is left to that code. A card still open on the unit or a result still running waits first.
 func _end_fallen_units_activation(unit: GameUnit) -> void:
 	var game_unit := CoreActivation.acting(unit)
-	if game_unit == null or not CoreActivation.session_open(game_unit.unit_id) or game_unit.is_activated:
+	if game_unit == null:
+		return
+	var main_node := get_node_or_null("/root/Main")
+	while main_node != null and is_instance_valid(main_node) \
+			and (_wounds_card_on(game_unit) or CoreActivation.result_open(main_node)):
+		await main_node.get_tree().process_frame
+	if main_node == null or not is_instance_valid(main_node):
+		return
+	if not CoreActivation.session_open(game_unit.unit_id) or game_unit.is_activated:
 		return
 	if not SoloController.unit_gone(game_unit):
 		return
@@ -1514,6 +1522,10 @@ func _end_fallen_units_activation(unit: GameUnit) -> void:
 	if _foreign_activation_refused(game_unit):
 		return
 	card_end_activation(game_unit)
+
+
+func _wounds_card_on(game_unit: GameUnit) -> bool:
+	return wounds_dialog != null and wounds_dialog.visible and _wounds_dialog_unit == game_unit
 
 
 ## If the model belongs to a regiment movement-tray block, re-rank the block so the

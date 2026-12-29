@@ -29,6 +29,7 @@ signal slot_table_synced
 
 # Signals for remote state updates (emitted when RPCs arrive)
 signal remote_wounds_updated(model: ModelInstance)
+signal remote_regiment_wounds_updated(game_unit: GameUnit)
 signal remote_activation_updated(game_unit: GameUnit)
 ## Plan 3.3a — the online turn token arrived from the host (the side that now owns the turn).
 signal turn_state_received(slot: int)
@@ -1744,6 +1745,7 @@ func sync_regiment_wounds(unit_id: String, wounds_taken: int, picked := {}, said
 	if regiment == null or not is_instance_valid(regiment.tray):
 		return
 	army_manager.apply_regiment_wounds(regiment, wounds_taken, picked, false, said)
+	remote_regiment_wounds_updated.emit(regiment.game_unit)
 
 
 ## RPC: Sync model marker (add or remove). value >= 0 marks a counter and seeds it.

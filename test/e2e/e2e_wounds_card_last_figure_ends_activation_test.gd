@@ -5,9 +5,13 @@ extends GdUnitTestSuite
 const E2EBoot := preload("res://test/e2e/e2e_boot.gd")
 
 var _t: SkirmishTable
+var _pending_key: RefCounted = null
 
 
 func after_test() -> void:
+	if _pending_key != null:
+		CoreActivation._pending_results.erase(_pending_key)
+		_pending_key = null
 	if _t != null:
 		_t.teardown()
 	_t = null
@@ -94,3 +98,57 @@ func test_the_lost_connection_settlement_keeps_its_seat() -> void:
 	assert_bool(gu.is_activated).override_failure_message("the wound card decided a seat that the cut settlement owns").is_false()
 	assert_bool(CoreActivation.session_open(gu.unit_id)).is_true()
 	CoreActivation.settling.erase(1)
+
+func test_online_the_other_players_table_ends_my_fallen_unit_by_a_received_wound_edit() -> void:
+	_t = await SkirmishTable.boot(self, "O")
+	_t.net.human_slots = [2]
+	_t.net.peer_to_slot = {1: 1, 2: 2}
+	_t.net.slot_to_peer = {1: 1, 2: 2}
+	var mine := _t.unit("aof", 1, "Mine", 1, 1, 0.0, 0.0)
+	_t.unit("aof", 1, "Other", 1, 1, -10.0, 0.0)
+	_t.unit("aof", 2, "Foe", 1, 1, 10.0, 0.0)
+	assert_bool(await _t.start(mine)).override_failure_message("fixture: my activation did not start").is_true()
+	# The other player's card kill and hand delete both arrive as this wound edit.
+	_t.net._deliver(2, {"t": "rpc", "p": {"m": "sync_model_wounds", "a": [mine.unit_id, 0, 0, false]}})
+	await _t.runner.simulate_frames(6)
+	assert_bool(mine.is_destroyed()).override_failure_message("fixture: the received edit did not kill the figure").is_true()
+	assert_bool(mine.is_activated).override_failure_message("the owner's table left its fallen unit's activation open").is_true()
+	assert_bool(CoreActivation.session_open(mine.unit_id)).is_false()
+
+
+func test_online_a_received_kill_waits_for_my_open_wounds_card() -> void:
+	_t = await SkirmishTable.boot(self, "O")
+	_t.net.human_slots = [2]
+	_t.net.peer_to_slot = {1: 1, 2: 2}
+	_t.net.slot_to_peer = {1: 1, 2: 2}
+	var mine := _t.unit("aof", 1, "Mine", 1, 1, 0.0, 0.0)
+	_t.unit("aof", 1, "Other", 1, 1, -10.0, 0.0)
+	_t.unit("aof", 2, "Foe", 1, 1, 10.0, 0.0)
+	assert_bool(await _t.start(mine)).is_true()
+	_t.main.radial_menu_controller.card_open_wounds(mine)
+	_t.net._deliver(2, {"t": "rpc", "p": {"m": "sync_model_wounds", "a": [mine.unit_id, 0, 0, false]}})
+	await _t.runner.simulate_frames(6)
+	assert_bool(mine.is_activated).override_failure_message("the received kill ended the activation under my open card").is_false()
+	_card().close()
+	await _t.runner.simulate_frames(6)
+	assert_bool(mine.is_activated).override_failure_message("closing my card did not end the fallen unit's activation").is_true()
+
+
+func test_online_a_received_kill_waits_for_a_pending_result() -> void:
+	_t = await SkirmishTable.boot(self, "O")
+	_t.net.human_slots = [2]
+	_t.net.peer_to_slot = {1: 1, 2: 2}
+	_t.net.slot_to_peer = {1: 1, 2: 2}
+	var mine := _t.unit("aof", 1, "Mine", 1, 1, 0.0, 0.0)
+	_t.unit("aof", 1, "Other", 1, 1, -10.0, 0.0)
+	_t.unit("aof", 2, "Foe", 1, 1, 10.0, 0.0)
+	assert_bool(await _t.start(mine)).is_true()
+	_pending_key = RefCounted.new()
+	CoreActivation._pending_results[_pending_key] = "shot"
+	_t.net._deliver(2, {"t": "rpc", "p": {"m": "sync_model_wounds", "a": [mine.unit_id, 0, 0, false]}})
+	await _t.runner.simulate_frames(6)
+	assert_bool(mine.is_activated).override_failure_message("the received kill ended the activation while a result was pending").is_false()
+	CoreActivation._pending_results.erase(_pending_key)
+	_pending_key = null
+	await _t.runner.simulate_frames(6)
+	assert_bool(mine.is_activated).override_failure_message("the end was lost while the result was pending").is_true()
