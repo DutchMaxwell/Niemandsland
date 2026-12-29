@@ -186,6 +186,7 @@ pub(crate) fn input_of(v: &Variant) -> Option<Input> {
         "casts" => Input::Casts,
         "cancel" => Input::Cancel,
         "exited" => Input::Exited,
+        "missed_charge" => Input::MissedCharge,
         "teleport_space" => {
             let p = field("from")?.try_to::<Vector2>().ok()?;
             let table = teleport_space(field("radius")?.try_to().ok()?, field("walls")?.try_to().ok()?, field("discs")?.try_to().ok()?)?;
@@ -627,7 +628,8 @@ pub fn not_ok(reason: &str) -> VarDictionary {
 pub(crate) fn block_pose(p: Variant) -> Option<nml_core::activation::BlockPose> {
     let p = p.try_to::<VarDictionary>().ok()?;
     let a = p.get("anchor")?.try_to::<Vector3>().ok()?;
-    Some(nml_core::activation::BlockPose { anchor: [a.x as f64, a.y as f64, a.z as f64], facing_rad: p.get("facing")?.try_to::<f64>().ok()? })
+    Some(nml_core::activation::BlockPose { anchor: [a.x as f64, a.y as f64, a.z as f64], facing_rad: p.get("facing")?.try_to::<f64>().ok()?,
+        ranks: p.get("ranks").and_then(|v| v.try_to::<i64>().ok()).and_then(|n| u8::try_from(n).ok()) })
 }
 
 /// A drop off the table's dictionary: `mode` (int), `positions` (Vector3 per model) and `trails` (per model its path as Vector2,
@@ -667,6 +669,14 @@ pub fn check_of(statics: &[UnitStatic], state: &State, unit: &str, terrain: &Ter
             let mut d = VarDictionary::new();
             d.set("ok", true);
             d.set("lines", &lines_of(&lines));
+            // a block's drop: the ranks it was judged with and whether it turned, for the pose the table keeps of the walk
+            if let Some(pose) = drop.pose.filter(|_| nml_core::acts::rule_on(seams.rules_epoch, nml_core::acts::PENDING_EPOCH_AOFR_BLOCK_MOVE)) {
+                let held = nml_core::regiment::walked(state, si, Some(pose));
+                if let Some(ranks) = nml_core::regiment::ranks(&held, si) {
+                    d.set("ranks", i64::from(ranks));
+                }
+                d.set("turned", nml_core::regiment::drop_turns(&held, si, pose, drop.mode == nml_core::sim::HOLD));
+            }
             d
         }
         Check::Refused { reason } => not_ok(&reason),

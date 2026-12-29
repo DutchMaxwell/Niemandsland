@@ -1182,6 +1182,9 @@ static func _ledger_of(u: GameUnit) -> Dictionary:
 	var hnr := int(u.unit_properties.get("hit_and_run_round", -1))
 	if hnr != -1:
 		ledger["hit_and_run_round"] = hnr
+	var fired := int(u.unit_properties.get("fired_round", -1))   # the core's note who fired in a joined unit; older rules leave none
+	if fired != -1:
+		ledger["fired_round"] = fired
 	var dr := int(u.unit_properties.get("dash_round", -1))
 	if dr != -1:
 		ledger["dash_round"] = dr
