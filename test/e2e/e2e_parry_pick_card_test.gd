@@ -45,15 +45,8 @@ func _weapon(wname: String, attacks: int, rules: Array) -> OPRApiClient.OPRWeapo
 	return w
 
 
-func _unit(
-	pid: int,
-	unit_name: String,
-	x_in: float,
-	models: int,
-	weapon: OPRApiClient.OPRWeapon,
-	rules: Array,
-	defense: int = 4
-) -> GameUnit:
+func _unit(pid: int, unit_name: String, x_in: float, models: int, weapon: OPRApiClient.OPRWeapon,
+		rules: Array, defense: int = 4) -> GameUnit:
 	var positions: Array = []
 	for i in range(models):
 		positions.append(Vector3(x_in * INCH, 0.0, 0.02 * i))
@@ -77,16 +70,10 @@ func _card() -> PromptCard:
 
 
 func test_the_table_leaving_while_the_card_is_up_returns_empty_without_an_error() -> void:
-	var parry := {
-		"groups":
-		[
+	var parry := {"groups": [
 			{"sources": ["Blade"], "ap": 1, "deadly": 0, "on6": false, "count": 1},
-			{"sources": ["Axe"], "ap": 0, "deadly": 0, "on6": false, "count": 1}
-		],
-		"blocked": 1,
-		"recommendation": [1, 0],
-		"mark": "mark"
-	}
+			{"sources": ["Axe"], "ap": 0, "deadly": 0, "on6": false, "count": 1}],
+		"blocked": 1, "recommendation": [1, 0], "mark": "mark"}
 	var done := {}
 	var live := {"card": null, "over": false}
 	(func() -> void: done["r"] = await ParryPickCard.ask(_main, "Striker", parry, live)).call()
@@ -108,21 +95,11 @@ func test_two_cards_closed_at_the_second_keeps_the_suggestion_for_both_hits() ->
 	SoloHarness.instant(_main, false)
 	var attacker := _unit(2, "Striker", 0.0, 1, _weapon("Blade", 3, ["Rending"]), [])
 	var defender := _unit(1, "Guard", 2.0, 1, _weapon("Hand", 1, []), ["Parry(2)"])
-	var transcript: Array = [
-		{"t": "begin"},
-		{"t": "intent", "kind": AiDecision.Action.CHARGE, "charge": defender.unit_id},
-		{"t": "faces", "faces": [6, 4, 4]},
-		{"t": "faces", "faces": [6, 6]},
-		{"t": "faces", "faces": [1]}
-	]
+	var transcript: Array = [{"t": "begin"}, {"t": "intent", "kind": AiDecision.Action.CHARGE, "charge": defender.unit_id},
+		{"t": "faces", "faces": [6, 4, 4]}, {"t": "faces", "faces": [6, 6]}, {"t": "faces", "faces": [1]}]
 	var done := {}
-	(
-		(func() -> void:
-			done["r"] = await CoreActivation.drive(
-				_main, CoreActivation.capture(_main), attacker, transcript, false
-			))
-		. call()
-	)
+	(func() -> void: done["r"] = await CoreActivation.drive(_main, CoreActivation.capture(_main), attacker,
+		transcript, false)).call()
 	var cards := 0
 	var deadline := Time.get_ticks_msec() + 15000
 	while not done.has("r") and Time.get_ticks_msec() < deadline:
@@ -139,11 +116,6 @@ func test_two_cards_closed_at_the_second_keeps_the_suggestion_for_both_hits() ->
 	assert_bool(done.has("r")).is_true()
 	assert_int(cards).is_equal(2)
 	assert_str(str((done.get("r", {}) as Dictionary).get("step", ""))).is_equal("done")
-	var lines: Array = _main.battle_log.entries().filter(
-		func(e: Dictionary) -> bool:
-			return (
-				str(e.get("text", "")).contains("Parry:")
-				and str(e.get("text", "")).ends_with(" (suggested)")
-			)
-	)
+	var lines: Array = _main.battle_log.entries().filter(func(e: Dictionary) -> bool:
+		return str(e.get("text", "")).contains("Parry:") and str(e.get("text", "")).ends_with(" (suggested)"))
 	assert_int(lines.size()).is_equal(1)

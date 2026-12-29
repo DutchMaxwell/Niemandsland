@@ -12,7 +12,6 @@ kept as written.
 ## [Unreleased]
 
 - **Firefight and Skirmish start in the evening sun.** Both games now open in the standard Sunset mood like the other game systems. Night remains a mood you can pick, and a saved choice still wins.
-- **Choose what Parry blocks.** When Parry can cancel only some melee hits, the defender picks which hits to block; closing the card keeps the suggested hits.
 
 ## [0.3.17.0-alpha] — 2026-12-26
 
