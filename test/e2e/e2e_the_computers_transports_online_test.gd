@@ -65,9 +65,12 @@ func _armies(sys: String, joined: bool, gap: float) -> Array:
 			EquipmentDistributor.attach_hero_to_unit(t.unit(sys, 2, "Hero", 1, 3, -20.0, 1.5, gun), squad)
 		var side := {"squad": squad, "truck": t.unit(sys, 2, "Truck", 1, 6, -22.0, 0.0, {}, ["Transport(11)"]),
 			"foe": t.unit(sys, 1, "Foe", 3, 3, -20.0 + gap, 0.0)}
-		for u: GameUnit in t.main.opr_army_manager.get_all_game_units():   # as spawned ones: a message finds them by their number
+		var number := 1000   # as spawned ones: a message finds them by their number, the same one at both tables
+		for u: GameUnit in [squad] + squad.get_attached_heroes() + [side["truck"], side["foe"]]:
 			for m: ModelInstance in u.models:
 				m.node.reparent(t.main.object_manager)
+				m.node.set_meta("network_id", number)
+				number += 1
 		return side)
 
 
@@ -96,7 +99,7 @@ func _gets_out(sides: Array, said: Array) -> void:
 	assert_object(_other.main.opr_army_manager.transport_of(there)).override_failure_message("still aboard at the other table: %s" % [said]).is_null()
 	assert_array(_other.main.opr_army_manager.cargo_units(sides[1]["truck"])).is_empty()
 	assert_bool(there.get_alive_models_with_attached().any(func(m: ModelInstance) -> bool: return m.node.has_meta("embarked"))).is_false()
-	assert_array(_stand(there)).override_failure_message("here %s\nthere %s\n%s" % [_stand(here), _stand(there), said]).is_equal(_stand(here))
+	assert_array(_stand(there)).override_failure_message("here %s\nthere %s\n%s\n%s" % [_stand(here), _stand(there), said, _other_net.pieces.pieces_by_number()]).is_equal(_stand(here))
 
 
 ## The computer's passengers get out in their first activation: with somebody to shoot at, and with nobody in range.
