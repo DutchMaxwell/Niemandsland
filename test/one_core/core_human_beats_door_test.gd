@@ -274,9 +274,7 @@ func test_hotseat_shot_breathes_once(timeout := 240000) -> void:
 	await _breath_once("hotseat", "shot")
 
 
-## The beat of a core call that was NOT taken: a move under Charge farther than a Rush goes (Rapid Charge) that makes no charge,
-## the move limit enforced (the core refuses this End, the door ends the activation). One-core-beats DOOR-2b (OD-B1): no table
-## beat - one "resolve by hand" line names it for the players. RED: `hold_beats` says nothing -> no by-hand line.
+## An End without an army profile must still tell the players to resolve Breath Attack by hand, once.
 func _end_not_taken(seat: String) -> void:
 	_seat(seat)
 	var was := GraphicsSettings.enforce_movement_limit
@@ -291,6 +289,7 @@ func _end_not_taken(seat: String) -> void:
 	assert_bool(await E2EBoot.start_activation(_main, bearer)).is_true()
 	await SkirmishTable.over(self, _main, _runner).walk(bearer, 15.0, 0.0, CoreActivation.CAP_CHARGE)
 	assert_float((bearer.models[0] as ModelInstance).node.global_position.x / 0.0254).is_equal_approx(15.0, 0.1)
+	bearer.source_data = null
 	await _main.radial_menu_controller._toggle_activation({"game_unit": bearer})
 	await E2EBoot.settle(get_tree(), 8)
 	_main.battle_log.entry_added.disconnect(tap)

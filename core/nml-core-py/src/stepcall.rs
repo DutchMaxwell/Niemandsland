@@ -152,7 +152,8 @@ fn input_of(v: &Value) -> Option<Input> {
                 None => None,
                 Some(p) => {
                     let a = coords(p.get("anchor")?, 3)?;
-                    Some(nmlcore::activation::BlockPose { anchor: [a[0], a[1], a[2]], facing_rad: p.get("facing")?.as_f64()? })
+                    Some(nmlcore::activation::BlockPose { anchor: [a[0], a[1], a[2]], facing_rad: p.get("facing")?.as_f64()?,
+                        ranks: p.get("ranks").and_then(|v| v.as_u64()).and_then(|n| u8::try_from(n).ok()) })
                 }
             };
             Input::Placed { at, trails, pose, free: o.get("free").and_then(Value::as_bool).unwrap_or(false) }

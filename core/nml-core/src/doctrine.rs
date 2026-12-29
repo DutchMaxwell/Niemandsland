@@ -196,6 +196,7 @@ pub fn synth_state(a: &Value, b: &Value, zone_a: &Zone, zone_b: &Zone, markers: 
         second_wind_used: vec![false; n], surprise_attack_used: vec![false; n], reinforcement_used: vec![false; n], teleport_used: vec![false; n],
         second_wind_start: Default::default(),
         second_wind_round: -1, second_wind_uses: Default::default(),
+        walk_ranks: None,
         sidestep_budget: Default::default(),
         limited_used: Rc::new(vec![Vec::new(); n]),
         piercing_tag_used: vec![false; n], piercing_tag_markers: vec![0; n],
