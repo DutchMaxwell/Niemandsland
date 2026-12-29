@@ -826,11 +826,11 @@ func drop_held_commands(what: String) -> void:
 
 
 ## The host is away. What it sent before and still waits here is not handed out: its next full table holds it, and what it has
-## to ask it asks again after that. Its word on the aura picks alone stays: it is in no table, and it is given once.
+## to ask or to say it asks and says again after that.
 func drop_held_of_host() -> void:
 	for f: Array in _held_frames.filter(func(f: Array) -> bool: return f[0] == HOST_PEER_ID and _name_of(f[1]) == "_rpc_ready_taken_back"):
 		_deliver(f[0], f[1])   # at once: a Ready that is refused must not be told again on the way back
-	_held_frames = _held_frames.filter(func(f: Array) -> bool: return f[0] != HOST_PEER_ID or _name_of(f[1]).begins_with("aura_"))
+	_held_frames = _held_frames.filter(func(f: Array) -> bool: return f[0] != HOST_PEER_ID)
 
 
 ## True for a message that does not run now: one for a table that is gone does nothing, one for a table that is still on its
@@ -1535,11 +1535,13 @@ func _sender_owns(sender: int, unit: GameUnit) -> bool:
 	return seat > 0 and seat == int(unit.unit_properties.get("player_id", 0))
 
 
-## RPC: Sync unit activation state
+## RPC: Sync unit activation state. `told_in`: the round of the table that tells it (-1: it does not say).
 @rpc("any_peer", "call_remote", "reliable")
-func sync_unit_activation(unit_id: String, activated: bool, activation_round: int) -> void:
+func sync_unit_activation(unit_id: String, activated: bool, activation_round: int, told_in: int = -1) -> void:
 	if not army_manager:
 		return
+	if told_in >= 0 and told_in < army_manager.current_round:
+		return   # the next round has begun meanwhile, and with it every unit is fresh, at the table that told it too
 
 	var game_unit = army_manager.get_game_unit_by_id(unit_id)
 	if is_host and game_unit and activated and game_unit.is_activated and game_unit.activation_round == activation_round:
@@ -1956,7 +1958,8 @@ func broadcast_turn_state(slot: int, pending_replies: int = -1, ai_took_last_act
 
 func broadcast_unit_activation(game_unit: GameUnit) -> void:
 	if is_multiplayer_active() and game_unit:
-		_remote_call("sync_unit_activation", [game_unit.unit_id, game_unit.is_activated, game_unit.activation_round], 0)
+		_remote_call("sync_unit_activation", [game_unit.unit_id, game_unit.is_activated, game_unit.activation_round,
+			army_manager.current_round if army_manager else -1], 0)
 
 
 func broadcast_reanimation(unit_id: String, round_no: int, restored: Array) -> void:

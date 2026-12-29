@@ -250,3 +250,29 @@ fn the_moved_target_is_tested_on_dangerous_ground_and_takes_one_morale_test() {
     }
     assert_eq!(run(CURRENT_RULES_EPOCH, Some(&west)), (vec![("morale", 1)], 2, true), "clear ground");
 }
+
+/// AoF: Regiments: the straight push takes the front of the block along, by the owner's pick and by the core's own.
+#[test]
+fn a_mind_controlled_block_takes_its_front_along() {
+    let pick = spot(0, 12.0, 3.25);
+    let by_owner = vec![("mind_control:a:b", pick.as_str())];
+    for choices in [by_owner, vec![]] {
+        let (mut st, statics) = mc_fixture(false, 12.0);
+        st.regiment = vec![None; 4];
+        st.regiment[2] = Some(crate::state::RegimentPose { facing_rad: 0.0, anchor: [0.0; 3], frontage: 2, start_models: 2 });
+        let seams = Seams { rules_epoch: crate::acts::PENDING_EPOCH_AOFR_BLOCK_MOVE, tray_exact: true, hero_attach: true, ..Seams::default() };
+        let mut t = vec![Begin, hold_intent()];
+        t.extend(choices.iter().map(|(id, o)| Choice { id: (*id).into(), option: (*o).into() }));
+        let state = loop {
+            match step_activation(&statics, &st, "a", &Terrain::default(), seams, &t, true) {
+                ActStep::NeedRoll { faces, .. } => t.push(Faces(vec![1; faces])),
+                ActStep::Done { state, .. } => break state,
+                other => panic!("{other:?}"),
+            }
+        };
+        let moved = [0, 2].map(|k| state.positions[2][0][k] - st.positions[2][0][k]);
+        assert!(moved[0].hypot(moved[1]) > IN2M, "{}: no push", choices.len());
+        let front = state.regiment[2].unwrap().anchor;
+        assert!((front[0] - moved[0]).hypot(front[2] - moved[1]) < 1e-6, "{}: front {front:?}, models {moved:?}", choices.len());
+    }
+}
