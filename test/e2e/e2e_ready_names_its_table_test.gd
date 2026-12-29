@@ -6,6 +6,7 @@ extends GdUnitTestSuite
 
 const Boot := preload("res://test/e2e/e2e_boot.gd")
 const Import := preload("res://test/support/army_import_flow.gd")
+const RedeployFacade := preload("res://test/support/redeploy_facade.gd")
 const PLAYING := OPRArmyManager.GamePhase.PLAYING
 
 var _root_before: Array[Node]
@@ -18,9 +19,10 @@ var _starts: Array
 
 class Seat extends "res://scripts/network_manager.gd":
 	var my_slot := 1
+	var linked := true
 	var wire: Array = []
 	func is_multiplayer_active() -> bool:
-		return true
+		return linked
 	func get_my_player_slot() -> int:
 		return my_slot
 	func send_command(type: String, payload: Variant = {}, _target_peer: int = 0) -> bool:
@@ -63,6 +65,7 @@ func _seat(table: Node3D, slot: int) -> Node:
 	table.add_child(net)
 	net.army_manager = table.opr_army_manager
 	net.undeployed_seats = table.network_manager.undeployed_seats
+	net.on_the_way_back = table.network_manager.on_the_way_back
 	table.network_manager = net
 	net.ready_taken_back.connect(table._on_ready_taken_back)
 	Import.wire_ready(table, net)
@@ -198,6 +201,144 @@ func test_a_late_notice_leaves_the_newer_vote_alone() -> void:
 	_press(_main)
 	_carry(_host, _guest)
 	assert_array(_starts).is_equal([[1, PLAYING], [2, PLAYING]])
+
+
+## The guest's connection is lost in deployment, just before the host presses Ready or just after it (`ready_first`): the
+## battle waits until the guest is back and has pressed Ready too, 25 seconds at the most. Then those who are there count.
+func test_the_start_waits_for_a_player_who_is_away(back: bool, ready_first: bool,
+		test_parameters := [[true, false], [false, false], [true, true], [false, true]]) -> void:
+	if ready_first:
+		_press(_main)
+	Import.peer_lost(_host, 2)
+	if not ready_first:
+		_press(_main)
+	assert_array(_starts).override_failure_message("the battle began without the guest").is_empty()
+	assert_str(_label(_main)).is_equal("Waiting for P2: the connection is lost")
+	if back:
+		Import.table_stands(_main, 2, _back())
+		assert_array(_starts).override_failure_message("the guest has not pressed Ready").is_empty()
+		assert_str(_label(_main)).is_equal("Waiting for other player (1/2)")
+		_press(_second)
+		_carry(_guest, _host)
+		assert_array(_starts).is_equal([[1, PLAYING]])
+	else:
+		await Import.time_passes(get_tree(), 12.0)
+		var early := _starts.duplicate()
+		await Import.time_passes(get_tree(), 26.0)
+		assert_array(early).override_failure_message("the time was not over yet").is_empty()
+		assert_array(_starts).override_failure_message("the guest stays away, the game stands still").is_equal([[1, PLAYING]])
+
+
+## The link to the guest stands again and the host sends it the table. Returns that table's attempt.
+func _back() -> int:
+	_host.connected_peers.append(2)
+	_host.validated_peers[2] = true
+	_host.peer_to_slot[2] = 2
+	_host.slot_to_peer[2] = 2
+	return _host.table_number.sent_to([2])
+
+
+## "My table stands" names the table it answers. One that comes late, while the guest is lost again or builds a newer table,
+## leaves the start waiting.
+func test_an_old_report_does_not_settle_the_seat() -> void:
+	Import.peer_lost(_host, 2)
+	_press(_main)
+	var first := _back()
+	Import.peer_lost(_host, 2)
+	Import.table_stands(_main, 2, first)
+	assert_array(_host.seats_away.keys()).override_failure_message("an old report, and the guest is lost again").is_equal([2])
+	assert_array(_starts).override_failure_message("the battle began without the guest").is_empty()
+	var second := _back()
+	Import.table_stands(_main, 2, first)
+	assert_array(_host.seats_away.keys()).override_failure_message("an old report, and the guest builds the newer table").is_equal([2])
+	Import.table_stands(_main, 2, second)
+	assert_array(_host.seats_away.keys()).is_empty()
+
+
+## The link is back within the 25 seconds and the table takes longer to build: the start waits for it, 60 seconds at the most.
+## Lost once more after the 25: nobody is there and the time is over.
+func test_a_slow_table_is_waited_for(lost_again: bool, test_parameters := [[false], [true]]) -> void:
+	Import.peer_lost(_host, 2)
+	_press(_main)
+	var attempt := _back()
+	CoreActivation.wait_for_table(_main, 2, attempt)
+	await Import.time_passes(get_tree(), 40.0)
+	var early: Array = _host.seats_away.keys()
+	if lost_again:
+		_host.seats_away[2] = Time.get_ticks_msec() - 40000   # this clock knows no time scale
+		Import.peer_lost(_host, 2)
+		await Import.time_passes(get_tree(), 2.0)
+	else:
+		await Import.time_passes(get_tree(), 30.0)
+	assert_array(early).override_failure_message("the guest is there and builds its table").is_equal([2])
+	assert_array(_host.seats_away.keys()).override_failure_message("the game stands still").is_empty()
+	if not lost_again:
+		assert_array(_starts).override_failure_message("the guest is there and has not pressed Ready").is_empty()
+		_press(_second)
+		_carry(_guest, _host)
+	assert_array(_starts).is_equal([[1, PLAYING]])
+
+
+## The guest is back, and the host loads another deployment before the guest's table stands. The newer table has a minute of its
+## own, and when it does not stand by then the game does not wait for it any longer.
+func test_a_game_loaded_meanwhile_is_waited_for_no_longer_than_a_minute() -> void:
+	Import.peer_lost(_host, 2)
+	_press(_main)
+	_back()
+	await Import.time_passes(get_tree(), 20.0)
+	_host_loads()
+	Import.send_loaded(_main)
+	await Import.time_passes(get_tree(), 50.0)
+	assert_array(_host.seats_away.keys()).override_failure_message("the old minute counted for the newer table").is_equal([2])
+	await Import.time_passes(get_tree(), 12.0)
+	assert_array(_host.seats_away.keys()).override_failure_message("the game waits without an end").is_empty()
+	Import.table_stands(_main, 2, _attempt())   # it was slow, that is all: the guest plays on
+	assert_bool(_host.table_number.given_up(2)).is_false()
+	_press(_main)
+	_press(_second)
+	_carry(_guest, _host)
+	assert_array(_starts).override_failure_message("the slow guest's Ready does not count").is_equal([[1, PLAYING]])
+
+
+## The attempt of the full table the host has sent last.
+func _attempt() -> int:
+	return int(_host.wire.filter(func(f: Dictionary) -> bool: return f["t"] == "sync_game_state").back()["p"]["state"]["attempt"])
+
+
+
+## The guest is lost, and the host's own link breaks as well. On its way back into the room this table begins no battle alone.
+func test_nobody_starts_alone_on_the_way_back(broken: bool, test_parameters := [[true], [false]]) -> void:
+	Import.peer_lost(_host, 2)
+	_host.linked = false
+	if broken:
+		Import.link_lost(_main)
+	_press(_main)
+	assert_bool(_main.opr_army_manager.is_deployment_phase()).override_failure_message("a table without a room starts, one on its way back does not").is_equal(broken)
+	if broken:
+		assert_str(RedeployFacade.last_toast(_main)).is_equal("Wait until the connection is back.")
+
+
+## The host has pressed Ready, and the time of a lost guest ends while the host's own link is broken. The battle begins once,
+## when that link is back. With a third player who was there it waits for them: the relay has not named them yet.
+func test_the_time_of_a_guest_ends_while_the_host_is_away(third: bool, test_parameters := [[false], [true]]) -> void:
+	if third:
+		_host.connected_peers.append(3)
+		_host.validated_peers[3] = true
+		_host.peer_to_slot[3] = 3
+		_host.slot_to_peer[3] = 3
+		_host._host_record_ready(3, true)
+	_press(_main)
+	Import.peer_lost(_host, 2)
+	Import.link_lost(_main)
+	await Import.time_passes(get_tree(), 27.0)
+	assert_array(_host.seats_away.keys()).override_failure_message("fixture: the guest's time is over").is_empty()
+	assert_array(_starts).override_failure_message("the battle began on the way back").is_empty()
+	Import.link_is_back(_main)
+	if third:
+		assert_array(_starts).override_failure_message("nobody knows yet whether the third player is there").is_empty()
+		Import.peer_lost(_host, 3)
+		await Import.time_passes(get_tree(), 27.0)
+	assert_array(_starts).is_equal([[1, PLAYING]])
 
 
 func test_a_seat_that_returns_votes_anew() -> void:

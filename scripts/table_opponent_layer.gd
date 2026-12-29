@@ -35,9 +35,10 @@ func _build() -> void:
 	opponent.set_system(system)
 	page = SetupOpponentStep.new()
 	page.table_mode = true
-	for seat: int in [1, 2]:
+	for seat: int in [1, 2, 3]:
 		if _main.network_manager != null and _main.network_manager.slot_has_human_peer(seat):
 			page.human_seats.append(seat)
+	page.offer_third_seat = _main._can_seat_coop_ai()
 	page.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	fill.add_child(page)
 	var biome_value: String = "" if not GameSystem.board_biome(system).is_empty() else TableSizeDialog.BIOMES.get(biome, [biome])[0]

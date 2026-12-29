@@ -158,6 +158,24 @@ Until then nobody SHALL begin another activation, and the host's screen SHALL sa
 - **WHEN** the guest's connection is lost, ten seconds later the host's as well, and the host is back 28 seconds after the first loss while another guest has kept the room open
 - **THEN** the host settles the activation before anybody can play on, and no new time begins
 
+### Requirement: The host's own loss takes no time from a guest
+When the host's own connection breaks, a guest who is there SHALL lose no time: theirs SHALL begin when the host is
+back, and it SHALL be forgotten when their table stands. A wait for a table that this guest was still building SHALL end
+with the host's connection; the table sent on the host's return SHALL have its own. A guest whom the relay does not name
+when the host is back SHALL count as lost from then on.
+
+#### Scenario: The host's connection alone
+- **WHEN** the host's connection breaks during a guest's attack, that guest has been there all the time, and the host is back after 40 seconds
+- **THEN** the guest makes what is left of the attack when their table stands, and a later loss of their own connection has the whole 25 seconds
+
+#### Scenario: A guest who leaves while the host is away
+- **WHEN** the acting guest leaves while the host is away, and the host comes back into the room that another guest has kept
+- **THEN** the guest counts as lost from the host's return, and 25 seconds later the host settles the activation, also when the room had to be opened again, and also when the host's connection breaks once more in that time
+
+#### Scenario: The host's connection breaks while a guest's table is built
+- **WHEN** a guest has built its table for 55 seconds, the host's connection breaks, and the host is back 10 seconds later
+- **THEN** the activation is still open, and the table that is sent now has a minute of its own
+
 ### Requirement: Who is connected in time is back in time
 A guest whose connection stands again within the 25 seconds is back. The host SHALL wait for the report that their
 table stands, 60 seconds from the return of the connection at the most; a table that has not reported by then counts
@@ -407,6 +425,41 @@ The game SHALL go on when somebody opens that save as host. The copy SHALL never
 - **WHEN** the guest has saved their copy after the host did not return, and somebody opens that file as host
 - **THEN** the game goes on from there, and other players can join it
 
+### Requirement: The host chooses an army of a saved game
+When a table with the armies of two or more people goes online, or is loaded in an open room, the host SHALL first be
+asked which army they play; the first one is preselected. An army of the computer SHALL NOT be offered. When a person
+plays only one army, nothing SHALL be asked and the host plays that army. A file that does not name the computer's seats
+leaves the computer the seats it has.
+
+#### Scenario: A guest opens the save of their copy
+- **WHEN** a player who was Player 2 hosts the saved game and chooses Player 2's army
+- **THEN** that player activates Player 2's units, the player who joins gets Player 1's, and the roll-off, Ready, the turn and every question follow those seats
+
+#### Scenario: The room is already open
+- **WHEN** a guest sits at Player 2, and the host loads a save and chooses Player 2's army
+- **THEN** the guest is Player 1 on both screens when the loaded table stands, and keeps that seat after a lost connection
+
+#### Scenario: One person against the computer
+- **WHEN** the host loads a save in which the computer plays the other army, or opens a room at such a table
+- **THEN** nothing is asked and the host plays the person's army, also when the computer is Player 1; without any army the host is Player 1
+
+#### Scenario: A move from the time before the room
+- **WHEN** the host turns a model, opens a room at that table, and presses Undo or Redo
+- **THEN** the model stays as it is, for it may be another player's now
+
+### Requirement: The other players get the armies of people
+Who sits on the host's army SHALL get the seat the host leaves. Then every player whose seat has no army of a person SHALL
+get one that is free, in the order they came and before the new table arrives. Who joins later SHALL get the first free army
+of a person, or the lowest free seat when there is none. The computer SHALL keep its army while an army of a person is free.
+
+#### Scenario: Two people and the computer
+- **WHEN** people play Player 1 and Player 3, the computer plays Player 2, and a guest is in the room at Player 2 or joins later
+- **THEN** the guest plays Player 3's army, the computer keeps Player 2's, and the guest's name and colour follow the new seat
+
+#### Scenario: A player joins while an older file is loaded
+- **WHEN** the computer plays Player 2, the host loads a file with three armies that does not name the computer's seats, and a new guest joins before its first figure stands
+- **THEN** the guest plays Player 3's army and the computer keeps Player 2's
+
 ### Requirement: An answer belongs to one question
 Every question to another player, and every proposal to them, SHALL have its own identity. An answer, a cancellation
 and a time limit SHALL act on that question only, and the first answer SHALL count.
@@ -414,6 +467,24 @@ and a time limit SHALL act on that question only, and the first answer SHALL cou
 #### Scenario: Yes to an old proposal
 - **WHEN** a proposal for rules automation has run out, a second one is open, and the yes to the first one arrives
 - **THEN** the second one is still open
+
+### Requirement: The host settles a new board once for everybody
+A proposal for a new board SHALL go to the host, who asks every other player at the table and counts the answers. The first
+No SHALL end it for everybody; the last Yes SHALL lay the board, at the host first and then at all others on the host's
+word. A newer proposal SHALL take the place of the open one. While a player is on the way back, nobody SHALL be asked and
+the board stays.
+
+#### Scenario: Three players
+- **WHEN** a guest asks for a new board, the host agrees and the third player has not answered yet
+- **THEN** the old board stands on all three screens, until the third player agrees or one player says Not now
+
+#### Scenario: Somebody leaves or joins
+- **WHEN** a proposal is open, and a player loses the connection or a new player joins
+- **THEN** the proposal ends, its question closes on every screen, and the old board stays
+
+#### Scenario: The room ends before the answer
+- **WHEN** the host has asked for a new board, and the room ends before a guest has answered
+- **THEN** the guest's question closes, and the old board stays
 
 ### Requirement: A question without an answer ends by itself
 A question of play SHALL be answered by the automatic choice after 120 seconds, and a proposal of rules automation by
@@ -438,6 +509,34 @@ that activation still owes SHALL be asked anew by the host's table.
 - **WHEN** a guest's attack asks the host to place wounds and the guest's connection is lost before the host has answered
 - **THEN** the host's card closes, the host sees whom the table waits for, and the card opens again when the attack is settled
 
+### Requirement: After an End all tables hold the same result
+After an activation the table that ran it SHALL tell the others what it left behind: activated and Shaken, wounds and
+places, a block's facing and width, and which Hero of either army is with which unit. A table that holds something else
+SHALL be put right once, to what the first one holds, with a line in the battle log. A Hero it does not know SHALL NOT
+be made up. A correction it has not asked for, or that comes after the second check or a round later, SHALL change
+nothing.
+
+#### Scenario: A Hero is with the unit on one screen only
+- **WHEN** a unit ends its activation, and its Hero is with it at one table and on their own, or with another unit, at the other
+- **THEN** the Hero is where the table that ran the activation has them, on both screens, and the battle log says once that the tables disagreed
+- **AND** the Hero moves with the block they are with, and no longer with the one they were with
+
+#### Scenario: Two Heroes have changed places on one screen
+- **WHEN** two Heroes are each with the other's unit at one table, and a third unit ends its activation at the other
+- **THEN** both Heroes are with their own units again on both screens
+
+#### Scenario: A third table agrees
+- **WHEN** one of three tables holds something else after an End, and the third table has moved a unit since
+- **THEN** only the table that differs is put right, and the unit at the third one stays where it is
+
+#### Scenario: Two tables differ
+- **WHEN** two of three tables hold something else after the same End
+- **THEN** each is put right, and the battle log of every table says once that the tables disagreed
+
+#### Scenario: A unit is deleted before the last check of a round arrives
+- **WHEN** a round has ended, a player deletes the unit a Hero was with, and then the check of the last activation comes
+- **THEN** it is compared with what the round left behind, and no difference is reported
+
 ### Requirement: A lost connection leaves no half placement
 When a player's connection is lost during a drag, the host SHALL drop the preview: the models stand where the host
 last recorded them, with the distance that was left then. During Re-Deployment the host SHALL put a unit whose Ready
@@ -457,12 +556,16 @@ was not recorded back to its old place, and the allowance SHALL be unspent.
 
 ### Requirement: No save holds half a step
 A file saved by hand during an activation SHALL hold the game as it was when that activation began. An autosave SHALL
-wait until nothing is open, including what is owed after an End, and SHALL be dropped when the table is replaced
-before that. A return SHALL never bring a table back to what a file holds.
+wait until nothing is open, including what is owed after an End, at the longest until the next one is due, which then
+saves as by hand. It SHALL be dropped when the table is replaced before that. A return SHALL never bring a table back to what a file holds.
 
 #### Scenario: Saving during an attack
 - **WHEN** the host saves while an attack is being resolved and loads that file later
 - **THEN** the loaded game shows the attack not begun, never a part that can be made again
+
+#### Scenario: An activation that nobody ends
+- **WHEN** an autosave waits for the end of a guest's activation and the next autosave is due
+- **THEN** one file is written, and the autosaves after it come as usual
 
 #### Scenario: An autosave of a table that is gone
 - **WHEN** an autosave waits for the end of an attack and the host loads another game

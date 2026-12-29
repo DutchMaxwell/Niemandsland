@@ -16,10 +16,6 @@ const CONFIG_PATH := "user://atmosphere.cfg"
 const CONFIG_SECTION := "atmosphere"
 const TRANSITION_SECONDS := 2.0
 const DEFAULT_PRESET := "Sunset"
-## Look review 4: the skirmish games (Firefight, AoF Skirmish) start at Night - unless the player picked a mood himself (that choice is saved and wins).
-const NIGHT_DEFAULT_SYSTEMS := ["gff", "aofs"]
-const NIGHT_PRESET := "Night"
-
 const LIGHTNING_MIN_INTERVAL_S := 8.0
 const LIGHTNING_MAX_INTERVAL_S := 25.0
 const THUNDER_MIN_DELAY_S := 0.5
@@ -101,8 +97,7 @@ var _transition_tween: Tween = null
 var _rng := RandomNumberGenerator.new()
 
 var _current_name := DEFAULT_PRESET
-var _chosen := ""   # the mood the player picked himself (saved); "" = none, the game system's default applies
-var _system := ""   # the table's game system (apply_default_for_system)
+var _chosen := ""   # the mood the player picked himself (saved); "" = none, the standard default applies
 var config_path := CONFIG_PATH   # (tests point it elsewhere)
 # War-torn ruin fires + distant war sounds default ON — a lived-in battlefield is the
 # intended first impression. Both persist, so toggling either off in-game sticks; this
@@ -168,11 +163,11 @@ func restore_saved() -> void:
 		_war.set_war_sounds_enabled(true)
 
 
-## The mood a table starts in: the player's own saved pick, else Night for the skirmish systems, else the standard DEFAULT_PRESET. Pure.
-static func default_preset_for(system: String, chosen: String) -> String:
+## The mood a table starts in: the player's own saved pick, else the standard DEFAULT_PRESET. Pure.
+static func default_preset_for(_system: String, chosen: String) -> String:
 	if PRESETS.has(chosen):
 		return chosen
-	return NIGHT_PRESET if NIGHT_DEFAULT_SYSTEMS.has(system.strip_edges().to_lower()) else DEFAULT_PRESET
+	return DEFAULT_PRESET
 
 
 ## The player picks a mood (the lighting panel, the table setup): applied and saved, so it wins over every system default from now on.
@@ -184,19 +179,10 @@ func choose_atmosphere(preset_name: String) -> void:
 	_save_config()
 
 
-## The table's game system changed (or was set): without a saved pick of his own the player gets that system's default mood.
+## The table's game system changed (or was set): without a saved pick of his own the player gets the standard mood.
 func apply_default_for_system(system: String) -> void:
-	_system = system.strip_edges().to_lower()
 	if _chosen.is_empty():
-		apply_atmosphere(default_preset_for(_system, ""), true)
-
-
-## While the skirmish Night default is in force, the Night LIGHTING preset is the last word after every atmosphere change: that preset is the look the
-## maintainer approved (look1125d), and the ruin town re-applies its own dusk on every atmosphere change one frame later (deferred), which would
-## otherwise replace it. Queued after that dusk, so it wins.
-func _hold_system_night() -> void:
-	if _chosen.is_empty() and NIGHT_DEFAULT_SYSTEMS.has(_system) and _current_name == NIGHT_PRESET and _lighting != null:
-		_lighting.apply_preset(str(PRESETS[NIGHT_PRESET]["lighting"]))
+		apply_atmosphere(default_preset_for(system, ""), true)
 
 
 func get_chosen_atmosphere() -> String:
@@ -251,7 +237,6 @@ func apply_atmosphere(preset_name: String, instant: bool = false) -> void:
 
 	_save_config()
 	atmosphere_changed.emit(preset_name)
-	_hold_system_night.call_deferred()
 
 
 ## Stop a running preset blend (e.g. when the user grabs a lighting slider).
@@ -378,7 +363,7 @@ func _on_fires_rebuilt() -> void:
 
 func _load_config() -> void:
 	# The mood the player PICKED himself is saved (look review 4) and wins; without one a table starts in
-	# DEFAULT_PRESET (Sunset) and takes its game system's default (Night for the skirmish systems) once the system is known.
+	# DEFAULT_PRESET (Sunset), whatever the game system.
 	# The war-torn / war-sound toggles persist as before.
 	_current_name = DEFAULT_PRESET
 	_chosen = ""

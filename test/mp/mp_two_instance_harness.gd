@@ -75,6 +75,7 @@ var _state_path := ""
 var _ack_path := ""
 var _last_state_ms := 0
 var _last_seq := 0
+var _acked_seq := 0
 var _command_busy := false
 var _fixture_ready := false
 var _failed := false
@@ -142,7 +143,7 @@ func _ready() -> void:
 
 
 func _watch_regiment_messages(lobby) -> void:
-	if _args.has("regiment-wounds") and not lobby.relay_peer.command_received.is_connected(_count_regiment):
+	if (_args.has("regiment-wounds") or _args.has("regiment")) and not lobby.relay_peer.command_received.is_connected(_count_regiment):
 		lobby.relay_peer.command_received.connect(_count_regiment)
 
 
@@ -150,7 +151,7 @@ func _count_regiment(_from: int, data: PackedByteArray) -> void:
 	var envelope := MPCommand.decode(data)
 	if envelope.get("t") == "rpc":
 		var method := str(envelope.p.get("m", ""))
-		if method.begins_with("sync_regiment_"):
+		if method.begins_with("sync_regiment_") or (_args.has("regiment") and method == "sync_model_wounds"):
 			_reg_received[method] = int(_reg_received.get(method, 0)) + 1
 
 
@@ -187,7 +188,7 @@ func _wire_signals() -> void:
 	lobby.host_rejoined.connect(func() -> void: _link_events.append(
 		{"t_ms": Time.get_ticks_msec(), "e": "host_rejoined", "arg": ""}))
 	var nm = _main.get("network_manager")
-	if nm != null and _args.has("one-core"):
+	if nm != null and (_args.has("one-core") or _args.has("regiment")):
 		nm.command_received.connect(func(type: String, _payload: Variant, _from: int) -> void:
 			if type.begins_with("activation_"):
 				_oc_received[type] = int(_oc_received.get(type, 0)) + 1)
@@ -262,6 +263,11 @@ func _poll_command() -> void:
 	_run_command(seq, str(data.get("action", "")), data.get("args", {}))
 
 
+## The action that answers a question -> the question's title.
+const CARDS := {"answer_start_question": "Play with rules automation?", "answer_rules_card": "Turn on automatic rules?",
+	"answer_board_card": "Lay a new board?"}
+
+
 func _run_command(seq: int, action: String, payload: Dictionary) -> void:
 	var ok := true
 	var error := ""
@@ -270,7 +276,8 @@ func _run_command(seq: int, action: String, payload: Dictionary) -> void:
 			and not _session_ready():   # confirm_clear: a clear while one is away
 		ok = false
 		error = "session is not ready"
-	elif action not in ["setup", "quit", "snapshot", "leave_to_menu", "close_window", "answer_start_question", "answer_rules_card", "set_game_system", "lay_board", "roll_off"] and not _fixture_ready \
+	elif action not in ["setup", "quit", "snapshot", "leave_to_menu", "close_window", "answer_start_question", "answer_rules_card", "answer_board_card", "set_game_system",
+			"lay_board", "new_board", "roll_off"] and not _fixture_ready \
 			and not _args.has("redeploy-setup"):   # its rejoined guest never runs setup, the table comes from the host
 		ok = false
 		error = "fixture is not ready"
@@ -371,9 +378,8 @@ func _run_command(seq: int, action: String, payload: Dictionary) -> void:
 		ok = question != null
 		if ok:
 			question.resolve(true)
-	elif action == "answer_start_question" or action == "answer_rules_card":
-		var card := _find_card("Play with rules automation?" if action == "answer_start_question" \
-				else "Turn on automatic rules?")
+	elif action in CARDS:
+		var card := _find_card(CARDS[action])
 		ok = card != null
 		if ok:
 			card.resolve(bool(payload.get("yes", false)))
@@ -388,6 +394,9 @@ func _run_command(seq: int, action: String, payload: Dictionary) -> void:
 	elif action == "roll_off":
 		# one-core-deploy/roll-off: a player presses for their own die (the guest asks the host; the host draws from the core).
 		_main.press_roll_off()
+	elif action == "new_board":
+		ok = _main.new_board()
+		error = "" if ok else str(_main.new_board_refusal())
 	elif action == "lay_board":
 		# GEN-12: the host lays a generated board (Tiefwerk) on a 4 x 4 ft table through the release door; `plant` gives the
 		# record a wrong digest, so a joining guest's GEN-11 check must refuse it (the check can fail).
@@ -531,6 +540,11 @@ func _run_command(seq: int, action: String, payload: Dictionary) -> void:
 		ok = _require_role("guest", action)   # step 54: the guest announces its activation again
 		if ok:
 			CoreActivation.announce(_main, _unit("mp2_oc_g1"))
+	elif action == "move_untold":   # on this table alone, nothing goes out
+		(_unit(str(payload["unit"])).models[0] as ModelInstance).node.global_position.z += float(payload["dz_in"]) * IN2M
+	elif action == "end_again":   # the check that follows the End of an activation this table ran
+		CoreActivation._note_resolved(_main, _unit(str(payload["unit"])))
+		CoreActivation.announce(_main, _unit(str(payload["unit"])))
 	elif action == "leave_to_menu":
 		ok = await _leave_to_menu()
 	elif action == "setup_regiment":
@@ -544,6 +558,8 @@ func _run_command(seq: int, action: String, payload: Dictionary) -> void:
 			SoloHarness.pooled_wounds(_main, _unit(REG_UNIT), 1)
 	elif action == "regiment_rewind":
 		ok = _require_role("guest", action) and _regiment_rewind()
+	elif action == "regiment_corrupt":
+		ok = _require_role("guest", action) and _regiment_corrupt(str(payload["case"]))
 	elif action == "regiment_mismatch":
 		ok = _require_role("host", action) and _regiment_mismatch()
 	elif action == "snapshot":
@@ -804,6 +820,9 @@ func _setup_regiment() -> bool:
 		_failure = "setup_regiment: no regiment at frontage 5 (%s)" % (str(reg.frontage) if reg != null else "none")
 		return false
 	reg.tray.set_meta("network_id", REG_TRAY_NET)   # both peers mint their own; the fixture pins one id
+	if _args.has("regiment"):
+		_unit(HOST_LOS_UNIT).unit_properties.merge({"game_system": "aofr", "faction_folder": "vampiric_undead",
+			"special_rules": ["Hero"]}, true)
 	_reg_old_pose = _regiment_pose_snapshot(reg)
 	return true
 
@@ -831,6 +850,32 @@ func _regiment_rewind() -> bool:
 			if c is Node3D and c.has_meta(RegimentTray.MEMBER_META) and int(c.get_meta("network_id")) == int(entry[0]):
 				(c as Node3D).position = entry[1]
 				break
+	return true
+
+
+## Change just one fact on the guest. Keep the world positions fixed so a
+## movement discrepancy cannot accidentally make the facing check pass.
+func _regiment_corrupt(which: String) -> bool:
+	var reg: Regiment = _main.opr_army_manager.regiments[REG_UNIT]
+	var gu: GameUnit = reg.game_unit
+	match which:
+		"yaw", "wrapped":
+			var positions := gu.models.map(func(m: ModelInstance) -> Vector3: return m.node.global_position)
+			reg.tray.rotation.y += TAU if which == "wrapped" else deg_to_rad(1.0)
+			for i in gu.models.size():
+				gu.models[i].node.global_position = positions[i]
+		"frontage":
+			reg.frontage += 1
+			gu.unit_properties["frontage"] = reg.frontage
+		"alive":
+			gu.models.back().is_alive = false
+		"heroes":
+			var hero := _unit(HOST_LOS_UNIT)
+			gu.unit_properties["attached_heroes"] = [hero]
+			hero.unit_properties["attached_to"] = gu
+			reg.tray.reform_from_unit(gu)   # on the guest's tray, so that a repair has to take them off it
+		_:
+			return false
 	return true
 
 
@@ -1462,6 +1507,7 @@ func _snapshot() -> Dictionary:
 		"start_question_visible": false,
 		"start_question_count": _start_q_count,
 		"rules_card_visible": _find_card("Turn on automatic rules?") != null,
+		"board_card_visible": _find_card(CARDS["answer_board_card"]) != null,
 		# Bug 4 (silence scenario): our transport id, the relay's takeover capability, the host's peer -> slot
 		# map (a phantom seat shows up here), the table objects by network id (a duplicate shows up here) and
 		# the status texts shown so far.
@@ -1510,10 +1556,10 @@ func _snapshot() -> Dictionary:
 		state.occupied_slots = slots
 		for peer_id in nm.peer_to_slot:
 			state.peers[str(peer_id)] = int(nm.peer_to_slot[peer_id])
-	if _args.has("regiment-wounds"):
+	if _args.has("regiment-wounds") or _args.has("regiment"):
 		state["reg_received"] = _reg_received.duplicate()
 		state["watching"] = lobby != null and lobby.relay_peer != null and lobby.relay_peer.command_received.is_connected(_count_regiment)
-		state["last_seq"] = _last_seq
+		state["last_seq"] = _acked_seq
 	# A late or rejoined guest gets its units from the host's full state without running setup.
 	if _fixture_ready or _args.has("feat-marks") or _args.has("redeploy-setup") or _args.has("regiment-wounds"):
 		var ai_slots: Array = []
@@ -1571,6 +1617,12 @@ func _snapshot() -> Dictionary:
 				var by_id := unit.models.duplicate()
 				by_id.sort_custom(func(a: ModelInstance, b: ModelInstance) -> bool:
 					return int(a.node.get_meta("network_id")) < int(b.node.get_meta("network_id")))
+				if _args.has("regiment"):
+					var block: Dictionary = state.units[str(unit_id)]
+					block.digest = CoreActivation.digest([unit])
+					block.member_ids = by_id.map(func(m: ModelInstance) -> int: return int(m.node.get_meta("network_id")))
+					block.alive = by_id.map(func(m: ModelInstance) -> bool: return m.is_alive)
+					block.heroes = unit.get_attached_heroes().map(func(h: GameUnit) -> String: return h.unit_id)
 				state.units[str(unit_id)]["members"] = by_id.map(func(m: ModelInstance) -> Array:
 					return [snappedf(m.node.global_position.x, 0.0001), snappedf(m.node.global_position.z, 0.0001)])
 			if _args.has("one-core"):   # step 54: the wounds and the activation digest of every unit, compared per checkpoint
@@ -1608,6 +1660,7 @@ func _write_state() -> void:
 
 func _write_ack(seq: int, ok: bool, error: String) -> void:
 	write_json_atomic(_ack_path, {"seq": seq, "ok": ok, "error": error})
+	_acked_seq = seq
 
 
 func _read_json(path: String) -> Dictionary:

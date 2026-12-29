@@ -63,7 +63,6 @@ Throughout this section, including **Online play**, a **0.3.18** mark means we p
 - **Dangerous terrain and the path taken.** If the game nudges a model at the end of a move, the Dangerous Terrain test still follows the planned path. In 14,507 recorded moves, the game skipped five tests and rolled one it did not need. **0.3.18**
 - **Difficult terrain and charges.** On a charge longer than 6″, NACHTMAHR or Auto move can take the last step into Difficult Terrain. We saw this in none of the 1,426 charges played. **0.3.18**
 - **Auto move that stays put.** The battle log says “advances” even when an Auto move ends where it began. On rare occasions it also repeats the distances from the previous move. **0.3.18**
-- **Clearing the table during an army import.** Using “Clear Table” while the game is still setting up an army can leave some units behind. Online, either player can clear the table and you may each see different units. Wait for the import to finish, click “Clear Table” again, then import the army again. **0.3.18**
 - **Saving before the battle starts.** In guided solo play, save before “Start Deployment” or once round 1 begins. During deployment, CONTINUE keeps the mission and the sides as drawn, but you may need to roll again and pick roles. If you chose the left or right edge, choose it again after “Start Deployment”.
   After CONTINUE, use “Start Deployment” for round 1 Growth markers and Rapid Ambush arrivals.
   “Start Game” skips both, along with any Re-Deployment move you haven’t made yet.
@@ -72,8 +71,6 @@ Throughout this section, including **Online play**, a **0.3.18** mark means we p
   Select one of your units, click “Activated” on its card, then click “End activation”.
   Wait for NACHTMAHR to finish its turn, then click “Activated” again on the same unit so you can still use it.
   This won’t bring back the skipped markers, arrivals or Re-Deployment move. **0.3.18**
-- **Unlocking a figure.** Once you lock a figure with L, you can’t click to select it, so pressing L again does nothing. This also happens in 0.3.16. Drag a box around just that figure and press L. **0.3.18**
-- **Pieces and effects after loading.** Copied figures come back as plain pawns, all pieces lose their locks and the trees in copied woods change places. This also happens in 0.3.16. **0.3.18**
 - **Scenery shelf.** Clicking the table won’t place a piece. “Place” uses the last spot the mouse pointed to before you moved it over the shelf. If the mouse never crossed the table, the piece can land beside it, out of view. Move the mouse over the spot you want on the table first, then move it to the shelf and click “Place”. **0.3.18**
 - **Setting up again.** If you place a unit twice and undo the second placement with Ctrl+Z, the game still measures Vanguard’s 9″ from the second spot.
   **Workaround.** Set the unit down once more by hand.
@@ -96,12 +93,9 @@ Throughout this section, including **Online play**, a **0.3.18** mark means we p
 - **Online against NACHTMAHR.** If you play together against NACHTMAHR, the game makes only one of you wait during its activation. The other player can still activate a unit, move or shoot. Both of you should wait for NACHTMAHR to finish its activation. **0.3.18**
 - **Lost connection during NACHTMAHR’s turn.** If you play together against NACHTMAHR and lose the connection as it activates its last units of the round, one to three of those units may miss all or part of their activation. **0.3.18**
 - **Push during a drag.** If the other player is dragging a unit when you push it, the game undoes the push. **0.3.18**
-- **A click that says “moved back”.** If you click your own unit outside your turn, the game says it moved back. The unit stays put. This also happens on a shared table. **0.3.18**
 - **Wound question left open.** After two minutes the game places any wounds you left unplaced. The question stays open and blocks selection. Right-click once to close it. **0.3.18**
 - **Question card after a lost connection.** A card left behind by a lost link closes when you rejoin. If the link drops just as the question’s two minutes run out, it can stay open although the game has made the choice for you.
 - **Attacking twice.** If the connection drops during an attack after the first wounds have been placed, the attacking unit may be able to repeat the attack when you rejoin. **0.3.18**
-- **The other player’s battle log.** The other player sees every roll described as an attack. Even a successful save reads as a hit. The result on the table is correct. **0.3.18**
-
 ### 0.3.16 compared with 0.3.15
 
 - In Grimdark Future, **NACHTMAHR** scored about 6 percentage points lower against our test

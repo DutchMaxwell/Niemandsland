@@ -70,6 +70,8 @@ pub struct DangerousArgs {
     /// The move this test is owed for (world metres): where each mover stands now (the host's models, or the whole chain host
     /// first) and the paths walked; the state still holds the start. `None` = a unit that stands. Read only with `dice` 0.
     pub walked: Option<Walked>,
+    /// The end pose of `walked`, for a block placed by its pose.
+    pub pose: Option<crate::activation::BlockPose>,
     /// A move after the activation's own one (a step after an attack, Dash), read only with `dice` 0: where each mover stood before
     /// it and the path it took; the state holds its end. A mover that stayed put owes nothing.
     pub stepped: Option<Walked>,
@@ -199,16 +201,17 @@ pub(crate) fn take_toll(statics: &[UnitStatic], next: &mut State, u: usize, n: i
     (caused - w, Some(before))
 }
 
-/// The Dangerous Terrain test a charged block owes for its own closing (`hit.target`): `before` is the board it closed up
-/// from, `next` has it where it ends. AoF: Regiments Advanced Rules v3.6.1, Charge Moves.
+/// A charged block's own closing (`hit.target`): what it passes on it, and the Dangerous Terrain test it owes for it. `before` is the
+/// board it closed up from, `next` has it where it ends. AoF: Regiments Advanced Rules v3.6.1, Charge Moves.
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn closing_toll(statics: &[UnitStatic], before: &State, next: &mut State, ti: usize, hit: &crate::mv::block::ChargeHit,
     cover: Cover, seams: Seams, tray: &mut crate::dice::Tray, shot: &mut ShootResult) {
     let (Cover::Board(t), Some(to), Some(b)) = (cover, hit.target, crate::regiment::block(before, ti)) else { return };
+    let mut slide = crate::mv::block::closing_landing(before, t, ti, &b, [crate::regiment_move::Pose::from(&b), hit.via, to], 0.0, seams.rules_epoch);
+    sim::say_move_lines(std::mem::take(&mut slide.notes.lines), before.player[ti], tray, shot);
     if seams.no_dangerous {
         return;
     }
-    let slide = crate::mv::block::closing_landing(before, t, ti, &b, [crate::regiment_move::Pose::from(&b), hit.via, to], 0.0, seams.rules_epoch);
     let n = dangerous_dice(statics, before, next, ti, seams, Some(&slide), cover, shot, false);
     if n > 0 {
         let (ignored, _) = take_toll(statics, next, ti, n, cover, seams, tray, shot);
@@ -287,6 +290,15 @@ pub fn step_dangerous(
                 next.act_moved_round[u] = state.act_moved_round[u];
             }
             next.near_terrain.clone_from(&state.near_terrain);
+            // AoF: Regiments: a block that only turned has held. The turn is taken here: a loss must not make a move of it.
+            let turn = args.walked.as_ref().and_then(|(at, _)| crate::activation::block_turn::turned(state, i, sim::HOLD, at, args.pose, seams.rules_epoch));
+            if let Some((pose, at)) = turn {
+                let mut spots = at.into_iter();
+                for u in std::iter::once(i).chain(state.attached[i].iter().copied()) {
+                    next.positions[u].iter_mut().for_each(|p| *p = spots.next().unwrap_or(*p));
+                }
+                if let Some(block) = next.regiment[i].as_mut() { (block.facing_rad, block.anchor) = (pose.facing_rad, pose.anchor); }
+            }
         }
         if !starved0 && wounds > 0 {
             let before = chain_snapshot(&next, i, tray);
@@ -333,6 +345,7 @@ pub fn step_dangerous(
             }
             sim::spend_terrain_marks(statics, &mut next, i, true, false, Some(tray));
         }
+        crate::caster_group::emit_logs(state, &next, tray);
         (next, shot, wounds, wounds_landed, spent_regen_grant, regen_spent, pending, hero_ask, morale, morale_pending)
     }, |out| &out.1.rolls);
     // Speculative dice beyond the supplied prefix cannot open a question.

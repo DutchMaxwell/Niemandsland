@@ -15,7 +15,8 @@ const INCH := 0.0254
 const RECEIVE_DOORS := [["remote_activation_updated", "_on_remote_activation_updated"],
 	["turn_state_received", "_on_turn_state_received"], ["command_received", "_on_network_command"],
 	["remote_wounds_updated", "_on_remote_wounds_updated"], ["remote_round_advanced", "_on_remote_round_advanced"],
-	["player_disconnected", "_on_player_left"], ["remote_spell_mods_updated", "_on_remote_spell_mods_updated"]]
+	["player_disconnected", "_on_player_left"], ["remote_spell_mods_updated", "_on_remote_spell_mods_updated"],
+	["left_as_guest", "_on_left_as_guest"]]
 
 ## Every epoch a feature test pinned through `need_epoch` (the shipped-epoch gate reads it).
 static var pins: Array[int] = []
@@ -37,12 +38,15 @@ class WireNet extends "res://scripts/network_manager.gd":
 		return human_slots.has(slot)
 	func _is_session_host() -> bool:   # asks the tree's multiplayer API too
 		return is_host
+	var my_peer := 1
 	func get_my_peer_id() -> int:
-		return 1
+		return my_peer
 	var my_slot := 1   # 2 for a guest's table
 	func get_my_player_slot() -> int:
-		return my_slot
-	func push_roster_to_peer(_peer_id: int) -> void:   # both ask the tree's multiplayer API, and this net stands outside the tree
+		return host_seat if is_host and my_slot == 1 else my_slot   # a case that sets it plays that seat's table
+	func seed_host_identity() -> void:
+		pass
+	func push_roster_to_peer(_peer_id: int) -> void:   # all three ask the tree's multiplayer API, and this net stands outside the tree
 		pass
 	func push_busy_state_to_peer(_peer_id: int) -> void:
 		pass
@@ -50,12 +54,15 @@ class WireNet extends "res://scripts/network_manager.gd":
 			_rules: Dictionary) -> void:   # the real one waits on the tree's timer between its frames
 		pass
 	func disconnect_game() -> void:   # the real one needs the tree's multiplayer API; the room is gone all the same
+		var was_guest: bool = not is_host and table_number.known()
 		active = false
 		is_host = false
 		connected_peers.clear()
 		peer_to_slot.clear()
 		slot_to_peer.clear()
 		table_number.leave_room()
+		if was_guest:
+			left_as_guest.emit()
 
 	## What `_process` does with the messages held during a rebuild. This net stands outside the tree, nobody calls it there.
 	func hand_out_held() -> void:

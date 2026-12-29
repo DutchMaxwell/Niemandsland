@@ -582,6 +582,29 @@ pub(crate) fn charge_score(
     dealt - taken * risk_weight
 }
 
+/// What each living Hero joined to `i` strikes a charge's target with: his index, profiles and attacks. From `PENDING_EPOCH_CHARGE_COUNT`
+/// in Grimdark Future, Age of Fantasy and AoF: Regiments the choice of a charge counts him beside his squad (Core Rules v3.6.1 p. 2, Hero;
+/// Regiments Advanced Rules v3.6.1, Hero and Who Can Strike: in the front row, or beside the block as one model).
+fn hero_strikes(state: &State, statics: &[UnitStatic], i: usize, sc: &mut Scratch, rules_epoch: u32) -> Vec<(usize, Vec<ShootProfile>, Vec<i64>)> {
+    let strikes_along = crate::model_allowance::by_member(state, i, rules_epoch) || crate::regiment::block(state, i).is_some();
+    if !rule_on(rules_epoch, crate::acts::PENDING_EPOCH_CHARGE_COUNT) || !strikes_along { return Vec::new(); }
+    let mut own = |h: usize| {
+        let us = &statics[state.roster.profile[h]];
+        expected_strikes(us, state, h, rules_epoch, sc);
+        let (profiles, attacks) = crate::sim::ev_melee_set(&us.melee, &sc.attacks, &state.limited_used[h], rules_epoch);
+        (h, profiles.to_vec(), attacks.to_vec())
+    };
+    state.attached[i].iter().filter(|&&h| state.alive[h] > 0).map(|&h| own(h)).filter(|o| !o.1.is_empty()).collect()
+}
+
+/// The wounds those Heroes add to a charge at `them`.
+fn hero_ev(state: &State, statics: &[UnitStatic], heroes: &[(usize, Vec<ShootProfile>, Vec<i64>)], them: &Ctx, from_in: f64, rules_epoch: u32) -> f64 {
+    heroes.iter().map(|(h, profiles, attacks)| {
+        let us = ctx_live(ctx_of(&statics[state.roster.profile[*h]], state, *h), statics, state, *h, true, rules_epoch);
+        melee_ev(profiles, attacks, &us, them, true, from_in)
+    }).sum()
+}
+
 /// `SoloController.counter_strikes_first` (solo_controller.gd:8921) — the policy
 /// `AiEv.charge_score` (ai_ev.gd:1107) reads. From `EPOCH_73_V36` a defender
 /// Counters first only when it is not Fatigued/Shaken and has a usable melee
@@ -634,7 +657,8 @@ pub fn best_charge(
     qualify: Option<&dyn Fn(usize) -> bool>,
 ) -> Option<usize> {
     let us_static = &statics[state.roster.profile[i]];
-    if us_static.melee.is_empty() {
+    let heroes = hero_strikes(state, statics, i, sc, rules_epoch);
+    if us_static.melee.is_empty() && heroes.is_empty() {
         return None;
     }
     expected_strikes(us_static, state, i, rules_epoch, sc);
@@ -644,7 +668,7 @@ pub fn best_charge(
     // strike with means no charge to price, exactly like an empty melee set above.
     let (our_profiles, our_attacks) =
         crate::sim::ev_melee_set(&us_static.melee, &our_sc_attacks, &state.limited_used[i], rules_epoch);
-    if our_profiles.is_empty() {
+    if our_profiles.is_empty() && heroes.is_empty() {
         return None;
     }
     // EV_VOCAB_2026-09-15 §4: a live Dangerous Terrain debuff prices the
@@ -687,7 +711,8 @@ pub fn best_charge(
         let them = ctx_live(ctx_of(ut, state, e), statics, state, e, true, rules_epoch);
         // D-GATE6: the charge is priced at the pre-charge edge gap from `EPOCH_73_V36`.
         let charge_from_in = charge_estimate_gap_in(rules_epoch, || gap_in);
-        let raw = melee_ev(&our_profiles, &our_attacks, &us, &them, true, charge_from_in);
+        let beside = hero_ev(state, statics, &heroes, &them, charge_from_in, rules_epoch);
+        let raw = melee_ev(&our_profiles, &our_attacks, &us, &them, true, charge_from_in) + beside;
         if raw - danger_loss < FUTILE_CHARGE_EV {
             continue;
         }
@@ -705,7 +730,7 @@ pub fn best_charge(
             charge_from_in,
             rules_epoch,
             counter_strikes_first,
-        ) - danger_loss;
+        ) + beside - danger_loss;
         if s > best_score {
             best_score = s;
             best = Some(e);
@@ -834,7 +859,8 @@ pub fn nearest_chargeable(
     rules_epoch: u32,
 ) -> Option<usize> {
     let us_static = &statics[state.roster.profile[i]];
-    if us_static.melee.is_empty() {
+    let heroes = hero_strikes(state, statics, i, sc, rules_epoch);
+    if us_static.melee.is_empty() && heroes.is_empty() {
         return None;
     }
     expected_strikes(us_static, state, i, rules_epoch, sc);
@@ -869,7 +895,8 @@ pub fn nearest_chargeable(
             statics, state, e, true, rules_epoch,
         );
         let charge_from_in = charge_estimate_gap_in(rules_epoch, || gap_in);
-        if melee_ev(&us_static.melee, &our_attacks, &us, &them, true, charge_from_in) < FUTILE_CHARGE_EV {
+        if melee_ev(&us_static.melee, &our_attacks, &us, &them, true, charge_from_in)
+            + hero_ev(state, statics, &heroes, &them, charge_from_in, rules_epoch) < FUTILE_CHARGE_EV {
             continue;
         }
         best_gap = gap_in;
@@ -1323,13 +1350,11 @@ pub fn candidates_tuned(
     // tail-growth precedent). Gated on `EPOCH_8_PLANNER_MENU` by construction
     // (#831's epoch-8 move): the spec read `teleport_of` is epoch-8-gated, so
     // below 8 no bearer carries a spec and the menu is byte-exact unchanged.
-    let at = crate::sim::standing_member(state, unit, crate::io::Seams { rules_epoch, hero_attach: true, ..Default::default() });
-    let spec = at.and_then(|at| Some((at, statics[state.roster.profile[at]].teleport.as_ref().filter(|s| s.standalone_reposition)?)));
-    if let Some((at, spec)) = spec {
-        if let Some(to) = teleport_probe(
-            state, (unit, at), crate::unit::teleport_cap_in(&spec.name, false), Some(terrain),
-            true, None, // the menu has no seams: a joined hero's landing is checked too (L-RF1 F7, never offers a refused one)
-        ) {
+    let seams = crate::io::Seams { rules_epoch, hero_attach: true, ..Default::default() }; // a joined hero's landing is checked too (L-RF1 F7)
+    let bearers = crate::placement::bearers(statics, state, unit, REPOSITION, seams);
+    let offered = |&(at, cap_in): &(usize, f64)| statics[state.roster.profile[at]].teleport.as_ref().is_some_and(|s| s.standalone_reposition).then_some((at, cap_in));
+    if let Some((at, cap_in)) = bearers.first().and_then(offered) {
+        if let Some(to) = teleport_probe(state, (unit, &bearers), cap_in, Some(terrain), seams, None) {
             let mut c = Candidate::new(key, REPOSITION);
             c.dest = Some([to[0], state.positions[at][0][1], to[1]]);
             out.push(c);

@@ -25,6 +25,7 @@ var undo_manager: UndoManager = null
 ## Reference to the OPR army manager
 var army_manager: OPRArmyManager = null
 var match_finished: Callable = func() -> bool: return false
+var copy_refuses: Callable = func() -> bool: return false   # set by main: this table is only to look at, the player is told so
 
 ## Reference to OPR stats tooltip
 var stats_tooltip: Node = null
@@ -213,7 +214,7 @@ func _show_selected_trays(objects: Array[Node3D]) -> void:
 
 ## Opens the radial menu for the current selection at the given position.
 func open_menu(screen_position: Vector2, selected_objects: Array) -> void:
-	if not radial_menu or match_finished.call():
+	if not radial_menu or copy_refuses.call() or match_finished.call():
 		return
 
 	_current_selection = selected_objects
@@ -321,6 +322,7 @@ func open_menu(screen_position: Vector2, selected_objects: Array) -> void:
 					_apply_unit_refusals(game_unit, items)   # this branch opens its own wheel
 					_append_second_wind(game_unit, items)
 					_apply_foreign_unit_refusal(game_unit, items)
+					_apply_not_started_refusal(game_unit, items)
 					radial_menu.open(screen_position, items, context)
 					return
 
@@ -368,6 +370,7 @@ func open_menu(screen_position: Vector2, selected_objects: Array) -> void:
 		_append_second_wind(game_unit, items)
 		_apply_unit_refusals(game_unit, items)
 		_apply_foreign_unit_refusal(game_unit, items)
+		_apply_not_started_refusal(game_unit, items)
 	elif UnitUtils.is_terrain(first_obj):
 		context["terrain"] = first_obj
 		items = RadialMenu.create_terrain_menu()
@@ -431,6 +434,35 @@ func _apply_foreign_unit_refusal(unit: GameUnit, items: Array) -> void:
 			item.tooltip = reason
 
 
+## Online, during deployment the battle is not running yet: every activation verb is greyed with the reason.
+func _apply_not_started_refusal(unit: GameUnit, items: Array) -> void:
+	if unit == null or not _battle_not_started_refused():
+		return
+	var reason := str(get_node("/root/Main").call("_battle_not_started_reason"))
+	var marking := not CoreActivation.acting(unit).is_activated
+	for item in items:
+		if item.id == "toggle_activate":
+			if marking:
+				item.enabled = false
+				item.tooltip = reason
+		elif item.id in ["solo_shoot", "solo_fight", "solo_auto_charge", "solo_auto_advance", "solo_auto_rush",
+				"solo_cast", "solo_spot", "solo_speed_feat", "solo_pass", "solo_second_wind"]:
+			item.enabled = false
+			item.tooltip = reason
+
+
+func _battle_not_started_refused() -> bool:
+	var main_node := get_node_or_null("/root/Main")
+	return main_node != null and main_node.has_method("_online_deployment_running") \
+		and bool(main_node.call("_online_deployment_running"))
+
+
+func _refuse_not_started_activation() -> bool:
+	var main_node := get_node_or_null("/root/Main")
+	return main_node != null and main_node.has_method("_refuse_not_started_activation") \
+		and bool(main_node.call("_refuse_not_started_activation"))
+
+
 ## Acceptance 0.3.16: the doors past the wheel (the B key's re-form, the Delete key) refuse a unit NACHTMAHR plays as the
 ## wheel greys it: `objs` without the computer units' models and trays; the first refused unit says why once (log, toast).
 func drop_computer_units(objs: Array, refusal: String) -> Array:
@@ -458,6 +490,12 @@ func drop_computer_units(objs: Array, refusal: String) -> Array:
 func close_menu() -> void:
 	if radial_menu and radial_menu.is_open():
 		radial_menu.close()
+
+
+func close_dialogs() -> void:
+	for dialog: Control in [wounds_dialog, casts_dialog, marker_dialog]:
+		if dialog != null and dialog.visible:
+			dialog.close()
 
 
 ## Checks if the menu is currently open.
@@ -699,6 +737,8 @@ func _toggle_activation(context: Dictionary, marker_correction := false) -> void
 			main_node._solo_show_toast(reason)
 			return
 		if _refuse_foreign_activation(game_unit):
+			return
+		if _refuse_not_started_activation():
 			return
 		# Step 2.T2a: on a hotseat Automatic table only the side on turn may activate.
 		var slot: int = int(game_unit.unit_properties.get("player_id", 1))
