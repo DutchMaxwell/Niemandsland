@@ -185,26 +185,37 @@ func _block_round(epoch: int) -> Dictionary:
 	assert_bool(core.set_game_header(header)).override_failure_message(str(core.last_error())).is_true()
 	var h := int(core.capture_plain(BattleSim.state_to_plain(state, true)))
 	assert_int(h).override_failure_message(str(core.last_error())).is_not_equal(0)
+	var start: Dictionary = core.plain_of(h)
 	var h2 := int(core.resolve(h, {"kind": AiDecision.Action.ADVANCE, "unit": "Block",
 		"dest": Vector3(0.2, 0.0, 0.2)}))
 	assert_int(h2).override_failure_message(str(core.last_error())).is_not_equal(0)
 	var out: Dictionary = core.plain_of(h2)
 	core.release(h2)
 	core.release(h)
-	return {"state": out, "header": header}
+	return {"start": start, "state": out, "header": header}
 
 
+func _mean(positions: Array) -> Vector2:
+	var sum := Vector2.ZERO
+	for p: Array in positions:
+		sum += Vector2(p[0], p[2])
+	return sum / float(positions.size())
+
+
+## `resolve` has no board here, so the block slides straight and does not turn; from 201 its front goes with the models.
 func test_a_recorded_block_move_replays_its_new_pose() -> void:
 	var old := _block_round(200)
 	var new := _block_round(201)
+	var start_unit: Dictionary = new["start"]["units"]["Block"]
 	var old_unit: Dictionary = old["state"]["units"]["Block"]
 	var new_unit: Dictionary = new["state"]["units"]["Block"]
-	if old_unit == new_unit:
-		return
-	assert_float(float(new_unit.get("facing", 0.0))).is_equal_approx(PI / 4.0, 0.0001)
+	var models := _mean(new_unit["positions"]) - _mean(start_unit["positions"])
+	var front := Vector2(new_unit["anchor"][0], new_unit["anchor"][2]) - Vector2(start_unit["anchor"][0], start_unit["anchor"][2])
+	assert_float(models.length()).is_greater(0.1)
+	assert_float(front.distance_to(models)).override_failure_message("front %s, models %s" % [front, models]).is_less(0.001)
+	assert_bool(new_unit.get("positions", []) == old_unit.get("positions", [])).is_true()
 	assert_bool(new_unit.get("anchor", []) != old_unit.get("anchor", [])).is_true()
-	assert_bool(new_unit.get("positions", []) != old_unit.get("positions", [])).is_true()
 	var round_trip := _core_replay(new["header"], new["state"])
 	var unit: Dictionary = round_trip["units"]["Block"]
-	assert_float(float(unit.get("facing", 0.0))).is_equal_approx(PI / 4.0, 0.0001)
+	assert_float(float(unit.get("facing", 0.0))).is_equal_approx(float(new_unit.get("facing", 0.0)), 0.0001)
 	assert_array(unit.get("anchor", []) as Array).is_equal(new_unit.get("anchor", []) as Array)

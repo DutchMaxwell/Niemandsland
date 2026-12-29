@@ -85,6 +85,18 @@ fn a_new_volley_begins_with_an_empty_record() {
     assert!(row.stamps.contains(&("fired_round", -1)), "the table hears that the Hero's shot is over: {:?}", row.stamps);
 }
 
+/// An activation in which nobody fires is no new volley: after a lost connection the End of a unit that has shot is run like that.
+#[test]
+fn an_end_without_an_attack_keeps_who_fired() {
+    for guns in [[true, false], [false, true]] {
+        let game = unit([&[], &[]], guns, NEW);
+        let after = (volley(&game, NEW).0, game.1);
+        let ended = volley_of(&after, &buff_action(None), NEW).0;
+        assert_eq!(marks(&ended), guns);
+        assert!(crate::activation::delta_of(&after.0, &ended).iter().all(|row| row.stamps.iter().all(|(k, v)| *k != "fired_round" || *v != -1)));
+    }
+}
+
 /// Who fired is settled by the volley, whoever falls to his own weapon in it or has fallen before.
 #[test]
 fn a_shot_stays_with_him_who_fired() {
@@ -174,7 +186,7 @@ fn drag(rules: [&[&str]; 2], shot: [bool; 2], who: usize, inches: f64, change: i
     let mut reg = crate::rules::Registries::new(&format!("{}/../..", env!("CARGO_MANIFEST_DIR")));
     reg.set_rules_epoch(NEW);
     let a = hit_and_run_proposal(&mut reg, &st, who, NEW, inches, st.round, false);
-    assert!(a.note.is_empty(), "{}", a.note);
+    assert!(a.each && a.note.is_empty() != a.log.contains("did not fire"), "{}", a.note);
     if a.refused { Err(a.log) } else { assert_eq!(a.hit_and_run_round, st.round); Ok(a.rule) }
 }
 
@@ -207,6 +219,27 @@ fn each_member_is_dragged_by_his_own_rule() {
         assert_eq!(drag([run, run], [true, true], who, 3.0, fallen), Ok("Harassing".into()), "the use of the fallen squad is not his");
         assert_eq!(drag([run, run], [true, false], who, 3.0, fallen), Err(format!("{hero} did not fire - it has no step after the volley")), "nor its shot");
     }
+}
+
+/// The table asks for each member from 249 and is told by name who stays because he did not fire. One epoch below it asks once, for the unit.
+#[test]
+fn the_table_asks_for_each_member() {
+    let ask = |rules: [&[&str]; 2], who: usize, epoch: u32| {
+        let (mut st, _) = unit(rules, [true, true], epoch);
+        if epoch == NEW { st.fired_round[0] = st.round; }
+        let mut reg = crate::rules::Registries::new(&format!("{}/../..", env!("CARGO_MANIFEST_DIR")));
+        reg.set_rules_epoch(epoch);
+        let a = hit_and_run_proposal(&mut reg, &st, who, epoch, 0.1, st.round, false);
+        (a.each, a.rule, a.note)
+    };
+    let run: &[&str] = &["Harassing"];
+    let hero = unit([run, run], [true, true], NEW).0.profile(1).name.clone();
+    let squad = unit([run, run], [true, true], NEW).0.profile(0).name.clone();
+    assert_eq!(ask([run, run], 0, NEW), (true, "Harassing".into(), String::new()));
+    assert_eq!(ask([run, run], 1, NEW), (true, String::new(), format!("Harassing: {hero} stays put - it did not fire")));
+    assert_eq!(ask([run, &[]], 1, NEW), (true, String::new(), String::new()), "no rule, no line");
+    assert_eq!(ask([run, run], 0, NEW - 1), (false, "Harassing".into(), String::new()));
+    assert_eq!(ask([run, &[]], 0, NEW - 1), (false, String::new(), format!("Harassing: {squad} stays put - not every model in the unit has the rule")));
 }
 
 /// How far an enemy is from the unit (Retreating Strike): the nearest bases of both, joined Heroes among them. One epoch below the squads'.

@@ -370,3 +370,6 @@ fn a_block_placed_without_its_pose_is_refused() {
     done(step(BLOCK, 0.0));   // the rows of a cast or a charge name where the models stand
     assert!(!refused(step(BLOCK - 1, 3.0)));
 }
+
+#[path = "activation_block_placed.rs"]
+mod placed;
