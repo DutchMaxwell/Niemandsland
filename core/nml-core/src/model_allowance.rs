@@ -60,7 +60,7 @@ pub fn charge_of_members(state: &State, u: usize, rules_epoch: u32, own: Vec<(us
     if let Some(o) = own.iter().find(|o| !living.contains(&o.0)) { return Err(format!("{} does not charge with {}", state.key(o.0), state.key(u))); }
     if let Some(m) = living.iter().find(|m| own.iter().all(|o| o.0 != **m)) { return Err(format!("no distance for {}", state.key(*m))); }
     if own.len() != living.len() { return Err(format!("more than one distance for a member of {}", state.key(u))); }
-    Ok(if own.len() == 1 { own[0].1.into() } else { ChargeBand { far_in: own.iter().map(|o| o.1).fold(0.0, f64::max), own } })
+    Ok(if own.len() == 1 { own[0].1.into() } else { ChargeBand { far_in: own.iter().map(|o| o.1).fold(0.0, f64::max), own, ..Default::default() } })
 }
 
 /// A live model's adjustment to the complete band, before terrain and other caps.
@@ -82,6 +82,28 @@ pub(crate) fn varies(state: &State, u: usize, epoch: u32) -> bool {
     state.has_movement_change(u, epoch) || state.attached[u].iter().any(|&h| state.has_movement_change(h, epoch))
 }
 
+/// Keep the limits from take-off even after the adjustment is spent. A rigid block already has one shared limit.
+pub(crate) fn per_mover(state: &State, u: usize, epoch: u32, band: &mut ChargeBand, limit: impl Fn(usize, Change) -> f64) {
+    if !band.models.is_empty() || !individual(state, u, epoch) { return; }
+    let separate = by_member(state, u, epoch);
+    let mut limits = Vec::new();
+    for m in crate::mv::step::movers(state, u) {
+        let owner = if separate { m.unit } else { u };
+        let key = (owner, state.movement_change(m.unit, m.model, epoch));
+        let inches = limits.iter().find(|(k, _)| *k == key).map(|(_, v)| *v).unwrap_or_else(|| {
+            let v = limit(owner, key.1);
+            limits.push((key, v));
+            v
+        });
+        band.models.push((m, inches));
+    }
+}
+
+/// Only a loose group with a live adjustment needs a limit for every base.
+pub(crate) fn individual(state: &State, u: usize, epoch: u32) -> bool {
+    varies(state, u, epoch) && !crate::mv::block::closes_as_block(state, u, epoch)
+}
+
 /// A block must take everyone along. For a loose formation the outer ring can be reached by any one base.
 /// A drop still has to fit each model's own band, even when two of them share the same printed speed.
 pub(crate) fn group_change(state: &State, u: usize, epoch: u32) -> Change {
@@ -96,8 +118,7 @@ pub(crate) fn rigid_change(state: &State, u: usize, epoch: u32) -> Change {
 fn extreme_change(state: &State, u: usize, epoch: u32, together: bool) -> Change {
     if !varies(state, u, epoch) { return Change::default(); }
     let separate = by_member(state, u, epoch);
-    let movers = crate::mv::step::movers_of(state, u);
-    let changes = movers.iter().filter(|m| !separate || m.unit == u).map(|m| state.movement_change(m.unit, m.model, epoch));
+    let changes = crate::mv::step::movers(state, u).filter(|m| !separate || m.unit == u).map(|m| state.movement_change(m.unit, m.model, epoch));
     if together || crate::mv::block::closes_as_block(state, u, epoch) { changes.min_by_key(|c| c.rush) } else { changes.max_by_key(|c| c.rush) }.unwrap_or_default()
 }
 
@@ -162,7 +183,7 @@ pub(crate) fn walks(state: &State, si: usize, models: usize, used: &[f64], far: 
     }
     let separate = by_member(state, si, epoch);
     let mut out: Vec<(usize, Change, f64)> = Vec::new();
-    for (m, &x) in crate::mv::step::movers_of(state, si).into_iter().zip(used) {
+    for (m, &x) in crate::mv::step::movers(state, si).zip(used) {
         let u = if separate { m.unit } else { si };
         let change = state.movement_change(m.unit, m.model, epoch);
         if let Some(row) = out.iter_mut().find(|row| row.0 == u && row.1 == change) {
