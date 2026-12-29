@@ -79,7 +79,8 @@ same commit as the struct change.
 | `cmd_musician` | not yet (AoF: Skirmish command groups, the Musician on its own model) | no | no | yes - the table must carry it each call beside `cmd_bearer` (KIT-BEARER-NAME, table side) |
 | `caster_bearer` | not yet (Caster Group, table side P6/P7) | no | no | yes - the table must carry it each call (Caster Group, table side) |
 | `caster_committed` | not yet (Caster Group, table side P6/P7) | no | no | yes - the table must carry it each call (Caster Group, table side) |
-| `model_numbers` | battle_sim.gd:444 (Caster Group's 1-based card numbers, slot-aligned with positions) | no | no | no (capture input; kept slot-aligned by the core for the lock and hand-over lines) |
+| `model_numbers` | battle_sim.gd:444 (1-based card numbers, slot-aligned with positions) | no | no | yes - retain through losses for Caster Group and Speed Debuff from pending epoch 247 |
+| `speed_debuff` | pending table support for Speed Debuff | no | no | yes - pending [live slot, model number] pairs per member from pending epoch 247, absent when empty |
 | `bearers` | battle_sim.gd `_model_kit` (`auras` and `carries` of a `kits` entry) | no | no | no (capture input) |
 | `carried_rules` | battle_sim.gd `capture` (`AuraPicks.carried_entry`) | no | no | no (capture input) |
 | `regiment` | battle_sim.gd:407 (AoF: Regiments tray yaw, front-edge anchor, frontage, starting models) | no | no | no (capture input; no activation writer yet) |
