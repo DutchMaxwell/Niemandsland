@@ -2180,11 +2180,6 @@ func _act(unit: GameUnit, start: Dictionary = {}) -> Dictionary:
 				"remaining_in": float(charge_probe.get("remaining_in", -1.0)),
 				"residual_in": float(charge_probe.get("residual_in", -1.0)),
 				"failed_clauses": str(charge_probe.get("failed_clauses", ""))}})
-	var block_walk := AiActRecorder.rules_epoch >= AiActRecorder.EPOCH_AOFR_BLOCK_MOVE and _is_regiment(unit)
-	if not block_walk:
-		_ai_record_action(unit, archetype, ctx, dec, action, action_why, enemy_dist, charge_gap, obj_dist)
-	report["action"] = action
-	report["shoot"] = do_shoot
 	report["toward"] = int(dec["toward"])
 	var to_obj: bool = int(dec["toward"]) == AiDecision.Toward.OBJECTIVE and has_obj
 	report["to_objective"] = to_obj   # main narrates "→ objective" instead of the enemy name (finding 1 label)
@@ -2202,8 +2197,8 @@ func _act(unit: GameUnit, start: Dictionary = {}) -> Dictionary:
 	# the move was mission play, and whether the base counts as LARGE (big-model maneuver acceptance).
 	_move_extra = {"enemy_gap_in": charge_gap, "to_objective": to_obj, "flank": to_flank,
 		"large": _move_base_radius_m(_moving_models(unit)) >= LARGE_BASE_RADIUS_IN * INCHES_TO_METERS}
-	action = _ai_kite_guard(unit, report, action, to_obj, to_flank, shoot_range, enemy_dist)
-	var demote := _ai_demote_capped_rush(unit, target_unit, report, action, do_shoot, action_why, quick_shot,
+	action = _ai_kite_guard(unit, action, to_obj, to_flank, shoot_range, enemy_dist)
+	var demote := _ai_demote_capped_rush(unit, target_unit, action, do_shoot, action_why, quick_shot,
 		shoot_range, goal, goal_dist, advance, enemy_dist)
 	action = int(demote["action"])
 	do_shoot = bool(demote["shoot"])
@@ -2216,8 +2211,6 @@ func _act(unit: GameUnit, start: Dictionary = {}) -> Dictionary:
 	if int(settled["action"]) != action or bool(settled["shoot"]) != do_shoot:
 		action = int(settled["action"])
 		do_shoot = bool(settled["shoot"])
-		report["action"] = action
-		report["shoot"] = do_shoot
 		action_why = "Cumbersome: %s keeps only Hold or a plain Advance without a volley" % unit.get_name()
 		if not cumb_named:
 			_rule_note(report, "Cumbersome: %s may only Hold or take a plain Advance without a volley (rules 3.6)" % unit.get_name(), true)
@@ -2234,10 +2227,9 @@ func _act(unit: GameUnit, start: Dictionary = {}) -> Dictionary:
 	var result := execute_intent(intent, report)
 	# A turn can still settle the declared walk as a Hold. Only the settled action spends a Speed Feat.
 	action = int(result["action"])
-	if block_walk:
-		if result.get("only_turned", false):
-			action_why = "The block turned on the spot."
-		_ai_record_action(unit, archetype, ctx, dec, action, action_why, enemy_dist, charge_gap, obj_dist)
+	if result.get("only_turned", false):
+		action_why = "The block turned on the spot."
+	_ai_record_action(unit, archetype, ctx, dec, action, action_why, enemy_dist, charge_gap, obj_dist)
 	for taken in feats_pending:
 		_settle_speed_feat(unit, action, report, taken)
 	if planned_verb >= 0 and action != planned_verb:
@@ -2577,7 +2569,7 @@ func _ai_pick_goal(unit: GameUnit, target_unit: GameUnit, archetype: int, ctx: D
 
 
 ## The AI keeps a held marker: no kite back off it while an enemy could seize the emptied marker (HOLD instead).
-func _ai_kite_guard(unit: GameUnit, report: Dictionary, action: int, to_obj: bool, to_flank: bool,
+func _ai_kite_guard(unit: GameUnit, action: int, to_obj: bool, to_flank: bool,
 		shoot_range: int, enemy_dist: float) -> int:
 	# KITE OBJECTIVE GUARD (maintainer ruling): the naive "step back to the range edge" kite in the ADVANCE
 	# branch below must not carelessly vacate a marker this unit already holds. Suppress it — HOLD and shoot
@@ -2588,7 +2580,6 @@ func _ai_kite_guard(unit: GameUnit, report: Dictionary, action: int, to_obj: boo
 			and shoot_range > 0 and enemy_dist <= float(shoot_range) \
 			and _kite_would_abandon_objective(unit):
 		action = AiDecision.Action.HOLD
-		report["action"] = action
 		record_decision({"kind": "kite_guard", "unit": unit.get_name(),
 			"rule": "Hold the marker: don't kite back off a held objective when an enemy could seize the emptied marker this round (decisive in the final round)",
 			"candidates": [], "chosen": "HOLD and shoot in place",
@@ -2599,7 +2590,7 @@ func _ai_kite_guard(unit: GameUnit, report: Dictionary, action: int, to_obj: boo
 
 ## The AI's dominated-action check: a Rush capped to the Advance distance gains nothing, so a shooter with a
 ## target in range and sight after the capped move advances and shoots instead. {action, shoot, why}.
-func _ai_demote_capped_rush(unit: GameUnit, target_unit: GameUnit, report: Dictionary, action: int,
+func _ai_demote_capped_rush(unit: GameUnit, target_unit: GameUnit, action: int,
 		do_shoot: bool, action_why: String, quick_shot: bool, shoot_range: int, goal: Vector3, goal_dist: float,
 		advance: float, enemy_dist: float) -> Dictionary:
 	# #812 TABLE HALF (GF v3.5.1 p.7): a RUSH whose executable budget is capped to the unit's Advance
@@ -2615,8 +2606,6 @@ func _ai_demote_capped_rush(unit: GameUnit, target_unit: GameUnit, report: Dicti
 			and _has_los(unit, target_unit):
 		action = AiDecision.Action.ADVANCE
 		do_shoot = true
-		report["action"] = action
-		report["shoot"] = do_shoot
 		action_why = "rush demoted: capped to the advance distance"
 		record_decision({"kind": "action", "unit": unit.get_name(),
 			"rule": "%s: a rush capped to the advance distance forfeits the shot for nothing — chose advances (demoted)" % OPRApiClient.rules_cite(RulesRegistry.system_of_unit(unit)),
@@ -2687,10 +2676,11 @@ func execute_intent(intent: Dictionary, report: Dictionary) -> Dictionary:
 	# From the block-move epoch the core can settle a walk as a pivot. The volley and the transcript use that Hold.
 	if not _player_move and _door_only_turned and AiActRecorder.rules_epoch >= AiActRecorder.EPOCH_AOFR_BLOCK_MOVE:
 		action = AiDecision.Action.HOLD
-		report["action"] = action
 		report["only_turned"] = true
-		report["shoot"] = shoot_range_in > 0.0
-		intent = intent.merged({"action": action, "shoot": report["shoot"]}, true)
+		intent = intent.merged({"action": action, "shoot": shoot_range_in > 0.0}, true)
+	if not _player_move:
+		report["action"] = action
+		report["shoot"] = bool(intent.get("shoot", false))
 	_player_move = false
 	_charge_own = {}
 	_move_extra = {}
