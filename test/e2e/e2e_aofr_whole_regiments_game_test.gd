@@ -15,6 +15,7 @@ const YAW_TOL_RAD := 0.002
 const DIFF_MAX := 200
 const DIFF_LINE_MAX := 400
 const LOG_FLOOD_BYTES := 20 * 1024 * 1024
+const CAMPAIGN_TERRAIN_FROM := 361025
 
 
 ## Captures error lines (push_error) with the round they were raised in, so a landing split is a fault row.
@@ -144,6 +145,7 @@ var _morale_rolls := 0
 var _spell_morale_rolls := 0
 var _prev_hosts := {}
 var _diff_rows: Array = []
+var _off_field_skipped: Dictionary = {}
 var _refusals_before := 0
 var _runs_before := 0
 var _charges_before := 0
@@ -157,6 +159,12 @@ var _hung := false
 var _last_activation_ms := 0
 var _campaign_meta: Dictionary = {}
 var _campaign_points := 0
+var _campaign_terrain: Dictionary = {}
+var _terrain_rule_lines: Array = []
+var _terrain_dangerous_tests := 0
+var _terrain_difficult_slowed := 0
+var _terrain_charge_wall_short := 0
+var _terrain_wall_stops := 0
 var _game_emitted := false
 var _activation_rows: Array = []
 var _seed := 20261228
@@ -237,6 +245,7 @@ func before_test() -> void:
 	_act_member_names = {}
 	_prev_hosts = {}
 	_diff_rows.clear()
+	_off_field_skipped.clear()
 	_activation_rows.clear()
 	_sides_activated = {}
 	_actions = {}
@@ -245,6 +254,12 @@ func before_test() -> void:
 	_last_activation_ms = 0
 	_campaign_meta = {}
 	_campaign_points = 0
+	_campaign_terrain = {}
+	_terrain_rule_lines.clear()
+	_terrain_dangerous_tests = 0
+	_terrain_difficult_slowed = 0
+	_terrain_charge_wall_short = 0
+	_terrain_wall_stops = 0
 	_game_emitted = false
 	var env_epoch := OS.get_environment("NML_REGIMENTS_GAME_EPOCH").strip_edges()
 	AiActRecorder.rules_epoch = int(env_epoch) if env_epoch.is_valid_int() else 240
@@ -345,6 +360,21 @@ func _on_log_entry(entry: Dictionary) -> void:
 	_log.append(text)
 	if text.contains("Melee result"):
 		_melee_lines += 1
+	if _terrain_rule_lines.size() < 8 and (text.contains("Dangerous terrain") or text.contains("stops short")
+			or text.contains("own side of a wall") or text.contains("Difficult Terrain:") or text.contains("Unstable ruins")
+			or text.contains("charge ends") or text.contains("may not cross a wall")):
+		_terrain_rule_lines.append(text)
+	if _campaign_terrain_wanted(_seed):
+		var low := text.to_lower()
+		if low.contains("dangerous terrain test") or (low.contains("dangerous terrain") and low.contains("takes") and low.contains("test")):
+			_terrain_dangerous_tests += 1
+		if text.contains("Difficult Terrain:") and text.contains("moves at most"):
+			_terrain_difficult_slowed += 1
+		if text.contains("the charge ends short of") or text.contains("charge ends square on"):
+			_terrain_charge_wall_short += 1
+		if low.contains("wall") and (low.contains("stops short") or low.contains("may not cross")
+				or low.contains("stand on impassable terrain or on a wall")):
+			_terrain_wall_stops += 1
 
 
 func _on_ai_unit_activated(unit: GameUnit) -> void:
@@ -531,6 +561,14 @@ func _diff(round_no: int, unit_name: String, field: String, action: String, tabl
 	printerr(line)
 
 
+static func _core_off_field(core_row: Dictionary) -> bool:
+	if bool(core_row.get("dormant", false)):
+		return true
+	var alive := int(core_row.get("alive", -1))
+	var positions: Variant = core_row.get("positions", [])
+	return alive > 0 and positions is Array and (positions as Array).is_empty()
+
+
 func _audit(expected: Dictionary, round_no: int) -> void:
 	var action := "activation"
 	for u in _armies.get_all_game_units():
@@ -552,6 +590,10 @@ func _audit(expected: Dictionary, round_no: int) -> void:
 			var core_units: Dictionary = expected.get("units", {})
 			if core_units.has(gu.unit_id) and core_units[gu.unit_id] is Dictionary:
 				core_row = core_units[gu.unit_id]
+			if not core_row.is_empty() and SoloController.off_field(gu) and _core_off_field(core_row) \
+					and (table_alive > 0 or int(core_row.get("alive", 0)) > 0):
+				_off_field_skipped[gu.unit_id] = gu.get_name()
+				continue
 			if table_alive == 0 and core_row.is_empty():
 				continue
 			if core_row.is_empty():
@@ -836,8 +878,67 @@ func _planted_faults() -> void:
 		assert_int(_diff_rows.size()).override_failure_message("restored Hero stayed red").is_equal(0)
 	assert_object(hero_host).is_not_null()
 
+	# Off the field at BOTH sides is skipped and counted per game; a unit that is off the field
+	# at only one side is still audited, so a planted missing-side fault must show.
+	var had_reserve: bool = host.unit_properties.has("ambush_reserve")
+	var old_reserve: Variant = host.unit_properties.get("ambush_reserve", null)
+	var host_members: Array = [host]
+	host_members.append_array(host.get_attached_heroes())
+	var off_core: Dictionary = expected.duplicate(true)
+	var off_units: Dictionary = off_core.get("units", {})
+	for m in host_members:
+		var member_unit := m as GameUnit
+		if member_unit == null or not off_units.has(member_unit.unit_id):
+			continue
+		var row: Dictionary = off_units[member_unit.unit_id]
+		row["dormant"] = true
+		row["alive"] = 0
+		row["positions"] = []
+		for pose_key in ["facing", "anchor", "frontage", "start_models"]:
+			row.erase(pose_key)
+		off_units[member_unit.unit_id] = row
+	off_core["units"] = off_units
+	host.unit_properties["ambush_reserve"] = true
+	_diff_rows.clear(); _prev_hosts = {}; _off_field_skipped.clear()
+	_audit(off_core, 0)
+	assert_int(_diff_rows.size()).override_failure_message("both-sides off-field unit was audited").is_equal(0)
+	assert_bool(_off_field_skipped.has(host.unit_id)).override_failure_message(
+		"both-sides off-field unit was not counted as skipped").is_true()
+	host.unit_properties.erase("ambush_reserve")
+	_diff_rows.clear(); _prev_hosts = {}; _off_field_skipped.clear()
+	_audit(off_core, 0)
+	assert_int(_diff_rows.size()).override_failure_message(
+		"a unit off the field only at the core side was skipped").is_greater(0)
+	var wrong_core: Dictionary = expected.duplicate(true)
+	var wrong_units: Dictionary = wrong_core.get("units", {})
+	if wrong_units.has(host.unit_id):
+		var wrong_row: Dictionary = wrong_units[host.unit_id]
+		var wrong_positions: Array = (wrong_row.get("positions", []) as Array).duplicate(true)
+		if not wrong_positions.is_empty():
+			var first: Variant = wrong_positions[0]
+			if first is Array and (first as Array).size() >= 3:
+				var first_arr: Array = (first as Array).duplicate(true)
+				first_arr[0] = float(first_arr[0]) + 0.05
+				wrong_positions[0] = first_arr
+		wrong_row["positions"] = wrong_positions
+		wrong_units[host.unit_id] = wrong_row
+	wrong_core["units"] = wrong_units
+	host.unit_properties["ambush_reserve"] = true
+	_diff_rows.clear(); _prev_hosts = {}; _off_field_skipped.clear()
+	_audit(wrong_core, 0)
+	assert_int(_diff_rows.size()).override_failure_message(
+		"a unit off the field only at the table side was skipped").is_greater(0)
+	if had_reserve:
+		host.unit_properties["ambush_reserve"] = old_reserve
+	else:
+		host.unit_properties.erase("ambush_reserve")
+	_diff_rows.clear(); _prev_hosts = {}; _off_field_skipped.clear()
+	_audit(expected, 0)
+	assert_int(_diff_rows.size()).override_failure_message("restored off-field fixture stayed red").is_equal(0)
+
 	_prev_hosts = {}
 	_diff_rows.clear()
+	_off_field_skipped.clear()
 	_pivots = 0
 	_lost_models = 0
 	_lost_ranks = 0
@@ -921,6 +1022,37 @@ func _campaign_play_async(opener: int) -> void:
 	_game_done = true
 
 
+func _campaign_terrain_wanted(seed_value: int) -> bool:
+	return seed_value >= CAMPAIGN_TERRAIN_FROM and (seed_value - CAMPAIGN_TERRAIN_FROM) % 2 == 0
+
+
+func _campaign_terrain_type_name(type_id: int) -> String:
+	match type_id:
+		TerrainPrefabs.TYPE_RUINS:
+			return "ruins"
+		TerrainPrefabs.TYPE_FOREST:
+			return "forest"
+		TerrainPrefabs.TYPE_CONTAINER:
+			return "container"
+		TerrainPrefabs.TYPE_DANGEROUS:
+			return "dangerous"
+	return "other"
+
+
+func _campaign_terrain_counts(layout_editor: Control) -> Dictionary:
+	var counts := {"ruins": 0, "forest": 0, "container": 0, "dangerous": 0}
+	var pieces: Variant = layout_editor.get("placed_pieces")
+	if not pieces is Array:
+		return counts
+	for piece in (pieces as Array):
+		if not piece is Dictionary:
+			continue
+		var key := str((piece as Dictionary).get("prefab_key", ""))
+		var type_name := _campaign_terrain_type_name(TerrainPrefabs.terrain_type(key))
+		counts[type_name] = int(counts.get(type_name, 0)) + 1
+	return counts
+
+
 func _campaign_emit(meta: Dictionary, points: int, error: String) -> void:
 	if _game_emitted:
 		return
@@ -958,7 +1090,15 @@ func _campaign_emit(meta: Dictionary, points: int, error: String) -> void:
 		"morale_rolls": _morale_rolls,
 		"spell_morale_tests": _spell_morale_rolls,
 		"melee": _melee_lines,
+		"terrain": _campaign_terrain.duplicate(true),
+		"terrain_events": {
+			"dangerous_tests": _terrain_dangerous_tests,
+			"difficult_slowed": _terrain_difficult_slowed,
+			"charge_wall_short": _terrain_charge_wall_short,
+			"wall_stops": _terrain_wall_stops,
+		},
 		"differences": diffs,
+		"off_field_skipped": _off_field_skipped.size(),
 		"refused_doors": refusals,
 		"brain_refusals": _brain_refusals,
 		"landing_gaps": _landing_gaps.duplicate(),
@@ -974,6 +1114,8 @@ func _campaign_emit(meta: Dictionary, points: int, error: String) -> void:
 	if not error.is_empty():
 		out["error"] = error
 	printerr("GAME %s" % JSON.stringify(out))
+	if not _terrain_rule_lines.is_empty():
+		printerr("TERRAIN_RULES seed=%d lines=%s" % [_seed, JSON.stringify(_terrain_rule_lines)])
 
 
 func _chunk_log_flooded() -> bool:
@@ -991,9 +1133,16 @@ func _chunk_log_flooded() -> bool:
 func _campaign_game(seed_value: int) -> void:
 	_diff_more = false
 	_diff_keys.clear()
+	_off_field_skipped.clear()
 	_log_flood = false
 	_hung = false
 	_game_emitted = false
+	_campaign_terrain = {}
+	_terrain_rule_lines.clear()
+	_terrain_dangerous_tests = 0
+	_terrain_difficult_slowed = 0
+	_terrain_charge_wall_short = 0
+	_terrain_wall_stops = 0
 	_campaign_mode = true
 	_start_ms = Time.get_ticks_msec()
 	var row := _campaign_row_for(seed_value)
@@ -1046,6 +1195,28 @@ func _campaign_game(seed_value: int) -> void:
 	_solo._rng.seed = seed_value
 	_solo.game_rounds = _main._solo_mission_rounds("")
 	_install_probe()
+
+	if _campaign_terrain_wanted(seed_value):
+		var layout_editor: Control = _main.map_layout_editor
+		if layout_editor == null:
+			_campaign_ok = false
+			_campaign_error = "terrain: no layout editor"
+			_campaign_emit(meta, points, _campaign_error)
+			assert_bool(_campaign_ok).override_failure_message(_campaign_error).is_true()
+			return
+		layout_editor.call("set_game_system", "aofr", "")
+		seed(seed_value)
+		layout_editor.call("_generate_terrain_layout")
+		layout_editor.set("deployment_type", 1)
+		layout_editor.call("_rebuild_derived")
+		layout_editor.call("_emit_layout_update")
+		layout_editor.emit_signal("deployment_type_changed", 1)
+		await _tree.process_frame
+		_campaign_terrain = _campaign_terrain_counts(layout_editor)
+		var terrain_line: Dictionary = AiActRecorder.terrain_line_of(_main.terrain_overlay)
+		var cells := (terrain_line.get("cells", []) as Array).size()
+		var walls := (terrain_line.get("walls", []) as Array).size()
+		printerr("TERRAIN seed=%d pieces=%s cells=%d walls=%d" % [seed_value, JSON.stringify(_campaign_terrain), cells, walls])
 
 	var obj_world: Array = []
 	for x in [-16.0, 0.0, 16.0]:
