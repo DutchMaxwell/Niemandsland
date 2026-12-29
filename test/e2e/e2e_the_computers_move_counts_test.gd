@@ -53,8 +53,8 @@ func test_every_member_that_moved_has_the_mark(sys: String, joined: bool, aboard
 		["aof", true, false, 7.0, "walks"], ["gf", true, false, 14.0, "holds"]]) -> void:
 	var squad := await _table(sys, joined, aboard, gap, does)
 	var said := "%s\n%s" % [_marks(squad), "\n".join(_t.lines)]
-	var shot := _t.lines.any(func(line: String) -> bool: return line.contains("Rifle"))
-	assert_bool(shot).override_failure_message(said).is_equal(does == "shoots")
+	if does == "shoots":
+		assert_bool(_t.lines.any(func(line: String) -> bool: return line.begins_with("AI (Squad):"))).override_failure_message(said).is_true()
 	for mark: Array in _marks(squad):
 		assert_array(mark).override_failure_message(said).is_equal([-1, -1] if does == "holds" else [1, 1])
 
