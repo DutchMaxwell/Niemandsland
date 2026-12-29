@@ -1527,10 +1527,11 @@ func _solo_activate_one_ai_body(restart: GameUnit = null) -> GameUnit:
 	# Hit & Run (grill round 2 cut C; Shooter/Fighter halves 2026-07-19): after shooting or being in
 	# melee — the once-per-round 3" step, EV-scored in the controller. The trigger says which half
 	# qualifies (shoot vs charge).
-	if shoot_leg and not SoloController.unit_gone(unit) \
-			and CoreActivation.hit_and_run(solo_controller, unit, true, bool(report.get("volley_fired", false))):
+	var has_shot := bool(report.get("volley_fired", false))   # a strike while it moved counts, the core says so
+	shoot_leg = shoot_leg or has_shot
+	if shoot_leg and not SoloController.unit_gone(unit) and CoreActivation.hit_and_run(solo_controller, unit, true, has_shot):
 		if battle_log != null:
-			battle_log.log_event(BattleLog.Category.MOVEMENT, "%s: %s steps up to 3\" after its attack" % [solo_controller._hit_and_run_pick(unit, bool(report.get("can_shoot", false))), unit.get_name()], true)
+			battle_log.log_event(BattleLog.Category.MOVEMENT, "%s: %s steps up to 3\" after its attack" % [solo_controller._hit_and_run_pick(unit, shoot_leg), unit.get_name()], true)
 		await CoreActivation.late_ground_test(self, unit, report, CoreActivation.step_dice)
 		if table != _table_generation: return unit
 	elif shoot_leg and not SoloController.unit_gone(unit) and battle_log != null \

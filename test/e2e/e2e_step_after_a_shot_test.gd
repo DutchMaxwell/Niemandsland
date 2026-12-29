@@ -165,6 +165,31 @@ func test_the_step_is_dragged_after_the_shot(seat: String, sys: String, rules: A
 		assert_int(_sent("sync_unit_activation")).override_failure_message("the other table hears of the End").is_equal(1)
 
 
+## Crossing Strike (GF / AoF army books v3.6.1) is a shot at an enemy the unit moves over: from 249 the step is offered at End, though
+## the unit fired at nobody. Not for a way `beside` him, not in an older game.
+func test_a_strike_on_the_way_gives_the_step(seat: String, sys: String, rule: String, faction: String, beside: float, epoch: int, test_parameters := [
+		["H", "gf", "Guerrilla", "rebel_guerrillas", 0.0, 249], ["S", "aof", "Harassing", "dark_elves", 0.0, 249], ["O", "gf", SHOOTER, "custodian_brothers", 0.0, 249],
+		["H", "gf", "Guerrilla", "rebel_guerrillas", 5.0, 249], ["S", "gf", "Guerrilla", "rebel_guerrillas", 0.0, 248]]) -> void:
+	await _table(seat, sys, [rule, "Flying"], faction, true, ["Crossing Strike"])
+	_t.need_epoch(epoch)
+	_t.unit(sys, 2, "Low", 1, 18, 3.0, beside, RIFLE).is_activated = true
+	assert_bool(await _t.start(_runner)).override_failure_message(_said()).is_true()
+	await _t.walk(_runner, 6.0, 0.0, CoreActivation.CAP_ADVANCE)
+	assert_vector(_at(_runner)).override_failure_message("premise: it flew over him\n" + _said()).is_equal_approx(Vector2(6.0, 0.0), Vector2(0.2, 0.2))
+	await _end()
+	var over := beside == 0.0
+	assert_int(_t.count("Crossing Strike: Runner passes over Low")).override_failure_message(_said()).is_equal(int(over))
+	var steps := over and epoch == 249
+	assert_int(_offers(rule, 3)).override_failure_message(_said()).is_equal(int(steps))
+	if steps:
+		await _still_ours(seat)
+		assert_float(await _drag(2.5)).override_failure_message("the drag was refused:\n" + _said()).is_equal_approx(2.5, 0.2)
+		await _end()
+	assert_bool(_spent()).override_failure_message(_said()).is_equal(steps)
+	assert_int(_stepped()).override_failure_message(_said()).is_equal(int(steps))
+	await _handed_over(seat)
+
+
 ## The drags of one step share its inches.
 func test_the_step_goes_no_farther_than_the_rule(seat: String, test_parameters := [["H"], ["S"], ["O"]]) -> void:
 	await _table(seat, "gf", [SHOOTER])
