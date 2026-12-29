@@ -147,6 +147,20 @@ func test_traced_writes_a_joined_bounding_line_after_the_act_line() -> void:
 	assert_float(float(traced_line["bonus_in"])).is_equal_approx(3.0, 0.001)
 
 
+## The members' start rolls of one activation go in all or not at all: one bearer alone on record would replay the other without his.
+func test_the_bearers_start_rolls_are_recorded_all_or_not_at_all(room: int, rows: int, test_parameters := [[2, 2], [1, 0]]) -> void:
+	var state := _state()
+	var pool: Array = [(state["units"]["A"] as Dictionary)["unit"]]
+	var pending := AiActRecorder.begin(state, 1, pool, Callable())
+	AiActRecorder.finish(pending, {"used": true, "unit_key": "A",
+		"action": {"unit": "A", "kind": AiDecision.Action.ADVANCE}})
+	var limit := AiActRecorder._max
+	AiActRecorder._max = AiActRecorder._count + room
+	AiActRecorder.traced_rolls(1, {"A": 2, "H": 1})
+	AiActRecorder._max = limit
+	assert_int(_dump_lines().size()).is_equal(2 + rows)   # header + act + the rolls
+
+
 ## No-op under the same guards as auto(): unset seam, cap hit, or no header yet.
 func test_traced_no_ops_before_the_header_exists() -> void:
 	AiActRecorder.traced(1, "bounding_d3", [2], 1, 3.0)

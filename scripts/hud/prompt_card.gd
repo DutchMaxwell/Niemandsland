@@ -204,8 +204,8 @@ func set_title_tone(colour: Color) -> void:
 	_title_label.add_theme_color_override(&"font_color", colour)
 
 
-func answer(unanswered: Variant = false) -> Variant:
-	while _outcome.is_empty() and is_inside_tree():
+func answer(unanswered: Variant = false, cut := Callable()) -> Variant:
+	while _outcome.is_empty() and is_inside_tree() and not (cut.is_valid() and cut.call()):
 		await get_tree().process_frame
 	var result: Variant = unanswered if _outcome.is_empty() else _outcome[0]
 	if animate and is_inside_tree() and not UiMotion.reduced():

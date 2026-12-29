@@ -309,3 +309,46 @@ fn live_charge_tests_contact_after_the_landing_but_checks_the_walk_separately() 
     }
     assert!(matches!(charge(13.0, 10.0, false), ActStep::Refused { reason, .. } if reason.contains("allowance")));
 }
+
+#[test]
+fn speed_debuff_move_the_walk_before_teleport_spends_the_mark() {
+    for walk in [0., 3.] {
+        move_with_hop(walk, false);
+    }
+    move_with_hop(0., true);
+}
+
+fn move_with_hop(walk: f64, exited: bool) {
+    let (mut st, statics) = beat_scene("gf", "daemons_of_change", &["Teleport"], 1);
+    st.command_epoch = 247;
+    st.mark_speed_debuff(0, crate::mods::SpeedDebuff(0, 1));
+    let seams = Seams { rules_epoch: 247, tray_exact: true, hero_attach: true, ..Seams::default() };
+    let x = walk * crate::IN2M;
+    let mut t = vec![Input::Begin];
+    let (kind, charge) = if exited {
+        t.push(Input::Exited);
+        (ADVANCE, None)
+    } else {
+        st.positions[2][0][0] = x + 5. * crate::IN2M;
+        (CHARGE, Some("b".into()))
+    };
+    t.extend([
+        Input::Placed { at: vec![[x, 0., 0.]], trails: vec![], pose: None, free: false },
+        Input::TeleportSpace { from: [x as f32, 0., 0.], table: Default::default(), who: Vec::new() },
+        Input::Intent { kind, shoot: None, split: None, charge, no_step: true,
+            no_defender_step: true, teleport: Some([x + 3. * crate::IN2M, 0.]) },
+    ]);
+    for _ in 0..32 {
+        match step_activation(&statics, &st, "a", &Terrain::default(), seams, &t, true) {
+            ActStep::NeedRoll { faces, .. } => t.push(Input::Faces(vec![4; faces])),
+            ActStep::Done { state, lines, .. } => {
+                assert_eq!(state.beat_teleported, [0]);
+                assert_eq!(state.speed_debuff[0].is_empty(), exited || walk > 0.);
+                assert_eq!(lines.iter().filter(|l| l.rule == "speed_debuff").count(), usize::from(exited || walk > 0.));
+                return;
+            }
+            other => panic!("{other:?}"),
+        }
+    }
+    panic!("move did not finish");
+}

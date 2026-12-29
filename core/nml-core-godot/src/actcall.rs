@@ -9,6 +9,8 @@ use nml_core::landing::Landing;
 use nml_core::logline::LogLine;
 use nml_core::mv::legal;
 use nml_core::sim::ReanimationSkip;
+use nml_core::rng::{GodotRng, PCG_DEFAULT_INC_64};
+use nml_core::start_rolls::{self, StartInches};
 use nml_core::state::State;
 use nml_core::terrain::Terrain;
 use nml_core::unit::UnitStatic;
@@ -149,6 +151,30 @@ pub(crate) fn teleport_space(radius: f64, walls: VarArray, discs: VarArray) -> O
     Some(table)
 }
 
+/// The inches rolled at an activation start as the table hands them on: one number, or each bearer's own `{unit key: inches}`.
+pub(crate) fn start_inches(v: Variant) -> StartInches {
+    match v.try_to::<VarDictionary>() {
+        Ok(d) => StartInches { unit: 0.0, own: d.iter_shared().map(|(k, x)| (plain::text(&k), plain::num(&x))).collect() },
+        Err(_) => plain::num(&v).into(),
+    }
+}
+
+/// `NmlCore.roll_start_inches`: the start rolls of a joined unit whose members roll for themselves, on the table's stream:
+/// `{"own": {unit key: inches}, "lines": [..], "state": <the stream after them>}`. Empty where one roll holds for the unit.
+pub fn start_rolls_of(statics: &[UnitStatic], state: &State, unit: &str, stream: i64, rules_epoch: u32) -> VarDictionary {
+    let mut d = VarDictionary::new();
+    let Some(&si) = state.roster.index.get(unit) else { return d };
+    if !start_rolls::asks_each(state, si, rules_epoch) { return d; }
+    let mut rng = GodotRng { state: stream as u64, inc: (PCG_DEFAULT_INC_64 << 1) | 1 };
+    let (rolled, lines) = start_rolls::roll_each(statics, state, si, rules_epoch, &mut rng);
+    let own: VarDictionary = rolled.own.iter().map(|(key, inches)| (key.as_str().to_variant(), inches.to_variant())).collect();
+    let lines: VarArray = lines.iter().map(|line| line.as_str().to_variant()).collect();
+    d.set("own", &own);
+    d.set("lines", &lines);
+    d.set("state", rng.state_i64());
+    d
+}
+
 pub(crate) fn input_of(v: &Variant) -> Option<Input> {
     let d = v.try_to::<VarDictionary>().ok()?;
     let field = |k: &str| d.get(k);
@@ -208,7 +234,7 @@ pub(crate) fn input_of(v: &Variant) -> Option<Input> {
             let pre: Vec<i64> = field("pre_melee").map_or(Vec::new(), |v| plain::any_array(&v).iter_shared().map(|w| plain::int(&w)).collect());
             let pre_melee = [pre.first().copied().unwrap_or(0), pre.get(1).copied().unwrap_or(0)];
             let wounds_start = field("wounds_start").map(|v| plain::int(&v));
-            Input::Paid { start: on("start"), dangerous: on("dangerous"), beats: on("beats"), surprise, pre_melee, wounds_start, bounding_in: field("bounding_in").map_or(0.0, |v| plain::num(&v)).into() }
+            Input::Paid { start: on("start"), dangerous: on("dangerous"), beats: on("beats"), surprise, pre_melee, wounds_start, bounding_in: field("bounding_in").map_or_else(StartInches::default, start_inches) }
         }
         _ => return None,
     })
@@ -314,6 +340,9 @@ fn pack_delta(rows: Vec<UnitDelta>, after: &State, statics: &[UnitStatic], rules
             }
             d.set(key, &list);
         }
+        if let Some(picks) = &u.speed_debuff {
+            d.set("speed_debuff", &crate::plain::variant_of(&serde_json::json!(picks)));
+        }
         d.set("growth_markers", u.growth_markers);
         let balances = nml_core::activation::growth_by_rule(statics, after, &u.key, rules_epoch);
         if !balances.is_empty() {
@@ -386,7 +415,7 @@ pub fn allowance_of(statics: &[UnitStatic], state: &State, unit: &str, terrain: 
 
 /// `NmlCore.activation_bands`: `nml_core::activation::activation_bands` of `unit` against `target`, or `not_ok`.
 #[allow(clippy::too_many_arguments)]
-pub fn activation_bands_of(statics: &[UnitStatic], state: &State, unit: &str, target: &str, bounding_in: f64, feat: [f64; 2],
+pub fn activation_bands_of(statics: &[UnitStatic], state: &State, unit: &str, target: &str, bounding_in: StartInches, feat: [f64; 2],
     vr_in: f64, seams: Seams, terrain: &Terrain) -> VarDictionary {
     let Some(&si) = state.roster.index.get(unit) else { return not_ok("unknown unit") };
     let ti = if target.is_empty() {
@@ -422,7 +451,13 @@ pub fn activation_bands_of(statics: &[UnitStatic], state: &State, unit: &str, ta
 fn each_own(d: &mut VarDictionary, state: &State, versus: Option<&nml_core::activation::ChargeVs>) {
     let Some((c, gap)) = versus.and_then(|c| Some((c, c.gap?))) else { return };
     for (k, v) in [("gap_in", gap), ("versatile_in", c.versatile)] { d.set(k, v); }
-    d.set("charge_own", &own_of(state, &c.own));
+    let mut own = own_of(state, &c.own);
+    if !c.models.is_empty() {
+        // Unit keys are strings. The integer key holds final inches in mover order.
+        let limits: PackedFloat64Array = c.models.iter().map(|(_, b)| *b).collect();
+        own.set(-1, &limits);
+    }
+    d.set("charge_own", &own);
     d.set("picked_own", &own_of(state, &c.picked));
 }
 
@@ -616,7 +651,7 @@ fn drop_of(d: &VarDictionary) -> Result<Drop, &'static str> {
     let trails = list("trails").iter_shared().map(trail).collect::<Option<Vec<_>>>();
     let pose = d.get("pose").map(|p| block_pose(p).ok_or("pose needs an anchor (Vector3) and a facing (float)")).transpose()?;
     match (placed, trails) {
-        (Some(placed), Some(trails)) => Ok(Drop { mode: d.get("mode").map_or(0, |m| plain::int(&m)), placed, trails, pose, bounding_in: d.get("bounding_in").map_or(0.0, |v| plain::num(&v)).into(), exited: d.get("exited").is_some_and(|v| plain::flag(&v)), ..Default::default() }),
+        (Some(placed), Some(trails)) => Ok(Drop { mode: d.get("mode").map_or(0, |m| plain::int(&m)), placed, trails, pose, bounding_in: d.get("bounding_in").map_or_else(StartInches::default, start_inches), exited: d.get("exited").is_some_and(|v| plain::flag(&v)), ..Default::default() }),
         (None, _) => Err("positions are not all Vector3"),
         _ => Err("trails are not all Vector2"),
     }

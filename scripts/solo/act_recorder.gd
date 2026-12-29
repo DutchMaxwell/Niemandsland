@@ -553,14 +553,26 @@ static func auto(act: int, round_no: int, player: int, unit: String, action: int
 ## shots.jsonl record joins its per-shot aim onto the pick's action (dice_gate.py
 ## inject_split_aim) — never rewrites an already-written line. No-op when NML_ACT_DUMP is
 ## unset, the header never got written, or the line cap is hit.
-static func traced(act: int, tag: String, faces: Array, plus: int, bonus_in: float) -> void:
+static func traced(act: int, tag: String, faces: Array, plus: int, bonus_in: float, unit := "") -> void:
 	var f := _dump_stream()
 	if f == null or _count >= _max or not _header_written:
 		return
-	f.store_line(JSON.stringify({"kind": "traced", "act": act, "tag": tag,
-		"faces": faces, "plus": plus, "bonus_in": bonus_in}, "", true, true))
+	var line := {"kind": "traced", "act": act, "tag": tag, "faces": faces, "plus": plus, "bonus_in": bonus_in}
+	if not unit.is_empty():
+		line["unit"] = unit   # the member who rolled, where squad and joined Hero roll each for himself
+	f.store_line(JSON.stringify(line, "", true, true))
 	f.flush()   # a same-process reader (the unit test) must see the line without a close()
 	_count += 1
+
+
+## The members' start rolls of one activation, a row each: all of them or, where the row limit would cut them, none. One bearer
+## alone on record would replay the other one without his inches and keep a fresh roll from him.
+static func traced_rolls(act: int, own: Dictionary) -> void:
+	if _dump_stream() != null and _header_written and _count + own.size() > _max:
+		push_warning("AiActRecorder: the %d start rolls of act %d do not fit under the row limit, none recorded" % [own.size(), act])
+		return
+	for key in own:
+		traced(act, "bounding_d3", [], int(own[key]), float(own[key]), str(key))
 
 
 ## AI-G4 H1a (rules 3.6, EPOCH_73_V36): the units the activation's CAST LEG changed (and, from the activation's start,
