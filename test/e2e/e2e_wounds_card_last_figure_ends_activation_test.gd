@@ -34,8 +34,13 @@ func test_closing_the_card_on_the_fallen_last_figure_ends_the_activation(seat: S
 	assert_bool(gu.is_destroyed()).override_failure_message("fixture: the last figure still stands").is_true()
 	assert_bool(gu.is_activated).override_failure_message("ended under the open card").is_false()
 	card.close()
-	await _t.runner.simulate_frames(6)
-	assert_bool(gu.is_activated).override_failure_message("the fallen unit has nobody who can end it:\n%s" % "\n".join(_t.lines)).is_true()
+	var ended := false
+	for i in 6:
+		await _t.runner.simulate_frames(1)
+		if gu.is_activated:
+			ended = true
+			break
+	assert_bool(ended).override_failure_message("the fallen unit has nobody who can end it:\n%s" % "\n".join(_t.lines)).is_true()
 	assert_bool(CoreActivation.session_open(gu.unit_id)).is_false()
 
 
