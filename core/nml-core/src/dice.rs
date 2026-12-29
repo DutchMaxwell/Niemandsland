@@ -68,6 +68,8 @@ pub struct Tray {
     /// Only a supplied activation can fold a declaration into a different effective action.
     /// Seeded simulations already carry the declared action.
     pub(crate) indirect_held: Option<bool>,
+    /// A zero-inch move counts as Hold for shooting. Keep the declaration for effects spent on commitment.
+    pub(crate) committed_move: Option<i64>,
     /// One-core P3: `say` lines, each stamped with the feed's draws so far.
     lines: Vec<(usize, LogLine)>,
     /// One-core P3: `land` landings, each stamped with the feed's draws so far.
@@ -118,6 +120,9 @@ pub struct VolleyShot {
     pub hold_lost: bool,
 }
 
+/// What the human defender's Parry pick resolved to: an explicit answer, the suggested pick (empty/auto/closed), or a refused answer.
+pub enum ParryPick { Answered(Vec<i64>), Suggested, Refused }
+
 impl Tray {
     /// Notes one volley selection (`VolleyShot`); a no-op on a seeded tray.
     pub fn note_shot(&mut self, shot: impl FnOnce(bool) -> VolleyShot) {
@@ -143,13 +148,13 @@ impl Tray {
     /// engine and what `GodotRng::new` mirrors; a negative seed must land on
     /// the same stream on both sides.
     pub fn seeded(seed: i64) -> Tray {
-        Tray { rng: GodotRng::new(seed), feed: None, zero_draws: false, indirect_held: None, lines: Vec::new(), landings: Vec::new(), outcome_at: None, aimed: None, consolidate: Vec::new(), push: None, shots: Vec::new(), parry_ctx: None, parry_ordinals: Vec::new() }
+        Tray { rng: GodotRng::new(seed), feed: None, zero_draws: false, indirect_held: None, committed_move: None, lines: Vec::new(), landings: Vec::new(), outcome_at: None, aimed: None, consolidate: Vec::new(), push: None, shots: Vec::new(), parry_ctx: None, parry_ordinals: Vec::new() }
     }
 
     /// A tray that continues a generator already in flight — how a replay
     /// reaches a recorded position in the stream.
     pub fn from_rng(rng: GodotRng) -> Tray {
-        Tray { rng, feed: None, zero_draws: false, indirect_held: None, lines: Vec::new(), landings: Vec::new(), outcome_at: None, aimed: None, consolidate: Vec::new(), push: None, shots: Vec::new(), parry_ctx: None, parry_ordinals: Vec::new() }
+        Tray { rng, feed: None, zero_draws: false, indirect_held: None, committed_move: None, lines: Vec::new(), landings: Vec::new(), outcome_at: None, aimed: None, consolidate: Vec::new(), push: None, shots: Vec::new(), parry_ctx: None, parry_ordinals: Vec::new() }
     }
 
     /// Re-seeds in place, as a second `seed_tray_rng` call would.
@@ -193,7 +198,7 @@ impl Tray {
     /// and Fatigue Debuff move nothing. A wrong group still sets `mismatch`.
     pub fn supplied_with(groups: Vec<Vec<u8>>, check: bool) -> Tray {
         let feed = Feed { groups, next: 0, starved_at: None, mismatch: None, placed: None, placed_trails: None, placed_pose: None, walked_way: false, placed_free: false, teleport_space: None, kinds: Vec::new(), owners: Vec::new(), split_takedown: Vec::new(), wound_choices: Vec::new(), interference_choices: Vec::new(), strike_back_choices: Vec::new(), blast_choices: Vec::new(), free_choices: Vec::new(), protection_tests: crate::dice::protection::ProtectionTests::default(), blast_at: None, blast_left: Vec::new(), alloc_landed: Vec::new(), choice_seq: 0, casts: Vec::new(), cast_payments: Vec::new(), cast_refused: None, paid: (false, false, false), paid_pre_melee: [0, 0], no_step: false, no_defender_step: false, casts_only: false, check, starved_selection: false };
-        Tray { rng: GodotRng::new(0), feed: Some(feed), zero_draws: false, indirect_held: None, lines: Vec::new(), landings: Vec::new(), outcome_at: None, aimed: None, consolidate: Vec::new(), push: None, shots: Vec::new(), parry_ctx: None, parry_ordinals: Vec::new() }
+        Tray { rng: GodotRng::new(0), feed: Some(feed), zero_draws: false, indirect_held: None, committed_move: None, lines: Vec::new(), landings: Vec::new(), outcome_at: None, aimed: None, consolidate: Vec::new(), push: None, shots: Vec::new(), parry_ctx: None, parry_ordinals: Vec::new() }
     }
 
     /// The supplied feed, if this tray has one.
@@ -560,7 +565,7 @@ impl Tray {
     }
 
     /// A Parry event reaches its choice `id`: the human defender is offered one when the event needs a choice.
-    pub fn parry_pick(&mut self, id: &str, owner: &str, event: &Event, faces: &[u8], human: bool) -> Option<Vec<i64>> {
+    pub fn parry_pick(&mut self, id: &str, owner: &str, event: &Event, faces: &[u8], human: bool) -> Option<ParryPick> {
         if !event.ask || !human { return None; }
         if self.feed.as_ref()?.free_choices.iter().all(|c| c.id != id) {
             self.offer_free(id.to_string(), None);
@@ -571,11 +576,13 @@ impl Tray {
             c.parry = Some(event.question(faces));
         }
         let answer = answer?;
+        let suggested = answer.is_empty() || answer == "auto";
         match event.validate(&answer, faces) {
-            Ok(counts) => Some(counts),
+            Ok(_) if suggested => Some(ParryPick::Suggested),
+            Ok(counts) => Some(ParryPick::Answered(counts)),
             Err(why) => {
                 if let Some(c) = self.feed.as_mut().and_then(|f| f.free_choices.iter_mut().find(|c| c.id == id)) { c.bad = Some(why); }
-                None
+                Some(ParryPick::Refused)
             }
         }
     }
@@ -4024,11 +4031,17 @@ pub(crate) fn parry_strike(pending: &mut [Pending<'_>], def: &Ctx, def_owner: &s
         let owner = tray.parry_ctx.as_ref().map_or_else(|| def_owner.to_string(), |x| x.2.clone());
         let human = tray.parry_ctx.as_ref().is_some_and(|x| x.3);
         let chosen = event.ask.then(|| tray.parry_pick(&parry_id, &owner, &event, &parry_faces, human)).flatten();
-        let counts = chosen.as_ref().unwrap_or(&event.recommendation);
-        if let Some(c) = chosen.as_ref().filter(|c| *c != &event.recommendation) {
-            let line = event.cancel_line(def_owner, c);
-            out.log.push(line.clone());
-            say_rule(tray, "parry", def.side, || line);
+        let counts = match &chosen { Some(ParryPick::Answered(c)) => c, _ => &event.recommendation };
+        if human && event.ask {
+            let line = match &chosen {
+                Some(ParryPick::Answered(c)) => event.cancel_line(def_owner, c),
+                Some(ParryPick::Suggested) => format!("{} (suggested)", event.cancel_line(def_owner, &event.recommendation)),
+                _ => String::new(),
+            };
+            if !line.is_empty() {
+                out.log.push(line.clone());
+                say_rule(tray, "parry", def.side, || line);
+            }
         }
         for ((i, six), cut) in at.into_iter().zip(event.mask(counts)) {
             if !cut { continue; }

@@ -105,6 +105,8 @@ const SORT_ANIM_RESTING_Y: float = 0.0  # Table surface height for all models
 
 # Drag distance tracking
 var _drag_start_positions: Dictionary = {}  # Object -> start position mapping
+# True while the drag in flight began on a live link, so losing the link puts it back.
+var _drag_was_networked := false
 # #162: pre-drag yaw per object — auto-face rewrites rotation.y on drop; the take-back
 # must restore the ORIGINAL facing.
 var _drag_start_rotations: Dictionary = {}
@@ -395,7 +397,10 @@ func _process(delta: float) -> void:
 	else:
 		_rotation_broadcast_timer = 0.0
 	if _is_dragging:
-		_send_held(delta)
+		if _drag_was_networked and not _is_networked():
+			on_link_lost()
+		else:
+			_send_held(delta)
 
 
 ## Game-state gate — NOT a UI gate. Mouse OCCLUSION is the engine's job now (see _unhandled_input);
@@ -1618,6 +1623,7 @@ func _start_dragging(screen_pos: Vector2) -> void:
 		return
 
 	_is_dragging = true
+	_drag_was_networked = _is_networked()
 	_hover_glow.set_target(null)
 	if _hover_hint_obj != null:
 		_hover_hint_obj = null
@@ -1987,6 +1993,24 @@ func _send_held(delta: float) -> void:
 		_network_manager.broadcast_move_batch(batch)
 
 
+## A figure this table holds gets an incoming authoritative move as its rollback pose, even off turn, so
+## release or Escape leaves it on the moved place instead of bringing it back to the drag's start.
+func on_authoritative_move_networked(node: Node3D, at: Vector3) -> void:
+	if _is_dragging and node != null and _drag_start_positions.has(node):
+		_drag_start_positions[node] = at
+		if node == _drag_anchor_object:
+			_drag_anchor_position = at
+			_drag_path_points = PackedVector2Array([Vector2(at.x, at.z)])
+
+
+## The link is gone (server lost, host paused, session closed): put back what the hand holds without
+## announcing into the dead link. Idempotent with the guest's close (`_let_go`): whichever runs first
+## restores, the second finds nothing held.
+func on_link_lost() -> void:
+	if _is_dragging or not _rotation_capture.is_empty():
+		put_back_what_is_held()
+
+
 func _restore_drag_start(restore_facing: bool, told := true) -> void:
 	var restore_batch: Array = []
 	var turned_back: Array = []
@@ -2075,6 +2099,7 @@ func _drag_moved_at_all() -> bool:
 func _reset_drag_state() -> void:
 	_release_positions.clear()
 	_is_dragging = false
+	_drag_was_networked = false
 	_held_unsent = false
 	_move_broadcast_timer = 0.0
 	_coherency_update_timer = 0.0

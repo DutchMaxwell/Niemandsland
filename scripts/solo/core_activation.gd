@@ -485,7 +485,7 @@ static func applies(main) -> bool:
 ## unless it is turned on. P4.D-27: the kinds in CHOICE_DEFAULT_ON start ON instead - `NML_ONE_CORE_CHOICE_WOUND_ALLOC=0`
 ## (or "off") is the way back until the switch and the #172 guard are deleted. Tests set the entry per kind. CC-14a / one-core-cast K1:
 ## `interference` (a foe's token spend against an AI cast, `interference:<seq>:<caster>:<slot>`) starts ON with the cast door.
-const CHOICE_KINDS := ["takedown_model", "wound_alloc", "interference", "strike_back", "reanimation"]
+const CHOICE_KINDS := ["takedown_model", "wound_alloc", "interference", "strike_back", "reanimation", "parry_pick"]
 const CHOICE_DEFAULT_ON := ["feat", "takedown_model", "wound_alloc", "strike_back", "versatile_mode", "versatile_defense", "spot_markers", "tag_target",
 	"blast_split", "push", "push_to", "push_replace", "post_melee", "mind_control", "interference", "reanimation", "hero_morale", "reckless_piercing"]
 static var _choice_on: Dictionary = {}
@@ -1610,15 +1610,31 @@ static func choice_purpose(id: String, transcript: Array = []) -> String:
 			return "hero morale choice"
 		"reanimation":
 			return "Reanimation allocation"
+		"parry_pick":
+			return "Parry choice"
 	return "choice"
+
+
+static func _parry_answer_fits(option: String) -> bool:
+	if option.is_empty() or option == "auto":
+		return true
+	var parts := option.split("@")
+	if parts.size() > 2 or (parts.size() == 2 and parts[1].is_empty()):
+		return false
+	for part in parts[0].split(","):
+		if not part.strip_edges().is_valid_int() or int(part.strip_edges()) < 0:
+			return false
+	return true
 
 
 ## Whether an owner's answer fits the choice the core opened: one of its options, or - the wound allocation - a list of
 ## them (`slot:1,slot:1,slot:0`, a slot may repeat). The one test both the owner's reply and the driver go through.
 static func answer_fits(id: String, options: Array, option: String) -> bool:
+	var kind := id.get_slice(":", 0)
+	if kind == "parry_pick":
+		return _parry_answer_fits(option)
 	if option.is_empty():
 		return false
-	var kind := id.get_slice(":", 0)
 	if kind == "feat":
 		return option in ["use", "keep"] and options.has(option)
 	if kind == "post_melee" and id.ends_with(":target"):
@@ -1832,9 +1848,11 @@ static func drive(main, h: int, unit: GameUnit, transcript: Array, ai: bool,
 			var words: Dictionary = core.pick_card(h, id, options)   # the core writes a pick's card: title, sentence, buttons
 			words.merge(retry.get(id, {}))
 			retry.erase(id)
+			var parry_ctx := {"groups": r.get("groups", []), "blocked": r.get("blocked", 0),
+				"recommendation": r.get("recommendation", []), "faces": r.get("faces", []), "mark": r.get("mark", "")}
 			var option: String = await ask_who_tests(main, owner, id, options) if id.begins_with("hero_morale:") \
 				else await main._owner_choice(owner, id, options, str(words.get("name", choice_purpose(id, transcript))), wounds,
-					_interference_context(main, cx) if interference else words.merged(_versatile_context(main, unit, transcript, id)).merged({"deadly": r.get("deadly", [])}),
+					_interference_context(main, cx) if interference else words.merged(_versatile_context(main, unit, transcript, id)).merged({"deadly": r.get("deadly", []), "parry": parry_ctx}),
 					AttackRecord.seat_of(resume, owner, id))
 			if is_charge and not ai and id.begins_with("post_melee:") and _charging != unit:
 				return {"step": "cancelled"}   # reset_all released the source handle during the prompt
@@ -2974,7 +2992,10 @@ static func ai_transcript(main, unit: GameUnit, report: Dictionary, target: Game
 	var block := _ai_block(main.solo_controller, unit)
 	if not block.is_empty():
 		placed["pose"] = block.pose
-	var tape := [{"t": "begin"}] + ([paid_entry] if start_paid_input else []) + [placed]
+	var tape := [{"t": "begin"}] + ([paid_entry] if start_paid_input else [])
+	if report.get("disembarked", false):
+		tape.append({"t": "exited"})   # The board was captured after the exit, which spent the move.
+	tape.append(placed)
 	if intent.has("teleport") and report.has("teleport_space"):
 		tape.append(report["teleport_space"])
 	tape.append(intent)
@@ -6236,6 +6257,8 @@ static func end(main, gu: GameUnit, on_throw: Callable = Callable()) -> bool:
 	_ending.erase(gu.unit_id)
 	if str(r["step"]) == "done":
 		_note_resolved(main, gu, r)
+		if bool(r.get("volley_fired", false)):   # a strike while it moved is a shot: a step after shooting is offered
+			main._sync_unit_property(gu, "shot_round", main.opr_army_manager.current_round)
 		if not _defer_dangerous_morale():
 			await _ground_morale(main, gu)
 			return (_sessions.has(gu.unit_id) and (_sessions[gu.unit_id] as Dictionary).has("fall_replace") and fall_lock(main, gu)) or _open_last_move(main, gu)
@@ -7653,7 +7676,7 @@ static var _follow_ups := 0   # what runs now outside a noted activation: its st
 
 ## At the host a guest's activation is open until its End is here or the host has settled it, also while they are away.
 static func work_is_open() -> bool:
-	return _follow_ups > 0 or not _told_starts.is_empty() or not settling.is_empty()
+	return _follow_ups > 0 or not (_told_starts.is_empty() and settling.is_empty() and ActionReservation.open_grant.is_empty())
 
 
 static func followed_up(step: Callable) -> Variant:
@@ -7750,6 +7773,7 @@ static func told_start(seat: int) -> Dictionary:
 
 ## The host has lost a player: the time runs for every seat that has an activation open and nobody there.
 static func wait_for_lost(main) -> void:
+	ActionReservation.player_lost(main)
 	for seat: int in _told_starts:
 		if main.network_manager.is_host and main._solo_peer_for_slot(seat) == 0:
 			if settling.get(seat) == THERE: settling[seat] = LOST
@@ -7784,6 +7808,7 @@ static func wait_for_table(main, peer: int, attempt: int) -> void:
 
 ## The room is over: this table waits for nobody any more.
 static func settle_all(main) -> void:
+	ActionReservation.reset()
 	for seat: int in _told_starts.keys():
 		await settle_cut(main, seat, true)
 
@@ -8032,6 +8057,7 @@ static func _say_cut(main, unit: GameUnit) -> void:
 static func reset_all(main) -> void:
 	_tables += 1
 	_follow_ups = 0
+	ActionReservation.reset()
 	for id in _sessions.keys():
 		close_session(main, id, false)   # the host keeps where it began: this game may be closed before it goes back there
 	if main != null and main.save_manager != null:

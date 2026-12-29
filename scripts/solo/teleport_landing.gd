@@ -29,7 +29,8 @@ static func offer(main, unit: GameUnit, tape: Array = [], session: Dictionary = 
 	var mode := AiDecision.Action.HOLD if early else int(tape[-1].kind)
 	var pick := {"spots": {}}
 	session["landing"] = pick
-	if rule == "Teleport" and mode == AiDecision.Action.HOLD: return false
+	var cap_in: float = CoreActivation.rules_core().teleport_reach_in(rule, mode, tape.has({"t": "exited"}), AiActRecorder.rules_epoch)
+	if cap_in <= 0.0: return false
 	if rule == "Ethereal" and tape.any(func(e): return e.t == "placed" and not _fits(main, unit, mode, e)): return false
 	var ghost := TeleportLanding.new()
 	ghost.name = "TeleportLanding"
@@ -41,7 +42,6 @@ static func offer(main, unit: GameUnit, tape: Array = [], session: Dictionary = 
 	var shape := models.map(func(m): return {"off": Vector2(m.node.global_position.x, m.node.global_position.z) - origin, "r": SoloController.model_base_radius_m(m)})
 	ghost._space = {"t": "teleport_space", "from": origin, "radius": sc._deploy_footprint_radius(unit),
 		"walls": sc._rest_walls().duplicate(true), "discs": sc._spacing_zones_world(unit, target)}
-	var cap_in := SoloController.teleport_cap_in(rule, mode == AiDecision.Action.RUSH)
 	pick["space"] = ghost._space
 	# Only a player answer resumes the activation. Losing the table discards the pending action; a start ends there.
 	var abort := ghost._abort.bind(unit.unit_id, early)
