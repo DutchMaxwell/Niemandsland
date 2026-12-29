@@ -568,7 +568,7 @@ func test_the_host_lets_a_guest_start_the_lone_hero_they_picked() -> void:
 	t.net.peer_to_slot[2] = 1
 	t.net.command_received.emit("coordinate_activation", {"nr": 1, "unit": bearer.unit_id, "receiver": hero.unit_id, "round": 1}, 2)
 	await t.runner.simulate_frames(3)
-	t.net.command_received.emit("activation_ask", {"nr": 2, "unit": friend.unit_id, "round": 1}, 2)
+	t.net.command_received.emit("activation_ask", {"nr": 2, "unit": friend.unit_id, "round": 1, "table": t.net.table_number.wire()}, 2)
 	await t.runner.simulate_frames(3)
 	var said := t.net.wire.filter(func(f): return f.t == "activation_answer" and f.to == 2)
 	assert_array(said.map(func(f): return f.p.no)).override_failure_message("\n".join(t.lines)).is_equal([""])

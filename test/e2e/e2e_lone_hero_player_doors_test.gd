@@ -53,6 +53,23 @@ func test_coordinate_gate_and_candidates() -> void:
 	await _t.main._solo_try_coordinate_ai(bearer)
 	assert_bool(receiver.is_activated).is_true()
 
+# The same p.: a unit that was itself handed the turn hands it no further, whichever of its names ends.
+func test_a_lone_hero_handed_the_turn_hands_it_no_further() -> void:
+	_t = await SkirmishTable.boot(self, "S")
+	var bearer := _t.unit("gf", 2, "Bearer", 1, 1, 0.0, 0.0, {}, ["Coordinate"])
+	var host := _lone("gf", 2, "Host", 8.0, 0.0)
+	var third := _t.unit("gf", 2, "Third", 1, 1, 17.0, 0.0)   # out of the bearer's reach, inside the Hero's
+	var hero: GameUnit = host.get_attached_heroes()[0]
+	hero.unit_properties["special_rules"] = ["Hero", "Coordinate"]
+	for u: GameUnit in [bearer, host, hero]:
+		u.unit_properties["faction_folder"] = "human_defense_force"
+	_t.unit("gf", 1, "Foe", 1, 1, 30.0, 0.0)
+	bearer.activate(1)
+	await _t.coordinate_ai(bearer)
+	assert_bool(hero.is_activated).override_failure_message("\n".join(_t.lines)).is_true()
+	await _t.coordinate_ai(hero)
+	assert_bool(third.is_activated).override_failure_message("\n".join(_t.lines)).is_false()
+
 func test_human_auto_charge_list_has_lone_hero() -> void:
 	_t = await SkirmishTable.boot(self, "S")
 	var attacker := _t.unit("gf", 1, "Attacker", 1, 1, 0.0, 0.0,
