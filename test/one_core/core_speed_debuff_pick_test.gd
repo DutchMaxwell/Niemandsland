@@ -99,12 +99,12 @@ func test_pick_the_second_base() -> void:
 		click.position = _main.get_viewport().get_camera_3d().unproject_position(body.global_position)
 		click.pressed = true
 		click.button_index = MOUSE_BUTTON_LEFT
-		_main._solo_model_pick_input(click)
+		_main.get_viewport().push_unhandled_input(click, true)
 		if _main._solo_model_pick.outcome.is_empty():
 			click.button_index = MOUSE_BUTTON_RIGHT
-			_main._solo_model_pick_input(click)
+			_main.get_viewport().push_unhandled_input(click, true)
 	answer_pick.call_deferred()
-	var ans: String = await _main._solo_choice_local(u, "tag_target:%s:Speed Debuff" % u.unit_id, options)
+	var ans: String = await SoloHarness.choice_local(_main, u, "tag_target:%s:Speed Debuff" % u.unit_id, options)
 	assert_str(ans).is_equal(wanted)
 
 
