@@ -69,7 +69,7 @@ impl Event {
         }
         format!("{:016x}", crate::boardgen::plain::fnv1a64(input.as_bytes()))
     }
-    /// The battle-log line for a pick that differs from the recommendation: rule, unit, every group's count and facts.
+    /// The battle-log line for a Parry pick: rule, unit, every group's count and facts.
     pub fn cancel_line(&self, owner: &str, counts: &[i64]) -> String {
         let parts: Vec<String> = self.groups.iter().zip(counts).map(|(g, &n)| {
             let mut facts = format!("AP {}", g.ap);
