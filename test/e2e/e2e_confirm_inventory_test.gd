@@ -151,6 +151,7 @@ func _load_round(slots: Array, automation: int, round_no := 4, mission := "") ->
 	state.game_state.solo_mission.id = mission
 	state.game_state.game_phase = OPRArmyManager.GamePhase.PLAYING
 	state.game_state[RulesAutomation.SAVE_KEY] = automation
+	state.game_state.match_over = ""   # the file is a running battle, whatever the table it is taken from has played
 	var path := "user://round_action_%d.nml" % Time.get_ticks_usec()
 	assert_int(_main.save_manager.save_state_to_file(state, path)).is_equal(OK)
 	assert_int(await _main.save_manager.load_game(path)).is_equal(OK)
