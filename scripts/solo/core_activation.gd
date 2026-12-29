@@ -4448,6 +4448,7 @@ static func _land_stamps(main, gu: GameUnit, d: Dictionary) -> void:
 		# of melee-only once-per-round stamps (`growth_strike_round` -> `regenerative_strength_round`).
 		var first_pick: bool = key == "versatile_pick_round" and value == int(main.opr_army_manager.current_round) and was < value   # the core latched this round, the table did not (see `_land_versatile_mode`)
 		first_pick = first_pick or key == "act_moved_round"   # lead ruling R2: the core is the only writer of the own-activation move stamp
+		first_pick = first_pick or key == "fired_round"   # the core is the only writer of who fired in a joined unit
 		first_pick = first_pick or key == "vs_mark_round"   # the core is the only writer of the Mark latch: the table writer left the volley with #3546
 		first_pick = first_pick or key == "spot_round"   # R5: the core is the only writer of the Spotter's stamp (the radial records a pick)
 		first_pick = first_pick or key == "mind_control_moved_round"   # the core is the only writer: an ability or a spell moves the target there
@@ -7652,7 +7653,7 @@ static var _follow_ups := 0   # what runs now outside a noted activation: its st
 
 ## At the host a guest's activation is open until its End is here or the host has settled it, also while they are away.
 static func work_is_open() -> bool:
-	return _follow_ups > 0 or not _told_starts.is_empty() or not settling.is_empty()
+	return _follow_ups > 0 or not (_told_starts.is_empty() and settling.is_empty() and ActionReservation.open_grant.is_empty())
 
 
 static func followed_up(step: Callable) -> Variant:
@@ -7749,6 +7750,7 @@ static func told_start(seat: int) -> Dictionary:
 
 ## The host has lost a player: the time runs for every seat that has an activation open and nobody there.
 static func wait_for_lost(main) -> void:
+	ActionReservation.player_lost(main)
 	for seat: int in _told_starts:
 		if main.network_manager.is_host and main._solo_peer_for_slot(seat) == 0:
 			if settling.get(seat) == THERE: settling[seat] = LOST
@@ -7783,6 +7785,7 @@ static func wait_for_table(main, peer: int, attempt: int) -> void:
 
 ## The room is over: this table waits for nobody any more.
 static func settle_all(main) -> void:
+	ActionReservation.reset()
 	for seat: int in _told_starts.keys():
 		await settle_cut(main, seat, true)
 
@@ -8031,6 +8034,7 @@ static func _say_cut(main, unit: GameUnit) -> void:
 static func reset_all(main) -> void:
 	_tables += 1
 	_follow_ups = 0
+	ActionReservation.reset()
 	for id in _sessions.keys():
 		close_session(main, id, false)   # the host keeps where it began: this game may be closed before it goes back there
 	if main != null and main.save_manager != null:
