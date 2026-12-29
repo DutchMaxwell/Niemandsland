@@ -47,3 +47,30 @@ fn a_hit_and_run_step_is_not_an_own_activation_move() {
     assert_eq!(st.moved_round[0], st.round, "the step still stamps moved_round");
     assert_eq!(st.act_moved_round[0], -1, "but not the own-activation stamp");
 }
+
+/// The inches unit 0's models moved past the front of its block, which stood at the origin.
+fn front_lag(before: &State, after: &State) -> f64 {
+    let by = |i: usize| after.positions[0][0][i] - before.positions[0][0][i] - after.regiment[0].unwrap().anchor[i];
+    by(0).hypot(by(2)) / IN2M
+}
+
+/// AoF: Regiments: the straight stand-ins for a solved move (no board, the search's playouts) take the front along too.
+#[test]
+fn a_straight_stand_in_move_takes_the_block_front_along() {
+    let epoch = crate::acts::PENDING_EPOCH_AOFR_BLOCK_MOVE;
+    let (mut st, statics) = har_line();
+    st.regiment = vec![None; 4];
+    st.regiment[0] = Some(crate::state::RegimentPose { facing_rad: 0.0, anchor: [0.0; 3], frontage: 1, start_models: 1 });
+    let seams = Seams { rules_epoch: epoch, ..Seams::default() };
+    let mut kited = st.clone();
+    tray_hit_and_run(&statics, &mut kited, 0, seams, Cover::Recorded(None), false);
+    assert!(kited.positions[0] != st.positions[0], "fixture: the step is taken");
+    assert!(front_lag(&st, &kited) < 1e-4, "Hit and Run: {}\"", front_lag(&st, &kited));
+    let mut walked = advance_to(6.0);
+    walked.unit = st.key(0).to_string();
+    let index = st.roster.keys.iter().cloned().enumerate().map(|(i, k)| (k, i)).collect();   // the fixture names no index
+    st.roster = Rc::new(crate::state::Roster { keys: st.roster.keys.clone(), index, profile: st.roster.profile.clone() });
+    let next = resolve_on_board(&statics, &st, &walked, &small_board(), seams).expect("the walk resolves");
+    assert!(next.positions[0] != st.positions[0], "fixture: the unit walks");
+    assert!(front_lag(&st, &next) < 1e-4, "walk: {}\"", front_lag(&st, &next));
+}

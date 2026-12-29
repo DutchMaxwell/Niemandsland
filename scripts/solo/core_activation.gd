@@ -1410,6 +1410,7 @@ static func pick_push_replace(main, gu: GameUnit, hints: Array) -> String:
 	if slot < 0 or slot >= alive.size():
 		return "auto"
 	var pushed: ModelInstance = alive[slot]
+	var asked: String = main._solo_owner_active_key   # the other table's question: the card below takes it, and the drag ends with it too
 	if not await main._solo_ask("Place the rest", "%s's model %d was pushed.\nPlace the other models within 1 in of it?" % [gu.get_name(), slot + 1],
 			"I place", "Place for me"):
 		return "auto"
@@ -1422,24 +1423,45 @@ static func pick_push_replace(main, gu: GameUnit, hints: Array) -> String:
 	var r := SoloController.model_base_radius_m(pushed) + 0.0254
 	(ring.mesh as TorusMesh).inner_radius = r - 0.003
 	(ring.mesh as TorusMesh).outer_radius = r + 0.003
+	var stood: Dictionary = main.object_manager.loose_places(gu)
 	replace_pick = {"unit": gu, "out": []}
 	main._log_rule_event(BattleLog.Category.MOVEMENT, "Push: drag %s's other models within 1 in of model %d, then Enter - Esc places for you" % [gu.get_name(), slot + 1])
 	var out: Array = replace_pick["out"]
-	while out.is_empty() and is_instance_valid(main) and main.is_inside_tree() and not replace_pick.is_empty():
-		await main.get_tree().process_frame
+	main._solo_owner_active_key = asked
+	var placed := await _placed(main, out)
 	if is_instance_valid(ring):
 		ring.queue_free()
-	replace_pick = {}
-	if not out.is_empty():
-		main.answer_stands()
-	if out.is_empty() or str(out[0]) != "done":
+	if not placed:
 		return "auto"
+	replace_pick = {}
+	main.answer_stands()
+	var ok := not out.is_empty() and str(out[0]) == "done"
 	var spots := PackedStringArray()
-	for k in alive.size():
-		if k != slot and (alive[k] as ModelInstance).node != null:
-			var p: Vector3 = (alive[k] as ModelInstance).node.global_position
-			spots.append("%d:%f,%f,%f" % [k, p.x, p.y, p.z])
+	for k in (alive.size() if ok else 0):
+		var nd: Node3D = (alive[k] as ModelInstance).node
+		if k != slot and nd != null and not main.object_manager.is_parked(nd):   # removed meanwhile: no place
+			spots.append("%d:%f,%f,%f" % [k, nd.global_position.x, nd.global_position.y, nd.global_position.z])
+	for node in stood:   # the answer lands from where they stood
+		if is_instance_valid(node) and not main.object_manager.is_parked(node):
+			node.global_position = stood[node]
 	return ";".join(spots) if not spots.is_empty() else "auto"
+
+
+## Waits until the drag of `replace_pick` is answered into `out`. Nobody waits for the answer any more (the time is over, the one
+## who asked is gone): it closes, what is held goes back, and no take-back leads to a place that was only shown. False then, and
+## when a load or a teardown has discarded it.
+static func _placed(main, out: Array) -> bool:
+	var key: String = main._bind_owner_cancel(func() -> void:
+		if is_same(replace_pick.get("out"), out):
+			main.object_manager.put_back_what_is_held()
+			main.answer_stands()
+			replace_pick = {})
+	while out.is_empty() and is_instance_valid(main) and main.is_inside_tree() and is_same(replace_pick.get("out"), out):
+		await main.get_tree().process_frame
+	if not is_instance_valid(main):   # the table is gone, and the drag with it
+		return false
+	main._solo_owner_cancel.erase(key)
+	return is_same(replace_pick.get("out"), out)
 
 
 ## Player drag for a post-melee consolidation (up to 3") or 1" pull-back (`post_melee:<unit>`): reuses `replace_pick`
@@ -1470,16 +1492,7 @@ static func pick_post_melee(main, gu: GameUnit, hints: Array, retry := {}) -> St
 		main._log_rule_event(BattleLog.Category.MOVEMENT, msg)
 	main._show_toast(msg)
 	var out: Array = replace_pick["out"]
-	var key: String = main._bind_owner_cancel(func() -> void:   # nobody waits for the answer any more: nothing is dragged for it either
-		if is_same(replace_pick.get("out"), out):
-			main.object_manager.put_back_what_is_held()
-			main.answer_stands()   # and no take-back leads to a place that was only shown
-			replace_pick = {})
-	while out.is_empty() and is_instance_valid(main) and main.is_inside_tree() and is_same(replace_pick.get("out"), out):
-		await main.get_tree().process_frame
-	if is_instance_valid(main):   # the table may be gone, and the drag with it
-		main._solo_owner_cancel.erase(key)
-	if not is_same(replace_pick.get("out"), out):
+	if not await _placed(main, out):
 		return "auto" if block else ""   # A load or teardown discarded this choice. Never restore its old positions.
 	replace_pick = {}
 	main.answer_stands()
@@ -2399,12 +2412,12 @@ static func run_start(main, unit: GameUnit) -> Dictionary:
 	var rolled := false
 	var successes := 0
 	var acted := false
-	var table_no := _tables
-	var table_gen: int = main._table_generation
+	var outcome := {}
+	var mark := start_mark(unit)
+	var standalone := mark.is_empty()
+	if standalone: mark = begin_start_mark(main, unit)
 	for _step in 8:
-		if _tables != table_no or main._table_generation != table_gen:
-			_say_cut(main, unit)
-			break
+		if not start_mark_live(main, unit, mark): break
 		var inputs := t
 		if not main._solo_batch and not main._solo_both_ai:
 			var probes := reanimation_probes(main, unit, t)
@@ -2414,7 +2427,6 @@ static func run_start(main, unit: GameUnit) -> Dictionary:
 		var kind_step := str(r.get("step", ""))
 		if kind_step == "need_roll":
 			rolled = true
-			acted = true
 			var target := int(r.get("target", 5))
 			var label: String = "AI (%s)" % unit.get_name() if ai else main._roller_label(unit)
 			var purpose := "Reanimation: %d+ restores models/wounds" % target
@@ -2452,15 +2464,18 @@ static func run_start(main, unit: GameUnit) -> Dictionary:
 				var txt := str((line as Dictionary).get("text", ""))
 				main._log_rule_event(int((line as Dictionary).get("category", BattleLog.Category.COMBAT)),
 					txt, ai, str((line as Dictionary).get("detail", "")))
-			if rolled or bool(r["shaken_skip"]):
-				main._sync_unit_property(unit, "reanimated_round", cur_round)
 			var landed := _land_reanimation(main, unit, r.get("revived", []), r.get("healed", []), alive_slots, dead_pools)
+			if rolled or bool(r["shaken_skip"]) or not landed.restored.is_empty():
+				unit.unit_properties["reanimated_round"] = cur_round
+				outcome["reanimation"] = landed.restored
 			acted = rolled or int(landed["models"]) > 0 or int(landed["wounds"]) > 0
 			break
 		push_error("CoreActivation.run_start: %s unexpected step %s" % [unit.get_name(), r])
 		break
 	core.release(h)
-	return {"acted": acted or rolled}
+	if standalone: finish_start_mark(main, unit, mark)
+	outcome["acted"] = acted or rolled
+	return outcome
 
 
 ## Snap a world point onto the table surface height (the surface provider the solo controller carries).
@@ -2472,9 +2487,10 @@ static func surface_snap(main, p: Vector3) -> Vector3:
 ## Land `done["healed"]` and `done["revived"]` from `step_activation` `Start` onto the live table models.
 ## Each revived entry names its casualty (`dead`: the ordinal among the unit's casualties at the start, `dead_pools[unit][dead]`):
 ## the door lands exactly that model and picks none itself; an entry without a valid name is a defect (push_error, skipped).
-## Regiment members keep their tray rank (no world-position write, no broadcast_move); loose models snap to surface and sync wounds then move.
+## Collect final wounds and loose positions for a single start message. The tray places its own members.
 static func _land_reanimation(main, unit: GameUnit, revived: Array, healed: Array,
 		alive_slots: Dictionary, dead_pools: Dictionary) -> Dictionary:
+	var restored: Array = []
 	var models_back := 0
 	var wounds_back := 0
 	for item in healed:
@@ -2491,8 +2507,7 @@ static func _land_reanimation(main, unit: GameUnit, revived: Array, healed: Arra
 		wounds_back += maxi(m.wounds_current - before_w, 0)
 		if main.radial_menu_controller != null:
 			main.radial_menu_controller._update_wound_marker(m)
-		if main.network_manager != null and main.network_manager.has_method("broadcast_model_wounds"):
-			main.network_manager.broadcast_model_wounds(m)
+		restored.append([uid, m.model_index, m.wounds_current, null])
 	var landed_dead := {}
 	for item in revived:
 		var d := item as Dictionary
@@ -2511,9 +2526,7 @@ static func _land_reanimation(main, unit: GameUnit, revived: Array, healed: Arra
 		landed_dead[uid] = landed_k
 		var m := dp[k] as ModelInstance
 		if main.radial_menu_controller != null:
-			# Send the block's final wounds once. A temporary full heal would erase a peer's picked loss.
-			var pooled := AiActRecorder.rules_epoch >= AiActRecorder.EPOCH_AOFR_BLOCK_MOVE and RegimentTray.host_tray(m.node) != null
-			main.radial_menu_controller._revive_single_model(m, gu, not pooled)
+			main.radial_menu_controller._revive_single_model(m, gu, false)
 		else:
 			m.reset_wounds()
 		m.wounds_current = clampi(w, 1, maxi(m.wounds_max, 1))
@@ -2526,13 +2539,11 @@ static func _land_reanimation(main, unit: GameUnit, revived: Array, healed: Arra
 		wounds_back += maxi(m.wounds_current - 1, 0)
 		if main.radial_menu_controller != null:
 			main.radial_menu_controller._update_wound_marker(m)
-		if main.network_manager != null and main.network_manager.has_method("broadcast_model_wounds"):
-			main.network_manager.broadcast_model_wounds(m)
-		if not in_regiment:
-			main._broadcast_restored_position(m)
+		var at = m.node.global_position if not in_regiment and is_instance_valid(m.node) else null
+		restored.append([uid, m.model_index, m.wounds_current, at])
 	if models_back > 0 or wounds_back > 0:
 		main._solo_rule_float(unit, "Reanimation +%d" % (models_back + wounds_back), Color(0.5, 1.0, 0.6))
-	return {"models": models_back, "wounds": wounds_back}
+	return {"models": models_back, "wounds": wounds_back, "restored": restored}
 
 ## The success target the tray stamps on a Dangerous test's roll (`sim.rs` DANGEROUS_TARGET): a 1 wounds, never a 6.
 const DANGEROUS_TARGET := 6
@@ -2933,6 +2944,8 @@ static func run_ai_charge(main, unit: GameUnit, report: Dictionary) -> bool:
 	var t: Array = [{"t": "begin"}, {"t": "paid", "start": true, "dangerous": true, "beats": not report.has("charge_door"),
 		"surprise": not report.has("charge_door"), "pre_melee": pre_melee}.merged(wounds_start(main, unit)),
 		{"t": "intent", "kind": AiDecision.Action.CHARGE, "charge": target.unit_id, "no_defender_step": not main._solo_is_ai_unit(target)}]
+	if report.has("bounding_in"):   # the start is paid, rolled inches and all: without them the core rolls again from its own seed
+		(t[1] as Dictionary)["bounding_in"] = report["bounding_in"]
 	var wounds := [main._solo_unit_wounds_now(unit), main._solo_unit_wounds_now(target), main._solo_combined_alive(target)]
 	main._solo_stage_begin("%s charges %s" % [unit.get_name(), target.get_name()])
 	_charge_landing = true
@@ -4781,7 +4794,8 @@ static func bands(main, gu: GameUnit, member: GameUnit = null) -> Dictionary:
 		var b := float(replace_pick["band"])   # a way back after a melee can be a fraction, like 1.19 in
 		return {"advance": b, "rush": b, "charge": b}
 	if last_move_open(gu):
-		var own := int(_last_move(gu)["in"])
+		var steps: Dictionary = _last_move(gu)["own"]
+		var own := int(_last_move(gu)["in"] if steps.is_empty() else steps.get(member if member != null else gu, {}).get("move_in", 0.0))
 		return {"advance": own, "rush": own, "charge": own}
 	# A joined unit's open activation is the squad's; where its parts move by their own rules, each asks under its own name.
 	var part := member if member != null else gu
@@ -5050,7 +5064,7 @@ static func drop_refused(main, gu: GameUnit, check_only := false) -> bool:
 
 ## Measure every member of a tray at its centre and each loose model at its own base.
 ## Count drops since the last move opened plus the current drag, falling back to straight distance.
-static func _walked_in(main, gu: GameUnit) -> float:
+static func _walked_in(main, gu: GameUnit, member: GameUnit = null) -> float:
 	var last := _last_move(gu)
 	var length_in := func(p: PackedVector2Array) -> float:
 		var d := 0.0
@@ -5058,16 +5072,19 @@ static func _walked_in(main, gu: GameUnit) -> float:
 			d += p[i - 1].distance_to(p[i])
 		return d * METERS_TO_INCHES
 	var walked := {}   # model id -> inches
+	var x := 0.0
+	var whose: Array = [member] if member != null else [gu] + gu.get_attached_heroes()
 	var entries: Array = main.move_trails.ledger.entries if main.move_trails != null else []
 	for i in range(mini(int(last["mark"]), entries.size()), entries.size()):
 		var id := int(entries[i]["model"])
 		walked[id] = float(walked.get(id, 0.0)) + float(entries[i].get("inches", length_in.call(entries[i]["points"])))
+		if whose.any(func(u: GameUnit) -> bool: return u.unit_id == entries[i]["unit"]):
+			x = maxf(x, walked[id])   # also of one who has fallen since
 	var now: Dictionary = main.object_manager.drag_paths()
 	var pieces := {}
-	for m in (main._solo_combat_unit(gu) as GameUnit).get_alive_models_with_attached():
+	for m in member.get_alive_models() if member != null else (main._solo_combat_unit(gu) as GameUnit).get_alive_models_with_attached():
 		var tray := m.node.get_parent() as RegimentTray
 		pieces[tray if tray != null else m.node] = true
-	var x := 0.0
 	for piece: Node3D in pieces:
 		var id := int(piece.get_meta("network_id", 0))
 		var live_in := 0.0
@@ -5081,23 +5098,46 @@ static func _walked_in(main, gu: GameUnit) -> float:
 	return x
 
 
-## The drop check of the last move: the walk of its farthest model against the move's inches. Over it: the line is logged; with
-## Enforce Movement Limit on it is toasted and the drop refused (true), off it stands. The first drop of a step that stands marks
-## the round's use at both tables: whoever loses the connection or loads the other table's file before End gets no second step.
-static func _last_move_refused(main, gu: GameUnit) -> bool:
-	var x := _walked_in(main, gu)
+## The open last move by who makes it: the unit as one, or each member with a step of his own. Rule, inches, the use before it, and the
+## inches walked so far.
+static func _movers(main, gu: GameUnit) -> Dictionary:
 	var last := _last_move(gu)
-	var y := float(last["in"])
-	if last["step"] and x > STOOD_IN and (x <= y + 0.01 or not main.object_manager._strict_movement_enforced()):
-		main._sync_unit_property(main._solo_combat_unit(gu), "hit_and_run_round", main.opr_army_manager.current_round)
-	if x <= y + 0.01:
-		return false
-	var text := "%s: a model moved %.1f\" - the %s allowance is %.1f\"." % [gu.get_name(), x, last["rule"], y]
-	main._log_rule_event(BattleLog.Category.MOVEMENT, text)
-	if not main.object_manager._strict_movement_enforced():
-		return false   # the escape hatch: the overrun is named, the drop stands
-	main._show_toast(text)
-	return true
+	var own: Dictionary = last["own"]
+	if own.is_empty():
+		return {main._solo_combat_unit(gu): {"rule": last["rule"], "move_in": last["in"], "was": last["was"], "walked": _walked_in(main, gu)}}
+	for member: GameUnit in own:
+		own[member]["walked"] = _walked_in(main, gu, member)
+	return own
+
+
+## The drop check of the last move: the walk of its farthest model against the move's inches, for each member by himself where he has a
+## step of his own. Over it: the line is logged; with Enforce Movement Limit on it is toasted and the whole drop refused (true), off it
+## stands.
+static func _last_move_refused(main, gu: GameUnit) -> bool:
+	var movers := _movers(main, gu)
+	var over := []
+	for unit: GameUnit in movers:
+		var x: float = movers[unit]["walked"]
+		var y := float(movers[unit].get("move_in", 0.0))
+		if y == 0.0 and x > STOOD_IN:
+			over.append(str(movers[unit].get("log", "")))
+		elif y > 0.0 and x > y + 0.01:
+			over.append("%s: a model moved %.1f\" - the %s allowance is %.1f\"." % [unit.get_name(), x, movers[unit]["rule"], y])
+	var held: bool = not over.is_empty() and main.object_manager._strict_movement_enforced()
+	for text: String in over:
+		main._log_rule_event(BattleLog.Category.MOVEMENT, text)
+		if held:
+			main._show_toast(text)
+	return held   # with the limit off the overrun is named and the drop stands
+
+
+## A drop of the open step that stands marks the round's use of those who moved, at both tables, and Ctrl+Z gives it back: whoever loses the
+## connection or loads the other table's file before End gets no second step.
+static func _book_step(main, gu: GameUnit) -> void:
+	var movers := _movers(main, gu) if _last_move(gu).get("step", false) else {}
+	for unit: GameUnit in movers:
+		var used: bool = float(movers[unit]["walked"]) > STOOD_IN and float(movers[unit].get("move_in", 0.0)) > 0.0
+		main._sync_unit_property(unit, "hit_and_run_round", main.opr_army_manager.current_round if used else movers[unit]["was"])
 
 
 ## Only an ordinary open move spends its earlier drops. A replacement or consolidation has its own origin.
@@ -6387,6 +6427,20 @@ static func last_move_only(main, gu: GameUnit) -> bool:
 	return true
 
 
+## An attack of `gu` rolled by hand: the core does not know who fired. Where each member has a step of his own, the table trusts the hand:
+## everybody who stands and carries a ranged weapon has fired. `why` opens the line of the log.
+static func note_hand_shot(main, gu: GameUnit, why := "Rolled by hand") -> void:
+	if gu.get_attached_heroes().is_empty() or not bool(main.hit_and_run_proposal(gu, STOOD_IN).get("each", false)):
+		return
+	var fired := ([gu] + gu.get_attached_heroes()).filter(func(member: GameUnit) -> bool:
+		return member.get_alive_count() > 0 and member.source_data is OPRApiClient.OPRUnit \
+			and AiArchetype.max_range_inches((member.source_data as OPRApiClient.OPRUnit).weapons) > 0)
+	for member: GameUnit in fired:
+		main._sync_unit_property(member, "fired_round", main.opr_army_manager.current_round)
+	main._log_rule_event(BattleLog.Category.COMBAT, "%s: the table counts it as a shot of everybody who carries a ranged weapon (%s)" \
+		% [why, ", ".join(fired.map(func(member: GameUnit) -> String: return member.get_name()))])
+
+
 ## Whether an attack of `gu` in this round has had an effect: it is made, also when the link broke before it was over.
 static func attack_landed(gu: GameUnit, round_no: int) -> bool:
 	return round_no in [int(gu.unit_properties.get("shot_round", -1)), int(gu.unit_properties.get("fought_round", -1))]
@@ -6413,6 +6467,8 @@ static func _open_step(main, gu: GameUnit) -> bool:
 	if int(gu.unit_properties.get("shot_round", -1)) != int(main.opr_army_manager.current_round) or _resolved_before(main, gu):
 		return false
 	var a: Dictionary = main.hit_and_run_proposal(gu, STOOD_IN)
+	if bool(a.get("each", false)):
+		return _open_own_steps(main, gu)
 	if not str(a.get("note", "")).is_empty():   # UX-19: only some models carry the rule
 		main._log_rule_event(BattleLog.Category.MOVEMENT, str(a["note"]))
 	if str(a.get("rule", "")).is_empty():
@@ -6421,23 +6477,49 @@ static func _open_step(main, gu: GameUnit) -> bool:
 	return true
 
 
+## The step where squad and Heroes have one each: the core is asked for everybody who stands. Its answers stay with the last move: who may
+## go, by which rule and how far (`move_in`, 0 = not at all, `log` says why).
+static func _open_own_steps(main, gu: GameUnit) -> bool:
+	var own := {}
+	var said := []
+	var rules := []
+	if not ([gu] + gu.get_attached_heroes()).any(func(m: GameUnit) -> bool: return int(m.unit_properties.get("fired_round", -1)) == int(main.opr_army_manager.current_round)):
+		note_hand_shot(main, gu, "The shot was cut off")   # a table left between the first wound and the End
+	for member: GameUnit in [gu] + gu.get_attached_heroes():
+		var a: Dictionary = main.hit_and_run_proposal(member, STOOD_IN) if member.get_alive_count() > 0 \
+				else {"move_in": 0.0, "log": "%s had fallen when the step began - it has none" % member.get_name()}
+		a["was"] = int(member.unit_properties.get("hit_and_run_round", -1))
+		own[member] = a
+		if not str(a.get("note", "")).is_empty():
+			main._log_rule_event(BattleLog.Category.MOVEMENT, str(a["note"]))
+		if not str(a.get("rule", "")).is_empty():
+			said.append("%s: %s may step up to %.0f\"" % [a["rule"], member.get_name(), a["move_in"]])
+			if not a["rule"] in rules:
+				rules.append(a["rule"])
+	if said.is_empty():
+		return false
+	var far: float = own.values().map(func(a: Dictionary) -> float: return float(a.get("move_in", 0.0))).max()
+	_begin_last_move(main, gu, far, " / ".join(rules), "; ".join(said) + " after its shot", true, own)
+	return true
+
+
 ## A model this near its start did not move (inches; the core's DROP_FLOOR_IN).
 const STOOD_IN := 0.1
 
 
-static func _begin_last_move(main, gu: GameUnit, inches: float, rule: String, what: String, step := false) -> void:
+static func _begin_last_move(main, gu: GameUnit, inches: float, rule: String, what: String, step := false, own := {}) -> void:
 	var from := {}
 	var models := gu.get_alive_models_with_attached()
 	for m in models:
 		from[int(m.node.get_meta("network_id", 0))] = Vector2(m.node.global_position.x, m.node.global_position.z)
 	for tray: RegimentTray in RegimentTray.trays_of(models):
 		from[int(tray.get_meta("network_id", 0))] = Vector2(tray.global_position.x, tray.global_position.z)
-	_sessions[gu.unit_id]["last_move"] = {"rule": rule, "in": inches, "step": step, "from": from, "was": int(gu.unit_properties.get("hit_and_run_round", -1)),
+	_sessions[gu.unit_id]["last_move"] = {"rule": rule, "in": inches, "step": step, "own": own, "from": from, "was": int(gu.unit_properties.get("hit_and_run_round", -1)),
 		"mark": main.move_trails.ledger.entries.size() if main.move_trails != null else 0}
 	_sessions[gu.unit_id]["dice"] = true
 	if main.undo_manager != null:
 		main.undo_manager.expire_move_takebacks()   # the move before the shot stands; from here Ctrl+Z takes back this one
-	var msg := "%s — drag up to %.0f\", then press End" % [what, inches]
+	var msg := "%s — drag%s, then press End" % [what, " up to %.0f\"" % inches if own.is_empty() else ""]
 	main._log_rule_event(BattleLog.Category.MOVEMENT, msg)
 	main._show_toast(msg)
 
@@ -6447,18 +6529,24 @@ static func _begin_last_move(main, gu: GameUnit, inches: float, rule: String, wh
 ## first drop goes. A Dash may follow the step.
 static func _close_last_move(main, gu: GameUnit) -> bool:
 	var last := _last_move(gu)
-	var walked := _walked_in(main, gu)
+	var movers := _movers(main, gu)
 	var s: Dictionary = _sessions[gu.unit_id]
 	var way := _last_way(main, gu)
 	s.erase("last_move")
 	if last["step"]:
-		var marked := int(gu.unit_properties.get("hit_and_run_round", -1))
-		gu.unit_properties["hit_and_run_round"] = last["was"]   # the core rules on the step as if its first drop were still to come
-		var a: Dictionary = main.hit_and_run_proposal(gu, minf(walked, last["in"])) if walked > STOOD_IN else {}
-		gu.unit_properties["hit_and_run_round"] = marked
-		main._sync_unit_property(gu, "hit_and_run_round", int(a.get("hit_and_run_round", last["was"])))
-		if not a.is_empty():
-			main._log_rule_event(BattleLog.Category.MOVEMENT, str(a["log"]))
+		var stepped := false
+		for unit: GameUnit in movers:
+			var m: Dictionary = movers[unit]
+			var marked := int(unit.unit_properties.get("hit_and_run_round", -1))
+			unit.unit_properties["hit_and_run_round"] = m["was"]   # the core rules on the step as if its first drop were still to come
+			var a: Dictionary = {} if m["walked"] <= STOOD_IN or m["move_in"] == 0.0 else main.hit_and_run_proposal(unit, minf(m["walked"], m["move_in"])) \
+					if unit.get_alive_count() > 0 else {"hit_and_run_round": marked, "log": "%s: %s stepped after shooting and fell" % [m["rule"], unit.get_name()]}
+			unit.unit_properties["hit_and_run_round"] = marked
+			main._sync_unit_property(unit, "hit_and_run_round", int(a.get("hit_and_run_round", m["was"])))
+			if not a.is_empty():
+				stepped = true
+				main._log_rule_event(BattleLog.Category.MOVEMENT, str(a["log"]))
+		if stepped:
 			main._solo_spend_once_kind(gu, ["offered"])
 	s["ground_rolling"] = true   # a second End waits for the dice, those of the Morale Test too
 	await late_ground_test(main, gu, s, 0, {"from_terrain": true, "stepped": way})
@@ -7727,7 +7815,7 @@ static func moved_while_shaken(main, gu: GameUnit) -> bool:
 
 ## The activation a rejoin cut: its unit, the round, where Cancel would have put each model (by network id) and the move marks.
 static var _cut: Dictionary = {}
-## Starts that are waiting on this table: acting unit instance id -> [main table generation, core table count].
+## Running starts by unit instance. Each mark holds the table generations, round and guest arrival (-1 for host or offline).
 static var _starts_running: Dictionary = {}
 ## Units whose cut line this table has already said (acting unit instance id): one line per cut.
 static var _cut_said: Dictionary = {}
@@ -7806,6 +7894,7 @@ static func _tell_start(main, gu: GameUnit, over := 0) -> void:
 
 static func tell_step(main) -> void:
 	for id: String in _sessions:
+		_book_step(main, main.opr_army_manager.get_game_unit_by_id(id))
 		_tell_start(main, main.opr_army_manager.get_game_unit_by_id(id))
 
 
@@ -8065,12 +8154,16 @@ static func note_exit(main, gu: GameUnit, transport: GameUnit) -> void:
 		push_error("note_exit: the core does not take the place where %s left %s" % [gu.get_name(), transport.get_name()])
 
 
+static func start_mark(gu: GameUnit) -> Array:
+	return _starts_running.get(gu.get_instance_id(), [])
+
+
 ## Whether `gu`'s own start is running on this table.
 static func start_running(main, gu: GameUnit) -> bool:
 	if gu == null:
 		return false
 	var stored: Array = _starts_running.get(gu.get_instance_id(), [])
-	return stored.size() == 2 and int(stored[0]) == int(main._table_generation) and int(stored[1]) == _tables \
+	return stored.size() == 4 and int(stored[0]) == int(main._table_generation) and int(stored[1]) == _tables \
 		and main.opr_army_manager.get_game_unit_by_id(gu.unit_id) == gu
 
 
@@ -8081,30 +8174,29 @@ static func begin_start_mark(main, gu: GameUnit) -> Array:
 	var key := gu.get_instance_id()
 	if _starts_running.has(key):
 		return []
-	var mark: Array = [int(main._table_generation), _tables]
+	var guest: bool = main.network_manager != null and main.network_manager.is_multiplayer_active() and not main.network_manager.is_host
+	var mark: Array = [int(main._table_generation), _tables, main.opr_army_manager.current_round, main._states_arrived if guest else -1]
 	_starts_running[key] = mark
 	return mark
 
 
 ## True while `mark` is the running start of `gu` on this very table and unit.
 static func start_mark_live(main, gu: GameUnit, mark: Array) -> bool:
-	if gu == null or mark.size() != 2:
-		return false
-	var stored: Array = _starts_running.get(gu.get_instance_id(), [])
-	return stored.size() == 2 and int(stored[0]) == int(mark[0]) and int(stored[1]) == int(mark[1]) \
-		and int(main._table_generation) == int(mark[0]) and _tables == int(mark[1]) \
-		and main.opr_army_manager.get_game_unit_by_id(gu.unit_id) == gu
+	return start_running(main, gu) and is_same(start_mark(gu), mark) and main.opr_army_manager.current_round == mark[2] \
+		and (mark[3] < 0 or (main._states_arrived == mark[3] and main.network_manager != null and main.network_manager.is_multiplayer_active()))
 
 
-## Clears `mark` if it is still this unit's running start; false and the one cut line when the table or unit went.
+## Release only this start, even if a different start already runs on the replacement table.
 static func finish_start_mark(main, gu: GameUnit, mark: Array) -> bool:
 	var live: bool = start_mark_live(main, gu, mark)
-	if gu != null and mark.size() == 2:
-		var stored: Array = _starts_running.get(gu.get_instance_id(), [])
-		if stored.size() == 2 and int(stored[0]) == int(mark[0]) and int(stored[1]) == int(mark[1]):
-			_starts_running.erase(gu.get_instance_id())
-	if not live and gu != null:
-		_say_cut(main, gu)
+	if not live and gu != null and not mark.is_empty():
+		if not start_running(main, gu):
+			_say_cut(main, gu)
+		elif main.battle_log != null:
+			var why := "the round changed" if mark[2] != main.opr_army_manager.current_round else "the connection was lost"
+			main.battle_log.log_event(BattleLog.Category.GENERAL, "%s cannot finish its activation start because %s." % [gu.get_name(), why])
+	if gu != null and is_same(start_mark(gu), mark):
+		_starts_running.erase(gu.get_instance_id())
 	return live
 
 

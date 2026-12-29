@@ -3237,8 +3237,8 @@ pub(crate) fn tray_strafing(
         mods::spend_mark_vs(next, target, "Bane Mark");
     }
     // Crossing Strike (army books v3.6.1) is a shot: whoever used the weapon may take the step after shooting.
-    shot.struck = r.volley_fired && rule_on(seams.rules_epoch, crate::acts::PENDING_EPOCH_JOINED_EXTRA_MOVES);
-    step_after::note_shots(next, &r.fired, seams.rules_epoch);
+    step_after::note_shots(next, &r.fired, !shot.struck, seams.rules_epoch);
+    shot.struck |= r.volley_fired && rule_on(seams.rules_epoch, crate::acts::PENDING_EPOCH_JOINED_EXTRA_MOVES);
     let spill = std::mem::take(&mut r.blast_spill);
     let phantom = r.scourge_wounds;
     let def_incoming = r.caused > 0;
@@ -4587,6 +4587,7 @@ fn mind_control_on(
         for p in next.positions[cm].iter_mut() {
             *p = [p[0] + (dir[0] * step_m) as f64, p[1], p[2] + (dir[1] * step_m) as f64];
         }
+        crate::placement::front(next, cm, f64::from(dir[0] * step_m), f64::from(dir[1] * step_m), seams.rules_epoch);
         // H-8 (Plan H): the push is its own step event, in the order it happened: the table moves the unit before
         // the volley's landings, whose `at` is the pushed position.
         let moved_to = next.positions[cm].clone();
@@ -4647,6 +4648,7 @@ fn mind_control_pick(
     if dist_in < 1e-3 { say_mc(tray, shot, format!("{rule}: {tname} fails the morale test — Shaken, stays put")); return true; }
     for cm in chain {
         for q in next.positions[cm].iter_mut() { *q = [q[0] + dx, q[1], q[2] + dz]; }
+        crate::placement::front(next, cm, dx, dz, seams.rules_epoch);
         let moved_to = next.positions[cm].clone();
         tray.land(|| Landing { unit: cm, models: Vec::new(), loss_line: false, moved_to, pose: None });
     }
@@ -4739,7 +4741,7 @@ pub(crate) fn teleport_beat(
         return false;
     }
     for u in chain {
-        crate::placement::shift(next, u, [dx, dz]);
+        crate::placement::shift(next, u, [dx, dz], seams.rules_epoch);
         if let Some(tray) = tray.as_deref_mut() {
             let moved_to = next.positions[u].clone();
             tray.land(|| Landing { unit: u, models: Vec::new(), loss_line: false, moved_to, pose: None });
@@ -5775,6 +5777,7 @@ fn reposition_artillery_for(
         p[0] += (dir[0] * step_m) as f64;
         p[2] += (dir[1] * step_m) as f64;
     }
+    crate::placement::front(next, arty, f64::from(dir[0] * step_m), f64::from(dir[1] * step_m), seams.rules_epoch);
 }
 
 /// `SoloController.best_shoot_target_now` :1141-1171, EXISTENCE-only: the
@@ -6456,6 +6459,7 @@ fn tray_hit_and_run_said(
         p[0] += (dir[0] * step_m) as f64;
         p[2] += (dir[1] * step_m) as f64;
     }
+    crate::placement::front(next, si, f64::from(dir[0] * step_m), f64::from(dir[1] * step_m), seams.rules_epoch);
     // The whole joined formation moves as one (`_moving_models`), the same
     // hero-fold every other rigid move in `resolve_with` applies.
     if seams.hero_attach {
@@ -6482,6 +6486,8 @@ pub struct HitAndRunProposal {
     pub move_in: f64,
     pub log: String,
     pub note: String,
+    /// Each member of this joined unit has a step of his own, so the table asks for each.
+    pub each: bool,
 }
 
 pub fn hit_and_run_proposal(
@@ -6494,7 +6500,7 @@ pub fn hit_and_run_proposal(
     let name = &state.profile(at).name;
     let mut answer = HitAndRunProposal {
         refused: false, hit_and_run_round: if step_taken(state, at, epoch) { state.round } else { state.hit_and_run_round[at] },
-        rule: String::new(), move_in: 0.0, log: String::new(), note: String::new(),
+        rule: String::new(), move_in: 0.0, log: String::new(), note: String::new(), each,
     };
     if replacing || shot_round != state.round {
         return answer;
@@ -6515,7 +6521,11 @@ pub fn hit_and_run_proposal(
             .map(|(n, _, _)| n)
     };
     let fired = !each || state.fired_round[at] == state.round;
-    let rule = (distance_in > 0.0 && state.alive[at] > 0 && fired).then(|| pick(at)).flatten();
+    let carried = (state.alive[at] > 0).then(|| pick(at)).flatten();
+    if let (false, Some(rule)) = (fired, &carried) {
+        answer.note = format!("{rule}: {name} stays put - it did not fire");
+    }
+    let rule = carried.filter(|_| distance_in > 0.0 && fired);
     if let Some(rule) = rule {
         if rule_on(epoch, crate::acts::EPOCH_73_V36) && !each
             && state.attached[si].iter().any(|&h| state.alive[h] > 0 && pick(h).is_none())
@@ -6611,6 +6621,7 @@ fn tray_dash(
             for u in std::iter::once(si).chain(next.attached[si].iter().copied().filter(|_| seams.hero_attach)) {
                 for p in next.positions[u].iter_mut() { p[0] += dx; p[2] += dz; }
             }
+            crate::placement::front(next, si, dx, dz, seams.rules_epoch);
         }
     }
     if next.positions[at] == before { return None; }
@@ -17881,6 +17892,7 @@ fn resolve_with(
         for p in next.positions[si].iter_mut() {
             *p = geom::to_f64(geom::add(geom::to_f32(*p), delta));
         }
+        crate::placement::front(&mut next, si, f64::from(delta[0]), f64::from(delta[2]), seams.rules_epoch);
         // D1-B4b: a joined hero's models move WITH the host. The table plans the
         // host's move over ONE model list that already contains them —
         // `SoloController._moving_models` uses
@@ -18329,7 +18341,6 @@ fn resolve_with(
     // Attack in the table's own pre-attack slot order), every action kind with
     // a tray — see `tray_strafing`; no move trail, no carrier, no crossed
     // enemy rolls nothing.
-    if dice.is_some() { step_after::forget_shots(&mut next, si, seams.rules_epoch); }
     if let (true, Some((tray, shot))) = (beats, dice.as_mut()) {
         tray_strafing(statics, state, &mut next, si, seams, tray, shot, cover);
     }
@@ -19069,8 +19080,8 @@ fn resolve_with(
                                 tray,
                             );
                             // Only the ordinary volley (including split groups), never a cast or a move-through attack.
+                            step_after::note_shots(&mut next, &r.fired, !shot.struck && !shot.volley_fired, seams.rules_epoch);
                             shot.volley_fired |= r.volley_fired;
-                            step_after::note_shots(&mut next, &r.fired, seams.rules_epoch);
                             // WAVE 3, rules-must-log — the arm lowered a
                             // save target; the volley is the one leg whose
                             // over-9" gate can fire the gated aliases.
