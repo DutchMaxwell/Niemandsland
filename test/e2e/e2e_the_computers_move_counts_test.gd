@@ -35,6 +35,8 @@ func _table(sys: String, joined: bool, aboard: bool, gap: float, does: String) -
 	_foe = _t.unit(sys, 1, "Foe", 3, 3, -20.0 + gap, 0.0, {"name": "Cannon", "range_in": 48, "attacks": 1, "count": 3, "rules": []})
 	main.seed_tray_rng(7)
 	main.solo_controller.lesson_hold = does == "holds"
+	if gap > 20.0:   # something to march for
+		main.solo_controller.objectives_provider = func() -> Array: return [Vector3(-8.0 * SkirmishTable.INCH, 0.0, 0.0)]
 	if does != "waits":
 		assert_object(await main._solo_activate_one_ai()).is_same(squad)
 	return squad
@@ -46,8 +48,8 @@ func _marks(squad: GameUnit) -> Array:
 
 
 func test_every_member_that_moved_has_the_mark(sys: String, joined: bool, aboard: bool, gap: float, does: String, test_parameters := [
-		["gf", false, true, 14.0, "shoots"], ["gf", true, true, 14.0, "shoots"], ["aof", true, true, 14.0, "shoots"],
-		["aofr", true, true, 14.0, "shoots"], ["gf", true, false, 14.0, "shoots"],
+		["gf", false, true, 9.0, "shoots"], ["gf", true, true, 9.0, "shoots"], ["aof", true, true, 9.0, "shoots"],
+		["aofr", true, true, 9.0, "shoots"], ["gf", true, false, 14.0, "shoots"],
 		["gf", true, true, 38.0, "walks"], ["aof", false, true, 38.0, "walks"], ["aofr", true, true, 38.0, "walks"],
 		["gf", true, false, 38.0, "walks"], ["aof", false, false, 38.0, "walks"], ["aofr", true, false, 38.0, "walks"],
 		["aof", true, false, 7.0, "walks"], ["gf", true, false, 14.0, "holds"]]) -> void:
@@ -61,7 +63,7 @@ func test_every_member_that_moved_has_the_mark(sys: String, joined: bool, aboard
 
 ## Screened protects the squad until it has acted and moved, and not one shot longer.
 func test_the_players_shot_at_it(does: String, aboard: bool, gap: float, test_parameters := [
-		["waits", false, 38.0], ["holds", false, 38.0], ["walks", false, 38.0], ["walks", true, 38.0], ["shoots", true, 14.0]]) -> void:
+		["waits", false, 38.0], ["holds", false, 38.0], ["walks", false, 38.0], ["walks", true, 38.0], ["shoots", true, 9.0]]) -> void:
 	var squad := await _table("gf", false, aboard, gap, does)
 	assert_bool(await _t.start(_foe)).is_true()
 	_t.lines.clear()
