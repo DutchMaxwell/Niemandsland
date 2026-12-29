@@ -10564,7 +10564,7 @@ func _solo_pick_caster(casters: Array[GameUnit]) -> GameUnit:
 	var card := PromptCard.new("Who casts?", "Each caster has their own spell tokens and spells.", "", "Cancel")
 	card.cancel_value = null
 	for c in casters:
-		var b := HouseStyle.action_line(c.get_name())
+		var b := HouseStyle.action_line("%s (%d)" % [c.get_name(), c.casts_current])
 		b.pressed.connect(card.resolve.bind(c))
 		card.rows.add_child(b)
 	add_child(card)
