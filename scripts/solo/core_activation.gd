@@ -6521,9 +6521,11 @@ static func _step_start(main, gu: GameUnit) -> Dictionary:
 	var models := gu.get_alive_models_with_attached()
 	for node: Node3D in models.map(func(m: ModelInstance) -> Node3D: return m.node) + RegimentTray.trays_of(models):
 		rows[int(node.get_meta("network_id", 0))] = [node.global_position, node.rotation.y]
-	var entries: Array = main.move_trails.ledger.entries if main.move_trails != null else []
+	var drops: Array = []
+	for u: GameUnit in units if main.move_trails != null else []:
+		drops.append_array(main.move_trails.ledger.entries_for_unit(u.unit_id).map(func(e: Dictionary) -> int: return int(e.get("drop_id", -1))))
 	return {"rows": rows, "moved_before": marks.call("moved_round"), "act_moved_before": marks.call("act_moved_round"),
-		"stepped_before": marks.call("hit_and_run_round"), "older_drops": entries.map(func(e: Dictionary) -> int: return int(e.get("drop_id", -1)))}
+		"stepped_before": marks.call("hit_and_run_round"), "older_drops": drops}
 
 
 ## The End of the last move. A step after a shot is the round's one use only if a model moved, however often it was dragged
@@ -6604,6 +6606,7 @@ static func _open_dash(main, gu: GameUnit) -> bool:
 		return false
 	main._sync_unit_property(gu, "dash_round", round_no)
 	_begin_last_move(main, gu, float(d["inches"]), str(d["rule"]), "%s: %s rolled %.0f\"" % [d["rule"], rules_holder(gu).get_name(), d["inches"]])
+	_tell_start(main, gu)   # the step before it is booked: a lost connection does not take it back any more
 	return true
 
 
@@ -8085,14 +8088,14 @@ static func _step_back(main, gu: GameUnit, s: Dictionary) -> void:
 	var step: Dictionary = s.get("step", {})
 	if step.is_empty() or SoloController.unit_gone(gu) or gu.unit_properties.has("embarked_in"):
 		return
-	_put_back(main, gu, step)
+	var went := _put_back(main, gu, step)
 	for u: GameUnit in [gu] + gu.get_attached_heroes():
 		main._sync_unit_property(u, "hit_and_run_round", step["stepped_before"].get(u.unit_id))
-	main._log_rule_event(BattleLog.Category.MOVEMENT, "%s: the step after its shot was cut off and goes back to where it began." % gu.get_name())
+	if went: main._log_rule_event(BattleLog.Category.MOVEMENT, "%s: the step after its shot was cut off and goes back to where it began." % gu.get_name())
 
 
-## `gu` stands again where `s` says it began, at every table.
-static func _put_back(main, gu: GameUnit, s: Dictionary) -> void:
+## `gu` stands again where `s` says it began, at every table. False: it had not left.
+static func _put_back(main, gu: GameUnit, s: Dictionary) -> bool:
 	var here: Array = gu.get_alive_models_with_attached().filter(func(m: ModelInstance) -> bool:
 		return m.node != null and s["rows"].has(int(m.node.get_meta("network_id", 0))))
 	var from: Array = here.map(func(m: ModelInstance) -> Array: return s["rows"][int(m.node.get_meta("network_id", 0))])
@@ -8100,10 +8103,12 @@ static func _put_back(main, gu: GameUnit, s: Dictionary) -> void:
 	_sessions[gu.unit_id] = s.merged({"start_own": here, "start_pos": from.map(func(r: Array) -> Vector3: return r[0]),
 		"start_trays": trays.map(func(t: RegimentTray) -> Array: return [t] + s["rows"][int(t.get_meta("network_id", 0))]),
 		"start_rot": from.map(func(r: Array) -> float: return r[1]), "transcript": []})
-	if has_moved(main, gu) or back_rows(gu).any(func(row: Array) -> bool: return row[0].global_position.distance_to(row[1]) > 0.001 \
-			or absf(angle_difference(row[0].rotation.y, row[2])) > 0.001):   # 1 mm, 0.06 degrees: a small turn alone goes back too
+	var left: bool = has_moved(main, gu) or back_rows(gu).any(func(row: Array) -> bool: return row[0].global_position.distance_to(row[1]) > 0.001 \
+			or absf(angle_difference(row[0].rotation.y, row[2])) > 0.001)   # 1 mm, 0.06 degrees: a small turn alone goes back too
+	if left:
 		reset_to_start(main, gu, "")
 	_sessions.erase(gu.unit_id)
+	return left
 
 
 static func group_has_moved(main, host: GameUnit, rows: Array = []) -> bool:

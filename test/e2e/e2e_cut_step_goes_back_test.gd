@@ -1,0 +1,246 @@
+extends GdUnitTestSuite
+## The link breaks while a guest's unit is in its step after a shot. Nothing of the step is rolled before its End, so it goes back to where it
+## began, with its marks: who comes back has the whole step again, for one who stays away there was none. (GF army book v3.6.1, Hit & Run.)
+## Real: the main scene, the list import, the mouse drags, the shot through the core, the full state sent and received.
+## Constructed: both tables are one (each move and mark reached the host), the other player's answers.
+
+const ArmyImportFlow := preload("res://test/support/army_import_flow.gd")
+const StrafeFacade := preload("res://test/support/strafe_facade.gd")
+const INCH := 0.0254
+const BOOK := {"gf": "ewbra8nv3nq3k27p", "aof": "qtuyeoRfXKlNflK0", "aofr": "qtuyeoRfXKlNflK0"}   # Custodian Brothers, Wood Elves
+const BACK := "Mine: the step after its shot was cut off and goes back to where it began."
+
+var _t: SkirmishTable
+var _tray: ModelInstance
+var _limit: bool = GraphicsSettings.enforce_movement_limit
+
+
+func after_test() -> void:
+	GraphicsSettings.enforce_movement_limit = _limit
+	_tray = null
+	if _t != null:
+		_t.teardown()
+	_t = null
+
+
+func _row(sys: String, id: String, called: String, size: int, rules: Array, more := {}) -> Dictionary:
+	return {"id": id, "selectionId": id + "s", "armyId": BOOK[sys], "name": called, "size": size, "cost": 100, "quality": 3, "defense": 3,
+		"rules": rules.map(func(r: String) -> Dictionary: return {"name": r, "label": r}), "items": [], "upgrades": [], "selectedUpgrades": [],
+		"weapons": [], "loadout": [{"type": "ArmyBookWeapon", "id": id + "w", "name": "Rifle", "range": 24, "attacks": 2, "count": size, "specialRules": []}]}.merged(more, true)
+
+
+## This table is the guest: Mine (with a Captain or as a block) has walked 2" and shot at Foe. Its step is open.
+func _step_open(sys: String, joined := false, rules: Array = ["Hit & Run"]) -> void:
+	GraphicsSettings.enforce_movement_limit = true
+	_t = await SkirmishTable.boot(self, "O")
+	_t.need_epoch(249)
+	var mine := [_row(sys, "a", "Mine", 5, rules)]
+	if joined:
+		mine.append(_row(sys, "h", "Captain", 1, ["Hero"] + rules, {"joinToUnit": "as"}))
+	await _t.import_data({"id": "l1", "name": "One", "gameSystem": sys, "specialRules": [], "units": mine}, 1)
+	await _t.import_data({"id": "l2", "name": "Two", "gameSystem": sys, "specialRules": [], "units": [_row(sys, "b", "Foe", 10, [])]}, 2)
+	_t.main.opr_army_manager.game_phase = OPRArmyManager.GamePhase.PLAYING
+	_t.main.opr_army_manager.rules_automation = RulesAutomation.Level.AUTOMATIC
+	_put("Mine", 0.0, 12.0)
+	_put("Foe", 0.0, -4.0)
+	if joined:
+		_put("Captain", 3.0, 13.6)
+	if sys == "aofr":
+		_tray = ModelInstance.new()
+		_tray.node = _t.main.opr_army_manager.form_regiment(_unit("Mine")).tray
+		_tray.node.set_meta("network_id", 7001)
+	_t.seat_guest(30.0)
+	_t.net.is_host = false
+	await _t.runner.simulate_frames(5)
+	assert_bool(await _t.start(_unit("Mine"))).override_failure_message(_log()).is_true()
+	await _drag(-2.0)
+	await _shoot()
+	assert_int(int(_unit("Mine").unit_properties.get("shot_round", -1))).override_failure_message("fixture: no shot\n" + _log()).is_equal(1)
+	assert_int(_offers()).override_failure_message("fixture: no step\n" + _log()).is_equal(1)
+
+
+func _unit(called: String) -> GameUnit:
+	for u: GameUnit in _t.main.opr_army_manager.get_all_game_units():
+		if u.get_name() == called:
+			return u
+	return null
+
+
+func _put(called: String, x_in: float, z_in: float) -> void:
+	var u := _unit(called)
+	for i in u.models.size():
+		var n: Node3D = (u.models[i] as ModelInstance).node
+		n.global_position = Vector3((x_in + (i % 5) * 1.5 - 3.0) * INCH, n.global_position.y, (z_in - int(i / 5.0) * 1.5) * INCH)
+
+
+## Where all of them stand, a block's facing too.
+func _places() -> Array:
+	var tray: Array = RegimentTray.trays_of(_unit("Mine").get_alive_models()).map(func(t: RegimentTray) -> float: return snappedf(t.rotation.y, 0.001))
+	return _unit("Mine").get_alive_models_with_attached().map(func(m: ModelInstance) -> Vector2:
+		return Vector2(m.node.global_position.x, m.node.global_position.z).snapped(Vector2(0.0001, 0.0001))) + tray
+
+
+## [walked, walked in its own activation, stepped] of Mine and its Captain.
+func _marks() -> Array:
+	return ([_unit("Mine")] + _unit("Mine").get_attached_heroes()).map(func(u: GameUnit) -> Array:
+		return ["moved_round", "act_moved_round", "hit_and_run_round"].map(func(key: String) -> int: return int(u.unit_properties.get(key, -1))))
+
+
+func _drag(dz_in: float, who := "Mine") -> void:
+	var picked: Array = [_tray] if _tray != null else _unit(who).get_alive_models_with_attached() if dz_in < 0.0 else _unit(who).get_alive_models()
+	await _t.walk(_unit("Mine"), 0.0, dz_in, CoreActivation.CAP_ADVANCE, picked)
+
+
+func _log() -> String:
+	return "\n".join(_t.lines)
+
+
+func _said(words: String) -> int:
+	return _t.lines.filter(func(l: String) -> bool: return l.contains(words)).size()
+
+
+func _offers() -> int:
+	return _t.lines.filter(func(l: String) -> bool: return l.contains("may step up to") and l.contains("then press End")).size()
+
+
+## The volley; the other player blocks all of it.
+func _shoot() -> void:
+	var asked := 0
+	var ended: Array = []
+	(func() -> void:
+		await StrafeFacade.human_attack(_t.main, _unit("Mine"), _unit("Foe"), false)
+		ended.append(true)).call()
+	var until := Time.get_ticks_msec() + 20000
+	while ended.is_empty() and Time.get_ticks_msec() < until:
+		var open: Array = _t.net.wire.filter(func(f: Dictionary) -> bool: return str(f["t"]) == "request_roll")
+		if asked < open.size():
+			var p: Dictionary = open[asked]["p"]
+			asked += 1
+			_t.answer_owner(int(p["req"]), range(int(p["count"])).map(func(_i: int) -> int: return 6))
+		await get_tree().process_frame
+	await _t.runner.simulate_frames(5)
+
+
+## The guest is back in time: the host's full state, and the agreed level right behind it.
+func _rejoin() -> void:
+	_t.net.is_host = true
+	ArmyImportFlow.send_state(_t.main, 2)
+	_t.net.is_host = false
+	var state: Dictionary = {}
+	for f: Dictionary in _t.net.wire:
+		if str(f["t"]) == "sync_game_state":
+			state = bytes_to_var(var_to_bytes(f["p"]["state"]))
+	_t.net.wire.clear()
+	_t.net.command_received.emit.call_deferred("restore_rules_automation", {}, 1)
+	await ArmyImportFlow.join(_t.main, state)
+	await _t.runner.simulate_frames(10)
+	if _tray != null:
+		_tray.node = (_t.main.opr_army_manager.regiments[_unit("Mine").unit_id] as Regiment).tray
+
+
+## The guest stays away: this table is the host now and knows what it was told of the activation.
+func _host_ends_it() -> void:
+	var told: Array = _t.net.wire.filter(func(f: Dictionary) -> bool: return str(f["t"]) == "activation_start").duplicate(true)
+	for id: String in CoreActivation._sessions.keys():
+		CoreActivation.close_session(_t.main, id, false)
+	_t.net.is_host = true
+	for f: Dictionary in told:
+		CoreActivation.on_start_told(_t.main, bytes_to_var(var_to_bytes(f["p"])), 1)
+	assert_dict(CoreActivation.told_start(1)).override_failure_message("fixture: the host knows of no start").is_not_empty()
+	_t.net.peer_to_slot = {2: 2}
+	await CoreActivation.settle_cut(_t.main, 1, true)
+	assert_bool(_unit("Mine").is_activated).override_failure_message(_log()).is_true()
+
+
+func _mines() -> void:
+	var o: Node3D = _t.main.terrain_overlay
+	for x in range(-9, 10):
+		for z in range(8, 20):
+			o.grid_cells[o.world_to_cell(Vector3(x * INCH, 0.0, z * INCH))] = TerrainRules.TerrainType.DANGEROUS
+
+
+func _dangerous() -> int:
+	return _t.lines.filter(func(l: String) -> bool: return l.to_lower().contains("dangerous")).size()
+
+
+## `who` takes the first inch of the step (null: a turn of the block). `away`: the guest does not come back.
+func test_a_cut_step_goes_back_to_where_it_began(sys: String, joined: bool, who: String, away: bool, test_parameters := [
+		["gf", false, "Mine", false], ["gf", false, "Mine", true], ["gf", true, "Mine", false], ["gf", true, "Captain", false],
+		["gf", true, "Captain", true], ["aof", false, "Mine", false], ["aofr", false, "Mine", false], ["aofr", false, "Mine", true]]) -> void:
+	await _step_open(sys, joined)
+	var began := _places()
+	var marks := _marks()
+	await _drag(1.0, who)
+	assert_array(_places()).override_failure_message("fixture: nobody stepped\n" + _log()).is_not_equal(began)
+	assert_int(_marks().filter(func(m: Array) -> bool: return m[2] == 1).size()).override_failure_message("fixture: the drop marks no use\n" + _log()).is_equal(1)
+	if away:
+		await _host_ends_it()
+	else:
+		await _rejoin()
+	assert_array(_places()).override_failure_message("not where the step began:\n" + _log()).is_equal(began)
+	assert_array(_marks()).override_failure_message(_log()).is_equal(marks)
+	assert_int(_said(BACK)).override_failure_message(_log()).is_equal(1)
+	if away:
+		return
+	assert_int(int(_unit("Mine").unit_properties.get("shot_round", -1))).override_failure_message("the shot stands").is_equal(1)
+	assert_bool(await _t.start(_unit("Mine"))).override_failure_message(_log()).is_true()
+	var offered := _offers()
+	await _t.end(_unit("Mine"))
+	assert_int(_offers() - offered).override_failure_message("the step is not offered again:\n" + _log()).is_equal(1)
+	await _drag(2.5, who)
+	assert_array(_places()).override_failure_message("the whole step is refused:\n" + _log()).is_not_equal(began)
+	await _t.end(_unit("Mine"))
+	assert_bool(_unit("Mine").is_activated).override_failure_message(_log()).is_true()
+	assert_int(_said("steps up to 2.5\"")).override_failure_message(_log()).is_equal(1)
+
+
+## The ground under the cut inch is tested for the step that ends, once, and never for the one that was cut.
+func test_the_ground_is_tested_once(away: bool, test_parameters := [[false], [true]]) -> void:
+	await _step_open("gf")
+	_mines()
+	await _drag(1.0)
+	assert_int(_dangerous()).override_failure_message("fixture: tested before End\n" + _log()).is_equal(0)
+	if away:
+		await _host_ends_it()
+		assert_int(_dangerous()).override_failure_message(_log()).is_equal(0)
+		return
+	await _rejoin()
+	assert_int(_dangerous()).override_failure_message(_log()).is_equal(0)
+	assert_bool(await _t.start(_unit("Mine"))).is_true()
+	await _t.end(_unit("Mine"))
+	_mines()
+	await _drag(1.0)
+	await _t.end(_unit("Mine"))
+	assert_int(_dangerous()).override_failure_message("no test for the step that ended:\n" + _log()).is_greater(0)
+
+
+## Nobody has moved for the step yet: there is nothing to take back and nothing to say.
+func test_a_step_nobody_took_says_nothing(away: bool, test_parameters := [[false], [true]]) -> void:
+	await _step_open("gf")
+	var began := _places()
+	var marks := _marks()
+	if away:
+		await _host_ends_it()
+	else:
+		await _rejoin()
+	assert_array(_places()).is_equal(began)
+	assert_array(_marks()).is_equal(marks)
+	assert_int(_said(BACK)).override_failure_message(_log()).is_equal(0)
+
+
+## The step has ended and a Dash follows: the step is booked, a lost link leaves it.
+func test_a_step_that_has_ended_stays(away: bool, test_parameters := [[false], [true]]) -> void:
+	await _step_open("gf", false, ["Hit & Run", "Dash"])
+	await _drag(1.0)
+	var stood := _places()
+	await _t.end(_unit("Mine"))
+	assert_int(_said("Dash: Mine rolled")).override_failure_message("fixture: no Dash\n" + _log()).is_equal(1)
+	var marks := _marks()
+	assert_int(marks[0][2]).override_failure_message("fixture: the step is not booked").is_equal(1)
+	if away:
+		await _host_ends_it()
+	else:
+		await _rejoin()
+	assert_array(_places()).override_failure_message(_log()).is_equal(stood)
+	assert_array(_marks()).override_failure_message(_log()).is_equal(marks)
+	assert_int(_said(BACK)).override_failure_message(_log()).is_equal(0)
