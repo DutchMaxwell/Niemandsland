@@ -1113,15 +1113,20 @@ func test_the_ai_action_limits_are_the_cores() -> void:
 	assert_str(str(free["rule"])).override_failure_message("without with_hold only Cumbersome is asked").is_empty()
 
 
-## The AI's Bounding roll in `_act` asks the core (`NmlCore.bounding_roll`): the core picks the family member (Enhanced
-## Wave-Step's 2D3 over Wave-Step's D3) and draws one D3 per die on the caller's stream, handing back the state the
-## table's own per-die draws would have left. The table's member scan and its die loop are gone from `_act`.
+## The AI's Bounding roll asks the core: `_act` takes it from `_start_roll`, which asks for the members' own rolls
+## (`NmlCore.roll_start_inches`) and else for the unit's one (`NmlCore.bounding_roll`): the core picks the family member
+## (Enhanced Wave-Step's 2D3 over Wave-Step's D3) and draws one D3 per die on the caller's stream, handing back the state the
+## table's own per-die draws would have left. The table's member scan and its die loop are gone.
 func test_the_ai_bounding_roll_is_the_cores() -> void:
-	var act := _span(_source(CONTROLLER), "func _act(")
-	assert_str(act).override_failure_message("_act does not ask the core for its Bounding roll").contains(
-		"CoreActivation.bounding_roll(")
+	var src := _source(CONTROLLER)
+	var act := _span(src, "func _act(")
+	var roll := _span(src, "func _start_roll(")
+	assert_str(act).override_failure_message("_act does not ask for its start roll").contains("_start_roll(board, unit, report)")
+	for door in [".roll_start_inches(", "CoreActivation.bounding_roll("]:
+		assert_str(roll).override_failure_message("_start_roll does not ask the core: %s" % door).contains(door)
 	for gone in ["unit_rules_of_primitive(unit, \"Bounding\")", "_draw_traced(1, 3, \"bounding_d3\")"]:
-		assert_str(act).override_failure_message("%s is still in _act" % gone).not_contains(gone)
+		assert_str(act + roll).override_failure_message("%s is still there" % gone).not_contains(gone)
+	assert_str(roll).override_failure_message("_start_roll draws a die itself").not_contains("_rng.rand")
 	var core: Object = ClassDB.instantiate("NmlCore") if ClassDB.class_exists("NmlCore") else null
 	assert_bool(core != null and core.has_method("bounding_roll")).override_failure_message(
 		"NmlCore.bounding_roll is missing").is_true()
