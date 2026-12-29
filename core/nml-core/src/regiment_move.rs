@@ -667,7 +667,7 @@ pub fn charge_placed(state: &State, charger: usize, target: usize, name: &str, b
     // After a walk by hand the free search still says what counts as contact; the way the block went is the walked one.
     if ground.walked.is_some() {
         let free = Ground { table: ground.table.clone(), walked: None, ..*ground };
-        let end = charge_placed(state, charger, target, name, band.clone(), target_holds, &free, placed)?;
+        let end = charge_placed(state, charger, target, name, band, target_holds, &free, placed)?;
         let own = charge_end(state, charger, target, name, band, target_holds, ground).ok();
         return Ok(own.filter(|own| own.models >= end.models && near(state, charger, own.charger, placed)).unwrap_or(end));
     }
