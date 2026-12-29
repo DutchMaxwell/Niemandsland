@@ -32,7 +32,8 @@ class WireNet extends "res://scripts/network_manager.gd":
 		return active
 	func send_command(type: String, payload: Variant = {}, target_peer: int = 0) -> bool:
 		wire.append({"t": type, "p": payload, "to": target_peer, "n": number_for(type, payload)})
-		return true
+		return sends
+	var sends := true
 	var human_slots: Array = []   # the slots a human peer plays (their units are asked through the wire)
 	func slot_has_human_peer(slot: int) -> bool:
 		return human_slots.has(slot)
@@ -54,6 +55,7 @@ class WireNet extends "res://scripts/network_manager.gd":
 			_rules: Dictionary) -> void:   # the real one waits on the tree's timer between its frames
 		pass
 	func disconnect_game() -> void:   # the real one needs the tree's multiplayer API; the room is gone all the same
+		drop_held_frames()
 		var was_guest: bool = not is_host and table_number.known()
 		active = false
 		is_host = false
@@ -61,6 +63,7 @@ class WireNet extends "res://scripts/network_manager.gd":
 		peer_to_slot.clear()
 		slot_to_peer.clear()
 		table_number.leave_room()
+		_clear_all_busy_peers()
 		if was_guest:
 			left_as_guest.emit()
 

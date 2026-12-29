@@ -47,19 +47,29 @@ pub struct Group {
 #[derive(Clone, Debug, PartialEq)]
 pub struct Event {
     pub groups: Vec<Group>, pub blocked: i64, pub total: i64, pub recommendation: Vec<i64>, pub ask: bool,
-    ranked: Vec<usize>,
+    ranked: Vec<usize>, keys: Vec<RowKey>,
 }
 
-/// The step/table facts of an open Parry question: groups, blocked total, suggestion and Parry roll faces.
+/// The step/table facts of an open Parry question: groups, blocked total, suggestion, Parry roll faces and
+/// the checksum mark an answer carries back.
 #[derive(Clone, Debug, PartialEq)]
-pub struct Question { pub groups: Vec<Group>, pub blocked: i64, pub recommendation: Vec<i64>, pub faces: Vec<u8> }
+pub struct Question { pub groups: Vec<Group>, pub blocked: i64, pub recommendation: Vec<i64>, pub faces: Vec<u8>, pub mark: String }
 
 impl Event {
-    /// The question payload for the step bindings and the stored record.
+    /// The question payload for the step bindings.
     pub fn question(&self, faces: &[u8]) -> Question {
-        Question { groups: self.groups.clone(), blocked: self.blocked, recommendation: self.recommendation.clone(), faces: faces.to_vec() }
+        Question { groups: self.groups.clone(), blocked: self.blocked, recommendation: self.recommendation.clone(), faces: faces.to_vec(), mark: self.mark(faces) }
     }
-    /// The battle-log line for a pick that differs from the recommendation: rule, unit, every group's count and facts.
+
+    /// A short checksum of this roll's faces and its ordered rows: attacker, printed profile and six flag.
+    fn mark(&self, faces: &[u8]) -> String {
+        let mut input = format!("{faces:?}");
+        for (key, group) in self.keys.iter().zip(&self.groups) {
+            input.push_str(&format!(";{}:{key:?}", group.count));
+        }
+        format!("{:016x}", crate::boardgen::plain::fnv1a64(input.as_bytes()))
+    }
+    /// The battle-log line for a Parry pick: rule, unit, every group's count and facts.
     pub fn cancel_line(&self, owner: &str, counts: &[i64]) -> String {
         let parts: Vec<String> = self.groups.iter().zip(counts).map(|(g, &n)| {
             let mut facts = format!("AP {}", g.ap);
@@ -100,13 +110,18 @@ impl Event {
         let mut recommendation = vec![0i64; groups.len()];
         for &i in &ranked { recommendation[group_of[i]] += 1; }
         let ask = blocked > 0 && blocked < total && groups.len() > 1;
-        Event { groups, blocked, total, recommendation, ask, ranked }
+        Event { groups, blocked, total, recommendation, ask, ranked, keys }
     }
 
-    /// Empty or `auto` keeps the recommendation; otherwise parse one count per group and check range and total.
-    pub fn validate(&self, answer: &str) -> Result<Vec<i64>, String> {
+    /// Empty or `auto` keeps the recommendation; a marked answer must match this roll; otherwise parse one
+    /// count per group and check range and total.
+    pub fn validate(&self, answer: &str, faces: &[u8]) -> Result<Vec<i64>, String> {
         if answer.is_empty() || answer == "auto" { return Ok(self.recommendation.clone()); }
-        let parts: Vec<&str> = answer.split(',').collect();
+        let (counts, mark) = answer.split_once('@').map_or((answer, None), |(counts, mark)| (counts, Some(mark)));
+        if mark.is_some_and(|mark| mark != self.mark(faces)) {
+            return Err("this answer belongs to another Parry roll".into());
+        }
+        let parts: Vec<&str> = counts.split(',').collect();
         if parts.len() != self.groups.len() {
             return Err(format!("expected {} group counts for parry_pick, got {}", self.groups.len(), parts.len()));
         }

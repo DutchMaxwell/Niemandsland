@@ -51,6 +51,8 @@ pub enum Input {
     Cancel,
     /// The unit left its transport by its own exit in this activation: that was its Advance (`EPOCH_199_MARK_GRANTS`).
     Exited,
+    /// End after a drag under Charge without a fight. Its walk used the Charge allowance.
+    MissedCharge,
     /// P4.0-5: one answer to a `NeedChoice`, by the choice's stable `id` and an option id. An EMPTY
     /// `option` asks the core what it is waiting for: the next answer is `ActStep::NeedChoice`.
     /// A transcript without a `Choice` keeps the core's automatic pick (the default policy).
@@ -146,7 +148,7 @@ pub enum ActStep {
     /// `owner` is the roster key of the unit whose side answers. `lines` and `landings` are only those before
     /// the choice point (cumulative, like `NeedRoll`). `wounds` = how many an allocation the core opened itself places, else 0.
     /// Answer with `Input::Choice { id, option }`; `auto` = no answer to a question the core opened itself: its own pick stands.
-    NeedChoice { id: String, options: Vec<String>, owner: String, wounds: i64, deadly: Vec<i64>, lines: Vec<LogLine>, landings: Vec<Landing>, parry: Option<crate::parry_choice::Question>, payers: Vec<(String, i64)> },
+    NeedChoice { id: String, options: Vec<String>, owner: String, wounds: i64, deadly: Vec<i64>, lines: Vec<LogLine>, landings: Vec<Landing>, parry: Option<Box<crate::parry_choice::Question>>, payers: Vec<(String, i64)> },
     /// Input `index` breaks an order rule; `reason` is the sentence the player sees.
     Refused { index: usize, reason: String },
     /// The activation was cancelled before its first die; the state is untouched
@@ -712,10 +714,10 @@ fn shrouded(statics: &[UnitStatic], state: &State, e: usize, full: f64, seams: S
 }
 
 /// The longest charge unit `si` has against any living enemy (`NmlCore.charge_most`, the player's drag cap on Charge).
-/// Where the members go each their own distance it is the one of the member that goes furthest; the drop judges each by his own.
+/// Where the members of a joined unit move by their own rules, `si` may name the squad or a Hero and the answer is that one's own.
 pub fn charge_most(statics: &[UnitStatic], state: &State, si: usize, bounding_in: impl Into<StartInches>, seams: Seams, terrain: &Terrain) -> f64 {
-    let (rolled, each) = (bounding_in.into(), model_allowance::members(state, si, seams.rules_epoch));
-    let most = |e: usize| each.iter().map(|&u| charge_band_at(statics, state, u, e, rolled.of(state, si, u, seams.rules_epoch), seams, terrain).0).fold(0.0, f64::max);
+    let rolled = bounding_in.into().of(state, state.attached_to[si].unwrap_or(si), si, seams.rules_epoch);
+    let most = |e: usize| charge_band_at(statics, state, si, e, rolled, seams, terrain).0;
     (0..state.units()).filter(|&e| state.player[e] != state.player[si] && state.alive[e] > 0 && !state.positions[e].is_empty())
         .map(|e| shrouded(statics, state, e, most(e), seams)).fold(0.0, f64::max)
 }
@@ -822,7 +824,12 @@ impl Drop {
 
 /// A regiment block's pose on the table: its front edge's centre (world metres) and the tray's Godot yaw.
 #[derive(Debug, Clone, Copy, Default, PartialEq)]
-pub struct BlockPose { pub anchor: [f64; 3], pub facing_rad: f64 }
+pub struct BlockPose {
+    pub anchor: [f64; 3],
+    pub facing_rad: f64,
+    /// The ranks the block was judged with when this walk was accepted; `None` = as deep as its living models stand.
+    pub ranks: Option<u8>,
+}
 
 /// `check_move`'s answer: accepted (with the overrun line when not enforced) or refused.
 #[derive(Debug, Clone, PartialEq)]
@@ -1111,6 +1118,21 @@ fn with_heroes(state: &State, si: usize, models: usize, rules_epoch: u32) -> Opt
     Some(all)
 }
 
+/// The action after disembarking and whether the exit spent the move. Keep a Charge for the refusal below.
+fn after_exit(declared: i64, kind: i64, recorded: bool, rules_epoch: u32) -> (i64, bool) {
+    let exited = recorded && rule_on(rules_epoch, crate::acts::EPOCH_199_MARK_GRANTS);
+    (if exited && declared != CHARGE { ADVANCE } else { kind }, exited)
+}
+
+/// The landing ring previews an intent with a teleport, so the declared action stands until the exit is applied.
+pub fn teleport_reach_in(rule: &str, declared: i64, exited: bool, rules_epoch: u32) -> f64 {
+    let (kind, _) = after_exit(declared, declared, exited, rules_epoch);
+    if rule == "Teleport" && kind == HOLD {
+        return 0.0;
+    }
+    crate::unit::teleport_cap_in(rule, kind == RUSH)
+}
+
 /// Leaving a transport spends the unit's move action: no second move and no charge remain.
 fn exited_refusal(name: &str) -> String {
     format!("{name} left its transport - the exit was its Advance, it cannot move or charge.")
@@ -1136,6 +1158,8 @@ fn check_move_within(statics: &[UnitStatic], state: &State, moved: &State, si: u
             Err(reason) => Check::Refused { reason },
         };
     }
+    let held = crate::regiment::walked(state, si, drop.pose);
+    let state = held.as_ref();
     if let Some(pose) = drop.pose.filter(|_| rule_on(seams.rules_epoch, crate::acts::PENDING_EPOCH_AOFR_BLOCK_MOVE)) {
         if let Some(b) = crate::regiment::block(state, si) {
             let (mut held, mut pose, mut mode) = (drop.clone(), pose, drop.mode);
@@ -1899,11 +1923,10 @@ fn step_recorded(statics: &[UnitStatic], state: &State, unit: &str, terrain: &Te
     };
     let stepped = match way { Way::Stepped(who, inches) => Some((who, inches)), _ => None };
     // After its own exit the unit has made an Advance: it may shoot, never as a Hold, and it cannot charge.
-    let exited = t.contains(&Input::Exited) && rule_on(seams.rules_epoch, crate::acts::EPOCH_199_MARK_GRANTS);
+    let (kind, exited) = after_exit(declared, kind, t.contains(&Input::Exited), seams.rules_epoch);
     if exited && declared == CHARGE && enforce {
         return ActStep::Refused { index: at_intent, reason: exited_refusal(name) };
     }
-    let kind = if exited && declared != CHARGE { ADVANCE } else { kind };
     // The exit was that Advance: it uses up the lent rules an Advance uses up.
     let mut left = None;
     if let (true, Some(i)) = (exited, at) {
@@ -2146,9 +2169,12 @@ fn step_recorded(statics: &[UnitStatic], state: &State, unit: &str, terrain: &Te
     let action = Action { kind, unit: unit.to_string(), dest: None, shoot, charge, patient: false, split, traced, teleport };
     if let (true, Some((p, trails)), Some(pi), Some(si)) = (check_path, &placed, t.iter().rposition(|x| matches!(x, Input::Placed { .. })), at) {
         // A Hold with a rolled step has no mode of its own for the walk: it is checked as the Advance it could have been.
-        let mode = if stepped.is_some() && declared == HOLD { ADVANCE } else { declared };
+        // A missed charge used Charge inches for the walk. Its action and Teleport still follow the Rush.
+        let missed = declared == RUSH && kind == RUSH && action.shoot.is_none() && action.split.is_none()
+            && action.charge.is_none() && t[..at_intent].contains(&Input::MissedCharge);
+        let mode = if missed { CHARGE } else if stepped.is_some() && declared == HOLD { ADVANCE } else { declared };
         let drop = Drop { mode, placed: p.clone(), trails: trails.clone(), pose, bounding_in: paid_bounding_in, exited: false,
-            acts: crate::start_rolls::each_for_himself(state, si, seams.rules_epoch).then_some(kind),
+            acts: (missed || crate::start_rolls::each_for_himself(state, si, seams.rules_epoch)).then_some(kind),
             target: action.charge.as_deref().filter(|_| kind == CHARGE).and_then(|k| state.roster.index.get(k)).map(|&i| crate::sim::charge_target_unit(state, i, seams)), named: false };
         match check_landed_move(statics, state, si, seams, terrain, &drop, enforce) {
             Check::Refused { reason } => return ActStep::Refused { index: pi, reason },
@@ -2297,7 +2323,7 @@ fn step_recorded(statics: &[UnitStatic], state: &State, unit: &str, terrain: &Te
     let free_choices = reached_free.take();
     enum Pending {
         Refuse(usize, String),
-        Ask { id: String, options: Vec<String>, owner: String, lines: Vec<LogLine>, landings: Vec<Landing>, parry: Option<crate::parry_choice::Question>, payers: Vec<(String, i64)> },
+        Ask { id: String, options: Vec<String>, owner: String, lines: Vec<LogLine>, landings: Vec<Landing>, parry: Option<Box<crate::parry_choice::Question>>, payers: Vec<(String, i64)> },
     }
     let mut events: Vec<(usize, usize, Pending)> = Vec::new();
     for c in &int_choices {
@@ -2357,7 +2383,7 @@ fn step_recorded(statics: &[UnitStatic], state: &State, unit: &str, terrain: &Te
         if let Some(why) = &c.bad {
             events.push((*at, c.order, Pending::Refuse(index, why.clone())));
         } else if c.answer.is_none() {
-            events.push((*at, c.order, Pending::Ask { id: c.id.clone(), options: c.hints.clone(), owner: owner.clone(), lines: c.lines.clone(), landings: c.landings.clone(), parry: c.parry.clone(), payers: Vec::new() }));
+            events.push((*at, c.order, Pending::Ask { id: c.id.clone(), options: c.hints.clone(), owner: owner.clone(), lines: c.lines.clone(), landings: c.landings.clone(), parry: c.parry.clone().map(Box::new), payers: Vec::new() }));
         }
     }
     for c in &blast_choices {
@@ -6811,6 +6837,16 @@ mod tests {
     const OK: Check = Check::Ok { lines: Vec::new() };
 
     #[test]
+    fn teleport_reach_after_exit_uses_the_action_the_unit_took() {
+        assert_eq!(teleport_reach_in("Teleport", HOLD, false, 199), 0.0);
+        assert_eq!(teleport_reach_in("Teleport", HOLD, true, 199), 3.0);
+        assert_eq!(teleport_reach_in("Teleport", RUSH, true, 199), 3.0);
+        assert_eq!(teleport_reach_in("Teleport", RUSH, false, 199), 6.0);
+        assert_eq!(teleport_reach_in("Teleport", RUSH, true, 198), 6.0);
+        assert_eq!(teleport_reach_in("Ethereal", RUSH, true, 199), 6.0);
+    }
+
+    #[test]
     fn a_drop_after_the_exit_from_a_transport_is_refused_from_199() {
         let (st, statics) = squad_line();
         let drop = Drop { mode: ADVANCE, placed: east(1.0), exited: true, ..Default::default() };
@@ -6957,6 +6993,32 @@ mod tests {
         st.act_moved_round[b] = st.round;
         assert_eq!(charge_vs(&statics, &st, 0, b, 12.0, epoch).charge_band, 16.0, "3.6.1: the moved target's shrouding is gone");
         assert_eq!(charge_vs(&statics, &st, 0, b, 12.0, crate::acts::EPOCH_110_EDITION_361 - 1).charge_band, 13.0, "before 3.6.1 it stays (the Mark reads at every epoch since 66)");
+    }
+
+    #[test]
+    fn a_missed_charge_keeps_its_inches_and_ends_as_a_rush() {
+        let (mut st, statics) = squad_line();
+        st.bands[0].charge = Some(16.0);
+        let end = |st: &State, inches, missed, enforce| {
+            let mut t = vec![Begin, placed(east(inches))];
+            if missed { t.push(Input::MissedCharge); }
+            t.push(intent(RUSH, None));
+            step_activation(&statics, st, "a", &Terrain::default(), seams(), &t, enforce)
+        };
+        assert!(matches!(end(&st, 15.0, false, true), ActStep::Refused { index: 1, .. }), "ordinary Rush");
+        assert!(matches!(end(&st, 17.0, true, true), ActStep::Refused { index: 1, .. }), "beyond Charge");
+        let landed = |answer| match answer {
+            ActStep::Done { state, lines, .. } => (state, lines),
+            other => panic!("expected End, got {other:?}"),
+        };
+        let walked = landed(end(&st, 15.0, true, true));
+        assert_eq!(landed(end(&st, 15.0, true, false)), walked);
+        assert!(landed(end(&st, 17.0, true, false)).1.iter().any(|l| l.rule == "move_overrun"));
+        assert_eq!(landed(end(&st, 0.0, true, true)), landed(end(&st, 0.0, false, true)));
+        st.bands[0].rush = 16.0;
+        let mut normal = landed(end(&st, 15.0, false, true));
+        normal.0.bands[0].rush = 12.0;
+        assert_eq!(walked, normal);
     }
 
     /// Each model's horizontal straight line against the declared mode's allowance, refused with

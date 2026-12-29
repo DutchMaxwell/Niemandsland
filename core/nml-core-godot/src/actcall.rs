@@ -160,6 +160,7 @@ pub(crate) fn input_of(v: &Variant) -> Option<Input> {
         "casts" => Input::Casts,
         "cancel" => Input::Cancel,
         "exited" => Input::Exited,
+        "missed_charge" => Input::MissedCharge,
         "teleport_space" => {
             let p = field("from")?.try_to::<Vector2>().ok()?;
             let table = teleport_space(field("radius")?.try_to().ok()?, field("walls")?.try_to().ok()?, field("discs")?.try_to().ok()?)?;
@@ -365,7 +366,8 @@ fn pack_delta(rows: Vec<UnitDelta>, after: &State, statics: &[UnitStatic], rules
 }
 
 /// `NmlCore.move_allowance`: the unit's move allowance in inches per mode at its activation start, and the rules
-/// that widen it. Empty for a unit the roster does not know.
+/// that widen it. Empty for a unit the roster does not know. `by_member`: the unit is part of a joined unit whose squad and Heroes
+/// move by their own rules, so the answer is for this part alone.
 pub fn allowance_of(statics: &[UnitStatic], state: &State, unit: &str, terrain: &Terrain, seams: Seams) -> VarDictionary {
     let mut d = VarDictionary::new();
     let Some(&si) = state.roster.index.get(unit) else { return d };
@@ -378,6 +380,7 @@ pub fn allowance_of(statics: &[UnitStatic], state: &State, unit: &str, terrain: 
     d.set("rush", a.rush);
     d.set("charge", a.charge);
     d.set("widened_by", &by);
+    d.set("by_member", nml_core::model_allowance::by_member(state, si, seams.rules_epoch));
     d
 }
 
@@ -599,7 +602,8 @@ pub fn not_ok(reason: &str) -> VarDictionary {
 pub(crate) fn block_pose(p: Variant) -> Option<nml_core::activation::BlockPose> {
     let p = p.try_to::<VarDictionary>().ok()?;
     let a = p.get("anchor")?.try_to::<Vector3>().ok()?;
-    Some(nml_core::activation::BlockPose { anchor: [a.x as f64, a.y as f64, a.z as f64], facing_rad: p.get("facing")?.try_to::<f64>().ok()? })
+    Some(nml_core::activation::BlockPose { anchor: [a.x as f64, a.y as f64, a.z as f64], facing_rad: p.get("facing")?.try_to::<f64>().ok()?,
+        ranks: p.get("ranks").and_then(|v| v.try_to::<i64>().ok()).and_then(|n| u8::try_from(n).ok()) })
 }
 
 /// A drop off the table's dictionary: `mode` (int), `positions` (Vector3 per model) and `trails` (per model its path as Vector2,
@@ -639,6 +643,14 @@ pub fn check_of(statics: &[UnitStatic], state: &State, unit: &str, terrain: &Ter
             let mut d = VarDictionary::new();
             d.set("ok", true);
             d.set("lines", &lines_of(&lines));
+            // a block's drop: the ranks it was judged with and whether it turned, for the pose the table keeps of the walk
+            if let Some(pose) = drop.pose.filter(|_| nml_core::acts::rule_on(seams.rules_epoch, nml_core::acts::PENDING_EPOCH_AOFR_BLOCK_MOVE)) {
+                let held = nml_core::regiment::walked(state, si, Some(pose));
+                if let Some(ranks) = nml_core::regiment::ranks(&held, si) {
+                    d.set("ranks", i64::from(ranks));
+                }
+                d.set("turned", nml_core::regiment::drop_turns(&held, si, pose, drop.mode == nml_core::sim::HOLD));
+            }
             d
         }
         Check::Refused { reason } => not_ok(&reason),
@@ -730,6 +742,7 @@ pub fn run(statics: &[UnitStatic], state: &State, unit: &str, terrain: &Terrain,
                 out.set("blocked", q.blocked);
                 out.set("recommendation", &q.recommendation.iter().map(|x| x.to_variant()).collect::<VarArray>());
                 out.set("faces", &q.faces.iter().map(|x| x.to_variant()).collect::<VarArray>());
+                out.set("mark", q.mark.as_str());
             }
         }
         ActStep::Refused { index, reason } => out = refused(index, &reason),

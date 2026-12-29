@@ -137,7 +137,10 @@ static func mission_state_from_dict(data: Dictionary) -> String:
 	if raw_markers is Array:
 		for mk in raw_markers:
 			if mk is Dictionary:
-				markers.append(_ints_from_json(mk))
+				var m: Dictionary = _ints_from_json(mk)
+				if int(m.get("owned_by", 0)) == 3:
+					m["owned_by"] = 2   # old co-op save stored computer seat 3 instead of side 2
+				markers.append(m)
 	mission_reset(scoring if scoring is String else "end",
 		(flavour as Dictionary).duplicate(true) if flavour is Dictionary else {}, markers)
 	var vp: Variant = _ints_from_json(data.get("vp"))
@@ -470,6 +473,7 @@ func _coop() -> Dictionary:
 	return coop_ctx.call() if coop_ctx.is_valid() else {}
 
 
+## Team side for `slot` (1 = human partners, 2 = computer in co-op; `slot` itself outside co-op).
 func side_for(slot: int) -> int:
 	if side_for_slot_fn.is_valid():
 		return int(side_for_slot_fn.call(slot))
@@ -6178,11 +6182,7 @@ var _round_plans := {}
 
 ## Build (or fetch) the acting side's round plan. Explainable by construction: the plan line lands
 ## as an "AI [plan]" record → battle log (rules-must-log).
-func _plan_for_round() -> Dictionary:
-	var rnd := _current_round()
-	var cached: Dictionary = _round_plans.get(ai_slot, {})
-	if int(cached.get("round", -1)) == rnd:
-		return cached.get("tasks", {})
+func _plan_markers() -> Array:
 	var markers_in: Array = []
 	if objectives_provider.is_valid():
 		var objs: Variant = objectives_provider.call()
@@ -6190,13 +6190,22 @@ func _plan_for_round() -> Dictionary:
 			for i in range((objs as Array).size()):
 				var mpos: Vector3 = (objs as Array)[i]
 				var owner: int = int(objective_owner_of.call(i)) if objective_owner_of.is_valid() else 0
-				var ai_holds: bool = owner == ai_slot \
+				var ai_holds: bool = owner == side_for(ai_slot) \
 					or _units_controlling(mpos, ai_slot, null) > _units_controlling(mpos, human_slot, null)
-				var enemy_holds: bool = not ai_holds and (owner == human_slot \
+				var enemy_holds: bool = not ai_holds and (owner == side_for(human_slot) \
 					or _units_controlling(mpos, human_slot, null) > _units_controlling(mpos, ai_slot, null))
 				markers_in.append({"index": i, "pos": mpos, "ai_owned": ai_holds,
 					"enemy_owned": enemy_holds,
 					"enemy_near": _units_controlling(mpos, human_slot, null)})
+	return markers_in
+
+
+func _plan_for_round() -> Dictionary:
+	var rnd := _current_round()
+	var cached: Dictionary = _round_plans.get(ai_slot, {})
+	if int(cached.get("round", -1)) == rnd:
+		return cached.get("tasks", {})
+	var markers_in := _plan_markers()
 	var units_in: Array = []
 	for g in army_manager.get_game_units_for_player(ai_slot):
 		var gu := g as GameUnit

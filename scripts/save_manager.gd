@@ -583,7 +583,7 @@ func _load_game(path: String, held: Array, prepare_models: Callable) -> Error:
 	# The host owns the shared table: every peer mirrors the host's state (_rpc_sync_game_state is authority-only)
 	# and only a host re-syncs after a load. A guest load used to broadcast a table clear to everyone and then
 	# rebuild only its own screen, wiping the host's table. Offline and host loads are untouched.
-	if network_manager != null and network_manager.is_multiplayer_active() and not network_manager.is_host:
+	if network_manager != null and network_manager.follows_a_host():
 		load_failed.emit("Only the host can load a saved game during a multiplayer session")
 		return ERR_UNAUTHORIZED
 	var result := read_save(path)
@@ -603,8 +603,14 @@ func _load_game(path: String, held: Array, prepare_models: Callable) -> Error:
 	# before replacing the old table or resolving any of the new models.
 	if prepare_models.is_valid():
 		await prepare_models.call(state)
+	if network_manager != null and network_manager.follows_a_host():
+		load_failed.emit("Only the host can load a saved game during a multiplayer session")
+		return ERR_UNAUTHORIZED
 	if before_table_replaced.is_valid():
 		await before_table_replaced.call()
+	if network_manager != null and network_manager.follows_a_host():
+		load_failed.emit("Only the host can load a saved game during a multiplayer session")
+		return ERR_UNAUTHORIZED
 
 	# Clear current state
 	table_replacing.emit()
@@ -957,6 +963,9 @@ func _deserialize_object(data: Dictionary, generation: int = -1, army_table: int
 			return false
 
 	if spawned_obj:
+		# Shelf placement starts on the floor. A saved or copied cluster already has a height.
+		if spawned_obj is TerrainGroupBase:
+			spawned_obj.global_position.y = position.y
 		spawned_obj.rotation_degrees = rotation
 		# Preserve serialized network_id for all object types (TTS, custom models, etc.)
 		if net_id >= 0:
