@@ -223,6 +223,44 @@ func test_a_computer_activation_of_a_gone_table_reports_nothing() -> void:
 	assert_array(reported).override_failure_message("the old activation reports: %s" % [_t.lines]).is_empty()
 
 
+## The computer's unit stands before its walk, or walks, when its table goes: what is left of the walk does not come to the
+## new one. No model is moved or marked, nothing is rolled and no line is written there.
+func test_a_walk_ends_with_its_table(at: String, test_parameters := [["before"], ["under way"]]) -> void:
+	_t = await SkirmishTable.boot(self, "S")
+	_t.main.opr_army_manager.current_round = 2
+	var foe := _t.unit("gf", 2, "Foe", 1, 12, 9.0, 0.0, {"name": "Blade", "range_in": 0, "attacks": 8, "count": 1, "rules": []})   # it charges
+	_t.unit("gf", 1, "Mine", 3, 3, 0.0, 0.0).unit_properties["defense"] = 6
+	SoloHarness.instant(_t.main, false)
+	SoloHarness.fast(_t.main, false)
+	SoloHarness.auto_saves(_t.main)
+	var first: Node3D = foe.models[0].node
+	var ended := []
+	ReplacedTable.computer_activation(_t.main, ended)
+	var walks := func() -> bool: return _t.lines.any(func(l: String) -> bool: return l.begins_with("Foe") and l.contains("(→"))
+	var until := Time.get_ticks_msec() + 30000
+	while not walks.call() and Time.get_ticks_msec() < until:
+		await get_tree().process_frame
+	assert_bool(walks.call()).override_failure_message("fixture: no walk: %s" % [_t.lines]).is_true()
+	if at == "under way":
+		var start := first.global_position
+		while first.global_position.distance_to(start) < 0.01 and ended.is_empty() and Time.get_ticks_msec() < until:
+			await get_tree().process_frame
+	assert_array(ended).override_failure_message("fixture: it is over already").is_empty()
+	ReplacedTable.replace_table(_t.main)
+	await _t.runner.simulate_frames(2)
+	first.global_position = Vector3(0.0, 0.0, 0.5)   # where the new table has it
+	foe.unit_properties.erase("moved_round")
+	var said := _t.lines.size()
+	until = Time.get_ticks_msec() + 60000
+	while ended.is_empty() and Time.get_ticks_msec() < until:
+		await get_tree().process_frame
+	assert_array(ended).override_failure_message("the activation never ends").is_not_empty()
+	if at == "before":   # a glide under way belongs to the old models, and they go with their table
+		assert_float(first.global_position.distance_to(Vector3(0.0, 0.0, 0.5))).override_failure_message("it walks on the new table").is_less(0.002)
+	assert_bool(foe.unit_properties.has("moved_round")).override_failure_message("marked as moved on the new table").is_false()
+	assert_array(_t.lines.slice(said)).is_empty()
+
+
 ## The computer's turn of the replaced table wakes after the next table's turn has begun: banner and overlay are the new turn's.
 func test_an_old_turn_that_wakes_late_leaves_the_new_turns_banner() -> void:
 	await _table()
