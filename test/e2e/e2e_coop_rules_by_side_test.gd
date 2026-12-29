@@ -314,13 +314,15 @@ func test_p1_cast_boost_and_price_never_offer_or_spend_p2_tokens(timeout := 1200
 	assert_array(price2).override_failure_message(
 		"P1's mandatory spell price must not draw from partner P2's Spell Accumulator: %s" % str(price2)).is_empty()
 
-	# Boost: P1 casts a threshold-1 spell with 0 own spare tokens; P2 has spare tokens nearby -> no boost card for P1.
+	# Boost: P1 casts a threshold-1 spell with 0 own spare tokens; P2 has spare tokens nearby -> no boost card for P1,
+	# and when P2 declines their own partner-boost prompt, P2's tokens stay untouched.
 	var boost_opened := false
 	var done := [false]
 	(func() -> void:
 		await E2EBoot.start_activation(_main, p1)
 		await SoloHarness.cast(_main, p1, {"name": "Rune of Spite", "threshold": 1}, [p3])
 		done[0] = true).call()
+	var answered := {}
 	for _i in 300:
 		if done[0]:
 			break
@@ -328,6 +330,11 @@ func test_p1_cast_boost_and_price_never_offer_or_spend_p2_tokens(timeout := 1200
 		if card != null:
 			boost_opened = true
 			card.resolve(0)
+		for f in _choice_frames():
+			var p: Dictionary = f["p"]
+			if not answered.has(int(p["req"])):
+				answered[int(p["req"])] = true
+				SoloHarness.owner_roll_result(_main, int(p["req"]), ["0"])
 		await get_tree().process_frame
 	assert_bool(done[0]).override_failure_message("P1's cast did not resolve").is_true()
 	assert_bool(boost_opened).override_failure_message(
