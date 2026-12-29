@@ -42,7 +42,7 @@ const LINE_JOINED: &str = "Reanimation: Rean does not reanimate — a joined mod
 
 /// Unit "a" (side 0): `n` models of Tough(`tough`) with Reanimation at 5+; the first `wounds.len()` stand in a row along +X (1.5 in
 /// apart, 32 mm bases) with those wounds, the rest fell. Units "ah", "b" and "bh" stand far away and are not joined ("b", "bh" are the foe).
-fn carrier(n: usize, tough: i64, wounds: &[i64]) -> (State, Vec<UnitStatic>) {
+pub(super) fn carrier(n: usize, tough: i64, wounds: &[i64]) -> (State, Vec<UnitStatic>) {
     let mut st = four_unit_line();
     let mut rean = st.profiles.list[0].clone();
     rean.wounds_max = vec![tough; n];
@@ -75,7 +75,7 @@ fn join_bare_hero(st: &mut State, statics: &mut Vec<UnitStatic>) {
     statics.push(UnitStatic { name: "hero".into(), ..Default::default() });
 }
 
-fn ask_with(st: &State, statics: &[UnitStatic], seams: Seams, t: &[Input]) -> ActStep {
+pub(super) fn ask_with(st: &State, statics: &[UnitStatic], seams: Seams, t: &[Input]) -> ActStep {
     step_activation(statics, st, "a", &crate::terrain::Terrain::default(), seams, t, true)
 }
 

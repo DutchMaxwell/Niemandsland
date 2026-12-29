@@ -500,6 +500,64 @@ func test_the_computer_waits_for_a_granted_start() -> void:
 	assert_bool(_unit("Foe").is_activated).override_failure_message("the computer's unit never acted").is_true()
 	assert_str(_asks(8, "Theirs")).override_failure_message("the computer is done").is_empty()
 
+
+## Two units of the computer near each other. Both carry Coordinate: whichever it picks first hands over, and there it ends.
+## Nobody is in reach of their weapons, so no player is asked for dice.
+func _two_that_hand_over() -> Array:
+	_unit("Foe").is_activated = true
+	return [0.0, 5.0].map(func(x: float) -> GameUnit:
+		var u := _t.unit("gf", 3, "Herald %d" % int(x), 3, 1, x, -16.0,
+			{"name": "Pistol", "range_in": 2, "attacks": 1, "count": 3, "rules": []}, ["Coordinate"])
+		u.unit_properties["faction_folder"] = "human_defense_force"   # the book that has the rule
+		return u)
+
+
+func _until(ended: Array) -> void:
+	var until := Time.get_ticks_msec() + 15000
+	while ended.is_empty() and Time.get_ticks_msec() < until:
+		await get_tree().process_frame
+
+
+## A unit of the computer hands over by Coordinate: its friend acts in the same turn and on the same grant, which goes back
+## once, after both. If the friend asked for its own, the computer would wait for itself.
+func test_the_computer_hands_over_on_one_grant(guest: bool, test_parameters := [[false], [true]]) -> void:
+	await _table(guest)
+	var two := _two_that_hand_over()
+	var ended: Array = []
+	ReplacedTable.computer_activation(_t.main, ended)
+	if guest:
+		await _t.runner.simulate_frames(3)
+		_answer("")
+	await _until(ended)
+	assert_array(ended).override_failure_message("the computer waits for itself\n" + "\n".join(_t.lines)).is_equal([true])
+	assert_int(_t.count("Coordinate: ")).override_failure_message("\n".join(_t.lines)).is_greater(0)
+	assert_array(two.map(func(u: GameUnit) -> bool: return u.is_activated)).is_equal([true, true])
+	if guest:
+		var asks := _sent("activation_ask")
+		assert_int(asks.size()).override_failure_message(str(asks)).is_equal(2)
+		assert_int(int(asks[1].get("over", 0))).override_failure_message("the grant is not given back").is_equal(int(asks[0]["nr"]))
+	else:
+		assert_dict(ActionReservation.open_grant).is_empty()
+		assert_str(_asks(8, "Theirs")).override_failure_message("the computer is done").is_empty()
+
+
+## The link breaks while a guest's table plays the computer's unit: that turn is void, so it hands over to nobody.
+func test_a_void_turn_of_the_computer_hands_over_to_nobody() -> void:
+	await _table(true)
+	var two := _two_that_hand_over()
+	var ended: Array = []
+	SoloHarness.instant(_t.main, false)   # its unit acts one frame after the host's word
+	ReplacedTable.computer_activation(_t.main, ended)
+	await _t.runner.simulate_frames(3)
+	_answer("")
+	SoloHarness.instant(_t.main)
+	_t.main._on_host_paused()
+	assert_array(ended).override_failure_message("fixture: the turn is over before the link").is_empty()
+	await _until(ended)
+	assert_array(ended).is_equal([true])
+	assert_int(two.filter(func(u: GameUnit) -> bool: return u.is_activated).size()).override_failure_message("\n".join(_t.lines)).is_equal(1)
+
+
 ## A guest's table plays the computer's reply and waits for the host. The round goes on, or the host's link breaks: the reply is
 ## void and is not asked for in the next round. While somebody else plays it is asked for again.
 func test_a_guests_computer_turn_does_not_outlive_its_round(what: String, test_parameters := [["round"], ["link"], ["nothing"]]) -> void:
@@ -639,3 +697,55 @@ func test_alone_nothing_is_asked() -> void:
 	var u := _t.unit("gf", 1, "Mine", 3, 1, 0.0, 12.0, {}, [])
 	assert_bool(await _t.main.core_activation_start(u)).is_true()
 	assert_bool(CoreActivation.session_open(u.unit_id)).is_true()
+
+
+## The open question after an End, or null.
+func _redeploy_card() -> PromptCard:
+	for c in _t.main.get_children():
+		if c is PromptCard and (c as PromptCard).title == "Ambush Re-Deployment":
+			return c
+	return null
+
+
+## After an End the player may still be asked whether the unit leaves for Ambush. Until that is answered nobody else begins,
+## against the computer as between two players: the unit would go while somebody already plays.
+func test_nobody_begins_while_a_guest_is_asked_after_the_end(leaves: bool, test_parameters := [[false], [true]]) -> void:
+	await _table(true)
+	SoloHarness.instant(_t.main, false)   # a batch table asks no question
+	var theirs := _unit("Theirs")
+	theirs.unit_properties["special_rules"] = ["Ambush", "Ambush Re-Deployment"]
+	_press("Theirs")
+	await _t.runner.simulate_frames(3)
+	_answer("")
+	await _t.runner.simulate_frames(5)
+	assert_bool(CoreActivation.session_open(theirs.unit_id)).override_failure_message("fixture: it is not played").is_true()
+	_t.net.wire.clear()
+	_t.main.radial_menu_controller.card_end_activation(theirs)
+	await _t.runner.simulate_frames(10)
+	var marks := func() -> int:
+		return _t.net.wire.filter(func(f: Dictionary) -> bool: return f["t"] == "rpc" and f["p"]["m"] == "sync_unit_activation").size()
+	assert_object(_redeploy_card()).override_failure_message("fixture: nothing is asked\n" + "\n".join(_t.lines)).is_not_null()
+	assert_int(marks.call()).override_failure_message("the host hears of the End while the question is open").is_equal(0)
+	_redeploy_card().resolve(leaves)
+	await _t.runner.simulate_frames(10)
+	assert_int(marks.call()).override_failure_message("\n".join(_t.lines)).is_equal(1)
+	assert_object(_redeploy_card()).override_failure_message("asked twice").is_null()
+	assert_bool(SoloController.unit_in_reserve(theirs)).is_equal(leaves)
+	var asked := _sent("activation_ask").filter(func(p: Dictionary) -> bool: return p.get("unit") == "")
+	assert_int(asked.size()).override_failure_message("the computer owes one answer:\n" + "\n".join(_t.lines)).is_equal(1)
+
+
+## The same for the host's own unit: a guest's start is refused as long as the question is open.
+func test_nobody_begins_while_the_host_is_asked_after_the_end() -> void:
+	await _table(false)
+	SoloHarness.instant(_t.main, false)   # a batch table asks no question
+	var mine := _unit("Mine")
+	mine.unit_properties["special_rules"] = ["Ambush", "Ambush Re-Deployment"]
+	await _press("Mine")
+	_t.main.radial_menu_controller.card_end_activation(mine)
+	await _t.runner.simulate_frames(10)
+	assert_object(_redeploy_card()).override_failure_message("fixture: nothing is asked\n" + "\n".join(_t.lines)).is_not_null()
+	assert_str(_asks(7, "Theirs")).contains("is playing Mine")
+	_redeploy_card().resolve(false)
+	await _t.runner.simulate_frames(3)
+	assert_bool(CoreActivation.session_open(mine.unit_id)).is_false()

@@ -886,6 +886,29 @@ func test_request_cancelled_closes_open_save_card_and_sends_no_stale_reply(timeo
 	_end_session()
 
 
+## A lost guest builds its table anew and its action begins again or ends at the host: nobody waits for this answer any more, and
+## dice thrown for it would count for nothing. The host's question waits for the host's return.
+func test_a_question_closes_when_its_asker_is_lost(asker: int, stays: int, test_parameters := [[GUEST_PEER, 0], [1, 1]]) -> void:
+	_fake_session({1: 1, GUEST_PEER: 2}, {GUEST_PEER: "Guest"})
+	SoloHarness.auto_saves(_main, false)
+	var rq := _save_request(88, _unit(1, "Rifles"))
+	rq["rs"] = "s1"
+	_rejoin.owner_receives(rq, asker)
+	for _i in 6:
+		await get_tree().process_frame
+	assert_int(_cards("incoming fire").size()).override_failure_message("fixture: no card").is_equal(1)
+	var dice_before: int = _rejoin.dice_log_count()
+	_end_session()   # the real net is back: what follows a lost player needs one in the tree
+	_main.network_manager.player_disconnected.emit(asker)
+	for _i in 6:
+		await get_tree().process_frame
+	assert_int(_cards("incoming fire").size()).is_equal(stays)
+	assert_int(_rejoin.dice_log_count()).override_failure_message("a closed card throws dice").is_equal(dice_before)
+	_rejoin.cancel_on_wire(88, "s1", asker)
+	for _i in 6:
+		await get_tree().process_frame
+
+
 ## A copy of a question that was sent again arrives after its asker has cancelled it, or the cancel overtakes the first copy:
 ## no card opens. The same number from another asker is another question.
 func test_a_cancelled_question_stays_closed(card_was_open: bool, test_parameters := [[true], [false]]) -> void:
