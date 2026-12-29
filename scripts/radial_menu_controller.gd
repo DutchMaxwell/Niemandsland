@@ -734,6 +734,9 @@ func _toggle_activation(context: Dictionary, marker_correction := false) -> void
 	var coordinating := false
 	var ended := false   # one-core P3 step 52c: this press ended an activation (a round end below refreshes the flag)
 	if game_unit.is_activated:
+		var table := get_node_or_null("/root/Main")
+		if table != null and table.has_method("coordinate_is_asked") and table.coordinate_is_asked(game_unit):
+			return
 		# Same asymmetry the deployment gate's undo had: activate() also marks every attached hero, so
 		# clearing only the host's flag left a joined hero spent after the player un-toggled.
 		game_unit.deactivate()

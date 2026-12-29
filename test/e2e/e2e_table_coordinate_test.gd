@@ -319,3 +319,200 @@ func test_a_shaken_unit_with_a_joined_carrier_passes_nothing_on() -> void:
 	await t.end(bearer)
 	assert_object(SoloHarness.targeting_unit(t.main)).is_null()
 	assert_int(t.count("Coordinate: Leader started its activation Shaken")).is_equal(1)
+
+
+## The host's word reaches this guest.
+func _answer(request: Dictionary, yes: bool) -> void:
+	t.net.command_received.emit("coordinate_answer", request.merged({"yes": yes}, true), 1)
+	await t.runner.simulate_frames(3)
+
+
+func _asks() -> Array:
+	return t.net.wire.filter(func(f): return f.t == "coordinate_activation" and f.to == 1)
+
+
+## The guest has clicked Scout and waits. Another click and Esc ask nothing and end nothing.
+func _asked_for_scout() -> Dictionary:
+	await _setup("gff", "O")
+	t.net.is_host = false
+	if not await _offer():
+		return {}
+	t.net.host_grants = false   # the host's word comes from the case
+	await t.prepare_pick(other)
+	assert_bool(await SoloHarness.click_target(t.main, friend)).is_true()
+	assert_bool(await SoloHarness.click_target(t.main, other)).is_true()
+	var esc := InputEventKey.new()
+	esc.keycode = KEY_ESCAPE
+	esc.pressed = true
+	await SoloHarness.targeting_input(t.main, esc)
+	await t.runner.simulate_frames(3)
+	assert_int(_asks().size()).override_failure_message("a pick is asked once").is_equal(1)
+	assert_object(SoloHarness.targeting_unit(t.main)).is_same(bearer)
+	assert_int(SoloHarness.coordinate_hold(t.main)).is_zero()
+	assert_bool(friend.was_activated_via_coordinate()).override_failure_message("marked before the host's word").is_false()
+	assert_int(t.count("Coordinate: Leader hands off")).is_zero()
+	assert_int(t.count("Coordinate: Leader declines")).is_zero()
+	return _asks()[0].p if not _asks().is_empty() else {}
+
+
+func _ends_told() -> int:
+	return t.net.wire.filter(func(f): return f.t == "rpc" and f.p.m == "sync_unit_activation").size()
+
+
+## The host says no: the rings stand again, around whoever can still be chosen, and the next click asks again.
+func test_a_guest_chooses_again_after_a_no() -> void:
+	var request := await _asked_for_scout()
+	if request.is_empty():
+		return
+	friend.activate(1)   # what the host has seen first
+	await _answer(request, false)
+	assert_object(SoloHarness.targeting_unit(t.main)).is_same(bearer)
+	assert_int(_ends_told()).override_failure_message("the End was told before the choice").is_zero()
+	await SoloHarness.click_target(t.main, friend)
+	assert_int(_asks().size()).override_failure_message("a spent unit can be chosen").is_equal(1)
+	assert_bool(await SoloHarness.click_target(t.main, other)).is_true()
+	assert_int(_asks().size()).is_equal(2)
+	if _asks().size() < 2:
+		return
+	await _answer(_asks()[1].p, true)
+	assert_int(SoloHarness.coordinate_hold(t.main)).is_equal(other.get_instance_id())
+	assert_int(t.count("Coordinate: Leader hands off to Third")).is_equal(1)
+
+
+## The host has said yes, but the chosen unit is another one here meanwhile (its table was built anew), or it is gone. The host has
+## ended the activation already: the pick counts all the same, or the activation ends here too. Nothing waits any more.
+func test_a_yes_counts_for_what_stands_here_now(what: String, test_parameters := [["another"], ["gone"]]) -> void:
+	var request := await _asked_for_scout()
+	if request.is_empty():
+		return
+	var units: Dictionary = t.main.opr_army_manager.game_units
+	units.erase(friend.unit_id)
+	var fresh: GameUnit = null
+	if what == "another":
+		fresh = t.unit("gff", 1, "Scout", 1, 1, -2, 0, {}, ["Coordinate"])
+		units.erase(fresh.unit_id)
+		fresh.unit_id = friend.unit_id
+		units[fresh.unit_id] = fresh
+	await _answer(request, true)
+	assert_object(SoloHarness.targeting_unit(t.main)).override_failure_message("the choice still waits").is_null()
+	assert_int(SoloHarness.coordinate_hold(t.main)).is_equal(fresh.get_instance_id() if fresh != null else 0)
+	assert_int(t.count("Coordinate: Leader hands off to Scout")).is_equal(1 if fresh != null else 0)
+	assert_int(_ends_told()).override_failure_message("the End of the unit that hands over to nobody").is_equal(0 if fresh != null else 1)
+
+
+## The player wants the activation back while the host looks at the pick. The host's yes and its word on the End are under way
+## already, so it waits like a click and Esc do. Both tables hold the same: Leader has ended, and Scout is next.
+func test_the_bearer_cannot_be_taken_back_under_the_ask() -> void:
+	var request := await _asked_for_scout()
+	if request.is_empty():
+		return
+	t.main.radial_menu_controller.card_toggle_activation(bearer)
+	await t.runner.simulate_frames(3)
+	var told := t.net.wire.filter(func(f): return f.t == "rpc" and f.p.m == "sync_unit_activation")
+	await _answer(request, true)
+	t.net.sync_unit_activation(bearer.unit_id, true, 1)
+	await t.runner.simulate_frames(3)
+	var here := _who_is_next()
+	t.teardown()
+	await _setup("gff", "O")   # the host, which hears the ask and then whatever else the guest has told
+	t.net.peer_to_slot[2] = 1
+	t.net.command_received.emit("coordinate_activation", request, 2)
+	for f: Dictionary in told:
+		t.net.callv("sync_unit_activation", f.p.a)
+	await t.runner.simulate_frames(3)
+	assert_array(here).override_failure_message("[Leader spent, Scout reserved]: guest %s, host %s" % [here, _who_is_next()]).is_equal(_who_is_next())
+	assert_array(here).is_equal([true, true])
+
+
+func _who_is_next() -> Array:
+	return [bearer.is_activated, SoloHarness.coordinate_hold(t.main) == friend.get_instance_id() and friend.was_activated_via_coordinate()]
+
+
+## Every ask has its number: the word on an earlier one says nothing about the one that is open now.
+func test_only_the_answer_to_this_ask_counts() -> void:
+	var request := await _asked_for_scout()
+	if request.is_empty():
+		return
+	await _answer(request, false)
+	assert_bool(await SoloHarness.click_target(t.main, other)).is_true()
+	assert_int(_asks().size()).is_equal(2)
+	if _asks().size() < 2:
+		return
+	await _answer(request, true)
+	assert_int(SoloHarness.coordinate_hold(t.main)).override_failure_message("the answer to the earlier ask was taken").is_zero()
+	assert_bool(friend.was_activated_via_coordinate()).is_false()
+	await _answer(_asks()[1].p, true)
+	assert_int(SoloHarness.coordinate_hold(t.main)).is_equal(other.get_instance_id())
+
+
+## A choice that cannot be sent waits for nobody: the player reads it and clicks again.
+func test_a_choice_that_does_not_leave_is_free_again() -> void:
+	await _setup("gff", "O")
+	t.net.is_host = false
+	if not await _offer():
+		return
+	t.net.host_grants = false
+	t.net.sends = false
+	assert_bool(await SoloHarness.click_target(t.main, friend)).is_true()
+	assert_bool(t.toast_shows(ActionReservation.UNREACHED)).override_failure_message("the player reads nothing").is_true()
+	assert_int(_asks().size()).is_equal(1)
+	t.net.sends = true
+	assert_bool(await SoloHarness.click_target(t.main, friend)).is_true()
+	assert_int(_asks().size()).override_failure_message("it waits for an answer that cannot come").is_equal(2)
+	await _answer(_asks().back().p, true)
+	assert_int(SoloHarness.coordinate_hold(t.main)).is_equal(friend.get_instance_id())
+
+
+## After a no there is nobody left: the activation ends like any other.
+func test_a_no_with_nobody_left_ends_the_activation() -> void:
+	var request := await _asked_for_scout()
+	if request.is_empty():
+		return
+	friend.activate(1)
+	other.activate(1)
+	await _answer(request, false)
+	assert_object(SoloHarness.targeting_unit(t.main)).is_null()
+	assert_int(_ends_told()).is_equal(1)
+
+
+## The host answers whatever it is asked, and a no changes nothing at its table.
+func test_the_host_answers_every_pick(why: String, test_parameters := [["fine"], ["shaken"], ["spent"], ["old round"]]) -> void:
+	await _setup("gff", "O")
+	t.net.peer_to_slot[2] = 1
+	match why:
+		"shaken": bearer.is_shaken = true
+		"spent": friend.activate(1)
+	var request := {"unit": bearer.unit_id, "receiver": friend.unit_id, "round": 0 if why == "old round" else 1}
+	t.net.command_received.emit("coordinate_activation", request, 2)
+	await t.runner.simulate_frames(3)
+	var said := t.net.wire.filter(func(f): return f.t == "coordinate_answer" and f.to == 2)
+	assert_array(said.map(func(f): return f.p.yes)).is_equal([why == "fine"])
+	assert_bool(bearer.is_activated).is_equal(why == "fine")
+	assert_int(SoloHarness.coordinate_hold(t.main)).is_equal(friend.get_instance_id() if why == "fine" else 0)
+
+
+## The host saves after its yes, before the next unit begins: the guest's activation is over, so the file holds where it ended
+## and not where it began.
+func test_a_save_after_the_hosts_yes_keeps_the_bearers_way() -> void:
+	await _setup("gff", "O")
+	t.net.peer_to_slot[2] = 1
+	t.net.command_received.emit("activation_start", {"unit": bearer.unit_id, "nr": 1, "round": 1, "told": 1,
+		"table": t.net.table_number.wire()}, 2)
+	assert_dict(CoreActivation.told_start(1)).override_failure_message("fixture: the host knows of no start").is_not_empty()
+	for unit: GameUnit in t.main.opr_army_manager.get_all_game_units():   # what a file holds
+		for model: ModelInstance in unit.models:
+			model.node.reparent(t.main.object_manager)
+			model.node.add_to_group("selectable")
+			model.node.add_to_group("opr_unit")
+	var node: Node3D = bearer.models[0].node
+	node.global_position.z += 5.0 * 0.0254
+	var here := node.global_position.z
+	t.net.command_received.emit("coordinate_activation", {"unit": bearer.unit_id, "receiver": friend.unit_id, "round": 1}, 2)
+	await t.runner.simulate_frames(3)
+	assert_bool(bearer.is_activated).is_true()
+	assert_dict(CoreActivation.told_start(1)).is_empty()
+	assert_int(t.main.save_manager.save_game(SAVE)).is_equal(OK)
+	await SoloHarness.load_file(t.main, SAVE)
+	await t.runner.simulate_frames(4)
+	assert_float((_loaded("Leader").models[0] as ModelInstance).node.global_position.z) \
+		.override_failure_message("the file holds the start of an activation that is over").is_equal_approx(here, 0.001)
