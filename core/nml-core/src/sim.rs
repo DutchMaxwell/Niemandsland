@@ -15861,7 +15861,7 @@ fn bounding_move_in(spec: &crate::unit::PlaceSpec, rng: Option<&mut GodotRng>) -
 /// The attackers-side Rapid Charge grant on the target: the Mark's `scope: "melee"` record, and from
 /// `EPOCH_134_SPELL_RAPID_CHARGE` a spell debuff with no scope (World of Pain, Running Shock: "which friendly units
 /// gets Rapid Charge against once"). Below 134 the scope-less record is not read, so older records replay byte-exact.
-fn rapid_charge_grant_on(state: &State, ti: usize, rules_epoch: u32) -> Option<&mods::LiveMod> {
+pub(crate) fn rapid_charge_grant_on(state: &State, ti: usize, rules_epoch: u32) -> Option<&mods::LiveMod> {
     let spell = rule_on(rules_epoch, EPOCH_134_SPELL_RAPID_CHARGE);
     state.buffs[ti].iter().find(|r| (r.scope.as_ref() == "melee" || (spell && r.scope.is_empty()))
         && r.grants_rule.as_ref() == "Rapid Charge"
@@ -17962,8 +17962,9 @@ fn resolve_with(
         // legs walked, the side reached and the target's own turn.
         let block_land = match (cover, ci, dice.as_ref().and_then(|d| d.0.placed_pose())) {
             (Cover::Board(t), Some(ti), Some(pose)) if kind == CHARGE && crate::activation::judged_as_block_charge(&next, si, seams, t) => {
-                let band = crate::activation::block_charge_band_in(statics, &next, si, start_of(&next, si), seams, t);
-                crate::mv::block::placed_charge(&next, t, si, ti, &pose, band, seams.rules_epoch).and_then(Result::ok)
+                let bands = crate::activation::block_charge_bands(statics, &next, si, ti, start_of(&next, si), seams, t);
+                let slack = crate::mv::step::DOOR_BAND_SLACK_IN + crate::activation::MOVE_NOISE_IN;
+                crate::activation::judge_block_charge(&next, t, (si, ti), &pose, bands, slack, seams.rules_epoch).and_then(|(land, _)| land.ok())
             }
             _ => None,
         };
