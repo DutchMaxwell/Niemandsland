@@ -4,6 +4,7 @@ extends GdUnitTestSuite
 ## a player drags them or the computer goes. Real: the main scene, the whole activation of either seat, what the other tables are told. The
 ## computer's plan is given here: it holds, with a shot or without.
 
+const HoldingComputer := preload("res://test/support/holding_computer.gd")
 const EPOCH := 258
 const CAP := 6
 
@@ -11,13 +12,6 @@ var _t: SkirmishTable
 var _squad: GameUnit
 var _hero: GameUnit
 var _foe: GameUnit
-
-
-class Holder extends SoloController:
-	var at: GameUnit
-
-	func _act(unit: GameUnit, _start: Dictionary = {}) -> Dictionary:
-		return ActIntent.blank_report(unit).merged({"target": at, "shoot": at != null, "can_shoot": at != null, "dist_in": 12.0}, true)
 
 
 func after_test() -> void:
@@ -52,16 +46,7 @@ func _the_computer_acts(fires: bool, online := false) -> void:
 		main.opr_army_manager.rules_automation = RulesAutomation.Level.AUTOMATIC
 		main.network_manager = _t.net
 		main.radial_menu_controller.network_manager = _t.net
-	var provider: Callable = main.solo_controller.objectives_provider
-	var sc := Holder.new()
-	main.add_child(sc)
-	sc.setup(main.opr_army_manager, main.network_manager, main.movement_range_controller)
-	main.solo_controller.queue_free()
-	main.solo_controller = sc
-	SoloHarness.start(main, [2], 1)
-	sc.round_provider = func() -> int: return main.opr_army_manager.current_round
-	sc.objectives_provider = provider
-	sc.at = _foe if fires else null
+	HoldingComputer.take_seat(_t, _foe if fires else null)
 	assert_object(await main._solo_activate_one_ai()).is_same(_squad)
 
 
