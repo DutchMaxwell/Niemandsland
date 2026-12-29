@@ -6,6 +6,7 @@ signal departure_processed
 
 const Boot := preload("res://test/e2e/e2e_boot.gd")
 const Import := preload("res://test/support/army_import_flow.gd")
+const ReplacedTable := preload("res://test/support/replaced_table_facade.gd")
 const STOPPED := "The table was cleared. Import the army again."
 
 var _runner: GdUnitSceneRunner
@@ -120,7 +121,6 @@ func _net(host: bool, table: Node = _main) -> Seat:
 		&"session_busy_changed",
 		&"remote_table_clearing",
 		&"remote_table_cleared",
-		&"clear_table_requested",
 		&"army_cut",
 		&"army_clear_queued",
 		&"command_received",
@@ -147,10 +147,7 @@ func _record_clear(loader: Seat, other: Seat) -> Dictionary:
 	for i in 30:
 		await get_tree().process_frame
 		for frame in other.wire:
-			if (
-				frame.p.get("m")
-				== ("clear_objects_networked" if other.is_host else "request_clear_table")
-			):
+			if frame.p.get("m") == "clear_objects_networked":
 				return frame
 	return {}
 
@@ -169,17 +166,37 @@ func _column() -> OPRApiClient.OPRArmy:
 	return army
 
 
-func test_guest_clear_stops_the_host_import() -> void:
-	await _clear_from_other_seat(true)
-
-
 func test_host_clear_stops_the_guest_import() -> void:
-	await _clear_from_other_seat(false)
+	await _clear_from_other_seat()
 
 
-func _clear_from_other_seat(host_imports: bool) -> void:
-	var loader := _net(host_imports)
-	var other := _net(not host_imports)
+func test_a_guests_clear_does_not_stop_the_host_import() -> void:
+	var loader := _net(true)
+	var other := _net(false)
+	_seat(other)
+	loader.broadcast_peer_busy(true)
+	other.deliver(loader, loader.wire.pop_back())
+	other.wire.clear()
+	_main.clear_all_btn.pressed.emit()
+	await Boot.settle(get_tree())
+	for child in _main.get_children():
+		assert_bool(child is PromptCard and not child.is_queued_for_deletion()).override_failure_message("the guest was asked to confirm").is_false()
+	assert_array(other.wire).override_failure_message("the guest's Clear Table sent something").is_empty()
+	var toast := _main.get_node_or_null("UI/SoloActionToast") as Label
+	assert_str(toast.text if toast != null and toast.visible else "").override_failure_message("nobody told the player").is_equal("Only the host clears the table.")
+	_seat(loader)
+	var manager: OPRArmyManager = _main.opr_army_manager
+	var army := _column()
+	army.player_id = loader.get_my_player_slot()
+	_accept(army)
+	await _wait_for_return()
+	assert_bool(manager.armies.is_empty()).override_failure_message("the host's import stopped").is_false()
+	assert_bool(manager.game_units.is_empty()).override_failure_message("the host's army did not land").is_false()
+
+
+func _clear_from_other_seat() -> void:
+	var loader := _net(false)
+	var other := _net(true)
 	var clear := await _record_clear(loader, other)
 	assert_bool(clear.is_empty()).is_false()
 	if clear.is_empty():
@@ -312,9 +329,7 @@ func test_clear_between_the_header_and_completion_explains_the_missing_army() ->
 	var host := _net(true)
 	_seat(host)
 	_incoming(2000)
-	var guest := _net(false)
-	guest.ask_host_to_clear(guest.table_number.wire())
-	guest.deliver(host, guest.wire.back())
+	await ReplacedTable.clear_table(_main)
 	await Import.army_complete(_main, 2)
 	_empty_table()
 	assert_str(Import.toast(_main)).is_equal(STOPPED)
@@ -345,9 +360,7 @@ func test_next_stream_for_the_same_seat_owns_its_panel_and_busy_banner() -> void
 	_seat(host)
 	host.army_numbers[2] = 1001
 	await _in_progress()
-	var guest := _net(false)
-	guest.ask_host_to_clear(guest.table_number.wire())
-	guest.deliver(host, guest.wire.back())
+	await ReplacedTable.clear_table(_main)
 	assert_str(Import.toast(_main)).is_equal(STOPPED)
 	host.army_numbers[2] = 1002
 	host.armies_on_their_way[2] = 2

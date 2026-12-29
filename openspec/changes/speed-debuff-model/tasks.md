@@ -32,7 +32,7 @@ The core pick and record ship together. The table pick and persistence follow th
 
 ## 4. Planning, close-in and cached paths
 
-- [ ] 4.1 Use the per-model allowance for every planned mover and contact, including close-in; key cached paths
+- [x] 4.1 Use the per-model allowance for every planned mover and contact, including close-in; key cached paths
   by affected identity and allowance; log application and spend once. Depends on 3.
   Proof: a Rust menu test and the charge close-in door test red on main where one member can reach but the chosen
   contact cannot; choose another contact and reverse the debuff; no stale plan, false charge or double spend; one log
