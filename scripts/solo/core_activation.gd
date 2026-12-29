@@ -4969,15 +4969,15 @@ static func bands(main, gu: GameUnit, member: GameUnit = null, model: ModelInsta
 static func drag_difficult(main, gu: GameUnit, now: Dictionary) -> int:
 	if gu == null or not _sessions.has(gu.unit_id) or not on_move_path(main, gu):
 		return -1
-	var sc: SoloController = main.solo_controller
-	var core: Object = sc._core_node_ready() if sc != null else null
+	var core: Object = (main.solo_controller as SoloController)._core_node_ready() if main.solo_controller != null else null
 	if core == null:
 		return -1
 	var at: Array = drag_models(gu).map(func(m: ModelInstance) -> Vector3:
 		var p: Variant = now.get(int(m.node.get_meta("network_id", 0)))
 		return Vector3(p[-1].x, 0.0, p[-1].y) if p != null else main.object_manager.resting_position(m.node))
-	var r: Dictionary = core.move_difficult(int(_sessions[gu.unit_id]["handle"]), gu.unit_id,
-		{"positions": PackedVector3Array(at), "trails": session_trails(main, gu, now), "bounding_in": start_inches(gu)})
+	var hand: Array[Node3D] = main.object_manager.get_selected_objects()
+	var r: Dictionary = core.move_difficult(int(_sessions[gu.unit_id]["handle"]), gu.unit_id, {"positions": PackedVector3Array(at), "bounding_in": start_inches(gu),
+		"trails": session_trails(main, gu, now), "held": drag_models(gu).map(func(m: ModelInstance) -> bool: return hand.has(m.node))})
 	if not bool(r.get("ok", false)):
 		push_error("drag_difficult: the core answered %s for %s" % [r, gu.get_name()])
 		return -1

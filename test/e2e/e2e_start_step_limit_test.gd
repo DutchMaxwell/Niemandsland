@@ -25,14 +25,18 @@ func after_test() -> void:
 
 
 ## A unit that rolled its inches Rushes 18" along x with `wood` in its way (the 3" squares around these x). Answers what it rolled and
-## how far it went.
-func _rush(seat: String, sys: String, faction: String, wood: Array, epoch: int, rules: Array = ["Bounding"]) -> Array:
+## how far it went. With `hero` a joined Hero without the rule goes his 6" first.
+func _rush(seat: String, sys: String, faction: String, wood: Array, epoch: int, rules: Array = ["Bounding"], hero := false) -> Array:
 	_t = await SkirmishTable.boot(self, seat)
 	_t.need_epoch(epoch)
 	var u := _t.unit(sys, 1, "Runner", 1, 3, START, 0.0, {}, rules)
 	u.unit_properties["faction_folder"] = faction
 	_t.unit(sys, 2, "Foe", 1, 3, 0.0, 20.0)
 	(u.models[0] as ModelInstance).node.add_to_group("miniature")
+	var captain: GameUnit = _t.unit(sys, 1, "Captain", 1, 3, START, 2.0, {}, ["Hero"]) if hero else null
+	if hero:
+		(captain.models[0] as ModelInstance).node.add_to_group("miniature")
+		EquipmentDistributor.attach_hero_to_unit(captain, u)
 	var o: Node3D = _t.main.terrain_overlay
 	for x: float in wood:
 		for z: float in [-1.5, 1.5]:
@@ -41,7 +45,9 @@ func _rush(seat: String, sys: String, faction: String, wood: Array, epoch: int, 
 	assert_bool(await _t.start(u)).override_failure_message("fixture: %s" % [_t.lines]).is_true()
 	var rolled := CoreActivation.rolled_inches(u)
 	assert_bool(rolled > 0.0).override_failure_message("fixture: nothing rolled: %s" % [_t.lines]).is_equal(rules.has("Bounding"))
-	await _t.walk(u, 18.0, 0.0, CoreActivation.CAP_RUSH)
+	if hero:
+		await _t.walk(u, 6.0, 0.0, CoreActivation.CAP_RUSH, [captain.models[0]])
+	await _t.walk(u, 18.0, 0.0, CoreActivation.CAP_RUSH, [u.models[0]])
 	return [rolled, (u.models[0] as ModelInstance).node.global_position.x / INCH - START]
 
 
@@ -67,3 +73,9 @@ func test_a_wood_left_with_the_roll_limits_nothing() -> void:
 func test_a_unit_without_a_roll_keeps_the_six() -> void:
 	var went := await _rush("H", "gff", "human_inquisition", [-4.5, -1.5, 1.5], NEW, [])
 	assert_float(went[1]).override_failure_message("%s" % [_t.lines]).is_equal_approx(6.0, 0.06)
+
+
+## The Hero has walked already and rolled nothing: the model in the hand still has its own rolled inches.
+func test_a_hero_without_the_roll_does_not_shorten_the_others() -> void:
+	var went := await _rush("H", "gff", "human_inquisition", [-4.5, -1.5, 1.5], NEW, ["Bounding"], true)
+	assert_float(went[1]).override_failure_message("rolled %s: %s" % [went[0], _t.lines]).is_equal_approx(6.0 + went[0], 0.06)

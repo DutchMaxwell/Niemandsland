@@ -705,14 +705,15 @@ pub fn check_of(statics: &[UnitStatic], state: &State, unit: &str, terrain: &Ter
 
 /// `NmlCore.move_difficult`: `{"ok": true, "difficult": bool, "cap_in"}` (does `check_move` hold this drop to the Difficult cap, and
 /// how far may it go then: 6" and the inches rolled at the start; 0 = not held) or `{"ok": false, "reason"}`. `drop` as `check_move`
-/// takes it; its mode is not read.
+/// takes it; its mode is not read. `held` = for each model whether it is in the hand.
 pub fn difficult_of(state: &State, unit: &str, terrain: &Terrain, drop: &VarDictionary, seams: Seams) -> VarDictionary {
     let Some(&si) = state.roster.index.get(unit) else { return not_ok("unknown unit") };
+    let held: Vec<usize> = drop.get("held").map(|h| plain::any_array(&h)).unwrap_or_default().iter_shared().enumerate().filter(|(_, h)| h.booleanize()).map(|(i, _)| i).collect();
     match drop_of(drop) {
         Ok(d) => {
             let mut out = VarDictionary::new();
             out.set("ok", true);
-            let cap = drop_difficult_cap(state, si, terrain, &d, seams);
+            let cap = drop_difficult_cap(state, si, terrain, &d, &held, seams);
             out.set("difficult", cap.is_some());
             out.set("cap_in", cap.unwrap_or(0.0));
             out

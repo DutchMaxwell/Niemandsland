@@ -29,12 +29,17 @@ fn rolled(st: &State, own: [f64; 2]) -> StartInches {
 
 /// A Rush straight on from `from` inches: why it is refused ("" = it stands), and the ruler's limit.
 fn rush(rules: [&[&str]; 2], own: [f64; 2], t: &Terrain, from: f64, goes: [f64; 2], epoch: u32) -> (String, Option<f64>) {
+    rush_with(rules, own, t, from, goes, &[], epoch)
+}
+
+/// The same with the models `held` in the hand (0 and 1 the squad's, 2 the Hero).
+fn rush_with(rules: [&[&str]; 2], own: [f64; 2], t: &Terrain, from: f64, goes: [f64; 2], held: &[usize], epoch: u32) -> (String, Option<f64>) {
     let (mut st, statics) = unit(rules, epoch);
     st.positions[..2].iter_mut().flatten().for_each(|p| p[0] = from * IN2M);
     let placed = (0..2).flat_map(|u| st.positions[u].iter().map(move |p| [p[0] + goes[u] * IN2M, p[1], p[2]])).collect();
     let drop = Drop { mode: RUSH, placed, bounding_in: rolled(&st, own), ..Default::default() };
     let said = match check_move(&statics, &st, 0, seams(epoch), t, &drop, true) { Check::Refused { reason } => reason, _ => String::new() };
-    (said, drop_difficult_cap(&st, 0, t, &drop, seams(epoch)))
+    (said, drop_difficult_cap(&st, 0, t, &drop, held, seams(epoch)))
 }
 
 const PLAIN: [&[&str]; 2] = [&[], &[]];
@@ -74,6 +79,16 @@ fn a_joined_hero_without_the_rule_adds_nothing() {
     assert_eq!(rush(PLAIN, [3.0, 0.0], &t, 0.0, [9.0, 6.0], NEW), (String::new(), Some(6.0)));
     assert!(rush(PLAIN, [3.0, 0.0], &t, 0.0, [9.0, 6.5], NEW).0.ends_with("allowance is 6.0\" in Difficult terrain."));
     assert!(rush(PLAIN, [3.0, 0.0], &t, 0.0, [9.5, 6.0], NEW).0.contains("allowance is 9.0\" in Difficult terrain (6\" and the 3.0\" rolled)"));
+}
+
+/// The Hero has gone his way already: the ruler of a model of the squad shows its own 9", that of all of them the least.
+#[test]
+fn the_ruler_shows_what_the_models_in_the_hand_may_go() {
+    let t = wood(1..2);
+    for (held, shown) in [(&[0][..], 9.0), (&[0, 1], 9.0), (&[2], 6.0), (&[0, 1, 2], 6.0), (&[], 6.0)] {
+        assert_eq!(rush_with(PLAIN, [3.0, 0.0], &t, 0.0, [9.0, 6.0], held, NEW), (String::new(), Some(shown)), "{held:?} held");
+    }
+    assert_eq!(rush_with(PLAIN, [3.0, 0.0], &t, 0.0, [6.0, 6.0], &[0], NEW - 1).1, Some(6.0), "an older game");
 }
 
 /// Strider walks through as before, and its line names it only past the limit that would hold.

@@ -1067,11 +1067,12 @@ fn meets_difficult(state: &State, si: usize, terrain: &Terrain, paths: &[Vec<[f6
 /// Does `check_move` hold this drop to the 6" Difficult cap? The same paths and the same test, read without the
 /// refusals, so the table's drag band shrinks exactly where the drop check would cap it (a display question only).
 pub fn drop_difficult(state: &State, si: usize, terrain: &Terrain, drop: &Drop, seams: Seams) -> bool {
-    drop_difficult_cap(state, si, terrain, drop, seams).is_some()
+    drop_difficult_cap(state, si, terrain, drop, &[], seams).is_some()
 }
 
-/// The inches that cap leaves the drop in all; where the members rolled different inches, the least of those that walk.
-pub fn drop_difficult_cap(state: &State, si: usize, terrain: &Terrain, drop: &Drop, seams: Seams) -> Option<f64> {
+/// The inches that cap leaves the drop in all; where the members rolled different inches, the least of the models `held`, or of all
+/// that walk when none is named.
+pub fn drop_difficult_cap(state: &State, si: usize, terrain: &Terrain, drop: &Drop, held: &[usize], seams: Seams) -> Option<f64> {
     let si = standing_member(state, si, seams).unwrap_or(si);
     let who = model_allowance::owners(state, si, drop.placed.len(), seams.rules_epoch);
     let whole = with_heroes(state, si, drop.placed.len(), seams.rules_epoch);
@@ -1083,7 +1084,8 @@ pub fn drop_difficult_cap(state: &State, si: usize, terrain: &Terrain, drop: &Dr
     let first: Vec<f64> = (0..paths.len()).map(|i| start_step::own_move_in(
         drop.bounding_in.of(state, si, who.get(i).copied().unwrap_or(si), seams.rules_epoch), seams.rules_epoch)).collect();
     let rest = start_step::rest(state, si, &who, terrain, &paths, &first, seams);
-    let least = paths.iter().zip(&first).filter(|(p, _)| walks(p)).map(|(_, f)| *f).reduce(f64::min).unwrap_or(0.0);
+    let least = first.iter().enumerate().filter(|(i, _)| if held.is_empty() { walks(&paths[*i]) } else { held.contains(i) })
+        .map(|(_, f)| *f).reduce(f64::min).unwrap_or(0.0);
     difficult_caps(state, si, &who, terrain, &rest, seams.rules_epoch).then_some(DIFFICULT_MOVE_CAP_IN + least)
 }
 
