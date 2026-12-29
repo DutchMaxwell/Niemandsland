@@ -671,6 +671,8 @@ pub struct State {
     /// Per unit: rule -> how many of its models had it from their items when the game began (auras aside; fallen models
     /// count). Empty, or a unit past the end = none, as every record before them.
     pub carried_rules: Vec<Rc<std::collections::BTreeMap<String, i64>>>,
+    /// Per unit what each of its models carried in the state the game was read from (`returned_gear`); empty below pending epoch 256.
+    pub gear_at_start: Rc<Vec<Vec<crate::returned_gear::Gear>>>,
     /// AoF: Regiments (RG-01, design L14): per unit, the pose the table set on a regiment's tray, `None` for every other
     /// unit. EMPTY = no unit carries one (every record before it, every other game system: readers use `regiment::block`).
     pub regiment: Vec<Option<RegimentPose>>,

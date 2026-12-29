@@ -2452,7 +2452,12 @@ fn restore_model(next: &mut State, u: usize, spot: [f64; 3], r: f64, back: i64) 
     next.positions[u].insert(0, spot);
     next.insert_model_at(u, 0, r);
     crate::caster_group::inserted_front(next, u);
-    next.kits_drop(u); // the revived body's kit is unknown: this unit falls back to slot order
+    if rule_on(next.command_epoch, crate::acts::PENDING_EPOCH_RETURNED_MODEL_GEAR) {
+        crate::returned_gear::stand_up(next, u);
+        crate::mods::sync_lent(next, u);
+    } else {
+        next.kits_drop(u); // the revived body's kit is unknown: this unit falls back to slot order
+    }
     next.alive[u] = next.positions[u].len() as i64;
 }
 

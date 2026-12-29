@@ -625,6 +625,7 @@ pub fn build_state(
         speed_debuff: Vec::new(),
         bearers: Vec::with_capacity(n),
         carried_rules: Vec::with_capacity(n),
+        gear_at_start: Rc::default(),
         regiment: Vec::new(),
         mods: Vec::with_capacity(n),
         mods_base: Vec::with_capacity(n),
