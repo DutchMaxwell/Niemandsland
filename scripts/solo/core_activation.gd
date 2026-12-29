@@ -2351,9 +2351,15 @@ static func run_start(main, unit: GameUnit) -> Dictionary:
 	var outcome := {"acted": false}
 	var table_no := _tables
 	var table_gen: int = main._table_generation
+	var online: bool = main.network_manager != null and main.network_manager.is_multiplayer_active()
 	for _step in 8:
 		if _tables != table_no or main._table_generation != table_gen:
 			_say_cut(main, unit)
+			break
+		if online and (main.network_manager == null or not main.network_manager.is_multiplayer_active()):
+			if main.battle_log != null:
+				main.battle_log.log_event(BattleLog.Category.GENERAL, "%s cannot finish Reanimation because the connection was lost." % unit.get_name())
+			outcome = {"acted": false, "cut": true}
 			break
 		var inputs := t
 		if not main._solo_batch and not main._solo_both_ai:
@@ -2403,8 +2409,9 @@ static func run_start(main, unit: GameUnit) -> Dictionary:
 				main._log_rule_event(int((line as Dictionary).get("category", BattleLog.Category.COMBAT)),
 					txt, ai, str((line as Dictionary).get("detail", "")))
 			var landed := _land_reanimation(main, unit, r.get("revived", []), r.get("healed", []), alive_slots, dead_pools)
-			if rolled or bool(r["shaken_skip"]):
+			if rolled or bool(r["shaken_skip"]) or not landed.restored.is_empty():
 				unit.unit_properties["reanimated_round"] = cur_round
+				outcome["round"] = cur_round
 				outcome["reanimation"] = landed.restored
 			outcome["acted"] = rolled or int(landed["models"]) > 0 or int(landed["wounds"]) > 0
 			break

@@ -58,6 +58,49 @@ func test_wounds_that_arrive_during_a_rebuild_are_applied_after_it_in_order() ->
 	assert_int(model.wounds_current).override_failure_message("the held frame was lost or laid over the newer").is_equal(1)
 
 
+func test_the_return_and_both_marks_arrive_before_the_guest_hears_the_new_round() -> void:
+	var made := _guest_with_unit([false])
+	var nm: Node = made[0]
+	var model: ModelInstance = made[1]
+	var unit := model.unit as GameUnit
+	nm.army_manager.current_round = 1
+	model.is_alive = false
+	model.wounds_current = 0
+	nm._on_raw_command(HOST, _rpc_frame("sync_reanimation", ["u1", 2, [["u1", 0, 2, null]]]))
+	assert_bool(model.is_alive).is_true()
+	assert_int(model.wounds_current).is_equal(2)
+	assert_int(unit.unit_properties.get("reanimated_round", -1)).is_equal(2)
+	assert_int(unit.unit_properties.get("activation_started_round", -1)).is_equal(2)
+	assert_int(nm.army_manager.current_round).is_equal(1)
+
+
+func test_a_held_start_uses_the_senders_seat_when_it_arrived(known: bool, test_parameters := [[true], [false]]) -> void:
+	var rebuilding := [true]
+	var made := _guest_with_unit(rebuilding)
+	var nm: Node = made[0]
+	var model: ModelInstance = made[1]
+	var unit := model.unit as GameUnit
+	nm.army_manager.current_round = 1
+	model.wounds_current = 1
+	if known:
+		nm.peer_to_slot[GUEST] = 3
+	nm._on_raw_command(GUEST, _rpc_frame("sync_reanimation", ["u1", 1, [["u1", 0, 3, null]]]))
+	nm._on_raw_command(GUEST, _rpc_frame("sync_unit_activation", ["u1", true, 1]))
+	var seats := {1: 1, 23: 2}
+	if not known:
+		seats[GUEST] = 3
+	nm._on_raw_command(HOST, _rpc_frame("sync_slot_table", [seats]))
+	assert_bool(nm.peer_to_slot.has(GUEST)).is_equal(not known)
+	assert_int(model.wounds_current).is_equal(1)
+	unit.unit_properties["player_id"] = 3
+	rebuilding[0] = false
+	nm._process(0.0)
+	assert_int(model.wounds_current).is_equal(3 if known else 1)
+	assert_bool(unit.unit_properties.has("reanimated_round")).is_equal(known)
+	assert_bool(unit.unit_properties.has("activation_started_round")).is_equal(known)
+	assert_bool(unit.is_activated).is_equal(known)
+
+
 func test_a_start_arrives_whole_on_the_right_table_or_leaves_it_untouched() -> void:
 	var rebuilding := [false]
 	var made := _guest_with_unit(rebuilding)
@@ -70,9 +113,15 @@ func test_a_start_arrives_whole_on_the_right_table_or_leaves_it_untouched() -> v
 	model.wounds_current = 1
 	var healed := ["u1", 0, 3, null]
 	var frame := _rpc_frame("sync_reanimation", ["u1", 2, [healed]])
-	nm._on_raw_command(HOST, _rpc_frame("sync_reanimation", ["u1", 2, [healed, ["u1", 9, 1, null]]]))
-	nm._on_raw_command(HOST, _rpc_frame("sync_reanimation", ["u1", 1, [healed]]))
+	var logger := LineLogger.new()
+	OS.add_logger(logger)
+	for bad in [["missing", 0, 1, null], ["u1", 9, 1, null], ["u1", 0, 0, null], ["u1", 0, 4, null]]:
+		nm._on_raw_command(HOST, _rpc_frame("sync_reanimation", ["u1", 2, [healed, bad]]))
 	nm._on_raw_command(GUEST, frame)
+	OS.remove_logger(logger)
+	assert_array(logger.warnings).has_size(5)
+	for warning in logger.warnings:
+		assert_str(warning).contains("u1")
 	rebuilding[0] = true
 	nm._on_raw_command(HOST, frame)
 	nm._process(0.0)
@@ -409,6 +458,12 @@ func test_only_the_host_clears_and_a_guest_asks() -> void:
 
 class LineLogger extends Logger:
 	var lines: Array[String] = []
+	var warnings: Array[String] = []
+
+	func _log_error(_fn: String, _file: String, _line: int, code: String, reason: String, _editor: bool,
+			kind: int, _stack: Array) -> void:
+		if kind == Logger.ERROR_TYPE_WARNING:
+			warnings.append(reason if not reason.is_empty() else code)
 
 	func _log_message(message: String, _error: bool) -> void:
 		lines.append(message)

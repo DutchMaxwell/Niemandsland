@@ -1380,6 +1380,23 @@ func _partial_return(sender: Node, guest: Seat, host: GameUnit) -> void:
 		_returned(table, uid, {3: 1})
 
 
+func test_a_return_with_a_loose_position_keeps_both_warriors_in_the_ranks() -> void:
+	var tray := await _patrol()
+	AiActRecorder.rules_epoch = AiActRecorder.EPOCH_AOFR_BLOCK_MOVE
+	var reg: Regiment = tray.get_meta("regiment")
+	var uid: String = reg.game_unit.unit_id
+	_armies.apply_regiment_wounds(reg, 2, {0: 1, 4: 1})
+	_returned(_main, uid, {0: 1, 4: 1})
+	var guest := _seat(_main, false)
+	var away := tray.global_position + Vector3.RIGHT
+	var rows := [[uid, 4, 1, null], [uid, 0, 1, away], [uid, 1, 1, away]]
+	guest._on_raw_command(1, MPCommand.encode("rpc", 1, {
+		"m": "sync_reanimation", "a": [uid, _armies.current_round, rows]}))
+	_returned(_main, uid, {})
+	assert_int(reg.game_unit.unit_properties.get("reanimated_round", -1)).is_equal(_armies.current_round)
+	assert_int(reg.game_unit.unit_properties.get("activation_started_round", -1)).is_equal(_armies.current_round)
+
+
 func test_activation_start_recovers_one_warrior_on_open_ground() -> void:
 	var tray := await _patrol()
 	AiActRecorder.rules_epoch = AiActRecorder.EPOCH_AOFR_BLOCK_MOVE

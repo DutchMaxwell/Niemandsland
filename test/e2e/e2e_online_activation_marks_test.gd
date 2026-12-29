@@ -287,6 +287,52 @@ func test_shot_closes_the_other_players_move(coop: bool, test_parameters := [[fa
 	assert_bool(RoundHarness.ai_wait_shown(t.main)).override_failure_message("held by the wait, not by the rule").is_false()
 
 
+func _fallen_bot() -> GameUnit:
+	await _online(false)
+	var u := t.unit("gf", 1, "Bots", 2, 1, 0, 0, {}, ["Reanimation"])
+	var dead := u.models[1] as ModelInstance
+	dead.wounds_current = 0
+	dead.is_alive = false
+	assert_bool(SkirmishTable.next_dice(t.main, [6])).is_true()
+	t.net.wire.clear()
+	return u
+
+
+func _assert_one_return(u: GameUnit) -> void:
+	assert_bool(u.models[1].is_alive).is_true()
+	assert_int(int(u.unit_properties.get("reanimated_round", -1))).is_equal(1)
+	assert_int(int(u.unit_properties.get("activation_started_round", -1))).is_equal(1)
+	var sent := t.net.wire.filter(func(f: Dictionary) -> bool: return f.t == "rpc" and f.p.m == "sync_reanimation")
+	assert_array(sent).has_size(1)
+	if not sent.is_empty():
+		assert_int(sent[0].p.a[1]).is_equal(1)
+
+
+func test_a_round_change_during_the_roll_keeps_the_opening_round() -> void:
+	var u := await _fallen_bot()
+	t.main.dice_roller_control.roll_started.connect(func() -> void: t.main.opr_army_manager.current_round = 2, CONNECT_ONE_SHOT)
+	await t.main.begin_activation(u)
+	assert_int(t.main.opr_army_manager.current_round).is_equal(2)
+	_assert_one_return(u)
+
+
+func test_a_guest_losing_the_link_during_the_roll_can_start_again() -> void:
+	var u := await _fallen_bot()
+	t.main.dice_roller_control.roll_started.connect(func() -> void: t.net.active = false, CONNECT_ONE_SHOT)
+	await t.main.begin_activation(u)
+	assert_bool(t.net.active).is_false()
+	assert_bool(u.models[1].is_alive).is_false()
+	assert_int(u.models[1].wounds_current).is_zero()
+	assert_bool(u.unit_properties.has("reanimated_round")).is_false()
+	assert_bool(u.unit_properties.has("activation_started_round")).is_false()
+	assert_bool(CoreActivation.start_running(t.main, u)).is_false()
+
+	t.net.active = true
+	assert_bool(SkirmishTable.next_dice(t.main, [6])).is_true()
+	assert_bool(await t.main.begin_activation(u)).is_true()
+	_assert_one_return(u)
+
+
 func test_reanimation_travels_with_the_unit(coop: bool, test_parameters := [[false], [true]]) -> void:
 	await _online(coop)
 	var u := t.unit("gf", 1, "Bots", 2, 1, 0, 0, {}, ["Reanimation"])

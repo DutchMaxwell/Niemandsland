@@ -260,6 +260,7 @@ var _command_seq: int = 0
 ## instead of multiplayer.get_remote_sender_id() (which only knows about @rpc traffic). 0 = not in
 ## a command dispatch (fall back to the @rpc sender).
 var _command_sender: int = 0
+var _command_slot := 0
 ## Guest side: the slot the host assigned us (0 = not yet assigned).
 var _my_assigned_slot: int = 0
 ## Host-only: token -> canonical slot (1..N). The stable identity.
@@ -884,8 +885,10 @@ func _deliver(from_peer: int, env: Dictionary) -> void:
 		return
 	var payload: Dictionary = env.get("p", {})
 	_command_sender = from_peer
+	_command_slot = int(env.get("sender_slot", 0))
 	callv(str(payload.get("m", "")), payload.get("a", []))
 	_command_sender = 0
+	_command_slot = 0
 
 
 func _on_raw_command(from_peer: int, data: PackedByteArray) -> void:
@@ -899,6 +902,8 @@ func _on_raw_command(from_peer: int, data: PackedByteArray) -> void:
 		var method: String = str(payload.get("m", ""))
 		if not _command_allowed(method, from_peer):
 			return
+		# Always stamp locally. The sender may leave while the table is being rebuilt.
+		env["sender_slot"] = int(peer_to_slot.get(from_peer, 0))
 		if method != "" and has_method(method) and not _hold(from_peer, method, env):
 			_deliver(from_peer, env)
 		return
@@ -1486,6 +1491,11 @@ func broadcast_clear(stays_empty: bool = false) -> void:
 var army_manager: OPRArmyManager = null
 
 
+func _sender_owns(sender: int, unit: GameUnit) -> bool:
+	var seat := _command_slot if _command_sender != 0 else int(peer_to_slot.get(sender, 0))
+	return seat > 0 and seat == int(unit.unit_properties.get("player_id", 0))
+
+
 ## RPC: Sync unit activation state
 @rpc("any_peer", "call_remote", "reliable")
 func sync_unit_activation(unit_id: String, activated: bool, activation_round: int) -> void:
@@ -1501,8 +1511,7 @@ func sync_unit_activation(unit_id: String, activated: bool, activation_round: in
 	if game_unit:
 		var sender := _get_sender()
 		if activated and sender != 0 and sender != HOST_PEER_ID:
-			var owner_slot := int((game_unit as GameUnit).unit_properties.get("player_id", 0))
-			if int(peer_to_slot.get(sender, 0)) != owner_slot:
+			if not _sender_owns(sender, game_unit):
 				return
 		game_unit.take_activation(activated, activation_round)
 		remote_activation_updated.emit(game_unit)
@@ -1563,34 +1572,50 @@ func broadcast_sort_table() -> void:
 		_remote_call("sync_sort_table", [], 0)
 
 
+func _reanimation_refusal(unit_id: String, restored: Array) -> String:
+	if not army_manager:
+		return "the table has no army manager"
+	var unit: GameUnit = army_manager.get_game_unit_by_id(unit_id)
+	if unit == null:
+		return "unknown unit"
+	if unit.is_attached():
+		return "a joined Hero cannot start alone"
+	var sender := _get_sender()
+	if sender > HOST_PEER_ID and not _sender_owns(sender, unit):
+		return "the sender does not own the unit"
+	for row in restored:
+		if not row is Array or row.size() != 4 or not row[0] is String or not row[1] is int or not row[2] is int:
+			return "invalid model row"
+		var owner: GameUnit = army_manager.get_game_unit_by_id(row[0])
+		if owner == null:
+			return "unknown unit %s" % row[0]
+		if CoreActivation.acting(owner) != unit:
+			return "%s belongs to a different unit" % row[0]
+		var model := owner.get_model(row[1])
+		if model == null:
+			return "unknown model %s[%d]" % [row[0], row[1]]
+		if row[2] < 1 or row[2] > model.wounds_max:
+			return "invalid wounds for %s[%d]" % [row[0], row[1]]
+		if row[3] != null and (not row[3] is Vector3 or not row[3].is_finite() or not is_instance_valid(model.node)):
+			return "invalid landing for %s[%d]" % [row[0], row[1]]
+	return ""
+
+
 ## Accept the whole start before changing the first model. A row is the owning unit,
 ## model index, final wounds and (only for a loose model coming back) landing point.
 @rpc("any_peer", "call_remote", "reliable")
 func sync_reanimation(unit_id: String, round_no: int, restored: Array) -> void:
-	if not army_manager or round_no != army_manager.current_round:
+	var reason := _reanimation_refusal(unit_id, restored)
+	if not reason.is_empty():
+		push_warning("[Network] Reanimation for %s refused: %s" % [unit_id, reason])
 		return
-	var unit: GameUnit = army_manager.get_game_unit_by_id(unit_id)
-	if unit == null or unit.is_attached():
-		return
-	var sender := _get_sender()
-	if sender > HOST_PEER_ID and int(peer_to_slot.get(sender, -1)) != int(unit.unit_properties.get("player_id", 0)):
-		return
-	for row in restored:
-		if not row is Array or row.size() != 4 or not row[0] is String or not row[1] is int or not row[2] is int:
-			return
-		var owner: GameUnit = army_manager.get_game_unit_by_id(row[0])
-		if CoreActivation.acting(owner) != unit:
-			return
-		var model := owner.get_model(row[1])
-		if model == null or row[2] < 1 or row[2] > model.wounds_max:
-			return
-		if row[3] != null and (not row[3] is Vector3 or not row[3].is_finite()
-				or not is_instance_valid(model.node) or model.node.has_meta(RegimentTray.MEMBER_META)):
-			return
 	for row in restored:
 		sync_model_wounds(row[0], row[1], row[2], true)
 		if row[3] != null:
-			army_manager.get_game_unit_by_id(row[0]).get_model(row[1]).node.global_position = row[3]
+			# A fallen model may have just rejoined the ranks.
+			var node: Node3D = army_manager.get_game_unit_by_id(row[0]).get_model(row[1]).node
+			if not node.has_meta(RegimentTray.MEMBER_META):
+				node.global_position = row[3]
 	sync_unit_property(unit_id, "reanimated_round", round_no)
 	sync_unit_property(unit_id, "activation_started_round", round_no)
 
