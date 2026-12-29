@@ -1795,6 +1795,7 @@ func _solo_ambush_redeploy_execute(gu: GameUnit) -> bool:
 ## as an instance id so a freed unit can never resurrect the hold.
 var _solo_coordinate_hold_id: int = 0
 var _table_coordinate_bearer_id: int = 0
+var _coordinate_asks := 0   # numbers the picks this table asks the host for
 
 
 ## Whether an open hand-off is still holding the alternation. Self-releasing: the receiver having
@@ -1958,29 +1959,27 @@ func _table_coordinate_done(bearer: GameUnit, receiver: GameUnit) -> void:
 	if receiver == null:
 		_table_coordinate_bearer_id = 0
 		await hotseat_record_activation(unit_owner_slot(bearer.unit_properties))
-	if _online_rules_room():
-		if receiver != null and not _turn_is_host():
-			network_manager.send_command("coordinate_activation", {"unit": bearer.unit_id,
-				"receiver": receiver.unit_id, "round": opr_army_manager.current_round}, 1)
-		else:
-			network_manager.broadcast_unit_activation(bearer)
+	if _online_rules_room() and (receiver == null or _turn_is_host()):   # a guest's pick has ended the activation at the host already
+		network_manager.broadcast_unit_activation(bearer)
 	core_activation_ended(bearer, true)
 
 
+## While the host looks at this guest's pick, the bearer's activation cannot be taken back: the answer would end it once more.
+func coordinate_is_asked(bearer: GameUnit) -> bool:
+	if not _solo_target_mode.has("asked") or _solo_target_mode.get("unit") != bearer:
+		return false
+	_show_toast(ActionReservation.WAITING)
+	return true
+
+
+## The host answers every pick of a guest, with yes or no, as its own table stands now.
 func _receive_coordinate(payload: Dictionary, peer: int) -> void:
-	if not _online_rules_room() or not _turn_is_host() or _slot_for_peer(peer) == 0:
-		return
-	if opr_army_manager.game_phase != OPRArmyManager.GamePhase.PLAYING or payload.get("round") != opr_army_manager.current_round:
+	if not _turn_is_host() or _slot_for_peer(peer) == 0:
 		return
 	var bearer := opr_army_manager.get_game_unit_by_id(str(payload.get("unit", "")))
 	var receiver := opr_army_manager.get_game_unit_by_id(str(payload.get("receiver", "")))
-	if bearer == null or receiver == null or bearer.is_activated or unit_owner_slot(bearer.unit_properties) != _slot_for_peer(peer):
-		return
-	_ensure_solo_controller()
-	if _hotseat_verb_refused(bearer, _slot_for_peer(peer)) or _solo_coordinate_gate(bearer) != "":
-		return
-	var offer := solo_controller.coordinate_candidates(bearer)
-	var reservation := solo_controller.coordinate_hand_off(offer, receiver, false)
+	var reservation := _coordinate_reservation(bearer, receiver, int(payload.get("round", -1)), _slot_for_peer(peer))
+	network_manager.send_command("coordinate_answer", payload.merged({"yes": not reservation.is_empty()}, true), peer)
 	if reservation.is_empty():
 		return
 	_table_coordinate_bearer_id = bearer.get_instance_id()
@@ -1998,19 +1997,55 @@ func _receive_coordinate(payload: Dictionary, peer: int) -> void:
 			_sync_ai_turn_state()
 
 
+## What the host's table gives `slot` for this pick; empty: it cannot be.
+func _coordinate_reservation(bearer: GameUnit, receiver: GameUnit, round_no: int, slot: int) -> Dictionary:
+	if not _online_rules_room() or opr_army_manager.game_phase != OPRArmyManager.GamePhase.PLAYING or round_no != opr_army_manager.current_round \
+			or bearer == null or receiver == null or bearer.is_activated or unit_owner_slot(bearer.unit_properties) != slot:
+		return {}
+	_ensure_solo_controller()
+	if _hotseat_verb_refused(bearer, slot) or _solo_coordinate_gate(bearer) != "":
+		return {}
+	return solo_controller.coordinate_hand_off(solo_controller.coordinate_candidates(bearer), receiver, false)
+
+
+## The host's word on this guest's open pick. After a no the player chooses anew from what stands now, or the activation ends.
+func _on_coordinate_answer(answer: Dictionary) -> void:
+	var bearer := _solo_target_mode.get("unit") as GameUnit
+	if bearer == null or _solo_target_mode.get("asked", 0) != answer.get("nr"):   # the word on an earlier ask
+		return
+	var receiver := opr_army_manager.get_game_unit_by_id(str(answer.get("receiver", "")))
+	var yes: bool = answer.get("yes", false)
+	if yes and receiver != null:
+		await _solo_coordinate_pick(bearer, receiver, true)
+		return
+	_show_toast("%s cannot be activated next" % (receiver.get_name() if receiver != null else "This unit"))
+	_solo_end_targeting()
+	if yes or not hotseat_offer_coordinate(bearer):   # after a yes the host has ended it already
+		await _table_coordinate_done(bearer, null)
+
+
 ## Coordinate-mode click: one pick, and the receiver is the next unit the player plays.
 func _solo_coordinate_click(target: GameUnit) -> void:
 	await _solo_coordinate_pick(_solo_target_mode.get("unit"), target)
 
 
 ## A click must use the exact offer that drew the rings. A promptless hand-off requests
-## the offer directly. A refusal keeps the rings open and books no reply.
-func _solo_coordinate_pick(bearer: GameUnit, receiver: GameUnit) -> void:
-	if bearer == null or receiver == null:
+## the offer directly. A refusal keeps the rings open and books no reply. A guest's click asks the host first (`agreed`: it said
+## yes): until then nothing changes, and the rings stay.
+func _solo_coordinate_pick(bearer: GameUnit, receiver: GameUnit, agreed := false) -> void:
+	if bearer == null or receiver == null or not agreed and _solo_target_mode.has("asked"):
 		return
 	var clicking := _solo_target_mode.has("coordinate")
 	var offered: Array = _solo_target_mode.get("coord_valid", []) if clicking else solo_controller.coordinate_candidates(bearer)
-	var reservation := solo_controller.coordinate_hand_off(offered, receiver, false)
+	if clicking and not agreed and offered.has(receiver) and _online_rules_room() and not _turn_is_host():
+		_coordinate_asks += 1
+		_solo_target_mode["asked"] = _coordinate_asks
+		if not network_manager.send_command("coordinate_activation", {"nr": _coordinate_asks, "unit": bearer.unit_id,
+				"receiver": receiver.unit_id, "round": opr_army_manager.current_round}, 1):
+			_solo_target_mode.erase("asked")
+			_show_toast(ActionReservation.UNREACHED)
+		return
+	var reservation := solo_controller.coordinate_hand_off([receiver] if agreed else offered, receiver, false)
 	if reservation.is_empty():
 		if battle_log != null:
 			battle_log.log_event(BattleLog.Category.GENERAL,
@@ -10952,6 +10987,9 @@ func _solo_targeting_input(event: InputEvent) -> bool:
 			# Coordinate: ESC / right-click is the "may" declined — the activation still has to end
 			# properly (the AI is owed its reply), so it goes through the decline path.
 			if _solo_target_mode.has("coordinate"):
+				if _solo_target_mode.has("asked"):
+					_show_toast(ActionReservation.WAITING)
+					return true
 				var cb: GameUnit = _solo_target_mode.get("unit")
 				_solo_end_targeting()
 				_solo_coordinate_decline(cb)
@@ -18123,6 +18161,8 @@ func _on_network_command(type: String, payload: Variant, _from_peer: int) -> voi
 		_rpc_request_cancelled(int(payload.get("req", 0)), str(payload.get("rs", "")), str(payload.get("occ", "")))
 	elif type == "coordinate_activation" and payload is Dictionary:
 		await _receive_coordinate(payload, _from_peer)
+	elif type == "coordinate_answer" and _from_peer == 1 and payload is Dictionary:
+		_on_coordinate_answer(payload)
 	elif type == "redeploy_step" and payload is Dictionary:
 		var before_n := _redeploy_setup.snapshot().size()
 		_redeploy_setup.apply_remote(self, payload, _from_peer)
