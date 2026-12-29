@@ -3196,7 +3196,7 @@ func _solo_secret_markers_assign() -> void:
 	if terrain_overlay == null or table == null or markers.is_empty() or not (markers[0] as Dictionary).has("secret"):
 		return
 	var defender := int(SoloController.mission_roles.get("defender", 0))
-	if solo_controller != null and defender == solo_controller.human_slot and markers.size() >= 2 \
+	if solo_controller != null and side_for_slot(defender) == side_for_slot(solo_controller.human_slot) and markers.size() >= 2 \
 			and not _solo_batch and not _solo_both_ai and map_layout_editor != null:
 		_solo_secret_pick = {"relic": -1, "trap": -1}
 		_on_map_layout_pressed()
@@ -3224,13 +3224,13 @@ func _solo_defender_places_markers() -> void:
 	var mission: Dictionary = MissionCatalog.get_mission(_solo_mission_id) if not _solo_mission_id.is_empty() else {}
 	var spec: Dictionary = mission.get("markers", {})
 	var defender := int(SoloController.mission_roles.get("defender", 0))
-	if str(spec.get("placer", "")) != "defender" or terrain_overlay == null or table == null or map_layout_editor == null or solo_controller == null or (defender != solo_controller.ai_slot and defender != solo_controller.human_slot): return
+	if str(spec.get("placer", "")) != "defender" or terrain_overlay == null or table == null or map_layout_editor == null or solo_controller == null or side_for_slot(defender) not in [side_for_slot(solo_controller.ai_slot), side_for_slot(solo_controller.human_slot)]: return
 	var dropped: int = terrain_overlay.get_objectives().size()
 	var seed_val := int(_solo_deploy_fsm.get("seed", 0))
-	var plan: Dictionary = AiEv.core.defender_marker_plan(seed_val, spec.get("count", "d3+2"), dropped, bool(spec.get("secret", false))) if defender == solo_controller.human_slot else {}
+	var plan: Dictionary = AiEv.core.defender_marker_plan(seed_val, spec.get("count", "d3+2"), dropped, bool(spec.get("secret", false))) if side_for_slot(defender) == side_for_slot(solo_controller.human_slot) else {}
 	if str(plan.get("status", "")) == "ready":
 		_log_rule_event(BattleLog.Category.GENERAL, "Defender (%s) keeps %d hand-placed markers (D3+2 rolled %d)" % [_solo_player_label(defender), dropped, int(plan["required"])], true); return
-	if defender == solo_controller.human_slot and dropped > 0 and not _solo_batch and not _solo_both_ai:
+	if side_for_slot(defender) == side_for_slot(solo_controller.human_slot) and dropped > 0 and not _solo_batch and not _solo_both_ai:
 		_solo_defender_markers_pick = {"required": int(plan["required"]), "seed": seed_val, "defender": defender, "dropped": dropped}
 		_on_map_layout_pressed(); _solo_sync_relic_map(); map_layout_editor.begin_marker_pick(int(plan["required"]))
 		_log_rule_event(BattleLog.Category.GENERAL, "Smash & Grab: D3+2 rolled %d — defender (%s) has %d marker%s and must set up %d before deployment" % [int(plan["required"]), _solo_player_label(defender), dropped, "" if dropped == 1 else "s", int(plan["required"])], true); return
