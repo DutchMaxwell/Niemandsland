@@ -17615,17 +17615,6 @@ fn resolve_with(
             limits.push(next.movement_change(m.unit, m.model, seams.rules_epoch).apply(full, kind));
         }
     }
-    if feat_in != 0.0 {
-        let at = standing_member(&next, si, seams).unwrap_or(si); // the member whose feat the band above read
-        Rc::make_mut(&mut next.feats_used)[si].push(
-            statics[next.roster.profile[at]]
-                .speed_feat
-                .as_ref()
-                .expect("granted ⇒ stamped")
-                .name
-                .clone(),
-        );
-    }
     let musician = command_musician_in(statics, &next, si, kind, seams.rules_epoch).1
         .or_else(|| named(|p| p.cmd).first().map(|&(u, _)| format!("Musician: {} moves +1\"", called(u)))); // another member's (AoF)
     if let (Some(line), Some((tray, shot))) = (musician, dice.as_mut()) {
@@ -17690,15 +17679,8 @@ fn resolve_with(
             shot.log.push(line);
         }
     }
-    if feat_in != 0.0 {
-        if let Some((_, shot)) = dice.as_mut() {
-            shot.log.push(format!(
-                "Speed Feat: {} — +{feat_in:.0}\" {} band this activation (once per game)",
-                statics[pi_s].name,
-                if kind == ADVANCE { "Advance" } else { "Rush" }
-            ));
-        }
-    }
+    // Keep the Speed Feat line before any flight, but wait for the landing to decide whether to spend it.
+    let feat_log_at = dice.as_ref().map_or(0, |(_, shot)| shot.log.len());
     let mut moved = false;
     // D5-1 — what the band still has left after the charge move, and so what
     // the melee snap may spend (solo_controller.gd:8659). Infinite while the
@@ -17783,6 +17765,18 @@ fn resolve_with(
     }
     // A block that only pivoted keeps its turned pose. Its action, including the volley, is a Hold.
     let turned = landing.as_mut().is_some_and(|land| land.settle_block_turn(&next, kind, seams.rules_epoch));
+    if feat_in != 0.0 && !turned {
+        let at = standing_member(&next, si, seams).unwrap_or(si);
+        let feat = statics[next.roster.profile[at]].speed_feat.as_ref().expect("granted ⇒ stamped");
+        Rc::make_mut(&mut next.feats_used)[si].push(feat.name.clone());
+        if let Some((_, shot)) = dice.as_mut() {
+            shot.log.insert(feat_log_at, format!(
+                "Speed Feat: {} — +{feat_in:.0}\" {} band this activation (once per game)",
+                statics[pi_s].name,
+                if kind == ADVANCE { "Advance" } else { "Rush" }
+            ));
+        }
+    }
     let kind = if turned { HOLD } else { kind };
     // `Seams::legal_landing` judges the move this resolve SOLVED (a plain Advance / Rush). A root charge carries no landing
     // here (`plain_only`): the table lands a charge through its own charge solve, snap and step, so it is not judged.

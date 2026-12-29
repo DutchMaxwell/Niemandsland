@@ -115,6 +115,42 @@ fn computer_turn_holds_inside_the_drop_floor() {
     }
 }
 
+#[test]
+fn a_turn_keeps_the_speed_feat_for_the_next_rush() {
+    use crate::sim::{HOLD, RUSH};
+    let play = |epoch, kind, inches| {
+        let (mut st, mut statics, seams) = walk_fixture(&turn_start(), epoch);
+        (st.round, st.rounds_total, st.bands[0].rush) = (3, 4, 12.0);
+        statics[0].speed_feat = Some(crate::unit::SpeedFeatSpec { name: "Speed Feat".into(), advance_mod: 2.0, rush_mod: 4.0 });
+        let (s, c) = 1.8_f64.to_radians().sin_cos();
+        let run = |start: &State, kind, distance: f64| {
+            let act = crate::io::Action { kind, unit: start.roster.keys[0].clone(),
+                dest: (kind == RUSH).then_some([s * distance * IN2M, 0.0, c * distance * IN2M]),
+                shoot: None, charge: None, patient: false, split: None, traced: None, teleport: None };
+            let (mut tray, mut rng) = (crate::dice::Tray::seeded(11), crate::rng::GodotRng::new(0));
+            crate::sim::resolve_stochastic_tray_on_board(&statics, start, &act, &board(), seams, &mut rng, &mut tray).unwrap()
+        };
+        let (mut next, shot) = run(&st, kind, inches);
+        let spent = next.feats_used[0].clone();
+        let announced = shot.log.iter().any(|line| line.starts_with("Speed Feat:"));
+        if epoch == OLD {
+            return (spent, announced, 0);
+        }
+        // Aim beyond either band in round four. Measure the actual legal landing.
+        (next.round, next.activated[0]) = (4, false);
+        let from = block(&next, 0).unwrap().centre;
+        let (end, _) = run(&next, RUSH, 19.0);
+        let to = block(&end, 0).unwrap().centre;
+        assert_eq!(end.feats_used[0], ["Speed Feat"]);
+        (spent, announced, ((to[0] - from[0]).hypot(to[2] - from[2]) / IN2M).round() as i32)
+    };
+    assert_eq!(play(OLD, RUSH, 0.04), (vec![String::from("Speed Feat")], true, 0));
+    assert_eq!(play(NEW, RUSH, 0.2), (vec![String::from("Speed Feat")], true, 12));
+    let hold = play(NEW, HOLD, 0.0);
+    assert_eq!(hold, (vec![], false, 16));
+    assert_eq!(play(NEW, RUSH, 0.04), hold);
+}
+
 // No attacks on this board. A Dangerous test is the first roll, if any.
 fn hold_dice(t: &Terrain) -> i64 {
     resolve_walk(&turn_start(), t, NEW, [0.0; 2], crate::sim::HOLD).1.rolls.first().map_or(0, |r| r.count)
