@@ -53,6 +53,7 @@ pub mod regiment;
 mod regiment_face;
 pub mod regiment_move;
 mod regiment_terrain;
+pub mod returned_gear;
 pub mod rng;
 pub mod rollout;
 pub mod round;

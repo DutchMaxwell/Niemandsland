@@ -1,5 +1,5 @@
 extends GdUnitTestSuite
-## Online, the winner of a melee drags loose figures while the host's table waits for the answer, and every step of that drag
+## Online, the winner of a melee, or the owner of a pushed unit, drags loose figures while the host's table waits for the answer, and every step of that drag
 ## is sent as it goes. A place that is not confirmed was only shown: the figures stand on every table where they stood when
 ## the question came, whether the player lets the table choose, stays, is gone, or has not answered in time.
 ## Real: main.tscn, the drag, the keys and both sides of the question. One table plays both sides, one after the other; what
@@ -29,9 +29,10 @@ func _sit(guest: bool) -> void:
 	_t.net.slot_to_peer = {2: 1, 1: 2} if guest else {1: 1, 2: 2}
 
 
-func _ask(options: Array) -> void:
-	_answer.append(await SoloHarness.owner_choice(_t.main, _winner, "post_melee:%s%s" % [_winner.unit_id,
-		":step" if options[1] == "step" else ""], options, {}))
+func _ask(kind: String) -> void:
+	var id := "push_replace:" if kind == "push" else "post_melee:"
+	_answer.append(await SoloHarness.owner_choice(_t.main, _winner, id + _winner.unit_id + (":step" if kind == "step" else ""),
+		{"consolidate": ["3", "consolidate"], "step": ["3", "step", "Hit & Run Fighter"], "push": ["pushed:0"]}[kind], {}))
 
 
 func _spots() -> Array:
@@ -53,12 +54,12 @@ func _batches() -> Array:
 
 
 ## A drag of `x` inches that is not let go.
-func _hold(x: float) -> void:
+func _hold(x: float, models: Array = _winner.models) -> void:
 	var om: Node3D = _t.main.object_manager
 	om._deselect_all()
-	for m: ModelInstance in _winner.models:
+	for m: ModelInstance in models:
 		om._add_to_selection(m.node)
-	var a: Vector3 = _winner.models[0].node.global_position
+	var a: Vector3 = models[0].node.global_position
 	var cam: Camera3D = _t.main.get_viewport().get_camera_3d()
 	om._start_dragging(cam.unproject_position(Vector3(a.x, 0.0, a.z)))
 	om._update_drag(cam.unproject_position(Vector3(a.x + x * INCH, 0.0, a.z)))
@@ -67,7 +68,7 @@ func _hold(x: float) -> void:
 
 ## Both sides once more: the question of the host, and the winner's player who drags two inches for it.
 func _dragged(kind: String) -> void:
-	_ask.call_deferred(["3", kind] + (["Hit & Run Fighter"] if kind == "step" else []))
+	_ask.call_deferred(kind)
 	await _t.runner.simulate_frames(3)
 	var asked := _t.net.wire.filter(func(f: Dictionary) -> bool: return f.t == "request_roll")
 	assert_int(asked.size()).is_equal(1)
@@ -75,7 +76,16 @@ func _dragged(kind: String) -> void:
 	_sit(true)
 	RoundHarness.network_command(_t.main, "request_roll", asked[0].p, 2)
 	await _t.runner.simulate_frames(3)
-	await _t.walk(_winner, 2.0, 0.0, CoreActivation.CAP_ADVANCE)
+	if kind != "push":
+		await _t.walk(_winner, 2.0, 0.0, CoreActivation.CAP_ADVANCE)
+		return
+	for card in _t.main.get_children().filter(func(c: Node) -> bool: return c is PromptCard and c.title == "Place the rest"):
+		card.resolve(true)   # "I place"
+	await _t.runner.simulate_frames(3)
+	assert_bool(CoreActivation.replace_pick.is_empty()).override_failure_message("the player is not asked").is_false()
+	await _hold(2.0, _winner.models.slice(1))   # all but the pushed model
+	_t.main.object_manager._stop_dragging()
+	await _t.runner.simulate_frames(3)
 
 
 func _seat_both() -> Array:
@@ -136,7 +146,7 @@ func _time_is_over(kind: String) -> void:
 
 ## The time runs out while the player still holds the figures: the question closes there, and nothing can be dragged for it.
 @warning_ignore("unused_parameter")
-func test_a_question_out_of_time_takes_the_drag_with_it(kind: String, test_parameters := [["consolidate"], ["step"]]) -> void:
+func test_a_question_out_of_time_takes_the_drag_with_it(kind: String, test_parameters := [["consolidate"], ["step"], ["push"]]) -> void:
 	var stood: Array = await _seat_both()
 	await _dragged(kind)
 	await _hold(0.8)
@@ -204,6 +214,27 @@ func test_a_removed_figure_has_no_place_in_the_answer() -> void:
 	assert_vector(gone.node.global_position).is_equal(beside)
 
 
+## A figure of the unit is gone for good when the owner of a pushed unit lets the table choose, or confirms the places of the
+## others: the question is still answered.
+@warning_ignore("unused_parameter")
+func test_a_push_is_answered_when_a_figure_is_gone(key: Key, test_parameters := [[KEY_ESCAPE], [KEY_ENTER]]) -> void:
+	var stood: Array = await _seat_both()
+	await _dragged("push")
+	_t.net.wire.clear()
+	_t.main.object_manager._deselect_all()
+	_winner.models[2].node.free()
+	_t.runner.simulate_key_pressed(key)
+	await _t.runner.simulate_frames(10)
+	var replies := _t.net.wire.filter(func(f: Dictionary) -> bool: return f.t == "roll_result")
+	assert_int(replies.size()).override_failure_message("the question has no answer").is_equal(1)
+	var slots := Array(str(replies[0].p["faces"][0]).split(";")).map(func(s: String) -> String: return s.get_slice(":", 0))
+	assert_array(slots).contains_exactly(["auto"] if key == KEY_ESCAPE else ["1"])
+	var until := Time.get_ticks_msec() + 3000   # let go, it still sinks onto the table
+	while _winner.models[1].node.global_position.distance_to(stood[1]) > 0.001 and Time.get_ticks_msec() < until:
+		await get_tree().process_frame
+	assert_vector(_winner.models[1].node.global_position).is_equal_approx(stood[1], Vector3.ONE * 0.001)
+
+
 ## Delete while the mouse still holds the figures: they are let go and removed, and the end of the question brings none back.
 func test_what_is_removed_while_held_stays_beside_the_table() -> void:
 	await _seat_both()
@@ -249,7 +280,7 @@ func test_a_removed_figure_stays_beside_the_table() -> void:
 
 @warning_ignore("unused_parameter")
 func test_a_place_only_shown_goes_back(how: String, kind: String, test_parameters := [["lost", "consolidate"],
-		["escape", "consolidate"], ["lost", "step"], ["escape", "step"], ["enter", "consolidate"]]) -> void:
+		["escape", "consolidate"], ["lost", "step"], ["escape", "step"], ["enter", "consolidate"], ["lost", "push"], ["escape", "push"]]) -> void:
 	var stood: Array = await _seat_both()
 	await _dragged(kind)
 	assert_float(_off(stood)).override_failure_message("the guest's drag did not move the figures").is_equal_approx(2.0, 0.1)
@@ -280,7 +311,7 @@ func test_a_place_only_shown_goes_back(how: String, kind: String, test_parameter
 		assert_str(str(_answer[0])).starts_with("0:")
 		return
 	assert_float(there).override_failure_message("the host's side never saw the drag").is_equal_approx(2.0, 0.1)
-	assert_array(_answer).contains_exactly(["stay" if kind == "step" else ""])
+	assert_array(_answer).contains_exactly(["stay" if kind == "step" else "auto" if [how, kind] == ["escape", "push"] else ""])
 	assert_float(_off(stood)).override_failure_message("a place only shown stays on the host's table").is_equal_approx(0.0, 0.01)
 	var told := _batches()
 	assert_array(told).override_failure_message("a third table is not told").is_not_empty()

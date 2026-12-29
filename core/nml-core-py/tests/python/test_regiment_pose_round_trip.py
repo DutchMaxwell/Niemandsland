@@ -91,8 +91,15 @@ def _block_plain(epoch):
     return core, dict(round=1, rounds_total=4, scoring="end", units={"block": unit})
 
 
+BOARD = {"cells": [], "sandbox": [], "walls": [], "cell_params": {
+    "table_size_feet": [6.0, 4.0], "grid_rotation_degrees": 0.0, "grid_size_inches": 3.0, "inches_to_meters": 0.0254}}
+
+
 def _advance_block(epoch):
     core, plain = _block_plain(epoch)
+    # on a bare board with the movement planner the block moves as one block; without it the call slides it straight
+    core.set_header({"profiles": {"block": _profile("block", "aofr", 10)}, "terrain": BOARD,
+                     "knobs": {"rules_epoch": epoch, "movement": True}})
     state = core.state_of(plain)
     nxt = core.resolve(state, {"kind": nml_core.ADVANCE, "unit": "block", "dest": [0.2, 0.0, 0.2]})
     return core, nxt
@@ -103,8 +110,6 @@ def test_a_recorded_regiment_block_move_replays_its_new_pose():
     core, nxt = _advance_block(201)
     old_plain = old.plain()["units"]["block"]
     new_plain = nxt.plain()["units"]["block"]
-    if old_plain == new_plain:
-        pytest.skip("PENDING_EPOCH_AOFR_BLOCK_MOVE (201) is not in this core yet")
     assert new_plain["facing"] == pytest.approx(0.7853981633974483, abs=1e-6)
     assert new_plain["anchor"] != old_plain["anchor"]
     assert new_plain["frontage"] == old_plain["frontage"] == 5
