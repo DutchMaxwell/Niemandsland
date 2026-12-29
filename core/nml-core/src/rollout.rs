@@ -633,6 +633,7 @@ pub fn mint_template_slot(
         w
     };
     st.player.push(st.player[carrier]);
+    if !st.owner.is_empty() { st.owner.push(st.owner_of(carrier)); }
     st.alive.push(0);
     st.activated.push(false);
     st.shaken.push(false);
@@ -671,6 +672,7 @@ pub fn mint_template_slot(
     st.buffs.push(Vec::new());
     st.vs_mark_round.push(-1);
     st.hit_and_run_round.push(-1);
+    st.fired_round.push(-1);
     st.dash_round.push(-1);
     st.moved_round.push(-1);
     st.act_moved_round.push(-1);

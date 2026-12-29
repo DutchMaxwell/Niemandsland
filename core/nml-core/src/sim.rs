@@ -16,6 +16,7 @@ mod melee_losses;
 mod owner_step;
 pub(crate) mod post_melee_block;
 mod split_ask;
+mod step_after;
 
 pub(crate) use hero_alone::{acting_rules, flies_over_dangerous, ignores_difficult, over_dangerous, rules_member, standing_member};
 use charge_closest::ChargeClosest;
@@ -5190,7 +5191,7 @@ fn tag_taken(next: &State, si: usize, ti: usize, (rule, kind): (&str, &str), (sp
     }
     let (a, b) = (next.key(si), next.key(ti));
     let id = if kind.is_empty() { format!("spot_markers:{a}:{b}:tag") } else { format!("spot_markers:{a}:{b}:tag:ap") };
-    let taken = tray.interference(&id, spent, next.key(si)).unwrap_or(spent);
+    let taken = tray.interference(&id, spent, next.key(si), Vec::new()).unwrap_or(spent);
     if taken == 0 {
         log.push(spotter_line(rule, 0, held, ""));
         say_rule(tray, "marker_spend", next.player[si], || log.last().cloned().unwrap_or_default());
@@ -5244,7 +5245,7 @@ fn piercing_spot_spend(next: &mut State, si: usize, ti: usize, attack: &str, log
         return 0;
     }
     let id = format!("spot_markers:{}:{}:ap", next.key(si), next.key(ti));
-    let spent = tray.interference(&id, pool, next.key(si)).unwrap_or(pool);
+    let spent = tray.interference(&id, pool, next.key(si), Vec::new()).unwrap_or(pool);
     next.piercing_spot_markers[ti] = pool - spent;
     log.push(spotter_line("Piercing Spotter", spent, pool - spent, &format!("AP(+{spent}) this {attack}")));
     say_rule(tray, "marker_spend", next.player[si], || log.last().cloned().unwrap_or_default());
@@ -5668,7 +5669,7 @@ fn precision_markers_spend(
     // The attacker's own count (`spot_markers:<shooter>:<target>`, 0..=pool, the offer via `tray.interference`); no answer
     // takes all of them, the AI's rule (an interference-shaped count choice on the step path).
     let id = format!("spot_markers:{}:{}", next.key(si), next.key(ti));
-    let spot = if pool > 0 { tray.interference(&id, pool, next.key(si)).unwrap_or(pool) } else { 0 };
+    let spot = if pool > 0 { tray.interference(&id, pool, next.key(si), Vec::new()).unwrap_or(pool) } else { 0 };
     // From 199 an owner who removes none is named too, as for Piercing Spotter.
     if spot > 0 || (pool > 0 && rule_on(rules_epoch, crate::acts::EPOCH_199_MARK_GRANTS)) {
         next.spot_markers[ti] = pool - spot;
@@ -8778,7 +8779,7 @@ fn battery_pool(
     if !rule_on(seams.rules_epoch, EPOCH_7_TABLE_RULES) {
         return Vec::new();
     }
-    let pid = state.player[si];
+    let owner = state.owner_of(si);
     let mut found: Vec<(usize, f64, i64)> = Vec::new();
     for u in 0..state.units() {
         let s = &statics[state.roster.profile[u]];
@@ -8789,7 +8790,7 @@ fn battery_pool(
         if u == ci || state.attached[si].contains(&u) {
             continue; // the caster's own chain is `caster_of`'s business
         }
-        if state.player[u] != pid || state.alive[u] <= 0 || (state.shaken[u] && (s.is_caster || shaken_battery_blocked(s, true))) || held <= 0 {
+        if state.owner_of(u) != owner || state.alive[u] <= 0 || (state.shaken[u] && (s.is_caster || shaken_battery_blocked(s, true))) || held <= 0 {
             continue;
         }
         let source = accumulator_origin(state, ci, u, seams.rules_epoch);
@@ -8808,7 +8809,7 @@ pub(crate) fn lends_price(statics: &[UnitStatic], state: &State, u: usize, ci: u
     let root = |u: usize| state.attached_to.get(u).copied().flatten().unwrap_or(u);
     let s = &statics[state.roster.profile[u]];
     rule_on(epoch, crate::acts::EPOCH_199_MARK_GRANTS) && s.spell_accumulator && (!s.is_caster || s.lends_per_round > 0) && !state.shaken[u]
-        && state.player[u] == state.player[ci] && state.on_field(ci) && state.on_field(u) && !state.dormant[u] && root(u) != root(ci)
+        && state.owner_of(u) == state.owner_of(ci) && state.on_field(ci) && state.on_field(u) && !state.dormant[u] && root(u) != root(ci)
 }
 
 fn caster_group_pairs(statics: &[UnitStatic], state: &State, unit: usize, seams: Seams, board: Option<&Terrain>) -> usize {
@@ -8839,20 +8840,21 @@ fn caster_group_targets(state: &State, si: usize, entry: &Spell, los: &[bool],
     let epoch = seams.rules_epoch;
     let player = state.player[si];
     let sight_required = !rule_on(epoch, EPOCH_73_V36) || entry.needs_los;
-    let drain = crate::spell::token_drain_of(&entry.name, &entry.effect_kind, epoch);
     let sources: Vec<_> = origins.iter().map(|&(u, _)| (u, spell_origin(state, si, u, epoch))).collect();
     let mut n = usize::from(friendly);
     for (ti, &ti_player) in state.player.iter().enumerate().take(state.units()) {
+        if state.attached_to.get(ti).copied().flatten().is_some() { continue; }
         if friendly {
-            if ti_player != player || ti == si || state.alive[ti] <= 0 || state.attached_to.get(ti).copied().flatten().is_some() { continue; }
-        } else if ti_player == player || state.alive[ti] <= 0 { continue; }
-        if drain > 0 && state.attached_to.get(ti).copied().flatten().is_some_and(|h| state.alive[h] > 0) { continue; }
+            if ti_player != player || ti == si || standing_member(state, ti, seams).is_none() { continue; }
+        } else if ti_player == player || standing_member(state, ti, seams).is_none() { continue; }
         let reaches = sources.iter().any(|(ou, source)| {
-            let seen = if !sight_required { true }
-                else if matches!(source, Cow::Owned(_)) { rule_sight(source, board, *ou, ti, seams) }
-                else if *ou == si { state.sees_idx(si, ti) && los[ti] }
-                else { state.sees_idx(*ou, ti) && state.los_clear(*ou, ti) };
-            seen && spell_reach_in(source, *ou, ti, epoch) <= entry.range_in + CONTROL_EPS
+            let seen = |t: usize| if !sight_required { true }
+                else if matches!(source, Cow::Owned(_)) { rule_sight(source, board, *ou, t, seams) }
+                else if *ou == si { state.sees_idx(si, t) && los.get(t).copied().unwrap_or(true) }
+                else { state.sees_idx(*ou, t) && state.los_clear(*ou, t) };
+            let mut members = std::iter::once(ti).chain(state.attached[ti].iter().copied().filter(|&h| state.alive[h] > 0));
+            chain_gap_in(state, ti, seams, |t| spell_reach_in(source, *ou, t, epoch)) <= entry.range_in + CONTROL_EPS
+                && members.any(seen)
         });
         n += usize::from(reaches);
     }
@@ -8908,11 +8910,11 @@ fn caster_boost_pool(
     seams: Seams,
 ) -> Vec<(usize, i64)> {
     if !rule_on(seams.rules_epoch, EPOCH_48_CASTER_BOOST) { return Vec::new(); }
-    let pid = state.player[si];
+    let owner = state.owner_of(si);
     let mut found: Vec<(usize, f64, i64)> = Vec::new();
     for u in 0..state.units() {
         let s = &statics[state.roster.profile[u]];
-        if u == ci || state.player[u] != pid || state.alive[u] <= 0 || state.casts[u] <= 0 {
+        if u == ci || state.owner_of(u) != owner || state.alive[u] <= 0 || state.casts[u] <= 0 {
             continue;
         }
         // casters and batteries only (:4594); NML-936 (:4596-4601) refuses
@@ -8942,7 +8944,7 @@ fn caster_boost_pool(
 /// `NmlCore.shaken_spell_lenders` door marshals this answer.
 pub fn shaken_spell_lenders(statics: &[UnitStatic], state: &State, side: i64) -> Vec<usize> {
     let mut out = Vec::new();
-    for cu in (0..state.units()).filter(|&u| state.player[u] == side && state.alive[u] > 0 && !state.dormant[u]) {
+    for cu in (0..state.units()).filter(|&u| state.owner_of(u) == side && state.alive[u] > 0 && !state.dormant[u]) {
         for &m in std::iter::once(&cu).chain(&state.attached[cu]) {
             if state.alive[m] > 0
                 && !state.dormant[m]
@@ -14178,7 +14180,7 @@ fn say_shaken_batteries(statics: &[UnitStatic], state: &State, side: i64, tray: 
 /// CC-9c: whether `side` fields any living non-dormant caster with tokens left (`_solo_side_has_caster_tokens` main.gd:6471).
 fn side_has_caster_tokens(statics: &[UnitStatic], state: &State, side: i64) -> bool {
     (0..state.units()).any(|u| {
-        state.player[u] == side
+        state.owner_of(u) == side
             && state.on_field(u)
             && statics[state.roster.profile[u]].is_caster
             && state.casts[u] > 0
@@ -14239,7 +14241,7 @@ pub(crate) fn tray_cast(statics: &[UnitStatic], state: &mut State, si: usize, c:
     let name = |u: usize| statics[state.roster.profile[u]].name.as_str();
     let standing_idx: Vec<usize> = c.targets.iter().filter_map(|k| state.roster.index.get(k.as_str()).copied())
         .filter_map(|t| standing_member(state, t, seams)).collect(); // a Hero alone is the target itself
-    say_shaken_batteries(statics, state, side, tray);
+    say_shaken_batteries(statics, state, state.owner_of(ci), tray);
     for k in &c.conduit_shaken {
         if let Some(&sh) = state.roster.index.get(k.as_str()) {
             cast_say(tray, side, format!("Spell Conduit: {} is Shaken — its conduit does not help {caster} cast", name(sh)));
@@ -14276,18 +14278,18 @@ pub(crate) fn tray_cast(statics: &[UnitStatic], state: &mut State, si: usize, c:
         let reserved = token_drain_reserved(statics, state, &standing_idx, drain, true);
         for (slot, payers) in &c.pools {
             say_shaken_batteries(statics, state, *slot, tray);
-            let eligible: Vec<(usize, bool, i64)> = payers
+            let eligible: Vec<(String, usize, bool, i64)> = payers
                 .iter()
                 .filter_map(|(k, n)| {
                     let (u, lent) = payer_of(state, k)?;
                     let held = if lent { state.lends[u] } else { state.casts[u] - reserved.get(&u).copied().unwrap_or(0) };
                     let avail = if state.alive[u] > 0 && !state.dormant[u] { held.max(0).min(*n).max(0) } else { 0 };
-                    (avail > 0).then_some((u, lent, avail))
+                    (avail > 0).then_some((k.clone(), u, lent, avail))
                 })
                 .collect();
-            let pool: i64 = eligible.iter().map(|&(_, _, a)| a).sum();
+            let pool: i64 = eligible.iter().map(|&(_, _, _, a)| a).sum();
             if pool == 0 {
-                if drain > 0 && reserved.iter().any(|(&u, &r)| r > 0 && state.player[u] == *slot && state.alive[u] > 0 && !state.dormant[u] && state.casts[u] > 0) {
+                if drain > 0 && reserved.iter().any(|(&u, &r)| r > 0 && state.owner_of(u) == *slot && state.alive[u] > 0 && !state.dormant[u] && state.casts[u] > 0) {
                     cast_say(tray, *slot, format!("{}: target may not spend the spell tokens at risk \u{2014} no interference", c.spell));
                 } else if side_has_caster_tokens(statics, state, *slot) {
                     cast_say(tray, *slot, format!("{}: no caster of P{slot} {reach} \u{2014} no interference", c.spell));
@@ -14295,13 +14297,14 @@ pub(crate) fn tray_cast(statics: &[UnitStatic], state: &mut State, si: usize, c:
                 continue;
             }
             let id = format!("interference:{}:{}:{slot}", c.seq, c.caster);
-            let owner = state.key(eligible[0].0).to_string();
-            let Some(spent) = tray.interference(&id, pool, &owner) else { continue };
+            let owner = state.key(eligible[0].1).to_string();
+            let ask_payers: Vec<(String, i64)> = eligible.iter().map(|(k, _, _, a)| (k.clone(), *a)).collect();
+            let Some(spent) = tray.interference(&id, pool, &owner, ask_payers) else { continue };
             if spent <= 0 {
                 continue;
             }
             let (mut rem, mut parts) = (spent, Vec::new());
-            for &(u, lent, avail) in &eligible {
+            for &(_, u, lent, avail) in &eligible {
                 if rem <= 0 {
                     break;
                 }
@@ -14326,7 +14329,8 @@ pub(crate) fn tray_cast(statics: &[UnitStatic], state: &mut State, si: usize, c:
     }
     if crate::caster_group::commit(state, ci, seams.rules_epoch) {
         if let Some(b) = crate::caster_group::bearer(state, ci, seams.rules_epoch) {
-            cast_say(tray, side, format!("Caster Group: model {} of {} is the caster for the rest of the game.", b + 1, caster));
+            cast_say(tray, side, format!("Caster Group: {} of {} is the caster for the rest of the game.",
+                crate::caster_group::model_label(state, ci, b), caster));
         }
     }
     tray.owner_next(Some(ci));
@@ -18575,6 +18579,7 @@ fn resolve_with(
                         let defer_att = rule_on(seams.rules_epoch, crate::acts::EPOCH_199_MARK_GRANTS);
                         let (mut volley, mut any_fired) = (Blow::default(), false);
                         let mut fired_heroes: Vec<usize> = Vec::new();
+                        step_after::forget_shots(&mut next, si, seams.rules_epoch);
                         for (gi, g) in gs.iter().enumerate() {
                             let redirected = next.roster.index.get(g.key.as_str()).copied().filter(|&k| k != g.ti);
                             let lone_host = redirected.filter(|&k| lone_hero_of(&next, k, seams) == Some(g.ti));
@@ -18960,6 +18965,7 @@ fn resolve_with(
                             );
                             // Only the ordinary volley (including split groups), never a cast or a move-through attack.
                             shot.volley_fired |= r.volley_fired;
+                            step_after::note_shots(&mut next, &r.fired, seams.rules_epoch);
                             // WAVE 3, rules-must-log — the arm lowered a
                             // save target; the volley is the one leg whose
                             // over-9" gate can fire the gated aliases.

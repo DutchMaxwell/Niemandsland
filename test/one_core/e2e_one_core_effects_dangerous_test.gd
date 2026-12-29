@@ -38,8 +38,8 @@ class FakeNet extends "res://scripts/network_manager.gd":
 		sent.append({"t": type, "p": payload, "to": target_peer})
 		return true
 
-	func broadcast_log_event(_category: int, _text: String, _ai: bool = false, _detail: String = "") -> void:
-		pass
+	func broadcast_log_event(category: int, text: String, ai: bool = false, detail: String = "") -> void:
+		sent.append({"t": "log", "p": {"category": category, "text": text, "ai": ai, "detail": detail}})
 
 	func broadcast_model_wounds(_m: Variant) -> void:
 		pass
@@ -1237,3 +1237,26 @@ func test_dangerous_regeneration_joined_host_spends_one_of_two_equal_grants(time
 
 func _ignored_terrain_lines() -> int:
 	return _log_lines().filter(func(line: String) -> bool: return line.contains("ignores 1 wound from dangerous terrain")).size()
+
+func test_a_standalone_dangerous_caster_group_loss_is_forwarded_once(timeout := 120000) -> void:
+	_reset_board([], 246)
+	_online_host({GUEST_PEER: 2})
+	var u := _make_unit(2, "Cultists", 1, 0.0, {"rules": ["Caster Group"]}, RIFLE)
+	u.casts_current = 2
+	var done := [false]
+	(func() -> void:
+		await DangerousHarness.run_dangerous(_main, u, 1)
+		done[0] = true).call()
+	await _until(func() -> bool: return _requests().size() >= 1 or done[0])
+	if not _requests().is_empty():
+		var roll_req := int((_requests()[0]["p"] as Dictionary)["req"])
+		SoloHarness.owner_roll_result(_main, roll_req, [1])
+	await _until(func() -> bool: return done[0])
+	assert_bool(done[0]).override_failure_message("dangerous loss hung").is_true()
+	var local := _log_lines().filter(func(l: Variant) -> bool: return str(l).contains("Caster Group"))
+	var sent_logs := _net.sent.filter(func(f: Dictionary) -> bool:
+		return str(f.get("t", "")) == "log" and str((f["p"] as Dictionary).get("text", "")).contains("Caster Group"))
+	assert_int(local.size()).override_failure_message("local Caster Group loss lines: %s" % str(local)).is_equal(1)
+	assert_int(sent_logs.size()).override_failure_message("forwarded Caster Group loss lines: %s" % str(_net.sent)).is_equal(1)
+	_end_session()
+	await E2EBoot.settle(get_tree())
