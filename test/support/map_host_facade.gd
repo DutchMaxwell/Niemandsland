@@ -134,6 +134,10 @@ static func pick_open(main: Node) -> bool:
 		and main._solo_relic_drop_active.is_empty() and main._solo_defender_markers_pick.is_empty())
 
 
+static func resize_table(main: Node, size_feet: Vector2) -> void:
+	main._set_table_size(size_feet)
+
+
 static func clear_picks(main: Node) -> void:
 	main._solo_vip_pick = {}
 	main._solo_secret_pick = {}
