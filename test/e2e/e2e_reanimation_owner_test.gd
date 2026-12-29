@@ -75,7 +75,7 @@ func _expect_return(unit: GameUnit, index: int) -> void:
 	mi.wounds_current = 0
 	var peer: Node = _t.main.get_node("%NetworkManager")
 	for frame in _t.net.wire:
-		if frame.t == "rpc" and frame.p.m in ["sync_model_wounds", "move_object_networked"]:
+		if frame.t == "rpc" and frame.p.m == "sync_reanimation":
 			peer.callv(frame.p.m, frame.p.a)
 	for i in [1, 2, 3]:
 		assert_bool(unit.models[i].is_alive).is_equal(i == index)
