@@ -622,6 +622,7 @@ pub fn build_state(
         caster_bearer: Vec::new(),
         caster_committed: Vec::new(),
         model_numbers: Vec::new(),
+        speed_debuff: Vec::new(),
         bearers: Vec::with_capacity(n),
         carried_rules: Vec::with_capacity(n),
         regiment: Vec::new(),
