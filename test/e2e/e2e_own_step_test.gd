@@ -124,16 +124,55 @@ func test_each_has_his_own_inches(seat: String, hero_goes: bool, test_parameters
 	assert_array([_steps("Squad"), _steps("Captain")]).override_failure_message(_said()).is_equal([1, int(hero_goes)])
 
 
-## Ctrl+Z gives a member his step back: at End it is not used.
+## The rounds of his step's use that `gu`'s owner sent to the other table.
+func _told(gu: GameUnit) -> Array:
+	return _t.net.wire.map(func(f: Dictionary) -> Variant: return f.p).filter(func(p: Variant) -> bool:
+		return p is Dictionary and p.get("m") == "sync_unit_property" and p.a[0] == gu.unit_id and p.a[1] == "hit_and_run_round").map(
+		func(p: Dictionary) -> int: return int(p.a[2]))
+
+
+## Ctrl+Z gives a member his step back, at once and at both tables: at End it is not used.
 func test_ctrl_z_gives_the_step_back(seat: String, test_parameters := [["H"], ["O"]]) -> void:
 	await _table(seat, "aof", [true, true], [["Harassing"], ["Harassing"]])
 	await _shoot()
 	assert_float(await _drag(_hero, 2.0)).override_failure_message(_said()).is_equal_approx(2.0, 0.2)
+	assert_array(_used()).override_failure_message(_said()).is_equal([-1, 1])
 	_t.main._undo()
 	await _t.runner.simulate_frames(3)
+	assert_array(_used()).override_failure_message("the use stays until End:\n" + _said()).is_equal([-1, -1])
+	if seat == "O":
+		assert_array(_told(_hero)).is_equal([1, -1])
 	await _end()
 	assert_array(_used()).override_failure_message(_said()).is_equal([-1, -1])
 	assert_array([_steps("Squad"), _steps("Captain")]).override_failure_message(_said()).is_equal([0, 0])
+
+
+## The Hero steps and falls before End: his step was made, by himself or, in an older game, for the whole unit.
+func test_a_step_stays_made_when_who_made_it_falls(epoch: int, used: Array, test_parameters := [[249, [-1, 1]], [248, [1, -1]]]) -> void:
+	await _table("H", "aof", [true, true], [["Harassing"], ["Harassing"]], epoch)
+	await _shoot()
+	assert_float(await _drag(_hero, 2.0)).override_failure_message(_said()).is_equal_approx(2.0, 0.2)
+	(_hero.models[0] as ModelInstance).is_alive = false
+	assert_array(_used()).override_failure_message(_said()).is_equal(used)
+	await _end()
+	assert_array(_used()).override_failure_message("the step is given back:\n" + _said()).is_equal(used)
+	assert_int(_t.count("Harassing: Captain stepped after shooting and fell") + _steps("Squad")).override_failure_message(_said()).is_equal(1)
+
+
+## A Hero who had fallen before the shot comes back while the step is open: he has none, and his drag is refused with the reason.
+func test_a_hero_who_comes_back_during_the_step_has_none() -> void:
+	await _table("H", "aof", [true, true], [["Harassing"], ["Harassing"]])
+	(_hero.models[0] as ModelInstance).is_alive = false
+	await _shoot()
+	assert_int(_t.count("Harassing: Squad may step up to 3\" after its shot — drag, then press End")).override_failure_message(_said()).is_equal(1)
+	_t.main.radial_menu_controller.card_revive(_hero)
+	await _t.runner.simulate_frames(3)
+	assert_int(_hero.get_alive_count()).is_equal(1)
+	assert_float(await _drag(_hero, 2.0)).override_failure_message("he steps:\n" + _said()).is_equal_approx(0.0, 0.05)
+	assert_int(_t.count("Captain had fallen when the step began - it has none")).override_failure_message(_said()).is_equal(1)
+	assert_float(await _drag(_squad, 2.0)).override_failure_message(_said()).is_equal_approx(2.0, 0.2)
+	await _end()
+	assert_array(_used()).override_failure_message(_said()).is_equal([1, -1])
 
 
 ## Only the Hero has the rule. He fired: he steps alone. Only the squad fired: nobody steps, and the log says why. In an older game the

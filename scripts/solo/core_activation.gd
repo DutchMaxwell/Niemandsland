@@ -4978,16 +4978,19 @@ static func _walked_in(main, gu: GameUnit, member: GameUnit = null) -> float:
 			d += p[i - 1].distance_to(p[i])
 		return d * METERS_TO_INCHES
 	var walked := {}   # model id -> inches
+	var x := 0.0
+	var whose: Array = [member] if member != null else [gu] + gu.get_attached_heroes()
 	var entries: Array = main.move_trails.ledger.entries if main.move_trails != null else []
 	for i in range(mini(int(last["mark"]), entries.size()), entries.size()):
 		var id := int(entries[i]["model"])
 		walked[id] = float(walked.get(id, 0.0)) + float(entries[i].get("inches", length_in.call(entries[i]["points"])))
+		if whose.any(func(u: GameUnit) -> bool: return u.unit_id == entries[i]["unit"]):
+			x = maxf(x, walked[id])   # also of one who has fallen since
 	var now: Dictionary = main.object_manager.drag_paths()
 	var pieces := {}
 	for m in member.get_alive_models() if member != null else (main._solo_combat_unit(gu) as GameUnit).get_alive_models_with_attached():
 		var tray := m.node.get_parent() as RegimentTray
 		pieces[tray if tray != null else m.node] = true
-	var x := 0.0
 	for piece: Node3D in pieces:
 		var id := int(piece.get_meta("network_id", 0))
 		var live_in := 0.0
@@ -5015,8 +5018,7 @@ static func _movers(main, gu: GameUnit) -> Dictionary:
 
 ## The drop check of the last move: the walk of its farthest model against the move's inches, for each member by himself where he has a
 ## step of his own. Over it: the line is logged; with Enforce Movement Limit on it is toasted and the whole drop refused (true), off it
-## stands. The first drop of a step that stands marks the round's use of those who moved, at both tables: whoever loses the connection or
-## loads the other table's file before End gets no second step.
+## stands.
 static func _last_move_refused(main, gu: GameUnit) -> bool:
 	var movers := _movers(main, gu)
 	var over := []
@@ -5028,14 +5030,20 @@ static func _last_move_refused(main, gu: GameUnit) -> bool:
 		elif y > 0.0 and x > y + 0.01:
 			over.append("%s: a model moved %.1f\" - the %s allowance is %.1f\"." % [unit.get_name(), x, movers[unit]["rule"], y])
 	var held: bool = not over.is_empty() and main.object_manager._strict_movement_enforced()
-	for unit: GameUnit in movers:
-		if _last_move(gu)["step"] and not held and float(movers[unit]["walked"]) > STOOD_IN and float(movers[unit].get("move_in", 0.0)) > 0.0:
-			main._sync_unit_property(unit, "hit_and_run_round", main.opr_army_manager.current_round)
 	for text: String in over:
 		main._log_rule_event(BattleLog.Category.MOVEMENT, text)
 		if held:
 			main._show_toast(text)
 	return held   # with the limit off the overrun is named and the drop stands
+
+
+## A drop of the open step that stands marks the round's use of those who moved, at both tables, and Ctrl+Z gives it back: whoever loses the
+## connection or loads the other table's file before End gets no second step.
+static func _book_step(main, gu: GameUnit) -> void:
+	var movers := _movers(main, gu) if _last_move(gu).get("step", false) else {}
+	for unit: GameUnit in movers:
+		var used: bool = float(movers[unit]["walked"]) > STOOD_IN and float(movers[unit].get("move_in", 0.0)) > 0.0
+		main._sync_unit_property(unit, "hit_and_run_round", main.opr_army_manager.current_round if used else movers[unit]["was"])
 
 
 ## Only an ordinary open move spends its earlier drops. A replacement or consolidation has its own origin.
@@ -6368,9 +6376,8 @@ static func _open_own_steps(main, gu: GameUnit) -> bool:
 	if not ([gu] + gu.get_attached_heroes()).any(func(m: GameUnit) -> bool: return int(m.unit_properties.get("fired_round", -1)) == int(main.opr_army_manager.current_round)):
 		note_hand_shot(main, gu, "The shot was cut off")   # a table left between the first wound and the End
 	for member: GameUnit in [gu] + gu.get_attached_heroes():
-		if member.get_alive_count() == 0:
-			continue
-		var a: Dictionary = main.hit_and_run_proposal(member, STOOD_IN)
+		var a: Dictionary = main.hit_and_run_proposal(member, STOOD_IN) if member.get_alive_count() > 0 \
+				else {"move_in": 0.0, "log": "%s had fallen when the step began - it has none" % member.get_name()}
 		a["was"] = int(member.unit_properties.get("hit_and_run_round", -1))
 		own[member] = a
 		if not str(a.get("note", "")).is_empty():
@@ -6422,7 +6429,8 @@ static func _close_last_move(main, gu: GameUnit) -> bool:
 			var m: Dictionary = movers[unit]
 			var marked := int(unit.unit_properties.get("hit_and_run_round", -1))
 			unit.unit_properties["hit_and_run_round"] = m["was"]   # the core rules on the step as if its first drop were still to come
-			var a: Dictionary = main.hit_and_run_proposal(unit, minf(m["walked"], m["move_in"])) if m["walked"] > STOOD_IN and m["move_in"] > 0.0 else {}
+			var a: Dictionary = {} if m["walked"] <= STOOD_IN or m["move_in"] == 0.0 else main.hit_and_run_proposal(unit, minf(m["walked"], m["move_in"])) \
+					if unit.get_alive_count() > 0 else {"hit_and_run_round": marked, "log": "%s: %s stepped after shooting and fell" % [m["rule"], unit.get_name()]}
 			unit.unit_properties["hit_and_run_round"] = marked
 			main._sync_unit_property(unit, "hit_and_run_round", int(a.get("hit_and_run_round", m["was"])))
 			if not a.is_empty():
@@ -7762,6 +7770,7 @@ static func _tell_start(main, gu: GameUnit, over := 0) -> void:
 
 static func tell_step(main) -> void:
 	for id: String in _sessions:
+		_book_step(main, main.opr_army_manager.get_game_unit_by_id(id))
 		_tell_start(main, main.opr_army_manager.get_game_unit_by_id(id))
 
 
