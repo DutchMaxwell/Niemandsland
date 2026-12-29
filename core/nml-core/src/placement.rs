@@ -44,7 +44,7 @@ pub(crate) const OFF_TABLE: &str = "no part of a model may ever leave the table"
 pub(crate) fn barred(state: &State, si: usize, movers: &[usize], d: [f32; 2], charged: Option<usize>, board: Option<&Terrain>, rules_epoch: u32) -> Option<String> {
     if !rule_on(rules_epoch, PENDING_EPOCH_JOINED_EXTRA_MOVES) { return None; }
     let mut end = state.clone();
-    for &u in movers { shift(&mut end, u, d); }
+    for &u in movers { shift(&mut end, u, d, rules_epoch); }
     if let Some(why) = crate::regiment_move::set_down(state, &end, si, charged, board, rules_epoch) { return Some(why); }
     if crate::mv::legal::crowded(state, &end, si, charged, rules_epoch).is_some() { return Some("another unit stands too close there".into()); }
     let bases = |of: &[usize]| -> Vec<([f64; 3], f64)> {
@@ -63,7 +63,16 @@ pub(crate) fn barred(state: &State, si: usize, movers: &[usize], d: [f32; 2], ch
     (!together).then(|| "the unit would not stand together there".into())
 }
 
-/// Every model of `u` moves by `d` (world XZ metres).
-pub(crate) fn shift(state: &mut State, u: usize, d: [f32; 2]) {
+/// Every model of `u` moves by `d` (world XZ metres), and the front of its block with them.
+pub(crate) fn shift(state: &mut State, u: usize, d: [f32; 2], rules_epoch: u32) {
     for p in state.positions[u].iter_mut() { *p = [p[0] + f64::from(d[0]), p[1], p[2] + f64::from(d[1])]; }
+    front(state, u, f64::from(d[0]), f64::from(d[1]), rules_epoch);
+}
+
+/// AoF: Regiments: the front of `u`'s block moves by `(dx, dz)` metres with its models (`PENDING_EPOCH_AOFR_BLOCK_MOVE`), else
+/// the next walk would start where the block stood and take them back.
+pub(crate) fn front(state: &mut State, u: usize, dx: f64, dz: f64, rules_epoch: u32) {
+    let block = state.regiment.get_mut(u).and_then(Option::as_mut)
+        .filter(|_| crate::acts::rule_on(rules_epoch, crate::acts::PENDING_EPOCH_AOFR_BLOCK_MOVE));
+    if let Some(p) = block { (p.anchor[0], p.anchor[2]) = (p.anchor[0] + dx, p.anchor[2] + dz); }
 }
