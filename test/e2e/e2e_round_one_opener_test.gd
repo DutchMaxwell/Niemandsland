@@ -67,6 +67,7 @@ func _room(me: int) -> void:
 	_net.peer_to_slot = {1: 1, 42: 2}
 	_net.slot_to_peer = {1: 1, 2: 42}
 	_net.token_to_slot = {"tok-1": 1, "tok-2": 2}
+	_net.connected_peers.assign([42] if me == 1 else [1])
 	if me == 1:
 		_net.validated_peers[42] = true
 	_main.network_manager = _net
@@ -469,7 +470,7 @@ func test_the_switch_to_automatic_names_a_side_that_can_act(online: bool, winner
 		assert_array(_frames("sync_turn_state")).is_equal([[side]])
 		var order: Array = _net.sent.map(func(f: Array) -> String: return f[0]).filter(func(t: String) -> bool:
 			return t in ["rules_state", "sync_turn_state"])
-		assert_array(order).is_equal(["rules_state", "sync_turn_state"])
+		assert_array(order).is_equal(["rules_state", "rules_state", "sync_turn_state"])
 	elif not p1_deployed and not p2_deployed:
 		await _next_round_goes_on()
 	else:

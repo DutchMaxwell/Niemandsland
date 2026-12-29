@@ -155,9 +155,16 @@ func test_the_card_waits_while_an_army_loads(timeout := 120000) -> void:
 	var restore: int = await _t.main.save_manager.begin_restore()
 	_t.net.command_received.emit("rules_state", {"level": RulesAutomation.Level.MANUAL, "wants": [1], "line": ""}, 1)
 	await _t.runner.simulate_frames(6)
+	var army := OPRApiClient.OPRArmy.new()
+	army.name = "Loading list"
+	army.game_system_abbrev = "gff"
+	army.player_id = 2
+	_t.main.opr_army_manager.table_system = ""
+	_t.main.opr_import_dialog.hide()
+	_t.main._on_opr_army_imported(army, 2)
+	await _t.runner.simulate_frames(6)
 	assert_bool(is_instance_valid(_t.main._army_panel.overlay)).override_failure_message("the import did not open its panel").is_true()
 	assert_array(_cards("Turn on automatic rules?")).override_failure_message("a card opened under LOADING ARMY").is_empty()
-	_t.main.opr_import_dialog.hide()
 	await _type(KEY_ENTER)
 	assert_int(_sent("rules_wish")).is_equal(0)
 	_t.main.save_manager.end_restore(restore)

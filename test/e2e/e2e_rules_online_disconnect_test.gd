@@ -56,6 +56,9 @@ func _fake_session() -> void:
 
 func _agreed_automatic_room(on_turn_slot: int) -> void:
 	_main.solo_ai_slots = {}
+	_net.token_to_slot = {"tok-1": 1, "tok-2": 2}
+	_main._rules_room.yes = {"tok-1": true, "tok-2": true}
+	_main._room_wants = [1, 2]
 	_main.opr_army_manager.rules_automation = RulesAutomation.Level.AUTOMATIC
 	_main.opr_army_manager.game_phase = OPRArmyManager.GamePhase.PLAYING
 	_main._hotseat_turn = TwoHumanTurn.new()

@@ -90,8 +90,13 @@ static func computer_busy(main: Node) -> bool:
 static func receive_rules_proposal(main: Node, from_peer: int) -> void:
 	var net: Node = main.network_manager
 	if net.is_host:
-		if net.token_to_slot.is_empty():
+		if not net.human_slots.has(2):
+			net.human_slots = [2]
 			net.token_to_slot = {"tok-1": 1, "tok-2": 2}
+			net.peer_to_slot = {1: 1, from_peer: 2}
+			net.slot_to_peer = {1: 1, 2: from_peer}
+			net.connected_peers.assign([from_peer])
+		net.validated_peers[from_peer] = true
 		var seat := int(net.slot_for_peer(from_peer))
 		var token: String = net.token_for_slot(seat)
 		if not token.is_empty():
