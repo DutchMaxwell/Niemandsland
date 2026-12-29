@@ -774,8 +774,9 @@ static func create_unit_menu(game_unit: GameUnit, solo_combat: bool = false, aut
 	return items
 
 
-## The only menu a DEAD loose model offers: revive. Whole-unit-destroyed revives the whole unit,
-## otherwise just this model (decided by the controller from context). No other action is allowed.
+## The base menu a DEAD loose model offers: revive. Whole-unit-destroyed revives the whole unit,
+## otherwise just this model (decided by the controller from context). The controller appends
+## Reinforce for a carrier.
 static func create_dead_model_menu(unit_dead_count: int = 1, selection_dead_count: int = 0) -> Array[RadialMenuItem]:
 	var items: Array[RadialMenuItem] = []
 	items.append(RadialMenuItem.new("revive_dead", "Revive", "R", true, "Bring this model back onto the table"))
@@ -838,15 +839,20 @@ static func create_regiment_menu(game_unit: GameUnit, remaining: int, pool_max: 
 
 
 ## Menu for right-clicking an army tray: return this player's fully-destroyed units (each has no
-## clickable model of its own). `units` = [{"id": String, "name": String}]; empty → a disabled note.
+## clickable model of its own), and reinforce a destroyed carrier. `units` = [{"id": String,
+## "name": String, "reinforce": bool, "reinforce_tooltip": String}]; empty → a disabled note.
 static func create_army_tray_menu(units: Array) -> Array[RadialMenuItem]:
 	var items: Array[RadialMenuItem] = []
 	if units.is_empty():
 		items.append(RadialMenuItem.new("noop", "No destroyed units", "", false, "No wiped units to return"))
 		return items
 	for u in units:
+		var id := str(u.get("id", ""))
 		var uname := str(u.get("name", "Unit"))
-		items.append(RadialMenuItem.new("return_unit_%s" % str(u.get("id", "")), uname, "R", true, "Return %s to the table" % uname))
+		items.append(RadialMenuItem.new("return_unit_%s" % id, uname, "R", true, "Return %s to the table" % uname))
+		if bool(u.get("reinforce", false)):
+			items.append(RadialMenuItem.new("reinforce_unit_%s" % id, "Reinforce %s" % uname, "⟲", true,
+				str(u.get("reinforce_tooltip", "Reinforcement: remove it from the table as destroyed; a fresh copy returns at the start of the next round."))))
 	return items
 
 
