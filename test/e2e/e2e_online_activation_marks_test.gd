@@ -179,7 +179,7 @@ func _agent(slot: int, x_in: float) -> GameUnit:
 func test_second_wind_cap_follows_the_army(coop: bool, slot: int,
 		test_parameters := [[false, 1], [true, 1], [true, 2]]) -> void:
 	await _online(coop)
-	t.net.is_host = not coop
+	t.net.is_host = true
 	var a := _agent(slot, -4)
 	var b := _agent(slot, 4)
 	a.unit_properties["shot_round"] = 1
@@ -210,16 +210,16 @@ func test_second_wind_cap_follows_the_army(coop: bool, slot: int,
 	assert_array(sent).is_equal(keys)
 	assert_bool(a.unit_properties.has("shot_round")).is_false()
 	assert_bool(a.was_activated_via_coordinate()).is_false()
-	t.net.is_host = coop
+	t.net.is_host = false
 	a.is_activated = true
 	a.is_fatigued = true
 	for f in spends:
-		t.net.command_received.emit(f.t, f.p, 2 if coop else 1)
+		t.net.command_received.emit(f.t, f.p, 1)
 		assert_bool(a.is_activated).is_false()
 		assert_bool(a.is_fatigued).is_false()
 		if coop:
 			a.is_activated = true   # already finished the extra activation before a duplicate arrived
-			t.net.command_received.emit(f.t, f.p, 2)
+			t.net.command_received.emit(f.t, f.p, 1)
 			assert_bool(a.is_activated).is_true()
 	assert_bool(a.unit_properties.get("second_wind_used", false)).is_true()
 	assert_bool(sc.second_wind_eligible(slot).is_empty()).is_true()
@@ -229,7 +229,7 @@ func test_second_wind_cap_follows_the_army(coop: bool, slot: int,
 	t.main.opr_army_manager.current_round = 2
 	if coop:
 		for f in spends:
-			t.net.command_received.emit(f.t, f.p, 2)
+			t.net.command_received.emit(f.t, f.p, 1)
 	assert_str(sc.spend_second_wind(b)).is_not_empty()
 
 

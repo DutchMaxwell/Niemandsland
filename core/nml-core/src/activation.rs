@@ -714,13 +714,35 @@ fn shrouded(statics: &[UnitStatic], state: &State, e: usize, full: f64, seams: S
 /// The longest charge unit `si` has against any living enemy (`NmlCore.charge_most`, the player's drag cap on Charge).
 /// Where the members of a joined unit move by their own rules, `si` may name the squad or a Hero and the answer is that one's own.
 pub fn charge_most(statics: &[UnitStatic], state: &State, si: usize, bounding_in: impl Into<StartInches>, seams: Seams, terrain: &Terrain) -> f64 {
-    let rolled = bounding_in.into().of(state, state.attached_to[si].unwrap_or(si), si, seams.rules_epoch);
+    charge_most_for(statics, state, (si, group_change(state, si, seams.rules_epoch)), bounding_in.into(), seams, terrain)
+}
+
+fn charge_most_for(statics: &[UnitStatic], state: &State, (si, change): (usize, Change), bounding_in: StartInches, seams: Seams, terrain: &Terrain) -> f64 {
+    let rolled = bounding_in.of(state, state.attached_to[si].unwrap_or(si), si, seams.rules_epoch);
     let most = |e: usize| {
         let full = charge_band_at(statics, state, si, e, rolled, seams, terrain).0;
-        group_change(state, si, seams.rules_epoch).apply(full, CHARGE)
+        change.apply(full, CHARGE)
     };
     (0..state.units()).filter(|&e| state.player[e] != state.player[si] && state.alive[e] > 0 && !state.positions[e].is_empty())
         .map(|e| shrouded(statics, state, e, most(e), seams)).fold(0.0, f64::max)
+}
+
+/// Movement rings from take-off, keyed by the model's number even after earlier losses.
+/// Where no model changes the band the table keeps its ordinary unit preview.
+pub fn mover_preview(statics: &[UnitStatic], state: &State, (member, number): (usize, i64), more: f64, seams: Seams, terrain: &Terrain) -> Option<[f64; 3]> {
+    let host = state.attached_to[member].unwrap_or(member);
+    let epoch = seams.rules_epoch;
+    if !crate::model_allowance::varies(state, host, epoch) { return None; }
+    let si = if crate::model_allowance::by_member(state, member, epoch) { member } else { host };
+    let change = if crate::model_allowance::individual(state, host, epoch) {
+        let slot = (0..state.wounds[member].len()).find(|&s| state.speed_model_number(member, s) == number)?;
+        state.movement_change(member, slot, epoch)
+    } else {
+        crate::model_allowance::rigid_change(state, si, epoch)
+    };
+    let a = allowance(statics, state, si, seams, terrain);
+    let most = charge_most_for(statics, state, (si, change), more.into(), seams, terrain);
+    Some([change.apply(a.advance + more, ADVANCE), change.apply(a.rush + more, RUSH), most.max(change.apply(a.charge + more, CHARGE))])
 }
 
 /// The band a placed CHARGE is held to: the best one against an enemy it touches (the declared `target` alone when the step
@@ -2701,6 +2723,7 @@ pub struct UnitDelta {
     pub limited_used: Vec<String>,
     pub storm_used: Vec<String>,
     pub precision_used: Vec<String>,
+    pub speed_debuff: Option<Vec<crate::mods::SpeedDebuff>>,
     /// Total Growth markers after the activation. See `growth_by_rule` for the individual balances.
     pub growth_markers: i64,
     /// C-12: the Piercing-Tag bearer's once-per-game placement latch AFTER (inventory row of the same name):
@@ -2956,6 +2979,8 @@ fn unit_deltas(before: &State, after: &State, pending: Option<usize>, charger: O
         if j < a.len() || unknown {
             removed.clear();
         }
+        let old_marks = before.speed_debuff.get(u).map(Vec::as_slice).unwrap_or_default();
+        let marks = after.speed_debuff.get(u).map(Vec::as_slice).unwrap_or_default();
         let stamps_changed = stamps_of(before, u) != stamps_of(after, u) || before.fired_round[u] != after.fired_round[u];
         let pools_changed = pools_of(before, u) != pools_of(after, u);
         let beat_buffs_left = beat_buffs_left_of(after, u);
@@ -2963,7 +2988,7 @@ fn unit_deltas(before: &State, after: &State, pending: Option<usize>, charger: O
         let offered: Vec<_> = after.step_offered.iter().filter(|o| o.0 == u && o.2).map(|(_, r, _)| (r.name.to_string(), r.scope.to_string())).collect();
         if b != a || before.regiment.get(u) != after.regiment.get(u) || before.alive[u] != after.alive[u] || before.shaken[u] != after.shaken[u] || moved
             || before.fatigued[u] != after.fatigued[u] || before.casts[u] != after.casts[u] || before.lends[u] != after.lends[u]
-            || stamps_changed || pools_changed || !offered.is_empty()
+            || old_marks != marks || stamps_changed || pools_changed || !offered.is_empty()
             || before.versatile_pick_mode[u] != after.versatile_pick_mode[u]
             || before.feats_used[u] != after.feats_used[u]
             || before.limited_used[u] != after.limited_used[u]
@@ -3008,6 +3033,7 @@ fn unit_deltas(before: &State, after: &State, pending: Option<usize>, charger: O
                 feats_used: gained(&before.feats_used[u], &after.feats_used[u]),
                 limited_used: gained(&before.limited_used[u], &after.limited_used[u]),
                 storm_used: gained(&before.storm_used[u], &after.storm_used[u]),
+                speed_debuff: (old_marks != marks).then(|| marks.to_vec()),
                 precision_used: gained(&before.precision_used[u], &after.precision_used[u]),
                 growth_markers: after.growth_total(u),
                 piercing_tag_used: after.piercing_tag_used[u],

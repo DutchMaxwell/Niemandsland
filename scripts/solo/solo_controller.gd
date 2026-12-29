@@ -2923,10 +2923,14 @@ func suggest_target(unit: GameUnit, verb: int) -> GameUnit:
 		return null
 	match verb:
 		AiDecision.Action.CHARGE:
+			var bands: Dictionary = move_bands_for_unit(unit, movement_range, false)
+			var more_in := musician_move_bonus_in(unit) + CoreActivation.rolled_inches(unit)
+			var each := CoreActivation.bearer_bands(self, unit)
+			var charge := float(each.get("charge", float(bands.get("charge", bands.get("rush", 12))) + more_in))
 			return _nearest_enemy_where(unit, func(gu: GameUnit) -> bool:
-				var bands: Dictionary = move_bands_for_unit(unit, movement_range, false)
-				var charge := float(bands.get("charge", bands.get("rush", 12))) + musician_move_bonus_in(unit)
-				return charge_illegal_why(unit, gu, charge) == "")
+				var vs := CoreActivation.charge_band_vs(self, unit, gu, each.get("reach_own", charge))
+				var reach: Variant = vs.get("picked_own", charge + float(vs["versatile_in"]))
+				return charge_illegal_why(unit, gu, reach) == "")
 		AiDecision.Action.RUSH:
 			return _nearest_enemy_where(unit, func(_gu: GameUnit) -> bool: return true)
 		_:
@@ -4124,6 +4128,7 @@ func _core_plan(state: Dictionary, me: int) -> Dictionary:
 		core_join_units(_core_node, state)
 	var plain: Dictionary = BattleSim.state_to_plain(state, false)
 	AiActRecorder._stamp_gate_reads(state, plain)   # M2-0d per-unit charge-gate reads
+	plain["second_wind"] = CoreActivation.second_wind_plain(state, self)
 	var statics := {"opener_seat": AiPlanner.opener_seat,
 		"playout_search": AiPlanner.playout_search,
 		"fit_mode": false, "playout_net": {}}
@@ -9049,10 +9054,10 @@ func spend_second_wind(unit: GameUnit) -> String:
 				_sync_unit_latch(m, "vs_mark_round", null)
 	unit.is_activated = spend.activated
 	unit.is_fatigued = spend.fatigued
-	# In co-op either machine can book a new activation, including the computer's.
-	if _preview_depth == 0 and is_ai_seat.is_valid() and is_ai_seat.call(ai_slot) \
+	# In co-op the computer's spend has no prompt wrapper, so send it here (human spends go via SecondWindPrompt._spend).
+	if _preview_depth == 0 and is_ai_seat.is_valid() and is_ai_seat.call(int(unit.unit_properties.get("player_id", 0))) \
 			and network_manager != null and network_manager.is_multiplayer_active():
-		network_manager.send_command("second_wind_spent", {"unit_id": unit.unit_id, "uses": {key: spend.uses}}, 0)
+		network_manager.send_command("second_wind_spent", {"unit_id": unit.unit_id, "uses": _second_wind_round_uses.duplicate()}, 0)
 	for e in RulesRegistry.unit_rules_of_primitive(unit, "Second Wind"):
 		return str((e as Dictionary)["name"])
 	return "Second Wind"
