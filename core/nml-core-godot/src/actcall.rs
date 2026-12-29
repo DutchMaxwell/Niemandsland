@@ -730,6 +730,7 @@ pub fn run(statics: &[UnitStatic], state: &State, unit: &str, terrain: &Terrain,
                 out.set("blocked", q.blocked);
                 out.set("recommendation", &q.recommendation.iter().map(|x| x.to_variant()).collect::<VarArray>());
                 out.set("faces", &q.faces.iter().map(|x| x.to_variant()).collect::<VarArray>());
+                out.set("mark", q.mark.as_str());
             }
         }
         ActStep::Refused { index, reason } => out = refused(index, &reason),

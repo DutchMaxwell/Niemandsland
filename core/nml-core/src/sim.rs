@@ -4713,8 +4713,8 @@ pub(crate) fn teleport_beat(
     // L-RF1 F7: a placement never ends on a building (the rule text is silent on terrain; lead call: refuse)
     let board = match cover { Cover::Board(t) => Some(t), _ => None };
     let charged = action.charge.as_deref().filter(|_| action.kind == CHARGE).and_then(|k| next.roster.index.get(k).copied());
-    let barred = if stranger { Some(NOT_HIS) }
-        else if board.is_some_and(|t| lands_in_house(t, next, &chain, [dx, dz])) { Some("a building is impassable") }
+    let barred = if stranger { Some(NOT_HIS.to_string()) }
+        else if board.is_some_and(|t| lands_in_house(t, next, &chain, [dx, dz])) { Some("a building is impassable".into()) }
         else { crate::placement::barred(next, si, &chain, [dx, dz], charged, board, seams.rules_epoch) };
     if let Some(why) = barred {
         let line = format!("{name}: {rule} keeps its position - {why}");
@@ -4843,15 +4843,19 @@ pub(crate) fn teleport_probe(
         obj + thr + terrain.map(|t| gives_cover(t.type_at(p)) as i64 as f64 * 2.0).unwrap_or(0.0)
     };
     let stay = ev_at(from);
-    probes.iter().copied()
+    let mut spots: Vec<(f64, V3)> = probes.iter().copied()
         .filter(|&p| teleport_candidate_in_range(cap_in, from, p))
         .filter(|&p| table.is_none_or(|t| t.allows([p[0], p[2]])))
-        .filter(|&p| !terrain.is_some_and(|t| lands_in_house(t, next, &chain, [p[0] - from[0], p[2] - from[2]])))
-        .filter(|&p| crate::placement::barred(next, si, &chain, [p[0] - from[0], p[2] - from[2]], None, terrain, seams.rules_epoch).is_none())
         .map(|p| (ev_at(p), p))
-        .max_by(|a, b| a.0.partial_cmp(&b.0).unwrap_or(std::cmp::Ordering::Equal))
         .filter(|(v, _)| *v > stay + TELEPORT_EV_MARGIN)
-        .map(|(_, p)| [p[0] as f64, p[2] as f64])
+        .collect();
+    // best spot first, the later of two equal ones: what stands in the way of a landing is asked only until one is free
+    spots.reverse();
+    spots.sort_by(|a, b| b.0.partial_cmp(&a.0).unwrap_or(std::cmp::Ordering::Equal));
+    spots.into_iter().map(|(_, p)| (p, [p[0] - from[0], p[2] - from[2]]))
+        .find(|&(_, d)| !terrain.is_some_and(|t| lands_in_house(t, next, &chain, d))
+            && crate::placement::barred(next, si, &chain, d, None, terrain, seams.rules_epoch).is_none())
+        .map(|(p, _)| [p[0] as f64, p[2] as f64])
 }
 
 /// L-RF1 F7: would any model of `chain`, shifted by `d` (world XZ metres), stand over a solid tier cell (an intact house)
@@ -8836,49 +8840,61 @@ fn caster_group_pairs(statics: &[UnitStatic], state: &State, unit: usize, seams:
     let epoch = seams.rules_epoch;
     let spells = &statics[state.roster.profile[unit]].spells;
     if spells.is_empty() { return 0; }
-    let origins: Vec<(usize, i64)> = std::iter::once((unit, 0)).chain(cast_origins(statics, state, unit, seams)).collect();
-    let los = vec![true; state.units()];
+    let contact = |s: &State, u: usize, m: usize| crate::combat::ContactBase {
+        at: s.positions[u][m],
+        foot: s.shape_at(u, m).footprint(s.radii[u].get(m).copied().unwrap_or(DEFAULT_BASE_RADIUS_M)),
+    };
+    let sources: Vec<Cow<State>> = (0..state.units()).map(|o| spell_origin(state, unit, o, epoch)).collect();
+    let own = state.player[unit];
+    let other = state.player.iter().copied().find(|&p| p != own).unwrap_or(1 - own);
+    let rows: Vec<SpellUnit> = (0..state.units()).map(|u| {
+        let s = &statics[state.roster.profile[u]];
+        let origin = match &sources[u] {
+            Cow::Owned(source) => Some((0..source.positions[u].len()).map(|m| contact(source, u, m)).collect()),
+            Cow::Borrowed(_) => None,
+        };
+        let host = state.attached_to.get(u).copied().flatten();
+        SpellUnit {
+            side: state.player[u],
+            alive: state.alive[u] > 0,
+            reserve: state.dormant.get(u).copied().unwrap_or(false),
+            attached: host.is_some(),
+            conduit_in: s.spell_conduit.then_some(s.spell_conduit_reach_in),
+            origin,
+            bases: crate::mv::step::aircraft_bases(state, u),
+            unit: host.unwrap_or(u) as i64,
+            shaken: state.shaken.get(u).copied().unwrap_or(false),
+            conduit_needs_steady: s.spell_conduit && s.spell_conduit_needs_steady,
+        }
+    }).collect();
     let mut pairs = 0usize;
     for entry in spells {
         if entry.status == "unmodeled" { continue; }
-        match entry.effect_kind.as_str() {
-            "buff" => pairs += caster_group_targets(state, unit, entry, &los, &origins, (seams, board), true),
+        let friendly = match entry.effect_kind.as_str() {
+            "buff" => true,
             "utility" => {
                 let Some(a) = crate::spell::utility_archetype_of(&entry.name) else { continue; };
                 if !rule_on(epoch, a.since_epoch()) { continue; }
-                pairs += caster_group_targets(state, unit, entry, &los, &origins, (seams, board), a.friendly());
+                a.friendly()
             }
-            "damage" | "debuff" => pairs += caster_group_targets(state, unit, entry, &los, &origins, (seams, board), false),
-            _ => {}
-        }
+            "damage" | "debuff" => false,
+            _ => continue,
+        };
+        let cast = TableCast {
+            caster: unit,
+            own,
+            other,
+            friendly,
+            range_in: entry.range_in,
+            needs_los: entry.needs_los,
+            epoch,
+        };
+        pairs += table_spell_targets(&rows, &cast, |o, t| match &sources[o] {
+            Cow::Owned(s) => rule_sight(s, board, o, t, seams),
+            Cow::Borrowed(_) => state.sees_idx(o, t) && (o == unit || state.los_clear(o, t)),
+        }).len();
     }
     pairs
-}
-
-fn caster_group_targets(state: &State, si: usize, entry: &Spell, los: &[bool],
-    origins: &[(usize, i64)], (seams, board): (Seams, Option<&Terrain>), friendly: bool) -> usize {
-    let epoch = seams.rules_epoch;
-    let player = state.player[si];
-    let sight_required = !rule_on(epoch, EPOCH_73_V36) || entry.needs_los;
-    let sources: Vec<_> = origins.iter().map(|&(u, _)| (u, spell_origin(state, si, u, epoch))).collect();
-    let mut n = usize::from(friendly);
-    for (ti, &ti_player) in state.player.iter().enumerate().take(state.units()) {
-        if state.attached_to.get(ti).copied().flatten().is_some() { continue; }
-        if friendly {
-            if ti_player != player || ti == si || standing_member(state, ti, seams).is_none() { continue; }
-        } else if ti_player == player || standing_member(state, ti, seams).is_none() { continue; }
-        let reaches = sources.iter().any(|(ou, source)| {
-            let seen = |t: usize| if !sight_required { true }
-                else if matches!(source, Cow::Owned(_)) { rule_sight(source, board, *ou, t, seams) }
-                else if *ou == si { state.sees_idx(si, t) && los.get(t).copied().unwrap_or(true) }
-                else { state.sees_idx(*ou, t) && state.los_clear(*ou, t) };
-            let mut members = std::iter::once(ti).chain(state.attached[ti].iter().copied().filter(|&h| state.alive[h] > 0));
-            chain_gap_in(state, ti, seams, |t| spell_reach_in(source, *ou, t, epoch)) <= entry.range_in + CONTROL_EPS
-                && members.any(seen)
-        });
-        n += usize::from(reaches);
-    }
-    n
 }
 
 /// The legal default bearer of a Caster Group unit: the living carrier with the most legal spell-and-target pairs,
