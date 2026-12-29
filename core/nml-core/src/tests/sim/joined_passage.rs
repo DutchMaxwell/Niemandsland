@@ -128,7 +128,7 @@ fn both_ways((start, end): &(State, State), (arcs, step_in): (&[f64], f64), band
     let movers: Vec<Mover> = (0..2).flat_map(|unit| (0..start.positions[unit].len()).map(move |model| Mover { unit, model })).collect();
     let flat = |st: &State| st.positions[..2].concat().iter().map(|p| geom::to_f32(*p)).collect::<Vec<_>>();
     let mut land = Landing { sidestep_spent: false, shorten_covered: true, end: flat(end), budget_in: band.far_in, arc_in: arcs.iter().map(|a| a.abs()).fold(0.0, f64::max),
-        climb_in: 0.0, dangerous: vec![false; movers.len()], movers, call: None, charge_cut: false, pose: None, hit: None,
+        climb_in: 0.0, climbs: vec![], dangerous: vec![false; movers.len()], movers, call: None, charge_cut: false, pose: None, hit: None,
         trails: flat(start).iter().zip(flat(&before)).map(|(a, b)| vec![t.to_inch(*a), t.to_inch(b)]).collect(),
         notes: crate::mv::step::MoveNotes { own: band.own.clone(), ..Default::default() } };
     on.close_charge(start, t, &mut land, 0, 2);
