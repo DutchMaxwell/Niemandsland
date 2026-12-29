@@ -40,14 +40,14 @@ The core pick and record ship together. The table pick and persistence follow th
 
 ## 5. Save, wire and undo
 
-- [ ] 5.1 Round-trip stable identity, live slot and spend state through save, network and undo. Depends on 2.
+- [x] 5.1 Round-trip stable identity, live slot and spend state through save, network and undo. Depends on 2.
 
   Proof: a save/reload test red on main after killing an earlier model; a peer spend applied twice leaves one live
   effect and one receipt; undo and replay over the relay.
 
 ## 6. Table pick, drag and remaining allowance
 
-- [ ] 6.1 Add the Speed Debuff pick on the table: select and show the actual base, display the remaining allowance
+- [x] 6.1 Add the Speed Debuff pick on the table: select and show the actual base, display the remaining allowance
   per mover from 3, and take the minimum only on a rigid drag. Depends on 3 and 5.
   Proof: a table suite red on main for the model pick, a re-pick after a partial move and an undo/relay replay; an unaffected neighbour
   keeps full reach; the movement-line suite names the rolled rule.
