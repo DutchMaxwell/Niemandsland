@@ -1415,9 +1415,7 @@ func _solo_activate_one_ai_body(restart: GameUnit = null, over := Callable()) ->
 		return unit
 	var has_move: bool = not solo_controller.last_move_paths.is_empty()
 	# A pivot can animate every base while the whole regiment stands.
-	var spends_speed: bool = has_move and (
-			AiActRecorder.rules_epoch < AiActRecorder.EPOCH_AOFR_BLOCK_MOVE
-			or not solo_controller.last_move_paths.all(CoreActivation.glide_stands))
+	var spends_speed: bool = has_move and not report.get("only_turned", false)
 	var target: GameUnit = report.get("target")
 	if battle_log != null and bool(report.get("aircraft", false)):
 		# Aircraft narration (GF v3.5.1): the move is a straight strafing lane, never a ground walk —

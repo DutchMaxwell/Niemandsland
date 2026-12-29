@@ -161,17 +161,21 @@ func _volley(recapture: bool, rush: bool, hit_and_run: bool) -> void:
 
 
 func _turn_pair(angle: float) -> Array:
-	var main := _t.main
 	var reg := await _deploy(2, Vector3(0, 0, -0.15))
 	var tray: RegimentTray = reg.tray
 	var direction := tray.facing_dir().rotated(Vector3.UP, angle)
 	var target: GameUnit = (await _deploy(1, Vector3(0, 0, -0.15) + direction * 14.0 * INCH)).game_unit
+	_start_play()
+	return [reg, target]
+
+
+func _start_play() -> void:
+	var main := _t.main
 	SoloHarness.start(main, [2], 1)
 	SoloHarness.instant(main)
 	main.opr_army_manager.game_phase = OPRArmyManager.GamePhase.PLAYING
 	main.opr_army_manager.current_round = 1
 	GraphicsSettings.enforce_movement_limit = true
-	return [reg, target]
 
 
 ## Give the table a fixed order without a shot. The real activation moves and spends.
@@ -182,7 +186,47 @@ class March extends SoloController:
 		var report := ActIntent.blank_report(unit)
 		report.target = order.target
 		execute_intent(order, report)
+		if order.action == AiDecision.Action.ADVANCE:
+			# Keep the in-range shot from changing the effects after the walk.
+			report.can_shoot = false
 		return report
+
+
+func _march(order: Dictionary) -> March:
+	var main := _t.main
+	var unit: GameUnit = order.unit
+	var march := March.new()
+	main.solo_controller.queue_free()
+	main.add_child(march)
+	march.setup(main.opr_army_manager, main.network_manager, main.movement_range_controller, 1, 2)
+	main.solo_controller = march
+	SoloHarness.start(main, [2], 1)
+	march.order = order
+	RoundSpellHelper.record_utility_spell(main, unit, "Great Musician", {"move_mod": 1})
+	RoundSpellHelper.record_utility_spell(main, unit, "Speed Debuff", {"move_mod": -2, "rush_in": -4})
+	assert_object(await SoloHarness.activate_one_ai(main)).is_same(unit)
+	assert_bool(march.last_report.can_shoot).is_false()
+	main.unit_dock.present_unit(null)  # Stop new refreshes while the last card resize settles.
+	return march
+
+
+func test_a_short_loose_walk_spends_speed() -> void:
+	var pistol := {"name": "Pistol", "range_in": 12, "attacks": 1, "count": 1, "rules": []}
+	var unit := _t.unit("gf", 2, "Scout", 1, 1, 0.0, 0.0, pistol)
+	var target := _t.unit("gf", 1, "Guard", 1, 1, 11.67, 0.0)
+	_start_play()
+	var start: Vector3 = unit.models[0].node.global_position
+	var goal: Vector3 = target.models[0].node.global_position
+	var gap := MoveIntent.distance_inches(start, goal)
+	var order := ActIntent.make(unit, AiDecision.Action.ADVANCE, target, goal, 6.0, false,
+			{"enemy_dist_in": gap, "shoot_range_in": pistol.range_in})
+	var march := await _march(order)
+	assert_int(march.last_report.action).is_equal(AiDecision.Action.ADVANCE)
+	assert_bool(march.last_move_paths.is_empty()).is_false()
+	var walked := MoveIntent.distance_inches(start, march.unit_centre(unit))
+	assert_float(walked).is_equal_approx(0.08, 0.001)
+	assert_array(RoundSpellHelper.spell_names_of(_t.main, unit)).is_empty()
+	await Boot.settle(get_tree())
 
 
 func test_a_turn_keeps_the_next_moves_speed(inches: float, legacy: bool,
@@ -198,18 +242,9 @@ func test_a_turn_keeps_the_next_moves_speed(inches: float, legacy: bool,
 	var goal := tray.global_position + direction * inches * INCH
 	if legacy:
 		_t.need_epoch(AiActRecorder.EPOCH_AOFR_BLOCK_MOVE - 1)
-	var march := March.new()
-	main.solo_controller.queue_free()
-	main.add_child(march)
-	march.setup(main.opr_army_manager, main.network_manager, main.movement_range_controller, 1, 2)
-	main.solo_controller = march
-	SoloHarness.start(main, [2], 1)
 	var action := AiDecision.Action.HOLD if inches == 0.0 else AiDecision.Action.RUSH
-	march.order = ActIntent.make(unit, action, pair[1], goal, 12.0, false, {"enemy_dist_in": 14.0})
-	RoundSpellHelper.record_utility_spell(main, unit, "Great Musician", {"move_mod": 1})
-	RoundSpellHelper.record_utility_spell(main, unit, "Speed Debuff", {"move_mod": -2, "rush_in": -4})
-	assert_object(await SoloHarness.activate_one_ai(main)).is_same(unit)
-	assert_bool(march.last_report.can_shoot).is_false()
+	var order := ActIntent.make(unit, action, pair[1], goal, 12.0, false, {"enemy_dist_in": 14.0})
+	var march := await _march(order)
 	assert_bool(march.last_move_paths.is_empty()).is_equal(inches == 0.0)
 	if legacy or inches > 0.1:
 		assert_int(march.last_report.action).is_equal(AiDecision.Action.RUSH)
