@@ -6310,8 +6310,8 @@ static func last_move_only(main, gu: GameUnit) -> bool:
 
 
 ## An attack of `gu` rolled by hand: the core does not know who fired. Where each member has a step of his own, the table trusts the hand:
-## everybody who stands and carries a ranged weapon has fired.
-static func note_hand_shot(main, gu: GameUnit) -> void:
+## everybody who stands and carries a ranged weapon has fired. `why` opens the line of the log.
+static func note_hand_shot(main, gu: GameUnit, why := "Rolled by hand") -> void:
 	if gu.get_attached_heroes().is_empty() or not bool(main.hit_and_run_proposal(gu, STOOD_IN).get("each", false)):
 		return
 	var fired := ([gu] + gu.get_attached_heroes()).filter(func(member: GameUnit) -> bool:
@@ -6319,8 +6319,8 @@ static func note_hand_shot(main, gu: GameUnit) -> void:
 			and AiArchetype.max_range_inches((member.source_data as OPRApiClient.OPRUnit).weapons) > 0)
 	for member: GameUnit in fired:
 		main._sync_unit_property(member, "fired_round", main.opr_army_manager.current_round)
-	main._log_rule_event(BattleLog.Category.COMBAT, "Rolled by hand: the table counts it as a shot of everybody who carries a ranged weapon (%s)" \
-		% ", ".join(fired.map(func(member: GameUnit) -> String: return member.get_name())))
+	main._log_rule_event(BattleLog.Category.COMBAT, "%s: the table counts it as a shot of everybody who carries a ranged weapon (%s)" \
+		% [why, ", ".join(fired.map(func(member: GameUnit) -> String: return member.get_name()))])
 
 
 ## Whether an attack of `gu` in this round has had an effect: it is made, also when the link broke before it was over.
@@ -6349,10 +6349,10 @@ static func _open_step(main, gu: GameUnit) -> bool:
 	if int(gu.unit_properties.get("shot_round", -1)) != int(main.opr_army_manager.current_round) or _resolved_before(main, gu):
 		return false
 	var a: Dictionary = main.hit_and_run_proposal(gu, STOOD_IN)
-	if not str(a.get("note", "")).is_empty():   # UX-19: only some models carry the rule
-		main._log_rule_event(BattleLog.Category.MOVEMENT, str(a["note"]))
 	if bool(a.get("each", false)):
 		return _open_own_steps(main, gu)
+	if not str(a.get("note", "")).is_empty():   # UX-19: only some models carry the rule
+		main._log_rule_event(BattleLog.Category.MOVEMENT, str(a["note"]))
 	if str(a.get("rule", "")).is_empty():
 		return false
 	_begin_last_move(main, gu, float(a["move_in"]), str(a["rule"]), "%s: %s may step after its shot" % [a["rule"], gu.get_name()], true)
@@ -6365,6 +6365,8 @@ static func _open_own_steps(main, gu: GameUnit) -> bool:
 	var own := {}
 	var said := []
 	var rules := []
+	if not ([gu] + gu.get_attached_heroes()).any(func(m: GameUnit) -> bool: return int(m.unit_properties.get("fired_round", -1)) == int(main.opr_army_manager.current_round)):
+		note_hand_shot(main, gu, "The shot was cut off")   # a table left between the first wound and the End
 	for member: GameUnit in [gu] + gu.get_attached_heroes():
 		if member.get_alive_count() == 0:
 			continue

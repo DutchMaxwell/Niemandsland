@@ -155,6 +155,16 @@ func test_a_hand_roll_is_a_shot_of_who_carries_a_gun(hero_gun: bool, epoch: int,
 	assert_array(may).override_failure_message(_said()).is_equal(["Harassing", "Harassing" if hero_gun or epoch == 248 else ""])
 
 
+## A table that was left between the first wound and the End knows of the shot, not of who fired it: nobody loses his step by that.
+func test_a_shot_that_was_cut_off_is_counted_like_a_hand_roll() -> void:
+	await _table("H", "aof", [true, null], [["Harassing"], ["Harassing"]])
+	_t.main._sync_unit_property(_squad, "shot_round", 1)
+	await _end()
+	assert_int(_t.count("The shot was cut off: the table counts it as a shot of everybody who carries a ranged weapon (Squad)")).override_failure_message(_said()).is_equal(1)
+	assert_int(_t.count("Harassing: Squad may step up to 3\" after its shot — drag, then press End")).override_failure_message(_said()).is_equal(1)
+	assert_int(_t.count("Harassing: Captain stays put - it did not fire")).override_failure_message(_said()).is_equal(1)
+
+
 ## A file of the open step: the one who has gone is done, the other one still has his step.
 func test_a_load_gives_back_only_the_step_that_is_left() -> void:
 	await _table("H", "aof", [true, true], [["Harassing"], ["Harassing"]])
