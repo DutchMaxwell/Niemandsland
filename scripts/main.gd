@@ -14739,8 +14739,6 @@ func _on_peer_session_ended(from_peer: int) -> void:
 	if from_peer != 1:
 		_solo_show_toast(text)
 		_solo_release_owner_waiters(from_peer)
-		if network_manager != null:
-			network_manager.forget_peer(from_peer)
 		for key: String in _solo_owner_open.keys().filter(func(k: String) -> bool: return is_same(_solo_owner_open[k], from_peer)):
 			_cancel_remote_question(key)
 		return

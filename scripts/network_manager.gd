@@ -538,51 +538,15 @@ func _on_peer_disconnected(id: int) -> void:
 	if peer_to_slot.has(id):
 		var slot: int = peer_to_slot[id]
 		if int(slot_to_peer.get(slot, SLOT_RESERVED_PEER)) == id:
+			slot_to_peer[slot] = SLOT_RESERVED_PEER  # vacant, still reserved to its token
 			peer_to_slot.erase(id)
-			if is_host or _is_session_host():
-				slot_to_peer[slot] = SLOT_RESERVED_PEER  # vacant, still reserved to its token
-				_wait_for_seat(slot)
+			_wait_for_seat(slot)
+			if _is_session_host():
 				_remote_call("sync_slot_table", [peer_to_slot], 0)
-			else:
-				slot_to_peer.erase(slot)   # at a guest the seat is not kept for a rejoin
-				_forget_slot_tokens(slot)
 			player_names.erase(id)
 	else:
 		player_names.erase(id)
 	player_disconnected.emit(id)
-
-
-## A peer ended its session for good: free its seat, token, name and reverse mapping at once.
-## Unlike a dropped link, no rejoin grace keeps the seat. Called on the host for a departing guest.
-func forget_peer(peer_id: int) -> void:
-	connected_peers.erase(peer_id)
-	validated_peers.erase(peer_id)
-	_peer_connections.erase(peer_id)
-	_set_remote_peer_busy(peer_id, false)
-	var slots: Array = []
-	if peer_to_slot.has(peer_id):
-		var own := int(peer_to_slot[peer_id])
-		peer_to_slot.erase(peer_id)
-		slots.append(own)
-	for s in slot_to_peer:
-		if int(slot_to_peer[s]) == peer_id and not slots.has(int(s)):
-			slots.append(int(s))
-	for raw in slots:
-		var slot := int(raw)
-		if int(slot_to_peer.get(slot, SLOT_RESERVED_PEER)) == peer_id:
-			slot_to_peer.erase(slot)
-		if not peer_to_slot.values().has(slot):
-			_forget_slot_tokens(slot)
-			_ready_by_slot.erase(slot)
-			_votes.erase(slot)
-			seats_away.erase(slot)
-	player_names.erase(peer_id)
-
-
-func _forget_slot_tokens(slot: int) -> void:
-	for token in token_to_slot.keys():
-		if int(token_to_slot[token]) == slot:
-			token_to_slot.erase(token)
 
 
 func _on_connected_to_server() -> void:
@@ -2394,12 +2358,8 @@ func _publish_roster() -> void:
 @rpc("authority", "call_remote", "reliable")
 func sync_slot_table(table: Dictionary) -> void:
 	peer_to_slot.clear()
-	slot_to_peer.clear()
 	for k in table:
-		var peer := int(k)
-		var slot := int(table[k])
-		peer_to_slot[peer] = slot
-		slot_to_peer[slot] = peer
+		peer_to_slot[int(k)] = int(table[k])
 	slot_table_synced.emit()
 
 
@@ -2572,12 +2532,6 @@ func _wait_for_seat(slot: int) -> void:
 ## The start does not wait for `slot` any longer: the votes, armies and trays of the players who are there count.
 func seat_is_settled(slot: int) -> void:
 	if seats_away.erase(slot):
-		if int(slot_to_peer.get(slot, SLOT_RESERVED_PEER)) == SLOT_RESERVED_PEER \
-				and not peer_to_slot.values().has(slot):
-			slot_to_peer.erase(slot)
-			_forget_slot_tokens(slot)
-			_ready_by_slot.erase(slot)
-			_votes.erase(slot)
 		ready_state_changed.emit(all_players_ready(), ready_count(), seated_slots().size())
 		if all_players_ready():
 			start_game_networked()

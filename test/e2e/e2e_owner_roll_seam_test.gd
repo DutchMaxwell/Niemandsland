@@ -656,14 +656,12 @@ func test_a_host_link_loss_releases_the_open_owner_request_at_once(timeout := 12
 	_end_session()
 
 
-## A guest who ends their session for good frees the seat on this table too and ends its open question at once.
-func test_a_guest_session_end_frees_its_seat_and_open_request(timeout := 120000) -> void:
+## A guest who ends their session for good ends the open question on this table at once.
+func test_a_guest_session_end_ends_its_open_request(timeout := 120000) -> void:
 	assert_bool(_seam_exists()).is_true()
 	if not _seam_exists():
 		return
 	_fake_session({1: 1, GUEST_PEER: 2}, {GUEST_PEER: "Guest"})
-	_net.slot_to_peer = {1: 1, GUEST_PEER: 2}
-	_net.token_to_slot = {"guestT": 2}
 	var req := await _started_request(GUEST_PEER)
 	_rejoin.route("session_ended", {}, GUEST_PEER)
 	await _wait_for_request(0.5)
@@ -671,12 +669,6 @@ func test_a_guest_session_end_frees_its_seat_and_open_request(timeout := 120000)
 		"the departed owner's question waited for its timeout").is_true()
 	assert_bool(bool(_req_result.get("done", true))).is_false()
 	assert_bool(_rejoin.is_pending(req)).is_false()
-	assert_bool(_net.slot_to_peer.has(2)).override_failure_message(
-		"the departed guest's seat stayed occupied").is_false()
-	assert_bool(_net.peer_to_slot.has(GUEST_PEER)).override_failure_message(
-		"the departed guest stayed mapped to its seat").is_false()
-	assert_bool(_net.token_to_slot.has("guestT")).override_failure_message(
-		"the departed guest's token kept a reserved seat").is_false()
 	await _drain()
 	_end_session()
 
