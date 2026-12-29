@@ -8441,6 +8441,15 @@ func _owner_roll_fallback(unit: GameUnit, count: int, target: int, roll_kind: St
 ## `seat` is given for what an attacker may do in an attack that goes on after a lost connection (`AttackRecord.ask`): it comes
 ## before anything else, for while the host's own link is down every unit counts as its own.
 func _owner_choice(unit: GameUnit, id: String, options: Array, purpose: String, wounds := 0, ctx := {}, seat := 0) -> String:
+	var stood: Dictionary = object_manager.loose_places(unit) if id.begins_with("post_melee:") and not id.ends_with(":target") else {}
+	var table := _table_generation
+	var answer := await _owner_answer(unit, id, options, purpose, wounds, ctx, seat)
+	if table == _table_generation:   # never the places of another table
+		object_manager.put_back(stood)
+	return answer
+
+
+func _owner_answer(unit: GameUnit, id: String, options: Array, purpose: String, wounds: int, ctx: Dictionary, seat: int) -> String:
 	if seat == 0 and (_solo_is_ai_unit(unit) or _solo_i_own_unit(unit)):
 		return await _solo_choice_local(unit, id, options, wounds, ctx)
 	var table := _table_generation
@@ -11189,7 +11198,9 @@ func _unhandled_input(event: InputEvent) -> void:
 		if CoreActivation.skip_push_pick() or CoreActivation.finish_replace_pick(false):   # 29e-1/2a: Esc skips / places for me
 			get_viewport().set_input_as_handled()
 			return
-	if key != null and key.pressed and not key.echo and key.keycode in [KEY_ENTER, KEY_KP_ENTER] and CoreActivation.finish_replace_pick(true):
+	if key != null and key.pressed and not key.echo and key.keycode in [KEY_ENTER, KEY_KP_ENTER] and not CoreActivation.replace_pick.is_empty():
+		object_manager.put_down()   # no step is sent after the answer
+		CoreActivation.finish_replace_pick(true)
 		get_viewport().set_input_as_handled()   # step 29e-2a: Enter answers the placed spots
 		return
 	if key != null and key.pressed and not key.echo and key.keycode == KEY_ESCAPE:
@@ -13717,6 +13728,7 @@ func _delete_selected_objects() -> void:
 	var selected: Array[Node3D] = object_manager.get_selected_objects()
 	if selected.is_empty():
 		return
+	object_manager.end_held_input()   # a drag that goes on would bring back what is removed here
 	radial_menu_controller.delete_objects(radial_menu_controller.drop_computer_units(selected.duplicate(),
 		RadialMenuController.AI_UNIT_REMOVE_REFUSAL))
 	object_manager.deselect_all()
