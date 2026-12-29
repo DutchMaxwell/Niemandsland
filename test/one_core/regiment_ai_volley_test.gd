@@ -174,6 +174,55 @@ func _turn_pair(angle: float) -> Array:
 	return [reg, target]
 
 
+## Give the table a fixed order without a shot. The real activation moves and spends.
+class March extends SoloController:
+	var order: Dictionary
+
+	func _act(unit: GameUnit, _start: Dictionary = {}) -> Dictionary:
+		var report := ActIntent.blank_report(unit)
+		report.target = order.target
+		execute_intent(order, report)
+		return report
+
+
+func test_a_turn_keeps_the_next_moves_speed(inches: float, legacy: bool,
+		# gdlint: ignore=unused-argument
+		test_parameters := [[0.0, false], [0.2, false], [0.04, true], [0.04, false]]) -> void:
+	var main := _t.main
+	var angle := deg_to_rad(1.8)
+	var pair := await _turn_pair(angle)
+	var reg: Regiment = pair[0]
+	var unit: GameUnit = reg.game_unit
+	var tray: RegimentTray = reg.tray
+	var direction := tray.facing_dir().rotated(Vector3.UP, angle)
+	var goal := tray.global_position + direction * inches * INCH
+	if legacy:
+		_t.need_epoch(AiActRecorder.EPOCH_AOFR_BLOCK_MOVE - 1)
+	var march := March.new()
+	main.solo_controller.queue_free()
+	main.add_child(march)
+	march.setup(main.opr_army_manager, main.network_manager, main.movement_range_controller, 1, 2)
+	main.solo_controller = march
+	SoloHarness.start(main, [2], 1)
+	var action := AiDecision.Action.HOLD if inches == 0.0 else AiDecision.Action.RUSH
+	march.order = ActIntent.make(unit, action, pair[1], goal, 12.0, false, {"enemy_dist_in": 14.0})
+	RoundSpellHelper.record_utility_spell(main, unit, "Great Musician", {"move_mod": 1})
+	RoundSpellHelper.record_utility_spell(main, unit, "Speed Debuff", {"move_mod": -2, "rush_in": -4})
+	assert_object(await SoloHarness.activate_one_ai(main)).is_same(unit)
+	assert_bool(march.last_report.can_shoot).is_false()
+	assert_bool(march.last_move_paths.is_empty()).is_equal(inches == 0.0)
+	if legacy or inches > 0.1:
+		assert_int(march.last_report.action).is_equal(AiDecision.Action.RUSH)
+		assert_array(RoundSpellHelper.spell_names_of(main, unit)).is_empty()
+	else:
+		assert_int(march.last_report.action).is_equal(AiDecision.Action.HOLD)
+		if inches > 0.0:
+			assert_float(tray.facing_dir().distance_to(direction)).is_less(0.0001)
+		assert_array(RoundSpellHelper.spell_names_of(main, unit)).contains_exactly(
+				["Great Musician", "Speed Debuff"])
+	await Boot.settle(get_tree())  # Let the unit card finish resizing before teardown.
+
+
 func test_a_computers_rush_that_only_turns_holds_and_may_shoot() -> void:
 	var angle := deg_to_rad(1.8)
 	var pair := await _turn_pair(angle)
