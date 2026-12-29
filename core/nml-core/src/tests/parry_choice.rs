@@ -154,7 +154,7 @@ fn partial_different_rows_ask_and_one_group_all_cancelled_zero_are_silent() {
     assert_eq!(event.groups.len(), 2);
     assert!(event.ask);
     assert_eq!(event.recommendation, vec![0, 1]);
-    assert_eq!(event.validate("1,0").unwrap(), vec![1, 0]);
+    assert_eq!(event.validate("1,0", &[]).unwrap(), vec![1, 0]);
     assert_eq!(event.mask(&[1, 0]), vec![true, false]);
     assert!(!Event::new(&[a.clone(), a.clone()], 1).ask, "one group is silent");
     assert!(!Event::new(&[a.clone(), b.clone()], 2).ask, "all cancelled is silent");
@@ -174,19 +174,42 @@ fn validator_rejects_by_rule_and_auto_keeps_the_recommendation() {
         hit(&att, &deadly, false, 1.0),
     ];
     let event = Event::new(&hits, 1);
+    let faces = &[];
     assert_eq!(event.groups.iter().map(|g| g.count).collect::<Vec<_>>(), vec![2, 1]);
     assert_eq!(event.recommendation, vec![0, 1]);
-    assert!(event.validate("1").unwrap_err().contains("expected 2 group counts"));
-    assert!(event.validate("1,0,0").unwrap_err().contains("expected 2 group counts"));
-    assert!(event.validate("1,1").unwrap_err().contains("sum to 2"));
-    assert!(event.validate("3,0").unwrap_err().contains("outside 0..=2"));
-    assert!(event.validate("0,2").unwrap_err().contains("outside 0..=1"));
-    assert!(event.validate("-1,2").unwrap_err().contains("outside"));
-    assert!(event.validate("x,1").unwrap_err().contains("bad group count"));
-    assert_eq!(event.validate("1,0").unwrap(), vec![1, 0]);
-    assert_eq!(event.validate("0,1").unwrap(), vec![0, 1]);
-    assert_eq!(event.validate("").unwrap(), vec![0, 1]);
-    assert_eq!(event.validate("auto").unwrap(), vec![0, 1]);
+    assert!(event.validate("1", faces).unwrap_err().contains("expected 2 group counts"));
+    assert!(event.validate("1,0,0", faces).unwrap_err().contains("expected 2 group counts"));
+    assert!(event.validate("1,1", faces).unwrap_err().contains("sum to 2"));
+    assert!(event.validate("3,0", faces).unwrap_err().contains("outside 0..=2"));
+    assert!(event.validate("0,2", faces).unwrap_err().contains("outside 0..=1"));
+    assert!(event.validate("-1,2", faces).unwrap_err().contains("outside"));
+    assert!(event.validate("x,1", faces).unwrap_err().contains("bad group count"));
+    assert_eq!(event.validate("1,0", faces).unwrap(), vec![1, 0]);
+    assert_eq!(event.validate("0,1", faces).unwrap(), vec![0, 1]);
+    assert_eq!(event.validate("", faces).unwrap(), vec![0, 1]);
+    assert_eq!(event.validate("auto", faces).unwrap(), vec![0, 1]);
+}
+
+/// A marked answer belongs to its own faces and ordered rows; reorder, striker and Shred differences refuse it.
+#[test]
+fn a_marked_answer_is_refused_for_another_roll_faces_or_rows() {
+    let att = ctx();
+    let other_att = Ctx { quality: 4, ..ctx() };
+    let plain = blade("Blade");
+    let shred = ShootProfile { name: "Shred".into(), shred: true, ..Default::default() };
+    let event = Event::new(&[hit(&att, &plain, false, 0.5), hit(&att, &shred, false, 0.5)], 1);
+    let marked = format!("1,0@{}", event.question(&[3]).mark);
+    assert_eq!(event.validate(&marked, &[3]).unwrap(), vec![1, 0]);
+    assert_eq!(event.validate(&marked, &[4]).unwrap_err(), "this answer belongs to another Parry roll");
+    let reordered = Event::new(&[hit(&att, &shred, false, 0.5), hit(&att, &plain, false, 0.5)], 1);
+    assert_eq!(reordered.validate(&marked, &[3]).unwrap_err(), "this answer belongs to another Parry roll");
+    let other_striker = Event::new(&[hit(&other_att, &plain, false, 0.5), hit(&other_att, &shred, false, 0.5)], 1);
+    assert_eq!(other_striker.validate(&marked, &[3]).unwrap_err(), "this answer belongs to another Parry roll");
+    let no_shred = Event::new(&[hit(&att, &plain, false, 0.5), hit(&att, &plain, false, 0.5)], 1);
+    assert_eq!(no_shred.validate(&marked, &[3]).unwrap_err(), "this answer belongs to another Parry roll");
+    assert_eq!(event.validate("1,0", &[4]).unwrap(), vec![1, 0]);
+    assert_eq!(event.validate("", &[4]).unwrap(), event.recommendation);
+    assert_eq!(event.validate("auto", &[4]).unwrap(), event.recommendation);
 }
 
 /// The event carries groups, blocked total and recommendation only, never a list of every legal answer.
