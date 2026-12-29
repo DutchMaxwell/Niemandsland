@@ -335,7 +335,7 @@ func _heros_roll() -> float:
 func test_the_heros_own_roll_lengthens_his_way_alone(seat: String, test_parameters := [["H"], ["G"]]) -> void:
 	await _table(seat, {"epoch": OWN_ROLLS, "faction": "wolf_brothers", "own": ROLLING_HERO})
 	var more := _heros_roll()
-	assert_float(more).override_failure_message(_said()).is_between(2.0, 4.0)
+	assert_float(more).override_failure_message(_said()).is_between(1.0, 3.0)   # D3
 	assert_str(_ring(_seer)).contains("Advance %d\"" % (6 + more))
 	assert_str(_ring(_guard)).contains("Advance 6\"")
 	var went := await _drag("hero", 11.0)
