@@ -114,6 +114,7 @@ const SYNCABLE_UNIT_PROPERTIES: PackedStringArray = [
 	"reckless_backfire_round",      # Reckless Piercing: the round enemies carry AP(+1) against it (int)
 	"mind_control_moved_round",     # the round Mind Control last moved this unit (int; once per round)
 	"hit_and_run_round", "strafe_round", "shot_round", "fought_round",
+	"fired_round",                  # the round in which this member of a joined unit fired (int): his own step after a shot
 	"activated_via_coordinate", "disembarked_round", "exit_move_round", "reanimated_round", "activation_started_round",
 	"morale_owed",   # [round, models, wounds, seat] before the first wounds of `seat`'s open action (CoreActivation.settle_cut)
 	"spawn_offered_round", "spawn_spent",   # per model and rule
@@ -260,6 +261,8 @@ var _command_seq: int = 0
 ## instead of multiplayer.get_remote_sender_id() (which only knows about @rpc traffic). 0 = not in
 ## a command dispatch (fall back to the @rpc sender).
 var _command_sender: int = 0
+## The lobby's host_paused signal is wired once, as soon as Main has it (Main builds the lobby in _ready).
+var _host_pause_bound := false
 ## Guest side: the slot the host assigned us (0 = not yet assigned).
 var _my_assigned_slot: int = 0
 ## Host-only: token -> canonical slot (1..N). The stable identity.
@@ -293,6 +296,7 @@ func _ready() -> void:
 
 
 func _process(delta: float) -> void:
+	_bind_host_pause()
 	_hand_out_held()
 	var mp = multiplayer.multiplayer_peer
 	if not mp or not mp is MultiplayerPeer or mp is OfflineMultiplayerPeer:
@@ -312,6 +316,7 @@ func _process(delta: float) -> void:
 
 		if status == MultiplayerPeer.CONNECTION_DISCONNECTED:
 			push_warning("[Network] Peer reports DISCONNECTED (rpc_errors=%d, peers=%s)" % [_rpc_error_count, str(connected_peers)])
+			_notify_link_lost()
 
 
 func _connection_status_name(status: int) -> String:
@@ -357,6 +362,7 @@ func disconnect_game() -> void:
 	print("[Network] === DISCONNECTED ===")
 	if was_guest:
 		left_as_guest.emit()
+	_notify_link_lost()
 
 
 ## Validate that the peer is still connected before sending an RPC.
@@ -555,12 +561,14 @@ func _on_connection_failed() -> void:
 	multiplayer.multiplayer_peer = null
 	_last_connection_status = -1
 	_peer_connections.clear()
+	_notify_link_lost()
 	connection_failed.emit()
 
 
 func _on_server_disconnected() -> void:
 	cancel_army_replacement()
 	push_warning("[Network] === SERVER DISCONNECTED === (rpc_errors=%d, was_host=%s)" % [_rpc_error_count, is_host])
+	var was_guest: bool = not is_host and table_number.known()
 	peer = null
 	multiplayer.multiplayer_peer = null
 	is_host = false
@@ -568,7 +576,44 @@ func _on_server_disconnected() -> void:
 	_peer_connections.clear()
 	_clear_all_busy_peers()
 	_last_connection_status = -1
+	table_number.leave_room()
+	if was_guest:
+		left_as_guest.emit()
+	_notify_link_lost()
 	server_disconnected.emit()
+
+
+## The ObjectManager of this table, also when this manager is a bare test instance outside the tree.
+func _object_manager() -> Node:
+	if is_inside_tree():
+		var om := get_node_or_null("/root/Main/ObjectManager")
+		if om != null:
+			return om
+	var tree := Engine.get_main_loop() as SceneTree
+	return tree.root.get_node_or_null("Main/ObjectManager") if tree != null else null
+
+
+## A paused host or a lost link: held figures go back, no drag stays in the air.
+func _notify_link_lost() -> void:
+	var om := _object_manager()
+	if om != null and om.has_method("on_link_lost"):
+		om.on_link_lost()
+
+
+func _bind_host_pause() -> void:
+	if _host_pause_bound or not is_inside_tree():
+		return
+	var main := get_node_or_null("/root/Main")
+	if main == null:
+		return
+	var lobby = main.get("internet_lobby")
+	if lobby != null and lobby.has_signal("host_paused"):
+		lobby.host_paused.connect(_on_host_paused)
+		_host_pause_bound = true
+
+
+func _on_host_paused() -> void:
+	_notify_link_lost()
 
 
 # =============================================================================
@@ -689,7 +734,6 @@ const ANY_PEER_HANDLERS: PackedStringArray = [
 	"move_objects_batch_networked",
 	"sync_move_log",
 	"sync_log_event",
-	"request_clear_table",
 	"sync_sort_table",
 	"sync_round_advance",
 	"sync_turn_state",
@@ -777,6 +821,14 @@ func clear_waiting() -> bool:
 ## Commands of the kind `what` that wait here for the table are not handed out any more.
 func drop_held_commands(what: String) -> void:
 	_held_frames = _held_frames.filter(func(f: Array) -> bool: return _name_of(f[1]) != what)
+
+
+## The host is away. What it sent before and still waits here is not handed out: its next full table holds it, and what it has
+## to ask it asks again after that. Its word on the aura picks alone stays: it is in no table, and it is given once.
+func drop_held_of_host() -> void:
+	for f: Array in _held_frames.filter(func(f: Array) -> bool: return f[0] == HOST_PEER_ID and _name_of(f[1]) == "_rpc_ready_taken_back"):
+		_deliver(f[0], f[1])   # at once: a Ready that is refused must not be told again on the way back
+	_held_frames = _held_frames.filter(func(f: Array) -> bool: return f[0] != HOST_PEER_ID or _name_of(f[1]).begins_with("aura_"))
 
 
 ## True for a message that does not run now: one for a table that is gone does nothing, one for a table that is still on its
@@ -1196,22 +1248,6 @@ signal remote_table_clearing
 signal army_clear_queued   # before the host's clear cuts any streams, even if delivery has to wait
 signal army_cut(say: bool, peer: int)   # what `peer` was still sending will not be finished
 signal remote_table_cleared
-## A guest confirmed Clear Table on the table `number`.
-signal clear_table_requested(number: Array, from_peer: int)
-
-
-## A guest's Clear Table is the host's to run. False when the link is down: then nothing is sent and nothing is cleared.
-func ask_host_to_clear(number: Array) -> bool:
-	if not is_multiplayer_active():
-		return false
-	_remote_call("request_clear_table", [number], HOST_PEER_ID)
-	return true
-
-
-@rpc("any_peer", "call_remote", "reliable")
-func request_clear_table(number: Array) -> void:
-	if is_host:
-		clear_table_requested.emit(number, _get_sender())
 
 
 ## RPC: Clear all objects on remote clients only (local already cleared). `number` is the host's table number after the clear.
@@ -1458,7 +1494,7 @@ func sync_log_event(category: int, text: String, ai: bool = false, detail: Strin
 ## RPC: Move multiple objects in one message. Format: [id, x, y, z, id, x, y, z, ...]
 @rpc("any_peer", "call_remote", "unreliable_ordered")
 func move_objects_batch_networked(batch: Array) -> void:
-	var om := get_node_or_null("/root/Main/ObjectManager")
+	var om := _object_manager()
 	if not om:
 		return
 	var id_to_node: Dictionary = om.pieces_by_number()   # once for the whole batch
@@ -1469,7 +1505,10 @@ func move_objects_batch_networked(batch: Array) -> void:
 		var obj_id := int(batch[i])
 		var node: Node3D = id_to_node.get(obj_id)
 		if node and not (from_guest and UnitUtils.is_terrain(node)):
-			node.global_position = Vector3(float(batch[i + 1]), float(batch[i + 2]), float(batch[i + 3]))
+			var at := Vector3(float(batch[i + 1]), float(batch[i + 2]), float(batch[i + 3]))
+			if om.has_method("on_authoritative_move_networked"):
+				om.on_authoritative_move_networked(node, at)
+			node.global_position = at
 		i += 4
 
 

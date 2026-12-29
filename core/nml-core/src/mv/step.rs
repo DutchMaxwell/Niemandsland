@@ -731,6 +731,8 @@ fn spacing_zones(
 /// these too — only `allow_contact` tells `build_call` which move it is.
 #[derive(Clone)]
 struct Move<'a> {
+    /// Individual walk limits in mover order, empty where the common route fits everyone.
+    limits: &'a [f64],
     rules_epoch: u32,
     state: &'a State,
     t: &'a Terrain,
@@ -1215,9 +1217,14 @@ fn world_endpoints(&self, planned: &[V2]) -> Vec<V3> {
     }).collect()
 }
 
+fn limit_in(&self, i: usize, reach_in: f64) -> f64 {
+    self.limits.get(i).map_or(reach_in, |&cap| reach_in.min(cap))
+}
+
 /// Trim in the table's world frame and retain both inch and world endpoints.
 /// The historical inch cut remains unchanged before epoch 6.
-fn trim_to_band(&self, leg: &mut Vec<V2>, reach_in: f64) -> Option<(V2, V2)> {
+fn trim_to_band(&self, i: usize, leg: &mut Vec<V2>, reach_in: f64) -> Option<(V2, V2)> {
+    let reach_in = self.limit_in(i, reach_in);
     if rule_on(self.rules_epoch, EPOCH_6_TABLE_RULES) {
         let board = self.t.board_in();
         let world: Vec<V2> = leg.iter()
@@ -1282,7 +1289,7 @@ fn gate_caps(&self, trails: &[Vec<V2>], radii_m: &[f64], reach_in: f64) -> Vec<f
         .enumerate()
         .map(|(i, leg)| {
             let r = radii_m.get(i).copied().unwrap_or(0.0);
-            let mut budget = reach_in;
+            let mut budget = self.limit_in(i, reach_in);
             if self.slows(i, leg, r) {
                 budget = budget.min(DIFFICULT_MOVE_CAP_IN);
             }
@@ -1652,7 +1659,7 @@ fn execute_from(&self, band_in: f64, mut avoid_diff: bool, radii_m: &[f64],
     let mut dangerous: Vec<bool> = Vec::with_capacity(trails.len());
     let mut planned_world = self.world_endpoints(&planned);
     for (i, leg) in trails.iter_mut().enumerate() {
-        if let Some((fin, world)) = self.trim_to_band(leg, budget_in) {
+        if let Some((fin, world)) = self.trim_to_band(i, leg, budget_in) {
             if i < planned.len() {
                 planned[i] = fin;
                 planned_world[i] = [world[0], self.pos[i][1], world[1]];
@@ -1771,7 +1778,7 @@ fn execute_from(&self, band_in: f64, mut avoid_diff: bool, radii_m: &[f64],
                 let (mut p3, mut t3, c3) = self.plan_once(r3, avoid_diff, avoid_dang);
                 let mut world3 = self.world_endpoints(&p3);
                 for (i, leg) in t3.iter_mut().enumerate() {
-                    if let Some((fin, world)) = self.trim_to_band(leg, r3) {
+                    if let Some((fin, world)) = self.trim_to_band(i, leg, r3) {
                         if i < p3.len() {
                             p3[i] = fin;
                             world3[i] = [world[0], self.pos[i][1], world[1]];
@@ -1836,7 +1843,7 @@ fn execute_from(&self, band_in: f64, mut avoid_diff: bool, radii_m: &[f64],
                         let (mut p4, mut t4, c4) = trial.plan_once(granted_reach, avoid_diff, avoid_dang);
                         let mut world4 = self.world_endpoints(&p4);
                         for (i, leg) in t4.iter_mut().enumerate() {
-                            if let Some((fin, world)) = self.trim_to_band(leg, granted_reach) {
+                            if let Some((fin, world)) = self.trim_to_band(i, leg, granted_reach) {
                                 p4[i] = fin;
                                 world4[i] = [world[0], self.pos[i][1], world[1]];
                             }
@@ -2628,6 +2635,7 @@ fn charge_by(self, state: &State, t: &Terrain, si: usize, ci: usize, band: &Char
         || open[1] && far(band.far_in, |k| terrain::is_dangerous(k) || terrain::is_unstable(k)) { return None; }
     let (avoid_diff, avoid_dang) = (avoid_diff && !open[0], avoid_dang && !open[1]);
     let ch = Move {
+        limits: &[],
         rules_epoch: self.rules_epoch,
         state,
         t,
@@ -2728,7 +2736,7 @@ pub fn plain_move(
     guard: i64,
 ) -> Option<Landing> {
     super::plain_memo::run(self.rules_epoch, state, t, si, dest, band_in, hero_attach, fast_planner, guard, || {
-        self.plain_move_fresh(state, t, si, dest, band_in, hero_attach, fast_planner, guard, false)
+        self.plain_move_fresh(state, t, si, dest, band_in, hero_attach, fast_planner, guard, false, &[])
     })
 }
 
@@ -2746,11 +2754,11 @@ pub fn plain_move_player(
     fast_planner: bool,
     guard: i64,
 ) -> Option<Landing> {
-    self.plain_move_fresh(state, t, si, dest, band_in, hero_attach, fast_planner, guard, true)
+    self.plain_move_fresh(state, t, si, dest, band_in, hero_attach, fast_planner, guard, true, &[])
 }
 
 #[allow(clippy::too_many_arguments)]
-fn plain_move_fresh(
+pub(crate) fn plain_move_fresh(
     self,
     state: &State,
     t: &Terrain,
@@ -2761,6 +2769,7 @@ fn plain_move_fresh(
     fast_planner: bool,
     guard: i64,
     player: bool,
+    limits: &[f64],
 ) -> Option<Landing> {
     let board = t.board_in();
     if !t.is_valid() || board[0] <= 0.0 || board[1] <= 0.0 {
@@ -2800,6 +2809,7 @@ fn plain_move_fresh(
     };
     let avoid_dang = !flying && !goal_in_danger;
     let mv = Move {
+        limits,
         rules_epoch: self.rules_epoch,
         state,
         t,
@@ -2975,6 +2985,7 @@ pub(crate) mod tests {
             second_wind_start: Default::default(),
             second_wind_round: -1,
             second_wind_uses: Default::default(),
+            walk_ranks: None,
             sidestep_budget: Default::default(),
             limited_used: Rc::new(vec![Vec::new(); n]),
             piercing_tag_used: vec![false; n],
@@ -3021,7 +3032,7 @@ pub(crate) mod tests {
         let state = units_state(units, vec![vec![0.0125]; count], vec![vec![]; count]);
         let goal = *route.last().unwrap();
         let mv = Move {
-            rules_epoch, state: &state, t, si: 0, ci: None, movers: movers_of(&state, 0),
+            limits: &[], rules_epoch, state: &state, t, si: 0, ci: None, movers: movers_of(&state, 0),
             pos: vec![pos], goal: t.from_inch(goal, 0.0), own_r_m: DEFAULT_BASE_RADIUS_M,
             avoid_dang: false, flying: false, traversal: false, ignores_difficult: false,
             half: t.board_in().map(|side| side * IN2M / 2.0), fast_planner: true,
@@ -3795,7 +3806,7 @@ pub(crate) mod tests {
         for (k, (dx, dz, b)) in [(0.0f32, 0.0f32, 0.0f64), (0.3, 0.0, 0.0), (0.0, -0.4, -2.0), (1.5, 1.5, -6.0)].iter().enumerate() {
             for hero in [true, false] {
                 let d = [dest[0] + dx, dest[1], dest[2] + dz];
-                let fresh = rules.plain_move_fresh(&state, &t, 0, d, band + b, hero, true, g, false);
+                let fresh = rules.plain_move_fresh(&state, &t, 0, d, band + b, hero, true, g, false, &[]);
                 let first = rules.plain_move(&state, &t, 0, d, band + b, hero, true, g);
                 let (c0, h0) = crate::mv::plain_memo::stats();
                 let again = rules.plain_move(&state, &t, 0, d, band + b, hero, true, g);
@@ -4436,7 +4447,7 @@ pub(crate) mod tests {
             let movers = movers_of(&st, 0);
             let pos: Vec<V3> = movers.iter().map(|m| pos_of(&st, *m)).collect();
             let starts: Vec<V2> = pos.iter().map(|p| t.to_inch(*p)).collect();
-            let mv = Move { rules_epoch: EPOCH_73_V36, state: &st, t: &t, si: 0, ci: None, movers, pos, goal: [0.0; 3], own_r_m: IN2M,
+            let mv = Move { limits: &[], rules_epoch: EPOCH_73_V36, state: &st, t: &t, si: 0, ci: None, movers, pos, goal: [0.0; 3], own_r_m: IN2M,
                 avoid_dang: false, flying: false, traversal: false, ignores_difficult: false, half: [1.0, 1.0], fast_planner: true,
                 guard: 0, allow_contact: false, player: false, open: [false; 2] };
             mv.starts_torn(&starts, &[IN2M; 5])
@@ -4452,7 +4463,7 @@ pub(crate) mod tests {
         let radii: Vec<f64> = movers.iter().map(|m| radius_of(st, *m)).collect();
         let (starts, mut ends): (Vec<V2>, Vec<V2>) = trails.iter().map(|way| (way[0], way[way.len() - 1])).unzip();
         let mut ways = trails.to_vec();
-        let mv = Move { rules_epoch: crate::acts::EPOCH_199_MARK_GRANTS, state: st, t, si: 0, ci: None, movers, pos, goal: [0.0; 3],
+        let mv = Move { limits: &[], rules_epoch: crate::acts::EPOCH_199_MARK_GRANTS, state: st, t, si: 0, ci: None, movers, pos, goal: [0.0; 3],
             own_r_m: radii.iter().copied().fold(0.0, f64::max), avoid_dang: false, flying, traversal: false, ignores_difficult: flying,
             half: [0.9144, 0.6096], fast_planner: true, guard: 0, allow_contact: false, player: false, open: [false; 2] };
         mv.end_clear(&starts, &radii, band_in, &mut ways, &mut ends);

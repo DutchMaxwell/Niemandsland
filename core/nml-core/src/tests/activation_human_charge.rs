@@ -1256,13 +1256,30 @@ fn melee_parry_opens_a_question_for_a_human_defender_and_answers_by_rule() {
     assert!(lines.iter().any(|l| l.text.contains("Parry: Defender cancels 1 hit from Blade with AP 0 and 0 hits from Heavy with AP 1")), "{:?}", lines.iter().map(|l| &l.text).collect::<Vec<_>>());
     let ActStep::Done { state: picked, lines, .. } = run(1 << 2, vec![pick("0,1")]) else { panic!("the recommendation resolves") };
     assert_eq!(picked.kits[2], human.kits[2]);
-    assert!(!lines.iter().any(|l| l.text.contains("from Blade")));
+    assert!(lines.iter().any(|l| l.text == "Parry: Defender cancels 0 hits from Blade with AP 0 and 1 hit from Heavy with AP 1"), "{:?}", lines.iter().map(|l| &l.text).collect::<Vec<_>>());
     let ActStep::Done { state: computer, lines, .. } = run(0, vec![]) else { panic!("the computer takes the recommendation") };
     assert_eq!(computer.kits[2], picked.kits[2]);
-    assert!(!lines.iter().any(|l| l.text.contains("from Blade")));
-    let ActStep::Done { state: empty, lines, .. } = run(1 << 2, vec![pick("")]) else { panic!("an explicit empty answer takes the recommendation") };
-    assert_eq!(empty.kits[2], picked.kits[2]);
-    assert!(!lines.iter().any(|l| l.text.contains("from Blade")));
+    assert!(!lines.iter().any(|l| l.text.contains("Parry: Defender cancels")), "the computer writes no Parry pick line");
+    for option in ["", "auto"] {
+        let ActStep::Done { state: empty, lines, .. } = run(1 << 2, vec![pick(option)]) else { panic!("an explicit {option:?} answer takes the recommendation") };
+        assert_eq!(empty.kits[2], picked.kits[2]);
+        assert!(lines.iter().any(|l| l.text == "Parry: Defender cancels 0 hits from Blade with AP 0 and 1 hit from Heavy with AP 1 (suggested)"), "{:?}", lines.iter().map(|l| &l.text).collect::<Vec<_>>());
+    }
+}
+
+#[test]
+fn a_one_group_parry_asks_nothing_and_writes_no_pick_line() {
+    use crate::acts::PENDING_EPOCH_PARRY_PICK;
+    let (st, mut units) = parry_line(vec![blade(1, 1)]);
+    units[2].ctx.parry_dice = 1;
+    for u in &mut units { u.ctx.rules_epoch = PENDING_EPOCH_PARRY_PICK; }
+    let face = |kind: &str, n: usize| vec![if kind == "defense" { 1 } else { 6 }; n];
+    let run = |seats: u32| drive_charge_at(Seams { human_seats: seats, rules_epoch: PENDING_EPOCH_PARRY_PICK, ..melee_seams() },
+        &units, &st, &flat_board(), vec![Begin, charge_intent("b")], face);
+    let (ActStep::Done { state: human, lines: human_lines, .. }, ActStep::Done { state: computer, lines: computer_lines, .. }) =
+        (run(1 << 2), run(0)) else { panic!("a one-group Parry has no question") };
+    assert_eq!((human, human_lines.clone()), (computer, computer_lines.clone()), "a human and the computer stay identical");
+    assert!(human_lines.iter().all(|l| !l.text.contains("Parry: Defender cancels")), "no pick line when no question was asked: {:?}", human_lines.iter().map(|l| &l.text).collect::<Vec<_>>());
 }
 
 #[test]

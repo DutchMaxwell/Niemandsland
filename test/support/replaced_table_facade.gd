@@ -14,9 +14,14 @@ static func open_clear_question(main: Node) -> void:
 	main._on_clear_all()
 
 
-## A guest's Clear Table arriving at the host, confirmed on the table `number`.
-static func guest_asks_to_clear(main: Node, number: Array, peer := 2) -> void:
-	await main._on_clear_table_requested(number, peer)
+## The HUD menu's Sort Table is pressed: the question opens.
+static func open_sort_question(main: Node) -> void:
+	main._on_sort_table()
+
+
+## The HUD menu's Sort Table, confirmed.
+static func sort_table(main: Node) -> void:
+	main._do_sort_table()
 
 
 static func match_is_over(main: Node) -> bool:
@@ -123,6 +128,27 @@ static func receive_table(main: Node, replaced: bool, count := -1, room := ROOM)
 ## The link closes without a word; the way back starts.
 static func link_drops(main: Node) -> void:
 	main._on_relay_connection_lost()
+
+
+## The host's link closes; the room waits for the host.
+static func host_pauses(main: Node) -> void:
+	main._on_host_paused()
+
+
+## A fresh Join is on its way; the host's first table has not come yet.
+static func join_begins(main: Node) -> void:
+	main.network_manager.is_host = false
+	main._join_a_new_table()
+
+
+## The table's own terrain shelf, as a cleared table has left it.
+static func terrain_shelf(main: Node) -> SandboxTerrainShelf:
+	return main._sandbox_shelf
+
+
+## The connection to the host is over and no way back is tried.
+static func server_gone(main: Node) -> void:
+	main.network_manager._on_server_disconnected()
 
 
 ## A full table of the host as it arrives; `ended` grows when its build is over, finished or not.

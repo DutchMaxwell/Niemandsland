@@ -88,6 +88,8 @@ def assert_rule_marks_travel():
     for group, key in [("stamps", "prop"), ("pools", "key")]:
         body = re.search(rf"fn {group}_of\(.*?\n}}", rust, re.S)[0]
         keys = {names.get(k, k) for k in re.findall(r'\("(\w+)",', body)}
+        # A mark that only some units have is pushed beside the function and lands with the others.
+        keys |= {names.get(k, k) for k in re.findall(rf'\b{group}\.push\(\("(\w+)",', rust)}
         assert keys
         required.update(keys)
         land = activation.split(f"func _land_{group}(", 1)[1].split("\nstatic func ", 1)[0]
