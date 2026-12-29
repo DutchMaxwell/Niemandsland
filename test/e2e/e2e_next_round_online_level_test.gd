@@ -78,18 +78,22 @@ func test_next_round_follows_the_level_at_either_table(timeout := 180000) -> voi
 			assert_bool(_t.net.wire.any(func(f: Dictionary) -> bool: return f.t == "rules_wish" and bool(f.p.get("on", false)))).is_true()
 			await _receive("rules_state", _state(AUTOMATIC, [1, 2]))
 		_assert_next_round(false, "%s, Automatic agreed" % seat)
-		await _receive("rules_state", _state(MANUAL))
+		if host:
+			await _receive("rules_wish", {"on": false})
+		else:
+			await _receive("rules_state", _state(MANUAL))
 		_assert_next_round(true, "%s, switched off at the other table" % seat)
 		if host:
+			assert_bool(_t.main.set_rules_automation(AUTOMATIC, "P1")).is_true()
+			assert_int(_t.main.opr_army_manager.rules_automation).is_equal(MANUAL)
 			await _receive("rules_wish", {"on": true})
 		else:
 			await _receive("rules_state", _state(MANUAL, [1]))
-		var card := _card()
-		assert_object(card).is_not_null()
-		if card != null:
-			card.ok_button.pressed.emit()
-		await _t.runner.simulate_frames(3)
-		if not host:
+			var card := _card()
+			assert_object(card).is_not_null()
+			if card != null:
+				card.ok_button.pressed.emit()
+			await _t.runner.simulate_frames(3)
 			await _receive("rules_state", _state(AUTOMATIC, [1, 2]))
 		_assert_next_round(false, "%s, the other player's wish agreed" % seat)
 		_t.teardown()
