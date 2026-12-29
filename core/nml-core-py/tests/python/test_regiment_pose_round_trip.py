@@ -91,8 +91,15 @@ def _block_plain(epoch):
     return core, dict(round=1, rounds_total=4, scoring="end", units={"block": unit})
 
 
+BOARD = {"cells": [], "sandbox": [], "walls": [], "cell_params": {
+    "table_size_feet": [6.0, 4.0], "grid_rotation_degrees": 0.0, "grid_size_inches": 3.0, "inches_to_meters": 0.0254}}
+
+
 def _advance_block(epoch):
     core, plain = _block_plain(epoch)
+    # on a bare board with the movement planner the block moves as one block; without it the call slides it straight
+    core.set_header({"profiles": {"block": _profile("block", "aofr", 10)}, "terrain": BOARD,
+                     "knobs": {"rules_epoch": epoch, "movement": True}})
     state = core.state_of(plain)
     nxt = core.resolve(state, {"kind": nml_core.ADVANCE, "unit": "block", "dest": [0.2, 0.0, 0.2]})
     return core, nxt
@@ -103,15 +110,11 @@ def test_a_recorded_regiment_block_move_replays_its_new_pose():
     core, nxt = _advance_block(201)
     old_plain = old.plain()["units"]["block"]
     new_plain = nxt.plain()["units"]["block"]
-    # this call moves the block straight: the facing stays, and from 201 the front goes with the models
-    went = [new_plain["positions"][0][i] - _block_plain(201)[1]["units"]["block"]["positions"][0][i] for i in range(3)]
-    assert went[0] > 0.05
-    assert new_plain["facing"] == 0.0
-    assert new_plain["anchor"] == pytest.approx([went[0], 0.0, 0.032 + went[2]], abs=1e-6)
-    assert old_plain["anchor"] == pytest.approx([0.0, 0.0, 0.032])
+    assert new_plain["facing"] == pytest.approx(0.7853981633974483, abs=1e-6)
+    assert new_plain["anchor"] != old_plain["anchor"]
     assert new_plain["frontage"] == old_plain["frontage"] == 5
     assert new_plain["start_models"] == old_plain["start_models"] == 10
-    assert new_plain["positions"] == old_plain["positions"]
+    assert new_plain["positions"] != old_plain["positions"]
     round_trip = core.state_of(nxt.plain()).plain()["units"]["block"]
     assert [round_trip.get(k) for k in KEYS] == [new_plain.get(k) for k in KEYS]
 
