@@ -261,6 +261,8 @@ var _command_seq: int = 0
 ## instead of multiplayer.get_remote_sender_id() (which only knows about @rpc traffic). 0 = not in
 ## a command dispatch (fall back to the @rpc sender).
 var _command_sender: int = 0
+## The lobby's host_paused signal is wired once, as soon as Main has it (Main builds the lobby in _ready).
+var _host_pause_bound := false
 ## Guest side: the slot the host assigned us (0 = not yet assigned).
 var _my_assigned_slot: int = 0
 ## Host-only: token -> canonical slot (1..N). The stable identity.
@@ -294,6 +296,7 @@ func _ready() -> void:
 
 
 func _process(delta: float) -> void:
+	_bind_host_pause()
 	_hand_out_held()
 	var mp = multiplayer.multiplayer_peer
 	if not mp or not mp is MultiplayerPeer or mp is OfflineMultiplayerPeer:
@@ -313,6 +316,7 @@ func _process(delta: float) -> void:
 
 		if status == MultiplayerPeer.CONNECTION_DISCONNECTED:
 			push_warning("[Network] Peer reports DISCONNECTED (rpc_errors=%d, peers=%s)" % [_rpc_error_count, str(connected_peers)])
+			_notify_link_lost()
 
 
 func _connection_status_name(status: int) -> String:
@@ -358,6 +362,7 @@ func disconnect_game() -> void:
 	print("[Network] === DISCONNECTED ===")
 	if was_guest:
 		left_as_guest.emit()
+	_notify_link_lost()
 
 
 ## Validate that the peer is still connected before sending an RPC.
@@ -556,6 +561,7 @@ func _on_connection_failed() -> void:
 	multiplayer.multiplayer_peer = null
 	_last_connection_status = -1
 	_peer_connections.clear()
+	_notify_link_lost()
 	connection_failed.emit()
 
 
@@ -573,7 +579,41 @@ func _on_server_disconnected() -> void:
 	table_number.leave_room()
 	if was_guest:
 		left_as_guest.emit()
+	_notify_link_lost()
 	server_disconnected.emit()
+
+
+## The ObjectManager of this table, also when this manager is a bare test instance outside the tree.
+func _object_manager() -> Node:
+	if is_inside_tree():
+		var om := get_node_or_null("/root/Main/ObjectManager")
+		if om != null:
+			return om
+	var tree := Engine.get_main_loop() as SceneTree
+	return tree.root.get_node_or_null("Main/ObjectManager") if tree != null else null
+
+
+## A paused host or a lost link: held figures go back, no drag stays in the air.
+func _notify_link_lost() -> void:
+	var om := _object_manager()
+	if om != null and om.has_method("on_link_lost"):
+		om.on_link_lost()
+
+
+func _bind_host_pause() -> void:
+	if _host_pause_bound or not is_inside_tree():
+		return
+	var main := get_node_or_null("/root/Main")
+	if main == null:
+		return
+	var lobby = main.get("internet_lobby")
+	if lobby != null and lobby.has_signal("host_paused"):
+		lobby.host_paused.connect(_on_host_paused)
+		_host_pause_bound = true
+
+
+func _on_host_paused() -> void:
+	_notify_link_lost()
 
 
 # =============================================================================
@@ -1471,7 +1511,7 @@ func sync_log_event(category: int, text: String, ai: bool = false, detail: Strin
 ## RPC: Move multiple objects in one message. Format: [id, x, y, z, id, x, y, z, ...]
 @rpc("any_peer", "call_remote", "unreliable_ordered")
 func move_objects_batch_networked(batch: Array) -> void:
-	var om := get_node_or_null("/root/Main/ObjectManager")
+	var om := _object_manager()
 	if not om:
 		return
 	var id_to_node: Dictionary = om.pieces_by_number()   # once for the whole batch
@@ -1482,7 +1522,10 @@ func move_objects_batch_networked(batch: Array) -> void:
 		var obj_id := int(batch[i])
 		var node: Node3D = id_to_node.get(obj_id)
 		if node and not (from_guest and UnitUtils.is_terrain(node)):
-			node.global_position = Vector3(float(batch[i + 1]), float(batch[i + 2]), float(batch[i + 3]))
+			var at := Vector3(float(batch[i + 1]), float(batch[i + 2]), float(batch[i + 3]))
+			if om.has_method("on_authoritative_move_networked"):
+				om.on_authoritative_move_networked(node, at)
+			node.global_position = at
 		i += 4
 
 
