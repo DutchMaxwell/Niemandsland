@@ -99,7 +99,7 @@ fn two_units() -> (nml_core::State, Vec<UnitStatic>) {
         speed_debuff: Vec::new(),
         bearers: Vec::new(),
         carried_rules: Vec::new(),
-        gear_at_start: Rc::default(),
+        outfits: Rc::default(),
         regiment: Vec::new(),
         mods: vec![Mods::default(); 2],
         mods_base: (0..2).map(|_| Rc::new(Mods::default())).collect(),

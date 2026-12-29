@@ -94,7 +94,7 @@
             speed_debuff: Vec::new(),
             bearers: Vec::new(),
             carried_rules: Vec::new(),
-            gear_at_start: Rc::default(),
+            outfits: Rc::default(),
             regiment: Vec::new(),
             mods: vec![Mods::default(); 4],
             mods_base: (0..4).map(|_| Rc::new(Mods::default())).collect(),

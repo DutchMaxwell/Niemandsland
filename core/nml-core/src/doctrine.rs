@@ -173,7 +173,7 @@ pub fn synth_state(a: &Value, b: &Value, zone_a: &Zone, zone_b: &Zone, markers: 
         speed_debuff: Vec::new(),
         bearers: Vec::new(),
         carried_rules: Vec::new(),
-        gear_at_start: Rc::default(),
+        outfits: Rc::default(),
         regiment: Vec::new(),
         mods: vec![Mods::default(); n], mods_base: vec![mods_base_default; n],
         attached: Rc::new(vec![Vec::new(); n]), attached_to: Rc::new(vec![None; n]),

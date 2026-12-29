@@ -2936,7 +2936,7 @@ pub(crate) mod tests {
             speed_debuff: Vec::new(),
             bearers: Vec::new(),
             carried_rules: Vec::new(),
-            gear_at_start: Rc::default(),
+            outfits: Rc::default(),
             regiment: Vec::new(),
             mods: vec![Mods::default(); n],
             mods_base: (0..n).map(|_| Rc::new(Mods::default())).collect(),

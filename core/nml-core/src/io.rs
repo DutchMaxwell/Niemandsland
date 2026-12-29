@@ -1260,7 +1260,7 @@ pub(crate) fn state_of(
         speed_debuff: Vec::new(),
         bearers: Vec::with_capacity(n),
         carried_rules: Vec::with_capacity(n),
-        gear_at_start: Rc::default(),
+        outfits: Rc::default(),
         regiment: Vec::new(),
         mods: Vec::with_capacity(n),
         mods_base: Vec::with_capacity(n),
@@ -1446,7 +1446,7 @@ pub(crate) fn state_of(
         crate::caster_group::sync(&mut st, i, rules_epoch);
     }
     st.cast_events.truncate(cast_log);
-    st.gear_at_start = crate::returned_gear::at_start(&st, rules_epoch);
+    st.outfits = crate::returned_gear::at_start(&st, rules_epoch);
     st.attached = Rc::new(
         attached_keys
             .iter()
