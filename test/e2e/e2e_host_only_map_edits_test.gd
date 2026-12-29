@@ -1068,20 +1068,19 @@ func test_a_guest_removal_for_an_old_table_leaves_the_loaded_marker_and_holder()
 	assert_int(_objectives_sent(wire).size() - lists_before).override_failure_message("the host echoed the dropped edit").is_equal(0)
 
 
-## A guest's Clear Table only asks the host for its table; it sends no objective edit and clears nothing itself.
-func test_a_guests_clear_table_asks_the_host_without_an_objective_edit() -> void:
+## A guest's Clear Table is refused: it sends nothing, clears nothing and says only the host may clear.
+func test_a_guests_clear_table_is_refused_without_an_objective_edit() -> void:
 	await _open_offline()
 	var wire := _guest_wire(false)
 	wire.table_number.open_room()
-	var number := wire.table_number.wire()
 	_set_objectives_local([Vector2.ZERO])
 	var edits_before := _objective_edits(wire).size()
+	var sent_before := wire.sent.size()
 	await MapHost.clear_table(_main)
 	assert_int(_objective_edits(wire).size() - edits_before).override_failure_message("the guest's Clear Table sent an objective edit").is_equal(0)
-	var asks := wire.sent.filter(func(s: Array) -> bool: return str(s[0]) == "request_clear_table")
-	assert_int(asks.size()).override_failure_message("the guest's Clear Table did not ask the host").is_equal(1)
-	assert_array(asks[0][1]).override_failure_message("the guest asked for another table").is_equal([number])
-	assert_int(_ed.mission_objectives.size()).override_failure_message("the guest cleared its own table before the host's answer").is_equal(1)
+	assert_int(wire.sent.size() - sent_before).override_failure_message("the guest's Clear Table sent something").is_equal(0)
+	assert_str(MapHost.toast(_main)).override_failure_message("the guest was not told").is_equal("Only the host clears the table.")
+	assert_int(_ed.mission_objectives.size()).override_failure_message("the guest cleared its own table").is_equal(1)
 
 
 ## A guest's objective edit waits behind that same guest's arriving army: the capture lands first, then the removal.

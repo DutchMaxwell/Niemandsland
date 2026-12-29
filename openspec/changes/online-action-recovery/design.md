@@ -19,7 +19,7 @@
 | placement | the release that the placement check allows | the preview |
 | Re-Deployment | the Ready that closes it | the unit at its new place, the old place kept |
 | Ready | the vote with table number, army and seat | Cancel Ready |
-| Clear Table by a guest | the host's clear | their table, unchanged |
+| Clear Table by a guest | the host's rule | their table, unchanged; a notice says only the host clears |
 
 ## One owner for every path
 The owner is the one who takes the next step. Everybody else waits, whatever arrives.
@@ -52,7 +52,7 @@ The owner is the one who takes the next step. Everybody else waits, whatever arr
 | the relay has closed the room | each guest, for their own copy | looks at it, saves it or leaves; nothing is settled or played there | none |
 | the relay has forgotten the room, nobody was told | host | opens it again with the same code and the same number | its attempts to return |
 | host loads or clears while a guest is away | host | raises the number; everything open on the old table is void | at once |
-| guest confirms Clear Table | host's table | clears for everybody, or drops an old request | at once |
+| guest presses Clear Table | the host's rule | refuses with a notice and changes nothing | at once |
 | last Ready vote is in | host | starts the battle, waits for an arriving army, or takes a vote back | at once |
 | last Ready vote of the players there, another player's connection is lost | host | waits for that player, then counts the players who are there | 25 s from the loss |
 | number has risen in deployment | each player, for their own vote | Ready | none |

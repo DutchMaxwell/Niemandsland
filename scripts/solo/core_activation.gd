@@ -549,6 +549,11 @@ static func refuses_statlineless(main, attacker: GameUnit, target: GameUnit) -> 
 	return true
 
 
+## A start is the player's to make now. Asked at the press and once more after the wait for the host.
+static func can_begin(main, gu: GameUnit) -> bool:
+	return is_lifecycle_unit(main, gu) and not gu.is_activated and not session_open(gu.unit_id)
+
+
 ## (1) A human unit of this table's player while the game is PLAYING: it gets the explicit activation (O14 (1b)).
 static func is_lifecycle_unit(main, gu: GameUnit) -> bool:
 	return gu != null and applies(main) and not main._solo_is_ai_unit(gu) and main._solo_i_own_unit(gu) \
@@ -578,7 +583,7 @@ static func capture(main, ai := false, at_start: GameUnit = null, viewer := -1) 
 		return 0
 	var core: Object = sc._core_node_ready()
 	if core != null:   # EPOCH_130_SPEED_FEAT_FAMILY: a person's seat gets no endgame Speed Feat auto-spend on the step doors
-		core.set_human_seats(human_seats(main))
+		core.set_human_seats(_human_sides(main))
 	var stamp := Callable()
 	var start := {}
 	if at_start != null:
@@ -596,7 +601,7 @@ static func capture(main, ai := false, at_start: GameUnit = null, viewer := -1) 
 	return h
 
 
-## The seats people play (every army seat the AI does not hold, `main._solo_is_ai_unit`), for `NmlCore.set_human_seats`.
+## The seats people play (every army seat the AI does not hold, `main._solo_is_ai_unit`), for table checks.
 static func human_seats(main) -> Array:
 	var seats := {}
 	for gu in main.opr_army_manager.game_units.values():
@@ -604,6 +609,16 @@ static func human_seats(main) -> Array:
 		if not seats.has(pid) and not main._solo_is_ai_unit(gu):
 			seats[pid] = true
 	return seats.keys()
+
+
+static func _side_of(main, slot: int) -> int:
+	return int(main.side_for_slot(slot)) if main != null and main.has_method("side_for_slot") else slot
+
+
+static func _human_sides(main) -> Array:
+	var sides := {}
+	for seat in human_seats(main): sides[_side_of(main, int(seat))] = true
+	return sides.keys()
 
 
 ## The core's Speed Feat spend door (`NmlCore.speed_feat_spend`) for `gu` on the board as it stands: the unit's one feat while
@@ -651,7 +666,7 @@ static func capture_sc(sc: SoloController, stamp := Callable(), viewer := -1, ga
 	var round_no: int = sc.army_manager.current_round
 	var state := BattleSim.capture(sc.army_manager, sc.objectives_provider, sc.objective_owner_of, round_no,
 		maxi(sc.game_rounds, round_no), unit_in_cover.bind(sc), sc._has_los, sc.terrain_type_at,
-		int(sc.ai_slot) if viewer < 0 else viewer, sc.los_env_key())
+		int(sc.ai_slot) if viewer < 0 else viewer, sc.los_env_key(), bool(sc._coop().get("coop", false)), sc._coop().get("ai_slots", []))
 	if not sc._core_header_done:
 		var head := AiActRecorder._header_line(state, sc.terrain_type_at)
 		if head["terrain"] == null:
@@ -716,16 +731,20 @@ static func step_ledger_of(gu: GameUnit) -> Dictionary:
 static func _stamp_step_ledger(state: Dictionary, plain: Dictionary, sc: SoloController) -> void:
 	var round_no := sc._second_wind_round_no()
 	var computer := int(sc.ai_slot)
+	var ai_side := sc.side_for(computer)
 	var rules := sc.army_manager.rule_state
-	var by_player := {computer: SoloController.second_wind_uses(rules, round_no, computer, computer)}
+	var by_player := {ai_side: SoloController.second_wind_uses(rules, round_no, computer, computer)}
+	var seen := {computer: true}
 	for key in state["units"]:
-		var seat := int(state["units"][key]["player"])
-		if not by_player.has(seat):
-			by_player[seat] = SoloController.second_wind_uses(rules, round_no, seat, computer)
+		var su: Dictionary = state["units"][key]
+		var owner := int(su.get("owner", su["player"]))
+		if not seen.has(owner):
+			seen[owner] = true
+			by_player[int(su["player"])] = int(by_player.get(int(su["player"]), 0)) + SoloController.second_wind_uses(rules, round_no, owner, computer)
 		var sl := step_ledger_of((state["units"][key] as Dictionary)["unit"])
 		if not sl.is_empty() and plain["units"].has(str(key)):
 			plain["units"][str(key)]["step_ledger"] = sl
-	plain["second_wind"] = {"round": round_no, "uses": by_player[computer], "by_player": by_player}
+	plain["second_wind"] = {"round": round_no, "uses": by_player[ai_side], "by_player": by_player}
 
 
 ## P4.D-38a: the once-per-game ignore feat (the Protection Feat family) a table roll spent closes the core's latch: its name
@@ -964,10 +983,10 @@ static func surprise_alloc_probes(main, unit: GameUnit, transcript: Array) -> Ar
 		tails[bu.unit_id] = t
 		if RulesRegistry.unit_rule_active(bu, "Breath Attack") and not (tails.get(unit.unit_id, []) as Array).has("breath"):
 			tails[unit.unit_id] = (tails.get(unit.unit_id, []) as Array) + ["breath"]
-	var side := int(unit.unit_properties.get("player_id", 0))
+	var side := _side_of(main, int(unit.unit_properties.get("player_id", 0)))
 	for u in main.opr_army_manager.game_units.values():
 		var gu := u as GameUnit
-		if SoloController.unit_gone(gu) or int(gu.unit_properties.get("player_id", 0)) == side or main._solo_is_ai_unit(gu):
+		if SoloController.unit_gone(gu) or _side_of(main, int(gu.unit_properties.get("player_id", 0))) == side or main._solo_is_ai_unit(gu):
 			continue
 		for bid in tails:
 			for tail in tails[bid]:
@@ -1034,10 +1053,10 @@ static func cast_wound_probes(main, transcript: Array) -> Array:
 				seen[id] = true
 				ids.append(id)
 			if RulesRegistry.is_skirmish(target):
-				var side := int((target as GameUnit).unit_properties.get("player_id", 0))
+				var side := _side_of(main, int((target as GameUnit).unit_properties.get("player_id", -1)))
 				for u in main.opr_army_manager.game_units.values():
 					var gu := u as GameUnit
-					if gu != null and gu.get_alive_count() > 0 and int(gu.unit_properties.get("player_id", 0)) == side \
+					if gu != null and gu.get_alive_count() > 0 and side > 0 and _side_of(main, int(gu.unit_properties.get("player_id", -2))) == side \
 							and not main._solo_is_ai_unit(gu):
 						var sid := "wound_alloc:%s:%s%s" % [ck, gu.unit_id, tail]
 						if not seen.has(sid):
@@ -1054,8 +1073,9 @@ const BLAST_SPILL_IDS := 8   # more spills on one unit than an attacker and its 
 static func _blast_spill_probes(main, attacker: GameUnit, target: GameUnit) -> Array:
 	var ids: Array = []
 	if RulesRegistry.is_skirmish(target):
+		var target_side := _side_of(main, int(target.unit_properties.get("player_id", -1)))
 		for gu: GameUnit in main.opr_army_manager.game_units.values():
-			if gu != target and not main._solo_is_ai_unit(gu) and gu.unit_properties.get("player_id") == target.unit_properties.get("player_id"):
+			if gu != target and not main._solo_is_ai_unit(gu) and target_side > 0 and _side_of(main, int(gu.unit_properties.get("player_id", -2))) == target_side:
 				ids += range(BLAST_SPILL_IDS).map(func(k: int) -> String: return "wound_alloc:%s:%s:blast:%d" % [attacker.unit_id, gu.unit_id, k])
 	return ids
 
@@ -1258,10 +1278,10 @@ static func _push_probes(main, unit: GameUnit) -> Array:
 	var ids: Array = []
 	if main._solo_is_ai_unit(unit) or not RulesRegistry.is_skirmish(unit) or not choice_enabled("push"):
 		return ids
-	var side := int(unit.unit_properties.get("player_id", 0))
+	var side := _side_of(main, int(unit.unit_properties.get("player_id", 0)))
 	for u in main.opr_army_manager.game_units.values():
 		var gu := u as GameUnit
-		if not SoloController.unit_gone(gu) and int(gu.unit_properties.get("player_id", 0)) != side:
+		if not SoloController.unit_gone(gu) and _side_of(main, int(gu.unit_properties.get("player_id", 0))) != side:
 			ids.append_array(["push:%s:%s" % [unit.unit_id, gu.unit_id], "push_to:%s:%s" % [unit.unit_id, gu.unit_id]])
 			if choice_enabled("push_replace") and not main._solo_is_ai_unit(gu):   # 29e-2a: a human defender places the rest
 				ids.append("push_replace:%s" % gu.unit_id)
@@ -1293,14 +1313,14 @@ static func mind_control_probes(main, unit: GameUnit, transcript: Array) -> Arra
 					var at = main.opr_army_manager.game_units.get(str(tid))
 					add.call((caster as GameUnit).unit_id, rules_holder(at).unit_id if at is GameUnit else str(tid))
 	if has_intent and unit != null and not main._solo_is_ai_unit(unit):
-		var side := int(unit.unit_properties.get("player_id", 0))
+		var side := _side_of(main, int(unit.unit_properties.get("player_id", 0)))
 		for b in [unit] + unit.get_attached_heroes():
 			var bu := b as GameUnit
 			if bu == null or bu.get_alive_count() <= 0 or RulesRegistry.unit_rules_of_primitive(bu, "Mind Control").is_empty():
 				continue
 			for u in main.opr_army_manager.game_units.values():
 				var gu := u as GameUnit
-				if gu.get_alive_count() > 0 and int(gu.unit_properties.get("player_id", 0)) != side:
+				if gu.get_alive_count() > 0 and _side_of(main, int(gu.unit_properties.get("player_id", 0))) != side:
 					add.call(bu.unit_id, gu.unit_id)
 	return ids
 
@@ -2663,7 +2683,7 @@ static func chords_of(paths: Array, unit: GameUnit) -> Array:
 ## what those legs cross with the rules it ports; the slice vouches only for units it lists, so any other crossed enemy
 ## (even one the strike would not pick) leaves the strike to the table, as before.
 static func crossed_plain(main, gu: GameUnit, chords: Array, human := false) -> bool:
-	for e in main.opr_army_manager.get_game_units_for_player(main.solo_controller.enemy_slot_of(gu)):
+	for e in main.solo_controller._side_units(main.solo_controller.enemy_slot_of(gu)):
 		var eu := e as GameUnit
 		if eu == null or SoloController.unit_gone(eu) or SoloController.off_field(eu) or eu.is_attached():
 			continue
@@ -3462,7 +3482,7 @@ static func _melee_beat(main, transcript: Array, show: Dictionary, ev: String, a
 	elif ev != "throw" and ev != "thrown":
 		return
 	var roller := _roller_of(main, show["att"], transcript, str(a.get("owner", "")), str(a.get("owner_key", "")))
-	var side := func(u: GameUnit) -> int: return int(u.unit_properties.get("player_id", 0))
+	var side := func(u: GameUnit) -> int: return _side_of(main, int(u.unit_properties.get("player_id", 0)))
 	var own: bool = roller != null and side.call(roller) == side.call(show["att"])
 	if ev == "throw" and kind == "attack":
 		show["striker"] = roller
@@ -4103,9 +4123,10 @@ static func _land_positions(main, gu: GameUnit, d: Dictionary, start_models: Arr
 			RegimentTray.stand_at_core_pose(alive, pose, main.solo_controller.network_manager)
 			return
 		main.solo_controller._apply_model_positions(models, to, [], pose)
+		var gu_side := _side_of(main, int(gu.unit_properties.get("player_id", -1)))
 		if why.is_empty() and _beat_actor != null and gu != _beat_actor \
 				and not _beat_actor.get_attached_heroes().has(gu) \
-				and int(gu.unit_properties.get("player_id", -1)) == int(_beat_actor.unit_properties.get("player_id", -2)):
+				and gu_side > 0 and gu_side == _side_of(main, int(_beat_actor.unit_properties.get("player_id", -2))):
 			var rname := _reposition_beat_name(_beat_actor)
 			if not rname.is_empty():
 				main._log_rule_event(BattleLog.Category.MOVEMENT, "%s: %s re-positions %s" % [
@@ -5420,10 +5441,10 @@ static func can_select_hold(unit: GameUnit, main = null) -> bool:
 		if indirect_granted(member as GameUnit, null):
 			return true
 	if main != null and main.opr_army_manager != null:
-		var pid := int(unit.unit_properties.get("player_id", 0))
+		var pid := _side_of(main, int(unit.unit_properties.get("player_id", 0)))
 		for other in main.opr_army_manager.game_units.values():
 			var foe := other as GameUnit
-			if foe != null and int(foe.unit_properties.get("player_id", 0)) != pid and (foe.get_alive_count() > 0 or SoloController.combined_alive(foe) > 0):
+			if foe != null and _side_of(main, int(foe.unit_properties.get("player_id", 0))) != pid and (foe.get_alive_count() > 0 or SoloController.combined_alive(foe) > 0):
 				var vs: Array = AiSpell.mods_for(foe.unit_properties.get("spell_records", []), "grant_vs", false)
 				var grants: PackedStringArray = AiEv.core.spell_granted_rules([], vs, true)
 				if grants.has("Indirect") or grants.has("Indirect weapons"):
@@ -6188,7 +6209,7 @@ static func _test_ground_morale(main, gu: GameUnit) -> void:
 ## Core Rules v3.6.1, Morale: one test at the end of an activation. Notes that `gu` has taken it in the core's `answer`: the wounds
 ## of a later move (`late_ground_test`) ask for no second one.
 static func _note_morale(main, gu: GameUnit, answer: Dictionary, notes: Dictionary) -> void:
-	var side := int(gu.unit_properties.get("player_id", 0))
+	var side := _side_of(main, int(gu.unit_properties.get("player_id", 0)))
 	if (answer.get("lines", []) as Array).any(func(l: Dictionary) -> bool: return str(l["rule"]) == "morale" and int(l["side"]) == side):
 		notes["morale_taken"] = true
 		if _defer_dangerous_morale() and main != null and main.opr_army_manager != null \

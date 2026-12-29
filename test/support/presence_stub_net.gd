@@ -30,10 +30,6 @@ func _retry_ready_start() -> void:
 	pass
 
 
-func ask_host_to_clear(_asked_on: Array) -> bool:
-	return false
-
-
 func clear_waiting() -> bool:
 	return false
 
