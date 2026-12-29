@@ -146,7 +146,7 @@ pub enum ActStep {
     /// `owner` is the roster key of the unit whose side answers. `lines` and `landings` are only those before
     /// the choice point (cumulative, like `NeedRoll`). `wounds` = how many an allocation the core opened itself places, else 0.
     /// Answer with `Input::Choice { id, option }`; `auto` = no answer to a question the core opened itself: its own pick stands.
-    NeedChoice { id: String, options: Vec<String>, owner: String, wounds: i64, deadly: Vec<i64>, lines: Vec<LogLine>, landings: Vec<Landing>, parry: Option<crate::parry_choice::Question>, payers: Vec<(String, i64)> },
+    NeedChoice { id: String, options: Vec<String>, owner: String, wounds: i64, deadly: Vec<i64>, lines: Vec<LogLine>, landings: Vec<Landing>, parry: Option<Box<crate::parry_choice::Question>>, payers: Vec<(String, i64)> },
     /// Input `index` breaks an order rule; `reason` is the sentence the player sees.
     Refused { index: usize, reason: String },
     /// The activation was cancelled before its first die; the state is untouched
@@ -2297,7 +2297,7 @@ fn step_recorded(statics: &[UnitStatic], state: &State, unit: &str, terrain: &Te
     let free_choices = reached_free.take();
     enum Pending {
         Refuse(usize, String),
-        Ask { id: String, options: Vec<String>, owner: String, lines: Vec<LogLine>, landings: Vec<Landing>, parry: Option<crate::parry_choice::Question>, payers: Vec<(String, i64)> },
+        Ask { id: String, options: Vec<String>, owner: String, lines: Vec<LogLine>, landings: Vec<Landing>, parry: Option<Box<crate::parry_choice::Question>>, payers: Vec<(String, i64)> },
     }
     let mut events: Vec<(usize, usize, Pending)> = Vec::new();
     for c in &int_choices {
@@ -2357,7 +2357,7 @@ fn step_recorded(statics: &[UnitStatic], state: &State, unit: &str, terrain: &Te
         if let Some(why) = &c.bad {
             events.push((*at, c.order, Pending::Refuse(index, why.clone())));
         } else if c.answer.is_none() {
-            events.push((*at, c.order, Pending::Ask { id: c.id.clone(), options: c.hints.clone(), owner: owner.clone(), lines: c.lines.clone(), landings: c.landings.clone(), parry: c.parry.clone(), payers: Vec::new() }));
+            events.push((*at, c.order, Pending::Ask { id: c.id.clone(), options: c.hints.clone(), owner: owner.clone(), lines: c.lines.clone(), landings: c.landings.clone(), parry: c.parry.clone().map(Box::new), payers: Vec::new() }));
         }
     }
     for c in &blast_choices {

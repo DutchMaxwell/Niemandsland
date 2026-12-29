@@ -170,6 +170,7 @@ pub fn synth_state(a: &Value, b: &Value, zone_a: &Zone, zone_b: &Zone, markers: 
         caster_bearer: Vec::new(),
         caster_committed: Vec::new(),
         model_numbers: Vec::new(),
+        speed_debuff: Vec::new(),
         bearers: Vec::new(),
         carried_rules: Vec::new(),
         regiment: Vec::new(),

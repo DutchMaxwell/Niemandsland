@@ -96,6 +96,7 @@ fn two_units() -> (nml_core::State, Vec<UnitStatic>) {
         caster_bearer: Vec::new(),
         caster_committed: Vec::new(),
         model_numbers: Vec::new(),
+        speed_debuff: Vec::new(),
         bearers: Vec::new(),
         carried_rules: Vec::new(),
         regiment: Vec::new(),

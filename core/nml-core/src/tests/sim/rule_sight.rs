@@ -10,7 +10,7 @@ use crate::unit::SurpriseAttackSpec;
 
 /// A 6x4 board, 3" cells (school cell 15 = world cell 0), FOREST in school column 17 (x 6..9") on rows 11..=18
 /// (z -12..12"). `wood = false`: the same board with no cell, a valid board that blocks nothing.
-fn board(wood: bool) -> crate::terrain::Terrain {
+pub(super) fn board(wood: bool) -> crate::terrain::Terrain {
     use crate::terrain::{CellParams, PlainTerrain, FOREST};
     crate::terrain::Terrain::build(&PlainTerrain {
         cells: if wood { (11..=18).map(|r| [17.0, r as f64, FOREST as f64]).collect() } else { vec![] },
