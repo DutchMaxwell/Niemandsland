@@ -16,6 +16,7 @@ mod melee_losses;
 mod owner_step;
 pub(crate) mod post_melee_block;
 mod split_ask;
+mod step_after;
 
 pub(crate) use hero_alone::{acting_rules, flies_over_dangerous, ignores_difficult, over_dangerous, rules_member, standing_member};
 use charge_closest::ChargeClosest;
@@ -8839,20 +8840,21 @@ fn caster_group_targets(state: &State, si: usize, entry: &Spell, los: &[bool],
     let epoch = seams.rules_epoch;
     let player = state.player[si];
     let sight_required = !rule_on(epoch, EPOCH_73_V36) || entry.needs_los;
-    let drain = crate::spell::token_drain_of(&entry.name, &entry.effect_kind, epoch);
     let sources: Vec<_> = origins.iter().map(|&(u, _)| (u, spell_origin(state, si, u, epoch))).collect();
     let mut n = usize::from(friendly);
     for (ti, &ti_player) in state.player.iter().enumerate().take(state.units()) {
+        if state.attached_to.get(ti).copied().flatten().is_some() { continue; }
         if friendly {
-            if ti_player != player || ti == si || state.alive[ti] <= 0 || state.attached_to.get(ti).copied().flatten().is_some() { continue; }
-        } else if ti_player == player || state.alive[ti] <= 0 { continue; }
-        if drain > 0 && state.attached_to.get(ti).copied().flatten().is_some_and(|h| state.alive[h] > 0) { continue; }
+            if ti_player != player || ti == si || standing_member(state, ti, seams).is_none() { continue; }
+        } else if ti_player == player || standing_member(state, ti, seams).is_none() { continue; }
         let reaches = sources.iter().any(|(ou, source)| {
-            let seen = if !sight_required { true }
-                else if matches!(source, Cow::Owned(_)) { rule_sight(source, board, *ou, ti, seams) }
-                else if *ou == si { state.sees_idx(si, ti) && los[ti] }
-                else { state.sees_idx(*ou, ti) && state.los_clear(*ou, ti) };
-            seen && spell_reach_in(source, *ou, ti, epoch) <= entry.range_in + CONTROL_EPS
+            let seen = |t: usize| if !sight_required { true }
+                else if matches!(source, Cow::Owned(_)) { rule_sight(source, board, *ou, t, seams) }
+                else if *ou == si { state.sees_idx(si, t) && los.get(t).copied().unwrap_or(true) }
+                else { state.sees_idx(*ou, t) && state.los_clear(*ou, t) };
+            let mut members = std::iter::once(ti).chain(state.attached[ti].iter().copied().filter(|&h| state.alive[h] > 0));
+            chain_gap_in(state, ti, seams, |t| spell_reach_in(source, *ou, t, epoch)) <= entry.range_in + CONTROL_EPS
+                && members.any(seen)
         });
         n += usize::from(reaches);
     }
@@ -14326,7 +14328,8 @@ pub(crate) fn tray_cast(statics: &[UnitStatic], state: &mut State, si: usize, c:
     }
     if crate::caster_group::commit(state, ci, seams.rules_epoch) {
         if let Some(b) = crate::caster_group::bearer(state, ci, seams.rules_epoch) {
-            cast_say(tray, side, format!("Caster Group: model {} of {} is the caster for the rest of the game.", b + 1, caster));
+            cast_say(tray, side, format!("Caster Group: {} of {} is the caster for the rest of the game.",
+                crate::caster_group::model_label(state, ci, b), caster));
         }
     }
     tray.owner_next(Some(ci));
@@ -18575,6 +18578,7 @@ fn resolve_with(
                         let defer_att = rule_on(seams.rules_epoch, crate::acts::EPOCH_199_MARK_GRANTS);
                         let (mut volley, mut any_fired) = (Blow::default(), false);
                         let mut fired_heroes: Vec<usize> = Vec::new();
+                        step_after::forget_shots(&mut next, si, seams.rules_epoch);
                         for (gi, g) in gs.iter().enumerate() {
                             let redirected = next.roster.index.get(g.key.as_str()).copied().filter(|&k| k != g.ti);
                             let lone_host = redirected.filter(|&k| lone_hero_of(&next, k, seams) == Some(g.ti));
@@ -18960,6 +18964,7 @@ fn resolve_with(
                             );
                             // Only the ordinary volley (including split groups), never a cast or a move-through attack.
                             shot.volley_fired |= r.volley_fired;
+                            step_after::note_shots(&mut next, &r.fired, seams.rules_epoch);
                             // WAVE 3, rules-must-log — the arm lowered a
                             // save target; the volley is the one leg whose
                             // over-9" gate can fire the gated aliases.

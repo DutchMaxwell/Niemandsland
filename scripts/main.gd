@@ -1569,6 +1569,8 @@ func _solo_activate_one_ai_body(restart: GameUnit = null) -> GameUnit:
 ## chalk from #131, movement limits, phase UI) behaves. Idempotent; has_method-guarded so the call
 ## is inert on checkouts that predate the phase gate.
 func _solo_ensure_playing_phase() -> void:
+	if _online_deployment_running():
+		return   # online: the shared start (both Ready) begins the battle, never one table
 	# Safety fill-up: the game is starting while the AI still has queued deployments (the human
 	# began fighting mid-deployment) — the remainder deploys at once, logged, panel closed. Only for
 	# a designated AI seat (#1719): a queue without one is a ticked game's leftover, never NACHTMAHR's.
@@ -2175,6 +2177,8 @@ func second_wind_offered(unit: GameUnit) -> bool:
 
 ## The ring's "Second Wind" on a spent carrier (`SecondWindPrompt.restart`).
 func solo_begin_second_wind(unit: GameUnit) -> void:
+	if _refuse_not_started_activation():
+		return
 	_ensure_solo_controller()
 	await SecondWindPrompt.restart(self, unit)
 
@@ -2257,7 +2261,7 @@ func _request_delayed_action(payload: Dictionary, peer: int) -> void:
 ## not offer it again), the bonus as a round-long speed record (its spell_move_mod stamp feeds the move bands and travels,
 ## NML-929), the AI's own log words, and rebuilds any shown move rings at once.
 func solo_spend_speed_feat(unit: GameUnit) -> void:
-	if unit == null or _solo_is_ai_unit(unit):
+	if unit == null or _solo_is_ai_unit(unit) or _refuse_not_started_activation():
 		return
 	var feat := CoreActivation.speed_feat_spend(solo_controller, unit)
 	if not bool(feat.get("open", false)):
@@ -4158,12 +4162,32 @@ func _refuse_foreign_activation(unit: GameUnit) -> bool:
 	return true
 
 
+## Online, during deployment the battle is not running yet: only the shared start (both Ready) begins it.
+func _online_deployment_running() -> bool:
+	return network_manager != null and (network_manager.is_multiplayer_active() or _is_reconnecting) \
+		and opr_army_manager != null and opr_army_manager.game_phase == OPRArmyManager.GamePhase.DEPLOYMENT
+
+
+func _battle_not_started_reason() -> String:
+	return "The battle has not started yet. Press Ready when your army is deployed."
+
+
+## True = an activation verb was refused because online deployment is still running (toast, no wire frame).
+func _refuse_not_started_activation() -> bool:
+	if not _online_deployment_running():
+		return false
+	_solo_show_toast(_battle_not_started_reason())
+	return true
+
+
 ## Guard for the combat verbs (Shoot/Fight/Cast/Pass): true means the caller must stop.
 func _hotseat_verb_refused(unit: GameUnit, acting_slot := 0) -> bool:
 	if _coordinate_blocks(unit):
 		return true
 	if _activation_owner_refused(unit, acting_slot):
 		hotseat_log_refusal(_activation_owner_refusal_text(unit))
+		return true
+	if _refuse_not_started_activation():
 		return true
 	var refusal := hotseat_turn_refusal(unit_owner_slot(unit.unit_properties))
 	if refusal == "":
@@ -4264,6 +4288,8 @@ func core_activation_start(gu: GameUnit) -> bool:
 	if _solo_game_finished:
 		return true   # handled: do not fall through to a manual activation
 	if _refuse_foreign_activation(gu):
+		return true
+	if _refuse_not_started_activation():
 		return true
 	if _solo_resuming_reply:
 		_solo_show_toast("Wait for the computer to finish its interrupted activation.")
@@ -7325,6 +7351,8 @@ func begin_activation(unit: GameUnit) -> bool:
 		return false
 	if _refuse_foreign_activation(unit):
 		return false
+	if _online_deployment_running():
+		return false
 	_solo_snapshot_activation_wounds(unit)
 	if unit == null or opr_army_manager == null or solo_controller == null:
 		return false
@@ -8329,28 +8357,49 @@ func _owner_choice(unit: GameUnit, id: String, options: Array, purpose: String, 
 			var option := str(answered[0]) if not answered.is_empty() else ""
 			if CoreActivation.answer_fits(id, options, option):
 				return option
+			if not option.is_empty():
+				var owner_name := _solo_owner_name(unit)
+				if id.begins_with("feat:") or bool(ctx.get("keep", false)):
+					_log_rule_event(BattleLog.Category.COMBAT, "%s: the answer for %s does not fit any more — %s is kept for later" % [
+						owner_name, unit.get_name(), CoreActivation.feat_rule_name(id) if id.begins_with("feat:") else str(ctx.get("title", purpose))], true)
+				else:
+					_log_rule_event(BattleLog.Category.COMBAT, "%s: the answer for %s does not fit any more — the automatic pick stands" % [
+						owner_name, unit.get_name()], true)
+			return _owner_choice_fallback(id, options, ctx)
 	if id.begins_with("feat:") or bool(ctx.get("keep", false)):
 		_log_rule_event(BattleLog.Category.COMBAT, "%s: no answer from %s - %s is kept for later" % [
 			unit.get_name(), _solo_owner_name(unit), CoreActivation.feat_rule_name(id) if id.begins_with("feat:") else str(ctx.get("title", purpose))], true)
-		return "keep"
-	if id.begins_with("interference:"):   # CC-14a (O3): the table's own words for a foe nobody answers for
+	elif id.begins_with("interference:"):   # CC-14a (O3): the table's own words for a foe nobody answers for
 		_log_rule_event(BattleLog.Category.COMBAT, ("%s: %s's seat is empty — no interference" if owner_peer == 0
 			else "%s: no answer from %s — no interference") % [purpose, _solo_owner_name(unit)], true)
 	elif id.begins_with("push_replace:"):   # step 29e-2a/b: the timeout is named on both tables, the core places the rest
 		_log_rule_event(BattleLog.Category.MOVEMENT, ("Push: %s's seat is empty - the core places the rest within 1 in" if owner_peer == 0
 			else "Push: no answer from %%s within %d s - the core places the rest within 1 in" % ceili(_owner_roll_timeout_s)) % _solo_owner_name(unit), true)
 	elif id.begins_with("reckless_piercing:"):
-		return "skip"   # nobody answers: the unit does not gamble, and the core says so
+		pass   # nobody answers: the unit does not gamble, and the core says so
 	elif id.begins_with("post_melee:") and id.ends_with(":step"):
-		return "stay"   # No volunteer for the optional step. The core logs the decline.
+		pass   # No volunteer for the optional step. The core logs the decline.
 	elif id.begins_with("post_melee:") and id.ends_with(":target"):
-		return "auto"
+		pass
 	elif id.begins_with("post_melee:") and battle_log != null:
 		battle_log.log_event(BattleLog.Category.MOVEMENT, "%s: no answer to the %s — the core moves %s" % [_solo_owner_name(unit), purpose, unit.get_name()], true)
 	elif battle_log != null:
 		battle_log.log_event(BattleLog.Category.COMBAT,
 			"%s: no answer to the %s — the automatic pick stands" % [_solo_owner_name(unit), purpose], true)
 	# A block's step is never asked twice: without an answer the core takes it ("" would be asked again).
+	return _owner_choice_fallback(id, options, ctx)
+
+
+## The pick the core takes when the owner gave no usable answer (Automatic, invalid, timeout).
+func _owner_choice_fallback(id: String, options: Array, ctx: Dictionary) -> String:
+	if id.begins_with("feat:") or bool(ctx.get("keep", false)):
+		return "keep"
+	if id.begins_with("reckless_piercing:"):
+		return "skip"
+	if id.begins_with("post_melee:") and id.ends_with(":step"):
+		return "stay"
+	if id.begins_with("post_melee:") and id.ends_with(":target"):
+		return "auto"
 	return "auto" if id.begins_with("post_melee:") and options.size() >= 3 and str(options[2]) == "block" else ""
 
 
@@ -9900,6 +9949,8 @@ func solo_begin_targeting(unit: GameUnit, melee: bool) -> void:
 		return
 	if _refuse_foreign_activation(unit):
 		return
+	if _refuse_not_started_activation():
+		return
 	# X1 belt-and-braces for a stale radial: the menu may have been built before the unit activated.
 	var turn: Variant = _hotseat_side_on_turn() if _solo_engine_automatic() else null
 	var refusal: String = CoreActivation.rules_core().targeting_refusal(
@@ -9991,6 +10042,8 @@ func solo_begin_auto(unit: GameUnit, verb: int) -> void:
 	if cumbersome_why != "":
 		if battle_log != null:
 			battle_log.log_event(BattleLog.Category.GENERAL, cumbersome_why)
+		return
+	if _refuse_not_started_activation():
 		return
 	if await _solo_confirm_cast_first(unit):
 		solo_begin_cast(unit)
@@ -10084,6 +10137,8 @@ func solo_begin_auto(unit: GameUnit, verb: int) -> void:
 ## the overkill ledger for the same reason).
 func _run_player_intent(unit: GameUnit, verb: int, target: GameUnit, point: Variant = null) -> void:
 	if _refuse_foreign_activation(unit):
+		return
+	if _refuse_not_started_activation():
 		return
 	if CoreActivation.attack_pending(self) or _core_door_defect(unit, "_run_player_intent"):
 		return
@@ -10390,6 +10445,8 @@ func _solo_cast_sides(unit: GameUnit) -> Dictionary:
 ## through the core's `interference:` choice (`pools`), and the core pays every token (`CoreActivation.human_cast`).
 func _run_human_cast_core(unit: GameUnit, member: GameUnit, entry: Dictionary, targets: Array) -> void:
 	if _refuse_foreign_activation(unit):
+		return
+	if _refuse_not_started_activation():
 		return
 	var spell_name := str(entry.get("name", "?"))
 	var threshold := int(entry.get("threshold", 1))
@@ -10916,6 +10973,8 @@ func _solo_split_commit() -> void:
 	if attacker == null or a == null or b == null or _core_door_defect(attacker, "_solo_split_commit"):
 		return
 	if _refuse_foreign_activation(attacker):
+		return
+	if _refuse_not_started_activation():
 		return
 	if _shaken_attack_refused(attacker):
 		return
@@ -11710,6 +11769,8 @@ func _run_human_attack(attacker: GameUnit, target: GameUnit, melee: bool, auto: 
 		return
 	if _refuse_foreign_activation(attacker):
 		return
+	if _refuse_not_started_activation():
+		return
 	if _shaken_attack_refused(attacker) or _core_door_defect(attacker, "_run_human_attack"):
 		return
 	# Reuse this click's search only if starting the activation did not yield or change the board.
@@ -11768,7 +11829,7 @@ func _solo_ask_spot_markers(attacker: GameUnit, target: GameUnit, sm: int, mode:
 ## (book 3.6: once per activation, before attacking, one enemy within 30" in this model's line of sight; roll one die, 4+ places a marker on it). The rules
 ## core rings its candidates (`CoreActivation.spot_targets`) and rolls the 4+ when the activation's action resolves.
 func solo_begin_spot(unit: GameUnit) -> void:
-	if unit == null:
+	if unit == null or _refuse_not_started_activation():
 		return
 	_ensure_solo_controller()   # NML-967: build the controller before refusing (mirror ~2198), not a silent bail
 	if solo_controller == null or opr_army_manager == null:

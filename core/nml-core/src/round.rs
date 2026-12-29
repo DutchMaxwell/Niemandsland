@@ -539,6 +539,7 @@ pub fn step_morale(statics: &[UnitStatic], state: &State, key: &str, args: &Mora
         let (mut st, mut shot) = (state.clone(), ShootResult::default());
         alloc_in.offer(tray, &alloc_id);
         let run = crate::sim::tray_morale_step(&mut st, statics, i, args, true, seams, tray, &mut shot);
+        crate::caster_group::emit_logs(state, &st, tray);
         (run, shot, crate::dangerous::pending_alloc(tray, &alloc_id))
     }, |(_, s, _)| &s.rolls) {
         Step::NeedRoll { index, faces, kind, count, target, owner, lines, .. } => {
