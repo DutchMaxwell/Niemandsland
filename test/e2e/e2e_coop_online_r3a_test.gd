@@ -293,19 +293,18 @@ func test_partner_receives_notices_and_read_only_stage_panel_closing_on_done(tim
 	assert_bool(Facade.deploy_panel_btn2(gmain).visible).override_failure_message(
 		"R3a partner panel must be read-only (no button 2)").is_false()
 
-	# Host places its unit, both seats close main -> Scout stage notice & panel update -> Scout placed & both close -> done.
+	# Host places its unit, closes main -> Scout stage notice & panel update -> Scout placed -> closes Scout -> done hides panel.
 	_move_unit_on_table(u_p1["h"] as GameUnit, hnet, -0.3, 0.45)
 	await hrun.simulate_frames(4)
 	Facade.deploy_panel_btn1(hmain).pressed.emit()
 	await hrun.simulate_frames(8)
 	Facade.deploy_panel_btn1(hmain).pressed.emit()
-	Facade.human_out(hmain, 2)
 	await hrun.simulate_frames(8)
 	assert_bool(Facade.log_text(gmain).contains("SCOUT phase:")).is_true()
 	assert_bool(Facade.deploy_panel_text(gmain).to_lower().contains("scout")).is_true()
 	_move_unit_on_table(u_p2_scout["h"] as GameUnit, hnet, 0.3, 0.45)
+	await hrun.simulate_frames(4)
 	Facade.deploy_panel_btn1(hmain).pressed.emit()
-	Facade.human_out(hmain, 2)
 	await hrun.simulate_frames(8)
 	assert_str(str(Facade.deploy_fsm(gmain).get("phase", ""))).is_equal("done")
 	assert_bool(Facade.deploy_panel_visible(gmain)).is_false()

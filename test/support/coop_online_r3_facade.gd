@@ -108,6 +108,10 @@ static func human_out(main: Node, seat: int) -> String:
 	return ""
 
 
+static func close_seat(main: Node, seat: int) -> String:
+	return str(main.call("_coop_close_seat", seat)) if main.has_method("_coop_close_seat") else human_out(main, seat)
+
+
 static func finish_online_ai_start(main: Node) -> void:
 	main._solo_finish_online_ai_start()
 

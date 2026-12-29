@@ -240,7 +240,7 @@ func test_per_seat_close_works_in_both_orders_and_protects_other_seats_ambush() 
 	_move_both(pair, h1, Vector3(-0.3, 0.0, 0.3))
 	_move_both(pair, pamb, Vector3(0.3, 0.0, 0.3))   # partner dragged Ambush onto table, not closed yet
 
-	assert_str(Facade.human_out(hmain, 1)).is_empty()
+	assert_str(Facade.close_seat(hmain, 1)).is_empty()
 	await _settle_both(pair)
 	var fsm := Facade.deploy_fsm(hmain)
 	assert_bool((fsm.get("out_seats", []) as Array).has(1)).is_true()
@@ -251,7 +251,7 @@ func test_per_seat_close_works_in_both_orders_and_protects_other_seats_ambush() 
 		"Host closing seat 1 must not prematurely release partner's dragged Ambush unit").is_true()
 
 	_move_both(pair, p1, Vector3(0.1, 0.0, 0.3))
-	assert_str(Facade.human_out(hmain, 2)).is_empty()
+	assert_str(Facade.close_seat(hmain, 2)).is_empty()
 	await _settle_both(pair)
 	assert_str(str(Facade.deploy_fsm(hmain).get("phase", ""))).is_equal("done")
 	assert_bool(SoloController.unit_in_reserve(pamb["hmain"])).override_failure_message(
@@ -273,7 +273,7 @@ func test_per_seat_close_works_in_both_orders_and_protects_other_seats_ambush() 
 	_move_both(pair2, p2, Vector3(0.3, 0.0, 0.3))
 	_move_both(pair2, hamb2, Vector3(-0.3, 0.0, 0.3))
 
-	assert_str(Facade.human_out(hmain2, 2)).is_empty()
+	assert_str(Facade.close_seat(hmain2, 2)).is_empty()
 	await _settle_both(pair2)
 	var fsm2 := Facade.deploy_fsm(hmain2)
 	assert_bool((fsm2.get("out_seats", []) as Array).has(2)).is_true()
@@ -283,7 +283,7 @@ func test_per_seat_close_works_in_both_orders_and_protects_other_seats_ambush() 
 		"Partner closing seat 2 must not prematurely release host's dragged Ambush unit").is_true()
 
 	_move_both(pair2, h2, Vector3(-0.1, 0.0, 0.3))
-	assert_str(Facade.human_out(hmain2, 1)).is_empty()
+	assert_str(Facade.close_seat(hmain2, 1)).is_empty()
 	await _settle_both(pair2)
 	assert_str(str(Facade.deploy_fsm(hmain2).get("phase", ""))).is_equal("done")
 	assert_bool(SoloController.unit_in_reserve(hamb2["hmain"])).is_false()
@@ -312,7 +312,7 @@ func test_invalid_close_refuses_naming_unit_and_changes_nothing_for_either_seat(
 	Facade.clear_toast(hmain)
 
 	# Seat 1 refused: HostOnTray still on tray
-	var why1 := Facade.human_out(hmain, 1)
+	var why1 := Facade.close_seat(hmain, 1)
 	assert_str(why1).contains("HostOnTray")
 	assert_str(Facade.toast_text(hmain)).contains("HostOnTray")
 	assert_bool(SoloController.unit_in_reserve(hamb["hmain"])).is_true()
@@ -321,7 +321,7 @@ func test_invalid_close_refuses_naming_unit_and_changes_nothing_for_either_seat(
 
 	# Seat 2 refused: PartnerOnTray still on tray (must NOT toast host!)
 	Facade.clear_toast(hmain)
-	var why2 := Facade.human_out(hmain, 2)
+	var why2 := Facade.close_seat(hmain, 2)
 	assert_str(why2).contains("PartnerOnTray")
 	assert_str(Facade.toast_text(hmain)).is_empty()
 	assert_bool(SoloController.unit_in_reserve(pamb["hmain"])).is_true()
@@ -331,60 +331,39 @@ func test_invalid_close_refuses_naming_unit_and_changes_nothing_for_either_seat(
 	# Stacked unit on seat 2: PartnerOnTray placed right on top of HostOnTray -> refused!
 	_move_both(pair, h1, Vector3(-0.1, 0.0, 0.3))
 	_move_both(pair, p1, Vector3(-0.1, 0.0, 0.3))
-	var why_stack := Facade.human_out(hmain, 2)
+	var why_stack := Facade.close_seat(hmain, 2)
 	assert_str(why_stack).is_not_empty()
 	assert_bool(SoloController.unit_in_reserve(pamb["hmain"])).is_true()
 	assert_bool((Facade.deploy_fsm(hmain).get("out_seats", []) as Array).has(2)).is_false()
 
 
-## 3. Ready counts as closing your seat while the other waits; and a departing partner unblocks a waiting host.
-func test_partner_ready_counts_as_close_and_leaving_partner_unblocks_host() -> void:
+## 3. R3b-1 playable-alone case: online room with a partner, host presses Done -> both armies are
+##    checked (refused naming partner's unit if still on tray); once partner places, host Done closes stage.
+func test_host_done_in_online_room_checks_both_armies_and_closes_stage() -> void:
 	var pair := await _boot_pair()
 	var hmain: Node = pair["hmain"]
-	var hnet: WiredNet = pair["hnet"]
 	var tray := Vector3(5.0, 0.0, 0.0)
-	var h1 := _add_unit(pair, 1, "u_h1", "HostReady", tray)
-	var p1 := _add_unit(pair, 2, "u_p1", "PartnerReady", tray)
+	var h1 := _add_unit(pair, 1, "u_h1", "HostDoneUnit", tray)
+	var p1 := _add_unit(pair, 2, "u_p1", "PartnerStillOnTray", tray)
 	var _ai1 := _add_unit(pair, 3, "u_ai1", "Nacht1", tray)
 	await Facade.deploy_begin_side(hmain, "south", false)
 	await _settle_both(pair)
 	Facade.set_human_deploy(hmain)
 
+	# Host places its unit while partner still has PartnerStillOnTray on tray -> host Done refuses naming it!
 	_move_both(pair, h1, Vector3(-0.3, 0.0, 0.3))
-	assert_str(Facade.human_out(hmain, 1)).is_empty()
-	assert_bool(bool(Facade.deploy_fsm(hmain).get("human_turn", false))).is_true()
+	Facade.clear_toast(hmain)
+	Facade.deploy_panel_btn2(hmain).pressed.emit()
+	await _settle_both(pair)
+	assert_str(Facade.toast_text(hmain)).contains("PartnerStillOnTray")
+	assert_str(str(Facade.deploy_fsm(hmain).get("phase", ""))).is_equal("main")
 
-	# Partner places unit and presses Ready -> host's ready_state_changed closes seat 2!
+	# Partner places PartnerStillOnTray -> host Done closes stage cleanly!
 	_move_both(pair, p1, Vector3(0.3, 0.0, 0.3))
-	hnet._ready_by_slot[2] = true
-	hnet.ready_state_changed.emit(false, 1, 2)
+	Facade.deploy_panel_btn2(hmain).pressed.emit()
 	await _settle_both(pair)
 	assert_str(str(Facade.deploy_fsm(hmain).get("phase", ""))).override_failure_message(
-		"Partner Ready must count as closing seat 2 and close the stage").is_equal("done")
-
-	# Departing partner unblocks waiting host
-	var pair2 := await _boot_pair()
-	var hmain2: Node = pair2["hmain"]
-	var hnet2: WiredNet = pair2["hnet"]
-	var h2 := _add_unit(pair2, 1, "u_h2", "HostAlone", tray)
-	var _p2 := _add_unit(pair2, 2, "u_p2", "PartnerGone", tray)
-	var _ai2 := _add_unit(pair2, 3, "u_ai2", "Nacht2", tray)
-	await Facade.deploy_begin_side(hmain2, "south", false)
-	await _settle_both(pair2)
-	Facade.set_human_deploy(hmain2)
-
-	_move_both(pair2, h2, Vector3(-0.3, 0.0, 0.3))
-	assert_str(Facade.human_out(hmain2, 1)).is_empty()
-	assert_bool(bool(Facade.deploy_fsm(hmain2).get("human_turn", false))).is_true()
-
-	# Partner leaves room permanently (removed from peer_to_slot and not in seats_away)
-	hnet2.peer_to_slot.erase(42)
-	hnet2.slot_to_peer.erase(2)
-	hnet2.connected_peers.erase(42)
-	hnet2.player_disconnected.emit(42)
-	await _settle_both(pair2)
-	assert_str(str(Facade.deploy_fsm(hmain2).get("phase", ""))).override_failure_message(
-		"Host already closed must not wait forever after partner leaves").is_equal("done")
+		"Host Done must close the stage once both armies are down in R3b-1").is_equal("done")
 
 
 ## 4. Final pre-start defence: on-board Ambush units of either seat are reconciled before Round 1

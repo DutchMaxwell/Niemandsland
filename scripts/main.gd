@@ -3881,20 +3881,16 @@ func _coop_close_seat(seat: int) -> String:
 	return ""
 
 
-func _coop_sync_ready_close() -> void:
-	if not _online_ai_room() or not _turn_is_host() or opr_army_manager == null \
-			or not opr_army_manager.is_deployment_phase() or not bool(_solo_deploy_fsm.get("human_turn", false)):
-		return
-	var out_seats: Array = _solo_deploy_fsm.get_or_add("out_seats", [])
-	for seat in _coop_human_seats():
-		if network_manager.is_slot_ready(seat) and not out_seats.has(seat):
-			_coop_close_seat(seat)
-			if not bool(_solo_deploy_fsm.get("human_turn", false)):
-				return
-	if not out_seats.is_empty() and _coop_human_seats().all(func(s: int) -> bool: return out_seats.has(s)):
-		_solo_deploy_fsm["human_turn"] = false
-		_solo_deploy_fsm["human_out"] = true
-		_solo_deploy_phase_advance(solo_controller.human_slot)
+func _coop_close_all_seats() -> String:
+	for s in _coop_human_seats():
+		var why := _coop_close_seat(s)
+		if not why.is_empty():
+			if s != _deploy_local_press_seat():
+				_solo_show_toast(why)
+			return why
+		if not bool(_solo_deploy_fsm.get("human_turn", false)):
+			return ""
+	return ""
 
 
 func _coop_deploy_prompt() -> Dictionary:
@@ -5998,7 +5994,7 @@ func _solo_deploy_newly_placed_human(units: Array) -> Array:
 
 func _solo_deploy_human_out(seat: int) -> String:
 	if seat > 0:
-		return _coop_close_seat(seat)
+		return _coop_close_all_seats()
 	_solo_deploy_fsm["human_turn"] = false
 	_solo_deploy_fsm["human_out"] = true
 	_solo_deploy_phase_advance(solo_controller.human_slot)
@@ -16623,7 +16619,6 @@ func _on_player_left(peer_id: int) -> void:
 	# earlier slot-keyed guard mis-indexed slot_to_peer with a peer-id value — review MF3.)
 	_cleanup_peer_presence(peer_id)
 	_rebuild_roster()
-	_coop_sync_ready_close()
 	print("Player %d left! Total: %d" % [peer_id, player_count])
 
 
@@ -20790,6 +20785,13 @@ func _on_start_game_pressed() -> void:
 	if copy_refuses():
 		return
 	if network_manager != null and network_manager.is_multiplayer_active():
+		if _online_ai_room() and _turn_is_host() and opr_army_manager != null and opr_army_manager.is_deployment_phase() \
+				and not _solo_deploy_fsm.is_empty() and str(_solo_deploy_fsm.get("phase", "done")) != "done":
+			if not bool(_solo_deploy_fsm.get("human_turn", false)) or _solo_deploy_fsm.has("phases"):
+				_solo_show_toast("Finish the current deployment step first.")
+				return
+			_coop_close_all_seats()
+			return
 		var want_ready: bool = not network_manager.is_local_ready()
 		# Readying UP is a start intent and faces the gate; un-readying never is.
 		if want_ready and _deployment_gate_refuses_start():
@@ -20990,7 +20992,6 @@ func _game_meta_factions() -> Array:
 ## Host-side ready tally changed (a player readied/un-readied). Refresh the waiting readout.
 func _on_ready_state_changed(_all_ready: bool, _count: int, _total: int) -> void:
 	_update_game_phase_ui()
-	_coop_sync_ready_close()
 
 
 ## The table of this player's Ready is gone, or a unit of theirs is on the tray again: the line under the button says so
