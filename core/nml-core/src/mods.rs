@@ -108,7 +108,7 @@ impl State {
         rule_on(epoch, crate::acts::PENDING_EPOCH_SPEED_DEBUFF_MODEL) && self.speed_debuff.get(u).is_some_and(|row| !row.is_empty())
     }
 
-    pub(crate) fn mark_speed_debuff(&mut self, u: usize, pick: SpeedDebuff) {
+    pub fn mark_speed_debuff(&mut self, u: usize, pick: SpeedDebuff) {
         if !rule_on(self.command_epoch, crate::acts::PENDING_EPOCH_SPEED_DEBUFF_MODEL)
             || pick.0 >= self.wounds[u].len() || self.wounds[u][pick.0] <= 0
             || self.speed_model_number(u, pick.0) != pick.1 { return; }

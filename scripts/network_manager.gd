@@ -97,6 +97,7 @@ const SLOT_RESERVED_PEER: int = 0
 ## ARBITRARY key into it from the wire, so both directions are gated on this list. Adding a key here
 ## is a deliberate act — it says "this number is rules-relevant, invisible, and both tables need it".
 const SYNCABLE_UNIT_PROPERTIES: PackedStringArray = [
+	"speed_debuff",  # Pending live slots and card numbers. Null clears the entire row.
 	"spot_markers",     # Precision Spotter marks (int). The token on the table is a plain boolean.
 	"ambush_arrived_round",  # the round a unit arrived from Ambush / Reinforcement (int): the seize lock and the arrival bonuses read it
 	"tag_markers",      # Precision Tag marks (int) — the Spotter pool's once-per-game sister.
@@ -1535,11 +1536,13 @@ func _sender_owns(sender: int, unit: GameUnit) -> bool:
 	return seat > 0 and seat == int(unit.unit_properties.get("player_id", 0))
 
 
-## RPC: Sync unit activation state
+## RPC: Sync unit activation state. `told_in`: the round of the table that tells it (-1: it does not say).
 @rpc("any_peer", "call_remote", "reliable")
-func sync_unit_activation(unit_id: String, activated: bool, activation_round: int) -> void:
+func sync_unit_activation(unit_id: String, activated: bool, activation_round: int, told_in: int = -1) -> void:
 	if not army_manager:
 		return
+	if told_in >= 0 and told_in < army_manager.current_round:
+		return   # the next round has begun meanwhile, and with it every unit is fresh, at the table that told it too
 
 	var game_unit = army_manager.get_game_unit_by_id(unit_id)
 	if is_host and game_unit and activated and game_unit.is_activated and game_unit.activation_round == activation_round:
@@ -1956,7 +1959,8 @@ func broadcast_turn_state(slot: int, pending_replies: int = -1, ai_took_last_act
 
 func broadcast_unit_activation(game_unit: GameUnit) -> void:
 	if is_multiplayer_active() and game_unit:
-		_remote_call("sync_unit_activation", [game_unit.unit_id, game_unit.is_activated, game_unit.activation_round], 0)
+		_remote_call("sync_unit_activation", [game_unit.unit_id, game_unit.is_activated, game_unit.activation_round,
+			army_manager.current_round if army_manager else -1], 0)
 
 
 func broadcast_reanimation(unit_id: String, round_no: int, restored: Array) -> void:
