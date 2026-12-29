@@ -2199,8 +2199,8 @@ fn step_recorded(statics: &[UnitStatic], state: &State, unit: &str, terrain: &Te
         if enforce { return ActStep::Refused { index, reason }; }
         moved.push(LogLine { rule: "bounding", category: Category::Movement, side: state.player[si], text: reason, detail: None });
     }
-    // a player's charge snaps with the inches it rolled, as a recorded act carries them
-    let mut traced = if kind == CHARGE { paid_bounding_in.traced() } else { Vec::new() };
+    // a move goes by the inches the table rolled for it at the start, as a recorded act carries them
+    let mut traced = if matches!(kind, ADVANCE | RUSH | CHARGE) { paid_bounding_in.traced() } else { Vec::new() };
     if let Some(Input::TeleportSpace { who, .. }) = t.get(at_intent - 1) { traced.extend(who.iter().map(|k| crate::placement::chosen(k))); }
     let traced = Some(traced).filter(|list| !list.is_empty());
     let action = Action { kind, unit: unit.to_string(), dest: None, shoot, charge, patient: false, split, traced, teleport };
