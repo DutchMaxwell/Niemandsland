@@ -242,3 +242,33 @@ fn a_survivor_without_a_start_cannot_spend_the_fallen_models_inches() {
         assert_eq!(shot.rolls.len(), 1, "only the Dangerous Terrain test");
     }
 }
+
+#[test]
+fn carried_difficult_caps_a_shrouded_charge_with_only_member_limits() {
+    let (mut st, statics) = board(&[], &["Slow"], 0, 6.5, EPOCH);
+    st.command_epoch = EPOCH;
+    st.shroud[2] = Some([2., 6.]);
+    st.buffs[0].push(super::v361_buff_grants::grant("Difficult Terrain"));
+    let t = open_ground();
+    let vs = crate::activation::charge_vs(&statics, &st, 0, 2, 12., EPOCH);
+    assert!(vs.models.is_empty());
+    assert_eq!(vs.own, [(0, 10.), (1, 6.)]);
+    let planned = crate::mv::charge_band::ChargeBand::of_members(vs.own);
+    let mr = crate::mv::step::MoveRules { rules_epoch: EPOCH };
+    let land = mr.charge_move_direct(&st, &t, 0, 2, &planned, true, true, crate::mv::FAST_PLANNER_GUARD).unwrap();
+    assert_eq!(land.band().each(&st, 0), [6., 6., 6.]);
+    assert!(!mr.charge_reaches_contact(&st, &t, 0, 2, &planned, true));
+    assert_eq!(speed_charge_in(&statics, &st, Some(&t), 0, 2, EPOCH).1, 6.);
+}
+
+#[test]
+fn a_charge_before_joined_movement_cannot_have_separate_member_limits() {
+    let epoch = crate::acts::PENDING_EPOCH_JOINED_MOVEMENT - 1;
+    let (mut st, statics) = board(&[], &["Slow"], 0, 6.5, epoch);
+    st.command_epoch = epoch;
+    st.shroud[2] = Some([2., 6.]);
+    st.buffs[0].push(super::v361_buff_grants::grant("Difficult Terrain"));
+    let vs = crate::activation::charge_vs(&statics, &st, 0, 2, 12., epoch);
+    assert!(vs.own.is_empty() && vs.models.is_empty());
+    assert!(crate::model_allowance::charge_of_members(&st, 0, epoch, vec![(0, 10.), (1, 6.)]).is_err());
+}

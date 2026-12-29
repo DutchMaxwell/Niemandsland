@@ -2672,7 +2672,7 @@ fn charge_by(self, state: &State, t: &Terrain, si: usize, ci: usize, band: &Char
     let mut land = ch.execute(band_in, avoid_diff, &radii_m);
     // After the shared approach, each base has its own distance left. Difficult ground caps each at six.
     if !band.models.is_empty() || !band.own.is_empty() {
-        let capped = land.budget_in < band_in || (!band.models.is_empty() && land.notes.difficult_cap)
+        let capped = land.budget_in < band_in || land.notes.difficult_cap
             || (!ignores_difficult && self.cap_after_snap(state, t, &land, si));
         if !capped || !band.models.is_empty() {
             land.notes.models.clone_from(&band.models);
