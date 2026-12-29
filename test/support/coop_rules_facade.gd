@@ -31,7 +31,10 @@ static func aura_casters(sc: SoloController, slot: int, caster_unit: GameUnit, e
 
 
 static func human_sides(main: Node) -> Array:
-	return CoreActivation._human_sides(main)
+	var s: Script = CoreActivation
+	if s.get_script_method_list().any(func(m: Dictionary) -> bool: return str(m["name"]) == "_human_sides"):
+		return s.call("_human_sides", main)
+	return CoreActivation.human_seats(main)
 
 
 static func units_controlling(sc: SoloController, pos: Vector3, slot: int) -> int:

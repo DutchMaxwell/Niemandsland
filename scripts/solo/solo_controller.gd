@@ -6157,7 +6157,7 @@ func _nearest_uncontrolled_objective(from: Vector3, activating_unit: GameUnit = 
 		var enemy_near: int = _units_controlling(o, human_slot, null)
 		# The AI controls it (skip) when it already owns it, or has a strict non-shaken majority within 3"
 		# (excluding the unit deciding right now, so it never abandons a marker only it is holding).
-		if owner == ai_slot or owner == side_for(ai_slot) or _units_controlling(o, ai_slot, activating_unit) > enemy_near:
+		if owner == side_for(ai_slot) or _units_controlling(o, ai_slot, activating_unit) > enemy_near:
 			continue
 		var holdable: bool = enemy_near == 0   # no enemy contesting → a unit here can seize and keep it
 		var unclaimed: bool = not spread or runners_on(o) == 0
