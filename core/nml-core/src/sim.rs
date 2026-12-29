@@ -17615,17 +17615,6 @@ fn resolve_with(
             limits.push(next.movement_change(m.unit, m.model, seams.rules_epoch).apply(full, kind));
         }
     }
-    if feat_in != 0.0 {
-        let at = standing_member(&next, si, seams).unwrap_or(si); // the member whose feat the band above read
-        Rc::make_mut(&mut next.feats_used)[si].push(
-            statics[next.roster.profile[at]]
-                .speed_feat
-                .as_ref()
-                .expect("granted ⇒ stamped")
-                .name
-                .clone(),
-        );
-    }
     let musician = command_musician_in(statics, &next, si, kind, seams.rules_epoch).1
         .or_else(|| named(|p| p.cmd).first().map(|&(u, _)| format!("Musician: {} moves +1\"", called(u)))); // another member's (AoF)
     if let (Some(line), Some((tray, shot))) = (musician, dice.as_mut()) {
@@ -17690,15 +17679,6 @@ fn resolve_with(
             shot.log.push(line);
         }
     }
-    if feat_in != 0.0 {
-        if let Some((_, shot)) = dice.as_mut() {
-            shot.log.push(format!(
-                "Speed Feat: {} — +{feat_in:.0}\" {} band this activation (once per game)",
-                statics[pi_s].name,
-                if kind == ADVANCE { "Advance" } else { "Rush" }
-            ));
-        }
-    }
     let mut moved = false;
     // D5-1 — what the band still has left after the charge move, and so what
     // the melee snap may spend (solo_controller.gd:8659). Infinite while the
@@ -17720,6 +17700,7 @@ fn resolve_with(
     let mut hold = false;
     // Rules 3.6 Aircraft (`EPOCH_73_V36`): the straight run replaces the band move, no planner/spacing/Dangerous test (:3080).
     let mut flew = false;
+    let mut flight_log = None; // Speed Feat precedes the flight in the log, but needs the landing verdict.
     // One-core P3: a supplied tray may carry the player's own per-model end positions for an
     // ADVANCE or RUSH, and from `EPOCH_115_PLACED_CHARGE` a CHARGE; they replace every move arm below. Seeded trays never
     // carry one (inert); a placed CHARGE recorded below the epoch keeps the core's own charge move (ff golden g7_melee).
@@ -17745,7 +17726,7 @@ fn resolve_with(
                 statics[pi_s].name, (d[2] as f64).atan2(d[0] as f64).to_degrees()
             );
             trace_rule("aircraft", "Aircraft", &line);
-            if let Some((_, shot)) = dice.as_mut() { shot.log.push(line); }
+            flight_log = Some(line);
         }
     }
     if placed.is_none() && seams.movement && !seams.plain_only && kind == CHARGE && band_in > 0.0 {
@@ -17781,6 +17762,22 @@ fn resolve_with(
             }
         }
     }
+    // A block that only pivoted keeps its turned pose. Its action, including the volley, is a Hold.
+    let turned = landing.as_mut().is_some_and(|land| land.settle_block_turn(&next, kind, seams.rules_epoch));
+    if feat_in != 0.0 && !turned {
+        let at = standing_member(&next, si, seams).unwrap_or(si);
+        let feat = statics[next.roster.profile[at]].speed_feat.as_ref().expect("granted ⇒ stamped");
+        Rc::make_mut(&mut next.feats_used)[si].push(feat.name.clone());
+        if let Some((_, shot)) = dice.as_mut() {
+            shot.log.push(format!(
+                "Speed Feat: {} — +{feat_in:.0}\" {} band this activation (once per game)",
+                statics[pi_s].name,
+                if kind == ADVANCE { "Advance" } else { "Rush" }
+            ));
+        }
+    }
+    if let (Some(line), Some((_, shot))) = (flight_log, dice.as_mut()) { shot.log.push(line); }
+    let kind = if turned { HOLD } else { kind };
     // `Seams::legal_landing` judges the move this resolve SOLVED (a plain Advance / Rush). A root charge carries no landing
     // here (`plain_only`): the table lands a charge through its own charge solve, snap and step, so it is not judged.
     if let (true, Some(land), Cover::Board(t)) = (seams.legal_landing, landing.as_ref(), cover) {
@@ -17790,7 +17787,7 @@ fn resolve_with(
     }
     if let Some(land) = landing.as_ref() {
         land.spend_sidestep(&mut next);
-        moved = true;
+        moved = !turned;
         // G4-C7b (Regroup, `EPOCH_73_V36`): a unit that starts out of coherency spends its advance gathering — the
         // move port ran the placement gate on it; the log names the rule.
         if let (Cover::Board(t), true, Some((_, shot))) = (cover, kind == ADVANCE, dice.as_mut()) {
@@ -17799,7 +17796,11 @@ fn resolve_with(
             }
         }
         // Wave 4 (port-entrenched) — every EXECUTED move stamps (main.gd:7786).
-        stamp_moved(&mut next, si, seams.hero_attach, seams.rules_epoch);
+        if moved {
+            stamp_moved(&mut next, si, seams.hero_attach, seams.rules_epoch);
+        } else if let Some((tray, shot)) = dice.as_mut() {
+            say_move_lines(vec![format!("Hold: {} turns on the spot and holds", statics[pi_s].name)], next.player[si], tray, shot);
+        }
         land.place(&mut next);
         if let Some((tray, shot)) = dice.as_mut() { say_move_lines(land.notes.lines.clone(), next.player[si], tray, shot); }
         // Rules-must-log (main.gd:1210-1212): a climb names the Terrain rule and the inches it cost.
@@ -18139,7 +18140,12 @@ fn resolve_with(
         && !next.dormant[si];
     if ((moved && !flew) || activated_in_it) && !seams.no_dangerous {
         if let Some((tray, shot)) = dice.as_mut() {
-            let n = dangerous_dice(statics, state, &next, si, seams, landing.as_ref(), cover, shot, false);
+            // Only a pivot ignores the end bases. A regular Hold can follow a placement.
+            let pivot = !moved && (turned || tray.placed().is_some_and(|p| {
+                crate::activation::block_only_turned(state, si, kind, p, tray.placed_pose(), seams.rules_epoch)
+            }));
+            let (at, way) = if pivot { (state, None) } else { (&next, landing.as_ref()) };
+            let n = dangerous_dice(statics, state, at, si, seams, way, cover, shot, false);
             if n > 0 {
                 let (ignored, hurt) = crate::dangerous::take_toll(statics, &mut next, si, n, cover, seams, tray, shot);
                 if let Some(before) = hurt {
