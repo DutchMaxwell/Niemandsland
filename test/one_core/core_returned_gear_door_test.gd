@@ -12,8 +12,9 @@ func after_test() -> void:
 	_t = null
 
 
-## Three of five fall in a volley and two return: by the core's own plan, or as the owner names them (`%s`: the unit).
-func test_the_model_that_returns_has_its_own_gear(pick: String, test_parameters := [["auto"], ["dead:%s:1,dead:%s:2"], ["dead:%s:2,dead:%s:0"]]) -> void:
+## Three of five fall in a volley and two return: the first two of the fallen by the core's own plan, or those the owner names, in his order.
+func test_the_model_that_returns_has_its_own_gear(named_by_owner: bool, who: Array, test_parameters := [
+		[false, [0, 1]], [true, [1, 2]], [true, [2, 0]]]) -> void:
 	_t = await SkirmishTable.boot(self, "H")
 	_t.need_epoch(256)
 	var foe := _t.unit("gf", 1, "Foe", 1, 9, 0.0, 0.0, {"name": "Cannon", "range_in": 24, "attacks": 3, "count": 1, "rules": []})
@@ -23,7 +24,7 @@ func test_the_model_that_returns_has_its_own_gear(pick: String, test_parameters 
 		(bots.models[i] as ModelInstance).properties["weapons"] = [{"name": "Gun %d" % i}]
 	var core := DangerousHarness.core_node(_t.main)
 	var board := CoreActivation.capture(_t.main)
-	var shot := _play(core, board, foe, [{"t": "begin"}, {"t": "intent", "kind": AiDecision.Action.HOLD, "shoot": bots.unit_id}], "")
+	var shot := _play(core, board, foe, [{"t": "begin"}, {"t": "intent", "kind": AiDecision.Action.HOLD, "shoot": bots.unit_id}])
 	for landing: Dictionary in shot["landings"]:
 		for hit: Dictionary in landing["models"]:
 			(bots.models[int(hit["slot"])] as ModelInstance).is_alive = not hit["dead"]
@@ -31,8 +32,11 @@ func test_the_model_that_returns_has_its_own_gear(pick: String, test_parameters 
 	var standing := {}
 	var fallen := {}
 	CoreActivation.reanimation_models(bots, standing, fallen)
-	var start := _play(core, int(shot["handle"]), bots, [{"t": "begin"}, {"t": "start"}], pick.replace("%s", bots.unit_id))
-	assert_int(start["revived"].size()).override_failure_message(str(start)).is_equal(2)
+	var inputs := [{"t": "begin"}, {"t": "start"}]
+	if named_by_owner:   # the core asks only who brings the question along, as the table does for a person
+		inputs.append({"t": "choice", "id": "reanimation:" + bots.unit_id, "option": ",".join(who.map(func(k: int) -> String: return "dead:%s:%d" % [bots.unit_id, k]))})
+	var start := _play(core, int(shot["handle"]), bots, inputs)
+	assert_array(start["revived"].map(func(r: Dictionary) -> int: return int(r["dead"]))).override_failure_message(str(start)).is_equal(who)
 	CoreActivation._land_reanimation(_t.main, bots, start["revived"], start["healed"], standing, fallen)
 	var kits: Array = core.plain_of(int(start["handle"]))["units"][bots.unit_id]["kits"]
 	var guns: Array = kits.map(func(kit: Dictionary) -> String: return kit["weapons"][0])
@@ -53,7 +57,7 @@ func _gun(m: ModelInstance) -> String:
 
 
 ## The core alone on `h`: every attack hits, every save fails, two of the dice for the return succeed.
-func _play(core: Object, h: int, unit: GameUnit, inputs: Array, pick: String) -> Dictionary:
+func _play(core: Object, h: int, unit: GameUnit, inputs: Array) -> Dictionary:
 	for _step in 12:
 		var r: Dictionary = core.step_activation(h, unit.unit_id, inputs, false)
 		if r["step"] == "need_roll":
@@ -61,8 +65,6 @@ func _play(core: Object, h: int, unit: GameUnit, inputs: Array, pick: String) ->
 			for i in int(r["faces"]):
 				faces.append(1 if r["kind"] == "defense" or r["kind"] == "reanimation" and i > 1 else 6)
 			inputs.append({"t": "faces", "faces": faces})
-		elif r["step"] == "need_choice":
-			inputs.append({"t": "choice", "id": r["id"], "option": pick})
 		else:
 			assert_str(r["step"]).override_failure_message(str(r)).is_equal("done")
 			return r
