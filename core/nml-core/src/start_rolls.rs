@@ -61,7 +61,9 @@ fn rolled_as(spec: &PlaceSpec) -> &str {
 pub fn roll_each(statics: &[UnitStatic], state: &State, si: usize, rules_epoch: u32, rng: &mut GodotRng) -> (StartInches, Vec<String>) {
     let stat = |u: usize| &statics[state.roster.profile[u]];
     let bearers: Vec<(usize, &PlaceSpec)> = members(state, si, rules_epoch).into_iter().filter_map(|u| Some((u, stat(u).bounding_place.as_ref()?))).collect();
-    let (mut rolled, mut out, mut told): (Vec<(&str, Vec<i64>)>, _, Vec<(&str, Vec<String>)>) = (Vec::new(), StartInches::default(), Vec::new());
+    let mut rolled: Vec<(&str, Vec<i64>)> = Vec::new();
+    let mut told: Vec<(&str, Vec<String>)> = Vec::new();
+    let mut out = StartInches::default();
     for &(u, spec) in &bearers {
         let name = rolled_as(spec);
         if !rolled.iter().any(|(n, _)| *n == name) {
