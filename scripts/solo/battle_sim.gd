@@ -234,6 +234,7 @@ const TWO_BEARERS_EPOCH := 104
 const TURNED_OVAL_BASE_EPOCH := 240
 ## Mirror of the core's `PENDING_EPOCH_CASTER_GROUP`: the card's model numbers are captured from this epoch on.
 const CASTER_GROUP_NUMBERS_EPOCH := 246
+const SPEED_DEBUFF_EPOCH := 247
 
 
 ## KIT-BEARER-NAME: the index in `u.models` of the model carrying `rule` (Banner or Musician) - the first whose equipment
@@ -340,7 +341,7 @@ static func capture(army: OPRArmyManager, objectives_provider: Callable = Callab
 		var radii: Array = []
 		var base_turns: Array = []
 		var model_numbers: Array = []   # Card numbers (from 1), slot-aligned with wounds
-		var track_models := AiActRecorder.rules_epoch >= 247
+		var track_models := AiActRecorder.rules_epoch >= SPEED_DEBUFF_EPOCH
 		var collect_numbers := track_models or (AiActRecorder.rules_epoch >= CASTER_GROUP_NUMBERS_EPOCH and u.has_special_rule("Caster Group"))
 		var kits: Array = []   # tray-exact S2: one _model_kit per living model, aligned with positions
 		# Arrivals S1: a unit still on the tray (Ambush reserve) enters the

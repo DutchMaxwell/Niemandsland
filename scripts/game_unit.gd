@@ -106,7 +106,10 @@ func get_alive_models_with_attached() -> Array[ModelInstance]:
 ## A casualty shifts the live slot, never the number printed on the model card.
 func live_speed_marks(numbers: Array) -> Array:
 	var marks: Array = []
-	for pick in unit_properties.get("speed_debuff", []):
+	var raw: Variant = unit_properties.get("speed_debuff")
+	if not raw is Array:
+		return marks
+	for pick in raw:
 		if pick is Array and pick.size() == 2:
 			var slot := numbers.find(int(pick[1]))
 			if slot >= 0:

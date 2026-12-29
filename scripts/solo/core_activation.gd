@@ -576,6 +576,29 @@ static func on_move_path(main, gu: GameUnit) -> bool:
 ## The core that holds the sessions' handles.
 static var _board_core: Object = null
 
+## Before Start all the range rings and drag limits in a frame can read the same board.
+static var _ring_board := {}
+
+
+static func _release_ring_board() -> void:
+	if not _ring_board.is_empty():
+		_ring_board.core.release(_ring_board.handle)
+		_ring_board = {}
+
+
+static func _ring_capture(main) -> int:
+	var frame := Engine.get_process_frames()
+	if not _ring_board.is_empty() and _ring_board.frame == frame and _ring_board.main_id == main.get_instance_id():
+		return _ring_board.handle
+	_release_ring_board()
+	var h := capture(main)
+	if h != 0:
+		_ring_board = {"frame": frame, "main_id": main.get_instance_id(), "core": _board_core, "handle": h}
+		var tree: SceneTree = main.get_tree()
+		if not tree.process_frame.is_connected(_release_ring_board):
+			tree.process_frame.connect(_release_ring_board, CONNECT_ONE_SHOT)
+	return h
+
 
 ## A core handle for the board as it stands (BattleSim.capture, plain form, gate reads); 0 on failure. `ai`: the AI activation's board, whose table once-records
 ## the landing compares against later (`land_late_once_records`); with `at_start`, the last way walked is then that unit's own. The first
@@ -4642,6 +4665,7 @@ static var _tables := 0   # goes up with each table that is replaced (reset_all)
 static func open_session(main, gu: GameUnit, rean_before: Variant = -999, again := false) -> bool:
 	if not is_lifecycle_unit(main, gu) or _sessions.has(gu.unit_id):
 		return false
+	_release_ring_board()
 	var h := capture(main)
 	if h == 0:
 		return false
@@ -4783,23 +4807,20 @@ static func bands(main, gu: GameUnit, member: GameUnit = null, model: ModelInsta
 	var host := acting(part)
 	if part == null:
 		return {}
-	var preview := model != null and AiActRecorder.rules_epoch >= 247
+	var preview := model != null and AiActRecorder.rules_epoch >= BattleSim.SPEED_DEBUFF_EPOCH
 	if not _sessions.has(host.unit_id) or not on_move_path(main, host):
 		# Before Start there is no take-off snapshot. Capture only for a marked group.
 		if preview and ([host] + host.get_attached_heroes()).any(
 				func(u: GameUnit): return u.unit_properties.has("speed_debuff")):
-			var fresh := capture(main)
+			var fresh := _ring_capture(main)
 			if fresh != 0:
-				var door: Object = main.solo_controller._core_node_ready()
-				var ring: Dictionary = door.mover_preview(fresh, part.unit_id, model.model_index + 1, rolled_inches(host, true))
-				door.release(fresh)
-				return ring
+				return _ring_board.core.mover_preview(fresh, part.unit_id, model.model_index + 1, rolled_inches(part, true))
 		return {}
 	var sc: SoloController = main.solo_controller
 	var core: Object = sc._core_node_ready() if sc != null else null
 	var h := int(_sessions[host.unit_id]["handle"])
 	if preview and core != null:
-		var own: Dictionary = core.mover_preview(h, part.unit_id, model.model_index + 1, rolled_inches(host))
+		var own: Dictionary = core.mover_preview(h, part.unit_id, model.model_index + 1, rolled_inches(part))
 		if not own.is_empty():
 			return own
 	var a: Dictionary = core.move_allowance(h, part.unit_id) if core != null else {}
@@ -8140,6 +8161,7 @@ static func _say_cut(main, unit: GameUnit) -> void:
 ## header's). The store is static, so the game's lifecycle calls this: main's `_exit_tree` (quit to menu, which a new game
 ## follows) and its save load.
 static func reset_all(main) -> void:
+	_release_ring_board()
 	_tables += 1
 	_follow_ups = 0
 	ActionReservation.reset()

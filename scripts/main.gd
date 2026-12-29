@@ -11795,7 +11795,7 @@ func _solo_pick_speed_model(options: Array) -> String:
 		rings.append(ring)
 	if allowed.is_empty():
 		return "auto"
-	var strip := "Speed Debuff: click a marked model to slow its next move."
+	var strip := "Speed Debuff: click the model to slow down."
 	var outcome: Array = []
 	_solo_model_pick = {"chain": chain, "allowed": allowed, "outcome": outcome, "strip": strip}
 	var skip := func() -> void: outcome.append({})
@@ -21768,6 +21768,7 @@ func _init_radial_menu() -> void:
 	model_auras.name = "ModelAuras"
 	add_child(model_auras)
 	radial_menu_controller.model_deleted.connect(_on_model_removed_stain)
+	radial_menu_controller.model_deleted.connect(_drop_removed_speed_mark)
 	radial_menu_controller.unit_deleted.connect(_on_unit_deleted)
 
 	# Connect object manager's right-click signal to open the menu
@@ -21780,6 +21781,15 @@ func _init_radial_menu() -> void:
 	# same HUD treatment. The dock only ever rebuilt on army_spawned, so without this a runtime unit
 	# was on the table but had no card and no markers.
 	opr_army_manager.runtime_unit_created.connect(_on_runtime_unit_created)
+
+
+## Remove and a manual wound loss both park the model. Revive must not bring its mark back.
+func _drop_removed_speed_mark(model: ModelInstance) -> void:
+	var unit := model.unit as GameUnit
+	if unit != null and unit.unit_properties.has("speed_debuff"):
+		var numbers := unit.get_alive_models().map(func(m: ModelInstance): return m.model_index + 1)
+		var marks := unit.live_speed_marks(numbers)
+		_sync_unit_property(unit, "speed_debuff", null if marks.is_empty() else marks)
 
 
 ## Handle context menu request from object manager

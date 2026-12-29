@@ -97,3 +97,9 @@ func test_save_after_a_loss_and_replay_over_the_relay() -> void:
 	assert_array(loaded.unit_properties.get("speed_debuff", [])).is_equal([[0, 2]])
 	sender.broadcast_unit_property(original, "speed_debuff", null)
 	assert_bool(loaded.unit_properties.has("speed_debuff")).is_false()
+
+
+func test_only_an_array_can_supply_marks() -> void:
+	var unit := GameUnit.new()
+	unit.unit_properties.speed_debuff = {[0, 1]: true}
+	assert_array(unit.live_speed_marks([1])).is_empty()

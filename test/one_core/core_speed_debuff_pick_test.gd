@@ -124,3 +124,61 @@ func test_repick_subtracts_only_this_movers_walk() -> void:
 	var second := await _drag_model(n, Vector2.LEFT, 1.0)
 	assert_float(first[0]).is_equal_approx(4.0, 0.05)
 	assert_float(second[0]).is_equal_approx(3.0, 0.05)
+
+
+func test_joined_rings_use_each_bearers_roll() -> void:
+	AiActRecorder.rules_epoch = 249
+	var squad := _human("Rifles", ["Wolfborn"])
+	var hero := _human("Hero", ["Hero", "Enhanced Wolfborn"], 1)
+	for u in [squad, hero]:
+		u.unit_properties.faction_folder = "wolf_brothers"
+	hero.unit_properties.attached_to = squad
+	squad.unit_properties.attached_heroes = [hero]
+	hero.unit_properties.speed_debuff = [[0, 1]]
+	squad.unit_properties.bounding_roll = {"round": 1, "in": {squad.unit_id: 1.0, hero.unit_id: 4.0}}
+	assert_float(CoreActivation.bands(_main, squad, hero, hero.models[0]).advance).is_equal(10.0)
+	assert_bool(CoreActivation.open_session(_main, squad)).is_true()
+	assert_float(CoreActivation.bands(_main, squad, squad, squad.models[0]).advance).is_equal(7.0)
+	assert_float(CoreActivation.bands(_main, squad, hero, hero.models[0]).advance).is_equal(8.0)
+
+
+func test_twenty_models_share_one_capture_per_frame() -> void:
+	var squad := _human("Rifles", [], 20)
+	squad.unit_properties.speed_debuff = [[0, 1]]
+	var captures := [0]
+	_main.solo_controller.objectives_provider = func() -> Array:
+		captures[0] += 1
+		return []
+	for m in squad.models:
+		CoreActivation.bands(_main, squad, squad, m)
+	assert_int(captures[0]).is_equal(1)
+	await get_tree().process_frame
+	squad.unit_properties.speed_debuff = [[1, 2]]
+	assert_float(CoreActivation.bands(_main, squad, squad, squad.models[1]).advance).is_equal(4.0)
+	assert_int(captures[0]).is_equal(2)
+
+
+func test_remove_and_revive_leave_the_mark_off_both_tables() -> void:
+	var squad := _human("Rifles")
+	var m: ModelInstance = squad.models[1]
+	m.node.set_meta("game_unit", squad)
+	squad.unit_properties.speed_debuff = [[1, 2]]
+	var peer := GameUnit.from_dict(squad.to_dict())
+	var army: OPRArmyManager = auto_free(OPRArmyManager.new())
+	army.game_units[squad.unit_id] = peer
+	var sender = auto_free(preload("res://test/one_core/core_speed_debuff_table_test.gd").Relay.new())
+	sender.receiver = auto_free(preload("res://scripts/network_manager.gd").new())
+	sender.receiver.army_manager = army
+	var original: Node = _main.network_manager
+	var menu: Node = _main.radial_menu_controller
+	_main.network_manager = sender
+	menu.network_manager = sender
+	menu.delete_objects([m.node])
+	assert_bool(m.is_alive).is_false()
+	assert_bool(peer.models[1].is_alive).is_false()
+	menu._revive_single_model(m, squad)
+	_main.network_manager = original
+	menu.network_manager = original
+	for unit in [squad, peer]:
+		assert_bool(unit.models[1].is_alive).is_true()
+		assert_array(unit.unit_properties.get("speed_debuff", [])).is_empty()
