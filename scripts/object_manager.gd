@@ -962,6 +962,42 @@ func movement_origin(node: Node3D) -> Vector3:
 	return origins.get_or_add(node, node.global_position)
 
 
+## Where the loose figures of `unit` and its Heroes stand while a question is answered by a drag. A block goes back with its tray.
+func loose_places(unit: GameUnit) -> Dictionary:
+	var stood := {}
+	for m: ModelInstance in unit.get_alive_models_with_attached():
+		if is_instance_valid(m.node) and not m.node.get_parent() is RegimentTray:
+			stood[m.node] = m.node.global_position
+	return stood
+
+
+## Every step of a drag is sent as it goes. The answer lands from where the figures stood, and a place nobody has confirmed was
+## only shown: back with them, here and on every other table. All are sent, moved or not: another table may be a step ahead.
+func put_back(stood: Dictionary) -> void:
+	var batch: Array = []
+	for node in stood:
+		if is_instance_valid(node) and not is_parked(node):
+			node.global_position = stood[node]
+			if node.has_meta("network_id"):
+				batch.append_array([int(node.get_meta("network_id")), node.global_position.x, node.global_position.y, node.global_position.z])
+	if not batch.is_empty() and _is_networked():
+		_network_manager.broadcast_move_batch(batch)
+
+
+## A figure that has fallen, was removed or is aboard a transport: it lies beside the table and stays there.
+static func is_parked(node: Node3D) -> bool:
+	return node.get_meta("deleted", false) or node.get_meta("embarked", false)
+
+
+## Lets go of what is held or turned, as the mouse and the key do.
+func put_down() -> void:
+	if _is_rotating:
+		commit_rotation_capture()
+		_is_rotating = false
+	if _is_dragging:
+		_stop_dragging()
+
+
 ## Stop the formation where its first model would leave its own circle. The ray starts
 ## at this pickup, so the player can still move back across the original centre.
 func _limit_step(delta: Vector3) -> Vector3:
