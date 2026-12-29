@@ -6552,6 +6552,7 @@ static func _close_last_move(main, gu: GameUnit) -> bool:
 				main._log_rule_event(BattleLog.Category.MOVEMENT, str(a["log"]))
 		if stepped:
 			main._solo_spend_once_kind(gu, ["offered"])
+		_tell_start(main, gu)   # booked: a connection lost while the dice below are out does not take it back any more
 	s["ground_rolling"] = true   # a second End waits for the dice, those of the Morale Test too
 	await late_ground_test(main, gu, s, 0, {"from_terrain": true, "stepped": way})
 	if is_same(s, _sessions.get(gu.unit_id)) and not SoloController.unit_gone(gu) and not (last["step"] and _open_dash(main, gu)):
@@ -6606,7 +6607,6 @@ static func _open_dash(main, gu: GameUnit) -> bool:
 		return false
 	main._sync_unit_property(gu, "dash_round", round_no)
 	_begin_last_move(main, gu, float(d["inches"]), str(d["rule"]), "%s: %s rolled %.0f\"" % [d["rule"], rules_holder(gu).get_name(), d["inches"]])
-	_tell_start(main, gu)   # the step before it is booked: a lost connection does not take it back any more
 	return true
 
 

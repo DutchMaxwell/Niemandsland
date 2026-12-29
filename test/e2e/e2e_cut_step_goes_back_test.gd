@@ -140,8 +140,8 @@ func _rejoin() -> void:
 		_tray.node = (_t.main.opr_army_manager.regiments[_unit("Mine").unit_id] as Regiment).tray
 
 
-## The guest stays away: this table is the host now and knows what it was told of the activation.
-func _host_ends_it() -> void:
+## The activation is gone here, and this table knows of it what the host was told.
+func _forgotten() -> void:
 	var told: Array = _t.net.wire.filter(func(f: Dictionary) -> bool: return str(f["t"]) == "activation_start").duplicate(true)
 	for id: String in CoreActivation._sessions.keys():
 		CoreActivation.close_session(_t.main, id, false)
@@ -149,6 +149,11 @@ func _host_ends_it() -> void:
 	for f: Dictionary in told:
 		CoreActivation.on_start_told(_t.main, bytes_to_var(var_to_bytes(f["p"])), 1)
 	assert_dict(CoreActivation.told_start(1)).override_failure_message("fixture: the host knows of no start").is_not_empty()
+
+
+## The guest stays away: this table is the host now.
+func _host_ends_it() -> void:
+	_forgotten()
 	_t.net.peer_to_slot = {2: 2}
 	await CoreActivation.settle_cut(_t.main, 1, true)
 	assert_bool(_unit("Mine").is_activated).override_failure_message(_log()).is_true()
@@ -215,6 +220,39 @@ func test_the_ground_is_tested_once(away: bool, test_parameters := [[false], [tr
 	await _drag(1.0)
 	await _t.end(_unit("Mine"))
 	assert_int(_dangerous()).override_failure_message("no test for the step that ended:\n" + _log()).is_greater(0)
+
+
+## The step has ended and the dice for the ground under it are still out: it is booked, a lost link leaves it. The guest comes back, comes back
+## with the game started anew (then the host's word counts), or stays away.
+func test_a_step_whose_ground_is_tested_stays(how: String, test_parameters := [["back"], ["anew"], ["away"]]) -> void:
+	await _step_open("gf")
+	_mines()
+	await _drag(1.0)
+	var stood := _places()
+	var dice: DiceTray = _t.main.dice_roller_control
+	dice.set_physics_process(false)   # they do not come to rest
+	SoloHarness.instant(_t.main, false)
+	var ended: Array = []
+	(func() -> void:
+		await _t.end(_unit("Mine"))
+		ended.append(true)).call()
+	await _t.runner.simulate_frames(5)
+	assert_int(_said("steps up to 1")).override_failure_message("fixture: the step is not booked\n" + _log()).is_equal(1)
+	assert_bool(dice._rolling and ended.is_empty()).override_failure_message("fixture: no dice are out\n" + _log()).is_true()
+	var marks := _marks()
+	if how == "away":
+		await _host_ends_it()
+	else:
+		if how == "anew":
+			_forgotten()
+			_t.net.peer_to_slot = {2: 1}   # whose start the state to peer 2 carries
+		await _rejoin()
+	assert_array(_places()).override_failure_message(_log()).is_equal(stood)
+	assert_array(_marks()).override_failure_message(_log()).is_equal(marks)
+	assert_int(_said(BACK)).override_failure_message(_log()).is_equal(0)
+	dice.set_physics_process(true)
+	dice.show_faces(range(dice.dice_count).map(func(_i: int) -> int: return 6))
+	await _t.runner.simulate_frames(30)
 
 
 ## Nobody has moved for the step yet: there is nothing to take back and nothing to say.
