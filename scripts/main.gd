@@ -3641,10 +3641,10 @@ func _maybe_prompt_for_evaluation_sharing() -> void:
 		after_game_card.open_for(privacy_menu)
 
 
-func _solo_side_alive(pid: int) -> int:
+func _solo_side_alive(side: int) -> int:
 	var n := 0
-	for u in opr_army_manager.get_game_units_for_player(pid):
-		if u != null:
+	for u in opr_army_manager.get_all_game_units():
+		if u != null and side_for_slot(int(u.unit_properties.get("player_id", 0))) == side:
 			n += u.get_alive_count()
 	return n
 

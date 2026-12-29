@@ -184,3 +184,31 @@ func test_coop_vip_marker_walks_for_people_side_and_stands_for_computer_side(tim
 	Facade.vip_apply(_main, {"pos": Vector2(0.0, -18.0), "deploy_edge": -1})
 	assert_int(_main.terrain_overlay.get_objective_owner(0)).override_failure_message(
 		"VIP setup with AI defender on seat 3 must store side 2, not seat 3").is_equal(2)
+
+
+## No-marker survivor fallback (both seat orders): partner's seat holds many models and the computer
+## holds more than both people together -> NACHTMAHR wins and the survivors text shows the two side sums.
+func test_coop_survivor_fallback_sums_living_models_by_side_in_both_seat_orders(timeout := 120000) -> void:
+	for ai_seat: int in [3, 1]:
+		var partner_seat := 2 if ai_seat == 3 else 3
+		var human_seat := _setup_coop(ai_seat)
+		SoloController.mission_reset("end", {})
+		_main.opr_army_manager.game_units.clear()
+		_set_markers([], [])
+		var u_h: GameUnit = E2EBoot.make_unit(_main, human_seat, "Host_%d" % ai_seat, [Vector3(-0.4, 0, 0.0)])
+		var u_p: GameUnit = E2EBoot.make_unit(_main, partner_seat, "Partner_%d" % ai_seat, [
+			Vector3(-0.4, 0, 0.2), Vector3(-0.3, 0, 0.2), Vector3(-0.2, 0, 0.2)])
+		var u_a: GameUnit = E2EBoot.make_unit(_main, ai_seat, "Ai_%d" % ai_seat, [
+			Vector3(0.4, 0, -0.2), Vector3(0.4, 0, -0.1), Vector3(0.4, 0, 0.0),
+			Vector3(0.4, 0, 0.1), Vector3(0.4, 0, 0.2)])
+		for u: GameUnit in [u_h, u_p, u_a]:
+			_main.opr_army_manager.game_units[u.unit_id] = u
+		var words := Facade.show_game_summary(_main)
+		Facade.close_result_panel(_main)
+		assert_str(words).override_failure_message(
+			"AI seat %d: people's side must sum 1+3=4 surviving models\n%s" % [ai_seat, words]).contains("  You: 4\n")
+		assert_str(words).override_failure_message(
+			"AI seat %d: computer's side must sum 5 surviving models\n%s" % [ai_seat, words]).contains("  NACHTMAHR: 5")
+		assert_str(words).override_failure_message(
+			"AI seat %d: NACHTMAHR must win 5 to 4 surviving models\n%s" % [ai_seat, words]).contains("NACHTMAHR claims the field.")
+
