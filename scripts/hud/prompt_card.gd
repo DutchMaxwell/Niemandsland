@@ -220,7 +220,9 @@ static func _watch_answer(card: PromptCard, wait: AnswerWait, unanswered: Varian
 		await card.get_tree().process_frame
 	var result: Variant = unanswered if not is_instance_valid(card) or card._outcome.is_empty() else card._outcome[0]
 	if is_instance_valid(card) and card.animate and card.is_inside_tree() and not UiMotion.reduced():
-		await card._fade(false).finished
+		var tween := card._fade(false)
+		while is_instance_valid(card) and tween != null and tween.is_valid() and tween.is_running():
+			await tree.process_frame
 	if is_instance_valid(card):
 		card.queue_free()
 	wait.done.emit(result)

@@ -128,7 +128,8 @@ func _rebuild() -> void:
 func _pin_to_newest() -> void:
 	if not is_inside_tree() or _scroll == null:
 		return
-	get_tree().process_frame.connect(_apply_pin_to_newest, CONNECT_ONE_SHOT)
+	if not get_tree().process_frame.is_connected(_apply_pin_to_newest):
+		get_tree().process_frame.connect(_apply_pin_to_newest, CONNECT_ONE_SHOT)
 
 
 func _apply_pin_to_newest() -> void:

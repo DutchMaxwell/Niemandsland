@@ -8,6 +8,16 @@ const DIALOG_SCRIPT := "res://scripts/whats_new_dialog.gd"
 const STATE := "user://closed_panels_resume_test.cfg"
 
 
+func _unit(id: String, rules: Array) -> GameUnit:
+	var unit := GameUnit.new()
+	unit.unit_id = id
+	unit.unit_properties = {"name": id, "cost": 100, "quality": 4, "defense": 4, "special_rules": rules}
+	var model := ModelInstance.new()
+	model.is_alive = true
+	unit.models = [model]
+	return unit
+
+
 func after_test() -> void:
 	DirAccess.remove_absolute(STATE)
 
@@ -73,3 +83,46 @@ func test_unit_dock_closed_after_presented_fit_started() -> void:
 	_close_on_next_frame(dock)
 	dock.present_unit(unit)  # -> _resize_presented_to_fit awaits two frames
 	await _frames(3)
+
+
+func test_three_log_lines_in_one_frame() -> void:
+	var log_node: BattleLog = auto_free(BattleLog.new())
+	var panel: BattleLogPanel = auto_free(BattleLogPanel.new())
+	add_child(panel)
+	panel.bind(log_node)
+	for i in 3:
+		log_node.log_event(BattleLog.Category.GENERAL, "entry %d" % i)
+	await _frames(3)
+
+
+func test_the_newest_card_is_measured_when_two_are_built_in_one_frame() -> void:
+	var army: OPRArmyManager = auto_free(OPRArmyManager.new())
+	var small := _unit("small_unit", [])
+	var big := _unit("big_unit", ["Tough(3)", "Fast", "Fearless", "Furious", "Regeneration", "Strider", "Scout", "Ambush", "Stealth", "Relentless", "Impact(3)"])
+	for u: GameUnit in [small, big]:
+		army.game_units[u.unit_id] = u
+	var dock: UnitDock = auto_free(UnitDock.new())
+	add_child(dock)
+	dock.setup(army, null, null, null, null)
+	dock.present_unit(small)
+	await _frames(6)
+	dock.present_unit(big)
+	dock.present_unit(small)
+	dock.present_unit(big)
+	await _frames(6)
+	var want: float = dock._presented_height(dock._presented_content)
+	assert_float(absf(want - dock._presented.size.y)).is_less_equal(1.0)
+
+
+func test_prompt_card_freed_while_fading_out_still_answers() -> void:
+	var card := PromptCard.new("Question", "Body", "Yes", "No")
+	card.animate = true
+	add_child(card)
+	var answers: Array = []
+	var wait := card.answer()
+	wait.connect(func(value: Variant) -> void: answers.append(value))
+	await _frames(1)
+	card.ok_button.pressed.emit()
+	_close_on_next_frame(card)
+	await _frames(10)
+	assert_array(answers).contains_exactly([true])
