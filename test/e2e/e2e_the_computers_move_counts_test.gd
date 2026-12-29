@@ -15,9 +15,17 @@ func after_test() -> void:
 
 ## The computer's squad (with a Hero when `joined`), alone or aboard a truck, and the player's unit `gap` inches away. `does`: it
 ## shoots after its move, has swords only and "walks", "holds" as the lesson makes it, or has not acted yet ("waits").
-func _table(sys: String, joined: bool, aboard: bool, gap: float, does: String) -> GameUnit:
+func _table(sys: String, joined: bool, aboard: bool, gap: float, does: String, online := false) -> GameUnit:
 	_t = await SkirmishTable.boot(self, "S")
 	var main = _t.main
+	if online:   # a room with this computer seat: the table and the controller share one net, as in a game
+		_t.net = auto_free(SkirmishTable.WireNet.new())
+		_t.net.is_host = true
+		_t.net.army_manager = main.opr_army_manager
+		main.opr_army_manager.rules_automation = RulesAutomation.Level.AUTOMATIC
+		main.network_manager = _t.net
+		main.radial_menu_controller.network_manager = _t.net
+		main.solo_controller.network_manager = _t.net
 	var tray := Node3D.new()
 	main.add_child(tray)
 	main.opr_army_manager.army_trays[2] = tray
@@ -71,3 +79,19 @@ func test_the_players_shot_at_it(does: String, aboard: bool, gap: float, test_pa
 	var said := "\n".join(_t.lines)
 	assert_str(said).contains("Foe")
 	assert_bool(said.contains("Screened")).override_failure_message(said).is_equal(does in ["waits", "holds"])
+
+
+## The other tables hear each mark of each member, and once.
+func test_the_marks_go_over_the_wire_once(aboard: bool, gap: float, does: String, test_parameters := [
+		[false, 38.0, "walks"], [true, 38.0, "walks"], [true, 9.0, "shoots"], [false, 7.0, "walks"]]) -> void:
+	var squad := await _table("gf", true, aboard, gap, does, true)
+	var sent := []
+	for frame: Dictionary in _t.net.wire:
+		if frame["p"] is Dictionary and str(frame["p"].get("m", "")) == "sync_unit_property" and str(frame["p"]["a"][1]) in ["moved_round", "act_moved_round"]:
+			sent.append("%s %s %s" % frame["p"]["a"])
+	var wanted := []
+	for member: GameUnit in [squad] + squad.get_attached_heroes():
+		wanted.append_array(["%s moved_round 1" % member.unit_id, "%s act_moved_round 1" % member.unit_id])
+	sent.sort()
+	wanted.sort()
+	assert_array(sent).override_failure_message("%s\n%s" % [sent, "\n".join(_t.lines)]).is_equal(wanted)
