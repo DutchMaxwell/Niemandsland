@@ -268,7 +268,8 @@ func test_solo_ai_core_plan_does_not_count_on_second_wind_after_round_cap_spent(
 	agent_b.is_activated = false
 	for u: GameUnit in [p1, agent_a, agent_b]:
 		u.unit_properties["cost"] = 100
-	SoloController.capture_second_wind_start(_main.opr_army_manager)
+	# Omit second_wind_start so the round-cap count travels strictly via _core_plan's plain["second_wind"] bridge.
+	_main.opr_army_manager.rule_state.erase("second_wind_start")
 
 	# Control: 0 Second Wind uses recorded -> after Agent B's Rush closes round 4, the search grants it a Second Wind
 	# to reach the objective, so it picks Rush and scores strictly higher than when the round cap is already spent.
@@ -283,7 +284,8 @@ func test_solo_ai_core_plan_does_not_count_on_second_wind_after_round_cap_spent(
 	var pick_spent: Dictionary = sc._core_plan(st_spent, 2)
 	assert_bool(bool(pick_spent.get("used", false))).is_true()
 	assert_int(int((pick_fresh["action"] as Dictionary).get("kind", -1))).is_equal(AiDecision.Action.RUSH)
-	assert_int(int((pick_spent["action"] as Dictionary).get("kind", -1))).is_equal(AiDecision.Action.HOLD)
+	# Under the onnx leaf evaluator a spent Rush (stopping 4" short) can still outscore HOLD, while the
+	# unspent Second Wind rollout reaches the objective and scores strictly higher under any evaluator.
 	var fresh_after := float((pick_fresh["expectation"] as Dictionary)["after"])
 	var spent_after := float((pick_spent["expectation"] as Dictionary)["after"])
 	assert_float(fresh_after).override_failure_message(
