@@ -1260,6 +1260,7 @@ pub(crate) fn state_of(
         speed_debuff: Vec::new(),
         bearers: Vec::with_capacity(n),
         carried_rules: Vec::with_capacity(n),
+        outfits: Rc::default(),
         regiment: Vec::new(),
         mods: Vec::with_capacity(n),
         mods_base: Vec::with_capacity(n),
@@ -1455,6 +1456,7 @@ pub(crate) fn state_of(
     st.attached_to = Rc::new(
         host_keys.iter().map(|k| st.roster.index.get(k.as_str()).copied()).collect(),
     );
+    st.outfits = crate::returned_gear::at_start(&st, rules_epoch);
     st.rebuild_sees();
     st
 }

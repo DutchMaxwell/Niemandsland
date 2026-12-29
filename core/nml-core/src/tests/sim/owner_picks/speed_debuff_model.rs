@@ -124,7 +124,7 @@ fn returning_bases_shift_the_live_slot_and_do_not_inherit_the_pick() {
     st.model_numbers = vec![vec![], vec![], vec![8, 20, 22], vec![1]];
     let ActStep::Done { mut state, .. } = declare_at(EPOCH, &st, &statics, Some("b#0#8")) else { panic!() };
     for _ in 0..2 {
-        restore_model(&mut state, 2, [10. * IN2M, 0., 0.], IN2M, 1);
+        restore_model(&mut state, 2, None, [10. * IN2M, 0., 0.], IN2M, 1);
     }
     assert_eq!(plain_of(&state)["units"]["b"]["speed_debuff"], serde_json::json!([[2, 8]]));
     assert_ne!(state.model_numbers[2][0], state.model_numbers[2][1]);
