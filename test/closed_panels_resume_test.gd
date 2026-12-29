@@ -32,6 +32,12 @@ func _close_on_next_frame(node: Node) -> void:
 	get_tree().process_frame.connect(func() -> void: node.free(), CONNECT_ONE_SHOT)
 
 
+## Start the wait without awaiting it here, so it works whether answer() is a coroutine (main)
+## or returns an awaitable signal (this branch).
+func _answer_into(card: PromptCard, answers: Array) -> void:
+	answers.append(await card.answer())
+
+
 func test_battle_log_panel_closed_after_its_scroll_pin_started() -> void:
 	var log_node: BattleLog = auto_free(BattleLog.new())
 	log_node.log_event(BattleLog.Category.GENERAL, "one entry")
@@ -119,8 +125,7 @@ func test_prompt_card_freed_while_fading_out_still_answers() -> void:
 	card.animate = true
 	add_child(card)
 	var answers: Array = []
-	var wait := card.answer()
-	wait.connect(func(value: Variant) -> void: answers.append(value))
+	_answer_into(card, answers)
 	await _frames(1)
 	card.ok_button.pressed.emit()
 	_close_on_next_frame(card)
@@ -133,8 +138,7 @@ func test_prompt_card_freed_without_an_answer_ends_the_caller_silently() -> void
 	card.animate = true
 	add_child(card)
 	var answers: Array = []
-	var wait := card.answer()
-	wait.connect(func(value: Variant) -> void: answers.append(value))
+	_answer_into(card, answers)
 	await _frames(1)
 	_close_on_next_frame(card)
 	await _frames(10)
