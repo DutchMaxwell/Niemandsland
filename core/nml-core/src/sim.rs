@@ -16,6 +16,7 @@ mod melee_losses;
 mod owner_step;
 pub(crate) mod post_melee_block;
 mod split_ask;
+mod step_after;
 
 pub(crate) use hero_alone::{acting_rules, flies_over_dangerous, ignores_difficult, over_dangerous, rules_member, standing_member};
 use charge_closest::ChargeClosest;
@@ -4642,6 +4643,8 @@ fn mind_control_pick(
 }
 
 
+const NOT_HIS: &str = "not everybody named for it may use it now";
+
 /// #816 PR 2 — the Teleport/Ethereal beat; REPLAY byte-exact, LIVE 3 probes.
 /// Gated on `EPOCH_8_PLANNER_MENU` (#831's epoch-8 move): the epoch-7 corpus
 /// was recorded without the Reposition act, so below 8 the beat is a no-op.
@@ -4655,13 +4658,23 @@ pub(crate) fn teleport_beat(
     };
     if !rule_on(seams.rules_epoch, EPOCH_8_PLANNER_MENU) { return false; }
     let (own, each) = (crate::start_rolls::each_for_himself(next, si, seams.rules_epoch), crate::start_rolls::asks_each(next, si, seams.rules_epoch));
-    let bearers = crate::placement::bearers(statics, next, si, action.kind, seams);
+    let mut bearers = crate::placement::bearers(statics, next, si, action.kind, seams);
+    // the player may have named those who go; the others stay. Also who is left alone goes only when he is the one that is named.
+    let named: Vec<&str> = action.traced.iter().flatten().filter(|t| own && t.tag == crate::placement::CHOSEN).filter_map(|t| t.unit.as_deref()).collect();
+    let stranger = named.iter().any(|k| bearers.iter().all(|b| next.key(b.0) != *k));
+    if !named.is_empty() && !stranger { bearers.retain(|b| named.contains(&next.key(b.0))); }
     // Named before the placement uses up a lent rule: after it nobody has it any more.
     let who: Vec<(usize, &str, &str)> = bearers.iter().filter_map(|b| {
         let s = &statics[next.roster.profile[b.0]];
         Some((b.0, s.name.as_str(), s.teleport.as_ref()?.name.as_str()))
     }).collect();
-    let Some(&(at, name, rule)) = who.first() else { return false; };
+    let Some(&(at, name, rule)) = who.first() else {
+        if let (true, Some(tray)) = (stranger, tray) {
+            tray.say(|| LogLine { rule: "teleport", category: Category::General, side: next.player[si], detail: None,
+                text: format!("{}: nobody is set down - {NOT_HIS}", statics[next.roster.profile[si]].name) });
+        }
+        return false;
+    };
     let from = geom::centre(&next.positions[at]);
     let cap_in = bearers.iter().map(|b| b.1).fold(f64::INFINITY, f64::min);
     // A recorded centroid has no live mask. Only new proposals bring the original
@@ -4670,10 +4683,14 @@ pub(crate) fn teleport_beat(
         if let Some((origin, table)) = tray.feed().and_then(|f| f.teleport_space.as_deref()) {
             let p = [x as f32, z as f32];
             let origin = if own { from } else { *origin }; // each bearer is measured from where he stands himself
-            if !teleport_candidate_in_range(cap_in, origin, [p[0], 0.0, p[1]]) || !table.allows(p) {
+            let near = teleport_candidate_in_range(cap_in, origin, [p[0], 0.0, p[1]]);
+            if !near || !table.allows(p) {
+                // set down together they go as far as the shorter reach: the line names whose it is
+                let least = bearers.iter().position(|b| b.1 == cap_in).filter(|_| each && !near);
+                let (name, rule, why) = least.map_or((name, rule, "blocked or out of range"), |k| (who[k].1, who[k].2, "past its reach"));
                 tray.say(|| LogLine {
                     rule: "teleport", category: Category::General, side: next.player[si], detail: None,
-                    text: format!("{name}: {rule} keeps its position - the landing is blocked or out of range"),
+                    text: format!("{name}: {rule} keeps its position - the landing is {why}"),
                 });
                 return false;
             }
@@ -4693,8 +4710,10 @@ pub(crate) fn teleport_beat(
     let chain = crate::placement::moved_with(next, si, &bearers, seams.hero_attach, seams.rules_epoch);
     // L-RF1 F7: a placement never ends on a building (the rule text is silent on terrain; lead call: refuse)
     let board = match cover { Cover::Board(t) => Some(t), _ => None };
-    let barred = if board.is_some_and(|t| lands_in_house(t, next, &chain, [dx, dz])) { Some("a building is impassable") }
-        else { crate::placement::barred(next, si, &chain, [dx, dz], board, seams.rules_epoch) };
+    let charged = action.charge.as_deref().filter(|_| action.kind == CHARGE).and_then(|k| next.roster.index.get(k).copied());
+    let barred = if stranger { Some(NOT_HIS) }
+        else if board.is_some_and(|t| lands_in_house(t, next, &chain, [dx, dz])) { Some("a building is impassable") }
+        else { crate::placement::barred(next, si, &chain, [dx, dz], charged, board, seams.rules_epoch) };
     if let Some(why) = barred {
         let line = format!("{name}: {rule} keeps its position - {why}");
         if let Some(shot) = shot.as_deref_mut() {
@@ -4826,7 +4845,7 @@ pub(crate) fn teleport_probe(
         .filter(|&p| teleport_candidate_in_range(cap_in, from, p))
         .filter(|&p| table.is_none_or(|t| t.allows([p[0], p[2]])))
         .filter(|&p| !terrain.is_some_and(|t| lands_in_house(t, next, &chain, [p[0] - from[0], p[2] - from[2]])))
-        .filter(|&p| crate::placement::barred(next, si, &chain, [p[0] - from[0], p[2] - from[2]], terrain, seams.rules_epoch).is_none())
+        .filter(|&p| crate::placement::barred(next, si, &chain, [p[0] - from[0], p[2] - from[2]], None, terrain, seams.rules_epoch).is_none())
         .map(|p| (ev_at(p), p))
         .max_by(|a, b| a.0.partial_cmp(&b.0).unwrap_or(std::cmp::Ordering::Equal))
         .filter(|(v, _)| *v > stay + TELEPORT_EV_MARGIN)
@@ -8821,20 +8840,21 @@ fn caster_group_targets(state: &State, si: usize, entry: &Spell, los: &[bool],
     let epoch = seams.rules_epoch;
     let player = state.player[si];
     let sight_required = !rule_on(epoch, EPOCH_73_V36) || entry.needs_los;
-    let drain = crate::spell::token_drain_of(&entry.name, &entry.effect_kind, epoch);
     let sources: Vec<_> = origins.iter().map(|&(u, _)| (u, spell_origin(state, si, u, epoch))).collect();
     let mut n = usize::from(friendly);
     for (ti, &ti_player) in state.player.iter().enumerate().take(state.units()) {
+        if state.attached_to.get(ti).copied().flatten().is_some() { continue; }
         if friendly {
-            if ti_player != player || ti == si || state.alive[ti] <= 0 || state.attached_to.get(ti).copied().flatten().is_some() { continue; }
-        } else if ti_player == player || state.alive[ti] <= 0 { continue; }
-        if drain > 0 && state.attached_to.get(ti).copied().flatten().is_some_and(|h| state.alive[h] > 0) { continue; }
+            if ti_player != player || ti == si || standing_member(state, ti, seams).is_none() { continue; }
+        } else if ti_player == player || standing_member(state, ti, seams).is_none() { continue; }
         let reaches = sources.iter().any(|(ou, source)| {
-            let seen = if !sight_required { true }
-                else if matches!(source, Cow::Owned(_)) { rule_sight(source, board, *ou, ti, seams) }
-                else if *ou == si { state.sees_idx(si, ti) && los[ti] }
-                else { state.sees_idx(*ou, ti) && state.los_clear(*ou, ti) };
-            seen && spell_reach_in(source, *ou, ti, epoch) <= entry.range_in + CONTROL_EPS
+            let seen = |t: usize| if !sight_required { true }
+                else if matches!(source, Cow::Owned(_)) { rule_sight(source, board, *ou, t, seams) }
+                else if *ou == si { state.sees_idx(si, t) && los.get(t).copied().unwrap_or(true) }
+                else { state.sees_idx(*ou, t) && state.los_clear(*ou, t) };
+            let mut members = std::iter::once(ti).chain(state.attached[ti].iter().copied().filter(|&h| state.alive[h] > 0));
+            chain_gap_in(state, ti, seams, |t| spell_reach_in(source, *ou, t, epoch)) <= entry.range_in + CONTROL_EPS
+                && members.any(seen)
         });
         n += usize::from(reaches);
     }
@@ -14308,7 +14328,8 @@ pub(crate) fn tray_cast(statics: &[UnitStatic], state: &mut State, si: usize, c:
     }
     if crate::caster_group::commit(state, ci, seams.rules_epoch) {
         if let Some(b) = crate::caster_group::bearer(state, ci, seams.rules_epoch) {
-            cast_say(tray, side, format!("Caster Group: model {} of {} is the caster for the rest of the game.", b + 1, caster));
+            cast_say(tray, side, format!("Caster Group: {} of {} is the caster for the rest of the game.",
+                crate::caster_group::model_label(state, ci, b), caster));
         }
     }
     tray.owner_next(Some(ci));
@@ -18560,6 +18581,7 @@ fn resolve_with(
                         let defer_att = rule_on(seams.rules_epoch, crate::acts::EPOCH_199_MARK_GRANTS);
                         let (mut volley, mut any_fired) = (Blow::default(), false);
                         let mut fired_heroes: Vec<usize> = Vec::new();
+                        step_after::forget_shots(&mut next, si, seams.rules_epoch);
                         for (gi, g) in gs.iter().enumerate() {
                             let redirected = next.roster.index.get(g.key.as_str()).copied().filter(|&k| k != g.ti);
                             let lone_host = redirected.filter(|&k| lone_hero_of(&next, k, seams) == Some(g.ti));
@@ -18945,6 +18967,7 @@ fn resolve_with(
                             );
                             // Only the ordinary volley (including split groups), never a cast or a move-through attack.
                             shot.volley_fired |= r.volley_fired;
+                            step_after::note_shots(&mut next, &r.fired, seams.rules_epoch);
                             // WAVE 3, rules-must-log — the arm lowered a
                             // save target; the volley is the one leg whose
                             // over-9" gate can fire the gated aliases.

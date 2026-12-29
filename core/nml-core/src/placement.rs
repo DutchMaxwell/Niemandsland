@@ -1,8 +1,8 @@
 //! Who a placement before the attack moves (army books v3.6.1: Teleport, Ethereal). A squad takes its joined Heroes along; from
 //! `PENDING_EPOCH_JOINED_EXTRA_MOVES`, where the members move by their own rules (GF / AoF Core Rules v3.6.1 p. 2, Hero), only the members
 //! that have the rule are placed, each inside the reach of its own, and whoever does not have it stays where he is.
-use crate::acts::{rule_on, EPOCH_66_DISTANCE_TRUTH};
-use crate::io::Seams;
+use crate::acts::{rule_on, EPOCH_66_DISTANCE_TRUTH, PENDING_EPOCH_JOINED_EXTRA_MOVES};
+use crate::io::{Seams, TracedRoll};
 use crate::model_allowance::members;
 use crate::mv::step::MoveRules;
 use crate::sim::{standing_member, HOLD, REPOSITION, RUSH};
@@ -30,13 +30,20 @@ pub(crate) fn moved_with(state: &State, si: usize, bearers: &[(usize, f64)], her
     std::iter::once(si).chain(state.attached[si].iter().copied().filter(|_| hero_attach)).collect()
 }
 
-/// Why the `movers` of `si`'s unit may not be set down `d` further; `None` = they may. Beside those who stay: on nobody's base, and the
-/// unit together at the end.
-pub(crate) fn barred(state: &State, si: usize, movers: &[usize], d: [f32; 2], board: Option<&Terrain>, rules_epoch: u32) -> Option<&'static str> {
-    let stay: Vec<usize> = members(state, si, rules_epoch).into_iter().filter(|u| !movers.contains(u)).collect();
-    if stay.is_empty() || !asks_each(state, si, rules_epoch) { return None; }
+/// The tag of a member who goes, in the list a recorded act carries for its members (`Action::traced`): what the player named, and from
+/// `PENDING_EPOCH_JOINED_EXTRA_MOVES` whoever was set down, so that a replay moves the same ones. Without it everybody goes who may.
+pub(crate) const CHOSEN: &str = "placed";
+pub(crate) fn chosen(key: &str) -> TracedRoll { TracedRoll { tag: CHOSEN.into(), faces: Vec::new(), plus: 0, unit: Some(key.into()) } }
+
+/// Why the `movers` of `si`'s unit may not be set down `d` further; `None` = they may. An inch from other units (GF / AoF Core Rules v3.6.1
+/// p. 1, General Movement; the unit it has `charged` may be touched), on nobody's base, and the unit together at the end.
+pub(crate) fn barred(state: &State, si: usize, movers: &[usize], d: [f32; 2], charged: Option<usize>, board: Option<&Terrain>, rules_epoch: u32) -> Option<&'static str> {
+    if !rule_on(rules_epoch, PENDING_EPOCH_JOINED_EXTRA_MOVES) { return None; }
     let mut end = state.clone();
     for &u in movers { shift(&mut end, u, d); }
+    if crate::mv::legal::crowded(state, &end, si, charged, rules_epoch).is_some() { return Some("another unit stands too close there"); }
+    let stay: Vec<usize> = members(state, si, rules_epoch).into_iter().filter(|u| !movers.contains(u)).collect();
+    if stay.is_empty() || !asks_each(state, si, rules_epoch) { return None; }
     let bases = |of: &[usize]| -> Vec<([f64; 3], f64)> {
         let radius = |u: usize, m: usize| end.radii[u].get(m).copied().unwrap_or(crate::sim::DEFAULT_BASE_RADIUS_M);
         of.iter().flat_map(|&u| end.positions[u].iter().enumerate().map(move |(m, p)| (*p, radius(u, m)))).collect()

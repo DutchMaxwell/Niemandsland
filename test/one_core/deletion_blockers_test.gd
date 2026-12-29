@@ -341,8 +341,9 @@ func test_the_tables_reanimation_start_is_gone() -> void:
 		assert_bool(_source(CONTROLLER).contains("func %s(" % f)).override_failure_message("SoloController.%s is back" % f).is_false()
 	assert_bool(_source(SLICE).contains("_start_paid")).override_failure_message("CoreSlice._start_paid is back").is_false()
 	assert_bool(_source(ACTIVATION).contains("_note_start_twice")).override_failure_message("_note_start_twice is back").is_false()
-	assert_bool(_span(main_src, "func begin_activation(").contains("CoreActivation.run_start(")).override_failure_message(
-		"begin_activation no longer asks the core's start").is_true()
+	for step: Array in [["func begin_activation(", "_run_start_rules"], ["func _run_start_rules(", "CoreActivation.run_start("]]:
+		assert_bool(_span(main_src, step[0]).contains(step[1])).override_failure_message(
+			"begin_activation no longer asks the core's start").is_true()
 
 
 func test_only_startup_refuses_a_missing_rules_core() -> void:

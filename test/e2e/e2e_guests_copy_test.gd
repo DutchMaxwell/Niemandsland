@@ -219,7 +219,7 @@ func test_the_question_about_a_board_goes_with_the_room(how: String, test_parame
 	assert_bool(_t.main.apply_generated_board(board)).override_failure_message("fixture: the board is laid").is_true()
 	_t.main.network_manager.is_host = false
 	_t.main.network_manager.table_number.take_over(["room", 1])
-	_t.main.on_board_command("propose_new_board", {"board": GeneratedBoard.resolve("tiefwerk", 913825)}, 1)
+	ReplacedTable.board_command(_t.main, "ask_new_board", {"id": 1, "board": GeneratedBoard.resolve("tiefwerk", 913825), "by": 3}, 1)
 	await _t.runner.simulate_frames(3)
 	assert_int(_questions()).override_failure_message("fixture: nobody was asked").is_equal(1)
 	await _host_is_gone(how)
