@@ -555,6 +555,9 @@ func _on_peer_disconnected(id: int) -> void:
 			player_names.erase(id)
 	else:
 		player_names.erase(id)
+	var om := _object_manager()
+	if om != null and om.has_method("restore_remote_previews"):
+		om.restore_remote_previews(id)
 	player_disconnected.emit(id)
 
 
@@ -1453,6 +1456,9 @@ func broadcast_move(object_id: int, pos: Vector3) -> void:
 		return
 	if not _validate_rpc_ready("broadcast_move"):
 		return
+	var om := _object_manager()
+	if om != null and om.has_method("note_local_authoritative_move"):
+		om.note_local_authoritative_move([object_id, pos.x, pos.y, pos.z])
 	_remote_call("move_object_networked", [object_id, pos.x, pos.y, pos.z], 0)
 
 
@@ -1462,7 +1468,19 @@ func broadcast_move_batch(batch: Array) -> void:
 		return
 	if not _validate_rpc_ready("broadcast_move_batch"):
 		return
+	var om := _object_manager()
+	if om != null and om.has_method("note_local_authoritative_move"):
+		om.note_local_authoritative_move(batch)
 	_remote_call("move_objects_batch_networked", [batch], 0)
+
+
+## A held drag's 20 Hz preview: the other table may drop it if the dragger's link goes before the release.
+func broadcast_move_preview_batch(batch: Array) -> void:
+	if not is_multiplayer_active():
+		return
+	if not _validate_rpc_ready("broadcast_move_preview_batch"):
+		return
+	_remote_call("move_objects_batch_networked", [batch, true], 0)
 
 
 ## A finished (dropped) move as per-unit log summaries — RELIABLE, unlike the drag stream above,
@@ -1508,13 +1526,15 @@ func sync_log_event(category: int, text: String, ai: bool = false, detail: Strin
 
 
 ## RPC: Move multiple objects in one message. Format: [id, x, y, z, id, x, y, z, ...]
+## `preview`: the held drag stream (20 Hz), not an accepted move; a later authoritative move decides.
 @rpc("any_peer", "call_remote", "unreliable_ordered")
-func move_objects_batch_networked(batch: Array) -> void:
+func move_objects_batch_networked(batch: Array, preview := false) -> void:
 	var om := _object_manager()
 	if not om:
 		return
 	var id_to_node: Dictionary = om.pieces_by_number()   # once for the whole batch
-	var from_guest := _get_sender() > HOST_PEER_ID
+	var sender := _get_sender()
+	var from_guest := sender > HOST_PEER_ID
 	# Apply positions: batch = [id, x, y, z, id, x, y, z, ...]
 	var i := 0
 	while i + 3 < batch.size():
@@ -1522,8 +1542,11 @@ func move_objects_batch_networked(batch: Array) -> void:
 		var node: Node3D = id_to_node.get(obj_id)
 		if node and not (from_guest and UnitUtils.is_terrain(node)):
 			var at := Vector3(float(batch[i + 1]), float(batch[i + 2]), float(batch[i + 3]))
-			if om.has_method("on_authoritative_move_networked"):
-				om.on_authoritative_move_networked(node, at)
+			if preview:
+				if om.has_method("note_move_preview"):
+					om.note_move_preview(obj_id, node, sender)
+			elif om.has_method("on_authoritative_move_networked"):
+				om.on_authoritative_move_networked(obj_id, node, at, sender)
 			node.global_position = at
 		i += 4
 
@@ -1655,12 +1678,19 @@ func sync_reanimation(unit_id: String, round_no: int, restored: Array) -> void:
 	if not reason.is_empty():
 		push_warning("[Network] Reanimation for %s refused: %s" % [unit_id, reason])
 		return
+	var sender := _get_sender()
+	var om := _object_manager()
 	for row in restored:
 		sync_model_wounds(row[0], row[1], row[2], true)
 		if row[3] != null:
 			# A fallen model may have just rejoined the ranks.
 			var node: Node3D = army_manager.get_game_unit_by_id(row[0]).get_model(row[1]).node
 			if not node.has_meta(RegimentTray.MEMBER_META):
+				if om != null and om.has_method("on_authoritative_move_networked") \
+						and node.has_meta("network_id"):
+					om.on_authoritative_move_networked(
+						int(node.get_meta("network_id")), node, row[3], sender
+					)
 				node.global_position = row[3]
 	sync_unit_property(unit_id, "reanimated_round", round_no)
 	sync_unit_property(unit_id, "activation_started_round", round_no)
@@ -1739,6 +1769,19 @@ func sync_regiment_pose(unit_id: String, tray_pos: Vector3, tray_yaw: float, mem
 	regiment.tray.rotation.y = tray_yaw
 	regiment.tray.place_members(members)
 	regiment.tray.path_preview = {}
+	var sender := _get_sender()
+	var om := _object_manager()
+	if om != null and om.has_method("on_authoritative_move_networked"):
+		var moved: Array = [regiment.tray]
+		for child in regiment.tray.get_children():
+			if child is Node3D and child.has_meta(RegimentTray.MEMBER_META) \
+					and child.has_meta("network_id"):
+				moved.append(child)
+		for node: Node3D in moved:
+			if node.has_meta("network_id"):
+				om.on_authoritative_move_networked(
+					int(node.get_meta("network_id")), node, node.global_position, sender
+				)
 
 
 ## RPC: Sync a regiment's pooled-wound counter (AoF:R). The peer recomputes each
@@ -2003,6 +2046,32 @@ func broadcast_regiment_frontage(unit_id: String, new_frontage: int) -> void:
 ## unreliable move batch names member ids the peer's ObjectManager lookup cannot reach (members are tray children).
 func broadcast_regiment_pose(unit_id: String, tray_pos: Vector3, tray_yaw: float, members: Array) -> void:
 	if is_multiplayer_active() and not unit_id.is_empty():
+		var om := _object_manager()
+		if om != null and om.has_method("note_local_authoritative_move") and army_manager != null:
+			var regiment = army_manager.regiments.get(unit_id)
+			if regiment != null and is_instance_valid(regiment.tray):
+				var tray: RegimentTray = regiment.tray
+				var by_id := {}
+				for child in tray.get_children():
+					if child is Node3D and child.has_meta("network_id"):
+						by_id[int(child.get_meta("network_id"))] = child
+				var place := Transform3D(Basis(Vector3.UP, tray_yaw), tray_pos)
+				var batch: Array = []
+				if tray.has_meta("network_id"):
+					batch.append_array([
+						int(tray.get_meta("network_id")),
+						tray_pos.x, tray_pos.y, tray_pos.z
+					])
+				for i in range(0, members.size() - 2, 3):
+					var id := int(members[i])
+					var child: Node3D = by_id.get(id)
+					if child != null:
+						var at: Vector3 = place * Vector3(
+							float(members[i + 1]), child.position.y, float(members[i + 2])
+						)
+						batch.append_array([id, at.x, at.y, at.z])
+				if not batch.is_empty():
+					om.note_local_authoritative_move(batch)
 		_remote_call("sync_regiment_pose", [unit_id, tray_pos, tray_yaw, members], 0)
 
 

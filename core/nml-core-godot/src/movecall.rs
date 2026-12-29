@@ -77,14 +77,13 @@ pub fn unit_move_of(state: &State, t: &Terrain, ask: &Ask) -> VarDictionary {
     } else {
         rules.plain_move(state, t, si, [ask.dest.x, ask.dest.y, ask.dest.z], band.far_in, true, ask.fast, ask.guard)
     };
-    let Some(land) = land else { return not_ok("the move needs a board and live models") };
+    let Some(mut land) = land else { return not_ok("the move needs a board and live models") };
+    let only_turned = land.settle_block_turn(state, ask.kind, ask.rules_epoch);
     // The door refuses what the landing ADDS (`legal::move_new_illegal`): a rule the board already broke where the unit
     // stood is not the move's - the table's invariant, a move never CREATES a tear (GF p.7).
     let (kept, illegal) = legal::move_new_illegal(state, t, &land, ask.kind == CHARGE, ask.kind == SEPARATION, ask.rules_epoch);
     let mut d = answer(state, t, &land);
-    let end64: Vec<[f64; 3]> = land.end.iter().map(|&p| nml_core::geom::to_f64(p)).collect();
-    let end_pose = land.pose.filter(|&(u, _)| u == si).map(|(_, p)| nml_core::activation::BlockPose { facing_rad: p.facing_rad, anchor: p.anchor, ranks: None });
-    d.set("only_turned", nml_core::activation::block_only_turned(state, si, ask.kind, &end64, end_pose, ask.rules_epoch));
+    d.set("only_turned", only_turned);
     d.set("snap_in", &snap_in.map_or(Variant::nil(), |v| v.to_variant()));
     d.set("close_in", close_in as i64);
     if !land.notes.models.is_empty() {
