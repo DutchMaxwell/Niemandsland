@@ -160,21 +160,62 @@ func _volley(recapture: bool, rush: bool, hit_and_run: bool) -> void:
 	net.free()
 
 
-## Game 43009 R2 (and single block without a Hero): an AI block that only pivots in place (0" step)
-## has held. Even when outer bases travel > 0.1" during the turn, `unit_move` reports `only_turned`,
-## `land_move` marks `group_stands = true`, and the glide must NOT stamp `moved_round`.
-func test_a_turn_in_place_does_not_stamp_moved_round() -> void:
+func _turn_pair(angle: float) -> Array:
 	var main := _t.main
 	var reg := await _deploy(2, Vector3(0, 0, -0.15))
-	var unit: GameUnit = reg.game_unit
 	var tray: RegimentTray = reg.tray
-	var direction := tray.facing_dir().rotated(Vector3.UP, deg_to_rad(45))
+	var direction := tray.facing_dir().rotated(Vector3.UP, angle)
 	var target: GameUnit = (await _deploy(1, Vector3(0, 0, -0.15) + direction * 14.0 * INCH)).game_unit
 	SoloHarness.start(main, [2], 1)
 	SoloHarness.instant(main)
 	main.opr_army_manager.game_phase = OPRArmyManager.GamePhase.PLAYING
 	main.opr_army_manager.current_round = 1
 	GraphicsSettings.enforce_movement_limit = true
+	return [reg, target]
+
+
+func test_a_computers_rush_that_only_turns_holds_and_may_shoot() -> void:
+	var angle := deg_to_rad(1.8)
+	var pair := await _turn_pair(angle)
+	var reg: Regiment = pair[0]
+	var unit: GameUnit = reg.game_unit
+	var tray: RegimentTray = reg.tray
+	var target: GameUnit = pair[1]
+	var sc: SoloController = _t.main.solo_controller
+	var centre := tray.global_position
+	var direction := tray.facing_dir().rotated(Vector3.UP, angle)
+	var goal := centre + direction * 0.04 * INCH
+	var intent := ActIntent.make(unit, AiDecision.Action.RUSH, target, goal, 12.0, false,
+		{"shoot_range_in": 24.0, "enemy_dist_in": 14.0})
+	var report := ActIntent.blank_report(unit)
+	report.action = intent.action
+	report.target = target
+	sc.execute_intent(intent, report)
+	assert_str(AiDecision.action_name(report.action)).is_equal("holds")
+	assert_bool(report.moved).is_false()
+	assert_bool(report.can_shoot).is_true()
+	assert_int(report.dangerous_models).is_equal(0)
+	assert_int(report.dangerous_dice).is_equal(0)
+	await SoloHarness.glide(_t.main, sc.last_move_paths)
+	assert_float(tray.facing_dir().distance_to(direction)).is_less(0.0001)
+	assert_float((tray.global_position - centre).length()).is_less(0.00001)
+	var tape := CoreActivation.ai_transcript(_t.main, unit, report, target)
+	assert_int(tape.back().kind).is_equal(AiDecision.Action.HOLD)
+	for key in ["moved_round", "act_moved_round"]:
+		assert_int(int(unit.unit_properties.get(key, -1))).is_equal(-1)
+
+
+## Game 43009 R2 (and single block without a Hero): an AI block that only pivots in place (0" step)
+## has held. Even when outer bases travel > 0.1" during the turn, `unit_move` reports `only_turned`,
+## `land_move` marks `group_stands = true`, and the glide must NOT stamp `moved_round`.
+func test_a_turn_in_place_does_not_stamp_moved_round() -> void:
+	var main := _t.main
+	var pair := await _turn_pair(deg_to_rad(45))
+	var reg: Regiment = pair[0]
+	var unit: GameUnit = reg.game_unit
+	var tray: RegimentTray = reg.tray
+	var target: GameUnit = pair[1]
+	var direction := tray.facing_dir().rotated(Vector3.UP, deg_to_rad(45))
 	var sc: SoloController = main.solo_controller
 	var core: Object = sc._core_node_ready()
 	var h := CoreActivation.capture(main, true)

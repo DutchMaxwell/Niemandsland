@@ -371,6 +371,7 @@ var core_move_holds: Dictionary = {}
 var move_log: Callable = Callable()
 ## main's battle log for the official activation pick (one "Activation Order" line per pick from the sections epoch).
 var activation_log: Callable = Callable()
+var _door_only_turned := false
 var _door_kind := CoreActivation.CAP_ADVANCE   # the move door's kind of a plain move (separate_from_melee sets its own)
 ## #215: one line per activation whose planned positions had to be pulled back onto the table. main
 ## prints these to the battle log (its single printing point, next to the rule notes) — a silent
@@ -723,7 +724,7 @@ func activate_next_ai_unit() -> GameUnit:
 		var foe := last_report.get("target") as GameUnit
 		face_nearest_enemy(unit, foe if foe != null and int(last_report.get("action", -1)) == AiDecision.Action.CHARGE
 			and CoreActivation.melee_gap_in(unit, foe) <= MELEE_ENGAGE_IN else null)
-	if last_move_paths.is_empty():
+	if last_move_paths.is_empty() and not last_report.get("only_turned", false):
 		var standing: Dictionary = _dangerous_standing_counts(unit)
 		last_report["dangerous_models"] = int(standing["models"])
 		last_report["dangerous_dice"] = int(standing["dice"])
@@ -2179,7 +2180,9 @@ func _act(unit: GameUnit, start: Dictionary = {}) -> Dictionary:
 				"remaining_in": float(charge_probe.get("remaining_in", -1.0)),
 				"residual_in": float(charge_probe.get("residual_in", -1.0)),
 				"failed_clauses": str(charge_probe.get("failed_clauses", ""))}})
-	_ai_record_action(unit, archetype, ctx, dec, action, action_why, enemy_dist, charge_gap, obj_dist)
+	var block_walk := AiActRecorder.rules_epoch >= AiActRecorder.EPOCH_AOFR_BLOCK_MOVE and _is_regiment(unit)
+	if not block_walk:
+		_ai_record_action(unit, archetype, ctx, dec, action, action_why, enemy_dist, charge_gap, obj_dist)
 	report["action"] = action
 	report["shoot"] = do_shoot
 	report["toward"] = int(dec["toward"])
@@ -2218,22 +2221,28 @@ func _act(unit: GameUnit, start: Dictionary = {}) -> Dictionary:
 		action_why = "Cumbersome: %s keeps only Hold or a plain Advance without a volley" % unit.get_name()
 		if not cumb_named:
 			_rule_note(report, "Cumbersome: %s may only Hold or take a plain Advance without a volley (rules 3.6)" % unit.get_name(), true)
-	# E2 (EPOCH_76_MOVE_FIXES): every re-gate above has spoken — only a move spends the Speed Feat.
-	for taken in feats_pending:
-		_settle_speed_feat(unit, action, report, taken)
 	# A0 (NML-202): the AI feeds execute_intent() the SAME intent shape the player's
 	# player_intent() will (PR 2) — one executor, no second truth for the move/shoot gates.
 	var band_in: float = (rush if action == AiDecision.Action.RUSH
 		else (advance if action == AiDecision.Action.ADVANCE else 0.0))
-	if planned_verb >= 0 and action != planned_verb:
-		AiActRecorder.executed_verb(_move_act_seq, action, planned_verb)   # the verb that RAN
 	var charge_own: Dictionary = CoreActivation.charge_band_vs(self, unit, target_unit, bands["reach_own"]).get("charge_own", {}) \
 		if action == AiDecision.Action.CHARGE and bands.has("reach_own") else {}
 	var intent := ActIntent.make(unit, action, target_unit, goal, band_in, do_shoot, {
 		"charge_band_in": charge_band, "charge_own": charge_own, "shoot_range_in": shoot_range, "quick_shot": quick_shot,
 		"enemy_dist_in": enemy_dist, "to_objective": to_obj, "to_flank": to_flank,
 		"source": "ai", "why": action_why})
-	return execute_intent(intent, report)
+	var result := execute_intent(intent, report)
+	# A turn can still settle the declared walk as a Hold. Only the settled action spends a Speed Feat.
+	action = int(result["action"])
+	if block_walk:
+		if result.get("only_turned", false):
+			action_why = "The block turned on the spot."
+		_ai_record_action(unit, archetype, ctx, dec, action, action_why, enemy_dist, charge_gap, obj_dist)
+	for taken in feats_pending:
+		_settle_speed_feat(unit, action, report, taken)
+	if planned_verb >= 0 and action != planned_verb:
+		AiActRecorder.executed_verb(_move_act_seq, action, planned_verb)   # the verb that RAN
+	return result
 
 
 ## The AI's move target this activation: the nearest enemy, the commander's persisted target, the #319
@@ -2645,11 +2654,16 @@ func execute_intent(intent: Dictionary, report: Dictionary) -> Dictionary:
 	var dang := 0
 	var move_inches := 0.0   # A4: what THIS move actually requested — not the raw band (the kite/
 			# arrival branches deliberately ask for less; only a further, gate-driven shortfall is a cap)
+	_door_only_turned = false
 	var chain_before := chain_positions(unit)   # for `moved`: did the move below really shift a model
 	match action:
 		AiDecision.Action.RUSH:
 			move_inches = minf(band_in, goal_dist) if (to_objective or to_flank) else band_in
+			var previous_kind := _door_kind
+			if not _player_move and AiActRecorder.rules_epoch >= AiActRecorder.EPOCH_AOFR_BLOCK_MOVE and _is_regiment(unit):
+				_door_kind = CoreActivation.CAP_RUSH
 			dang = _move_toward(unit, goal, move_inches, false)
+			_door_kind = previous_kind
 		AiDecision.Action.CHARGE:
 			# Close the REAL base-to-base gap to base contact, capped at the band (field-test finding 3): the
 			# former "move toward the enemy centre, capped at rush" under-shot for wide/offset units and the
@@ -2670,6 +2684,13 @@ func execute_intent(intent: Dictionary, report: Dictionary) -> Dictionary:
 				dang = _move_toward(unit, goal, move_inches, false)
 		_:
 			pass   # HOLD
+	# From the block-move epoch the core can settle a walk as a pivot. The volley and the transcript use that Hold.
+	if not _player_move and _door_only_turned and AiActRecorder.rules_epoch >= AiActRecorder.EPOCH_AOFR_BLOCK_MOVE:
+		action = AiDecision.Action.HOLD
+		report["action"] = action
+		report["only_turned"] = true
+		report["shoot"] = shoot_range_in > 0.0
+		intent = intent.merged({"action": action, "shoot": report["shoot"]}, true)
 	_player_move = false
 	_charge_own = {}
 	_move_extra = {}
@@ -2792,7 +2813,7 @@ func execute_intent(intent: Dictionary, report: Dictionary) -> Dictionary:
 ## Automodus step 1.2: the executor scratch fields a preview_intent run may touch, restored afterwards.
 const PREVIEW_STATE := ["last_move_paths", "last_move_block", "last_flow_order", "last_move_budget_in", "last_move_budget_own", "last_dangerous_dice", "last_dangerous_unstable_unit",
 	"last_move_toll_note", "last_move_climb_in", "last_core_snap_in", "last_charge_close_in", "board_clamp_notes",
-	"_rest_walls_cache", "_rest_walls_frame", "_move_extra", "_sidestep_budget"]
+	"_rest_walls_cache", "_rest_walls_frame", "_move_extra", "_sidestep_budget", "_door_only_turned"]
 
 
 ## Automodus step 1.2 (#1828): the landing preview is the ONE executor in a sandbox, never a second
@@ -5481,6 +5502,7 @@ func _door_move(unit: GameUnit, goal: Vector3, inches: float, allow_contact: boo
 	var kind := CoreActivation.CAP_CHARGE if allow_contact else _door_kind
 	var r := CoreActivation.unit_move(self, unit, kind, goal, charge_target, inches, _player_move)
 	if bool(r.get("ok", false)):
+		_door_only_turned = bool(r.get("only_turned", false))
 		if _preview_depth == 0:
 			core_move_landed += 1
 		return int(r["dangerous"])
