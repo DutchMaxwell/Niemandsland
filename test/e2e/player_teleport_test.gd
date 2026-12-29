@@ -92,7 +92,7 @@ func _answer(rule: String, inches: int, skip: bool, early := false, occupied := 
 		ghost._finish(false)
 
 
-func _end(system: String, book: String, rule: String, inches: int, skip := false, rush := false) -> void:
+func _end(system: String, book: String, rule: String, inches: int, skip := false, rush := false, exited := false) -> void:
 	if system == "gff":
 		SoloHarness.start(_main, [2], 1)
 	else:
@@ -101,6 +101,8 @@ func _end(system: String, book: String, rule: String, inches: int, skip := false
 	_main.solo_controller.network_manager = wire
 	var u := _unit(1, "Scout", Vector3.ZERO, system)
 	u.unit_properties.merge({"faction_folder": book, "special_rules": [rule]}, true)
+	if exited:
+		u.unit_properties["exit_move_round"] = _main.opr_army_manager.current_round
 	_unit(2, "Guard", Vector3.LEFT * 2 * INCH, system)
 	if rule == "Ethereal":
 		_answer.call_deferred(rule, inches, true, true)
@@ -189,6 +191,10 @@ func test_full_advance_leaves_no_free_ethereal_at_end() -> void:
 
 func test_gf_rush_uses_longer_teleport() -> void:
 	await _end("gf", "wormhole_daemons_of_change", "Teleport", 6, false, true)
+
+
+func test_a_rush_after_leaving_a_transport_offers_three_inches_of_teleport() -> void:
+	await _end("gf", "wormhole_daemons_of_change", "Teleport", 3, false, true, true)
 
 
 func test_aof_ethereal_uses_the_same_picker() -> void:

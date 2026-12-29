@@ -40,7 +40,7 @@ static func offer(main, unit: GameUnit, tape: Array = [], session: Dictionary = 
 	var shape := models.map(func(m): return {"off": Vector2(m.node.global_position.x, m.node.global_position.z) - origin, "r": SoloController.model_base_radius_m(m)})
 	ghost._space = {"t": "teleport_space", "from": origin, "radius": sc._deploy_footprint_radius(unit),
 		"walls": sc._rest_walls().duplicate(true), "discs": sc._spacing_zones_world(unit, target)}
-	var cap_in := SoloController.teleport_cap_in(rule, mode == AiDecision.Action.RUSH)
+	var cap_in: float = CoreActivation.rules_core().teleport_reach_in(rule, mode, tape.has({"t": "exited"}), AiActRecorder.rules_epoch)
 	pick["space"] = ghost._space
 	# Only a player answer resumes the activation. Losing the table discards the pending action; a start ends there.
 	var abort := ghost._abort.bind(unit.unit_id, early)
