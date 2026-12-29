@@ -986,7 +986,9 @@ func _auto_verb_preview() -> bool:
 	var aim: Vector3 = _main.solo_controller.unit_centre(_unit(P1C_UNIT))
 	_auto_goal = Vector3(aim.x, _main.solo_controller.unit_centre(unit).y, aim.z)
 	await SoloHarness.click_auto_point(_main, _auto_goal)
-	await get_tree().process_frame
+	var shown := Engine.get_process_frames()
+	while Engine.get_process_frames() == shown:   # a landing can be clicked from the frame after it, and the host's word may come early in one
+		await get_tree().process_frame
 	var preview: Dictionary = _main._solo_target_mode.get("auto_previews", {}).get(_auto_goal, {})
 	_auto_preview = preview.get("landing", []).map(func(spot: Dictionary) -> Array: return _rounded(spot["pos"]))
 	return not _auto_preview.is_empty()
