@@ -32,6 +32,7 @@ func refuses_start(main: Node, slot: int = -1) -> bool:
 	if _asking or (not _before.is_empty() and not _settle(main)):
 		return true
 	_computer_turns(main)
+	skip_gone(main)
 	if _turns.is_empty():
 		main.solo_controller._redeploy_done = true   # answered at this gate: no second pass at the start
 		return false
@@ -114,13 +115,29 @@ func _answer(main: Node, pid: int, unit_id: String) -> void:
 		main.network_manager.send_command("redeploy_step", {"pid": pid, "unit": unit_id})
 
 
+func _side_present(main: Node, side: int) -> bool:
+	if main.network_manager == null or not main.network_manager.is_multiplayer_active(): return true
+	for s in main.network_manager.peer_to_slot.values() + main.network_manager.seats_away.keys():
+		if not main.solo_ai_slots.has(int(s)) and main.side_for_slot(int(s)) == side: return true
+	return false
+
+
+func skip_gone(main: Node) -> void:
+	while not _turns.is_empty() and not _side_present(main, int(_turns[0])):
+		var gone: int = _turns[0]
+		_apply(main, gone, "")
+		main.network_manager.send_command("redeploy_step", {"pid": gone, "unit": ""})
+		_computer_turns(main)
+
+
 ## The other machine's answer: only from that player's own peer and only about his own unit. The waiting side is told.
 func apply_remote(main: Node, payload: Dictionary, from_peer: int) -> void:
 	var pid := int(payload.get("pid", 0))
 	var unit_id := str(payload.get("unit", ""))
 	var sender := int(main.network_manager.peer_to_slot.get(from_peer, 1 if from_peer == 1 else 0))
 	var unit := main.opr_army_manager.game_units.get(unit_id) as GameUnit
-	if main.side_for_slot(sender) != pid or (not unit_id.is_empty() and (unit == null or main.side_for_slot(int(unit.unit_properties.get("player_id", 0))) != pid)):
+	var host_pass: bool = from_peer == 1 and unit_id.is_empty() and not _side_present(main, pid)
+	if (not host_pass and main.side_for_slot(sender) != pid) or (not unit_id.is_empty() and (unit == null or main.side_for_slot(int(unit.unit_properties.get("player_id", 0))) != pid)):
 		push_warning("[Network] Dropped a Re-Deployment answer from peer %d for player %d" % [from_peer, pid])
 		return
 	if _answers.has([pid, unit_id]): return   # delivered twice: a unit is deployed again once, a side passes once
