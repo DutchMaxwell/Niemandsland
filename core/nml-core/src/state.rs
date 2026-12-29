@@ -601,6 +601,9 @@ pub struct State {
     pub cast_events: Vec<Rc<serde_json::Value>>,
     // --- per-unit arrays, indexed by `roster` order (= capture order) ---
     pub player: Vec<i64>,
+    /// Real owner seat per unit when it differs from the projected side in `player` (co-op).
+    /// Empty whenever every unit's owner equals its side (all non-co-op games and old replays).
+    pub owner: Vec<i64>,
     pub alive: Vec<i64>,
     pub activated: Vec<bool>,
     pub shaken: Vec<bool>,
@@ -751,6 +754,9 @@ pub struct State {
     /// 9685), the once-per-ROUND stamp of the Hit & Run free move, -1 for
     /// never; the same shape as `vs_mark_round`.
     pub hit_and_run_round: Vec<i64>,
+    /// `unit_properties["fired_round"]`: the round in which this member of a joined unit rolled attacks in the last volley of his unit, a miss
+    /// counts; -1 when he did not. Kept by `sim::step_after` alone, and not the table's `shot_round`, which any member's shot sets.
+    pub fired_round: Vec<i64>,
     /// `EPOCH_198_GRANT_SCOPE` (198): round stamp of the once-per-round end-of-activation Dash move (-1 = never).
     pub dash_round: Vec<i64>,
     /// Wave 4 (port-entrenched) — `unit_properties["moved_round"]`
@@ -1132,6 +1138,8 @@ impl State {
     pub fn key(&self, i: usize) -> &str {
         &self.roster.keys[i]
     }
+    /// Real owner seat of unit `i`: reads `owner[i]` when present, else `player[i]`.
+    pub fn owner_of(&self, i: usize) -> i64 { self.owner.get(i).copied().unwrap_or(self.player[i]) }
     /// Combined count for the activation summary and the existing observation column.
     pub fn growth_total(&self, i: usize) -> i64 {
         self.growth_markers[i] + self.growth_regenerative_strength[i]

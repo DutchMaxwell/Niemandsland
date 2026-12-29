@@ -173,6 +173,7 @@ fn neg_one() -> i64 {
 pub(crate) struct PlainUnit {
     #[serde(default)]
     player: i64,
+    #[serde(default)] owner: Option<i64>,
     #[serde(default)]
     alive: i64,
     #[serde(default)]
@@ -391,6 +392,8 @@ pub struct PlainLedger {
     buffs: Vec<PlainBuff>,
     #[serde(default = "neg_one")]
     hit_and_run_round: i64,
+    #[serde(default = "neg_one")]
+    fired_round: i64,
     #[serde(default = "neg_one")]
     dash_round: i64,
     /// Wave 4 — `unit_properties["delayed_action_round"]`
@@ -1223,6 +1226,7 @@ pub(crate) fn state_of(
         vp_memo: plain.vp_memo.map(Rc::new),
         cast_events: plain.cast_events.into_iter().map(Rc::new).collect(),
         player: Vec::with_capacity(n),
+        owner: Vec::with_capacity(n),
         alive: Vec::with_capacity(n),
         activated: Vec::with_capacity(n),
         shaken: Vec::with_capacity(n),
@@ -1268,6 +1272,7 @@ pub(crate) fn state_of(
         cast_buffs: Vec::new(), beat_buffs: Vec::new(), beat_teleported: Vec::new(), step_offered: Vec::new(), lent_late: Vec::new(), casualty_f32: false,
         vs_mark_round: vec![-1; n],
         hit_and_run_round: vec![-1; n],
+        fired_round: vec![-1; n],
         dash_round: vec![-1; n],
         moved_round: vec![-1; n],
         act_moved_round: vec![-1; n],
@@ -1339,6 +1344,7 @@ pub(crate) fn state_of(
         let is_attached = !u.attached_to.is_empty();
         host_keys.push(u.attached_to);
         st.player.push(u.player);
+        st.owner.push(u.owner.unwrap_or(u.player));
         st.alive.push(u.alive);
         st.activated.push(u.activated);
         st.shaken.push(u.shaken);
@@ -1426,6 +1432,7 @@ pub(crate) fn state_of(
             fold_ledger(&mut st, ui, &ledger, rules_epoch, u.alive, is_attached, u.ambush_arrived_round);
         }
     }
+    if st.owner == st.player { st.owner.clear(); }
     if st.regiment.iter().all(Option::is_none) {
         st.regiment.clear(); // no regiment pose: the state every record before them builds
     }
@@ -1469,6 +1476,7 @@ pub fn fold_ledger(
     st.buffs[ui].extend(ledger_buffs(ledger, rules_epoch));
     st.step_offered.extend(ledger.buffs.iter().filter(|b| b.offered).map(|b| (ui, b.to_live_mod(rules_epoch), false)));
     st.hit_and_run_round[ui] = ledger.hit_and_run_round;
+    st.fired_round[ui] = ledger.fired_round;
     st.dash_round[ui] = ledger.dash_round;
     st.delayed_action_round[ui] = ledger.delayed_action_round;
     // The table's bool is round-scoped by its own erase, so a stamp that
@@ -1723,6 +1731,7 @@ pub fn plain_of(st: &State) -> serde_json::Value {
     for i in 0..n {
         let mut u = Map::new();
         u.insert("player".into(), st.player[i].into());
+        if st.owner_of(i) != st.player[i] { u.insert("owner".into(), st.owner_of(i).into()); }
         u.insert("alive".into(), st.alive[i].into());
         u.insert("activated".into(), st.activated[i].into());
         u.insert("shaken".into(), st.shaken[i].into());
