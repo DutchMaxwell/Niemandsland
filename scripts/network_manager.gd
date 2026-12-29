@@ -737,7 +737,6 @@ const ANY_PEER_HANDLERS: PackedStringArray = [
 	"move_objects_batch_networked",
 	"sync_move_log",
 	"sync_log_event",
-	"request_clear_table",
 	"sync_sort_table",
 	"sync_round_advance",
 	"sync_turn_state",
@@ -1252,22 +1251,6 @@ signal remote_table_clearing
 signal army_clear_queued   # before the host's clear cuts any streams, even if delivery has to wait
 signal army_cut(say: bool, peer: int)   # what `peer` was still sending will not be finished
 signal remote_table_cleared
-## A guest confirmed Clear Table on the table `number`.
-signal clear_table_requested(number: Array, from_peer: int)
-
-
-## A guest's Clear Table is the host's to run. False when the link is down: then nothing is sent and nothing is cleared.
-func ask_host_to_clear(number: Array) -> bool:
-	if not is_multiplayer_active():
-		return false
-	_remote_call("request_clear_table", [number], HOST_PEER_ID)
-	return true
-
-
-@rpc("any_peer", "call_remote", "reliable")
-func request_clear_table(number: Array) -> void:
-	if is_host:
-		clear_table_requested.emit(number, _get_sender())
 
 
 ## RPC: Clear all objects on remote clients only (local already cleared). `number` is the host's table number after the clear.

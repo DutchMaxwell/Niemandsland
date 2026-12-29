@@ -34,30 +34,36 @@ SHALL keep it from then on. A later return to the same table SHALL NOT count tha
 - **WHEN** the host clears the table while the guest is connected, the guest pins a new ruler, and then loses the connection and returns
 - **THEN** the new ruler is still there
 
-### Requirement: A guest does not replace the table on their own
-In an online room a guest's Clear Table SHALL go to the host's table as a request. The host's table SHALL clear for
-everybody and raise the count once, without a question to the host's player, as today. A guest's Load SHALL be refused
-with a notice, as today. While a guest is connected, nothing they press SHALL leave two screens with different tables.
+### Requirement: Only the host clears the table
+In an online room a guest's Clear Table SHALL be refused with the notice "Only the host clears the table." and no
+question; nothing is sent and the table stays on every screen. The host's Clear Table SHALL clear for everybody and
+raise the count once. A clear request that still comes from another peer SHALL be ignored at the host, with no answer.
+A guest's Load SHALL be refused with a notice, as today. While a guest is connected, nothing they press SHALL leave
+two screens with different tables.
 
-#### Scenario: A guest clears the table
-- **WHEN** a connected guest confirms Clear Table
-- **THEN** every screen in the room shows the same empty table with the same new number
+#### Scenario: A guest tries to clear the table
+- **WHEN** a connected guest presses Clear Table
+- **THEN** a notice says that only the host clears the table, no question opens, no message is sent, and every screen keeps its table
 
-#### Scenario: New marks after a guest's clear
-- **WHEN** a guest has cleared the table, both players pin new rulers, and either guest of the room loses the connection and returns
+#### Scenario: A guest's request reaches the host
+- **WHEN** a raw clear request from a guest's number reaches the host
+- **THEN** it is ignored and the host sends no answer
+
+#### Scenario: The host clears the table
+- **WHEN** the host confirms Clear Table
+- **THEN** every screen in the room shows the same empty table with the same new number, and the battle log names who cleared it
+
+#### Scenario: New marks after the host's clear
+- **WHEN** the host has cleared the table, both players pin new rulers, and either guest of the room loses the connection and returns
 - **THEN** the new rulers are still there
 
-#### Scenario: The clear never reached the host
-- **WHEN** a guest confirms Clear Table and the connection is lost before the host has it
-- **THEN** after the return the guest sees the host's table as it is, and nothing was cleared
+#### Scenario: The guest's copy after the host is gone
+- **WHEN** the host has gone for good and the guest keeps the copy of the table
+- **THEN** Clear Table works there as offline
 
 #### Scenario: A guest wants to load
 - **WHEN** a connected guest presses Load
 - **THEN** a notice says that only the host can load, and no file is asked for
-
-#### Scenario: Both clear at the same time
-- **WHEN** host and guest both confirm Clear Table before either sees the other's
-- **THEN** the guest's request names the old number, the host drops it, and the table is cleared once
 
 ### Requirement: A message with an old number does nothing
 Every message that changes the table or asks or answers something about it SHALL carry the number of the table it was
