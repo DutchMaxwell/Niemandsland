@@ -8422,7 +8422,7 @@ func _owner_choice(unit: GameUnit, id: String, options: Array, purpose: String, 
 			var option := str(answered[0]) if not answered.is_empty() else ""
 			if CoreActivation.answer_fits(id, options, option):
 				return option
-			if not option.is_empty():
+			if not option.is_empty() and not id.begins_with("parry_pick:"):
 				var owner_name := _solo_owner_name(unit)
 				if id.begins_with("feat:") or bool(ctx.get("keep", false)):
 					_log_rule_event(BattleLog.Category.COMBAT, "%s: the answer for %s does not fit any more — %s is kept for later" % [
@@ -8442,6 +8442,8 @@ func _owner_choice(unit: GameUnit, id: String, options: Array, purpose: String, 
 			else "Push: no answer from %%s within %d s - the core places the rest within 1 in" % ceili(_owner_roll_timeout_s)) % _solo_owner_name(unit), true)
 	elif id.begins_with("reckless_piercing:"):
 		pass   # nobody answers: the unit does not gamble, and the core says so
+	elif id.begins_with("parry_pick:"):
+		pass   # the core writes the suggested Parry line; the table writes nothing
 	elif id.begins_with("post_melee:") and id.ends_with(":step"):
 		pass   # No volunteer for the optional step. The core logs the decline.
 	elif id.begins_with("post_melee:") and id.ends_with(":target"):
@@ -8487,6 +8489,9 @@ func _solo_choice_local(unit: GameUnit, id: String, options: Array, wounds := 0,
 		return "strike" if await _solo_confirm_strike_back(defender, charger, first, false) else "hold"
 	if _solo_batch:
 		return ""
+	if id.get_slice(":", 0) == "parry_pick":
+		var attacker := opr_army_manager.get_game_unit_by_id(id.get_slice(":", 1))
+		return await ParryPickCard.ask(self, attacker.get_name() if attacker != null else "the attacker", ctx.get("parry", {}))
 	if id.begins_with("reanimation:"):
 		return await _solo_prompt_core_reanimation(unit, wounds, options, ctx.get("spots", []))
 	if id.get_slice(":", 0) == "reckless_piercing":
