@@ -15120,8 +15120,29 @@ fn speed_charge_in(statics: &[UnitStatic], state: &State, board: Option<&Terrain
 /// piece as far as the slowest member may.
 fn reply_advance_in(statics: &[UnitStatic], state: &State, board: Option<&Terrain>, e: usize) -> f64 {
     let epoch = statics.get(state.roster.profile[e]).map_or(0, |s| s.rules_epoch);
-    if !rule_on(epoch, crate::acts::PENDING_EPOCH_CHARGE_COUNT) { return live_bands_of(statics, state, e).0; }
-    crate::model_allowance::members(state, e, epoch).into_iter().map(|m| landing_in(statics, state, board, m, (ADVANCE, None), crate::model_allowance::rigid_change(state, m, epoch))).fold(f64::INFINITY, f64::min)
+    if !rule_on(epoch, crate::acts::PENDING_EPOCH_CHARGE_COUNT) {
+        return estimated_advance_in(statics, state, e);
+    }
+    together_in(statics, state, board, e, ADVANCE, epoch)
+}
+
+/// The menu translates every base together. Only the next move pays a pending model adjustment.
+pub(crate) fn estimated_advance_in(statics: &[UnitStatic], state: &State, i: usize) -> f64 {
+    marked_move_in(statics, state, i, ADVANCE).unwrap_or_else(|| live_bands_of(statics, state, i).0)
+}
+
+pub(crate) fn marked_move_in(statics: &[UnitStatic], state: &State, i: usize, kind: i64) -> Option<f64> {
+    let epoch = statics.get(state.roster.profile[i])?.rules_epoch;
+    if !rule_on(epoch, crate::acts::PENDING_EPOCH_SPEED_DEBUFF_MODEL) { return None; }
+    let host = if crate::model_allowance::by_member(state, i, epoch) { state.attached_to[i].unwrap_or(i) } else { i };
+    crate::model_allowance::varies(state, host, epoch).then(|| together_in(statics, state, None, host, kind, epoch))
+}
+
+/// Apply the mark to its bearer before the terrain cap and the minimum over living members.
+fn together_in(statics: &[UnitStatic], state: &State, board: Option<&Terrain>, i: usize, kind: i64, epoch: u32) -> f64 {
+    crate::model_allowance::members(state, i, epoch).into_iter().map(|m| {
+        landing_in(statics, state, board, m, (kind, None), crate::model_allowance::rigid_change(state, m, epoch))
+    }).fold(f64::INFINITY, f64::min)
 }
 
 /// E[max(0, w - X)] for X ~ Poisson(lambda): the wounds a unit of `w` keeps standing against an
