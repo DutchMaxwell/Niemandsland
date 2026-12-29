@@ -132,7 +132,7 @@ func apply_remote(main: Node, payload: Dictionary, from_peer: int) -> void:
 	var unit_id := str(payload.get("unit", ""))
 	var sender := int(main.network_manager.peer_to_slot.get(from_peer, 1 if from_peer == 1 else 0))
 	var unit := main.opr_army_manager.game_units.get(unit_id) as GameUnit
-	if (not (from_peer == 1 and unit_id.is_empty()) and main.side_for_slot(sender) != pid) or (not unit_id.is_empty() and (unit == null or main.side_for_slot(int(unit.unit_properties.get("player_id", 0))) != pid)):
+	if (not (from_peer == 1 and unit_id.is_empty() and pid != main.side_for_slot(int(main.network_manager.get_my_player_slot()))) and main.side_for_slot(sender) != pid) or (not unit_id.is_empty() and (unit == null or main.side_for_slot(int(unit.unit_properties.get("player_id", 0))) != pid)):
 		push_warning("[Network] Dropped a Re-Deployment answer from peer %d for player %d" % [from_peer, pid])
 		return
 	if _answers.has([pid, unit_id]): return   # delivered twice: a unit is deployed again once, a side passes once

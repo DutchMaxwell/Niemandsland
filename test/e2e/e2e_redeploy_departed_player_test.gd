@@ -179,3 +179,7 @@ func test_host_empty_pass_accepted_even_while_leaver_still_in_receivers_peer_lis
 	Setup.remote_answer(_main, {"pid": 2, "unit": ""}, 1)
 	assert_int(_count("Re-Deployment: P2 passes")).override_failure_message(
 		"Host's empty pass must be accepted even while seat 2 is still in receiver's peer_to_slot").is_equal(1)
+
+	Setup.remote_answer(_main, {"pid": 3, "unit": ""}, 1)
+	assert_int(_count("Re-Deployment: P3 passes")).override_failure_message(
+		"Host's empty pass must never count for this table's own seat").is_equal(0)
