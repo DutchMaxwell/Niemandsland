@@ -17950,8 +17950,11 @@ fn resolve_with(
         let chain: Vec<usize> = std::iter::once(si).chain(next.attached[si].iter().copied()
             .filter(|_| seams.hero_attach && p.len() == crate::activation::placed_chain_len(&next, si))).collect();
         let stamps: Vec<(usize, i64, i64)> = chain.iter().map(|&u| (u, next.moved_round[u], next.act_moved_round[u])).collect();
-        let left_place = chain.iter().flat_map(|&u| next.positions[u].iter()).zip(p.iter())
-            .any(|(a, b)| geom::length(geom::sub(geom::to_f32(*a), geom::to_f32(*b))) > 0.0005);
+        let floor = rule_on(seams.rules_epoch, crate::acts::PENDING_EPOCH_WALK_FLOOR).then_some(crate::activation::DROP_FLOOR_IN * IN2M);
+        let left_place = chain.iter().flat_map(|&u| next.positions[u].iter()).zip(p.iter()).any(|(a, b)| match floor {
+            Some(floor) => (a[0] - b[0]).hypot(a[2] - b[2]) > floor,
+            None => geom::length(geom::sub(geom::to_f32(*a), geom::to_f32(*b))) > 0.0005,
+        });
         // the walk and the charge that ends it keep the depth they were judged with
         next.walk_ranks = dice.as_ref().and_then(|d| d.0.placed_pose()).and_then(|p| p.ranks).map(|r| (si, r));
         // From 205 a player's block charge lands as the search lands one (spec RG-16c): the end it was judged as, both
