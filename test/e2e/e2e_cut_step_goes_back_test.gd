@@ -163,6 +163,15 @@ func _state_for_the_guest() -> Dictionary:
 	return bytes_to_var(var_to_bytes(sent.back()["p"]["state"]))
 
 
+## The guest's game was closed and is opened again: that state, and the agreed level right behind it.
+func _opens_again(state: Dictionary) -> void:
+	_t.net.is_host = false
+	CoreActivation.reset_all(_t.main)
+	_t.net.command_received.emit.call_deferred("restore_rules_automation", {}, 1)
+	await ArmyImportFlow.join(_t.main, state)
+	await _t.runner.simulate_frames(10)
+
+
 ## What the guest has told the host of its activation.
 func _told() -> Array:
 	return _t.net.wire.filter(func(f: Dictionary) -> bool: return str(f["t"]) == "activation_start").duplicate(true)
@@ -492,3 +501,39 @@ func test_a_block_that_lost_a_rank_goes_back_to_its_front(walk: bool, away: bool
 	assert_array(now.map(func(v: float) -> float: return snappedf(v, 0.0001))).override_failure_message("the rank is broken up").is_equal(
 		ranks.map(func(v: float) -> float: return snappedf(v, 0.0001)))
 	assert_int(_said(AGAIN if walk else BACK)).override_failure_message(_log()).is_equal(1)
+
+
+## The host's word that it has settled a walk comes too late: the guest's game, opened again, has put the unit back itself. The next walk of the
+## same unit is again the first of that game. It is cut too and goes back once. `building`: an army is being built there as the word comes.
+func test_a_late_word_of_the_host_holds_back_no_later_walk(building: bool, test_parameters := [[false], [true]]) -> void:
+	await _step_open("gf", false, ["Hit & Run"], false, true)
+	var began := _from
+	_forgotten(_told())
+	var first := CoreActivation.told_start(1).duplicate(true)
+	_t.net.peer_to_slot = {1: 1, 2: 2}
+	_t.net.wire.clear()
+	await _opens_again(_state_for_the_guest())
+	assert_int(_said(AGAIN)).override_failure_message("fixture: the first walk did not go back\n" + _log()).is_equal(1)
+	if building:
+		await _t.main.save_manager.begin_restore(_t.main.save_manager.Restore.IMPORT)
+	var heard: Array = []
+	_t.net.command_received.connect(func(type: String, what: Variant, _from_peer: int) -> void: heard.append([type, what]))
+	var word := {"settled": first["unit"], "nr": first["nr"], "table": first["table"]}
+	_t.net._on_raw_command(1, MPCommand.encode("activation_start", 1, word, _t.net.table_number.wire()))
+	assert_array(heard).override_failure_message("fixture: the word does not arrive").contains([["activation_start", word]])
+	if building:
+		_t.main.save_manager.end_restore()
+	CoreActivation._begun = int(first["nr"]) - 1   # that game counts from the beginning
+	_t.net.wire.clear()
+	assert_bool(await _t.start(_unit("Mine"))).override_failure_message(_log()).is_true()
+	await _drag(-2.0)
+	assert_array(_places()).override_failure_message("fixture: nobody walked\n" + _log()).is_not_equal(began)
+	assert_int(int(_told()[-1]["p"]["nr"])).override_failure_message("fixture: another number").is_equal(int(first["nr"]))
+	_t.lines.clear()
+	_forgotten(_told())
+	_t.net.wire.clear()
+	await _opens_again(_state_for_the_guest())
+	assert_array(_places()).override_failure_message("the second walk stays:\n" + _log()).is_equal(began)
+	assert_int(_said(AGAIN)).override_failure_message(_log()).is_equal(1)
+	assert_array(_t.net.wire.filter(func(f: Dictionary) -> bool: return str(f["t"]) == "rpc" and f["p"]["m"] == "sync_move_trails_undo")
+		).override_failure_message("its trail stays at the others").is_not_empty()

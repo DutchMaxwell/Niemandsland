@@ -4718,6 +4718,7 @@ static func open_session(main, gu: GameUnit, rean_before: Variant = -999, again 
 	if int(gu.unit_properties.get("exit_move_round", -1)) == round_no:
 		start_t.append({"t": "exited"})   # it left its transport before the Start
 	_begun += 1
+	_settled.erase(0)   # the host's word was about an older start: in a game opened again this one may have its number
 	var s := {"handle": h, "nr": _begun, "transcript": start_t, "start_models": _start_models(main), "start_pos": start_pos,
 		"start_trays": RegimentTray.trays_of(start_own).map(_tray_row),
 		"start_rot": start_rot, "start_own": start_own, "dice": false, "cast": false, "reanimated_round_before": rb,
@@ -8012,8 +8013,8 @@ static func forget_end(main, gu: GameUnit) -> void:
 
 ## The host keeps a guest's start; one for a table that is gone counts nothing.
 static func on_start_told(main, start: Dictionary, seat: int) -> void:
-	if not main.network_manager.is_host and start.has("settled"):
-		_settled[0] = start
+	if start.has("settled") and not main.network_manager.is_host and main.save_manager.is_restore_in_flight():
+		_settled[0] = start   # a table that stands has put its unit back itself: the word is too late
 	if not main.network_manager.is_host or start.get("table") != main.network_manager.table_number.wire():
 		return
 	if start.has("unit"):
