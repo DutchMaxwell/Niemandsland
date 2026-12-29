@@ -5748,7 +5748,6 @@ static func instinctive_check(sc, unit: GameUnit, kind: int, targets := PackedSt
 ## its reason in `auto_refused` (the caller's free roll names it). P4.D-13c: a target with no statline is no valid
 ## target: one line, nothing shot, the session stays open (the caller returns).
 static func human_shoot(main, attacker: GameUnit, target: GameUnit, on_throw: Callable = Callable(), auto := false, declared := -1) -> bool:
-	main.object_manager.end_key_turn()   # a turn still held with R lands before the table is read
 	if cast_pending(main, attacker) or attack_pending(main):
 		return true   # refused, not a free roll
 	auto_refused = ""
@@ -5824,7 +5823,6 @@ static func human_shoot(main, attacker: GameUnit, target: GameUnit, on_throw: Ca
 ## the caller returns). The caller does the table's side effects (the declared line, `shot_round`,
 ## `human_attack_resolved`, `_solo_complete_human_attack`) and closes the session.
 static func human_shoot_split(main, attacker: GameUnit, target_a: GameUnit, target_b: GameUnit, b_names: Array) -> bool:
-	main.object_manager.end_key_turn()   # a turn still held with R lands before the table is read
 	if cast_pending(main, attacker) or attack_pending(main):
 		return true   # refused, not a free roll
 	if not is_core_unit(main, attacker) or not is_plain_target_human(target_a) or not is_plain_target_human(target_b) \
@@ -6030,7 +6028,6 @@ static func human_charge(main, attacker: GameUnit, target: GameUnit, auto := fal
 	if cast_pending(main, attacker):
 		return true   # refused, not a free roll
 	if not applies(main): return false
-	main.object_manager.end_key_turn()   # a turn still held with R lands before the table is read
 	if attack_pending(main): return true
 	if refuses_re_run(main, attacker, "charge"): return true   # a re-opened activation is not a new one: one charge
 	if refuses_statlineless(main, attacker, target) or (not auto and main.core_door_refused(attacker)): return true
@@ -6325,7 +6322,6 @@ static var _ending: Dictionary = {}
 ## toasted, the player sees why), or answered otherwise (a defect, reported), or this End is already running (a second press
 ## while the dice roll).
 static func end(main, gu: GameUnit, on_throw: Callable = Callable()) -> bool:
-	main.object_manager.end_key_turn()   # a turn still held with R lands before the table is read
 	if attack_pending(main):
 		return true
 	if gu != null and _sessions.has(gu.unit_id) and (_sessions[gu.unit_id] as Dictionary).has("fall_replace"):

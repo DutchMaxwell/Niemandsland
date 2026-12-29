@@ -11288,6 +11288,10 @@ func _unhandled_input(event: InputEvent) -> void:
 
 ## At each Esc press, before any handler acts: does something else own it? (_unhandled_input reads the answer.)
 func _input(event: InputEvent) -> void:
+	var press := event as InputEventMouseButton
+	if press != null and press.pressed and press.button_index <= MOUSE_BUTTON_MIDDLE and object_manager != null \
+			and not object_manager._is_dragging:
+		object_manager.end_key_turn()   # a turn still held lands before anything reads the table; the wheel only zooms
 	var key := event as InputEventKey
 	if key != null and key.pressed and not key.echo and key.keycode == KEY_ESCAPE:
 		_esc_owned = _esc_owner_active()

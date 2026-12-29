@@ -987,11 +987,16 @@ static func is_parked(node: Node3D) -> bool:
 	return node.get_meta("deleted", false) or node.get_meta("embarked", false)
 
 
-## Letting go of the turn key lands the open turn. A door that reads the table while the key is held does it first.
+## Letting go of the turn key lands the open turn, R or Shift+R. A press or a command that reads the table while the
+## key is still held does it first.
 func end_key_turn() -> void:
-	if _is_rotating:
+	var main := get_parent()
+	var group: bool = main != null and main.get("_is_group_rotating") == true
+	if _is_rotating or group:
 		commit_rotation_capture()
 		_is_rotating = false
+		if group:
+			main.set("_is_group_rotating", false)
 
 
 ## Lets go of what is held or turned, as the mouse and the key do.

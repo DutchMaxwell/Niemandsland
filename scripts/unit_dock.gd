@@ -913,6 +913,8 @@ func _card_action(kind: String) -> void:
 			push_warning("[UnitDock] no radial controller — card action '%s' dropped" % kind)
 	if radial_menu_controller != null and radial_menu_controller.copy_refuses.call():
 		return
+	if radial_menu_controller != null:
+		radial_menu_controller.land_held_turn()
 	match kind:
 		"revive":
 			if radial_menu_controller != null:

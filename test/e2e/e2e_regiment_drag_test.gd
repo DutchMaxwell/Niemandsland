@@ -1908,27 +1908,82 @@ func test_turn_in_hand_logs_only_the_accepted_drop(
 		assert_int(moves.call()).is_equal(before + 1)
 
 
-## A door that reads the table while R is still held lands the turn first, as letting go of the key does.
-func test_a_door_takes_the_turn_the_key_still_holds(door: String, step_base_mm: int, test_parameters := [["end", -1], ["charge", 0], ["shot", -1]]) -> void:
-	var charge := door == "charge"
-	var blocks := await _on_table(2.5 if charge else 22.0, ObjectManager.MovementCap.CHARGE if charge else ObjectManager.MovementCap.ADVANCE,
-		BLOCK_MOVE, false, false, false, step_base_mm)
+## A real click on the first figure of `target`, through the window's input chain: what the table does on a press happens
+## before the target check.
+func _press_on(target: GameUnit) -> void:
+	var at: Vector2 = _main.get_viewport().get_camera_3d().unproject_position(target.models[0].node.global_position + Vector3(0.0, 0.016, 0.0))
+	Boot.click_canvas(_main.get_viewport(), at, true)
+	Boot.click_canvas(_main.get_viewport(), at, false)
+
+
+## A turn still held with R or Shift+R lands on the next press or command, before anything reads the table: the block
+## is set down with its pose and nothing refuses it.
+func test_a_click_on_the_target_takes_the_turn_the_key_holds(how: String, test_parameters := [["shot"], ["split"], ["charge"]]) -> void:
+	var charge := how == "charge"
+	var blocks := await _on_table(2.5 if charge else 12.0, ObjectManager.MovementCap.CHARGE if charge else ObjectManager.MovementCap.ADVANCE,
+		AiActRecorder.EPOCH_AOFR_CHARGE_ALIGN if charge else BLOCK_MOVE, false, false, false, -1, 0.0, false,
+		"beside" if how == "split" else "")
 	var tray := blocks[0]
 	var guards := UnitUtils.get_game_unit(tray)
+	var enemy := UnitUtils.get_game_unit(blocks[1])
+	assert_int(guards.get_attached_heroes().size()).is_equal(1)
 	var manager: ObjectManager = _main.object_manager
 	manager.select_objects([tray])
+	_main.solo_begin_targeting(guards, charge)
+	if how == "split":   # the second pick of a declared split fire
+		_main._solo_target_mode.merge({"split_first": UnitUtils.get_game_unit(blocks[2]), "split_b_names": ["Bow"],
+			"split_rest_names": [], "split_visuals": []})
+	var charges := CoreActivation.human_charges
+	CoreActivation.last_volley_fired = false
 	var key := InputEventAction.new()
 	key.action = "rotate_object"
 	key.pressed = true
 	_main.get_viewport().push_input(key)
 	manager.rotate_selected_group(5.0 if charge else 10.0)
 	var turned := tray.rotation.y
-	if charge:
-		assert_bool(await CoreActivation.human_charge(_main, guards, UnitUtils.get_game_unit(blocks[1]))).is_true()
-	elif door == "shot":
-		await CoreActivation.human_shoot(_main, guards, UnitUtils.get_game_unit(blocks[1]))
+	assert_bool(manager.turn_is_held()).is_true()
+	_press_on(enemy)
+	await Boot.settle(get_tree(), 120)
+	assert_bool(manager.turn_is_held()).is_false()
+	assert_bool(_logged("is set down with its pose")).is_false()
+	assert_bool(_logged("The table has changed")).is_false()
+	if how == "split":
+		assert_bool(_main._solo_target_mode.has("split_second")).is_true()
+		assert_float(absf(angle_difference(turned, tray.rotation.y))).is_less(0.001)
+	elif charge:
+		assert_int(CoreActivation.human_charges).is_equal(charges + 1)
 	else:
-		assert_bool(await CoreActivation.end(_main, guards)).is_false()   # true = the activation stays open
-		await Boot.settle(get_tree(), 5)
-		assert_float(absf(angle_difference(turned, tray.rotation.y))).override_failure_message("the key still turns").is_less(0.001)
+		assert_bool(CoreActivation.last_volley_fired).is_true()
+		assert_float(absf(angle_difference(turned, tray.rotation.y))).is_less(0.001)
+
+
+func test_the_cards_end_takes_a_turn_shift_and_r_hold() -> void:
+	var blocks := await _on_table(22.0, ObjectManager.MovementCap.ADVANCE)
+	var tray := blocks[0]
+	var guards := UnitUtils.get_game_unit(tray)
+	var manager: ObjectManager = _main.object_manager
+	assert_bool(CoreActivation.session_open(guards.unit_id)).is_true()   # the walk to its place opened it
+	manager.select_objects([tray])
+	await Boot.settle(get_tree(), 3)
+	var keys: Array[InputEventKey] = []
+	for code: Key in [KEY_SHIFT, KEY_R]:
+		var key := InputEventKey.new()
+		key.keycode = code
+		key.shift_pressed = code == KEY_R
+		key.pressed = true
+		_main.get_viewport().push_input(key)
+		keys.append(key)
+	assert_bool(manager.turn_is_held()).is_true()
+	manager.rotate_selected_group(10.0)
+	var turned := tray.rotation.y
+	_main.unit_dock._card_action("end_activation")
+	assert_bool(manager.turn_is_held()).is_false()
+	await Boot.settle(get_tree(), 30)
+	for key: InputEventKey in keys:
+		key.pressed = false
+		_main.get_viewport().push_input(key)
+	await Boot.settle(get_tree(), 10)
+	assert_bool(CoreActivation.session_open(guards.unit_id)).is_false()
+	assert_bool(_logged("Guards activated")).is_true()
+	assert_float(absf(angle_difference(turned, tray.rotation.y))).override_failure_message("the block turned on").is_less(0.001)
 	assert_bool(_logged("is set down with its pose")).is_false()
