@@ -1,0 +1,184 @@
+extends GdUnitTestSuite
+## Caster Group table state: the pick is one value `caster_pick: [model_index, locked]` (a durable model index, never
+## a live slot). The capture translates it to the core's plain keys `caster_bearer` (live slot) and `caster_committed`,
+## the lock rides the cast die only while the activation runs, and the save round-trip keeps the pick and the token
+## pool. Below epoch 246 and outside GF/AoF Caster Group the keys stay out.
+
+const IN2M := 0.0254
+const EPOCH := 246
+
+
+var _epoch_before: int
+
+
+func before_test() -> void:
+	_epoch_before = AiActRecorder.rules_epoch
+
+
+func after_test() -> void:
+	AiActRecorder.rules_epoch = _epoch_before
+
+
+func _model(u: GameUnit, x_in: float, index: int, alive := true) -> ModelInstance:
+	var m := ModelInstance.new()
+	m.is_alive = alive
+	m.wounds_max = 1
+	m.wounds_current = 1
+	m.model_index = index
+	m.unit = u
+	m.properties = {"weapons": [], "equipment": []}
+	var n := Node3D.new()
+	add_child(n)
+	n.global_position = Vector3(x_in * IN2M, 0, 0)
+	m.node = n
+	return m
+
+
+func _unit(system := "gf", rules: Array = ["Caster Group"], alive: Array = [true, true, true]) -> GameUnit:
+	var u := GameUnit.new()
+	u.unit_id = "A"
+	u.unit_properties = {"player_id": 1, "name": "A", "quality": 4, "defense": 4, "special_rules": rules,
+		"game_system": system, "faction_folder": "battle_brothers"}
+	for i in alive.size():
+		u.models.append(_model(u, float(i), i, alive[i]))
+	return u
+
+
+func _state(u: GameUnit) -> Dictionary:
+	var army: OPRArmyManager = auto_free(OPRArmyManager.new())
+	army.game_units = {u.unit_id: u}
+	return BattleSim.capture(army, func() -> Array: return [], func(_i: int) -> int: return 0, 1, 3)
+
+
+func _plain(u: GameUnit) -> Dictionary:
+	return BattleSim.state_to_plain(_state(u), false)["units"][u.unit_id]
+
+
+func test_a_table_without_an_eligible_caster_group_asks_the_core_nothing() -> void:
+	AiActRecorder.rules_epoch = EPOCH
+	for rules in [[], ["Caster Group"]]:
+		if not rules.is_empty():
+			AiActRecorder.rules_epoch = EPOCH - 1
+		var st := _state(_unit("gf", rules))
+		var plain: Dictionary = BattleSim.state_to_plain(st, false)
+		var core := CountCore.new()
+		CoreActivation.fill_casters_in_plain(core, plain, st)
+		assert_int(core.captures).override_failure_message(
+			"no eligible unit that needs a fill: no capture, no profile, no call (%s, epoch %d)" % [str(rules), AiActRecorder.rules_epoch]).is_equal(0)
+		assert_int(core.defaults).is_equal(0)
+		assert_int(core.released).is_equal(0)
+		assert_bool((plain["units"]["A"] as Dictionary).has("profile")).is_false()
+		assert_bool((plain["units"]["A"] as Dictionary).has("caster_bearer")).is_false()
+
+
+func test_a_unit_that_needs_a_default_still_asks_the_core() -> void:
+	AiActRecorder.rules_epoch = EPOCH
+	var st := _state(_unit())
+	var plain: Dictionary = BattleSim.state_to_plain(st, false)
+	var core := CountCore.new()
+	CoreActivation.fill_casters_in_plain(core, plain, st)
+	assert_int(core.captures).override_failure_message("one capture to ask the default, one with the filled row").is_equal(2)
+	assert_int(core.defaults).is_equal(1)
+	assert_int(core.released).is_equal(2)
+	assert_int(int((plain["units"]["A"] as Dictionary).get("caster_bearer", -9))).is_equal(0)
+
+
+func test_the_capture_translates_the_durable_model_index_to_the_live_slot() -> void:
+	AiActRecorder.rules_epoch = EPOCH
+	var u := _unit()
+	u.unit_properties["caster_pick"] = [2, false]
+	assert_int(int(_plain(u).get("caster_bearer", -9))).is_equal(2)
+	(u.models[0] as ModelInstance).is_alive = false
+	assert_int(int(_plain(u).get("caster_bearer", -9))).override_failure_message(
+		"an earlier model's death moves the living bearer's slot up").is_equal(1)
+
+
+func test_a_missing_or_dead_pick_leaves_the_caster_bearer_to_the_core() -> void:
+	AiActRecorder.rules_epoch = EPOCH
+	var u := _unit()
+	assert_bool(_plain(u).has("caster_bearer")).override_failure_message("no pick lets the core choose its default").is_false()
+	u.unit_properties["caster_pick"] = [2, false]
+	(u.models[2] as ModelInstance).is_alive = false
+	assert_bool(_plain(u).has("caster_bearer")).override_failure_message(
+		"a fallen chosen model lets the core choose its default").is_false()
+
+
+func test_commitment_rides_the_capture_only_when_set() -> void:
+	AiActRecorder.rules_epoch = EPOCH
+	var u := _unit()
+	u.unit_properties["caster_pick"] = [2, false]
+	assert_bool(_plain(u).has("caster_committed")).is_false()
+	u.unit_properties["caster_pick"] = [2, true]
+	assert_bool(bool(_plain(u).get("caster_committed", false))).is_true()
+
+
+func test_older_epochs_and_skirmish_groups_keep_the_keys_out() -> void:
+	var u := _unit()
+	u.unit_properties["caster_pick"] = [1, true]
+	AiActRecorder.rules_epoch = EPOCH - 1
+	assert_bool(_plain(u).has("caster_bearer")).is_false()
+	assert_bool(_plain(u).has("caster_committed")).is_false()
+	AiActRecorder.rules_epoch = EPOCH
+	var skirmish := _unit("gff")
+	skirmish.unit_properties["caster_pick"] = [1, true]
+	assert_bool(_plain(skirmish).has("caster_bearer")).override_failure_message("skirmish keeps the unit-level Caster(1)").is_false()
+	assert_bool(_plain(skirmish).has("caster_committed")).is_false()
+
+
+func test_save_round_trip_keeps_the_pick_and_pool_before_and_after_the_lock() -> void:
+	for locked in [false, true]:
+		var u := _unit()
+		u.casts_current = 2
+		u.unit_properties["caster_pick"] = [2, locked]
+		var back := GameUnit.from_dict(JSON.parse_string(JSON.stringify(u.to_dict())))
+		var pick: Array = back.unit_properties.get("caster_pick", [])
+		assert_int(int(pick[0])).is_equal(2)
+		assert_bool(bool(pick[1])).is_equal(locked)
+		assert_int(back.caster_group_bearer()).is_equal(2)
+		assert_bool(back.caster_group_committed()).is_equal(locked)
+		assert_int(back.casts_current).is_equal(2)
+	var empty := _unit()
+	var back_empty := GameUnit.from_dict(JSON.parse_string(JSON.stringify(empty.to_dict())))
+	assert_bool(back_empty.unit_properties.has("caster_pick")).override_failure_message(
+		"no pick stores nothing").is_false()
+	assert_int(back_empty.caster_group_bearer()).is_equal(-1)
+
+
+func _fake(unit: GameUnit) -> FakeMain:
+	var fake := FakeMain.new()
+	fake.opr_army_manager = auto_free(OPRArmyManager.new())
+	fake.opr_army_manager.game_units = {unit.unit_id: unit}
+	return fake
+
+
+class CountCore:
+	var captures := 0
+	var defaults := 0
+	var released := 0
+
+	func capture_plain(_plain: Dictionary) -> int:
+		captures += 1
+		return 1
+
+	func caster_group_default(_h: int, _uid: String) -> int:
+		defaults += 1
+		return 0
+
+	func release(_h: int) -> void:
+		released += 1
+
+
+class FakeMain:
+	var synced: Array = []
+	var _solo_core_ai_h := 1
+	var opr_army_manager: OPRArmyManager = null
+
+	func _solo_is_ai_unit(_u: GameUnit) -> bool:
+		return true
+
+	func _sync_unit_property(gu: GameUnit, key: String, value: Variant) -> void:
+		synced.append(key)
+		gu.unit_properties[key] = value
+
+	func _vfx_emit(_data: Dictionary) -> void:
+		pass

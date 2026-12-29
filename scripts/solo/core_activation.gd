@@ -722,11 +722,93 @@ static func capture_sc(sc: SoloController, stamp := Callable(), viewer := -1, ga
 	AiActRecorder._stamp_gate_reads(state, plain)
 	_stamp_spent_ignore_feats(state, plain)
 	_stamp_step_ledger(state, plain, sc)
-	var h := int(core.capture_plain(plain))
+	var h := fill_casters(core, plain, state, 0)
 	if h != 0 and not stamp.is_valid():   # a stamp may have put a unit back on its start
 		_reach_adopt(sc, core, h)
 		last_plain = plain
 	return h
+
+
+## The Caster Group bearer slot each unit's capture handed the core (durable model read back with `CasterGroupPick.model_at`).
+## Read only directly after the capture that wrote it; the activation's own caster is `_running_caster`.
+static var last_caster_slot: Dictionary = {}
+
+
+
+## Fills the Caster Group bearer into `plain` for every eligible unit that stores none, so the core reads the caster the
+## card shows: the open activation's caster, slot 0 for a locked old row without a number, else the core's ranked default
+## on the board as it is (`NmlCore.caster_group_default`). Nothing is stored on the unit. `h` = an open handle on `plain`
+## or 0; returns the handle the caller keeps (a new capture when the fill changed `plain`; 0 on failure).
+## No eligible unit that needs a fill: nothing is copied, no profile is built and `keep` false (`fill_casters_in_plain`,
+## the planner keeps no handle) returns 0 without calling the core. A missing profile is filled with the expression
+## `state_to_plain(state, true)` uses (the header's `BattleSim._unit_profile` with `special_rules` overlaid by
+## `AuraPicks.live_rules`, the same reading the planner's `prof` block stamps), so a filled and an unfilled board carry
+## the same profile.
+static func fill_casters(core: Object, plain: Dictionary, state: Dictionary, h: int, keep := true) -> int:
+	var pending: Array = []
+	var writes: Dictionary = {}
+	var slots: Dictionary = {}
+	var units: Dictionary = plain.get("units", {})
+	var state_units: Dictionary = state.get("units", {})
+	for uid in state_units:
+		var su: Dictionary = state_units[uid]
+		var gu: Variant = su.get("unit")
+		if not (gu is GameUnit) or not (gu as GameUnit).caster_group_eligible() or not units.has(uid):
+			continue
+		var u := gu as GameUnit
+		var row: Dictionary = units[uid]
+		if row.has("caster_bearer") and int(row["caster_bearer"]) >= 0:
+			slots[uid] = int(row["caster_bearer"])
+			continue
+		if u.caster_group_committed():
+			slots[uid] = 0
+			writes[uid] = 0
+			continue
+		pending.append(uid)
+	if pending.is_empty() and writes.is_empty():
+		last_caster_slot = slots
+		return (int(core.capture_plain(plain)) if keep else 0) if h == 0 else h
+	var cap_units := {}
+	for uid in units:
+		var row: Dictionary = (units[uid] as Dictionary).duplicate(false)
+		if not row.has("profile"):
+			var su: Dictionary = state_units.get(uid, {})
+			if su.get("unit") is GameUnit:
+				var pu := su["unit"] as GameUnit
+				row["profile"] = BattleSim._unit_profile(pu).merged({"special_rules": AuraPicks.live_rules(pu, pu.get_special_rules())}, true)
+		cap_units[uid] = row
+	for uid in writes:
+		(cap_units[uid] as Dictionary)["caster_bearer"] = int(writes[uid])
+	var cap_plain := plain.duplicate(false)
+	cap_plain["units"] = cap_units
+	if h == 0:
+		h = int(core.capture_plain(cap_plain))
+		if h == 0:
+			last_caster_slot = slots
+			for uid in slots:
+				(units[uid] as Dictionary)["caster_bearer"] = int(cap_units[uid]["caster_bearer"])
+			return 0
+	var changed := false
+	for uid in pending:
+		var slot := int(core.caster_group_default(h, uid))
+		if slot >= 0:
+			(cap_units[uid] as Dictionary)["caster_bearer"] = slot
+			slots[uid] = slot
+			changed = true
+	last_caster_slot = slots
+	if changed:
+		core.release(h)
+		h = int(core.capture_plain(cap_plain))
+	for uid in slots:
+		(units[uid] as Dictionary)["caster_bearer"] = int(cap_units[uid]["caster_bearer"])
+	return h
+
+
+## `fill_casters` for a plain form sent to the core without a handle of its own (`_core_plan`): the caller keeps none.
+static func fill_casters_in_plain(core: Object, plain: Dictionary, state: Dictionary) -> void:
+	var h := fill_casters(core, plain, state, 0, false)
+	if h != 0:
+		core.release(h)
 
 
 ## The form the core took its last board in, unit profiles included (`plain_of` leaves them out): what another table needs to
@@ -6790,7 +6872,7 @@ static func hit_and_run(sc: SoloController, gu: GameUnit, after_shoot: bool, att
 			sc._apply_model_positions(models, to, [], r.get("pose", {}) if mover == gu else {})
 	var round_no := int(sc._current_round())
 	sc._sync_unit_latch(gu, "hit_and_run_round", round_no)
-	if int(gu.unit_properties.get("moved_round", -1)) != round_no: sc._sync_unit_latch(gu, "moved_round", round_no)
+	_land_marks(sc, r["marks"])
 	step_dice = int(r.get("dice", 0))
 	return true
 
@@ -6820,8 +6902,15 @@ static func dash_step(sc: SoloController, gu: GameUnit) -> Dictionary:
 			if not ps.is_empty():
 				sc._apply_model_positions(alive.slice(0, ps.size()), ps)
 	sc._sync_unit_latch(gu, "dash_round", round_no)
-	if int(gu.unit_properties.get("moved_round", -1)) != round_no: sc._sync_unit_latch(gu, "moved_round", round_no)
+	_land_marks(sc, r["marks"])
 	return r
+
+
+## The move marks the core has set for a step or a Dash, per unit: a joined Hero who went along has his own.
+static func _land_marks(sc: SoloController, marks: Dictionary) -> void:
+	for key: String in marks:
+		for mark: String in marks[key]:
+			sc._sync_unit_latch(sc.army_manager.game_units.get(key), mark, int(marks[key][mark]))
 
 
 ## The charge close-in (core `mv::close_in`, `NmlCore.charge_close_in`; from AiActRecorder.EPOCH_113_CHARGE_CLOSE_IN): once

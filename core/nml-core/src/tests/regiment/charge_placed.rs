@@ -71,7 +71,7 @@ fn charge_rolled(st: &State, terrain: &Terrain, to: Option<([f64; 2], f64)>, rol
 }
 
 /// Unit 0's models in their slots of its frame centred at `at` (metres) facing `deg`.
-fn placed(st: &State, at: [f64; 2], deg: f64) -> Vec<[f64; 3]> {
+pub(super) fn placed(st: &State, at: [f64; 2], deg: f64) -> Vec<[f64; 3]> {
     let b = crate::regiment::block(st, 0).expect("a block");
     let to = Block { centre: [at[0], 0.0, at[1]], facing_rad: deg.to_radians(), ..b };
     st.positions[0].iter().map(|&p| to.to_world(b.to_local(p))).collect()

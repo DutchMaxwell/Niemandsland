@@ -241,6 +241,23 @@ pub(crate) fn toll(&self) -> Toll {
         }).then_some(self.notes.dangerous_models)
     }
 
+    /// Judge the computer's walk just like a drop. A pivot keeps the facing and loses the tiny leg with its crossing test.
+    pub fn settle_block_turn(&mut self, state: &State, declared: i64, rules_epoch: u32) -> bool {
+        let Some((u, pose)) = self.pose else { return false };
+        let to = crate::activation::BlockPose { anchor: pose.anchor, facing_rad: pose.facing_rad, ranks: None, walk: None };
+        let placed: Vec<_> = self.end.iter().copied().map(geom::to_f64).collect();
+        let Some((turn, at)) = crate::activation::block_turn::turned(state, u, declared, &placed, Some(to), rules_epoch) else { return false };
+        self.pose = Some((u, crate::state::RegimentPose { anchor: turn.anchor, ..pose }));
+        self.end = at.into_iter().map(geom::to_f32).collect();
+        self.arc_in = 0.0;
+        self.climb_in = 0.0;
+        self.trails.iter_mut().for_each(Vec::clear);
+        self.dangerous.fill(false);
+        self.notes.dangerous_models = 0;
+        self.notes.dangerous_dice = 0;
+        true
+    }
+
     /// Writes this landing into `state`: every mover at its end and, for a regiment block, the pose it ends in.
     pub fn place(&self, state: &mut State) {
         for (m, p) in self.movers.iter().zip(&self.end) {
