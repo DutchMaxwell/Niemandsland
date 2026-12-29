@@ -190,5 +190,5 @@ func test_local_refusal_and_host_correction_use_the_same_core_answer() -> void:
 	assert_str(text).is_equal("Core says wait")
 	assert_int(_logged_containing("Core says wait")).is_equal(1)
 	assert_int(u.activation_round).is_equal(7)
-	assert_array(_clearing_frames(u.unit_id)[0].a).is_equal([u.unit_id, false, 7])
+	assert_array(_clearing_frames(u.unit_id)[0].a).is_equal([u.unit_id, false, 7, _main.opr_army_manager.current_round])
 	_end_session()

@@ -1208,7 +1208,7 @@ func test_fight_refuses_a_second_turn_and_keeps_the_first() -> void:
 	_pivot(tray, [70.0])
 	var before := tray.global_transform
 	var drops := _placements_for(guards).duplicate(true)
-	assert_str(CoreActivation.charge_walk(_main, guards, enemy).reason).contains("Undo the last move first.")
+	assert_str(CoreActivation.charge_walk(_main, guards, enemy).reason).contains("take the turn back")   # straight on from the turn is short
 	_same(tray, before)
 	assert_array(_placements_for(guards)).is_equal(drops)
 

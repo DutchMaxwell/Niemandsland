@@ -1401,11 +1401,13 @@ func _solo_activate_one_ai_body(restart: GameUnit = null, over := Callable()) ->
 				bool(report.get("shoot", false)), bool(report.get("aircraft", false))):
 			# Clear ground and a mandatory flight need only the verdict. A second activation could repeat start effects.
 			return unit
+		if table != _table_generation: return unit   # the paths below are the live controller's, not this table's
 		if bool(report.get("aircraft", false)) and not solo_controller.last_move_paths.is_empty():
 			if battle_log != null and not report.get("flight_logged", false):
 				battle_log.log_event(BattleLog.Category.MOVEMENT,
 					"%s makes its mandatory %d\" flight (Aircraft)" % [unit.get_name(), int(solo_controller.last_move_budget_in)], true)
 			await _solo_animate_move(solo_controller.last_move_paths, true, true)
+			if table != _table_generation: return unit
 		if radial_menu_controller != null:
 			if unit.is_shaken:
 				radial_menu_controller.card_toggle_shaken(unit)
@@ -1455,14 +1457,17 @@ func _solo_activate_one_ai_body(restart: GameUnit = null, over := Callable()) ->
 	# ability resolution (g). Every beat is the named PACE_ATTENTION_S, Fast-AI-compressed.
 	if has_move:
 		await _solo_pace_attention()   # (b)
+	if table != _table_generation: return unit   # the paths below are the live controller's, not this table's
 	# EXECUTE: replay the models along their REAL planner routes (walls visibly walked around, not through)
 	# — corridors appear, an attention beat, then the models glide; the state was applied + broadcast first.
 	await _solo_animate_move(solo_controller.last_move_paths, true, true)
+	if table != _table_generation: return unit
 	if has_move and solo_controller.last_move_climb_in > 0.0:
 		_log_rule_event(BattleLog.Category.MOVEMENT, "%s climbs onto terrain (+%.1f\" of its move) — %s" % [
 			unit.get_name(), solo_controller.last_move_climb_in, OPRApiClient.rules_cite(RulesRegistry.system_of_unit(unit))], true)
 	if has_move:
 		await _solo_pace_attention()   # (f) before attacks resolve
+		if table != _table_generation: return unit
 		_solo_spend_once_kind(unit, ["speed"], "", int(report["action"]))
 	# Dangerous terrain (goal 003 P3 + Bug 23): every affected model — crossed OR activated in it —
 	# rolls its TOUGH value in dice (GF v3.5.1 p.12); each 1 wounds the unit.
@@ -1484,6 +1489,7 @@ func _solo_activate_one_ai_body(restart: GameUnit = null, over := Callable()) ->
 		report["core_dangerous"] = dangerous_dice
 	elif dangerous_dice > 0:
 		await CoreActivation.run_dangerous(self, unit, dangerous_dice)
+		if table != _table_generation: return unit
 	report["dangerous_wounds_taken"] = wounds_before_dangerous - _solo_unit_wounds_now(unit)   # rules 3.6 melee tally
 	if _solo_activation_unit_gone(unit):
 		return unit
@@ -1494,7 +1500,7 @@ func _solo_activate_one_ai_body(restart: GameUnit = null, over := Callable()) ->
 	# at plan time (the attempt's cost); here the 4+ cast die rolls on the real tray and the effect
 	# lands (spell damage saves reuse the shooting save path — no Shielded, no Cover against spells).
 	core_takes = await _solo_ai_casts(unit, report, core_takes)   # one-core-cast K1: false after a refused probe (the table pays the rest)
-	if _solo_activation_unit_gone(unit):
+	if table != _table_generation or _solo_activation_unit_gone(unit):
 		return unit
 	# Pre-attack beats guard: when the rules core takes this AI activation and the unit's chain carries any pre-attack
 	# beat (Mend, Breath Attack, Utility Buff family incl. Re-Position Artillery & Precision Tag/Target/Spotter, Mind
@@ -8573,8 +8579,21 @@ func _solo_choice_local(unit: GameUnit, id: String, options: Array, wounds := 0,
 	if _solo_batch:
 		return ""
 	if id.get_slice(":", 0) == "parry_pick":
-		var attacker := opr_army_manager.get_game_unit_by_id(id.get_slice(":", 1))
-		return await ParryPickCard.ask(self, attacker.get_name() if attacker != null else "the attacker", ctx.get("parry", {}))
+		var parry: Dictionary = ctx.get("parry", {})
+		var attacker := str(parry.get("attacker", ""))
+		if attacker.is_empty():
+			var attacker_unit := opr_army_manager.get_game_unit_by_id(id.get_slice(":", 1))
+			attacker = attacker_unit.get_name() if attacker_unit != null else "the attacker"
+		var live := {"card": null, "over": false}
+		var owner_key := _bind_owner_cancel(func() -> void:
+			live["over"] = true
+			var c: Variant = live.get("card")
+			if is_instance_valid(c) and c is PromptCard:
+				(c as PromptCard).resolve(""))
+		var picked: String = await ParryPickCard.ask(self, attacker, parry, live)
+		if not owner_key.is_empty():
+			_solo_owner_cancel.erase(owner_key)
+		return picked
 	if id.begins_with("reanimation:"):
 		return await _solo_prompt_core_reanimation(unit, wounds, options, ctx.get("spots", []))
 	if id.get_slice(":", 0) == "reckless_piercing":
