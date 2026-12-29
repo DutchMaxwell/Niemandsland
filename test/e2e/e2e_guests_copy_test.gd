@@ -232,8 +232,8 @@ func test_no_turn_and_no_vote_while_the_host_is_away(key: bool, test_parameters 
 
 
 ## What is open when the host is lost closes without an answer: the question about the next round, the choice of a target,
-## the Clear or Sort Table confirmation, a Second Wind card.
-func test_what_is_open_closes_with_the_hosts_link(what: String, test_parameters := [["round"], ["target"], ["clear"], ["sort"],
+## the Sort Table confirmation, a Second Wind card.
+func test_what_is_open_closes_with_the_hosts_link(what: String, test_parameters := [["round"], ["target"], ["sort"],
 		["second wind"]]) -> void:
 	await _table("O" if what == "second wind" else "H", RulesAutomation.Level.AUTOMATIC if what in ["target", "second wind"] else RulesAutomation.Level.MANUAL)
 	var is_open := func() -> bool: return SoloHarness.targeting_unit(_t.main) != null if what == "target" \
@@ -241,8 +241,6 @@ func test_what_is_open_closes_with_the_hosts_link(what: String, test_parameters 
 	match what:
 		"round":
 			await _try("round")
-		"clear":
-			ReplacedTable.open_clear_question(_t.main)
 		"sort":
 			ReplacedTable.open_sort_question(_t.main)
 		"second wind":
@@ -612,6 +610,18 @@ func test_the_question_about_a_board_goes_with_the_room(how: String, test_parame
 
 func _questions() -> int:
 	return get_tree().get_nodes_in_group(&"table_question").filter(func(card: Node) -> bool: return not card.is_queued_for_deletion()).size()
+
+
+## The copy is that player's own table: Clear Table works there as offline.
+func test_clear_table_works_in_the_copy() -> void:
+	await _table("H", RulesAutomation.Level.AUTOMATIC)
+	await _host_is_gone("lost")
+	await _stay()
+	_t.main.clear_all_btn.pressed.emit()
+	await _t.runner.simulate_frames(2)
+	assert_bool(_t.press_button("Clear Table")).override_failure_message("the copy asked no question").is_true()
+	await _t.runner.simulate_frames(6)
+	assert_array(_t.main.opr_army_manager.get_all_game_units()).override_failure_message("the copy kept its units").is_empty()
 
 
 ## Another room replaces the copy, and there the guest plays.
