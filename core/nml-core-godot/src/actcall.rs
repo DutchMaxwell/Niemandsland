@@ -160,6 +160,7 @@ pub(crate) fn input_of(v: &Variant) -> Option<Input> {
         "casts" => Input::Casts,
         "cancel" => Input::Cancel,
         "exited" => Input::Exited,
+        "missed_charge" => Input::MissedCharge,
         "teleport_space" => {
             let p = field("from")?.try_to::<Vector2>().ok()?;
             let table = teleport_space(field("radius")?.try_to().ok()?, field("walls")?.try_to().ok()?, field("discs")?.try_to().ok()?)?;
@@ -365,7 +366,8 @@ fn pack_delta(rows: Vec<UnitDelta>, after: &State, statics: &[UnitStatic], rules
 }
 
 /// `NmlCore.move_allowance`: the unit's move allowance in inches per mode at its activation start, and the rules
-/// that widen it. Empty for a unit the roster does not know.
+/// that widen it. Empty for a unit the roster does not know. `by_member`: the unit is part of a joined unit whose squad and Heroes
+/// move by their own rules, so the answer is for this part alone.
 pub fn allowance_of(statics: &[UnitStatic], state: &State, unit: &str, terrain: &Terrain, seams: Seams) -> VarDictionary {
     let mut d = VarDictionary::new();
     let Some(&si) = state.roster.index.get(unit) else { return d };
@@ -378,6 +380,7 @@ pub fn allowance_of(statics: &[UnitStatic], state: &State, unit: &str, terrain: 
     d.set("rush", a.rush);
     d.set("charge", a.charge);
     d.set("widened_by", &by);
+    d.set("by_member", nml_core::model_allowance::by_member(state, si, seams.rules_epoch));
     d
 }
 

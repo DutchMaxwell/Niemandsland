@@ -72,6 +72,28 @@ func test_the_returning_guest_has_the_whole_time_again() -> void:
 	assert_int(t.count("P2 Ambush (round 2): no answer")).override_failure_message("the host waits for ever").is_equal(1)
 
 
+## "Move all models" goes along with the table, on or off: a guest who was away has not heard that the host ended it.
+func test_the_returning_guest_hears_whether_all_models_are_free(free: bool, test_parameters := [[true], [false]]) -> void:
+	await _setup(true)
+	t.main.object_manager.host_free_move = free
+	t.net._rejoined_peers[GUEST] = true
+	t.net.peer_version_validated.connect(Callable(t.main, "_on_peer_version_validated"))
+	await _guest_returns()
+	var told: Array = t.net.wire.filter(func(f: Dictionary) -> bool: return f.t == "rpc" and f.p.m == "sync_table_settings" \
+			and f.p.a[0].has("free_move")).map(func(f: Dictionary) -> bool: return f.p.a[0]["free_move"])
+	assert_array(told).is_equal([free])
+
+
+## Every newcomer makes the host tell it to all: only a change is written into the battle log.
+func test_free_moving_is_logged_when_it_changes() -> void:
+	await _setup(false)
+	t.net.remote_table_settings_changed.connect(Callable(t.main, "_on_remote_table_settings_changed"))
+	for told: Array in [[false, 0], [true, 1], [true, 1], [false, 2], [false, 2]]:
+		t.net.remote_table_settings_changed.emit({"free_move": told[0]})
+		assert_bool(t.main.object_manager.host_free_move).is_equal(told[0])
+		assert_int(t.count("Free-move")).override_failure_message("\n".join(t.lines)).is_equal(told[1])
+
+
 func test_the_guest_is_asked_on_its_new_table() -> void:
 	await _setup(false)
 	for unit: GameUnit in t.main.opr_army_manager.get_all_game_units():   # only models that stand as spawned ones are sent
