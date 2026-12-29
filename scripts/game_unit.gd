@@ -54,6 +54,9 @@ var is_shaken: bool = false
 
 ## Maximum caster points cap (OPR rule)
 const CASTER_POINTS_CAP: int = 6
+## Caster Group table state: the durable bearer sentinel. A bearer is the model's durable `ModelInstance.model_index`,
+## never a live slot; -1 means "no choice stored" (the core's ranked default stands).
+const CASTER_BEARER_UNSET: int = -1
 
 ## Current available caster points
 var casts_current: int = 0
@@ -373,6 +376,25 @@ func reset_to_import_state() -> void:
 
 # ===== Caster Points Methods =====
 
+## The stored Caster Group pick `[model_index, locked]`: the owner's choice (a durable model index) and the first cast
+## die's lock; `[-1, false]` when no pick is stored.
+func caster_group_pick() -> Array:
+	var pick: Variant = unit_properties.get("caster_pick")
+	if pick is Array and (pick as Array).size() == 2:
+		return [int(pick[0]), bool(pick[1])]
+	return [CASTER_BEARER_UNSET, false]
+
+
+## The durable bearer model index: >= 0 a model, -1 no choice stored (the core default stands).
+func caster_group_bearer() -> int:
+	return int(caster_group_pick()[0])
+
+
+## Whether this group's first cast attempt has locked its bearer.
+func caster_group_committed() -> bool:
+	return bool(caster_group_pick()[1])
+
+
 ## Checks if this unit has the Caster special rule.
 func is_caster() -> bool:
 	# NML-216 wave B: Caster Group makes the unit a caster too ("pick one model with this
@@ -454,7 +476,7 @@ func spend_caster_points(amount: int) -> bool:
 ## Resets caster points to the per-round value (for game reset). From the Caster Group epoch an eligible group
 ## is also bounded by the core's income, so an older stored income cannot refill the pool above its cap.
 func reset_caster_points() -> void:
-	if AiActRecorder.rules_epoch >= BattleSim.CASTER_GROUP_NUMBERS_EPOCH and caster_group_eligible():
+	if caster_group_eligible():
 		casts_current = mini(casts_per_round, get_caster_income())
 	else:
 		casts_current = casts_per_round
@@ -464,7 +486,7 @@ func reset_caster_points() -> void:
 ## Takes over a saved or joined Caster Group at the Caster Group epoch: an old pool above the cap or income
 ## above the core's income is cut once, smaller values stay, and only a lost excess is reported.
 func _adopt_caster_points() -> void:
-	if AiActRecorder.rules_epoch < BattleSim.CASTER_GROUP_NUMBERS_EPOCH or not caster_group_eligible():
+	if not caster_group_eligible():
 		return
 	var was := casts_current
 	casts_per_round = mini(casts_per_round, get_caster_income())
