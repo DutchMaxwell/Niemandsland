@@ -8547,7 +8547,7 @@ static func _step_effect(main, unit: GameUnit, is_dangerous: bool, core_opts: Di
 			# The core's chain casualty report uses the shoot log category even for terrain.
 			var pooled_loss: bool = is_dangerous and str(line.get("rule", "")) == "shoot" \
 				and main.opr_army_manager.regiments.has(unit.unit_id)
-			if pooled_loss or str(line.get("rule", "")) in ["dangerous", "dangerous_wounds", "morale", "banner", "wound_alloc"] or text.contains("is already Shaken") or text.contains("fights on alone"):
+			if pooled_loss or str(line.get("rule", "")) in ["dangerous", "dangerous_wounds", "morale", "banner", "wound_alloc", "Caster Group"] or text.contains("is already Shaken") or text.contains("fights on alone"):
 				main._log_rule_event(int(line["category"]), text, true, str(line.get("detail", "")))
 			elif main.battle_log != null: main.battle_log.log_event(int(line["category"]), text, true)
 		printed = maxi(printed, (r.get("lines", []) as Array).size())
