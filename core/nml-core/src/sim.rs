@@ -2242,6 +2242,8 @@ pub(crate) fn tray_reanimation(
     let (mut gaps, mut dead) = reanimation_entries(next, &members, tail_wounds);
     // The casualties not stood up yet, by their ordinal at this start (`dead:<key>:<k>`): the door lands the model each restore names.
     let mut unrevived = dead.clone();
+    let before = next.outfits.clone();
+    let place = |u: usize, k: usize| before.get(u).and_then(|o| o.fallen(k));
     let pool: i64 = gaps.iter().map(|g| g.2).sum::<i64>() + dead.iter().map(|d| d.2).sum::<i64>();
     if pool <= 0 {
         return None;
@@ -2296,7 +2298,7 @@ pub(crate) fn tray_reanimation(
                         say(tray, shot, format!("Reanimation: {} has nowhere legal to stand — its success(es) go to the automatic rest", options[o].0));
                         continue;
                     };
-                    restore_model(next, u, spot, r, n);
+                    restore_model(next, u, place(u, k), spot, r, n);
                     unrevived.retain(|d| (d.0, d.1) != (u, k));
                     shot.revived.push((u, k));
                     left -= n;
@@ -2386,7 +2388,7 @@ pub(crate) fn tray_reanimation(
             continue;
         };
         let back = if spot_rule { planned } else { cost.min(left).max(1) };
-        restore_model(next, u, spot, r, back);
+        restore_model(next, u, place(u, k), spot, r, back);
         let rev_idx = shot.revived.len();
         shot.revived.push((u, k));
         phase_b.push((u, rev_idx, k, cost));
@@ -2446,13 +2448,19 @@ fn revive_radius(statics: &[UnitStatic], next: &State, u: usize) -> f64 {
     Some(statics[next.roster.profile[u]].base_radius).filter(|r| *r > 0.0).unwrap_or(DEFAULT_BASE_RADIUS_M)
 }
 
-/// One casualty of `u` stands back up at `spot` with base radius `r` and `back` wounds, at slot 0 as every restore lands.
-fn restore_model(next: &mut State, u: usize, spot: [f64; 3], r: f64, back: i64) {
+/// One casualty of `u`, the model that had `place` (`returned_gear`), stands back up at `spot` with base radius `r` and `back` wounds, at
+/// slot 0 as every restore lands.
+fn restore_model(next: &mut State, u: usize, place: Option<usize>, spot: [f64; 3], r: f64, back: i64) {
     next.wounds[u].insert(0, back);
     next.positions[u].insert(0, spot);
     next.insert_model_at(u, 0, r);
     crate::caster_group::inserted_front(next, u);
-    next.kits_drop(u); // the revived body's kit is unknown: this unit falls back to slot order
+    if rule_on(next.command_epoch, crate::acts::PENDING_EPOCH_RETURNED_MODEL_GEAR) {
+        crate::returned_gear::stand_up(next, u, place);
+        crate::mods::sync_lent(next, u);
+    } else {
+        next.kits_drop(u); // the revived body's kit is unknown: this unit falls back to slot order
+    }
     next.alive[u] = next.positions[u].len() as i64;
 }
 
@@ -2533,7 +2541,7 @@ pub fn revive_spots(statics: &[UnitStatic], state: &State, si: usize, seams: Sea
     for (u, k, _) in dead {
         let r = revive_radius(statics, state, u);
         if let Some((c, _)) = revive_ring(board, &claimed, &anchors, r, book) {
-            restore_model(&mut claimed, u, c, r, 1);
+            restore_model(&mut claimed, u, None, c, r, 1);
             out.push((format!("dead:{}:{k}", state.key(u)), c));
         }
     }
@@ -4587,6 +4595,7 @@ fn mind_control_on(
         for p in next.positions[cm].iter_mut() {
             *p = [p[0] + (dir[0] * step_m) as f64, p[1], p[2] + (dir[1] * step_m) as f64];
         }
+        crate::placement::front(next, cm, f64::from(dir[0] * step_m), f64::from(dir[1] * step_m), seams.rules_epoch);
         // H-8 (Plan H): the push is its own step event, in the order it happened: the table moves the unit before
         // the volley's landings, whose `at` is the pushed position.
         let moved_to = next.positions[cm].clone();
@@ -4647,6 +4656,7 @@ fn mind_control_pick(
     if dist_in < 1e-3 { say_mc(tray, shot, format!("{rule}: {tname} fails the morale test — Shaken, stays put")); return true; }
     for cm in chain {
         for q in next.positions[cm].iter_mut() { *q = [q[0] + dx, q[1], q[2] + dz]; }
+        crate::placement::front(next, cm, dx, dz, seams.rules_epoch);
         let moved_to = next.positions[cm].clone();
         tray.land(|| Landing { unit: cm, models: Vec::new(), loss_line: false, moved_to, pose: None });
     }
@@ -4739,7 +4749,7 @@ pub(crate) fn teleport_beat(
         return false;
     }
     for u in chain {
-        crate::placement::shift(next, u, [dx, dz]);
+        crate::placement::shift(next, u, [dx, dz], seams.rules_epoch);
         if let Some(tray) = tray.as_deref_mut() {
             let moved_to = next.positions[u].clone();
             tray.land(|| Landing { unit: u, models: Vec::new(), loss_line: false, moved_to, pose: None });
@@ -5775,6 +5785,7 @@ fn reposition_artillery_for(
         p[0] += (dir[0] * step_m) as f64;
         p[2] += (dir[1] * step_m) as f64;
     }
+    crate::placement::front(next, arty, f64::from(dir[0] * step_m), f64::from(dir[1] * step_m), seams.rules_epoch);
 }
 
 /// `SoloController.best_shoot_target_now` :1141-1171, EXISTENCE-only: the
@@ -6456,6 +6467,7 @@ fn tray_hit_and_run_said(
         p[0] += (dir[0] * step_m) as f64;
         p[2] += (dir[1] * step_m) as f64;
     }
+    crate::placement::front(next, si, f64::from(dir[0] * step_m), f64::from(dir[1] * step_m), seams.rules_epoch);
     // The whole joined formation moves as one (`_moving_models`), the same
     // hero-fold every other rigid move in `resolve_with` applies.
     if seams.hero_attach {
@@ -6617,6 +6629,7 @@ fn tray_dash(
             for u in std::iter::once(si).chain(next.attached[si].iter().copied().filter(|_| seams.hero_attach)) {
                 for p in next.positions[u].iter_mut() { p[0] += dx; p[2] += dz; }
             }
+            crate::placement::front(next, si, dx, dz, seams.rules_epoch);
         }
     }
     if next.positions[at] == before { return None; }
@@ -17059,7 +17072,7 @@ fn consolidate_after_melee(next: &mut State, statics: &[UnitStatic], cover: Cove
                 end: r.end,
                 budget_in: r.dist_in,
                 arc_in: r.dist_in,
-                climb_in: 0.0,
+                climb_in: 0.0, climbs: vec![],
                 dangerous,
                 trails,
                 call: None,
@@ -17887,6 +17900,7 @@ fn resolve_with(
         for p in next.positions[si].iter_mut() {
             *p = geom::to_f64(geom::add(geom::to_f32(*p), delta));
         }
+        crate::placement::front(&mut next, si, f64::from(delta[0]), f64::from(delta[2]), seams.rules_epoch);
         // D1-B4b: a joined hero's models move WITH the host. The table plans the
         // host's move over ONE model list that already contains them —
         // `SoloController._moving_models` uses

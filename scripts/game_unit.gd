@@ -103,6 +103,20 @@ func get_alive_models_with_attached() -> Array[ModelInstance]:
 	return result
 
 
+## A casualty shifts the live slot, never the number printed on the model card.
+func live_speed_marks(numbers: Array) -> Array:
+	var marks: Array = []
+	var raw: Variant = unit_properties.get("speed_debuff")
+	if not raw is Array:
+		return marks
+	for pick in raw:
+		if pick is Array and pick.size() == 2:
+			var slot := numbers.find(int(pick[1]))
+			if slot >= 0:
+				marks.append([slot, int(pick[1])])
+	return marks
+
+
 ## Gets the count of alive models.
 func get_alive_count() -> int:
 	var count = 0
@@ -515,6 +529,9 @@ func to_dict() -> Dictionary:
 	# serializable. Store their unit_ids instead so attachment can be rebuilt
 	# after load (see SaveManager._restore_hero_attachments_after_load).
 	var props := unit_properties.duplicate(true)
+	if props.has("speed_debuff"):
+		var numbers := get_alive_models().map(func(m: ModelInstance): return m.model_index + 1)
+		props.speed_debuff = live_speed_marks(numbers)
 	var attached_to = props.get("attached_to")
 	props["attached_to"] = attached_to.unit_id if attached_to is GameUnit else (attached_to if attached_to is String else "")
 	var hero_ids: Array = []

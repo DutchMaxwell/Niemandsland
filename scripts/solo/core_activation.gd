@@ -576,6 +576,29 @@ static func on_move_path(main, gu: GameUnit) -> bool:
 ## The core that holds the sessions' handles.
 static var _board_core: Object = null
 
+## Before Start all the range rings and drag limits in a frame can read the same board.
+static var _ring_board := {}
+
+
+static func _release_ring_board() -> void:
+	if not _ring_board.is_empty():
+		_ring_board.core.release(_ring_board.handle)
+		_ring_board = {}
+
+
+static func _ring_capture(main) -> int:
+	var frame := Engine.get_process_frames()
+	if not _ring_board.is_empty() and _ring_board.frame == frame and _ring_board.main_id == main.get_instance_id():
+		return _ring_board.handle
+	_release_ring_board()
+	var h := capture(main)
+	if h != 0:
+		_ring_board = {"frame": frame, "main_id": main.get_instance_id(), "core": _board_core, "handle": h}
+		var tree: SceneTree = main.get_tree()
+		if not tree.process_frame.is_connected(_release_ring_board):
+			tree.process_frame.connect(_release_ring_board, CONNECT_ONE_SHOT)
+	return h
+
 
 ## A core handle for the board as it stands (BattleSim.capture, plain form, gate reads); 0 on failure. `ai`: the AI activation's board, whose table once-records
 ## the landing compares against later (`land_late_once_records`); with `at_start`, the last way walked is then that unit's own. The first
@@ -1410,6 +1433,7 @@ static func pick_push_replace(main, gu: GameUnit, hints: Array) -> String:
 	if slot < 0 or slot >= alive.size():
 		return "auto"
 	var pushed: ModelInstance = alive[slot]
+	var asked: String = main._solo_owner_active_key   # the other table's question: the card below takes it, and the drag ends with it too
 	if not await main._solo_ask("Place the rest", "%s's model %d was pushed.\nPlace the other models within 1 in of it?" % [gu.get_name(), slot + 1],
 			"I place", "Place for me"):
 		return "auto"
@@ -1422,24 +1446,45 @@ static func pick_push_replace(main, gu: GameUnit, hints: Array) -> String:
 	var r := SoloController.model_base_radius_m(pushed) + 0.0254
 	(ring.mesh as TorusMesh).inner_radius = r - 0.003
 	(ring.mesh as TorusMesh).outer_radius = r + 0.003
+	var stood: Dictionary = main.object_manager.loose_places(gu)
 	replace_pick = {"unit": gu, "out": []}
 	main._log_rule_event(BattleLog.Category.MOVEMENT, "Push: drag %s's other models within 1 in of model %d, then Enter - Esc places for you" % [gu.get_name(), slot + 1])
 	var out: Array = replace_pick["out"]
-	while out.is_empty() and is_instance_valid(main) and main.is_inside_tree() and not replace_pick.is_empty():
-		await main.get_tree().process_frame
+	main._solo_owner_active_key = asked
+	var placed := await _placed(main, out)
 	if is_instance_valid(ring):
 		ring.queue_free()
-	replace_pick = {}
-	if not out.is_empty():
-		main.answer_stands()
-	if out.is_empty() or str(out[0]) != "done":
+	if not placed:
 		return "auto"
+	replace_pick = {}
+	main.answer_stands()
+	var ok := not out.is_empty() and str(out[0]) == "done"
 	var spots := PackedStringArray()
-	for k in alive.size():
-		if k != slot and (alive[k] as ModelInstance).node != null:
-			var p: Vector3 = (alive[k] as ModelInstance).node.global_position
-			spots.append("%d:%f,%f,%f" % [k, p.x, p.y, p.z])
+	for k in (alive.size() if ok else 0):
+		var nd: Node3D = (alive[k] as ModelInstance).node
+		if k != slot and nd != null and not main.object_manager.is_parked(nd):   # removed meanwhile: no place
+			spots.append("%d:%f,%f,%f" % [k, nd.global_position.x, nd.global_position.y, nd.global_position.z])
+	for node in stood:   # the answer lands from where they stood
+		if is_instance_valid(node) and not main.object_manager.is_parked(node):
+			node.global_position = stood[node]
 	return ";".join(spots) if not spots.is_empty() else "auto"
+
+
+## Waits until the drag of `replace_pick` is answered into `out`. Nobody waits for the answer any more (the time is over, the one
+## who asked is gone): it closes, what is held goes back, and no take-back leads to a place that was only shown. False then, and
+## when a load or a teardown has discarded it.
+static func _placed(main, out: Array) -> bool:
+	var key: String = main._bind_owner_cancel(func() -> void:
+		if is_same(replace_pick.get("out"), out):
+			main.object_manager.put_back_what_is_held()
+			main.answer_stands()
+			replace_pick = {})
+	while out.is_empty() and is_instance_valid(main) and main.is_inside_tree() and is_same(replace_pick.get("out"), out):
+		await main.get_tree().process_frame
+	if not is_instance_valid(main):   # the table is gone, and the drag with it
+		return false
+	main._solo_owner_cancel.erase(key)
+	return is_same(replace_pick.get("out"), out)
 
 
 ## Player drag for a post-melee consolidation (up to 3") or 1" pull-back (`post_melee:<unit>`): reuses `replace_pick`
@@ -1470,16 +1515,7 @@ static func pick_post_melee(main, gu: GameUnit, hints: Array, retry := {}) -> St
 		main._log_rule_event(BattleLog.Category.MOVEMENT, msg)
 	main._show_toast(msg)
 	var out: Array = replace_pick["out"]
-	var key: String = main._bind_owner_cancel(func() -> void:   # nobody waits for the answer any more: nothing is dragged for it either
-		if is_same(replace_pick.get("out"), out):
-			main.object_manager.put_back_what_is_held()
-			main.answer_stands()   # and no take-back leads to a place that was only shown
-			replace_pick = {})
-	while out.is_empty() and is_instance_valid(main) and main.is_inside_tree() and is_same(replace_pick.get("out"), out):
-		await main.get_tree().process_frame
-	if is_instance_valid(main):   # the table may be gone, and the drag with it
-		main._solo_owner_cancel.erase(key)
-	if not is_same(replace_pick.get("out"), out):
+	if not await _placed(main, out):
 		return "auto" if block else ""   # A load or teardown discarded this choice. Never restore its old positions.
 	replace_pick = {}
 	main.answer_stands()
@@ -1623,7 +1659,7 @@ static func choice_purpose(id: String, transcript: Array = []) -> String:
 		"spot_markers":
 			return ("%s Tag marker" if ":tag" in id else "%s Spotter markers") % ("Piercing" if id.ends_with(":ap") else "Precision")
 		"tag_target":
-			return "Precision Tag target"
+			return "Speed Debuff target" if id.ends_with(":Speed Debuff") else "Precision Tag target"
 		"blast_split":
 			return "Blast split"
 		"push":
@@ -2931,6 +2967,8 @@ static func run_ai_charge(main, unit: GameUnit, report: Dictionary) -> bool:
 	var t: Array = [{"t": "begin"}, {"t": "paid", "start": true, "dangerous": true, "beats": not report.has("charge_door"),
 		"surprise": not report.has("charge_door"), "pre_melee": pre_melee}.merged(wounds_start(main, unit)),
 		{"t": "intent", "kind": AiDecision.Action.CHARGE, "charge": target.unit_id, "no_defender_step": not main._solo_is_ai_unit(target)}]
+	if report.has("bounding_in"):   # the start is paid, rolled inches and all: without them the core rolls again from its own seed
+		(t[1] as Dictionary)["bounding_in"] = report["bounding_in"]
 	var wounds := [main._solo_unit_wounds_now(unit), main._solo_unit_wounds_now(target), main._solo_combined_alive(target)]
 	main._solo_stage_begin("%s charges %s" % [unit.get_name(), target.get_name()])
 	_charge_landing = true
@@ -4041,6 +4079,8 @@ static func land_delta(main, delta: Array, start_models: Array, done: Dictionary
 		_land_surprise(main, gu, d)
 		_land_feats(main, gu, d, done.get("feat:" + gu.unit_id, {}))
 		_land_once_latches(main, gu, d)
+		if d.has("speed_debuff"):
+			main._sync_unit_property(gu, "speed_debuff", d.speed_debuff if not d.speed_debuff.is_empty() else null)
 		_land_growth(main, gu, d)
 		_land_buffs(main, gu, d, int(done.get("move_kind", -1)))
 		_land_spell_buffs(main, gu, d, done)
@@ -4645,6 +4685,7 @@ static var _tables := 0   # goes up with each table that is replaced (reset_all)
 static func open_session(main, gu: GameUnit, rean_before: Variant = -999, again := false) -> bool:
 	if not is_lifecycle_unit(main, gu) or _sessions.has(gu.unit_id):
 		return false
+	_release_ring_board()
 	var h := capture(main)
 	if h == 0:
 		return false
@@ -4758,6 +4799,22 @@ static func rolled_inches(gu: GameUnit, ring := false) -> float:
 	return float(_board_core.rolled_of(int(_sessions[host.unit_id]["handle"]), gu.unit_id, start_inches(host)))
 
 
+## The bands of an automatic move where each bearer of a joined unit rolled for himself, as the computer's move reads them
+## (`activation_bands`): advance and rush of the one who goes least far, `reach_own` the charge band of each, `charge` the furthest
+## of those. {} everywhere else: one number holds and the caller's own bands stand.
+static func bearer_bands(sc: SoloController, unit: GameUnit, target: GameUnit = null) -> Dictionary:
+	var kept: Variant = start_inches(acting(unit))
+	if not (kept is Dictionary) or (kept as Dictionary).is_empty():
+		return {}
+	var h := capture_sc(sc)
+	var bands := activation_bands(sc, h, unit, target, kept, {})
+	if h != 0:
+		sc._core_node_ready().release(h)
+	if not bands.has("reach_own"):
+		return {}
+	return {"advance": bands["advance"], "rush": bands["rush"], "charge": far_in(bands["reach_own"]), "reach_own": bands["reach_own"]}
+
+
 ## What the core is handed for `gu`'s open activation: one number, or `{unit id: inches}` of each bearer in a joined unit.
 static func start_inches(gu: GameUnit) -> Variant:
 	if gu == null or not _sessions.has(gu.unit_id):
@@ -4774,7 +4831,7 @@ static func rolled_any(gu: GameUnit) -> bool:
 
 ## The core's move bands of `gu` ({advance, rush, charge} inches, from its session's capture) when `gu` has a session
 ## and is on the move path; else {}: every other unit keeps the table's bands.
-static func bands(main, gu: GameUnit, member: GameUnit = null) -> Dictionary:
+static func bands(main, gu: GameUnit, member: GameUnit = null, model: ModelInstance = null) -> Dictionary:
 	if not replace_pick.is_empty() and replace_pick.has("band") and replacing(gu):
 		var b := float(replace_pick["band"])   # a way back after a melee can be a fraction, like 1.19 in
 		return {"advance": b, "rush": b, "charge": b}
@@ -4785,11 +4842,24 @@ static func bands(main, gu: GameUnit, member: GameUnit = null) -> Dictionary:
 	# A joined unit's open activation is the squad's; where its parts move by their own rules, each asks under its own name.
 	var part := member if member != null else gu
 	var host := acting(part)
-	if part == null or not _sessions.has(host.unit_id) or not on_move_path(main, host):
+	if part == null:
+		return {}
+	var preview := model != null and AiActRecorder.rules_epoch >= BattleSim.SPEED_DEBUFF_EPOCH
+	if not _sessions.has(host.unit_id) or not on_move_path(main, host):
+		# Before Start there is no take-off snapshot. Capture only for a marked group.
+		if preview and ([host] + host.get_attached_heroes()).any(
+				func(u: GameUnit): return u.unit_properties.has("speed_debuff")):
+			var fresh := _ring_capture(main)
+			if fresh != 0:
+				return _ring_board.core.mover_preview(fresh, part.unit_id, model.model_index + 1, rolled_inches(part, true))
 		return {}
 	var sc: SoloController = main.solo_controller
 	var core: Object = sc._core_node_ready() if sc != null else null
 	var h := int(_sessions[host.unit_id]["handle"])
+	if preview and core != null:
+		var own: Dictionary = core.mover_preview(h, part.unit_id, model.model_index + 1, rolled_inches(part))
+		if not own.is_empty():
+			return own
 	var a: Dictionary = core.move_allowance(h, part.unit_id) if core != null else {}
 	if not bool(a.get("by_member", false)):
 		if (gu != host and not host.get_alive_models().is_empty()) or a.is_empty():   # a fallen squad's Hero moves by the core too
@@ -6709,7 +6779,7 @@ static func hit_and_run(sc: SoloController, gu: GameUnit, after_shoot: bool, att
 			sc._apply_model_positions(models, to, [], r.get("pose", {}) if mover == gu else {})
 	var round_no := int(sc._current_round())
 	sc._sync_unit_latch(gu, "hit_and_run_round", round_no)
-	sc._sync_unit_latch(gu, "moved_round", round_no)
+	if int(gu.unit_properties.get("moved_round", -1)) != round_no: sc._sync_unit_latch(gu, "moved_round", round_no)
 	step_dice = int(r.get("dice", 0))
 	return true
 
@@ -6739,7 +6809,7 @@ static func dash_step(sc: SoloController, gu: GameUnit) -> Dictionary:
 			if not ps.is_empty():
 				sc._apply_model_positions(alive.slice(0, ps.size()), ps)
 	sc._sync_unit_latch(gu, "dash_round", round_no)
-	sc._sync_unit_latch(gu, "moved_round", round_no)
+	if int(gu.unit_properties.get("moved_round", -1)) != round_no: sc._sync_unit_latch(gu, "moved_round", round_no)
 	return r
 
 
@@ -7943,6 +8013,11 @@ static func told_start(seat: int) -> Dictionary:
 	return _told_starts.get(seat, {})
 
 
+## At the host: the player of `seat` has an activation open here, or this table finishes it for them.
+static func seat_is_open(seat: int) -> bool:
+	return _told_starts.has(seat) or settling.has(seat)
+
+
 ## The host has lost a player: the time runs for every seat that has an activation open and nobody there.
 static func wait_for_lost(main) -> void:
 	ActionReservation.player_lost(main)
@@ -8269,6 +8344,7 @@ static func _say_cut(main, unit: GameUnit) -> void:
 ## header's). The store is static, so the game's lifecycle calls this: main's `_exit_tree` (quit to menu, which a new game
 ## follows) and its save load.
 static func reset_all(main) -> void:
+	_release_ring_board()
 	_tables += 1
 	_follow_ups = 0
 	ActionReservation.reset()

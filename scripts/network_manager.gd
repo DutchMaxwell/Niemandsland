@@ -97,6 +97,7 @@ const SLOT_RESERVED_PEER: int = 0
 ## ARBITRARY key into it from the wire, so both directions are gated on this list. Adding a key here
 ## is a deliberate act — it says "this number is rules-relevant, invisible, and both tables need it".
 const SYNCABLE_UNIT_PROPERTIES: PackedStringArray = [
+	"speed_debuff",  # Pending live slots and card numbers. Null clears the entire row.
 	"spot_markers",     # Precision Spotter marks (int). The token on the table is a plain boolean.
 	"ambush_arrived_round",  # the round a unit arrived from Ambush / Reinforcement (int): the seize lock and the arrival bonuses read it
 	"tag_markers",      # Precision Tag marks (int) — the Spotter pool's once-per-game sister.
@@ -826,11 +827,11 @@ func drop_held_commands(what: String) -> void:
 
 
 ## The host is away. What it sent before and still waits here is not handed out: its next full table holds it, and what it has
-## to ask it asks again after that. Its word on the aura picks alone stays: it is in no table, and it is given once.
+## to ask or to say it asks and says again after that.
 func drop_held_of_host() -> void:
 	for f: Array in _held_frames.filter(func(f: Array) -> bool: return f[0] == HOST_PEER_ID and _name_of(f[1]) == "_rpc_ready_taken_back"):
 		_deliver(f[0], f[1])   # at once: a Ready that is refused must not be told again on the way back
-	_held_frames = _held_frames.filter(func(f: Array) -> bool: return f[0] != HOST_PEER_ID or _name_of(f[1]).begins_with("aura_"))
+	_held_frames = _held_frames.filter(func(f: Array) -> bool: return f[0] != HOST_PEER_ID)
 
 
 ## True for a message that does not run now: one for a table that is gone does nothing, one for a table that is still on its
