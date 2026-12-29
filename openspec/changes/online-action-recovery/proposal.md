@@ -21,7 +21,7 @@ is written for it.
 - **One table number.** The host numbers the table inside a room that has an identity of its own. A load, a load of
   the same save and Clear Table each raise the number; a lost connection and a return never do. Every message about
   the table carries the number, and a message with an old number does nothing.
-- **Clear Table by a guest goes through the host**, so every screen gets the same empty table with the same number.
+- **Only the host clears the table.** A guest is refused with a notice and a request from another peer is ignored, so every screen gets the same empty table with the same number.
 - **Ready belongs to one table, one army and one player.** A new number or a changed army takes the vote back and asks
   again. The host starts the battle only when its own table can go into play, and waits 25 seconds for a player whose
   connection is lost.
