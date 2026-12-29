@@ -95,7 +95,7 @@ fn ask_markers(next: &mut State, a: &str, ti: usize, epoch: u32, tray: &mut Tray
         (format!("spot_markers:{a}:{b}:tag"), next.tag_markers[ti].min(1)),
     ] {
         if pool > 0 {
-            tray.interference(&id, pool, a);
+            tray.interference(&id, pool, a, Vec::new());
         }
     }
 }

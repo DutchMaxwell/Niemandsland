@@ -67,6 +67,7 @@ fn two_units() -> (nml_core::State, Vec<UnitStatic>) {
         vp_memo: None,
         cast_events: vec![],
         player: vec![0, 1],
+        owner: Vec::new(),
         alive: vec![1, 1],
         activated: vec![false; 2],
         shaken: vec![false; 2],
