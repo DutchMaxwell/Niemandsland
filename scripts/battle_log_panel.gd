@@ -128,7 +128,11 @@ func _rebuild() -> void:
 func _pin_to_newest() -> void:
 	if not is_inside_tree() or _scroll == null:
 		return
-	await get_tree().process_frame
+	if not get_tree().process_frame.is_connected(_apply_pin_to_newest):
+		get_tree().process_frame.connect(_apply_pin_to_newest, CONNECT_ONE_SHOT)
+
+
+func _apply_pin_to_newest() -> void:
 	if is_instance_valid(_scroll):
 		_scroll.scroll_vertical = int(_scroll.get_v_scroll_bar().max_value)
 
