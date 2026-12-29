@@ -1406,7 +1406,7 @@ func _solo_activate_one_ai_body(restart: GameUnit = null, over := Callable()) ->
 			if battle_log != null and not report.get("flight_logged", false):
 				battle_log.log_event(BattleLog.Category.MOVEMENT,
 					"%s makes its mandatory %d\" flight (Aircraft)" % [unit.get_name(), int(solo_controller.last_move_budget_in)], true)
-			await _solo_animate_move(solo_controller.last_move_paths)
+			await _solo_animate_move(solo_controller.last_move_paths, true, true)
 			if table != _table_generation: return unit
 		if radial_menu_controller != null:
 			if unit.is_shaken:
@@ -1460,7 +1460,7 @@ func _solo_activate_one_ai_body(restart: GameUnit = null, over := Callable()) ->
 	if table != _table_generation: return unit   # the paths below are the live controller's, not this table's
 	# EXECUTE: replay the models along their REAL planner routes (walls visibly walked around, not through)
 	# — corridors appear, an attention beat, then the models glide; the state was applied + broadcast first.
-	await _solo_animate_move(solo_controller.last_move_paths)
+	await _solo_animate_move(solo_controller.last_move_paths, true, true)
 	if table != _table_generation: return unit
 	if has_move and solo_controller.last_move_climb_in > 0.0:
 		_log_rule_event(BattleLog.Category.MOVEMENT, "%s climbs onto terrain (+%.1f\" of its move) — %s" % [
@@ -9274,7 +9274,9 @@ func _solo_present_move_start(move_paths: Array) -> void:
 ## footprint) ends exactly as the executor left it. A regiment tray keeps its facing (an AoF:R pivot rule).
 var solo_glide_faces_travel := true   # false = the old glide (sideways/backwards)
 const SOLO_GLIDE_TURN_M := 0.0254
-func _solo_animate_move(move_paths: Array, allow_snap: bool = true) -> void:
+## `own_move`: the move of the unit's own activation. Then who moved gets both marks of the round, from this one verdict (GF / AoF army
+## books v3.6.1: Guarded, Screened, Ranged Shrouding hold until the unit has moved in its own activation).
+func _solo_animate_move(move_paths: Array, allow_snap: bool = true, own_move: bool = false) -> void:
 	if move_paths.is_empty():
 		return
 	var table := _table_generation   # the glide's timers outlive a replaced table's models
@@ -9287,8 +9289,8 @@ func _solo_animate_move(move_paths: Array, allow_snap: bool = true) -> void:
 		var stamps: PackedInt64Array = CoreActivation.rules_core().animated_move_stamps(
 				opr_army_manager.current_round, owners)
 		for i in range(0, stamps.size(), 2):
-			var moved := move_paths[stamps[i]]["model"] as ModelInstance
-			_sync_unit_property(moved.unit as GameUnit, "moved_round", stamps[i + 1])
+			for key: String in (["moved_round", "act_moved_round"] if own_move else ["moved_round"]):
+				_sync_unit_property((move_paths[stamps[i]]["model"] as ModelInstance).unit as GameUnit, key, stamps[i + 1])
 	var speed: float = SoloController.PACE_MOVE_SPEED_M_S / (SoloController.PACE_FAST_SCALE if _solo_fast else 1.0)
 	# (c) Draw every model's corridor (persistent — they stay lit through the beat + the glide) and snap
 	# each model back to its route START, so the attention beat shows the plotted paths with the models

@@ -52,8 +52,8 @@ func after_test() -> void:
 
 func _fake_session(peer_to_slot: Dictionary, names: Dictionary) -> void:
 	var src := GDScript.new()
-	src.source_code = "extends \"res://scripts/network_manager.gd\"\nvar sent: Array = []\n" \
-		+ "func is_multiplayer_active() -> bool:\n\treturn true\n" \
+	src.source_code = "extends \"res://scripts/network_manager.gd\"\nvar sent: Array = []\nvar active: bool = true\n" \
+		+ "func is_multiplayer_active() -> bool:\n\treturn active\n" \
 		+ "var my_slot: int = 1\n" \
 		+ "func get_my_player_slot() -> int:\n\treturn my_slot\n" \
 		+ "func send_command(type: String, payload: Variant = {}, target_peer: int = 0) -> bool:\n" \
@@ -806,6 +806,43 @@ func test_a_question_released_for_an_absent_owner_is_cancelled_again_after_the_r
 		"the returning owner must be told once that the question is over").is_equal(1)
 	if not again.is_empty():
 		assert_int(int((again[0][1] as Dictionary).get("req", 0))).is_equal(req)
+	var line := "Guard: strike-back choice answered automatically while the link was down - it strikes back"
+	assert_str(_log_text()).contains(line)
+	assert_array(_net.told).contains([line])
+	await _rejoin_into_slot(back + 1, 2)
+	assert_int(_cancellations().filter(func(c: Array) -> bool: return int(c[2]) == back + 1).size()).override_failure_message(
+		"it is said once, not again at every join").is_equal(0)
+	_end_session()
+
+
+## A question whose timeout falls while the host's link is down is auto-answered on the host's table,
+## but its card stays on the owner's table: the host keeps the notice and cancels it once on return.
+func test_a_question_that_times_out_during_a_lost_link_is_cancelled_after_the_rejoin(timeout := 120000) -> void:
+	_fake_session({1: 1, GUEST_PEER: 2}, {GUEST_PEER: "Guest"})
+	_rejoin.set_timeout(0.4)
+	_net.connected_peers = Array([GUEST_PEER], TYPE_INT, "", null)
+	var req := await _start_strike_back_question()
+	assert_int(req).is_greater(0)
+	var asked := _requests()
+	assert_int(asked.size()).is_equal(1)
+	var rs := str(((asked[0] as Array)[1] as Dictionary).get("rs", ""))
+	_net.active = false
+	_net.connected_peers.clear()
+	await _settle_requests()
+	await get_tree().create_timer(0.1).timeout
+	assert_bool(_rejoin.is_pending(req)).override_failure_message(
+		"the timed-out request is over on the host").is_false()
+	assert_array(_cancellations()).override_failure_message(
+		"no cancel can reach the owner while the link is down").is_empty()
+	_net.active = true
+	var back := GUEST_PEER + 1
+	await _rejoin_into_slot(back, 2)
+	var again := _cancellations().filter(func(c: Array) -> bool: return int(c[2]) == back)
+	assert_int(again.size()).override_failure_message(
+		"the returning owner must be told once that the timed-out question is over").is_equal(1)
+	if not again.is_empty():
+		assert_int(int((again[0][1] as Dictionary).get("req", 0))).is_equal(req)
+		assert_str(str((again[0][1] as Dictionary).get("rs", ""))).is_equal(rs)
 	var line := "Guard: strike-back choice answered automatically while the link was down - it strikes back"
 	assert_str(_log_text()).contains(line)
 	assert_array(_net.told).contains([line])
