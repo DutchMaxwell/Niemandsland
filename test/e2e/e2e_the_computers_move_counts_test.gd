@@ -47,7 +47,8 @@ func _marks(squad: GameUnit) -> Array:
 func test_every_member_has_moved(sys: String, joined: bool, aboard: bool, gap: float, test_parameters := [
 		["gf", false, true, 14.0], ["gf", true, true, 14.0], ["aof", true, true, 14.0],
 		["gf", true, true, 38.0], ["aof", false, true, 38.0],
-		["gf", true, false, 14.0], ["gf", true, false, 38.0], ["aof", false, false, 38.0], ["aof", true, false, 7.0]]) -> void:
+		["gf", true, false, 14.0], ["gf", true, false, 38.0], ["aof", false, false, 38.0], ["aof", true, false, 7.0],
+		["aofr", true, true, 14.0], ["aofr", true, true, 38.0], ["aofr", true, false, 38.0]]) -> void:
 	var squad := await _table(sys, joined, aboard, gap)
 	for mark: Array in _marks(squad):
 		assert_array(mark).override_failure_message("%s\n%s" % [_marks(squad), "\n".join(_t.lines)]).is_equal([1, 1])
