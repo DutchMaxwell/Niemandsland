@@ -56,7 +56,8 @@ func _two_tables() -> void:
 		t.main.opr_army_manager.army_trays[2] = tray
 
 
-## The computer's truck and squad (with a Hero when `joined`) and the player's unit `gap` inches away, the same at both tables.
+## The computer's truck and squad (with a Hero when `joined`) and the player's unit `gap` inches away, the same at both tables. The squad of
+## AoF: Regiments is a block on its tray.
 func _armies(sys: String, joined: bool, gap: float) -> Array:
 	var gun := {"name": "Rifle", "range_in": 12, "attacks": 2, "count": 3, "rules": []}
 	return [_t, _other].map(func(t: SkirmishTable) -> Dictionary:
@@ -65,10 +66,13 @@ func _armies(sys: String, joined: bool, gap: float) -> Array:
 			EquipmentDistributor.attach_hero_to_unit(t.unit(sys, 2, "Hero", 1, 3, -20.0, 1.5, gun), squad)
 		var side := {"squad": squad, "truck": t.unit(sys, 2, "Truck", 1, 6, -22.0, 0.0, {}, ["Transport(11)"]),
 			"foe": t.unit(sys, 1, "Foe", 3, 3, -20.0 + gap, 0.0)}
+		if sys == "aofr":
+			t.main.opr_army_manager.form_regiment(squad).tray.set_meta("network_id", 900)
 		var number := 1000   # as spawned ones: a message finds them by their number, the same one at both tables
 		for u: GameUnit in [squad] + squad.get_attached_heroes() + [side["truck"], side["foe"]]:
 			for m: ModelInstance in u.models:
-				m.node.reparent(t.main.object_manager)
+				if not m.node.get_parent() is RegimentTray:
+					m.node.reparent(t.main.object_manager)
 				m.node.set_meta("network_id", number)
 				number += 1
 		return side)
@@ -79,7 +83,8 @@ func _deliver() -> Array:
 	var said := []
 	for frame: Dictionary in _t.net.wire:
 		var method := str(frame["p"].get("m", "")) if frame["t"] == "rpc" else ""
-		if method in ["sync_unit_embark", "move_object_networked", "move_objects_batch_networked", "sync_unit_property", "sync_unit_activation"]:
+		if method in ["sync_unit_embark", "move_object_networked", "move_objects_batch_networked", "sync_regiment_pose", "sync_unit_property",
+				"sync_unit_activation"]:
 			said.append(method)
 			_other_net._on_raw_command(1, MPCommand.encode(frame["t"], 1, frame["p"], frame.get("n", [])))
 	_t.net.wire.clear()
@@ -88,6 +93,12 @@ func _deliver() -> Array:
 
 func _stand(squad: GameUnit) -> Array:
 	return squad.get_alive_models_with_attached().map(func(m: ModelInstance) -> Vector3: return m.node.global_position.snappedf(0.001))
+
+
+## The place and the facing of the squad's tray, nothing for loose models.
+func _block(t: SkirmishTable, squad: GameUnit) -> Array:
+	var reg: Regiment = t.main.opr_army_manager.regiments.get(squad.unit_id)
+	return [] if reg == null else [reg.tray.global_position.snappedf(0.001), reg.tray.facing_dir().snappedf(0.001)]
 
 
 func _gets_out(sides: Array, said: Array) -> void:
@@ -100,13 +111,17 @@ func _gets_out(sides: Array, said: Array) -> void:
 	assert_array(_other.main.opr_army_manager.cargo_units(sides[1]["truck"])).is_empty()
 	assert_bool(there.get_alive_models_with_attached().any(func(m: ModelInstance) -> bool: return m.node.has_meta("embarked"))).is_false()
 	assert_array(_stand(there)).override_failure_message("here %s\nthere %s\n%s\n%s" % [_stand(here), _stand(there), said, _other_net.pieces.pieces_by_number()]).is_equal(_stand(here))
+	assert_array(_block(_other, there)).override_failure_message("the tray: here %s\nthere %s" % [_block(_t, here), _block(_other, there)]).is_equal(_block(_t, here))
+	assert_bool(there.is_activated and here.is_activated).override_failure_message("may act again at one table: %s" % [said]).is_true()
 
 
 ## The computer's passengers get out in their first activation: with somebody to shoot at, and with nobody in range.
 func test_who_gets_out_stands_there_at_both_tables(sys: String, joined: bool, gap: float, test_parameters := [
-		["gf", false, 38.0], ["gf", true, 38.0], ["gf", true, 9.0], ["aof", true, 38.0], ["aofr", true, 9.0]]) -> void:
+		["gf", false, 38.0], ["gf", true, 38.0], ["gf", true, 9.0], ["aof", true, 38.0],
+		["aofr", false, 38.0], ["aofr", true, 38.0], ["aofr", true, 9.0]]) -> void:
 	await _two_tables()
 	var sides := _armies(sys, joined, gap)
+	assert_int(_block(_t, sides[0]["squad"]).size()).override_failure_message("fixture: no block").is_equal(2 if sys == "aofr" else 0)
 	for i in 2:
 		var side: Dictionary = sides[i]
 		side["truck"].activate(1)
