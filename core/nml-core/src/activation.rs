@@ -2889,7 +2889,7 @@ fn unit_deltas(before: &State, after: &State, pending: Option<usize>, charger: O
         if j < a.len() || unknown {
             removed.clear();
         }
-        let stamps_changed = stamps_of(before, u) != stamps_of(after, u);
+        let stamps_changed = stamps_of(before, u) != stamps_of(after, u) || before.fired_round[u] != after.fired_round[u];
         let pools_changed = pools_of(before, u) != pools_of(after, u);
         let beat_buffs_left = beat_buffs_left_of(after, u);
         let teleport_used = after.beat_teleported.contains(&u);
@@ -2914,6 +2914,8 @@ fn unit_deltas(before: &State, after: &State, pending: Option<usize>, charger: O
             || !beat_buffs_left.is_empty()
         {
             let mut stamps = stamps_of(after, u);
+            // not where nobody ever wrote it; -1 where it was emptied
+            if before.fired_round[u].max(after.fired_round[u]) >= 0 { stamps.push(("fired_round", after.fired_round[u])); }
             if pending.is_some_and(|host| u == host || before.attached[host].contains(&u)) {
                 stamps.retain(|&(key, value)| match key {
                     "moved_round" => value != before.moved_round[u],
@@ -4556,6 +4558,7 @@ mod tests {
         st.buffs = vec![Vec::new(); n];
         st.vs_mark_round = vec![-1; n];
         st.hit_and_run_round = vec![-1; n];
+        st.fired_round = vec![-1; n];
         st.dash_round = vec![-1; n];
         st.moved_round = vec![-1; n];
         st.act_moved_round = vec![-1; n];
@@ -7688,7 +7691,7 @@ mod tests {
         assert!(moved.casts[0] < st.casts[0], "the cast's tokens are spent on the answer's board");
         let rows = step_delta(&st, &moved, "a", &placed_cast);
         let caster = rows.iter().find(|row| row.key == "a").unwrap();
-        assert!(!caster.stamps.iter().any(|(key, _)| matches!(*key, "moved_round" | "act_moved_round")));
+        assert!(!caster.stamps.iter().any(|(key, _)| matches!(*key, "moved_round" | "act_moved_round" | "fired_round")), "nobody fired: no mark in the row");
         assert_eq!(caster.stamps.len(), stamps_of(&st, 0).len() - 2);
         let stationary = step_delta(&st, &still, "a", &head(None));
         assert_eq!(stationary.iter().find(|row| row.key == "a").unwrap().stamps, stamps_of(&still, 0));
