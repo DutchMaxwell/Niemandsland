@@ -93,6 +93,8 @@ var _regiment_wound_dialog_pool_max: int = 0
 ## Plan 2.8: the wounds dialog edits the model BEFORE it emits, so the "from" wounds are kept here.
 var _wounds_edit_model: ModelInstance = null
 var _wounds_edit_from: int = 0
+## The unit whose figure the open wounds card edits (per-model or pooled regiment); null while closed.
+var _wounds_dialog_unit: GameUnit = null
 
 ## Is the radial menu scene loaded
 var _menu_scene: PackedScene = null
@@ -675,6 +677,7 @@ func _open_wounds_dialog(context: Dictionary) -> void:
 		return
 	_wounds_edit_model = model
 	_wounds_edit_from = model.wounds_current
+	_wounds_dialog_unit = model.unit as GameUnit if model.unit is GameUnit else null
 
 	if wounds_dialog:
 		wounds_dialog.open(model)
@@ -1490,6 +1493,27 @@ func _on_wounds_changed(model: ModelInstance, new_wounds: int) -> void:
 func _on_wounds_dialog_closed() -> void:
 	_regiment_wound_dialog_tray = null
 	_regiment_wound_dialog_pool_max = 0
+	var edited := _wounds_dialog_unit
+	_wounds_dialog_unit = null
+	if edited != null:
+		_end_fallen_units_activation(edited)
+
+
+## A unit whose last figure fell by the wounds card during its own open activation has no living figure left to press
+## End. The table that took the figure ends the activation once the card is closed; Plus in the open card may give the
+## figure back first. Online only its own player's table ends it, and a seat the lost-connection code already settles
+## (CoreActivation.settling) is left to that code.
+func _end_fallen_units_activation(unit: GameUnit) -> void:
+	var game_unit := CoreActivation.acting(unit)
+	if game_unit == null or not CoreActivation.session_open(game_unit.unit_id) or game_unit.is_activated:
+		return
+	if not SoloController.unit_gone(game_unit):
+		return
+	if CoreActivation.settling.has(int(game_unit.unit_properties.get("player_id", 1))):
+		return
+	if _foreign_activation_refused(game_unit):
+		return
+	card_end_activation(game_unit)
 
 
 ## If the model belongs to a regiment movement-tray block, re-rank the block so the
@@ -1527,6 +1551,7 @@ func _open_regiment_wounds_dialog(context: Dictionary) -> void:
 	# Stash the tray + pool so the wounds_changed handler can resolve back to the regiment.
 	_regiment_wound_dialog_tray = tray
 	_regiment_wound_dialog_pool_max = pool
+	_wounds_dialog_unit = gu
 	if wounds_dialog:
 		wounds_dialog.open(proxy)
 	else:

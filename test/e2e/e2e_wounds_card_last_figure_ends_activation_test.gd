@@ -1,0 +1,96 @@
+extends GdUnitTestSuite
+## E2E — a unit whose last figure falls by the wounds card during its own activation has nobody left who can end it.
+## The table that takes the figure ends the activation once the card is closed; Plus while it is open gives the figure back.
+
+const E2EBoot := preload("res://test/e2e/e2e_boot.gd")
+
+var _t: SkirmishTable
+
+
+func after_test() -> void:
+	if _t != null:
+		_t.teardown()
+	_t = null
+
+
+func _card() -> WoundsDialog:
+	return _t.main.radial_menu_controller.wounds_dialog
+
+
+func test_closing_the_card_on_the_fallen_last_figure_ends_the_activation(seat: String, test_parameters := [["H"], ["S"]]) -> void:
+	_t = await SkirmishTable.boot(self, seat)
+	var gu := _t.unit("aof", 1, "Mine", 1, 1, 0.0, 0.0)
+	_t.unit("aof", 1, "Other", 1, 1, -10.0, 0.0)
+	_t.unit("aof", 2, "Foe", 1, 1, 10.0, 0.0)
+	assert_bool(await _t.start(gu)).override_failure_message("fixture: the activation did not start").is_true()
+	_t.main.radial_menu_controller.card_open_wounds(gu)
+	var card := _card()
+	assert_bool(card.visible).override_failure_message("fixture: the wounds card is not open").is_true()
+	card.kill_button.pressed.emit()
+	assert_bool(gu.is_destroyed()).override_failure_message("fixture: the last figure still stands").is_true()
+	assert_bool(gu.is_activated).override_failure_message("ended under the open card").is_false()
+	card.close()
+	await _t.runner.simulate_frames(6)
+	assert_bool(gu.is_activated).override_failure_message("the fallen unit has nobody who can end it:\n%s" % "\n".join(_t.lines)).is_true()
+	assert_bool(CoreActivation.session_open(gu.unit_id)).is_false()
+
+
+func test_plus_in_the_open_card_gives_the_last_figure_back_and_keeps_the_activation() -> void:
+	_t = await SkirmishTable.boot(self, "H")
+	var gu := _t.unit("aof", 1, "Mine", 1, 1, 0.0, 0.0)
+	assert_bool(await _t.start(gu)).is_true()
+	_t.main.radial_menu_controller.card_open_wounds(gu)
+	var card := _card()
+	card.kill_button.pressed.emit()
+	card.plus_button.pressed.emit()
+	card.close()
+	await _t.runner.simulate_frames(6)
+	assert_bool(gu.is_destroyed()).override_failure_message("fixture: Plus did not give the figure back").is_false()
+	assert_bool(gu.is_activated).override_failure_message("a living unit's activation was ended").is_false()
+	assert_bool(CoreActivation.session_open(gu.unit_id)).is_true()
+
+
+func test_a_dead_unit_with_no_open_activation_is_not_marked_activated() -> void:
+	_t = await SkirmishTable.boot(self, "H")
+	var gu := _t.unit("aof", 1, "Mine", 1, 1, 0.0, 0.0)
+	_t.main.radial_menu_controller.card_open_wounds(gu)
+	_card().kill_button.pressed.emit()
+	_card().close()
+	await _t.runner.simulate_frames(6)
+	assert_bool(gu.is_destroyed()).is_true()
+	assert_bool(gu.is_activated).override_failure_message("a unit that had not started was marked spent").is_false()
+	assert_bool(CoreActivation.session_open(gu.unit_id)).is_false()
+
+
+func test_online_the_units_own_player_ends_it_and_a_foreign_table_does_not() -> void:
+	_t = await SkirmishTable.boot(self, "O")
+	var mine := _t.unit("aof", 1, "Mine", 1, 1, 0.0, 0.0)
+	_t.unit("aof", 1, "Other", 1, 1, -10.0, 0.0)
+	var theirs := _t.unit("aof", 2, "Theirs", 1, 1, 10.0, 0.0)
+	_t.unit("aof", 2, "Foe", 1, 1, 20.0, 0.0)
+	assert_bool(await _t.start(mine)).override_failure_message("fixture: my activation did not start").is_true()
+	CoreActivation._told_starts[2] = {"unit": theirs.unit_id, "nr": 1, "round": _t.main.opr_army_manager.current_round,
+		"table": _t.net.table_number.wire()}
+	for gu: GameUnit in [theirs, mine]:
+		_t.main.radial_menu_controller.card_open_wounds(gu)
+		_card().kill_button.pressed.emit()
+		_card().close()
+		await _t.runner.simulate_frames(6)
+	assert_bool(theirs.is_activated).override_failure_message("the host ended the other player's unit").is_false()
+	assert_bool(CoreActivation.told_start(2).is_empty()).override_failure_message("the host forgot the other player's open activation").is_false()
+	assert_bool(mine.is_activated).override_failure_message("the owner's table did not end its own fallen unit").is_true()
+	assert_bool(CoreActivation.session_open(mine.unit_id)).is_false()
+
+
+func test_the_lost_connection_settlement_keeps_its_seat() -> void:
+	_t = await SkirmishTable.boot(self, "O")
+	var gu := _t.unit("aof", 1, "Mine", 1, 1, 0.0, 0.0)
+	assert_bool(await _t.start(gu)).is_true()
+	CoreActivation.settling[1] = CoreActivation.THERE
+	_t.main.radial_menu_controller.card_open_wounds(gu)
+	_card().kill_button.pressed.emit()
+	_card().close()
+	await _t.runner.simulate_frames(6)
+	assert_bool(gu.is_activated).override_failure_message("the wound card decided a seat that the cut settlement owns").is_false()
+	assert_bool(CoreActivation.session_open(gu.unit_id)).is_true()
+	CoreActivation.settling.erase(1)
