@@ -408,6 +408,11 @@ the smaller factor wins, so slim infantry stay height-driven
 while wide vehicles are footprint-capped. Aircraft sit on a fixed flight stand
 (`AIRCRAFT_HOVER_M`); Flying models stand on their base.
 
+A manifest entry with `"true_size": true` marks a figure built in real millimetres (rider, crew and beast or gun
+in one mesh). Its scale is exactly 1 in every game system: no height target, no base stretch, no footprint cap;
+`fit_scale` still multiplies and the feet stand on the base as above. Such a figure may overhang its base: the
+collision and pick shape keeps the base's footprint and takes the figure's height.
+
 ## Miniatures — mounts & riders
 
 A loadout resolves to a variant key `<baseKey>#<slug>`; a mounted model uses a two-tier

@@ -54,6 +54,8 @@ class WireNet extends "res://scripts/network_manager.gd":
 		pass
 	func push_busy_state_to_peer(_peer_id: int) -> void:
 		pass
+	func sync_rulers_to_peer(_peer_id: int) -> void:   # asks the tree's absolute /root/Main path, and this net stands outside the tree
+		pass
 	func broadcast_army_batched(_units: Array[Dictionary], _objects: Array[Array], _player: int, _name: String,
 			_rules: Dictionary) -> void:   # the real one waits on the tree's timer between its frames
 		pass
