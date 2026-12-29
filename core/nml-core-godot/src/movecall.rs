@@ -292,7 +292,12 @@ fn answer(state: &State, t: &Terrain, land: &Landing) -> VarDictionary {
     d.set("notes", &notes_of(&land.notes));
     // AoF: Regiments: the block's pose after the move (from the block-move epoch), for the table's tray.
     if let Some((u, pose)) = land.pose {
-        d.set("pose", &pose_dict(state, u, &pose));
+        // A volley may replay this walk after dangerous terrain has taken a whole rank.
+        let mut placed = pose_dict(state, u, &pose);
+        if let Some(n) = nml_core::regiment::ranks(state, u) {
+            placed.set("ranks", i64::from(n));
+        }
+        d.set("pose", &placed);
     }
     d
 }

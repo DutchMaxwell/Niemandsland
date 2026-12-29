@@ -5,6 +5,7 @@ extends GdUnitTestSuite
 
 const Boot := preload("res://test/e2e/e2e_boot.gd")
 const Import := preload("res://test/support/army_import_flow.gd")
+const MovedVolley := preload("res://test/support/moved_volley.gd")
 const INCH := 0.0254
 const BLADE := {"name": "Blade", "range_in": 0, "attacks": 1, "count": 1, "rules": []}
 const WALK_IN := 5.0
@@ -303,3 +304,24 @@ func test_a_charge_that_lost_a_rank_on_the_way_still_fights() -> void:
 	await _end()
 	assert_bool(_guards.is_activated).override_failure_message(_said()).is_true()
 	assert_str(_said()).not_contains("at most one pivot")
+
+
+## The table pays the walk's losses before the computer shoots. The walk still had two ranks.
+func test_the_computers_walk_keeps_its_depth_when_the_start_board_is_captured_again() -> void:
+	await _table()
+	_ahead_of_the_walk(35.0)
+	var sc: SoloController = _t.main.solo_controller
+	var report := {"unit": _guards, "moved": true, "action": AiDecision.Action.ADVANCE, "table_paid": true}
+	var move := func() -> void:
+		var way := _tray(_guards).facing_dir().rotated(Vector3.UP, deg_to_rad(35.0))
+		var goal := sc.unit_centre(_guards) + way * WALK_IN * INCH
+		var walk := CoreActivation.unit_move(sc, _guards, CoreActivation.CAP_ADVANCE, goal, null, 6.0)
+		assert_bool(bool(walk.get("moved", false))).override_failure_message(str(walk)).is_true()
+		for model: ModelInstance in _guards.get_alive_models().slice(3):
+			model.apply_damage(1)
+		assert_int(_guards.get_alive_count()).is_equal(3)
+		var pose: Dictionary = sc.last_move_block.get("pose", {})
+		assert_int(int(pose.get("ranks", 0))).override_failure_message(str(pose)).is_equal(2)
+	await MovedVolley.shoot(_t.main, report, move)
+	assert_bool(bool(report.get("core_paid", false))).override_failure_message(_said()).is_true()
+	assert_bool(bool(report.get("volley_fired", false))).override_failure_message(_said()).is_true()
