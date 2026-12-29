@@ -224,3 +224,68 @@ func test_the_hosts_own_move_after_a_preview_keeps_its_place_when_the_link_goes(
 		)
 		. is_less(TOL_M)
 	)
+
+
+func _watched_regiment() -> void:
+	_t = await SkirmishTable.boot(self, "O")
+	_t.seat_guest(5.0)
+	SoloHarness.instant(_t.main, false)
+	_t.main.opr_army_manager.current_round = 2
+	_t.main.object_manager._network_manager = _t.net
+	_t.main.opr_army_manager.rules_automation = RulesAutomation.Level.MANUAL
+	_t.main.opr_army_manager.game_phase = OPRArmyManager.GamePhase.PLAYING
+	_unit = _t.unit("aofr", 2, "Held", 2, 3, 0.0, 0.0)
+	_unit.unit_properties["regiment_mode"] = true
+	_unit.unit_properties.merge({"base_width_mm": 25, "base_depth_mm": 25}, true)
+	assert_object(_t.main.opr_army_manager.form_regiment(_unit)).is_not_null()
+	await _t.runner.simulate_frames(3)
+
+
+func test_a_regiment_block_moved_by_sync_regiment_pose_keeps_its_place_when_the_link_goes() -> void:
+	await _watched_regiment()
+	var regiment: Regiment = _t.main.opr_army_manager.regiments[_unit.unit_id]
+	var tray: RegimentTray = regiment.tray
+	var model: ModelInstance = _unit.models[0]
+	var start: Vector3 = model.node.global_position
+	var offsets: Array = tray.member_offsets()
+	_guest_preview(model, start, 5.0)
+	var moved: Vector3 = tray.global_position + Vector3(2.0 * INCH, 0.0, 0.0)
+	_raw(GUEST, "sync_regiment_pose", [_unit.unit_id, moved, tray.rotation.y, offsets])
+	await _t.runner.simulate_frames(2)
+	var expected := _at(start, 2.0)
+	(
+		assert_float(model.node.global_position.distance_to(expected))
+		. override_failure_message("fixture: sync_regiment_pose did not move the block to 2.00 in")
+		. is_less(TOL_M)
+	)
+	_t.guest_leaves()
+	await _t.runner.simulate_frames(3)
+	(
+		assert_float(model.node.global_position.distance_to(expected))
+		. override_failure_message(
+			(
+				"the host keeps the held preview at %s, not the posed 2.00 in"
+				% model.node.global_position
+			)
+		)
+		. is_less(TOL_M)
+	)
+
+
+func test_the_hosts_own_broadcast_move_after_a_preview_keeps_its_place_when_the_link_goes() -> void:
+	await _watched_table("manual")
+	var model: ModelInstance = _unit.models[0]
+	var start: Vector3 = model.node.global_position
+	_guest_preview(model, start, 2.0)
+	model.node.global_position = _at(start, 1.5)
+	_t.net.broadcast_move(int(model.node.get_meta("network_id")), model.node.global_position)
+	await _t.runner.simulate_frames(2)
+	_t.guest_leaves()
+	await _t.runner.simulate_frames(3)
+	(
+		assert_float(model.node.global_position.distance_to(_at(start, 1.5)))
+		. override_failure_message(
+			"a stale preview undid the host's own broadcast_move to %s" % model.node.global_position
+		)
+		. is_less(TOL_M)
+	)
