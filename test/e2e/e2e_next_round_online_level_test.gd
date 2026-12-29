@@ -30,6 +30,7 @@ func _room(host: bool) -> void:
 		_t.net.validated_peers[GUEST] = true
 	_t.unit("gff", 1, "Squad 1", 1, 1, -12, 0)
 	_t.unit("gff", 2, "Squad 2", 1, 1, 12, 0)
+	_t.main._update_round_button()   # as an army import does once the units are on the table
 
 
 func _receive(type: String, payload: Dictionary = {}) -> void:
