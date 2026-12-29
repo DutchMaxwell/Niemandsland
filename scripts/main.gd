@@ -1232,6 +1232,8 @@ func _run_solo_ai_turn() -> void:
 		return
 	if solo_ai_slots.is_empty():
 		_on_solo_ai_toggled(true, 2)   # F11 is an explicit "run the AI": designate player 2 (plan 2.2)
+		if solo_ai_slots.is_empty():
+			return   # refused, and the player has read why
 	_ensure_solo_controller()
 	if solo_controller == null or CoreActivation.result_pending(self) or _solo_activation_open():
 		return
@@ -1743,11 +1745,11 @@ func _solo_try_ambush_redeploy(gu: GameUnit) -> bool:
 ## Two humans: the Ambush Re-Deployment "may" at the end of `gu`'s activation, on a table the engine runs (there the round
 ## start asks for the return). The activation menu calls it BEFORE the turn moves on: it may be the round's last one.
 func hotseat_offer_ambush_redeploy(gu: GameUnit) -> void:
-	if _solo_engine_automatic() and gu != null and not _solo_is_ai_unit(gu):
+	if (_solo_engine_automatic() or _online_ai_room()) and gu != null and not _solo_is_ai_unit(gu):
 		_ensure_solo_controller()   # a table that never attacked has no controller yet
 		if await _solo_try_ambush_redeploy(gu):
 			# Off the table no activation is open. The next round may ask for the return before this End is through, and the
-			# drag from the tray is no move of the old activation. (Against the computer the End closes it before the question.)
+			# drag from the tray is no move of the old activation. (Alone against the computer the End closes it before the question.)
 			CoreActivation.close_session(self, gu.unit_id)
 
 
@@ -2089,7 +2091,8 @@ func _on_solo_human_activated(gu: GameUnit) -> void:
 		await CoreActivation.run_surprise(self, gu)
 	# Ambush Re-Deployment: YOUR unit's activation ends here (the activation marker IS the declaration),
 	# so this is where the once-per-game "may" is offered — before the AI answers with its reply.
-	await _solo_try_ambush_redeploy(gu)
+	if not _online_ai_room():   # there it is asked while the activation is still open for the others
+		await _solo_try_ambush_redeploy(gu)
 	# Coordinate ("At the end of this unit's activation…"): the hand-off offer is the LAST beat, and
 	# when the player takes it the AI's reply is booked but HELD until the coordinated unit has
 	# acted — "activated immediately" means nothing slips in between.
@@ -8330,7 +8333,7 @@ const OWNER_REJOIN_WAIT_S := 4.0
 ## replays the SAME faces instead of rolling again (or worse, rolling nothing at all).
 const OWNER_ANSWER_HISTORY := 16
 var _solo_owner_answers: Dictionary = {}   # request id -> faces
-var _solo_owner_open: Dictionary = {}      # request id -> true while its card/roll is still running
+var _solo_owner_open: Dictionary = {}      # request id -> its asker's peer number, while its card/roll is still running
 var _solo_owner_cancel: Dictionary = {}    # request key -> Callable closing its open card/dialog
 var _own_questions := 0                   # numbers the questions this table asks its own player ("own:<n>" in _solo_owner_cancel)
 var _solo_owner_cancelled: Dictionary = {} # request key -> true once request_cancelled closed it
@@ -8429,6 +8432,10 @@ func _rejoin_handshake_pending() -> bool:
 ## request release is deferred: only a peer that stays away is a leave (#1867 still holds).
 func _release_owner_waiters_after_flush(peer_id: int) -> void:
 	await _owner_requests_instance().release_after_flush(peer_id)
+	# What a lost guest asked closes too: it builds its table anew, so nobody waits for the answer. The host asks again itself.
+	if peer_id != 1 and not network_manager.connected_peers.has(peer_id):
+		for key: String in _solo_owner_open.keys().filter(func(k: String) -> bool: return is_same(_solo_owner_open[k], peer_id)):
+			_cancel_remote_question(key)
 
 
 ## #1882 part 2: the relay drops a frame whose target socket is gone, so an owner's answer given
@@ -8726,7 +8733,7 @@ func _rpc_request_roll(rq: Dictionary, from_peer: int) -> void:
 	if unit == null or not _solo_i_own_unit(unit):
 		return   # not ours (stale state) — the resolver's timeout fallback covers the loss
 	if req > 0:
-		_solo_owner_open[key] = true
+		_solo_owner_open[key] = from_peer
 		_solo_owner_active_key = key
 	var ask: Dictionary = rq.get("ask", {})
 	var faces: Array
@@ -18063,6 +18070,17 @@ static func apply_ai_slots_sync(target: Dictionary, slots: Array) -> void:
 			target[pid] = true
 
 
+## Why the computer cannot have seat `slot`, or "": a player is there, or was lost and may still come back to it.
+func _seat_held_by_player(slot: int) -> String:
+	if network_manager == null:
+		return ""
+	if network_manager.slot_has_human_peer(slot):
+		return "P%d is a connected human player — NACHTMAHR can't take that slot" % slot
+	if network_manager.seats_away.has(slot) or CoreActivation.seat_is_open(slot):
+		return "P%d lost the connection and may still come back — NACHTMAHR can't take that slot yet" % slot
+	return ""
+
+
 func _solo_request_ai_seat(pressed: bool, player_id: int) -> bool:
 	if _turn_is_host():
 		return false
@@ -18526,8 +18544,9 @@ func _on_import_opr_army() -> void:
 ## normal import path as an AI army.
 func _load_ai_opponent_list(file: String, slot: int, list_label: String) -> void:
 	# #196 final gate (a peer may have joined since the setup chose this seat).
-	if network_manager != null and network_manager.slot_has_human_peer(slot):
-		_solo_show_toast("P%d is a connected human player — NACHTMAHR stays out" % slot)
+	var held := _seat_held_by_player(slot)
+	if held != "":
+		_solo_show_toast(held)
 		return
 	if _refuse_unoffered_third_seat(slot):
 		return
@@ -18637,9 +18656,10 @@ func _on_opr_army_imported(army: OPRApiClient.OPRArmy, player_id: int, ai_contro
 		_log_rule_event(BattleLog.Category.GENERAL, command_warning)
 		_solo_show_toast(command_warning, 8.0)
 	# #196 — a slot a connected human occupies can never be designated as the AI's.
-	if ai_controlled and network_manager != null and network_manager.slot_has_human_peer(player_id):
+	var seat_held := _seat_held_by_player(player_id)
+	if ai_controlled and seat_held != "":
 		ai_controlled = false
-		_solo_show_toast("P%d is a connected human player — AI designation refused" % player_id)
+		_solo_show_toast(seat_held)
 	var panel_holder := _begin_army_build(ArmyLoadingPanel.Build.IMPORT)
 	# Withdraw before the first loading frame. Keep an occupied seat until the
 	# host confirms that it has not already spent the vote on the old army.
@@ -19984,11 +20004,12 @@ func _on_solo_ai_toggled(pressed: bool, player_id: int, ask_peer: int = 0) -> vo
 		network_manager.send_command("ask_ai_seat", {"refused": "An army is currently loading — try again once it finishes"}, ask_peer)
 		return
 	# #196 — a slot a connected human occupies can never be handed to NACHTMAHR.
-	if pressed and network_manager != null and network_manager.slot_has_human_peer(player_id):
+	var held := _seat_held_by_player(player_id)
+	if pressed and held != "":
 		if ask_peer > 0:
-			network_manager.send_command("ask_ai_seat", {"refused": "P%d is a connected human player — NACHTMAHR can't take that slot" % player_id}, ask_peer)
+			network_manager.send_command("ask_ai_seat", {"refused": held}, ask_peer)
 			return
-		_solo_show_toast("P%d is a connected human player — NACHTMAHR can't take that slot" % player_id)
+		_solo_show_toast(held)
 		_refresh_solo_panel.call_deferred()   # snap the checkbox back to off
 		return
 	var was_set := solo_ai_slots.has(player_id)
