@@ -90,23 +90,69 @@ func _guest_returns(peer := P2, token := "tok-2", seat := 2) -> void:
 	await _t.runner.simulate_frames(2)
 
 
-## Case 1: a returning guest whose seat is not bound yet cannot supply the host's Yes.
+## Case 1: a validated peer whose connection number is another player's seat cannot supply a Yes.
 func test_a_returning_guest_cannot_supply_the_hosts_yes_before_its_seat_is_bound() -> void:
 	await _host(MANUAL, [])
-	_t.net.token_to_slot["tok-2"] = 2
-	_t.net.validated_peers.clear()
-	_t.net.peer_to_slot = {1: 1}
+	_t.net.token_to_slot = {"tok-1": 1, "tok-30": 2}
+	_t.net.slot_to_peer = {1: 1, 2: 30}
+	_t.net.peer_to_slot = {1: 1, 30: 2}
+	_t.net.validated_peers = {P2: true, 30: true}
 	_t.main._on_rules_wish(P2, {"on": true})
 	assert_int(int(_t.main.opr_army_manager.rules_automation)).is_equal(MANUAL)
 	assert_dict(_t.main._rules_room.yes).is_empty()
 	assert_array(_states()).is_empty()
-	# Once the seat is bound, the same wish counts for that guest's own token, never for the host's.
-	_t.net.peer_to_slot[P2] = 2
-	_t.net.slot_to_peer[2] = P2
-	_t.net.validated_peers[P2] = true
+	# Once the seat is bound, the same wish counts for that guest's own token, never for the host's or another's.
+	_t.net.token_to_slot["tok-2"] = 3
+	_t.net.peer_to_slot[P2] = 3
+	_t.net.slot_to_peer[3] = P2
 	_t.main._on_rules_wish(P2, {"on": true})
 	assert_bool(_t.main._rules_room.wants("tok-2")).is_true()
 	assert_bool(_t.main._rules_room.wants("tok-1")).is_false()
+	assert_bool(_t.main._rules_room.wants("tok-30")).is_false()
+
+
+## A validated peer that is still unbound is not named as a seat in the joined line.
+func test_an_unbound_peer_gets_no_joined_line_for_another_players_seat() -> void:
+	await _host(MANUAL, [])
+	_t.net.token_to_slot = {"tok-1": 1, "tok-30": 2}
+	_t.net.slot_to_peer = {1: 1, 2: 30}
+	_t.net.peer_to_slot = {1: 1, 30: 2}
+	_t.net.connected_peers.assign([P2])
+	_t.net.validated_peers = {P2: true, 30: true}
+	_t.main._on_peer_version_validated(P2)
+	await _t.runner.simulate_frames(2)
+	assert_bool(_states().any(func(s: Dictionary) -> bool: return str(s.get("line", "")).contains("P2 joined"))).override_failure_message("an unbound peer spoke for rest of the table").is_false()
+
+
+func _card_text(card: PromptCard) -> String:
+	return card.find_children("*", "Label", true, false).reduce(func(text: String, label: Label) -> String:
+		return text + label.text, "")
+
+
+## A watching seat gets no card, has no live switch, and the host drops its wish.
+func test_a_watching_seat_gets_no_card_no_switch_and_its_wish_is_dropped() -> void:
+	await _host(MANUAL, [P2])
+	_t.net.connected_peers.append(4)
+	_t.net.validated_peers[4] = true
+	_t.net.peer_to_slot[4] = 4
+	_t.net.slot_to_peer[4] = 4
+	_t.net.token_to_slot["tok-4"] = 4
+	_t.net.seat_is_watcher = func(s: int) -> bool: return s == 4
+	_t.net._on_raw_command(4, MPCommand.encode("rules_wish", 1, {"on": true}))
+	await _t.runner.simulate_frames(2)
+	assert_dict(_t.main._rules_room.yes).override_failure_message("the host took a watcher's wish").is_empty()
+	assert_array(_states()).is_empty()
+	_t.teardown()
+	await _guest(MANUAL, 4)
+	_t.net.seat_is_watcher = func(s: int) -> bool: return s == 4
+	_t.main._add_rules_toggle()
+	_t.net.command_received.emit("rules_state", {"level": MANUAL, "wants": [1], "line": "", "line_number": 0}, 1)
+	await _t.runner.simulate_frames(2)
+	assert_array(_cards()).override_failure_message("a watcher was asked to agree").is_empty()
+	assert_bool(_t.main._rules_switch.disabled).override_failure_message("a watcher has a live switch").is_true()
+	_t.net.wire.clear()
+	assert_bool(_t.main.set_rules_automation(AUTOMATIC, "P1")).override_failure_message("a watcher sent a wish").is_false()
+	assert_array(_t.net.wire.filter(func(f: Dictionary) -> bool: return str(f.get("t", "")) == "rules_wish")).is_empty()
 
 
 ## Case 2: a short visit during an import cannot split the two tables.
@@ -282,6 +328,49 @@ func test_three_people_agree_in_any_order() -> void:
 
 
 ## Case 10: a guest away for a while keeps the room Automatic; a newcomer makes it Manual and gets the card.
+## The open card follows the first seat that still wants it; the answer already possible is not lost.
+func test_the_open_card_names_the_first_wanting_seat_that_still_stands() -> void:
+	await _host(MANUAL, [P2, P3])
+	_t.net.command_received.emit("rules_wish", {"on": true}, P2)
+	await _wait_cards(1)
+	assert_str(_card_text(_cards()[0] as PromptCard)).contains("P2")
+	_t.net.command_received.emit("rules_wish", {"on": true}, P3)
+	await _t.runner.simulate_frames(2)
+	assert_int(_cards().size()).is_equal(1)
+	_t.net.connected_peers.erase(P2)
+	_t.net.validated_peers.erase(P2)
+	_t.net.seats_away[2] = Time.get_ticks_msec()
+	_t.net.seat_is_settled(2)
+	await _t.runner.simulate_frames(2)
+	var cards := _cards()
+	assert_int(cards.size()).is_equal(1)
+	assert_str(_card_text(cards[0] as PromptCard)).override_failure_message("the card still names the player whose time is over").contains("P3")
+	assert_bool(_card_text(cards[0] as PromptCard).contains("P2")).override_failure_message("the card still names P2").is_false()
+	(cards[0] as PromptCard).ok_button.pressed.emit()
+	await _t.runner.simulate_frames(2)
+	assert_int(int(_t.main.opr_army_manager.rules_automation)).is_equal(AUTOMATIC)
+	assert_array(_cards()).is_empty()
+
+
+## A player who returns after their time was over gets a named line; no room change says only the generic one.
+func test_a_player_back_after_their_time_is_named_and_no_generic_line_is_used() -> void:
+	await _host(MANUAL, [P2])
+	_t.main._rules_room.yes = {"tok-1": true}
+	_t.main._settle_rules_room()
+	_t.net.connected_peers.erase(P2)
+	_t.net.validated_peers.erase(P2)
+	_t.net.seats_away[2] = Time.get_ticks_msec()
+	_t.main._settle_rules_room()
+	_t.net.seat_is_settled(2)
+	await _t.runner.simulate_frames(2)
+	assert_int(int(_t.main.opr_army_manager.rules_automation)).override_failure_message("P1 alone goes Automatic").is_equal(AUTOMATIC)
+	await _guest_returns(P2, "tok-2", 2)
+	assert_int(int(_t.main.opr_army_manager.rules_automation)).override_failure_message("the returned guest makes the room Manual").is_equal(MANUAL)
+	assert_str(str(_last_state()["line"])).is_equal("Rules automation: Manual (P2 is back)")
+	assert_int(_lines("Rules automation: Manual (P2 is back)")).is_equal(1)
+	assert_int(_lines("changed by the rules room")).is_zero()
+
+
 func test_a_returning_guest_keeps_the_room_automatic_and_a_newcomer_gets_the_card() -> void:
 	await _host(AUTOMATIC, [P2])
 	_t.main._rules_room.yes = {"tok-1": true, "tok-2": true}

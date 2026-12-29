@@ -168,6 +168,44 @@ func test_an_open_start_question_is_asked_once() -> void:
 	assert_int(_cards(QUESTION).size()).is_equal(1)
 
 
+func _wait_cards(title: String, count: int) -> void:
+	var until := Time.get_ticks_msec() + 5000
+	while _cards(title).size() != count and Time.get_ticks_msec() < until:
+		await get_tree().process_frame
+	await _t.runner.simulate_frames(2)
+
+
+## A start question already waiting behind a covering window does not open twice across a load.
+func test_a_covered_start_question_opens_once_after_a_load() -> void:
+	await _seat(true, MANUAL)
+	_file(MANUAL)
+	_t.main.opr_import_dialog.show()
+	await _t.runner.simulate_frames(4)
+	SoloHarness.ask_rules_start_question(_t.main)
+	await _t.runner.simulate_frames(4)
+	assert_array(_cards(QUESTION)).is_empty()
+	await SoloHarness.load_file(_t.main, SAVE)
+	await _t.runner.simulate_frames(4)
+	assert_array(_cards(QUESTION)).override_failure_message("a card opened under the cover").is_empty()
+	_t.main.opr_import_dialog.hide()
+	await _wait_cards(QUESTION, 1)
+	assert_int(_cards(QUESTION).size()).override_failure_message("the load left two start questions").is_equal(1)
+
+
+## The covering window goes while the load is reading: the waiting question and the load's own agree on one card.
+func test_a_covered_start_question_and_a_finishing_load_leave_one_card() -> void:
+	await _seat(true, MANUAL)
+	_file(MANUAL)
+	_t.main.opr_import_dialog.show()
+	await _t.runner.simulate_frames(4)
+	SoloHarness.ask_rules_start_question(_t.main)
+	await _t.runner.simulate_frames(4)
+	_t.main.opr_import_dialog.hide()
+	await SoloHarness.load_file(_t.main, SAVE)
+	await _wait_cards(QUESTION, 1)
+	assert_int(_cards(QUESTION).size()).override_failure_message("the load left two start questions").is_equal(1)
+
+
 ## The question does not outlive the load when nobody can agree any more: the file names a computer seat, or the guest has left. A player
 ## who joins while the file is read can open it once more, before the file's computer seats are known.
 func test_an_open_start_question_goes_when_nobody_can_agree(why: String, test_parameters := [

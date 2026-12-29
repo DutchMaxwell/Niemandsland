@@ -43,8 +43,8 @@ func _guest(level := MANUAL) -> void:
 	_t.main._rules_start_asked = true
 
 
-func _state(level: int, wants: Array = [], line := "") -> Dictionary:
-	return {"level": level, "wants": wants, "line": line}
+func _state(level: int, wants: Array = [], line := "", line_number := 0) -> Dictionary:
+	return {"level": level, "wants": wants, "line": line, "line_number": line_number}
 
 
 func _wire(type: String) -> Array:
@@ -180,6 +180,37 @@ func test_guest_switch_and_chip_are_drawn_from_the_hosts_state() -> void:
 	await _t.runner.simulate_frames(2)
 	assert_bool(_t.main._rules_switch.button_pressed).is_false()
 	assert_str(_t.main._rules_chip.text).contains("MANUAL")
+
+
+## Two actual numbered host pushes with a guest's wish between them: each table logs the change once, also when the state repeats.
+func test_numbered_pushes_with_a_wish_between_write_one_line_per_table() -> void:
+	await _host(AUTOMATIC)
+	_t.main._rules_room.yes = {"tok-1": true, "tok-2": true}
+	_t.net.wire.clear()
+	_t.main._settle_rules_room()
+	var first: Dictionary = _wire("rules_state")[0]["p"].duplicate(true)
+	_t.net._on_raw_command(GUEST, MPCommand.encode("rules_wish", 1, {"on": false}))
+	await _t.runner.simulate_frames(2)
+	var states := _wire("rules_state")
+	assert_int(states.size()).is_greater_equal(2)
+	var second: Dictionary = states.back()["p"].duplicate(true)
+	_t.main._settle_rules_room()
+	_t.main._settle_rules_room()
+	await _t.runner.simulate_frames(2)
+	assert_int(_lines("Rules automation: Manual (changed by P2)")).override_failure_message("the host wrote the numbered line twice: %s" % [_t.lines]).is_equal(1)
+	assert_int(int(second["line_number"])).is_greater(int(first["line_number"]))
+	_t.teardown()
+	await _guest(AUTOMATIC)
+	_t.net.command_received.emit("rules_state", first, 1)
+	await _t.runner.simulate_frames(2)
+	assert_bool(_t.main.set_rules_automation(MANUAL, "P1")).is_true()
+	_t.net.wire.clear()
+	_t.net._on_raw_command(1, MPCommand.encode("rules_state", 1, second))
+	_t.net._on_raw_command(1, MPCommand.encode("rules_state", 1, second))
+	await _t.runner.simulate_frames(2)
+	assert_int(int(_t.main.opr_army_manager.rules_automation)).is_equal(MANUAL)
+	assert_array(_t.main._room_wants).is_empty()
+	assert_int(_lines("Rules automation: Manual (changed by P2)")).override_failure_message("the guest wrote the numbered line twice: %s" % [_t.lines]).is_equal(1)
 
 
 func test_a_wish_from_an_unvalidated_or_unbound_peer_is_dropped() -> void:

@@ -138,14 +138,24 @@ func test_the_hosts_pause_closes_the_guests_card_without_an_answer(timeout := 12
 	await _room()
 	_t.net.is_host = false
 	_t.net.my_slot = 2
-	_t.net.command_received.emit("rules_state", {"level": RulesAutomation.Level.MANUAL, "wants": [1], "line": ""}, 1)
+	_t.main._add_rules_toggle()
+	_t.net.command_received.emit("rules_state", {"level": RulesAutomation.Level.MANUAL, "wants": [1], "line": "", "line_number": 0}, 1)
 	await _wait_cards("Turn on automatic rules?", 1)
 	_t.main.internet_lobby.host_paused.emit()
 	await _wait_cards("Turn on automatic rules?", 0)
+	assert_bool(_t.main._rules_switch.disabled).override_failure_message("the switch stays live while the host is paused").is_true()
 	_t.net.wire.clear()
 	await _type(KEY_ENTER)
+	assert_bool(_t.main.set_rules_automation(RulesAutomation.Level.AUTOMATIC, "P2")).override_failure_message("a wish went to the paused host").is_false()
 	assert_int(_sent("rules_wish")).is_equal(0)
 	assert_array(_t.main._room_wants).is_empty()
+	# The host is back: the switch follows the room again, also while the table is rebuilt.
+	_t.main.internet_lobby.host_rejoined.emit()
+	_t.main._host_lost_after = -1
+	_t.net.command_received.emit("rules_state", {"level": RulesAutomation.Level.AUTOMATIC, "wants": [1, 2], "line": "Rules automation: Automatic (agreed by P1 and P2)", "line_number": 1}, 1)
+	await _t.runner.simulate_frames(2)
+	assert_bool(_t.main._rules_switch.disabled).is_false()
+	assert_bool(_t.main._rules_switch.button_pressed).is_true()
 
 
 func test_the_card_waits_while_an_army_loads(timeout := 120000) -> void:
