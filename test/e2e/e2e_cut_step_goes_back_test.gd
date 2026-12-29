@@ -213,7 +213,7 @@ func test_the_ground_is_tested_once(away: bool, test_parameters := [[false], [tr
 	_mines()
 	await _drag(1.0)
 	assert_int(_dangerous()).override_failure_message("fixture: tested before End\n" + _log()).is_equal(0)
-	var tests := CoreActivation.dangerous_core_runs
+	var rolls := _said("P1 (One): ")
 	if away:
 		await _host_ends_it()
 		assert_int(_dangerous()).override_failure_message(_log()).is_equal(0)
@@ -225,7 +225,7 @@ func test_the_ground_is_tested_once(away: bool, test_parameters := [[false], [tr
 	_mines()
 	await _drag(1.0)
 	await _t.end(_unit("Mine"))
-	assert_int(CoreActivation.dangerous_core_runs - tests).override_failure_message("one test for the step that ended:\n" + _log()).is_equal(1)
+	assert_array([_dangerous(), _said("P1 (One): ") - rolls]).override_failure_message("one test, one roll for the step that ended:\n" + _log()).is_equal([1, 1])
 
 
 ## The step has ended and the dice for the ground under it are still out: it is booked, a lost link leaves it. The guest comes back, comes back
@@ -285,6 +285,7 @@ func test_the_captains_own_step_is_taken_back(fell: bool, test_parameters := [[t
 	var captain := _unit("Captain")
 	var began := _places()
 	var marks := _marks()
+	var stood: Vector3 = captain.models[0].node.global_position
 	await _drag(1.0, "Captain")
 	assert_array(_marks()).override_failure_message("fixture: he has not stepped\n" + _log()).is_not_equal(marks)
 	if fell:
@@ -295,6 +296,7 @@ func test_the_captains_own_step_is_taken_back(fell: bool, test_parameters := [[t
 		began.pop_back()
 	else:
 		await _drag(-1.0, "Captain")
+		captain.models[0].node.global_position = stood   # to the millimetre: only his drops tell that he walked
 	await _host_ends_it()
 	assert_array(_places()).override_failure_message(_log()).is_equal(began)
 	assert_array(_marks()).override_failure_message("a mark stays:\n" + _log()).is_equal(marks)
