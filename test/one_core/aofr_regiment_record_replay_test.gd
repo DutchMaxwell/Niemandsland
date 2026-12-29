@@ -181,6 +181,10 @@ func _block_round(epoch: int) -> Dictionary:
 	var state := BattleSim.capture(army)
 	var header := AiActRecorder._header_line(state, Callable())
 	header["knobs"]["rules_epoch"] = epoch
+	# on a bare board with the movement planner the block moves as one block; without it the call slides it straight
+	header["knobs"]["movement"] = true
+	header["terrain"] = {"cells": [], "sandbox": [], "walls": [], "cell_params": {"table_size_feet": [6.0, 4.0],
+		"grid_rotation_degrees": 0.0, "grid_size_inches": 3.0, "inches_to_meters": 0.0254}}
 	var core: Object = ClassDB.instantiate("NmlCore")
 	assert_bool(core.set_game_header(header)).override_failure_message(str(core.last_error())).is_true()
 	var h := int(core.capture_plain(BattleSim.state_to_plain(state, true)))
@@ -199,8 +203,6 @@ func test_a_recorded_block_move_replays_its_new_pose() -> void:
 	var new := _block_round(201)
 	var old_unit: Dictionary = old["state"]["units"]["Block"]
 	var new_unit: Dictionary = new["state"]["units"]["Block"]
-	if old_unit == new_unit:
-		return
 	assert_float(float(new_unit.get("facing", 0.0))).is_equal_approx(PI / 4.0, 0.0001)
 	assert_bool(new_unit.get("anchor", []) != old_unit.get("anchor", [])).is_true()
 	assert_bool(new_unit.get("positions", []) != old_unit.get("positions", [])).is_true()
