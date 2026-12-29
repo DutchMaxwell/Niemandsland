@@ -310,7 +310,7 @@ func test_a_charge_that_lost_a_rank_on_the_way_still_fights() -> void:
 func test_the_computers_walk_keeps_its_depth_when_the_start_board_is_captured_again() -> void:
 	await _table()
 	_ahead_of_the_walk(35.0)
-	var sc: SoloController = _t.main.solo_controller
+	var sc := SoloHarness.start(_t.main, [1], 2)
 	var report := {"unit": _guards, "moved": true, "action": AiDecision.Action.ADVANCE, "table_paid": true}
 	var move := func() -> void:
 		var way := _tray(_guards).facing_dir().rotated(Vector3.UP, deg_to_rad(35.0))
@@ -329,5 +329,6 @@ func test_the_computers_walk_keeps_its_depth_when_the_start_board_is_captured_ag
 	assert_int(CoreActivation.stamp_splits).is_equal(splits)
 	assert_bool(bool(report.get("core_paid", false))).override_failure_message(_said()).is_true()
 	assert_bool(bool(report.get("volley_fired", false))).override_failure_message(_said()).is_true()
+	assert_str(_said()).contains("Guards fires at Target")
 	assert_int(_guards.get_alive_count()).is_equal(3)
 	assert_int(_t.main.opr_army_manager.regiments[_guards.unit_id].wounds_taken).is_equal(3)
