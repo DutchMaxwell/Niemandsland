@@ -85,6 +85,9 @@ class WiredNet extends "res://scripts/network_manager.gd":
 	func send_game_meta(_system: String, _factions: Array) -> void:
 		pass
 
+	func rotate_objects_batch_networked(_batch: Array) -> void:
+		pass
+
 
 var _tables: Array = []
 var _root_before: Array
@@ -111,6 +114,7 @@ func after_test() -> void:
 		if is_instance_valid(t["net"]):
 			t["net"].free()
 	_tables.clear()
+	ActionReservation.reset()
 	SoloController.mission_reset("end", {})
 	await E2EBoot.settle(get_tree())
 	E2EBoot.free_stray_root_nodes(get_tree(), _root_before)
@@ -129,6 +133,7 @@ func _boot_coop_pair(ai_seat: int) -> Dictionary:
 	var hnet: WiredNet = auto_free(WiredNet.new())
 	var gnet: WiredNet = auto_free(WiredNet.new())
 	hnet.is_host = true
+	hnet.host_seat = host_seat
 	hnet.my_slot = host_seat
 	hnet.my_peer = 1
 	hnet.owner_main = hmain
@@ -137,13 +142,18 @@ func _boot_coop_pair(ai_seat: int) -> Dictionary:
 	hnet.peer_to_slot = {1: host_seat, 42: guest_seat}
 	hnet.slot_to_peer = {host_seat: 1, guest_seat: 42}
 	hnet.army_manager = hmain.opr_army_manager
+	hnet.table_number.open_room()
+	hnet.table_number.raise()
 	gnet.is_host = false
+	gnet.host_seat = host_seat
 	gnet.my_slot = guest_seat
 	gnet.my_peer = 42
 	gnet.owner_main = gmain
 	gnet.peer_to_slot = {1: host_seat, 42: guest_seat}
 	gnet.slot_to_peer = {host_seat: 1, guest_seat: 42}
 	gnet.army_manager = gmain.opr_army_manager
+	gnet.table_number.take_over(hnet.table_number.wire())
+	assert_bool(hnet.table_number.known() and gnet.table_number.known()).is_true()
 	hnet.peers_by_id = {1: hnet, 42: gnet}
 	gnet.peers_by_id = {1: hnet, 42: gnet}
 	Facade.wire_net_signals(hmain, hnet)
@@ -193,6 +203,7 @@ func _mirror_unit(pair: Dictionary, pid: int, uname: String, x_in: float, z_in: 
 		for i in range(u.models.size()):
 			var mi := u.models[i] as ModelInstance
 			if mi != null and mi.node != null:
+				mi.model_index = i
 				mi.node.global_position.z += z_in * 0.0254
 				mi.node.set_meta("network_id", base_nid + i)
 		created[key] = u
@@ -382,3 +393,173 @@ func test_partner_coordinate_holds_host_ai_until_receiver_acts_then_ai_answers_o
 		"Coordinated pair must trigger exactly 1 host AI reply, not 0 or 2 (got %d)" % ai_acted).is_equal(1)
 	assert_int(Facade.coordinate_hold_id(pair["hmain"])).is_equal(0)
 	_assert_tables_match(pair, [u_host, u_bearer, u_recv, u_ai_a, u_ai_b], "Coordinate")
+
+
+## R1 Coordinate decline (Esc): partner ends a Coordinate bearer and declines the hand-off ->
+## bearer is marked activated once on both tables, hold stays 0, and host AI answers once.
+func test_partner_declines_coordinate_marks_bearer_once_and_host_ai_answers_once(timeout := 120000) -> void:
+	var pair := await _boot_coop_pair(3)
+	Facade.set_batch(pair["gmain"], false)
+	var u_host := _mirror_unit(pair, 1, "HostAnchorD", -16.0, -8.0, [], {}, 2, 1)
+	var u_bearer := _mirror_unit(pair, 2, "GuestBearerD", -10.0, 0.0, ["Coordinate"], {}, 2, 1, "human_defense_force")
+	var u_recv := _mirror_unit(pair, 2, "GuestRecvD", -10.0, 5.0, [], {}, 2, 1, "human_defense_force")
+	var u_ai_a := _mirror_unit(pair, 3, "AiDeclA", 14.0, -4.0, [], {}, 2, 1)
+	var u_ai_b := _mirror_unit(pair, 3, "AiDeclB", 14.0, 4.0, [], {}, 2, 1)
+	var gnet: WiredNet = pair["gnet"]
+	pair["hnet"].sent.clear()
+	gnet.sent.clear()
+
+	await Facade.end_activation_via_radial(pair["gmain"], pair["hmain"], u_bearer["g"])
+	await (pair["hrun"] as GdUnitSceneRunner).simulate_frames(6)
+	assert_bool(Facade.coordinate_target_open(pair["gmain"])).is_true()
+	assert_int(int((u_ai_a["h"] as GameUnit).is_activated) + int((u_ai_b["h"] as GameUnit).is_activated)).is_equal(0)
+
+	await Facade.decline_coordinate(pair["gmain"], u_bearer["g"])
+	await _wait_settled(pair)
+
+	assert_int(_sent_rpc_count(gnet, "sync_unit_activation", u_bearer["id"])).override_failure_message(
+		"Declining Coordinate must broadcast bearer activation once").is_equal(1)
+	assert_int(_sent_rpc_count(gnet, "sync_unit_activation", u_ai_a["id"])
+			+ _sent_rpc_count(gnet, "sync_unit_activation", u_ai_b["id"])).is_equal(0)
+	assert_int(Facade.coordinate_hold_id(pair["hmain"])).is_equal(0)
+	assert_int(Facade.coordinate_hold_id(pair["gmain"])).is_equal(0)
+	var ai_acted := int((u_ai_a["h"] as GameUnit).is_activated) + int((u_ai_b["h"] as GameUnit).is_activated)
+	assert_int(ai_acted).override_failure_message(
+		"Declined Coordinate must trigger exactly 1 host AI reply (got %d)" % ai_acted).is_equal(1)
+	_assert_tables_match(pair, [u_host, u_bearer, u_recv, u_ai_a, u_ai_b], "Coordinate decline")
+
+
+## R1 busy-AI arrival: partner's End arrives while the host computer is busy (_solo_ai_busy) ->
+## host queues exactly 1 owed reply without re-entering the pump, and plays it once when free.
+func test_partner_end_while_host_ai_is_busy_owes_and_plays_one_reply(timeout := 120000) -> void:
+	var pair := await _boot_coop_pair(3)
+	var u_host := _mirror_unit(pair, 1, "HostBusy", -16.0, -6.0, [], {}, 2, 1)
+	var u_guest := _mirror_unit(pair, 2, "GuestBusy", -12.0, 2.0, [], {}, 2, 1)
+	var u_ai_a := _mirror_unit(pair, 3, "AiBusyA", 14.0, -4.0, [], {}, 2, 1)
+	var u_ai_b := _mirror_unit(pair, 3, "AiBusyB", 14.0, 4.0, [], {}, 2, 1)
+	var gnet: WiredNet = pair["gnet"]
+	pair["hnet"].sent.clear()
+	gnet.sent.clear()
+
+	# Partner starts its unit before the computer is busy, then its End arrives while _solo_ai_busy is true.
+	await Facade.start_activation_via_radial(pair["gmain"], pair["hmain"], u_guest["g"])
+	await (pair["hrun"] as GdUnitSceneRunner).simulate_frames(4)
+	Facade.set_ai_busy(pair["hmain"], true)
+	await Facade.end_activation_via_radial(pair["gmain"], pair["hmain"], u_guest["g"])
+	await (pair["hrun"] as GdUnitSceneRunner).simulate_frames(6)
+
+	assert_int(Facade.pending_replies(pair["hmain"])).override_failure_message(
+		"Partner End during _solo_ai_busy must book exactly 1 pending reply").is_equal(1)
+	assert_int(int((u_ai_a["h"] as GameUnit).is_activated) + int((u_ai_b["h"] as GameUnit).is_activated)).override_failure_message(
+		"Host must not re-enter _solo_pump while _solo_ai_busy is true").is_equal(0)
+
+	# In-flight AI turn finishes -> next pump iteration plays the 1 owed reply and stops.
+	Facade.set_ai_busy(pair["hmain"], false)
+	await Facade.run_pump(pair["hmain"])
+	await _wait_settled(pair)
+
+	var ai_acted := int((u_ai_a["h"] as GameUnit).is_activated) + int((u_ai_b["h"] as GameUnit).is_activated)
+	assert_int(ai_acted).override_failure_message(
+		"Queued reply from partner End during _solo_ai_busy must play exactly once (got %d)" % ai_acted).is_equal(1)
+	assert_int(Facade.pending_replies(pair["hmain"])).is_equal(0)
+	assert_int(_sent_rpc_count(gnet, "sync_unit_activation", u_ai_a["id"])
+			+ _sent_rpc_count(gnet, "sync_unit_activation", u_ai_b["id"])).is_equal(0)
+	_assert_tables_match(pair, [u_host, u_guest, u_ai_a, u_ai_b], "Busy AI arrival")
+
+
+## R1 point a: partner picks Coordinate receiver, undoes bearer's mark, ends bearer again and picks
+## the same receiver -> undoing took back the held reply, so the pair pays ONLY ONE AI answer.
+func test_partner_coordinate_undo_and_repick_pays_only_one_ai_reply(timeout := 120000) -> void:
+	var pair := await _boot_coop_pair(3)
+	Facade.set_batch(pair["gmain"], false)
+	var u_host := _mirror_unit(pair, 1, "HostAnchorU", -16.0, -8.0, [], {}, 2, 1)
+	var u_bearer := _mirror_unit(pair, 2, "GuestBearerU", -10.0, 0.0, ["Coordinate"], {}, 2, 1, "human_defense_force")
+	var u_recv := _mirror_unit(pair, 2, "GuestRecvU", -10.0, 5.0, [], {}, 2, 1, "human_defense_force")
+	var u_ai_a := _mirror_unit(pair, 3, "AiUndoA", 14.0, -4.0, [], {}, 2, 1)
+	var u_ai_b := _mirror_unit(pair, 3, "AiUndoB", 14.0, 4.0, [], {}, 2, 1)
+	var gnet: WiredNet = pair["gnet"]
+
+	# Pick 1: bearer -> receiver (host holds 1 owed reply behind receiver).
+	await Facade.end_activation_via_radial(pair["gmain"], pair["hmain"], u_bearer["g"])
+	await (pair["hrun"] as GdUnitSceneRunner).simulate_frames(4)
+	await Facade.click_coordinate_receiver(pair["gmain"], u_recv["g"])
+	await (pair["hrun"] as GdUnitSceneRunner).simulate_frames(6)
+	assert_int(Facade.pending_replies(pair["hmain"])).is_equal(1)
+
+	# Undo bearer's mark -> host cancels Coordinate hold and takes back the 1 held reply.
+	await Facade.undo_activation_via_radial(pair["gmain"], pair["hmain"], u_bearer["g"])
+	await (pair["hrun"] as GdUnitSceneRunner).simulate_frames(6)
+	assert_bool((u_bearer["h"] as GameUnit).is_activated).is_false()
+	assert_int(Facade.coordinate_hold_id(pair["hmain"])).is_equal(0)
+	assert_int(Facade.pending_replies(pair["hmain"])).override_failure_message(
+		"Undoing Coordinate bearer must take back the held reply (got %d)" % Facade.pending_replies(pair["hmain"])).is_equal(0)
+
+	# End bearer again and pick the same receiver -> host owes 1 (not 2).
+	await Facade.end_activation_via_radial(pair["gmain"], pair["hmain"], u_bearer["g"])
+	await (pair["hrun"] as GdUnitSceneRunner).simulate_frames(4)
+	await Facade.click_coordinate_receiver(pair["gmain"], u_recv["g"])
+	await (pair["hrun"] as GdUnitSceneRunner).simulate_frames(6)
+	assert_int(Facade.pending_replies(pair["hmain"])).override_failure_message(
+		"Re-picking Coordinate after undo must owe exactly 1 reply, not 2").is_equal(1)
+
+	# Receiver ends -> host runs EXACTLY ONE AI reply.
+	await Facade.end_activation_via_radial(pair["gmain"], pair["hmain"], u_recv["g"])
+	await _wait_settled(pair)
+	var ai_acted := int((u_ai_a["h"] as GameUnit).is_activated) + int((u_ai_b["h"] as GameUnit).is_activated)
+	assert_int(ai_acted).override_failure_message(
+		"Coordinate pick -> undo -> repick must trigger exactly 1 host AI reply (got %d)" % ai_acted).is_equal(1)
+	assert_int(_sent_rpc_count(gnet, "sync_unit_activation", u_ai_a["id"])
+			+ _sent_rpc_count(gnet, "sync_unit_activation", u_ai_b["id"])).is_equal(0)
+	_assert_tables_match(pair, [u_host, u_bearer, u_recv, u_ai_a, u_ai_b], "Coordinate undo+repick")
+
+
+## R1 point b: after partner's Coordinate pick (before receiver starts), host has called
+## CoreActivation.forget_end for the bearer and a save on the host holds the bearer spent.
+func test_partner_coordinate_forgets_start_and_host_save_holds_spent_bearer(timeout := 120000) -> void:
+	var pair := await _boot_coop_pair(3)
+	Facade.set_batch(pair["gmain"], false)
+	var _u_host := _mirror_unit(pair, 1, "HostAnchorS", -16.0, -8.0, [], {}, 2, 1)
+	var u_bearer := _mirror_unit(pair, 2, "GuestBearerS", -10.0, 0.0, ["Coordinate"], {}, 2, 1, "human_defense_force")
+	var u_recv := _mirror_unit(pair, 2, "GuestRecvS", -10.0, 5.0, [], {}, 2, 1, "human_defense_force")
+	var _u_ai := _mirror_unit(pair, 3, "AiSaveA", 14.0, -4.0, [], {}, 2, 1)
+
+	await Facade.end_activation_via_radial(pair["gmain"], pair["hmain"], u_bearer["g"])
+	await (pair["hrun"] as GdUnitSceneRunner).simulate_frames(4)
+	await Facade.click_coordinate_receiver(pair["gmain"], u_recv["g"])
+	await (pair["hrun"] as GdUnitSceneRunner).simulate_frames(6)
+
+	assert_bool(CoreActivation.told_start(2).is_empty()).override_failure_message(
+		"Host must forget bearer's told start on Coordinate pick").is_true()
+	var saved := Facade.serialize_state(pair["hmain"])
+	var found_spent := false
+	for ud in saved.get("game_units", []):
+		if str((ud as Dictionary).get("unit_id", "")) == u_bearer["id"]:
+			found_spent = bool((ud as Dictionary).get("is_activated", false))
+	assert_bool(found_spent).override_failure_message(
+		"Host save after Coordinate pick must record bearer as spent (is_activated=true)").is_true()
+
+
+## R1 point c: a late-joined guest whose solo_controller is still null can still pass Delayed Action
+## to the host, which counts the whole human side and runs one AI reply.
+func test_late_joined_guest_without_controller_can_pass_delayed_action(timeout := 120000) -> void:
+	var pair := await _boot_coop_pair(3)
+	var u_host := _mirror_unit(pair, 1, "HostLate", -14.0, -4.0, [], {}, 2, 1)
+	var u_passer := _mirror_unit(pair, 2, "GuestLatePass", -14.0, 4.0, ["Delayed Action"], {}, 2, 1)
+	var u_ai_a := _mirror_unit(pair, 3, "AiLateA", 12.0, -4.0, [], {}, 2, 1)
+	var u_ai_b := _mirror_unit(pair, 3, "AiLateB", 12.0, 4.0, [], {}, 2, 1)
+	(u_host["h"] as GameUnit).activate(1)
+	(u_host["g"] as GameUnit).activate(1)
+	# Simulate a guest that just joined late and has no SoloController yet.
+	pair["gmain"].solo_controller = null
+	pair["hnet"].sent.clear()
+	pair["gnet"].sent.clear()
+
+	await pair["gmain"].solo_begin_pass(u_passer["g"])
+	await _wait_settled(pair)
+
+	var ai_acted := int((u_ai_a["h"] as GameUnit).is_activated) + int((u_ai_b["h"] as GameUnit).is_activated)
+	assert_int(ai_acted).override_failure_message(
+		"Late-joined guest without controller must still pass Delayed Action to host AI (got %d)" % ai_acted).is_equal(1)
+	assert_bool(SoloController.delayed_action_used_this_round(u_passer["h"], 1)).is_true()
+	assert_bool(SoloController.delayed_action_used_this_round(u_passer["g"], 1)).is_true()
+	_assert_tables_match(pair, [u_host, u_passer, u_ai_a, u_ai_b], "Late guest Delayed Action")

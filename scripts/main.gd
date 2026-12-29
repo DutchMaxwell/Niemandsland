@@ -1913,6 +1913,10 @@ func _cancel_table_coordinate(undone: GameUnit = null) -> void:
 		_solo_coordinate_hold_id = 0
 		if is_instance_valid(receiver):
 			receiver.unit_properties.erase("activated_via_coordinate")
+		if undone != null and _online_ai_room() and _turn_is_host() and _solo_pending_replies > 0:
+			_solo_pending_replies -= 1
+			_solo_replied_ids.erase(undone.unit_id)
+			_sync_ai_turn_state()
 	else:
 		return
 	# Only the chooser knows about an open pick. For a confirmed pick the host logs for both.
@@ -1968,11 +1972,15 @@ func _receive_coordinate(payload: Dictionary, peer: int) -> void:
 	_solo_coordinate_hold_id = reservation.hold
 	receiver.unit_properties["coordinate_bearer"] = bearer.unit_id
 	bearer.activate(1)
+	CoreActivation.forget_end(self, bearer)
 	radial_menu_controller._update_activated_markers(bearer)
 	network_manager.broadcast_unit_activation(bearer)
 	if _online_ai_room():
-		_solo_replied_ids[bearer.unit_id] = opr_army_manager.current_round
-		await _solo_finish_human_activation(bearer)
+		if not _solo_replied_this_round(bearer.unit_id):
+			_solo_replied_ids[bearer.unit_id] = opr_army_manager.current_round
+			await _solo_finish_human_activation(bearer)
+		else:
+			_sync_ai_turn_state()
 
 
 ## Coordinate-mode click: one pick, and the receiver is the next unit the player plays.
@@ -2220,7 +2228,7 @@ func _solo_activation_open() -> bool:
 
 func solo_begin_pass(unit: GameUnit, acting_slot := 0) -> void:
 	var two := _solo_engine_automatic()
-	if two:
+	if two or _online_ai_room():
 		_ensure_solo_controller()
 	elif solo_ai_slots.is_empty():
 		return
@@ -17895,12 +17903,7 @@ func _on_network_command(type: String, payload: Variant, _from_peer: int) -> voi
 		# 3.3b: a guest asked the host to advance — only the host runs the end-round path, then
 		# broadcasts sync_round_advance for the guests to apply.
 		if _online_rules_room() and _turn_is_host() and payload is Dictionary:
-			var request := payload as Dictionary
-			if _online_ai_room() and request.has("ai_took_last_activation"):
-				var asked := int(request.get("round", 0))
-				if asked <= 0 or asked == opr_army_manager.current_round:
-					_solo_ai_took_last_activation = bool(request["ai_took_last_activation"])
-			_do_next_round(int(request.get("round", 0)))
+			_do_next_round(int((payload as Dictionary).get("round", 0)))
 	elif type == "ambush_placing" and _from_peer == 1 and not _turn_is_host() and payload is Dictionary:
 		var slot := int(payload.get("slot", 0))
 		if slot >= 0 and slot != _ambush_placing:

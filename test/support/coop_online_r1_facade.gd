@@ -16,6 +16,17 @@ static func wire_net_signals(main: Node, net: Node) -> void:
 	net.command_received.connect(main._on_network_command)
 
 
+static func start_activation_via_radial(acting: Node, other: Node, unit: GameUnit) -> void:
+	var a_name := acting.name
+	var o_name := other.name
+	other.name = "_OtherTable"
+	acting.name = "Main"
+	if not CoreActivation.session_open(unit.unit_id):
+		await acting.radial_menu_controller.card_start_activation(unit)
+	acting.name = a_name
+	other.name = o_name
+
+
 static func end_activation_via_radial(acting: Node, other: Node, unit: GameUnit) -> void:
 	var a_name := acting.name
 	var o_name := other.name
@@ -30,6 +41,33 @@ static func end_activation_via_radial(acting: Node, other: Node, unit: GameUnit)
 
 static func click_coordinate_receiver(main: Node, receiver: GameUnit) -> void:
 	await main._solo_coordinate_click(receiver)
+
+
+static func decline_coordinate(main: Node, bearer: GameUnit) -> void:
+	main._solo_end_targeting()
+	await main._solo_coordinate_decline(bearer)
+
+
+static func set_ai_busy(main: Node, busy: bool) -> void:
+	main._solo_ai_busy = busy
+
+
+static func run_pump(main: Node) -> void:
+	await main._solo_pump()
+
+
+static func undo_activation_via_radial(acting: Node, other: Node, unit: GameUnit) -> void:
+	var a_name := acting.name
+	var o_name := other.name
+	other.name = "_OtherTable"
+	acting.name = "Main"
+	await acting.radial_menu_controller.card_toggle_activation(unit)
+	acting.name = a_name
+	other.name = o_name
+
+
+static func serialize_state(main: Node) -> Dictionary:
+	return main.save_manager.serialize_game_state()
 
 
 static func coordinate_target_open(main: Node) -> bool:
