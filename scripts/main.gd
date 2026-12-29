@@ -8441,7 +8441,8 @@ func _owner_roll_fallback(unit: GameUnit, count: int, target: int, roll_kind: St
 ## `seat` is given for what an attacker may do in an attack that goes on after a lost connection (`AttackRecord.ask`): it comes
 ## before anything else, for while the host's own link is down every unit counts as its own.
 func _owner_choice(unit: GameUnit, id: String, options: Array, purpose: String, wounds := 0, ctx := {}, seat := 0) -> String:
-	var stood: Dictionary = object_manager.loose_places(unit) if id.begins_with("post_melee:") and not id.ends_with(":target") else {}
+	var dragged := id.begins_with("push_replace:") or id.begins_with("post_melee:") and not id.ends_with(":target")
+	var stood: Dictionary = object_manager.loose_places(unit) if dragged else {}
 	var table := _table_generation
 	var answer := await _owner_answer(unit, id, options, purpose, wounds, ctx, seat)
 	if table == _table_generation:   # never the places of another table
