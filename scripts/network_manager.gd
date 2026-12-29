@@ -496,6 +496,9 @@ func _on_peer_connected(id: int) -> void:
 	print("[Network] Player connected: Peer ID %d (total peers: %d, dup=%s)" % [id, connected_peers.size() + (0 if already else 1), already])
 	if not already:
 		connected_peers.append(id)
+	_peer_connections.erase(id)
+	_next_connection += 1
+	_peer_connections[id] = _next_connection
 	player_connected.emit(id)
 	# State sync is handled by main.gd via the player_connected signal — but only
 	# after the version handshake. Arm the grace-period kick ONLY for a genuinely
