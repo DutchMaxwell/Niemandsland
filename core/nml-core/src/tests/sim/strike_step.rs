@@ -11,7 +11,7 @@ fn flown(rule: fn(&mut UnitStatic), kind: i64, shoot: bool, beside: f64, epoch: 
     rule(&mut statics[0]);
     (st.round, st.bands[0].rush, st.positions[1][0][2]) = (1, 12.0, beside * IN2M);
     let action = Action { kind, shoot: shoot.then(|| "b".into()), ..advance_to(12.0) };
-    let (next, shot) = resolve_stochastic_tray_on_board(&statics, &st, &action, &super::lent_moves::open_ground(), Seams { rules_epoch: epoch, ..Seams::default() },
+    let (next, shot) = resolve_stochastic_tray_on_board(&statics, &st, &action, &super::lent_moves::open_ground(), Seams { rules_epoch: epoch, moved_shoot: true, ..Seams::default() },
         &mut crate::rng::GodotRng::new(0), &mut Tray::supplied_with(vec![], true)).unwrap();
     assert_eq!(shot.log.iter().any(|l| l.contains("passes over")), beside == 0.0, "{:?}", shot.log);
     let at = next.positions[0][0];
@@ -25,11 +25,11 @@ fn fighter(us: &mut UnitStatic) { us.hit_and_run_fighter_active = true; }
 
 #[test]
 fn a_strike_is_enough_for_the_step_after_shooting() {
-    let steps = |rule: &str| (3.0, vec![format!("{rule}: Strafer steps up to 3\" after its attack")]);
+    let steps = (3.0, vec!["Hit & Run: Strafer steps up to 3\" after its attack".to_string()]);
     let round = |(far, lines): (f64, Vec<String>)| ((far * 10.0).round() / 10.0, lines);
     for kind in [ADVANCE, RUSH] {
-        assert_eq!(round(flown(both, kind, false, 0.0, NEW)), steps("Hit & Run"), "{kind}");
-        assert_eq!(round(flown(shooter, kind, false, 0.0, NEW)), steps("Hit & Run Shooter"), "{kind}");
+        assert_eq!(round(flown(both, kind, false, 0.0, NEW)), steps, "{kind}");
+        assert_eq!(round(flown(shooter, kind, false, 0.0, NEW)), steps, "{kind}, the half after shooting");
         for (rule, beside, epoch) in [(both as fn(&mut UnitStatic), 0.0, NEW - 1), (both, 0.0, EPOCH_199_MARK_GRANTS), (both, 6.0, NEW), (fighter, 0.0, NEW)] {
             assert_eq!(round(flown(rule, kind, false, beside, epoch)), (0.0, vec![]), "{kind}, {beside}\" beside, {epoch}");
         }
@@ -45,20 +45,23 @@ fn a_strike_and_a_shot_give_one_step() {
     }
 }
 
-/// Squad "a" and Hero "ah" with rifles as in `guns`; who of them strikes on the way over the enemy; the marks of that activation.
-fn struck(strikes: [bool; 2], guns: [bool; 2], epoch: u32) -> ([bool; 2], [f64; 2], Vec<String>) {
+fn bombs() -> Vec<crate::unit::ShootProfile> {
+    crate::unit::strafing_profiles(&[crate::state::Weapon { name: "Bombs".into(), range: 0.0, attacks: 1, count: 1, ap: 0, rules: vec!["Crossing Strike".into()] }])
+}
+
+/// Squad "a" and Hero "ah" with rifles as in `guns`; who of them strikes on the way over the enemy; the marks of that activation, whose
+/// step is spent, and the log.
+fn struck(strikes: [bool; 2], guns: [bool; 2], epoch: u32) -> ([bool; 2], [bool; 2], Vec<String>) {
     let (mut st, mut statics) = unit([&["Harassing"], &["Harassing"]], guns, epoch);
     for u in [0, 1] {
         st.bands[u].advance = 12.0;
-        statics[u].strafe_shoot = if strikes[u] { crate::unit::strafing_profiles(&[crate::state::Weapon {
-            name: "Bombs".into(), range: 0.0, attacks: 1, count: 1, ap: 0, rules: vec!["Crossing Strike".into()] }]) } else { vec![] };
+        statics[u].strafe_shoot = if strikes[u] { bombs() } else { vec![] };
     }
     st.positions[2] = [0.0, 2.1, 4.2].map(|z| [5.0 * IN2M, 0.0, z * IN2M]).to_vec();
     let action = Action { shoot: guns.contains(&true).then(|| "b".into()), ..advance_to(12.0) };
-    let (next, shot) = resolve_stochastic_tray_on_board(&statics, &st, &action, &super::lent_moves::open_ground(), super::joined_allowance::seams(epoch),
+    let (next, shot) = resolve_stochastic_tray_on_board(&statics, &st, &action, &super::lent_moves::open_ground(), Seams { moved_shoot: true, ..super::joined_allowance::seams(epoch) },
         &mut crate::rng::GodotRng::new(0), &mut Tray::supplied_with(vec![], true)).unwrap();
-    let far = [0, 1].map(|u| (next.positions[u][0][0] / IN2M - 12.0).hypot((next.positions[u][0][2] - st.positions[u][0][2]) / IN2M));
-    (marks(&next), far, shot.log.clone())
+    (marks(&next), [0, 1].map(|u| next.hit_and_run_round[u] == st.round), shot.log)
 }
 
 /// In a joined unit the mark says who has shot: he who used the weapon, beside him who fired his gun in the same activation.
@@ -66,10 +69,30 @@ fn struck(strikes: [bool; 2], guns: [bool; 2], epoch: u32) -> ([bool; 2], [f64; 
 fn in_a_joined_unit_who_struck_has_shot() {
     for (strikes, guns, wanted) in [([false, true], [false, false], [false, true]), ([true, false], [false, false], [true, false]), ([false, true], [true, false], [true, true]),
         ([true, true], [false, false], [true, true]), ([false, false], [false, true], [false, true])] {
-        let (marks, far, log) = struck(strikes, guns, NEW);
+        let (marks, stepped, log) = struck(strikes, guns, NEW);
         assert_eq!(marks, wanted, "strikes {strikes:?}, guns {guns:?}: {log:?}");
-        let steps = wanted == [true, true];
-        assert!(far.iter().all(|f| (f - if steps { 3.0 } else { 0.0 }).abs() < 0.05), "strikes {strikes:?}, guns {guns:?}: {far:?} {log:?}");
+        assert_eq!(stepped, [wanted == [true, true]; 2], "the computer steps when both may, strikes {strikes:?}, guns {guns:?}: {log:?}");
         assert_eq!(struck(strikes, guns, NEW - 1).0, [false, false], "older games keep no mark");
+    }
+}
+
+/// A charge from 0 to an enemy 12" away, over another one: a step belongs to the melee, as without the strike.
+#[test]
+fn a_strike_on_the_way_into_a_melee_leaves_the_step_to_the_melee() {
+    for (rule, steps) in [("Hit & Run", 1), ("Hit & Run Fighter", 1), ("Hit & Run Shooter", 0)] {
+        for (strikes, epoch) in [(true, NEW), (true, NEW - 1), (false, NEW)] {
+            let (mut st, mut statics) = unit([&[rule], &[]], [false, false], epoch);
+            (st.attached, st.attached_to) = (Rc::new(vec![vec![]; 4]), Rc::new(vec![None; 4]));
+            (st.positions[1], st.wounds[1], st.alive[1]) = (vec![], vec![], 0);
+            (st.positions[3], st.wounds[3], st.alive[3]) = (vec![[5.0 * IN2M, 0.0, 0.0]], vec![1], 1);
+            Rc::make_mut(&mut st.radii)[3] = vec![0.5 * IN2M];
+            st.bands[0].charge = Some(14.0);
+            statics[0].strafe_shoot = if strikes { bombs() } else { vec![] };
+            let action = Action { kind: CHARGE, charge: Some("b".into()), ..advance_to(11.0) };
+            let (_, shot) = resolve_stochastic_tray_on_board(&statics, &st, &action, &super::lent_moves::open_ground(),
+                Seams { rules_epoch: epoch, hero_attach: true, tray_exact: true, ..Seams::default() }, &mut crate::rng::GodotRng::new(0), &mut Tray::supplied_with(vec![], true)).unwrap();
+            let said = |what: &str| shot.log.iter().filter(|l| l.contains(what)).count();
+            assert_eq!((said("passes over"), said("steps up to")), (usize::from(strikes), steps), "{rule} at {epoch}, strikes {strikes}: {:?}", shot.log);
+        }
     }
 }
