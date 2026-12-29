@@ -6482,6 +6482,8 @@ pub struct HitAndRunProposal {
     pub move_in: f64,
     pub log: String,
     pub note: String,
+    /// Each member of this joined unit has a step of his own, so the table asks for each.
+    pub each: bool,
 }
 
 pub fn hit_and_run_proposal(
@@ -6494,7 +6496,7 @@ pub fn hit_and_run_proposal(
     let name = &state.profile(at).name;
     let mut answer = HitAndRunProposal {
         refused: false, hit_and_run_round: if step_taken(state, at, epoch) { state.round } else { state.hit_and_run_round[at] },
-        rule: String::new(), move_in: 0.0, log: String::new(), note: String::new(),
+        rule: String::new(), move_in: 0.0, log: String::new(), note: String::new(), each,
     };
     if replacing || shot_round != state.round {
         return answer;
@@ -6536,6 +6538,9 @@ pub fn hit_and_run_proposal(
                 return answer;
             }
         }
+    }
+    if let Some(rule) = (!fired && state.alive[at] > 0).then(|| pick(at)).flatten() {
+        answer.note = format!("{rule}: {name} stays put - it did not fire");
     }
     answer.refused = true;
     answer.log = if fired { format!("{name} has already shot this round — it cannot move now") } else { format!("{name} did not fire - it has no step after the volley") };
