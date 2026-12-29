@@ -42,17 +42,19 @@ func owner_cancel_keys() -> Array:
 	return _main._solo_owner_cancel.keys()
 
 
-## Runs the cancellation bound to the open owner question; true when one was bound.
-func cancel_owner_question() -> bool:
-	for key: String in _main._solo_owner_cancel.keys():
-		var fn: Variant = _main._solo_owner_cancel[key]
-		if fn is Callable and (fn as Callable).is_valid():
-			(fn as Callable).call()
-			return true
+## Runs the cancellation bound to the question at `at` among the open owner questions; true when one was bound.
+func cancel_owner_question(at: int = 0) -> bool:
+	var keys: Array = _main._solo_owner_cancel.keys()
+	if at < 0 or at >= keys.size():
+		return false
+	var fn: Variant = _main._solo_owner_cancel[keys[at]]
+	if fn is Callable and (fn as Callable).is_valid():
+		(fn as Callable).call()
+		return true
 	return false
 
 
-## The guest link drops: the table cancels the open owner question (main._release_host_waits).
+## The guest leaves for good: the final-departure path cancels the open owner question (main._release_host_waits).
 func release_host_waits() -> void:
 	_main._release_host_waits()
 

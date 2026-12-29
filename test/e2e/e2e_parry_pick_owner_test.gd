@@ -1,12 +1,29 @@
 extends GdUnitTestSuite
 
 const OwnerResendHarness := preload("res://test/support/owner_resend_harness.gd")
+const ReplacedTable := preload("res://test/support/replaced_table_facade.gd")
 
 var _t: SkirmishTable
 var _rejoin: RefCounted
+var _motion_saved := false
+var _motion_before := false
+
+
+func _motion_off() -> void:
+	if not _motion_saved:
+		_motion_before = GraphicsSettings.reduce_motion
+		_motion_saved = true
+	GraphicsSettings.reduce_motion = false
+
+
+func _restore_motion() -> void:
+	if _motion_saved:
+		GraphicsSettings.reduce_motion = _motion_before
+		_motion_saved = false
 
 
 func after_test() -> void:
+	_restore_motion()
 	if _t != null:
 		_t.teardown()
 	CoreActivation._choice_on = {}
@@ -270,7 +287,7 @@ func test_an_off_turn_owner_gets_the_card_and_the_same_facts() -> void:
 		assert_str(str(lines[0])).not_contains("(suggested)")
 
 
-func test_a_rebuilt_guest_gets_the_same_parry_question_and_mark_after_reconnect() -> void:
+func test_a_rebuilt_guest_gets_the_same_parry_question_and_mark_after_a_final_departure() -> void:
 	await _boot("O")
 	_t.seat_guest(15.0)
 	var pair := _units(true, 3, 2)
@@ -329,6 +346,67 @@ func test_a_rebuilt_guest_gets_the_same_parry_question_and_mark_after_reconnect(
 	if second == null:
 		return
 	assert_bool(_card_has_text(second, "Choose hit 2 of 2")).is_true()
+	(second.rows.get_child(0) as Button).pressed.emit()
+	assert_bool(await _wait_until(func() -> bool: return _guest_results().size() == 1)).is_true()
+	if _guest_results().is_empty():
+		return
+	var reply: Dictionary = _guest_results()[0]["p"]
+	assert_array(reply.get("faces", [])).is_equal(["1,1@" + mark])
+	_as_host()
+	_rejoin.route("roll_result", reply, 3)
+	assert_bool(await _wait_until(func() -> bool: return done.has("r"))).is_true()
+	assert_str(str((done.get("r", {}) as Dictionary).get("step", ""))).is_equal("done")
+	assert_int(_parry_requests().size()).is_equal(2)
+	assert_int(_guest_results().size()).is_equal(1)
+	var lines := _parry_cancel_lines("Guard")
+	assert_int(lines.size()).is_equal(1)
+	if lines.size() == 1:
+		assert_str(str(lines[0])).not_contains("(suggested)")
+
+
+func test_a_relay_loss_keeps_the_card_and_its_mark_when_the_same_table_returns() -> void:
+	await _boot("O")
+	_t.seat_guest(15.0)
+	var pair := _units(true, 3, 2)
+	var attacker: GameUnit = pair[0]
+	var defender: GameUnit = pair[1]
+	var done := _start_drive(attacker, defender, true, [6, 4, 4], [6, 6])
+	assert_bool(await _wait_until(func() -> bool: return _parry_requests().size() == 1)).is_true()
+	if _parry_requests().is_empty():
+		return
+	var first: Dictionary = _parry_requests()[0]["p"]
+	var mark := str(first["ask"]["choice"]["ctx"]["parry"]["mark"])
+	assert_bool(str(mark).is_empty()).is_false()
+	_deliver_to_guest(first)
+	assert_bool(await _wait_until(func() -> bool: return _card() != null)).is_true()
+	var first_card := _card()
+	if first_card == null:
+		return
+	var first_id := first_card.get_instance_id()
+	(first_card.rows.get_child(0) as Button).pressed.emit()
+	assert_bool(await _wait_until(func() -> bool: return _second_card_started(first_id))).is_true()
+	var second := _card()
+	if second == null:
+		return
+	var second_id := second.get_instance_id()
+	assert_bool(_card_has_text(second, "Choose hit 2 of 2")).is_true()
+	assert_int(_guest_results().size()).is_equal(0)
+	ReplacedTable.link_drops(_t.main)
+	assert_bool(is_instance_valid(second) and not second.is_queued_for_deletion()).is_true()
+	assert_bool(_card() != null and _card().get_instance_id() == second_id).is_true()
+	_t.net.peer_to_slot = {1: 1, 3: 2}
+	_t.net.slot_to_peer = {1: 1, 3: 2}
+	_t.net.connected_peers.assign([3])
+	_rejoin.peer_joined(3)
+	assert_bool(await _wait_until(func() -> bool: return _parry_requests().size() == 2)).is_true()
+	if _parry_requests().size() < 2:
+		return
+	var again: Dictionary = _parry_requests()[1]["p"]
+	assert_str(str(again["ask"]["choice"]["id"])).is_equal(str(first["ask"]["choice"]["id"]))
+	assert_bool(int(again.get("req", 0)) == int(first.get("req", 0))).is_true()
+	assert_str(str(again["ask"]["choice"]["ctx"]["parry"]["mark"])).is_equal(mark)
+	_deliver_to_guest(again, 1)
+	assert_bool(_card() != null and _card().get_instance_id() == second_id).is_true()
 	(second.rows.get_child(0) as Button).pressed.emit()
 	assert_bool(await _wait_until(func() -> bool: return _guest_results().size() == 1)).is_true()
 	if _guest_results().is_empty():
@@ -451,6 +529,7 @@ func test_the_switch_off_keeps_the_core_suggestion_and_asks_nobody() -> void:
 
 func test_cancelling_during_the_first_card_fade_ends_the_parry_question() -> void:
 	await _boot("H")
+	_motion_off()
 	var pair := _units()
 	var done := {}
 	(
@@ -530,26 +609,26 @@ func test_cancelling_one_parry_question_keeps_the_other_card_open() -> void:
 	var cards := _cards()
 	if cards.size() != 2:
 		return
-	var second_card: PromptCard = cards[1]
-	assert_bool(_rejoin.cancel_owner_question()).is_true()
-	assert_bool(await _wait_until(func() -> bool: return first_done.has("r"))).is_true()
-	assert_str(str(first_done.get("r", "missing"))).is_equal("")
+	var first_card: PromptCard = cards[0]
+	assert_bool(_rejoin.cancel_owner_question(1)).is_true()
+	assert_bool(await _wait_until(func() -> bool: return second_done.has("r"))).is_true()
+	assert_str(str(second_done.get("r", "missing"))).is_equal("")
+	assert_bool(first_done.has("r")).is_false()
 	(
-		assert_bool(is_instance_valid(second_card) and not second_card.is_queued_for_deletion())
+		assert_bool(is_instance_valid(first_card) and not first_card.is_queued_for_deletion())
 		. is_true()
 	)
-	assert_bool(second_done.has("r")).is_false()
-	second_card.animate = false
-	var second_id := second_card.get_instance_id()
-	(second_card.rows.get_child(0) as Button).pressed.emit()
-	assert_bool(await _wait_until(func() -> bool: return _second_card_started(second_id))).is_true()
+	first_card.animate = false
+	var first_id := first_card.get_instance_id()
+	(first_card.rows.get_child(0) as Button).pressed.emit()
+	assert_bool(await _wait_until(func() -> bool: return _second_card_started(first_id))).is_true()
 	var next_card := _card()
 	if next_card == null:
 		return
 	next_card.animate = false
 	(next_card.rows.get_child(0) as Button).pressed.emit()
-	assert_bool(await _wait_until(func() -> bool: return second_done.has("r"))).is_true()
-	assert_str(str(second_done.get("r", "missing"))).is_equal("1,1@secondmark")
+	assert_bool(await _wait_until(func() -> bool: return first_done.has("r"))).is_true()
+	assert_str(str(first_done.get("r", "missing"))).is_equal("1,1@firstmark")
 	assert_bool(_rejoin.owner_cancel_keys().is_empty()).is_true()
 
 
