@@ -338,7 +338,7 @@ func test_the_heros_own_roll_lengthens_his_way_alone(seat: String, test_paramete
 	assert_float(more).override_failure_message(_said()).is_between(2.0, 4.0)
 	assert_str(_ring(_seer)).contains("Advance %d\"" % (6 + more))
 	assert_str(_ring(_guard)).contains("Advance 6\"")
-	var went := await _drag("hero", 12.0)
+	var went := await _drag("hero", 11.0)
 	assert_float(went).override_failure_message("%.2f\"\n%s" % [went, _said()]).is_between(5.7 + more, 6.05 + more)
 	_t.main._undo()
 	assert_float(await _drag("by_hero", 10.0)).override_failure_message(_said()).is_between(5.7, 6.05)
@@ -349,7 +349,7 @@ func test_the_version_before_rolls_nothing_for_the_hero() -> void:
 	await _table("H", {"epoch": OWN_ROLLS - 1, "faction": "wolf_brothers", "own": ROLLING_HERO})
 	assert_str(_ring(_seer)).contains("Advance 6\"")
 	assert_str(_ring(_guard)).contains("Advance 6\"")
-	var went := await _drag("hero", 12.0)
+	var went := await _drag("hero", 11.0)
 	assert_float(went).override_failure_message("%.2f\"\n%s" % [went, _said()]).is_between(5.7, 6.05)
 
 
@@ -364,7 +364,7 @@ func test_the_roll_stays_with_its_bearer_when_the_squad_falls(own: Array, test_p
 		m.node.visible = false
 	assert_bool(await _t.start(_guard)).override_failure_message(_said()).is_true()
 	assert_str(_ring(_seer)).contains("Advance %d\"" % (6 + more))
-	var went := await _drag("hero", 12.0)
+	var went := await _drag("hero", 11.0)
 	assert_float(went).override_failure_message("%.2f\"\n%s" % [went, _said()]).is_between(5.7 + more, 6.05 + more)
 
 
@@ -377,7 +377,7 @@ func test_a_hero_alone_before_the_roll_reads_a_low_roll_on_his_ring() -> void:
 	_t.main.solo_controller._rng.seed = die.seed
 	assert_bool(await _t.start(_guard)).override_failure_message(_said()).is_true()
 	assert_str(_ring(_seer)).contains("Advance 7\"")
-	var went := await _drag("hero", 12.0)
+	var went := await _drag("hero", 11.0)
 	assert_float(went).override_failure_message("%.2f\"\n%s" % [went, _said()]).is_between(6.7, 7.05)
 
 
@@ -388,7 +388,7 @@ func test_a_number_kept_from_before_the_version_is_the_squads() -> void:
 	assert_bool(await _t.start(_guard)).override_failure_message(_said()).is_true()
 	assert_str(_ring(_guard)).contains("Advance 8\"")
 	assert_str(_ring(_seer)).contains("Advance 6\"")
-	assert_float(await _drag("hero", 12.0)).override_failure_message(_said()).is_between(5.7, 6.05)
+	assert_float(await _drag("hero", 11.0)).override_failure_message(_said()).is_between(5.7, 6.05)
 
 
 func test_the_log_credits_the_bearer_alone() -> void:
@@ -408,5 +408,5 @@ func test_the_joined_heros_ring_shows_the_squads_roll(epoch: int, test_parameter
 	var more := float((_guard.unit_properties.get("bounding_roll", {}) as Dictionary).get("in", 0.0))
 	assert_float(more).override_failure_message(_said()).is_greater(0.0)
 	assert_str(_ring(_seer)).contains("Advance %d\"" % (6 + more))
-	var went := await _drag("hero", 12.0)
+	var went := await _drag("hero", 11.0)
 	assert_float(went).override_failure_message("%.2f\"\n%s" % [went, _said()]).is_between(5.7 + more, 6.05 + more)
