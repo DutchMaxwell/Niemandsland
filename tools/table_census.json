@@ -207,6 +207,7 @@
         "scripts/main.gd:_local_slot": "reads this machine's player slot from the network layer",
         "scripts/main.gd:_on_deployment_flip_toggled": "deployment panel: shows a prompt and relays the click",
         "scripts/main.gd:_on_deployment_type_changed": "deployment panel: shows a prompt and relays the click",
+        "scripts/main.gd:_zone_points_to_wire": "packs custom zone world points as [x, z] pairs for the table-settings relay; decides nothing",
         "scripts/main.gd:_on_deployment_zones_visibility_toggled": "deployment panel: shows a prompt and relays the click",
         "scripts/main.gd:_on_solo_deploy_pressed": "starts the guided deployment: guards its AI seat and phase, hands the mission, seed and table size to the flow and opens the roll-off prompt; decides nothing",
         "scripts/main.gd:_reinforcement_human_ghost": "placement ghost for the returning unit: the player picks, the ghost refuses blocked spots",

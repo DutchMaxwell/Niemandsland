@@ -289,6 +289,108 @@ func test_a_remote_marker_reaches_an_open_paint_stroke_and_an_open_turn() -> voi
 	assert_array(_ed.mission_objectives).override_failure_message("Undo of the turn changed the outside marker list").is_equal(standing)
 
 
+func test_choosing_another_deployment_type_is_one_step_and_clears_redo() -> void:
+	assert_int(_ed._undo_stack.size()).is_equal(0)
+	_ed._on_deployment_type_selected(1)
+	assert_int(_ed.deployment_type).is_equal(1)
+	assert_int(_ed.deployment_type_option.selected).is_equal(1)
+	assert_bool(_ed.show_deployment_zones).is_true()
+	assert_int(_ed._undo_stack.size()).is_equal(1)
+	_ed._on_deployment_type_selected(1)
+	assert_int(_ed._undo_stack.size()).override_failure_message("choosing the same type added a step").is_equal(1)
+	_ed.undo()
+	assert_int(_ed.deployment_type).is_equal(0)
+	assert_int(_ed.deployment_type_option.selected).is_equal(0)
+	assert_bool(_ed.show_deployment_zones).is_false()
+	assert_int(_ed._undo_stack.size()).is_equal(0)
+	assert_int(_ed._redo_stack.size()).is_equal(1)
+	_ed.redo()
+	assert_int(_ed.deployment_type).is_equal(1)
+	assert_int(_ed.deployment_type_option.selected).is_equal(1)
+	assert_int(_ed._undo_stack.size()).is_equal(1)
+	_ed.undo()
+	_ed._on_deployment_type_selected(2)
+	assert_int(_ed.deployment_type).is_equal(2)
+	assert_int(_ed.deployment_type_option.selected).is_equal(2)
+	assert_int(_ed._undo_stack.size()).is_equal(1)
+	assert_int(_ed._redo_stack.size()).override_failure_message("a new choice left Redo alive").is_equal(0)
+	_ed.undo()
+	assert_int(_ed.deployment_type).is_equal(0)
+	assert_int(_ed.deployment_type_option.selected).is_equal(0)
+
+
+func test_a_programmatic_deployment_choice_adds_no_step() -> void:
+	_ed._on_deployment_type_selected(1, false)
+	assert_int(_ed.deployment_type).is_equal(1)
+	assert_int(_ed._undo_stack.size()).override_failure_message("a programmatic deployment choice added a step").is_equal(0)
+
+
+func test_clear_custom_zones_is_one_step_and_undo_restores_the_polygon_with_its_signal() -> void:
+	var p1 := [Vector2(20, 30), Vector2(40, 30), Vector2(40, 50)]
+	var p2 := [Vector2(60, 50), Vector2(40, 50), Vector2(40, 30)]
+	_ed._on_deployment_type_selected(2)
+	_ed.custom_zone_vertices_p1.assign(p1)
+	_ed.custom_zone_vertices_p2.assign(p2)
+	_ed._undo_stack.clear()
+	_ed._redo_stack.clear()
+	var seen: Array = []
+	_ed.deployment_type_changed.connect(func(t: int) -> void:
+		var zones: Dictionary = _ed.get_custom_zone_data()
+		seen.append([t, zones["player1_world"].size(), zones["player2_world"].size()]))
+	_ed._on_custom_zone_clear()
+	assert_int(_ed.custom_zone_vertices_p1.size()).is_equal(0)
+	assert_int(_ed.custom_zone_vertices_p2.size()).is_equal(0)
+	assert_int(_ed._undo_stack.size()).is_equal(1)
+	assert_array(seen).override_failure_message("Clear did not tell the table with empty zones").is_equal([[2, 0, 0]])
+	seen.clear()
+	_ed.undo()
+	assert_array(_ed.custom_zone_vertices_p1).is_equal(p1)
+	assert_array(_ed.custom_zone_vertices_p2).is_equal(p2)
+	assert_array(seen).override_failure_message("Undo did not tell the table with the restored polygon").is_equal([[2, 3, 3]])
+	_ed.redo()
+	assert_int(_ed.custom_zone_vertices_p1.size()).is_equal(0)
+	assert_array(seen).is_equal([[2, 3, 3], [2, 0, 0]])
+	_ed.undo()
+	assert_int(_ed._undo_stack.size()).is_equal(0)
+	assert_int(_ed._redo_stack.size()).is_equal(1)
+	_ed._on_custom_zone_clear()
+	assert_int(_ed._undo_stack.size()).is_equal(1)
+	assert_int(_ed._redo_stack.size()).override_failure_message("Clear after Undo left Redo alive").is_equal(0)
+
+
+func test_history_steps_carry_the_deployment_type_both_ways() -> void:
+	_ed._on_deployment_type_selected(1)
+	_ed.place_prefab("ruine_9x9", Vector2i(3, 3), 0, false, false)
+	_ed._on_deployment_type_selected(0)
+	assert_int(_ed._undo_stack.size()).is_equal(3)
+	_ed.undo()
+	assert_int(_ed.deployment_type).override_failure_message("Undo did not bring the deployment type stored with the step").is_equal(1)
+	assert_int(_ed.deployment_type_option.selected).is_equal(1)
+	assert_int(_ed.placed_pieces.size()).is_equal(1)
+	_ed.undo()
+	assert_int(_ed.deployment_type).is_equal(1)
+	assert_int(_ed.placed_pieces.size()).is_equal(0)
+	_ed.redo()
+	assert_int(_ed.deployment_type).is_equal(1)
+	assert_int(_ed.placed_pieces.size()).is_equal(1)
+	_ed.undo()
+	_ed.undo()
+	assert_int(_ed.deployment_type).is_equal(0)
+	assert_int(_ed.deployment_type_option.selected).is_equal(0)
+
+
+func test_a_size_change_undo_redo_restores_both_table_sizes() -> void:
+	_ed.place_prefab("ruine_9x9", Vector2i(3, 3), 0, false, false)
+	_ed.set_table_size(Vector2(4, 4))
+	assert_int(_ed._undo_stack.size()).is_equal(2)
+	_ed.undo()
+	assert_vector(_ed.table_size_feet).override_failure_message("Undo did not restore the old table size").is_equal(Vector2(6, 4))
+	assert_int(_ed.placed_pieces.size()).is_equal(1)
+	_ed.redo()
+	assert_vector(_ed.table_size_feet).override_failure_message("Redo did not restore the new table size").is_equal(Vector2(4, 4))
+	assert_int(_ed.placed_pieces.size()).is_equal(0)
+
+
 func test_redo_while_the_slider_is_held_adds_no_stale_step_on_release() -> void:
 	_ed.place_prefab("ruine_9x9", Vector2i(3, 3), 0, false, false)
 	_ed.undo()

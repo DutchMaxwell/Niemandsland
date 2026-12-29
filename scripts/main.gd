@@ -17061,9 +17061,12 @@ func _get_player_color(peer_id: int) -> Color:
 ## table (deployment, objectives, terrain layout, biome), so this is no longer
 ## host-only — guest edits propagate too.
 func _broadcast_table_settings_update(setting_key: String, value) -> void:
+	_broadcast_table_settings({setting_key: value})
+
+
+func _broadcast_table_settings(settings: Dictionary) -> void:
 	if not network_manager.is_multiplayer_active():
 		return
-	var settings = {setting_key: value}
 	network_manager.broadcast_table_settings(settings)
 
 
@@ -17101,6 +17104,14 @@ func _on_remote_table_settings_changed(settings: Dictionary) -> void:
 	if settings.has("deployment_type"):
 		var dtype = int(settings["deployment_type"])
 		if terrain_overlay and terrain_overlay.has_method("set_deployment_zones"):
+			if settings.has("custom_zones") and terrain_overlay.has_method("set_custom_zones"):
+				var zones = settings["custom_zones"]
+				var p1: Array[Vector3] = []
+				var p2: Array[Vector3] = []
+				if zones is Dictionary:
+					p1 = _zone_points_from_wire(zones.get("player1", []))
+					p2 = _zone_points_from_wire(zones.get("player2", []))
+				terrain_overlay.set_custom_zones(p1, p2)
 			terrain_overlay.set_deployment_zones(dtype)
 			if dtype > 0:
 				terrain_overlay.set_deployment_zones_visible(true)
@@ -19357,6 +19368,24 @@ func _apply_map_host_role(guest: bool) -> void:
 		_on_terrain_mode_toggled(false)
 
 
+## World points of a custom zone as [x, z] pairs for the table-settings message.
+func _zone_points_to_wire(points: Array) -> Array:
+	var out: Array = []
+	for p: Vector3 in points:
+		out.append([p.x, p.z])
+	return out
+
+
+## [x, z] pairs of a custom zone from the table-settings message as world points.
+func _zone_points_from_wire(raw: Variant) -> Array[Vector3]:
+	var out: Array[Vector3] = []
+	if raw is Array:
+		for p in raw:
+			if p is Array and p.size() >= 2:
+				out.append(Vector3(float(p[0]), 0.0, float(p[1])))
+	return out
+
+
 ## Handle deployment type change from Map Tool
 func _on_deployment_type_changed(deployment_type: int) -> void:
 	if not terrain_overlay or not terrain_overlay.has_method("set_deployment_zones"):
@@ -19381,7 +19410,14 @@ func _on_deployment_type_changed(deployment_type: int) -> void:
 	# opening its Map Tool used to push deployment_type (even 0) at the host and WIPE the
 	# host's zone meshes mid-game.
 	if network_manager == null or not network_manager.is_multiplayer_active() or network_manager.is_host:
-		_broadcast_table_settings_update("deployment_type", deployment_type)
+		var payload := {"deployment_type": deployment_type}
+		if deployment_type == 2 and map_layout_editor:
+			var zone_data = map_layout_editor.get_custom_zone_data()
+			payload["custom_zones"] = {
+				"player1": _zone_points_to_wire(zone_data.player1_world),
+				"player2": _zone_points_to_wire(zone_data.player2_world),
+			}
+		_broadcast_table_settings(payload)
 
 
 ## 0.05 inches in metres: the same-marker tolerance for a guest's objective edit.
@@ -19483,6 +19519,14 @@ func _on_map_layout_updated(grid_cells: Dictionary, table_size: Vector2,
 		push_warning("TerrainOverlay missing update_overlay method")
 		return
 
+	var resized := false
+	if table != null and table_size != table.table_size:
+		resized = true
+		if network_manager != null:
+			network_manager.table_number.raise()
+		table.setup_table(table_size)
+		_adjust_camera_for_table_size(table_size)
+
 	terrain_overlay.update_overlay(grid_cells, table_size, grid_rotation)
 
 	# Update wall models in 3D
@@ -19492,6 +19536,9 @@ func _on_map_layout_updated(grid_cells: Dictionary, table_size: Vector2,
 	# Update placed objects (trees, containers) in 3D
 	if terrain_overlay.has_method("update_placed_objects"):
 		terrain_overlay.update_placed_objects(placed_objects, table_size, grid_rotation)
+
+	if resized:
+		_broadcast_table_settings_update("table_size", [table_size.x, table_size.y])
 
 
 ## ============================================================================

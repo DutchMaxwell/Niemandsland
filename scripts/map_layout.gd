@@ -535,7 +535,9 @@ func _setup_deployment_type_option() -> void:
 
 
 ## Handle deployment zone type selection
-func _on_deployment_type_selected(index: int) -> void:
+func _on_deployment_type_selected(index: int, from_user := true) -> void:
+	if from_user and index != deployment_type:
+		_push_undo()
 	# Setup also changes the deployment without a click in this dropdown.
 	if deployment_type_option:
 		deployment_type_option.select(index)
@@ -681,6 +683,9 @@ func _finish_custom_zone_editing() -> void:
 
 ## Clear all custom zone vertices
 func _on_custom_zone_clear() -> void:
+	if not custom_zone_vertices_p1.is_empty() or not custom_zone_vertices_p2.is_empty() \
+			or custom_zone_editing or _custom_zone_stale_p1 or _custom_zone_stale_p2:
+		_push_undo()
 	custom_zone_vertices_p1.clear()
 	custom_zone_vertices_p2.clear()
 	custom_zone_editing = false
@@ -1158,6 +1163,8 @@ func _clear_free_terrain() -> void:
 
 func _snapshot() -> Dictionary:
 	return {
+		"table": table_size_feet,
+		"deployment": deployment_type,
 		"zone_p1": custom_zone_vertices_p1.duplicate(),
 		"zone_p2": custom_zone_vertices_p2.duplicate(),
 		"zone_stale": [_custom_zone_stale_p1, _custom_zone_stale_p2],
@@ -1179,6 +1186,15 @@ func _apply_snapshot(snap: Dictionary) -> void:
 			_table_notice.visible = false
 	grid_rotation_degrees = float(snap.get("rotation", grid_rotation_degrees))
 	_sync_rotation_control()
+	var deployment_restored := snap.has("deployment")
+	if deployment_restored:
+		deployment_type = int(snap["deployment"])
+		if deployment_type_option:
+			deployment_type_option.selected = deployment_type
+		show_deployment_zones = deployment_type > 0
+		if deployment_check:
+			deployment_check.set_pressed_no_signal(show_deployment_zones)
+		_update_custom_zone_ui_visibility()
 	placed_pieces.assign((snap["pieces"] as Array).duplicate(true))
 	free_cells = (snap["free_cells"] as Dictionary).duplicate(true)
 	free_walls.assign((snap["free_walls"] as Array).duplicate(true))
@@ -1193,6 +1209,10 @@ func _apply_snapshot(snap: Dictionary) -> void:
 		objectives_changed.emit(mission_objectives)
 	_rebuild_derived()
 	_update_modular_status()
+	if deployment_restored:
+		deployment_type_changed.emit(deployment_type)
+	elif snap.has("zone_p1") and deployment_type == DeploymentType.CUSTOM:
+		deployment_type_changed.emit(DeploymentType.CUSTOM)
 
 
 func _sync_rotation_control() -> void:
@@ -1210,8 +1230,6 @@ func _apply_zone_snapshot(snap: Dictionary) -> void:
 	_custom_zone_stale_p2 = snap["zone_stale"][1]
 	if _custom_zone_confirm_btn:
 		_custom_zone_confirm_btn.disabled = not custom_zone_editing or _custom_zone_current_count() < 3
-	if deployment_type == DeploymentType.CUSTOM:
-		deployment_type_changed.emit(DeploymentType.CUSTOM)
 
 
 func _record_undo(snap: Dictionary) -> void:
@@ -1245,6 +1263,8 @@ func undo() -> void:
 	_redo_stack.append(_snapshot())
 	_apply_snapshot(_undo_stack.pop_back())
 	_update_undo_redo_buttons()
+	if not _guest_locked:
+		_emit_layout_update()
 
 
 func redo() -> void:
@@ -1254,6 +1274,8 @@ func redo() -> void:
 	_undo_stack.append(_snapshot())
 	_apply_snapshot(_redo_stack.pop_back())
 	_update_undo_redo_buttons()
+	if not _guest_locked:
+		_emit_layout_update()
 
 
 ## Main takes the owners stored with a restored step once, then clears them.
