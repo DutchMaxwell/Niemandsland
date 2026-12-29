@@ -218,15 +218,21 @@ func test_a_strike_is_made_once_and_its_step_is_offered_again() -> void:
 	await _handed_over("G")
 
 
-## The computer's bomber flies over an enemy and fires at nobody: it steps all the same, in an older game it does not.
-func test_the_computers_strike_gives_the_step(epoch: int, test_parameters := [[249], [248]]) -> void:
+## The computer's unit flies over an enemy and fires at nobody, as an Aircraft or in a Rush to an objective behind him: it steps all the
+## same, in an older game it does not.
+func test_the_computers_strike_gives_the_step(moves_as: String, epoch: int, test_parameters := [["Aircraft", 249], ["Aircraft", 248], ["Flying", 249], ["Flying", 248]]) -> void:
 	await _table("S", "aof", [])
 	_t.need_epoch(epoch)
 	_guard.is_activated = true
-	var bomber := _t.unit("aof", 2, "Bomber", 1, 6, -20.0, 0.0, {"name": "Bombs", "range_in": 0, "attacks": 2, "count": 1, "rules": ["Crossing Strike"]}, ["Aircraft", "Harassing"])
+	var rush := moves_as == "Flying"
+	var bomber := _t.unit("aof", 2, "Bomber", 1, 6, -6.0 if rush else -20.0, 0.0, {"name": "Bombs", "range_in": 0, "attacks": 2, "count": 1, "rules": ["Crossing Strike"]}, [moves_as, "Harassing"])
 	bomber.unit_properties["faction_folder"] = "dark_elves"
+	if rush:
+		_t.main.solo_controller.objectives_provider = func() -> Array: return [Vector3(6.0 * INCH, 0.0, 0.0)]
 	_t.main.seed_tray_rng(1)
 	assert_object(await SoloHarness.activate_one_ai(_t.main)).is_same(bomber)
+	if rush:
+		assert_int(_t.lines.filter(func(l: String) -> bool: return l.contains("Bomber rushes")).size()).override_failure_message("premise: a Rush\n" + _said()).is_equal(1)
 	assert_int(_t.count("Crossing Strike: Bomber passes over")).override_failure_message(_said()).is_equal(1)
 	assert_int(_t.count("Harassing: Bomber steps up to 3")).override_failure_message(_said()).is_equal(int(epoch == 249))
 
