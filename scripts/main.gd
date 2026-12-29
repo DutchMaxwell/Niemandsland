@@ -1270,16 +1270,20 @@ func _solo_activation_unit_gone(unit: GameUnit) -> bool:
 
 ## Thin wrapper so the harness seam fires on EVERY exit path of the body below (Shaken idle and the
 ## destroyed-mid-activation returns included), always with the board in its settled end state.
-func _solo_activate_one_ai(restart: GameUnit = null) -> GameUnit:
+## `rides`: Coordinate hands over inside the bearer's activation. Its grant holds for the receiver too: nobody begins between
+## the two, and the receiver does not wait for the turn it belongs to.
+func _solo_activate_one_ai(restart: GameUnit = null, rides := false) -> GameUnit:
 	var table := _table_generation
 	var mine := ActionReservation.stamp
 	var own := _turn_is_host()   # it asks its own table: a broken link only makes it ask again
-	var grant := await ActionReservation.ask(self, null)
-	while grant == 0:   # somebody else plays; a guest's turn is void with its round and its link, and the host's table says what follows
+	# A guest's turn is void with its round and its link, and the host's table says what follows.
+	var over := func() -> bool: return table != _table_generation or _solo_leaving or _solo_game_finished or mine != ActionReservation.stamp and not own
+	var grant := ActionReservation.NOT_NEEDED if rides else await ActionReservation.ask(self, null)
+	while grant == 0:   # somebody else plays
 		await get_tree().create_timer(0.5).timeout
-		if table != _table_generation or _solo_leaving or _solo_game_finished or mine != ActionReservation.stamp and not own: return null
+		if over.call(): return null
 		grant = await ActionReservation.ask(self, null)
-	var done: GameUnit = await _solo_activate_one_ai_body(restart)
+	var done: GameUnit = await _solo_activate_one_ai_body(restart, over)
 	ActionReservation.give_back(self, grant)
 	if table != _table_generation: return null   # replaced: the capture and save mark may be the new table's
 	if _lesson_return_view.is_valid():
@@ -1296,7 +1300,7 @@ func _solo_activate_one_ai(restart: GameUnit = null) -> GameUnit:
 	return done
 
 
-func _solo_activate_one_ai_body(restart: GameUnit = null) -> GameUnit:
+func _solo_activate_one_ai_body(restart: GameUnit = null, over := Callable()) -> GameUnit:
 	var table := _table_generation
 	# Community #163: guarantee one OS message-pump tick per unit. A run of HOLD/idle
 	# units used to await NOTHING (the pace/animate awaits are has_move-gated), so the
@@ -1569,8 +1573,8 @@ func _solo_activate_one_ai_body(restart: GameUnit = null) -> GameUnit:
 		await _solo_try_ambush_redeploy(unit)
 	# Coordinate fires at the same end-of-activation moment and may pull a SECOND AI unit straight
 	# into play. It rides this activation's reply, so the alternation count never moves.
-	if unit != null:
-		if not _solo_leaving: await _solo_try_coordinate_ai(unit)
+	if unit != null and not (over.is_valid() and over.call()):
+		await _solo_try_coordinate_ai(unit)
 	return unit
 
 
@@ -1863,7 +1867,7 @@ func _solo_try_coordinate_ai(bearer: GameUnit) -> void:
 		_log_rule_event(BattleLog.Category.GENERAL,
 			"Coordinate: %s hands off to %s (%.1f\") — %s activates immediately" % [
 				bearer.get_name(), receiver.get_name(), gap, receiver.get_name()], true)
-	await _solo_activate_one_ai()
+	await _solo_activate_one_ai(null, true)
 
 
 ## YOUR hand-off: candidate rings + a target click, the solo_begin_spot pattern (no radial, the
