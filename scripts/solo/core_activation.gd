@@ -8149,8 +8149,10 @@ static func _wait_for_seat(main, seat: int) -> void:
 static func wait_for_table(main, peer: int, attempt: int) -> void:
 	await main.get_tree().create_timer(BUILD_WAIT_S).timeout
 	if is_instance_valid(main) and main.network_manager.table_number.give_up(peer, attempt):
-		main.network_manager.seat_is_settled(main.network_manager.slot_for_peer(peer))
-		await settle_cut(main, main.network_manager.slot_for_peer(peer), true)
+		var seat := int(main.network_manager.peer_to_slot.get(peer, 0))
+		if seat > 0:
+			main.network_manager.seat_is_settled(seat)
+			await settle_cut(main, seat, true)
 
 
 ## The room is over: this table waits for nobody any more.
