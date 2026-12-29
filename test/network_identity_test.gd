@@ -188,7 +188,7 @@ func test_disconnect_game_clears_identity_maps() -> void:
 
 # ===== a long outage keeps the reservation =====
 
-## The 25 s cut wait is over after 40 s, but the token reservation stays: the same player returns to seat 2.
+## The 25 s cut wait is over after 40 s, but the token reservation stays: the player returns to seat 2.
 func test_a_player_away_for_forty_seconds_returns_to_the_same_seat() -> void:
 	var nm := _make_manager()
 	nm.is_host = true
