@@ -201,3 +201,26 @@ func test_going_back_from_the_layout_page_takes_the_editors_restored_custom_size
 	await get_tree().process_frame
 	assert_str(dialog.selected_size).override_failure_message("the selector did not follow the restored custom size").is_equal("custom")
 	assert_vector(dialog.chosen_inches()).override_failure_message("the selector kept the old custom dimensions").is_equal(Vector2(84, 60))
+
+
+func test_no_freed_inner_page_is_used_after_returning_to_state_one() -> void:
+	var dialog := _dialog(true)
+	var row := dialog.find_child("OpponentRow", true, false) as Button
+	row.pressed.emit()
+	await get_tree().process_frame
+	_esc(dialog)
+	await get_tree().process_frame
+	var chosen: Array = []
+	dialog.size_chosen.connect(func(feet: Vector2) -> void: chosen.append(feet))
+	dialog._create.pressed.emit()
+	assert_int(chosen.size()).override_failure_message("Create table after the who page was freed did not create the table").is_equal(1)
+
+	var again := _dialog(true)
+	var row_again := again.find_child("OpponentRow", true, false) as Button
+	row_again.pressed.emit()
+	await get_tree().process_frame
+	_esc(again)
+	await get_tree().process_frame
+	row_again.pressed.emit()
+	await get_tree().process_frame
+	assert_bool(_visible(again, "Who_solo")).override_failure_message("row 04 did not open the who page after the way back").is_true()

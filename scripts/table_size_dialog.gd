@@ -572,6 +572,7 @@ func _show_state(state: String) -> void:
 		part.visible = state.is_empty()
 	if is_instance_valid(_step04):
 		_step04.queue_free()
+	_step04 = null
 	_layout()   # the title block follows: in the left column in state one, over an inner page otherwise
 	if state.is_empty():
 		return
