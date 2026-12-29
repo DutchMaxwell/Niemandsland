@@ -611,6 +611,59 @@ func test_a_shaken_block_has_its_pivot_again() -> void:
 	assert_float(rad_to_deg(angle_difference(start, again.rotation.y))).override_failure_message(_log()).is_equal_approx(90.0, 0.1)
 
 
+## A waiting Reanimation choice is cut by a rejoin whose newer host state has the round's stamps already (and an
+## observer peer is connected): the cut start sends nothing that takes the loaded stamps back.
+func test_a_rejoin_with_newer_stamps_leaves_them_alone() -> void:
+	await _table()
+	_t.main.opr_army_manager.current_round = 2
+	var mine := _unit("Mine")
+	mine.unit_properties["special_rules"] = mine.get_special_rules() + ["Reanimation"]
+	mine.unit_properties["faction_folder"] = "robot_legions"
+	for index in [2, 3, 4]:
+		var model: ModelInstance = mine.models[index]
+		model.wounds_current = 0
+		model.is_alive = false
+	assert_bool(SkirmishTable.next_dice(_t.main, [6, 1, 1, 1, 1])).is_true()
+	var ask := func(e: Dictionary) -> void:
+		if str(e["text"]).begins_with("P1"):
+			SoloHarness.instant(_t.main, false)
+	_t.main.battle_log.entry_added.connect(ask)
+	var done := [false]
+	(func() -> void:
+		await _t.start(mine)
+		done[0] = true).call()
+	var until := Time.get_ticks_msec() + 15000
+	while not SoloHarness.model_pick_open(_t.main) and not done[0] and Time.get_ticks_msec() < until:
+		await get_tree().process_frame
+	_t.main.battle_log.entry_added.disconnect(ask)
+	assert_bool(SoloHarness.model_pick_open(_t.main)).override_failure_message("the guest's choice is open: %s" % [_log()]).is_true()
+	assert_bool(mine.unit_properties.has("reanimated_round")).override_failure_message("Reanimation is stamped before the choice is answered").is_false()
+	assert_bool(mine.unit_properties.has("activation_started_round")).override_failure_message("the start is stamped before the choice is answered").is_false()
+	var state := _state().duplicate(true)
+	var found := false
+	for row: Dictionary in state.get("game_units", []):
+		if str(row.get("unit_id", "")) != mine.unit_id:
+			continue
+		var props: Dictionary = row.get("unit_properties", {})
+		props["reanimated_round"] = 2
+		props["activation_started_round"] = 2
+		found = true
+	assert_bool(found).override_failure_message("the host's newer state holds the unit").is_true()
+	_t.net.connected_peers.append(3)   # an observer sees every broadcast
+	await _rejoin(state)
+	until = Time.get_ticks_msec() + 15000
+	while not done[0] and Time.get_ticks_msec() < until:
+		await get_tree().process_frame
+	assert_bool(done[0]).override_failure_message("the cut Reanimation still runs\n" + _log()).is_true()
+	var changed: Array = _frames("sync_unit_property").filter(func(f: Dictionary) -> bool:
+		var a: Array = f["p"]["a"]
+		return a.size() >= 2 and str(a[0]) == mine.unit_id and str(a[1]) in ["reanimated_round", "activation_started_round"])
+	assert_array(changed).override_failure_message("the cut start sends a stamp change after the rejoin: %s" % [changed]).is_empty()
+	var loaded := _unit("Mine")
+	assert_int(int(loaded.unit_properties.get("reanimated_round", -1))).override_failure_message("the newer state's Reanimation stamp was taken back").is_equal(2)
+	assert_int(int(loaded.unit_properties.get("activation_started_round", -1))).override_failure_message("the newer state's start stamp was taken back").is_equal(2)
+
+
 ## One turn gesture, as the turn key makes it.
 func _turn(tray: RegimentTray, degrees: float) -> void:
 	var om: Node3D = _t.main.object_manager
