@@ -1765,6 +1765,23 @@ func nearest_hurtable_enemy(unit: GameUnit) -> GameUnit:
 	return best
 
 
+## The roll at the activation start. Where the members of a joined unit roll for themselves (PENDING_EPOCH_JOINED_EXTRA_MOVES) the
+## core rolls, each bearer his own, noted and recorded here: {"each": {unit key: inches}}. Else the one roll of the unit.
+func _start_roll(board: int, unit: GameUnit, report: Dictionary) -> Dictionary:
+	var each: Dictionary = _core_node_ready().roll_start_inches(board, unit.unit_id, _rng.state, AiActRecorder.rules_epoch) if board != 0 else {}
+	if each.is_empty():
+		return CoreActivation.bounding_roll(unit, _rng)
+	var own: Dictionary = each["own"]
+	_rng.state = int(each["state"])
+	if not own.is_empty():
+		report["bounding_in"] = own   # `CoreActivation.ai_transcript` tells the core
+	for line in each["lines"]:
+		_rule_note(report, str(line), true)
+	for key in own:
+		AiActRecorder.traced(_move_act_seq, "bounding_d3", [], int(own[key]), float(own[key]), str(key))
+	return {"each": own}
+
+
 func _act(unit: GameUnit, start: Dictionary = {}) -> Dictionary:
 	# A charge with no travel still owns a fresh activation budget: its snap may
 	# not spend movement left by the previous unit or previous round.
@@ -1791,21 +1808,9 @@ func _act(unit: GameUnit, start: Dictionary = {}) -> Dictionary:
 	# D3+1\""; Wolfborn / Rapid Blink / Wave-Step D3, their Enhanced forms 2D3): valued as a move-band bonus on the WHOLE
 	# plan, so the EV solver, the decision tree and the executor all see the longer reach. Which member moves the unit and
 	# its dice are the core's (`NmlCore.bounding_roll`), rolled on the controller's seeded stream; the records stay here.
-	# A joined unit whose members roll for themselves (PENDING_EPOCH_JOINED_EXTRA_MOVES): the core rolls, each bearer his own.
-	var each: Dictionary = _core_node_ready().roll_start_inches(board, unit.unit_id, _rng.state, AiActRecorder.rules_epoch) if board != 0 else {}
-	var bounding := CoreActivation.bounding_roll(unit, _rng) if each.is_empty() else {}
+	var bounding := _start_roll(board, unit, report)
 	var bounding_in := float(bounding.get("inches", 0.0))
-	var start_in: Variant = bounding_in
-	if not each.is_empty():
-		start_in = each["own"]
-		_rng.state = int(each["state"])
-		if not (start_in as Dictionary).is_empty():
-			report["bounding_in"] = start_in
-		for line in each["lines"]:
-			_rule_note(report, str(line), true)
-		for key in start_in:
-			AiActRecorder.traced(_move_act_seq, "bounding_d3", [], int(start_in[key]), float(start_in[key]), str(key))
-	if not bounding.is_empty():
+	if bounding.has("rule"):
 		report["bounding_in"] = bounding_in   # `CoreActivation.ai_transcript` tells the core
 		var bounding_rule := str(bounding["rule"])
 		var bounding_dice := int(bounding["dice"])
@@ -1848,7 +1853,7 @@ func _act(unit: GameUnit, start: Dictionary = {}) -> Dictionary:
 	# The working bands are the core's (`NmlCore.activation_bands`): the printed bands with every band rule (Musician,
 	# Grounded Speed, granted moves ...), the rolled Bounding inches and the spent feat; the target's Rapid Charge Mark
 	# and Melee Shrouding below. `charge_reach` is the charge band before the Mark.
-	var bands := CoreActivation.activation_bands(self, board, unit, target_unit, start_in, feat)
+	var bands := CoreActivation.activation_bands(self, board, unit, target_unit, bounding.get("each", bounding_in), feat)
 	for line in bands.get("lines", []):   # the core's band verdicts (Grounded Speed, Ethereal) - rules-must-log
 		_rule_note(report, "%s — %s" % [unit.get_name(), str(line)], false)
 	var advance := float(bands.get("advance", 0.0))
@@ -1907,7 +1912,7 @@ func _act(unit: GameUnit, start: Dictionary = {}) -> Dictionary:
 		# shooting at the post-Advance distance with every ranged profile's range boosted by +4".
 		if vr_unlocks and _ai_versatile_reach_picks_charge(unit, target_unit, weapons, report, charge_gap,
 				enemy_dist, advance, vr_charge_in, vr_range_in):
-			bands = CoreActivation.activation_bands(self, board, unit, target_unit, start_in, feat, vr_charge_in)
+			bands = CoreActivation.activation_bands(self, board, unit, target_unit, bounding.get("each", bounding_in), feat, vr_charge_in)
 			charge_gap = float(bands.get("gap_in", charge_gap))
 		elif shoot_range > 0 and not vr_unlocks:   # shoot_range has the +4": the core's reach carries it from rules epoch 199
 			record_decision({"kind": "target", "unit": unit.get_name(),
