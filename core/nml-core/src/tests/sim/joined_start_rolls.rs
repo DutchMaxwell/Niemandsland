@@ -189,6 +189,33 @@ fn a_paid_start_is_not_rolled_again() {
     }
 }
 
+/// The same for a unit by itself, read off the way it goes: the table's inches are in the band, and where the player let the roll
+/// be the core adds none of its own.
+#[test]
+fn a_paid_start_moves_the_unit_by_the_tables_inches_alone() {
+    for kind in [ADVANCE, RUSH] {
+        let went = |rule: bool, paid: f64| {
+            let (mut st, mut statics) = unit("gf", "wolf_brothers", &[], &[], 1, 30.0, NEW);
+            Rc::make_mut(&mut st.attached)[0].clear();
+            statics[0].bounding_place = rule.then(|| PlaceSpec { name: "Bounding".into(), dice: 1, plus: 1.0 });
+            let mut action = buff_action(None);
+            (action.kind, action.traced) = (kind, (paid > 0.0).then(|| StartInches::from(paid).traced()));
+            action.dest = Some([0.0, 0.0, -90.0 * IN2M]);
+            let mut tray = Tray::supplied_with(vec![], true);
+            tray.pay(true, true, true, [0, 0]);
+            let (next, _) = resolve_stochastic_tray_on_board(&statics, &st, &action, &super::lent_moves::open_ground(), seams(NEW), &mut GodotRng::new(3), &mut tray).unwrap();
+            let way = crate::geom::sub(crate::geom::centre(&next.positions[0]), crate::geom::centre(&st.positions[0]));
+            f64::from(crate::geom::length(way)) / IN2M
+        };
+        let band = went(false, 0.0);
+        assert!(band > 4.0, "kind {kind}: the unit moves: {band}");
+        for paid in [0.0, 3.0] {
+            let far = went(true, paid);
+            assert!((far - band - paid).abs() < 0.05, "kind {kind}, paid {paid}: {far} against a band of {band}");
+        }
+    }
+}
+
 /// Rolls handed over by unit key count where the members roll for themselves, and only there: elsewhere the one number is everybody's. A Hero
 /// whose squad falls after the roll keeps his inches.
 #[test]
