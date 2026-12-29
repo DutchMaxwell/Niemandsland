@@ -1798,8 +1798,7 @@ func _start_roll(board: int, unit: GameUnit, report: Dictionary) -> Dictionary:
 		report["bounding_in"] = own   # `CoreActivation.ai_transcript` tells the core
 	for line in each["lines"]:
 		_rule_note(report, str(line), true)
-	for key in own:
-		AiActRecorder.traced(_move_act_seq, "bounding_d3", [], int(own[key]), float(own[key]), str(key))
+	AiActRecorder.traced_rolls(_move_act_seq, own)
 	return {"each": own}
 
 
