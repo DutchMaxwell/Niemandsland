@@ -392,8 +392,9 @@ func test_ai_proximity_objective_count_and_owner_retained_second_wind_ledger() -
 		"co-op capture must map AI seat 3 to core side 2").is_equal(2)
 	var plain := BattleSim.state_to_plain(st)
 	RulesFacade.stamp_step_ledger(st, plain, _main.solo_controller)
-	assert_int(int(plain["second_wind"]["by_player"].get(2, -1))).override_failure_message(
-		"AI side 2 Second Wind uses must come from owner slot 3 (2), not partner slot 2 (0)").is_equal(2)
+	assert_int(int(plain["second_wind"]["by_player"].get(3, -1))).override_failure_message(
+		"AI seat 3 Second Wind uses must stay keyed under owner slot 3 (2), not overwritten by P2 (0)").is_equal(2)
+	assert_int(int(plain["second_wind"]["by_player"].get(2, -1))).is_equal(0)
 	assert_int(int(plain["second_wind"]["by_player"].get(1, -1))).is_equal(1)
 	assert_array(RulesFacade.human_sides(_main)).override_failure_message(
 		"core human_seats in co-op must map to side [1] only, never AI side 2").is_equal([1])

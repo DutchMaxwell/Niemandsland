@@ -6994,7 +6994,7 @@ fn second_wind_candidate(statics: &[UnitStatic], state: &State, player: i64, epo
     let mut pool = SecondWindPool::default();
     let mut best: Option<(usize, i64)> = None;
     for i in 0..state.units() {
-        if state.player[i] != player {
+        if state.owner_of(i) != player {
             continue;
         }
         let heroes = state.attached[i].iter().map(|&h| (state.alive[h], statics[state.roster.profile[h]].second_wind_active));
@@ -7014,7 +7014,7 @@ fn second_wind_candidate(statics: &[UnitStatic], state: &State, player: i64, epo
 }
 
 fn spend_second_wind(next: &mut State, i: usize, epoch: u32) {
-    let player = next.player[i];
+    let player = next.owner_of(i);
     let spend = SecondWindSpend::new(next.second_wind_uses_at(epoch, player));
     next.set_second_wind_uses(epoch, player, spend.uses);
     next.second_wind_used[i] = spend.used;
@@ -19903,7 +19903,16 @@ fn finish_activation(statics: &[UnitStatic], state: &State, mut next: State, si:
     // "arena-driver-unreachable" caveats.
     let round_open = (0..next.units()).any(|i| next.can_activate(i, next.player[i], seams.hero_attach, seams.rules_epoch));
     if !round_open {
-        if let Some(bi) = second_wind_candidate(statics, &next, next.player[si], seams.rules_epoch) {
+        let side = next.player[si];
+        let mut owners: Vec<i64> = Vec::new();
+        for i in 0..next.units() {
+            if next.player[i] == side {
+                let o = next.owner_of(i);
+                if !owners.contains(&o) { owners.push(o); }
+            }
+        }
+        owners.sort_unstable();
+        if let Some(bi) = owners.into_iter().find_map(|o| second_wind_candidate(statics, &next, o, seams.rules_epoch)) {
             spend_second_wind(&mut next, bi, seams.rules_epoch);
         }
     }
