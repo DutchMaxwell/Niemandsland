@@ -738,14 +738,16 @@ func _resize_presented_to_fit() -> void:
 	if not _presented.visible:
 		_presented.size = Vector2(PCARD_W, _presented_height(_presented_content))
 	if not get_tree().process_frame.is_connected(_fit_step):
-		get_tree().process_frame.connect(_fit_step, CONNECT_ONE_SHOT)
+		get_tree().process_frame.connect(_fit_step)
 
 
 func _fit_step() -> void:
+	if not is_inside_tree():
+		return
 	_fit_frames -= 1
 	if _fit_frames > 0:
-		get_tree().process_frame.connect(_fit_step, CONNECT_ONE_SHOT)
 		return
+	get_tree().process_frame.disconnect(_fit_step)
 	if not is_instance_valid(_presented_content) or not _presented_content.is_inside_tree():
 		return   # card was rebuilt meanwhile — the newer pass sizes itself
 	var h: float = _presented_height(_presented_content)
