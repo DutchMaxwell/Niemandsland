@@ -16428,7 +16428,6 @@ func _on_network_failed() -> void:
 ## Only a final departure releases the guest. A broken relay link still has a host to finish these steps.
 func _release_host_waits() -> void:
 	CoreActivation.AttackRecord.at_host = 0
-	_solo_release_owner_waiters()
 	for key: String in _solo_owner_open.keys():
 		_cancel_remote_question(key)
 	_close_reanimation_choice()
@@ -16445,6 +16444,7 @@ func _release_host_waits() -> void:
 
 
 func _on_network_disconnected() -> void:
+	_solo_release_owner_waiters()
 	_release_host_waits()
 	_update_network_ui(false, false)
 	GameMenu.set_status(network_status_label, "Server disconnected", HouseStyle.TONE_DANGER)
@@ -16886,6 +16886,7 @@ func _on_internet_failed(reason: String) -> void:
 
 
 func _on_internet_disconnected() -> void:
+	_solo_release_owner_waiters()
 	_release_host_waits()
 	_update_network_ui(false, false)
 	if not _reconnect_failure_shown:
