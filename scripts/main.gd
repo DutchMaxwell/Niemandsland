@@ -10012,6 +10012,7 @@ func solo_auto_eligible(unit: GameUnit) -> bool:
 ## The pre-attack cast-window ask (decision "Vorfrage"): true → the player casts first. Asked at
 ## most once per unit per round, and only when the unit's caster can actually afford a spell.
 var _solo_cast_asked: Dictionary = {}   # instance_id → round the ask happened
+var _solo_caster_choice_running := false
 
 
 ## Whether `member` can pay for at least one untried spell of this activation.
@@ -10613,8 +10614,16 @@ func solo_begin_cast(unit: GameUnit) -> void:
 		return
 	var member: GameUnit = casters[0]
 	if casters.size() > 1:
+		if _solo_caster_choice_running:
+			return
+		var table := _table_generation
+		var was_open := CoreActivation.session_open(unit.unit_id)
+		_solo_caster_choice_running = true
 		member = await _solo_pick_caster(casters)
-		if member == null:
+		_solo_caster_choice_running = false
+		if member == null or table != _table_generation or _solo_leaving or _solo_game_finished \
+				or unit.is_activated or (was_open and not CoreActivation.session_open(unit.unit_id)) \
+				or not RadialMenu.caster_members_of(unit).has(member):
 			return
 	var spells: Array = SpellsRegistry.spells_for_unit(member)
 	if spells.is_empty():
