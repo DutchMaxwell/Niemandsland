@@ -49,7 +49,7 @@ func _place(m: ModelInstance, x_in: float, z_in: float) -> void:
 ## `seat`: "S" against the computer, "H" two players at one table, "G" online as the guest of a room. The first unit of the
 ## list with a joined Hero stands at x -12" (the Hero at z 0, its models beside him), everybody else far off.
 ## `o`: alone (the unit's own models are gone), limit (Enforce Movement Limit), foe_x (two enemy models there), epoch,
-## forest (Difficult Terrain at x -7"), rules (added to both), own ([the Hero's, the squad's] added rules), start.
+## forest (Difficult Terrain at x -7"), rules (added to both), own ([the Hero's, the squad's] added rules), faction, start.
 func _table(seat: String, o := {}) -> void:
 	_t = await SkirmishTable.boot(self, "O" if seat == "G" else seat)
 	if seat == "G":
@@ -82,6 +82,9 @@ func _table(seat: String, o := {}) -> void:
 	var own: Array = o.get("own", [[], []])
 	_seer.unit_properties["special_rules"] = (_seer.unit_properties["special_rules"] as Array) + (own[0] as Array)
 	_guard.unit_properties["special_rules"] = (_guard.unit_properties["special_rules"] as Array) + (own[1] as Array)
+	if o.has("faction"):
+		for u: GameUnit in [_guard, _seer]:
+			u.unit_properties["faction_folder"] = o["faction"]
 	if o.get("forest", false):
 		var ov: Node3D = _t.main.terrain_overlay
 		for k in range(-1, 5):
@@ -103,6 +106,8 @@ func _x(gu: GameUnit) -> float:
 func _held(who: String) -> Array:
 	if who == "by_unit":
 		return _guard.get_alive_models() + _seer.models
+	if who == "squad":
+		return _guard.get_alive_models()
 	return _seer.models + (_guard.get_alive_models() if who == "by_hero" else [] as Array[ModelInstance])
 
 
@@ -148,6 +153,8 @@ func _end_closes() -> void:
 func test_a_drop_past_the_allowance_is_shortened(who: String, seat: String, test_parameters := [
 		["hero", "H"], ["hero", "S"], ["hero", "G"], ["by_hero", "H"], ["by_hero", "G"], ["lone", "H"], ["by_unit", "H"]]) -> void:
 	await _table(seat, {"alone": who == "lone", "foe_x": HERO_X + 6.0})
+	if who == "lone":
+		assert_str(_ring(_seer)).contains("Advance 6\"")   # the ring says the inches the drag then allows
 	var moved := await _drag(who, 6.0)
 	assert_float(moved).override_failure_message("%.2f\"\n%s" % [moved, _said()]).is_less(6.05)
 	assert_str(_said()).contains("the Advance allowance is 6.0\". Move shortened.")
@@ -311,3 +318,95 @@ func test_the_version_before_keeps_the_squads_distance() -> void:
 	await _table("H", {"epoch": BY_MEMBER - 1, "own": FAST_HERO})
 	var went := await _drag("hero", 10.0)
 	assert_float(went).override_failure_message("%.2f\"\n%s" % [went, _said()]).is_between(3.7, 4.05)
+
+
+## A roll at the activation start per member (openspec joined-model-movement, task 2.1, the table's half): the rule on the Hero
+## alone lengthens his way and nobody else's.
+const OWN_ROLLS := 249
+const ROLLING_HERO := [["Wolfborn"], []]
+
+
+func _heros_roll() -> float:
+	var kept: Variant = (_guard.unit_properties.get("bounding_roll", {}) as Dictionary).get("in", {})
+	return float((kept as Dictionary).get(_seer.unit_id, 0.0)) if kept is Dictionary else 0.0
+
+
+@warning_ignore("unused_parameter")
+func test_the_heros_own_roll_lengthens_his_way_alone(seat: String, test_parameters := [["H"], ["G"]]) -> void:
+	await _table(seat, {"epoch": OWN_ROLLS, "faction": "wolf_brothers", "own": ROLLING_HERO})
+	var more := _heros_roll()
+	assert_float(more).override_failure_message(_said()).is_between(1.0, 3.0)   # D3
+	assert_str(_ring(_seer)).contains("Advance %d\"" % (6 + more))
+	assert_str(_ring(_guard)).contains("Advance 6\"")
+	var went := await _drag("hero", 11.0)
+	assert_float(went).override_failure_message("%.2f\"\n%s" % [went, _said()]).is_between(5.7 + more, 6.05 + more)
+	_t.main._undo()
+	assert_float(await _drag("by_hero", 10.0)).override_failure_message(_said()).is_between(5.7, 6.05)
+	await _end_closes()
+
+
+func test_the_version_before_rolls_nothing_for_the_hero() -> void:
+	await _table("H", {"epoch": OWN_ROLLS - 1, "faction": "wolf_brothers", "own": ROLLING_HERO})
+	assert_str(_ring(_seer)).contains("Advance 6\"")
+	assert_str(_ring(_guard)).contains("Advance 6\"")
+	var went := await _drag("hero", 11.0)
+	assert_float(went).override_failure_message("%.2f\"\n%s" % [went, _said()]).is_between(5.7, 6.05)
+
+
+## One question, one owner (`NmlCore.rolled_of`): ring and drag say what the drop check says, also for who is left.
+@warning_ignore("unused_parameter")
+func test_the_roll_stays_with_its_bearer_when_the_squad_falls(own: Array, test_parameters := [[ROLLING_HERO], [[[], ["Wolfborn"]]]]) -> void:
+	await _table("H", {"epoch": OWN_ROLLS, "faction": "wolf_brothers", "own": own})
+	var more := _heros_roll()
+	await _t.main.core_activation_cancel(_guard)
+	for m: ModelInstance in _guard.models:
+		m.is_alive = false
+		m.node.visible = false
+	assert_bool(await _t.start(_guard)).override_failure_message(_said()).is_true()
+	assert_str(_ring(_seer)).contains("Advance %d\"" % (6 + more))
+	var went := await _drag("hero", 11.0)
+	assert_float(went).override_failure_message("%.2f\"\n%s" % [went, _said()]).is_between(5.7 + more, 6.05 + more)
+
+
+func test_a_hero_alone_before_the_roll_reads_a_low_roll_on_his_ring() -> void:
+	await _table("H", {"epoch": OWN_ROLLS, "faction": "wolf_brothers", "own": ROLLING_HERO, "alone": true, "start": false})
+	var die := RandomNumberGenerator.new()
+	die.seed = 1
+	while die.randi_range(1, 3) != 1:
+		die.seed = die.seed + 1
+	_t.main.solo_controller._rng.seed = die.seed
+	assert_bool(await _t.start(_guard)).override_failure_message(_said()).is_true()
+	assert_str(_ring(_seer)).contains("Advance 7\"")
+	var went := await _drag("hero", 11.0)
+	assert_float(went).override_failure_message("%.2f\"\n%s" % [went, _said()]).is_between(6.7, 7.05)
+
+
+## A save from before the version holds one number: it is the squad's, the Hero gets nothing of it.
+func test_a_number_kept_from_before_the_version_is_the_squads() -> void:
+	await _table("H", {"epoch": OWN_ROLLS, "faction": "wolf_brothers", "own": [[], ["Wolfborn"]], "start": false})
+	_guard.unit_properties["bounding_roll"] = {"round": _t.main.opr_army_manager.current_round, "in": 2.0, "rule": "Wolfborn"}
+	assert_bool(await _t.start(_guard)).override_failure_message(_said()).is_true()
+	assert_str(_ring(_guard)).contains("Advance 8\"")
+	assert_str(_ring(_seer)).contains("Advance 6\"")
+	assert_float(await _drag("hero", 11.0)).override_failure_message(_said()).is_between(5.7, 6.05)
+
+
+func test_the_log_credits_the_bearer_alone() -> void:
+	await _table("H", {"epoch": OWN_ROLLS, "faction": "wolf_brothers", "own": ROLLING_HERO})
+	await _drag("squad", 3.0)
+	assert_str(_said()).not_contains("move bands widened by Wolfborn")
+	await _drag("hero", 3.0)
+	assert_str(_said()).contains("move bands widened by Wolfborn")
+
+
+## Below the version of the own rolls the squad's number holds for everybody, the drop allows it: the joined Hero's ring says it too.
+func test_the_joined_heros_ring_shows_the_squads_roll(epoch: int, test_parameters := [[OWN_ROLLS - 1], [0]]) -> void:
+	var o := {"faction": "wolf_brothers", "own": [[], ["Wolfborn"]]}
+	if epoch > 0:
+		o["epoch"] = epoch
+	await _table("H", o)
+	var more := float((_guard.unit_properties.get("bounding_roll", {}) as Dictionary).get("in", 0.0))
+	assert_float(more).override_failure_message(_said()).is_greater(0.0)
+	assert_str(_ring(_seer)).contains("Advance %d\"" % (6 + more))
+	var went := await _drag("hero", 11.0)
+	assert_float(went).override_failure_message("%.2f\"\n%s" % [went, _said()]).is_between(5.7 + more, 6.05 + more)

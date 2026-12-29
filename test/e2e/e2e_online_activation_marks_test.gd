@@ -287,17 +287,96 @@ func test_shot_closes_the_other_players_move(coop: bool, test_parameters := [[fa
 	assert_bool(RoundHarness.ai_wait_shown(t.main)).override_failure_message("held by the wait, not by the rule").is_false()
 
 
+func _fallen_bot(coop := false) -> GameUnit:
+	await _online(coop)
+	var u := t.unit("gf", 1, "Bots", 2, 1, 0, 0, {}, ["Reanimation"])
+	var dead := u.models[1] as ModelInstance
+	dead.wounds_current = 0
+	dead.is_alive = false
+	assert_bool(SkirmishTable.next_dice(t.main, [6])).is_true()
+	t.net.wire.clear()
+	return u
+
+
+func _assert_one_return(u: GameUnit) -> void:
+	assert_bool(u.models[1].is_alive).is_true()
+	assert_int(int(u.unit_properties.get("reanimated_round", -1))).is_equal(1)
+	assert_int(int(u.unit_properties.get("activation_started_round", -1))).is_equal(1)
+	var sent := t.net.wire.filter(func(f: Dictionary) -> bool: return f.t == "rpc" and f.p.m == "sync_reanimation")
+	assert_array(sent).has_size(1)
+	if not sent.is_empty():
+		assert_int(sent[0].p.a[1]).is_equal(1)
+
+
+func test_the_partner_advances_the_round_during_the_guests_roll() -> void:
+	var u := await _fallen_bot(true)
+	t.main.dice_roller_control.roll_started.connect(func() -> void: t.net.sync_round_advance(false), CONNECT_ONE_SHOT)
+	await t.main.radial_menu_controller.card_start_activation(u)
+	assert_int(t.main.opr_army_manager.current_round).is_equal(2)
+	assert_bool(u.models[1].is_alive).is_false()
+	assert_int(u.models[1].wounds_current).is_zero()
+	assert_bool(u.unit_properties.has("reanimated_round")).is_false()
+	assert_bool(u.unit_properties.has("activation_started_round")).is_false()
+	assert_bool(CoreActivation.start_running(t.main, u)).is_false()
+	assert_bool(CoreActivation.session_open(u.unit_id)).is_false()
+	assert_bool(t.net.wire.any(func(f: Dictionary) -> bool: return f.t == "rpc" and f.p.m == "sync_reanimation")).is_false()
+	assert_int(t.count("Bots cannot finish its activation start because the round changed")).is_equal(1)
+
+
+func test_a_guest_losing_the_link_during_the_roll_can_start_again() -> void:
+	var u := await _fallen_bot()
+	t.main.dice_roller_control.roll_started.connect(func() -> void: t.net.active = false, CONNECT_ONE_SHOT)
+	await t.main.begin_activation(u)
+	assert_bool(t.net.active).is_false()
+	assert_bool(u.models[1].is_alive).is_false()
+	assert_int(u.models[1].wounds_current).is_zero()
+	assert_bool(u.unit_properties.has("reanimated_round")).is_false()
+	assert_bool(u.unit_properties.has("activation_started_round")).is_false()
+	assert_bool(CoreActivation.start_running(t.main, u)).is_false()
+
+	t.net.active = true
+	assert_bool(SkirmishTable.next_dice(t.main, [6])).is_true()
+	assert_bool(await t.main.begin_activation(u)).is_true()
+	_assert_one_return(u)
+
+
 func test_reanimation_travels_with_the_unit(coop: bool, test_parameters := [[false], [true]]) -> void:
 	await _online(coop)
 	var u := t.unit("gf", 1, "Bots", 2, 1, 0, 0, {}, ["Reanimation"])
 	var dead := u.models[1] as ModelInstance
 	dead.wounds_current = 0
 	dead.is_alive = false
+	dead.node.set_meta("network_id", 4242)
+	dead.node.global_position += Vector3.RIGHT
+	var parked := dead.node.global_position
+	assert_bool(SkirmishTable.next_dice(t.main, [6])).is_true()
+	t.net.wire.clear()
 	await t.main.begin_activation(u)
+	assert_bool(dead.is_alive).is_true()
+	var returned := dead.node.global_position
+	assert_bool(returned.is_equal_approx(parked)).is_false()
+	var frames := t.net.wire.filter(func(f: Dictionary) -> bool:
+		return f.t == "rpc" and f.p.m in ["sync_unit_property", "sync_model_wounds", "move_object_networked", "sync_reanimation"])
+
+	# On the host the line drops just after the first write to the unit.
+	u.unit_properties.erase("reanimated_round")
+	u.unit_properties.erase("activation_started_round")
+	dead.wounds_current = 0
+	dead.is_alive = false
+	dead.node.global_position = parked
+	t.net.is_host = true
+	t.net.peer_to_slot[2] = 1
+	assert_array(frames).has_size(1)
+	if frames.is_empty():
+		return
+	t.net._on_raw_command(2, MPCommand.encode("rpc", 1, frames[0].p, frames[0].n))
 	assert_int(int(u.unit_properties.get("reanimated_round", -1))).is_equal(1)
-	assert_array(_replay(u, ["reanimated_round"])).is_equal(["reanimated_round"])
+	assert_int(u.get_alive_count()).is_equal(2)
+	assert_int(dead.wounds_current).is_equal(1)
+	assert_bool(dead.node.global_position.is_equal_approx(returned)).is_true()
 	_rejoin(u)
 	assert_int(int(u.unit_properties.get("reanimated_round", -1))).is_equal(1)
+	assert_int(int(u.unit_properties.get("activation_started_round", -1))).is_equal(1)
 
 
 func test_disembark_blocks_the_return_on_the_peer(coop: bool, test_parameters := [[false], [true]]) -> void:

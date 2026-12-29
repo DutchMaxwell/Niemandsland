@@ -53,7 +53,7 @@ fn each_name_is_rolled_once_for_its_bearers() {
             let plus = if name == "Bounding" { 1.0 } else { 0.0 };
             let (both, lines, faces) = rolled(system, book, &[name], &[name], seed);
             assert_eq!((both, faces.len()), ([faces[0] as f64 + plus; 2], 1), "{name}: one die for the two of them");
-            assert_eq!(lines, ["a", "ah"].map(|who| format!("{name}: {who} +{:.0}\" on every move band this activation", both[0])));
+            assert_eq!(lines, [format!("{name}: a +{0:.0}\", ah +{0:.0}\" on every move band this activation", both[0])]);
             for bearer in [0, 1] {
                 let (squad, hero): (&[&str], &[&str]) = if bearer == 0 { (&[name], &[]) } else { (&[], &[name]) };
                 let (one, lines, faces) = rolled(system, book, squad, hero, seed);
