@@ -71,7 +71,7 @@ class WiredNet extends "res://scripts/network_manager.gd":
 		callv(method, args)
 		_sender_override = 0
 
-	func move_objects_batch_networked(batch: Array) -> void:
+	func move_objects_batch_networked(batch: Array, _preview := false) -> void:
 		if owner_main == null or owner_main.object_manager == null:
 			return
 		var id_to_node: Dictionary = owner_main.object_manager.pieces_by_number()
