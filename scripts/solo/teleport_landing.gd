@@ -17,12 +17,13 @@ static func attach(session: Dictionary, tape: Array) -> bool:
 static func offer(main, unit: GameUnit, tape: Array = [], session: Dictionary = {}, target: GameUnit = null) -> bool:
 	if session.has("landing"): return attach(session, tape)
 	var early := tape.is_empty()
+	if early:   # for every unit that starts: a spell may lend it the rule in this activation, as it did in an earlier one
+		unit.unit_properties.erase("teleport_used_this_activation")
+		CoreActivation.rules_holder(unit).unit_properties.erase("teleport_activation")
 	var rule := CoreActivation.teleport_rule_name(unit)
 	if rule.is_empty() or CoreActivation.whole_unit_shaken(unit) or SoloController.unit_gone(unit) or (main.solo_ai_slots.is_empty() and not main._solo_engine_automatic()):
 		return false
 	if early:
-		unit.unit_properties.erase("teleport_used_this_activation")
-		CoreActivation.rules_holder(unit).unit_properties.erase("teleport_activation")
 		if rule != "Ethereal" or not CoreActivation.is_core_unit(main, unit): return false
 	elif unit.unit_properties.get("teleport_used_this_activation", false): return false
 	var mode := AiDecision.Action.HOLD if early else int(tape[-1].kind)
