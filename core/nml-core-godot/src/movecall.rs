@@ -78,7 +78,7 @@ pub fn unit_move_of(state: &State, t: &Terrain, ask: &Ask) -> VarDictionary {
     let (kept, illegal) = legal::move_new_illegal(state, t, &land, ask.kind == CHARGE, ask.kind == SEPARATION, ask.rules_epoch);
     let mut d = answer(state, t, &land);
     let end64: Vec<[f64; 3]> = land.end.iter().map(|&p| nml_core::geom::to_f64(p)).collect();
-    let end_pose = land.pose.filter(|&(u, _)| u == si).map(|(_, p)| nml_core::activation::BlockPose { facing_rad: p.facing_rad, anchor: p.anchor });
+    let end_pose = land.pose.filter(|&(u, _)| u == si).map(|(_, p)| nml_core::activation::BlockPose { facing_rad: p.facing_rad, anchor: p.anchor, ranks: None });
     d.set("only_turned", nml_core::activation::block_only_turned(state, si, ask.kind, &end64, end_pose, ask.rules_epoch));
     d.set("snap_in", &snap_in.map_or(Variant::nil(), |v| v.to_variant()));
     d.set("close_in", close_in as i64);

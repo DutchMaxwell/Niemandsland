@@ -1834,7 +1834,7 @@ func _drag_gate(objs: Array[Node3D], from_click := false) -> Array[Node3D]:
 	var main := get_node_or_null("/root/Main")
 	if main == null or not main.has_method("core_drag_blocked"):
 		return objs
-	if main.get("_copy_only") == true:   # terrain and markers too; no word, for every plain click comes here
+	if main.has_method("only_to_look_at") and not main.only_to_look_at().is_empty():   # terrain and markers too; no word, for every plain click comes here
 		return []
 	var out: Array[Node3D] = []
 	var refused: GameUnit = null
@@ -1896,12 +1896,29 @@ func _drop_models(unit: GameUnit) -> Array:
 func _snapback_off_turn_drag() -> bool:
 	if not _selection_refused(_drag_start_positions.keys(), _drag_moved_at_all()):
 		return false
-	_is_rotating = false   # the turn still held with R ends with the drag, and is not told again when the key comes up
+	_forget_held_turn()   # the turn still held with R ends with the drag, and is not told again when the key comes up
+	_restore_drag_start(true)
+	return true
+
+
+func _forget_held_turn() -> void:
+	_is_rotating = false
 	for held in [_rotation_capture, _rotation_capture_pos, _turned_around]:
 		held.clear()
 	commit_rotation_capture()   # nothing of it is left to tell or to undo
-	_restore_drag_start(true)
-	return true
+
+
+## What the player drags or turns stands where they took it up again, and the gesture leaves nothing to tell or to undo.
+func put_back_what_is_held() -> void:
+	for obj in _rotation_capture:
+		if is_instance_valid(obj):
+			obj.rotation.y = _rotation_capture[obj]
+			obj.global_position = _rotation_capture_pos.get(obj, obj.global_position)
+			if obj is RegimentTray and not obj.path_preview.is_empty():
+				CoreActivation.preview_block(get_parent(), obj)
+	_forget_held_turn()
+	_cancel_drag(false)
+	end_held_input()
 
 
 ## A turn is held, and no refused drop has ended it.
@@ -1970,7 +1987,7 @@ func _send_held(delta: float) -> void:
 		_network_manager.broadcast_move_batch(batch)
 
 
-func _restore_drag_start(restore_facing: bool) -> void:
+func _restore_drag_start(restore_facing: bool, told := true) -> void:
 	var restore_batch: Array = []
 	var turned_back: Array = []
 	for obj in _drag_start_positions:
@@ -1992,7 +2009,7 @@ func _restore_drag_start(restore_facing: bool) -> void:
 			obj.remove_meta("drag_lift")
 		if obj is RigidBody3D:
 			obj.freeze = false
-	if not restore_batch.is_empty() and _network_manager and _network_manager.is_multiplayer_active():
+	if told and not restore_batch.is_empty() and _network_manager and _network_manager.is_multiplayer_active():
 		_network_manager.broadcast_move_batch(restore_batch)
 		if not turned_back.is_empty():
 			_network_manager.broadcast_rotation_batch(turned_back)
@@ -2470,12 +2487,12 @@ func end_held_input() -> void:
 
 
 ## Cancel drag and restore all objects to their original positions
-func _cancel_drag() -> void:
+func _cancel_drag(told := true) -> void:
 	if not _is_dragging:
 		return
 
 	_end_grab_turn()
-	_restore_drag_start(_drag_start_positions.keys().any(func(obj): return is_instance_valid(obj) and obj is RegimentTray))
+	_restore_drag_start(not told or _drag_start_positions.keys().any(func(obj): return is_instance_valid(obj) and obj is RegimentTray), told)
 
 	# Cancelled = no move executed: the live ribbons vanish, nothing is committed.
 	if move_trails != null:
@@ -4162,6 +4179,9 @@ func spawn_sandbox_terrain(prop_id: String, kind: int, pos: Vector3, broadcast: 
 			and kind != SandboxPropKind.BLOCKER:
 		print("[Terrain] unknown sandbox kind %d (prop '%s') skipped" % [kind, prop_id])
 		return null
+	# What a load or another player's table brings here is not told on, and passes.
+	if broadcast and get_parent() != null and get_parent().has_method("copy_refuses") and get_parent().copy_refuses():
+		return null
 	_object_counter += 1
 	var obj_network_id: int = network_id if network_id >= 0 else _object_counter + SANDBOX_TERRAIN_NETWORK_OFFSET
 
@@ -5730,6 +5750,9 @@ func paste_from_clipboard(cursor_pos: Vector3) -> void:
 	if _clipboard.is_empty():
 		push_warning("Clipboard is empty")
 		return
+	# Finish the original gesture while undo still sees the pickup selection.
+	if _is_dragging:
+		_stop_dragging()
 	_pasted_nodes_scratch = []
 
 	# Calculate center of clipboard objects
@@ -5737,6 +5760,12 @@ func paste_from_clipboard(cursor_pos: Vector3) -> void:
 	var valid_count = 0
 	for obj in _clipboard:
 		if is_instance_valid(obj):
+			# A copy must start at the resting height even during the short drop animation.
+			if obj.has_meta("drop_tween"):
+				var drop: Tween = obj.get_meta("drop_tween")
+				if drop.is_valid():
+					drop.custom_step(1.0)
+				obj.remove_meta("drop_tween")
 			clipboard_center += obj.global_position
 			valid_count += 1
 

@@ -6,6 +6,8 @@ uniform vec4 albedo_tint : source_color = vec4(1.0);
 uniform sampler2D normal_tex : hint_normal, filter_linear_mipmap_anisotropic;
 uniform bool has_normal = false;
 uniform float normal_scale = 1.0;
+uniform sampler2D gloss_tex : filter_linear_mipmap_anisotropic;
+uniform bool has_gloss = false;
 uniform float rim_amount = 0.0;
 instance uniform float hit_flash : instance_index(1) = 0.0;
 instance uniform vec4 hit_flash_color : source_color, instance_index(2) = vec4(1.0, 0.30, 0.22, 1.0);
@@ -20,7 +22,7 @@ void vertex() {
 
 void fragment() {
 	ALBEDO = texture(albedo_tex, UV).rgb * albedo_tint.rgb;
-	ROUGHNESS = 0.7;
+	ROUGHNESS = has_gloss ? texture(gloss_tex, UV).r : 0.7;
 	METALLIC = 0.0;
 	if (has_normal) {
 		NORMAL_MAP = texture(normal_tex, UV).rgb;

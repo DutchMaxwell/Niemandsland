@@ -123,9 +123,15 @@ def scenario(run) -> None:
         _returns(run, role)
         _same_table(run, f"{role} keeps the new marks on its return", count, 0, 2)
 
-    # 4. Three answers to the same question about the same table: one clear.
+    # 4. Three answers to the same question about the same table: one clear. The guests press before they hear of the host's
+    # clear, which would close their question.
     _all(run, "ask_clear")
+    for role in GUESTS:
+        run.proxies[role].freeze(20.0)
+    time.sleep(0.2)
     _all(run, "confirm_clear")
+    for role in GUESTS:
+        run.proxies[role].freeze(0.0)
     count += 1
     _same_table(run, "three clears at the same moment are one", count, 0, 0)
 
