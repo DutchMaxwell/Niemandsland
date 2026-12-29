@@ -402,3 +402,14 @@ func test_a_connect_without_a_seen_disconnect_takes_a_new_number() -> void:
 	nm._on_peer_connected(2)
 	await get_tree().create_timer(0.75).timeout
 	assert_array(peer.kicked).is_empty()
+
+
+func test_a_second_connect_without_an_announce_gets_the_kick() -> void:
+	var peer := FakeTransport.new()
+	get_tree().get_multiplayer().multiplayer_peer = peer
+	var nm := auto_free(RecordingManager.new()) as RecordingManager
+	add_child(nm)
+	nm._on_peer_connected(2)
+	nm._on_peer_connected(2)
+	await get_tree().create_timer(8.25).timeout
+	assert_array(peer.kicked).is_equal([2])

@@ -501,11 +501,11 @@ func _on_peer_connected(id: int) -> void:
 	_peer_connections[id] = _next_connection
 	player_connected.emit(id)
 	# State sync is handled by main.gd via the player_connected signal — but only
-	# after the version handshake. Arm the grace-period kick ONLY for a genuinely
-	# new, unvalidated peer: re-arming it for an already-validated guest on a
-	# rehost replay risks a spurious kick (RC6). 29(b): a REUSED transport id is a
-	# returning player whose socket is still mid-rejoin — it gets the long window.
-	if multiplayer.is_server() and not already and not is_peer_validated(id):
+	# after the version handshake. Arm the grace-period kick for a connect of an
+	# unvalidated peer: a validated guest gets no timer, so a rehost replay cannot
+	# kick it (RC6). 29(b): a REUSED transport id is a returning player whose
+	# socket is still mid-rejoin — it gets the long window.
+	if multiplayer.is_server() and not is_peer_validated(id):
 		var mp: MultiplayerPeer = multiplayer.multiplayer_peer
 		var returning: bool = mp != null and mp.has_method("is_known_peer") \
 			and bool(mp.call("is_known_peer", id))
