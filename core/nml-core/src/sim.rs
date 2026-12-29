@@ -2242,6 +2242,8 @@ pub(crate) fn tray_reanimation(
     let (mut gaps, mut dead) = reanimation_entries(next, &members, tail_wounds);
     // The casualties not stood up yet, by their ordinal at this start (`dead:<key>:<k>`): the door lands the model each restore names.
     let mut unrevived = dead.clone();
+    let before = next.outfits.clone();
+    let place = |u: usize, k: usize| before.get(u).and_then(|o| o.fallen(k));
     let pool: i64 = gaps.iter().map(|g| g.2).sum::<i64>() + dead.iter().map(|d| d.2).sum::<i64>();
     if pool <= 0 {
         return None;
@@ -2296,7 +2298,7 @@ pub(crate) fn tray_reanimation(
                         say(tray, shot, format!("Reanimation: {} has nowhere legal to stand — its success(es) go to the automatic rest", options[o].0));
                         continue;
                     };
-                    restore_model(next, u, spot, r, n);
+                    restore_model(next, u, place(u, k), spot, r, n);
                     unrevived.retain(|d| (d.0, d.1) != (u, k));
                     shot.revived.push((u, k));
                     left -= n;
@@ -2386,7 +2388,7 @@ pub(crate) fn tray_reanimation(
             continue;
         };
         let back = if spot_rule { planned } else { cost.min(left).max(1) };
-        restore_model(next, u, spot, r, back);
+        restore_model(next, u, place(u, k), spot, r, back);
         let rev_idx = shot.revived.len();
         shot.revived.push((u, k));
         phase_b.push((u, rev_idx, k, cost));
@@ -2446,13 +2448,19 @@ fn revive_radius(statics: &[UnitStatic], next: &State, u: usize) -> f64 {
     Some(statics[next.roster.profile[u]].base_radius).filter(|r| *r > 0.0).unwrap_or(DEFAULT_BASE_RADIUS_M)
 }
 
-/// One casualty of `u` stands back up at `spot` with base radius `r` and `back` wounds, at slot 0 as every restore lands.
-fn restore_model(next: &mut State, u: usize, spot: [f64; 3], r: f64, back: i64) {
+/// One casualty of `u`, the model that had `place` (`returned_gear`), stands back up at `spot` with base radius `r` and `back` wounds, at
+/// slot 0 as every restore lands.
+fn restore_model(next: &mut State, u: usize, place: Option<usize>, spot: [f64; 3], r: f64, back: i64) {
     next.wounds[u].insert(0, back);
     next.positions[u].insert(0, spot);
     next.insert_model_at(u, 0, r);
     crate::caster_group::inserted_front(next, u);
-    next.kits_drop(u); // the revived body's kit is unknown: this unit falls back to slot order
+    if rule_on(next.command_epoch, crate::acts::PENDING_EPOCH_RETURNED_MODEL_GEAR) {
+        crate::returned_gear::stand_up(next, u, place);
+        crate::mods::sync_lent(next, u);
+    } else {
+        next.kits_drop(u); // the revived body's kit is unknown: this unit falls back to slot order
+    }
     next.alive[u] = next.positions[u].len() as i64;
 }
 
@@ -2533,7 +2541,7 @@ pub fn revive_spots(statics: &[UnitStatic], state: &State, si: usize, seams: Sea
     for (u, k, _) in dead {
         let r = revive_radius(statics, state, u);
         if let Some((c, _)) = revive_ring(board, &claimed, &anchors, r, book) {
-            restore_model(&mut claimed, u, c, r, 1);
+            restore_model(&mut claimed, u, None, c, r, 1);
             out.push((format!("dead:{}:{k}", state.key(u)), c));
         }
     }
@@ -17064,7 +17072,7 @@ fn consolidate_after_melee(next: &mut State, statics: &[UnitStatic], cover: Cove
                 end: r.end,
                 budget_in: r.dist_in,
                 arc_in: r.dist_in,
-                climb_in: 0.0,
+                climb_in: 0.0, climbs: vec![],
                 dangerous,
                 trails,
                 call: None,
