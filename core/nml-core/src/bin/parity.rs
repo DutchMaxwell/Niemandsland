@@ -62,6 +62,7 @@ fn diff_states(got: &State, want: &State) -> Vec<String> {
         };
     }
     cmp_int!(player);
+    cmp_int!(owner);
     cmp_int!(alive);
     cmp_int!(activated);
     cmp_int!(shaken);

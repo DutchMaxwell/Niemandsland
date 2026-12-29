@@ -150,6 +150,7 @@ pub fn synth_state(a: &Value, b: &Value, zone_a: &Zone, zone_b: &Zone, markers: 
         markers_meta: Vec::new(), destroy_seq: Vec::new(), attacker: 0,
         vp: None, vp_flavour: None, vp_memo: None, cast_events: Vec::new(),
         player: (0..n).map(|i| if i < na { 1 } else { 2 }).collect(),
+        owner: Vec::new(),
         alive,
         activated: vec![false; n], shaken: vec![false; n], fatigued: vec![false; n],
         in_cover: vec![false; n], near_terrain: Vec::new(), aircraft: vec![false; n], dormant: vec![false; n],

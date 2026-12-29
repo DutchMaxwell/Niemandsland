@@ -51,6 +51,7 @@ same commit as the struct change.
 | `vp_memo` | battle_sim.gd:2188 | no | no | no (mission ledger) |
 | `cast_events` | battle_sim.gd:2286 | no | no | no (cast log input) |
 | `player` | battle_sim.gd:2108 | no | no | no (structural input) |
+| `owner` | battle_sim.gd:549 (real owner seat when co-op projects `player` to a side; empty when equal) | no | no | no (structural input) |
 | `alive` | battle_sim.gd:2110 | guard (`removed`/`alive`) | per model `is_alive` | no |
 | `activated` | battle_sim.gd:2125 | no | yes | no (the table sets it) |
 | `shaken` | battle_sim.gd:2123 | yes (`land_delta`) | yes | no |

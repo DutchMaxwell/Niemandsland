@@ -62,6 +62,7 @@
             vp_memo: None,
             cast_events: vec![],
             player: vec![0, 0, 1, 1],
+            owner: Vec::new(),
             alive: vec![1; 4],
             activated: vec![false; 4],
             shaken: vec![false; 4],
