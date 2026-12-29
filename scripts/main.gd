@@ -13774,6 +13774,10 @@ func _show_action_confirm(title: String, message: String, ok_text: String, actio
 
 
 func _on_clear_all() -> void:
+	var why := only_to_look_at()
+	if not why.is_empty() and not _copy_only:
+		_show_toast(why)
+		return
 	if network_manager != null and network_manager.follows_a_host():
 		guest_clear_refused()
 		return
@@ -13802,6 +13806,10 @@ func _on_army_clear(queued := false) -> void:
 
 
 func _do_clear_all() -> void:
+	var why := only_to_look_at()
+	if not why.is_empty() and not _copy_only:
+		_show_toast(why)
+		return
 	if network_manager != null and network_manager.follows_a_host():
 		guest_clear_refused()
 		return

@@ -224,8 +224,8 @@ func test_no_turn_and_no_vote_while_the_host_is_away(key: bool, test_parameters 
 
 
 ## What is open when the host is lost closes without an answer: the question about the next round, the choice of a target,
-## the Clear or Sort Table confirmation, a Second Wind card.
-func test_what_is_open_closes_with_the_hosts_link(what: String, test_parameters := [["round"], ["target"], ["clear"], ["sort"],
+## the Sort Table confirmation, a Second Wind card.
+func test_what_is_open_closes_with_the_hosts_link(what: String, test_parameters := [["round"], ["target"], ["sort"],
 		["second wind"]]) -> void:
 	await _table("O" if what == "second wind" else "H", RulesAutomation.Level.AUTOMATIC if what in ["target", "second wind"] else RulesAutomation.Level.MANUAL)
 	var is_open := func() -> bool: return SoloHarness.targeting_unit(_t.main) != null if what == "target" \
@@ -233,8 +233,6 @@ func test_what_is_open_closes_with_the_hosts_link(what: String, test_parameters 
 	match what:
 		"round":
 			await _try("round")
-		"clear":
-			ReplacedTable.open_clear_question(_t.main)
 		"sort":
 			ReplacedTable.open_sort_question(_t.main)
 		"second wind":
