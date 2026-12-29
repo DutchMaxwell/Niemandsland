@@ -21889,7 +21889,7 @@ func _drop_removed_speed_mark(model: ModelInstance) -> void:
 	if unit != null and unit.unit_properties.has("speed_debuff"):
 		var numbers := unit.get_alive_models().map(func(m: ModelInstance): return m.model_index + 1)
 		var marks := unit.live_speed_marks(numbers)
-		_sync_unit_property(unit, "speed_debuff", null if marks.is_empty() else marks)
+		_sync_unit_property(unit, "speed_debuff", marks if not marks.is_empty() else null)
 
 
 ## Handle context menu request from object manager

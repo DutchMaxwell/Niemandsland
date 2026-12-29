@@ -4078,7 +4078,7 @@ static func land_delta(main, delta: Array, start_models: Array, done: Dictionary
 		_land_feats(main, gu, d, done.get("feat:" + gu.unit_id, {}))
 		_land_once_latches(main, gu, d)
 		if d.has("speed_debuff"):
-			main._sync_unit_property(gu, "speed_debuff", null if d.speed_debuff.is_empty() else d.speed_debuff)
+			main._sync_unit_property(gu, "speed_debuff", d.speed_debuff if not d.speed_debuff.is_empty() else null)
 		_land_growth(main, gu, d)
 		_land_buffs(main, gu, d, int(done.get("move_kind", -1)))
 		_land_spell_buffs(main, gu, d, done)
