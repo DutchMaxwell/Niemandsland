@@ -1,0 +1,122 @@
+extends GdUnitTestSuite
+## Online the computer's transports are loaded and unloaded at every table. Two real tables: the host plays the computer's seat, and its
+## messages go through the other table's own receiver.
+
+const E2EBoot := preload("res://test/e2e/e2e_boot.gd")
+const INCH := SkirmishTable.INCH
+
+
+class OtherNet extends SkirmishTable.WireNet:   # finds the pieces of its own table, not those of the first one in the tree
+	var pieces: Node
+	func _object_manager() -> Node:
+		return pieces
+
+
+var _t: SkirmishTable
+var _other: SkirmishTable
+var _other_net: OtherNet
+
+
+func after_test() -> void:
+	if _other != null:
+		_other.main = null   # hangs under the first table and goes with it
+	_other = null
+	_other_net = null
+	if _t != null:
+		_t.teardown()
+	_t = null
+
+
+func _two_tables() -> void:
+	_t = await SkirmishTable.boot(self, "S")
+	var viewport := SubViewport.new()
+	viewport.own_world_3d = true
+	_t.main.add_child(viewport)
+	_other = SkirmishTable.new()
+	_other.main = (load(E2EBoot.MAIN_SCENE) as PackedScene).instantiate()
+	viewport.add_child(_other.main)
+	await E2EBoot.settle(get_tree(), 6)
+	_t.net = auto_free(SkirmishTable.WireNet.new())
+	_t.net.is_host = true
+	_t.net.army_manager = _t.main.opr_army_manager
+	_t.main.network_manager = _t.net
+	_t.main.radial_menu_controller.network_manager = _t.net
+	_t.main.solo_controller.network_manager = _t.net
+	_other_net = auto_free(OtherNet.new())
+	_other_net.my_slot = 3
+	_other_net.peer_to_slot = {1: 1}
+	_other_net.validated_peers[1] = true
+	_other_net.army_manager = _other.main.opr_army_manager
+	_other_net.pieces = _other.main.object_manager
+	for t: SkirmishTable in [_t, _other]:
+		t.main.opr_army_manager.rules_automation = RulesAutomation.Level.AUTOMATIC
+		t.main.opr_army_manager.current_round = 1
+		var tray := Node3D.new()
+		t.main.add_child(tray)
+		t.main.opr_army_manager.army_trays[2] = tray
+
+
+## The computer's truck and squad (with a Hero when `joined`) and the player's unit `gap` inches away, the same at both tables.
+func _armies(sys: String, joined: bool, gap: float) -> Array:
+	var gun := {"name": "Rifle", "range_in": 12, "attacks": 2, "count": 3, "rules": []}
+	return [_t, _other].map(func(t: SkirmishTable) -> Dictionary:
+		var squad := t.unit(sys, 2, "Squad", 3, 1, -20.0, 0.0, gun)
+		if joined:
+			EquipmentDistributor.attach_hero_to_unit(t.unit(sys, 2, "Hero", 1, 3, -20.0, 1.5, gun), squad)
+		return {"squad": squad, "truck": t.unit(sys, 2, "Truck", 1, 6, -22.0, 0.0, {}, ["Transport(11)"]),
+			"foe": t.unit(sys, 1, "Foe", 3, 3, -20.0 + gap, 0.0)})
+
+
+## Everything the host has said about units and pieces reaches the other table.
+func _deliver() -> Array:
+	var said := []
+	for frame: Dictionary in _t.net.wire:
+		var method := str(frame["p"].get("m", "")) if frame["t"] == "rpc" else ""
+		if method in ["sync_unit_embark", "move_object_networked", "move_objects_batch_networked", "sync_unit_property", "sync_unit_activation"]:
+			said.append(method)
+			_other_net._on_raw_command(1, MPCommand.encode(frame["t"], 1, frame["p"], frame.get("n", [])))
+	_t.net.wire.clear()
+	return said
+
+
+func _stand(squad: GameUnit) -> Array:
+	return squad.get_alive_models_with_attached().map(func(m: ModelInstance) -> Vector3: return m.node.global_position.snappedf(0.001))
+
+
+func _gets_out(sides: Array, said: Array) -> void:
+	var here: GameUnit = sides[0]["squad"]
+	var there: GameUnit = sides[1]["squad"]
+	assert_object(await _t.main._solo_activate_one_ai()).is_same(here)
+	assert_object(_t.main.opr_army_manager.transport_of(here)).override_failure_message("\n".join(_t.lines)).is_null()
+	said.append_array(_deliver())
+	assert_object(_other.main.opr_army_manager.transport_of(there)).override_failure_message("still aboard at the other table: %s" % [said]).is_null()
+	assert_array(_other.main.opr_army_manager.cargo_units(sides[1]["truck"])).is_empty()
+	assert_bool(there.get_alive_models_with_attached().any(func(m: ModelInstance) -> bool: return m.node.has_meta("embarked"))).is_false()
+	assert_array(_stand(there)).override_failure_message("here %s\nthere %s\n%s" % [_stand(here), _stand(there), said]).is_equal(_stand(here))
+
+
+## The computer's passengers get out in their first activation: with somebody to shoot at, and with nobody in range.
+func test_who_gets_out_stands_there_at_both_tables(sys: String, joined: bool, gap: float, test_parameters := [
+		["gf", false, 38.0], ["gf", true, 38.0], ["gf", true, 9.0], ["aof", true, 38.0], ["aofr", true, 9.0]]) -> void:
+	await _two_tables()
+	var sides := _armies(sys, joined, gap)
+	for i in 2:
+		var side: Dictionary = sides[i]
+		side["truck"].activate(1)
+		assert_bool([_t, _other][i].main.opr_army_manager.set_unit_embarked(side["squad"], side["truck"], true)).is_true()
+	await _gets_out(sides, [])
+
+
+## From the deployment on: the computer loads its truck, and in the battle the squad gets out.
+func test_the_computers_deployment_loads_the_truck_at_both_tables(joined: bool, test_parameters := [[false], [true]]) -> void:
+	await _two_tables()
+	var sides := _armies("gf", joined, 38.0)
+	_t.main.opr_army_manager.game_phase = OPRArmyManager.GamePhase.DEPLOYMENT
+	_t.main.solo_controller.deploy_begin(Rect2(-0.5, -0.5, 1.0, 1.0), [], Callable(), Callable(), 4711)
+	assert_object(_t.main.opr_army_manager.transport_of(sides[0]["squad"])).is_same(sides[0]["truck"])
+	var said := _deliver()
+	assert_object(_other.main.opr_army_manager.transport_of(sides[1]["squad"])) \
+		.override_failure_message("not aboard at the other table: %s" % [said]).is_same(sides[1]["truck"])
+	_t.main.opr_army_manager.game_phase = OPRArmyManager.GamePhase.PLAYING
+	sides[0]["truck"].activate(1)
+	await _gets_out(sides, said)

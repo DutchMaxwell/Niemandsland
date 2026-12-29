@@ -801,6 +801,8 @@ func _act_disembark(unit: GameUnit) -> Dictionary:
 	var answer: Dictionary = CoreActivation.rules_core().passenger_action(fits, placed, foe != null,
 		AiDecision.Action.ADVANCE)
 	var ok := bool(answer.get("disembarked", false))
+	if placed:
+		_tell_embark(unit, tr, false)
 	if ok != placed:
 		push_error("passenger_action: core exit %s disagrees with the placement %s for %s" % [ok, placed, unit.get_name()])
 	record_decision({"kind": "mission", "unit": unit.get_name(),
@@ -814,6 +816,14 @@ func _act_disembark(unit: GameUnit) -> Dictionary:
 		"toward": AiDecision.Toward.ENEMY, "shoot": bool(answer.get("shoot", false)),
 		"can_shoot": bool(answer.get("can_shoot", false)),
 		"dist_in": CoreActivation.melee_gap_in(unit, foe) if moved else INF, "dangerous_models": 0}
+
+
+## The other tables load and unload the computer's transports with this one. Who got out stands there where they stand here.
+func _tell_embark(unit: GameUnit, transport: GameUnit, embarked: bool) -> void:
+	if network_manager != null and network_manager.has_method("broadcast_unit_embark"):
+		network_manager.broadcast_unit_embark(unit.unit_id, transport.unit_id, embarked)
+	if not embarked:
+		_broadcast_positions(unit)
 
 
 func eligible_ai_units() -> Array:
@@ -7440,6 +7450,7 @@ func deploy_begin(zone: Rect2, objectives: Array, _blocked_normal: Callable, _bl
 		var tr0: GameUnit = fill_cands[fills[k]]
 		var pick: GameUnit = fill_cands[fills[k + 1]]
 		if army_manager.set_unit_embarked(pick, tr0, true):
+			_tell_embark(pick, tr0, true)
 			record_decision({"kind": "mission", "unit": tr0.get_name(),
 				"rule": "Official Solo rules p.58: the AI fills each transport with random units up to its cargo limit",
 				"candidates": [], "chosen": "loads %s" % pick.get_name(),
