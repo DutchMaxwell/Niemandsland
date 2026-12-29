@@ -241,7 +241,8 @@ func open_menu(screen_position: Vector2, selected_objects: Array) -> void:
 		return
 
 	# Army tray: offer to return this player's fully-destroyed (casualty-wiped) units, which have
-	# no clickable model of their own. Their hidden model nodes revive at their last spot.
+	# no clickable model of their own, and Reinforcement for a destroyed carrier. Their hidden
+	# model nodes revive at their last spot.
 	if first_obj.is_in_group("army_tray"):
 		var tray_player: int = int(first_obj.get_meta("player_id", 0))
 		radial_menu.open(screen_position,
@@ -249,9 +250,9 @@ func open_menu(screen_position: Vector2, selected_objects: Array) -> void:
 			{"army_tray_player": tray_player})
 		return
 
-	# A DEAD loose model parked on the tray: the ONLY action is revive. Whole-unit-destroyed →
-	# revive the whole unit; otherwise revive just this model. (Regiment casualties never reach
-	# here — they stay in the block, not parked as clickable dead models.)
+	# A DEAD loose model parked on the tray: revive (whole unit when fully destroyed, otherwise just
+	# this model) and, for a Reinforcement carrier, the rule's own entry. (Regiment casualties never
+	# reach here — they stay in the block, not parked as clickable dead models.)
 	# Gate on dead_slot (J3): revive is offered ONLY on a genuinely tray-parked model, never on a
 	# delete-hidden wrapper or a blood stain that raycast through to one.
 	if bool(first_obj.get_meta("deleted", false)) and first_obj.has_meta("dead_slot"):
@@ -259,6 +260,7 @@ func open_menu(screen_position: Vector2, selected_objects: Array) -> void:
 		if dead_unit != null:
 			context["revive_unit"] = dead_unit
 			context["revive_model"] = UnitUtils.get_model_instance(first_obj)
+			context["game_unit"] = dead_unit
 			# Multi-revive (G3): offer "revive this unit's N dead" and "revive N selected dead".
 			var unit_dead: int = 0
 			for m in (dead_unit as GameUnit).models:
@@ -269,7 +271,9 @@ func open_menu(screen_position: Vector2, selected_objects: Array) -> void:
 				if is_instance_valid(o) and bool(o.get_meta("deleted", false)):
 					sel_dead.append(o)
 			context["selection_dead"] = sel_dead
-			radial_menu.open(screen_position, RadialMenu.create_dead_model_menu(unit_dead, sel_dead.size()), context)
+			var dead_items := RadialMenu.create_dead_model_menu(unit_dead, sel_dead.size())
+			dead_items.append_array(RadialMenu.reinforcement_items(dead_unit))
+			radial_menu.open(screen_position, dead_items, context)
 		return
 
 	# An EMBARKED model parked on the tray (NML-105): the only action is disembarking its unit —
@@ -518,6 +522,13 @@ func _on_action_selected(action_id: String, context: Dictionary) -> void:
 	# Return-destroyed-unit actions from the army-tray menu are dynamic ("return_unit_<unit_id>").
 	if action_id.begins_with("return_unit_"):
 		_return_destroyed_unit(action_id.trim_prefix("return_unit_"))
+		return
+
+	# Reinforcement of a destroyed carrier from the army tray ("reinforce_unit_<unit_id>").
+	if action_id.begins_with("reinforce_unit_"):
+		var reinforce_unit = army_manager.get_game_unit_by_id(action_id.trim_prefix("reinforce_unit_")) if army_manager != null else null
+		if reinforce_unit != null:
+			ActionReservation.reinforcement(get_node("/root/Main"), reinforce_unit, _begin_reinforcement.bind({"game_unit": reinforce_unit}))
 		return
 
 	# Transport unload entries are dynamic too ("unload_cargo_<index>", NML-105).
@@ -1418,7 +1429,13 @@ func _returnable_units_for_player(player_id: int) -> Array:
 		var uname: String = UnitUtils.get_unit_display_name(game_unit.models[0].node) if not game_unit.models.is_empty() and game_unit.models[0].node else game_unit.get_name()
 		if not game_unit.is_destroyed():
 			uname = "%s — revive %d dead" % [uname, dead_count]
-		out.append({"id": game_unit.unit_id, "name": uname})
+		var entry := {"id": game_unit.unit_id, "name": uname}
+		if game_unit.is_destroyed():
+			var reinforce_items: Array = RadialMenu.reinforcement_items(game_unit)
+			if not reinforce_items.is_empty():
+				entry["reinforce"] = true
+				entry["reinforce_tooltip"] = (reinforce_items[0] as RadialMenu.RadialMenuItem).tooltip
+		out.append(entry)
 	return out
 
 
