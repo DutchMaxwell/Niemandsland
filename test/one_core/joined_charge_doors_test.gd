@@ -32,6 +32,7 @@ func before_test() -> void:
 
 
 func after_test() -> void:
+	CoreActivation.reset_all(_main)
 	AiActRecorder.rules_epoch = _epoch
 	Boot.free_stray_root_nodes(get_tree(), _root_before)
 	_main = null
@@ -182,6 +183,7 @@ func test_a_second_pick_up_is_asked_from_where_it_ended() -> void:
 func test_versatile_reach_of_the_hero_alone() -> void:
 	AiActRecorder.rules_epoch = EPOCH
 	_table([], ["Versatile Reach"], true, 13.5, 1, "sky_city_dwarves")
+	assert_object(_sc.suggest_target(_squad, AiDecision.Action.CHARGE)).is_equal(_foe)
 	var was := _at(_squad)
 	var intent := _sc.player_intent(_squad, AiDecision.Action.CHARGE, _foe)
 	assert_str(str(intent.get("refused", ""))).is_empty()
@@ -189,3 +191,17 @@ func test_versatile_reach_of_the_hero_alone() -> void:
 	_sc.execute_intent(intent, ActIntent.blank_report(_squad))
 	assert_float(CoreActivation.melee_gap_in(_squad, _foe)).is_less_equal(SoloController.MELEE_ENGAGE_IN)
 	assert_float(_walked(_squad, was)).is_less_equal(12.1)
+
+
+## Even the smallest Wolfborn roll takes the Hero to the enemy in front of him. At the back of the file he cannot
+## make it, and the squad cannot use his roll.
+@warning_ignore("unused_parameter")
+func test_charge_suggestion_uses_only_the_bearers_roll(behind: bool, test_parameters := [[false], [true]]) -> void:
+	AiActRecorder.rules_epoch = 249
+	_table([], ["Wolfborn"], not behind, 12.75, 1, "wolf_brothers", behind)
+	for u: GameUnit in [_squad, _hero, _foe]:
+		u.unit_properties["game_system"] = "gf"
+	assert_object(_sc.suggest_target(_squad, AiDecision.Action.CHARGE)).is_null()
+	assert_bool(await _main.core_activation_start(_squad)).is_true()
+	assert_float(CoreActivation.rolled_inches(_hero)).is_between(1.0, 3.0)
+	assert_bool(_sc.suggest_target(_squad, AiDecision.Action.CHARGE) == _foe).is_equal(not behind)

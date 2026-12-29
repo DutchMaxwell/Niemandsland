@@ -29,14 +29,15 @@ static var open_grant: Dictionary = {}   # at the host, until that start is told
 
 ## Waits until `gu` (null: the next unit of the computer) may start: the number of the grant, for `give_back`, or 0. The player
 ## reads why not.
-static func ask(main, gu: GameUnit) -> int:
+## `any_time`: what a player may do on any side's turn and with a spent unit; it waits only for who plays.
+static func ask(main, gu: GameUnit, any_time := false) -> int:
 	var nm: Node = main.network_manager
 	if nm == null or not nm.table_number.known() or not CoreActivation.applies(main):   # no number: no room, nobody to ask
 		return NOT_NEEDED
 	var no: String = main.only_to_look_at() if _asked == null else WAITING
 	_count += 1
 	var start := {"nr": _count, "unit": gu.unit_id if gu != null else "", "round": main.opr_army_manager.current_round,
-		"table": nm.table_number.wire()}
+		"table": nm.table_number.wire(), "any_time": any_time}
 	if no == "" and nm.is_host:
 		no = _judge(main, start, nm.host_seat if gu != null else COMPUTER, 1)
 	if no != "" and gu != null:
@@ -145,6 +146,9 @@ static func _judge(main, start: Dictionary, seat: int, peer: int) -> String:
 	if no != "" or seat == COMPUTER:
 		return no
 	var gu := army.get_game_unit_by_id(str(start.get("unit", "")))
+	if start.get("any_time") == true and gu != null and main.unit_owner_slot(gu.unit_properties) == seat:
+		open_grant = {"peer": peer, "nr": start.get("nr"), "why": _wait_for(main, seat, gu.get_name())}
+		return no
 	if gu == null or gu.is_activated or main.unit_owner_slot(gu.unit_properties) != seat or main._reserve_refusal_text(gu) != "" \
 			or main._solo_coordinate_hold_active() and main._solo_coordinate_hold_id != gu.get_instance_id():
 		return NOT_NOW
@@ -178,6 +182,17 @@ static func _wait_for(main, seat: int, unit: String) -> String:
 	if peer == 0:   # their name went with the connection
 		return "Wait. %s: its player is away." % unit
 	return "Wait. %s is playing %s." % [main._peer_display_name(peer), unit]
+
+
+## The player takes `unit` off the table for a copy (Reinforcement) through `leave` when nobody plays. One that may not leave
+## hears why at once, and a unit whose own activation is open has the host's word already.
+static func reinforcement(main, unit: GameUnit, leave: Callable) -> void:
+	var at_once: bool = unit == null or CoreActivation.session_open(unit.unit_id) \
+			or SoloController.reinforcement_refusal(unit) != ""
+	var grant: int = NOT_NEEDED if at_once else await ask(main, unit, true)
+	if grant != 0:
+		await leave.call()
+	give_back(main, grant)
 
 
 static func _say_waiting(main, mine: Asked) -> void:

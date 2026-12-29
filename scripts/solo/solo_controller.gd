@@ -2931,10 +2931,14 @@ func suggest_target(unit: GameUnit, verb: int) -> GameUnit:
 		return null
 	match verb:
 		AiDecision.Action.CHARGE:
+			var bands: Dictionary = move_bands_for_unit(unit, movement_range, false)
+			var more_in := musician_move_bonus_in(unit) + CoreActivation.rolled_inches(unit)
+			var each := CoreActivation.bearer_bands(self, unit)
+			var charge := float(each.get("charge", float(bands.get("charge", bands.get("rush", 12))) + more_in))
 			return _nearest_enemy_where(unit, func(gu: GameUnit) -> bool:
-				var bands: Dictionary = move_bands_for_unit(unit, movement_range, false)
-				var charge := float(bands.get("charge", bands.get("rush", 12))) + musician_move_bonus_in(unit)
-				return charge_illegal_why(unit, gu, charge) == "")
+				var vs := CoreActivation.charge_band_vs(self, unit, gu, each.get("reach_own", charge))
+				var reach: Variant = vs.get("picked_own", charge + float(vs["versatile_in"]))
+				return charge_illegal_why(unit, gu, reach) == "")
 		AiDecision.Action.RUSH:
 			return _nearest_enemy_where(unit, func(_gu: GameUnit) -> bool: return true)
 		_:
