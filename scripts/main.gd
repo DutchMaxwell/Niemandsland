@@ -19692,14 +19692,6 @@ func _apply_map_host_role(guest: bool) -> void:
 		_on_terrain_mode_toggled(false)
 
 
-## World points of a custom zone as [x, z] pairs for the table-settings message.
-func _zone_points_to_wire(points: Array) -> Array:
-	var out: Array = []
-	for p: Vector3 in points:
-		out.append([p.x, p.z])
-	return out
-
-
 ## [x, z] pairs of a custom zone from the table-settings message as world points.
 func _zone_points_from_wire(raw: Variant) -> Array[Vector3]:
 	var out: Array[Vector3] = []
@@ -19736,11 +19728,7 @@ func _on_deployment_type_changed(deployment_type: int) -> void:
 	if network_manager == null or not network_manager.is_multiplayer_active() or network_manager.is_host:
 		var payload := {"deployment_type": deployment_type}
 		if deployment_type == 2 and map_layout_editor:
-			var zone_data = map_layout_editor.get_custom_zone_data()
-			payload["custom_zones"] = {
-				"player1": _zone_points_to_wire(zone_data.player1_world),
-				"player2": _zone_points_to_wire(zone_data.player2_world),
-			}
+			payload["custom_zones"] = map_layout_editor.get_custom_zone_data()["wire"]
 		_broadcast_table_settings(payload)
 
 

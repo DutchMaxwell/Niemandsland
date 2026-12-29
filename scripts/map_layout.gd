@@ -1561,6 +1561,8 @@ func clear_history() -> void:
 	_stroke_snapshot = {}
 	_rotation_gesture_snapshot = {}
 	_rotation_gesture_active = false
+	if _table_notice:
+		_table_notice.visible = false
 	_update_undo_redo_buttons()
 
 
@@ -2981,12 +2983,22 @@ func _check_extended_guidelines() -> Dictionary:
 
 
 func get_custom_zone_data() -> Dictionary:
-	return {
+	var data := {
 		"player1_cells": custom_zone_vertices_p1.duplicate(),
 		"player2_cells": custom_zone_vertices_p2.duplicate(),
 		"player1_world": _convert_zone_cells_to_world(custom_zone_vertices_p1),
 		"player2_world": _convert_zone_cells_to_world(custom_zone_vertices_p2)
 	}
+	data["wire"] = get_custom_zone_wire_data(data)
+	return data
+
+
+func get_custom_zone_wire_data(zone_data: Dictionary) -> Dictionary:
+	var wire := {"player1": [], "player2": []}
+	for key in ["player1", "player2"]:
+		for p: Vector3 in zone_data[key + "_world"]:
+			wire[key].append([p.x, p.z])
+	return wire
 
 
 ## Convert 1" vertex coordinates (floats) to world coordinates (meters) for terrain_overlay

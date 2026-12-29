@@ -81,6 +81,10 @@ func test_a_size_change_at_the_live_table_retires_the_editor_history(timeout := 
 	assert_vector(ed.table_size_feet).is_equal(Vector2(4, 4))
 	assert_int(ed._undo_stack.size()).override_failure_message("the live size change left Undo alive").is_equal(0)
 	assert_int(ed._redo_stack.size()).is_equal(0)
+	var notice := ed.find_child("TableSizeNotice", true, false) as Label
+	assert_object(notice).override_failure_message("the live size change showed no notice").is_not_null()
+	if notice != null:
+		assert_bool(notice.visible).override_failure_message("the retired Undo notice stayed up").is_false()
 	ed.undo()
 	await E2EBoot.settle(get_tree())
 	assert_vector(main.table.table_size).override_failure_message("Undo after the live size change resized the table").is_equal(Vector2(4, 4))
