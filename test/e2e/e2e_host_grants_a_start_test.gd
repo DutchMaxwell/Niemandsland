@@ -1,8 +1,9 @@
 extends GdUnitTestSuite
-## One activation at a time: the host judges every start before it throws, spends or marks anything, its own as well.
+## One activation at a time: a start asks the host before it throws, spends or marks anything.
 ## Real: the main scene, the start through its door, the messages through the receive doors, the lost link, the replaced table.
 ## Constructed: the other table. Its messages are written by the test, and this table's are read from the wire.
 
+const ArmyImportFlow := preload("res://test/support/army_import_flow.gd")
 const ReplacedTable := preload("res://test/support/replaced_table_facade.gd")
 const GUEST := 2   # the guest's peer number and seat
 
@@ -17,7 +18,7 @@ func after_test() -> void:
 
 
 ## Two players on one side against the computer in seat 3: both may act. Mine and Other are the host's, Theirs is the guest's.
-func _table() -> void:
+func _table(guest: bool) -> void:
 	_t = await SkirmishTable.boot(self, "O")
 	SoloHarness.start(_t.main, [3], 1)
 	_t.unit("gf", 1, "Mine", 3, 1, 0.0, 12.0, {}, [])
@@ -26,6 +27,11 @@ func _table() -> void:
 	_t.unit("gf", 3, "Foe", 3, 1, 0.0, -12.0, {}, [])
 	_t.seat_guest(30.0)
 	_t.net.player_names = {1: "Ada", GUEST: "Bo"}
+	_t.net.host_grants = false
+	if guest:
+		_t.net.is_host = false
+		_t.net.my_slot = GUEST
+		_t.net.my_peer = GUEST
 	_done = []
 	await _t.runner.simulate_frames(3)
 	_t.net.wire.clear()
@@ -43,6 +49,13 @@ func _phantom(player: int) -> GameUnit:
 	var u := _t.unit("aof", player, "Phantom", 1, 1, -20.0, 12.0)
 	u.unit_properties.merge({"faction_folder": "shadow_stalkers", "special_rules": ["Ethereal"]}, true)
 	return u
+
+
+## Foe has lost two of three models by hand, and its morale test is still owed.
+func _wounded_by_hand() -> void:
+	_unit("Foe").unit_properties["hand_wounds"] = [3, 3]
+	for i in 2:
+		_unit("Foe").models[i].is_alive = false
 
 
 ## The computer's seat is given up and the rules are the players' again.
@@ -73,6 +86,10 @@ func _gives_back(nr: int, peer := GUEST) -> void:
 	_t.net.command_received.emit("activation_ask", {"over": nr}, peer)
 
 
+func _answer(no: String, nr := -1) -> void:
+	_t.net.command_received.emit("activation_answer", {"nr": int(_sent("activation_ask")[0]["nr"]) if nr < 0 else nr, "no": no}, 1)
+
+
 func _untouched(called: String) -> void:
 	var u := _unit(called)
 	assert_bool(CoreActivation.session_open(u.unit_id)).override_failure_message("%s is being played" % called).is_false()
@@ -81,10 +98,127 @@ func _untouched(called: String) -> void:
 	assert_array(_sent("activation_start")).is_empty()
 
 
+func test_nothing_begins_before_the_host_has_answered() -> void:
+	await _table(true)
+	_press("Theirs")
+	await _t.runner.simulate_frames(5)
+	assert_array(_done).is_empty()
+	_untouched("Theirs")
+	assert_int(_sent("activation_ask").size()).is_equal(1)
+	assert_bool(_t.toast_shows("Waiting for the host")).override_failure_message("a quick answer needs no notice").is_false()
+	_press("Theirs")   # a second press begins nothing and asks nothing
+	await _t.runner.simulate_frames(3)
+	assert_array(_done).is_equal([["Theirs", true]])
+	assert_int(_sent("activation_ask").size()).is_equal(1)
+	await get_tree().create_timer(1.2).timeout
+	assert_bool(_t.toast_shows("Waiting for the host")).is_true()
+	_untouched("Theirs")
+	_answer("")
+	await _t.runner.simulate_frames(5)
+	assert_array(_done).has_size(2)
+	assert_bool(CoreActivation.session_open(_unit("Theirs").unit_id)).override_failure_message("granted and not begun").is_true()
+	var told := _t.net.wire.map(func(f: Dictionary) -> String: return "over" if f["t"] == "activation_ask" and f["p"].has("over") else str(f["t"]))
+	assert_int(told.count("over")).is_equal(1)
+	assert_int(told.find("activation_start")).override_failure_message("the host has to know the start before it is given back") \
+		.is_between(0, told.find("over"))
+
+
+## Refused: the press is handled, so it does not go on to an End or a mark, and the player reads why.
+func test_a_refused_start_changes_nothing() -> void:
+	await _table(true)
+	_t.main.radial_menu_controller.card_start_activation(_unit("Theirs"))
+	await _t.runner.simulate_frames(3)
+	_answer("Wait. Ada is playing Mine.")
+	await _t.runner.simulate_frames(3)
+	_untouched("Theirs")
+	assert_bool(_t.toast_shows("Wait. Ada is playing Mine.")).is_true()
+	_t.net.wire.clear()
+	_press("Theirs")   # it can be asked again at once
+	await _t.runner.simulate_frames(3)
+	assert_int(_sent("activation_ask").size()).is_equal(1)
+	_answer("")
+
+
+## The link or the table goes while the start waits: it is void. A grant that comes all the same is given back, so that it holds
+## nobody.
+func test_a_waiting_start_goes_with_the_link_and_the_table(what: String, test_parameters := [["link"], ["table"]]) -> void:
+	await _table(true)
+	_press("Theirs")
+	await _t.runner.simulate_frames(3)
+	var nr := int(_sent("activation_ask")[0]["nr"])
+	if what == "link":
+		ArmyImportFlow.link_lost(_t.main)
+	else:
+		CoreActivation.reset_all(_t.main)
+	await _t.runner.simulate_frames(3)
+	assert_array(_done).is_equal([["Theirs", true]])
+	_t.net.wire.clear()
+	_answer("", nr)
+	await _t.runner.simulate_frames(3)
+	_untouched("Theirs")
+	assert_array(_sent("activation_ask")).is_equal([{"over": nr}])
+
+
+## What the start needs is gone while it waits: the unit is marked, it is back in reserve, the match ends, the next round has
+## begun, the players apply the rules by hand now. The host's Yes comes too late, and it is given back. Nothing is thrown for
+## the wounds a player has taken off by hand.
+func test_a_grant_that_comes_too_late_begins_nothing(what: String, test_parameters := [["marked"], ["reserve"], ["match over"],
+		["round"], ["by hand"]]) -> void:
+	await _table(true)
+	_wounded_by_hand()
+	_press("Theirs")
+	await _t.runner.simulate_frames(3)
+	match what:
+		"marked": _unit("Theirs").is_activated = true
+		"reserve": _unit("Theirs").unit_properties["ambush_reserve"] = true
+		"match over": _t.main._solo_game_finished = true
+		"round": _t.main.opr_army_manager.advance_round()
+		"by hand": _by_hand()
+	_answer("")
+	await _t.runner.simulate_frames(5)
+	assert_bool(_unit("Foe").unit_properties.has("hand_wounds")).override_failure_message("a void start takes a morale test").is_true()
+	assert_array(_done).is_equal([["Theirs", true]])
+	assert_bool(CoreActivation.session_open(_unit("Theirs").unit_id)).is_false()
+	assert_bool(_unit("Theirs").unit_properties.has("activation_started_round")).override_failure_message("it has used its start").is_false()
+	assert_int(_sent("activation_ask").filter(func(p: Dictionary) -> bool: return p.has("over")).size()).is_equal(1)
+	_t.main._solo_game_finished = false
+
+
+## The same through the button: a start that is void is no mark of an activation, here or on the other tables.
+func test_a_void_start_marks_nothing() -> void:
+	await _table(true)
+	_t.main.radial_menu_controller.card_start_activation(_unit("Theirs"))
+	await _t.runner.simulate_frames(3)
+	assert_int(_sent("activation_ask").size()).is_equal(1)
+	_by_hand()
+	_answer("")
+	await _t.runner.simulate_frames(5)
+	_untouched("Theirs")
+	assert_array(_t.net.wire.filter(func(f: Dictionary) -> bool: return f["t"] == "rpc" and f["p"]["m"] == "sync_unit_activation")).is_empty()
+
+
+## The link is broken and the table has not seen it yet: nothing waits, the player hears why and can press again.
+func test_a_start_that_cannot_be_sent_does_not_wait() -> void:
+	await _table(true)
+	_t.net.sends = false
+	_press("Theirs")
+	await _t.runner.simulate_frames(3)
+	assert_array(_done).is_equal([["Theirs", true]])
+	_untouched("Theirs")
+	assert_bool(_t.toast_shows("The host cannot be reached")).is_true()
+	_t.net.sends = true
+	_t.net.wire.clear()
+	_press("Theirs")
+	await _t.runner.simulate_frames(3)
+	_answer("")
+	await _t.runner.simulate_frames(5)
+	assert_bool(CoreActivation.session_open(_unit("Theirs").unit_id)).is_true()
+
+
 ## No activation can be opened once the start is made (the table went back to deployment under an open landing question): the
 ## press is handled all the same, and the unit is not marked as activated.
 func test_a_start_that_opens_nothing_marks_nothing() -> void:
-	await _table()
+	await _table(false)
 	var phantom := _phantom(1)
 	_t.main.radial_menu_controller.card_start_activation(phantom)
 	await _t.runner.simulate_frames(3)
@@ -99,10 +233,60 @@ func test_a_start_that_opens_nothing_marks_nothing() -> void:
 	assert_str(_asks(7, "Theirs")).override_failure_message("its grant still holds the others").is_empty()
 
 
+## The host is away while the start asks for its landing: the question closes, and no activation opens on the closed table.
+func test_a_landing_closes_when_the_host_is_away() -> void:
+	await _table(true)
+	var phantom := _phantom(GUEST)
+	_press("Phantom")
+	await _t.runner.simulate_frames(3)
+	_answer("")
+	await _t.runner.simulate_frames(3)
+	assert_bool(_t.main.has_node("TeleportLanding")).override_failure_message("fixture: no landing is asked\n" + "\n".join(_t.lines)).is_true()
+	_t.main._on_host_paused()
+	await _t.runner.simulate_frames(3)
+	assert_bool(_t.main.has_node("TeleportLanding")).override_failure_message("it can still be answered").is_false()
+	assert_array(_done).is_equal([["Phantom", true]])
+	assert_bool(CoreActivation.session_open(phantom.unit_id)).is_false()
+	assert_array(_sent("activation_start")).is_empty()
+
+
+## The link breaks while the start still throws: the host's link at a guest, the own link at the host. What was thrown stays
+## thrown, but nothing is opened and nothing is told. The same unit and the others can start once the link is back.
+func test_a_start_ends_when_the_link_breaks_during_its_rolls(guest: bool, test_parameters := [[true], [false]]) -> void:
+	await _table(guest)
+	var u := _t.unit("gf", GUEST if guest else 1, "Fallen", 3, 1, -20.0, 12.0, {}, ["Reanimation"])
+	(u.models[2] as ModelInstance).apply_damage(1)
+	SoloHarness.instant(_t.main, false)
+	_press("Fallen")
+	await _t.runner.simulate_frames(3)
+	if guest:
+		_answer("")
+	var until := Time.get_ticks_msec() + 5000
+	while not _t.main._solo_tray_busy and Time.get_ticks_msec() < until:
+		await get_tree().process_frame
+	assert_bool(_t.main._solo_tray_busy).override_failure_message("fixture: nothing is thrown\n" + "\n".join(_t.lines)).is_true()
+	assert_array(_done).is_empty()
+	if guest:
+		_t.main._on_host_paused()
+	else:
+		ReplacedTable.link_drops(_t.main)
+	until = Time.get_ticks_msec() + 15000
+	while _done.is_empty() and Time.get_ticks_msec() < until:
+		await get_tree().process_frame
+	assert_array(_done).is_equal([["Fallen", true]])
+	assert_bool(CoreActivation.session_open(u.unit_id)).override_failure_message("it plays on without the others").is_false()
+	assert_array(_sent("activation_start")).is_empty()
+	if not guest:
+		assert_str(_asks(7, "Theirs")).override_failure_message("the void start still holds the others").is_empty()
+		_gives_back(7)
+		await _press("Fallen")
+		assert_bool(CoreActivation.session_open(u.unit_id)).override_failure_message("it cannot start again").is_true()
+
+
 ## The seat of a player goes over to their new connection before the old one is seen to end: a start granted to the old one
 ## holds nobody, and what the old one still asks counts for nothing.
 func test_a_grant_goes_with_the_connection_it_was_given_to() -> void:
-	await _table()
+	await _table(false)
 	_t.net.peer_remapped.connect(Callable(_t.main, "_on_peer_remapped"))
 	assert_str(_asks(7, "Theirs")).is_empty()
 	_t.net._rpc_remap_peer(GUEST, 4, 2)
@@ -118,7 +302,7 @@ func test_a_grant_goes_with_the_connection_it_was_given_to() -> void:
 
 ## Both press in the same moment: the host's table has recorded its own start first, or the guest's.
 func test_two_starts_in_one_moment_are_one(host_first: bool, test_parameters := [[true], [false]]) -> void:
-	await _table()
+	await _table(false)
 	if host_first:
 		await _press("Mine")
 		assert_bool(CoreActivation.session_open(_unit("Mine").unit_id)).is_true()
@@ -141,7 +325,7 @@ func test_two_starts_in_one_moment_are_one(host_first: bool, test_parameters := 
 
 ## What is given back late, twice or by somebody else ends no other start.
 func test_only_its_own_return_frees_a_start() -> void:
-	await _table()
+	await _table(false)
 	assert_str(_asks(7, "Theirs")).is_empty()
 	_gives_back(7)
 	assert_str(_asks(8, "Theirs")).is_empty()
@@ -157,7 +341,7 @@ func test_only_its_own_return_frees_a_start() -> void:
 ## The host's Next Round waits for a start that is granted and not told yet: before the question, and once more when the
 ## question is answered. It goes on as soon as the start is given back or its player is lost.
 func test_the_hosts_next_round_waits_for_a_granted_start(lost: bool, test_parameters := [[false], [true]]) -> void:
-	await _table()
+	await _table(false)
 	_t.main._on_next_round()
 	var card: Node = _t.main._action_confirm_card
 	assert_bool(is_instance_valid(card)).override_failure_message("fixture: Next Round asks nothing").is_true()
@@ -181,13 +365,14 @@ func test_the_hosts_next_round_waits_for_a_granted_start(lost: bool, test_parame
 ## the table, the round and the host's own link.
 func test_a_granted_start_goes_with_its_player_and_its_table(what: String, test_parameters := [["player"], ["room"], ["table"],
 		["round"], ["link"]]) -> void:
-	await _table()
+	await _table(false)
 	assert_str(_asks(7, "Theirs")).is_empty()
 	if what == "player":
 		_t.guest_leaves()
 	elif what == "room":
 		_t.main.disconnect_button.pressed.emit()
 		_t.net.table_number.open_room()   # another one is opened at the same table
+		_t.net.is_host = true
 	elif what == "round":
 		_t.main.opr_army_manager.advance_round()
 	elif what == "link":
@@ -207,7 +392,7 @@ func test_a_granted_start_goes_with_its_player_and_its_table(what: String, test_
 
 ## A guest's first rolls reach the host before the start itself: from its grant on, the host's autosave waits for that start.
 func test_a_granted_start_holds_the_hosts_autosave() -> void:
-	await _table()
+	await _table(false)
 	assert_bool(CoreActivation.work_is_open()).is_false()
 	assert_str(_asks(7, "Theirs")).is_empty()
 	assert_bool(CoreActivation.work_is_open()).override_failure_message("a save may be written into the first rolls").is_true()
@@ -217,7 +402,7 @@ func test_a_granted_start_holds_the_hosts_autosave() -> void:
 
 ## The start asks for a landing and a player is lost: it ends there, and its grant holds nobody.
 func test_a_start_that_is_cut_short_gives_its_grant_back() -> void:
-	await _table()
+	await _table(false)
 	_phantom(1)
 	_press("Phantom")
 	await _t.runner.simulate_frames(3)
@@ -231,7 +416,7 @@ func test_a_start_that_is_cut_short_gives_its_grant_back() -> void:
 
 ## A start whose End the host never heard does not hold the rest of the game: spent, gone or of a round before, it is over.
 func test_a_told_start_that_nobody_ends_holds_nobody_for_good(why: String, test_parameters := [["spent"], ["gone"], ["round"]]) -> void:
-	await _table()
+	await _table(false)
 	_t.net.command_received.emit("activation_start", {"unit": _unit("Theirs").unit_id, "nr": 1, "round": _t.main.opr_army_manager.current_round,
 		"table": _t.net.table_number.wire()}, GUEST)
 	await _press("Mine")
@@ -246,7 +431,7 @@ func test_a_told_start_that_nobody_ends_holds_nobody_for_good(why: String, test_
 
 ## Nobody is there to end it: the player reads that, and not that somebody without a name plays on.
 func test_a_start_whose_player_was_lost_says_so() -> void:
-	await _table()
+	await _table(false)
 	_t.net.command_received.emit("activation_start", {"unit": _unit("Theirs").unit_id, "nr": 1, "round": _t.main.opr_army_manager.current_round,
 		"table": _t.net.table_number.wire()}, GUEST)
 	_t.guest_leaves()
@@ -257,7 +442,7 @@ func test_a_start_whose_player_was_lost_says_so() -> void:
 
 ## The host's word cannot leave its table: what it granted is free again.
 func test_a_word_that_cannot_be_sent_grants_nothing() -> void:
-	await _table()
+	await _table(false)
 	_t.net.sends = false
 	assert_str(_asks(7, "Theirs")).is_empty()
 	_t.net.sends = true
@@ -269,13 +454,11 @@ func test_a_word_that_cannot_be_sent_grants_nothing() -> void:
 ## closes: Next Round while a morale test is still owed for wounds taken off by hand, or the question about Second Wind once the
 ## last unit is through, against the computer and between two players (by itself, and by Next Round).
 func test_nothing_begins_while_a_round_closes(how: String, test_parameters := [["wounds"], ["last unit"], ["two players"], ["two press"]]) -> void:
-	await _table()
+	await _table(false)
 	SoloHarness.instant(_t.main, false)   # its dice take their time
 	var all := ["Mine", "Other", "Theirs", "Foe"].map(_unit)
 	if how == "wounds":
-		all[3].unit_properties["hand_wounds"] = [3, 3]
-		for i in 2:
-			all[3].models[i].is_alive = false
+		_wounded_by_hand()
 	else:
 		for u: GameUnit in all:
 			u.is_activated = true
@@ -301,10 +484,104 @@ func test_nothing_begins_while_a_round_closes(how: String, test_parameters := [[
 	assert_str(_asks(8, "Theirs")).override_failure_message("the next round holds everybody").not_contains("the next round")
 
 
+## The computer's next unit waits for a player's granted start and then acts: it does not pass and forgets nothing.
+func test_the_computer_waits_for_a_granted_start() -> void:
+	await _table(false)
+	assert_str(_asks(7, "Theirs")).is_empty()
+	var ended: Array = []
+	ReplacedTable.computer_activation(_t.main, ended)
+	await get_tree().create_timer(1.0).timeout
+	assert_array(ended).override_failure_message("the computer acted or passed").is_empty()
+	assert_bool(_unit("Foe").is_activated).is_false()
+	_gives_back(7)
+	var until := Time.get_ticks_msec() + 20000
+	while ended.is_empty() and Time.get_ticks_msec() < until:
+		await get_tree().process_frame
+	assert_bool(_unit("Foe").is_activated).override_failure_message("the computer's unit never acted").is_true()
+	assert_str(_asks(8, "Theirs")).override_failure_message("the computer is done").is_empty()
+
+## A guest's table plays the computer's reply and waits for the host. The round goes on, or the host's link breaks: the reply is
+## void and is not asked for in the next round. While somebody else plays it is asked for again.
+func test_a_guests_computer_turn_does_not_outlive_its_round(what: String, test_parameters := [["round"], ["link"], ["nothing"]]) -> void:
+	await _table(true)
+	var ended: Array = []
+	ReplacedTable.computer_activation(_t.main, ended)
+	await _t.runner.simulate_frames(3)
+	assert_int(_sent("activation_ask").size()).is_equal(1)
+	_answer("Wait. Ada is playing Mine.")
+	if what == "round":
+		_t.main.opr_army_manager.advance_round()
+	elif what == "link":
+		_t.main._on_host_paused()
+	_t.net.wire.clear()
+	await get_tree().create_timer(1.3).timeout
+	assert_bool(_unit("Foe").is_activated).is_false()
+	if what == "nothing":
+		assert_array(ended).is_empty()
+		assert_int(_sent("activation_ask").size()).override_failure_message("it does not ask again").is_greater(0)
+	else:
+		assert_array(ended).override_failure_message("it still waits").is_equal([true])
+		assert_array(_sent("activation_ask")).override_failure_message("it asks for a turn of the next round").is_empty()
+
+
+## The battle ends while the computer of the host's or of a guest's table still waits for its turn: it stops asking.
+func test_a_waiting_computer_ends_with_the_battle(guest: bool, test_parameters := [[false], [true]]) -> void:
+	await _table(guest)
+	if not guest:
+		assert_str(_asks(7, "Theirs")).is_empty()
+	var ended: Array = []
+	ReplacedTable.computer_activation(_t.main, ended)
+	await _t.runner.simulate_frames(3)
+	if guest:
+		_answer("Wait. Ada is playing Mine.")
+	assert_array(ended).override_failure_message("fixture: it does not wait").is_empty()
+	_t.main._solo_game_finished = true
+	await get_tree().create_timer(1.3).timeout
+	var stopped := ended.duplicate()
+	_t.main._solo_game_finished = false
+	assert_array(stopped).override_failure_message("it asks for ever").is_equal([true])
+	assert_bool(_unit("Foe").is_activated).is_false()
+
+
+## The computer's ask of a guest's table comes one round late: refused, and it holds nobody. The new round's own turn of the
+## computer is played once.
+func test_a_computers_ask_of_the_round_before_is_refused() -> void:
+	await _table(false)
+	_t.unit("gf", 3, "Second", 3, 1, 10.0, -12.0, {}, [])
+	RoundHarness.set_ai_took_last(_t.main, false)   # a player had the last activation: the computer opens the next round
+	var late := {"nr": 7, "unit": "", "round": 1, "table": _t.net.table_number.wire()}
+	assert_bool(await _t.confirm_next_round()).is_true()
+	_t.net.wire.clear()
+	_t.net.command_received.emit("activation_ask", late, GUEST)
+	assert_str(str(_sent("activation_answer")[0]["no"])).is_not_empty()
+	var until := Time.get_ticks_msec() + 20000
+	while (ReplacedTable.round_flow(_t.main) > 0 or _t.main._solo_ai_busy) and Time.get_ticks_msec() < until:
+		await get_tree().process_frame
+	assert_int(_t.main.opr_army_manager.current_round).is_equal(2)
+	_t.net.command_received.emit("activation_ask", late, GUEST)   # and once more when nobody plays
+	assert_str(str(_sent("activation_answer")[-1]["no"])).is_not_empty()
+	assert_dict(ActionReservation.open_grant).is_empty()
+	await _t.runner.simulate_frames(30)
+	assert_int([_unit("Foe"), _unit("Second")].filter(func(u: GameUnit) -> bool: return u.is_activated).size()) \
+		.override_failure_message("the computer opens the round once\n" + "\n".join(_t.lines)).is_equal(1)
+
+
+## The computer of the host's table still waits for its turn: Next Round waits for it, so no reply reaches into the next round.
+func test_next_round_waits_for_the_computers_turn() -> void:
+	await _table(false)
+	_t.net.command_received.emit("activation_start", {"unit": _unit("Theirs").unit_id, "nr": 1, "round": 1,
+		"table": _t.net.table_number.wire()}, GUEST)
+	_t.main._solo_ai_busy = true
+	assert_bool(await _t.confirm_next_round()).is_false()
+	assert_bool(_t.toast_shows("Wait for the computer to finish its activation.")).is_true()
+	_t.main._solo_ai_busy = false
+	assert_bool(await _t.confirm_next_round()).is_true()
+
+
 ## The host judges the start as its own table stands when it looks at it.
 func test_the_host_refuses_what_may_not_start(what: String, test_parameters := [["not theirs"], ["spent"], ["gone"], ["computer"],
 		["match over"], ["coordinate"], ["reserve"], ["round"], ["by hand"]]) -> void:
-	await _table()
+	await _table(false)
 	match what:
 		"not theirs":
 			assert_str(_asks(7, "Mine")).is_not_empty()

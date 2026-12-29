@@ -549,6 +549,11 @@ static func refuses_statlineless(main, attacker: GameUnit, target: GameUnit) -> 
 	return true
 
 
+## A start is the player's to make now. Asked at the press and once more after the wait for the host.
+static func can_begin(main, gu: GameUnit) -> bool:
+	return is_lifecycle_unit(main, gu) and not gu.is_activated and not session_open(gu.unit_id)
+
+
 ## (1) A human unit of this table's player while the game is PLAYING: it gets the explicit activation (O14 (1b)).
 static func is_lifecycle_unit(main, gu: GameUnit) -> bool:
 	return gu != null and applies(main) and not main._solo_is_ai_unit(gu) and main._solo_i_own_unit(gu) \

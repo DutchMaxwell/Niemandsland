@@ -43,6 +43,14 @@ func _table(seat: String, level: int) -> void:
 	await _t.runner.simulate_frames(5)
 
 
+## This guest's net reaches nobody, so the word of the host is given at this table.
+func _host_lets_start(called: String) -> bool:
+	_t.main.network_manager.is_host = true
+	var begun: bool = await _t.start(_unit(called))
+	_t.main.network_manager.is_host = false
+	return begun
+
+
 func _unit(called: String) -> GameUnit:
 	for u: GameUnit in _t.main.opr_army_manager.get_all_game_units():
 		if u.get_name() == called:
@@ -242,7 +250,7 @@ func test_what_is_open_closes_with_the_hosts_link(what: String, test_parameters 
 					{"slot": _t.main._local_slot(), "round": _t.main.opr_army_manager.current_round, "units": [_unit("Mine").unit_id]}, 1)
 		"target":
 			_put("Foe", 0.0, -4.0)
-			assert_bool(await _t.start(_unit("Mine"))).is_true()
+			assert_bool(await _host_lets_start("Mine")).is_true()
 			await _t.main.solo_begin_targeting(_unit("Mine"), false)
 	await _t.runner.simulate_frames(3)
 	assert_bool(is_open.call()).override_failure_message("fixture: nothing is open:\n" + "\n".join(_t.lines)).is_true()
@@ -570,7 +578,7 @@ func test_looking_is_free_in_the_copy() -> void:
 func test_the_save_of_the_copy_goes_on() -> void:
 	await _table("H", RulesAutomation.Level.AUTOMATIC)
 	var start := _at("Mine")
-	assert_bool(await _t.start(_unit("Mine"))).is_true()
+	assert_bool(await _host_lets_start("Mine")).is_true()
 	await _t.walk(_unit("Mine"), 0.0, -4.0, CoreActivation.CAP_ADVANCE)
 	assert_array(_at("Mine")).override_failure_message("fixture: it did not walk").is_not_equal(start)
 	await _host_is_gone("lost")
