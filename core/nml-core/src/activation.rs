@@ -824,7 +824,12 @@ impl Drop {
 
 /// A regiment block's pose on the table: its front edge's centre (world metres) and the tray's Godot yaw.
 #[derive(Debug, Clone, Copy, Default, PartialEq)]
-pub struct BlockPose { pub anchor: [f64; 3], pub facing_rad: f64 }
+pub struct BlockPose {
+    pub anchor: [f64; 3],
+    pub facing_rad: f64,
+    /// The ranks the block was judged with when this walk was accepted; `None` = as deep as its living models stand.
+    pub ranks: Option<u8>,
+}
 
 /// `check_move`'s answer: accepted (with the overrun line when not enforced) or refused.
 #[derive(Debug, Clone, PartialEq)]
@@ -1138,6 +1143,8 @@ fn check_move_within(statics: &[UnitStatic], state: &State, moved: &State, si: u
             Err(reason) => Check::Refused { reason },
         };
     }
+    let held = crate::regiment::walked(state, si, drop.pose);
+    let state = held.as_ref();
     if let Some(pose) = drop.pose.filter(|_| rule_on(seams.rules_epoch, crate::acts::PENDING_EPOCH_AOFR_BLOCK_MOVE)) {
         if let Some(b) = crate::regiment::block(state, si) {
             let (mut held, mut pose, mut mode) = (drop.clone(), pose, drop.mode);
