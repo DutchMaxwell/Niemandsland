@@ -228,3 +228,5 @@ fn a_casting_buff_belongs_to_one_model() {
     let net = |chain: &[(&[crate::mods::LiveMod], i64)]| crate::spell::casting_net("c", chain, 0, CURRENT_RULES_EPOCH);
     assert_eq!((net(&[(&held, 0)]), net(&[(&[], 0), (&held, 0)])), (1, 0));
 }
+
+mod speed_debuff_model;
