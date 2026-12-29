@@ -225,7 +225,7 @@ func test_the_ground_is_tested_once(away: bool, test_parameters := [[false], [tr
 	_mines()
 	await _drag(1.0)
 	await _t.end(_unit("Mine"))
-	assert_array([_dangerous(), _said("P1 (One): ") - rolls]).override_failure_message("one test, one roll for the step that ended:\n" + _log()).is_equal([1, 1])
+	assert_array([_said("takes one Dangerous terrain test"), _said("P1 (One): ") - rolls]).override_failure_message("one test, one roll for the step that ended:\n" + _log()).is_equal([1, 1])
 
 
 ## The step has ended and the dice for the ground under it are still out: it is booked, a lost link leaves it. The guest comes back, comes back
@@ -295,7 +295,8 @@ func test_the_captains_own_step_is_taken_back(fell: bool, test_parameters := [[t
 		_t.main.opr_army_manager.set_loose_model_dead(m.node, 1, true, captain.unit_id)
 		began.pop_back()
 	else:
-		await _drag(-1.0, "Captain")
+		await _t.walk(_unit("Mine"), 0.0, -1.0, CoreActivation.CAP_ADVANCE, captain.get_alive_models())   # he alone
+		assert_array(_t.main.move_trails.ledger.entries_for_unit(_unit("Mine").unit_id)).override_failure_message("fixture: the squad walked").is_empty()
 		captain.models[0].node.global_position = stood   # to the millimetre: only his drops tell that he walked
 	await _host_ends_it()
 	assert_array(_places()).override_failure_message(_log()).is_equal(began)
