@@ -148,6 +148,24 @@ fn the_log_names_only_what_the_charge_used() {
     let said = lines(drop_on(&st, &statics, seams));
     assert_eq!(said.iter().filter(|l| l.as_str() == "Rapid Charge Mark: +4\" charge reach against Block").count(), 1, "{said:?}");
     assert_eq!(said.iter().filter(|l| l.contains("charge reach against")).count(), 1, "{said:?}");
-    let near = lines(drop_on(&facing(12.0, None, None).0, &statics, seams));
+    let mut close = facing(12.0, None, None).0;
+    close.buffs[1] = st.buffs[1].clone();
+    let near = lines(drop_on(&close, &statics, seams));
     assert!(near.iter().all(|l| !l.contains("charge reach against")), "{near:?}");
+}
+
+/// Versatile Reach is taken in the preview only where it gets the block further: into contact or along more of the drag.
+#[test]
+fn the_drag_preview_keeps_the_plain_band_where_reach_gets_no_further() {
+    let left = |start_in: f64, turned_at_in: f64| {
+        let (st, statics, seams) = facing(start_in, REACH, None);
+        let trace = [180.0_f64, 90.0].map(|deg| Pose { centre: [0.0, 0.0, turned_at_in * crate::IN2M], facing_rad: deg.to_radians() });
+        let shown = preview(&st, 0, &statics, &piece_board(0, &[], &[], &[]), [24.0 * crate::IN2M; 2], Mode::Charge, 0.0, &trace, Some(1), seams).unwrap();
+        assert!(shown.reason.is_some(), "turned away from the enemy: no contact");
+        shown.left_in
+    };
+    let kept = left(12.0, 10.0);
+    assert!((kept - 10.0).abs() < 1e-6, "2\" walked of 12: {kept}");
+    let taken = left(20.0, 7.0);
+    assert!((taken - 1.0).abs() < 1e-6, "13\" walked needs the 14 with Reach: {taken}");
 }

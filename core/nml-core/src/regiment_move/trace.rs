@@ -57,7 +57,11 @@ pub fn preview(state: &State, u: usize, statics: &[UnitStatic], terrain: &Terrai
     // as the check judges it: without Versatile Reach first, with it only where needed
     let [plain, with] = charge.cut;
     let mut shown = show(plain)?;
-    if shown.reason.is_some() && with > plain { shown = show(with)?; }
+    if shown.reason.is_some() && with > plain {
+        // Reach counts only where it gets the block further: into contact or along more of the drag
+        let more = show(with)?;
+        if more.reason.is_none() || more.accepted.len() > shown.accepted.len() { shown = more; }
+    }
     if shown.reason.is_some() && charge.uncut[1] > with && show(charge.uncut[1])?.reason.is_none() {
         shown.reason = shown.reason.map(|why| format!("{}. {}", why.trim_end_matches('.'), crate::activation::shroud_cause(charge)));
     }
