@@ -6446,6 +6446,7 @@ fn tray_hit_and_run_said(
         p[0] += (dir[0] * step_m) as f64;
         p[2] += (dir[1] * step_m) as f64;
     }
+    crate::placement::front(next, si, f64::from(dir[0] * step_m), f64::from(dir[1] * step_m), seams.rules_epoch);
     // The whole joined formation moves as one (`_moving_models`), the same
     // hero-fold every other rigid move in `resolve_with` applies.
     if seams.hero_attach {
@@ -6601,6 +6602,7 @@ fn tray_dash(
             for u in std::iter::once(si).chain(next.attached[si].iter().copied().filter(|_| seams.hero_attach)) {
                 for p in next.positions[u].iter_mut() { p[0] += dx; p[2] += dz; }
             }
+            crate::placement::front(next, si, dx, dz, seams.rules_epoch);
         }
     }
     if next.positions[at] == before { return None; }
@@ -17833,6 +17835,7 @@ fn resolve_with(
         for p in next.positions[si].iter_mut() {
             *p = geom::to_f64(geom::add(geom::to_f32(*p), delta));
         }
+        crate::placement::front(&mut next, si, f64::from(delta[0]), f64::from(delta[2]), seams.rules_epoch);
         // D1-B4b: a joined hero's models move WITH the host. The table plans the
         // host's move over ONE model list that already contains them —
         // `SoloController._moving_models` uses
