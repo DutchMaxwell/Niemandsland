@@ -2992,7 +2992,10 @@ static func ai_transcript(main, unit: GameUnit, report: Dictionary, target: Game
 	var block := _ai_block(main.solo_controller, unit)
 	if not block.is_empty():
 		placed["pose"] = block.pose
-	var tape := [{"t": "begin"}] + ([paid_entry] if start_paid_input else []) + [placed]
+	var tape := [{"t": "begin"}] + ([paid_entry] if start_paid_input else [])
+	if report.get("disembarked", false):
+		tape.append({"t": "exited"})   # The board was captured after the exit, which spent the move.
+	tape.append(placed)
 	if intent.has("teleport") and report.has("teleport_space"):
 		tape.append(report["teleport_space"])
 	tape.append(intent)
