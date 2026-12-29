@@ -15,6 +15,7 @@ const BACK := "Mine: the step after its shot was cut off and goes back to where 
 var _t: SkirmishTable
 var _tray: ModelInstance
 var _from: Array   # where Mine stood at its Start
+var _front: Vector3   # and the middle of its front edge, as a block
 var _limit: bool = GraphicsSettings.enforce_movement_limit
 
 
@@ -34,11 +35,11 @@ func _row(sys: String, id: String, called: String, size: int, rules: Array, more
 
 ## This table is the guest: Mine (with a Captain or as a block) has walked 2" (or `stood`) and shot at Foe. Its step is open.
 ## `only_walk`: it has not shot yet.
-func _step_open(sys: String, joined := false, rules: Array = ["Hit & Run"], stood := false, only_walk := false) -> void:
+func _step_open(sys: String, joined := false, rules: Array = ["Hit & Run"], stood := false, only_walk := false, size := 5) -> void:
 	GraphicsSettings.enforce_movement_limit = true
 	_t = await SkirmishTable.boot(self, "O")
 	_t.need_epoch(249)
-	var mine := [_row(sys, "a", "Mine", 5, rules)]
+	var mine := [_row(sys, "a", "Mine", size, rules)]
 	if joined:
 		mine.append(_row(sys, "h", "Captain", 1, ["Hero"] + rules, {"joinToUnit": "as"}))
 	await _t.import_data({"id": "l1", "name": "One", "gameSystem": sys, "specialRules": [], "units": mine}, 1)
@@ -60,6 +61,7 @@ func _step_open(sys: String, joined := false, rules: Array = ["Hit & Run"], stoo
 	await _t.runner.simulate_frames(5)
 	assert_bool(await _t.start(_unit("Mine"))).override_failure_message(_log()).is_true()
 	_from = _places()
+	_front = _front_edge()
 	if not stood:
 		await _drag(-2.0)
 	if only_walk:
@@ -88,6 +90,11 @@ func _places() -> Array:
 	var tray: Array = RegimentTray.trays_of(_unit("Mine").get_alive_models()).map(func(t: RegimentTray) -> float: return snappedf(t.rotation.y, 0.001))
 	return _unit("Mine").get_alive_models_with_attached().map(func(m: ModelInstance) -> Vector2:
 		return Vector2(m.node.global_position.x, m.node.global_position.z).snapped(Vector2(0.0001, 0.0001))) + tray
+
+
+## The middle of the block's front edge.
+func _front_edge() -> Vector3:
+	return (_tray.node as RegimentTray).core_pose()["anchor"] if _tray != null else Vector3.INF
 
 
 ## [walked, walked in its own activation, stepped] of Mine and its Captain.
@@ -146,6 +153,14 @@ func _rejoin() -> void:
 	await _t.runner.simulate_frames(10)
 	if _tray != null:
 		_tray.node = (_t.main.opr_army_manager.regiments[_unit("Mine").unit_id] as Regiment).tray
+
+
+## The host's full state, as it arrives at the player of Mine.
+func _state_for_the_guest() -> Dictionary:
+	ArmyImportFlow.send_state(_t.main, 1)
+	var sent: Array = _t.net.wire.filter(func(f: Dictionary) -> bool: return str(f["t"]) == "sync_game_state")
+	_t.net.wire.clear()
+	return bytes_to_var(var_to_bytes(sent.back()["p"]["state"]))
 
 
 ## What the guest has told the host of its activation.
@@ -391,9 +406,7 @@ func test_a_step_the_host_has_settled_goes_back_once(walk: bool, anew: bool, lat
 		await CoreActivation.settle_cut(_t.main, 1, true)
 		_t.net.wire.clear()
 		_t.net.peer_to_slot = {1: 1, 2: 2}
-	ArmyImportFlow.send_state(_t.main, 1)
-	var state: Dictionary = bytes_to_var(var_to_bytes(_t.net.wire.filter(func(f: Dictionary) -> bool: return str(f["t"]) == "sync_game_state").back()["p"]["state"]))
-	_t.net.wire.clear()
+	var state := _state_for_the_guest()
 	if not late:
 		await ArmyImportFlow.time_passes(get_tree(), 65.0)   # nobody reports
 	assert_array(_places()).override_failure_message("fixture: the host did not put it back\n" + _log()).is_equal(began)
@@ -411,10 +424,7 @@ func test_a_step_the_host_has_settled_goes_back_once(walk: bool, anew: bool, lat
 		stands.append(true)).call()
 	for f: Dictionary in sent:   # what the host has said meanwhile
 		if int(f["to"]) in [0, 1]:
-			if f["t"] == "activation_start":
-				ArmyImportFlow.command(_t.main, f["t"], f["p"], 1)
-			else:
-				_t.net._on_raw_command(1, MPCommand.encode(f["t"], 1, f["p"], f["n"]))
+			_t.net._on_raw_command(1, MPCommand.encode(f["t"], 1, f["p"], f["n"]))
 	while stands.is_empty():
 		await get_tree().process_frame
 	_t.net.hand_out_held()
@@ -425,3 +435,60 @@ func test_a_step_the_host_has_settled_goes_back_once(walk: bool, anew: bool, lat
 		return str(f["t"]) == "rpc" and not _t.net.WITHOUT_A_TABLE.has(f["p"]["m"])).map(func(f: Dictionary) -> Array: return [f["p"]["m"], f["p"]["a"]])
 	assert_array(again).override_failure_message("told the others again: %s\n%s" % [again, _log()]).is_empty()
 	assert_int(_said(AGAIN if walk else BACK)).override_failure_message(_log()).is_equal(0)   # the host's own line comes over the wire
+
+
+## The guest's game was opened again and has no record of its drops: the host names them, so their trail goes at every table. The trail of the
+## walk before the shot stays.
+func test_a_game_opened_again_takes_the_trail_back(walk: bool, test_parameters := [[false], [true]]) -> void:
+	await _step_open("gf", true, ["Hit & Run"], false, walk)
+	var ledger: MoveLedger = _t.main.move_trails.ledger
+	var drops := func() -> Array:
+		var out := {}
+		for u: GameUnit in [_unit("Mine"), _unit("Captain")]:
+			for e: Dictionary in ledger.entries_for_unit(u.unit_id):
+				out[[u.unit_id, int(e["drop_id"])]] = true
+		return out.keys()
+	var older: Array = [] if walk else drops.call()
+	if not walk:
+		await _drag(-1.0)   # the Captain too
+	var own: Array = drops.call().filter(func(d: Array) -> bool: return not d in older)
+	assert_int(own.size()).override_failure_message("fixture: %s\n%s" % [own, _log()]).is_equal(2)
+	_forgotten(_told())
+	_t.net.peer_to_slot = {1: 1, 2: 2}
+	_t.net.wire.clear()
+	var state := _state_for_the_guest()
+	_t.net.is_host = false
+	CoreActivation.reset_all(_t.main)
+	ledger.entries.clear()
+	await ArmyImportFlow.join(_t.main, state)
+	await _t.runner.simulate_frames(10)
+	var gone: Array = _t.net.wire.filter(func(f: Dictionary) -> bool: return str(f["t"]) == "rpc" and f["p"]["m"] == "sync_move_trails_undo").map(
+		func(f: Dictionary) -> Array: return [str(f["p"]["a"][1]), int(f["p"]["a"][2])])
+	assert_array(gone).override_failure_message("%s, not %s\n%s" % [gone, own, _log()]).contains_exactly_in_any_order(own)
+	assert_int(_said(AGAIN if walk else BACK)).override_failure_message(_log()).is_equal(1)
+
+
+## The second rank of the block falls while its step (or its walk) is open, taken off by hand: the front edge goes back to where it was, and
+## who is left stays in the rank laid out for them.
+func test_a_block_that_lost_a_rank_goes_back_to_its_front(walk: bool, away: bool, test_parameters := [[false, false], [false, true], [true, false]]) -> void:
+	await _step_open("aofr", false, ["Hit & Run"], false, walk, 10)
+	var front := _front if walk else _front_edge()
+	if not walk:
+		await _drag(-1.0)
+	assert_float(_front_edge().distance_to(front)).override_failure_message("fixture: nobody moved\n" + _log()).is_greater(0.5 * INCH)
+	var stands := _front_edge()
+	for i in 5:
+		_t.main.opr_army_manager.regiment_take_casualty(_tray.node)
+	assert_int(_unit("Mine").get_alive_count()).override_failure_message("fixture").is_equal(5)
+	assert_float(_front_edge().distance_to(stands)).override_failure_message("fixture: the front edge moved with the loss").is_less(0.001)
+	var ranks: Array = (_tray.node as RegimentTray).member_offsets()
+	if away:
+		await _host_ends_it()
+	else:
+		await _rejoin()
+	assert_float(_front_edge().distance_to(front)).override_failure_message("the front edge is %.2f inches from where it was\n%s" % [
+		_front_edge().distance_to(front) / INCH, _log()]).is_less(0.001)
+	var now: Array = (_tray.node as RegimentTray).member_offsets()
+	assert_array(now.map(func(v: float) -> float: return snappedf(v, 0.0001))).override_failure_message("the rank is broken up").is_equal(
+		ranks.map(func(v: float) -> float: return snappedf(v, 0.0001)))
+	assert_int(_said(AGAIN if walk else BACK)).override_failure_message(_log()).is_equal(1)

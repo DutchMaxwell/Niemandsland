@@ -4719,7 +4719,7 @@ static func open_session(main, gu: GameUnit, rean_before: Variant = -999, again 
 		start_t.append({"t": "exited"})   # it left its transport before the Start
 	_begun += 1
 	var s := {"handle": h, "nr": _begun, "transcript": start_t, "start_models": _start_models(main), "start_pos": start_pos,
-		"start_trays": RegimentTray.trays_of(start_own).map(func(t: RegimentTray) -> Array: return [t, t.global_position, t.rotation.y]),
+		"start_trays": RegimentTray.trays_of(start_own).map(_tray_row),
 		"start_rot": start_rot, "start_own": start_own, "dice": false, "cast": false, "reanimated_round_before": rb,
 		"started_shaken": gu.is_shaken or (host != null and not shaken_refusal(host).is_empty()),
 		"journal": _journal_records(main).merged({"props": _journal_props(main)}), "moved_before": {}, "act_moved_before": {}, "moved_earlier": [],
@@ -6589,6 +6589,11 @@ static func _begin_last_move(main, gu: GameUnit, inches: float, rule: String, wh
 		_tell_start(main, gu)   # before the first drag: a held figure shows at the other tables ahead of its drop
 
 
+## A block for its way back: the tray, its centre and facing, and the middle of its front edge. Ranks that fall later leave the front there.
+static func _tray_row(t: RegimentTray) -> Array:
+	return [t, t.global_position, t.rotation.y, t.core_pose().get("anchor", t.global_position)]
+
+
 ## Where the step of `gu` begins, in the words of `_start_of`: who comes back after a lost connection starts it again from there.
 static func _step_start(main, gu: GameUnit) -> Dictionary:
 	var units: Array = [gu] + gu.get_attached_heroes()
@@ -6599,8 +6604,10 @@ static func _step_start(main, gu: GameUnit) -> Dictionary:
 		return was
 	var rows := {}
 	var models := gu.get_alive_models_with_attached()
-	for node: Node3D in models.map(func(m: ModelInstance) -> Node3D: return m.node) + RegimentTray.trays_of(models):
-		rows[int(node.get_meta("network_id", 0))] = [node.global_position, node.rotation.y]
+	for m: ModelInstance in models:
+		rows[int(m.node.get_meta("network_id", 0))] = [m.node.global_position, m.node.rotation.y]
+	for t: RegimentTray in RegimentTray.trays_of(models):
+		rows[int(t.get_meta("network_id", 0))] = _tray_row(t).slice(1)
 	var drops: Array = []
 	for u: GameUnit in units if main.move_trails != null else []:
 		drops.append_array(main.move_trails.ledger.entries_for_unit(u.unit_id).map(func(e: Dictionary) -> int: return int(e.get("drop_id", -1))))
@@ -7822,11 +7829,12 @@ static func _moved_model(start_models: Array, gu: GameUnit, to: Array) -> ModelI
 static func _activation_entries(main, gu: GameUnit, unit_id: String) -> Array:
 	var s: Dictionary = _sessions.get(gu.unit_id, {})
 	var ledger: MoveLedger = main.move_trails.ledger
+	var told: Array = s.get("told_drops", []).filter(func(e: Dictionary) -> bool: return e["unit"] == unit_id)
 	if s.has("older_drops"):   # a cut step goes back, the move before the shot stands
-		return ledger.entries_for_unit(unit_id).filter(func(e: Dictionary) -> bool: return not int(e.get("drop_id", -1)) in s["older_drops"])
+		return (told + ledger.entries_for_unit(unit_id)).filter(func(e: Dictionary) -> bool: return not int(e.get("drop_id", -1)) in s["older_drops"])
 	if s.has("block_tray") and _resolved_before(main, gu):
 		return ledger.entries.slice(int(s["ledger_mark"])).filter(func(e: Dictionary): return e["unit"] == unit_id)
-	return ledger.entries_for_unit(unit_id)
+	return told + ledger.entries_for_unit(unit_id)
 
 
 ## One-core P3 step 32 (the snap-back answer): `gu` back where its open activation started. Every model that is still
@@ -7966,7 +7974,7 @@ static func note_cut(main, gone: bool, told := {}) -> void:
 static func _start_of(main, gu: GameUnit) -> Dictionary:
 	var rows := {}
 	for row in back_rows(gu):
-		rows[int(row[0].get_meta("network_id", 0))] = [row[1], row[2]]
+		rows[int(row[0].get_meta("network_id", 0))] = row.slice(1)
 	var s: Dictionary = _sessions[gu.unit_id]
 	return {"unit": gu.unit_id, "nr": s["nr"], "round": main.opr_army_manager.current_round, "rows": rows,
 		"moved_before": s["moved_before"], "act_moved_before": s["act_moved_before"], "told": s.get("told", 0),
@@ -8030,9 +8038,15 @@ static func told_start(seat: int) -> Dictionary:
 	return _told_starts.get(seat, {})
 
 
-## What a full state says to the player of `seat`: their open start, or that this table has settled it.
-static func start_for(seat: int) -> Dictionary:
-	return _told_starts.get(seat, _settled.get(seat, {}))
+## What a full state says to the player of `seat`: their open start with its drops (a game that was opened again knows none), or that
+## this table has settled it.
+static func start_for(main, seat: int) -> Dictionary:
+	var s: Dictionary = _told_starts.get(seat, _settled.get(seat, {}))
+	var drops: Array = []
+	for id: String in s.get("moved_before", {}) if main.move_trails != null else {}:
+		drops.append_array(main.move_trails.ledger.entries_for_unit(id).map(func(e: Dictionary) -> Dictionary:
+			return {"unit": id, "drop_id": e["drop_id"], "round": e["round"]}))
+	return s.merged({"told_drops": drops})
 
 
 ## At the host: the player of `seat` has an activation open here, or this table finishes it for them.
@@ -8209,7 +8223,7 @@ static func _step_back(main, gu: GameUnit, s: Dictionary) -> void:
 	var step: Dictionary = s.get("step", {})
 	if step.is_empty() or SoloController.unit_gone(gu) or gu.unit_properties.has("embarked_in"):
 		return
-	var went := _put_back(main, gu, step)
+	var went := _put_back(main, gu, step.merged({"told_drops": s.get("told_drops", [])}))
 	for u: GameUnit in _who_began(main, step):
 		main._sync_unit_property(u, "hit_and_run_round", step["stepped_before"].get(u.unit_id))
 	if went: main._log_rule_event(BattleLog.Category.MOVEMENT, "%s: the step after its shot was cut off and goes back to where it began." % gu.get_name())
@@ -8224,10 +8238,17 @@ static func _who_began(main, s: Dictionary) -> Array:
 static func _put_back(main, gu: GameUnit, s: Dictionary) -> bool:
 	var here: Array = gu.get_alive_models_with_attached().filter(func(m: ModelInstance) -> bool:
 		return m.node != null and s["rows"].has(int(m.node.get_meta("network_id", 0))))
-	var from: Array = here.map(func(m: ModelInstance) -> Array: return s["rows"][int(m.node.get_meta("network_id", 0))])
-	var trays: Array = RegimentTray.trays_of(here).filter(func(t: RegimentTray) -> bool: return s["rows"].has(int(t.get_meta("network_id", 0))))
+	var trays := {}   # each block to its old front edge; its models ride on it in the ranks they have now
+	for t: RegimentTray in RegimentTray.trays_of(here):
+		var row: Array = s["rows"].get(int(t.get_meta("network_id", 0)), [])
+		if not row.is_empty():
+			var turned := Basis(Vector3.UP, row[1])
+			trays[t] = Transform3D(turned, row[2] - turned.z * t.front_edge_offset(gu))
+	var from: Array = here.map(func(m: ModelInstance) -> Array:
+		var row: Array = s["rows"][int(m.node.get_meta("network_id", 0))]
+		return [trays[m.node.get_parent()] * m.node.position, row[1]] if trays.has(m.node.get_parent()) else row)
 	_sessions[gu.unit_id] = s.merged({"began": _who_began(main, s), "start_own": here, "start_pos": from.map(func(r: Array) -> Vector3: return r[0]),
-		"start_trays": trays.map(func(t: RegimentTray) -> Array: return [t] + s["rows"][int(t.get_meta("network_id", 0))]),
+		"start_trays": trays.keys().map(func(t: RegimentTray) -> Array: return [t, trays[t].origin, trays[t].basis.get_euler().y]),
 		"start_rot": from.map(func(r: Array) -> float: return r[1]), "transcript": []})
 	var left: bool = _who_began(main, s).any(func(u: GameUnit) -> bool: return _dropped(main, gu, u)) or back_rows(gu).any(func(row: Array) -> bool: return row[0].global_position.distance_to(row[1]) > 0.001 \
 			or absf(angle_difference(row[0].rotation.y, row[2])) > 0.001)   # 1 mm, 0.06 degrees: a small turn alone goes back too

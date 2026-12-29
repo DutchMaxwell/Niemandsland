@@ -18231,7 +18231,7 @@ func _sync_state_to_peer(peer_id: int) -> bool:
 	state["turn_state"] = _hotseat_side_on_turn()   # 3.3a: the token rides the full-state push
 	_number_full_table(state, [peer_id])
 	state["ambush_placing"] = _ambush_placing
-	state["open_start"] = CoreActivation.start_for(network_manager.slot_for_peer(peer_id))
+	state["open_start"] = CoreActivation.start_for(self, network_manager.slot_for_peer(peer_id))
 	CoreActivation.AttackRecord.put_open_attack(self, network_manager.slot_for_peer(peer_id), state)
 	state["redeploy"] = _redeploy_setup.snapshot()
 	if _roll_off != null and opr_army_manager.is_deployment_phase():   # a late or rejoining guest sees the dice and the winner, not the button
