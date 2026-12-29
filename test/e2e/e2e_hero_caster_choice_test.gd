@@ -57,7 +57,7 @@ func _spell_picker(caster_name: String, frames := 40) -> SpellPickerDialog:
 
 
 ## Picks Expel Threat in `picker`, then casts it at the foe and waits for the cast to spend its token.
-func _cast_at_foe(picker: SpellPickerDialog, caster: GameUnit, other: GameUnit, other_tokens: int) -> void:
+func _cast_at_foe(picker: SpellPickerDialog, caster: GameUnit, other: GameUnit, other_tokens: int, caster_after := 0) -> void:
 	var spell := _button_in(picker, BOOK[1])
 	assert_object(spell).is_not_null()
 	if spell == null:
@@ -72,7 +72,7 @@ func _cast_at_foe(picker: SpellPickerDialog, caster: GameUnit, other: GameUnit, 
 	_t.main._solo_cast_click(_foe)
 	var answered := false
 	var started := Time.get_ticks_msec()
-	while caster.casts_current > 0 and Time.get_ticks_msec() - started < 8000:
+	while caster.casts_current > caster_after and Time.get_ticks_msec() - started < 8000:
 		await get_tree().process_frame
 		if not answered:
 			for n in _t.main.get_children():
@@ -81,7 +81,7 @@ func _cast_at_foe(picker: SpellPickerDialog, caster: GameUnit, other: GameUnit, 
 						if c is PromptCard and not c.is_queued_for_deletion():
 							(c as PromptCard).resolve(0)
 							answered = true
-	assert_int(caster.casts_current).override_failure_message(_cast_log()).is_equal(0)
+	assert_int(caster.casts_current).override_failure_message(_cast_log()).is_equal(caster_after)
 	assert_int(other.casts_current).override_failure_message(_cast_log()).is_equal(other_tokens)
 
 
@@ -118,6 +118,43 @@ func test_both_with_tokens_offer_both_and_spend_the_chosen_pool(chosen: String, 
 	if picker == null:
 		return
 	await _cast_at_foe(picker, _seer if expected == "Seer" else _guard, _guard if expected == "Seer" else _seer, 1)
+
+
+func test_the_who_casts_card_shows_each_casters_current_token_number() -> void:
+	await _table(2, 1)
+	assert_bool(await _t.start(_guard)).is_true()
+	_t.main.solo_begin_cast(_guard)
+	var card := await _prompt("Who casts?")
+	assert_object(card).is_not_null()
+	if card == null:
+		return
+	assert_object(_button_in(card, "Guard (2)")).override_failure_message("the group's token number is not on the card").is_not_null()
+	assert_object(_button_in(card, "Seer (1)")).override_failure_message("the Hero's token number is not on the card").is_not_null()
+
+
+func test_the_who_casts_card_shows_the_number_after_one_cast_in_the_same_activation() -> void:
+	await _table(2, 2)
+	assert_bool(await _t.start(_guard)).is_true()
+	_t.main.solo_begin_cast(_guard)
+	var first := await _prompt("Who casts?")
+	assert_object(first).is_not_null()
+	if first == null:
+		return
+	_button_in(first, "Seer").pressed.emit()
+	var picker := await _spell_picker("Seer")
+	assert_object(picker).is_not_null()
+	if picker == null:
+		return
+	await _cast_at_foe(picker, _seer, _guard, 2, 1)
+	for i in 20:
+		await get_tree().process_frame
+	_t.main.solo_begin_cast(_guard)
+	var second := await _prompt("Who casts?")
+	assert_object(second).override_failure_message("the card did not come again after one cast").is_not_null()
+	if second == null:
+		return
+	assert_object(_button_in(second, "Guard (2)")).is_not_null()
+	assert_object(_button_in(second, "Seer (1)")).override_failure_message("the card did not refresh the Hero's token number").is_not_null()
 
 
 func test_the_group_casts_when_the_hero_has_no_tokens() -> void:
