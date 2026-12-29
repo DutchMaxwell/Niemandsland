@@ -492,3 +492,32 @@ func test_group_turn_sends_the_final_place_after_deselection() -> void:
 	assert_int(moves.size()).is_equal(1)
 	if not moves.is_empty():
 		assert_array(moves[0].p.a[0]).is_equal([pawn.get_meta("network_id"), end.x, end.y, end.z])
+
+
+func test_group_turn_releases_between_sends(pair: bool, test_parameters := [[false], [true]]) -> void:
+	await _deploy_pair()
+	var pivot: Node3D = _unit.models[0].node
+	var other: Node3D = _unit.models[1].node
+	other.global_position = pivot.global_position + Vector3.RIGHT * 0.1
+	_table.main.object_manager.select_objects([pivot, other] if pair else [pivot])
+	_shortcut(KEY_R, true)
+	if pair:
+		_table.main.call("_process", 0.2)
+	_table.net.wire.clear()
+	var before := pivot.rotation.y
+	_table.main.call("_process", 0.05)
+	_shortcut(KEY_R, true, false)
+	assert_float(absf(pivot.rotation.y - before)).is_equal_approx(deg_to_rad(4.5), 0.0001)
+	var turns := []
+	var moves := []
+	for frame in _table.net.wire:
+		if frame.t == "rpc" and frame.p.m == "rotate_objects_batch_networked":
+			turns.append_array(frame.p.a[0])
+		if frame.t == "rpc" and frame.p.m == "move_objects_batch_networked":
+			moves.append_array(frame.p.a[0])
+	var expected := [pivot.get_meta("network_id"), pivot.rotation.y]
+	if pair:
+		expected.append_array([other.get_meta("network_id"), other.rotation.y])
+		var pos := other.global_position
+		assert_array(moves).is_equal([other.get_meta("network_id"), pos.x, pos.y, pos.z])
+	assert_array(turns).is_equal(expected)
