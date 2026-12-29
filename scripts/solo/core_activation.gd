@@ -4773,6 +4773,22 @@ static func rolled_inches(gu: GameUnit, ring := false) -> float:
 	return float(_board_core.rolled_of(int(_sessions[host.unit_id]["handle"]), gu.unit_id, start_inches(host)))
 
 
+## The bands of an automatic move where each bearer of a joined unit rolled for himself, as the computer's move reads them
+## (`activation_bands`): advance and rush of the one who goes least far, `reach_own` the charge band of each, `charge` the furthest
+## of those. {} everywhere else: one number holds and the caller's own bands stand.
+static func bearer_bands(sc: SoloController, unit: GameUnit, target: GameUnit = null) -> Dictionary:
+	var kept: Variant = start_inches(acting(unit))
+	if not (kept is Dictionary) or (kept as Dictionary).is_empty():
+		return {}
+	var h := capture_sc(sc)
+	var bands := activation_bands(sc, h, unit, target, kept, {})
+	if h != 0:
+		sc._core_node_ready().release(h)
+	if not bands.has("reach_own"):
+		return {}
+	return {"advance": bands["advance"], "rush": bands["rush"], "charge": far_in(bands["reach_own"]), "reach_own": bands["reach_own"]}
+
+
 ## What the core is handed for `gu`'s open activation: one number, or `{unit id: inches}` of each bearer in a joined unit.
 static func start_inches(gu: GameUnit) -> Variant:
 	if gu == null or not _sessions.has(gu.unit_id):
@@ -6702,7 +6718,7 @@ static func hit_and_run(sc: SoloController, gu: GameUnit, after_shoot: bool, att
 			sc._apply_model_positions(models, to, [], r.get("pose", {}) if mover == gu else {})
 	var round_no := int(sc._current_round())
 	sc._sync_unit_latch(gu, "hit_and_run_round", round_no)
-	sc._sync_unit_latch(gu, "moved_round", round_no)
+	if int(gu.unit_properties.get("moved_round", -1)) != round_no: sc._sync_unit_latch(gu, "moved_round", round_no)
 	step_dice = int(r.get("dice", 0))
 	return true
 
@@ -6732,7 +6748,7 @@ static func dash_step(sc: SoloController, gu: GameUnit) -> Dictionary:
 			if not ps.is_empty():
 				sc._apply_model_positions(alive.slice(0, ps.size()), ps)
 	sc._sync_unit_latch(gu, "dash_round", round_no)
-	sc._sync_unit_latch(gu, "moved_round", round_no)
+	if int(gu.unit_properties.get("moved_round", -1)) != round_no: sc._sync_unit_latch(gu, "moved_round", round_no)
 	return r
 
 
@@ -7932,6 +7948,11 @@ static func _forget_start(main, seat: int) -> void:
 
 static func told_start(seat: int) -> Dictionary:
 	return _told_starts.get(seat, {})
+
+
+## At the host: the player of `seat` has an activation open here, or this table finishes it for them.
+static func seat_is_open(seat: int) -> bool:
+	return _told_starts.has(seat) or settling.has(seat)
 
 
 ## The host has lost a player: the time runs for every seat that has an activation open and nobody there.

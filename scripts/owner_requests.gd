@@ -119,6 +119,7 @@ func request(owner_peer: int, rq: Dictionary) -> Dictionary:
 			int(reply.get("peer", owner_peer)),
 			ActivationJournal.occurrence_of(reply.get("payload", {}))
 		)
+		_keep_if_unheard(req, reply)
 	waiters.erase(req)
 	return reply
 

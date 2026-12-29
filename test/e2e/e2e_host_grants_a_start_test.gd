@@ -697,3 +697,55 @@ func test_alone_nothing_is_asked() -> void:
 	var u := _t.unit("gf", 1, "Mine", 3, 1, 0.0, 12.0, {}, [])
 	assert_bool(await _t.main.core_activation_start(u)).is_true()
 	assert_bool(CoreActivation.session_open(u.unit_id)).is_true()
+
+
+## The open question after an End, or null.
+func _redeploy_card() -> PromptCard:
+	for c in _t.main.get_children():
+		if c is PromptCard and (c as PromptCard).title == "Ambush Re-Deployment":
+			return c
+	return null
+
+
+## After an End the player may still be asked whether the unit leaves for Ambush. Until that is answered nobody else begins,
+## against the computer as between two players: the unit would go while somebody already plays.
+func test_nobody_begins_while_a_guest_is_asked_after_the_end(leaves: bool, test_parameters := [[false], [true]]) -> void:
+	await _table(true)
+	SoloHarness.instant(_t.main, false)   # a batch table asks no question
+	var theirs := _unit("Theirs")
+	theirs.unit_properties["special_rules"] = ["Ambush", "Ambush Re-Deployment"]
+	_press("Theirs")
+	await _t.runner.simulate_frames(3)
+	_answer("")
+	await _t.runner.simulate_frames(5)
+	assert_bool(CoreActivation.session_open(theirs.unit_id)).override_failure_message("fixture: it is not played").is_true()
+	_t.net.wire.clear()
+	_t.main.radial_menu_controller.card_end_activation(theirs)
+	await _t.runner.simulate_frames(10)
+	var marks := func() -> int:
+		return _t.net.wire.filter(func(f: Dictionary) -> bool: return f["t"] == "rpc" and f["p"]["m"] == "sync_unit_activation").size()
+	assert_object(_redeploy_card()).override_failure_message("fixture: nothing is asked\n" + "\n".join(_t.lines)).is_not_null()
+	assert_int(marks.call()).override_failure_message("the host hears of the End while the question is open").is_equal(0)
+	_redeploy_card().resolve(leaves)
+	await _t.runner.simulate_frames(10)
+	assert_int(marks.call()).override_failure_message("\n".join(_t.lines)).is_equal(1)
+	assert_object(_redeploy_card()).override_failure_message("asked twice").is_null()
+	assert_bool(SoloController.unit_in_reserve(theirs)).is_equal(leaves)
+	var asked := _sent("activation_ask").filter(func(p: Dictionary) -> bool: return p.get("unit") == "")
+	assert_int(asked.size()).override_failure_message("the computer owes one answer:\n" + "\n".join(_t.lines)).is_equal(1)
+
+
+## The same for the host's own unit: a guest's start is refused as long as the question is open.
+func test_nobody_begins_while_the_host_is_asked_after_the_end() -> void:
+	await _table(false)
+	SoloHarness.instant(_t.main, false)   # a batch table asks no question
+	var mine := _unit("Mine")
+	mine.unit_properties["special_rules"] = ["Ambush", "Ambush Re-Deployment"]
+	await _press("Mine")
+	_t.main.radial_menu_controller.card_end_activation(mine)
+	await _t.runner.simulate_frames(10)
+	assert_object(_redeploy_card()).override_failure_message("fixture: nothing is asked\n" + "\n".join(_t.lines)).is_not_null()
+	assert_str(_asks(7, "Theirs")).contains("is playing Mine")
+	_redeploy_card().resolve(false)
+	await _t.runner.simulate_frames(3)
+	assert_bool(CoreActivation.session_open(mine.unit_id)).is_false()
