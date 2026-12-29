@@ -221,7 +221,7 @@ func test_host_mission_zones_fallen_marker_and_round_end_sync_to_partner(timeout
 	var u_p1 := _mirror_unit(pair, 1, "HostGuard", -12.0, 0.0)
 	var u_p2 := _mirror_unit(pair, 2, "PartnerGuard", -12.0, -18.0)
 	var u_ai := _mirror_unit(pair, 3, "AiGuard", 12.0, 18.0)
-	(u_p2["h"] as GameUnit).unit_properties["mission_reserve"] = true
+	hmain.solo_controller.mission_reserve_set([u_p2["h"] as GameUnit])
 
 	# Guest mission dropdown is locked in an online co-op room.
 	assert_bool(Facade.mission_dropdown_disabled(gmain)).override_failure_message(
@@ -362,3 +362,136 @@ func test_manual_play_notice_hidden_in_coop_room_and_kept_in_manual_two_human_ro
 	Facade.remote_phase_changed(gman, OPRArmyManager.GamePhase.PLAYING)
 	assert_str(Facade.log_text(gman).to_lower()).override_failure_message(
 		"Two-human Manual room PLAYING notice must still say 'manual'").contains("manual")
+
+
+## Case 5 (Point 1): A room state built BEFORE a partner's Ambush / mission-reserve arrival and
+## delivered AFTER it must NOT put ambush_reserve or mission_reserve back on the unit.
+func test_stale_room_state_after_partner_ambush_arrival_keeps_unit_on_table(timeout := 120000) -> void:
+	var pair := await _boot_pair(true)
+	var hmain: Node = pair["hmain"]
+	var gmain: Node = pair["gmain"]
+	var hrun: GdUnitSceneRunner = pair["hrun"]
+
+	var u_p2 := _mirror_unit(pair, 2, "PartnerAmbush", -12.0, -18.0, ["Ambush"])
+	hmain.solo_controller.mission_reserve_set([u_p2["h"] as GameUnit])
+	await hrun.simulate_frames(6)
+	assert_bool(SoloController.unit_in_reserve(u_p2["g"] as GameUnit)).is_true()
+	assert_bool(bool((u_p2["g"] as GameUnit).unit_properties.get("mission_reserve", false))).is_true()
+
+	# Capture a room state built BEFORE the partner's arrival.
+	var stale: Dictionary = Facade.build_coop_room_state(hmain)
+
+	# Partner sets the unit down from reserve (the same writes _solo_ambush_human_turn performs).
+	var gu_g: GameUnit = u_p2["g"] as GameUnit
+	gu_g.unit_properties["ambush_reserve"] = false
+	Facade.sync_unit_property(gmain, gu_g, "mission_reserve", null)
+	Facade.set_unit_visible(gmain, gu_g, true)
+	await hrun.simulate_frames(6)
+
+	# Deliver the stale room state built before arrival to the partner AFTER arrival.
+	Facade.apply_coop_room_state(gmain, stale)
+	assert_bool(SoloController.unit_in_reserve(gu_g)).override_failure_message(
+		"Stale room state must not set ambush_reserve true again on the partner's arrived unit").is_false()
+	assert_bool(bool(gu_g.unit_properties.get("mission_reserve", false))).override_failure_message(
+		"Stale room state must not set mission_reserve true again on the partner's arrived unit").is_false()
+	assert_bool(SoloController.unit_in_reserve(u_p2["h"] as GameUnit)).override_failure_message(
+		"Host must also clear ambush_reserve via the arrival visibility message").is_false()
+	assert_bool(bool((u_p2["h"] as GameUnit).unit_properties.get("mission_reserve", false))).override_failure_message(
+		"Host must also clear mission_reserve via sync_unit_property").is_false()
+
+
+## Case 6 (Point 2): When a partner sends a Re-Deployment answer while an older room state was in
+## flight, the host re-broadcasts coop_room_state after apply_remote so the partner ends up with
+## the accepted answer, not the stale empty snapshot.
+func test_host_rebroadcasts_room_state_after_remote_redeploy_answer(timeout := 120000) -> void:
+	var pair := await _boot_pair(true)
+	var hmain: Node = pair["hmain"]
+	var gmain: Node = pair["gmain"]
+	var hnet: WiredNet = pair["hnet"]
+	var gnet: WiredNet = pair["gnet"]
+	var hrun: GdUnitSceneRunner = pair["hrun"]
+
+	var stale: Dictionary = Facade.build_coop_room_state(hmain)
+	assert_array(stale.get("redeploy", [])).is_empty()
+
+	# Partner answers Re-Deployment (side 1 passes) and sends redeploy_step to host.
+	hnet.sent.clear()
+	gnet.send_command("redeploy_step", {"pid": 1, "unit": ""}, 1)
+	# Stale pre-answer state arrives at partner before host's fresh room-state reply lands.
+	Facade.apply_coop_room_state(gmain, stale)
+	await hrun.simulate_frames(10)
+
+	assert_int(_sent_cmd_count(hnet, "coop_room_state")).override_failure_message(
+		"Host must re-broadcast coop_room_state after apply_remote takes a partner answer").is_greater_equal(1)
+	assert_array(Facade.redeploy_snapshot(hmain)).is_equal([[1, ""]])
+	assert_array(Facade.redeploy_snapshot(gmain)).override_failure_message(
+		"Host's fresh coop_room_state must restore the partner's accepted Re-Deployment answer").is_equal([[1, ""]])
+
+
+## Case 7 (Point 3): A late-joining partner whose solo_controller is still null ensures the
+## controller in _apply_coop_room_state and receives non-default game_rounds and redeploy_done.
+func test_late_partner_without_controller_receives_game_rounds_and_redeploy_done(timeout := 120000) -> void:
+	var pair := await _boot_pair(true)
+	var hmain: Node = pair["hmain"]
+	var gmain: Node = pair["gmain"]
+	var hrun: GdUnitSceneRunner = pair["hrun"]
+
+	Facade.clear_solo_controller(gmain)
+	assert_object(gmain.solo_controller).is_null()
+
+	hmain.solo_controller.game_rounds = 6
+	Facade.set_redeploy_done(hmain, true)
+	Facade.broadcast_coop_room_state(hmain, 42)
+	await hrun.simulate_frames(8)
+
+	assert_object(gmain.solo_controller).override_failure_message(
+		"_apply_coop_room_state must create solo_controller when null on a late partner").is_not_null()
+	assert_int(gmain.solo_controller.game_rounds).override_failure_message(
+		"Late partner without controller must receive non-default game_rounds = 6").is_equal(6)
+	assert_bool(Facade.redeploy_done(gmain)).override_failure_message(
+		"Late partner without controller must receive redeploy_done = true").is_true()
+
+
+## Case 8 (Point 4): Take the coop_room_state payload off the wire, wipe SoloController statics
+## (mission_reset + roles cleared), hand the payload to the partner alone, and verify destroyed
+## marker, victory points, and mission roles are restored purely from the wire payload.
+func test_partner_restores_markers_vp_and_roles_from_wire_payload_after_static_reset(timeout := 120000) -> void:
+	var pair := await _boot_pair(true)
+	var hmain: Node = pair["hmain"]
+	var gmain: Node = pair["gmain"]
+	var hnet: WiredNet = pair["hnet"]
+	var hrun: GdUnitSceneRunner = pair["hrun"]
+
+	Facade.select_mission_via_dropdown(hmain, "sabotage")
+	Facade.apply_mission(hmain, 7)
+	await hrun.simulate_frames(6)
+	SoloController.mission_roles = {"attacker": 1, "defender": 3}
+	SoloController.mission_markers[0]["destroyed"] = true
+	SoloController.mission_vp = [5, 2]
+
+	hnet.sent.clear()
+	Facade.broadcast_coop_room_state(hmain, 42)
+	var captured: Dictionary = {}
+	for e in hnet.sent:
+		if str((e as Dictionary).get("t", "")) == "coop_room_state":
+			captured = ((e as Dictionary).get("p", {}) as Dictionary).duplicate(true)
+	# Drain the deferred delivery, then completely wipe SoloController statics and partner mission id.
+	await hrun.simulate_frames(6)
+	SoloController.mission_reset("end", {})
+	SoloController.mission_roles = {}
+	Facade.clear_mission_id(gmain)
+	assert_str(Facade.mission_id(gmain)).is_equal("")
+	assert_bool(SoloController.mission_markers.is_empty()).is_true()
+	assert_array(SoloController.mission_vp).is_equal([0, 0])
+	assert_bool(SoloController.mission_roles.is_empty()).is_true()
+
+	# Hand the captured wire payload to partner alone and assert statics are reconstructed.
+	Facade.apply_coop_room_state(gmain, captured)
+	assert_str(Facade.mission_id(gmain)).override_failure_message(
+		"Partner must restore mission id 'sabotage' from wire payload").is_equal("sabotage")
+	assert_bool(SoloController.mission_markers.size() > 0 and bool((SoloController.mission_markers[0] as Dictionary).get("destroyed", false))).override_failure_message(
+		"Partner must restore destroyed marker flag from wire payload").is_true()
+	assert_array(SoloController.mission_vp).override_failure_message(
+		"Partner must restore victory points [5, 2] from wire payload").is_equal([5, 2])
+	assert_dict(SoloController.mission_roles).override_failure_message(
+		"Partner must restore mission roles from wire payload").is_equal({"attacker": 1, "defender": 3})

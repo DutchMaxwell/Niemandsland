@@ -3785,20 +3785,13 @@ func _build_coop_room_state() -> Dictionary:
 	var fsm := {}
 	for k: String in ["phase", "human_turn", "winner_is_ai", "phase_i", "phase_left", "human_out", "ai_edge"]:
 		if _solo_deploy_fsm.has(k): fsm[k] = _solo_deploy_fsm[k]
-	var m_res: Array = []
-	var a_res: Array = []
-	if opr_army_manager != null:
-		for u in opr_army_manager.get_all_game_units():
-			var gu := u as GameUnit
-			if gu != null and bool(gu.unit_properties.get("mission_reserve", false)): m_res.append(gu.unit_id)
-			if gu != null and bool(gu.unit_properties.get("ambush_reserve", false)): a_res.append(gu.unit_id)
 	return {
 		"mission": SoloController.mission_state_to_dict(_solo_mission_id),
 		"game_rounds": solo_controller.game_rounds if solo_controller != null else _solo_mission_rounds(_solo_mission_id),
 		"objectives": objs,
 		"deploy_axis": terrain_overlay.deployment_axis if terrain_overlay != null else "z",
 		"deploy_flipped": terrain_overlay.deployment_colors_flipped if terrain_overlay != null else false,
-		"deploy_fsm": fsm, "mission_reserves": m_res, "ambush_reserves": a_res,
+		"deploy_fsm": fsm,
 		"redeploy": _redeploy_setup.snapshot(),
 		"redeploy_done": solo_controller._redeploy_done if solo_controller != null else false,
 		"pending_replies": _solo_pending_replies, "ai_took_last_activation": _solo_ai_took_last_activation,
@@ -3812,6 +3805,7 @@ func _broadcast_coop_room_state(target_peer: int = 0) -> void:
 
 func _apply_coop_room_state(s: Dictionary) -> void:
 	if not _online_ai_room() or _turn_is_host(): return
+	_ensure_solo_controller()
 	if s.get("mission") is Dictionary:
 		_solo_mission_id = SoloController.mission_state_from_dict(s["mission"])
 		if solo_controller != null and s.has("game_rounds"): solo_controller.game_rounds = int(s["game_rounds"])
@@ -3837,16 +3831,6 @@ func _apply_coop_room_state(s: Dictionary) -> void:
 				terrain_overlay.set_objective_carried(i, carried or hidden)
 			_solo_sync_relic_map()
 	if s.get("deploy_fsm") is Dictionary: _solo_deploy_fsm = (s["deploy_fsm"] as Dictionary).duplicate(true)
-	if opr_army_manager != null and s.get("mission_reserves") is Array and s.get("ambush_reserves") is Array:
-		var m_set := {}; var a_set := {}
-		for id in s["mission_reserves"]: m_set[str(id)] = true
-		for id in s["ambush_reserves"]: a_set[str(id)] = true
-		for u in opr_army_manager.get_all_game_units():
-			var gu := u as GameUnit
-			if gu == null: continue
-			if m_set.has(gu.unit_id): gu.unit_properties["mission_reserve"] = true
-			else: gu.unit_properties.erase("mission_reserve")
-			gu.unit_properties["ambush_reserve"] = a_set.has(gu.unit_id)
 	if s.get("redeploy") is Array: _redeploy_setup.restore(s["redeploy"])
 	if solo_controller != null and s.has("redeploy_done"): solo_controller._redeploy_done = bool(s["redeploy_done"])
 	if s.has("pending_replies"): _solo_pending_replies = int(s["pending_replies"])
@@ -5562,7 +5546,6 @@ func _solo_mission_reserves_set_aside() -> void:
 			_log_rule_event(BattleLog.Category.GENERAL, "%s sets %d unit(s) aside in reserve (%s) — each arrives on %d+ from round %d" % [
 				_solo_player_label(slot), units.size(), ", ".join(names), int(cfg.get("arrive_on", 4)),
 				int(cfg.get("from_round", 2))], slot == solo_controller.ai_slot)
-	_broadcast_coop_room_state()
 
 
 ## D11a (Last Stand, R8a): a covered side's unit that is destroyed for the FIRST time comes back as a
@@ -5598,7 +5581,6 @@ func _solo_recycle_if_due(gu: GameUnit) -> void:
 	solo_controller.mission_reserve_set([copy])
 	_log_rule_event(BattleLog.Category.GENERAL, "%s is destroyed — a full-strength copy returns to reserve ONCE, arriving on %d+ from round %d" % [
 		gu.get_name(), int(cfg.get("arrive_on", 6)), int(cfg.get("from_round", 2))], pid == solo_controller.ai_slot)
-	_broadcast_coop_room_state()
 
 
 ## D11a adapter: a covered side the core door mission_reserve_round says has no unit on the table at this round start
@@ -5616,7 +5598,7 @@ func _solo_recycle_reserves_lost(round_number: int) -> void:
 		for gu in held:
 			names.append((gu as GameUnit).get_name())
 			(gu as GameUnit).unit_properties["ambush_reserve"] = false
-			(gu as GameUnit).unit_properties.erase("mission_reserve")
+			_sync_unit_property(gu as GameUnit, "mission_reserve", null)
 			solo_controller.ambush_reserve.erase(gu)
 			for m in (gu as GameUnit).models:
 				(m as ModelInstance).is_alive = false
@@ -12986,7 +12968,7 @@ func _solo_ambush_human_turn(round_number: int, pool: Array) -> Array:
 			var gu := g as GameUnit
 			var was_mission := bool(gu.unit_properties.get("mission_reserve", false))
 			gu.unit_properties["ambush_reserve"] = false
-			gu.unit_properties.erase("mission_reserve")   # D8a: on the table now, an ordinary unit (as _finish_reserve_arrival)
+			_sync_unit_property(gu, "mission_reserve", null)   # D8a: on the table now, an ordinary unit (as _finish_reserve_arrival)
 			_sync_unit_property(gu, "ambush_arrived_round", opr_army_manager.current_round)   # MP: the table that ends the round reads the seize lock
 			_sync_unit_property(gu, "ambush_return_round", null)   # a Re-Deployment return date is spent
 			_solo_set_unit_visible(gu, true)
@@ -17867,7 +17849,9 @@ func _on_network_command(type: String, payload: Variant, _from_peer: int) -> voi
 	elif type == "coordinate_activation" and payload is Dictionary:
 		_receive_coordinate(payload, _from_peer)
 	elif type == "redeploy_step" and payload is Dictionary:
+		var before_n := _redeploy_setup.snapshot().size()
 		_redeploy_setup.apply_remote(self, payload, _from_peer)
+		if _redeploy_setup.snapshot().size() != before_n: _broadcast_coop_room_state()
 	elif type == "coop_room_state" and _from_peer == 1 and payload is Dictionary:
 		await save_manager.restore_settled()
 		_apply_coop_room_state(payload)

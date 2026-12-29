@@ -118,3 +118,46 @@ static func set_fast_batch(main: Node) -> void:
 	main._solo_fast = true
 	main._solo_batch = true
 	main._solo_auto_saves = true
+
+
+static func build_coop_room_state(main: Node) -> Dictionary:
+	return main._build_coop_room_state()
+
+
+static func apply_coop_room_state(main: Node, state: Dictionary) -> void:
+	main._apply_coop_room_state(state)
+
+
+static func broadcast_coop_room_state(main: Node, target_peer: int = 0) -> void:
+	main._broadcast_coop_room_state(target_peer)
+
+
+static func sync_unit_property(main: Node, gu: GameUnit, key: String, val: Variant) -> void:
+	main._sync_unit_property(gu, key, val)
+
+
+static func set_unit_visible(main: Node, gu: GameUnit, vis: bool) -> void:
+	main._solo_set_unit_visible(gu, vis)
+
+
+static func clear_solo_controller(main: Node) -> void:
+	if main.solo_controller != null:
+		main.solo_controller.free()
+		main.solo_controller = null
+
+
+static func set_redeploy_done(main: Node, done: bool) -> void:
+	if main.solo_controller != null:
+		main.solo_controller._redeploy_done = done
+
+
+static func redeploy_done(main: Node) -> bool:
+	return main.solo_controller != null and bool(main.solo_controller._redeploy_done)
+
+
+static func clear_mission_id(main: Node) -> void:
+	main._solo_mission_id = ""
+
+
+static func ensure_solo_controller(main: Node) -> void:
+	main._ensure_solo_controller()

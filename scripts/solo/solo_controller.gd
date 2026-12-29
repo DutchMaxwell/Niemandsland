@@ -8359,7 +8359,8 @@ func mission_reserve_set(units: Array) -> void:
 		if gu == null:
 			continue
 		gu.unit_properties["ambush_reserve"] = true
-		gu.unit_properties["mission_reserve"] = true
+		_sync_unit_latch(gu, "mission_reserve", true)
+		if network_manager != null and network_manager.has_method("broadcast_unit_visible"): network_manager.broadcast_unit_visible(gu, true)
 		if int(gu.unit_properties.get("player_id", 0)) == ai_slot and not ambush_reserve.has(gu):
 			ambush_reserve.append(gu)
 
@@ -8667,7 +8668,7 @@ func _finish_reserve_arrival(unit: GameUnit, spot: Vector2, occupied: Array, rad
 	_sync_unit_latch(unit, "ambush_arrived_round", round_no)
 	if unit.unit_properties.has("ambush_return_round"):
 		_sync_unit_latch(unit, "ambush_return_round", null)
-	unit.unit_properties.erase("mission_reserve")   # D8a: on the table now, an ordinary unit
+	_sync_unit_latch(unit, "mission_reserve", null)   # D8a: on the table now, an ordinary unit
 
 
 # === Human Ambush reserves (field-test finding 5 — the game must ASK) ========================
