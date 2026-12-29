@@ -287,8 +287,8 @@ func test_shot_closes_the_other_players_move(coop: bool, test_parameters := [[fa
 	assert_bool(RoundHarness.ai_wait_shown(t.main)).override_failure_message("held by the wait, not by the rule").is_false()
 
 
-func _fallen_bot() -> GameUnit:
-	await _online(false)
+func _fallen_bot(coop := false) -> GameUnit:
+	await _online(coop)
 	var u := t.unit("gf", 1, "Bots", 2, 1, 0, 0, {}, ["Reanimation"])
 	var dead := u.models[1] as ModelInstance
 	dead.wounds_current = 0
@@ -308,12 +308,19 @@ func _assert_one_return(u: GameUnit) -> void:
 		assert_int(sent[0].p.a[1]).is_equal(1)
 
 
-func test_a_round_change_during_the_roll_keeps_the_opening_round() -> void:
-	var u := await _fallen_bot()
-	t.main.dice_roller_control.roll_started.connect(func() -> void: t.main.opr_army_manager.current_round = 2, CONNECT_ONE_SHOT)
-	await t.main.begin_activation(u)
+func test_the_partner_advances_the_round_during_the_guests_roll() -> void:
+	var u := await _fallen_bot(true)
+	t.main.dice_roller_control.roll_started.connect(func() -> void: t.net.sync_round_advance(false), CONNECT_ONE_SHOT)
+	await t.main.radial_menu_controller.card_start_activation(u)
 	assert_int(t.main.opr_army_manager.current_round).is_equal(2)
-	_assert_one_return(u)
+	assert_bool(u.models[1].is_alive).is_false()
+	assert_int(u.models[1].wounds_current).is_zero()
+	assert_bool(u.unit_properties.has("reanimated_round")).is_false()
+	assert_bool(u.unit_properties.has("activation_started_round")).is_false()
+	assert_bool(CoreActivation.start_running(t.main, u)).is_false()
+	assert_bool(CoreActivation.session_open(u.unit_id)).is_false()
+	assert_bool(t.net.wire.any(func(f: Dictionary) -> bool: return f.t == "rpc" and f.p.m == "sync_reanimation")).is_false()
+	assert_int(t.count("Bots cannot finish its activation start because the round changed")).is_equal(1)
 
 
 func test_a_guest_losing_the_link_during_the_roll_can_start_again() -> void:

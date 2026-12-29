@@ -1,5 +1,6 @@
 extends GdUnitTestSuite
 
+const ArmyImportFlow := preload("res://test/support/army_import_flow.gd")
 const Boot := preload("res://test/e2e/e2e_boot.gd")
 const INCH := 0.0254
 const ArrivalFacade := preload("res://test/support/arrival_facade.gd")
@@ -13,6 +14,9 @@ class Offers extends "res://scripts/main.gd":
 	var tape := []
 	var toasts := []
 	var hold_first := false
+
+	func run_start(carrier: GameUnit, start: Dictionary) -> bool:
+		return await _run_start_rules(carrier, start)
 
 	func offer(carrier: GameUnit) -> bool:
 		return await _solo_try_spawn(carrier)
@@ -138,6 +142,47 @@ func test_next_round_waits_while_the_first_spawn_offer_is_open() -> void:
 	assert_bool(CoreActivation.finish_start_mark(table, carrier, mark)).is_true()
 	await table._do_next_round(1)
 	assert_int(table.opr_army_manager.current_round).override_failure_message("Next Round is still held after the start").is_equal(2)
+
+
+func test_the_guest_loses_the_host_while_spawn_waits(pause: bool, test_parameters := [[true], [false]]) -> void:
+	var table: Offers = auto_free(Offers.new())
+	table.opr_army_manager = _main.opr_army_manager
+	table.opr_army_manager.current_round = 1
+	table.battle_log = _main.battle_log
+	table.network_status_label = _main.network_status_label
+	var net: SkirmishTable.WireNet = auto_free(SkirmishTable.WireNet.new())
+	net.is_host = false
+	net.army_manager = table.opr_army_manager
+	table.network_manager = net
+	table.hold_first = true
+	var carrier := _carrier()
+	var second := ModelInstance.from_dict(carrier.models[0].to_dict())
+	second.unit = carrier
+	second.node = carrier.models[0].node
+	carrier.models.append(second)
+	var start := {}
+	var done := [false]
+	var job := func() -> void:
+		await table.run_start(carrier, start)
+		done[0] = true
+	job.call()
+	assert_array(table.tape).has_size(1)
+	var duplicate := {}
+	await table.run_start(carrier, duplicate)
+	assert_bool(duplicate.get("cut", false)).is_true()
+	assert_bool(CoreActivation.start_running(table, carrier)).is_true()
+	if pause:
+		ArmyImportFlow.host_paused(table)
+	else:
+		net.active = false
+	net.wire.clear()
+	table.resume_offer.emit()
+	assert_array(table.tape).has_size(1)
+	assert_bool(done[0]).is_true()
+	assert_bool(start.get("cut", false)).is_true()
+	assert_bool(CoreActivation.start_running(table, carrier)).is_false()
+	assert_bool(carrier.unit_properties.has("activation_started_round")).is_false()
+	assert_array(net.wire).is_empty()
 
 
 func test_failed_insertion_holds_only_this_round_and_success_survives_reload() -> void:

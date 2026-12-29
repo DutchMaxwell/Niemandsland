@@ -7375,23 +7375,20 @@ func begin_activation(unit: GameUnit, start: Dictionary = {}) -> bool:
 
 func _run_start_rules(host: GameUnit, start: Dictionary) -> bool:
 	var mark: Array = CoreActivation.begin_start_mark(self, host)
-	if mark.is_empty(): return false
-	var spawned: bool = await _solo_try_spawn(host)
+	var spawned: bool = not mark.is_empty() and await _solo_try_spawn(host)
 	if not CoreActivation.start_mark_live(self, host, mark):
 		CoreActivation.finish_start_mark(self, host, mark)
 		start["cut"] = true
 		return spawned
 	var started: Dictionary = await CoreActivation.run_start(self, host)
-	if CoreActivation.finish_start_mark(self, host, mark) and not started.get("cut", false):
-		var round_no: int = started.get("round", opr_army_manager.current_round)
-		if started.has("reanimation"):
-			host.unit_properties["activation_started_round"] = round_no
-			if not _mp_applying_remote_state and network_manager != null and network_manager.has_method("broadcast_reanimation"):
-				network_manager.broadcast_reanimation(host.unit_id, round_no, started.reanimation)
-		else:
-			_sync_unit_property(host, "activation_started_round", round_no)
-	else:
+	if not CoreActivation.finish_start_mark(self, host, mark):
 		start["cut"] = true
+	elif started.has("reanimation"):
+		host.unit_properties["activation_started_round"] = opr_army_manager.current_round
+		if not _mp_applying_remote_state and network_manager != null and network_manager.has_method("broadcast_reanimation"):
+			network_manager.broadcast_reanimation(host.unit_id, opr_army_manager.current_round, started.reanimation)
+	else:
+		_sync_unit_property(host, "activation_started_round", opr_army_manager.current_round)
 	return spawned or bool(started.get("acted", false))
 
 
@@ -22001,6 +21998,7 @@ func _solo_plan_teleport(unit: GameUnit, report: Dictionary) -> bool:
 
 
 func _solo_try_spawn(unit: GameUnit) -> bool:
+	var mark := CoreActivation.start_mark(unit)
 	var placed := false
 	var core: Object = ClassDB.instantiate("NmlCore")
 	var members: Array = [unit] + unit.get_attached_heroes()
@@ -22030,6 +22028,7 @@ func _solo_try_spawn(unit: GameUnit) -> bool:
 				offered = offered.merged({key: opr_army_manager.current_round}, true)
 				_sync_unit_property(member, "spawn_offered_round", offered)
 				var inserted := await _solo_create_rule_unit(member, model, str(raw), plan.reach, "spawn")
+				if not mark.is_empty() and not CoreActivation.start_mark_live(self, unit, mark): return placed
 				spent = spent.merged(core.spawn_commit(key, inserted), true)
 				_sync_unit_property(member, "spawn_spent", spent)
 				placed = placed or inserted
@@ -22038,6 +22037,8 @@ func _solo_try_spawn(unit: GameUnit) -> bool:
 
 func _solo_create_rule_unit(carrier: GameUnit, anchor: ModelInstance, raw: String,
 		reach_in: float, origin: String, pooled_casualty := false) -> bool:
+	var host := _solo_combat_unit(carrier)
+	var mark := CoreActivation.start_mark(host) if origin == "spawn" else []
 	var rule := RulesRegistry.base_rule_name(raw)
 	var pattern := RegEx.new()
 	pattern.compile("^[^(]+\\((.+) \\[(\\d+)\\]\\)$")
@@ -22055,6 +22056,7 @@ func _solo_create_rule_unit(carrier: GameUnit, anchor: ModelInstance, raw: Strin
 	var faction := RulesRegistry.faction_of_unit(carrier)
 	var profile: OPRApiClient.OPRUnit = await opr_army_manager.api_client.named_unit_profile(
 		army.army_id if army != null else "", RulesRegistry.system_of_unit(carrier), faction, unit_name, count)
+	if not mark.is_empty() and not CoreActivation.start_mark_live(self, host, mark): return false
 	if profile == null:
 		_log_rule_event(BattleLog.Category.GENERAL, "%s: %s profile is unavailable" % [rule, unit_name], true)
 		return false
@@ -22062,6 +22064,7 @@ func _solo_create_rule_unit(carrier: GameUnit, anchor: ModelInstance, raw: Strin
 	var interactive := not (remote or _solo_batch or _solo_is_ai_unit(carrier)) and DisplayServer.get_name() != "headless"
 	if interactive and not await _solo_confirm_rule_unit(rule, unit_name, count):
 		return false
+	if not mark.is_empty() and not CoreActivation.start_mark_live(self, host, mark): return false
 	var radius := float(maxi(profile.base_size_round, maxi(profile.base_width_mm, profile.base_depth_mm))) * 0.0005
 	if radius <= 0.0:
 		radius = SeparationChecker.DEFAULT_BASE_RADIUS_M
@@ -22085,6 +22088,7 @@ func _solo_create_rule_unit(carrier: GameUnit, anchor: ModelInstance, raw: Strin
 		positions = await _solo_rule_unit_ghost(shape, zone, blockers, bounds)
 	elif remote:
 		positions = await _reinforcement_owner_spots(carrier, [rule, unit_name, count, shape, zone, blockers, bounds, positions], positions, "rule_unit")
+	if not mark.is_empty() and not CoreActivation.start_mark_live(self, host, mark): return false
 	if CoreActivation.left_behind(self, carrier): return false
 	# A lethal regiment hit has already decided the casualty. Its last model still
 	# blocks space above until Split finishes and the pool takes the final wound.

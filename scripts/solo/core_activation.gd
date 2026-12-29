@@ -2348,20 +2348,13 @@ static func run_start(main, unit: GameUnit) -> Dictionary:
 	var t: Array = [{"t": "begin"}, {"t": "start"}]
 	var rolled := false
 	var successes := 0
-	var outcome := {"acted": false}
-	var table_no := _tables
-	var table_gen: int = main._table_generation
-	var guest: bool = main.network_manager != null and main.network_manager.is_multiplayer_active() and not main.network_manager.is_host
-	var arrival: int = main._states_arrived   # A host pause expires the guest's table even while its relay link is up.
+	var acted := false
+	var outcome := {}
+	var mark := start_mark(unit)
+	var standalone := mark.is_empty()
+	if standalone: mark = begin_start_mark(main, unit)
 	for _step in 8:
-		if _tables != table_no or main._table_generation != table_gen:
-			_say_cut(main, unit)
-			break
-		if guest and (arrival != main._states_arrived or main.network_manager == null or not main.network_manager.is_multiplayer_active()):
-			if main.battle_log != null:
-				main.battle_log.log_event(BattleLog.Category.GENERAL, "%s cannot finish Reanimation because the connection was lost." % unit.get_name())
-			outcome = {"acted": false, "cut": true}
-			break
+		if not start_mark_live(main, unit, mark): break
 		var inputs := t
 		if not main._solo_batch and not main._solo_both_ai:
 			var probes := reanimation_probes(main, unit, t)
@@ -2371,7 +2364,6 @@ static func run_start(main, unit: GameUnit) -> Dictionary:
 		var kind_step := str(r.get("step", ""))
 		if kind_step == "need_roll":
 			rolled = true
-			outcome["acted"] = true
 			var target := int(r.get("target", 5))
 			var label: String = "AI (%s)" % unit.get_name() if ai else main._roller_label(unit)
 			var purpose := "Reanimation: %d+ restores models/wounds" % target
@@ -2412,13 +2404,14 @@ static func run_start(main, unit: GameUnit) -> Dictionary:
 			var landed := _land_reanimation(main, unit, r.get("revived", []), r.get("healed", []), alive_slots, dead_pools)
 			if rolled or bool(r["shaken_skip"]) or not landed.restored.is_empty():
 				unit.unit_properties["reanimated_round"] = cur_round
-				outcome["round"] = cur_round
 				outcome["reanimation"] = landed.restored
-			outcome["acted"] = rolled or int(landed["models"]) > 0 or int(landed["wounds"]) > 0
+			acted = rolled or int(landed["models"]) > 0 or int(landed["wounds"]) > 0
 			break
 		push_error("CoreActivation.run_start: %s unexpected step %s" % [unit.get_name(), r])
 		break
 	core.release(h)
+	if standalone: finish_start_mark(main, unit, mark)
+	outcome["acted"] = acted or rolled
 	return outcome
 
 
@@ -7611,7 +7604,7 @@ static func moved_while_shaken(main, gu: GameUnit) -> bool:
 
 ## The activation a rejoin cut: its unit, the round, where Cancel would have put each model (by network id) and the move marks.
 static var _cut: Dictionary = {}
-## Starts that are waiting on this table: acting unit instance id -> [main table generation, core table count].
+## Running starts by unit instance. Each mark holds the table generations, round and guest arrival (-1 for host or offline).
 static var _starts_running: Dictionary = {}
 ## Units whose cut line this table has already said (acting unit instance id): one line per cut.
 static var _cut_said: Dictionary = {}
@@ -7947,12 +7940,16 @@ static func note_exit(main, gu: GameUnit, transport: GameUnit) -> void:
 		push_error("note_exit: the core does not take the place where %s left %s" % [gu.get_name(), transport.get_name()])
 
 
+static func start_mark(gu: GameUnit) -> Array:
+	return _starts_running.get(gu.get_instance_id(), [])
+
+
 ## Whether `gu`'s own start is running on this table.
 static func start_running(main, gu: GameUnit) -> bool:
 	if gu == null:
 		return false
 	var stored: Array = _starts_running.get(gu.get_instance_id(), [])
-	return stored.size() == 2 and int(stored[0]) == int(main._table_generation) and int(stored[1]) == _tables \
+	return stored.size() == 4 and int(stored[0]) == int(main._table_generation) and int(stored[1]) == _tables \
 		and main.opr_army_manager.get_game_unit_by_id(gu.unit_id) == gu
 
 
@@ -7963,30 +7960,29 @@ static func begin_start_mark(main, gu: GameUnit) -> Array:
 	var key := gu.get_instance_id()
 	if _starts_running.has(key):
 		return []
-	var mark: Array = [int(main._table_generation), _tables]
+	var guest: bool = main.network_manager != null and main.network_manager.is_multiplayer_active() and not main.network_manager.is_host
+	var mark: Array = [int(main._table_generation), _tables, main.opr_army_manager.current_round, main._states_arrived if guest else -1]
 	_starts_running[key] = mark
 	return mark
 
 
 ## True while `mark` is the running start of `gu` on this very table and unit.
 static func start_mark_live(main, gu: GameUnit, mark: Array) -> bool:
-	if gu == null or mark.size() != 2:
-		return false
-	var stored: Array = _starts_running.get(gu.get_instance_id(), [])
-	return stored.size() == 2 and int(stored[0]) == int(mark[0]) and int(stored[1]) == int(mark[1]) \
-		and int(main._table_generation) == int(mark[0]) and _tables == int(mark[1]) \
-		and main.opr_army_manager.get_game_unit_by_id(gu.unit_id) == gu
+	return start_running(main, gu) and is_same(start_mark(gu), mark) and main.opr_army_manager.current_round == mark[2] \
+		and (mark[3] < 0 or (main._states_arrived == mark[3] and main.network_manager != null and main.network_manager.is_multiplayer_active()))
 
 
-## Clears `mark` if it is still this unit's running start; false and the one cut line when the table or unit went.
+## Release only this start, even if a different start already runs on the replacement table.
 static func finish_start_mark(main, gu: GameUnit, mark: Array) -> bool:
 	var live: bool = start_mark_live(main, gu, mark)
-	if gu != null and mark.size() == 2:
-		var stored: Array = _starts_running.get(gu.get_instance_id(), [])
-		if stored.size() == 2 and int(stored[0]) == int(mark[0]) and int(stored[1]) == int(mark[1]):
-			_starts_running.erase(gu.get_instance_id())
-	if not live and gu != null:
-		_say_cut(main, gu)
+	if not live and gu != null and not mark.is_empty():
+		if not start_running(main, gu):
+			_say_cut(main, gu)
+		elif main.battle_log != null:
+			var why := "the round changed" if mark[2] != main.opr_army_manager.current_round else "the connection was lost"
+			main.battle_log.log_event(BattleLog.Category.GENERAL, "%s cannot finish its activation start because %s." % [gu.get_name(), why])
+	if gu != null and is_same(start_mark(gu), mark):
+		_starts_running.erase(gu.get_instance_id())
 	return live
 
 
