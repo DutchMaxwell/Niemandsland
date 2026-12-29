@@ -1857,7 +1857,7 @@ static func drive(main, h: int, unit: GameUnit, transcript: Array, ai: bool,
 			# Only the placement check names the action in the limit. A later Hit & Run can turn by the same angle.
 			if ai and not attacked and log_text.begins_with("Pivot:") and not _ai_block(main.solo_controller, unit).is_empty():
 				var turn := log_text.rsplit(" degrees (", true, 1)
-				if turn.size() == 2 and turn[1].contains(": up to ") and main.solo_controller.board_clamp_notes.any(
+				if turn.size() == 2 and turn[1].contains("up to ") and main.solo_controller.board_clamp_notes.any(
 					func(note): return str(note).begins_with(turn[0] + " degrees (")
 				):
 					continue
@@ -5215,7 +5215,7 @@ static func pickup_paths(main, gu: GameUnit) -> Dictionary:
 	return paths
 
 
-const DROP_STATE_KEYS := ["overrun", "core_jump", "table_strike", "strafe_receipt", "pick_line", "dragged_while_shaken", "said_drop"]
+const DROP_STATE_KEYS := ["overrun", "core_jump", "table_strike", "strafe_receipt", "pick_line", "dragged_while_shaken"]
 
 
 ## Mirrors PENDING_EPOCH_AOFR_CHARGE_ALIGN in core/nml-core/src/acts.rs.
