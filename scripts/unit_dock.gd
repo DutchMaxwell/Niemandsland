@@ -730,13 +730,14 @@ func _fill_presented(unit: GameUnit) -> void:
 ## the card's width — a single pre-layout measure assumed one row and casters/heavily-equipped units
 ## spilled out of the card (maintainer). Measure once for a rough fit, let the layout settle two frames,
 ## then re-measure and re-seat the card.
-func _resize_presented_to_fit(content: Control) -> void:
+func _resize_presented_to_fit(content: Control, wait_frames := 2) -> void:
 	# Rough pre-layout size only while hidden (first present): applying it to a visible card shrank it
 	# for two frames before the exact measure grew it back — a visible bob on every rebuild.
-	if not _presented.visible:
+	if not _presented.visible and wait_frames == 2:
 		_presented.size = Vector2(PCARD_W, _presented_height(content))
-	await get_tree().process_frame
-	await get_tree().process_frame
+	if wait_frames > 0:
+		get_tree().process_frame.connect(_resize_presented_to_fit.bind(content, wait_frames - 1), CONNECT_ONE_SHOT)
+		return
 	if not is_instance_valid(content) or not content.is_inside_tree():
 		return   # card was rebuilt meanwhile — the newer pass sizes itself
 	var h: float = _presented_height(content)
