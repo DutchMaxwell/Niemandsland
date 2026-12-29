@@ -946,6 +946,31 @@ func test_a_question_closes_when_its_asker_is_lost(asker: int, stays: int, test_
 		await get_tree().process_frame
 
 
+## The same for the two questions that cost something: tokens for the cast, and the hits of an attack that is now settled again.
+func test_help_and_parry_close_when_their_asker_is_lost(id: String, ctx: Dictionary, test_parameters := [
+		["boost:u0:u1:0", {"mode": "boost", "caster": "Seer", "spell": "Bolt", "targets": "Foe", "base": 4, "boost": 0}],
+		["parry_pick:u0:u1:melee:strike#1", {"parry": {"blocked": 2, "recommendation": [2], "mark": "m",
+			"groups": [{"count": 3, "sources": ["Swords"]}]}}]]) -> void:
+	_fake_session({1: 1, GUEST_PEER: 2}, {GUEST_PEER: "Guest"})
+	SoloHarness.instant(_main, false)
+	var unit := _unit(1, "Rifles")
+	_rejoin.owner_receives({"req": 89, "rs": "s1", "unit": unit.unit_id, "kind": "choice", "count": 0, "target": 0, "purpose": "",
+		"ask": {"choice": {"id": id, "options": ["0", "1", "2"], "wounds": 0, "ctx": ctx}}}, GUEST_PEER)
+	for _i in 6:
+		await get_tree().process_frame
+	var open := _main.find_children("*", "PromptCard", true, false).filter(func(c: Node) -> bool: return c.visible)
+	assert_int(open.size()).override_failure_message("fixture: no card").is_equal(1)
+	_end_session()
+	_main.network_manager.player_disconnected.emit(GUEST_PEER)
+	for _i in 6:
+		await get_tree().process_frame
+	assert_array(_main.find_children("*", "PromptCard", true, false).filter(func(c: Node) -> bool: return c.visible)) \
+		.override_failure_message("still asked for a player who is gone").is_empty()
+	_rejoin.cancel_on_wire(89, "s1", GUEST_PEER)
+	for _i in 6:
+		await get_tree().process_frame
+
+
 ## A copy of a question that was sent again arrives after its asker has cancelled it, or the cancel overtakes the first copy:
 ## no card opens. The same number from another asker is another question.
 func test_a_cancelled_question_stays_closed(card_was_open: bool, test_parameters := [[true], [false]]) -> void:
