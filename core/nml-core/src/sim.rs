@@ -20,7 +20,7 @@ mod step_after;
 
 pub(crate) use hero_alone::{acting_rules, flies_over_dangerous, ignores_difficult, over_dangerous, rules_member, standing_member};
 use charge_closest::ChargeClosest;
-use hero_alone::{note_step, step_taken, this_round};
+use hero_alone::{marks_set, note_step, step_taken, this_round, MoveMarks};
 use std::borrow::Cow;
 use std::collections::HashMap;
 use std::rc::Rc;
@@ -6400,6 +6400,7 @@ fn tray_hit_and_run_said(
     let own = if us.hit_and_run_move_in > 0.0 { us.hit_and_run_move_in } else { HIT_AND_RUN_MOVE_IN };
     let band = each.as_deref().map_or(own, step_after::least_in);
     let who = each.map_or(vec![unit, si], |who| who.into_iter().map(|w| w.0).collect());
+    let own_move = after_shoot && rule_on(seams.rules_epoch, crate::acts::PENDING_EPOCH_STEPS_ARE_MOVES);
     // EPOCH_96_PARITY_BATCH: the anchor is the table's `_nearest_enemy_of` pick (`nearest_enemy_of`: plain nearest, joined
     // heroes skipped) for the early outs and the board-less rigid kite too, not the not-activated-first reposition pick.
     let anchor = if rule_on(seams.rules_epoch, crate::acts::EPOCH_96_PARITY_BATCH) {
@@ -6452,7 +6453,7 @@ fn tray_hit_and_run_said(
                 // Only a solved block move can supply a pose. The rigid fallback is a translation.
                 said.pose = land.pose.filter(|(u, _)| after_shoot && *u == unit).map(|(_, p)| p);
                 said.lines.extend(land.notes.lines);
-                note_step(next, &who);
+                note_step(next, &who, own_move);
                 return true;
             }
         }
@@ -6480,7 +6481,7 @@ fn tray_hit_and_run_said(
         }
     }
     said.dice = late_move::owed(statics, &before, next, si, seams, None, cover);
-    note_step(next, &who);
+    note_step(next, &who, own_move);
     true
 }
 
@@ -6575,6 +6576,7 @@ pub struct HitAndRunAnswer {
     pub units: Vec<(usize, Vec<[f64; 3]>)>,
     /// The dice of the step's Dangerous terrain test, 0 = none.
     pub dice: i64,
+    pub marks: MoveMarks,
 }
 
 // Harassing and the two Hit & Run halves say "after shooting" or "being in melee". An all-miss volley counts.
@@ -6635,6 +6637,7 @@ fn tray_dash(
     if next.positions[at] == before { return None; }
     next.dash_round[si] = next.round;
     for u in [si, at] { next.moved_round[u] = next.round; }
+    if rule_on(seams.rules_epoch, crate::acts::PENDING_EPOCH_STEPS_ARE_MOVES) { stamp_moved(next, si, seams.hero_attach, seams.rules_epoch); }
     let line = format!("{}: {} rolled {reach_in:.0}\" and moves at the end of its activation", spec.name, statics[next.roster.profile[at]].name);
     if let Some((tray, shot)) = dice {
         for u in std::iter::once(si).chain(next.attached[si].iter().copied().filter(|&h| seams.hero_attach && next.alive[h] > 0)) {
@@ -6649,18 +6652,18 @@ fn tray_dash(
 }
 
 /// Answer of `dash_step` for the AI end-of-activation Dash door (`EPOCH_198_GRANT_SCOPE`, 198). `dice` = its Dangerous terrain test.
-pub struct DashAnswer { pub moved: bool, pub rule: String, pub inches: f64, pub units: Vec<(usize, Vec<[f64; 3]>)>, pub dice: i64 }
+pub struct DashAnswer { pub moved: bool, pub rule: String, pub inches: f64, pub units: Vec<(usize, Vec<[f64; 3]>)>, pub dice: i64, pub marks: MoveMarks }
 
 /// Pure end-of-activation Dash step on a clone (`EPOCH_198_GRANT_SCOPE`, 198).
 pub fn dash_step(statics: &[UnitStatic], state: &State, si: usize, seams: Seams, cover: Cover, rng: &mut GodotRng) -> Option<DashAnswer> {
     if si >= state.units() { return None; }
     let mut next = state.clone();
     let Some((rule, inches, dice)) = tray_dash(statics, &mut next, si, seams, cover, Some(rng), None) else {
-        return Some(DashAnswer { moved: false, rule: String::new(), inches: 0.0, units: Vec::new(), dice: 0 });
+        return Some(DashAnswer { moved: false, rule: String::new(), inches: 0.0, units: Vec::new(), dice: 0, marks: Vec::new() });
     };
     let units = std::iter::once(si).chain(next.attached[si].iter().copied().filter(|&h| next.alive[h] > 0))
         .filter(|&u| next.positions[u] != state.positions[u]).map(|u| (u, next.positions[u].clone())).collect();
-    Some(DashAnswer { moved: true, rule, inches, units, dice })
+    Some(DashAnswer { moved: true, rule, inches, units, dice, marks: marks_set(state, &next) })
 }
 
 pub fn hit_and_run_step(statics: &[UnitStatic], state: &State, si: usize, seams: Seams, cover: Cover, after_shoot: bool, attacked: bool) -> Option<HitAndRunAnswer> {
@@ -6691,7 +6694,7 @@ pub fn hit_and_run_step(statics: &[UnitStatic], state: &State, si: usize, seams:
             }
         }
     }
-    Some(HitAndRunAnswer { moved, mixed, refusal, rule, move_in, units, dice: step.dice, pose: step.pose })
+    Some(HitAndRunAnswer { moved, mixed, refusal, rule, move_in, units, dice: step.dice, pose: step.pose, marks: marks_set(state, &next) })
 }
 
 fn strike_available(statics: &[UnitStatic], next: &State, unit: usize, seams: Seams) -> bool {
@@ -6751,7 +6754,7 @@ fn owner_retreat(statics: &[UnitStatic], next: &mut State, (si, unit): (usize, u
         }
     };
     if moved {
-        note_step(next, &who);
+        note_step(next, &who, false);
         lent::spend(statics, next, ti, Part::Step, true);
         if !strike || dice > 0 { land_melee_positions(next, ti, tray); }
     }
@@ -6991,7 +6994,7 @@ fn second_wind_candidate(statics: &[UnitStatic], state: &State, player: i64, epo
     let mut pool = SecondWindPool::default();
     let mut best: Option<(usize, i64)> = None;
     for i in 0..state.units() {
-        if state.player[i] != player {
+        if state.owner_of(i) != player {
             continue;
         }
         let heroes = state.attached[i].iter().map(|&h| (state.alive[h], statics[state.roster.profile[h]].second_wind_active));
@@ -7011,7 +7014,7 @@ fn second_wind_candidate(statics: &[UnitStatic], state: &State, player: i64, epo
 }
 
 fn spend_second_wind(next: &mut State, i: usize, epoch: u32) {
-    let player = next.player[i];
+    let player = next.owner_of(i);
     let spend = SecondWindSpend::new(next.second_wind_uses_at(epoch, player));
     next.set_second_wind_uses(epoch, player, spend.uses);
     next.second_wind_used[i] = spend.used;
@@ -15858,7 +15861,7 @@ fn bounding_move_in(spec: &crate::unit::PlaceSpec, rng: Option<&mut GodotRng>) -
 /// The attackers-side Rapid Charge grant on the target: the Mark's `scope: "melee"` record, and from
 /// `EPOCH_134_SPELL_RAPID_CHARGE` a spell debuff with no scope (World of Pain, Running Shock: "which friendly units
 /// gets Rapid Charge against once"). Below 134 the scope-less record is not read, so older records replay byte-exact.
-fn rapid_charge_grant_on(state: &State, ti: usize, rules_epoch: u32) -> Option<&mods::LiveMod> {
+pub(crate) fn rapid_charge_grant_on(state: &State, ti: usize, rules_epoch: u32) -> Option<&mods::LiveMod> {
     let spell = rule_on(rules_epoch, EPOCH_134_SPELL_RAPID_CHARGE);
     state.buffs[ti].iter().find(|r| (r.scope.as_ref() == "melee" || (spell && r.scope.is_empty()))
         && r.grants_rule.as_ref() == "Rapid Charge"
@@ -17526,20 +17529,20 @@ fn resolve_with(
         && bounding_bonus_in(action).is_none()
         && matches!(kind, ADVANCE | RUSH | CHARGE)
     {
+        // A start the table paid is rolled there: no inches in the act means that nobody rolled any, or that the player let them be.
+        let fresh = rng.as_deref_mut().filter(|_| !dice.as_ref().is_some_and(|(tray, _)| tray.paid_start()));
         if crate::start_rolls::asks_each(&next, si, seams.rules_epoch) {
-            // A start the table paid is rolled there: no inches in the act means that nobody rolled any, or that the player let them be.
-            let fresh = rng.as_deref_mut().filter(|_| !dice.as_ref().is_some_and(|(tray, _)| tray.paid_start()));
             let (inches, lines) = fresh.map(|r| crate::start_rolls::roll_each(statics, &next, si, seams.rules_epoch, r)).unwrap_or_default();
             own_d3 = Some(inches);
             lines
         } else { statics[pi_r].bounding_place.as_ref().and_then(|spec| {
             if rule_on(seams.rules_epoch, crate::acts::EPOCH_73_V36) {
-                bounding_move_in(spec, rng.as_deref_mut()).map(|(inches, line)| {
+                bounding_move_in(spec, fresh).map(|(inches, line)| {
                     move_d3_in = inches;
                     line
                 })
             } else {
-                place_d3_hop(&mut next, si, cover, spec, rng.as_deref_mut())
+                place_d3_hop(&mut next, si, cover, spec, fresh)
             }
         }).into_iter().collect() }
     } else {
@@ -17615,17 +17618,6 @@ fn resolve_with(
             limits.push(next.movement_change(m.unit, m.model, seams.rules_epoch).apply(full, kind));
         }
     }
-    if feat_in != 0.0 {
-        let at = standing_member(&next, si, seams).unwrap_or(si); // the member whose feat the band above read
-        Rc::make_mut(&mut next.feats_used)[si].push(
-            statics[next.roster.profile[at]]
-                .speed_feat
-                .as_ref()
-                .expect("granted ⇒ stamped")
-                .name
-                .clone(),
-        );
-    }
     let musician = command_musician_in(statics, &next, si, kind, seams.rules_epoch).1
         .or_else(|| named(|p| p.cmd).first().map(|&(u, _)| format!("Musician: {} moves +1\"", called(u)))); // another member's (AoF)
     if let (Some(line), Some((tray, shot))) = (musician, dice.as_mut()) {
@@ -17690,15 +17682,6 @@ fn resolve_with(
             shot.log.push(line);
         }
     }
-    if feat_in != 0.0 {
-        if let Some((_, shot)) = dice.as_mut() {
-            shot.log.push(format!(
-                "Speed Feat: {} — +{feat_in:.0}\" {} band this activation (once per game)",
-                statics[pi_s].name,
-                if kind == ADVANCE { "Advance" } else { "Rush" }
-            ));
-        }
-    }
     let mut moved = false;
     // D5-1 — what the band still has left after the charge move, and so what
     // the melee snap may spend (solo_controller.gd:8659). Infinite while the
@@ -17720,6 +17703,7 @@ fn resolve_with(
     let mut hold = false;
     // Rules 3.6 Aircraft (`EPOCH_73_V36`): the straight run replaces the band move, no planner/spacing/Dangerous test (:3080).
     let mut flew = false;
+    let mut flight_log = None; // Speed Feat precedes the flight in the log, but needs the landing verdict.
     // One-core P3: a supplied tray may carry the player's own per-model end positions for an
     // ADVANCE or RUSH, and from `EPOCH_115_PLACED_CHARGE` a CHARGE; they replace every move arm below. Seeded trays never
     // carry one (inert); a placed CHARGE recorded below the epoch keeps the core's own charge move (ff golden g7_melee).
@@ -17745,7 +17729,7 @@ fn resolve_with(
                 statics[pi_s].name, (d[2] as f64).atan2(d[0] as f64).to_degrees()
             );
             trace_rule("aircraft", "Aircraft", &line);
-            if let Some((_, shot)) = dice.as_mut() { shot.log.push(line); }
+            flight_log = Some(line);
         }
     }
     if placed.is_none() && seams.movement && !seams.plain_only && kind == CHARGE && band_in > 0.0 {
@@ -17781,6 +17765,22 @@ fn resolve_with(
             }
         }
     }
+    // A block that only pivoted keeps its turned pose. Its action, including the volley, is a Hold.
+    let turned = landing.as_mut().is_some_and(|land| land.settle_block_turn(&next, kind, seams.rules_epoch));
+    if feat_in != 0.0 && !turned {
+        let at = standing_member(&next, si, seams).unwrap_or(si);
+        let feat = statics[next.roster.profile[at]].speed_feat.as_ref().expect("granted ⇒ stamped");
+        Rc::make_mut(&mut next.feats_used)[si].push(feat.name.clone());
+        if let Some((_, shot)) = dice.as_mut() {
+            shot.log.push(format!(
+                "Speed Feat: {} — +{feat_in:.0}\" {} band this activation (once per game)",
+                statics[pi_s].name,
+                if kind == ADVANCE { "Advance" } else { "Rush" }
+            ));
+        }
+    }
+    if let (Some(line), Some((_, shot))) = (flight_log, dice.as_mut()) { shot.log.push(line); }
+    let kind = if turned { HOLD } else { kind };
     // `Seams::legal_landing` judges the move this resolve SOLVED (a plain Advance / Rush). A root charge carries no landing
     // here (`plain_only`): the table lands a charge through its own charge solve, snap and step, so it is not judged.
     if let (true, Some(land), Cover::Board(t)) = (seams.legal_landing, landing.as_ref(), cover) {
@@ -17790,7 +17790,7 @@ fn resolve_with(
     }
     if let Some(land) = landing.as_ref() {
         land.spend_sidestep(&mut next);
-        moved = true;
+        moved = !turned;
         // G4-C7b (Regroup, `EPOCH_73_V36`): a unit that starts out of coherency spends its advance gathering — the
         // move port ran the placement gate on it; the log names the rule.
         if let (Cover::Board(t), true, Some((_, shot))) = (cover, kind == ADVANCE, dice.as_mut()) {
@@ -17799,7 +17799,11 @@ fn resolve_with(
             }
         }
         // Wave 4 (port-entrenched) — every EXECUTED move stamps (main.gd:7786).
-        stamp_moved(&mut next, si, seams.hero_attach, seams.rules_epoch);
+        if moved {
+            stamp_moved(&mut next, si, seams.hero_attach, seams.rules_epoch);
+        } else if let Some((tray, shot)) = dice.as_mut() {
+            say_move_lines(vec![format!("Hold: {} turns on the spot and holds", statics[pi_s].name)], next.player[si], tray, shot);
+        }
         land.place(&mut next);
         if let Some((tray, shot)) = dice.as_mut() { say_move_lines(land.notes.lines.clone(), next.player[si], tray, shot); }
         // Rules-must-log (main.gd:1210-1212): a climb names the Terrain rule and the inches it cost.
@@ -17961,8 +17965,9 @@ fn resolve_with(
         // legs walked, the side reached and the target's own turn.
         let block_land = match (cover, ci, dice.as_ref().and_then(|d| d.0.placed_pose())) {
             (Cover::Board(t), Some(ti), Some(pose)) if kind == CHARGE && crate::activation::judged_as_block_charge(&next, si, seams, t) => {
-                let band = crate::activation::block_charge_band_in(statics, &next, si, start_of(&next, si), seams, t);
-                crate::mv::block::placed_charge(&next, t, si, ti, &pose, band, seams.rules_epoch).and_then(Result::ok)
+                let bands = crate::activation::block_charge_bands(statics, &next, si, ti, start_of(&next, si), seams, t);
+                let slack = crate::mv::step::DOOR_BAND_SLACK_IN + crate::activation::MOVE_NOISE_IN;
+                crate::activation::judge_block_charge(&next, t, (si, ti), &pose, bands, slack, seams.rules_epoch).and_then(|(land, _)| land.ok())
             }
             _ => None,
         };
@@ -18142,7 +18147,12 @@ fn resolve_with(
         && !next.dormant[si];
     if ((moved && !flew) || activated_in_it) && !seams.no_dangerous {
         if let Some((tray, shot)) = dice.as_mut() {
-            let n = dangerous_dice(statics, state, &next, si, seams, landing.as_ref(), cover, shot, false);
+            // Only a pivot ignores the end bases. A regular Hold can follow a placement.
+            let pivot = !moved && (turned || tray.placed().is_some_and(|p| {
+                crate::activation::block_only_turned(state, si, kind, p, tray.placed_pose(), seams.rules_epoch)
+            }));
+            let (at, way) = if pivot { (state, None) } else { (&next, landing.as_ref()) };
+            let n = dangerous_dice(statics, state, at, si, seams, way, cover, shot, false);
             if n > 0 {
                 let (ignored, hurt) = crate::dangerous::take_toll(statics, &mut next, si, n, cover, seams, tray, shot);
                 if let Some(before) = hurt {
@@ -19903,7 +19913,16 @@ fn finish_activation(statics: &[UnitStatic], state: &State, mut next: State, si:
     // "arena-driver-unreachable" caveats.
     let round_open = (0..next.units()).any(|i| next.can_activate(i, next.player[i], seams.hero_attach, seams.rules_epoch));
     if !round_open {
-        if let Some(bi) = second_wind_candidate(statics, &next, next.player[si], seams.rules_epoch) {
+        let side = next.player[si];
+        let mut owners: Vec<i64> = Vec::new();
+        for i in 0..next.units() {
+            if next.player[i] == side {
+                let o = next.owner_of(i);
+                if !owners.contains(&o) { owners.push(o); }
+            }
+        }
+        owners.sort_unstable();
+        if let Some(bi) = owners.into_iter().find_map(|o| second_wind_candidate(statics, &next, o, seams.rules_epoch)) {
             spend_second_wind(&mut next, bi, seams.rules_epoch);
         }
     }
