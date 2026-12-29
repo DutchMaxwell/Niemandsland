@@ -1232,6 +1232,8 @@ func _run_solo_ai_turn() -> void:
 		return
 	if solo_ai_slots.is_empty():
 		_on_solo_ai_toggled(true, 2)   # F11 is an explicit "run the AI": designate player 2 (plan 2.2)
+		if solo_ai_slots.is_empty():
+			return   # refused, and the player has read why
 	_ensure_solo_controller()
 	if solo_controller == null or CoreActivation.result_pending(self) or _solo_activation_open():
 		return
@@ -1403,7 +1405,7 @@ func _solo_activate_one_ai_body(restart: GameUnit = null, over := Callable()) ->
 			if battle_log != null and not report.get("flight_logged", false):
 				battle_log.log_event(BattleLog.Category.MOVEMENT,
 					"%s makes its mandatory %d\" flight (Aircraft)" % [unit.get_name(), int(solo_controller.last_move_budget_in)], true)
-			await _solo_animate_move(solo_controller.last_move_paths)
+			await _solo_animate_move(solo_controller.last_move_paths, true, true)
 		if radial_menu_controller != null:
 			if unit.is_shaken:
 				radial_menu_controller.card_toggle_shaken(unit)
@@ -1455,7 +1457,7 @@ func _solo_activate_one_ai_body(restart: GameUnit = null, over := Callable()) ->
 		await _solo_pace_attention()   # (b)
 	# EXECUTE: replay the models along their REAL planner routes (walls visibly walked around, not through)
 	# — corridors appear, an attention beat, then the models glide; the state was applied + broadcast first.
-	await _solo_animate_move(solo_controller.last_move_paths)
+	await _solo_animate_move(solo_controller.last_move_paths, true, true)
 	if has_move and solo_controller.last_move_climb_in > 0.0:
 		_log_rule_event(BattleLog.Category.MOVEMENT, "%s climbs onto terrain (+%.1f\" of its move) — %s" % [
 			unit.get_name(), solo_controller.last_move_climb_in, OPRApiClient.rules_cite(RulesRegistry.system_of_unit(unit))], true)
@@ -1743,11 +1745,11 @@ func _solo_try_ambush_redeploy(gu: GameUnit) -> bool:
 ## Two humans: the Ambush Re-Deployment "may" at the end of `gu`'s activation, on a table the engine runs (there the round
 ## start asks for the return). The activation menu calls it BEFORE the turn moves on: it may be the round's last one.
 func hotseat_offer_ambush_redeploy(gu: GameUnit) -> void:
-	if _solo_engine_automatic() and gu != null and not _solo_is_ai_unit(gu):
+	if (_solo_engine_automatic() or _online_ai_room()) and gu != null and not _solo_is_ai_unit(gu):
 		_ensure_solo_controller()   # a table that never attacked has no controller yet
 		if await _solo_try_ambush_redeploy(gu):
 			# Off the table no activation is open. The next round may ask for the return before this End is through, and the
-			# drag from the tray is no move of the old activation. (Against the computer the End closes it before the question.)
+			# drag from the tray is no move of the old activation. (Alone against the computer the End closes it before the question.)
 			CoreActivation.close_session(self, gu.unit_id)
 
 
@@ -2089,7 +2091,8 @@ func _on_solo_human_activated(gu: GameUnit) -> void:
 		await CoreActivation.run_surprise(self, gu)
 	# Ambush Re-Deployment: YOUR unit's activation ends here (the activation marker IS the declaration),
 	# so this is where the once-per-game "may" is offered — before the AI answers with its reply.
-	await _solo_try_ambush_redeploy(gu)
+	if not _online_ai_room():   # there it is asked while the activation is still open for the others
+		await _solo_try_ambush_redeploy(gu)
 	# Coordinate ("At the end of this unit's activation…"): the hand-off offer is the LAST beat, and
 	# when the player takes it the AI's reply is booked but HELD until the coordinated unit has
 	# acted — "activated immediately" means nothing slips in between.
@@ -4340,8 +4343,8 @@ func hit_and_run_proposal(unit: GameUnit, distance_in: float) -> Dictionary:
 
 ## One-core P3 step 28: the core's move bands for an open activation of a move-path unit ({} = the table's bands).
 ## ObjectManager._human_bands asks this first.
-func core_bands(gu: GameUnit, member: GameUnit = null) -> Dictionary:
-	return CoreActivation.bands(self, gu, member)
+func core_bands(gu: GameUnit, member: GameUnit = null, model: ModelInstance = null) -> Dictionary:
+	return CoreActivation.bands(self, gu, member, model)
 
 
 ## Ticket 12: the core's Difficult-cap answer for the drag in flight (`now`: ObjectManager.drag_paths; -1 = not on the
@@ -8330,7 +8333,7 @@ const OWNER_REJOIN_WAIT_S := 4.0
 ## replays the SAME faces instead of rolling again (or worse, rolling nothing at all).
 const OWNER_ANSWER_HISTORY := 16
 var _solo_owner_answers: Dictionary = {}   # request id -> faces
-var _solo_owner_open: Dictionary = {}      # request id -> true while its card/roll is still running
+var _solo_owner_open: Dictionary = {}      # request id -> its asker's peer number, while its card/roll is still running
 var _solo_owner_cancel: Dictionary = {}    # request key -> Callable closing its open card/dialog
 var _own_questions := 0                   # numbers the questions this table asks its own player ("own:<n>" in _solo_owner_cancel)
 var _solo_owner_cancelled: Dictionary = {} # request key -> true once request_cancelled closed it
@@ -8429,6 +8432,10 @@ func _rejoin_handshake_pending() -> bool:
 ## request release is deferred: only a peer that stays away is a leave (#1867 still holds).
 func _release_owner_waiters_after_flush(peer_id: int) -> void:
 	await _owner_requests_instance().release_after_flush(peer_id)
+	# What a lost guest asked closes too: it builds its table anew, so nobody waits for the answer. The host asks again itself.
+	if peer_id != 1 and not network_manager.connected_peers.has(peer_id):
+		for key: String in _solo_owner_open.keys().filter(func(k: String) -> bool: return is_same(_solo_owner_open[k], peer_id)):
+			_cancel_remote_question(key)
 
 
 ## #1882 part 2: the relay drops a frame whose target socket is gone, so an owner's answer given
@@ -8637,7 +8644,9 @@ func _solo_choice_local(unit: GameUnit, id: String, options: Array, wounds := 0,
 		if marked == null or options.is_empty():
 			return ""
 		return str(await _solo_ask_spot_markers(unit, marked, options.size() - 1, "spot_ap" if id.ends_with(":ap") else "spot"))
-	if id.get_slice(":", 0) == "tag_target":   # one-core-beats 6.1: human owner picks the Precision Tag target
+	if id.get_slice(":", 0) == "tag_target":
+		if id.ends_with(":Speed Debuff") and options.size() > 1 and str(options[1]).count("#") == 2:
+			return await _solo_pick_speed_model(options)
 		return await _solo_ask_tag_target(opr_army_manager.get_game_unit_by_id(id.get_slice(":", 1)), options, ctx)
 	if id.get_slice(":", 0) != "takedown_model":
 		return ""
@@ -8726,7 +8735,7 @@ func _rpc_request_roll(rq: Dictionary, from_peer: int) -> void:
 	if unit == null or not _solo_i_own_unit(unit):
 		return   # not ours (stale state) — the resolver's timeout fallback covers the loss
 	if req > 0:
-		_solo_owner_open[key] = true
+		_solo_owner_open[key] = from_peer
 		_solo_owner_active_key = key
 	var ask: Dictionary = rq.get("ask", {})
 	var faces: Array
@@ -9261,7 +9270,9 @@ func _solo_present_move_start(move_paths: Array) -> void:
 ## footprint) ends exactly as the executor left it. A regiment tray keeps its facing (an AoF:R pivot rule).
 var solo_glide_faces_travel := true   # false = the old glide (sideways/backwards)
 const SOLO_GLIDE_TURN_M := 0.0254
-func _solo_animate_move(move_paths: Array, allow_snap: bool = true) -> void:
+## `own_move`: the move of the unit's own activation. Then who moved gets both marks of the round, from this one verdict (GF / AoF army
+## books v3.6.1: Guarded, Screened, Ranged Shrouding hold until the unit has moved in its own activation).
+func _solo_animate_move(move_paths: Array, allow_snap: bool = true, own_move: bool = false) -> void:
 	if move_paths.is_empty():
 		return
 	var table := _table_generation   # the glide's timers outlive a replaced table's models
@@ -9274,8 +9285,8 @@ func _solo_animate_move(move_paths: Array, allow_snap: bool = true) -> void:
 		var stamps: PackedInt64Array = CoreActivation.rules_core().animated_move_stamps(
 				opr_army_manager.current_round, owners)
 		for i in range(0, stamps.size(), 2):
-			var moved := move_paths[stamps[i]]["model"] as ModelInstance
-			_sync_unit_property(moved.unit as GameUnit, "moved_round", stamps[i + 1])
+			for key: String in (["moved_round", "act_moved_round"] if own_move else ["moved_round"]):
+				_sync_unit_property((move_paths[stamps[i]]["model"] as ModelInstance).unit as GameUnit, key, stamps[i + 1])
 	var speed: float = SoloController.PACE_MOVE_SPEED_M_S / (SoloController.PACE_FAST_SCALE if _solo_fast else 1.0)
 	# (c) Draw every model's corridor (persistent — they stay lit through the beat + the glide) and snap
 	# each model back to its route START, so the attention beat shows the plotted paths with the models
@@ -11382,7 +11393,8 @@ func _solo_model_under_cursor(screen_pos: Vector2) -> ModelInstance:
 	var col: Object = hit.get("collider")
 	if col is Node and (col as Node).has_meta("model_instance"):
 		var mi := (col as Node).get_meta("model_instance") as ModelInstance
-		if mi != null and mi.is_alive and chain.has(mi.unit):
+		if mi != null and mi.is_alive and chain.has(mi.unit) \
+				and (not _solo_model_pick.has("allowed") or _solo_model_pick.allowed.has(mi)):
 			return mi
 	return null
 
@@ -11843,6 +11855,49 @@ func _solo_split_fire_choice(target_a: GameUnit, names: Array) -> Dictionary:
 		if not picked.has(n):
 			rest.append(n)
 	return {"split": true, "names": picked, "rest": rest}
+
+
+## Only the core's offered bases are clickable. Check both the live slot and the card number
+## so that a casualty while the question is travelling cannot redirect a click to a neighbour.
+func _solo_pick_speed_model(options: Array) -> String:
+	if _solo_leaving:
+		return "auto"
+	var allowed := {}
+	var chain: Array = []
+	var rings: Array = []
+	for key: String in options.slice(1):
+		var u := opr_army_manager.get_game_unit_by_id(key.get_slice("#", 0))
+		var slot := int(key.get_slice("#", 1))
+		if u == null or slot < 0 or slot >= u.get_alive_count():
+			continue
+		var m := u.get_alive_models()[slot]
+		if m.model_index + 1 != int(key.get_slice("#", 2)) or not is_instance_valid(m.node):
+			continue
+		allowed[m] = key
+		if not chain.has(u):
+			chain.append(u)
+		var ring := _solo_spawn_picked_ring(m.node.global_position)
+		ring.scale = Vector3.ONE * SoloController.model_base_radius_m(m) / 0.055
+		rings.append(ring)
+	if allowed.is_empty():
+		return "auto"
+	var strip := "Speed Debuff: click the model to slow down."
+	var outcome: Array = []
+	_solo_model_pick = {"chain": chain, "allowed": allowed, "outcome": outcome, "strip": strip}
+	var skip := func() -> void: outcome.append({})
+	var owner_key := _bind_owner_cancel(skip)
+	_solo_deploy_ui_show(strip, "Automatic", skip)
+	while outcome.is_empty() and not _solo_model_pick.is_empty() and is_inside_tree() and not _solo_leaving:
+		await get_tree().process_frame
+	_solo_owner_cancel.erase(owner_key)
+	_solo_deploy_ui_hide()
+	_solo_clear_announce(rings)
+	_solo_model_pick = {}
+	if not outcome.is_empty():
+		for m: ModelInstance in allowed:
+			if m.is_alive and m.unit == outcome[0].get("unit") and m.model_index == outcome[0].get("index"):
+				return allowed[m]
+	return "auto"
 
 
 ## The owner's pick among units (`tag_target:..`, the Retreating Strike target): one check box per option, up to the card's `max`.
@@ -14596,6 +14651,7 @@ func _change_to_main_menu(scene := "res://scenes/startup_menu.tscn") -> void:
 ## close the relay peer, clear the MultiplayerAPI peer, reset NetworkManager. The next scene is offline.
 func _end_online_session(notify: bool = true) -> void:
 	_is_reconnecting = false
+	ActionReservation.reset()   # nobody answers a start that waits any more
 	for key: String in _solo_owner_open.keys():
 		_cancel_remote_question(key)
 	if notify and network_manager != null and network_manager.is_multiplayer_active():
@@ -18051,6 +18107,17 @@ static func apply_ai_slots_sync(target: Dictionary, slots: Array) -> void:
 			target[pid] = true
 
 
+## Why the computer cannot have seat `slot`, or "": a player is there, or was lost and may still come back to it.
+func _seat_held_by_player(slot: int) -> String:
+	if network_manager == null:
+		return ""
+	if network_manager.slot_has_human_peer(slot):
+		return "P%d is a connected human player — NACHTMAHR can't take that slot" % slot
+	if network_manager.seats_away.has(slot) or CoreActivation.seat_is_open(slot):
+		return "P%d lost the connection and may still come back — NACHTMAHR can't take that slot yet" % slot
+	return ""
+
+
 func _solo_request_ai_seat(pressed: bool, player_id: int) -> bool:
 	if _turn_is_host():
 		return false
@@ -18514,8 +18581,9 @@ func _on_import_opr_army() -> void:
 ## normal import path as an AI army.
 func _load_ai_opponent_list(file: String, slot: int, list_label: String) -> void:
 	# #196 final gate (a peer may have joined since the setup chose this seat).
-	if network_manager != null and network_manager.slot_has_human_peer(slot):
-		_solo_show_toast("P%d is a connected human player — NACHTMAHR stays out" % slot)
+	var held := _seat_held_by_player(slot)
+	if held != "":
+		_solo_show_toast(held)
 		return
 	if _refuse_unoffered_third_seat(slot):
 		return
@@ -18625,9 +18693,10 @@ func _on_opr_army_imported(army: OPRApiClient.OPRArmy, player_id: int, ai_contro
 		_log_rule_event(BattleLog.Category.GENERAL, command_warning)
 		_solo_show_toast(command_warning, 8.0)
 	# #196 — a slot a connected human occupies can never be designated as the AI's.
-	if ai_controlled and network_manager != null and network_manager.slot_has_human_peer(player_id):
+	var seat_held := _seat_held_by_player(player_id)
+	if ai_controlled and seat_held != "":
 		ai_controlled = false
-		_solo_show_toast("P%d is a connected human player — AI designation refused" % player_id)
+		_solo_show_toast(seat_held)
 	var panel_holder := _begin_army_build(ArmyLoadingPanel.Build.IMPORT)
 	# Withdraw before the first loading frame. Keep an occupied seat until the
 	# host confirms that it has not already spent the vote on the old army.
@@ -19947,11 +20016,12 @@ func _on_solo_ai_toggled(pressed: bool, player_id: int, ask_peer: int = 0) -> vo
 		network_manager.send_command("ask_ai_seat", {"refused": "An army is currently loading — try again once it finishes"}, ask_peer)
 		return
 	# #196 — a slot a connected human occupies can never be handed to NACHTMAHR.
-	if pressed and network_manager != null and network_manager.slot_has_human_peer(player_id):
+	var held := _seat_held_by_player(player_id)
+	if pressed and held != "":
 		if ask_peer > 0:
-			network_manager.send_command("ask_ai_seat", {"refused": "P%d is a connected human player — NACHTMAHR can't take that slot" % player_id}, ask_peer)
+			network_manager.send_command("ask_ai_seat", {"refused": held}, ask_peer)
 			return
-		_solo_show_toast("P%d is a connected human player — NACHTMAHR can't take that slot" % player_id)
+		_solo_show_toast(held)
 		_refresh_solo_panel.call_deferred()   # snap the checkbox back to off
 		return
 	var was_set := solo_ai_slots.has(player_id)
@@ -21823,6 +21893,7 @@ func _init_radial_menu() -> void:
 	model_auras.name = "ModelAuras"
 	add_child(model_auras)
 	radial_menu_controller.model_deleted.connect(_on_model_removed_stain)
+	radial_menu_controller.model_deleted.connect(_drop_removed_speed_mark)
 	radial_menu_controller.unit_deleted.connect(_on_unit_deleted)
 
 	# Connect object manager's right-click signal to open the menu
@@ -21835,6 +21906,15 @@ func _init_radial_menu() -> void:
 	# same HUD treatment. The dock only ever rebuilt on army_spawned, so without this a runtime unit
 	# was on the table but had no card and no markers.
 	opr_army_manager.runtime_unit_created.connect(_on_runtime_unit_created)
+
+
+## Remove and a manual wound loss both park the model. Revive must not bring its mark back.
+func _drop_removed_speed_mark(model: ModelInstance) -> void:
+	var unit := model.unit as GameUnit
+	if unit != null and unit.unit_properties.has("speed_debuff"):
+		var numbers := unit.get_alive_models().map(func(m: ModelInstance): return m.model_index + 1)
+		var marks := unit.live_speed_marks(numbers)
+		_sync_unit_property(unit, "speed_debuff", marks if not marks.is_empty() else null)
 
 
 ## Handle context menu request from object manager

@@ -1107,7 +1107,8 @@ func _resolve_drag_caps() -> void:
 func _human_bands(node: Node3D) -> Dictionary:
 	var main := get_node_or_null("/root/Main")
 	if main != null and main.has_method("core_bands"):
-		var core: Dictionary = main.call("core_bands", _activation_unit_of(node), _drag_unit_of(node))
+		var core: Dictionary = main.call("core_bands", _activation_unit_of(node), _drag_unit_of(node),
+			UnitUtils.get_model_instance(node))
 		if not core.is_empty():
 			return core
 	if movement_range_controller.has_method("ui_bands_for_model"):
