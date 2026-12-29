@@ -55,6 +55,7 @@ var _presented: CardVisual = null      # the presented card is a CardVisual (fee
 var _presented_unit: GameUnit = null
 var _dice_panel: Control
 var _presented_content: Control
+var _fit_frames: int = 0
 var _lesson_menu: Control
 var _above_objectives := false
 var _refresh_timer: Timer = null
@@ -722,7 +723,7 @@ func _fill_presented(unit: GameUnit) -> void:
 	_presented_content = content
 	_presented.set_content_node(scroll)
 	_wire_rules_hover(content, unit)   # bus 033: the focus card absorbs the old Info card's rule/spell tooltips
-	_resize_presented_to_fit(content)
+	_resize_presented_to_fit()
 
 
 ## Size the presented card to its content, bottom-anchored above the tab. The chip/rule/spell rows are
@@ -730,16 +731,26 @@ func _fill_presented(unit: GameUnit) -> void:
 ## the card's width — a single pre-layout measure assumed one row and casters/heavily-equipped units
 ## spilled out of the card (maintainer). Measure once for a rough fit, let the layout settle two frames,
 ## then re-measure and re-seat the card.
-func _resize_presented_to_fit(content: Control) -> void:
+func _resize_presented_to_fit() -> void:
+	_fit_frames = 2
 	# Rough pre-layout size only while hidden (first present): applying it to a visible card shrank it
 	# for two frames before the exact measure grew it back — a visible bob on every rebuild.
 	if not _presented.visible:
-		_presented.size = Vector2(PCARD_W, _presented_height(content))
-	await get_tree().process_frame
-	await get_tree().process_frame
-	if not is_instance_valid(content) or not content.is_inside_tree():
+		_presented.size = Vector2(PCARD_W, _presented_height(_presented_content))
+	if not get_tree().process_frame.is_connected(_fit_step):
+		get_tree().process_frame.connect(_fit_step)
+
+
+func _fit_step() -> void:
+	if not is_inside_tree():
+		return
+	_fit_frames -= 1
+	if _fit_frames > 0:
+		return
+	get_tree().process_frame.disconnect(_fit_step)
+	if not is_instance_valid(_presented_content) or not _presented_content.is_inside_tree():
 		return   # card was rebuilt meanwhile — the newer pass sizes itself
-	var h: float = _presented_height(content)
+	var h: float = _presented_height(_presented_content)
 	if absf(h - _presented.size.y) > 1.0:
 		_presented.size = Vector2(PCARD_W, h)
 		if _presented.visible:

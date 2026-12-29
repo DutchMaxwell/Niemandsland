@@ -86,6 +86,9 @@ fn owed_dice(statics: &[UnitStatic], state: &State, moved: &mut State, i: usize,
     let count = |after: &State, land: Option<&crate::mv::step::Landing>|
         dangerous_dice(statics, state, after, i, seams, land, Cover::Board(terrain), &mut ShootResult::default(), false);
     let Some((at, trails)) = args.stepped.as_ref().or(args.walked.as_ref()) else { return Ok(count(state, None)) };
+    if args.stepped.is_none() && crate::activation::block_only_turned(state, i, sim::HOLD, at, args.pose, seams.rules_epoch) {
+        return Ok(count(state, None));
+    }
     let chain = at.len() == crate::activation::placed_chain_len(state, i);
     if !chain && at.len() != state.positions[i].len() {
         return Err(format!("the placement has {} models, {} has {}", at.len(), statics[state.roster.profile[i]].name, state.positions[i].len()));
