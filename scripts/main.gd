@@ -1743,11 +1743,11 @@ func _solo_try_ambush_redeploy(gu: GameUnit) -> bool:
 ## Two humans: the Ambush Re-Deployment "may" at the end of `gu`'s activation, on a table the engine runs (there the round
 ## start asks for the return). The activation menu calls it BEFORE the turn moves on: it may be the round's last one.
 func hotseat_offer_ambush_redeploy(gu: GameUnit) -> void:
-	if _solo_engine_automatic() and gu != null and not _solo_is_ai_unit(gu):
+	if (_solo_engine_automatic() or _online_ai_room()) and gu != null and not _solo_is_ai_unit(gu):
 		_ensure_solo_controller()   # a table that never attacked has no controller yet
 		if await _solo_try_ambush_redeploy(gu):
 			# Off the table no activation is open. The next round may ask for the return before this End is through, and the
-			# drag from the tray is no move of the old activation. (Against the computer the End closes it before the question.)
+			# drag from the tray is no move of the old activation. (Alone against the computer the End closes it before the question.)
 			CoreActivation.close_session(self, gu.unit_id)
 
 
@@ -2089,7 +2089,8 @@ func _on_solo_human_activated(gu: GameUnit) -> void:
 		await CoreActivation.run_surprise(self, gu)
 	# Ambush Re-Deployment: YOUR unit's activation ends here (the activation marker IS the declaration),
 	# so this is where the once-per-game "may" is offered — before the AI answers with its reply.
-	await _solo_try_ambush_redeploy(gu)
+	if not _online_ai_room():   # there it is asked while the activation is still open for the others
+		await _solo_try_ambush_redeploy(gu)
 	# Coordinate ("At the end of this unit's activation…"): the hand-off offer is the LAST beat, and
 	# when the player takes it the AI's reply is booked but HELD until the coordinated unit has
 	# acted — "activated immediately" means nothing slips in between.
@@ -8330,7 +8331,7 @@ const OWNER_REJOIN_WAIT_S := 4.0
 ## replays the SAME faces instead of rolling again (or worse, rolling nothing at all).
 const OWNER_ANSWER_HISTORY := 16
 var _solo_owner_answers: Dictionary = {}   # request id -> faces
-var _solo_owner_open: Dictionary = {}      # request id -> true while its card/roll is still running
+var _solo_owner_open: Dictionary = {}      # request id -> its asker's peer number, while its card/roll is still running
 var _solo_owner_cancel: Dictionary = {}    # request key -> Callable closing its open card/dialog
 var _own_questions := 0                   # numbers the questions this table asks its own player ("own:<n>" in _solo_owner_cancel)
 var _solo_owner_cancelled: Dictionary = {} # request key -> true once request_cancelled closed it
@@ -8429,6 +8430,10 @@ func _rejoin_handshake_pending() -> bool:
 ## request release is deferred: only a peer that stays away is a leave (#1867 still holds).
 func _release_owner_waiters_after_flush(peer_id: int) -> void:
 	await _owner_requests_instance().release_after_flush(peer_id)
+	# What a lost guest asked closes too: it builds its table anew, so nobody waits for the answer. The host asks again itself.
+	if peer_id != 1 and not network_manager.connected_peers.has(peer_id):
+		for key: String in _solo_owner_open.keys().filter(func(k: String) -> bool: return is_same(_solo_owner_open[k], peer_id)):
+			_cancel_remote_question(key)
 
 
 ## #1882 part 2: the relay drops a frame whose target socket is gone, so an owner's answer given
@@ -8726,7 +8731,7 @@ func _rpc_request_roll(rq: Dictionary, from_peer: int) -> void:
 	if unit == null or not _solo_i_own_unit(unit):
 		return   # not ours (stale state) — the resolver's timeout fallback covers the loss
 	if req > 0:
-		_solo_owner_open[key] = true
+		_solo_owner_open[key] = from_peer
 		_solo_owner_active_key = key
 	var ask: Dictionary = rq.get("ask", {})
 	var faces: Array
