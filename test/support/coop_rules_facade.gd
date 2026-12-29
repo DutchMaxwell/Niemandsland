@@ -43,3 +43,7 @@ static func units_controlling(sc: SoloController, pos: Vector3, slot: int) -> in
 
 static func plan_casts(sc: SoloController, unit: GameUnit) -> Array:
 	return sc._plan_casts(unit)
+
+
+static func after_activation(main: Node) -> void:
+	await main._solo_after_activation()
