@@ -146,19 +146,19 @@ def scenario(run) -> None:
     figures = len(states["host"]["objects"])
     count = int((states["host"].get("table_number") or ["", 0])[1])
 
-    # 1. The request is on its way when the link breaks: the host never had it, nothing is cleared.
+    # 1. A guest's Clear Table is refused, also while its link is breaking: nothing is sent and nothing is cleared.
     run.command("guest", "ask_clear")
     run.proxies["guest"].freeze(60.0)
     time.sleep(0.2)  # longer than one look of the proxy: what it had begun to read is through, nothing after it
     run.command("guest", "confirm_clear")
     _returns(run, "guest")
-    _same_table(run, "a clear that never reached the host clears nothing", count, figures, 0)
+    _same_table(run, "a guest's clear changes nothing", count, figures, 0)
 
-    # 2. One guest clears: every table is empty under one new number.
-    run.command("guest", "ask_clear")
-    run.command("guest", "confirm_clear")
+    # 2. The host clears: every table is empty under one new number.
+    run.command("host", "ask_clear")
+    run.command("host", "confirm_clear")
     count += 1
-    _same_table(run, "a guest's clear empties every table once", count, 0, 0)
+    _same_table(run, "the host's clear empties every table once", count, 0, 0)
 
     # 3. New marks everywhere; each guest in turn is away for a moment. Nobody replaced the table.
     _all(run, "mark")
@@ -166,17 +166,11 @@ def scenario(run) -> None:
         _returns(run, role)
         _same_table(run, f"{role} keeps the new marks on its return", count, 0, 2)
 
-    # 4. Three answers to the same question about the same table: one clear. The guests press before they hear of the host's
-    # clear, which would close their question.
+    # 4. Three presses at the same moment: the guests are refused, the host's one clear counts.
     _all(run, "ask_clear")
-    for role in GUESTS:
-        run.proxies[role].freeze(20.0)
-    time.sleep(0.2)
     _all(run, "confirm_clear")
-    for role in GUESTS:
-        run.proxies[role].freeze(0.0)
     count += 1
-    _same_table(run, "three clears at the same moment are one", count, 0, 0)
+    _same_table(run, "three presses at the same moment are one clear", count, 0, 0)
 
     # 5. The host clears while a guest is away: the guest's old marks go with the old table.
     _all(run, "mark")
