@@ -126,6 +126,7 @@ func test_every_member_shoots_farther(seat: String, system: String, faction: Str
 func test_the_unit_charges_with_thrust(seat: String, system: String, faction: String, test_parameters := [
 		["H", "aof", "goblins"], ["S", "aof", "shadow_stalkers"], ["O", "aof", "goblins"], ["H", "gf", "infected_colonies"]]) -> void:
 	var units := await _joined(seat, system, faction, "Thrust in Melee Aura")
+	assert_bool(SkirmishTable.next_dice(_t.main, [6, 6, 6, 6])).is_true()   # a hit, so the Wall has a save to name
 	await _attack(units[0], _foe(system, 1.3), true)
 	for u in units:
 		assert_int(_t.count("Thrust in Melee: %s gets +1 to hit and AP(+1) with Blade on the charge" % u.get_name())).override_failure_message(_log()).is_equal(1)

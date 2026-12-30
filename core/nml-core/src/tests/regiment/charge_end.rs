@@ -8,7 +8,7 @@ use crate::regiment_move::{charge_pose, ChargeEnd, Ground, Pose};
 
 /// `regiment_move::charge_end` over open ground.
 fn charge_end(st: &State, charger: usize, target: usize, name: &str, band: f64, holds: bool, table: &Obb) -> Result<ChargeEnd, String> {
-    let ground = Ground { table: table.clone(), way: &|_| Ok(false), stands: &|_, _| true, sweeps: &|_, _, _| true };
+    let ground = Ground { table: table.clone(), way: &|_| Ok(false), stands: &|_, _| true, sweeps: &|_, _, _| true, walked: None };
     crate::regiment_move::charge_end(st, charger, target, name, band, holds, &ground)
 }
 use crate::terrain::Obb;
@@ -175,7 +175,7 @@ fn a_target_with_an_off_centre_row_is_brought_to_the_charger_s_front() {
         (straight.get() || (3.4..3.8).contains(&off)).then_some(false).ok_or_else(|| "not this way".to_string())
     };
     let aside = |o: &Obb| straight.get() && (o.c[0] - o.he[0] < -2.47 * IN2M || o.c[0] + o.he[0] > 6.5 * IN2M);
-    let ground = Ground { table: TABLE.clone(), way: &way, stands: &|_, _| true, sweeps: &|swept, u, _| u != 0 && !swept.iter().any(aside) };
+    let ground = Ground { table: TABLE.clone(), way: &way, stands: &|_, _| true, sweeps: &|swept, u, _| u != 0 && !swept.iter().any(aside), walked: None };
     let end = crate::regiment_move::charge_end(&st, 0, 1, "A", 12.0, false, &ground).unwrap();
     let e = after(&st, &end);
     assert!(end.target.is_some(), "{end:?}");
@@ -207,7 +207,7 @@ fn a_target_does_not_help_when_the_charger_gains_nothing() {
     st.regiment[0].as_mut().unwrap().anchor = frame.to_world([0.0, big]);
     let way = |mv: &crate::regiment_move::BlockMove| (mv.path.turn_rad == 0.0).then_some(false).ok_or_else(|| "not this way".to_string());
     let ground = Ground { table: TABLE.clone(), way: &way, stands: &|_, _| true,
-        sweeps: &|swept, u, _| u == 1 && swept.iter().all(|o| o.c[0] + o.he[0] < 2.47 * IN2M) };
+        sweeps: &|swept, u, _| u == 1 && swept.iter().all(|o| o.c[0] + o.he[0] < 2.47 * IN2M), walked: None };
     let end = crate::regiment_move::charge_end(&st, 0, 1, "A", 12.0, false, &ground).unwrap();
     assert_eq!(end.target, None, "{end:?}");
 }

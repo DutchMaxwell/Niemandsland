@@ -20,6 +20,9 @@ const WIDTH := 420      # data text never decides the width (UI audit 2026-07-24
 const LABEL_LINES := 2   # side by side a button's label may take this many lines, no more
 const LIST_SHARE := 0.5   # the tallest the list of answers gets, as a share of the screen; beyond it, it scrolls
 
+class AnswerWait extends RefCounted:
+	signal done(value: Variant)
+
 var title := ""
 var close_accepts := false      # Both buttons are options when closing takes a recommendation.
 var rows: VBoxContainer         # the caller's controls, between the text and the buttons
@@ -204,18 +207,33 @@ func set_title_tone(colour: Color) -> void:
 	_title_label.add_theme_color_override(&"font_color", colour)
 
 
-func answer(unanswered: Variant = false) -> Variant:
-	while _outcome.is_empty() and is_inside_tree():
-		await get_tree().process_frame
-	var result: Variant = unanswered if _outcome.is_empty() else _outcome[0]
-	if animate and is_inside_tree() and not UiMotion.reduced():
-		await _fade(false)
-	queue_free()
-	return result
+func answer(unanswered: Variant = false, cut := Callable()) -> Signal:
+	var wait := AnswerWait.new()
+	_watch_answer(self, wait, unanswered, cut)
+	return wait.done
+
+
+static func _watch_answer(card: PromptCard, wait: AnswerWait, unanswered: Variant,
+		cut := Callable()) -> void:
+	var tree := Engine.get_main_loop() as SceneTree
+	await tree.process_frame
+	while is_instance_valid(card) and card._outcome.is_empty() and card.is_inside_tree() \
+			and not (cut.is_valid() and cut.call()):
+		await tree.process_frame
+	if not is_instance_valid(card):
+		return   # freed without an answer: the caller ends silently, as on main
+	var result: Variant = unanswered if card._outcome.is_empty() else card._outcome[0]
+	if is_instance_valid(card) and card.animate and card.is_inside_tree() and not UiMotion.reduced():
+		var tween := card._fade(false)
+		while is_instance_valid(card) and tween != null and tween.is_valid() and tween.is_running():
+			await tree.process_frame
+	if is_instance_valid(card):
+		card.queue_free()
+	wait.done.emit(result)
 
 
 ## The scrim and the card come in (`opening`) or go out: alpha and a 0.98 -> 1 scale, cubic.
-func _fade(opening: bool) -> void:
+func _fade(opening: bool) -> Tween:
 	var card := find_child("Card", true, false) as Control
 	if _scrim == null:
 		_scrim = ColorRect.new()
@@ -231,7 +249,12 @@ func _fade(opening: bool) -> void:
 	if opening:
 		card.modulate.a = 0.0
 		holder.scale = Vector2.ONE * 0.98
-		await get_tree().process_frame  # the pivot needs the laid-out size
+		get_tree().process_frame.connect(_start_fade.bind(card, holder, opening), CONNECT_ONE_SHOT)
+		return null
+	return _start_fade(card, holder, opening)
+
+
+func _start_fade(card: Control, holder: Control, opening: bool) -> Tween:
 	holder.pivot_offset = holder.size * 0.5
 	var duration := HudTokens.DUR_PANEL_IN if opening else HudTokens.DUR_PANEL_OUT
 	var tween := create_tween().set_parallel(true).set_trans(Tween.TRANS_CUBIC)
@@ -239,7 +262,7 @@ func _fade(opening: bool) -> void:
 	tween.tween_property(card, "modulate:a", 1.0 if opening else 0.0, duration)
 	tween.tween_property(holder, "scale", Vector2.ONE if opening else Vector2.ONE * 0.98, duration)
 	tween.tween_property(_scrim, "color:a", HouseStyle.SCRIM.a if opening else 0.0, duration)
-	await tween.finished
+	return tween
 
 
 ## The old dialogs' keys: Enter takes the OK button, Esc the cancel button (Esc also ended a question

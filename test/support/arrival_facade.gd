@@ -86,6 +86,16 @@ static func place_spawn(main: Node, carrier: GameUnit, anchor: ModelInstance, ru
 	return await main._solo_create_rule_unit(carrier, anchor, rule, 6.0, "spawn")
 
 
+## Use the player's card and ghost even when the runner has no display.
+static func ask_spawn(main: Node, cut: Callable) -> bool:
+	if not await main._solo_confirm_rule_unit("Spawn", "Hatchlings", 3, cut):
+		return false
+	var shape := SoloController.reinforcement_shape([0.012, 0.012, 0.012], OPRArmyManager.BASE_EDGE_GAP_M)
+	var zone := PlacementGhost.circle_zone(Vector3.ZERO, 0.16)
+	var spots: Array = await main._solo_rule_unit_ghost(shape, zone, [], Rect2(-1, -1, 2, 2), cut)
+	return not spots.is_empty()
+
+
 ## Rejected placements have no live unit to inspect.
 static func creation(origin: String, alive: bool, size: int, accepted: bool, points: PackedVector3Array,
 		round_number: int) -> Dictionary:

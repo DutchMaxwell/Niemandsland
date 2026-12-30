@@ -16,13 +16,10 @@ pub(super) fn own_steps(state: &State, u: usize, epoch: u32) -> Vec<usize> {
     std::iter::once(host).chain(state.attached[host].iter().copied()).collect()
 }
 
-/// An activation of `si`'s unit: only who fires in it, or strikes while it moves, has fired.
-pub(super) fn forget_shots(state: &mut State, si: usize, epoch: u32) {
-    for u in own_steps(state, si, epoch) { state.fired_round[u] = -1; }
-}
-
-/// These members rolled attacks in it, a miss counts. It stays theirs when others fall.
-pub(super) fn note_shots(state: &mut State, who: &[usize], epoch: u32) {
+/// These members rolled attacks in a volley or a strike, a miss counts. It stays theirs when others fall. The `first` ones of an activation
+/// wipe out who fired in an earlier one; where nobody fires, as at an End after a lost connection, the note of the shot that was made stays.
+pub(super) fn note_shots(state: &mut State, who: &[usize], first: bool, epoch: u32) {
+    for u in who.first().filter(|_| first).map_or_else(Vec::new, |&u| own_steps(state, u, epoch)) { state.fired_round[u] = -1; }
     for &u in who { if own_steps(state, u, epoch).contains(&u) { state.fired_round[u] = state.round; } }
 }
 
@@ -73,10 +70,36 @@ pub(super) fn each_says(statics: &[UnitStatic], state: &State, who: &[Stepper], 
     who.iter().map(|w| says(&w.1, &statics[state.roster.profile[w.0]].name, w.2)).collect::<Vec<_>>().join("; ")
 }
 
+/// The computer's step where only `who` of the unit may go: straight away from the enemy nearest to the first of them, the others stand. The
+/// planner of every walk finds the way and gives a model without a step no inches. They go as far as the unit still stands together.
+/// The way, the board after it and who went.
+pub(super) fn alone(statics: &[UnitStatic], state: &State, si: usize, who: &[Stepper], hero_attach: bool, t: &Terrain, epoch: u32)
+    -> Option<(crate::mv::step::Landing, State, Vec<Stepper>)> {
+    let foe = geom::centre(&state.positions[nearest_enemy_of(state, who.first()?.0)?]);
+    let (me, unit) = (geom::centre(&state.positions[who[0].0]), crate::mv::step::unit_centre(state, si));
+    let dest = [unit[0] + me[0] - foe[0], unit[1], unit[2] + me[2] - foe[2]];
+    let rules = crate::mv::step::MoveRules { rules_epoch: epoch };
+    let chain = crate::model_allowance::members(state, si, epoch);
+    (1..=SHORTER).rev().find_map(|part| {
+        let inches = f64::from(least_in(who) * part as f32 / SHORTER as f32);
+        let limits: Vec<f64> = crate::mv::step::movers(state, si).map(|m| if who.iter().any(|w| w.0 == m.unit) { inches } else { 0.0 }).collect();
+        let land = rules.plain_move_with_limits(state, t, si, dest, inches, hero_attach, true, crate::mv::FAST_PLANNER_GUARD, &limits)?;
+        let mut next = state.clone();
+        land.place(&mut next);
+        // The planner counts in other units: who only came back rounded stands where he stood.
+        for &u in &chain { if farthest_in(state, &next, u) <= STILL_IN { next.positions[u].clone_from(&state.positions[u]); } }
+        let went = stepped(statics, (state, &next), &chain, who).ok().filter(|went| !went.is_empty() && rules.unit_coherent_now(&next, t, si, true))?;
+        Some((land, next, who.iter().filter(|w| went.contains(&w.0)).cloned().collect()))
+    })
+}
+
+/// So many lengths of such a step are tried, the whole one first.
+const SHORTER: u32 = 6;
+
 /// The line of a unit that keeps its place although a part of it may step.
 pub(super) fn stays_put(statics: &[UnitStatic], state: &State, si: usize, name: &str, after_shoot: bool, epoch: u32) -> String {
     match steppers(statics, state, si, after_shoot, epoch) {
-        Some(who) => format!("{}: {name} stays put - the computer steps only when all its models may", names(&who)),
+        Some(who) => format!("{}: {name} stays put - who may step finds no place with the unit", names(&who)),
         None => format!("Hit & Run: {name} stays put - not every model in the unit has the rule"),
     }
 }
@@ -87,11 +110,16 @@ pub(super) fn stays(statics: &[UnitStatic], state: &State, each: Option<&[Steppe
     each.map_or_else(|| says(rule, name), |who| each_says(statics, state, who, |rule, name, _| says(rule, name)))
 }
 
+/// The inches of the model of `u` that went farthest between `from` and `to`.
+fn farthest_in(from: &State, to: &State, u: usize) -> f64 {
+    from.positions[u].iter().zip(&to.positions[u]).map(|(a, b)| (b[0] - a[0]).hypot(b[2] - a[2]) / IN2M).fold(0.0, f64::max)
+}
+
 /// Who moved between `from` and `to`, or why the step is refused: a member goes no further than his own rule lets him, the others stand.
 pub(super) fn stepped(statics: &[UnitStatic], (from, to): (&State, &State), chain: &[usize], who: &[Stepper]) -> Result<Vec<usize>, String> {
     let mut moved = Vec::new();
     for &u in chain {
-        let far = from.positions[u].iter().zip(&to.positions[u]).map(|(a, b)| (b[0] - a[0]).hypot(b[2] - a[2]) / IN2M).fold(0.0, f64::max);
+        let far = farthest_in(from, to, u);
         let may = who.iter().find(|w| w.0 == u).map_or(0.0, |w| f64::from(w.2));
         if far > may + STILL_IN { return Err(format!("{}: a model moved {far:.1}\" - it may step {may:.1}\"", statics[from.roster.profile[u]].name)); }
         if far > 0.0 { moved.push(u); }

@@ -100,13 +100,19 @@ func _state(replaced := false) -> Dictionary:
 	return state
 
 
-## The guest is back: the host's full state, and the agreed level right behind it, while the table is still being built.
-func _rejoin(state := _state()) -> void:
+## The guest is back: the host's full state, and the agreed level right behind it, while the table is still being built. With
+## `level_late` it comes when that table stands already.
+func _rejoin(state := _state(), level_late := false) -> void:
 	_t.net.wire.clear()
 	_asked = 0
-	_t.net.command_received.emit.call_deferred("restore_rules_automation", {}, 1)
+	if not level_late:
+		_t.net.command_received.emit.call_deferred("restore_rules_automation", {}, 1)
 	await ArmyImportFlow.join(_t.main, state)
 	await _t.runner.simulate_frames(10)
+	if level_late:
+		assert_array(_marks()).override_failure_message("the End was told before the level was here\n" + _log()).is_empty()
+		_t.net.command_received.emit("restore_rules_automation", {}, 1)
+		await _t.runner.simulate_frames(3)
 	assert_int(_t.main.opr_army_manager.rules_automation).override_failure_message("the room is not Automatic").is_equal(RulesAutomation.Level.AUTOMATIC)
 
 
@@ -314,6 +320,149 @@ func test_an_end_and_the_next_start_are_lost_together() -> void:
 	assert_bool(_unit("Other").is_activated).is_false()
 	assert_array(_at("Other")).is_equal(other)
 	assert_int(_said(AGAIN)).is_equal(0)
+
+
+## Mine has walked and ended, and it may hand over to Other (Coordinate).
+func _choice() -> void:
+	await _table()
+	SoloHarness.instant(_t.main, false)
+	_put("Other", 9.0, 7.0)
+	_unit("Mine").unit_properties.merge({"faction_folder": "human_defense_force", "special_rules": ["Coordinate"]}, true)
+	await _t.prepare_pick(_unit("Other"))
+	assert_bool(await _t.start(_unit("Mine"))).is_true()
+	await _walk(-5.0)
+	await _t.end(_unit("Mine"))
+	assert_object(SoloHarness.targeting_unit(_t.main)).override_failure_message("fixture: no choice\n" + _log()).is_same(_unit("Mine"))
+
+
+## `then` happens at this table, the host hears everything but the End, and it is gone.
+func _choice_unheard(then := Callable()) -> void:
+	await _choice()
+	_t.net.host_grants = false
+	if then.is_valid():
+		await then.call()
+	_host_without_the_end(2)
+	_the_host_is_gone()
+
+
+func _the_host_is_gone() -> void:
+	ArmyImportFlow.host_paused(_t.main)
+	assert_object(_rings_of()).override_failure_message("fixture: the rings stay without a host").is_null()
+
+
+func _host_without_the_end(seen: int) -> void:
+	_unit("Mine").deactivate()
+	_host_state(seen)
+	_unit("Mine").activate(1)
+
+
+func _rings_of() -> GameUnit:
+	return SoloHarness.targeting_unit(_t.main)
+
+
+## The host has not heard whom the End hands over to: the player chooses again, also when they had clicked already, when the
+## agreed level comes last, and when the link breaks a second time before the click.
+func test_the_choice_of_who_acts_next_comes_back(how: String, test_parameters := [["open"], ["clicked"], ["level last"], ["twice"]]) -> void:
+	await _choice_unheard(func() -> void:
+		if how == "clicked":
+			await SoloHarness.click_target(_t.main, _unit("Other")))
+	for i in 2 if how == "twice" else 1:
+		if i == 1:
+			_the_host_is_gone()
+		await _rejoin(_host_saw, how == "level last")
+		assert_array(_marks()).override_failure_message("the End was told without the choice\n" + _log()).is_empty()
+		assert_object(_rings_of()).override_failure_message("no rings\n" + _log()).is_same(_unit("Mine"))
+		assert_str(str(_reports().back().get("choosing"))).override_failure_message("the host is not told of it").is_equal(_unit("Mine").unit_id)
+	assert_int(_said(AGAIN)).is_equal(0)
+	await _t.prepare_pick(_unit("Other"))
+	await SoloHarness.click_target(_t.main, _unit("Other"))
+	assert_int(_t.net.wire.filter(func(f: Dictionary) -> bool: return f["t"] == "coordinate_activation").size()).is_equal(1)
+
+
+func _reports() -> Array:
+	return _t.net.wire.filter(func(f: Dictionary) -> bool: return f["t"] == "table_stands").map(func(f: Dictionary) -> Dictionary: return f["p"])
+
+
+## A choice that was over when the link broke, or that nobody is left for, does not come back: the End alone is told again.
+func test_a_choice_that_is_over_does_not_come_back(how: String, test_parameters := [["declined"], ["nobody left"], ["by hand"]]) -> void:
+	await _choice_unheard(func() -> void:
+		if how == "declined":
+			var esc := InputEventKey.new()
+			esc.keycode = KEY_ESCAPE
+			esc.pressed = true
+			await SoloHarness.targeting_input(_t.main, esc)
+		elif how == "nobody left":
+			_unit("Other").activate(1))
+	if how == "by hand":   # the host plays without automatic rules by now, and no level follows its table
+		_host_saw["game_state"][RulesAutomation.SAVE_KEY] = RulesAutomation.Level.MANUAL
+		_t.net.wire.clear()
+		await ArmyImportFlow.join(_t.main, _host_saw)
+		await _t.runner.simulate_frames(10)
+	else:
+		await _rejoin(_host_saw)
+	assert_object(_rings_of()).override_failure_message("the rings are back\n" + _log()).is_null()
+	assert_array(_marks()).override_failure_message("the host was not told\n" + _log()).is_equal([[_unit("Mine").unit_id, true]])
+	assert_str(str(_reports().back().get("choosing", ""))).is_empty()
+	assert_bool(_unit("Mine").is_activated).is_true()
+
+
+## The room goes to manual rules while the choice is open: the agreed level has come and is taken back while the table is still being
+## built, the rings are back, the host is being asked, or no link was lost at all. The choice is over, and the host hears the End once.
+func test_manual_rules_end_an_open_choice(when: String, test_parameters := [["building"], ["rings back"], ["asked"], ["never lost"]]) -> void:
+	if when == "never lost":
+		await _choice()
+		_t.net.wire.clear()
+	else:
+		await _choice_unheard()
+	if when == "building":
+		_t.net.wire.clear()
+		(func() -> void:
+			assert_str(_t.main.only_to_look_at()).override_failure_message("fixture: the table stands already").is_not_empty()
+			_t.net.command_received.emit("restore_rules_automation", {}, 1)
+			_the_room_plays_by_hand()).call_deferred()
+		await ArmyImportFlow.join(_t.main, _host_saw)
+		await _t.runner.simulate_frames(10)
+	elif when != "never lost":
+		await _rejoin(_host_saw)
+	if when == "asked":
+		await _t.prepare_pick(_unit("Other"))
+		await SoloHarness.click_target(_t.main, _unit("Other"))
+	if when != "building":
+		assert_object(_rings_of()).override_failure_message("fixture: no rings\n" + _log()).is_same(_unit("Mine"))
+		_the_room_plays_by_hand()
+	await _t.runner.simulate_frames(3)
+	for ask: Dictionary in _t.net.wire.filter(func(f: Dictionary) -> bool: return f["t"] == "coordinate_activation"):   # its answer comes late
+		assert_str(when).is_equal("asked")
+		_t.net.command_received.emit("coordinate_answer", ask["p"].merged({"yes": false}), 1)
+	await _t.runner.simulate_frames(3)
+	assert_int(_t.main.opr_army_manager.rules_automation).is_equal(RulesAutomation.Level.MANUAL)
+	assert_object(_rings_of()).override_failure_message("the rings stay\n" + _log()).is_null()
+	assert_array(_marks()).override_failure_message("the host hears %d Ends\n%s" % [_marks().size(), _log()]).is_equal([[_unit("Mine").unit_id, true]])
+	assert_str(CoreActivation.choosing).is_empty()
+	assert_bool(_unit("Mine").is_activated).is_true()
+	assert_bool(_unit("Other").was_activated_via_coordinate()).is_false()
+
+
+func _the_room_plays_by_hand() -> void:
+	_t.net.command_received.emit("sync_rules_automation", {"level": RulesAutomation.Level.MANUAL}, 1)
+
+
+## The same unit had a choice in the round before. Now it was Shaken and only idled, so its End hands over to nobody.
+func test_an_idle_end_brings_no_choice_back() -> void:
+	await _choice()
+	_t.net.sync_round_advance()
+	assert_int(_t.main.opr_army_manager.current_round).is_equal(2)
+	RoundHarness.apply_turn_token(_t.main, 1)
+	_unit("Mine").is_shaken = true
+	_t.net.wire.clear()
+	assert_bool(await _t.start(_unit("Mine"))).override_failure_message(_log()).is_true()
+	await _t.end(_unit("Mine"))
+	assert_object(_rings_of()).override_failure_message("fixture: a Shaken unit hands over").is_null()
+	_host_without_the_end(1)
+	_the_host_is_gone()
+	await _rejoin(_host_saw)
+	assert_object(_rings_of()).override_failure_message("the rings are back\n" + _log()).is_null()
+	assert_array(_marks()).is_equal([[_unit("Mine").unit_id, true]])
 
 
 ## The host keeps what it was told of the open activation when another unit of that player changes its mark.
@@ -611,6 +760,49 @@ func test_a_shaken_block_has_its_pivot_again() -> void:
 	assert_float(rad_to_deg(angle_difference(start, again.rotation.y))).override_failure_message(_log()).is_equal_approx(90.0, 0.1)
 
 
+func test_activate_loses_the_link_during_reanimation(host: bool, pause: bool,
+		test_parameters := [[true, false], [false, false], [false, true]]) -> void:
+	await _table("gf", false, _row("a", "Mine", 2))
+	var mine := _unit("Mine")
+	mine.unit_properties["special_rules"] = ["Reanimation"]
+	mine.unit_properties["faction_folder"] = "robot_legions"
+	mine.models[1].wounds_current = 0
+	mine.models[1].is_alive = false
+	var before := _state()
+	_t.net.is_host = host
+	var rolls := [0]
+	_t.main.dice_roller_control.roll_started.connect(func() -> void: rolls[0] += 1)
+	_t.main.dice_roller_control.roll_started.connect(func() -> void:
+		if pause:
+			ArmyImportFlow.host_paused(_t.main)   # The guest still has a connection to the relay.
+		else:
+			_t.net.active = false
+			_t.net.is_host = false, CONNECT_ONE_SHOT)
+	assert_bool(SkirmishTable.next_dice(_t.main, [6])).is_true()
+	await _t.main.radial_menu_controller.card_start_activation(mine)
+	assert_int(rolls[0]).is_equal(1)
+	assert_bool(CoreActivation.start_running(_t.main, mine)).is_false()
+	assert_bool(CoreActivation.session_open(mine.unit_id)).is_equal(host)
+	assert_bool(mine.models[1].is_alive).is_equal(host)
+	assert_int(mine.models[1].wounds_current).is_equal(int(host))
+	assert_bool(mine.unit_properties.has("reanimated_round")).is_equal(host)
+	assert_bool(mine.unit_properties.has("activation_started_round")).is_equal(host)
+	assert_array(_frames("sync_reanimation")).is_empty()
+
+	_t.net.active = true
+	await _rejoin(_state() if host else before)
+	var loaded := _unit("Mine")
+	if not host:
+		assert_bool(SkirmishTable.next_dice(_t.main, [6])).is_true()
+		await _t.main.radial_menu_controller.card_start_activation(loaded)
+		assert_bool(CoreActivation.session_open(loaded.unit_id)).is_true()
+		assert_array(_frames("sync_reanimation")).has_size(1)
+	assert_int(rolls[0]).is_equal(1 if host else 2)
+	assert_bool(loaded.models[1].is_alive).is_true()
+	assert_int(int(loaded.unit_properties.get("reanimated_round", -1))).is_equal(1)
+	assert_int(int(loaded.unit_properties.get("activation_started_round", -1))).is_equal(1)
+
+
 ## A waiting Reanimation choice is cut by a rejoin whose newer host state has the round's stamps already (and an
 ## observer peer is connected): the cut start sends nothing that takes the loaded stamps back.
 func test_a_rejoin_with_newer_stamps_leaves_them_alone() -> void:
@@ -658,6 +850,7 @@ func test_a_rejoin_with_newer_stamps_leaves_them_alone() -> void:
 	var changed: Array = _frames("sync_unit_property").filter(func(f: Dictionary) -> bool:
 		var a: Array = f["p"]["a"]
 		return a.size() >= 2 and str(a[0]) == mine.unit_id and str(a[1]) in ["reanimated_round", "activation_started_round"])
+	changed.append_array(_frames("sync_reanimation"))
 	assert_array(changed).override_failure_message("the cut start sends a stamp change after the rejoin: %s" % [changed]).is_empty()
 	var loaded := _unit("Mine")
 	assert_int(int(loaded.unit_properties.get("reanimated_round", -1))).override_failure_message("the newer state's Reanimation stamp was taken back").is_equal(2)
@@ -891,6 +1084,84 @@ func test_a_player_who_stays_away(shot: bool, test_parameters := [[false], [true
 	assert_dict(CoreActivation.told_start(1)).override_failure_message("nobody settled it:\n" + _log()).is_empty()
 	assert_bool(_unit("Mine").is_activated).override_failure_message(_log()).is_equal(shot)
 	assert_float(_z("Mine")).override_failure_message(_log()).is_equal(7.0 if shot else 12.0)
+
+
+## The host gives a lost player's seat to the computer only when the player's time is over and nothing of theirs is open here:
+## the computer would act with the unit whose attack is still to be finished, and the player would come back to a seat that is gone.
+func test_the_computer_waits_for_a_lost_players_seat(door: String, attack: bool, test_parameters := [["F11", false], ["F11", true],
+		["switch", false], ["ask", false]]) -> void:
+	await _table()
+	_t.net.is_host = true
+	_t.guest_leaves()
+	_t.net.seats_away[2] = Time.get_ticks_msec()   # this net stands outside the tree and keeps no time of its own
+	if attack:   # the time is over, and this table still finishes what the player had begun
+		CoreActivation.on_start_told(_t.main, {"unit": _unit("Foe").unit_id, "nr": 1, "round": _t.main.opr_army_manager.current_round,
+			"table": _t.net.table_number.wire()}, 2)
+		_t.net.seat_is_settled(2)
+	_t.net.wire.clear()
+	match door:
+		"F11":
+			await _t.main._run_solo_ai_turn()
+		"switch":
+			_t.main._on_solo_ai_toggled(true, 2)
+		"ask":
+			_t.main._on_solo_ai_toggled(true, 2, 3)
+	await _t.runner.simulate_frames(3)
+	assert_dict(_t.main.solo_ai_slots).override_failure_message("the computer has the seat").is_empty()
+	assert_bool(_unit("Foe").is_activated).override_failure_message("the computer has played it:\n" + _log()).is_false()
+	var said := "P2 lost the connection and may still come back"
+	if door == "ask":
+		assert_str(str(_t.net.wire.filter(func(f: Dictionary) -> bool: return f["t"] == "ask_ai_seat"))).contains(said)
+	else:
+		assert_bool(_t.toast_shows(said)).override_failure_message("the host does not read why").is_true()
+	if attack:
+		CoreActivation.forget_end(_t.main, _unit("Foe"))
+	else:
+		_t.net.seat_is_settled(2)
+	_t.main._on_solo_ai_toggled(true, 2)
+	assert_array(_t.main.solo_ai_slots.keys()).override_failure_message("the seat is never free again").is_equal([2])
+
+
+## The last model of a unit that has begun is taken away while its player is lost. They come back and have no End for it: the
+## host ends the activation, the turn goes on, and nobody waits for the dead unit.
+func test_a_unit_that_fell_while_its_player_was_away_has_ended(shot: bool, test_parameters := [[false], [true]]) -> void:
+	if shot:
+		await _cut_before_the_test()
+	else:
+		await _table()
+		assert_bool(await _t.start(_unit("Mine"))).is_true()
+		await _walk(-5.0)
+		CoreActivation.reset_all(_t.main)
+		_as_host(_told())
+	for m: ModelInstance in _unit("Mine").models:
+		m.is_alive = false
+	_t.net.wire.clear()
+	await _answered(func() -> void: await CoreActivation.settle_cut(_t.main, 1, false))
+	assert_dict(CoreActivation.told_start(1)).override_failure_message("the others wait for a dead unit:\n" + _log()).is_empty()
+	assert_bool(_unit("Mine").is_activated).override_failure_message("its activation is not over:\n" + _log()).is_true()
+	assert_array(_marks()).override_failure_message("the other tables hear of no End").is_equal([[_unit("Mine").unit_id, true]])
+	assert_int(_said("Mine: no model of it is left, the activation ends with what has landed.")).is_equal(1)
+	assert_bool(CoreActivation.work_is_open()).is_false()
+
+
+## The same start, but the host has gone on to the next round meanwhile: it is forgotten, and the dead unit spends nothing there.
+func test_a_fallen_units_start_of_an_older_round_is_forgotten(away: bool, test_parameters := [[false], [true]]) -> void:
+	await _table()
+	assert_bool(await _t.start(_unit("Mine"))).is_true()
+	await _walk(-5.0)
+	CoreActivation.reset_all(_t.main)
+	_as_host(_told())
+	for m: ModelInstance in _unit("Mine").models:
+		m.is_alive = false
+	_t.main.opr_army_manager.current_round += 1
+	_t.net.wire.clear()
+	var said := _t.lines.size()
+	await _answered(func() -> void: await CoreActivation.settle_cut(_t.main, 1, away))
+	assert_dict(CoreActivation.told_start(1)).override_failure_message("the others wait for a dead unit:\n" + _log()).is_empty()
+	assert_bool(_unit("Mine").is_activated).override_failure_message("it has acted in a round it never saw:\n" + _log()).is_false()
+	assert_array(_t.net.wire).override_failure_message("a mark or a turn went out").is_empty()
+	assert_array(_t.lines.slice(said)).is_empty()
+	assert_bool(CoreActivation.work_is_open()).is_false()
 
 
 ## The attempt of the full table that the host has sent last.
@@ -1315,6 +1586,41 @@ func test_the_room_ends_while_the_attacker_is_waited_for(asked: bool, given_up: 
 	assert_bool(_unit("Mine").is_activated).override_failure_message(_log()).is_true()
 	assert_int(_t.main._hotseat_side_on_turn()).override_failure_message("who is on turn:\n" + _log()).is_equal(2)
 	assert_int(_said("P2 to activate")).override_failure_message("how often the turn went on:\n" + _log()).is_equal(1)
+
+
+## Two players against the computer, and the host's table ends the activation of the one who was lost: the computer has its turn then, once.
+## The room lives on without them ("away"), or it ends meanwhile. With `last` no player has a unit left: the round still waits for the computer.
+func test_the_computer_answers_the_activation_the_host_has_ended(how: String, last: bool, test_parameters := [["away", false], ["disconnect", false],
+		["given up", false], ["disconnect", true]]) -> void:
+	await _table("gf", false, _two_weapons())
+	assert_bool(await _t.start(_unit("Mine"))).is_true()
+	await _walk(-5.0)
+	await _shoot("defense")
+	await _cut_in_the_attack(_told())
+	_unit("Foe").unit_properties["player_id"] = 3   # the computer's from here on
+	SoloHarness.start(_t.main, [3], 2)
+	_unit("Other").is_activated = last
+	var played: Array = []
+	_t.main.solo_activation_done = func(_done: Variant) -> void: played.append(_t.main.opr_army_manager.current_round)
+	var round_no: int = _t.main.opr_army_manager.current_round
+	_t.net.active = how == "away"
+	_t.main._is_reconnecting = how != "away"
+	CoreActivation.settle_cut(_t.main, 1, how == "away")
+	if how != "away":
+		await _until(func() -> bool: return _unit("Foe").get_alive_count() < 10)
+		await get_tree().create_timer(1.0).timeout
+		assert_bool(CoreActivation.settling.has(1)).override_failure_message("fixture: nobody is waited for:\n" + _log()).is_true()
+		assert_array(played).override_failure_message("fixture: the computer has played").is_empty()
+	SoloHarness.instant(_t.main)
+	if how == "disconnect":
+		_t.main._on_disconnect_pressed()
+	elif how == "given up":
+		_t.main._on_relay_reconnect_failed("the room is gone")
+	await _until(func() -> bool: return not played.is_empty())
+	await get_tree().create_timer(2.0).timeout
+	assert_int(_t.main.opr_army_manager.current_round).override_failure_message(_log()).is_equal(round_no + (1 if last else 0))
+	assert_bool(_unit("Mine").is_activated).override_failure_message(_log()).is_equal(not last)   # a new round refreshes it
+	assert_int(played.count(round_no)).override_failure_message("the computer's turns in this round:\n" + _log()).is_equal(1)
 
 
 ## The attacker stays away, and their activation was the last of the round. The host is asked for Second Wind meanwhile, and

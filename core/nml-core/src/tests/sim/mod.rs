@@ -94,6 +94,7 @@
             speed_debuff: Vec::new(),
             bearers: Vec::new(),
             carried_rules: Vec::new(),
+            outfits: Rc::default(),
             regiment: Vec::new(),
             mods: vec![Mods::default(); 4],
             mods_base: (0..4).map(|_| Rc::new(Mods::default())).collect(),
@@ -1772,6 +1773,7 @@ mod skirmish_books;
 mod skirmish_buff_targets;
 mod closest_base_utility;
 mod carried_rules_199;
+mod returned_gear;
 mod carrier_counts_199;
 mod move_space;
 mod ap_def_record;
@@ -1786,6 +1788,9 @@ mod joined_charge;
 mod placed_charge_step;
 mod joined_charge_offer;
 mod joined_charge_doors;
+mod speed_debuff_move;
+mod speed_debuff_plan;
+mod speed_debuff_estimate;
 mod joined_passage;
 mod joined_passage_drop;
 mod joined_passage_plan;
@@ -1964,6 +1969,7 @@ mod joined_placement;
 mod placement_spacing;
 mod joined_start_rolls;
 mod joined_step_after;
+mod steps_are_moves;
 mod retreating_strike;
 mod closest_base_reach;
     mod reply_speed;

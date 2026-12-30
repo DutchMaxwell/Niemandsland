@@ -101,7 +101,7 @@ fn in_a_joined_unit_who_struck_has_shot() {
         ([true, true], [false, false], [true, true]), ([false, false], [false, true], [false, true])] {
         let (marks, stepped, log) = struck(strikes, guns, NEW);
         assert_eq!(marks, wanted, "strikes {strikes:?}, guns {guns:?}: {log:?}");
-        assert_eq!(stepped, [wanted == [true, true]; 2], "the computer steps when both may, strikes {strikes:?}, guns {guns:?}: {log:?}");
+        assert_eq!(stepped, wanted, "the computer steps with those who have shot, strikes {strikes:?}, guns {guns:?}: {log:?}");
         assert_eq!(struck(strikes, guns, NEW - 1).0, [false, false], "older games keep no mark");
     }
 }
@@ -135,5 +135,29 @@ fn a_joined_hero_of_the_other_games_steps_with_his_unit() {
         assert_eq!((marks, stepped[0]), ([false, false], true), "{system}: {log:?}");
         let (marks, stepped, log) = struck_in(system, [&[], &["Harassing"]], [false, true], [false, false], NEW);
         assert_eq!((marks, stepped), ([false, false], [false, false]), "{system}, the squad has no such rule: {log:?}");
+    }
+}
+
+/// What the finished activation tells the table, which offers a player the step after it: the unit has shot.
+#[test]
+fn the_table_hears_of_a_strike_as_of_a_shot() {
+    use crate::activation::{volley_shots, ActStep, Input};
+    for (beside, epoch, wanted) in [(0.0, NEW, true), (6.0, NEW, false), (0.0, NEW - 1, false)] {
+        let (mut st, statics) = super::strafing::strafe_line();
+        (st.round, st.positions[1][0][2]) = (1, beside * IN2M);
+        st.roster = Rc::new(crate::state::Roster {
+            keys: vec!["a".into(), "b".into()],
+            index: [("a".to_string(), 0), ("b".to_string(), 1)].into_iter().collect(),
+            profile: vec![0, 1],
+        });
+        let t = [
+            Input::Begin,
+            Input::Placed { at: vec![[12.0 * IN2M, 0.0, 0.0]], trails: vec![], pose: None, free: false },
+            Input::Intent { kind: RUSH, shoot: None, split: None, charge: None, no_step: true, no_defender_step: false, teleport: None },
+        ];
+        let step = volley_shots(&statics, &st, "a", &super::lent_moves::open_ground(), Seams { rules_epoch: epoch, ..Seams::default() }, &t, false).0;
+        let ActStep::Done { volley_fired, lines, .. } = step else { panic!("{beside}\" beside at {epoch}: {step:?}") };
+        assert_eq!(lines.iter().any(|l| l.text.contains("passes over")), beside == 0.0, "{lines:?}");
+        assert_eq!(volley_fired, wanted, "{beside}\" beside at {epoch}");
     }
 }
