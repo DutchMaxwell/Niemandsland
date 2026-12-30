@@ -1444,7 +1444,10 @@
   "Counter in Melee Aura": {"primitive": "Aura Channel", "rated": false, "book_version": "3.6.1", "params": {"grants": "Counter in Melee"}, "since_epoch": 216},
   "Piercing Charge Aura": {"primitive": "Aura Channel", "rated": false, "book_version": "3.6.1", "params": {"grants": "Piercing Charge"}, "since_epoch": 216},
   "Spell Resistance": {"primitive": "Resistance", "rated": false, "book_version": "3.6.1", "params": {"ignore_target": 6, "ignore_target_spell": 2}, "since_epoch": 216},
-  "Spell Resistance Aura": {"primitive": "Aura Channel", "rated": false, "book_version": "3.6.1", "params": {"grants": "Spell Resistance"}, "since_epoch": 216}
+  "Spell Resistance Aura": {"primitive": "Aura Channel", "rated": false, "book_version": "3.6.1", "params": {"grants": "Spell Resistance"}, "since_epoch": 216},
+  "Dodge": {"primitive": "Melee Evasion", "rated": false, "book_version": "3.6.1", "params": {"hit_penalty": 1, "melee_only": true, "most_models": true, "not_fatigued": true}, "since_epoch": 216},
+  "Precision Charge": {"primitive": "Shot Modifier", "rated": false, "book_version": "3.6.1", "params": {"hit_bonus": 1, "when": "charge"}, "since_epoch": 216},
+  "Versatile Expert": {"primitive": "Versatile Attack", "rated": false, "book_version": "3.6.1", "params": {"ap_bonus": 1, "hit_bonus": 1, "pick_one": true, "no_gate_v36": true}, "since_epoch": 216}
  },
  "factions": {
   "beastmen": {
@@ -1789,7 +1792,8 @@
     }
    },
    "Enhanced Bestial Aura": {"primitive": "Aura Channel", "rated": false, "book_version": "3.6.1", "params": {"grants": "Enhanced Bestial"}, "since_epoch": 216},
-   "Enhanced Bestial": {"primitive": "Bane", "rated": false, "book_version": "3.6.1", "params": {"reroll_save_low": 5, "bypass_regen": false, "upgrades": "Bestial"}, "since_epoch": 216}
+   "Enhanced Bestial": {"primitive": "Bane", "rated": false, "book_version": "3.6.1", "params": {"reroll_save_low": 5, "bypass_regen": false, "upgrades": "Bestial"}, "since_epoch": 216},
+   "Spell Drain": {"primitive": "Utility Buff", "rated": false, "book_version": "3.6.1", "params": {"range_in": 18, "target": "enemy", "once": true, "needs_los": true, "spell_token_drain": 2}, "since_epoch": 216}
   },
   "change_disciples": {
    "Breath Attack": {
@@ -8409,7 +8413,8 @@
      "grants": "Versatile Warrior"
     },
     "since_epoch": 216
-   }
+   },
+   "Enhanced Hold the Line Buff": {"primitive": "Utility Buff", "rated": false, "book_version": "3.6.1", "params": {"grants_rule": "Enhanced Hold the Line", "target": "friendly", "max_targets": 1, "range_in": 12, "once": true}, "since_epoch": 216}
   },
   "kingdom_of_angels": {
    "Angelic Blessing": {
@@ -8798,7 +8803,8 @@
     "since_epoch": 216
    },
    "Piercing Marksman Aura": {"primitive": "Aura Channel", "rated": false, "book_version": "3.6.1", "params": {"grants": "Piercing Marksman"}, "since_epoch": 216},
-   "Piercing Marksman": {"primitive": "Piercing Hunter", "rated": false, "book_version": "3.6.1", "params": {"ap_bonus": 1, "condition": "ranged_over", "over_in": 9.0}, "since_epoch": 216}
+   "Piercing Marksman": {"primitive": "Piercing Hunter", "rated": false, "book_version": "3.6.1", "params": {"ap_bonus": 1, "condition": "ranged_over", "over_in": 9.0}, "since_epoch": 216},
+   "Enhanced Angelic Blessing Buff": {"primitive": "Utility Buff", "rated": false, "book_version": "3.6.1", "params": {"grants_rule": "Enhanced Angelic Blessing", "target": "friendly", "max_targets": 1, "range_in": 12, "once": true}, "since_epoch": 216}
   },
   "lust_disciples": {
    "Breath Attack": {
@@ -11968,7 +11974,8 @@
     },
     "since_epoch": 216
    },
-   "Enhanced Changebound Aura": {"primitive": "Aura Channel", "rated": false, "book_version": "3.6.1", "params": {"grants": "Enhanced Changebound"}, "since_epoch": 216}
+   "Enhanced Changebound Aura": {"primitive": "Aura Channel", "rated": false, "book_version": "3.6.1", "params": {"grants": "Enhanced Changebound"}, "since_epoch": 216},
+   "Spell Drain": {"primitive": "Utility Buff", "rated": false, "book_version": "3.6.1", "params": {"range_in": 18, "target": "enemy", "once": true, "needs_los": true, "spell_token_drain": 2}, "since_epoch": 216}
   },
   "rift_daemons_of_lust": {
    "Ambush Aura": {
@@ -13511,7 +13518,10 @@
      "grants": "Versatile Warrior"
     },
     "since_epoch": 216
-   }
+   },
+   "Enhanced Primal": {"primitive": "Surge", "rated": false, "book_version": "3.6.1", "params": {"upgrades": "Primal", "extra_attack": true, "surge_low": 5}, "since_epoch": 216},
+   "Enhanced Primal Buff": {"primitive": "Utility Buff", "rated": false, "book_version": "3.6.1", "params": {"grants_rule": "Enhanced Primal", "range_in": 12, "target": "friendly", "once": true}, "since_epoch": 216},
+   "Takedown when Shooting": {"primitive": "Takedown", "rated": false, "book_version": "3.6.1", "params": {"shooting_only": true}, "since_epoch": 216}
   },
   "shadow_stalkers": {
    "Breath Attack": {
@@ -14261,7 +14271,8 @@
     }
    },
    "Enhanced Buccaneer Aura": {"primitive": "Aura Channel", "rated": false, "book_version": "3.6.1", "params": {"grants": "Enhanced Buccaneer"}, "since_epoch": 216},
-   "Enhanced Buccaneer": {"primitive": "Surge", "rated": false, "book_version": "3.6.1", "params": {"upgrades": "Buccaneer", "over_in": 0}, "since_epoch": 216}
+   "Enhanced Buccaneer": {"primitive": "Surge", "rated": false, "book_version": "3.6.1", "params": {"upgrades": "Buccaneer", "over_in": 0}, "since_epoch": 216},
+   "Spell Drain": {"primitive": "Utility Buff", "rated": false, "book_version": "3.6.1", "params": {"range_in": 18, "target": "enemy", "once": true, "needs_los": true, "spell_token_drain": 2}, "since_epoch": 216}
   },
   "vampiric_undead": {
    "Breath Attack": {
@@ -14713,7 +14724,9 @@
    },
    "Fragment": {"primitive": "Bane", "rated": false, "book_version": "3.6.1", "params": {"reroll_save_sixes": true, "reroll_save_low": 4, "condition": "def_4_6", "bypass_regen": false, "over_in": 0}, "since_epoch": 216},
    "Piercing Marksman Aura": {"primitive": "Aura Channel", "rated": false, "book_version": "3.6.1", "params": {"grants": "Piercing Marksman"}, "since_epoch": 216},
-   "Piercing Marksman": {"primitive": "Piercing Hunter", "rated": false, "book_version": "3.6.1", "params": {"ap_bonus": 1, "condition": "ranged_over", "over_in": 9.0}, "since_epoch": 216}
+   "Piercing Marksman": {"primitive": "Piercing Hunter", "rated": false, "book_version": "3.6.1", "params": {"ap_bonus": 1, "condition": "ranged_over", "over_in": 9.0}, "since_epoch": 216},
+   "Enhanced Cursed Undead": {"primitive": "Regeneration", "rated": false, "book_version": "3.6.1", "params": {"ignore_target": 5, "all_models": true}, "since_epoch": 216},
+   "Enhanced Cursed Undead Buff": {"primitive": "Utility Buff", "rated": false, "book_version": "3.6.1", "params": {"grants_rule": "Enhanced Cursed Undead", "target": "friendly", "max_targets": 1, "range_in": 12, "once": true}, "since_epoch": 216}
   },
   "volcanic_dwarves": {
    "Breath Attack": {
