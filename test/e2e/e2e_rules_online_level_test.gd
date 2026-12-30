@@ -213,6 +213,35 @@ func test_numbered_pushes_with_a_wish_between_write_one_line_per_table() -> void
 	assert_int(_lines("Rules automation: Manual (changed by P2)")).override_failure_message("the guest wrote the numbered line twice: %s" % [_t.lines]).is_equal(1)
 
 
+## A guest loses its own link and comes back to the SAME room: the host repeats the last numbered state and the line stands
+## once. Another room has its own number, so line 1 there is written.
+func test_a_guest_returning_to_the_same_room_writes_the_last_line_once() -> void:
+	await _guest(MANUAL)
+	_t.main.internet_lobby.room_code = "ROOM-ONE"
+	_t.main.internet_lobby.internet_connected.emit(GUEST)
+	_t.net.is_host = false
+	var state := _state(MANUAL, [], "Rules automation: Manual (changed by P2)", 2)
+	_t.net._on_raw_command(1, MPCommand.encode("rules_state", 1, state))
+	await _t.runner.simulate_frames(2)
+	assert_int(_lines("Manual (changed by P2)")).is_equal(1)
+	_t.main._on_relay_reconnecting()
+	_t.main.internet_lobby.internet_connected.emit(GUEST)
+	_t.net.is_host = false
+	_t.main.internet_lobby.relay_reconnected.emit()
+	_t.net.is_host = false
+	_t.net._on_raw_command(1, MPCommand.encode("rules_state", 1, state))
+	await _t.runner.simulate_frames(2)
+	assert_int(_lines("Manual (changed by P2)")).override_failure_message("the returning guest wrote the numbered line twice: %s" % [_t.lines]).is_equal(1)
+	_t.main.internet_lobby.room_code = "ROOM-TWO"
+	_t.main.internet_lobby.internet_connected.emit(GUEST)
+	_t.net.is_host = false
+	_t.main.internet_lobby.relay_reconnected.emit()
+	_t.net.is_host = false
+	_t.net._on_raw_command(1, MPCommand.encode("rules_state", 1, _state(MANUAL, [], "Rules automation: Manual (changed by P1)", 1)))
+	await _t.runner.simulate_frames(2)
+	assert_int(_lines("Manual (changed by P1)")).override_failure_message("line 1 of another room was not written: %s" % [_t.lines]).is_equal(1)
+
+
 func test_a_wish_from_an_unvalidated_or_unbound_peer_is_dropped() -> void:
 	await _host(MANUAL)
 	_t.net.validated_peers.clear()

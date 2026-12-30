@@ -63,6 +63,10 @@ func _file(level: int, computer: Array[int] = []) -> void:
 	_t.main.solo_ai_slots = {}
 
 
+func _lines(part: String) -> int:
+	return _t.lines.filter(func(l: String) -> bool: return l.contains(part)).size()
+
+
 func _cards(title: String) -> Array:
 	return _t.main.get_children().filter(func(n: Node) -> bool: return n is PromptCard and (n as PromptCard).title == title and not n.is_queued_for_deletion())
 
@@ -366,6 +370,62 @@ func test_a_returning_guest_sees_that_nobody_is_on_turn() -> void:
 	_receive(frames, 1)
 	assert_bool(await _rebuilt()).is_true()
 	assert_int(RoundHarness.hotseat_side_on_turn(_t.main)).is_zero()
+
+
+## A failed return leaves the table as a copy. The player stays, opens a local game, and the switch works again.
+func test_a_failed_return_then_a_local_load_has_a_live_switch() -> void:
+	await _seat(false, MANUAL)
+	_t.main._add_rules_toggle()
+	_file(MANUAL)
+	_t.main.internet_lobby.host_paused.emit()
+	_t.main._on_relay_reconnect_failed("room gone")
+	var until := Time.get_ticks_msec() + 5000
+	while not _t.press_button("Stay") and Time.get_ticks_msec() < until:
+		await get_tree().process_frame
+	await _t.runner.simulate_frames(4)
+	assert_bool(_t.main.copy_refuses()).override_failure_message("the failed return left no copy to stay on: %s" % [_t.lines]).is_true()
+	await SoloHarness.load_file(_t.main, SAVE)
+	await _t.runner.simulate_frames(4)
+	assert_bool(_t.main._rules_switch.disabled).override_failure_message("the switch stayed disabled after a local load").is_false()
+	assert_bool(_t.main.set_rules_automation(AUTOMATIC, "P1")).override_failure_message("a local game could not turn rules automation on").is_true()
+	assert_int(_level()).is_equal(AUTOMATIC)
+
+
+## Two numbered full-table pushes: the wish result held in the first is superseded by the second, then the host's later
+## settlement arrives. One line, Manual, no wants; without carry-forward on the later settlement the line is lost.
+func test_a_later_settlement_carries_the_line_past_two_numbered_pushes() -> void:
+	await _seat(true, AUTOMATIC)
+	_file(MANUAL)
+	_t.net.command_received.emit("rules_wish", {"on": false}, 2)
+	await _t.runner.simulate_frames(2)
+	var wish_state: Dictionary = _frames().filter(func(f: Dictionary) -> bool: return f.t == "rules_state").back().p.duplicate(true)
+	assert_str(str(wish_state["line"])).is_equal("Rules automation: Manual (changed by P2)")
+	assert_int(int(wish_state["line_number"])).is_equal(1)
+	var from := _t.net.wire.size()
+	await SoloHarness.load_file(_t.main, SAVE)
+	await _t.runner.simulate_frames(4)
+	var first: Dictionary = _frames(from).filter(func(f: Dictionary) -> bool: return f.t == "sync_game_state")[0]
+	var second_state: Dictionary = first.p.state.duplicate(true)
+	second_state["attempt"] = int(second_state.get("attempt", 0)) + 1
+	second_state["table_number"] = [str(second_state["table_number"][0]), int(second_state["table_number"][1]) + 1]
+	var second := {"t": "sync_game_state", "p": {"state": second_state}}
+	var settled_from := _t.net.wire.size()
+	_t.main._settle_rules_room()
+	var later: Dictionary = _frames(settled_from).filter(func(f: Dictionary) -> bool: return f.t == "rules_state").back()
+
+	await _seat(false, AUTOMATIC)
+	_t.net.table_rebuilding = _t.main.save_manager.is_restore_in_flight
+	_t.net._on_raw_command(1, MPCommand.encode("sync_game_state", 1, first.p))
+	_t.net._on_raw_command(1, MPCommand.encode("rules_state", 2, wish_state))
+	_t.net._on_raw_command(1, MPCommand.encode("sync_game_state", 3, second.p))
+	_t.net._on_raw_command(1, MPCommand.encode("rules_state", 4, later.p))
+	assert_bool(await _rebuilt()).is_true()
+	_t.net.hand_out_held()
+	await _t.runner.simulate_frames(4)
+	assert_int(_level()).is_equal(MANUAL)
+	assert_array(_t.main._room_wants).is_empty()
+	assert_int(_lines("Rules automation:")).override_failure_message("the later settlement lost the one line: %s" % [_t.lines]).is_equal(1)
+	assert_int(_lines("Rules automation: Manual (changed by P2)")).override_failure_message("the later settlement lost the line: %s" % [_t.lines]).is_equal(1)
 
 
 ## Player 2 was handed the turn by Coordinate when the host saved. `computer`: both play against the computer — the host

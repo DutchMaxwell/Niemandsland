@@ -50,6 +50,8 @@ class WireNet extends "res://scripts/network_manager.gd":
 		return host_seat if is_host and my_slot == 1 else my_slot   # a case that sets it plays that seat's table
 	func seed_host_identity() -> void:
 		pass
+	func announce_version_to_host() -> void:   # asks the tree's multiplayer API, and this net stands outside the tree
+		pass
 	func push_roster_to_peer(_peer_id: int) -> void:   # all three ask the tree's multiplayer API, and this net stands outside the tree
 		pass
 	func push_busy_state_to_peer(_peer_id: int) -> void:

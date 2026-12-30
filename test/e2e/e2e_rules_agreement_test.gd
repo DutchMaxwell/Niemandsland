@@ -413,24 +413,51 @@ func test_a_returning_guest_keeps_the_room_automatic_and_a_newcomer_gets_the_car
 	assert_int(_t.lines.filter(func(l: String) -> bool: return l.contains("P3 joined")).size()).is_equal(1)
 
 
-## Case 11: an agreed room stays agreed over a load whose file names a computer on a human seat;
-## Manual pressed while the host really clears the table stays Manual.
-func test_an_agreed_room_stays_agreed_over_a_load_and_manual_stays_manual_over_a_clear() -> void:
+## Case 11: the host loads a file whose computer army is seat 1 and takes the human army on seat 2. Tokens and peers
+## reverse, the agreement survives, a one-sided wish follows its owner, and Clear Table really goes out on the wire.
+func test_a_real_seat_swap_follows_the_wish_owner_and_a_clear_is_sent() -> void:
 	await _host(AUTOMATIC, [P2])
 	_t.main._rules_room.yes = {"tok-1": true, "tok-2": true}
-	_t.net.human_slots = [2]
-	SoloHarness.start(_t.main, [2])
-	var before := int(_t.main.opr_army_manager.rules_automation)
+	for seat in [1, 2]:
+		var unit := _t.unit("gf", seat, ["Computer's", "Human's"][seat - 1], 1, 12, -20.0 + 40.0 * (seat - 1), 0.0)
+		for model: ModelInstance in unit.models:
+			model.node.reparent(_t.main.object_manager)
+			model.node.add_to_group("selectable")
+			model.node.add_to_group("opr_unit")
+	SoloHarness.start(_t.main, [1], 2)
 	assert_int(_t.main.save_manager.save_game(SAVE)).is_equal(OK)
-	_t.main.opr_army_manager.rules_automation = before
+	_t.net.slot_table_synced.connect(func() -> void: _t.net.human_slots = _t.net.peer_to_slot.values())
 	await SoloHarness.load_file(_t.main, SAVE)
 	await _t.runner.simulate_frames(2)
-	assert_dict(_t.main.solo_ai_slots).override_failure_message("the file's computer seat on P2's seat stayed").is_empty()
-	assert_int(int(_t.main.opr_army_manager.rules_automation)).override_failure_message("a swapped human army broke the agreement").is_equal(AUTOMATIC)
-	assert_bool(_t.main.set_rules_automation(MANUAL, "P1")).is_true()
+	assert_dict(_t.main.solo_ai_slots).override_failure_message("the computer army on seat 1 stayed").is_empty()
+	assert_int(_t.net.host_seat).override_failure_message("the host did not take the human army's seat").is_equal(2)
+	assert_dict(_t.net.token_to_slot).is_equal({"tok-1": 2, "tok-2": 1})
+	assert_dict(_t.net.peer_to_slot).is_equal({1: 2, 2: 1})
+	assert_dict(_t.net.slot_to_peer).is_equal({1: 2, 2: 1})
+	assert_int(int(_t.main.opr_army_manager.rules_automation)).override_failure_message("the agreed room broke on the seat swap").is_equal(AUTOMATIC)
+	_t.net.command_received.emit("rules_wish", {"on": false}, P2)
+	await _t.runner.simulate_frames(2)
+	assert_int(int(_t.main.opr_army_manager.rules_automation)).is_equal(MANUAL)
+	assert_str(str(_last_state()["line"])).override_failure_message("the wish named the wrong seat").is_equal("Rules automation: Manual (changed by P1)")
+	assert_array(_last_state()["wants"]).is_empty()
+	assert_int(_lines("changed by P1")).is_equal(1)
+	assert_int(_lines("changed by P2")).is_zero()
+	_t.net.command_received.emit("rules_wish", {"on": true}, P2)
+	await _t.runner.simulate_frames(2)
+	assert_int(int(_t.main.opr_army_manager.rules_automation)).is_equal(MANUAL)
+	assert_bool(_t.main._rules_room.wants("tok-2")).override_failure_message("the wish did not follow its owner's token").is_true()
+	assert_bool(_t.main._rules_room.wants("tok-1")).is_false()
+	assert_array(_last_state()["wants"]).is_equal([1])
+	_t.net.command_received.emit("rules_wish", {"on": false}, P2)
+	await _t.runner.simulate_frames(2)
+	assert_array(_last_state()["wants"]).is_empty()
 	_t.net.wire.clear()
 	await ReplacedTable.clear_table(_t.main)
 	await _t.runner.simulate_frames(2)
+	var clears := _t.net.wire.filter(func(f: Dictionary) -> bool:
+		return str(f.get("t", "")) == "rpc" and f.p is Dictionary and str(f.p.get("m", "")) == "clear_objects_networked")
+	assert_int(clears.size()).override_failure_message("the clear was not seen on the wire").is_equal(1)
+	assert_bool(bool(clears[0]["p"]["a"][1])).is_true()
 	assert_int(int(_t.main.opr_army_manager.rules_automation)).override_failure_message("the clear took Manual back").is_equal(MANUAL)
 	for state: Dictionary in _states():
 		assert_int(int(state["level"])).override_failure_message("the clear sent another level").is_equal(MANUAL)
