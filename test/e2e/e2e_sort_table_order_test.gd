@@ -1,0 +1,150 @@
+extends GdUnitTestSuite
+## Sort Table heals, revives and puts back everybody, at every table of the room. So its place among the other words must be the same at
+## every table: the host gives it. A guest's press is a wish that goes to the host alone, and the host's word sorts all tables.
+## Real: main.tscn, the list import, the question's OK, the frames as they arrive, the build of the host's full table.
+
+const ReplacedTable := preload("res://test/support/replaced_table_facade.gd")
+const ROOM := ["room", 1]
+
+var _t: SkirmishTable
+
+
+func after_test() -> void:
+	if _t != null:
+		if is_instance_valid(_t.main):
+			_t.main.object_manager._network_manager = _t.real_net()
+		_t.teardown()
+	_t = null
+
+
+func _row(id: String, called: String) -> Dictionary:
+	return {"id": id, "selectionId": id + "s", "name": called, "size": 5, "cost": 100, "quality": 2, "defense": 5, "rules": [],
+		"items": [], "upgrades": [], "selectedUpgrades": [], "weapons": [], "loadout": [{"type": "ArmyBookWeapon", "id": id + "w",
+		"name": "Rifle", "range": 24, "attacks": 1, "count": 5, "specialRules": []}]}
+
+
+## This table is the host's or a guest's, with the unit of each player. Two guests, peers 2 and 3, are in the room beside the host, peer 1.
+func _table(host: bool) -> void:
+	_t = await SkirmishTable.boot(self, "O")
+	await _t.import_data({"id": "l1", "name": "One", "gameSystem": "gf", "specialRules": [], "units": [_row("a", "Mine")]}, 1)
+	await _t.import_data({"id": "l2", "name": "Two", "gameSystem": "gf", "specialRules": [], "units": [_row("b", "Foe")]}, 2)
+	_t.main.object_manager._network_manager = _t.net   # the word of a sort goes out over it
+	_t.net.is_host = host
+	_t.net.peer_to_slot = {1: 1, 2: 2, 3: 3}
+	_t.net.slot_to_peer = {1: 1, 2: 2, 3: 3}
+	_t.net.table_number.take_over(ROOM)
+	_t.net.table_rebuilding = _t.real_net().table_rebuilding
+	await _t.runner.simulate_frames(5)
+	_t.net.wire.clear()
+
+
+func _says(from: int, what: String, args: Array = [], number: Array = ROOM) -> void:
+	_t.net._on_raw_command(from, MPCommand.encode("rpc", 1, {"m": what, "a": args}, number))
+
+
+func _foe() -> GameUnit:
+	for u: GameUnit in _t.main.opr_army_manager.get_all_game_units():
+		if u.get_name() == "Foe":
+			return u
+	return null
+
+
+## Which figures of Foe stand.
+func _stand() -> Array:
+	return _foe().models.map(func(m: ModelInstance) -> bool: return m.is_alive)
+
+
+## The sorts this table has sent: to whom.
+func _sorts() -> Array:
+	return _t.net.wire.filter(func(f: Dictionary) -> bool: return f.t == "rpc" and f.p.m == "sync_sort_table").map(func(f: Dictionary) -> int: return f.to)
+
+
+func _the_table_stands() -> void:
+	await _t.main.save_manager.restore_settled()
+	await _t.runner.simulate_frames(4)
+	_t.net.hand_out_held()
+	await _t.runner.simulate_frames(6)
+
+
+## The host's table as it goes out, with the figures `off` of Foe gone.
+func _full_table(off: Array, number: Array, attempt: int) -> Dictionary:
+	var there := _stand()
+	for i: int in off:
+		(_foe().models[i] as ModelInstance).is_alive = false
+	var state: Dictionary = _t.main.save_manager.serialize_game_state()
+	for i: int in there.size():
+		(_foe().models[i] as ModelInstance).is_alive = there[i]
+	return state.merged({"_host_version": _t.net.get_game_version(), "table_number": number, "attempt": attempt}, true)
+
+
+## A guest presses OK. Its own table stays as it is until the host's word comes. When the link is down, it hears that nothing was sorted.
+func test_a_guest_asks_the_host(link: bool, test_parameters := [[true], [false]]) -> void:
+	await _table(false)
+	_says(1, "sync_model_wounds", [_foe().unit_id, 4, 0, false])
+	_t.net.sends = link
+	ReplacedTable.sort_table(_t.main)
+	await _t.runner.simulate_frames(3)
+	assert_array(_sorts()).is_equal([1])
+	assert_array(_stand()).override_failure_message("the guest has sorted its own table").is_equal([true, true, true, true, false])
+	assert_bool(_t.toast_shows("The table is not sorted: no connection to the host.")).is_equal(not link)
+	if link:
+		_says(1, "sync_sort_table")
+		assert_array(_stand()).is_equal([true, true, true, true, true])
+		assert_array(_sorts()).override_failure_message("the guest sends the word on").is_equal([1])
+
+
+## The host sorts when it handles a guest's wish, here behind the army of that guest, and tells everybody. A figure of another guest that
+## falls while the wish waits is back at the host and at every guest, and one that falls after the word is off.
+func test_every_table_has_the_hosts_order() -> void:
+	await _table(true)
+	var id := _foe().unit_id
+	_t.net.armies_on_their_way[2] = 2
+	_says(2, "sync_sort_table")
+	_says(3, "sync_model_wounds", [id, 1, 0, false])
+	assert_array(_stand()).is_equal([true, false, true, true, true])
+	assert_array(_sorts()).override_failure_message("sorted before the army of that guest stands").is_empty()
+	_t.net.army_is_over(2, true)
+	_t.net.hand_out_held()
+	assert_array(_stand()).is_equal([true, true, true, true, true])
+	assert_array(_sorts()).override_failure_message("the host does not tell everybody").is_equal([0])
+	_says(3, "sync_model_wounds", [id, 2, 0, false])
+	var at_the_host := _stand()
+	_t.net.is_host = false   # the same words at the third player's table
+	_says(1, "sync_sort_table")
+	_says(3, "sync_model_wounds", [id, 1, 0, false])
+	_says(2, "sync_sort_table")
+	assert_array(_stand()).override_failure_message("a guest's word has sorted another guest's table").is_equal([true, false, true, true, true])
+	_says(1, "sync_sort_table")
+	_says(3, "sync_model_wounds", [id, 2, 0, false])
+	assert_array(_stand()).is_equal(at_the_host)
+
+
+## The host's word comes while its full table is built here: it waits for the units it is meant for. One figure was off in that table, and
+## another falls after the word.
+func test_the_word_waits_while_the_table_is_built() -> void:
+	await _table(false)
+	var id := _foe().unit_id
+	ReplacedTable.build_full_table(_t.main, _full_table([4], ROOM, 1))
+	_says(1, "sync_sort_table")
+	_says(1, "sync_model_wounds", [id, 1, 0, false])
+	await _the_table_stands()
+	assert_array(_stand()).is_equal([true, false, true, true, true])
+
+
+## The host's next table is on its way here twice, and an army that is still built holds the turn. A sort and a figure that fell after it
+## came between the two. The second one holds both already, whoever has pressed: the figure stays off.
+func test_a_sort_goes_with_the_table_it_was_meant_for(from: int, test_parameters := [[3], [1]]) -> void:
+	await _table(false)
+	var id := _foe().unit_id
+	var next := ["room", 2]
+	var first := _full_table([], next, 1)
+	var second := _full_table([1], next, 2)
+	var turn: int = await _t.main.save_manager.begin_restore()
+	_t.net._on_raw_command(1, MPCommand.encode("sync_game_state", 2, {"state": first}))
+	_says(from, "sync_sort_table", [], next)
+	_says(1, "sync_model_wounds", [id, 1, 0, false], next)
+	_t.net._on_raw_command(1, MPCommand.encode("sync_game_state", 3, {"state": second}))
+	_t.main.save_manager.end_restore(turn)
+	await _the_table_stands()
+	assert_array(_t.net.table_number.wire()).override_failure_message("fixture: the second table does not stand").is_equal(next)
+	assert_array(_stand()).is_equal([true, false, true, true, true])

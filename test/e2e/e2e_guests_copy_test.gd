@@ -326,27 +326,6 @@ func test_a_question_that_waits_for_the_table(lost: bool, test_parameters := [[f
 		assert_bool(Reserve.prompt_open(_t.main)).override_failure_message("the question after the return is lost").is_true()
 
 
-## Sort Table heals and revives everybody. Pressed at another table while the host's table is being built here, it waits for the units it
-## is meant for, and a figure that falls after it stays off.
-func test_sort_table_waits_for_the_table() -> void:
-	await _table("O", RulesAutomation.Level.AUTOMATIC)
-	_t.net.table_rebuilding = _t.real_net().table_rebuilding
-	var says := func(what: String, args: Array) -> void:
-		_t.net._on_raw_command(1, MPCommand.encode("rpc", 1, {"m": what, "a": args}, ["room", 1]))
-	for m: ModelInstance in _unit("Mine").models:   # only one that stands as a spawned one does is in the table
-		m.node.add_to_group("selectable")
-		m.node.add_to_group("opr_unit")
-	var id := _unit("Mine").unit_id   # the table is empty while it is built
-	says.call("sync_model_wounds", [id, 4, 0, false])
-	assert_int(_unit("Mine").get_alive_count()).override_failure_message("fixture: no casualty").is_equal(4)
-	var state := _hosts_table()
-	ReplacedTable.build_full_table(_t.main, state)
-	says.call("sync_sort_table", [])
-	says.call("sync_model_wounds", [id, 1, 0, false])
-	await _the_table_stands()
-	assert_array(_unit("Mine").models.map(func(m: ModelInstance) -> bool: return m.is_alive)).is_equal([true, false, true, true, true])
-
-
 func _the_table_stands() -> void:
 	await _t.main.save_manager.restore_settled()
 	await _t.runner.simulate_frames(4)

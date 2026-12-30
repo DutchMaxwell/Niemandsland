@@ -1648,16 +1648,22 @@ func take_remote_round_start_state() -> Dictionary:
 	return state
 
 
-## RPC: Sync "Sort Table" (reset every unit to its import state + positions). The receiver re-runs
-## the reset LOCALLY — each model's import_position is part of the synced game-unit state, so both
-## peers land identically. A command (not a position batch) so the status/wound/marker reset
-## mirrors too. The handler runs sort_table(broadcast=false) to avoid an echo loop.
+## RPC: "Sort Table" (reset every unit to its import state + positions). It counts for the whole table, so the HOST gives its
+## place in the order: from a guest it is a wish (`ask_for_sort`), and only the host's own word sorts a guest's table. What fell
+## before that word is back at every table, what falls after it is off. The receiver re-runs the reset LOCALLY: each model's
+## import_position is part of the synced game-unit state, and the status/wound/marker reset mirrors too.
 @rpc("any_peer", "call_remote", "reliable")
 func sync_sort_table() -> void:
-	remote_sort_table_received.emit()
+	if is_host or _get_sender() == HOST_PEER_ID:
+		remote_sort_table_received.emit()
 
 
-## Broadcast a Sort Table action to all peers.
+## A guest's Sort Table. False when it does not go out: the link is down.
+func ask_for_sort() -> bool:
+	return send_command("rpc", {"m": "sync_sort_table", "a": []}, HOST_PEER_ID)
+
+
+## The host has sorted its table: its word to all peers.
 func broadcast_sort_table() -> void:
 	if is_multiplayer_active():
 		_remote_call("sync_sort_table", [], 0)

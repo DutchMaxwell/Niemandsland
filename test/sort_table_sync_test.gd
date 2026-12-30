@@ -1,19 +1,22 @@
 extends GdUnitTestSuite
-## Sort Table now mirrors to remote peers (0.3.4.5). Previously object_manager.sort_table() reset
-## every unit to its import state LOCALLY and broadcast nothing, so the other client never saw it.
-## The fix broadcasts the command; the sync_sort_table RPC must emit remote_sort_table_received,
-## which main.gd handles by re-running sort_table(broadcast=false) on the receiving peer.
+## Sort Table counts for the whole room, and the host gives its place: a guest's word is a wish that
+## only the host hears, and the host's own word sorts every other table. On the real table:
+## test/e2e/e2e_sort_table_order_test.gd.
 
 const NetworkManagerScript = preload("res://scripts/network_manager.gd")
 const ObjectManagerScript = preload("res://scripts/object_manager.gd")
 
 
-func test_sync_sort_table_emits_remote_signal() -> void:
-	var nm: Node = auto_free(NetworkManagerScript.new())
-	var hits := [0]
-	nm.remote_sort_table_received.connect(func() -> void: hits[0] += 1)
-	nm.sync_sort_table()
-	assert_int(hits[0]).is_equal(1)
+func test_only_the_host_hears_a_guests_wish() -> void:
+	for row: Array in [[true, 3, 1], [false, 3, 0], [false, 1, 1]]:  # host here, from, heard
+		var nm: Node = auto_free(NetworkManagerScript.new())
+		nm.is_host = row[0]
+		var hits := [0]
+		nm.remote_sort_table_received.connect(func() -> void: hits[0] += 1)
+		var word := {"m": "sync_sort_table", "a": []}
+		var frame := MPCommand.encode("rpc", 1, word, nm.table_number.wire())
+		nm._on_raw_command(row[1], frame)
+		assert_int(hits[0]).override_failure_message(str(row)).is_equal(row[2])
 
 
 func test_glide_tween_dies_with_the_figure_it_moves() -> void:

@@ -14572,13 +14572,17 @@ func _on_sort_table() -> void:
 
 
 func _do_sort_table() -> void:
-	if not copy_refuses():
+	if copy_refuses():
+		return
+	if not network_manager.follows_a_host():
 		object_manager.sort_table()
+	elif not network_manager.ask_for_sort():   # a guest's table is sorted by the host's word alone
+		_show_toast("The table is not sorted: no connection to the host.")
 
 
-## A remote peer ran Sort Table — re-run the reset locally WITHOUT re-broadcasting (no echo loop).
+## At the host a guest's wish: it sorts now and tells everybody. At a guest the host's word.
 func _on_remote_sort_table() -> void:
-	object_manager.sort_table(false)
+	object_manager.sort_table(network_manager.is_host)
 
 
 ## Automatic rounds can only settle in play. A manual table keeps its independent round tools.
