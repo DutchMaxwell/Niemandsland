@@ -115,6 +115,8 @@ func _net(host: bool, table: Node = _main) -> Seat:
 	net.slot_to_peer[1] = 1
 	net.slot_to_peer[2] = 2
 	net.token_to_slot = {"tok-1": 1, "tok-2": 2}
+	if host:
+		net.connected_peers.append(2)
 	net.army_manager = table.opr_army_manager
 	var original: Node = table.network_manager
 	net.table_rebuilding = original.table_rebuilding
@@ -568,7 +570,8 @@ func test_guest_can_retry_only_after_the_held_clear_runs() -> void:
 
 ## The last army frame is in. Reclaim the same human seat while the host places its models.
 func _rejoin(host: Seat, guest: Seat) -> void:
-	host.connected_peers.append(2)
+	if not host.connected_peers.has(2):
+		host.connected_peers.append(2)
 	host.validated_peers[2] = true
 	host.slot_to_peer[2] = 2
 	host.disconnect_guest(2)
@@ -706,7 +709,8 @@ func test_complete_guest_army_survives_a_host_disconnect_between_models() -> voi
 	Import.link_lost(_main)
 	# A fast reconnect must receive the whole block, including its parented models.
 	host.validated_peers[2] = true
-	host.connected_peers.append(2)
+	if not host.connected_peers.has(2):
+		host.connected_peers.append(2)
 	host.peer_version_validated.emit(2)
 	assert_bool(_main.save_manager.is_restore_in_flight()).is_true()
 	await _wait_for_return()
@@ -1014,7 +1018,8 @@ func test_a_copy_for_a_seated_guest_keeps_the_agreement(
 	table.object_manager._network_manager = host
 	var guest := _net(false)
 	_seat(guest)
-	host.connected_peers.append(2)
+	if not host.connected_peers.has(2):
+		host.connected_peers.append(2)
 	host.validated_peers[2] = true
 	host.slot_to_peer[2] = 2
 	assert_bool(host.is_rejoin(2)).is_false()

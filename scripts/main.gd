@@ -332,6 +332,7 @@ var _rules_last_line := ""                   # host: the last log line, carried 
 var _rules_line_written := 0                 # every table: the largest line number written here
 var _rules_line_room := ""                   # every table: the room code the written number belongs to
 var _pending_joins: Array[int] = []   # the relay can reuse a peer ID while its snapshot still waits
+var _army_refused: Dictionary = {}
 var _states_arrived := 0   # the full states the host has sent this guest
 var _hotseat_turn: TwoHumanTurn = null       # enforced alternation on a hotseat Automatic table (plan 2.T2a)
 var _ambush_turn_waiters: Dictionary = {}   # 3.4b: slot -> the owner answered its Ambush turn
@@ -3922,6 +3923,20 @@ func _sync_ai_turn_state(slot := -1, send_pending := true) -> void:
 		network_manager.broadcast_turn_state(token)
 
 
+func _coop_armies_locked() -> bool:
+	return is_coop_table() and network_manager != null and (network_manager.is_multiplayer_active() or network_manager.table_number.known()) and not _solo_deploy_fsm.is_empty() and str(_solo_deploy_fsm.get("phase", "")) != "done"
+
+
+func _coop_resync_peers(slot := 0, number := 0) -> void:
+	if _online_ai_room() and _turn_is_host():
+		for pid: int in network_manager.connected_peers.filter(network_manager.is_peer_validated):
+			if slot > 0 and number > 0:
+				_army_refused.get_or_add(pid, {})[slot] = maxi(int((_army_refused.get(pid, {}) as Dictionary).get(slot, 0)), number)
+			_send_join_state(pid)
+	elif network_manager != null:
+		network_manager.ask_for_the_table()
+
+
 ## One state of an online co-op room: host builds it whole, partner applies it whole (live, join, rejoin, load).
 func _build_coop_room_state() -> Dictionary:
 	var objs: Array = []
@@ -5179,6 +5194,13 @@ func _on_solo_deploy_pressed() -> void:
 	# "done" stays open: a finished deployment left behind on a fresh table must not block the next game.
 	if not _solo_deploy_fsm.is_empty() and str(_solo_deploy_fsm.get("phase", "")) != "done":
 		return   # deployment already running — the panel drives it
+	if _online_ai_room() and _turn_is_host():
+		if _army_panel.building_army() or _armies_sending > 0 or not _incoming_armies.is_empty() or not _pending_joins.is_empty() or (save_manager != null and save_manager.is_restore_in_flight()) or not network_manager.armies_on_their_way.is_empty() or network_manager.is_any_remote_peer_busy():
+			_solo_show_toast("An army is still loading. Press Deploy again when it stands.")
+			return
+		if not _deploy_human_units().any(func(u: GameUnit) -> bool: return u != null and not u.is_destroyed() and u.get_alive_count() > 0):
+			_solo_show_toast("Load at least one human army before deploying.")
+			return
 	# A new roll-off: no side is picked until the winner picks one (`_solo_deploy_begin_side`).
 	SoloController.ai_deploy_edge = ""
 	SoloController.deploy_sides = {}
@@ -5207,6 +5229,7 @@ func _on_solo_deploy_pressed() -> void:
 	_solo_deploy_ui_show("Deployment roll-off: you and NACHTMAHR each roll one die. Roll higher to choose a table edge. %s" %
 		_solo_deploy_first_hint(),
 		"Roll off", _solo_deploy_roll_off)
+	_broadcast_coop_room_state()
 
 
 ## The player pressed "Roll off": their die lands in the tray and logs; after a short beat NACHTMAHR's die lands
@@ -8854,7 +8877,7 @@ func _owner_answer(unit: GameUnit, id: String, options: Array, purpose: String, 
 			battle_log.log_event(BattleLog.Category.COMBAT, "Waiting for %s — interference against %s" % [_solo_owner_name(unit), purpose], true)
 		elif id.begins_with("boost:") and battle_log != null:
 			battle_log.log_event(BattleLog.Category.COMBAT, "Waiting for %s — boost for %s" % [_solo_owner_name(unit), purpose], true)
-		var block: bool = AiActRecorder.rules_epoch >= 213 and id.begins_with("post_melee:") and options.size() >= 3 and options[2] == "block"
+		var block: bool = AiActRecorder.rules_epoch >= 213 and id.begins_with("post_melee:") and options.size() >= 3 and options[-1] == "block"
 		block = block or (AiActRecorder.rules_epoch >= 214 and id.begins_with("shaken_pivot:"))
 		if block: _solo_show_toast("Waiting for %s…" % unit.get_name(), 0)
 		var reply: Dictionary = await _owner_request(owner_peer, {"unit": unit.unit_id, "who": unit.get_name(), "kind": "choice",
@@ -8917,7 +8940,7 @@ func _owner_choice_fallback(id: String, options: Array, ctx: Dictionary) -> Stri
 		return "stay"
 	if id.begins_with("post_melee:") and id.ends_with(":target"):
 		return "auto"
-	return "auto" if id.begins_with("post_melee:") and options.size() >= 3 and str(options[2]) == "block" else ""
+	return "auto" if id.begins_with("post_melee:") and options.size() >= 3 and str(options[-1]) == "block" else ""
 
 
 ## P4.0-6: the answer on the choice's OWN machine. An AI unit (or the headless batch) keeps the core's
@@ -17164,6 +17187,7 @@ func _on_version_rejected(host_version: String, my_version: String) -> void:
 
 
 func _on_player_left(peer_id: int) -> void:
+	_army_refused.erase(peer_id)
 	# #1882: a reused-id rejoin is disconnect+connect in the same frame — defer the release one
 	# frame; a peer that is back by then never left (#1867's immediate release still holds for a
 	# real departure, one frame later).
@@ -18812,6 +18836,11 @@ func _sync_state_to_peer(peer_id: int) -> bool:
 		state["roll_off_dice"] = _roll_off.shown.duplicate()   # a roll-off half done goes on there
 	if _solo_game_finished:
 		state["match_over"] = _match_words
+	if _coop_armies_locked():
+		state["armies_locked"] = true
+	if _army_refused.has(peer_id):
+		state["army_refused"] = _army_refused[peer_id]
+		_army_refused.erase(peer_id)
 	var obj_count = state.get("objects", []).size()
 	var unit_count = state.get("game_units", []).size()
 	print("[StateSync] Sending state to peer %d: %d objects, %d game_units" % [peer_id, obj_count, unit_count])
@@ -18860,6 +18889,7 @@ func _number_full_table(state: Dictionary, peers: Array) -> void:
 func _end_play_on_replaced_table(table_gone := true, clear_marks := true, told_start := {}) -> void:
 	if undo_manager != null: undo_manager.clear()
 	if table_gone and network_manager != null:
+		_army_refused.clear()
 		if not network_manager.follows_a_host():
 			network_manager.table_number.raise()
 		network_manager.reset_ready_state()
@@ -18939,6 +18969,8 @@ func _rpc_sync_game_state(state: Dictionary) -> void:
 	var clear_marks := table_gone or _joining_new_table   # a first join replaces an own table; a rejoin keeps the same one
 	_joining_new_table = false
 	_end_play_on_replaced_table(table_gone, clear_marks, state.get("open_start", {}))
+	if bool(state.get("armies_locked", false)) or (state.get("army_refused") is Dictionary and not (state["army_refused"] as Dictionary).is_empty()):
+		_drop_streams(false, -1, {} if bool(state.get("armies_locked", false)) else state["army_refused"])
 	CoreActivation.AttackRecord.at_host = int(state.get("open_attack", 0))
 	_ambush_placing = int(state.get("ambush_placing", 0))
 	# The table is the host's now, not the lessons' own board.
@@ -19174,6 +19206,9 @@ func _on_import_opr_army() -> void:
 	if is_coop_table() and slot > 3:
 		_solo_show_toast(COOP_WATCHER_MSG)
 		return
+	if _coop_armies_locked():
+		_solo_show_toast(ARMY_LOCK_REASON)
+		return
 	opr_import_dialog.set_player(slot)
 	opr_import_dialog.show()
 
@@ -19187,6 +19222,9 @@ func _load_ai_opponent_list(file: String, slot: int, list_label: String) -> void
 		_solo_show_toast(held)
 		return
 	if _refuse_unoffered_third_seat(slot):
+		return
+	if _coop_armies_locked():
+		_solo_show_toast(ARMY_LOCK_REASON)
 		return
 	if opr_army_manager != null and ArmyReplaceConfirm.occupied(opr_army_manager.armies, slot) \
 			and not await ArmyReplaceConfirm.ask(opr_army_manager.armies, slot):
@@ -19228,7 +19266,7 @@ func _army_replace_locked(slot: int) -> bool:
 	if _tutorial_table and _tutorial_mode and (network_manager == null or not network_manager.is_multiplayer_active()):
 		return false
 	var deploying := not _solo_deploy_fsm.is_empty() and str(_solo_deploy_fsm.get("phase", "")) != "done"
-	return _army_seat_taken(slot) and (deploying or not opr_army_manager.is_deployment_phase())
+	return _coop_armies_locked() or (_army_seat_taken(slot) and (deploying or not opr_army_manager.is_deployment_phase()))
 
 
 func _army_import_allowed(player_id: int) -> bool:
@@ -19482,6 +19520,12 @@ func _on_remote_army_header(player_id: int, army_name: String, unit_count: int) 
 		_solo_show_toast(COOP_WATCHER_MSG)
 		network_manager.army_is_over(player_id, false)
 		return
+	if _coop_armies_locked():
+		_show_toast(ARMY_LOCK_REASON)
+		_log_rule_event(BattleLog.Category.GENERAL, ARMY_LOCK_REASON)
+		network_manager.army_is_over(player_id, false)
+		_coop_resync_peers(player_id, int(network_manager.army_numbers.get(player_id, 0)))
+		return
 	print("[ArmySync] Header: '%s' — expecting %d units (player_id=%d)" % [army_name, unit_count, player_id])
 	_incoming_armies[player_id] = {"army_name": army_name, "expected": unit_count, "units": [], "objects": [],
 		"table_generation": opr_army_manager.table_generation,
@@ -19646,6 +19690,7 @@ func _stop_stale_army_stream(restore_gen: int, slot: int, buf: Dictionary) -> bo
 func _refuse_army_stream(restore_gen: int, buf: Dictionary, slot: int, reason: String) -> void:
 	push_warning("[ArmySync] Refused army from peer %d for seat %d: %s" % [buf.peer, slot, reason])
 	_show_toast(reason)
+	_log_rule_event(BattleLog.Category.GENERAL, reason)
 	_finish_army_stream(restore_gen, slot, buf, false)
 	if network_manager.is_host:
 		_tell_sender_army_failed(slot, buf, reason)
@@ -19655,6 +19700,9 @@ func _refuse_army_stream(restore_gen: int, buf: Dictionary, slot: int, reason: S
 
 ## The host tells the sender of an army that never stood, so the sender does not keep an army the host does not have.
 func _tell_sender_army_failed(slot: int, buf: Dictionary, why: String) -> void:
+	if _online_ai_room():
+		_coop_resync_peers(slot, int(buf.get("number", network_manager.army_numbers.get(slot, 0))))
+		return
 	var peer := int(buf.get("peer", 0))
 	if peer <= 0:
 		return
@@ -19738,10 +19786,10 @@ func _drop_streams_after_flush(peer_id: int) -> void:
 
 ## No more of these armies will come: those `peer` was sending, or all of them when our own link drops.
 ## `say`: nothing else brings the army along, so the player is told.
-func _drop_streams(say: bool, peer := -1) -> void:
+func _drop_streams(say: bool, peer := -1, refused: Dictionary = {}) -> void:
 	var dropped := false
 	for slot: int in _incoming_armies.keys():
-		if peer == -1 or _incoming_armies[slot].peer == peer:
+		if (peer == -1 or _incoming_armies[slot].peer == peer) if refused.is_empty() else (refused.has(slot) and int(_incoming_armies[slot].get("number", 0)) <= int(refused[slot])):
 			_import_await_guard.clear(slot)
 			_incoming_armies.erase(slot)
 			_stream_panel_done(slot, false)

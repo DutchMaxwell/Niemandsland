@@ -201,6 +201,7 @@ const HELD_WHILE_REBUILDING: Array[String] = [
 	"request_roll", "request_cancelled", "request_ambush_turn", "second_wind_request", "second_wind_close",
 	"second_wind_spent", "activation_check", "activation_mismatch", "correct_unit_activated", "correct_joins", "sync_ai_slots",
 	"redeploy_step", "ambush_placing", "aura_ready", "aura_picks", "attack_finished",
+	"coop_room_state",
 	"ask_new_board", "settle_new_board",
 	"rules_state",
 	"_rpc_report_ready", "request_game_state"]   # only a host gets these: they wait until the army that is on its way stands
@@ -821,12 +822,21 @@ func _table_is_rebuilding() -> bool:
 ## A newer state, or a link drop that frees the restore lock on a half-built table: what was held is not run any more.
 ## `keep_armies`: another guest's army still on its way is in no state of the host yet, so a newer state keeps it, and what
 ## another guest sent from a table that is only now arriving here.
-func drop_held_frames(keep_armies := false) -> void:
+func drop_held_frames(keep_armies := false, drop_armies := false, refused: Dictionary = {}) -> void:
 	cancel_army_replacement()
 	_my_army = 0   # the host's table comes, or has come
 	_set_table_is_owed(false)
-	_held_frames = _held_frames.filter(func(f: Array) -> bool: return keep_armies and f[0] != HOST_PEER_ID \
-			and (_place_of(f[1]) == 1 or _is_army_frame(f[1])))
+	_held_frames = _held_frames.filter(func(f: Array) -> bool: return keep_armies and f[0] != HOST_PEER_ID and (_place_of(f[1]) == 1 or _is_army_frame(f[1])) and not _army_frame_dropped(f[1], drop_armies, refused))
+
+
+func _army_frame_dropped(env: Dictionary, drop_armies: bool, refused: Dictionary) -> bool:
+	if not _is_army_frame(env):
+		return false
+	if drop_armies or refused.is_empty():
+		return drop_armies
+	var a: Array = env.get("p", {}).get("a", [])
+	var seat := int(a[2] if _name_of(env) == "sync_army_unit" else a[0]) if a.size() > 2 else (int(a[0]) if a.size() > 0 else 0)
+	return refused.has(seat) and (int(a[3]) if a.size() > 3 else 0) <= int(refused[seat])
 
 
 func _new_clear(env: Dictionary) -> bool:
@@ -1007,7 +1017,7 @@ func _on_raw_command(from_peer: int, data: PackedByteArray) -> void:
 			send_command("request_game_state", {}, HOST_PEER_ID)
 		if not table_number.arrives(number, int(state.get("attempt", 0))):
 			return
-		drop_held_frames(true)   # held for an overtaken rebuild: older than the state that arrives now
+		drop_held_frames(true, bool(state.get("armies_locked", false)), state.get("army_refused", {}) if state.get("army_refused") is Dictionary else {})
 	if not _hold(from_peer, type, env):
 		_deliver(from_peer, env)
 
@@ -1243,6 +1253,7 @@ func _rpc_remap_peer(old_peer: int, new_peer: int, slot: int) -> void:
 		validated_peers[new_peer] = true
 		validated_peers.erase(old_peer)
 	connected_peers.erase(old_peer)
+	_set_remote_peer_busy(old_peer, false)
 	# On the RETURNING guest new_peer == self, and connected_peers must exclude self —
 	# only record the new id as a connected peer on observers (host + other guests).
 	if new_peer != get_my_peer_id() and not connected_peers.has(new_peer):
@@ -2369,6 +2380,8 @@ func sync_peer_busy_proxy(busy_id: int, busy: bool) -> void:
 
 ## Update one peer's busy flag and fire session_busy_changed if the aggregate state flipped.
 func _set_remote_peer_busy(peer_id: int, busy: bool) -> void:
+	if busy and is_multiplayer_active() and peer_id != HOST_PEER_ID and not connected_peers.has(peer_id):
+		return
 	var was_busy: bool = is_any_remote_peer_busy()
 	if busy:
 		busy_remote_peers[peer_id] = true
