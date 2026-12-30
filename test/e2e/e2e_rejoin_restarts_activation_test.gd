@@ -1727,6 +1727,7 @@ func test_a_figure_killed_on_the_hosts_card_stays_off() -> void:
 	var reg: Regiment = _t.main.opr_army_manager.regiments[foe.unit_id]
 	reg.wounds_taken = 0
 	reg.picked = {}
+	_t.net.peer_to_slot.erase(1)   # the shooter's player is away: only then is the card free
 	_t.main.radial_menu_controller.card_open_wounds(foe)
 	var card: WoundsDialog = _t.main.radial_menu_controller.wounds_dialog
 	card.minus_button.pressed.emit()
@@ -1755,6 +1756,7 @@ func _tough_foe() -> Dictionary:
 ## figure back, and the shot goes on: that one figure stands, not the five that shot.
 func test_plus_on_the_shooters_card_gives_back_one_figure() -> void:
 	await _shot_at_a_block_is_cut(_row("b", "Foe", 10), ["Mine", "Foe"])
+	_t.net.peer_to_slot.erase(1)   # their player is away: only then is the card free
 	_t.main.radial_menu_controller.card_open_wounds(_unit("Mine"))
 	var card: WoundsDialog = _t.main.radial_menu_controller.wounds_dialog
 	for i in 5:
