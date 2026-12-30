@@ -60,6 +60,11 @@ func open(model: ModelInstance) -> void:
 	# Panel is auto-centered via PRESET_CENTER, no manual positioning needed
 
 
+## The unit whose figure the open card shows; null while it is closed.
+func edited_unit() -> GameUnit:
+	return _model.unit as GameUnit if visible and _model != null else null
+
+
 ## Closes the dialog.
 func close() -> void:
 	visible = false
