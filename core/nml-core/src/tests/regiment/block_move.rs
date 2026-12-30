@@ -406,6 +406,41 @@ fn the_step_after_an_attack_names_its_pivot_too() {
     assert!(b.centre[0] > 1.0 * IN2M && b.centre[2].abs() < 1e-4, "the block stepped to its left: {b:?}");
 }
 
+/// From 263 the step keeps the facing: nothing says that it pivots (AoF: Regiments Advanced Rules v3.6.1, p.8). The block goes straight away
+/// from the enemy, as far as it finds a place, or stays.
+#[test]
+fn the_step_after_an_attack_does_not_turn_the_block() {
+    use crate::acts::PENDING_EPOCH_REGIMENT_STEP_WITHOUT_TURN as STRAIGHT;
+    let step = |epoch: u32, after_shoot: bool, wall_in: Option<f64>, dangerous: bool| {
+        let mut st = table("aofr", 10);
+        st.wounds[0] = vec![1; 10];
+        put(&mut st, 2, -8.0, 0.0);
+        let faced = block(&st, 0).unwrap().facing_rad;
+        let half = block(&st, 0).unwrap().half_extents[0] / IN2M;
+        let walls: Vec<_> = wall_in.iter().map(|x| [[(half + x) * IN2M, -6.0 * IN2M], [(half + x) * IN2M, 6.0 * IN2M]]).collect();
+        let under: &[[f64; 2]] = if dangerous { &[[11.0, 11.0], [12.0, 11.0], [11.0, 12.0], [12.0, 12.0]] } else { &[] }; // the whole block stands on it
+        let t = piece_board(crate::terrain::DANGEROUS, under, &walls, &[]);
+        let statics = vec![crate::unit::UnitStatic { rules_epoch: epoch, hit_and_run_active: true, ..Default::default() }; 1];
+        let seams = crate::sim::Seams { rules_epoch: epoch, movement: true, hero_attach: true, tray_exact: true, ..Default::default() };
+        let mut said = crate::sim::late_move::Walked::default();
+        let went = crate::sim::tray_hit_and_run_said(&statics, &mut st, 0, seams, crate::sim::Cover::Board(&t), after_shoot, &mut said);
+        let b = block(&st, 0).unwrap();
+        let turned = (b.facing_rad - faced).sin().abs() > 1e-6;
+        (went, turned, (b.centre[0] / IN2M * 100.0).round() / 100.0, b.centre[2].abs() < 1e-6, said)
+    };
+    for after_shoot in [true, false] {
+        let (went, turned, x, straight, said) = step(STRAIGHT, after_shoot, None, false);
+        assert_eq!((went, turned, x, straight), (true, false, 3.0, true), "after a volley {after_shoot}");
+        assert_eq!((said.lines.len(), said.pose.is_some(), said.dice), (0, after_shoot, 0));
+        assert_eq!(step(STRAIGHT, after_shoot, None, true).4.dice, 10, "one test for the whole unit, a die for each wound it has left");
+        assert!(step(STRAIGHT - 1, after_shoot, None, false).1, "one epoch below it turns");
+    }
+    let (went, turned, x, ..) = step(STRAIGHT, true, Some(1.6), false);
+    assert!(went && !turned && x > 1.0 && x < 1.6, "a wall ahead shortens the step: {x}");
+    let (went, turned, x, ..) = step(STRAIGHT, true, Some(0.1), false);
+    assert_eq!((went, turned, x), (false, false, 0.0), "no room at all");
+}
+
 /// The 4 ft board of 3" cells with `cells` of `kind` (cell `i` spans `3 (i - 12)` to `3 (i - 11)` inches) and `walls`.
 /// `solid` lists tier-grid cells (16 x 16 of 3", row-major, cell (8, 8) from the centre outward) as an intact building.
 pub(super) fn piece_board(kind: i32, cells: &[[f64; 2]], walls: &[[[f64; 2]; 2]], solid: &[u16]) -> Terrain {

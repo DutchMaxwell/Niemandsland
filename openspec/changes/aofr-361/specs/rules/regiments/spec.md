@@ -568,6 +568,23 @@ both units, a joined Hero's (RG-29) among them on either side.
 - **WHEN** the Hero beside the block ends the step 2" from an enemy, the block itself more than 3" from it
 - **THEN** the strike reaches
 
+### Requirement: (RG-24e) A step a rule gives never turns the block
+The step of Hit & Run and its kin (army books) SHALL keep the facing of the block after a volley as after a melee, for a
+player's block and for the opponent's: no such rule states a pivot (ADV p.8). The opponent SHALL step straight away from
+its nearest enemy, as far as RG-24b lets it, or stay.
+
+#### Scenario: The opponent steps after a volley
+- **WHEN** a block of the opponent with Hit & Run has shot and nothing stands behind it
+- **THEN** it moves 3" straight away from its nearest enemy with its old facing
+
+#### Scenario: A wall behind the opponent
+- **WHEN** a wall stands 1.6" behind that block
+- **THEN** it stops before the wall with its old facing
+
+#### Scenario: A player turns the block during the step
+- **WHEN** a player turns the block during its step after a volley and the movement limit is on
+- **THEN** the turn is refused with its reason, and the block has its whole step
+
 ### Requirement: (RG-25) A Shaken block may turn up to 90 degrees while it recovers
 A Shaken block that spends its activation recovering SHALL be allowed one pivot of up to 90 degrees and then stays idle
 (ADV p.12); the choice SHALL go to the owner as an owner request.
