@@ -974,7 +974,7 @@ func movement_origin(node: Node3D) -> Vector3:
 	if not pick.has("band") or CoreActivation.acting(_drag_unit_of(node)) != pick.unit:
 		return node.global_position
 	var origins: Dictionary = pick.get_or_add("origins", {})
-	return origins.get_or_add(node, node.global_position)
+	return origins.get_or_add(node, rest_of(node))
 
 
 ## Where the loose figures of `unit` and its Heroes stand, and which way they face, while a question is answered by a drag. A block goes back
@@ -983,7 +983,7 @@ func loose_places(unit: GameUnit) -> Dictionary:
 	var stood := {}
 	for m: ModelInstance in unit.get_alive_models_with_attached():
 		if is_instance_valid(m.node) and not m.node.get_parent() is RegimentTray:
-			stood[m.node] = [m.node.global_position, m.node.rotation.y]
+			stood[m.node] = [rest_of(m.node), m.node.rotation.y]
 	return stood
 
 
@@ -1720,7 +1720,7 @@ func _start_dragging(screen_pos: Vector2) -> void:
 		if is_instance_valid(obj):
 			if CoreActivation.replace_pick.has("band"):
 				movement_origin(obj)
-			_drag_start_positions[obj] = obj.global_position
+			_drag_start_positions[obj] = rest_of(obj)
 			_drag_start_rotations[obj] = obj.rotation.y
 			# For rigid bodies, make them kinematic while dragging
 			if obj is RigidBody3D:
@@ -2069,7 +2069,7 @@ func _send_held(delta: float) -> void:
 ## dragger can put it back there without undoing a later authoritative move. A block that is held carries it along meanwhile (`read_at_rest`).
 func note_move_preview(id: int, node: Node3D, owner: int) -> void:
 	if not _remote_preview_starts.has(id) or not is_instance_valid(_remote_preview_starts[id].get("node")):
-		_remote_preview_starts[id] = {"node": node, "pos": read_at_rest(func() -> Vector3: return node.global_position), "owner": owner}
+		_remote_preview_starts[id] = {"node": node, "pos": rest_of(node), "owner": owner}
 
 
 ## The numbers of the pieces other tables hold, blocks first: a block carries the figures that stand in it, so it is set down before them.
@@ -2092,6 +2092,11 @@ func read_at_rest(read: Callable) -> Variant:
 	for s: Array in shown:
 		s[0].global_position = s[1]
 	return found
+
+
+## Where `node` rests. Whoever writes a place down for later writes this one.
+func rest_of(node: Node3D) -> Vector3:
+	return read_at_rest(func() -> Vector3: return node.global_position)
 
 
 ## An authoritative move: the sender's own accepted release/refusal clears its preview entry; any other move
@@ -2968,7 +2973,7 @@ func begin_rotation_capture(group := false) -> void:
 	for obj in _movable_selection():
 		if is_instance_valid(obj):
 			_rotation_capture[obj] = obj.rotation.y
-			_rotation_capture_pos[obj] = obj.global_position
+			_rotation_capture_pos[obj] = rest_of(obj)
 	# Only while a block turns: a group turn of loose models records its own drop, which this gesture never takes back.
 	_turn_drop_id = Time.get_ticks_usec() if _rotation_capture.keys().any(func(o): return o is RegimentTray) else -1
 	# Reset the cumulative-rotation counter; the label itself is shown only while a

@@ -4863,7 +4863,7 @@ static func open_session(main, gu: GameUnit, rean_before: Variant = -999, again 
 	var start_own: Array = []   # step 32: the models start_pos / start_rot belong to, in the same order
 	for m in gu.get_alive_models_with_attached():   # a joined hero moves with its host (step 30), so it starts with it
 		if m.node != null and is_instance_valid(m.node):
-			var p: Vector3 = m.node.global_position
+			var p: Vector3 = main.object_manager.rest_of(m.node)
 			var was: Variant = starts.get(int(m.node.get_meta("network_id", 0)))
 			start_pos.append(Vector3((was as Vector2).x, p.y, (was as Vector2).y) if was is Vector2 else p)
 			start_rot.append(m.node.rotation.y)
@@ -4877,7 +4877,7 @@ static func open_session(main, gu: GameUnit, rean_before: Variant = -999, again 
 	_begun += 1
 	_settled.erase(0)   # the host's word was about an older start: in a game opened again this one may have its number
 	var s := {"handle": h, "nr": _begun, "transcript": start_t, "start_models": _start_models(main), "start_pos": start_pos,
-		"start_trays": RegimentTray.trays_of(start_own).map(_tray_row),
+		"start_trays": at_rest(main.solo_controller, func() -> Array: return RegimentTray.trays_of(start_own).map(_tray_row)),
 		"start_rot": start_rot, "start_own": start_own, "dice": false, "cast": false, "reanimated_round_before": rb,
 		"started_shaken": gu.is_shaken or (host != null and not shaken_refusal(host).is_empty()),
 		"journal": _journal_records(main).merged({"props": _journal_props(main)}), "moved_before": {}, "act_moved_before": {}, "moved_earlier": [],
@@ -4898,7 +4898,7 @@ static func open_session(main, gu: GameUnit, rean_before: Variant = -999, again 
 		var reg := _regiment_of(gu)
 		if reg != null and reg.game_unit == gu and is_instance_valid(reg.tray):
 			s["block_tray"] = reg.tray
-			s["block_start"] = reg.tray.global_position
+			s["block_start"] = main.object_manager.rest_of(reg.tray)
 	_sessions[gu.unit_id] = s
 	if _defer_dangerous_morale() and (s.has("ground_before") or s.has("late_before") or s.has("morale_taken")):
 		table_paid_dangerous(gu)   # the reopened activation already paid its Dangerous test
@@ -6773,12 +6773,10 @@ const STOOD_IN := 0.1
 
 static func _begin_last_move(main, gu: GameUnit, inches: float, rule: String, what: String, step := false, own := {}) -> void:
 	var from := {}
-	var models := gu.get_alive_models_with_attached()
-	for m in models:
-		from[int(m.node.get_meta("network_id", 0))] = Vector2(m.node.global_position.x, m.node.global_position.z)
-	for tray: RegimentTray in RegimentTray.trays_of(models):
-		from[int(tray.get_meta("network_id", 0))] = Vector2(tray.global_position.x, tray.global_position.z)
-	_sessions[gu.unit_id]["last_move"] = {"rule": rule, "in": inches, "step": step, "own": own, "from": from, "back": _step_start(main, gu) if step else {}, "was": int(gu.unit_properties.get("hit_and_run_round", -1)),
+	var back: Dictionary = at_rest(main.solo_controller, _step_start.bind(main, gu))
+	for id: int in back["rows"]:
+		from[id] = Vector2(back["rows"][id][0].x, back["rows"][id][0].z)
+	_sessions[gu.unit_id]["last_move"] = {"rule": rule, "in": inches, "step": step, "own": own, "from": from, "back": back if step else {}, "was": int(gu.unit_properties.get("hit_and_run_round", -1)),
 		"mark": main.move_trails.ledger.entries.size() if main.move_trails != null else 0}
 	_sessions[gu.unit_id]["dice"] = true
 	if main.undo_manager != null:
@@ -8994,8 +8992,9 @@ static func announce(main, actor: GameUnit, target: GameUnit = null, extra: Arra
 	var ids: Array = touched.map(func(gu: GameUnit) -> String: return gu.unit_id)
 	_announced[actor.unit_id] = round_no
 	_put_right.erase(actor.unit_id)
-	nm.send_command("activation_check", {"unit": actor.unit_id, "units": ids, "round": round_no, "digest": digest(touched),
-		"rows": rows(touched), "joins": joins(main), "retry": 0}, 0)
+	var here: Array = at_rest(main.solo_controller, func() -> Array: return [digest(touched), rows(touched)])
+	nm.send_command("activation_check", {"unit": actor.unit_id, "units": ids, "round": round_no, "digest": here[0],
+		"rows": here[1], "joins": joins(main), "retry": 0}, 0)
 
 
 ## Step 51: the checks that matched this table (read by the gates).
@@ -9251,7 +9250,7 @@ static func note_round_end(army) -> void:
 	_ended_joins = joins(main)   # a unit deleted later takes its Hero out of it
 	_ended_rows.clear()
 	for gu in army.game_units.values():
-		_ended_rows[(gu as GameUnit).unit_id] = rows([gu])[0]
+		_ended_rows[(gu as GameUnit).unit_id] = at_rest(main.solo_controller, rows.bind([gu]))[0]
 
 
 ## An exit of the Dangerous door that skips the test (or the morale test it owes): nothing is rolled on the table. One

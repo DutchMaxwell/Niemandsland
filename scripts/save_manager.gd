@@ -73,14 +73,15 @@ func serialize_game_state() -> Dictionary:
 	return with_standing_block(_collect_game_state)
 
 
-## Run a save, an activation check or a correction synchronously at the confirmed positions.
+## Run a save, an activation check or a correction synchronously at the confirmed positions: what another table holds in the hand
+## counts where it rests (`ObjectManager.read_at_rest`).
 func with_standing_block(action: Callable) -> Variant:
 	var previews := {}
 	for tray in object_manager.get_children() if object_manager else []:
 		if tray is RegimentTray and not tray.preview.is_empty():
 			previews[tray] = {"pose": tray.global_transform, "picker": tray.preview.picker}
 			tray.global_transform = tray.stood
-	var result: Variant = action.call()
+	var result: Variant = object_manager.read_at_rest(action) if object_manager is ObjectManager else action.call()
 	for tray in previews:
 		if is_instance_valid(tray) and tray.preview.get("picker") == previews[tray].picker:
 			tray.global_transform = previews[tray].pose
@@ -425,7 +426,7 @@ const SCENARIO_RESTORE_TMP := "user://_scenario_restore.nml"
 func note_activation_start(unit_name: String, unit_id := "") -> void:
 	if unit_name.is_empty():
 		return
-	activation_start = {"game_units": _serialize_game_units(), "game_state": _serialize_game_state()}
+	activation_start = {"game_units": with_standing_block(_serialize_game_units), "game_state": _serialize_game_state()}
 	if not unit_id.is_empty():
 		activation_start.game_state["core_activation_restart_id"] = unit_id
 	activation_unit = unit_name
