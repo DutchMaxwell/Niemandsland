@@ -45,27 +45,11 @@ DIRECT_GRANT_TARGETS = {
 SPELL_EFFECT_KINDS = {"damage", "buff", "debuff", "utility"}
 SPELL_STATUSES = {"modeled", "castable"}
 
+# Direct core readers with no map row: the core answers these names itself at epoch 216+, so no row is
+# needed. Every other fixture name must have a live row at 216+ or one of the written buckets above.
 DIRECT_CORE_NAMES = set(
-    "Bravery Aura|Brutal|Counter in Melee Aura|Crossing Strike|Decimate|Demolish|"
-    "Dodge|Enhanced Angelic Blessing Buff|Enhanced Bestial|Enhanced Bestial Aura|"
-    "Enhanced Buccaneer|Enhanced Buccaneer Aura|Enhanced Changebound Aura|"
-    "Enhanced Cursed Undead|Enhanced Cursed Undead Buff|Enhanced Destroyer Aura|"
-    "Enhanced Empyrean Spirit Aura|Enhanced Harassing|Enhanced Harassing Aura|"
-    "Enhanced Havocbound|Enhanced Havocbound Aura|Enhanced Highborn|"
-    "Enhanced Highborn Aura|Enhanced Hold the Line Buff|Enhanced Lucky Aura|"
-    "Enhanced Lustbound|Enhanced Lustbound Aura|Enhanced Mischievous|"
-    "Enhanced Mischievous Aura|Enhanced Ossified|Enhanced Ossified Aura|"
-    "Enhanced Piercing Warrior|Enhanced Primal|Enhanced Primal Buff|"
-    "Enhanced Royal Warrior Aura|Enhanced Scurry|Enhanced Scurry Aura|"
-    "Enhanced Shadowborn Aura|Enhanced Sturdy Aura|Enhanced Vale Oath|"
-    "Enhanced Vale Oath Aura|Enhanced Versatile Warrior|Enhanced Vinci Tech|"
-    "Enhanced Vinci Tech Aura|Enhanced Warden|Enhanced Warden Aura|"
-    "Enhanced Wave-Step|Enhanced Wave-Step Aura|Enhanced Wild Veil Aura|Fracture|"
-    "Fragment|Grounded Defense|Grounded Defense Aura|Nimble|Obliterate|Pierce|"
-    "Piercing Charge|Piercing Charge Aura|Piercing Marksman Aura|Piercing Warrior|"
-    "Precision Charge|Puncture|Purge|Reap|Scourge|Smash|Spell Drain|"
-    "Spell Resistance|Spell Resistance Aura|Takedown when Shooting|"
-    "Versatile Expert|Vicious|Violent".split("|")
+    "Brutal|Enhanced Piercing Warrior|Enhanced Versatile Warrior|Nimble|"
+    "Piercing Warrior|Vicious|Violent".split("|")
 )
 
 EXPECTED_COPY_FOLDERS = {
@@ -274,6 +258,25 @@ def test_every_aofr_granted_name_resolves_to_a_known_rule():
                 if isinstance(row.get("next"), dict):
                     stack.append(row["next"])
     assert not missing, sorted(missing)
+
+
+def test_every_aofr_spell_granted_name_has_a_live_row_at_216():
+    live = _live_rule_names()
+    missing = set()
+
+    def walk(node):
+        if isinstance(node, dict):
+            target = node.get("grants_rule")
+            if isinstance(target, str) and target and target not in live:
+                missing.add(target)
+            for value in node.values():
+                walk(value)
+        elif isinstance(node, list):
+            for value in node:
+                walk(value)
+
+    walk(_load(AOFR_SPELLS))
+    assert not missing, "spell-granted names without a live aofr row at epoch 216+: %s" % sorted(missing)
 
 
 def test_aofr_rule_and_spell_factions_match_and_spell_classes_are_known():
