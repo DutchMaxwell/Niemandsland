@@ -1642,8 +1642,8 @@ func _off(called: String) -> Array:
 ## Before the host finishes a cut shot at a block, figures are taken off by hand: on the card here, or at another table, the shooter's own
 ## too. Every save passes, and the table stays as the hands have left it, the block that nobody shot at as well.
 func test_a_cut_shot_goes_on_from_the_table_as_it_stands(by: String, off: Dictionary, test_parameters := [["nobody", {}], ["the card here", {"Foe": [8, 9]}],
-		["a third table", {"Foe": [8, 9]}], ["a third table, one figure", {"Foe": [9]}], ["the shooter's table", {"Foe": [8, 9]}],
-		["the shooter's table, another block", {"Other": [4]}]]) -> void:
+		["a third table", {"Foe": [8, 9]}], ["a third table, one figure", {"Foe": [9]}], ["the shooting table", {"Foe": [8, 9]}],
+		["the shooting table, another block", {"Other": [4]}]]) -> void:
 	await _shot_at_a_block_is_cut(_row("b", "Foe", 10), ["Foe", "Other"])
 	var foe := _unit("Foe").unit_id
 	var tray: RegimentTray = _t.main.opr_army_manager.regiments[foe].tray
@@ -1651,11 +1651,11 @@ func test_a_cut_shot_goes_on_from_the_table_as_it_stands(by: String, off: Dictio
 		"the card here":
 			_t.main.opr_army_manager.regiment_take_casualty(tray)
 			_t.main.opr_army_manager.regiment_take_casualty(tray)
-		"a third table", "the shooter's table":
-			_says(1 if by.begins_with("the shooter") else 3, "sync_regiment_wounds", [foe, 2, {}, false])
+		"a third table", "the shooting table":
+			_says(1 if by == "the shooting table" else 3, "sync_regiment_wounds", [foe, 2, {}, false])
 		"a third table, one figure":
 			_says(3, "sync_model_wounds", [foe, 9, 0, false])
-		"the shooter's table, another block":
+		"the shooting table, another block":
 			_says(1, "sync_regiment_wounds", [_unit("Other").unit_id, 1, {}, false])
 	for called: String in ["Foe", "Other"]:
 		assert_array(_off(called)).override_failure_message("fixture: %s" % called).is_equal(off.get(called, []))
@@ -1716,6 +1716,7 @@ func test_wounds_on_a_block_land_once_when_the_word_of_them_is_lost() -> void:
 	_t.need_epoch(AiActRecorder.EPOCH_AOFR_BLOCK_MOVE)
 	var foe := _unit("Foe")
 	_t.main.opr_army_manager.form_regiment(foe)
+	_t.main.opr_army_manager.network_manager = _t.net   # it tells the room of a block's wounds
 	assert_bool(await _t.start(_unit("Mine"))).is_true()
 	await _shoot("morale", false, [0, 0, 0, 0, 0, 0, 0, 1, 1, 1])
 	var landed: Array = _frames("sync_regiment_wounds")
