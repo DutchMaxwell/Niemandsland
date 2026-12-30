@@ -165,23 +165,39 @@ func test_an_enemy_put_beside_the_walked_unit_is_shot() -> void:
 	assert_vector((_mine.models[0] as ModelInstance).node.global_position).is_equal_approx(walked, Vector3.ONE * 0.001)
 
 
-## A regiment that walked 5" ahead, and the enemy is put onto that place: its walk no longer fits the table, so nothing is shot from
-## there. The sentence says why, the board stays as it was, and End is open.
-func test_a_block_whose_walk_no_longer_fits_does_not_shoot(seat: String, test_parameters := [["H"], ["O"]]) -> void:
+## A block of Mine that walked 5" ahead.
+func _walked_block(seat: String) -> void:
 	await _table(seat, 20.0, "aofr")
 	_mine.unit_properties.merge({"regiment_mode": true, "base_width_mm": 25, "base_depth_mm": 25}, true)
 	var tray := ModelInstance.new()   # what the hand holds of a block
 	tray.node = _t.main.opr_army_manager.form_regiment(_mine).tray
 	await _start()
-	var h := int(_session()["handle"])
 	await _t.walk(_mine, 0.0, 5.0, CoreActivation.CAP_ADVANCE, [tray])
 	assert_float(tray.node.global_position.z / INCH).override_failure_message("fixture: the block did not walk: %s" % [_t.lines]).is_greater(4.0)
+
+
+## The enemy is put onto the place a block has walked to: its walk no longer fits the table, so nothing is shot from there. The
+## sentence says why, the board stays as it was, and End is open.
+func test_a_block_whose_walk_no_longer_fits_does_not_shoot(seat: String, test_parameters := [["H"], ["O"]]) -> void:
+	await _walked_block(seat)
+	var h := int(_session()["handle"])
 	_shift(-20.0, 5.0)
 	assert_str(str(CoreActivation.shoot_verdict(_t.main, _mine, _foe).get("reason"))).contains(STOPS)
 	await _t.shoot(_mine, _foe)
 	assert_int(int(_mine.unit_properties.get("shot_round", -1))).override_failure_message("it was shot: %s" % [_t.lines]).is_equal(-1)
 	assert_int(_t.count(STOPS)).override_failure_message("%s" % [_t.lines]).is_greater_equal(1)
 	assert_int(_t.count(SAYS)).is_equal(0)
-	assert_int(int(_session()["handle"])).override_failure_message("the board was changed").is_equal(h)
+	assert_int(int(_session().get("handle", -1))).override_failure_message("the board was changed").is_equal(h)
 	await _t.end(_mine)
 	assert_int(_t.count("Mine activated")).override_failure_message("End was held up: %s" % [_t.lines]).is_equal(1)
+
+
+## The enemy is moved to where it is in nobody's way: the block's walk stands and it shoots at the enemy where it is now.
+func test_a_block_whose_walk_still_fits_shoots(seat: String, test_parameters := [["H"], ["O"]]) -> void:
+	await _walked_block(seat)
+	_shift(-5.0)
+	assert_bool(SkirmishTable.next_dice(_t.main, [1])).is_true()   # a miss: nobody is asked for saves
+	await _t.shoot(_mine, _foe)
+	assert_int(_t.count(STOPS)).override_failure_message("%s" % [_t.lines]).is_equal(0)
+	assert_int(_t.count(SAYS)).override_failure_message("%s" % [_t.lines]).is_equal(1)
+	assert_int(int(_mine.unit_properties.get("shot_round", -1))).override_failure_message("not shot: %s" % [_t.lines]).is_equal(2)

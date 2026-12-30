@@ -5449,7 +5449,7 @@ static func _block_path(main, tray: RegimentTray, mode: int, sample := {}, targe
 		reply.left_in = sc._core_node_ready().block_path(int(s["handle"]), spec).get("left_in", reply.left_in)
 	if exit_spent(gu) and main.object_manager._strict_movement_enforced():
 		reply.left_in = 0.0
-	if target_id.is_empty(): tray.path_preview = reply
+	if target_id.is_empty() and board == 0: tray.path_preview = reply   # not for a board that is only tried
 	return reply
 
 

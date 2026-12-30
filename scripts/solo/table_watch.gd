@@ -82,7 +82,11 @@ static func _walk_fits(main, gu: GameUnit, s: Dictionary, core: Object, h: int) 
 			main.object_manager._strict_movement_enforced())
 	if r.has("handle"):
 		core.release(int(r["handle"]))
-	return str(r["step"]) != "refused"
+	if str(r["step"]) == "refused":
+		return false
+	# the step judges a block's inches and ground, its way past the other units is asked as at its drop
+	return not is_instance_valid(s.get("block_tray")) or CoreActivation.whole_unit_shaken(gu) or not main.object_manager._strict_movement_enforced() \
+			or bool(CoreActivation._block_path(main, s["block_tray"], mode, {}, "", h).get("ok", true))
 
 
 ## The table for the core with `gu` as it was at its Start: its places, its moved stamps and, on every unit, what a one-time effect of
