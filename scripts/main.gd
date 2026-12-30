@@ -11609,12 +11609,13 @@ func _unhandled_input(event: InputEvent) -> void:
 ## At each Esc press, before any handler acts: does something else own it? (_unhandled_input reads the answer.)
 func _input(event: InputEvent) -> void:
 	# A held turn lands before any command can start: on a button press (the wheel only zooms), on the left button's
-	# release, which is when the interface's buttons act, and on Enter or Esc.
+	# release, which is when the interface's buttons act, and on Enter, Esc, Ctrl+Z or Ctrl+Y.
 	var key := event as InputEventKey
 	var click := event as InputEventMouseButton
 	var commands: bool = click != null and click.button_index <= MOUSE_BUTTON_MIDDLE \
 			and (click.pressed or click.button_index == MOUSE_BUTTON_LEFT) \
-			or key != null and key.pressed and not key.echo and key.keycode in [KEY_ENTER, KEY_KP_ENTER, KEY_ESCAPE]
+			or key != null and key.pressed and not key.echo \
+			and (key.keycode in [KEY_ENTER, KEY_KP_ENTER, KEY_ESCAPE] or key.ctrl_pressed and key.keycode in [KEY_Z, KEY_Y])
 	if commands and object_manager != null and not object_manager._is_dragging:
 		object_manager.land_held_turn()
 	if key != null and key.pressed and not key.echo and key.keycode == KEY_ESCAPE:

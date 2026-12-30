@@ -2118,6 +2118,26 @@ func test_a_preview_across_two_headings_keeps_the_turn_r_holds() -> void:
 	assert_bool(_main.object_manager.turn_is_held()).is_false()
 
 
+## Ctrl+Z is a command: the held turn lands first, so Undo takes back exactly that turn and the one before is still there.
+func test_undo_while_r_is_held_takes_back_the_held_turn_only() -> void:
+	var blocks := await _on_table(22.0, ObjectManager.MovementCap.ADVANCE)
+	var tray := blocks[0]
+	_main.object_manager.select_objects([tray])
+	await Boot.settle(get_tree(), 30)
+	var start := tray.rotation.y
+	_turn_with_r_held(tray)
+	_release_r()
+	await Boot.settle(get_tree(), 10)
+	var first := tray.rotation.y
+	_turn_with_r_held(tray)
+	await _undo()
+	_release_r()
+	await Boot.settle(get_tree(), 10)
+	assert_float(absf(angle_difference(first, tray.rotation.y))).override_failure_message("Undo took back more than the held turn").is_less(0.001)
+	await _undo()
+	assert_float(absf(angle_difference(start, tray.rotation.y))).override_failure_message("the first turn was lost").is_less(0.001)
+
+
 ## Fire! acts when the button is let go: a turn begun under the held button lands before the split volley reads the block.
 func test_fire_let_go_while_r_is_held_takes_the_turn() -> void:
 	var blocks := await _on_table(12.0, ObjectManager.MovementCap.ADVANCE, BLOCK_MOVE, false, false, false, -1, 0.0, false,
