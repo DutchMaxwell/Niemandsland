@@ -263,3 +263,67 @@ func test_a_hero_started_from_its_card_takes_back_its_drop_before_end(taken_back
 	assert_int(_t.count(DANGEROUS_TEST)).override_failure_message(msg).is_equal(0 if taken_back else 1)
 	assert_str(_said()).override_failure_message(msg).contains("Seer activated")
 	assert_float(_x(_hero)).override_failure_message("the End moved the hero: " + msg).is_equal_approx(-10.0 if taken_back else -13.0, 0.2)
+
+
+## A Teleport landing chosen after a walk is measured from that walk. Taking the walk back with Ctrl+Z must drop the
+## landing with it; otherwise the shot reads the old landing again and moves the unit there. Covers a solo, hot-seat
+## and guest table, and the same path when the joined Hero's card opens the activation.
+@warning_ignore("unused_parameter")
+func test_a_walk_taken_back_while_picking_a_target_drops_its_teleport_landing(seat: String, hero_first: bool,
+		test_parameters := [["S", false], ["H", false], ["G", false], ["S", true]]) -> void:
+	await _setup_teleport(seat, 6.0, hero_first)
+	await _t.walk(_seer, 3.0, 0.0, CoreActivation.CAP_ADVANCE,
+		_seer.models + _hero.models if _hero != null else [])
+	assert_float(_x(_seer)).override_failure_message(_said()).is_equal_approx(-7.0, 0.2)
+	var s: Dictionary = CoreActivation._sessions[_seer.unit_id]
+	_pick_landing_at.call_deferred(Vector3((_x(_seer) + 2.7) * INCH, 0.0, 0.0))
+	await _t.main.solo_begin_targeting(_seer, false)
+	await _t.runner.simulate_frames(2)
+	assert_bool(_t.main.has_node("TeleportLanding")).override_failure_message("the landing ghost is gone").is_false()
+	assert_bool(s.has("landing")).override_failure_message("the walk-dependent landing was recorded").is_true()
+	_t.main._undo()
+	assert_float(_x(_seer)).override_failure_message("Ctrl+Z puts the unit back at its start").is_equal_approx(-10.0, 0.1)
+	if _hero != null:
+		assert_float(_x(_hero)).override_failure_message("Ctrl+Z puts the joined Hero back too").is_equal_approx(-10.0, 0.1)
+	assert_bool(s.has("landing")).override_failure_message("the taken-back walk left its dependent landing behind").is_false()
+	await _t.prepare_pick(_foe)
+	assert_bool(await SoloHarness.click_target(_t.main, _foe)).override_failure_message("the target click reached the picker").is_true()
+	await _t.runner.simulate_frames(4)
+	var msg := "unit at x %.1f\"; landing %s; log:\n%s" % [_x(_seer), str(s.get("landing", "none")), _said()]
+	assert_int(_t.count("Seer fires Carbine at Foe")).override_failure_message("the shot read the stale landing again: " + msg).is_equal(0)
+	assert_float(_x(_seer)).override_failure_message("the shot placed the unit on the stale landing: " + msg).is_equal_approx(-10.0, 0.1)
+
+
+func _setup_teleport(seat: String, foe_x: float, hero_first: bool) -> void:
+	_t = await SkirmishTable.boot(self, "O" if seat == "G" else seat)
+	if seat == "G":
+		_t.net.is_host = false
+	GraphicsSettings.enforce_movement_limit = true
+	var gun := {"name": "Carbine", "range_in": 12, "attacks": 1, "count": 1, "rules": []}
+	_seer = _t.unit("gf", 1, "Seer", 1, 3, -10.0, 0.0, gun, ["Teleport"])
+	_seer.unit_properties["faction_folder"] = "wormhole_daemons_of_change"
+	_foe = _t.unit("gf", 2, "Foe", 1, 12, foe_x, 0.0)
+	_hero = null
+	if hero_first:
+		_hero = _t.unit("gf", 1, "Hero", 1, 3, -10.0, 2.0, {}, [])
+		EquipmentDistributor.attach_hero_to_unit(_hero, _seer)
+	_t.main.object_manager.set_movement_cap(ObjectManager.MovementCap.ADVANCE)
+	assert_bool(await _t.start(_hero if hero_first else _seer)).override_failure_message("the activation opened").is_true()
+
+
+func _pick_landing_at(at: Vector3) -> void:
+	var ghost := _t.main.get_node_or_null("TeleportLanding") as PlacementGhost
+	if ghost == null:
+		return
+	var cam := _t.main.get_viewport().get_camera_3d()
+	var motion := InputEventMouseMotion.new()
+	motion.position = cam.unproject_position(at)
+	_t.main.get_viewport().push_input(motion, true)
+	var click := InputEventMouseButton.new()
+	click.position = motion.position
+	click.button_index = MOUSE_BUTTON_LEFT
+	click.pressed = true
+	_t.main.get_viewport().push_input(click, true)
+	if not ghost.is_queued_for_deletion():
+		assert_bool(ghost.is_valid_now()).override_failure_message("the picked landing at %s is legal" % str(at)).is_true()
+		ghost._finish(true)
