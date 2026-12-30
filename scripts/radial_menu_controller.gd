@@ -83,6 +83,9 @@ const AI_UNIT_REINFORCE_REFUSAL := "NACHTMAHR plays this unit. Its Reinforcement
 ## AoF:R v3.5.1 p.6 Unit Formations: a player re-forms their own unit.
 const AI_UNIT_FRONTAGE_REFUSAL := "NACHTMAHR plays this unit. It sets its own formation."
 
+## The menu's verbs that take a figure off or bring one back.
+const WOUND_VERBS: PackedStringArray = ["revive_fallen", "revive_dead", "revive_unit_dead", "revive_selected", "delete_model", "delete_unit"]
+
 ## Current selection context
 var _current_selection: Array = []
 
@@ -180,6 +183,7 @@ func initialize(p_object_manager: Node, p_army_manager: OPRArmyManager) -> void:
 		wounds_dialog = WoundsDialog.create_simple()
 		ui_parent.add_child(wounds_dialog)
 		wounds_dialog.wounds_changed.connect(_on_wounds_changed)
+		wounds_dialog.refuses = _wounds_card_refuses
 		wounds_dialog.dialog_closed.connect(_on_wounds_dialog_closed)
 
 	# Create casts dialog
@@ -540,6 +544,8 @@ func is_menu_open() -> bool:
 
 func _on_action_selected(action_id: String, context: Dictionary) -> void:
 	if match_finished.call():
+		return
+	if _wounded_by(action_id, context).any(_wounds_refused):
 		return
 	# Objective owner actions are dynamic ("set_owner_<player_id>").
 	if action_id.begins_with("set_owner_"):
@@ -1084,6 +1090,9 @@ func _get_game_unit_from_context(context: Dictionary) -> GameUnit:
 func delete_objects(objects: Array) -> void:
 	if objects.is_empty():
 		return
+	if objects.any(func(o: Variant) -> bool: return is_instance_valid(o) and UnitUtils.get_game_unit(o as Node3D) != null \
+			and _wounds_refused(UnitUtils.get_game_unit(o as Node3D))):
+		return
 
 	var park_targets: Array = []   # loose OPR unit models → parked on the tray (J1)
 	var nodes: Array[Node3D] = []  # non-unit objects (terrain, props, tokens) → hard delete
@@ -1293,8 +1302,7 @@ func _revive_unit_models(game_unit: GameUnit) -> void:
 			army_manager.set_loose_model_dead(model.node, pid, false)
 		_update_wound_marker(model)
 		_reform_regiment_for_model(model)
-		if network_manager:
-			network_manager.broadcast_model_wounds(model)
+		_tell_hand_wounds(model)
 	if revived > 0:
 		_log_manual_revive(game_unit, "")
 	# Token re-derivation on revive now runs off the set_loose_model_dead choke-point signal (J9).
@@ -1349,8 +1357,8 @@ func _revive_single_model(model: ModelInstance, game_unit: GameUnit, broadcast :
 		army_manager.set_loose_model_dead(model.node, pid, false)
 	_update_wound_marker(model)
 	_reform_regiment_for_model(model)
-	if network_manager and broadcast:
-		network_manager.broadcast_model_wounds(model)
+	if broadcast:
+		_tell_hand_wounds(model)
 
 
 # === Public entry points for the unit-card dock — mirror the radial-menu actions (markers + MP) ===
@@ -1426,7 +1434,7 @@ func card_open_casts(unit: GameUnit) -> void:
 
 
 func card_revive(unit: GameUnit) -> void:
-	if unit != null:
+	if unit != null and not _wounds_refused(unit):
 		var m0 = unit.models[0] if not unit.models.is_empty() else null
 		_revive_dead({"revive_unit": unit, "revive_model": m0})
 
@@ -1492,6 +1500,32 @@ func _return_destroyed_unit(unit_id: String) -> void:
 		_revive_unit_models(game_unit)
 
 
+## Every unit whose figures the menu's `action_id` takes off or brings back: a whole selection may hold several.
+func _wounded_by(action_id: String, context: Dictionary) -> Array:
+	if action_id.begins_with("return_unit_") and army_manager != null:
+		return [army_manager.get_game_unit_by_id(action_id.trim_prefix("return_unit_"))]
+	if action_id not in WOUND_VERBS:
+		return []
+	var picked: Array = _current_selection if action_id == "delete_model" else context.get("selection_dead", []) if action_id == "revive_selected" else []
+	var units: Array = picked.filter(is_instance_valid).map(UnitUtils.get_game_unit) + [context.get("game_unit", context.get("revive_unit"))]
+	return units.filter(func(u: GameUnit) -> bool: return u != null)
+
+
+## No wound changes by hand while an attack is open here (`HandWounds.refused`).
+func _wounds_refused(unit: GameUnit) -> bool:
+	return HandWounds.refused(get_node_or_null("/root/Main"), unit)
+
+
+## The same for a press on the wounds card. A block's card edits a stand-in for its pool: that one takes over what has landed since.
+func _wounds_card_refuses(model: ModelInstance) -> bool:
+	if _regiment_wound_dialog_tray != null and is_instance_valid(_regiment_wound_dialog_tray):
+		model.wounds_current = _regiment_wound_dialog_pool_max - (_regiment_wound_dialog_tray.get_meta("regiment") as Regiment).wounds_taken
+		model.is_alive = model.wounds_current > 0
+	elif model == _wounds_edit_model:
+		_wounds_edit_from = model.wounds_current   # the log names this press, not what an attack took meanwhile
+	return _wounds_refused(model.unit as GameUnit)
+
+
 ## Called when wounds are changed via the wounds dialog.
 func _on_wounds_changed(model: ModelInstance, new_wounds: int) -> void:
 	# Regiment pooled-wound dialog: the proxy model's wounds_current tracks the
@@ -1543,8 +1577,13 @@ func _on_wounds_changed(model: ModelInstance, new_wounds: int) -> void:
 
 	# Regiments (AoF:R): close ranks on a casualty, re-open on revive.
 	_reform_regiment_for_model(model)
+	_tell_hand_wounds(model)
 
-	# Broadcast wounds change to remote peers
+
+## A hand has changed the wounds of one figure: a block is counted anew here, as every table that is told does, and the others are told.
+func _tell_hand_wounds(model: ModelInstance) -> void:
+	if army_manager != null and model.unit is GameUnit:
+		army_manager.refresh_regiment_pool((model.unit as GameUnit).unit_id)
 	if network_manager:
 		network_manager.broadcast_model_wounds(model)
 
