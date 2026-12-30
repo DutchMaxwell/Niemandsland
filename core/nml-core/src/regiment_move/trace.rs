@@ -149,7 +149,7 @@ fn follow(state: &State, u: usize, us: &UnitStatic, terrain: &Terrain, half_m: [
         if let Some((v, reach)) = target {
             let judged = |at: Pose| {
                 let frame = crate::regiment::Block { centre: at.centre, facing_rad: at.facing_rad, ..start };
-                let pose = crate::activation::BlockPose { anchor: frame.to_world([0., frame.half_extents[1]]), facing_rad: frame.facing_rad, ranks: None };
+                let pose = crate::activation::BlockPose { anchor: frame.to_world([0., frame.half_extents[1]]), facing_rad: frame.facing_rad, ranks: None, walk: None };
                 crate::mv::block::placed_charge(state, terrain, u, v, &pose, reach, rules_epoch).ok_or_else(|| "not a regiment block".to_string())?
             };
             let end = match crate::mv::block::with_charge_ground(state, terrain, u, v, reach, rules_epoch, |ground, name, holds| {
