@@ -17,7 +17,7 @@ const SAME_DEG: f64 = 0.1;
 const SAME_IN: f64 = 0.01;
 
 /// The owner's answer `pose:<facing rad>;<anchor x>,<anchor z>` (world metres) as a pose of block `b`; `None` = no such answer.
-fn pose_of(b: &Block, answer: &str) -> Option<Pose> {
+pub(super) fn pose_of(b: &Block, answer: &str) -> Option<Pose> {
     let (facing, anchor) = answer.strip_prefix("pose:")?.split_once(';')?;
     let (x, z) = anchor.split_once(',')?;
     let number = |v: &str| v.trim().parse::<f64>().ok().filter(|v| v.is_finite());
