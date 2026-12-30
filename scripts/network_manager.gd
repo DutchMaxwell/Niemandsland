@@ -864,7 +864,7 @@ func _hold(from_peer: int, what: String, env: Dictionary) -> bool:
 	var before := _held_frames.filter(func(f: Array) -> bool: return _is_army_frame(f[1]) if _is_army_frame(env) \
 			else not is_host or f[0] == from_peer)
 	if place == 0 and before.is_empty() and (is_host or not _table_is_rebuilding()) \
-			and (_is_army_frame(env) or not _army_is_coming(from_peer)):
+			and (_is_army_frame(env) or not _army_blocks(from_peer, what)):
 		return false
 	_held_frames.append([from_peer, env])
 	return true
@@ -881,6 +881,10 @@ func _is_army_frame(env: Dictionary) -> bool:
 
 func _army_is_coming(from_peer: int) -> bool:
 	return _table_is_owed or armies_on_their_way.values().has(from_peer)
+
+
+func _army_blocks(from_peer: int, what: String) -> bool:
+	return _army_is_coming(from_peer) or (is_host and what == "request_game_state" and not armies_on_their_way.is_empty())
 
 
 ## A guest whose role has just landed and which does not know a table number yet is owed the host's first table.
@@ -929,7 +933,7 @@ func _place_of(env: Dictionary) -> int:
 func _hand_out_held() -> void:
 	while not _table_is_rebuilding():
 		var next := _held_frames.find_custom(func(f: Array) -> bool:
-			return _place_of(f[1]) < 1 and (_is_army_frame(f[1]) or not _army_is_coming(f[0])))
+			return _place_of(f[1]) < 1 and (_is_army_frame(f[1]) or not _army_blocks(f[0], _name_of(f[1]))))
 		if next < 0:
 			return
 		var held: Array = _held_frames.pop_at(next)
@@ -2950,10 +2954,12 @@ func sync_army_unit(unit_data: Dictionary, objects_data: Array, player_id: int, 
 ## RPC: Army sync complete — all units sent
 @rpc("any_peer", "call_remote", "reliable")
 func sync_army_complete(player_id: int, rule_descriptions: Dictionary, spells: Array = [], number := 0) -> void:
-	if number != army_numbers.get(player_id, 0):
-		return
 	var sender := _get_sender()
 	if not _accept_army_frame(sender, player_id):
+		return
+	if number != army_numbers.get(player_id, 0):
+		if not is_host and sender != HOST_PEER_ID and not _table_is_owed and number > int(army_numbers.get(player_id, 0)):
+			ask_for_the_table()
 		return
 	print("[Network] Army complete from peer %d (player_id=%d, %d rule descriptions, %d spells)" % [sender, player_id, rule_descriptions.size(), spells.size()])
 	remote_army_complete_received.emit(player_id, rule_descriptions, spells)

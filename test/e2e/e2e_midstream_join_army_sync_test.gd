@@ -1,0 +1,402 @@
+extends GdUnitTestSuite
+## Card .538: a peer (watcher or guest) joining between batches of an in-flight army stream
+## missed sync_army_header and its army number, so remaining batches were ignored and the peer
+## kept the old roster. Verifies convergence across all three timings plus stale-complete control.
+
+const E2EBoot := preload("res://test/e2e/e2e_boot.gd")
+const Facade := preload("res://test/support/coop_online_r3_facade.gd")
+const ImportFlow := preload("res://test/support/army_import_flow.gd")
+const NetworkManager := preload("res://scripts/network_manager.gd")
+
+
+class WiredNet extends NetworkManager:
+	var my_peer := 1
+	var my_slot := 1
+	var peers_by_id: Dictionary = {}
+	var sent: Array = []
+	var held: Array = []
+	var hold_commands: Array[String] = []
+	var connected := true
+	var owner_main: Node = null
+
+	func is_multiplayer_active() -> bool:
+		return connected
+
+	func _is_session_host() -> bool:
+		return is_host and connected
+
+	func _validate_rpc_ready(_operation_name: String = "") -> bool:
+		return connected
+
+	func get_my_peer_id() -> int:
+		return my_peer
+
+	func get_my_player_slot() -> int:
+		return my_slot
+
+	func is_peer_validated(peer_id: int) -> bool:
+		return validated_peers.get(peer_id, false)
+
+	func send_command(type: String, payload: Variant = {}, target_peer: int = 0) -> bool:
+		if not connected:
+			return false
+		sent.append({"t": type, "p": payload, "to": target_peer})
+		_command_seq += 1
+		var frame: PackedByteArray = MPCommand.encode(type, _command_seq, payload, number_for(type, payload))
+		for pid in peers_by_id:
+			if pid == my_peer or (target_peer != 0 and pid != target_peer):
+				continue
+			var other: Variant = peers_by_id[pid]
+			if not is_instance_valid(other):
+				continue
+			if hold_commands.has(type):
+				held.append({"other": other, "frame": frame, "from": my_peer})
+			else:
+				(other as WiredNet).call_deferred("_on_raw_command", my_peer, frame)
+		return true
+
+	func flush_held() -> void:
+		var items := held.duplicate()
+		held.clear()
+		for item in items:
+			if is_instance_valid(item["other"]):
+				(item["other"] as WiredNet).call_deferred("_on_raw_command", int(item["from"]), item["frame"])
+
+	func send_game_meta(_system: String, _factions: Array) -> void:
+		pass
+
+	func push_roster_to_peer(_peer_id: int) -> void:
+		pass
+
+	func push_busy_state_to_peer(_peer_id: int) -> void:
+		pass
+
+	func sync_rulers_to_peer(_peer_id: int) -> void:
+		pass
+
+
+var _tables: Array = []
+var _root_before: Array
+var _next_net_id := 5100
+
+
+func before_test() -> void:
+	E2EBoot.arm_harness_mode()
+	_root_before = E2EBoot.root_children(get_tree())
+	_tables.clear()
+	_next_net_id = 5100
+
+
+func after_test() -> void:
+	for t in _tables:
+		if is_instance_valid(t["main"]):
+			CoreActivation.reset_all(t["main"])
+			t["main"].network_manager = t["real_net"]
+			t["main"].radial_menu_controller.network_manager = t["real_net"]
+			t["main"].object_manager._network_manager = t["real_net"]
+	for t in _tables:
+		if is_instance_valid(t["net"]):
+			t["net"].connected = false
+			t["net"].peers_by_id.clear()
+			if t["net"].get_parent() != null:
+				t["net"].get_parent().remove_child(t["net"])
+			t["net"].free()
+	_tables.clear()
+	ActionReservation.reset()
+	SoloController.mission_reset("end", {})
+	await E2EBoot.settle(get_tree())
+	E2EBoot.free_stray_root_nodes(get_tree(), _root_before)
+
+
+func _attach_net(m: Node, n: WiredNet) -> Node:
+	var real_net: Node = m.network_manager
+	m.add_child(n)
+	n.table_rebuilding = func() -> bool: return m.save_manager != null and m.save_manager.is_restore_in_flight()
+	Facade.wire_net_signals(m, n)
+	ImportFlow.wire_army_receivers(m, n)
+	m.network_manager = n
+	m.radial_menu_controller.network_manager = n
+	m.object_manager._network_manager = n
+	return real_net
+
+
+func _boot_room(peers: Dictionary = {42: 2}) -> Dictionary:
+	var hrun: GdUnitSceneRunner = scene_runner(E2EBoot.MAIN_SCENE)
+	var hmain: Node = hrun.scene()
+	var runs := {1: hrun}
+	var mains := {1: hmain}
+	var nets := {}
+	var hnet := WiredNet.new()
+	hnet.is_host = true
+	hnet.host_seat = 1
+	hnet.my_slot = 1
+	hnet.my_peer = 1
+	hnet.owner_main = hmain
+	hnet.peer_to_slot = {1: 1}
+	hnet.slot_to_peer = {1: 1}
+	hnet.army_manager = hmain.opr_army_manager
+	hnet.table_number.open_room()
+	hnet.table_number.raise()
+	nets[1] = hnet
+	for pid in peers:
+		var grun: GdUnitSceneRunner = scene_runner(E2EBoot.MAIN_SCENE)
+		var gmain: Node = grun.scene()
+		runs[pid] = grun
+		mains[pid] = gmain
+		var gnet := WiredNet.new()
+		gnet.is_host = false
+		gnet.host_seat = 1
+		gnet.my_slot = int(peers[pid])
+		gnet.my_peer = int(pid)
+		gnet.owner_main = gmain
+		gnet.army_manager = gmain.opr_army_manager
+		gnet.table_number.take_over(hnet.table_number.wire())
+		nets[pid] = gnet
+		hnet.connected_peers.append(int(pid))
+		hnet.validated_peers[int(pid)] = true
+		hnet.peer_to_slot[int(pid)] = int(peers[pid])
+		hnet.slot_to_peer[int(peers[pid])] = int(pid)
+	await hrun.simulate_frames(4)
+	for pid in nets:
+		var n: WiredNet = nets[pid]
+		n.peers_by_id = nets.duplicate()
+		n.peer_to_slot = hnet.peer_to_slot.duplicate()
+		n.slot_to_peer = hnet.slot_to_peer.duplicate()
+		var m: Node = mains[pid]
+		m.opr_army_manager.game_phase = OPRArmyManager.GamePhase.DEPLOYMENT
+		for s in [1, 2]:
+			var a := OPRApiClient.OPRArmy.new()
+			a.id = "army_%d" % s
+			a.name = "Army %d" % s
+			a.game_system = "gf"
+			m.opr_army_manager.armies[s] = a
+		var real_net := _attach_net(m, n)
+		_tables.append({"main": m, "net": n, "real_net": real_net})
+	return {"runs": runs, "mains": mains, "nets": nets}
+
+
+func _spawn_late_watcher(room: Dictionary, peer_id := 44, slot := 4) -> Dictionary:
+	var hnet: WiredNet = room["nets"][1]
+	var wrun: GdUnitSceneRunner = scene_runner(E2EBoot.MAIN_SCENE)
+	var wmain: Node = wrun.scene()
+	await wrun.simulate_frames(4)
+	var wnet := WiredNet.new()
+	wnet.is_host = false
+	wnet.host_seat = 1
+	wnet.my_slot = slot
+	wnet.my_peer = peer_id
+	wnet.owner_main = wmain
+	wnet.army_manager = wmain.opr_army_manager
+	wnet.await_first_table()
+	hnet.connected_peers.append(peer_id)
+	hnet.validated_peers[peer_id] = true
+	hnet.peer_to_slot[peer_id] = slot
+	hnet.slot_to_peer[slot] = peer_id
+	for pid in room["nets"]:
+		(room["nets"][pid] as WiredNet).peers_by_id[peer_id] = wnet
+		(room["nets"][pid] as WiredNet).peer_to_slot[peer_id] = slot
+	wnet.peers_by_id = hnet.peers_by_id.duplicate()
+	wnet.peer_to_slot = hnet.peer_to_slot.duplicate()
+	wnet.slot_to_peer = hnet.slot_to_peer.duplicate()
+	var wreal := _attach_net(wmain, wnet)
+	_tables.append({"main": wmain, "net": wnet, "real_net": wreal})
+	room["runs"][peer_id] = wrun
+	room["mains"][peer_id] = wmain
+	room["nets"][peer_id] = wnet
+	return {"run": wrun, "main": wmain, "net": wnet}
+
+
+func _add_unit(room: Dictionary, pid: int, uid: String, title: String, pos: Vector3) -> void:
+	var base_net := _next_net_id
+	_next_net_id += 3
+	for peer_id in (room["mains"] as Dictionary):
+		var m: Node = room["mains"][peer_id]
+		var gu := E2EBoot.make_unit(m, pid, title, [pos])
+		m.opr_army_manager.game_units.erase(gu.unit_id)
+		gu.unit_id = uid
+		gu.unit_properties["unit_id"] = uid
+		gu.unit_properties["player_id"] = pid
+		gu.unit_properties["unit_name"] = title
+		gu.unit_properties["game_system"] = "gf"
+		m.opr_army_manager.game_units[uid] = gu
+		var mi: ModelInstance = gu.models[0]
+		mi.model_index = 0
+		mi.node.set_meta("network_id", base_net)
+		mi.node.set_meta("game_unit", gu)
+		mi.node.set_meta("model_index", 0)
+		mi.node.set_meta("player_id", pid)
+		mi.node.add_to_group("selectable")
+		mi.node.add_to_group("opr_unit")
+		if m.object_manager != null and mi.node.get_parent() != m.object_manager:
+			mi.node.reparent(m.object_manager)
+
+
+func _build_p2_replacement(gmain: Node, prefix := "u_p2_new") -> Dictionary:
+	gmain.opr_army_manager.retire_army(2)
+	var units: Array[Dictionary] = []
+	var objects: Array[Array] = []
+	for idx in [1, 2]:
+		var uid := "%s_%d" % [prefix, idx]
+		var gu := E2EBoot.make_unit(gmain, 2, "NewPartner%d" % idx, [Vector3(0.25 + 0.1 * idx, 0.0, 0.4)])
+		gmain.opr_army_manager.game_units.erase(gu.unit_id)
+		gu.unit_id = uid
+		gu.unit_properties["unit_id"] = uid
+		gu.unit_properties["player_id"] = 2
+		gu.unit_properties["unit_name"] = "NewPartner%d" % idx
+		gu.unit_properties["game_system"] = "gf"
+		gmain.opr_army_manager.game_units[uid] = gu
+		var mi: ModelInstance = gu.models[0]
+		mi.model_index = 0
+		var nid: int = 2 * OPRArmyManager.OPR_NET_ID_SLOT_STRIDE + 50 + idx
+		mi.node.set_meta("network_id", nid)
+		mi.node.set_meta("game_unit", gu)
+		mi.node.set_meta("model_index", 0)
+		mi.node.set_meta("player_id", 2)
+		mi.node.add_to_group("selectable")
+		mi.node.add_to_group("opr_unit")
+		if mi.node.get_parent() != gmain.object_manager:
+			mi.node.reparent(gmain.object_manager)
+		var udict := gu.to_dict()
+		udict["model_positions"] = [{"position": [mi.node.global_position.x, 0.0, mi.node.global_position.z], "rotation": [0.0, 0.0, 0.0], "visible": true}]
+		var odict: Dictionary = gmain.save_manager._serialize_object(mi.node)
+		odict["type"] = "opr_unit"
+		odict["player_id"] = 2
+		odict["model_index"] = 0
+		odict["network_id"] = nid
+		odict["game_unit_id"] = uid
+		units.append(udict)
+		objects.append([odict])
+	return {"units": units, "objects": objects}
+
+
+func _settle(room: Dictionary, frames := 8) -> void:
+	for _i in range(2):
+		for pid in (room["runs"] as Dictionary):
+			await (room["runs"][pid] as GdUnitSceneRunner).simulate_frames(frames)
+
+
+func _unit_ids_for(main: Node, seat: int) -> Array[String]:
+	var ids: Array[String] = []
+	for gu in main.opr_army_manager.get_game_units_for_player(seat):
+		ids.append(str((gu as GameUnit).unit_id))
+	ids.sort()
+	return ids
+
+
+## 1. Watcher joins between batch 1 and batch 2 of P2's army stream, finishes restoring old P2,
+##    then P2 sends batch 2 + complete -> watcher must converge to P2's new roster.
+func test_watcher_joining_between_batches_receives_new_army_after_stream_completes() -> void:
+	var room := await _boot_room({42: 2})
+	var hmain: Node = room["mains"][1]
+	var gmain: Node = room["mains"][42]
+	var gnet: WiredNet = room["nets"][42]
+	_add_unit(room, 1, "u_h1", "HostUnit", Vector3(-0.3, 0.0, 0.4))
+	_add_unit(room, 2, "u_p2_old", "OldPartner", Vector3(0.3, 0.0, 0.4))
+
+	# P2 begins sending header + first unit BEFORE watcher joins.
+	var rep := _build_p2_replacement(gmain)
+	gnet.send_command("rpc", {"m": "sync_army_header", "a": [2, "New Army 2", 2, 1]}, 0)
+	gnet.send_command("rpc", {"m": "sync_army_unit", "a": [rep["units"][0], rep["objects"][0], 2, 1]}, 0)
+	await _settle(room, 4)
+
+	# Watcher joins mid-stream and finishes restoring old P2 before P2 sends the rest.
+	var w := await _spawn_late_watcher(room, 44, 4)
+	var wmain: Node = w["main"]
+	await hmain.call("_send_join_state", 44)
+	await _settle(room, 10)
+	assert_array(_unit_ids_for(wmain, 2)).is_equal(["u_p2_old"])
+
+	# P2 sends the second unit and complete.
+	gnet.send_command("rpc", {"m": "sync_army_unit", "a": [rep["units"][1], rep["objects"][1], 2, 1]}, 0)
+	gnet.send_command("rpc", {"m": "sync_army_complete", "a": [2, {}, [], 1]}, 0)
+	await _settle(room, 14)
+
+	assert_array(_unit_ids_for(hmain, 2)).is_equal(["u_p2_new_1", "u_p2_new_2"])
+	assert_array(_unit_ids_for(wmain, 2)).override_failure_message(
+		"Watcher joining between stream batches must converge to host's new P2 roster").is_equal(["u_p2_new_1", "u_p2_new_2"])
+
+
+## 2. Watcher's join snapshot arrives AFTER P2's complete (so drop_held_frames drops complete) ->
+##    host still resyncs the mid-stream joiner once P2's stream finishes building on host.
+func test_watcher_whose_complete_arrives_before_join_snapshot_still_converges() -> void:
+	var room := await _boot_room({42: 2})
+	var hmain: Node = room["mains"][1]
+	var gmain: Node = room["mains"][42]
+	var hnet: WiredNet = room["nets"][1]
+	var gnet: WiredNet = room["nets"][42]
+	_add_unit(room, 1, "u_h1", "HostUnit", Vector3(-0.3, 0.0, 0.4))
+	_add_unit(room, 2, "u_p2_old", "OldPartner", Vector3(0.3, 0.0, 0.4))
+
+	var rep := _build_p2_replacement(gmain, "u_drop")
+	gnet.send_command("rpc", {"m": "sync_army_header", "a": [2, "Drop Race Army", 2, 1]}, 0)
+	gnet.send_command("rpc", {"m": "sync_army_unit", "a": [rep["units"][0], rep["objects"][0], 2, 1]}, 0)
+	await _settle(room, 4)
+
+	var w := await _spawn_late_watcher(room, 44, 4)
+	var wmain: Node = w["main"]
+	# Hold host's first sync_game_state while P2's complete arrives at watcher first.
+	hnet.hold_commands = ["sync_game_state"]
+	await hmain.call("_send_join_state", 44)
+	gnet.send_command("rpc", {"m": "sync_army_unit", "a": [rep["units"][1], rep["objects"][1], 2, 1]}, 44)
+	gnet.send_command("rpc", {"m": "sync_army_complete", "a": [2, {}, [], 1]}, 44)
+	await _settle(room, 4)
+
+	# Now deliver the held join snapshot (which drops held frames on watcher), then finish P2 on host.
+	hnet.hold_commands.clear()
+	hnet.flush_held()
+	await _settle(room, 8)
+	gnet.send_command("rpc", {"m": "sync_army_unit", "a": [rep["units"][1], rep["objects"][1], 2, 1]}, 1)
+	gnet.send_command("rpc", {"m": "sync_army_complete", "a": [2, {}, [], 1]}, 1)
+	await _settle(room, 14)
+
+	assert_array(_unit_ids_for(hmain, 2)).is_equal(["u_drop_1", "u_drop_2"])
+	assert_array(_unit_ids_for(wmain, 2)).override_failure_message(
+		"Host must resync mid-stream joiner even if join snapshot dropped an earlier complete").is_equal(["u_drop_1", "u_drop_2"])
+
+
+## 3. Two-socket race: watcher receives P2's complete and requests the table BEFORE host receives
+##    P2's complete -> host holds request_game_state until P2's army stands, then sends new roster.
+func test_late_joiner_request_beating_senders_complete_still_gets_new_army() -> void:
+	var room := await _boot_room({42: 2, 44: 4})
+	var hmain: Node = room["mains"][1]
+	var gmain: Node = room["mains"][42]
+	var wmain: Node = room["mains"][44]
+	var gnet: WiredNet = room["nets"][42]
+	_add_unit(room, 1, "u_h1", "HostUnit", Vector3(-0.3, 0.0, 0.4))
+	_add_unit(room, 2, "u_p2_old", "OldPartner", Vector3(0.3, 0.0, 0.4))
+
+	# Only host receives header + unit 0 (simulating watcher missed header).
+	var rep := _build_p2_replacement(gmain, "u_race")
+	gnet.send_command("rpc", {"m": "sync_army_header", "a": [2, "Race Army", 2, 1]}, 1)
+	gnet.send_command("rpc", {"m": "sync_army_unit", "a": [rep["units"][0], rep["objects"][0], 2, 1]}, 1)
+	await _settle(room, 4)
+
+	# Watcher receives P2's complete FIRST -> sends request_game_state BEFORE host gets complete!
+	gnet.send_command("rpc", {"m": "sync_army_complete", "a": [2, {}, [], 1]}, 44)
+	await _settle(room, 6)
+	assert_array(_unit_ids_for(wmain, 2)).is_equal(["u_p2_old"])
+
+	# Now host receives P2's unit 1 + complete -> finishes building, then answers held request.
+	gnet.send_command("rpc", {"m": "sync_army_unit", "a": [rep["units"][1], rep["objects"][1], 2, 1]}, 1)
+	gnet.send_command("rpc", {"m": "sync_army_complete", "a": [2, {}, [], 1]}, 1)
+	await _settle(room, 14)
+
+	assert_array(_unit_ids_for(hmain, 2)).is_equal(["u_race_1", "u_race_2"])
+	assert_array(_unit_ids_for(wmain, 2)).override_failure_message(
+		"Host must hold request_game_state behind armies_on_their_way so watcher gets new roster").is_equal(["u_race_1", "u_race_2"])
+
+
+## 4. Control: a stale sync_army_complete from an older superseded import (number < army_numbers)
+##    must NOT trigger ask_for_the_table().
+func test_stale_complete_from_superseded_import_does_not_trigger_resync() -> void:
+	var room := await _boot_room({42: 2, 44: 4})
+	var gnet: WiredNet = room["nets"][42]
+	var wnet: WiredNet = room["nets"][44]
+	wnet.army_numbers[2] = 2
+	wnet.sent.clear()
+
+	gnet.send_command("rpc", {"m": "sync_army_complete", "a": [2, {}, [], 1]}, 44)
+	await _settle(room, 6)
+	var asked: bool = wnet.sent.any(func(e: Dictionary) -> bool: return str(e.get("t", "")) == "request_game_state")
+	assert_bool(asked).override_failure_message(
+		"Stale complete from superseded import must not request full table").is_false()

@@ -330,6 +330,7 @@ var _rules_proposal_serial := 0              # counts accepted proposals: a wait
 var _rules_proposal_timer: Timer = null      # one 30 s timer, used by whichever side is waiting
 var _rules_start_asked := false              # the host's start question was shown once in this room
 var _pending_joins: Array[int] = []   # the relay can reuse a peer ID while its snapshot still waits
+var _peers_needing_army_sync: Dictionary = {}
 var _states_arrived := 0   # the full states the host has sent this guest
 ## #1873: the host's agreed-level restore arrived while a full-state sync was still rebuilding; the
 ## sync's tail must not clamp the room back to Manual after it.
@@ -16897,6 +16898,7 @@ func _on_version_rejected(host_version: String, my_version: String) -> void:
 
 
 func _on_player_left(peer_id: int) -> void:
+	_peers_needing_army_sync.erase(peer_id)
 	# #1882: a reused-id rejoin is disconnect+connect in the same frame — defer the release one
 	# frame; a peer that is back by then never left (#1867's immediate release still holds for a
 	# real departure, one frame later).
@@ -18268,6 +18270,7 @@ func _on_network_command(type: String, payload: Variant, _from_peer: int) -> voi
 			_apply_objective_edit(payload)
 	elif type == "request_game_state":
 		if network_manager.is_host and network_manager.is_peer_validated(_from_peer):   # it has passed the version handshake
+			_peers_needing_army_sync.erase(_from_peer)
 			await _send_join_state(_from_peer)
 	elif type == "army_transfer_failed" and payload is Dictionary and _from_peer == 1 \
 			and not network_manager.is_host \
@@ -18542,6 +18545,8 @@ func _sync_state_to_peer(peer_id: int) -> bool:
 		if not network_manager.is_host or not network_manager.is_peer_validated(peer_id):
 			return false
 	network_manager.armies_here.erase(network_manager.slot_for_peer(peer_id))   # its player gets this very table
+	if not _incoming_armies.is_empty() or not network_manager.armies_on_their_way.is_empty():
+		_peers_needing_army_sync[peer_id] = true
 	var state = save_manager.serialize_game_state()  # includes army_names (for tray rebuild)
 	# #1875: a REMOTE army has no object here, so only its header name is known. Merge it into the
 	# pushed names — without it the guest rebuilds its own tray (and the "AI plays P<n>" row) as "Army".
@@ -18612,6 +18617,7 @@ func _number_full_table(state: Dictionary, peers: Array) -> void:
 func _end_play_on_replaced_table(table_gone := true, clear_marks := true, told_start := {}) -> void:
 	if undo_manager != null: undo_manager.clear()
 	if table_gone and network_manager != null:
+		_peers_needing_army_sync.clear()
 		if not network_manager.follows_a_host():
 			network_manager.table_number.raise()
 		network_manager.reset_ready_state()
@@ -19420,6 +19426,18 @@ func _tell_sender_army_failed(slot: int, buf: Dictionary, why: String) -> void:
 func _finish_army_stream(restore_gen: int, slot: int, buf: Dictionary, came: bool) -> void:
 	_finish_army_build(restore_gen, buf.holder)
 	_stream_panel_done(slot, came, buf.number)
+	if came and network_manager != null and network_manager.is_host and _incoming_armies.is_empty() and network_manager.armies_on_their_way.is_empty() and not _peers_needing_army_sync.is_empty():
+		_resync_midstream_joiners.call_deferred()
+
+
+func _resync_midstream_joiners() -> void:
+	if network_manager == null or not network_manager.is_host or not _incoming_armies.is_empty() or not network_manager.armies_on_their_way.is_empty():
+		return
+	var peers := _peers_needing_army_sync.keys()
+	_peers_needing_army_sync.clear()
+	for pid: int in peers:
+		if network_manager.is_peer_validated(pid):
+			_send_join_state(pid)
 
 
 ## The army for `slot` no longer loads - unless a new one for that seat is already on its way. `came`: it stands here now.
