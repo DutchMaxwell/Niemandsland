@@ -6237,6 +6237,14 @@ static func attack_pending(main) -> bool:
 	return true
 
 
+## An attack is open here: this table's own, the computer's activation, one of a guest who is here, or one that asks this player for
+## dice. A spell and a Dangerous test count too. What it costs lands on the wounds its board has. A cut one that waits does not count.
+static func attack_open(main) -> bool:
+	return _charging != null or _shooting != null or AttackRecord.at_host != 0 or main._solo_ai_busy or not _pending_results.is_empty() \
+		or _sessions.values().any(func(s: Dictionary) -> bool: return bool(s.get("casting", false)) or s.has("ground_rolling")) \
+		or not main._solo_owner_open.is_empty() or AttackRecord.guest_attacks(main)
+
+
 ## A standalone result can outlive the activation that caused it. Track the whole
 ## resolution, including guest rolls and their fallback on disconnect.
 static var _pending_results: Dictionary[RefCounted, String] = {}
@@ -8354,6 +8362,8 @@ static func on_start_told(main, start: Dictionary, seat: int) -> void:
 static func _forget_start(main, seat: int) -> void:
 	if not told_start(seat).is_empty():
 		main.save_manager.note_activation_end()
+		if not settling.has(seat):
+			AttackRecord.close(main, seat)   # an attack whose end was never told is over with the activation
 	_told_starts.erase(seat)
 
 

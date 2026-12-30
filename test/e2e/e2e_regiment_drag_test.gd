@@ -976,8 +976,8 @@ func _during_walk(action: String, blocks: Array[RegimentTray], before: Transform
 			_main.network_manager.sync_regiment_pose(
 				guards.unit_id, before.origin + Vector3.RIGHT * INCH_M, tray.rotation.y, tray.member_offsets()
 			)
-		"removed":
-			_main.radial_menu_controller.delete_objects([blocks[1]])
+		"removed":   # the other table's word: here Delete waits for the end of the charge
+			_main.network_manager.sync_unit_delete(UnitUtils.get_game_unit(blocks[1]).unit_id)
 		"above":
 			blocks[1].global_position.y += 5.0 * INCH_M
 		"target":
