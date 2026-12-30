@@ -9,8 +9,10 @@ extends GdUnitTestSuite
 ## the drop that breaks them, the same way.
 ## Real: the main scene, the table system switch, a 4 x 4 ft table, the deployment phase, the Start button's deployment gate.
 
+const E2EBoot := preload("res://test/e2e/e2e_boot.gd")
 const INCH := 0.0254
 const TRAY := Vector3(3.0, 0.0, 0.0)
+const SAVE := "user://ft_01_deployment_round_trip.nml"
 
 var _t: SkirmishTable
 
@@ -23,6 +25,8 @@ func after_test() -> void:
 	if _t != null:
 		_t.teardown()
 	_t = null
+	if FileAccess.file_exists(SAVE):
+		DirAccess.remove_absolute(ProjectSettings.globalize_path(SAVE))
 
 
 func _deploy(sys: String) -> Array:
@@ -128,6 +132,63 @@ func test_a_scout_placed_before_the_others_stands_with_a_warning(timeout := 1200
 	await _drop(us[0], -6.0, -18.0)   # the Scout is no unit of the alternation
 	await _drop(us[2], -6.0, 18.0)
 	assert_int(_order_lines().size()).override_failure_message("only the Scout broke it: %s" % [_t.lines]).is_equal(1)
+
+
+func _scout_warning_count() -> int:
+	return _t.count("\u26a0 Pathfinders is a Scout placed while")
+
+
+func _find_unit(unit_name: String) -> GameUnit:
+	for u in _t.main.opr_army_manager.get_all_game_units():
+		if (u as GameUnit).get_name() == unit_name:
+			return u
+	return null
+
+
+## Loading a deployment save replaces the table: a Scout placed before the load is a first placement on the new table too.
+func test_a_deployment_load_forgets_the_placed_scout(timeout := 120000) -> void:
+	var us := await _deploy("gff")
+	var sc := _t.unit("gff", 1, "Pathfinders", 1, 1, 0.0, 0.0, {}, ["Scout"])
+	(sc.models[0] as ModelInstance).node.global_position = TRAY + Vector3(0, 0, 0.5)
+	assert_int(_t.main.save_manager.save_game(SAVE)).is_equal(OK)
+	await _drop(sc, 0.0, -14.0)
+	assert_int(_scout_warning_count()).override_failure_message("the first early placement warns: %s" % [_t.lines]).is_equal(1)
+	await SoloHarness.load_file(_t.main, SAVE)
+	await E2EBoot.settle(get_tree())
+	assert_bool(_t.main.opr_army_manager.is_deployment_phase()).is_true()
+	var before := _scout_warning_count()
+	var loaded := _find_unit("Pathfinders")
+	assert_object(loaded).override_failure_message("the save holds the Scout").is_not_null()
+	await _drop(loaded, 0.0, -14.0)
+	assert_int(_scout_warning_count()).override_failure_message("the early Scout on the loaded table warns again: %s" % [_t.lines]).is_equal(before + 1)
+
+
+## A second load in a row replaces the table again and forgets the placement again.
+func test_a_second_deployment_load_forgets_the_placed_scout_again(timeout := 120000) -> void:
+	var us := await _deploy("gff")
+	var sc := _t.unit("gff", 1, "Pathfinders", 1, 1, 0.0, 0.0, {}, ["Scout"])
+	(sc.models[0] as ModelInstance).node.global_position = TRAY + Vector3(0, 0, 0.5)
+	assert_int(_t.main.save_manager.save_game(SAVE)).is_equal(OK)
+	await _drop(sc, 0.0, -14.0)
+	for round_trip in 2:
+		await SoloHarness.load_file(_t.main, SAVE)
+		await E2EBoot.settle(get_tree())
+		var before := _scout_warning_count()
+		await _drop(_find_unit("Pathfinders"), 0.0, -14.0)
+		assert_int(_scout_warning_count()).override_failure_message("load %d: the early Scout warns again: %s" % [round_trip + 1, _t.lines]).is_equal(before + 1)
+
+
+## Undoing an early Scout placement returns it to the tray, so placing it again is its first placement again.
+func test_an_undone_scout_placement_warns_again(timeout := 120000) -> void:
+	var us := await _deploy("gff")
+	var sc := _t.unit("gff", 1, "Pathfinders", 1, 1, 0.0, 0.0, {}, ["Scout"])
+	(sc.models[0] as ModelInstance).node.global_position = TRAY + Vector3(0, 0, 0.5)
+	await _drop(sc, 0.0, -14.0)
+	assert_int(_scout_warning_count()).override_failure_message("the first early placement warns: %s" % [_t.lines]).is_equal(1)
+	_t.main._undo()
+	var before := _scout_warning_count()
+	await _drop(sc, 0.0, -14.0)
+	assert_int(_scout_warning_count()).override_failure_message("the early Scout warns again after the undo: %s" % [_t.lines]).is_equal(before + 1)
 
 
 ## The side that places first won the deployment roll-off (it deploys first, Firefight 3.6 p.6); from there one unit each in
