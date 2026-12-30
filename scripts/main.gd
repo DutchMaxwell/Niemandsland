@@ -2643,7 +2643,7 @@ func _solo_after_activation(kept: Array = []) -> void:
 	# A cleared table has no round to end: the cut action of the old one comes through here.
 	if _solo_game_finished or solo_controller == null or _solo_ai_busy or not _solo_alternation_active() or opr_army_manager.game_units.is_empty():
 		return
-	if CoreActivation.human_seats(self).any(func(seat: int) -> bool: return not solo_controller.eligible_units_for(seat).is_empty()):
+	if _people_can_act():
 		return
 	if not solo_controller.eligible_ai_units().is_empty():
 		return
@@ -3161,19 +3161,29 @@ func _solo_start_round_and_open(open := {}) -> void:
 	# Live and resumed rounds await recovery and placement (GF 3.6.1 p.2, Ambush) before the AI can act.
 	if not await _solo_round_start(opr_army_manager.current_round, open):
 		return
-	var human_has: bool = not solo_controller.eligible_units_for(solo_controller.human_slot).is_empty()
+	var human_has := _people_can_act()
 	var ai_has: bool = not solo_controller.eligible_ai_units().is_empty()
 	# Only the new opener can owe an AI activation here. Discard any replies from the previous round.
 	var hf: bool = _solo_ai_took_last_activation   # the human finished first (the AI took the last activation)
-	var first := int((ClassDB.instantiate("NmlCore") as Object).call("first_turn",
-		solo_controller.human_slot if hf else solo_controller.ai_slot, human_has if hf else ai_has, ai_has if hf else human_has))
-	var ai_opens: bool = first == solo_controller.ai_slot   # the core's first turn (0 = nobody has a unit on the table)
+	var first := int((ClassDB.instantiate("NmlCore") as Object).call("first_turn", _finished_first_side(),
+		human_has if hf else ai_has, ai_has if hf else human_has))
+	var ai_opens: bool = first == side_for_slot(solo_controller.ai_slot)   # the core's first turn (0 = nobody has a unit on the table)
 	_solo_pending_replies = SoloController.pending_replies_at_round_start(ai_opens)
 	_solo_replied_ids.clear()   # a new round: every unit's activation owes the AI one fresh reply (finding 5)
 	if ai_opens:
 		await _solo_pump()
 	if _solo_leaving or table != _table_generation: return   # a load during the opener: the loaded game has its own turn
 	_sync_ai_turn_state(first)
+
+
+## Has a unit of any person at the table still to act? In co-op every partner's seat counts.
+func _people_can_act() -> bool:
+	return CoreActivation.human_seats(self).any(func(seat: int) -> bool: return not solo_controller.eligible_units_for(seat).is_empty())
+
+
+## The side that finished the round first, as the core counts sides: 1 or 2, so in co-op the people's or the computer's and no seat.
+func _finished_first_side() -> int:
+	return side_for_slot(solo_controller.human_slot if _solo_ai_took_last_activation else solo_controller.ai_slot)
 
 
 ## Books the round end (seize, secret reveals, relic pickups, destructible markers, round/end VP) through `NmlCore`.
@@ -3289,8 +3299,7 @@ func _solo_core_round_begin(h: int, finished_first: int = -1) -> int:
 	if h <= 0:
 		return 0
 	var core: Object = solo_controller._core_node_ready()
-	var first: int = finished_first if finished_first >= 0 else (
-		solo_controller.human_slot if _solo_ai_took_last_activation else solo_controller.ai_slot)
+	var first: int = finished_first if finished_first >= 0 else _finished_first_side()
 	var r: Dictionary = core.round_begin(h, first)
 	core.release(int(r.get("handle", 0)))
 	core.release(h)
@@ -11737,7 +11746,7 @@ func _unhandled_input(event: InputEvent) -> void:
 		if CoreActivation.skip_push_pick() or CoreActivation.finish_replace_pick(false):   # 29e-1/2a: Esc skips / places for me
 			get_viewport().set_input_as_handled()
 			return
-	if key != null and key.pressed and not key.echo and key.keycode in [KEY_ENTER, KEY_KP_ENTER] and not CoreActivation.replace_pick.is_empty():
+	if key != null and key.pressed and not key.echo and key.keycode in [KEY_ENTER, KEY_KP_ENTER] and CoreActivation.place_is_asked():
 		object_manager.put_down()   # no step is sent after the answer
 		CoreActivation.finish_replace_pick(true)
 		get_viewport().set_input_as_handled()   # step 29e-2a: Enter answers the placed spots
@@ -11762,7 +11771,16 @@ func _unhandled_input(event: InputEvent) -> void:
 
 ## At each Esc press, before any handler acts: does something else own it? (_unhandled_input reads the answer.)
 func _input(event: InputEvent) -> void:
+	# A held turn lands before any command can start: on a button press (the wheel only zooms), on the left button's
+	# release, which is when the interface's buttons act, and on Enter, Esc, Ctrl+Z or Ctrl+Y.
 	var key := event as InputEventKey
+	var click := event as InputEventMouseButton
+	var commands: bool = click != null and click.button_index <= MOUSE_BUTTON_MIDDLE \
+			and (click.pressed or click.button_index == MOUSE_BUTTON_LEFT) \
+			or key != null and key.pressed and not key.echo \
+			and (key.keycode in [KEY_ENTER, KEY_KP_ENTER, KEY_ESCAPE] or key.ctrl_pressed and key.keycode in [KEY_Z, KEY_Y])
+	if commands and object_manager != null and not object_manager._is_dragging:
+		object_manager.land_held_turn()
 	if key != null and key.pressed and not key.echo and key.keycode == KEY_ESCAPE:
 		_esc_owned = _esc_owner_active()
 
@@ -14164,7 +14182,7 @@ func _unhandled_key_input(event: InputEvent) -> void:
 	# Enter focuses the chat input during a live session (Esc inside it returns), but a place that waits for its Enter comes first.
 	if event is InputEventKey and event.pressed and not event.echo \
 			and event.keycode in [KEY_ENTER, KEY_KP_ENTER] \
-			and _chat_panel and _chat_panel.visible and _chat_input and CoreActivation.replace_pick.is_empty():
+			and _chat_panel and _chat_panel.visible and _chat_input and not CoreActivation.place_is_asked():
 		_chat_input.grab_focus()
 		get_viewport().set_input_as_handled()
 		return

@@ -91,3 +91,44 @@ func test_the_enemys_tray_is_no_enemy_unit_for_the_12_inch_gate() -> void:
 	var c: Vector3 = _main.solo_controller.unit_centre(ai_down[0])
 	_move(hu[1], c + Vector3(0.0, 0.0, 3.0 * INCH))
 	assert_str(_deploy.human_gate_violation(hu[1])).contains("from enemy units")
+
+
+## Co-op: two people play one side, and the mission measures from the units of the side, whichever seat each of them has. The
+## computer keeps its distance from both armies too.
+func test_the_units_of_both_partners_count_in_every_seat_order() -> void:
+	var sc: SoloController = _main.solo_controller
+	_main.solo_coop_table = true
+	for ai: int in [3, 2, 1]:
+		var seats := [1, 2, 3].filter(func(s: int) -> bool: return s != ai)
+		_main.solo_ai_slots = {ai: true}
+		sc.ai_slot = ai
+		sc.human_slot = seats[0]
+		var note := "computer on seat %d: " % ai
+		var mine := _reg(E2EBoot.make_unit(_main, seats[0], "Mine%d" % ai, [Vector3.ZERO]), 50)
+		var far := _reg(E2EBoot.make_unit(_main, seats[0], "Far%d" % ai, [Vector3(TRAY_X, 0.0, 0.0)]), 50)
+		var partner := _reg(E2EBoot.make_unit(_main, seats[1], "Partner%d" % ai, [Vector3(4.0 * INCH, 0.0, 0.0)]), 50)
+		_deploy.set_solo_fsm({"phases": [], "phase_gates": {"min_from_enemy_in": 12, "max_from_friend_in": 6}})
+		# The partner's unit stands: it is the side's first, so the next one has to stand within 6" of it.
+		_move(mine, Vector3(-20.0 * INCH, 0.0, 0.0))
+		assert_str(_deploy.human_gate_violation(mine)).override_failure_message(
+			note + "the partner's unit was not seen, so this one passed as the first of the side").contains("of a friendly unit")
+		# 4" from the partner's unit and 24" from the own one.
+		_move(far, Vector3(-24.0 * INCH, 0.0, 0.0))
+		_move(mine, Vector3.ZERO)
+		assert_str(_deploy.human_gate_violation(mine)).override_failure_message(
+			note + "a unit beside the partner's is refused").is_empty()
+		assert_str(_deploy.human_gate_violation(partner)).override_failure_message(
+			note + "the partner's own unit is refused").is_empty()
+		# The computer places a unit whose mission keeps it more than 12" from the enemy; the objective stands beside the partner's.
+		_move(far, Vector3(TRAY_X, 0.0, 0.0))
+		_move(mine, Vector3(TRAY_X, 0.0, 0.1))
+		_move(partner, Vector3(0.0, 0.0, -18.0 * INCH))
+		var foe := _reg(E2EBoot.make_unit(_main, ai, "Foe%d" % ai, [Vector3(-TRAY_X, 0.0, 0.0)]), 50)
+		sc.deploy_army(Rect2(-36.0 * INCH, -24.0 * INCH, 72.0 * INCH, 12.0 * INCH), [Vector2(0.0, -18.0 * INCH)], Callable(), Callable(), 11,
+			{"min_from_enemy_in": 12})
+		var at: Vector3 = (foe.models[0] as ModelInstance).node.global_position
+		assert_float(absf(at.x)).override_failure_message(note + "the computer's unit was not placed").is_less(36.0 * INCH)
+		assert_float(Vector2(at.x, at.z + 18.0 * INCH).length() / INCH).override_failure_message(
+			note + "the computer stands beside the partner's unit").is_greater(12.0)
+		for u: GameUnit in [mine, far, partner, foe]:
+			_main.opr_army_manager.game_units.erase(u.unit_id)
