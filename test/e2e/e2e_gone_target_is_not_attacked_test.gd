@@ -21,15 +21,17 @@ func after_test() -> void:
 	_t = null
 
 
-## Mine with a 24" rifle, or a `blade`, at 0, the enemy's two models `at_in` inches away. This player is on turn and pressed Activate.
-func _table(seat: String, at_in: float, sys := "gf", blade := false) -> void:
+## Mine with a 24" rifle, or a `blade`, and `rule` of a faction, at 0, the enemy's two models `at_in` inches away. This player is on turn and pressed Activate.
+func _table(seat: String, at_in: float, sys := "gf", blade := false, rule := ["", "robot_legions"]) -> void:
 	_t = await SkirmishTable.boot(self, seat)
 	if seat == "O":
 		_t.seat_guest(20.0)
 		_t.main.object_manager._network_manager = _t.net
 	SoloHarness.instant(_t.main)
 	_t.main.opr_army_manager.current_round = 2
-	_mine = _t.unit(sys, 1, "Mine", 1, 3, 0.0, 0.0, {"name": "Blade", "range_in": 0, "attacks": 1, "count": 1, "rules": []} if blade else {})
+	_mine = _t.unit(sys, 1, "Mine", 1, 3, 0.0, 0.0, {"name": "Blade", "range_in": 0, "attacks": 1, "count": 1, "rules": []} if blade else {},
+		[rule[0]] if rule[0] != "" else [])
+	_mine.unit_properties["faction_folder"] = rule[1]
 	_foe = _t.unit(sys, 2, "Foe", 2, 3, at_in, 0.0)
 	for u: GameUnit in [_mine, _foe]:
 		for m: ModelInstance in u.models:
@@ -119,8 +121,8 @@ func _attack_dice() -> int:
 
 
 ## A throw outside instant mode rolls for 30 frames, time enough for the other player, then every die shows a six. Answers the throws made
-## so far; laying the faces down says "started" too and is none.
-func _sixes() -> Array:
+## so far; laying the faces down says "started" too and is none. The throw with the number `ones` shows ones.
+func _sixes(ones := 0) -> Array:
 	var tray: DiceTray = _t.main.dice_roller_control
 	var throws := [0]
 	var laying := [false]
@@ -132,13 +134,13 @@ func _sixes() -> Array:
 			await get_tree().process_frame
 		if is_instance_valid(tray):
 			laying[0] = true
-			tray.show_faces(range(tray.dice_count).map(func(_i: int) -> int: return 6))
+			tray.show_faces(range(tray.dice_count).map(func(_i: int) -> int: return 1 if throws[0] == ones else 6))
 			laying[0] = false)
 	return throws
 
 
-## Nothing was thrown at the target, the refusal came once, and End closes the activation. `tests` = the Dangerous terrain tests by then.
-func _assert_stopped(tests := 0) -> void:
+## Nothing was thrown at the target and the refusal came once. `tests` = the Dangerous terrain tests by then.
+func _assert_refused(tests := 0) -> void:
 	await _t.runner.simulate_frames(5)
 	assert_int(_t.count(STOPS)).override_failure_message("%s" % [_t.lines]).is_equal(1)
 	assert_int(_attack_dice()).override_failure_message("%s" % [_t.lines]).is_equal(0)
@@ -146,6 +148,11 @@ func _assert_stopped(tests := 0) -> void:
 	assert_int(int(_mine.unit_properties.get("fought_round", -1))).is_equal(-1)
 	assert_bool(CoreActivation.session_open(_mine.unit_id)).is_true()
 	assert_bool(CoreActivation.ground_tested(_mine)).is_equal(tests > 0)
+
+
+## The same, and End closes the activation.
+func _assert_stopped(tests := 0) -> void:
+	await _assert_refused(tests)
 	SoloHarness.instant(_t.main)
 	await _t.end(_mine)
 	assert_int(_t.count("Mine activated")).override_failure_message("End was held up: %s" % [_t.lines]).is_equal(1)
@@ -192,8 +199,10 @@ func _second_gun() -> void:
 	opr.weapons.append(gun)
 
 
-## The attack is declared on the stage card and the players still read it when the target goes.
-func test_a_target_that_goes_during_the_declaration_is_not_attacked(door: String, test_parameters := [["shot"], ["split"], ["charge"]]) -> void:
+## The attack is declared on the stage card and the players still read it when the target goes. No die was thrown, so the activation can
+## still be cancelled, as before the declaration.
+func test_a_target_that_goes_during_the_declaration_is_not_attacked(door: String, cancel: bool, test_parameters := [
+	["shot", false], ["split", false], ["charge", false], ["shot", true], ["charge", true]]) -> void:
 	await _table("H", 1.5 if door == "charge" else 10.0, "gf", door == "charge")
 	var other: GameUnit = _t.unit("gf", 2, "Other", 1, 3, 10.0, 8.0) if door == "split" else null
 	if door == "split":
@@ -205,6 +214,8 @@ func test_a_target_that_goes_during_the_declaration_is_not_attacked(door: String
 	var stage: CombatStage = _t.main.combat_stage
 	stage.force_for_tests = true
 	stage.toggle_pause()
+	var throws := _sixes()
+	assert_bool(CoreActivation.can_cancel(_mine.unit_id)).override_failure_message("fixture: %s" % [_t.lines]).is_true()
 	_attack(door, other)
 	await _t.runner.simulate_frames(60)
 	assert_int(_attack_dice()).override_failure_message("fixture: the card does not wait: %s" % [_t.lines]).is_equal(0)
@@ -214,11 +225,53 @@ func test_a_target_that_goes_during_the_declaration_is_not_attacked(door: String
 	stage.skip()
 	await _until("no refusal", func() -> bool: return _t.count(STOPS) > 0 or _attack_dice() > 0)
 	stage.force_for_tests = false
-	await _assert_stopped()
+	await _t.runner.simulate_frames(5)
+	assert_int(throws[0]).override_failure_message("%s" % [_t.lines]).is_equal(0)
+	assert_bool(CoreActivation.can_cancel(_mine.unit_id)).override_failure_message("no Cancel any more: %s" % [_t.lines]).is_true()
+	if not cancel:
+		await _assert_stopped()
+		return
+	await _assert_refused()
+	CoreActivation.cancel(_t.main, _mine)
+	await _t.runner.simulate_frames(5)
+	assert_bool(CoreActivation.session_open(_mine.unit_id)).is_false()
+	assert_bool(_mine.is_activated).is_false()
+	assert_float(_mine.models[0].node.global_position.x).override_failure_message("not back at its start").is_equal_approx(0.0, 0.001)
+
+
+## The charger's rule heals a friend before the first blow, and the target goes while that die rolls. It is no blow: the friend is healed,
+## once, nobody is struck, and the activation goes on. It ends, or charges the `next` enemy, also after a spell, when the core reads a new board.
+func test_a_target_that_goes_during_a_healing_die_is_not_attacked(next: String, test_parameters := [["none"], ["enemy"], ["enemy after a spell"]]) -> void:
+	await _table("H", 1.5, "aof", true, ["Mend", "saurians"])
+	var friend: ModelInstance = _t.unit("aof", 1, "Friend", 1, 6, -2.0, 0.0).models[0]
+	friend.wounds_current = 1
+	var other := _t.unit("aof", 2, "Other", 1, 3, 0.24, -1.5)
+	SoloHarness.instant(_t.main, false)
+	await _start()
+	await _t.walk(_mine, 0.24, 0.0, CoreActivation.CAP_CHARGE)
+	var throws := _sixes()
+	_attack("charge", null)
+	await _until("fixture: no healing die rolls", func() -> bool: return throws[0] == 1)
+	assert_int(friend.wounds_current).override_failure_message("fixture: %s" % [_t.lines]).is_equal(1)
+	await _gone("dead")
+	await _until("no refusal", func() -> bool: return _t.count(STOPS) > 0 or _attack_dice() > 0)
+	if next == "none":
+		await _assert_stopped()
+	else:
+		await _assert_refused()
+		_session()["cast"] = next == "enemy after a spell"
+		SoloHarness.instant(_t.main)
+		await SoloHarness.human_charge(_t.main, _mine, other)
+		assert_int(_attack_dice()).override_failure_message("the next charge does not strike: %s" % [_t.lines]).is_greater(0)
+	assert_int(_t.count("Mend: Mine heals")).override_failure_message("%s" % [_t.lines]).is_equal(1)
+	assert_int(friend.wounds_current).override_failure_message("%s" % [_t.lines]).is_equal(4)
+	assert_int(throws[0]).override_failure_message("%s" % [_t.lines]).is_equal(1)
 
 
 ## A model jumps down on its way to the shot, and the target goes while the dice of the jump roll: they stand, and End does not ask again.
-func test_a_jump_before_a_stopped_shot_is_rolled_once() -> void:
+## Or the unit shoots at the `next` enemy instead, and that one's first model is taken off under the new saves, with the wound on it: one line
+## says so, the jump counted again or not.
+func test_a_jump_before_a_stopped_shot_is_rolled_once(next: bool, test_parameters := [[false], [true]]) -> void:
 	_t = await SkirmishTable.boot(self, "H")
 	SoloHarness.generated_board(_t.main, 7, "")
 	var l := SkirmishTable.ledge(7, 6.0)
@@ -226,15 +279,31 @@ func test_a_jump_before_a_stopped_shot_is_rolled_once() -> void:
 	_foe = _t.unit("gff", 2, "Foe", 1, 3, 0.0, 0.0)
 	_mine.models[0].node.global_position = l[0]
 	_foe.models[0].node.global_position = l[1] + Vector3(3.0 * INCH, 0.0, 0.0)
+	var other := _t.unit("gff", 2, "Other", 2, 12, 0.0, 0.0)
+	for i in 2:
+		other.models[i].node.global_position = l[1] + Vector3(3.0 * INCH, 0.0, [1.3, -1.3][i] * INCH)
+	other.models[0].wounds_current = 11   # the next wound is this one's
 	SoloHarness.instant(_t.main, false)
 	await _start()
 	assert_bool(await _t.drop(_mine.models[0], l[1], 3.0)).override_failure_message("fixture: %s" % [_t.lines]).is_true()
-	var throws := _sixes()
+	var throws := _sixes(3)
 	SoloHarness.fire(_t.main, _mine, _foe)
 	await _until("fixture: no jump rolls", func() -> bool: return throws[0] == 1)
 	await _gone("dead")
 	await _until("no refusal", func() -> bool: return _t.count(STOPS) > 0 or _attack_dice() > 0)
 	assert_int(_t.count("Jump: Mine model")).override_failure_message("fixture: %s" % [_t.lines]).is_equal(1)
-	await _assert_stopped()
+	if next:
+		await _assert_refused()
+		SoloHarness.auto_saves(_t.main)
+		SoloHarness.fire(_t.main, _mine, other)
+		await _until("fixture: no saves roll", func() -> bool: return throws[0] == 3)
+		_foe = other
+		_wounds(0, 0)
+		await _until("the shot does not land", func() -> bool: return _mine.is_activated)
+		assert_bool(other.models[0].is_alive).override_failure_message("%s" % [_t.lines]).is_false()
+		assert_int(other.models[1].wounds_current).override_failure_message("%s" % [_t.lines]).is_equal(12)
+		assert_int(_t.count("Other: a model left the table under the dice")).override_failure_message("%s" % [_t.lines]).is_equal(1)
+	else:
+		await _assert_stopped()
+		assert_int(throws[0]).override_failure_message("%s" % [_t.lines]).is_equal(1)
 	assert_int(_t.count("Jump: Mine model")).override_failure_message("%s" % [_t.lines]).is_equal(1)
-	assert_int(throws[0]).override_failure_message("%s" % [_t.lines]).is_equal(1)
