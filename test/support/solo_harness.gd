@@ -198,11 +198,6 @@ static func activation_snapshot_taken(main: Node, unit: GameUnit) -> bool:
 	return main._solo_activation_wounds_start.has(main._solo_combat_unit(unit).get_instance_id())
 
 
-## A spell's effect stays on `unit` until it is used, as after a cast that worked.
-static func record_spell(main: Node, unit: GameUnit, spell_name: String, effect: Dictionary) -> void:
-	main._solo_record_spell_mod(unit, spell_name, effect)
-
-
 ## Announce a resolved spell into the battle log (the solo cast's own announcement).
 static func announce_spell_effect(
 	main: Node,

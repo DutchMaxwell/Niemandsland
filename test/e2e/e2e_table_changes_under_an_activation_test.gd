@@ -292,7 +292,7 @@ func _tests() -> int:
 func test_an_auto_advance_keeps_what_it_had_at_its_start() -> void:
 	await _table("O", 20.0)
 	var spell: Dictionary = SpellsRegistry.entry_for("gf", "human_inquisition", "Shock Speed")
-	SoloHarness.record_spell(_t.main, _mine, "Shock Speed", spell["effect"])
+	_t.record_spell(_mine, "Shock Speed", spell["effect"])
 	await _start()
 	var from: Vector3 = _mine.models[0].node.global_position
 	_mark_on_the_way()

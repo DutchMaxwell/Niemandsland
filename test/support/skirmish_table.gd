@@ -545,6 +545,11 @@ func card_open(title: String) -> bool:
 	return main.get_children().any(func(c: Node) -> bool: return c is PromptCard and c.title == title and c.visible and not c.is_queued_for_deletion())
 
 
+## A spell's effect stays on `gu` until it is used, as after a cast that worked.
+func record_spell(gu: GameUnit, spell_name: String, effect: Dictionary) -> void:
+	main._solo_record_spell_mod(gu, spell_name, effect)
+
+
 ## O seat: a human guest (peer 2) holds slot 2 - its units' owner choices go over the wire; `timeout_s` bounds the wait.
 func seat_guest(timeout_s: float) -> void:
 	net.human_slots = [2]
