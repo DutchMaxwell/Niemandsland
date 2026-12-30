@@ -16,6 +16,7 @@ FIXTURE = ROOT / "test/fixtures/aofr_361_names.json"
 AOFR_RULES = ROOT / "assets/solo/rules_mechanics_aofr.json"
 AOF_RULES = ROOT / "assets/solo/rules_mechanics_aof.json"
 AOFR_SPELLS = ROOT / "assets/solo/spells_mechanics_aofr.json"
+CORE_SRC = ROOT / "core/nml-core/src"
 
 AOF_EPOCH = 216
 SPELL_EPOCH = 217
@@ -135,6 +136,17 @@ def _live_rule_names():
     }
 
 
+def _core_rule_name_source(name):
+    needle = '"%s"' % name
+    for path in sorted(CORE_SRC.rglob("*.rs")):
+        if "tests" in path.relative_to(CORE_SRC).parts:
+            continue
+        for line in path.read_text(encoding="utf-8").splitlines():
+            if needle in line.split("//", 1)[0]:
+                return True
+    return False
+
+
 def _disposition(name, live_names):
     if name in PLANNED:
         return "planned"
@@ -223,6 +235,16 @@ def test_every_aofr_361_rule_name_has_exactly_one_disposition(name):
     assert _aofr_folders_carrying(name) == set(expected_folders), name
     for folder in expected_folders:
         assert _aofr_row(folder, name) == _expected_copy_row(folder, name), (name, folder)
+
+
+@pytest.mark.parametrize("name", sorted(DIRECT_CORE_NAMES))
+def test_direct_core_name_stands_in_core_and_has_no_live_row(name):
+    assert _core_rule_name_source(name), (
+        "%s is in DIRECT_CORE_NAMES but does not stand as a rule name in core/nml-core/src" % name
+    )
+    assert name not in _live_rule_names(), (
+        "%s has a live aofr row at epoch 216+ and must leave DIRECT_CORE_NAMES" % name
+    )
 
 
 def test_every_aofr_361_spell_name_has_an_epoch_217_row():
