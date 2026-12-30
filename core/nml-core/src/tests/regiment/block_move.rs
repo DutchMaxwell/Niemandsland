@@ -452,17 +452,22 @@ fn a_block_crossing_difficult_ground_moves_at_most_six_inches() {
     assert!(lines.iter().any(|l| l == "Difficult Terrain: u moves at most 6\""), "{lines:?}");
 }
 
-/// The landing names the inches the held block had, 6" and those rolled at the start, not the band it was asked with.
+/// RED: the line named the limit of a leg that was given up, 9" beside a way of 13". It belongs to the leg that was taken.
 #[test]
-fn a_held_block_names_the_inches_it_had() {
+fn a_block_that_never_came_to_the_wood_stops_short_of_it() {
     let mut st = table("aofr", 10);
     st.walk_start = 3.0.into();
-    let forest = piece_board(crate::terrain::FOREST, &[[11.0, 13.0], [12.0, 13.0]], &[], &[]);
     let limit = crate::acts::PENDING_EPOCH_START_STEP_LIMIT;
-    for (rules_epoch, had_in) in [(limit, 9.0), (limit - 1, 6.0)] {
+    let short = "Difficult Terrain: u stops short of it";
+    // a wood from 2" and one from 14" before the front rank
+    for (rules_epoch, row, went_in, said) in [(limit, 13.0, 9.0, "Difficult Terrain: u moves at most 9\" (6\" and the 3.0\" rolled)"),
+        (limit - 1, 13.0, 6.0, "Difficult Terrain: u moves at most 6\""), (limit, 17.0, 13.125, short), (limit - 1, 17.0, 13.125, short)] {
+        let forest = piece_board(crate::terrain::FOREST, &[[11.0, row], [12.0, row]], &[], &[]);
         let to = [0.0, 0.0, (20.0 * IN2M) as f32];
         let land = MoveRules { rules_epoch }.plain_move(&st, &forest, 0, to, 15.0, true, true, crate::mv::FAST_PLANNER_GUARD).expect("a landing");
-        assert_eq!(land.budget_in, had_in, "at {rules_epoch}: {:?}", land.notes.lines);
+        assert!((land.arc_in - went_in).abs() < 1e-3, "at {rules_epoch}, row {row}: {}", land.arc_in);
+        assert!(land.arc_in <= land.budget_in, "{} of {}", land.arc_in, land.budget_in);
+        assert_eq!(land.notes.lines, [said], "at {rules_epoch}, row {row}");
     }
 }
 
