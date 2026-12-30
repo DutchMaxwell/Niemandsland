@@ -244,6 +244,24 @@ func test_the_step_of_a_rule_moves_the_block_and_does_not_turn_it(rule: String, 
 	assert_array(_answers).contains_exactly(["stay"])
 
 
+## Up to 0.1 inch without a turn is no move, as at every drop: the answer is the place where the block stood.
+func test_a_block_that_hardly_moves_stays(inches: float, test_parameters := [[0.05], [0.2]]) -> void:
+	await _setup_block()
+	var anchor: Vector3 = tray.core_pose().anchor
+	_ask.call_deferred()
+	await Boot.settle(get_tree(), 5)
+	var card := _card()
+	assert_object(card).is_not_null()
+	if card == null:
+		return
+	await _click(card.ok_button)
+	await _mouse_shift(Vector3(-0.6, 0, -0.8) * inches * 0.0254)
+	await _key(KEY_ENTER)
+	assert_int(_answers.size()).is_equal(1)
+	var pose := str(_answers.pop_front()).trim_prefix("pose:").replace(";", ",").split(",")
+	assert_float((Vector3(float(pose[1]), anchor.y, float(pose[2])) - anchor).length() / 0.0254).is_equal_approx(inches if inches > 0.1 else 0.0, 0.001)
+
+
 func test_half_turn_both_ways() -> void:
 	await _setup_block()
 	var face := tray.global_rotation.y
