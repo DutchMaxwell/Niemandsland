@@ -61,6 +61,11 @@ static func reinforcement_round_start(main: Node, round_number: int) -> void:
 	await main._reinforcement_round_start(round_number)
 
 
+## The computer's own Reinforcement withdrawal, which the round-start beat calls directly.
+static func computer_withdrawal(main: Node, unit: GameUnit) -> void:
+	await main._reinforcement_sacrifice(unit)
+
+
 ## The hot-seat / online "Next Round" (main._do_next_round): the round advance with its Reinforcement beat.
 static func next_round(main: Node) -> void:
 	await main._do_next_round()

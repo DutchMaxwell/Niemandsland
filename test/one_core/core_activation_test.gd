@@ -2170,7 +2170,7 @@ func _rush_without_session(strict: bool, forest: bool) -> void:
 	var saved := _paint_forest_strip()
 	var u := _human("Rifles")
 	_main.solo_ai_slots = {}
-	assert_int(_main.core_drag_difficult(u, {})).is_equal(-1)
+	assert_float(_main.core_drag_difficult(u, {})).is_equal(-1.0)
 	var n := _node(u)
 	var start := _xz(n.global_position)
 	_main.object_manager.set_movement_cap(ObjectManager.MovementCap.RUSH)

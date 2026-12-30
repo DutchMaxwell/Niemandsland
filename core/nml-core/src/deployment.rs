@@ -5735,10 +5735,17 @@ pub enum Impossible {
 /// the 1" to an enemy) is `deploy_break`'s. Less than 0.5 mm is contact. `block[i]` numbers the regiment block base `i` is
 /// ranked in (-1 = loose): the tray sets a block's bases against each other, they are not measured among themselves.
 pub fn impossible_rest(bases: &[JudgedBase], block: &[i64], board: &Terrain) -> Vec<(usize, Impossible)> {
-    impossible_rest_on(bases, block, board, board.walls_world_tiered_m())
+    impossible_rest_on(bases, block, board, board.walls_world_tiered_m(), bases.len(), usize::MAX)
 }
 
-fn impossible_rest_on(bases: &[JudgedBase], block: &[i64], board: &Terrain, walls: &[WallSeg]) -> Vec<(usize, Impossible)> {
+/// Whether one of the first `new` bases cannot stand, stopping at the first one. The others only block: their own standing
+/// is not asked, which is what a search for a free spot needs at every point it tries.
+pub(crate) fn cannot_stand(bases: &[JudgedBase], new: usize, block: &[i64], board: &Terrain) -> bool {
+    !impossible_rest_on(bases, block, board, board.walls_world_tiered_m(), new, 1).is_empty()
+}
+
+fn impossible_rest_on(bases: &[JudgedBase], block: &[i64], board: &Terrain, walls: &[WallSeg], judged: usize, most: usize)
+    -> Vec<(usize, Impossible)> {
     let half = board.board_in().map(|d| (if d > 0.0 { d } else { 48.0 }) * crate::IN2M * 0.5 + SETTLE_EDGE_TOL_M);
     let judge = |i: usize, b: &JudgedBase| {
         let (ex, ez) = b.edge_extent_m();
@@ -5763,7 +5770,7 @@ fn impossible_rest_on(bases: &[JudgedBase], block: &[i64], board: &Terrain, wall
         });
         on.map(|on| Impossible::Stacked { on })
     };
-    bases.iter().enumerate().filter_map(|(i, b)| judge(i, b).map(|why| (i, why))).collect()
+    bases.iter().enumerate().take(judged).filter_map(|(i, b)| judge(i, b).map(|why| (i, why))).take(most).collect()
 }
 
 /// Where a hand-placed unit must stand: within 12" of its own table edge (`neg_z`: the edge at -z), a catalogue style's
@@ -6527,7 +6534,7 @@ pub fn settle_verdicts(
             blocks.push(u.blocks.get(mi).copied().unwrap_or(-1));
         }
     }
-    let stacked = impossible_rest_on(&bases, &blocks, board, walls);
+    let stacked = impossible_rest_on(&bases, &blocks, board, walls, bases.len(), usize::MAX);
     let mut out = Vec::with_capacity(units.len());
     for (ui, u) in units.iter().enumerate() {
         let mut v = SettleVerdict {
