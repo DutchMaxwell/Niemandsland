@@ -5523,12 +5523,15 @@ func _record_standing_dangerous(unit: GameUnit) -> void:
 
 ## GF Core Rules v3.6.1 p.1, Dangerous Terrain. The core samples the standing bases.
 ## A living model without a node adds wounds to the joined total but cannot trigger the test. Each row says whether
-## its own unit flies: the core asks a regiment block member by member (AoF: Regiments v3.6.1 p.16).
+## its own unit flies: the core asks a regiment block member by member (AoF: Regiments v3.6.1 p.16), and from
+## EPOCH_JOINED_MOVEMENT a joined unit of GF / AoF too (Core Rules v3.6.1 p.2, Hero).
 func _dangerous_standing_counts(unit: GameUnit, starts: Dictionary = {}) -> Dictionary:
 	var flies := func(u: GameUnit) -> bool: return u.has_special_rule("Flying")
+	var each := _is_regiment(unit) or (AiActRecorder.rules_epoch >= AiActRecorder.EPOCH_JOINED_MOVEMENT
+			and not unit.get_attached_heroes().is_empty() and str(unit.unit_properties.get("game_system", "")) in ["gf", "aof"])
 	var flags := {"aircraft": is_aircraft(unit), "reserve": off_field(unit),
 		"embarked": army_manager != null and army_manager.transport_of(unit) != null,
-		"flying": flies.call(unit), "block": _is_regiment(unit), "debuff": CoreActivation.chain_has_special_rule(unit, "Dangerous Terrain")}
+		"flying": flies.call(unit), "block": each, "debuff": CoreActivation.chain_has_special_rule(unit, "Dangerous Terrain")}
 	var rows := PackedFloat64Array()
 	for model: ModelInstance in unit.get_alive_models_with_attached():
 		var placed := is_instance_valid(model.node)
