@@ -19994,16 +19994,6 @@ func _on_deployment_type_changed(deployment_type: int) -> void:
 		_broadcast_table_settings(payload)
 
 
-## 0.05 inches in metres: the same-marker tolerance for a guest's objective edit.
-const OBJECTIVE_EDIT_SAME_SPOT_M := 0.05 * 0.0254
-
-## Index of the marker within the edit tolerance of `pos`, or -1.
-func _objective_index_near(world: Array, pos: Vector3) -> int:
-	for i in range(world.size()):
-		if (world[i] as Vector3).distance_to(pos) <= OBJECTIVE_EDIT_SAME_SPOT_M: return i
-	return -1
-
-
 ## The host's authoritative full list, sent after its own click or after applying a guest edit.
 func _broadcast_objectives_list() -> void:
 	if terrain_overlay == null or map_layout_editor == null or network_manager == null or not network_manager.is_multiplayer_active(): return
@@ -20023,10 +20013,10 @@ func _send_objective_edit(old_world: Array, new_world: Array) -> void:
 	var removed: Array = []
 	for i in range(old_world.size()):
 		var obj: Vector3 = old_world[i]
-		if _objective_index_near(new_world, obj) < 0: removed.append([obj.x, obj.y, obj.z])
+		if terrain_overlay.objective_index_near(new_world, obj) < 0: removed.append([obj.x, obj.y, obj.z])
 	for i in range(new_world.size()):
 		var obj: Vector3 = new_world[i]
-		if _objective_index_near(old_world, obj) < 0:
+		if terrain_overlay.objective_index_near(old_world, obj) < 0:
 			added.append([obj.x, obj.y, obj.z])
 	if added.is_empty() and removed.is_empty(): return
 	network_manager.send_command("objective_edit", {"add": added, "remove": removed}, 1)
@@ -20041,7 +20031,7 @@ func _apply_objective_edit(payload: Dictionary) -> void:
 	if removals is Array:
 		for removal in removals:
 			if not (removal is Array) or (removal as Array).size() < 3: continue
-			var idx := _objective_index_near(world, Vector3(float(removal[0]), float(removal[1]), float(removal[2])))
+			var idx := terrain_overlay.objective_index_near(world, Vector3(float(removal[0]), float(removal[1]), float(removal[2])))
 			if idx < 0: continue
 			world.remove_at(idx)
 			if idx < owners.size(): owners.remove_at(idx)
@@ -20050,7 +20040,7 @@ func _apply_objective_edit(payload: Dictionary) -> void:
 		for addition in additions:
 			if not (addition is Array) or (addition as Array).size() < 3: continue
 			var pos := Vector3(float(addition[0]), float(addition[1]), float(addition[2]))
-			if _objective_index_near(world, pos) >= 0: continue
+			if terrain_overlay.objective_index_near(world, pos) >= 0: continue
 			world.append(pos)
 			owners.append(0)
 	var table_inches: Array[Vector2] = []
@@ -20064,7 +20054,7 @@ func _apply_objective_edit(payload: Dictionary) -> void:
 
 ## The host applies a guest's capture to its PRESENT marker list by the clicked spot, then publishes the resolved index.
 func _apply_objective_capture(payload: Dictionary) -> void:
-	if terrain_overlay == null or network_manager == null or not terrain_overlay.has_method("set_objective_owner_at"):
+	if terrain_overlay == null or network_manager == null:
 		return
 	var spot_v: Variant = payload.get("spot")
 	if not (spot_v is Array) or (spot_v as Array).size() < 3:
@@ -20074,9 +20064,10 @@ func _apply_objective_capture(payload: Dictionary) -> void:
 		return
 	var spot := Vector3(float(spot_v[0]), float(spot_v[1]), float(spot_v[2]))
 	var owner_id := int(owner_v)
-	var index: int = terrain_overlay.set_objective_owner_at(spot, owner_id)
+	var index: int = terrain_overlay.objective_index_near(terrain_overlay.get_objectives(), spot)
 	if index < 0:
 		return
+	terrain_overlay.set_objective_owner(index, owner_id)
 	network_manager.broadcast_objective_owner(index, owner_id)
 
 
