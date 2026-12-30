@@ -11,6 +11,7 @@ const NOT_NEEDED := -1   # nobody else can start here
 const NOT_NOW := "This unit cannot be activated now."
 const COMPUTER := 0      # in the place of a seat: the computer's turn, whoever's table plays it
 const COMPUTER_PLAYS := "Wait for the computer to finish its activation."
+const ROUND_TURNS := "Wait until the next round has begun."
 
 
 ## The one start that waits for the host's answer.
@@ -125,10 +126,11 @@ static func _free(peer: int, nr: int) -> void:
 		open_grant = {}
 
 
-## The host's Next Round waits while a start is granted and not told yet, and while its computer has a turn, played or still
-## asked for; the player reads whose it is.
+## The host's Next Round waits while a start is granted and not told yet, while its computer has a turn, played or still
+## asked for, and while a round closes or begins (a question of it may be open on another screen); the player reads which.
 static func holds_the_round(main) -> bool:
-	var why: String = open_grant.get("why", COMPUTER_PLAYS if main._solo_ai_busy and main._online_ai_room() else "")
+	var why: String = open_grant.get("why", COMPUTER_PLAYS if main._solo_ai_busy and main._online_ai_room() \
+			else ROUND_TURNS if main._solo_round_flow > 0 else "")
 	if why != "":
 		main._show_toast(why)
 	return why != ""
@@ -173,7 +175,7 @@ static func _who_plays(main, seat: int, peer: int) -> String:
 	if main._solo_ai_busy and not own:
 		return COMPUTER_PLAYS
 	if main._solo_round_flow > 0 and not own:   # it closes or begins: its dice and questions come first, and who opens the next one
-		return "Wait until the next round has begun."
+		return ROUND_TURNS
 	return open_grant.get("why", "" if CoreActivation.settling.is_empty() else "Wait until the interrupted attack is settled.")
 
 

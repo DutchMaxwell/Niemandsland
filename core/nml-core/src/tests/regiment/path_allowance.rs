@@ -36,7 +36,7 @@ fn pickups_match_the_player_at_both_distance_gates() {
     for (mode, kind, terrain) in [(Mode::Advance, crate::sim::ADVANCE, &clear), (Mode::Rush, crate::sim::RUSH, &forest)] {
         for (inches, legal) in [(6.005, true), (6.015, false)] {
             let p = pickup(inches, 0.);
-            let front = BlockPose { anchor: [0., 0., p.centre[2] + BASE_M], facing_rad: 0., ranks: None };
+            let front = BlockPose { anchor: [0., 0., p.centre[2] + BASE_M], facing_rad: 0., ranks: None, walk: None };
             let drop = Drop { mode: kind, pose: Some(front), ..Default::default() };
             let passed = matches!(check_move(&stats, &st, 0, seams, terrain, &drop, true), Check::Ok { .. });
             assert_eq!(passed, legal, "drop {kind} {inches}");
@@ -57,7 +57,7 @@ fn rolled_inches_come_on_top_of_the_difficult_gate() {
         (st.command_epoch, seams.rules_epoch) = (epoch, epoch);
         for (inches, legal) in [(most + 0.005, true), (most + 0.015, false)] {
             let p = pickup(inches, 0.);
-            let front = BlockPose { anchor: [0., 0., p.centre[2] + BASE_M], facing_rad: 0., ranks: None };
+            let front = BlockPose { anchor: [0., 0., p.centre[2] + BASE_M], facing_rad: 0., ranks: None, walk: None };
             let drop = Drop { mode: crate::sim::RUSH, pose: Some(front), bounding_in: 3.0.into(), ..Default::default() };
             let passed = matches!(check_move(&stats, &st, 0, seams, &forest, &drop, true), Check::Ok { .. });
             assert_eq!(passed, legal, "drop {epoch} {inches}");
@@ -104,7 +104,7 @@ fn pivot_after_a_clear_leg_caps_only_the_next_walk() {
         assert_eq!(pivot.accepted.len(), 2);
         assert!((pivot.left_in - left).abs() < 1e-6, "left {}", pivot.left_in);
         for extra in [0., 2., 2.015] {
-            let front = BlockPose { anchor: [extra * IN2M + BASE_M, 0., turned.centre[2]], facing_rad: turned.facing_rad, ranks: None };
+            let front = BlockPose { anchor: [extra * IN2M + BASE_M, 0., turned.centre[2]], facing_rad: turned.facing_rad, ranks: None, walk: None };
             let drop = Drop { mode: crate::sim::RUSH, pose: Some(front), ..Default::default() };
             let legal = matches!(check_move(&stats, &st, 0, seams, &forest, &drop, true), Check::Ok { .. });
             assert_eq!(legal, extra <= left, "drop {walked} + {extra}");

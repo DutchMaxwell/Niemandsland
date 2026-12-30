@@ -81,7 +81,8 @@ func test_a_unit_without_a_roll_keeps_the_six() -> void:
 	assert_float(went[1]).override_failure_message("%s" % [_t.lines]).is_equal_approx(6.0, 0.06)
 
 
-## Two models that rolled and a joined Hero who did not, all in a line across the way, the wood 4" ahead of them.
+## Two models that rolled and a joined Hero who did not, all in a line across the way, the wood 4" ahead of them. Their bases do not
+## touch: a drop pushes overlapping ones apart, and that little way counts as walked.
 func _squad_and_hero(sys: String, faction: String) -> Array:
 	_t = await SkirmishTable.boot(self, "H")
 	_t.need_epoch(NEW)
@@ -90,8 +91,10 @@ func _squad_and_hero(sys: String, faction: String) -> Array:
 	var hero := _t.unit(sys, 1, "Captain", 1, 3, START, 2.4, {}, ["Hero"])
 	EquipmentDistributor.attach_hero_to_unit(hero, squad)
 	_t.unit(sys, 2, "Foe", 1, 3, 0.0, 20.0)
-	for m: ModelInstance in squad.models + hero.models:
-		m.node.add_to_group("miniature")
+	var all: Array = squad.models + hero.models
+	for i in all.size():
+		all[i].node.add_to_group("miniature")
+		all[i].node.global_position.z = i * 1.3 * INCH
 	_forest([-4.5, -1.5, 1.5])
 	assert_bool(await _t.start(squad)).override_failure_message("fixture: %s" % [_t.lines]).is_true()
 	var rolled := CoreActivation.rolled_inches(squad)

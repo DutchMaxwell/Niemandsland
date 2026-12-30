@@ -5610,12 +5610,30 @@ func _apply_row_arrangement(objects: Array[Node3D], num_rows: int, unit_key: Str
 	arrangement_applied.emit("rows")
 
 
+## The pieces a formation key may set anew. One-core P3 step 65 (O14 (1b)): a unit that was not started is not re-formed. The drag's
+## gate lets a unit off turn pass, for a drag goes back at its drop; a formation has no drop, so it is refused before anything moves.
+func _formation_gate(objects: Array[Node3D]) -> Array[Node3D]:
+	var free := _drag_gate(objects)
+	var main := get_node_or_null("/root/Main")
+	if free.size() < 2 or main == null or not main.has_method("hotseat_off_turn_drag"):
+		return free
+	var asked := {}
+	for obj in free:
+		var unit := _drag_unit_of(obj)
+		if unit == null or asked.has(unit):
+			continue
+		asked[unit] = true
+		if main.call("hotseat_off_turn_drag", unit):
+			return []
+	return free
+
+
 ## Arrange selected objects in N rows, centred on the unit's current centre (keys 1-9)
 func arrange_selected_in_rows(num_rows: int) -> void:
 	var objects: Array[Node3D] = _movable_selection()  # own-only in MP; all live in single-player
 	if objects.size() < 2:
 		return
-	objects = _drag_gate(objects)  # one-core P3 step 65 (O14 (1b)): a unit that was not started is not re-formed
+	objects = _formation_gate(objects)
 	if objects.size() < 2:
 		return
 	var unit_key := _arrange_unit_key(objects)
@@ -5634,7 +5652,7 @@ func adjust_row_spacing(step_delta: int) -> bool:
 	var unit_key := _arrange_unit_key(objects)
 	if unit_key.is_empty() or unit_key != _last_row_arrange_key or _last_row_arrange_rows <= 0:
 		return false
-	objects = _drag_gate(objects)
+	objects = _formation_gate(objects)
 	if objects.size() < 2:
 		return false
 	var current_step: int = int(_unit_row_gap_steps.get(unit_key, ARRANGE_DEFAULT_GAP_STEPS))
@@ -5652,7 +5670,7 @@ func arrange_selected_arrow() -> void:
 	var objects: Array[Node3D] = _movable_selection()  # own-only in MP; all live in single-player
 	if objects.size() < 2:
 		return
-	objects = _drag_gate(objects)   # one-core P3 step 65 (O14 (1b)): a unit that was not started is not re-formed
+	objects = _formation_gate(objects)
 	if objects.size() < 2:
 		return
 
