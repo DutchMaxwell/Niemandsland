@@ -765,8 +765,16 @@ fn charge_touching(statics: &[UnitStatic], state: &State, (si, who, change): (us
         }).max_by(|a, b| a.0.total_cmp(&b.0))
 }
 
-/// Place the entire passenger on exit, host first and joined Heroes next, from epoch 199.
-pub fn stand_after_exit(state: &State, unit: &str, mut remaining: &[[f64; 3]], seams: Seams, terrain: &Terrain) -> Option<State> {
+/// AoF: Regiments: `si`'s block stands at `pose`, its files as they were (`PENDING_EPOCH_AOFR_BLOCK_MOVE`).
+fn stand_block(state: &mut State, si: usize, pose: Option<BlockPose>, rules_epoch: u32) {
+    let pose = pose.filter(|_| rule_on(rules_epoch, crate::acts::PENDING_EPOCH_AOFR_BLOCK_MOVE));
+    if let (Some(p), Some(block)) = (pose, state.regiment.get_mut(si).and_then(Option::as_mut)) {
+        (block.anchor, block.facing_rad) = (p.anchor, p.facing_rad);
+    }
+}
+
+/// Place the entire passenger on exit, host first and joined Heroes next, from epoch 199. A block brings its front.
+pub fn stand_after_exit(state: &State, unit: &str, mut remaining: &[[f64; 3]], pose: Option<BlockPose>, seams: Seams, terrain: &Terrain) -> Option<State> {
     let si = *state.roster.index.get(unit)?;
     if !rule_on(seams.rules_epoch, crate::acts::EPOCH_199_MARK_GRANTS) { return None; }
     let mut after = state.clone();
@@ -775,6 +783,7 @@ pub fn stand_after_exit(state: &State, unit: &str, mut remaining: &[[f64; 3]], s
         after.positions[u] = places.to_vec();
         remaining = rest;
     }
+    stand_block(&mut after, si, pose, seams.rules_epoch);
     // Leaving a transport is the unit's Advance for the round (`moved_round` and `act_moved_round`, both sides), stamped
     // before the sight is measured again.
     let chain: Vec<usize> = std::iter::once(si).chain(after.attached[si].iter().copied()).collect();
@@ -1228,7 +1237,7 @@ fn check_move_within(statics: &[UnitStatic], state: &State, moved: &State, si: u
     let Check::Ok { lines } = check else { return check };
     let named = drop.target.filter(|_| enforce && drop.named);
     match named.and_then(|t| Some((t, PlacedCharge::of(statics, state, si, seams, terrain, drop)?))) {
-        Some((t, by_hand)) => by_hand.answer(statics, state, si, t, seams, terrain, lines),
+        Some((t, by_hand)) => by_hand.answer(statics, &start_step::walking(state, &drop.bounding_in, seams.rules_epoch), si, t, seams, terrain, lines),
         None => Check::Ok { lines },
     }
 }
@@ -1274,9 +1283,15 @@ impl PlacedCharge {
         let models = || crate::mv::step::movers_of(state, si).into_iter().zip(&self.used_in);
         if step < 0.0 {
             let wood = self.difficult || self.step(&mut there.clone(), si, ti, seams, &Terrain::default()).is_some_and(|s| s.0 >= 0.0);
-            let (most, why) = if wood { (DIFFICULT_MOVE_CAP_IN, format!(" in Difficult terrain ({DIFFICULT_MOVE_CAP_IN:.0}\" in all)")) } else { (f64::INFINITY, String::new()) };
-            let left = models().map(|(m, used)| self.band.mover(m).min(most) - used).fold(0.0, f64::max);
-            return Check::Refused { reason: format!("{}: {:.1}\" short of {} - at most {left:.1}\" of the Charge is left{why}.", name(si), -step, name(ti)) };
+            let own = |m: crate::mv::step::Mover| start_step::own_of(state, si, m.unit, seams.rules_epoch);
+            let most = |m| if wood { DIFFICULT_MOVE_CAP_IN + own(m) } else { f64::INFINITY };
+            let each: Vec<(f64, f64)> = models().map(|(m, used)| (self.band.mover(m).min(most(m)) - used, own(m))).collect();
+            let left = each.iter().map(|m| m.0).fold(f64::NEG_INFINITY, f64::max);
+            // among those who have as much left, one who rolled names the limit
+            let rolled = each.iter().filter(|m| m.0 >= left - PLAYER_DROP_SLACK_IN).map(|m| m.1).fold(0.0, f64::max);
+            let limit = if rolled > 0.0 { start_step::said(rolled) } else { format!(" ({DIFFICULT_MOVE_CAP_IN:.0}\" in all)") };
+            let why = if wood { format!(" in Difficult terrain{limit}") } else { String::new() };
+            return Check::Refused { reason: format!("{}: {:.1}\" short of {} - at most {:.1}\" of the Charge is left{why}.", name(si), -step, name(ti), left.max(0.0)) };
         }
         let picks = models().find(|(m, used)| after.positions[m.unit][m.model] != there.positions[m.unit][m.model]
             && *used + step > self.unpicked.mover(*m) + PLAYER_DROP_SLACK_IN + crate::sim::BASE_CONTACT_EPSILON_IN);
@@ -1611,7 +1626,7 @@ fn check_block_move(statics: &[UnitStatic], state: &State, si: usize, seams: Sea
     // that may not Charge takes the way below, which refuses it.
     if let Some(ti) = drop.target.filter(|_| kind == CHARGE && !us.unmovable && !us.cumbersome && judged_as_block_charge(state, si, seams, terrain)) {
         let charge = block_charge_bands(statics, state, si, ti, rolled, seams, terrain);
-        match judge_block_charge(state, terrain, (si, ti), &pose, charge, slack_in, seams.rules_epoch) {
+        match judge_block_charge(&start_step::walking(state, &drop.bounding_in, seams.rules_epoch), terrain, (si, ti), &pose, charge, slack_in, seams.rules_epoch) {
             Some((Ok(land), needed)) => {
                 if crate::regiment_move::stood(state, si, to).is_some_and(|st| stray(&std::iter::once(si).chain(state.attached[si].iter().copied()).flat_map(|u| st.positions[u].clone()).collect::<Vec<_>>())) {
                     return astray();
@@ -2299,6 +2314,14 @@ fn step_recorded(statics: &[UnitStatic], state: &State, unit: &str, terrain: &Te
             return ActStep::Refused { index: at_intent, reason: "placement does not match the unit's models".to_string() };
         }
     }
+    // AoF: Regiments: a block's models set down somewhere else name its pose, else its front stays behind.
+    if let (None, Some((p, _)), Some(si)) = (block_pose, &placed, at) {
+        let after = placed_state(state, si, p, seams);
+        let off = std::iter::once(si).chain(state.attached[si].iter().copied()).any(|u| !stood_still(&state.positions[u], &after.positions[u]));
+        if off && rule_on(seams.rules_epoch, crate::acts::PENDING_EPOCH_AOFR_BLOCK_MOVE) && crate::regiment::block(state, si).is_some() {
+            return ActStep::Refused { index: at_intent, reason: format!("{name}: a block is set down with its pose") };
+        }
+    }
     // A placed Advance can end where it began. Check its route even when effective_kind reports Hold; a block's turn
     // on a Hold is checked too.
     let check_path = kind != HOLD || stepped.is_some() || pose.is_some() || (aircraft && matches!(declared, ADVANCE | RUSH) && placed.is_some());
@@ -2352,6 +2375,7 @@ fn step_recorded(statics: &[UnitStatic], state: &State, unit: &str, terrain: &Te
         if kind == CHARGE && !searched && rule_on(seams.rules_epoch, crate::acts::EPOCH_115_PLACED_CHARGE) {
             if let Some(tid) = action.charge.as_deref().and_then(|k| state.roster.index.get(k).copied()) {
                 let mut trial = placed_state(state, si, p, seams);
+                stand_block(&mut trial, si, pose, seams.rules_epoch);   // the hop below is judged from where the block stands
                 // Only live placement brings landing geometry. Check contact after the same validated jump as combat.
                 if let (false, Some(Input::TeleportSpace { from, table, .. })) = (paid_beats, t.get(at_intent - 1)) {
                     let mut tray = Tray::supplied(Vec::new());
@@ -6226,7 +6250,7 @@ mod tests {
         let near = [st.positions[0].clone(), vec![[0.0, 0.0, -2.0 * INCHES_TO_METERS]]].concat();
         (st.attached, st.attached_to) = (Rc::new(vec![vec![1], vec![], vec![], vec![]]), Rc::new(vec![None, Some(0), None, None]));
         (st.positions[0], st.positions[1]) = (vec![[-60.0 * INCHES_TO_METERS, 0.0, 0.0]], vec![[-60.0 * INCHES_TO_METERS, 0.0, 0.1]]);
-        let stand = |at: &[[f64; 3]], epoch: u32| stand_after_exit(&st, "a", at, Seams { rules_epoch: epoch, ..seams() }, &Terrain::default());
+        let stand = |at: &[[f64; 3]], epoch: u32| stand_after_exit(&st, "a", at, None, Seams { rules_epoch: epoch, ..seams() }, &Terrain::default());
         let far = |st: &State| {
             let t = [Begin, Input::Exited, Input::Casts, Input::Cast(test_bolt()), Faces(vec![6]), Faces(vec![6, 6])];
             match step_activation(&statics, st, "a", &Terrain::default(), seams(), &t, true) {
@@ -6252,7 +6276,7 @@ mod tests {
         (st.positions[0], st.positions[1]) = (vec![[-60.0 * INCHES_TO_METERS, 0.0, 0.0]], vec![[-60.0 * INCHES_TO_METERS, 0.0, 0.1]]);
         let near = [st.positions[0].clone(), vec![[0.0, 0.0, -2.0 * INCHES_TO_METERS]]].concat();
         assert_eq!(crate::gate::melee_shroud_charge_in(12.0, &st, &statics, 0), 10.0, "unmoved: the cut stands");
-        let stood = stand_after_exit(&st, "a", &near, seams(), &Terrain::default()).expect("the core takes the spots");
+        let stood = stand_after_exit(&st, "a", &near, None, seams(), &Terrain::default()).expect("the core takes the spots");
         assert_eq!((stood.moved_round[0], stood.act_moved_round[0]), (2, 2), "the unit moved on its exit");
         assert_eq!((stood.moved_round[1], stood.act_moved_round[1]), (2, 2), "and its joined Hero moved with it");
         assert_eq!((stood.moved_round[2], stood.act_moved_round[2]), (-1, -1), "another unit keeps no stamp");

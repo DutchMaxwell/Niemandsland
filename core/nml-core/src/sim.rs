@@ -6435,6 +6435,16 @@ fn tray_hit_and_run_said(
     let ported = (seams.movement && !seams.move_rigid) || rule_on(seams.rules_epoch, crate::acts::EPOCH_96_PARITY_BATCH);
     if ported && !seams.plain_only {
         if let Cover::Board(t) = cover {
+            if rule_on(seams.rules_epoch, crate::acts::PENDING_EPOCH_REGIMENT_STEP_WITHOUT_TURN) && crate::regiment::block(next, unit).is_some() {
+                let away = dir.map(f64::from);
+                let Some((there, lines)) = post_melee_block::step_away(next, unit, &us.name, away, band.into(), seams, t) else { return false };
+                said.dice = late_move::owed(statics, next, &there, si, seams, None, cover);
+                *next = there;
+                said.pose = next.regiment[unit].filter(|_| after_shoot);
+                said.lines.extend(lines);
+                note_step(next, &who, own_move);
+                return true;
+            }
             let land = nearest_enemy_of(next, si).and_then(|foe| {
                 // `_move_away` :4767 — the table's own `_nearest_enemy_of`
                 // anchor (:9669), mirrored through the bearer's own centre;
@@ -17780,10 +17790,11 @@ fn resolve_with(
     if placed.is_none() && seams.movement && !seams.plain_only && kind == CHARGE && band_in > 0.0 {
         if let (Cover::Board(t), Some(ti)) = (cover, ci) {
             let mr = crate::mv::step::MoveRules { rules_epoch: seams.rules_epoch };
+            let from = crate::activation::start_step::walking(&next, &start_in, seams.rules_epoch);
             landing = if seams.charge_direct {
-                mr.charge_move_direct(&next, t, si, ti, &charge_band, seams.hero_attach, true, crate::mv::FAST_PLANNER_GUARD)
+                mr.charge_move_direct(&from, t, si, ti, &charge_band, seams.hero_attach, true, crate::mv::FAST_PLANNER_GUARD)
             } else {
-                mr.charge_move(&next, t, si, ti, &charge_band, seams.hero_attach, true, crate::mv::FAST_PLANNER_GUARD)
+                mr.charge_move(&from, t, si, ti, &charge_band, seams.hero_attach, true, crate::mv::FAST_PLANNER_GUARD)
             };
         }
     }
@@ -18015,7 +18026,7 @@ fn resolve_with(
             (Cover::Board(t), Some(ti), Some(pose)) if kind == CHARGE && crate::activation::judged_as_block_charge(&next, si, seams, t) => {
                 let bands = crate::activation::block_charge_bands(statics, &next, si, ti, start_of(&next, si), seams, t);
                 let slack = crate::mv::step::DOOR_BAND_SLACK_IN + crate::activation::MOVE_NOISE_IN;
-                crate::activation::judge_block_charge(&next, t, (si, ti), &pose, bands, slack, seams.rules_epoch).and_then(|(land, _)| land.ok())
+                crate::activation::judge_block_charge(&crate::activation::start_step::walking(&next, &start_in, seams.rules_epoch), t, (si, ti), &pose, bands, slack, seams.rules_epoch).and_then(|(land, _)| land.ok())
             }
             _ => None,
         };
@@ -19381,6 +19392,8 @@ fn resolve_with(
         if let Some(ti) = ci {
             let mr = crate::mv::step::MoveRules { rules_epoch: seams.rules_epoch };
             use crate::mv::close_route::Toll;
+            // the rolled inches are a move of their own up to the last step into contact: only the rest is held to the Difficult limit
+            if rule_on(seams.rules_epoch, crate::acts::PENDING_EPOCH_START_STEP_LIMIT) { next.walk_start = start_in.clone(); }
             let toll = landing.as_ref().map_or(Toll::Free, |l| l.toll());
             // From `EPOCH_199_MARK_GRANTS`: after a loss on the way each survivor closes in from its OWN start, within the charge's
             // band (GF / AoF 3.6.1 Charge Moves), before the unit is asked whether it touches the target. The test is taken, so it
@@ -19396,10 +19409,10 @@ fn resolve_with(
             let closed_left = match (left, charge_arcs.as_mut(), cover) {
                 (Some(from), Some((arcs, band)), Cover::Board(t)) => {
                     // from 241 the Difficult ground the unit's way entered holds the survivors as it held the unit
-                    if landing.as_ref().is_some_and(|l| mr.cap_after_snap(state, t, l, si)) { *band = band.within(crate::mv::close_in::DIFFICULT_CAP_IN); }
+                    if landing.as_ref().is_some_and(|l| mr.cap_after_snap(&crate::activation::start_step::walking(state, &next.walk_start, seams.rules_epoch), t, l, si)) { *band = band.held(&next, si, seams.rules_epoch); }
                     *arcs = band.each(&next, si);
                     let paid = if toll > Toll::Free { Toll::Dangerous } else { toll };
-                    Some(mr.charge_close_in_from(&mut next, t, si, ti, from, arcs.clone(), band.far_in, true, paid))
+                    Some(mr.charge_close_in_from(&mut next, t, si, ti, from, arcs.clone(), &*band, true, paid))
                 }
                 _ => None,
             };
@@ -19508,6 +19521,7 @@ fn resolve_with(
                         }
                     }
                 }
+                next.walk_start = Default::default();
                 let tu_before = wounds_left(&next, ti);
                 let su_before = wounds_left(&next, si);
                 // Lead ruling R1: "charges the closest valid target", judged on the PRE-move board (`state`).
@@ -19637,6 +19651,7 @@ fn resolve_with(
                     format!("{sname}'s charge falls short ({gap:.1}\" gap, move budget spent) — {CITE} 'as close as possible'")
                 });
             }
+            next.walk_start = Default::default();
         }
     }
 
