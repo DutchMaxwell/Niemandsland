@@ -5871,6 +5871,8 @@ static func forget_drop(unit: GameUnit, drop_id: int, redo: Variant = null) -> b
 				redo[unit] = {"base": drops[i - 1], "before": d, "after": _drop_snapshot(s, drop_id), "handle": s.handle}
 			d["withdrawn"] = true
 			_restore_drop(s, d)
+			if s.has("landing") and not bool((s["landing"] as Dictionary).get("early", false)):
+				s.erase("landing")
 			drops.remove_at(i)
 			if drops.is_empty():
 				s.erase("drops")
