@@ -183,7 +183,7 @@ func test_a_block_whose_walk_no_longer_fits_does_not_shoot(seat: String, test_pa
 	await _walked_block(seat)
 	var h := int(_session()["handle"])
 	_shift(-20.0, 5.0)
-	assert_str(str(CoreActivation.shoot_verdict(_t.main, _mine, _foe).get("reason"))).contains(STOPS)
+	assert_str(str(CoreActivation.shoot_verdict(_t.main, _mine, _foe).get("refused"))).contains(STOPS)
 	await _t.shoot(_mine, _foe)
 	assert_int(int(_mine.unit_properties.get("shot_round", -1))).override_failure_message("it was shot: %s" % [_t.lines]).is_equal(-1)
 	assert_int(_t.count(STOPS)).override_failure_message("%s" % [_t.lines]).is_greater_equal(1)
