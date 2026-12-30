@@ -520,3 +520,51 @@ func test_join_with_no_army_in_flight_sends_no_second_request() -> void:
 	assert_array(_unit_ids_for(wmain, 2)).is_equal(["u_p2_old"])
 	assert_int(_request_count(wnet)).override_failure_message(
 		"Final snapshot with no army in flight must not send request_game_state").is_equal(0)
+
+
+## 8. One outstanding request: P4 joins while P2 is in flight (asks once), then P3's header reaches
+##    both P1 and P4 and P3 stalls -> _abort_import_await(3) runs on BOTH P1 and P4; P4 must NOT
+##    send a second request_game_state while its first is still owed, and must still converge after P2.
+func test_abort_on_guest_while_table_already_owed_does_not_send_second_request() -> void:
+	var room := await _boot_room({42: 2, 43: 3})
+	var hmain: Node = room["mains"][1]
+	var g2main: Node = room["mains"][42]
+	var g3main: Node = room["mains"][43]
+	var g2net: WiredNet = room["nets"][42]
+	var g3net: WiredNet = room["nets"][43]
+	_add_unit(room, 1, "u_h1", "HostUnit", Vector3(-0.3, 0.0, 0.4))
+	_add_unit(room, 2, "u_p2_old", "OldP2", Vector3(0.2, 0.0, 0.4))
+	_add_unit(room, 3, "u_p3_old", "OldP3", Vector3(0.4, 0.0, 0.4))
+
+	# P2 starts before P4 joins; P4 restores provisional snapshot and asks once.
+	var rep2 := _build_replacement(g2main, 2, "u_dedup2")
+	g2net.send_command("rpc", {"m": "sync_army_header", "a": [2, "Dedup P2", 2, 1]}, 0)
+	g2net.send_command("rpc", {"m": "sync_army_unit", "a": [rep2["units"][0], rep2["objects"][0], 2, 1]}, 0)
+	await _settle(room, 4)
+
+	var w := await _spawn_late_watcher(room, 44, 4)
+	var wmain: Node = w["main"]
+	var wnet: WiredNet = w["net"]
+	await hmain.call("_send_join_state", 44)
+	await _settle(room, 10)
+	assert_int(_request_count(wnet)).is_equal(1)
+
+	# P3's header + unit 0 now reach BOTH P1 and P4 while P2 is still in flight; P3 stalls on both.
+	var rep3 := _build_replacement(g3main, 3, "u_dedup3")
+	g3net.send_command("rpc", {"m": "sync_army_header", "a": [3, "Dedup P3", 2, 1]}, 0)
+	g3net.send_command("rpc", {"m": "sync_army_unit", "a": [rep3["units"][0], rep3["objects"][0], 3, 1]}, 0)
+	await _settle(room, 4)
+	hmain.call("_abort_import_await", 3)
+	wmain.call("_abort_import_await", 3)
+	await _settle(room, 6)
+	assert_int(_request_count(wnet)).override_failure_message(
+		"Guest abort while a table is already owed must not send a second request_game_state").is_equal(1)
+
+	# P2 completes -> host releases the single held request -> watcher lands on host's table.
+	g2net.send_command("rpc", {"m": "sync_army_unit", "a": [rep2["units"][1], rep2["objects"][1], 2, 1]}, 1)
+	g2net.send_command("rpc", {"m": "sync_army_complete", "a": [2, {}, [], 1]}, 1)
+	await _settle(room, 14)
+	assert_array(_unit_ids_for(wmain, 2)).is_equal(["u_dedup2_1", "u_dedup2_2"])
+	assert_array(_unit_ids_for(wmain, 3)).is_equal(["u_p3_old"])
+	assert_int(_request_count(wnet)).override_failure_message(
+		"Total request_game_state count must remain 1 after P2 finishes").is_equal(1)

@@ -897,6 +897,8 @@ func await_first_table() -> void:
 ## that is here, what the others send waits for it and goes with it, the start of the battle included, and input is blocked as
 ## while another player loads.
 func ask_for_the_table() -> void:
+	if _table_is_owed:
+		return
 	_set_table_is_owed(not is_host and send_command("request_game_state", {}, HOST_PEER_ID))
 
 
