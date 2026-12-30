@@ -1,0 +1,187 @@
+extends GdUnitTestSuite
+## A unit of the other player is changed by hand while this player's activation is open: moved, wounded, taken off, brought back. Until
+## a die is out the activation goes on with the table as it stands; what is rolled stays as measured. In a solo game, at one table and
+## online. Real: main.tscn, the drag, the attack doors, the frames of the other table.
+
+const INCH := 0.0254
+const GUEST := 2
+const SAYS := "Mine goes on with the table as it stands now"
+const STOPS := "The table has changed"
+
+var _t: SkirmishTable
+var _mine: GameUnit
+var _foe: GameUnit
+var _was_enforced: bool
+
+
+func before_test() -> void:
+	_was_enforced = GraphicsSettings.enforce_movement_limit
+	GraphicsSettings.enforce_movement_limit = true
+
+
+func after_test() -> void:
+	GraphicsSettings.enforce_movement_limit = _was_enforced
+	if _t != null:
+		if is_instance_valid(_t.main) and _t.net != null:
+			_t.main.object_manager._network_manager = _t.real_net()
+		_t.teardown()
+	_t = null
+
+
+## Mine with a 24" rifle at 0, the enemy's two models `at_in` inches away. This player is on turn and pressed Activate.
+func _table(seat: String, at_in: float, sys := "gf") -> void:
+	_t = await SkirmishTable.boot(self, seat)
+	if seat == "O":
+		_t.seat_guest(20.0)
+		_t.main.object_manager._network_manager = _t.net
+	SoloHarness.instant(_t.main)
+	_t.main.opr_army_manager.current_round = 2
+	_mine = _t.unit(sys, 1, "Mine", 1, 3, 0.0, 0.0)
+	_foe = _t.unit(sys, 2, "Foe", 2, 3, at_in, 0.0)
+	for u: GameUnit in [_mine, _foe]:
+		for m: ModelInstance in u.models:
+			m.node.reparent(_t.main.object_manager)
+	await _t.runner.simulate_frames(3)
+
+
+func _start() -> void:
+	assert_bool(await _t.start(_mine)).override_failure_message("fixture: the activation did not open: %s" % [_t.lines]).is_true()
+
+
+func _frame(method: String, args: Array) -> void:
+	_t.net._on_raw_command(GUEST, MPCommand.encode("rpc", 1, {"m": method, "a": args}, _t.net.table_number.wire()))
+
+
+## The enemy unit stands `dx_in` inches further away, and `dz_in` to the side: by a frame of its player's table, or by a hand at this one.
+func _shift(dx_in: float, dz_in := 0.0) -> void:
+	var batch: Array = []
+	for m: ModelInstance in _foe.models:
+		var to: Vector3 = m.node.global_position + Vector3(dx_in * INCH, 0.0, dz_in * INCH)
+		batch.append_array([int(m.node.get_meta("network_id")), to.x, to.y, to.z])
+		if _t.net == null:
+			m.node.global_position = to
+	if _t.net != null:
+		_frame("move_objects_batch_networked", [batch, false])
+
+
+## The wounds card sets model `i` of the enemy unit to `left` wounds; 0 takes it off, more brings a fallen one back.
+func _wounds(i: int, left: int) -> void:
+	var m: ModelInstance = _foe.models[i]
+	if _t.net != null:
+		_frame("sync_model_wounds", [_foe.unit_id, i, left, left > 0])
+	elif left > 0 and not m.is_alive:
+		_t.main.radial_menu_controller._revive_single_model(m, _foe)
+	else:
+		m.wounds_current = left
+		m.is_alive = left > 0
+		_t.main.radial_menu_controller._on_wounds_changed(m, left)
+
+
+func _session() -> Dictionary:
+	return CoreActivation._sessions.get(_mine.unit_id, {})
+
+
+func _row(unit: GameUnit) -> Dictionary:
+	return (_t.main.solo_controller as SoloController)._core_node_ready().plain_of(int(_session()["handle"]))["units"][unit.unit_id]
+
+
+## The core's row of the enemy unit is what the table shows.
+func _board_is_the_table(when: String) -> void:
+	var alive := _foe.get_alive_models()
+	var row := _row(_foe)
+	assert_int(int(row["alive"])).override_failure_message("%s: the board counts %s models, the table %d" % [when, row["alive"], alive.size()]) \
+		.is_equal(alive.size())
+	for i in mini(alive.size(), int(row["alive"])):
+		var off: float = BattleSim._vec3_of(row["positions"][i]).distance_to(alive[i].node.global_position) / INCH
+		assert_float(off).override_failure_message("%s: the board has a model %.1f\" from its place" % [when, off]).is_less(0.05)
+		assert_int(int(row["wounds"][i])).override_failure_message("%s: wounds of model %d" % [when, i]).is_equal(alive[i].wounds_current)
+
+
+## Between Start and drop. The unit of this player stays on the board as it was at its Start.
+func test_a_drop_sees_the_table_as_it_is(seat: String, change: String, test_parameters := [
+	["S", "moved"], ["S", "wounded"], ["S", "dead model"], ["S", "back again"],
+	["H", "moved"], ["H", "wounded"], ["H", "dead model"], ["H", "back again"],
+	["O", "moved"], ["O", "wounded"], ["O", "dead model"], ["O", "back again"]]) -> void:
+	await _table(seat, 20.0)
+	if change == "back again":
+		_wounds(1, 0)
+	await _start()
+	var own := JSON.stringify(_row(_mine))
+	match change:
+		"moved": _shift(5.0)
+		"wounded": _wounds(0, 1)
+		"dead model": _wounds(1, 0)
+		"back again": _wounds(1, 3)
+	await _t.walk(_mine, 0.0, 2.0, CoreActivation.CAP_ADVANCE)
+	_board_is_the_table(change)
+	assert_int(_t.count(SAYS)).override_failure_message("one line names it: %s" % [_t.lines]).is_equal(1)
+	var now := _row(_mine)
+	now["los"] = JSON.parse_string(own).get("los", now.get("los"))
+	assert_str(JSON.stringify(now)).override_failure_message("the own unit is no longer read as at its Start").is_equal(own)
+
+
+## Between drop and shot, or without a drop: an enemy that came into range is a target and is shot, one that left it is refused.
+func test_a_target_is_measured_where_it_is_now(seat: String, walked: bool, from_in: float, to_in: float, test_parameters := [
+	["S", true, 32.0, 20.0], ["H", true, 32.0, 20.0], ["O", true, 32.0, 20.0], ["O", false, 32.0, 20.0],
+	["S", true, 20.0, 32.0], ["H", true, 20.0, 32.0], ["O", true, 20.0, 32.0], ["O", false, 20.0, 32.0]]) -> void:
+	await _table(seat, from_in)
+	await _start()
+	if walked:
+		await _t.walk(_mine, 0.0, 1.0, CoreActivation.CAP_ADVANCE)
+	_shift(to_in - from_in)
+	var near := to_in < 24.0
+	assert_bool(bool(CoreActivation.shoot_verdict(_t.main, _mine, _foe)["ok"])).override_failure_message("the target question").is_equal(near)
+	assert_bool(SkirmishTable.next_dice(_t.main, [1])).is_true()   # a miss: nobody is asked for saves
+	await _t.shoot(_mine, _foe)
+	assert_int(int(_mine.unit_properties.get("shot_round", -1))) \
+		.override_failure_message("%s\" away, from %s\": %s" % [to_in, from_in, _t.lines]).is_equal(2 if near else -1)
+
+
+## A sent place comes back rounded a little differently: nobody moved, no board is read and nothing is said.
+func test_a_rounded_place_is_no_change() -> void:
+	await _table("O", 20.0)
+	await _start()
+	var h := int(_session()["handle"])
+	_shift(0.02)
+	await _t.walk(_mine, 0.0, 2.0, CoreActivation.CAP_ADVANCE)
+	assert_bool(bool(CoreActivation.shoot_verdict(_t.main, _mine, _foe)["ok"])).is_true()
+	assert_int(int(_session()["handle"])).override_failure_message("the board was read anew").is_equal(h)
+	assert_int(_t.count(SAYS)).is_equal(0)
+
+
+## The enemy is put onto the place this unit has walked to. The walk of loose models stands, the core only names the distance, and the
+## shot is taken at the enemy where it is now.
+func test_an_enemy_put_beside_the_walked_unit_is_shot() -> void:
+	await _table("O", 20.0)
+	await _start()
+	await _t.walk(_mine, 5.0, 0.0, CoreActivation.CAP_ADVANCE)
+	var walked: Vector3 = (_mine.models[0] as ModelInstance).node.global_position
+	_shift(-15.0)
+	assert_bool(SkirmishTable.next_dice(_t.main, [1])).is_true()   # a miss: the guest is asked for no saves
+	await _t.shoot(_mine, _foe)
+	assert_int(_t.count(SAYS)).override_failure_message("%s" % [_t.lines]).is_equal(1)
+	assert_int(_t.count("Mine ends its move within 1\" of Foe")).override_failure_message("%s" % [_t.lines]).is_equal(1)
+	assert_int(_t.count("Mine fires at Foe")).override_failure_message("%s" % [_t.lines]).is_equal(1)
+	assert_vector((_mine.models[0] as ModelInstance).node.global_position).is_equal_approx(walked, Vector3.ONE * 0.001)
+
+
+## A regiment that walked 5" ahead, and the enemy is put onto that place: its walk no longer fits the table, so nothing is shot from
+## there. The sentence says why, the board stays as it was, and End is open.
+func test_a_block_whose_walk_no_longer_fits_does_not_shoot(seat: String, test_parameters := [["H"], ["O"]]) -> void:
+	await _table(seat, 20.0, "aofr")
+	_mine.unit_properties.merge({"regiment_mode": true, "base_width_mm": 25, "base_depth_mm": 25}, true)
+	var tray := ModelInstance.new()   # what the hand holds of a block
+	tray.node = _t.main.opr_army_manager.form_regiment(_mine).tray
+	await _start()
+	var h := int(_session()["handle"])
+	await _t.walk(_mine, 0.0, 5.0, CoreActivation.CAP_ADVANCE, [tray])
+	assert_float(tray.node.global_position.z / INCH).override_failure_message("fixture: the block did not walk: %s" % [_t.lines]).is_greater(4.0)
+	_shift(-20.0, 5.0)
+	assert_str(str(CoreActivation.shoot_verdict(_t.main, _mine, _foe).get("reason"))).contains(STOPS)
+	await _t.shoot(_mine, _foe)
+	assert_int(int(_mine.unit_properties.get("shot_round", -1))).override_failure_message("it was shot: %s" % [_t.lines]).is_equal(-1)
+	assert_int(_t.count(STOPS)).override_failure_message("%s" % [_t.lines]).is_greater_equal(1)
+	assert_int(_t.count(SAYS)).is_equal(0)
+	assert_int(int(_session()["handle"])).override_failure_message("the board was changed").is_equal(h)
+	await _t.end(_mine)
+	assert_int(_t.count("Mine activated")).override_failure_message("End was held up: %s" % [_t.lines]).is_equal(1)
