@@ -95,8 +95,9 @@ fn ground_bears(st: &State, u: usize, who: &[usize], seams: Seams, terrain: &Ter
 /// The terrain verdict of block move `mv` of unit `si` (named `name`); `Err` is the player's reason: no part of a model off the
 /// table, no model resting on impassable ground, no leg through a wall (the loose mover's walls), and each model's leg through
 /// the drop check's own per-model gates (buildings, cliffs, climbs). A model whose own unit has Flying crosses walls and
-/// buildings, and only passes the place where the block turns (`passage`).
-pub(crate) fn block_terrain(state: &State, si: usize, name: &str, seams: Seams, terrain: &Terrain, mv: &BlockMove) -> Result<BlockWalk, String> {
+/// buildings, and only passes the place where the block turns (`passage`). `first_in`: the inches that are a move of their own
+/// (`start_step`).
+pub(crate) fn block_terrain(state: &State, si: usize, name: &str, seams: Seams, terrain: &Terrain, mv: &BlockMove, first_in: f64) -> Result<BlockWalk, String> {
     let members: Vec<usize> = std::iter::once(si).chain(state.attached[si].iter().copied()).collect();
     // after the turn every check of the ground reads the new facing, for the block and for its Hero
     let turns = rule_on(seams.rules_epoch, PENDING_EPOCH_AOFR_CHARGE_ALIGN);
@@ -132,14 +133,16 @@ pub(crate) fn block_terrain(state: &State, si: usize, name: &str, seams: Seams, 
     for (from, to, passing) in [(state, stand(&mv.stages[0], before), true), (&turned, end.clone(), false)] {
         for &u in members.iter().filter(|&&u| from.positions[u] != to.positions[u]) {
             let (leg, mut walk) = (Drop { mode: ADVANCE, placed: to.positions[u].clone(), ..Default::default() }, Walk { passing, ..Default::default() });
+            // the second leg starts with what the first one left of the rolled inches
+            let first: usize = members.iter().take_while(|&&m| m != u).map(|&m| state.positions[m].len()).sum();
+            walk.first_in = (0..state.positions[u].len()).map(|i| first_in - out.walked_in.get(first + i).copied().unwrap_or(0.0)).collect();
             let walked = walk_models(from, u, name, None, seams, terrain, &leg, &mut walk)?;
-            let Some(k) = counted.iter().position(|&m| m == u) else { continue };
+            if !counted.contains(&u) { continue; }
             if u == si {
                 out.lines.extend(walked.lines);
             }
             out.difficult |= walk.difficult;
             out.strode |= !walk.strode.is_empty();
-            let first: usize = counted[..k].iter().map(|&m| state.positions[m].len()).sum();
             out.walked_in[first..].iter_mut().zip(&walk.used_in).for_each(|(sum, leg)| *sum += leg);
         }
     }

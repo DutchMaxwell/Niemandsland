@@ -3,7 +3,7 @@
 //! rules; the answer comes out as a plain dictionary (lines and landings included).
 use crate::plain;
 use godot::prelude::*;
-use nml_core::activation::{activation_bands, allowance, begin_check, check_move, delta_of, drop_difficult, restored_of, step_activation, step_delta, ActStep, CastInput, Check, ConsolidatePlan, Drop, Input, UnitDelta};
+use nml_core::activation::{activation_bands, allowance, begin_check, check_move, delta_of, drop_difficult_left, restored_of, step_activation, step_delta, ActStep, CastInput, Check, ConsolidatePlan, Drop, Input, UnitDelta};
 use nml_core::io::{Seams, SplitShot};
 use nml_core::landing::Landing;
 use nml_core::logline::LogLine;
@@ -704,15 +704,19 @@ pub fn check_of(statics: &[UnitStatic], state: &State, unit: &str, terrain: &Ter
     }
 }
 
-/// `NmlCore.move_difficult`: `{"ok": true, "difficult": bool}` (does `check_move` hold this drop to the 6" Difficult cap?)
-/// or `{"ok": false, "reason"}`. `drop` as `check_move` takes it; its mode is not read.
+/// `NmlCore.move_difficult`: `{"ok": true, "difficult": bool, "left_in"}` (does `check_move` hold this drop to the Difficult cap, and
+/// how far may the models in the hand go on then, each with 6" and the inches it rolled at the start) or `{"ok": false, "reason"}`.
+/// `drop` as `check_move` takes it; its mode is not read. `spent_in` = the inches each model walked before, below 0 = not in the hand.
 pub fn difficult_of(state: &State, unit: &str, terrain: &Terrain, drop: &VarDictionary, seams: Seams) -> VarDictionary {
     let Some(&si) = state.roster.index.get(unit) else { return not_ok("unknown unit") };
+    let spent = drop.get("spent_in").map(|s| s.to::<PackedFloat64Array>()).unwrap_or_default();
     match drop_of(drop) {
         Ok(d) => {
             let mut out = VarDictionary::new();
             out.set("ok", true);
-            out.set("difficult", drop_difficult(state, si, terrain, &d, seams));
+            let left = drop_difficult_left(state, si, terrain, &d, spent.as_slice(), seams);
+            out.set("difficult", left.is_some());
+            out.set("left_in", left.unwrap_or(f64::INFINITY));
             out
         }
         Err(why) => not_ok(why),

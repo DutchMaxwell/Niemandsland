@@ -7,6 +7,7 @@ extends GdUnitTestSuite
 const Boot := preload("res://test/e2e/e2e_boot.gd")
 const TerrainHost := preload("res://test/support/terrain_host_facade.gd")
 const MapHost := preload("res://test/support/map_host_facade.gd")
+const PresenceFrames := preload("res://test/support/presence_frames.gd")
 const HOST := 1
 const GUEST := 2
 const LINE := "Only the host edits the map."
@@ -435,7 +436,8 @@ func test_raw_guest_terrain_frames_change_nothing_and_get_no_answer() -> void:
 	assert_float(piece.rotation.y).override_failure_message("a guest turned the host terrain").is_equal_approx(0.4, 0.0001)
 	assert_bool(piece.visible).override_failure_message("a guest hid the host terrain").is_true()
 	assert_int(_count_terrain()).override_failure_message("a guest spawned terrain on the host").is_equal(1)
-	assert_array(_t.net.wire).override_failure_message("the host answered a guest terrain frame").is_empty()
+	var answered: Array = PresenceFrames.without_presence(_t.net.wire)
+	assert_array(answered).override_failure_message("the host answered a guest terrain frame with something other than presence: %s" % str(answered)).is_empty()
 	_done()
 
 
@@ -494,7 +496,8 @@ func test_a_guest_batch_moves_a_real_tray_and_leaves_a_ruin_in_either_row_order(
 		"the guest's batch moved the ruin").is_equal_approx(Vector3(0.4, 0.0, 0.3), Vector3.ONE * 0.0001)
 	assert_float(hill.rotation.y).override_failure_message(
 		"the guest's rotate batch turned the ruin").is_equal_approx(0.2, 0.0001)
-	assert_array(_t.net.wire).override_failure_message("the host answered a guest batch").is_empty()
+	var answered: Array = PresenceFrames.without_presence(_t.net.wire)
+	assert_array(answered).override_failure_message("the host answered a guest batch with something other than presence: %s" % str(answered)).is_empty()
 	_done()
 
 
@@ -771,10 +774,8 @@ func test_a_joining_guest_gates_old_gestures_until_the_host_table_arrives() -> v
 	assert_float(hill.rotation.y).override_failure_message("Shift+R turned the old ruin").is_equal_approx(0.3, 0.0001)
 	assert_bool(_t.main.undo_manager.can_undo()).override_failure_message(
 		"an old edit key made undo history").is_false()
-	var old_frames := _t.net.wire.filter(func(f: Dictionary) -> bool:
-		return str((f.get("p", {}) as Dictionary).get("m", "")) not in [
-			"sync_cursor_position", "sync_camera_direction", "sync_camera_position"])
-	assert_array(old_frames).override_failure_message("an old edit key sent a frame: %s" % [old_frames]).is_empty()
+	var old_frames: Array = PresenceFrames.without_presence(_t.net.wire)
+	assert_array(old_frames).override_failure_message("an old edit key sent something other than presence: %s" % [old_frames]).is_empty()
 
 	var joined: GameUnit = await _deliver_first_table(state, hill, unit_id)
 	assert_object(joined).override_failure_message("the first table brought no unit to drag").is_not_null()

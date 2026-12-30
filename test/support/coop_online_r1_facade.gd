@@ -104,3 +104,13 @@ static func set_auto_saves(main: Node, auto_saves: bool) -> void:
 
 static func ensure_solo(main: Node) -> void:
 	main._ensure_solo_controller()
+
+
+## The host presses Next Round and says yes to its question. False: the table refused the press.
+static func press_next_round(main: Node) -> bool:
+	main._on_next_round()
+	var card: Variant = main._action_confirm_card
+	if not is_instance_valid(card) or (card as Node).is_queued_for_deletion():
+		return false
+	(card as PromptCard).ok_button.pressed.emit()
+	return true

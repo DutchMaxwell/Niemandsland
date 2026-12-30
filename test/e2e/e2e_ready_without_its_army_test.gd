@@ -5,6 +5,7 @@ extends GdUnitTestSuite
 
 const E2EBoot := preload("res://test/e2e/e2e_boot.gd")
 const FLOW := preload("res://test/support/army_import_flow.gd")
+const PresenceFrames := preload("res://test/support/presence_frames.gd")
 const GUEST := 2
 const ROOM := "a room"
 const OLD := 5   # numbers of two imports
@@ -181,11 +182,49 @@ func test_the_host_sends_its_table_again(peer: int, sent: int, test_parameters :
 	var lock: int = await main.save_manager.begin_restore()
 	nm._on_raw_command(peer, MPCommand.encode("request_game_state", 1, {}))
 	await _runner.simulate_frames(3)
-	assert_array(nm.wire).override_failure_message("half a table went out").is_empty()
+	var stray: Array = PresenceFrames.without_presence(nm.wire)
+	assert_array(stray).override_failure_message("half a table went out (something other than presence): %s" % str(stray)).is_empty()
 	main.save_manager.end_restore(lock)
 	await _runner.simulate_frames(3)
 	assert_array(nm.wire.filter(func(f: Array) -> bool: return f[0] == "sync_game_state").map(func(f: Array) -> int: return f[2])) \
 		.is_equal([peer] if sent == 1 else [])
+
+
+## A guest's army never stands at the host: the host tells that sender, so they can recover instead of keeping an army the
+## host does not have.
+func test_the_host_tells_the_sender_when_its_army_never_stands(way: String,
+		test_parameters := [["timeout"], ["refused"]]) -> void:
+	var main := await _host()
+	var nm := _guest(main)
+	nm.is_host = true
+	nm.table_number.take_over([ROOM, NEW])
+	_comes(nm, "List", NEW, 2 if way == "refused" else 1)
+	await _ends(main, way, NEW)
+	await _runner.simulate_frames(2)
+	var told: Array = nm.wire.filter(func(f: Array) -> bool: return f[0] == "army_transfer_failed")
+	assert_array(told).override_failure_message("%s: the sender was not told" % way).has_size(1)
+	if told.is_empty():
+		return
+	assert_int(int(told[0][2])).override_failure_message("the wrong peer was told").is_equal(GUEST)
+	assert_int(int((told[0][1] as Dictionary).get("slot", 0))).override_failure_message("the failure named another seat") \
+		.is_equal(2)
+
+
+## A sender told that its army failed asks the host for the whole table instead of playing on with an army the host lacks.
+func test_a_sender_told_its_army_failed_asks_for_the_hosts_table() -> void:
+	var main := await _host()
+	var nm := _guest(main)
+	nm.table_number.take_over([ROOM, 3])
+	nm._on_raw_command(HOST, MPCommand.encode("army_transfer_failed", 1,
+		{"slot": 2, "why": "timeout"}, [ROOM, 3]))
+	await _runner.simulate_frames(2)
+	var asked: Array = nm.wire.filter(func(f: Array) -> bool: return f[0] == "request_game_state")
+	assert_array(asked).override_failure_message("the sender did not ask for the host's table").has_size(1)
+	if asked.is_empty():
+		return
+	assert_int(int(asked[0][2])).override_failure_message("the request went to the wrong peer").is_equal(HOST)
+	assert_bool(nm.is_any_remote_peer_busy()).override_failure_message("the sender played on without the host's table").is_true()
+	assert_str(FLOW.toast(main)).override_failure_message("the sender was not told").contains("host's table")
 
 
 ## The guest's side: a network manager that writes down what it sends, wired to the table as the real one.
