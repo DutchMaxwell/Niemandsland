@@ -4975,9 +4975,8 @@ static func drag_difficult(main, gu: GameUnit, now: Dictionary, spent := {}) -> 
 	var at: Array = drag_models(gu).map(func(m: ModelInstance) -> Vector3:
 		var p: Variant = now.get(int(m.node.get_meta("network_id", 0)))
 		return Vector3(p[-1].x, 0.0, p[-1].y) if p != null else main.object_manager.resting_position(m.node))
-	var walked: Array = drag_models(gu).map(func(m: ModelInstance) -> float: return spent.get(m.node, -1.0))
 	var r: Dictionary = core.move_difficult(int(_sessions[gu.unit_id]["handle"]), gu.unit_id, {"positions": PackedVector3Array(at), "bounding_in": start_inches(gu),
-		"trails": session_trails(main, gu, now), "spent_in": PackedFloat64Array(walked)})
+		"trails": session_trails(main, gu, now), "spent_in": PackedFloat64Array(drag_models(gu).map(func(m: ModelInstance) -> float: return spent.get(m.node, -1.0)))})
 	if not bool(r.get("ok", false)):
 		push_error("drag_difficult: the core answered %s for %s" % [r, gu.get_name()])
 		return -1

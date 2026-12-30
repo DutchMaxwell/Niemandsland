@@ -958,10 +958,9 @@ func _pickup_budget() -> void:
 
 ## Takes the core's answer for the limit in Difficult terrain (`CoreActivation.drag_difficult`): does it hold this move?
 func _core_holds(left_in: float) -> bool:
-	if left_in < 0.0 or left_in == INF:
-		return false
-	_difficult_cap_in = left_in + ([0.0] + _spent_in.values()).max()
-	return true
+	var holds := left_in >= 0.0 and left_in < INF
+	_difficult_cap_in = left_in + ([0.0] + _spent_in.values()).max() if holds else _difficult_cap_in
+	return holds
 
 
 func _difficult_left() -> float:
