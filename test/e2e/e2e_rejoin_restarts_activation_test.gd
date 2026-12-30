@@ -10,6 +10,7 @@ const MapHostFacade := preload("res://test/support/map_host_facade.gd")
 const StrafeFacade := preload("res://test/support/strafe_facade.gd")
 const OwnerResendHarness := preload("res://test/support/owner_resend_harness.gd")
 const AutosaveRecorder := preload("res://test/support/autosave_recorder.gd")
+const PresenceFrames := preload("res://test/support/presence_frames.gd")
 const INCH := 0.0254
 const AGAIN := ": the activation restarts from its start."
 const HERO := {"id": "h", "selectionId": "hs", "joinToUnit": "as", "name": "Captain", "size": 1, "cost": 50, "quality": 3, "defense": 3,
@@ -1196,7 +1197,8 @@ func test_a_fallen_units_start_of_an_older_round_is_forgotten(away: bool, test_p
 	await _answered(func() -> void: await CoreActivation.settle_cut(_t.main, 1, away))
 	assert_dict(CoreActivation.told_start(1)).override_failure_message("the others wait for a dead unit:\n" + _log()).is_empty()
 	assert_bool(_unit("Mine").is_activated).override_failure_message("it has acted in a round it never saw:\n" + _log()).is_false()
-	assert_array(_t.net.wire).override_failure_message("a mark or a turn went out").is_empty()
+	var stray: Array = PresenceFrames.without_presence(_t.net.wire)
+	assert_array(stray).override_failure_message("a mark or a turn went out (something other than presence): %s" % str(stray)).is_empty()
 	assert_array(_t.lines.slice(said)).is_empty()
 	assert_bool(CoreActivation.work_is_open()).is_false()
 

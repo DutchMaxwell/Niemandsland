@@ -7927,12 +7927,12 @@ func _deploy_base_rows(models: Array) -> Array:
 	for m in models:
 		var mi := m as ModelInstance
 		var props: Dictionary = (mi.unit as GameUnit).unit_properties if mi.unit is GameUnit else {}
-		var oval := bool(props.get("base_is_oval", false))
 		var round_mm := int(props.get("base_size_round", SeparationChecker.DEFAULT_BASE_MM))
-		var sized := oval or (bool(props.get("base_is_square", false)) and AiActRecorder.rules_epoch >= AiActRecorder.EPOCH_AOFR_BLOCK_MOVE)   # as `_unit_profile`
-		rows.append([oval, int(props.get("base_width_mm", SeparationChecker.DEFAULT_BASE_MM)) if sized else round_mm,
-			int(props.get("base_depth_mm", SeparationChecker.DEFAULT_BASE_MM)) if sized else round_mm,
-			int(mi.properties.get("tough", 1)) if mi.properties else 1])
+		var sized := bool(props.get("base_is_oval", false)) or (bool(props.get("base_is_square", false)) and AiActRecorder.rules_epoch >= AiActRecorder.EPOCH_AOFR_BLOCK_MOVE)   # as `_unit_profile`
+		var w_mm := int(props.get("base_width_mm", SeparationChecker.DEFAULT_BASE_MM)) if sized else round_mm
+		var d_mm := int(props.get("base_depth_mm", SeparationChecker.DEFAULT_BASE_MM)) if sized else round_mm
+		var tough := int(mi.properties.get("tough", 1)) if mi.properties else 1
+		rows.append([bool(props.get("base_is_oval", false)), w_mm, d_mm, tough if OPRArmyManager.model_base_long_mm(maxi(w_mm, d_mm), tough, int(props.get("base_stock_tough", 0))) > maxi(w_mm, d_mm) else 0])
 	return rows
 
 
