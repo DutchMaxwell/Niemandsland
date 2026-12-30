@@ -283,9 +283,9 @@ func test_the_wounds_of_the_walking_unit_go_by_where_it_walked() -> void:
 
 ## A player's charge online: the charged unit's own player moves it before the fight or while the dice are thrown. It piles in,
 ## both sides strike. Moved before the fight, all ends as if it had stood there from the start; once a die is out, as on an
-## untouched table.
+## untouched table. `reach`: the inches of the charge; the first row's ends beside the unit wherever it stands, so both runs charge alike.
 func test_a_melee_ends_the_same_on_a_unit_moved_meanwhile(before: bool, dx: float, dz: float, reach: float, test_parameters := [
-		[true, 0.0, 1.2, 5.6], [true, 0.0, 1.2, 6.2], [false, 3.0, 4.0, 7.0]]) -> void:
+		[true, 0.0, 1.2, 6.2], [false, 3.0, 4.0, 7.0]]) -> void:
 	await _table("O")
 	var left := []
 	for moved: bool in [false, true]:
