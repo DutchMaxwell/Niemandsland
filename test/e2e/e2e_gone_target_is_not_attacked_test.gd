@@ -439,9 +439,8 @@ func test_a_jump_before_a_stopped_shot_is_rolled_once(next: bool, off: bool, tes
 		SoloHarness.auto_saves(_t.main)
 		SoloHarness.fire(_t.main, _mine, other)
 		await _until("fixture: no saves roll", func() -> bool: return throws[0] == 3)
-		_foe = other
 		if off:
-			_wounds(0, 0)
+			_wounds(other, 0, 0)
 		await _until("the shot does not land", func() -> bool:
 			SoloHarness.wound_pick(_t.main, other, 0)
 			return _mine.is_activated)
