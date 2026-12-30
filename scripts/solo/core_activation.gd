@@ -1603,17 +1603,19 @@ static func pick_post_melee(main, gu: GameUnit, hints: Array, retry := {}) -> St
 	if tray != null:
 		msg = "Consolidation: move %s up to %d\" or turn it in place, not both. Enter to confirm, Esc for auto." % [gu.get_name(), int(band)]
 	var step := hints.size() >= 3 and str(hints[1]) == "step"
+	var why := ""
 	if step:
-		var strike := " End within %s\" of an enemy to use Retreating Strike." % hints[3] if hints.size() >= 4 else ""
-		msg = "%s: drag %s up to %.0f\".%s Enter to confirm, Esc to stay." % [hints[2], gu.get_name(), band, strike]
+		why = "%s: %s may step out of the melee." % [hints[2], gu.get_name()]
+		if hints.size() >= 4:
+			why += " End within %s\" of an enemy to use Retreating Strike." % hints[3]
 	else:
 		main._log_rule_event(BattleLog.Category.MOVEMENT, msg)
 	var out: Array = replace_pick["out"]
 	var card: PromptCard = null
-	if step or block:
+	if block:
 		main._show_toast(msg)
 	else:
-		card = load("res://scripts/hud/block_choice.gd").new(gu, null, false, band, pullback)
+		card = load("res://scripts/hud/block_choice.gd").new(gu, null, false, band, pullback, why)
 		card.stand_beside(main, out, band)
 	var answered := await _placed(main, out, stood)
 	if is_instance_valid(card):
