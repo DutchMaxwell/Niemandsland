@@ -1192,6 +1192,62 @@ func test_fight_walks_to_an_oblique_enemy_from_start() -> void:
 	await _name_enemy(30.0, 0.0)
 
 
+func test_ten_aims_charge_by_mouse_through_target_selection(
+	angle: float,
+	aim: String,
+	# gdlint: ignore=unused-argument
+	test_parameters := [
+		[0.0, "halfway"], [0.0, "almost"], [0.0, "front"], [0.0, "flank"], [0.0, "turn"],
+		[30.0, "halfway"], [30.0, "almost"], [30.0, "front"], [30.0, "flank"], [30.0, "turn"],
+	]
+) -> void:
+	var blocks := await _on_table(10.0, ObjectManager.MovementCap.CHARGE, 222, false, false, false, -1, angle)
+	var tray := blocks[0]
+	var guards := UnitUtils.get_game_unit(tray)
+	var enemy := UnitUtils.get_game_unit(blocks[1])
+	var start := tray.global_transform
+	var toward := tray.facing_dir().rotated(Vector3.UP, deg_to_rad(angle))
+	var gap: float = tray.core_pose().anchor.distance_to(blocks[1].core_pose().anchor)
+	match aim:
+		"halfway":
+			await _drag(tray, toward * minf(4.0 * INCH_M, gap * 0.5))
+		"almost":
+			await _drag(tray, toward * maxf(0.0, gap - 0.5 * INCH_M))
+		"front":
+			await _drag(tray, toward * gap)
+		"flank":
+			await _drag(tray, toward.rotated(Vector3.UP, -PI / 2.0) * 2.0 * INCH_M)
+		"turn":
+			var manager: ObjectManager = _main.object_manager
+			var cam: Camera3D = _main.get_viewport().get_camera_3d()
+			manager.select_objects([tray])
+			manager._start_dragging(cam.unproject_position(tray.global_position))
+			tray.global_position += tray.facing_dir() * 6.0 * INCH_M
+			var turn_key := InputEventKey.new()
+			turn_key.physical_keycode = KEY_R
+			turn_key.pressed = true
+			manager._unhandled_input(turn_key)
+			manager.rotate_selected_group(-90.0)
+			turn_key.pressed = false
+			manager._unhandled_input(turn_key)
+			manager._stop_dragging()
+			await _until("Tray did not settle after the drag", func(): return _down(tray))
+	var accepted := aim == "turn" or (angle == 0.0 and aim in ["halfway", "almost", "front"])
+	if not accepted:
+		_same(tray, start)
+		assert_bool(_logged("Charge moves ahead only")).is_true()
+	var before_click := tray.global_transform
+	var charges := CoreActivation.human_charges
+	_main.solo_begin_targeting(guards, true)
+	assert_bool(await SoloHarness.click_target(_main, enemy)).is_true()
+	if aim == "turn":
+		assert_int(CoreActivation.human_charges).is_equal(charges)
+		assert_bool(_logged("take the turn back")).is_true()
+		_same(tray, before_click)
+	else:
+		assert_int(CoreActivation.human_charges).is_equal(charges + 1)
+
+
 func test_fight_extends_a_half_walk_with_the_limit_off() -> void:
 	await _name_enemy(0.0, 4.0, true)
 

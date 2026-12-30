@@ -75,6 +75,7 @@ func _answer(rule: String, inches: int, skip: bool, early := false, occupied := 
 	_asked = true
 	var labels := _main.find_children("*", "Label", true, false)
 	assert_bool(labels.any(func(l): return l.is_visible_in_tree() and l.text.contains(rule) and l.text.contains("landing"))).is_true()
+	assert_bool(labels.any(func(l): return l.is_visible_in_tree() and l.text.contains("landing within %d\"" % inches))).is_true()
 	assert_bool(labels.any(func(l): return l.is_visible_in_tree() and l.text.contains("-6\" movement"))).is_equal(rule == "Ethereal")
 	assert_float(ghost._zone.m).is_equal_approx(inches * INCH, 0.00001)
 	_click(Vector3.RIGHT * (inches + 0.2) * INCH)
