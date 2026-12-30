@@ -63,7 +63,7 @@ pub(crate) fn block_landing(state: &State, t: &Terrain, si: usize, dest: V3, ban
     let step = legs.into_iter().find_map(|d| {
         let to = Pose { centre: [b.centre[0] + s * d, b.centre[1], b.centre[2] + c * d], facing_rad };
         let mv = check(state, si, name, to, Mode::Advance, band_in).ok()?;
-        match block_terrain(state, si, name, seams, t, &mv) {
+        match block_terrain(state, si, name, seams, t, &mv, 0.0) {
             Ok(walk) if within_band(&walk, band_in) => Some(mv),
             Ok(walk) => {
                 capped |= walk.difficult;
@@ -157,7 +157,7 @@ pub(crate) fn with_charge_ground<R>(state: &State, t: &Terrain, si: usize, ci: u
     let (name, seams) = (&state.profile(si).name, Seams { rules_epoch, ..Seams::default() });
     let strides = |u: usize| state.profile(u).special_rules.iter().any(|r| r == "Strider");
     let way = |mv: &BlockMove| {
-        let walk = block_terrain(state, si, name, seams, t, mv)?;
+        let walk = block_terrain(state, si, name, seams, t, mv, 0.0)?;
         let far = if walk.difficult { "more than 6\" through Difficult terrain" } else { "beyond the Charge move with its climbs" };
         within_band(&walk, band_in).then_some(()).ok_or_else(|| format!("{name}: {far}"))?;
         // longer than Difficult ground allows: no base held to that cap may enter any on the closing slide
