@@ -172,13 +172,12 @@ func test_the_computer_has_the_same_limit(cap: int, band: float, epoch: int, wen
 	_wood_everywhere()
 	var r := _computer(u, cap, band, 3.0, Vector3.RIGHT)
 	assert_bool(r.get("moved", false)).override_failure_message("no move: %s" % [r]).is_true()
-	assert_float(_x(u.models[0])).override_failure_message("%s" % [_t.lines]).is_equal_approx(went, 0.1)
+	assert_float(_x(u.models[0])).override_failure_message("went %.3f: %s" % [_x(u.models[0]), r]).is_equal_approx(went, 0.1)
 	assert_float(r.get("budget_in", 0.0)).is_equal_approx(went, 0.01)
 
 
 ## A block goes the same way, and the battle log says once what held it. RED: the answer that knew the reason was thrown away for a second one.
-func test_the_computers_block_says_what_holds_it(epoch: int, went: float, said: String, test_parameters := [
-	[NEW, 9.0, "Difficult Terrain: Block moves at most 9\" (6\" and the 3.0\" rolled)"], [NEW - 1, 6.0, "Difficult Terrain: Block moves at most 6\""]]) -> void:
+func test_the_computers_block_says_what_holds_it(epoch: int, went: float, test_parameters := [[NEW, 9.0], [NEW - 1, 6.0]]) -> void:
 	_t = await SkirmishTable.boot(self, "S")
 	_t.need_epoch(epoch)
 	var u := _t.unit("aofr", 2, "Block", 10, 1, 0.0, -5.0)
@@ -191,6 +190,7 @@ func test_the_computers_block_says_what_holds_it(epoch: int, went: float, said: 
 	assert_bool(r.has("pose")).override_failure_message("fixture: no block: %s" % [r]).is_true()
 	assert_float(from.distance_to(tray.global_position) / INCH).override_failure_message("%s" % [_t.lines]).is_equal_approx(went, 0.1)
 	assert_float(r.get("budget_in", 0.0)).is_equal_approx(went, 0.01)
+	var said := "Difficult Terrain: Block moves at most 9\" (6\" and the 3.0\" rolled)" if epoch == NEW else "Difficult Terrain: Block moves at most 6\""
 	assert_int(_t.lines.count(said)).override_failure_message("%s" % [_t.lines]).is_equal(1)
 	assert_int(_t.count("Difficult Terrain: ")).is_equal(1)
 
