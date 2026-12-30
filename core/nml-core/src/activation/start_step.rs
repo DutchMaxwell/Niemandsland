@@ -38,6 +38,13 @@ pub(crate) fn said(own_in: f64) -> String {
     if own_in > 0.0 { format!(" ({DIFFICULT_MOVE_CAP_IN:.0}\" and the {own_in:.1}\" rolled)") } else { String::new() }
 }
 
+/// The whole limit with its two parts, one decimal where the sum is not whole.
+pub(crate) fn most(own_in: f64) -> String {
+    let all = DIFFICULT_MOVE_CAP_IN + own_in;
+    let places = usize::from((all - all.round()).abs() >= 0.05);
+    format!("{all:.places$}\"{}", said(own_in))
+}
+
 /// What is left of each model's path (world XZ metres) after its first `first_in` inches, climbs and paid drops counted as the walk
 /// counts them. A model that went no further has none. `first_in` empty: the paths as they are. `who` = the member of each model.
 pub(crate) fn rest<'a>(state: &State, si: usize, who: &[usize], terrain: &Terrain, paths: &'a [Vec<[f64; 2]>], first_in: &[f64], seams: Seams) -> Cow<'a, [Vec<[f64; 2]>]> {
