@@ -1016,6 +1016,7 @@ func test_the_guest_lock_ends_with_the_role() -> void:
 	MapHost.set_pick(_main, "vip")
 	await Boot.settle(get_tree())
 	_assert_controls_locked()
+	MapHost.drop_open_choices(_main)
 	MapHost.disconnect_pressed(_main)
 	await Boot.settle(get_tree())
 	for entry: Dictionary in snapshot:
@@ -2133,7 +2134,7 @@ func test_round550_every_pick_holds_the_grid_and_drop_frees_it(kind: String, tes
 	_ed.rotation_slider.value = 30.0
 	await get_tree().process_frame
 	assert_float(_ed.grid_rotation_degrees).override_failure_message("%s turned the grid" % kind).is_equal_approx(0.0, 0.001)
-	_main._solo_drop_open_choices()
+	MapHost.drop_open_choices(_main)
 	await Boot.settle(get_tree())
 	await _open_offline()
 	assert_bool(_ed.rotation_slider.editable).override_failure_message("%s: dropping kept the slider locked" % kind).is_true()
