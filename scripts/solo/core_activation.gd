@@ -1896,6 +1896,7 @@ static func drive(main, h: int, unit: GameUnit, transcript: Array, ai: bool,
 	var landed: Dictionary = resume.get("landed", {})
 	if not cx.is_empty():
 		landed["cx"] = cx   # `_land_spell_buffs` reads the planned casts from here
+		cx["slots"] = (cx.get("session") as Dictionary).get("slots") if cx.get("session") is Dictionary and (cx["session"] as Dictionary).has("slots") else _caster_slots_of(main, h)
 	for e in transcript:
 		if str((e as Dictionary).get("t", "")) != "intent":
 			continue
@@ -2177,8 +2178,11 @@ static func drive(main, h: int, unit: GameUnit, transcript: Array, ai: bool,
 		var leg_before: String = main._solo_leg
 		if not mapped.is_empty():
 			main._solo_leg = str(mapped[1])   # AI-G4 H1a: dice.jsonl's `leg` of the roll
+		if kind == "cast" and not cx.is_empty():
+			main._cast_on_faces = func(f: Array) -> void: _cast_thrown(main, cx, r, f, true)
 		var faces: Array = known if known != null else await main._owner_roll(roller, int(r["faces"]), int(r["target"]), tray_kind, purpose,
 			{"label": label, "what": purpose if not purpose.is_empty() else "%s dice" % kind}, AttackRecord.seat_of(resume, roller, kind))
+		main._cast_on_faces = Callable()
 		replies.append([asked, faces])
 		stood = replies.size()
 		main._solo_leg = leg_before
@@ -2352,6 +2356,15 @@ static func _cast_targets(c: Dictionary) -> Array:
 	return (c.get("targets", []) as Array).filter(func(t: Variant) -> bool: return t is GameUnit and not SoloController.unit_gone(t as GameUnit))
 
 
+static func _caster_slots_of(main, h: int) -> Dictionary:
+	var out := {}
+	var plain: Dictionary = (main.solo_controller as SoloController)._core_node_ready().plain_of(h)
+	for key in plain.units:
+		var numbers: Array = plain.units[key].get("model_numbers", [])
+		if not numbers.is_empty(): out[key] = numbers.map(func(n: Variant) -> int: return int(n) - 1)
+	return out
+
+
 static func _name_cast_caster(cx: Dictionary, r: Dictionary) -> void:
 	var cur: Dictionary = cx.get("cur", {})
 	var caster: Variant = _cast_of(cx).get("caster")
@@ -2364,7 +2377,8 @@ static func _name_cast_caster(cx: Dictionary, r: Dictionary) -> void:
 	if slot < 0:
 		cur["caster"] = -1
 		return
-	var durable := CasterGroupPick.model_at(unit, slot)
+	var alive: Array = ((cx.get("slots", {}) as Dictionary).get(unit.unit_id, []) as Array).filter(func(n: Variant) -> int: return int(n) >= 0)
+	var durable := int(alive[slot]) if slot < alive.size() else -1
 	if durable < 0:
 		cur["caster"] = -1
 		return
@@ -2479,7 +2493,7 @@ static func _land_interference(main, cx: Dictionary, payers: Array, n: int) -> v
 
 
 ## CC-12b: after the cast die: the core's own target number reads the face as the table does; the seal ends with the outcome.
-static func _cast_thrown(main, cx: Dictionary, r: Dictionary, faces: Array) -> void:
+static func _cast_thrown(main, cx: Dictionary, r: Dictionary, faces: Array, lock_only := false) -> void:
 	var cur: Dictionary = cx["cur"]
 	if cur.is_empty():
 		return
@@ -2494,7 +2508,7 @@ static func _cast_thrown(main, cx: Dictionary, r: Dictionary, faces: Array) -> v
 			and _cast_activation_runs(main, cx, caster as GameUnit):
 		var unit := caster as GameUnit
 		var bearer := int(cur.get("caster", -1))
-		if bearer < 0:
+		if bearer < 0 and not lock_only:
 			var why := "Caster Group: %s cast and the core named no caster; the lock stays open" % unit.get_name()
 			push_warning(why)
 			if main.has_method("_log_rule_event"):
@@ -2503,6 +2517,7 @@ static func _cast_thrown(main, cx: Dictionary, r: Dictionary, faces: Array) -> v
 			var pick := unit.caster_group_pick()
 			if bearer != int(pick[0]) or not bool(pick[1]):
 				main._sync_unit_property(unit, "caster_pick", [bearer, true])
+	if lock_only: return
 	if int(cur["seal"]) > 0:
 		main._vfx_emit({"k": "seal_end", "sid": int(cur["seal"]), "o": int(SpellSeal.Outcome.SUCCESS if success else SpellSeal.Outcome.FAIL),
 			"tg": _cast_targets(c).map(main._vfx_unit_eye).filter(func(e: Vector3) -> bool: return e != Vector3.INF) if success else [],
@@ -4228,6 +4243,7 @@ static func land_step(main, active: GameUnit, landings: Array, start_models: Arr
 			elif (by_slot[slot] if slot >= 0 and slot < by_slot.size() else null) != m:
 				push_error("CoreActivation.land_step: slot %d of %s is not the model at %s" % [slot, entry["unit"], lm["at"]])
 			done[landed_key] = m
+			if bool(lm["dead"]) and slot >= 0 and slot < (done.get("cx", {}).get("slots", {}).get(lgu.unit_id, []) as Array).size(): done["cx"]["slots"][lgu.unit_id][slot] = -1
 			if _taken_off(main, m, lm, done):
 				continue
 			var before := m.wounds_current
@@ -5044,6 +5060,7 @@ static func open_session(main, gu: GameUnit, rean_before: Variant = -999, again 
 		if reg != null and reg.game_unit == gu and is_instance_valid(reg.tray):
 			s["block_tray"] = reg.tray
 			s["block_start"] = main.object_manager.rest_of(reg.tray)
+	s["slots"] = _caster_slots_of(main, h)
 	_sessions[gu.unit_id] = s
 	if _defer_dangerous_morale() and (s.has("ground_before") or s.has("late_before") or s.has("morale_taken")):
 		table_paid_dangerous(gu)   # the reopened activation already paid its Dangerous test

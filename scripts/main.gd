@@ -163,6 +163,7 @@ var _success_target: int = DiceRules.TARGET_NONE
 var _success_modifier: int = 0
 var _next_roll_owner: String = ""   # attribution for the next tray roll ("AI (…)"); empty = "You" (goal 001)
 var _solo_tray_busy: bool = false   # NML-954: a _solo_tray_roll is in flight — the tray is exclusive
+var _cast_on_faces: Callable = Callable()
 var _solo_leg: String = "main"   # AI-G4 H1a: the activation leg a tray roll belongs to ("spell" inside the cast leg; dice.jsonl `leg`)
 var _solo_act_flags: Dictionary = {}   # H-DANG-CUT: the board's `_solo_unit_flags` taken BEFORE the dangerous test, handed to the cast leg's `pre` diff
 var _next_roll_purpose: String = ""   # what the roll is about — tray label + MP context (community #170)
@@ -8695,6 +8696,7 @@ func _solo_tray_roll(count: int, success_target: int, owner: String, roll_kind: 
 	else:
 		dice_roller_control.roll()
 		await dice_roller_control.roll_finnished
+		if _cast_on_faces.is_valid(): _cast_on_faces.call(_faces_in_order(dice_roller_control.per_dice_result()))
 		await _solo_pace_hold(SoloController.Pace.RESOLVE)
 	return _solo_tray_finish(count, success_target, owner, roll_kind, prev)
 

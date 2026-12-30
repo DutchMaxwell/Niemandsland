@@ -150,6 +150,7 @@ func _cx(fake: FakeMain, caster: GameUnit, durable := -1) -> Dictionary:
 	var cx := CoreActivation.cast_context(fake, {"casts": [{"caster": caster, "name": "Bolt",
 		"spell": {"effect": {"kind": "buff"}}, "targets": []}]})
 	cx["cur"] = {"idx": 0, "seal": 0, "caster": durable}
+	cx["slots"] = {caster.unit_id: (_plain(caster).get("model_numbers", []) as Array).map(func(n: Variant) -> int: return int(n) - 1)}
 	return cx
 
 
