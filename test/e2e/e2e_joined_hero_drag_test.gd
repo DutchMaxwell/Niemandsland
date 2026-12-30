@@ -353,6 +353,31 @@ func test_the_version_before_rolls_nothing_for_the_hero() -> void:
 	assert_float(went).override_failure_message("%.2f\"\n%s" % [went, _said()]).is_between(5.7, 6.05)
 
 
+## The automatic move asks what the computer's move asks: advance and rush as far as the one who goes least far, a charge each
+## bearer's own band, and the preview ring the furthest of them. Two enemy models stand just past 12" of both.
+@warning_ignore("unused_parameter")
+func test_an_automatic_move_counts_each_bearers_own_roll(hero: bool, test_parameters := [[true], [false]]) -> void:
+	await _table("H", {"epoch": OWN_ROLLS, "faction": "wolf_brothers", "own": ROLLING_HERO if hero else [[], ["Wolfborn"]], "foe_x": 1.7})
+	var bearer := _seer if hero else _guard
+	var other := _guard if hero else _seer
+	var more := float((_guard.unit_properties["bounding_roll"]["in"] as Dictionary).get(bearer.unit_id, 0.0))
+	assert_float(more).override_failure_message(_said()).is_between(1.0, 3.0)
+	var sc: SoloController = _t.main.solo_controller
+	var away: Vector3 = sc.unit_centre(_guard) + Vector3(0.0, 0.0, 30.0 * INCH)
+	assert_float(float(sc.player_intent(_guard, AiDecision.Action.ADVANCE, null, away).get("band_in", 0.0))).is_equal(6.0)
+	var charge: Dictionary = sc.player_intent(_guard, AiDecision.Action.CHARGE, _foe)
+	var own: Dictionary = charge.get("charge_own", {})
+	assert_float(float(own.get(bearer.unit_id, 0.0))).override_failure_message(str(charge.get("refused", own))).is_equal(12.0 + more)
+	assert_float(float(own.get(other.unit_id, 0.0))).override_failure_message(str(charge.get("refused", own))).is_equal(12.0)
+	await _t.main.solo_begin_auto(_guard, AiDecision.Action.CHARGE)
+	var model := _guard.models[0] as ModelInstance
+	var band := model.node.get_node(RangeRingController.SPELL_PREVIEW_NODE_NAME).find_children("*", "MeshInstance3D", true, false)
+	var ring: float = ((band[0] as MeshInstance3D).mesh.get_aabb().size.x * 0.5 - SoloController.model_base_radius_m(model)) / INCH
+	assert_float(ring).override_failure_message(_said()).is_equal_approx(12.0 + more, 0.05)
+	_t.main._solo_end_targeting()
+	await _end_closes()
+
+
 ## One question, one owner (`NmlCore.rolled_of`): ring and drag say what the drop check says, also for who is left.
 @warning_ignore("unused_parameter")
 func test_the_roll_stays_with_its_bearer_when_the_squad_falls(own: Array, test_parameters := [[ROLLING_HERO], [[[], ["Wolfborn"]]]]) -> void:
@@ -410,3 +435,32 @@ func test_the_joined_heros_ring_shows_the_squads_roll(epoch: int, test_parameter
 	assert_str(_ring(_seer)).contains("Advance %d\"" % (6 + more))
 	var went := await _drag("hero", 11.0)
 	assert_float(went).override_failure_message("%.2f\"\n%s" % [went, _said()]).is_between(5.7 + more, 6.05 + more)
+
+
+## A cast hands the core the Hero who stood still as well. A flying squad with a plain Hero under an enemy's lent Difficult
+## Terrain: the squad walks 4" out and 4" back while he stands. The whole placement is held to 6", and the cast's is too.
+func test_the_casts_placement_is_held_like_the_whole_one_when_the_hero_stood() -> void:
+	await _table("S", {"own": [[], ["Flying"]], "epoch": 248, "start": false})
+	var effect := CoreActivation.cast_effect_of("Aura of Pestilence", {"kind": "utility"}, 248)
+	_guard.unit_properties["spell_records"] = [CoreActivation.rules_core().spell_record(
+		SpellsRegistry.effect_fields("Aura of Pestilence", effect), false, false, 248)]
+	assert_bool(await _t.start(_guard)).override_failure_message(_said()).is_true()
+	var h := CoreActivation.capture(_t.main)
+	var at: Array = _guard.get_alive_models().map(func(m: ModelInstance) -> Vector3: return _t.main.object_manager.resting_position(m.node))
+	var trails: Array = at.map(func(p: Vector3) -> PackedVector2Array:
+		return PackedVector2Array([Vector2(p.x, p.z), Vector2(p.x + 4.0 * INCH, p.z), Vector2(p.x, p.z)]))
+	var walked := {"t": "placed", "positions": at, "trails": trails}
+	var whole := walked.duplicate(true)
+	for m: ModelInstance in _seer.get_alive_models():
+		whole.positions.append(_t.main.object_manager.resting_position(m.node))
+		whole.trails.append(PackedVector2Array())
+	var core: Object = _t.main.solo_controller._core_node_ready()
+	var cast: Array = CoreActivation._cast_placed(_t.main, _guard, {"transcript": [walked]})
+	for row: Dictionary in [whole] + cast:
+		var r: Dictionary = core.check_move(h, _guard.unit_id, {"mode": AiDecision.Action.RUSH,
+			"positions": PackedVector3Array(row.positions), "trails": row.trails}, true)
+		assert_bool(bool(r.get("ok", false))).override_failure_message("%d models: %s\n%s" % [row.positions.size(), r, _said()]).is_false()
+		assert_str(str(r.get("reason", ""))).contains("Difficult")
+	core.release(h)
+	# who walked nothing sends no placement: the unit keeps its Hold
+	assert_array(CoreActivation._cast_placed(_t.main, _guard, {"transcript": []})).is_empty()

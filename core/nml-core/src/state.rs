@@ -671,6 +671,9 @@ pub struct State {
     /// Per unit: rule -> how many of its models had it from their items when the game began (auras aside; fallen models
     /// count). Empty, or a unit past the end = none, as every record before them.
     pub carried_rules: Vec<Rc<std::collections::BTreeMap<String, i64>>>,
+    /// Per unit what each of its models carried when the board was read, and which of them stands in each slot now (`returned_gear`);
+    /// empty below pending epoch 256.
+    pub outfits: Rc<Vec<crate::returned_gear::Outfit>>,
     /// AoF: Regiments (RG-01, design L14): per unit, the pose the table set on a regiment's tray, `None` for every other
     /// unit. EMPTY = no unit carries one (every record before it, every other game system: readers use `regiment::block`).
     pub regiment: Vec<Option<RegimentPose>>,
@@ -1044,6 +1047,7 @@ impl State {
     /// Tray-exact S1b: slot `i` of unit `u` left the table — its kit goes with it, so `kits`
     /// stays slot-aligned with `positions`. A no-op when the unit carries none.
     pub fn kit_remove(&mut self, u: usize, i: usize) {
+        crate::returned_gear::falls(self, u, i);
         if let Some(k) = self.kits.get_mut(u).filter(|k| i < k.len()) {
             Rc::make_mut(k).remove(i);
         }
@@ -1096,6 +1100,7 @@ impl State {
     /// Tray-exact S1b: the unit's slots changed in a way no kit can follow (all models gone,
     /// or a body came back whose kit is unknown) — it carries none from here (slot order).
     pub fn kits_drop(&mut self, u: usize) {
+        crate::returned_gear::forget(self, u);
         if let Some(k) = self.kits.get_mut(u).filter(|k| !k.is_empty()) {
             *k = Rc::new(Vec::new());
         }
@@ -1250,6 +1255,7 @@ impl State {
     /// Permute the first `r` model slots of unit `u` by `perm` (new slot -> old slot), as
     /// `align_restored_slots` does; a non-empty turn list moves with its radii.
     pub(crate) fn permute_models(&mut self, u: usize, r: usize, perm: &[usize]) {
+        crate::returned_gear::reorder(self, u, perm);
         let old_r: Vec<f64> = self.radii[u][..r].to_vec();
         for (new_slot, &old_slot) in perm.iter().take(r).enumerate() {
             Rc::make_mut(&mut self.radii)[u][new_slot] = old_r[old_slot];

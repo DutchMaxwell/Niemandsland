@@ -11,6 +11,7 @@ const NOT_NEEDED := -1   # nobody else can start here
 const NOT_NOW := "This unit cannot be activated now."
 const COMPUTER := 0      # in the place of a seat: the computer's turn, whoever's table plays it
 const COMPUTER_PLAYS := "Wait for the computer to finish its activation."
+const ROUND_TURNS := "Wait until the next round has begun."
 
 
 ## The one start that waits for the host's answer.
@@ -29,14 +30,15 @@ static var open_grant: Dictionary = {}   # at the host, until that start is told
 
 ## Waits until `gu` (null: the next unit of the computer) may start: the number of the grant, for `give_back`, or 0. The player
 ## reads why not.
-static func ask(main, gu: GameUnit) -> int:
+## `any_time`: what a player may do on any side's turn and with a spent unit; it waits only for who plays.
+static func ask(main, gu: GameUnit, any_time := false) -> int:
 	var nm: Node = main.network_manager
 	if nm == null or not nm.table_number.known() or not CoreActivation.applies(main):   # no number: no room, nobody to ask
 		return NOT_NEEDED
 	var no: String = main.only_to_look_at() if _asked == null else WAITING
 	_count += 1
 	var start := {"nr": _count, "unit": gu.unit_id if gu != null else "", "round": main.opr_army_manager.current_round,
-		"table": nm.table_number.wire()}
+		"table": nm.table_number.wire(), "any_time": any_time}
 	if no == "" and nm.is_host:
 		no = _judge(main, start, nm.host_seat if gu != null else COMPUTER, 1)
 	if no != "" and gu != null:
@@ -124,10 +126,11 @@ static func _free(peer: int, nr: int) -> void:
 		open_grant = {}
 
 
-## The host's Next Round waits while a start is granted and not told yet, and while its computer has a turn, played or still
-## asked for; the player reads whose it is.
+## The host's Next Round waits while a start is granted and not told yet, while its computer has a turn, played or still
+## asked for, and while a round closes or begins (a question of it may be open on another screen); the player reads which.
 static func holds_the_round(main) -> bool:
-	var why: String = open_grant.get("why", COMPUTER_PLAYS if main._solo_ai_busy and main._online_ai_room() else "")
+	var why: String = open_grant.get("why", COMPUTER_PLAYS if main._solo_ai_busy and main._online_ai_room() \
+			else ROUND_TURNS if main._solo_round_flow > 0 else "")
 	if why != "":
 		main._show_toast(why)
 	return why != ""
@@ -145,6 +148,9 @@ static func _judge(main, start: Dictionary, seat: int, peer: int) -> String:
 	if no != "" or seat == COMPUTER:
 		return no
 	var gu := army.get_game_unit_by_id(str(start.get("unit", "")))
+	if start.get("any_time") == true and gu != null and main.unit_owner_slot(gu.unit_properties) == seat:
+		open_grant = {"peer": peer, "nr": start.get("nr"), "why": _wait_for(main, seat, gu.get_name())}
+		return no
 	if gu == null or gu.is_activated or main.unit_owner_slot(gu.unit_properties) != seat or main._reserve_refusal_text(gu) != "" \
 			or main._solo_coordinate_hold_active() and main._solo_coordinate_hold_id != gu.get_instance_id():
 		return NOT_NOW
@@ -169,7 +175,7 @@ static func _who_plays(main, seat: int, peer: int) -> String:
 	if main._solo_ai_busy and not own:
 		return COMPUTER_PLAYS
 	if main._solo_round_flow > 0 and not own:   # it closes or begins: its dice and questions come first, and who opens the next one
-		return "Wait until the next round has begun."
+		return ROUND_TURNS
 	return open_grant.get("why", "" if CoreActivation.settling.is_empty() else "Wait until the interrupted attack is settled.")
 
 
@@ -178,6 +184,17 @@ static func _wait_for(main, seat: int, unit: String) -> String:
 	if peer == 0:   # their name went with the connection
 		return "Wait. %s: its player is away." % unit
 	return "Wait. %s is playing %s." % [main._peer_display_name(peer), unit]
+
+
+## The player takes `unit` off the table for a copy (Reinforcement) through `leave` when nobody plays. One that may not leave
+## hears why at once, and a unit whose own activation is open has the host's word already.
+static func reinforcement(main, unit: GameUnit, leave: Callable) -> void:
+	var at_once: bool = unit == null or CoreActivation.session_open(unit.unit_id) \
+			or SoloController.reinforcement_refusal(unit) != ""
+	var grant: int = NOT_NEEDED if at_once else await ask(main, unit, true)
+	if grant != 0:
+		await leave.call()
+	give_back(main, grant)
 
 
 static func _say_waiting(main, mine: Asked) -> void:

@@ -93,6 +93,9 @@ var _regiment_wound_dialog_pool_max: int = 0
 ## Plan 2.8: the wounds dialog edits the model BEFORE it emits, so the "from" wounds are kept here.
 var _wounds_edit_model: ModelInstance = null
 var _wounds_edit_from: int = 0
+## The unit whose figure the open wounds card edits (per-model or pooled regiment); null while closed.
+var _wounds_dialog_unit: GameUnit = null
+var _ending_fallen_units: Dictionary = {}
 
 ## Is the radial menu scene loaded
 var _menu_scene: PackedScene = null
@@ -239,7 +242,8 @@ func open_menu(screen_position: Vector2, selected_objects: Array) -> void:
 		return
 
 	# Army tray: offer to return this player's fully-destroyed (casualty-wiped) units, which have
-	# no clickable model of their own. Their hidden model nodes revive at their last spot.
+	# no clickable model of their own, and Reinforcement for a destroyed carrier. Their hidden
+	# model nodes revive at their last spot.
 	if first_obj.is_in_group("army_tray"):
 		var tray_player: int = int(first_obj.get_meta("player_id", 0))
 		radial_menu.open(screen_position,
@@ -247,9 +251,9 @@ func open_menu(screen_position: Vector2, selected_objects: Array) -> void:
 			{"army_tray_player": tray_player})
 		return
 
-	# A DEAD loose model parked on the tray: the ONLY action is revive. Whole-unit-destroyed →
-	# revive the whole unit; otherwise revive just this model. (Regiment casualties never reach
-	# here — they stay in the block, not parked as clickable dead models.)
+	# A DEAD loose model parked on the tray: revive (whole unit when fully destroyed, otherwise just
+	# this model) and, for a Reinforcement carrier, the rule's own entry. (Regiment casualties never
+	# reach here — they stay in the block, not parked as clickable dead models.)
 	# Gate on dead_slot (J3): revive is offered ONLY on a genuinely tray-parked model, never on a
 	# delete-hidden wrapper or a blood stain that raycast through to one.
 	if bool(first_obj.get_meta("deleted", false)) and first_obj.has_meta("dead_slot"):
@@ -257,6 +261,7 @@ func open_menu(screen_position: Vector2, selected_objects: Array) -> void:
 		if dead_unit != null:
 			context["revive_unit"] = dead_unit
 			context["revive_model"] = UnitUtils.get_model_instance(first_obj)
+			context["game_unit"] = dead_unit
 			# Multi-revive (G3): offer "revive this unit's N dead" and "revive N selected dead".
 			var unit_dead: int = 0
 			for m in (dead_unit as GameUnit).models:
@@ -267,7 +272,9 @@ func open_menu(screen_position: Vector2, selected_objects: Array) -> void:
 				if is_instance_valid(o) and bool(o.get_meta("deleted", false)):
 					sel_dead.append(o)
 			context["selection_dead"] = sel_dead
-			radial_menu.open(screen_position, RadialMenu.create_dead_model_menu(unit_dead, sel_dead.size()), context)
+			var dead_items := RadialMenu.create_dead_model_menu(unit_dead, sel_dead.size())
+			dead_items.append_array(RadialMenu.reinforcement_items(dead_unit))
+			radial_menu.open(screen_position, dead_items, context)
 		return
 
 	# An EMBARKED model parked on the tray (NML-105): the only action is disembarking its unit —
@@ -518,6 +525,13 @@ func _on_action_selected(action_id: String, context: Dictionary) -> void:
 		_return_destroyed_unit(action_id.trim_prefix("return_unit_"))
 		return
 
+	# Reinforcement of a destroyed carrier from the army tray ("reinforce_unit_<unit_id>").
+	if action_id.begins_with("reinforce_unit_"):
+		var reinforce_unit = army_manager.get_game_unit_by_id(action_id.trim_prefix("reinforce_unit_")) if army_manager != null else null
+		if reinforce_unit != null:
+			ActionReservation.reinforcement(get_node("/root/Main"), reinforce_unit, _begin_reinforcement.bind({"game_unit": reinforce_unit}))
+		return
+
 	# Transport unload entries are dynamic too ("unload_cargo_<index>", NML-105).
 	if action_id.begins_with("unload_cargo_"):
 		var cargo_list: Array = context.get("cargo_units", [])
@@ -560,7 +574,7 @@ func _on_action_selected(action_id: String, context: Dictionary) -> void:
 		"solo_speed_feat":
 			_solo_spend_speed_feat(context)
 		"reinforce":
-			_begin_reinforcement(context)
+			ActionReservation.reinforcement(get_node("/root/Main"), _get_game_unit_from_context(context), _begin_reinforcement.bind(context))
 		"select_unit":
 			_select_entire_unit(context)
 		"wounds":
@@ -675,6 +689,7 @@ func _open_wounds_dialog(context: Dictionary) -> void:
 		return
 	_wounds_edit_model = model
 	_wounds_edit_from = model.wounds_current
+	_wounds_dialog_unit = model.unit as GameUnit if model.unit is GameUnit else null
 
 	if wounds_dialog:
 		wounds_dialog.open(model)
@@ -723,6 +738,9 @@ func _toggle_activation(context: Dictionary, marker_correction := false) -> void
 	var coordinating := false
 	var ended := false   # one-core P3 step 52c: this press ended an activation (a round end below refreshes the flag)
 	if game_unit.is_activated:
+		var table := get_node_or_null("/root/Main")
+		if table != null and table.has_method("coordinate_is_asked") and table.coordinate_is_asked(game_unit):
+			return
 		# Same asymmetry the deployment gate's undo had: activate() also marks every attached hero, so
 		# clearing only the host's flag left a joined hero spent after the player un-toggled.
 		game_unit.deactivate()
@@ -881,6 +899,9 @@ func _log_manual_toggle(game_unit: GameUnit, status: String, on: bool) -> void:
 func _log_manual_revive(game_unit: GameUnit, scope: String) -> void:
 	var pid: int = int(game_unit.unit_properties.get("player_id", 1))
 	_log_manual_correction("P%d revives %s%s" % [pid, scope, game_unit.get_name()])
+	var main_node := get_node_or_null("/root/Main")
+	if main_node != null and main_node.has_method("reinforcement_taken_back"):
+		main_node.reinforcement_taken_back(game_unit)
 
 
 ## Helper to get GameUnit from context (supports both unit and model selection)
@@ -992,7 +1013,7 @@ func _begin_reinforcement(context: Dictionary) -> void:
 	var unit := _get_game_unit_from_context(context)
 	var main_node := get_node_or_null("/root/Main")
 	if unit != null and main_node != null and main_node.has_method("solo_begin_reinforcement"):
-		main_node.call("solo_begin_reinforcement", unit)
+		await main_node.call("solo_begin_reinforcement", unit)
 
 
 ## Delayed Action / "Pass Turn" (wave 5). Deliberately NOT routed through _toggle_activation: a pass
@@ -1156,6 +1177,8 @@ func _delete_unit(context: Dictionary) -> void:
 	if army_manager != null and army_manager.transport_capacity(game_unit) > 0:
 		for cu in army_manager.cargo_units(game_unit):
 			if army_manager.set_unit_embarked(cu as GameUnit, null, false):
+				# Before the transport's own end is told: the other table would take it for destroyed with its cargo aboard.
+				SoloController.tell_embarked(network_manager, cu as GameUnit, game_unit, false)
 				_travel_transport_log("%s is unloaded (transport removed from the table)" % str((cu as GameUnit).unit_properties.get("name", "unit")))
 
 	# A LOOSE unit is not destroyed permanently: every model is parked (desaturated) on the tray,
@@ -1412,7 +1435,13 @@ func _returnable_units_for_player(player_id: int) -> Array:
 		var uname: String = UnitUtils.get_unit_display_name(game_unit.models[0].node) if not game_unit.models.is_empty() and game_unit.models[0].node else game_unit.get_name()
 		if not game_unit.is_destroyed():
 			uname = "%s — revive %d dead" % [uname, dead_count]
-		out.append({"id": game_unit.unit_id, "name": uname})
+		var entry := {"id": game_unit.unit_id, "name": uname}
+		if game_unit.is_destroyed():
+			var reinforce_items: Array = RadialMenu.reinforcement_items(game_unit)
+			if not reinforce_items.is_empty():
+				entry["reinforce"] = true
+				entry["reinforce_tooltip"] = (reinforce_items[0] as RadialMenu.RadialMenuItem).tooltip
+		out.append(entry)
 	return out
 
 
@@ -1487,6 +1516,39 @@ func _on_wounds_changed(model: ModelInstance, new_wounds: int) -> void:
 func _on_wounds_dialog_closed() -> void:
 	_regiment_wound_dialog_tray = null
 	_regiment_wound_dialog_pool_max = 0
+	var edited := _wounds_dialog_unit
+	_wounds_dialog_unit = null
+	if edited != null:
+		_end_fallen_units_activation(edited)
+
+
+## A unit whose last figure fell by the wounds card during its own open activation has no living figure left to press
+## End. The table that took the figure ends the activation once the card is closed; Plus in the open card may give the
+## figure back first. A card still open on the unit or a result still running waits first; a seat in the
+## lost-connection settlement waits for that settlement to clear and is then ended here if its activation is
+## still open, so a fallen unit is never left without an End. Online only its own player's table ends it.
+func _end_fallen_units_activation(unit: GameUnit) -> void:
+	var game_unit := CoreActivation.acting(unit)
+	if game_unit == null or _ending_fallen_units.has(game_unit.unit_id):
+		return
+	var unit_id := game_unit.unit_id
+	_ending_fallen_units[unit_id] = true
+	var main_node := get_node_or_null("/root/Main")
+	while main_node != null and is_instance_valid(main_node) \
+			and (_wounds_card_on(game_unit) or CoreActivation.result_open(main_node)):
+		await main_node.get_tree().process_frame
+	if main_node == null or not is_instance_valid(main_node) or not is_instance_valid(game_unit) \
+			or not CoreActivation.session_open(unit_id) or game_unit.is_activated \
+			or not SoloController.unit_gone(game_unit) or _foreign_activation_refused(game_unit):
+		_ending_fallen_units.erase(unit_id)
+		return
+	await card_end_activation(game_unit)
+	_ending_fallen_units.erase(unit_id)
+
+
+func _wounds_card_on(game_unit: GameUnit) -> bool:
+	return wounds_dialog != null and wounds_dialog.visible and _wounds_dialog_unit != null \
+		and CoreActivation.acting(_wounds_dialog_unit) == game_unit
 
 
 ## If the model belongs to a regiment movement-tray block, re-rank the block so the
@@ -1524,6 +1586,7 @@ func _open_regiment_wounds_dialog(context: Dictionary) -> void:
 	# Stash the tray + pool so the wounds_changed handler can resolve back to the regiment.
 	_regiment_wound_dialog_tray = tray
 	_regiment_wound_dialog_pool_max = pool
+	_wounds_dialog_unit = gu
 	if wounds_dialog:
 		wounds_dialog.open(proxy)
 	else:

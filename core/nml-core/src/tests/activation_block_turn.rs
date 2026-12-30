@@ -42,7 +42,7 @@ fn placed(st: &State, deg: f64, east: f64) -> (Vec<[f64; 3]>, BlockPose) {
     let centre = [from.centre[0] + east * INCHES_TO_METERS, from.centre[1], from.centre[2]];
     let to = Block { centre, facing_rad: from.facing_rad + deg.to_radians(), ..from };
     let at = st.positions[0].iter().chain(&st.positions[1]).map(|p| to.to_world(from.to_local(*p))).collect();
-    (at, BlockPose { anchor: to.to_world([0.0, to.half_extents[1]]), facing_rad: to.facing_rad, ranks: None })
+    (at, BlockPose { anchor: to.to_world([0.0, to.half_extents[1]]), facing_rad: to.facing_rad, ranks: None, walk: None })
 }
 
 /// The drop, then End with `declared` (and a shot at "b" where asked).
@@ -163,7 +163,7 @@ fn a_joined_hero_turns_with_the_block_or_the_unit_has_moved() {
     let from = block(&st, 0).unwrap();
     let to = Block { facing_rad: std::f64::consts::FRAC_PI_2, ..from };
     let turn = |p: &[f64; 3]| to.to_world(from.to_local(*p));
-    let pose = BlockPose { anchor: to.to_world([0.0, to.half_extents[1]]), facing_rad: to.facing_rad, ranks: None };
+    let pose = BlockPose { anchor: to.to_world([0.0, to.half_extents[1]]), facing_rad: to.facing_rad, ranks: None, walk: None };
     for (hero, held) in [(turn(&st.positions[1][0]), true), ([0.3 + 3.0 * INCHES_TO_METERS, 0.0, 0.075], false)] {
         let at: Vec<_> = st.positions[0].iter().map(turn).chain([hero]).collect();
         let t = [Input::Begin, Input::Placed { pose: Some(pose), at, trails: vec![], free: false }];
@@ -218,12 +218,12 @@ fn a_turn_after_a_lost_rank_is_still_a_hold() {
     st.positions[0] = (0..5).map(|i| [0.25 + 0.025 * f64::from(i), 0.0, 0.1]).collect();
     st.positions[1] = vec![[1.0, 0.0, -0.5]];   // the Hero, on his own here, stands far off
     st.regiment[0] = Some(RegimentPose { facing_rad: 0.0, anchor: [0.3, 0.0, 0.1125], frontage: 5, start_models: 6 });
-    let deep = BlockPose { anchor: [0.0; 3], facing_rad: 0.0, ranks: Some(2) };
+    let deep = BlockPose { anchor: [0.0; 3], facing_rad: 0.0, ranks: Some(2), walk: None };
     let from = block(&crate::regiment::walked(&st, 0, Some(deep)), 0).unwrap();
     for (deg, shoot) in [(90.0_f64, false), (30.0, true)] {
         let to = Block { facing_rad: deg.to_radians(), ..from };
         let at: Vec<_> = st.positions[0].iter().map(|p| to.to_world(from.to_local(*p))).collect();
-        let pose = BlockPose { anchor: to.to_world([0.0, from.half_extents[1]]), facing_rad: to.facing_rad, ranks: Some(2) };
+        let pose = BlockPose { anchor: to.to_world([0.0, from.half_extents[1]]), facing_rad: to.facing_rad, ranks: Some(2), walk: None };
         let order = [Input::Begin, Input::Placed { pose: Some(pose), at, trails: vec![], free: false }, intent(RUSH, shoot.then_some("b"))];
         let lines = match step_activation(&statics, &st, "a", &table(), seams(BLOCK), &order, true) {
             ActStep::NeedRoll { kind: "attack", lines, .. } if shoot => lines,   // Rush refuses nothing: the volley is rolled
@@ -249,11 +249,11 @@ fn a_rolled_step_after_a_lost_rank_is_measured_at_the_walks_depth() {
     st.positions[0] = (0..5).map(|i| [0.25 + 0.025 * f64::from(i), 0.0, 0.1]).collect();
     st.positions[1] = vec![[1.0, 0.0, -0.5]];
     st.regiment[0] = Some(RegimentPose { facing_rad: 0.0, anchor: [0.3, 0.0, 0.1125], frontage: 5, start_models: 6 });
-    let deep = BlockPose { anchor: [0.0; 3], facing_rad: 0.0, ranks: Some(2) };
+    let deep = BlockPose { anchor: [0.0; 3], facing_rad: 0.0, ranks: Some(2), walk: None };
     let from = block(&crate::regiment::walked(&st, 0, Some(deep)), 0).unwrap();
     let to = Block { centre: [from.centre[0], from.centre[1], from.centre[2] + 0.2 * INCHES_TO_METERS], facing_rad: 30.0_f64.to_radians(), ..from };
     let placed = st.positions[0].iter().map(|p| to.to_world(from.to_local(*p))).collect();
-    let pose = BlockPose { anchor: to.to_world([0.0, from.half_extents[1]]), facing_rad: to.facing_rad, ranks: Some(2) };
+    let pose = BlockPose { anchor: to.to_world([0.0, from.half_extents[1]]), facing_rad: to.facing_rad, ranks: Some(2), walk: None };
     let drop = Drop { mode: ADVANCE, placed, pose: Some(pose), ..Default::default() };
     let walked = super::rolled_hold::walked_each(&st, 0, &drop, seams(BLOCK), &table()).expect("a way the judge takes")[0].1;
     assert!((walked - 0.2).abs() < 0.02, "walked {walked}");
@@ -334,7 +334,7 @@ fn a_block_turn_only_is_reported_with_and_without_hero() {
     let from = block(&st_solo, 0).unwrap();
     let to = Block { facing_rad: from.facing_rad + 45.0_f64.to_radians(), ..from };
     let at_solo: Vec<_> = st_solo.positions[0].iter().map(|p| to.to_world(from.to_local(*p))).collect();
-    let pose_solo = BlockPose { anchor: to.to_world([0.0, to.half_extents[1]]), facing_rad: to.facing_rad, ranks: None };
+    let pose_solo = BlockPose { anchor: to.to_world([0.0, to.half_extents[1]]), facing_rad: to.facing_rad, ranks: None, walk: None };
     assert!(block_only_turned(&st_solo, 0, ADVANCE, &at_solo, Some(pose_solo), BLOCK), "single block 45 deg turn is Hold");
 }
 

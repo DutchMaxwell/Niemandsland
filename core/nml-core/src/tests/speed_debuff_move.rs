@@ -20,6 +20,9 @@ fn the_shorter_advance_belongs_to_one_base_even_when_its_neighbour_walks_further
     Rc::make_mut(&mut st.radii)[0] = vec![0.64 * INCHES_TO_METERS; 2];
     let terrain = Terrain::default();
     let band = |i, s| model_allowance(&statics, &st, 0, i, s, &terrain);
+    let rings = |n| crate::activation::mover_preview(&statics, &st, (0, n), 1., s, &terrain);
+    assert_eq!(rings(1), Some([5., 9., 9.]));
+    assert_eq!(rings(2), Some([7., 13., 13.]));
     assert_eq!(band(1, s).advance, 6.);
     assert_eq!(band(0, Seams { rules_epoch: 246, ..s }).advance, 6.);
     let walk = |x: f64, z: f64| {
@@ -119,7 +122,8 @@ fn the_hero_keeps_his_own_limit_until_the_whole_block_moves_together() {
     st.regiment = vec![None; 4];
     st.regiment[0] = Some(crate::state::RegimentPose { facing_rad: 0., anchor: [0.; 3], frontage: 1, start_models: 1 });
     assert_eq!(charge_most(&statics, &st, 0, 0., s, &terrain), 8.);
-    assert_eq!(block_charge_band_in(&statics, &st, 0, 0., s, &terrain), 8. + DOOR_BAND_SLACK_IN + MOVE_NOISE_IN);
+    let foe = (0..st.units()).find(|&u| st.player[u] != st.player[0]).expect("an enemy");
+    assert_eq!(block_charge_bands(&statics, &st, 0, foe, 0., s, &terrain).cut, [8.; 2]);
 }
 
 #[test]
@@ -151,4 +155,14 @@ fn cancelling_the_exit_keeps_the_mark() {
     let ActStep::Cancelled { lines } = step_activation(&statics, &st, "a", &Terrain::default(), s, &t, true) else { panic!("cancel") };
     assert!(lines.iter().all(|l| l.rule != "speed_debuff"));
     assert_eq!(st.speed_debuff[0], [SpeedDebuff(0, 1)]);
+}
+
+#[test]
+fn the_table_gets_a_delta_even_when_only_a_mark_changes() {
+    let (after, _, _) = marked();
+    let mut before = after.clone();
+    before.speed_debuff.clear();
+    assert_eq!(delta_of(&before, &after)[0].speed_debuff, Some(vec![SpeedDebuff(0, 1)]));
+    assert_eq!(delta_of(&after, &before)[0].speed_debuff, Some(vec![]));
+    assert!(delta_of(&after, &after).is_empty());
 }

@@ -227,8 +227,8 @@ func test_the_switch_is_on_by_default_and_the_environment_turns_it_off() -> void
 ## Switch OFF: the transcript is sent as it always was, nobody is asked, and the core lands its automatic order (the lead
 ## model takes the three wounds and dies).
 func test_with_the_switch_off_the_landing_is_the_automatic_one(timeout := 120000) -> void:
-	# every switch OFF (strike_back is default ON since E-25, interference since one-core-cast K1, reanimation since one-core-reanimation)
-	CoreActivation._choice_on = {"feat": false, "takedown_model": false, "wound_alloc": false, "interference": false, "strike_back": false, "reanimation": false, "hero_morale": false}
+	# every switch OFF (strike_back, interference, reanimation, parry_pick and versatile_defense are default ON)
+	CoreActivation._choice_on = {"feat": false, "takedown_model": false, "wound_alloc": false, "interference": false, "strike_back": false, "reanimation": false, "parry_pick": false, "hero_morale": false, "versatile_defense": false}
 	assert_bool(CoreActivation.any_choice_enabled()).is_false()
 	_session({GUEST_PEER: 2})
 	var sc := _scenario(2)
@@ -700,6 +700,46 @@ func test_a_link_drop_throws_away_what_was_held(timeout := 120000) -> void:
 	assert_array(_wounds(asked.unit)).is_equal([3, 3, 3])
 
 
+## A cancelled wound question is the core's fallback: close the prompt and its strip, send no answer, and let
+## the very next left click select again instead of being swallowed by a question nobody waits for.
+func test_request_cancelled_closes_the_wound_prompt_and_frees_the_next_click(timeout := 120000) -> void:
+	var asked := _guest_wound_question(21)
+	var rq: Dictionary = asked["rq"]
+	_asks(rq)
+	await _wait_for_card()
+	assert_bool(SoloHarness.model_pick_open(_main)).is_true()
+	assert_bool(WoundPromptFacade.strip_visible(_main)).override_failure_message(
+		"the wound allocation strip did not open").is_true()
+	await _runner.simulate_frames(2)   # the freshly spawned bodies enter the physics space first
+	var pt := WoundPromptFacade.pick_point(_main, asked.unit)
+	assert_vector(pt).is_not_equal(Vector2.INF)
+	if pt == Vector2.INF:
+		return
+	_router.cancel_on_wire(int(rq["req"]), str(rq["rs"]), 1)
+	await get_tree().create_timer(0.2).timeout
+	assert_bool(SoloHarness.model_pick_open(_main)).override_failure_message(
+		"the cancelled wound question stayed open").is_false()
+	assert_bool(WoundPromptFacade.strip_visible(_main)).override_failure_message(
+		"the allocation strip stayed on screen after its question was cancelled").is_false()
+	assert_array(_answers()).override_failure_message(
+		"a cancelled wound question sent an answer").is_empty()
+	E2EBoot.motion_canvas(_main.get_viewport(), pt)
+	E2EBoot.click_canvas(_main.get_viewport(), pt, true)
+	await _runner.simulate_frames(2)
+	E2EBoot.click_canvas(_main.get_viewport(), pt, false)
+	await _runner.simulate_frames(8)
+	var clicked_model := false
+	for m in asked.unit.models:
+		if _main.object_manager.get_selected_objects().has((m as ModelInstance).node):
+			clicked_model = true
+	assert_bool(clicked_model).override_failure_message(
+		"the first left click after the cancelled question did not select its model: %s" % str(
+			_main.object_manager.get_selected_objects().map(func(n: Node) -> String: return str(n.name)))).is_true()
+	if SoloHarness.model_pick_open(_main):
+		SoloHarness.press_deploy_ui_button(_main, "Auto-allocate the rest")
+		await get_tree().create_timer(0.2).timeout
+
+
 ## This table as the guest's: seat 2, in the tree so it hands on what it held, its commands reaching main's router.
 func _wire_guest() -> void:
 	_net.my_slot = 2
@@ -727,6 +767,8 @@ func _wall_of_table_objects() -> GameUnit:
 		var node: Node3D = _main.opr_army_manager.create_model_from_properties(wall.unit_properties)
 		_main.object_manager.add_child(node)
 		node.global_position = m.node.global_position
+		node.add_to_group("selectable")
+		node.add_to_group("miniature")
 		node.set_meta("game_unit", wall)
 		node.set_meta("model_instance", m)
 		node.set_meta("model_index", i)

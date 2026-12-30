@@ -60,6 +60,10 @@ pub(super) fn dangerous_board(c: [f64; 2], he: [f64; 2]) -> Terrain {
 
 /// Unit 0's whole Advance toward `dest` (inches) on `t` at `epoch`, resolved with dice: the lines it logs.
 fn advance_log(st: &State, t: &Terrain, epoch: u32, dest: [f64; 2]) -> Vec<String> {
+    resolve_walk(st, t, epoch, dest, crate::sim::ADVANCE).1.log
+}
+
+fn walk_fixture(st: &State, epoch: u32) -> (State, Vec<crate::unit::UnitStatic>, crate::sim::Seams) {
     let mut st = st.clone();
     let n = st.positions[0].len();
     let radii: Vec<Vec<f64>> = (0..4).map(|u| if u == 0 { vec![BASE / 2.0; n] } else { st.radii[u].clone() }).collect();
@@ -69,11 +73,171 @@ fn advance_log(st: &State, t: &Terrain, epoch: u32, dest: [f64; 2]) -> Vec<Strin
     st.roster = std::rc::Rc::new(crate::state::Roster { keys, index, profile: st.roster.profile.clone() });
     let statics: Vec<crate::unit::UnitStatic> = st.profiles.list.iter()
         .map(|p| crate::unit::UnitStatic { name: p.name.clone(), rules_epoch: epoch, wounds_max: vec![1; n], ..Default::default() }).collect();
-    let act = crate::io::Action { kind: crate::sim::ADVANCE, unit: st.roster.keys[0].clone(), dest: Some([dest[0] * IN2M, 0.0, dest[1] * IN2M]),
-        shoot: None, charge: None, patient: false, split: None, traced: None, teleport: None };
     let seams = crate::sim::Seams { rules_epoch: epoch, movement: true, hero_attach: true, ..Default::default() };
+    (st, statics, seams)
+}
+
+fn resolve_walk(st: &State, t: &Terrain, epoch: u32, dest: [f64; 2], kind: i64) -> (State, crate::dice::ShootResult) {
+    let (st, statics, seams) = walk_fixture(st, epoch);
+    let act = crate::io::Action { kind, unit: st.roster.keys[0].clone(), dest: Some([dest[0] * IN2M, 0.0, dest[1] * IN2M]),
+        shoot: None, charge: None, patient: false, split: None, traced: None, teleport: None };
     let (mut tray, mut rng) = (crate::dice::Tray::seeded(11), crate::rng::GodotRng::new(0));
-    crate::sim::resolve_stochastic_tray_on_board(&statics, &st, &act, t, seams, &mut rng, &mut tray).expect("the Advance resolves").1.log
+    crate::sim::resolve_stochastic_tray_on_board(&statics, &st, &act, t, seams, &mut rng, &mut tray).expect("the walk resolves")
+}
+
+fn turn_start() -> State {
+    let mut st = table("aofr", 10);
+    (st.round, st.moved_round[0], st.act_moved_round[0]) = (2, 1, 1);
+    st
+}
+
+// A computer Rush with the same small turn as the Ghost Revenants in round two.
+fn computer_turn(inches: f64, t: &Terrain) -> (State, crate::dice::ShootResult) {
+    let st = turn_start();
+    let angle = 1.8_f64.to_radians();
+    let (s, c) = angle.sin_cos();
+    let (end, shot) = resolve_walk(&st, t, NEW, [s * inches, c * inches], crate::sim::RUSH);
+    let frame = block(&end, 0).unwrap();
+    assert!((frame.facing_rad - angle).abs() < 1e-6, "retain the facing: {frame:?}");
+    (end, shot)
+}
+
+#[test]
+fn computer_turn_holds_inside_the_drop_floor() {
+    let (end, shot) = computer_turn(0.04, &board());
+    assert_eq!((end.moved_round[0], end.act_moved_round[0]), (1, 1));
+    let frame = block(&end, 0).unwrap();
+    assert!(frame.centre[0].hypot(frame.centre[2]) < SAME_M);
+    assert_eq!(shot.speed_move, None);
+    assert!(shot.log.iter().any(|line| line.contains("holds")), "{:?}", shot.log);
+    for (p, slot) in end.positions[0].iter().zip(slots(&frame, 10)) {
+        assert!((p[0] - slot[0]).hypot(p[2] - slot[2]) < SAME_M);
+    }
+}
+
+#[test]
+fn a_turn_keeps_the_speed_feat_for_the_next_rush() {
+    use crate::sim::{HOLD, RUSH};
+    let play = |epoch, kind, inches| {
+        let (mut st, mut statics, seams) = walk_fixture(&turn_start(), epoch);
+        (st.round, st.rounds_total, st.bands[0].rush) = (3, 4, 12.0);
+        statics[0].speed_feat = Some(crate::unit::SpeedFeatSpec { name: "Speed Feat".into(), advance_mod: 2.0, rush_mod: 4.0 });
+        let (s, c) = 1.8_f64.to_radians().sin_cos();
+        let run = |start: &State, kind, distance: f64| {
+            let act = crate::io::Action { kind, unit: start.roster.keys[0].clone(),
+                dest: (kind == RUSH).then_some([s * distance * IN2M, 0.0, c * distance * IN2M]),
+                shoot: None, charge: None, patient: false, split: None, traced: None, teleport: None };
+            let (mut tray, mut rng) = (crate::dice::Tray::seeded(11), crate::rng::GodotRng::new(0));
+            crate::sim::resolve_stochastic_tray_on_board(&statics, start, &act, &board(), seams, &mut rng, &mut tray).unwrap()
+        };
+        let (mut next, shot) = run(&st, kind, inches);
+        let spent = next.feats_used[0].clone();
+        let announced = shot.log.iter().any(|line| line.starts_with("Speed Feat:"));
+        if epoch == OLD {
+            return (spent, announced, 0);
+        }
+        // Aim beyond either band in round four. Measure the actual legal landing.
+        (next.round, next.activated[0]) = (4, false);
+        let from = block(&next, 0).unwrap().centre;
+        let (end, _) = run(&next, RUSH, 19.0);
+        let to = block(&end, 0).unwrap().centre;
+        assert_eq!(end.feats_used[0], ["Speed Feat"]);
+        (spent, announced, ((to[0] - from[0]).hypot(to[2] - from[2]) / IN2M).round() as i32)
+    };
+    assert_eq!(play(OLD, RUSH, 0.04), (vec![String::from("Speed Feat")], true, 0));
+    assert_eq!(play(NEW, RUSH, 0.2), (vec![String::from("Speed Feat")], true, 12));
+    let hold = play(NEW, HOLD, 0.0);
+    assert_eq!(hold, (vec![], false, 16));
+    assert_eq!(play(NEW, RUSH, 0.04), hold);
+}
+
+// No attacks on this board. A Dangerous test is the first roll, if any.
+fn hold_dice(t: &Terrain) -> i64 {
+    resolve_walk(&turn_start(), t, NEW, [0.0; 2], crate::sim::HOLD).1.rolls.first().map_or(0, |r| r.count)
+}
+
+#[test]
+fn a_hold_after_a_hop_keeps_both_dangerous_endpoints() {
+    let (st, mut statics, seams) = walk_fixture(&turn_start(), NEW);
+    statics[st.roster.profile[0]].teleport = Some(crate::unit::TeleportSpec { name: "Ethereal".into(), standalone_reposition: true });
+    let mut act = crate::sim::tests::buff_action(None);
+    act.unit = st.key(0).to_string();
+    let hop = 4.0 * IN2M;
+    let patch = |z| dangerous_board([0.0, z], [0.01; 2]);
+    let dice = hold_dice(&patch(0.0));
+    assert!(dice > 0);
+    for (z, expected) in [(0.0, dice), (hop / 2.0, 0), (hop, dice)] {
+        let (t, mut landed) = (patch(z), st.clone());
+        act.teleport = Some([0.0, hop]);
+        assert!(crate::sim::teleport_beat(&statics, &mut landed, 0, &act, seams, None, crate::sim::Cover::Board(&t)));
+        // Replay the completed hop as a placement with no walked path. The Hold must see both ends.
+        act.teleport = None;
+        let pose = landed.regiment[0].unwrap();
+        let mut tray = crate::dice::Tray::supplied(vec![vec![6; dice as usize]]);
+        tray.place(landed.positions[0].clone(), vec![]);
+        tray.place_pose(crate::activation::BlockPose { anchor: pose.anchor, facing_rad: pose.facing_rad, ranks: None, walk: None });
+        let (end, shot) = crate::sim::resolve_stochastic_tray_on_board(&statics, &st, &act, &t, seams,
+            &mut crate::rng::GodotRng::new(0), &mut tray).unwrap();
+        assert_eq!(end.moved_round[0], st.moved_round[0]);
+        assert!((block(&end, 0).unwrap().centre[2] - hop).abs() < SAME_M);
+        assert_eq!(shot.rolls.first().map_or(0, |r| r.count), expected, "Dangerous at z={z}");
+    }
+}
+
+fn turn_dice(inches: f64, t: &Terrain) -> i64 {
+    computer_turn(inches, t).1.rolls.first().map_or(0, |r| r.count)
+}
+
+fn player_turn_dice(t: &Terrain) -> [i64; 2] {
+    use crate::dangerous::{step_dangerous, DangerousArgs, DangerousStep};
+    use crate::activation::{step_activation, ActStep, BlockPose, Input};
+    let (st, statics, seams) = walk_fixture(&turn_start(), NEW);
+    let end = computer_turn(0.04, &board()).0;
+    let pose = end.regiment[0].unwrap();
+    let pose = BlockPose { anchor: pose.anchor, facing_rad: pose.facing_rad, ranks: None, walk: None };
+    let inputs = [Input::Begin, Input::Placed { at: end.positions[0].clone(), trails: vec![], pose: Some(pose), free: false },
+        Input::Intent { kind: crate::sim::ADVANCE, shoot: None, split: None, charge: None, no_step: false, no_defender_step: false, teleport: None }];
+    let activation = match step_activation(&statics, &st, &st.roster.keys[0], t, seams, &inputs, true) {
+        ActStep::NeedRoll { kind: "dangerous", count, .. } => count,
+        ActStep::Done { .. } => 0,
+        other => panic!("expected a Hold or its Dangerous test: {other:?}"),
+    };
+    let args = DangerousArgs { walked: Some((end.positions[0].clone(), vec![])), pose: Some(pose), ..Default::default() };
+    let standalone = match step_dangerous(&statics, &st, &st.roster.keys[0], t, &args, seams, &[], "auto") {
+        DangerousStep::NeedRoll { kind: "dangerous", count, .. } => count,
+        DangerousStep::Done { .. } => 0,
+        other => panic!("expected a standalone Dangerous test or none: {other:?}"),
+    };
+    [activation, standalone]
+}
+
+#[test]
+fn computer_turn_tests_dangerous_like_a_hold() {
+    let patch = dangerous_board([0.0, 0.0], [0.2, 0.2]);
+    let dice = hold_dice(&patch);
+    assert!(dice > 0);
+    assert!(turn_dice(0.2, &patch) > 0);
+    assert_eq!(player_turn_dice(&patch), [dice; 2]);
+    assert_eq!(turn_dice(0.04, &patch), dice);
+}
+
+#[test]
+fn computer_turn_ignores_dangerous_under_the_swing_of_a_corner() {
+    // The front left base swings out beyond the front edge at 25 mm.
+    let patch = dangerous_board([-0.05, 0.0265], [0.003, 0.0007]);
+    assert_eq!(hold_dice(&patch), 0);
+    assert!(turn_dice(0.2, &patch) > 0);
+    assert_eq!(turn_dice(0.04, &patch), 0);
+    assert_eq!(player_turn_dice(&patch), [0; 2]);
+}
+
+#[test]
+fn computer_turn_walks_outside_the_drop_floor() {
+    let (end, shot) = computer_turn(0.2, &board());
+    assert_eq!((end.moved_round[0], end.act_moved_round[0]), (2, 2));
+    let centre = block(&end, 0).unwrap().centre;
+    assert!((centre[0].hypot(centre[2]) - 0.2 * IN2M).abs() < 1e-4, "{centre:?}");
+    assert_eq!(shot.speed_move, Some(crate::sim::RUSH));
 }
 
 /// Unit 0's move toward `dest` (inches) with `band_in` at `epoch`.

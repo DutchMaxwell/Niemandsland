@@ -15,6 +15,7 @@ const INCH := 0.0254
 const RECEIVE_DOORS := [["remote_activation_updated", "_on_remote_activation_updated"],
 	["turn_state_received", "_on_turn_state_received"], ["command_received", "_on_network_command"],
 	["remote_wounds_updated", "_on_remote_wounds_updated"], ["remote_round_advanced", "_on_remote_round_advanced"],
+	["remote_regiment_wounds_updated", "_on_remote_regiment_wounds_updated"],
 	["player_disconnected", "_on_player_left"], ["remote_spell_mods_updated", "_on_remote_spell_mods_updated"],
 	["left_as_guest", "_on_left_as_guest"]]
 
@@ -34,6 +35,8 @@ class WireNet extends "res://scripts/network_manager.gd":
 		wire.append({"t": type, "p": payload, "to": target_peer, "n": number_for(type, payload)})
 		if host_grants and type == "activation_ask" and payload.has("unit"):   # the host's table is not here to answer
 			command_received.emit("activation_answer", {"nr": payload["nr"], "no": ""}, 1)
+		if host_grants and type == "coordinate_activation":
+			command_received.emit("coordinate_answer", payload.merged({"yes": true}), 1)
 		return sends
 	var sends := true
 	var host_grants := true   # these suites play what one table does; whether the host grants a start has a suite of its own
@@ -53,6 +56,8 @@ class WireNet extends "res://scripts/network_manager.gd":
 	func push_roster_to_peer(_peer_id: int) -> void:   # all three ask the tree's multiplayer API, and this net stands outside the tree
 		pass
 	func push_busy_state_to_peer(_peer_id: int) -> void:
+		pass
+	func sync_rulers_to_peer(_peer_id: int) -> void:   # asks the tree's absolute /root/Main path, and this net stands outside the tree
 		pass
 	func broadcast_army_batched(_units: Array[Dictionary], _objects: Array[Array], _player: int, _name: String,
 			_rules: Dictionary) -> void:   # the real one waits on the tree's timer between its frames

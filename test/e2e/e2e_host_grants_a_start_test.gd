@@ -72,10 +72,10 @@ func _sent(type: String) -> Array:
 	return _t.net.wire.filter(func(f: Dictionary) -> bool: return f["t"] == type).map(func(f: Dictionary) -> Dictionary: return f["p"])
 
 
-func _asks(nr: int, called: String, peer := GUEST) -> String:
+func _asks(nr: int, called: String, peer := GUEST, any_time := false) -> String:
 	_t.net.wire.clear()
 	_t.net.command_received.emit("activation_ask", {"nr": nr, "unit": _unit(called).unit_id, "round": _t.main.opr_army_manager.current_round,
-		"table": _t.net.table_number.wire()}, peer)
+		"table": _t.net.table_number.wire(), "any_time": any_time}, peer)
 	var answers := _sent("activation_answer")
 	assert_int(answers.size()).override_failure_message("the host answers once").is_equal(1)
 	assert_int(int(answers[0]["nr"])).is_equal(nr)
@@ -157,6 +157,28 @@ func test_a_waiting_start_goes_with_the_link_and_the_table(what: String, test_pa
 	await _t.runner.simulate_frames(3)
 	_untouched("Theirs")
 	assert_array(_sent("activation_ask")).is_equal([{"over": nr}])
+
+
+## The host ends the room while the question waits, and the guest stays at the copy: nobody answers any more, so nothing waits.
+func test_a_question_ends_with_the_room(what: String, test_parameters := [["start"], ["reinforcement"]]) -> void:
+	await _table(true)
+	var theirs := _unit("Theirs")
+	if what == "start":
+		_press("Theirs")
+	else:
+		theirs.unit_properties["special_rules"] = ["Reinforcement"]
+		theirs.is_shaken = true
+		_t.main.radial_menu_controller.radial_menu.action_selected.emit("reinforce", {"game_unit": theirs})
+	await _t.runner.simulate_frames(3)
+	assert_int(_sent("activation_ask").size()).override_failure_message("fixture: the host is not asked").is_equal(1)
+	RoundHarness.peer_session_ended(_t.main, 1)
+	await _t.runner.simulate_frames(4)
+	assert_bool(_t.press_button("Stay")).override_failure_message("fixture: the guest was not told").is_true()
+	await get_tree().create_timer(1.3).timeout
+	assert_bool(_t.toast_shows("Waiting for the host")).override_failure_message("it waits for a host who has left").is_false()
+	assert_array(_done).override_failure_message("the start still waits").is_equal([["Theirs", true]] if what == "start" else [])
+	assert_int(theirs.get_alive_count()).is_equal(3)
+	_untouched("Theirs")
 
 
 ## What the start needs is gone while it waits: the unit is marked, it is back in reserve, the match ends, the next round has
@@ -429,6 +451,51 @@ func test_a_told_start_that_nobody_ends_holds_nobody_for_good(why: String, test_
 	assert_bool(CoreActivation.session_open(_unit("Mine").unit_id)).is_true()
 
 
+## A guest is back whose unit has ended but still chooses who acts next (Coordinate): its activation goes on, so nobody else
+## begins, and a table that is sent once more still names it. One that does not choose begins anew, and holds nobody.
+func test_a_choice_that_came_back_holds_the_others(still: bool, test_parameters := [[true], [false]]) -> void:
+	await _table(false)
+	_t.unit("gf", 4, "Allied", 3, 1, -16.0, 12.0, {}, [])   # a second guest
+	_t.net.peer_to_slot[4] = 4
+	_t.net.slot_to_peer[4] = 4
+	_t.net.connected_peers.append(4)
+	_t.net.command_received.emit("activation_start", {"unit": _unit("Theirs").unit_id, "nr": 1, "round": 1,
+		"table": _t.net.table_number.wire()}, GUEST)
+	for i in 2:
+		_t.net.command_received.emit("table_stands", {"attempt": _t.net.table_number.sent_to([GUEST]),
+			"choosing": _unit("Theirs").unit_id if still else ""}, GUEST)
+		await _t.runner.simulate_frames(3)
+		assert_str(str(CoreActivation.told_start(GUEST).get("unit", ""))).is_equal(_unit("Theirs").unit_id if still else "")
+	var no := _asks(1, "Allied", 4)
+	if still:
+		assert_str(no).contains("Theirs")
+	else:
+		assert_str(no).is_empty()
+		_gives_back(1, 4)
+	await _press("Mine")
+	assert_bool(CoreActivation.session_open(_unit("Mine").unit_id)).override_failure_message(_t.toast_text()).is_not_equal(still)
+	if still:
+		_untouched("Mine")
+		assert_bool(_t.toast_shows("Theirs")).override_failure_message(_t.toast_text()).is_true()
+
+
+## The room went to manual rules while the guest was choosing. Its End comes after that, and nothing stays reserved here.
+func test_an_end_after_the_switch_to_manual_rules_frees_the_start() -> void:
+	await _table(false)
+	_t.main.solo_ai_slots = {}
+	_t.main.opr_army_manager.rules_automation = RulesAutomation.Level.AUTOMATIC
+	var theirs := _unit("Theirs")
+	_t.net.command_received.emit("activation_start", {"unit": theirs.unit_id, "nr": 1, "round": 1, "table": _t.net.table_number.wire()}, GUEST)
+	_t.net.command_received.emit("table_stands", {"attempt": _t.net.table_number.sent_to([GUEST]), "choosing": theirs.unit_id}, GUEST)
+	assert_bool(_t.main.set_rules_automation(RulesAutomation.Level.MANUAL, "Ada")).is_true()
+	assert_str(str(CoreActivation.told_start(GUEST).get("unit", ""))).is_equal(theirs.unit_id)
+	_t.net._on_raw_command(GUEST, MPCommand.encode("rpc", 1, {"m": "sync_unit_activation", "a": [theirs.unit_id, true, 1, 1]},
+		_t.net.table_number.wire()))
+	await _t.runner.simulate_frames(3)
+	assert_bool(theirs.is_activated).is_true()
+	assert_dict(CoreActivation.told_start(GUEST)).is_empty()
+
+
 ## Nobody is there to end it: the player reads that, and not that somebody without a name plays on.
 func test_a_start_whose_player_was_lost_says_so() -> void:
 	await _table(false)
@@ -697,3 +764,93 @@ func test_alone_nothing_is_asked() -> void:
 	var u := _t.unit("gf", 1, "Mine", 3, 1, 0.0, 12.0, {}, [])
 	assert_bool(await _t.main.core_activation_start(u)).is_true()
 	assert_bool(CoreActivation.session_open(u.unit_id)).is_true()
+
+
+## The open question after an End, or null.
+func _redeploy_card() -> PromptCard:
+	for c in _t.main.get_children():
+		if c is PromptCard and (c as PromptCard).title == "Ambush Re-Deployment":
+			return c
+	return null
+
+
+## After an End the player may still be asked whether the unit leaves for Ambush. Until that is answered nobody else begins,
+## against the computer as between two players: the unit would go while somebody already plays.
+func test_nobody_begins_while_a_guest_is_asked_after_the_end(leaves: bool, test_parameters := [[false], [true]]) -> void:
+	await _table(true)
+	SoloHarness.instant(_t.main, false)   # a batch table asks no question
+	var theirs := _unit("Theirs")
+	theirs.unit_properties["special_rules"] = ["Ambush", "Ambush Re-Deployment"]
+	_press("Theirs")
+	await _t.runner.simulate_frames(3)
+	_answer("")
+	await _t.runner.simulate_frames(5)
+	assert_bool(CoreActivation.session_open(theirs.unit_id)).override_failure_message("fixture: it is not played").is_true()
+	_t.net.wire.clear()
+	_t.main.radial_menu_controller.card_end_activation(theirs)
+	await _t.runner.simulate_frames(10)
+	var marks := func() -> int:
+		return _t.net.wire.filter(func(f: Dictionary) -> bool: return f["t"] == "rpc" and f["p"]["m"] == "sync_unit_activation").size()
+	assert_object(_redeploy_card()).override_failure_message("fixture: nothing is asked\n" + "\n".join(_t.lines)).is_not_null()
+	assert_int(marks.call()).override_failure_message("the host hears of the End while the question is open").is_equal(0)
+	_redeploy_card().resolve(leaves)
+	await _t.runner.simulate_frames(10)
+	assert_int(marks.call()).override_failure_message("\n".join(_t.lines)).is_equal(1)
+	assert_object(_redeploy_card()).override_failure_message("asked twice").is_null()
+	assert_bool(SoloController.unit_in_reserve(theirs)).is_equal(leaves)
+	var asked := _sent("activation_ask").filter(func(p: Dictionary) -> bool: return p.get("unit") == "")
+	assert_int(asked.size()).override_failure_message("the host drives the computer:\n" + "\n".join(_t.lines)).is_equal(0)
+
+
+## The same for the host's own unit: a guest's start is refused as long as the question is open.
+func test_nobody_begins_while_the_host_is_asked_after_the_end() -> void:
+	await _table(false)
+	SoloHarness.instant(_t.main, false)   # a batch table asks no question
+	var mine := _unit("Mine")
+	mine.unit_properties["special_rules"] = ["Ambush", "Ambush Re-Deployment"]
+	await _press("Mine")
+	_t.main.radial_menu_controller.card_end_activation(mine)
+	await _t.runner.simulate_frames(10)
+	assert_object(_redeploy_card()).override_failure_message("fixture: nothing is asked\n" + "\n".join(_t.lines)).is_not_null()
+	assert_str(_asks(7, "Theirs")).contains("is playing Mine")
+	_redeploy_card().resolve(false)
+	await _t.runner.simulate_frames(3)
+	assert_bool(CoreActivation.session_open(mine.unit_id)).is_false()
+
+
+## Reinforcement takes a Shaken unit off the table at any time, also a spent one and on the other side's turn, but not while
+## somebody plays: its models would go in the middle of an attack on them.
+func test_a_unit_leaves_for_its_reinforcement_when_nobody_plays() -> void:
+	await _table(true)
+	var theirs := _unit("Theirs")
+	theirs.unit_properties["special_rules"] = ["Reinforcement"]
+	theirs.is_shaken = true
+	theirs.activate(1)
+	_t.main.radial_menu_controller.radial_menu.action_selected.emit("reinforce", {"game_unit": theirs})
+	await _t.runner.simulate_frames(3)
+	assert_int(_sent("activation_ask").size()).override_failure_message("the host is not asked").is_equal(1)
+	assert_int(theirs.get_alive_count()).override_failure_message("gone before the host has answered").is_equal(3)
+	_answer("Wait. Ada is playing Mine.")
+	await _t.runner.simulate_frames(3)
+	assert_int(theirs.get_alive_count()).is_equal(3)
+	assert_bool(_t.toast_shows("Wait. Ada is playing Mine.")).is_true()
+	_t.net.wire.clear()
+	_t.main.radial_menu_controller.radial_menu.action_selected.emit("reinforce", {"game_unit": theirs})
+	await _t.runner.simulate_frames(3)
+	_answer("")
+	await _t.runner.simulate_frames(10)
+	assert_int(theirs.get_alive_count()).override_failure_message("\n".join(_t.lines)).is_equal(0)
+	assert_array(_sent("activation_ask").back().keys()).override_failure_message("its grant still holds the others").contains(["over"])
+
+
+## The same at the host: what a start may not do (a spent unit) is no reason here, but who plays is.
+func test_the_host_lets_a_unit_leave_when_nobody_plays() -> void:
+	await _table(false)
+	_unit("Theirs").activate(1)
+	assert_str(_asks(5, "Theirs")).override_failure_message("fixture: a spent unit may start").is_not_empty()
+	await _press("Mine")
+	assert_str(_asks(6, "Theirs", GUEST, true)).contains("is playing Mine")
+	CoreActivation.reset_all(_t.main)   # without an End: the computer does not answer it
+	assert_str(_asks(7, "Theirs", GUEST, true)).is_empty()
+	_gives_back(7)
+	assert_str(_asks(8, "Mine", GUEST, true)).override_failure_message("it is not their unit").is_not_empty()
