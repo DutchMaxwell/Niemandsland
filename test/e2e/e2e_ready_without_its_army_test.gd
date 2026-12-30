@@ -5,6 +5,7 @@ extends GdUnitTestSuite
 
 const E2EBoot := preload("res://test/e2e/e2e_boot.gd")
 const FLOW := preload("res://test/support/army_import_flow.gd")
+const PresenceFrames := preload("res://test/support/presence_frames.gd")
 const GUEST := 2
 const ROOM := "a room"
 const OLD := 5   # numbers of two imports
@@ -181,7 +182,8 @@ func test_the_host_sends_its_table_again(peer: int, sent: int, test_parameters :
 	var lock: int = await main.save_manager.begin_restore()
 	nm._on_raw_command(peer, MPCommand.encode("request_game_state", 1, {}))
 	await _runner.simulate_frames(3)
-	assert_array(nm.wire).override_failure_message("half a table went out").is_empty()
+	var stray: Array = PresenceFrames.without_presence(nm.wire)
+	assert_array(stray).override_failure_message("half a table went out (something other than presence): %s" % str(stray)).is_empty()
 	main.save_manager.end_restore(lock)
 	await _runner.simulate_frames(3)
 	assert_array(nm.wire.filter(func(f: Array) -> bool: return f[0] == "sync_game_state").map(func(f: Array) -> int: return f[2])) \
