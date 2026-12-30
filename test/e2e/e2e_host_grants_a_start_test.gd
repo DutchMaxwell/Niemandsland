@@ -451,6 +451,51 @@ func test_a_told_start_that_nobody_ends_holds_nobody_for_good(why: String, test_
 	assert_bool(CoreActivation.session_open(_unit("Mine").unit_id)).is_true()
 
 
+## A guest is back whose unit has ended but still chooses who acts next (Coordinate): its activation goes on, so nobody else
+## begins, and a table that is sent once more still names it. One that does not choose begins anew, and holds nobody.
+func test_a_choice_that_came_back_holds_the_others(still: bool, test_parameters := [[true], [false]]) -> void:
+	await _table(false)
+	_t.unit("gf", 4, "Allied", 3, 1, -16.0, 12.0, {}, [])   # a second guest
+	_t.net.peer_to_slot[4] = 4
+	_t.net.slot_to_peer[4] = 4
+	_t.net.connected_peers.append(4)
+	_t.net.command_received.emit("activation_start", {"unit": _unit("Theirs").unit_id, "nr": 1, "round": 1,
+		"table": _t.net.table_number.wire()}, GUEST)
+	for i in 2:
+		_t.net.command_received.emit("table_stands", {"attempt": _t.net.table_number.sent_to([GUEST]),
+			"choosing": _unit("Theirs").unit_id if still else ""}, GUEST)
+		await _t.runner.simulate_frames(3)
+		assert_str(str(CoreActivation.told_start(GUEST).get("unit", ""))).is_equal(_unit("Theirs").unit_id if still else "")
+	var no := _asks(1, "Allied", 4)
+	if still:
+		assert_str(no).contains("Theirs")
+	else:
+		assert_str(no).is_empty()
+		_gives_back(1, 4)
+	await _press("Mine")
+	assert_bool(CoreActivation.session_open(_unit("Mine").unit_id)).override_failure_message(_t.toast_text()).is_not_equal(still)
+	if still:
+		_untouched("Mine")
+		assert_bool(_t.toast_shows("Theirs")).override_failure_message(_t.toast_text()).is_true()
+
+
+## The room went to manual rules while the guest was choosing. Its End comes after that, and nothing stays reserved here.
+func test_an_end_after_the_switch_to_manual_rules_frees_the_start() -> void:
+	await _table(false)
+	_t.main.solo_ai_slots = {}
+	_t.main.opr_army_manager.rules_automation = RulesAutomation.Level.AUTOMATIC
+	var theirs := _unit("Theirs")
+	_t.net.command_received.emit("activation_start", {"unit": theirs.unit_id, "nr": 1, "round": 1, "table": _t.net.table_number.wire()}, GUEST)
+	_t.net.command_received.emit("table_stands", {"attempt": _t.net.table_number.sent_to([GUEST]), "choosing": theirs.unit_id}, GUEST)
+	assert_bool(_t.main.set_rules_automation(RulesAutomation.Level.MANUAL, "Ada")).is_true()
+	assert_str(str(CoreActivation.told_start(GUEST).get("unit", ""))).is_equal(theirs.unit_id)
+	_t.net._on_raw_command(GUEST, MPCommand.encode("rpc", 1, {"m": "sync_unit_activation", "a": [theirs.unit_id, true, 1, 1]},
+		_t.net.table_number.wire()))
+	await _t.runner.simulate_frames(3)
+	assert_bool(theirs.is_activated).is_true()
+	assert_dict(CoreActivation.told_start(GUEST)).is_empty()
+
+
 ## Nobody is there to end it: the player reads that, and not that somebody without a name plays on.
 func test_a_start_whose_player_was_lost_says_so() -> void:
 	await _table(false)
