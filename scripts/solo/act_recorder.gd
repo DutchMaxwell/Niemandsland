@@ -620,13 +620,32 @@ static func played(act: int) -> void:
 ## The verb the table EXECUTED when its own gates turned the
 ## planner's pick into another one (a planned Hold that walks into range as an Advance), as a line of its own joined
 ## by `act` - the act line carries the pick and was flushed before the activation ran. The replay gates play `verb`.
-## No-op below epoch 73, when NML_ACT_DUMP is unset, before the header exists, or when the line cap is hit.
+## The target(s) the executed volley really fired at are a separate `kind:"volley"` line written after the volley's
+## per-weapon aimed groups are fixed (`executed_volley`), so a post-move retarget or a split fire is not reduced to
+## the pick's target. No-op below epoch 73, when NML_ACT_DUMP is unset, before the header exists, or at the line cap.
 static func executed_verb(act: int, verb: int, planned: int) -> void:
 	var f := _dump_stream()
 	if f == null or _count >= _max or not _header_written or rules_epoch < EPOCH_73_V36:
 		return
 	f.store_line(JSON.stringify({"kind": "verb", "act": act, "verb": verb, "planned": planned}, "", true, true))
 	f.flush()   # a same-process reader (the unit test) must see the line without a close()
+	_count += 1
+
+
+## The unit ids the executed volley really fired at, joined by `act` to the act and `verb` lines (additive, epoch 73+):
+## `targets` is every aimed group in the table's order, so more than one id means split fire. Empty records that a
+## corrected shooting action fired no volley, clearing the pick's own target. Older records have no line.
+static func executed_volley(act: int, targets: Array) -> void:
+	var f := _dump_stream()
+	if f == null or _count >= _max or not _header_written or rules_epoch < EPOCH_73_V36:
+		return
+	var ids: Array = []
+	for t in targets:
+		var id := str(t)
+		if not ids.has(id):
+			ids.append(id)
+	f.store_line(JSON.stringify({"kind": "volley", "act": act, "targets": ids}, "", true, true))
+	f.flush()
 	_count += 1
 
 

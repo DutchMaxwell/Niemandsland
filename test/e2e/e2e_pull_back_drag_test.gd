@@ -141,9 +141,13 @@ func _frames(n: int) -> void:
 		await get_tree().process_frame
 
 
+func _question() -> Rect2:
+	return ((_cards()[0] as Node).get_node("Shield").find_child("Card", true, false) as Control).get_global_rect()
+
+
 ## The open card is on the screen, to the left or to the right of `unit` and of every place it may reach.
 func _card_is_beside(unit: GameUnit, inches: float) -> void:
-	var on := ((_cards()[0] as Node).get_node("Shield").find_child("Card", true, false) as Control).get_global_rect()
+	var on := _question()
 	var move := _on_screen(unit, inches)
 	assert_bool(on.position.x >= 0.0 and on.end.x <= _t.main.get_viewport().get_visible_rect().size.x).override_failure_message("off the screen: %s" % on).is_true()
 	assert_bool(on.end.x <= move.position.x or on.position.x >= move.end.x) \
@@ -159,11 +163,13 @@ func _click(at: Vector2) -> void:
 		await _t.runner.simulate_frames(2)
 
 
-## `called` of player 1 as an army list brings it, with figures the mouse can take, `x_in` from the middle of the table.
-func _squad(called: String, system: String, x_in: float) -> GameUnit:
+## `called` of player 1 as an army list brings it, with figures the mouse can take, `x_in` from the middle of the table. Many `weapons`
+## make its unit card high.
+func _squad(called: String, system: String, x_in: float, weapons := 1) -> GameUnit:
 	await _t.import_data({"id": "l1", "name": "One", "gameSystem": system, "specialRules": [], "units": [{"id": "a", "selectionId": "as",
 		"name": called, "size": 2, "cost": 100, "quality": 4, "defense": 4, "rules": [], "items": [], "upgrades": [], "selectedUpgrades": [],
-		"weapons": [], "loadout": [{"type": "ArmyBookWeapon", "id": "aw", "name": "Blade", "range": 0, "attacks": 1, "count": 2, "specialRules": []}]}]}, 1)
+		"weapons": [], "loadout": range(weapons).map(func(k: int) -> Dictionary: return {"type": "ArmyBookWeapon", "id": "aw%d" % k,
+			"name": "Blade" if k == 0 else "Blade %d" % k, "range": 0, "attacks": 1, "count": 2, "specialRules": []})}]}, 1)
 	_t.main.opr_army_manager.game_phase = OPRArmyManager.GamePhase.PLAYING
 	var unit: GameUnit = _t.main.opr_army_manager.get_all_game_units()[0]
 	for i in unit.models.size():
@@ -197,23 +203,30 @@ func _drag_with_the_mouse(unit: GameUnit, dx: float) -> void:
 func test_a_card_asks_for_the_move(seat: String, system: String, hint: String, how: String, test_parameters := [
 		["H", "gf", "consolidate", "Confirm place"], ["S", "gff", "consolidate", "Move for me"], ["O", "aof", "consolidate", "Stay"],
 		["H", "aofs", "consolidate", "Enter"], ["H", "gf", "consolidate", "Esc"], ["S", "aof", "pullback", "Confirm place"],
-		["O", "gff", "pullback", "Move for me"], ["H", "aofs", "pullback", "over"], ["O", "gf", "consolidate", "Enter"]]) -> void:
+		["O", "gff", "pullback", "Move for me"], ["H", "aofs", "pullback", "over"], ["O", "gf", "consolidate", "Enter"],
+		["H", "gf", "step", "Confirm place"], ["O", "aof", "step", "Stay"], ["S", "gff", "step", "Esc"], ["H", "aofs", "strike", "Enter"]]) -> void:
 	await _table(seat)
 	if seat == "O":
 		_t.main._set_chat_visible(true)   # as in every session with another player
 	var squad := await _squad("Squad", system, 14.0 if seat == "O" else -14.0)   # on the right, or on the left
 	var back := hint == "pullback"
+	var step := hint in ["step", "strike"]   # of the unit's own rule
 	var answer: Array = []
-	(func() -> void: answer.append(await CoreActivation.pick_post_melee(_t.main, squad, ["1.19" if back else "3", hint]))).call()
+	var hints: Array = {"step": ["3", "step", "Hit & Run Fighter"], "strike": ["3", "step", "Hit & Run", "3"]}.get(hint, ["1.19" if back else "3", hint])
+	(func() -> void: answer.append(await CoreActivation.pick_post_melee(_t.main, squad, hints))).call()
 	await get_tree().create_timer(4.0, true, false, true).timeout   # longer than a notice stands
 	assert_int(_cards().size()).override_failure_message("cards after four seconds").is_equal(1)
 	if _cards().is_empty():
 		return
 	var card: Node = _cards()[0]
 	var buttons := _buttons(card)
-	assert_array(buttons.keys()).contains_exactly_in_any_order(["Confirm place", "Move for me"] if back else ["Confirm place", "Move for me", "Stay"])
+	assert_array(buttons.keys()).contains_exactly_in_any_order(["Confirm place", "Stay"] if step
+		else ["Confirm place", "Move for me"] if back else ["Confirm place", "Move for me", "Stay"])
 	var words := "\n".join(card.find_children("*", "Label", true, false).map(func(l: Label) -> String: return l.text))
-	assert_str(words).contains('Squad must move back to 1" from the enemy.' if back else "Squad destroyed the enemy unit.")
+	assert_str(words).contains("%s: Squad may step out of the melee." % hints[2] if step
+		else 'Squad must move back to 1" from the enemy.' if back else "Squad destroyed the enemy unit.")
+	assert_bool('End within 3" of an enemy to use Retreating Strike.' in words).is_equal(hint == "strike")
+	assert_str(words).contains("Esc = Stay." if step else "Esc = Move for me.")
 	assert_str(words).contains('up to 1.19"' if back else 'up to 3"')
 	_card_is_beside(squad, 1.19 if back else 3.0)
 	var from := _spots(squad)
@@ -233,7 +246,11 @@ func test_a_card_asks_for_the_move(seat: String, system: String, hint: String, h
 		_t.runner.simulate_key_pressed(KEY_ENTER)
 		await _t.runner.simulate_frames(5)
 		assert_bool(_t.main._chat_input.has_focus()).override_failure_message("without a question Enter opens the chat").is_true()
-	assert_int(_t.lines.filter(func(l: String) -> bool: return l.ends_with("automatic post-melee move for Squad")).size()).is_equal(1 if how in ["Move for me", "Esc"] else 0)
+	assert_int(_t.lines.filter(func(l: String) -> bool: return l.ends_with("automatic post-melee move for Squad")).size()).is_equal(1 if how in ["Move for me", "Esc"] and not step else 0)
+	if step and how in ["Stay", "Esc"]:
+		assert_str(str(answer[0])).is_equal("stay")
+		assert_float(_moved(squad, from)[1]).override_failure_message("the unit does not stand where it was").is_equal_approx(0.0, 0.01)
+		return
 	if how in ["Move for me", "Esc", "over"]:
 		assert_str(str(answer[0])).is_empty()
 		return
@@ -422,6 +439,31 @@ func test_the_card_stays_clear_of_the_move_for_every_camera(yaw: float, test_par
 
 
 ## The core takes the button that stays for an answer, also after a drag: the unit stands where the fight left it, and nobody asks again.
+## The unit is selected while it is asked, so its unit card opens on the right, where the question stands. The question makes room:
+## it stands between that card and the move, or, when the camera is `near` and that gap too narrow, on the other side of the move.
+func test_the_card_stays_clear_of_the_open_unit_card(near: bool, test_parameters := [[false], [true]]) -> void:
+	await _table("H")
+	var squad := await _squad("Squad", "gf", -4.0, 9)
+	var middle: Vector3 = (squad.models[0] as ModelInstance).node.global_position
+	var far := 3.0
+	while near and far > 0.2 and _on_screen(squad, 3.0).size.x < 300.0:
+		far *= 0.95
+		_t.main.camera_pivot.frame_view(middle, far)
+		await _frames(2)
+	(func() -> void: await CoreActivation.pick_post_melee(_t.main, squad, ["3", "consolidate"])).call()
+	await _frames(5)
+	var on := _question()
+	assert_bool(on.position.x >= _on_screen(squad, 3.0).end.x).override_failure_message("fixture: the question is not on the right").is_true()
+	_t.main.object_manager._deselect_all()
+	_t.main.object_manager._add_to_selection((squad.models[0] as ModelInstance).node)
+	await get_tree().create_timer(1.5).timeout   # the unit card glides to its place
+	await _frames(5)
+	var open: Rect2 = _t.main.unit_dock.presented_rect()
+	assert_bool(open.intersects(on)).override_failure_message("fixture: the unit card does not reach the question").is_true()
+	assert_bool(open.intersects(_question())).override_failure_message("the question lies over the unit card: %s, %s" % [_question(), open]).is_false()
+	_card_is_beside(squad, 3.0)
+
+
 func test_the_unit_stays_after_the_kill(seat: String, test_parameters := [["H"], ["S"]]) -> void:
 	await _table(seat)
 	SoloHarness.instant(_t.main, false)
