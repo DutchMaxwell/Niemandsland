@@ -11140,8 +11140,11 @@ func _run_human_cast_core(unit: GameUnit, member: GameUnit, entry: Dictionary, t
 	var paid_before := {}
 	for payer in payers:
 		paid_before[payer.unit_id] = payer.casts_current
-	var refusal := solo_controller._apply_core_cast_payment(member, threshold, threshold, spell_name,
-		int(cast["boost"]), cast["boost_sources"], int(cast["interference"]), cast["interference_sources"], cast["lent"])
+	# The table is read before anything is spent: the core's board pays the tokens itself.
+	var refusal := TableWatch.follow(self, unit, CoreActivation._sessions.get(unit.unit_id, {}))
+	if refusal.is_empty():
+		refusal = solo_controller._apply_core_cast_payment(member, threshold, threshold, spell_name,
+			int(cast["boost"]), cast["boost_sources"], int(cast["interference"]), cast["interference_sources"], cast["lent"])
 	if not refusal.is_empty():
 		_log_rule_event(BattleLog.Category.COMBAT, "%s cannot cast %s: %s" % [unit.get_name(), spell_name, refusal])
 		CoreActivation.set_cast_pending(unit, false)

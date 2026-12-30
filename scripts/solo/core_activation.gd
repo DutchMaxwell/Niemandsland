@@ -3518,10 +3518,6 @@ static func human_cast(main, unit: GameUnit, cast: Dictionary) -> bool:
 		push_error("CoreActivation.human_cast: %s has no open activation" % unit.get_name())
 		main._show_toast("%s: the cast cannot be resolved - no open activation." % unit.get_name())
 		return false
-	var changed := TableWatch.follow(main, unit, s)
-	if not changed.is_empty():
-		main._show_toast(changed)
-		return false
 	var core: Object = (main.solo_controller as SoloController)._core_node_ready()
 	var report := {"casts": [cast]}
 	var made: Array = [{"t": "exited"}] if exit_spent(unit) else []   # the exit was its move

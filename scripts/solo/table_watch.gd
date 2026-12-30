@@ -52,11 +52,12 @@ static func follow(main, gu: GameUnit, s: Dictionary) -> String:
 	var names := changed(s["others"], now).map(func(u: GameUnit) -> String: return u.get_name())
 	if names.is_empty():
 		return ""
-	var h := _read_from_start(main, gu, s)
+	# At rest first, the active unit's start places inside it: a figure of its own that another player holds goes back to its Start too.
+	var h: int = main.object_manager.read_at_rest(_read_from_start.bind(main, gu, s))
 	if h == 0:
 		return ""
 	var core: Object = (main.solo_controller as SoloController)._core_node_ready()
-	if not _walk_fits(main, gu, s, core, h):
+	if not main.object_manager.read_at_rest(_walk_fits.bind(main, gu, s, core, h)):
 		core.release(h)
 		return str(CoreActivation._table_changed(gu)["reason"])
 	core.release(int(s["handle"]))

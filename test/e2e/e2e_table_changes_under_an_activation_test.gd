@@ -7,6 +7,8 @@ const INCH := 0.0254
 const GUEST := 2
 const SAYS := "Mine goes on with the table as it stands now"
 const STOPS := "The table has changed"
+const TEMPEST := {"name": "Electric Tempest", "threshold": 2, "range_in": 12, "needs_los": true,
+	"target": {"side": "enemy", "count": 1, "kind": "unit"}, "effect": {"kind": "damage", "hits": 4, "weapon_rules": ["Surge"]}}
 
 var _t: SkirmishTable
 var _mine: GameUnit
@@ -29,14 +31,14 @@ func after_test() -> void:
 
 
 ## Mine with a 24" rifle at 0, the enemy's two models `at_in` inches away. This player is on turn and pressed Activate.
-func _table(seat: String, at_in: float, sys := "gf") -> void:
+func _table(seat: String, at_in: float, sys := "gf", models := 1, rules := []) -> void:
 	_t = await SkirmishTable.boot(self, seat)
 	if seat == "O":
 		_t.seat_guest(20.0)
 		_t.main.object_manager._network_manager = _t.net
 	SoloHarness.instant(_t.main)
 	_t.main.opr_army_manager.current_round = 2
-	_mine = _t.unit(sys, 1, "Mine", 1, 3, 0.0, 0.0)
+	_mine = _t.unit(sys, 1, "Mine", models, 3, 0.0, 0.0, {}, rules)
 	_foe = _t.unit(sys, 2, "Foe", 2, 3, at_in, 0.0)
 	for u: GameUnit in [_mine, _foe]:
 		for m: ModelInstance in u.models:
@@ -217,3 +219,57 @@ func test_a_block_whose_walk_still_fits_shoots(seat: String, test_parameters := 
 	assert_int(_t.count(STOPS)).override_failure_message("%s" % [_t.lines]).is_equal(0)
 	assert_int(_t.count(SAYS)).override_failure_message("%s" % [_t.lines]).is_equal(1)
 	assert_int(int(_mine.unit_properties.get("shot_round", -1))).override_failure_message("not shot: %s" % [_t.lines]).is_equal(2)
+
+
+## A caster with just the tokens of its spell. The table is read before they are paid: a mark that another unit was given meanwhile does
+## not cost the cast. With an enemy put onto its walk the cast is refused and nothing is spent; when that one is gone it is cast.
+func test_a_cast_reads_the_table_before_it_pays(seat: String, refused: bool, test_parameters := [["S", false], ["H", false], ["O", false],
+		["H", true], ["O", true]]) -> void:
+	await _table(seat, 10.0, "gff", 1, ["Caster(2)"])
+	_mine.unit_properties["faction_folder"] = "human_inquisition"
+	_mine.casts_current = 2
+	await _start()
+	await _t.walk(_mine, 0.0, 5.0, CoreActivation.CAP_ADVANCE)
+	if refused:
+		_shift(-10.0, 5.0)
+		await SoloHarness.cast(_t.main, _mine, TEMPEST, [_foe])
+		assert_int(_mine.casts_current).override_failure_message("tokens were spent: %s" % [_t.lines]).is_equal(2)
+		assert_int(_casts()).override_failure_message("%s" % [_t.lines]).is_equal(0)
+		assert_bool(_t.lines.any(func(l: String) -> bool: return l.contains("cannot cast") and l.contains(STOPS))) \
+			.override_failure_message("nothing said why: %s" % [_t.lines]).is_true()
+		_shift(10.0, 0.0)
+	else:
+		_mark(false)
+	assert_bool(SkirmishTable.next_dice(_t.main, [1])).is_true()   # the cast fails on its die: nobody is asked for saves
+	await SoloHarness.cast(_t.main, _mine, TEMPEST, [_foe])
+	assert_int(_casts()).override_failure_message("not cast: %s" % [_t.lines]).is_equal(1)
+	assert_int(_mine.casts_current).override_failure_message("%s" % [_t.lines]).is_equal(0)
+
+
+func _casts() -> int:
+	return _t.lines.filter(func(l: String) -> bool: return l.contains("casting attempt")).size()
+
+
+## This player's unit has walked, another unit was given a mark, and the other player holds a figure of the walked unit in the hand, or its
+## block. The walk that was accepted stands, and the unit shoots. The figure stays in the hand meanwhile.
+func test_a_walked_unit_in_the_other_hand_shoots(what: String, test_parameters := [["one of two"], ["the block"], ["a figure of the block"]]) -> void:
+	var held: Node3D
+	if what == "one of two":
+		await _table("O", 20.0, "gf", 2)
+		await _start()
+		await _t.walk(_mine, 0.0, 2.0, CoreActivation.CAP_ADVANCE)
+	else:
+		await _walked_block("O")
+	held = _mine.models[0].node
+	if what == "the block":
+		held = RegimentTray.host_tray(held)
+	_mark(false)
+	var to := held.global_position + Vector3(0.0, 0.0, 8.0 * INCH)
+	_frame("move_objects_batch_networked", [[int(held.get_meta("network_id")), to.x, to.y, to.z], true])
+	assert_float(held.global_position.distance_to(to)).override_failure_message("fixture: no preview").is_less(0.001)
+	assert_bool(SkirmishTable.next_dice(_t.main, [1, 1])).is_true()   # misses: nobody is asked for saves
+	await _t.shoot(_mine, _foe)
+	assert_int(_t.count(STOPS)).override_failure_message("%s" % [_t.lines]).is_equal(0)
+	assert_int(_t.count(SAYS)).override_failure_message("%s" % [_t.lines]).is_equal(1)
+	assert_int(int(_mine.unit_properties.get("shot_round", -1))).override_failure_message("not shot: %s" % [_t.lines]).is_equal(2)
+	assert_float(held.global_position.distance_to(to)).override_failure_message("the read moved it out of the hand").is_less(0.001)

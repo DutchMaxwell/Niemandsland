@@ -110,6 +110,7 @@ var _drag_start_positions: Dictionary = {}  # Object -> start position mapping
 var _drag_was_networked := false
 # Held previews received from another table: network_id -> {node, pos (drag start), owner peer}.
 var _remote_preview_starts: Dictionary = {}
+var _reading_at_rest := false
 # #162: pre-drag yaw per object — auto-face rewrites rotation.y on drop; the take-back
 # must restore the ORIGINAL facing.
 var _drag_start_rotations: Dictionary = {}
@@ -2082,6 +2083,9 @@ func _held_elsewhere() -> Array:
 ## What `read` finds while every piece another table holds in the hand stands where it rests: what is shown of it meanwhile is no accepted
 ## move. It is shown again before the next frame, the last one set down first.
 func read_at_rest(read: Callable) -> Variant:
+	if _reading_at_rest:   # a read inside a read: they lie down already, and whom the outer one has moved since stays there
+		return read.call()
+	_reading_at_rest = true
 	var shown: Array = []
 	for id: int in _held_elsewhere():
 		var node: Variant = _remote_preview_starts[id]["node"]
@@ -2091,6 +2095,7 @@ func read_at_rest(read: Callable) -> Variant:
 	var found: Variant = read.call()
 	for s: Array in shown:
 		s[0].global_position = s[1]
+	_reading_at_rest = false
 	return found
 
 
