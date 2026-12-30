@@ -334,7 +334,7 @@ pub(crate) fn rush_dominated(
     if !terrain.is_valid() {
         return false;
     }
-    let capped = crate::model_allowance::held_ways(state, unit, centre, geom::to_f32(dest), rules_epoch).into_iter().any(|([from, to], probe_r)| {
+    let capped = crate::model_allowance::held_ways(state, unit, centre, geom::to_f32(dest), rules_epoch).into_iter().any(|([from, to], probe_r, _)| {
         terrain::base_in_terrain(from, terrain::standing_radius(probe_r, rules_epoch), terrain, terrain::is_difficult)
             || gate::crosses_difficult(from, to, probe_r, terrain, rules_epoch)
     });

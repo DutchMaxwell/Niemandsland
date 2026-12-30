@@ -7795,20 +7795,22 @@ static func _rules_profile(unit: GameUnit) -> Dictionary:
 
 
 ## NML-1038, the move-to-point twin of the charge gate's difficult cap (`NmlCore.reach_capped`): for each of `points`
-## (`dists` = its distance in inches from `unit`'s centre), is the move held to 6" because every corridor crosses
-## difficult ground (GF / AoF 3.6 Difficult Terrain; Strider / Flying exempt)? One board capture for the whole list; no
-## board answers false. Pure read.
-static func reach_capped(sc: SoloController, unit: GameUnit, points: Array, dists: Array) -> Array:
+## (`dists` = its distance in inches from `unit`'s centre), to how many inches is the move held because every corridor crosses
+## difficult ground (GF / AoF 3.6 Difficult Terrain; Strider / Flying exempt)? 0 = it is not. `rolled` = the inches `unit` rolled at the
+## start of its activation: 6" come after them. One board capture for the whole list; no board answers 0. Pure read.
+static func reach_capped(sc: SoloController, unit: GameUnit, points: Array, dists: Array, rolled: Variant = 0.0) -> Array:
 	var out: Array = []
 	out.resize(points.size())
-	out.fill(false)
-	var h := capture_sc(sc) if not points.is_empty() else 0
+	out.fill(0.0)
+	var h := 0
+	if not points.is_empty():   # a board without rolled inches also serves the later reach questions
+		h = capture_sc(sc) if rolled is float and rolled == 0.0 else move_board(sc, null, rolled)
 	if h == 0:
 		return out
 	var core: Object = sc._core_node_ready()
 	var from := sc.unit_centre(unit)
 	for i in points.size():
-		out[i] = bool((core.reach_capped(h, unit.unit_id, float(dists[i]), from, points[i] as Vector3) as Dictionary).get("capped", false))
+		out[i] = float((core.reach_capped(h, unit.unit_id, float(dists[i]), from, points[i] as Vector3) as Dictionary).get("held_in", 0.0))
 	core.release(h)
 	return out
 

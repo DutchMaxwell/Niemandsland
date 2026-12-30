@@ -2035,10 +2035,9 @@ func _act(unit: GameUnit, start: Dictionary = {}) -> Dictionary:
 	# or mid-match. Overlays below (Relentless/Immobile hold) keep their precedence.
 	var diff2 := active_difficulty()
 	# NML-1038: urgency must promise only what the legs can deliver — a corridor forced
-	# through difficult ground caps this activation's reach at 6" (p.11).
-	var seize_reach := rush
-	if has_obj and CoreActivation.reach_capped(self, unit, [obj_pos], [obj_dist])[0]:
-		seize_reach = DIFFICULT_MOVE_CAP_IN
+	# through difficult ground caps this activation's reach at 6" (p.11) after the inches it rolled at its start.
+	var seize_held: float = CoreActivation.reach_capped(self, unit, [obj_pos], [obj_dist], _walk_start)[0] if has_obj else 0.0
+	var seize_reach := seize_held if seize_held > 0.0 else rush
 	var overlay := _ai_mission_overlay(unit, target_unit, dec, ctx, action, do_shoot, action_why, has_obj, obj_pos,
 		obj_dist, advance, rush, seize_reach, enemy_dist, tcentre, diff2, advance_shot_worth)
 	action = int(overlay["action"])
@@ -2617,11 +2616,12 @@ func _ai_demote_capped_rush(unit: GameUnit, target_unit: GameUnit, action: int,
 	# inches — a dominated action. With a ranged weapon and a legal target in range + LOS after the
 	# capped move, demote to ADVANCE and take the volley. Quick Shot units keep the Rush (they may
 	# shoot after it), a joined one does not (maybe only one model may); a Slow unit's Advance is shorter than the cap.
+	var held_in := 0.0   # to how many inches the corridor holds the Rush
 	if action == AiDecision.Action.RUSH and (not quick_shot or not unit.get_attached_heroes().is_empty()) \
-			and shoot_range > 0 and goal_dist > DIFFICULT_MOVE_CAP_IN \
-			and CoreActivation.reach_capped(self, unit, [goal], [goal_dist])[0] \
-			and DIFFICULT_MOVE_CAP_IN <= advance \
-			and target_unit != null and enemy_dist - DIFFICULT_MOVE_CAP_IN <= float(shoot_range) \
+			and shoot_range > 0 and goal_dist > DIFFICULT_MOVE_CAP_IN:
+		held_in = CoreActivation.reach_capped(self, unit, [goal], [goal_dist], _walk_start)[0]
+	if held_in > 0.0 and held_in <= advance \
+			and target_unit != null and enemy_dist - held_in <= float(shoot_range) \
 			and _has_los(unit, target_unit):
 		action = AiDecision.Action.ADVANCE
 		do_shoot = true
@@ -2630,7 +2630,7 @@ func _ai_demote_capped_rush(unit: GameUnit, target_unit: GameUnit, action: int,
 			"rule": "%s: a rush capped to the advance distance forfeits the shot for nothing — chose advances (demoted)" % OPRApiClient.rules_cite(RulesRegistry.system_of_unit(unit)),
 			"candidates": [], "chosen": "advances (demoted)",
 			"why": "rush capped to advance distance",
-			"data": {"budget_in": DIFFICULT_MOVE_CAP_IN, "advance_in": advance,
+			"data": {"budget_in": held_in, "advance_in": advance,
 				"target": target_unit.get_name()}})
 	return {"action": action, "shoot": do_shoot, "why": action_why}
 

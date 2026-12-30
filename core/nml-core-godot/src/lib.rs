@@ -1496,7 +1496,7 @@ impl NmlCore {
 
     /// The move-to-point difficult cap (`movecall::reach_capped_of`, `nml_core::gate::reach_capped`): on handle `h`, is
     /// `unit`'s move of `dist_in` inches from `from` to `to` (world metres) held to 6" by difficult ground on every corridor
-    /// (Strider / Flying exempt)? Answers `{"ok": true, "capped"}` or `{"ok": false, "reason"}`.
+    /// (Strider / Flying exempt)? Answers `{"ok": true, "capped", "held_in"}` or `{"ok": false, "reason"}`.
     #[func]
     fn reach_capped(&mut self, h: i64, unit: GString, dist_in: f64, from: Vector3, to: Vector3) -> VarDictionary {
         let Some(i) = self.index(h) else { return actcall::not_ok("unknown handle") };

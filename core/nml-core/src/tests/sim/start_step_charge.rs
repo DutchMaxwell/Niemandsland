@@ -63,6 +63,21 @@ fn the_last_step_of_a_charge_by_hand_has_the_same_limit() {
     assert!(hand(8.0, 8.9, NEW - 1).0.is_some(), "an older game");
 }
 
+/// The reach to a point, which the computer asks before it runs for a marker: 6" after the roll, for the unit as far as its slowest member.
+#[test]
+fn the_reach_to_a_marker_counts_the_roll() {
+    let (st, _) = facing(&[], &[], 0, 20.0, NEW);
+    let (from, to) = ([0.0; 3], [(10.5 * IN2M) as f32, 0.0, 0.0]);
+    for (own, epoch, held) in [([3.0; 2], NEW, Some(9.0)), ([3.0, 0.0], NEW, Some(6.0)), ([5.0; 2], NEW, None), ([3.0; 2], NEW - 1, Some(6.0))] {
+        let mut st = st.clone();
+        st.walk_start = rolled(&st, own);
+        assert_eq!(crate::gate::reach_held_in(&st, &belt(-1..6), 0, 10.5, from, to, epoch), held, "{own:?} rolled at {epoch}");
+    }
+    let mut left = st.clone();
+    left.walk_start = rolled(&st, [3.0; 2]);
+    assert_eq!(crate::gate::reach_held_in(&left, &belt(-1..0), 0, 10.5, from, to, NEW), None, "the wood is left with the roll");
+}
+
 /// The gate before the declaration reads the same limit.
 #[test]
 fn the_gate_offers_the_charge_the_roll_makes() {

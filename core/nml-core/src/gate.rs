@@ -110,8 +110,16 @@ pub fn difficult_capped(state: &State, terrain: &Terrain, attacker: usize, gap_i
 /// `dist_in` from `from` toward `to` whose straight corridor and both 4" doglegs cross difficult ground is capped at 6"
 /// (GF / AoF 3.6 Difficult Terrain); Strider / Flying ignore it. The corridor runs to `to` itself.
 pub fn reach_capped(state: &State, terrain: &Terrain, unit: usize, dist_in: f64, from: V3, to: V3, rules_epoch: u32) -> bool {
-    dist_in > DIFFICULT_MOVE_CAP_IN && !dist_in.is_infinite() && crate::model_allowance::held_ways(state, unit, from, to, rules_epoch).into_iter()
-        .any(|([a, b], r)| corridor_forced_through(a, b, r, terrain, rules_epoch))
+    reach_held_in(state, terrain, unit, dist_in, from, to, rules_epoch).is_some()
+}
+
+/// The inches that move is capped at: 6" after those rolled at the start of its activation (`State::walk_start`). `None`: it is not.
+pub fn reach_held_in(state: &State, terrain: &Terrain, unit: usize, dist_in: f64, from: V3, to: V3, rules_epoch: u32) -> Option<f64> {
+    let way_in = geom::length(geom::sub(to, from)) as f64 / crate::IN2M;
+    crate::model_allowance::held_ways(state, unit, from, to, rules_epoch).into_iter()
+        .filter(|&([a, b], r, first)| dist_in > DIFFICULT_MOVE_CAP_IN + first && !dist_in.is_infinite()
+            && start_step::used_up(a, b, first, way_in).is_some_and(|a| corridor_forced_through(a, b, r, terrain, rules_epoch)))
+        .map(|(.., first)| DIFFICULT_MOVE_CAP_IN + first).reduce(f64::min)
 }
 
 /// The charge declaration gate's rule clauses for one attacker/victim pair, each judged on its own (the table's

@@ -40,16 +40,18 @@ pub(crate) fn all_ignore_difficult(state: &State, u: usize, rules_epoch: u32) ->
     members(state, u, rules_epoch).into_iter().all(|m| crate::sim::ignores_difficult(state, m, rules_epoch))
 }
 
-/// The straight ways of unit `u` that Difficult Terrain could hold when it moves as `from` to `to`, each with the radius of the base on it:
-/// one for the whole unit, none where nobody is held, and where it holds only some of the members, one for each of their models.
-pub(crate) fn held_ways(state: &State, u: usize, from: crate::geom::V3, to: crate::geom::V3, rules_epoch: u32) -> Vec<([crate::geom::V3; 2], f64)> {
+/// The straight ways of unit `u` that Difficult Terrain could hold when it moves as `from` to `to`, each with the radius of the base on it
+/// and the inches rolled at the start, which it does not hold: one for the whole unit with the least of its members' inches, none where
+/// nobody is held, and where it holds only some of the members, one for each of their models.
+pub(crate) fn held_ways(state: &State, u: usize, from: crate::geom::V3, to: crate::geom::V3, rules_epoch: u32) -> Vec<([crate::geom::V3; 2], f64, f64)> {
+    let first_in = |m: usize| crate::activation::start_step::own_of(state, state.attached_to[u].unwrap_or(u), m, rules_epoch);
     let (who, r) = (members(state, u, rules_epoch), state.charge_probe_r[u]);
     let held: Vec<usize> = who.iter().copied().filter(|&m| !crate::sim::ignores_difficult(state, m, rules_epoch)).collect();
-    if held.len() == who.len() { return vec![([from, to], r)]; }
+    if held.len() == who.len() { return vec![([from, to], r, who.iter().map(|&m| first_in(m)).reduce(f64::min).unwrap_or(0.0))]; }
     let way = crate::geom::sub(to, from);
-    held.into_iter().flat_map(|m| state.positions[m].iter().enumerate().map(move |(i, p)| {
+    held.into_iter().map(|m| (m, first_in(m))).flat_map(|(m, first)| state.positions[m].iter().enumerate().map(move |(i, p)| {
         let p = crate::geom::to_f32(*p);
-        ([p, crate::geom::add(p, way)], state.radii[m].get(i).copied().unwrap_or(r))
+        ([p, crate::geom::add(p, way)], state.radii[m].get(i).copied().unwrap_or(r), first)
     })).collect()
 }
 
