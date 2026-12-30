@@ -134,7 +134,56 @@ func test_a_death_told_again_is_no_model_taken_off() -> void:
 	fallen.apply_damage(TOUGH)
 	var told := func(left: int) -> Dictionary: return {"unit": foe.unit_id, "loss_line": false,
 			"models": [{"slot": 0, "at": at, "wounds_left": left, "dead": left == 0}]}
-	await CoreActivation.land_step(t.main, shooter, [told.call(1), told.call(0)], start, {})
+	await CoreActivation.land_step(t.main, shooter, [told.call(1), told.call(0)], start, {"again": true})
 	assert_bool(fallen.is_alive).override_failure_message("it came back: %s" % [t.lines]).is_false()
 	assert_int(t.count("Enemy: a model left the table under the dice")).override_failure_message("%s" % [t.lines]).is_equal(0)
 	assert_int(foe.get_alive_count()).is_equal(1)
+
+
+## The core goes on with a model that a hand has taken off: whatever it does to it, one line says that the wounds went with it.
+func test_a_model_taken_off_is_named_once(left: Array, test_parameters := [[[5, 2]], [[5, 0]], [[0]]]) -> void:
+	await _shot_waits(true, 2)
+	var start := CoreActivation._start_models(t.main)
+	var off := foe.models[0] as ModelInstance
+	var at: Vector3 = off.node.global_position
+	off.apply_damage(TOUGH)
+	await CoreActivation.land_step(t.main, shooter, left.map(func(w: int) -> Dictionary: return {"unit": foe.unit_id, "loss_line": false,
+			"models": [{"slot": 0, "at": at, "wounds_left": w, "dead": w == 0}]}), start, {})
+	assert_bool(off.is_alive).is_false()
+	assert_int(t.count("Enemy: a model left the table under the dice")).override_failure_message("%s" % [t.lines]).is_equal(1)
+	assert_int((foe.models[1] as ModelInstance).wounds_current).is_equal(TOUGH)
+
+
+## A melee: the owner takes the first of its two models off while the saves are out. The core still counts it and moves its mate into
+## contact. The mate goes there all the same.
+func test_a_model_taken_off_costs_its_mate_no_move(taken: bool, test_parameters := [[false], [true]]) -> void:
+	t = await SkirmishTable.boot(self, "O")
+	t.net.is_host = false
+	t.net.peer_to_slot[1] = 2
+	t.net.peer_to_slot[2] = 1
+	t.net.human_slots = [2]
+	t.main.opr_army_manager.current_round = ROUND
+	shooter = t.unit("gf", 1, "Leader", 1, 12, 0, 0, {"name": "Blade", "range_in": 0, "attacks": 6, "count": 1, "rules": []})
+	shooter.unit_properties["quality"] = 2
+	foe = t.unit("gf", 2, "Enemy", 2, TOUGH, 6, 0)
+	var mate := foe.models[1] as ModelInstance
+	mate.node.global_position.z = 2.2 * 0.0254
+	await t.start(shooter)
+	await t.walk(shooter, 6.0 - 1.26, 0.0, CoreActivation.CAP_CHARGE)
+	SoloHarness.human_charge(t.main, shooter, foe)
+	var asked := 0
+	var t0 := Time.get_ticks_msec()
+	while not shooter.is_activated and Time.get_ticks_msec() - t0 < 30000:
+		if asked < _saves_asked().size():
+			if taken and asked == 0:
+				t.net._on_raw_command(1, MPCommand.encode("rpc", 1, {"m": "sync_model_wounds", "a": [foe.unit_id, 0, 0, false]}, t.net.table_number.wire()))
+				await t.runner.simulate_frames(3)
+				assert_int(foe.get_alive_count()).override_failure_message("fixture: the model is still there").is_equal(1)
+			var ask: Dictionary = _saves_asked()[asked].p
+			asked += 1
+			SoloHarness.owner_roll_result(t.main, int(ask.req), range(int(ask.count)).map(func(_i: int) -> int: return 1))
+		await get_tree().process_frame
+	assert_bool(shooter.is_activated).override_failure_message("the melee hangs, asked %d: %s" % [asked, t.lines]).is_true()
+	assert_int(foe.get_alive_count()).is_equal(1 if taken else 2)
+	var gap := mate.node.global_position.distance_to((shooter.models[0] as ModelInstance).node.global_position) / 0.0254
+	assert_float(gap).override_failure_message("the mate is %.2f in away: %s" % [gap, t.lines]).is_between(1.2, 1.4)

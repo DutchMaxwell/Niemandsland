@@ -6,6 +6,7 @@ extends GdUnitTestSuite
 const INCH := 0.0254
 const GUEST := 2
 const STOPS := "The table has changed."
+const TEST := "takes one Dangerous terrain test for the whole unit"
 
 var _t: SkirmishTable
 var _mine: GameUnit
@@ -20,15 +21,15 @@ func after_test() -> void:
 	_t = null
 
 
-## Mine with a 24" rifle at 0, the enemy's two models `at_in` inches away. This player is on turn and pressed Activate.
-func _table(seat: String, at_in: float, sys := "gf") -> void:
+## Mine with a 24" rifle, or a `blade`, at 0, the enemy's two models `at_in` inches away. This player is on turn and pressed Activate.
+func _table(seat: String, at_in: float, sys := "gf", blade := false) -> void:
 	_t = await SkirmishTable.boot(self, seat)
 	if seat == "O":
 		_t.seat_guest(20.0)
 		_t.main.object_manager._network_manager = _t.net
 	SoloHarness.instant(_t.main)
 	_t.main.opr_army_manager.current_round = 2
-	_mine = _t.unit(sys, 1, "Mine", 1, 3, 0.0, 0.0)
+	_mine = _t.unit(sys, 1, "Mine", 1, 3, 0.0, 0.0, {"name": "Blade", "range_in": 0, "attacks": 1, "count": 1, "rules": []} if blade else {})
 	_foe = _t.unit(sys, 2, "Foe", 2, 3, at_in, 0.0)
 	for u: GameUnit in [_mine, _foe]:
 		for m: ModelInstance in u.models:
@@ -104,23 +105,118 @@ func test_a_volley_at_two_units_stops_when_one_is_gone() -> void:
 	assert_bool(CoreActivation.session_open(_mine.unit_id)).is_true()
 
 
-## The target falls by hand while the dice of the shooter's Dangerous terrain test roll, which come before its shot.
-func test_a_target_that_goes_during_the_ground_test_is_not_shot() -> void:
-	await _table("H", 10.0)
+## Until `over`, 20 seconds at most.
+func _until(what: String, over: Callable) -> void:
+	var t0 := Time.get_ticks_msec()
+	while not over.call() and Time.get_ticks_msec() - t0 < 20000:
+		await get_tree().process_frame
+	assert_bool(over.call()).override_failure_message("%s: %s" % [what, _t.lines]).is_true()
+
+
+func _attack_dice() -> int:
+	return _t.lines.filter(func(l: String) -> bool: return l.contains("attack dice") or l.contains("defense dice")).size()
+
+
+## Nothing was thrown at the target, the refusal came once, and End closes the activation. `tests` = the Dangerous terrain tests by then.
+func _assert_stopped(tests := 0) -> void:
+	await _t.runner.simulate_frames(5)
+	assert_int(_t.count(STOPS)).override_failure_message("%s" % [_t.lines]).is_equal(1)
+	assert_int(_attack_dice()).override_failure_message("%s" % [_t.lines]).is_equal(0)
+	assert_int(int(_mine.unit_properties.get("shot_round", -1))).is_equal(-1)
+	assert_int(int(_mine.unit_properties.get("fought_round", -1))).is_equal(-1)
+	assert_bool(CoreActivation.session_open(_mine.unit_id)).is_true()
+	assert_bool(CoreActivation.ground_tested(_mine)).is_equal(tests > 0)
+	SoloHarness.instant(_t.main)
+	await _t.end(_mine)
+	assert_int(_t.count("Mine activated")).override_failure_message("End was held up: %s" % [_t.lines]).is_equal(1)
+	assert_int(_t.count(TEST)).override_failure_message("%s" % [_t.lines]).is_equal(tests)
+
+
+func _attack(door: String, other: GameUnit) -> void:
+	match door:
+		"shot": SoloHarness.fire(_t.main, _mine, _foe)
+		"split": CoreActivation.human_shoot_split(_t.main, _mine, other, _foe, ["Pistol"])
+		"charge": SoloHarness.human_charge(_t.main, _mine, _foe)
+
+
+## The other player takes the target off while the dice of the attacker's Dangerous terrain test roll, which come before its attack. The
+## test is taken, once, and nobody is attacked.
+func test_a_target_that_goes_during_the_ground_test_is_not_attacked(seat: String, door: String, test_parameters := [
+	["H", "shot"], ["H", "split"], ["H", "charge"], ["O", "charge"]]) -> void:
+	await _table(seat, 10.0, "gf", door == "charge")
+	var other: GameUnit = _t.unit("gf", 2, "Other", 1, 3, 10.0, 8.0) if door == "split" else null
+	if door == "split":
+		_second_gun()
 	SoloHarness.instant(_t.main, false)
 	var o: Node3D = _t.main.terrain_overlay
-	o.grid_cells[o.world_to_cell(Vector3(1.5 * INCH, 0.0, 1.5 * INCH))] = TerrainRules.TerrainType.DANGEROUS
+	o.grid_cells[o.world_to_cell(Vector3(4.5 * INCH, 0.0, -1.5 * INCH) if door == "charge" else Vector3(1.5 * INCH, 0.0, 1.5 * INCH))] = TerrainRules.TerrainType.DANGEROUS
 	await _start()
-	await _t.walk(_mine, 0.0, 3.0, CoreActivation.CAP_ADVANCE)
-	_t.main.seed_tray_rng(1)
-	SoloHarness.fire(_t.main, _mine, _foe)
-	var t0 := Time.get_ticks_msec()
-	while not _session().has("ground_rolling") and Time.get_ticks_msec() - t0 < 5000:
-		await get_tree().process_frame
-	assert_bool(_session().has("ground_rolling")).override_failure_message("fixture: no test rolls: %s" % [_t.lines]).is_true()
+	if door == "charge":
+		await _t.walk(_mine, 10.0 - 1.26, 0.0, CoreActivation.CAP_CHARGE)
+	else:
+		await _t.walk(_mine, 0.0, 3.0, CoreActivation.CAP_ADVANCE)
+	assert_bool(SkirmishTable.next_dice(_t.main, [6, 6, 6])).is_true()
+	_attack(door, other)
+	await _until("fixture: no test rolls", func() -> bool: return _t.count(TEST) == 1)
 	await _gone("dead")
-	while _t.count(STOPS) == 0 and int(_mine.unit_properties.get("shot_round", -1)) < 0 and Time.get_ticks_msec() - t0 < 20000:
-		await get_tree().process_frame
-	assert_int(_t.count(STOPS)).override_failure_message("%s" % [_t.lines]).is_equal(1)
-	assert_int(int(_mine.unit_properties.get("shot_round", -1))).is_equal(-1)
-	assert_bool(CoreActivation.session_open(_mine.unit_id)).is_true()
+	await _until("no refusal", func() -> bool: return _t.count(STOPS) > 0 or _attack_dice() > 0)
+	await _assert_stopped(1)
+
+
+func _second_gun() -> void:
+	var opr := _mine.source_data as OPRApiClient.OPRUnit
+	var gun := OPRApiClient.OPRWeapon.new()
+	gun.name = "Pistol"
+	gun.range_value = 24
+	gun.attacks = 1
+	opr.weapons.append(gun)
+
+
+## The attack is declared on the stage card and the players still read it when the target goes.
+func test_a_target_that_goes_during_the_declaration_is_not_attacked(door: String, test_parameters := [["shot"], ["split"], ["charge"]]) -> void:
+	await _table("H", 1.5 if door == "charge" else 10.0, "gf", door == "charge")
+	var other: GameUnit = _t.unit("gf", 2, "Other", 1, 3, 10.0, 8.0) if door == "split" else null
+	if door == "split":
+		_second_gun()
+	SoloHarness.instant(_t.main, false)
+	await _start()
+	if door == "charge":
+		await _t.walk(_mine, 0.24, 0.0, CoreActivation.CAP_CHARGE)
+	var stage: CombatStage = _t.main.combat_stage
+	stage.force_for_tests = true
+	stage.toggle_pause()
+	_attack(door, other)
+	await _t.runner.simulate_frames(60)
+	assert_int(_attack_dice()).override_failure_message("fixture: the card does not wait: %s" % [_t.lines]).is_equal(0)
+	assert_int(_t.count(STOPS)).is_equal(0)
+	await _gone("dead")
+	stage.toggle_pause()
+	stage.skip()
+	await _until("no refusal", func() -> bool: return _t.count(STOPS) > 0 or _attack_dice() > 0)
+	stage.force_for_tests = false
+	await _assert_stopped()
+
+
+## A model jumps down on its way to the shot, and the target goes while the dice of the jump roll: they stand, and End does not ask again.
+func test_a_jump_before_a_stopped_shot_is_rolled_once() -> void:
+	_t = await SkirmishTable.boot(self, "H")
+	SoloHarness.generated_board(_t.main, 7, "")
+	var l := SkirmishTable.ledge(7, 6.0)
+	_mine = _t.unit("gff", 1, "Mine", 1, 6, 0.0, 0.0)
+	_foe = _t.unit("gff", 2, "Foe", 1, 3, 0.0, 0.0)
+	_mine.models[0].node.global_position = l[0]
+	_foe.models[0].node.global_position = l[1] + Vector3(3.0 * INCH, 0.0, 0.0)
+	SoloHarness.instant(_t.main, false)
+	await _start()
+	assert_bool(await _t.drop(_mine.models[0], l[1], 3.0)).override_failure_message("fixture: %s" % [_t.lines]).is_true()
+	assert_bool(SkirmishTable.next_dice(_t.main, [6, 6, 6, 6, 6, 6])).is_true()
+	var throws := [0]
+	_t.main.dice_roller_control.roll_started.connect(func() -> void: throws[0] += 1)
+	SoloHarness.fire(_t.main, _mine, _foe)
+	await _until("fixture: no jump rolls", func() -> bool: return throws[0] == 1)
+	await _gone("dead")
+	await _until("no refusal", func() -> bool: return _t.count(STOPS) > 0 or _attack_dice() > 0)
+	assert_int(_t.count("Jump: Mine model")).override_failure_message("fixture: %s" % [_t.lines]).is_equal(1)
+	await _assert_stopped()
+	assert_int(_t.count("Jump: Mine model")).override_failure_message("%s" % [_t.lines]).is_equal(1)
+	assert_int(throws[0]).override_failure_message("%s" % [_t.lines]).is_equal(1)

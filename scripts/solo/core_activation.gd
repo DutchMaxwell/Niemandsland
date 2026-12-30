@@ -1893,8 +1893,15 @@ static func drive(main, h: int, unit: GameUnit, transcript: Array, ai: bool,
 	var fallen := int(resume.get("fallen", 0))   # the landings of the answers so far
 	var attacked: bool = resume.get("attacked", false)    # a die of the attack itself has been thrown: what lands from here on is its effect
 	var owing: Array = resume.get("owing", [])    # the units this action has told `morale_owed` of
-	if not ai and resume.is_empty() and unit in [_shooting, _charging]:
+	# A target that has left the table is not attacked. Asked here and right before the first die of the attack, behind every wait.
+	var opens: bool = not ai and resume.is_empty() and unit in [_shooting, _charging]
+	if opens and TableWatch.stops(main, unit, transcript):
+		return {"step": "cancelled", "target_left": true}
+	if opens:
 		AttackRecord.begin(main, h, unit, is_charge, start_models)
+	var way: Array = (session as Dictionary).get("way_dice", []).duplicate() if session is Dictionary and not ai else []
+	if not way.is_empty(): landed["again"] = true
+	var thrown: Array = []
 	for step in MAX_STEPS:
 		# A question or another table's dice were waited for: the round, or the activation with its table, may be gone by now.
 		if step > 0 and (_tables != table_no or ((not ai or str(r.get("id", "")).begins_with("feat:")) and (
@@ -2099,6 +2106,12 @@ static func drive(main, h: int, unit: GameUnit, transcript: Array, ai: bool,
 		if str(r["kind"]) == "defense" and roller != unit and not main._solo_is_ai_unit(roller) \
 				and main._solo_i_own_unit(roller):   # step 42 (O21): a local defender sees its saves coming, as on the table
 			await main._solo_ask_saves(unit, roller, _shot_weapon(unit, lines), int(r["faces"]), int(r["target"]), 0)
+		if opens and kind not in MOVEMENT_KINDS:
+			opens = false
+			if TableWatch.stops(main, unit, transcript):
+				if session is Dictionary:   # a jump or a fall on the way is not rolled or said a second time
+					session.merge({"way_dice": thrown, "said_drop": session.get("said_drop", []) + lines.map(func(l: Dictionary) -> String: return str(l["text"]))}, true)
+				return {"step": "cancelled", "target_left": true}
 		if kind == "dangerous":
 			# #3858: the core rolls a Dangerous test with no sentence (P4.D-19); the table names the test the core asked for, with
 			# its dice count, before the dice line. A later move's test may be another unit's; a Hero whose unit fell is named himself.
@@ -2106,8 +2119,10 @@ static func drive(main, h: int, unit: GameUnit, transcript: Array, ai: bool,
 		var leg_before: String = main._solo_leg
 		if not mapped.is_empty():
 			main._solo_leg = str(mapped[1])   # AI-G4 H1a: dice.jsonl's `leg` of the roll
-		var faces: Array = await main._owner_roll(roller, int(r["faces"]), int(r["target"]), tray_kind, purpose,
+		var faces: Array = way.pop_front()[1] if not way.is_empty() and way[0][0] == kind and way[0][1].size() == int(r["faces"]) \
+			else await main._owner_roll(roller, int(r["faces"]), int(r["target"]), tray_kind, purpose,
 			{"label": label, "what": purpose if not purpose.is_empty() else "%s dice" % kind}, AttackRecord.seat_of(resume, roller, kind))
+		if kind in MOVEMENT_KINDS: thrown.append([kind, faces])
 		main._solo_leg = leg_before
 		transcript.append({"t": "faces", "faces": faces})
 		attacked = attacked or (mapped.is_empty() and kind not in MOVEMENT_KINDS)
@@ -3980,6 +3995,23 @@ static func _models_by_slot(start_models: Array, gu: GameUnit) -> Array:
 		.map(func(e: Dictionary) -> ModelInstance: return e["model"])
 
 
+## Under this name `done` keeps whether the core has killed `m`: the same name at every table, for a cut attack that goes on.
+static func _fell(m: ModelInstance) -> String:
+	return "fell:%s:%d" % [(m.unit as GameUnit).unit_id, (m.unit as GameUnit).models.find(m)]
+
+
+## The living models of `gu` and the core's places `at` for them. The core also places a model that was taken off by hand under its
+## dice: nobody stands there, and the others keep their own places. [] = the lists do not belong together.
+static func _placed_living(start_models: Array, gu: GameUnit, at: Array, done: Dictionary) -> Array:
+	var held := _models_by_slot(start_models, gu)
+	var alive := held.filter(func(m: ModelInstance) -> bool: return m.is_alive)
+	if alive.size() == at.size():
+		return [alive, at]
+	held = held.filter(func(m: ModelInstance) -> bool: return not done.get(_fell(m), false))
+	return [alive, range(held.size()).filter(func(i: int) -> bool: return held[i].is_alive).map(func(i: int) -> Vector3: return at[i])] \
+		if held.size() == at.size() else []
+
+
 ## Lands one step's landings on the table (O4 b): a wound shows at once on the wound marker, the dead leave right
 ## after the saves. Every need_roll repeats the earlier landings; `done` skips what this activation already landed. The list grows
 ## at its end, but for a move after the melee left to the core: the spot shown for the question is gone, and the spot after the
@@ -4022,15 +4054,18 @@ static func land_step(main, active: GameUnit, landings: Array, start_models: Arr
 			elif (by_slot[slot] if slot >= 0 and slot < by_slot.size() else null) != m:
 				push_error("CoreActivation.land_step: slot %d of %s is not the model at %s" % [slot, entry["unit"], lm["at"]])
 			done[landed_key] = m
+			var fell := _fell(m)
+			var known: bool = done.get(fell, false)
+			done[fell] = known or bool(lm["dead"])
 			# Only a living model of the core's board is landed on, and Reanimation stands its own up (`_land_reanimation`). So this one was
-			# taken off by hand under the dice, and it does not come back - or a cut attack goes on and tells of its death further down.
-			if not m.is_alive and not bool(lm["dead"]):
-				if not landings.any(func(l: Dictionary) -> bool: return l["unit"] == entry["unit"] and l["models"].any(
-						func(x: Dictionary) -> bool: return int(x["slot"]) == slot and bool(x["dead"]))):
+			# taken off by hand under the dice: it does not come back. A cut attack that goes on cannot tell that from its own record.
+			if not m.is_alive:
+				if not known and not done.has("again") and not done.has("said:" + fell):
+					done["said:" + fell] = true
 					main._log_rule_event(BattleLog.Category.COMBAT, "%s: a model left the table under the dice, its wounds go with it." % lgu.get_name())
 				continue
 			var before := m.wounds_current
-			if bool(lm["dead"]) and m.is_alive:   # not alive: a cut attack goes on, the wound came through and the record of it did not
+			if bool(lm["dead"]):
 				m.apply_damage(before)
 				main._vfx_pip(ResultPips.Kind.KILL, m, 1)
 				died.append(m)
@@ -4134,9 +4169,14 @@ static func _land_push(main, gu: GameUnit, to: Array, start_models: Array, done:
 		return
 	done[key] = null
 	var alive: Array = _models_by_slot(start_models, gu).filter(func(m: ModelInstance) -> bool: return m.is_alive)
-	if alive.size() != to.size():
+	var fit := _placed_living(start_models, gu, to, done)
+	if fit.is_empty() and pose.is_empty():
 		push_error("CoreActivation.land_step: %s was pushed with %d models in the core, the table holds %d" % [gu.get_name(), to.size(), alive.size()])
 		return
+	if fit.is_empty():   # a block stands by its pose, with the models it has
+		RegimentTray.stand_at_core_pose(alive, pose, main.solo_controller.network_manager)
+		return
+	to = fit[1]
 	main.solo_controller._apply_model_positions(alive, to, [], pose)
 	for e in start_models:
 		var i := alive.find(e["model"])
@@ -4156,7 +4196,7 @@ static func land_delta(main, delta: Array, start_models: Array, done: Dictionary
 			var start_alive := start_models.filter(func(e) -> bool: return (e["model"] as ModelInstance).unit == gu)
 			var landed := done.values()   # P4.0-2: the models some landing of this activation touched
 			var landed_dead := start_alive.filter(func(e) -> bool: return landed.has(e["model"]) \
-				and not (e["model"] as ModelInstance).is_alive)
+				and not (e["model"] as ModelInstance).is_alive and done.get(_fell(e["model"]), true))
 			if landed_dead.size() != start_alive.size() - int(d["alive"]):
 				push_error("CoreActivation.land_delta: %s moved and lost models the steps did not land" % gu.get_name())
 				done["unknown"] = true
@@ -4166,7 +4206,7 @@ static func land_delta(main, delta: Array, start_models: Array, done: Dictionary
 			main._solo_mirror_shaken(gu)
 			if gu.is_shaken:
 				main._solo_drop_carried(gu, "shaken")
-		_land_positions(main, gu, d, start_models, illegal)
+		_land_positions(main, gu, d, start_models, done, illegal)
 		_land_ledger(main, gu, d, done)
 		_land_versatile_mode(main, gu, d)   # before the stamps: it reads the table's own `versatile_pick_round`
 		_land_own_step(main, gu, d)
@@ -4227,15 +4267,17 @@ static func _break_key(e: Dictionary) -> String:
 	var other := "%s.%s" % [str(e.get("other", "")), str(e.get("other_model", ""))] if kind == "overlap" else ""
 	return "%s|%s|%s|%s" % [str(e["unit"]), str(e.get("model", "")), kind, other]
 
-static func _land_positions(main, gu: GameUnit, d: Dictionary, start_models: Array, illegal: Array = []) -> void:
+static func _land_positions(main, gu: GameUnit, d: Dictionary, start_models: Array, done: Dictionary, illegal: Array = []) -> void:
 	var at: Array = d.get("positions", [])
 	var pose: Dictionary = d.get("pose", {})
 	if at.is_empty() and pose.is_empty():
 		return
 	var alive: Array = _models_by_slot(start_models, gu).filter(func(m: ModelInstance) -> bool: return m.is_alive)
-	if not at.is_empty() and alive.size() != at.size():
+	var fit := _placed_living(start_models, gu, at, done) if not at.is_empty() else []
+	if fit.is_empty() and pose.is_empty():
 		push_error("CoreActivation.land_delta: %s moved %d models in the core, the table holds %d" % [gu.get_name(), at.size(), alive.size()])
 		return
+	at = fit[1] if not fit.is_empty() else []   # a block stands by its pose, with the models it has
 	var models: Array = []
 	var to: Array = []
 	for i in at.size():
@@ -5936,8 +5978,6 @@ static func human_shoot(main, attacker: GameUnit, target: GameUnit, on_throw: Ca
 	var t := _tape(main, attacker, s)
 	t.append({"t": "intent", "kind": declared if auto_hold else mode, "shoot": target.unit_id, "no_step": true})   # step 21: the player drags a Hit & Run step
 	await TeleportLanding.offer(main, attacker, t, {} if auto else s)
-	if TableWatch.gone(main, attacker, target):
-		return true
 	_shooting = attacker
 	# Step 38b: the table's presentation of a human volley (_present_human); its stage opens before the core's first line.
 	var shots := _human_shots(main, attacker, target, int(s["handle"]), t)
@@ -5992,7 +6032,7 @@ static func human_shoot_split(main, attacker: GameUnit, target_a: GameUnit, targ
 	if s.is_empty():
 		push_error("human_shoot_split: %s has no session after the door let it through" % attacker.get_name())
 		return true
-	if TableWatch.gone(main, attacker, target_a) or TableWatch.gone(main, attacker, target_b):
+	if TableWatch.gone(main, attacker, target_a) or TableWatch.gone(main, attacker, target_b) or not await ground_test(main, attacker):
 		return true
 	var parts: Array = [
 		{"target": target_a, "shots": _human_shots(main, attacker, target_a, 0, []).filter(
@@ -6011,8 +6051,6 @@ static func human_shoot_split(main, attacker: GameUnit, target_a: GameUnit, targ
 	mode = human_shot_mode(main, attacker)
 	t.append({"t": "intent", "kind": mode, "shoot": target_a.unit_id, "split": aim, "no_step": true})
 	await TeleportLanding.offer(main, attacker, t, s)
-	if TableWatch.gone(main, attacker, target_a) or TableWatch.gone(main, attacker, target_b):
-		return true
 	_shooting = attacker
 	var sts: Array = parts.map(func(p: Dictionary) -> Dictionary: return {"n": 0, "open": false, "result": false})
 	var at := [0]
@@ -6183,6 +6221,28 @@ static func _merge_paid(t: Array, patch: Dictionary) -> void:
 	else:
 		t.insert(1, {"t": "paid", "start": false, "dangerous": false, "beats": false}.merged(patch, true))
 
+## What a player's charge sends to the core: the open transcript, where the models stand, and the charge.
+static func _charge_tape(main, attacker: GameUnit, target: GameUnit, s: Dictionary, auto: bool) -> Array:
+	var t: Array = _tape(main, attacker, s) if not s.is_empty() else [{"t": "begin"}]
+	if auto:
+		t = t.filter(func(e: Dictionary) -> bool: return str(e["t"]) != "placed")
+	elif not t.any(func(e: Dictionary) -> bool: return str(e["t"]) == "placed"):
+		t.append({"t": "placed", "positions": attacker.get_alive_models_with_attached().map(func(m: ModelInstance) -> Vector3: return main.object_manager.resting_position(m.node)), "trails": []})
+	if not main.object_manager._strict_movement_enforced():   # the players let a move run over: the row says it, so the last step is free too
+		t = t.map(func(e: Dictionary) -> Dictionary: return e.merged({"free": true}) if str(e["t"]) == "placed" else e)
+	# M4a: the core takes the charged unit's Hit & Run step for an AI-owned unit; a player's own unit is the player's drag.
+	return t + [{"t": "intent", "kind": AiDecision.Action.CHARGE, "charge": target.unit_id, "no_step": true,
+		"no_defender_step": not main._solo_is_ai_unit(target)}]
+
+
+## Whether the core takes this charge and a die of the way comes first in it.
+static func _charge_tests_way(main, core: Object, attacker: GameUnit, target: GameUnit, s: Dictionary) -> bool:
+	var r: Dictionary = core.step_activation(int(s["handle"]), attacker.unit_id, _charge_tape(main, attacker, target, s, false),
+		main.object_manager._strict_movement_enforced())
+	if str(r["step"]) == "done": core.release(int(r.get("handle", 0)))
+	return str(r["step"]) == "need_roll" and str(r["kind"]) in MOVEMENT_KINDS
+
+
 static func human_charge(main, attacker: GameUnit, target: GameUnit, auto := false, picked: Variant = null) -> bool:
 	if cast_pending(main, attacker):
 		return true   # refused, not a free roll
@@ -6209,10 +6269,11 @@ static func human_charge(main, attacker: GameUnit, target: GameUnit, auto := fal
 			main._show_toast(str(before.reason))
 			return true
 	var tested := ground_tested(attacker)
-	if recapture and not auto and not s.is_empty() and not await ground_test(main, attacker):
-		return true   # the board captured below reads the test as paid, so it is rolled first
+	# A board captured below reads the test as paid, so it is rolled first; else only for a charge the core takes: a refused one costs none.
+	if not auto and not s.is_empty() and (recapture or _charge_tests_way(main, core, attacker, target, s)) and not await ground_test(main, attacker):
+		return true
 	if not tested and ground_tested(attacker): before = {}   # Dice committed the walk.
-	var t: Array = _tape(main, attacker, s) if not s.is_empty() else [{"t": "begin"}]
+	var t := _charge_tape(main, attacker, target, s, auto)
 	var h := int(s.get("handle", 0))
 	var temp_h := 0
 	if not auto:
@@ -6232,20 +6293,9 @@ static func human_charge(main, attacker: GameUnit, target: GameUnit, auto := fal
 		# the core resolves them with the charge (a Spotter's 4+, Mend, ...): paid beats here skipped them without a word.
 		var paid := {"start": true, "dangerous": true, "beats": false, "pre_melee": [0, maxi(0, pre_w - main._solo_unit_wounds_now(tu))]}
 		_merge_paid(t, paid.merged(wounds_start(main, attacker)))
-	if auto:
-		t = t.filter(func(e: Dictionary) -> bool: return str(e["t"]) != "placed")
-	elif not t.any(func(e: Dictionary) -> bool: return str(e["t"]) == "placed"):
-		t.append({"t": "placed", "positions": attacker.get_alive_models_with_attached().map(func(m: ModelInstance) -> Vector3: return main.object_manager.resting_position(m.node)), "trails": []})
-	if not main.object_manager._strict_movement_enforced():   # the players let a move run over: the row says it, so the last step is free too
-		t = t.map(func(e: Dictionary) -> Dictionary: return e.merged({"free": true}) if str(e["t"]) == "placed" else e)
-	# M4a: the core takes the charged unit's Hit & Run step for an AI-owned unit; a player's own unit is the player's drag.
-	t.append({"t": "intent", "kind": AiDecision.Action.CHARGE, "charge": target.unit_id, "no_step": true,
-		"no_defender_step": not main._solo_is_ai_unit(target)})
+	elif ground_tested(attacker):
+		_merge_paid(t, wounds_start(main, attacker))   # its wounds count in the melee's result
 	await TeleportLanding.offer(main, attacker, t, {} if auto else s, target)
-	if TableWatch.gone(main, attacker, target):
-		if temp_h != 0: core.release(temp_h)
-		_return_walk(main, attacker, s, before)
-		return true
 	if auto: t.append({"t": "choice", "id": "post_melee:%s" % attacker.unit_id, "option": "auto"})
 	elif s.has("pick_line"): main._log_rule_event(BattleLog.Category.MOVEMENT, str(s["pick_line"]))
 	s.erase("pick_line")
@@ -6260,6 +6310,7 @@ static func human_charge(main, attacker: GameUnit, target: GameUnit, auto := fal
 	AttackRecord.end(main, record)
 	if str(r["step"]) == "cancelled":
 		if temp_h != 0: core.release(temp_h)
+		if r.has("target_left"): _return_walk(main, attacker, s, before)
 		if _charging == attacker:
 			_charging = null
 			_skip_post_melee = ""
