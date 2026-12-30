@@ -184,3 +184,24 @@ func test_disconnect_game_clears_identity_maps() -> void:
 	assert_bool(nm.peer_to_slot.is_empty()).is_true()
 	assert_int(nm.host_seat).is_equal(1)
 	assert_int(nm._my_assigned_slot).is_equal(0)
+
+
+# ===== a long outage keeps the reservation =====
+
+## After 40 s the 25 s cut wait is over, but the reservation stays: the player returns to seat 2.
+func test_a_player_away_for_forty_seconds_returns_to_the_same_seat() -> void:
+	var nm := _make_manager()
+	nm.is_host = true
+	nm.token_to_slot["T"] = 2
+	nm.slot_to_peer[2] = 7
+	nm.peer_to_slot[7] = 2
+	nm._on_peer_disconnected(7)
+	nm.seats_away[2] = Time.get_ticks_msec()   # the cut wait is running
+	nm.seat_is_settled(2)   # the 25 s cut wait is over (40 s later)
+	assert_int(nm._resolve_slot_for_token("strangerT", 88)).override_failure_message(
+		"a stranger took the absent player's seat").is_equal(3)
+	var slot: int = nm._resolve_slot_for_token("T", 99)
+	assert_int(slot).override_failure_message(
+		"a returning player lost the own seat after 40 s").is_equal(2)
+	assert_int(int(nm.slot_to_peer[2])).is_equal(99)
+	assert_int(int(nm.peer_to_slot.get(99, 0))).is_equal(2)

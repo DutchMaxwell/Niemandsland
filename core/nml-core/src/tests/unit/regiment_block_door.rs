@@ -65,7 +65,7 @@ fn painted(kind: i32, cells: &[[f64; 2]], more: impl Fn(&mut PlainTerrain)) -> T
 /// The block's end pose: its frame centre at `(x, z)` inches facing `deg`, as the table sends it (the front edge).
 fn pose(x_in: f64, z_in: f64, deg: f64) -> BlockPose {
     let (s, c) = deg.to_radians().sin_cos();
-    BlockPose { anchor: [x_in * IN2M + s * BASE, 0.0, z_in * IN2M + c * BASE], facing_rad: deg.to_radians(), ranks: None }
+    BlockPose { anchor: [x_in * IN2M + s * BASE, 0.0, z_in * IN2M + c * BASE], facing_rad: deg.to_radians(), ranks: None, walk: None }
 }
 
 fn go(st: &crate::state::State, t: &Terrain, epoch: u32, mode: i64, placed: Vec<[f64; 3]>, to: BlockPose) -> Check {
