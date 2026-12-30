@@ -1617,17 +1617,26 @@ func _cut_in_the_attack(told: Array) -> void:
 
 
 ## Mine has shot at the block Foe and waits for the saves, and its player's link breaks. This table is the host now.
-func _shot_at_a_block_is_cut(foe := _row("b", "Foe", 10), blocks := ["Foe"]) -> void:
+func _shot_at_a_block_is_cut(foe := _row("b", "Foe", 10), blocks := ["Foe"], by_card := false) -> void:
 	await _table("aofr", false, _row("a", "Mine", 5), foe)
 	_t.need_epoch(AiActRecorder.EPOCH_AOFR_BLOCK_MOVE)
 	for called: String in blocks:
 		_t.main.opr_army_manager.form_regiment(_unit(called))
-	if foe["size"] < 10:
+	if by_card:
+		_minus_on_the_card("Foe")
+	elif foe["size"] < 10:
 		_says(2, "sync_model_wounds", [_unit("Foe").unit_id, 0, 2, true])   # its owner's card, before the shot
 	assert_bool(await _t.start(_unit("Mine"))).is_true()
-	await _shoot("defense")
+	await _shoot("defense", false, [0, 1, 1, 1, 1] if by_card else [0, 0, 0, 0, 0, 0, 0, 1])
 	await _cut_in_the_attack(_told())
 	_t.net.peer_to_slot = {1: 1, 2: 2, 3: 3}
+
+
+func _minus_on_the_card(called: String) -> void:
+	_t.main.radial_menu_controller.card_open_wounds(_unit(called))
+	var card: WoundsDialog = _t.main.radial_menu_controller.wounds_dialog
+	card.minus_button.pressed.emit()
+	card.close()
 
 
 func _says(peer: int, method: String, args: Array) -> void:
@@ -1682,6 +1691,16 @@ func test_a_figure_killed_on_the_hosts_card_stays_off() -> void:
 	assert_array(_off("Foe")).override_failure_message("fixture: the card did not take it off").is_equal([0])
 	assert_array(await _answered(func() -> void: await CoreActivation.settle_cut(_t.main, 1, true), "", {}, false, 6)).contains(["defense"])
 	assert_array(_off("Foe")).override_failure_message(_log()).is_equal([0])
+
+
+## A figure of a Tough block that still stands has lost a wound on the card before the shot. The host goes on with the cut shot, one more wound
+## lands, and both count.
+func test_a_wound_on_the_card_and_one_of_the_cut_shot_both_count() -> void:
+	await _shot_at_a_block_is_cut(_tough_foe(), ["Foe"], true)
+	assert_array(await _answered(func() -> void: await CoreActivation.settle_cut(_t.main, 1, true))).contains(["defense"])
+	var foe := _unit("Foe")
+	assert_array(foe.models.map(func(m: ModelInstance) -> int: return m.wounds_current)).override_failure_message(_log()).is_equal([2, 3, 3, 2])
+	assert_int(int(_t.main.opr_army_manager.regiments[foe.unit_id].wounds_taken)).override_failure_message(_log()).is_equal(2)
 
 
 func _tough_foe() -> Dictionary:

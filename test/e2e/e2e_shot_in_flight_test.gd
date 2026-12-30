@@ -319,3 +319,35 @@ func test_a_wound_after_a_push_finds_its_model(gone: String, test_parameters := 
 	assert_int(two[1].wounds_current).override_failure_message("the wound was lost: %s" % [t.lines]).is_equal(TOUGH - 2)
 	assert_int(two[0].wounds_current).is_equal(TOUGH if gone == "nobody" else 0)
 	assert_vector(two[1].node.global_position).override_failure_message("pushed twice").is_equal_approx(at[1] + step, Vector3.ONE * 0.001)
+
+
+## One table, no net. A hand changes one figure of a block of four with Tough(3), then a shot puts one wound on the block. The hand's change
+## counts and stays: a wound on the card, a fallen figure given back alone or with its unit.
+func test_a_shot_after_a_change_by_hand_on_a_block(by: String, left: Array, test_parameters := [["nobody", [3, 3, 3, 2]], ["the card", [2, 3, 3, 2]],
+		["one figure back", [3, 3, 3, 2]], ["the unit back", [3, 3, 3, 2]]]) -> void:
+	t = await SkirmishTable.boot(self, "H")
+	t.need_epoch(AiActRecorder.EPOCH_AOFR_BLOCK_MOVE)
+	shooter = t.unit("aofr", 1, "Leader", 1, 3, -6, 0, {"name": "Rifle", "range_in": 24, "attacks": 1, "count": 1, "rules": []})
+	foe = t.unit("aofr", 2, "Enemy", 4, 3, 8, 0)
+	foe.unit_properties.merge({"regiment_mode": true, "base_width_mm": 25, "base_depth_mm": 25}, true)
+	var reg: Regiment = t.main.opr_army_manager.form_regiment(foe)
+	var menu: Node = t.main.radial_menu_controller
+	match by:
+		"the card":
+			menu.card_open_wounds(foe)
+			menu.wounds_dialog.minus_button.pressed.emit()
+			menu.wounds_dialog.close()
+		"one figure back", "the unit back":
+			for i in 3:
+				t.main.opr_army_manager.regiment_take_casualty(reg.tray)
+			assert_bool((foe.models[3] as ModelInstance).is_alive).override_failure_message("fixture: the rear figure stands").is_false()
+			if by == "the unit back":
+				menu._revive_unit_dead({"revive_unit": foe})
+			else:
+				menu._revive_dead({"revive_unit": foe, "revive_model": foe.models[3]})
+	assert_bool(await t.start(shooter)).is_true()
+	SkirmishTable.next_dice(t.main, [6, 1])
+	await t.shoot(shooter, foe)
+	var log := "\n".join(t.lines)
+	assert_array(foe.models.map(func(m: ModelInstance) -> int: return m.wounds_current if m.is_alive else 0)).override_failure_message(log).is_equal(left)
+	assert_int(reg.wounds_taken).override_failure_message(log).is_equal(12 - left.reduce(func(sum: int, w: int) -> int: return sum + w))
