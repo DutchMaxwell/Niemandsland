@@ -11195,6 +11195,9 @@ func _run_human_cast_core(unit: GameUnit, member: GameUnit, entry: Dictionary, t
 		paid_before[payer.unit_id] = payer.casts_current
 	# And before anything is spent, a player may have thought about a boost for long: the core's board pays the tokens itself.
 	var refusal := TableWatch.follow(self, unit)
+	var broke := CoreActivation.payer_gone(self, CoreActivation._cast_payers(cast["boost_sources"]), int(cast["boost"]))
+	if refusal.is_empty() and broke != "":
+		refusal = "%s no longer has the spell tokens" % broke
 	if refusal.is_empty():
 		refusal = solo_controller._apply_core_cast_payment(member, threshold, threshold, spell_name,
 			int(cast["boost"]), cast["boost_sources"], int(cast["interference"]), cast["interference_sources"], cast["lent"])
