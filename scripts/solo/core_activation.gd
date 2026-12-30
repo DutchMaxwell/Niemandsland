@@ -2124,7 +2124,7 @@ static func drive(main, h: int, unit: GameUnit, transcript: Array, ai: bool,
 			return {"step": "cancelled", "walk_back": replies.is_empty()}
 		if on_throw.is_valid():
 			on_throw.call(kind, int(r["index"]))
-		if kind == "dangerous":
+		if kind == "dangerous" and known == null:
 			# #3858: the core rolls a Dangerous test with no sentence (P4.D-19); the table names the test the core asked for, with
 			# its dice count, before the dice line. A later move's test may be another unit's; a Hero whose unit fell is named himself.
 			main._solo_log_dangerous_test(roller, int(r["faces"]))
