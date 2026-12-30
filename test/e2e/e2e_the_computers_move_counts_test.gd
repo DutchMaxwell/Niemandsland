@@ -177,3 +177,37 @@ func test_a_block_that_only_turns_marks_nobody(moved: bool, test_parameters := [
 	await _both_marks(squad, moved)
 	assert_bool(bool(sc.last_report.get("only_turned", false))).is_equal(not moved)
 	assert_float(absf(angle_difference(before, tray.rotation.y))).override_failure_message("fixture: the block did not turn").is_greater(0.1)
+
+
+## The computer's paid start of a joined unit is each bearer's own roll from 249; before that the Hero's rule rolls nothing.
+func test_the_computers_joined_start_is_paid_by_each_bearer(epoch: int, test_parameters := [[249], [248]]) -> void:
+	_t = await SkirmishTable.boot(self, "S")
+	_t.need_epoch(epoch)
+	var main = _t.main
+	SoloHarness.pin_grade(main, 2, "finsternis")
+	var tray := Node3D.new()
+	main.add_child(tray)
+	main.opr_army_manager.army_trays[2] = tray
+	var sword := {"name": "Sword", "range_in": 0, "attacks": 2, "count": 3, "rules": []}
+	var squad := _t.unit("gf", 2, "Squad", 3, 1, -20.0, 0.0, sword, ["Screened"])
+	var hero := _t.unit("gf", 2, "Hero", 1, 3, -20.0, 1.5, sword, ["Screened", "Wolfborn"])
+	for u in [squad, hero]:
+		u.unit_properties["faction_folder"] = "wolf_brothers"
+	EquipmentDistributor.attach_hero_to_unit(hero, squad)
+	_t.unit("gf", 1, "Foe", 3, 3, -20.0 + 13.7, 0.0, {"name": "Cannon", "range_in": 48, "attacks": 1, "count": 3, "rules": []})
+	main.seed_tray_rng(7)
+	assert_object(await main._solo_activate_one_ai()).is_same(squad)
+	var report: Dictionary = main.solo_controller.last_report
+	var said := "%s\n%s" % [report, "\n".join(_t.lines)]
+	var own: Variant = report.get("bounding_in", null)
+	if epoch > 248:
+		assert_bool(own is Dictionary).override_failure_message(said).is_true()
+		assert_array((own as Dictionary).keys()).override_failure_message(said).is_equal([hero.unit_id])
+		var rolled := int((own as Dictionary)[hero.unit_id])
+		assert_int(rolled).override_failure_message(said).is_between(1, 3)
+		assert_str("\n".join(_t.lines)).override_failure_message(said).contains("Wolfborn: Hero +%d\" on every move band this activation" % rolled)
+		assert_int(int(report.get("action", -1))).override_failure_message(said).is_equal(AiDecision.Action.CHARGE)
+	else:
+		assert_bool(own != null).override_failure_message(said).is_false()
+		assert_bool("\n".join(_t.lines).contains("Wolfborn")).override_failure_message(said).is_false()
+		assert_int(int(report.get("action", -1))).override_failure_message(said).is_not_equal(AiDecision.Action.CHARGE)
