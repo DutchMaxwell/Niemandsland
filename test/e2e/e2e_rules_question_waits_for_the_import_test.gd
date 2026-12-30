@@ -3,6 +3,7 @@ extends GdUnitTestSuite
 ## and the LOADING ARMY panel. The card follows the room state, never a question number or a clock.
 
 const SHEET_TEXT := KEY_A
+const RulesStateFrame := preload("res://test/support/rules_state_frame.gd")
 
 var _t: SkirmishTable
 
@@ -135,12 +136,14 @@ func test_the_room_wants_no_second_card_for_another_player(timeout := 120000) ->
 
 
 func test_the_hosts_pause_closes_the_guests_card_without_an_answer(timeout := 120000) -> void:
+	var early: Dictionary = await RulesStateFrame.record_host_state(self, RulesAutomation.Level.MANUAL, [1])
+	var returned: Dictionary = await RulesStateFrame.record_host_state(self, RulesAutomation.Level.AUTOMATIC, [1, 2])
 	await _room()
 	_t.net.table_number.open_room()
 	_t.net.is_host = false
 	_t.net.my_slot = 2
 	_t.main._add_rules_toggle()
-	_t.net.command_received.emit("rules_state", {"level": RulesAutomation.Level.MANUAL, "wants": [1], "line": "", "line_number": 0}, 1)
+	RulesStateFrame.deliver(_t.net, early)
 	await _wait_cards("Turn on automatic rules?", 1)
 	_t.main.internet_lobby.host_paused.emit()
 	await _wait_cards("Turn on automatic rules?", 0)
@@ -167,7 +170,7 @@ func test_the_hosts_pause_closes_the_guests_card_without_an_answer(timeout := 12
 	assert_int(_sent("rules_wish")).is_equal(0)
 	# The table is rebuilt, and the host's state arrives over the wire: now the switch follows the room.
 	_t.main.save_manager.end_restore(restore)
-	_t.net._on_raw_command(1, MPCommand.encode("rules_state", 1, {"level": RulesAutomation.Level.AUTOMATIC, "wants": [1, 2], "line": "Rules automation: Automatic (agreed by P1 and P2)", "line_number": 1}))
+	RulesStateFrame.deliver(_t.net, returned)
 	await _t.runner.simulate_frames(2)
 	assert_bool(_t.main._rules_switch.disabled).override_failure_message("the switch stayed disabled after the host's state arrived").is_false()
 	assert_bool(_t.main._rules_switch.button_pressed).is_true()

@@ -8,6 +8,7 @@ const P2 := 2
 const P3 := 3
 const SAVE := "user://rules_agreement_room.nml"
 const ReplacedTable := preload("res://test/support/replaced_table_facade.gd")
+const RulesStateFrame := preload("res://test/support/rules_state_frame.gd")
 
 var _t: SkirmishTable
 
@@ -467,24 +468,30 @@ func test_a_real_seat_swap_follows_the_wish_owner_and_a_clear_is_sent() -> void:
 		assert_array(state["wants"]).is_empty()
 
 
+func _assert_state_after_table(peer: int, message: String) -> void:
+	var table_at := RulesStateFrame.table_index(_t.net.wire, peer)
+	assert_int(table_at).override_failure_message(message + ": no full table reached peer %d" % peer).is_greater_equal(0)
+	if table_at < 0:
+		return
+	var state_at := RulesStateFrame.state_index_after_table(_t.net.wire, peer)
+	assert_int(state_at).override_failure_message(message + ": no rules_state reached peer %d after its full table" % peer).is_greater(table_at)
+
+
 ## The host sends its whole room state to a guest on the guest's first join and on the guest's own return, both on the old and
 ## on a new peer number.
 func test_the_host_sends_its_state_on_a_first_join_and_on_both_guest_returns() -> void:
 	await _host(MANUAL, [])
 	_t.net.wire.clear()
 	await _guest_returns(P2, "tok-2", 2)
-	assert_bool(_states().any(func(s: Dictionary) -> bool: return s.has("level") and s.has("wants"))) \
-		.override_failure_message("no rules_state after the guest's first join").is_true()
+	_assert_state_after_table(P2, "first join")
 	_t.guest_leaves()
 	_t.net.wire.clear()
 	await _guest_returns(P2, "tok-2", 2)
-	assert_bool(_states().any(func(s: Dictionary) -> bool: return s.has("level") and s.has("wants"))) \
-		.override_failure_message("no rules_state after the guest's return on the old peer number").is_true()
+	_assert_state_after_table(P2, "return on the old peer number")
 	_t.guest_leaves()
 	_t.net.wire.clear()
 	await _guest_returns(4, "tok-2", 2)
-	assert_bool(_states().any(func(s: Dictionary) -> bool: return s.has("level") and s.has("wants"))) \
-		.override_failure_message("no rules_state after the guest's return on a new peer number").is_true()
+	_assert_state_after_table(4, "return on a new peer number")
 
 
 ## Case 11b: the same seat swap when ONLY tok-2 wanted Automatic before it. Right after the swap, before any new wish, the room

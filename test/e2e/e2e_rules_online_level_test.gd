@@ -5,6 +5,7 @@ extends GdUnitTestSuite
 const MANUAL := RulesAutomation.Level.MANUAL
 const AUTOMATIC := RulesAutomation.Level.AUTOMATIC
 const GUEST := 2
+const RulesStateFrame := preload("res://test/support/rules_state_frame.gd")
 
 var _t: SkirmishTable
 
@@ -104,9 +105,10 @@ func test_a_wish_lost_with_the_link_is_pressed_again() -> void:
 ## right after room_joined, before the heartbeat reply can infer the missing host: the guest has not heard the host on this
 ## link, so the switch stays closed and no wish goes out; the host's state later opens it and the wish reaches the host.
 func test_a_guest_back_before_the_host_is_confirmed_stays_closed_until_a_state_arrives() -> void:
+	var state: Dictionary = await RulesStateFrame.record_host_state(self, AUTOMATIC, [1, 2])
 	await _guest(AUTOMATIC)
 	_t.main._add_rules_toggle()
-	_t.net.command_received.emit("rules_state", _state(AUTOMATIC, [1, 2]), 1)
+	RulesStateFrame.deliver(_t.net, state)
 	await _t.runner.simulate_frames(2)
 	assert_bool(_t.main._rules_switch.disabled).is_false()
 	_t.main._on_relay_connection_lost()
@@ -118,7 +120,7 @@ func test_a_guest_back_before_the_host_is_confirmed_stays_closed_until_a_state_a
 	assert_bool(_t.main._rules_switch.disabled).override_failure_message("the switch opened before the host was heard on this link").is_true()
 	assert_bool(_t.main.set_rules_automation(MANUAL, "P2")).override_failure_message("a wish went to a host not heard yet").is_false()
 	assert_array(_wire("rules_wish")).is_empty()
-	_t.net._on_raw_command(1, MPCommand.encode("rules_state", 1, _state(AUTOMATIC, [1, 2])))
+	RulesStateFrame.deliver(_t.net, state)
 	await _t.runner.simulate_frames(2)
 	assert_bool(_t.main._rules_switch.disabled).override_failure_message("the switch stayed closed after the host's state arrived").is_false()
 	_t.net.wire.clear()
@@ -127,6 +129,27 @@ func test_a_guest_back_before_the_host_is_confirmed_stays_closed_until_a_state_a
 	assert_int(wishes.size()).is_equal(1)
 	assert_dict(wishes[0]["p"]).is_equal({"on": false})
 	assert_int(int(wishes[0]["to"])).is_equal(1)
+
+
+func test_a_guest_wish_frame_changes_the_hosts_yes_list() -> void:
+	await _guest(MANUAL)
+	assert_bool(_t.main.set_rules_automation(AUTOMATIC, "P2")).is_true()
+	var wishes := _wire("rules_wish")
+	assert_int(wishes.size()).is_equal(1)
+	var wish: Dictionary = wishes[0].duplicate(true)
+	_t.teardown()
+	_t = null
+	await _host(MANUAL)
+	assert_dict(_t.main._rules_room.yes).is_empty()
+	_t.net.wire.clear()
+	_t.net._on_raw_command(GUEST, MPCommand.encode("rules_wish", 1, wish["p"], wish.get("n", [])))
+	await _t.runner.simulate_frames(2)
+	assert_dict(_t.main._rules_room.yes).is_equal({"tok-2": true})
+	assert_bool(_t.main._rules_room.wants("tok-2")).is_true()
+	var states := _wire("rules_state")
+	assert_int(states.size()).is_equal(1)
+	assert_array(states[0]["p"]["wants"]).is_equal([2])
+	assert_int(int(states[0]["p"]["level"])).is_equal(MANUAL)
 
 
 func test_host_manual_empties_the_yes_and_sends_one_state() -> void:
