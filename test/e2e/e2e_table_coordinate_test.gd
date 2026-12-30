@@ -568,6 +568,10 @@ func test_the_host_lets_a_guest_start_the_lone_hero_they_picked() -> void:
 	t.net.peer_to_slot[2] = 1
 	t.net.command_received.emit("coordinate_activation", {"nr": 1, "unit": bearer.unit_id, "receiver": hero.unit_id, "round": 1}, 2)
 	await t.runner.simulate_frames(3)
+	# The pick has to be granted and held first: after a refused pick an ordinary start of Scout would pass as well.
+	var granted := t.net.wire.filter(func(f): return f.t == "coordinate_answer" and f.to == 2)
+	assert_array(granted.map(func(f): return f.p.yes)).is_equal([true])
+	assert_int(SoloHarness.coordinate_hold(t.main)).is_equal(friend.get_instance_id())
 	t.net.command_received.emit("activation_ask", {"nr": 2, "unit": friend.unit_id, "round": 1, "table": t.net.table_number.wire()}, 2)
 	await t.runner.simulate_frames(3)
 	var said := t.net.wire.filter(func(f): return f.t == "activation_answer" and f.to == 2)
