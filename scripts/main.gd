@@ -14544,7 +14544,7 @@ func _on_sort_table() -> void:
 
 
 func _do_sort_table() -> void:
-	if not copy_refuses():
+	if not copy_refuses() and not HandWounds.refused(self, null):   # it heals and revives everybody
 		object_manager.sort_table()
 
 

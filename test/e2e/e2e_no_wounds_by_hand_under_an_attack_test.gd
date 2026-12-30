@@ -4,6 +4,7 @@ extends GdUnitTestSuite
 ## Real: main.tscn, Start, the shot, the wounds card and its keys, the menu's verbs, Delete and Ctrl+Z, the other table's frames.
 
 const Hand := preload("res://test/support/hand_wounds_facade.gd")
+const Replaced := preload("res://test/support/replaced_table_facade.gd")
 const WAIT := "Wounds can be changed by hand once this attack is done."
 const TOUGH := 18   # the hits never bring the unit to half: no morale test follows
 const GUEST := 2
@@ -182,16 +183,28 @@ func test_no_press_changes_wounds_under_a_shot(kind: String, test_parameters := 
 	assert_int(_lost()).is_equal(before + hits + 1)
 
 
-## A key that is held down while the sentence stands: nothing waits for the end of the attack.
-func test_a_held_key_changes_nothing_later() -> void:
+## A held key was refused under the shot. Its repeats do nothing after it either, until the key is pressed anew; then it goes on as long as
+## it is held.
+func test_a_held_key_changes_nothing_later(key: Key, test_parameters := [[KEY_MINUS], [KEY_KP_SUBTRACT], [KEY_KP_ADD]]) -> void:
 	await _table("O", 3, TOUGH, false, false)
+	for i in 6:
+		_press("minus_button")
+	var way := 1 if key != KEY_KP_ADD else -1
+	var down := [false]
 	var hits: int = await _shoot(func() -> void:
-		_radial().card_open_wounds(foe)
+		if not _radial().wounds_dialog.visible:
+			_radial().card_open_wounds(foe)
 		for i in 10:
-			_key(KEY_MINUS, false, i > 0)
-		_radial().wounds_dialog.close())
+			_key(key, false, down[0])
+			down[0] = true)
 	await t.runner.simulate_frames(30)
-	assert_int(_lost()).override_failure_message("%s" % [_wounds()]).is_equal(hits)
+	for i in 5:
+		_key(key, false, true)
+	assert_int(_lost()).override_failure_message("the held key goes on: %s" % [_wounds()]).is_equal(6 + hits)
+	for i in 3:
+		_key(key, false, i > 0)
+	_radial().wounds_dialog.close()
+	assert_int(_lost()).override_failure_message("pressed anew: %s" % [_wounds()]).is_equal(6 + hits + 3 * way)
 
 
 ## The wounds card stays open while the shot lands: the next press goes on from what stands now, the shot's losses included, and the log
@@ -276,19 +289,52 @@ func _tell_attack(part: Dictionary) -> void:
 
 
 ## The word of a guest that its attack has begun, as its table sends it.
-func _guest_attacks() -> void:
-	_tell_attack({"unit": foe.unit_id, "charge": false, "board": PackedByteArray(), "models": []})
+func _guest_attacks(number := 1) -> void:
+	_tell_attack({"attack": number, "unit": foe.unit_id, "charge": false, "board": PackedByteArray(), "models": []})
 
 
-## A guest whose link breaks in its attack, whose table is sent to it again before a die, or whose attack is over and the host settles what
-## is left of the activation: at this table nothing lands meanwhile.
-func test_a_guest_whose_attack_was_cut_leaves_the_hand_free(how: String, test_parameters := [["cut"], ["table sent again"], ["settled"]]) -> void:
+func _tell_start(part: Dictionary) -> void:
+	t.main._on_network_command("activation_start", part.merged({"nr": 1, "round": 2, "told": 1, "table": t.net.table_number.wire()}), GUEST)
+
+
+## The host sends a guest its whole table again between the declaration and the first die, which is on its way. That die still finds its
+## attack. The guest's table tells no end of it any more: the hand is free as soon as this guest has attacked again, ends the activation,
+## begins another or leaves.
+func test_a_table_sent_again_keeps_the_attack(over: String, thrown: bool, test_parameters := [["attacks again", true], ["attacks again", false],
+		["ends", true], ["ends", false], ["word of the end", false], ["begins another", false], ["leaves", true], ["leaves", false]]) -> void:
+	await _table("O")
+	var minus := _press.bind("minus_button")
+	_tell_start({"unit": foe.unit_id})
+	_guest_attacks()
+	CoreActivation.AttackRecord.put_open_attack(t.main, GUEST, {})
+	_assert_refused("the table was sent again", minus)
+	if thrown:
+		_tell_attack({"tape": [], "hit": {}, "rest": {}, "pools": {}, "owing": [], "probes": [], "given": {"enforce": true, "spot": {}},
+			"printed": 0, "fallen": 0, "attacked": true})
+		assert_bool(CoreActivation.AttackRecord.attacked(t.main, GUEST)).override_failure_message("the first die found nothing").is_true()
+		_assert_refused("the die is in", minus)
+	match over:
+		"attacks again":
+			_guest_attacks(2)
+			_assert_refused("the next attack", minus)
+			_tell_attack({"attack": 2, "over": true})
+		"ends":
+			foe.is_activated = true
+			t.net.remote_activation_updated.emit(foe)
+		"word of the end": _tell_start({"over": 1})
+		"begins another": _tell_start({"unit": shooter.unit_id, "nr": 2})
+		"leaves": t.guest_leaves()
+	_assert_open(over, minus)
+
+
+## A guest whose link breaks in its attack, or whose attack is over and the host settles what is left of the activation: at this table
+## nothing lands meanwhile.
+func test_a_guest_whose_attack_was_cut_leaves_the_hand_free(how: String, test_parameters := [["cut"], ["settled"]]) -> void:
 	await _table("O")
 	_guest_attacks()
 	_assert_refused("fixture: the guest attacks", _press.bind("minus_button"))
 	match how:
 		"cut": t.guest_leaves()
-		"table sent again": CoreActivation.AttackRecord.put_open_attack(t.main, GUEST, {})
 		"settled": CoreActivation.settling[GUEST] = CoreActivation.THERE
 	_assert_open(how, _press.bind("minus_button"))
 	CoreActivation.settling.erase(GUEST)
@@ -338,6 +384,61 @@ func test_a_unit_the_game_hands_over_can_be_wounded() -> void:
 	var before := _wounds(shooter)
 	_press("minus_button", shooter)
 	assert_array(_wounds(shooter)).override_failure_message("fixture: no attack is open").is_equal(before)
+
+
+## The menu asks for every unit it would change, whichever was picked first. The one the game hands over goes alone, off the table and back.
+func test_a_selection_is_refused_for_any_unit_in_it() -> void:
+	await _table("S")
+	var second: GameUnit = t.main.opr_army_manager.game_units.values().filter(func(u: GameUnit) -> bool: return u.get_name() == "Second")[0]
+	_press("kill_button", second)
+	SoloHarness.instant(t.main, false)
+	await t.start(shooter)
+	Hand.hand_roll(t.main, shooter, foe)
+	SoloHarness.fire(t.main, shooter, foe)
+	await t.runner.simulate_frames(2)
+	var figure: ModelInstance = foe.models[0]
+	var remove := _verb.bind("delete_model", {"model_instance": figure, "game_unit": foe})
+	_radial().open_menu(Vector2.ZERO, [figure.node, shooter.models[0].node])
+	_assert_refused("Remove", remove)
+	assert_bool(shooter.models[0].is_alive).override_failure_message("the protected unit went along").is_true()
+	_radial().open_menu(Vector2.ZERO, [figure.node])
+	_assert_open("Remove alone", remove)
+	var fallen := {"revive_unit": foe, "revive_model": figure, "game_unit": foe}
+	_assert_refused("revive the selected", _verb.bind("revive_selected", fallen.merged({"selection_dead": [figure.node, second.models[0].node]})))
+	assert_bool(second.models[0].is_alive).override_failure_message("the protected figure came back along").is_false()
+	_assert_open("revive the selected alone", _verb.bind("revive_selected", fallen.merged({"selection_dead": [figure.node]})))
+	_radial().open_menu(Vector2.ZERO, [figure.node])
+	_assert_open("Remove again", remove)
+	_assert_refused("Return of the protected unit", _verb.bind("return_unit_%s" % second.unit_id, {"army_tray_player": 1}))
+	assert_bool(second.models[0].is_alive).is_false()
+	_assert_open("Return", _verb.bind("return_unit_%s" % foe.unit_id, {"army_tray_player": 2}))
+
+
+## Sort Table heals and revives everybody. An attack that begins while its question is open refuses it at the OK, at either table.
+func test_sort_table_waits_for_the_attack(at: String, test_parameters := [["host"], ["guest"]]) -> void:
+	await _table("O", 3, TOUGH, false, at == "host")
+	_press("minus_button")
+	var sort := func() -> void:
+		_cards()[0].resolve(true)
+		await t.runner.simulate_frames(3)
+	Replaced.open_sort_question(t.main)
+	await t.runner.simulate_frames(2)
+	var hits := 0
+	if at == "host":
+		_guest_attacks()
+		t.main._show_toast("")
+		await sort.call()
+		assert_bool(_says_wait()).override_failure_message("nobody says why").is_true()
+		assert_int(_lost()).override_failure_message("everybody was healed").is_equal(1)
+		_tell_attack({"over": true})
+	else:
+		_cards()[0].resolve(false)
+		hits = await _shoot(func() -> void: _assert_refused("Sort Table", Replaced.sort_table.bind(t.main)))
+	assert_int(_lost()).is_equal(1 + hits)
+	Replaced.open_sort_question(t.main)
+	await t.runner.simulate_frames(2)
+	await sort.call()
+	assert_int(_lost()).override_failure_message("still refused").is_equal(0)
 
 
 ## A table with Manual rules has no attack of the game: the hand is free, also while the dice roll.

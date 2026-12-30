@@ -11,6 +11,8 @@ var _model: ModelInstance = null
 
 ## Asked with the model before a press changes anything: true = not now.
 var refuses := func(_edited: ModelInstance) -> bool: return false
+var _was_refused := false   # the last press
+var _dead_key := KEY_NONE   # refused while it was held down: its repeats do nothing either, until it is pressed anew
 
 ## UI references (assigned in _ready or via scene)
 @onready var title_label: Label = $Panel/Margin/VBox/TitleLabel
@@ -102,9 +104,9 @@ func _update_display() -> void:
 
 ## The press comes to nothing. The card shows what stands now, for an attack may have landed since it was opened.
 func _held() -> bool:
-	var held: bool = _model == null or refuses.call(_model)
+	_was_refused = _model == null or refuses.call(_model)
 	_update_display()
-	return held
+	return _was_refused
 
 
 func _on_minus_pressed() -> void:
@@ -158,11 +160,10 @@ func _input(event: InputEvent) -> void:
 		if event.keycode == KEY_ESCAPE:
 			close()
 			get_viewport().set_input_as_handled()
-		elif event.keycode == KEY_MINUS or event.keycode == KEY_KP_SUBTRACT:
-			_on_minus_pressed()
-			get_viewport().set_input_as_handled()
-		elif event.keycode == KEY_EQUAL or event.keycode == KEY_KP_ADD:
-			_on_plus_pressed()
+		elif event.keycode in [KEY_MINUS, KEY_KP_SUBTRACT, KEY_EQUAL, KEY_KP_ADD]:
+			if not event.echo or event.keycode != _dead_key:
+				_on_step(-1 if event.keycode in [KEY_MINUS, KEY_KP_SUBTRACT] else 1)
+				_dead_key = event.keycode if _was_refused else KEY_NONE
 			get_viewport().set_input_as_handled()
 
 

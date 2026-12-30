@@ -545,7 +545,7 @@ func is_menu_open() -> bool:
 func _on_action_selected(action_id: String, context: Dictionary) -> void:
 	if match_finished.call():
 		return
-	if (action_id in WOUND_VERBS or action_id.begins_with("return_unit_")) and _wounds_refused(context.get("game_unit", context.get("revive_unit"))):
+	if _wounded_by(action_id, context).any(_wounds_refused):
 		return
 	# Objective owner actions are dynamic ("set_owner_<player_id>").
 	if action_id.begins_with("set_owner_"):
@@ -1499,6 +1499,17 @@ func _return_destroyed_unit(unit_id: String) -> void:
 	var game_unit = army_manager.get_game_unit_by_id(unit_id)
 	if game_unit != null:
 		_revive_unit_models(game_unit)
+
+
+## Every unit whose figures the menu's `action_id` takes off or brings back: a whole selection may hold several.
+func _wounded_by(action_id: String, context: Dictionary) -> Array:
+	if action_id.begins_with("return_unit_") and army_manager != null:
+		return [army_manager.get_game_unit_by_id(action_id.trim_prefix("return_unit_"))]
+	if action_id not in WOUND_VERBS:
+		return []
+	var picked: Array = _current_selection if action_id == "delete_model" else context.get("selection_dead", []) if action_id == "revive_selected" else []
+	var units: Array = picked.filter(is_instance_valid).map(UnitUtils.get_game_unit) + [context.get("game_unit", context.get("revive_unit"))]
+	return units.filter(func(u: GameUnit) -> bool: return u != null)
 
 
 ## No wound changes by hand while an attack is open here (`HandWounds.refused`).

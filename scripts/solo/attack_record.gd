@@ -108,7 +108,8 @@ static func keep(main, part: Dictionary, seat: int) -> void:
 
 
 ## A guest who is here has an attack open, as far as this host knows. One who was cut off is not here, and what the host settles for them
-## after the attack leaves the wounds card free: its last figure may still be given back.
+## after the attack leaves the wounds card free: its last figure may still be given back. A guest whose table was sent to it anew does not
+## tell the end: the first die may be on its way. That attack counts until this guest attacks again, ends the activation or leaves.
 static func guest_attacks(main) -> bool:
 	return _kept.keys().any(func(seat: int) -> bool: return main._solo_peer_for_slot(seat) != 0 and not CoreActivation.settling.has(seat) \
 		and _kept[seat]["table"] == main.network_manager.table_number.wire())
@@ -133,7 +134,6 @@ static func _round_mark(a: Dictionary) -> String:
 static func put_open_attack(main, seat: int, state: Dictionary) -> void:
 	state["open_attack"] = open_attack(main, seat)
 	if not state["open_attack"]:
-		_kept.erase(seat)   # their table is built anew: an attack without a die is not made there any more
 		return
 	var a: Dictionary = _kept[seat]
 	if a["unit"] != state["open_start"].get("unit"):

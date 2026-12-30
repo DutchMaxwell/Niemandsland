@@ -8343,6 +8343,8 @@ static func on_start_told(main, start: Dictionary, seat: int) -> void:
 static func _forget_start(main, seat: int) -> void:
 	if not told_start(seat).is_empty():
 		main.save_manager.note_activation_end()
+		if not settling.has(seat):
+			AttackRecord.close(main, seat)   # an attack whose end was never told is over with the activation
 	_told_starts.erase(seat)
 
 
