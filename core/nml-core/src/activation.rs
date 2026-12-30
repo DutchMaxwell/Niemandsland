@@ -1272,7 +1272,10 @@ impl PlacedCharge {
             let wood = self.difficult || self.step(&mut there.clone(), si, ti, seams, &Terrain::default()).is_some_and(|s| s.0 >= 0.0);
             let own = |m: crate::mv::step::Mover| start_step::own_of(state, si, m.unit, seams.rules_epoch);
             let most = |m| if wood { DIFFICULT_MOVE_CAP_IN + own(m) } else { f64::INFINITY };
-            let (left, rolled) = models().map(|(m, used)| (self.band.mover(m).min(most(m)) - used, own(m))).fold((f64::NEG_INFINITY, 0.0), |a, b| if b.0 > a.0 { b } else { a });
+            let each: Vec<(f64, f64)> = models().map(|(m, used)| (self.band.mover(m).min(most(m)) - used, own(m))).collect();
+            let left = each.iter().map(|m| m.0).fold(f64::NEG_INFINITY, f64::max);
+            // among those who have as much left, one who rolled names the limit
+            let rolled = each.iter().filter(|m| m.0 >= left - PLAYER_DROP_SLACK_IN).map(|m| m.1).fold(0.0, f64::max);
             let limit = if rolled > 0.0 { start_step::said(rolled) } else { format!(" ({DIFFICULT_MOVE_CAP_IN:.0}\" in all)") };
             let why = if wood { format!(" in Difficult terrain{limit}") } else { String::new() };
             return Check::Refused { reason: format!("{}: {:.1}\" short of {} - at most {:.1}\" of the Charge is left{why}.", name(si), -step, name(ti), left.max(0.0)) };

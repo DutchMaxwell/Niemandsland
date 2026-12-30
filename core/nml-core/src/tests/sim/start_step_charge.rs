@@ -89,7 +89,8 @@ fn the_last_step_of_a_charge_by_hand_has_the_same_limit() {
     assert!(hand(8.0, 8.9, NEW - 1).0.is_some(), "an older game");
 }
 
-/// Nothing at all is left, once by a hair more than that: the refusal still names the roll. RED: it said 6" in all.
+/// Nothing at all is left, once by a hair more than that: the refusal still names the roll, though the Hero beside them, who did not
+/// roll, has used up his 6" too. RED: it said 6" in all.
 #[test]
 fn a_charge_that_is_used_up_names_the_roll_too() {
     for (roll, walked) in [(2.0, 8.0), (3.0, 9.005)] {
