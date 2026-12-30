@@ -10,7 +10,8 @@ var _t: SkirmishTable
 
 func after_test() -> void:
 	if _t != null:
-		_t.main.object_manager._network_manager = _t.real_net()
+		if is_instance_valid(_t.main):
+			_t.main.object_manager._network_manager = _t.real_net()
 		_t.teardown()
 	_t = null
 
@@ -56,6 +57,9 @@ func _on_its_way(guest: bool) -> void:
 	_t.net.my_peer = 2 if guest else 1
 	_t.net.my_slot = 2 if guest else 1
 	for i in 5:
+		var m: ModelInstance = _foe().models[i]
+		m.reset_wounds()
+		_t.main.opr_army_manager.set_loose_model_dead(m.node, 2, false)   # the case before has removed it at this table
 		_node(i).global_position = _homes()[i] + AWAY
 		_node(i).rotation.y = 0.5
 	_t.main.object_manager.sort_table(false)
@@ -125,7 +129,8 @@ func test_the_hand_has_the_last_word_at_both_tables(way: String, test_parameters
 	await _on_its_way(false)
 	for frame: Dictionary in sent:
 		_t.net._on_raw_command(2, MPCommand.encode(frame.t, 1, frame.p, frame.n))
-	assert_array(await _at_rest()).override_failure_message("the other table shows something else after: %s" % way).is_equal(here)
+	var there: Array = await _at_rest()
+	assert_array(there).override_failure_message("after %s the tables differ:\nhere  %s\nthere %s" % [way, here, there]).is_equal(here)
 
 
 ## Nobody touches Foe: it is home at the end, also when a second sort comes on its way.
@@ -135,4 +140,5 @@ func test_the_way_home_ends_at_home(again: bool, test_parameters := [[false], [t
 	if again:
 		_t.main.object_manager.sort_table(false)
 	assert_array((await _at_rest()).map(func(p: Array) -> Vector3: return p[0])).is_equal(_homes())
-	assert_bool(_node(0).global_position.is_equal_approx(_homes()[0])).is_true()
+	var home: Vector3 = (_foe().models[0] as ModelInstance).import_position
+	assert_vector(_node(0).global_position).override_failure_message("not exactly at home").is_equal(Vector3(home.x, 0.0, home.z))
