@@ -326,6 +326,37 @@ func test_a_joined_hero_without_the_rule_blocks_it_out_loud() -> void:
 	await E2EBoot.settle(get_tree())
 
 
+## Army books 3.6.1: "a unit where all models have this rule". No printed Hero has it, so a living one blocks the unit; once he has
+## fallen every model left has it. When the whole unit is destroyed it is not noted who fell last, so the answer stays no.
+func test_a_fallen_hero_blocks_no_shaken_unit(whole_unit: bool, test_parameters := [[false], [true]]) -> void:
+	var u := _carrier("Clan Rats", 3)
+	u.is_shaken = true
+	var hero := _reg(E2EBoot.make_unit(_main, 1, "Warlord", [Vector3(0.1, 0.0, 0.0)]))
+	hero.unit_properties["special_rules"] = ["Hero"]
+	EquipmentDistributor.attach_hero_to_unit(hero, u)
+	assert_str(SoloController.reinforcement_refusal(u)).contains("Warlord")
+	for m: ModelInstance in hero.models + (u.models if whole_unit else []):
+		m.apply_damage(m.wounds_current)
+
+	await _main.solo_begin_reinforcement(u)
+
+	if whole_unit:
+		assert_str(_log_text()).contains("joined to Warlord, who does not have Reinforcement")
+		assert_int(SoloController.reinforcement_due_round(u)).is_equal(-1)
+	else:
+		var due: int = _main.opr_army_manager.current_round + 1
+		assert_int(SoloController.reinforcement_due_round(u)).override_failure_message(_log_text()).is_equal(due)
+		assert_int(u.get_alive_count()).is_equal(0)
+		await ArrivalFacade.reinforcement_round_start(_main, due)
+		var copy: GameUnit = _copy_of(u)
+		assert_object(copy).override_failure_message(_log_text()).is_not_null()
+		if copy != null:
+			assert_int(copy.get_alive_count()).is_equal(3)
+			assert_array(copy.get_attached_heroes()).is_empty()
+		assert_int(hero.get_alive_count()).is_equal(0)
+	await E2EBoot.settle(get_tree())
+
+
 func test_the_returning_copy_really_loses_the_rule() -> void:
 	var u := _carrier("Clan Rats", 3)
 	u.is_shaken = true

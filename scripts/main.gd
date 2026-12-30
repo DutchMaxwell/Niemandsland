@@ -1914,6 +1914,8 @@ func hotseat_offer_coordinate(bearer: GameUnit) -> bool:
 	if SoloController.off_field(bearer) or not _solo_try_coordinate_human(bearer):
 		return false
 	_table_coordinate_bearer_id = bearer.get_instance_id()
+	if network_manager != null and network_manager.follows_a_host():
+		CoreActivation.choosing = bearer.unit_id
 	return true
 
 
@@ -1922,6 +1924,7 @@ func _cancel_table_coordinate(undone: GameUnit = null) -> void:
 	if _table_coordinate_bearer_id == 0 or (undone != null and undone.get_instance_id() != _table_coordinate_bearer_id):
 		return
 	_table_coordinate_bearer_id = 0
+	CoreActivation.choosing = ""
 	var picking := _solo_target_mode.has("coordinate")
 	if picking:
 		_solo_end_targeting()
@@ -1957,12 +1960,26 @@ func _coordinate_blocks(unit: GameUnit) -> bool:
 
 ## A guest sends one decision instead of a separate activation that would advance the turn.
 func _table_coordinate_done(bearer: GameUnit, receiver: GameUnit) -> void:
+	CoreActivation.choosing = ""
 	if receiver == null:
 		_table_coordinate_bearer_id = 0
 		await hotseat_record_activation(unit_owner_slot(bearer.unit_properties))
-	if _online_rules_room() and (receiver == null or _turn_is_host()):   # a guest's pick has ended the activation at the host already
-		network_manager.broadcast_unit_activation(bearer)
+	if network_manager != null and (receiver == null or _turn_is_host()):   # a guest's pick has ended the activation at the host already
+		network_manager.broadcast_unit_activation(bearer)   # in a room, also one that plays by hand by now
 	core_activation_ended(bearer, true)
+
+
+## The room plays by hand from now on, so nobody chooses any more who acts next: the open choice ends here, and the other tables hear
+## the End once. A table that is still being built tells it when it stands. Against the computer the rules stay automatic.
+func _end_choice_by_hand() -> void:
+	if not solo_ai_slots.is_empty():
+		return
+	CoreActivation.choosing = ""
+	if _solo_target_mode.has("coordinate"):
+		var bearer: GameUnit = _solo_target_mode["unit"]
+		_solo_end_targeting()
+		_log_rule_event(BattleLog.Category.GENERAL, "Coordinate: hand-off cancelled — the rules are manual now")
+		_table_coordinate_done(bearer, null)
 
 
 ## While the host looks at this guest's pick, the bearer's activation cannot be taken back: the answer would end it once more.
@@ -13405,6 +13422,7 @@ func _solo_prompt_wound_allocation(target: GameUnit, wounds: int, collect: Array
 	_solo_model_pick = {"unit": target, "chain": _solo_joined_chain(target), "recommended": {}, "outcome": []}
 	var outcome: Array = _solo_model_pick["outcome"]
 	var skipped: Array = []
+	var owner_key := _bind_owner_cancel(func() -> void: skipped.append(true))
 	var open := wounds <= 0
 	var left := int(opts["total_remaining"]) if open else mini(wounds, int(opts["total_remaining"]) + deadly.count(0))
 	var count := func(n: int) -> String: return "the wounds" if open else "%d wound%s" % [n, "" if n == 1 else "s"]
@@ -13414,7 +13432,7 @@ func _solo_prompt_wound_allocation(target: GameUnit, wounds: int, collect: Array
 			target.get_name(), count.call(left)], false)
 	_solo_deploy_ui_show("Allocate %s to %s — click a model per wound." % [count.call(left), target.get_name()],
 		"Auto-allocate the rest", func() -> void: skipped.append(true))
-	while left > 0 and not (opts["legal"] as PackedInt64Array).is_empty():
+	while left > 0 and skipped.is_empty() and not (opts["legal"] as PackedInt64Array).is_empty():
 		while outcome.is_empty() and skipped.is_empty() and not _solo_model_pick.is_empty():
 			if not is_inside_tree(): break
 			await get_tree().process_frame
@@ -13453,6 +13471,7 @@ func _solo_prompt_wound_allocation(target: GameUnit, wounds: int, collect: Array
 		if left > 0 and not (opts["legal"] as PackedInt64Array).is_empty():
 			_solo_deploy_ui_show("Allocate %s to %s — click a model per wound." % [count.call(left), target.get_name()],
 				"Auto-allocate the rest", func() -> void: skipped.append(true))
+	_solo_owner_cancel.erase(owner_key)
 	core.release(h)
 	_solo_deploy_ui_hide()
 	_solo_model_pick = {}
@@ -14812,6 +14831,9 @@ func _on_peer_session_ended(from_peer: int) -> void:
 		battle_log.log_event(BattleLog.Category.GENERAL, text)
 	if from_peer != 1:
 		_solo_show_toast(text)
+		_solo_release_owner_waiters(from_peer)
+		for key: String in _solo_owner_open.keys().filter(func(k: String) -> bool: return is_same(_solo_owner_open[k], from_peer)):
+			_cancel_remote_question(key)
 		return
 	SecondWindPrompt.close(self)
 	_end_online_session(false)
@@ -16516,6 +16538,7 @@ func _release_host_waits() -> void:
 
 
 func _on_network_disconnected() -> void:
+	_solo_release_owner_waiters()
 	_release_host_waits()
 	_update_network_ui(false, false)
 	GameMenu.set_status(network_status_label, "Server disconnected", HouseStyle.TONE_DANGER)
@@ -16957,6 +16980,7 @@ func _on_internet_failed(reason: String) -> void:
 
 
 func _on_internet_disconnected() -> void:
+	_solo_release_owner_waiters()
 	_release_host_waits()
 	_update_network_ui(false, false)
 	if not _reconnect_failure_shown:
@@ -18053,7 +18077,7 @@ func _on_network_command(type: String, payload: Variant, _from_peer: int) -> voi
 			print("[StateSync] The table of peer %d stands (attempt %d)" % [_from_peer, attempt])
 			var seat := int(network_manager.peer_to_slot.get(_from_peer, 0))
 			if seat > 0:
-				CoreActivation.settle_cut(self, seat, false)
+				CoreActivation.settle_cut(self, seat, false, str(payload.get("choosing", "")))
 				network_manager.seat_is_settled(seat)
 				if has_node("AuraPickPanel"):
 					$AuraPickPanel.begin_again()
@@ -18127,6 +18151,8 @@ func _on_network_command(type: String, payload: Variant, _from_peer: int) -> voi
 	elif type == "restore_rules_automation" and _from_peer == 1:
 		_apply_rules_automatic_agreed()   # the host re-sends the agreed level to a rejoined guest
 		_open_aura_picks_again()
+		if CoreActivation.choosing != "" and only_to_look_at().is_empty() and not _solo_target_mode.has("coordinate"):
+			CoreActivation.choose_again(self, opr_army_manager.get_game_unit_by_id(CoreActivation.choosing))
 	elif type.ends_with("_new_board") and payload is Dictionary:
 		_board_vote.on_command(type, payload, _from_peer)
 	elif type == "propose_rules_automation" and payload is Dictionary:
@@ -18165,6 +18191,7 @@ func _on_sync_rules_automation(level: Variant, from_peer: int) -> void:
 		print("[Rules] ignoring online rules-automation value %s from peer %d (rooms stay Manual)" % [str(level), from_peer])
 		return
 	_set_rules_manual_logged(_peer_display_name(from_peer))
+	_end_choice_by_hand()
 
 
 ## Sets the level to MANUAL; logs locally (each side logs its own line, nothing is re-broadcast)
@@ -18188,6 +18215,7 @@ func _clamp_rules_online(who: String) -> void:
 		return
 	if _set_rules_manual_logged(who):
 		network_manager.send_command("sync_rules_automation", {"level": RulesAutomation.Level.MANUAL}, 0)
+		_end_choice_by_hand()
 
 
 ## A game the host loads into a room: a seat that a player holds is no computer seat, whatever the file says. The room stays
@@ -18575,8 +18603,9 @@ func _rpc_sync_game_state(state: Dictionary) -> void:
 		_set_rules_manual_logged("the online room")
 	if arrival == _states_arrived:   # a newer state waits or builds: written before this way back, so that one ends with it
 		_host_lost_after = -1 if arrival > _host_lost_after else _host_lost_after   # not the one that was being built then
-		CoreActivation.restart_cut(self)
-		network_manager.send_command("table_stands", {"attempt": state.get("attempt", 0)}, 1)
+		CoreActivation.restart_cut(self, not _rules_restored_in_sync and solo_ai_slots.is_empty() \
+			and RulesAutomation.from_game_state(state.get("game_state", {})) == RulesAutomation.Level.AUTOMATIC)
+		network_manager.send_command("table_stands", {"attempt": state.get("attempt", 0), "choosing": CoreActivation.choosing}, 1)
 		_open_aura_picks_again()
 	if not str(state.get("match_over", "")).is_empty():   # the match ended while this guest was away, or with the file the host loaded
 		_finish_match_once(str(state["match_over"]))
@@ -22201,7 +22230,8 @@ func _on_remote_activation_updated(game_unit: GameUnit) -> void:
 			undo_manager.expire_move_takebacks()   # #162: the game moved on
 	if _hosts_two_people() and not _solo_engine_automatic() and game_unit != null and game_unit.is_activated:
 		hotseat_record_activation(unit_owner_slot(game_unit.unit_properties))   # by hand: only noted
-	if _online_ai_room() and _turn_is_host() and game_unit != null and game_unit.is_activated and not _solo_is_ai_unit(game_unit):
+	# Against the computer, also when the room has just ended and this table alone has finished a lost player's activation.
+	if not solo_ai_slots.is_empty() and _turn_is_host() and game_unit != null and game_unit.is_activated and not _solo_is_ai_unit(game_unit):
 		_solo_ensure_playing_phase()
 		if _solo_alternation_ready(game_unit):
 			if _solo_replied_this_round(game_unit.unit_id):
