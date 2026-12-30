@@ -187,10 +187,10 @@ func test_an_enemy_put_beside_the_walked_unit_is_shot() -> void:
 
 
 ## A block of Mine that walked 5" ahead, in the rules that judge a block as one body. Before them it is judged like loose models.
-func _walked_block(seat: String, at_in := 20.0, rules := [], rough := false) -> void:
+func _walked_block(seat: String, at_in := 20.0, rules := []) -> void:
 	await _table(seat, at_in, "aofr", 1, rules)
-	if rough:
-		_dangerous_ahead()
+	if not rules.is_empty():
+		_caster_behind_dangerous_terrain("beastmen", 1)
 	_t.need_epoch(AiActRecorder.EPOCH_AOFR_BLOCK_MOVE)
 	_mine.unit_properties.merge({"regiment_mode": true, "base_width_mm": 25, "base_depth_mm": 25}, true)
 	var tray := ModelInstance.new()   # what the hand holds of a block
@@ -204,6 +204,13 @@ func _walked_block(seat: String, at_in := 20.0, rules := [], rough := false) -> 
 func _dangerous_ahead(x_in := 0.0, z_in := 2.5) -> void:
 	var ground: Node3D = _t.main.terrain_overlay
 	ground.grid_cells[ground.world_to_cell(Vector3(x_in, 0.0, z_in) * INCH)] = TerrainRules.TerrainType.DANGEROUS
+
+
+## Mine has the tokens and the spells of its list before it starts.
+func _caster_behind_dangerous_terrain(faction: String, tokens: int) -> void:
+	_mine.unit_properties["faction_folder"] = faction
+	_mine.casts_current = tokens
+	_dangerous_ahead()
 
 
 ## The enemy's card gives it a mark as soon as Mine's Auto button has said where it goes, so while it is on its way.
@@ -248,14 +255,12 @@ func test_a_cast_reads_the_table_before_it_pays(seat: String, refused: bool, tes
 		["H", true], ["O", true]]) -> void:
 	var spell := FLOCK if refused else TEMPEST
 	if refused:
-		await _walked_block(seat, 10.0, ["Caster(1)"], true)
+		await _walked_block(seat, 10.0, ["Caster(1)"])
 	else:
 		await _table(seat, 10.0, "gff", 1, ["Caster(2)"])
-		_dangerous_ahead()
+		_caster_behind_dangerous_terrain("human_inquisition", 2)
 		await _start()
 		await _t.walk(_mine, 0.0, 5.0, CoreActivation.CAP_ADVANCE)
-	_mine.unit_properties["faction_folder"] = "beastmen" if refused else "human_inquisition"
-	_mine.casts_current = int(spell["threshold"])
 	if refused:
 		_shift(-10.0, 5.0)
 		await SoloHarness.cast(_t.main, _mine, spell, [_foe])
@@ -271,7 +276,7 @@ func test_a_cast_reads_the_table_before_it_pays(seat: String, refused: bool, tes
 	assert_int(_casts()).override_failure_message("not cast: %s" % [_t.lines]).is_equal(1)
 	assert_int(_mine.casts_current).override_failure_message("%s" % [_t.lines]).is_equal(0)
 	assert_int(_tests()).override_failure_message("the ground was not rolled once: %s" % [_t.lines]).is_equal(1)
-	assert_int(_t.count(SAYS)).override_failure_message("the board stood before the table was read: %s" % [_t.lines]).is_equal(0 if refused else 1)
+	assert_int(_t.count(SAYS)).override_failure_message("the board stood before the table was read: %s" % [_t.lines]).is_equal(1)
 
 
 func _casts() -> int:
@@ -282,19 +287,25 @@ func _tests() -> int:
 	return _t.lines.filter(func(l: String) -> bool: return l.contains("Dangerous terrain test")).size()
 
 
-## A 6" unit under a speed spell advances 7" by its Auto button, and an enemy is given a mark while it is on its way. What the walk has
-## spent stays the walk's: the core takes it, and the shot that follows is the core's.
+## A 6" unit under a speed spell advances 7" to a point by its Auto button, and an enemy is given a mark while it is on its way. What the
+## walk has spent stays the walk's: the core takes it, and the shot that is picked then is the core's.
 func test_an_auto_advance_keeps_what_it_had_at_its_start() -> void:
-	await _table("O", 31.0)
+	await _table("O", 20.0)
 	var spell: Dictionary = SpellsRegistry.entry_for("gf", "human_inquisition", "Shock Speed")
-	SoloHarness.announce_spell_effect(_t.main, _mine, "Shock Speed", spell["effect"], [_mine])
+	SoloHarness.record_spell(_t.main, _mine, "Shock Speed", spell["effect"])
 	await _start()
 	var from: Vector3 = _mine.models[0].node.global_position
 	_mark_on_the_way()
+	await _t.main.solo_begin_auto(_mine, AiDecision.Action.ADVANCE)
+	var goal := from + Vector3(7.0 * INCH, 0.0, 0.0)
+	await SoloHarness.click_auto_point(_t.main, goal)   # shows where it ends
+	await _t.runner.simulate_frames(1)
+	await SoloHarness.click_auto_point(_t.main, goal)
 	assert_bool(SkirmishTable.next_dice(_t.main, [1])).is_true()   # a miss: nobody is asked for saves
-	await SoloHarness.auto_verb(_t.main, _mine, AiDecision.Action.ADVANCE, _foe)
+	assert_bool(await SoloHarness.click_target(_t.main, _foe)).override_failure_message("fixture: no pick: %s" % [_t.lines]).is_true()
+	await _t.runner.simulate_frames(5)
 	assert_bool(_foe.is_fatigued).override_failure_message("fixture: no mark on the way: %s" % [_t.lines]).is_true()
-	assert_float(_mine.models[0].node.global_position.distance_to(from) / INCH).override_failure_message("%s" % [_t.lines]).is_greater(6.5)
+	assert_float(_mine.models[0].node.global_position.distance_to(from) / INCH).override_failure_message("%s" % [_t.lines]).is_equal_approx(7.0, 0.1)
 	assert_bool(_t.lines.any(func(l: String) -> bool: return l.contains("the core refused"))).override_failure_message("%s" % [_t.lines]).is_false()
 	assert_str(CoreActivation.auto_refused).override_failure_message("%s" % [_t.lines]).is_empty()
 	assert_int(_t.count(SAYS)).override_failure_message("%s" % [_t.lines]).is_equal(1)
