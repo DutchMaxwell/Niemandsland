@@ -79,6 +79,7 @@ const PLAYER_COLOR_NAMES := {1: "Blue", 2: "Red", 3: "Green", 4: "Gold"}
 ## of the greyed entries).
 const AI_UNIT_ACTIVATE_REFUSAL := "NACHTMAHR plays this unit. Use the Activated chip on its card to correct the marker."
 const AI_UNIT_REMOVE_REFUSAL := "NACHTMAHR plays this unit. Its casualties come from the rules."
+const AI_UNIT_REINFORCE_REFUSAL := "NACHTMAHR plays this unit. Its Reinforcement is the computer's choice."
 ## AoF:R v3.5.1 p.6 Unit Formations: a player re-forms their own unit.
 const AI_UNIT_FRONTAGE_REFUSAL := "NACHTMAHR plays this unit. It sets its own formation."
 
@@ -246,9 +247,12 @@ func open_menu(screen_position: Vector2, selected_objects: Array) -> void:
 	# model nodes revive at their last spot.
 	if first_obj.is_in_group("army_tray"):
 		var tray_player: int = int(first_obj.get_meta("player_id", 0))
-		radial_menu.open(screen_position,
-			RadialMenu.create_army_tray_menu(_returnable_units_for_player(tray_player)),
-			{"army_tray_player": tray_player})
+		var tray_items: Array[RadialMenu.RadialMenuItem] = RadialMenu.create_army_tray_menu(_returnable_units_for_player(tray_player))
+		if army_manager != null:
+			for item in tray_items:
+				if item.id.begins_with("reinforce_unit_"):
+					_apply_reinforcement_refusal(army_manager.get_game_unit_by_id(item.id.trim_prefix("reinforce_unit_")), [item])
+		radial_menu.open(screen_position, tray_items, {"army_tray_player": tray_player})
 		return
 
 	# A DEAD loose model parked on the tray: revive (whole unit when fully destroyed, otherwise just
@@ -274,6 +278,7 @@ func open_menu(screen_position: Vector2, selected_objects: Array) -> void:
 			context["selection_dead"] = sel_dead
 			var dead_items := RadialMenu.create_dead_model_menu(unit_dead, sel_dead.size())
 			dead_items.append_array(RadialMenu.reinforcement_items(dead_unit))
+			_apply_reinforcement_refusal(dead_unit, dead_items)
 			radial_menu.open(screen_position, dead_items, context)
 		return
 
@@ -402,6 +407,7 @@ func _apply_attack_refusal(unit: GameUnit, items: Array) -> void:
 ## Solo (acceptance 0.3.16): NACHTMAHR plays its own units, so its wheel offers no Activate, no Remove and no Frontage. The entries
 ## stay in place, greyed, with the reason as their tooltip; the Activated chip on the unit card still corrects the marker.
 func _apply_unit_refusals(unit: GameUnit, items: Array) -> void:
+	_apply_reinforcement_refusal(unit, items)
 	if unit != null and army_manager != null and army_manager.regiments.has(unit.unit_id) and not _may_retire_regiment(unit):
 		for item in items:
 			if item.id == "delete_unit":
@@ -420,6 +426,23 @@ func _apply_unit_refusals(unit: GameUnit, items: Array) -> void:
 		elif item.id == "regiment_frontage":
 			item.enabled = false
 			item.tooltip = AI_UNIT_FRONTAGE_REFUSAL
+
+
+## Solo, outside a numbered room: the player never withdraws the computer's unit for Reinforcement, and no target leaves
+## while the computer is playing (it would vanish in the computer's attack). The entry stays greyed with the reason.
+func _apply_reinforcement_refusal(unit: GameUnit, items: Array) -> void:
+	if unit == null:
+		return
+	var main_node := get_node_or_null("/root/Main")
+	var ai_unit := _is_ai_unit(unit)
+	var computer_plays: bool = main_node != null and bool(main_node.get("_solo_ai_busy"))
+	if not ai_unit and not computer_plays:
+		return
+	var reason: String = AI_UNIT_REINFORCE_REFUSAL if ai_unit else ActionReservation.COMPUTER_PLAYS
+	for item in items:
+		if item.id == "reinforce" or item.id.begins_with("reinforce_unit_"):
+			item.enabled = false
+			item.tooltip = reason
 
 
 ## Online, only the unit's own seat may start, end or mark its activation. The entries stay in
