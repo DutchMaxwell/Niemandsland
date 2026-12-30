@@ -200,7 +200,8 @@ func _second_gun() -> void:
 	opr.weapons.append(gun)
 
 
-## A table where Mine's attack is declared and its stage card waits. Answers the throws, as `_sixes`.
+## A table where Mine's attack is declared and its stage card waits. Before the die of a breath no card is shown: there the throw before it
+## is still on the tray. Answers the throws, as `_sixes`.
 func _on_its_card(door: String) -> Array:
 	var breath := door == "breath"
 	await _table("H", {"charge": 1.5, "breath": 5.0}.get(door, 10.0), "gf", door == "charge", ["Breath Attack", "alien_hives"] if breath else ["", "robot_legions"])
@@ -212,8 +213,10 @@ func _on_its_card(door: String) -> Array:
 	if door == "charge":
 		await _t.walk(_mine, 0.24, 0.0, CoreActivation.CAP_CHARGE)
 	var stage: CombatStage = _t.main.combat_stage
-	stage.force_for_tests = true
-	stage.toggle_pause()
+	_t.main._solo_tray_busy = breath
+	stage.force_for_tests = not breath
+	if not breath:
+		stage.toggle_pause()
 	var throws := _sixes()
 	assert_bool(CoreActivation.can_cancel(_mine.unit_id)).override_failure_message("fixture: %s" % [_t.lines]).is_true()
 	_attack("shot" if breath else door, other)
@@ -223,11 +226,13 @@ func _on_its_card(door: String) -> Array:
 	return throws
 
 
-## The card closes, and the attack goes on until it stops or its first die has been thrown.
+## The card closes, or the tray is free, and the attack goes on until it stops or its first die has been thrown.
 func _card_goes_on() -> void:
 	var stage: CombatStage = _t.main.combat_stage
-	stage.toggle_pause()
-	stage.skip()
+	_t.main._solo_tray_busy = false
+	if stage.force_for_tests:
+		stage.toggle_pause()
+		stage.skip()
 	await _until("the attack neither stops nor strikes", func() -> bool: return not _attacking() or _attack_dice() > 0)
 	stage.force_for_tests = false
 	await _t.runner.simulate_frames(5)
@@ -330,16 +335,18 @@ func test_a_target_that_goes_while_its_players_seat_is_waited_for_is_not_attacke
 	((_foe.source_data as OPRApiClient.OPRUnit).weapons[0] as OPRApiClient.OPRWeapon).special_rules.assign(["Counter"])
 	await _start()
 	await _t.walk(_mine, 0.24, 0.0, CoreActivation.CAP_CHARGE)
-	_t.net.peer_to_slot.erase(GUEST)
+	var asked := func() -> Array: return _t.net.wire.filter(func(f: Dictionary) -> bool: return f.t == "request_roll").map(func(f: Dictionary) -> Dictionary: return f.p)
 	_attack("charge", null)
+	await _until("fixture: they are not asked whether the unit strikes", func() -> bool: return not asked.call().is_empty())
+	_t.answer_owner(int(asked.call()[0].req), [asked.call()[0].get("ask", {}).get("choice", {}).get("options", [""])[0]])
+	_t.net.peer_to_slot.erase(GUEST)
 	await _t.runner.simulate_frames(30)
+	assert_int(asked.call().size()).override_failure_message("fixture: nobody waits for the seat: %s" % [asked.call()]).is_equal(1)
 	assert_bool(_attacking()).override_failure_message("fixture: %s" % [_t.lines]).is_true()
 	await _gone("deleted")
-	var sent: int = _t.net.wire.size()
 	_t.net.peer_to_slot[GUEST] = 2
-	await _until("the attack neither stops nor asks", func() -> bool: return not _attacking() or _t.net.wire.slice(sent).any(
-		func(f: Dictionary) -> bool: return str(f).contains("request_roll")))
-	assert_bool(_attacking()).override_failure_message("the guest is asked for dice: %s" % [_t.lines]).is_false()
+	await _until("the attack neither stops nor asks", func() -> bool: return not _attacking() or asked.call().size() > 1)
+	assert_int(asked.call().size()).override_failure_message("the guest is asked for dice: %s" % [asked.call()]).is_equal(1)
 	await _assert_stopped()
 
 
