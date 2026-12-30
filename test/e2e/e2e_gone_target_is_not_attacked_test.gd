@@ -411,8 +411,9 @@ func test_an_enemy_moved_before_a_stopped_shot_is_moved_once() -> void:
 
 
 ## A model jumps down on its way to the shot, and the target goes while the dice of the jump roll: they stand, and End does not ask again.
-## Nor does a shot at the `next` enemy, which lands.
-func test_a_jump_before_a_stopped_shot_is_rolled_once(next: bool, test_parameters := [[false], [true]]) -> void:
+## Nor does a shot at the `next` enemy, which lands. If that one's first model is taken `off` under the new saves, the wound on it goes with
+## it, and one line says so, the jump counted again or not.
+func test_a_jump_before_a_stopped_shot_is_rolled_once(next: bool, off: bool, test_parameters := [[false, false], [true, false], [true, true]]) -> void:
 	_t = await SkirmishTable.boot(self, "H")
 	SoloHarness.generated_board(_t.main, 7, "")
 	var l := SkirmishTable.ledge(7, 6.0)
@@ -437,11 +438,16 @@ func test_a_jump_before_a_stopped_shot_is_rolled_once(next: bool, test_parameter
 		await _assert_refused()
 		SoloHarness.auto_saves(_t.main)
 		SoloHarness.fire(_t.main, _mine, other)
+		await _until("fixture: no saves roll", func() -> bool: return throws[0] == 3)
+		if off:
+			_wounds(other, 0, 0)
 		await _until("the shot does not land", func() -> bool:
 			SoloHarness.wound_pick(_t.main, other, 0)
 			return _mine.is_activated)
-		assert_int(other.models[0].wounds_current).override_failure_message("%s" % [_t.lines]).is_equal(10)
 		assert_int(throws[0]).override_failure_message("%s" % [_t.lines]).is_equal(3)
+		assert_array(other.models.map(func(m: ModelInstance) -> int: return m.wounds_current if m.is_alive else 0)) \
+			.override_failure_message("%s" % [_t.lines]).is_equal([0 if off else 10, 12])
+		assert_int(_t.count("Other: a model left the table under the dice")).override_failure_message("%s" % [_t.lines]).is_equal(1 if off else 0)
 	else:
 		await _assert_stopped()
 		assert_int(throws[0]).override_failure_message("%s" % [_t.lines]).is_equal(1)

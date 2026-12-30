@@ -534,6 +534,12 @@ func toast_shows(needle: String) -> bool:
 	return false
 
 
+## An open card has a label with these words.
+func card_says(words: String) -> bool:
+	return main.get_children().any(func(c: Node) -> bool: return c is PromptCard and c.visible and not c.is_queued_for_deletion() \
+		and c.find_children("*", "Label", true, false).any(func(l: Label) -> bool: return l.text.contains(words)))
+
+
 ## A card with this title is open.
 func card_open(title: String) -> bool:
 	return main.get_children().any(func(c: Node) -> bool: return c is PromptCard and c.title == title and c.visible and not c.is_queued_for_deletion())
