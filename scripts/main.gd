@@ -1297,6 +1297,8 @@ func _solo_activate_one_ai(restart: GameUnit = null, rides := false) -> GameUnit
 	if _solo_core_ai_h != 0:   # one-core P3 step 42: the body's capture, released on every path of the body
 		solo_controller._core_node_ready().release(_solo_core_ai_h)
 		_solo_core_ai_h = 0
+	if done != null:
+		CoreActivation.end_cast_token(done.unit_id)
 	CoreShadow.release(self)   # C-3: the shadow board and its tap end with the body too
 	save_manager.note_activation_end()   # P4.0-7 (D5): a save after the AI activation is an ordinary one
 	if done != null and solo_activation_done.is_valid():
@@ -1336,6 +1338,8 @@ func _solo_activate_one_ai_body(restart: GameUnit = null, over := Callable()) ->
 	# One-core P3 step 42 (flag on): a plain unit's board BEFORE its move, for the core's volley (_run_ai_shooting).
 	_solo_core_ai_h = CoreActivation.capture(self, true) \
 		if peek != null and CoreActivation.applies(self) and CoreActivation.is_plain(peek) else 0
+	if peek != null:
+		CoreActivation.end_cast_token(peek.unit_id)
 	_solo_core_shadow_h = CoreShadow.capture(self, peek)   # C-3: 0 unless NML_CORE_SHADOW=1 (counting only)
 	# P4.0-7 (D5): the AI's activation-start snapshot for a save taken mid-volley (the body's end clears it).
 	if _solo_core_ai_h != 0:
@@ -1356,6 +1360,8 @@ func _solo_activate_one_ai_body(restart: GameUnit = null, over := Callable()) ->
 		if not plain.is_empty():
 			_solo_ai_banner.text = "NACHTMAHR: %s — %s" % [unit.get_name(), plain]
 	if unit == null:
+		if peek != null:
+			CoreActivation.end_cast_token(peek.unit_id)
 		return null
 	_solo_ai_took_last_activation = true   # the AI just took an activation (finding 7: round-opener tracking)
 	# PRESENTATION ORDER (field-test finding 2): the controller already applied + broadcast the FINAL model

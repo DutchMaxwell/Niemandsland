@@ -160,6 +160,7 @@ const SYNCABLE_UNIT_PROPERTIES: PackedStringArray = [
 	"vanguard_from",        # deployment: each model's [x, z] (metres) where a Vanguard unit was deployed; the host keeps it for a rejoin
 	"mission_arrival_round",  # a roles mission reserve's winning roll (int; 0 = none): the online host rolls, the owner places
 	"hand_wounds",          # [models, wounds] while a computer unit is open for removal by hand: either human may remove
+	"caster_pick",          # Caster Group: [durable bearer model index, first cast attempt locked it]
 ]
 
 ## Latches whose key is BUILT from a rule name (one per rule), so no fixed list can name them all. Only these

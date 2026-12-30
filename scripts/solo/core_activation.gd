@@ -729,12 +729,6 @@ static func capture_sc(sc: SoloController, stamp := Callable(), viewer := -1, ga
 	return h
 
 
-## The Caster Group bearer slot each unit's capture handed the core (durable model read back with `CasterGroupPick.model_at`).
-## Read only directly after the capture that wrote it; the activation's own caster is `_running_caster`.
-static var last_caster_slot: Dictionary = {}
-
-
-
 ## Fills the Caster Group bearer into `plain` for every eligible unit that stores none, so the core reads the caster the
 ## card shows: the open activation's caster, slot 0 for a locked old row without a number, else the core's ranked default
 ## on the board as it is (`NmlCore.caster_group_default`). Nothing is stored on the unit. `h` = an open handle on `plain`
@@ -766,7 +760,6 @@ static func fill_casters(core: Object, plain: Dictionary, state: Dictionary, h: 
 			continue
 		pending.append(uid)
 	if pending.is_empty() and writes.is_empty():
-		last_caster_slot = slots
 		return (int(core.capture_plain(plain)) if keep else 0) if h == 0 else h
 	var cap_units := {}
 	for uid in units:
@@ -784,7 +777,6 @@ static func fill_casters(core: Object, plain: Dictionary, state: Dictionary, h: 
 	if h == 0:
 		h = int(core.capture_plain(cap_plain))
 		if h == 0:
-			last_caster_slot = slots
 			for uid in slots:
 				(units[uid] as Dictionary)["caster_bearer"] = int(cap_units[uid]["caster_bearer"])
 			return 0
@@ -795,7 +787,6 @@ static func fill_casters(core: Object, plain: Dictionary, state: Dictionary, h: 
 			(cap_units[uid] as Dictionary)["caster_bearer"] = slot
 			slots[uid] = slot
 			changed = true
-	last_caster_slot = slots
 	if changed:
 		core.release(h)
 		h = int(core.capture_plain(cap_plain))
@@ -2132,6 +2123,7 @@ static func drive(main, h: int, unit: GameUnit, transcript: Array, ai: bool,
 		if beat.is_valid() and mapped.is_empty():
 			await beat.call("throw", r, [])
 		if kind == "cast" and not cx.is_empty():
+			_name_cast_caster(main, cx, r)
 			await _cast_throw(main, cx)
 		if known == null and kind == "defense" and roller != unit and not main._solo_is_ai_unit(roller) \
 				and main._solo_i_own_unit(roller):   # step 42 (O21): a local defender sees its saves coming, as on the table
@@ -2223,14 +2215,34 @@ static func _cast_spell_of(transcript: Array, owner_key: String) -> String:
 	return "?"
 
 
+static var _cast_token_seq := 0
+static var _cast_token_live := 0
+
+static func _new_cast_token() -> int:
+	_cast_token_seq += 1
+	_cast_token_live = _cast_token_seq
+	return _cast_token_seq
+
+static func _end_cast_token(token: int) -> void:
+	if token > 0 and _cast_token_live == token:
+		_cast_token_live = 0
+
+static func end_cast_token(_unit_id := "") -> void:
+	_cast_token_live = 0
+
 ## CC-12: the cast side of one core-driven activation: the planned casts (`report["casts"]`, plan order), the presentation's
 ## cursor (`next` planned cast, `cur` the cast on the stage), which casts landed their effect on the table, the board's flags
 ## from before the activation's Dangerous test (the `pre` diff's start) and `volley`, called once the casts are over (the
 ## volley's stage opens then: the table's casts run in their own stages before it).
 static func cast_context(main, report: Dictionary, volley: Callable = Callable()) -> Dictionary:
 	var before: Dictionary = main._solo_act_flags if not main._solo_act_flags.is_empty() else main._solo_unit_flags()
-	return {"report": report, "casts": report.get("casts", []), "next": 0, "cur": {}, "began": false, "ended": false, "landed": {},
-		"before": before, "volley": volley, "volley_open": false, "pre_due": false}
+	var casts: Array = report.get("casts", [])
+	var caster: Variant = (casts[0] as Dictionary).get("caster") if not casts.is_empty() else null
+	var session: Variant = _sessions.get((caster as GameUnit).unit_id) if caster is GameUnit else null
+	var token := _new_cast_token() if not casts.is_empty() else 0
+	return {"report": report, "casts": casts, "next": 0, "cur": {}, "began": false, "ended": false, "landed": {},
+		"before": before, "volley": volley, "volley_open": false, "pre_due": false, "table": _tables, "session": session,
+		"token": token}
 
 
 ## CC-12b: the cast presentation, driven by the core's lines, each looked at before it is printed. The first line tagged `cast` /
@@ -2298,6 +2310,25 @@ static func _cast_of(cx: Dictionary) -> Dictionary:
 
 static func _cast_targets(c: Dictionary) -> Array:
 	return (c.get("targets", []) as Array).filter(func(t: Variant) -> bool: return t is GameUnit and not SoloController.unit_gone(t as GameUnit))
+
+
+static func _name_cast_caster(_main, cx: Dictionary, r: Dictionary) -> void:
+	var cur: Dictionary = cx.get("cur", {})
+	var caster: Variant = _cast_of(cx).get("caster")
+	if cur.is_empty() or not (caster is GameUnit):
+		return
+	var unit := caster as GameUnit
+	if not unit.caster_group_eligible():
+		return
+	var slot := int(r.get("caster_slot", -1))
+	if slot < 0:
+		cur["caster"] = -1
+		return
+	var durable := CasterGroupPick.model_at(unit, slot)
+	if durable < 0:
+		cur["caster"] = -1
+		return
+	cur["caster"] = durable
 
 
 ## CC-12b: before the cast die is thrown (the table: announce markers, the seal, the "needs" line, then the "Cast" card).
@@ -2416,10 +2447,41 @@ static func _cast_thrown(main, cx: Dictionary, r: Dictionary, faces: Array) -> v
 	var success := not faces.is_empty() and DiceRules.is_success(int(faces[0]), int(r["target"]), 0)
 	cur["success"] = success
 	var c := _cast_of(cx)
+	var caster: Variant = c.get("caster")
+	# The lock is written only when a cast die lies on the table and the activation that threw it still runs; an empty
+	# throw locks nothing, and a table replaced while the die rolled leaves no lock on the new one.
+	if caster is GameUnit and (caster as GameUnit).caster_group_eligible() and not faces.is_empty() \
+			and _cast_activation_runs(main, cx, caster as GameUnit):
+		var unit := caster as GameUnit
+		var bearer := int(cur.get("caster", -1))
+		if bearer < 0:
+			var why := "Caster Group: %s cast and the core named no caster; the lock stays open" % unit.get_name()
+			push_warning(why)
+			if main.has_method("_log_rule_event"):
+				main._log_rule_event(BattleLog.Category.GENERAL, why, main._solo_is_ai_unit(unit))
+		else:
+			var pick := unit.caster_group_pick()
+			if bearer != int(pick[0]) or not bool(pick[1]):
+				main._sync_unit_property(unit, "caster_pick", [bearer, true])
 	if int(cur["seal"]) > 0:
 		main._vfx_emit({"k": "seal_end", "sid": int(cur["seal"]), "o": int(SpellSeal.Outcome.SUCCESS if success else SpellSeal.Outcome.FAIL),
 			"tg": _cast_targets(c).map(main._vfx_unit_eye).filter(func(e: Vector3) -> bool: return e != Vector3.INF) if success else [],
 			"dmg": str(((c.get("spell", {}) as Dictionary).get("effect", {}) as Dictionary).get("kind", "")) == "damage"})
+
+
+## Whether the activation that threw this cast still runs: the same table, the unit still on it, the cast token
+## still live (not ended by the next cast context, close_session, reset_all or AI body end / activation start),
+## and the same player session for a person's unit.
+static func _cast_activation_runs(main, cx: Dictionary, unit: GameUnit) -> bool:
+	if bool(cx.get("ended", false)) or int(cx.get("token", 0)) <= 0:
+		return false
+	if _tables != int(cx.get("table", -1)) or main.opr_army_manager.get_game_unit_by_id(unit.unit_id) != unit:
+		return false
+	if int(cx["token"]) != _cast_token_live:
+		return false
+	if main._solo_is_ai_unit(unit):
+		return true
+	return is_same(_sessions.get(unit.unit_id), cx.get("session"))
 
 
 ## CC-12b: the cast on the stage is over: its "Cast roll" card, the effect (a hit buff / debuff lands on the table now,
@@ -2525,6 +2587,7 @@ static func _cast_leg_end(main, cx: Dictionary) -> void:
 	if bool(cx["ended"]):
 		return
 	cx["ended"] = true
+	_end_cast_token(int(cx.get("token", 0)))
 	cx["pre_due"] = false
 	main._solo_refresh_caster_markers()
 	var before: Dictionary = main._solo_act_flags if not main._solo_act_flags.is_empty() else cx["before"]
@@ -4839,6 +4902,7 @@ static func open_session(main, gu: GameUnit, rean_before: Variant = -999, again 
 	var h := capture(main)
 	if h == 0:
 		return false
+	end_cast_token(gu.unit_id)
 	var round_no: int = main.opr_army_manager.current_round
 	var starts: Dictionary = {}
 	if int(gu.unit_properties.get("moved_round", -1)) == round_no and main.move_trails != null:
@@ -5119,6 +5183,7 @@ static func close_session(main, unit_id: String, over := true) -> void:
 	_free_fall_ring(_sessions[unit_id])
 	_sessions.erase(unit_id)
 	_ending.erase(unit_id)
+	end_cast_token(unit_id)
 	if main != null and str(main.get("_movement_cap_picked_for")) == unit_id:
 		main.set("_movement_cap_picked_for", "")   # a mode pressed in this activation is not the next one's declaration
 	if main != null and main.save_manager != null:
@@ -8650,6 +8715,7 @@ static func reset_all(main) -> void:
 	_release_ring_board()
 	_tables += 1
 	_follow_ups = 0
+	_cast_token_live = 0
 	ActionReservation.reset()
 	for id in _sessions.keys():
 		close_session(main, id, false)   # the host keeps where it began: this game may be closed before it goes back there
@@ -8709,6 +8775,7 @@ const TRIPWIRE_SKIP := {
 	"display_suffix": "UI only: the ' (2)' disambiguator of the card and the node names",
 	"dangerous_morale_pending": "M16: pending Dangerous-wound morale, cleared at the activation's end",
 	"dangerous_morale_taken": "M16: final Dangerous-wound morale receipt for the round",
+	"caster_pick": "the Caster Group pick is the owner's own choice and lock, no part of another unit's activation",
 }
 ## Step 67: how many unit properties a Cancel found changed by a door the journal misses (tests and gates read it).
 static var tripwire_hits := 0
