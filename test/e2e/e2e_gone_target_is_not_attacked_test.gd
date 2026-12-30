@@ -268,6 +268,35 @@ func test_a_target_that_goes_during_a_healing_die_is_not_attacked(next: String, 
 	assert_int(throws[0]).override_failure_message("%s" % [_t.lines]).is_equal(1)
 
 
+## The shooter's rule moves an enemy before the shot, and the target goes while the player still drags that enemy. Where it was put stands:
+## the shot at it afterwards asks for no second place.
+func test_an_enemy_moved_before_a_stopped_shot_is_moved_once() -> void:
+	await _table("H", 22.0, "gf", false, ["Mind Control", "jackals"])
+	var other := _t.unit("gf", 2, "Other", 1, 3, 10.0, 8.0)
+	var node: Node3D = other.models[0].node
+	SoloHarness.instant(_t.main, false)
+	await _start()
+	var throws := _sixes(1)
+	_attack("shot", null)
+	await _until("fixture: no enemy to move", func() -> bool: return not CoreActivation.push_pick.is_empty())
+	await _gone("dead")
+	var from := node.global_position
+	node.global_position += Vector3(0.0, 0.0, 4.0 * INCH)
+	await SoloHarness.drop(_t.main, [{"node": node, "inches": 4.0, "from_raw": from, "path": PackedVector2Array([
+		Vector2(from.x, from.z), Vector2(from.x, from.z + 4.0 * INCH)])}])
+	await _until("no refusal", func() -> bool: return _t.count(STOPS) > 0 or _attack_dice() > 0)
+	await _assert_refused()
+	assert_float(node.global_position.z / INCH).override_failure_message("fixture: %s" % [_t.lines]).is_equal_approx(12.0, 0.05)
+	SoloHarness.auto_saves(_t.main)
+	SoloHarness.fire(_t.main, _mine, other)
+	await _until("the shot does not land", func() -> bool: return _mine.is_activated or not CoreActivation.push_pick.is_empty())
+	assert_bool(CoreActivation.skip_push_pick()).override_failure_message("asked for a second place: %s" % [_t.lines]).is_false()
+	assert_float(node.global_position.z / INCH).override_failure_message("%s" % [_t.lines]).is_equal_approx(12.0, 0.05)
+	assert_int(_t.count("Mind Control: Other fails the morale test")).override_failure_message("%s" % [_t.lines]).is_equal(1)
+	assert_int(throws[0]).override_failure_message("%s" % [_t.lines]).is_equal(3)
+	assert_bool(other.is_shaken).is_true()
+
+
 ## A model jumps down on its way to the shot, and the target goes while the dice of the jump roll: they stand, and End does not ask again.
 ## Nor does a shot at the `next` enemy, which lands.
 func test_a_jump_before_a_stopped_shot_is_rolled_once(next: bool, test_parameters := [[false], [true]]) -> void:
