@@ -2335,6 +2335,7 @@ func test_the_hint_picks_versatile_reach_with_the_inches_already_walked() -> voi
 	var guards := UnitUtils.get_game_unit(blocks[0])
 	assert_object(_hint(blocks, 6.0)).override_failure_message("13\" is past the plain band").is_null()
 	for member: GameUnit in [guards] + guards.get_attached_heroes():
+		member.unit_properties["faction_folder"] = "sky_city_dwarves"   # their army book prints Versatile Reach
 		member.unit_properties["special_rules"] = member.unit_properties.get("special_rules", []) + ["Versatile Reach"]
 	assert_object(_hint(blocks, 6.0)).is_same(UnitUtils.get_game_unit(blocks[1]))
 

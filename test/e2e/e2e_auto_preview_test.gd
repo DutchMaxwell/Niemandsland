@@ -647,6 +647,10 @@ func test_the_charge_circle_is_the_reach_intent_uses_with_each_members_own_roll(
 	hero.unit_properties["special_rules"] = ["Hero"]
 	EquipmentDistributor.attach_hero_to_unit(hero, unit)
 	await _runner.simulate_frames(1)
+	var epoch: int = AiActRecorder.rules_epoch
+	AiActRecorder.rules_epoch = 260   # the members' own start rolls
+	unit.unit_properties["special_rules"] = ["Bounding"]
+	hero.unit_properties["special_rules"] = ["Hero", "Bounding"]
 	await _activate(unit)
 	CoreActivation._sessions[unit.unit_id]["transcript"][1]["bounding_in"] = {unit.unit_id: 1.0, hero.unit_id: 3.0}
 	await _main.solo_begin_auto(unit, AiDecision.Action.CHARGE)
@@ -658,6 +662,7 @@ func test_the_charge_circle_is_the_reach_intent_uses_with_each_members_own_roll(
 	await _hover(Vector2(4.0, 4.0))
 	assert_float(_ring_in(unit)).is_equal_approx(13.0, 0.01)
 	await _click(Vector2.ZERO, MOUSE_BUTTON_RIGHT)
+	AiActRecorder.rules_epoch = epoch
 
 
 func test_charge_dims_unreachable_enemies(timeout := 60000) -> void:

@@ -5372,7 +5372,7 @@ static func _touched_by_block(main, gu: GameUnit) -> String:
 
 ## `unit`'s charge band AT `enemy`: the Rapid Charge grant, Melee Shrouding, and Versatile Reach where it takes that.
 static func charge_at(sc: SoloController, unit: GameUnit, enemy: GameUnit, band_in: float, spent_in := 0.0) -> float:
-	var at := charge_band_vs(sc, unit, enemy, band_in)
+	var at := charge_band_vs(sc, unit, enemy, band_in, spent_in)
 	return float(at["charge_band"]) + float(at["versatile_in"])
 
 
