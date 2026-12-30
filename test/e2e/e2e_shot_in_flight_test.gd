@@ -21,7 +21,8 @@ func _saves_asked() -> Array:
 
 
 ## The shooter's volley has thrown its hits and waits for the other table's saves.
-func _shot_waits(host: bool, targets := 1) -> void:
+## `block`: the target is a Regiments block, by the rules of this epoch.
+func _shot_waits(host: bool, targets := 1, block := 0) -> void:
 	t = await SkirmishTable.boot(self, "O")
 	t.net.is_host = host
 	t.net.peer_to_slot[1] = 1 if host else 2   # the peer that owns the target
@@ -30,7 +31,11 @@ func _shot_waits(host: bool, targets := 1) -> void:
 	t.main.opr_army_manager.current_round = ROUND
 	shooter = t.unit("gff", 1, "Leader", 1, 3, -6, 0, {"name": "Rifle", "range_in": 24, "attacks": 6, "count": 1, "rules": []})
 	shooter.unit_properties["quality"] = 2
-	foe = t.unit("gff", 2, "Enemy", targets, TOUGH, 8, 0)
+	foe = t.unit("aofr" if block > 0 else "gff", 2, "Enemy", targets, TOUGH, 8, 0)
+	if block > 0:
+		t.need_epoch(block)
+		foe.unit_properties.merge({"regiment_mode": true, "base_width_mm": 25, "base_depth_mm": 25}, true)
+		t.main.opr_army_manager.form_regiment(foe)
 	t.unit("gff", 1, "Second", 1, 1, -6, 8)
 	await t.start(shooter)
 	SoloHarness.fire(t.main, shooter, foe)
@@ -188,3 +193,79 @@ func test_a_model_taken_off_costs_its_mate_no_move(taken: bool, test_parameters 
 	assert_int(foe.get_alive_count()).is_equal(1 if taken else 2)
 	var gap := mate.node.global_position.distance_to(fought_at) / 0.0254
 	assert_float(gap).override_failure_message("the mate is %.2f in away: %s" % [gap, t.lines]).is_between(1.2, 1.4)
+
+
+## The owner takes figure `i` of the target off the table.
+func _taken_off(i: int) -> void:
+	t.net._on_raw_command(1, MPCommand.encode("rpc", 1, {"m": "sync_model_wounds", "a": [foe.unit_id, i, 0, false]}, t.net.table_number.wire()))
+	await t.runner.simulate_frames(3)
+	assert_bool((foe.models[i] as ModelInstance).is_alive).override_failure_message("fixture: figure %d is still there" % i).is_false()
+
+
+## The same for a block of two, one behind the other: the saves of the shot fail `wounds` times and the core puts those on the rear
+## figure. With that one gone they go with it, one line says so and the front one is whole. With the front one gone the rear one takes them.
+## By the rules that move a block as one body (201) the block counts anew when a hand takes one off, before them it does not.
+func test_a_figure_taken_off_a_block_stays_off(off: int, wounds: int, epoch: int, test_parameters := [[1, 1, 201], [1, 2, 201], [0, 1, 201],
+		[0, 2, 201], [1, 2, 199], [0, 2, 199]]) -> void:
+	await _shot_waits(false, 2, epoch)
+	await _taken_off(off)
+	var answered := 0
+	var t0 := Time.get_ticks_msec()
+	while not shooter.is_activated and Time.get_ticks_msec() - t0 < 20000:
+		if answered < _saves_asked().size():
+			var ask: Dictionary = _saves_asked()[answered].p
+			var fails := wounds if answered == 0 else 0
+			answered += 1
+			SoloHarness.owner_roll_result(t.main, int(ask.req), range(int(ask.count)).map(func(n: int) -> int: return 1 if n < fails else 6))
+		await get_tree().process_frame
+	assert_bool(shooter.is_activated).override_failure_message("the activation hangs: %s" % [t.lines]).is_true()
+	_block_stands(off, wounds if off == 0 else 0)
+	assert_int(t.count("Enemy: a model left the table under the dice")).override_failure_message("%s" % [t.lines]).is_equal(off)
+
+
+## Figure `off` of the block is off the table and the other one has lost `lost` wounds; the block's own count says the same.
+func _block_stands(off: int, lost: int) -> void:
+	var other := foe.models[1 - off] as ModelInstance
+	assert_bool((foe.models[off] as ModelInstance).is_alive).override_failure_message("the figure came back: %s" % [t.lines]).is_false()
+	assert_bool(other.is_alive).override_failure_message("%s" % [t.lines]).is_true()
+	assert_int(other.wounds_current).override_failure_message("%s" % [t.lines]).is_equal(TOUGH - lost)
+	assert_int(int(t.main.opr_army_manager.regiments[foe.unit_id].wounds_taken)).override_failure_message("the count of the block is %d: %s" % [t.main.opr_army_manager.regiments[foe.unit_id].wounds_taken, t.lines]).is_equal(TOUGH + lost)
+
+
+## The figure goes between two landings on the block, the first of which wounded the rear one.
+func test_a_figure_taken_off_a_block_between_two_landings(off: int, epoch: int, test_parameters := [[0, 201], [1, 201], [0, 199], [1, 199]]) -> void:
+	await _shot_waits(false, 2, epoch)
+	var start := CoreActivation._start_models(t.main)
+	var landings: Array = []
+	var done := {}
+	for left: int in [TOUGH - 1, TOUGH - 3]:
+		landings.append({"unit": foe.unit_id, "loss_line": false, "models": [{"slot": 1, "at": Vector3.ZERO, "wounds_left": left, "dead": false}]})
+		await CoreActivation.land_step(t.main, shooter, landings, start, done)
+		if left == TOUGH - 1:
+			await _taken_off(off)
+	_block_stands(off, 3 if off == 0 else 0)
+
+
+## Two figures were pushed 2" and the attack was cut off. It goes on with the places of its start. The first figure has gone since, by
+## hand or by the core, and the second stands where that one stood at the start. Its wound is its own.
+func test_a_wound_after_a_push_finds_its_model(gone: String, test_parameters := [["nobody"], ["by hand"], ["by the core"]]) -> void:
+	await _shot_waits(true, 2)
+	var two := foe.models
+	var step := Vector3(0.0, 0.0, -2.0 * 0.0254)
+	two[1].node.global_position = two[0].node.global_position - step
+	var at: Array = [two[0].node.global_position, two[1].node.global_position]
+	var begun := CoreActivation._start_models(t.main)
+	var wound := func(slot: int, left: int) -> Dictionary: return {"unit": foe.unit_id, "loss_line": false,
+			"models": [{"slot": slot, "at": at[slot] + step, "wounds_left": left, "dead": left == 0}]}
+	var landings: Array = [{"unit": foe.unit_id, "models": [], "moved_to": at.map(func(p: Vector3) -> Vector3: return p + step)}]
+	if gone == "by the core":
+		landings.append(wound.call(0, 0))
+	var done := {}
+	await CoreActivation.land_step(t.main, shooter, landings, CoreActivation._start_models(t.main), done)
+	if gone == "by hand":
+		two[0].apply_damage(TOUGH)
+	landings.append(wound.call(1, TOUGH - 2))
+	await CoreActivation.land_step(t.main, shooter, landings, begun, done.merged({"again": true}))
+	assert_int(two[1].wounds_current).override_failure_message("the wound was lost: %s" % [t.lines]).is_equal(TOUGH - 2)
+	assert_int(two[0].wounds_current).is_equal(TOUGH if gone == "nobody" else 0)
+	assert_vector(two[1].node.global_position).override_failure_message("pushed twice").is_equal_approx(at[1] + step, Vector3.ONE * 0.001)
