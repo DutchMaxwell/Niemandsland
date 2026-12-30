@@ -1903,6 +1903,7 @@ static func drive(main, h: int, unit: GameUnit, transcript: Array, ai: bool,
 	var stands: Dictionary = (session as Dictionary).get("stands", {}) if session is Dictionary and not ai and h == int(session.get("handle", 0)) else {}
 	var given: Array = stands.get("given", []).duplicate()
 	var replies: Array = []   # the question and the answer of each die and each choice of this action
+	var stood := 0   # how many of them stand: a die, or a choice after which something landed or that stood already
 	var strikes := -1   # how many rolls of the strike itself came before the last one, below 0 = it was none of them
 	landed.merge(stands.get("landed", {}))
 	for step in MAX_STEPS:
@@ -1965,7 +1966,9 @@ static func drive(main, h: int, unit: GameUnit, transcript: Array, ai: bool,
 			for entry: Dictionary in (r.get("landings", []) as Array).slice(fallen):
 				owing.append(_owe_morale(main, main.opr_army_manager.game_units.get(str(entry["unit"]))))
 		fallen = (r.get("landings", []) as Array).size()
+		var had := landed.size()
 		await land_step(main, unit, r.get("landings", []), start_models, landed)
+		if landed.size() > had: stood = replies.size()
 		landed.erase("again")   # only what a cut attack had thrown can have landed before
 		_charge_landing = prev_cl
 		if _tables == table_no:
@@ -2029,6 +2032,7 @@ static func drive(main, h: int, unit: GameUnit, transcript: Array, ai: bool,
 			if is_charge and not ai and id.begins_with("post_melee:") and _charging != unit:
 				return {"step": "cancelled"}   # reset_all released the source handle during the prompt
 			replies.append([[id, options], option])
+			if before != null: stood = replies.size()
 			probes.erase(id)   # asked once: the answer follows, or the core's automatic pick stands
 			if answer_fits(id, options, option):
 				if interference and int(option) > 0:
@@ -2116,8 +2120,7 @@ static func drive(main, h: int, unit: GameUnit, transcript: Array, ai: bool,
 				and main._solo_i_own_unit(roller):   # step 42 (O21): a local defender sees its saves coming, as on the table
 			await main._solo_ask_saves(unit, roller, _shot_weapon(unit, lines), int(r["faces"]), int(r["target"]), 0)
 		if opens and strikes == 0 and TableWatch.stops(main, unit, transcript):
-			while not replies.is_empty() and replies[-1][1] is String:   # a choice that no die followed has done nothing yet
-				replies.pop_back()
+			replies.resize(stood)
 			for key: Variant in landed.keys():   # only what has landed stands
 				if str(key).get_slice(":", 0) in ["move_kind", "teleport_to", "feat", "drained"]: landed.erase(key)
 			if session is Dictionary and not replies.is_empty():
@@ -2135,6 +2138,7 @@ static func drive(main, h: int, unit: GameUnit, transcript: Array, ai: bool,
 		var faces: Array = known if known != null else await main._owner_roll(roller, int(r["faces"]), int(r["target"]), tray_kind, purpose,
 			{"label": label, "what": purpose if not purpose.is_empty() else "%s dice" % kind}, AttackRecord.seat_of(resume, roller, kind))
 		replies.append([asked, faces])
+		stood = replies.size()
 		main._solo_leg = leg_before
 		transcript.append({"t": "faces", "faces": faces})
 		attacked = attacked or (mapped.is_empty() and kind not in MOVEMENT_KINDS)
