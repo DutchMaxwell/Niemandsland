@@ -745,7 +745,7 @@ pub fn run(statics: &[UnitStatic], state: &State, unit: &str, terrain: &Terrain,
     let mut out = VarDictionary::new();
     let mut next = None;
     match step_activation(statics, state, unit, terrain, seams, t, enforce) {
-        ActStep::NeedRoll { index, faces, kind, count, target, owner, owner_key, caster_slot, lines, landings } => {
+        ActStep::NeedRoll { index, faces, kind, count, target, owner, owner_key, caster_slot, strike, lines, landings } => {
             out.set("step", "need_roll");
             out.set("index", index as i64);
             out.set("faces", faces as i64);
@@ -757,6 +757,7 @@ pub fn run(statics: &[UnitStatic], state: &State, unit: &str, terrain: &Terrain,
             if let Some(slot) = caster_slot {
                 out.set("caster_slot", slot as i64);
             }
+            out.set("strike", strike.map_or(-1, |n| n as i64));
             out.set("lines", &lines_of(&lines));
             out.set("landings", &landings_of(state, &landings));
         }

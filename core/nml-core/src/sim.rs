@@ -18662,6 +18662,7 @@ fn resolve_with(
                 }
                 match dice.as_mut() {
                     Some((tray, shot)) => {
+                        tray.begin_strike();
                         // Block B11, rules-must-log: names the otherwise-
                         // impossible shot (solo_controller.gd:2260-2261's own
                         // "shoots after its Rush action" note).
@@ -19502,6 +19503,7 @@ fn resolve_with(
                         modifier_distance_in(state, si, ti, seams);
                     // Rules 3.6: what the charger's own Dangerous test cost it on the charge move counts as taken.
                     let self_wounds = (wounds_left(state, si) - su_before).max(0) + dangerous_tail_wounds;
+                    tray.begin_strike();
                     let (li, flags) = tray_charge_closest(statics, &mut next, si, ti, seams, tray, shot, charge_from_in, &charge_closest, cover, self_wounds, pre_melee_su, pre_melee_tu);
                     if let Some(li) = li {
                         // D1-B5b: the melee loser's test is a REAL die now
