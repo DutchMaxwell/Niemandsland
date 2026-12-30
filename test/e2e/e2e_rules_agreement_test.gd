@@ -54,6 +54,7 @@ func _guest(level := MANUAL, slot := 2) -> void:
 	_t.main.opr_army_manager.rules_automation = level
 	_t.main._rules_start_asked = true
 	_t.main._add_rules_toggle()
+	_t.net.command_received.emit("rules_state", {"level": level, "wants": [], "line": ""}, 1)
 
 
 func _cards() -> Array:
@@ -209,10 +210,12 @@ func test_a_leaving_player_does_not_decide_by_a_clock() -> void:
 func test_host_recovery_keeps_the_room_state_and_sends_it_again() -> void:
 	await _host(MANUAL, [P2, P3])
 	_t.main._rules_room.yes = {"tok-1": true, "tok-2": true}
-	_t.net.wire.clear()
 	_t.main._on_relay_connection_lost()
+	_t.net.wire.clear()
 	_t.main._on_host_rejoined()
 	await _t.runner.simulate_frames(2)
+	assert_bool(_states().any(func(s: Dictionary) -> bool: return s.has("level") and s.has("wants"))) \
+		.override_failure_message("the host's return sent no rules_state to its guests").is_true()
 	assert_int(int(_t.main.opr_army_manager.rules_automation)).is_equal(MANUAL)
 	assert_array(_last_state()["wants"]).is_equal([1, 2])
 	assert_bool(_t.net.is_host).is_true()
@@ -462,6 +465,51 @@ func test_a_real_seat_swap_follows_the_wish_owner_and_a_clear_is_sent() -> void:
 	for state: Dictionary in _states():
 		assert_int(int(state["level"])).override_failure_message("the clear sent another level").is_equal(MANUAL)
 		assert_array(state["wants"]).is_empty()
+
+
+## The host sends its whole room state to a guest on the guest's first join and on the guest's own return, both on the old and
+## on a new peer number.
+func test_the_host_sends_its_state_on_a_first_join_and_on_both_guest_returns() -> void:
+	await _host(MANUAL, [])
+	_t.net.wire.clear()
+	await _guest_returns(P2, "tok-2", 2)
+	assert_bool(_states().any(func(s: Dictionary) -> bool: return s.has("level") and s.has("wants"))) \
+		.override_failure_message("no rules_state after the guest's first join").is_true()
+	_t.guest_leaves()
+	_t.net.wire.clear()
+	await _guest_returns(P2, "tok-2", 2)
+	assert_bool(_states().any(func(s: Dictionary) -> bool: return s.has("level") and s.has("wants"))) \
+		.override_failure_message("no rules_state after the guest's return on the old peer number").is_true()
+	_t.guest_leaves()
+	_t.net.wire.clear()
+	await _guest_returns(4, "tok-2", 2)
+	assert_bool(_states().any(func(s: Dictionary) -> bool: return s.has("level") and s.has("wants"))) \
+		.override_failure_message("no rules_state after the guest's return on a new peer number").is_true()
+
+
+## Case 11b: the same seat swap when ONLY tok-2 wanted Automatic before it. Right after the swap, before any new wish, the room
+## is Manual, tok-2 alone still wants it, and the state names its new seat [1].
+func test_a_one_sided_wish_crosses_the_seat_swap_before_any_new_wish() -> void:
+	await _host(AUTOMATIC, [P2])
+	_t.main._rules_room.yes = {"tok-2": true}
+	for seat in [1, 2]:
+		var unit := _t.unit("gf", seat, ["Computer's", "Human's"][seat - 1], 1, 12, -20.0 + 40.0 * (seat - 1), 0.0)
+		for model: ModelInstance in unit.models:
+			model.node.reparent(_t.main.object_manager)
+			model.node.add_to_group("selectable")
+			model.node.add_to_group("opr_unit")
+	SoloHarness.start(_t.main, [1], 2)
+	assert_int(_t.main.save_manager.save_game(SAVE)).is_equal(OK)
+	_t.net.slot_table_synced.connect(func() -> void: _t.net.human_slots = _t.net.peer_to_slot.values())
+	await SoloHarness.load_file(_t.main, SAVE)
+	await _t.runner.simulate_frames(2)
+	assert_int(_t.net.host_seat).override_failure_message("the host did not take the human army's seat").is_equal(2)
+	assert_dict(_t.net.token_to_slot).is_equal({"tok-1": 2, "tok-2": 1})
+	assert_int(int(_t.main.opr_army_manager.rules_automation)).override_failure_message("a one-sided wish kept the room Automatic").is_equal(MANUAL)
+	assert_dict(_t.main._rules_room.yes).override_failure_message("the seat swap dropped or copied the wish").is_equal({"tok-2": true})
+	assert_bool(_t.main._rules_room.wants("tok-2")).is_true()
+	assert_bool(_t.main._rules_room.wants("tok-1")).is_false()
+	assert_array(_last_state()["wants"]).override_failure_message("the state did not name the wish's new seat").is_equal([1])
 
 
 ## Case 12: a computer seat keeps the stored level; unticking the last one decides again; a person takes its seat.

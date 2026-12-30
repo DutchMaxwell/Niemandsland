@@ -41,6 +41,7 @@ func _guest(level := MANUAL) -> void:
 	_t.net.connected_peers.assign([1])
 	_t.main.opr_army_manager.rules_automation = level
 	_t.main._rules_start_asked = true
+	_t.net.command_received.emit("rules_state", _state(level), 1)
 
 
 func _state(level: int, wants: Array = [], line := "", line_number := 0) -> Dictionary:
@@ -97,6 +98,35 @@ func test_a_wish_lost_with_the_link_is_pressed_again() -> void:
 	_t.net.command_received.emit("rules_state", _state(MANUAL, [], "Rules automation: Manual (changed by P2)", 1), 1)
 	await _t.runner.simulate_frames(2)
 	assert_int(int(_t.main.opr_army_manager.rules_automation)).is_equal(MANUAL)
+
+
+## The guest's own link breaks, the host breaks while it is away, and the guest returns to the preserved room. The poll stops
+## right after room_joined, before the heartbeat reply can infer the missing host: the guest has not heard the host on this
+## link, so the switch stays closed and no wish goes out; the host's state later opens it and the wish reaches the host.
+func test_a_guest_back_before_the_host_is_confirmed_stays_closed_until_a_state_arrives() -> void:
+	await _guest(AUTOMATIC)
+	_t.main._add_rules_toggle()
+	_t.net.command_received.emit("rules_state", _state(AUTOMATIC, [1, 2]), 1)
+	await _t.runner.simulate_frames(2)
+	assert_bool(_t.main._rules_switch.disabled).is_false()
+	_t.main._on_relay_connection_lost()
+	_t.main.internet_lobby.room_code = "ROOM-ONE"
+	_t.main.internet_lobby.internet_connected.emit(GUEST)
+	_t.net.is_host = false
+	_t.net.wire.clear()
+	await _t.runner.simulate_frames(2)
+	assert_bool(_t.main._rules_switch.disabled).override_failure_message("the switch opened before the host was heard on this link").is_true()
+	assert_bool(_t.main.set_rules_automation(MANUAL, "P2")).override_failure_message("a wish went to a host not heard yet").is_false()
+	assert_array(_wire("rules_wish")).is_empty()
+	_t.net._on_raw_command(1, MPCommand.encode("rules_state", 1, _state(AUTOMATIC, [1, 2])))
+	await _t.runner.simulate_frames(2)
+	assert_bool(_t.main._rules_switch.disabled).override_failure_message("the switch stayed closed after the host's state arrived").is_false()
+	_t.net.wire.clear()
+	assert_bool(_t.main.set_rules_automation(MANUAL, "P2")).is_true()
+	var wishes := _wire("rules_wish")
+	assert_int(wishes.size()).is_equal(1)
+	assert_dict(wishes[0]["p"]).is_equal({"on": false})
+	assert_int(int(wishes[0]["to"])).is_equal(1)
 
 
 func test_host_manual_empties_the_yes_and_sends_one_state() -> void:

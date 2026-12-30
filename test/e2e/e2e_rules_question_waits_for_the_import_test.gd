@@ -136,6 +136,7 @@ func test_the_room_wants_no_second_card_for_another_player(timeout := 120000) ->
 
 func test_the_hosts_pause_closes_the_guests_card_without_an_answer(timeout := 120000) -> void:
 	await _room()
+	_t.net.table_number.open_room()
 	_t.net.is_host = false
 	_t.net.my_slot = 2
 	_t.main._add_rules_toggle()
@@ -149,18 +150,30 @@ func test_the_hosts_pause_closes_the_guests_card_without_an_answer(timeout := 12
 	assert_bool(_t.main.set_rules_automation(RulesAutomation.Level.AUTOMATIC, "P2")).override_failure_message("a wish went to the paused host").is_false()
 	assert_int(_sent("rules_wish")).is_equal(0)
 	assert_array(_t.main._room_wants).is_empty()
-	# The host is back while its table is still being built here: the switch follows the room again and a wish goes out.
+	# The host is back: no state of its has reached this table on the new link yet, so the switch stays closed.
 	var restore: int = await _t.main.save_manager.begin_restore()
+	var offline_peer: MultiplayerPeer = _t.main.get_tree().get_multiplayer().multiplayer_peer
+	var guest_peer := ENetMultiplayerPeer.new()
+	assert_int(guest_peer.create_client("127.0.0.1", 54321)).is_equal(OK)
+	_t.main.get_tree().get_multiplayer().multiplayer_peer = guest_peer
+	_t.net.is_host = false
 	_t.main.internet_lobby.host_rejoined.emit()
-	_t.net.is_host = false   # this harness table has no relay peer: it stays the guest
-	_t.net.command_received.emit("rules_state", {"level": RulesAutomation.Level.AUTOMATIC, "wants": [1, 2], "line": "Rules automation: Automatic (agreed by P1 and P2)", "line_number": 1}, 1)
+	_t.main.get_tree().get_multiplayer().multiplayer_peer = offline_peer
+	guest_peer.close()
 	await _t.runner.simulate_frames(2)
-	assert_bool(_t.main._rules_switch.disabled).override_failure_message("the switch stays disabled while the host's table is built").is_false()
+	assert_bool(_t.main._rules_switch.disabled).override_failure_message("the switch opened before a state of the returned host arrived").is_true()
+	_t.net.wire.clear()
+	assert_bool(_t.main.set_rules_automation(RulesAutomation.Level.AUTOMATIC, "P2")).override_failure_message("a wish went to a host not heard yet").is_false()
+	assert_int(_sent("rules_wish")).is_equal(0)
+	# The table is rebuilt, and the host's state arrives over the wire: now the switch follows the room.
+	_t.main.save_manager.end_restore(restore)
+	_t.net._on_raw_command(1, MPCommand.encode("rules_state", 1, {"level": RulesAutomation.Level.AUTOMATIC, "wants": [1, 2], "line": "Rules automation: Automatic (agreed by P1 and P2)", "line_number": 1}))
+	await _t.runner.simulate_frames(2)
+	assert_bool(_t.main._rules_switch.disabled).override_failure_message("the switch stayed disabled after the host's state arrived").is_false()
 	assert_bool(_t.main._rules_switch.button_pressed).is_true()
 	_t.net.wire.clear()
 	assert_bool(_t.main.set_rules_automation(RulesAutomation.Level.MANUAL, "P2")).override_failure_message("a wish could not go out to the returned host").is_true()
 	assert_array(_t.net.wire.filter(func(f: Dictionary) -> bool: return str(f.get("t", "")) == "rules_wish").map(func(f: Dictionary) -> Dictionary: return f["p"])).is_equal([{"on": false}])
-	_t.main.save_manager.end_restore(restore)
 
 
 func test_the_card_waits_while_an_army_loads(timeout := 120000) -> void:
