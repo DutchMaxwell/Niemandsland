@@ -3540,6 +3540,8 @@ static func human_cast(main, unit: GameUnit, cast: Dictionary) -> bool:
 	if r.has("handle"):
 		core.release(int(r["handle"]))
 	if str(r["step"]) != "refused":
+		for spent: Array in cast["spends"]:   # [line, the computer's]: who pays is told once nothing refuses the cast any more
+			main._log_rule_event(BattleLog.Category.COMBAT, spent[0], spent[1])
 		var cx := cast_context(main, report)
 		cx["human"] = true
 		r = await drive(main, int(s["handle"]), unit, t, false, Callable(), true, Callable(), cx)
