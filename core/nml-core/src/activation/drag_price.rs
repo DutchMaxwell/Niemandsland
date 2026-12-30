@@ -80,7 +80,7 @@ fn refused_why(walk: &Walk) -> &'static str {
     if walk.why.is_empty() { "other" } else { walk.why }
 }
 
-fn bad(si_eff: usize) -> DragAnswer { DragAnswer { member: si_eff, dry: true, why: "other", ..Default::default() } }
+fn bad(si_eff: usize) -> DragAnswer { DragAnswer { member: si_eff, dry: false, why: "other", ..Default::default() } }
 
 fn answer(
     keep_m: f64,
@@ -97,7 +97,7 @@ fn answer(
             Some((m.unit, m.model, *walk.used_in.get(i)?, walk.bands.mover(m)))
         })
         .unwrap_or((si, 0, 0.0, 0.0));
-    DragAnswer { keep_m, member, model, used_in, band_in, dry: !why.is_empty() || used_in >= band_in - 0.05, why, reason }
+    DragAnswer { keep_m, member, model, used_in, band_in, dry: band_in - used_in < 0.01, why, reason }
 }
 
 /// The chain model a refusal names: the one whose walk stopped first (a truncated walk), else the one furthest past its band.

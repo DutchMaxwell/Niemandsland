@@ -877,6 +877,22 @@ fn the_cut_stops_at_the_first_refusal_when_a_climb_comes_down_again() {
 }
 
 
+/// One melee model with Versatile Reach and one enemy whose base edge is `gap_in` from its start.
+fn versatile_charge(epoch: u32, gap_in: f64) -> (State, Vec<UnitStatic>) {
+    let (mut st, mut statics) = loose(&[], epoch);
+    st.positions[0] = vec![[0.0, 0.0, 0.0]];
+    st.wounds[0] = vec![1];
+    st.alive[0] = 1;
+    st.positions[2] = vec![[(gap_in + 2.0) * IN2M, 0.0, 0.0]];
+    st.wounds[2] = vec![1];
+    st.alive[2] = 1;
+    let radii = Rc::make_mut(&mut st.radii);
+    radii[0] = vec![IN2M];
+    radii[2] = vec![IN2M];
+    statics[0].versatile_reach_charge_in = Some(2.0);
+    (st, statics)
+}
+
 /// A loose squad of two models without a joined Hero, with the speed mark and the aircraft flag to hand.
 fn loose(rules: &[&str], epoch: u32) -> (State, Vec<UnitStatic>) {
     let (mut st, statics) = joined("aof", "human_empire", rules, &[], epoch);
@@ -1062,6 +1078,68 @@ fn aircraft_reports_the_inches_it_flew_and_its_allowance() {
     assert!(!ans.dry, "aircraft four: 32 inches left");
 }
 
+/// A5-3: an ask that cannot be priced is refused with `why` other and is never reported dry.
+#[test]
+fn an_invalid_ask_is_refused_without_being_dry() {
+    let (st, statics) = loose(&[], E248);
+    let a = DragAsk { mode: ADVANCE, path: east(0.0, 4.0, 0.0), ..Default::default() };
+    let ans = drag_price(&statics, &st, 0, &Terrain::default(), seams(E248), &a, &[]);
+    assert_eq!((ans.why, ans.dry), ("other", false));
+}
+
+
+/// A5-1: Versatile Reach lets the Charge walk to its contact beyond the plain band instead of stopping at 12.01.
+#[test]
+fn charge_with_versatile_reach_keeps_the_contact_past_plain() {
+    for epoch in [E247, E248] {
+        let (st, statics) = versatile_charge(epoch, 13.9);
+        let path = vec![[0.0, 0.0], [13.9 * IN2M, 0.0], [13.9 * IN2M, 0.6 * IN2M]];
+        let a = ask(CHARGE, [0.0, 0.0], &[[0.0, 0.0]], path);
+        let prior = vec![Vec::new()];
+        let ans = verify(
+            "vr charge end", &st, &statics, 0, 0, &Terrain::default(), epoch, &a, &prior, 14.5 * IN2M,
+        );
+        near(ans.keep_m / IN2M, 14.0, &format!("vr charge end epoch {epoch} keep"));
+        assert_eq!(ans.why, "over budget", "vr charge end epoch {epoch}");
+        near(ans.band_in, 14.0, &format!("vr charge end epoch {epoch} band"));
+        assert_eq!(ans.dry, ans.band_in - ans.used_in < 0.01, "vr charge end epoch {epoch} dry");
+    }
+}
+
+/// A5-2: a stroke that turns away after the contact keeps the farthest landing the judge still accepts.
+#[test]
+fn charge_past_contact_turns_back_to_the_farthest_landing() {
+    let (st, statics) = versatile_charge(E248, 13.9);
+    let path = vec![[0.0, 0.0], [13.0 * IN2M, 0.0], [13.0 * IN2M, 3.0 * IN2M]];
+    let a = ask(CHARGE, [0.0, 0.0], &[[0.0, 0.0]], path);
+    let prior = vec![Vec::new()];
+    let ans = verify(
+        "vr charge past", &st, &statics, 0, 0, &Terrain::default(), E248, &a, &prior, 16.0 * IN2M,
+    );
+    let keep_in = ans.keep_m / IN2M;
+    assert!((13.65..=13.85).contains(&keep_in), "vr charge past keep {keep_in:.3}");
+    assert_eq!(ans.why, "over budget", "vr charge past why");
+    near(ans.band_in, 14.0, "vr charge past band");
+    assert!(!ans.dry, "vr charge past: 0.23 inches remain in the band, not used up");
+}
+
+/// A5-3: an Aircraft that turned is refused for the turn, not reported dry with 32 inches left.
+#[test]
+fn aircraft_that_turns_is_not_dry() {
+    let (mut st, statics) = loose(&[], E248);
+    st.aircraft[0] = true;
+    let offsets = all_offsets(&st, [0.0, 0.0]);
+    let prior = vec![Vec::new(); movers_of(&st, 0).len()];
+    let path = vec![[0.0, 0.0], [4.0 * IN2M, 0.0], [4.0 * IN2M, 2.0 * IN2M]];
+    let a = ask(ADVANCE, [0.0, 0.0], &offsets, path);
+    let ans = verify(
+        "aircraft turn", &st, &statics, 0, 0, &Terrain::default(), E248, &a, &prior, 6.0 * IN2M,
+    );
+    near(ans.keep_m / IN2M, 4.0, "aircraft turn keep");
+    near(ans.used_in, 4.0, "aircraft turn used");
+    near(ans.band_in, 36.0, "aircraft turn band");
+    assert!(!ans.dry, "aircraft turn: 32 inches remain, the turn is why");
+}
 
 /// One slow-walk probe of the real check with its Walk: the same drop and checked board the price uses.
 fn probe(
@@ -1331,7 +1409,7 @@ fn the_answer_matches_a_slow_walk_on_two_hundred_seeded_cases() {
     let step = 0.01 * IN2M;
     for case in 0..200 {
         let epoch = if rng.below(2) == 0 { E247 } else { E248 };
-        let kind = case % 4;
+        let kind = case % 5;
         let (st, statics, terrain, ask, prior, full_m, label) = match kind {
             0 => {
                 let (mut st, statics) = loose(&["Flying"], epoch);
@@ -1399,14 +1477,30 @@ fn the_answer_matches_a_slow_walk_on_two_hundred_seeded_cases() {
                 let terrain = two_lane_cliffs();
                 (st, statics, terrain, a, prior, len * IN2M, format!("case {case} cliff {squad:?}/{hero:?} swap {swap} x0 {x0:.2} len {len:.2} epoch {epoch}"))
             }
-            _ => {
+            3 => {
                 let (mut st, statics) = loose(&[], epoch);
                 st.aircraft[0] = true;
                 let x0 = rng.range(-1.0, 1.0);
-                let len = rng.range(2.0, 40.0);
-                let a = ask(ADVANCE, [x0, 0.0], &all_offsets(&st, [x0, 0.0]), east(x0, len, 0.0));
+                let turn = rng.below(2) == 0;
+                let len = rng.range(2.0, if turn { 12.0 } else { 40.0 });
+                let path = if turn {
+                    let corner = rng.range(1.0, len - 1.0);
+                    vec![[x0 * IN2M, 0.0], [(x0 + corner) * IN2M, 0.0], [(x0 + corner) * IN2M, (len - corner) * IN2M]]
+                } else {
+                    east(x0, len, 0.0)
+                };
+                let a = ask(ADVANCE, [x0, 0.0], &all_offsets(&st, [x0, 0.0]), path);
                 let prior = vec![Vec::new(); movers_of(&st, 0).len()];
-                (st, statics, Terrain::default(), a, prior, len * IN2M, format!("case {case} aircraft len {len:.2} epoch {epoch}"))
+                (st, statics, Terrain::default(), a, prior, len * IN2M, format!("case {case} aircraft turn {turn} len {len:.2} epoch {epoch}"))
+            }
+            _ => {
+                let gap = rng.range(12.5, 13.5);
+                let (st, statics) = versatile_charge(epoch, gap);
+                let north = if rng.below(2) == 0 { 0.0 } else { rng.range(0.0, 4.0) };
+                let path = vec![[0.0, 0.0], [gap * IN2M, 0.0], [gap * IN2M, north * IN2M]];
+                let a = ask(CHARGE, [0.0, 0.0], &[[0.0, 0.0]], path);
+                let prior = vec![Vec::new(); movers_of(&st, 0).len()];
+                (st, statics, Terrain::default(), a, prior, (gap + north) * IN2M, format!("case {case} vr charge gap {gap:.2} north {north:.2} epoch {epoch}"))
             }
         };
         let got = drag_price(&statics, &st, 0, &terrain, seams(epoch), &ask, &prior);
@@ -1465,6 +1559,8 @@ fn the_answer_matches_a_slow_walk_on_two_hundred_seeded_cases() {
             got.band_in,
             expect.3
         );
+        let expect_dry = expect.3 - expect.2 < 0.01;
+        assert_eq!(got.dry, expect_dry, "{label}: dry {} vs truth {} (used {:.4} band {:.4})", got.dry, expect_dry, expect.2, expect.3);
     }
 }
 /// Release benchmark: 21 models, 30 pieces of ruins and cliffs, a bent path of 40 points, three earlier legs.

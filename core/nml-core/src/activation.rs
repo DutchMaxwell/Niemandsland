@@ -1492,7 +1492,15 @@ fn check_models(statics: &[UnitStatic], state: &State, moved: &State, si: usize,
     let limit = |who: usize, change: Change| {
         let a = allowance(statics, state, who, seams, terrain);
         let plain = [a.advance, a.rush, a.charge][m] + drop.bounding_in.of(state, si, who, seams.rules_epoch);
-        let (full, vr_in) = if drop.mode == CHARGE { charge_touching(statics, state, (si, who, change), drop, seams, terrain) } else { None }.unwrap_or((change.apply(plain, drop.mode), 0.0));
+        let (full, vr_in) = if walk.passing {
+            let widest = if drop.mode == CHARGE {
+                let most = charge_most_for(statics, state, (who, change), drop.bounding_in.clone(), seams, terrain);
+                most.max(change.apply(plain, CHARGE))
+            } else { change.apply(plain, drop.mode) };
+            (widest, 0.0)
+        } else if drop.mode == CHARGE {
+            charge_touching(statics, state, (si, who, change), drop, seams, terrain).unwrap_or((change.apply(plain, drop.mode), 0.0))
+        } else { (change.apply(plain, drop.mode), 0.0) };
         let cap = DIFFICULT_MOVE_CAP_IN + rolled(who);
         let capped = difficult && full > cap;
         (who, a, vr_in, capped, if capped { cap } else { full })
