@@ -144,5 +144,5 @@ fn on_ground(state: &State, u: usize, name: &str, next: &State, seams: Seams, te
         path: BlockPath { from, pivot_m: to.centre, to, turn_rad: turn, distance_in: (to.centre[0] - from.centre[0]).hypot(to.centre[2] - from.centre[2]) / IN2M },
         placed: placed.clone(), legs: Vec::new(), lines: Vec::new(), stages: [first, placed], rects, of,
     };
-    crate::regiment_terrain::block_terrain(state, u, name, seams, terrain, &mv).map(|_| ())
+    crate::regiment_terrain::block_terrain(state, u, name, seams, terrain, &mv, 0.0).map(|_| ())
 }
