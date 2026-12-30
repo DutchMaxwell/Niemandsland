@@ -93,6 +93,9 @@ var _regiment_wound_dialog_pool_max: int = 0
 ## Plan 2.8: the wounds dialog edits the model BEFORE it emits, so the "from" wounds are kept here.
 var _wounds_edit_model: ModelInstance = null
 var _wounds_edit_from: int = 0
+## The unit whose figure the open wounds card edits (per-model or pooled regiment); null while closed.
+var _wounds_dialog_unit: GameUnit = null
+var _ending_fallen_units: Dictionary = {}
 
 ## Is the radial menu scene loaded
 var _menu_scene: PackedScene = null
@@ -686,6 +689,7 @@ func _open_wounds_dialog(context: Dictionary) -> void:
 		return
 	_wounds_edit_model = model
 	_wounds_edit_from = model.wounds_current
+	_wounds_dialog_unit = model.unit as GameUnit if model.unit is GameUnit else null
 
 	if wounds_dialog:
 		wounds_dialog.open(model)
@@ -1173,6 +1177,8 @@ func _delete_unit(context: Dictionary) -> void:
 	if army_manager != null and army_manager.transport_capacity(game_unit) > 0:
 		for cu in army_manager.cargo_units(game_unit):
 			if army_manager.set_unit_embarked(cu as GameUnit, null, false):
+				# Before the transport's own end is told: the other table would take it for destroyed with its cargo aboard.
+				SoloController.tell_embarked(network_manager, cu as GameUnit, game_unit, false)
 				_travel_transport_log("%s is unloaded (transport removed from the table)" % str((cu as GameUnit).unit_properties.get("name", "unit")))
 
 	# A LOOSE unit is not destroyed permanently: every model is parked (desaturated) on the tray,
@@ -1510,6 +1516,39 @@ func _on_wounds_changed(model: ModelInstance, new_wounds: int) -> void:
 func _on_wounds_dialog_closed() -> void:
 	_regiment_wound_dialog_tray = null
 	_regiment_wound_dialog_pool_max = 0
+	var edited := _wounds_dialog_unit
+	_wounds_dialog_unit = null
+	if edited != null:
+		_end_fallen_units_activation(edited)
+
+
+## A unit whose last figure fell by the wounds card during its own open activation has no living figure left to press
+## End. The table that took the figure ends the activation once the card is closed; Plus in the open card may give the
+## figure back first. A card still open on the unit or a result still running waits first; a seat in the
+## lost-connection settlement waits for that settlement to clear and is then ended here if its activation is
+## still open, so a fallen unit is never left without an End. Online only its own player's table ends it.
+func _end_fallen_units_activation(unit: GameUnit) -> void:
+	var game_unit := CoreActivation.acting(unit)
+	if game_unit == null or _ending_fallen_units.has(game_unit.unit_id):
+		return
+	var unit_id := game_unit.unit_id
+	_ending_fallen_units[unit_id] = true
+	var main_node := get_node_or_null("/root/Main")
+	while main_node != null and is_instance_valid(main_node) \
+			and (_wounds_card_on(game_unit) or CoreActivation.result_open(main_node)):
+		await main_node.get_tree().process_frame
+	if main_node == null or not is_instance_valid(main_node) or not is_instance_valid(game_unit) \
+			or not CoreActivation.session_open(unit_id) or game_unit.is_activated \
+			or not SoloController.unit_gone(game_unit) or _foreign_activation_refused(game_unit):
+		_ending_fallen_units.erase(unit_id)
+		return
+	await card_end_activation(game_unit)
+	_ending_fallen_units.erase(unit_id)
+
+
+func _wounds_card_on(game_unit: GameUnit) -> bool:
+	return wounds_dialog != null and wounds_dialog.visible and _wounds_dialog_unit != null \
+		and CoreActivation.acting(_wounds_dialog_unit) == game_unit
 
 
 ## If the model belongs to a regiment movement-tray block, re-rank the block so the
@@ -1547,6 +1586,7 @@ func _open_regiment_wounds_dialog(context: Dictionary) -> void:
 	# Stash the tray + pool so the wounds_changed handler can resolve back to the regiment.
 	_regiment_wound_dialog_tray = tray
 	_regiment_wound_dialog_pool_max = pool
+	_wounds_dialog_unit = gu
 	if wounds_dialog:
 		wounds_dialog.open(proxy)
 	else:

@@ -649,7 +649,8 @@ pub(crate) fn block_pose(p: Variant) -> Option<nml_core::activation::BlockPose> 
     let p = p.try_to::<VarDictionary>().ok()?;
     let a = p.get("anchor")?.try_to::<Vector3>().ok()?;
     Some(nml_core::activation::BlockPose { anchor: [a.x as f64, a.y as f64, a.z as f64], facing_rad: p.get("facing")?.try_to::<f64>().ok()?,
-        ranks: p.get("ranks").and_then(|v| v.try_to::<i64>().ok()).and_then(|n| u8::try_from(n).ok()) })
+        ranks: p.get("ranks").and_then(|v| v.try_to::<i64>().ok()).and_then(|n| u8::try_from(n).ok()),
+        walk: p.get("walk").and_then(block_pose).map(|w| (w.anchor, w.facing_rad)) })
 }
 
 /// A drop off the table's dictionary: `mode` (int), `positions` (Vector3 per model) and `trails` (per model its path as Vector2,

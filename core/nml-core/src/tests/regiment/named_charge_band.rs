@@ -35,7 +35,7 @@ fn drop_flush(start_in: f64, reach: Option<f64>, shroud: Option<[f64; 2]>) -> Ac
 
 fn drop_on(st: &State, statics: &[UnitStatic], seams: Seams) -> ActStep {
     let half = crate::regiment::block(st, 0).expect("a block").half_extents[1];
-    let pose = BlockPose { anchor: [0.0, 0.0, FRONT_Z - half], facing_rad: std::f64::consts::PI, ranks: None };
+    let pose = BlockPose { anchor: [0.0, 0.0, FRONT_Z - half], facing_rad: std::f64::consts::PI, ranks: None, walk: None };
     let inputs = [
         Input::Begin,
         Input::Placed { at: placed(st, [0.0, FRONT_Z], 180.0), trails: vec![], pose: Some(pose), free: false },
@@ -95,7 +95,7 @@ fn the_walk_check_names_the_rule_too() {
     let (mut st, statics, mut seams) = facing(10.0, REACH, SHROUD);
     (st.command_epoch, seams.rules_epoch) = (BLOCK_MOVE, BLOCK_MOVE);
     let half = crate::regiment::block(&st, 0).expect("a block").half_extents[1];
-    let pose = BlockPose { anchor: [0.0, 0.0, FRONT_Z - half], facing_rad: std::f64::consts::PI, ranks: None };
+    let pose = BlockPose { anchor: [0.0, 0.0, FRONT_Z - half], facing_rad: std::f64::consts::PI, ranks: None, walk: None };
     let drop = Drop { mode: CHARGE, placed: placed(&st, [0.0, FRONT_Z], 180.0), pose: Some(pose), target: Some(1), ..Default::default() };
     let Check::Ok { lines } = check_move(&statics, &st, 0, seams, &piece_board(0, &[], &[], &[]), &drop, true) else { panic!("refused") };
     assert!(lines.iter().any(|l| l.rule == "melee_shrouding"), "{lines:?}");

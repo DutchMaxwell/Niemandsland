@@ -245,7 +245,7 @@ pub(crate) fn toll(&self) -> Toll {
     /// Judge the computer's walk just like a drop. A pivot keeps the facing and loses the tiny leg with its crossing test.
     pub fn settle_block_turn(&mut self, state: &State, declared: i64, rules_epoch: u32) -> bool {
         let Some((u, pose)) = self.pose else { return false };
-        let to = crate::activation::BlockPose { anchor: pose.anchor, facing_rad: pose.facing_rad, ranks: None };
+        let to = crate::activation::BlockPose { anchor: pose.anchor, facing_rad: pose.facing_rad, ranks: None, walk: None };
         let placed: Vec<_> = self.end.iter().copied().map(geom::to_f64).collect();
         let Some((turn, at)) = crate::activation::block_turn::turned(state, u, declared, &placed, Some(to), rules_epoch) else { return false };
         self.pose = Some((u, crate::state::RegimentPose { anchor: turn.anchor, ..pose }));
@@ -363,7 +363,7 @@ pub(crate) fn movers(state: &State, u: usize) -> impl Iterator<Item = Mover> + '
 
 /// `SoloController.unit_centre` :8510 — the unit's OWN alive models, falling
 /// back to its attached heroes' when the hero is the sole survivor.
-fn unit_centre(state: &State, u: usize) -> V3 {
+pub(crate) fn unit_centre(state: &State, u: usize) -> V3 {
     if !state.positions[u].is_empty() {
         return geom::centre(&state.positions[u]);
     }

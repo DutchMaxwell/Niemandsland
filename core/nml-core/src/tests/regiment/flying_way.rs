@@ -177,7 +177,7 @@ fn the_players_release_names_the_rule() {
         put(&mut met, NEAR, 1, 1, [1.0, 3.0], 0.0);
         let mut reg = crate::rules::Registries::new(&format!("{}/../..", env!("CARGO_MANIFEST_DIR")));
         let stats: Vec<UnitStatic> = st.profiles.list.iter().map(|p| UnitStatic::build_for(&mut reg, p, NEW)).collect();
-        let front = BlockPose { anchor: [0.0, 0.0, (8.0 + BASE_IN / 2.0) * IN2M], facing_rad: 0.0, ranks: None };
+        let front = BlockPose { anchor: [0.0, 0.0, (8.0 + BASE_IN / 2.0) * IN2M], facing_rad: 0.0, ranks: None, walk: None };
         let drop = Drop { mode: crate::sim::RUSH, pose: Some(front), ..Default::default() };
         for ((st, ground), told) in [(&met, &open()), (&st, &house)].into_iter().zip(told) {
             match check_move(&stats, st, SQUAD, Seams { rules_epoch: NEW, ..Default::default() }, ground, &drop, true) {
@@ -356,7 +356,7 @@ fn a_players_charge_let_go_a_hair_too_far_ends_beside_the_unit_it_passed() {
         assert!(near < -2.9, "{rule}: the computer stays on its side, {near}");
         let far = 3.0 * BASE_IN; // half his base and half the block of five
         let placed = |off: f64| {
-            let pose = crate::activation::BlockPose { anchor: [(far - off) * IN2M, 0.0, BASE_IN * IN2M], facing_rad: std::f64::consts::PI, ranks: None };
+            let pose = crate::activation::BlockPose { anchor: [(far - off) * IN2M, 0.0, BASE_IN * IN2M], facing_rad: std::f64::consts::PI, ranks: None, walk: None };
             crate::mv::block::placed_charge(&st, &open(), SQUAD, 1, &pose, 12.0, ALIGN).expect("a block")
         };
         for off in [0.0, 0.05] {

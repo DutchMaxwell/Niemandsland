@@ -17,7 +17,7 @@ use crate::activation::BlockPose;
 use crate::geom::V3;
 use crate::io::Seams;
 use crate::regiment::{self, Arc, Block};
-use crate::regiment_move::{charge_end, charge_placed, closing_rects, passage, ChargeEnd, check, stood, BlockMove, Ground, Mode, Pose, MOVE_TURN_RAD};
+use crate::regiment_move::{charge_end, charge_placed, closing_rects, passage, Band, ChargeEnd, check, stood, BlockMove, Ground, Mode, Pose, MOVE_TURN_RAD};
 use crate::regiment_terrain::{block_terrain, may_stand, may_sweep, BlockWalk};
 use crate::state::State;
 use crate::terrain::{self, Obb, Terrain};
@@ -116,9 +116,20 @@ pub(crate) fn block_charge(state: &State, t: &Terrain, si: usize, ci: usize, ban
 /// `None` without a block; `Err` with the player's reason when the place is no end as good as the search's own.
 pub(crate) fn placed_charge(state: &State, t: &Terrain, si: usize, ci: usize, pose: &BlockPose, band_in: f64, rules_epoch: u32) -> Option<Result<Landing, String>> {
     let deep = regiment::block(state, si)?.half_extents[1];
-    let ((s, c), a) = (pose.facing_rad.sin_cos(), pose.anchor);
-    let placed = Pose { centre: [a[0] - s * deep, a[1], a[2] - c * deep], facing_rad: pose.facing_rad };
-    landed(state, t, si, ci, band_in, rules_epoch, |ground, name, holds| charge_placed(state, si, ci, name, band_in, holds, ground, placed))
+    let centred = |a: [f64; 3], facing_rad: f64| {
+        let (s, c) = facing_rad.sin_cos();
+        Pose { centre: [a[0] - s * deep, a[1], a[2] - c * deep], facing_rad }
+    };
+    let placed = centred(pose.anchor, pose.facing_rad);
+    // the way walked by hand: the Charge goes on from it, as the preview shows it, and the ground under it counts
+    let walked = pose.walk.and_then(|(a, facing)| {
+        let to = centred(a, facing);
+        crate::regiment_move::check(state, si, &state.profile(si).name, to, Mode::Charge, Band::Stepping(1e9)).ok()
+    });
+    let walked = walked.map(|mv| mv.path);
+    landed(state, t, si, ci, band_in, rules_epoch, |ground, name, holds| {
+        charge_placed(state, si, ci, name, band_in, holds, &Ground { table: ground.table.clone(), walked, ..*ground }, placed)
+    })
 }
 
 /// The landing of the charge `ask` finds on the ground the plain move reads.
