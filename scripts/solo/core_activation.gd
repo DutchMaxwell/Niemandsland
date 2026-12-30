@@ -1989,6 +1989,7 @@ static func drive(main, h: int, unit: GameUnit, transcript: Array, ai: bool,
 		var had := landed.size()
 		await land_step(main, unit, r.get("landings", []), start_models, landed)
 		if landed.size() > had: stood = replies.size()
+		landed.erase("again")   # only what a cut attack had thrown can have landed before
 		_charge_landing = prev_cl
 		if _tables == table_no:
 			AttackRecord.step(main, unit, transcript, landed, {"printed": printed, "fallen": fallen, "attacked": attacked, "probes": probes, "given": {"enforce": enforce, "spot": spot}}, owing)
@@ -4043,6 +4044,38 @@ static func _models_by_slot(start_models: Array, gu: GameUnit) -> Array:
 		.map(func(e: Dictionary) -> ModelInstance: return e["model"])
 
 
+## Under this name `done` keeps whether the core has killed `m`: the same name at every table, for a cut attack that goes on.
+static func _fell(m: ModelInstance) -> String:
+	return "fell:%s:%d" % [(m.unit as GameUnit).unit_id, (m.unit as GameUnit).models.find(m)]
+
+
+## The core's places `at`, each by the model of `gu` it is for. The core also places a model that was taken off by hand under its dice:
+## nobody stands there, and the others keep their own places. `fell` holds whom the core has killed by then (`_fell`). {} = the lists do
+## not belong together.
+static func _places_of(start_models: Array, gu: GameUnit, at: Array, fell: Dictionary) -> Dictionary:
+	var held := _models_by_slot(start_models, gu)
+	var alive := held.filter(func(m: ModelInstance) -> bool: return m.is_alive)
+	if alive.size() != at.size():
+		alive = held.filter(func(m: ModelInstance) -> bool: return not fell.get(_fell(m), false))
+	var out := {}
+	for i in at.size() if alive.size() == at.size() else 0:
+		out[alive[i]] = at[i]
+	return out
+
+
+## Only a living model of the core's board is landed on, and Reanimation stands its own up (`_land_reanimation`). So an `m` that is off the
+## table was taken off by hand under the dice, or fell by what `lm` tells again: true, and it stays off. The first is said once. A cut
+## attack that goes on cannot tell the two apart from its own record.
+static func _taken_off(main, m: ModelInstance, lm: Dictionary, done: Dictionary) -> bool:
+	var fell := _fell(m)
+	var known: bool = done.get(fell, false)
+	done[fell] = known or bool(lm["dead"])
+	if not m.is_alive and not known and not done.has("again") and not done.has("said:" + fell):
+		done["said:" + fell] = true
+		main._log_rule_event(BattleLog.Category.COMBAT, "%s: a model left the table under the dice, its wounds go with it." % (m.unit as GameUnit).get_name())
+	return not m.is_alive
+
+
 ## Lands one step's landings on the table (O4 b): a wound shows at once on the wound marker, the dead leave right
 ## after the saves. Every need_roll repeats the earlier landings; `done` skips what this activation already landed. The list grows
 ## at its end, but for a move after the melee left to the core: the spot shown for the question is gone, and the spot after the
@@ -4053,15 +4086,18 @@ static func _models_by_slot(start_models: Array, gu: GameUnit) -> Array:
 ## (the 1 mm XZ match, as before: a table that lost a model after the capture shifts its slot list, the position stays
 ## right); the slot is the cross-check, and a landing whose slot names another model is a push_error, never silent.
 static func land_step(main, active: GameUnit, landings: Array, start_models: Array, done: Dictionary) -> void:
+	var fallen := {}   # whom the core has killed up to this landing (`_fell`)
 	for event in landings.size():
 		var entry: Dictionary = landings[event]
 		var lgu: GameUnit = main.opr_army_manager.game_units.get(str(entry["unit"]))
 		var by_slot: Array = _models_by_slot(start_models, lgu) if lgu != null else []
+		for lm: Dictionary in entry.get("models", []):
+			if bool(lm["dead"]) and int(lm["slot"]) in range(by_slot.size()): fallen[_fell(by_slot[int(lm["slot"])])] = true
 		if lgu != null and not (entry.get("moved_to", []) as Array).is_empty():
 			var key := "%d:%s:move:%s" % [event, entry["unit"], entry["moved_to"]]
 			if lgu == active and not done.has(key):   # 27c: the active unit's own move is a fall's - the model the core moved
 				done["moved_self"] = _moved_model(start_models, lgu, entry["moved_to"])
-			_land_push(main, lgu, entry["moved_to"], start_models, done, key, entry.get("pose", {}))
+			_land_push(main, lgu, entry["moved_to"], start_models, done, key, entry.get("pose", {}), fallen)
 			continue
 		var reg = main.opr_army_manager.regiments.get(lgu.unit_id) if lgu != null else null
 		if reg != null:   # AoF:R p.9: a regiment's wounds go on its pool, the back row first (`_land_regiment`)
@@ -4085,8 +4121,10 @@ static func land_step(main, active: GameUnit, landings: Array, start_models: Arr
 			elif (by_slot[slot] if slot >= 0 and slot < by_slot.size() else null) != m:
 				push_error("CoreActivation.land_step: slot %d of %s is not the model at %s" % [slot, entry["unit"], lm["at"]])
 			done[landed_key] = m
+			if _taken_off(main, m, lm, done):
+				continue
 			var before := m.wounds_current
-			if bool(lm["dead"]) and m.is_alive:   # not alive: a cut attack goes on, the wound came through and the record of it did not
+			if bool(lm["dead"]):
 				m.apply_damage(before)
 				main._vfx_pip(ResultPips.Kind.KILL, m, 1)
 				died.append(m)
@@ -4117,15 +4155,20 @@ static func land_step(main, active: GameUnit, landings: Array, start_models: Arr
 ## the pool took are remembered in `done` for `land_delta`.
 static func _land_regiment(main, gu: GameUnit, reg, entry: Dictionary, key: String, by_slot: Array, done: Dictionary) -> void:
 	var wkey := "regw:%s" % gu.unit_id
+	if by_slot.any(func(m: ModelInstance) -> bool: return not m.is_alive):   # the block's own count may not know of one a hand took off
+		main.opr_army_manager.refresh_regiment_pool(gu.unit_id, true)
 	if not done.has(wkey):
 		done[wkey] = by_slot.map(func(m: ModelInstance) -> int: return m.wounds_current)
-	var core_w: Array = done[wkey]
+	# a figure that a hand has taken off since holds nothing any more
+	var core_w: Array = range(by_slot.size()).map(func(i: int) -> int: return done[wkey][i] if by_slot[i].is_alive else 0)
 	var rows: Array = []
 	for lm in entry["models"]:
 		var slot := int(lm["slot"])
 		if done.has("%s:%d" % [key, slot]) or slot < 0 or slot >= core_w.size():
 			continue
-		done["%s:%d" % [key, slot]] = null
+		var off: bool = not by_slot[slot].is_alive and _taken_off(main, by_slot[slot], lm, done)
+		done["%s:%d" % [key, slot]] = by_slot[slot] if off else null
+		if off: continue
 		rows.append({"slot": slot, "dead": bool(lm["dead"]), "wounds_left": int(lm["wounds_left"])})
 	var alive := gu.get_alive_models()
 	var pool_left := 0
@@ -4185,18 +4228,22 @@ static func _regiment_picks(gu: GameUnit, by_slot: Array, core_w: Array, known :
 ## H-8 (Plan H): a pre-attack beat's push (Mind Control) as its own step event: the unit's living models, in capture slot order,
 ## move to the core's positions with the table's own writer (`_apply_model_positions`), and their start entries follow them, so
 ## a later landing of the same activation (the volley's, `at` = the pushed position) finds them. Landed once (`done`).
-static func _land_push(main, gu: GameUnit, to: Array, start_models: Array, done: Dictionary, key: String, pose: Dictionary) -> void:
+static func _land_push(main, gu: GameUnit, to: Array, start_models: Array, done: Dictionary, key: String, pose: Dictionary, fallen: Dictionary) -> void:
 	var landed := done.has(key)   # by an attack that was stopped: only the places the core names are taken up again
 	done[key] = null
 	var alive: Array = _models_by_slot(start_models, gu).filter(func(m: ModelInstance) -> bool: return m.is_alive)
-	if alive.size() != to.size():
-		if not landed: push_error("CoreActivation.land_step: %s was pushed with %d models in the core, the table holds %d" % [gu.get_name(), to.size(), alive.size()])
+	var fit := _places_of(start_models, gu, to, fallen)
+	if landed and fit.is_empty(): return
+	if fit.is_empty() and pose.is_empty():
+		push_error("CoreActivation.land_step: %s was pushed with %d models in the core, the table holds %d" % [gu.get_name(), to.size(), alive.size()])
 		return
-	if not landed: main.solo_controller._apply_model_positions(alive, to, [], pose)
-	for e in start_models:
-		var i := alive.find(e["model"])
-		if i >= 0:
-			e["at"] = to[i]
+	if fit.is_empty():   # a block stands by its pose, with the models it has
+		RegimentTray.stand_at_core_pose(alive, pose, main.solo_controller.network_manager)
+		return
+	alive = fit.keys().filter(func(m: ModelInstance) -> bool: return m.is_alive)
+	if not landed: main.solo_controller._apply_model_positions(alive, alive.map(func(m: ModelInstance) -> Vector3: return fit[m]), [], pose)
+	for e in start_models:   # one that is off the table too: its old place may be another's now
+		e["at"] = fit.get(e["model"], e["at"])
 
 
 ## The activation's final delta (binding step 17): Shaken onto the table; a unit that moved AND lost models is
@@ -4211,7 +4258,7 @@ static func land_delta(main, delta: Array, start_models: Array, done: Dictionary
 			var start_alive := start_models.filter(func(e) -> bool: return (e["model"] as ModelInstance).unit == gu)
 			var landed := done.values()   # P4.0-2: the models some landing of this activation touched
 			var landed_dead := start_alive.filter(func(e) -> bool: return landed.has(e["model"]) \
-				and not (e["model"] as ModelInstance).is_alive)
+				and not (e["model"] as ModelInstance).is_alive and done.get(_fell(e["model"]), true))
 			if landed_dead.size() != start_alive.size() - int(d["alive"]):
 				push_error("CoreActivation.land_delta: %s moved and lost models the steps did not land" % gu.get_name())
 				done["unknown"] = true
@@ -4221,7 +4268,7 @@ static func land_delta(main, delta: Array, start_models: Array, done: Dictionary
 			main._solo_mirror_shaken(gu)
 			if gu.is_shaken:
 				main._solo_drop_carried(gu, "shaken")
-		_land_positions(main, gu, d, start_models, illegal)
+		_land_positions(main, gu, d, start_models, done, illegal)
 		_land_ledger(main, gu, d, done)
 		_land_versatile_mode(main, gu, d)   # before the stamps: it reads the table's own `versatile_pick_round`
 		_land_own_step(main, gu, d)
@@ -4282,15 +4329,18 @@ static func _break_key(e: Dictionary) -> String:
 	var other := "%s.%s" % [str(e.get("other", "")), str(e.get("other_model", ""))] if kind == "overlap" else ""
 	return "%s|%s|%s|%s" % [str(e["unit"]), str(e.get("model", "")), kind, other]
 
-static func _land_positions(main, gu: GameUnit, d: Dictionary, start_models: Array, illegal: Array = []) -> void:
+static func _land_positions(main, gu: GameUnit, d: Dictionary, start_models: Array, done: Dictionary, illegal: Array = []) -> void:
 	var at: Array = d.get("positions", [])
 	var pose: Dictionary = d.get("pose", {})
 	if at.is_empty() and pose.is_empty():
 		return
 	var alive: Array = _models_by_slot(start_models, gu).filter(func(m: ModelInstance) -> bool: return m.is_alive)
-	if not at.is_empty() and alive.size() != at.size():
+	var fit := _places_of(start_models, gu, at, done)
+	if fit.is_empty() and pose.is_empty():
 		push_error("CoreActivation.land_delta: %s moved %d models in the core, the table holds %d" % [gu.get_name(), at.size(), alive.size()])
 		return
+	if not fit.is_empty(): alive = fit.keys().filter(func(m: ModelInstance) -> bool: return m.is_alive)
+	at = [] if fit.is_empty() else alive.map(func(m: ModelInstance) -> Vector3: return fit[m])   # a block stands by its pose, with the models it has
 	var models: Array = []
 	var to: Array = []
 	for i in at.size():
