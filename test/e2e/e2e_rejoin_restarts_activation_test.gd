@@ -1725,8 +1725,8 @@ func test_wounds_on_a_block_land_once_when_the_word_of_them_is_lost() -> void:
 	_t.net.wire.assign(range(_t.net.wire.size()).filter(func(i: int) -> bool: return i < told or str(_t.net.wire[i]["t"]) != "attack_record") \
 		.map(func(i: int) -> Dictionary: return _t.net.wire[i]))
 	await _cut_in_the_attack(_told())
+	foe = _unit("Foe")   # built anew
 	var left := func() -> Array: return foe.models.map(func(m: ModelInstance) -> int: return m.wounds_current if m.is_alive else 0)
-	foe = _unit("Foe")
 	assert_array(left.call()).override_failure_message("fixture: the wounds did not come through").is_equal([3, 2, 0, 0])
 	assert_array(await _answered(func() -> void: await CoreActivation.settle_cut(_t.main, 1, true), "", {}, false, 6)).contains(["morale"])
 	assert_array(left.call()).override_failure_message(_log()).is_equal([3, 2, 0, 0])
