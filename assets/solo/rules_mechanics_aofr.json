@@ -1432,7 +1432,10 @@
     "closest": true
    },
    "since_epoch": 216
-  }
+  },
+  "Dodge": {"primitive": "Melee Evasion", "rated": false, "book_version": "3.6.1", "params": {"hit_penalty": 1, "melee_only": true, "most_models": true, "not_fatigued": true}, "since_epoch": 216},
+  "Precision Charge": {"primitive": "Shot Modifier", "rated": false, "book_version": "3.6.1", "params": {"hit_bonus": 1, "when": "charge"}, "since_epoch": 216},
+  "Versatile Expert": {"primitive": "Versatile Attack", "rated": false, "book_version": "3.6.1", "params": {"ap_bonus": 1, "hit_bonus": 1, "pick_one": true, "no_gate_v36": true}, "since_epoch": 216}
  },
  "factions": {
   "beastmen": {
@@ -1775,7 +1778,8 @@
      "primitive": "Unpredictable Fighter",
      "book_version": "3.6.1"
     }
-   }
+   },
+   "Spell Drain": {"primitive": "Utility Buff", "rated": false, "book_version": "3.6.1", "params": {"range_in": 18, "target": "enemy", "once": true, "needs_los": true, "spell_token_drain": 2}, "since_epoch": 216}
   },
   "change_disciples": {
    "Breath Attack": {
@@ -8361,7 +8365,8 @@
      "grants": "Versatile Warrior"
     },
     "since_epoch": 216
-   }
+   },
+   "Enhanced Hold the Line Buff": {"primitive": "Utility Buff", "rated": false, "book_version": "3.6.1", "params": {"grants_rule": "Enhanced Hold the Line", "target": "friendly", "max_targets": 1, "range_in": 12, "once": true}, "since_epoch": 216}
   },
   "kingdom_of_angels": {
    "Angelic Blessing": {
@@ -8748,7 +8753,8 @@
      "once": true
     },
     "since_epoch": 216
-   }
+   },
+   "Enhanced Angelic Blessing Buff": {"primitive": "Utility Buff", "rated": false, "book_version": "3.6.1", "params": {"grants_rule": "Enhanced Angelic Blessing", "target": "friendly", "max_targets": 1, "range_in": 12, "once": true}, "since_epoch": 216}
   },
   "lust_disciples": {
    "Breath Attack": {
@@ -11905,7 +11911,8 @@
      "unmoved": true
     },
     "since_epoch": 216
-   }
+   },
+   "Spell Drain": {"primitive": "Utility Buff", "rated": false, "book_version": "3.6.1", "params": {"range_in": 18, "target": "enemy", "once": true, "needs_los": true, "spell_token_drain": 2}, "since_epoch": 216}
   },
   "rift_daemons_of_lust": {
    "Ambush Aura": {
@@ -13443,7 +13450,10 @@
      "grants": "Versatile Warrior"
     },
     "since_epoch": 216
-   }
+   },
+   "Enhanced Primal": {"primitive": "Surge", "rated": false, "book_version": "3.6.1", "params": {"upgrades": "Primal", "extra_attack": true, "surge_low": 5}, "since_epoch": 216},
+   "Enhanced Primal Buff": {"primitive": "Utility Buff", "rated": false, "book_version": "3.6.1", "params": {"grants_rule": "Enhanced Primal", "range_in": 12, "target": "friendly", "once": true}, "since_epoch": 216},
+   "Takedown when Shooting": {"primitive": "Takedown", "rated": false, "book_version": "3.6.1", "params": {"shooting_only": true}, "since_epoch": 216}
   },
   "shadow_stalkers": {
    "Breath Attack": {
@@ -14190,7 +14200,8 @@
       "pick_one": true
      }
     }
-   }
+   },
+   "Spell Drain": {"primitive": "Utility Buff", "rated": false, "book_version": "3.6.1", "params": {"range_in": 18, "target": "enemy", "once": true, "needs_los": true, "spell_token_drain": 2}, "since_epoch": 216}
   },
   "vampiric_undead": {
    "Breath Attack": {
@@ -14639,7 +14650,9 @@
       "rush_bonus_in": 6.0
      }
     }
-   }
+   },
+   "Enhanced Cursed Undead": {"primitive": "Regeneration", "rated": false, "book_version": "3.6.1", "params": {"ignore_target": 5, "all_models": true}, "since_epoch": 216},
+   "Enhanced Cursed Undead Buff": {"primitive": "Utility Buff", "rated": false, "book_version": "3.6.1", "params": {"grants_rule": "Enhanced Cursed Undead", "target": "friendly", "max_targets": 1, "range_in": 12, "once": true}, "since_epoch": 216}
   },
   "volcanic_dwarves": {
    "Breath Attack": {
