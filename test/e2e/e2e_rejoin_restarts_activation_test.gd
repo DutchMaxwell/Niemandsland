@@ -10,6 +10,7 @@ const MapHostFacade := preload("res://test/support/map_host_facade.gd")
 const StrafeFacade := preload("res://test/support/strafe_facade.gd")
 const OwnerResendHarness := preload("res://test/support/owner_resend_harness.gd")
 const AutosaveRecorder := preload("res://test/support/autosave_recorder.gd")
+const PresenceFrames := preload("res://test/support/presence_frames.gd")
 const INCH := 0.0254
 const AGAIN := ": the activation restarts from its start."
 const HERO := {"id": "h", "selectionId": "hs", "joinToUnit": "as", "name": "Captain", "size": 1, "cost": 50, "quality": 3, "defense": 3,
@@ -323,8 +324,11 @@ func test_an_end_and_the_next_start_are_lost_together() -> void:
 
 
 ## Mine has walked and ended, and it may hand over to Other (Coordinate).
-func _choice() -> void:
+func _choice(computer := false) -> void:
 	await _table()
+	if computer:
+		_t.net.human_slots = []   # nobody else plays the computer's seat
+		SoloHarness.start(_t.main, [2], 1)
 	SoloHarness.instant(_t.main, false)
 	_put("Other", 9.0, 7.0)
 	_unit("Mine").unit_properties.merge({"faction_folder": "human_defense_force", "special_rules": ["Coordinate"]}, true)
@@ -381,6 +385,40 @@ func test_the_choice_of_who_acts_next_comes_back(how: String, test_parameters :=
 
 func _reports() -> Array:
 	return _t.net.wire.filter(func(f: Dictionary) -> bool: return f["t"] == "table_stands").map(func(f: Dictionary) -> Dictionary: return f["p"])
+
+
+## The host is lost for good while this player chooses. The copy that is left is only to look at, and its save holds the choice: opened at home
+## it is open again, and after a no the computer replies once, or it is the other player's turn.
+func test_the_save_of_the_copy_holds_the_open_choice(computer: bool, test_parameters := [[true], [false]]) -> void:
+	const SAVE := "user://copy_with_a_choice.nml"
+	await _choice(computer)
+	if not _t.net.table_number.known():
+		_t.net.table_number.take_over(["room", 1])
+	if not _t.net.left_as_guest.is_connected(Callable(_t.main, "_on_left_as_guest")):
+		_t.net.left_as_guest.connect(Callable(_t.main, "_on_left_as_guest"))
+	RoundHarness.peer_session_ended(_t.main, 1)
+	await _t.runner.simulate_frames(4)
+	assert_object(_rings_of()).override_failure_message("fixture: the rings stay without a host").is_null()
+	assert_str(_t.main.only_to_look_at()).override_failure_message("somebody may play on in the copy").is_not_empty()
+	assert_int(_t.main.save_manager.save_game(SAVE)).is_equal(OK)
+	assert_int(await ArmyImportFlow.load_save(_t.main, SAVE)).is_equal(OK)
+	DirAccess.remove_absolute(ProjectSettings.globalize_path(SAVE))
+	await _t.runner.simulate_frames(10)
+	assert_object(_rings_of()).override_failure_message("the choice is gone\n" + _log()).is_same(_unit("Mine"))
+	assert_bool(_unit("Foe").is_activated).override_failure_message("the computer acts before the choice\n" + _log()).is_false()
+	var replies: Array = []
+	_t.main.solo_activation_done = func(_done: Variant) -> void: replies.append(1)
+	var esc := InputEventKey.new()
+	esc.keycode = KEY_ESCAPE
+	esc.pressed = true
+	(func() -> void: await SoloHarness.targeting_input(_t.main, esc)).call()
+	if computer:
+		await _until(func() -> bool: return not replies.is_empty())
+		await get_tree().create_timer(2.0).timeout
+		assert_int(replies.size()).override_failure_message("the computer's replies\n" + _log()).is_equal(1)
+	else:
+		await _t.runner.simulate_frames(4)
+		assert_str(_t.main.hotseat_turn_refusal(2)).override_failure_message("the other player's turn\n" + _log()).is_empty()
 
 
 ## A choice that was over when the link broke, or that nobody is left for, does not come back: the End alone is told again.
@@ -1161,9 +1199,10 @@ func test_a_fallen_units_start_of_an_older_round_is_forgotten(away: bool, test_p
 	await _answered(func() -> void: await CoreActivation.settle_cut(_t.main, 1, away))
 	assert_dict(CoreActivation.told_start(1)).override_failure_message("the others wait for a dead unit:\n" + _log()).is_empty()
 	assert_bool(_unit("Mine").is_activated).override_failure_message("it has acted in a round it never saw:\n" + _log()).is_false()
-	# that one word and nothing else: no mark, no turn
-	assert_array(_t.net.wire.map(func(f: Dictionary) -> Array: return [f["t"], f["p"].get("settled")])) \
-			.override_failure_message("a mark or a turn went out: %s" % [_t.net.wire]).is_equal([["activation_start", _unit("Mine").unit_id]] if away else [])
+	# that one word and nothing else but presence: no mark, no turn
+	var stray: Array = PresenceFrames.without_presence(_t.net.wire)
+	assert_array(stray.map(func(f: Dictionary) -> Array: return [f["t"], f["p"].get("settled")])) \
+			.override_failure_message("a mark or a turn went out: %s" % [stray]).is_equal([["activation_start", _unit("Mine").unit_id]] if away else [])
 	assert_array(_t.lines.slice(said)).is_empty()
 	assert_bool(CoreActivation.work_is_open()).is_false()
 
