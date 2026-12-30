@@ -8,6 +8,7 @@ extends GdUnitTestSuite
 const ReplacedTable := preload("res://test/support/replaced_table_facade.gd")
 const Boot := preload("res://test/e2e/e2e_boot.gd")
 const INCH := 0.0254
+const HandWounds := preload("res://test/support/hand_wounds_facade.gd")
 
 var _t: SkirmishTable
 var _winner: GameUnit
@@ -96,16 +97,29 @@ func _dragged(kind: String, drags := true) -> void:
 	await _t.runner.simulate_frames(3)
 
 
-func _seat_both() -> Array:
+func _seat_both(lone_hero := false) -> Array:
 	_answer = []
 	_t = await SkirmishTable.boot(self, "O")
 	_t.seat_guest(12.0)
 	SoloHarness.instant(_t.main, false)   # a batch table asks no question
 	_t.main.object_manager._network_manager = _t.net   # the drag's own messages
-	_winner = _t.unit("gf", 2, "Winner", 3, 1, 0.0, 0.0)
-	for m: ModelInstance in _winner.models:   # where the other table looks for them by their number
-		m.node.reparent(_t.main.object_manager)
-	await _t.runner.simulate_frames(4)
+	if lone_hero:
+		var squad := _t.unit("gf", 2, "Squad", 1, 3, -8.0, 0.0)
+		_winner = _t.unit("gf", 2, "Winner", 1, 3, 0.0, 0.0,
+			{"name": "Blade", "range_in": 0, "attacks": 3, "count": 1, "rules": []}, ["Hero"])
+		EquipmentDistributor.attach_hero_to_unit(_winner, squad)
+		for m: ModelInstance in squad.models:
+			HandWounds.remove(_t.main, m)
+		for m: ModelInstance in _winner.models:   # where the other table looks for them by their number
+			m.node.reparent(_t.main.object_manager)
+		await _t.runner.simulate_frames(5)
+		assert_int(squad.get_alive_count()).override_failure_message("premise: the squad is dead").is_zero()
+		assert_bool(_winner.is_attached()).override_failure_message("premise: the Hero still belongs to the squad").is_true()
+	else:
+		_winner = _t.unit("gf", 2, "Winner", 3, 1, 0.0, 0.0)
+		for m: ModelInstance in _winner.models:   # where the other table looks for them by their number
+			m.node.reparent(_t.main.object_manager)
+		await _t.runner.simulate_frames(4)
 	_stood = _spots()
 	return _stood
 
@@ -627,3 +641,32 @@ func test_a_place_only_shown_goes_back(how: String, kind: String, test_parameter
 	assert_float(_off(stood)).override_failure_message("a place only shown stays on the host's table").is_equal_approx(0.0, 0.01)
 	var told := _batches()
 	assert_array(told).override_failure_message("a third table is not told").is_not_empty()
+
+## A lone joined Hero after the squad dies is restored the same way when no place is answered.
+func test_a_place_only_shown_goes_back_for_a_lone_joined_hero(how: String, test_parameters := [["lost"], ["escape"]]) -> void:
+	var stood: Array = await _seat_both(true)
+	await _dragged("consolidate")
+	assert_float(_off(stood)).override_failure_message("the guest's drag did not move the lone Hero").is_equal_approx(2.0, 0.1)
+	_t.runner.simulate_key_pressed(KEY_ESCAPE)
+	await _t.runner.simulate_frames(10)
+	var shown := _batches()
+	var replies := _t.net.wire.filter(func(f: Dictionary) -> bool: return f.t == "roll_result")
+	assert_int(replies.size()).is_equal(1)
+	assert_float(_off(stood)).override_failure_message("the guest's own table keeps the place").is_equal_approx(0.0, 0.01)
+	_t.net.wire.clear()
+	_sit(false)
+	assert_array(shown).is_not_empty()
+	for batch: Array in shown:
+		_t.real_net().move_objects_batch_networked(batch)
+	assert_float(_off(stood)).override_failure_message("the host's side never saw the drag").is_equal_approx(2.0, 0.1)
+	if how == "lost":
+		_t.guest_leaves()
+	else:
+		RoundHarness.network_command(_t.main, "roll_result", replies[0].p, 2)
+	for i in 200:
+		if not _answer.is_empty():
+			break
+		await _t.runner.simulate_frames(1)
+	await _t.runner.simulate_frames(20)
+	assert_array(_answer).contains_exactly([""])
+	assert_float(_off(stood)).override_failure_message("a place only shown stays on the host's table").is_equal_approx(0.0, 0.01)
