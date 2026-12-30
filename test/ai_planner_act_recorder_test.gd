@@ -2,6 +2,11 @@ extends GdUnitTestSuite
 
 const ActRecheck := preload("res://tools/act_recheck.gd")   ## NML-1073 M3-0b
 const NodeRecheck := preload("res://tools/plain_state_replay.gd")   ## NML-1073 M3-0c
+const E2EBoot := preload("res://test/e2e/e2e_boot.gd")
+const ParityTable := preload("res://test/parity/parity_table.gd")
+const SIDE := {"quality": 4, "defense": 4, "tough": 1, "z_step_in": 1.2, "game_system": "gf",
+	"faction_folder": "robot_legions", "rules": []}
+const RIFLE := {"name": "Rifle", "range_in": 24, "attacks": 1, "count": 1, "rules": []}
 ## NML-1073 M2-0a: AiActRecorder (scripts/solo/act_recorder.gd) captures every
 ## planner ACTIVATION — the full input the search read (state, charge-illegal
 ## matrix, statics) plus the pick it returned — as one JSON line, preceded by
@@ -177,6 +182,11 @@ func _verb_lines() -> Array:
 		.filter(func(d: Variant) -> bool: return d is Dictionary and str((d as Dictionary).get("kind", "")) == "verb")
 
 
+func _volley_lines() -> Array:
+	return _dump_lines().map(func(l: Variant) -> Variant: return JSON.parse_string(str(l))) \
+		.filter(func(d: Variant) -> bool: return d is Dictionary and str((d as Dictionary).get("kind", "")) == "volley")
+
+
 ## `_solve_planner` stamps the planner's per-preset STATICS (SoloController._apply_aifix and friends) and they outlive the
 ## test: a later suite in the same process (battle_sim_resolve_test in CI shard 8) then reads the aifix morale and reply
 ## laws. The values are saved before the activation and put back after it.
@@ -243,17 +253,61 @@ func test_a_planned_rush_the_table_cuts_to_hold_writes_the_executed_verb() -> vo
 	assert_bool(v.has("shoot")).is_false()   # no ranged weapon: the Hold shot nothing, so no target is named
 
 
-func test_a_planned_rush_cut_to_a_shooting_hold_names_the_volley_target() -> void:
-	var act := _activate_planned(AiDecision.Action.RUSH, AiActRecorder.EPOCH_73_V36, 24)
-	var lines := _verb_lines()
-	assert_int(lines.size()).override_failure_message("one verb line: %s" % str(_dump_lines())).is_equal(1)
+func test_executed_volley_records_every_target_the_volley_fired_at() -> void:
+	AiActRecorder.rules_epoch = AiActRecorder.EPOCH_73_V36
+	var state := _state()
+	var pool: Array = [(state["units"]["A"] as Dictionary)["unit"]]
+	AiActRecorder.finish(AiActRecorder.begin(state, 1, pool, Callable()),
+		{"used": true, "unit_key": "A", "action": {"unit": "A", "kind": AiDecision.Action.HOLD}})
+	AiActRecorder.executed_volley(4, ["A", "B", "A"])
+	var lines := _volley_lines()
+	assert_int(lines.size()).override_failure_message("one volley line: %s" % str(_dump_lines())).is_equal(1)
 	if lines.is_empty():
 		return
 	var v := lines[0] as Dictionary
-	assert_int(int(v["act"])).is_equal(act)
-	assert_int(int(v["verb"])).is_equal(AiDecision.Action.HOLD)
-	assert_int(int(v["planned"])).is_equal(AiDecision.Action.RUSH)
-	assert_str(str(v.get("shoot", ""))).is_equal("A")   # the target the executed Hold's volley went to (pick had none)
+	assert_int(int(v["act"])).is_equal(4)
+	assert_array(v["targets"]).is_equal(["A", "B"])   # all aimed groups, each once
+
+
+## A retargeted Rush: the planner picks Far (out of range) and the table turns the Rush into a Hold, which retargets
+## the volley to Near. The `volley` line must name Near, not the planner's Far (red on the old writer).
+func test_a_retargeted_rush_records_the_unit_the_volley_really_shot() -> void:
+	AiActRecorder.rules_epoch = AiActRecorder.EPOCH_73_V36
+	E2EBoot.arm_harness_mode()
+	var root_before := E2EBoot.root_children(get_tree())
+	var runner := scene_runner(E2EBoot.MAIN_SCENE)
+	var main: Node = runner.scene()
+	await runner.simulate_frames(4)
+	SoloHarness.start(main, [1, 2], 1)
+	main.opr_army_manager.game_phase = OPRArmyManager.GamePhase.PLAYING
+	main.opr_army_manager.current_round = 1
+	SoloHarness.instant(main)
+	var sc: SoloController = main.solo_controller
+	sc.difficulty_by_slot[2] = SoloDifficulty.for_grade("planner_v0_herofold")
+	var far := ParityTable._make_unit(main, SIDE.merged({"player": 1, "name": "Far", "models": 1, "x_in": 60.0}, true), RIFLE)
+	var near := ParityTable._make_unit(main, SIDE.merged({"player": 1, "name": "Near", "models": 1, "x_in": 8.0}, true), RIFLE)
+	var b := ParityTable._make_unit(main, SIDE.merged({"player": 2, "name": "B", "models": 1, "x_in": 0.0,
+		"rules": ["Cumbersome"]}, true), RIFLE)
+	var state := BattleSim.capture(main.opr_army_manager, func() -> Array: return [],
+		func(_i: int) -> int: return 2, 1, 3)
+	var pick := {"used": true, "unit_key": "B", "action": {"unit": "B", "kind": AiDecision.Action.RUSH}}
+	AiActRecorder.finish(AiActRecorder.begin(state, 2, [b], Callable()), pick)
+	sc._planner_intent = {"unit": b, "round": sc._current_round(), "action": pick["action"], "target": far,
+		"why": "test pick", "expectation": {"before": 0.5, "after": 0.5}}
+	var saved := _planner_statics()
+	var report: Dictionary = sc._act(b)
+	_restore_planner_statics(saved)
+	assert_int(int(report.get("action", -1))).override_failure_message("not a Hold: %s" % str(report)).is_equal(AiDecision.Action.HOLD)
+	assert_bool(bool(report.get("can_shoot", false))).is_true()
+	main.seed_tray_rng(3)
+	main._solo_core_ai_h = CoreActivation.capture(main)
+	await main._run_ai_shooting(report)
+	CoreActivation.reset_all(main)
+	var lines := _volley_lines()
+	assert_int(lines.size()).override_failure_message("one volley line: %s" % str(_dump_lines())).is_equal(1)
+	if not lines.is_empty():
+		assert_array((lines[0] as Dictionary)["targets"]).is_equal([near.unit_id])
+	E2EBoot.free_stray_root_nodes(get_tree(), root_before)
 
 
 func test_a_pick_the_table_plays_as_planned_writes_no_verb_line() -> void:

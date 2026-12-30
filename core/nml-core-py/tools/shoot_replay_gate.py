@@ -356,16 +356,21 @@ def read_verbs(d: Path) -> dict[int, int]:
     return out
 
 
-def read_verb_shoots(d: Path) -> dict[int, str]:
-    """{activation ordinal: executed volley target} from the `kind:"verb"` lines that carry `shoot` (additive, epoch 73+):
-    the table wrote the target where it corrected the pick's kind, only when it differs from the pick's own `shoot` key
-    (a planned Rush turned into a shooting Hold has none). Older verb lines have no field; the replay keeps the pick."""
-    out: dict[int, str] = {}
+def read_volley_targets(d: Path) -> dict[int, list[str]]:
+    """{activation ordinal: unit ids the executed volley really fired at} from the additive `kind:"volley"` lines
+    (epoch 73+): the table writes every aimed group after the volley's targets are fixed, so a post-move retarget or
+    per-weapon split fire is recorded as it fired. Fewer than two ids is one target; more is split fire. Older
+    recordings have no line (a corrected kind keeps the pick's own target). Legacy `verb` lines with `shoot` stay read."""
+    out: dict[int, list[str]] = {}
     for x in (d / "acts.jsonl").read_text().splitlines():
-        if '"verb"' in x:
+        if '"volley"' in x or '"shoot"' in x:
             r = json.loads(x)
-            if r.get("kind") == "verb" and r.get("shoot"):
-                out[int(r["act"])] = str(r["shoot"])
+            if r.get("kind") == "volley":
+                t = r.get("targets", [])
+                out[int(r["act"])] = [str(i) for i in t] if isinstance(t, list) else ([str(t)] if t else [])
+            elif r.get("kind") == "verb" and r.get("shoot"):
+                v = r["shoot"]
+                out[int(r["act"])] = [str(i) for i in v] if isinstance(v, list) else [str(v)]
     return out
 
 
@@ -719,7 +724,7 @@ def run(ref: Path, repo: str, mode: str, limit: int, verbose: int, report_only: 
         shots = shots_of(d)
         pres = read_pre(d)
         verbs = read_verbs(d)
-        verb_shoots = read_verb_shoots(d)
+        volley_targets = read_volley_targets(d)
         played = read_played(d)
         moves = read_moves(d) if land else {}
         core = nml_core.load(repo)
@@ -766,13 +771,24 @@ def run(ref: Path, repo: str, mode: str, limit: int, verbose: int, report_only: 
             # skip test: a planned Rush turned into a shooting Hold was skipped here and its volley never checked.
             if k in verbs:
                 action = dict(action, kind=verbs[k])
-                if k in verb_shoots:
-                    action["shoot"] = verb_shoots[k]
+                if k in volley_targets:
+                    action.pop("shoot", None)   # the pick's target is not the executed volley's target
             if played and k not in played:   # F-PHANTOM: a pick the table never played has no volley to replay
                 tally["unplayed"] += 1
                 skip_reasons["unplayed"] = skip_reasons.get("unplayed", 0) + 1
                 tally["skipped"] += 1
                 continue
+            if k in volley_targets:
+                tgts = volley_targets[k]
+                if len(tgts) > 1:
+                    skip_reasons["more than one volley target"] = skip_reasons.get("more than one volley target", 0) + 1
+                    tally["skipped"] += 1
+                    continue
+                if not tgts:
+                    skip_reasons["no volley target"] = skip_reasons.get("no volley target", 0) + 1
+                    tally["skipped"] += 1
+                    continue
+                action["shoot"] = tgts[0]
             if int(action.get("kind", -1)) not in SHOOTING_KINDS:
                 why = "executed verb is not a shooting action" if k in verbs else "planned action is not a shooting action"
                 skip_reasons[why] = skip_reasons.get(why, 0) + 1
