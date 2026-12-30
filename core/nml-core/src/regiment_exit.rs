@@ -62,7 +62,7 @@ impl Exit<'_> {
 
     /// The first tray spot the block fits with its front at `yaw`: the nearest ring around the transport that has one,
     /// searched from the facing outwards to both sides. When no ring point does, every point of a 0.1" grid over the
-    /// reach, nearest first, so `None` means there is none on that grid.
+    /// square around the reach, nearest first, so `None` means there is none on that grid.
     pub fn first_spot(&self, yaw: f64, board: &Terrain) -> Option<(f64, f64)> {
         let far = self.from_half[0].hypot(self.from_half[1]) + EXIT_IN * crate::IN2M;
         let mut dist = self.from_half[0].min(self.from_half[1]);
@@ -78,8 +78,8 @@ impl Exit<'_> {
             }
             dist += STEP_M;
         }
-        let n = (far / GRID_M) as i32;
-        let mut grid: Vec<(i32, i32)> = (-n..=n).flat_map(|i| (-n..=n).map(move |j| (i, j))).filter(|&(i, j)| i * i + j * j <= n * n).collect();
+        let n = (far / GRID_M).ceil() as i32;
+        let mut grid: Vec<(i32, i32)> = (-n..=n).flat_map(|i| (-n..=n).map(move |j| (i, j))).collect();
         grid.sort_by_key(|&(i, j)| (i * i + j * j, i, j));
         grid.into_iter().map(|(i, j)| (self.from.0 + f64::from(i) * GRID_M, self.from.1 + f64::from(j) * GRID_M))
             .find(|&at| self.fits(at, yaw, board))
@@ -106,6 +106,11 @@ mod tests {
         JudgedBase { pos, radius: semi, oval: false, semi_x: semi, semi_z: semi, yaw: 0.0, square: true }
     }
 
+    /// The transport's own base among the others, turned as it stands.
+    fn carrier(half: [f64; 2], yaw: f64) -> JudgedBase {
+        JudgedBase { pos: (0.0, 0.0), radius: half[0].max(half[1]), oval: false, semi_x: half[0], semi_z: half[1], yaw: yaw as f32, square: true }
+    }
+
     #[test]
     fn a_block_leaves_whole_within_six_inches() {
         let (slots, half) = block();
@@ -124,10 +129,12 @@ mod tests {
     fn the_six_inches_run_from_the_transports_own_sides() {
         let (slots, half) = block();
         let board = Terrain::absent();
-        let mut exit = exit(&slots, &half, &[]);
+        let turn = std::f64::consts::FRAC_PI_2;
+        let (upright, turned) = ([carrier([0.025, 0.05], 0.0)], [carrier([0.025, 0.05], turn)]);
+        let mut exit = exit(&slots, &half, &upright);
         exit.from_half = [0.025, 0.05];
         assert!(!exit.fits((0.1375, 0.0), 0.0, &board), "175 mm from the narrow side");
-        exit.from_yaw = std::f64::consts::FRAC_PI_2;
+        (exit.from_yaw, exit.others) = (turn, &turned);
         assert!(exit.fits((0.1375, 0.0), 0.0, &board), "the same spot with the carrier turned: 150 mm");
     }
 
@@ -164,11 +171,49 @@ mod tests {
         assert!(exit.fits(at, 0.0, &walled) && (at.0 - 0.004).abs() < 0.002, "{at:?}");
     }
 
+    /// A turned transport reaches farther off its tips than a whole number of grid steps.
+    #[test]
+    fn the_grid_covers_the_whole_reach() {
+        let (slots, half) = (vec![[0.0125, 0.0]], vec![[0.0125, 0.0125]]);
+        let turn = std::f64::consts::FRAC_PI_4;
+        let carried = [carrier([0.025, 0.025], turn)];
+        let mut exit = exit(&slots, &half, &carried);
+        (exit.from_half, exit.from_yaw) = ([0.025, 0.025], turn);
+        let tray = (-73.0 * GRID_M, GRID_M);
+        // Walls 25 mm apart leave no room but two pockets: one a millimetre wider than the base at `tray`, one that
+        // the transport fills.
+        let pockets = [([tray.0 + 0.0125, tray.1], 0.0145), ([0.0, 0.0], 0.038)];
+        let line = |axis: usize, c: f64, a: f64, b: f64| if axis == 0 { [[c, a], [c, b]] } else { [[a, c], [b, c]] };
+        let mut walls = Vec::new();
+        for axis in 0..2 {
+            for c in (-9..=9).map(|k| f64::from(k) * 0.025) {
+                let mut open: Vec<(f64, f64)> = pockets.iter().filter(|p| (c - p.0[axis]).abs() < p.1)
+                    .map(|p| (p.0[1 - axis] - p.1, p.0[1 - axis] + p.1)).collect();
+                open.sort_by(|a, b| a.0.total_cmp(&b.0));
+                let mut from = -0.23;
+                for (lo, hi) in open.into_iter().chain([(0.23, 0.23)]) {
+                    if lo > from {
+                        walls.push(line(axis, c, from, lo));
+                    }
+                    from = from.max(hi);
+                }
+            }
+            for (p, h) in pockets {
+                walls.extend([-h, h].map(|d| line(axis, p[axis] + d, p[1 - axis] - h, p[1 - axis] + h)));
+            }
+        }
+        let mut walled = Terrain::absent();
+        walled.set_walls_world_m(&walls);
+        assert!(exit.fits(tray, 0.0, &walled), "the pocket holds the block");
+        assert!(exit.first_spot(0.0, &walled).is_some(), "and the search finds it");
+    }
+
     /// A turned oblong base reaches where its turn takes it: a wall that clips one corner refuses the spot.
     #[test]
     fn a_turned_oblong_base_is_judged_where_it_stands() {
         let (slots, half) = (vec![[0.02, 0.01]], vec![[0.025, 0.0125]]);
-        let exit = exit(&slots, &half, &[]);
+        let carried = [carrier([0.04, 0.04], 0.0)];
+        let exit = exit(&slots, &half, &carried);
         let wall = |z: f64| {
             let mut t = Terrain::absent();
             t.set_walls_world_m(&[[[0.015, z], [0.05, z]]]);
