@@ -18667,6 +18667,8 @@ func _sync_state_to_peer(peer_id: int) -> bool:
 			return false
 	network_manager.armies_here.erase(network_manager.slot_for_peer(peer_id))   # its player gets this very table
 	var state = save_manager.serialize_game_state()  # includes army_names (for tray rebuild)
+	if not _incoming_armies.is_empty() or not network_manager.armies_on_their_way.is_empty():
+		state["armies_in_flight"] = true
 	# #1875: a REMOTE army has no object here, so only its header name is known. Merge it into the
 	# pushed names — without it the guest rebuilds its own tray (and the "AI plays P<n>" row) as "Army".
 	var pushed_names: Dictionary = state.get("army_names", {})
@@ -18939,6 +18941,8 @@ func _rpc_sync_game_state(state: Dictionary) -> void:
 			and RulesAutomation.from_game_state(state.get("game_state", {})) == RulesAutomation.Level.AUTOMATIC)
 		network_manager.send_command("table_stands", {"attempt": state.get("attempt", 0), "choosing": CoreActivation.choosing}, 1)
 		_open_aura_picks_again()
+		if bool(state.get("armies_in_flight", false)):
+			network_manager.ask_for_the_table()
 	if not str(state.get("match_over", "")).is_empty():   # the match ended while this guest was away, or with the file the host loaded
 		_finish_match_once(str(state["match_over"]))
 	if _left_build == restore_gen:
