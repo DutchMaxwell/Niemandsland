@@ -87,7 +87,7 @@ func test_the_players_step_after_a_charge_is_tested(seat: String, sys: String, d
 		if str(entry["text"]).begins_with("Melee result:"):
 			SoloHarness.instant(_t.main, false))
 	await _charge()
-	await _until("no move back", func() -> bool: return CoreActivation.replacing(_runner) and _t.toast_shows("Consolidation: drag"))
+	await _until("no move back", func() -> bool: return CoreActivation.replacing(_runner) and _t.card_open("After melee"))
 	_key(KEY_ESCAPE)
 	await _until("no step", func() -> bool: return CoreActivation.replacing(_runner) and _t.toast_shows(rule + ": drag"))
 	await _t.walk(_runner, 0.0, dz, int(_t.main.object_manager._movement_cap))

@@ -169,6 +169,8 @@ static func _who_plays(main, seat: int, peer: int) -> String:
 		if other != seat and gu != null and not gu.is_activated and told.get("round") == main.opr_army_manager.current_round:
 			return _wait_for(main, other, gu.get_name())
 	var hosts := CoreActivation.open_unit_name(main, null)
+	if hosts == "" and main._solo_target_mode.has("coordinate"):   # its activation goes on until the host has chosen who acts next
+		hosts = main._solo_target_mode["unit"].get_name()
 	if hosts != "" and seat != main.network_manager.host_seat:
 		return _wait_for(main, main.network_manager.host_seat, hosts)
 	var own: bool = seat == COMPUTER and peer == 1   # the host's computer: it is busy with this turn, and it may open a round
