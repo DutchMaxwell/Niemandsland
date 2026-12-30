@@ -7094,7 +7094,7 @@ static func _land_core_moves(main, gu: GameUnit, r: Dictionary, what: String) ->
 
 static func unit_move(sc: SoloController, unit: GameUnit, kind: int, goal: Vector3, target: GameUnit, band_in: float,
 		player := false) -> Dictionary:
-	var h := move_board(sc)
+	var h := move_board(sc, null, sc._walk_start if kind != CAP_CHARGE else 0.0)
 	if h == 0:
 		return {"ok": false, "reason": "the core could not read the board"}
 	var r := ask_move(sc, h, unit, kind, goal, target, band_in, player)
@@ -7121,9 +7121,10 @@ static func aircraft_move(sc: SoloController, unit: GameUnit, dir: Vector2, move
 
 
 ## The move door's board: a capture of the table as it stands, stamped with this round's lateral-escape budget. 0 = no core.
-## The caller releases it.
-static func move_board(sc: SoloController, gather: GameUnit = null) -> int:
+## `rolled`: the inches rolled at the start of the activation that moves now. The caller releases it.
+static func move_board(sc: SoloController, gather: GameUnit = null, rolled: Variant = 0.0) -> int:
 	return capture_sc(sc, func(plain: Dictionary) -> void:   # the table's lateral-escape budget of this round
+		plain["walk_start"] = rolled
 		plain["sidestep_budget"] = {"round": int(plain.get("round", sc._current_round())),
 			"used": SoloController.SIDESTEP_BUDGET_PER_ROUND - sc._sidestep_budget}, -1, gather)
 
@@ -7137,20 +7138,23 @@ static func ask_move(sc: SoloController, h: int, unit: GameUnit, kind: int, goal
 	var r: Dictionary = core.unit_move(h, unit.unit_id, kind, goal, target_id, sc._charge_own if each_own else band_in,
 		SoloController.fast_planner, SoloController.fast_planner_guard, AiActRecorder.rules_epoch, player)
 	const CAP := SoloController.DIFFICULT_MOVE_CAP_IN
-	if player or kind not in [CAP_ADVANCE, CAP_RUSH] or not r.get("ok", false) or not r["moved"] or r["budget_in"] <= CAP:
+	# A block's landing (`pose`) has judged its own ground, each member by the rules of its own unit.
+	if player or kind not in [CAP_ADVANCE, CAP_RUSH] or not r.get("ok", false) or not r["moved"] or r["budget_in"] <= CAP or r.has("pose"):
 		return r
 	# A final detour can cross Difficult even when the original plan was clear. Ask the activation
-	# check about the actual trails (host first, as in ai_transcript) before landing anything.
-	var positions: Array = r["units"].get(unit.unit_id, [])  # A joined hero can be the sole survivor.
+	# check about the actual trails of all who walk (`model_ids`, the unit's own first) before landing anything.
+	var positions := []
 	var trails := []
-	for i in positions.size():
+	for i in (r["model_ids"] as Array).size():
+		var id := str(r["model_ids"][i]).rsplit(":", true, 1)
+		positions.append(r["units"][id[0]][int(id[1])])
 		trails.append(Array(r["trails"][i]).map(func(v: Vector3) -> Vector2: return Vector2(v.x, v.z)))
-	var check: Dictionary = core.move_difficult(h, unit.unit_id, {"positions": positions, "trails": trails})
+	var check: Dictionary = core.move_difficult(h, unit.unit_id, {"positions": positions, "trails": trails, "bounding_in": sc._walk_start})
 	if not check.get("ok", false):
 		return check
-	if not check["difficult"]:
+	if r["budget_in"] <= check["left_in"]:   # endless where nobody is held
 		return r
-	var again: Dictionary = core.unit_move(h, unit.unit_id, kind, goal, target_id, CAP,
+	var again: Dictionary = core.unit_move(h, unit.unit_id, kind, goal, target_id, check["left_in"],
 		SoloController.fast_planner, SoloController.fast_planner_guard, AiActRecorder.rules_epoch, player)
 	if again.get("ok", false) and (r["notes"] as Dictionary).has("marker_band_in"):
 		again["notes"]["marker_band_in"] = r["notes"]["marker_band_in"]   # granted before this terrain cap

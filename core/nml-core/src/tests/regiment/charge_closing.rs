@@ -283,7 +283,7 @@ fn every_base_of_the_slide_asks_its_own_unit() {
 }
 
 /// Unit `u` gets Flying, the others do not.
-fn flying(st: &mut State, u: usize) {
+pub(super) fn flying(st: &mut State, u: usize) {
     let (mut list, mut roster) = (st.profiles.list.clone(), (*st.roster).clone());
     let mut flies = list[roster.profile[u]].clone();
     flies.special_rules.push("Flying".into());

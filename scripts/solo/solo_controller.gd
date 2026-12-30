@@ -352,6 +352,7 @@ func move_act_seq() -> int:
 var last_move_budget_in: float = 0.0
 var last_move_budget_own: Dictionary = {}   # the same per unit key, where a joined Hero and his squad charged each their own distance
 var _charge_own: Dictionary = {}   # the intent's `charge_own` while execute_intent runs a charge
+var _walk_start: Variant = 0.0   # the inches rolled at the start while execute_intent moves the unit (`CoreActivation.start_inches`)
 var last_dangerous_dice: int = 0   # Bug 23: Tough-weighted dice for the move's dangerous tests (p.12)
 ## The unit whose last move took the Dangerous test ONLY through Unstable ruins (rules 3.6: over 6" into or through a
 ## ruin), null otherwise. Read once by the battle-log line of the test (take_unstable_cause), so it names its cause.
@@ -2657,6 +2658,7 @@ func execute_intent(intent: Dictionary, report: Dictionary) -> Dictionary:
 	var tcentre := unit_centre(target) if target != null else unit_centre(unit)
 	_player_move = (source == "player")
 	_charge_own = intent.get("charge_own", {})
+	_walk_start = CoreActivation.start_inches(unit) if _player_move else report.get("bounding_in", 0.0)
 	last_move_budget_own = {}
 	last_charge_close_in = 0
 	var dang := 0
@@ -2702,6 +2704,7 @@ func execute_intent(intent: Dictionary, report: Dictionary) -> Dictionary:
 		report["shoot"] = bool(intent.get("shoot", false))
 	_player_move = false
 	_charge_own = {}
+	_walk_start = 0.0
 	_move_extra = {}
 	# A4 (NML-202): capped-move honesty — a player who watched their unit stop short of the
 	# reach they were shown deserves the reason, not silence. AI intents never source this note

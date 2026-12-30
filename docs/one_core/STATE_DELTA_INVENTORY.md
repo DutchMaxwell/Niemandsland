@@ -86,6 +86,7 @@ same commit as the struct change.
 | `outfits` | — (built by the core when it reads the board, from `kits`, `bearers` and the command bearers) | no | no | no (core-derived; from pending epoch 256, empty below it; the table asks for a return as a step of its own and reads the board anew) |
 | `regiment` | battle_sim.gd:407 (AoF: Regiments tray yaw, front-edge anchor, frontage, starting models) | no | no | no (capture input; no activation writer yet) |
 | `walk_ranks` | not captured (set from a placed pose while the walk is judged) | no | no | no (cleared when the walk has landed) |
+| `walk_start` | not captured (the rolled inches of the running activation, set while its move is judged) | no | no | no (cleared when the move has landed) |
 | `mods` | battle_sim.gd:2119 | no | no | no (capture input) |
 | `mods_base` | battle_sim.gd:2122 | no | no | no (capture input) |
 | `attached` | battle_sim.gd:2100 | no | no | no (structural input) |
