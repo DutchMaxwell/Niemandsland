@@ -1269,6 +1269,8 @@ func _end_stroke() -> void:
 
 
 func undo() -> void:
+	if _mission_question_open():
+		return
 	_rotation_gesture_snapshot = {}
 	if _undo_stack.is_empty():
 		return
@@ -1279,6 +1281,8 @@ func undo() -> void:
 
 
 func redo() -> void:
+	if _mission_question_open():
+		return
 	_rotation_gesture_snapshot = {}
 	if _redo_stack.is_empty():
 		return
@@ -1366,7 +1370,7 @@ func _sync_symmetry_checks() -> void:
 
 ## Close a prompt that nobody answers any more: no pick stays armed and `layout_closed` is not told. False without one.
 func drop_pick() -> bool:
-	if not (relic_drop_active or vip_pick_active or marker_pick_active or defender_marker_target > 0):
+	if not _mission_question_open():
 		return false
 	var switched := _editing_for_question and defender_marker_target > 0
 	relic_drop_active = false
@@ -2144,6 +2148,11 @@ func _is_valid_inch_pos(inch_pos: Vector2) -> bool:
 ## The editor's questions sit over the grid, so their buttons must not also press the map beneath them.
 func _question_open() -> bool:
 	return get_node_or_null("ClearConfirm") != null or get_node_or_null("LoadConfirm") != null
+
+
+## A mission prompt owns the map while it asks for a relic, secret, VIP or defender spot.
+func _mission_question_open() -> bool:
+	return relic_drop_active or vip_pick_active or marker_pick_active or defender_marker_target > 0
 
 
 ## End the running pointer gesture once when a question opens, keeping its one undo step.

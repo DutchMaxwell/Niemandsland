@@ -652,6 +652,82 @@ func test_a_guest_pick_blocks_editor_keys() -> void:
 	assert_array(_objectives_sent(wire)).override_failure_message("a guest's Ctrl+Z sent objectives to the host").is_empty()
 
 
+## A host closing after a grid turn sends the markers with the terrain; a guest converts them under the new turn.
+func test_host_close_sends_the_markers_with_the_terrain() -> void:
+	await _open_offline()
+	await _paint("Ruins", Vector2i(10, 10))
+	_ed.set_objectives_from_table_inches([Vector2(12.0, 6.0)])
+	_ed._update_objectives_status()
+	_ed.rotation_slider.value = 30.0
+	await get_tree().process_frame
+	var wire := _guest_wire(true)
+	var host_inches: Array = _ed.mission_objectives.duplicate()
+	var host_world: Array = _ed.get_objectives_for_overlay().duplicate()
+	MapHost.close_editor(_main)
+	await Boot.settle(get_tree())
+	assert_bool(_ed.visible).override_failure_message("host close left the editor open").is_false()
+	var packets := _settings_sent(wire)
+	assert_int(packets.size()).override_failure_message("host close sent %d settings packets: %s" % [packets.size(), packets]).is_equal(1)
+	var close_settings: Dictionary = packets[0] if not packets.is_empty() else {}
+	assert_bool(close_settings.has("terrain_layout")).override_failure_message("host close sent no terrain_layout").is_true()
+	assert_bool(close_settings.has("objectives")).override_failure_message("host close sent no objectives with the terrain").is_true()
+	var sent_objectives: Array = close_settings.get("objectives", [])
+	assert_int(sent_objectives.size()).override_failure_message("host close sent %d markers" % sent_objectives.size()).is_equal(1)
+	if sent_objectives.size() == 1:
+		var wire_obj: Array = sent_objectives[0]
+		var want: Vector3 = host_world[0]
+		assert_float(float(wire_obj[0])).is_equal_approx(want.x, 0.0001)
+		assert_float(float(wire_obj[2])).is_equal_approx(want.z, 0.0001)
+	var shown: Array = _main.terrain_overlay.get_objectives()
+	assert_bool(_has_objective(shown, host_world[0])).override_failure_message("host close moved the host marker").is_true()
+
+	# The guest still holds the old map and turn; the same packet puts its marker where the host has it.
+	wire.is_host = false
+	_ed.apply_synced_layout({}, [], [], 0.0, Vector2(6, 4))
+	_ed.set_objectives_from_table_inches([Vector2(12.0, 6.0)])
+	_ed._update_objectives_status()
+	_main.terrain_overlay.update_objectives(_ed.get_objectives_for_overlay())
+	MapHost.remote_table_settings(_main, close_settings)
+	await Boot.settle(get_tree())
+	assert_float(_ed.grid_rotation_degrees).override_failure_message("the guest kept the old grid turn").is_equal_approx(30.0, 0.001)
+	assert_int(_ed.mission_objectives.size()).override_failure_message("the guest lost the marker").is_equal(1)
+	if _ed.mission_objectives.size() == 1:
+		assert_vector(_ed.mission_objectives[0]).override_failure_message("the guest moved the marker in its editor").is_equal_approx(host_inches[0], Vector2.ONE * 0.0001)
+	var guest_world: Array = _main.terrain_overlay.get_objectives()
+	assert_int(guest_world.size()).override_failure_message("the guest view lost the marker").is_equal(1)
+	if guest_world.size() == 1:
+		assert_bool((guest_world[0] as Vector3).is_equal_approx(host_world[0])).override_failure_message("the guest view moved the marker").is_true()
+
+
+## A mission pick owns the map: the history keys leave the host's map and markers alone.
+func test_a_mission_pick_blocks_history_keys(kind: String, test_parameters := [["vip"], ["relic"], ["secret"], ["defender"]]) -> void:
+	await _open_offline()
+	await _paint("Ruins", Vector2i(10, 10))
+	_ed.rotation_slider.value = 30.0
+	await get_tree().process_frame
+	_ed.undo()
+	var wire := _guest_wire(true)
+	MapHost.close_editor(_main)
+	await Boot.settle(get_tree())
+	var before_text := _map_text()
+	var before_rot: float = _ed.grid_rotation_degrees
+	var before_objs: Array = _ed.mission_objectives.duplicate()
+	var terrain_before := _terrain_sent(wire).size()
+	var objectives_before := _objectives_sent(wire).size()
+	MapHost.set_pick(_main, kind)
+	await Boot.settle(get_tree())
+	await _key(KEY_Z, true)
+	await _key(KEY_Y, true)
+	await _key(KEY_Z, true, true)
+	await Boot.settle(get_tree())
+	assert_str(_map_text()).override_failure_message("%s: history keys changed the host terrain" % kind).is_equal(before_text)
+	assert_float(_ed.grid_rotation_degrees).override_failure_message("%s: history keys turned the host grid" % kind).is_equal(before_rot)
+	assert_array(_ed.mission_objectives).override_failure_message("%s: history keys changed the host markers" % kind).is_equal(before_objs)
+	assert_bool(MapHost.pick_open(_main)).override_failure_message("%s: history keys closed the pick" % kind).is_true()
+	assert_int(_terrain_sent(wire).size()).override_failure_message("%s: history keys sent terrain" % kind).is_equal(terrain_before)
+	assert_int(_objectives_sent(wire).size()).override_failure_message("%s: history keys sent objectives" % kind).is_equal(objectives_before)
+
+
 ## While a guest is in a pick, a real right click neither removes a wall nor reaches the host.
 func test_a_guest_pick_blocks_right_click() -> void:
 	await _open_offline()
