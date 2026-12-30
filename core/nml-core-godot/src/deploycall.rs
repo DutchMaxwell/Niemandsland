@@ -602,19 +602,20 @@ struct SettleRow {
     facing_rad: f64,
 }
 
-/// Where a Regiments block may leave its transport (`nml_core::regiment_exit`). The query: `from` [x, z, base radius] of
-/// the transport, `slots` and `half` (the block's seats in the tray's frame and each base's half width and depth),
+/// Where a Regiments block may leave its transport (`nml_core::regiment_exit`). The query: `from` [x, z, half width, half
+/// depth, yaw] of the transport's base, `slots` and `half` (the block's seats in the tray's frame and each base's half width and depth),
 /// `others` (every other base, rows as `deploy_break`'s), `table_ft`, `yaw`, and `at` [x, z] to judge one spot instead of
 /// asking for the first. Answers `{"fits": false}` or `{"fits": true, "at": Vector2}`.
 pub fn regiment_exit(query_json: &str, terrain: &Variant) -> Result<VarDictionary, String> {
     let q: serde_json::Value = parse(query_json)?;
-    let from: [f64; 3] = parse(&q["from"].to_string())?;
+    let from: [f64; 5] = parse(&q["from"].to_string())?;
     let slots: Vec<[f64; 2]> = parse(&q["slots"].to_string())?;
     let half: Vec<[f64; 2]> = parse(&q["half"].to_string())?;
     let others = crate::judged_bases(&q["others"], true);
     let board = board_of(terrain, parse(&q["table_ft"].to_string())?)?;
     let yaw = q["yaw"].as_f64().ok_or("regiment_exit: no yaw")?;
-    let exit = nml_core::regiment_exit::Exit { from: (from[0], from[1]), from_r: from[2], slots: &slots, half: &half, others: &others };
+    let [x, z, hx, hz, from_yaw] = from;
+    let exit = nml_core::regiment_exit::Exit { from: (x, z), from_half: [hx, hz], from_yaw, slots: &slots, half: &half, others: &others };
     let spot = match q["at"].is_null() {
         true => exit.first_spot(yaw, &board),
         false => Some(parse::<[f64; 2]>(&q["at"].to_string())?).map(|[x, z]| (x, z)).filter(|&at| exit.fits(at, yaw, &board)),
