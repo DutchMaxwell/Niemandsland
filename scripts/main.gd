@@ -755,7 +755,7 @@ func _ready() -> void:
 	network_manager.left_as_guest.connect(_on_left_as_guest)
 	network_manager.on_the_way_back = func() -> bool: return _is_reconnecting
 	network_manager.undeployed_seats = func() -> Array:
-		if _deployment_gate_refuses_start(): return network_manager.seated_slots()
+		if _map_pick_open(): return [network_manager.host_seat]
 		return _units_still_on_tray().map(func(u: GameUnit) -> int: return int(u.unit_properties.get("player_id", 0)))
 	network_manager.remote_army_header_received.connect(_on_remote_army_header)
 	network_manager.remote_army_unit_received.connect(_on_remote_army_unit)
@@ -18193,7 +18193,8 @@ func _solo_drop_open_choices() -> void:
 	_solo_relic_drop_gen += 1   # the running clock answers nothing
 	if _autosave_controller != null:
 		_autosave_controller.forget_held()
-	if map_layout_editor != null and map_layout_editor.drop_pick():
+	if map_layout_editor != null and (map_layout_editor.drop_pick() or map_layout_editor.visible):
+		map_layout_editor.hide()
 		$UI/HUD.visible = true
 		object_manager.selection_enabled = true
 		map_layout_editor.reset_zoom()
@@ -20135,7 +20136,6 @@ func _markers_in_play() -> bool:
 	if terrain_overlay != null and terrain_overlay.get_objective_owners().any(func(o: int) -> bool: return o != 0): return true
 	return SoloController.mission_markers.any(func(mk: Variant) -> bool: return mk is Dictionary and (int(mk.get("owned_by", 0)) != 0 or not str(mk.get("carried_by", "")).is_empty() or bool(mk.get("revealed", false)) or bool(mk.get("destroyed", false))))
 
-
 ## Open Map Layout Editor
 func _on_map_layout_pressed() -> void:
 	if map_layout_editor:
@@ -20387,13 +20387,11 @@ func _apply_objective_capture(payload: Dictionary) -> void:
 	terrain_overlay.set_objective_owner(index, owner_id)
 	network_manager.broadcast_objective_owner(index, owner_id)
 
-
 func _place_editor_markers_neutral(world_objectives: Array) -> void:
 	if terrain_overlay == null: return
 	if terrain_overlay.get_objective_owners().any(func(o: int) -> bool: return o != 0): _log_rule_event(BattleLog.Category.GENERAL, "The map was changed: captured markers are neutral again.")
 	terrain_overlay.update_objectives(world_objectives)
 	_broadcast_objectives_list()
-
 
 ## Handle objectives change from Map Tool
 func _on_objectives_changed(objectives: Array) -> void:
@@ -21133,6 +21131,8 @@ func _deployment_gate_refuses_start() -> bool:
 		return true
 	var slot := _deployment_gate_slot()
 	if slot == 0:
+		# Guest whose slot is not assigned yet: we cannot tell whose army to inspect, and guessing named
+		# the host's units at him. Refuse truthfully — the window is short (main.gd awaits slot_assigned).
 		_solo_show_toast("Still joining — your player slot is being assigned. Try again in a moment.")
 		return true
 	if _online_ai_room() and not _coop_deploy_started():

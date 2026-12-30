@@ -1399,6 +1399,8 @@ func drop_pick() -> bool:
 
 
 func _on_close_pressed() -> void:
+	var question := get_node_or_null("LoadConfirm")
+	if question != null: question.name = "LoadConfirmDone"; question.queue_free()
 	_end_custom_zone_drawing()
 	if defender_marker_target > 0:
 		_on_defender_markers_confirm_pressed(false); return

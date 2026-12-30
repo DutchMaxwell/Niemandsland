@@ -11,6 +11,7 @@ const TOOLTIP := "Only the host edits the map."
 const TOAST := "Only the host edits the map."
 const MAP_FILE := "user://test_host_only_map.nml"
 const TURNED_MAP := "user://test_turned_map.json"
+const PLAY_SAVE := "user://test_host_only_play.nml"
 const MAP_FIXTURE := "res://test/fixtures/setup_layout/three_pieces_6x4.json"
 
 
@@ -82,6 +83,8 @@ func after_test() -> void:
 		DirAccess.remove_absolute(ProjectSettings.globalize_path(MAP_FILE))
 	if FileAccess.file_exists(TURNED_MAP):
 		DirAccess.remove_absolute(ProjectSettings.globalize_path(TURNED_MAP))
+	if FileAccess.file_exists(PLAY_SAVE):
+		DirAccess.remove_absolute(ProjectSettings.globalize_path(PLAY_SAVE))
 	Boot.free_stray_root_nodes(get_tree(), _root_before)
 	_main = null
 	_runner = null
@@ -1923,9 +1926,9 @@ func test_round6_online_host_start_refuses_while_a_pick_is_open() -> void:
 	MapHost.set_pick(_main, "defender")
 	await Boot.settle(get_tree())
 	wire.sent.clear()
-	wire.start_game_networked()
+	_main._on_start_game_pressed()
 	await Boot.settle(get_tree())
-	assert_str(MapHost.toast(_main)).override_failure_message("the host start did not name the open pick").contains("defender")
+	assert_str(MapHost.toast(_main)).override_failure_message("the host ready did not name the open pick").contains("defender")
 	for s in wire.sent:
 		assert_str(str(s[0])).override_failure_message("the host start sent %s with the pick open" % s[0]).is_not_equal("_rpc_set_game_phase")
 
@@ -2027,3 +2030,35 @@ func test_round6b_a_map_load_with_the_editor_never_opened_keeps_a_restored_owner
 	_ed._on_close_pressed()
 	await Boot.settle(get_tree())
 	assert_array(_main.terrain_overlay.get_objective_owners()).override_failure_message("a close without an open editor wiped the restored owner").is_equal([2])
+
+
+## Round 7 find 1: loading a PLAYING game with a captured marker puts the previous table's open editor away and keeps it.
+func test_round7_a_loaded_playing_game_keeps_its_capture_before_an_open_editor() -> void:
+	_main.opr_army_manager.set_game_phase(OPRArmyManager.GamePhase.PLAYING)
+	await Boot.settle(get_tree())
+	_set_objectives_local([Vector2(12.0, 0.0)], [2])
+	assert_int(_main.save_manager.save_game(PLAY_SAVE)).override_failure_message("fixture: the game did not save").is_equal(OK)
+	_main.opr_army_manager.set_game_phase(OPRArmyManager.GamePhase.DEPLOYMENT)
+	await Boot.settle(get_tree())
+	_set_objectives_local([], [])
+	await _open_offline()
+	assert_bool(_ed.visible).override_failure_message("fixture: the editor is not open").is_true()
+	var wire := _guest_wire(true)
+	wire.sent.clear()
+	assert_int(await _main.save_manager.load_game(PLAY_SAVE)).override_failure_message("the saved game did not load").is_equal(OK)
+	await Boot.settle(get_tree())
+	assert_bool(_ed.visible).override_failure_message("the old table's editor stayed open over the loaded game").is_false()
+	assert_array(_main.terrain_overlay.get_objective_owners()).override_failure_message("the loaded game's capture was erased").is_equal([2])
+	assert_array(_terrain_sent(wire)).override_failure_message("putting the old editor away sent its layout").is_empty()
+
+
+## Round 7 find 2: closing the editor at battle start also drops its open Load map question.
+func test_round7_a_load_question_goes_when_the_editor_closes_at_battle_start() -> void:
+	await _open_offline()
+	await _paint("Ruins", Vector2i(10, 10))
+	_ed.load_file_dialog.file_selected.emit(MAP_FIXTURE)
+	assert_object(_ed.get_node_or_null("LoadConfirm")).override_failure_message("Load did not ask").is_not_null()
+	_main.opr_army_manager.set_game_phase(OPRArmyManager.GamePhase.PLAYING)
+	await Boot.settle(get_tree())
+	assert_bool(_ed.visible).override_failure_message("the editor stayed open at battle start").is_false()
+	assert_object(_ed.get_node_or_null("LoadConfirm")).override_failure_message("the load question outlived battle start").is_null()
