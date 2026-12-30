@@ -135,6 +135,7 @@
             second_wind_round: -1,
             second_wind_uses: Default::default(),
             walk_ranks: None,
+            walk_start: Default::default(),
             sidestep_budget: Default::default(),
             limited_used: Rc::new(vec![Vec::new(); 4]),
             piercing_tag_used: vec![false; 4],
@@ -1793,6 +1794,8 @@ mod speed_debuff_plan;
 mod speed_debuff_estimate;
 mod joined_passage;
 mod joined_passage_drop;
+mod start_step_charge;
+mod start_step_computer;
 mod start_step_limit;
 mod joined_passage_plan;
 mod breath_attack;

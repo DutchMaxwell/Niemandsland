@@ -974,7 +974,7 @@ func movement_origin(node: Node3D) -> Vector3:
 	if not pick.has("band") or CoreActivation.acting(_drag_unit_of(node)) != pick.unit:
 		return node.global_position
 	var origins: Dictionary = pick.get_or_add("origins", {})
-	return origins.get_or_add(node, node.global_position)
+	return origins.get_or_add(node, rest_of(node))
 
 
 ## Where the loose figures of `unit` and its Heroes stand, and which way they face, while a question is answered by a drag. A block goes back
@@ -983,7 +983,7 @@ func loose_places(unit: GameUnit) -> Dictionary:
 	var stood := {}
 	for m: ModelInstance in unit.get_alive_models_with_attached():
 		if is_instance_valid(m.node) and not m.node.get_parent() is RegimentTray:
-			stood[m.node] = [m.node.global_position, m.node.rotation.y]
+			stood[m.node] = [rest_of(m.node), m.node.rotation.y]
 	return stood
 
 
@@ -1012,9 +1012,17 @@ static func is_parked(node: Node3D) -> bool:
 	return node.get_meta("deleted", false) or node.get_meta("embarked", false)
 
 
+## Lands a turn the keys hold, R or Shift+R, where it stands.
+func land_held_turn() -> void:
+	if turn_is_held():
+		commit_rotation_capture()
+	_is_rotating = false
+
+
 ## The one end of all that this table holds, turns or lowers. It goes down where it is, as with the mouse and the key. Or it goes `back` to where the
-## player took it up, and the gesture leaves nothing to tell or to undo. Afterwards no frame and no released key moves a figure.
-func put_down(back := false) -> void:
+## player took it up, and the gesture leaves nothing to undo. `told`: the other tables have seen it on its way and hear where it went back to.
+## Afterwards no frame and no released key moves a figure.
+func put_down(back := false, told := false) -> void:
 	if back:
 		for obj in _rotation_capture:
 			if is_instance_valid(obj):
@@ -1022,8 +1030,10 @@ func put_down(back := false) -> void:
 				obj.global_position = _rotation_capture_pos.get(obj, obj.global_position)
 				if obj is RegimentTray and not obj.path_preview.is_empty():
 					CoreActivation.preview_block(get_parent(), obj)
+		if told:
+			_send_turned()
 		_forget_held_turn()
-		_cancel_drag(false)
+		_cancel_drag(told, true)
 		end_held_input()
 	elif turn_is_held():
 		commit_rotation_capture()
@@ -1679,7 +1689,7 @@ func _movable_selection(for_drag := false) -> Array[Node3D]:
 	var out: Array[Node3D] = []
 	for obj in _selected_objects:
 		if is_instance_valid(obj) and not is_object_locked(obj) \
-				and (for_drag or CoreActivation.replace_pick.is_empty() or CoreActivation.replacing(_drag_unit_of(obj))) \
+				and (for_drag or not CoreActivation.place_is_asked() or CoreActivation.replacing(_drag_unit_of(obj)) or CoreActivation.last_move_open(_drag_unit_of(obj))) \
 				and (_foreign_owner_slot(obj) <= 0 or (for_drag and CoreActivation.push_handle(_drag_unit_of(obj)))):
 			out.append(obj)
 	return out
@@ -1720,7 +1730,7 @@ func _start_dragging(screen_pos: Vector2) -> void:
 		if is_instance_valid(obj):
 			if CoreActivation.replace_pick.has("band"):
 				movement_origin(obj)
-			_drag_start_positions[obj] = obj.global_position
+			_drag_start_positions[obj] = rest_of(obj)
 			_drag_start_rotations[obj] = obj.rotation.y
 			# For rigid bodies, make them kinematic while dragging
 			if obj is RigidBody3D:
@@ -2066,10 +2076,37 @@ func _send_held(delta: float) -> void:
 
 
 ## A held drag preview from another table: on its first frame remember where the figure stood, so a lost
-## dragger can put it back there without undoing a later authoritative move.
+## dragger can put it back there without undoing a later authoritative move. A block that is held carries it along meanwhile (`read_at_rest`).
 func note_move_preview(id: int, node: Node3D, owner: int) -> void:
 	if not _remote_preview_starts.has(id) or not is_instance_valid(_remote_preview_starts[id].get("node")):
-		_remote_preview_starts[id] = {"node": node, "pos": node.global_position, "owner": owner}
+		_remote_preview_starts[id] = {"node": node, "pos": rest_of(node), "owner": owner}
+
+
+## The numbers of the pieces other tables hold, blocks first: a block carries the figures that stand in it, so it is set down before them.
+func _held_elsewhere() -> Array:
+	var is_block := func(id: int) -> bool: return is_instance_valid(_remote_preview_starts[id]["node"]) and _remote_preview_starts[id]["node"] is RegimentTray
+	var ids := _remote_preview_starts.keys()
+	return ids.filter(is_block) + ids.filter(func(id: int) -> bool: return not is_block.call(id))
+
+
+## What `read` finds while every piece another table holds in the hand stands where it rests: what is shown of it meanwhile is no accepted
+## move. It is shown again before the next frame, the last one set down first.
+func read_at_rest(read: Callable) -> Variant:
+	var shown: Array = []
+	for id: int in _held_elsewhere():
+		var node: Variant = _remote_preview_starts[id]["node"]
+		if is_instance_valid(node):
+			shown.push_front([node, node.global_position])
+			node.global_position = _remote_preview_starts[id]["pos"]
+	var found: Variant = read.call()
+	for s: Array in shown:
+		s[0].global_position = s[1]
+	return found
+
+
+## Where `node` rests. Whoever writes a place down for later writes this one.
+func rest_of(node: Node3D) -> Vector3:
+	return read_at_rest(func() -> Vector3: return node.global_position)
 
 
 ## An authoritative move: the sender's own accepted release/refusal clears its preview entry; any other move
@@ -2104,7 +2141,7 @@ func note_local_authoritative_move(batch: Array) -> void:
 ## Put previewed figures back at their recorded starts and forget them. `owner_filter` >= 0 restores only one
 ## peer's drags (0 = unknown direct replay, treated as every peer's). Silent: nothing is broadcast.
 func restore_remote_previews(owner_filter: int = -1) -> void:
-	for id in _remote_preview_starts.keys():
+	for id in _held_elsewhere():
 		var entry: Dictionary = _remote_preview_starts[id]
 		var owner := int(entry.get("owner", 0))
 		if owner_filter >= 0 and owner != owner_filter and owner != 0:
@@ -2614,9 +2651,7 @@ static func _should_auto_face(obj: Node3D) -> bool:
 ## Another player's table loads: input is blocked, the release of the mouse button and of R included. So what is held goes back
 ## to where it was picked up, at every table, and no gesture waits for an end that would never come.
 func end_held_input() -> void:
-	if _is_rotating:
-		commit_rotation_capture()
-	_is_rotating = false
+	land_held_turn()
 	_cancel_drag()
 	_is_box_selecting = false
 	_destroy_box_select_rect()
@@ -2625,12 +2660,12 @@ func end_held_input() -> void:
 
 
 ## Cancel drag and restore all objects to their original positions
-func _cancel_drag(told := true) -> void:
+func _cancel_drag(told := true, turned := false) -> void:
 	if not _is_dragging:
 		return
 
 	_end_grab_turn()
-	_restore_drag_start(not told or _drag_start_positions.keys().any(func(obj): return is_instance_valid(obj) and obj is RegimentTray), told)
+	_restore_drag_start(turned or _drag_start_positions.keys().any(func(obj): return is_instance_valid(obj) and obj is RegimentTray), told)
 
 	# Cancelled = no move executed: the live ribbons vanish, nothing is committed.
 	if move_trails != null:
@@ -2946,7 +2981,7 @@ func begin_rotation_capture(group := false) -> void:
 	for obj in _movable_selection():
 		if is_instance_valid(obj):
 			_rotation_capture[obj] = obj.rotation.y
-			_rotation_capture_pos[obj] = obj.global_position
+			_rotation_capture_pos[obj] = rest_of(obj)
 	# Only while a block turns: a group turn of loose models records its own drop, which this gesture never takes back.
 	_turn_drop_id = Time.get_ticks_usec() if _rotation_capture.keys().any(func(o): return o is RegimentTray) else -1
 	# Reset the cumulative-rotation counter; the label itself is shown only while a
@@ -3048,7 +3083,7 @@ func _send_turned() -> void:
 	for obj in movable:
 		if is_instance_valid(obj) and obj.has_meta("network_id"):
 			batch.append_array([int(obj.get_meta("network_id")), obj.rotation.y])
-	_broadcast_arrange_positions(_turned_around.filter(func(o): return o in movable))
+	broadcast_places(_turned_around.filter(func(o): return o in movable))
 	_turned_around.clear()
 	if not batch.is_empty() and _is_networked():
 		_network_manager.broadcast_rotation_batch(batch)
@@ -5625,7 +5660,7 @@ func _apply_row_arrangement(objects: Array[Node3D], num_rows: int, unit_key: Str
 	_last_row_arrange_rows = actual_rows
 
 	_reform_no_gain_clamp(objects, before_reform)
-	_broadcast_arrange_positions(objects)
+	broadcast_places(objects)
 	_formation_drop(objects, before_reform)
 	arrangement_applied.emit("rows")
 
@@ -5745,7 +5780,7 @@ func arrange_selected_arrow() -> void:
 	_last_row_arrange_key = ""
 	_last_row_arrange_rows = 0
 	_reform_no_gain_clamp(objects, before_reform)
-	_broadcast_arrange_positions(objects)
+	broadcast_places(objects)
 	_formation_drop(objects, before_reform)
 	arrangement_applied.emit("arrow")
 
@@ -5880,18 +5915,20 @@ func _selection_centroid(objects: Array[Node3D]) -> Vector3:
 	return sum / float(objects.size())
 
 
-## Broadcast the post-arrange positions of every networked object in one batch,
-## so a formation snap (rows / arrow) mirrors to remote peers like a drag does.
-func _broadcast_arrange_positions(objects: Array[Node3D]) -> void:
+## Broadcast the positions of every networked object, so a formation snap (rows / arrow) or a group turn mirrors to
+## remote peers like a drag does. What the hand holds goes out as a preview: it is accepted with the drop.
+func broadcast_places(objects: Array[Node3D]) -> void:
 	if not _network_manager or not _network_manager.is_multiplayer_active():
 		return
-	var batch: Array = []
+	var batches: Array = [[], []]   # what stands on the table, what the hand holds
 	for obj in objects:
 		if is_instance_valid(obj) and obj.has_meta("network_id"):
 			var p: Vector3 = obj.global_position
-			batch.append_array([obj.get_meta("network_id"), p.x, p.y, p.z])
-	if batch.size() > 0:
-		_network_manager.broadcast_move_batch(batch)
+			batches[int(_is_dragging and _drag_start_positions.has(obj))].append_array([obj.get_meta("network_id"), p.x, p.y, p.z])
+	if not batches[0].is_empty():
+		_network_manager.broadcast_move_batch(batches[0])
+	if not batches[1].is_empty():
+		_network_manager.broadcast_move_preview_batch(batches[1])
 
 
 ## Copy selected objects to clipboard (Ctrl+C)

@@ -223,6 +223,17 @@ func test_every_command_that_names_table_state_waits() -> void:
 		assert_array(seen).override_failure_message("%s was lost" % type).is_equal([type])
 
 
+## RED: a held figure's place was shown after its player had gone, and no release came for it.
+func test_a_preview_that_waits_goes_with_its_sender() -> void:
+	var nm: Node = _guest_with_unit([true])[0]
+	var at := [7, 0.5, 0.0, 0.5]
+	for sent: Array in [[GUEST, [at, true]], [GUEST, [at, false]], [GUEST, [at]], [HOST, [at, true]]]:
+		nm._on_raw_command(sent[0], _rpc_frame("move_objects_batch_networked", sent[1]))
+	nm._on_peer_disconnected(GUEST)
+	assert_array(nm._held_frames.map(func(f: Array) -> Array: return [f[0], f[1]["p"]["a"].size(), f[1]["p"]["a"].size() > 1 and f[1]["p"]["a"][1]])) \
+		.is_equal([[GUEST, 2, false], [GUEST, 1, false], [HOST, 2, true]])
+
+
 func test_a_newer_state_keeps_only_another_guests_army_on_its_way() -> void:
 	var rebuilding := [true]
 	var nm: Node = _guest_with_unit(rebuilding)[0]

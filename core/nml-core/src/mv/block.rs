@@ -30,9 +30,9 @@ const AT_GOAL_M: f64 = 1e-6;
 /// Float noise of the walked distance (inches).
 const WALK_NOISE_IN: f64 = 1e-3;
 
-/// Did the block walk no further than `band_in` inches, or than the cap where Difficult ground holds it up?
-fn within_band(walk: &BlockWalk, band_in: f64) -> bool {
-    let limit = if walk.difficult { band_in.min(DIFFICULT_MOVE_CAP_IN) } else { band_in };
+/// Did the block walk no further than `band_in` inches, or than `cap_in` where Difficult ground holds it up?
+fn within_band(walk: &BlockWalk, band_in: f64, cap_in: f64) -> bool {
+    let limit = if walk.difficult { band_in.min(cap_in) } else { band_in };
     walk.walked_in.iter().copied().fold(0.0, f64::max) <= limit + WALK_NOISE_IN
 }
 
@@ -55,7 +55,9 @@ pub(crate) fn block_landing(state: &State, t: &Terrain, si: usize, dest: V3, ban
     let reach_m = if ahead_m <= AT_GOAL_M { 0.0 } else { ahead_m.min(band_in.max(0.0) * IN2M) };
     let name = &state.profile(si).name;
     // the even steps from the full leg down to none, and the longest leg the Difficult cap would allow
-    let cap_m = DIFFICULT_MOVE_CAP_IN * IN2M;
+    let first_in = crate::activation::start_step::own_of(state, si, si, rules_epoch);
+    let cap_in = DIFFICULT_MOVE_CAP_IN + first_in;
+    let cap_m = cap_in * IN2M;
     let mut legs: Vec<f64> = (0..=SHORTEN_STEPS).map(|k| reach_m * k as f64 / SHORTEN_STEPS as f64).chain([reach_m.min(cap_m)]).collect();
     legs.sort_by(|a, b| b.total_cmp(a));
     let seams = Seams { rules_epoch, ..Seams::default() };
@@ -63,8 +65,8 @@ pub(crate) fn block_landing(state: &State, t: &Terrain, si: usize, dest: V3, ban
     let step = legs.into_iter().find_map(|d| {
         let to = Pose { centre: [b.centre[0] + s * d, b.centre[1], b.centre[2] + c * d], facing_rad };
         let mv = check(state, si, name, to, Mode::Advance, band_in).ok()?;
-        match block_terrain(state, si, name, seams, t, &mv, 0.0) {
-            Ok(walk) if within_band(&walk, band_in) => Some(mv),
+        match block_terrain(state, si, name, seams, t, &mv, first_in) {
+            Ok(walk) if within_band(&walk, band_in, cap_in) => Some((mv, !walk.difficult)),
             Ok(walk) => {
                 capped |= walk.difficult;
                 None
@@ -75,8 +77,10 @@ pub(crate) fn block_landing(state: &State, t: &Terrain, si: usize, dest: V3, ban
             }
         }
     });
+    // the way that is walked stays out of Difficult ground; only a longer one, which was given up, came to it
+    let clear = step.as_ref().is_some_and(|s| s.1);
     let mut landing = match step {
-        Some(mv) => land(state, t, si, &b, &mv, (mv.path.to, mv.path.to), band_in, rules_epoch),
+        Some((mv, _)) => land(state, t, si, &b, &mv, (mv.path.to, mv.path.to), band_in, rules_epoch),
         None => {
             let mut held = placed_landing(state, si, t, &[], band_in, true, rules_epoch);
             held.pose = state.regiment[si].map(|p| (si, p));
@@ -84,7 +88,8 @@ pub(crate) fn block_landing(state: &State, t: &Terrain, si: usize, dest: V3, ban
         }
     };
     if capped {
-        landing.notes.lines.push(format!("Difficult Terrain: {name} moves at most {DIFFICULT_MOVE_CAP_IN:.0}\""));
+        let held = format!("moves at most {}", crate::activation::start_step::most(first_in));
+        landing.notes.lines.push(format!("Difficult Terrain: {name} {}", if clear { "stops short of it" } else { &held }));
     }
     if let Some(why) = stopped {
         let why = why.strip_prefix(&format!("{name}: ")).unwrap_or(&why);
@@ -156,12 +161,15 @@ pub(crate) fn with_charge_ground<R>(state: &State, t: &Terrain, si: usize, ci: u
     let holds = [&printed.special_rules, &printed.item_grants].into_iter().any(|rules| crate::rules::has_special_rule(rules, "Immobile"));
     let (name, seams) = (&state.profile(si).name, Seams { rules_epoch, ..Seams::default() });
     let strides = |u: usize| state.profile(u).special_rules.iter().any(|r| r == "Strider");
+    let first_in = crate::activation::start_step::own_of(state, si, si, rules_epoch);
+    let cap_in = DIFFICULT_MOVE_CAP_IN + first_in;
     let way = |mv: &BlockMove| {
-        let walk = block_terrain(state, si, name, seams, t, mv, 0.0)?;
-        let far = if walk.difficult { "more than 6\" through Difficult terrain" } else { "beyond the Charge move with its climbs" };
-        within_band(&walk, band_in).then_some(()).ok_or_else(|| format!("{name}: {far}"))?;
+        let walk = block_terrain(state, si, name, seams, t, mv, first_in)?;
+        let far = || if walk.difficult { format!("more than {} through Difficult terrain", crate::activation::start_step::most(first_in)) }
+            else { "beyond the Charge move with its climbs".into() };
+        within_band(&walk, band_in, cap_in).then_some(()).ok_or_else(|| format!("{name}: {}", far()))?;
         // longer than Difficult ground allows: no base held to that cap may enter any on the closing slide
-        Ok(walk.walked_in.iter().copied().fold(0.0, f64::max) > DIFFICULT_MOVE_CAP_IN + WALK_NOISE_IN)
+        Ok(walk.walked_in.iter().copied().fold(0.0, f64::max) > cap_in + WALK_NOISE_IN)
     };
     // each base by its own unit's rules (Flying, ADV p.16; Strider)
     let sweeps = |swept: &[Obb], u: usize, long: bool| may_sweep(t, swept, passage::flies(state, u), long && !strides(u), rules_epoch);

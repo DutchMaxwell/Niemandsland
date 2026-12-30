@@ -394,7 +394,7 @@ impl NmlCore {
         let state = &mut self.slab[i].as_mut().unwrap().cap.state;
         let absent = Terrain::absent();
         let terrain = self.header.as_ref().map(|hd| &hd.terrain).unwrap_or(&absent);
-        let Some(stood) = nml_core::activation::stand_after_exit(state, &unit.to_string(), &at, seams, terrain) else { self.release(copy); return 0 };
+        let Some(stood) = nml_core::activation::stand_after_exit(state, &unit.to_string(), &at, None, seams, terrain) else { self.release(copy); return 0 };
         *state = stood;
         copy
     }
@@ -1496,7 +1496,7 @@ impl NmlCore {
 
     /// The move-to-point difficult cap (`movecall::reach_capped_of`, `nml_core::gate::reach_capped`): on handle `h`, is
     /// `unit`'s move of `dist_in` inches from `from` to `to` (world metres) held to 6" by difficult ground on every corridor
-    /// (Strider / Flying exempt)? Answers `{"ok": true, "capped"}` or `{"ok": false, "reason"}`.
+    /// (Strider / Flying exempt)? Answers `{"ok": true, "capped", "held_in"}` or `{"ok": false, "reason"}`.
     #[func]
     fn reach_capped(&mut self, h: i64, unit: GString, dist_in: f64, from: Vector3, to: Vector3) -> VarDictionary {
         let Some(i) = self.index(h) else { return actcall::not_ok("unknown handle") };
@@ -5373,6 +5373,12 @@ impl NmlCore {
     #[func]
     fn impossible_rest(&mut self, query_json: GString, terrain: Variant) -> VarDictionary {
         self.deploy_call("impossible_rest", || deploycall::impossible(&query_json.to_string(), &terrain))
+    }
+
+    /// The spot where an AoF: Regiments block may leave its transport: see `deploycall::regiment_exit`.
+    #[func]
+    fn regiment_exit(&mut self, query_json: GString, terrain: Variant) -> VarDictionary {
+        self.deploy_call("regiment_exit", || deploycall::regiment_exit(&query_json.to_string(), &terrain))
     }
 
     /// The deployment finish (`deployment::deploy_finish_fixed` + `settle_verdicts`): see `deploycall::settle`.

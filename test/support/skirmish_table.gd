@@ -376,6 +376,11 @@ func start(gu: GameUnit) -> bool:
 	return await E2EBoot.start_activation(main, gu)
 
 
+## The computer's Coordinate offer for `bearer`, as its activation asks it.
+func coordinate_ai(bearer: GameUnit) -> void:
+	await main._solo_try_coordinate_ai(bearer)
+
+
 ## The card's End activation.
 func end(gu: GameUnit) -> void:
 	await main.radial_menu_controller.card_end_activation(gu)
@@ -527,6 +532,12 @@ func toast_shows(needle: String) -> bool:
 		if c is Label and (c as Label).text.contains(needle):
 			return true
 	return false
+
+
+## An open card has a label with these words.
+func card_says(words: String) -> bool:
+	return main.get_children().any(func(c: Node) -> bool: return c is PromptCard and c.visible and not c.is_queued_for_deletion() \
+		and c.find_children("*", "Label", true, false).any(func(l: Label) -> bool: return l.text.contains(words)))
 
 
 ## A card with this title is open.

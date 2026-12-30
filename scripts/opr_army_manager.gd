@@ -783,7 +783,7 @@ func set_loose_model_dead(node: Node3D, player_id: int, dead: bool, unit_id: Str
 		node.collision_layer = MINIATURE_COLLISION_LAYER  # stays clickable for revive
 	if dead:
 		if not node.has_meta("revive_transform"):
-			node.set_meta("revive_transform", node.global_transform)
+			node.set_meta("revive_transform", Transform3D(node.global_basis, object_manager.rest_of(node)) if object_manager != null and object_manager.has_method("rest_of") else node.global_transform)
 		_desaturate_model(node)
 		var slot := _claim_dead_slot(player_id, node, unit_id, forced_slot)
 		if slot != Vector3.ZERO:

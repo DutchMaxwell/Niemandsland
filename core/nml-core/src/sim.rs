@@ -6435,6 +6435,16 @@ fn tray_hit_and_run_said(
     let ported = (seams.movement && !seams.move_rigid) || rule_on(seams.rules_epoch, crate::acts::EPOCH_96_PARITY_BATCH);
     if ported && !seams.plain_only {
         if let Cover::Board(t) = cover {
+            if rule_on(seams.rules_epoch, crate::acts::PENDING_EPOCH_REGIMENT_STEP_WITHOUT_TURN) && crate::regiment::block(next, unit).is_some() {
+                let away = dir.map(f64::from);
+                let Some((there, lines)) = post_melee_block::step_away(next, unit, &us.name, away, band.into(), seams, t) else { return false };
+                said.dice = late_move::owed(statics, next, &there, si, seams, None, cover);
+                *next = there;
+                said.pose = next.regiment[unit].filter(|_| after_shoot);
+                said.lines.extend(lines);
+                note_step(next, &who, own_move);
+                return true;
+            }
             let land = nearest_enemy_of(next, si).and_then(|foe| {
                 // `_move_away` :4767 — the table's own `_nearest_enemy_of`
                 // anchor (:9669), mirrored through the bearer's own centre;
@@ -6740,15 +6750,29 @@ fn owner_retreat(statics: &[UnitStatic], next: &mut State, (si, unit): (usize, u
     // The full step has three book names. Fighter and the six-inch boosts already carry their own.
     let rule = hit_and_run_name(next, ti, rule, seams.rules_epoch);
     // Both sides may already have moved since pile-in. Show those bases before asking.
-    land_melee_positions(next, si, tray);
-    land_melee_positions(next, ti, tray);
+    land_block(next, si, tray);
+    land_block(next, ti, tray);
+    let block = crate::regiment::block(next, unit);
     let mut hints = vec![band.to_string(), "step".into(), rule.into()];
     if strike { hints.push(RETREATING_STRIKE_REACH_IN.to_string()); }
+    if block.is_some() { hints.push("block".into()); }
     let Some(answer) = tray.reach_free_hinted(&id, &key, hints) else { return true };
     let name = &statics[next.roster.profile[ti]].name;
-    let (mut dice, mut who) = (0, vec![unit, ti]);
+    let (mut dice, mut who, mut passed) = (0, vec![unit, ti], Vec::new());
     let moved = if answer == "stay" {
         false
+    } else if let Some(b) = &block {
+        let step = owner_step::pose_of(b, &answer).ok_or_else(|| format!("{answer} is no place for a block (pose:<facing>;<x>,<z>)"))
+            .and_then(|to| post_melee_block::rule_step(next, unit, name, to, (rule, band.into()), seams, t));
+        match step {
+            Ok(Some((cand, lines))) => {
+                (dice, passed) = (late_move::owed(statics, next, &cand, ti, seams, None, Cover::Board(t)), lines);
+                *next = cand;
+                true
+            }
+            Ok(None) => false,
+            Err(why) => { tray.refuse_free(&id, why); return true; }
+        }
     } else {
         match apply_post_melee(next, t, (ti, si), name, (band.into(), false, rule, each.map_or(0.0, |_| step_after::STILL_IN)), &answer, seams) {
             Ok((cand, true)) => {
@@ -6768,7 +6792,7 @@ fn owner_retreat(statics: &[UnitStatic], next: &mut State, (si, unit): (usize, u
     if moved {
         note_step(next, &who, false);
         lent::spend(statics, next, ti, Part::Step, true);
-        if !strike || dice > 0 { land_melee_positions(next, ti, tray); }
+        if !strike || dice > 0 { land_block(next, ti, tray); }
     }
     if moved || !strike {
         let went = |rule: &str, name: &str, band: f32| format!("{rule}: {name} steps up to {band}\" out of the melee");
@@ -6777,6 +6801,7 @@ fn owner_retreat(statics: &[UnitStatic], next: &mut State, (si, unit): (usize, u
         shot.log.push(text.clone());
         tray.say(|| LogLine { rule: "hit_and_run", category: Category::Movement, side: next.player[ti], detail: None, text });
     }
+    say_move_lines(passed, next.player[ti], tray, shot);
     late_move::take(statics, next, unit, dice, Cover::Board(t), seams, tray, shot);
     if strike && standing_member(next, unit, seams).is_some() { owner_strike(statics, next, unit, seams, tray, shot, moved); }
     true
@@ -6787,7 +6812,7 @@ fn owner_strike(statics: &[UnitStatic], next: &mut State, unit: usize, seams: Se
                 tray: &mut Tray, shot: &mut ShootResult, moved: bool) {
     let ti = standing_member(next, unit, seams).unwrap_or(unit);
     if moved {
-        land_melee_positions(next, ti, tray);
+        land_block(next, ti, tray);
         let key = &next.roster.keys[unit];
         let mut targets: Vec<_> = enemy_gaps(next, ti).filter(|&(_, gap)| gap <= RETREATING_STRIKE_REACH_IN).collect();
         targets.sort_by(|a, b| a.1.total_cmp(&b.1));
@@ -6826,6 +6851,12 @@ fn defender_step(statics: &[UnitStatic], next: &mut State, (si, ti): (usize, usi
     step_after_melee(statics, next, (si, ti), seams, cover, (tray, shot), owner);
 }
 
+/// Is the player of `u` asked for its step after a melee? From 199, in AoF: Regiments from 262.
+fn asks_the_step(state: &State, u: usize, rules_epoch: u32) -> bool {
+    let from = if state.profile(u).game_system == crate::regiment::REGIMENTS { crate::acts::PENDING_EPOCH_REGIMENT_STEP_AFTER_MELEE } else { crate::acts::EPOCH_199_MARK_GRANTS };
+    rule_on(rules_epoch, from)
+}
+
 /// `defender_step` for either side of the melee: `ti` steps, `si` is its enemy, `owner` = its player moves it. From 199 a player's
 /// charger takes its step here too (`resolve_with`).
 fn step_after_melee(statics: &[UnitStatic], next: &mut State, (si, ti): (usize, usize), seams: Seams, cover: Cover,
@@ -6858,7 +6889,7 @@ fn step_after_melee(statics: &[UnitStatic], next: &mut State, (si, ti): (usize, 
     } else if !carries {
         return;
     } else if owner {
-        if rule_on(seams.rules_epoch, crate::acts::EPOCH_199_MARK_GRANTS) && next.profile(ti).game_system != crate::regiment::REGIMENTS {
+        if asks_the_step(next, ti, seams.rules_epoch) {
             if next.shaken[ti] || next.dormant[ti] { return; }
             if let Cover::Board(t) = cover {
                 if owner_retreat(statics, next, (si, unit), seams, t, (tray, shot), (rule, band, each.as_deref())) {
@@ -14425,6 +14456,9 @@ pub(crate) fn tray_cast(statics: &[UnitStatic], state: &mut State, si: usize, c:
                 crate::caster_group::model_label(state, ci, b), caster));
         }
     }
+    if let Some(b) = crate::caster_group::bearer(state, ci, seams.rules_epoch) {
+        tray.caster_next(b);
+    }
     tray.owner_next(Some(ci));
     let faces = tray.roll(1);
     let hit = crate::dice::faces_to_hits(&faces, target as u8) > 0;
@@ -16384,6 +16418,7 @@ pub(crate) fn aircraft_delta(statics: &[UnitStatic], state: &State, si: usize, t
 /// objective moves are granted min(band, goal_dist) (:2207/:2216) and so end
 /// AT the marker instead of spending the band past it. `*hold` = the table
 /// moves nothing at all (the kite's zero step).
+#[allow(clippy::too_many_arguments)] // the eighth is the epoch that decides the goal stop
 fn s10_dest_arms(
     statics: &[UnitStatic],
     next: &State,
@@ -16392,6 +16427,7 @@ fn s10_dest_arms(
     dest: [f64; 3],
     band_in: f64,
     hold: &mut bool,
+    rules_epoch: u32,
 ) -> ([f64; 3], f64) {
     let centre = geom::centre(&next.positions[si]);
     // The retreat candidate's dest is exactly 100" out (ai_planner.gd:1077) —
@@ -16411,6 +16447,10 @@ fn s10_dest_arms(
                 .fold(0.0_f64, f64::max);
             return s10_kite(next, statics, si, en, centre, ec, enemy_dist, range, band_in, hold);
         }
+    }
+    // From the way-to-marker epoch a marker order keeps the whole band: the move stops it where the way there ends.
+    if rule_on(rules_epoch, crate::acts::PENDING_EPOCH_WAY_TO_MARKER) {
+        return (dest, band_in);
     }
     s10_goal_stop(next, kind, dest, band_in, centre)
 }
@@ -17750,10 +17790,11 @@ fn resolve_with(
     if placed.is_none() && seams.movement && !seams.plain_only && kind == CHARGE && band_in > 0.0 {
         if let (Cover::Board(t), Some(ti)) = (cover, ci) {
             let mr = crate::mv::step::MoveRules { rules_epoch: seams.rules_epoch };
+            let from = crate::activation::start_step::walking(&next, &start_in, seams.rules_epoch);
             landing = if seams.charge_direct {
-                mr.charge_move_direct(&next, t, si, ti, &charge_band, seams.hero_attach, true, crate::mv::FAST_PLANNER_GUARD)
+                mr.charge_move_direct(&from, t, si, ti, &charge_band, seams.hero_attach, true, crate::mv::FAST_PLANNER_GUARD)
             } else {
-                mr.charge_move(&next, t, si, ti, &charge_band, seams.hero_attach, true, crate::mv::FAST_PLANNER_GUARD)
+                mr.charge_move(&from, t, si, ti, &charge_band, seams.hero_attach, true, crate::mv::FAST_PLANNER_GUARD)
             };
         }
     }
@@ -17771,12 +17812,15 @@ fn resolve_with(
     if placed.is_none() && seams.movement && !seams.move_rigid && kind != CHARGE && band_in > 0.0 && !flew {
         if let (Cover::Board(t), Some(dest)) = (cover, action.dest) {
             let (dest, band) =
-                s10_dest_arms(statics, &next, si, kind, dest, band_in, &mut hold);
+                s10_dest_arms(statics, &next, si, kind, dest, band_in, &mut hold, seams.rules_epoch);
             if !hold {
                 let rules = crate::mv::step::MoveRules { rules_epoch: seams.rules_epoch };
                 let goal = geom::to_f32(dest);
                 let guard = crate::mv::FAST_PLANNER_GUARD;
+                // the rolled inches are a move of their own: the mover holds only the rest to the Difficult limit
+                if rule_on(seams.rules_epoch, crate::acts::PENDING_EPOCH_START_STEP_LIMIT) { next.walk_start = start_in.clone(); }
                 landing = rules.plain_move_with_limits(&next, t, si, goal, band, seams.hero_attach, true, guard, &limits);
+                next.walk_start = Default::default();
             }
         }
     }
@@ -17982,7 +18026,7 @@ fn resolve_with(
             (Cover::Board(t), Some(ti), Some(pose)) if kind == CHARGE && crate::activation::judged_as_block_charge(&next, si, seams, t) => {
                 let bands = crate::activation::block_charge_bands(statics, &next, si, ti, start_of(&next, si), seams, t);
                 let slack = crate::mv::step::DOOR_BAND_SLACK_IN + crate::activation::MOVE_NOISE_IN;
-                crate::activation::judge_block_charge(&next, t, (si, ti), &pose, bands, slack, seams.rules_epoch).and_then(|(land, _)| land.ok())
+                crate::activation::judge_block_charge(&crate::activation::start_step::walking(&next, &start_in, seams.rules_epoch), t, (si, ti), &pose, bands, slack, seams.rules_epoch).and_then(|(land, _)| land.ok())
             }
             _ => None,
         };
@@ -19348,6 +19392,8 @@ fn resolve_with(
         if let Some(ti) = ci {
             let mr = crate::mv::step::MoveRules { rules_epoch: seams.rules_epoch };
             use crate::mv::close_route::Toll;
+            // the rolled inches are a move of their own up to the last step into contact: only the rest is held to the Difficult limit
+            if rule_on(seams.rules_epoch, crate::acts::PENDING_EPOCH_START_STEP_LIMIT) { next.walk_start = start_in.clone(); }
             let toll = landing.as_ref().map_or(Toll::Free, |l| l.toll());
             // From `EPOCH_199_MARK_GRANTS`: after a loss on the way each survivor closes in from its OWN start, within the charge's
             // band (GF / AoF 3.6.1 Charge Moves), before the unit is asked whether it touches the target. The test is taken, so it
@@ -19363,10 +19409,10 @@ fn resolve_with(
             let closed_left = match (left, charge_arcs.as_mut(), cover) {
                 (Some(from), Some((arcs, band)), Cover::Board(t)) => {
                     // from 241 the Difficult ground the unit's way entered holds the survivors as it held the unit
-                    if landing.as_ref().is_some_and(|l| mr.cap_after_snap(state, t, l, si)) { *band = band.within(crate::mv::close_in::DIFFICULT_CAP_IN); }
+                    if landing.as_ref().is_some_and(|l| mr.cap_after_snap(&crate::activation::start_step::walking(state, &next.walk_start, seams.rules_epoch), t, l, si)) { *band = band.held(&next, si, seams.rules_epoch); }
                     *arcs = band.each(&next, si);
                     let paid = if toll > Toll::Free { Toll::Dangerous } else { toll };
-                    Some(mr.charge_close_in_from(&mut next, t, si, ti, from, arcs.clone(), band.far_in, true, paid))
+                    Some(mr.charge_close_in_from(&mut next, t, si, ti, from, arcs.clone(), &*band, true, paid))
                 }
                 _ => None,
             };
@@ -19475,6 +19521,7 @@ fn resolve_with(
                         }
                     }
                 }
+                next.walk_start = Default::default();
                 let tu_before = wounds_left(&next, ti);
                 let su_before = wounds_left(&next, si);
                 // Lead ruling R1: "charges the closest valid target", judged on the PRE-move board (`state`).
@@ -19604,6 +19651,7 @@ fn resolve_with(
                     format!("{sname}'s charge falls short ({gap:.1}\" gap, move budget spent) — {CITE} 'as close as possible'")
                 });
             }
+            next.walk_start = Default::default();
         }
     }
 
@@ -19790,9 +19838,8 @@ fn resolve_with(
                 }
             }
         }
-        // From 199 the player's charger is asked for the step the computer's takes above (AoF: Regiments: not yet).
-        let foe = fought.filter(|_| kind == CHARGE && rule_on(seams.rules_epoch, crate::acts::EPOCH_199_MARK_GRANTS)
-            && next.profile(si).game_system != crate::regiment::REGIMENTS);
+        // The player's charger is asked for the step the computer's takes above.
+        let foe = fought.filter(|_| kind == CHARGE && asks_the_step(&next, si, seams.rules_epoch));
         let asks = foe.zip(dice.as_mut()).filter(|(_, (tray, _))| tray.no_step()).map(|(foe, (tray, shot))|
             step_after_melee(statics, &mut next, (foe, si), seams, cover, (tray, shot), true)).is_some();
         // A lent rule of that step is used up once the step is taken. After a volley its player's drag is judged by the unit's

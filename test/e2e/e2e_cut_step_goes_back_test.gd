@@ -6,6 +6,8 @@ extends GdUnitTestSuite
 
 const ArmyImportFlow := preload("res://test/support/army_import_flow.gd")
 const StrafeFacade := preload("res://test/support/strafe_facade.gd")
+const Boot := preload("res://test/e2e/e2e_boot.gd")
+const HandWoundsFacade := preload("res://test/support/hand_wounds_facade.gd")
 const ReplacedTable := preload("res://test/support/replaced_table_facade.gd")
 const INCH := 0.0254
 const BOOK := {"gf": "ewbra8nv3nq3k27p", "aof": "qtuyeoRfXKlNflK0", "aofr": "qtuyeoRfXKlNflK0"}   # Custodian Brothers, Wood Elves
@@ -238,6 +240,351 @@ func test_a_cut_step_goes_back_to_where_it_began(sys: String, joined: bool, who:
 	assert_int(_said("steps up to 2.")).override_failure_message(_log()).is_equal(1)
 
 
+## "Stay" on the card of the step: every drag of it goes back, a joined Hero's and a block's too, with the marks. The other table is told of each.
+func test_to_stay_takes_every_drag_back(sys: String, joined: bool, key: bool, test_parameters := [["gf", false, false], ["gf", true, true],
+		["aof", true, false], ["aofr", false, false], ["aofr", false, true]]) -> void:
+	await _step_open(sys, joined)
+	var began := _places()
+	var marks := _marks()
+	for who: String in ["Mine", "Captain" if joined else "Mine"]:
+		var before := _places()
+		await _drag(-1.0 if sys == "aofr" else 1.0, who)
+		assert_array(_places()).override_failure_message("fixture: %s has not stepped\n%s" % [who, _log()]).is_not_equal(before)
+	var radial: Node = _t.main.radial_menu_controller
+	var finished: Callable = radial.match_finished
+	radial.match_finished = func() -> bool: return true   # the first End is refused: the step is back all the same, and nobody has used his
+	for refused in [true, false]:
+		if key:
+			_t.runner.simulate_key_pressed(KEY_ESCAPE)
+		else:
+			assert_bool(_t.press_button("Stay")).override_failure_message("no card").is_true()
+		await _t.runner.simulate_frames(10)
+		assert_array(_places()).override_failure_message("not where the step began (refused %s):\n%s" % [refused, _log()]).is_equal(began)
+		assert_array(_marks()).override_failure_message("refused %s:\n%s" % [refused, _log()]).is_equal(marks)
+		radial.match_finished = finished
+	assert_int(_t.net.wire.filter(func(f: Dictionary) -> bool: return f["p"] is Dictionary and f["p"].get("m") == "sync_move_trails_undo").size()).is_equal(2)
+	assert_bool(_unit("Mine").is_activated).override_failure_message("the activation is still open:\n" + _log()).is_true()
+	assert_int(_said("steps up to")).override_failure_message(_log()).is_equal(0)
+
+
+## A figure is dragged and then turned while the step is open, and the player stays: it faces as before, and Ctrl+Z does not turn it again. A figure of another unit
+## that is selected with it does not turn at all.
+func test_to_stay_leaves_no_turn_to_undo() -> void:
+	await _step_open("gf")
+	var om: Node3D = _t.main.object_manager
+	var figure: Node3D = _unit("Mine").models[0].node
+	var faced := figure.rotation.y
+	var other: Node3D = _t.unit("gf", 1, "Beside", 1, 1, 10.0, -6.0).models[0].node
+	other.reparent(om)
+	var stood := other.rotation.y
+	await _drag(1.0)
+	var dragged := figure.rotation.y
+	assert_float(absf(angle_difference(faced, dragged))).override_failure_message("fixture: the drag has not turned it").is_greater(0.05)
+	om._deselect_all()
+	om._add_to_selection(figure)
+	om._add_to_selection(other)
+	om.begin_rotation_capture()
+	assert_array(om.rotation_objects()).override_failure_message("who turns").contains_exactly([figure])
+	for node: Node3D in om.rotation_objects():
+		node.rotation.y += 0.5
+	om.commit_rotation_capture()
+	assert_float(other.rotation.y).is_equal_approx(stood, 0.001)
+	assert_bool(_t.main.undo_manager.can_undo_for(_t.net.get_my_peer_id())).override_failure_message("fixture: no turn to undo").is_true()
+	assert_bool(_t.press_button("Stay")).override_failure_message("no card").is_true()
+	await _t.runner.simulate_frames(10)
+	assert_float(angle_difference(faced, figure.rotation.y)).override_failure_message("the turn stays:\n" + _log()).is_equal_approx(0.0, 0.001)
+	_t.runner.simulate_key_pressed(KEY_Z, false, true)
+	await _t.runner.simulate_frames(5)
+	assert_float(angle_difference(faced, figure.rotation.y)).override_failure_message("Ctrl+Z turns it again:\n" + _log()).is_equal_approx(0.0, 0.001)
+
+
+## How often remote call `m` has left this table.
+func _sent(m: String) -> int:
+	return _t.net.wire.filter(func(f: Dictionary) -> bool: return f["p"] is Dictionary and f["p"].get("m") == m).size()
+
+
+## Every figure of Mine, the fallen too: its number -> [place, facing].
+func _figures() -> Dictionary:
+	var out := {}
+	for m: ModelInstance in _unit("Mine").models:
+		out[int(m.node.get_meta("network_id"))] = [m.node.global_position, m.node.rotation.y]
+	return out
+
+
+## The same as the other table has them, which had them as in `seen` before what has left this one since.
+func _peer(seen: Dictionary) -> Dictionary:
+	var has := seen.duplicate(true)
+	for f: Dictionary in _t.net.wire:
+		var kind := str(f["p"].get("m")) if f["p"] is Dictionary else ""
+		var moves := kind in ["move_object_networked", "move_objects_batch_networked"]
+		if not moves and not kind in ["rotate_object_networked", "rotate_objects_batch_networked"]:
+			continue
+		var rows: Array = f["p"]["a"][0] if f["p"]["a"][0] is Array else f["p"]["a"]
+		for i in range(0, rows.size(), 4 if moves else 2):
+			if has.has(int(rows[i])):
+				has[int(rows[i])][0 if moves else 1] = Vector3(rows[i + 1], rows[i + 2], rows[i + 3]) if moves else rows[i + 1]
+	return has
+
+
+## Both tables have every figure of Mine as in `right`.
+func _both_have(right: Dictionary, seen: Dictionary, why: String) -> void:
+	var tables := {"here": _figures(), "at the other table": _peer(seen)}
+	for table: String in tables:
+		for id: int in right:
+			var is_at: Array = tables[table][id]
+			assert_float(Vector2(is_at[0].x - right[id][0].x, is_at[0].z - right[id][0].z).length() / INCH).override_failure_message(
+				"%s, %s: %d stands %s, not %s\n%s" % [why, table, id, is_at[0], right[id][0], _log()]).is_equal_approx(0.0, 0.02)
+			assert_float(angle_difference(is_at[1], right[id][1])).override_failure_message(
+				"%s, %s: %d faces %.3f, not %.3f\n%s" % [why, table, id, is_at[1], right[id][1], _log()]).is_equal_approx(0.0, 0.002)
+
+
+## The host is away while a guest's step is open, one drag made. Its table stands still: the card is gone, a key does nothing, and neither does an
+## answer that was pressed just before. The step is not lost: with the host's table it can be made again, and the card asks for it.
+func test_a_table_that_stands_still_takes_no_answer(how: String, test_parameters := [["Enter"], ["Esc"], ["Confirm place"], ["Stay"]]) -> void:
+	await _step_open("gf")
+	var began := _places()
+	await _drag(1.0)
+	var stands := _places()
+	_t.net.wire.clear()
+	if how in ["Confirm place", "Stay"]:
+		assert_bool(_t.press_button(how)).is_true()
+	_t.main.internet_lobby.host_paused.emit()
+	assert_str(_t.main.only_to_look_at()).override_failure_message("fixture: the table may be changed").is_not_empty()
+	await _t.runner.simulate_frames(3)
+	if how in ["Enter", "Esc"]:
+		_t.runner.simulate_key_pressed(KEY_ENTER if how == "Enter" else KEY_ESCAPE)
+	await _t.runner.simulate_frames(10)
+	assert_bool(_t.press_button("Stay") or _t.press_button("Confirm place")).override_failure_message("the card still stands").is_false()
+	assert_bool(CoreActivation.place_is_asked()).override_failure_message("a key still answers").is_false()
+	assert_array(_places()).override_failure_message(_log()).is_equal(stands)
+	assert_bool(_unit("Mine").is_activated).override_failure_message(_log()).is_false()
+	assert_array([_sent("sync_unit_activation"), _sent("sync_move_trails_undo"), _said("steps up to"), _said("takes back its move")]) \
+		.override_failure_message("the answer was taken:\n" + _log()).is_equal([0, 0, 0, 0])
+	await _rejoin()
+	assert_array(_places()).override_failure_message("the cut step goes back:\n" + _log()).is_equal(began)
+	assert_bool(await _t.start(_unit("Mine"))).override_failure_message(_log()).is_true()
+	await _t.end(_unit("Mine"))
+	assert_bool(_t.press_button("Stay")).override_failure_message("the card has not come back:\n" + _log()).is_true()
+	await _t.runner.simulate_frames(10)
+	assert_bool(_unit("Mine").is_activated).override_failure_message(_log()).is_true()
+
+
+## The dice window's Quick Roll, pressed here or by the other player.
+func _quick_roll(here: bool) -> void:
+	var dice: DiceTray = _t.main.dice_roller_control
+	var done := [0]
+	var count := func(_total: int) -> void: done[0] += 1
+	dice.roll_finnished.connect(count)
+	if here:
+		_t.main.quick_roll_button.pressed.emit()
+	else:
+		_t.real_net().remote_dice_rolled.emit(1, [3, 4], {}, [])
+	await _t.runner.simulate_frames(3)
+	dice.roll_finnished.disconnect(count)
+	assert_int(done[0]).override_failure_message("fixture: no dice fell").is_equal(1)
+
+
+## Somebody rolls dice beside the open step. Its drags stay its own: Ctrl+Z takes the last one back, and to stay takes all of them, at both tables, also
+## when the End is refused. With the End they are over: the next activation starts with nothing to take back.
+func test_a_roll_beside_the_step_leaves_its_drags(sys: String, here: bool, answer: String, turn: String, test_parameters := [["gf", true, "Stay", ""],
+		["gf", false, "Stay", "made"], ["aofr", true, "Stay", ""], ["aofr", false, "Stay", ""], ["gf", false, "Confirm place", "made"],
+		["gf", true, "Confirm place", "taken back"]]) -> void:
+	await _step_open(sys)
+	var undo: UndoManager = _t.main.undo_manager
+	assert_array(undo._undo_stack).override_failure_message("the move before the shot can be taken back").is_empty()
+	var way := -0.8 if sys == "aofr" else 0.8
+	var began := _places()
+	var marks := _marks()
+	var before := _figures()
+	_t.net.wire.clear()
+	await _drag(way)
+	var once := _places()
+	await _drag(way)
+	await _quick_roll(here)
+	_t.runner.simulate_key_pressed(KEY_Z, false, true)
+	await _t.runner.simulate_frames(5)
+	assert_array(_places()).override_failure_message("Ctrl+Z after the roll:\n" + _log()).is_equal(once)
+	await _drag(way)
+	await _quick_roll(here)
+	var radial: Node = _t.main.radial_menu_controller
+	var finished: Callable = radial.match_finished
+	radial.match_finished = func() -> bool: return true
+	assert_bool(_t.press_button("Stay")).override_failure_message("no card").is_true()
+	await _t.runner.simulate_frames(10)
+	assert_array(_places()).override_failure_message("after a refused End:\n" + _log()).is_equal(began)
+	assert_array(_marks()).override_failure_message("after a refused End:\n" + _log()).is_equal(marks)
+	if sys == "gf":
+		_both_have(before, before, "after a refused End")
+	radial.match_finished = finished
+	await _drag(way)
+	var figure: Node3D = _unit("Mine").models[0].node
+	var faced := figure.rotation.y
+	if turn != "":
+		_turn(figure, 0.5)   # one figure alone, a step of its own in the history
+		assert_float(angle_difference(faced, figure.rotation.y)).override_failure_message("fixture: not turned").is_equal_approx(0.5, 0.01)
+	await _quick_roll(here)
+	if turn == "taken back":
+		_t.runner.simulate_key_pressed(KEY_Z, false, true)
+		await _t.runner.simulate_frames(5)
+		assert_float(angle_difference(faced, figure.rotation.y)).override_failure_message("fixture: Ctrl+Z has not turned it back").is_equal_approx(0.0, 0.001)
+	assert_bool(_t.press_button(answer)).override_failure_message("a refused End takes the card away").is_true()
+	await _t.runner.simulate_frames(10)
+	var stays := answer == "Stay"
+	assert_array(_places()).override_failure_message(_log()).is_equal(began if stays else once)
+	assert_int(_said("steps up to")).override_failure_message(_log()).is_equal(int(not stays))
+	if stays and sys == "gf":
+		_both_have(before, before, "after the End")
+	assert_bool(_unit("Mine").is_activated).override_failure_message(_log()).is_true()
+	assert_array(undo._undo_stack + undo._redo_stack).override_failure_message("left for the next activation").is_empty()
+	var ended := _figures()
+	_t.net.wire.clear()
+	for key: Key in [KEY_Z, KEY_Y]:
+		_t.runner.simulate_key_pressed(key, false, true)
+		await _t.runner.simulate_frames(5)
+		_both_have(ended, ended, "after the End and %s" % OS.get_keycode_string(key))
+
+
+## R is still held when the player stays, nothing has been dragged. The other table has seen the figure turn: it faces as before there too, also
+## when the End is refused, and the key that comes up later turns nothing.
+func test_to_stay_ends_a_held_turn_at_both_tables(refused: bool, test_parameters := [[false], [true]]) -> void:
+	await _step_open("gf")
+	var om: Node3D = _t.main.object_manager
+	om._network_manager = _t.net   # the turn's own messages
+	var before := _figures()
+	_t.net.wire.clear()
+	var radial: Node = _t.main.radial_menu_controller
+	var finished: Callable = radial.match_finished
+	if refused:
+		radial.match_finished = func() -> bool: return true
+	om._deselect_all()
+	om._add_to_selection(_unit("Mine").models[0].node)
+	_t.runner.simulate_key_press(KEY_R)
+	await _t.runner.simulate_frames(3)
+	Boot.motion_canvas(_t.main.get_viewport(), Vector2(900, 300))
+	await get_tree().create_timer(0.4).timeout
+	var id := int(_unit("Mine").models[0].node.get_meta("network_id"))
+	assert_float(absf(angle_difference(_peer(before)[id][1], before[id][1]))).override_failure_message("fixture: the other table saw no turn").is_greater(0.05)
+	_t.runner.simulate_key_pressed(KEY_ESCAPE)
+	await _t.runner.simulate_frames(10)
+	_both_have(before, before, "after Esc")
+	_t.runner.simulate_key_release(KEY_R)
+	await _t.runner.simulate_frames(5)
+	_both_have(before, before, "after the key came up")
+	assert_bool(_unit("Mine").is_activated).override_failure_message(_log()).is_equal(not refused)
+	radial.match_finished = finished
+	if refused:
+		assert_bool(_t.press_button("Stay")).override_failure_message("a refused End takes the card away").is_true()
+		await _t.runner.simulate_frames(10)
+		_both_have(before, before, "after the second answer")
+		assert_bool(_unit("Mine").is_activated).override_failure_message(_log()).is_true()
+
+
+## Turns `node` alone, as the key R does.
+func _turn(node: Node3D, by: float) -> void:
+	var om: Node3D = _t.main.object_manager
+	om._deselect_all()
+	om._add_to_selection(node)
+	om.begin_rotation_capture()
+	node.rotation.y += by
+	om.commit_rotation_capture()
+
+
+## One figure is taken off by hand while the step is open, after a drag, a turn or neither. The player stays: it lies as it was put, dead, at both
+## tables, and the others stand where the step began.
+func test_to_stay_leaves_a_removed_figure_where_it_lies(first: String, test_parameters := [["dragged"], ["turned"], ["neither"]]) -> void:
+	await _step_open("gf")
+	var right := _figures()
+	var gone: ModelInstance = _unit("Mine").models[0]
+	if first == "dragged":
+		await _drag(1.0)
+	elif first == "turned":
+		_turn(gone.node, 0.5)
+	HandWoundsFacade.remove(_t.main, gone)
+	await _t.runner.simulate_frames(5)
+	var id := int(gone.node.get_meta("network_id"))
+	assert_float(gone.node.global_position.distance_to(right[id][0]) / INCH).override_failure_message("fixture: it was not put aside").is_greater(3.0)
+	var seen := _figures()   # the other table puts it on the same place of its own
+	if first == "turned":
+		assert_float(absf(angle_difference(seen[id][1], right[id][1]))).override_failure_message("fixture: it lies as it stood").is_greater(0.4)
+	right[id] = seen[id]
+	_t.net.wire.clear()
+	assert_bool(_t.press_button("Stay")).is_true()
+	await _t.runner.simulate_frames(10)
+	_both_have(right, seen, "a removed figure, %s first" % first)
+	assert_bool(gone.is_alive).is_false()
+	assert_bool(_unit("Mine").is_activated).override_failure_message(_log()).is_true()
+
+
+## The card goes with its last move, and nothing waits for Enter any more: an End that still rolls for the ground is not pressed twice, the last
+## figure is removed by hand, or the table is replaced. The other player's step is not asked here: this table only knows where it began.
+func test_the_card_goes_with_its_last_move(how: String, test_parameters := [["twice"], ["removed"], ["deleted"], ["replaced"],
+		["the other player's"]]) -> void:
+	await _step_open("gf")
+	var mine := _unit("Mine")
+	assert_bool(CoreActivation.place_is_asked()).override_failure_message("fixture: no card").is_true()
+	match how:
+		"twice":
+			_mines()
+			await _drag(1.0)
+			var dice: DiceTray = _t.main.dice_roller_control
+			dice.set_physics_process(false)   # they do not come to rest
+			SoloHarness.instant(_t.main, false)
+			assert_bool(_t.press_button("Confirm place")).is_true()
+			assert_bool(_t.press_button("Confirm place")).is_true()
+			await _t.runner.simulate_frames(5)
+			assert_bool(dice._rolling).override_failure_message("fixture: no dice are out\n" + _log()).is_true()
+			assert_bool(_t.press_button("Confirm place")).override_failure_message("the card stands while the dice roll").is_false()
+			_t.runner.simulate_key_pressed(KEY_ENTER)
+			_t.main.radial_menu_controller.card_end_activation(mine)   # the End button of the unit card
+			await _t.runner.simulate_frames(5)
+			assert_bool(mine.is_activated).override_failure_message("ended before its dice lie:\n" + _log()).is_false()
+			dice.set_physics_process(true)
+			dice.show_faces(range(dice.dice_count).map(func(_i: int) -> int: return 6))   # no wound, no morale test
+			SoloHarness.instant(_t.main)
+		"removed":
+			for model: ModelInstance in mine.models:
+				HandWoundsFacade.remove(_t.main, model)
+		"deleted":
+			_t.main.object_manager._deselect_all()
+			for model: ModelInstance in mine.models:
+				_t.main.object_manager._add_to_selection(model.node)
+			_t.runner.simulate_key_pressed(KEY_DELETE)
+			await _t.runner.simulate_frames(3)
+			assert_int(mine.get_alive_count()).override_failure_message("fixture: not deleted").is_equal(0)
+		"replaced":
+			ReplacedTable.replace_table(_t.main)
+		_:
+			_forgotten(_told())
+	var until := Time.get_ticks_msec() + 20000
+	while CoreActivation.session_open(mine.unit_id) and Time.get_ticks_msec() < until:
+		await get_tree().process_frame
+	await _t.runner.simulate_frames(5)
+	assert_bool(CoreActivation.place_is_asked()).override_failure_message("a place is still asked:\n" + _log()).is_false()
+	assert_bool(_t.press_button("Confirm place")).override_failure_message("the card still stands:\n" + _log()).is_false()
+	if how in ["twice", "removed", "deleted"]:
+		assert_bool(mine.is_activated).override_failure_message("the activation is still open:\n" + _log()).is_true()
+		assert_int(_sent("sync_unit_activation")).override_failure_message("Ends told:\n" + _log()).is_equal(1)
+	if how == "twice":
+		assert_int(_said("takes one Dangerous terrain test")).override_failure_message(_log()).is_equal(1)
+
+
+## The last figure of a unit that has not started is taken off by hand while the step of another is open: nothing ends, here or at the other table.
+func test_a_removed_unit_that_has_not_started_ends_nothing() -> void:
+	await _step_open("gf")
+	var beside := _t.unit("gf", 1, "Beside", 1, 1, 10.0, -6.0)
+	await _drag(1.0)
+	var stands := _places()
+	_t.net.wire.clear()
+	HandWoundsFacade.remove(_t.main, beside.models[0])
+	await _t.runner.simulate_frames(20)
+	assert_int(beside.get_alive_count()).override_failure_message("fixture: not removed").is_equal(0)
+	assert_array([beside.is_activated, _unit("Mine").is_activated, _sent("sync_unit_activation")]).override_failure_message(_log()).is_equal([false, false, 0])
+	assert_array(_places()).override_failure_message(_log()).is_equal(stands)
+	assert_bool(_t.press_button("Confirm place")).override_failure_message("the card of the open step is gone:\n" + _log()).is_true()
+	await _t.runner.simulate_frames(10)
+	assert_bool(_unit("Mine").is_activated).override_failure_message(_log()).is_true()
+
+
 ## The ground under the cut inch is tested for the step that ends, once, and never for the one that was cut.
 func test_the_ground_is_tested_once(away: bool, test_parameters := [[false], [true]]) -> void:
 	await _step_open("gf")
@@ -255,6 +602,7 @@ func test_the_ground_is_tested_once(away: bool, test_parameters := [[false], [tr
 	await _t.end(_unit("Mine"))
 	_mines()
 	await _drag(1.0)
+	assert_bool(SkirmishTable.next_dice(_t.main, [0, 0, 0, 0, 0])).is_true()   # no 1: three wounds would owe a morale test, one roll more
 	await _t.end(_unit("Mine"))
 	assert_array([_said("takes one Dangerous terrain test"), _said("P1 (One): ") - rolls]).override_failure_message("one test, one roll for the step that ended:\n" + _log()).is_equal([1, 1])
 
