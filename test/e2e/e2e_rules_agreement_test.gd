@@ -477,6 +477,26 @@ func _assert_state_after_table(peer: int, message: String) -> void:
 	assert_int(state_at).override_failure_message(message + ": no rules_state reached peer %d after its full table" % peer).is_greater(table_at)
 
 
+## .311: a guest rejoining a co-op table with a computer seat keeps the stored Automatic level and announces no Manual line.
+func test_a_coop_rejoin_keeps_the_room_automatic() -> void:
+	_t = await SkirmishTable.boot(self, "O")
+	_t.seat_guest(20.0)
+	_t.main.solo_coop_table = true
+	SoloHarness.start(_t.main, [3], 1)
+	_t.main.opr_army_manager.rules_automation = AUTOMATIC
+	_t.net._rejoined_peers[2] = true
+	_t.net.validated_peers[2] = true
+	if not _t.net.peer_version_validated.is_connected(_t.main._on_peer_version_validated):
+		_t.net.peer_version_validated.connect(_t.main._on_peer_version_validated)
+	_t.net.peer_version_validated.emit(2)
+	await _t.runner.simulate_frames(10)
+	assert_bool(_t.net.wire.any(func(f: Dictionary) -> bool:
+		return str(f.get("t", "")) == "sync_game_state" and int(f.get("to", 0)) == 2)) \
+		.override_failure_message("the rejoin did not push the table to the guest").is_true()
+	assert_int(int(_t.main.opr_army_manager.rules_automation)).is_equal(AUTOMATIC)
+	assert_int(_lines("Manual")).override_failure_message("the co-op rejoin announced Manual:\n%s" % "\n".join(_t.lines)).is_zero()
+
+
 ## The host sends its whole room state to a guest on the guest's first join and on the guest's own return, both on the old and
 ## on a new peer number.
 func test_the_host_sends_its_state_on_a_first_join_and_on_both_guest_returns() -> void:
