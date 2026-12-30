@@ -435,3 +435,32 @@ func test_the_joined_heros_ring_shows_the_squads_roll(epoch: int, test_parameter
 	assert_str(_ring(_seer)).contains("Advance %d\"" % (6 + more))
 	var went := await _drag("hero", 11.0)
 	assert_float(went).override_failure_message("%.2f\"\n%s" % [went, _said()]).is_between(5.7 + more, 6.05 + more)
+
+
+## A cast hands the core the Hero who stood still as well. A flying squad with a plain Hero under an enemy's lent Difficult
+## Terrain: the squad walks 4" out and 4" back while he stands. The whole placement is held to 6", and the cast's is too.
+func test_the_casts_placement_is_held_like_the_whole_one_when_the_hero_stood() -> void:
+	await _table("S", {"own": [[], ["Flying"]], "epoch": 248, "start": false})
+	var effect := CoreActivation.cast_effect_of("Aura of Pestilence", {"kind": "utility"}, 248)
+	_guard.unit_properties["spell_records"] = [CoreActivation.rules_core().spell_record(
+		SpellsRegistry.effect_fields("Aura of Pestilence", effect), false, false, 248)]
+	assert_bool(await _t.start(_guard)).override_failure_message(_said()).is_true()
+	var h := CoreActivation.capture(_t.main)
+	var at: Array = _guard.get_alive_models().map(func(m: ModelInstance) -> Vector3: return _t.main.object_manager.resting_position(m.node))
+	var trails: Array = at.map(func(p: Vector3) -> PackedVector2Array:
+		return PackedVector2Array([Vector2(p.x, p.z), Vector2(p.x + 4.0 * INCH, p.z), Vector2(p.x, p.z)]))
+	var walked := {"t": "placed", "positions": at, "trails": trails}
+	var whole := walked.duplicate(true)
+	for m: ModelInstance in _seer.get_alive_models():
+		whole.positions.append(_t.main.object_manager.resting_position(m.node))
+		whole.trails.append(PackedVector2Array())
+	var core: Object = _t.main.solo_controller._core_node_ready()
+	var cast: Array = CoreActivation._cast_placed(_t.main, _guard, {"transcript": [walked]})
+	for row: Dictionary in [whole] + cast:
+		var r: Dictionary = core.check_move(h, _guard.unit_id, {"mode": AiDecision.Action.RUSH,
+			"positions": PackedVector3Array(row.positions), "trails": row.trails}, true)
+		assert_bool(bool(r.get("ok", false))).override_failure_message("%d models: %s\n%s" % [row.positions.size(), r, _said()]).is_false()
+		assert_str(str(r.get("reason", ""))).contains("Difficult")
+	core.release(h)
+	# who walked nothing sends no placement: the unit keeps its Hold
+	assert_array(CoreActivation._cast_placed(_t.main, _guard, {"transcript": []})).is_empty()

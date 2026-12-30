@@ -197,7 +197,9 @@ func test_the_computer_has_the_same_limit(cap: int, band: float, epoch: int, wen
 	_wood_everywhere()
 	var r := _computer(u, cap, band, 3.0, Vector3.RIGHT)
 	assert_bool(r.get("moved", false)).override_failure_message("no move: %s" % [r]).is_true()
-	assert_float(_x(u.models[0])).override_failure_message("went %.3f: %s" % [_x(u.models[0]), r]).is_equal_approx(went, 0.1)
+	# its way bends a little, so the straight distance is shorter than the way it went
+	assert_float(r.get("arc_in", 0.0)).override_failure_message("%s" % [r]).is_equal_approx(went, 0.01)
+	assert_float(_x(u.models[0])).override_failure_message("went %.3f: %s" % [_x(u.models[0]), r]).is_equal_approx(went, 0.25)
 	assert_float(r.get("budget_in", 0.0)).is_equal_approx(went, 0.01)
 
 
