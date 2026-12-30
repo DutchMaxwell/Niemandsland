@@ -8,7 +8,7 @@ use crate::acts::PENDING_EPOCH_START_STEP_LIMIT as NEW;
 use crate::terrain::{Terrain, FOREST};
 
 /// A wood from one table edge to the other, from `cells.start * 3` to `cells.end * 3` inches ahead: no way leads round it.
-fn belt(cells: std::ops::Range<i32>) -> Terrain {
+pub(super) fn belt(cells: std::ops::Range<i32>) -> Terrain {
     board(vec![], cells.flat_map(|x| (0..30).map(move |z| [f64::from(15 + x), f64::from(z), f64::from(FOREST)])).collect())
 }
 

@@ -11737,7 +11737,7 @@ func _unhandled_input(event: InputEvent) -> void:
 		if CoreActivation.skip_push_pick() or CoreActivation.finish_replace_pick(false):   # 29e-1/2a: Esc skips / places for me
 			get_viewport().set_input_as_handled()
 			return
-	if key != null and key.pressed and not key.echo and key.keycode in [KEY_ENTER, KEY_KP_ENTER] and not CoreActivation.replace_pick.is_empty():
+	if key != null and key.pressed and not key.echo and key.keycode in [KEY_ENTER, KEY_KP_ENTER] and CoreActivation.place_is_asked():
 		object_manager.put_down()   # no step is sent after the answer
 		CoreActivation.finish_replace_pick(true)
 		get_viewport().set_input_as_handled()   # step 29e-2a: Enter answers the placed spots
@@ -11762,7 +11762,16 @@ func _unhandled_input(event: InputEvent) -> void:
 
 ## At each Esc press, before any handler acts: does something else own it? (_unhandled_input reads the answer.)
 func _input(event: InputEvent) -> void:
+	# A held turn lands before any command can start: on a button press (the wheel only zooms), on the left button's
+	# release, which is when the interface's buttons act, and on Enter, Esc, Ctrl+Z or Ctrl+Y.
 	var key := event as InputEventKey
+	var click := event as InputEventMouseButton
+	var commands: bool = click != null and click.button_index <= MOUSE_BUTTON_MIDDLE \
+			and (click.pressed or click.button_index == MOUSE_BUTTON_LEFT) \
+			or key != null and key.pressed and not key.echo \
+			and (key.keycode in [KEY_ENTER, KEY_KP_ENTER, KEY_ESCAPE] or key.ctrl_pressed and key.keycode in [KEY_Z, KEY_Y])
+	if commands and object_manager != null and not object_manager._is_dragging:
+		object_manager.land_held_turn()
 	if key != null and key.pressed and not key.echo and key.keycode == KEY_ESCAPE:
 		_esc_owned = _esc_owner_active()
 
@@ -14164,7 +14173,7 @@ func _unhandled_key_input(event: InputEvent) -> void:
 	# Enter focuses the chat input during a live session (Esc inside it returns), but a place that waits for its Enter comes first.
 	if event is InputEventKey and event.pressed and not event.echo \
 			and event.keycode in [KEY_ENTER, KEY_KP_ENTER] \
-			and _chat_panel and _chat_panel.visible and _chat_input and CoreActivation.replace_pick.is_empty():
+			and _chat_panel and _chat_panel.visible and _chat_input and not CoreActivation.place_is_asked():
 		_chat_input.grab_focus()
 		get_viewport().set_input_as_handled()
 		return
