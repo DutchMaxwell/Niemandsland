@@ -246,7 +246,14 @@ func test_ready_refuses_ai_on_tray_and_accepts_once_deployed() -> void:
 	var host_u := _make(1, "Host Rifle", 0.0)
 	var ai_u := _make(3, "AI Trooper", 48.0)
 
-	# Host unit is on the table, but AI Trooper is still on P3's tray: Ready must be REFUSED.
+	# Ready without Deploy is refused with the Deploy-first guidance.
+	WayIn.press_ready(_main)
+	assert_bool(_fake.local_ready).is_false()
+	assert_str(WayIn.last_toast(_main)).contains("The host presses Deploy first")
+
+	# After guided deployment reaches done, AI Trooper still on P3's tray must still refuse Ready.
+	SoloHarness.start(_main, [3], 1)
+	WayIn.set_deploy_fsm(_main, {"phase": "done", "winner_is_ai": false, "human_out": true, "human_scouts": PackedStringArray()})
 	WayIn.press_ready(_main)
 	assert_bool(_fake.local_ready).override_failure_message(
 		"Ready must be refused while NACHTMAHR still has non-Ambush units on its tray").is_false()
