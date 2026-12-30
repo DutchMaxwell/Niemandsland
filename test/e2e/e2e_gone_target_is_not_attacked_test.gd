@@ -118,14 +118,23 @@ func _attack_dice() -> int:
 	return _t.lines.filter(func(l: String) -> bool: return (l.begins_with("Mine fires") or l.begins_with("Mine strikes")) and l.contains(" hit")).size()
 
 
-## A throw outside instant mode rolls for 30 frames, time enough for the other player, then every die shows a six.
-func _sixes() -> void:
+## A throw outside instant mode rolls for 30 frames, time enough for the other player, then every die shows a six. Answers the throws made
+## so far; laying the faces down says "started" too and is none.
+func _sixes() -> Array:
 	var tray: DiceTray = _t.main.dice_roller_control
+	var throws := [0]
+	var laying := [false]
 	tray.roll_started.connect(func() -> void:
+		if laying[0]:
+			return
+		throws[0] += 1
 		for _i in 30:
 			await get_tree().process_frame
 		if is_instance_valid(tray):
-			tray.show_faces(range(tray.dice_count).map(func(_i: int) -> int: return 6)))
+			laying[0] = true
+			tray.show_faces(range(tray.dice_count).map(func(_i: int) -> int: return 6))
+			laying[0] = false)
+	return throws
 
 
 ## Nothing was thrown at the target, the refusal came once, and End closes the activation. `tests` = the Dangerous terrain tests by then.
@@ -220,9 +229,7 @@ func test_a_jump_before_a_stopped_shot_is_rolled_once() -> void:
 	SoloHarness.instant(_t.main, false)
 	await _start()
 	assert_bool(await _t.drop(_mine.models[0], l[1], 3.0)).override_failure_message("fixture: %s" % [_t.lines]).is_true()
-	_sixes()
-	var throws := [0]
-	_t.main.dice_roller_control.roll_started.connect(func() -> void: throws[0] += 1)
+	var throws := _sixes()
 	SoloHarness.fire(_t.main, _mine, _foe)
 	await _until("fixture: no jump rolls", func() -> bool: return throws[0] == 1)
 	await _gone("dead")
