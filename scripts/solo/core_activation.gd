@@ -4969,7 +4969,8 @@ static func bands(main, gu: GameUnit, member: GameUnit = null, model: ModelInsta
 static func drag_difficult(main, gu: GameUnit, now: Dictionary, spent := {}) -> float:
 	if gu == null or not _sessions.has(gu.unit_id) or not on_move_path(main, gu):
 		return -1
-	var core: Object = (main.solo_controller as SoloController)._core_node_ready() if main.solo_controller != null else null
+	var sc: SoloController = main.solo_controller
+	var core: Object = sc._core_node_ready() if sc != null else null
 	if core == null:
 		return -1
 	var at: Array = drag_models(gu).map(func(m: ModelInstance) -> Vector3:
