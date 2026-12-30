@@ -1279,7 +1279,8 @@ func _end_stroke() -> void:
 
 
 func undo() -> void:
-	if relic_drop_active or vip_pick_active or marker_pick_active or defender_marker_target > 0: return
+	if relic_drop_active or vip_pick_active or marker_pick_active or defender_marker_target > 0:
+		return
 	_rotation_gesture_snapshot = {}
 	if _undo_stack.is_empty():
 		return
@@ -1290,7 +1291,8 @@ func undo() -> void:
 
 
 func redo() -> void:
-	if relic_drop_active or vip_pick_active or marker_pick_active or defender_marker_target > 0: return
+	if relic_drop_active or vip_pick_active or marker_pick_active or defender_marker_target > 0:
+		return
 	_rotation_gesture_snapshot = {}
 	if _redo_stack.is_empty():
 		return
@@ -1398,9 +1400,16 @@ func drop_pick() -> bool:
 	return true
 
 
-func _on_close_pressed() -> void:
+func retire_load_question() -> void:
 	var question := get_node_or_null("LoadConfirm")
-	if question != null: question.name = "LoadConfirmDone"; question.queue_free()
+	if question == null:
+		return
+	question.name = "LoadConfirmDone"
+	question.queue_free()
+
+
+func _on_close_pressed() -> void:
+	retire_load_question()
 	_end_custom_zone_drawing()
 	if defender_marker_target > 0:
 		_on_defender_markers_confirm_pressed(false); return
