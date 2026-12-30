@@ -23,6 +23,10 @@ static func wire_net_signals(main: Node, net: Node) -> void:
 	net.remote_army_header_received.connect(main._on_remote_army_header)
 	net.remote_army_unit_received.connect(main._on_remote_army_unit)
 	net.remote_army_complete_received.connect(main._on_remote_army_complete)
+	for sig in [&"remote_table_clearing", &"remote_table_cleared"]:
+		for conn in main.network_manager.get_signal_connection_list(sig):
+			if not net.is_connected(sig, conn.callable):
+				net.connect(sig, conn.callable)
 
 
 static func refresh_phase_ui(main: Node) -> void:
@@ -186,3 +190,45 @@ static func broadcast_room_state(main: Node) -> void:
 
 static func mark_human_placed(main: Node, uid: String) -> void:
 	(main._solo_deploy_fsm.get_or_add("human_placed", {}) as Dictionary)[uid] = true
+
+
+static func deployment_gate_refuses_start(main: Node) -> bool:
+	return main._deployment_gate_refuses_start()
+
+
+static func set_deploy_fsm(main: Node, fsm: Dictionary) -> void:
+	main._solo_deploy_fsm = fsm.duplicate(true)
+
+
+static func start_side_real_panel(main: Node, edge := "neg_z") -> void:
+	main._solo_batch = false
+	main._solo_deploy_fsm = {
+		"phase": "side", "winner_is_ai": false, "human_turn": false, "human_out": false,
+		"objectives": [], "seed": 7,
+		"w": main.table.table_size.x * 0.3048, "d": main.table.table_size.y * 0.3048,
+		"human_placed": {}, "outcome": [],
+	}
+	main.terrain_overlay.set_deployment_axis(SoloController.edge_axis(edge))
+	main.terrain_overlay.set_deployment_colors_flipped(false)
+	main._solo_deploy_begin_side(edge)
+
+
+static func send_join_state(main: Node, peer_id: int) -> void:
+	await main._send_join_state(peer_id)
+
+
+static func toggle_ai_seat(main: Node, seat: int, enabled: bool) -> void:
+	main.call("_on_solo_ai_toggled", enabled, seat)
+
+
+static func set_normal_pace(main: Node) -> void:
+	main.set("_solo_batch", false)
+	main.set("_solo_fast", false)
+
+
+static func set_roll_off_seed(main: Node, seed_val: int) -> void:
+	(main._solo_deploy_fsm as Dictionary)["seed"] = seed_val
+
+
+static func start_game_pressed(main: Node) -> void:
+	main.call("_on_start_game_pressed")

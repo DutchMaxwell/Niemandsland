@@ -197,6 +197,13 @@ func _table_shows_it() -> void:
 	assert_int((_main.terrain_overlay._last_objects as Array).size()).is_equal(_ed.placed_objects.size())
 
 
+func test_the_first_open_shows_the_loaded_maps_counts() -> void:
+	await _load(BOARD)
+	await _open()
+	assert_str((_ed._modular_status_label as Label).text).override_failure_message(
+		"the first opening says the loaded map has no walls or objects").is_equal("Walls: 32 | Objects: 80")
+
+
 ## `before`: what the editor held when the game was loaded.
 func test_the_first_stroke_keeps_the_loaded_map(before: String, test_parameters := [["nothing"], ["another map"]]) -> void:
 	if before == "another map":
