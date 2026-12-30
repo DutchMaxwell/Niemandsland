@@ -167,3 +167,99 @@ func test_a_hand_with_nothing_left_stops_at_the_wood() -> void:
 	await _t.walk(f[0], 9.0, 0.0, CoreActivation.CAP_RUSH, f[0].models + f[1].models)
 	_assert_went(f[0], 0.0, f[1], -7.0)
 	assert_str(_said).is_equal("Difficult terrain: 0.0\" left")
+
+
+## The computer's move over `band` inches after `rolled` ones, straight on along `ahead`, asked of the core and landed as its activation does.
+func _computer(u: GameUnit, cap: int, band: float, rolled: Variant, ahead: Vector3) -> Dictionary:
+	var sc := SoloHarness.controller(_t.main)
+	sc._walk_start = rolled
+	var r := CoreActivation.unit_move(sc, u, cap, sc.unit_centre(u) + ahead * 30.0 * INCH, null, band)
+	sc._walk_start = 0.0
+	CoreActivation.log_move_notes(_t.main)
+	return r
+
+
+## No way leads round this wood.
+func _wood_everywhere() -> void:
+	var rows := range(-7, 8).map(func(i: int) -> float: return i * 3.0)
+	var o: Node3D = _t.main.terrain_overlay
+	for x: int in range(-12, 13):
+		for z: float in rows:
+			o.grid_cells[o.world_to_cell(Vector3(x * 3.0 * INCH, 0.0, z * INCH))] = TerrainRules.TerrainType.FOREST
+
+
+## The computer's Advance and Rush: 6" after the 3" it rolled, and 6" in all in an older game.
+func test_the_computer_has_the_same_limit(cap: int, band: float, epoch: int, went: float, test_parameters := [
+	[CoreActivation.CAP_ADVANCE, 9.0, NEW, 9.0], [CoreActivation.CAP_RUSH, 15.0, NEW, 9.0], [CoreActivation.CAP_RUSH, 15.0, NEW - 1, 6.0]]) -> void:
+	_t = await SkirmishTable.boot(self, "S")
+	_t.need_epoch(epoch)
+	var u := _t.unit("gff", 2, "Runner", 1, 3, START, 0.0)
+	_wood_everywhere()
+	var r := _computer(u, cap, band, 3.0, Vector3.RIGHT)
+	assert_bool(r.get("moved", false)).override_failure_message("no move: %s" % [r]).is_true()
+	assert_float(_x(u.models[0])).override_failure_message("%s" % [_t.lines]).is_equal_approx(went, 0.1)
+	assert_float(r.get("budget_in", 0.0)).is_equal_approx(went, 0.01)
+
+
+## A block goes the same way, and the battle log says once what held it. RED: the answer that knew the reason was thrown away for a second one.
+func test_the_computers_block_says_what_holds_it(epoch: int, went: float, said: String, test_parameters := [
+	[NEW, 9.0, "Difficult Terrain: Block moves at most 9\" (6\" and the 3.0\" rolled)"], [NEW - 1, 6.0, "Difficult Terrain: Block moves at most 6\""]]) -> void:
+	_t = await SkirmishTable.boot(self, "S")
+	_t.need_epoch(epoch)
+	var u := _t.unit("aofr", 2, "Block", 10, 1, 0.0, -5.0)
+	u.unit_properties.merge({"faction_folder": "vampiric_undead", "regiment_mode": true, "base_width_mm": 25, "base_depth_mm": 25,
+		"base_size_round": 25, "base_is_square": true}, true)
+	var tray: RegimentTray = _t.main.opr_army_manager.form_regiment(u).tray
+	_wood_everywhere()
+	var from := tray.global_position
+	var r := _computer(u, CoreActivation.CAP_RUSH, 15.0, 3.0, tray.facing_dir())
+	assert_bool(r.has("pose")).override_failure_message("fixture: no block: %s" % [r]).is_true()
+	assert_float(from.distance_to(tray.global_position) / INCH).override_failure_message("%s" % [_t.lines]).is_equal_approx(went, 0.1)
+	assert_float(r.get("budget_in", 0.0)).is_equal_approx(went, 0.01)
+	assert_int(_t.lines.count(said)).override_failure_message("%s" % [_t.lines]).is_equal(1)
+	assert_int(_t.count("Difficult Terrain: ")).is_equal(1)
+
+
+## The real core, but its first answer sends the last model on `detour` (offsets in inches from where it stood).
+class DetourCore extends RefCounted:
+	var core: Object
+	var detour: Array
+	var asked: Array = []
+
+	func unit_move(h: int, id: String, cap: int, goal: Vector3, target: String, band: Variant, fast: bool, guard: int, epoch: int, player: bool) -> Dictionary:
+		asked.append(band)
+		var r: Dictionary = core.unit_move(h, id, cap, goal, target, band, fast, guard, epoch, player)
+		if asked.size() == 1:
+			var way := PackedVector3Array([r["trails"][-1][0]])
+			for step: Vector2 in detour:
+				way.append(way[0] + Vector3(step.x, 0.0, step.y) * INCH)
+			way.append(r["trails"][-1][-1])
+			r["trails"][-1] = way
+		return r
+
+	func move_difficult(h: int, id: String, drop: Dictionary) -> Dictionary:
+		return core.move_difficult(h, id, drop)
+
+
+## The squad's way is clear, only the joined Hero's leads through the wood at the end. He rolled nothing, so the unit is asked again with
+## his 6". RED: the squad's models alone were looked at.
+func test_a_joined_heros_detour_counts(epoch: int, wood: bool, test_parameters := [[NEW, true], [NEW, false], [NEW - 1, true]]) -> void:
+	_t = await SkirmishTable.boot(self, "S")
+	_t.need_epoch(epoch)
+	var squad := _t.unit("gf", 2, "Runner", 2, 3, START, -8.0)
+	var hero := _t.unit("gf", 2, "Captain", 1, 3, START, -5.0, {}, ["Hero"])
+	EquipmentDistributor.attach_hero_to_unit(hero, squad)
+	if wood:
+		_forest([-4.5])   # z -3" to 3": beside the straight ways, on the detour
+	var sc := SoloHarness.controller(_t.main)
+	var h := CoreActivation.move_board(sc, null, {squad.unit_id: 3.0})
+	var detour := DetourCore.new()
+	detour.core = sc._core_node_ready()
+	detour.detour = [Vector2(3.0, 3.5), Vector2(8.0, 3.5)]
+	sc._core_node = detour
+	sc._walk_start = {squad.unit_id: 3.0}
+	CoreActivation.ask_move(sc, h, squad, CoreActivation.CAP_RUSH, sc.unit_centre(squad) + Vector3.RIGHT * 9.0 * INCH, null, 15.0)
+	sc._walk_start = 0.0
+	sc._core_node = detour.core
+	sc._core_node.release(h)
+	assert_array(detour.asked).is_equal([15.0, 6.0] if wood else [15.0])

@@ -86,6 +86,7 @@ pub(crate) fn block_landing(state: &State, t: &Terrain, si: usize, dest: V3, ban
         }
     };
     if capped {
+        landing.budget_in = band_in.min(cap_in);
         landing.notes.lines.push(format!("Difficult Terrain: {name} moves at most {cap_in:.0}\"{}", crate::activation::start_step::said(first_in)));
     }
     if let Some(why) = stopped {
