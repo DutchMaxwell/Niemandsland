@@ -28,7 +28,20 @@ func test_large_block_turns_right() -> void:
 	await _turn(20, 1.0)
 
 
-func _turn(count: int, direction: float) -> void:
+## The computer's row of a block that got out without a walk still names where the block stands: the core refuses a
+## block set down elsewhere without its pose.
+func test_the_computers_row_names_the_pose_of_a_block_that_did_not_walk() -> void:
+	var guards := await _guards(10)
+	_main.solo_controller = auto_free(SoloController.new())
+	var epoch := AiActRecorder.rules_epoch
+	AiActRecorder.rules_epoch = AiActRecorder.EPOCH_AOFR_BLOCK_MOVE   # the first rules that know a block's pose
+	var rows := CoreActivation.ai_transcript(_main, guards, {"action": AiDecision.Action.HOLD, "disembarked": true}, null)
+	AiActRecorder.rules_epoch = epoch
+	var placed: Dictionary = rows.filter(func(e: Dictionary) -> bool: return str(e["t"]) == "placed")[0]
+	assert_bool(placed.has("pose")).override_failure_message(str(placed.keys())).is_true()
+
+
+func _guards(count: int) -> GameUnit:
 	var armies: OPRArmyManager = _main.opr_army_manager
 	var unit := {
 		"id": "guards",
@@ -47,7 +60,12 @@ func _turn(count: int, direction: float) -> void:
 	var deadline := Time.get_ticks_msec() + 3000
 	while get_tree().root.get_children().any(loading) and Time.get_ticks_msec() < deadline:
 		await get_tree().process_frame
-	var guards: GameUnit = armies.unit_to_game_unit[army.units[0]]
+	return armies.unit_to_game_unit[army.units[0]]
+
+
+func _turn(count: int, direction: float) -> void:
+	var armies: OPRArmyManager = _main.opr_army_manager
+	var guards := await _guards(count)
 	var tray: RegimentTray = armies.regiments[guards.unit_id].tray
 	var soldier: Node3D = guards.models[0].node
 	var camera := Camera3D.new()
