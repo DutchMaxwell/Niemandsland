@@ -1937,7 +1937,7 @@ func _act(unit: GameUnit, start: Dictionary = {}) -> Dictionary:
 	# The charge gate measures the REAL base-to-base gap, not the coarse centre-to-centre distance (finding
 	# 3): a wide/offset unit whose centres are >12" apart can still have bases inside the 12" charge band —
 	# and must never DECLARE a charge whose true gap exceeds the band (GF/AoF v3.5.1 p.8).
-	var charge_gap := float(bands.get("gap_in", CoreActivation.melee_gap_in(unit, target_unit)))
+	var charge_gap := float(bands.get("gap_in", CoreActivation.at_rest(self, CoreActivation.melee_gap_in.bind(unit, target_unit))))
 	# Versatile Reach (wahl-effect wave): on activation the unit picks one effect for the rest of that
 	# activation: every model in it with this rule either gets +4" shooting range or moves +2" when
 	# charging. The AI picks the CHARGE mode exactly when the +2" turns
