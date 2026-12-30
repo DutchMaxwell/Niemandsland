@@ -332,6 +332,7 @@ var _rules_start_gen := 0                    # a waiter overtaken by a newer que
 var _rules_line_number := 0                  # host: running number of the room's log lines
 var _rules_last_line := ""                   # host: the last log line, carried by every room state
 var _rules_line_written := 0                 # every table: the largest line number written here
+var _rules_line_room := ""                   # every table: the room code the written number belongs to
 var _pending_joins: Array[int] = []   # the relay can reuse a peer ID while its snapshot still waits
 var _states_arrived := 0   # the full states the host has sent this guest
 var _hotseat_turn: TwoHumanTurn = null       # enforced alternation on a hotseat Automatic table (plan 2.T2a)
@@ -427,6 +428,7 @@ var _solo_game_finished: bool = false:       # summary shown after SOLO_GAME_ROU
 	get: return _solo_game_finished or _copy_only
 var _copy_only := false                      # what is left of an online game whose host is gone: to look at and to save, not to play on
 var _host_lost_after := -1                   # at a guest: how many full tables had come when the host was lost, until a later one stands
+var _host_paused := false                    # at a guest: the host is away until it returns or the room is forgotten
 var _result_panel: CanvasLayer = null
 var _match_words := ""                       # the shown result; online it rides the full-state push to a guest who rejoins
 var _solo_cargo_hint_round: int = -1         # #338: passengers-left hint printed once per round
@@ -3530,6 +3532,7 @@ func _stop_play() -> void:
 func _on_left_as_guest() -> void:
 	if _closing:
 		return
+	_host_paused = false
 	_clear_room_rules()
 	get_tree().call_group(&"table_question", "queue_free")   # nobody hears an answer any more
 	var start: Dictionary = save_manager.activation_start
@@ -14458,7 +14461,7 @@ func _rules_link_down() -> bool:
 		return false
 	if _is_reconnecting:
 		return true
-	if not network_manager.is_host and _host_lost_after >= 0:
+	if not network_manager.is_host and _host_paused:
 		return true
 	if network_manager.is_multiplayer_active():
 		return false
@@ -14721,10 +14724,11 @@ func _clear_room_rules() -> void:
 
 
 ## Another room is joined: its log lines start at one, and no earlier line counts as written there.
-func _reset_room_rules_lines() -> void:
+func _reset_room_rules_lines(room_code: String = "") -> void:
 	_rules_line_number = 0
 	_rules_last_line = ""
 	_rules_line_written = 0
+	_rules_line_room = room_code
 
 
 ## The connection or the table is gone: no answer to a board question, no held question about one.
@@ -14826,6 +14830,7 @@ func _change_to_main_menu(scene := "res://scenes/startup_menu.tscn") -> void:
 ## close the relay peer, clear the MultiplayerAPI peer, reset NetworkManager. The next scene is offline.
 func _end_online_session(notify: bool = true) -> void:
 	_is_reconnecting = false
+	_host_paused = false
 	_clear_room_rules()
 	ActionReservation.reset()   # nobody answers a start that waits any more
 	for key: String in _solo_owner_open.keys():
@@ -16579,6 +16584,7 @@ func _release_host_waits() -> void:
 
 
 func _on_network_disconnected() -> void:
+	_host_paused = false
 	_release_host_waits()
 	_update_network_ui(false, false)
 	GameMenu.set_status(network_status_label, "Server disconnected", HouseStyle.TONE_DANGER)
@@ -16801,7 +16807,8 @@ func _on_player_left(peer_id: int) -> void:
 func _on_internet_room_ready(code: String) -> void:
 	_update_network_ui(true, true)
 	_clear_room_rules()
-	_reset_room_rules_lines()
+	_host_paused = false
+	_reset_room_rules_lines(code)
 	_rules_start_asked = false          # new room — the start question must be asked again
 	_owner_requests_instance().unheard.clear()   # nothing kept for the last room's guest is owed to this one
 	var display_code = InternetLobby._format_code(code)
@@ -16829,7 +16836,10 @@ func _on_internet_connected(peer_id: int) -> void:
 	_is_reconnecting = false  # (re)connected — resume presence broadcasts (Fix A)
 	if network_manager == null or not network_manager.is_host:
 		_clear_room_rules()
-		_reset_room_rules_lines()
+		var room_code: String = internet_lobby.room_code if internet_lobby != null else ""
+		if room_code != _rules_line_room:
+			_host_paused = false
+			_reset_room_rules_lines(room_code)
 	# Mirror the server role onto network_manager.is_host: only the ENet host_game()
 	# set it before, so every role-gated host check read false for internet sessions
 	# (RC7). multiplayer.is_server() is backed by the relay peer (_my_peer_id == 1).
@@ -17040,6 +17050,7 @@ func _on_internet_failed(reason: String) -> void:
 
 
 func _on_internet_disconnected() -> void:
+	_host_paused = false
 	_clear_room_rules()
 	_release_host_waits()
 	_update_network_ui(false, false)
@@ -17085,6 +17096,7 @@ func _on_relay_reconnecting() -> void:
 ## Rejoin failed (relay unreachable or the room is gone, e.g. host left). End the
 ## session cleanly with a clear message.
 func _on_relay_reconnect_failed(reason: String) -> void:
+	_host_paused = false
 	_clear_room_rules()
 	_solo_release_owner_waiters()   # #1867: the link is gone — every pending owner wait ends
 	if network_manager != null and network_manager.is_host:
@@ -17109,6 +17121,7 @@ func _on_relay_reconnect_failed(reason: String) -> void:
 ## Guest side: the host dropped but the room is preserved. Wait for it to return (the
 ## host reclaims peer id 1 and re-syncs) instead of treating it as a full disconnect.
 func _on_host_paused() -> void:
+	_host_paused = true
 	if _full_table_build < 0 or save_manager.restore_superseded(_full_table_build):
 		_expire_waiting_table()   # an accepted table can finish, a waiting one needs a fresh push
 		_end_army_panel("join")
@@ -17149,6 +17162,7 @@ func _on_guest_reconnected() -> void:
 ## state re-sync runs over the restored peer link; clear the warning.
 func _on_host_rejoined() -> void:
 	_is_reconnecting = false  # link restored — resume presence broadcasts (Fix A)
+	_host_paused = false
 	if network_manager:
 		# Restore the host role flag for role-gated logic (RC7).
 		network_manager.is_host = multiplayer.is_server()
@@ -17169,6 +17183,7 @@ func _on_host_rejoined() -> void:
 		if _army_panel.building_army():
 			network_manager.broadcast_peer_busy(true)
 	GameMenu.set_status(network_status_label, "Reconnected", HouseStyle.TONE_OK)
+	_sync_rules_switch()
 
 
 # ============================================================================
