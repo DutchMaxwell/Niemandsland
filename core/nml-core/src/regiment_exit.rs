@@ -1,7 +1,7 @@
 //! GF Core Rules v3.6.1 p. 2, Transport: a unit leaves by any move action and stays fully within 6" of the transport.
 //! An AoF: Regiments unit leaves as the ranked block it is, so one spot and one facing place all of its bases.
 
-use crate::deployment::{impossible_rest, JudgedBase};
+use crate::deployment::{cannot_stand, JudgedBase};
 use crate::regiment::obb_disc_gap_m;
 use crate::terrain::{Obb, Terrain};
 
@@ -53,10 +53,14 @@ impl Exit<'_> {
         if n == 0 || n != self.slots.len() {
             return false;
         }
-        bases.extend_from_slice(self.others);
+        // Only a base the block can reach can stand in its way.
+        let span = self.slots.iter().zip(self.half).map(|(s, h)| s[0].hypot(s[1]) + h[0].hypot(h[1])).fold(0.0, f64::max);
+        bases.extend(self.others.iter().filter(|o| {
+            (o.pos.0 - at.0).hypot(o.pos.1 - at.1) <= span + o.radius.max(o.semi_x.hypot(o.semi_z))
+        }).copied());
         let block: Vec<i64> = (0..bases.len()).map(|i| if i < n { 0 } else { -1 }).collect();
         // The block's ordinary ground check reads a building's inside too, which `impossible_rest` does not.
-        impossible_rest(&bases, &block, board).iter().all(|&(i, _)| i >= n)
+        !cannot_stand(&bases, n, &block, board)
             && crate::regiment_terrain::may_sweep(board, &rects, false, false, crate::acts::CURRENT_RULES_EPOCH)
     }
 
