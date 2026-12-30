@@ -120,6 +120,18 @@ fn the_reach_to_a_marker_counts_the_roll() {
     assert_eq!(crate::gate::reach_held_in(&left, &belt(-1..0), 0, 10.5, from, to, NEW), None, "the wood is left with the roll");
 }
 
+/// A flying Hero is not held by the wood, but he goes with his squad: without a roll of his own the unit gets 6". RED: 9".
+#[test]
+fn the_reach_to_a_marker_counts_a_flying_hero_too() {
+    let (mut st, _) = facing(&[], &["Flying"], 0, 20.0, NEW);
+    let to = [(10.5 * IN2M) as f32, 0.0, 0.0];
+    for (own, held) in [([3.0, 0.0], Some(6.0)), ([3.0, 3.0], Some(9.0)), ([0.0, 3.0], Some(6.0))] {
+        st.walk_start = rolled(&st, own);
+        assert_eq!(crate::gate::reach_held_in(&st, &belt(-1..6), 0, 10.5, [0.0; 3], to, NEW), held, "{own:?} rolled");
+        assert_eq!(crate::gate::reach_held_in(&st, &crate::terrain::Terrain::default(), 0, 10.5, [0.0; 3], to, NEW), None, "open ground");
+    }
+}
+
 /// The gate before the declaration reads the same limit.
 #[test]
 fn the_gate_offers_the_charge_the_roll_makes() {
