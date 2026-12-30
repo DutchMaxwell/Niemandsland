@@ -101,6 +101,41 @@ func _x(gu: GameUnit) -> float:
 	return (gu.models[0] as ModelInstance).node.global_position.x / INCH
 
 
+## Hand-built 2" step (SandboxTerrainProp with a 2" upper floor slab): its open western edge lies at
+## exact `edge_x_in` spanning x in [edge_x_in, edge_x_in + 5.4"], z in [-1.25", +1.25"].
+func _spawn_2in_step(edge_x_in: float) -> void:
+	var prop := SandboxTerrainProp.new()
+	prop.configure("step_2in", ObjectManager.SandboxPropKind.RUIN, Vector2(9.0, 6.0), [0.0, 2.0])
+	prop.rotation.y = PI
+	prop.position = Vector3((edge_x_in + 0.9) * INCH, 0.0, -1.75 * INCH)
+	_t.main.object_manager.add_child(prop)
+
+
+## Live readout of one drag of `who` by `dx` inches across the table, cancelled before release.
+func _live_drag(who: String, dx: float, cap: int) -> Dictionary:
+	var held := _held(who)
+	var om: ObjectManager = _t.main.object_manager
+	var node: Node3D = (held[0] as ModelInstance).node
+	var from := node.global_position
+	var cam: Camera3D = _t.main.get_viewport().get_camera_3d()
+	om._deselect_all()
+	for m in held:
+		om._add_to_selection((m as ModelInstance).node)
+	om.set_movement_cap(cap)
+	om._start_dragging(cam.unproject_position(Vector3(from.x, 0.0, from.z)))
+	om._update_drag(cam.unproject_position(Vector3(from.x + dx * INCH, 0.0, from.z)))
+	await _t.runner.simulate_frames(1)
+	var out := {
+		"x": (node.global_position.x - from.x) / INCH,
+		"hero_x": _x(_seer) - HERO_X,
+		"hud": _t.main.distance_label.text,
+		"label": om._drag_label.text if om._drag_label != null else "",
+	}
+	om._cancel_drag()
+	await _t.runner.simulate_frames(2)
+	return out
+
+
 ## The figures a player holds: the Hero alone ("hero", "lone"), the whole unit grabbed at him ("by_hero") or at one of its
 ## own models ("by_unit").
 func _held(who: String) -> Array:
@@ -435,3 +470,54 @@ func test_the_joined_heros_ring_shows_the_squads_roll(epoch: int, test_parameter
 	assert_str(_ring(_seer)).contains("Advance %d\"" % (6 + more))
 	var went := await _drag("hero", 11.0)
 	assert_float(went).override_failure_message("%.2f\"\n%s" % [went, _said()]).is_between(5.7 + more, 6.05 + more)
+
+
+## .450: the ruler of a joined unit counts every dragged member with its own rules. A Flying anchor
+## crosses the 2" slab bare while its walking Hero pays the climb.
+func test_the_ruler_counts_every_dragged_member_of_a_joined_unit() -> void:
+	await _table("H", {"own": [[], ["Flying"]], "limit": false})
+	_spawn_2in_step(HERO_X + 3.0)
+	await _t.runner.simulate_frames(3)
+	var live: Dictionary = await _live_drag("by_unit", 5.0, ObjectManager.MovementCap.OFF)
+	var anchor_x := float(live["x"])
+	var hero_x := float(live["hero_x"])
+	assert_float(anchor_x).override_failure_message("flying anchor went %.2f\", expected 5.0\"" % anchor_x).is_equal_approx(5.0, 0.1)
+	assert_float(hero_x).override_failure_message("walking Hero went %.2f\", expected 5.0\"" % hero_x).is_equal_approx(5.0, 0.1)
+	assert_str(str(live["hud"])).override_failure_message("ruler read '%s', expected the walking Hero's 7.0\" over the 2\" step" % live["hud"]) \
+		.starts_with("7.0\"")
+	assert_str(str(live["label"])).override_failure_message("ruler label read '%s'" % live["label"]).contains("2.0\" climb")
+
+
+## .450 with Enforce Movement Limit on: the same walking Hero's climb lifts the whole formation's
+## measured cost, so the strict cap stops the Flying anchor at 4" flat (6" priced).
+func test_the_strict_cap_counts_every_dragged_member_of_a_joined_unit() -> void:
+	await _table("H", {"own": [[], ["Flying"]]})
+	_spawn_2in_step(HERO_X + 3.0)
+	await _t.runner.simulate_frames(3)
+	var live: Dictionary = await _live_drag("by_unit", 5.0, ADVANCE)
+	var anchor_x := float(live["x"])
+	assert_float(anchor_x).override_failure_message("flying anchor reached %.2f\"; the walking Hero's climb must stop the formation near 4.0\"" % anchor_x) \
+		.is_between(3.7, 4.1)
+	assert_str(str(live["hud"])).override_failure_message("HUD read '%s', expected '6.0/6.0\"'" % live["hud"]).starts_with("6.0/6.0\"")
+
+
+## .452: outside an open activation the fallback Difficult check reads each dragged member's own
+## rules, not the grabbed anchor's alone. A Flying anchor must not carry a walking Hero through forest.
+func test_outside_an_activation_the_fallback_reads_each_members_rules() -> void:
+	await _table("S", {"forest": true})
+	for m: ModelInstance in _seer.models + _guard.get_alive_models():
+		_place(m, -30.0, 6.0)
+	var ai_seer: GameUnit = _t.main.opr_army_manager.get_all_game_units().filter(func(u: GameUnit) -> bool:
+		return int(u.unit_properties.get("player_id", 0)) == 2 and u.is_attached())[0]
+	var ai_guard: GameUnit = ai_seer.get_attached_to()
+	_place(ai_seer.models[0], HERO_X, 0.0)
+	for i in ai_guard.models.size():
+		_place(ai_guard.models[i], HERO_X, 1.8 * (i + 1))
+	ai_guard.unit_properties["special_rules"] = (ai_guard.unit_properties.get("special_rules", []) as Array) + ["Flying"]
+	var held: Array = ai_guard.get_alive_models() + ai_seer.models
+	var anchor: Node3D = (held[0] as ModelInstance).node
+	var from := anchor.global_position
+	await _t.walk(ai_seer, 10.0, 0.0, RUSH, held)
+	var went := Vector2(anchor.global_position.x - from.x, anchor.global_position.z - from.z).length() / INCH
+	assert_float(went).override_failure_message("flying anchor let the walking Hero through the forest to %.2f\", expected the 6\" Difficult cap" % went) \
+		.is_between(5.7, 6.05)

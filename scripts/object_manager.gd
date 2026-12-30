@@ -1821,7 +1821,7 @@ func _stop_dragging() -> void:
 			var final_pos = _drag_anchor_object.global_position
 			final_pos.y = 0.0  # table surface level
 			var final_path := MoveLedger.with_final(_drag_path_points, Vector2(final_pos.x, final_pos.z))
-			var arc_inches := priced_walk_inches(final_path, _drag_anchor_object)
+			var arc_inches := float(_trim_drag_walk(final_path, 0.0, false).get("total_in", 0.0))
 			if arc_inches > 0.1:  # Only emit if actually moved
 				distance_changed.emit(arc_inches + _prior_readout_inches(), _drag_anchor_position, final_pos)
 
@@ -3276,6 +3276,51 @@ func priced_walk_inches(path: PackedVector2Array, node: Node3D) -> float:
 	return float(_trim_drag_path(path, 0.0, node, false)["total_in"])
 
 
+## One member's path for a shared drag: the anchor's polyline shifted to that member's base.
+func _member_drag_path(path: PackedVector2Array, obj: Node3D) -> PackedVector2Array:
+	if obj == _drag_anchor_object:
+		return path
+	var start: Vector3 = _drag_start_positions[obj]
+	var off := Vector2(start.x - _drag_anchor_position.x, start.z - _drag_anchor_position.z)
+	return MoveLedger.translated(path, off)
+
+
+## The dragged formation's walk: every painted member priced with its own rules (Flying, Strider,
+## Skirmish, climb), the costliest binding the ruler, and the common anchor path cut where the
+## first member runs out of budget.
+func _trim_drag_walk(path: PackedVector2Array, max_len_m: float, strict: bool) -> Dictionary:
+	var members: Array[Node3D] = []
+	for obj in _drag_start_positions:
+		if is_instance_valid(obj) and _trail_radius_for(obj) > 0.0:
+			members.append(obj)
+	if members.is_empty():
+		return _trim_drag_path(path, max_len_m, _drag_anchor_object, strict)
+	var base := path
+	var reason := ""
+	var capped := false
+	if max_len_m > 0.0 and path.size() >= 2:
+		var allowed_m := INF
+		for obj in members:
+			var w := _trim_drag_path(_member_drag_path(path, obj), max_len_m, obj, strict)
+			allowed_m = minf(allowed_m, MoveLedger.length_meters(w["points"] as PackedVector2Array))
+			capped = capped or bool(w.get("capped", false))
+			if reason.is_empty() and not str(w.get("blocked_reason", "")).is_empty():
+				reason = str(w["blocked_reason"])
+		if allowed_m < MoveLedger.length_meters(path) - 0.0001:
+			base = MoveLedger.truncate_to_length(path, allowed_m)
+			capped = true
+	var best := {}
+	for obj in members:
+		var w := _trim_drag_path(_member_drag_path(base, obj), 0.0, obj, false)
+		if best.is_empty() or float(w.get("total_in", 0.0)) > float(best.get("total_in", 0.0)):
+			best = w
+	var out := best.duplicate()
+	out["points"] = base
+	out["capped"] = capped
+	out["blocked_reason"] = reason
+	return out
+
+
 static func travel_label(total_in: float, climb_in: float) -> String:
 	return ("%.1f\" (incl. %.1f\" climb)" % [total_in, climb_in]) if climb_in > 0.05 else ("%.1f\"" % total_in)
 
@@ -3372,7 +3417,7 @@ func _update_drag(screen_pos: Vector2) -> void:
 			var from_pt: Vector2 = committed[committed.size() - 1] if not committed.is_empty() else desired
 			if arc_cap > 0.0:
 				var candidate := MoveLedger.with_final(committed, desired)
-				drag_walk = _trim_drag_path(candidate, arc_cap, _drag_anchor_object, _strict_cap_meters > 0.0)
+				drag_walk = _trim_drag_walk(candidate, arc_cap, _strict_cap_meters > 0.0)
 				var cut: PackedVector2Array = drag_walk["points"]
 				drag_capped = bool(drag_walk.get("capped", false))
 				climb_reason = str(drag_walk.get("blocked_reason", ""))
@@ -3388,7 +3433,7 @@ func _update_drag(screen_pos: Vector2) -> void:
 					if _strict_cap_meters > 0.0:
 						_strict_cap_meters = difficult_m
 					_movement_cap_meters = difficult_m
-					drag_walk = _trim_drag_path(MoveLedger.with_final(committed, head), difficult_m, _drag_anchor_object, _strict_cap_meters > 0.0)
+					drag_walk = _trim_drag_walk(MoveLedger.with_final(committed, head), difficult_m, _strict_cap_meters > 0.0)
 					drag_capped = drag_capped or bool(drag_walk.get("capped", false))
 					if climb_reason.is_empty():
 						climb_reason = str(drag_walk.get("blocked_reason", ""))
@@ -3433,8 +3478,8 @@ func _update_drag(screen_pos: Vector2) -> void:
 		var consumed_inches: float = _horizontal_distance(_drag_anchor_position, current_anchor_pos) * METERS_TO_INCHES
 		var climb_in: float = 0.0
 		if have_path and not _drag_path_points.is_empty():
-			var walk: Dictionary = drag_walk if not drag_walk.is_empty() else _trim_drag_path(
-					MoveLedger.with_final(_drag_path_points, head), 0.0, _drag_anchor_object, false)
+			var walk: Dictionary = drag_walk if not drag_walk.is_empty() else _trim_drag_walk(
+					MoveLedger.with_final(_drag_path_points, head), 0.0, false)
 			consumed_inches = float(walk.get("total_in", consumed_inches))
 			climb_in = float(walk.get("climb_in", 0.0))
 
@@ -3471,8 +3516,8 @@ func _update_drag(screen_pos: Vector2) -> void:
 
 ## Ticket 12 (DRAG-BAND-DIFFICULT): the core's drop check decides for a unit whose activation is open on the core move
 ## path - its answer for the models where this frame's head (`b`, after `committed`) puts them, the same test that refuses
-## the drop (any model, any drop of this move, the Difficult debuff). Every other drag asks the stateless core door with the
-## unit's rules, the shifted legs and the terrain overlay: the same question without an open session.
+## the drop (any model, any drop of this move, the Difficult debuff). Every other drag asks the stateless core door with
+## each dragged member's own unit rules, the shifted legs and the terrain overlay: the same question without an open session.
 func _drag_touches_difficult(committed: PackedVector2Array, a: Vector2, b: Vector2) -> bool:
 	var main := get_node_or_null("/root/Main")
 	var gu := _activation_unit_of(_cap_anchor_model_node())
@@ -3482,22 +3527,20 @@ func _drag_touches_difficult(committed: PackedVector2Array, a: Vector2, b: Vecto
 			return core == 1
 	if gu == null or terrain_overlay == null or not terrain_overlay.has_method("sight"):
 		return false
-	var legs := PackedFloat64Array()
+	var sight: Object = terrain_overlay.sight()
 	for obj in _drag_start_positions:
-		if not is_instance_valid(obj):
-			continue
-		var radius := _trail_radius_for(obj)
-		if radius <= 0.0:
+		var radius := _trail_radius_for(obj) if is_instance_valid(obj) else 0.0
+		var unit: GameUnit = _drag_unit_of(obj) if radius > 0.0 else null
+		if unit == null:
 			continue
 		var start: Vector3 = _drag_start_positions[obj]
 		var off := Vector2(start.x - _drag_anchor_position.x, start.z - _drag_anchor_position.z)
-		legs.append_array(PackedFloat64Array([a.x + off.x, a.y + off.y, b.x + off.x, b.y + off.y, radius]))
-	if legs.is_empty():
-		return false
-	var rules: Array = []
-	rules.assign(AuraPicks.kept_rules(gu))
-	return bool(CoreActivation.rules_core().drag_difficult(rules, legs,
-		terrain_overlay.sight(), AiActRecorder.rules_epoch))
+		var rules: Array = []
+		rules.assign(AuraPicks.kept_rules(unit))
+		var leg := PackedFloat64Array([a.x + off.x, a.y + off.y, b.x + off.x, b.y + off.y, radius])
+		if bool(CoreActivation.rules_core().drag_difficult(rules, leg, sight, AiActRecorder.rules_epoch)):
+			return true
+	return false
 
 
 ## Start measuring distance from a point on the table
