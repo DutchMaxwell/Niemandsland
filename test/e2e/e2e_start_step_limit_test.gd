@@ -10,6 +10,7 @@ const START := -10.0
 var _t: SkirmishTable
 var _was_enforced: bool
 var _said := ""
+var _cap := 0.0
 
 
 func before_test() -> void:
@@ -24,47 +25,49 @@ func after_test() -> void:
 	_t = null
 
 
+func _forest(xs: Array) -> void:
+	var o: Node3D = _t.main.terrain_overlay
+	for x: float in xs:
+		for z: float in [-1.5, 1.5]:
+			o.grid_cells[o.world_to_cell(Vector3(x * INCH, 0.0, z * INCH))] = TerrainRules.TerrainType.FOREST
+	_t.main.object_manager.movement_capped.connect(func(_walked: float, cap: float, _dry: bool, why: String) -> void:
+		_said = why
+		_cap = cap)
+
+
+func _x(m: ModelInstance) -> float:
+	return m.node.global_position.x / INCH - START
+
+
 ## A unit that rolled its inches Rushes 18" along x with `wood` in its way (the 3" squares around these x). Answers what it rolled and
-## how far it went. A joined Hero without the rule goes his 6" first ("Hero first"), or the unit goes its rolled inches first and both
-## go on together ("together").
-func _rush(seat: String, sys: String, faction: String, wood: Array, epoch: int, rules: Array = ["Bounding"], hero := "") -> Array:
+## how far it went.
+func _rush(seat: String, sys: String, faction: String, wood: Array, epoch: int, rules: Array = ["Bounding"]) -> Array:
 	_t = await SkirmishTable.boot(self, seat)
 	_t.need_epoch(epoch)
 	var u := _t.unit(sys, 1, "Runner", 1, 3, START, 0.0, {}, rules)
 	u.unit_properties["faction_folder"] = faction
 	_t.unit(sys, 2, "Foe", 1, 3, 0.0, 20.0)
 	(u.models[0] as ModelInstance).node.add_to_group("miniature")
-	var captain: GameUnit = _t.unit(sys, 1, "Captain", 1, 3, START, 2.0, {}, ["Hero"]) if hero != "" else null
-	if captain != null:
-		(captain.models[0] as ModelInstance).node.add_to_group("miniature")
-		EquipmentDistributor.attach_hero_to_unit(captain, u)
-	var o: Node3D = _t.main.terrain_overlay
-	for x: float in wood:
-		for z: float in [-1.5, 1.5]:
-			o.grid_cells[o.world_to_cell(Vector3(x * INCH, 0.0, z * INCH))] = TerrainRules.TerrainType.FOREST
-	_t.main.object_manager.movement_capped.connect(func(_walked: float, _cap: float, _dry: bool, why: String) -> void: _said = why)
+	_forest(wood)
 	assert_bool(await _t.start(u)).override_failure_message("fixture: %s" % [_t.lines]).is_true()
 	var rolled := CoreActivation.rolled_inches(u)
 	assert_bool(rolled > 0.0).override_failure_message("fixture: nothing rolled: %s" % [_t.lines]).is_equal(rules.has("Bounding"))
-	if hero == "Hero first":
-		await _t.walk(u, 6.0, 0.0, CoreActivation.CAP_RUSH, [captain.models[0]])
-	elif hero == "together":
-		await _t.walk(u, rolled, 0.0, CoreActivation.CAP_RUSH, [u.models[0]])
-	await _t.walk(u, 18.0, 0.0, CoreActivation.CAP_RUSH, [u.models[0]] + ([captain.models[0]] if hero == "together" else []))
-	return [rolled, (u.models[0] as ModelInstance).node.global_position.x / INCH - START]
+	await _t.walk(u, 18.0, 0.0, CoreActivation.CAP_RUSH)
+	return [rolled, _x(u.models[0])]
 
 
 func test_the_rolled_inches_come_on_top_of_the_six(seat: String, sys: String, faction: String, test_parameters := [
 	["S", "gff", "human_inquisition"], ["H", "gff", "human_inquisition"], ["O", "gff", "human_inquisition"], ["H", "aof", "goblins"]]) -> void:
 	var went := await _rush(seat, sys, faction, [-4.5, -1.5, 1.5], NEW)
 	assert_float(went[1]).override_failure_message("rolled %s: %s" % [went[0], _t.lines]).is_equal_approx(6.0 + went[0], 0.06)
-	assert_str(_said).is_equal("Difficult terrain: %.0f\" cap" % (6.0 + went[0]))
+	assert_float(_cap).is_equal_approx(6.0 + went[0], 0.01)
+	assert_str(_said).is_equal("Difficult terrain: 0.0\" left")
 
 
 func test_an_older_game_keeps_the_six() -> void:
 	var went := await _rush("H", "gff", "human_inquisition", [-4.5, -1.5, 1.5], NEW - 1)
 	assert_float(went[1]).override_failure_message("rolled %s: %s" % [went[0], _t.lines]).is_equal_approx(6.0, 0.06)
-	assert_str(_said).is_equal("Difficult terrain: 6\" cap")
+	assert_float(_cap).is_equal_approx(6.0, 0.01)
 
 
 ## It starts in the wood and has left it when the roll is used up: the Rush after it is free.
@@ -78,8 +81,61 @@ func test_a_unit_without_a_roll_keeps_the_six() -> void:
 	assert_float(went[1]).override_failure_message("%s" % [_t.lines]).is_equal_approx(6.0, 0.06)
 
 
-## The Hero rolled nothing. When he has walked already, the model in the hand still has its own rolled inches; when it has walked them
-## and both are picked up, each of the two has 6" left.
-func test_a_hero_without_the_roll_does_not_shorten_the_others(hero: String, test_parameters := [["Hero first"], ["together"]]) -> void:
-	var went := await _rush("H", "gff", "human_inquisition", [-4.5, -1.5, 1.5], NEW, ["Bounding"], hero)
-	assert_float(went[1]).override_failure_message("rolled %s: %s" % [went[0], _t.lines]).is_equal_approx(6.0 + went[0], 0.06)
+## Two models that rolled and a joined Hero who did not, all in a line across the way, the wood 4" ahead of them.
+func _squad_and_hero(sys: String, faction: String) -> Array:
+	_t = await SkirmishTable.boot(self, "H")
+	_t.need_epoch(NEW)
+	var squad := _t.unit(sys, 1, "Runner", 2, 3, START, 0.0, {}, ["Bounding"])
+	squad.unit_properties["faction_folder"] = faction
+	var hero := _t.unit(sys, 1, "Captain", 1, 3, START, 2.4, {}, ["Hero"])
+	EquipmentDistributor.attach_hero_to_unit(hero, squad)
+	_t.unit(sys, 2, "Foe", 1, 3, 0.0, 20.0)
+	for m: ModelInstance in squad.models + hero.models:
+		m.node.add_to_group("miniature")
+	_forest([-4.5, -1.5, 1.5])
+	assert_bool(await _t.start(squad)).override_failure_message("fixture: %s" % [_t.lines]).is_true()
+	var rolled := CoreActivation.rolled_inches(squad)
+	assert_bool(rolled > 0.0).override_failure_message("fixture: nothing rolled: %s" % [_t.lines]).is_true()
+	assert_dict(CoreActivation.start_inches(squad)).override_failure_message("fixture: the Hero rolled too").is_equal({squad.unit_id: rolled})
+	return [squad, hero, rolled]
+
+
+func _assert_went(squad: GameUnit, squad_in: float, hero: GameUnit, hero_in: float) -> void:
+	for m: ModelInstance in squad.models:
+		assert_float(_x(m)).override_failure_message("squad: %s" % [_t.lines]).is_equal_approx(squad_in, 0.06)
+	assert_float(_x(hero.models[0])).override_failure_message("Hero: %s" % [_t.lines]).is_equal_approx(hero_in, 0.06)
+	assert_int(_t.count("allowance is")).override_failure_message("%s" % [_t.lines]).is_equal(0)
+
+
+## The squad goes its rolled inches, then all three are picked up together: each of them has 6" left, whoever is picked first.
+func test_what_is_left_is_each_models_own(sys: String, faction: String, hero_first: bool, test_parameters := [
+	["gf", "human_inquisition", false], ["aof", "goblins", true]]) -> void:
+	var f := await _squad_and_hero(sys, faction)
+	var squad: GameUnit = f[0]
+	var hero: GameUnit = f[1]
+	await _t.walk(squad, f[2], 0.0, CoreActivation.CAP_RUSH, squad.models)
+	_assert_went(squad, f[2], hero, 0.0)
+	await _t.walk(squad, 18.0, 0.0, CoreActivation.CAP_RUSH, hero.models + squad.models if hero_first else squad.models + hero.models)
+	_assert_went(squad, f[2] + 6.0, hero, 6.0)
+	assert_float(_cap).is_equal_approx(6.0, 0.01)
+	assert_str(_said).is_equal("Difficult terrain: 0.0\" left")
+
+
+## The Hero has walked and stays where he is: the squad in the hand still has its 6" and its rolled inches.
+func test_a_hero_who_walked_does_not_shorten_the_squad() -> void:
+	var f := await _squad_and_hero("gf", "human_inquisition")
+	await _t.walk(f[0], 6.0, 0.0, CoreActivation.CAP_RUSH, f[1].models)
+	_assert_went(f[0], 0.0, f[1], 6.0)
+	await _t.walk(f[0], 18.0, 0.0, CoreActivation.CAP_RUSH, f[0].models)
+	_assert_went(f[0], f[2] + 6.0, f[1], 6.0)
+
+
+## The Hero has gone 7" beside the wood and is in the hand when the squad gets there: nothing is left, so the hand goes no further, with
+## the first move of the mouse as with the next.
+func test_a_hand_with_nothing_left_stops_at_the_wood() -> void:
+	var f := await _squad_and_hero("gf", "human_inquisition")
+	await _t.walk(f[0], -7.0, 0.0, CoreActivation.CAP_RUSH, f[1].models)
+	_assert_went(f[0], 0.0, f[1], -7.0)
+	await _t.walk(f[0], 9.0, 0.0, CoreActivation.CAP_RUSH, f[0].models + f[1].models)
+	_assert_went(f[0], 0.0, f[1], -7.0)
+	assert_str(_said).is_equal("Difficult terrain: 0.0\" left")
