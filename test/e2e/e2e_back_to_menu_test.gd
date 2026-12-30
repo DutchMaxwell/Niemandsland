@@ -8,6 +8,7 @@ extends GdUnitTestSuite
 ## Real: scenes/main.tscn as the current scene, the real cards and their buttons, the real menu scene.
 
 const E2EBoot := preload("res://test/e2e/e2e_boot.gd")
+const ReplacedTable := preload("res://test/support/replaced_table_facade.gd")
 const MENU := "scenes/startup_menu.tscn"
 
 
@@ -157,17 +158,15 @@ func _press(title: String, text: String) -> void:
 func test_end_battle_during_a_restore(timeout := 60000) -> void:
 	var path := "user://end_battle_restore.nml"
 	assert_int(_main.save_manager.save_game(path)).is_equal(OK)
-	_main._solo_ai_busy = true
-	_main._solo_batch = false
 	var loading := [false]
 	(func() -> void:
-		await _main._on_load_file_selected(path)
+		await ReplacedTable.load_while_computer_plays(_main, path)
 		loading[0] = true
 	).call()
 	var deadline := Time.get_ticks_msec() + 5000
-	while not _main._solo_leaving and Time.get_ticks_msec() < deadline:
+	while not ReplacedTable.leaving(_main) and Time.get_ticks_msec() < deadline:
 		await get_tree().process_frame
-	assert_bool(_main._solo_leaving).override_failure_message("the load never waited for the computer").is_true()
+	assert_bool(ReplacedTable.leaving(_main)).override_failure_message("the load never waited for the computer").is_true()
 	DirAccess.remove_absolute(ProjectSettings.globalize_path(path))
 	_main.end_battle_btn.pressed.emit()
 	await _leaves(func() -> void: _press("End Battle", "Yes, Exit"))
