@@ -1794,6 +1794,7 @@ mod speed_debuff_plan;
 mod speed_debuff_estimate;
 mod joined_passage;
 mod joined_passage_drop;
+mod start_step_charge;
 mod start_step_computer;
 mod start_step_limit;
 mod joined_passage_plan;

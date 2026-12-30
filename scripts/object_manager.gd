@@ -1013,6 +1013,13 @@ static func is_parked(node: Node3D) -> bool:
 	return node.get_meta("deleted", false) or node.get_meta("embarked", false)
 
 
+## Lands a turn the keys hold, R or Shift+R, where it stands.
+func land_held_turn() -> void:
+	if turn_is_held():
+		commit_rotation_capture()
+	_is_rotating = false
+
+
 ## The one end of all that this table holds, turns or lowers. It goes down where it is, as with the mouse and the key. Or it goes `back` to where the
 ## player took it up, and the gesture leaves nothing to tell or to undo. Afterwards no frame and no released key moves a figure.
 func put_down(back := false) -> void:
@@ -2646,9 +2653,7 @@ static func _should_auto_face(obj: Node3D) -> bool:
 ## Another player's table loads: input is blocked, the release of the mouse button and of R included. So what is held goes back
 ## to where it was picked up, at every table, and no gesture waits for an end that would never come.
 func end_held_input() -> void:
-	if _is_rotating:
-		commit_rotation_capture()
-	_is_rotating = false
+	land_held_turn()
 	_cancel_drag()
 	_is_box_selecting = false
 	_destroy_box_select_rect()
