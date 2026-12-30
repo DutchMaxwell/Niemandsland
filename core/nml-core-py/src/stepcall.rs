@@ -193,6 +193,10 @@ fn lines_of(lines: &[LogLine]) -> Value {
     Value::Array(lines.iter().map(|l| json!({"rule": l.rule, "category": l.category as i64, "side": l.side, "text": l.text, "detail": l.detail.as_deref().unwrap_or("")})).collect())
 }
 
+fn line_casters_of(casters: &[Option<String>]) -> Option<Value> {
+    casters.iter().any(Option::is_some).then(|| Value::Array(casters.iter().map(|c| json!(c.as_deref().unwrap_or(""))).collect()))
+}
+
 fn landings_of(state: &State, landings: &[Landing]) -> Value {
     Value::Array(landings.iter().map(|l| {
         let models = Value::Array(l.models.iter().map(|m| json!({"at": [m.at[0] as f32 as f64, m.at[1] as f32 as f64, m.at[2] as f32 as f64], "slot": m.slot as i64, "wounds_left": m.wounds_left, "dead": m.dead})).collect());
@@ -224,7 +228,7 @@ pub fn refused(index: usize, reason: &str) -> Value {
 pub fn run(statics: &[UnitStatic], state: &State, unit: &str, terrain: &Terrain, seams: Seams, t: &[Input], enforce: bool) -> (Value, Option<State>) {
     let mut next = None;
     let out = match step_activation(statics, state, unit, terrain, seams, t, enforce) {
-        ActStep::NeedRoll { index, faces, kind, count, target, owner, owner_key, caster_slot, strike, lines, landings } => {
+        ActStep::NeedRoll { index, faces, kind, count, target, owner, owner_key, caster_slot, strike, lines, line_casters, landings } => {
             let mut out = json!({
                 "step": "need_roll", "index": index as i64, "faces": faces as i64, "kind": kind, "count": count,
                 "target": target, "owner": owner, "owner_key": owner_key, "strike": strike.map_or(-1, |n| n as i64),
@@ -233,15 +237,21 @@ pub fn run(statics: &[UnitStatic], state: &State, unit: &str, terrain: &Terrain,
             if let Some(slot) = caster_slot {
                 out["caster_slot"] = json!(slot);
             }
+            if let Some(lc) = line_casters_of(&line_casters) {
+                out["line_casters"] = lc;
+            }
             out
         }
         ActStep::Open => json!({"step": "open"}),
         // P4.0-5 / CC-9a: the same answer shape as the Godot seam's `need_choice`, with lines and landings before the choice.
-        ActStep::NeedChoice { id, options, owner, wounds, deadly, lines, landings, parry, payers } => {
+        ActStep::NeedChoice { id, options, owner, wounds, deadly, lines, line_casters, landings, parry, payers } => {
             let mut out = json!({
                 "step": "need_choice", "id": id, "options": options, "owner": owner, "wounds": wounds, "deadly": deadly,
                 "lines": lines_of(&lines), "landings": landings_of(state, &landings),
             });
+            if let Some(lc) = line_casters_of(&line_casters) {
+                out["line_casters"] = lc;
+            }
             if !payers.is_empty() {
                 out["payers"] = json!(payers);
             }
@@ -258,9 +268,12 @@ pub fn run(statics: &[UnitStatic], state: &State, unit: &str, terrain: &Terrain,
         }
         ActStep::Refused { index, reason } => refused(index, &reason),
         ActStep::Cancelled { lines } => json!({"step": "cancelled", "lines": lines_of(&lines)}),
-        ActStep::Done { state: s, lines, landings, revived: ids, .. } => {
+        ActStep::Done { state: s, lines, line_casters, landings, revived: ids, .. } => {
             let mut answer = json!({"step": "done", "lines": lines_of(&lines), "landings": landings_of(state, &landings), "delta": delta_array(state, &s),
                 "illegal": legal::illegal_json(&s, &legal::landing_illegal(state, &s, terrain, seams.rules_epoch))});
+            if let Some(lc) = line_casters_of(&line_casters) {
+                answer["line_casters"] = lc;
+            }
             // The Godot seam's start answer: what it restored, and no delta row.
             if t.get(1) == Some(&Input::Start) {
                 let (revived, healed) = restored_of(state, &s, &ids);
