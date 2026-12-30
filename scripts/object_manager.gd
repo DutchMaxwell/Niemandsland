@@ -5362,17 +5362,18 @@ func _sort_block_home(army_manager, regiment: Regiment) -> void:
 
 
 ## The glide of Sort Table is only a picture and gives way: it moves the piece only while that stands where the glide itself has put it last, and
-## turns it only while it faces as the glide has left it. Whoever places it ends the glide, its end point included.
+## turns it only while it faces as the glide has left it. Whoever places it ends the glide, its end point included. The height does not count: a
+## figure put down just before the sort is still being lowered.
 func _glide_home(piece: Node3D, home: Vector3, facing: Vector3, duration: float) -> void:
 	if piece.has_meta("glide"):
 		(piece.get_meta("glide") as Tween).kill()   # a second sort goes on from here
 	var from := piece.global_position
 	var from_facing := piece.rotation
-	var own := [from, piece.basis]
+	var own := [Vector2(from.x, from.z), piece.basis]
 	var step := func(t: float) -> void:
-		if piece.global_position == own[0]:
+		if own[0].is_equal_approx(Vector2(piece.global_position.x, piece.global_position.z)):
 			piece.global_position = home if t >= 1.0 else from.lerp(home, t)
-			own[0] = piece.global_position
+			own[0] = Vector2(piece.global_position.x, piece.global_position.z)
 		if piece.basis.is_equal_approx(own[1]):
 			piece.rotation = from_facing.lerp(facing, t)
 			own[1] = piece.basis

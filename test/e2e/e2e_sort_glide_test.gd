@@ -165,6 +165,24 @@ func test_a_glide_gives_way_to_every_other_place() -> void:
 	assert_vector(stands[1][0]).override_failure_message("its neighbour has stopped too").is_equal(_homes()[1])
 
 
+## The sort comes while a figure that was just put down is still being lowered onto the table: that is no other hand, and it goes home.
+func test_a_figure_put_down_just_before_the_sort_goes_home() -> void:
+	await _table()
+	for i in 5:
+		_node(i).global_position = _homes()[i] + AWAY
+	_pick()
+	var om: Node3D = _t.main.object_manager
+	var at: Vector2 = _t.main.get_viewport().get_camera_3d().unproject_position(_node(0).global_position)
+	om._start_dragging(at)
+	om._update_drag(at + Vector2(40, 20))
+	await _t.runner.simulate_frames(2)
+	om._stop_dragging()
+	om.sort_table(false)
+	await _t.runner.simulate_frames(2)
+	assert_float(_node(0).global_position.y).override_failure_message("fixture: it is not being lowered").is_greater(0.0)
+	assert_array((await _at_rest()).map(func(p: Array) -> Vector3: return p[0])).is_equal(_homes())
+
+
 ## Nobody touches Foe: it is home at the end, also when a second sort comes on its way.
 func test_the_way_home_ends_at_home(again: bool, test_parameters := [[false], [true]]) -> void:
 	await _table()
