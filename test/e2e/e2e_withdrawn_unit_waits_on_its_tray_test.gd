@@ -4,6 +4,7 @@ extends GdUnitTestSuite
 ## player sees it there and places it from there. It does not stand unseen where it was, to come back there on its own.
 
 const Reserve := preload("res://test/support/reserve_facade.gd")
+const ReplacedTable := preload("res://test/support/replaced_table_facade.gd")
 const SAVE := "user://e2e_withdrawn_unit.nml"
 const ELUSIVE := ["Ambush Re-Deployment"]
 
@@ -26,9 +27,9 @@ func _wait_until(done: Callable) -> void:
 
 
 ## The withdrawal question; a loaded game also shows its hint cards.
-func _card() -> PromptCard:
+func _card(title := "Ambush Re-Deployment") -> PromptCard:
 	for c in t.main.find_children("*", "CanvasLayer", true, false):
-		if c is PromptCard and c.title == "Ambush Re-Deployment" and not c.is_queued_for_deletion():
+		if c is PromptCard and c.title == title and not c.is_queued_for_deletion():
 			return c
 	return null
 
@@ -225,6 +226,289 @@ func test_second_wind_does_not_offer_the_withdrawn_unit(seat: String, test_param
 	assert_int(t.main.opr_army_manager.current_round).override_failure_message("the round closed under the question").is_equal(1)
 	(t.main.get_node(NodePath(SecondWindPrompt.CARD_NAME)) as PromptCard).cancel_button.pressed.emit()
 	await _next_round_asks()
+	assert_int(t.main.opr_army_manager.current_round).is_equal(2)
+
+
+## The other question at a round's end, Reinforcement. "First" of player `owner` may be replaced once it is Shaken or destroyed,
+## "Second" of player 1 acts last, "Third" before it.
+func _with_a_carrier(seat: String, owner := 1) -> void:
+	t = await SkirmishTable.boot(self, seat)
+	SoloHarness.instant(t.main, false)
+	if owner == 2 and seat == "O":
+		t.seat_guest(8.0)
+	first = _carrier("First", owner, -8.0)
+	first.is_activated = true
+	second = t.unit("gf", 1, "Second", 3, 1, -4, 0)
+	t.unit("gf", 2, "Enemy", 1, 3, 14, 0).is_activated = true
+
+
+func _carrier(called: String, owner: int, x_in: float) -> GameUnit:
+	var src := OPRApiClient.OPRUnit.new()   # with its army profile: the copy is built from it
+	src.name = called
+	src.size = 3
+	src.quality = 4
+	src.defense = 4
+	src.base_size_round = 25
+	src.game_system = "gf"
+	src.special_rules.assign(["Tough(1)", "Reinforcement"])
+	return t.main.opr_army_manager.create_runtime_unit({"opr_unit": src, "faction_folder": "ratmen_clans"}, owner,
+		range(3).map(func(i: int) -> Vector3: return Vector3((x_in + 1.2 * i) * 0.0254, 0.0, 0.0)), "spawn")
+
+
+func _falls(how: String) -> void:
+	first.is_shaken = how == "shaken"
+	if how == "destroyed":
+		for m: ModelInstance in first.models:
+			m.apply_damage(m.wounds_current)
+
+
+## "Second" ends the round while "First" falls, and the question is there.
+func _asked_at_the_round_end(round_no := 1) -> void:
+	assert_bool(await t.start(second)).is_true()
+	_falls("shaken")
+	t.end(second)
+	await _wait_until(func() -> bool: return _card("Reinforcement") != null or not _asked_on_the_wire().is_empty())
+	assert_int(t.main.opr_army_manager.current_round).override_failure_message("fixture: nobody is asked\n" + "\n".join(t.lines)).is_equal(round_no)
+
+
+## Only models that stand as spawned ones are saved.
+func _can_be_saved() -> void:
+	for unit: GameUnit in t.main.opr_army_manager.get_all_game_units():
+		for m: ModelInstance in unit.models:
+			if m.node.get_parent() != t.main.object_manager:
+				m.node.reparent(t.main.object_manager)
+			m.node.set_meta("model_index", m.model_index)
+			m.node.add_to_group("selectable")
+			m.node.add_to_group("opr_unit")
+
+
+func _asked_on_the_wire() -> Array:
+	return [] if t.net == null else t.net.wire.filter(func(f: Dictionary) -> bool: return f["t"] == "request_roll" \
+		and str(f["p"].get("ask", {}).get("choice", {}).get("id", "")).begins_with("reinforcement:"))
+
+
+func _copies() -> Array:
+	return t.main.opr_army_manager.get_all_game_units().filter(func(u: GameUnit) -> bool:
+		return str(u.unit_properties.get("origin", "")) == "reinforcement")
+
+
+## The last activation of a round leaves a unit with Reinforcement Shaken or destroyed: its owner is asked before the round
+## closes, on their own screen. A yes brings the copy in the round that follows, a no changes nothing.
+@warning_ignore("unused_parameter")
+func test_the_rounds_last_activation_leaves_time_for_a_copy(seat: String, owner: int, how: String, yes: bool, test_parameters := [
+		["H", 1, "shaken", true], ["H", 1, "shaken", false], ["H", 1, "destroyed", true], ["H", 2, "shaken", true], ["S", 1, "shaken", true],
+		["S", 1, "shaken", false], ["O", 1, "shaken", true], ["O", 2, "shaken", true], ["O", 2, "shaken", false]]) -> void:
+	await _with_a_carrier(seat, owner)
+	assert_bool(await t.start(second)).is_true()
+	_falls(how)
+	t.end(second)
+	var guest := seat == "O" and owner == 2
+	await _wait_until(func() -> bool: return not _asked_on_the_wire().is_empty() if guest else _card("Reinforcement") != null)
+	assert_int(t.main.opr_army_manager.current_round).override_failure_message("the round closed first\n" + "\n".join(t.lines)).is_equal(1)
+	assert_bool(_card("Reinforcement") == null).override_failure_message("whose screen?").is_equal(guest)
+	if t.main.opr_army_manager.current_round != 1:
+		return
+	SoloHarness.instant(t.main)   # the copy is placed without a click
+	if guest:
+		t.answer_owner(int(_asked_on_the_wire()[0]["p"]["req"]), ["replace" if yes else "keep"])
+	else:
+		_card("Reinforcement").resolve(yes)
+	if guest and yes:   # the guest places the copy as well
+		var places := func() -> Array: return t.net.wire.filter(func(f: Dictionary) -> bool: return f["p"] is Dictionary and f["p"].get("ask", {}).has("reinforce"))
+		await _wait_until(func() -> bool: return not places.call().is_empty())
+		assert_int(places.call().size()).override_failure_message("the guest does not place it\n" + "\n".join(t.lines)).is_equal(1)
+		if places.call().is_empty():
+			return
+		t.answer_owner(int(places.call()[0]["p"]["req"]), [])   # no spot of its own: the automatic one
+	await _wait_until(func() -> bool: return t.main.opr_army_manager.current_round == 2 and (not yes or not _copies().is_empty()))
+	assert_int(t.main.opr_army_manager.current_round).override_failure_message("the round goes on\n" + "\n".join(t.lines)).is_equal(2)
+	assert_int(_copies().size()).override_failure_message("\n".join(t.lines)).is_equal(1 if yes else 0)
+	assert_int(first.get_alive_count()).is_equal(0 if yes or how == "destroyed" else 3)
+	assert_int(t.count("Reinforcement: First is removed from the table")).is_equal(1 if yes else 0)
+	assert_int(t.count("Reinforcement: First is not replaced this round")).is_equal(0 if yes else 1)
+
+
+## In the last round there is no next one for a copy, and without an event there is nothing to ask.
+@warning_ignore("unused_parameter")
+func test_no_question_about_a_copy(seat: String, why: String, test_parameters := [["H", "last round"], ["S", "last round"],
+		["H", "nothing happened"]]) -> void:
+	await _with_a_carrier(seat)
+	if why == "last round":
+		t.main.opr_army_manager.current_round = 4
+	assert_bool(await t.start(second)).is_true()
+	if why == "last round":
+		_falls("shaken")
+	t.end(second)
+	await _wait_until(func() -> bool: return t.main.opr_army_manager.current_round == 2 or RoundHarness.is_game_finished(t.main))
+	assert_object(_card("Reinforcement")).override_failure_message("asked\n" + "\n".join(t.lines)).is_null()
+	assert_bool(t.main.opr_army_manager.current_round == 2 or RoundHarness.is_game_finished(t.main)).override_failure_message("the round stays").is_true()
+	assert_int(t.count("Reinforcement: First is not replaced")).is_zero()
+
+
+## A no counts for one closing. A second carrier is asked about after it, and the first one is not asked about again; at the end of
+## the next round both are, as long as they are Shaken.
+func test_a_no_counts_for_one_closing(seat: String, test_parameters := [["H"], ["S"], ["O"]]) -> void:
+	await _with_a_carrier(seat)
+	var other := _carrier("Other", 1, -14.0)
+	other.is_activated = true
+	other.is_shaken = true
+	for round_no in [1, 2]:
+		if round_no == 2:
+			await RoundHarness.ai_reply_played(t.main)
+			await t.runner.simulate_frames(10)
+			for u: GameUnit in t.main.opr_army_manager.get_all_game_units():
+				u.is_activated = u != second
+			if seat != "S":
+				RoundHarness.apply_turn_token(t.main, 1)
+		await _asked_at_the_round_end(round_no)
+		var asked := 0
+		while _card("Reinforcement") != null and asked < 4:
+			asked += 1
+			_card("Reinforcement").resolve(false)
+			await t.runner.simulate_frames(10)
+		assert_int(asked).override_failure_message("asked %d times in round %d\n%s" % [asked, round_no, "\n".join(t.lines)]).is_equal(2)
+		await _wait_until(func() -> bool: return t.main.opr_army_manager.current_round == round_no + 1)
+		assert_int(t.main.opr_army_manager.current_round).override_failure_message("\n".join(t.lines)).is_equal(round_no + 1)
+	assert_int(t.count("Reinforcement: First is not replaced this round")).is_equal(2)
+	assert_int(t.count("Reinforcement: Other is not replaced this round")).is_equal(2)
+
+
+## The unit is destroyed, put back by hand and destroyed once more by the round's last activation.
+func test_a_second_destruction_is_asked_about_too() -> void:
+	await _with_a_carrier("H")
+	var third := t.unit("gf", 1, "Third", 3, 1, 0, 0)
+	assert_bool(await t.start(third)).is_true()
+	_falls("destroyed")
+	t.end(third)
+	await t.runner.simulate_frames(10)
+	t.main.radial_menu_controller._return_destroyed_unit(first.unit_id)
+	await t.runner.simulate_frames(10)
+	assert_int(first.get_alive_count()).override_failure_message("fixture: it is not back").is_equal(3)
+	assert_bool(await t.start(second)).is_true()
+	_falls("destroyed")
+	t.end(second)
+	await _wait_until(func() -> bool: return _card("Reinforcement") != null or t.main.opr_army_manager.current_round > 1)
+	assert_object(_card("Reinforcement")).override_failure_message("\n".join(t.lines)).is_not_null()
+	assert_int(t.main.opr_army_manager.current_round).is_equal(1)
+
+
+## The guest has acted last and decides about "First". The host has kept Second Wind and now has the ring's question about it.
+func _ring_question_while_the_guest_decides() -> PromptCard:
+	second.unit_properties.merge({"special_rules": ["Inquisitorial Agent"], "faction_folder": "human_inquisition"}, true)
+	SoloController.capture_second_wind_start(t.main.opr_army_manager)
+	second.is_activated = true
+	var enemy: GameUnit = t.main.opr_army_manager.get_all_game_units().filter(func(u: GameUnit) -> bool: return u.get_name() == "Enemy")[0]
+	enemy.is_activated = false
+	RoundHarness.apply_turn_token(t.main, 2)
+	_falls("shaken")
+	t.net._deliver(2, {"t": "rpc", "sender_slot": 2, "p": {"m": "sync_unit_activation", "a": [enemy.unit_id, true, 1]}})
+	await _wait_until(func() -> bool: return _card("Second Wind — P1") != null)
+	assert_object(_card("Second Wind — P1")).override_failure_message("fixture: no question at the round's end\n" + "\n".join(t.lines)).is_not_null()
+	_card("Second Wind — P1").resolve("")
+	await _wait_until(func() -> bool: return not _asked_on_the_wire().is_empty())
+	SecondWindPrompt.restart(t.main, second)
+	await _wait_until(func() -> bool: return _card("Second Wind") != null)
+	assert_object(_card("Second Wind")).override_failure_message("fixture: the ring offers nothing\n" + "\n".join(t.lines)).is_not_null()
+	return _card("Second Wind")
+
+
+## While the guest decides, the host takes its last mark back, or gives its unit a Second Wind on the ring after the guest has acted
+## last: somebody has a unit left, so the round stays open with that side on turn.
+func test_the_round_stays_open_for_a_unit_that_may_act_again(how: String, test_parameters := [["mark"], ["Second Wind"]]) -> void:
+	await _with_a_carrier("O", 2)
+	if how == "mark":
+		await _asked_at_the_round_end()
+		t.main.radial_menu_controller.card_toggle_activation(second)
+	else:
+		(await _ring_question_while_the_guest_decides()).resolve(true)
+	await t.runner.simulate_frames(10)
+	assert_bool(second.is_activated).override_failure_message("fixture: it may not act again\n" + "\n".join(t.lines)).is_false()
+	t.answer_owner(int(_asked_on_the_wire()[0]["p"]["req"]), ["keep"])
+	await t.runner.simulate_frames(30)
+	assert_int(t.main.opr_army_manager.current_round).override_failure_message("the round closes over it\n" + "\n".join(t.lines)).is_equal(1)
+	assert_int(RoundHarness.hotseat_side_on_turn(t.main)).is_equal(1)
+	assert_bool(await t.start(second)).override_failure_message("\n".join(t.lines)).is_true()
+	t.end(second)
+	await _wait_until(func() -> bool: return _asked_on_the_wire().size() == 2)   # somebody has acted: this is a new closing
+	assert_int(_asked_on_the_wire().size()).override_failure_message("\n".join(t.lines)).is_equal(2)
+	t.answer_owner(int(_asked_on_the_wire().back()["p"]["req"]), ["keep"])
+	await _wait_until(func() -> bool: return t.main.opr_army_manager.current_round == 2)
+	assert_int(t.main.opr_army_manager.current_round).override_failure_message("\n".join(t.lines)).is_equal(2)
+
+
+## The guest answers while the host's ring question is still open. The round's end waits for that one too and goes on by itself:
+## with round two after a cancel, with the unit that acts again after a yes.
+func test_the_round_end_waits_for_an_open_ring_question(yes: bool, test_parameters := [[false], [true]]) -> void:
+	await _with_a_carrier("O", 2)
+	var ring := await _ring_question_while_the_guest_decides()
+	t.answer_owner(int(_asked_on_the_wire()[0]["p"]["req"]), ["keep"])
+	await _wait_until(func() -> bool: return t.count("Reinforcement: First is not replaced this round") == 1)
+	await t.runner.simulate_frames(20)
+	assert_int(t.main.opr_army_manager.current_round).override_failure_message("closed under the ring's question\n" + "\n".join(t.lines)).is_equal(1)
+	ring.resolve(yes)
+	await _wait_until(func() -> bool: return t.main.opr_army_manager.current_round == 2 or not second.is_activated)
+	await t.runner.simulate_frames(20)
+	assert_int(t.main.opr_army_manager.current_round).override_failure_message("\n".join(t.lines)).is_equal(1 if yes else 2)
+	if yes:
+		assert_bool(await t.start(second)).override_failure_message("\n".join(t.lines)).is_true()
+	assert_int(t.count("Reinforcement: First is not replaced this round")).is_equal(1)
+
+
+## The guest is silent about its Second Wind and the host loads a game: nobody has declined, and the old round neither scores nor ends.
+func test_a_load_while_the_guest_decides_about_second_wind() -> void:
+	await _with_a_carrier("O", 2)
+	var enemy: GameUnit = t.main.opr_army_manager.get_all_game_units().filter(func(u: GameUnit) -> bool: return u.get_name() == "Enemy")[0]
+	enemy.unit_properties.merge({"special_rules": ["Inquisitorial Agent"], "faction_folder": "human_inquisition"}, true)
+	SoloController.capture_second_wind_start(t.main.opr_army_manager)
+	_can_be_saved()
+	assert_int(t.main.save_manager.save_game(SAVE)).is_equal(OK)
+	assert_bool(await t.start(second)).is_true()
+	t.end(second)
+	var asked := func() -> bool: return t.net.wire.any(func(f: Dictionary) -> bool: return f["t"] == "second_wind_request")
+	await _wait_until(asked)
+	assert_bool(asked.call()).override_failure_message("fixture: the guest is not asked\n" + "\n".join(t.lines)).is_true()
+	var advanced: Array = []
+	t.main.opr_army_manager.round_advanced.connect(func(n: int) -> void: advanced.append(n))
+	var before := t.lines.size()
+	assert_int(await t.main.save_manager.load_game(SAVE)).is_equal(OK)
+	await t.runner.simulate_frames(20)
+	assert_array(advanced).override_failure_message("the old round went on\n" + "\n".join(t.lines)).is_empty()
+	assert_int(t.main.opr_army_manager.current_round).is_equal(1)
+	assert_int(t.count("P2 keeps Second Wind")).is_zero()
+	assert_int(t.count("P2 Second Wind: no answer")).is_zero()
+	assert_array(t.lines.slice(before).filter(func(l: String) -> bool: return "bjective" in l)).override_failure_message("scored").is_empty()
+
+
+## A load while the question is open: nothing of the old round goes on, neither its end nor a line about the unit.
+@warning_ignore("unused_parameter")
+func test_a_load_during_the_question_ends_the_old_round_nowhere(seat: String, owner: int, test_parameters := [["H", 1], ["S", 1],
+		["O", 2]]) -> void:
+	await _with_a_carrier(seat, owner)
+	_can_be_saved()
+	assert_int(t.main.save_manager.save_game(SAVE)).is_equal(OK)
+	await _asked_at_the_round_end()
+	var advanced: Array = []
+	t.main.opr_army_manager.round_advanced.connect(func(n: int) -> void: advanced.append(n))
+	assert_int(await t.main.save_manager.load_game(SAVE)).is_equal(OK)
+	await t.runner.simulate_frames(20)
+	assert_array(advanced).override_failure_message("the old round went on\n" + "\n".join(t.lines)).is_empty()
+	assert_int(t.main.opr_army_manager.current_round).is_equal(1)
+	assert_int(t.count("Reinforcement: First is not replaced this round")).is_zero()
+	assert_object(_card("Reinforcement")).is_null()
+
+
+## The guest has two carriers. While it decides about the first, the other one is well again: nobody asks about that one.
+func test_a_unit_that_is_well_again_meanwhile_is_not_asked() -> void:
+	await _with_a_carrier("O", 2)
+	var other := _carrier("Other", 2, -14.0)
+	other.is_activated = true
+	other.is_shaken = true
+	await _asked_at_the_round_end()
+	var asked := str(_asked_on_the_wire()[0]["p"]["unit"])
+	(other if asked == first.unit_id else first).is_shaken = false
+	t.answer_owner(int(_asked_on_the_wire()[0]["p"]["req"]), ["keep"])
+	await _wait_until(func() -> bool: return t.main.opr_army_manager.current_round == 2 or _asked_on_the_wire().size() > 1)
+	assert_int(_asked_on_the_wire().size()).override_failure_message("\n".join(t.lines)).is_equal(1)
 	assert_int(t.main.opr_army_manager.current_round).is_equal(2)
 
 
