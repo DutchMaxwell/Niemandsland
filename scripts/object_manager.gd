@@ -600,7 +600,9 @@ func _unhandled_input(event: InputEvent) -> void:
 				begin_rotation_capture()
 			_is_rotating = true
 	elif event.is_action_released("rotate_object"):
-		end_key_turn()
+		if _is_rotating:
+			commit_rotation_capture()
+		_is_rotating = false
 
 	# ESC cancels current drag and restores original positions
 	elif event.is_action_pressed("ui_cancel"):
@@ -991,21 +993,11 @@ static func is_parked(node: Node3D) -> bool:
 	return node.get_meta("deleted", false) or node.get_meta("embarked", false)
 
 
-## Letting go of the turn key lands the open turn, R or Shift+R. A press or a command that reads the table while the
-## key is still held does it first.
-func end_key_turn() -> void:
-	var main := get_parent()
-	var group: bool = main != null and main.get("_is_group_rotating") == true
-	if _is_rotating or group:
-		commit_rotation_capture()
-		_is_rotating = false
-		if group:
-			main.set("_is_group_rotating", false)
-
-
 ## Lets go of what is held or turned, as the mouse and the key do.
 func put_down() -> void:
-	end_key_turn()
+	if _is_rotating:
+		commit_rotation_capture()
+		_is_rotating = false
 	if _is_dragging:
 		_stop_dragging()
 
@@ -2594,7 +2586,9 @@ static func _should_auto_face(obj: Node3D) -> bool:
 ## Another player's table loads: input is blocked, the release of the mouse button and of R included. So what is held goes back
 ## to where it was picked up, at every table, and no gesture waits for an end that would never come.
 func end_held_input() -> void:
-	end_key_turn()   # R and Shift+R alike
+	if _is_rotating:
+		commit_rotation_capture()
+	_is_rotating = false
 	_cancel_drag()
 	_is_box_selecting = false
 	_destroy_box_select_rect()

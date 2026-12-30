@@ -892,28 +892,6 @@ func _advance_past(unit: GameUnit) -> Array:
 	return [near, far]
 
 
-## Enter and Esc press no mouse button: shooting the suggestion or holding fire sets down a turn that R still holds.
-func test_a_key_in_the_shot_pick_ends_a_turn_r_holds(code: Key, test_parameters := [[KEY_ENTER], [KEY_ESCAPE]]) -> void:
-	var shooter := _shooter(1, "Riflemen", 0.0, 3)
-	await _advance_past(shooter)   # Near is lit and suggested
-	_main.object_manager.select_objects(shooter.models.map(func(m: ModelInstance) -> Node3D: return m.node))
-	var turn := InputEventAction.new()
-	turn.action = "rotate_object"
-	turn.pressed = true
-	_main.get_viewport().push_input(turn)
-	assert_bool(_main.object_manager.turn_is_held()).is_true()
-	var key := InputEventKey.new()
-	key.keycode = code
-	key.pressed = true
-	_main.get_viewport().push_input(key)
-	await _runner.simulate_frames(300)
-	assert_bool(_main.object_manager.turn_is_held()).is_false()
-	if code == KEY_ENTER:
-		_assert_core_shot(_log_text(), "Riflemen", "Near")
-	else:
-		assert_bool(shooter.is_activated).override_failure_message(_log_text()).is_true()
-
-
 ## The hover 10" away shows the ghosts at the 6" Advance reach, the click lands every model on its ghost, then the
 ## enemies in range and sight from the landing light up (the engine's suggestion on the highlighted ring) and one
 ## click on a lit enemy fires the normal volley. Before the move no enemy is lit: the player picks the destination.

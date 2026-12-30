@@ -3347,7 +3347,6 @@ static func _casts_tail(main) -> void:
 ## Core Rules v3.6.1, Dangerous Terrain: one model of the unit that moves across it is enough for the unit's test. A Hero who
 ## stood goes in as well, so the core reads the unit whole; while nobody walked there is no input, and the unit stays a Hold.
 static func _cast_placed(main, unit: GameUnit, s: Dictionary) -> Array:
-	main.object_manager.end_key_turn()   # every command reads the pose here: a turn the keys still hold lands first
 	var own := unit.get_alive_models().size()
 	# The drop measured the joined Heroes too; their rows are read afresh below, so only the unit's own part is kept here.
 	var placed := (s["transcript"] as Array).filter(func(e: Dictionary) -> bool: return str(e["t"]) == "placed" and own > 0).slice(-1)
@@ -3382,8 +3381,7 @@ static func ask_reckless(main, gu: GameUnit) -> void:
 
 ## `gu`'s open transcript as every door sends it to the core (a copy; the placement comes last, as `place` leaves it).
 static func _tape(main, gu: GameUnit, s: Dictionary) -> Array:
-	var placed := _cast_placed(main, gu, s)   # first: landing a held turn writes into the transcript
-	return (s["transcript"] as Array).filter(func(e: Dictionary) -> bool: return str(e["t"]) != "placed") + placed
+	return (s["transcript"] as Array).filter(func(e: Dictionary) -> bool: return str(e["t"]) != "placed") + _cast_placed(main, gu, s)
 
 
 ## Prunes any models of `unit` that a cast removed (e.g. Hazardous self-wounds) out of `s["transcript"]`'s `placed` entry
