@@ -4184,9 +4184,10 @@ static func _land_regiment(main, gu: GameUnit, reg, entry: Dictionary, key: Stri
 		var off: bool = not by_slot[slot].is_alive and _taken_off(main, by_slot[slot], lm, done)
 		done["%s:%d" % [key, slot]] = by_slot[slot] if off else null
 		if off: continue
-		# A cut attack goes on: this landing may have come through before the word of it. What is left on the figure is the core's number.
-		if done.has("again"): core_w[slot] = by_slot[slot].wounds_current
-		rows.append({"slot": slot, "dead": bool(lm["dead"]), "wounds_left": int(lm["wounds_left"])})
+		var left := 0 if lm["dead"] else int(lm["wounds_left"])
+		# A cut attack goes on: this landing may have come through before the word of it. Only what is missing of it on the figure lands.
+		if done.has("again"): core_w[slot] = clampi(by_slot[slot].wounds_current, mini(left, core_w[slot]), maxi(left, core_w[slot]))
+		rows.append({"slot": slot, "dead": bool(lm["dead"]), "wounds_left": left})
 	var alive := gu.get_alive_models()
 	var pool_left := 0
 	for m in alive:

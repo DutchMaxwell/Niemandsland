@@ -276,6 +276,26 @@ func test_wounds_on_a_block_told_again_change_nothing(what: String, rows: Array,
 	assert_array(stands.call()).override_failure_message("%s" % [t.lines]).is_equal(once)
 
 
+## The record of a cut attack knows of five wounds on the rear figure of a block, and more have landed than it knows of, or a hand was on
+## that figure since. The host lands the rest: a healing by hand stays, a wound by hand and one of the attack count as one.
+func test_a_cut_attack_lands_what_is_missing(what: String, there: int, lands: Array, lost: int, test_parameters := [["nothing between", 5, [7], 7],
+		["two landings came through", 9, [7, 9], 9], ["one of two came through", 7, [7, 9], 9], ["healed by hand", 3, [7], 5],
+		["wounded by hand", 6, [7], 7], ["wounded more by hand", 9, [7], 9]]) -> void:
+	await _shot_waits(true, 2, 201)
+	var start := CoreActivation._start_models(t.main)
+	var landings: Array = []
+	var done := {}
+	for left: int in [5] + lands:
+		landings.append({"unit": foe.unit_id, "loss_line": false, "models": [{"slot": 1, "at": Vector3.ZERO, "wounds_left": TOUGH - left, "dead": false}]})
+		if landings.size() == 1:
+			await CoreActivation.land_step(t.main, shooter, landings, start, done)
+	t.net._on_raw_command(1, MPCommand.encode("rpc", 1, {"m": "sync_model_wounds", "a": [foe.unit_id, 1, TOUGH - there, true]}, t.net.table_number.wire()))
+	assert_int((foe.models[1] as ModelInstance).wounds_current).override_failure_message("fixture: %s" % what).is_equal(TOUGH - there)
+	await CoreActivation.land_step(t.main, shooter, landings, start, done.merged({"again": true}))
+	assert_array(foe.models.map(func(m: ModelInstance) -> int: return TOUGH - m.wounds_current)).override_failure_message("%s: %s" % [what, t.lines]).is_equal([0, lost])
+	assert_int(int(t.main.opr_army_manager.regiments[foe.unit_id].wounds_taken)).override_failure_message(what).is_equal(lost)
+
+
 ## Two figures were pushed 2" and the attack was cut off. It goes on with the places of its start. The first figure has gone since, by
 ## hand or by the core, and the second stands where that one stood at the start. Its wound is its own.
 func test_a_wound_after_a_push_finds_its_model(gone: String, test_parameters := [["nobody"], ["by hand"], ["by the core"]]) -> void:
