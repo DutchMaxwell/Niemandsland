@@ -5,6 +5,7 @@ extends GdUnitTestSuite
 
 const Boot := preload("res://test/e2e/e2e_boot.gd")
 const MapHost := preload("res://test/support/map_host_facade.gd")
+const PresenceFrames := preload("res://test/support/presence_frames.gd")
 const NET_PORT := 47931
 const TOOLTIP := "Only the host edits the map."
 const TOAST := "Only the host edits the map."
@@ -1078,7 +1079,8 @@ func test_a_guests_clear_table_is_refused_without_an_objective_edit() -> void:
 	var sent_before := wire.sent.size()
 	await MapHost.clear_table(_main)
 	assert_int(_objective_edits(wire).size() - edits_before).override_failure_message("the guest's Clear Table sent an objective edit").is_equal(0)
-	assert_int(wire.sent.size() - sent_before).override_failure_message("the guest's Clear Table sent something").is_equal(0)
+	var stray: Array = PresenceFrames.without_presence(wire.sent.slice(sent_before))
+	assert_array(stray).override_failure_message("the guest's Clear Table sent something other than presence: %s" % str(stray)).is_empty()
 	assert_str(MapHost.toast(_main)).override_failure_message("the guest was not told").is_equal("Only the host clears the table.")
 	assert_int(_ed.mission_objectives.size()).override_failure_message("the guest cleared its own table").is_equal(1)
 

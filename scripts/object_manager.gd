@@ -218,10 +218,11 @@ var _walked_before_drag := -1.0
 var _path_cap := false
 var _free_play := false
 ## MOVE_GAPS D2 (maintainer, 12.11.): set once a dragged model's path touched Difficult terrain;
-## the strict cap then stays at DIFFICULT_CAP_IN for the rest of this drag.
+## the hand then stops at `_difficult_left` for the rest of this drag.
 var _drag_hit_difficult: bool = false
 const DIFFICULT_CAP_IN := 6.0
-const DIFFICULT_CAP_REASON := "Difficult terrain: 6\" cap"
+var _difficult_left_in := INF   # what the core leaves what is in the hand, from the pickup on; INF = it has not said so
+var _spent_in := {}   # node in the hand -> inches it had walked at the pickup
 
 # Movement cap: an opt-in limit so a dragged model/unit can't move further than its Advance or
 # Rush/Charge allowance. OFF = free drag (sandbox default). Set from the HUD "Movement" area.
@@ -932,6 +933,8 @@ func _pickup_budget() -> void:
 	_walked_before_drag = -1.0
 	_free_play = false
 	_drag_hit_difficult = false
+	_difficult_left_in = INF
+	_spent_in = {}
 	var main := get_node_or_null("/root/Main")
 	var anchor := _cap_anchor_model_node()
 	if main == null or anchor == null or _is_reserve_placement(anchor):
@@ -948,13 +951,19 @@ func _pickup_budget() -> void:
 		return
 	for node in paths:
 		if node == anchor or _drag_start_positions.has(node):
-			var path: PackedVector2Array = paths[node]
-			_walked_before_drag = maxf(_walked_before_drag, priced_walk_inches(path, node) / METERS_TO_INCHES)
-	_drag_hit_difficult = CoreActivation.drag_difficult(main, unit, {}) == 1
+			_spent_in[node] = priced_walk_inches(paths[node], node)
+			_walked_before_drag = maxf(_walked_before_drag, _spent_in[node] / METERS_TO_INCHES)
+	_drag_hit_difficult = _core_holds(CoreActivation.drag_difficult(main, unit, {}, _spent_in))
+
+
+## Takes the core's answer for the limit in Difficult terrain (`CoreActivation.drag_difficult`): does it hold this move?
+func _core_holds(left_in: float) -> bool:
+	_difficult_left_in = left_in if left_in >= 0.0 else INF
+	return _difficult_left_in < INF
 
 
 func _difficult_left() -> float:
-	return maxf(0.0, DIFFICULT_CAP_IN / METERS_TO_INCHES - maxf(0.0, _walked_before_drag))
+	return _difficult_left_in / METERS_TO_INCHES if _difficult_left_in < INF else maxf(0.0, DIFFICULT_CAP_IN / METERS_TO_INCHES - maxf(0.0, _walked_before_drag))
 
 
 ## Each question owns its origins. The first ring or pickup sees the model before it moves.
@@ -3384,11 +3393,13 @@ func _update_drag(screen_pos: Vector2) -> void:
 				var difficult_m := _difficult_left()
 				if not _drag_hit_difficult and arc_cap > difficult_m:
 					_drag_hit_difficult = _drag_touches_difficult(committed, from_pt, head)
+					difficult_m = _difficult_left()
 				if _drag_hit_difficult and arc_cap > difficult_m:
 					if _strict_cap_meters > 0.0:
 						_strict_cap_meters = difficult_m
 					_movement_cap_meters = difficult_m
-					drag_walk = _trim_drag_path(MoveLedger.with_final(committed, head), difficult_m, _drag_anchor_object, _strict_cap_meters > 0.0)
+					drag_walk = _trim_drag_path(MoveLedger.with_final(committed, head), difficult_m, _drag_anchor_object, _strict_cap_meters > 0.0) \
+							if difficult_m > 0.0 else {"points": PackedVector2Array([Vector2(_drag_anchor_position.x, _drag_anchor_position.z)]), "capped": true}
 					drag_capped = drag_capped or bool(drag_walk.get("capped", false))
 					if climb_reason.is_empty():
 						climb_reason = str(drag_walk.get("blocked_reason", ""))
@@ -3451,7 +3462,7 @@ func _update_drag(screen_pos: Vector2) -> void:
 			cap_in += _prior_readout_inches()
 			var reason := climb_reason
 			if _drag_hit_difficult:
-				reason += ("; " if not reason.is_empty() else "") + DIFFICULT_CAP_REASON
+				reason += ("; " if not reason.is_empty() else "") + "Difficult terrain: %.1f\" left" % maxf(0.0, _difficult_left() * METERS_TO_INCHES - consumed_inches + _prior_readout_inches())
 			movement_capped.emit(consumed_inches, cap_in,
 					drag_capped or consumed_inches >= cap_in - 0.05 or not climb_reason.is_empty(), reason)
 
@@ -3477,9 +3488,9 @@ func _drag_touches_difficult(committed: PackedVector2Array, a: Vector2, b: Vecto
 	var main := get_node_or_null("/root/Main")
 	var gu := _activation_unit_of(_cap_anchor_model_node())
 	if main != null and main.has_method("core_drag_difficult"):
-		var core := int(main.call("core_drag_difficult", gu, drag_paths(b, committed)))
-		if core >= 0:
-			return core == 1
+		var core := float(main.call("core_drag_difficult", gu, drag_paths(b, committed), _spent_in))
+		if core >= 0.0:
+			return _core_holds(core)
 	if gu == null or terrain_overlay == null or not terrain_overlay.has_method("sight"):
 		return false
 	var legs := PackedFloat64Array()
