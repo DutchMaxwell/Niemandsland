@@ -170,6 +170,7 @@ func test_no_hand_changes_the_table_before_the_hosts_word(way: String, test_para
 	assert_bool(_t.toast_shows("Wait until the host has sorted the table.")).is_equal(way != "drag")
 	_says(1, "sync_sort_table")
 	assert_array(_all_of_foe()).is_equal(before)
+	await get_tree().create_timer(1.7, true, false, true).timeout   # the figures have glided home
 	await _hand(way)
 	assert_array(_all_of_foe()).override_failure_message("%s is still held" % way).is_not_equal(before)
 
