@@ -5,7 +5,10 @@
 use super::joined_allowance::{joined, seams};
 use super::*;
 use crate::activation::drag_price::{drag_price, DragAnswer, DragAsk};
-use crate::activation::{check_move, Check, Drop};
+use crate::activation::{
+    check_move, check_move_within, with_heroes, Check, Drop, Walk, PLAYER_DROP_SLACK_IN,
+};
+use crate::mv::step::{movers_of, Mover};
 use crate::sim::ADVANCE;
 use crate::sim::RUSH;
 use crate::terrain::{CellParams, Obb, PlainTerrain, Slab, Terrain, FOREST, RUINS};
@@ -868,6 +871,283 @@ fn the_cut_stops_at_the_first_refusal_when_a_climb_comes_down_again() {
             "climb and down epoch {epoch}: keep {keep_in:.3} vs linear last {last:.2}, first refused {first:.2}"
         );
         assert!(keep_in > 2.0, "epoch {epoch}: the cut is after the slab is left");
+    }
+}
+
+
+// ---- the old halving of A2, kept as the truth of the A3 short cut ----
+fn old_refused_why(walk: &Walk) -> &'static str {
+    if walk.why.is_empty() { "other" } else { walk.why }
+}
+
+fn old_answer(
+    keep_m: f64,
+    walk: &Walk,
+    why: &'static str,
+    reason: String,
+    movers: &[Mover],
+    si: usize,
+) -> DragAnswer {
+    let mut best: Option<(f64, usize, usize, f64, f64)> = None;
+    for (m, &u) in movers.iter().zip(&walk.used_in) {
+        let b = walk.bands.mover(*m);
+        let d = u - b;
+        if best.is_none_or(|(bd, ..)| d > bd) {
+            best = Some((d, m.unit, m.model, u, b));
+        }
+    }
+    let (member, model, used_in, band_in) = match best {
+        Some((_, member, model, used_in, band_in)) => (member, model, used_in, band_in),
+        None => (si, 0, 0.0, 0.0),
+    };
+    DragAnswer {
+        keep_m,
+        member,
+        model,
+        used_in,
+        band_in,
+        dry: !why.is_empty() || used_in >= band_in - 0.05,
+        why,
+        reason,
+    }
+}
+
+fn old_drag_price(
+    statics: &[UnitStatic],
+    state: &State,
+    si: usize,
+    terrain: &Terrain,
+    epoch: u32,
+    ask: &DragAsk,
+    prior: &[Vec<Vec<[f64; 2]>>],
+) -> DragAnswer {
+    let seams = seams(epoch);
+    let si_eff = crate::sim::standing_member(state, si, seams).unwrap_or(si);
+    let movers = movers_of(state, si_eff);
+    let n = movers.len();
+    let all = ask.models.is_empty();
+    let mut offsets: Vec<Option<[f64; 2]>> = vec![None; n];
+    for (k, o) in ask.offsets.iter().copied().enumerate() {
+        let i = if all { k } else { ask.models[k] };
+        offsets[i] = Some(o);
+    }
+    let priors: Vec<Vec<[f64; 2]>> = (0..n)
+        .map(|i| joined_points(prior.get(i).map_or(&[][..], Vec::as_slice)))
+        .collect();
+    let whole = with_heroes(state, si, n, seams.rules_epoch);
+    let measured = whole.as_ref().unwrap_or(state);
+    let full: f64 = ask
+        .path
+        .windows(2)
+        .map(|w| (w[1][0] - w[0][0]).hypot(w[1][1] - w[0][1]))
+        .sum();
+    let eval = |max_m: f64| {
+        let stroke = prefix(&ask.path, max_m);
+        let (mut placed, mut trails) = (Vec::with_capacity(n), Vec::with_capacity(n));
+        for (i, m) in movers.iter().enumerate() {
+            let p = state.positions[m.unit][m.model];
+            let mut trail = priors[i].clone();
+            let mut end = offsets[i].map_or_else(
+                || priors[i].last().copied().unwrap_or([p[0], p[2]]),
+                |o| [ask.anchor[0] + o[0], ask.anchor[1] + o[1]],
+            );
+            if let Some(o) = offsets[i] {
+                let moved: Vec<[f64; 2]> =
+                    stroke.iter().map(|q| [q[0] + o[0], q[1] + o[1]]).collect();
+                if let Some(&last) = moved.last() {
+                    if trail.is_empty() {
+                        trail.push([p[0], p[2]]);
+                    }
+                    trail.extend_from_slice(&moved[1..]);
+                    end = last;
+                }
+            }
+            placed.push([end[0], p[1], end[1]]);
+            trails.push(trail);
+        }
+        let drop = Drop {
+            mode: ask.mode,
+            placed,
+            trails,
+            bounding_in: ask.bounding_in.clone(),
+            exited: ask.exited,
+            ..Default::default()
+        };
+        let mut walk = Walk::default();
+        let check = check_move_within(
+            statics,
+            state,
+            measured,
+            si,
+            seams,
+            terrain,
+            &drop,
+            true,
+            PLAYER_DROP_SLACK_IN,
+            &mut walk,
+        );
+        match check {
+            Check::Refused { reason } => (false, reason, walk),
+            Check::Ok { .. } => (true, String::new(), walk),
+        }
+    };
+    let (ok, _, walk) = eval(full);
+    if ok {
+        return old_answer(full, &walk, "", String::new(), &movers, si_eff);
+    }
+    let (ok0, reason0, walk0) = eval(0.0);
+    if !ok0 {
+        return old_answer(0.0, &walk0, old_refused_why(&walk0), reason0, &movers, si_eff);
+    }
+    let (mut lo, mut hi, mut good) = (0.0, full, walk0);
+    for _ in 0..17 {
+        let mid = (lo + hi) / 2.0;
+        let (ok, _, walk) = eval(mid);
+        if ok {
+            lo = mid;
+            good = walk;
+        } else {
+            hi = mid;
+        }
+    }
+    let beyond = (lo + 0.1 * IN2M).min(full);
+    let (_, reason_cut, walk_cut) = eval(beyond);
+    old_answer(lo, &good, old_refused_why(&walk_cut), reason_cut, &movers, si_eff)
+}
+
+
+
+/// Forest on one lane only (world XZ metres): x in [x0, x1] in, z in [zc - zhe, zc + zhe] in.
+fn forest_lane(x0: f64, x1: f64, zc: f64, zhe: f64) -> Obb {
+    Obb {
+        c: [(x0 + x1) * 0.5 * IN2M, zc * IN2M],
+        he: [(x1 - x0) * 0.5 * IN2M, zhe * IN2M],
+        yaw: 0.0,
+        kind: FOREST,
+        slabs: vec![],
+    }
+}
+
+/// Several members refuse at different lengths: the full check blames the squad's later climb, the Hero refuses
+/// earlier on his earlier leg; the short cut must still land on the old halving's keep and member.
+#[test]
+fn several_members_refusing_at_different_places_match_the_old_halving() {
+    for epoch in [E247, E248] {
+        let (st, statics) = joined("aof", "human_empire", &["Slow"], &["Slow"], epoch);
+        let terrain = board(vec![slab_lane(5.0, 6.0, -2.1, 0.4, 2.0)]);
+        let prior = prior_east(&st, 2, 1.0);
+        let a = ask(
+            ADVANCE,
+            [0.0, 0.0],
+            &[[0.0, 0.0], [0.0, -2.1], [1.0, 2.1]],
+            east(0.0, 8.0, 0.0),
+        );
+        let got = drag_price(&statics, &st, 0, &terrain, seams(epoch), &a, &prior);
+        let want = old_drag_price(&statics, &st, 0, &terrain, epoch, &a, &prior);
+        assert_eq!(got.keep_m.to_bits(), want.keep_m.to_bits(), "epoch {epoch}: keep bits");
+        assert_eq!((got.member, got.model), (want.member, want.model), "epoch {epoch}: member/model");
+        assert_eq!((got.why, got.reason.as_str()), (want.why, want.reason.as_str()), "epoch {epoch}: why/reason");
+        near(got.keep_m / IN2M, 3.0, &format!("epoch {epoch}"));
+        assert_eq!(got.member, 1, "epoch {epoch}: the Hero's earlier leg holds");
+    }
+}
+
+/// A unit-wide Difficult cap carried by one model's path (the squad crosses the wood, the flat Hero is capped too)
+/// has no single owner: the short cut falls back to the old halving and must give the same answer.
+#[test]
+fn a_unit_wide_difficult_cap_keeps_the_old_halving() {
+    let (st, statics) = joined("aof", "human_empire", &["Fast"], &["Fast"], E248);
+    let terrain = board(vec![forest_lane(0.0, 3.0, 0.0, 0.6)]);
+    let a = ask(
+        ADVANCE,
+        [0.0, 0.0],
+        &all_offsets(&st, [0.0, 0.0]),
+        east(0.0, 7.0, 0.0),
+    );
+    let prior = vec![Vec::new(); 3];
+    let got = drag_price(&statics, &st, 0, &terrain, seams(E248), &a, &prior);
+    let want = old_drag_price(&statics, &st, 0, &terrain, E248, &a, &prior);
+    assert_eq!(got.keep_m.to_bits(), want.keep_m.to_bits(), "keep bits");
+    assert_eq!((got.member, got.model), (want.member, want.model), "member/model");
+    assert_eq!((got.why, got.reason.as_str()), (want.why, want.reason.as_str()), "why/reason");
+    near(got.keep_m / IN2M, 6.0, "keep");
+    assert_eq!(got.why, "difficult", "the unit-wide cap");
+}
+
+struct Lcg(u64);
+
+impl Lcg {
+    fn next(&mut self) -> u64 {
+        self.0 = self.0.wrapping_mul(6364136223846793005).wrapping_add(1442695040888963407);
+        self.0 >> 33
+    }
+
+    fn below(&mut self, n: u64) -> u64 {
+        self.next() % n
+    }
+
+    fn range(&mut self, lo: f64, hi: f64) -> f64 {
+        lo + (hi - lo) * (self.next() % 1001) as f64 / 1000.0
+    }
+}
+
+#[test]
+fn the_short_cut_matches_the_old_halving_on_two_hundred_seeded_cases() {
+    let mut rng = Lcg(0x6126_0003);
+    let opts: [&[&str]; 5] = [&[], &["Slow"], &["Fast"], &["Flying"], &["Strider"]];
+    let lanes = [-2.1, 0.0, 2.1];
+    for case in 0..200 {
+        let epoch = if rng.below(2) == 0 { E247 } else { E248 };
+        let squad = opts[rng.below(5) as usize];
+        let hero = opts[rng.below(5) as usize];
+        let (st, statics) = joined("aof", "human_empire", squad, hero, epoch);
+        let mode = match rng.below(4) {
+            0 | 1 => ADVANCE,
+            2 => RUSH,
+            _ => CHARGE,
+        };
+        let x0 = rng.range(-0.5, 0.5);
+        let len = rng.range(2.0, 9.0);
+        let mut pieces = Vec::new();
+        for _ in 0..rng.below(4) {
+            let lane = lanes[rng.below(3) as usize];
+            let start = x0 + rng.range(0.5, 6.0);
+            let width = rng.range(0.5, 2.5);
+            if rng.below(3) == 0 {
+                pieces.push(forest_obb(start, start + width));
+            } else {
+                pieces.push(slab_lane(start, start + width, lane, 0.4, rng.range(0.5, 2.5)));
+            }
+        }
+        let terrain = board(pieces);
+        let path = east(x0, len, 0.0);
+        let mut prior = vec![Vec::new(); 3];
+        for i in 0..3 {
+            if rng.below(2) == 0 {
+                let d = rng.range(0.25, 4.0);
+                let (u, m) = chain_of(&st, 0)[i];
+                let p = st.positions[u][m];
+                prior[i] = vec![vec![[p[0], p[2]], [p[0] + d * IN2M, p[2]]]];
+            }
+        }
+        let anchor = [x0, 0.0];
+        let mut a = ask(mode, anchor, &all_offsets(&st, anchor), path);
+        if rng.below(5) == 0 {
+            let chain = rng.below(3) as usize;
+            a = one_model(a, chain);
+        }
+        let got = drag_price(&statics, &st, 0, &terrain, seams(epoch), &a, &prior);
+        let want = old_drag_price(&statics, &st, 0, &terrain, epoch, &a, &prior);
+        let what = format!(
+            "case {case} epoch {epoch} mode {mode} squad {squad:?} hero {hero:?} x0 {x0:.2} len {len:.2} prior {:?}",
+            prior.iter().map(|p| p.len()).collect::<Vec<_>>()
+        );
+        assert_eq!(got.keep_m.to_bits(), want.keep_m.to_bits(), "{what}: keep {} vs {}", got.keep_m / IN2M, want.keep_m / IN2M);
+        assert_eq!((got.member, got.model), (want.member, want.model), "{what}: member/model");
+        assert_eq!((got.why, got.reason.as_str()), (want.why, want.reason.as_str()), "{what}: why/reason");
+        assert_eq!(got.used_in.to_bits(), want.used_in.to_bits(), "{what}: used_in");
+        assert_eq!(got.band_in.to_bits(), want.band_in.to_bits(), "{what}: band_in");
+        assert_eq!(got.dry, want.dry, "{what}: dry");
     }
 }
 

@@ -78,9 +78,7 @@ fn refused_why(walk: &Walk) -> &'static str {
     if walk.why.is_empty() { "other" } else { walk.why }
 }
 
-fn bad(si_eff: usize) -> DragAnswer {
-    DragAnswer { member: si_eff, dry: true, why: "other", ..Default::default() }
-}
+fn bad(si_eff: usize) -> DragAnswer { DragAnswer { member: si_eff, dry: true, why: "other", ..Default::default() } }
 
 fn answer(
     keep_m: f64,
@@ -112,6 +110,14 @@ fn answer(
         why,
         reason,
     }
+}
+
+/// The chain model the full refusal names: the one whose walk stopped first, else the one furthest past its band.
+fn refused(walk: &Walk, movers: &[Mover]) -> Option<usize> {
+    if walk.used_in.len() < movers.len() {
+        return Some(walk.used_in.len());
+    }
+    (0..movers.len()).max_by(|&a, &b| (walk.used_in[a] - walk.bands.mover(movers[a])).total_cmp(&(walk.used_in[b] - walk.bands.mover(movers[b]))))
 }
 
 /// Price the common `path` of a drag of `si`: the longest prefix whose drop `check_move` accepts, and the model whose
@@ -152,12 +158,19 @@ pub fn drag_price(
         .windows(2)
         .map(|w| (w[1][0] - w[0][0]).hypot(w[1][1] - w[0][1]))
         .sum();
-    let eval = |max_m: f64| {
+    let flies: Vec<bool> = movers.iter().map(|m| state.aircraft[si_eff] || state.profile(m.unit).special_rules.iter().any(|r| r == "Flying")).collect();
+    let ledges = crate::mv::step::ledges_by_flight(terrain, &flies, seams.rules_epoch);
+    let eval = |max_m: f64, only: Option<usize>| {
         let stroke = prefix(&ask.path, max_m);
         let mut placed = Vec::with_capacity(n);
         let mut trails = Vec::with_capacity(n);
         for (i, m) in movers.iter().enumerate() {
             let p = state.positions[m.unit][m.model];
+            if only.is_some_and(|o| o != i) && ask.mode != crate::sim::CHARGE {
+                placed.push(p);
+                trails.push(Vec::new());
+                continue;
+            }
             let mut trail = priors[i].clone();
             let mut end = offsets[i].map_or_else(
                 || priors[i].last().copied().unwrap_or([p[0], p[2]]),
@@ -184,7 +197,7 @@ pub fn drag_price(
             exited: ask.exited,
             ..Default::default()
         };
-        let mut walk = Walk::default();
+        let mut walk = Walk { only, ledges: Some(ledges.clone()), ..Default::default() };
         let check = check_move_within(
             statics,
             state,
@@ -202,18 +215,44 @@ pub fn drag_price(
             Check::Ok { .. } => (true, String::new(), walk),
         }
     };
-    let (ok, _, walk) = eval(full);
+    let (ok, _, fail) = eval(full, None);
     if ok {
-        return answer(full, &walk, "", String::new(), &movers, si_eff);
+        return answer(full, &fail, "", String::new(), &movers, si_eff);
     }
-    let (ok0, reason0, walk0) = eval(0.0);
+    let (ok0, reason0, walk0) = eval(0.0, None);
     if !ok0 {
         return answer(0.0, &walk0, refused_why(&walk0), reason0, &movers, si_eff);
+    }
+    let (mut bound, mut fail) = (full, fail);
+    for _ in 0..n {
+        let Some(m) = refused(&fail, &movers) else { break; };
+        if eval(bound, Some(m)).0 {
+            break;
+        }
+        let (mut lo, mut hi) = (0.0, full);
+        for _ in 0..CUT_STEPS {
+            let mid = (lo + hi) / 2.0;
+            if eval(mid, Some(m)).0 {
+                lo = mid;
+            } else {
+                hi = mid;
+            }
+        }
+        if lo >= bound {
+            break;
+        }
+        let (ok_cut, _, walk_cut) = eval(lo, None);
+        if ok_cut {
+            let beyond = (lo + BEYOND_IN * INCHES_TO_METERS).min(full);
+            let (_, reason_beyond, walk_beyond) = eval(beyond, None);
+            return answer(lo, &walk_cut, refused_why(&walk_beyond), reason_beyond, &movers, si_eff);
+        }
+        (bound, fail) = (lo, walk_cut);
     }
     let (mut lo, mut hi, mut good) = (0.0, full, walk0);
     for _ in 0..CUT_STEPS {
         let mid = (lo + hi) / 2.0;
-        let (ok, _, walk) = eval(mid);
+        let (ok, _, walk) = eval(mid, None);
         if ok {
             lo = mid;
             good = walk;
@@ -222,6 +261,6 @@ pub fn drag_price(
         }
     }
     let beyond = (lo + BEYOND_IN * INCHES_TO_METERS).min(full);
-    let (_, reason_cut, walk_cut) = eval(beyond);
+    let (_, reason_cut, walk_cut) = eval(beyond, None);
     answer(lo, &good, refused_why(&walk_cut), reason_cut, &movers, si_eff)
 }

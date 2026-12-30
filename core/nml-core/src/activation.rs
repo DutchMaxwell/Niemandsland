@@ -1146,7 +1146,7 @@ pub fn check_move(statics: &[UnitStatic], state: &State, si: usize, seams: Seams
 /// `PENDING_EPOCH_AOFR_JOINED_AURA`; Core Rules v3.6.1 p. 2, Hero). Where a placement of `models`
 /// models carries the Heroes after the unit's own, this is the board with them counted as the unit's models, so each of them
 /// is measured like every other. His own move rules are a later step: he has the unit's allowance.
-fn with_heroes(state: &State, si: usize, models: usize, rules_epoch: u32) -> Option<State> {
+pub(crate) fn with_heroes(state: &State, si: usize, models: usize, rules_epoch: u32) -> Option<State> {
     let own = state.positions[si].len();
     let system = state.profile(si).game_system.as_str();
     let joins = state.book(si).hero_aura_at(rules_epoch).joins
@@ -1212,7 +1212,7 @@ pub fn check_landed_move(statics: &[UnitStatic], state: &State, si: usize, seams
 }
 
 #[allow(clippy::too_many_arguments)]
-fn check_move_within(statics: &[UnitStatic], state: &State, moved: &State, si: usize, seams: Seams, terrain: &Terrain, drop: &Drop, enforce: bool, slack_in: f64, walk: &mut Walk) -> Check {
+pub(crate) fn check_move_within(statics: &[UnitStatic], state: &State, moved: &State, si: usize, seams: Seams, terrain: &Terrain, drop: &Drop, enforce: bool, slack_in: f64, walk: &mut Walk) -> Check {
     if drop.exited && enforce && rule_on(seams.rules_epoch, crate::acts::EPOCH_199_MARK_GRANTS) {
         return Check::Refused { reason: exited_refusal(&statics[state.roster.profile[si]].name) };
     }
@@ -1330,6 +1330,10 @@ pub(crate) struct Walk {
     pub bands: ChargeBand,
     pub unpicked: ChargeBand,
     pub passing: bool,
+    /// Asked: check only this model's path; other models stand still as placeholders (a price hint, never the answer).
+    pub only: Option<usize>,
+    /// Asked: terrain ledges worked out once for the whole price, so every step does not look them up again.
+    pub ledges: Option<[Vec<crate::mv::cost::Ledge>; 2]>,
 }
 
 /// Rules-must-log: from 199 Strider names itself when the furthest model walked past the cap it was spared (6" and its rolled inches),
@@ -1357,13 +1361,18 @@ pub(crate) fn walk_models(state: &State, si: usize, name: &str, hop_in: Option<f
     let who = std::mem::take(&mut walk.who);
     let flies: Vec<bool> = (0..start.len()).map(|i| has(state, who.get(i).copied().unwrap_or(si), "Flying")).collect();
     let above: Vec<bool> = flies.iter().map(|f| *f || aircraft).collect();
-    let ledges_of = crate::mv::step::ledges_by_flight(terrain, &above, seams.rules_epoch);
+    let ledges_of = walk.ledges.clone().unwrap_or_else(|| crate::mv::step::ledges_by_flight(terrain, &above, seams.rules_epoch));
     let (mut x, mut dropped, mut flown) = (0.0f64, 0.0f64, 0.0f64);
     let mut jump_lines: Vec<LogLine> = Vec::new();
     // Each model's path: its trail, else (R3: no chord bypass) the straight segment [start, end] once it moved past the
     // drop floor, so its climbs and its Difficult crossing count all the same; a model that stayed has none.
     let mut paths: Vec<Vec<[f64; 2]>> = Vec::with_capacity(start.len());
     for (i, (a, b)) in start.iter().zip(&drop.placed).enumerate() {
+        if walk.only.is_some_and(|o| o != i) {
+            walk.used_in.push(0.0);
+            paths.push(Vec::new());
+            continue;
+        }
         let (a, b) = ([a[0], a[2]], [b[0], b[2]]);
         let (flying, ledges) = (flies[i], &ledges_of[usize::from(above[i])]);
         let trail = drop.trails.get(i).filter(|t| t.len() >= 2);
