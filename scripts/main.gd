@@ -986,7 +986,6 @@ func _ready() -> void:
 	terrain_overlay.visible = true  # Ensure it's visible
 	table.add_child(terrain_overlay)
 	map_layout_editor.objective_owners_provider = func() -> Array: return terrain_overlay.get_objective_owners()
-	terrain_overlay.objective_owner_changed = _refresh_map_grid_lock
 
 	# Give object_manager reference to terrain_overlay for terrain hints
 	object_manager.terrain_overlay = terrain_overlay
@@ -17702,6 +17701,22 @@ func _on_remote_table_settings_changed(settings: Dictionary) -> void:
 
 	# (Deployment-zone type/visibility no longer drives the trail chalk — the formal game phase does.)
 
+	if settings.has("objectives"):
+		var objectives = settings["objectives"]
+		if terrain_overlay and terrain_overlay.has_method("update_objectives"):
+			var world_objs: Array[Vector3] = []
+			var owners: Array[int] = []
+			var table_inches: Array[Vector2] = []
+			for obj in objectives:
+				if obj is Array and obj.size() >= 3:
+					world_objs.append(Vector3(obj[0], obj[1], obj[2]))
+					owners.append(int(obj[3]) if obj.size() >= 4 else 0)
+					table_inches.append(Vector2(obj[0], obj[2]) / 0.0254)
+			if map_layout_editor != null:
+				map_layout_editor.set_objectives_from_table_inches(table_inches, owners)
+				map_layout_editor.grid_container.queue_redraw()
+			terrain_overlay.update_objectives(world_objs, owners)
+
 	if settings.has("terrain_layout"):
 		var layout = settings["terrain_layout"]
 		var cells_data = layout.get("grid_cells", {})
@@ -17752,24 +17767,6 @@ func _on_remote_table_settings_changed(settings: Dictionary) -> void:
 
 		print("[Settings] Terrain layout received: %d cells, %d walls, %d objects" % [
 			grid_cells.size(), wall_segments.size(), placed_objects.size()])
-
-	if settings.has("objectives"):
-		var objectives = settings["objectives"]
-		if terrain_overlay and terrain_overlay.has_method("update_objectives"):
-			var world_objs: Array[Vector3] = []
-			var owners: Array[int] = []
-			var table_inches: Array[Vector2] = []
-			var previous_owners: Array = terrain_overlay.get_objective_owners() if terrain_overlay.has_method("get_objective_owners") else []
-			for obj in objectives:
-				if obj is Array and obj.size() >= 3:
-					var at: int = world_objs.size()
-					world_objs.append(Vector3(obj[0], obj[1], obj[2]))
-					owners.append(int(obj[3]) if obj.size() >= 4 else (int(previous_owners[at]) if at < previous_owners.size() else 0))
-					table_inches.append(Vector2(obj[0], obj[2]) / 0.0254)
-			if map_layout_editor != null:
-				map_layout_editor.set_objectives_from_table_inches(table_inches, owners)
-				map_layout_editor.grid_container.queue_redraw()
-			terrain_overlay.update_objectives(world_objs, owners)
 
 
 ## Update network UI visibility based on connection state
@@ -19884,21 +19881,12 @@ func _on_graphics_quality_changed(index: int) -> void:
 ## Map Layout Editor
 ## ============================================================================
 
-func _refresh_map_grid_lock() -> void:
-	if map_layout_editor != null:
-		map_layout_editor.set_grid_locked(_markers_in_play())
-
-
 func _markers_in_play() -> bool:
 	if opr_army_manager != null and opr_army_manager.game_phase == OPRArmyManager.GamePhase.PLAYING:
 		return true
-	var owners: Array = terrain_overlay.get_objective_owners() if terrain_overlay != null and terrain_overlay.has_method("get_objective_owners") else []
-	if owners.any(func(owner_id: int) -> bool: return owner_id != 0):
+	if terrain_overlay != null and terrain_overlay.get_objective_owners().any(func(o: int) -> bool: return o != 0):
 		return true
-	for mk in SoloController.mission_markers:
-		if mk is Dictionary and (int((mk as Dictionary).get("owned_by", 0)) != 0 or not str((mk as Dictionary).get("carried_by", "")).is_empty() or bool((mk as Dictionary).get("revealed", false)) or bool((mk as Dictionary).get("destroyed", false))):
-			return true
-	return false
+	return SoloController.mission_markers.any(func(mk: Variant) -> bool: return mk is Dictionary and (int(mk.get("owned_by", 0)) != 0 or not str(mk.get("carried_by", "")).is_empty() or bool(mk.get("revealed", false)) or bool(mk.get("destroyed", false))))
 
 
 ## Open Map Layout Editor
@@ -19940,8 +19928,10 @@ func _on_map_layout_closed() -> void:
 	# Update objectives on 3D terrain when closing (the host owns the table; a guest's close leaves its view alone)
 	if not _is_guest_of_room() and not _map_editor_opened_locked and map_layout_editor and map_layout_editor.has_method("get_objectives_for_overlay"):
 		var world_objectives = map_layout_editor.get_objectives_for_overlay()
-		if terrain_overlay and terrain_overlay.has_method("update_objectives_keeping_owners"):
-			terrain_overlay.update_objectives_keeping_owners(world_objectives)   # captured markers stay captured
+		if terrain_overlay and terrain_overlay.has_method("update_objectives"):
+			if terrain_overlay.get_objective_owners().any(func(o: int) -> bool: return o != 0):
+				_log_rule_event(BattleLog.Category.GENERAL, "Map closed: marker ownership was dropped.")
+			terrain_overlay.update_objectives(world_objectives)
 
 	# Broadcast terrain layout to remote clients when map editor closes
 	if network_manager.is_multiplayer_active() and network_manager.is_host and map_layout_editor:
@@ -19976,18 +19966,15 @@ func _on_map_layout_closed() -> void:
 				"angle_deg": obj.get("angle_deg", 0.0),
 			})
 
-		var layout_settings := {
-			"terrain_layout": {
-				"grid_cells": cells_serialized,
-				"table_size": [map_layout_editor.table_size_feet.x, map_layout_editor.table_size_feet.y],
-				"grid_rotation": map_layout_editor.grid_rotation_degrees,
-				"wall_segments": walls_serialized,
-				"placed_objects": objects_serialized,
-			},
-		}
-		if terrain_overlay != null and not _map_editor_opened_locked:
-			layout_settings["objectives"] = _objectives_wire_data(false)
-		_broadcast_table_settings(layout_settings)
+		_broadcast_table_settings_update("terrain_layout", {
+			"grid_cells": cells_serialized,
+			"table_size": [map_layout_editor.table_size_feet.x, map_layout_editor.table_size_feet.y],
+			"grid_rotation": map_layout_editor.grid_rotation_degrees,
+			"wall_segments": walls_serialized,
+			"placed_objects": objects_serialized,
+		})
+		if not _map_editor_opened_locked:
+			_broadcast_objectives_list()
 
 
 ## The button opens the map for the host and offline; a guest gets a notice and no editor.
@@ -20093,22 +20080,16 @@ func _objective_index_near(world: Array, pos: Vector3) -> int:
 	return -1
 
 
-## The host's authoritative marker list: [x, y, z, owner], or [x, y, z] on a close when `with_owner` is false.
-func _objectives_wire_data(with_owner := true) -> Array:
-	if terrain_overlay == null or map_layout_editor == null: return []
+## The host's authoritative full list, sent after its own click or after applying a guest edit.
+func _broadcast_objectives_list() -> void:
+	if terrain_overlay == null or map_layout_editor == null or network_manager == null or not network_manager.is_multiplayer_active(): return
 	var world: Array = map_layout_editor.get_objectives_for_overlay()
 	var owners: Array = terrain_overlay.get_objective_owners() if terrain_overlay.has_method("get_objective_owners") else []
 	var data: Array = []
 	for i in range(world.size()):
 		var obj: Vector3 = world[i]
-		data.append([obj.x, obj.y, obj.z, int(owners[i]) if i < owners.size() else 0] if with_owner else [obj.x, obj.y, obj.z])
-	return data
-
-
-## The host's authoritative full list, sent after its own click or after applying a guest edit.
-func _broadcast_objectives_list() -> void:
-	if terrain_overlay == null or map_layout_editor == null or network_manager == null or not network_manager.is_multiplayer_active(): return
-	_broadcast_table_settings_update("objectives", _objectives_wire_data())
+		data.append([obj.x, obj.y, obj.z, int(owners[i]) if i < owners.size() else 0])
+	_broadcast_table_settings_update("objectives", data)
 
 
 ## A guest asks the host with the difference of its click; the host applies it to its present list.
@@ -21230,7 +21211,8 @@ func _on_start_game_pressed() -> void:
 ## the trail-chalk gate and refresh the button/status.
 func _on_game_phase_changed(phase: int) -> void:
 	answer_stands()
-	_refresh_map_grid_lock()
+	if phase == OPRArmyManager.GamePhase.PLAYING and map_layout_editor != null and map_layout_editor.visible:
+		map_layout_editor._on_close_pressed()
 	_deploy_down.clear()   # a new deployment counts its placements afresh
 	if phase != OPRArmyManager.GamePhase.PLAYING:
 		_redeploy_setup.reset(self)
@@ -22589,7 +22571,6 @@ func _on_remote_unit_visibility_updated(game_unit: GameUnit, is_visible: bool, i
 func _on_remote_objective_owner_updated(index: int, owner_id: int) -> void:
 	if terrain_overlay and terrain_overlay.has_method("set_objective_owner"):
 		terrain_overlay.set_objective_owner(index, owner_id)
-	_refresh_map_grid_lock()
 
 
 ## Called when a remote peer defines/updates a custom token in the library.

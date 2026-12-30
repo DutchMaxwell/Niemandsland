@@ -1211,7 +1211,7 @@ func _apply_snapshot(snap: Dictionary) -> void:
 	if snap.has("zone_p1"):
 		_apply_zone_snapshot(snap)
 	_next_piece_id = int(snap.get("next_id", _next_piece_id))
-	if snap.has("objectives"):
+	if snap.has("objectives") and not _grid_locked:
 		mission_objectives.assign(snap["objectives"])
 		_restored_objective_owners = (snap.get("objective_owners", []) as Array).duplicate()
 		_update_objectives_status()
@@ -1240,14 +1240,11 @@ func _sync_rotation_control() -> void:
 
 ## The table locks the grid once a marker is in play; the sentence names why.
 func set_grid_locked(locked: bool) -> void:
-	var was_locked := _grid_locked
 	_grid_locked = locked
 	if rotation_slider:
 		rotation_slider.editable = not locked and not _guest_locked
 		rotation_slider.tooltip_text = GUEST_LOCK_TOOLTIP if _guest_locked else (GRID_LOCKED_TEXT if locked else "")
 	_sync_rotation_control()
-	if locked and not was_locked:
-		clear_history()
 
 
 ## Restore the custom-zone vertices (and the "old zone kept until the first new vertex" flags).
@@ -1285,7 +1282,7 @@ func _end_stroke() -> void:
 
 
 func undo() -> void:
-	if _mission_question_open():
+	if relic_drop_active or vip_pick_active or marker_pick_active or defender_marker_target > 0:
 		return
 	_rotation_gesture_snapshot = {}
 	if _undo_stack.is_empty():
@@ -1297,7 +1294,7 @@ func undo() -> void:
 
 
 func redo() -> void:
-	if _mission_question_open():
+	if relic_drop_active or vip_pick_active or marker_pick_active or defender_marker_target > 0:
 		return
 	_rotation_gesture_snapshot = {}
 	if _redo_stack.is_empty():
@@ -1330,9 +1327,6 @@ func _on_wall_variant_selected(index: int) -> void:
 
 
 func _apply_rotation_value(value: float) -> void:
-	if _grid_locked:
-		_sync_rotation_control()
-		return
 	grid_rotation_degrees = value
 	rotation_label.text = "Grid Rotation: %.0f°" % value
 	_update_stats()
@@ -1392,7 +1386,7 @@ func _sync_symmetry_checks() -> void:
 
 ## Close a prompt that nobody answers any more: no pick stays armed and `layout_closed` is not told. False without one.
 func drop_pick() -> bool:
-	if not _mission_question_open():
+	if not (relic_drop_active or vip_pick_active or marker_pick_active or defender_marker_target > 0):
 		return false
 	var switched := _editing_for_question and defender_marker_target > 0
 	relic_drop_active = false
@@ -2170,11 +2164,6 @@ func _is_valid_inch_pos(inch_pos: Vector2) -> bool:
 ## The editor's questions sit over the grid, so their buttons must not also press the map beneath them.
 func _question_open() -> bool:
 	return get_node_or_null("ClearConfirm") != null or get_node_or_null("LoadConfirm") != null
-
-
-## A mission prompt owns the map while it asks for a relic, secret, VIP or defender spot.
-func _mission_question_open() -> bool:
-	return relic_drop_active or vip_pick_active or marker_pick_active or defender_marker_target > 0
 
 
 ## End the running pointer gesture once when a question opens, keeping its one undo step.
@@ -2972,6 +2961,8 @@ func load_layout(file_path: String) -> bool:
 	# get_objectives_for_overlay() resolves correctly.
 	_update_objectives_status()
 	objectives_changed.emit(mission_objectives)
+	if _grid_locked:
+		clear_history()
 
 	print("Layout loaded from: %s" % file_path)
 	return true

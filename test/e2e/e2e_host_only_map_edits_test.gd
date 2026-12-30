@@ -657,7 +657,7 @@ func test_a_guest_pick_blocks_editor_keys() -> void:
 	assert_array(_objectives_sent(wire)).override_failure_message("a guest's Ctrl+Z sent objectives to the host").is_empty()
 
 
-## A host closing after a grid turn sends the markers with the terrain; a guest converts them under the new turn.
+## A host closing after a grid turn sends the terrain first and the markers neutral after it; a guest ends on the same turn and places.
 func test_host_close_sends_the_markers_with_the_terrain() -> void:
 	await _open_offline()
 	await _paint("Ruins", Vector2i(10, 10))
@@ -672,28 +672,36 @@ func test_host_close_sends_the_markers_with_the_terrain() -> void:
 	await Boot.settle(get_tree())
 	assert_bool(_ed.visible).override_failure_message("host close left the editor open").is_false()
 	var packets := _settings_sent(wire)
-	assert_int(packets.size()).override_failure_message("host close sent %d settings packets: %s" % [packets.size(), packets]).is_equal(1)
-	var close_settings: Dictionary = packets[0] if not packets.is_empty() else {}
-	assert_bool(close_settings.has("terrain_layout")).override_failure_message("host close sent no terrain_layout").is_true()
-	assert_bool(close_settings.has("objectives")).override_failure_message("host close sent no objectives with the terrain").is_true()
-	var sent_objectives: Array = close_settings.get("objectives", [])
+	var terrain_settings: Dictionary = {}
+	var objectives_settings: Dictionary = {}
+	for packet: Dictionary in packets:
+		if packet.has("terrain_layout"):
+			terrain_settings = packet
+		if packet.has("objectives"):
+			objectives_settings = packet
+	assert_bool(not terrain_settings.is_empty()).override_failure_message("host close sent no terrain_layout").is_true()
+	assert_bool(not objectives_settings.is_empty()).override_failure_message("host close sent no markers after the terrain").is_true()
+	var sent_objectives: Array = objectives_settings.get("objectives", [])
 	assert_int(sent_objectives.size()).override_failure_message("host close sent %d markers" % sent_objectives.size()).is_equal(1)
 	if sent_objectives.size() == 1:
 		var wire_obj: Array = sent_objectives[0]
 		var want: Vector3 = host_world[0]
-		assert_int(wire_obj.size()).override_failure_message("host close sent an owner with the marker").is_equal(3)
+		assert_int(wire_obj.size()).override_failure_message("host close sent no neutral owner").is_equal(4)
 		assert_float(float(wire_obj[0])).is_equal_approx(want.x, 0.0001)
 		assert_float(float(wire_obj[2])).is_equal_approx(want.z, 0.0001)
+		if wire_obj.size() == 4:
+			assert_int(int(wire_obj[3])).override_failure_message("host close sent a held marker").is_equal(0)
 	var shown: Array = _main.terrain_overlay.get_objectives()
 	assert_bool(_has_objective(shown, host_world[0])).override_failure_message("host close moved the host marker").is_true()
 
-	# The guest still holds the old map and turn; the same packet puts its marker where the host has it.
+	# The guest still holds the old map and turn; the close's packets put its marker where the host has it.
 	wire.is_host = false
 	_ed.apply_synced_layout({}, [], [], 0.0, Vector2(6, 4))
 	_ed.set_objectives_from_table_inches([Vector2(12.0, 6.0)])
 	_ed._update_objectives_status()
 	_main.terrain_overlay.update_objectives(_ed.get_objectives_for_overlay())
-	MapHost.remote_table_settings(_main, close_settings)
+	for packet: Dictionary in packets:
+		MapHost.remote_table_settings(_main, packet)
 	await Boot.settle(get_tree())
 	assert_float(_ed.grid_rotation_degrees).override_failure_message("the guest kept the old grid turn").is_equal_approx(30.0, 0.001)
 	assert_int(_ed.mission_objectives.size()).override_failure_message("the guest lost the marker").is_equal(1)
@@ -720,38 +728,6 @@ func _assert_marker_visibility(who: String, hidden: bool) -> void:
 	if overlay.objective_meshes.size() == 1:
 		assert_bool(overlay.objective_meshes[0].visible).override_failure_message("%s showed the wrong token state" % who).is_equal(not hidden)
 		assert_bool(overlay.objective_ring_meshes[0].visible).override_failure_message("%s showed the wrong ring state" % who).is_equal(not hidden)
-
-
-## A guest capture crossing a host close lands on one owner, whichever message arrives first.
-func test_a_guest_capture_crossing_a_turned_close_keeps_one_owner(order: String, test_parameters := [["capture_first"], ["packet_first"]]) -> void:
-	await _open_offline()
-	await _paint("Ruins", Vector2i(10, 10))
-	_ed.set_objectives_from_table_inches([Vector2(12.0, 6.0)])
-	_ed._update_objectives_status()
-	_ed.rotation_slider.value = 30.0
-	await get_tree().process_frame
-	var wire := _guest_wire(true)
-	MapHost.close_editor(_main)
-	await Boot.settle(get_tree())
-	var close_settings: Dictionary = _settings_sent(wire)[0]
-	var sent: Array = close_settings.get("objectives", [])
-	assert_int(sent.size()).is_equal(1)
-	if sent.size() == 1:
-		assert_int((sent[0] as Array).size()).override_failure_message("the close packet still carries an owner").is_equal(3)
-	MapHost.deliver_objective_owner(_main, 2, 0, 2)
-	var host_final: int = _main.terrain_overlay.get_objective_owner(0)
-
-	_ed.rotation_slider.value = 30.0
-	_ed.set_objectives_from_table_inches([Vector2(12.0, 6.0)])
-	_ed._update_objectives_status()
-	_main.terrain_overlay.update_objectives(_ed.get_objectives_for_overlay(), [0])
-	if order == "capture_first":
-		_main.terrain_overlay.set_objective_owner(0, 2)
-	MapHost.remote_table_settings(_main, close_settings)
-	await Boot.settle(get_tree())
-	if order == "packet_first":
-		_main.terrain_overlay.set_objective_owner(0, 2)
-	assert_int(_main.terrain_overlay.get_objective_owner(0)).override_failure_message("the guest kept another owner").is_equal(host_final)
 
 
 ## An in-play open (markers already in play) closes leaving the markers alone: no rebuild, no marker packet, owners and
@@ -811,7 +787,10 @@ func test_turning_back_after_a_live_marker_publish_sends_the_final_positions() -
 	var sent: Array = close_settings.get("objectives", [])
 	assert_int(sent.size()).override_failure_message("the close after a turn back sent no markers").is_equal(1)
 	if sent.size() == 1:
-		assert_int((sent[0] as Array).size()).override_failure_message("the close packet carries an owner").is_equal(3)
+		var item: Array = sent[0] as Array
+		assert_int(item.size()).override_failure_message("the close packet carries a neutral owner").is_equal(4)
+		if item.size() == 4:
+			assert_int(int(item[3])).override_failure_message("the close packet kept an owner").is_equal(0)
 
 	_ed.apply_synced_layout({}, [], [], 30.0, Vector2(6, 4))
 	_ed.set_objectives_from_table_inches([Vector2(12.0, 6.0)])
@@ -893,7 +872,7 @@ func test_removing_a_spent_marker_keeps_the_surviving_marker_visible_on_both_tab
 	_assert_marker_visibility("guest survivor", false)
 
 
-## Rotation is locked in play, history is cleared at battle start, and a fresh table unlocks it.
+## Rotation is locked in play and asked again on the next opening; Undo in the locked editor leaves the grid alone.
 func test_rotation_locks_in_play_and_unlocks_on_a_fresh_table() -> void:
 	await _open_offline()
 	assert_bool(_ed.rotation_slider.editable).override_failure_message("the fresh table locked rotation").is_true()
@@ -909,7 +888,6 @@ func test_rotation_locks_in_play_and_unlocks_on_a_fresh_table() -> void:
 	await _open_offline()
 	assert_bool(_ed.rotation_slider.editable).override_failure_message("the in-play rotation slider is enabled").is_false()
 	assert_str(_ed.rotation_label.text).override_failure_message("the locked row does not say why").is_equal("The grid turns only before the battle.")
-	assert_bool(_ed._undo_stack.is_empty()).override_failure_message("the battle kept the stored turning step").is_true()
 	_ed.rotation_slider.value = 0.0
 	await get_tree().process_frame
 	assert_float(_ed.grid_rotation_degrees).override_failure_message("the slider turned the grid in play").is_equal_approx(30.0, 0.001)
@@ -922,6 +900,21 @@ func test_rotation_locks_in_play_and_unlocks_on_a_fresh_table() -> void:
 	await _open_offline()
 	assert_bool(_ed.rotation_slider.editable).override_failure_message("the fresh table kept the lock").is_true()
 	assert_str(_ed.rotation_label.text).override_failure_message("the unlocked label kept the lock sentence").is_equal("Grid Rotation: 30°")
+
+
+## When the battle begins while the editor is open, the normal close runs first and the phase change goes on after it.
+func test_the_battle_start_closes_an_open_editor_through_the_normal_close() -> void:
+	await _open_offline()
+	await _paint("Ruins", Vector2i(10, 10))
+	_ed.set_objectives_from_table_inches([Vector2(12.0, 0.0)])
+	_ed._update_objectives_status()
+	_main.terrain_overlay.update_objectives(_ed.get_objectives_for_overlay(), [0])
+	var wire := _guest_wire(true)
+	_main.opr_army_manager.set_game_phase(OPRArmyManager.GamePhase.PLAYING)
+	await Boot.settle(get_tree())
+	assert_bool(_ed.visible).override_failure_message("the battle start left the editor open").is_false()
+	assert_int(_terrain_sent(wire).size()).override_failure_message("the normal close sent no terrain").is_equal(1)
+	assert_int(_objectives_sent(wire).size()).override_failure_message("the normal close sent no neutral marker list").is_equal(1)
 
 
 ## The relic pick is asked in play: the locked grid keeps its drop centre intact.
@@ -1514,7 +1507,7 @@ func test_a_turned_map_is_refused_while_the_grid_is_locked() -> void:
 	_write_turned_map(0.0, Vector2i(20, 20), [])
 	assert_bool(_ed.load_layout(TURNED_MAP)).override_failure_message("a map at the same turn was refused").is_true()
 	assert_float(_ed.grid_rotation_degrees).is_equal_approx(0.0, 0.001)
-	assert_int(_ed._undo_stack.size()).is_equal(before_undo + 1)
+	assert_bool(_ed._undo_stack.is_empty()).override_failure_message("the same-turn locked load left a history step").is_true()
 
 
 ## No stored step can turn the locked grid: Undo and Redo restore the map without its old angle.
@@ -1529,71 +1522,16 @@ func test_a_stored_step_cannot_turn_the_locked_grid() -> void:
 	assert_str(_ed.rotation_label.text).is_equal("The grid turns only before the battle.")
 
 
-## A capture by one's own hand while the editor is open locks the grid at once.
-func test_an_own_capture_while_the_editor_is_open_locks_the_grid() -> void:
-	await _open_offline()
-	_ed.set_objectives_from_table_inches([Vector2(12.0, 0.0)])
-	_ed._update_objectives_status()
-	_main.terrain_overlay.update_objectives(_ed.get_objectives_for_overlay(), [0])
-	_ed.rotation_slider.value = 30.0
-	await get_tree().process_frame
-	_guest_wire(true)
-	_main.radial_menu_controller._set_objective_owner({"objective_index": 0}, "set_owner_2")
-	await Boot.settle(get_tree())
-	assert_bool(_ed.rotation_slider.editable).override_failure_message("an own capture left the grid turnable").is_false()
-	assert_str(_ed.rotation_label.text).is_equal("The grid turns only before the battle.")
-	assert_bool(_ed._undo_stack.is_empty()).override_failure_message("the capture kept the stored turning step").is_true()
-	assert_int(_main.terrain_overlay.get_objective_owner(0)).is_equal(2)
-
-
-## A capture arriving while the editor is open locks the grid at once; the close (opened unlocked) still moves the marker
-## with the turn and keeps its owner by index at both tables.
-func test_a_capture_while_the_editor_is_open_locks_and_moves_the_marker_on_both_tables() -> void:
-	await _open_offline()
-	await _paint("Ruins", Vector2i(10, 10))
-	_ed.set_objectives_from_table_inches([Vector2(12.0, 0.0)])
-	_ed._update_objectives_status()
-	_main.terrain_overlay.update_objectives(_ed.get_objectives_for_overlay(), [0])
-	_ed.rotation_slider.value = 30.0
-	await get_tree().process_frame
-	var rotated: Vector3 = _ed.get_objectives_for_overlay()[0]
-	var wire := _guest_wire(true)
-	MapHost.deliver_objective_owner(_main, 2, 0, 2)
-	await Boot.settle(get_tree())
-	assert_int(_main.terrain_overlay.get_objective_owner(0)).override_failure_message("the capture did not land").is_equal(2)
-	assert_bool(_ed.rotation_slider.editable).override_failure_message("the capture left the grid turnable").is_false()
-	assert_str(_ed.rotation_label.text).is_equal("The grid turns only before the battle.")
-	_ed.rotation_slider.value = 0.0
-	await get_tree().process_frame
-	assert_float(_ed.grid_rotation_degrees).override_failure_message("the slider turned the grid after the capture").is_equal_approx(30.0, 0.001)
-	assert_bool(_ed._undo_stack.is_empty()).override_failure_message("the capture kept the stored turning step").is_true()
-	_ed.undo()
-	assert_float(_ed.grid_rotation_degrees).override_failure_message("Undo turned the grid after the capture").is_equal_approx(30.0, 0.001)
-	assert_int(_main.terrain_overlay.get_objective_owner(0)).override_failure_message("Undo erased the capture").is_equal(2)
-
-	MapHost.close_editor(_main)
-	await Boot.settle(get_tree())
-	var close_settings: Dictionary = _settings_sent(wire)[-1]
-	var sent: Array = close_settings.get("objectives", [])
-	assert_int(sent.size()).override_failure_message("the close sent no marker").is_equal(1)
-	if sent.size() == 1:
-		assert_int((sent[0] as Array).size()).override_failure_message("the close packet carries an owner").is_equal(3)
-		assert_float(float(sent[0][0])).is_equal_approx(rotated.x, 0.0001)
-		assert_float(float(sent[0][2])).is_equal_approx(rotated.z, 0.0001)
-	assert_array(_main.terrain_overlay.get_objective_owners()).override_failure_message("the host lost the capture on close").is_equal([2])
-	assert_bool((_main.terrain_overlay.get_objectives()[0] as Vector3).is_equal_approx(rotated)).override_failure_message("the host marker did not move with the turn").is_true()
-
-	# The guest had the marker at 0 degrees and keeps its owner at the same index under the host's packet.
-	_ed.apply_synced_layout({}, [], [], 0.0, Vector2(6, 4))
-	_ed.set_objectives_from_table_inches([Vector2(12.0, 0.0)])
-	_ed._update_objectives_status()
-	_main.terrain_overlay.update_objectives(_ed.get_objectives_for_overlay(), [2])
-	wire.is_host = false
-	MapHost.remote_table_settings(_main, close_settings)
-	await Boot.settle(get_tree())
-	assert_float(_ed.grid_rotation_degrees).override_failure_message("the guest did not adopt the host's turn").is_equal_approx(30.0, 0.001)
-	assert_array(_main.terrain_overlay.get_objective_owners()).override_failure_message("the guest lost its owner").is_equal([2])
-	assert_bool((_main.terrain_overlay.get_objectives()[0] as Vector3).is_equal_approx(rotated)).override_failure_message("the guest marker did not move with the turn").is_true()
+## Removing one marker and adding one keeps the neutral markers that stayed on their spots neutral, even at the same count.
+func test_removing_and_adding_a_marker_does_not_hand_a_removed_owner_to_a_neutral_marker() -> void:
+	var overlay = _main.terrain_overlay
+	var a := Vector3(0.1, 0.0, 0.1)
+	var b := Vector3(0.5, 0.0, 0.5)
+	var c := Vector3(0.9, 0.0, 0.9)
+	var d := Vector3(1.3, 0.0, 1.3)
+	overlay.update_objectives([a, b, c], [2, 0, 0])
+	overlay.update_objectives_keeping_owners([b, c, d])
+	assert_array(overlay.get_objective_owners()).override_failure_message("a neutral marker that kept its spot took the removed marker's owner").is_equal([0, 0, 0])
 
 
 ## Reopening in play keeps the steps of this battle: a painted cell can still be undone after close and reopen.
@@ -1609,6 +1547,137 @@ func test_reopening_in_play_keeps_the_current_battle_history() -> void:
 	assert_bool(_ed._undo_stack.is_empty()).override_failure_message("reopening discarded the battle's steps").is_false()
 	_ed.undo()
 	assert_bool(_ed.grid_cells.has(Vector2i(10, 10))).override_failure_message("Undo after reopening kept the painted cell").is_false()
+
+
+## Find 1: a capture that arrives during an unlocked open is dropped at both tables on close, with one log line.
+func test_find_1_a_capture_during_an_unlocked_open_is_dropped_at_both_tables() -> void:
+	await _open_offline()
+	_ed.set_objectives_from_table_inches([Vector2(20.0, 0.0), Vector2(17.0, 10.0)])
+	_ed._update_objectives_status()
+	_main.terrain_overlay.update_objectives(_ed.get_objectives_for_overlay(), [0, 0])
+	_ed.rotation_slider.value = 30.0
+	await get_tree().process_frame
+	var wire := _guest_wire(true)
+	MapHost.deliver_objective_owner(_main, 2, 1, 2)
+	await Boot.settle(get_tree())
+	assert_array(_main.terrain_overlay.get_objective_owners()).override_failure_message("the capture did not land before close").is_equal([0, 2])
+	var log_before: int = _main.battle_log.entries().size()
+	MapHost.close_editor(_main)
+	await Boot.settle(get_tree())
+	var host_world: Array = _main.terrain_overlay.get_objectives().duplicate()
+	assert_array(_main.terrain_overlay.get_objective_owners()).override_failure_message("the host kept a capture from during the open").is_equal([0, 0])
+	assert_int(_main.battle_log.entries().size() - log_before).override_failure_message("dropping a capture wrote no single log line").is_equal(1)
+	var packets := _settings_sent(wire)
+	var obj_packets := _objectives_sent(wire)
+	assert_bool(packets.any(func(s: Dictionary) -> bool: return s.has("terrain_layout"))).is_true()
+	assert_int(obj_packets.size()).override_failure_message("the close sent %d marker lists" % obj_packets.size()).is_equal(1)
+	var sent: Array = (obj_packets[-1] as Dictionary).get("objectives", []) if not obj_packets.is_empty() else []
+	assert_int(sent.size()).is_equal(2)
+	for item in sent:
+		assert_int((item as Array).size()).override_failure_message("the close sent no neutral owner").is_equal(4)
+		if (item as Array).size() >= 4:
+			assert_int(int(item[3])).override_failure_message("the close kept a capture").is_equal(0)
+
+	# The guest had the old turn and the capture; the close's packets put it on the same neutral markers.
+	wire.is_host = false
+	_ed.apply_synced_layout({}, [], [], 0.0, Vector2(6, 4))
+	_ed.set_objectives_from_table_inches([Vector2(20.0, 0.0), Vector2(17.0, 10.0)])
+	_ed._update_objectives_status()
+	_main.terrain_overlay.update_objectives(_ed.get_objectives_for_overlay(), [0, 2])
+	for packet in packets:
+		MapHost.remote_table_settings(_main, packet)
+	await Boot.settle(get_tree())
+	assert_array(_main.terrain_overlay.get_objective_owners()).override_failure_message("the guest kept a capture the host dropped").is_equal([0, 0])
+	var guest_world: Array = _main.terrain_overlay.get_objectives()
+	assert_int(guest_world.size()).is_equal(2)
+	if guest_world.size() == 2:
+		for i in range(2):
+			assert_bool((guest_world[i] as Vector3).is_equal_approx(host_world[i])).override_failure_message("the guest marker %d moved differently" % i).is_true()
+
+
+## Find 2: undo in a locked editor gives back terrain only; a capture that arrived after the stroke stays at both tables.
+func test_find_2_undo_in_a_locked_editor_gives_back_terrain_only() -> void:
+	_main.opr_army_manager.set_game_phase(OPRArmyManager.GamePhase.PLAYING)
+	await Boot.settle(get_tree())
+	await _open_offline()
+	_ed.set_objectives_from_table_inches([Vector2(12.0, 0.0)])
+	_ed._update_objectives_status()
+	_main.terrain_overlay.update_objectives(_ed.get_objectives_for_overlay(), [0])
+	await _paint("Ruins", Vector2i(10, 10))
+	MapHost.close_editor(_main)
+	await Boot.settle(get_tree())
+	var wire := _guest_wire(true)
+	MapHost.deliver_objective_owner(_main, 2, 0, 2)
+	await Boot.settle(get_tree())
+	assert_int(_main.terrain_overlay.get_objective_owner(0)).override_failure_message("the capture did not land").is_equal(2)
+	await _open_offline()
+	assert_bool(_ed.grid_cells.has(Vector2i(10, 10))).is_true()
+	_ed.undo()
+	await Boot.settle(get_tree())
+	assert_bool(_ed.grid_cells.has(Vector2i(10, 10))).override_failure_message("undo did not give back the terrain").is_false()
+	assert_int(_main.terrain_overlay.get_objective_owner(0)).override_failure_message("undo in a locked editor erased the host capture").is_equal(2)
+	var undo_packets := _objectives_sent(wire)
+	assert_bool(undo_packets.is_empty()).override_failure_message("the locked undo published the old owner").is_true()
+
+	# The guest keeps the capture too: any old-owner packet from the undo would be the only way it could lose it.
+	wire.is_host = false
+	_main.terrain_overlay.update_objectives(_ed.get_objectives_for_overlay(), [2])
+	for packet in undo_packets:
+		MapHost.remote_table_settings(_main, packet)
+	await Boot.settle(get_tree())
+	assert_int(_main.terrain_overlay.get_objective_owner(0)).override_failure_message("undo in a locked editor erased the guest capture").is_equal(2)
+
+
+## Find 3: the lock is asked once at the opening and holds when the last owner is released; the close leaves the grid and marker.
+func test_find_3_the_lock_asked_at_the_opening_holds_when_the_last_owner_is_released() -> void:
+	_ed.set_objectives_from_table_inches([Vector2(12.0, 0.0)])
+	_ed._update_objectives_status()
+	_main.terrain_overlay.update_objectives(_ed.get_objectives_for_overlay(), [2])
+	var marker_world: Vector3 = _main.terrain_overlay.get_objectives()[0]
+	MapHost.open_map(_main)
+	await Boot.settle(get_tree())
+	assert_bool(_ed.rotation_slider.editable).override_failure_message("a captured marker did not lock the opening").is_false()
+	MapHost.deliver_objective_owner(_main, 2, 0, 0)
+	await Boot.settle(get_tree())
+	assert_bool(_ed.rotation_slider.editable).override_failure_message("releasing the last owner unlocked the open editor").is_false()
+	var wire := _guest_wire(true)
+	_ed.rotation_slider.value = 30.0
+	await get_tree().process_frame
+	assert_float(_ed.grid_rotation_degrees).override_failure_message("the open editor turned after the lock was asked").is_equal_approx(0.0, 0.001)
+	MapHost.close_editor(_main)
+	await Boot.settle(get_tree())
+	assert_bool(_objectives_sent(wire).is_empty()).override_failure_message("a close after a locked opening sent markers").is_true()
+	assert_int(_main.terrain_overlay.get_objective_owner(0)).override_failure_message("the close changed the owner").is_equal(0)
+	assert_bool((_main.terrain_overlay.get_objectives()[0] as Vector3).is_equal_approx(marker_world)).override_failure_message("the close moved the marker").is_true()
+	assert_bool((_ed.get_objectives_for_overlay()[0] as Vector3).is_equal_approx(marker_world)).override_failure_message("the editor and the table disagree on the marker place").is_true()
+
+
+## Find 4: a same-turn replacement map does not inherit a capture on an unrelated marker and leaves no locked history.
+func test_find_4_a_same_turn_replacement_map_does_not_inherit_a_capture() -> void:
+	_ed.set_objectives_from_table_inches([Vector2(-12.0, 0.0)])
+	_ed._update_objectives_status()
+	var west_raw: Vector2 = _ed.mission_objectives[0]
+	_ed.set_objectives_from_table_inches([Vector2(12.0, 0.0)])
+	_ed._update_objectives_status()
+	_main.terrain_overlay.update_objectives(_ed.get_objectives_for_overlay(), [2])
+	var wire := _guest_wire(true)
+	MapHost.open_map(_main)
+	await Boot.settle(get_tree())
+	_write_turned_map(0.0, Vector2i(20, 20), [west_raw])
+	assert_bool(_ed.load_layout(TURNED_MAP)).override_failure_message("the same-turn replacement map was refused").is_true()
+	await Boot.settle(get_tree())
+	assert_array(_main.terrain_overlay.get_objective_owners()).override_failure_message("the replacement marker inherited the old capture").is_equal([0])
+	assert_bool(_ed._undo_stack.is_empty()).override_failure_message("the locked load left a history step that can mix the old marker with the new").is_true()
+	var sent := _objectives_sent(wire)
+	assert_bool(sent.is_empty()).override_failure_message("the load published no marker list").is_false()
+	if not sent.is_empty():
+		var packet: Array = (sent[-1] as Dictionary).get("objectives", [])
+		assert_int(packet.size()).is_equal(1)
+		if packet.size() == 1:
+			var item: Array = packet[0] as Array
+			assert_int(item.size()).is_equal(4)
+			if item.size() == 4:
+				assert_int(int(item[3])).override_failure_message("the published replacement marker inherited the old capture").is_equal(0)
 
 
 ## The relic pick in play refuses a turned map before taking anything; its drop centre and angle stay as they were.
