@@ -187,6 +187,58 @@ func test_a_human_dangerous_loss_before_the_cast_locks_the_survivor_and_a_revive
 	await _t.end(group)
 
 
+func _assert_pick_over_the_wire(group: GameUnit, expected: Array) -> void:
+	var sent: Array = _t.net.wire.filter(func(f: Dictionary) -> bool:
+		return f.t == "rpc" and f.p.m == "sync_unit_property" and f.p.a[0] == group.unit_id and f.p.a[1] == "caster_pick")
+	assert_array(sent).override_failure_message("the table sent no caster lock: %s" % [sent]).has_size(1)
+	assert_array(_t.net.replay_on_host(group, ["caster_pick"])).override_failure_message(
+		"the other table never heard the lock").is_equal(["caster_pick"])
+	assert_array(group.caster_group_pick()).override_failure_message(
+		"both tables keep the locked bearer").is_equal(expected)
+
+
+func test_a_revived_parked_model_does_not_take_the_lock_after_a_passed_terrain_test() -> void:
+	_t = await SkirmishTable.boot(self, "O")
+	_t.need_epoch(EPOCH)
+	var group := _t.unit("gf", 1, "Cult", 2, 1, 0.0, 0.0, BLADE, ["Caster Group"])
+	_place(group.models[0], 0.0)
+	_place(group.models[1], 2.0)
+	var foe := _t.unit("gf", 2, "Foe", 1, 12, 4.0, 0.0, BLADE)
+	group.unit_properties["faction_folder"] = "robot_legions"
+	group.unit_properties["caster_pick"] = [0, false]
+	group.initialize_caster_points()
+	var painted := _paint_dangerous(_t.main, 2.0, 2.0)
+	_t.main.radial_menu_controller._kill_loose_to_tray(group.models[0], group)
+	assert_bool(await _t.start(group)).is_true()
+	_t.main.radial_menu_controller._revive_single_model(group.models[0], group)
+	assert_bool(group.models[0].is_alive).override_failure_message("model 1 is back on the table").is_true()
+	assert_bool(SkirmishTable.next_dice(_t.main, [6, 1])).override_failure_message("no seed gives a passed test and a failed cast").is_true()
+	var done := [false]
+	(func() -> void:
+		await SoloHarness.cast(_t.main, group, _spell("Gauss Bots"), [foe])
+		done[0] = true
+	).call()
+	var asked := 0
+	var frames := 0
+	while not done[0] and frames < 1200:
+		for n in _t.main.get_children():
+			if n is InterferenceDialog and not n.is_queued_for_deletion():
+				for c in n.get_children():
+					if c is PromptCard and asked < 3:
+						asked += 1
+						(c as PromptCard).resolve(0)
+		await _t.main.get_tree().process_frame
+		frames += 1
+	assert_bool(done[0]).override_failure_message("the cast did not finish: %s" % [str(_t.lines)]).is_true()
+	_unpaint_dangerous(_t.main, painted)
+	assert_int(group.get_alive_count()).override_failure_message(
+		"the passed Dangerous test killed nobody: %s" % [str(_t.lines)]).is_equal(2)
+	assert_bool(_t.lines.any(func(l: String) -> bool: return l.contains("Caster Group: model 2 of Cult is the caster for the rest of the game."))) \
+		.override_failure_message("the core named model 2: %s" % [str(_t.lines)]).is_true()
+	_assert_pick_over_the_wire(group, [1, true])
+	await _t.end(group)
+
+
 func test_a_standalone_computer_cast_without_an_opening_board_locks_the_picked_caster() -> void:
 	_t = await SkirmishTable.boot(self, "S")
 	_t.need_epoch(EPOCH)

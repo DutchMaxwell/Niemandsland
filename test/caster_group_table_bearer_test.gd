@@ -150,7 +150,6 @@ func _cx(fake: FakeMain, caster: GameUnit, durable := -1) -> Dictionary:
 	var cx := CoreActivation.cast_context(fake, {"casts": [{"caster": caster, "name": "Bolt",
 		"spell": {"effect": {"kind": "buff"}}, "targets": []}]})
 	cx["cur"] = {"idx": 0, "seal": 0, "caster": durable}
-	CoreActivation._set_board(fake.opr_army_manager, 1)
 	return cx
 
 
@@ -198,7 +197,7 @@ func test_a_previous_cast_context_token_is_stale_after_the_next_one() -> void:
 	assert_array(caster.caster_group_pick()).override_failure_message("the current cast context locks").is_equal([2, true])
 
 
-func test_the_cast_row_maps_the_slot_to_the_durable_model_on_the_board() -> void:
+func test_the_cast_row_maps_the_cores_model_number_to_the_durable_model() -> void:
 	AiActRecorder.rules_epoch = EPOCH
 	var caster := _unit()
 	caster.unit_properties["caster_pick"] = [2, false]
@@ -207,9 +206,9 @@ func test_the_cast_row_maps_the_slot_to_the_durable_model_on_the_board() -> void
 	var fake := _fake(caster)
 	fake.solo_controller = FakeController.new()
 	var cx := _cx(fake, caster, -1)
-	CoreActivation._name_cast_caster(cx, {"caster_slot": 1}, 1)
+	CoreActivation._name_cast_caster(cx, {"caster_model": 3})
 	assert_int(int((cx["cur"] as Dictionary).get("caster", -9))).override_failure_message(
-		"slot 1 on the board is card model 3, durable model index 2").is_equal(2)
+		"the core's model 3 is durable model index 2").is_equal(2)
 
 
 func test_a_cast_after_the_designated_bearer_fell_locks_the_survivor_durable_model() -> void:
@@ -219,9 +218,9 @@ func test_a_cast_after_the_designated_bearer_fell_locks_the_survivor_durable_mod
 	var fake := _fake(caster)
 	fake.solo_controller = FakeController.new()
 	var cx := _cx(fake, caster, -1)
-	CoreActivation._name_cast_caster(cx, {"caster_slot": 0}, 1)
+	CoreActivation._name_cast_caster(cx, {"caster_model": 2})
 	assert_int(int((cx["cur"] as Dictionary).get("caster", -9))).override_failure_message(
-		"the surviving slot 0 is durable model 1 after model 0 fell").is_equal(1)
+		"the surviving model 2 is durable model 1 after model 1 fell").is_equal(1)
 	CoreActivation._cast_thrown(fake, cx, {"target": 4}, [4])
 	assert_array(caster.caster_group_pick()).override_failure_message(
 		"the cast locks the survivor after the designated bearer fell").is_equal([1, true])
