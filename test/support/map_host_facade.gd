@@ -108,6 +108,10 @@ static func run_ai_turn(main: Node) -> void:
 	await main._run_solo_ai_turn()
 
 
+static func start_game(main: Node) -> void:
+	main._on_start_game_pressed()
+
+
 static func toast(main: Node) -> String:
 	var t: Label = main._solo_toast as Label
 	return t.text if is_instance_valid(t) and t.visible else ""
