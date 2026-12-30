@@ -452,6 +452,20 @@ fn a_block_crossing_difficult_ground_moves_at_most_six_inches() {
     assert!(lines.iter().any(|l| l == "Difficult Terrain: u moves at most 6\""), "{lines:?}");
 }
 
+/// The landing names the inches the held block had, 6" and those rolled at the start, not the band it was asked with.
+#[test]
+fn a_held_block_names_the_inches_it_had() {
+    let mut st = table("aofr", 10);
+    st.walk_start = 3.0.into();
+    let forest = piece_board(crate::terrain::FOREST, &[[11.0, 13.0], [12.0, 13.0]], &[], &[]);
+    let limit = crate::acts::PENDING_EPOCH_START_STEP_LIMIT;
+    for (rules_epoch, had_in) in [(limit, 9.0), (limit - 1, 6.0)] {
+        let to = [0.0, 0.0, (20.0 * IN2M) as f32];
+        let land = MoveRules { rules_epoch }.plain_move(&st, &forest, 0, to, 15.0, true, true, crate::mv::FAST_PLANNER_GUARD).expect("a landing");
+        assert_eq!(land.budget_in, had_in, "at {rules_epoch}: {:?}", land.notes.lines);
+    }
+}
+
 /// RED on main: an intact building is Impassable; the block stops short of it.
 #[test]
 fn a_block_stops_short_of_a_building() {
