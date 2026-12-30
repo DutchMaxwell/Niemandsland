@@ -24,6 +24,8 @@ static func wire_net_signals(main: Node, net: Node) -> void:
 		net.seat_is_watcher = main.network_manager.seat_is_watcher
 	if main.has_method("_coop_guided_running") and "guided_running" in net:
 		net.set("guided_running", Callable(main, "_coop_guided_running"))
+	if net.has_signal("seat_settled") and main.has_method("_coop_try_close_stage"):
+		net.seat_settled.connect(func(_slot: int) -> void: main.call("_coop_try_close_stage"))
 	net.player_disconnected.connect(main._on_player_left)
 	net.command_received.connect(main._on_network_command)
 	net.session_busy_changed.connect(main._on_session_busy_changed)
@@ -301,3 +303,48 @@ static func start_game_networked(net: Node, from_guide := false) -> bool:
 				return false
 			return bool(net.call("start_game_networked", from_guide))
 	return false
+
+
+static func set_reconnecting(main: Node, flag: bool) -> void:
+	main.set("_is_reconnecting", flag)
+
+
+static func try_close_stage(main: Node) -> void:
+	if main.has_method("_coop_try_close_stage"):
+		main.call("_coop_try_close_stage")
+
+
+static func attach_relay_peer(main: Node, net: Node, known_peers: Dictionary) -> RelayMultiplayerPeer:
+	var relay := RelayMultiplayerPeer.new()
+	relay._known_peers = known_peers.duplicate()
+	main.internet_lobby.relay_peer = relay
+	main.internet_lobby._connect_recovery_signals()
+	relay.peer_disconnected.connect(func(pid: int) -> void: net.call("_on_peer_disconnected", pid))
+	return relay
+
+
+static func detach_relay_peer(main: Node) -> void:
+	if main.internet_lobby != null:
+		main.internet_lobby.relay_peer = null
+
+
+static func relay_control(relay: RelayMultiplayerPeer, msg: Dictionary) -> void:
+	relay._process_control_message(JSON.stringify(msg))
+
+
+static func note_remote_preview(main: Node, nid: int, node: Node3D, owner_peer: int, preview_pos: Vector3) -> void:
+	main.object_manager.note_move_preview(nid, node, owner_peer)
+	node.global_position = preview_pos
+
+
+static func begin_local_drag(main: Node, node: Node3D, hover_pos: Vector3) -> void:
+	main.object_manager._is_dragging = true
+	main.object_manager._drag_start_positions = {node: node.global_position}
+	node.global_position = hover_pos
+
+
+static func cancel_local_drag(main: Node) -> void:
+	for obj in main.object_manager._drag_start_positions:
+		if is_instance_valid(obj):
+			(obj as Node3D).global_position = main.object_manager._drag_start_positions[obj]
+	main.object_manager._reset_drag_state()
