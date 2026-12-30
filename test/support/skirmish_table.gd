@@ -376,6 +376,11 @@ func start(gu: GameUnit) -> bool:
 	return await E2EBoot.start_activation(main, gu)
 
 
+## The computer's Coordinate offer for `bearer`, as its activation asks it.
+func coordinate_ai(bearer: GameUnit) -> void:
+	await main._solo_try_coordinate_ai(bearer)
+
+
 ## The card's End activation.
 func end(gu: GameUnit) -> void:
 	await main.radial_menu_controller.card_end_activation(gu)

@@ -1826,7 +1826,7 @@ func _solo_update_coordinate_hold(actor: Variant = null) -> GameUnit:
 ## The player took the hand-off and then activated a DIFFERENT unit: the "may" goes unused. Said out
 ## loud and released, so the held reply is delivered instead of waiting forever.
 func _solo_coordinate_release_if_bypassed(activating: GameUnit) -> void:
-	var recv := _solo_update_coordinate_hold(activating.get_instance_id() if activating != null else 0)
+	var recv := _solo_update_coordinate_hold(CoreActivation.acting(activating).get_instance_id() if activating != null else 0)
 	if recv != null:
 		_sync_unit_property(recv, "activated_via_coordinate", null)
 		if battle_log != null:
@@ -1861,7 +1861,7 @@ func _solo_log_coordinate_refusal(bearer: GameUnit, refusal: String) -> void:
 func _solo_coordinate_gate(bearer: GameUnit) -> String:
 	if solo_controller == null or bearer == null or not SoloController.carries_coordinate(bearer):
 		return "no-rule"
-	var refusal := SoloController.coordinate_refusal(not SoloController.unit_gone(bearer), bearer.was_activated_via_coordinate(), solo_controller.coordinate_candidates(bearer).size(), not CoreActivation.shaken_refusal(bearer).is_empty() or CoreActivation.started_shaken(bearer))
+	var refusal := SoloController.coordinate_refusal(not SoloController.unit_gone(bearer), CoreActivation.acting(bearer).was_activated_via_coordinate(), solo_controller.coordinate_candidates(bearer).size(), not CoreActivation.shaken_refusal(bearer).is_empty() or CoreActivation.started_shaken(bearer))
 	if refusal != "":
 		_solo_log_coordinate_refusal(bearer, refusal)
 	return refusal
@@ -1961,7 +1961,7 @@ func _coordinate_blocks(unit: GameUnit) -> bool:
 	if _solo_target_mode.has("coordinate"):   # against the computer too: its reply comes after the choice
 		hotseat_log_refusal("Coordinate: choose a friendly unit or decline first")
 		return true
-	if _solo_engine_automatic() and _solo_coordinate_hold_active() and _solo_coordinate_hold_id != unit.get_instance_id():
+	if _solo_engine_automatic() and _solo_coordinate_hold_active() and _solo_coordinate_hold_id != CoreActivation.acting(unit).get_instance_id():
 		var receiver := instance_from_id(_solo_coordinate_hold_id) as GameUnit
 		hotseat_log_refusal("Coordinate: %s activates next" % receiver.get_name())
 		return true
@@ -2012,7 +2012,7 @@ func _receive_coordinate(payload: Dictionary, peer: int) -> void:
 		return
 	_table_coordinate_bearer_id = bearer.get_instance_id()
 	_solo_coordinate_hold_id = reservation.hold
-	receiver.unit_properties["coordinate_bearer"] = bearer.unit_id
+	CoreActivation.acting(receiver).unit_properties["coordinate_bearer"] = bearer.unit_id
 	bearer.activate(1)
 	CoreActivation.forget_end(self, bearer)
 	radial_menu_controller._update_activated_markers(bearer)
@@ -2069,6 +2069,11 @@ func _solo_coordinate_lost() -> bool:
 func _solo_coordinate_click(target: GameUnit) -> void:
 	if _solo_coordinate_lost():   # the loss came in this very frame
 		return
+	var offered: Array = _solo_target_mode.get("coord_valid", [])
+	if not offered.has(target):   # a Hero alone is offered as itself, while the click names the unit it joined
+		for hero: GameUnit in target.get_attached_heroes():
+			if offered.has(hero):
+				target = hero
 	await _solo_coordinate_pick(_solo_target_mode.get("unit"), target)
 
 
@@ -2098,7 +2103,7 @@ func _solo_coordinate_pick(bearer: GameUnit, receiver: GameUnit, agreed := false
 	if clicking:
 		_solo_end_targeting()
 	_solo_coordinate_hold_id = reservation.hold
-	receiver.unit_properties["coordinate_bearer"] = bearer.unit_id   # read with the mark: whose undo takes it back after a load or a rejoin
+	CoreActivation.acting(receiver).unit_properties["coordinate_bearer"] = bearer.unit_id   # read with the mark: whose undo takes it back after a load or a rejoin
 	if battle_log != null:
 		var gap: float = CoreActivation.melee_gap_in(bearer, receiver)
 		_log_rule_event(BattleLog.Category.GENERAL,
@@ -2228,7 +2233,7 @@ func _solo_finish_human_activation(gu: GameUnit) -> void:
 		var host := _solo_combat_unit(gu)
 		_solo_activation_wounds_start.erase((host if host != null else gu).get_instance_id())
 	_solo_pending_replies += int(CoreActivation.rules_core().coordinate_reply_debt(
-		gu != null and gu.was_activated_via_coordinate()))
+		gu != null and CoreActivation.acting(gu).was_activated_via_coordinate()))
 	_sync_ai_turn_state()
 	await _solo_pump()
 
