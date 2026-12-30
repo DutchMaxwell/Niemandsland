@@ -766,7 +766,7 @@ pub fn drag_price_of(statics: &[UnitStatic], state: &State, unit: &str, terrain:
     d.set("band", a.band_in);
     d.set("dry", a.dry);
     d.set("why", a.why);
-    d.set("reason", &a.reason);
+    d.set("reason", a.reason.as_str());
     d
 }
 
