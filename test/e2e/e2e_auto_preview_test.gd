@@ -635,6 +635,31 @@ func test_the_charge_circle_is_the_longest_lit_band_and_a_hovered_enemy_shows_it
 	await _click(Vector2.ZERO, MOUSE_BUTTON_RIGHT)
 
 
+## A squad and its joined Hero rolled 1" and 3" at the activation's start, 9" and 12" from the lit enemy: Intent goes with
+## the member that has the most to spare (13"), and the circle says the same. A dimmed enemy gets no circle at all.
+func test_the_charge_circle_is_the_reach_intent_uses_with_each_members_own_roll(timeout := 60000) -> void:
+	var unit := _shooter(1, "Scout", 0.0)
+	var hero := _shooter(1, "Captain", -3.0)
+	var foe := _pickable(2, "Foe", 10.26)
+	var far := _pickable(2, "Far", -20.0)
+	for u in [unit, hero, foe, far]:
+		u.unit_properties.merge({"game_system": "aof", "faction_folder": "dark_elves", "base_size_round": 32})
+	hero.unit_properties["special_rules"] = ["Hero"]
+	EquipmentDistributor.attach_hero_to_unit(hero, unit)
+	await _runner.simulate_frames(1)
+	await _activate(unit)
+	CoreActivation._sessions[unit.unit_id]["transcript"][1]["bounding_in"] = {unit.unit_id: 1.0, hero.unit_id: 3.0}
+	await _main.solo_begin_auto(unit, AiDecision.Action.CHARGE)
+	assert_float(_ring_in(unit)).is_equal_approx(13.0, 0.01)
+	await _hover(_pick_point(foe))
+	assert_float(_ring_in(unit)).is_equal_approx(13.0, 0.01)
+	await _hover(_pick_point(far))
+	assert_bool((unit.models[0] as ModelInstance).node.has_node(RangeRingController.SPELL_PREVIEW_NODE_NAME)).is_false()
+	await _hover(Vector2(4.0, 4.0))
+	assert_float(_ring_in(unit)).is_equal_approx(13.0, 0.01)
+	await _click(Vector2.ZERO, MOUSE_BUTTON_RIGHT)
+
+
 func test_charge_dims_unreachable_enemies(timeout := 60000) -> void:
 	var charger := _shooter(1, "Chargers", 0.0)
 	var near := _shooter(2, "Near", 8.0)

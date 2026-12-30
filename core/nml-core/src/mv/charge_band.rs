@@ -14,6 +14,8 @@ pub struct ChargeBand {
     pub own: Vec<(usize, f64)>,
     /// Individual limits fixed at take-off. A later snap can happen after the adjustment was spent.
     pub models: Vec<(Mover, f64)>,
+    /// Inches already walked toward this charge: the optional pick is asked with them and the gap together.
+    pub spent_in: f64,
 }
 
 impl From<f64> for ChargeBand {
@@ -41,7 +43,7 @@ impl ChargeBand {
             else { own.push((m.unit, b)); }
         }
         Some(Self { far_in: limits.iter().copied().fold(0.0, f64::max), own,
-            models: movers.into_iter().zip(limits.iter().copied()).collect() })
+            models: movers.into_iter().zip(limits.iter().copied()).collect(), ..Default::default() })
     }
 
     /// What a model of `unit` may go.

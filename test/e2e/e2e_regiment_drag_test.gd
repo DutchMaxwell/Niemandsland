@@ -2323,6 +2323,35 @@ func test_a_charge_drag_onto_two_enemies_names_neither() -> void:
 	assert_bool(_logged("Move shortened")).is_true()
 
 
+## The hint for `blocks[0]` after a drag that walked `walked_in` inches ran dry.
+func _hint(blocks: Array[RegimentTray], walked_in := 0.0) -> GameUnit:
+	return ChargeHint.foe_for_capped_drag([blocks[0]], _armies.get_all_game_units(), _main.movement_range_controller, walked_in,
+			_main.solo_controller)
+
+
+## 6" walked and 7" still to go: more than the plain 12" together, so Versatile Reach is what gets the block there.
+func test_the_hint_picks_versatile_reach_with_the_inches_already_walked() -> void:
+	var blocks := await _charge_table(7.0)
+	var guards := UnitUtils.get_game_unit(blocks[0])
+	assert_object(_hint(blocks, 6.0)).override_failure_message("13\" is past the plain band").is_null()
+	for member: GameUnit in [guards] + guards.get_attached_heroes():
+		member.unit_properties["special_rules"] = member.unit_properties.get("special_rules", []) + ["Versatile Reach"]
+	assert_object(_hint(blocks, 6.0)).is_same(UnitUtils.get_game_unit(blocks[1]))
+
+
+## Co-op: the other human seat is a partner, not a foe.
+func test_the_hint_never_names_a_partners_unit() -> void:
+	var blocks := await _charge_table(7.0)
+	assert_object(_hint(blocks)).is_same(UnitUtils.get_game_unit(blocks[1]))
+	var coop: bool = _main.solo_coop_table
+	var seats: Dictionary = _main.solo_ai_slots
+	_main.solo_coop_table = true
+	_main.solo_ai_slots = {3: true}
+	assert_object(_hint(blocks)).is_null()
+	_main.solo_coop_table = coop
+	_main.solo_ai_slots = seats
+
+
 ## Drags `blocks[0]` `short_in` short of base contact with the enemy `blocks[1]` holds, the movement limit on.
 func _drag_at(blocks: Array[RegimentTray], guards: GameUnit, short_in := 0.0) -> float:
 	GraphicsSettings.enforce_movement_limit = true
