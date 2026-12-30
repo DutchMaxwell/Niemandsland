@@ -177,6 +177,99 @@ func test_the_hand_off_survives_a_load(seat: int, fresh: bool, test_parameters :
 	assert_bool(await t.start(_loaded("Enemy"))).override_failure_message("the other player's turn: %s" % [t.lines]).is_true()
 
 
+## A file of two people at one table, saved while player `seat` still chooses who acts next. With `gone` nobody is left to choose from.
+func _file_with_an_open_choice(seat: int, gone := false) -> void:
+	await _setup("gff", "H")
+	if seat == 2:
+		for unit: GameUnit in t.main.opr_army_manager.get_all_game_units():
+			unit.unit_properties["player_id"] = 3 - int(unit.unit_properties["player_id"])
+		RoundHarness.apply_turn_token(t.main, 2)
+	await t.prepare_pick(friend)
+	assert_bool(await t.start(bearer)).is_true()
+	t.end(bearer)
+	await t.runner.simulate_frames(3)
+	assert_object(SoloHarness.targeting_unit(t.main)).override_failure_message("fixture: no offer: %s" % [t.lines]).is_same(bearer)
+	for unit: GameUnit in t.main.opr_army_manager.get_all_game_units():
+		if gone and unit in [friend, other]:
+			unit.is_activated = unit == friend
+			if unit == other:   # it may still act, but stands too far off to be chosen
+				other.models[0].node.position.x += 0.6
+		for model: ModelInstance in unit.models:
+			model.node.reparent(t.main.object_manager)
+			model.node.add_to_group("selectable")
+			model.node.add_to_group("opr_unit")
+	assert_int(t.main.save_manager.save_game(SAVE)).is_equal(OK)
+
+
+## Two people at one table: after the load the choice is open again and nobody else may begin; after the no it is the other player's turn.
+## With `gone` it is the other player's turn at once.
+func test_the_open_choice_survives_a_load(seat: int, fresh: bool, gone: bool, test_parameters := [
+		[1, false, false], [1, true, false], [2, false, false], [2, true, false], [1, true, true]]) -> void:
+	await _file_with_an_open_choice(seat, gone)
+	if fresh:
+		t.teardown()
+		t = await SkirmishTable.boot(self, "H")
+	SoloHarness.instant(t.main, false)
+	var said := t.lines.size()
+	await SoloHarness.load_file(t.main, SAVE)
+	await t.runner.simulate_frames(4)
+	var text := "\n".join(t.lines.slice(said))
+	if not gone:
+		assert_object(SoloHarness.targeting_unit(t.main)).override_failure_message("the choice is gone:\n" + text).is_same(_loaded("Leader"))
+		assert_bool(await t.start(_loaded("Third"))).override_failure_message("another unit of the side:\n" + text).is_false()
+		assert_bool(await t.start(_loaded("Enemy"))).override_failure_message("the other player:\n" + text).is_false()
+		if SoloHarness.targeting_unit(t.main) == null:
+			return
+		var esc := InputEventKey.new()
+		esc.keycode = KEY_ESCAPE
+		esc.pressed = true
+		await SoloHarness.targeting_input(t.main, esc)
+	assert_object(SoloHarness.targeting_unit(t.main)).is_null()
+	assert_bool(await t.start(_loaded("Third"))).override_failure_message("the side acts twice:\n" + text).is_false()
+	assert_bool(await t.start(_loaded("Enemy"))).override_failure_message("the other player's turn:\n" + text).is_true()
+
+
+## The host loads such a file into an online room. Under rules agreed before, it chooses again for its own unit. Nobody chooses for the guest's
+## unit, nor in a room whose rules are agreed only later, with a guest who comes after the load. The log says so, and the other player is next.
+func test_the_open_choice_is_loaded_into_a_room(seat: int, agreed: bool, test_parameters := [[1, true], [2, true], [1, false], [2, false]]) -> void:
+	await _file_with_an_open_choice(seat)
+	t.teardown()
+	t = await SkirmishTable.boot(self, "O")
+	t.seat_guest(20.0)
+	t.main.opr_army_manager.rules_automation = RulesAutomation.Level.AUTOMATIC if agreed else RulesAutomation.Level.MANUAL
+	if not agreed:
+		t.guest_leaves()
+	SoloHarness.instant(t.main, false)
+	await SoloHarness.load_file(t.main, SAVE)
+	await t.runner.simulate_frames(4)
+	var asks := agreed and seat == 1
+	assert_object(SoloHarness.targeting_unit(t.main)).override_failure_message("who chooses at the host's table:\n" + "\n".join(t.lines)) \
+		.is_same(_loaded("Leader") if asks else null)
+	assert_int(t.count("Coordinate: Leader: who acts next was still open in the save")).override_failure_message("\n".join(t.lines)).is_equal(0 if asks else 1)
+	if asks:
+		var esc := InputEventKey.new()
+		esc.keycode = KEY_ESCAPE
+		esc.pressed = true
+		await SoloHarness.targeting_input(t.main, esc)
+	if not agreed:
+		t.seat_guest(20.0)
+		if not t.net.peer_version_validated.is_connected(Callable(t.main, "_on_peer_version_validated")):
+			t.net.peer_version_validated.connect(Callable(t.main, "_on_peer_version_validated"))
+		t.net.peer_version_validated.emit(2)
+		await t.runner.simulate_frames(4)
+		var cards := t.main.get_children().filter(func(n: Node) -> bool: return n is PromptCard and (n as PromptCard).title == "Play with rules automation?")
+		assert_int(cards.size()).override_failure_message("fixture: the host is not asked").is_equal(1)
+		(cards[0] as PromptCard).ok_button.pressed.emit()
+		await t.runner.simulate_frames(2)
+		var asked: Array = t.net.wire.filter(func(f: Dictionary) -> bool: return f.t == "propose_rules_automation")
+		t.net.command_received.emit("confirm_rules_automation", {"id": asked.back().p.get("id", 0)}, 2)
+	assert_int(t.main.opr_army_manager.rules_automation).is_equal(RulesAutomation.Level.AUTOMATIC)
+	assert_str(t.main.hotseat_turn_refusal(3 - seat)).override_failure_message("the other player is next:\n" + "\n".join(t.lines)).is_empty()
+	assert_str(t.main.hotseat_turn_refusal(seat)).override_failure_message("the side acts twice:\n" + "\n".join(t.lines)).is_not_empty()
+	var told := t.net.wire.filter(func(f: Dictionary) -> bool: return f.t == "rpc" and f.p.m == "sync_turn_state")
+	assert_bool(not told.is_empty() and told.back().p.a == [3 - seat]).override_failure_message("the guest hears: %s" % [told]).is_true()
+
+
 ## A real pick, saved and loaded. Taking back another unit's activation changes nothing; taking back the bearer's cancels the hand-off.
 func test_the_bearers_undo_cancels_a_loaded_hand_off(fresh: bool, test_parameters := [[false], [true]]) -> void:
 	await _setup("gff", "H")
