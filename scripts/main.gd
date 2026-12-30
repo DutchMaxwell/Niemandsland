@@ -364,6 +364,7 @@ var _solo_model_pick: Dictionary = {}        # B5: {unit, chain, recommended, ou
 # every attack in the game shares those functions, and a leaked flag would rewrite an unrelated save.
 var _solo_takedown_solo: Dictionary = {}     # {unit, index, model} or {}
 var _solo_strike_closest := false   # army books 3.6.1: this melee strike is a charge at the closest valid target
+const DEPLOY_ALL_SEATS := -1                 # one-screen deployment only: scan every human army explicitly
 var _solo_deploy_fsm: Dictionary = {}        # click-driven deployment machine (side/main/scout/done — maintainer flow 2026-07-23)
 var _solo_deploy_ui: CanvasLayer = null      # the deployment hand-over panel (label + up to two buttons)
 var _solo_deploy_ui_label: Label = null
@@ -1824,7 +1825,7 @@ func _solo_update_coordinate_hold(actor: Variant = null) -> GameUnit:
 ## The player took the hand-off and then activated a DIFFERENT unit: the "may" goes unused. Said out
 ## loud and released, so the held reply is delivered instead of waiting forever.
 func _solo_coordinate_release_if_bypassed(activating: GameUnit) -> void:
-	var recv := _solo_update_coordinate_hold(activating.get_instance_id() if activating != null else 0)
+	var recv := _solo_update_coordinate_hold(CoreActivation.acting(activating).get_instance_id() if activating != null else 0)
 	if recv != null:
 		_sync_unit_property(recv, "activated_via_coordinate", null)
 		if battle_log != null:
@@ -1859,7 +1860,7 @@ func _solo_log_coordinate_refusal(bearer: GameUnit, refusal: String) -> void:
 func _solo_coordinate_gate(bearer: GameUnit) -> String:
 	if solo_controller == null or bearer == null or not SoloController.carries_coordinate(bearer):
 		return "no-rule"
-	var refusal := SoloController.coordinate_refusal(not SoloController.unit_gone(bearer), bearer.was_activated_via_coordinate(), solo_controller.coordinate_candidates(bearer).size(), not CoreActivation.shaken_refusal(bearer).is_empty() or CoreActivation.started_shaken(bearer))
+	var refusal := SoloController.coordinate_refusal(not SoloController.unit_gone(bearer), CoreActivation.acting(bearer).was_activated_via_coordinate(), solo_controller.coordinate_candidates(bearer).size(), not CoreActivation.shaken_refusal(bearer).is_empty() or CoreActivation.started_shaken(bearer))
 	if refusal != "":
 		_solo_log_coordinate_refusal(bearer, refusal)
 	return refusal
@@ -1959,7 +1960,7 @@ func _coordinate_blocks(unit: GameUnit) -> bool:
 	if _solo_target_mode.has("coordinate"):   # against the computer too: its reply comes after the choice
 		hotseat_log_refusal("Coordinate: choose a friendly unit or decline first")
 		return true
-	if _solo_engine_automatic() and _solo_coordinate_hold_active() and _solo_coordinate_hold_id != unit.get_instance_id():
+	if _solo_engine_automatic() and _solo_coordinate_hold_active() and _solo_coordinate_hold_id != CoreActivation.acting(unit).get_instance_id():
 		var receiver := instance_from_id(_solo_coordinate_hold_id) as GameUnit
 		hotseat_log_refusal("Coordinate: %s activates next" % receiver.get_name())
 		return true
@@ -2010,7 +2011,7 @@ func _receive_coordinate(payload: Dictionary, peer: int) -> void:
 		return
 	_table_coordinate_bearer_id = bearer.get_instance_id()
 	_solo_coordinate_hold_id = reservation.hold
-	receiver.unit_properties["coordinate_bearer"] = bearer.unit_id
+	CoreActivation.acting(receiver).unit_properties["coordinate_bearer"] = bearer.unit_id
 	bearer.activate(1)
 	CoreActivation.forget_end(self, bearer)
 	radial_menu_controller._update_activated_markers(bearer)
@@ -2067,6 +2068,11 @@ func _solo_coordinate_lost() -> bool:
 func _solo_coordinate_click(target: GameUnit) -> void:
 	if _solo_coordinate_lost():   # the loss came in this very frame
 		return
+	var offered: Array = _solo_target_mode.get("coord_valid", [])
+	if not offered.has(target):   # a Hero alone is offered as itself, while the click names the unit it joined
+		for hero: GameUnit in target.get_attached_heroes():
+			if offered.has(hero):
+				target = hero
 	await _solo_coordinate_pick(_solo_target_mode.get("unit"), target)
 
 
@@ -2096,7 +2102,7 @@ func _solo_coordinate_pick(bearer: GameUnit, receiver: GameUnit, agreed := false
 	if clicking:
 		_solo_end_targeting()
 	_solo_coordinate_hold_id = reservation.hold
-	receiver.unit_properties["coordinate_bearer"] = bearer.unit_id   # read with the mark: whose undo takes it back after a load or a rejoin
+	CoreActivation.acting(receiver).unit_properties["coordinate_bearer"] = bearer.unit_id   # read with the mark: whose undo takes it back after a load or a rejoin
 	if battle_log != null:
 		var gap: float = CoreActivation.melee_gap_in(bearer, receiver)
 		_log_rule_event(BattleLog.Category.GENERAL,
@@ -2226,7 +2232,7 @@ func _solo_finish_human_activation(gu: GameUnit) -> void:
 		var host := _solo_combat_unit(gu)
 		_solo_activation_wounds_start.erase((host if host != null else gu).get_instance_id())
 	_solo_pending_replies += int(CoreActivation.rules_core().coordinate_reply_debt(
-		gu != null and gu.was_activated_via_coordinate()))
+		gu != null and CoreActivation.acting(gu).was_activated_via_coordinate()))
 	_sync_ai_turn_state()
 	await _solo_pump()
 
@@ -3940,6 +3946,101 @@ func _build_coop_room_state() -> Dictionary:
 	}
 
 
+func _deploy_local_press_seat() -> int:
+	if network_manager != null and not solo_ai_slots.is_empty() \
+			and (network_manager.is_multiplayer_active() or network_manager.table_number.known()):
+		return int(network_manager.get_my_player_slot())
+	return DEPLOY_ALL_SEATS
+
+
+func _coop_human_seats() -> Array[int]:
+	var out: Array[int] = []
+	if network_manager == null:
+		return out
+	var raw: Array = [int(network_manager.get_my_player_slot())] \
+		+ network_manager.peer_to_slot.values() + network_manager.seats_away.keys()
+	for s in raw:
+		var seat := int(s)
+		if seat > 0 and seat <= 3 and not solo_ai_slots.has(seat) and side_for_slot(seat) == 1 and not out.has(seat):
+			out.append(seat)
+	out.sort()
+	return out
+
+
+func _coop_reconcile_on_board_ambush() -> void:
+	if opr_army_manager == null or table == null:
+		return
+	var trect := _table_rect()
+	for gu in _deploy_human_units():
+		if gu != null and not gu.is_destroyed() and SoloController.unit_in_reserve(gu) \
+				and not bool(gu.unit_properties.get("mission_reserve", false)):
+			var cnt := _unit_presence_on_table(gu, trect)
+			if int(cnt["total"]) > 0 and int(cnt["on"]) == int(cnt["total"]):
+				_solo_deploy_newly_placed_human([gu])
+
+
+func _coop_close_seat(seat: int) -> String:
+	if not bool(_solo_deploy_fsm.get("human_turn", false)):
+		return ""
+	var out_seats: Array = _solo_deploy_fsm.get_or_add("out_seats", [])
+	if out_seats.has(seat):
+		return ""
+	var presence := _solo_deploy_presence(seat)
+	var placed: Array = presence["placed"] as Array
+	var phase := str(_solo_deploy_fsm.get("phase", "main"))
+	var tray: Array = _units_still_on_tray(seat).filter(func(u: GameUnit) -> bool:
+		return phase != "main" or not SoloController.unit_has_scout(u))
+	var stuck := _deployment_impossible(seat)
+	var why := ""
+	if not (presence["partial"] as Array).is_empty():
+		var pe := (presence["partial"] as Array)[0] as Dictionary
+		why = "⚠ %s: %d of %d models stand on the table — place the WHOLE unit, then close." % [
+			(pe["unit"] as GameUnit).get_name(), int(pe["on"]), int(pe["total"])]
+	elif not tray.is_empty():
+		why = "%s is still on your tray — place it first, then close." % (tray[0] as GameUnit).get_name()
+	elif not stuck.is_empty():
+		why = "%s — move it, then close." % stuck[0]
+	if why.is_empty():
+		for gu in placed:
+			var broken := DeployRest.of_unit(self, gu as GameUnit, _vanguard.verdict(gu, _solo_human_gate_violation(gu as GameUnit)))
+			if not broken.is_empty():
+				why = "%s %s — move it, then close." % [(gu as GameUnit).get_name(), broken]
+				break
+			if _solo_deploy_fsm.has("phases") or phase == "scout":
+				var outside := _solo_phase_zone_violation(gu as GameUnit)
+				if not outside.is_empty():
+					why = "%s %s — move it, then close." % [(gu as GameUnit).get_name(), outside]
+					break
+	if not why.is_empty():
+		if seat == _deploy_local_press_seat():
+			_solo_show_toast(why)
+		return why
+	_vanguard.settle(placed)
+	for gu in _solo_deploy_newly_placed_human(placed):
+		(_solo_deploy_fsm.get_or_add("human_placed", {}) as Dictionary)[(gu as GameUnit).unit_id] = true
+	out_seats.append(seat)
+	if not _coop_human_seats().all(func(s: int) -> bool: return out_seats.has(s)):
+		_solo_deploy_show_human_turn()
+		return ""
+	_solo_deploy_fsm["human_turn"] = false
+	_solo_deploy_fsm["human_out"] = true
+	_solo_deploy_phase_advance(solo_controller.human_slot)
+	return ""
+
+
+func _coop_close_all_seats() -> String:
+	(_solo_deploy_fsm.get_or_add("out_seats", []) as Array).clear()
+	for s in _coop_human_seats():
+		var why := _coop_close_seat(s)
+		if not why.is_empty():
+			if s != _deploy_local_press_seat():
+				_solo_show_toast(why)
+			return why
+		if not bool(_solo_deploy_fsm.get("human_turn", false)):
+			return ""
+	return ""
+
+
 func _coop_deploy_prompt() -> Dictionary:
 	if opr_army_manager == null or not opr_army_manager.is_deployment_phase(): return {}
 	var phase := str(_solo_deploy_fsm.get("phase", ""))
@@ -5393,14 +5494,10 @@ func _solo_deploy_ui_show(text: String, b1: String, cb1: Callable, b2: String = 
 	_solo_deploy_ui_btn1.text = b1
 	_solo_strip_cb1 = cb1
 	_solo_strip_cb2 = cb2
-	_solo_deploy_fsm["cb1"] = cb1
 	_solo_deploy_ui_btn2.visible = not b2.is_empty()
 	_solo_deploy_ui_btn2.text = b2
-	_solo_deploy_fsm["cb2"] = cb2
 	_solo_strip_cb3 = cb3
 	_solo_strip_cb4 = cb4
-	_solo_deploy_fsm["cb3"] = cb3
-	_solo_deploy_fsm["cb4"] = cb4
 	_solo_deploy_ui_btn3.visible = not b3.is_empty()
 	_solo_deploy_ui_btn3.text = b3
 	_solo_deploy_ui_btn4.visible = not b4.is_empty()
@@ -5683,7 +5780,8 @@ func _solo_phase_panel(handoff: bool = false) -> void:
 		int(_solo_deploy_fsm["phase_left"])]
 	if handoff and is_coop_table():
 		_log_rule_event(BattleLog.Category.GENERAL, line, false)
-	_solo_deploy_ui_show(line, "✓ Unit placed", func() -> void: _solo_deploy_human_done_one())
+	_solo_deploy_ui_show(line, "✓ Unit placed",
+		func() -> void: _solo_deploy_human_done_one(DEPLOY_ALL_SEATS, _solo_deploy_presence(DEPLOY_ALL_SEATS)["placed"]))
 
 
 ## D8a: the catalog's reserve rules ({} = none): `who` ("both"/"attacker"/"defender"), `arrive_on`,
@@ -5947,28 +6045,27 @@ func _solo_deploy_show_human_turn(handoff: bool = false) -> void:
 		if coop and handoff:
 			_log_rule_event(BattleLog.Category.GENERAL, line, false)
 		_solo_deploy_ui_show("%s\n(NACHTMAHR has %d left.)" % [line, ai_left], "✓ Unit placed",
-			func() -> void: _solo_deploy_human_done_one(),
-			"No units left — NACHTMAHR deploys the rest", func() -> void: _solo_deploy_human_out())
+			func() -> void: _solo_deploy_human_done_one(DEPLOY_ALL_SEATS, _solo_deploy_presence(DEPLOY_ALL_SEATS)["placed"]),
+			"No units left — NACHTMAHR deploys the rest", func() -> void: _solo_deploy_human_out(_deploy_local_press_seat()))
 	else:
 		var rest := "units" if phase == "main" else "scouts"
 		var done_line := "NACHTMAHR is done. Place your side's remaining %s, then close the phase." % rest if coop \
 			else "NACHTMAHR is done — place your remaining %s.\nThen close the phase." % rest
 		if coop and handoff:
 			_log_rule_event(BattleLog.Category.GENERAL, done_line, false)
-		_solo_deploy_ui_show(done_line, "✓ Done — close the phase", func() -> void: _solo_deploy_human_out())
+		_solo_deploy_ui_show(done_line, "✓ Done — close the phase", func() -> void: _solo_deploy_human_out(_deploy_local_press_seat()))
 	_broadcast_coop_room_state()
 
 
-func _solo_deploy_human_done_one() -> void:
+func _solo_deploy_human_done_one(seat: int, units: Array) -> void:
 	if not bool(_solo_deploy_fsm.get("human_turn", false)):
 		return
 	# The ✓ must MEAN something (maintainer, deployment log 2026-07-26: two NACHTMAHR placements in
 	# a row, because a hand-over was accepted without anything having been placed). Ambush already
 	# verified this; the main phase did not, so a stray click handed NACHTMAHR a free extra unit
 	# while the player still had his own on the tray.
-	var presence := _solo_deploy_presence()
-	var placed: Array = _solo_deploy_newly_placed_human()
-	var partial: Array = presence["partial"] as Array
+	var placed: Array = units
+	var partial: Array = _solo_deploy_presence(seat)["partial"] as Array
 	if placed.is_empty():
 		if not partial.is_empty():
 			var pe := partial[0] as Dictionary
@@ -5999,7 +6096,7 @@ func _solo_deploy_human_done_one() -> void:
 			_warn_table_rule("⚠ You placed %d units. All stay. NACHTMAHR places only one. Alternate one unit each (%s)." % [
 				placed.size(), OPRApiClient.rules_cite(_solo_rules_system())])
 	_vanguard.settle(placed)
-	for gu in placed:
+	for gu in _solo_deploy_newly_placed_human(placed):
 		(_solo_deploy_fsm["human_placed"] as Dictionary)[(gu as GameUnit).unit_id] = true
 	var slot: int = solo_controller.human_slot
 	if _solo_deploy_fsm.has("phases"):   # D6: every unit counts (warn and allow); the core says what is still owed
@@ -6014,19 +6111,19 @@ func _solo_deploy_human_done_one() -> void:
 ## all-models standard as the Ambush hand-over (#190): a 1-of-5 squad on the table is partial,
 ## not placed, and is reported with counts so the ✓ can name the models still on the tray.
 ## Returns {"placed": Array[GameUnit], "partial": Array[{unit, on, total}]}.
-func _solo_deploy_presence() -> Dictionary:
+func _solo_deploy_presence(seat: int) -> Dictionary:
 	var res := {"placed": [], "partial": []}
-	if solo_controller == null or opr_army_manager == null or table == null:
+	if solo_controller == null or opr_army_manager == null or table == null or (seat <= 0 and seat != DEPLOY_ALL_SEATS):
 		return res
 	if not _solo_deploy_fsm.has("human_placed"):
 		_solo_deploy_fsm["human_placed"] = {}
 	var seen: Dictionary = _solo_deploy_fsm["human_placed"]
+	var scout_only := str(_solo_deploy_fsm.get("phase", "main")) == "scout"
 	var trect := _table_rect()
-	for u in _deploy_human_units():
+	for u in (_deploy_human_units() if seat == DEPLOY_ALL_SEATS else opr_army_manager.get_game_units_for_player(seat)):
 		var gu := u as GameUnit
-		if gu == null or gu.is_destroyed() or seen.has(gu.unit_id):
-			continue
-		if gu.has_method("is_attached") and gu.is_attached():
+		if gu == null or gu.is_destroyed() or seen.has(gu.unit_id) or (gu.has_method("is_attached") and gu.is_attached()) \
+				or opr_army_manager.transport_of(gu) != null or (scout_only and not SoloController.unit_has_scout(gu)):
 			continue
 		var cnt := _unit_presence_on_table(gu, trect)
 		var on := int(cnt["on"])
@@ -6044,9 +6141,8 @@ func _solo_deploy_presence() -> Dictionary:
 ## (maintainer, live test: "eine unit platziert aber die KI stellt danach keine einheit auf").
 ## The button's job is only "did the table change" — zone legality is the rules' business.
 ## Same standard the ambush hand-over has always used.
-func _solo_deploy_newly_placed_human() -> Array:
-	var out: Array = _solo_deploy_presence()["placed"] as Array
-	for u in out:
+func _solo_deploy_newly_placed_human(units: Array) -> Array:
+	for u in units:
 		var gu := u as GameUnit
 		if SoloController.unit_in_reserve(gu):
 			# #187 (TC-039 find, rule truth): Ambush is the OWNER'S choice — "MAY be set
@@ -6061,12 +6157,15 @@ func _solo_deploy_newly_placed_human() -> Array:
 			if battle_log != null:
 				_log_rule_event(BattleLog.Category.GENERAL,
 					"%s deploys normally — Ambush not used (%s: 'may be set aside')." % [gu.get_name(), OPRApiClient.rules_cite(RulesRegistry.system_of_unit(gu))], false)
-	return out
+	return units
 
-func _solo_deploy_human_out() -> void:
+func _solo_deploy_human_out(seat: int) -> String:
+	if seat > 0:
+		return _coop_close_all_seats()
 	_solo_deploy_fsm["human_turn"] = false
 	_solo_deploy_fsm["human_out"] = true
 	_solo_deploy_phase_advance(solo_controller.human_slot)
+	return ""
 
 
 ## The Vanguard free placement owes ONE battle-log line naming the BOOK entry that granted it.
@@ -6205,6 +6304,7 @@ func _solo_deploy_follow(step: Dictionary) -> bool:
 	if stage == "scout" and str(f.get("phase", "main")) == "main":   # adapter: the core began the Scout stage
 		f["phase"] = "scout"
 		f["human_out"] = false   # adapter: an "I am out" holds for one stage (the core's rule)
+		f["out_seats"] = []
 		sync_scout_phase_overlay()
 		if battle_log != null:
 			_log_rule_event(BattleLog.Category.GENERAL, "SCOUT phase: players alternate placing scouts — %s (%s)" % [solo_scout_band_words(), OPRApiClient.rules_cite(_solo_rules_system())], false)
@@ -6243,8 +6343,10 @@ func _solo_deploy_done_tail() -> void:
 		# with the deployment panel already hidden.
 		if _deployment_gate_refuses_start():
 			_solo_deploy_fsm["human_out"] = false
+			_solo_deploy_fsm["out_seats"] = []
 			_solo_deploy_show_human_turn()
 			return
+		_coop_reconcile_on_board_ambush()
 		_solo_deploy_fsm["phase"] = "done"
 		_solo_deploy_ui_hide()
 		_broadcast_coop_room_state()
@@ -6276,6 +6378,7 @@ func _solo_begin_opening_turn() -> void:
 
 func _solo_finish_online_ai_start() -> void:
 	_ensure_solo_controller()
+	_coop_reconcile_on_board_ambush()
 	if _solo_deploy_fsm.get("phase", "") == "done" and battle_log != null:
 		_log_rule_event(BattleLog.Category.GENERAL, "Deployment complete — the battle begins", true)
 	_solo_log_scout_deployment()
@@ -6369,6 +6472,7 @@ func _run_ai_shooting(report: Dictionary) -> void:
 	report.erase("volley_fired")
 	var unit: GameUnit = report.get("unit")
 	if unit == null or dice_roller_control == null:
+		_record_verb_volley(report, [])
 		return
 	# Build a shot per ranged weapon of the unit + attached heroes (each keeps its member's Quality + alive/max).
 	var limited_notices := {}
@@ -6412,6 +6516,7 @@ func _run_ai_shooting(report: Dictionary) -> void:
 		# Conditional AP (Shatter/Tear/Slayer/Disintegrate/...): the core stamps the member's specs, the estimate prices them.
 		CoreActivation.rules_core().combat_cond_ap_stamp(BattleSim._unit_profile(member), member_profiles, AiActRecorder.rules_epoch)
 	if shots.is_empty():
+		_record_verb_volley(report, [])
 		_solo_log_limited_spent(limited_notices)
 		_solo_log_no_volley(unit, report, "no ready ranged weapon")
 		await _solo_ai_core_call(unit, report, null, [])   # P4.D-19: no volley, but the Dangerous test may still be owed
@@ -6448,6 +6553,7 @@ func _run_ai_shooting(report: Dictionary) -> void:
 			order.append(tgt.unit_id)
 		(groups[tgt.unit_id]["shots"] as Array).append(shot)
 	if order.is_empty():
+		_record_verb_volley(report, [])
 		if not indirect_note.is_empty():
 			_solo_volley_note(report, indirect_note)
 		_solo_log_limited_spent(limited_notices)
@@ -6472,11 +6578,15 @@ func _run_ai_shooting(report: Dictionary) -> void:
 		battle_log.entry_added.disconnect(reported)
 		_solo_log_limited_spent(limited_notices)
 	if resolved:
+		var fired: Array = order.map(func(id) -> GameUnit: return groups[id]["target"]) \
+			if bool(report.get("volley_fired", true)) else []
+		_record_verb_volley(report, fired)
 		return
 	if not indirect_note.is_empty():
 		_solo_volley_note(report, indirect_note)
 		_solo_flush_volley_note(report)
 	if _solo_activation_unit_gone(unit):   # the test just paid took the last model: no volley
+		_record_verb_volley(report, [])
 		return
 	var why: PackedStringArray = []   # P4.D-3 census: why this volley stays on the table beyond the units' own rules
 	if _solo_core_ai_h == 0:
@@ -6498,6 +6608,27 @@ func _run_ai_shooting(report: Dictionary) -> void:
 			if not reasons.has(r):
 				reasons.append(r)
 	_solo_log_no_volley(unit, report, "the rules core cannot resolve this volley (%s)" % (", ".join(PackedStringArray(reasons)) if not reasons.is_empty() else "refused"))
+	_record_verb_volley(report, [])
+
+
+## F-HOLD-ADV: after a kind correction, record the target(s) the volley really fired at, not the planner's target.
+## Empty targets mark that the corrected shooting action fired no volley (clears a pick's own target). The line is
+## omitted when the single target equals the pick's target: that target is already on the act line.
+func _record_verb_volley(report: Dictionary, targets: Array) -> void:
+	if not bool(report.erase("verb_corrected")):
+		return
+	var ids: Array = []
+	for t in targets:
+		var id := str((t as GameUnit).unit_id) if t is GameUnit else str(t)
+		if not ids.has(id):
+			ids.append(id)
+	var pick_shoot := str(report.get("verb_pick_shoot", ""))
+	report.erase("verb_pick_shoot")
+	if ids.is_empty() and pick_shoot == "":
+		return
+	if ids.size() == 1 and str(ids[0]) == pick_shoot:
+		return
+	AiActRecorder.executed_volley(solo_controller.move_act_seq(), ids)
 
 
 ## NML-1035: a shooting activation that resolves NO volley still writes one COMBAT
@@ -14226,19 +14357,11 @@ func _process(delta: float) -> void:
 		_group_rotation_broadcast_timer += delta
 		if _group_rotation_broadcast_timer >= GROUP_ROTATION_BROADCAST_INTERVAL and network_manager.is_multiplayer_active():
 			_group_rotation_broadcast_timer = 0.0
-			var move_batch: Array = []
 			var rot_batch: Array = []
 			for obj: Node3D in selected:
 				if is_instance_valid(obj) and obj.has_meta("network_id"):
-					var net_id: int = obj.get_meta("network_id")
-					move_batch.append(net_id)
-					move_batch.append(obj.global_position.x)
-					move_batch.append(obj.global_position.y)
-					move_batch.append(obj.global_position.z)
-					rot_batch.append(net_id)
-					rot_batch.append(obj.rotation.y)
-			if move_batch.size() > 0:
-				network_manager.broadcast_move_batch(move_batch)
+					rot_batch.append_array([int(obj.get_meta("network_id")), obj.rotation.y])
+			object_manager.broadcast_places(selected)
 			if rot_batch.size() > 0:
 				network_manager.broadcast_rotation_batch(rot_batch)
 	else:
@@ -18573,6 +18696,8 @@ func _sync_state_to_peer(peer_id: int) -> bool:
 			return false
 	network_manager.armies_here.erase(network_manager.slot_for_peer(peer_id))   # its player gets this very table
 	var state = save_manager.serialize_game_state()  # includes army_names (for tray rebuild)
+	if not _incoming_armies.is_empty() or not network_manager.armies_on_their_way.is_empty():
+		state["armies_in_flight"] = true
 	# #1875: a REMOTE army has no object here, so only its header name is known. Merge it into the
 	# pushed names — without it the guest rebuilds its own tray (and the "AI plays P<n>" row) as "Army".
 	var pushed_names: Dictionary = state.get("army_names", {})
@@ -18845,6 +18970,8 @@ func _rpc_sync_game_state(state: Dictionary) -> void:
 			and RulesAutomation.from_game_state(state.get("game_state", {})) == RulesAutomation.Level.AUTOMATIC)
 		network_manager.send_command("table_stands", {"attempt": state.get("attempt", 0), "choosing": CoreActivation.choosing}, 1)
 		_open_aura_picks_again()
+		if bool(state.get("armies_in_flight", false)):
+			network_manager.ask_for_the_table()
 	if not str(state.get("match_over", "")).is_empty():   # the match ended while this guest was away, or with the file the host loaded
 		_finish_match_once(str(state["match_over"]))
 	if _left_build == restore_gen:
@@ -21213,6 +21340,13 @@ func _on_start_game_pressed() -> void:
 	if copy_refuses():
 		return
 	if network_manager != null and network_manager.is_multiplayer_active():
+		if _online_ai_room() and _turn_is_host() and opr_army_manager != null and opr_army_manager.is_deployment_phase() \
+				and not _solo_deploy_fsm.is_empty() and str(_solo_deploy_fsm.get("phase", "done")) != "done":
+			if not bool(_solo_deploy_fsm.get("human_turn", false)) or _solo_deploy_fsm.has("phases"):
+				_solo_show_toast("Finish the current deployment step first.")
+				return
+			_coop_close_all_seats()
+			return
 		var want_ready: bool = not network_manager.is_local_ready()
 		# Readying UP is a start intent and faces the gate; un-readying never is.
 		if want_ready and _deployment_gate_refuses_start():
@@ -21229,7 +21363,7 @@ func _on_start_game_pressed() -> void:
 		if _deployment_gate_refuses_start():
 			return
 		if guided:
-			_solo_deploy_human_out()   # same handover as Done, including any Scout stage
+			_solo_deploy_human_out(_deploy_local_press_seat())   # same handover as Done, including any Scout stage
 			return
 		opr_army_manager.start_game()  # emits game_phase_changed -> _on_game_phase_changed
 

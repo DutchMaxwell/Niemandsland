@@ -328,7 +328,7 @@ pub fn step_surprise(
         None
     };
     match step {
-        Step::NeedRoll { index, faces, kind, count, target, owner, owner_unit, lines, landings } => {
+        Step::NeedRoll { index, faces, kind, count, target, owner, owner_unit, lines, landings, .. } => {
             if let Some(ask) = free_before(index).or_else(|| asked_before(index)) { return ask; }
             // The burst die names no roller unit (`tray.name_next` only): it is the bearer's side - the chain member named
             // `owner`, else the activating unit.

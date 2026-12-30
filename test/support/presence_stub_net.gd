@@ -7,6 +7,7 @@ extends Node
 
 var army_numbers: Dictionary = {}
 var armies_here: Dictionary = {}
+var armies_on_their_way: Dictionary = {}
 var table_number := TableNumber.new()
 
 
