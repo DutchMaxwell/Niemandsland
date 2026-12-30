@@ -18198,6 +18198,9 @@ func _on_network_command(type: String, payload: Variant, _from_peer: int) -> voi
 	elif type == "objective_edit" and payload is Dictionary:
 		if network_manager != null and network_manager.is_multiplayer_active() and network_manager.is_host:
 			_apply_objective_edit(payload)
+	elif type == "objective_capture" and payload is Dictionary:
+		if network_manager != null and network_manager.is_multiplayer_active() and network_manager.is_host:
+			_apply_objective_capture(payload)
 	elif type == "request_game_state":
 		if network_manager.is_host and network_manager.is_peer_validated(_from_peer):   # it has passed the version handshake
 			await _send_join_state(_from_peer)
@@ -20057,6 +20060,24 @@ func _apply_objective_edit(payload: Dictionary) -> void:
 	terrain_overlay.update_objectives(world, owners)
 	map_layout_editor.grid_container.queue_redraw()
 	_broadcast_objectives_list()
+
+
+## The host applies a guest's capture to its PRESENT marker list by the clicked spot, then publishes the resolved index.
+func _apply_objective_capture(payload: Dictionary) -> void:
+	if terrain_overlay == null or network_manager == null or not terrain_overlay.has_method("set_objective_owner_at"):
+		return
+	var spot_v: Variant = payload.get("spot")
+	if not (spot_v is Array) or (spot_v as Array).size() < 3:
+		return
+	var owner_v: Variant = payload.get("owner")
+	if not (owner_v is int or owner_v is float):
+		return
+	var spot := Vector3(float(spot_v[0]), float(spot_v[1]), float(spot_v[2]))
+	var owner_id := int(owner_v)
+	var index: int = terrain_overlay.set_objective_owner_at(spot, owner_id)
+	if index < 0:
+		return
+	network_manager.broadcast_objective_owner(index, owner_id)
 
 
 ## Handle objectives change from Map Tool

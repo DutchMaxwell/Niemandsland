@@ -1148,3 +1148,141 @@ func test_a_new_guest_marker_starts_neutral_and_travels_without_an_owner() -> vo
 	assert_int(_main.terrain_overlay.get_objectives().size()).override_failure_message("the host did not add the marker").is_equal(1)
 	assert_array(_main.terrain_overlay.get_objective_owners()).override_failure_message("the guest gave the new marker a holder").is_equal([0])
 	assert_int(_ed.mission_objectives.size()).override_failure_message("the host editor did not add the marker").is_equal(1)
+
+
+func _objective_captures(wire: WireNet) -> Array:
+	var out: Array = []
+	for s in wire.sent:
+		if str(s[0]) == "objective_capture" and s[1] is Dictionary:
+			out.append(s)
+	return out
+
+
+func _owner_updates(wire: WireNet) -> Array:
+	var out: Array = []
+	for s in wire.sent:
+		if str(s[0]) == "sync_objective_owner" and s[1] is Array:
+			out.append(s)
+	return out
+
+
+func _capture_context_at(token: Node3D) -> Dictionary:
+	_main.radial_menu_controller.open_menu(Vector2(200, 150), [token])
+	var context: Dictionary = (_main.radial_menu_controller.radial_menu._context as Dictionary).duplicate(true)
+	_main.radial_menu_controller.close_menu()
+	return context
+
+
+func _assert_guest_capture_resolves_b(a_in: Vector2, b_in: Vector2, c_in: Vector2, host_after: Array) -> void:
+	await _open_offline()
+	var wire := _guest_wire(false)
+	wire.table_number.open_room()
+	_set_objectives_local([a_in, b_in, c_in], [0, 0, 0])
+	var b_world: Vector3 = _main.terrain_overlay.get_objectives()[1]
+	var token_b: Node3D = _main.terrain_overlay.objective_meshes[1]
+	var context := _capture_context_at(token_b)
+	assert_int(int(context.get("objective_index", -1))).override_failure_message("fixture: B is index 1 on the guest's old list").is_equal(1)
+	var before := _objective_captures(wire).size()
+	_main.radial_menu_controller._on_action_selected("set_owner_2", context)
+	var captures := _objective_captures(wire)
+	assert_int(captures.size() - before).override_failure_message("the guest capture did not ask the host to resolve the clicked marker").is_equal(1)
+	if captures.size() <= before:
+		return
+	var capture: Array = captures.back()
+	assert_int(int(capture[2])).override_failure_message("the capture did not go to the host only").is_equal(1)
+
+	wire.is_host = true
+	var host_points: Array = host_after.duplicate()
+	var host_owners: Array = []
+	for _i in range(host_points.size()):
+		host_owners.append(0)
+	var expected_owners: Array = [2] if host_after.size() == 1 else [2, 0]
+	_set_objectives_local(host_points, host_owners)
+	var updates_before := _owner_updates(wire).size()
+	var number: Array = wire.table_number.wire()
+	var frame := MPCommand.encode("objective_capture", 1, capture[1], number)
+	_main.network_manager._on_raw_command(2, frame)
+	await Boot.settle(get_tree())
+	var world: Array = _main.terrain_overlay.get_objectives()
+	assert_bool(_has_objective(world, b_world)).override_failure_message("the host lost B").is_true()
+	assert_array(_main.terrain_overlay.get_objective_owners()).override_failure_message("the host changed another marker instead of B").is_equal(expected_owners)
+	var updates := _owner_updates(wire)
+	assert_int(updates.size() - updates_before).override_failure_message("the host did not send the resolved holder").is_equal(1)
+	if updates.size() <= updates_before:
+		return
+	var args: Array = updates.back()[1]
+	assert_array(args).override_failure_message("the host published the guest's stale index").is_equal([0, 2])
+
+	wire.is_host = false
+	_set_objectives_local(host_points, host_owners)
+	MapHost.deliver_objective_owner(_main, 1, int(args[0]), int(args[1]), number)
+	assert_array(_main.terrain_overlay.get_objective_owners()).override_failure_message("the guest did not apply the host's resolved holder").is_equal(expected_owners)
+
+
+## A guest with [A, B, C] still open captures B after the host removed A: B alone changes on both tables.
+func test_a_guest_capture_resolves_the_clicked_marker_after_a_marker_is_removed() -> void:
+	await _assert_guest_capture_resolves_b(Vector2.ZERO, Vector2(2.0, 0.0), Vector2(4.0, 0.0), [Vector2(2.0, 0.0), Vector2(4.0, 0.0)])
+
+
+## A guest with [A, B] still open captures B after the host removed A: the capture is not lost and B changes.
+func test_a_guest_capture_still_lands_when_the_stale_index_is_now_out_of_range() -> void:
+	await _assert_guest_capture_resolves_b(Vector2.ZERO, Vector2(2.0, 0.0), Vector2(4.0, 0.0), [Vector2(2.0, 0.0)])
+
+
+## The host's own open menu on B holds index 1 after A is removed: the host must change B, not C.
+func test_a_host_open_menu_captures_the_clicked_marker_not_its_stale_index() -> void:
+	await _open_offline()
+	var wire := _guest_wire(true)
+	wire.table_number.open_room()
+	var a_in := Vector2.ZERO
+	var b_in := Vector2(2.0, 0.0)
+	var c_in := Vector2(4.0, 0.0)
+	_set_objectives_local([a_in, b_in, c_in], [0, 0, 0])
+	var b_world: Vector3 = _main.terrain_overlay.get_objectives()[1]
+	var token_b: Node3D = _main.terrain_overlay.objective_meshes[1]
+	var context := _capture_context_at(token_b)
+	_set_objectives_local([b_in, c_in], [0, 0])
+	var updates_before := _owner_updates(wire).size()
+	_main.radial_menu_controller._on_action_selected("set_owner_2", context)
+	var world: Array = _main.terrain_overlay.get_objectives()
+	assert_bool(_has_objective(world, b_world)).override_failure_message("the host lost B").is_true()
+	assert_array(_main.terrain_overlay.get_objective_owners()).override_failure_message("the host gave the stale index to C instead of B").is_equal([2, 0])
+	var updates := _owner_updates(wire)
+	assert_int(updates.size() - updates_before).override_failure_message("the host did not publish the resolved marker").is_equal(1)
+	if updates.size() > updates_before:
+		assert_array(updates.back()[1]).override_failure_message("the host published index 1").is_equal([0, 2])
+
+
+## Capture first, then the host removes A: B keeps its holder on both tables and C stays neutral.
+func test_a_capture_then_removal_keeps_only_b_captured() -> void:
+	await _open_offline()
+	var wire := _guest_wire(true)
+	wire.table_number.open_room()
+	var a_in := Vector2.ZERO
+	var b_in := Vector2(2.0, 0.0)
+	var c_in := Vector2(4.0, 0.0)
+	_set_objectives_local([a_in, b_in, c_in], [0, 0, 0])
+	var world: Array = _main.terrain_overlay.get_objectives()
+	var a_world: Vector3 = world[0]
+	var b_world: Vector3 = world[1]
+	var b_token: Node3D = _main.terrain_overlay.objective_meshes[1]
+	var context := _capture_context_at(b_token)
+	var updates_before := _owner_updates(wire).size()
+	_main.radial_menu_controller._on_action_selected("set_owner_2", context)
+	var updates := _owner_updates(wire)
+	assert_int(updates.size() - updates_before).override_failure_message("the host capture did not publish").is_equal(1)
+	assert_array(_main.terrain_overlay.get_objective_owners()).override_failure_message("the host capture did not change B").is_equal([0, 2, 0])
+	var lists_before := _objectives_sent(wire).size()
+	MapHost.deliver_objective_edit(_main, 2, {"add": [], "remove": [[a_world.x, a_world.y, a_world.z]]}, wire.table_number.wire())
+	await Boot.settle(get_tree())
+	var host_world: Array = _main.terrain_overlay.get_objectives()
+	assert_bool(_has_objective(host_world, b_world)).override_failure_message("the host lost B").is_true()
+	assert_int(host_world.size()).override_failure_message("the host did not remove A").is_equal(2)
+	assert_array(_main.terrain_overlay.get_objective_owners()).override_failure_message("the removal changed the wrong holder").is_equal([2, 0])
+	var lists := _objectives_sent(wire)
+	assert_int(lists.size() - lists_before).override_failure_message("the host did not publish the new list").is_equal(1)
+	if lists.size() > lists_before:
+		var packet: Array = (lists.back() as Dictionary).get("objectives", [])
+		assert_int(packet.size()).is_equal(2)
+		assert_int(int((packet[0] as Array)[3])).override_failure_message("the published B lost its holder").is_equal(2)
+		assert_int(int((packet[1] as Array)[3])).override_failure_message("the published C changed").is_equal(0)

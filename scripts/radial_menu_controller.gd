@@ -235,6 +235,7 @@ func open_menu(screen_position: Vector2, selected_objects: Array) -> void:
 	# they have no GameUnit, so detect them first.
 	if first_obj.has_meta("objective_index"):
 		context["objective_index"] = int(first_obj.get_meta("objective_index"))
+		context["objective_spot"] = first_obj.global_position
 		radial_menu.open(screen_position, _create_objective_menu(), context)
 		return
 
@@ -654,11 +655,20 @@ func _active_player_ids() -> Array[int]:
 
 ## Sets the owner of the objective in the context, recolors it, and syncs it.
 func _set_objective_owner(context: Dictionary, action_id: String) -> void:
+	var owner_id := int(action_id.substr("set_owner_".length()))
+	var spot: Variant = context.get("objective_spot")
+	if spot is Vector3 and terrain_overlay and terrain_overlay.has_method("set_objective_owner_at"):
+		if network_manager != null and network_manager.is_multiplayer_active() and not network_manager.is_host:
+			network_manager.send_command("objective_capture", {"spot": [(spot as Vector3).x, (spot as Vector3).y, (spot as Vector3).z], "owner": owner_id}, 1)
+			return
+		var resolved: int = terrain_overlay.set_objective_owner_at(spot as Vector3, owner_id)
+		if resolved >= 0 and network_manager:
+			network_manager.broadcast_objective_owner(resolved, owner_id)
+		return
+
 	var index: int = context.get("objective_index", -1)
 	if index < 0:
 		return
-
-	var owner_id := int(action_id.substr("set_owner_".length()))
 
 	if terrain_overlay and terrain_overlay.has_method("set_objective_owner"):
 		terrain_overlay.set_objective_owner(index, owner_id)

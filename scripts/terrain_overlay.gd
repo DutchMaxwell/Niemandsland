@@ -1645,6 +1645,24 @@ func set_objective_owner(index: int, owner_id: int) -> void:
 			(ring.material_override as StandardMaterial3D).albedo_color = Color(color.r, color.g, color.b, 0.25)
 
 
+## Index of the marker at `pos` (XZ, within the same-spot tolerance), or -1 when no present marker is there.
+func objective_index_at_spot(pos: Vector3) -> int:
+	var at := Vector2(pos.x, pos.z)
+	for i in range(mission_objectives.size()):
+		var marker: Vector3 = mission_objectives[i]
+		if at.distance_to(Vector2(marker.x, marker.z)) < OBJECTIVE_SAME_SPOT_M:
+			return i
+	return -1
+
+
+## Sets the owner of the marker at the clicked spot against the PRESENT list; returns its index or -1.
+func set_objective_owner_at(pos: Vector3, owner_id: int) -> int:
+	var index := objective_index_at_spot(pos)
+	if index >= 0:
+		set_objective_owner(index, owner_id)
+	return index
+
+
 ## Moves an objective's token + seize ring to `pos` (world metres) without touching its owner —
 ## the carry step's drop point (NML-1010 wave C step C2). The token/ring formulas only ever use
 ## x/z of the input position (y is a fixed render-layer offset), so only those two move.
