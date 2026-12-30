@@ -316,6 +316,18 @@ func test_a_payer_moved_while_the_card_stands_pays(what: String, own: int, answe
 	assert_int(_seer.casts_current).is_equal(0)
 
 
+func _the_model_is(what: String) -> void:
+	match what:
+		"spent":
+			_idol.casts_current = 0
+			_idol.pool.casts_current = 0
+		"fallen":
+			_idol.models[0].wounds_current = 0
+			_idol.models[0].is_alive = false
+		"Shaken":
+			_idol.is_shaken = true
+
+
 ## A boost is promised, and while the card stands its tokens are spent, its last model falls, or the lender of the price is marked Shaken
 ## (what the rules core refuses in its dry run): the cast is refused, nobody pays, and no line says that tokens were given.
 func test_a_refused_cast_tells_of_no_boost(what: String, own: int, why: String, left: Array, test_parameters := [
@@ -323,16 +335,7 @@ func test_a_refused_cast_tells_of_no_boost(what: String, own: int, why: String, 
 		["Shaken", 2, "cast 0: ", [3, 1]]]) -> void:
 	await _table("gf", "H", own)
 	assert_bool(await _t.start(_seer)).is_true()
-	await _cast(2, _seer, func() -> void:
-		match what:
-			"spent":
-				_idol.casts_current = 0
-				_idol.pool.casts_current = 0
-			"fallen":
-				_idol.models[0].wounds_current = 0
-				_idol.models[0].is_alive = false
-			"Shaken":
-				_idol.is_shaken = true)
+	await _cast(2, _seer, _the_model_is.bind(what))
 	var log := "\n".join(_t.lines)
 	assert_int(_t.count("Seer cannot cast Searing Burst: %s" % why)).override_failure_message(log).is_equal(1)
 	assert_int(_t.count("Boost: ")).override_failure_message(log).is_equal(0)
