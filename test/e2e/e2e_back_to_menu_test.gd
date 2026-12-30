@@ -153,6 +153,27 @@ func _press(title: String, text: String) -> void:
 	fail("no button '%s' on a card '%s'" % [text, title])
 
 
+## End Battle while a load waits for the computer's running turn: the table goes, and the wait ends with it.
+func test_end_battle_during_a_restore(timeout := 60000) -> void:
+	var path := "user://end_battle_restore.nml"
+	assert_int(_main.save_manager.save_game(path)).is_equal(OK)
+	_main._solo_ai_busy = true
+	_main._solo_batch = false
+	var loading := [false]
+	(func() -> void:
+		await _main._on_load_file_selected(path)
+		loading[0] = true
+	).call()
+	var deadline := Time.get_ticks_msec() + 5000
+	while not _main._solo_leaving and Time.get_ticks_msec() < deadline:
+		await get_tree().process_frame
+	assert_bool(_main._solo_leaving).override_failure_message("the load never waited for the computer").is_true()
+	DirAccess.remove_absolute(ProjectSettings.globalize_path(path))
+	_main.end_battle_btn.pressed.emit()
+	await _leaves(func() -> void: _press("End Battle", "Yes, Exit"))
+	await E2EBoot.settle(get_tree())
+	assert_bool(loading[0]).override_failure_message("the load went on after the table was gone").is_false()
+
 ## A guest who keeps the table can still end the battle even if the host never sent the last answer.
 func test_end_battle_after_leaving_the_host(door: String, wait: String, test_parameters := [
 	["stay", "ambush"], ["disconnect", "ambush"], ["failed", "ambush"],
