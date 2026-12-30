@@ -2249,7 +2249,13 @@ func _act(unit: GameUnit, start: Dictionary = {}) -> Dictionary:
 	for taken in feats_pending:
 		_settle_speed_feat(unit, action, report, taken)
 	if planned_verb >= 0 and action != planned_verb:
-		AiActRecorder.executed_verb(_move_act_seq, action, planned_verb)   # the verb that RAN
+		var shot_key := ""
+		if action in [AiDecision.Action.HOLD, AiDecision.Action.ADVANCE] and target_unit != null \
+				and bool(report.get("can_shoot", false)):
+			shot_key = target_unit.unit_id
+			if shot_key == str(pl.get("pick_shoot", "")):
+				shot_key = ""
+		AiActRecorder.executed_verb(_move_act_seq, action, planned_verb, shot_key)   # the verb that RAN
 	return result
 
 
@@ -4503,7 +4509,7 @@ func _solve_planner(unit: GameUnit, report: Dictionary = {}) -> Dictionary:
 			var cout := {"used": true, "action": ckind, "shoot": cact.has("shoot"),
 				"toward": AiDecision.Toward.OBJECTIVE if ckind == AiDecision.Action.RUSH \
 					else AiDecision.Toward.ENEMY,
-				"why": str(cached["why"])}
+				"why": str(cached["why"]), "pick_shoot": str(cact.get("shoot", ""))}
 			if reposition:
 				if cact.has("dest") and cact["dest"] is Vector3:
 					var d: Vector3 = cact["dest"]

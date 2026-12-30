@@ -618,12 +618,17 @@ static func played(act: int) -> void:
 ## The verb the table EXECUTED when its own gates turned the
 ## planner's pick into another one (a planned Hold that walks into range as an Advance), as a line of its own joined
 ## by `act` - the act line carries the pick and was flushed before the activation ran. The replay gates play `verb`.
+## `shoot` (additive, epoch 73+) names the target the executed volley went to when it differs from the pick's own
+## shoot key (a planned Rush turned into a shooting Hold has no shoot key at all): older records have no field.
 ## No-op below epoch 73, when NML_ACT_DUMP is unset, before the header exists, or when the line cap is hit.
-static func executed_verb(act: int, verb: int, planned: int) -> void:
+static func executed_verb(act: int, verb: int, planned: int, shoot: String = "") -> void:
 	var f := _dump_stream()
 	if f == null or _count >= _max or not _header_written or rules_epoch < EPOCH_73_V36:
 		return
-	f.store_line(JSON.stringify({"kind": "verb", "act": act, "verb": verb, "planned": planned}, "", true, true))
+	var line := {"kind": "verb", "act": act, "verb": verb, "planned": planned}
+	if not shoot.is_empty():
+		line["shoot"] = shoot
+	f.store_line(JSON.stringify(line, "", true, true))
 	f.flush()   # a same-process reader (the unit test) must see the line without a close()
 	_count += 1
 

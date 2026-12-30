@@ -204,11 +204,13 @@ func _restore_planner_statics(v: Array) -> void:
 
 
 ## The act line for unit B (player 2, Cumbersome) planned as `planned_kind`, then B's real activation (_act).
-func _activate_planned(planned_kind: int, epoch: int) -> int:
+func _activate_planned(planned_kind: int, epoch: int, shot_range: int = 0) -> int:
 	AiActRecorder.rules_epoch = epoch
 	RulesRegistry.reset_cache()
 	var a := _armed(1, [Vector3.ZERO], "A")
 	var b := _armed(2, [Vector3(14.0 * IN2M, 0, 0)], "B")
+	if shot_range > 0:
+		((b.source_data as OPRApiClient.OPRUnit).weapons[0] as OPRApiClient.OPRWeapon).range_value = shot_range
 	b.unit_properties.merge({"special_rules": ["Cumbersome"], "game_system": "gf", "faction_folder": "some_book"}, true)
 	var army: OPRArmyManager = auto_free(OPRArmyManager.new())
 	army.game_units = {"A": a, "B": b}
@@ -238,6 +240,20 @@ func test_a_planned_rush_the_table_cuts_to_hold_writes_the_executed_verb() -> vo
 	assert_int(int(v["act"])).is_equal(act)
 	assert_int(int(v["verb"])).is_equal(AiDecision.Action.HOLD)
 	assert_int(int(v["planned"])).is_equal(AiDecision.Action.RUSH)
+	assert_bool(v.has("shoot")).is_false()   # no ranged weapon: the Hold shot nothing, so no target is named
+
+
+func test_a_planned_rush_cut_to_a_shooting_hold_names_the_volley_target() -> void:
+	var act := _activate_planned(AiDecision.Action.RUSH, AiActRecorder.EPOCH_73_V36, 24)
+	var lines := _verb_lines()
+	assert_int(lines.size()).override_failure_message("one verb line: %s" % str(_dump_lines())).is_equal(1)
+	if lines.is_empty():
+		return
+	var v := lines[0] as Dictionary
+	assert_int(int(v["act"])).is_equal(act)
+	assert_int(int(v["verb"])).is_equal(AiDecision.Action.HOLD)
+	assert_int(int(v["planned"])).is_equal(AiDecision.Action.RUSH)
+	assert_str(str(v.get("shoot", ""))).is_equal("A")   # the target the executed Hold's volley went to (pick had none)
 
 
 func test_a_pick_the_table_plays_as_planned_writes_no_verb_line() -> void:
@@ -259,6 +275,10 @@ func test_the_executed_verb_line_is_written_from_epoch_73_only() -> void:
 	if rec.has_method("executed_verb"):   # RED: the writer does not exist yet, so nothing is written
 		rec.call("executed_verb", 1, AiDecision.Action.ADVANCE, AiDecision.Action.HOLD)
 	assert_int(_verb_lines().size()).is_equal(1)
+	# The target is additive: no target argument (older call shape) writes no shoot key.
+	AiActRecorder.executed_verb(2, AiDecision.Action.ADVANCE, AiDecision.Action.HOLD)
+	var old: Dictionary = _verb_lines()[1] as Dictionary
+	assert_bool(old.has("shoot")).is_false()
 
 
 ## NML-1073 M5 D5-4b: the header profile carries the base SHAPE, not only the
