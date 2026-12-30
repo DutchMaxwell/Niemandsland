@@ -2083,8 +2083,8 @@ func _held_elsewhere() -> Array:
 ## What `read` finds while every piece another table holds in the hand stands where it rests: what is shown of it meanwhile is no accepted
 ## move. It is shown again before the next frame, the last one set down first.
 func read_at_rest(read: Callable) -> Variant:
-	if _reading_at_rest:   # a read inside a read: they lie down already, and whom the outer one has moved since stays there
-		return read.call()
+	# A read inside a read: they lie down already, and whom the outer one has moved since stays there.
+	if _reading_at_rest: return read.call()
 	_reading_at_rest = true
 	var shown: Array = []
 	for id: int in _held_elsewhere():

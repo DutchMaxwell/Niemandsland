@@ -297,8 +297,8 @@ func test_an_auto_advance_keeps_what_it_had_at_its_start() -> void:
 	assert_int(int(_mine.unit_properties.get("shot_round", -1))).override_failure_message("not shot: %s" % [_t.lines]).is_equal(2)
 
 
-## The board of an open activation, taken by the core again from its form, is the same board: with a joined Hero who casts, of a block,
-## and of a unit that has left its transport since its Start.
+## With nothing changed the table read anew is the board of the open activation, field for field: with a joined Hero who casts, of a block
+## that has walked, and of a unit that has left its transport since its Start.
 func test_a_board_taken_again_is_the_same(what: String, test_parameters := [["a squad with a Hero"], ["a block"], ["out of a transport"]]) -> void:
 	if what == "a block":
 		await _walked_block("H")
@@ -314,7 +314,7 @@ func test_a_board_taken_again_is_the_same(what: String, test_parameters := [["a 
 			_t.disembark(_mine)
 	var core: Object = (_t.main.solo_controller as SoloController)._core_node_ready()
 	var h := int(_session()["handle"])
-	var form: Dictionary = (CoreActivation.AttackRecord as GDScript).call("form_of", _t.main, _session().get("form", {}), h)
+	var form: Dictionary = _t.main.object_manager.read_at_rest(TableWatch._form_now.bind(_t.main, _mine, _session()))
 	var again := int(core.capture_plain(form))
 	assert_int(again).override_failure_message(str(core.last_error())).is_not_equal(0)
 	assert_str(JSON.stringify(core.plain_of(again), "", true)).is_equal(JSON.stringify(core.plain_of(h), "", true))

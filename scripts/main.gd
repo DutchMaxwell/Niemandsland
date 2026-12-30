@@ -10774,8 +10774,7 @@ func _run_player_intent(unit: GameUnit, verb: int, target: GameUnit, point: Vari
 			unit.get_name(), str(placed.get("reason", "no core"))]
 		push_warning(why)
 		_log_rule_event(BattleLog.Category.MOVEMENT, why, false)
-	if verb == AiDecision.Action.CHARGE:
-		TableWatch.follow(self, unit, true)   # before the dice of its way: from them on the board stands as measured
+	TableWatch.follow(self, unit, verb == AiDecision.Action.CHARGE)   # before the dice of its way: from them on the board stands as measured
 	if dangerous_dice > 0 and not core_tests and not CoreActivation.ground_tested(unit):
 		if core_move:
 			CoreActivation.table_paid_dangerous(unit)

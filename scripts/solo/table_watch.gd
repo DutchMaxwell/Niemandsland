@@ -16,9 +16,7 @@ static func others(main, gu: GameUnit) -> Dictionary:
 
 static func _others(main, gu: GameUnit) -> Dictionary:
 	var out := {}
-	for u: GameUnit in main.opr_army_manager.game_units.values():
-		if u == gu or u.get_attached_to() == gu:
-			continue
+	for u: GameUnit in main.opr_army_manager.game_units.values().filter(func(x: GameUnit) -> bool: return not _is_own(gu, x)):
 		var off: bool = SoloController.is_passenger(u) or SoloController.unit_in_reserve(u)
 		out[u] = [[[off, u.is_shaken, u.is_fatigued]]]
 		for m: ModelInstance in [] if off else u.get_alive_models():
@@ -56,7 +54,7 @@ static func follow(main, gu: GameUnit, charging := false) -> String:
 	# At rest first, the active unit's start places inside it: a figure of its own that another player holds goes back to its Start too.
 	var form: Dictionary = main.object_manager.read_at_rest(_form_now.bind(main, gu, s))
 	var core: Object = (main.solo_controller as SoloController)._core_node_ready()
-	var h := int(core.capture_plain(form)) if not form.is_empty() else 0
+	var h := int(core.capture_plain(form))
 	if h == 0:
 		push_error("TableWatch.follow: %s" % core.last_error())
 		return ""
@@ -85,8 +83,7 @@ static func _walk_fits(main, gu: GameUnit, s: Dictionary, core: Object, h: int) 
 		return true
 	var r: Dictionary = core.step_activation(h, gu.unit_id, t + [{"t": "intent", "kind": mode, "shoot": "", "no_step": true}],
 			main.object_manager._strict_movement_enforced())
-	if r.has("handle"):
-		core.release(int(r["handle"]))
+	core.release(int(r.get("handle", 0)))
 	if str(r["step"]) == "refused":
 		return false
 	# the step judges a block's inches and ground, its way past the other units is asked as at its drop
@@ -96,45 +93,36 @@ static func _walk_fits(main, gu: GameUnit, s: Dictionary, core: Object, h: int) 
 
 ## The form of `gu`'s board with every other unit as it stands now, less what a one-time effect of this activation spent on it. The rows of
 ## `gu` and its joined Heroes stay, and so does what belongs to no unit (markers, the round's ledgers): nothing this activation did is read
-## again. Only whom they see is, so they stand at their Start for that. All of it is back on return. {} = no board.
+## again. Only whom they see is, so they stand at their Start for that. All of it is back on return.
 static func _form_now(main, gu: GameUnit, s: Dictionary) -> Dictionary:
-	var stood := {}
-	for node: Node3D in s["start_trays"].map(func(row: Array) -> Node3D: return row[0]) \
-			+ s["start_own"].map(func(m: ModelInstance) -> Node3D: return m.node):
-		if is_instance_valid(node):
-			stood[node] = node.global_transform
-	for row: Array in s["start_trays"].filter(func(row: Array) -> bool: return stood.has(row[0])):
+	var starts := CoreActivation.back_rows(gu)
+	var stood := starts.map(func(row: Array) -> Transform3D: return row[0].global_transform)
+	for row: Array in starts:
 		row[0].global_position = row[1]
 		row[0].rotation.y = row[2]
-	for e: Dictionary in s["start_models"]:
-		if stood.has(e["model"].node):
-			e["model"].node.rotation.y = s["start_rot"][s["start_own"].find(e["model"])]
-			e["model"].node.global_position = e["at"]
 	var props := {}
 	for u: GameUnit in main.opr_army_manager.get_all_game_units().filter(func(x: GameUnit) -> bool: return not _is_own(gu, x)):
-		var then: Dictionary = (s["journal"]["props"] as Dictionary).get(u.get_instance_id(), {}).duplicate()
-		for k in CoreActivation.JOURNAL_KEYS:
-			then[k] = then.get(k)
+		var then: Dictionary = s["journal"]["props"].get(u.get_instance_id(), {})
 		props[u] = u.unit_properties
 		u.unit_properties = u.unit_properties.merged(then, true)
-		for k in then:
-			if then[k] == null:
+		for k in CoreActivation.JOURNAL_KEYS:
+			if not then.has(k):
 				u.unit_properties.erase(k)
 	var read := {}
 	var h := CoreActivation.capture_sc(main.solo_controller, func(plain: Dictionary) -> void: read["now"] = plain)   # stamped: never the reach board
 	for u: GameUnit in props:
 		u.unit_properties = props[u]
-	for node: Node3D in stood:
-		node.global_transform = stood[node]
-	if h == 0:
-		return {}
-	(main.solo_controller as SoloController)._core_node_ready().release(h)
-	var form := CoreActivation.AttackRecord.form_of(main, s["form"], int(s["handle"]))
+	for i in starts.size():
+		starts[i][0].global_transform = stood[i]
+	var core: Object = (main.solo_controller as SoloController)._core_node_ready()
+	core.release(h)
+	# What the core hands out has no profiles: those are in the form it took.
+	var was: Dictionary = core.plain_of(int(s["handle"]))
 	var units: Dictionary = read["now"]["units"]
-	for id: String in form["units"]:
+	for id: String in was["units"]:
 		if units.has(id) and _is_own(gu, main.opr_army_manager.game_units[id]):
-			units[id] = form["units"][id].merged({"los": units[id].get("los", {})}, true)
-	return form.merged({"units": units, "unit_order": read["now"]["unit_order"]}, true)
+			units[id] = s["form"]["units"][id].merged(was["units"][id], true).merged({"los": units[id].get("los", {})}, true)
+	return s["form"].merged(was, true).merged({"units": units, "unit_order": read["now"]["unit_order"]}, true)
 
 
 ## Whether an attack of `gu` on `target` stops here, said to the player: the target is gone, or the walk no longer fits. End stays open.
