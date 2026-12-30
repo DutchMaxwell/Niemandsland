@@ -8,7 +8,8 @@ var tray: RegimentTray
 var mode := ""
 var turning := false
 var grab: Variant
-var limit := 180
+var limit := 180   # how far a block may turn (degrees); 0 = its move is a step a rule gives, and a step does not turn
+var reach := 3.0   # how far a block may move (inches)
 var loose: Array   # loose models: where their pick waits for "done", "auto" or "stay"
 var _from: Array   # where they stood when their player was asked, and how far they may go (metres)
 var _band := 0.0
@@ -21,6 +22,7 @@ var _view: Array   # what the card was placed beside, on the screen. The camera 
 func _init(gu: GameUnit, block: RegimentTray, shaken := false, band_in := 3.0, back := false, step := "") -> void:
 	unit = gu
 	tray = block
+	reach = band_in
 	cancel_value = "stay"
 	if block == null:
 		var why := ('%s must move back to 1" from the enemy.' if back else "%s destroyed the enemy unit.") % unit.get_name()
@@ -36,6 +38,10 @@ func _init(gu: GameUnit, block: RegimentTray, shaken := false, band_in := 3.0, b
 		limit = 90
 		super("End activation", "%s are Shaken.\nTurn in place up to 90° or stay." % unit.get_name(), "Turn", "Stay")
 		ok_value = "turn"
+	elif not step.is_empty():
+		limit = 0
+		super("After melee", step + '\nMove up to %s" in any direction, or stay.' % str(reach).trim_suffix(".0"), "Move", "Stay")
+		ok_value = "move"
 	else:
 		super("After melee", '%s destroyed the enemy unit.\nMove up to 3", turn in place up to 180°, or stay.' % unit.get_name(), "Move", "Stay")
 		ok_value = "move"
@@ -97,7 +103,7 @@ func pick(main, retry: Dictionary) -> String:
 	var table: int = main._table_generation
 	var round_no: int = main.opr_army_manager.current_round
 	var key: String = main._bind_owner_cancel(func(): resolve("auto"))
-	var lock := {"unit": unit, "band": 3.0, "out": []}
+	var lock := {"unit": unit, "band": reach, "out": []}
 	CoreActivation.replace_pick = lock
 	main.add_child(self)
 	_beside_the_table()
@@ -120,7 +126,7 @@ func pick(main, retry: Dictionary) -> String:
 		main._solo_show_toast(retry.reason, 0)
 	var sent_at := -1000
 	var sent_pose := Transform3D.IDENTITY
-	var answer := "" if limit == 90 else "auto"
+	var answer: String = {90: "", 0: "stay"}.get(limit, "auto")
 	while not lock.is_empty() and is_same(CoreActivation.replace_pick, lock) and is_instance_valid(tray) and tray.is_inside_tree() \
 			and table == main._table_generation and round_no == main.opr_army_manager.current_round and not main._solo_leaving and not main._solo_game_finished:
 		if _covered():
@@ -187,7 +193,7 @@ func resolve(value: Variant) -> void:
 	hide()
 	mode = value
 	_preview()
-	var words := 'Drag %s up to 3" in any direction.' % unit.get_name() if mode == "move" else \
+	var words := 'Drag %s up to %s" in any direction.' % [unit.get_name(), str(reach).trim_suffix(".0")] if mode == "move" else \
 		"Hold R and move the mouse to turn %s up to %d°." % [unit.get_name(), limit]
 	get_parent()._solo_show_toast(words + " Enter to confirm, Esc to go back.", 0)
 
@@ -219,8 +225,8 @@ func _input(event: InputEvent) -> void:
 		elif event.is_action_pressed("ui_accept"):
 			if absf(rad_to_deg(_angle())) > limit + 0.0001:
 				get_parent()._solo_show_toast("Turn up to 90°. Turn back or press Esc to go back.", 0)
-			elif tray.global_position.distance_to(tray.stood.origin) > 3 * 0.0254 + 0.000001:
-				get_parent()._solo_show_toast('Move up to 3". Drag closer or press Esc to go back.', 0)
+			elif tray.global_position.distance_to(tray.stood.origin) > reach * 0.0254 + 0.000001:
+				get_parent()._solo_show_toast('Move up to %s". Drag closer or press Esc to go back.' % str(reach).trim_suffix(".0"), 0)
 			else:
 				resolve("done")
 	elif event is InputEventMouse:
