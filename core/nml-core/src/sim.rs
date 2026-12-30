@@ -19353,7 +19353,7 @@ fn resolve_with(
                     if landing.as_ref().is_some_and(|l| mr.cap_after_snap(&crate::activation::start_step::walking(state, &next.walk_start, seams.rules_epoch), t, l, si)) { *band = band.held(&next, si, seams.rules_epoch); }
                     *arcs = band.each(&next, si);
                     let paid = if toll > Toll::Free { Toll::Dangerous } else { toll };
-                    Some(mr.charge_close_in_from(&mut next, t, si, ti, from, arcs.clone(), band, true, paid))
+                    Some(mr.charge_close_in_from(&mut next, t, si, ti, from, arcs.clone(), &*band, true, paid))
                 }
                 _ => None,
             };
