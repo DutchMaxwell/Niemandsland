@@ -2669,7 +2669,7 @@ func execute_intent(intent: Dictionary, report: Dictionary) -> Dictionary:
 			var previous_kind := _door_kind
 			if not _player_move and AiActRecorder.rules_epoch >= AiActRecorder.EPOCH_AOFR_BLOCK_MOVE and _is_regiment(unit):
 				_door_kind = CoreActivation.CAP_RUSH
-			dang = _move_toward(unit, goal, move_inches, false)
+			dang = _move_toward(unit, goal, _marker_reach_in(goal, band_in, move_inches), false)
 			_door_kind = previous_kind
 		AiDecision.Action.CHARGE:
 			# Close the REAL base-to-base gap to base contact, capped at the band (field-test finding 3): the
@@ -2680,7 +2680,7 @@ func execute_intent(intent: Dictionary, report: Dictionary) -> Dictionary:
 		AiDecision.Action.ADVANCE:
 			if to_objective or to_flank:
 				move_inches = minf(band_in, goal_dist)
-				dang = _move_toward(unit, goal, move_inches, false)
+				dang = _move_toward(unit, goal, _marker_reach_in(goal, band_in, move_inches), false)
 			elif enemy_dist_in <= shoot_range_in:
 				# "Advancing" (p.58): a shooter already in range steps BACK toward the range edge, still
 				# shooting — held a measuring hair INSIDE range so the post-move gate never flips on floats.
@@ -2712,11 +2712,12 @@ func execute_intent(intent: Dictionary, report: Dictionary) -> Dictionary:
 			var mv_data: Dictionary = mv.get("data", {})
 			var why := str(mv.get("why", ""))
 			var achieved_in := float(mv_data.get("achieved_in", last_move_budget_in))
-			var capped: bool = last_move_budget_in < move_inches - 0.05 \
+			var asked_in := float(mv_data.get("marker_band_in", move_inches))   # the core's grant for a marker order
+			var capped: bool = last_move_budget_in < asked_in - 0.05 \
 				or (why in ["difficult cap", "gate-legal shorten", "boxed reposition"] \
 					and achieved_in < last_move_budget_in - 0.05)
 			if capped:
-				_rule_note(report, "Auto: moved %.1f\" of %.1f\" — %s" % [achieved_in, move_inches, why], true)
+				_rule_note(report, "Auto: moved %.1f\" of %.1f\" — %s" % [achieved_in, asked_in, why], true)
 	if last_move_toll_note != "":
 		_rule_note(report, last_move_toll_note, true)
 	report["dangerous_models"] = dang
@@ -5334,6 +5335,17 @@ static func _targets_ev(targets: Array) -> float:
 func _broadcast_casts(member: GameUnit) -> void:
 	if network_manager != null and network_manager.has_method("broadcast_unit_casts"):
 		network_manager.broadcast_unit_casts(member)
+
+
+## The band the move door gets for a walk of `straight_in` inches to `goal`: from the way-to-marker epoch a marker goal
+## gets the whole band, and the core stops the walk where the way to the marker ends.
+func _marker_reach_in(goal: Vector3, band_in: float, straight_in: float) -> float:
+	if AiActRecorder.rules_epoch >= AiActRecorder.EPOCH_WAY_TO_MARKER and objectives_provider.is_valid() \
+			and not is_zero_approx(straight_in):
+		for marker: Vector3 in objectives_provider.call():
+			if Vector2(marker.x - goal.x, marker.z - goal.z).length() < 0.001:
+				return band_in
+	return straight_in
 
 
 ## Move toward `goal_world`, capped at `inches`, table-clamped, solved by the rules core move door.
