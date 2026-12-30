@@ -16384,6 +16384,7 @@ pub(crate) fn aircraft_delta(statics: &[UnitStatic], state: &State, si: usize, t
 /// objective moves are granted min(band, goal_dist) (:2207/:2216) and so end
 /// AT the marker instead of spending the band past it. `*hold` = the table
 /// moves nothing at all (the kite's zero step).
+#[allow(clippy::too_many_arguments)] // the eighth is the epoch that decides the goal stop
 fn s10_dest_arms(
     statics: &[UnitStatic],
     next: &State,
