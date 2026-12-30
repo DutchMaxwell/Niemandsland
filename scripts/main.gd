@@ -12611,10 +12611,10 @@ func solo_begin_reinforcement(unit: GameUnit) -> void:
 		return
 	var ai: bool = _solo_is_ai_unit(unit)
 	var reason: String = SoloController.reinforcement_refusal(unit)
+	if reason.is_empty() and (ai or _solo_ai_busy): reason = "NACHTMAHR plays this unit" if ai else ActionReservation.COMPUTER_PLAYS
 	if not reason.is_empty():
 		if battle_log != null:
-			_log_rule_event(BattleLog.Category.GENERAL,
-				"Reinforcement: not now — %s" % reason, ai)
+			_log_rule_event(BattleLog.Category.GENERAL, "Reinforcement: not now — %s" % reason, ai)
 		_show_toast("Reinforcement: %s" % reason)
 		return
 	if CoreActivation.is_lifecycle_unit(self, unit):   # one-core P3 step 68 (O16): the sacrifice commits the unit's activation
