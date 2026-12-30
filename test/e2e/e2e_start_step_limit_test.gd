@@ -81,6 +81,31 @@ func test_a_unit_without_a_roll_keeps_the_six() -> void:
 	assert_float(went[1]).override_failure_message("%s" % [_t.lines]).is_equal_approx(6.0, 0.06)
 
 
+## A Charge by hand through the wood at an enemy 7.9" away, half an inch of it left for the last step into contact. The smallest roll is
+## 2", so the enemy is in reach whatever is rolled; without the roll nobody goes further than 6". The gate of the automatic Charge agrees.
+func test_a_charge_has_six_inches_after_the_roll(seat: String, epoch: int, fights: bool, test_parameters := [
+	["S", NEW, true], ["H", NEW, true], ["O", NEW, true], ["H", NEW - 1, false]]) -> void:
+	_t = await SkirmishTable.boot(self, seat)
+	_t.need_epoch(epoch)
+	if seat == "O":
+		_t.seat_guest(20.0)
+	_t.main.opr_army_manager.current_round = 2
+	var u := _t.unit("gff", 1, "Runner", 1, 3, START, 0.0, {"name": "Blade", "range_in": 0, "attacks": 1, "count": 1, "rules": []}, ["Bounding"])
+	u.unit_properties["faction_folder"] = "human_inquisition"
+	var foe := _t.unit("gff", 2, "Foe", 1, 3, START + 7.9 + 1.26, 0.0)
+	(u.models[0] as ModelInstance).node.add_to_group("miniature")
+	_forest([-7.5, -4.5, -1.5, 1.5])
+	assert_bool(await _t.start(u)).override_failure_message("fixture: %s" % [_t.lines]).is_true()
+	assert_bool(CoreActivation.rolled_inches(u) >= 2.0).override_failure_message("fixture: %s" % [_t.lines]).is_true()
+	var gate := CoreActivation.charge_gate(_t.main.solo_controller, u, foe, 12.0 + CoreActivation.rolled_inches(u), 7.9)
+	assert_bool(bool(gate.get("difficult", false))).override_failure_message("the gate: %s" % [gate]).is_equal(not fights)
+	await _t.walk(u, 7.4, 0.0, CoreActivation.CAP_CHARGE)
+	assert_float(_x(u.models[0])).override_failure_message("%s" % [_t.lines]).is_equal_approx(7.4 if fights else 6.0, 0.06)
+	assert_bool(SkirmishTable.next_dice(_t.main, [1])).is_true()   # a miss: nobody is asked for saves
+	await SoloHarness.human_charge(_t.main, u, foe)
+	assert_int(int(u.unit_properties.get("fought_round", -1))).override_failure_message("%s" % [_t.lines]).is_equal(2 if fights else -1)
+
+
 ## Two models that rolled and a joined Hero who did not, all in a line across the way, the wood 4" ahead of them. Their bases do not
 ## touch: a drop pushes overlapping ones apart, and that little way counts as walked.
 func _squad_and_hero(sys: String, faction: String) -> Array:

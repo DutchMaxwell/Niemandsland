@@ -352,7 +352,7 @@ func move_act_seq() -> int:
 var last_move_budget_in: float = 0.0
 var last_move_budget_own: Dictionary = {}   # the same per unit key, where a joined Hero and his squad charged each their own distance
 var _charge_own: Dictionary = {}   # the intent's `charge_own` while execute_intent runs a charge
-var _walk_start: Variant = 0.0   # the inches rolled at the start while execute_intent moves the unit (`CoreActivation.start_inches`)
+var _walk_start: Variant = 0.0   # the inches rolled at the start of the activation, until execute_intent has moved the unit (`CoreActivation.start_inches`)
 var last_dangerous_dice: int = 0   # Bug 23: Tough-weighted dice for the move's dangerous tests (p.12)
 ## The unit whose last move took the Dangerous test ONLY through Unstable ruins (rules 3.6: over 6" into or through a
 ## ruin), null otherwise. Read once by the battle-log line of the test (take_unstable_cause), so it names its cause.
@@ -718,6 +718,7 @@ func activate_next_ai_unit() -> GameUnit:
 				last_report = _act_disembark(unit)
 			_:
 				last_report = _act(unit, start)
+				_walk_start = 0.0
 				if bool(start.get("idle_shaken", false)):
 					# The mandatory flight happened; the core's gate kept a Shaken aircraft's shot.
 					last_report["idle_shaken"] = true
@@ -1813,8 +1814,11 @@ func nearest_hurtable_enemy(unit: GameUnit) -> GameUnit:
 func _start_roll(board: int, unit: GameUnit, report: Dictionary) -> Dictionary:
 	var each: Dictionary = _core_node_ready().roll_start_inches(board, unit.unit_id, _rng.state, AiActRecorder.rules_epoch) if board != 0 else {}
 	if each.is_empty():
-		return CoreActivation.bounding_roll(unit, _rng)
+		var one := CoreActivation.bounding_roll(unit, _rng)
+		_walk_start = float(one.get("inches", 0.0))   # the charge gate asks with the rolled inches
+		return one
 	var own: Dictionary = each["own"]
+	_walk_start = own if not own.is_empty() else 0.0
 	_rng.state = int(each["state"])
 	if not own.is_empty():
 		report["bounding_in"] = own   # `CoreActivation.ai_transcript` tells the core
@@ -1976,7 +1980,7 @@ func _act(unit: GameUnit, start: Dictionary = {}) -> Dictionary:
 	# target crosses difficult terrain would be CAPPED SHORT — it is no legal intent, so the tree never
 	# sees it as available (the wasted "charge falls short" activations from the live tests).
 	# The rules core judges the cap and the corridor (`CoreActivation.charge_gate`), each clause on its own.
-	var charge_gate := CoreActivation.charge_gate(self, unit, target_unit, bands.get("charge_own", charge_band), charge_gap, board)
+	var charge_gate := CoreActivation.charge_gate(self, unit, target_unit, bands.get("charge_own", charge_band), charge_gap, 0 if report.has("bounding_in") else board)
 	if board != 0:
 		_core_node_ready().release(board)
 	var charge_capped := bool(charge_gate.get("difficult", false))
@@ -2037,10 +2041,9 @@ func _act(unit: GameUnit, start: Dictionary = {}) -> Dictionary:
 	# or mid-match. Overlays below (Relentless/Immobile hold) keep their precedence.
 	var diff2 := active_difficulty()
 	# NML-1038: urgency must promise only what the legs can deliver — a corridor forced
-	# through difficult ground caps this activation's reach at 6" (p.11).
-	var seize_reach := rush
-	if has_obj and CoreActivation.reach_capped(self, unit, [obj_pos], [obj_dist])[0]:
-		seize_reach = DIFFICULT_MOVE_CAP_IN
+	# through difficult ground caps this activation's reach at 6" (p.11) after the inches it rolled at its start.
+	var seize_held: float = CoreActivation.reach_capped(self, unit, [obj_pos], [obj_dist], _walk_start)[0] if has_obj else 0.0
+	var seize_reach := seize_held if seize_held > 0.0 else rush
 	var overlay := _ai_mission_overlay(unit, target_unit, dec, ctx, action, do_shoot, action_why, has_obj, obj_pos,
 		obj_dist, advance, rush, seize_reach, enemy_dist, tcentre, diff2, advance_shot_worth)
 	action = int(overlay["action"])
@@ -2625,12 +2628,12 @@ func _ai_demote_capped_rush(unit: GameUnit, target_unit: GameUnit, action: int,
 	# inches — a dominated action. With a ranged weapon and a legal target in range + LOS after the
 	# capped move, demote to ADVANCE and take the volley. Quick Shot units keep the Rush (they may
 	# shoot after it), a joined one does not (maybe only one model may); a Slow unit's Advance is shorter than the cap.
-	if action == AiDecision.Action.RUSH and (not quick_shot or not unit.get_attached_heroes().is_empty()) \
-			and shoot_range > 0 and goal_dist > DIFFICULT_MOVE_CAP_IN \
-			and CoreActivation.reach_capped(self, unit, [goal], [goal_dist])[0] \
-			and DIFFICULT_MOVE_CAP_IN <= advance \
-			and target_unit != null and enemy_dist - DIFFICULT_MOVE_CAP_IN <= float(shoot_range) \
-			and _has_los(unit, target_unit):
+	# To how many inches the corridor holds the Rush, 0 = not at all or no matter.
+	var held_in: float = CoreActivation.reach_capped(self, unit, [goal], [goal_dist], _walk_start)[0] \
+			if action == AiDecision.Action.RUSH and (not quick_shot or not unit.get_attached_heroes().is_empty()) \
+			and shoot_range > 0 and goal_dist > DIFFICULT_MOVE_CAP_IN else 0.0
+	if held_in > 0.0 and held_in <= advance and target_unit != null \
+			and enemy_dist - held_in <= float(shoot_range) and _has_los(unit, target_unit):
 		action = AiDecision.Action.ADVANCE
 		do_shoot = true
 		action_why = "rush demoted: capped to the advance distance"
@@ -2638,7 +2641,7 @@ func _ai_demote_capped_rush(unit: GameUnit, target_unit: GameUnit, action: int,
 			"rule": "%s: a rush capped to the advance distance forfeits the shot for nothing — chose advances (demoted)" % OPRApiClient.rules_cite(RulesRegistry.system_of_unit(unit)),
 			"candidates": [], "chosen": "advances (demoted)",
 			"why": "rush capped to advance distance",
-			"data": {"budget_in": DIFFICULT_MOVE_CAP_IN, "advance_in": advance,
+			"data": {"budget_in": held_in, "advance_in": advance,
 				"target": target_unit.get_name()}})
 	return {"action": action, "shoot": do_shoot, "why": action_why}
 
@@ -8025,8 +8028,8 @@ static func _gate_in(v: float) -> String:
 	return str(int(v)) if is_equal_approx(v, floorf(v)) else "%.1f" % v
 
 
-## Live bases of one slot's units on the table as [{"pos", "radius", "scout", "vanguard"}], optionally without one
-## unit. A model still on its side tray (off the table) is no deployed unit. `scout` and `vanguard` are the core
+## Live bases of the units of `slot`'s side (`_side_units`: both partners in co-op) on the table as [{"pos", "radius", "scout",
+## "vanguard"}], optionally without one unit. A model still on its side tray (off the table) is no deployed unit. `scout` and `vanguard` are the core
 ## doors' facts (`NmlCore.deploy_scout`, `NmlCore.deploy_unit_kind`); filtering enemy bases for a rule belongs to
 ## the core (`NmlCore.deploy_place`).
 func bases_of_slot(slot: int, except_unit: GameUnit = null) -> Array:
@@ -8034,7 +8037,7 @@ func bases_of_slot(slot: int, except_unit: GameUnit = null) -> Array:
 	if army_manager == null:
 		return out
 	var half := _table_half_extents()
-	for u in army_manager.get_game_units_for_player(slot):
+	for u in _side_units(slot):
 		var gu := u as GameUnit
 		if gu == null or gu == except_unit or gu.get_alive_count() <= 0 or off_field(gu):
 			continue

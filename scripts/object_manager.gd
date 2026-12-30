@@ -53,6 +53,8 @@ signal context_menu_requested(screen_pos: Vector2, selected_objects: Array)
 # Multi-selection support
 var _selected_objects: Array[Node3D] = []
 var _is_dragging: bool = false
+const DragStart := preload("res://scripts/drag_start.gd")
+var _drag_start := DragStart.new(self)   # a press on a unit that lacks only its Start
 var _drag_plane: Plane
 var _object_counter: int = 0
 
@@ -462,6 +464,7 @@ func _is_game_blocking_input() -> bool:
 ## Only LIVE gestures are claimed here; plain hover stays in _unhandled_input where the UI can win, and
 ## the button that STARTS a gesture is still gated by the UI, so a drag can never begin on a panel.
 func _input(event: InputEvent) -> void:
+	_drag_start.input(event)
 	# A pending tray right-click watches motion here too (stage 1), for the same reason: the gesture is
 	# live, and the camera orbit it drives must not lose track of how far the pointer went.
 	if _tray_rmb_tray != null and event is InputEventMouseMotion:
@@ -1013,9 +1016,17 @@ static func is_parked(node: Node3D) -> bool:
 	return node.get_meta("deleted", false) or node.get_meta("embarked", false)
 
 
+## Lands a turn the keys hold, R or Shift+R, where it stands.
+func land_held_turn() -> void:
+	if turn_is_held():
+		commit_rotation_capture()
+	_is_rotating = false
+
+
 ## The one end of all that this table holds, turns or lowers. It goes down where it is, as with the mouse and the key. Or it goes `back` to where the
-## player took it up, and the gesture leaves nothing to tell or to undo. Afterwards no frame and no released key moves a figure.
-func put_down(back := false) -> void:
+## player took it up, and the gesture leaves nothing to undo. `told`: the other tables have seen it on its way and hear where it went back to.
+## Afterwards no frame and no released key moves a figure.
+func put_down(back := false, told := false) -> void:
 	if back:
 		for obj in _rotation_capture:
 			if is_instance_valid(obj):
@@ -1023,8 +1034,10 @@ func put_down(back := false) -> void:
 				obj.global_position = _rotation_capture_pos.get(obj, obj.global_position)
 				if obj is RegimentTray and not obj.path_preview.is_empty():
 					CoreActivation.preview_block(get_parent(), obj)
+		if told:
+			_send_turned()
 		_forget_held_turn()
-		_cancel_drag(false)
+		_cancel_drag(told, true)
 		end_held_input()
 	elif turn_is_held():
 		commit_rotation_capture()
@@ -1680,7 +1693,7 @@ func _movable_selection(for_drag := false) -> Array[Node3D]:
 	var out: Array[Node3D] = []
 	for obj in _selected_objects:
 		if is_instance_valid(obj) and not is_object_locked(obj) \
-				and (for_drag or CoreActivation.replace_pick.is_empty() or CoreActivation.replacing(_drag_unit_of(obj))) \
+				and (for_drag or not CoreActivation.place_is_asked() or CoreActivation.replacing(_drag_unit_of(obj)) or CoreActivation.last_move_open(_drag_unit_of(obj))) \
 				and (_foreign_owner_slot(obj) <= 0 or (for_drag and CoreActivation.push_handle(_drag_unit_of(obj)))):
 			out.append(obj)
 	return out
@@ -1697,6 +1710,8 @@ func _start_dragging(screen_pos: Vector2) -> void:
 	# Only OWN (or unowned) objects are draggable; another player's models stay selected
 	# (for inspection / rings) but never move.
 	var movable := _movable_selection(true)
+	if _drag_start.take(movable, screen_pos):
+		return   # nothing is lifted or said: the drag itself starts the activation
 	movable = _drag_gate(movable, true)   # one-core P3 step 30: nothing is lifted for a unit whose activation is not open
 	if movable.is_empty():
 		return
@@ -2646,9 +2661,7 @@ static func _should_auto_face(obj: Node3D) -> bool:
 ## Another player's table loads: input is blocked, the release of the mouse button and of R included. So what is held goes back
 ## to where it was picked up, at every table, and no gesture waits for an end that would never come.
 func end_held_input() -> void:
-	if _is_rotating:
-		commit_rotation_capture()
-	_is_rotating = false
+	land_held_turn()
 	_cancel_drag()
 	_is_box_selecting = false
 	_destroy_box_select_rect()
@@ -2657,12 +2670,13 @@ func end_held_input() -> void:
 
 
 ## Cancel drag and restore all objects to their original positions
-func _cancel_drag(told := true) -> void:
+func _cancel_drag(told := true, turned := false) -> void:
+	_drag_start.drop()
 	if not _is_dragging:
 		return
 
 	_end_grab_turn()
-	_restore_drag_start(not told or _drag_start_positions.keys().any(func(obj): return is_instance_valid(obj) and obj is RegimentTray), told)
+	_restore_drag_start(turned or _drag_start_positions.keys().any(func(obj): return is_instance_valid(obj) and obj is RegimentTray), told)
 
 	# Cancelled = no move executed: the live ribbons vanish, nothing is committed.
 	if move_trails != null:
