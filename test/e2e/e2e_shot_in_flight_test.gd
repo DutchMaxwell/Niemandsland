@@ -170,6 +170,7 @@ func test_a_model_taken_off_costs_its_mate_no_move(taken: bool, test_parameters 
 	mate.node.global_position.z = 2.2 * 0.0254
 	await t.start(shooter)
 	await t.walk(shooter, 6.0 - 1.26, 0.0, CoreActivation.CAP_CHARGE)
+	var fought_at: Vector3 = (shooter.models[0] as ModelInstance).node.global_position   # it steps back 1" after the melee
 	SoloHarness.human_charge(t.main, shooter, foe)
 	var asked := 0
 	var t0 := Time.get_ticks_msec()
@@ -185,5 +186,5 @@ func test_a_model_taken_off_costs_its_mate_no_move(taken: bool, test_parameters 
 		await get_tree().process_frame
 	assert_bool(shooter.is_activated).override_failure_message("the melee hangs, asked %d: %s" % [asked, t.lines]).is_true()
 	assert_int(foe.get_alive_count()).is_equal(1 if taken else 2)
-	var gap := mate.node.global_position.distance_to((shooter.models[0] as ModelInstance).node.global_position) / 0.0254
+	var gap := mate.node.global_position.distance_to(fought_at) / 0.0254
 	assert_float(gap).override_failure_message("the mate is %.2f in away: %s" % [gap, t.lines]).is_between(1.2, 1.4)

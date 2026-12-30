@@ -6,7 +6,7 @@ extends GdUnitTestSuite
 const INCH := 0.0254
 const GUEST := 2
 const STOPS := "The table has changed."
-const TEST := "takes one Dangerous terrain test for the whole unit"
+const TEST := "Mine takes one Dangerous terrain test"
 
 var _t: SkirmishTable
 var _mine: GameUnit
@@ -113,8 +113,19 @@ func _until(what: String, over: Callable) -> void:
 	assert_bool(over.call()).override_failure_message("%s: %s" % [what, _t.lines]).is_true()
 
 
+## The lines that name the hits of an attack: "Mine fires Rifle at Foe — 1 hit".
 func _attack_dice() -> int:
-	return _t.lines.filter(func(l: String) -> bool: return l.contains("attack dice") or l.contains("defense dice")).size()
+	return _t.lines.filter(func(l: String) -> bool: return (l.begins_with("Mine fires") or l.begins_with("Mine strikes")) and l.contains(" hit")).size()
+
+
+## A throw outside instant mode rolls for 30 frames, time enough for the other player, then every die shows a six.
+func _sixes() -> void:
+	var tray: DiceTray = _t.main.dice_roller_control
+	tray.roll_started.connect(func() -> void:
+		for _i in 30:
+			await get_tree().process_frame
+		if is_instance_valid(tray):
+			tray.show_faces(range(tray.dice_count).map(func(_i: int) -> int: return 6)))
 
 
 ## Nothing was thrown at the target, the refusal came once, and End closes the activation. `tests` = the Dangerous terrain tests by then.
@@ -155,7 +166,7 @@ func test_a_target_that_goes_during_the_ground_test_is_not_attacked(seat: String
 		await _t.walk(_mine, 10.0 - 1.26, 0.0, CoreActivation.CAP_CHARGE)
 	else:
 		await _t.walk(_mine, 0.0, 3.0, CoreActivation.CAP_ADVANCE)
-	assert_bool(SkirmishTable.next_dice(_t.main, [6, 6, 6])).is_true()
+	_sixes()
 	_attack(door, other)
 	await _until("fixture: no test rolls", func() -> bool: return _t.count(TEST) == 1)
 	await _gone("dead")
@@ -209,7 +220,7 @@ func test_a_jump_before_a_stopped_shot_is_rolled_once() -> void:
 	SoloHarness.instant(_t.main, false)
 	await _start()
 	assert_bool(await _t.drop(_mine.models[0], l[1], 3.0)).override_failure_message("fixture: %s" % [_t.lines]).is_true()
-	assert_bool(SkirmishTable.next_dice(_t.main, [6, 6, 6, 6, 6, 6])).is_true()
+	_sixes()
 	var throws := [0]
 	_t.main.dice_roller_control.roll_started.connect(func() -> void: throws[0] += 1)
 	SoloHarness.fire(_t.main, _mine, _foe)
