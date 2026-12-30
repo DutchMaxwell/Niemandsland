@@ -177,9 +177,8 @@ func test_a_figure_put_down_just_before_the_sort_goes_home() -> void:
 	om._update_drag(at + Vector2(40, 20))
 	await _t.runner.simulate_frames(2)
 	om._stop_dragging()
-	om.sort_table(false)
-	await _t.runner.simulate_frames(2)
 	assert_float(_node(0).global_position.y).override_failure_message("fixture: it is not being lowered").is_greater(0.0)
+	om.sort_table(false)
 	assert_array((await _at_rest()).map(func(p: Array) -> Vector3: return p[0])).is_equal(_homes())
 
 
