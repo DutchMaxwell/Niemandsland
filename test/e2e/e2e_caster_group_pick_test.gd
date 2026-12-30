@@ -253,8 +253,14 @@ func test_the_group_casts_first_and_locks_when_it_lives() -> void:
 		"the group survives all sixes: %s" % [str(_t.lines)]).is_equal(1)
 	assert_str(out["headline"]).override_failure_message(
 		"the second Cast card names the Hero: %s" % [str(_t.lines)]).is_equal("Seer casts Triangulation Bots")
-	var first := _t.lines.find(func(l: String) -> bool: return l.contains("Computer Cult casts Triangulation Bots"))
-	var second := _t.lines.find(func(l: String) -> bool: return l.contains("Seer") and l.contains("casts Triangulation Bots"))
+	var first := -1
+	var second := -1
+	for i in _t.lines.size():
+		var line := str(_t.lines[i])
+		if first < 0 and line.contains("Computer Cult casts Triangulation Bots"):
+			first = i
+		if second < 0 and line.contains("Seer") and line.contains("casts Triangulation Bots"):
+			second = i
 	assert_int(first).override_failure_message("the group's own cast line comes first: %s" % [str(_t.lines)]).is_greater(-1)
 	assert_int(second).override_failure_message("the Hero's cast line follows: %s" % [str(_t.lines)]).is_greater(first)
 	assert_array(group.caster_group_pick()).override_failure_message(
