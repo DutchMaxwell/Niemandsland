@@ -200,10 +200,18 @@ func _walked_block(seat: String, at_in := 20.0, rules := [], rough := false) -> 
 	assert_float(tray.node.global_position.z / INCH).override_failure_message("fixture: the block did not walk: %s" % [_t.lines]).is_greater(4.0)
 
 
-## Dangerous Terrain 2.5" ahead: whoever walks 5" owes a test, whose dice come before a spell.
-func _dangerous_ahead() -> void:
+## Dangerous Terrain 2.5" ahead: whoever walks 5" owes a test, whose dice come before a spell. Or `x_in` to the side, on the way to the enemy.
+func _dangerous_ahead(x_in := 0.0, z_in := 2.5) -> void:
 	var ground: Node3D = _t.main.terrain_overlay
-	ground.grid_cells[ground.world_to_cell(Vector3(0.0, 0.0, 2.5 * INCH))] = TerrainRules.TerrainType.DANGEROUS
+	ground.grid_cells[ground.world_to_cell(Vector3(x_in, 0.0, z_in) * INCH)] = TerrainRules.TerrainType.DANGEROUS
+
+
+## The enemy's card gives it a mark as soon as Mine's Auto button has said where it goes, so while it is on its way.
+func _mark_on_the_way() -> void:
+	var on_entry := func(e: Dictionary) -> void:
+		if not _foe.is_fatigued and str(e["text"]).begins_with("Auto: Mine "):
+			_mark(false)
+	_t.main.battle_log.entry_added.connect(on_entry)
 
 
 ## The enemy is put onto the place a block has walked to: its walk no longer fits the table, so nothing is shot from there. The
@@ -282,19 +290,32 @@ func test_an_auto_advance_keeps_what_it_had_at_its_start() -> void:
 	SoloHarness.announce_spell_effect(_t.main, _mine, "Shock Speed", spell["effect"], [_mine])
 	await _start()
 	var from: Vector3 = _mine.models[0].node.global_position
-	var marked := [false]
-	_t.main.battle_log.entry_added.connect(func(e: Dictionary) -> void:
-		if not marked[0] and str(e["text"]).begins_with("Auto: Mine "):
-			marked[0] = true
-			_mark(false))
+	_mark_on_the_way()
 	assert_bool(SkirmishTable.next_dice(_t.main, [1])).is_true()   # a miss: nobody is asked for saves
 	await SoloHarness.auto_verb(_t.main, _mine, AiDecision.Action.ADVANCE, _foe)
-	assert_bool(marked[0]).override_failure_message("fixture: no mark on the way: %s" % [_t.lines]).is_true()
+	assert_bool(_foe.is_fatigued).override_failure_message("fixture: no mark on the way: %s" % [_t.lines]).is_true()
 	assert_float(_mine.models[0].node.global_position.distance_to(from) / INCH).override_failure_message("%s" % [_t.lines]).is_greater(6.5)
 	assert_bool(_t.lines.any(func(l: String) -> bool: return l.contains("the core refused"))).override_failure_message("%s" % [_t.lines]).is_false()
 	assert_str(CoreActivation.auto_refused).override_failure_message("%s" % [_t.lines]).is_empty()
 	assert_int(_t.count(SAYS)).override_failure_message("%s" % [_t.lines]).is_equal(1)
 	assert_int(int(_mine.unit_properties.get("shot_round", -1))).override_failure_message("not shot: %s" % [_t.lines]).is_equal(2)
+
+
+## A squad and its Hero charge by the Auto button, over open ground or over Dangerous Terrain, and the enemy is given a mark on their way:
+## the table is read before the dice of the ground, and the charge is made.
+func test_an_auto_charge_sees_a_mark_set_on_its_way(rough: bool, test_parameters := [[false], [true]]) -> void:
+	await _table("H", 10.0, "gf", 2)
+	_join_a_captain()
+	if rough:
+		_dangerous_ahead(5.0, 0.0)
+	await _start()
+	_mark_on_the_way()
+	await SoloHarness.auto_verb(_t.main, _mine, AiDecision.Action.CHARGE, _foe)
+	assert_bool(_foe.is_fatigued).override_failure_message("fixture: no mark on the way: %s" % [_t.lines]).is_true()
+	assert_int(_tests()).override_failure_message("fixture: %s" % [_t.lines]).is_equal(1 if rough else 0)
+	assert_int(_t.count(STOPS)).override_failure_message("%s" % [_t.lines]).is_equal(0)
+	assert_int(_t.count(SAYS)).override_failure_message("the board stood before the table was read: %s" % [_t.lines]).is_equal(1)
+	assert_bool(_mine.is_activated).override_failure_message("no charge was made: %s" % [_t.lines]).is_true()
 
 
 ## With nothing changed the table read anew is the board of the open activation, field for field: with a joined Hero who casts, of a block
