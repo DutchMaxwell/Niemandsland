@@ -165,6 +165,43 @@ func test_the_coordinated_unit_acts_first(fresh: bool, test_parameters := [[fals
 	assert_int(_foes_done()).override_failure_message("one reply:\n" + "\n".join(_t.lines.slice(said))).is_equal(1)
 
 
+## The player takes the unit that handed the turn on back before the chosen one begins, also in a loaded game: the hand-off is gone and
+## the computer owes nothing for it. Then both units act as any other, with one reply each.
+func test_a_hand_off_taken_back_is_gone(loaded: bool, test_parameters := [[false], [true]]) -> void:
+	var mine := await _board(false, ["Coordinate"], "gff")
+	mine.unit_properties["faction_folder"] = "human_defense_force"
+	var friend := _t.unit("gff", 1, "Friend", 1, 12, -20.0, 6.0, BLADE)
+	_t.unit("gff", 1, "Other", 1, 12, -20.0, -12.0, BLADE)
+	SoloHarness.instant(_t.main, false)
+	await _t.prepare_pick(friend)
+	assert_bool(await _t.start(mine)).is_true()
+	(func() -> void: await _t.end(mine)).call()
+	assert_bool(await _until(func() -> bool: return SoloHarness.targeting_unit(_t.main) == mine)) \
+		.override_failure_message("no offer: %s" % [_t.lines]).is_true()
+	assert_bool(await SoloHarness.click_target(_t.main, friend)).is_true()
+	SoloHarness.instant(_t.main)
+	if loaded:
+		_save(1)
+		await _load()
+		mine = _unit("Mine")
+		friend = _unit("Friend")
+	assert_bool(friend.was_activated_via_coordinate()).is_true()
+
+	_t.main.radial_menu_controller.card_toggle_activation(mine)
+	await get_tree().create_timer(2.0).timeout
+	assert_bool(mine.is_activated).is_false()
+	assert_bool(friend.was_activated_via_coordinate()).override_failure_message("the mark stays").is_false()
+	assert_int(_foes_done()).override_failure_message("a reply to nothing:\n" + "\n".join(_t.lines)).is_zero()
+	for unit: GameUnit in [friend, mine]:
+		var done := _foes_done()
+		assert_bool(await _t.start(unit)).is_true()
+		(func() -> void: await _t.end(unit)).call()
+		await _until(func() -> bool: return _foes_done() > done)
+		await get_tree().create_timer(2.0).timeout
+		assert_int(_foes_done()).override_failure_message("one reply to %s:\n%s" % [unit.get_name(), "\n".join(_t.lines)]).is_equal(done + 1)
+	assert_int(_t.count("Coordinate: hand-off cancelled")).is_equal(1)
+
+
 ## Players 1 and 2 against the computer. Player 1 is done and player 2 has a unit left: the computer plays what it owes and no more, and
 ## the round stays open. "play": player 1's last unit acts at the table. "spent": the same, with the computer's units all done.
 ## With both players done it plays all it has left, and round 3 begins.

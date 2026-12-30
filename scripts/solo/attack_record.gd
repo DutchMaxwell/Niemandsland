@@ -94,7 +94,7 @@ const LATER := {"tape": TYPE_ARRAY, "hit": TYPE_DICTIONARY, "rest": TYPE_DICTION
 ## The host keeps what a guest tells. A record for a table that is gone, one with a missing or strange part, or a late word of
 ## another attack than the one it holds, counts nothing.
 static func keep(main, part: Dictionary, seat: int) -> void:
-	if not main.network_manager.is_host or part.get("table") != main.network_manager.table_number.wire():
+	if seat <= 0 or not main.network_manager.is_host or part.get("table") != main.network_manager.table_number.wire():
 		return
 	var told := func(shape: Dictionary) -> bool: return shape.keys().all(func(k: String) -> bool: return typeof(part.get(k)) == shape[k])
 	var held := _held(seat)
