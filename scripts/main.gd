@@ -1921,15 +1921,20 @@ func hotseat_offer_coordinate(bearer: GameUnit) -> bool:
 	return true
 
 
-## A pending choice and a reserved activation both belong to this bearer and this round.
+## A pending choice and a reserved activation both belong to this bearer and this round. An open choice names its bearer itself.
 func _cancel_table_coordinate(undone: GameUnit = null) -> void:
-	if _table_coordinate_bearer_id == 0 or (undone != null and undone.get_instance_id() != _table_coordinate_bearer_id):
+	var picking := _solo_target_mode.has("coordinate")
+	var bearer_id: int = _solo_target_mode["unit"].get_instance_id() if picking else _table_coordinate_bearer_id
+	if bearer_id == 0 or (undone != null and undone.get_instance_id() != bearer_id):
 		return
 	_table_coordinate_bearer_id = 0
 	CoreActivation.choosing = ""
-	var picking := _solo_target_mode.has("coordinate")
 	if picking:
 		_solo_end_targeting()
+		if undone != null:
+			_solo_replied_ids.erase(undone.unit_id)   # its next activation is a new one: it is offered again and earns its reply
+			var table := _table_generation
+			(func() -> void: if table == _table_generation: _solo_pump()).call_deferred()   # a reply owed from before has waited for this choice
 	elif _solo_coordinate_hold_id != 0:
 		var receiver := instance_from_id(_solo_coordinate_hold_id) as GameUnit
 		_solo_coordinate_hold_id = 0
@@ -1951,12 +1956,12 @@ func _cancel_table_coordinate(undone: GameUnit = null) -> void:
 
 
 func _coordinate_blocks(unit: GameUnit) -> bool:
-	if not _solo_engine_automatic() or unit == null:
+	if unit == null:
 		return false
-	if _solo_target_mode.has("coordinate"):
+	if _solo_target_mode.has("coordinate"):   # against the computer too: its reply comes after the choice
 		hotseat_log_refusal("Coordinate: choose a friendly unit or decline first")
 		return true
-	if _solo_coordinate_hold_active() and _solo_coordinate_hold_id != unit.get_instance_id():
+	if _solo_engine_automatic() and _solo_coordinate_hold_active() and _solo_coordinate_hold_id != unit.get_instance_id():
 		var receiver := instance_from_id(_solo_coordinate_hold_id) as GameUnit
 		hotseat_log_refusal("Coordinate: %s activates next" % receiver.get_name())
 		return true
@@ -2047,8 +2052,23 @@ func _on_coordinate_answer(answer: Dictionary) -> void:
 		await _table_coordinate_done(bearer, null)
 
 
+## The unit whose player chooses is destroyed or back on its army tray: nobody is left who could choose. That is a no, as with Esc.
+## A guest's pick that is under way is the host's to answer.
+func _solo_coordinate_lost() -> bool:
+	if not _solo_target_mode.has("coordinate") or _solo_target_mode.has("asked"):
+		return false
+	var bearer: GameUnit = _solo_target_mode["unit"]
+	if not SoloController.unit_gone(bearer) and not SoloController.on_army_tray(bearer):
+		return false
+	_solo_end_targeting()
+	_solo_coordinate_decline(bearer)
+	return true
+
+
 ## Coordinate-mode click: one pick, and the receiver is the next unit the player plays.
 func _solo_coordinate_click(target: GameUnit) -> void:
+	if _solo_coordinate_lost():   # the loss came in this very frame
+		return
 	await _solo_coordinate_pick(_solo_target_mode.get("unit"), target)
 
 
@@ -2419,7 +2439,7 @@ func _solo_pump(restart: GameUnit = null) -> void:
 	# Coordinate: the receiver activates IMMEDIATELY — the AI's owed reply waits behind it. The
 	# hold releases itself the moment the receiver has acted (or died / left the table), so an
 	# abandoned hand-off can never strand the alternation.
-	if _solo_coordinate_hold_active():
+	if _solo_coordinate_hold_active() or _solo_target_mode.has("coordinate"):   # its pick or its no comes back here
 		return
 	# #196 belt-and-braces at the ONE place AI turns run: a controller whose ai_slot a
 	# human peer occupies (survivor of a solo session that rolled into hosting) never acts.
@@ -14179,6 +14199,7 @@ func _process(delta: float) -> void:
 			or _block_guide.unit.get_alive_count() == 0):
 		_clear_block_preview()
 	_check_fps_advisory()
+	_solo_coordinate_lost()
 	if _solo_target_mode.has("auto_point"):
 		_solo_auto_point_dwell()   # Automodus 1.8e: plan the Rush cell the cursor rests on
 	# Handle continuous group rotation (Shift+R held; add Ctrl to reverse).
