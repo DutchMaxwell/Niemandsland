@@ -45,13 +45,17 @@ func _press(nodes: Array) -> void:
 	om._start_dragging(_screen((nodes[0] as Node3D).global_position))
 
 
+## One motion of the pointer to `px`; `held` = the left button is down.
+func _motion(px: Vector2, held := true) -> void:
+	E2EBoot.motion_canvas(_t.main.get_viewport(), px, Vector2.ZERO, MOUSE_BUTTON_MASK_LEFT if held else 0)
+
+
 ## The held pointer carried `dz_in` inches over the table from where `node` stood at the press, in steps.
 func _carry(from: Vector3, dz_in: float) -> Vector2:
-	var vp := _t.main.get_viewport()
 	var px := _screen(from)
 	for i in 8:
 		px = _screen(from + Vector3(0.0, 0.0, dz_in * INCH * (i + 1) / 8.0))
-		E2EBoot.motion_canvas(vp, px)
+		_motion(px)
 		await _t.runner.simulate_frames(2)
 	return px
 
@@ -235,3 +239,99 @@ func test_a_guest_drags_waits_for_the_host_and_drags_again() -> void:
 	assert_float(_moved_in(mine, from)).override_failure_message("lifted after the wait, without a new drag").is_less(0.05)
 	await _drag(_nodes(mine), 4.0)
 	assert_float(_moved_in(mine, from)).override_failure_message("the guest's unit did not follow:\n" + _says()).is_between(3.5, 4.5)
+
+
+## A guest on turn with one own unit and one of the host's.
+func _guest_table() -> Array:
+	_t = await SkirmishTable.boot(self, "O")
+	SoloHarness.start(_t.main, [3], 1)
+	var theirs := _t.unit("gf", 1, "Host", 3, 1, -12.0, 0.0)
+	var mine := _t.unit("gf", 2, "Guest", 3, 1, 12.0, 0.0)
+	_t.unit("gf", 3, "Foe", 3, 1, 0.0, -20.0)
+	_t.seat_guest(30.0)
+	_t.net.player_names = {1: "Ada", 2: "Bo"}
+	_t.net.host_grants = false
+	_t.net.is_host = false
+	_t.net.my_slot = 2
+	_t.net.my_peer = 2
+	await _t.runner.simulate_frames(3)
+	_t.net.wire.clear()
+	return [mine, theirs]
+
+
+func _asks() -> Array:
+	return _t.net.wire.filter(func(f: Dictionary) -> bool: return f["t"] == "activation_ask")
+
+
+func test_a_motion_without_the_button_drops_the_press() -> void:
+	var rifles: GameUnit = (await _table())[0]
+	var from := _at(rifles)
+	_press(_nodes(rifles))
+	_motion(_screen(from + Vector3(0.0, 0.0, 4.0 * INCH)), false)   # the release was lost: nothing is held
+	await _t.runner.simulate_frames(4)
+	await _release(await _carry(from, 4.0))
+	_assert_untouched(rifles, from)
+
+
+func test_a_press_that_misses_the_table_keeps_none() -> void:
+	var rifles: GameUnit = (await _table())[0]
+	var om: Node3D = _t.main.object_manager
+	var from := _at(rifles)
+	var sky := Vector2(_screen(from).x, -100000.0)
+	assert_bool(om._get_table_position_at_screen(sky) == Vector3.INF).is_true()
+	om._deselect_all()
+	for n in _nodes(rifles):
+		om._add_to_selection(n)
+	om._start_dragging(sky)
+	_motion(_screen(from))
+	await _t.runner.simulate_frames(4)
+	assert_int(_began(rifles)).override_failure_message(_says()).is_equal(0)
+
+
+func test_another_seats_unit_in_the_selection_keeps_todays_refusal() -> void:
+	var units := await _guest_table()
+	var om: Node3D = _t.main.object_manager
+	om._network_manager = _t.net   # the drag machine's own view of the seats
+	_press(_nodes(units[1]) + _nodes(units[0]))
+	assert_int(om._movable_selection(true).size()).override_failure_message("the host's unit is not foreign here").is_equal(3)
+	await _release(await _carry(_at(units[1]), 4.0))
+	assert_int(_asks().size()).override_failure_message("the press on the host's unit started mine:\n" + _says()).is_equal(0)
+
+
+func test_a_focused_text_field_holds_the_drag() -> void:
+	var rifles: GameUnit = (await _table())[0]
+	var from := _at(rifles)
+	var field := LineEdit.new()
+	_t.main.add_child(field)
+	_press(_nodes(rifles))
+	field.grab_focus()
+	var px := await _carry(from, 4.0)
+	await _release(px)
+	field.release_focus()
+	field.queue_free()
+	_motion(_screen(from + Vector3(0.0, 0.0, 5.0 * INCH)), false)
+	await _t.runner.simulate_frames(4)
+	_assert_untouched(rifles, from)
+
+
+func test_a_unit_locked_during_the_press_does_not_start() -> void:
+	var rifles: GameUnit = (await _table())[0]
+	var from := _at(rifles)
+	_press(_nodes(rifles))
+	for n in _nodes(rifles):
+		_t.main.object_manager.set_object_locked(n, true)
+	await _release(await _carry(from, 4.0))
+	_assert_untouched(rifles, from)
+
+
+func test_a_yes_within_the_same_frame_lifts_nothing() -> void:
+	var mine: GameUnit = (await _guest_table())[0]
+	var from := _at(mine)
+	_press(_nodes(mine))
+	_motion(_screen(from + Vector3(0.0, 0.0, 2.0 * INCH)))
+	assert_int(_asks().size()).override_failure_message("the guest's drag did not ask the host:\n" + _says()).is_equal(1)
+	_t.main._on_network_command("activation_answer", {"nr": _asks()[0]["p"]["nr"], "no": ""}, 1)
+	await _t.runner.simulate_frames(6)
+	await _release(await _carry(from, 4.0))
+	assert_int(_began(mine)).override_failure_message("the host's yes started nothing:\n" + _says()).is_equal(1)
+	assert_float(_moved_in(mine, from)).override_failure_message("lifted after the wait, without a new drag").is_less(0.05)

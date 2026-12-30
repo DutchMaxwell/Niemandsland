@@ -2631,6 +2631,7 @@ func end_held_input() -> void:
 
 ## Cancel drag and restore all objects to their original positions
 func _cancel_drag(told := true) -> void:
+	_drag_start.drop()
 	if not _is_dragging:
 		return
 
