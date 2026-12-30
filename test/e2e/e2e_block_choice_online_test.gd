@@ -3,6 +3,7 @@ extends GdUnitTestSuite
 
 const E2EBoot := preload("res://test/e2e/e2e_boot.gd")
 const HINTS := ["3", "consolidate", "block"]
+const STEP := ["6", "step", "Enhanced Harassing", "3", "block"]
 var _t: SkirmishTable
 var _block: GameUnit
 var _tray: RegimentTray
@@ -15,9 +16,9 @@ func after_test() -> void:
 	_t = null
 
 
-func _setup(owner: int, count := 1, joined := false) -> void:
+func _setup(owner: int, count := 1, joined := false, step := false) -> void:
 	_t = await SkirmishTable.boot(self, "O")
-	_t.need_epoch(213)
+	_t.need_epoch(262 if step else 213)
 	_t.seat_guest(12.0)
 	_t.net.my_slot = 3 - owner
 	_t.net.is_host = owner == 2
@@ -31,12 +32,13 @@ func _setup(owner: int, count := 1, joined := false) -> void:
 	await _t.runner.simulate_frames(4)
 	_t.net.wire.clear()
 	_answer = []
-	_ask.call_deferred()
+	_ask.call_deferred(step)
 	await _t.runner.simulate_frames(3)
 
 
-func _ask() -> void:
-	_answer.append(await _t.main._owner_choice(_block, "post_melee:" + _block.unit_id, HINTS, "Consolidation"))
+func _ask(step := false) -> void:
+	_answer.append(await _t.main._owner_choice(_block, "post_melee:" + _block.unit_id + (":step" if step else ""), STEP if step else HINTS,
+		"Enhanced Harassing" if step else "Consolidation"))
 
 
 func _frames(kind: String) -> Array:
@@ -124,8 +126,51 @@ func test_casualty_during_a_two_inch_preview(owner: int, last: bool, test_parame
 	assert_array(_answer).contains_exactly(["pose:%.9f;%.9f,%.9f" % [facing, front.x, front.z]])
 
 
-func test_lost_owner_leaves_one_automatic_answer() -> void:
-	await _setup(2)
+## The step of a rule is asked at the table of the player it belongs to, host or guest, with the same card; the other table waits for the answer.
+func test_the_step_of_a_rule_is_asked_at_its_owners_table(owner: int, test_parameters := [[1], [2]]) -> void:
+	await _setup(owner, 5, false, true)
+	assert_bool(_t.toast_shows("Waiting for Guard…")).is_true()
+	assert_object(_card()).is_null()
+	var request: Dictionary = _frames("request_roll")[0].p
+	_t.net.my_slot = owner
+	_t.net.is_host = owner == 1
+	_t.main._rpc_request_roll(request, 3 - owner)
+	await _t.runner.simulate_frames(4)
+	var card := _card()
+	assert_object(card).is_not_null()
+	if card == null:
+		return
+	assert_str(card._text_label.text).is_equal("Enhanced Harassing: Guard may step out of the melee. End within 3\" of an enemy to use Retreating Strike.\n"
+		+ "Move up to 6\" in any direction, or stay.")
+	assert_array([card.ok_button.text, card.cancel_button.text, card._extra.size()]).is_equal(["Move", "Stay", 0])
+	var front: Vector3 = _tray.core_pose().anchor
+	card.resolve("move")
+	_tray.global_position += Vector3.RIGHT * (5.0 * 0.0254)
+	await _t.runner.simulate_frames(1)
+	card.resolve("done")
+	await _t.runner.simulate_frames(4)
+	var replies := _frames("roll_result")
+	assert_int(replies.size()).is_equal(1)
+	if replies.is_empty():
+		return
+	_t.net.my_slot = 3 - owner
+	_t.net.is_host = owner == 2
+	_t.main._on_network_command("roll_result", replies[0].p, owner)
+	for i in 100:
+		if not _answer.is_empty():
+			break
+		await _t.runner.simulate_frames(1)
+	assert_int(_answer.size()).is_equal(1)
+	var pose := "".join(_answer).trim_prefix("pose:").replace(";", ",").split(",")
+	assert_int(pose.size()).is_equal(3)
+	if pose.size() == 3:
+		assert_float(angle_difference(float(pose[0]), _tray.global_rotation.y)).is_equal_approx(0.0, 0.0001)
+		assert_float(Vector2(float(pose[1]) - front.x, float(pose[2]) - front.z).distance_to(Vector2(5.0 * 0.0254, 0.0))).is_less(0.00001)
+
+
+## Without its owner the game chooses the move after a destroyed enemy; the step of a rule is voluntary, and the block stays.
+func test_lost_owner_leaves_one_automatic_answer(step: bool, test_parameters := [[false], [true]]) -> void:
+	await _setup(2, 1, false, step)
 	assert_bool(_t.toast_shows("Waiting for Guard…")).is_true()
 	assert_object(_card()).is_null()
 	_t.guest_leaves()
@@ -133,7 +178,7 @@ func test_lost_owner_leaves_one_automatic_answer() -> void:
 		if not _answer.is_empty():
 			break
 		await _t.runner.simulate_frames(1)
-	assert_array(_answer).contains_exactly(["auto"])
+	assert_array(_answer).contains_exactly(["stay" if step else "auto"])
 	assert_int(_frames("request_roll").size()).is_equal(1)
 	assert_bool(_t.main._solo_toast.visible).is_false()
 
