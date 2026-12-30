@@ -5287,9 +5287,14 @@ func _debuff_value_on_target_defense(cand: GameUnit, effect: Dictionary) -> floa
 ## the reach alone decides, seen or not. `exclude` drops the casting member itself (the ±1
 ## comes from OTHER models). `priced` maps a member's instance id to the tokens the core's cast price left it
 ## (`NmlCore.spell_cast_price`). Returns [{unit, tokens}] nearest-first (a deterministic draw order).
+## It is asked as the question opens, with every piece in its resting place: who may give tokens then pays, moved by hand meanwhile or not.
 const SPELL_ACCUMULATOR_REACH_IN := 12.0   # wave B: the battery's own lend radius
 
 func _aura_casters(slot: int, caster_unit: GameUnit, exclude: GameUnit, priced := {}) -> Array:
+	return CoreActivation.at_rest(self, _aura_casters_now.bind(slot, caster_unit, exclude, priced))
+
+
+func _aura_casters_now(slot: int, caster_unit: GameUnit, exclude: GameUnit, priced: Dictionary) -> Array:
 	if is_passenger(caster_unit):
 		return []
 	var aura_in := float(RulesRegistry.unit_param(caster_unit, "Caster", "aura_in", AiEv.core.spell_defaults()["aura_in"]))

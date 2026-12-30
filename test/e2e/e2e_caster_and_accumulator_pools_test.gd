@@ -20,6 +20,8 @@ var _foe: GameUnit
 
 func after_test() -> void:
 	if _t != null:
+		if is_instance_valid(_t.main):
+			_t.main.object_manager._network_manager = _t.real_net()
 		_t.teardown()
 	_t = null
 
@@ -44,8 +46,9 @@ func _pools() -> Array:
 	return [_idol.casts_current, _idol.pool.casts_current if _idol.pool != null else -1]
 
 
-## `caster` casts its spell at the enemy; the questions for a boost and for the foe's interference are answered with `answer`.
-func _cast(answer := 0, caster: GameUnit = _seer) -> void:
+## `caster` casts its spell at the enemy; the questions for a boost and for the foe's interference are answered with `answer`,
+## after `meanwhile` has happened.
+func _cast(answer := 0, caster: GameUnit = _seer, meanwhile := func() -> void: pass) -> void:
 	var done := [false]
 	var run := func() -> void:
 		var book: Array = BOOKS[str(caster.unit_properties["game_system"])]
@@ -59,6 +62,7 @@ func _cast(answer := 0, caster: GameUnit = _seer) -> void:
 				for c in n.get_children():
 					if c is PromptCard and asked < 3:
 						asked += 1
+						meanwhile.call()
 						(c as PromptCard).resolve(answer)
 		await _t.main.get_tree().process_frame
 
@@ -276,3 +280,63 @@ func test_the_save_keeps_both_and_an_older_save_gets_its_pool() -> void:
 	data.erase("lends")
 	assert_int(GameUnit.from_dict(data).pool.casts_current).is_equal(1)
 	assert_object(GameUnit.from_dict(JSON.parse_string(JSON.stringify(_seer.to_dict()))).pool).is_null()
+
+
+## Another player holds the model with both rules in the hand. Whether its tokens are asked for is measured from where it rests, not
+## from where it is shown meanwhile: for a boost of its own side (`side` 1) and for an interference.
+func test_a_held_model_is_asked_for_tokens_where_it_rests(side: int, rests: float, shown: float, asked: bool, test_parameters := [
+		[1, -30.0, -8.0, false], [1, -8.0, -30.0, true], [2, -30.0, -8.0, false], [2, -8.0, -30.0, true]]) -> void:
+	await _table("gf", "O", 3, side)
+	_t.seat_guest(2.0)
+	var om: Node3D = _t.main.object_manager
+	om._network_manager = _t.net
+	var node: Node3D = _idol.models[0].node
+	node.global_position.x = rests * 0.0254
+	assert_bool(await _t.start(_seer)).is_true()
+	om.note_move_preview(int(node.get_meta("network_id")), node, 2)
+	node.global_position.x = shown * 0.0254
+	await _cast(2)
+	var log := "\n".join(_t.lines)
+	assert_float(node.global_position.x / 0.0254).override_failure_message("the hand let go").is_equal_approx(shown, 0.01)
+	assert_int(_seer.casts_current).override_failure_message(log).is_equal(0)
+	var word := "boost" if side == 1 else "interference"
+	assert_int(_t.count("Searing Burst: no caster of P%d within 18\", no line of sight needed — no %s" % [side, word])) \
+		.override_failure_message(log).is_equal(0 if asked else 1)
+	if side == 1:
+		assert_array(_pools()).override_failure_message(log).is_equal([2, 0] if asked else [3, 1])
+
+
+## Who may give tokens was asked when the card opened: a model moved out of reach by hand while the card stands pays what it promised.
+func test_a_payer_moved_while_the_card_stands_pays(what: String, own: int, answer: int, left: Array, test_parameters := [
+		["boost", 3, 2, [2, 0]], ["interference", 3, 2, [1, 1]], ["price", 2, 0, [3, 0]]]) -> void:
+	await _table("gf", "H", own, 2 if what == "interference" else 1)
+	assert_bool(await _t.start(_seer)).is_true()
+	await _cast(answer, _seer, func() -> void: _idol.models[0].node.global_position.x -= 20.0 * 0.0254)
+	assert_array(_pools()).override_failure_message("\n".join(_t.lines)).is_equal(left)
+	assert_int(_seer.casts_current).is_equal(0)
+
+
+func _the_model_is(what: String) -> void:
+	match what:
+		"spent":
+			_idol.casts_current = 0
+			_idol.pool.casts_current = 0
+		"fallen":
+			_idol.models[0].wounds_current = 0
+			_idol.models[0].is_alive = false
+		"Shaken":
+			_idol.is_shaken = true
+
+
+## A boost is promised, and while the card stands its tokens are spent, its last model falls, or the lender of the price is marked Shaken
+## (what the rules core refuses in its dry run): the cast is refused, nobody pays, and no line says that tokens were given.
+func test_a_refused_cast_tells_of_no_boost(what: String, own: int, why: String, left: Array, test_parameters := [
+		["spent", 3, "Idol no longer has the spell tokens", [0, 0]], ["fallen", 3, "Idol no longer has the spell tokens", [3, 1]],
+		["Shaken", 2, "cast 0: ", [3, 1]]]) -> void:
+	await _table("gf", "H", own)
+	assert_bool(await _t.start(_seer)).is_true()
+	await _cast(2, _seer, _the_model_is.bind(what))
+	var log := "\n".join(_t.lines)
+	assert_int(_t.count("Seer cannot cast Searing Burst: %s" % why)).override_failure_message(log).is_equal(1)
+	assert_int(_t.count("Boost: ")).override_failure_message(log).is_equal(0)
+	assert_array(_pools() + [_seer.casts_current]).override_failure_message(log).is_equal(left + [own])

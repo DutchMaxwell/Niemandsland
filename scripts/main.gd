@@ -11136,7 +11136,7 @@ func _run_human_cast_core(unit: GameUnit, member: GameUnit, entry: Dictionary, t
 	var cast_target := solo_controller.caster_cast_target(member)
 	var cast := {"caster": member, "caster_unit": unit, "spell": entry, "name": spell_name, "targets": targets, "boost": 0,
 		"interference": 0, "base_target": base_target, "threshold": threshold, "boost_sources": [],
-		"interference_sources": [], "pools": [], "interference_open": false}
+		"interference_sources": [], "pools": [], "interference_open": false, "spends": []}
 	var cond: Dictionary = solo_controller.caster_conduit(member)
 	cast["conduit"] = cond.get("unit")
 	cast["conduit_shaken"] = cond.get("shaken", [])
@@ -11157,9 +11157,9 @@ func _run_human_cast_core(unit: GameUnit, member: GameUnit, entry: Dictionary, t
 		cast["boost_sources"] = CoreActivation.draw_aura_tokens(helpers, int(cast["boost"]))
 		var payers := PackedStringArray((cast["boost_sources"] as Array).map(func(d: Dictionary) -> String: return "%s ×%d" % [(d["unit"] as GameUnit).get_name(), int(d["tokens"])]))
 		if int(cast["boost"]) > 0:
-			_log_rule_event(BattleLog.Category.COMBAT, "Boost: %s spend%s %d token%s — the cast roll improves to %d+%s" % [", ".join(payers),
+			cast["spends"].append(["Boost: %s spend%s %d token%s — the cast roll improves to %d+%s" % [", ".join(payers),
 				("s" if payers.size() == 1 else ""), int(cast["boost"]), ("" if int(cast["boost"]) == 1 else "s"),
-				AiSpell.cast_target(int(cast["boost"]), 0, cast_target), _solo_aura_pool_note()])
+				AiSpell.cast_target(int(cast["boost"]), 0, cast_target), _solo_aura_pool_note()], false])
 	elif own_has_left:
 		_log_rule_event(BattleLog.Category.COMBAT, "%s: no caster of P%d %s — no boost" % [spell_name, own_slot, _solo_aura_reach_words()], true)
 	if is_coop_table():
@@ -11195,9 +11195,9 @@ func _run_human_cast_core(unit: GameUnit, member: GameUnit, entry: Dictionary, t
 					cast["boost"] = int(cast["boost"]) + add
 					cast["boost_sources"] = (cast["boost_sources"] as Array) + p_sources
 					var p_payers := PackedStringArray(p_sources.map(func(d: Dictionary) -> String: return "%s ×%d" % [(d["unit"] as GameUnit).get_name(), int(d["tokens"])]))
-					_log_rule_event(BattleLog.Category.COMBAT, "Boost: %s spend%s %d token%s — the cast roll improves to %d+%s" % [", ".join(p_payers),
+					cast["spends"].append(["Boost: %s spend%s %d token%s — the cast roll improves to %d+%s" % [", ".join(p_payers),
 						("s" if p_payers.size() == 1 else ""), add, ("" if add == 1 else "s"),
-						AiSpell.cast_target(int(cast["boost"]), 0, cast_target), _solo_aura_pool_note()])
+						AiSpell.cast_target(int(cast["boost"]), 0, cast_target), _solo_aura_pool_note()], false])
 	var effect_kind := str((entry.get("effect", {}) as Dictionary).get("kind", ""))
 	if not solo_ai_slots.is_empty():   # the AI's counter, shown after the player committed (rules-sequential, no leak)
 		_solo_log_shaken_lenders(solo_controller.ai_slot)
@@ -11210,9 +11210,9 @@ func _run_human_cast_core(unit: GameUnit, member: GameUnit, entry: Dictionary, t
 			cast["interference"] = AiSpell.plan_interference(float(threshold), ai_pool, int(cast["boost"]), solo_controller.caster_cast_target(member))
 			cast["interference_sources"] = CoreActivation.draw_aura_tokens(ai_helpers, int(cast["interference"]))
 			if int(cast["interference"]) > 0:
-				_log_rule_event(BattleLog.Category.COMBAT, "NACHTMAHR interferes with %d token%s — your cast roll worsens to %d+%s" % [
+				cast["spends"].append(["NACHTMAHR interferes with %d token%s — your cast roll worsens to %d+%s" % [
 					int(cast["interference"]), ("" if int(cast["interference"]) == 1 else "s"), AiSpell.cast_target(int(cast["boost"]),
-					int(cast["interference"]), solo_controller.caster_cast_target(member)), _solo_aura_pool_note()], true)
+					int(cast["interference"]), solo_controller.caster_cast_target(member)), _solo_aura_pool_note()], true])
 	else:   # no AI seat: each opposing player is asked by the core, at the machine that owns its tokens
 		cast["pools"] = (sides["foes"] as Array).map(func(slot: Variant) -> Array: return [int(slot),
 			CoreActivation.cap_interference_helpers(spell_name, effect_kind, targets, solo_controller._aura_casters(int(slot), unit, null))])
@@ -11229,6 +11229,9 @@ func _run_human_cast_core(unit: GameUnit, member: GameUnit, entry: Dictionary, t
 		paid_before[payer.unit_id] = payer.casts_current
 	# And before anything is spent, a player may have thought about a boost for long: the core's board pays the tokens itself.
 	var refusal := TableWatch.follow(self, unit)
+	var broke := CoreActivation.payer_gone(self, CoreActivation._cast_payers(cast["boost_sources"]), int(cast["boost"]))
+	if refusal.is_empty() and broke != "":
+		refusal = "%s no longer has the spell tokens" % broke
 	if refusal.is_empty():
 		refusal = solo_controller._apply_core_cast_payment(member, threshold, threshold, spell_name,
 			int(cast["boost"]), cast["boost_sources"], int(cast["interference"]), cast["interference_sources"], cast["lent"])

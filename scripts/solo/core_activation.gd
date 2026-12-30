@@ -2402,13 +2402,14 @@ static func _interference_context(main, cx: Dictionary) -> Dictionary:
 	return ctx
 
 
-## The first of `payers` (the core's rows: [unit key, most it gives]) who cannot give its part of `n` tokens any more, by name; "The caster" once
-## its unit has left the table. "" = everybody can.
+## The first of `payers` (the core's rows: [unit key, most it gives]) who cannot give its part of `n` tokens any more, by name: they are spent,
+## or its last model has fallen; "The caster" once its unit has left the table. "" = everybody can.
 static func payer_gone(main, payers: Array, n: int) -> String:
 	for pay: Array in payers:
 		var take := mini(int(pay[1]), n)
 		var gu: GameUnit = main.opr_army_manager.get_game_unit_by_id(str(pay[0]))
-		if take > 0 and (gu == null or gu.casts_current < take):
+		if take > 0 and (gu == null or gu.casts_current < take \
+				or main.opr_army_manager.get_game_unit_by_id(str(pay[0]).trim_suffix("+")).get_alive_count() == 0):   # "+": its second pool
 			return "The caster" if gu == null else gu.get_name()
 		n -= take
 	return "" if n == 0 else "The caster"
@@ -3554,6 +3555,8 @@ static func human_cast(main, unit: GameUnit, cast: Dictionary) -> bool:
 	if r.has("handle"):
 		core.release(int(r["handle"]))
 	if str(r["step"]) != "refused":
+		for spent: Array in cast["spends"]:   # [line, the computer's]: who pays is told once nothing refuses the cast any more
+			main._log_rule_event(BattleLog.Category.COMBAT, spent[0], spent[1])
 		var cx := cast_context(main, report)
 		cx["human"] = true
 		r = await drive(main, int(s["handle"]), unit, t, false, Callable(), true, Callable(), cx)
