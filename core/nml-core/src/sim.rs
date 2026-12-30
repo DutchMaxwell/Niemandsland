@@ -14425,6 +14425,9 @@ pub(crate) fn tray_cast(statics: &[UnitStatic], state: &mut State, si: usize, c:
                 crate::caster_group::model_label(state, ci, b), caster));
         }
     }
+    if let Some(b) = crate::caster_group::bearer(state, ci, seams.rules_epoch) {
+        tray.caster_next(b);
+    }
     tray.owner_next(Some(ci));
     let faces = tray.roll(1);
     let hit = crate::dice::faces_to_hits(&faces, target as u8) > 0;

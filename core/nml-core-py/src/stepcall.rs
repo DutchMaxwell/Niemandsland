@@ -224,11 +224,17 @@ pub fn refused(index: usize, reason: &str) -> Value {
 pub fn run(statics: &[UnitStatic], state: &State, unit: &str, terrain: &Terrain, seams: Seams, t: &[Input], enforce: bool) -> (Value, Option<State>) {
     let mut next = None;
     let out = match step_activation(statics, state, unit, terrain, seams, t, enforce) {
-        ActStep::NeedRoll { index, faces, kind, count, target, owner, owner_key, lines, landings } => json!({
-            "step": "need_roll", "index": index as i64, "faces": faces as i64, "kind": kind, "count": count,
-            "target": target, "owner": owner, "owner_key": owner_key,
-            "lines": lines_of(&lines), "landings": landings_of(state, &landings),
-        }),
+        ActStep::NeedRoll { index, faces, kind, count, target, owner, owner_key, caster_slot, lines, landings } => {
+            let mut out = json!({
+                "step": "need_roll", "index": index as i64, "faces": faces as i64, "kind": kind, "count": count,
+                "target": target, "owner": owner, "owner_key": owner_key,
+                "lines": lines_of(&lines), "landings": landings_of(state, &landings),
+            });
+            if let Some(slot) = caster_slot {
+                out["caster_slot"] = json!(slot);
+            }
+            out
+        }
         ActStep::Open => json!({"step": "open"}),
         // P4.0-5 / CC-9a: the same answer shape as the Godot seam's `need_choice`, with lines and landings before the choice.
         ActStep::NeedChoice { id, options, owner, wounds, deadly, lines, landings, parry, payers } => {
