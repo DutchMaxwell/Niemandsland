@@ -39,6 +39,10 @@ pub(super) fn marker_band(state: &State, si: usize, goal: V3, half: [f64; 2], ba
     Some(band_in.min(round.map_or(straight, |r| r.max(straight))))
 }
 
+/// The node count of the one last search for a marker way, taken when every search at the planner's own count has
+/// found none: a passage far to the side of the straight line takes more than 320 nodes.
+const LAST_WAY_GUARD: i64 = 1000;
+
 /// The inches left along `way` from the place on it nearest to `p`, the way from `p` to it included.
 fn left_along(way: &[V2], p: V2) -> f64 {
     let mut after = 0.0;
@@ -99,6 +103,7 @@ impl Move<'_> {
         let centre_w = self.pos.iter().fold([0.0f32; 3], |a, p| [a[0] + p[0] / n, p[1], a[2] + p[2] / n]);
         let (centre, goal) = (planner_point(centre_w, t, self.rules_epoch), planner_point(self.goal, t, self.rules_epoch));
         let to_goal = [self.goal[0] - centre_w[0], 0.0, self.goal[2] - centre_w[2]];
+        let guard = std::cell::Cell::new(self.guard);
         // `foes` false: the enemies' zones are left out of the search
         let search = |avoid_diff: bool, foes: bool| {
             let mut call = self.build_call(to_goal, WHOLE_WAY_IN, avoid_diff, self.avoid_dang);
@@ -117,7 +122,7 @@ impl Move<'_> {
                 call.opts.zones.retain(|z| !theirs.contains(&z.c));
             }
             // a unit that stands on the goal has no way to search: the planner answers it with no trail at all
-            plan_unit_step_call(&call, self.fast_planner, self.guard).ok().and_then(|p| p.trails.into_iter().next().map(|w| (w, zones)))
+            plan_unit_step_call(&call, self.fast_planner, guard.get()).ok().and_then(|p| p.trails.into_iter().next().map(|w| (w, zones)))
         };
         let arrives = |w: &[V2]| w.last().is_some_and(|&e| dist(e, goal) <= crate::OBJECTIVE_CONTROL_IN);
         let (mut way, zones) = search(avoid_diff, true)?;
@@ -144,12 +149,16 @@ impl Move<'_> {
                         through_difficult |= through_open;
                     }
                 }
-                None if nearer => {}
                 None => {
-                    if super::super::plain_memo::trace_rules_on() {
-                        eprintln!("[core] {}: no way to the marker, walking as before", state.key(self.si));
+                    guard.set(LAST_WAY_GUARD);
+                    if let Some((far, _)) = search(avoid_diff, true).filter(|(w, _)| arrives(w)) {
+                        way = far;
+                    } else if !nearer {
+                        if super::super::plain_memo::trace_rules_on() {
+                            eprintln!("[core] {}: no way to the marker, walking as before", state.key(self.si));
+                        }
+                        return None;
                     }
-                    return None;
                 }
             }
         }

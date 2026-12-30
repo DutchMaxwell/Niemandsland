@@ -1199,6 +1199,7 @@ func _kill_loose_to_tray(model: ModelInstance, game_unit: GameUnit) -> void:
 	model_deleted.emit(model)
 	if network_manager:
 		network_manager.broadcast_model_wounds(model)
+	_end_fallen_units_activation.call_deferred(game_unit)
 
 
 func _delete_unit(context: Dictionary) -> void:

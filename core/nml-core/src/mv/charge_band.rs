@@ -2,6 +2,7 @@
 //! rules (`crate::model_allowance`), one for every member. Specification: `openspec/changes/joined-model-movement`.
 
 use super::step::{movers_of, Mover};
+use crate::activation::start_step;
 use crate::state::State;
 
 /// The distance of one charge. A plain number holds for every model (`From<f64>`).
@@ -69,6 +70,21 @@ impl ChargeBand {
     /// What the whole unit may go in one piece.
     pub fn slowest_in(&self) -> f64 { self.own.iter().map(|o| o.1).chain(self.models.iter().map(|o| o.1)).fold(self.far_in, f64::min) }
 
-    /// The same under a limit for everybody, such as the 6" of Difficult Terrain.
+    /// The same under a limit for everybody.
     pub fn within(&self, cap_in: f64) -> Self { ChargeBand { far_in: self.far_in.min(cap_in), ..self.clone() } }
+
+    /// The same where Difficult Terrain holds the unit `si`: 6" and the inches each member rolled (`start_step`).
+    pub(crate) fn held(&self, state: &State, si: usize, rules_epoch: u32) -> Self {
+        let caps = start_step::caps(state, si, rules_epoch);
+        if caps.iter().all(|c| c.1 == caps[0].1) { return self.within(caps[0].1); }
+        let own = caps.iter().map(|&(u, cap)| (u, self.of(u).min(cap))).collect();
+        let cap = |m: &Mover| caps.iter().find(|c| c.0 == m.unit).map_or(self.far_in, |c| c.1);
+        ChargeBand { models: self.models.iter().map(|(m, inches)| (*m, inches.min(cap(m)))).collect(), ..ChargeBand::of_members(own) }
+    }
+
+    /// Does nobody go further than that anyway?
+    pub(crate) fn is_held(&self, state: &State, si: usize, rules_epoch: u32) -> bool {
+        let held = self.held(state, si, rules_epoch);
+        self.far_in <= held.far_in + 1e-6 && held.own.iter().all(|&(u, cap)| self.of(u) <= cap + 1e-6)
+    }
 }
