@@ -1591,12 +1591,14 @@ func _wounds_card_on(game_unit: GameUnit) -> bool:
 
 ## If the model belongs to a regiment movement-tray block, re-rank the block so the
 ## ranks close on a casualty (or re-open on revive). No-op for loose skirmish models.
+## The block's own count takes the change over: the next attack and a save file build the figures from it.
 func _reform_regiment_for_model(model: ModelInstance) -> void:
 	if model == null or model.node == null or not is_instance_valid(model.node):
 		return
 	var tray := RegimentTray.host_tray(model.node)
 	if tray != null:
 		tray.reform_from_unit(model.unit)
+		army_manager.refresh_regiment_pool((model.unit as GameUnit).unit_id, true)
 
 
 ## Open the wounds dialog for a regiment's pooled-wound counter. Creates a proxy
