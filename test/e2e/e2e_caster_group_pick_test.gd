@@ -265,3 +265,159 @@ func test_the_group_casts_first_and_locks_when_it_lives() -> void:
 	assert_int(second).override_failure_message("the Hero's cast line follows: %s" % [str(_t.lines)]).is_greater(first)
 	assert_array(group.caster_group_pick()).override_failure_message(
 		"the group's own first cast die locks its bearer").is_equal([0, true])
+
+
+func _card_texts(n: Node) -> Array:
+	var out: Array = []
+	if n is Label:
+		out.append((n as Label).text)
+	elif n is Button:
+		out.append((n as Button).text)
+	for c in n.get_children():
+		out.append_array(_card_texts(c))
+	return out
+
+
+func _interference_cards() -> Array:
+	var out: Array = []
+	for n in _t.main.get_children():
+		if n is InterferenceDialog:
+			for c in n.get_children():
+				if c is PromptCard:
+					out.append(c)
+	return out
+
+
+func _drive_core(main: Node, unit: GameUnit, report: Dictionary, takes: bool, done: Array) -> void:
+	await main._solo_ai_casts(unit, report, takes)
+	await main._solo_ai_core_call(unit, report, null, [])
+	done[0] = true
+
+
+## The reader's case: the group's Surprise Attack kills its only target before the casts; the group's cast fizzles with
+## its own caster named and the joined Hero's cast follows in the same core call. With `interfere` the foe's question
+## about the Hero's cast opens first and waits for its answer.
+func _run_surprise_group_and_hero(interfere: bool) -> Dictionary:
+	_t = await SkirmishTable.boot(self, "S")
+	_t.need_epoch(EPOCH)
+	var group := _t.unit("gf", 2, "Computer Cult", 1, 1, 0.0, 0.0, {}, ["Caster Group", "Surprise Attack(1)"])
+	_place(group.models[0], 8.0)
+	var hero := _t.unit("gf", 2, "Seer", 1, 3, 0.0, 0.0, {}, ["Hero", "Caster(3)"])
+	_place(hero.models[0], 6.0)
+	EquipmentDistributor.attach_hero_to_unit(hero, group)
+	var foe := _t.unit("gf", 1, "Foe", 1, 1, 0.0, 0.0, BLADE)
+	_place(foe.models[0], 4.0)
+	var ally := _t.unit("gf", 2, "Ally", 1, 1, 0.0, 0.0, BLADE)
+	_place(ally.models[0], -4.0)
+	var battery := _t.unit("gf", 1, "Battery", 1, 1, 0.0, 0.0, BLADE, ["Caster(1)"])
+	_place(battery.models[0], 21.0)
+	for u: GameUnit in [group, hero, ally, battery]:
+		u.unit_properties["faction_folder"] = "alien_hives"
+	group.unit_properties["caster_pick"] = [0, false]
+	group.initialize_caster_points()
+	hero.initialize_caster_points()
+	battery.casts_current = 1
+	var group_spell := SpellsRegistry.entry_for("gf", "alien_hives", "Hive Shriek")
+	var hero_spell := SpellsRegistry.entry_for("gf", "alien_hives", "Terror Seeker")
+	var threshold := int(group_spell["threshold"])
+	group.casts_current = maxi(group.casts_current, threshold)
+	hero.casts_current = maxi(hero.casts_current, int(hero_spell["threshold"]))
+	var seed := _seed_with_faces([6, 1, 6])
+	assert_int(seed).override_failure_message("no seed gives the requested dice [6, 1, 6]").is_greater(0)
+	var h := CoreActivation.capture(_t.main, true)
+	group.spend_caster_points(threshold)
+	hero.spend_caster_points(int(hero_spell["threshold"]))
+	var group_cast := _cast_dict(group, group, group_spell, foe)
+	var hero_cast := {"caster": hero, "caster_unit": group, "name": str(hero_spell["name"]), "spell": hero_spell,
+		"targets": [ally], "boost": 0, "interference": 0, "base_target": 4, "threshold": int(hero_spell["threshold"]),
+		"owner_label": "AI (Computer Cult)", "interference_open": false, "boost_sources": [], "interference_sources": [],
+		"conduit": null, "conduit_shaken": [], "pools": []}
+	if interfere:
+		var pool: Array = _t.main.solo_controller._aura_casters(1, group, null)
+		assert_array(pool).override_failure_message("the foe's spell token pool is empty").has_size(1)
+		hero_cast["interference_open"] = true
+		hero_cast["pools"] = [[1, pool]]
+	var report := {"action": AiDecision.Action.HOLD, "moved": false, "core_surprise": true,
+		"casts": [group_cast, hero_cast]}
+	_t.main.combat_stage.force_for_tests = true
+	GraphicsSettings.combat_stage_hold_s = 0.0
+	_t.main.seed_tray_rng(seed)
+	_t.main._solo_spell_tokens_active.clear()
+	_t.main._solo_core_ai_h = h
+	_t.main._solo_act_flags = _t.main._solo_unit_flags()
+	var takes: bool = CoreActivation.takes_ai_activation(_t.main, group, report)
+	assert_bool(takes).override_failure_message("the core takes the Surprise Attack activation").is_true()
+	var shown: Array = []
+	var done := [false]
+	_drive_core(_t.main, group, report, takes, done)
+	var frames := 0
+	var answered := {}
+	while not done[0] and frames < 1200:
+		for card in _interference_cards():
+			var id := (card as PromptCard).get_instance_id()
+			if answered.has(id):
+				continue
+			answered[id] = true
+			shown.append(_card_texts(card))
+			(card as PromptCard).resolve(0)
+		await _t.main.get_tree().process_frame
+		frames += 1
+	assert_bool(done[0]).override_failure_message("the core call did not finish (frames %d): %s" % [frames, str(_t.lines)]).is_true()
+	SoloHarness.release_ai_board(_t.main, h)
+	await _t.main.get_tree().process_frame
+	var phases: Array = (_t.main.combat_stage._phases as Array).map(func(p: Dictionary) -> String: return str(p["title"]))
+	return {"group": group, "hero": hero, "foe": foe, "headline": str(_t.main.combat_stage._headline),
+		"phases": phases, "shown": shown}
+
+
+func _first_line(needle: String) -> int:
+	for i in _t.lines.size():
+		if str(_t.lines[i]).contains(needle):
+			return i
+	return -1
+
+
+func _assert_surprise_lines() -> void:
+	var fizzle := _first_line("Computer Cult's Hive Shriek fizzles")
+	var announce := _first_line("casts Terror Seeker at Ally")
+	var result := _first_line("Terror Seeker: cast roll 6 vs 4+ — SUCCESS")
+	var effect := _first_line("Terror Seeker on Ally is ACTIVE")
+	assert_int(fizzle).override_failure_message("the group's cast fizzles under its own name: %s" % [str(_t.lines)]).is_greater(-1)
+	assert_int(announce).override_failure_message("the Hero's announcement follows: %s" % [str(_t.lines)]).is_greater(fizzle)
+	assert_int(result).override_failure_message("the Hero's cast roll follows: %s" % [str(_t.lines)]).is_greater(announce)
+	assert_int(effect).override_failure_message("the Hero's buff lands last: %s" % [str(_t.lines)]).is_greater(result)
+	for l in _t.lines:
+		var line := str(l)
+		assert_bool(line.contains("Cast line has no caster") or line.contains("Cast line names a caster outside the plan")).override_failure_message(
+			"no caster-key fault line: %s" % [str(_t.lines)]).is_false()
+
+
+func test_the_groups_surprise_kill_fizzles_only_the_groups_cast_and_the_hero_casts() -> void:
+	var out := await _run_surprise_group_and_hero(false)
+	assert_int((out["foe"] as GameUnit).get_alive_count()).override_failure_message(
+		"the burst killed the group's only target: %s" % [str(_t.lines)]).is_equal(0)
+	assert_str(out["headline"]).override_failure_message(
+		"the last Cast card names the Hero: %s" % [str(_t.lines)]).is_equal("Seer casts Terror Seeker")
+	assert_array(out["phases"]).override_failure_message(
+		"the Hero's cast has announcement, cast roll and effect phases: %s" % [str(_t.lines)]).is_equal(["Cast", "Cast roll", "Effect"])
+	_assert_surprise_lines()
+	assert_array((out["group"] as GameUnit).caster_group_pick()).override_failure_message(
+		"the group's fizzle locks nothing").is_equal([0, false])
+	assert_array(out["shown"]).override_failure_message("no interference question opens for a closed cast").is_empty()
+
+
+func test_the_foes_interference_question_opens_before_the_hero_cast() -> void:
+	var out := await _run_surprise_group_and_hero(true)
+	assert_str(out["headline"]).override_failure_message(
+		"the last Cast card names the Hero: %s" % [str(_t.lines)]).is_equal("Seer casts Terror Seeker")
+	assert_array(out["phases"]).override_failure_message(
+		"the Hero's cast has announcement, cast roll and effect phases: %s" % [str(_t.lines)]).is_equal(["Cast", "Cast roll", "Effect"])
+	_assert_surprise_lines()
+	var cards: Array = out["shown"]
+	assert_int(cards.size()).override_failure_message(
+		"the foe's interference question opens once: %s" % [str(cards)]).is_equal(1)
+	if cards.is_empty():
+		return
+	var joined := " | ".join((cards[0] as Array).map(func(x: Variant) -> String: return str(x)))
+	assert_bool(joined.contains("Seer is casting Terror Seeker at Ally.")).override_failure_message(
+		"the question names the Hero and its target: %s" % [joined]).is_true()

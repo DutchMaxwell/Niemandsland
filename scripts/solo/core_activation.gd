@@ -1965,12 +1965,12 @@ static func drive(main, h: int, unit: GameUnit, transcript: Array, ai: bool,
 		if str(r.get("waits", "")) not in ["", str(_sessions.get(unit.unit_id, {}).get("late_speed", ""))]:
 			main._solo_spend_once_kind(unit, ["speed"], "", move_kind)   # cast after the move: the move used what the unit carried
 		var lines: Array = r.get("lines", [])
-		if not cx.is_empty(): cx["answer_owner"] = _roller_of(main, unit, transcript, str(r.get("owner", "")), str(r.get("owner_key", ""))) if str(r.get("step", "")) == "need_roll" and str(r.get("kind", "")) == "cast" else (_roller_of(main, unit, transcript, "", str(r.get("id", "")).get_slice(":", 2)) if str(r.get("step", "")) == "need_choice" and str(r.get("id", "")).begins_with("interference:") else null)
+		var casters: Array = r.get("line_casters", [])
 		for i in range(printed, lines.size()):
 			var line: Dictionary = lines[i]
 			landed["drained"] = landed.get("drained", false) or str(line.get("rule", "")) == "drain"   # tokens taken by the core
 			if not cx.is_empty():
-				await _cast_line(main, unit, cx, line)
+				await _cast_line(main, unit, cx, line, str(casters[i]) if i < casters.size() else "")
 			if on_line.is_valid():
 				await on_line.call(line)   # the melee show cuts its phase card before the line that opens the next one
 			# P4.D-48: a melee line carries "{cite}" where the table cites its rules book (the core holds no book version).
@@ -2253,27 +2253,28 @@ static func _end_cast_token(token: int) -> void:
 static func end_cast_token() -> void:
 	_cast_token_live = 0
 
-## CC-12: the cast side of one core-driven activation: the planned casts (`report["casts"]`, plan order), the presentation's
-## cursor (`next` planned cast, `cur` the cast on the stage), which casts landed their effect on the table, the board's flags
-## from before the activation's Dangerous test (the `pre` diff's start) and `volley`, called once the casts are over (the
-## volley's stage opens then: the table's casts run in their own stages before it).
+## CC-12: the cast side of one core-driven activation: the planned casts (`report["casts"]`, plan order), the indices already
+## taken (`taken`, `cur` the cast on the stage), which casts landed their effect on the table, the board's flags from before the
+## activation's Dangerous test (the `pre` diff's start) and `volley`, called once the casts are over (the volley's stage opens
+## then: the table's casts run in their own stages before it).
 static func cast_context(main, report: Dictionary, volley: Callable = Callable()) -> Dictionary:
 	var before: Dictionary = main._solo_act_flags if not main._solo_act_flags.is_empty() else main._solo_unit_flags()
 	var casts: Array = report.get("casts", [])
 	var caster: Variant = (casts[0] as Dictionary).get("caster") if not casts.is_empty() else null
 	var session: Variant = _sessions.get((caster as GameUnit).unit_id) if caster is GameUnit else null
 	var token := _new_cast_token() if not casts.is_empty() else 0
-	return {"report": report, "casts": casts, "next": 0, "cur": {}, "began": false, "ended": false, "landed": {},
+	return {"report": report, "casts": casts, "taken": [], "cur": {}, "began": false, "ended": false, "landed": {},
 		"before": before, "volley": volley, "volley_open": false, "pre_due": false, "table": _tables, "session": session,
 		"token": token}
 
 
 ## CC-12b: the cast presentation, driven by the core's lines, each looked at before it is printed. The first line tagged `cast` /
-## `spell` opens the cast's stage (the table: `_solo_stage_begin` first); the next cast's first `cast` line closes the one on the
-## stage; the volley's own announce ("<unit> fires at ...") ends the cast leg (the spell's saves, wounds and morale lines carry the
-## shared machinery's tags - `save`, `shoot`, `morale` - so the tag alone cannot say where the leg ends). The cards close where
-## the table's do: the cast die's line closes "Cast roll", the spell's own lines "Effect".
-static func _cast_line(main, unit: GameUnit, cx: Dictionary, line: Dictionary) -> void:
+## `spell` of a caster opens that caster's first planned cast not yet taken (the core names the caster on the line,
+## `line_casters`); the next cast's first `cast` line closes the one on the stage; the volley's own announce ("<unit> fires at
+## ...") ends the cast leg (the spell's saves, wounds and morale lines carry the shared machinery's tags - `save`, `shoot`,
+## `morale` - so the tag alone cannot say where the leg ends). The cards close where the table's do: the cast die's line closes
+## "Cast roll", the spell's own lines "Effect".
+static func _cast_line(main, unit: GameUnit, cx: Dictionary, line: Dictionary, caster_key := "") -> void:
 	if bool(cx["ended"]):
 		return
 	var rule := str(line["rule"])
@@ -2298,19 +2299,31 @@ static func _cast_line(main, unit: GameUnit, cx: Dictionary, line: Dictionary) -
 			if wound != null:
 				(cur["wounds"] as Dictionary)[wound.get_string(1)] = int(wound.get_string(2))
 		return   # an effect line of the cast on the stage: it joins that card
+	var casts: Array = cx["casts"]
+	var taken: Array = cx["taken"]
+	var known := false
+	var idx := -1
+	for i in casts.size():
+		var caster: Variant = (casts[i] as Dictionary).get("caster")
+		if caster_key.is_empty() or not (caster is GameUnit) or (caster as GameUnit).unit_id != caster_key:
+			continue
+		known = true
+		if idx < 0 and not taken.has(i):
+			idx = i
+	if not known:
+		var why := ("Cast line names a caster outside the plan (%s): %s" % [caster_key, text]) if not caster_key.is_empty() \
+			else ("Cast line has no caster: %s" % text)
+		push_warning(why)
+		if main.has_method("_log_rule_event"):
+			main._log_rule_event(BattleLog.Category.GENERAL, why, main._solo_is_ai_unit(unit))
+		return
 	if not cur.is_empty() and rule == "cast" and not is_result and (bool(cur.get("rolled", false)) or bool(cur.get("fizzle", false))):
 		await _cast_finish(main, cx)
 		cur = {}
 	if cur.is_empty():
-		var casts: Array = cx["casts"]
-		var idx := int(cx["next"])
-		var owner: Variant = cx.get("answer_owner")
-		while idx < casts.size() and ((casts[idx] as Dictionary).get("caster") != owner if owner != null \
-				else ((casts[idx] as Dictionary).get("caster") == null or ((casts[idx] as Dictionary)["caster"] as GameUnit).get_alive_count() == 0)):
-			idx += 1   # a caster that is gone before its turn casts silently nothing (the table skips it)
-		if idx >= casts.size():
+		if idx < 0:
 			return
-		cx["next"] = idx + 1
+		taken.append(idx)
 		cx["began"] = true
 		cur = {"idx": idx, "announce": [], "seal": 0, "rolled": false, "success": false, "hits": {}, "wounds": {}, "before": {}}
 		cx["cur"] = cur
