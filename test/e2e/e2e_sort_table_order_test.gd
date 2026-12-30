@@ -124,6 +124,10 @@ func _hand(way: String) -> void:
 		"delete":
 			await _key(KEY_DELETE, true)
 			await _key(KEY_DELETE, false)
+		"minus":
+			_t.main.radial_menu_controller.card_open_wounds(_foe())
+			_t.main.radial_menu_controller.wounds_dialog.minus_button.pressed.emit()
+			_t.main.radial_menu_controller.wounds_dialog.close()
 		"turn":
 			await _key(KEY_R, true, true)
 			await _key(KEY_R, false)
@@ -140,8 +144,8 @@ func _hand(way: String) -> void:
 
 ## From the wish to the host's word no hand changes a guest's table: at the host the change would follow the sort and stay, and here the word
 ## would take it back. The next press after the word counts, and goes out.
-func test_no_hand_changes_the_table_before_the_hosts_word(way: String, test_parameters := [["delete"], ["drag"], ["turn"], ["fatigued"],
-		["shaken"]]) -> void:
+func test_no_hand_changes_the_table_before_the_hosts_word(way: String, test_parameters := [["delete"], ["minus"], ["drag"], ["turn"],
+		["fatigued"], ["shaken"]]) -> void:
 	await _table(false)
 	ReplacedTable.sort_table(_t.main)
 	await _t.runner.simulate_frames(3)

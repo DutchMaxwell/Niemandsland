@@ -22,8 +22,11 @@ static func is_open(main, unit: GameUnit) -> bool:
 
 
 ## While an attack is open here nobody's wounds change by hand: it puts its losses on the wounds its board has, so the change would be lost
-## or count twice. Asked at the press, nothing is kept for later. A unit the game has asked the players to wound stays open.
+## or count twice. Asked at the press, nothing is kept for later. A unit the game has asked the players to wound stays open. Nor does a wound
+## change on a table that waits for the host, like everything else there (`copy_refuses`).
 static func refused(main, unit: GameUnit) -> bool:
+	if main != null and main.copy_refuses():
+		return true
 	if main == null or not CoreActivation.attack_open(main) or is_open(main, unit):
 		return false
 	main._show_toast(WAIT)
