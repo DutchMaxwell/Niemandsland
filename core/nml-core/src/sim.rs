@@ -14335,6 +14335,7 @@ pub(crate) fn tray_cast(statics: &[UnitStatic], state: &mut State, si: usize, c:
     pay_cast(state, debits);
     let ci = state.roster.index.get(c.caster.as_str()).copied().unwrap_or(si);
     let (side, caster) = (state.player[ci], statics[state.roster.profile[ci]].name.clone());
+    tray.cast_caster = Some(c.caster.clone());
     let end = cast_ends(state, c, seams);
     if end != Some(CastEnd::Skipped) && rule_on(seams.rules_epoch, crate::acts::EPOCH_179_CASTER_ONCE_PER_SPELL) {
         let tried = &mut Rc::make_mut(&mut state.spells_tried)[ci];
@@ -14359,6 +14360,7 @@ pub(crate) fn tray_cast(statics: &[UnitStatic], state: &mut State, si: usize, c:
         cast_say(tray, side, format!("{caster}'s {} fizzles — no target remains", c.spell));
     }
     if let Some(end) = end {
+        tray.cast_caster = None;
         return end;
     }
     let name = |u: usize| statics[state.roster.profile[u]].name.as_str();
@@ -14467,10 +14469,14 @@ pub(crate) fn tray_cast(statics: &[UnitStatic], state: &mut State, si: usize, c:
     cast_say(tray, side, format!("{}: cast roll {face} vs {target}+ — {}", c.spell, if hit { "SUCCESS" } else { "FAILED" }));
     mods::spend_once(state, ci, &[mods::Role::Casting], false);
     if !hit {
+        tray.cast_caster = None;
         return CastEnd::Failed;
     }
-    let Some(spell) = statics[state.roster.profile[ci]].spells.iter().find(|s| s.name == c.spell) else { return CastEnd::Hit };
-    match spell.effect_kind.as_str() {
+    let Some(spell) = statics[state.roster.profile[ci]].spells.iter().find(|s| s.name == c.spell) else {
+        tray.cast_caster = None;
+        return CastEnd::Hit;
+    };
+    let end = match spell.effect_kind.as_str() {
         "damage" => {
             for &t in &standing_idx {
                 tray_spell_damage(statics, state, ci, origin, si, t, c.seq, spell, None, cover, seams, tray, shot);
@@ -14508,7 +14514,9 @@ pub(crate) fn tray_cast(statics: &[UnitStatic], state: &mut State, si: usize, c:
             CastEnd::Landed
         }
         _ => CastEnd::Hit,
-    }
+    };
+    tray.cast_caster = None;
+    end
 }
 
 /// CC-8b / CC-13e: a hit of this buff / debuff spell leaves nothing on the board: neither a non-zero modifier nor a grant (the table
@@ -18313,8 +18321,7 @@ fn resolve_with(
                     own_speed_spell(statics, &mut next, si, &c, landed);
                     let wait = if seams.bands_prefolded { lent::cast_before_move(statics, &mut next, si, landed) } else { Vec::new() };
                     for r in wait {
-                        tray.say(|| LogLine { rule: "cast", category: Category::Combat, side: next.player[si], detail: None,
-                            text: format!("{} on {}: cast after the start of the activation, it counts for the next one", r.name, statics[pi_s].name) });
+                        tray.with_cast_caster(&c.caster, |tray| tray.say(|| LogLine { rule: "cast", category: Category::Combat, side: next.player[si], detail: None, text: format!("{} on {}: cast after the start of the activation, it counts for the next one", r.name, statics[pi_s].name) }));
                     }
                 }
             }

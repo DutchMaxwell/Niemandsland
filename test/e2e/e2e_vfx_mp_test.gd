@@ -9,6 +9,7 @@ const B := Vector3(0.1, 0.03, 0.25)
 
 class StubNet extends Node:
 	var is_host := true
+	var peer_to_slot: Dictionary = {}
 	var sent: Array = []
 	func is_multiplayer_active() -> bool:
 		return true
