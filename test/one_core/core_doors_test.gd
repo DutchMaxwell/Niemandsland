@@ -384,28 +384,39 @@ func _screen(wx: float, wz: float) -> Vector2:
 	return _main.get_viewport().get_camera_3d().unproject_position(Vector3(wx, 0.0, wz))
 
 
-## A real drag of `tray` by 0.1 m along x (ObjectManager's own start/update/stop); the block's moved distance.
-func _drag_block(tray: RegimentTray) -> float:
+## A player's press on `tray`, the held pointer carried `metres` along x, then let go (the drag machine's own door and real
+## pointer events); the block's moved distance.
+func _drag_block(tray: RegimentTray, metres := 0.1) -> float:
 	var om: Node3D = _main.object_manager
 	om._selected_objects.assign([tray])
 	var from: Vector3 = tray.global_position
 	om._start_dragging(_screen(from.x, from.z))
-	om._update_drag(_screen(from.x + 0.1, from.z))
-	await _runner.simulate_frames(1)
-	om._stop_dragging()
+	var px := _screen(from.x, from.z)
+	for i in 8:
+		px = _screen(from.x + metres * (i + 1) / 8.0, from.z)
+		E2EBoot.motion_canvas(_main.get_viewport(), px, Vector2.ZERO, MOUSE_BUTTON_MASK_LEFT)
+		await _runner.simulate_frames(1)
+	E2EBoot.click_canvas(_main.get_viewport(), px, false)
 	await _runner.simulate_frames(2)
+	await get_tree().create_timer(0.4).timeout   # the drop tween
 	return tray.global_position.distance_to(from)
 
 
 ## Step 65b (step 30's gap): a block is dragged as its tray, which carries no "game_unit" meta; the drag gate finds the
-## unit through the tray's Regiment, so a block that was not started does not move and says why; after the Start it
-## does.
+## unit through the tray's Regiment. A block that was not started does not move under half an inch; a longer drag starts
+## its activation and only then moves it. A second block, which lacks more than its start, is held and says so.
 func test_a_block_that_was_not_started_cannot_be_dragged() -> void:
 	var tray := _regiment("Spears", 0.0)
-	assert_float(await _drag_block(tray)).override_failure_message("dragged without a Start").is_less(0.001)
-	assert_int(_lines("Activate Spears first.")).is_equal(1)
-	assert_bool(CoreActivation.open_session(_main, (tray.get_meta("regiment") as Regiment).game_unit)).is_true()
-	assert_float(await _drag_block(tray)).override_failure_message("no drag after the Start").is_greater(0.05)
+	var gu: GameUnit = (tray.get_meta("regiment") as Regiment).game_unit
+	assert_float(await _drag_block(tray, 0.01)).override_failure_message("moved without a Start").is_less(0.001)
+	assert_bool(CoreActivation.session_open(gu.unit_id)).is_false()
+	assert_float(await _drag_block(tray)).override_failure_message("the drag did not start and move it").is_greater(0.05)
+	assert_bool(CoreActivation.session_open(gu.unit_id)).is_true()
+	assert_int(_lines("Spears begins its activation.")).is_equal(1)
+	assert_int(_lines("Activate Spears first.")).is_zero()
+	assert_float(await _drag_block(_regiment("Pikes", 1.0))).override_failure_message("a second block moved") \
+			.is_less(0.001)
+	assert_int(_lines("Finish Spears's activation first.")).is_equal(1)
 
 
 ## ---- step 68 (O16): the effects that add, remove or re-host a unit commit the activation like a die ----

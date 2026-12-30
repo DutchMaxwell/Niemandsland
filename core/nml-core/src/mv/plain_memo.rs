@@ -1,7 +1,7 @@
 //! An EXACT, game-scoped memo for `MoveRules::plain_move`.
 //!
 //! `plain_move` is a pure function of its arguments, of the whole `State`, of the terrain and of two test-only switches
-//! (`LADDER_DISABLED`, `STALL_DISABLED`). The parent search asks it for the same question again and again inside one game
+//! (`step::ladder_disabled`, `step::stall_disabled`). The parent search asks it for the same question again and again inside one game
 //! (37.6 % of its calls repeat); a repeat is answered from a stored copy.
 //!
 //! KEY. Every argument (`Args`, floats by bit pattern, the terrain by `Terrain::uid`) plus a CLONE of the whole `State`.
@@ -15,9 +15,8 @@
 
 use std::cell::RefCell;
 use std::collections::HashMap;
-use std::sync::atomic::Ordering;
 
-use super::step::{Landing, LADDER_DISABLED, STALL_DISABLED};
+use super::step::{ladder_disabled, stall_disabled, Landing};
 use crate::geom::V3;
 use crate::state::State;
 use crate::terrain::Terrain;
@@ -102,8 +101,7 @@ pub(crate) fn run(
     fast_planner: bool, guard: i64, limits: &[f64], fresh: impl FnOnce() -> Option<Landing>,
 ) -> Option<Landing> {
     let armed = MEMO.with(|m| m.borrow().armed);
-    if !armed || t.uid() == 0 || trace_rules_on()
-        || LADDER_DISABLED.load(Ordering::Relaxed) || STALL_DISABLED.load(Ordering::Relaxed) {
+    if !armed || t.uid() == 0 || trace_rules_on() || ladder_disabled() || stall_disabled() {
         return fresh();
     }
     let args = Args {
