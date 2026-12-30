@@ -718,6 +718,7 @@ func activate_next_ai_unit() -> GameUnit:
 				last_report = _act_disembark(unit)
 			_:
 				last_report = _act(unit, start)
+				_walk_start = 0.0
 				if bool(start.get("idle_shaken", false)):
 					# The mandatory flight happened; the core's gate kept a Shaken aircraft's shot.
 					last_report["idle_shaken"] = true
@@ -1810,8 +1811,11 @@ func nearest_hurtable_enemy(unit: GameUnit) -> GameUnit:
 func _start_roll(board: int, unit: GameUnit, report: Dictionary) -> Dictionary:
 	var each: Dictionary = _core_node_ready().roll_start_inches(board, unit.unit_id, _rng.state, AiActRecorder.rules_epoch) if board != 0 else {}
 	if each.is_empty():
-		return CoreActivation.bounding_roll(unit, _rng)
+		var one := CoreActivation.bounding_roll(unit, _rng)
+		_walk_start = float(one.get("inches", 0.0))   # the charge gate asks with the rolled inches
+		return one
 	var own: Dictionary = each["own"]
+	_walk_start = own if not own.is_empty() else 0.0
 	_rng.state = int(each["state"])
 	if not own.is_empty():
 		report["bounding_in"] = own   # `CoreActivation.ai_transcript` tells the core
@@ -1889,7 +1893,6 @@ func _act(unit: GameUnit, start: Dictionary = {}) -> Dictionary:
 			feats_pending.append(taken)
 		else:
 			_spend_speed_feat(unit, report, taken)
-	_walk_start = report.get("bounding_in", 0.0)   # the charge gate asks with the rolled inches
 	# The working bands are the core's (`NmlCore.activation_bands`): the printed bands with every band rule (Musician,
 	# Grounded Speed, granted moves ...), the rolled Bounding inches and the spent feat; the target's Rapid Charge Mark
 	# and Melee Shrouding below. `charge_reach` is the charge band before the Mark.
@@ -2110,7 +2113,6 @@ func _act(unit: GameUnit, start: Dictionary = {}) -> Dictionary:
 			report["moved"] = false
 			report["toward"] = AiDecision.Toward.ENEMY
 			report["dist_in"] = enemy_dist
-			_walk_start = 0.0
 			return report
 		planner_used = true
 		action = int(pl["action"])
