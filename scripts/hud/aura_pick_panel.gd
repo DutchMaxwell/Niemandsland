@@ -77,13 +77,19 @@ func _host_away() -> bool:
 	return why != ""
 
 
+func _send(command: String, data := {}) -> void:
+	if _table.aura_attempt > 0:
+		data["attempt"] = _table.aura_attempt
+	_table.network_manager.send_command(command, data)
+
+
 ## At the host: the other player's table stands again, and their window has begun anew. What this side had said is said again.
-func begin_again() -> void:
+func begin_again(resend := true) -> void:
 	if _revealed or not _seats.has(3 - _mine):
 		return
 	_peer_locked = false
-	if _locked:
-		_table.network_manager.send_command("aura_ready")
+	if resend and _locked:
+		_send("aura_ready")
 		_wait()
 
 
@@ -100,7 +106,7 @@ func _advance() -> void:
 		return
 	if _mine:
 		_locked = true
-		_table.network_manager.send_command("aura_ready")
+		_send("aura_ready")
 		if _peer_locked:
 			_send_picks()
 		else:
@@ -154,7 +160,7 @@ func _wait() -> void:
 func _send_picks() -> void:
 	if _seats.has(_mine):
 		var picks: Array = _seats[_mine].map(func(p: Pick): return p.picks)
-		_table.network_manager.send_command("aura_picks", {"picks": picks})
+		_send("aura_picks", {"picks": picks})
 	if not _seats.has(3 - _mine):
 		_reveal()
 	else:
@@ -162,7 +168,8 @@ func _send_picks() -> void:
 
 
 func receive(sender: int, command: String, data: Dictionary) -> void:
-	if not _mine or sender != 3 - _mine or _revealed or not _seats.has(sender) or _table.only_to_look_at() != "":
+	if not _mine or sender != 3 - _mine or _revealed or not _seats.has(sender) or _table.only_to_look_at() != "" \
+			or int(data.get("attempt", 0)) != _table.aura_attempt:
 		return
 	if command == "aura_ready" and not _peer_locked:
 		_peer_locked = true
@@ -184,6 +191,7 @@ func _reveal() -> void:
 	_table.unit_dock.refresh_aura_picks()
 	for i in lines.size():
 		_table.battle_log.log_event(BattleLog.Category.GENERAL, "%s · %s" % [_label(_choices[i].player), lines[i]])
+	_table._broadcast_coop_room_state()
 	_summary(_choices, false)
 
 
