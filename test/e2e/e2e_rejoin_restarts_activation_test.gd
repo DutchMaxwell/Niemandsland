@@ -1024,8 +1024,8 @@ func _as_host(told: Array) -> void:
 
 ## Runs `job` and answers every roll that the other player is asked for with ones, and "Push?" with yes. Returns the kinds it was
 ## asked. Asked for `gone_at`, player 1 loses the connection again, and their time is over; with `in_time` they are back after
-## half a second. `back`: at the first question player 1 is there again.
-func _answered(job: Callable, gone_at := "", back := {}, in_time := false) -> Array:
+## half a second. `back`: at the first question player 1 is there again. `face`: what every die shows.
+func _answered(job: Callable, gone_at := "", back := {}, in_time := false, face := 1) -> Array:
 	var kinds: Array = []
 	var ended: Array = []
 	_asked = _t.net.wire.filter(func(f: Dictionary) -> bool: return str(f["t"]) == "request_roll").size()
@@ -1061,7 +1061,7 @@ func _answered(job: Callable, gone_at := "", back := {}, in_time := false) -> Ar
 				continue
 			var push: bool = str(p["ask"].get("choice", {}).get("id", "")).begins_with("push:")
 			_t.main._on_network_command("roll_result", OwnerResendHarness.answer_frame(_t.main, int(p["req"]),
-				["push"] if push else range(int(p["count"])).map(func(_i: int) -> int: return 1)), from)
+				["push"] if push else range(int(p["count"])).map(func(_i: int) -> int: return face)), from)
 		await get_tree().process_frame
 	assert_array(ended).override_failure_message("it never ended\n" + _log()).is_not_empty()
 	return kinds
