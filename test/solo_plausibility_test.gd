@@ -7,6 +7,16 @@ extends GdUnitTestSuite
 
 const IN2M := 0.0254
 
+var _epoch: int
+
+
+func before_test() -> void:
+	_epoch = AiActRecorder.rules_epoch
+
+
+func after_test() -> void:
+	AiActRecorder.rules_epoch = _epoch
+
 
 func _unit(pid: int, positions: Array, rules: Array = [], uid: String = "") -> GameUnit:
 	var u := GameUnit.new()
@@ -89,6 +99,28 @@ func test_final_round_urgency_seizes_instead_of_charging() -> void:
 	for rec in sc.drain_decisions():
 		kinds.append(str((rec as Dictionary).get("kind", "")))
 	assert_bool(kinds.has("urgency")).is_true()
+
+
+## The same choice with a wood on every way and a marker 10.5" out. The unit has rolled 2" to 4" (Bounding, D3+1) and goes 6" after them
+## (Core Rules v3.6.1, Difficult Terrain), so it still gets within 3" of the marker. Without the roll, and in an older game, it does not.
+func test_final_round_urgency_counts_the_rolled_inches(epoch: int, rules: Array, seizes: bool, test_parameters := [
+	[260, ["Bounding"], true], [260, [], false], [259, ["Bounding"], false]]) -> void:
+	AiActRecorder.rules_epoch = epoch
+	var pair := _urgency_board()
+	var sc: SoloController = pair[0]
+	var claws: GameUnit = pair[1]
+	for u: GameUnit in sc.army_manager.game_units.values():
+		u.unit_properties.merge({"game_system": "gff", "faction_folder": "human_inquisition"})
+	claws.unit_properties["special_rules"] = rules
+	_wire_objectives(sc, [Vector3(-10.5 * IN2M, 0, 0)])
+	sc.terrain_type_at = func(p: Vector3) -> int:
+		return TerrainRules.TerrainType.FOREST if maxf(absf(p.x), absf(p.z)) > 0.033 else TerrainRules.TerrainType.NONE
+	sc.game_rounds = 4
+	sc.round_provider = func() -> int: return 4
+	sc.activate_next_ai_unit()
+	assert_bool(sc.last_report.has("bounding_in")).override_failure_message("fixture: the roll").is_equal(not rules.is_empty())
+	var urgent := sc.drain_decisions().filter(func(r: Dictionary) -> bool: return str(r.get("kind", "")) == "urgency")
+	assert_int(urgent.size()).override_failure_message("%s" % [sc.last_report]).is_equal(1 if seizes else 0)
 
 
 func test_mid_match_the_same_board_still_charges() -> void:

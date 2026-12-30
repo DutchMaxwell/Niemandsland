@@ -53,6 +53,8 @@ signal context_menu_requested(screen_pos: Vector2, selected_objects: Array)
 # Multi-selection support
 var _selected_objects: Array[Node3D] = []
 var _is_dragging: bool = false
+const DragStart := preload("res://scripts/drag_start.gd")
+var _drag_start := DragStart.new(self)   # a press on a unit that lacks only its Start
 var _drag_plane: Plane
 var _object_counter: int = 0
 
@@ -110,6 +112,7 @@ var _drag_start_positions: Dictionary = {}  # Object -> start position mapping
 var _drag_was_networked := false
 # Held previews received from another table: network_id -> {node, pos (drag start), owner peer}.
 var _remote_preview_starts: Dictionary = {}
+var _reading_at_rest := false
 # #162: pre-drag yaw per object — auto-face rewrites rotation.y on drop; the take-back
 # must restore the ORIGINAL facing.
 var _drag_start_rotations: Dictionary = {}
@@ -461,6 +464,7 @@ func _is_game_blocking_input() -> bool:
 ## Only LIVE gestures are claimed here; plain hover stays in _unhandled_input where the UI can win, and
 ## the button that STARTS a gesture is still gated by the UI, so a drag can never begin on a panel.
 func _input(event: InputEvent) -> void:
+	_drag_start.input(event)
 	# A pending tray right-click watches motion here too (stage 1), for the same reason: the gesture is
 	# live, and the camera orbit it drives must not lose track of how far the pointer went.
 	if _tray_rmb_tray != null and event is InputEventMouseMotion:
@@ -1706,6 +1710,8 @@ func _start_dragging(screen_pos: Vector2) -> void:
 	# Only OWN (or unowned) objects are draggable; another player's models stay selected
 	# (for inspection / rings) but never move.
 	var movable := _movable_selection(true)
+	if _drag_start.take(movable, screen_pos):
+		return   # nothing is lifted or said: the drag itself starts the activation
 	movable = _drag_gate(movable, true)   # one-core P3 step 30: nothing is lifted for a unit whose activation is not open
 	if movable.is_empty():
 		return
@@ -2092,6 +2098,9 @@ func _held_elsewhere() -> Array:
 ## What `read` finds while every piece another table holds in the hand stands where it rests: what is shown of it meanwhile is no accepted
 ## move. It is shown again before the next frame, the last one set down first.
 func read_at_rest(read: Callable) -> Variant:
+	# A read inside a read: they lie down already, and whom the outer one has moved since stays there.
+	if _reading_at_rest: return read.call()
+	_reading_at_rest = true
 	var shown: Array = []
 	for id: int in _held_elsewhere():
 		var node: Variant = _remote_preview_starts[id]["node"]
@@ -2101,6 +2110,7 @@ func read_at_rest(read: Callable) -> Variant:
 	var found: Variant = read.call()
 	for s: Array in shown:
 		s[0].global_position = s[1]
+	_reading_at_rest = false
 	return found
 
 
@@ -2661,6 +2671,7 @@ func end_held_input() -> void:
 
 ## Cancel drag and restore all objects to their original positions
 func _cancel_drag(told := true, turned := false) -> void:
+	_drag_start.drop()
 	if not _is_dragging:
 		return
 

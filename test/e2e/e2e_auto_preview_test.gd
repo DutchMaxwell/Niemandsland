@@ -906,7 +906,9 @@ func test_a_key_in_the_shot_pick_ends_a_turn_r_holds(code: Key, test_parameters 
 	key.keycode = code
 	key.pressed = true
 	_main.get_viewport().push_input(key)
-	await _runner.simulate_frames(300)
+	var t0 := Time.get_ticks_msec()   # the dice roll in real time, so no number of frames is long enough on every machine
+	while not (_log_text().contains("Riflemen fires Rifle at Near") if code == KEY_ENTER else shooter.is_activated) and Time.get_ticks_msec() - t0 < 20000:
+		await get_tree().process_frame
 	assert_bool(_main.object_manager.turn_is_held()).is_false()
 	if code == KEY_ENTER:
 		_assert_core_shot(_log_text(), "Riflemen", "Near")
