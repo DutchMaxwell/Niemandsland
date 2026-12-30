@@ -2545,9 +2545,7 @@ static func _should_auto_face(obj: Node3D) -> bool:
 ## Another player's table loads: input is blocked, the release of the mouse button and of R included. So what is held goes back
 ## to where it was picked up, at every table, and no gesture waits for an end that would never come.
 func end_held_input() -> void:
-	if _is_rotating:
-		commit_rotation_capture()
-	_is_rotating = false
+	end_key_turn()   # R and Shift+R alike
 	_cancel_drag()
 	_is_box_selecting = false
 	_destroy_box_select_rect()

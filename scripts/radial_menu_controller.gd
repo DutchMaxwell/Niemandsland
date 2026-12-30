@@ -508,7 +508,6 @@ func is_menu_open() -> bool:
 func _on_action_selected(action_id: String, context: Dictionary) -> void:
 	if match_finished.call():
 		return
-	land_held_turn()
 	# Objective owner actions are dynamic ("set_owner_<player_id>").
 	if action_id.begins_with("set_owner_"):
 		_set_objective_owner(context, action_id)
@@ -1294,11 +1293,6 @@ func _revive_single_model(model: ModelInstance, game_unit: GameUnit, broadcast :
 
 
 # === Public entry points for the unit-card dock — mirror the radial-menu actions (markers + MP) ===
-
-## A turn still held with R or Shift+R lands before a card, ring or menu action reads the table.
-func land_held_turn() -> void:
-	if object_manager != null and object_manager.has_method("end_key_turn"):
-		object_manager.end_key_turn()
 
 func card_toggle_activation(unit: GameUnit) -> void:
 	if unit != null:

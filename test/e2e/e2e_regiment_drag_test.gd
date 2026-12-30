@@ -1987,3 +1987,87 @@ func test_the_cards_end_takes_a_turn_shift_and_r_hold() -> void:
 	assert_bool(_logged("Guards activated")).is_true()
 	assert_float(absf(angle_difference(turned, tray.rotation.y))).override_failure_message("the block turned on").is_less(0.001)
 	assert_bool(_logged("is set down with its pose")).is_false()
+
+
+func _log_index(part: String) -> int:
+	var lines: Array = _main.battle_log.entries()
+	for i in lines.size():
+		if str(lines[i].text).contains(part):
+			return i
+	return -1
+
+
+func _key(code: Key, pressed := true, shift := false) -> void:
+	var key := InputEventKey.new()
+	key.keycode = code
+	key.pressed = pressed
+	key.shift_pressed = shift
+	_main.get_viewport().push_input(key)
+
+
+## R goes down and the selected block turns, and the key stays held.
+func _turn_with_r_held(tray: RegimentTray) -> float:
+	var key := InputEventAction.new()
+	key.action = "rotate_object"
+	key.pressed = true
+	_main.get_viewport().push_input(key)
+	_main.object_manager.rotate_selected_group(10.0)
+	assert_bool(_main.object_manager.turn_is_held()).is_true()
+	return tray.rotation.y
+
+
+## The volley is fired with the pose the block stands in: the turn is set down first, then the dice.
+func _assert_turned_then_fired() -> void:
+	assert_bool(_main.object_manager.turn_is_held()).is_false()
+	assert_int(_log_index("Pivot: Guards")).override_failure_message("the turn never landed").is_greater_equal(0)
+	assert_int(_log_index("Guards fires Bow at")).override_failure_message("no volley").is_greater(_log_index("Pivot: Guards"))
+	assert_bool(_logged("The table has changed")).is_false()
+
+
+## Fire! acts when the button is let go: a turn begun under the held button lands before the split volley reads the block.
+func test_fire_let_go_while_r_is_held_takes_the_turn() -> void:
+	var blocks := await _on_table(12.0, ObjectManager.MovementCap.ADVANCE, BLOCK_MOVE, false, false, false, -1, 0.0, false,
+		"beside")
+	var tray := blocks[0]
+	var guards := UnitUtils.get_game_unit(tray)
+	_main.object_manager.select_objects([tray])
+	_main.solo_begin_targeting(guards, false)
+	_main._solo_target_mode.merge({"split_first": UnitUtils.get_game_unit(blocks[2]), "split_b_names": ["Bow"],
+		"split_rest_names": [], "split_visuals": []})
+	_press_on(UnitUtils.get_game_unit(blocks[1]))
+	await Boot.settle(get_tree(), 30)
+	var fire: Button = null
+	for button: Button in _main.find_children("*", "Button", true, false):
+		if button.text == "Fire!" and button.is_visible_in_tree():
+			fire = button
+	assert_object(fire).is_not_null()
+	var at: Vector2 = fire.get_global_rect().get_center()
+	Boot.motion_canvas(_main.get_viewport(), at)
+	await Boot.settle(get_tree(), 3)
+	Boot.click_canvas(_main.get_viewport(), at, true)
+	_turn_with_r_held(tray)
+	await Boot.settle(get_tree(), 3)
+	Boot.click_canvas(_main.get_viewport(), at, false)
+	await Boot.settle(get_tree(), 120)
+	_assert_turned_then_fired()
+
+
+## Another player's table starts loading: a turn held with Shift+R lands, and the cursor turns nothing any more.
+func test_a_loading_partner_ends_a_turn_shift_and_r_hold() -> void:
+	var blocks := await _on_table(22.0, ObjectManager.MovementCap.ADVANCE)
+	var tray := blocks[0]
+	_main.object_manager.select_objects([tray])
+	await Boot.settle(get_tree(), 3)
+	_key(KEY_SHIFT)
+	_key(KEY_R, true, true)
+	assert_bool(_main.object_manager.turn_is_held()).is_true()
+	_main.object_manager.rotate_selected_group(10.0)
+	var turned := tray.rotation.y
+	_main.network_manager.session_busy_changed.emit(true)
+	assert_bool(_main.object_manager.turn_is_held()).is_false()
+	Boot.motion_canvas(_main.get_viewport(), Vector2(40.0, 40.0))
+	await Boot.settle(get_tree(), 10)
+	assert_float(absf(angle_difference(turned, tray.rotation.y))).override_failure_message("the block turned on").is_less(0.001)
+	_key(KEY_R, false)
+	_key(KEY_SHIFT, false)
+	_main.network_manager.session_busy_changed.emit(false)
