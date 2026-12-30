@@ -79,8 +79,6 @@ var _table_biome_presenter: TableBiomePresenter = null   # display only: the ref
 ## closing frame.
 var _closing := false
 
-# Group rotation state
-var _is_group_rotating: bool = false
 # Guard to prevent re-broadcasting remote dice rolls (avoids ping-pong loop)
 var _is_showing_remote_roll: bool = false
 # Guard while applying a peer's mirrored cup composition, so mirroring it doesn't re-broadcast.
@@ -1434,7 +1432,7 @@ func _solo_activate_one_ai_body(restart: GameUnit = null, over := Callable()) ->
 		# unit's name ("rushes → Snipers") even though it was heading for a marker, masking whether the AI ever
 		# contested the mission. When the tree routed toward an objective, say so; the enemy stays the combat
 		# target for any shooting that follows.
-		var goal_label: String = "an objective" if bool(report.get("to_objective", false)) else target.get_name()
+		var goal_label := ActIntent.goal_label(report, target.get_name())
 		if int(report.get("action", 0)) == AiDecision.Action.HOLD or (not has_move and not report.get("disembarked", false)
 				and AiActRecorder.rules_epoch >= AiActRecorder.EPOCH_199_MARK_GRANTS and report.get("action") in [AiDecision.Action.ADVANCE, AiDecision.Action.RUSH]):
 			# A HOLD has no move goal — the arrow printed the TREE's target while the weapon overlay could
@@ -1446,7 +1444,7 @@ func _solo_activate_one_ai_body(restart: GameUnit = null, over := Callable()) ->
 			# Community #164: when the official not-activated-first key walked past a NEARER
 			# enemy that already acted, say why — the by-the-book pick reads irrational silent.
 			var acts_soon: String = " — hits it before it acts" \
-				if bool(report.get("target_acts_soon", false)) and not bool(report.get("to_objective", false)) else ""
+				if bool(report.get("target_acts_soon", false)) and goal_label == target.get_name() else ""
 			# Release-pass find: solo AI units never write an 'activated' line — the stage-3
 			# expandable reasoning rides THIS narration line instead (click ▸ / hover).
 			battle_log.log_event(BattleLog.Category.MOVEMENT, "%s %s (→ %s)%s" % [
@@ -1921,15 +1919,20 @@ func hotseat_offer_coordinate(bearer: GameUnit) -> bool:
 	return true
 
 
-## A pending choice and a reserved activation both belong to this bearer and this round.
+## A pending choice and a reserved activation both belong to this bearer and this round. An open choice names its bearer itself.
 func _cancel_table_coordinate(undone: GameUnit = null) -> void:
-	if _table_coordinate_bearer_id == 0 or (undone != null and undone.get_instance_id() != _table_coordinate_bearer_id):
+	var picking := _solo_target_mode.has("coordinate")
+	var bearer_id: int = _solo_target_mode["unit"].get_instance_id() if picking else _table_coordinate_bearer_id
+	if bearer_id == 0 or (undone != null and undone.get_instance_id() != bearer_id):
 		return
 	_table_coordinate_bearer_id = 0
 	CoreActivation.choosing = ""
-	var picking := _solo_target_mode.has("coordinate")
 	if picking:
 		_solo_end_targeting()
+		if undone != null:
+			_solo_replied_ids.erase(undone.unit_id)   # its next activation is a new one: it is offered again and earns its reply
+			var table := _table_generation
+			(func() -> void: if table == _table_generation: _solo_pump()).call_deferred()   # a reply owed from before has waited for this choice
 	elif _solo_coordinate_hold_id != 0:
 		var receiver := instance_from_id(_solo_coordinate_hold_id) as GameUnit
 		_solo_coordinate_hold_id = 0
@@ -1951,12 +1954,12 @@ func _cancel_table_coordinate(undone: GameUnit = null) -> void:
 
 
 func _coordinate_blocks(unit: GameUnit) -> bool:
-	if not _solo_engine_automatic() or unit == null:
+	if unit == null:
 		return false
-	if _solo_target_mode.has("coordinate"):
+	if _solo_target_mode.has("coordinate"):   # against the computer too: its reply comes after the choice
 		hotseat_log_refusal("Coordinate: choose a friendly unit or decline first")
 		return true
-	if _solo_coordinate_hold_active() and _solo_coordinate_hold_id != unit.get_instance_id():
+	if _solo_engine_automatic() and _solo_coordinate_hold_active() and _solo_coordinate_hold_id != unit.get_instance_id():
 		var receiver := instance_from_id(_solo_coordinate_hold_id) as GameUnit
 		hotseat_log_refusal("Coordinate: %s activates next" % receiver.get_name())
 		return true
@@ -2047,8 +2050,23 @@ func _on_coordinate_answer(answer: Dictionary) -> void:
 		await _table_coordinate_done(bearer, null)
 
 
+## The unit whose player chooses is destroyed or back on its army tray: nobody is left who could choose. That is a no, as with Esc.
+## A guest's pick that is under way is the host's to answer.
+func _solo_coordinate_lost() -> bool:
+	if not _solo_target_mode.has("coordinate") or _solo_target_mode.has("asked"):
+		return false
+	var bearer: GameUnit = _solo_target_mode["unit"]
+	if not SoloController.unit_gone(bearer) and not SoloController.on_army_tray(bearer):
+		return false
+	_solo_end_targeting()
+	_solo_coordinate_decline(bearer)
+	return true
+
+
 ## Coordinate-mode click: one pick, and the receiver is the next unit the player plays.
 func _solo_coordinate_click(target: GameUnit) -> void:
+	if _solo_coordinate_lost():   # the loss came in this very frame
+		return
 	await _solo_coordinate_pick(_solo_target_mode.get("unit"), target)
 
 
@@ -2419,7 +2437,7 @@ func _solo_pump(restart: GameUnit = null) -> void:
 	# Coordinate: the receiver activates IMMEDIATELY — the AI's owed reply waits behind it. The
 	# hold releases itself the moment the receiver has acted (or died / left the table), so an
 	# abandoned hand-off can never strand the alternation.
-	if _solo_coordinate_hold_active():
+	if _solo_coordinate_hold_active() or _solo_target_mode.has("coordinate"):   # its pick or its no comes back here
 		return
 	# #196 belt-and-braces at the ONE place AI turns run: a controller whose ai_slot a
 	# human peer occupies (survivor of a solo session that rolled into hosting) never acts.
@@ -3657,7 +3675,7 @@ func _let_go() -> void:
 	if _ambush_placing != 0 and not _ambush_hosting:
 		_close_ambush_question()
 	SecondWindPrompt.close(self)
-	object_manager.put_back_what_is_held()
+	object_manager.put_down(true)
 	radial_menu_controller.close_menu()
 	radial_menu_controller.close_dialogs()
 
@@ -8684,7 +8702,7 @@ func _owner_choice(unit: GameUnit, id: String, options: Array, purpose: String, 
 	var table := _table_generation
 	var answer := await _owner_answer(unit, id, options, purpose, wounds, ctx, seat)
 	if table == _table_generation:   # never the places of another table
-		object_manager.put_back(stood)
+		object_manager.put_back(stood, not CoreActivation.names_places(answer), true)
 	return answer
 
 
@@ -12615,10 +12633,10 @@ func solo_begin_reinforcement(unit: GameUnit) -> void:
 		return
 	var ai: bool = _solo_is_ai_unit(unit)
 	var reason: String = SoloController.reinforcement_refusal(unit)
+	if reason.is_empty() and (ai or _solo_ai_busy): reason = "NACHTMAHR plays this unit" if ai else ActionReservation.COMPUTER_PLAYS
 	if not reason.is_empty():
 		if battle_log != null:
-			_log_rule_event(BattleLog.Category.GENERAL,
-				"Reinforcement: not now — %s" % reason, ai)
+			_log_rule_event(BattleLog.Category.GENERAL, "Reinforcement: not now — %s" % reason, ai)
 		_show_toast("Reinforcement: %s" % reason)
 		return
 	if CoreActivation.is_lifecycle_unit(self, unit):   # one-core P3 step 68 (O16): the sacrifice commits the unit's activation
@@ -13989,10 +14007,10 @@ func _unhandled_key_input(event: InputEvent) -> void:
 	var focus_owner := get_viewport().gui_get_focus_owner()
 	if focus_owner is LineEdit or focus_owner is TextEdit:
 		return
-	# Enter focuses the chat input during a live session (Esc inside it returns).
+	# Enter focuses the chat input during a live session (Esc inside it returns), but a place that waits for its Enter comes first.
 	if event is InputEventKey and event.pressed and not event.echo \
 			and event.keycode in [KEY_ENTER, KEY_KP_ENTER] \
-			and _chat_panel and _chat_panel.visible and _chat_input:
+			and _chat_panel and _chat_panel.visible and _chat_input and CoreActivation.replace_pick.is_empty():
 		_chat_input.grab_focus()
 		get_viewport().set_input_as_handled()
 		return
@@ -14001,9 +14019,8 @@ func _unhandled_key_input(event: InputEvent) -> void:
 		if not event.pressed:
 			# Stop group rotation when R or Shift is released
 			if event.keycode == KEY_R or event.keycode == KEY_SHIFT:
-				if _is_group_rotating:
+				if object_manager.group_turn_is_held():
 					object_manager.commit_rotation_capture()
-				_is_group_rotating = false
 			return
 
 		# Get cursor position on table for all operations
@@ -14083,9 +14100,8 @@ func _unhandled_key_input(event: InputEvent) -> void:
 			get_viewport().set_input_as_handled()
 		# Rotate selected group around first object (Shift+R) - continuous rotation
 		elif event.keycode == KEY_R and event.shift_pressed:
-			if not _is_group_rotating:
-				object_manager.begin_rotation_capture()
-			_is_group_rotating = true
+			if not object_manager.group_turn_is_held():
+				object_manager.begin_rotation_capture(true)
 			get_viewport().set_input_as_handled()
 		# Snap each movable piece to the nearest quarter turn.
 		elif event.keycode == KEY_R and event.ctrl_pressed and not event.shift_pressed:
@@ -14117,10 +14133,11 @@ func _unhandled_key_input(event: InputEvent) -> void:
 
 
 ## A drag or a placing the game has taken as an answer stands, and so does what was set up before play began: from here Ctrl+Z
-## finds no drag to take back. A drag nobody has confirmed yet keeps its take-back, and so do wounds, facing and markers.
-func answer_stands() -> void:
+## finds no drag to take back. A drag nobody has confirmed yet keeps its take-back, and so do wounds, facing and markers. Only the
+## turns of the figures `asked` since their question came (`since`, ticks in microseconds) go with it.
+func answer_stands(asked := {}, since := 0) -> void:
 	if undo_manager != null:
-		undo_manager.expire_move_takebacks()
+		undo_manager.expire_move_takebacks("", -1, asked, since)
 
 
 ## Reverts the most recent undoable action OWNED BY THIS PLAYER (Ctrl+Z). In
@@ -14179,12 +14196,13 @@ func _process(delta: float) -> void:
 			or _block_guide.unit.get_alive_count() == 0):
 		_clear_block_preview()
 	_check_fps_advisory()
+	_solo_coordinate_lost()
 	if _solo_target_mode.has("auto_point"):
 		_solo_auto_point_dwell()   # Automodus 1.8e: plan the Rush cell the cursor rests on
 	# Handle continuous group rotation (Shift+R held; add Ctrl to reverse).
 	# Regiment movement-tray blocks rotate by MOUSE control (cursor-follow), not a
 	# continuous spin — object_manager._rotate_regiments_to_cursor handles that path.
-	if _is_group_rotating and object_manager.turn_is_held():
+	if object_manager.group_turn_is_held():
 		var selected: Array[Node3D] = object_manager.rotation_objects()
 		if object_manager.is_selection_regiment_only():
 			object_manager.step_regiment_cursor_rotation(delta)
@@ -18266,6 +18284,9 @@ func _on_network_command(type: String, payload: Variant, _from_peer: int) -> voi
 	elif type == "objective_edit" and payload is Dictionary:
 		if network_manager != null and network_manager.is_multiplayer_active() and network_manager.is_host:
 			_apply_objective_edit(payload)
+	elif type == "objective_capture" and payload is Dictionary:
+		if network_manager != null and network_manager.is_multiplayer_active() and network_manager.is_host:
+			_apply_objective_capture(payload)
 	elif type == "request_game_state":
 		if network_manager.is_host and network_manager.is_peer_validated(_from_peer):   # it has passed the version handshake
 			await _send_join_state(_from_peer)
@@ -18555,7 +18576,7 @@ func _sync_state_to_peer(peer_id: int) -> bool:
 	state["turn_state"] = _hotseat_side_on_turn()   # 3.3a: the token rides the full-state push
 	_number_full_table(state, [peer_id])
 	state["ambush_placing"] = _ambush_placing
-	state["open_start"] = CoreActivation.told_start(network_manager.slot_for_peer(peer_id))
+	state["open_start"] = CoreActivation.start_for(self, network_manager.slot_for_peer(peer_id))
 	CoreActivation.AttackRecord.put_open_attack(self, network_manager.slot_for_peer(peer_id), state)
 	state["redeploy"] = _redeploy_setup.snapshot()
 	if _roll_off != null and opr_army_manager.is_deployment_phase():   # a late or rejoining guest sees the dice and the winner, not the button
@@ -20058,16 +20079,6 @@ func _on_deployment_type_changed(deployment_type: int) -> void:
 		_broadcast_table_settings(payload)
 
 
-## 0.05 inches in metres: the same-marker tolerance for a guest's objective edit.
-const OBJECTIVE_EDIT_SAME_SPOT_M := 0.05 * 0.0254
-
-## Index of the marker within the edit tolerance of `pos`, or -1.
-func _objective_index_near(world: Array, pos: Vector3) -> int:
-	for i in range(world.size()):
-		if (world[i] as Vector3).distance_to(pos) <= OBJECTIVE_EDIT_SAME_SPOT_M: return i
-	return -1
-
-
 ## The host's authoritative full list, sent after its own click or after applying a guest edit.
 func _broadcast_objectives_list() -> void:
 	if terrain_overlay == null or map_layout_editor == null or network_manager == null or not network_manager.is_multiplayer_active(): return
@@ -20087,10 +20098,10 @@ func _send_objective_edit(old_world: Array, new_world: Array) -> void:
 	var removed: Array = []
 	for i in range(old_world.size()):
 		var obj: Vector3 = old_world[i]
-		if _objective_index_near(new_world, obj) < 0: removed.append([obj.x, obj.y, obj.z])
+		if terrain_overlay.objective_index_near(new_world, obj) < 0: removed.append([obj.x, obj.y, obj.z])
 	for i in range(new_world.size()):
 		var obj: Vector3 = new_world[i]
-		if _objective_index_near(old_world, obj) < 0:
+		if terrain_overlay.objective_index_near(old_world, obj) < 0:
 			added.append([obj.x, obj.y, obj.z])
 	if added.is_empty() and removed.is_empty(): return
 	network_manager.send_command("objective_edit", {"add": added, "remove": removed}, 1)
@@ -20105,7 +20116,7 @@ func _apply_objective_edit(payload: Dictionary) -> void:
 	if removals is Array:
 		for removal in removals:
 			if not (removal is Array) or (removal as Array).size() < 3: continue
-			var idx := _objective_index_near(world, Vector3(float(removal[0]), float(removal[1]), float(removal[2])))
+			var idx: int = terrain_overlay.objective_index_near(world, Vector3(float(removal[0]), float(removal[1]), float(removal[2])))
 			if idx < 0: continue
 			world.remove_at(idx)
 			if idx < owners.size(): owners.remove_at(idx)
@@ -20114,7 +20125,7 @@ func _apply_objective_edit(payload: Dictionary) -> void:
 		for addition in additions:
 			if not (addition is Array) or (addition as Array).size() < 3: continue
 			var pos := Vector3(float(addition[0]), float(addition[1]), float(addition[2]))
-			if _objective_index_near(world, pos) >= 0: continue
+			if terrain_overlay.objective_index_near(world, pos) >= 0: continue
 			world.append(pos)
 			owners.append(0)
 	var table_inches: Array[Vector2] = []
@@ -20124,6 +20135,25 @@ func _apply_objective_edit(payload: Dictionary) -> void:
 	terrain_overlay.update_objectives(world, owners)
 	map_layout_editor.grid_container.queue_redraw()
 	_broadcast_objectives_list()
+
+
+## The host applies a guest's capture to its PRESENT marker list by the clicked spot, then publishes the resolved index.
+func _apply_objective_capture(payload: Dictionary) -> void:
+	if terrain_overlay == null or network_manager == null:
+		return
+	var spot_v: Variant = payload.get("spot")
+	if not (spot_v is Array) or (spot_v as Array).size() < 3:
+		return
+	var owner_v: Variant = payload.get("owner")
+	if not (owner_v is int or owner_v is float):
+		return
+	var spot := Vector3(float(spot_v[0]), float(spot_v[1]), float(spot_v[2]))
+	var owner_id := int(owner_v)
+	var index: int = terrain_overlay.objective_index_near(terrain_overlay.get_objectives(), spot)
+	if index < 0:
+		return
+	terrain_overlay.set_objective_owner(index, owner_id)
+	network_manager.broadcast_objective_owner(index, owner_id)
 
 
 ## Handle objectives change from Map Tool
