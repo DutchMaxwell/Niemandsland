@@ -51,9 +51,9 @@ static func follow(main, gu: GameUnit, charging := false) -> String:
 	var names := changed(s["others"], now).map(func(u: GameUnit) -> String: return u.get_name())
 	if names.is_empty():
 		return ""
-	# At rest first, the active unit's start places inside it: a figure of its own that another player holds goes back to its Start too.
-	var form: Dictionary = main.object_manager.read_at_rest(_form_now.bind(main, gu, s))
 	var core: Object = (main.solo_controller as SoloController)._core_node_ready()
+	# At rest first, the active unit's start places inside it: a figure of its own that another player holds goes back to its Start too.
+	var form: Dictionary = main.object_manager.read_at_rest(_form_now.bind(main, gu, s, core))
 	var h := int(core.capture_plain(form))
 	if h == 0:
 		push_error("TableWatch.follow: %s" % core.last_error())
@@ -94,7 +94,7 @@ static func _walk_fits(main, gu: GameUnit, s: Dictionary, core: Object, h: int) 
 ## The form of `gu`'s board with every other unit as it stands now, less what a one-time effect of this activation spent on it. The rows of
 ## `gu` and its joined Heroes stay, and so does what belongs to no unit (markers, the round's ledgers): nothing this activation did is read
 ## again. Only whom they see is, so they stand at their Start for that. All of it is back on return.
-static func _form_now(main, gu: GameUnit, s: Dictionary) -> Dictionary:
+static func _form_now(main, gu: GameUnit, s: Dictionary, core: Object) -> Dictionary:
 	var starts := CoreActivation.back_rows(gu)
 	var stood := starts.map(func(row: Array) -> Transform3D: return row[0].global_transform)
 	for row: Array in starts:
@@ -114,7 +114,6 @@ static func _form_now(main, gu: GameUnit, s: Dictionary) -> Dictionary:
 		u.unit_properties = props[u]
 	for i in starts.size():
 		starts[i][0].global_transform = stood[i]
-	var core: Object = (main.solo_controller as SoloController)._core_node_ready()
 	core.release(h)
 	# What the core hands out has no profiles: those are in the form it took.
 	var was: Dictionary = core.plain_of(int(s["handle"]))
