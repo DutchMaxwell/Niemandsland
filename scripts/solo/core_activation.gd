@@ -1637,6 +1637,9 @@ static func pick_post_melee(main, gu: GameUnit, hints: Array, retry := {}) -> St
 		main.battle_log.log_event(BattleLog.Category.MOVEMENT, "%s: automatic post-melee move for %s" % [
 			main._solo_owner_name(gu), gu.get_name()], true)
 	var ok := not out.is_empty() and str(out[0]) == "done"
+	# Up to 0.1 inch is no move, as at every drop: then each model is named where it stood. The way back to 1" from the enemy is owed however short it is.
+	var still := not block and not pullback and not stood.keys().any(func(nd: Variant) -> bool: return is_instance_valid(nd) \
+			and not main.object_manager.is_parked(nd) and not stands_at(nd.global_position, stood[nd][0]))
 	var pose: Dictionary = tray.core_pose() if tray != null else {}
 	if tray != null:
 		tray.global_transform = tray_stood
@@ -1646,7 +1649,7 @@ static func pick_post_melee(main, gu: GameUnit, hints: Array, retry := {}) -> St
 		var nd: Node3D = (alive[k] as ModelInstance).node
 		if nd == null or main.object_manager.is_parked(nd): continue   # removed meanwhile: the core takes a list without it
 		if ok:
-			var p: Vector3 = main.object_manager.resting_position(nd)
+			var p: Vector3 = stood[nd][0] if still and stood.has(nd) else main.object_manager.resting_position(nd)
 			spots.append("%d:%f,%f,%f" % [k, p.x, p.y, p.z])
 	main.object_manager.put_back(stood, not ok)
 	if block:   # the core judges the step: move or turn, never both
@@ -6821,6 +6824,11 @@ static func _open_own_steps(main, gu: GameUnit) -> bool:
 
 ## A model this near its start did not move (inches; the core's DROP_FLOOR_IN).
 const STOOD_IN := 0.1
+
+
+## Is `at` no more than that from `start`, over the table? (metres; our slack: exactly 0.1 inch reads as 0.10000005 here)
+static func stands_at(at: Vector3, start: Vector3) -> bool:
+	return Vector2(at.x - start.x, at.z - start.z).length() * METERS_TO_INCHES <= STOOD_IN + 0.001
 
 
 static func _begin_last_move(main, gu: GameUnit, inches: float, rule: String, what: String, step := false, own := {}) -> void:
