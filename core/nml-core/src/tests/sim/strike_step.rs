@@ -101,7 +101,7 @@ fn in_a_joined_unit_who_struck_has_shot() {
         ([true, true], [false, false], [true, true]), ([false, false], [false, true], [false, true])] {
         let (marks, stepped, log) = struck(strikes, guns, NEW);
         assert_eq!(marks, wanted, "strikes {strikes:?}, guns {guns:?}: {log:?}");
-        assert_eq!(stepped, [wanted == [true, true]; 2], "the computer steps when both may, strikes {strikes:?}, guns {guns:?}: {log:?}");
+        assert_eq!(stepped, wanted, "the computer steps with those who have shot, strikes {strikes:?}, guns {guns:?}: {log:?}");
         assert_eq!(struck(strikes, guns, NEW - 1).0, [false, false], "older games keep no mark");
     }
 }

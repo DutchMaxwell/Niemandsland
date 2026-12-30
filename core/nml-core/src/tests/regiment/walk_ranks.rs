@@ -66,7 +66,7 @@ fn walk(hero: Option<f64>, legs: &[(f64, f64)], lost: usize, made: f64, ranks: O
     Rc::make_mut(&mut st.radii)[0].truncate(left);
     let at: Vec<[f64; 3]> = st.positions[0].iter().chain(&st.positions[1]).map(moved).collect();
     let anchor = [centre[0] + s * made * BASE / 2.0, 0.0, centre[1] + c * made * BASE / 2.0];
-    let pose = BlockPose { anchor, facing_rad: facing, ranks };
+    let pose = BlockPose { anchor, facing_rad: facing, ranks, walk: None };
     let statics = vec![crate::unit::UnitStatic { name: "Block".into(), ..Default::default() }; 4];
     let seams = crate::plan::table_step_seams(crate::io::Seams { rules_epoch: MOVE, tray_exact: true, hero_attach: true, ..Default::default() });
     let paid = Input::Paid { start: true, dangerous: true, beats: false, surprise: true, pre_melee: [0, 0], wounds_start: None, bounding_in: 0.0.into() };
@@ -155,7 +155,7 @@ fn charge(ranks: Option<u8>) -> ActStep {
 /// then the Charge on unit 1.
 fn drop_and_charge(st: State, b: crate::regiment::Block, end: crate::regiment::Block, ranks: Option<u8>) -> ActStep {
     let at: Vec<[f64; 3]> = st.positions[0].iter().map(|&p| end.to_world(b.to_local(p))).collect();
-    let pose = BlockPose { anchor: end.to_world([0.0, b.half_extents[1]]), facing_rad: end.facing_rad, ranks };
+    let pose = BlockPose { anchor: end.to_world([0.0, b.half_extents[1]]), facing_rad: end.facing_rad, ranks, walk: None };
     let statics = vec![crate::unit::UnitStatic { name: "Block".into(), ..Default::default() }];
     // from this epoch the block also steps back as one after the melee
     let epoch = crate::acts::PENDING_EPOCH_AOFR_RIGID_SEPARATION;
@@ -212,7 +212,7 @@ fn a_charge_at_the_end_of_its_band_lands_on_its_side_after_three_ranks_are_lost(
 fn a_wobble_that_is_walked_straight_is_no_turn() {
     let st = six(None);
     let drop = |facing_rad: f64, hold| {
-        let pose = BlockPose { anchor: [0.0, 0.0, FRONT_Z + 2.0 * IN2M], facing_rad, ranks: None };
+        let pose = BlockPose { anchor: [0.0, 0.0, FRONT_Z + 2.0 * IN2M], facing_rad, ranks: None, walk: None };
         crate::regiment::drop_turns(&st, 0, pose, hold)
     };
     assert!(!drop(0.001, false), "a corner moves less than 0.01\"");
@@ -234,7 +234,7 @@ fn read_with(n: usize, alive: usize, hero: Option<(f64, bool)>, named: u8) -> u8
     if let Some(pose) = st.regiment[0].as_mut() {
         pose.start_models = n as u16;
     }
-    let pose = BlockPose { anchor: [0.0, 0.0, FRONT_Z], facing_rad: 0.0, ranks: Some(named) };
+    let pose = BlockPose { anchor: [0.0, 0.0, FRONT_Z], facing_rad: 0.0, ranks: Some(named), walk: None };
     crate::regiment::ranks(&crate::regiment::walked(&st, 0, Some(pose)), 0).expect("a block")
 }
 
@@ -262,7 +262,7 @@ fn a_number_is_never_below_the_ranks_that_stand() {
 fn a_row_a_wobble_off_the_start_names_no_depth() {
     let mut st = six(None);
     st.regiment[0].as_mut().expect("a block").facing_rad = 0.001;
-    let row = |facing_rad: f64| BlockPose { anchor: [0.0, 0.0, FRONT_Z], facing_rad, ranks: Some(2) };
+    let row = |facing_rad: f64| BlockPose { anchor: [0.0, 0.0, FRONT_Z], facing_rad, ranks: Some(2), walk: None };
     let read = |facing_rad: f64| crate::regiment::turned_with(&st, 0, &[row(facing_rad)]).and_then(|p| p.ranks);
     assert_eq!(read(0.0), None, "a corner moves less than 0.01\"");
     assert_eq!(read(35f64.to_radians()), Some(2), "a turn still names its depth");

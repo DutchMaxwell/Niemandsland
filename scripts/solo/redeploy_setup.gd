@@ -113,6 +113,7 @@ func _answer(main: Node, pid: int, unit_id: String) -> void:
 	_apply(main, pid, unit_id)
 	if main.network_manager != null and main.network_manager.is_multiplayer_active():
 		main.network_manager.send_command("redeploy_step", {"pid": pid, "unit": unit_id})
+		if main.has_method("_broadcast_coop_room_state"): main._broadcast_coop_room_state()
 
 
 func skip_gone(main: Node) -> void:
