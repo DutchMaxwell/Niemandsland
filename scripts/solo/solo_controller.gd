@@ -8024,8 +8024,8 @@ static func _gate_in(v: float) -> String:
 	return str(int(v)) if is_equal_approx(v, floorf(v)) else "%.1f" % v
 
 
-## Live bases of one slot's units on the table as [{"pos", "radius", "scout", "vanguard"}], optionally without one
-## unit. A model still on its side tray (off the table) is no deployed unit. `scout` and `vanguard` are the core
+## Live bases of the units of `slot`'s side (`_side_units`: both partners in co-op) on the table as [{"pos", "radius", "scout",
+## "vanguard"}], optionally without one unit. A model still on its side tray (off the table) is no deployed unit. `scout` and `vanguard` are the core
 ## doors' facts (`NmlCore.deploy_scout`, `NmlCore.deploy_unit_kind`); filtering enemy bases for a rule belongs to
 ## the core (`NmlCore.deploy_place`).
 func bases_of_slot(slot: int, except_unit: GameUnit = null) -> Array:
@@ -8033,7 +8033,7 @@ func bases_of_slot(slot: int, except_unit: GameUnit = null) -> Array:
 	if army_manager == null:
 		return out
 	var half := _table_half_extents()
-	for u in army_manager.get_game_units_for_player(slot):
+	for u in _side_units(slot):
 		var gu := u as GameUnit
 		if gu == null or gu == except_unit or gu.get_alive_count() <= 0 or off_field(gu):
 			continue
