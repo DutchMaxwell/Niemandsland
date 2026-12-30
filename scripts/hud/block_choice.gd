@@ -17,16 +17,19 @@ var _view: Array   # what the card was placed beside, on the screen. The camera 
 
 
 ## `band_in`: how far loose models may move (inches). `back`: they must move back, so they cannot stay. `step`: why they may make a step
-## of their own. The game has no place for that one, so the player's only other answer is to stay.
-func _init(gu: GameUnit, block: RegimentTray, shaken := false, band_in := 3.0, back := false, step := "") -> void:
+## of their own (`band_in` 0: it names more than one distance itself). The game has no place for that one, so the player's only other answer
+## is to stay.
+func _init(gu: GameUnit, block: RegimentTray, shaken := false, band_in := 3.0, back := false, step := "", title := "After melee") -> void:
 	unit = gu
 	tray = block
 	cancel_value = "stay"
 	if block == null:
 		var why := ('%s must move back to 1" from the enemy.' if back else "%s destroyed the enemy unit.") % unit.get_name()
 		var other := "Move for me" if step.is_empty() else "Stay"
-		super("After melee", (why if step.is_empty() else step) + '\nDrag the models up to %s", then confirm the place%s.\nEnter = Confirm place, Esc = %s.'
-			% [("%.2f" % band_in).trim_suffix(".00"), "" if back else ", or stay", other], "Confirm place", other)
+		var piece := "models" if RegimentTray.trays_of(unit.get_alive_models_with_attached()).is_empty() else "unit"
+		var far := "" if band_in == 0.0 else ' up to %s"' % ("%.2f" % band_in).trim_suffix(".00")
+		super(title, (why if step.is_empty() else step) + '\nDrag the %s%s, then confirm the place%s.\nEnter = Confirm place, Esc = %s.'
+			% [piece, far, "" if back else ", or stay", other], "Confirm place", other)
 		ok_value = "done"
 		cancel_value = "auto"
 		find_child("CloseButton", true, false).visible = false   # the card stands until the move is answered
@@ -51,6 +54,30 @@ func stand_beside(main, out: Array, band_in: float) -> void:
 	main.add_child(self)
 	($Shield as Control).mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_process(0.0)
+
+
+## The open last move of an activation, `last` of the rules core's door: the step after a shot, or a Dash. The card stands as long as that is
+## open. The place is confirmed by the End of the activation; to stay takes the drags back first. An End that is refused leaves the card.
+## When the host is away it goes with the other questions, and comes back with the step.
+func ask_last_move(main, last: Dictionary) -> void:
+	CoreActivation.last_card = self
+	add_to_group(&"table_question")
+	stand_beside(main, [], last["in"])
+	var units: Array = [unit] + unit.get_attached_heroes()
+	var asked: Dictionary = main.object_manager.loose_places(unit)
+	var since := Time.get_ticks_usec()
+	while is_same(CoreActivation.open_last_move(unit), last) and not is_queued_for_deletion():
+		if not loose.is_empty():
+			var stays := str(loose[0]) != "done"
+			loose.clear()
+			main.object_manager.put_down(stays, stays)
+			if stays:
+				main.undo_manager.undo_since(units, asked, since)
+			main.radial_menu_controller.card_end_activation(unit)
+		await get_tree().process_frame
+	if not is_queued_for_deletion():
+		main.answer_stands(asked, since)   # the last move is over, and with it the turns of its loose figures
+	queue_free()
 
 
 ## Loose models: beside them and every place they may reach, on the side of the screen with more room. The player may turn and move

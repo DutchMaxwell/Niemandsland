@@ -139,6 +139,21 @@ func redo_for(peer_id: int) -> String:
 	return ""
 
 
+## Takes back each drag of `units` and each turn of theirs or of the figures `asked` made after `since`, the last one first, as Ctrl+Z does.
+## The rest of the history stays.
+func undo_since(units: Array, asked: Dictionary, since: int) -> void:
+	for i in range(_undo_stack.size() - 1, -1, -1):
+		var action := _undo_stack[i]
+		var turn := action as RotateAction
+		if units.any(func(u: GameUnit) -> bool: return action is MoveTakebackAction and action.unit_key == u.unit_id or turn != null and u in turn.blocks) \
+				or turn != null and turn.made_at >= since and turn._objects.any(func(o: Variant) -> bool: return asked.has(o)):
+			_undo_stack.remove_at(i)
+			action.undo()
+			action_undone.emit(action.description)
+	expire_move_takebacks(units[0].unit_id, -1, asked, since)   # a turn that was taken back before is not made again
+	_emit_changed()
+
+
 ## #162 — the take-back window closes: dice hit the tray, the next activation /
 ## round began, or the game took the drag as an answer (`main.answer_stands`).
 ## Remove moves and block turns (optionally only one unit's) from both stacks.
@@ -151,6 +166,9 @@ func expire_move_takebacks(unit_key: String = "", keep_drop_id := -1, asked := {
 			var a := stack[i]
 			var turn := a as RotateAction
 			var move := a as MoveTakebackAction
+			# The open last move of an activation keeps its own, whatever is rolled or moved beside it: to stay takes each back.
+			if unit_key.is_empty() and (move != null and CoreActivation.last_move_open(move._moved_unit) or turn != null and turn.blocks.any(CoreActivation.last_move_open)):
+				continue
 			if turn != null and keep_drop_id >= 0 and turn.drop_id == keep_drop_id:
 				continue
 			var of_the_question := turn != null and turn.made_at >= since and turn._objects.any(func(o: Variant) -> bool: return asked.has(o))
@@ -218,6 +236,9 @@ class UndoableAction:
 
 	func _is_gone(node: Variant) -> bool:
 		return not is_instance_valid(node) or (node is Node and (node as Node).is_queued_for_deletion())
+
+	func _keeps_its_pose(node: Variant) -> bool:
+		return _is_gone(node) or ObjectManager.is_parked(node)
 
 
 ## Moves a set of objects between recorded start and end positions.
@@ -324,7 +345,7 @@ class MoveTakebackAction extends UndoableAction:
 					_net.broadcast_unit_property(unit, key, previous.get(key))
 		for i in _models.size():
 			var obj: Node3D = _models[i]
-			if _is_gone(obj):
+			if _keeps_its_pose(obj):
 				continue
 			obj.global_position = _from_pos[i]
 			obj.rotation.y = _from_rot[i]
@@ -391,7 +412,7 @@ class RotateAction extends UndoableAction:
 	func _apply(rotations: Array[float]) -> void:
 		for i in _objects.size():
 			var obj: Node3D = _objects[i]
-			if _is_gone(obj):
+			if _keeps_its_pose(obj):
 				continue
 			obj.rotation.y = rotations[i]
 			if _net != null and _net.is_multiplayer_active() and obj.has_meta("network_id"):
