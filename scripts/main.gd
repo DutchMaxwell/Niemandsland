@@ -10064,6 +10064,26 @@ func solo_auto_eligible(unit: GameUnit) -> bool:
 ## The pre-attack cast-window ask (decision "Vorfrage"): true → the player casts first. Asked at
 ## most once per unit per round, and only when the unit's caster can actually afford a spell.
 var _solo_cast_asked: Dictionary = {}   # instance_id → round the ask happened
+var _solo_caster_choice_running := false
+
+
+## Whether `member` can pay for at least one untried spell of this activation.
+func _solo_caster_can_pay(unit: GameUnit, member: GameUnit) -> bool:
+	var spells: Array = SpellsRegistry.spells_for_unit(member)
+	if spells.is_empty():
+		spells = SpellsRegistry.spells_for_unit(unit)
+	if spells.is_empty():
+		return false
+	var tried := CoreActivation.tried_spells(self, unit, member)
+	var prices := CoreActivation.cast_payers(solo_controller, member,
+		spells.map(func(s: Dictionary) -> int: return int(s.get("threshold", 99))))
+	for sp in spells:
+		var sd := sp as Dictionary
+		if tried.has(str(sd.get("name", ""))):
+			continue
+		if not (prices[int(sd.get("threshold", 99))] as Array).is_empty():
+			return true
+	return false
 
 
 func _solo_confirm_cast_first(unit: GameUnit) -> bool:
@@ -10072,29 +10092,33 @@ func _solo_confirm_cast_first(unit: GameUnit) -> bool:
 	var rnd: int = opr_army_manager.current_round
 	if int(_solo_cast_asked.get(unit.get_instance_id(), -1)) == rnd:
 		return false
-	var member := RadialMenu._caster_member_of(unit)
-	if member == null:
+	var casters := RadialMenu.caster_members_of(unit, true)
+	if casters.is_empty():
 		return false
-	var spells: Array = SpellsRegistry.spells_for_unit(member)
-	if spells.is_empty():
-		spells = SpellsRegistry.spells_for_unit(unit)
-	var tried := CoreActivation.tried_spells(self, unit, member)
 	_ensure_solo_controller()
-	var prices := CoreActivation.cast_payers(solo_controller, member, spells.map(func(s: Dictionary) -> int: return int(s.get("threshold", 99))))
 	var affordable := false
-	for sp in spells:
-		var sd := sp as Dictionary
-		if tried.has(str(sd.get("name", ""))):
-			continue
-		if not (prices[int(sd.get("threshold", 99))] as Array).is_empty():
+	for member in casters:
+		if _solo_caster_can_pay(unit, member):
 			affordable = true
 			break
 	if not affordable:
 		return false
 	_solo_cast_asked[unit.get_instance_id()] = rnd
+	var detail := ""
+	if casters.size() == 1:
+		var member := casters[0]
+		detail = "%s can still cast (%d token%s left)." % [
+			member.get_name(), member.casts_current, ("" if member.casts_current == 1 else "s")]
+	else:
+		var names := PackedStringArray()
+		var pools := PackedStringArray()
+		for member in casters:
+			names.append(member.get_name())
+			pools.append("%s: %d" % [member.get_name(), member.casts_current])
+		detail = "%s can still cast (tokens left — %s)." % [" and ".join(names), ", ".join(pools)]
 	var cast_first: bool = await _solo_ask("Cast window",
-		"%s can still cast (%d token%s left).\nSpells must be cast BEFORE attacking (%s) — after this attack the window is gone." % [
-		member.get_name(), member.casts_current, ("" if member.casts_current == 1 else "s"), OPRApiClient.rules_cite(RulesRegistry.system_of_unit(unit))],
+		"%s\nSpells must be cast BEFORE attacking (%s) — after this attack the window is gone." % [
+		detail, OPRApiClient.rules_cite(RulesRegistry.system_of_unit(unit))],
 		"Cast first", "Attack without casting")
 	if battle_log != null:
 		battle_log.log_event(BattleLog.Category.GENERAL,
@@ -10587,6 +10611,24 @@ func _solo_show_auto_preview(target: GameUnit) -> void:
 		landing_preview.show_preview(preview.get("landing", []), preview.get("lines", []))
 
 
+## Asks which of the unit's casters casts (a Caster Group and its joined Hero both stand).
+func _solo_pick_caster(casters: Array[GameUnit]) -> GameUnit:
+	var card := PromptCard.new("Who casts?", "Each caster has their own spell tokens and spells.", "", "Cancel")
+	card.cancel_value = null
+	for c in casters:
+		var b := HouseStyle.action_line("%s (%d)" % [c.get_name(), c.casts_current])
+		b.pressed.connect(card.resolve.bind(c))
+		card.rows.add_child(b)
+	add_child(card)
+	var owner_key := _bind_owner_cancel(func() -> void:
+		if is_instance_valid(card):
+			card.resolve(null))
+	var chosen: Variant = await card.answer(null)
+	if not owner_key.is_empty():
+		_solo_owner_cancel.erase(owner_key)
+	return chosen as GameUnit
+
+
 ## Spell wave F2 — the human cast flow entry (radial "Cast"): spell picker (live army-book text,
 ## affordability-gated) -> targeting mode "cast" with the LEGAL candidates precomputed -> click a
 ## target -> boost tableau -> AI counter-interference (shown AFTER commit, rules-sequential) ->
@@ -10614,14 +10656,27 @@ func solo_begin_cast(unit: GameUnit) -> void:
 	if _shaken_attack_refused(unit):
 		return
 	# No activation door here (D23): the spell picker commits nothing — _run_human_cast begins it.
-	var member := RadialMenu._caster_member_of(unit)
-	if member == null:
+	var casters := RadialMenu.caster_members_of(unit, true)
+	if casters.is_empty():
 		if battle_log != null:
 			var foreign := RadialMenu.foreign_caster_of(unit)
 			battle_log.log_event(BattleLog.Category.GENERAL,
 				("%s belongs to P%d" % [foreign.get_name(), int(foreign.unit_properties.get("player_id", 0))]) if foreign != null
 				else ("%s has no caster with spell tokens" % unit.get_name()))
 		return
+	var member: GameUnit = casters[0]
+	if casters.size() > 1:
+		if _solo_caster_choice_running:
+			return
+		var table := _table_generation
+		var was_open := CoreActivation.session_open(unit.unit_id)
+		_solo_caster_choice_running = true
+		member = await _solo_pick_caster(casters)
+		_solo_caster_choice_running = false
+		if member == null or table != _table_generation or _solo_leaving or _solo_game_finished \
+				or unit.is_activated or (was_open and not CoreActivation.session_open(unit.unit_id)) \
+				or not RadialMenu.caster_members_of(unit).has(member):
+			return
 	var spells: Array = SpellsRegistry.spells_for_unit(member)
 	if spells.is_empty():
 		spells = SpellsRegistry.spells_for_unit(unit)
