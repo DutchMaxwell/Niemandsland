@@ -32,6 +32,7 @@ func refuses_start(main: Node, slot: int = -1) -> bool:
 	if _asking or (not _before.is_empty() and not _settle(main)):
 		return true
 	_computer_turns(main)
+	skip_gone(main)
 	if _turns.is_empty():
 		main.solo_controller._redeploy_done = true   # answered at this gate: no second pass at the start
 		return false
@@ -112,6 +113,18 @@ func _answer(main: Node, pid: int, unit_id: String) -> void:
 	_apply(main, pid, unit_id)
 	if main.network_manager != null and main.network_manager.is_multiplayer_active():
 		main.network_manager.send_command("redeploy_step", {"pid": pid, "unit": unit_id})
+		if main.has_method("_broadcast_coop_room_state"): main._broadcast_coop_room_state()
+
+
+func skip_gone(main: Node) -> void:
+	var net: Node = main.network_manager
+	if net == null or not net.is_multiplayer_active() or not net.is_host: return
+	var live: Array = net.peer_to_slot.values() + net.seats_away.keys()
+	while not _turns.is_empty() and not live.any(func(s: Variant) -> bool: return not main.solo_ai_slots.has(int(s)) and main.side_for_slot(int(s)) == int(_turns[0])):
+		var gone: int = _turns[0]
+		_apply(main, gone, "")
+		net.send_command("redeploy_step", {"pid": gone, "unit": ""})
+		_computer_turns(main)
 
 
 ## The other machine's answer: only from that player's own peer and only about his own unit. The waiting side is told.
@@ -120,7 +133,7 @@ func apply_remote(main: Node, payload: Dictionary, from_peer: int) -> void:
 	var unit_id := str(payload.get("unit", ""))
 	var sender := int(main.network_manager.peer_to_slot.get(from_peer, 1 if from_peer == 1 else 0))
 	var unit := main.opr_army_manager.game_units.get(unit_id) as GameUnit
-	if main.side_for_slot(sender) != pid or (not unit_id.is_empty() and (unit == null or main.side_for_slot(int(unit.unit_properties.get("player_id", 0))) != pid)):
+	if (not (from_peer == 1 and unit_id.is_empty() and pid != main.side_for_slot(int(main.network_manager.get_my_player_slot()))) and main.side_for_slot(sender) != pid) or (not unit_id.is_empty() and (unit == null or main.side_for_slot(int(unit.unit_properties.get("player_id", 0))) != pid)):
 		push_warning("[Network] Dropped a Re-Deployment answer from peer %d for player %d" % [from_peer, pid])
 		return
 	if _answers.has([pid, unit_id]): return   # delivered twice: a unit is deployed again once, a side passes once

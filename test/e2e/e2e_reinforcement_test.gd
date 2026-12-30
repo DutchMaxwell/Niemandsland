@@ -28,6 +28,7 @@ var _runner: GdUnitSceneRunner
 var _main: Node
 var _root_before: Array
 var _tmp_saves: Array = []
+var _picked: Array = []
 
 
 func before_test() -> void:
@@ -39,6 +40,8 @@ func before_test() -> void:
 	SoloHarness.start(_main, [2])
 	_main.opr_army_manager.game_phase = OPRArmyManager.GamePhase.PLAYING
 	SoloHarness.instant(_main)
+	_picked.clear()
+	_menu().action_selected.connect(func(id: String, _ctx: Dictionary) -> void: _picked.append(id))
 
 
 func after_test() -> void:
@@ -323,6 +326,37 @@ func test_a_joined_hero_without_the_rule_blocks_it_out_loud() -> void:
 	await E2EBoot.settle(get_tree())
 
 
+## Army books 3.6.1: "a unit where all models have this rule". No printed Hero has it, so a living one blocks the unit; once he has
+## fallen every model left has it. When the whole unit is destroyed it is not noted who fell last, so the answer stays no.
+func test_a_fallen_hero_blocks_no_shaken_unit(whole_unit: bool, test_parameters := [[false], [true]]) -> void:
+	var u := _carrier("Clan Rats", 3)
+	u.is_shaken = true
+	var hero := _reg(E2EBoot.make_unit(_main, 1, "Warlord", [Vector3(0.1, 0.0, 0.0)]))
+	hero.unit_properties["special_rules"] = ["Hero"]
+	EquipmentDistributor.attach_hero_to_unit(hero, u)
+	assert_str(SoloController.reinforcement_refusal(u)).contains("Warlord")
+	for m: ModelInstance in hero.models + (u.models if whole_unit else []):
+		m.apply_damage(m.wounds_current)
+
+	await _main.solo_begin_reinforcement(u)
+
+	if whole_unit:
+		assert_str(_log_text()).contains("joined to Warlord, who does not have Reinforcement")
+		assert_int(SoloController.reinforcement_due_round(u)).is_equal(-1)
+	else:
+		var due: int = _main.opr_army_manager.current_round + 1
+		assert_int(SoloController.reinforcement_due_round(u)).override_failure_message(_log_text()).is_equal(due)
+		assert_int(u.get_alive_count()).is_equal(0)
+		await ArrivalFacade.reinforcement_round_start(_main, due)
+		var copy: GameUnit = _copy_of(u)
+		assert_object(copy).override_failure_message(_log_text()).is_not_null()
+		if copy != null:
+			assert_int(copy.get_alive_count()).is_equal(3)
+			assert_array(copy.get_attached_heroes()).is_empty()
+		assert_int(hero.get_alive_count()).is_equal(0)
+	await E2EBoot.settle(get_tree())
+
+
 func test_the_returning_copy_really_loses_the_rule() -> void:
 	var u := _carrier("Clan Rats", 3)
 	u.is_shaken = true
@@ -559,3 +593,115 @@ func test_a_full_strip_loses_the_return_at_the_round_start() -> void:
 	_main.opr_army_manager.current_round = due + 1
 	await ArrivalFacade.round_start(_main, due + 1)
 	assert_object(_copy_of(u)).override_failure_message("the lost return came back a round later").is_null()
+
+
+# === 8. A DESTROYED CARRIER ASKS FROM ITS PARKED MODEL OR THE ARMY TRAY =====================
+
+func _destroyed_carrier() -> GameUnit:
+	if not _main.opr_army_manager.army_trays.has(1) or not is_instance_valid(_main.opr_army_manager.army_trays[1]):
+		_main.opr_army_manager._create_army_tray(1, "Test Army P1", Color(0.75, 0.35, 0.2))
+	var u := _carrier("Clan Rats", 2)
+	for m in u.models:
+		var mi := m as ModelInstance
+		mi.is_alive = false
+		mi.wounds_current = 0
+		_main.opr_army_manager.set_loose_model_dead(mi.node, 1, true, u.unit_id)
+	await E2EBoot.settle(get_tree())
+	return u
+
+
+func _menu() -> RadialMenu:
+	return _main.radial_menu_controller.radial_menu
+
+
+func _open_menu_on(objects: Array) -> void:
+	_main.object_manager.context_menu_requested.emit(Vector2(960, 520), objects)
+	await get_tree().create_timer(0.2).timeout
+	await _runner.simulate_frames(2)
+
+
+func _menu_item(id: String) -> RadialMenu.RadialMenuItem:
+	for it in _menu()._items:
+		if (it as RadialMenu.RadialMenuItem).id == id:
+			return it
+	return null
+
+
+func _menu_ids() -> Array:
+	var out: Array = []
+	for it in _menu()._items:
+		out.append(str((it as RadialMenu.RadialMenuItem).id))
+	for it in (_menu().get("_tier") if _menu().get("_tier") != null else []):
+		out.append(str((it as RadialMenu.RadialMenuItem).id))
+	return out
+
+
+func _reach_point(id: String) -> Vector2:
+	var m := _menu()
+	var tier: Variant = m.get("_tier")
+	if tier != null:
+		var k := 0
+		for it in tier:
+			if str((it as RadialMenu.RadialMenuItem).id) == id:
+				return m.get_global_transform_with_canvas() * (m.get("_pills")[k] as Rect2).get_center()
+			k += 1
+	var n := m._items.size()
+	for i in n:
+		if (m._items[i] as RadialMenu.RadialMenuItem).id == id:
+			var a := -PI / 2.0 + i * TAU / n
+			var local := m._center_pos + Vector2(cos(a), sin(a)) * (m.menu_radius + m.center_radius) / 2.0
+			return m.get_global_transform_with_canvas() * local
+	return Vector2.INF
+
+
+func _pick(id: String) -> bool:
+	var vp := _menu().get_viewport()
+	if _menu_ids().has(id) and _menu().get("_tier") != null:
+		E2EBoot.motion_canvas(vp, _reach_point("more"))
+		await _runner.simulate_frames(1)
+	var at := _reach_point(id)
+	if at == Vector2.INF:
+		return false
+	_picked.clear()
+	E2EBoot.motion_canvas(vp, at)
+	await _runner.simulate_frames(1)
+	E2EBoot.click_canvas(vp, at, true)
+	E2EBoot.click_canvas(vp, at, false)
+	await _runner.simulate_frames(5)
+	return _picked == [id]
+
+
+func test_a_destroyed_carrier_can_reinforce_from_its_parked_model() -> void:
+	var u := await _destroyed_carrier()
+	await _open_menu_on([(u.models[0] as ModelInstance).node])
+	var item := _menu_item("reinforce")
+	assert_object(item).override_failure_message(
+		"a destroyed carrier's parked model offered no Reinforce: %s" % [_menu_ids()]).is_not_null()
+	if item == null:
+		return
+	assert_bool(item.enabled).is_true()
+	assert_bool(await _pick("reinforce")).override_failure_message("real Reinforce pick on the parked model failed").is_true()
+	assert_int(SoloController.reinforcement_due_round(u)) \
+		.is_equal(_main.opr_army_manager.current_round + 1)
+	assert_str(_log_text()).contains("is removed from the table as destroyed (it was already destroyed)")
+	await E2EBoot.settle(get_tree())
+
+
+func test_a_destroyed_carrier_can_reinforce_from_the_army_tray() -> void:
+	var u := await _destroyed_carrier()
+	var tray: Node3D = _main.opr_army_manager.army_trays[1]
+	await _open_menu_on([tray])
+	var id := "reinforce_unit_%s" % u.unit_id
+	var item := _menu_item(id)
+	assert_object(item).override_failure_message(
+		"a destroyed carrier's army tray offered no Reinforce: %s" % [_menu_ids()]).is_not_null()
+	if item == null:
+		return
+	assert_bool(item.enabled).is_true()
+	assert_object(_menu_item("return_unit_%s" % u.unit_id)).override_failure_message(
+		"the army tray's Return entry disappeared").is_not_null()
+	assert_bool(await _pick(id)).override_failure_message("real Reinforce pick on the army tray failed").is_true()
+	assert_int(SoloController.reinforcement_due_round(u)) \
+		.is_equal(_main.opr_army_manager.current_round + 1)
+	assert_str(_log_text()).contains("is removed from the table as destroyed (it was already destroyed)")
+	await E2EBoot.settle(get_tree())

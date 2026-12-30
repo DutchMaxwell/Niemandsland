@@ -100,6 +100,7 @@ const SYNCABLE_UNIT_PROPERTIES: PackedStringArray = [
 	"speed_debuff",  # Pending live slots and card numbers. Null clears the entire row.
 	"spot_markers",     # Precision Spotter marks (int). The token on the table is a plain boolean.
 	"ambush_arrived_round",  # the round a unit arrived from Ambush / Reinforcement (int): the seize lock and the arrival bonuses read it
+	"mission_reserve",       # D8a mission reserve hold (bool / erased on arrival): cleared on the arriving owner's table too
 	"tag_markers",      # Precision Tag marks (int) — the Spotter pool's once-per-game sister.
 	"piercing_spot_markers",  # Piercing Spotter marks (int), apart from the Tag pool: an attack removes any number of them.
 	"piercing_tag_markers",  # Piercing Tag / Target pool (int) — the AI answers each human on that human's machine (co-op).

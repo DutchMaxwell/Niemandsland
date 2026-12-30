@@ -553,6 +553,17 @@ pub fn hit_and_run_of(statics: &[UnitStatic], state: &State, unit: &str, terrain
     d.set("move_in", a.move_in);
     d.set("dice", a.dice);
     d.set("units", &units);
+    d.set("marks", &marks_dict(state, &a.marks));
+    d
+}
+
+/// The marks a step has set, `{unit: {mark: round}}`.
+fn marks_dict(state: &State, marks: &[(usize, &'static str, i64)]) -> VarDictionary {
+    let mut d = VarDictionary::new();
+    for (u, ..) in marks {
+        let own: VarDictionary = marks.iter().filter(|m| m.0 == *u).map(|m| (m.1.to_variant(), m.2.to_variant())).collect();
+        d.set(state.key(*u), &own);
+    }
     d
 }
 
@@ -567,7 +578,7 @@ pub fn dash_step_of(statics: &[UnitStatic], state: &State, unit: &str, terrain: 
     }
     let mut d = VarDictionary::new();
     d.set("ok", true); d.set("moved", a.moved); d.set("rule", a.rule.as_str());
-    d.set("inches", a.inches); d.set("dice", a.dice); d.set("state", rng.state_i64()); d.set("units", &units);
+    d.set("inches", a.inches); d.set("dice", a.dice); d.set("state", rng.state_i64()); d.set("units", &units); d.set("marks", &marks_dict(state, &a.marks));
     d
 }
 
@@ -638,7 +649,8 @@ pub(crate) fn block_pose(p: Variant) -> Option<nml_core::activation::BlockPose> 
     let p = p.try_to::<VarDictionary>().ok()?;
     let a = p.get("anchor")?.try_to::<Vector3>().ok()?;
     Some(nml_core::activation::BlockPose { anchor: [a.x as f64, a.y as f64, a.z as f64], facing_rad: p.get("facing")?.try_to::<f64>().ok()?,
-        ranks: p.get("ranks").and_then(|v| v.try_to::<i64>().ok()).and_then(|n| u8::try_from(n).ok()) })
+        ranks: p.get("ranks").and_then(|v| v.try_to::<i64>().ok()).and_then(|n| u8::try_from(n).ok()),
+        walk: p.get("walk").and_then(block_pose).map(|w| (w.anchor, w.facing_rad)) })
 }
 
 /// A drop off the table's dictionary: `mode` (int), `positions` (Vector3 per model) and `trails` (per model its path as Vector2,
