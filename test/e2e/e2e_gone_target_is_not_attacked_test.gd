@@ -260,13 +260,13 @@ func test_a_target_that_goes_during_a_healing_die_is_not_attacked(next: String, 
 	else:
 		await _assert_refused()
 		_session()["cast"] = next == "enemy after a spell"
-		SoloHarness.auto_saves(_t.main)
+		SoloHarness.instant(_t.main)
 		await SoloHarness.human_charge(_t.main, _mine, other)
 		assert_int(_attack_dice()).override_failure_message("the next charge does not strike: %s" % [_t.lines]).is_greater(0)
 	assert_int(_t.count("Mend: Mine heals")).override_failure_message("%s" % [_t.lines]).is_equal(1)
 	assert_int(friend.wounds_current).override_failure_message("%s" % [_t.lines]).is_equal(4)
-	# the healing die, then the blow and the save of the next charge
-	assert_int(throws[0]).override_failure_message("%s" % [_t.lines]).is_equal(1 if next == "none" else 3)
+	# the healing die alone is thrown at 1+
+	assert_int(_t.lines.filter(func(l: String) -> bool: return l.ends_with("(1+)")).size()).override_failure_message("%s" % [_t.lines]).is_equal(1)
 
 
 ## The shooter's rule moves an enemy before the shot, and the target goes while the player still drags that enemy. Where it was put stands:
