@@ -717,6 +717,7 @@ func _ready() -> void:
 
 	# Connect game state sync signals (remote wounds, activation, markers, casts, delete)
 	network_manager.remote_wounds_updated.connect(_on_remote_wounds_updated)
+	network_manager.remote_regiment_wounds_updated.connect(_on_remote_regiment_wounds_updated)
 	network_manager.remote_activation_updated.connect(_on_remote_activation_updated)
 	network_manager.remote_unit_marker_updated.connect(_on_remote_unit_marker_updated)
 	network_manager.remote_model_marker_updated.connect(_on_remote_model_marker_updated)
@@ -2603,8 +2604,8 @@ func _solo_alternation_ready(gu: GameUnit) -> bool:
 
 
 ## After any activation chain: when BOTH sides are out of eligible units the round is over — auto-seize
-## objectives, then advance the round (or end the game after SOLO_GAME_ROUNDS).
-func _solo_after_activation() -> void:
+## objectives, then advance the round (or end the game after SOLO_GAME_ROUNDS). `kept`: see `ReinforcementPrompt.offer`.
+func _solo_after_activation(kept: Array = []) -> void:
 	_solo_clear_announce(_solo_live_announce)   # leak sweep (the AI's set only): an aborted await path leaves rings behind
 	if _online_ai_room() and not _turn_is_host():
 		return
@@ -2628,9 +2629,8 @@ func _solo_after_activation() -> void:
 	# a carrier may buy a SECOND activation (once per game, 1/3-of-carriers cap per round).
 	var sw_seats := CoreActivation.human_seats(self)
 	sw_seats.sort()
-	if await TableLeaving.counted(self, SecondWindPrompt.offer.bind(self, sw_seats)) != 0:
-		return
-	var sw := solo_controller.second_wind_candidate()
+	var said: int = await TableLeaving.counted(self, SecondWindPrompt.offer.bind(self, sw_seats))
+	var sw := solo_controller.second_wind_candidate() if said == 0 else null
 	var sw_rule := solo_controller.spend_second_wind(sw) if sw != null else ""
 	if not sw_rule.is_empty():
 		SecondWindPrompt.reopen(self, sw)
@@ -2639,7 +2639,13 @@ func _solo_after_activation() -> void:
 				"%s: %s activates a SECOND time this round (once per game — fatigue cleared)" % [sw_rule, sw.get_name()], true)
 		await _solo_pump()
 		return
-	await TableLeaving.counted(self, _solo_end_round)
+	if said == 0:
+		said = await TableLeaving.counted(self, ReinforcementPrompt.offer.bind(self, kept))
+	if said == 0:
+		await TableLeaving.counted(self, _solo_end_round)
+	elif said == SecondWindPrompt.ASKED:   # whoever has waited looks at the whole table again
+		if solo_controller.eligible_ai_units().is_empty(): await _solo_after_activation(kept)
+		else: await _solo_pump()
 
 
 # === AI ARENA — native both-AI mode + graded per-side difficulty ===
@@ -4055,16 +4061,24 @@ func hotseat_record_activation(slot: int) -> void:
 		_hotseat_handover(slot)
 
 
-## Next Round on a spent table has no last actor. Keep the recorded opener.
-func _hotseat_close_round(last_slot := TwoHumanTurn.NONE) -> void:
+## Next Round on a spent table has no last actor. Keep the recorded opener. `kept`: see `ReinforcementPrompt.offer`.
+func _hotseat_close_round(last_slot := TwoHumanTurn.NONE, kept: Array = []) -> void:
 	if _hotseat_turn == null:
 		_hotseat_turn = TwoHumanTurn.new()
 	_ensure_solo_controller()
-	var again: int = await SecondWindPrompt.offer(self, [_hotseat_turn.slot_a, _hotseat_turn.slot_b])
-	if again == 0:
+	var skips := not _hotseat_round_spent()   # Next Round over units that have not acted
+	var said: int = await SecondWindPrompt.offer(self, [_hotseat_turn.slot_a, _hotseat_turn.slot_b])
+	if said == 0:
+		said = await ReinforcementPrompt.offer(self, kept)
+	if said == SecondWindPrompt.ASKED and not skips and not _hotseat_round_spent():   # a mark was taken back meanwhile
+		_hotseat_turn.name_side(_hotseat_turn.other(last_slot), _hotseat_eligible_counts())
+		said = _hotseat_turn.side_on_turn
+	if said == 0:
 		await _hotseat_end_round()
-	elif again > 0:
-		_hotseat_turn.side_on_turn = again
+	elif said == SecondWindPrompt.ASKED:   # whoever has waited looks at the whole table again
+		await _hotseat_close_round(last_slot, kept)
+	elif said > 0:
+		_hotseat_turn.side_on_turn = said
 		_hotseat_handover(last_slot)
 
 
@@ -8760,6 +8774,8 @@ func _solo_choice_local(unit: GameUnit, id: String, options: Array, wounds := 0,
 		if not owner_key.is_empty():
 			_solo_owner_cancel.erase(owner_key)
 		return picked
+	if id.begins_with("reinforcement:"):
+		return await ReinforcementPrompt.ask(self, unit)
 	if id.begins_with("reanimation:"):
 		return await _solo_prompt_core_reanimation(unit, wounds, options, ctx.get("spots", []))
 	if id.get_slice(":", 0) == "reckless_piercing":
@@ -12588,7 +12604,6 @@ func solo_begin_reinforcement(unit: GameUnit) -> void:
 ## save taken between the sacrifice and the arrival carries the promise — no separate pending-queue schema.
 func _reinforcement_sacrifice(unit: GameUnit) -> void:
 	var ai: bool = _solo_is_ai_unit(unit)
-	var pid: int = int(unit.unit_properties.get("player_id", 0))
 	var round_no: int = opr_army_manager.current_round
 	var was_shaken: bool = unit.is_shaken
 
@@ -12596,7 +12611,8 @@ func _reinforcement_sacrifice(unit: GameUnit) -> void:
 	for m in unit.get_alive_models():
 		(m as ModelInstance).apply_damage(maxi((m as ModelInstance).wounds_current, 1))
 		removed.append(m)
-	await _solo_remove_dead_models(unit, removed, pid)   # an empty list parks nothing and logs nothing
+	await _solo_remove_dead_models(unit, removed, int(unit.unit_properties.get("player_id", 0)))   # an empty list parks nothing and logs nothing
+	if _solo_leaving or opr_army_manager.get_game_unit_by_id(unit.unit_id) != unit: return   # it asked for the place of a Split, and the table goes
 	# The unit left the table: its Shaken/Fatigue state goes with it (the copy arrives fresh).
 	unit.is_shaken = false
 	unit.is_fatigued = false
@@ -22316,6 +22332,8 @@ func _on_remote_wounds_updated(model: ModelInstance) -> void:
 			_spawn_stain_for_model(model)  # blood/oil where the model fell (issue #60)
 		elif model.is_alive and model.node and is_instance_valid(model.node):
 			model.node.set_meta("deleted", false)
+		if model.unit is GameUnit:
+			radial_menu_controller._end_fallen_units_activation(model.unit as GameUnit)
 
 
 ## A model was removed locally (radial Delete / Delete key / wounds → 0): leave a stain.
@@ -22515,10 +22533,18 @@ func _on_remote_casts_updated(game_unit: GameUnit) -> void:
 		radial_menu_controller._update_caster_marker(game_unit)
 
 
+## Called when a remote peer changes a regiment's pooled wounds
+func _on_remote_regiment_wounds_updated(game_unit: GameUnit) -> void:
+	if radial_menu_controller and game_unit != null:
+		radial_menu_controller._end_fallen_units_activation(game_unit)
+
+
 ## Called when a remote peer deletes an entire unit
 func _on_remote_unit_deleted(game_unit: GameUnit) -> void:
 	if radial_menu_controller:
 		radial_menu_controller.unit_deleted.emit(game_unit)
+		if game_unit != null:
+			radial_menu_controller._end_fallen_units_activation(game_unit)
 
 
 ## A unit another player's rule created mid-game has just been built here. A unit that simply
