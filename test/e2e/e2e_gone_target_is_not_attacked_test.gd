@@ -260,12 +260,13 @@ func test_a_target_that_goes_during_a_healing_die_is_not_attacked(next: String, 
 	else:
 		await _assert_refused()
 		_session()["cast"] = next == "enemy after a spell"
-		SoloHarness.instant(_t.main)
+		SoloHarness.auto_saves(_t.main)
 		await SoloHarness.human_charge(_t.main, _mine, other)
 		assert_int(_attack_dice()).override_failure_message("the next charge does not strike: %s" % [_t.lines]).is_greater(0)
 	assert_int(_t.count("Mend: Mine heals")).override_failure_message("%s" % [_t.lines]).is_equal(1)
 	assert_int(friend.wounds_current).override_failure_message("%s" % [_t.lines]).is_equal(4)
-	assert_int(throws[0]).override_failure_message("%s" % [_t.lines]).is_equal(1)
+	# the healing die, then the blow and the save of the next charge
+	assert_int(throws[0]).override_failure_message("%s" % [_t.lines]).is_equal(1 if next == "none" else 3)
 
 
 ## The shooter's rule moves an enemy before the shot, and the target goes while the player still drags that enemy. Where it was put stands:
@@ -311,7 +312,7 @@ func test_a_jump_before_a_stopped_shot_is_rolled_once(next: bool, off: bool, tes
 	var other := _t.unit("gff", 2, "Other", 2, 12, 0.0, 0.0)
 	for i in 2:
 		other.models[i].node.global_position = l[1] + Vector3(3.0 * INCH, 0.0, [1.3, -1.3][i] * INCH)
-	other.models[0].wounds_current = 11   # the next wound is this one's
+	other.models[0].wounds_current = 11   # the wounded one takes the next wound
 	SoloHarness.instant(_t.main, false)
 	await _start()
 	assert_bool(await _t.drop(_mine.models[0], l[1], 3.0)).override_failure_message("fixture: %s" % [_t.lines]).is_true()
@@ -329,7 +330,10 @@ func test_a_jump_before_a_stopped_shot_is_rolled_once(next: bool, off: bool, tes
 		_foe = other
 		if off:
 			_wounds(0, 0)
-		await _until("the shot does not land", func() -> bool: return _mine.is_activated)
+		await _until("the shot does not land", func() -> bool:
+			SoloHarness.wound_pick(_t.main, other, 0)
+			return _mine.is_activated)
+		assert_int(throws[0]).override_failure_message("%s" % [_t.lines]).is_equal(3)
 		assert_array(other.models.map(func(m: ModelInstance) -> int: return m.wounds_current if m.is_alive else 0)) \
 			.override_failure_message("%s" % [_t.lines]).is_equal([0 if off else 10, 12])
 		assert_int(_t.count("Other: a model left the table under the dice")).override_failure_message("%s" % [_t.lines]).is_equal(1 if off else 0)
