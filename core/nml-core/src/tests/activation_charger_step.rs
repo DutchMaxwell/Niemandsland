@@ -75,7 +75,8 @@ fn no_question_without_a_step_to_give() {
     silent(199, &used);
     let mut regiment = charger("Hit & Run");
     Rc::get_mut(&mut regiment.0.profiles).unwrap().list[0].game_system = crate::regiment::REGIMENTS.into();
-    silent(199, &regiment);
+    silent(crate::acts::PENDING_EPOCH_REGIMENT_STEP_AFTER_MELEE - 1, &regiment);
+    asked(charge_at(crate::acts::PENDING_EPOCH_REGIMENT_STEP_AFTER_MELEE, true, 6, &regiment, &[(ID, "")])); // AoF: Regiments from 262
     // It loses the melee and fails its test: a Shaken unit stays idle.
     let mut loses = charger("Hit & Run");
     loses.1[2].melee = vec![blade(6, 1)];

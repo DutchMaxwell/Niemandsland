@@ -210,19 +210,25 @@ fn an_open_table_and_an_earlier_game_move_as_before() {
     assert!(before.0.abs() < 4.0, "an earlier game walks toward the wall as it did, not to {before:?}");
 }
 
-/// A block turns and wheels as one (AoF: Regiments v3.6.1 pp. 7-8) and never takes the loose way.
-#[test]
-fn a_regiment_block_moves_as_before() {
-    let t = long_wall().build();
+/// Ten models of 25 mm as one AoF: Regiments block, anchored at `at`.
+fn block_at(at: P) -> State {
     let mut st = units_state(vec![vec![[0.0; 3]; 10]], vec![vec![0.0125; 10]], vec![vec![]]);
     let profile = &mut std::rc::Rc::get_mut(&mut st.profiles).unwrap().list[0];
     (profile.game_system, profile.base_w_mm, profile.base_d_mm) = ("aofr".into(), 25.0, 25.0);
-    let anchor = [0.0, 0.0, -12.0 * IN2M];
+    let anchor = [at.0 * IN2M, 0.0, at.1 * IN2M];
     st.regiment = vec![Some(RegimentPose { facing_rad: 0.0, anchor, frontage: 5, start_models: 10 })];
     st.alive[0] = 10;
     let b = crate::regiment::block(&st, 0).unwrap();
     let slot = |i: usize| [b.half_extents[0] - 0.025 * ((i % 5) as f64 + 0.5), b.half_extents[1] - 0.025 * ((i / 5) as f64 + 0.5)];
     st.positions[0] = (0..10).map(|i| b.to_world(slot(i))).collect();
+    st
+}
+
+/// A block turns and wheels as one (AoF: Regiments v3.6.1 pp. 7-8) and never takes the loose way.
+#[test]
+fn a_regiment_block_moves_as_before() {
+    let t = long_wall().build();
+    let mut st = block_at((0.0, -12.0));
     let marker = (0.0, 12.0);
     st.objectives = vec![Objective { pos: world(marker).map(f64::from), owner: 0 }];
     let moved = |epoch| {
@@ -297,4 +303,85 @@ fn a_strip_further_off_costs_no_ground() {
         let (before, now) = (gained(WAY - 1), gained(WAY));
         assert!(now.0 >= before.0 - 0.15 && now.1 >= before.1 - 0.15, "{off} off, {deep} deep: {now:?}, was {before:?}");
     }
+}
+
+/// A wall across the table with one 4" passage at `x`.
+fn one_passage(x: f64) -> Board {
+    Board { walls: vec![((-24.0, -6.0), (x - 2.0, -6.0)), ((x + 2.0, -6.0), (24.0, -6.0))], ..Default::default() }
+}
+
+#[test]
+fn with_no_way_open_the_unit_walks_up_to_the_enemy_that_holds_it() {
+    // the passage lies to the side of the straight line, so only the way through it leads there
+    let (start, marker, foe) = ((-6.0, -9.0), (-6.0, 12.0), (4.0, -6.0));
+    let (end, _) = walk(&field(start, &[], &[foe], marker), &one_passage(4.0).build(), marker, 6.0, WAY);
+    assert!(dist(start, foe) - dist(end, foe) >= 5.0, "came {:.2} nearer the passage", dist(start, foe) - dist(end, foe));
+    assert!(dist(end, foe) >= KEEP - 0.05, "inside the 1\" keep-off at {end:?}");
+}
+
+#[test]
+fn a_wood_and_an_enemy_in_the_way_are_both_walked_up_to() {
+    // behind the passage a wood reaches across the table: the only way runs past the enemy and through it
+    let (start, marker, foe) = ((-6.0, -12.0), (-6.0, 12.0), (0.0, -6.0));
+    let mut t = one_passage(0.0);
+    t.pieces.push(((0.0, 3.0), (24.0, 3.0), terrain::FOREST));
+    let (end, _) = walk(&field(start, &[], &[foe], marker), &t.build(), marker, 6.0, WAY);
+    assert!(dist(start, foe) - dist(end, foe) >= 5.0, "came {:.2} nearer the passage", dist(start, foe) - dist(end, foe));
+    assert!(dist(end, foe) >= KEEP - 0.05, "inside the 1\" keep-off at {end:?}");
+}
+
+#[test]
+fn a_zone_the_way_only_touches_does_not_cut_it() {
+    // one enemy holds the passage, the other stands exactly its keep-off beside the way there
+    let (start, marker) = ((0.0, -15.0), (0.0, 12.0));
+    let foes = [(KEEP - 0.00001, -12.0), (0.0, -6.0)];
+    let (end, _) = walk(&field(start, &[], &foes, marker), &one_passage(0.0).build(), marker, 6.0, WAY);
+    // the walk rounds that enemy by a hair; cut at the touching point it would stop after 3"
+    assert!(dist(start, end) >= 5.5, "gave up legal ground, stands at {end:?}");
+}
+
+#[test]
+fn a_unit_already_at_the_enemy_stands() {
+    let (start, marker, foe) = ((0.0, -6.0 - KEEP - 0.05), (0.0, 12.0), (0.0, -6.0));
+    let (end, _) = walk(&field(start, &[], &[foe], marker), &one_passage(0.0).build(), marker, 6.0, WAY);
+    assert!(dist(end, foe) >= KEEP - 0.05, "inside the 1\" keep-off at {end:?}");
+    assert!(dist(end, start) <= 0.05, "moved to {end:?}");
+}
+
+/// The band a marker order is granted, before any terrain cap, when the caller hands over the whole 12".
+fn granted(st: &State, marker: P) -> f64 {
+    walk(st, &Board::default().build(), marker, 12.0, WAY).1.budget_in
+}
+
+/// Only the joined hero is left: the line to the marker is measured from them, wherever on the table they stand.
+#[test]
+fn a_lone_joined_hero_is_granted_the_line_from_where_they_stand() {
+    for x in [-6.0, 12.0] {
+        let mut st = units_state(vec![vec![], vec![world((x, 0.0))]], vec![vec![], vec![RADIUS_M]], vec![vec![1], vec![]]);
+        st.objectives = vec![Objective { pos: world((x + 6.0, 0.0)).map(f64::from), owner: 0 }];
+        let band = granted(&st, (x + 6.0, 0.0));
+        assert!((band - 6.0).abs() < 0.05, "at x = {x}: granted {band:.2}");
+    }
+}
+
+/// A marker nearer the edge than the table's margin is still the marker of the clamped goal, loose unit and block.
+#[test]
+fn a_marker_at_the_table_edge_is_still_a_marker() {
+    let marker = (23.5, 0.0);
+    let loose = granted(&field((19.5, 0.0), &[], &[], marker), marker);
+    assert!(loose <= 4.05, "loose: granted {loose:.2}");
+    let mut st = block_at((18.0, 0.0));
+    st.objectives = vec![Objective { pos: world(marker).map(f64::from), owner: 0 }];
+    let block = granted(&st, marker);
+    assert!(block < 7.0, "block: granted {block:.2}");
+}
+
+/// The straight line is measured over the table: standing 3" up adds nothing to it.
+#[test]
+fn a_model_above_the_table_is_granted_the_line_over_the_table() {
+    let marker = (4.0, 0.0);
+    let mut st = field((0.0, 0.0), &[], &[], marker);
+    st.positions[0][0][1] = 3.0 * IN2M;
+    let band = granted(&st, marker);
+    assert!((band - 4.0).abs() < 0.05, "granted {band:.2}");
 }

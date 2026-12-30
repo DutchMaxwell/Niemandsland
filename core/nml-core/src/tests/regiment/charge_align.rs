@@ -42,7 +42,7 @@ pub(super) fn duel(system: &str, x_in: f64, z_in: f64, deg: f64) -> State {
 }
 
 /// Unit `u` as a block of ten at `(x, z)` inches facing `deg`, every model in its slot.
-fn put(st: &mut State, u: usize, x_in: f64, z_in: f64, deg: f64) {
+pub(super) fn put(st: &mut State, u: usize, x_in: f64, z_in: f64, deg: f64) {
     let b = frame([x_in * IN2M, z_in * IN2M], deg);
     let front = b.to_world([0.0, HALF[1]]);
     st.regiment[u] = Some(RegimentPose { facing_rad: b.facing_rad, anchor: front, frontage: 5, start_models: 10 });
@@ -196,6 +196,7 @@ fn fight_out(mut st: State, epoch: u32, rules: &[&str], t: &Terrain, hero: bool,
     let list: Vec<Profile> = NAMES[..n].iter().zip(&models).map(|(name, n)| serde_json::from_value(serde_json::json!({
         "unit_id": name, "name": name, "game_system": system, "quality": 4, "defense": 4, "tough": 1, "model_count": n,
         "wounds_max": vec![1; *n], "base_w_mm": 25.0, "base_d_mm": 25.0, "special_rules": if *name == "b" { rules } else { &[] },
+        "faction_folder": if rules.contains(&"Hit & Run") { "wood_elves" } else { "" }, // a rule of an army book
         "weapons": [{"name": "Blade", "range": 0, "attacks": 1, "count": n, "rules": if *name == "b" && rules.contains(&"Counter") { vec!["Counter"] } else { vec![] }}]
     })).unwrap()).collect();
     let (donor, _) = vr_charge_line(6.0);

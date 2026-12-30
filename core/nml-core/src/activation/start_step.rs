@@ -8,6 +8,11 @@ pub(crate) fn own_move_in(rolled_in: f64, rules_epoch: u32) -> f64 {
     if rule_on(rules_epoch, PENDING_EPOCH_START_STEP_LIMIT) { rolled_in.max(0.0) } else { 0.0 }
 }
 
+/// The same of the member `u` of unit `si`, while the walk of an activation is judged (`State::walk_start`).
+pub(crate) fn own_of(state: &State, si: usize, u: usize, rules_epoch: u32) -> f64 {
+    if state.walk_start.is_none() { 0.0 } else { own_move_in(state.walk_start.of(state, si, u, rules_epoch), rules_epoch) }
+}
+
 /// The limit's two parts, for the sentence that names it.
 pub(crate) fn said(own_in: f64) -> String {
     if own_in > 0.0 { format!(" ({DIFFICULT_MOVE_CAP_IN:.0}\" and the {own_in:.1}\" rolled)") } else { String::new() }
@@ -33,7 +38,7 @@ pub(crate) fn rest<'a>(state: &State, si: usize, who: &[usize], terrain: &Terrai
 }
 
 /// `path` from where `first_in` inches of it are `paid`.
-fn after(path: &[[f64; 2]], first_in: f64, paid: impl Fn(&[[f64; 2]]) -> f64) -> Vec<[f64; 2]> {
+pub(crate) fn after(path: &[[f64; 2]], first_in: f64, paid: impl Fn(&[[f64; 2]]) -> f64) -> Vec<[f64; 2]> {
     if first_in <= 0.0 { return path.to_vec(); }
     let Some(k) = (1..path.len()).find(|&k| paid(&path[..=k]) > first_in) else { return Vec::new() };
     let (a, b) = (path[k - 1], path[k]);

@@ -352,6 +352,7 @@ func move_act_seq() -> int:
 var last_move_budget_in: float = 0.0
 var last_move_budget_own: Dictionary = {}   # the same per unit key, where a joined Hero and his squad charged each their own distance
 var _charge_own: Dictionary = {}   # the intent's `charge_own` while execute_intent runs a charge
+var _walk_start: Variant = 0.0   # the inches rolled at the start while execute_intent moves the unit (`CoreActivation.start_inches`)
 var last_dangerous_dice: int = 0   # Bug 23: Tough-weighted dice for the move's dangerous tests (p.12)
 ## The unit whose last move took the Dangerous test ONLY through Unstable ruins (rules 3.6: over 6" into or through a
 ## ruin), null otherwise. Read once by the battle-log line of the test (take_unstable_cause), so it names its cause.
@@ -1122,12 +1123,15 @@ func coordinate_hand_off(offered: Array, unit: GameUnit, ai: bool) -> Dictionary
 	var reservation: Dictionary = CoreActivation.rules_core().coordinate_reservation(ids, unit.get_instance_id(), ai)
 	if reservation.is_empty():
 		return {}
+	var taker := CoreActivation.acting(unit)   # a Hero left alone takes it as the unit they joined: hold and mark go there
+	if reservation.hold != 0:
+		reservation.hold = taker.get_instance_id()
 	if reservation.via_coordinate:
 		if ai or (is_ai_seat.is_valid() and is_ai_seat.call(ai_slot)):
-			_sync_unit_latch(unit, "activated_via_coordinate", true)
+			_sync_unit_latch(taker, "activated_via_coordinate", true)
 		else:
 			# Two human opponents send the pick to the host for validation.
-			unit.mark_activated_via_coordinate()
+			taker.mark_activated_via_coordinate()
 	if reservation.forced != 0:
 		_peeked_unit = instance_from_id(reservation.forced) as GameUnit
 	return reservation
@@ -1933,7 +1937,7 @@ func _act(unit: GameUnit, start: Dictionary = {}) -> Dictionary:
 	# The charge gate measures the REAL base-to-base gap, not the coarse centre-to-centre distance (finding
 	# 3): a wide/offset unit whose centres are >12" apart can still have bases inside the 12" charge band —
 	# and must never DECLARE a charge whose true gap exceeds the band (GF/AoF v3.5.1 p.8).
-	var charge_gap := float(bands.get("gap_in", CoreActivation.melee_gap_in(unit, target_unit)))
+	var charge_gap := float(bands.get("gap_in", CoreActivation.at_rest(self, CoreActivation.melee_gap_in.bind(unit, target_unit))))
 	# Versatile Reach (wahl-effect wave): on activation the unit picks one effect for the rest of that
 	# activation: every model in it with this rule either gets +4" shooting range or moves +2" when
 	# charging. The AI picks the CHARGE mode exactly when the +2" turns
@@ -2249,7 +2253,14 @@ func _act(unit: GameUnit, start: Dictionary = {}) -> Dictionary:
 	for taken in feats_pending:
 		_settle_speed_feat(unit, action, report, taken)
 	if planned_verb >= 0 and action != planned_verb:
+		var shot_kind: bool = action in [AiDecision.Action.HOLD, AiDecision.Action.ADVANCE]
+		var pick_shoot := str(pl.get("pick_shoot", ""))
 		AiActRecorder.executed_verb(_move_act_seq, action, planned_verb)   # the verb that RAN
+		if shot_kind and bool(report.get("can_shoot", false)):
+			report["verb_corrected"] = true   # main records the volley targets it really fires at
+			report["verb_pick_shoot"] = pick_shoot
+		elif shot_kind and pick_shoot != "":
+			AiActRecorder.executed_volley(_move_act_seq, [])   # no volley: the pick's own target does not stand
 	return result
 
 
@@ -2654,6 +2665,7 @@ func execute_intent(intent: Dictionary, report: Dictionary) -> Dictionary:
 	var tcentre := unit_centre(target) if target != null else unit_centre(unit)
 	_player_move = (source == "player")
 	_charge_own = intent.get("charge_own", {})
+	_walk_start = CoreActivation.start_inches(unit) if _player_move else report.get("bounding_in", 0.0)
 	last_move_budget_own = {}
 	last_charge_close_in = 0
 	var dang := 0
@@ -2667,7 +2679,7 @@ func execute_intent(intent: Dictionary, report: Dictionary) -> Dictionary:
 			var previous_kind := _door_kind
 			if not _player_move and AiActRecorder.rules_epoch >= AiActRecorder.EPOCH_AOFR_BLOCK_MOVE and _is_regiment(unit):
 				_door_kind = CoreActivation.CAP_RUSH
-			dang = _move_toward(unit, goal, move_inches, false)
+			dang = _move_toward(unit, goal, _marker_reach_in(goal, band_in, move_inches), false)
 			_door_kind = previous_kind
 		AiDecision.Action.CHARGE:
 			# Close the REAL base-to-base gap to base contact, capped at the band (field-test finding 3): the
@@ -2678,7 +2690,7 @@ func execute_intent(intent: Dictionary, report: Dictionary) -> Dictionary:
 		AiDecision.Action.ADVANCE:
 			if to_objective or to_flank:
 				move_inches = minf(band_in, goal_dist)
-				dang = _move_toward(unit, goal, move_inches, false)
+				dang = _move_toward(unit, goal, _marker_reach_in(goal, band_in, move_inches), false)
 			elif enemy_dist_in <= shoot_range_in:
 				# "Advancing" (p.58): a shooter already in range steps BACK toward the range edge, still
 				# shooting — held a measuring hair INSIDE range so the post-move gate never flips on floats.
@@ -2699,6 +2711,7 @@ func execute_intent(intent: Dictionary, report: Dictionary) -> Dictionary:
 		report["shoot"] = bool(intent.get("shoot", false))
 	_player_move = false
 	_charge_own = {}
+	_walk_start = 0.0
 	_move_extra = {}
 	# A4 (NML-202): capped-move honesty — a player who watched their unit stop short of the
 	# reach they were shown deserves the reason, not silence. AI intents never source this note
@@ -2709,11 +2722,12 @@ func execute_intent(intent: Dictionary, report: Dictionary) -> Dictionary:
 			var mv_data: Dictionary = mv.get("data", {})
 			var why := str(mv.get("why", ""))
 			var achieved_in := float(mv_data.get("achieved_in", last_move_budget_in))
-			var capped: bool = last_move_budget_in < move_inches - 0.05 \
+			var asked_in := float(mv_data.get("marker_band_in", move_inches))   # the core's grant for a marker order
+			var capped: bool = last_move_budget_in < asked_in - 0.05 \
 				or (why in ["difficult cap", "gate-legal shorten", "boxed reposition"] \
 					and achieved_in < last_move_budget_in - 0.05)
 			if capped:
-				_rule_note(report, "Auto: moved %.1f\" of %.1f\" — %s" % [achieved_in, move_inches, why], true)
+				_rule_note(report, "Auto: moved %.1f\" of %.1f\" — %s" % [achieved_in, asked_in, why], true)
 	if last_move_toll_note != "":
 		_rule_note(report, last_move_toll_note, true)
 	report["dangerous_models"] = dang
@@ -4503,7 +4517,7 @@ func _solve_planner(unit: GameUnit, report: Dictionary = {}) -> Dictionary:
 			var cout := {"used": true, "action": ckind, "shoot": cact.has("shoot"),
 				"toward": AiDecision.Toward.OBJECTIVE if ckind == AiDecision.Action.RUSH \
 					else AiDecision.Toward.ENEMY,
-				"why": str(cached["why"])}
+				"why": str(cached["why"]), "pick_shoot": str(cact.get("shoot", ""))}
 			if reposition:
 				if cact.has("dest") and cact["dest"] is Vector3:
 					var d: Vector3 = cact["dest"]
@@ -5331,6 +5345,17 @@ static func _targets_ev(targets: Array) -> float:
 func _broadcast_casts(member: GameUnit) -> void:
 	if network_manager != null and network_manager.has_method("broadcast_unit_casts"):
 		network_manager.broadcast_unit_casts(member)
+
+
+## The band the move door gets for a walk of `straight_in` inches to `goal`: from the way-to-marker epoch a marker goal
+## gets the whole band, and the core stops the walk where the way to the marker ends.
+func _marker_reach_in(goal: Vector3, band_in: float, straight_in: float) -> float:
+	if AiActRecorder.rules_epoch >= AiActRecorder.EPOCH_WAY_TO_MARKER and objectives_provider.is_valid() \
+			and not is_zero_approx(straight_in):
+		for marker: Vector3 in objectives_provider.call():
+			if Vector2(marker.x - goal.x, marker.z - goal.z).length() < 0.001:
+				return band_in
+	return straight_in
 
 
 ## Move toward `goal_world`, capped at `inches`, table-clamped, solved by the rules core move door.

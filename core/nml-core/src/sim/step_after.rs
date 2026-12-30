@@ -46,8 +46,11 @@ pub(super) fn steppers(statics: &[UnitStatic], state: &State, si: usize, after_s
     }).collect())
 }
 
-/// The least gap between the bases of two units in inches, a joined Hero's among them where each member has a step of his own.
+/// The least gap between the bases of two units in inches, a joined Hero's among them where each member has a step of his own. From
+/// `PENDING_EPOCH_REGIMENT_STEP_AFTER_MELEE` a block and its enemy measure from every real base, a joined Hero's too.
 pub(super) fn gap_in(state: &State, si: usize, e: usize) -> f64 {
+    let real = rule_on(state.command_epoch, crate::acts::PENDING_EPOCH_REGIMENT_STEP_AFTER_MELEE);
+    if let Some(gap) = real.then(|| crate::regiment_move::units_gap_in(state, si, e)).flatten() { return gap; }
     let of = |u: usize| Some(own_steps(state, u, state.command_epoch)).filter(|all| !all.is_empty()).unwrap_or(vec![u]);
     let theirs = of(e);
     of(si).into_iter().flat_map(|a| theirs.iter().map(move |&b| range_gap_in(state, &state.positions[a], a, b))).fold(f64::INFINITY, f64::min)
