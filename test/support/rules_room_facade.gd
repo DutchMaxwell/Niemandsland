@@ -17,3 +17,17 @@ static func settle(main: Node, line := "") -> void:
 
 static func receive_state(main: Node, level: int, wants: Array, line := "", line_number := 0) -> void:
 	main._on_rules_state({"level": level, "wants": wants, "line": line, "line_number": line_number})
+
+
+static func agree_only(main: Node, tokens: Array) -> void:
+	main._rules_room.yes.clear()
+	for token: Variant in tokens:
+		main._rules_room.yes[str(token)] = true
+
+
+static func set_room_wants(main: Node, slots: Array) -> void:
+	main._room_wants = slots.duplicate()
+
+
+static func apply_state(main: Node, level: int, wants: Array, line := "") -> void:
+	main._apply_rules_state(level, wants, line)

@@ -438,7 +438,7 @@ func test_reconnect_in_manual_opens_the_guest_card_again_and_both_reveal(timeout
 	host_net.seats_away[2] = Time.get_ticks_msec()
 	assert_bool(bool(_panel(a).get("_revealed"))).override_failure_message(
 		"A revealed while the guest was still within the grace period").is_false()
-	SoloHarness.close_aura_picks(b["main"])
+	RollOffFacade.new(b["main"]).close_aura_picks()
 	await E2EBoot.settle(get_tree())
 	assert_object(_panel(a)).override_failure_message("A lost its open card while waiting").is_same(host_card)
 	assert_object(_panel(b)).override_failure_message("B's restored card did not close").is_null()

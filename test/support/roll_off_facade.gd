@@ -68,6 +68,11 @@ func press_strip() -> void:
 	_main._solo_deploy_ui_btn1.pressed.emit()
 
 
+## A restored table drops its open aura card; the partner's next frame opens a new one.
+func close_aura_picks() -> void:
+	_main._close_aura_picks()
+
+
 ## The online roll-off's applied result on this table (empty before).
 func online_result() -> Dictionary:
 	return _main._roll_off.result if _main._roll_off != null else {}
