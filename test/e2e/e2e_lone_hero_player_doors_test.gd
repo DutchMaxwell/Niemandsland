@@ -67,7 +67,10 @@ func test_a_lone_hero_handed_the_turn_hands_it_no_further() -> void:
 	bearer.activate(1)
 	await _t.coordinate_ai(bearer)
 	assert_bool(hero.is_activated).override_failure_message("\n".join(_t.lines)).is_true()
-	await _t.coordinate_ai(hero)
+	# The search reads the mark from each member's own row, so the Hero's row carries what the joined unit holds.
+	for u: GameUnit in [host, hero]:
+		assert_bool(AiActRecorder._ledger_of(u).get("activated_via_coordinate", false)).override_failure_message(u.get_name()).is_true()
+	await _t.coordinate_ai(host)
 	assert_bool(third.is_activated).override_failure_message("\n".join(_t.lines)).is_false()
 
 func test_human_auto_charge_list_has_lone_hero() -> void:
