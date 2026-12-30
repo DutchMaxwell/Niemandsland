@@ -98,7 +98,7 @@ func _fight() -> void:
 	assert_float(_x()).override_failure_message("the drag was refused:\n" + _said()).is_equal_approx(-BASE_IN, 0.05)
 	_t.main.seed_tray_rng(1)
 	_t.aim(_runner, _guard, true)
-	await _until("no move back after the fight", func() -> bool: return CoreActivation.replacing(_runner) and _t.toast_shows("Consolidation: drag"))
+	await _until("no move back after the fight", func() -> bool: return CoreActivation.replacing(_runner) and _t.card_open("After melee"))
 
 
 func _asked(rule: String, inches: int) -> void:
@@ -283,7 +283,7 @@ func test_the_hero_gets_its_full_ring_back(seat: String, end: bool, test_paramet
 ## The enemy is destroyed and the unit is asked for its move of up to 3": it drags `drag_in` and confirms, or with 0 leaves it to the
 ## game (Esc). Returns the spots the models stand on when the step is asked: they show that move already.
 func _move_after_the_kill(drag_in: float) -> Array:
-	await _until("no move after the fight", func() -> bool: return CoreActivation.replacing(_runner) and _t.toast_shows("Consolidation: drag"))
+	await _until("no move after the fight", func() -> bool: return CoreActivation.replacing(_runner) and _t.card_open("After melee"))
 	await _t.runner.simulate_frames(2)   # the card of the strike back still takes the keys in the frame it closes
 	var melee := _spots()
 	if drag_in > 0.0:
