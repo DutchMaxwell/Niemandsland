@@ -134,7 +134,8 @@ fn a_charge_through_difficult_ground_reaches_at_most_six_inches() {
 #[test]
 fn a_block_that_rolled_charges_six_inches_after_the_roll() {
     use crate::acts::PENDING_EPOCH_START_STEP_LIMIT as OWN;
-    let forest = piece_board(FOREST, &[[11.0, 13.0], [12.0, 13.0], [10.0, 13.0], [13.0, 13.0]], &[], &[]);
+    // from edge to edge: with the roll the block could walk round a smaller one
+    let forest = piece_board(FOREST, &(0..24).map(|x| [f64::from(x), 13.0]).collect::<Vec<_>>(), &[], &[]);
     let st = facing_off(10, 10, 5, [0.0, 8.0 + 2.0 * BASE_IN], 180.0);
     assert!(charge_after(&st, &forest, 3.0, OWN).is_ok());
     let why = charge_after(&st, &forest, 1.0, OWN).unwrap_err();

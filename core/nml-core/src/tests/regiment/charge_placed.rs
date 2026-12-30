@@ -213,7 +213,9 @@ fn a_placed_charge_has_six_inches_after_its_rolled_ones() {
     let wood = piece_board(crate::terrain::FOREST, &[[11.0, 13.0], [12.0, 13.0], [10.0, 13.0], [13.0, 13.0]], &[], &[]);
     let at = Some(([0.0, FRONT_Z], 180.0));
     let (after, _) = done(charge_rolled(&st, &wood, at, 3.0, OWN));
-    assert!((after.regiment[0].expect("a block").anchor[2] - BASE_M).abs() < 1e-6 && after.walk_start.is_none());
+    // it was fought, and the block stepped its inch back
+    let back_in = (after.regiment[0].expect("a block").anchor[2] - BASE_M) / IN2M;
+    assert!((back_in - 1.0).abs() < 1e-2 && after.walk_start.is_none(), "{back_in}");
     for (rolled, epoch) in [(1.0, OWN), (3.0, OWN - 1)] {
         assert!(matches!(charge_rolled(&st, &wood, at, rolled, epoch), ActStep::Refused { .. }), "{rolled}\" rolled at {epoch}");
     }

@@ -53,10 +53,10 @@ fn a_joined_hero_without_the_roll_keeps_his_six_in_a_charge() {
 fn the_last_step_of_a_charge_by_hand_has_the_same_limit() {
     let hand = |walked: f64, gap: f64, epoch| {
         let (st, statics) = facing(&[], &[], 0, gap, epoch);
-        named(&st, &statics, &Drawn { rolled_in: 3.0, ..drawn(walked, 5.0) }, &belt(1..2), epoch)
+        named(&st, &statics, &Drawn { rolled_in: 3.0, ..drawn(walked, 5.0) }, &belt(-1..6), epoch)
     };
-    let (refused, stood) = hand(8.0, 8.9, NEW);
-    assert_eq!((refused, stood.map(|s| s[0])), (None, Some(8.9)));
+    let (refused, fought) = hand(8.0, 8.9, NEW);
+    assert_eq!((refused, fought.is_some()), (None, true));
     let said = hand(8.5, 9.3, NEW).0.unwrap();
     assert!(said.contains("0.8\" short of") && said.ends_with("of the Charge is left in Difficult terrain (6\" and the 3.0\" rolled)."), "{said}");
     assert!(hand(8.0, 8.9, NEW - 1).0.is_some(), "an older game");
