@@ -990,6 +990,11 @@ static func aura_picks_before_deployment(main: Node) -> void:
 	main._aura_picks_before_deployment()
 
 
+## A restored table drops its open aura card; the partner's next frame opens a new one.
+static func close_aura_picks(main: Node) -> void:
+	main._close_aura_picks()
+
+
 ## The roll-off result is applied on this table: `side` deploys first, and the auras pick.
 static func roll_off_decided(main: Node, side: int) -> void:
 	main._roll_off_decided(side)

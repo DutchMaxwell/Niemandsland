@@ -105,7 +105,7 @@ func _boot_table(slot: int, host: bool, ai_seat := true) -> Dictionary:
 	return table
 
 
-func _add_units(t: Dictionary, ai_seat := true) -> void:
+func _add_units(t: Dictionary, ai_seat := true, p2_aura := true) -> void:
 	var main: Node = t["main"]
 	AiActRecorder.rules_epoch = 197
 	main.opr_army_manager.rules_automation = RulesAutomation.Level.MANUAL if ai_seat else RulesAutomation.Level.AUTOMATIC
@@ -114,7 +114,7 @@ func _add_units(t: Dictionary, ai_seat := true) -> void:
 		["Veteran", 1, [], 60, 4.0],
 		["Warrior", 1, [], 35, 8.0],
 		["Elite", 1, [], 60, 12.0],
-		["Captain", 2, [RULE], 45, 16.0],
+		["Captain", 2, [RULE] if p2_aura else [], 45, 16.0],
 		["Foe", 2, [], 90, 20.0],
 		["Raider", 2, [], 55, 24.0],
 		["AI Bearer", 3, [RULE], 50, 28.0],
@@ -248,6 +248,166 @@ func test_third_player_keeps_the_open_cards_and_both_reveal_in_manual(timeout :=
 	assert_object(_panel(b)).override_failure_message("B's card stays after both confirmed").is_null()
 	assert_bool(gate.start_gate_refuses()).override_failure_message(
 		"the start gate still refuses after both confirmed and closed").is_false()
+	await E2EBoot.settle(get_tree())
+	_close_tables()
+
+
+func _third_player_joins(a: Dictionary, b: Dictionary) -> void:
+	var host_net: FakeNet = a["fake"]
+	host_net.connected_peers = [42, 43]
+	host_net.validated_peers = {42: true, 43: true}
+	host_net.peer_to_slot = {1: 1, 42: 2, 43: 3}
+	host_net.slot_to_peer = {1: 1, 2: 42, 3: 43}
+	host_net.token_to_slot = {"tok-1": 1, "tok-2": 2, "tok-3": 3}
+	RulesRoomFacade.open(a["main"], true, ["tok-2"])
+	RulesRoomFacade.settle(a["main"], "Rules automation: Manual (P3 joined)")
+	RulesRoomFacade.receive_state(b["main"], RulesAutomation.Level.MANUAL, [1, 2],
+		"Rules automation: Manual (P3 joined)", 1)
+
+
+## A one-sided opening: only P1's card stands before P3 joins and the room falls to Manual.
+## P1's ready frame opens P2's card in Manual; both finish and land the same grants.
+func test_one_sided_manual_card_opens_on_the_partners_ready_frame(timeout := 120000) -> void:
+	var a := await _boot_table(1, true, false)
+	var b := await _boot_table(2, false, false)
+	_add_units(a, false)
+	_add_units(b, false)
+	SoloHarness.aura_picks_before_deployment(a["main"])
+	assert_object(_panel(a)).override_failure_message("A has no aura panel").is_not_null()
+	assert_object(_panel(b)).override_failure_message("B opened a card before any frame arrived").is_null()
+	_third_player_joins(a, b)
+	assert_int(a["main"].opr_army_manager.rules_automation).is_equal(RulesAutomation.Level.MANUAL)
+	assert_int(b["main"].opr_army_manager.rules_automation).is_equal(RulesAutomation.Level.MANUAL)
+	assert_object(_panel(b)).override_failure_message("Manual opened B's card by itself").is_null()
+	SoloHarness.aura_picks_before_deployment(b["main"])
+	assert_object(_panel(b)).override_failure_message("Manual opened B's card on its own Ready press").is_null()
+	_pick(a, "Veteran")
+	_press(a, "Confirm")
+	assert_object(_panel(b)).override_failure_message("B opened a card before P1's frame arrived").is_null()
+	_deliver_aura(a, b, 1)
+	await get_tree().process_frame
+	assert_object(_panel(b)).override_failure_message(
+		"B did not open its card on P1's ready frame in Manual").is_not_null()
+	if _panel(b) == null:
+		await E2EBoot.settle(get_tree())
+		_close_tables()
+		return
+	a["fake"].sent.clear()
+	_pick(b, "Foe")
+	_press(b, "Confirm")
+	await _exchange_aura(a, b)
+	assert_bool(bool(_panel(a).get("_revealed"))).override_failure_message("A never revealed in Manual").is_true()
+	assert_bool(bool(_panel(b).get("_revealed"))).override_failure_message("B never revealed in Manual").is_true()
+	assert_bool(_army_state(a) == _army_state(b)).override_failure_message(
+		"the two tables did not land the same aura picks in Manual").is_true()
+	for t in [a, b]:
+		_assert_pick(t, "Bearer", "Veteran")
+		_assert_pick(t, "Captain", "Foe")
+	await E2EBoot.settle(get_tree())
+	_close_tables()
+
+
+## A guest without a choice still gets the opened card from the partner's frame in Manual and
+## reveals the partner's picks without any confirmation of its own.
+func test_one_sided_manual_card_opens_for_a_guest_without_a_choice(timeout := 120000) -> void:
+	var a := await _boot_table(1, true, false)
+	var b := await _boot_table(2, false, false)
+	_add_units(a, false, false)
+	_add_units(b, false, false)
+	SoloHarness.aura_picks_before_deployment(a["main"])
+	assert_object(_panel(b)).override_failure_message("B opened a card before any frame arrived").is_null()
+	_third_player_joins(a, b)
+	assert_object(_panel(b)).override_failure_message("Manual opened B's card by itself").is_null()
+	_pick(a, "Veteran")
+	_press(a, "Confirm")
+	_deliver_aura(a, b, 1)
+	await get_tree().process_frame
+	assert_object(_panel(b)).override_failure_message(
+		"B's card did not open on the host's frames in Manual").is_not_null()
+	if _panel(b) == null:
+		await E2EBoot.settle(get_tree())
+		_close_tables()
+		return
+	assert_bool(bool(_panel(b).get("_revealed"))).override_failure_message(
+		"B did not reveal the partner's picks without a choice").is_true()
+	assert_bool(_army_state(a) == _army_state(b)).override_failure_message(
+		"the two tables did not land the same aura picks in Manual").is_true()
+	for t in [a, b]:
+		_assert_pick(t, "Bearer", "Veteran")
+	await E2EBoot.settle(get_tree())
+	_close_tables()
+
+
+## Both cards are open under Automatic, P3 joins to Manual, P1 confirms, then P2 reconnects
+## before the grace period ends. The host's repeated ready frame opens P2's card again in Manual.
+func test_reconnect_in_manual_opens_the_guest_card_again_and_both_reveal(timeout := 120000) -> void:
+	var a := await _boot_table(1, true, false)
+	var b := await _boot_table(2, false, false)
+	_add_units(a, false)
+	_add_units(b, false)
+	SoloHarness.aura_picks_before_deployment(a["main"])
+	SoloHarness.aura_picks_before_deployment(b["main"])
+	var host_card := _panel(a)
+	var guest_card := _panel(b)
+	assert_object(host_card).override_failure_message("A has no aura panel").is_not_null()
+	assert_object(guest_card).override_failure_message("B has no aura panel").is_not_null()
+	_third_player_joins(a, b)
+	assert_int(a["main"].opr_army_manager.rules_automation).is_equal(RulesAutomation.Level.MANUAL)
+	assert_int(b["main"].opr_army_manager.rules_automation).is_equal(RulesAutomation.Level.MANUAL)
+	assert_object(_panel(a)).override_failure_message("A closed its open card in Manual").is_same(host_card)
+	assert_object(_panel(b)).override_failure_message("B closed its open card in Manual").is_same(guest_card)
+	_pick(a, "Veteran")
+	_press(a, "Confirm")
+	_deliver_aura(a, b, 1)
+	await get_tree().process_frame
+	var host_net: FakeNet = a["fake"]
+	host_net.peer_to_slot.erase(42)
+	host_net.seats_away[2] = Time.get_ticks_msec()
+	assert_bool(bool(_panel(a).get("_revealed"))).override_failure_message(
+		"A revealed while the guest was still within the grace period").is_false()
+	SoloHarness.close_aura_picks(b["main"])
+	await E2EBoot.settle(get_tree())
+	assert_object(_panel(a)).override_failure_message("A lost its open card while waiting").is_same(host_card)
+	assert_object(_panel(b)).override_failure_message("B's restored card did not close").is_null()
+	host_net.peer_to_slot[42] = 2
+	var attempt := host_net.table_number.sent_to([42])
+	a["fake"].sent.clear()
+	RollOffFacade.new(a["main"]).deliver("table_stands", {"attempt": attempt}, 42)
+	await get_tree().process_frame
+	assert_object(_panel(b)).override_failure_message(
+		"B's card opened before the host's repeated frame arrived").is_null()
+	_deliver_aura(a, b, 1)
+	await get_tree().process_frame
+	assert_object(_panel(b)).override_failure_message(
+		"B's card did not open on the host's repeated ready frame in Manual").is_not_null()
+	if _panel(b) == null:
+		await E2EBoot.settle(get_tree())
+		_close_tables()
+		return
+	_pick(b, "Foe")
+	_press(b, "Confirm")
+	await _exchange_aura(a, b)
+	assert_bool(bool(_panel(a).get("_revealed"))).override_failure_message("A never revealed after the reconnect").is_true()
+	assert_bool(bool(_panel(b).get("_revealed"))).override_failure_message("B never revealed after the reconnect").is_true()
+	assert_bool(_army_state(a) == _army_state(b)).override_failure_message(
+		"the two tables did not land the same aura picks after the reconnect").is_true()
+	for t in [a, b]:
+		_assert_pick(t, "Bearer", "Veteran")
+		_assert_pick(t, "Captain", "Foe")
+	await E2EBoot.settle(get_tree())
+	_close_tables()
+
+
+## Control: in Manual no table opens an aura card on its own; only a partner's frame may.
+func test_manual_does_not_open_an_aura_card_by_itself(timeout := 120000) -> void:
+	var a := await _boot_table(1, true, false)
+	var b := await _boot_table(2, false, false)
+	_add_units(a, false)
+	_add_units(b, false)
+	for t in [a, b]:
+		t["main"].opr_army_manager.rules_automation = RulesAutomation.Level.MANUAL
+		SoloHarness.aura_picks_before_deployment(t["main"])
+		assert_object(_panel(t)).override_failure_message("Manual opened a card by itself").is_null()
 	await E2EBoot.settle(get_tree())
 	_close_tables()
 

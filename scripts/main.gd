@@ -18702,7 +18702,7 @@ func _on_network_command(type: String, payload: Variant, _from_peer: int) -> voi
 		var seat := int(network_manager.peer_to_slot.get(_from_peer, 1 if _from_peer == 1 else 0))
 		if _aura_my_seat() > 0 and seat == 3 - _aura_my_seat() and opr_army_manager.is_deployment_phase() \
 				and int(payload.get("attempt", 0)) == aura_attempt:
-			var panel := _aura_picks_before_deployment()
+			var panel := _aura_picks_before_deployment(true)
 			if panel != null:
 				panel.receive(seat, type, payload)
 	elif type == "session_ended":
@@ -21881,11 +21881,15 @@ func _aura_my_seat() -> int:
 	return s if s == 1 or s == 2 else -1
 
 
-func _aura_picks_before_deployment() -> Node:
+## A partner's aura_ready / aura_picks proves the picks began under Automatic, so it opens the
+## card here even in Manual; CoreActivation.applies is asked only for a card this table opens itself.
+func _aura_picks_before_deployment(partner_started := false) -> Node:
 	var panel := get_node_or_null("AuraPickPanel")
 	if panel != null:
 		return panel
-	if opr_army_manager == null or battle_log == null or not CoreActivation.applies(self):
+	if opr_army_manager == null or battle_log == null:
+		return null
+	if not partner_started and not CoreActivation.applies(self):
 		return null
 	var pending := AuraPicks.deployment_choices(opr_army_manager)
 	if pending.is_empty():
