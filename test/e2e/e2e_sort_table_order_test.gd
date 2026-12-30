@@ -93,6 +93,24 @@ func test_a_guest_asks_the_host(link: bool, test_parameters := [[true], [false]]
 		assert_array(_sorts()).override_failure_message("the guest sends the word on").is_equal([1])
 
 
+## Player 2's seat in a running game with Manual rules: Foe is its own, and a hand may do everything.
+func _guests_seat() -> void:
+	await _table(false)
+	_t.net.my_peer = 2
+	_t.net.my_slot = 2
+	_t.net.remote_log_event_received.connect(_t.main._on_remote_log_event)
+	_t.main.opr_army_manager.game_phase = OPRArmyManager.GamePhase.PLAYING
+	_t.main.opr_army_manager.rules_automation = RulesAutomation.Level.MANUAL
+	await _t.runner.simulate_frames(3)
+
+
+## What has gone out but where this player looks and points.
+func _sent() -> Array:
+	return _t.net.wire.filter(func(f: Dictionary) -> bool:
+		var what := str(f.p.get("m", "")) if f.p is Dictionary else ""
+		return not what.begins_with("sync_camera") and not what.begins_with("sync_cursor"))
+
+
 ## What a hand can change on Foe and what the sort takes back: figures, places, counters, markers.
 func _all_of_foe() -> Array:
 	var foe := _foe()
@@ -118,7 +136,6 @@ func _pick_foe() -> void:
 
 ## One press that changes Foe, as far as the table lets it.
 func _hand(way: String) -> void:
-	var om: Node = _t.main.object_manager
 	await _pick_foe()
 	match way:
 		"delete":
@@ -131,11 +148,7 @@ func _hand(way: String) -> void:
 		"turn":
 			await _key(KEY_R, true, true)
 			await _key(KEY_R, false)
-		"drag":
-			om._start_dragging(Vector2(400, 300))
-			om._update_drag(Vector2(460, 340))
-			await _t.runner.simulate_frames(2)
-			om._stop_dragging()
+		"drag": await _t.walk(_foe(), 2.0, 2.0, CoreActivation.CAP_ADVANCE)
 		_:
 			_t.main.unit_dock._presented_unit = _foe()
 			_t.main.unit_dock._card_action(way)
@@ -146,14 +159,14 @@ func _hand(way: String) -> void:
 ## would take it back. The next press after the word counts, and goes out.
 func test_no_hand_changes_the_table_before_the_hosts_word(way: String, test_parameters := [["delete"], ["minus"], ["drag"], ["turn"],
 		["fatigued"], ["shaken"]]) -> void:
-	await _table(false)
+	await _guests_seat()
 	ReplacedTable.sort_table(_t.main)
 	await _t.runner.simulate_frames(3)
 	var before := _all_of_foe()
 	_t.net.wire.clear()
 	await _hand(way)
 	assert_array(_all_of_foe()).override_failure_message("%s changed the table" % way).is_equal(before)
-	assert_array(_t.net.wire).override_failure_message("%s went out behind the wish: %s" % [way, _t.net.wire]).is_empty()
+	assert_array(_sent()).override_failure_message("%s went out behind the wish: %s" % [way, _sent()]).is_empty()
 	assert_bool(_t.toast_shows("Wait until the host has sorted the table.")).is_equal(way != "drag")
 	_says(1, "sync_sort_table")
 	assert_array(_all_of_foe()).is_equal(before)
@@ -163,7 +176,7 @@ func test_no_hand_changes_the_table_before_the_hosts_word(way: String, test_para
 
 ## What a guest holds or has open when it presses OK is put back and closed first: nothing of it comes behind the wish.
 func test_what_is_in_the_hand_goes_back_before_the_wish(what: String, test_parameters := [["drag"], ["turn"], ["wounds"], ["casts"]]) -> void:
-	await _table(false)
+	await _guests_seat()
 	var om: Node = _t.main.object_manager
 	var radial: Node = _t.main.radial_menu_controller
 	var before := _all_of_foe()
@@ -171,8 +184,9 @@ func test_what_is_in_the_hand_goes_back_before_the_wish(what: String, test_param
 	await _pick_foe()
 	match what:
 		"drag":
-			om._start_dragging(Vector2(400, 300))
-			om._update_drag(Vector2(460, 340))
+			var at: Vector2 = _t.main.get_viewport().get_camera_3d().unproject_position((_foe().models[0] as ModelInstance).node.global_position)
+			om._start_dragging(at)
+			om._update_drag(at + Vector2(30, 20))
 		"turn": await _key(KEY_R, true, true)
 		"wounds": radial.card_open_wounds(_foe())
 		"casts": radial.card_open_casts(_foe())
@@ -184,12 +198,12 @@ func test_what_is_in_the_hand_goes_back_before_the_wish(what: String, test_param
 	om._stop_dragging()
 	await _key(KEY_R, false)
 	assert_array(_all_of_foe()).is_equal(before)
-	assert_array(_t.net.wire).override_failure_message("behind the wish: %s" % [_t.net.wire]).is_empty()
+	assert_array(_sent()).override_failure_message("behind the wish: %s" % [_sent()]).is_empty()
 
 
 ## The hand is free again with the host's word, with its no, with the host's table after a lost link, and at the latest after five seconds.
 func test_the_wait_ends(how: String, test_parameters := [["word"], ["no"], ["link"], ["time"]]) -> void:
-	await _table(false)
+	await _guests_seat()
 	var state := _full_table([], ["room", 2], 1)
 	ReplacedTable.sort_table(_t.main)
 	assert_bool(_t.main.copy_refuses()).is_true()
