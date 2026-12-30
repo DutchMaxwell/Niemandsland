@@ -2709,11 +2709,12 @@ func execute_intent(intent: Dictionary, report: Dictionary) -> Dictionary:
 			var mv_data: Dictionary = mv.get("data", {})
 			var why := str(mv.get("why", ""))
 			var achieved_in := float(mv_data.get("achieved_in", last_move_budget_in))
-			var capped: bool = last_move_budget_in < move_inches - 0.05 \
+			var asked_in := float(mv_data.get("marker_band_in", move_inches))   # the core's grant for a marker order
+			var capped: bool = last_move_budget_in < asked_in - 0.05 \
 				or (why in ["difficult cap", "gate-legal shorten", "boxed reposition"] \
 					and achieved_in < last_move_budget_in - 0.05)
 			if capped:
-				_rule_note(report, "Auto: moved %.1f\" of %.1f\" — %s" % [achieved_in, move_inches, why], true)
+				_rule_note(report, "Auto: moved %.1f\" of %.1f\" — %s" % [achieved_in, asked_in, why], true)
 	if last_move_toll_note != "":
 		_rule_note(report, last_move_toll_note, true)
 	report["dangerous_models"] = dang

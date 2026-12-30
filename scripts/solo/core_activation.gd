@@ -7057,8 +7057,11 @@ static func ask_move(sc: SoloController, h: int, unit: GameUnit, kind: int, goal
 		return check
 	if not check["difficult"]:
 		return r
-	return core.unit_move(h, unit.unit_id, kind, goal, target_id, CAP,
+	var again: Dictionary = core.unit_move(h, unit.unit_id, kind, goal, target_id, CAP,
 		SoloController.fast_planner, SoloController.fast_planner_guard, AiActRecorder.rules_epoch, player)
+	if again.get("ok", false) and (r["notes"] as Dictionary).has("marker_band_in"):
+		again["notes"]["marker_band_in"] = r["notes"]["marker_band_in"]   # granted before this terrain cap
+	return again
 
 
 ## The door's charge close-in sentence (GF / AoF 3.6 Charge Moves), worded as the melee's close-in line: for a charge
@@ -7135,6 +7138,8 @@ static func land_move(sc: SoloController, unit: GameUnit, r: Dictionary, band_in
 	var data := {"band_in": band_in, "budget_in": r["budget_in"], "arc_in": r["arc_in"], "achieved_in": r["arc_in"],
 		"dangerous_models": r["dangerous"], "door": "core",
 		"goal_gap_in": MoveIntent.distance_inches(MoveIntent.anchor_of(was), goal)}
+	if n.has("marker_band_in"):
+		data["marker_band_in"] = n["marker_band_in"]
 	if int(r["dangerous"]) > 0:
 		data["dangerous_why"] = dangerous_why(n)
 	data.merge(sc._move_extra, true)
@@ -7862,8 +7867,10 @@ static func move_notes(who: String, n: Dictionary, band_in: float) -> Array:
 ## (GF / AoF Core Rules v3.6.1 p. 1) when it took length off, Unit Coherency (p. 1) when the whole unit stops sooner to stay together.
 static func short_move_why(r: Dictionary, band_in: float) -> String:
 	var from: Variant = (r["notes"] as Dictionary).get("shortened_from")
+	# A marker order hands the door the whole band: what it was granted before terrain is the core's answer.
+	var asked := float((r["notes"] as Dictionary).get("marker_band_in", band_in))
 	var why: PackedStringArray = []
-	if float(r["budget_in"] if from == null else from) + 0.01 < band_in:
+	if float(r["budget_in"] if from == null else from) + 0.01 < asked:
 		why.append("difficult cap")
 	if from != null:
 		why.append("kept together (Unit Coherency)")
