@@ -2581,9 +2581,7 @@ func _ai_pick_goal(unit: GameUnit, target_unit: GameUnit, archetype: int, ctx: D
 					"why": "clears %s's line of fire" % str(yg["friend"]),
 					"data": {"friend": str(yg["friend"]),
 						"offset_in": float(yg["offset"]) / INCHES_TO_METERS, "role": archetype_role_label(archetype)}})
-	if action != AiDecision.Action.CHARGE:
-		report["goal_marker"] = _marker_number(goal)   # the move line names it (`ActIntent.goal_label`)
-	return {"goal": goal, "to_flank": to_flank}
+	return _naming_marker(report, action, {"goal": goal, "to_flank": to_flank})
 
 
 ## The AI keeps a held marker: no kite back off it while an enemy could seize the emptied marker (HOLD instead).
@@ -6151,14 +6149,17 @@ func _deploy_facing_rad(unit: GameUnit, fallback: Node3D = null) -> float:
 	return fallback.rotation.y if fallback != null and is_instance_valid(fallback) else 0.0
 
 
-## The number on the token (1..n) of the marker `goal` stands on, 0 = none.
-func _marker_number(goal: Vector3) -> int:
+## `placed` as it came; the report learns the number on the token (1..n) of the marker a move's goal stands on, so the
+## move line can name it (`ActIntent.goal_label`). A charge steers at its target, never at a marker.
+func _naming_marker(report: Dictionary, action: int, placed: Dictionary) -> Dictionary:
 	var objs: Variant = objectives_provider.call() if objectives_provider.is_valid() else []
-	if objs is Array:
+	var goal: Vector3 = placed["goal"]
+	if action != AiDecision.Action.CHARGE and objs is Array:
 		for i in (objs as Array).size():
 			if Vector2(objs[i].x, objs[i].z).distance_to(Vector2(goal.x, goal.z)) < 0.005:   # 5 mm: the marker itself
-				return i + 1
-	return 0
+				report["goal_marker"] = i + 1
+				break
+	return placed
 
 
 ## The objective the activating unit should head for — the nearest marker this AI side does NOT control,
