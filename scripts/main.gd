@@ -1934,8 +1934,11 @@ func _cancel_table_coordinate(undone: GameUnit = null) -> void:
 		var receiver := instance_from_id(_solo_coordinate_hold_id) as GameUnit
 		_solo_coordinate_hold_id = 0
 		if is_instance_valid(receiver):
-			receiver.unit_properties.erase("activated_via_coordinate")
-		if undone != null and _online_ai_room() and _turn_is_host() and _solo_pending_replies > 0:
+			if _turn_is_host():
+				_sync_unit_property(receiver, "activated_via_coordinate", null)   # a third table holds the mark, but not whose hand-off it was
+			else:
+				receiver.unit_properties.erase("activated_via_coordinate")
+		if undone != null and not solo_ai_slots.is_empty() and _turn_is_host() and _solo_pending_replies > 0:
 			_solo_pending_replies -= 1
 			_solo_replied_ids.erase(undone.unit_id)
 			_sync_ai_turn_state()
@@ -2084,6 +2087,7 @@ func _solo_coordinate_pick(bearer: GameUnit, receiver: GameUnit, agreed := false
 	if _solo_engine_automatic() or (_online_ai_room() and not _turn_is_host()):
 		await _table_coordinate_done(bearer, receiver)
 		return
+	_table_coordinate_bearer_id = bearer.get_instance_id()   # against the computer too: taking this unit back takes the hand-off back
 	await _solo_finish_human_activation(bearer)
 
 
@@ -18169,11 +18173,10 @@ func _solo_restore_coordinate_hold() -> void:
 		_solo_coordinate_hold_id = unit.get_instance_id()
 		if not _solo_coordinate_hold_active():
 			continue   # the core: a unit that has acted, is destroyed or left the table holds nobody
-		if solo_ai_slots.is_empty():
-			var bearer := opr_army_manager.get_game_unit_by_id(str(unit.unit_properties.get("coordinate_bearer", "")))
-			_table_coordinate_bearer_id = bearer.get_instance_id() if bearer != null else -1   # an older file: only the round's end cancels
-			if _turn_is_host():
-				_apply_turn_token(slot)   # a hand-off keeps the side's turn, and an older file does not say whose turn it was
+		var bearer := opr_army_manager.get_game_unit_by_id(str(unit.unit_properties.get("coordinate_bearer", "")))
+		_table_coordinate_bearer_id = bearer.get_instance_id() if bearer != null else -1   # an older file: only the round's end cancels
+		if solo_ai_slots.is_empty() and _turn_is_host():
+			_apply_turn_token(slot)   # a hand-off keeps the side's turn, and an older file does not say whose turn it was
 		return
 
 
@@ -18322,13 +18325,13 @@ func _on_network_command(type: String, payload: Variant, _from_peer: int) -> voi
 	elif type == "activation_check" and payload is Dictionary:
 		CoreActivation.on_check(self, payload, _from_peer)   # one-core P3 step 51 (N6 b)
 	elif type == "activation_start" and payload is Dictionary:
-		CoreActivation.on_start_told(self, payload, network_manager.slot_for_peer(_from_peer))
+		CoreActivation.on_start_told(self, payload, int(network_manager.peer_to_slot.get(_from_peer, 0)))
 	elif type == "activation_ask" and payload is Dictionary:
 		ActionReservation.on_asked(self, payload, _from_peer)
 	elif type == "activation_answer" and _from_peer == 1 and payload is Dictionary:
 		ActionReservation.on_answer(self, payload)
 	elif type == "attack_record" and payload is Dictionary:
-		CoreActivation.AttackRecord.keep(self, payload, network_manager.slot_for_peer(_from_peer))
+		CoreActivation.AttackRecord.keep(self, payload, int(network_manager.peer_to_slot.get(_from_peer, 0)))
 	elif type == "attack_finished" and _from_peer == 1 and payload == CoreActivation.AttackRecord.at_host:
 		CoreActivation.AttackRecord.at_host = 0
 	elif type == "activation_mismatch" and payload is Dictionary:
