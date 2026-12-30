@@ -144,6 +144,49 @@ func test_the_successor_after_dangerous_terrain_locks_on_a_failed_cast() -> void
 		"the save keeps the survivor's lock").is_equal([1, true])
 
 
+func test_a_human_dangerous_loss_before_the_cast_locks_the_survivor_and_a_revived_model_stays_free() -> void:
+	_t = await SkirmishTable.boot(self, "H")
+	_t.need_epoch(EPOCH)
+	var group := _t.unit("gf", 1, "Cult", 2, 1, 0.0, 0.0, BLADE, ["Caster Group"])
+	_place(group.models[0], 8.0)
+	_place(group.models[1], 5.0)
+	var foe := _t.unit("gf", 2, "Foe", 1, 12, 0.0, 0.0, BLADE)
+	group.unit_properties["faction_folder"] = "robot_legions"
+	group.unit_properties["caster_pick"] = [0, false]
+	group.initialize_caster_points()
+	var painted := _paint_dangerous(_t.main, 0.0, 10.0)
+	assert_bool(await _t.start(group)).is_true()
+	await _t.walk(group, -4.0, 0.0, CoreActivation.CAP_ADVANCE)
+	assert_bool(SkirmishTable.next_dice(_t.main, [1, 6, 1])).override_failure_message("no seed gives the dangerous loss and a failed cast").is_true()
+	var done := [false]
+	(func() -> void:
+		await SoloHarness.cast(_t.main, group, _spell("Gauss Bots"), [foe])
+		done[0] = true
+	).call()
+	var asked := 0
+	var frames := 0
+	while not done[0] and frames < 1200:
+		for n in _t.main.get_children():
+			if n is InterferenceDialog and not n.is_queued_for_deletion():
+				for c in n.get_children():
+					if c is PromptCard and asked < 3:
+						asked += 1
+						(c as PromptCard).resolve(0)
+		await _t.main.get_tree().process_frame
+		frames += 1
+	assert_bool(done[0]).override_failure_message("the cast did not finish: %s" % [str(_t.lines)]).is_true()
+	_unpaint_dangerous(_t.main, painted)
+	assert_int(group.get_alive_count()).override_failure_message(
+		"the Dangerous test killed the designated model: %s" % [str(_t.lines)]).is_equal(1)
+	assert_array(group.caster_group_pick()).override_failure_message(
+		"the failed cast after the fall locks surviving model 2, not the dead designated model 1").is_equal([1, true])
+	_t.main.radial_menu_controller._revive_single_model(group.models[0], group)
+	assert_bool(group.models[0].is_alive).override_failure_message("model 1 is back on the table").is_true()
+	assert_array(group.caster_group_pick()).override_failure_message(
+		"model 1 brought back after the lock stays free").is_equal([1, true])
+	await _t.end(group)
+
+
 func test_a_standalone_computer_cast_without_an_opening_board_locks_the_picked_caster() -> void:
 	_t = await SkirmishTable.boot(self, "S")
 	_t.need_epoch(EPOCH)

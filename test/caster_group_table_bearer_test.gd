@@ -150,7 +150,7 @@ func _cx(fake: FakeMain, caster: GameUnit, durable := -1) -> Dictionary:
 	var cx := CoreActivation.cast_context(fake, {"casts": [{"caster": caster, "name": "Bolt",
 		"spell": {"effect": {"kind": "buff"}}, "targets": []}]})
 	cx["cur"] = {"idx": 0, "seal": 0, "caster": durable}
-	cx["slots"] = {caster.unit_id: (_plain(caster).get("model_numbers", []) as Array).map(func(n: Variant) -> int: return int(n) - 1)}
+	CoreActivation._set_board(fake.opr_army_manager, 1)
 	return cx
 
 
@@ -207,7 +207,7 @@ func test_the_cast_row_maps_the_slot_to_the_durable_model_on_the_board() -> void
 	var fake := _fake(caster)
 	fake.solo_controller = FakeController.new()
 	var cx := _cx(fake, caster, -1)
-	CoreActivation._name_cast_caster(cx, {"caster_slot": 1})
+	CoreActivation._name_cast_caster(cx, {"caster_slot": 1}, 1)
 	assert_int(int((cx["cur"] as Dictionary).get("caster", -9))).override_failure_message(
 		"slot 1 on the board is card model 3, durable model index 2").is_equal(2)
 
@@ -219,7 +219,7 @@ func test_a_cast_after_the_designated_bearer_fell_locks_the_survivor_durable_mod
 	var fake := _fake(caster)
 	fake.solo_controller = FakeController.new()
 	var cx := _cx(fake, caster, -1)
-	CoreActivation._name_cast_caster(cx, {"caster_slot": 0})
+	CoreActivation._name_cast_caster(cx, {"caster_slot": 0}, 1)
 	assert_int(int((cx["cur"] as Dictionary).get("caster", -9))).override_failure_message(
 		"the surviving slot 0 is durable model 1 after model 0 fell").is_equal(1)
 	CoreActivation._cast_thrown(fake, cx, {"target": 4}, [4])
@@ -256,6 +256,10 @@ func test_a_cast_without_the_cores_caster_warns_and_stays_unlocked() -> void:
 	caster.unit_properties["caster_pick"] = [2, false]
 	var fake := _fake(caster)
 	var cx := _cx(fake, caster, -1)
+	CoreActivation._cast_thrown(fake, cx, {"target": 4}, [4], true)
+	assert_array(caster.caster_group_pick()).override_failure_message("the first call locks nothing").is_equal([2, false])
+	assert_bool(fake.synced.is_empty()).override_failure_message("the first call sends nothing").is_true()
+	assert_int(fake.logs.size()).override_failure_message("the first call is silent: %s" % [fake.logs]).is_equal(0)
 	CoreActivation._cast_thrown(fake, cx, {"target": 4}, [4])
 	assert_array(caster.caster_group_pick()).override_failure_message("no caster named: the lock stays open").is_equal([2, false])
 	assert_bool(fake.synced.is_empty()).is_true()

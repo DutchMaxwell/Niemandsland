@@ -737,6 +737,8 @@ static func _capture_board(sc: SoloController, stamp: Callable, viewer: int, gat
 	if h != 0 and not stamp.is_valid():   # a stamp may have put a unit back on its start
 		_reach_adopt(sc, core, h)
 		last_plain = plain
+	if h != 0:
+		_set_board(sc.army_manager, h)
 	return h
 
 
@@ -1317,7 +1319,7 @@ static func run_effect_hits(main, victim: GameUnit, opts := {}) -> int:
 			main._log_rule_event(int(ln.get("category", BattleLog.Category.COMBAT)), str(ln.get("text", "")),
 				ai, str(ln.get("detail", "")))
 		printed = maxi(printed, lines.size())
-		await land_step(main, victim, r.get("landings", []), start_models, landed)
+		await land_step(main, victim, r.get("landings", []), start_models, landed, h)
 		var step := str(r.get("step", ""))
 		if step == "need_roll":
 			var kind := str(r.get("kind", ""))
@@ -1896,7 +1898,6 @@ static func drive(main, h: int, unit: GameUnit, transcript: Array, ai: bool,
 	var landed: Dictionary = resume.get("landed", {})
 	if not cx.is_empty():
 		landed["cx"] = cx   # `_land_spell_buffs` reads the planned casts from here
-		cx["slots"] = (cx.get("session") as Dictionary).get("slots") if cx.get("session") is Dictionary and (cx["session"] as Dictionary).has("slots") else _caster_slots_of(main, h)
 	for e in transcript:
 		if str((e as Dictionary).get("t", "")) != "intent":
 			continue
@@ -2002,7 +2003,7 @@ static func drive(main, h: int, unit: GameUnit, transcript: Array, ai: bool,
 				owing.append(_owe_morale(main, main.opr_army_manager.game_units.get(str(entry["unit"]))))
 		fallen = (r.get("landings", []) as Array).size()
 		var had := landed.size()
-		await land_step(main, unit, r.get("landings", []), start_models, landed)
+		await land_step(main, unit, r.get("landings", []), start_models, landed, h)
 		if landed.size() > had: stood = replies.size()
 		landed.erase("again")   # only what a cut attack had thrown can have landed before
 		_charge_landing = prev_cl
@@ -2150,7 +2151,7 @@ static func drive(main, h: int, unit: GameUnit, transcript: Array, ai: bool,
 		if beat.is_valid() and mapped.is_empty():
 			await beat.call("throw", r, [])
 		if kind == "cast" and not cx.is_empty():
-			_name_cast_caster(cx, r)
+			_name_cast_caster(cx, r, h)
 			await _cast_throw(main, cx)
 		if known == null and kind == "defense" and roller != unit and not main._solo_is_ai_unit(roller) \
 				and main._solo_i_own_unit(roller):   # step 42 (O21): a local defender sees its saves coming, as on the table
@@ -2356,16 +2357,33 @@ static func _cast_targets(c: Dictionary) -> Array:
 	return (c.get("targets", []) as Array).filter(func(t: Variant) -> bool: return t is GameUnit and not SoloController.unit_gone(t as GameUnit))
 
 
-static func _caster_slots_of(main, h: int) -> Dictionary:
+## The slot map belongs to the board handle: one setter writes it whenever a board is set or replaced,
+## from the units' living models in table order at that moment.
+static var _board_slots: Dictionary = {}
+
+
+static func _set_board(army, h: int) -> void:
+	if h == 0:
+		return
 	var out := {}
-	var plain: Dictionary = (main.solo_controller as SoloController)._core_node_ready().plain_of(h)
-	for key in plain.units:
-		var numbers: Array = plain.units[key].get("model_numbers", [])
-		if not numbers.is_empty(): out[key] = numbers.map(func(n: Variant) -> int: return int(n) - 1)
-	return out
+	if army != null:
+		for uid in army.game_units:
+			var gu: GameUnit = army.game_units[uid]
+			if gu == null or SoloController.unit_in_reserve(gu) or SoloController.on_army_tray(gu, army):
+				continue
+			var host: Variant = gu.get_attached_to()
+			if host is GameUnit and SoloController.unit_in_reserve(host as GameUnit):
+				continue
+			var alive: Array = []
+			for m in gu.models:
+				if m.is_alive and m.node != null:
+					alive.append(int((m as ModelInstance).model_index))
+			if not alive.is_empty():
+				out[uid] = alive
+	_board_slots[h] = out
 
 
-static func _name_cast_caster(cx: Dictionary, r: Dictionary) -> void:
+static func _name_cast_caster(cx: Dictionary, r: Dictionary, h := 0) -> void:
 	var cur: Dictionary = cx.get("cur", {})
 	var caster: Variant = _cast_of(cx).get("caster")
 	if cur.is_empty() or not (caster is GameUnit):
@@ -2377,7 +2395,7 @@ static func _name_cast_caster(cx: Dictionary, r: Dictionary) -> void:
 	if slot < 0:
 		cur["caster"] = -1
 		return
-	var alive: Array = ((cx.get("slots", {}) as Dictionary).get(unit.unit_id, []) as Array).filter(func(n: Variant) -> int: return int(n) >= 0)
+	var alive: Array = ((_board_slots.get(h, {}) as Dictionary).get(unit.unit_id, []) as Array)
 	var durable := int(alive[slot]) if slot < alive.size() else -1
 	if durable < 0:
 		cur["caster"] = -1
@@ -2508,11 +2526,12 @@ static func _cast_thrown(main, cx: Dictionary, r: Dictionary, faces: Array, lock
 			and _cast_activation_runs(main, cx, caster as GameUnit):
 		var unit := caster as GameUnit
 		var bearer := int(cur.get("caster", -1))
-		if bearer < 0 and not lock_only:
-			var why := "Caster Group: %s cast and the core named no caster; the lock stays open" % unit.get_name()
-			push_warning(why)
-			if main.has_method("_log_rule_event"):
-				main._log_rule_event(BattleLog.Category.GENERAL, why, main._solo_is_ai_unit(unit))
+		if bearer < 0:
+			if not lock_only:
+				var why := "Caster Group: %s cast and the core named no caster; the lock stays open" % unit.get_name()
+				push_warning(why)
+				if main.has_method("_log_rule_event"):
+					main._log_rule_event(BattleLog.Category.GENERAL, why, main._solo_is_ai_unit(unit))
 		else:
 			var pick := unit.caster_group_pick()
 			if bearer != int(pick[0]) or not bool(pick[1]):
@@ -3644,6 +3663,7 @@ static func human_cast(main, unit: GameUnit, cast: Dictionary) -> bool:
 	if str(r["step"]) == "done":
 		core.release(int(s["handle"]))
 		s["handle"] = int(r["handle"])
+		_set_board(main.opr_army_manager, int(s["handle"]))
 		s["late_speed"] = str(r.get("waits", s.get("late_speed", "")))
 		_prune_cast_losses(main, unit, s, r.get("delta", []))
 		human_casts += 1
@@ -4207,7 +4227,7 @@ static func _taken_off(main, m: ModelInstance, lm: Dictionary, done: Dictionary)
 ## P4.0-1: each landed model also carries the core's `(unit, slot)`. For now the position still decides which model it is
 ## (the 1 mm XZ match, as before: a table that lost a model after the capture shifts its slot list, the position stays
 ## right); the slot is the cross-check, and a landing whose slot names another model is a push_error, never silent.
-static func land_step(main, active: GameUnit, landings: Array, start_models: Array, done: Dictionary) -> void:
+static func land_step(main, active: GameUnit, landings: Array, start_models: Array, done: Dictionary, board_h := 0) -> void:
 	var fallen := {}   # whom the core has killed up to this landing (`_fell`)
 	for event in landings.size():
 		var entry: Dictionary = landings[event]
@@ -4243,7 +4263,6 @@ static func land_step(main, active: GameUnit, landings: Array, start_models: Arr
 			elif (by_slot[slot] if slot >= 0 and slot < by_slot.size() else null) != m:
 				push_error("CoreActivation.land_step: slot %d of %s is not the model at %s" % [slot, entry["unit"], lm["at"]])
 			done[landed_key] = m
-			if bool(lm["dead"]) and slot >= 0 and slot < (done.get("cx", {}).get("slots", {}).get(lgu.unit_id, []) as Array).size(): done["cx"]["slots"][lgu.unit_id][slot] = -1
 			if _taken_off(main, m, lm, done):
 				continue
 			var before := m.wounds_current
@@ -4268,6 +4287,8 @@ static func land_step(main, active: GameUnit, landings: Array, start_models: Arr
 			main._core_said_losses = bool(entry.get("loss_line", false))   # step 27: the core said this loss line
 			await main._solo_remove_dead_models(lgu, died, int(lgu.unit_properties.get("player_id", 1)))
 			main._core_said_losses = false
+	if board_h != 0 and not landings.is_empty():
+		_set_board(main.opr_army_manager, board_h)
 
 
 ## AoF: Regiments p.9 ("remove one model as a casualty from the back row"): a landing on a regiment goes on its wound pool
@@ -5060,7 +5081,7 @@ static func open_session(main, gu: GameUnit, rean_before: Variant = -999, again 
 		if reg != null and reg.game_unit == gu and is_instance_valid(reg.tray):
 			s["block_tray"] = reg.tray
 			s["block_start"] = main.object_manager.rest_of(reg.tray)
-	s["slots"] = _caster_slots_of(main, h)
+	_set_board(main.opr_army_manager, h)
 	_sessions[gu.unit_id] = s
 	if _defer_dangerous_morale() and (s.has("ground_before") or s.has("late_before") or s.has("morale_taken")):
 		table_paid_dangerous(gu)   # the reopened activation already paid its Dangerous test
@@ -8774,6 +8795,7 @@ static func note_exit(main, gu: GameUnit, transport: GameUnit) -> void:
 	if h != 0:
 		core.release(int(s["handle"]))
 		s["handle"] = h
+		_set_board(main.opr_army_manager, h)
 	elif AiActRecorder.rules_epoch >= 199:
 		push_error("note_exit: the core does not take the place where %s left %s" % [gu.get_name(), transport.get_name()])
 
@@ -9477,7 +9499,7 @@ static func _step_effect(main, unit: GameUnit, is_dangerous: bool, core_opts: Di
 				main._log_rule_event(int(line["category"]), text, true, str(line.get("detail", "")))
 			elif main.battle_log != null: main.battle_log.log_event(int(line["category"]), text, true)
 		printed = maxi(printed, (r.get("lines", []) as Array).size())
-		await land_step(main, unit, r.get("landings", []), start_models, landed)   # a regiment's through its pool (`_land_regiment`)
+		await land_step(main, unit, r.get("landings", []), start_models, landed, h)   # a regiment's through its pool (`_land_regiment`)
 		var st := str(r.get("step", ""))
 		if st == "need_choice":
 			var id := str(r["id"]); var options: Array = r.get("options", [])
@@ -9508,7 +9530,7 @@ static func _step_effect(main, unit: GameUnit, is_dangerous: bool, core_opts: Di
 		if int(r.get("handle", 0)) != 0: core.release(int(r["handle"]))
 		if session.is_empty(): core.release(h)
 	elif int(r.get("handle", 0)) != 0:
-		session["handle"] = int(r["handle"]); core.release(h)
+		session["handle"] = int(r["handle"]); _set_board(main.opr_army_manager, int(session["handle"])); core.release(h)
 	r.erase("handle")
 	if str(r.get("step", "")) != "done":
 		_hold_effect(main, unit, is_dangerous, "refused", "the rules core refused: %s" % str(r.get("reason", r.get("step", "no answer")))); return r
@@ -9619,7 +9641,7 @@ static func _run_surprise(main, unit: GameUnit, pending: Dictionary) -> Dictiona
 			var ln: Dictionary = lines[i]
 			main._log_rule_event(int(ln.get("category", BattleLog.Category.COMBAT)), str(ln.get("text", "")), true, str(ln.get("detail", "")))
 		printed = maxi(printed, lines.size())
-		await land_step(main, unit, r.get("landings", []), start_models, landed)
+		await land_step(main, unit, r.get("landings", []), start_models, landed, h)
 		var st := str(r.get("step", ""))
 		if st == "need_choice":
 			var id := str(r["id"])
