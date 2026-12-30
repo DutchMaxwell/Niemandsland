@@ -255,6 +255,9 @@ func _assert_row(row: Dictionary, rest: Array, what: String) -> void:
 ## it rests, let go or not.
 func test_a_loaded_game_has_the_unit_where_it_rests(let_go: bool, test_parameters := [[true], [false]]) -> void:
 	await _table("gf", 20.0)
+	for node: Node3D in _pieces():   # only figures that stand as spawned ones are saved
+		node.add_to_group("selectable")
+		node.add_to_group("opr_unit")
 	var rest := _held(_pieces())
 	assert_bool(await _t.start(_mine)).override_failure_message("fixture: the activation did not open: %s" % [_t.lines]).is_true()
 	if let_go:
@@ -268,6 +271,8 @@ func test_a_loaded_game_has_the_unit_where_it_rests(let_go: bool, test_parameter
 	DirAccess.remove_absolute(ProjectSettings.globalize_path(path))
 	var loaded: GameUnit = _t.main.opr_army_manager.get_game_unit_by_id(id)
 	assert_object(loaded).override_failure_message("fixture: the enemy was not loaded").is_not_null()
+	if loaded == null:
+		return
 	_assert_places(loaded.models.map(func(m: ModelInstance) -> Node3D: return m.node), rest, "loaded")
 
 
