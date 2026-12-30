@@ -822,11 +822,16 @@ func _act_disembark(unit: GameUnit) -> Dictionary:
 func _set_embarked(unit: GameUnit, transport: GameUnit, embarked: bool, toward := Vector3.INF, spots := []) -> bool:
 	if not army_manager.set_unit_embarked(unit, transport, embarked, toward, spots):
 		return false
-	if network_manager != null and network_manager.has_method("broadcast_unit_embark"):
-		network_manager.broadcast_unit_embark(unit.unit_id, transport.unit_id, embarked)
-	if not embarked:
-		_broadcast_positions(unit)
+	tell_embarked(network_manager, unit, transport, embarked)
 	return true
+
+
+## Tells the other tables that `unit` got into or out of `transport` here. Who got out stands there where they stand here.
+static func tell_embarked(net: Object, unit: GameUnit, transport: GameUnit, embarked: bool) -> void:
+	if net != null and net.has_method("broadcast_unit_embark"):
+		net.broadcast_unit_embark(unit.unit_id, transport.unit_id, embarked)
+	if not embarked:
+		_tell_positions(net, unit)
 
 
 func eligible_ai_units() -> Array:
@@ -5898,13 +5903,14 @@ static func reinforcement_offered(unit: GameUnit) -> bool:
 
 ## "" when the rule may fire on `unit` right now; otherwise the reason, ready to be logged verbatim. D7 (D4): the rules
 ## core judges (`NmlCore.reinforcement_refusal`), the table words the reason.
+## A fallen Hero is no model of a unit that still stands. Of a destroyed one nobody noted who fell last, so he counts there.
 static func reinforcement_refusal(unit: GameUnit) -> String:
 	if unit == null:
 		return "no unit"
 	var heroes: Array = []
 	var hero_rules: Array = []
 	for h in unit.get_attached_heroes():
-		if h is GameUnit and h != unit:
+		if h is GameUnit and h != unit and (h.get_alive_count() > 0 or unit_gone(unit)):
 			heroes.append(h)
 			hero_rules.append([] + (h as GameUnit).get_special_rules())
 	if _claim_core == null:
@@ -8439,7 +8445,8 @@ func mission_reserve_set(units: Array) -> void:
 		if gu == null:
 			continue
 		gu.unit_properties["ambush_reserve"] = true
-		gu.unit_properties["mission_reserve"] = true
+		_sync_unit_latch(gu, "mission_reserve", true)
+		if network_manager != null and network_manager.has_method("broadcast_unit_visible"): network_manager.broadcast_unit_visible(gu, true)
 		if int(gu.unit_properties.get("player_id", 0)) == ai_slot and not ambush_reserve.has(gu):
 			ambush_reserve.append(gu)
 
@@ -8747,7 +8754,7 @@ func _finish_reserve_arrival(unit: GameUnit, spot: Vector2, occupied: Array, rad
 	_sync_unit_latch(unit, "ambush_arrived_round", round_no)
 	if unit.unit_properties.has("ambush_return_round"):
 		_sync_unit_latch(unit, "ambush_return_round", null)
-	unit.unit_properties.erase("mission_reserve")   # D8a: on the table now, an ordinary unit
+	_sync_unit_latch(unit, "mission_reserve", null)   # D8a: on the table now, an ordinary unit
 
 
 # === Human Ambush reserves (field-test finding 5 — the game must ASK) ========================
@@ -8880,7 +8887,7 @@ func occupied_from_live_bases() -> Array:
 	return out
 
 
-func _deploy_models(unit: GameUnit) -> Array:
+static func _deploy_models(unit: GameUnit) -> Array:
 	# Joined heroes deploy in the same grid as their host.
 	var out: Array = unit.get_alive_models()
 	if unit.has_method("get_attached_heroes"):
@@ -8949,7 +8956,11 @@ func _place_unit_at(unit: GameUnit, spot: Vector2, leg := "") -> void:
 
 ## Broadcast the unit's CURRENT model positions (incl. attached heroes) as one move batch (MP mirror).
 func _broadcast_positions(unit: GameUnit) -> void:
-	if network_manager == null or not network_manager.has_method("broadcast_move_batch"):
+	_tell_positions(network_manager, unit)
+
+
+static func _tell_positions(net: Object, unit: GameUnit) -> void:
+	if net == null or not net.has_method("broadcast_move_batch"):
 		return
 	var batch: Array = []
 	for m in _deploy_models(unit):
@@ -8960,8 +8971,8 @@ func _broadcast_positions(unit: GameUnit) -> void:
 			batch.append(node.global_position.y)
 			batch.append(node.global_position.z)
 	if not batch.is_empty():
-		network_manager.broadcast_move_batch(batch)
-	RegimentTray.broadcast_poses(network_manager, _deploy_models(unit))   # a regiment's members: by its tray's pose
+		net.broadcast_move_batch(batch)
+	RegimentTray.broadcast_poses(net, _deploy_models(unit))   # a regiment's members: by its tray's pose
 
 
 ## Coverage wave — Second Wind (Inquisitorial Agent / Martial Prowess): once per game a full-
