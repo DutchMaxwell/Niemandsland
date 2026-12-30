@@ -229,3 +229,147 @@ func test_a_reach_asked_after_the_drop_is_asked_of_the_new_place() -> void:
 	vs = CoreActivation.charge_band_vs(sc, _mine, _foe, 17.0)
 	assert_float(float(vs["versatile_in"])).override_failure_message("the kept board is the old one: %s" % vs).is_equal_approx(0.0, 0.01)
 	assert_str(sc.charge_illegal_why(_mine, _foe, 19.0)).contains("out of charge band")
+
+
+# --- Whoever keeps a place for later keeps the one where the figure rests ---------------------------------------------------------------
+
+## The guest holds `pieces` 10" on and this table shows them there. Where they rest is the answer.
+func _held(pieces: Array) -> Array:
+	var rest := _places(pieces)
+	_guest_sends(rest.map(func(p: Vector3) -> Vector3: return p + Vector3(10.0 * INCH, 0.0, 0.0)), true, pieces)
+	assert_float(pieces[0].global_position.distance_to(rest[0])).override_failure_message("fixture: no preview").is_greater(0.2)
+	return rest
+
+
+func _of(units: Array, unit: GameUnit) -> Dictionary:
+	return units.filter(func(u: Dictionary) -> bool: return str(u["unit_id"]) == unit.unit_id)[0]
+
+
+func _assert_row(row: Dictionary, rest: Array, what: String) -> void:
+	for i in rest.size():
+		var at: Array = row["model_positions"][i]["position"]
+		assert_float(Vector2(at[0], at[2]).distance_to(Vector2(rest[i].x, rest[i].z)) / INCH).override_failure_message("%s: figure %d" % [what, i]).is_less(0.05)
+
+
+## The host activates while the guest holds the enemy 10" on, and saves before anything else. The game that is loaded has the enemy where
+## it rests, let go or not.
+func test_a_loaded_game_has_the_unit_where_it_rests(let_go: bool, test_parameters := [[true], [false]]) -> void:
+	await _table("gf", 20.0)
+	for node: Node3D in _pieces():   # only figures that stand as spawned ones are saved
+		node.add_to_group("selectable")
+		node.add_to_group("opr_unit")
+	var rest := _held(_pieces())
+	assert_bool(await _t.start(_mine)).override_failure_message("fixture: the activation did not open: %s" % [_t.lines]).is_true()
+	if let_go:
+		_guest_sends(rest, false)
+	var path := "user://e2e_resting_place.nml"
+	assert_int(_t.main.save_manager.save_game(path)).is_equal(OK)
+	var saved: Dictionary = JSON.parse_string(FileAccess.get_file_as_string(path))
+	_assert_row(_of(saved["game_units"], _foe), rest, "saved")
+	var id := _foe.unit_id
+	assert_int(await _t.main.save_manager.load_game(path)).is_equal(OK)
+	DirAccess.remove_absolute(ProjectSettings.globalize_path(path))
+	var loaded: GameUnit = _t.main.opr_army_manager.get_game_unit_by_id(id)
+	assert_object(loaded).override_failure_message("fixture: the enemy was not loaded").is_not_null()
+	if loaded == null:
+		return
+	_assert_places(loaded.models.map(func(m: ModelInstance) -> Node3D: return m.node), rest, "loaded")
+
+
+## A third table joins while the guest holds the unit, and then the guest's connection goes: the newcomer was given the same places that
+## the host has afterwards. The host still shows the unit in the hand meanwhile.
+func test_a_newcomer_gets_the_place_where_it_rests(sys: String, test_parameters := [["gf"], ["aofr"]]) -> void:
+	await _table(sys, 20.0)
+	var figures: Array = _foe.models.map(func(m: ModelInstance) -> Node3D: return m.node)
+	var rest := _places(figures)
+	var pieces := _pieces()
+	var block_rest := _held(pieces)
+	var shown := _places(figures)
+	_t.net.wire.clear()
+	await _t.main._sync_state_to_peer(3)
+	var state: Dictionary = _t.net.wire.filter(func(f: Dictionary) -> bool: return str(f["t"]) == "sync_game_state")[0]["p"]["state"]
+	var row := _of(state["game_units"], _foe)
+	_assert_row(row, rest, "sent")
+	if sys == "aofr":
+		var at: Array = row["regiment"]["tray_pos"]
+		assert_float(Vector3(at[0], at[1], at[2]).distance_to(block_rest[0]) / INCH).override_failure_message("the tray").is_less(0.05)
+	_assert_places(figures, shown, "the hand lost a figure")
+	_t.net._on_peer_disconnected(GUEST)
+	_assert_places(figures, rest, "not back in its place")
+
+
+## The guest holds the very unit that this player activates, lets go, and this player cancels before any die: it stands where it rested,
+## here and at the other table.
+func test_a_cancelled_start_leaves_the_unit_where_it_rested(sys: String, test_parameters := [["gf"], ["aofr"]]) -> void:
+	await _table(sys, 20.0)
+	var own: Array = [_mine.models[0].node]
+	if sys == "aofr":
+		_mine.unit_properties.merge({"regiment_mode": true, "base_width_mm": 25, "base_depth_mm": 25}, true)
+		own = [_t.main.opr_army_manager.form_regiment(_mine).tray]
+		await _t.runner.simulate_frames(3)
+	var rest := _held(own)
+	assert_bool(await _t.start(_mine)).override_failure_message("fixture: the activation did not open: %s" % [_t.lines]).is_true()
+	_guest_sends(rest, false, own)
+	_assert_places(own, rest, "fixture: let go")
+	_t.net.wire.clear()
+	assert_bool(await _t.press(_mine, "Cancel")).override_failure_message("fixture: no Cancel").is_true()
+	await _t.runner.simulate_frames(3)
+	assert_bool(CoreActivation.session_open(_mine.unit_id)).override_failure_message("fixture: not cancelled").is_false()
+	_assert_places(own, rest, "moved by the Cancel")
+	for args: Array in _moves_sent():
+		for i in range(0, args[0].size(), 4):
+			if int(args[0][i]) == int(own[0].get_meta("network_id")):
+				assert_float(Vector2(args[0][i + 1], args[0][i + 3]).distance_to(Vector2(rest[0].x, rest[0].z))).override_failure_message("sent elsewhere").is_less(0.001)
+
+
+## Every other place that is kept: read while the guest holds this player's figure, by the door that keeps it.
+func test_what_is_kept_for_later_is_the_resting_place(what: String, test_parameters := [["the check of an activation"], ["the end of the round"],
+		["the spot of a revival"], ["a question answered by a drag"], ["the first ring of a question"], ["an own drag"], ["an own turn"],
+		["the move after a shot"]]) -> void:
+	await _table("gf", 20.0)
+	var om: ObjectManager = _t.main.object_manager
+	var node: Node3D = _mine.models[0].node
+	if what in ["an own drag", "an own turn", "the move after a shot"]:
+		assert_bool(await _t.start(_mine)).override_failure_message("fixture: the activation did not open").is_true()
+	var rest: Vector3 = _held([node])[0]
+	var one: Array[Node3D] = [node]
+	var kept: Variant = null
+	var of_row := func(rows: Array) -> Vector3: return Vector3(rows[0][3][0][3][0], 0.0, rows[0][3][0][3][1]) / 1000.0
+	match what:
+		"the check of an activation":
+			_t.net.wire.clear()
+			CoreActivation.announce(_t.main, _mine)
+			var told: Array = _t.net.wire.filter(func(f: Dictionary) -> bool: return f.t == "activation_check")
+			assert_array(told).override_failure_message("fixture: no check went out").is_not_empty()
+			kept = of_row.call(told[0].p.rows)
+			assert_str(str(told[0].p.digest)).override_failure_message("the hash is of other rows").is_equal(JSON.stringify(told[0].p.rows).sha256_text())
+		"the end of the round":
+			CoreActivation.note_round_end(_t.main.opr_army_manager)
+			kept = of_row.call([CoreActivation._ended_rows[_mine.unit_id]])
+		"the spot of a revival":
+			_t.main.opr_army_manager.set_loose_model_dead(node, 1, true, _mine.unit_id)
+			kept = node.get_meta("revive_transform").origin
+		"a question answered by a drag":
+			kept = om.loose_places(_mine)[node][0]
+		"the first ring of a question":
+			CoreActivation.replace_pick = {"band": 6.0, "unit": _mine}
+			kept = om.movement_origin(node)
+			CoreActivation.replace_pick = {}
+		"an own drag":
+			om.select_objects(one)
+			om._start_dragging(om.get_viewport().get_camera_3d().unproject_position(node.global_position))
+			assert_bool(om._is_dragging).override_failure_message("fixture: nothing was lifted").is_true()
+			om.put_down(true)
+			kept = node.global_position
+		"an own turn":
+			om.select_objects(one)
+			om.begin_rotation_capture()
+			om.put_down(true)
+			kept = node.global_position
+		"the move after a shot":
+			CoreActivation._begin_last_move(_t.main, _mine, 3.0, "Rule", "Mine may move", true)
+			var last: Dictionary = CoreActivation._sessions[_mine.unit_id]["last_move"]
+			var id := int(node.get_meta("network_id"))
+			kept = Vector3(last["from"][id].x, 0.0, last["from"][id].y)
+			assert_vector(last["back"]["rows"][id][0]).is_equal_approx(rest, Vector3.ONE * 0.001)
+	assert_float(Vector2(kept.x, kept.z).distance_to(Vector2(rest.x, rest.z)) / INCH).override_failure_message("%s keeps %s, it rests at %s" % [what, kept, rest]).is_less(0.05)
