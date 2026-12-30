@@ -39,6 +39,8 @@ pub mod replay;
 pub mod step;
 #[cfg(test)]
 pub(crate) mod turned_oval_test;
+#[cfg(test)]
+mod way_test;
 pub mod theta;
 pub mod theta_memo;
 pub mod tier;

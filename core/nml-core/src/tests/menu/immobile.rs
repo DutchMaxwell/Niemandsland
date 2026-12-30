@@ -143,6 +143,7 @@ use super::*;
             second_wind_round: -1,
             second_wind_uses: Default::default(),
             walk_ranks: None,
+            walk_start: Default::default(),
             sidestep_budget: Default::default(),
             limited_used: Rc::new(vec![Vec::new(); n]),
             piercing_tag_used: vec![false; n],

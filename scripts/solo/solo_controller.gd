@@ -352,6 +352,7 @@ func move_act_seq() -> int:
 var last_move_budget_in: float = 0.0
 var last_move_budget_own: Dictionary = {}   # the same per unit key, where a joined Hero and his squad charged each their own distance
 var _charge_own: Dictionary = {}   # the intent's `charge_own` while execute_intent runs a charge
+var _walk_start: Variant = 0.0   # the inches rolled at the start while execute_intent moves the unit (`CoreActivation.start_inches`)
 var last_dangerous_dice: int = 0   # Bug 23: Tough-weighted dice for the move's dangerous tests (p.12)
 ## The unit whose last move took the Dangerous test ONLY through Unstable ruins (rules 3.6: over 6" into or through a
 ## ruin), null otherwise. Read once by the battle-log line of the test (take_unstable_cause), so it names its cause.
@@ -1122,12 +1123,15 @@ func coordinate_hand_off(offered: Array, unit: GameUnit, ai: bool) -> Dictionary
 	var reservation: Dictionary = CoreActivation.rules_core().coordinate_reservation(ids, unit.get_instance_id(), ai)
 	if reservation.is_empty():
 		return {}
+	var taker := CoreActivation.acting(unit)   # a Hero left alone takes it as the unit they joined: hold and mark go there
+	if reservation.hold != 0:
+		reservation.hold = taker.get_instance_id()
 	if reservation.via_coordinate:
 		if ai or (is_ai_seat.is_valid() and is_ai_seat.call(ai_slot)):
-			_sync_unit_latch(unit, "activated_via_coordinate", true)
+			_sync_unit_latch(taker, "activated_via_coordinate", true)
 		else:
 			# Two human opponents send the pick to the host for validation.
-			unit.mark_activated_via_coordinate()
+			taker.mark_activated_via_coordinate()
 	if reservation.forced != 0:
 		_peeked_unit = instance_from_id(reservation.forced) as GameUnit
 	return reservation
@@ -1933,7 +1937,7 @@ func _act(unit: GameUnit, start: Dictionary = {}) -> Dictionary:
 	# The charge gate measures the REAL base-to-base gap, not the coarse centre-to-centre distance (finding
 	# 3): a wide/offset unit whose centres are >12" apart can still have bases inside the 12" charge band —
 	# and must never DECLARE a charge whose true gap exceeds the band (GF/AoF v3.5.1 p.8).
-	var charge_gap := float(bands.get("gap_in", CoreActivation.melee_gap_in(unit, target_unit)))
+	var charge_gap := float(bands.get("gap_in", CoreActivation.at_rest(self, CoreActivation.melee_gap_in.bind(unit, target_unit))))
 	# Versatile Reach (wahl-effect wave): on activation the unit picks one effect for the rest of that
 	# activation: every model in it with this rule either gets +4" shooting range or moves +2" when
 	# charging. The AI picks the CHARGE mode exactly when the +2" turns
@@ -2204,7 +2208,7 @@ func _act(unit: GameUnit, start: Dictionary = {}) -> Dictionary:
 	if to_obj:
 		claim_marker(obj_pos)   # runner ledger: the NEXT spare unit this round fans to a different marker
 	var placed := _ai_pick_goal(unit, target_unit, archetype, ctx, action, do_shoot, shoot_range, to_obj, solver_used,
-		solver_goal, flank_goal, obj_pos, centre, tcentre, advance, rush)
+		solver_goal, flank_goal, obj_pos, centre, tcentre, advance, rush, report)
 	var to_flank: bool = placed["to_flank"]
 	var goal: Vector3 = placed["goal"]
 	var goal_dist := MoveIntent.distance_inches(centre, goal)
@@ -2249,7 +2253,14 @@ func _act(unit: GameUnit, start: Dictionary = {}) -> Dictionary:
 	for taken in feats_pending:
 		_settle_speed_feat(unit, action, report, taken)
 	if planned_verb >= 0 and action != planned_verb:
+		var shot_kind: bool = action in [AiDecision.Action.HOLD, AiDecision.Action.ADVANCE]
+		var pick_shoot := str(pl.get("pick_shoot", ""))
 		AiActRecorder.executed_verb(_move_act_seq, action, planned_verb)   # the verb that RAN
+		if shot_kind and bool(report.get("can_shoot", false)):
+			report["verb_corrected"] = true   # main records the volley targets it really fires at
+			report["verb_pick_shoot"] = pick_shoot
+		elif shot_kind and pick_shoot != "":
+			AiActRecorder.executed_volley(_move_act_seq, [])   # no volley: the pick's own target does not stand
 	return result
 
 
@@ -2538,7 +2549,7 @@ func _ai_record_action(unit: GameUnit, archetype: int, ctx: Dictionary, dec: Dic
 ## {goal, to_flank}.
 func _ai_pick_goal(unit: GameUnit, target_unit: GameUnit, archetype: int, ctx: Dictionary, action: int,
 		do_shoot: bool, shoot_range: int, to_obj: bool, solver_used: bool, solver_goal: Vector3, flank_goal: Vector3,
-		obj_pos: Vector3, centre: Vector3, tcentre: Vector3, advance: float, rush: float) -> Dictionary:
+		obj_pos: Vector3, centre: Vector3, tcentre: Vector3, advance: float, rush: float, report: Dictionary) -> Dictionary:
 	# The general position solver (when it fired) already chose a filtered, dual-channel-scored destination
 	# that subsumes the flank anchor; otherwise fall back to the Wave-1 goal (objective / flank / enemy).
 	var to_flank: bool = (solver_used or flank_goal != NO_OBJECTIVE) and not to_obj
@@ -2581,7 +2592,7 @@ func _ai_pick_goal(unit: GameUnit, target_unit: GameUnit, archetype: int, ctx: D
 					"why": "clears %s's line of fire" % str(yg["friend"]),
 					"data": {"friend": str(yg["friend"]),
 						"offset_in": float(yg["offset"]) / INCHES_TO_METERS, "role": archetype_role_label(archetype)}})
-	return {"goal": goal, "to_flank": to_flank}
+	return _naming_marker(report, action, {"goal": goal, "to_flank": to_flank})
 
 
 ## The AI keeps a held marker: no kite back off it while an enemy could seize the emptied marker (HOLD instead).
@@ -2654,6 +2665,7 @@ func execute_intent(intent: Dictionary, report: Dictionary) -> Dictionary:
 	var tcentre := unit_centre(target) if target != null else unit_centre(unit)
 	_player_move = (source == "player")
 	_charge_own = intent.get("charge_own", {})
+	_walk_start = CoreActivation.start_inches(unit) if _player_move else report.get("bounding_in", 0.0)
 	last_move_budget_own = {}
 	last_charge_close_in = 0
 	var dang := 0
@@ -2667,7 +2679,7 @@ func execute_intent(intent: Dictionary, report: Dictionary) -> Dictionary:
 			var previous_kind := _door_kind
 			if not _player_move and AiActRecorder.rules_epoch >= AiActRecorder.EPOCH_AOFR_BLOCK_MOVE and _is_regiment(unit):
 				_door_kind = CoreActivation.CAP_RUSH
-			dang = _move_toward(unit, goal, move_inches, false)
+			dang = _move_toward(unit, goal, _marker_reach_in(goal, band_in, move_inches), false)
 			_door_kind = previous_kind
 		AiDecision.Action.CHARGE:
 			# Close the REAL base-to-base gap to base contact, capped at the band (field-test finding 3): the
@@ -2678,7 +2690,7 @@ func execute_intent(intent: Dictionary, report: Dictionary) -> Dictionary:
 		AiDecision.Action.ADVANCE:
 			if to_objective or to_flank:
 				move_inches = minf(band_in, goal_dist)
-				dang = _move_toward(unit, goal, move_inches, false)
+				dang = _move_toward(unit, goal, _marker_reach_in(goal, band_in, move_inches), false)
 			elif enemy_dist_in <= shoot_range_in:
 				# "Advancing" (p.58): a shooter already in range steps BACK toward the range edge, still
 				# shooting — held a measuring hair INSIDE range so the post-move gate never flips on floats.
@@ -2699,6 +2711,7 @@ func execute_intent(intent: Dictionary, report: Dictionary) -> Dictionary:
 		report["shoot"] = bool(intent.get("shoot", false))
 	_player_move = false
 	_charge_own = {}
+	_walk_start = 0.0
 	_move_extra = {}
 	# A4 (NML-202): capped-move honesty — a player who watched their unit stop short of the
 	# reach they were shown deserves the reason, not silence. AI intents never source this note
@@ -2709,11 +2722,12 @@ func execute_intent(intent: Dictionary, report: Dictionary) -> Dictionary:
 			var mv_data: Dictionary = mv.get("data", {})
 			var why := str(mv.get("why", ""))
 			var achieved_in := float(mv_data.get("achieved_in", last_move_budget_in))
-			var capped: bool = last_move_budget_in < move_inches - 0.05 \
+			var asked_in := float(mv_data.get("marker_band_in", move_inches))   # the core's grant for a marker order
+			var capped: bool = last_move_budget_in < asked_in - 0.05 \
 				or (why in ["difficult cap", "gate-legal shorten", "boxed reposition"] \
 					and achieved_in < last_move_budget_in - 0.05)
 			if capped:
-				_rule_note(report, "Auto: moved %.1f\" of %.1f\" — %s" % [achieved_in, move_inches, why], true)
+				_rule_note(report, "Auto: moved %.1f\" of %.1f\" — %s" % [achieved_in, asked_in, why], true)
 	if last_move_toll_note != "":
 		_rule_note(report, last_move_toll_note, true)
 	report["dangerous_models"] = dang
@@ -4503,7 +4517,7 @@ func _solve_planner(unit: GameUnit, report: Dictionary = {}) -> Dictionary:
 			var cout := {"used": true, "action": ckind, "shoot": cact.has("shoot"),
 				"toward": AiDecision.Toward.OBJECTIVE if ckind == AiDecision.Action.RUSH \
 					else AiDecision.Toward.ENEMY,
-				"why": str(cached["why"])}
+				"why": str(cached["why"]), "pick_shoot": str(cact.get("shoot", ""))}
 			if reposition:
 				if cact.has("dest") and cact["dest"] is Vector3:
 					var d: Vector3 = cact["dest"]
@@ -5333,6 +5347,17 @@ func _broadcast_casts(member: GameUnit) -> void:
 		network_manager.broadcast_unit_casts(member)
 
 
+## The band the move door gets for a walk of `straight_in` inches to `goal`: from the way-to-marker epoch a marker goal
+## gets the whole band, and the core stops the walk where the way to the marker ends.
+func _marker_reach_in(goal: Vector3, band_in: float, straight_in: float) -> float:
+	if AiActRecorder.rules_epoch >= AiActRecorder.EPOCH_WAY_TO_MARKER and objectives_provider.is_valid() \
+			and not is_zero_approx(straight_in):
+		for marker: Vector3 in objectives_provider.call():
+			if Vector2(marker.x - goal.x, marker.z - goal.z).length() < 0.001:
+				return band_in
+	return straight_in
+
+
 ## Move toward `goal_world`, capped at `inches`, table-clamped, solved by the rules core move door.
 ## Returns the number of alive models whose path crossed Dangerous terrain (main rolls the real tests).
 func _move_toward(unit: GameUnit, goal_world: Vector3, inches: float, allow_contact: bool,
@@ -6147,6 +6172,19 @@ func _deploy_facing_rad(unit: GameUnit, fallback: Node3D = null) -> float:
 		if raw_reg is Regiment and is_instance_valid((raw_reg as Regiment).tray):
 			return (raw_reg as Regiment).tray.global_rotation.y
 	return fallback.rotation.y if fallback != null and is_instance_valid(fallback) else 0.0
+
+
+## `placed` as it came; the report learns the number on the token (1..n) of the marker a move's goal stands on, so the
+## move line can name it (`ActIntent.goal_label`). A charge steers at its target, never at a marker.
+func _naming_marker(report: Dictionary, action: int, placed: Dictionary) -> Dictionary:
+	var objs: Variant = objectives_provider.call() if objectives_provider.is_valid() else []
+	var goal: Vector3 = placed["goal"]
+	if action != AiDecision.Action.CHARGE and objs is Array:
+		for i in (objs as Array).size():
+			if Vector2(objs[i].x, objs[i].z).distance_to(Vector2(goal.x, goal.z)) < 0.005:   # 5 mm: the marker itself
+				report["goal_marker"] = i + 1
+				break
+	return placed
 
 
 ## The objective the activating unit should head for — the nearest marker this AI side does NOT control,
@@ -7914,12 +7952,12 @@ func _deploy_base_rows(models: Array) -> Array:
 	for m in models:
 		var mi := m as ModelInstance
 		var props: Dictionary = (mi.unit as GameUnit).unit_properties if mi.unit is GameUnit else {}
-		var oval := bool(props.get("base_is_oval", false))
 		var round_mm := int(props.get("base_size_round", SeparationChecker.DEFAULT_BASE_MM))
-		var sized := oval or (bool(props.get("base_is_square", false)) and AiActRecorder.rules_epoch >= AiActRecorder.EPOCH_AOFR_BLOCK_MOVE)   # as `_unit_profile`
-		rows.append([oval, int(props.get("base_width_mm", SeparationChecker.DEFAULT_BASE_MM)) if sized else round_mm,
-			int(props.get("base_depth_mm", SeparationChecker.DEFAULT_BASE_MM)) if sized else round_mm,
-			int(mi.properties.get("tough", 1)) if mi.properties else 1])
+		var sized := bool(props.get("base_is_oval", false)) or (bool(props.get("base_is_square", false)) and AiActRecorder.rules_epoch >= AiActRecorder.EPOCH_AOFR_BLOCK_MOVE)   # as `_unit_profile`
+		var w_mm := int(props.get("base_width_mm", SeparationChecker.DEFAULT_BASE_MM)) if sized else round_mm
+		var d_mm := int(props.get("base_depth_mm", SeparationChecker.DEFAULT_BASE_MM)) if sized else round_mm
+		var tough := int(mi.properties.get("tough", 1)) if mi.properties else 1
+		rows.append([bool(props.get("base_is_oval", false)), w_mm, d_mm, tough if OPRArmyManager.model_base_long_mm(maxi(w_mm, d_mm), tough, int(props.get("base_stock_tough", 0))) > maxi(w_mm, d_mm) else 0])
 	return rows
 
 

@@ -9,10 +9,13 @@ const StrafeFacade := preload("res://test/support/strafe_facade.gd")
 const ReplacedTable := preload("res://test/support/replaced_table_facade.gd")
 const INCH := 0.0254
 const BOOK := {"gf": "ewbra8nv3nq3k27p", "aof": "qtuyeoRfXKlNflK0", "aofr": "qtuyeoRfXKlNflK0"}   # Custodian Brothers, Wood Elves
+const AGAIN := "Mine: the activation restarts from its start."
 const BACK := "Mine: the step after its shot was cut off and goes back to where it began."
 
 var _t: SkirmishTable
 var _tray: ModelInstance
+var _from: Array   # where Mine stood at its Start
+var _front: Vector3   # and the middle of its front edge, as a block
 var _limit: bool = GraphicsSettings.enforce_movement_limit
 
 
@@ -31,11 +34,12 @@ func _row(sys: String, id: String, called: String, size: int, rules: Array, more
 
 
 ## This table is the guest: Mine (with a Captain or as a block) has walked 2" (or `stood`) and shot at Foe. Its step is open.
-func _step_open(sys: String, joined := false, rules: Array = ["Hit & Run"], stood := false) -> void:
+## `only_walk`: it has not shot yet.
+func _step_open(sys: String, joined := false, rules: Array = ["Hit & Run"], stood := false, only_walk := false, size := 5) -> void:
 	GraphicsSettings.enforce_movement_limit = true
 	_t = await SkirmishTable.boot(self, "O")
 	_t.need_epoch(249)
-	var mine := [_row(sys, "a", "Mine", 5, rules)]
+	var mine := [_row(sys, "a", "Mine", size, rules)]
 	if joined:
 		mine.append(_row(sys, "h", "Captain", 1, ["Hero"] + rules, {"joinToUnit": "as"}))
 	await _t.import_data({"id": "l1", "name": "One", "gameSystem": sys, "specialRules": [], "units": mine}, 1)
@@ -56,8 +60,12 @@ func _step_open(sys: String, joined := false, rules: Array = ["Hit & Run"], stoo
 	_t.net.is_host = false
 	await _t.runner.simulate_frames(5)
 	assert_bool(await _t.start(_unit("Mine"))).override_failure_message(_log()).is_true()
+	_from = _places()
+	_front = _front_edge()
 	if not stood:
 		await _drag(-2.0)
+	if only_walk:
+		return
 	await _shoot()
 	assert_int(int(_unit("Mine").unit_properties.get("shot_round", -1))).override_failure_message("fixture: no shot\n" + _log()).is_equal(1)
 	assert_int(_offers()).override_failure_message("fixture: no step\n" + _log()).is_equal(1)
@@ -82,6 +90,11 @@ func _places() -> Array:
 	var tray: Array = RegimentTray.trays_of(_unit("Mine").get_alive_models()).map(func(t: RegimentTray) -> float: return snappedf(t.rotation.y, 0.001))
 	return _unit("Mine").get_alive_models_with_attached().map(func(m: ModelInstance) -> Vector2:
 		return Vector2(m.node.global_position.x, m.node.global_position.z).snapped(Vector2(0.0001, 0.0001))) + tray
+
+
+## The middle of the block's front edge.
+func _front_edge() -> Vector3:
+	return (_tray.node as RegimentTray).core_pose()["anchor"] if _tray != null else Vector3.INF
 
 
 ## [walked, walked in its own activation, stepped] of Mine and its Captain.
@@ -140,6 +153,23 @@ func _rejoin() -> void:
 	await _t.runner.simulate_frames(10)
 	if _tray != null:
 		_tray.node = (_t.main.opr_army_manager.regiments[_unit("Mine").unit_id] as Regiment).tray
+
+
+## The host's full state, as it arrives at the player of Mine.
+func _state_for_the_guest() -> Dictionary:
+	ArmyImportFlow.send_state(_t.main, 1)
+	var sent: Array = _t.net.wire.filter(func(f: Dictionary) -> bool: return str(f["t"]) == "sync_game_state")
+	_t.net.wire.clear()
+	return bytes_to_var(var_to_bytes(sent.back()["p"]["state"]))
+
+
+## The guest's game was closed and is opened again: that state, and the agreed level right behind it.
+func _opens_again(state: Dictionary) -> void:
+	_t.net.is_host = false
+	CoreActivation.reset_all(_t.main)
+	_t.net.command_received.emit.call_deferred("restore_rules_automation", {}, 1)
+	await ArmyImportFlow.join(_t.main, state)
+	await _t.runner.simulate_frames(10)
 
 
 ## What the guest has told the host of its activation.
@@ -351,6 +381,46 @@ func test_a_step_nobody_took_says_nothing(away: bool, test_parameters := [[false
 	assert_int(_said(BACK)).override_failure_message(_log()).is_equal(0)
 
 
+## The host gives figures back that had fallen when their player's table took the step back: nobody was left there ("all"), or the
+## others were ("one"), or it happens only while the host still waits ("late"). They take the step back too, the End is their player's.
+func test_a_figure_given_back_takes_the_step_back_too(who: String, test_parameters := [["all"], ["one"], ["late"], ["nobody"]]) -> void:
+	await _step_open("gf")
+	var began := _places()
+	await _drag(1.0)
+	assert_array(_places()).override_failure_message("fixture: nobody stepped\n" + _log()).is_not_equal(began)
+	var told := _told()
+	var fell: Array = [1] if who == "one" or who == "nobody" else range(5)
+	for i: int in fell:
+		(_unit("Mine").models[i] as ModelInstance).apply_damage(1)
+	await _rejoin()
+	_forgotten(told)
+	var said := _said(BACK)
+	assert_int(said).override_failure_message("fixture: at the player's table\n" + _log()).is_equal(1 if fell.size() == 1 else 0)
+	var card: WoundsDialog = _t.main.radial_menu_controller.wounds_dialog
+	card.open(_unit("Mine").models[fell[0]])
+	if who != "late" and who != "nobody":
+		card.plus_button.pressed.emit()
+	if who != "late":
+		card.close()
+	var over: Array = []
+	(func() -> void:
+		await CoreActivation.settle_cut(_t.main, 1, false)
+		over.append(true)).call()
+	if who == "late":
+		await get_tree().create_timer(0.4).timeout
+		assert_array(over).override_failure_message("decided under the open card").is_empty()
+		card.plus_button.pressed.emit()
+		card.close()
+	await _t.runner.simulate_frames(30)
+	assert_array(over).override_failure_message("it still waits\n" + _log()).is_equal([true])
+	var stand: Array = range(5).filter(func(i: int) -> bool: return (_unit("Mine").models[i] as ModelInstance).is_alive)
+	assert_array(stand).is_equal({"all": [0], "one": [0, 1, 2, 3, 4], "late": [0], "nobody": [0, 2, 3, 4]}[who])
+	assert_array(_places()).override_failure_message(_log()).is_equal(stand.map(func(i: int) -> Vector2: return began[i]))
+	assert_int(_said(BACK) - said).override_failure_message(_log()).is_equal(0 if who == "nobody" else 1)
+	assert_bool(_unit("Mine").is_activated).is_false()
+	assert_dict(CoreActivation.told_start(1)).override_failure_message("the End is its player's").is_not_empty()
+
+
 ## The step has ended and a Dash follows: the step is booked, a lost link leaves it.
 func test_a_step_that_has_ended_stays(away: bool, test_parameters := [[false], [true]]) -> void:
 	await _step_open("gf", false, ["Hit & Run", "Dash"])
@@ -367,3 +437,143 @@ func test_a_step_that_has_ended_stays(away: bool, test_parameters := [[false], [
 	assert_array(_places()).override_failure_message(_log()).is_equal(stood)
 	assert_array(_marks()).override_failure_message(_log()).is_equal(marks)
 	assert_int(_said(BACK)).override_failure_message(_log()).is_equal(0)
+
+
+## The host has put the step (or the walk) back itself, before the guest's table stands: its table takes longer than the host waits, or the guest
+## comes back `late`. It hears so and does not do it again. `anew`: its game was opened again, and it knows of the step what the host told it.
+func test_a_step_the_host_has_settled_goes_back_once(walk: bool, anew: bool, late: bool, test_parameters := [
+		[false, false, false], [false, true, false], [true, false, false], [true, true, false], [true, false, true]]) -> void:
+	await _step_open("gf", false, ["Hit & Run"], false, walk)
+	var began := _from if walk else _places()
+	if not walk:
+		await _drag(1.0)
+	var mine := CoreActivation._sessions.duplicate()
+	_forgotten(_told())
+	_t.net.wire.clear()
+	_t.net.peer_to_slot = {2: 2} if late else {1: 1, 2: 2}
+	if late:
+		await CoreActivation.settle_cut(_t.main, 1, true)
+		_t.net.wire.clear()
+		_t.net.peer_to_slot = {1: 1, 2: 2}
+	var state := _state_for_the_guest()
+	if not late:
+		await ArmyImportFlow.time_passes(get_tree(), 65.0)   # nobody reports
+	assert_array(_places()).override_failure_message("fixture: the host did not put it back\n" + _log()).is_equal(began)
+	var sent := _t.net.wire.duplicate(true)
+	_t.net.wire.clear()
+	_t.lines.clear()
+	_t.net.is_host = false
+	_t.net.army_manager = _t.main.opr_army_manager
+	_t.net.table_rebuilding = _t.real_net().table_rebuilding
+	CoreActivation.reset_all(_t.main)
+	CoreActivation._sessions = {} if anew else mine
+	var stands: Array = []
+	(func() -> void:
+		await ArmyImportFlow.join(_t.main, state)
+		stands.append(true)).call()
+	for f: Dictionary in sent:   # what the host has said meanwhile
+		if int(f["to"]) in [0, 1]:
+			_t.net._on_raw_command(1, MPCommand.encode(f["t"], 1, f["p"], f["n"]))
+	while stands.is_empty():
+		await get_tree().process_frame
+	_t.net.hand_out_held()
+	await _t.runner.simulate_frames(10)
+	assert_array(_places()).override_failure_message(_log()).is_equal(began)
+	assert_bool(_unit("Mine").is_activated).override_failure_message(_log()).is_equal(not walk)
+	var again: Array = _t.net.wire.filter(func(f: Dictionary) -> bool:   # cursor, camera and the like name no table
+		return str(f["t"]) == "rpc" and not _t.net.WITHOUT_A_TABLE.has(f["p"]["m"])).map(func(f: Dictionary) -> Array: return [f["p"]["m"], f["p"]["a"]])
+	assert_array(again).override_failure_message("told the others again: %s\n%s" % [again, _log()]).is_empty()
+	assert_int(_said(AGAIN if walk else BACK)).override_failure_message(_log()).is_equal(0)   # the host's own line comes over the wire
+
+
+## The guest's game was opened again and has no record of its drops: the host names them, so their trail goes at every table. The trail of the
+## walk before the shot stays.
+func test_a_game_opened_again_takes_the_trail_back(walk: bool, test_parameters := [[false], [true]]) -> void:
+	await _step_open("gf", true, ["Hit & Run"], false, walk)
+	var ledger: MoveLedger = _t.main.move_trails.ledger
+	var drops := func() -> Array:
+		var out := {}
+		for u: GameUnit in [_unit("Mine"), _unit("Captain")]:
+			for e: Dictionary in ledger.entries_for_unit(u.unit_id):
+				out[[u.unit_id, int(e["drop_id"])]] = true
+		return out.keys()
+	var older: Array = [] if walk else drops.call()
+	if not walk:
+		await _drag(-1.0)   # the Captain too
+	var own: Array = drops.call().filter(func(d: Array) -> bool: return not d in older)
+	assert_int(own.size()).override_failure_message("fixture: %s\n%s" % [own, _log()]).is_equal(2)
+	_forgotten(_told())
+	_t.net.peer_to_slot = {1: 1, 2: 2}
+	_t.net.wire.clear()
+	var state := _state_for_the_guest()
+	_t.net.is_host = false
+	CoreActivation.reset_all(_t.main)
+	ledger.entries.clear()
+	await ArmyImportFlow.join(_t.main, state)
+	await _t.runner.simulate_frames(10)
+	var gone: Array = _t.net.wire.filter(func(f: Dictionary) -> bool: return str(f["t"]) == "rpc" and f["p"]["m"] == "sync_move_trails_undo").map(
+		func(f: Dictionary) -> Array: return [str(f["p"]["a"][1]), int(f["p"]["a"][2])])
+	assert_array(gone).override_failure_message("%s, not %s\n%s" % [gone, own, _log()]).contains_exactly_in_any_order(own)
+	assert_int(_said(AGAIN if walk else BACK)).override_failure_message(_log()).is_equal(1)
+
+
+## The second rank of the block falls while its step (or its walk) is open, taken off by hand: the front edge goes back to where it was, and
+## who is left stays in the rank laid out for them.
+func test_a_block_that_lost_a_rank_goes_back_to_its_front(walk: bool, away: bool, test_parameters := [[false, false], [false, true], [true, false]]) -> void:
+	await _step_open("aofr", false, ["Hit & Run"], false, walk, 10)
+	var front := _front if walk else _front_edge()
+	if not walk:
+		await _drag(-1.0)
+	assert_float(_front_edge().distance_to(front)).override_failure_message("fixture: nobody moved\n" + _log()).is_greater(0.5 * INCH)
+	var stands := _front_edge()
+	for i in 5:
+		_t.main.opr_army_manager.regiment_take_casualty(_tray.node)
+	assert_int(_unit("Mine").get_alive_count()).override_failure_message("fixture").is_equal(5)
+	assert_float(_front_edge().distance_to(stands)).override_failure_message("fixture: the front edge moved with the loss").is_less(0.001)
+	var ranks: Array = (_tray.node as RegimentTray).member_offsets()
+	if away:
+		await _host_ends_it()
+	else:
+		await _rejoin()
+	assert_float(_front_edge().distance_to(front)).override_failure_message("the front edge is %.2f inches from where it was\n%s" % [
+		_front_edge().distance_to(front) / INCH, _log()]).is_less(0.001)
+	var now: Array = (_tray.node as RegimentTray).member_offsets()
+	assert_array(now.map(func(v: float) -> float: return snappedf(v, 0.0001))).override_failure_message("the rank is broken up").is_equal(
+		ranks.map(func(v: float) -> float: return snappedf(v, 0.0001)))
+	assert_int(_said(AGAIN if walk else BACK)).override_failure_message(_log()).is_equal(1)
+
+
+## The host's word that it has settled a walk comes too late: the guest's game, opened again, has put the unit back itself. The next walk of the
+## same unit is again the first of that game. It is cut too and goes back once. `building`: an army is being built there as the word comes.
+func test_a_late_word_of_the_host_holds_back_no_later_walk(building: bool, test_parameters := [[false], [true]]) -> void:
+	await _step_open("gf", false, ["Hit & Run"], false, true)
+	var began := _from
+	_forgotten(_told())
+	var first := CoreActivation.told_start(1).duplicate(true)
+	_t.net.peer_to_slot = {1: 1, 2: 2}
+	_t.net.wire.clear()
+	await _opens_again(_state_for_the_guest())
+	assert_int(_said(AGAIN)).override_failure_message("fixture: the first walk did not go back\n" + _log()).is_equal(1)
+	if building:
+		await _t.main.save_manager.begin_restore(_t.main.save_manager.Restore.IMPORT)
+	var heard: Array = []
+	_t.net.command_received.connect(func(type: String, what: Variant, _from_peer: int) -> void: heard.append([type, what]))
+	var word := {"settled": first["unit"], "nr": first["nr"], "table": first["table"]}
+	_t.net._on_raw_command(1, MPCommand.encode("activation_start", 1, word, _t.net.table_number.wire()))
+	assert_array(heard).override_failure_message("fixture: the word does not arrive").contains([["activation_start", word]])
+	if building:
+		_t.main.save_manager.end_restore()
+	CoreActivation._begun = int(first["nr"]) - 1   # that game counts from the beginning
+	_t.net.wire.clear()
+	assert_bool(await _t.start(_unit("Mine"))).override_failure_message(_log()).is_true()
+	await _drag(-2.0)
+	assert_array(_places()).override_failure_message("fixture: nobody walked\n" + _log()).is_not_equal(began)
+	assert_int(int(_told()[-1]["p"]["nr"])).override_failure_message("fixture: another number").is_equal(int(first["nr"]))
+	_t.lines.clear()
+	_forgotten(_told())
+	_t.net.wire.clear()
+	await _opens_again(_state_for_the_guest())
+	assert_array(_places()).override_failure_message("the second walk stays:\n" + _log()).is_equal(began)
+	assert_int(_said(AGAIN)).override_failure_message(_log()).is_equal(1)
+	assert_array(_t.net.wire.filter(func(f: Dictionary) -> bool: return str(f["t"]) == "rpc" and f["p"]["m"] == "sync_move_trails_undo")
+		).override_failure_message("its trail stays at the others").is_not_empty()

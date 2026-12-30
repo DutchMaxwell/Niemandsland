@@ -120,7 +120,8 @@ func begin_side(ai_first: bool) -> void:
 
 ## The human's "this unit is placed" hand-over.
 func human_done_one() -> void:
-	_main._solo_deploy_human_done_one()
+	var seat: int = _main._deploy_local_press_seat()
+	_main._solo_deploy_human_done_one(seat, _main._solo_deploy_presence(seat)["placed"])
 
 
 ## The deploy gate refusal text for one of the human's units ("" = the gates admit it).

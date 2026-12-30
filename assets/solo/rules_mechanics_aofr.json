@@ -1432,7 +1432,22 @@
     "closest": true
    },
    "since_epoch": 216
-  }
+  },
+  "Dodge": {"primitive": "Melee Evasion", "rated": false, "book_version": "3.6.1", "params": {"hit_penalty": 1, "melee_only": true, "most_models": true, "not_fatigued": true}, "since_epoch": 216},
+  "Precision Charge": {"primitive": "Shot Modifier", "rated": false, "book_version": "3.6.1", "params": {"hit_bonus": 1, "when": "charge"}, "since_epoch": 216},
+  "Versatile Expert": {"primitive": "Versatile Attack", "rated": false, "book_version": "3.6.1", "params": {"ap_bonus": 1, "hit_bonus": 1, "pick_one": true, "no_gate_v36": true}, "since_epoch": 216},
+  "Bravery Aura": {"primitive": "Banner", "rated": false, "book_version": "3.6.1", "params": {"morale_bonus": 1}, "since_epoch": 216},
+  "Bravery": {"primitive": "Banner", "rated": false, "book_version": "3.6.1", "params": {"morale_bonus": 1}, "since_epoch": 216},
+  "Counter in Melee Aura": {"primitive": "Aura Channel", "rated": false, "book_version": "3.6.1", "params": {"grants": "Counter in Melee"}, "since_epoch": 216},
+  "Piercing Charge Aura": {"primitive": "Aura Channel", "rated": false, "book_version": "3.6.1", "params": {"grants": "Piercing Charge"}, "since_epoch": 216},
+  "Spell Resistance": {"primitive": "Resistance", "rated": false, "book_version": "3.6.1", "params": {"ignore_target": 6, "ignore_target_spell": 2}, "since_epoch": 216},
+  "Spell Resistance Aura": {"primitive": "Aura Channel", "rated": false, "book_version": "3.6.1", "params": {"grants": "Spell Resistance"}, "since_epoch": 216},
+  "Fracture": {"primitive": "Crack", "rated": false, "book_version": "3.6.1", "params": {"on6_ap": 2}, "since_epoch": 216},
+  "Puncture": {"primitive": "Disintegrate", "rated": false, "book_version": "3.6.1", "params": {"ap_bonus": 2, "condition": "vs_armor", "threshold": 3, "bypass_regen": true}, "since_epoch": 216},
+  "Piercing Charge": {"primitive": "Piercing Assault", "rated": false, "book_version": "3.6.1", "params": {"ap_bonus": 1, "condition": "on_charge"}, "since_epoch": 216},
+  "Pierce": {"primitive": "Pierce", "rated": false, "book_version": "3.6.1", "params": {"ap_bonus": 1, "condition": "over_half_range"}, "since_epoch": 216},
+  "Scourge": {"primitive": "Scourge", "rated": false, "book_version": "3.6.1", "params": {"phantom_wounds_per_save_one": 2}, "since_epoch": 216},
+  "Crossing Strike": {"primitive": "Strafing", "rated": false, "book_version": "3.6.1", "params": {"move_through_attack": true, "weapon_only": true}, "since_epoch": 216}
  },
  "factions": {
   "beastmen": {
@@ -1775,7 +1790,10 @@
      "primitive": "Unpredictable Fighter",
      "book_version": "3.6.1"
     }
-   }
+   },
+   "Spell Drain": {"primitive": "Utility Buff", "rated": false, "book_version": "3.6.1", "params": {"range_in": 18, "target": "enemy", "once": true, "needs_los": true, "spell_token_drain": 2}, "since_epoch": 216},
+   "Enhanced Bestial Aura": {"primitive": "Aura Channel", "rated": false, "book_version": "3.6.1", "params": {"grants": "Enhanced Bestial"}, "since_epoch": 216},
+   "Enhanced Bestial": {"primitive": "Bane", "rated": false, "book_version": "3.6.1", "params": {"reroll_save_low": 5, "bypass_regen": false, "upgrades": "Bestial"}, "since_epoch": 216}
   },
   "change_disciples": {
    "Breath Attack": {
@@ -2151,7 +2169,8 @@
      "unmoved": true
     },
     "since_epoch": 216
-   }
+   },
+   "Enhanced Changebound Aura": {"primitive": "Aura Channel", "rated": false, "book_version": "3.6.1", "params": {"grants": "Enhanced Changebound"}, "since_epoch": 216}
   },
   "chivalrous_kingdoms": {
    "Courage Buff": {
@@ -2554,7 +2573,10 @@
      "over_in": 9.0,
      "pick_one": true
     }
-   }
+   },
+   "Enhanced Vale Oath Aura": {"primitive": "Aura Channel", "rated": false, "book_version": "3.6.1", "params": {"grants": "Enhanced Vale Oath"}, "since_epoch": 216},
+   "Enhanced Vale Oath": {"primitive": "Battleborn", "rated": false, "book_version": "3.6.1", "params": {"recover_target": 3, "upgrades": "Vale Oath"}, "since_epoch": 216},
+   "Obliterate": {"primitive": "Bane", "rated": false, "book_version": "3.6.1", "params": {"reroll_save_sixes": true, "reroll_save_low": 4, "condition": "vs_tough_ge", "threshold": 3, "bypass_regen": true, "over_in": 0}, "since_epoch": 216}
   },
   "dark_elves": {
    "Ambush Aura": {
@@ -2990,7 +3012,9 @@
      "primitive": "Unpredictable Fighter",
      "book_version": "3.6.1"
     }
-   }
+   },
+   "Enhanced Harassing Aura": {"primitive": "Aura Channel", "rated": false, "book_version": "3.6.1", "params": {"grants": "Enhanced Harassing"}, "since_epoch": 216},
+   "Enhanced Harassing": {"primitive": "Hit & Run", "rated": false, "book_version": "3.6.1", "params": {"move_in": 6, "upgrades": "Harassing"}, "since_epoch": 216}
   },
   "deep_sea_elves": {
    "Ambush Re-Deployment": {
@@ -3296,7 +3320,10 @@
     "params": {
      "grants": "Wave-Step Boost"
     }
-   }
+   },
+   "Enhanced Wave-Step Aura": {"primitive": "Aura Channel", "rated": false, "book_version": "3.6.1", "params": {"grants": "Enhanced Wave-Step"}, "since_epoch": 216},
+   "Enhanced Wave-Step": {"primitive": "Bounding", "rated": false, "book_version": "3.6.1", "params": {"place_die": "2d3", "upgrades": "Wave-Step"}, "since_epoch": 216},
+   "Reap": {"primitive": "Bane", "rated": false, "book_version": "3.6.1", "params": {"reroll_save_sixes": true, "reroll_save_low": 4, "condition": "shaken_or_fatigued", "upgrades": "Reap", "over_in": 0, "bypass_regen": false}, "since_epoch": 216}
   },
   "dragon_empire": {
    "Breath Attack": {
@@ -3774,7 +3801,9 @@
      "los_needs_hold": false
     },
     "since_epoch": 216
-   }
+   },
+   "Enhanced Royal Warrior Aura": {"primitive": "Aura Channel", "rated": false, "book_version": "3.6.1", "params": {"grants": "Enhanced Royal Warrior"}, "since_epoch": 216},
+   "Demolish": {"primitive": "Indirect", "rated": false, "book_version": "3.6.1", "params": {"ignores_cover": true, "cover_only": true, "ap_bonus": 1, "condition": "near_terrain"}, "since_epoch": 216}
   },
   "duchies_of_vinci": {
    "Disintegrate": {
@@ -4356,7 +4385,9 @@
      "los_needs_hold": false
     },
     "since_epoch": 216
-   }
+   },
+   "Enhanced Vinci Tech Aura": {"primitive": "Aura Channel", "rated": false, "book_version": "3.6.1", "params": {"grants": "Enhanced Vinci Tech"}, "since_epoch": 216},
+   "Enhanced Vinci Tech": {"primitive": "Versatile Attack", "rated": false, "book_version": "3.6.1", "params": {"ap_bonus": 1, "hit_bonus": 1, "pick_one": false}, "since_epoch": 216}
   },
   "dwarves": {
    "Fortified": {
@@ -4724,7 +4755,8 @@
      "los_needs_hold": false
     },
     "since_epoch": 216
-   }
+   },
+   "Enhanced Sturdy Aura": {"primitive": "Aura Channel", "rated": false, "book_version": "3.6.1", "params": {"grants": "Enhanced Sturdy"}, "since_epoch": 216}
   },
   "eternal_wardens": {
    "Bane when Shooting Aura": {
@@ -4987,7 +5019,10 @@
     "params": {
      "grants": "Warden Boost"
     }
-   }
+   },
+   "Enhanced Warden Aura": {"primitive": "Aura Channel", "rated": false, "book_version": "3.6.1", "params": {"grants": "Enhanced Warden"}, "since_epoch": 216},
+   "Enhanced Warden": {"primitive": "Fortified", "rated": false, "book_version": "3.6.1", "params": {"incoming_ap_reduction": 2}, "since_epoch": 216},
+   "Smash": {"primitive": "Bane", "rated": false, "book_version": "3.6.1", "params": {"reroll_save_sixes": true, "condition": "over_half_range", "bypass_regen": false}, "since_epoch": 216}
   },
   "ghostly_undead": {
    "Bane Mark": {
@@ -5364,7 +5399,9 @@
      "unmoved": true
     },
     "since_epoch": 216
-   }
+   },
+   "Enhanced Empyrean Spirit Aura": {"primitive": "Aura Channel", "rated": false, "book_version": "3.6.1", "params": {"grants": "Enhanced Empyrean Spirit"}, "since_epoch": 216},
+   "Reap": {"primitive": "Bane", "rated": false, "book_version": "3.6.1", "params": {"reroll_save_sixes": true, "reroll_save_low": 4, "condition": "shaken_or_fatigued", "upgrades": "Reap", "over_in": 0, "bypass_regen": false}, "since_epoch": 216}
   },
   "giant_tribes": {
    "Bounding": {
@@ -5747,7 +5784,9 @@
       "extra_wound_per_save_one": 1
      }
     }
-   }
+   },
+   "Enhanced Lustbound": {"primitive": "Quick", "rated": false, "book_version": "3.6.1", "params": {"advance_mod": 1, "rush_mod": 2, "upgrades": "Lustbound"}, "since_epoch": 216},
+   "Obliterate": {"primitive": "Bane", "rated": false, "book_version": "3.6.1", "params": {"reroll_save_sixes": true, "reroll_save_low": 4, "condition": "vs_tough_ge", "threshold": 3, "bypass_regen": true, "over_in": 0}, "since_epoch": 216}
   },
   "giant_tribes_plague_disciples": {
    "Bounding": {
@@ -5880,7 +5919,8 @@
      "upgrades": "Plaguebound"
     },
     "since_epoch": 216
-   }
+   },
+   "Decimate": {"primitive": "Bane", "rated": false, "book_version": "3.6.1", "params": {"reroll_save_sixes": true, "condition": "above_half_strength", "bypass_regen": false}, "since_epoch": 216}
   },
   "giant_tribes_war_disciples": {
    "Bounding": {
@@ -6003,7 +6043,8 @@
      "upgrades": "Warbound"
     },
     "since_epoch": 216
-   }
+   },
+   "Purge": {"primitive": "Purge", "rated": false, "book_version": "3.6.1", "params": {"ap_bonus": 2, "condition": "shaken_or_fatigued"}, "since_epoch": 216}
   },
   "goblins": {
    "Bounding": {
@@ -6457,7 +6498,9 @@
      "primitive": "Unpredictable Fighter",
      "book_version": "3.6.1"
     }
-   }
+   },
+   "Enhanced Mischievous Aura": {"primitive": "Aura Channel", "rated": false, "book_version": "3.6.1", "params": {"grants": "Enhanced Mischievous"}, "since_epoch": 216},
+   "Enhanced Mischievous": {"primitive": "Bane", "rated": false, "book_version": "3.6.1", "params": {"reroll_save_low": 5, "bypass_regen": false, "upgrades": "Mischievous"}, "since_epoch": 216}
   },
   "halflings": {
    "Bounding": {
@@ -6849,7 +6892,9 @@
      "over_in": 0
     },
     "since_epoch": 216
-   }
+   },
+   "Enhanced Lucky Aura": {"primitive": "Aura Channel", "rated": false, "book_version": "3.6.1", "params": {"grants": "Enhanced Lucky"}, "since_epoch": 216},
+   "Decimate": {"primitive": "Bane", "rated": false, "book_version": "3.6.1", "params": {"reroll_save_sixes": true, "condition": "above_half_strength", "bypass_regen": false}, "since_epoch": 216}
   },
   "havoc_dwarves": {
    "Disintegrate": {
@@ -7235,7 +7280,10 @@
      "over_in": 9.0
     },
     "since_epoch": 216
-   }
+   },
+   "Enhanced Havocbound Aura": {"primitive": "Aura Channel", "rated": false, "book_version": "3.6.1", "params": {"grants": "Enhanced Havocbound"}, "since_epoch": 216},
+   "Enhanced Havocbound": {"primitive": "Piercing Hunter", "rated": false, "book_version": "3.6.1", "params": {"ap_bonus": 1, "always": true, "upgrades": "Havocbound"}, "since_epoch": 216},
+   "Purge": {"primitive": "Purge", "rated": false, "book_version": "3.6.1", "params": {"ap_bonus": 2, "condition": "shaken_or_fatigued"}, "since_epoch": 216}
   },
   "havoc_warriors": {
    "Breath Attack": {
@@ -7576,7 +7624,9 @@
       "grants": "Versatile Defense"
      }
     }
-   }
+   },
+   "Enhanced Havocbound Aura": {"primitive": "Aura Channel", "rated": false, "book_version": "3.6.1", "params": {"grants": "Enhanced Havocbound"}, "since_epoch": 216},
+   "Enhanced Havocbound": {"primitive": "Piercing Hunter", "rated": false, "book_version": "3.6.1", "params": {"ap_bonus": 1, "always": true, "upgrades": "Havocbound"}, "since_epoch": 216}
   },
   "high_elves": {
    "Bounding": {
@@ -7882,7 +7932,9 @@
       "place_in": 9.0
      }
     }
-   }
+   },
+   "Enhanced Highborn Aura": {"primitive": "Aura Channel", "rated": false, "book_version": "3.6.1", "params": {"grants": "Enhanced Highborn"}, "since_epoch": 216},
+   "Enhanced Highborn": {"primitive": "Royal Legion", "rated": false, "book_version": "3.6.1", "params": {"range_bonus_in": 8, "charge_mod": 2, "upgrades": "Highborn"}, "since_epoch": 216}
   },
   "human_empire": {
    "Agile": {
@@ -8361,7 +8413,8 @@
      "grants": "Versatile Warrior"
     },
     "since_epoch": 216
-   }
+   },
+   "Enhanced Hold the Line Buff": {"primitive": "Utility Buff", "rated": false, "book_version": "3.6.1", "params": {"grants_rule": "Enhanced Hold the Line", "target": "friendly", "max_targets": 1, "range_in": 12, "once": true}, "since_epoch": 216}
   },
   "kingdom_of_angels": {
    "Angelic Blessing": {
@@ -8748,7 +8801,10 @@
      "once": true
     },
     "since_epoch": 216
-   }
+   },
+   "Enhanced Angelic Blessing Buff": {"primitive": "Utility Buff", "rated": false, "book_version": "3.6.1", "params": {"grants_rule": "Enhanced Angelic Blessing", "target": "friendly", "max_targets": 1, "range_in": 12, "once": true}, "since_epoch": 216},
+   "Piercing Marksman Aura": {"primitive": "Aura Channel", "rated": false, "book_version": "3.6.1", "params": {"grants": "Piercing Marksman"}, "since_epoch": 216},
+   "Piercing Marksman": {"primitive": "Piercing Hunter", "rated": false, "book_version": "3.6.1", "params": {"ap_bonus": 1, "condition": "ranged_over", "over_in": 9.0}, "since_epoch": 216}
   },
   "lust_disciples": {
    "Breath Attack": {
@@ -9139,7 +9195,10 @@
       "grants": "Versatile Defense"
      }
     }
-   }
+   },
+   "Enhanced Lustbound": {"primitive": "Quick", "rated": false, "book_version": "3.6.1", "params": {"advance_mod": 1, "rush_mod": 2, "upgrades": "Lustbound"}, "since_epoch": 216},
+   "Enhanced Lustbound Aura": {"primitive": "Aura Channel", "rated": false, "book_version": "3.6.1", "params": {"grants": "Enhanced Lustbound"}, "since_epoch": 216},
+   "Obliterate": {"primitive": "Bane", "rated": false, "book_version": "3.6.1", "params": {"reroll_save_sixes": true, "reroll_save_low": 4, "condition": "vs_tough_ge", "threshold": 3, "bypass_regen": true, "over_in": 0}, "since_epoch": 216}
   },
   "mummified_undead": {
    "Bane in Melee Aura": {
@@ -9949,7 +10008,9 @@
      "save_fail_max": 2
     },
     "since_epoch": 216
-   }
+   },
+   "Enhanced Destroyer Aura": {"primitive": "Aura Channel", "rated": false, "book_version": "3.6.1", "params": {"grants": "Enhanced Destroyer"}, "since_epoch": 216},
+   "Fragment": {"primitive": "Bane", "rated": false, "book_version": "3.6.1", "params": {"reroll_save_sixes": true, "reroll_save_low": 4, "condition": "def_4_6", "bypass_regen": false, "over_in": 0}, "since_epoch": 216}
   },
   "orcs": {
    "Counter-Attack": {
@@ -10342,7 +10403,9 @@
      "grants": "Enhanced Ferocious"
     },
     "since_epoch": 216
-   }
+   },
+   "Piercing Marksman Aura": {"primitive": "Aura Channel", "rated": false, "book_version": "3.6.1", "params": {"grants": "Piercing Marksman"}, "since_epoch": 216},
+   "Piercing Marksman": {"primitive": "Piercing Hunter", "rated": false, "book_version": "3.6.1", "params": {"ap_bonus": 1, "condition": "ranged_over", "over_in": 9.0}, "since_epoch": 216}
   },
   "ossified_undead": {
    "Bane in Melee Aura": {
@@ -10702,7 +10765,9 @@
      "primitive": "Unpredictable Fighter",
      "book_version": "3.6.1"
     }
-   }
+   },
+   "Enhanced Ossified Aura": {"primitive": "Aura Channel", "rated": false, "book_version": "3.6.1", "params": {"grants": "Enhanced Ossified"}, "since_epoch": 216},
+   "Enhanced Ossified": {"primitive": "Fortified", "rated": false, "book_version": "3.6.1", "params": {"incoming_ap_reduction": 2}, "since_epoch": 216}
   },
   "plague_disciples": {
    "Breath Attack": {
@@ -11144,7 +11209,8 @@
      "grants": "Enhanced Plaguebound"
     },
     "since_epoch": 216
-   }
+   },
+   "Decimate": {"primitive": "Bane", "rated": false, "book_version": "3.6.1", "params": {"reroll_save_sixes": true, "condition": "above_half_strength", "bypass_regen": false}, "since_epoch": 216}
   },
   "ratmen": {
    "Ambush Aura": {
@@ -11605,7 +11671,9 @@
      "los_needs_hold": false
     },
     "since_epoch": 216
-   }
+   },
+   "Enhanced Scurry Aura": {"primitive": "Aura Channel", "rated": false, "book_version": "3.6.1", "params": {"grants": "Enhanced Scurry"}, "since_epoch": 216},
+   "Enhanced Scurry": {"primitive": "Fast", "rated": false, "book_version": "3.6.1", "params": {"advance_mod": 1, "rush_mod": 2, "upgrades": "Scurry"}, "since_epoch": 216}
   },
   "rift_daemons_of_change": {
    "Ambush Aura": {
@@ -11905,7 +11973,9 @@
      "unmoved": true
     },
     "since_epoch": 216
-   }
+   },
+   "Spell Drain": {"primitive": "Utility Buff", "rated": false, "book_version": "3.6.1", "params": {"range_in": 18, "target": "enemy", "once": true, "needs_los": true, "spell_token_drain": 2}, "since_epoch": 216},
+   "Enhanced Changebound Aura": {"primitive": "Aura Channel", "rated": false, "book_version": "3.6.1", "params": {"grants": "Enhanced Changebound"}, "since_epoch": 216}
   },
   "rift_daemons_of_lust": {
    "Ambush Aura": {
@@ -12318,7 +12388,10 @@
       "once": false
      }
     }
-   }
+   },
+   "Enhanced Lustbound": {"primitive": "Quick", "rated": false, "book_version": "3.6.1", "params": {"advance_mod": 1, "rush_mod": 2, "upgrades": "Lustbound"}, "since_epoch": 216},
+   "Enhanced Lustbound Aura": {"primitive": "Aura Channel", "rated": false, "book_version": "3.6.1", "params": {"grants": "Enhanced Lustbound"}, "since_epoch": 216},
+   "Obliterate": {"primitive": "Bane", "rated": false, "book_version": "3.6.1", "params": {"reroll_save_sixes": true, "reroll_save_low": 4, "condition": "vs_tough_ge", "threshold": 3, "bypass_regen": true, "over_in": 0}, "since_epoch": 216}
   },
   "rift_daemons_of_plague": {
    "Ambush Aura": {
@@ -12589,7 +12662,8 @@
      "grants": "Enhanced Plaguebound"
     },
     "since_epoch": 216
-   }
+   },
+   "Decimate": {"primitive": "Bane", "rated": false, "book_version": "3.6.1", "params": {"reroll_save_sixes": true, "condition": "above_half_strength", "bypass_regen": false}, "since_epoch": 216}
   },
   "rift_daemons_of_war": {
    "+1 to Defense": {
@@ -12990,7 +13064,8 @@
      "grants": "Enhanced Warbound"
     },
     "since_epoch": 216
-   }
+   },
+   "Purge": {"primitive": "Purge", "rated": false, "book_version": "3.6.1", "params": {"ap_bonus": 2, "condition": "shaken_or_fatigued"}, "since_epoch": 216}
   },
   "saurians": {
    "Bounding": {
@@ -13443,7 +13518,10 @@
      "grants": "Versatile Warrior"
     },
     "since_epoch": 216
-   }
+   },
+   "Enhanced Primal": {"primitive": "Surge", "rated": false, "book_version": "3.6.1", "params": {"upgrades": "Primal", "extra_attack": true, "surge_low": 5}, "since_epoch": 216},
+   "Enhanced Primal Buff": {"primitive": "Utility Buff", "rated": false, "book_version": "3.6.1", "params": {"grants_rule": "Enhanced Primal", "range_in": 12, "target": "friendly", "once": true}, "since_epoch": 216},
+   "Takedown when Shooting": {"primitive": "Takedown", "rated": false, "book_version": "3.6.1", "params": {"shooting_only": true}, "since_epoch": 216}
   },
   "shadow_stalkers": {
    "Breath Attack": {
@@ -13887,7 +13965,8 @@
      "unmoved": true
     },
     "since_epoch": 216
-   }
+   },
+   "Enhanced Shadowborn Aura": {"primitive": "Aura Channel", "rated": false, "book_version": "3.6.1", "params": {"grants": "Enhanced Shadowborn"}, "since_epoch": 216}
   },
   "sky_city_dwarves": {
    "Buccaneer": {
@@ -14190,7 +14269,10 @@
       "pick_one": true
      }
     }
-   }
+   },
+   "Spell Drain": {"primitive": "Utility Buff", "rated": false, "book_version": "3.6.1", "params": {"range_in": 18, "target": "enemy", "once": true, "needs_los": true, "spell_token_drain": 2}, "since_epoch": 216},
+   "Enhanced Buccaneer Aura": {"primitive": "Aura Channel", "rated": false, "book_version": "3.6.1", "params": {"grants": "Enhanced Buccaneer"}, "since_epoch": 216},
+   "Enhanced Buccaneer": {"primitive": "Surge", "rated": false, "book_version": "3.6.1", "params": {"upgrades": "Buccaneer", "over_in": 0}, "since_epoch": 216}
   },
   "vampiric_undead": {
    "Breath Attack": {
@@ -14639,7 +14721,12 @@
       "rush_bonus_in": 6.0
      }
     }
-   }
+   },
+   "Enhanced Cursed Undead": {"primitive": "Regeneration", "rated": false, "book_version": "3.6.1", "params": {"ignore_target": 5, "all_models": true}, "since_epoch": 216},
+   "Enhanced Cursed Undead Buff": {"primitive": "Utility Buff", "rated": false, "book_version": "3.6.1", "params": {"grants_rule": "Enhanced Cursed Undead", "target": "friendly", "max_targets": 1, "range_in": 12, "once": true}, "since_epoch": 216},
+   "Piercing Marksman Aura": {"primitive": "Aura Channel", "rated": false, "book_version": "3.6.1", "params": {"grants": "Piercing Marksman"}, "since_epoch": 216},
+   "Piercing Marksman": {"primitive": "Piercing Hunter", "rated": false, "book_version": "3.6.1", "params": {"ap_bonus": 1, "condition": "ranged_over", "over_in": 9.0}, "since_epoch": 216},
+   "Fragment": {"primitive": "Bane", "rated": false, "book_version": "3.6.1", "params": {"reroll_save_sixes": true, "reroll_save_low": 4, "condition": "def_4_6", "bypass_regen": false, "over_in": 0}, "since_epoch": 216}
   },
   "volcanic_dwarves": {
    "Breath Attack": {
@@ -15005,7 +15092,10 @@
       "grants": "Unstoppable in Melee"
      }
     }
-   }
+   },
+   "Grounded Defense Aura": {"primitive": "Aura Channel", "rated": false, "book_version": "3.6.1", "params": {"grants": "Grounded Defense"}, "since_epoch": 216},
+   "Grounded Defense": {"primitive": "Shielded", "rated": false, "book_version": "3.6.1", "params": {"defense_bonus": 1, "terrain_within_in": 1}, "since_epoch": 216},
+   "Demolish": {"primitive": "Indirect", "rated": false, "book_version": "3.6.1", "params": {"ignores_cover": true, "cover_only": true, "ap_bonus": 1, "condition": "near_terrain"}, "since_epoch": 216}
   },
   "war_disciples": {
    "Bloodthirsty Fighter": {
@@ -15401,7 +15491,8 @@
      "grants": "Enhanced Warbound"
     },
     "since_epoch": 216
-   }
+   },
+   "Purge": {"primitive": "Purge", "rated": false, "book_version": "3.6.1", "params": {"ap_bonus": 2, "condition": "shaken_or_fatigued"}, "since_epoch": 216}
   },
   "wood_elves": {
    "Breath Attack": {
@@ -15955,7 +16046,10 @@
      "unmoved": true
     },
     "since_epoch": 216
-   }
+   },
+   "Enhanced Wild Veil Aura": {"primitive": "Aura Channel", "rated": false, "book_version": "3.6.1", "params": {"grants": "Enhanced Wild Veil"}, "since_epoch": 216},
+   "Grounded Defense": {"primitive": "Shielded", "rated": false, "book_version": "3.6.1", "params": {"defense_bonus": 1, "terrain_within_in": 1}, "since_epoch": 216},
+   "Smash": {"primitive": "Bane", "rated": false, "book_version": "3.6.1", "params": {"reroll_save_sixes": true, "condition": "over_half_range", "bypass_regen": false}, "since_epoch": 216}
   }
  }
 }

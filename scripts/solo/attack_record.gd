@@ -94,7 +94,7 @@ const LATER := {"tape": TYPE_ARRAY, "hit": TYPE_DICTIONARY, "rest": TYPE_DICTION
 ## The host keeps what a guest tells. A record for a table that is gone, one with a missing or strange part, or a late word of
 ## another attack than the one it holds, counts nothing.
 static func keep(main, part: Dictionary, seat: int) -> void:
-	if not main.network_manager.is_host or part.get("table") != main.network_manager.table_number.wire():
+	if seat <= 0 or not main.network_manager.is_host or part.get("table") != main.network_manager.table_number.wire():
 		return
 	var told := func(shape: Dictionary) -> bool: return shape.keys().all(func(k: String) -> bool: return typeof(part.get(k)) == shape[k])
 	var held := _held(seat)
@@ -170,7 +170,7 @@ static func finish(main, seat: int, gu: GameUnit) -> void:
 		var reg: Variant = main.opr_army_manager.regiments.get(id)
 		if reg != null and int(reg.wounds_taken) != int(a["pools"][id][0]):
 			main.opr_army_manager.apply_regiment_wounds(reg, int(a["pools"][id][0]), a["pools"][id][1])
-	var landed: Dictionary = (a["rest"] as Dictionary).duplicate()
+	var landed: Dictionary = (a["rest"] as Dictionary).merged({"again": true})
 	for key: Variant in a["hit"]:
 		landed[key] = _model(main, a["hit"][key])
 	main._log_rule_event(BattleLog.Category.COMBAT, "%s: its attack goes on from where the connection was lost." % gu.get_name())

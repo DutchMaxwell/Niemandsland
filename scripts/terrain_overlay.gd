@@ -1645,6 +1645,17 @@ func set_objective_owner(index: int, owner_id: int) -> void:
 			(ring.material_override as StandardMaterial3D).albedo_color = Color(color.r, color.g, color.b, 0.25)
 
 
+## 0.05 inches in metres: the same-marker tolerance for a guest's objective edit.
+const OBJECTIVE_EDIT_SAME_SPOT_M := 0.05 * 0.0254
+
+
+## Index of the marker within the edit tolerance of `pos`, or -1.
+func objective_index_near(world: Array, pos: Vector3) -> int:
+	for i in range(world.size()):
+		if (world[i] as Vector3).distance_to(pos) <= OBJECTIVE_EDIT_SAME_SPOT_M: return i
+	return -1
+
+
 ## Moves an objective's token + seize ring to `pos` (world metres) without touching its owner —
 ## the carry step's drop point (NML-1010 wave C step C2). The token/ring formulas only ever use
 ## x/z of the input position (y is a fixed render-layer offset), so only those two move.

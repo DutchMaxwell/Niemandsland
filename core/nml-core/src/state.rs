@@ -679,6 +679,8 @@ pub struct State {
     pub regiment: Vec<Option<RegimentPose>>,
     /// (unit, ranks) while a block's walk and the charge that ends it are judged (`regiment::walked`); `None` otherwise.
     pub walk_ranks: Option<(usize, u8)>,
+    /// The inches rolled at the start of the activation whose move is judged (`start_step::own_of`); empty otherwise.
+    pub walk_start: crate::start_rolls::StartInches,
     pub mods: Vec<Mods>,
     pub mods_base: Vec<Rc<Mods>>,
     /// `capture()`'s attachment keys resolved to ROSTER indices — battle_sim.gd:

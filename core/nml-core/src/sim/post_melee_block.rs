@@ -39,14 +39,41 @@ pub(crate) fn post_melee_block(state: &State, u: usize, name: &str, to: Pose, se
     if away > MOVE_IN + 0.01 {
         return Err(format!("{name}: {away:.1}\" - after a melee a block moves up to 3\""));
     }
-    let next = stood(state, u, Pose { centre: to.centre, facing_rad: b.facing_rad }).ok_or_else(|| format!("{name}: not a regiment block"))?;
+    let (next, passed) = moved(state, u, name, Pose { centre: to.centre, facing_rad: b.facing_rad }, seams, terrain)?;
+    Ok((next, std::iter::once(format!("Consolidation: {name} moves {away:.1}\"")).chain(passed).collect()))
+}
+
+/// Unit `u`'s block stepped to the pose `to` by `rule` (army books v3.6.1, Hit & Run and its kin): a move of up to `band_in` inches in any
+/// direction. The rule names no pivot, so the block keeps its facing (Advanced Rules v3.6.1, Pivoting, p.8). The new state, `None` when it
+/// stays (a drop as short as one the table does not count is no step), and the lines of what it passed.
+pub(crate) fn rule_step(state: &State, u: usize, name: &str, to: Pose, (rule, band_in): (&str, f64), seams: Seams, terrain: &Terrain) -> Result<Option<(State, Vec<String>)>, String> {
+    let b = block(state, u).ok_or_else(|| format!("{name}: not a regiment block"))?;
+    if signed(to.facing_rad - b.facing_rad).abs() > EPS {
+        return Err(format!("{name}: {rule} moves the block, it does not turn it"));
+    }
+    let away = (to.centre[0] - b.centre[0]).hypot(to.centre[2] - b.centre[2]) / IN2M;
+    if away <= crate::activation::DROP_FLOOR_IN + 0.0001 { // our slack: the answer comes in rounded numbers
+        return Ok(None);
+    }
+    if [&state.profile(u).special_rules, &state.profile(u).item_grants].into_iter().any(|r| crate::rules::has_special_rule(r, "Immobile")) {
+        return Err(format!("{name}: Immobile - does not move after a melee"));
+    }
+    if away > band_in + 0.01 {
+        return Err(format!("{name}: {away:.1}\" - the {rule} allowance is {band_in:.1}\"."));
+    }
+    moved(state, u, name, to, seams, terrain).map(Some)
+}
+
+/// The block carried to `to` without a turn, and the lines of what it passed.
+fn moved(state: &State, u: usize, name: &str, to: Pose, seams: Seams, terrain: &Terrain) -> Result<(State, Vec<String>), String> {
+    let next = stood(state, u, to).ok_or_else(|| format!("{name}: not a regiment block"))?;
     let (from, ends) = (standing_rects(state, u), standing_rects(&next, u));
     let way = way(&from, &ends);
     let of = passage::owners(state, u);
     stands(state, u, name, &passage::stopped_by_units(state, &way, &of), &ends, "the block may never move through another unit")?;
     let passed = passage::lines(state, terrain, u, &way, &of, seams.rules_epoch);
     on_ground(state, u, name, &next, seams, terrain, 0.0, way)?;
-    Ok((next, std::iter::once(format!("Consolidation: {name} moves {away:.1}\"")).chain(passed.into_iter().map(|p| p.1)).collect()))
+    Ok((next, passed.into_iter().map(|p| p.1).collect()))
 }
 
 /// Every base on its straight way from `from` to its place in `ends`, no two places further apart than what counts as touching.
@@ -144,5 +171,5 @@ fn on_ground(state: &State, u: usize, name: &str, next: &State, seams: Seams, te
         path: BlockPath { from, pivot_m: to.centre, to, turn_rad: turn, distance_in: (to.centre[0] - from.centre[0]).hypot(to.centre[2] - from.centre[2]) / IN2M },
         placed: placed.clone(), legs: Vec::new(), lines: Vec::new(), stages: [first, placed], rects, of,
     };
-    crate::regiment_terrain::block_terrain(state, u, name, seams, terrain, &mv).map(|_| ())
+    crate::regiment_terrain::block_terrain(state, u, name, seams, terrain, &mv, 0.0).map(|_| ())
 }

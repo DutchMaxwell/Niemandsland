@@ -7,7 +7,6 @@ const INCH := 0.0254
 const BASE_IN := 32.0 / 25.4
 const BLADE := {"name": "Blade", "range_in": 0, "attacks": 1, "count": 1, "rules": []}
 const FIXTURE := "res://test/fixtures/card_list_gf_custodian_brothers_1000.json"
-const STEP := "Enter to confirm, Esc to stay."
 
 var _t: SkirmishTable
 var _runner: GameUnit
@@ -98,12 +97,23 @@ func _fight() -> void:
 	assert_float(_x()).override_failure_message("the drag was refused:\n" + _said()).is_equal_approx(-BASE_IN, 0.05)
 	_t.main.seed_tray_rng(1)
 	_t.aim(_runner, _guard, true)
-	await _until("no move back after the fight", func() -> bool: return CoreActivation.replacing(_runner) and _t.toast_shows("Consolidation: drag"))
+	await _until("no move back after the fight", func() -> bool: return CoreActivation.replacing(_runner) and _t.card_open("After melee"))
+
+
+## What the open card for a step says, "" without one.
+func _step_card() -> String:
+	for card: Node in _t.main.get_children():
+		if card is PromptCard and card.title == "After melee" and card.visible and not card.is_queued_for_deletion():
+			var words := "\n".join(card.find_children("*", "Label", true, false).map(func(l: Label) -> String: return l.text))
+			if "may step out of the melee." in words:
+				return words
+	return ""
 
 
 func _asked(rule: String, inches: int) -> void:
-	await _until("the step is not asked", func() -> bool: return CoreActivation.replacing(_runner) and _t.toast_shows(STEP))
-	assert_bool(_t.toast_shows("%s: drag %s up to %d\". Enter" % [rule, _runner.get_name(), inches])).override_failure_message("another question").is_true()
+	await _until("the step is not asked", func() -> bool: return CoreActivation.replacing(_runner) and not _step_card().is_empty())
+	assert_str(_step_card()).override_failure_message("another question: " + _step_card()).contains("%s: %s may step out of the melee." % [rule, _runner.get_name()])
+	assert_str(_step_card()).contains("Drag the models up to %d\", then confirm the place, or stay.\nEnter = Confirm place, Esc = Stay." % inches)
 	assert_float(_x()).override_failure_message("asked before the move back:\n" + _said()).is_equal_approx(-BASE_IN - 1.0, 0.05)
 	assert_bool(_other_side_acted()).override_failure_message("the other side acts before the step:\n" + _said()).is_false()
 
@@ -240,7 +250,7 @@ func test_consolidation_and_step_have_separate_fixed_origins() -> void:
 	await _t.runner.simulate_frames(2)
 	await _two_pickups("consolidation")
 	_key(KEY_ENTER)
-	await _until("no step after consolidation", func() -> bool: return CoreActivation.replacing(_runner) and _t.toast_shows(STEP))
+	await _until("no step after consolidation", func() -> bool: return CoreActivation.replacing(_runner) and not _step_card().is_empty())
 	var before := _spots()
 	await _two_pickups("step")
 	_key(KEY_ENTER)
@@ -283,13 +293,13 @@ func test_the_hero_gets_its_full_ring_back(seat: String, end: bool, test_paramet
 ## The enemy is destroyed and the unit is asked for its move of up to 3": it drags `drag_in` and confirms, or with 0 leaves it to the
 ## game (Esc). Returns the spots the models stand on when the step is asked: they show that move already.
 func _move_after_the_kill(drag_in: float) -> Array:
-	await _until("no move after the fight", func() -> bool: return CoreActivation.replacing(_runner) and _t.toast_shows("Consolidation: drag"))
+	await _until("no move after the fight", func() -> bool: return CoreActivation.replacing(_runner) and _t.card_open("After melee"))
 	await _t.runner.simulate_frames(2)   # the card of the strike back still takes the keys in the frame it closes
 	var melee := _spots()
 	if drag_in > 0.0:
 		await _drag(drag_in)
 	_key(KEY_ENTER if drag_in > 0.0 else KEY_ESCAPE)
-	await _until("the step is not asked", func() -> bool: return CoreActivation.replacing(_runner) and _t.toast_shows(STEP))
+	await _until("the step is not asked", func() -> bool: return CoreActivation.replacing(_runner) and not _step_card().is_empty())
 	assert_int(_t.count("Prosecution Sisters consolidates up to 3\"")).override_failure_message(_said()).is_equal(1)
 	_all_went(melee, 2.0, "the move after the fight is not on the table", true)
 	return _spots()
