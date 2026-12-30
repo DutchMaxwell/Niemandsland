@@ -13,20 +13,29 @@ fn dist(a: V2, b: V2) -> f64 {
     g2::distance_to(a, b)
 }
 
-/// Whether `goal` is a marker (1 mm on the table).
-fn on_marker(state: &State, goal: V3) -> bool {
-    state.objectives.iter().any(|o| (o.pos[0] - f64::from(goal[0])).hypot(o.pos[2] - f64::from(goal[2])) < 0.001)
+/// Whether `goal`, clamped to the table, is where a marker clamps to (1 mm): one near the edge stays a marker.
+/// Both are clamped, so a goal beyond the edge that clamps onto a marker counts as that marker.
+fn on_marker(state: &State, goal: V3, half: [f64; 2]) -> bool {
+    state.objectives.iter().any(|o| {
+        let m = clamp_to_bounds(geom::to_f32(o.pos), half);
+        f64::from((m[0] - goal[0]).hypot(m[2] - goal[2])) < 0.001
+    })
 }
 
-/// The callers hand a marker goal the whole band. The walk is no longer than the way there where one arrives, and no
-/// longer than the straight line from unit `si` to it otherwise.
-pub(super) fn marker_band(state: &State, si: usize, goal: V3, band_in: f64, way: Option<&Way>, rules_epoch: u32) -> f64 {
-    if !rule_on(rules_epoch, crate::acts::PENDING_EPOCH_WAY_TO_MARKER) || !on_marker(state, goal) {
-        return band_in;
+/// What a marker order is granted before any terrain cap, when the caller hands it the whole band: no more than the way
+/// there where one arrives (or enemies hold it), and no more than the straight line over the table from the living
+/// unit `si` otherwise.
+/// `None`: not a marker order, the band stands as handed.
+pub(super) fn marker_band(state: &State, si: usize, goal: V3, half: [f64; 2], band_in: f64, way: Option<&Way>,
+    rules_epoch: u32) -> Option<f64> {
+    if !rule_on(rules_epoch, crate::acts::PENDING_EPOCH_WAY_TO_MARKER) || !on_marker(state, goal, half) {
+        return None;
     }
-    let straight = f64::from(geom::length(geom::sub(goal, geom::centre(&state.positions[si])))) / IN2M;
-    let round = way.filter(|w| w.cut_short.is_none()).map(|w| super::super::geom2::polyline_length(&w.points) + polyline_ledge_cost_dedup(&w.points, &w.ledges).0);
-    band_in.min(round.map_or(straight, |r| r.max(straight)))
+    let centre = unit_centre(state, si);
+    let straight = f64::from((goal[0] - centre[0]).hypot(goal[2] - centre[2])) / IN2M;
+    let round = way.filter(|w| w.cut_short.is_none())
+        .map(|w| super::super::geom2::polyline_length(&w.points) + polyline_ledge_cost_dedup(&w.points, &w.ledges).0);
+    Some(band_in.min(round.map_or(straight, |r| r.max(straight))))
 }
 
 /// The inches left along `way` from the place on it nearest to `p`, the way from `p` to it included.
@@ -80,7 +89,7 @@ impl Move<'_> {
     pub(super) fn way_to_marker(&self, avoid_diff: bool) -> Option<Way> {
         let (state, t) = (self.state, self.t);
         if !rule_on(self.rules_epoch, crate::acts::PENDING_EPOCH_WAY_TO_MARKER) || self.flying
-            || !on_marker(state, self.goal)
+            || !on_marker(state, self.goal, self.half)
         {
             return None;
         }

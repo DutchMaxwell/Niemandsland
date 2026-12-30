@@ -6,6 +6,7 @@ extends GdUnitTestSuite
 
 const E2EBoot := preload("res://test/e2e/e2e_boot.gd")
 const ReplacedTable := preload("res://test/support/replaced_table_facade.gd")
+const PresenceFrames := preload("res://test/support/presence_frames.gd")
 const SAVE := "user://guest_clear_table.nml"
 const BLADE := {"name": "Blade", "range_in": 0, "attacks": 1, "count": 1, "rules": []}
 
@@ -66,8 +67,8 @@ func test_a_guest_clears_nothing_and_is_told_so() -> void:
 	_t.net.wire.clear()
 	await _press_clear()
 	assert_int(_units()).override_failure_message("the guest cleared its own table").is_equal(2)
-	var clear_frames := _t.net.wire.filter(func(f: Dictionary) -> bool: return str(f["p"].get("m", "")) != "sync_cursor_position")
-	assert_array(clear_frames).override_failure_message("the guest's Clear Table sent something: %s" % str(clear_frames)).is_empty()
+	var stray: Array = PresenceFrames.without_presence(_t.net.wire)
+	assert_array(stray).override_failure_message("the guest's Clear Table sent something other than presence: %s" % str(stray)).is_empty()
 	assert_bool(_clear_question_open()).override_failure_message("the guest was asked to confirm").is_false()
 	assert_bool(_t.toast_shows("Only the host clears the table.")).override_failure_message("nobody told the player: " + _t.toast_text()).is_true()
 	assert_int(_t.count("Clear Table:")).override_failure_message("the guest wrote a clear line").is_equal(0)

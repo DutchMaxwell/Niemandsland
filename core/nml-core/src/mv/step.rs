@@ -154,6 +154,8 @@ pub struct Landing {
 /// metadata for the move door; no recorded act reads it (ADR 0002), so it has no epoch of its own.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct MoveNotes {
+    /// A marker order's granted band before any terrain cap (`way::marker_band`); the caller handed it the whole band.
+    pub marker_band_in: Option<f64>,
     /// `gate::rest_legal_cut`: fliers cut back to their first rest-legal spot (Flying clamp note).
     pub flier_cut: usize,
     /// AIG-L6 `wall_true`: models kept on their own side of a wall (`wall_kept`).
@@ -2845,7 +2847,9 @@ fn plain_move_fresh(
     // AoF: Regiments pp.7-8: a block moves as one block (`mv::block`); every other unit keeps the loose move below.
     if rule_on(self.rules_epoch, crate::acts::PENDING_EPOCH_AOFR_BLOCK_MOVE) && crate::regiment::block(state, si).is_some() {
         let (goal, epoch) = (clamp_to_bounds(dest, half), self.rules_epoch);
-        return super::block::block_landing(state, t, si, goal, way::marker_band(state, si, goal, band_in, None, epoch), epoch);
+        let marker_in = way::marker_band(state, si, goal, half, band_in, None, epoch);
+        let land = super::block::block_landing(state, t, si, goal, marker_in.unwrap_or(band_in), epoch);
+        return land.map(|mut l| { l.notes.marker_band_in = marker_in; l });
     }
     let mut movers = movers_of(state, si);
     if !hero_attach {
@@ -2900,8 +2904,9 @@ fn plain_move_fresh(
     };
     mv.way = mv.way_to_marker(avoid_diff);
     let avoid_diff = avoid_diff && !mv.way.as_ref().is_some_and(|w| w.through_difficult);
-    let band_in = way::marker_band(state, si, goal, band_in, mv.way.as_ref(), self.rules_epoch);
-    let land = mv.execute(band_in, avoid_diff, &radii_m);
+    let marker_in = way::marker_band(state, si, goal, half, band_in, mv.way.as_ref(), self.rules_epoch);
+    let mut land = mv.execute(marker_in.unwrap_or(band_in), avoid_diff, &radii_m);
+    land.notes.marker_band_in = marker_in;
     Some(land)
 }
 }

@@ -2709,11 +2709,12 @@ func execute_intent(intent: Dictionary, report: Dictionary) -> Dictionary:
 			var mv_data: Dictionary = mv.get("data", {})
 			var why := str(mv.get("why", ""))
 			var achieved_in := float(mv_data.get("achieved_in", last_move_budget_in))
-			var capped: bool = last_move_budget_in < move_inches - 0.05 \
+			var asked_in := float(mv_data.get("marker_band_in", move_inches))   # the core's grant for a marker order
+			var capped: bool = last_move_budget_in < asked_in - 0.05 \
 				or (why in ["difficult cap", "gate-legal shorten", "boxed reposition"] \
 					and achieved_in < last_move_budget_in - 0.05)
 			if capped:
-				_rule_note(report, "Auto: moved %.1f\" of %.1f\" — %s" % [achieved_in, move_inches, why], true)
+				_rule_note(report, "Auto: moved %.1f\" of %.1f\" — %s" % [achieved_in, asked_in, why], true)
 	if last_move_toll_note != "":
 		_rule_note(report, last_move_toll_note, true)
 	report["dangerous_models"] = dang
@@ -7925,12 +7926,12 @@ func _deploy_base_rows(models: Array) -> Array:
 	for m in models:
 		var mi := m as ModelInstance
 		var props: Dictionary = (mi.unit as GameUnit).unit_properties if mi.unit is GameUnit else {}
-		var oval := bool(props.get("base_is_oval", false))
 		var round_mm := int(props.get("base_size_round", SeparationChecker.DEFAULT_BASE_MM))
-		var sized := oval or (bool(props.get("base_is_square", false)) and AiActRecorder.rules_epoch >= AiActRecorder.EPOCH_AOFR_BLOCK_MOVE)   # as `_unit_profile`
-		rows.append([oval, int(props.get("base_width_mm", SeparationChecker.DEFAULT_BASE_MM)) if sized else round_mm,
-			int(props.get("base_depth_mm", SeparationChecker.DEFAULT_BASE_MM)) if sized else round_mm,
-			int(mi.properties.get("tough", 1)) if mi.properties else 1])
+		var sized := bool(props.get("base_is_oval", false)) or (bool(props.get("base_is_square", false)) and AiActRecorder.rules_epoch >= AiActRecorder.EPOCH_AOFR_BLOCK_MOVE)   # as `_unit_profile`
+		var w_mm := int(props.get("base_width_mm", SeparationChecker.DEFAULT_BASE_MM)) if sized else round_mm
+		var d_mm := int(props.get("base_depth_mm", SeparationChecker.DEFAULT_BASE_MM)) if sized else round_mm
+		var tough := int(mi.properties.get("tough", 1)) if mi.properties else 1
+		rows.append([bool(props.get("base_is_oval", false)), w_mm, d_mm, tough if OPRArmyManager.model_base_long_mm(maxi(w_mm, d_mm), tough, int(props.get("base_stock_tough", 0))) > maxi(w_mm, d_mm) else 0])
 	return rows
 
 
