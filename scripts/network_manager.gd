@@ -201,6 +201,7 @@ const HELD_WHILE_REBUILDING: Array[String] = [
 	"request_roll", "request_cancelled", "request_ambush_turn", "second_wind_request", "second_wind_close",
 	"second_wind_spent", "activation_check", "activation_mismatch", "correct_unit_activated", "correct_joins", "sync_ai_slots",
 	"redeploy_step", "ambush_placing", "aura_ready", "aura_picks", "attack_finished",
+	"coop_room_state",
 	"ask_new_board", "settle_new_board",
 	"_rpc_report_ready", "request_game_state"]   # only a host gets these: they wait until the army that is on its way stands
 const READY_VOTE := "_rpc_report_ready"
@@ -548,6 +549,8 @@ func _on_peer_disconnected(id: int) -> void:
 			player_names.erase(id)
 	else:
 		player_names.erase(id)
+	# What they held in the hand goes back, and what still waits here of it is not shown any more: no release follows. Their drops stay.
+	_held_frames = _held_frames.filter(func(f: Array) -> bool: return f[0] != id or not _is_preview(f[1]))
 	var om := _object_manager()
 	if om != null and om.has_method("restore_remote_previews"):
 		om.restore_remote_previews(id)
@@ -810,12 +813,21 @@ func _table_is_rebuilding() -> bool:
 ## A newer state, or a link drop that frees the restore lock on a half-built table: what was held is not run any more.
 ## `keep_armies`: another guest's army still on its way is in no state of the host yet, so a newer state keeps it, and what
 ## another guest sent from a table that is only now arriving here.
-func drop_held_frames(keep_armies := false) -> void:
+func drop_held_frames(keep_armies := false, drop_armies := false, refused: Dictionary = {}) -> void:
 	cancel_army_replacement()
 	_my_army = 0   # the host's table comes, or has come
 	_set_table_is_owed(false)
-	_held_frames = _held_frames.filter(func(f: Array) -> bool: return keep_armies and f[0] != HOST_PEER_ID \
-			and (_place_of(f[1]) == 1 or _is_army_frame(f[1])))
+	_held_frames = _held_frames.filter(func(f: Array) -> bool: return keep_armies and f[0] != HOST_PEER_ID and (_place_of(f[1]) == 1 or _is_army_frame(f[1])) and not _army_frame_dropped(f[1], drop_armies, refused))
+
+
+func _army_frame_dropped(env: Dictionary, drop_armies: bool, refused: Dictionary) -> bool:
+	if not _is_army_frame(env):
+		return false
+	if drop_armies or refused.is_empty():
+		return drop_armies
+	var a: Array = env.get("p", {}).get("a", [])
+	var seat := int(a[2] if _name_of(env) == "sync_army_unit" else a[0]) if a.size() > 2 else (int(a[0]) if a.size() > 0 else 0)
+	return refused.has(seat) and (int(a[3]) if a.size() > 3 else 0) <= int(refused[seat])
 
 
 func _new_clear(env: Dictionary) -> bool:
@@ -864,7 +876,7 @@ func _hold(from_peer: int, what: String, env: Dictionary) -> bool:
 	var before := _held_frames.filter(func(f: Array) -> bool: return _is_army_frame(f[1]) if _is_army_frame(env) \
 			else not is_host or f[0] == from_peer)
 	if place == 0 and before.is_empty() and (is_host or not _table_is_rebuilding()) \
-			and (_is_army_frame(env) or not _army_is_coming(from_peer)):
+			and (_is_army_frame(env) or not _army_blocks(from_peer, what)):
 		return false
 	_held_frames.append([from_peer, env])
 	return true
@@ -875,12 +887,21 @@ func _takes_a_vote_back(env: Dictionary) -> bool:
 	return args is Array and not args.is_empty() and is_same(args[0], false)
 
 
+func _is_preview(env: Dictionary) -> bool:
+	var args: Variant = env["p"].get("a") if env["t"] == "rpc" else null
+	return _name_of(env) == "move_objects_batch_networked" and args is Array and args.size() > 1 and is_same(args[1], true)
+
+
 func _is_army_frame(env: Dictionary) -> bool:
 	return _name_of(env).begins_with("sync_army_")
 
 
 func _army_is_coming(from_peer: int) -> bool:
 	return _table_is_owed or armies_on_their_way.values().has(from_peer)
+
+
+func _army_blocks(from_peer: int, what: String) -> bool:
+	return _army_is_coming(from_peer) or (is_host and what == "request_game_state" and not armies_on_their_way.is_empty())
 
 
 ## A guest whose role has just landed and which does not know a table number yet is owed the host's first table.
@@ -893,6 +914,8 @@ func await_first_table() -> void:
 ## that is here, what the others send waits for it and goes with it, the start of the battle included, and input is blocked as
 ## while another player loads.
 func ask_for_the_table() -> void:
+	if _table_is_owed:
+		return
 	_set_table_is_owed(not is_host and send_command("request_game_state", {}, HOST_PEER_ID))
 
 
@@ -929,7 +952,7 @@ func _place_of(env: Dictionary) -> int:
 func _hand_out_held() -> void:
 	while not _table_is_rebuilding():
 		var next := _held_frames.find_custom(func(f: Array) -> bool:
-			return _place_of(f[1]) < 1 and (_is_army_frame(f[1]) or not _army_is_coming(f[0])))
+			return _place_of(f[1]) < 1 and (_is_army_frame(f[1]) or not _army_blocks(f[0], _name_of(f[1]))))
 		if next < 0:
 			return
 		var held: Array = _held_frames.pop_at(next)
@@ -985,7 +1008,7 @@ func _on_raw_command(from_peer: int, data: PackedByteArray) -> void:
 			send_command("request_game_state", {}, HOST_PEER_ID)
 		if not table_number.arrives(number, int(state.get("attempt", 0))):
 			return
-		drop_held_frames(true)   # held for an overtaken rebuild: older than the state that arrives now
+		drop_held_frames(true, bool(state.get("armies_locked", false)), state.get("army_refused", {}) if state.get("army_refused") is Dictionary else {})
 	if not _hold(from_peer, type, env):
 		_deliver(from_peer, env)
 
@@ -1221,6 +1244,7 @@ func _rpc_remap_peer(old_peer: int, new_peer: int, slot: int) -> void:
 		validated_peers[new_peer] = true
 		validated_peers.erase(old_peer)
 	connected_peers.erase(old_peer)
+	_set_remote_peer_busy(old_peer, false)
 	# On the RETURNING guest new_peer == self, and connected_peers must exclude self —
 	# only record the new id as a connected peer on observers (host + other guests).
 	if new_peer != get_my_peer_id() and not connected_peers.has(new_peer):
@@ -2347,6 +2371,8 @@ func sync_peer_busy_proxy(busy_id: int, busy: bool) -> void:
 
 ## Update one peer's busy flag and fire session_busy_changed if the aggregate state flipped.
 func _set_remote_peer_busy(peer_id: int, busy: bool) -> void:
+	if busy and is_multiplayer_active() and peer_id != HOST_PEER_ID and not connected_peers.has(peer_id):
+		return
 	var was_busy: bool = is_any_remote_peer_busy()
 	if busy:
 		busy_remote_peers[peer_id] = true
@@ -2950,10 +2976,12 @@ func sync_army_unit(unit_data: Dictionary, objects_data: Array, player_id: int, 
 ## RPC: Army sync complete — all units sent
 @rpc("any_peer", "call_remote", "reliable")
 func sync_army_complete(player_id: int, rule_descriptions: Dictionary, spells: Array = [], number := 0) -> void:
-	if number != army_numbers.get(player_id, 0):
-		return
 	var sender := _get_sender()
 	if not _accept_army_frame(sender, player_id):
+		return
+	if number != army_numbers.get(player_id, 0):
+		if not is_host and sender != HOST_PEER_ID and not _table_is_owed and number > int(army_numbers.get(player_id, 0)):
+			ask_for_the_table()
 		return
 	print("[Network] Army complete from peer %d (player_id=%d, %d rule descriptions, %d spells)" % [sender, player_id, rule_descriptions.size(), spells.size()])
 	remote_army_complete_received.emit(player_id, rule_descriptions, spells)

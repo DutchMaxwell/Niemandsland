@@ -228,9 +228,9 @@ func test_regiment_split_wound_matches_the_live_landing() -> void:
 	_check_landing("exact wipe", wipe, [2, true, true, 1, 2], [1, 2], 1)
 	assert_array(wipe["offers"]).is_equal([[1, true]])
 	gu = _split_regiment(false, 3)
-	gu.models[2].is_alive = false
+	gu.models[2].is_alive = false   # it had left before: the block loses two now, not three
 	_check_landing("overkill", await _landing_case(probe, gu, [dead.call(0), dead.call(1), dead.call(2)], true),
-		[3, true, true, 1, 3], [1, 3], 1)
+		[3, true, true, 1, 3], [1, 2], 1)
 	gu = _split_regiment()
 	_check_landing("duplicate slot", await _landing_case(probe, gu, [dead.call(0), dead.call(0)]),
 		[1, false, false, -1, 1], [1], 0)

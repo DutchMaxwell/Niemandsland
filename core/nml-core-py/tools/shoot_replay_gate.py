@@ -356,6 +356,24 @@ def read_verbs(d: Path) -> dict[int, int]:
     return out
 
 
+def read_volley_targets(d: Path) -> dict[int, list[str]]:
+    """{activation ordinal: unit ids the executed volley really fired at} from the additive `kind:"volley"` lines
+    (epoch 73+): the table writes every aimed group after the volley's targets are fixed, so a post-move retarget or
+    per-weapon split fire is recorded as it fired. Fewer than two ids is one target; more is split fire. Older
+    recordings have no line (a corrected kind keeps the pick's own target). Legacy `verb` lines with `shoot` stay read."""
+    out: dict[int, list[str]] = {}
+    for x in (d / "acts.jsonl").read_text().splitlines():
+        if '"volley"' in x or '"shoot"' in x:
+            r = json.loads(x)
+            if r.get("kind") == "volley":
+                t = r.get("targets", [])
+                out[int(r["act"])] = [str(i) for i in t] if isinstance(t, list) else ([str(t)] if t else [])
+            elif r.get("kind") == "verb" and r.get("shoot"):
+                v = r["shoot"]
+                out[int(r["act"])] = [str(i) for i in v] if isinstance(v, list) else [str(v)]
+    return out
+
+
 IN2M = 0.0254   # `SoloController.INCHES_TO_METERS`
 
 
@@ -684,7 +702,8 @@ def run(ref: Path, repo: str, mode: str, limit: int, verbose: int, report_only: 
               "full_equal_owner", "clean_acts", "clean_full_equal", "clean_both_silent",
               "split_injected", "split_reaim", "split_multi", "split_aligned",
               "split_uncovered", "split_stale", "split_ambig", "split_full_equal", "pre_cut", "pre_uncut", "verbs",
-              "land", "land_far", "land_skip", "land_none")}
+              "land", "land_far", "land_skip", "land_none", "skipped")}
+    skip_reasons: dict[str, int] = {}
     unported: dict[str, int] = {}
     reasons: dict[str, int] = {}
     # D6a-B5: the SAME classifier over the acts the table did NOT split-fire on.
@@ -705,6 +724,7 @@ def run(ref: Path, repo: str, mode: str, limit: int, verbose: int, report_only: 
         shots = shots_of(d)
         pres = read_pre(d)
         verbs = read_verbs(d)
+        volley_targets = read_volley_targets(d)
         played = read_played(d)
         moves = read_moves(d) if land else {}
         core = nml_core.load(repo)
@@ -747,15 +767,38 @@ def run(ref: Path, repo: str, mode: str, limit: int, verbose: int, report_only: 
             # act line's position among its own kind.
             k = int(act["act"])
             action = (act.get("pick") or {}).get("action") or {}
-            if int(action.get("kind", -1)) not in SHOOTING_KINDS or not action.get("shoot"):
-                continue
+            # F-HOLD-ADV: the verb the table ran, not the one it planned. Read the correction FIRST, before any
+            # skip test: a planned Rush turned into a shooting Hold was skipped here and its volley never checked.
+            if k in verbs:
+                action = dict(action, kind=verbs[k])
+                if k in volley_targets:
+                    action.pop("shoot", None)   # the pick's target is not the executed volley's target
             if played and k not in played:   # F-PHANTOM: a pick the table never played has no volley to replay
                 tally["unplayed"] += 1
+                skip_reasons["unplayed"] = skip_reasons.get("unplayed", 0) + 1
+                tally["skipped"] += 1
                 continue
-            if k in verbs:   # F-HOLD-ADV: the verb the table ran, not the one it planned
-                if verbs[k] not in SHOOTING_KINDS:
-                    continue   # it ran a move that cannot shoot: there is no volley to replay
-                action = dict(action, kind=verbs[k])
+            if k in volley_targets:
+                tgts = volley_targets[k]
+                if len(tgts) > 1:
+                    skip_reasons["more than one volley target"] = skip_reasons.get("more than one volley target", 0) + 1
+                    tally["skipped"] += 1
+                    continue
+                if not tgts:
+                    skip_reasons["no volley target"] = skip_reasons.get("no volley target", 0) + 1
+                    tally["skipped"] += 1
+                    continue
+                action["shoot"] = tgts[0]
+            if int(action.get("kind", -1)) not in SHOOTING_KINDS:
+                why = "executed verb is not a shooting action" if k in verbs else "planned action is not a shooting action"
+                skip_reasons[why] = skip_reasons.get(why, 0) + 1
+                tally["skipped"] += 1
+                continue
+            if not action.get("shoot"):
+                skip_reasons["no shoot target"] = skip_reasons.get("no shoot target", 0) + 1
+                tally["skipped"] += 1
+                continue
+            if k in verbs:
                 tally["verbs"] += 1
             tally["acts"] += 1
             i0 = first_at_or_after(dice, k)
@@ -1017,6 +1060,9 @@ def run(ref: Path, repo: str, mode: str, limit: int, verbose: int, report_only: 
     print("  pre   : %d acts with the table's cast/spell leg cut%s; %d left uncut (a roll in front of the leg)"
           % (tally["pre_cut"], " [RED: %s]" % red_pre if red_pre else "", tally["pre_uncut"]))
     print("  verbs : %d acts replayed with the verb the table executed (F-HOLD-ADV)" % tally["verbs"])
+    print("  skipped: %d turns not replayed (%s)" % (
+        tally["skipped"],
+        ", ".join("%s=%d" % kv for kv in sorted(skip_reasons.items())) or "none"))
     if land:
         print("LAND applied %d acts, %d landed > 0.5in from the core" % (tally["land"], tally["land_far"]))
         print("LAND not applied to %d Advance acts: %d with the table's own dangerous test, %d aircraft or without a matching move"
