@@ -30,6 +30,7 @@ func test_what_is_held_goes_back_when_the_other_player_loads(block: bool, test_p
 	assert_float(held.global_position.distance_to(from)).override_failure_message("fixture: nothing is held").is_greater(2.0 * INCH)
 	t.net.wire.clear()
 
+	t.net.connected_peers.append(PEER)
 	t.net._set_remote_peer_busy(PEER, true)
 	om._unhandled_input(_button(t, from, false))
 	t.net._set_remote_peer_busy(PEER, false)
