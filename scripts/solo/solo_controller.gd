@@ -1122,12 +1122,15 @@ func coordinate_hand_off(offered: Array, unit: GameUnit, ai: bool) -> Dictionary
 	var reservation: Dictionary = CoreActivation.rules_core().coordinate_reservation(ids, unit.get_instance_id(), ai)
 	if reservation.is_empty():
 		return {}
+	var taker := CoreActivation.acting(unit)   # a Hero left alone takes it as the unit they joined: hold and mark go there
+	if reservation.hold != 0:
+		reservation.hold = taker.get_instance_id()
 	if reservation.via_coordinate:
 		if ai or (is_ai_seat.is_valid() and is_ai_seat.call(ai_slot)):
-			_sync_unit_latch(unit, "activated_via_coordinate", true)
+			_sync_unit_latch(taker, "activated_via_coordinate", true)
 		else:
 			# Two human opponents send the pick to the host for validation.
-			unit.mark_activated_via_coordinate()
+			taker.mark_activated_via_coordinate()
 	if reservation.forced != 0:
 		_peeked_unit = instance_from_id(reservation.forced) as GameUnit
 	return reservation
