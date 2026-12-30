@@ -104,6 +104,7 @@ fn a_charge_that_is_used_up_names_the_roll_too() {
 fn the_whole_limit_is_printed_as_it_is() {
     use crate::activation::start_step::most;
     assert_eq!([most(0.0), most(3.0), most(1.5)], ["6\"", "9\" (6\" and the 3.0\" rolled)", "7.5\" (6\" and the 1.5\" rolled)"]);
+}
 
 /// The reach to a point, which the computer asks before it runs for a marker: 6" after the roll, for the unit as far as its slowest member.
 #[test]
