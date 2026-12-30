@@ -11,6 +11,7 @@ const INCH := 0.0254
 var _t: SkirmishTable
 var _winner: GameUnit
 var _answer: Array = []
+var _stood: Array = []   # where the winner stands when the question comes
 
 
 func after_test() -> void:
@@ -98,7 +99,8 @@ func _seat_both() -> Array:
 	for m: ModelInstance in _winner.models:   # where the other table looks for them by their number
 		m.node.reparent(_t.main.object_manager)
 	await _t.runner.simulate_frames(4)
-	return _spots()
+	_stood = _spots()
+	return _stood
 
 
 ## The host's table is replaced while the question is open: the old places are nobody's any more. They are neither set nor sent,
@@ -123,7 +125,7 @@ func test_a_replaced_table_does_not_get_the_old_places() -> void:
 
 
 ## The host waits no longer: the question ends at its table, and what it sends for that is handed to the player's side in its order.
-func _time_is_over(kind: String) -> void:
+func _time_is_over(kind: String, lets_go := false) -> void:
 	_t.net.wire.clear()
 	_sit(false)
 	_t.main._owner_requests_instance().timeout_s = 0.0
@@ -138,7 +140,14 @@ func _time_is_over(kind: String) -> void:
 	_sit(true)
 	for f: Dictionary in told:
 		if f.t == "request_cancelled":
+			if lets_go:   # in the same moment
+				_t.main.object_manager._stop_dragging()
 			RoundHarness.network_command(_t.main, "request_cancelled", f.p, 1)
+			for i in _stood.size():
+				var node: Node3D = _winner.models[i].node
+				if not ObjectManager.is_parked(node):
+					assert_float(node.global_position.distance_to(_stood[i]) / INCH) \
+						.override_failure_message("a place only shown waits for the host's word").is_equal_approx(0.0, 0.01)
 		elif f.p is Dictionary and f.p.get("m") == "move_objects_batch_networked":
 			_t.real_net().move_objects_batch_networked(f.p.a[0])
 	await _t.runner.simulate_frames(10)
@@ -157,6 +166,22 @@ func test_a_question_out_of_time_takes_the_drag_with_it(kind: String, test_param
 	assert_bool(_t.main.object_manager._is_dragging).override_failure_message("the drag goes on").is_false()
 	assert_float(_off(stood)).override_failure_message("a place only shown stays").is_equal_approx(0.0, 0.01)
 	assert_array(_batches()).override_failure_message("the player's side has sent a place after the host's word").is_empty()
+
+
+## The figures stand two inches above the table and are let go over the table just when the question is withdrawn. They are back at once, and no
+## later frame lowers them.
+func test_a_withdrawn_question_ends_the_lowering(kind: String, test_parameters := [["consolidate"], ["step"], ["push"]]) -> void:
+	await _seat_both()
+	for m: ModelInstance in _winner.models:
+		m.node.global_position.y = 2.0 * INCH
+	_stood = _spots()
+	await _dragged(kind)
+	await _hold(0.8)
+	await _time_is_over(kind, true)
+	await get_tree().create_timer(0.3).timeout
+	for i in _stood.size():
+		assert_float((_winner.models[i].node as Node3D).global_position.distance_to(_stood[i]) / INCH).override_failure_message("figure %d stands at %s, not at %s" % [
+			i, _winner.models[i].node.global_position, _stood[i]]).is_equal_approx(0.0, 0.01)
 
 
 ## Let go twice, then the time runs out: Ctrl+Z does not lead back to the first of the two places.
