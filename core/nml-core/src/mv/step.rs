@@ -1153,11 +1153,11 @@ fn build_call(&self, delta_world: V3, reach_in: f64, avoid_diff: bool, avoid_dan
             difficult_debuff: diff_debuff,
             // rules 3.6: ruin ground is Unstable, but a Flying unit flies over it — no ruin price.
             unstable_danger: rule_on(self.rules_epoch, EPOCH_73_V36) && !self.flying && !self.open[1],
-            // where it holds only some of the members, `any_slowed` reads whose way it is
-            difficult_cap_in: if self.ignores_difficult || self.some_stride() {
+            // where it holds only some of the members, or only a part of the way, `any_slowed` reads whose way it is
+            difficult_cap_in: if self.ignores_difficult || self.some_stride() || (0..self.movers.len()).any(|i| self.first_in(i) > 0.0) {
                 None
             } else {
-                Some(self.cap_in())
+                Some(DIFFICULT_MOVE_CAP_IN)
             },
             zones_rest_only: self.through_units(),
             // :6222 — the arc allowance and the body goal are CHARGE-only; a
