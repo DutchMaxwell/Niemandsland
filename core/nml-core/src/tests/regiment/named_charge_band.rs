@@ -199,3 +199,30 @@ fn the_longest_charge_of_a_block_picks_reach_only_where_every_member_has_it() {
     let plain = most(None, None);
     assert_eq!([most(REACH, None) - plain, most(None, REACH) - plain, most(REACH, REACH) - plain], [0.0, 0.0, 2.0]);
 }
+
+/// The player drags the block flush onto the target's front and presses End without a fight; `touched` = the enemy the
+/// table saw the drop touch.
+fn end_after_drag(start_in: f64, reach: Option<f64>, shroud: Option<[f64; 2]>, touched: bool) -> ActStep {
+    let (st, statics, seams) = facing(start_in, reach, shroud);
+    let half = crate::regiment::block(&st, 0).expect("a block").half_extents[1];
+    let pose = BlockPose { anchor: [0.0, 0.0, FRONT_Z - half], facing_rad: std::f64::consts::PI, ranks: None, walk: None };
+    let inputs = [
+        Input::Begin,
+        Input::Placed { at: placed(&st, [0.0, FRONT_Z], 180.0), trails: vec![], pose: Some(pose), free: false },
+        Input::MissedCharge(touched.then(|| st.roster.keys[1].clone())),
+        Input::Intent { kind: crate::sim::RUSH, shoot: None, charge: None, split: None, no_step: true, no_defender_step: true, teleport: None },
+    ];
+    step_activation(&statics, &st, &st.roster.keys[0], &crate::mv::step::tests::board(vec![]), seams, &inputs, true)
+}
+
+#[test]
+fn end_without_a_fight_holds_the_walk_to_the_band_at_the_touched_enemy() {
+    assert!(matches!(end_after_drag(12.0, None, SHROUD, false), ActStep::Done { .. }), "10\" walk, plain 12\"");
+    match end_after_drag(12.0, None, SHROUD, true) {
+        ActStep::Refused { reason, .. } => assert!(reason.contains("beyond the Charge move"), "{reason}"),
+        other => panic!("10\" walk against a 9\" band: {other:?}"),
+    }
+    assert!(matches!(end_after_drag(15.0, REACH, None, false), ActStep::Refused { .. }), "13\" walk, no enemy named");
+    let said = lines(end_after_drag(15.0, REACH, None, true));
+    assert!(said.iter().any(|l| l == "Versatile Reach: Block picks +2\" when charging (14\" in all)"), "{said:?}");
+}
