@@ -392,3 +392,25 @@ fn a_model_above_the_table_is_granted_the_line_over_the_table() {
     let band = granted(&st, marker);
     assert!((band - 4.0).abs() < 0.05, "granted {band:.2}");
 }
+
+/// Dangerous ground across the line with its only open end 12" off to the side: round it is about 13" more than through
+/// it. Which way is walked must not hang on where the band happens to end on the straight line.
+#[test]
+fn the_computer_does_not_walk_far_round_dangerous_ground() {
+    let (start, marker) = ((0.0, -10.0), (0.0, 12.0));
+    let t = Board { pieces: vec![((-6.0, -3.0), (18.0, 1.5), terrain::DANGEROUS)], ..Default::default() }.build();
+    let st = field(start, &[], &[], marker);
+    let gained = |band, epoch| dist(start, marker) - dist(walk(&st, &t, marker, band, epoch).0, marker);
+    for band in [6.0, 12.0] {
+        let now = gained(band, WAY);
+        assert!(now >= band - 0.5, "a {band} band gains {now:.2}");
+        assert!(walk(&st, &t, marker, band, WAY).1.notes.way_through_danger, "the {band} move says nothing");
+    }
+    let before = gained(12.0, WAY - 1);
+    assert!(before < 6.0, "an earlier game walks as it did, gaining {before:.2}");
+    // a player's order takes no test the player did not ask for
+    let auto = MoveRules { rules_epoch: WAY }
+        .plain_move_player(&st, &t, 0, world(marker), 12.0, true, true, FAST_PLANNER_GUARD)
+        .unwrap();
+    assert!(!auto.dangerous[0], "the player's order walks into it");
+}

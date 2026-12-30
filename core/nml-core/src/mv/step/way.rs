@@ -2,7 +2,7 @@
 //! its band ends ON the way there, not toward the point on the straight line. The way is searched once, for the unit's
 //! centre; the move toward that point is the move as it always was, with the band as its allowance.
 
-use super::super::EPS;
+use super::super::{polyline_length, EPS};
 use super::*;
 
 /// A way search is granted this many inches: longer than any way across a table.
@@ -105,8 +105,12 @@ impl Move<'_> {
         let to_goal = [self.goal[0] - centre_w[0], 0.0, self.goal[2] - centre_w[2]];
         let guard = std::cell::Cell::new(self.guard);
         // `foes` false: the enemies' zones are left out of the search
-        let search = |avoid_diff: bool, foes: bool| {
-            let mut call = self.build_call(to_goal, WHOLE_WAY_IN, avoid_diff, self.avoid_dang);
+        // `open`: Dangerous ground is priced like open ground, not only allowed
+        let search = |avoid_diff: bool, dang: bool, open: bool, foes: bool| {
+            let mut call = self.build_call(to_goal, WHOLE_WAY_IN, avoid_diff, dang);
+            if open {
+                call.grid.retain(|_, k| !terrain::is_dangerous(*k as i32));
+            }
             call.model_pos = vec![centre];
             call.delta = [goal[0] - centre[0], goal[1] - centre[1]];
             call.opts.radii = vec![self.own_r_m / IN2M];
@@ -125,14 +129,26 @@ impl Move<'_> {
             plan_unit_step_call(&call, self.fast_planner, guard.get()).ok().and_then(|p| p.trails.into_iter().next().map(|w| (w, zones)))
         };
         let arrives = |w: &[V2]| w.last().is_some_and(|&e| dist(e, goal) <= crate::OBJECTIVE_CONTROL_IN);
-        let (mut way, zones) = search(avoid_diff, true)?;
+        let (mut dang, mut through_danger) = (self.avoid_dang, false);
+        let (mut way, mut zones) = search(avoid_diff, dang, false, true)?;
+        // The computer weighs the way round Dangerous ground against the way through it, over the whole way, so that no
+        // band decides: round, unless that costs more than the test is worth (never less than one wound's worth).
+        let worth = (self.wounds_now() as f64 / 6.0).max(1.0) * DANGER_INCHES_PER_WOUND;
+        if !self.player && (!dang || polyline_length(&way) > dist(centre, goal) - crate::OBJECTIVE_CONTROL_IN + worth) {
+            let found = |dang: bool, open: bool| search(avoid_diff, dang, open, true).filter(|(w, _)| arrives(w));
+            if let (Some(round), Some(over)) = (found(true, false), found(false, true)) {
+                through_danger = polyline_length(&round.0) - polyline_length(&over.0) > worth;
+                (way, zones) = if through_danger { over } else { round };
+                dang = !through_danger;
+            }
+        }
         // no way round the difficult ground: the way through it, which the move then pays with the 6" cap
         let through = avoid_diff && !arrives(&way);
-        let mut through_difficult = through && search(false, true).filter(|(w, _)| arrives(w)).map(|(w, _)| way = w).is_some();
+        let mut through_difficult = through && search(false, dang, through_danger, true).filter(|(w, _)| arrives(w)).map(|(w, _)| way = w).is_some();
         let mut held_up = false;
         if !arrives(&way) {
             // no way past the enemies: the way without their zones, walked up to the first of them
-            let found = |avoid_diff: bool| search(avoid_diff, false).map(|(w, _)| w).filter(|w| arrives(w));
+            let found = |avoid_diff: bool| search(avoid_diff, dang, through_danger, false).map(|(w, _)| w).filter(|w| arrives(w));
             // a wood and the enemies may both stand in the way: then once more through the difficult ground
             let (clear, mut wooded) = (found(avoid_diff), None);
             if clear.is_none() && avoid_diff {
@@ -151,7 +167,7 @@ impl Move<'_> {
                 }
                 None => {
                     guard.set(LAST_WAY_GUARD);
-                    if let Some((far, _)) = search(avoid_diff, true).filter(|(w, _)| arrives(w)) {
+                    if let Some((far, _)) = search(avoid_diff, dang, through_danger, true).filter(|(w, _)| arrives(w)) {
                         way = far;
                     } else if !nearer {
                         if super::super::plain_memo::trace_rules_on() {
@@ -163,8 +179,8 @@ impl Move<'_> {
             }
         }
         // a way the enemies hold up binds every pass: the unit may well stand still
-        let cut_short = (!held_up && !arrives(&way)).then_some((avoid_diff, self.avoid_dang));
-        Some(Way { ledges: self.walls_and_ledges().1, points: way, cut_short, through_difficult })
+        let cut_short = (!held_up && !arrives(&way)).then_some((avoid_diff, dang));
+        Some(Way { ledges: self.walls_and_ledges().1, points: way, cut_short, through_difficult, avoid_dang: dang, through_danger })
     }
 
     /// The way this pass walks on. One that was cut short does not hold a pass which walks through ground the search had
@@ -193,4 +209,8 @@ pub(super) struct Way {
     cut_short: Option<(bool, bool)>,
     /// Only a way through difficult ground arrives: no pass of this move routes round it.
     pub(super) through_difficult: bool,
+    /// What the move avoids of Dangerous ground on this way.
+    pub(super) avoid_dang: bool,
+    /// The way goes through Dangerous ground because the way round costs more than the test is worth.
+    pub(super) through_danger: bool,
 }
