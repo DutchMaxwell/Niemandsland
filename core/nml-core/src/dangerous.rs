@@ -211,7 +211,7 @@ pub(crate) fn closing_toll(statics: &[UnitStatic], before: &State, next: &mut St
     cover: Cover, seams: Seams, tray: &mut crate::dice::Tray, shot: &mut ShootResult) {
     let (Cover::Board(t), Some(to), Some(b)) = (cover, hit.target, crate::regiment::block(before, ti)) else { return };
     let mut slide = crate::mv::block::closing_landing(before, t, ti, &b, [crate::regiment_move::Pose::from(&b), hit.via, to], 0.0, seams.rules_epoch);
-    sim::say_move_lines(std::mem::take(&mut slide.notes.lines), before.player[ti], tray, shot);
+    sim::say_move_lines(std::mem::take(&mut slide.notes.lines), before.player[ti], tray, shot, seams.rules_epoch);
     if seams.no_dangerous {
         return;
     }
