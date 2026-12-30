@@ -17913,7 +17913,7 @@ fn resolve_with(
         if let Some((tray, shot)) = dice.as_mut() { say_move_lines(land.notes.lines.clone(), next.player[si], tray, shot, seams.rules_epoch); }
         // Rules-must-log (main.gd:1210-1212): a climb names the Terrain rule and the inches it cost.
         if let (true, Some((_, shot))) = (land.climb_in > 0.0, dice.as_mut()) {
-            shot.log.push(climb_line(statics, &next, &land, pi_s, seams.rules_epoch));
+            shot.log.push(climb_line(statics, &next, land, pi_s, seams.rules_epoch));
         }
         // D5-2 review fix: the table's own arc only feeds the D5-1 budget
         // gate when `charge_landing` asks for it — otherwise `movement=
