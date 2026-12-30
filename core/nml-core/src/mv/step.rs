@@ -1159,8 +1159,8 @@ fn build_call(&self, delta_world: V3, reach_in: f64, avoid_diff: bool, avoid_dan
             difficult_debuff: diff_debuff,
             // rules 3.6: ruin ground is Unstable, but a Flying unit flies over it — no ruin price.
             unstable_danger: rule_on(self.rules_epoch, EPOCH_73_V36) && !self.flying && !self.open[1],
-            // where it holds only some of the members, `any_slowed` reads whose way it is
-            difficult_cap_in: if self.ignores_difficult || self.some_stride() {
+            // where it holds only some of the members, or only a part of the way, `any_slowed` reads whose way it is
+            difficult_cap_in: if self.ignores_difficult || self.some_stride() || (0..self.movers.len()).any(|i| self.first_in(i) > 0.0) {
                 None
             } else {
                 Some(DIFFICULT_MOVE_CAP_IN)
@@ -1311,8 +1311,33 @@ fn some_stride(&self) -> bool {
     !self.ignores_difficult && (0..self.movers.len()).any(|i| self.himself(i, &["Flying", "Strider"]))
 }
 
+/// The inches mover `i` rolled at the start: a move of its own, so Difficult Terrain limits only what follows (`start_step`).
+fn first_in(&self, i: usize) -> f64 {
+    self.movers.get(i).map_or(0.0, |m| crate::activation::start_step::own_of(self.state, self.si, m.unit, self.rules_epoch))
+}
+
+/// How far the unit goes together where Difficult Terrain holds it: 6" and what each of its models rolled.
+fn cap_in(&self) -> f64 {
+    DIFFICULT_MOVE_CAP_IN + (0..self.movers.len()).map(|i| self.first_in(i)).reduce(f64::min).unwrap_or(0.0)
+}
+
+/// `leg` from where the rolled inches of mover `i` are walked, a climb paid as `gate_caps` pays it.
+fn after_start<'a>(&self, i: usize, leg: &'a [V2]) -> std::borrow::Cow<'a, [V2]> {
+    let first = self.first_in(i);
+    if first <= 0.0 { return leg.into(); }
+    let (ledges, board) = (self.world_ledges(), self.t.board_in());
+    let narrow = |way: &[[f64; 2]]| way.iter().map(|p| p.map(|v| v as f32)).collect::<Vec<V2>>();
+    let paid = |way: &[[f64; 2]]| {
+        let world: Vec<V2> = narrow(way).into_iter().map(|p| super::gate::to_world_f32(p, board)).collect();
+        Self::priced_len_m(&world, &ledges) / IN2M
+    };
+    let wide: Vec<[f64; 2]> = leg.iter().map(|p| p.map(f64::from)).collect();
+    narrow(&crate::activation::start_step::after(&wide, first, paid)).into()
+}
+
 /// Does mover `i` on the way `leg` enter Difficult Terrain that holds him? A joined member who only stands in it has moved through nothing.
 fn slows(&self, i: usize, leg: &[V2], r: f64) -> bool {
+    let leg = &*self.after_start(i, leg);
     !self.ignores_difficult && leg_crosses(leg, r, self.t, terrain::is_difficult, self.rules_epoch) && !self.himself(i, &["Flying", "Strider"])
         && !(g2::polyline_length(leg) <= STANDS_IN && crate::model_allowance::by_member(self.state, self.si, self.rules_epoch))
 }
@@ -1323,7 +1348,7 @@ fn any_slowed(&self, trails: &[Vec<V2>], radii_m: &[f64]) -> bool {
 
 /// #183 `Move::charge_band_in`: the model's band — the granted reach, 6" when its own route entered difficult (p.11).
 fn charge_band_in(&self, i: usize, leg: &[V2], r: f64, reach_in: f64) -> f64 {
-    if self.slows(i, leg, r) { reach_in.min(DIFFICULT_MOVE_CAP_IN) } else { reach_in }
+    if self.slows(i, leg, r) { reach_in.min(DIFFICULT_MOVE_CAP_IN + self.first_in(i)) } else { reach_in }
 }
 
 fn gate_caps(&self, trails: &[Vec<V2>], radii_m: &[f64], reach_in: f64) -> Vec<f64> {
@@ -1335,7 +1360,7 @@ fn gate_caps(&self, trails: &[Vec<V2>], radii_m: &[f64], reach_in: f64) -> Vec<f
             let r = radii_m.get(i).copied().unwrap_or(0.0);
             let mut budget = self.limit_in(i, reach_in);
             if self.slows(i, leg, r) {
-                budget = budget.min(DIFFICULT_MOVE_CAP_IN);
+                budget = budget.min(DIFFICULT_MOVE_CAP_IN + self.first_in(i));
             }
             // `Move::gate_caps` measures the routed world trail, then
             // converts that length to inches before computing the remainder.
@@ -1385,7 +1410,7 @@ fn end_clear(&self, starts: &[V2], radii_m: &[f64], band_in: f64, trails: &mut [
         let climb: f64 = way.windows(2).map(|w| ledge_cost(w[0], w[1], &ledges)).sum();
         g2::polyline_length(way) + climb <= band_in + OVERLAP_EPS_M / IN2M && round(way, i)
             && !way.windows(2).any(|leg| walls.iter().any(|w| super::cost::wall_blocks(leg[0], leg[1], w[0], w[1], clearance)))
-            && (band_in <= DIFFICULT_MOVE_CAP_IN || slow(&trails[i], i) || !slow(way, i))
+            && (band_in <= self.cap_in() || slow(&trails[i], i) || !slow(way, i))
             && (self.crosses_dangerous(i, &trails[i], radii_m[i]) || !self.crosses_dangerous(i, way, radii_m[i]))
     });
     // May model `i` of the placement `at` end there?
@@ -1526,7 +1551,7 @@ fn execute(&self, band_in: f64, mut avoid_diff: bool, radii_m: &[f64]) -> Landin
     if !self.ignores_difficult
         && (self.any_slowed(&trails, radii_m) || self.difficult_debuff())
     {
-        reach = band_in.min(DIFFICULT_MOVE_CAP_IN);
+        reach = band_in.min(self.cap_in());
         capped = true;
         let re = self.plan_once(reach, false, self.avoid_dang);
         planned = re.0;
@@ -1688,7 +1713,7 @@ fn execute_from(&self, band_in: f64, mut avoid_diff: bool, radii_m: &[f64],
         if !self.ignores_difficult
             && (self.any_slowed(&t2, radii_m) || self.difficult_debuff())
         {
-            r2 = band_in.min(DIFFICULT_MOVE_CAP_IN);
+            r2 = band_in.min(self.cap_in());
             (p2, t2, c2) = self.plan_once(r2, false, false);
         }
         if achieved_in(&starts, &p2) > achieved_in(&starts, &planned) + 0.01 / IN2M {
@@ -1788,10 +1813,10 @@ fn execute_from(&self, band_in: f64, mut avoid_diff: bool, radii_m: &[f64],
         // EPOCH_133_REGROUP_BEST_EFFORT (GF / AoF 3.6 p.12): a Regroup pull IS the unit's move; the planner never ran
         // on the zero delta, so `trails` held only zero-length start legs. Read each pull segment with the move's own
         // Difficult check and cap the whole regroup band at 6" when any pull enters Difficult terrain.
-        if regroup_133 && !self.ignores_difficult && budget_in > DIFFICULT_MOVE_CAP_IN {
+        if regroup_133 && !self.ignores_difficult && budget_in > self.cap_in() {
             let pulls: Vec<Vec<V2>> = starts.iter().zip(&fixed).map(|(&a, &b)| vec![a, b]).collect();
             if self.any_slowed(&pulls, radii_m) {
-                budget_in = budget_in.min(DIFFICULT_MOVE_CAP_IN);
+                budget_in = budget_in.min(self.cap_in());
                 let caps = self.gate_caps(&trails, radii_m, budget_in);
                 fixed = super::gate::finalize_placement(
                     &planned,
@@ -2012,8 +2037,8 @@ fn execute_from(&self, band_in: f64, mut avoid_diff: bool, radii_m: &[f64],
                 let step = super::cost::StepOpts::new(*clearance, if self.through_units() { &[] } else { zones });
                 if priced(&bounded) <= budget_in
                     && !bounded.windows(2).any(|s| super::cost::step_blocked(s[0], s[1], &walls, &step))
-                    && (self.ignores_difficult || budget_in <= DIFFICULT_MOVE_CAP_IN
-                        || !leg_crosses(&bounded, r, t, terrain::is_difficult, self.rules_epoch)) {
+                    && (self.ignores_difficult || budget_in <= self.cap_in()
+                        || !leg_crosses(&self.after_start(i, &bounded), r, t, terrain::is_difficult, self.rules_epoch)) {
                     tr = bounded;
                 }
             }
@@ -3063,6 +3088,7 @@ pub(crate) mod tests {
             second_wind_round: -1,
             second_wind_uses: Default::default(),
             walk_ranks: None,
+            walk_start: Default::default(),
             sidestep_budget: Default::default(),
             limited_used: Rc::new(vec![Vec::new(); n]),
             piercing_tag_used: vec![false; n],
