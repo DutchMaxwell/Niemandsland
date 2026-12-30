@@ -1841,3 +1841,107 @@ func test_a_capture_then_removal_keeps_only_b_captured() -> void:
 		assert_int(packet.size()).is_equal(2)
 		assert_int(int((packet[0] as Array)[3])).override_failure_message("the published B lost its holder").is_equal(2)
 		assert_int(int((packet[1] as Array)[3])).override_failure_message("the published C changed").is_equal(0)
+
+
+## Round six find 1 (order one): capture, paint, close (drops once), reopen and undo the paint: the capture stays gone.
+func test_round6_undo_after_a_close_does_not_bring_a_capture_back() -> void:
+	await _open_offline()
+	_ed.set_objectives_from_table_inches([Vector2(12.0, 0.0)])
+	_ed._update_objectives_status()
+	_main.terrain_overlay.update_objectives(_ed.get_objectives_for_overlay(), [0])
+	var wire := _guest_wire(true)
+	MapHost.deliver_objective_owner(_main, 2, 0, 2)
+	await Boot.settle(get_tree())
+	await _paint("Ruins", Vector2i(10, 10))
+	var log_before: int = _main.battle_log.entries().size()
+	MapHost.close_editor(_main)
+	await Boot.settle(get_tree())
+	assert_array(_main.terrain_overlay.get_objective_owners()).override_failure_message("the close kept the capture").is_equal([0])
+	await _open_offline()
+	var lists_before := _objectives_sent(wire).size()
+	_ed.undo()
+	await Boot.settle(get_tree())
+	assert_array(_main.terrain_overlay.get_objective_owners()).override_failure_message("undo brought the dropped capture back").is_equal([0])
+	var lists := _objectives_sent(wire)
+	if lists.size() > lists_before:
+		var packet: Array = (lists.back() as Dictionary).get("objectives", [])
+		assert_int(packet.size()).is_equal(1)
+		if packet.size() == 1:
+			assert_int(int((packet[0] as Array)[3])).override_failure_message("undo published the old holder").is_equal(0)
+	MapHost.close_editor(_main)
+	await Boot.settle(get_tree())
+	assert_int(_main.battle_log.entries().size() - log_before).override_failure_message("the dropped capture was logged %d times" % (_main.battle_log.entries().size() - log_before)).is_equal(1)
+
+
+## Round six find 1 (order two): paint, capture, undo, close: the undo drops the capture with its one log line.
+func test_round6_undo_after_a_capture_drops_it_with_one_line() -> void:
+	await _open_offline()
+	_ed.set_objectives_from_table_inches([Vector2(12.0, 0.0)])
+	_ed._update_objectives_status()
+	_main.terrain_overlay.update_objectives(_ed.get_objectives_for_overlay(), [0])
+	_guest_wire(true)
+	await _paint("Ruins", Vector2i(10, 10))
+	MapHost.deliver_objective_owner(_main, 2, 0, 2)
+	await Boot.settle(get_tree())
+	assert_int(_main.terrain_overlay.get_objective_owner(0)).override_failure_message("the capture did not land").is_equal(2)
+	var log_before: int = _main.battle_log.entries().size()
+	_ed.undo()
+	await Boot.settle(get_tree())
+	assert_bool(_ed.grid_cells.has(Vector2i(10, 10))).override_failure_message("undo did not remove the painted cell").is_false()
+	assert_array(_main.terrain_overlay.get_objective_owners()).override_failure_message("undo kept the capture").is_equal([0])
+	assert_int(_main.battle_log.entries().size() - log_before).override_failure_message("undo dropped the capture without one log line").is_equal(1)
+	MapHost.close_editor(_main)
+	await Boot.settle(get_tree())
+	assert_int(_main.battle_log.entries().size() - log_before).override_failure_message("the close logged the dropped capture again").is_equal(1)
+
+
+## Round six find 2: F11 refuses while the defender's marker pick is incomplete, offline and online.
+func test_round6_f11_refuses_while_the_defender_marker_pick_is_open() -> void:
+	_main.opr_army_manager.set_game_phase(OPRArmyManager.GamePhase.DEPLOYMENT)
+	await Boot.settle(get_tree())
+	MapHost.set_pick(_main, "defender")
+	await Boot.settle(get_tree())
+	await MapHost.run_ai_turn(_main)
+	await Boot.settle(get_tree())
+	assert_bool(_main.opr_army_manager.is_deployment_phase()).override_failure_message("offline F11 started the battle with the defender pick open").is_true()
+	assert_str(MapHost.toast(_main)).override_failure_message("offline F11 did not name the open pick").contains("defender")
+	_guest_wire(true)
+	await MapHost.run_ai_turn(_main)
+	await Boot.settle(get_tree())
+	assert_bool(_main.opr_army_manager.is_deployment_phase()).override_failure_message("online F11 started the battle with the defender pick open").is_true()
+	assert_str(MapHost.toast(_main)).override_failure_message("online F11 did not name the open pick").contains("defender")
+
+
+## Round six find 2: the online host's start refuses while the defender's marker pick is incomplete.
+func test_round6_online_host_start_refuses_while_a_pick_is_open() -> void:
+	_main.opr_army_manager.set_game_phase(OPRArmyManager.GamePhase.DEPLOYMENT)
+	await Boot.settle(get_tree())
+	var wire := _guest_wire(true)
+	MapHost.set_pick(_main, "defender")
+	await Boot.settle(get_tree())
+	wire.sent.clear()
+	wire.start_game_networked()
+	await Boot.settle(get_tree())
+	assert_str(MapHost.toast(_main)).override_failure_message("the host start did not name the open pick").contains("defender")
+	for s in wire.sent:
+		assert_str(str(s[0])).override_failure_message("the host start sent %s with the pick open" % s[0]).is_not_equal("_rpc_set_game_phase")
+
+
+## Round six find 3: the locked load confirmation does not promise Ctrl+Z.
+func test_round6_locked_load_confirmation_does_not_promise_undo() -> void:
+	_main.opr_army_manager.set_game_phase(OPRArmyManager.GamePhase.PLAYING)
+	await Boot.settle(get_tree())
+	await _open_offline()
+	await _paint("Ruins", Vector2i(10, 10))
+	_write_turned_map(0.0, Vector2i(20, 20), [])
+	_ed._on_load_file_selected(TURNED_MAP)
+	await Boot.settle(get_tree())
+	var confirm := _ed.get_node_or_null("LoadConfirm")
+	assert_object(confirm).override_failure_message("loading onto a non-empty map did not ask").is_not_null()
+	var text := ""
+	if confirm != null:
+		for label: Node in confirm.find_children("*", "Label", true, false):
+			if (label as Label).text.contains("Loading replaces"):
+				text = (label as Label).text
+				break
+	assert_str(text).override_failure_message("the locked load question promised Ctrl+Z").is_equal("Loading replaces the map you are editing. The old map does not come back.")

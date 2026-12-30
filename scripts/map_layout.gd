@@ -1176,7 +1176,6 @@ func _snapshot() -> Dictionary:
 		"loaded_map": loaded_map,
 		"next_id": _next_piece_id,
 		"objectives": mission_objectives.duplicate(),
-		"objective_owners": objective_owners_provider.call() if objective_owners_provider.is_valid() else [],
 		"rotation": grid_rotation_degrees,
 	}
 
@@ -1213,7 +1212,6 @@ func _apply_snapshot(snap: Dictionary) -> void:
 	_next_piece_id = int(snap.get("next_id", _next_piece_id))
 	if snap.has("objectives") and not _grid_locked:
 		mission_objectives.assign(snap["objectives"])
-		_restored_objective_owners = (snap.get("objective_owners", []) as Array).duplicate()
 		_update_objectives_status()
 		objectives_changed.emit(mission_objectives)
 	_rebuild_derived()
@@ -1238,7 +1236,6 @@ func _sync_rotation_control() -> void:
 		rotation_label.text = GRID_LOCKED_TEXT if _grid_locked else "Grid Rotation: %.0f°" % grid_rotation_degrees
 
 
-## The table locks the grid once a marker is in play; the sentence names why.
 func set_grid_locked(locked: bool) -> void:
 	_grid_locked = locked
 	if rotation_slider:
@@ -1282,8 +1279,7 @@ func _end_stroke() -> void:
 
 
 func undo() -> void:
-	if relic_drop_active or vip_pick_active or marker_pick_active or defender_marker_target > 0:
-		return
+	if relic_drop_active or vip_pick_active or marker_pick_active or defender_marker_target > 0: return
 	_rotation_gesture_snapshot = {}
 	if _undo_stack.is_empty():
 		return
@@ -1294,8 +1290,7 @@ func undo() -> void:
 
 
 func redo() -> void:
-	if relic_drop_active or vip_pick_active or marker_pick_active or defender_marker_target > 0:
-		return
+	if relic_drop_active or vip_pick_active or marker_pick_active or defender_marker_target > 0: return
 	_rotation_gesture_snapshot = {}
 	if _redo_stack.is_empty():
 		return
@@ -1696,7 +1691,7 @@ func _on_load_file_selected(path: String) -> void:
 	var root: Control = parts["root"]
 	root.name = "LoadConfirm"
 	var body: VBoxContainer = parts["body"]
-	var msg := HouseStyle.label("Loading replaces the map you are editing. Ctrl+Z brings it back.", HouseStyle.BODY)
+	var msg := HouseStyle.label("Loading replaces the map you are editing. The old map does not come back." if _grid_locked else "Loading replaces the map you are editing. Ctrl+Z brings it back.", HouseStyle.BODY)
 	msg.autowrap_mode = TextServer.AUTOWRAP_WORD
 	body.add_child(msg)
 	var row := HouseStyle.button_row(["Load", "Cancel"], HouseStyle.BUTTON, HouseStyle.H_ACTION)
