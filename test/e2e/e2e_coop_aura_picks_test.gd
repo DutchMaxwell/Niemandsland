@@ -252,6 +252,22 @@ func test_third_player_keeps_the_open_cards_and_both_reveal_in_manual(timeout :=
 	_close_tables()
 
 
+func test_third_human_seat_in_a_people_only_room_is_a_watcher_without_aura_card(timeout := 120000) -> void:
+	var c := await _boot_table(3, false, false)
+	c["fake"].my_peer = 43
+	c["fake"].peer_to_slot = {1: 1, 42: 2, 43: 3}
+	c["fake"].slot_to_peer = {1: 1, 2: 42, 3: 43}
+	_add_units(c, false)
+	SoloHarness.aura_picks_before_deployment(c["main"])
+	assert_object(_panel(c)).override_failure_message(
+		"seat 3 at a people-only table opened a private aura card").is_null()
+	for key in ["Bearer", "Captain"]:
+		assert_array(c["units"][key].unit_properties.get("aura_picks_fixed", [])).override_failure_message(
+			"the watcher seat fixed aura picks locally").is_empty()
+	await E2EBoot.settle(get_tree())
+	_close_tables()
+
+
 func test_coop_aura_frames_reach_the_open_panels_and_both_armies_match(timeout := 120000) -> void:
 	var a := await _boot_table(1, true)
 	var b := await _boot_table(2, false)
