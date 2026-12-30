@@ -128,7 +128,10 @@ func test_the_hand_has_the_last_word_at_both_tables(way: String, test_parameters
 	assert_bool(homes).override_failure_message("%s: %s, home is %s" % [way, here, _homes()]).is_equal(way == "drag given up")
 	await _on_its_way(false)
 	for frame: Dictionary in sent:
-		_t.net._on_raw_command(2, MPCommand.encode(frame.t, 1, frame.p, frame.n))
+		if frame.t == "rpc" and frame.p.m == "rotate_objects_batch_networked":
+			_t.real_net().rotate_objects_batch_networked(frame.p.a[0])   # it looks for the pieces in the tree, and the swapped net stands outside
+		else:
+			_t.net._on_raw_command(2, MPCommand.encode(frame.t, 1, frame.p, frame.n))
 	var there: Array = await _at_rest()
 	assert_array(there).override_failure_message("after %s the tables differ:\nhere  %s\nthere %s" % [way, here, there]).is_equal(here)
 
