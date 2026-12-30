@@ -450,6 +450,9 @@ const EPOCH_AOFR_CHARGE_ALIGN := 205
 const EPOCH_DANGEROUS_MORALE_END := 244
 ## Mirror of the core's `PENDING_EPOCH_WAY_TO_MARKER`: from it a marker order hands the move door the whole band.
 const EPOCH_WAY_TO_MARKER := 261
+## Mirror of the core's `PENDING_EPOCH_JOINED_MOVEMENT`: from it the members of a joined unit (GF / AoF) answer for their
+## own movement rules.
+const EPOCH_JOINED_MOVEMENT := 248
 const SPAWN_PROFILES_EPOCH := 8
 
 static var _max := 5000
