@@ -79,8 +79,6 @@ var _table_biome_presenter: TableBiomePresenter = null   # display only: the ref
 ## closing frame.
 var _closing := false
 
-# Group rotation state
-var _is_group_rotating: bool = false
 # Guard to prevent re-broadcasting remote dice rolls (avoids ping-pong loop)
 var _is_showing_remote_roll: bool = false
 # Guard while applying a peer's mirrored cup composition, so mirroring it doesn't re-broadcast.
@@ -3658,7 +3656,7 @@ func _let_go() -> void:
 	if _ambush_placing != 0 and not _ambush_hosting:
 		_close_ambush_question()
 	SecondWindPrompt.close(self)
-	object_manager.put_back_what_is_held()
+	object_manager.put_down(true)
 	radial_menu_controller.close_menu()
 	radial_menu_controller.close_dialogs()
 
@@ -4649,10 +4647,10 @@ func core_bands(gu: GameUnit, member: GameUnit = null, model: ModelInstance = nu
 	return CoreActivation.bands(self, gu, member, model)
 
 
-## Ticket 12: the core's Difficult-cap answer for the drag in flight (`now`: ObjectManager.drag_paths; -1 = not on the
-## core move path).
-func core_drag_difficult(gu: GameUnit, now: Dictionary) -> int:
-	return CoreActivation.drag_difficult(self, gu, now)
+## Ticket 12: the core's Difficult-cap answer for the drag in flight (`now`: ObjectManager.drag_paths; the inches left to what is in
+## the hand, -1 = not on the core move path).
+func core_drag_difficult(gu: GameUnit, now: Dictionary, spent := {}) -> float:
+	return CoreActivation.drag_difficult(self, gu, now, spent)
 
 
 ## What forbids a start, said to the player: asked at the press and once more when the host has given its word.
@@ -14087,10 +14085,10 @@ func _unhandled_key_input(event: InputEvent) -> void:
 	var focus_owner := get_viewport().gui_get_focus_owner()
 	if focus_owner is LineEdit or focus_owner is TextEdit:
 		return
-	# Enter focuses the chat input during a live session (Esc inside it returns).
+	# Enter focuses the chat input during a live session (Esc inside it returns), but a place that waits for its Enter comes first.
 	if event is InputEventKey and event.pressed and not event.echo \
 			and event.keycode in [KEY_ENTER, KEY_KP_ENTER] \
-			and _chat_panel and _chat_panel.visible and _chat_input:
+			and _chat_panel and _chat_panel.visible and _chat_input and CoreActivation.replace_pick.is_empty():
 		_chat_input.grab_focus()
 		get_viewport().set_input_as_handled()
 		return
@@ -14099,9 +14097,8 @@ func _unhandled_key_input(event: InputEvent) -> void:
 		if not event.pressed:
 			# Stop group rotation when R or Shift is released
 			if event.keycode == KEY_R or event.keycode == KEY_SHIFT:
-				if _is_group_rotating:
+				if object_manager.group_turn_is_held():
 					object_manager.commit_rotation_capture()
-				_is_group_rotating = false
 			return
 
 		# Get cursor position on table for all operations
@@ -14181,9 +14178,8 @@ func _unhandled_key_input(event: InputEvent) -> void:
 			get_viewport().set_input_as_handled()
 		# Rotate selected group around first object (Shift+R) - continuous rotation
 		elif event.keycode == KEY_R and event.shift_pressed:
-			if not _is_group_rotating:
-				object_manager.begin_rotation_capture()
-			_is_group_rotating = true
+			if not object_manager.group_turn_is_held():
+				object_manager.begin_rotation_capture(true)
 			get_viewport().set_input_as_handled()
 		# Snap each movable piece to the nearest quarter turn.
 		elif event.keycode == KEY_R and event.ctrl_pressed and not event.shift_pressed:
@@ -14282,7 +14278,7 @@ func _process(delta: float) -> void:
 	# Handle continuous group rotation (Shift+R held; add Ctrl to reverse).
 	# Regiment movement-tray blocks rotate by MOUSE control (cursor-follow), not a
 	# continuous spin — object_manager._rotate_regiments_to_cursor handles that path.
-	if _is_group_rotating and object_manager.turn_is_held():
+	if object_manager.group_turn_is_held():
 		var selected: Array[Node3D] = object_manager.rotation_objects()
 		if object_manager.is_selection_regiment_only():
 			object_manager.step_regiment_cursor_rotation(delta)
@@ -18423,13 +18419,13 @@ func _on_network_command(type: String, payload: Variant, _from_peer: int) -> voi
 	elif type == "activation_check" and payload is Dictionary:
 		CoreActivation.on_check(self, payload, _from_peer)   # one-core P3 step 51 (N6 b)
 	elif type == "activation_start" and payload is Dictionary:
-		CoreActivation.on_start_told(self, payload, network_manager.slot_for_peer(_from_peer))
+		CoreActivation.on_start_told(self, payload, int(network_manager.peer_to_slot.get(_from_peer, 0)))
 	elif type == "activation_ask" and payload is Dictionary:
 		ActionReservation.on_asked(self, payload, _from_peer)
 	elif type == "activation_answer" and _from_peer == 1 and payload is Dictionary:
 		ActionReservation.on_answer(self, payload)
 	elif type == "attack_record" and payload is Dictionary:
-		CoreActivation.AttackRecord.keep(self, payload, network_manager.slot_for_peer(_from_peer))
+		CoreActivation.AttackRecord.keep(self, payload, int(network_manager.peer_to_slot.get(_from_peer, 0)))
 	elif type == "attack_finished" and _from_peer == 1 and payload == CoreActivation.AttackRecord.at_host:
 		CoreActivation.AttackRecord.at_host = 0
 	elif type == "activation_mismatch" and payload is Dictionary:
