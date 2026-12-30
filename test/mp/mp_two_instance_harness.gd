@@ -58,6 +58,7 @@ const VG_HOST := "mp2_vg_h"
 const VG_GUEST := "mp2_vg_g"
 const ReserveFacade := preload("res://test/support/reserve_facade.gd")
 const RedeployFacade := preload("res://test/support/redeploy_facade.gd")
+const CoopR2Facade := preload("res://test/support/coop_online_r2_facade.gd")
 ## M4b (--include-regiment): the host's 10-model AoF:R regiment, spawned alike on both peers (members 9800.., tray 9799),
 ## formed on its tray at frontage 5; the host moves it through the core move door and the guest must see the same block.
 const REG_UNIT := "mp2_reg_h1"
@@ -323,6 +324,48 @@ func _run_command(seq: int, action: String, payload: Dictionary) -> void:
 		# the checkpoint proves.
 		_main.solo_ai_slots = {3: true}
 		_main._solo_broadcast_ai_slots()
+	elif action == "coop_sabotage_setup":
+		ok = _require_role("host", action)
+		if ok:
+			_main.solo_coop_table = true
+			for pid in [1, 2, 3]:
+				if not _main.opr_army_manager.armies.has(pid):
+					var a := OPRApiClient.OPRArmy.new()
+					a.name = "Army %d" % pid
+					_main.opr_army_manager.armies[pid] = a
+			CoopR2Facade.ensure_solo_controller(_main)
+			CoopR2Facade.set_fast_batch(_main)
+			CoopR2Facade.select_mission_via_dropdown(_main, "sabotage")
+			CoopR2Facade.apply_mission(_main, 7)
+			CoopR2Facade.set_roles(_main, 1, "attacker")
+			var pts: Array = _main.terrain_overlay.get_objectives()
+			if pts.size() >= 2:
+				SoloController.mission_markers[0]["owned_by"] = 2
+				SoloController.mission_markers[1]["owned_by"] = 1
+				var batch: Array = []
+				var u := _unit(SPELL_UNIT)
+				if u != null:
+					for mi in u.models:
+						(mi as ModelInstance).node.global_position = pts[0]
+						batch.append_array([int((mi as ModelInstance).node.get_meta("network_id")), pts[0].x, pts[0].y, pts[0].z])
+				var ai := _unit(AI_STRIKER_UNIT)
+				if ai != null:
+					var to: Vector3 = pts[1] + Vector3(0.4, 0.0, 0.0)
+					for mi in ai.models:
+						(mi as ModelInstance).node.global_position = to
+						batch.append_array([int((mi as ModelInstance).node.get_meta("network_id")), to.x, to.y, to.z])
+				if not batch.is_empty():
+					_main.network_manager.broadcast_move_batch(batch)
+			var gr := _unit(GROWTH_UNIT)
+			if gr != null:
+				gr.unit_properties["ambush_reserve"] = false
+				CoopR2Facade.set_unit_visible(_main, gr, true)
+			CoopR2Facade.broadcast_coop_room_state(_main)
+	elif action == "coop_end_round":
+		ok = _require_role("host", action)
+		if ok:
+			CoopR2Facade.set_fast_batch(_main)
+			await CoopR2Facade.end_round_on_host(_main)
 	elif action == "remote_save_attack":
 		# #673: the host (slot 1) resolves an attack whose saves belong to the guest's unit —
 		# the exact production save-batch entry the melee/shooting resolver funnels into.
@@ -1584,6 +1627,10 @@ func _snapshot() -> Dictionary:
 			ai_slots.append(int(slot))
 		ai_slots.sort()
 		state.ai_slots = ai_slots
+		var mid: String = CoopR2Facade.mission_id(_main)
+		if not mid.is_empty():
+			state["mission_id"] = mid
+			state["mission_state"] = SoloController.mission_state_to_dict(mid)
 		state.save_prompt_visible = _visible_save_prompt() != null
 		var ids: Array = _main.opr_army_manager.game_units.keys()
 		ids.sort()

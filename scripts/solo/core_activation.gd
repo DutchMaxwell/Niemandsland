@@ -5473,6 +5473,9 @@ static func _check_drop(main, gu: GameUnit, drop: Dictionary, enforce := true) -
 	if not path.is_empty() and result.get("ok", false):
 		result["trace"] = path.accepted if path.get("ok", false) else []
 		if path.get("ok", false): result["turned"] = path.turned   # the accepted way's, a drifting hand taken out
+		drop.pose.erase("walk")
+		if not target_id.is_empty() and path.get("ok", false) and path.accepted.size() > 1:
+			drop.pose["walk"] = path.accepted[-2]   # the last leg is the approach: the Charge goes on from the walk before it
 	elif not path.is_empty():
 		_block_path(main, _sessions[gu.unit_id].block_tray, drop.mode)
 	return result
@@ -6074,6 +6077,21 @@ static func _await_result(label: String, resolve: Callable) -> Dictionary:
 	var result: Dictionary = await resolve.call()
 	_pending_results.erase(key)
 	return result
+
+
+## Quiet twin of `result_pending` for a caller that waits instead of refusing with a toast.
+static func result_open(main) -> bool:
+	if AttackRecord.at_host or not settling.is_empty():
+		return true
+	if _sessions.values().any(func(s: Dictionary) -> bool: return bool(s.get("casting", false))):
+		return true
+	if _charging != null or _shooting != null or replace_pick.has("band"):
+		return true
+	if _sessions.values().any(func(s: Dictionary) -> bool: return s.has("ground_rolling")):
+		return true
+	if main._ambush_placing != 0 or main._solo_ai_busy:
+		return true
+	return not _pending_results.is_empty()
 
 
 ## A move requested by the current rule must still reach its own drag checks.
