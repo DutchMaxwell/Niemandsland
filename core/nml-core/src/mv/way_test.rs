@@ -331,6 +331,13 @@ fn a_wood_and_an_enemy_in_the_way_are_both_walked_up_to() {
 }
 
 #[test]
+fn a_passage_far_to_the_side_is_found() {
+    let (start, marker) = ((-18.0, -9.0), (-18.0, 12.0));
+    let (end, _) = walk(&field(start, &[], &[], marker), &one_passage(6.0).build(), marker, 6.0, WAY);
+    assert!(dist(start, (6.0, -6.0)) - dist(end, (6.0, -6.0)) >= 5.0, "did not set out for the passage: {end:?}");
+}
+
+#[test]
 fn a_zone_the_way_only_touches_does_not_cut_it() {
     // one enemy holds the passage, the other stands exactly its keep-off beside the way there
     let (start, marker) = ((0.0, -15.0), (0.0, 12.0));
