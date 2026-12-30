@@ -1629,7 +1629,7 @@ func test_a_relic_pick_refuses_a_turned_map_and_keeps_its_place() -> void:
 	assert_array(_ed.mission_objectives).override_failure_message("the refusal changed the markers").is_equal(objs_before)
 	var chosen: Array = []
 	_ed.relic_drop_chosen.connect(func(p: Vector3) -> void: chosen.append(p))
-	_main._solo_relic_drop_active = {}   # the scene has no solo controller; the pick's own landing is what is checked here
+	MapHost.clear_picks(_main)   # the scene has no solo controller; the pick's own landing is what is checked here
 	assert_bool(_ed.try_relic_drop(centre_before + Vector2(1.0, 0.0))).override_failure_message("the pick refused a legal click after the refused load").is_true()
 	assert_int(chosen.size()).is_equal(1)
 	if chosen.size() == 1:
