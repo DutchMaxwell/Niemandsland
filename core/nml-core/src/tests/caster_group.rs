@@ -210,6 +210,50 @@ fn the_first_cast_attempt_locks_the_bearer_even_when_it_fails() {
     assert!(committed(&st, 0, E), "the failed attempt still locks the bearer");
     assert_eq!(st.casts[0], 3, "the cast was paid from the one pool");
     assert!(tray.all_lines().iter().any(|l| l.rule == "cast" && l.text == "Caster Group: model 3 of Cultists is the caster for the rest of the game."));
+    assert_eq!(tray.feed().and_then(|f| f.caster_of(0)), Some(2), "the cast row names the bearer slot it rolled from");
+}
+
+#[test]
+fn the_cast_row_names_the_live_bearer_after_a_loss() {
+    let mut st = board("gf");
+    st.caster_bearer[0] = Some(2);
+    crate::sim::land_wounds_with(&mut st, 0, 1, true, E);
+    assert_eq!(bearer(&st, 0, E), Some(1));
+    let statics = statics("gf");
+    let c = crate::activation::CastInput {
+        seq: 0, caster: "a".into(), spell: "bolt".into(), targets: vec!["b".into()],
+        base: 4, threshold: 1, ..Default::default()
+    };
+    let seams = Seams { rules_epoch: E, ..Default::default() };
+    let mut tray = crate::dice::Tray::supplied(vec![vec![1]]);
+    let mut shot = crate::dice::ShootResult::default();
+    crate::sim::tray_cast(&statics, &mut st, 0, &c, &[("a".into(), 1)], crate::sim::Cover::Recorded(None), seams, &mut tray, &mut shot);
+    assert_eq!(tray.feed().and_then(|f| f.caster_of(0)), Some(1), "the row names the surviving bearer's slot");
+}
+
+#[test]
+fn a_failed_cast_after_the_designated_bearer_fell_names_the_survivor() {
+    let mut st = board("gf");
+    st.model_numbers = vec![vec![3, 5, 7, 9], vec![], vec![], vec![]];
+    st.caster_bearer[0] = Some(0);
+    crate::sim::land_wounds_with(&mut st, 0, 1, true, E);
+    assert_eq!(bearer(&st, 0, E), Some(0), "the successor takes over before the cast");
+    assert!(!committed(&st, 0, E), "the loss does not commit the group");
+    let statics = statics("gf");
+    let c = crate::activation::CastInput {
+        seq: 0, caster: "a".into(), spell: "bolt".into(), targets: vec!["b".into()],
+        base: 4, threshold: 1, ..Default::default()
+    };
+    let seams = Seams { rules_epoch: E, ..Default::default() };
+    let mut tray = crate::dice::Tray::supplied(vec![vec![1]]);
+    let mut shot = crate::dice::ShootResult::default();
+    let end = crate::sim::tray_cast(&statics, &mut st, 0, &c, &[("a".into(), 1)], crate::sim::Cover::Recorded(None), seams, &mut tray, &mut shot);
+    assert_eq!(end, crate::sim::CastEnd::Failed);
+    assert_eq!(bearer(&st, 0, E), Some(0), "the surviving bearer stays");
+    assert!(committed(&st, 0, E), "the failed cast still locks the surviving bearer");
+    assert_eq!(tray.feed().and_then(|f| f.caster_of(0)), Some(0), "the row names the survivor");
+    assert!(tray.all_lines().iter().any(|l| l.rule == "cast"
+        && l.text == "Caster Group: model 5 of Cultists is the caster for the rest of the game."));
 }
 
 #[test]
