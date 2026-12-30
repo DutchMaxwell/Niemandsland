@@ -1186,7 +1186,8 @@ func _apply_snapshot(snap: Dictionary) -> void:
 		table_size_feet = snap["table"]
 		if _table_notice:
 			_table_notice.visible = false
-	grid_rotation_degrees = float(snap.get("rotation", grid_rotation_degrees))
+	if not _grid_locked:
+		grid_rotation_degrees = float(snap.get("rotation", grid_rotation_degrees))
 	_sync_rotation_control()
 	var deployment_changed := false
 	if snap.has("deployment"):
@@ -1239,12 +1240,13 @@ func _sync_rotation_control() -> void:
 
 ## The table locks the grid once a marker is in play; the sentence names why.
 func set_grid_locked(locked: bool) -> void:
+	var was_locked := _grid_locked
 	_grid_locked = locked
 	if rotation_slider:
 		rotation_slider.editable = not locked and not _guest_locked
 		rotation_slider.tooltip_text = GUEST_LOCK_TOOLTIP if _guest_locked else (GRID_LOCKED_TEXT if locked else "")
 	_sync_rotation_control()
-	if locked:
+	if locked and not was_locked:
 		clear_history()
 
 
@@ -1328,6 +1330,9 @@ func _on_wall_variant_selected(index: int) -> void:
 
 
 func _apply_rotation_value(value: float) -> void:
+	if _grid_locked:
+		_sync_rotation_control()
+		return
 	grid_rotation_degrees = value
 	rotation_label.text = "Grid Rotation: %.0f°" % value
 	_update_stats()
@@ -2891,6 +2896,9 @@ func load_layout(file_path: String) -> bool:
 		file_feet = Vector2(float(data.table_size.get("x", 0)), float(data.table_size.get("y", 0)))
 	if file_feet != table_size_feet:
 		_show_table_notice("This layout is for a %s × %s ft table." % [String.num(file_feet.x).trim_suffix(".0"), String.num(file_feet.y).trim_suffix(".0")])
+		return false
+	if _grid_locked and data.has("grid_rotation") and not is_equal_approx(float(data.grid_rotation), grid_rotation_degrees):
+		_show_table_notice("This map is turned. " + GRID_LOCKED_TEXT)
 		return false
 
 	# The map being replaced becomes one undo step (with the table it sat on)

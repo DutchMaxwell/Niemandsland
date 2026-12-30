@@ -380,6 +380,7 @@ var objective_meshes: Array[Node3D] = []  # Can be MeshInstance3D or Node3D cont
 var objective_ring_meshes: Array[MeshInstance3D] = []
 var mission_objectives: Array[Vector3] = []  # World positions in meters
 var objective_owners: Array[int] = []  # Owner per objective (0 = neutral, else player_id)
+var objective_owner_changed := Callable()
 
 ## Wall instances (procedural walls + corner posts; ruins use a textured stone material)
 var _wall_instances: Array[Node3D] = []
@@ -1603,12 +1604,15 @@ const OBJECTIVE_SAME_SPOT_M := 0.05
 ## update_objectives(list) hands every captured marker back to neutral.
 func update_objectives_keeping_owners(objectives: Array) -> void:
 	var kept: Array = []
-	for obj in objectives:
+	for at in range(objectives.size()):
+		var obj: Variant = objectives[at]
 		var owner_id := 0
 		for i in range(mission_objectives.size()):
 			if obj is Vector3 and (obj as Vector3).distance_to(mission_objectives[i]) < OBJECTIVE_SAME_SPOT_M:
 				owner_id = objective_owners[i] if i < objective_owners.size() else 0
 				break
+		if owner_id == 0 and objectives.size() == mission_objectives.size() and at < objective_owners.size():
+			owner_id = objective_owners[at]
 		kept.append(owner_id)
 	update_objectives(objectives, kept)
 
@@ -1643,6 +1647,8 @@ func set_objective_owner(index: int, owner_id: int) -> void:
 		var ring := objective_ring_meshes[index]
 		if is_instance_valid(ring) and ring.material_override is StandardMaterial3D:
 			(ring.material_override as StandardMaterial3D).albedo_color = Color(color.r, color.g, color.b, 0.25)
+	if objective_owner_changed.is_valid():
+		objective_owner_changed.call()
 
 
 ## Moves an objective's token + seize ring to `pos` (world metres) without touching its owner —

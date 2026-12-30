@@ -266,6 +266,7 @@ var _hovered_model: Node3D = null
 @onready var map_layout_btn: Button = %MapLayoutBtn
 var map_layout_editor: Control = null
 var terrain_overlay: Node3D = null
+var _map_editor_opened_locked := false
 
 # End Battle / Main Menu
 @onready var end_battle_btn: Button = %EndBattleBtn
@@ -985,6 +986,7 @@ func _ready() -> void:
 	terrain_overlay.visible = true  # Ensure it's visible
 	table.add_child(terrain_overlay)
 	map_layout_editor.objective_owners_provider = func() -> Array: return terrain_overlay.get_objective_owners()
+	terrain_overlay.objective_owner_changed = _refresh_map_grid_lock
 
 	# Give object_manager reference to terrain_overlay for terrain hints
 	object_manager.terrain_overlay = terrain_overlay
@@ -19882,6 +19884,11 @@ func _on_graphics_quality_changed(index: int) -> void:
 ## Map Layout Editor
 ## ============================================================================
 
+func _refresh_map_grid_lock() -> void:
+	if map_layout_editor != null:
+		map_layout_editor.set_grid_locked(_markers_in_play())
+
+
 func _markers_in_play() -> bool:
 	if opr_army_manager != null and opr_army_manager.game_phase == OPRArmyManager.GamePhase.PLAYING:
 		return true
@@ -19899,7 +19906,8 @@ func _on_map_layout_pressed() -> void:
 	if map_layout_editor:
 		map_layout_editor.board_underlay = GeneratedBoard.tiers(generated_board())
 		map_layout_editor.set_table_size(table.table_size)
-		map_layout_editor.set_grid_locked(_markers_in_play())
+		_map_editor_opened_locked = _markers_in_play()
+		map_layout_editor.set_grid_locked(_map_editor_opened_locked)
 		_update_system_chip()   # the editor's "Game system" row shows the table's system and whether it is locked
 		map_layout_editor.visible = true
 		map_layout_editor.editor_opened.emit()
@@ -19930,7 +19938,7 @@ func _on_map_layout_closed() -> void:
 		call_deferred("_solo_next_relic_drop_prompt")
 		return
 	# Update objectives on 3D terrain when closing (the host owns the table; a guest's close leaves its view alone)
-	if not _is_guest_of_room() and not _markers_in_play() and map_layout_editor and map_layout_editor.has_method("get_objectives_for_overlay"):
+	if not _is_guest_of_room() and not _map_editor_opened_locked and map_layout_editor and map_layout_editor.has_method("get_objectives_for_overlay"):
 		var world_objectives = map_layout_editor.get_objectives_for_overlay()
 		if terrain_overlay and terrain_overlay.has_method("update_objectives_keeping_owners"):
 			terrain_overlay.update_objectives_keeping_owners(world_objectives)   # captured markers stay captured
@@ -19977,7 +19985,7 @@ func _on_map_layout_closed() -> void:
 				"placed_objects": objects_serialized,
 			},
 		}
-		if terrain_overlay != null and not _markers_in_play():
+		if terrain_overlay != null and not _map_editor_opened_locked:
 			layout_settings["objectives"] = _objectives_wire_data(false)
 		_broadcast_table_settings(layout_settings)
 
@@ -21222,8 +21230,7 @@ func _on_start_game_pressed() -> void:
 ## the trail-chalk gate and refresh the button/status.
 func _on_game_phase_changed(phase: int) -> void:
 	answer_stands()
-	if map_layout_editor != null:
-		map_layout_editor.set_grid_locked(_markers_in_play())
+	_refresh_map_grid_lock()
 	_deploy_down.clear()   # a new deployment counts its placements afresh
 	if phase != OPRArmyManager.GamePhase.PLAYING:
 		_redeploy_setup.reset(self)
@@ -22582,6 +22589,7 @@ func _on_remote_unit_visibility_updated(game_unit: GameUnit, is_visible: bool, i
 func _on_remote_objective_owner_updated(index: int, owner_id: int) -> void:
 	if terrain_overlay and terrain_overlay.has_method("set_objective_owner"):
 		terrain_overlay.set_objective_owner(index, owner_id)
+	_refresh_map_grid_lock()
 
 
 ## Called when a remote peer defines/updates a custom token in the library.
