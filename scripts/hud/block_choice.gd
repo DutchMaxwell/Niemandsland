@@ -16,19 +16,21 @@ var _on_right := true
 var _view: Array   # what the card was placed beside, on the screen. The camera glides behind its own node, so that is no measure
 
 
-## `band_in`: how far loose models may move (inches). `back`: they must move back, so they cannot stay.
-func _init(gu: GameUnit, block: RegimentTray, shaken := false, band_in := 3.0, back := false) -> void:
+## `band_in`: how far loose models may move (inches). `back`: they must move back, so they cannot stay. `step`: why they may make a step
+## of their own. The game has no place for that one, so the player's only other answer is to stay.
+func _init(gu: GameUnit, block: RegimentTray, shaken := false, band_in := 3.0, back := false, step := "") -> void:
 	unit = gu
 	tray = block
 	cancel_value = "stay"
 	if block == null:
-		var why := '%s must move back to 1" from the enemy.' if back else "%s destroyed the enemy unit."
-		super("After melee", (why + '\nDrag the models up to %s", then confirm the place%s.\nEnter = Confirm place, Esc = Move for me.')
-			% [unit.get_name(), ("%.2f" % band_in).trim_suffix(".00"), "" if back else ", or stay"], "Confirm place", "Move for me")
+		var why := ('%s must move back to 1" from the enemy.' if back else "%s destroyed the enemy unit.") % unit.get_name()
+		var other := "Move for me" if step.is_empty() else "Stay"
+		super("After melee", (why if step.is_empty() else step) + '\nDrag the models up to %s", then confirm the place%s.\nEnter = Confirm place, Esc = %s.'
+			% [("%.2f" % band_in).trim_suffix(".00"), "" if back else ", or stay", other], "Confirm place", other)
 		ok_value = "done"
 		cancel_value = "auto"
 		find_child("CloseButton", true, false).visible = false   # the card stands until the move is answered
-		if not back:
+		if not back and step.is_empty():
 			add_action("Stay", "stay")
 	elif shaken:
 		limit = 90
@@ -52,12 +54,16 @@ func stand_beside(main, out: Array, band_in: float) -> void:
 
 
 ## Loose models: beside them and every place they may reach, on the side of the screen with more room. The player may turn and move
-## the camera meanwhile: the card follows, and changes sides only when its own is taken.
+## the camera meanwhile: the card follows, and changes sides only when its own is taken. The open unit card takes room on the right.
 func _process(_delta: float) -> void:
 	var cam := get_viewport().get_camera_3d()
 	if _from.is_empty() or cam == null:
 		return
 	var vp := get_viewport().get_visible_rect().size
+	var wide := vp.x
+	var open: Rect2 = get_parent().unit_dock.presented_rect()
+	if open.position.x > wide / 2.0:
+		vp.x = open.position.x
 	var left := vp.x
 	var right := 0.0
 	for at: Vector3 in _from:
@@ -73,10 +79,9 @@ func _process(_delta: float) -> void:
 		_on_right = vp.x - right >= left
 	_view = [left, right, vp]
 	_holder.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	_holder.offset_right = (vp.x if _on_right else clampf(left, WIDTH + 32, vp.x)) - wide
 	if _on_right:
 		_holder.offset_left = clampf(right, 0.0, vp.x - WIDTH - 32)
-	else:
-		_holder.offset_right = clampf(left, WIDTH + 32, vp.x) - vp.x
 
 
 func _beside_the_table() -> void:

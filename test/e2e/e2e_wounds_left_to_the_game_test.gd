@@ -173,7 +173,7 @@ func test_the_step_after_a_charge(seat: String, how: String, test_parameters := 
 	_t.aim(_runner, _guard, true)
 	await _until("no move back", func() -> bool: return CoreActivation.replacing(_runner) and _t.card_open("After melee"))
 	_key(KEY_ESCAPE)
-	await _until("no step", func() -> bool: return CoreActivation.replacing(_runner) and _t.toast_shows("Hit & Run: drag"))
+	await _until("no step", func() -> bool: return CoreActivation.replacing(_runner) and _t.card_says("Hit & Run: Runner may step out of the melee."))
 	await _step()
 	await _play(_key.bind(KEY_ENTER), how, _ended)
 	assert_int(_asked()).override_failure_message(_said()).is_equal(1)

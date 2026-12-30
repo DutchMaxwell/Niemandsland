@@ -170,7 +170,7 @@ static func finish(main, seat: int, gu: GameUnit) -> void:
 		var reg: Variant = main.opr_army_manager.regiments.get(id)
 		if reg != null and int(reg.wounds_taken) != int(a["pools"][id][0]):
 			main.opr_army_manager.apply_regiment_wounds(reg, int(a["pools"][id][0]), a["pools"][id][1])
-	var landed: Dictionary = (a["rest"] as Dictionary).duplicate()
+	var landed: Dictionary = (a["rest"] as Dictionary).merged({"again": true})
 	for key: Variant in a["hit"]:
 		landed[key] = _model(main, a["hit"][key])
 	main._log_rule_event(BattleLog.Category.COMBAT, "%s: its attack goes on from where the connection was lost." % gu.get_name())

@@ -2,10 +2,14 @@
 //! its band ends ON the way there, not toward the point on the straight line. The way is searched once, for the unit's
 //! centre; the move toward that point is the move as it always was, with the band as its allowance.
 
+use super::super::EPS;
 use super::*;
 
 /// A way search is granted this many inches: longer than any way across a table.
 const WHOLE_WAY_IN: f64 = 400.0;
+/// A way held up after less than this has not left its start.
+const NEARLY_STILL_IN: f64 = 1.0;
+
 fn dist(a: V2, b: V2) -> f64 {
     g2::distance_to(a, b)
 }
@@ -20,7 +24,8 @@ fn on_marker(state: &State, goal: V3, half: [f64; 2]) -> bool {
 }
 
 /// What a marker order is granted before any terrain cap, when the caller hands it the whole band: no more than the way
-/// there where one arrives, and no more than the straight line over the table from the living unit `si` otherwise.
+/// there where one arrives (or enemies hold it), and no more than the straight line over the table from the living
+/// unit `si` otherwise.
 /// `None`: not a marker order, the band stands as handed.
 pub(super) fn marker_band(state: &State, si: usize, goal: V3, half: [f64; 2], band_in: f64, way: Option<&Way>,
     rules_epoch: u32) -> Option<f64> {
@@ -32,6 +37,53 @@ pub(super) fn marker_band(state: &State, si: usize, goal: V3, half: [f64; 2], ba
     let round = way.filter(|w| w.cut_short.is_none())
         .map(|w| super::super::geom2::polyline_length(&w.points) + polyline_ledge_cost_dedup(&w.points, &w.ledges).0);
     Some(band_in.min(round.map_or(straight, |r| r.max(straight))))
+}
+
+/// The inches left along `way` from the place on it nearest to `p`, the way from `p` to it included.
+fn left_along(way: &[V2], p: V2) -> f64 {
+    let mut after = 0.0;
+    let mut best = (f64::INFINITY, f64::INFINITY);
+    for w in way.windows(2).rev() {
+        let len = dist(w[0], w[1]);
+        let d = [f64::from(w[1][0] - w[0][0]), f64::from(w[1][1] - w[0][1])];
+        let along = if len > 0.0 {
+            ((f64::from(p[0] - w[0][0]) * d[0] + f64::from(p[1] - w[0][1]) * d[1]) / (len * len)).clamp(0.0, 1.0)
+        } else {
+            0.0
+        };
+        let foot = [w[0][0] + (d[0] * along) as f32, w[0][1] + (d[1] * along) as f32];
+        let off = dist(p, foot);
+        if off < best.0 {
+            best = (off, off + after + len * (1.0 - along));
+        }
+        after += len;
+    }
+    best.1
+}
+
+/// `way` up to the first place inside one of `zones` (a zone the start already stands in does not hold it).
+fn up_to_zones(way: &[V2], zones: &[Zone]) -> Vec<V2> {
+    let Some(&start) = way.first() else { return Vec::new() };
+    let mut out = vec![start];
+    for w in way.windows(2) {
+        let d = [f64::from(w[1][0] - w[0][0]), f64::from(w[1][1] - w[0][1])];
+        let len2 = d[0] * d[0] + d[1] * d[1];
+        let mut first = 1.0f64;
+        for z in zones.iter().filter(|z| dist(start, z.c) > z.r) {
+            let f = [f64::from(w[0][0] - z.c[0]), f64::from(w[0][1] - z.c[1])];
+            let (b, c) = (f[0] * d[0] + f[1] * d[1], f[0] * f[0] + f[1] * f[1] - z.r * z.r);
+            let root = b * b - len2 * c;
+            // a way that only touches the edge stays outside, as the movement itself allows
+            if len2 > 0.0 && b < 0.0 && root > EPS * len2 {
+                first = first.min(((-b - root.sqrt()) / len2).max(0.0));
+            }
+        }
+        out.push([w[0][0] + (d[0] * first) as f32, w[0][1] + (d[1] * first) as f32]);
+        if first < 1.0 {
+            break;
+        }
+    }
+    out
 }
 
 impl Move<'_> {
@@ -47,28 +99,62 @@ impl Move<'_> {
         let centre_w = self.pos.iter().fold([0.0f32; 3], |a, p| [a[0] + p[0] / n, p[1], a[2] + p[2] / n]);
         let (centre, goal) = (planner_point(centre_w, t, self.rules_epoch), planner_point(self.goal, t, self.rules_epoch));
         let to_goal = [self.goal[0] - centre_w[0], 0.0, self.goal[2] - centre_w[2]];
-        let search = |avoid_diff: bool| {
+        // `foes` false: the enemies' zones are left out of the search
+        let search = |avoid_diff: bool, foes: bool| {
             let mut call = self.build_call(to_goal, WHOLE_WAY_IN, avoid_diff, self.avoid_dang);
             call.model_pos = vec![centre];
             call.delta = [goal[0] - centre[0], goal[1] - centre[1]];
             call.opts.radii = vec![self.own_r_m / IN2M];
             call.opts.charge_allowance = Some(WHOLE_WAY_IN);
             call.opts.difficult_cap_in = None;
+            let zones = call.opts.zones.clone();
+            if !foes {
+                let theirs: Vec<V2> = (0..state.units())
+                    .filter(|&u| state.player[u] != state.player[self.si])
+                    .flat_map(|u| (0..state.positions[u].len()).map(move |m| Mover { unit: u, model: m }))
+                    .map(|m| planner_point(pos_of(state, m), t, self.rules_epoch))
+                    .collect();
+                call.opts.zones.retain(|z| !theirs.contains(&z.c));
+            }
             // a unit that stands on the goal has no way to search: the planner answers it with no trail at all
-            plan_unit_step_call(&call, self.fast_planner, self.guard).ok().and_then(|p| p.trails.into_iter().next())
+            plan_unit_step_call(&call, self.fast_planner, self.guard).ok().and_then(|p| p.trails.into_iter().next().map(|w| (w, zones)))
         };
         let arrives = |w: &[V2]| w.last().is_some_and(|&e| dist(e, goal) <= crate::OBJECTIVE_CONTROL_IN);
-        let mut way = search(avoid_diff)?;
+        let (mut way, zones) = search(avoid_diff, true)?;
         // no way round the difficult ground: the way through it, which the move then pays with the 6" cap
-        let through_difficult = avoid_diff && !arrives(&way) && search(false).filter(|w| arrives(w)).map(|w| way = w).is_some();
-        // no way at all, or one that leads no nearer: the walk toward the goal as before
-        if dist(*way.last()?, goal) >= dist(centre, goal) {
-            if super::super::plain_memo::trace_rules_on() {
-                eprintln!("[core] {}: no way to the marker, walking as before", state.key(self.si));
+        let through = avoid_diff && !arrives(&way);
+        let mut through_difficult = through && search(false, true).filter(|(w, _)| arrives(w)).map(|(w, _)| way = w).is_some();
+        let mut held_up = false;
+        if !arrives(&way) {
+            // no way past the enemies: the way without their zones, walked up to the first of them
+            let found = |avoid_diff: bool| search(avoid_diff, false).map(|(w, _)| w).filter(|w| arrives(w));
+            // a wood and the enemies may both stand in the way: then once more through the difficult ground
+            let (clear, mut wooded) = (found(avoid_diff), None);
+            if clear.is_none() && avoid_diff {
+                wooded = found(false);
             }
-            return None;
+            let through_open = wooded.is_some();
+            let nearer = dist(*way.last()?, goal) < dist(centre, goal);
+            match clear.or(wooded) {
+                Some(open) => {
+                    let held = up_to_zones(&open, &zones);
+                    let still = dist(centre, *held.last()?) < NEARLY_STILL_IN;
+                    if !(still && left_along(&open, *way.last()?) < left_along(&open, *held.last()?)) {
+                        (way, held_up) = (held, true);
+                        through_difficult |= through_open;
+                    }
+                }
+                None if nearer => {}
+                None => {
+                    if super::super::plain_memo::trace_rules_on() {
+                        eprintln!("[core] {}: no way to the marker, walking as before", state.key(self.si));
+                    }
+                    return None;
+                }
+            }
         }
-        let cut_short = (!arrives(&way)).then_some((avoid_diff, self.avoid_dang));
+        // a way the enemies hold up binds every pass: the unit may well stand still
+        let cut_short = (!held_up && !arrives(&way)).then_some((avoid_diff, self.avoid_dang));
         Some(Way { ledges: self.walls_and_ledges().1, points: way, cut_short, through_difficult })
     }
 
