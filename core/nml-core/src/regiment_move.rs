@@ -664,6 +664,13 @@ pub fn charge_end(state: &State, charger: usize, target: usize, name: &str, band
 pub fn charge_placed(state: &State, charger: usize, target: usize, name: &str, band: impl Into<Band>, target_holds: bool,
     ground: &Ground, placed: Pose) -> Result<ChargeEnd, String> {
     let band = band.into();
+    // After a walk by hand the free search still says what counts as contact; the way the block went is the walked one.
+    if ground.walked.is_some() {
+        let free = Ground { table: ground.table.clone(), walked: None, ..*ground };
+        let end = charge_placed(state, charger, target, name, band, target_holds, &free, placed)?;
+        let own = charge_end(state, charger, target, name, band, target_holds, ground).ok();
+        return Ok(own.filter(|own| own.models >= end.models && near(state, charger, own.charger, placed)).unwrap_or(end));
+    }
     let answer = charge_end(state, charger, target, name, band, target_holds, ground);
     if answer.as_ref().is_ok_and(|a| near(state, charger, a.charger, placed)) {
         return answer;

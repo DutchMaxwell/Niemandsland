@@ -5473,6 +5473,9 @@ static func _check_drop(main, gu: GameUnit, drop: Dictionary, enforce := true) -
 	if not path.is_empty() and result.get("ok", false):
 		result["trace"] = path.accepted if path.get("ok", false) else []
 		if path.get("ok", false): result["turned"] = path.turned   # the accepted way's, a drifting hand taken out
+		drop.pose.erase("walk")
+		if not target_id.is_empty() and path.get("ok", false) and path.accepted.size() > 1:
+			drop.pose["walk"] = path.accepted[-2]   # the last leg is the approach: the Charge goes on from the walk before it
 	elif not path.is_empty():
 		_block_path(main, _sessions[gu.unit_id].block_tray, drop.mode)
 	return result

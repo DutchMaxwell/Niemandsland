@@ -198,8 +198,18 @@ func test_a_block_turned_on_the_way_charges_straight_on_from_that_turn() -> void
 	# up to the enemy: two blocks two ranks of 25 mm deep, their centres 6" from the turn along the turned way
 	await _drag(guards, turned * ((6.0 - 0.04) * INCH_M - 0.05))
 	var charges := CoreActivation.human_charges
+	var unit_id: String = UnitUtils.get_game_unit(guards).unit_id
+	var yaw := guards.global_rotation.y
+	var sent := {}   # the pose the core is handed for the charge it carries out
+	_main.battle_log.entry_added.connect(func(_e: Variant) -> void:
+		for row: Dictionary in (CoreActivation._sessions.get(unit_id, {}) as Dictionary).get("transcript", []):
+			if str(row.get("t", "")) == "placed" and row.has("pose"): sent.merge(row.pose as Dictionary, true))
 	await _fight(guards, trays[1])
 	assert_int(CoreActivation.human_charges).override_failure_message(_log()).is_equal(charges + 1)
+	# the charge goes on from the walk: the core gets the pose it stood at, turned as the hand left it
+	assert_bool(sent.has("walk")).override_failure_message("%s\n%s" % [sent, _log()]).is_true()
+	if sent.has("walk"):
+		assert_float(absf(angle_difference(float(sent.walk.facing), yaw))).override_failure_message(str(sent)).is_less(0.02)
 	assert_str(_log()).contains("Melee result")
 	assert_float(rad_to_deg(turned.angle_to(guards.facing_dir()))).override_failure_message(_log()).is_less(1.0)
 
