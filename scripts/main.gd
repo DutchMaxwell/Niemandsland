@@ -14962,6 +14962,7 @@ func _apply_rules_state(level: int, wants: Array, line: String, line_number: int
 		_name_turn_on_automatic()
 	if normalized == RulesAutomation.Level.MANUAL:
 		_end_choice_by_hand()
+		_close_aura_picks()
 	elif normalized == RulesAutomation.Level.AUTOMATIC:
 		_open_aura_picks_again()
 		if CoreActivation.choosing != "" and only_to_look_at().is_empty() and not _solo_target_mode.has("coordinate"):
