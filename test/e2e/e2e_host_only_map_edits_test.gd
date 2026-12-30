@@ -677,6 +677,7 @@ func test_host_close_sends_the_markers_with_the_terrain() -> void:
 	if sent_objectives.size() == 1:
 		var wire_obj: Array = sent_objectives[0]
 		var want: Vector3 = host_world[0]
+		assert_int(wire_obj.size()).override_failure_message("host close sent an owner with the marker").is_equal(3)
 		assert_float(float(wire_obj[0])).is_equal_approx(want.x, 0.0001)
 		assert_float(float(wire_obj[2])).is_equal_approx(want.z, 0.0001)
 	var shown: Array = _main.terrain_overlay.get_objectives()
@@ -698,6 +699,103 @@ func test_host_close_sends_the_markers_with_the_terrain() -> void:
 	assert_int(guest_world.size()).override_failure_message("the guest view lost the marker").is_equal(1)
 	if guest_world.size() == 1:
 		assert_bool((guest_world[0] as Vector3).is_equal_approx(host_world[0])).override_failure_message("the guest view moved the marker").is_true()
+
+
+func _hidden_marker(secret: String) -> Dictionary:
+	if secret == "relic":
+		return {"secret": "relic", "revealed": true, "carried_by": "carrier"}
+	return {"secret": "trap", "revealed": true, "carried_by": ""}
+
+
+func _assert_hidden(who: String) -> void:
+	var overlay: Node = _main.terrain_overlay
+	assert_int(overlay.objective_meshes.size()).override_failure_message("%s lost the marker" % who).is_equal(1)
+	if overlay.objective_meshes.size() == 1:
+		assert_bool(overlay.objective_meshes[0].visible).override_failure_message("%s showed the token" % who).is_false()
+		assert_bool(overlay.objective_ring_meshes[0].visible).override_failure_message("%s showed the ring" % who).is_false()
+
+
+## A guest capture crossing a host close lands on one owner, whichever message arrives first.
+func test_a_guest_capture_crossing_a_turned_close_keeps_one_owner(order: String, test_parameters := [["capture_first"], ["packet_first"]]) -> void:
+	await _open_offline()
+	await _paint("Ruins", Vector2i(10, 10))
+	_ed.set_objectives_from_table_inches([Vector2(12.0, 6.0)])
+	_ed._update_objectives_status()
+	_ed.rotation_slider.value = 30.0
+	await get_tree().process_frame
+	var wire := _guest_wire(true)
+	MapHost.close_editor(_main)
+	await Boot.settle(get_tree())
+	var close_settings: Dictionary = _settings_sent(wire)[0]
+	var sent: Array = close_settings.get("objectives", [])
+	assert_int(sent.size()).is_equal(1)
+	if sent.size() == 1:
+		assert_int((sent[0] as Array).size()).override_failure_message("the close packet still carries an owner").is_equal(3)
+	MapHost.deliver_objective_owner(_main, 2, 0, 2)
+	var host_final: int = _main.terrain_overlay.get_objective_owner(0)
+
+	_ed.rotation_slider.value = 30.0
+	_ed.set_objectives_from_table_inches([Vector2(12.0, 6.0)])
+	_ed._update_objectives_status()
+	_main.terrain_overlay.update_objectives(_ed.get_objectives_for_overlay(), [0])
+	if order == "capture_first":
+		_main.terrain_overlay.set_objective_owner(0, 2)
+	MapHost.remote_table_settings(_main, close_settings)
+	await Boot.settle(get_tree())
+	if order == "packet_first":
+		_main.terrain_overlay.set_objective_owner(0, 2)
+	assert_int(_main.terrain_overlay.get_objective_owner(0)).override_failure_message("the guest kept another owner").is_equal(host_final)
+
+
+## An unchanged map sends no markers on close, and a carried relic stays hidden on the host.
+func test_an_unchanged_close_sends_no_markers_and_keeps_a_carried_relic_hidden() -> void:
+	await _open_offline()
+	await _paint("Ruins", Vector2i(10, 10))
+	_ed.set_objectives_from_table_inches([Vector2(12.0, 6.0)])
+	_ed._update_objectives_status()
+	SoloController.mission_markers = [_hidden_marker("relic")]
+	_main.terrain_overlay.update_objectives(_ed.get_objectives_for_overlay())
+	_main.terrain_overlay.set_objective_carried(0, true)
+	_assert_hidden("before close")
+	var wire := _guest_wire(true)
+	MapHost.close_editor(_main)
+	await Boot.settle(get_tree())
+	var settings: Array = _settings_sent(wire)
+	assert_int(settings.size()).is_equal(1)
+	if settings.size() == 1:
+		assert_bool((settings[0] as Dictionary).has("terrain_layout")).is_true()
+		assert_bool((settings[0] as Dictionary).has("objectives")).override_failure_message("an unchanged close sent markers").is_false()
+	_assert_hidden("host after close")
+
+
+## A turned close rebuilds the markers but keeps a carried relic or a spent trap hidden on both tables.
+func test_a_turned_close_keeps_a_carried_relic_or_spent_trap_hidden(secret: String, test_parameters := [["relic"], ["trap"]]) -> void:
+	await _open_offline()
+	await _paint("Ruins", Vector2i(10, 10))
+	_ed.set_objectives_from_table_inches([Vector2(12.0, 6.0)])
+	_ed._update_objectives_status()
+	SoloController.mission_markers = [_hidden_marker(secret)]
+	_main.terrain_overlay.update_objectives(_ed.get_objectives_for_overlay())
+	_main.terrain_overlay.set_objective_carried(0, true)
+	_ed.rotation_slider.value = 30.0
+	await get_tree().process_frame
+	var wire := _guest_wire(true)
+	MapHost.close_editor(_main)
+	await Boot.settle(get_tree())
+	var close_settings: Dictionary = _settings_sent(wire)[0]
+	var sent: Array = close_settings.get("objectives", [])
+	assert_int(sent.size()).is_equal(1)
+	if sent.size() == 1:
+		assert_int((sent[0] as Array).size()).is_equal(3)
+	_assert_hidden("host after turned close")
+	_ed.rotation_slider.value = 30.0
+	_ed.set_objectives_from_table_inches([Vector2(12.0, 6.0)])
+	_ed._update_objectives_status()
+	_main.terrain_overlay.update_objectives(_ed.get_objectives_for_overlay())
+	_main.terrain_overlay.set_objective_carried(0, true)
+	MapHost.remote_table_settings(_main, close_settings)
+	await Boot.settle(get_tree())
+	_assert_hidden("guest after turned close")
 
 
 ## A mission pick owns the map: the history keys leave the host's map and markers alone.

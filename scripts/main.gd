@@ -3938,6 +3938,15 @@ func _sync_coop_deploy_panel(prompt: Dictionary) -> void:
 	_solo_deploy_ui_show(str(prompt.get("text", "")), "", Callable())
 
 
+func _restore_marker_visibility() -> void:
+	if terrain_overlay == null: return
+	for i in range(mini(terrain_overlay.mission_objectives.size(), SoloController.mission_markers.size())):
+		var mk := SoloController.mission_markers[i] as Dictionary
+		var carried := not str(mk.get("carried_by", "")).is_empty()
+		var hidden := bool(mk.get("revealed", false)) and str(mk.get("secret", "")) in ["relic", "trap"]
+		terrain_overlay.set_objective_carried(i, carried or hidden)
+
+
 func _broadcast_coop_room_state(target_peer: int = 0) -> void:
 	if _online_ai_room() and _turn_is_host():
 		network_manager.send_command("coop_room_state", _build_coop_room_state(), target_peer)
@@ -3964,11 +3973,7 @@ func _apply_coop_room_state(s: Dictionary) -> void:
 					pts.append(Vector3(float(row[0]), float(row[1]), float(row[2])))
 					owners.append(int(row[3]))
 			terrain_overlay.update_objectives(pts, owners)
-			for i in range(mini(pts.size(), SoloController.mission_markers.size())):
-				var mk := SoloController.mission_markers[i] as Dictionary
-				var carried := not str(mk.get("carried_by", "")).is_empty()
-				var hidden := bool(mk.get("revealed", false)) and str(mk.get("secret", "")) in ["relic", "trap"]
-				terrain_overlay.set_objective_carried(i, carried or hidden)
+			_restore_marker_visibility()
 			_solo_sync_relic_map()
 	if s.get("deploy_fsm") is Dictionary: _solo_deploy_fsm = (s["deploy_fsm"] as Dictionary).duplicate(true)
 	if s.get("redeploy") is Array: _redeploy_setup.restore(s["redeploy"])
@@ -17757,15 +17762,18 @@ func _on_remote_table_settings_changed(settings: Dictionary) -> void:
 			var world_objs: Array[Vector3] = []
 			var owners: Array[int] = []
 			var table_inches: Array[Vector2] = []
+			var previous_owners: Array = terrain_overlay.get_objective_owners() if terrain_overlay.has_method("get_objective_owners") else []
 			for obj in objectives:
 				if obj is Array and obj.size() >= 3:
+					var at: int = world_objs.size()
 					world_objs.append(Vector3(obj[0], obj[1], obj[2]))
-					owners.append(int(obj[3]) if obj.size() >= 4 else 0)
+					owners.append(int(obj[3]) if obj.size() >= 4 else (int(previous_owners[at]) if at < previous_owners.size() else 0))
 					table_inches.append(Vector2(obj[0], obj[2]) / 0.0254)
 			if map_layout_editor != null:
 				map_layout_editor.set_objectives_from_table_inches(table_inches, owners)
 				map_layout_editor.grid_container.queue_redraw()
 			terrain_overlay.update_objectives(world_objs, owners)
+			_restore_marker_visibility()
 
 
 ## Update network UI visibility based on connection state
@@ -19880,11 +19888,17 @@ func _on_graphics_quality_changed(index: int) -> void:
 ## Map Layout Editor
 ## ============================================================================
 
+var _map_open_rotation := 0.0
+var _map_open_size := Vector2.ZERO
+
+
 ## Open Map Layout Editor
 func _on_map_layout_pressed() -> void:
 	if map_layout_editor:
 		map_layout_editor.board_underlay = GeneratedBoard.tiers(generated_board())
 		map_layout_editor.set_table_size(table.table_size)
+		_map_open_rotation = map_layout_editor.grid_rotation_degrees
+		_map_open_size = map_layout_editor.table_size_feet
 		_update_system_chip()   # the editor's "Game system" row shows the table's system and whether it is locked
 		map_layout_editor.visible = true
 		map_layout_editor.editor_opened.emit()
@@ -19919,6 +19933,7 @@ func _on_map_layout_closed() -> void:
 		var world_objectives = map_layout_editor.get_objectives_for_overlay()
 		if terrain_overlay and terrain_overlay.has_method("update_objectives_keeping_owners"):
 			terrain_overlay.update_objectives_keeping_owners(world_objectives)   # captured markers stay captured
+			_restore_marker_visibility()
 
 	# Broadcast terrain layout to remote clients when map editor closes
 	if network_manager.is_multiplayer_active() and network_manager.is_host and map_layout_editor:
@@ -19962,8 +19977,10 @@ func _on_map_layout_closed() -> void:
 				"placed_objects": objects_serialized,
 			},
 		}
-		if terrain_overlay != null:
-			layout_settings["objectives"] = _objectives_wire_data()
+		var markers_changed: bool = not is_equal_approx(map_layout_editor.grid_rotation_degrees, _map_open_rotation) \
+			or not map_layout_editor.table_size_feet.is_equal_approx(_map_open_size)
+		if terrain_overlay != null and markers_changed:
+			layout_settings["objectives"] = _objectives_wire_data(false)
 		_broadcast_table_settings(layout_settings)
 
 
@@ -20070,15 +20087,16 @@ func _objective_index_near(world: Array, pos: Vector3) -> int:
 	return -1
 
 
-## The host's authoritative marker list in the table-settings wire shape: [x, y, z, owner] per marker.
-func _objectives_wire_data() -> Array:
+## The host's authoritative marker list in the table-settings wire shape: [x, y, z, owner] per marker,
+## or [x, y, z] when `with_owner` is false (a close leaves the receiver's owners alone).
+func _objectives_wire_data(with_owner := true) -> Array:
 	if terrain_overlay == null or map_layout_editor == null: return []
 	var world: Array = map_layout_editor.get_objectives_for_overlay()
 	var owners: Array = terrain_overlay.get_objective_owners() if terrain_overlay.has_method("get_objective_owners") else []
 	var data: Array = []
 	for i in range(world.size()):
 		var obj: Vector3 = world[i]
-		data.append([obj.x, obj.y, obj.z, int(owners[i]) if i < owners.size() else 0])
+		data.append([obj.x, obj.y, obj.z, int(owners[i]) if i < owners.size() else 0] if with_owner else [obj.x, obj.y, obj.z])
 	return data
 
 
