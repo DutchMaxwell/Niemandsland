@@ -859,6 +859,8 @@ pub struct BlockPose {
     pub facing_rad: f64,
     /// The ranks the block was judged with when this walk was accepted; `None` = as deep as its living models stand.
     pub ranks: Option<u8>,
+    /// A Charge after a walk by hand: the front anchor and yaw the walk stood at. The Charge goes on from there (`None` = from the start).
+    pub walk: Option<([f64; 3], f64)>,
 }
 
 /// `check_move`'s answer: accepted (with the overrun line when not enforced) or refused.
