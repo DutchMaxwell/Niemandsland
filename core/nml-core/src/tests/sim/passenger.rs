@@ -84,7 +84,7 @@ fn a_block_that_gets_out_brings_its_front() {
     let block = crate::state::RegimentPose { facing_rad: 0.0, anchor: [0.0; 3], frontage: 5, start_models: 3 };
     state.regiment[2] = Some(block);
     let at = [[5.0 * IN2M, 0.0, 0.0], [6.0 * IN2M, 0.0, 0.0], [7.0 * IN2M, 0.0, 0.0]];
-    let tray = BlockPose { anchor: [6.0 * IN2M, 0.0, 0.5 * IN2M], facing_rad: 1.0, ranks: None };
+    let tray = BlockPose { anchor: [6.0 * IN2M, 0.0, 0.5 * IN2M], facing_rad: 1.0, ranks: None, walk: None };
     let out = |epoch, pose| {
         let seams = Seams { rules_epoch: epoch, ..Seams::default() };
         crate::activation::stand_after_exit(&state, "b", &at, pose, seams, &crate::terrain::Terrain::default()).unwrap().regiment[2].unwrap()
