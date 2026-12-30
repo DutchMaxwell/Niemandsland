@@ -298,3 +298,25 @@ fn a_strip_further_off_costs_no_ground() {
         assert!(now.0 >= before.0 - 0.15 && now.1 >= before.1 - 0.15, "{off} off, {deep} deep: {now:?}, was {before:?}");
     }
 }
+
+/// A wall across the table with one 4" passage at `x`.
+fn one_passage(x: f64) -> Board {
+    Board { walls: vec![((-24.0, -6.0), (x - 2.0, -6.0)), ((x + 2.0, -6.0), (24.0, -6.0))], ..Default::default() }
+}
+
+#[test]
+fn with_no_way_open_the_unit_walks_up_to_the_enemy_that_holds_it() {
+    // the passage lies to the side of the straight line, so only the way through it leads there
+    let (start, marker, foe) = ((-6.0, -9.0), (-6.0, 12.0), (4.0, -6.0));
+    let (end, _) = walk(&field(start, &[], &[foe], marker), &one_passage(4.0).build(), marker, 6.0, WAY);
+    assert!(dist(start, foe) - dist(end, foe) >= 5.0, "came {:.2} nearer the passage", dist(start, foe) - dist(end, foe));
+    assert!(dist(end, foe) >= KEEP - 0.05, "inside the 1\" keep-off at {end:?}");
+}
+
+#[test]
+fn a_unit_already_at_the_enemy_stands() {
+    let (start, marker, foe) = ((0.0, -6.0 - KEEP - 0.05), (0.0, 12.0), (0.0, -6.0));
+    let (end, _) = walk(&field(start, &[], &[foe], marker), &one_passage(0.0).build(), marker, 6.0, WAY);
+    assert!(dist(end, foe) >= KEEP - 0.05, "inside the 1\" keep-off at {end:?}");
+    assert!(dist(end, foe) <= dist(start, foe) + 0.05, "walked away to {end:?}");
+}
