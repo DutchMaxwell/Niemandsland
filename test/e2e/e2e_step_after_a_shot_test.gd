@@ -4,6 +4,7 @@ extends GdUnitTestSuite
 ## the move's own inches and presses End, and only then the other side acts. Default settings, so Enforce Movement Limit is on.
 ## Real: the main scene, the card's Activate and End, the shot, the drag with the mouse, Ctrl+Z, the Load dialog's file.
 
+const Boot := preload("res://test/e2e/e2e_boot.gd")
 const HandWoundsFacade := preload("res://test/support/hand_wounds_facade.gd")
 const INCH := 0.0254
 const SAVE := "user://step_after_a_shot.nml"
@@ -126,7 +127,35 @@ func _mark_sent() -> int:
 	return -1 if marks.is_empty() else int(marks.back()["p"]["a"][2])
 
 
+## The cards of the last move that stand open.
+func _cards() -> Array:
+	return _t.main.get_children().filter(func(c: Node) -> bool:
+		return c is PromptCard and c.title in ["After shooting", "Dash"] and c.visible and not c.is_queued_for_deletion())
+
+
+func _card_says(title: String, words: String) -> void:
+	assert_array(_cards().map(func(c: PromptCard) -> String: return c.title)).override_failure_message("cards:\n" + _said()).is_equal([title])
+	for card: PromptCard in _cards():
+		assert_str("\n".join(card.find_children("*", "Label", true, false).map(func(l: Label) -> String: return l.text))).contains(
+			words + "\nEnter = Confirm place, Esc = Stay.")
+
+
+## A button of the card with the mouse, or a key.
+func _answer(how: String) -> void:
+	if how in ["Enter", "Esc"]:
+		_t.runner.simulate_key_pressed(KEY_ENTER if how == "Enter" else KEY_ESCAPE)
+	else:
+		var button: Button = _cards()[0].find_children("*", "Button", true, false).filter(func(b: Button) -> bool: return b.text == how and b.is_visible_in_tree())[0]
+		var at := button.get_global_rect().get_center()
+		Boot.motion_canvas(_t.main.get_viewport(), at)
+		for down in [true, false]:
+			Boot.click_canvas(_t.main.get_viewport(), at, down)
+			await _t.runner.simulate_frames(2)
+	await _t.runner.simulate_frames(5)
+
+
 func _handed_over(seat: String) -> void:
+	assert_array(_cards()).override_failure_message("the card stands after the End").is_empty()
 	assert_bool(_runner.is_activated).override_failure_message("End does not close it:\n" + _said()).is_true()
 	assert_bool(CoreActivation.session_open(_runner.unit_id)).is_false()
 	if seat == "H":
@@ -146,7 +175,7 @@ func test_the_step_is_dragged_after_the_shot(seat: String, sys: String, rules: A
 	await _table(seat, sys, rules, faction)
 	await _start_and_shoot()
 	assert_int(_offers(rules.back(), inches)).override_failure_message("the step is offered once:\n" + _said()).is_equal(1)
-	assert_bool(_t.toast_shows("drag up to %d\", then press End" % inches)).override_failure_message(_t.toast_text()).is_true()
+	_card_says("After shooting", '%s: Runner may step after its shot.\nDrag the models up to %d", then confirm the place, or stay.' % [rules.back(), inches])
 	await _still_ours(seat)
 	assert_float(await _drag(inches - 0.5)).override_failure_message("the drag was refused:\n" + _said()).is_equal_approx(inches - 0.5, 0.2)
 	assert_int(_stepped()).override_failure_message("booked before End:\n" + _said()).is_equal(0)
@@ -256,6 +285,59 @@ func test_an_end_without_a_step_leaves_the_use(seat: String, test_parameters := 
 	await _end()
 	assert_bool(_spent()).override_failure_message("no model moved:\n" + _said()).is_false()
 	assert_int(_stepped()).is_equal(0)
+	await _handed_over(seat)
+
+
+## The card answers the last move: "Confirm place" and Enter are its End, "Stay" and Esc take every drag of it back first. The move before the
+## shot stands, and nothing of the step is left to take back. An End that is refused leaves the card.
+func test_the_card_answers_the_last_move(seat: String, sys: String, rule: String, faction: String, how: String, test_parameters := [
+		["H", "gf", SHOOTER, "custodian_brothers", "Confirm place"], ["O", "gff", SHOOTER, "custodian_brothers", "Enter"],
+		["G", "gf", SHOOTER, "custodian_brothers", "Stay"], ["S", "aof", "Hit & Run", "wood_elves", "Stay"], ["H", "aof", "Hit & Run", "wood_elves", "Esc"],
+		["O", "gf", SHOOTER, "custodian_brothers", "Esc"], ["H", "gf", "Dash", "custodian_brothers", "Stay"],
+		["S", "gff", "Dash", "custodian_brothers", "Enter"], ["O", "gf", "Dash", "custodian_brothers", "Confirm place"]]) -> void:
+	await _table(seat, sys, [rule], faction)
+	if seat in ["O", "G"]:
+		_t.main._set_chat_visible(true)   # as in every session with another player
+	assert_bool(await _t.start(_runner)).is_true()
+	assert_float(await _drag(-4.0)).override_failure_message(_said()).is_equal_approx(4.0, 0.2)
+	await _shoot()
+	var shot_from := _at(_runner)
+	var walked: int = _t.main.move_trails.ledger.entries_for_unit(_runner.unit_id).size()
+	assert_array(_cards().map(func(c: PromptCard) -> String: return c.title)).override_failure_message(_said()).is_equal(["Dash" if rule == "Dash" else "After shooting"])
+	for i in 2:
+		assert_float(await _drag(0.8)).override_failure_message("the card is in the way of the drag:\n" + _said()).is_equal_approx(0.8, 0.1)
+	await _still_ours(seat)
+	var radial: Node = _t.main.radial_menu_controller
+	var finished: Callable = radial.match_finished
+	radial.match_finished = func() -> bool: return true
+	await _answer(how)
+	assert_int(_cards().size()).override_failure_message("a refused End takes the card away").is_equal(1)
+	assert_bool(_runner.is_activated).is_false()
+	var stays := how in ["Stay", "Esc"]
+	assert_bool(_spent()).override_failure_message("the use after a refused End:\n" + _said()).is_equal(not stays and rule != "Dash")
+	if seat in ["O", "G"] and rule != "Dash":
+		assert_int(_mark_sent()).override_failure_message("the use, as the other table has it").is_equal(-1 if stays else 1)
+	if stays:
+		await _undo()   # nothing of the step is left to take back; a new drag is, and to stay takes the last one that stands
+		assert_vector(_at(_runner)).override_failure_message("Ctrl+Z after a refused End moves it:\n" + _said()).is_equal_approx(shot_from, Vector2(0.1, 0.1))
+		assert_float(await _drag(1.0)).override_failure_message(_said()).is_equal_approx(1.0, 0.1)
+		await _undo()
+		assert_vector(_at(_runner)).override_failure_message(_said()).is_equal_approx(shot_from, Vector2(0.1, 0.1))
+		assert_bool(_spent()).override_failure_message("the use after Ctrl+Z:\n" + _said()).is_false()
+		assert_float(await _drag(1.0)).override_failure_message("the step is not whole again:\n" + _said()).is_equal_approx(1.0, 0.1)
+	radial.match_finished = finished
+	await _answer(how)
+	assert_vector(_at(_runner)).override_failure_message(_said()).is_equal_approx(shot_from if stays else shot_from + Vector2(0, 1.6), Vector2(0.1, 0.1))
+	assert_int(_t.main.move_trails.ledger.entries_for_unit(_runner.unit_id).size()).override_failure_message("trails of the step").is_equal(walked if stays else walked + 2)
+	assert_int(_t.count("Runner takes back its move")).override_failure_message(_said()).is_equal(4 * int(stays))   # once for each drag
+	assert_bool(_spent()).override_failure_message(_said()).is_equal(not stays and rule != "Dash")
+	assert_int(_stepped()).override_failure_message(_said()).is_equal(int(not stays and rule != "Dash"))
+	if seat in ["O", "G"]:
+		assert_int(_sent("sync_unit_activation")).override_failure_message("the other table hears of the End").is_equal(1)
+		assert_bool(_t.main._chat_input.has_focus()).override_failure_message("the chat has taken the answer").is_false()
+	if stays and seat != "S":
+		await _undo()
+		assert_vector(_at(_runner)).override_failure_message("Ctrl+Z after the answer moves it:\n" + _said()).is_equal_approx(shot_from, Vector2(0.1, 0.1))
 	await _handed_over(seat)
 
 
