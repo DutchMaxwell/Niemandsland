@@ -237,8 +237,11 @@ func test_a_card_asks_for_the_move(seat: String, system: String, hint: String, h
 	if how in ["Move for me", "Esc", "over"]:
 		assert_str(str(answer[0])).is_empty()
 		return
+	if how == "Stay":   # a list without a place
+		assert_str(str(answer[0])).is_equal(";")
+		return
 	var x := float(str(answer[0]).get_slice(";", 1).get_slice(":", 1).get_slice(",", 0)) / INCH
-	assert_float(x - from[1].x).override_failure_message(str(answer)).is_equal_approx(0.0 if how == "Stay" else -1.0, 0.1)
+	assert_float(x - from[1].x).override_failure_message(str(answer)).is_equal_approx(-1.0, 0.1)
 
 
 ## Shift+R (`group`) or R is held on `nodes`, and the mouse moves on.
@@ -442,13 +445,17 @@ func test_the_unit_stays_after_the_kill(seat: String, test_parameters := [["H"],
 		return
 	assert_array(_buttons(_cards()[0]).keys()).override_failure_message("fixture: the enemy stands: %s" % [_t.lines.slice(-8)]).contains(["Stay"])
 	var from := _spots(att)
+	var lone: Node3D = att.models[0].node
+	var faced := lone.rotation.y
 	await _drag([att.models[0]], 2.0)
 	assert_float(_moved(att, from)[0]).override_failure_message("fixture: not dragged").is_greater(1.5)
+	assert_float(absf(angle_difference(faced, lone.rotation.y))).override_failure_message("fixture: the drag has not turned it").is_greater(0.05)
 	await _click((_buttons(_cards()[0])["Stay"] as Button).get_global_rect().get_center())
 	await _t.runner.simulate_frames(60)
 	assert_array(_cards()).override_failure_message("asked again: %s" % [_t.lines.slice(-6)]).is_empty()
 	assert_bool(CoreActivation.replace_pick.is_empty()).is_true()
 	assert_float(_moved(att, from)[0]).override_failure_message(str(_t.lines.slice(-6))).is_equal_approx(0.0, 0.02)
+	assert_float(absf(angle_difference(faced, lone.rotation.y))).override_failure_message("it faces the way of the drag").is_equal_approx(0.0, 0.001)
 	assert_int(_t.count("Consolidation: Lone holds its ground")).override_failure_message(str(_t.lines.slice(-6))).is_equal(1)
 
 

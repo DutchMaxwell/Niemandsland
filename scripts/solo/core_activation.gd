@@ -1520,7 +1520,7 @@ static func pick_push_replace(main, gu: GameUnit, hints: Array) -> String:
 	var pushed: ModelInstance = alive[slot]
 	var asked: String = main._solo_owner_active_key   # the other table's question: the card below takes it, and the drag ends with it too
 	if not await main._solo_ask("Place the rest", "%s's model %d was pushed.\nPlace the other models within 1 in of it?" % [gu.get_name(), slot + 1],
-			"I place", "Place for me"):
+			"I place", "Place for me") or main._solo_owner_cancelled.has(asked):   # withdrawn in the frame of the press: nobody waits for the places
 		return "auto"
 	gu = main.opr_army_manager.get_game_unit_by_id(gu.unit_id)   # the table may have been rebuilt behind the dialog
 	alive = gu.get_alive_models() if gu != null else []
@@ -1541,18 +1541,20 @@ static func pick_push_replace(main, gu: GameUnit, hints: Array) -> String:
 		ring.queue_free()
 	if not placed:
 		return "auto"
-	replace_pick = {}
-	main.answer_stands()
 	var ok := not out.is_empty() and str(out[0]) == "done"
 	var spots := PackedStringArray()
 	for k in (alive.size() if ok else 0):
 		var nd: Node3D = (alive[k] as ModelInstance).node
 		if k != slot and nd != null and not main.object_manager.is_parked(nd):   # removed meanwhile: no place
 			spots.append("%d:%f,%f,%f" % [k, nd.global_position.x, nd.global_position.y, nd.global_position.z])
-	for node in stood:   # the answer lands from where they stood
-		if is_instance_valid(node) and not main.object_manager.is_parked(node):
-			node.global_position = stood[node]
+	main.object_manager.put_back(stood, not ok)
 	return ";".join(spots) if not spots.is_empty() else "auto"
+
+
+## Whether an answer about places names one: only a player who has confirmed them does (`pick_push_replace`, `pick_post_melee`), and
+## keeps the way the figures were turned meanwhile, also when none has left its place. ";" is a list without a place: they stay.
+static func names_places(answer: String) -> bool:
+	return answer.contains(":")
 
 
 ## Waits until the drag of `replace_pick` is answered into `out`. Nobody waits for the answer any more (the time is over, the one
@@ -1560,13 +1562,12 @@ static func pick_push_replace(main, gu: GameUnit, hints: Array) -> String:
 ## when a load or a teardown has discarded it. The figures of `stood` go back with a question that is withdrawn: only here, the table
 ## that asked says it to the others.
 static func _placed(main, out: Array, stood: Dictionary) -> bool:
+	var since := Time.get_ticks_usec()
 	var key: String = main._bind_owner_cancel(func() -> void:
 		if is_same(replace_pick.get("out"), out):
 			main.object_manager.put_down(true)
-			for node in stood:
-				if is_instance_valid(node) and not main.object_manager.is_parked(node):
-					node.global_position = stood[node]
-			main.answer_stands()
+			main.object_manager.put_back(stood)
+			main.answer_stands(stood, since)
 			replace_pick = {})
 	while out.is_empty() and is_instance_valid(main) and main.is_inside_tree() and is_same(replace_pick.get("out"), out):
 		await main.get_tree().process_frame
@@ -1576,6 +1577,8 @@ static func _placed(main, out: Array, stood: Dictionary) -> bool:
 	if not is_same(replace_pick.get("out"), out):   # who ended it has let go of its figures: the hand may be at the next question by now
 		return false
 	main.object_manager.put_down()
+	main.answer_stands(stood, since)
+	replace_pick = {}
 	return true
 
 
@@ -1587,14 +1590,14 @@ static func pick_post_melee(main, gu: GameUnit, hints: Array, retry := {}) -> St
 	var pullback := hints.size() > 1 and str(hints[1]) == "pullback"
 	_pullback_band_in = band if pullback else 0.0
 	var alive := gu.get_alive_models_with_attached()
-	var before: Array = alive.map(func(m: ModelInstance) -> Vector3: return m.node.global_position if m.node != null else Vector3.ZERO)
 	# A Regiments block (third hint "block") steps as one: its tray is dragged or turned, and goes back here too.
 	var block := hints.size() >= 3 and str(hints[2]) == "block"   # answered "pose:..." or "auto", never ""
 	var trays: Array = RegimentTray.trays_of(alive) if block else []
 	var tray: RegimentTray = trays[0] if not trays.is_empty() else null
 	if tray != null and AiActRecorder.rules_epoch >= 213:
 		return await load("res://scripts/hud/block_choice.gd").new(gu, tray).pick(main, retry)
-	var stood: Transform3D = tray.global_transform if tray != null else Transform3D.IDENTITY
+	var tray_stood: Transform3D = tray.global_transform if tray != null else Transform3D.IDENTITY
+	var stood: Dictionary = main.object_manager.loose_places(gu)
 	replace_pick = {"unit": gu, "band": band, "out": []}
 	var msg := ("Consolidation: drag %s back to 1\" from the enemy. Enter to confirm, Esc for auto." % gu.get_name()) if pullback else ("Consolidation: drag %s up to %.0f\" (Enter to confirm, Esc for auto)" % [gu.get_name(), band])
 	if tray != null:
@@ -1612,36 +1615,35 @@ static func pick_post_melee(main, gu: GameUnit, hints: Array, retry := {}) -> St
 	else:
 		card = load("res://scripts/hud/block_choice.gd").new(gu, null, false, band, pullback)
 		card.stand_beside(main, out, band)
-	var answered := await _placed(main, out, main.object_manager.loose_places(gu))
+	var answered := await _placed(main, out, stood)
 	if is_instance_valid(card):
 		card.queue_free()
 	if not answered:
 		return "auto" if block else ""   # A load or teardown discarded this choice. Never restore its old positions.
-	replace_pick = {}
-	main.answer_stands()
 	if not step and not out.is_empty() and str(out[0]) == "auto" and main.battle_log != null:
 		main.battle_log.log_event(BattleLog.Category.MOVEMENT, "%s: automatic post-melee move for %s" % [
 			main._solo_owner_name(gu), gu.get_name()], true)
-	var stays := not out.is_empty() and str(out[0]) == "stay"
-	var ok := stays or not out.is_empty() and str(out[0]) == "done"
+	var ok := not out.is_empty() and str(out[0]) == "done"
 	var pose: Dictionary = tray.core_pose() if tray != null else {}
 	if tray != null:
-		tray.global_transform = stood
+		tray.global_transform = tray_stood
 		RegimentTray.broadcast_poses(main.network_manager, alive)   # the drag was sent as it went: take it back there too
 	var spots := PackedStringArray()
 	for k in alive.size():
 		var nd: Node3D = (alive[k] as ModelInstance).node
 		if nd == null or main.object_manager.is_parked(nd): continue   # removed meanwhile: the core takes a list without it
 		if ok:
-			var p: Vector3 = before[k] if stays else main.object_manager.resting_position(nd)
+			var p: Vector3 = main.object_manager.resting_position(nd)
 			spots.append("%d:%f,%f,%f" % [k, p.x, p.y, p.z])
-		nd.global_position = before[k]
+	main.object_manager.put_back(stood, not ok)
 	if block:   # the core judges the step: move or turn, never both
 		if not ok or pose.is_empty():
 			return "auto"
 		var anchor: Vector3 = pose["anchor"]
 		return "pose:%f;%f,%f" % [float(pose["facing"]), anchor.x, anchor.z]
-	return ";".join(spots) if not spots.is_empty() else ("stay" if step else "")
+	if not spots.is_empty():
+		return ";".join(spots)
+	return "stay" if step else ";" if str(out[0]) == "stay" else ""
 
 
 ## A refused pull-back reads with two decimals and the explicit excess: a move of 1.09" against a 1.06" allowance must

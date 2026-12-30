@@ -8702,7 +8702,7 @@ func _owner_choice(unit: GameUnit, id: String, options: Array, purpose: String, 
 	var table := _table_generation
 	var answer := await _owner_answer(unit, id, options, purpose, wounds, ctx, seat)
 	if table == _table_generation:   # never the places of another table
-		object_manager.put_back(stood)
+		object_manager.put_back(stood, not CoreActivation.names_places(answer), true)
 	return answer
 
 
@@ -14133,10 +14133,11 @@ func _unhandled_key_input(event: InputEvent) -> void:
 
 
 ## A drag or a placing the game has taken as an answer stands, and so does what was set up before play began: from here Ctrl+Z
-## finds no drag to take back. A drag nobody has confirmed yet keeps its take-back, and so do wounds, facing and markers.
-func answer_stands() -> void:
+## finds no drag to take back. A drag nobody has confirmed yet keeps its take-back, and so do wounds, facing and markers. Only the
+## turns of the figures `asked` since their question came (`since`, ticks in microseconds) go with it.
+func answer_stands(asked := {}, since := 0) -> void:
 	if undo_manager != null:
-		undo_manager.expire_move_takebacks()
+		undo_manager.expire_move_takebacks("", -1, asked, since)
 
 
 ## Reverts the most recent undoable action OWNED BY THIS PLAYER (Ctrl+Z). In
