@@ -1373,7 +1373,9 @@ func test_a_figure_given_back_behind_the_report(who: String, test_parameters := 
 	assert_bool(_unit("Mine").is_activated).is_false()
 
 
-## The same start, but the host has gone on to the next round meanwhile: it is forgotten, and the dead unit spends nothing there.
+## The same start, but the host has gone on to the next round meanwhile: it is forgotten, and the dead unit spends nothing there. A seat
+## that was away is still told that its start is settled: its table may be building from a state of the older round, where that start
+## would look open.
 func test_a_fallen_units_start_of_an_older_round_is_forgotten(away: bool, test_parameters := [[false], [true]]) -> void:
 	await _table()
 	assert_bool(await _t.start(_unit("Mine"))).is_true()
@@ -1388,8 +1390,10 @@ func test_a_fallen_units_start_of_an_older_round_is_forgotten(away: bool, test_p
 	await _answered(func() -> void: await CoreActivation.settle_cut(_t.main, 1, away))
 	assert_dict(CoreActivation.told_start(1)).override_failure_message("the others wait for a dead unit:\n" + _log()).is_empty()
 	assert_bool(_unit("Mine").is_activated).override_failure_message("it has acted in a round it never saw:\n" + _log()).is_false()
+	# that one word and nothing else but presence: no mark, no turn
 	var stray: Array = PresenceFrames.without_presence(_t.net.wire)
-	assert_array(stray).override_failure_message("a mark or a turn went out (something other than presence): %s" % str(stray)).is_empty()
+	assert_array(stray.map(func(f: Dictionary) -> Array: return [f["t"], f["p"].get("settled")])) \
+			.override_failure_message("a mark or a turn went out: %s" % [stray]).is_equal([["activation_start", _unit("Mine").unit_id]] if away else [])
 	assert_array(_t.lines.slice(said)).is_empty()
 	assert_bool(CoreActivation.work_is_open()).is_false()
 

@@ -98,7 +98,12 @@ EXPECTED_COPY_FOLDERS = {
     ),
     "Increased Shooting Range": ("ratmen",),
     "Piercing Charge Buff": ("common",),
-    "Piercing Marksman": ("havoc_dwarves",),
+    "Piercing Marksman": (
+        "havoc_dwarves",
+        "kingdom_of_angels",
+        "orcs",
+        "vampiric_undead",
+    ),
     "Quick Throw": (
         "dragon_empire",
         "duchies_of_vinci",

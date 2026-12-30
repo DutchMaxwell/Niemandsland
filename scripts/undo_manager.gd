@@ -142,8 +142,9 @@ func redo_for(peer_id: int) -> String:
 ## #162 — the take-back window closes: dice hit the tray, the next activation /
 ## round began, or the game took the drag as an answer (`main.answer_stands`).
 ## Remove moves and block turns (optionally only one unit's) from both stacks.
-## plain Move/Rotate/Delete actions (terrain, sandbox bookkeeping) stay.
-func expire_move_takebacks(unit_key: String = "", keep_drop_id := -1) -> void:
+## plain Move/Rotate/Delete actions (terrain, sandbox bookkeeping) stay. Of loose figures only the turns of those `asked` (its keys) go,
+## made after `since` (ticks, microseconds): they belonged to the question that is over.
+func expire_move_takebacks(unit_key: String = "", keep_drop_id := -1, asked := {}, since := 0) -> void:
 	var changed := false
 	for stack: Array[UndoableAction] in [_undo_stack, _redo_stack]:
 		for i in range(stack.size() - 1, -1, -1):
@@ -152,7 +153,8 @@ func expire_move_takebacks(unit_key: String = "", keep_drop_id := -1) -> void:
 			var move := a as MoveTakebackAction
 			if turn != null and keep_drop_id >= 0 and turn.drop_id == keep_drop_id:
 				continue
-			if (move != null and (unit_key.is_empty() or move.unit_key == unit_key)) or (turn != null and turn.blocks.any(
+			var of_the_question := turn != null and turn.made_at >= since and turn._objects.any(func(o: Variant) -> bool: return asked.has(o))
+			if of_the_question or (move != null and (unit_key.is_empty() or move.unit_key == unit_key)) or (turn != null and turn.blocks.any(
 					func(u: GameUnit) -> bool: return unit_key.is_empty() or (u != null and u.unit_id == unit_key))):
 				stack.remove_at(i)
 				changed = true
@@ -353,6 +355,7 @@ class MoveTakebackAction extends UndoableAction:
 class RotateAction extends UndoableAction:
 	var blocks: Array[GameUnit] = []   # the regiments turned, and the drop their turn recorded in an open activation
 	var _turns := {}
+	var made_at := Time.get_ticks_usec()
 	var drop_id: int = -1
 	var _objects: Array[Node3D] = []
 	var _from: Array[float] = []
