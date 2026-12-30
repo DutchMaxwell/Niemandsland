@@ -6022,7 +6022,7 @@ func _solo_deploy_show_human_turn(handoff: bool = false) -> void:
 		if coop and handoff:
 			_log_rule_event(BattleLog.Category.GENERAL, line, false)
 		_solo_deploy_ui_show("%s\n(NACHTMAHR has %d left.)" % [line, ai_left], "✓ Unit placed",
-			func() -> void: var s := _deploy_local_press_seat(); _solo_deploy_human_done_one(s, _solo_deploy_presence(s)["placed"]),
+			func() -> void: _solo_deploy_human_done_one(DEPLOY_ALL_SEATS, _solo_deploy_presence(DEPLOY_ALL_SEATS)["placed"]),
 			"No units left — NACHTMAHR deploys the rest", func() -> void: _solo_deploy_human_out(_deploy_local_press_seat()))
 	else:
 		var rest := "units" if phase == "main" else "scouts"
