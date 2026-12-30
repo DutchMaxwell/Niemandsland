@@ -7,6 +7,7 @@ use crate::acts::PENDING_EPOCH_AOFR_CHARGE_ALIGN as NEW;
 use crate::io::Seams;
 use crate::regiment_move::trace::{preview, Preview};
 use crate::regiment_move::{Mode, Pose};
+use crate::terrain::{self, CellParams, Obb, PlainTerrain, Terrain};
 use crate::state::State;
 use crate::unit::UnitStatic;
 use crate::IN2M;
@@ -111,4 +112,34 @@ fn the_same_way_without_a_target_stands_as_it_was() {
     assert!((plain.spent_in - 7.0).abs() < 1e-3, "{}", plain.spent_in);
     let (end, walked) = (plain.accepted.last().unwrap(), trace.last().unwrap());
     assert!((end.centre[0] - walked.centre[0]).abs() + (end.centre[2] - walked.centre[2]).abs() < 1e-9, "{end:?}");
+}
+
+/// The charge carried out goes on from the walk, so the ground under it counts. 10 degrees and 7 inches take the outer files
+/// more than an inch to the side: a Dangerous strip there lies beside the straight way from the start and under the walked one.
+#[test]
+fn the_charge_carried_out_keeps_the_walked_way() {
+    let mut st = duel(5, 5, [0.0, 10.0 + 2.0 * BASE_M / IN2M], 180.0);
+    let trace = walk(&st, &[(10.0, 0.0), (0.0, 7.0)]);
+    let hit = click(&st, &trace, Some(1));
+    assert_eq!(hit.reason, None);
+    (st.command_epoch, st.bands[0].charge) = (NEW, Some(12.0));
+    let b = crate::regiment::block(&st, 0).expect("a block");
+    let front = |p: Pose| {
+        let at = crate::regiment::Block { centre: p.centre, facing_rad: p.facing_rad, ..b };
+        (at.to_world([0.0, at.half_extents[1]]), at.facing_rad)
+    };
+    let strip = Obb { c: [-3.45 * IN2M, b.centre[2] - 4.0 * IN2M], he: [0.2 * IN2M, 4.0 * IN2M], yaw: 0.0, kind: terrain::DANGEROUS, slabs: Vec::new() };
+    let ground = Terrain::build(&PlainTerrain {
+        sandbox: vec![strip],
+        cell_params: CellParams { table_size_feet: [6.0, 4.0], grid_rotation_degrees: 0.0, grid_size_inches: 3.0, inches_to_meters: IN2M },
+        ..Default::default()
+    });
+    let tested = |walk: Option<([f64; 3], f64)>| {
+        let (anchor, facing_rad) = front(hit.pose);
+        let pose = crate::activation::BlockPose { anchor, facing_rad, ranks: None, walk };
+        let land = crate::mv::block::placed_charge(&st, &ground, 0, 1, &pose, 12.0, NEW).expect("a block").expect("a charge");
+        land.dangerous.iter().filter(|&&d| d).count()
+    };
+    assert_eq!(tested(None), 0, "the strip lies beside the straight way");
+    assert!(tested(Some(front(*trace.last().expect("walked")))) > 0, "the walked way crosses it");
 }
