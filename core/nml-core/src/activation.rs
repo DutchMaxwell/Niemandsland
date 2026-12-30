@@ -1067,12 +1067,12 @@ fn meets_difficult(state: &State, si: usize, terrain: &Terrain, paths: &[Vec<[f6
 /// Does `check_move` hold this drop to the 6" Difficult cap? The same paths and the same test, read without the
 /// refusals, so the table's drag band shrinks exactly where the drop check would cap it (a display question only).
 pub fn drop_difficult(state: &State, si: usize, terrain: &Terrain, drop: &Drop, seams: Seams) -> bool {
-    drop_difficult_cap(state, si, terrain, drop, &[], seams).is_some()
+    drop_difficult_left(state, si, terrain, drop, &[], seams).is_some()
 }
 
-/// The inches that cap leaves the drop in all; where the members rolled different inches, the least of the models `held`, or of all
-/// that walk when none is named.
-pub fn drop_difficult_cap(state: &State, si: usize, terrain: &Terrain, drop: &Drop, held: &[usize], seams: Seams) -> Option<f64> {
+/// How far the models in the hand may go on together under that cap: the least any of them has left, each after its own rolled inches.
+/// `spent_in` = what each model had walked when it was picked up, below 0 = not in the hand; empty = all that walk, from their start.
+pub fn drop_difficult_left(state: &State, si: usize, terrain: &Terrain, drop: &Drop, spent_in: &[f64], seams: Seams) -> Option<f64> {
     let si = standing_member(state, si, seams).unwrap_or(si);
     let who = model_allowance::owners(state, si, drop.placed.len(), seams.rules_epoch);
     let whole = with_heroes(state, si, drop.placed.len(), seams.rules_epoch);
@@ -1084,9 +1084,9 @@ pub fn drop_difficult_cap(state: &State, si: usize, terrain: &Terrain, drop: &Dr
     let first: Vec<f64> = (0..paths.len()).map(|i| start_step::own_move_in(
         drop.bounding_in.of(state, si, who.get(i).copied().unwrap_or(si), seams.rules_epoch), seams.rules_epoch)).collect();
     let rest = start_step::rest(state, si, &who, terrain, &paths, &first, seams);
-    let least = first.iter().enumerate().filter(|(i, _)| if held.is_empty() { walks(&paths[*i]) } else { held.contains(i) })
-        .map(|(_, f)| *f).reduce(f64::min).unwrap_or(0.0);
-    difficult_caps(state, si, &who, terrain, &rest, seams.rules_epoch).then_some(DIFFICULT_MOVE_CAP_IN + least)
+    let spent = |i: usize| if spent_in.is_empty() { walks(&paths[i]).then_some(0.0) } else { spent_in.get(i).copied().filter(|s| *s >= 0.0) };
+    let least = (0..first.len()).filter_map(|i| Some(first[i] - spent(i)?)).reduce(f64::min).unwrap_or(0.0);
+    difficult_caps(state, si, &who, terrain, &rest, seams.rules_epoch).then_some((DIFFICULT_MOVE_CAP_IN + least).max(0.0))
 }
 
 /// GF Core Rules v3.6.1 p.2, Aircraft. Earlier recordings retain the ground checks on a placed flight.
@@ -1307,11 +1307,11 @@ pub(crate) struct Walk {
     pub passing: bool,
 }
 
-/// Rules-must-log: from 199 Strider names itself when the furthest model walked past the cap it was spared.
-pub(crate) fn strider_line(state: &State, si: usize, name: &str, seams: Seams, strode: bool, x: f64, slack_in: f64) -> Option<LogLine> {
-    (strode && x > DIFFICULT_MOVE_CAP_IN + slack_in && rule_on(seams.rules_epoch, crate::acts::EPOCH_199_MARK_GRANTS)).then(|| LogLine {
+/// Rules-must-log: from 199 Strider names itself when the furthest model walked past the cap it was spared (6" and its rolled inches).
+pub(crate) fn strider_line(state: &State, si: usize, name: &str, seams: Seams, strode: bool, x: f64, slack_in: f64, cap_in: f64) -> Option<LogLine> {
+    (strode && x > cap_in + slack_in && rule_on(seams.rules_epoch, crate::acts::EPOCH_199_MARK_GRANTS)).then(|| LogLine {
         rule: "strider", category: Category::Movement, side: state.player[si], detail: None,
-        text: format!("Strider: {name} moves {x:.1}\" through Difficult terrain, not held to {DIFFICULT_MOVE_CAP_IN:.0}\""),
+        text: format!("Strider: {name} moves {x:.1}\" through Difficult terrain, not held to {cap_in}\""),
     })
 }
 
@@ -1481,7 +1481,8 @@ fn check_models(statics: &[UnitStatic], state: &State, moved: &State, si: usize,
     let mut noted = None;
     let strode: Vec<LogLine> = judged.iter().filter(|(_, l)| walk.strode.contains(&l.0)).filter_map(|(x, l)| {
         if noted == Some(l.0) { return None; }
-        let line = strider_line(state, si, &statics[state.roster.profile[l.0]].name, seams, l.4.min(*x - slack_in) > DIFFICULT_MOVE_CAP_IN + rolled(l.0), *x, slack_in)?;
+        let cap = DIFFICULT_MOVE_CAP_IN + rolled(l.0);
+        let line = strider_line(state, si, &statics[state.roster.profile[l.0]].name, seams, l.4 > cap, *x, slack_in, cap)?;
         noted = Some(l.0);
         Some(line)
     }).collect();
@@ -1653,7 +1654,7 @@ fn check_block_move(statics: &[UnitStatic], state: &State, si: usize, seams: Sea
         }
         lines.push(LogLine { rule: "move_overrun", category: Category::Movement, side: state.player[si], text, detail: capped.then(|| "Difficult terrain".into()) });
     }
-    lines.extend(strider_line(state, si, &us.name, seams, strode && y.min(x - slack_in) > cap, x, slack_in));
+    lines.extend(strider_line(state, si, &us.name, seams, strode && y > cap, x, slack_in, cap));
     let passed = crate::regiment_move::passage::lines(state, terrain, si, &mv.rects, &mv.of, seams.rules_epoch);
     lines.extend(mv.lines.into_iter().map(|text| ("pivot", text)).chain(passed)
         .map(|(rule, text)| LogLine { rule, category: Category::Movement, side: state.player[si], text, detail: None }));

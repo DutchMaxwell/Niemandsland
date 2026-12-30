@@ -4965,8 +4965,8 @@ static func bands(main, gu: GameUnit, member: GameUnit = null, model: ModelInsta
 ## trails (`now`: the drag in flight, ObjectManager.drag_paths(); a model in it stands at its path's end, every other one
 ## where it stands now)? The core's own test
 ## (`move_difficult`), so the drag band and the drop's refusal never disagree. -1 = not on the core move path: the caller's
-## own check applies; 0 = not held; else the inches in all, 6 and those rolled at the start.
-static func drag_difficult(main, gu: GameUnit, now: Dictionary) -> int:
+## own check applies; INF = not held; else the inches left to the models in the hand (`spent`: node -> what it had walked at the pickup).
+static func drag_difficult(main, gu: GameUnit, now: Dictionary, spent := {}) -> float:
 	if gu == null or not _sessions.has(gu.unit_id) or not on_move_path(main, gu):
 		return -1
 	var core: Object = (main.solo_controller as SoloController)._core_node_ready() if main.solo_controller != null else null
@@ -4975,13 +4975,13 @@ static func drag_difficult(main, gu: GameUnit, now: Dictionary) -> int:
 	var at: Array = drag_models(gu).map(func(m: ModelInstance) -> Vector3:
 		var p: Variant = now.get(int(m.node.get_meta("network_id", 0)))
 		return Vector3(p[-1].x, 0.0, p[-1].y) if p != null else main.object_manager.resting_position(m.node))
-	var hand: Array[Node3D] = main.object_manager.get_selected_objects()
+	var walked: Array = drag_models(gu).map(func(m: ModelInstance) -> float: return spent.get(m.node, -1.0))
 	var r: Dictionary = core.move_difficult(int(_sessions[gu.unit_id]["handle"]), gu.unit_id, {"positions": PackedVector3Array(at), "bounding_in": start_inches(gu),
-		"trails": session_trails(main, gu, now), "held": drag_models(gu).map(func(m: ModelInstance) -> bool: return hand.has(m.node))})
+		"trails": session_trails(main, gu, now), "spent_in": PackedFloat64Array(walked)})
 	if not bool(r.get("ok", false)):
 		push_error("drag_difficult: the core answered %s for %s" % [r, gu.get_name()])
 		return -1
-	return int(r["cap_in"])
+	return float(r["left_in"])
 
 
 ## Whether `unit_id`'s activation is open (Started and not yet ended or cancelled).

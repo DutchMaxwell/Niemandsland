@@ -3,7 +3,7 @@
 use super::joined_allowance::{joined, seams};
 use super::joined_passage::{board, ruled};
 use super::*;
-use crate::activation::{check_move, drop_difficult_cap, BlockPose, Check, Drop};
+use crate::activation::{check_move, drop_difficult_left, BlockPose, Check, Drop};
 use crate::acts::PENDING_EPOCH_START_STEP_LIMIT as NEW;
 use crate::start_rolls::StartInches;
 use crate::terrain::{Terrain, FOREST};
@@ -32,14 +32,18 @@ fn rush(rules: [&[&str]; 2], own: [f64; 2], t: &Terrain, from: f64, goes: [f64; 
     rush_with(rules, own, t, from, goes, &[], epoch)
 }
 
-/// The same with the models `held` in the hand (0 and 1 the squad's, 2 the Hero).
-fn rush_with(rules: [&[&str]; 2], own: [f64; 2], t: &Terrain, from: f64, goes: [f64; 2], held: &[usize], epoch: u32) -> (String, Option<f64>) {
+/// The same with what each model had walked when it was picked up, below 0 = not in the hand (the squad's two, then the Hero).
+fn rush_with(rules: [&[&str]; 2], own: [f64; 2], t: &Terrain, from: f64, goes: [f64; 2], spent: &[f64], epoch: u32) -> (String, Option<f64>) {
+    let (check, shown) = ask(rules, own, t, from, goes, spent, epoch);
+    (match check { Check::Refused { reason } => reason, _ => String::new() }, shown)
+}
+
+fn ask(rules: [&[&str]; 2], own: [f64; 2], t: &Terrain, from: f64, goes: [f64; 2], spent: &[f64], epoch: u32) -> (Check, Option<f64>) {
     let (mut st, statics) = unit(rules, epoch);
     st.positions[..2].iter_mut().flatten().for_each(|p| p[0] = from * IN2M);
     let placed = (0..2).flat_map(|u| st.positions[u].iter().map(move |p| [p[0] + goes[u] * IN2M, p[1], p[2]])).collect();
     let drop = Drop { mode: RUSH, placed, bounding_in: rolled(&st, own), ..Default::default() };
-    let said = match check_move(&statics, &st, 0, seams(epoch), t, &drop, true) { Check::Refused { reason } => reason, _ => String::new() };
-    (said, drop_difficult_cap(&st, 0, t, &drop, held, seams(epoch)))
+    (check_move(&statics, &st, 0, seams(epoch), t, &drop, true), drop_difficult_left(&st, 0, t, &drop, spent, seams(epoch)))
 }
 
 const PLAIN: [&[&str]; 2] = [&[], &[]];
@@ -81,14 +85,27 @@ fn a_joined_hero_without_the_rule_adds_nothing() {
     assert!(rush(PLAIN, [3.0, 0.0], &t, 0.0, [9.5, 6.0], NEW).0.contains("allowance is 9.0\" in Difficult terrain (6\" and the 3.0\" rolled)"));
 }
 
-/// The Hero has gone his way already: the ruler of a model of the squad shows its own 9", that of all of them the least.
+/// The ruler shows how far the models in the hand may go on together, each from what it had walked with its own rolled inches.
 #[test]
 fn the_ruler_shows_what_the_models_in_the_hand_may_go() {
-    let t = wood(1..2);
-    for (held, shown) in [(&[0][..], 9.0), (&[0, 1], 9.0), (&[2], 6.0), (&[0, 1, 2], 6.0), (&[], 6.0)] {
-        assert_eq!(rush_with(PLAIN, [3.0, 0.0], &t, 0.0, [9.0, 6.0], held, NEW), (String::new(), Some(shown)), "{held:?} held");
+    let (t, not) = (wood(1..2), -1.0);
+    for (spent, left) in [(&[0.0, not, not][..], 9.0), (&[0.0, 0.0, not], 9.0), (&[not, not, 0.0], 6.0), (&[0.0, 0.0, 0.0], 6.0), (&[], 6.0),
+        (&[3.0, 3.0, 0.0], 6.0), (&[5.0, 1.0, 0.0], 4.0), (&[2.0, 2.0, 5.0], 1.0), (&[9.0, not, not], 0.0)] {
+        assert_eq!(rush_with(PLAIN, [3.0, 0.0], &t, 0.0, [9.0, 6.0], spent, NEW), (String::new(), Some(left)), "walked before: {spent:?}");
     }
-    assert_eq!(rush_with(PLAIN, [3.0, 0.0], &t, 0.0, [6.0, 6.0], &[0], NEW - 1).1, Some(6.0), "an older game");
+    assert_eq!(rush_with(PLAIN, [3.0, 0.0], &t, 0.0, [6.0, 6.0], &[0.0, not, not], NEW - 1).1, Some(6.0), "an older game");
+}
+
+/// The Hero walked 7" beside the wood, which was right. When the squad goes through it afterwards, the drop is refused for him by name.
+#[test]
+fn a_walk_made_beside_the_wood_is_named_when_the_others_enter_it() {
+    let beside = board(vec![], [13.0, 14.0].map(|z| [16.0, z, f64::from(FOREST)]).to_vec());
+    let hero = unit(PLAIN, NEW).1[1].name.clone();
+    for (squad, epoch) in [(9.0, NEW), (6.0, NEW - 1)] {
+        assert_eq!(rush(PLAIN, [3.0, 0.0], &beside, 0.0, [0.0, 7.0], epoch), (String::new(), None), "the Hero alone, epoch {epoch}");
+        let (said, _) = rush(PLAIN, [3.0, 0.0], &beside, 0.0, [squad, 7.0], epoch);
+        assert!(said.starts_with(&format!("{hero}: a model moved 7.0\"")) && said.ends_with("allowance is 6.0\" in Difficult terrain."), "epoch {epoch}: {said}");
+    }
 }
 
 /// Strider walks through as before, and its line names it only past the limit that would hold.
@@ -98,6 +115,13 @@ fn strider_is_not_held() {
     for epoch in [NEW - 1, NEW] {
         assert_eq!(rush(both, [3.0; 2], &t, 0.0, [15.0; 2], epoch), (String::new(), None), "epoch {epoch}");
     }
+    let named = |goes: f64, epoch| match ask(both, [3.0; 2], &t, 0.0, [goes; 2], &[], epoch).0 {
+        Check::Ok { lines } => lines.into_iter().filter(|l| l.rule == "strider").map(|l| l.text).collect::<Vec<_>>(),
+        Check::Refused { reason } => panic!("{reason}"),
+    };
+    assert!(named(10.0, NEW).iter().all(|l| l.ends_with("moves 10.0\" through Difficult terrain, not held to 9\"")) && !named(10.0, NEW).is_empty());
+    assert!(named(9.0, NEW).is_empty(), "within the limit");
+    assert!(named(9.0, NEW - 1).iter().all(|l| l.ends_with("not held to 6\"")) && !named(9.0, NEW - 1).is_empty(), "an older game");
 }
 
 /// A block of one model on a square inch, `side` inches off the middle, facing along x: it goes `ahead`, turns and goes `aside`. Why its
