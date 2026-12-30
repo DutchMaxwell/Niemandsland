@@ -406,6 +406,9 @@ fn the_computer_does_not_walk_far_round_dangerous_ground() {
         assert!(now >= band - 0.5, "a {band} band gains {now:.2}");
         assert!(walk(&st, &t, marker, band, WAY).1.notes.way_through_danger, "the {band} move says nothing");
     }
+    // on a short search the way round is found only by the last, longer look: it is weighed all the same
+    let late = MoveRules { rules_epoch: WAY }.plain_move(&st, &t, 0, world(marker), 12.0, true, true, 64).unwrap();
+    assert!(late.notes.way_through_danger, "a way round that is found late is not weighed");
     let before = gained(12.0, WAY - 1);
     assert!(before < 6.0, "an earlier game walks as it did, gaining {before:.2}");
     // a player's order takes no test the player did not ask for
