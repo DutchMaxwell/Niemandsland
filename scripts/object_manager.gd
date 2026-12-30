@@ -5408,7 +5408,7 @@ func _get_table_position_at_screen(screen_pos: Vector2) -> Vector3:
 	var table_plane = Plane(Vector3.UP, 0)
 	var intersection = table_plane.intersects_ray(from, dir)
 
-	if intersection:
+	if intersection != null:   # the exact table centre is Vector3.ZERO, which reads as false
 		return Vector3(intersection.x, 0, intersection.z)
 
 	return Vector3.INF
