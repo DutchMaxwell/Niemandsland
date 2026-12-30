@@ -40,7 +40,7 @@ func _setup(seat: String, owner: int, save_first := false) -> GameUnit:
 
 func _seed_roll(successes: int, interactive := true) -> void:
 	var rng := RandomNumberGenerator.new()
-	for seed_value in 500:
+	for seed_value in range(1, 500):
 		rng.seed = seed_value
 		if rng.randi_range(1, 6) == 6 and (rng.randi_range(1, 6) >= 5) == (successes == 2) and rng.randi_range(1, 6) < 5:
 			_t.main.seed_tray_rng(seed_value)
@@ -383,6 +383,7 @@ func test_a_rebuilt_guest_table_rolls_reanimation_again() -> void:
 	assert_int(loaded.get_alive_count()).override_failure_message("a fallen model stood before the pick was answered").is_equal(1)
 	_t.net.my_slot = 2
 	_t.net.is_host = false
+	SoloHarness.instant(_t.main, true)
 	_seed_roll(1)
 	var rolls := [0]
 	_t.main.dice_roller_control.roll_started.connect(func() -> void: rolls[0] += 1)
@@ -400,7 +401,7 @@ func test_a_rebuilt_guest_table_rolls_reanimation_again() -> void:
 	until = Time.get_ticks_msec() + 15000
 	while not done[0] and Time.get_ticks_msec() < until:
 		await get_tree().process_frame
-	assert_bool(done[0]).override_failure_message("the rebuilt table did not finish the new start").is_true()
+	assert_bool(done[0]).override_failure_message("the rebuilt table did not finish the new start: %s" % [_t.lines]).is_true()
 	assert_bool(loaded.models[2].is_alive).override_failure_message("the picked model did not stand up").is_true()
 	assert_int(loaded.get_alive_count()).override_failure_message("more than one model stood up").is_equal(2)
 	assert_int(int(loaded.unit_properties.get("reanimated_round", -1))).is_equal(1)
