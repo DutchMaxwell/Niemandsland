@@ -10859,6 +10859,7 @@ func _run_player_intent(unit: GameUnit, verb: int, target: GameUnit, point: Vari
 			unit.get_name(), str(placed.get("reason", "no core"))]
 		push_warning(why)
 		_log_rule_event(BattleLog.Category.MOVEMENT, why, false)
+	TableWatch.follow(self, unit, verb == AiDecision.Action.CHARGE)   # before the dice of its way: from them on the board stands as measured
 	if dangerous_dice > 0 and not core_tests and not CoreActivation.ground_tested(unit):
 		if core_move:
 			CoreActivation.table_paid_dangerous(unit)
@@ -11119,7 +11120,8 @@ func _run_human_cast_core(unit: GameUnit, member: GameUnit, entry: Dictionary, t
 		return
 	CoreActivation.set_cast_pending(unit, true)
 	await begin_activation(unit)   # D23: the cast is the committed action
-	var stands: bool = await CoreActivation.ground_test(self, unit)
+	# The table is read before the terrain test: from its dice on the board stands as measured.
+	var stands: bool = not TableWatch.stops_here(self, unit) and await CoreActivation.ground_test(self, unit)
 	if stands and member.get_alive_count() == 0:
 		_log_rule_event(BattleLog.Category.COMBAT, "%s fell in Dangerous terrain before the cast: no spell, no token spent" % member.get_name())
 	if not stands or member.get_alive_count() == 0:
@@ -11225,8 +11227,11 @@ func _run_human_cast_core(unit: GameUnit, member: GameUnit, entry: Dictionary, t
 	var paid_before := {}
 	for payer in payers:
 		paid_before[payer.unit_id] = payer.casts_current
-	var refusal := solo_controller._apply_core_cast_payment(member, threshold, threshold, spell_name,
-		int(cast["boost"]), cast["boost_sources"], int(cast["interference"]), cast["interference_sources"], cast["lent"])
+	# And before anything is spent, a player may have thought about a boost for long: the core's board pays the tokens itself.
+	var refusal := TableWatch.follow(self, unit)
+	if refusal.is_empty():
+		refusal = solo_controller._apply_core_cast_payment(member, threshold, threshold, spell_name,
+			int(cast["boost"]), cast["boost_sources"], int(cast["interference"]), cast["interference_sources"], cast["lent"])
 	if not refusal.is_empty():
 		_log_rule_event(BattleLog.Category.COMBAT, "%s cannot cast %s: %s" % [unit.get_name(), spell_name, refusal])
 		CoreActivation.set_cast_pending(unit, false)
@@ -21064,29 +21069,30 @@ static func _tray_names(units: Array, cap: int = 6) -> String:
 ## a guest never sets aside on its own. Any other multiplayer table keeps no flag (nobody would clear it).
 ## The mark follows the table: a human unit standing on the table is not in reserve, one still on its
 ## tray is. A mission reserve is not Ambush and keeps its mark. Only a start releases it, not the switch.
-func _set_aside_offtable_ambush(release := false) -> void:
+## `started` false = the start may still be refused: a released unit counts as on the table at once, its line waits for the next call.
+func _set_aside_offtable_ambush(release := false, started := true) -> void:
 	if opr_army_manager == null or table == null:
 		return
 	var online: bool = _online_turn_room() and _turn_is_host()
 	if network_manager != null and network_manager.is_multiplayer_active() and not online:
 		return
 	var seated: bool = not solo_ai_slots.is_empty()
-	if not seated and not _solo_hotseat_automatic() and not online:
-		return
-	if solo_controller == null and seated:
+	if (seated and solo_controller == null) or not (seated or online or _solo_hotseat_automatic()):
 		return
 	var trect := _table_rect()
 	var by_slot := {}
 	var humans: Array = opr_army_manager.get_all_game_units().filter(func(u: Variant) -> bool:
 		return u is GameUnit and not _solo_is_ai_unit(u as GameUnit))   # the AI's own set-aside is deploy_begin's
 	for gu: GameUnit in (humans if release else []):
-		if SoloController.unit_gone(gu) or not SoloController.unit_in_reserve(gu) \
-				or bool(gu.unit_properties.get("mission_reserve", false)) or _unit_is_off_table(gu, trect):
+		if SoloController.unit_gone(gu) or bool(gu.unit_properties.get("mission_reserve", false)) or _unit_is_off_table(gu, trect):
 			continue
-		gu.unit_properties["ambush_reserve"] = false
-		if online:
-			network_manager.broadcast_unit_visible(gu, true)
-		if battle_log != null:
+		if SoloController.unit_in_reserve(gu):
+			gu.unit_properties["ambush_reserve"] = false
+			gu.set_meta("ambush_not_used", true)
+			if online:
+				network_manager.broadcast_unit_visible(gu, true)
+		if started and battle_log != null and gu.has_meta("ambush_not_used"):
+			gu.remove_meta("ambush_not_used")
 			battle_log.log_event(BattleLog.Category.GENERAL,
 				"%s deploys normally — Ambush not used (%s: 'may be set aside')." % [gu.get_name(), OPRApiClient.rules_cite(RulesRegistry.system_of_unit(gu))], false)
 	for gu: GameUnit in SoloController.set_aside_ambush(opr_army_manager, humans,
@@ -21152,14 +21158,14 @@ func _deployment_gate_refuses_start() -> bool:
 		else:   # guided against the computer: the others were named at their ✓; only held units wait for this gate
 			_table_warn_deployment(own.filter(func(u: Variant) -> bool:
 				return u is GameUnit and SoloController.unit_in_reserve(u as GameUnit)))
-		_set_aside_offtable_ambush(true)   # before Re-Deployment: a set-aside unit is no candidate (3.6.1)
-		# the books' Re-Deployment is answered before the game starts (the engine's tables): two humans at one screen or online,
-		# against the computer once every unit of both sides stands (the books: after all other units are deployed)
+		# Re-Deployment is answered before the start, against the computer once every unit stands. A set-aside unit is no candidate (3.6.1).
+		_set_aside_offtable_ambush(true, false)
 		var all_down: bool = solo_controller != null and solo_controller.deploy_pending() + solo_controller.deploy_scouts_pending() == 0
 		if (solo_ai_slots.is_empty() and _solo_engine_automatic()) or (slot < 0 and not solo_ai_slots.is_empty() and all_down):
 			_ensure_solo_controller()
 			if _redeploy_setup.refuses_start(self, slot):
 				return true
+		_set_aside_offtable_ambush(true)
 		return false
 	var message: String
 	var detail: String

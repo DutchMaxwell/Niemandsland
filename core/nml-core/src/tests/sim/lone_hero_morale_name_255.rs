@@ -96,6 +96,29 @@ fn a_melee_morale_line_names_the_lone_hero_from_255() {
     ], "255 names the Hero who still stands");
 }
 
+/// One Fatigue Debuff test on the lone Hero at `epoch`, one passing die.
+fn fatigue(epoch: u32) -> Vec<String> {
+    let (mut st, statics, seams) = lone(epoch);
+    let mut tray = Tray::supplied(vec![vec![6]]);
+    control_morale_passed(&statics, &mut st, 3, ControlMoraleSource { owner: "Champion", rule: "Fatigue Debuff", on_target: true }, seams, &mut tray, &mut ShootResult::default());
+    tray.all_lines().into_iter().map(|l| l.text).collect()
+}
+
+/// The Fatigue Debuff outcome line names the lone Hero from 255.
+#[test]
+fn a_fatigue_debuff_morale_line_names_the_lone_hero_from_255() {
+    assert_eq!(fatigue(254), [
+        "Hero Champion tests on behalf of Cultists (Q3+)",
+        "Banner: Cultists gets no +1 against Fatigue Debuff (only shooting or melee)",
+        "Cultists passes morale",
+    ], "254 replays the old name");
+    assert_eq!(fatigue(255), [
+        "Hero Champion takes the morale test (Q3+)",
+        "Banner: Champion gets no +1 against Fatigue Debuff (only shooting or melee)",
+        "Champion passes morale",
+    ], "255 names the Hero who still stands");
+}
+
 /// The Mind Control outcome line names the lone Hero from 255.
 #[test]
 fn a_mind_control_morale_line_names_the_lone_hero_from_255() {
