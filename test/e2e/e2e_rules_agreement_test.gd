@@ -478,6 +478,7 @@ func _assert_state_after_table(peer: int, message: String) -> void:
 
 
 ## .311: a guest rejoining a co-op table with a computer seat keeps the stored Automatic level and announces no Manual line.
+## Does not cover disconnect, token reclaim, guest restore, or a post-snapshot rules_state; it starts behind the reconnect.
 func test_a_coop_rejoin_keeps_the_room_automatic() -> void:
 	_t = await SkirmishTable.boot(self, "O")
 	_t.seat_guest(20.0)

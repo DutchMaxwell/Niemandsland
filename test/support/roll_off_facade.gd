@@ -32,6 +32,10 @@ func press_start_game() -> void:
 	_main._start_game_button.pressed.emit()
 
 
+func start_gate_refuses() -> bool:
+	return _main._deployment_gate_refuses_start()
+
+
 func ai_busy() -> bool:
 	return _main._solo_ai_busy
 

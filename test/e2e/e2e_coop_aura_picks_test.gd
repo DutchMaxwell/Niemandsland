@@ -6,6 +6,8 @@ extends GdUnitTestSuite
 
 const E2EBoot := preload("res://test/e2e/e2e_boot.gd")
 const ParityTable := preload("res://test/parity/parity_table.gd")
+const RollOffFacade := preload("res://test/support/roll_off_facade.gd")
+const RulesRoomFacade := preload("res://test/support/rules_room_facade.gd")
 const RIFLE := {"name": "Rifle", "range_in": 24, "attacks": 1, "count": 1, "rules": []}
 const SIDE := {"quality": 4, "defense": 4, "tough": 1, "models": 1, "z_step_in": 1.2, "game_system": "gff",
 	"faction_folder": "dwarf_guilds", "rules": []}
@@ -191,6 +193,63 @@ func _deliver_aura(from_t: Dictionary, to_t: Dictionary, from_peer: int) -> void
 func _assert_pick(t: Dictionary, bearer: String, target: String) -> void:
 	var picks: Array = (t["units"][bearer].unit_properties.get("aura_picks", {}) as Dictionary).get(RULE, [])
 	assert_array(picks).is_equal([t["units"][target].unit_id])
+
+
+## A third player joins without agreeing: the room falls to Manual with the cards already open on
+## both tables. The cards stay open and both players finish the draft, reveal, and land the same
+## grants; the start gate still names the open card in Manual and ends after both Continue.
+func test_third_player_keeps_the_open_cards_and_both_reveal_in_manual(timeout := 120000) -> void:
+	var a := await _boot_table(1, true, false)
+	var b := await _boot_table(2, false, false)
+	_add_units(a, false)
+	_add_units(b, false)
+	SoloHarness.aura_picks_before_deployment(a["main"])
+	SoloHarness.aura_picks_before_deployment(b["main"])
+	var card_a := _panel(a)
+	var card_b := _panel(b)
+	assert_object(card_a).override_failure_message("A has no aura panel").is_not_null()
+	assert_object(card_b).override_failure_message("B has no aura panel").is_not_null()
+	var host_net: FakeNet = a["fake"]
+	host_net.connected_peers = [42, 43]
+	host_net.validated_peers = {42: true, 43: true}
+	host_net.peer_to_slot = {1: 1, 42: 2, 43: 3}
+	host_net.slot_to_peer = {1: 1, 2: 42, 3: 43}
+	host_net.token_to_slot = {"tok-1": 1, "tok-2": 2, "tok-3": 3}
+	RulesRoomFacade.open(a["main"], true, ["tok-2"])
+	RulesRoomFacade.settle(a["main"], "Rules automation: Manual (P3 joined)")
+	assert_int(a["main"].opr_army_manager.rules_automation).is_equal(RulesAutomation.Level.MANUAL)
+	assert_object(_panel(a)).override_failure_message("the host closes its card in Manual").is_same(card_a)
+	RulesRoomFacade.receive_state(b["main"], RulesAutomation.Level.MANUAL, [1, 2],
+		"Rules automation: Manual (P3 joined)", 1)
+	assert_int(b["main"].opr_army_manager.rules_automation).is_equal(RulesAutomation.Level.MANUAL)
+	assert_object(_panel(b)).override_failure_message("the guest closes its card in Manual").is_same(card_b)
+
+	var gate := RollOffFacade.new(a["main"])
+	assert_bool(gate.start_gate_refuses()).override_failure_message(
+		"the start gate admits a start with an open card in Manual").is_true()
+	assert_str(gate.toast_text()).contains("Finish aura picks before starting the game.")
+	_pick(a, "Veteran")
+	_press(a, "Confirm")
+	_pick(b, "Foe")
+	_press(b, "Confirm")
+	await _exchange_aura(a, b)
+	assert_bool(bool(_panel(a).get("_revealed"))).override_failure_message(
+		"A never revealed in Manual").is_true()
+	assert_bool(bool(_panel(b).get("_revealed"))).override_failure_message(
+		"B never revealed in Manual").is_true()
+	assert_bool(_army_state(a) == _army_state(b)).override_failure_message(
+		"the two tables did not land the same aura picks in Manual").is_true()
+	for t in [a, b]:
+		_assert_pick(t, "Bearer", "Veteran")
+		_assert_pick(t, "Captain", "Foe")
+	_press(a, "Continue")
+	_press(b, "Continue")
+	assert_object(_panel(a)).override_failure_message("A's card stays after both confirmed").is_null()
+	assert_object(_panel(b)).override_failure_message("B's card stays after both confirmed").is_null()
+	assert_bool(gate.start_gate_refuses()).override_failure_message(
+		"the start gate still refuses after both confirmed and closed").is_false()
+	await E2EBoot.settle(get_tree())
+	_close_tables()
 
 
 func test_coop_aura_frames_reach_the_open_panels_and_both_armies_match(timeout := 120000) -> void:

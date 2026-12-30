@@ -14994,7 +14994,6 @@ func _apply_rules_state(level: int, wants: Array, line: String, line_number: int
 		_name_turn_on_automatic()
 	if normalized == RulesAutomation.Level.MANUAL:
 		_end_choice_by_hand()
-		_close_aura_picks()
 	elif normalized == RulesAutomation.Level.AUTOMATIC:
 		_open_aura_picks_again()
 		if CoreActivation.choosing != "" and only_to_look_at().is_empty() and not _solo_target_mode.has("coordinate"):
@@ -21819,11 +21818,11 @@ func _human_deployment() -> bool:
 ## Return the modal gate until both sides have seen the result. Unattended tables
 ## and direct transitions to battle keep the automatic path.
 func _aura_picks_before_deployment() -> Node:
-	if opr_army_manager == null or battle_log == null or not CoreActivation.applies(self):
-		return null
 	var panel := get_node_or_null("AuraPickPanel")
 	if panel != null:
 		return panel
+	if opr_army_manager == null or battle_log == null or not CoreActivation.applies(self):
+		return null
 	var pending := AuraPicks.deployment_choices(opr_army_manager)
 	if pending.is_empty():
 		return null
