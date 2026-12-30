@@ -21,7 +21,8 @@ func _saves_asked() -> Array:
 
 
 ## The shooter's volley has thrown its hits and waits for the other table's saves.
-func _shot_waits(host: bool, targets := 1, block := false) -> void:
+## `block`: the target is a Regiments block, by the rules of this epoch.
+func _shot_waits(host: bool, targets := 1, block := 0) -> void:
 	t = await SkirmishTable.boot(self, "O")
 	t.net.is_host = host
 	t.net.peer_to_slot[1] = 1 if host else 2   # the peer that owns the target
@@ -30,8 +31,9 @@ func _shot_waits(host: bool, targets := 1, block := false) -> void:
 	t.main.opr_army_manager.current_round = ROUND
 	shooter = t.unit("gff", 1, "Leader", 1, 3, -6, 0, {"name": "Rifle", "range_in": 24, "attacks": 6, "count": 1, "rules": []})
 	shooter.unit_properties["quality"] = 2
-	foe = t.unit("aofr" if block else "gff", 2, "Enemy", targets, TOUGH, 8, 0)
-	if block:
+	foe = t.unit("aofr" if block > 0 else "gff", 2, "Enemy", targets, TOUGH, 8, 0)
+	if block > 0:
+		t.need_epoch(block)
 		foe.unit_properties.merge({"regiment_mode": true, "base_width_mm": 25, "base_depth_mm": 25}, true)
 		t.main.opr_army_manager.form_regiment(foe)
 	t.unit("gff", 1, "Second", 1, 1, -6, 8)
@@ -202,8 +204,10 @@ func _taken_off(i: int) -> void:
 
 ## The same for a block of two, one behind the other: the saves of the shot fail `wounds` times and the core puts those on the rear
 ## figure. With that one gone they go with it, one line says so and the front one is whole. With the front one gone the rear one takes them.
-func test_a_figure_taken_off_a_block_stays_off(off: int, wounds: int, test_parameters := [[1, 1], [1, 2], [0, 1], [0, 2]]) -> void:
-	await _shot_waits(false, 2, true)
+## By the rules that move a block as one body (201) the block counts anew when a hand takes one off, before them it does not.
+func test_a_figure_taken_off_a_block_stays_off(off: int, wounds: int, epoch: int, test_parameters := [[1, 1, 201], [1, 2, 201], [0, 1, 201],
+		[0, 2, 201], [1, 2, 199], [0, 2, 199]]) -> void:
+	await _shot_waits(false, 2, epoch)
 	await _taken_off(off)
 	var answered := 0
 	var t0 := Time.get_ticks_msec()
@@ -225,12 +229,12 @@ func _block_stands(off: int, lost: int) -> void:
 	assert_bool((foe.models[off] as ModelInstance).is_alive).override_failure_message("the figure came back: %s" % [t.lines]).is_false()
 	assert_bool(other.is_alive).override_failure_message("%s" % [t.lines]).is_true()
 	assert_int(other.wounds_current).override_failure_message("%s" % [t.lines]).is_equal(TOUGH - lost)
-	assert_int(int(t.main.opr_army_manager.regiments[foe.unit_id].wounds_taken)).override_failure_message("the count of the block").is_equal(TOUGH + lost)
+	assert_int(int(t.main.opr_army_manager.regiments[foe.unit_id].wounds_taken)).override_failure_message("the count of the block is %d: %s" % [t.main.opr_army_manager.regiments[foe.unit_id].wounds_taken, t.lines]).is_equal(TOUGH + lost)
 
 
 ## The figure goes between two landings on the block, the first of which wounded the rear one.
-func test_a_figure_taken_off_a_block_between_two_landings(off: int, test_parameters := [[0], [1]]) -> void:
-	await _shot_waits(false, 2, true)
+func test_a_figure_taken_off_a_block_between_two_landings(off: int, epoch: int, test_parameters := [[0, 201], [1, 201], [0, 199], [1, 199]]) -> void:
+	await _shot_waits(false, 2, epoch)
 	var start := CoreActivation._start_models(t.main)
 	var landings: Array = []
 	var done := {}

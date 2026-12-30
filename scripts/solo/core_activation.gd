@@ -4153,6 +4153,8 @@ static func land_step(main, active: GameUnit, landings: Array, start_models: Arr
 ## the pool took are remembered in `done` for `land_delta`.
 static func _land_regiment(main, gu: GameUnit, reg, entry: Dictionary, key: String, by_slot: Array, done: Dictionary) -> void:
 	var wkey := "regw:%s" % gu.unit_id
+	if by_slot.any(func(m: ModelInstance) -> bool: return not m.is_alive):   # the block's own count may not know of one a hand took off
+		main.opr_army_manager.refresh_regiment_pool(gu.unit_id, true)
 	if not done.has(wkey):
 		done[wkey] = by_slot.map(func(m: ModelInstance) -> int: return m.wounds_current)
 	# a figure that a hand has taken off since holds nothing any more
