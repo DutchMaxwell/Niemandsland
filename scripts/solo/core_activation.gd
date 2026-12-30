@@ -3223,8 +3223,11 @@ static func ai_transcript(main, unit: GameUnit, report: Dictionary, target: Game
 		paid_entry["bounding_in"] = report["bounding_in"]
 	var placed := {"t": "placed", "positions": at, "trails": trails}
 	var block := _ai_block(main.solo_controller, unit)
-	if not block.is_empty():
-		placed["pose"] = block.pose
+	var pose: Dictionary = block.get("pose", {})
+	if block.is_empty() and not whole_unit_shaken(unit):   # a block names its pose; a Shaken one's would read as its own turn
+		pose = _block_drop_pose(main, unit)
+	if not pose.is_empty():
+		placed["pose"] = pose
 	var tape := [{"t": "begin"}] + ([paid_entry] if start_paid_input else [])
 	if report.get("disembarked", false):
 		tape.append({"t": "exited"})   # The board was captured after the exit, which spent the move.
