@@ -528,6 +528,11 @@ func toast_shows(needle: String) -> bool:
 	return false
 
 
+## A card with this title is open.
+func card_open(title: String) -> bool:
+	return main.get_children().any(func(c: Node) -> bool: return c is PromptCard and c.title == title and c.visible and not c.is_queued_for_deletion())
+
+
 ## O seat: a human guest (peer 2) holds slot 2 - its units' owner choices go over the wire; `timeout_s` bounds the wait.
 func seat_guest(timeout_s: float) -> void:
 	net.human_slots = [2]
