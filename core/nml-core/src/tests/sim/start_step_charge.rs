@@ -126,6 +126,8 @@ fn the_reach_to_a_marker_counts_the_roll() {
 #[test]
 fn the_reach_to_a_marker_counts_a_flying_hero_too() {
     let (mut st, _) = facing(&[], &["Flying"], 0, 20.0, NEW);
+    st.charge_no_difficult[1] = true;
+    assert_eq!([0, 1].map(|u| crate::sim::ignores_difficult(&st, u, NEW)), [false, true], "fixture");
     let to = [(10.5 * IN2M) as f32, 0.0, 0.0];
     for (own, held) in [([3.0, 0.0], Some(6.0)), ([3.0, 3.0], Some(9.0)), ([0.0, 3.0], Some(6.0))] {
         st.walk_start = rolled(&st, own);
