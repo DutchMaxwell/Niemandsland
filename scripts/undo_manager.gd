@@ -237,8 +237,10 @@ class UndoableAction:
 	func _is_gone(node: Variant) -> bool:
 		return not is_instance_valid(node) or (node is Node and (node as Node).is_queued_for_deletion())
 
+	## A parked figure (`ObjectManager.is_parked`) stays where it lies. Its marks are read here: that script names an autoload, which a
+	## headless tool script does not have, and the scripts of every such tool reach this one.
 	func _keeps_its_pose(node: Variant) -> bool:
-		return _is_gone(node) or ObjectManager.is_parked(node)
+		return _is_gone(node) or node.get_meta("deleted", false) or node.get_meta("embarked", false)
 
 
 ## Moves a set of objects between recorded start and end positions.
