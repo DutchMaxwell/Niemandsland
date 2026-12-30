@@ -111,10 +111,16 @@ func _until(what: String, over: Callable) -> void:
 	assert_bool(over.call()).override_failure_message("%s: %s" % [what, t.lines]).is_true()
 
 
+## The shooter fires, and both guns hit.
+func _fire() -> void:
+	assert_bool(SkirmishTable.next_dice(t.main, [6, 6])).is_true()
+	SoloHarness.fire(t.main, shooter, foe)
+
+
 ## Shoots; at every question to the foe's player `at_question` is called first, then every die shows a one.
 func _shoot(at_question := Callable()) -> int:
 	await t.start(shooter)
-	SoloHarness.fire(t.main, shooter, foe)
+	_fire()
 	var answered := [0]
 	var saves := [0]
 	await _until("the shot hangs", func() -> bool:
@@ -345,7 +351,7 @@ func test_an_attack_that_never_lands_leaves_the_hand_free(why: String, test_para
 	await _table("O" if why == "another table" else "H", 3, TOUGH, false, false)
 	if why == "another table":
 		await t.start(shooter)
-		SoloHarness.fire(t.main, shooter, foe)
+		_fire()
 		await _until("fixture: no saves", func() -> bool: return not _asked().is_empty())
 		_assert_refused("fixture", _press.bind("minus_button"))
 		CoreActivation.reset_all(t.main)
