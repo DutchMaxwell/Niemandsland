@@ -1123,6 +1123,22 @@ fn charge_past_contact_turns_back_to_the_farthest_landing() {
     assert!(!ans.dry, "vr charge past: 0.23 inches remain in the band, not used up");
 }
 
+/// A6: a corner that just reaches the enemy keeps its exact place and its 14-inch band.
+#[test]
+fn a_charge_corner_at_the_trigger_keeps_the_corner() {
+    let (mut st, statics) = versatile_charge(E248, 0.0);
+    st.positions[2] = vec![[15.305 * IN2M, 0.0, -1.798 * IN2M]];
+    let path = vec![[0.0, 0.0], [12.905 * IN2M, 0.0], [12.905 * IN2M, 2.0 * IN2M]];
+    let a = ask(CHARGE, [0.0, 0.0], &[[0.0, 0.0]], path);
+    let prior = vec![Vec::new()];
+    let ans = verify(
+        "vr corner", &st, &statics, 0, 0, &Terrain::default(), E248, &a, &prior, 14.905 * IN2M,
+    );
+    near(ans.keep_m / IN2M, 12.905, "vr corner keep");
+    near(ans.band_in, 14.0, "vr corner band");
+    assert!(!ans.dry, "vr corner leaves more than an inch");
+}
+
 /// A5-3: an Aircraft that turned is refused for the turn, not reported dry with 32 inches left.
 #[test]
 fn aircraft_that_turns_is_not_dry() {

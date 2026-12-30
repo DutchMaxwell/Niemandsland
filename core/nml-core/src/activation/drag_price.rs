@@ -4,15 +4,14 @@ use super::{
     PLAYER_DROP_SLACK_IN,
 };
 use crate::gate::INCHES_TO_METERS;
+use crate::mv::charge_band::ChargeBand;
 use crate::mv::step::{movers_of, Mover};
 use crate::start_rolls::StartInches;
 use crate::unit::UnitStatic;
 
-/// Bisection steps after the full and zero checks: full / 2^17 (well under 0.001") with one last check at the cut.
-const CUT_STEPS: usize = 17;
 /// How far past the cut the refusal sentence is read (inches), as the truth test asks it.
 const BEYOND_IN: f64 = 0.1;
-/// How far the landing search steps back along the stroke (inches), the grid the truth walk uses.
+/// Halving floor along the stroke (inches).
 const BACK_IN: f64 = 0.01;
 
 #[derive(Debug, Clone, Default)]
@@ -218,72 +217,41 @@ pub fn drag_price(
     if !ok0 {
         return answer(0.0, &walk0, None, refused_why(&walk0), reason0, &movers, si_eff);
     }
-    let bisect = |only: Option<usize>| -> f64 {
-        let (mut lo, mut hi) = (0.0, full);
-        for _ in 0..CUT_STEPS {
-            let mid = (lo + hi) / 2.0;
-            if eval(mid, only, false).0 {
-                lo = mid;
-            } else {
-                hi = mid;
-            }
-        }
-        lo
+    let rem = |band: &ChargeBand| {
+        let left = movers.iter().enumerate().map(|(i, m)| band.mover(*m) - walk0.used_in.get(i).copied().unwrap_or(0.0)).fold(f64::INFINITY, f64::min);
+        (left.max(0.0) * INCHES_TO_METERS).min(full)
     };
-    let mut w = full;
-    let (okf, _, failf) = eval(full, None, false);
-    if !okf {
-        let mut done = false;
-        let (mut bound, mut fail) = (full, failf);
-        for _ in 0..n {
-            let Some(m) = refused(&fail, &movers) else { break; };
-            if eval(bound, Some(m), false).0 {
-                break;
-            }
-            let lo = bisect(Some(m));
-            if lo >= bound {
-                break;
-            }
-            let (ok_cut, _, walk_cut) = eval(lo, None, false);
-            if ok_cut {
-                w = lo;
-                done = true;
-                break;
-            }
-            (bound, fail) = (lo, walk_cut);
-        }
-        if !done {
-            w = bisect(None);
-        }
-    }
-    let (landed, _, walk_w) = eval(w, None, true);
-    if landed {
-        let beyond = (w + BEYOND_IN * INCHES_TO_METERS).min(full);
-        let (_, reason, walk_beyond) = eval(beyond, None, true);
-        return answer(w, &walk_w, Some(&walk_beyond), refused_why(&walk_beyond), reason, &movers, si_eff);
+    let mut ends = vec![rem(&walk0.bands), rem(&walk0.plain)];
+    let mut along = 0.0;
+    for w in ask.path.windows(2) {
+        along += (w[1][0] - w[0][0]).hypot(w[1][1] - w[0][1]);
+        ends.push(along.min(full));
     }
     let step = BACK_IN * INCHES_TO_METERS;
-    let (mut hi, mut lo, mut good) = (w, None, Walk::default());
-    let mut k = (w / step).floor() as u64;
-    loop {
-        let x = k as f64 * step;
+    ends.retain(|&x| x > 0.0 && x < full - step * 0.5);
+    ends.sort_by(|a, b| b.total_cmp(a));
+    ends.dedup_by(|a, b| (*a - *b).abs() <= step * 0.5);
+    let mut above = full;
+    let mut found = None;
+    for &x in &ends {
         let (ok, _, walk) = eval(x, None, true);
         if ok {
-            lo = Some(x);
-            good = walk;
+            found = Some((x, walk, above));
             break;
         }
-        hi = x;
-        if k == 0 {
-            break;
-        }
-        k -= 1;
+        above = x;
     }
-    let Some(mut lo) = lo else {
-        let (_, reason0, walk0) = eval(0.0, None, true);
-        return answer(0.0, &walk0, None, refused_why(&walk0), reason0, &movers, si_eff);
+    let (mut lo, upper, mut good) = if let Some((x, walk, upper)) = found {
+        (x, upper, walk)
+    } else {
+        let (ok, reason, walk) = eval(0.0, None, true);
+        if !ok {
+            return answer(0.0, &walk, None, refused_why(&walk), reason, &movers, si_eff);
+        }
+        (0.0, above, walk)
     };
-    for _ in 0..CUT_STEPS {
+    let mut hi = upper;
+    while hi - lo > step {
         let mid = (lo + hi) / 2.0;
         let (ok, _, walk) = eval(mid, None, true);
         if ok {

@@ -764,6 +764,7 @@ fn drag_ask_of(d: &VarDictionary) -> Result<(DragAsk, PriorLegs), &'static str> 
 
 /// `NmlCore.drag_price`: the read-only price of one drag (`DragAsk` + earlier legs);
 /// `{ok, keep, model:{unit,index}, used, band, dry, why, reason}`.
+/// Between two natural ends a rare legal place farther on may be missed: the player stops the stroke there and gets it.
 pub fn drag_price_of(statics: &[UnitStatic], state: &State, unit: &str, terrain: &Terrain, seams: Seams, spec: &VarDictionary) -> VarDictionary {
     let Some(&si) = state.roster.index.get(unit) else { return not_ok("unknown unit") };
     let (ask, prior) = match drag_ask_of(spec) { Ok(x) => x, Err(why) => return not_ok(why) };

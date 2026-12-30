@@ -1329,6 +1329,7 @@ pub(crate) struct Walk {
     pub first_in: Vec<f64>,
     pub bands: ChargeBand,
     pub unpicked: ChargeBand,
+    pub plain: ChargeBand,
     pub passing: bool,
     /// Asked: check only this model's path; other models stand still as placeholders (a price hint, never the answer).
     pub only: Option<usize>,
@@ -1491,40 +1492,41 @@ fn check_models(statics: &[UnitStatic], state: &State, moved: &State, si: usize,
     // The limit of one member: its allowance, the charge inches among them, and whether Difficult terrain cuts it.
     let limit = |who: usize, change: Change| {
         let a = allowance(statics, state, who, seams, terrain);
-        let plain = [a.advance, a.rush, a.charge][m] + drop.bounding_in.of(state, si, who, seams.rules_epoch);
+        let plain = change.apply([a.advance, a.rush, a.charge][m] + drop.bounding_in.of(state, si, who, seams.rules_epoch), drop.mode);
         let (full, vr_in) = if walk.passing {
             let widest = if drop.mode == CHARGE {
                 let most = charge_most_for(statics, state, (who, change), drop.bounding_in.clone(), seams, terrain);
-                most.max(change.apply(plain, CHARGE))
-            } else { change.apply(plain, drop.mode) };
+                most.max(plain)
+            } else { plain };
             (widest, 0.0)
         } else if drop.mode == CHARGE {
-            charge_touching(statics, state, (si, who, change), drop, seams, terrain).unwrap_or((change.apply(plain, drop.mode), 0.0))
-        } else { (change.apply(plain, drop.mode), 0.0) };
+            charge_touching(statics, state, (si, who, change), drop, seams, terrain).unwrap_or((plain, 0.0))
+        } else { (plain, 0.0) };
         let cap = DIFFICULT_MOVE_CAP_IN + rolled(who);
         let capped = difficult && full > cap;
-        (who, a, vr_in, capped, if capped { cap } else { full })
+        (who, a, vr_in, capped, if capped { cap } else { full }, if difficult && plain > cap { cap } else { plain })
     };
     // The drop is judged by the model furthest past its own limit; where one distance holds for all, by the furthest one.
     let walked = model_allowance::walks(state, si, start.len(), &walk.used_in, x, seams.rules_epoch);
     let judged: Vec<_> = walked.iter().map(|&(who, change, x)| (x, limit(who, change))).collect();
-    let band = |picked: bool| {
-        let inches = |full, capped, vr| if picked || capped { full } else { full - vr };
-        let mut own: Vec<_> = judged.iter().map(|(_, l)| (l.0, inches(l.4, l.3, l.2))).collect();
+    let band = |picked: bool, plain: bool| {
+        let inches = |full, capped, vr, base| if plain { base } else if picked || capped { full } else { full - vr };
+        let mut own: Vec<_> = judged.iter().map(|(_, l)| (l.0, inches(l.4, l.3, l.2, l.5))).collect();
         own.dedup_by_key(|b| b.0);
         let mut band = ChargeBand::of_members(own);
         model_allowance::per_mover(state, si, seams.rules_epoch, &mut band, |who, change| {
             if let Some(i) = walked.iter().position(|&(w, c, _)| (w, c) == (who, change)) {
                 let l = &judged[i].1;
-                return inches(l.4, l.3, l.2);
+                return inches(l.4, l.3, l.2, l.5);
             }
             let l = limit(who, change);
-            inches(l.4, l.3, l.2)
+            inches(l.4, l.3, l.2, l.5)
         });
         band
     };
-    walk.bands = band(true);
-    walk.unpicked = band(false);
+    walk.bands = band(true, false);
+    walk.unpicked = band(false, false);
+    walk.plain = band(false, true);
     let mut noted = None;
     let strode: Vec<LogLine> = judged.iter().filter(|(_, l)| walk.strode.contains(&l.0)).filter_map(|(x, l)| {
         if noted == Some(l.0) { return None; }
@@ -1532,7 +1534,7 @@ fn check_models(statics: &[UnitStatic], state: &State, moved: &State, si: usize,
         noted = Some(l.0);
         Some(line)
     }).collect();
-    let (x, (who, a, vr_in, capped, y)) = judged.into_iter()
+    let (x, (who, a, vr_in, capped, y, _)) = judged.into_iter()
         .max_by(|p, q| (p.0 - p.1.4).total_cmp(&(q.0 - q.1.4))).expect("at least the unit itself");
     let name = &statics[state.roster.profile[who]].name;
     // Rules-must-log: the drop names itself once (the biggest of the unit's models).
