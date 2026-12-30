@@ -116,9 +116,9 @@ func _hand(way: String) -> void:
 
 
 ## The player who owns Foe touches it on its way home. After that both tables stand still, and they show the same: the place the hand gave it, or
-## home when the drag was given up.
-func test_the_hand_has_the_last_word_at_both_tables(way: String, test_parameters := [["drag"], ["drag given up"], ["turn"], ["rows"],
-		["delete"]]) -> void:
+## home when the drag was given up. `late`: the frames come when the unit is home already at the other table.
+func test_the_hand_has_the_last_word_at_both_tables(way: String, late: bool, test_parameters := [["drag", false], ["drag", true],
+		["drag given up", false], ["turn", false], ["turn", true], ["rows", false], ["rows", true], ["delete", false], ["delete", true]]) -> void:
 	await _table()
 	await _on_its_way(true)
 	await _hand(way)
@@ -127,6 +127,8 @@ func test_the_hand_has_the_last_word_at_both_tables(way: String, test_parameters
 	var homes := here.map(func(p: Array) -> Vector3: return p[0] * Vector3(1, 0, 1)) == _homes()
 	assert_bool(homes).override_failure_message("%s: %s, home is %s" % [way, here, _homes()]).is_equal(way == "drag given up")
 	await _on_its_way(false)
+	if late:
+		await _at_rest()
 	for frame: Dictionary in sent:
 		if frame.t == "rpc" and frame.p.m == "rotate_objects_batch_networked":
 			_t.real_net().rotate_objects_batch_networked(frame.p.a[0])   # it looks for the pieces in the tree, and the swapped net stands outside
