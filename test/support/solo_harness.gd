@@ -617,7 +617,7 @@ static func ai_deploys_all(main: Node, seed_value := 5) -> void:
 		"outcome": [],
 	}
 	await main._solo_deploy_begin_side(true)
-	await main._solo_deploy_human_out()
+	await main._solo_deploy_human_out(main.DEPLOY_ALL_SEATS)
 
 
 ## GEN-1: a player's Shoot at `target` through the radial's targeting door and a left click

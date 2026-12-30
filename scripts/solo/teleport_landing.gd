@@ -27,7 +27,7 @@ static func offer(main, unit: GameUnit, tape: Array = [], session: Dictionary = 
 		if rule != "Ethereal" or not CoreActivation.is_core_unit(main, unit): return false
 	elif unit.unit_properties.get("teleport_used_this_activation", false): return false
 	var mode := AiDecision.Action.HOLD if early else int(tape[-1].kind)
-	var pick := {"spots": {}}
+	var pick := {"spots": {}, "early": early}
 	session["landing"] = pick
 	var cap_in: float = CoreActivation.rules_core().teleport_reach_in(rule, mode, tape.has({"t": "exited"}), AiActRecorder.rules_epoch)
 	if cap_in <= 0.0: return false

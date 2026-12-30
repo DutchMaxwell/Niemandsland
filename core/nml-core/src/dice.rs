@@ -197,7 +197,7 @@ impl Tray {
     /// marks the tray starved. A 6 always passes a Morale test, so Mind Control
     /// and Fatigue Debuff move nothing. A wrong group still sets `mismatch`.
     pub fn supplied_with(groups: Vec<Vec<u8>>, check: bool) -> Tray {
-        let feed = Feed { groups, next: 0, starved_at: None, mismatch: None, placed: None, placed_trails: None, placed_pose: None, walked_way: false, placed_free: false, teleport_space: None, kinds: Vec::new(), owners: Vec::new(), split_takedown: Vec::new(), wound_choices: Vec::new(), interference_choices: Vec::new(), strike_back_choices: Vec::new(), blast_choices: Vec::new(), free_choices: Vec::new(), protection_tests: crate::dice::protection::ProtectionTests::default(), blast_at: None, blast_left: Vec::new(), alloc_landed: Vec::new(), choice_seq: 0, casts: Vec::new(), cast_payments: Vec::new(), cast_refused: None, paid: (false, false, false), paid_pre_melee: [0, 0], no_step: false, no_defender_step: false, casts_only: false, check, starved_selection: false };
+        let feed = Feed { groups, next: 0, starved_at: None, mismatch: None, placed: None, placed_trails: None, placed_pose: None, walked_way: false, placed_free: false, teleport_space: None, kinds: Vec::new(), owners: Vec::new(), casters: Vec::new(), split_takedown: Vec::new(), wound_choices: Vec::new(), interference_choices: Vec::new(), strike_back_choices: Vec::new(), blast_choices: Vec::new(), free_choices: Vec::new(), protection_tests: crate::dice::protection::ProtectionTests::default(), blast_at: None, blast_left: Vec::new(), alloc_landed: Vec::new(), choice_seq: 0, casts: Vec::new(), cast_payments: Vec::new(), cast_refused: None, paid: (false, false, false), paid_pre_melee: [0, 0], no_step: false, no_defender_step: false, casts_only: false, strike_at: None, check, starved_selection: false };
         Tray { rng: GodotRng::new(0), feed: Some(feed), zero_draws: false, indirect_held: None, committed_move: None, lines: Vec::new(), landings: Vec::new(), outcome_at: None, aimed: None, consolidate: Vec::new(), push: None, shots: Vec::new(), parry_ctx: None, parry_ordinals: Vec::new() }
     }
 
@@ -266,6 +266,11 @@ impl Tray {
         if let Some(feed) = self.feed.as_mut() {
             feed.casts_only = on;
         }
+    }
+
+    /// The volley or the melee itself begins with the next draw: the way there and what comes before an attack is over.
+    pub fn begin_strike(&mut self) {
+        if let Some(f) = self.feed.as_mut() { f.strike_at.get_or_insert(f.next); }
     }
 
     /// `Input::Casts`: whether the resolver stops after the cast slot (`false` on every seeded tray).
@@ -378,6 +383,12 @@ impl Tray {
     pub fn owner_next(&mut self, unit: Option<usize>) {
         if let Some(feed) = self.feed.as_mut() {
             feed.owners.push((feed.next, unit));
+        }
+    }
+
+    pub fn caster_next(&mut self, slot: usize) {
+        if let Some(feed) = self.feed.as_mut() {
+            feed.casters.push((feed.next, slot));
         }
     }
 
@@ -852,6 +863,7 @@ pub struct Feed {
     kinds: Vec<(usize, &'static str)>,
     /// One-core P4 step 4.0-9: (draw, the drawing unit) from `Tray::owner_next`.
     owners: Vec<(usize, Option<usize>)>,
+    casters: Vec<(usize, usize)>,
     /// The transcript's wound-allocation choices, one per id (`Tray::offer_wound_alloc`).
     pub wound_choices: Vec<WoundChoice>,
     /// CC-9c: the transcript's cast-interference choices, one per id (`Tray::offer_interference`).
@@ -888,6 +900,8 @@ pub struct Feed {
     no_defender_step: bool,
     /// `Input::Casts`: the activation's casts alone (`Tray::stop_after_casts`).
     casts_only: bool,
+    /// The first draw of the strike itself (`Tray::begin_strike`).
+    strike_at: Option<usize>,
     /// The volley_shots check mode: a missing group serves a neutral face and does not starve.
     check: bool,
     /// A roll that may change a volley's selection ran dry (`note_shot`'s `exact`).
@@ -989,6 +1003,15 @@ impl Feed {
     /// The unit `Tray::owner_next` stamped for draw `index`, if any.
     pub fn owner_of(&self, index: usize) -> Option<usize> {
         self.owners.iter().find(|(at, _)| *at == index).and_then(|(_, u)| *u)
+    }
+
+    pub fn caster_of(&self, index: usize) -> Option<usize> {
+        self.casters.iter().find(|(at, _)| *at == index).map(|(_, s)| *s)
+    }
+
+    /// How many rolls of the strike itself came before draw `index`; `None` = the draw comes before the strike.
+    pub fn strike_roll(&self, index: usize) -> Option<usize> {
+        index.checked_sub(self.strike_at?)
     }
 
     fn take(&mut self, n: usize) -> Vec<u8> {

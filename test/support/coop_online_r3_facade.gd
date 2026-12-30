@@ -1,7 +1,7 @@
 extends RefCounted
-## Test facade for online co-op R3a/R3b (deployment view & partner hand-off): wires two connected
-## live tables and drives roll-off button, host guided deployment setup, partner panel buttons,
-## and log/toast/stage verification without exposing private main internals in the suites.
+## Test facade for online co-op R3a/R3b/R3c (deployment view, per-seat closing, and partner hand-off):
+## wires two connected live tables and drives roll-off button, host guided deployment setup,
+## per-seat closing, and log/toast/stage verification without exposing private main internals.
 
 
 static func wire_net_signals(main: Node, net: Node) -> void:
@@ -16,6 +16,8 @@ static func wire_net_signals(main: Node, net: Node) -> void:
 	net.remote_objective_owner_updated.connect(main._on_remote_objective_owner_updated)
 	net.remote_game_phase_changed.connect(main._on_remote_game_phase_changed)
 	net.remote_log_event_received.connect(main._on_remote_log_event)
+	net.ready_state_changed.connect(main._on_ready_state_changed)
+	net.player_disconnected.connect(main._on_player_left)
 	net.command_received.connect(main._on_network_command)
 
 
@@ -82,3 +84,73 @@ static func set_fast_batch(main: Node) -> void:
 	main._solo_fast = true
 	main._solo_batch = true
 	main._solo_auto_saves = true
+
+
+static func set_human_deploy(main: Node) -> void:
+	main._solo_batch = false
+
+
+static func all_seats(main: Node) -> int:
+	return int(main.get("DEPLOY_ALL_SEATS")) if "DEPLOY_ALL_SEATS" in main else -1
+
+
+static func local_press_seat(main: Node) -> int:
+	return int(main.call("_deploy_local_press_seat")) if main.has_method("_deploy_local_press_seat") else -1
+
+
+static func human_out(main: Node, seat: int) -> String:
+	for m in main.get_method_list():
+		if str(m["name"]) == "_solo_deploy_human_out":
+			if (m["args"] as Array).is_empty():
+				main.call("_solo_deploy_human_out")
+				return ""
+			return str(main.call("_solo_deploy_human_out", seat))
+	return ""
+
+
+static func close_seat(main: Node, seat: int) -> String:
+	return str(main.call("_coop_close_seat", seat)) if main.has_method("_coop_close_seat") else human_out(main, seat)
+
+
+static func finish_online_ai_start(main: Node) -> void:
+	main._solo_finish_online_ai_start()
+
+
+static func reset_deploy_fsm(main: Node) -> void:
+	main._solo_deploy_fsm = {}
+
+
+static func show_other_strip(main: Node, text: String, b1: String) -> void:
+	main._solo_deploy_ui_show(text, b1, Callable())
+
+
+static func army_replace_locked(main: Node, slot: int) -> bool:
+	return main._army_replace_locked(slot)
+
+
+static func deploy_done_one(main: Node) -> void:
+	deploy_done_one_seat(main, all_seats(main))
+
+
+static func deploy_done_one_seat(main: Node, seat: int) -> void:
+	main._solo_deploy_human_done_one(seat, main._solo_deploy_presence(seat)["placed"])
+
+
+static func newly_placed_all(main: Node) -> Array:
+	var all := all_seats(main)
+	return main._solo_deploy_newly_placed_human(main._solo_deploy_presence(all)["placed"])
+
+
+static func start_mission_deploy(main: Node, mission_id: String, roles: Dictionary, edge: String) -> void:
+	main._solo_batch = true
+	main._solo_mission_id = mission_id
+	SoloController.mission_roles = roles.duplicate()
+	main._solo_deploy_fsm = {
+		"phase": "side", "winner_is_ai": true, "human_turn": false, "human_out": false,
+		"objectives": [], "blocked_normal": Callable(), "blocked_flying": Callable(), "seed": 7,
+		"w": main.table.table_size.x * 0.3048, "d": main.table.table_size.y * 0.3048,
+		"human_placed": {}, "outcome": [],
+	}
+	main.terrain_overlay.set_deployment_axis(SoloController.edge_axis(edge))
+	main.terrain_overlay.set_deployment_colors_flipped(false)
+	await main._solo_deploy_begin_side(edge)

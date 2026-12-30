@@ -14425,6 +14425,9 @@ pub(crate) fn tray_cast(statics: &[UnitStatic], state: &mut State, si: usize, c:
                 crate::caster_group::model_label(state, ci, b), caster));
         }
     }
+    if let Some(b) = crate::caster_group::bearer(state, ci, seams.rules_epoch) {
+        tray.caster_next(b);
+    }
     tray.owner_next(Some(ci));
     let faces = tray.roll(1);
     let hit = crate::dice::faces_to_hits(&faces, target as u8) > 0;
@@ -16384,6 +16387,7 @@ pub(crate) fn aircraft_delta(statics: &[UnitStatic], state: &State, si: usize, t
 /// objective moves are granted min(band, goal_dist) (:2207/:2216) and so end
 /// AT the marker instead of spending the band past it. `*hold` = the table
 /// moves nothing at all (the kite's zero step).
+#[allow(clippy::too_many_arguments)] // the eighth is the epoch that decides the goal stop
 fn s10_dest_arms(
     statics: &[UnitStatic],
     next: &State,
@@ -16392,6 +16396,7 @@ fn s10_dest_arms(
     dest: [f64; 3],
     band_in: f64,
     hold: &mut bool,
+    rules_epoch: u32,
 ) -> ([f64; 3], f64) {
     let centre = geom::centre(&next.positions[si]);
     // The retreat candidate's dest is exactly 100" out (ai_planner.gd:1077) —
@@ -16411,6 +16416,10 @@ fn s10_dest_arms(
                 .fold(0.0_f64, f64::max);
             return s10_kite(next, statics, si, en, centre, ec, enemy_dist, range, band_in, hold);
         }
+    }
+    // From the way-to-marker epoch a marker order keeps the whole band: the move stops it where the way there ends.
+    if rule_on(rules_epoch, crate::acts::PENDING_EPOCH_WAY_TO_MARKER) {
+        return (dest, band_in);
     }
     s10_goal_stop(next, kind, dest, band_in, centre)
 }
@@ -17772,7 +17781,7 @@ fn resolve_with(
     if placed.is_none() && seams.movement && !seams.move_rigid && kind != CHARGE && band_in > 0.0 && !flew {
         if let (Cover::Board(t), Some(dest)) = (cover, action.dest) {
             let (dest, band) =
-                s10_dest_arms(statics, &next, si, kind, dest, band_in, &mut hold);
+                s10_dest_arms(statics, &next, si, kind, dest, band_in, &mut hold, seams.rules_epoch);
             if !hold {
                 let rules = crate::mv::step::MoveRules { rules_epoch: seams.rules_epoch };
                 let goal = geom::to_f32(dest);
@@ -18663,6 +18672,7 @@ fn resolve_with(
                 }
                 match dice.as_mut() {
                     Some((tray, shot)) => {
+                        tray.begin_strike();
                         // Block B11, rules-must-log: names the otherwise-
                         // impossible shot (solo_controller.gd:2260-2261's own
                         // "shoots after its Rush action" note).
@@ -19506,6 +19516,7 @@ fn resolve_with(
                         modifier_distance_in(state, si, ti, seams);
                     // Rules 3.6: what the charger's own Dangerous test cost it on the charge move counts as taken.
                     let self_wounds = (wounds_left(state, si) - su_before).max(0) + dangerous_tail_wounds;
+                    tray.begin_strike();
                     let (li, flags) = tray_charge_closest(statics, &mut next, si, ti, seams, tray, shot, charge_from_in, &charge_closest, cover, self_wounds, pre_melee_su, pre_melee_tu);
                     if let Some(li) = li {
                         // D1-B5b: the melee loser's test is a REAL die now
