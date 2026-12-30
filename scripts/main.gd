@@ -10677,8 +10677,14 @@ func solo_begin_auto(unit: GameUnit, verb: int) -> void:
 		prompt = "Hover or click a point to preview. Click that point to " + ("rush" if verb == AiDecision.Action.RUSH else "advance")
 	_solo_target_mode["auto_hint"] = _make_status_banner("AutoMoveHint",
 		prompt + "  ·  Esc or right-click cancels", STATUS_LANE_BANNER)
-	if band > 0 and range_ring_controller != null and range_ring_controller.has_method("show_spell_preview"):
-		range_ring_controller.show_spell_preview(_solo_unit_nodes(unit), band)
+	if verb == AiDecision.Action.CHARGE and not valid.is_empty():   # each lit enemy has its reach, the circle is the longest
+		var reach := {}
+		for cu: GameUnit in valid:
+			reach[cu] = CoreActivation.charge_at(solo_controller, unit, cu, bands.get("charge", band))
+		_solo_target_mode["auto_reach"] = reach
+		band = reach.values().max()
+	_solo_target_mode["auto_band"] = band
+	_solo_show_auto_circle(band)
 	if to_point and battle_log != null:
 		battle_log.log_event(BattleLog.Category.GENERAL, "%s: hover the table to see where your models end, click to %s there; right-click or Esc cancels" % [
 			unit.get_name(), "rush" if verb == AiDecision.Action.RUSH else "advance"])
@@ -10845,6 +10851,12 @@ func _solo_preview_for(unit: GameUnit, verb: int, target: GameUnit, point: Varia
 	return solo_controller.preview_intent(intent, probe)
 
 
+## The Auto window's circle, `band` inches round each of the unit's models.
+func _solo_show_auto_circle(band: float) -> void:
+	if band > 0 and range_ring_controller != null and range_ring_controller.has_method("show_spell_preview"):
+		range_ring_controller.show_spell_preview(_solo_unit_nodes(_solo_target_mode.get("unit")), band)
+
+
 ## Automodus step 1.7 (#1828): hovering a lit target shows where every model lands plus the shooting lines;
 ## anything else (empty table, own unit, an unlit enemy) clears it. One planner run per target per mode
 ## (cached in auto_previews by instance id), and the ghosts are rebuilt only when the hovered target
@@ -10853,7 +10865,8 @@ func _solo_show_auto_preview(target: GameUnit) -> void:
 	if landing_preview == null:
 		return
 	if target == null or not (_solo_target_mode.get("auto_valid", []) as Array).has(target):
-		_solo_target_mode.erase("auto_hovered")
+		if _solo_target_mode.erase("auto_hovered"):
+			_solo_show_auto_circle(_solo_target_mode.get("auto_band", 0.0))
 		landing_preview.clear()
 		# Automodus 1.8c (OD 6): a dimmed enemy names why — once per enemy per mode (kept as a refused preview).
 		var dimmed: Dictionary = _solo_target_mode.get("auto_dimmed", {})
@@ -10868,6 +10881,8 @@ func _solo_show_auto_preview(target: GameUnit) -> void:
 		return
 	_solo_target_mode["auto_hovered"] = target
 	_solo_target_mode["auto_preview_frame"] = Engine.get_process_frames()
+	if _solo_target_mode.has("auto_reach"):   # a hovered enemy shows its own
+		_solo_show_auto_circle(_solo_target_mode.auto_reach[target])
 	var cache: Dictionary = _solo_target_mode.get("auto_previews", {})
 	var key := target.get_instance_id()
 	if not cache.has(key):
@@ -15184,7 +15199,7 @@ func _charge_hint(consumed_in: float) -> void:
 			or object_manager._movement_cap != ObjectManager.MovementCap.ADVANCE:
 		return
 	var foe := ChargeHint.foe_for_capped_drag(object_manager.get_selected_objects(),
-			opr_army_manager.get_all_game_units(), movement_range_controller, consumed_in)
+			opr_army_manager.get_all_game_units(), movement_range_controller, consumed_in, solo_controller)
 	if foe != null:
 		_charge_hint_shown = true
 		_show_toast(ChargeHint.text(foe.get_name()))

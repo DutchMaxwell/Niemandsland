@@ -5085,8 +5085,9 @@ static func bands(main, gu: GameUnit, member: GameUnit = null, model: ModelInsta
 		part = host
 		a = core.move_allowance(h, part.unit_id)
 	var more := rolled_inches(part)
-	return {"advance": a["advance"] + more, "rush": a["rush"] + more,
-		"charge": maxf(a["charge"] + more, core.charge_most(h, part.unit_id, start_inches(host)))}
+	var most: float = core.charge_most(h, part.unit_id, start_inches(host))
+	var at_enemies := most > 0.0 and _regiment_of(host) != null   # a block's ring is its longest Charge, cuts and all
+	return {"advance": a["advance"] + more, "rush": a["rush"] + more, "charge": most if at_enemies else maxf(a["charge"] + more, most)}
 
 
 ## Ticket 12 (DRAG-BAND-DIFFICULT): how far does the core's drop check let `gu` go through Difficult terrain, for the walked
@@ -5318,10 +5319,12 @@ static func drop_refused(main, gu: GameUnit, check_only := false) -> bool:
 	if mode == 0:
 		return false   # declared_mode reported the defect
 	var r := place(main, gu, mode, main.object_manager.drag_paths(), check_only)
+	if mode == AiDecision.Action.CHARGE and not r.is_empty() and not bool(r.get("ok", false)) and _regiment_of(gu) != null:
+		r = _place_named_by_contact(main, gu, check_only, r)
 	if r.get("past_limit", false):
 		var legal := func() -> bool:
 			return bool(place(main, gu, mode, main.object_manager.drag_paths(), true).get("ok", false))
-		if main.object_manager.shorter_landing(legal):
+		if main.object_manager.shorter_landing(legal, _regiment_of(gu) == null):
 			var reason := str(r.get("reason", ""))
 			r = place(main, gu, mode, main.object_manager.drag_paths())
 			if r.get("ok", false):
@@ -5333,6 +5336,24 @@ static func drop_refused(main, gu: GameUnit, check_only := false) -> bool:
 	main._log_rule_event(BattleLog.Category.MOVEMENT, str(r.get("reason", "")) + " Drop refused.")
 	main._show_toast(str(r.get("reason", "")))
 	return true
+
+
+## A block's Charge drop beyond its plain band names the one enemy the tray touches and is judged as that named Charge.
+## None or two within engage distance, or a refused named Charge: `refused` stands.
+static func _place_named_by_contact(main, gu: GameUnit, check_only: bool, refused: Dictionary) -> Dictionary:
+	var touched: Array = main.opr_army_manager.get_all_game_units().filter(func(e: GameUnit) -> bool:
+		return main._engine_enemy(gu, e) and not e.is_attached() and not SoloController.unit_gone(e) and not SoloController.off_field(e) \
+			and melee_gap_in(gu, e) <= SoloController.MELEE_ENGAGE_IN)
+	if touched.size() != 1:
+		return refused
+	var named := place(main, gu, AiDecision.Action.CHARGE, main.object_manager.drag_paths(), check_only, (touched[0] as GameUnit).unit_id)
+	return named if bool(named.get("ok", false)) else refused
+
+
+## `unit`'s charge band AT `enemy`: the Rapid Charge grant, Melee Shrouding, and Versatile Reach where it takes that.
+static func charge_at(sc: SoloController, unit: GameUnit, enemy: GameUnit, band_in: float) -> float:
+	var at := charge_band_vs(sc, unit, enemy, band_in)
+	return float(at["charge_band"]) + float(at["versatile_in"])
 
 
 ## Measure every member of a tray at its centre and each loose model at its own base.
@@ -5532,8 +5553,9 @@ static func place(main, gu: GameUnit, mode: int, now: Dictionary, check_only := 
 		# an impassable landing or a broken trail, and never log a trial.
 		if main.object_manager.has_method("shorter_landing"):
 			var soft := _check_drop(main, gu, drop, false)
-			r["past_limit"] = (soft.get("lines", []) as Array).any(
-				func(line: Dictionary) -> bool: return line["rule"] == "move_overrun" and line["text"] == r["reason"])
+			for line: Dictionary in soft.get("lines", []):   # a block's check words the refusal otherwise: the overrun line says why
+				if line["rule"] == "move_overrun" and (line["text"] == r["reason"] or _regiment_of(gu) != null):
+					r.merge({"past_limit": true, "reason": line["text"]}, true)
 		return r
 	var drop_id: int = int(main.object_manager.drag_drop_id()) if main.object_manager.has_method("drag_drop_id") else -1
 	# Keep one start for all frames of a turn.

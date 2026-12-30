@@ -1906,3 +1906,79 @@ func test_turn_in_hand_logs_only_the_accepted_drop(
 		assert_float(walk).is_equal_approx(2.0, 0.05)
 		assert_float(tray.global_basis.z.angle_to(start.basis.z)).is_equal_approx(PI / 6.0, 0.001)
 		assert_int(moves.call()).is_equal(before + 1)
+
+
+## Charge mode with the first enemy `gap_in` inches ahead (its front to the block's front).
+func _charge_table(gap_in: float, scenario := "") -> Array[RegimentTray]:
+	var blocks := await _on_table(gap_in + 1.97, CoreActivation.CAP_CHARGE, BLOCK_MOVE, false, false, false, -1, 0.0, false, scenario)
+	var guards := UnitUtils.get_game_unit(blocks[0])
+	CoreActivation.close_session(_main, guards.unit_id)
+	for member: GameUnit in [guards] + guards.get_attached_heroes():
+		member.unit_properties["faction_folder"] = "dark_elves"   # their Rapid Charge is worth 4" against a marked enemy
+	return blocks
+
+
+## `rules` on the enemy `tray` holds, with a Rapid Charge Mark when `marked`; the session reads the table afterwards.
+func _mark(tray: RegimentTray, rules: Array, marked := false) -> void:
+	var enemy := UnitUtils.get_game_unit(tray)
+	enemy.unit_properties["special_rules"] = rules
+	if marked:
+		enemy.unit_properties["spell_records"] = [{"spell": "Rapid Charge Mark", "hit_mod": 0, "def_mod": 0, "casting_mod": 0,
+			"morale_mod": 0, "range_in": 0, "advance_in": 0, "rush_in": 0, "grants_rule": "Rapid Charge", "scope": "",
+			"trigger": "attackers", "beneficiary": "attackers", "consumption": "none", "expires": "round", "duration": "",
+			"value": 1, "rule": "", "source": "test"}]
+
+
+func _open_charge(tray: RegimentTray) -> GameUnit:
+	var guards := UnitUtils.get_game_unit(tray)
+	assert_bool(CoreActivation.open_session(_main, guards)).is_true()
+	_main.object_manager.select_objects([tray])
+	_main.object_manager.set_movement_cap(CoreActivation.CAP_CHARGE)
+	await Boot.settle(get_tree(), 3)
+	return guards
+
+
+func test_the_ring_of_a_block_reads_the_cut_of_its_only_enemy() -> void:
+	var blocks := await _charge_table(11.0)
+	_mark(blocks[1], ["Melee Shrouding"])
+	var guards := await _open_charge(blocks[0])
+	assert_float(CoreActivation.bands(_main, guards)["charge"]).is_equal_approx(9.0, 0.01)
+
+
+func test_a_charge_drag_onto_a_marked_enemy_names_it_at_the_drop() -> void:
+	var blocks := await _charge_table(14.0)
+	_mark(blocks[1], [], true)
+	var guards := await _open_charge(blocks[0])
+	var gap := CoreActivation.melee_gap_in(guards, UnitUtils.get_game_unit(blocks[1]))
+	var from := blocks[0].global_position
+	await _drag(blocks[0], blocks[0].facing_dir() * (gap * INCH_M))
+	assert_float(blocks[0].global_position.distance_to(from) / INCH_M).override_failure_message("the drag did not reach").is_greater(gap - 0.5)
+	assert_bool(_logged("charge reach against")).is_true()
+	assert_bool(_logged("Drop refused")).is_false()
+
+
+func test_a_charge_drag_onto_two_enemies_names_neither() -> void:
+	var blocks := await _charge_table(14.0, "beside")
+	var side := blocks[1].global_basis.x
+	blocks[2].global_transform = blocks[1].global_transform
+	blocks[2].global_position += side * (2.6 * INCH_M)
+	blocks[1].global_position -= side * (2.6 * INCH_M)
+	await Boot.settle(get_tree(), 3)
+	_mark(blocks[1], [], true)
+	_mark(blocks[2], [], true)
+	var guards := await _open_charge(blocks[0])
+	var gap := CoreActivation.melee_gap_in(guards, UnitUtils.get_game_unit(blocks[1]))
+	var from := blocks[0].global_position
+	await _drag(blocks[0], blocks[0].facing_dir() * (gap * INCH_M))
+	assert_float(blocks[0].global_position.distance_to(from) / INCH_M).override_failure_message("two names, one taken").is_equal_approx(12.0, 0.2)
+	assert_bool(_logged("Move shortened")).is_true()
+
+
+func test_the_hint_names_no_enemy_beyond_the_band_at_that_enemy() -> void:
+	var blocks := await _charge_table(11.0)
+	var units: Array = _armies.get_all_game_units()
+	var foe := func() -> GameUnit:
+		return ChargeHint.foe_for_capped_drag([blocks[0]], units, _main.movement_range_controller, 0.0, _main.solo_controller)
+	assert_object(foe.call()).is_not_null()
+	_mark(blocks[1], ["Melee Shrouding"])
+	assert_object(foe.call()).override_failure_message("the hint named a charge the cut forbids").is_null()
