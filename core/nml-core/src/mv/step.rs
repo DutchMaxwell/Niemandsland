@@ -2844,7 +2844,8 @@ fn plain_move_fresh(
     let half = [board[0] * 0.5 * IN2M, board[1] * 0.5 * IN2M];
     // AoF: Regiments pp.7-8: a block moves as one block (`mv::block`); every other unit keeps the loose move below.
     if rule_on(self.rules_epoch, crate::acts::PENDING_EPOCH_AOFR_BLOCK_MOVE) && crate::regiment::block(state, si).is_some() {
-        return super::block::block_landing(state, t, si, clamp_to_bounds(dest, half), band_in, self.rules_epoch);
+        let (goal, epoch) = (clamp_to_bounds(dest, half), self.rules_epoch);
+        return super::block::block_landing(state, t, si, goal, way::marker_band(state, si, goal, band_in, None, epoch), epoch);
     }
     let mut movers = movers_of(state, si);
     if !hero_attach {
@@ -2899,6 +2900,7 @@ fn plain_move_fresh(
     };
     mv.way = mv.way_to_marker(avoid_diff);
     let avoid_diff = avoid_diff && !mv.way.as_ref().is_some_and(|w| w.through_difficult);
+    let band_in = way::marker_band(state, si, goal, band_in, mv.way.as_ref(), self.rules_epoch);
     let land = mv.execute(band_in, avoid_diff, &radii_m);
     Some(land)
 }

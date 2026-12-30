@@ -10,15 +10,28 @@ fn dist(a: V2, b: V2) -> f64 {
     g2::distance_to(a, b)
 }
 
+/// Whether `goal` is a marker (1 mm on the table).
+fn on_marker(state: &State, goal: V3) -> bool {
+    state.objectives.iter().any(|o| (o.pos[0] - f64::from(goal[0])).hypot(o.pos[2] - f64::from(goal[2])) < 0.001)
+}
+
+/// The callers hand a marker goal the whole band. The walk is no longer than the way there where one arrives, and no
+/// longer than the straight line from unit `si` to it otherwise.
+pub(super) fn marker_band(state: &State, si: usize, goal: V3, band_in: f64, way: Option<&Way>, rules_epoch: u32) -> f64 {
+    if !rule_on(rules_epoch, crate::acts::PENDING_EPOCH_WAY_TO_MARKER) || !on_marker(state, goal) {
+        return band_in;
+    }
+    let straight = f64::from(geom::length(geom::sub(goal, geom::centre(&state.positions[si])))) / IN2M;
+    let round = way.filter(|w| w.cut_short.is_none()).map(|w| super::super::geom2::polyline_length(&w.points) + polyline_ledge_cost_dedup(&w.points, &w.ledges).0);
+    band_in.min(round.map_or(straight, |r| r.max(straight)))
+}
+
 impl Move<'_> {
     /// The way to the goal in the planner's inches, from the unit's centre on. `None` = walk toward the goal as before.
     pub(super) fn way_to_marker(&self, avoid_diff: bool) -> Option<Way> {
         let (state, t) = (self.state, self.t);
-        let marker = |o: &crate::state::Objective| {
-            (o.pos[0] - f64::from(self.goal[0])).hypot(o.pos[2] - f64::from(self.goal[2])) < 0.001
-        };
         if !rule_on(self.rules_epoch, crate::acts::PENDING_EPOCH_WAY_TO_MARKER) || self.flying
-            || !state.objectives.iter().any(marker)
+            || !on_marker(state, self.goal)
         {
             return None;
         }
