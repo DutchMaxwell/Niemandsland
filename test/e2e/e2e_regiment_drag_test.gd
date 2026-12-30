@@ -2122,6 +2122,8 @@ func test_a_preview_across_two_headings_keeps_the_turn_r_holds() -> void:
 func test_undo_while_r_is_held_takes_back_the_held_turn_only() -> void:
 	var blocks := await _on_table(22.0, ObjectManager.MovementCap.ADVANCE)
 	var tray := blocks[0]
+	CoreActivation.close_session(_main, UnitUtils.get_game_unit(tray).unit_id)
+	_main.opr_army_manager.game_phase = OPRArmyManager.GamePhase.DEPLOYMENT   # no activation holds the block to one pivot
 	_main.object_manager.select_objects([tray])
 	await Boot.settle(get_tree(), 30)
 	var start := tray.rotation.y
