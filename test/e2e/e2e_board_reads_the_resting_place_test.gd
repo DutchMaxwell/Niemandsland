@@ -178,11 +178,11 @@ func _assert_places(pieces: Array, at: Array, what: String) -> void:
 ## count with the drop. RED: they went out as accepted, and the other table took the hand's place for the resting one.
 func test_a_group_turned_in_the_hand_is_a_preview_until_the_drop() -> void:
 	await _table("gf", 20.0)
-	_t.main._apply_free_move(true)
 	var pair := _t.unit("gf", 1, "Pair", 2, 3, -10.0, 0.0)
 	var om: ObjectManager = _t.main.object_manager
 	for m: ModelInstance in pair.models:
 		m.node.reparent(om)
+	assert_bool(await _t.start(pair)).override_failure_message("fixture: the activation did not open").is_true()
 	var nodes: Array[Node3D] = [pair.models[0].node, pair.models[1].node]
 	om.select_objects(nodes)
 	var on_screen := func(at: Vector3) -> Vector2: return om.get_viewport().get_camera_3d().unproject_position(Vector3(at.x, 0.0, at.z))
