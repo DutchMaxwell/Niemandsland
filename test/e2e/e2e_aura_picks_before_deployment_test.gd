@@ -3,6 +3,7 @@ extends GdUnitTestSuite
 ## reach a synced unit, a battle log or another seat.
 const E2EBoot := preload("res://test/e2e/e2e_boot.gd")
 const RollOffFacade := preload("res://test/support/roll_off_facade.gd")
+const RulesRoomFacade := preload("res://test/support/rules_room_facade.gd")
 const ParityTable := preload("res://test/parity/parity_table.gd")
 const ReplacedTable := preload("res://test/support/replaced_table_facade.gd")
 const SIDE := {"quality": 4, "defense": 4, "tough": 1, "models": 1, "z_step_in": 1.2, "game_system": "gff",
@@ -602,19 +603,18 @@ func test_a_third_player_closes_the_open_card_on_host_and_guest_tables() -> void
 	if not _check_draft():
 		return
 	var net := _main.network_manager as WireNet
-	_main._roll_off_wire().result = {"p1": 6, "p2": 1, "ties": [], "winner": 1}
+	RollOffFacade.new(_main).set_online_result({"p1": 6, "p2": 1, "ties": [], "winner": 1})
 	net.connected_peers = [21, 22]
 	net.validated_peers = {21: true, 22: true}
 	net.peer_to_slot = {1: 1, 21: 2, 22: 3}
 	net.slot_to_peer = {1: 1, 2: 21, 3: 22}
 	net.token_to_slot = {"tok-1": 1, "tok-2": 2, "tok-3": 3}
-	_main._rules_room.open_room("tok-1", true)
-	_main._rules_room.yes["tok-2"] = true
-	_main._settle_rules_room("Rules automation: Manual (P3 joined)")
+	RulesRoomFacade.open(_main, true, ["tok-2"])
+	RulesRoomFacade.settle(_main, "Rules automation: Manual (P3 joined)")
 	assert_int(_main.opr_army_manager.rules_automation).is_equal(RulesAutomation.Level.MANUAL)
 	assert_object(_main.get_node_or_null("AuraPickPanel")).override_failure_message("the host keeps its card open in a manual room").is_null()
-	_main._rules_room.yes["tok-3"] = true
-	_main._settle_rules_room()
+	RulesRoomFacade.agree(_main, "tok-3")
+	RulesRoomFacade.settle(_main)
 	assert_int(_main.opr_army_manager.rules_automation).is_equal(RulesAutomation.Level.AUTOMATIC)
 	var reopened := _main.get_node_or_null("AuraPickPanel")
 	assert_object(reopened).override_failure_message("an automatic room does not open the host card anew").is_not_null()
@@ -625,16 +625,14 @@ func test_a_third_player_closes_the_open_card_on_host_and_guest_tables() -> void
 	assert_array(net.sent.back()).is_equal(["aura_ready", {}])
 	net.is_host = false
 	net.slot = 2
-	_main._on_rules_state({"level": RulesAutomation.Level.MANUAL, "wants": [1, 2],
-		"line": "Rules automation: Manual (P3 joined)", "line_number": 1})
+	RulesRoomFacade.receive_state(_main, RulesAutomation.Level.MANUAL, [1, 2], "Rules automation: Manual (P3 joined)", 1)
 	assert_object(_main.get_node_or_null("AuraPickPanel")).override_failure_message("the host card survives the manual state").is_null()
-	_main._on_rules_state({"level": RulesAutomation.Level.AUTOMATIC, "wants": [1, 2, 3], "line": "", "line_number": 1})
+	RulesRoomFacade.receive_state(_main, RulesAutomation.Level.AUTOMATIC, [1, 2, 3], "", 1)
 	var guest_card := _main.get_node_or_null("AuraPickPanel")
 	assert_object(guest_card).override_failure_message("the guest card does not open").is_not_null()
-	_main._on_rules_state({"level": RulesAutomation.Level.MANUAL, "wants": [1, 2],
-		"line": "Rules automation: Manual (P3 joined)", "line_number": 2})
+	RulesRoomFacade.receive_state(_main, RulesAutomation.Level.MANUAL, [1, 2], "Rules automation: Manual (P3 joined)", 2)
 	assert_object(_main.get_node_or_null("AuraPickPanel")).override_failure_message("the guest keeps its card open in a manual room").is_null()
-	_main._on_rules_state({"level": RulesAutomation.Level.AUTOMATIC, "wants": [1, 2, 3], "line": "", "line_number": 2})
+	RulesRoomFacade.receive_state(_main, RulesAutomation.Level.AUTOMATIC, [1, 2, 3], "", 2)
 	guest_card = _main.get_node_or_null("AuraPickPanel")
 	assert_object(guest_card).override_failure_message("an automatic room does not open the guest card anew").is_not_null()
 	_panel = guest_card

@@ -69,6 +69,11 @@ func online_result() -> Dictionary:
 	return _main._roll_off.result if _main._roll_off != null else {}
 
 
+## Put a finished online roll-off result on this table (the Automatic room reopens its aura card by it).
+func set_online_result(result: Dictionary) -> void:
+	_main._roll_off_wire().result = result.duplicate(true)
+
+
 func deploy_first_slot() -> int:
 	return _main._deploy_first_slot
 
