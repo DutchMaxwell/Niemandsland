@@ -272,6 +272,28 @@ fn a_charge_is_drawn_for_each_member_as_far_as_he_goes() {
     assert_eq!((most(&st, &statics, 0, 2.0.into(), NEW - 1), most(&st, &statics, 0, 0.0.into(), NEW - 1)), (14.0, 12.0));
 }
 
+/// A recorded start: from 249 each bearer's keyed inches, one number only for the squad; before that keys say nothing and one number holds for both.
+#[test]
+fn a_recorded_start_replays_each_bearer_from_the_epoch_on() {
+    let replayed = |epoch: u32, traced: Vec<crate::io::TracedRoll>| {
+        let (st, statics) = unit("gf", "wolf_brothers", &["Nimble"], &["Wolfborn"], 1, 30.0, epoch);
+        let mut action = buff_action(None);
+        (action.kind, action.dest, action.traced) = (ADVANCE, Some([25.0 * IN2M, 0.0, 0.0]), Some(traced));
+        let (after, shot) = resolve_stochastic_tray_on_board(&statics, &st, &action, &super::lent_moves::open_ground(), seams(epoch), &mut GodotRng::new(3), &mut Tray::seeded(9)).unwrap();
+        let far = [0, 1].map(|u| st.positions[u].iter().zip(&after.positions[u]).map(|(a, b)| (b[0] - a[0]).hypot(b[2] - a[2]) / IN2M).fold(0.0, f64::max)).into_iter().fold(0.0, f64::max);
+        (far, shot.log)
+    };
+    let keyed_rolls = keyed(&unit("gf", "wolf_brothers", &["Nimble"], &["Wolfborn"], 1, 30.0, NEW).0, [1.0, 2.0]).traced();
+    let (far, log) = replayed(NEW, keyed_rolls.clone());
+    assert!((far - 7.0).abs() < 0.1 && log.iter().any(|l| l.starts_with("Nimble: a — +1")) && log.iter().any(|l| l.starts_with("Wolfborn: ah — +2")), "249 keyed: {far}, {log:?}");
+    let (far, log) = replayed(NEW - 1, keyed_rolls);
+    assert!((far - 6.0).abs() < 0.1 && log.iter().all(|l| !l.contains("every move band")), "248 keys: {far}, {log:?}");
+    let (far, log) = replayed(NEW - 1, StartInches::from(2.0).traced());
+    assert!((far - 8.0).abs() < 0.1 && log.iter().any(|l| l.starts_with("Bounding: a — +2")), "248 number: {far}, {log:?}");
+    let (far, _) = replayed(NEW, StartInches::from(2.0).traced());
+    assert!((far - 6.0).abs() < 0.1, "249 number: {far}");
+}
+
 /// Below the epoch the squad's roll is everybody's and the Hero's rule rolls nothing; a unit without a Hero, or with a fallen one, is the same on both sides.
 #[test]
 fn below_the_epoch_and_without_a_hero_nothing_changes() {
