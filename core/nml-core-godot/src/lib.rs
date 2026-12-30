@@ -5375,6 +5375,12 @@ impl NmlCore {
         self.deploy_call("impossible_rest", || deploycall::impossible(&query_json.to_string(), &terrain))
     }
 
+    /// The spot where an AoF: Regiments block may leave its transport: see `deploycall::regiment_exit`.
+    #[func]
+    fn regiment_exit(&mut self, query_json: GString, terrain: Variant) -> VarDictionary {
+        self.deploy_call("regiment_exit", || deploycall::regiment_exit(&query_json.to_string(), &terrain))
+    }
+
     /// The deployment finish (`deployment::deploy_finish_fixed` + `settle_verdicts`): see `deploycall::settle`.
     #[func]
     fn deploy_settle(&mut self, query_json: GString, terrain: Variant) -> VarDictionary {

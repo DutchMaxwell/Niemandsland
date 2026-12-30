@@ -1,6 +1,7 @@
 extends GdUnitTestSuite
 ## A human chooses the immediate follow-up before the other seat gets its turn.
 
+const E2EBoot := preload("res://test/e2e/e2e_boot.gd")
 const SAVE := "user://table_coordinate.nml"
 
 var t: SkirmishTable
@@ -609,3 +610,80 @@ func test_a_save_after_the_hosts_yes_keeps_the_bearers_way() -> void:
 	await t.runner.simulate_frames(4)
 	assert_float((_loaded("Leader").models[0] as ModelInstance).node.global_position.z) \
 		.override_failure_message("the file holds the start of an activation that is over").is_equal_approx(here, 0.001)
+
+
+## A Hero joined to Scout whose own models have fallen: offered as the Hero, played as Scout. The figure gets the click
+## body a spawned one has.
+func _lone_hero(sys: String, rules: Array = ["Hero"]) -> GameUnit:
+	var hero := t.unit(sys, 1, "Captain", 1, 3, -2, 4, {}, rules)
+	hero.unit_properties["faction_folder"] = friend.unit_properties["faction_folder"]
+	EquipmentDistributor.attach_hero_to_unit(hero, friend)
+	for m: ModelInstance in friend.models:
+		m.is_alive = false
+		m.wounds_current = 0
+	await t.main._solo_remove_dead_models(friend, friend.models, 1)
+	var body := StaticBody3D.new()   # the click's ray hits this
+	body.set_meta("game_unit", hero)
+	var shape := CollisionShape3D.new()
+	shape.shape = CylinderShape3D.new()
+	(shape.shape as CylinderShape3D).radius = 0.016
+	(shape.shape as CylinderShape3D).height = 0.032
+	body.add_child(shape)
+	body.position = Vector3(0.0, 0.016, 0.0)
+	(hero.models[0] as ModelInstance).node.add_child(body)
+	await t.runner.simulate_frames(3)
+	return hero
+
+
+func test_a_lone_heros_ring_takes_a_real_click(sys: String, test_parameters := [["gf"], ["aof"]]) -> void:
+	await _setup(sys, "")
+	var hero := await _lone_hero(sys, ["Hero", "Coordinate"])
+	if not await _offer():
+		return
+	var node: Node3D = (hero.models[0] as ModelInstance).node
+	var at: Vector2 = t.main.get_viewport().get_camera_3d().unproject_position(node.global_position + Vector3(0.0, 0.016, 0.0))
+	E2EBoot.click_canvas(t.main.get_viewport(), at, true)
+	E2EBoot.click_canvas(t.main.get_viewport(), at, false)
+	await t.runner.simulate_frames(5)
+	assert_int(SoloHarness.coordinate_hold(t.main)).override_failure_message("\n".join(t.lines)).is_equal(friend.get_instance_id())
+	assert_bool(await t.start(hero)).override_failure_message("\n".join(t.lines)).is_true()
+	await t.end(hero)
+	assert_bool(hero.is_activated).override_failure_message("\n".join(t.lines)).is_true()
+	assert_int(SoloHarness.coordinate_hold(t.main)).is_zero()
+	# The Hero was itself handed the turn, so their Coordinate hands it on no further.
+	assert_object(SoloHarness.targeting_unit(t.main)).is_null()
+	assert_int(t.count("Coordinate: Scout was itself activated")).is_equal(1)
+
+
+func test_the_host_lets_a_guest_start_the_lone_hero_they_picked() -> void:
+	await _setup("gff", "O")
+	var hero := await _lone_hero("gff")
+	t.net.peer_to_slot[2] = 1
+	t.net.command_received.emit("coordinate_activation", {"nr": 1, "unit": bearer.unit_id, "receiver": hero.unit_id, "round": 1}, 2)
+	await t.runner.simulate_frames(3)
+	# The pick has to be granted and held first: after a refused pick an ordinary start of Scout would pass as well.
+	var granted := t.net.wire.filter(func(f): return f.t == "coordinate_answer" and f.to == 2)
+	assert_array(granted.map(func(f): return f.p.yes)).is_equal([true])
+	assert_int(SoloHarness.coordinate_hold(t.main)).is_equal(friend.get_instance_id())
+	t.net.command_received.emit("activation_ask", {"nr": 2, "unit": friend.unit_id, "round": 1, "table": t.net.table_number.wire()}, 2)
+	await t.runner.simulate_frames(3)
+	var said := t.net.wire.filter(func(f): return f.t == "activation_answer" and f.to == 2)
+	assert_array(said.map(func(f): return f.p.no)).override_failure_message("\n".join(t.lines)).is_equal([""])
+
+
+func test_a_lone_heros_hand_off_survives_a_load() -> void:
+	await _setup("gff", "H")
+	var hero := await _lone_hero("gff")
+	for unit: GameUnit in t.main.opr_army_manager.get_all_game_units():
+		for model: ModelInstance in unit.models:
+			model.node.reparent(t.main.object_manager)
+			model.node.add_to_group("selectable")
+			model.node.add_to_group("opr_unit")
+	if not await _offer():
+		return
+	assert_bool(await SoloHarness.click_target(t.main, friend)).is_true()
+	assert_int(t.main.save_manager.save_game(SAVE)).is_equal(OK)
+	await SoloHarness.load_file(t.main, SAVE)
+	await t.runner.simulate_frames(4)
+	assert_bool(await t.start(_loaded("Third"))).override_failure_message("another unit of the side: %s" % [t.lines]).is_false()
+	assert_bool(await t.start(_loaded("Captain"))).override_failure_message("nobody may act: %s" % [t.lines]).is_true()
