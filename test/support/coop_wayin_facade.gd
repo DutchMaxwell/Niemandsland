@@ -117,6 +117,10 @@ static func deliver_raw_command(net: Node, from_peer: int, type: String, payload
 	net._on_raw_command(from_peer, MPCommand.encode(type, 1, payload))
 
 
+static func close_seat(main: Node, seat: int) -> String:
+	return str(main.call("_coop_close_seat", seat))
+
+
 static func toggle_ai_seat(main: Node, pressed: bool, slot: int) -> void:
 	main._on_solo_ai_toggled(pressed, slot)
 
