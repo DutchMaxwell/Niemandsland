@@ -4553,10 +4553,10 @@ func core_bands(gu: GameUnit, member: GameUnit = null, model: ModelInstance = nu
 	return CoreActivation.bands(self, gu, member, model)
 
 
-## Ticket 12: the core's Difficult-cap answer for the drag in flight (`now`: ObjectManager.drag_paths; -1 = not on the
-## core move path).
-func core_drag_difficult(gu: GameUnit, now: Dictionary) -> int:
-	return CoreActivation.drag_difficult(self, gu, now)
+## Ticket 12: the core's Difficult-cap answer for the drag in flight (`now`: ObjectManager.drag_paths; the inches left to what is in
+## the hand, -1 = not on the core move path).
+func core_drag_difficult(gu: GameUnit, now: Dictionary, spent := {}) -> float:
+	return CoreActivation.drag_difficult(self, gu, now, spent)
 
 
 ## What forbids a start, said to the player: asked at the press and once more when the host has given its word.

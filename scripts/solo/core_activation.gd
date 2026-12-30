@@ -4962,12 +4962,12 @@ static func bands(main, gu: GameUnit, member: GameUnit = null, model: ModelInsta
 		"charge": maxf(a["charge"] + more, core.charge_most(h, part.unit_id, start_inches(host)))}
 
 
-## Ticket 12 (DRAG-BAND-DIFFICULT): does the core's drop check hold `gu`'s move to the 6" Difficult cap, for the walked
+## Ticket 12 (DRAG-BAND-DIFFICULT): how far does the core's drop check let `gu` go through Difficult terrain, for the walked
 ## trails (`now`: the drag in flight, ObjectManager.drag_paths(); a model in it stands at its path's end, every other one
 ## where it stands now)? The core's own test
 ## (`move_difficult`), so the drag band and the drop's refusal never disagree. -1 = not on the core move path: the caller's
-## own check applies; 0 / 1 = the core's answer.
-static func drag_difficult(main, gu: GameUnit, now: Dictionary) -> int:
+## own check applies; INF = not held; else the inches left to the models in the hand (`spent`: node -> what it had walked at the pickup).
+static func drag_difficult(main, gu: GameUnit, now: Dictionary, spent := {}) -> float:
 	if gu == null or not _sessions.has(gu.unit_id) or not on_move_path(main, gu):
 		return -1
 	var sc: SoloController = main.solo_controller
@@ -4977,12 +4977,12 @@ static func drag_difficult(main, gu: GameUnit, now: Dictionary) -> int:
 	var at: Array = drag_models(gu).map(func(m: ModelInstance) -> Vector3:
 		var p: Variant = now.get(int(m.node.get_meta("network_id", 0)))
 		return Vector3(p[-1].x, 0.0, p[-1].y) if p != null else main.object_manager.resting_position(m.node))
-	var r: Dictionary = core.move_difficult(int(_sessions[gu.unit_id]["handle"]), gu.unit_id,
-		{"positions": PackedVector3Array(at), "trails": session_trails(main, gu, now)})
+	var r: Dictionary = core.move_difficult(int(_sessions[gu.unit_id]["handle"]), gu.unit_id, {"positions": PackedVector3Array(at), "bounding_in": start_inches(gu),
+		"trails": session_trails(main, gu, now), "spent_in": PackedFloat64Array(drag_models(gu).map(func(m: ModelInstance) -> float: return spent.get(m.node, -1.0)))})
 	if not bool(r.get("ok", false)):
 		push_error("drag_difficult: the core answered %s for %s" % [r, gu.get_name()])
 		return -1
-	return 1 if bool(r["difficult"]) else 0
+	return float(r["left_in"])
 
 
 ## Whether `unit_id`'s activation is open (Started and not yet ended or cancelled).
@@ -8225,9 +8225,19 @@ static func settle_cut(main, seat: int, away: bool, still_choosing := "") -> voi
 	var gu: GameUnit = main.opr_army_manager.get_game_unit_by_id(str(s.get("unit", "")))
 	if _hosts_loss.erase(seat) and not away:
 		_lost_since.erase(seat)
+	if not away and not s.is_empty():   # their table has taken back what stood there: a figure that came back only here follows
+		s.merge({"choosing": still_choosing, "late": SoloController.unit_gone(gu)}, true)
+		if not s["late"] and not gu.is_activated: _step_back(main, gu, s)
 	if settling.has(seat):   # a time that is over stays over, also when they come back now
 		settling[seat] = GONE if away or settling[seat] == GONE else THERE
 		return
+	var table_no := _tables
+	if not s.is_empty() and SoloController.unit_gone(gu) and _wounds_card_open(main, gu):   # its last figure may still be given back
+		settling[seat] = GONE if away else THERE
+		if not await _nothing_open(main, seat, gu, table_no): return
+		away = settling[seat] == GONE
+		settling.erase(seat)
+		s = told_start(seat)
 	if s.is_empty():
 		AttackRecord.close(main, seat)
 		return
@@ -8237,14 +8247,12 @@ static func settle_cut(main, seat: int, away: bool, still_choosing := "") -> voi
 		_settled[seat] = {"settled": s["unit"], "nr": s["nr"], "table": s["table"]}
 		if main._solo_peer_for_slot(seat) != 0:   # there, but their table still builds
 			main.network_manager.send_command("activation_start", _settled[seat], main._solo_peer_for_slot(seat))
-	if away and not made:
+	if not made and (away or s["unit"] != s.get("choosing")):   # at once: their player may begin and attack again while the tests below are taken
 		_cut = s
 		restart_cut(main)
-	if not made and (away or s["unit"] != still_choosing):   # at once: their player may begin and attack again while the tests below are taken
 		_forget_start(main, seat)
 		_lost_since.erase(seat)
 		AttackRecord.close(main, seat)
-	var table_no := _tables
 	if made:
 		settling[seat] = GONE if away else THERE
 		await AttackRecord.finish(main, seat, gu)
@@ -8257,16 +8265,15 @@ static func settle_cut(main, seat: int, away: bool, still_choosing := "") -> voi
 			await run_wound_morale(main, unit, int(owed[1]), int(owed[2]), {"cause": "wounds before the lost connection"})
 			if _tables != table_no:
 				return
-	# The End and the turn go out over the host's own link: they wait for it, or for the end of the room.
-	while made and _tables == table_no and main._is_reconnecting and main.network_manager.table_number.known():
-		await main.get_tree().create_timer(0.2).timeout
-	if _tables != table_no or not made: return
+	if not made or not await _nothing_open(main, seat, gu, table_no): return
 	away = away or settling.get(seat) == GONE   # back, and lost for good on the way
+	s = told_start(seat)
 	settling.erase(seat)
 	AttackRecord.close(main, seat)
 	var fallen := SoloController.unit_gone(gu)   # a dead unit has no End button after a rebuild: this table ends it for its player too
-	if (away or fallen) and not gu.is_activated:
+	if (away or s.get("late", false)) and not gu.is_activated:   # nobody else takes the step back
 		_step_back(main, gu, s)
+	if (away or fallen) and not gu.is_activated:
 		gu.activate(1)
 		main._log_rule_event(BattleLog.Category.GENERAL, "%s: %s, the activation ends with what has landed." % [gu.get_name(),
 			"no model of it is left" if fallen else "its player is away"])
@@ -8277,6 +8284,27 @@ static func settle_cut(main, seat: int, away: bool, still_choosing := "") -> voi
 			await main.hotseat_record_activation(seat)
 	elif away:   # the unit is spent already: no End comes for it any more
 		forget_end(main, gu)
+
+
+## Waits until nothing can change any more how `gu`'s activation ends: its player is back or away for good, and the wounds card on
+## it is closed here. The End and the turn go out over the host's own link: they wait for it, or for the end of the room. False:
+## nothing is left to settle, for the player's own End has arrived after all, or another table stands here now.
+static func _nothing_open(main, seat: int, gu: GameUnit, table_no: int) -> bool:
+	while _tables == table_no and told_start(seat).get("unit") == gu.unit_id and (settling.get(seat) == LOST \
+			or _wounds_card_open(main, gu) or main._is_reconnecting and main.network_manager.table_number.known()):
+		await main.get_tree().create_timer(0.2).timeout
+	if _tables == table_no and told_start(seat).get("unit") != gu.unit_id:
+		settling.erase(seat)
+		AttackRecord.close(main, seat)
+		return false
+	return _tables == table_no
+
+
+## This table's wounds card is open on a figure of `gu`, or of a Hero that has joined it.
+static func _wounds_card_open(main, gu: GameUnit) -> bool:
+	var card: WoundsDialog = main.radial_menu_controller.wounds_dialog if main.radial_menu_controller != null else null
+	var unit: GameUnit = card.edited_unit() if card != null else null
+	return unit != null and main._solo_combat_unit(unit) == main._solo_combat_unit(gu)
 
 
 ## A guest tells every table what `gu` was before its first wounds of this action, ahead of the wounds: after a lost connection
@@ -8330,8 +8358,8 @@ static func _restart(main, s: Dictionary, chose := "", level_comes := false) -> 
 		if not AttackRecord.at_host:
 			_step_back(main, gu, s)
 		return   # an attack that is made (`last_move_only`: End is left), and a unit aboard: its models lie on a tray
-	_put_back(main, gu, s)
-	main._log_rule_event(BattleLog.Category.GENERAL, "%s: the activation restarts from its start." % gu.get_name())
+	if _put_back(main, gu, s) or not main.network_manager.is_host:   # the host only adds what the player's table has not taken back
+		main._log_rule_event(BattleLog.Category.GENERAL, "%s: the activation restarts from its start." % gu.get_name())
 
 
 ## The step after a shot was open when the connection broke. Nothing of it is rolled before its End: it goes back to where it began, with
