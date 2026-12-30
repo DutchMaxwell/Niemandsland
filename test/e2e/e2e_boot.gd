@@ -153,8 +153,9 @@ static func click_canvas(vp: Viewport, canvas_pos: Vector2, pressed: bool) -> vo
 
 
 ## Push a mouse MOTION event, same coordinate rules as click_canvas().
-static func motion_canvas(vp: Viewport, canvas_pos: Vector2, relative: Vector2 = Vector2.ZERO) -> void:
+static func motion_canvas(vp: Viewport, canvas_pos: Vector2, relative: Vector2 = Vector2.ZERO, held := 0) -> void:
 	var ev := InputEventMouseMotion.new()
+	ev.button_mask = held   # the buttons held during the motion; 0 = none
 	ev.position = vp.get_screen_transform() * canvas_pos
 	ev.global_position = ev.position
 	ev.relative = relative
