@@ -2,6 +2,7 @@
 //! its band ends ON the way there, not toward the point on the straight line. The way is searched once, for the unit's
 //! centre; the move toward that point is the move as it always was, with the band as its allowance.
 
+use super::super::EPS;
 use super::*;
 
 /// A way search is granted this many inches: longer than any way across a table.
@@ -72,7 +73,8 @@ fn up_to_zones(way: &[V2], zones: &[Zone]) -> Vec<V2> {
             let f = [f64::from(w[0][0] - z.c[0]), f64::from(w[0][1] - z.c[1])];
             let (b, c) = (f[0] * d[0] + f[1] * d[1], f[0] * f[0] + f[1] * f[1] - z.r * z.r);
             let root = b * b - len2 * c;
-            if len2 > 0.0 && b < 0.0 && root >= 0.0 {
+            // a way that only touches the edge stays outside, as the movement itself allows
+            if len2 > 0.0 && b < 0.0 && root > EPS * len2 {
                 first = first.min(((-b - root.sqrt()) / len2).max(0.0));
             }
         }
@@ -121,18 +123,25 @@ impl Move<'_> {
         let (mut way, zones) = search(avoid_diff, true)?;
         // no way round the difficult ground: the way through it, which the move then pays with the 6" cap
         let through = avoid_diff && !arrives(&way);
-        let through_difficult = through && search(false, true).filter(|(w, _)| arrives(w)).map(|(w, _)| way = w).is_some();
+        let mut through_difficult = through && search(false, true).filter(|(w, _)| arrives(w)).map(|(w, _)| way = w).is_some();
         let mut held_up = false;
         if !arrives(&way) {
             // no way past the enemies: the way without their zones, walked up to the first of them
-            let open = search(avoid_diff, false).map(|(w, _)| w).filter(|w| arrives(w));
+            let found = |avoid_diff: bool| search(avoid_diff, false).map(|(w, _)| w).filter(|w| arrives(w));
+            // a wood and the enemies may both stand in the way: then once more through the difficult ground
+            let (clear, mut wooded) = (found(avoid_diff), None);
+            if clear.is_none() && avoid_diff {
+                wooded = found(false);
+            }
+            let through_open = wooded.is_some();
             let nearer = dist(*way.last()?, goal) < dist(centre, goal);
-            match open {
+            match clear.or(wooded) {
                 Some(open) => {
                     let held = up_to_zones(&open, &zones);
                     let still = dist(centre, *held.last()?) < NEARLY_STILL_IN;
                     if !(still && left_along(&open, *way.last()?) < left_along(&open, *held.last()?)) {
                         (way, held_up) = (held, true);
+                        through_difficult |= through_open;
                     }
                 }
                 None if nearer => {}

@@ -320,11 +320,32 @@ fn with_no_way_open_the_unit_walks_up_to_the_enemy_that_holds_it() {
 }
 
 #[test]
+fn a_wood_and_an_enemy_in_the_way_are_both_walked_up_to() {
+    // behind the passage a wood reaches across the table: the only way runs past the enemy and through it
+    let (start, marker, foe) = ((-6.0, -12.0), (-6.0, 12.0), (0.0, -6.0));
+    let mut t = one_passage(0.0);
+    t.pieces.push(((0.0, 3.0), (24.0, 3.0), terrain::FOREST));
+    let (end, _) = walk(&field(start, &[], &[foe], marker), &t.build(), marker, 6.0, WAY);
+    assert!(dist(start, foe) - dist(end, foe) >= 5.0, "came {:.2} nearer the passage", dist(start, foe) - dist(end, foe));
+    assert!(dist(end, foe) >= KEEP - 0.05, "inside the 1\" keep-off at {end:?}");
+}
+
+#[test]
+fn a_zone_the_way_only_touches_does_not_cut_it() {
+    // one enemy holds the passage, the other stands exactly its keep-off beside the way there
+    let (start, marker) = ((0.0, -15.0), (0.0, 12.0));
+    let foes = [(KEEP - 0.00001, -12.0), (0.0, -6.0)];
+    let (end, _) = walk(&field(start, &[], &foes, marker), &one_passage(0.0).build(), marker, 6.0, WAY);
+    // the walk rounds that enemy by a hair; cut at the touching point it would stop after 3"
+    assert!(dist(start, end) >= 5.5, "gave up legal ground, stands at {end:?}");
+}
+
+#[test]
 fn a_unit_already_at_the_enemy_stands() {
     let (start, marker, foe) = ((0.0, -6.0 - KEEP - 0.05), (0.0, 12.0), (0.0, -6.0));
     let (end, _) = walk(&field(start, &[], &[foe], marker), &one_passage(0.0).build(), marker, 6.0, WAY);
     assert!(dist(end, foe) >= KEEP - 0.05, "inside the 1\" keep-off at {end:?}");
-    assert!(dist(end, foe) <= dist(start, foe) + 0.05, "walked away to {end:?}");
+    assert!(dist(end, start) <= 0.05, "moved to {end:?}");
 }
 
 /// The band a marker order is granted, before any terrain cap, when the caller hands over the whole 12".
