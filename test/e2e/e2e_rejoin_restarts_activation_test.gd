@@ -1618,7 +1618,7 @@ func _cut_in_the_attack(told: Array) -> void:
 
 ## Mine has shot at the block Foe and waits for the saves, and its player's link breaks. This table is the host now.
 func _shot_at_a_block_is_cut(foe := _row("b", "Foe", 10), blocks := ["Foe"], by_card := false) -> void:
-	await _table("aofr", false, _row("a", "Mine", 5), foe)
+	await _table("aofr", false, _row("a", "Mine", 1 if by_card else 5), foe)
 	_t.need_epoch(AiActRecorder.EPOCH_AOFR_BLOCK_MOVE)
 	for called: String in blocks:
 		_t.main.opr_army_manager.form_regiment(_unit(called))
@@ -1627,7 +1627,7 @@ func _shot_at_a_block_is_cut(foe := _row("b", "Foe", 10), blocks := ["Foe"], by_
 	elif foe["size"] < 10:
 		_says(2, "sync_model_wounds", [_unit("Foe").unit_id, 0, 2, true])   # its owner's card, before the shot
 	assert_bool(await _t.start(_unit("Mine"))).is_true()
-	await _shoot("defense", false, [0, 1, 1, 1, 1] if by_card else [0, 0, 0, 0, 0, 0, 0, 1])
+	await _shoot("defense", false, [0, 1] if by_card else [0, 0, 0, 0, 0, 0, 0, 1])
 	await _cut_in_the_attack(_told())
 	_t.net.peer_to_slot = {1: 1, 2: 2, 3: 3}
 
