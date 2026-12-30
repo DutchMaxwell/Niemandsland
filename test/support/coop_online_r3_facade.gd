@@ -129,8 +129,11 @@ static func army_replace_locked(main: Node, slot: int) -> bool:
 
 
 static func deploy_done_one(main: Node) -> void:
-	var all := all_seats(main)
-	main._solo_deploy_human_done_one(all, main._solo_deploy_presence(all)["placed"])
+	deploy_done_one_seat(main, all_seats(main))
+
+
+static func deploy_done_one_seat(main: Node, seat: int) -> void:
+	main._solo_deploy_human_done_one(seat, main._solo_deploy_presence(seat)["placed"])
 
 
 static func newly_placed_all(main: Node) -> Array:
