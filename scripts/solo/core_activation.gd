@@ -1860,7 +1860,7 @@ static func record_spot(main, gu: GameUnit, target: GameUnit) -> bool:
 
 
 ## One activation through the core: ask, print the lines not printed yet, land, throw on the owner's tray, ask again.
-## `transcript` gains one faces entry per throw; `on_throw(kind, index)` runs before each throw (a test seam).
+## `transcript` gains one faces entry per throw; `on_throw(kind, index)` runs right before each throw, behind its card.
 ## `beat(event, answer, faces)` (step 42b, the table's presentation) is awaited before each throw ("throw"), after it
 ## ("thrown", with its faces) and at the last answer (its step name).
 ## Returns the core's last answer plus "steps" (calls), "core_us" (their total time) and "max_us" (the slowest).
@@ -1911,8 +1911,19 @@ static func drive(main, h: int, unit: GameUnit, transcript: Array, ai: bool,
 	var fallen := int(resume.get("fallen", 0))   # the landings of the answers so far
 	var attacked: bool = resume.get("attacked", false)    # a die of the attack itself has been thrown: what lands from here on is its effect
 	var owing: Array = resume.get("owing", [])    # the units this action has told `morale_owed` of
-	if not ai and resume.is_empty() and unit in [_shooting, _charging]:
+	# A target that has left the table is not attacked. Asked here and right before the first die of the strike itself, behind every wait.
+	var opens: bool = not ai and resume.is_empty() and unit in [_shooting, _charging]
+	if opens and TableWatch.stops(main, unit, transcript):
+		return {"step": "cancelled", "walk_back": true}
+	if opens:
 		AttackRecord.begin(main, h, unit, is_charge, start_models)
+	# What a stopped attack on this board threw and landed before its strike stands: the next action goes through it without the players.
+	var stands: Dictionary = (session as Dictionary).get("stands", {}) if session is Dictionary and not ai and h == int(session.get("handle", 0)) else {}
+	var given: Array = stands.get("given", []).duplicate()
+	var replies: Array = []   # the question and the answer of each die and each choice of this action
+	var stood := 0   # how many of them stand: a die, or a choice after which something landed or that stood already
+	var strikes := -1   # how many rolls of the strike itself came before the last one, below 0 = it was none of them
+	landed.merge(stands.get("landed", {}))
 	for step in MAX_STEPS:
 		# A question or another table's dice were waited for: the round, or the activation with its table, may be gone by now.
 		if step > 0 and (_tables != table_no or ((not ai or str(r.get("id", "")).begins_with("feat:")) and (
@@ -1966,14 +1977,16 @@ static func drive(main, h: int, unit: GameUnit, transcript: Array, ai: bool,
 		printed = maxi(printed, lines.size())
 		var prev_cl := _charge_landing
 		_charge_landing = prev_cl or is_charge
-		if attacked and (r.get("landings", []) as Array).size() > fallen and unit in [_shooting, _charging]:
+		if strikes >= 0 and (r.get("landings", []) as Array).size() > fallen and unit in [_shooting, _charging]:
 			if unit == _shooting: main._sync_unit_property(unit, "shot_round", round_no)   # before the wound itself
 			else: main._sync_unit_property(unit, "fought_round", round_no)
 		if not ai and not (attacked and is_charge):   # a melee has a test of its own, for its loser
 			for entry: Dictionary in (r.get("landings", []) as Array).slice(fallen):
 				owing.append(_owe_morale(main, main.opr_army_manager.game_units.get(str(entry["unit"]))))
 		fallen = (r.get("landings", []) as Array).size()
+		var had := landed.size()
 		await land_step(main, unit, r.get("landings", []), start_models, landed)
+		if landed.size() > had: stood = replies.size()
 		_charge_landing = prev_cl
 		if _tables == table_no:
 			AttackRecord.step(main, unit, transcript, landed, {"printed": printed, "fallen": fallen, "attacked": attacked, "probes": probes, "given": {"enforce": enforce, "spot": spot}}, owing)
@@ -2025,13 +2038,18 @@ static func drive(main, h: int, unit: GameUnit, transcript: Array, ai: bool,
 				"groups": r.get("groups", []), "blocked": r.get("blocked", 0),
 				"recommendation": r.get("recommendation", []), "faces": r.get("faces", []), "mark": r.get("mark", "")}
 			var option := ""
-			if id.get_slice(":", 0) != "parry_pick" or choice_enabled(id):
+			var before: Variant = _answered(given, [id, options])
+			if before != null:
+				option = before
+			elif id.get_slice(":", 0) != "parry_pick" or choice_enabled(id):
 				option = await ask_who_tests(main, owner, id, options) if id.begins_with("hero_morale:") \
 					else await main._owner_choice(owner, id, options, str(words.get("name", choice_purpose(id, transcript))), wounds,
 						_interference_context(main, cx) if interference else words.merged(_versatile_context(main, unit, transcript, id)).merged({"deadly": r.get("deadly", []), "parry": parry_ctx}),
 						AttackRecord.seat_of(resume, owner, id))
 			if is_charge and not ai and id.begins_with("post_melee:") and _charging != unit:
 				return {"step": "cancelled"}   # reset_all released the source handle during the prompt
+			replies.append([[id, options], option])
+			if before != null: stood = replies.size()
 			probes.erase(id)   # asked once: the answer follows, or the core's automatic pick stands
 			if answer_fits(id, options, option):
 				if interference and int(option) > 0:
@@ -2096,6 +2114,9 @@ static func drive(main, h: int, unit: GameUnit, transcript: Array, ai: bool,
 			return r
 		var owner := str(r["owner"])
 		var kind := str(r["kind"])
+		strikes = int(r.get("strike", -1))
+		var asked := [kind, owner, str(r.get("owner_key", "")), int(r["target"]), int(r["faces"])]
+		var known: Variant = _answered(given, asked) if strikes < 0 else null
 		var roller := _roller_of(main, unit, transcript, owner, str(r.get("owner_key", "")))
 		var label: String = "AI (%s)" % _shown_owner(roller, owner) if main._solo_is_ai_unit(roller) else main._roller_label(roller)
 		# CC-12b/12c: a cast leg is the tray's own kind with the table's leg and purpose; any other roll after the cast leg
@@ -2108,24 +2129,40 @@ static func drive(main, h: int, unit: GameUnit, transcript: Array, ai: bool,
 		if not cx.is_empty() and bool(cx["began"]) and mapped.is_empty() and kind != "dangerous":
 			await _cast_finish(main, cx)
 			_cast_leg_end(main, cx)
-		if on_throw.is_valid():
-			on_throw.call(kind, int(r["index"]))
 		if beat.is_valid() and mapped.is_empty():
 			await beat.call("throw", r, [])
 		if kind == "cast" and not cx.is_empty():
 			await _cast_throw(main, cx)
-		if str(r["kind"]) == "defense" and roller != unit and not main._solo_is_ai_unit(roller) \
+		if known == null and kind == "defense" and roller != unit and not main._solo_is_ai_unit(roller) \
 				and main._solo_i_own_unit(roller):   # step 42 (O21): a local defender sees its saves coming, as on the table
 			await main._solo_ask_saves(unit, roller, _shot_weapon(unit, lines), int(r["faces"]), int(r["target"]), 0)
-		if kind == "dangerous":
+		if opens and strikes <= 0:   # what is asked here still holds when the die is thrown, so every wait before it is waited out first
+			var until := Time.get_ticks_msec() + int(main.OWNER_REJOIN_WAIT_S * 1000.0)
+			while main._rejoin_handshake_pending() and not main._solo_i_own_unit(roller) and Time.get_ticks_msec() < until:
+				await main.get_tree().process_frame
+			await main._solo_tray_free()
+			if _tables != table_no or main.opr_army_manager.current_round != round_no: continue   # the next step says so
+			if session != null and not is_same(session, _sessions.get(unit.unit_id)): main._solo_stage_end(); return {"step": "cancelled"}   # Cancel has said so
+		if opens and strikes == 0 and TableWatch.stops(main, unit, transcript):
+			replies.resize(stood)
+			for key: Variant in landed.keys():   # only what has landed stands
+				if str(key).get_slice(":", 0) in ["move_kind", "teleport_to", "feat", "drained"]: landed.erase(key)
+			if session is Dictionary and not replies.is_empty():
+				session.merge({"stands": {"given": replies + given, "landed": landed}, "said_drop": session.get("said_drop", []) + lines.map(func(l: Dictionary) -> String: return str(l["text"]))}, true)
+			return {"step": "cancelled", "walk_back": replies.is_empty()}
+		if on_throw.is_valid():
+			on_throw.call(kind, int(r["index"]))
+		if kind == "dangerous" and known == null:
 			# #3858: the core rolls a Dangerous test with no sentence (P4.D-19); the table names the test the core asked for, with
 			# its dice count, before the dice line. A later move's test may be another unit's; a Hero whose unit fell is named himself.
 			main._solo_log_dangerous_test(roller, int(r["faces"]))
 		var leg_before: String = main._solo_leg
 		if not mapped.is_empty():
 			main._solo_leg = str(mapped[1])   # AI-G4 H1a: dice.jsonl's `leg` of the roll
-		var faces: Array = await main._owner_roll(roller, int(r["faces"]), int(r["target"]), tray_kind, purpose,
+		var faces: Array = known if known != null else await main._owner_roll(roller, int(r["faces"]), int(r["target"]), tray_kind, purpose,
 			{"label": label, "what": purpose if not purpose.is_empty() else "%s dice" % kind}, AttackRecord.seat_of(resume, roller, kind))
+		replies.append([asked, faces])
+		stood = replies.size()
 		main._solo_leg = leg_before
 		transcript.append({"t": "faces", "faces": faces})
 		attacked = attacked or (mapped.is_empty() and kind not in MOVEMENT_KINDS)
@@ -2141,6 +2178,12 @@ static func drive(main, h: int, unit: GameUnit, transcript: Array, ai: bool,
 	push_error("CoreActivation.drive: %s still needs dice after %d steps" % [unit.get_name(), MAX_STEPS])
 	r.merge({"steps": MAX_STEPS, "core_us": core_us, "max_us": max_us}, true)
 	return r
+
+
+## Takes the first answer to `asked` out of `given`; null = there is none, the players say it.
+static func _answered(given: Array, asked: Array) -> Variant:
+	var at := given.map(func(reply: Array) -> Array: return reply[0]).find(asked)
+	return given.pop_at(at)[1] if at >= 0 else null
 
 
 ## Whether `transcript` says the table paid the activation's pre-attack beats (`paid` entry, `beats` true): then the core does
@@ -4025,7 +4068,7 @@ static func land_step(main, active: GameUnit, landings: Array, start_models: Arr
 		var died: Array[ModelInstance] = []
 		for lm in entry["models"]:
 			var slot := int(lm["slot"])
-			var landed_key := "%d:%s:%d" % [event, entry["unit"], slot]
+			var landed_key := "%d:%s:%d:%d" % [event, entry["unit"], slot, lm["wounds_left"]]
 			if done.has(landed_key):
 				continue   # a repeat; the model may stand elsewhere by now (Ethereal, Dash place it at the activation's end)
 			var m: ModelInstance = _model_at(start_models, lgu, lm["at"]) if lgu != null else null
@@ -4141,14 +4184,13 @@ static func _regiment_picks(gu: GameUnit, by_slot: Array, core_w: Array, known :
 ## move to the core's positions with the table's own writer (`_apply_model_positions`), and their start entries follow them, so
 ## a later landing of the same activation (the volley's, `at` = the pushed position) finds them. Landed once (`done`).
 static func _land_push(main, gu: GameUnit, to: Array, start_models: Array, done: Dictionary, key: String, pose: Dictionary) -> void:
-	if done.has(key):
-		return
+	var landed := done.has(key)   # by an attack that was stopped: only the places the core names are taken up again
 	done[key] = null
 	var alive: Array = _models_by_slot(start_models, gu).filter(func(m: ModelInstance) -> bool: return m.is_alive)
 	if alive.size() != to.size():
-		push_error("CoreActivation.land_step: %s was pushed with %d models in the core, the table holds %d" % [gu.get_name(), to.size(), alive.size()])
+		if not landed: push_error("CoreActivation.land_step: %s was pushed with %d models in the core, the table holds %d" % [gu.get_name(), to.size(), alive.size()])
 		return
-	main.solo_controller._apply_model_positions(alive, to, [], pose)
+	if not landed: main.solo_controller._apply_model_positions(alive, to, [], pose)
 	for e in start_models:
 		var i := alive.find(e["model"])
 		if i >= 0:
@@ -5938,6 +5980,7 @@ static func human_shoot(main, attacker: GameUnit, target: GameUnit, on_throw: Ca
 	if s.is_empty():
 		push_error("human_shoot: %s has no session after the door let it through" % attacker.get_name())
 		return true
+	if TableWatch.gone(main, attacker, target): return true
 	if auto:
 		var p := place(main, attacker, mode, {})
 		if not bool(p.get("ok", false)) or table_struck(attacker):
@@ -6004,6 +6047,8 @@ static func human_shoot_split(main, attacker: GameUnit, target_a: GameUnit, targ
 		return false
 	if s.is_empty():
 		push_error("human_shoot_split: %s has no session after the door let it through" % attacker.get_name())
+		return true
+	if TableWatch.gone(main, attacker, target_a) or TableWatch.gone(main, attacker, target_b) or not await ground_test(main, attacker):
 		return true
 	var parts: Array = [
 		{"target": target_a, "shots": _human_shots(main, attacker, target_a, 0, []).filter(
@@ -6207,6 +6252,28 @@ static func _merge_paid(t: Array, patch: Dictionary) -> void:
 	else:
 		t.insert(1, {"t": "paid", "start": false, "dangerous": false, "beats": false}.merged(patch, true))
 
+## What a player's charge sends to the core: the open transcript, where the models stand, and the charge.
+static func _charge_tape(main, attacker: GameUnit, target: GameUnit, s: Dictionary, auto: bool) -> Array:
+	var t: Array = _tape(main, attacker, s) if not s.is_empty() else [{"t": "begin"}]
+	if auto:
+		t = t.filter(func(e: Dictionary) -> bool: return str(e["t"]) != "placed")
+	elif not t.any(func(e: Dictionary) -> bool: return str(e["t"]) == "placed"):
+		t.append({"t": "placed", "positions": attacker.get_alive_models_with_attached().map(func(m: ModelInstance) -> Vector3: return main.object_manager.resting_position(m.node)), "trails": []})
+	if not main.object_manager._strict_movement_enforced():   # the players let a move run over: the row says it, so the last step is free too
+		t = t.map(func(e: Dictionary) -> Dictionary: return e.merged({"free": true}) if str(e["t"]) == "placed" else e)
+	# M4a: the core takes the charged unit's Hit & Run step for an AI-owned unit; a player's own unit is the player's drag.
+	return t + [{"t": "intent", "kind": AiDecision.Action.CHARGE, "charge": target.unit_id, "no_step": true,
+		"no_defender_step": not main._solo_is_ai_unit(target)}]
+
+
+## Whether the core takes this charge and a die of the way comes first in it.
+static func _charge_tests_way(main, core: Object, attacker: GameUnit, target: GameUnit, s: Dictionary) -> bool:
+	var r: Dictionary = core.step_activation(int(s["handle"]), attacker.unit_id, _charge_tape(main, attacker, target, s, false),
+		main.object_manager._strict_movement_enforced())
+	if str(r["step"]) == "done": core.release(int(r.get("handle", 0)))
+	return str(r["step"]) == "need_roll" and str(r["kind"]) in MOVEMENT_KINDS
+
+
 static func human_charge(main, attacker: GameUnit, target: GameUnit, auto := false, picked: Variant = null) -> bool:
 	if cast_pending(main, attacker):
 		return true   # refused, not a free roll
@@ -6217,6 +6284,7 @@ static func human_charge(main, attacker: GameUnit, target: GameUnit, auto := fal
 	main._ensure_solo_controller()
 	var core: Object = (main.solo_controller as SoloController)._core_node_ready() if main.solo_controller != null else null
 	if core == null: return false
+	if TableWatch.gone(main, attacker, target): return true
 	var s: Dictionary = _sessions.get(attacker.unit_id, {})
 	var tu: GameUnit = main._solo_combat_unit(target)
 	var recapture := auto or s.is_empty() or cast_this_activation(attacker) or int(attacker.unit_properties.get("reanimated_round", -1)) == int(main.opr_army_manager.current_round)
@@ -6231,10 +6299,11 @@ static func human_charge(main, attacker: GameUnit, target: GameUnit, auto := fal
 			main._show_toast(str(before.reason))
 			return true
 	var tested := ground_tested(attacker)
-	if recapture and not auto and not s.is_empty() and not await ground_test(main, attacker):
-		return true   # the board captured below reads the test as paid, so it is rolled first
+	# A board captured below reads the test as paid, so it is rolled first; else only for a charge the core takes: a refused one costs none.
+	if not auto and not s.is_empty() and (recapture or _charge_tests_way(main, core, attacker, target, s)) and not await ground_test(main, attacker):
+		return true
 	if not tested and ground_tested(attacker): before = {}   # Dice committed the walk.
-	var t: Array = _tape(main, attacker, s) if not s.is_empty() else [{"t": "begin"}]
+	var t := _charge_tape(main, attacker, target, s, auto)
 	var h := int(s.get("handle", 0))
 	var temp_h := 0
 	if not auto:
@@ -6251,18 +6320,13 @@ static func human_charge(main, attacker: GameUnit, target: GameUnit, auto := fal
 			return false
 		h = temp_h
 		# The table paid the start and the Dangerous test; no table runs a player's pre-attack beats (one-core-beats DOOR-2b), so
-		# the core resolves them with the charge (a Spotter's 4+, Mend, ...): paid beats here skipped them without a word.
-		var paid := {"start": true, "dangerous": true, "beats": false, "pre_melee": [0, maxi(0, pre_w - main._solo_unit_wounds_now(tu))]}
+		# the core resolves them with the charge (a Spotter's 4+, Mend, ...): paid beats here skipped them without a word. But those that a
+		# stopped attack has rolled are on this board already.
+		var rolled: bool = (s.get("stands", {}).get("given", []) as Array).any(func(e: Array) -> bool: return e[1] is Array and e[0][0] not in MOVEMENT_KINDS)
+		var paid := {"start": true, "dangerous": true, "beats": rolled, "pre_melee": [0, maxi(0, pre_w - main._solo_unit_wounds_now(tu))]}
 		_merge_paid(t, paid.merged(wounds_start(main, attacker)))
-	if auto:
-		t = t.filter(func(e: Dictionary) -> bool: return str(e["t"]) != "placed")
-	elif not t.any(func(e: Dictionary) -> bool: return str(e["t"]) == "placed"):
-		t.append({"t": "placed", "positions": attacker.get_alive_models_with_attached().map(func(m: ModelInstance) -> Vector3: return main.object_manager.resting_position(m.node)), "trails": []})
-	if not main.object_manager._strict_movement_enforced():   # the players let a move run over: the row says it, so the last step is free too
-		t = t.map(func(e: Dictionary) -> Dictionary: return e.merged({"free": true}) if str(e["t"]) == "placed" else e)
-	# M4a: the core takes the charged unit's Hit & Run step for an AI-owned unit; a player's own unit is the player's drag.
-	t.append({"t": "intent", "kind": AiDecision.Action.CHARGE, "charge": target.unit_id, "no_step": true,
-		"no_defender_step": not main._solo_is_ai_unit(target)})
+	elif ground_tested(attacker):
+		_merge_paid(t, wounds_start(main, attacker))   # its wounds count in the melee's result
 	await TeleportLanding.offer(main, attacker, t, {} if auto else s, target)
 	if auto: t.append({"t": "choice", "id": "post_melee:%s" % attacker.unit_id, "option": "auto"})
 	elif s.has("pick_line"): main._log_rule_event(BattleLog.Category.MOVEMENT, str(s["pick_line"]))
@@ -6278,6 +6342,7 @@ static func human_charge(main, attacker: GameUnit, target: GameUnit, auto := fal
 	AttackRecord.end(main, record)
 	if str(r["step"]) == "cancelled":
 		if temp_h != 0: core.release(temp_h)
+		if r.get("walk_back", false): _return_walk(main, attacker, s, before)   # a die on the way has committed the walk
 		if _charging == attacker:
 			_charging = null
 			_skip_post_melee = ""
