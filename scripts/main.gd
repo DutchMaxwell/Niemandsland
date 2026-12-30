@@ -21904,7 +21904,7 @@ func _aura_picks_before_deployment(partner_started := false) -> Node:
 		return null
 	panel = preload("res://scenes/aura_picks/panel.tscn").instantiate()
 	add_child(panel)
-	panel.begin(self, pending, _aura_my_seat())
+	panel.begin(self, pending, _aura_my_seat(), partner_started)
 	return panel
 
 

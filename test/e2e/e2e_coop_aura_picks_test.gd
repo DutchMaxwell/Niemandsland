@@ -105,12 +105,12 @@ func _boot_table(slot: int, host: bool, ai_seat := true) -> Dictionary:
 	return table
 
 
-func _add_units(t: Dictionary, ai_seat := true, p2_aura := true) -> void:
+func _add_units(t: Dictionary, ai_seat := true, p2_aura := true, p1_aura := true) -> void:
 	var main: Node = t["main"]
 	AiActRecorder.rules_epoch = 197
 	main.opr_army_manager.rules_automation = RulesAutomation.Level.MANUAL if ai_seat else RulesAutomation.Level.AUTOMATIC
 	var rows := [
-		["Bearer", 1, [RULE], 50, 0.0],
+		["Bearer", 1, [RULE] if p1_aura else [], 50, 0.0],
 		["Veteran", 1, [], 60, 4.0],
 		["Warrior", 1, [], 35, 8.0],
 		["Elite", 1, [], 60, 12.0],
@@ -338,6 +338,79 @@ func test_one_sided_manual_card_opens_for_a_guest_without_a_choice(timeout := 12
 	_close_tables()
 
 
+## The player without a choice opens a card first and must tell the partner. The partner's card
+## opens in Manual, both reveal the same grants, and the cards close before the Ready vote counts.
+func _no_choice_opens_first(host_without_choice: bool) -> void:
+	var a := await _boot_table(1, true, false)
+	var b := await _boot_table(2, false, false)
+	_add_units(a, false, host_without_choice, not host_without_choice)
+	_add_units(b, false, host_without_choice, not host_without_choice)
+	var opener := a if host_without_choice else b
+	var picker := b if host_without_choice else a
+	var opener_peer := 1 if host_without_choice else 42
+	var picker_peer := 42 if host_without_choice else 1
+	assert_object(_panel(opener)).override_failure_message("the no-choice opener has no card").is_null()
+	RollOffFacade.new(opener["main"]).press_start_game()
+	assert_object(_panel(opener)).override_failure_message(
+		"Ready did not open the no-choice card").is_not_null()
+	var opener_frames: Array = opener["fake"].sent.filter(
+		func(f: Dictionary) -> bool: return str(f["t"]) in ["aura_ready", "aura_picks"])
+	assert_array(opener_frames).override_failure_message(
+		"the no-choice opener told the partner nothing").has_size(1)
+	assert_str(str(opener_frames[0]["t"]) if not opener_frames.is_empty() else "").is_equal("aura_ready")
+	_third_player_joins(a, b)
+	assert_int(a["main"].opr_army_manager.rules_automation).is_equal(RulesAutomation.Level.MANUAL)
+	assert_int(b["main"].opr_army_manager.rules_automation).is_equal(RulesAutomation.Level.MANUAL)
+	assert_object(_panel(picker)).override_failure_message(
+		"the partner's card opened before the no-choice frame arrived").is_null()
+	_deliver_aura(opener, picker, opener_peer)
+	await get_tree().process_frame
+	assert_object(_panel(picker)).override_failure_message(
+		"the no-choice opener's frame did not open the partner's card in Manual").is_not_null()
+	if _panel(picker) == null:
+		await E2EBoot.settle(get_tree())
+		_close_tables()
+		return
+	RollOffFacade.new(picker["main"]).press_start_game()
+	_pick(picker, "Foe" if host_without_choice else "Veteran")
+	_press(picker, "Confirm")
+	_deliver_aura(picker, opener, picker_peer)
+	await get_tree().process_frame
+	for t in [a, b]:
+		assert_bool(bool(_panel(t).get("_revealed"))).override_failure_message(
+			"a table did not reveal after the no-choice opener's partner confirmed").is_true()
+	assert_bool(_army_state(a) == _army_state(b)).override_failure_message(
+		"the two tables did not land the same aura picks").is_true()
+	var bearer := "Captain" if host_without_choice else "Bearer"
+	var target := "Foe" if host_without_choice else "Veteran"
+	for t in [a, b]:
+		_assert_pick(t, bearer, target)
+	_press(a, "Continue")
+	_press(b, "Continue")
+	assert_object(_panel(a)).override_failure_message("A's card stayed after Continue").is_null()
+	assert_object(_panel(b)).override_failure_message("B's card stayed after Continue").is_null()
+	assert_bool(RollOffFacade.new(a["main"]).start_gate_refuses()).override_failure_message(
+		"the host start gate still refuses after the cards closed").is_false()
+	assert_bool(RollOffFacade.new(b["main"]).start_gate_refuses()).override_failure_message(
+		"the guest start gate still refuses after the cards closed").is_false()
+	RollOffFacade.new(a["main"]).press_start_game()
+	RollOffFacade.new(b["main"]).press_start_game()
+	assert_bool(a["main"].network_manager.is_local_ready()).override_failure_message(
+		"the host could not press Ready after the cards closed").is_true()
+	assert_bool(b["main"].network_manager.is_local_ready()).override_failure_message(
+		"the guest could not press Ready after the cards closed").is_true()
+	await E2EBoot.settle(get_tree())
+	_close_tables()
+
+
+func test_no_choice_guest_opens_first_and_the_host_follows_in_manual(timeout := 120000) -> void:
+	await _no_choice_opens_first(false)
+
+
+func test_no_choice_host_opens_first_and_the_guest_follows_in_manual(timeout := 120000) -> void:
+	await _no_choice_opens_first(true)
+
+
 ## Both cards are open under Automatic, P3 joins to Manual, P1 confirms, then P2 reconnects
 ## before the grace period ends. The host's repeated ready frame opens P2's card again in Manual.
 func test_reconnect_in_manual_opens_the_guest_card_again_and_both_reveal(timeout := 120000) -> void:
@@ -371,6 +444,8 @@ func test_reconnect_in_manual_opens_the_guest_card_again_and_both_reveal(timeout
 	assert_object(_panel(b)).override_failure_message("B's restored card did not close").is_null()
 	host_net.peer_to_slot[42] = 2
 	var attempt := host_net.table_number.sent_to([42])
+	a["main"].aura_attempt = attempt
+	b["main"].aura_attempt = attempt
 	a["fake"].sent.clear()
 	RollOffFacade.new(a["main"]).deliver("table_stands", {"attempt": attempt}, 42)
 	await get_tree().process_frame
