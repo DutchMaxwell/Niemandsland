@@ -93,6 +93,117 @@ func test_a_guest_asks_the_host(link: bool, test_parameters := [[true], [false]]
 		assert_array(_sorts()).override_failure_message("the guest sends the word on").is_equal([1])
 
 
+## What a hand can change on Foe and what the sort takes back: figures, places, counters, markers.
+func _all_of_foe() -> Array:
+	var foe := _foe()
+	return [foe.is_activated, foe.is_fatigued, foe.is_shaken, foe.casts_current] + foe.models.map(func(m: ModelInstance) -> Array:
+		return [m.is_alive, m.wounds_current, m.markers.duplicate(), m.node.global_position.snappedf(0.001), snappedf(m.node.rotation.y, 0.001)])
+
+
+func _key(code: Key, down: bool, shift := false) -> void:
+	var k := InputEventKey.new()
+	k.keycode = code
+	k.shift_pressed = shift
+	k.pressed = down
+	_t.main.get_viewport().push_input(k)
+	await _t.runner.simulate_frames(6)
+
+
+func _pick_foe() -> void:
+	_t.main.object_manager.deselect_all()
+	for m: ModelInstance in _foe().models:
+		_t.main.object_manager._add_to_selection(m.node)
+	await _t.runner.simulate_frames(1)
+
+
+## One press that changes Foe, as far as the table lets it.
+func _hand(way: String) -> void:
+	var om: Node = _t.main.object_manager
+	await _pick_foe()
+	match way:
+		"delete":
+			await _key(KEY_DELETE, true)
+			await _key(KEY_DELETE, false)
+		"turn":
+			await _key(KEY_R, true, true)
+			await _key(KEY_R, false)
+		"drag":
+			om._start_dragging(Vector2(400, 300))
+			om._update_drag(Vector2(460, 340))
+			await _t.runner.simulate_frames(2)
+			om._stop_dragging()
+		_:
+			_t.main.unit_dock._presented_unit = _foe()
+			_t.main.unit_dock._card_action(way)
+	await _t.runner.simulate_frames(6)
+
+
+## From the wish to the host's word no hand changes a guest's table: at the host the change would follow the sort and stay, and here the word
+## would take it back. The next press after the word counts, and goes out.
+func test_no_hand_changes_the_table_before_the_hosts_word(way: String, test_parameters := [["delete"], ["drag"], ["turn"], ["fatigued"],
+		["shaken"]]) -> void:
+	await _table(false)
+	ReplacedTable.sort_table(_t.main)
+	await _t.runner.simulate_frames(3)
+	var before := _all_of_foe()
+	_t.net.wire.clear()
+	await _hand(way)
+	assert_array(_all_of_foe()).override_failure_message("%s changed the table" % way).is_equal(before)
+	assert_array(_t.net.wire).override_failure_message("%s went out behind the wish: %s" % [way, _t.net.wire]).is_empty()
+	assert_bool(_t.toast_shows("Wait until the host has sorted the table.")).is_equal(way != "drag")
+	_says(1, "sync_sort_table")
+	assert_array(_all_of_foe()).is_equal(before)
+	await _hand(way)
+	assert_array(_all_of_foe()).override_failure_message("%s is still held" % way).is_not_equal(before)
+
+
+## What a guest holds or has open when it presses OK is put back and closed first: nothing of it comes behind the wish.
+func test_what_is_in_the_hand_goes_back_before_the_wish(what: String, test_parameters := [["drag"], ["turn"], ["wounds"], ["casts"]]) -> void:
+	await _table(false)
+	var om: Node = _t.main.object_manager
+	var radial: Node = _t.main.radial_menu_controller
+	var before := _all_of_foe()
+	var is_open := func() -> bool: return om._is_dragging or om.group_turn_is_held() or radial.wounds_dialog.visible or radial.casts_dialog.visible
+	await _pick_foe()
+	match what:
+		"drag":
+			om._start_dragging(Vector2(400, 300))
+			om._update_drag(Vector2(460, 340))
+		"turn": await _key(KEY_R, true, true)
+		"wounds": radial.card_open_wounds(_foe())
+		"casts": radial.card_open_casts(_foe())
+	await _t.runner.simulate_frames(3)
+	assert_bool(is_open.call()).override_failure_message("fixture: nothing is held or open").is_true()
+	ReplacedTable.sort_table(_t.main)
+	_t.net.wire.clear()
+	assert_bool(is_open.call()).is_false()
+	om._stop_dragging()
+	await _key(KEY_R, false)
+	assert_array(_all_of_foe()).is_equal(before)
+	assert_array(_t.net.wire).override_failure_message("behind the wish: %s" % [_t.net.wire]).is_empty()
+
+
+## The hand is free again with the host's word, with its no, with the host's table after a lost link, and at the latest after five seconds.
+func test_the_wait_ends(how: String, test_parameters := [["word"], ["no"], ["link"], ["time"]]) -> void:
+	await _table(false)
+	var state := _full_table([], ["room", 2], 1)
+	ReplacedTable.sort_table(_t.main)
+	assert_bool(_t.main.copy_refuses()).is_true()
+	assert_str(_t.main.only_to_look_at()).override_failure_message("another seat's answer waits too").is_empty()
+	match how:
+		"word": _says(1, "sync_sort_table")
+		"no": _says(1, "sync_log_event", [BattleLog.Category.GENERAL, "Sort Table: not now. " + HandWounds.WAIT, false, ""])
+		"link":
+			ReplacedTable.link_drops(_t.main)
+			ReplacedTable.build_full_table(_t.main, state)
+			await _the_table_stands()
+		"time":
+			await get_tree().create_timer(4.0, true, false, true).timeout
+			assert_bool(_t.main.copy_refuses()).override_failure_message("free before the host has answered").is_true()
+			await get_tree().create_timer(1.2, true, false, true).timeout
+	assert_bool(_t.main.copy_refuses()).is_false()
+
+
 ## The host sorts when it handles a guest's wish, here behind the army of that guest, and tells everybody. A figure of another guest that
 ## falls while the wish waits is back at the host and at every guest, and one that falls after the word is off.
 func test_every_table_has_the_hosts_order() -> void:

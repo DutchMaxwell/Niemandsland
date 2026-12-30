@@ -3668,9 +3668,21 @@ func only_to_look_at() -> String:
 	return "Wait until the host's table stands here again." if away or building else ""
 
 
+const SORT_ASKED := "Wait until the host has sorted the table."
+const SORT_REFUSED := "Sort Table: not now. " + HandWounds.WAIT
+const SORT_WAIT_MS := 5000
+var _sort_asked_until := 0   # the host is asked to sort this table: until its word is here, its no, the end of the link, or this time
+
+## Why no hand may change this table now, "" when it may. The sort takes back places, wounds, markers, casts and activations: what a hand did
+## after the wish would stand at the host and be gone here. An answer of another seat asks `only_to_look_at` and does not wait.
+func hand_waits() -> String:
+	var why := only_to_look_at()
+	return SORT_ASKED if why.is_empty() and Time.get_ticks_msec() < _sort_asked_until else why
+
+
 ## The one gate: every way that changes a figure, a counter or the board asks here, and the player hears the same.
 func copy_refuses() -> bool:
-	var why := only_to_look_at()
+	var why := hand_waits()
 	if not why.is_empty():
 		_show_toast(why)
 	return not why.is_empty()
@@ -3679,6 +3691,7 @@ func copy_refuses() -> bool:
 ## The link to the others is broken: no start outlives it. At a guest nothing new begins until the host's table stands here again.
 func _host_goes_away() -> void:
 	ActionReservation.reset()
+	_sort_asked_until = 0
 	if network_manager.is_host:
 		return
 	_host_lost_after = _states_arrived
@@ -3701,7 +3714,7 @@ func _let_go() -> void:
 ## An edit key of a copy. F only shows arcs and ranges; a bare letter that needs Ctrl or Shift to edit is a camera key or none.
 func _copy_refuses_key(event: InputEventKey) -> bool:
 	var bare := not event.ctrl_pressed and not event.shift_pressed
-	return not only_to_look_at().is_empty() and event.keycode != KEY_F and not (bare and event.keycode in [KEY_A, KEY_C, KEY_D, KEY_V, KEY_Y, KEY_Z]) \
+	return not hand_waits().is_empty() and event.keycode != KEY_F and not (bare and event.keycode in [KEY_A, KEY_C, KEY_D, KEY_V, KEY_Y, KEY_Z]) \
 		and copy_refuses()
 
 
@@ -14578,15 +14591,22 @@ func _do_sort_table() -> void:
 		return
 	if not network_manager.follows_a_host():
 		object_manager.sort_table()
-	elif not network_manager.ask_for_sort():   # a guest's table is sorted by the host's word alone
+		return
+	object_manager.put_down(true, true)   # a guest's table is sorted by the host's word alone: no hand holds or changes anything until then
+	radial_menu_controller.close_menu()
+	radial_menu_controller.close_dialogs()
+	if network_manager.ask_for_sort():
+		_sort_asked_until = Time.get_ticks_msec() + SORT_WAIT_MS
+	else:
 		_show_toast("The table is not sorted: no connection to the host.")
 
 
 ## At the host a guest's wish: it sorts now and tells everybody, or says to all that an attack is open. At a guest the host's word.
 func _on_remote_sort_table() -> void:
 	if network_manager.is_host and CoreActivation.attack_open(self):
-		_log_rule_event(BattleLog.Category.GENERAL, "Sort Table: not now. " + HandWounds.WAIT)
+		_log_rule_event(BattleLog.Category.GENERAL, SORT_REFUSED)
 	else:
+		_sort_asked_until = 0
 		object_manager.sort_table(network_manager.is_host)
 
 
@@ -16173,6 +16193,8 @@ func table_warn_at_end(gu: GameUnit) -> void:
 ## A rules line from a peer. Written straight into the log — never re-broadcast, or two clients would
 ## bounce the same line at each other forever.
 func _on_remote_log_event(category: int, text: String, ai: bool, detail: String) -> void:
+	if text == SORT_REFUSED:
+		_sort_asked_until = 0
 	if battle_log == null or text.is_empty():
 		return
 	battle_log.log_event(category, text, ai, detail)
