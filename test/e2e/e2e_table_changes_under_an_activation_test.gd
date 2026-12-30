@@ -384,7 +384,7 @@ func test_a_walked_unit_in_the_other_hand_shoots(what: String, test_parameters :
 	assert_float(held.global_position.distance_to(to)).override_failure_message("fixture: no preview").is_less(0.001)
 	assert_str(str(CoreActivation.shoot_verdict(_t.main, _mine, _foe).get("refused", ""))).is_empty()
 	assert_float(held.global_position.distance_to(to)).override_failure_message("the read moved it out of the hand").is_less(0.001)
-	assert_bool(SkirmishTable.next_dice(_t.main, [1, 1])).is_true()   # misses: nobody is asked for saves
+	assert_bool(SkirmishTable.next_dice(_t.main, [1, 1, 1])).is_true()   # misses: nobody is asked for saves
 	await _t.shoot(_mine, _foe)
 	assert_int(_t.count(STOPS)).override_failure_message("%s" % [_t.lines]).is_equal(0)
 	assert_int(_t.count(SAYS)).override_failure_message("%s" % [_t.lines]).is_equal(1)
