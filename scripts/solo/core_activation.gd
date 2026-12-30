@@ -1698,10 +1698,18 @@ static func replacing(gu: GameUnit) -> bool:
 
 ## Enter (true) or Esc (false) while the rest is placed; true = the key is taken.
 static func finish_replace_pick(done: bool) -> bool:
-	if replace_pick.is_empty():
+	if not place_is_asked():
 		return false
-	(replace_pick["out"] as Array).append("done" if done else "auto")
+	(last_card.loose if replace_pick.is_empty() else replace_pick["out"] as Array).append("done" if done else "auto")
 	return true
+
+
+static var last_card: Node   # the card of the open last move of an activation
+
+
+## Whether a place on the table waits for its Enter or Esc: of a question, or of the last move of an activation.
+static func place_is_asked() -> bool:
+	return not replace_pick.is_empty() or (is_instance_valid(last_card) and not last_card.is_queued_for_deletion())
 
 
 ## Esc while the push spot is asked: no push (true = the key is taken).
@@ -3223,8 +3231,11 @@ static func ai_transcript(main, unit: GameUnit, report: Dictionary, target: Game
 		paid_entry["bounding_in"] = report["bounding_in"]
 	var placed := {"t": "placed", "positions": at, "trails": trails}
 	var block := _ai_block(main.solo_controller, unit)
-	if not block.is_empty():
-		placed["pose"] = block.pose
+	var pose: Dictionary = block.get("pose", {})
+	if block.is_empty() and not whole_unit_shaken(unit):   # a block names its pose; a Shaken one's would read as its own turn
+		pose = _block_drop_pose(main, unit)
+	if not pose.is_empty():
+		placed["pose"] = pose
 	var tape := [{"t": "begin"}] + ([paid_entry] if start_paid_input else [])
 	if report.get("disembarked", false):
 		tape.append({"t": "exited"})   # The board was captured after the exit, which spent the move.
@@ -6721,6 +6732,10 @@ static func _last_move(gu: GameUnit) -> Dictionary:
 	return (_sessions.get(host.unit_id, {}) as Dictionary).get("last_move", {}) if host != null else {}
 
 
+static func open_last_move(gu: GameUnit) -> Dictionary:
+	return _last_move(gu)
+
+
 ## True while `gu` has all but its last move behind it: its activation is still open, the drag has that move's own inches and
 ## the next End closes it.
 static func last_move_open(gu: GameUnit) -> bool:
@@ -6824,6 +6839,8 @@ const STOOD_IN := 0.1
 
 
 static func _begin_last_move(main, gu: GameUnit, inches: float, rule: String, what: String, step := false, own := {}) -> void:
+	if main.undo_manager != null:
+		main.undo_manager.expire_move_takebacks()   # the move before the shot stands; from here Ctrl+Z takes back this one
 	var from := {}
 	var back: Dictionary = at_rest(main.solo_controller, _step_start.bind(main, gu))
 	for id: int in back["rows"]:
@@ -6831,13 +6848,12 @@ static func _begin_last_move(main, gu: GameUnit, inches: float, rule: String, wh
 	_sessions[gu.unit_id]["last_move"] = {"rule": rule, "in": inches, "step": step, "own": own, "from": from, "back": back if step else {}, "was": int(gu.unit_properties.get("hit_and_run_round", -1)),
 		"mark": main.move_trails.ledger.entries.size() if main.move_trails != null else 0}
 	_sessions[gu.unit_id]["dice"] = true
-	if main.undo_manager != null:
-		main.undo_manager.expire_move_takebacks()   # the move before the shot stands; from here Ctrl+Z takes back this one
 	var msg := "%s — drag%s, then press End" % [what, " up to %.0f\"" % inches if own.is_empty() else ""]
 	main._log_rule_event(BattleLog.Category.MOVEMENT, msg)
-	main._show_toast(msg)
 	if step:
 		_tell_start(main, gu)   # before the first drag: a held figure shows at the other tables ahead of its drop
+	load("res://scripts/hud/block_choice.gd").new(gu, null, false, inches if own.is_empty() else 0.0, false, what + ".",
+		"After shooting" if step else "Dash").ask_last_move(main, _last_move(gu))
 
 
 ## A block for its way back: the tray, its centre and facing, and the middle of its front edge. Ranks that fall later leave the front there.
@@ -7159,7 +7175,7 @@ static func _land_core_moves(main, gu: GameUnit, r: Dictionary, what: String) ->
 
 static func unit_move(sc: SoloController, unit: GameUnit, kind: int, goal: Vector3, target: GameUnit, band_in: float,
 		player := false) -> Dictionary:
-	var h := move_board(sc, null, sc._walk_start if kind != CAP_CHARGE else 0.0)
+	var h := move_board(sc, null, sc._walk_start)
 	if h == 0:
 		return {"ok": false, "reason": "the core could not read the board"}
 	var r := ask_move(sc, h, unit, kind, goal, target, band_in, player)
@@ -7719,8 +7735,8 @@ static func far_in(band_in: Variant) -> float:
 ## frees it), 0 = capture one here.
 static func charge_gate(sc: SoloController, unit: GameUnit, target: GameUnit, band_in: Variant, gap_in: float, h := 0) -> Dictionary:
 	var own := h == 0
-	if own:
-		h = capture_sc(sc)
+	if own:   # with the inches the unit rolled at its start: the player's are in the session
+		h = move_board(sc, null, start_inches(acting(unit)) if _sessions.has(acting(unit).unit_id) else sc._walk_start)
 	var r: Dictionary = {}
 	if h != 0:
 		var core: Object = sc._core_node_ready()

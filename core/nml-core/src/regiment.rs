@@ -357,12 +357,35 @@ fn seats_at(state: &State, u: usize, start_frontage: usize, frontage: usize) -> 
 }
 
 /// The slots of block `u`'s own models, now `b`, as they stand with its living joined heroes: the places its frame reads.
-/// The tests hold the door's places against them; a move keeps each model where it stands.
-#[cfg(test)]
+/// A move keeps each model where it stands.
 pub(crate) fn own_slots(state: &State, u: usize, b: &Block) -> Vec<[f64; 2]> {
     let (seats, heroes) = seats_at(state, u, usize::from(b.start_frontage), usize::from(b.frontage));
     let bases: Vec<[f64; 2]> = heroes.iter().map(|&h| base_m(state, h).into()).collect();
     slots_of(base_m(state, u).into(), &bases, &seats)[..seats.hosts.len()].to_vec()
+}
+
+/// Where a block with no models on the table puts `n` of them, set down in its formation: offsets from its middle, world
+/// XZ metres, turned as its pose faces, its living joined Heroes seated. `None` without a pose or below the block moves' epoch.
+pub(crate) fn arrival_places(state: &State, u: usize, n: usize, rules_epoch: u32) -> Option<Vec<(f64, f64)>> {
+    let pose = state.regiment.get(u).copied().flatten().filter(|_| crate::acts::rule_on(rules_epoch, crate::acts::PENDING_EPOCH_AOFR_BLOCK_MOVE))?;
+    if state.profile(u).game_system != REGIMENTS {
+        return None;
+    }
+    let heroes: Vec<[f64; 2]> = living_heroes(state, u).map(|h| base_m(state, h).into()).collect();
+    let (slots, _) = hero_block_seats(base_m(state, u).into(), n, usize::from(pose.start_models), &heroes, usize::from(pose.frontage));
+    let (s, c) = pose.facing_rad.sin_cos();
+    Some(slots.iter().take(n).map(|l| (l[0] * c + l[1] * s, -l[0] * s + l[1] * c)).collect())
+}
+
+/// The frame of block `u` stands at the height of its highest model, after its models were settled on the ground.
+pub(crate) fn rest_on_models(state: &mut State, u: usize, rules_epoch: u32) {
+    if !crate::acts::rule_on(rules_epoch, crate::acts::PENDING_EPOCH_AOFR_BLOCK_MOVE) {
+        return;
+    }
+    let top = state.positions[u].iter().map(|p| p[1]).reduce(f64::max);
+    if let (Some(y), Some(pose)) = (top, state.regiment.get_mut(u).and_then(Option::as_mut)) {
+        pose.anchor[1] = y;
+    }
 }
 
 /// Every host cell of a block's whole rectangle, `[x, z]` in metres in the block's frame, the empty files of a short last
