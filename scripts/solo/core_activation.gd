@@ -1634,7 +1634,7 @@ static func pick_post_melee(main, gu: GameUnit, hints: Array, retry := {}) -> St
 	if not answered:
 		return "auto" if block else ""   # A load or teardown discarded this choice. Never restore its old positions.
 	if not step and not out.is_empty() and str(out[0]) == "auto" and main.battle_log != null:
-		main.battle_log.log_event(BattleLog.Category.MOVEMENT, "%s: automatic post-melee move for %s" % [
+		main.battle_log.log_event(BattleLog.Category.MOVEMENT, "Consolidation: %s chooses the automatic move for %s" % [
 			main._solo_owner_name(gu), gu.get_name()], true)
 	var ok := not out.is_empty() and str(out[0]) == "done"
 	# Up to 0.1 inch is no move, as at every drop: then each model is named where it stood. The way back to 1" from the enemy is owed however short it is.
@@ -3725,6 +3725,26 @@ static func _melee_beat(main, transcript: Array, show: Dictionary, ev: String, a
 		main._vfx_hit_strip(roller, faces.size(), saves, show["striker"])
 
 
+## The result line's rule in the player's words: the core names Regeneration for every rule that ignores
+## a wound, so use the printed rule of a unit in this melee that carries it.
+static func _melee_result_plain_text(show: Dictionary, text: String) -> String:
+	if not text.contains(" cancelled by Regeneration "):
+		return text
+	var names: Array[String] = []
+	for key in ["att", "def"]:
+		var u: GameUnit = show.get(key) as GameUnit
+		if u == null:
+			continue
+		for primitive in ["Regeneration", "Self-Repair"]:
+			if RulesRegistry.unit_rules_of_primitive(u, primitive).is_empty():
+				continue
+			var printed := RulesRegistry.primitive_book_name(u, primitive)
+			if not printed.is_empty() and not names.has(printed):
+				names.append(printed)
+	var rule := " / ".join(PackedStringArray(names)) if not names.is_empty() else "Regeneration"
+	return text.replace(" cancelled by Regeneration ", " ignored by %s " % rule)
+
+
 ## The cards a core line opens or renames, before the line is logged: Impact, the strike-back nobody rolls, the result, Morale
 ## without a roll, Consolidation.
 static func _melee_line(main, show: Dictionary, line: Dictionary) -> void:
@@ -3736,6 +3756,7 @@ static func _melee_line(main, show: Dictionary, line: Dictionary) -> void:
 	elif text.contains("no melee weapons"):
 		await _melee_card(main, show, "%s strikes back" % (show["def"] as GameUnit).get_name())
 	elif text.begins_with("Melee result:"):
+		line["text"] = _melee_result_plain_text(show, text)
 		await _melee_card(main, show, "Melee result")
 	elif text.begins_with("Consolidation:") or text.contains(" consolidates "):
 		await _melee_card(main, show, "Consolidation")
@@ -7323,9 +7344,8 @@ static func land_move(sc: SoloController, unit: GameUnit, r: Dictionary, band_in
 	if bool(r["sidestep_spent"]):
 		sc._sidestep_budget -= 1
 	if n.has("stall_toll"):
-		sc.last_move_toll_note = "%s: crossing DANGEROUS ground%s - expected toll %.1f wounds %s cap %.1f" % [unit.get_name(),
-			" as ordered" if player and float(n["stall_toll"]) >= float(n["stall_cap"]) else "",
-			float(n["stall_toll"]), "<" if float(n["stall_toll"]) < float(n["stall_cap"]) else ">=", float(n["stall_cap"])]
+		sc.last_move_toll_note = "%s: crosses Dangerous Terrain%s" % [unit.get_name(),
+			" as ordered" if player and float(n["stall_toll"]) >= float(n["stall_cap"]) else ""]
 	sc.board_clamp_notes.append_array(move_notes(unit.get_name(), n, float(r["budget_in"])))
 	var data := {"band_in": band_in, "budget_in": r["budget_in"], "arc_in": r["arc_in"], "achieved_in": r["arc_in"],
 		"dangerous_models": r["dangerous"], "door": "core",

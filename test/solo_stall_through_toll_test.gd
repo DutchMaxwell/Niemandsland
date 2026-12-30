@@ -56,7 +56,7 @@ func test_small_unit_still_crosses() -> void:
 	var pair := _unit("Pair", 2)
 	_solo._move_toward(pair, Vector3(0, 0, 14.0 * IN2M), 12.0, false)
 	assert_float(_front_z_in(pair)).is_greater(5.0)
-	assert_str(_solo.last_move_toll_note).contains("expected toll")
+	assert_str(_solo.last_move_toll_note).contains("crosses Dangerous Terrain").not_contains("expected toll")
 
 
 func _rush(u: GameUnit, source: String) -> void:
@@ -71,6 +71,7 @@ func test_player_ordered_rush_crosses_the_field() -> void:
 	var horde := _unit("Horde", 15)
 	_rush(horde, "player")
 	assert_float(_front_z_in(horde)).is_greater(5.0)
+	assert_str(_solo.last_move_toll_note).contains("crosses Dangerous Terrain as ordered")
 
 
 func test_ai_rush_stops_short_of_the_field() -> void:

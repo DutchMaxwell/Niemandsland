@@ -1445,7 +1445,7 @@ func _solo_activate_one_ai_body(restart: GameUnit = null, over := Callable()) ->
 		else:
 			# Community #164: when the official not-activated-first key walked past a NEARER
 			# enemy that already acted, say why — the by-the-book pick reads irrational silent.
-			var acts_soon: String = " — hits it before it acts" \
+			var acts_soon: String = " — target has not activated yet" \
 				if bool(report.get("target_acts_soon", false)) and goal_label == target.get_name() else ""
 			# Release-pass find: solo AI units never write an 'activated' line — the stage-3
 			# expandable reasoning rides THIS narration line instead (click ▸ / hover).

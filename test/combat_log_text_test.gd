@@ -70,3 +70,19 @@ func test_save_dice_line_past_six_shows_six_plus() -> void:
 	assert_str(str(log_node.entries()[3]["text"])).is_equal(
 		"AI (Assault Grunts) defends: 5 1 → 1 block (5+)"
 	)
+
+
+func test_melee_result_names_the_printed_wound_ignoring_rule() -> void:
+	var attacker: GameUnit = auto_free(GameUnit.new())
+	attacker.unit_properties = {"game_system": "gf", "faction_folder": "robot_legions", "special_rules": []}
+	var defender: GameUnit = auto_free(GameUnit.new())
+	defender.unit_properties = {"game_system": "gf", "faction_folder": "robot_legions", "special_rules": ["Self-Repair"]}
+	var old_text := "Melee result: Att took 0, Def took 1 — Def loses the melee (1 wound cancelled by Regeneration does not count)"
+	assert_str(CoreActivation._melee_result_plain_text({"att": attacker, "def": defender}, old_text)).is_equal(
+		"Melee result: Att took 0, Def took 1 — Def loses the melee (1 wound ignored by Self-Repair does not count)"
+	)
+	defender.unit_properties["special_rules"] = []
+	attacker.unit_properties["special_rules"] = ["Regeneration"]
+	assert_str(CoreActivation._melee_result_plain_text({"att": attacker, "def": defender}, old_text)).is_equal(
+		"Melee result: Att took 0, Def took 1 — Def loses the melee (1 wound ignored by Regeneration does not count)"
+	)

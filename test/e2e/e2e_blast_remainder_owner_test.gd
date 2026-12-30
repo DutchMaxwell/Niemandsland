@@ -56,7 +56,7 @@ func _play(attack: Callable, actor: GameUnit, mates: GameUnit, pick: String) -> 
 		if wounded != null:
 			SoloHarness.wound_pick(_t.main, wounded, -1)   # Auto-allocate any unsaved wounds.
 		if CoreActivation.replace_pick.has("band"):
-			CoreActivation.finish_replace_pick(false)   # Esc takes the automatic post-melee move.
+			CoreActivation.finish_replace_pick(false)   # Esc takes the automatic Consolidation move.
 		CoreActivation.skip_push_pick()
 		for f in _t.net.wire if _t.net != null else []:
 			if str(f["t"]) != "request_roll" or seen.has(int(f["p"]["req"])):
