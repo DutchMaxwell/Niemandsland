@@ -204,6 +204,7 @@ var _drag_path_points: PackedVector2Array = PackedVector2Array()
 var _drag_anchor_object: Node3D = null
 var _drag_drop_id: int = -1
 var _turn_drop_id := -1
+var _drag_records: Array[Dictionary] = []
 ## D2a floor picking: the ray-probe start height for every settle/lift this drag. Reset to
 ## SURFACE_PROBE_TOP_Y (the top) at drag start; the mouse wheel steps it down/up while
 ## dragging a model so the player can pick which floor of a multi-storey ruin to land on.
@@ -222,6 +223,8 @@ var _free_play := false
 var _drag_hit_difficult: bool = false
 const DIFFICULT_CAP_IN := 6.0
 const DIFFICULT_CAP_REASON := "Difficult terrain: 6\" cap"
+## core/nml-core/src/pending/joined_movement.rs: PENDING_EPOCH_JOINED_MOVEMENT.
+const JOINED_MOVEMENT_EPOCH := 248
 
 # Movement cap: an opt-in limit so a dragged model/unit can't move further than its Advance or
 # Rush/Charge allowance. OFF = free drag (sandbox default). Set from the HUD "Movement" area.
@@ -1025,7 +1028,7 @@ func _limit_step(delta: Vector3) -> Vector3:
 
 ## Inches `node` has walked of the move it is on. A unit asked for a move after a melee, or to be placed, starts that move where it
 ## stands: nothing it or its joined Hero walked before counts.
-func spent_move_inches(node: Node3D, unit: GameUnit = null, fetched := {}) -> float:
+func spent_move_inches(node: Node3D, unit: GameUnit = null, fetched := {}, rules_unit: GameUnit = null) -> float:
 	var u := unit if unit != null else _activation_unit_of(node)
 	if u == null or CoreActivation.replacing(u):
 		return 0.0
@@ -1037,33 +1040,37 @@ func spent_move_inches(node: Node3D, unit: GameUnit = null, fetched := {}) -> fl
 		if not fetched.has(host):
 			fetched[host] = CoreActivation.pickup_paths(main, host)
 		var paths: Dictionary = fetched[host]
-		return priced_walk_inches(paths[node], node) if paths.has(node) else 0.0
+		return priced_walk_inches(paths[node], node, rules_unit) if paths.has(node) else 0.0
 	if move_trails != null and move_trails.ledger != null:
 		return move_trails.ledger.travel_inches(int(u.unit_properties.get("player_id", 0)), u.unit_id, int(node.get_meta("network_id", 0)))
 	return 0.0
 
 
-## Use the same model bands as the ruler. The least remaining distance, not
-## necessarily the slowest model or the anchor, limits a formation.
-func _free_play_budget() -> float:
-	var remaining := INF
-	var limit := 0.0
-	var fetched := {}   # acting unit -> its pick-up paths, read once for all its models
-	for node in _drag_start_positions:
-		var unit := _drag_unit_of(node)
-		if unit == null:
-			continue
-		var spent: float = spent_move_inches(node, unit, fetched)
-		var band := _cap_band_inches(_human_bands(_cap_model_of(node)))
-		if band - spent < remaining:
-			remaining = band - spent
-			_walked_before_drag = spent / METERS_TO_INCHES
-			limit = band / METERS_TO_INCHES
-	return limit
+func _build_drag_records() -> void:
+	_drag_records.clear()
+	var tracked := _free_play or _walked_before_drag >= 0.0
+	_walked_before_drag = -1.0
+	var has_main := get_node_or_null("/root/Main") != null
+	var fetched := {}
+	for obj in _drag_start_positions:
+		if not is_instance_valid(obj) or obj is RegimentTray or _trail_radius_for(obj) <= 0.0: continue
+		var unit := _drag_unit_of(obj)
+		if unit == null: continue
+		var ru := _rules_unit_of(unit)
+		var start: Vector3 = _drag_start_positions[obj]
+		var spent: float = spent_move_inches(obj, unit, fetched, ru) if has_main and tracked else 0.0
+		_drag_records.append({"obj": obj, "unit": unit, "rules_unit": ru, "offset": Vector2(start.x - _drag_anchor_position.x, start.z - _drag_anchor_position.z), "walked_in": spent, "allowed_in": _cap_band_inches(_human_bands(obj, ru))})
+		if has_main and tracked:
+			_walked_before_drag = maxf(_walked_before_drag, spent / METERS_TO_INCHES)
 
 
-func _prior_readout_inches() -> float:
-	return _walked_before_drag * METERS_TO_INCHES if _free_play and _path_cap else 0.0
+## Each record's band for the current action and Difficult cap; returns the least remaining.
+func _refresh_drag_records() -> float:
+	var least := INF
+	for rec in _drag_records:
+		rec["allowed_in"] = _cap_band_inches(_human_bands(rec["obj"], rec["rules_unit"]))
+		least = minf(least, (minf(float(rec["allowed_in"]), DIFFICULT_CAP_IN) if _drag_hit_difficult else float(rec["allowed_in"])) - float(rec["walked_in"]))
+	return maxf(least, 0.0)
 
 
 func _resolve_drag_caps() -> void:
@@ -1079,21 +1086,13 @@ func _resolve_drag_caps() -> void:
 			_strict_cap_meters = _movement_cap_meters
 			return
 	var full := _strict_cap_meters if _strict_cap_meters > 0.0 else _movement_cap_meters
-	if _free_play and full > 0.0:
-		full = _free_play_budget()
-	elif full > 0.0 and _walked_before_drag >= 0.0:
-		# The least any picked model has left holds the formation; `_walked_before_drag` stays the furthest walked (Difficult cap).
-		var most := _walked_before_drag
-		full = most + _free_play_budget() - _walked_before_drag
-		_walked_before_drag = most
+	if full > 0.0 and not _drag_records.is_empty(): full = minf(full, _refresh_drag_records() / METERS_TO_INCHES)
 	# A unit that left its transport gets no "used up" band (it would hold still, silently): the drop is refused, with the sentence.
-	_path_cap = _walked_before_drag >= 0.0 and full > 0.0 and not CoreActivation.exit_spent(_activation_unit_of(_cap_anchor_model_node()))
-	if not _path_cap:
-		return
-	_movement_cap_meters = maxf(0.0, full - _walked_before_drag)
-	if _drag_hit_difficult:
-		_movement_cap_meters = minf(_movement_cap_meters, _difficult_left())
-	if _strict_cap_meters > 0.0:
+	_path_cap = _walked_before_drag >= 0.0 and (full > 0.0 or _strict_cap_meters > 0.0) and not CoreActivation.exit_spent(_activation_unit_of(_cap_anchor_model_node()))
+	if not _path_cap: return
+	_movement_cap_meters = maxf(0.0, full if not _drag_records.is_empty() else full - _walked_before_drag)
+	if _drag_hit_difficult and _drag_records.is_empty(): _movement_cap_meters = minf(_movement_cap_meters, _difficult_left())
+	if _strict_cap_meters > 0.0 and _movement_cap_meters > 0.0:
 		_strict_cap_meters = _movement_cap_meters
 
 
@@ -1104,13 +1103,16 @@ func _resolve_drag_caps() -> void:
 ## The human's bands (Musician included) when the controller offers them; a plain bands_for_model
 ## controller (test stubs) keeps working. One-core P3 step 28: the core's bands come first for a unit whose
 ## activation is open on the core move path (main's core_bands; empty for every other unit and with the flag off).
-func _human_bands(node: Node3D) -> Dictionary:
+func _human_bands(node: Node3D, rules_unit: GameUnit = null) -> Dictionary:
 	var main := get_node_or_null("/root/Main")
 	if main != null and main.has_method("core_bands"):
 		var core: Dictionary = main.call("core_bands", _activation_unit_of(node), _drag_unit_of(node),
 			UnitUtils.get_model_instance(node))
 		if not core.is_empty():
 			return core
+	if rules_unit != null and rules_unit != _drag_unit_of(node):
+		var live := rules_unit.get_alive_models()
+		node = live[0].node if not live.is_empty() else node
 	if movement_range_controller.has_method("ui_bands_for_model"):
 		return movement_range_controller.ui_bands_for_model(node)
 	return movement_range_controller.bands_for_model(node)
@@ -1126,7 +1128,7 @@ func _compute_movement_cap_meters() -> float:
 		return 0.0
 	if _is_reserve_placement(models[0]):
 		return 0.0
-	var bands: Dictionary = _human_bands(models[0])
+	var bands: Dictionary = _human_bands(models[0], _rules_unit_of(_drag_unit_of(models[0])))
 	var inches: float = _cap_band_inches(bands)
 	return inches / METERS_TO_INCHES
 
@@ -1147,14 +1149,14 @@ func _compute_strict_cap_meters() -> float:
 	var node := _cap_anchor_model_node()
 	if node == null or _is_reserve_placement(node):
 		return 0.0
-	var bands: Dictionary = _human_bands(node)
+	var bands: Dictionary = _human_bands(node, _rules_unit_of(_drag_unit_of(node)))
 	var inches: float = _cap_band_inches(bands)
 	# MOVE_GAPS D1 (maintainer, 12.11.): a group drag is capped by its SLOWEST model, so a joined
 	# hero slower than its host (or a host slower than its hero) never moves past its own band.
 	for obj in _drag_start_positions:
 		var member := _cap_model_of(obj)
 		if member != null and member != node and UnitUtils.get_game_unit(member) != null:
-			inches = minf(inches, _cap_band_inches(_human_bands(member)))
+			inches = minf(inches, _cap_band_inches(_human_bands(member, _rules_unit_of(_drag_unit_of(member)))))
 	if inches <= 0.0:
 		return 0.0
 	return inches / METERS_TO_INCHES
@@ -1706,6 +1708,7 @@ func _start_dragging(screen_pos: Vector2) -> void:
 		move_trails.begin_live(_live_trail_specs())
 
 	_pickup_budget()
+	_build_drag_records()
 	_resolve_drag_caps()
 
 	# Remember where on the table the cursor grabbed, so the unit keeps that grab offset
@@ -1814,17 +1817,6 @@ func _stop_dragging() -> void:
 		# which is cleared further below).
 		_record_move_for_undo()
 
-		# Emit the final MOVEMENT-travel distance = the anchor's NET arc (with the drop-
-		# resolved final appended), so the HUD's parting readout matches the trail stamp,
-		# the ledger and the battle log — not the crow-flight straight line.
-		if _drag_anchor_object != null and is_instance_valid(_drag_anchor_object):
-			var final_pos = _drag_anchor_object.global_position
-			final_pos.y = 0.0  # table surface level
-			var final_path := MoveLedger.with_final(_drag_path_points, Vector2(final_pos.x, final_pos.z))
-			var arc_inches := float(_trim_drag_walk(final_path, 0.0, false).get("total_in", 0.0))
-			if arc_inches > 0.1:  # Only emit if actually moved
-				distance_changed.emit(arc_inches + _prior_readout_inches(), _drag_anchor_position, final_pos)
-
 		# Battle-Log / replay seam: every object that actually moved, with exact from→to table positions
 		# (y flattened to the table plane). Read from _drag_start_positions BEFORE it is cleared below.
 		# Path painting: each entry also carries the model's TRAVERSED polyline ("path": the anchor's
@@ -1835,7 +1827,11 @@ func _stop_dragging() -> void:
 		# ONE drop identity for this physical drop (#162): shared by the trail commit, the
 		# ledger entries, the MP messages and the take-back, so an undo can find them all.
 		var drop_id: int = _drag_drop_id
+		var records := {}
+		for rec in _drag_records:
+			records[rec["obj"]] = rec
 		var moves: Array = []
+		var release_in := 0.0
 		for obj in _selected_objects:
 			if not is_instance_valid(obj) or not _drag_start_positions.has(obj):
 				continue
@@ -1845,10 +1841,11 @@ func _stop_dragging() -> void:
 			end.y = 0.0
 			var inches: float = start.distance_to(end) * METERS_TO_INCHES
 			if inches > 0.1:
-				var offset := Vector2(start.x - _drag_anchor_position.x, start.z - _drag_anchor_position.z)
+				var rec: Dictionary = records.get(obj, {})
+				var offset: Vector2 = rec.get("offset", Vector2(start.x - _drag_anchor_position.x, start.z - _drag_anchor_position.z))
 				var path: PackedVector2Array = MoveLedger.with_final(
 						MoveLedger.translated(base_path, offset), Vector2(end.x, end.z))
-				var walk := _trim_drag_path(path, 0.0, obj, false)
+				var walk := _trim_drag_path(path, 0.0, obj, false, rec.get("rules_unit"))
 				moves.append({"node": obj, "from": start, "to": end, "inches": inches,
 						"path": path, "arc_in": float(walk["total_in"]),
 						"climb_in": float(walk["climb_in"]), "max_step_in": float(walk["max_step_in"]),
@@ -1856,6 +1853,9 @@ func _stop_dragging() -> void:
 						"drop_id": drop_id,
 						"from_raw": _drag_start_positions[obj],
 						"from_rot": float(_drag_start_rotations.get(obj, obj.rotation.y))})
+				release_in = maxf(release_in, float(rec.get("walked_in", 0.0)) + float(walk["total_in"]))
+		if release_in > 0.1 and _drag_anchor_object != null and is_instance_valid(_drag_anchor_object):
+			distance_changed.emit(release_in, _drag_anchor_position, Vector3(_drag_anchor_object.global_position.x, 0.0, _drag_anchor_object.global_position.z))
 		_finish_drop(moves)
 	_reset_drag_state()
 
@@ -1900,6 +1900,14 @@ func _drag_gate(objs: Array[Node3D], from_click := false) -> Array[Node3D]:
 
 func _drag_unit_of(node: Node3D) -> GameUnit:
 	return UnitUtils.get_game_unit(node) if is_instance_valid(node) else null
+
+
+## The unit whose rules price this model, as core model_allowance::by_member (model_allowance.rs 18-23):
+## the squad below JOINED_MOVEMENT_EPOCH and for other systems, the model's own from there on in GF/AoF.
+func _rules_unit_of(unit: GameUnit) -> GameUnit:
+	var host := unit.get_attached_to() as GameUnit if unit != null and unit.is_attached() else null
+	var own := host != null and AiActRecorder.rules_epoch >= JOINED_MOVEMENT_EPOCH and RulesRegistry.system_of_unit(unit) in ["gf", "aof"] and not host.get_alive_models().is_empty()
+	return unit if host == null or own else host
 
 
 ## The unit whose OPEN activation a drag of `node` moves: a joined Hero walks in his unit's (`CoreActivation.acting`).
@@ -2190,6 +2198,7 @@ func _reset_drag_state() -> void:
 	_coherency_update_timer = 0.0
 	_drag_start_positions.clear()
 	_drag_start_rotations.clear()
+	_drag_records.clear()
 	_drag_turn = null
 	_drag_anchor_position = Vector3.ZERO
 	_drag_anchor_object = null
@@ -3248,10 +3257,10 @@ func _surface_fn() -> Callable:
 	return func(_xz: Vector2) -> float: return 0.0
 
 
-func _trim_drag_path(path: PackedVector2Array, max_len_m: float, node: Node3D, strict: bool) -> Dictionary:
+func _trim_drag_path(path: PackedVector2Array, max_len_m: float, node: Node3D, strict: bool, rules_unit: GameUnit = null) -> Dictionary:
 	if path.size() < 2:
 		return {"points": path, "flat_in": 0.0, "climb_in": 0.0, "total_in": 0.0, "max_step_in": 0.0, "blocked_reason": "", "capped": false}
-	var u := UnitUtils.get_game_unit(node)
+	var u := rules_unit if rules_unit != null else UnitUtils.get_game_unit(node)
 	var fly := u is GameUnit and ((u as GameUnit).has_special_rule("Flying") or (u as GameUnit).has_special_rule("Aircraft"))
 	var sk := u != null and RulesRegistry.is_skirmish(u)
 	if terrain_overlay != null and terrain_overlay.has_method("sight") and ClassDB.class_exists("NmlSight"):
@@ -3272,53 +3281,53 @@ func _trim_drag_path(path: PackedVector2Array, max_len_m: float, node: Node3D, s
 		"capped": not reason.is_empty() or cut.size() != path.size() or (not cut.is_empty() and cut[cut.size() - 1].distance_to(path[path.size() - 1]) > 0.0005)}
 
 
-func priced_walk_inches(path: PackedVector2Array, node: Node3D) -> float:
-	return float(_trim_drag_path(path, 0.0, node, false)["total_in"])
+func priced_walk_inches(path: PackedVector2Array, node: Node3D, rules_unit: GameUnit = null) -> float:
+	return float(_trim_drag_path(path, 0.0, node, false, rules_unit)["total_in"])
 
 
-## One member's path for a shared drag: the anchor's polyline shifted to that member's base.
-func _member_drag_path(path: PackedVector2Array, obj: Node3D) -> PackedVector2Array:
-	if obj == _drag_anchor_object:
-		return path
-	var start: Vector3 = _drag_start_positions[obj]
-	var off := Vector2(start.x - _drag_anchor_position.x, start.z - _drag_anchor_position.z)
-	return MoveLedger.translated(path, off)
-
-
-## The dragged formation's walk: every painted member priced with its own rules (Flying, Strider,
-## Skirmish, climb), the costliest binding the ruler, and the common anchor path cut where the
-## first member runs out of budget.
+## The dragged formation's walk: each model priced against its own remaining band and rules once,
+## the shortest flat result cuts the common anchor path with its own reason, and the ruler names the
+## model for whom walked plus cost is largest.
 func _trim_drag_walk(path: PackedVector2Array, max_len_m: float, strict: bool) -> Dictionary:
-	var members: Array[Node3D] = []
-	for obj in _drag_start_positions:
-		if is_instance_valid(obj) and _trail_radius_for(obj) > 0.0:
-			members.append(obj)
-	if members.is_empty():
+	if _drag_records.is_empty():
 		return _trim_drag_path(path, max_len_m, _drag_anchor_object, strict)
-	var base := path
+	var priced: Array = []
+	var reach := INF
 	var reason := ""
 	var capped := false
-	if max_len_m > 0.0 and path.size() >= 2:
-		var allowed_m := INF
-		for obj in members:
-			var w := _trim_drag_path(_member_drag_path(path, obj), max_len_m, obj, strict)
-			allowed_m = minf(allowed_m, MoveLedger.length_meters(w["points"] as PackedVector2Array))
-			capped = capped or bool(w.get("capped", false))
-			if reason.is_empty() and not str(w.get("blocked_reason", "")).is_empty():
-				reason = str(w["blocked_reason"])
-		if allowed_m < MoveLedger.length_meters(path) - 0.0001:
-			base = MoveLedger.truncate_to_length(path, allowed_m)
-			capped = true
 	var best := {}
-	for obj in members:
-		var w := _trim_drag_path(_member_drag_path(base, obj), 0.0, obj, false)
-		if best.is_empty() or float(w.get("total_in", 0.0)) > float(best.get("total_in", 0.0)):
-			best = w
-	var out := best.duplicate()
-	out["points"] = base
-	out["capped"] = capped
-	out["blocked_reason"] = reason
-	return out
+	for rec in _drag_records:
+		var allowed := minf(float(rec["allowed_in"]), DIFFICULT_CAP_IN) if _drag_hit_difficult else float(rec["allowed_in"])
+		var w: Dictionary = {"points": PackedVector2Array(), "flat_in": 0.0, "climb_in": 0.0, "total_in": 0.0, "max_step_in": 0.0, "blocked_reason": "over budget", "capped": true}
+		if max_len_m <= 0.0 or allowed - float(rec["walked_in"]) > 0.0:
+			w = _trim_drag_path(MoveLedger.translated(path, rec["offset"]), maxf(allowed - float(rec["walked_in"]), 0.0) / METERS_TO_INCHES if max_len_m > 0.0 else 0.0, rec["obj"], max_len_m > 0.0 and strict, rec["rules_unit"])
+		priced.append(w)
+		capped = capped or bool(w.get("capped", false))
+		var r := MoveLedger.length_meters(w["points"] as PackedVector2Array)
+		if r < reach - 0.00005:
+			reach = r
+			reason = str(w.get("blocked_reason", ""))
+			best = {}
+		if r <= reach + 0.00005:
+			var exact_total := float(rec["walked_in"]) + float(w.get("total_in", 0.0))
+			if best.is_empty() or exact_total > float(best["total_in"]):
+				best = w.duplicate()
+				best.merge({"total_in": exact_total, "band_in": allowed}, true)
+	if max_len_m > 0.0 and reach < MoveLedger.length_meters(path) - 0.0001:
+		path = MoveLedger.truncate_to_length(path, reach)
+		capped = true
+		for i in _drag_records.size():
+			var rec: Dictionary = _drag_records[i]
+			var w: Dictionary = priced[i]
+			if MoveLedger.length_meters(w["points"] as PackedVector2Array) <= reach + 0.00005: continue
+			if float(rec["walked_in"]) + reach * METERS_TO_INCHES + float(w.get("climb_in", 0.0)) <= float(best["total_in"]): continue
+			w = _trim_drag_path(MoveLedger.translated(path, rec["offset"]), 0.0, rec["obj"], false, rec["rules_unit"])
+			var total := float(rec["walked_in"]) + float(w.get("total_in", 0.0))
+			if total > float(best["total_in"]):
+				best = w.duplicate()
+				best.merge({"total_in": total, "band_in": minf(float(rec["allowed_in"]), DIFFICULT_CAP_IN) if _drag_hit_difficult else float(rec["allowed_in"])}, true)
+	best.merge({"points": path, "capped": capped, "blocked_reason": reason}, true)
+	return best
 
 
 static func travel_label(total_in: float, climb_in: float) -> String:
@@ -3430,10 +3439,10 @@ func _update_drag(screen_pos: Vector2) -> void:
 				if not _drag_hit_difficult and arc_cap > difficult_m:
 					_drag_hit_difficult = _drag_touches_difficult(committed, from_pt, head)
 				if _drag_hit_difficult and arc_cap > difficult_m:
-					if _strict_cap_meters > 0.0:
-						_strict_cap_meters = difficult_m
-					_movement_cap_meters = difficult_m
-					drag_walk = _trim_drag_walk(MoveLedger.with_final(committed, head), difficult_m, _strict_cap_meters > 0.0)
+					var capped_m := maxf(0.0, minf(difficult_m, _refresh_drag_records() / METERS_TO_INCHES)) if not _drag_records.is_empty() else difficult_m
+					if _strict_cap_meters > 0.0: _strict_cap_meters = capped_m
+					_movement_cap_meters = capped_m
+					drag_walk = _trim_drag_walk(MoveLedger.with_final(committed, head), maxf(capped_m, 0.000001), _strict_cap_meters > 0.0)
 					drag_capped = drag_capped or bool(drag_walk.get("capped", false))
 					if climb_reason.is_empty():
 						climb_reason = str(drag_walk.get("blocked_reason", ""))
@@ -3477,14 +3486,14 @@ func _update_drag(screen_pos: Vector2) -> void:
 		# Falls back to the straight distance for a non-model drag (no path recorded).
 		var consumed_inches: float = _horizontal_distance(_drag_anchor_position, current_anchor_pos) * METERS_TO_INCHES
 		var climb_in: float = 0.0
+		var cap_in: float = (_movement_cap_meters if _path_cap else _strict_cap_meters) * METERS_TO_INCHES
 		if have_path and not _drag_path_points.is_empty():
 			var walk: Dictionary = drag_walk if not drag_walk.is_empty() else _trim_drag_walk(
 					MoveLedger.with_final(_drag_path_points, head), 0.0, false)
 			consumed_inches = float(walk.get("total_in", consumed_inches))
 			climb_in = float(walk.get("climb_in", 0.0))
+			cap_in = float(walk.get("band_in", cap_in))
 
-		# Free play shows the whole move. The recorded stroke stays local to this pickup.
-		consumed_inches += _prior_readout_inches()
 		_update_drag_line(_drag_anchor_position, current_anchor_pos, consumed_inches, climb_in)
 
 		distance_changed.emit(consumed_inches, _drag_anchor_position, current_anchor_pos)
@@ -3492,8 +3501,6 @@ func _update_drag(screen_pos: Vector2) -> void:
 		# Report consumed vs the cap + the "dry" flag so the HUD shows
 		# "X.X/Y.Y″" and a colour once the budget is spent.
 		if _strict_cap_meters > 0.0 or _path_cap:
-			var cap_in := (_movement_cap_meters if _path_cap else _strict_cap_meters) * METERS_TO_INCHES
-			cap_in += _prior_readout_inches()
 			var reason := climb_reason
 			if _drag_hit_difficult:
 				reason += ("; " if not reason.is_empty() else "") + DIFFICULT_CAP_REASON
@@ -3528,18 +3535,20 @@ func _drag_touches_difficult(committed: PackedVector2Array, a: Vector2, b: Vecto
 	if gu == null or terrain_overlay == null or not terrain_overlay.has_method("sight"):
 		return false
 	var sight: Object = terrain_overlay.sight()
+	var groups := {}
 	for obj in _drag_start_positions:
 		var radius := _trail_radius_for(obj) if is_instance_valid(obj) else 0.0
 		var unit: GameUnit = _drag_unit_of(obj) if radius > 0.0 else null
-		if unit == null:
-			continue
+		if unit == null: continue
+		var key := _rules_unit_of(unit).get_instance_id()
+		if not groups.has(key): groups[key] = {"rules": AuraPicks.kept_rules(_rules_unit_of(unit)), "legs": PackedFloat64Array()}
 		var start: Vector3 = _drag_start_positions[obj]
 		var off := Vector2(start.x - _drag_anchor_position.x, start.z - _drag_anchor_position.z)
-		var rules: Array = []
-		rules.assign(AuraPicks.kept_rules(unit))
-		var leg := PackedFloat64Array([a.x + off.x, a.y + off.y, b.x + off.x, b.y + off.y, radius])
-		if bool(CoreActivation.rules_core().drag_difficult(rules, leg, sight, AiActRecorder.rules_epoch)):
-			return true
+		var legs: PackedFloat64Array = groups[key]["legs"]
+		legs.append_array(PackedFloat64Array([a.x + off.x, a.y + off.y, b.x + off.x, b.y + off.y, radius]))
+		groups[key]["legs"] = legs
+	for g in groups.values():
+		if bool(CoreActivation.rules_core().drag_difficult(g["rules"], g["legs"], sight, AiActRecorder.rules_epoch)): return true
 	return false
 
 

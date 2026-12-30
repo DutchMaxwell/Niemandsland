@@ -101,22 +101,33 @@ func _x(gu: GameUnit) -> float:
 	return (gu.models[0] as ModelInstance).node.global_position.x / INCH
 
 
-## Hand-built 2" step (SandboxTerrainProp with a 2" upper floor slab): its open western edge lies at
-## exact `edge_x_in` spanning x in [edge_x_in, edge_x_in + 5.4"], z in [-1.25", +1.25"].
-func _spawn_2in_step(edge_x_in: float) -> void:
+## Hand-built step (SandboxTerrainProp with a `top_in` upper floor slab): its open western edge lies at
+## exact `edge_x_in` spanning x in [edge_x_in, edge_x_in + 5.4"], z in [z_in - 1.25", z_in + 1.25"].
+func _spawn_step(edge_x_in: float, z_in := 0.0, top_in := 2.0) -> void:
 	var prop := SandboxTerrainProp.new()
-	prop.configure("step_2in", ObjectManager.SandboxPropKind.RUIN, Vector2(9.0, 6.0), [0.0, 2.0])
+	prop.configure("step_%din" % int(top_in), ObjectManager.SandboxPropKind.RUIN, Vector2(9.0, 6.0), [0.0, top_in])
 	prop.rotation.y = PI
-	prop.position = Vector3((edge_x_in + 0.9) * INCH, 0.0, -1.75 * INCH)
+	var lx := 9.0 * 3.0 / (top_in + 3.0)
+	prop.position = Vector3((edge_x_in - 4.5 + lx) * INCH, 0.0, (z_in - 1.75) * INCH)
 	_t.main.object_manager.add_child(prop)
+
+
+func _spawn_2in_step(edge_x_in: float) -> void:
+	_spawn_step(edge_x_in)
 
 
 ## Live readout of one drag of `who` by `dx` inches across the table, cancelled before release.
 func _live_drag(who: String, dx: float, cap: int) -> Dictionary:
-	var held := _held(who)
+	return await _live_held(_held(who), dx, cap)
+
+
+## Live readout of one drag of `held` by `dx` inches across the table, cancelled before release.
+func _live_held(held: Array, dx: float, cap: int, hero_node: Node3D = null) -> Dictionary:
 	var om: ObjectManager = _t.main.object_manager
 	var node: Node3D = (held[0] as ModelInstance).node
 	var from := node.global_position
+	var hero: Node3D = hero_node if hero_node != null else (_seer.models[0] as ModelInstance).node
+	var hero_from := hero.global_position
 	var cam: Camera3D = _t.main.get_viewport().get_camera_3d()
 	om._deselect_all()
 	for m in held:
@@ -127,7 +138,8 @@ func _live_drag(who: String, dx: float, cap: int) -> Dictionary:
 	await _t.runner.simulate_frames(1)
 	var out := {
 		"x": (node.global_position.x - from.x) / INCH,
-		"hero_x": _x(_seer) - HERO_X,
+		"hero_x": hero.global_position.x / INCH - HERO_X,
+		"hero_dx": (hero.global_position.x - hero_from.x) / INCH,
 		"hud": _t.main.distance_label.text,
 		"label": om._drag_label.text if om._drag_label != null else "",
 	}
@@ -148,7 +160,10 @@ func _held(who: String) -> Array:
 
 ## Grab the first of them, draw `dx` inches, release. The inches the grabbed model really went.
 func _drag(who: String, dx: float, cap := ADVANCE) -> float:
-	var held := _held(who)
+	return await _drag_held(_held(who), dx, cap)
+
+
+func _drag_held(held: Array, dx: float, cap := ADVANCE) -> float:
 	var node: Node3D = (held[0] as ModelInstance).node
 	var from := node.global_position
 	await _t.walk(_seer, dx, 0.0, cap, held)
@@ -475,7 +490,7 @@ func test_the_joined_heros_ring_shows_the_squads_roll(epoch: int, test_parameter
 ## .450: the ruler of a joined unit counts every dragged member with its own rules. A Flying anchor
 ## crosses the 2" slab bare while its walking Hero pays the climb.
 func test_the_ruler_counts_every_dragged_member_of_a_joined_unit() -> void:
-	await _table("H", {"own": [[], ["Flying"]], "limit": false})
+	await _table("H", {"epoch": BY_MEMBER, "own": [[], ["Flying"]], "limit": false})
 	_spawn_2in_step(HERO_X + 3.0)
 	await _t.runner.simulate_frames(3)
 	var live: Dictionary = await _live_drag("by_unit", 5.0, ObjectManager.MovementCap.OFF)
@@ -491,7 +506,7 @@ func test_the_ruler_counts_every_dragged_member_of_a_joined_unit() -> void:
 ## .450 with Enforce Movement Limit on: the same walking Hero's climb lifts the whole formation's
 ## measured cost, so the strict cap stops the Flying anchor at 4" flat (6" priced).
 func test_the_strict_cap_counts_every_dragged_member_of_a_joined_unit() -> void:
-	await _table("H", {"own": [[], ["Flying"]]})
+	await _table("H", {"epoch": BY_MEMBER, "own": [[], ["Flying"]]})
 	_spawn_2in_step(HERO_X + 3.0)
 	await _t.runner.simulate_frames(3)
 	var live: Dictionary = await _live_drag("by_unit", 5.0, ADVANCE)
@@ -501,10 +516,12 @@ func test_the_strict_cap_counts_every_dragged_member_of_a_joined_unit() -> void:
 	assert_str(str(live["hud"])).override_failure_message("HUD read '%s', expected '6.0/6.0\"'" % live["hud"]).starts_with("6.0/6.0\"")
 
 
-## .452: outside an open activation the fallback Difficult check reads each dragged member's own
-## rules, not the grabbed anchor's alone. A Flying anchor must not carry a walking Hero through forest.
-func test_outside_an_activation_the_fallback_reads_each_members_rules() -> void:
-	await _table("S", {"forest": true})
+## .452: outside an open activation the fallback Difficult check reads each dragged member's
+## rules_unit: the squad's Flying for both below 248, each member's own rules from 248 on.
+@warning_ignore("unused_parameter")
+func test_outside_an_activation_the_fallback_reads_each_members_rules(epoch: int, hero_first: bool, test_parameters := [
+		[247, false], [247, true], [248, false], [248, true]]) -> void:
+	await _table("S", {"epoch": epoch, "forest": true})
 	for m: ModelInstance in _seer.models + _guard.get_alive_models():
 		_place(m, -30.0, 6.0)
 	var ai_seer: GameUnit = _t.main.opr_army_manager.get_all_game_units().filter(func(u: GameUnit) -> bool:
@@ -514,10 +531,179 @@ func test_outside_an_activation_the_fallback_reads_each_members_rules() -> void:
 	for i in ai_guard.models.size():
 		_place(ai_guard.models[i], HERO_X, 1.8 * (i + 1))
 	ai_guard.unit_properties["special_rules"] = (ai_guard.unit_properties.get("special_rules", []) as Array) + ["Flying"]
-	var held: Array = ai_guard.get_alive_models() + ai_seer.models
+	var held: Array = ([ai_seer.models[0]] + ai_guard.get_alive_models()) if hero_first \
+		else (ai_guard.get_alive_models() + ai_seer.models)
 	var anchor: Node3D = (held[0] as ModelInstance).node
 	var from := anchor.global_position
 	await _t.walk(ai_seer, 10.0, 0.0, RUSH, held)
 	var went := Vector2(anchor.global_position.x - from.x, anchor.global_position.z - from.z).length() / INCH
-	assert_float(went).override_failure_message("flying anchor let the walking Hero through the forest to %.2f\", expected the 6\" Difficult cap" % went) \
-		.is_between(5.7, 6.05)
+	if epoch < BY_MEMBER:
+		assert_float(went).override_failure_message("%s: the squad's Flying must waive the forest for everybody, went %.2f\"" % [
+			"Hero first" if hero_first else "squad first", went]).is_between(9.7, 10.05)
+	else:
+		assert_float(went).override_failure_message("%s: the walking Hero must stop at the 6\" Difficult cap, went %.2f\"" % [
+			"Hero first" if hero_first else "squad first", went]).is_between(5.7, 6.05)
+
+
+## .450 finding 1: the Slow squad's own 4" allowance and the Fast Hero's own 6" priced way
+## both fit a 4" Advance over the step: neither is priced against the other's allowance.
+@warning_ignore("unused_parameter")
+func test_each_joined_member_is_priced_against_its_own_allowance(anchor: String, test_parameters := [
+		["by_unit"], ["by_hero"]]) -> void:
+	await _table("H", {"epoch": BY_MEMBER, "own": FAST_HERO})
+	_spawn_2in_step(HERO_X + 3.0)
+	await _t.runner.simulate_frames(3)
+	var live: Dictionary = await _live_drag(anchor, 4.0, ADVANCE)
+	assert_float(float(live["x"])).override_failure_message("%s anchor went %.2f\", expected 4.0\"" % [anchor, live["x"]]) \
+		.is_equal_approx(4.0, 0.1)
+	assert_float(float(live["hero_dx"])).override_failure_message("%s Hero went %.2f\", expected 4.0\"" % [anchor, live["hero_dx"]]) \
+		.is_equal_approx(4.0, 0.1)
+	assert_str(str(live["hud"])).override_failure_message("%s live HUD read '%s', expected the Fast Hero's 6.0/8.0\"" % [anchor, live["hud"]]) \
+		.starts_with('6.0/8.0"')
+	var distances: Array = []
+	var om: ObjectManager = _t.main.object_manager
+	var cb := func(d: float, _f: Vector3, _to: Vector3) -> void: distances.append(d)
+	om.distance_changed.connect(cb)
+	var moved := await _drag(anchor, 4.0, ADVANCE)
+	om.distance_changed.disconnect(cb)
+	assert_float(moved).override_failure_message("%s release anchor went %.2f\"" % [anchor, moved]).is_equal_approx(4.0, 0.1)
+	assert_float(_x(_seer) - HERO_X).override_failure_message("%s release Hero went %.2f\"" % [anchor, _x(_seer) - HERO_X]) \
+		.is_equal_approx(4.0, 0.1)
+	assert_float(float(distances.back())).override_failure_message("%s release readout read %.2f\", expected the Fast Hero's 6.0\"" % [
+		anchor, distances.back()]).is_equal_approx(6.0, 0.15)
+
+
+## .450 finding 2: in free play the Flying squad's earlier 2" and the fresh walking Hero's
+## new 5" each add up to 5" of their own 6": the readout is 5.0/6.0", not 7/6, and release agrees.
+@warning_ignore("unused_parameter")
+func test_free_play_pairs_each_previous_walk_with_its_own_stroke(anchor: String, test_parameters := [
+		["by_unit"], ["by_hero"]]) -> void:
+	await _table("S", {"limit": false, "start": false})
+	for m: ModelInstance in _seer.models + _guard.get_alive_models():
+		_place(m, -30.0, 6.0)
+	var ai_seer: GameUnit = _t.main.opr_army_manager.get_all_game_units().filter(func(u: GameUnit) -> bool:
+		return int(u.unit_properties.get("player_id", 0)) == 2 and u.is_attached())[0]
+	var ai_guard: GameUnit = ai_seer.get_attached_to()
+	_place(ai_seer.models[0], HERO_X, 0.0)
+	for i in ai_guard.models.size():
+		_place(ai_guard.models[i], HERO_X, 1.8 * (i + 1))
+	ai_guard.unit_properties["special_rules"] = (ai_guard.unit_properties.get("special_rules", []) as Array) + ["Flying"]
+	_spawn_2in_step(HERO_X + 1.0)
+	await _t.runner.simulate_frames(3)
+	await _drag_held(ai_guard.get_alive_models(), 2.0, ADVANCE)
+	var hero_node: Node3D = (ai_seer.models[0] as ModelInstance).node
+	var held: Array = (ai_seer.models + ai_guard.get_alive_models()) if anchor == "by_hero" \
+		else (ai_guard.get_alive_models() + ai_seer.models)
+	var live: Dictionary = await _live_held(held, 3.0, ADVANCE, hero_node)
+	assert_float(float(live["x"])).override_failure_message("%s anchor went %.2f\", expected 3.0\"" % [anchor, live["x"]]) \
+		.is_equal_approx(3.0, 0.1)
+	assert_float(float(live["hero_dx"])).override_failure_message("%s Hero went %.2f\", expected 3.0\"" % [anchor, live["hero_dx"]]) \
+		.is_equal_approx(3.0, 0.1)
+	assert_str(str(live["hud"])).override_failure_message("%s HUD read '%s', expected 5.0/6.0\"" % [anchor, live["hud"]]) \
+		.starts_with('5.0/6.0"')
+	var distances: Array = []
+	var om: ObjectManager = _t.main.object_manager
+	var cb := func(d: float, _f: Vector3, _to: Vector3) -> void: distances.append(d)
+	om.distance_changed.connect(cb)
+	var anchor_from: Vector3 = (held[0] as ModelInstance).node.global_position
+	var hero_from := hero_node.global_position
+	await _drag_held(held, 3.0, ADVANCE)
+	om.distance_changed.disconnect(cb)
+	assert_float(Vector2((held[0] as ModelInstance).node.global_position.x - anchor_from.x,
+		(held[0] as ModelInstance).node.global_position.z - anchor_from.z).length() / INCH) \
+		.override_failure_message("%s released anchor did not go 3.0\"" % anchor).is_equal_approx(3.0, 0.1)
+	assert_float(Vector2(hero_node.global_position.x - hero_from.x, hero_node.global_position.z - hero_from.z).length() / INCH) \
+		.override_failure_message("%s released Hero did not go 3.0\"" % anchor).is_equal_approx(3.0, 0.1)
+	assert_float(float(distances.back())).override_failure_message("%s release readout read %.2f\", expected 5.0\"" % [
+		anchor, distances.back()]).is_equal_approx(5.0, 0.15)
+
+
+## .450 finding 3: below 248 the squad's Flying rules hold for both members, so the walking Hero
+## crosses the 2" step uncharged; from 248 his own rules charge him the 6" strict cap.
+@warning_ignore("unused_parameter")
+func test_joined_rules_unit_follows_the_epoch(epoch: int, anchor: String, test_parameters := [
+		[247, "by_unit"], [247, "by_hero"], [248, "by_unit"], [248, "by_hero"]]) -> void:
+	await _table("H", {"epoch": epoch, "own": [[], ["Flying"]]})
+	_spawn_2in_step(HERO_X + 3.0)
+	await _t.runner.simulate_frames(3)
+	var live: Dictionary = await _live_drag(anchor, 5.0, ADVANCE)
+	if epoch < BY_MEMBER:
+		assert_float(float(live["x"])).override_failure_message("%s epoch 247 anchor went %.2f\", expected 5.0\"" % [anchor, live["x"]]) \
+			.is_equal_approx(5.0, 0.1)
+		assert_float(float(live["hero_dx"])).override_failure_message("%s epoch 247 Hero went %.2f\", expected 5.0\"" % [anchor, live["hero_dx"]]) \
+			.is_equal_approx(5.0, 0.1)
+		assert_str(str(live["hud"])).starts_with('5.0/6.0"')
+	else:
+		assert_float(float(live["x"])).override_failure_message("%s epoch 248 anchor went %.2f\", expected the 6\" cap at 4.0\"" % [anchor, live["x"]]) \
+			.is_between(3.7, 4.1)
+		assert_float(float(live["hero_dx"])).override_failure_message("%s epoch 248 Hero went %.2f\", expected the 6\" cap at 4.0\"" % [anchor, live["hero_dx"]]) \
+			.is_between(3.7, 4.1)
+		assert_str(str(live["hud"])).starts_with('6.0/6.0"')
+	var held := _held(anchor)
+	var hero_node: Node3D = (_seer.models[0] as ModelInstance).node
+	var hero_from := hero_node.global_position
+	var moved := await _drag(anchor, 5.0, ADVANCE)
+	if epoch < BY_MEMBER:
+		assert_float(moved).override_failure_message("%s epoch 247 release anchor went %.2f\"" % [anchor, moved]).is_equal_approx(5.0, 0.1)
+		assert_float(Vector2(hero_node.global_position.x - hero_from.x, hero_node.global_position.z - hero_from.z).length() / INCH) \
+			.override_failure_message("%s epoch 247 release Hero did not go 5.0\"" % anchor).is_equal_approx(5.0, 0.1)
+	else:
+		assert_float(moved).override_failure_message("%s epoch 248 release anchor went %.2f\"" % [anchor, moved]).is_between(3.7, 4.1)
+		assert_float(Vector2(hero_node.global_position.x - hero_from.x, hero_node.global_position.z - hero_from.z).length() / INCH) \
+			.override_failure_message("%s epoch 248 release Hero was not held at 4.0\"" % anchor).is_between(3.7, 4.1)
+
+
+## .450 finding 4: only the non-anchor model is nudged by separation on release; the readout
+## must come from the model paths already built for the drop, not the anchor's endpoint alone.
+@warning_ignore("unused_parameter")
+func test_the_release_distance_comes_from_each_members_settled_path(anchor: String, test_parameters := [
+		["by_unit"], ["by_hero"]]) -> void:
+	await _table("H")
+	var held := _held(anchor)
+	var hero_node: Node3D = (_seer.models[0] as ModelInstance).node
+	var obstacle: ModelInstance = _foe.models[0]
+	_place(obstacle, HERO_X + 1.6, 0.0 if anchor == "by_unit" else 1.8)
+	await _t.runner.simulate_frames(2)
+	var distances: Array = []
+	var dropped: Array = []
+	var om: ObjectManager = _t.main.object_manager
+	var cb_d := func(d: float, _f: Vector3, _to: Vector3) -> void: distances.append(d)
+	var cb_s := func(moves: Array) -> void: dropped.append(moves)
+	om.distance_changed.connect(cb_d)
+	om.selection_dropped.connect(cb_s)
+	var anchor_from: Vector3 = (held[0] as ModelInstance).node.global_position
+	await _t.walk(_seer, 2.0, 0.0, ADVANCE, held)
+	om.distance_changed.disconnect(cb_d)
+	om.selection_dropped.disconnect(cb_s)
+	var anchor_went := Vector2((held[0] as ModelInstance).node.global_position.x - anchor_from.x,
+		(held[0] as ModelInstance).node.global_position.z - anchor_from.z).length() / INCH
+	assert_float(anchor_went).override_failure_message("%s anchor went %.2f\", expected 2.0\"" % [anchor, anchor_went]) \
+		.is_equal_approx(2.0, 0.05)
+	var max_arc := 0.0
+	for mv: Dictionary in dropped.back():
+		max_arc = maxf(max_arc, float(mv.get("arc_in", 0.0)))
+	var final_distance := float(distances.back())
+	assert_float(max_arc).override_failure_message("%s settled paths held no leg beyond the anchor's 2.0\" (max %.2f\")" % [
+		anchor, max_arc]).is_greater(2.05)
+	assert_float(final_distance).override_failure_message("%s release readout read %.2f\", recorded max arc was %.2f\"" % [
+		anchor, final_distance, max_arc]).is_equal_approx(max_arc, 0.05)
+
+
+## .450 finding 5: two obstacles on two lanes; the nearer (5" step at 2") limits the common way.
+## The reason must come from that cut, whichever selected member is first.
+@warning_ignore("unused_parameter")
+func test_the_reason_belongs_to_the_limiting_obstacle(hero_first: bool, test_parameters := [[true], [false]]) -> void:
+	await _table("H")
+	_spawn_step(HERO_X + 5.0, 0.0, 4.0)
+	_spawn_step(HERO_X + 2.0, 2.4, 5.0)
+	await _t.runner.simulate_frames(3)
+	var hero_model: ModelInstance = _seer.models[0]
+	var guard_model: ModelInstance = _guard.models[0]
+	var held: Array = [hero_model, guard_model] if hero_first else [guard_model, hero_model]
+	var live: Dictionary = await _live_held(held, 8.0, ADVANCE)
+	assert_float(float(live["x"])).override_failure_message("%s anchor went %.2f\", expected the nearer obstacle at 2.0\"" % [
+		"Hero first" if hero_first else "squad first", live["x"]]).is_between(1.7, 2.1)
+	assert_str(str(live["hud"])).override_failure_message("%s HUD read '%s', expected the nearer 5\" step's reason" % [
+		"Hero first" if hero_first else "squad first", live["hud"]]).contains('5.0" step')
+	assert_str(str(live["hud"])).override_failure_message("%s HUD read '%s', expected the 4\" step's reason to lose" % [
+		"Hero first" if hero_first else "squad first", live["hud"]]).not_contains('4.0" step')
