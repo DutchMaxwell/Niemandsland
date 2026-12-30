@@ -2144,16 +2144,13 @@ static func drive(main, h: int, unit: GameUnit, transcript: Array, ai: bool,
 		var known: Variant = _answered(given, asked) if strikes < 0 else null
 		var roller := _roller_of(main, unit, transcript, owner, str(r.get("owner_key", "")))
 		var label: String = "AI (%s)" % _shown_owner(roller, owner) if main._solo_is_ai_unit(roller) else main._roller_label(roller)
-		# CC-12b/12c: a cast leg is the tray's own kind with the table's leg and purpose; any other roll after the cast leg
-		# (Dangerous came before it) closes the casts first - their effects have landed and the `pre` block is written.
+		# CC-12b/12c: a cast leg is the tray's own kind with the table's leg and purpose; it ends only at the core's word (the
+		# volley's announce line or done), never on a roll kind - a spell can ask an ordinary morale die and the core goes on.
 		var mapped: Array = CAST_KINDS.get(kind, [])
 		var tray_kind := kind if mapped.is_empty() else str(mapped[0])
 		var purpose := ""
 		if kind == "cast":
 			purpose = "Casting %s (%d+)" % [_cast_spell_of(transcript, str(r.get("owner_key", ""))), int(r["target"])]
-		if not cx.is_empty() and bool(cx["began"]) and mapped.is_empty() and kind != "dangerous":
-			await _cast_finish(main, cx)
-			_cast_leg_end(main, cx)
 		if beat.is_valid() and mapped.is_empty():
 			await beat.call("throw", r, [])
 		if kind == "cast" and not cx.is_empty():

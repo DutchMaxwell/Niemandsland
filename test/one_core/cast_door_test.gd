@@ -307,6 +307,64 @@ func test_a_utility_spell_is_taken_by_the_door(timeout := 600000) -> void:
 	assert_int(CoreActivation.cast_probe_refusals).override_failure_message("a probe refused: %s" % str(CoreActivation.cast_probe_reasons)).is_equal(0)
 
 
+## A spell's own ordinary morale roll (Terrifying Fury) is not the end of the cast leg: the core goes on to the joined
+## Hero's spell, whose stage, lines and die must still be shown before the cast leg ends at the core's done.
+func test_a_spells_morale_die_does_not_end_the_cast_leg_before_a_joined_heros_spell(timeout := 300000) -> void:
+	var fury: Dictionary = SpellsRegistry.entry_for("gf", "daemons_of_war", "Terrifying Fury")
+	var flame: Dictionary = SpellsRegistry.entry_for("gf", "daemons_of_war", "Flame of Destruction")
+	assert_bool(fury.is_empty() or flame.is_empty()).override_failure_message("fixture: the daemons_of_war book lacks a spell").is_false()
+	if fury.is_empty() or flame.is_empty():
+		return
+	var bad: Array = []
+	var seen_morale := false
+	for seed in SEEDS:
+		var host := ParityTable._make_unit(_main, MYSTIC.merged({"key": "dg", "name": "Daemon",
+			"faction_folder": "daemons_of_war", "rules": ["Caster"]}, true), STAFF)
+		var hero := ParityTable._make_unit(_main, MYSTIC.merged({"key": "dh", "name": "Herald", "x_in": -1.5,
+			"faction_folder": "daemons_of_war", "rules": ["Hero", "Caster(3)"]}, true), STAFF)
+		var foe := ParityTable._make_unit(_main, FOE, {})
+		EquipmentDistributor.attach_hero_to_unit(hero, host)
+		host.casts_current = 3
+		hero.casts_current = 3
+		var casts: Array = [
+			{"caster": host, "caster_unit": host, "name": "Terrifying Fury", "spell": fury, "targets": [foe],
+				"boost": 0, "interference": 0, "base_target": 4, "threshold": int(fury["threshold"]), "owner_label": "AI (Daemon)",
+				"interference_open": false, "boost_sources": [], "interference_sources": [], "conduit": null, "conduit_shaken": [], "pools": []},
+			{"caster": hero, "caster_unit": host, "name": "Flame of Destruction", "spell": flame, "targets": [foe],
+				"boost": 0, "interference": 0, "base_target": 4, "threshold": int(flame["threshold"]), "owner_label": "AI (Herald)",
+				"interference_open": false, "boost_sources": [], "interference_sources": [], "conduit": null, "conduit_shaken": [], "pools": []},
+		]
+		host.spend_caster_points(int(fury["threshold"]))
+		hero.spend_caster_points(int(flame["threshold"]))
+		_main._solo_spell_tokens_active.clear()
+		var lines: Array = []
+		var tap := Harness._line_tap(lines)
+		_main.battle_log.entry_added.connect(tap)
+		CoreShadow.tap.clear()
+		CoreShadow.tapping = true
+		_rec.calls.clear()
+		_main.seed_tray_rng(seed)
+		var ok: bool = await CoreActivation.run_casts(_main, host, {"casts": casts})
+		CoreShadow.tapping = false
+		_main.battle_log.entry_added.disconnect(tap)
+		var rolls: Array = CoreShadow.tap.duplicate()
+		CoreShadow.tap.clear()
+		if rolls.any(func(r: Dictionary) -> bool: return str(r["kind"]) == "morale"):
+			seen_morale = true
+		var hero_stage: bool = _rec.calls.any(func(c: String) -> bool: return c.begins_with("begin Herald casts Flame of Destruction"))
+		var cast_dice := rolls.filter(func(r: Dictionary) -> bool: return str(r["leg"]) == "cast").size()
+		if not ok or not hero_stage or cast_dice != 2:
+			bad.append("seed %d: ok %s, hero stage %s, cast dice %d, calls %s, rolls %s, lines %s" % [
+				seed, ok, hero_stage, cast_dice, str(_rec.calls), str(rolls), str(lines)])
+		for gu in [host, hero, foe]:
+			_main._solo_spell_mods.erase((gu as GameUnit).get_instance_id())
+		_main._solo_spell_tokens_active.clear()
+		Harness._free_units(_main, [host, hero, foe])
+		await _main.get_tree().process_frame
+	assert_bool(seen_morale).override_failure_message("fixture: no seed asked the Terrifying Fury morale die").is_true()
+	assert_array(bad).override_failure_message("\n".join(bad.slice(0, 2))).is_empty()
+
+
 ## Deep Hypnosis (GF Soul-Snatcher Cults v3.6.1: the target must take a Morale Test; if it fails, you
 ## may move it up to 6" in a straight line in any direction): from the core's morale-test spells epoch a hit forces the test on the table's foe - a
 ## failed one leaves it Shaken and pushes it 6" away from the caster, a passed one leaves it standing - and the battle log names
