@@ -60,6 +60,8 @@ func test_next_round_follows_the_level_at_either_table(timeout := 180000) -> voi
 	for host: bool in [true, false]:
 		var seat := "at the host's table" if host else "at the guest's table"
 		await _room(host)
+		if not host:
+			await _receive("rules_state", _state(AUTOMATIC))
 		assert_bool(_t.main.set_rules_automation(MANUAL, "P1")).is_true()
 		if not host:
 			_assert_next_round(false, "%s, its wish is still with the host" % seat)
