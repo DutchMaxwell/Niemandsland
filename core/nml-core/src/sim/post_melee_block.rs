@@ -18,6 +18,8 @@ const TOUCH_M: f64 = 0.0005;
 const STEPS: u32 = 8;
 const EPS: f64 = 1e-6;
 
+type MoveLines = Vec<(&'static str, String)>;
+
 /// Unit `u`'s block (named `name`) stepped to the pose `to`: a turn (same centre) or a move (same facing), never both.
 pub(crate) fn post_melee_block(state: &State, u: usize, name: &str, to: Pose, seams: Seams, terrain: &Terrain) -> Result<(State, Vec<String>), String> {
     let b = block(state, u).ok_or_else(|| format!("{name}: not a regiment block"))?;
@@ -48,7 +50,7 @@ pub(crate) fn post_melee_block(state: &State, u: usize, name: &str, to: Pose, se
 /// Unit `u`'s block stepped to the pose `to` by `rule` (army books v3.6.1, Hit & Run and its kin): a move of up to `band_in` inches in any
 /// direction. The rule names no pivot, so the block keeps its facing (Advanced Rules v3.6.1, Pivoting, p.8). The new state, `None` when it
 /// stays (a drop as short as one the table does not count is no step), and the lines of what it passed.
-pub(crate) fn rule_step(state: &State, u: usize, name: &str, to: Pose, (rule, band_in): (&str, f64), seams: Seams, terrain: &Terrain) -> Result<Option<(State, Vec<(&'static str, String)>)>, String> {
+pub(crate) fn rule_step(state: &State, u: usize, name: &str, to: Pose, (rule, band_in): (&str, f64), seams: Seams, terrain: &Terrain) -> Result<Option<(State, MoveLines)>, String> {
     let b = block(state, u).ok_or_else(|| format!("{name}: not a regiment block"))?;
     if signed(to.facing_rad - b.facing_rad).abs() > EPS {
         return Err(format!("{name}: {rule} moves the block, it does not turn it"));
@@ -78,7 +80,7 @@ pub(crate) fn step_away(state: &State, u: usize, name: &str, dir: [f64; 2], band
 }
 
 /// The block carried to `to` without a turn, and the lines of what it passed.
-fn moved(state: &State, u: usize, name: &str, to: Pose, seams: Seams, terrain: &Terrain) -> Result<(State, Vec<(&'static str, String)>), String> {
+fn moved(state: &State, u: usize, name: &str, to: Pose, seams: Seams, terrain: &Terrain) -> Result<(State, MoveLines), String> {
     let next = stood(state, u, to).ok_or_else(|| format!("{name}: not a regiment block"))?;
     let (from, ends) = (standing_rects(state, u), standing_rects(&next, u));
     let way = way(&from, &ends);
