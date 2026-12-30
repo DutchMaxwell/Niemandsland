@@ -330,6 +330,7 @@ var _rules_start_asked := false              # the host's start question was sho
 var _pending_joins: Array[int] = []   # the relay can reuse a peer ID while its snapshot still waits
 var _army_refused: Dictionary = {}
 var _states_arrived := 0   # the full states the host has sent this guest
+var aura_attempt := 0
 ## #1873: the host's agreed-level restore arrived while a full-state sync was still rebuilding; the
 ## sync's tail must not clamp the room back to Manual after it.
 var _rules_restored_in_sync := false
@@ -577,6 +578,7 @@ var _incoming_armies: Dictionary = {}
 const ARMY_CLEAR_PENDING := "Wait for Clear Table to finish."
 var _retry_after_clear := false
 const ARMY_LOCK_REASON := "Armies are locked once deployment starts. Start a new game to change armies."
+const AI_SEAT_LOCK_REASON := "Computer seats are locked once deployment starts. Start a new game to change them."
 const COOP_WATCHER_MSG := "This game is two players against NACHTMAHR. You are watching."
 ## player_id -> army name of a REMOTE army (its armies[] slot holds null here); the left panel's "AI plays P<n>" row reads it.
 var _remote_army_names: Dictionary = {}
@@ -3931,12 +3933,16 @@ func _sync_ai_turn_state(slot := -1, send_pending := true) -> void:
 		network_manager.broadcast_turn_state(token)
 
 
+func _coop_deploy_started() -> bool:
+	return not _solo_deploy_fsm.is_empty() or not SoloController.deploy_sides.is_empty()
+
+
 func _coop_armies_locked() -> bool:
-	return is_coop_table() and network_manager != null and (network_manager.is_multiplayer_active() or network_manager.table_number.known()) and not _solo_deploy_fsm.is_empty() and str(_solo_deploy_fsm.get("phase", "")) != "done"
+	return opr_army_manager != null and opr_army_manager.is_deployment_phase() and network_manager != null and (network_manager.is_multiplayer_active() or network_manager.table_number.known()) and _coop_deploy_started()
 
 
 func _coop_resync_peers(slot := 0, number := 0) -> void:
-	if _online_ai_room() and _turn_is_host():
+	if network_manager != null and network_manager.is_multiplayer_active() and _turn_is_host():
 		for pid: int in network_manager.connected_peers.filter(network_manager.is_peer_validated):
 			if slot > 0 and number > 0:
 				_army_refused.get_or_add(pid, {})[slot] = maxi(int((_army_refused.get(pid, {}) as Dictionary).get(slot, 0)), number)
@@ -3955,15 +3961,20 @@ func _build_coop_room_state() -> Dictionary:
 			var p: Vector3 = pts[i]
 			objs.append([p.x, p.y, p.z, int(owners[i]) if i < owners.size() else 0])
 	var fsm := {}
-	for k: String in ["phase", "human_turn", "winner_is_ai", "phase_i", "phase_left", "human_out", "ai_edge"]:
+	for k: String in ["phase", "human_turn", "winner_is_ai", "phase_i", "phase_left", "human_out", "ai_edge", "aura_picks"]:
 		if _solo_deploy_fsm.has(k): fsm[k] = _solo_deploy_fsm[k]
+	var aura_done := {}
+	for uid: String in (opr_army_manager.game_units if opr_army_manager != null else {}):
+		var props: Dictionary = (opr_army_manager.game_units[uid] as GameUnit).unit_properties
+		if not (props.get("aura_picks_fixed", []) as Array).is_empty():
+			aura_done[uid] = props.get("aura_picks", {}).duplicate(true)
 	return {
 		"mission": SoloController.mission_state_to_dict(_solo_mission_id),
 		"game_rounds": solo_controller.game_rounds if solo_controller != null else _solo_mission_rounds(_solo_mission_id),
 		"objectives": objs,
 		"deploy_axis": terrain_overlay.deployment_axis if terrain_overlay != null else "z",
 		"deploy_flipped": terrain_overlay.deployment_colors_flipped if terrain_overlay != null else false,
-		"deploy_fsm": fsm, "deploy_prompt": _coop_deploy_prompt(),
+		"deploy_fsm": fsm, "deploy_prompt": _coop_deploy_prompt(), "aura_done": aura_done,
 		"redeploy": _redeploy_setup.snapshot(),
 		"redeploy_done": solo_controller._redeploy_done if solo_controller != null else false,
 		"pending_replies": _solo_pending_replies, "ai_took_last_activation": _solo_ai_took_last_activation,
@@ -4068,6 +4079,7 @@ func _coop_close_all_seats() -> String:
 func _coop_deploy_prompt() -> Dictionary:
 	if opr_army_manager == null or not opr_army_manager.is_deployment_phase(): return {}
 	var phase := str(_solo_deploy_fsm.get("phase", ""))
+	if bool(_solo_deploy_fsm.get("aura_picks", false)): return {"text": "Waiting for the aura picks…"}
 	if phase == "rolloff": return {"text": "Host is rolling off for deployment…"}
 	if phase == "side": return {"text": "Host is choosing the deployment side…"}
 	if phase not in ["main", "scout"]: return {}
@@ -4126,6 +4138,8 @@ func _apply_coop_room_state(s: Dictionary) -> void:
 	_solo_rebind_carried_after_load()
 	sync_scout_phase_overlay()
 	_sync_coop_deploy_panel(s.get("deploy_prompt", {}) if s.get("deploy_prompt") is Dictionary else {})
+	_apply_watcher_aura_picks(s.get("aura_done"))
+	_open_aura_picks_again()
 
 
 ## True while this table is pinned as a co-op table (survives disconnects, guest leaves and offline loads).
@@ -4843,7 +4857,8 @@ func core_drag_blocked(gu: GameUnit, for_drag := false) -> bool:
 	if gu == null:
 		return _solo_game_finished
 	if for_drag and opr_army_manager != null and opr_army_manager.is_deployment_phase() \
-			and RulesRegistry.is_skirmish(gu) and _aura_picks_before_deployment() != null:
+			and RulesRegistry.is_skirmish(gu) and not (_online_ai_room() and not _coop_deploy_started()) \
+			and _aura_picks_before_deployment() != null:
 		return true
 	return bool(_drag_admission(gu, for_drag)["blocked"])
 
@@ -5245,6 +5260,7 @@ func _on_solo_deploy_pressed() -> void:
 func _solo_deploy_roll_off() -> void:
 	if str(_solo_deploy_fsm.get("phase", "")) != "rolloff":
 		return   # a second press, or no guided deployment waiting
+	var table_gen := _table_generation
 	_solo_deploy_fsm["phase"] = "rolling"
 	_solo_deploy_ui_hide()
 	var seed_value := int(_solo_deploy_fsm["seed"])
@@ -5255,9 +5271,13 @@ func _solo_deploy_roll_off() -> void:
 	_log_rule_event(BattleLog.Category.GENERAL, "Deployment roll-off: you roll a %d." % you_roll, false)
 	_roll_off_show_faces([you_roll], "Roll-off: you roll a %d" % you_roll)
 	await _solo_pace_hold(SoloController.Pace.RESOLVE)
+	if table_gen != _table_generation:
+		return
 	_log_rule_event(BattleLog.Category.GENERAL, "Deployment roll-off: NACHTMAHR rolls a %d." % ai_roll, true)
 	_roll_off_show_faces([you_roll, ai_roll], "Roll-off: you %d — NACHTMAHR %d%s" % [you_roll, ai_roll, " (tie, roll again)" if bool(p["tie"]) else ""])
 	await _solo_pace_hold(SoloController.Pace.RESOLVE)
+	if table_gen != _table_generation:
+		return
 	if bool(p["tie"]):
 		_solo_deploy_fsm["roll_off_attempt"] = int(p["attempt"]) + 1
 		_solo_deploy_fsm["phase"] = "rolloff"
@@ -5689,7 +5709,10 @@ func _solo_deploy_begin_side(ai_edge: Variant) -> void:
 	var zone := Rect2(Vector2(z[0], z[1]), Vector2(z[2], z[3]))
 	var panel := _aura_picks_before_deployment()
 	if panel != null:
+		_solo_deploy_fsm["aura_picks"] = true
+		_broadcast_coop_room_state()
 		await panel.finished   # grants must precede the AI's reserve partition
+		_solo_deploy_fsm.erase("aura_picks")
 	var queued: int = solo_controller.deploy_begin(zone, _solo_deploy_fsm.get("objectives", []),
 		Callable(), Callable(), int(_solo_deploy_fsm.get("seed", 0)), _solo_deploy_gates_for(solo_controller.ai_slot))
 	var drawn := DeploymentCatalog.drawn_zone_of(terrain_overlay, solo_controller.ai_slot)   # Custom Zones: the drawn zone
@@ -18468,7 +18491,7 @@ func _on_network_command(type: String, payload: Variant, _from_peer: int) -> voi
 			if seat > 0:
 				CoreActivation.settle_cut(self, seat, false, str(payload.get("choosing", "")))
 				network_manager.seat_is_settled(seat)
-				if has_node("AuraPickPanel"):
+				if _aura_my_seat() > 0 and seat == 3 - _aura_my_seat() and has_node("AuraPickPanel"):
 					$AuraPickPanel.begin_again()
 	elif type == "sync_ai_slots" and payload is Dictionary \
 			and (payload as Dictionary).get("slots") is Array \
@@ -18532,7 +18555,8 @@ func _on_network_command(type: String, payload: Variant, _from_peer: int) -> voi
 		_roll_off_wire().on_command(type, payload, _from_peer)
 	elif type in ["aura_ready", "aura_picks"] and payload is Dictionary:
 		var seat := int(network_manager.peer_to_slot.get(_from_peer, 1 if _from_peer == 1 else 0))
-		if seat == 3 - _roll_off_my_slot() and opr_army_manager.is_deployment_phase():
+		if _aura_my_seat() > 0 and seat == 3 - _aura_my_seat() and opr_army_manager.is_deployment_phase() \
+				and int(payload.get("attempt", 0)) == aura_attempt:
 			var panel := _aura_picks_before_deployment()
 			if panel != null:
 				panel.receive(seat, type, payload)
@@ -18795,6 +18819,10 @@ func _number_full_table(state: Dictionary, peers: Array) -> void:
 	state["attempt"] = network_manager.table_number.sent_to(peers)
 	for peer: int in peers:
 		CoreActivation.wait_for_table(self, peer, state["attempt"])
+	if _aura_my_seat() > 0 and peers.any(func(p: int) -> bool: return int(network_manager.peer_to_slot.get(p, 0)) == 3 - _aura_my_seat()):
+		aura_attempt = int(state["attempt"])
+		if has_node("AuraPickPanel"):
+			$AuraPickPanel.begin_again(false)
 
 
 ## The table is replaced: a load, Clear Table here or at the other table, the host's state at a guest (its load, or the
@@ -18886,6 +18914,7 @@ func _rpc_sync_game_state(state: Dictionary) -> void:
 	var clear_marks := table_gone or _joining_new_table   # a first join replaces an own table; a rejoin keeps the same one
 	_joining_new_table = false
 	_end_play_on_replaced_table(table_gone, clear_marks, state.get("open_start", {}))
+	aura_attempt = int(state.get("attempt", 0))
 	if bool(state.get("armies_locked", false)) or (state.get("army_refused") is Dictionary and not (state["army_refused"] as Dictionary).is_empty()):
 		_drop_streams(false, -1, {} if bool(state.get("armies_locked", false)) else state["army_refused"])
 	CoreActivation.AttackRecord.at_host = int(state.get("open_attack", 0))
@@ -20617,6 +20646,14 @@ func _on_solo_ai_toggled(pressed: bool, player_id: int, ask_peer: int = 0) -> vo
 	if ask_peer > 0 and is_coop_table() and _slot_for_peer(ask_peer) > 3:
 		network_manager.send_command("ask_ai_seat", {"refused": COOP_WATCHER_MSG}, ask_peer)
 		return
+	if _coop_armies_locked():
+		if ask_peer > 0:
+			network_manager.send_command("ask_ai_seat", {"refused": AI_SEAT_LOCK_REASON}, ask_peer)
+			return
+		_solo_show_toast(AI_SEAT_LOCK_REASON)
+		_log_rule_event(BattleLog.Category.GENERAL, AI_SEAT_LOCK_REASON)
+		_refresh_solo_panel.call_deferred()
+		return
 	var busy: bool = (save_manager != null and save_manager.is_restore_in_flight()) \
 		or (network_manager != null and network_manager.is_any_remote_peer_busy()) \
 		or _is_army_syncing or not _incoming_armies.is_empty()
@@ -21084,6 +21121,9 @@ func _deployment_gate_refuses_start() -> bool:
 		# Guest whose slot is not assigned yet: we cannot tell whose army to inspect, and guessing named
 		# the host's units at him. Refuse truthfully — the window is short (main.gd awaits slot_assigned).
 		_solo_show_toast("Still joining — your player slot is being assigned. Try again in a moment.")
+		return true
+	if _online_ai_room() and not _coop_deploy_started():
+		_solo_show_toast("The host presses Deploy first to start guided deployment.")
 		return true
 	if _aura_picks_before_deployment() != null:
 		_solo_show_toast("Finish aura picks before starting the game.")
@@ -21729,6 +21769,13 @@ func _human_deployment() -> bool:
 
 ## Return the modal gate until both sides have seen the result. Unattended tables
 ## and direct transitions to battle keep the automatic path.
+func _aura_my_seat() -> int:
+	if network_manager == null or not network_manager.is_multiplayer_active():
+		return 0
+	var s := int(network_manager.get_my_player_slot())
+	return s if s == 1 or s == 2 else -1
+
+
 func _aura_picks_before_deployment() -> Node:
 	if opr_army_manager == null or battle_log == null or not CoreActivation.applies(self):
 		return null
@@ -21744,18 +21791,30 @@ func _aura_picks_before_deployment() -> Node:
 		if unit_dock != null:
 			unit_dock.refresh_aura_picks()
 		return null
-	if only_to_look_at() != "":
+	if only_to_look_at() != "" or _aura_my_seat() < 0:
 		return null
 	panel = preload("res://scenes/aura_picks/panel.tscn").instantiate()
 	add_child(panel)
-	panel.begin(self, pending, _roll_off_my_slot())
+	panel.begin(self, pending, _aura_my_seat())
 	return panel
 
 
 ## A guest is back in a deployment whose auras were not picked yet. The agreed level may come before or after the table.
 func _open_aura_picks_again() -> void:
-	if not roll_off_result().is_empty():
+	if not roll_off_result().is_empty() or (_online_ai_room() and bool(_solo_deploy_fsm.get("aura_picks", false))):
 		_aura_picks_before_deployment()
+
+
+func _apply_watcher_aura_picks(done: Variant) -> void:
+	if _aura_my_seat() >= 0 or not (done is Dictionary) or (done as Dictionary).is_empty():
+		return
+	var chosen: Array[AuraPicks.DeploymentPick] = []
+	for pick in AuraPicks.deployment_choices(opr_army_manager):
+		var by_rule: Variant = (done as Dictionary).get(pick.bearer)
+		if by_rule is Dictionary and by_rule.has(pick.aura) and by_rule[pick.aura] is Array and pick.choose(by_rule[pick.aura]):
+			chosen.append(pick)
+	if not AuraPicks.apply_deployment(opr_army_manager, chosen).is_empty() and unit_dock != null:
+		unit_dock.refresh_aura_picks()
 
 
 ## The window names the units of one table and waits for the other player of one room. It goes with either, unanswered.
