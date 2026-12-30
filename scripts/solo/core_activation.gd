@@ -2804,6 +2804,10 @@ static func _start_spots(main, gu: GameUnit, walked: bool) -> Dictionary:
 ## `capture_sc` with the models of `start` standing on those spots while it reads the table, so a board of the move's start
 ## carries the SIGHT from there too, not only the positions (Instinctive's closest VALID target). They are back on return.
 static func _capture_standing_on(sc: SoloController, start: Dictionary, stamp := Callable(), viewer := -1) -> int:
+	return at_rest(sc, _standing_on.bind(sc, start, stamp, viewer))
+
+
+static func _standing_on(sc: SoloController, start: Dictionary, stamp: Callable, viewer: int) -> int:
 	var back := {}
 	for m: ModelInstance in start:
 		if m.node != null:

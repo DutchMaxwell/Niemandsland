@@ -9,6 +9,8 @@ const SAYS := "Mine goes on with the table as it stands now"
 const STOPS := "The table has changed"
 const TEMPEST := {"name": "Electric Tempest", "threshold": 2, "range_in": 12, "needs_los": true,
 	"target": {"side": "enemy", "count": 1, "kind": "unit"}, "effect": {"kind": "damage", "hits": 4, "weapon_rules": ["Surge"]}}
+const FLOCK := {"name": "Flock Attack", "threshold": 1, "range_in": 12,
+	"target": {"side": "enemy", "count": 1, "kind": "unit"}, "effect": {"kind": "damage", "hits": 2, "weapon_rules": ["AP(1)", "Surge"]}}
 
 var _t: SkirmishTable
 var _mine: GameUnit
@@ -184,8 +186,8 @@ func test_an_enemy_put_beside_the_walked_unit_is_shot() -> void:
 
 
 ## A block of Mine that walked 5" ahead, in the rules that judge a block as one body. Before them it is judged like loose models.
-func _walked_block(seat: String) -> void:
-	await _table(seat, 20.0, "aofr")
+func _walked_block(seat: String, at_in := 20.0, rules := []) -> void:
+	await _table(seat, at_in, "aofr", 1, rules)
 	_t.need_epoch(AiActRecorder.EPOCH_AOFR_BLOCK_MOVE)
 	_mine.unit_properties.merge({"regiment_mode": true, "base_width_mm": 25, "base_depth_mm": 25}, true)
 	var tray := ModelInstance.new()   # what the hand holds of a block
@@ -223,18 +225,22 @@ func test_a_block_whose_walk_still_fits_shoots(seat: String, test_parameters := 
 
 
 ## A caster with just the tokens of its spell. The table is read before they are paid: a mark that another unit was given meanwhile does
-## not cost the cast. With an enemy put onto its walk the cast is refused and nothing is spent; when that one is gone it is cast.
+## not cost the cast. With an enemy put onto the place of a block the cast is refused and nothing is spent; when that one is gone it is cast.
 func test_a_cast_reads_the_table_before_it_pays(seat: String, refused: bool, test_parameters := [["S", false], ["H", false], ["O", false],
 		["H", true], ["O", true]]) -> void:
-	await _table(seat, 10.0, "gff", 1, ["Caster(2)"])
-	_mine.unit_properties["faction_folder"] = "human_inquisition"
-	_mine.casts_current = 2
-	await _start()
-	await _t.walk(_mine, 0.0, 5.0, CoreActivation.CAP_ADVANCE)
+	var spell := FLOCK if refused else TEMPEST
+	if refused:
+		await _walked_block(seat, 10.0, ["Caster(1)"])
+	else:
+		await _table(seat, 10.0, "gff", 1, ["Caster(2)"])
+		await _start()
+		await _t.walk(_mine, 0.0, 5.0, CoreActivation.CAP_ADVANCE)
+	_mine.unit_properties["faction_folder"] = "beastmen" if refused else "human_inquisition"
+	_mine.casts_current = int(spell["threshold"])
 	if refused:
 		_shift(-10.0, 5.0)
-		await SoloHarness.cast(_t.main, _mine, TEMPEST, [_foe])
-		assert_int(_mine.casts_current).override_failure_message("tokens were spent: %s" % [_t.lines]).is_equal(2)
+		await SoloHarness.cast(_t.main, _mine, spell, [_foe])
+		assert_int(_mine.casts_current).override_failure_message("tokens were spent: %s" % [_t.lines]).is_equal(1)
 		assert_int(_casts()).override_failure_message("%s" % [_t.lines]).is_equal(0)
 		assert_bool(_t.lines.any(func(l: String) -> bool: return l.contains("cannot cast") and l.contains(STOPS))) \
 			.override_failure_message("nothing said why: %s" % [_t.lines]).is_true()
@@ -242,7 +248,7 @@ func test_a_cast_reads_the_table_before_it_pays(seat: String, refused: bool, tes
 	else:
 		_mark(false)
 	assert_bool(SkirmishTable.next_dice(_t.main, [1])).is_true()   # the cast fails on its die: nobody is asked for saves
-	await SoloHarness.cast(_t.main, _mine, TEMPEST, [_foe])
+	await SoloHarness.cast(_t.main, _mine, spell, [_foe])
 	assert_int(_casts()).override_failure_message("not cast: %s" % [_t.lines]).is_equal(1)
 	assert_int(_mine.casts_current).override_failure_message("%s" % [_t.lines]).is_equal(0)
 
@@ -252,7 +258,7 @@ func _casts() -> int:
 
 
 ## This player's unit has walked, another unit was given a mark, and the other player holds a figure of the walked unit in the hand, or its
-## block. The walk that was accepted stands, and the unit shoots. The figure stays in the hand meanwhile.
+## block. The walk that was accepted stands, and the unit shoots. The read leaves it in the hand, and it rests where its walk ended.
 func test_a_walked_unit_in_the_other_hand_shoots(what: String, test_parameters := [["one of two"], ["the block"], ["a figure of the block"]]) -> void:
 	var held: Node3D
 	if what == "one of two":
@@ -265,12 +271,33 @@ func test_a_walked_unit_in_the_other_hand_shoots(what: String, test_parameters :
 	if what == "the block":
 		held = RegimentTray.host_tray(held)
 	_mark(false)
-	var to := held.global_position + Vector3(0.0, 0.0, 8.0 * INCH)
+	var walked_to := held.global_position
+	var to := walked_to + Vector3(0.0, 0.0, 8.0 * INCH)
 	_frame("move_objects_batch_networked", [[int(held.get_meta("network_id")), to.x, to.y, to.z], true])
 	assert_float(held.global_position.distance_to(to)).override_failure_message("fixture: no preview").is_less(0.001)
+	assert_str(str(CoreActivation.shoot_verdict(_t.main, _mine, _foe).get("refused"))).not_contains(STOPS)
+	assert_float(held.global_position.distance_to(to)).override_failure_message("the read moved it out of the hand").is_less(0.001)
 	assert_bool(SkirmishTable.next_dice(_t.main, [1, 1])).is_true()   # misses: nobody is asked for saves
 	await _t.shoot(_mine, _foe)
 	assert_int(_t.count(STOPS)).override_failure_message("%s" % [_t.lines]).is_equal(0)
 	assert_int(_t.count(SAYS)).override_failure_message("%s" % [_t.lines]).is_equal(1)
 	assert_int(int(_mine.unit_properties.get("shot_round", -1))).override_failure_message("not shot: %s" % [_t.lines]).is_equal(2)
-	assert_float(held.global_position.distance_to(to)).override_failure_message("the read moved it out of the hand").is_less(0.001)
+	assert_float(_t.main.object_manager.rest_of(held).distance_to(walked_to)).override_failure_message("it rests elsewhere").is_less(0.001)
+
+
+## The board of a move's start, on which a rule like Instinctive looks around: a figure that the other player holds stands at that start,
+## not where its walk ended.
+func test_the_board_of_a_moves_start_has_a_held_figure_there() -> void:
+	await _table("O", 20.0)
+	var m: ModelInstance = _mine.models[0]
+	var from := m.node.global_position
+	await _start()
+	await _t.walk(_mine, 0.0, 5.0, CoreActivation.CAP_ADVANCE)
+	var shown := Vector3(0.0, from.y, 12.0 * INCH)
+	_frame("move_objects_batch_networked", [[int(m.node.get_meta("network_id")), shown.x, shown.y, shown.z], true])
+	var core: Object = (_t.main.solo_controller as SoloController)._core_node_ready()
+	var h := CoreActivation._capture_standing_on(_t.main.solo_controller, {m: from})
+	var at: Vector3 = BattleSim._vec3_of(core.plain_of(h)["units"][_mine.unit_id]["positions"][0])
+	core.release(h)
+	assert_float(at.distance_to(from) / INCH).override_failure_message("the board has it at %s, its start is %s" % [at, from]).is_less(0.05)
+	assert_float(m.node.global_position.distance_to(shown)).override_failure_message("the read moved it out of the hand").is_less(0.001)
