@@ -39,7 +39,7 @@ func _boot(seat: String) -> void:
 	_rejoin = OwnerResendHarness.new(_t.main)
 
 
-func _units(rending := true, attacks := 2, parry := 1) -> Array:
+func _units(rending := true, attacks := 2, parry := 1, system := "gff") -> Array:
 	var weapon := {
 		"name": "Blade",
 		"range_in": 0,
@@ -47,9 +47,9 @@ func _units(rending := true, attacks := 2, parry := 1) -> Array:
 		"count": 1,
 		"rules": ["Rending"] if rending else []
 	}
-	var attacker := _t.unit("gff", 1, "Striker", 1, 1, 0.0, 0.0, weapon, [])
+	var attacker := _t.unit(system, 1, "Striker", 1, 1, 0.0, 0.0, weapon, [])
 	var defender := _t.unit(
-		"gff",
+		system,
 		2,
 		"Guard",
 		1,
@@ -285,6 +285,31 @@ func test_an_off_turn_owner_gets_the_card_and_the_same_facts() -> void:
 	assert_int(lines.size()).is_equal(1)
 	if lines.size() == 1:
 		assert_str(str(lines[0])).not_contains("(suggested)")
+
+
+func test_a_non_default_parry_pick_is_applied_in_all_four_systems(system: String, test_parameters := [["gf"], ["gff"], ["aof"], ["aofs"]]) -> void:
+	await _boot("H")
+	var pair := _units(true, 2, 1, system)
+	var attacker: GameUnit = pair[0]
+	var defender: GameUnit = pair[1]
+	var done := _start_drive(attacker, defender)
+	assert_bool(await _wait_until(func() -> bool: return _card() != null)).is_true()
+	var card := _card()
+	if card == null:
+		return
+	assert_int(card.rows.get_child_count()).is_equal(2)
+	var six_idx := 0 if str((card.rows.get_child(0) as Button).text).contains("on a 6") else 1
+	var plain_idx := 1 - six_idx
+	(card.rows.get_child(plain_idx) as Button).pressed.emit()
+	assert_bool(await _wait_until(func() -> bool: return done.has("r"))).is_true()
+	assert_str(str((done.get("r", {}) as Dictionary).get("step", ""))).is_equal("done")
+	var lines := _parry_cancel_lines("Guard")
+	assert_int(lines.size()).is_equal(1)
+	if lines.size() == 1:
+		var line := str(lines[0])
+		assert_str(line).not_contains("(suggested)")
+		assert_str(line).is_equal("Parry: Guard cancels 0 hits from Blade with AP 0, on a 6 and 1 hit from Blade with AP 0")
+		assert_bool(defender.models[0].is_alive).override_failure_message("%s: the picked cancellation did not leave the Rending hit standing\n%s\n%s" % [system, line, _t.lines]).is_false()
 
 
 func test_a_rebuilt_guest_gets_the_same_parry_question_and_mark_after_a_final_departure() -> void:

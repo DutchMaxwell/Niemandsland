@@ -2032,8 +2032,14 @@ func test_round6b_a_map_load_with_the_editor_never_opened_keeps_a_restored_owner
 	assert_array(_main.terrain_overlay.get_objective_owners()).override_failure_message("a close without an open editor wiped the restored owner").is_equal([2])
 
 
-## Round 7 find 1: loading a PLAYING game with a captured marker puts the previous table's open editor away and keeps it.
-func test_round7_a_loaded_playing_game_keeps_its_capture_before_an_open_editor() -> void:
+## Round 8: an open Load map question belongs to the table it was asked on. A loaded PLAYING game puts the old editor away,
+## retires its question, keeps the capture and its own terrain; the question is gone when the editor opens again.
+func test_round8_a_loaded_playing_game_retires_the_load_question_and_keeps_its_map() -> void:
+	await _open_offline()
+	await _paint("Ruins", Vector2i(10, 10))
+	var loaded_map := _map_text()
+	MapHost.close_editor(_main)
+	await Boot.settle(get_tree())
 	_main.opr_army_manager.set_game_phase(OPRArmyManager.GamePhase.PLAYING)
 	await Boot.settle(get_tree())
 	_set_objectives_local([Vector2(12.0, 0.0)], [2])
@@ -2042,26 +2048,25 @@ func test_round7_a_loaded_playing_game_keeps_its_capture_before_an_open_editor()
 	await Boot.settle(get_tree())
 	_set_objectives_local([], [])
 	await _open_offline()
-	assert_bool(_ed.visible).override_failure_message("fixture: the editor is not open").is_true()
+	await _paint("Ruins", Vector2i(9, 9))
+	_ed.load_file_dialog.file_selected.emit(MAP_FIXTURE)
+	assert_object(_ed.get_node_or_null("LoadConfirm")).override_failure_message("Load did not ask").is_not_null()
 	var wire := _guest_wire(true)
 	wire.sent.clear()
 	assert_int(await _main.save_manager.load_game(PLAY_SAVE)).override_failure_message("the saved game did not load").is_equal(OK)
 	await Boot.settle(get_tree())
 	assert_bool(_ed.visible).override_failure_message("the old table's editor stayed open over the loaded game").is_false()
+	assert_object(_ed.get_node_or_null("LoadConfirm")).override_failure_message("the old table's load question survived the loaded game").is_null()
 	assert_array(_main.terrain_overlay.get_objective_owners()).override_failure_message("the loaded game's capture was erased").is_equal([2])
 	assert_array(_terrain_sent(wire)).override_failure_message("putting the old editor away sent its layout").is_empty()
-
-
-## Round 7 find 2: closing the editor at battle start also drops its open Load map question.
-func test_round7_a_load_question_goes_when_the_editor_closes_at_battle_start() -> void:
 	await _open_offline()
-	await _paint("Ruins", Vector2i(10, 10))
+	assert_object(_ed.get_node_or_null("LoadConfirm")).override_failure_message("the old load question came back when the editor reopened").is_null()
+	assert_str(_map_text()).override_failure_message("the loaded game's terrain was replaced").is_equal(loaded_map)
 	_ed.load_file_dialog.file_selected.emit(MAP_FIXTURE)
-	assert_object(_ed.get_node_or_null("LoadConfirm")).override_failure_message("Load did not ask").is_not_null()
-	_main.opr_army_manager.set_game_phase(OPRArmyManager.GamePhase.PLAYING)
+	assert_object(_ed.get_node_or_null("LoadConfirm")).override_failure_message("fixture: Load did not ask").is_not_null()
+	MapHost.close_editor(_main)
 	await Boot.settle(get_tree())
-	assert_bool(_ed.visible).override_failure_message("the editor stayed open at battle start").is_false()
-	assert_object(_ed.get_node_or_null("LoadConfirm")).override_failure_message("the load question outlived battle start").is_null()
+	assert_object(_ed.get_node_or_null("LoadConfirm")).override_failure_message("the load question outlived the normal close").is_null()
 
 
 ## Round 550: while a secret pick is open the grid is held on both tables; before and after the pick it turns and the guest follows.

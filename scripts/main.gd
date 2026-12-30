@@ -755,7 +755,8 @@ func _ready() -> void:
 	network_manager.left_as_guest.connect(_on_left_as_guest)
 	network_manager.on_the_way_back = func() -> bool: return _is_reconnecting
 	network_manager.undeployed_seats = func() -> Array:
-		if _map_pick_open(): return [network_manager.host_seat]
+		if _map_pick_open():
+			return [network_manager.host_seat]
 		return _units_still_on_tray().map(func(u: GameUnit) -> int: return int(u.unit_properties.get("player_id", 0)))
 	network_manager.remote_army_header_received.connect(_on_remote_army_header)
 	network_manager.remote_army_unit_received.connect(_on_remote_army_unit)
@@ -10861,6 +10862,7 @@ func _run_player_intent(unit: GameUnit, verb: int, target: GameUnit, point: Vari
 			unit.get_name(), str(placed.get("reason", "no core"))]
 		push_warning(why)
 		_log_rule_event(BattleLog.Category.MOVEMENT, why, false)
+	TableWatch.follow(self, unit, verb == AiDecision.Action.CHARGE)   # before the dice of its way: from them on the board stands as measured
 	if dangerous_dice > 0 and not core_tests and not CoreActivation.ground_tested(unit):
 		if core_move:
 			CoreActivation.table_paid_dangerous(unit)
@@ -11121,7 +11123,8 @@ func _run_human_cast_core(unit: GameUnit, member: GameUnit, entry: Dictionary, t
 		return
 	CoreActivation.set_cast_pending(unit, true)
 	await begin_activation(unit)   # D23: the cast is the committed action
-	var stands: bool = await CoreActivation.ground_test(self, unit)
+	# The table is read before the terrain test: from its dice on the board stands as measured.
+	var stands: bool = not TableWatch.stops_here(self, unit) and await CoreActivation.ground_test(self, unit)
 	if stands and member.get_alive_count() == 0:
 		_log_rule_event(BattleLog.Category.COMBAT, "%s fell in Dangerous terrain before the cast: no spell, no token spent" % member.get_name())
 	if not stands or member.get_alive_count() == 0:
@@ -11227,8 +11230,11 @@ func _run_human_cast_core(unit: GameUnit, member: GameUnit, entry: Dictionary, t
 	var paid_before := {}
 	for payer in payers:
 		paid_before[payer.unit_id] = payer.casts_current
-	var refusal := solo_controller._apply_core_cast_payment(member, threshold, threshold, spell_name,
-		int(cast["boost"]), cast["boost_sources"], int(cast["interference"]), cast["interference_sources"], cast["lent"])
+	# And before anything is spent, a player may have thought about a boost for long: the core's board pays the tokens itself.
+	var refusal := TableWatch.follow(self, unit)
+	if refusal.is_empty():
+		refusal = solo_controller._apply_core_cast_payment(member, threshold, threshold, spell_name,
+			int(cast["boost"]), cast["boost_sources"], int(cast["interference"]), cast["interference_sources"], cast["lent"])
 	if not refusal.is_empty():
 		_log_rule_event(BattleLog.Category.COMBAT, "%s cannot cast %s: %s" % [unit.get_name(), spell_name, refusal])
 		CoreActivation.set_cast_pending(unit, false)
@@ -18194,6 +18200,7 @@ func _solo_drop_open_choices() -> void:
 	if _autosave_controller != null:
 		_autosave_controller.forget_held()
 	if map_layout_editor != null and (map_layout_editor.drop_pick() or map_layout_editor.visible):
+		map_layout_editor.retire_load_question()
 		map_layout_editor.hide()
 		$UI/HUD.visible = true
 		object_manager.selection_enabled = true
@@ -20132,8 +20139,10 @@ func _on_graphics_quality_changed(index: int) -> void:
 ## ============================================================================
 
 func _markers_in_play() -> bool:
-	if opr_army_manager != null and opr_army_manager.game_phase == OPRArmyManager.GamePhase.PLAYING: return true
-	if terrain_overlay != null and terrain_overlay.get_objective_owners().any(func(o: int) -> bool: return o != 0): return true
+	if opr_army_manager != null and opr_army_manager.game_phase == OPRArmyManager.GamePhase.PLAYING:
+		return true
+	if terrain_overlay != null and terrain_overlay.get_objective_owners().any(func(o: int) -> bool: return o != 0):
+		return true
 	return SoloController.mission_markers.any(func(mk: Variant) -> bool: return mk is Dictionary and (int(mk.get("owned_by", 0)) != 0 or not str(mk.get("carried_by", "")).is_empty() or bool(mk.get("revealed", false)) or bool(mk.get("destroyed", false))))
 
 ## Open Map Layout Editor
@@ -20388,8 +20397,10 @@ func _apply_objective_capture(payload: Dictionary) -> void:
 	network_manager.broadcast_objective_owner(index, owner_id)
 
 func _place_editor_markers_neutral(world_objectives: Array) -> void:
-	if terrain_overlay == null: return
-	if terrain_overlay.get_objective_owners().any(func(o: int) -> bool: return o != 0): _log_rule_event(BattleLog.Category.GENERAL, "The map was changed: captured markers are neutral again.")
+	if terrain_overlay == null:
+		return
+	if terrain_overlay.get_objective_owners().any(func(o: int) -> bool: return o != 0):
+		_log_rule_event(BattleLog.Category.GENERAL, "The map was changed: captured markers are neutral again.")
 	terrain_overlay.update_objectives(world_objectives)
 	_broadcast_objectives_list()
 
@@ -20401,7 +20412,8 @@ func _on_objectives_changed(objectives: Array) -> void:
 	if map_layout_editor and map_layout_editor.has_method("get_objectives_for_overlay"):
 		world_objectives = map_layout_editor.get_objectives_for_overlay()
 	if not _is_guest_of_room() and map_layout_editor != null and map_layout_editor.visible and not _map_editor_opened_locked:
-		_place_editor_markers_neutral(world_objectives); return
+		_place_editor_markers_neutral(world_objectives)
+		return
 	terrain_overlay.update_objectives_keeping_owners(world_objectives)
 	if _is_guest_of_room():
 		_send_objective_edit(old_world, world_objectives)
@@ -21141,7 +21153,9 @@ func _deployment_gate_refuses_start() -> bool:
 	if _aura_picks_before_deployment() != null:
 		_solo_show_toast("Finish aura picks before starting the game.")
 		return true
-	if _map_pick_open(): _solo_show_toast("Finish the %s before starting the game." % ("relic drop" if not _solo_relic_drop_active.is_empty() else "VIP pick" if not _solo_vip_pick.is_empty() else "defender's marker pick" if not _solo_defender_markers_pick.is_empty() else "marker pick")); return true
+	if _map_pick_open():
+		_solo_show_toast("Finish the %s before starting the game." % ("relic drop" if not _solo_relic_drop_active.is_empty() else "VIP pick" if not _solo_vip_pick.is_empty() else "defender's marker pick" if not _solo_defender_markers_pick.is_empty() else "marker pick"))
+		return true
 	var checks_ai: bool = (slot < 0 or (_online_ai_room() and _turn_is_host())) and not solo_ai_slots.is_empty()
 	var left := _units_still_on_tray(slot)
 	if slot >= 0 and checks_ai:
@@ -21483,7 +21497,8 @@ func _on_start_game_pressed() -> void:
 ## the trail-chalk gate and refresh the button/status.
 func _on_game_phase_changed(phase: int) -> void:
 	answer_stands()
-	if phase == OPRArmyManager.GamePhase.PLAYING and map_layout_editor != null and map_layout_editor.visible: map_layout_editor._on_close_pressed()
+	if phase == OPRArmyManager.GamePhase.PLAYING and map_layout_editor != null and map_layout_editor.visible:
+		map_layout_editor._on_close_pressed()
 	_deploy_down.clear()   # a new deployment counts its placements afresh
 	if phase != OPRArmyManager.GamePhase.PLAYING:
 		_redeploy_setup.reset(self)
