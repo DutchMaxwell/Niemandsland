@@ -20133,6 +20133,7 @@ func _on_map_layout_pressed() -> void:
 		map_layout_editor.set_table_size(table.table_size)
 		_update_system_chip()   # the editor's "Game system" row shows the table's system and whether it is locked
 		map_layout_editor.visible = true
+		map_layout_editor._update_modular_status()
 		map_layout_editor.editor_opened.emit()
 		$UI/HUD.visible = false  # Hide main HUD while in layout mode
 		# Disable object selection while in map layout mode
