@@ -11,6 +11,7 @@ fn dist(a: V2, b: V2) -> f64 {
 }
 
 /// Whether `goal`, clamped to the table, is where a marker clamps to (1 mm): one near the edge stays a marker.
+/// Both are clamped, so a goal beyond the edge that clamps onto a marker counts as that marker.
 fn on_marker(state: &State, goal: V3, half: [f64; 2]) -> bool {
     state.objectives.iter().any(|o| {
         let m = clamp_to_bounds(geom::to_f32(o.pos), half);
