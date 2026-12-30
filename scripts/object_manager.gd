@@ -1021,8 +1021,9 @@ func land_held_turn() -> void:
 
 
 ## The one end of all that this table holds, turns or lowers. It goes down where it is, as with the mouse and the key. Or it goes `back` to where the
-## player took it up, and the gesture leaves nothing to tell or to undo. Afterwards no frame and no released key moves a figure.
-func put_down(back := false) -> void:
+## player took it up, and the gesture leaves nothing to undo. `told`: the other tables have seen it on its way and hear where it went back to.
+## Afterwards no frame and no released key moves a figure.
+func put_down(back := false, told := false) -> void:
 	if back:
 		for obj in _rotation_capture:
 			if is_instance_valid(obj):
@@ -1030,8 +1031,10 @@ func put_down(back := false) -> void:
 				obj.global_position = _rotation_capture_pos.get(obj, obj.global_position)
 				if obj is RegimentTray and not obj.path_preview.is_empty():
 					CoreActivation.preview_block(get_parent(), obj)
+		if told:
+			_send_turned()
 		_forget_held_turn()
-		_cancel_drag(false)
+		_cancel_drag(told, true)
 		end_held_input()
 	elif turn_is_held():
 		commit_rotation_capture()
@@ -1687,7 +1690,7 @@ func _movable_selection(for_drag := false) -> Array[Node3D]:
 	var out: Array[Node3D] = []
 	for obj in _selected_objects:
 		if is_instance_valid(obj) and not is_object_locked(obj) \
-				and (for_drag or CoreActivation.replace_pick.is_empty() or CoreActivation.replacing(_drag_unit_of(obj))) \
+				and (for_drag or not CoreActivation.place_is_asked() or CoreActivation.replacing(_drag_unit_of(obj)) or CoreActivation.last_move_open(_drag_unit_of(obj))) \
 				and (_foreign_owner_slot(obj) <= 0 or (for_drag and CoreActivation.push_handle(_drag_unit_of(obj)))):
 			out.append(obj)
 	return out
@@ -2662,12 +2665,12 @@ func end_held_input() -> void:
 
 
 ## Cancel drag and restore all objects to their original positions
-func _cancel_drag(told := true) -> void:
+func _cancel_drag(told := true, turned := false) -> void:
 	if not _is_dragging:
 		return
 
 	_end_grab_turn()
-	_restore_drag_start(not told or _drag_start_positions.keys().any(func(obj): return is_instance_valid(obj) and obj is RegimentTray), told)
+	_restore_drag_start(turned or _drag_start_positions.keys().any(func(obj): return is_instance_valid(obj) and obj is RegimentTray), told)
 
 	# Cancelled = no move executed: the live ribbons vanish, nothing is committed.
 	if move_trails != null:

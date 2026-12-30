@@ -788,6 +788,28 @@ func test_a_turn_leaves_the_whole_step_after_shooting(
 	assert_bool(_logged('steps up to 3.0" after shooting')).is_true()
 
 
+## From 263 the step after a volley moves the block and does not turn it: a turn by key is refused with its reason, and so is a drag that has turned it;
+## the block faces as before and has its whole step. With the limit off the turn is named and stands. One epoch below it may turn.
+func test_the_step_after_shooting_does_not_turn_the_block(epoch: int, limit: bool, test_parameters := [[263, true], [263, false], [262, true]]) -> void:
+	var tray := await _after_shooting(limit, 25, epoch)
+	var guards := UnitUtils.get_game_unit(tray)
+	var start := tray.global_position
+	var facing := tray.facing_dir()
+	var stands: bool = epoch == 263 and limit
+	_main.object_manager.rotate_selected_group(90.0)
+	await Boot.settle(get_tree(), 3)
+	assert_float(facing.dot(tray.facing_dir())).is_equal_approx(1.0 if stands else 0.0, 0.001)
+	assert_bool(_logged("moves the block, it does not turn it")).is_equal(epoch == 263)
+	assert_int(guards.unit_properties.get("hit_and_run_round", -1)).is_not_equal(1)
+	if not stands:
+		return
+	await _drag(tray, facing.rotated(Vector3.UP, PI / 2.0) * (3.0 * INCH_M))   # to its side, its front where it was
+	assert_float(tray.global_position.distance_to(start) / INCH_M).is_equal_approx(3.0, 0.01)
+	assert_float(facing.dot(tray.facing_dir())).is_equal_approx(1.0, 0.001)
+	await _main.radial_menu_controller.card_end_activation(guards)
+	assert_bool(_logged('steps up to 3.0" after shooting')).is_true()
+
+
 func test_a_hero_beside_the_ranks_rides_the_tray_through_a_free_pivot() -> void:
 	var tray := await _after_shooting(true, 60, BLOCK_MOVE)
 	var guards := UnitUtils.get_game_unit(tray)

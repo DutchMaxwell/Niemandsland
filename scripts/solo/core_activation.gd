@@ -1637,6 +1637,9 @@ static func pick_post_melee(main, gu: GameUnit, hints: Array, retry := {}) -> St
 		main.battle_log.log_event(BattleLog.Category.MOVEMENT, "%s: automatic post-melee move for %s" % [
 			main._solo_owner_name(gu), gu.get_name()], true)
 	var ok := not out.is_empty() and str(out[0]) == "done"
+	# Up to 0.1 inch is no move, as at every drop: then each model is named where it stood. The way back to 1" from the enemy is owed however short it is.
+	var still := not block and not pullback and not stood.keys().any(func(nd: Variant) -> bool: return is_instance_valid(nd) \
+			and not main.object_manager.is_parked(nd) and not stands_at(nd.global_position, stood[nd][0]))
 	var pose: Dictionary = tray.core_pose() if tray != null else {}
 	if tray != null:
 		tray.global_transform = tray_stood
@@ -1646,7 +1649,7 @@ static func pick_post_melee(main, gu: GameUnit, hints: Array, retry := {}) -> St
 		var nd: Node3D = (alive[k] as ModelInstance).node
 		if nd == null or main.object_manager.is_parked(nd): continue   # removed meanwhile: the core takes a list without it
 		if ok:
-			var p: Vector3 = main.object_manager.resting_position(nd)
+			var p: Vector3 = stood[nd][0] if still and stood.has(nd) else main.object_manager.resting_position(nd)
 			spots.append("%d:%f,%f,%f" % [k, p.x, p.y, p.z])
 	main.object_manager.put_back(stood, not ok)
 	if block:   # the core judges the step: move or turn, never both
@@ -1698,10 +1701,18 @@ static func replacing(gu: GameUnit) -> bool:
 
 ## Enter (true) or Esc (false) while the rest is placed; true = the key is taken.
 static func finish_replace_pick(done: bool) -> bool:
-	if replace_pick.is_empty():
+	if not place_is_asked():
 		return false
-	(replace_pick["out"] as Array).append("done" if done else "auto")
+	(last_card.loose if replace_pick.is_empty() else replace_pick["out"] as Array).append("done" if done else "auto")
 	return true
+
+
+static var last_card: Node   # the card of the open last move of an activation
+
+
+## Whether a place on the table waits for its Enter or Esc: of a question, or of the last move of an activation.
+static func place_is_asked() -> bool:
+	return not replace_pick.is_empty() or (is_instance_valid(last_card) and not last_card.is_queued_for_deletion())
 
 
 ## Esc while the push spot is asked: no push (true = the key is taken).
@@ -5409,6 +5420,12 @@ static func _last_move_refused(main, gu: GameUnit) -> bool:
 			over.append(str(movers[unit].get("log", "")))
 		elif y > 0.0 and x > y + 0.01:
 			over.append("%s: a model moved %.1f\" - the %s allowance is %.1f\"." % [unit.get_name(), x, movers[unit]["rule"], y])
+	# A block "may only pivot if it's explicitly stated" (AoF: Regiments Advanced Rules v3.6.1, p.8); no step after a volley states it.
+	var began: Dictionary = _last_move(gu)["back"].get("rows", {}) if AiActRecorder.rules_epoch >= AiActRecorder.EPOCH_REGIMENT_STEP_WITHOUT_TURN else {}
+	for tray: RegimentTray in RegimentTray.trays_of(gu.get_alive_models_with_attached()):
+		var row: Array = began.get(int(tray.get_meta("network_id", 0)), [])
+		if not row.is_empty() and absf(angle_difference(row[1], tray.rotation.y)) > 0.001:
+			over.append("%s: %s moves the block, it does not turn it." % [gu.get_name(), _last_move(gu)["rule"]])
 	var held: bool = not over.is_empty() and main.object_manager._strict_movement_enforced()
 	for text: String in over:
 		main._log_rule_event(BattleLog.Category.MOVEMENT, text)
@@ -6737,6 +6754,10 @@ static func _last_move(gu: GameUnit) -> Dictionary:
 	return (_sessions.get(host.unit_id, {}) as Dictionary).get("last_move", {}) if host != null else {}
 
 
+static func open_last_move(gu: GameUnit) -> Dictionary:
+	return _last_move(gu)
+
+
 ## True while `gu` has all but its last move behind it: its activation is still open, the drag has that move's own inches and
 ## the next End closes it.
 static func last_move_open(gu: GameUnit) -> bool:
@@ -6839,7 +6860,14 @@ static func _open_own_steps(main, gu: GameUnit) -> bool:
 const STOOD_IN := 0.1
 
 
+## Is `at` no more than that from `start`, over the table? (metres; our slack: exactly 0.1 inch reads as 0.10000005 here)
+static func stands_at(at: Vector3, start: Vector3) -> bool:
+	return Vector2(at.x - start.x, at.z - start.z).length() * METERS_TO_INCHES <= STOOD_IN + 0.001
+
+
 static func _begin_last_move(main, gu: GameUnit, inches: float, rule: String, what: String, step := false, own := {}) -> void:
+	if main.undo_manager != null:
+		main.undo_manager.expire_move_takebacks()   # the move before the shot stands; from here Ctrl+Z takes back this one
 	var from := {}
 	var back: Dictionary = at_rest(main.solo_controller, _step_start.bind(main, gu))
 	for id: int in back["rows"]:
@@ -6847,13 +6875,12 @@ static func _begin_last_move(main, gu: GameUnit, inches: float, rule: String, wh
 	_sessions[gu.unit_id]["last_move"] = {"rule": rule, "in": inches, "step": step, "own": own, "from": from, "back": back if step else {}, "was": int(gu.unit_properties.get("hit_and_run_round", -1)),
 		"mark": main.move_trails.ledger.entries.size() if main.move_trails != null else 0}
 	_sessions[gu.unit_id]["dice"] = true
-	if main.undo_manager != null:
-		main.undo_manager.expire_move_takebacks()   # the move before the shot stands; from here Ctrl+Z takes back this one
 	var msg := "%s — drag%s, then press End" % [what, " up to %.0f\"" % inches if own.is_empty() else ""]
 	main._log_rule_event(BattleLog.Category.MOVEMENT, msg)
-	main._show_toast(msg)
 	if step:
 		_tell_start(main, gu)   # before the first drag: a held figure shows at the other tables ahead of its drop
+	load("res://scripts/hud/block_choice.gd").new(gu, null, false, inches if own.is_empty() else 0.0, false, what + ".",
+		"After shooting" if step else "Dash").ask_last_move(main, _last_move(gu))
 
 
 ## A block for its way back: the tray, its centre and facing, and the middle of its front edge. Ranks that fall later leave the front there.
@@ -7975,20 +8002,22 @@ static func _rules_profile(unit: GameUnit) -> Dictionary:
 
 
 ## NML-1038, the move-to-point twin of the charge gate's difficult cap (`NmlCore.reach_capped`): for each of `points`
-## (`dists` = its distance in inches from `unit`'s centre), is the move held to 6" because every corridor crosses
-## difficult ground (GF / AoF 3.6 Difficult Terrain; Strider / Flying exempt)? One board capture for the whole list; no
-## board answers false. Pure read.
-static func reach_capped(sc: SoloController, unit: GameUnit, points: Array, dists: Array) -> Array:
+## (`dists` = its distance in inches from `unit`'s centre), to how many inches is the move held because every corridor crosses
+## difficult ground (GF / AoF 3.6 Difficult Terrain; Strider / Flying exempt)? 0 = it is not. `rolled` = the inches `unit` rolled at the
+## start of its activation: 6" come after them. One board capture for the whole list; no board answers 0. Pure read.
+static func reach_capped(sc: SoloController, unit: GameUnit, points: Array, dists: Array, rolled: Variant = 0.0) -> Array:
 	var out: Array = []
 	out.resize(points.size())
-	out.fill(false)
-	var h := capture_sc(sc) if not points.is_empty() else 0
+	out.fill(0.0)
+	var h := 0
+	if not points.is_empty():   # a board without rolled inches also serves the later reach questions
+		h = capture_sc(sc) if rolled is float and rolled == 0.0 else move_board(sc, null, rolled)
 	if h == 0:
 		return out
 	var core: Object = sc._core_node_ready()
 	var from := sc.unit_centre(unit)
 	for i in points.size():
-		out[i] = bool((core.reach_capped(h, unit.unit_id, float(dists[i]), from, points[i] as Vector3) as Dictionary).get("capped", false))
+		out[i] = float((core.reach_capped(h, unit.unit_id, float(dists[i]), from, points[i] as Vector3) as Dictionary).get("held_in", 0.0))
 	core.release(h)
 	return out
 
