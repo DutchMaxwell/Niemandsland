@@ -6,7 +6,7 @@ use super::*;
 /// What a solved move after an attack brings along: its lines, test dice and any block pose after shooting.
 #[derive(Default)]
 pub(crate) struct Walked {
-    pub lines: Vec<String>,
+    pub lines: Vec<(&'static str, String)>,
     pub dice: i64,
     pub pose: Option<crate::state::RegimentPose>,
     /// The members who stepped while the others of their unit stayed; empty where the whole unit went.

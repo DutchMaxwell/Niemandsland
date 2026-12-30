@@ -1630,8 +1630,8 @@ fn check_block_move(statics: &[UnitStatic], state: &State, si: usize, seams: Sea
                 }
                 let lines = block_charge_lines(statics, state, (si, ti), charge, needed, seams.rules_epoch);
                 let new_ids = rule_on(seams.rules_epoch, crate::acts::PENDING_EPOCH_LOG_LINES);
-                let notes = land.notes.lines.into_iter().map(|text| LogLine {
-                    rule: if new_ids { crate::sim::move_line_rule(&text) } else { "pivot" },
+                let notes = land.notes.lines.into_iter().map(|(rule, text)| LogLine {
+                    rule: if new_ids { rule } else { "pivot" },
                     category: Category::Movement, side: state.player[si], text, detail: None,
                 });
                 return Check::Ok { lines: lines.into_iter().chain(notes).collect() };

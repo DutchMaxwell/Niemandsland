@@ -89,11 +89,11 @@ pub(crate) fn block_landing(state: &State, t: &Terrain, si: usize, dest: V3, ban
     };
     if capped {
         let held = format!("moves at most {}", crate::activation::start_step::most(first_in));
-        landing.notes.lines.push(format!("Difficult Terrain: {name} {}", if clear { "stops short of it" } else { &held }));
+        landing.notes.lines.push(("difficult_terrain", format!("Difficult Terrain: {name} {}", if clear { "stops short of it" } else { &held })));
     }
     if let Some(why) = stopped {
         let why = why.strip_prefix(&format!("{name}: ")).unwrap_or(&why);
-        landing.notes.lines.push(format!("Terrain: {name} stops short - {why}"));
+        landing.notes.lines.push(("terrain", format!("Terrain: {name} stops short - {why}")));
     }
     Some(landing)
 }
@@ -143,11 +143,11 @@ fn landed(state: &State, t: &Terrain, si: usize, ci: usize, band_in: f64, rules_
         let hit = end.side.map(|side| ChargeHit { side, target: end.target, via: end.via });
         let mut landing = Landing { hit, ..land(state, t, si, &b, &end.approach, (end.via, end.charger), band_in, rules_epoch) };
         if end.held {
-            landing.notes.lines.push(format!("Immobile: {} does not turn to meet the charge", state.profile(ci).name));
+            landing.notes.lines.push(("immobile", format!("Immobile: {} does not turn to meet the charge", state.profile(ci).name)));
         }
         // spec RG-15d: a charge that no way brings into contact is still a charge; the log says no melee follows
         if end.target.is_none() && stood(state, si, end.charger).and_then(|there| block_snap(&there, si, ci, rules_epoch)).is_some_and(|snap| snap < 0.0) {
-            landing.notes.lines.push(format!("{}: no way into contact - the charge ends short of {}, no melee", state.profile(si).name, state.profile(ci).name));
+            landing.notes.lines.push(("charge", format!("{}: no way into contact - the charge ends short of {}, no melee", state.profile(si).name, state.profile(ci).name)));
         }
         landing
     }))
@@ -187,7 +187,7 @@ pub(crate) fn closing_landing(state: &State, t: &Terrain, u: usize, b: &Block, [
     }).collect();
     let mut land = walked_landing(&stand(state, u, b, end), u, t, &legs, band_in, true, rules_epoch);
     let rects = closing_rects(state, u, [from, via, end]);
-    land.notes.lines.extend(passage::lines(state, t, u, &rects, &passage::owners(state, u), rules_epoch).into_iter().map(|p| p.1));
+    land.notes.lines.extend(passage::lines(state, t, u, &rects, &passage::owners(state, u), rules_epoch));
     land
 }
 
@@ -237,18 +237,18 @@ pub(crate) fn land(state: &State, t: &Terrain, si: usize, b: &Block, mv: &BlockM
     }).collect();
     let placed = stand(state, si, b, end);
     let mut land = walked_landing(&placed, si, t, &walked, band_in, true, rules_epoch);
-    land.notes.lines.extend(passage::lines(state, t, si, &mv.rects, &mv.of, rules_epoch).into_iter().map(|p| p.1));
+    land.notes.lines.extend(passage::lines(state, t, si, &mv.rects, &mv.of, rules_epoch));
     // Dangerous ground touched by a charge's closing slide counts like the way before it; the slide costs no inches
     if end != mv.path.to {
         let slide = closing_landing(state, t, si, b, [to, via, end], band_in, rules_epoch);
         land.dangerous.iter_mut().zip(slide.dangerous).for_each(|(d, s)| *d |= s);
-        let more: Vec<String> = slide.notes.lines.into_iter().filter(|l| !land.notes.lines.contains(l)).collect();
+        let more: Vec<(&'static str, String)> = slide.notes.lines.into_iter().filter(|l| !land.notes.lines.contains(l)).collect();
         land.notes.lines.extend(more);
     }
     land.pose = placed.regiment[si].map(|p| (si, p));
     if mv.path.turn_rad != 0.0 {
         // `check` names the action in its line; `plain_move` does not know whether it runs an Advance or a Rush, so ours does not
-        land.notes.lines.push(format!("Pivot: {} turns {:.0} degrees (up to {:.0})", state.profile(si).name, mv.path.turn_rad.abs().to_degrees(), MOVE_TURN_RAD.to_degrees()));
+        land.notes.lines.push(("pivot", format!("Pivot: {} turns {:.0} degrees (up to {:.0})", state.profile(si).name, mv.path.turn_rad.abs().to_degrees(), MOVE_TURN_RAD.to_degrees())));
     }
     land
 }
