@@ -142,11 +142,11 @@ func _marks() -> Array:
 
 ## Mine shoots at Foe: seven to nine of its ten dice hit. The other player's dice are all 1; its first
 ## question of the kind `open_at` stays open.
-func _shoot(open_at := "", melee := false, dice := [0, 0, 0, 0, 0, 0, 0, 1]) -> void:
+func _shoot(open_at := "", melee := false, dice := [0, 0, 0, 0, 0, 0, 0, 1], other_faces := 1, attacker := "Mine", target := "Foe") -> void:
 	assert_bool(SkirmishTable.next_dice(_t.main, dice)).is_true()
 	var ended: Array = []
 	(func() -> void:
-		await StrafeFacade.human_attack(_t.main, _unit("Mine"), _unit("Foe"), melee)
+		await StrafeFacade.human_attack(_t.main, _unit(attacker), _unit(target), melee)
 		ended.append(true)).call()
 	var until := Time.get_ticks_msec() + 20000
 	while ended.is_empty() and Time.get_ticks_msec() < until:
@@ -156,7 +156,8 @@ func _shoot(open_at := "", melee := false, dice := [0, 0, 0, 0, 0, 0, 0, 1]) -> 
 			if str(p["kind"]) == open_at:
 				return
 			_asked += 1
-			_t.answer_owner(int(p["req"]), range(int(p["count"])).map(func(_i: int) -> int: return 1))
+			_t.main._on_network_command("roll_result", OwnerResendHarness.answer_frame(_t.main, int(p["req"]),
+				range(int(p["count"])).map(func(_i: int) -> int: return other_faces)), int(open[_asked - 1].get("to", 2)))
 		await get_tree().process_frame
 
 
@@ -1022,10 +1023,15 @@ func _as_host(told: Array) -> void:
 	assert_dict(CoreActivation.told_start(1)).override_failure_message("fixture: the host knows of no start").is_not_empty()
 
 
+## The faces of an answer whose dice all show 6 (`_answered`).
+func _sixes(p: Dictionary, _from: int) -> Array:
+	return range(int(p["count"])).map(func(_i: int) -> int: return 6)
+
+
 ## Runs `job` and answers every roll that the other player is asked for with ones, and "Push?" with yes. Returns the kinds it was
 ## asked. Asked for `gone_at`, player 1 loses the connection again, and their time is over; with `in_time` they are back after
-## half a second. `back`: at the first question player 1 is there again. `face`: what every die shows.
-func _answered(job: Callable, gone_at := "", back := {}, in_time := false, face := 1) -> Array:
+## half a second. `back`: at the first question player 1 is there again.
+func _answered(job: Callable, gone_at := "", back := {}, in_time := false, faces_for := Callable()) -> Array:
 	var kinds: Array = []
 	var ended: Array = []
 	_asked = _t.net.wire.filter(func(f: Dictionary) -> bool: return str(f["t"]) == "request_roll").size()
@@ -1060,8 +1066,11 @@ func _answered(job: Callable, gone_at := "", back := {}, in_time := false, face 
 					await CoreActivation.settle_cut(_t.main, 1, true)   # their time is over while the host still settles
 				continue
 			var push: bool = str(p["ask"].get("choice", {}).get("id", "")).begins_with("push:")
+			var faces: Array = range(int(p["count"])).map(func(_i: int) -> int: return 1)
+			if faces_for.is_valid():
+				faces = faces_for.call(p, from)
 			_t.main._on_network_command("roll_result", OwnerResendHarness.answer_frame(_t.main, int(p["req"]),
-				["push"] if push else range(int(p["count"])).map(func(_i: int) -> int: return face)), from)
+				["push"] if push else faces), from)
 		await get_tree().process_frame
 	assert_array(ended).override_failure_message("it never ended\n" + _log()).is_not_empty()
 	return kinds
@@ -1158,6 +1167,36 @@ func test_the_computer_waits_for_a_lost_players_seat(door: String, attack: bool,
 		_t.net.seat_is_settled(2)
 	_t.main._on_solo_ai_toggled(true, 2)
 	assert_array(_t.main.solo_ai_slots.keys()).override_failure_message("the seat is never free again").is_equal([2])
+
+
+## A guest's shot from its own open activation has landed, then its link cuts inside the 25 seconds. F11 leaves the seat
+## alone and names the lost player, and the shooting unit stays unactivated and does not fire again.
+func test_f11_leaves_a_lost_players_seat_alone_after_a_landed_shot() -> void:
+	await _table("gf", false, _row("a", "Mine", 20))
+	_t.net.my_slot = 2
+	_t.main._apply_turn_token(2)
+	assert_bool(await _t.start(_unit("Foe"))).is_true()
+	var before: int = _unit("Mine").get_alive_count()
+	await _shoot("morale", false, [0, 0, 0, 0, 0, 0, 0, 1], 1, "Foe", "Mine")
+	var survivors: int = _unit("Mine").get_alive_count()
+	assert_int(survivors).override_failure_message("fixture: the shot did not land\n" + _log()).is_less(before)
+	assert_bool(_unit("Foe").is_activated).override_failure_message("fixture: the shooter's activation ended").is_false()
+	var told := _told()
+	await _rejoin()
+	_t.net.my_slot = 1
+	_t.net.is_host = true
+	for f: Dictionary in told:
+		CoreActivation.on_start_told(_t.main, bytes_to_var(var_to_bytes(f["p"])), 2)
+	assert_bool(CoreActivation.seat_is_open(2)).override_failure_message("fixture: the host knows no open start for P2").is_true()
+	_t.guest_leaves()
+	_t.net.seats_away[2] = Time.get_ticks_msec()
+	_t.net.wire.clear()
+	await _t.main._run_solo_ai_turn()
+	await _t.runner.simulate_frames(3)
+	assert_dict(_t.main.solo_ai_slots).override_failure_message("the computer has the lost seat").is_empty()
+	assert_bool(_unit("Foe").is_activated).override_failure_message("the computer played the shooter:\n" + _log()).is_false()
+	assert_int(_unit("Mine").get_alive_count()).override_failure_message("the shooter fired again:\n" + _log()).is_equal(survivors)
+	assert_bool(_t.toast_shows("P2 lost the connection and may still come back")).override_failure_message("the host does not read why").is_true()
 
 
 ## The last model of a unit that has begun is taken away while its player is lost. They come back and have no End for it: the
@@ -1668,7 +1707,7 @@ func test_a_cut_shot_goes_on_from_the_table_as_it_stands(by: String, off: Dictio
 			_says(1, "sync_regiment_wounds", [_unit("Other").unit_id, 1, {}, false])
 	for called: String in ["Foe", "Other"]:
 		assert_array(_off(called)).override_failure_message("fixture: %s" % called).is_equal(off.get(called, []))
-	assert_array(await _answered(func() -> void: await CoreActivation.settle_cut(_t.main, 1, true), "", {}, false, 6)) \
+	assert_array(await _answered(func() -> void: await CoreActivation.settle_cut(_t.main, 1, true), "", {}, false, _sixes)) \
 		.override_failure_message("fixture: the host did not go on with the shot: %s" % _log()).contains(["defense"])
 	for called: String in ["Foe", "Other"]:
 		assert_array(_off(called)).override_failure_message("%s: %s" % [called, _log()]).is_equal(off.get(called, []))
@@ -1689,7 +1728,7 @@ func test_a_figure_killed_on_the_hosts_card_stays_off() -> void:
 	card.minus_button.pressed.emit()
 	card.close()
 	assert_array(_off("Foe")).override_failure_message("fixture: the card did not take it off").is_equal([0])
-	assert_array(await _answered(func() -> void: await CoreActivation.settle_cut(_t.main, 1, true), "", {}, false, 6)).contains(["defense"])
+	assert_array(await _answered(func() -> void: await CoreActivation.settle_cut(_t.main, 1, true), "", {}, false, _sixes)).contains(["defense"])
 	assert_array(_off("Foe")).override_failure_message(_log()).is_equal([0])
 
 
@@ -1718,7 +1757,7 @@ func test_plus_on_the_shooters_card_gives_back_one_figure() -> void:
 	assert_int(_unit("Mine").get_alive_count()).override_failure_message("fixture: the card did not take them off").is_equal(0)
 	var over: Array = []
 	(func() -> void:
-		over.append(await _answered(func() -> void: await CoreActivation.settle_cut(_t.main, 1, true), "", {}, false, 6))).call()
+		over.append(await _answered(func() -> void: await CoreActivation.settle_cut(_t.main, 1, true), "", {}, false, _sixes))).call()
 	await get_tree().create_timer(1.0).timeout
 	assert_array(over).override_failure_message("decided while the card is open: %s" % _log()).is_empty()
 	card.plus_button.pressed.emit()
@@ -1747,7 +1786,7 @@ func test_wounds_on_a_block_land_once_when_the_word_of_them_is_lost() -> void:
 	foe = _unit("Foe")   # built anew
 	var left := func() -> Array: return foe.models.map(func(m: ModelInstance) -> int: return m.wounds_current if m.is_alive else 0)
 	assert_array(left.call()).override_failure_message("fixture: the wounds did not come through").is_equal([3, 2, 0, 0])
-	assert_array(await _answered(func() -> void: await CoreActivation.settle_cut(_t.main, 1, true), "", {}, false, 6)).contains(["morale"])
+	assert_array(await _answered(func() -> void: await CoreActivation.settle_cut(_t.main, 1, true), "", {}, false, _sixes)).contains(["morale"])
 	assert_array(left.call()).override_failure_message(_log()).is_equal([3, 2, 0, 0])
 	assert_int(int(_t.main.opr_army_manager.regiments[foe.unit_id].wounds_taken)).is_equal(7)
 
@@ -2142,6 +2181,33 @@ func test_a_cut_melee_goes_on_at_the_host(cut: String, away: bool, test_paramete
 	assert_int(_said("its attack goes on")).is_equal(1)
 	assert_bool(_unit("Mine").is_fatigued).override_failure_message(_log()).is_true()
 	assert_bool(_unit("Mine").is_activated).override_failure_message(_log()).is_equal(away)
+
+
+## All of the attacker's blows are saved, and the defender's strike back kills two of its models before the link breaks. What
+## landed on the attacker itself is an attack too: the host finishes it, keeps the fallen, and ends the activation with one line.
+func test_a_cut_melee_counts_the_attackers_own_strike_back_losses() -> void:
+	await _table()
+	_put("Foe", 0.0, 7.0)
+	assert_bool(await _t.start(_unit("Mine"))).is_true()
+	await _walk(-3.9, CoreActivation.CAP_CHARGE)
+	await _shoot("attack", true, [0, 0, 0, 0, 0, 0, 0, 1], 6)
+	assert_int(_unit("Foe").get_alive_count()).override_failure_message("fixture: a blow landed:\n" + _log()).is_equal(10)
+	await _cut_in_the_attack(_told())
+	_t.net.my_slot = 3
+	var strike_back := func(p: Dictionary, _from: int) -> Array:
+		var faces: Array = range(int(p["count"])).map(func(_i: int) -> int: return 1)
+		if str(p["kind"]) == "attack" and str(p["who"]) == "Foe":
+			faces[0] = 6
+			faces[1] = 6
+		return faces
+	var asked := await _answered(func() -> void: await CoreActivation.settle_cut(_t.main, 1, true), "", {}, false, strike_back)
+	assert_int(_unit("Foe").get_alive_count()).override_failure_message("the blows landed again:\n" + _log()).is_equal(10)
+	assert_int(_unit("Mine").get_alive_count()).override_failure_message("fixture: the strike back killed nobody:\n" + _log()).is_between(1, 4)
+	assert_array(asked).override_failure_message("%s\n%s" % [asked, _log()]).is_equal(["attack", "defense", "morale"])
+	assert_int(_said("its attack goes on")).override_failure_message(_log()).is_equal(1)
+	assert_int(_said(AGAIN)).is_equal(0)
+	assert_bool(_unit("Mine").is_fatigued).override_failure_message(_log()).is_true()
+	assert_bool(_unit("Mine").is_activated).override_failure_message(_log()).is_true()
 
 
 ## Every shot has missed, and neither that word nor the last one of the attack has reached the host: it is made all the same.
