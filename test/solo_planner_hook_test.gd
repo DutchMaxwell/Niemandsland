@@ -416,3 +416,21 @@ func test_only_a_move_toward_the_ranked_fresh_enemy_keeps_its_turn_reason() -> v
 	var marker := _planned_move("Enemy", AiDecision.Action.RUSH)
 	assert_bool(marker["to_objective"]).is_true()
 	assert_bool(marker["target_acts_soon"]).is_false()
+
+
+## The table drops a marker it cannot reach in the last round, and the search may walk there all the same:
+## the move line names that marker, not the enemy.
+func test_the_move_line_names_the_marker_the_plan_walks_to() -> void:
+	var sc := _controller()
+	sc.army_manager.current_round = 4
+	sc.round_provider = func() -> int: return 4
+	sc.objectives_provider = func() -> Array: return [Vector3(0, 0, 30.0 * IN2M), Vector3(0, 0, -40.0 * IN2M)]
+	sc.set_difficulty(2, SoloDifficulty.for_grade("planner_v0"))
+	var taker: GameUnit = sc.army_manager.game_units["Taker"]
+	sc._planner_intent = {"unit": taker, "round": sc._current_round(), "target": sc.army_manager.game_units["Enemy"],
+		"action": {"kind": AiDecision.Action.RUSH, "dest": Vector3(0, 0, -40.0 * IN2M)},
+		"expectation": {"before": 0.4, "after": 0.5}, "why": "cached move"}
+	var report := sc._act(taker)
+	assert_int(int(report["action"])).is_equal(AiDecision.Action.RUSH)
+	assert_bool(report["to_objective"]).is_false()
+	assert_str(ActIntent.goal_label(report, "Enemy")).is_equal("objective 2")

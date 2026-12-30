@@ -2230,6 +2230,8 @@ func _act(unit: GameUnit, start: Dictionary = {}) -> Dictionary:
 		action_why = "Cumbersome: %s keeps only Hold or a plain Advance without a volley" % unit.get_name()
 		if not cumb_named:
 			_rule_note(report, "Cumbersome: %s may only Hold or take a plain Advance without a volley (rules 3.6)" % unit.get_name(), true)
+	if action == AiDecision.Action.RUSH or action == AiDecision.Action.ADVANCE:
+		report["goal_marker"] = _marker_number(goal)   # the move line names it (`ActIntent.goal_label`)
 	# A0 (NML-202): the AI feeds execute_intent() the SAME intent shape the player's
 	# player_intent() will (PR 2) — one executor, no second truth for the move/shoot gates.
 	var band_in: float = (rush if action == AiDecision.Action.RUSH
@@ -6147,6 +6149,16 @@ func _deploy_facing_rad(unit: GameUnit, fallback: Node3D = null) -> float:
 		if raw_reg is Regiment and is_instance_valid((raw_reg as Regiment).tray):
 			return (raw_reg as Regiment).tray.global_rotation.y
 	return fallback.rotation.y if fallback != null and is_instance_valid(fallback) else 0.0
+
+
+## The number on the token (1..n) of the marker `goal` stands on, 0 = none.
+func _marker_number(goal: Vector3) -> int:
+	var objs: Variant = objectives_provider.call() if objectives_provider.is_valid() else []
+	if objs is Array:
+		for i in (objs as Array).size():
+			if Vector2(objs[i].x, objs[i].z).distance_to(Vector2(goal.x, goal.z)) < 0.005:   # 5 mm: the marker itself
+				return i + 1
+	return 0
 
 
 ## The objective the activating unit should head for — the nearest marker this AI side does NOT control,
