@@ -5900,13 +5900,14 @@ static func reinforcement_offered(unit: GameUnit) -> bool:
 
 ## "" when the rule may fire on `unit` right now; otherwise the reason, ready to be logged verbatim. D7 (D4): the rules
 ## core judges (`NmlCore.reinforcement_refusal`), the table words the reason.
+## A fallen Hero is no model of a unit that still stands. Of a destroyed one nobody noted who fell last, so he counts there.
 static func reinforcement_refusal(unit: GameUnit) -> String:
 	if unit == null:
 		return "no unit"
 	var heroes: Array = []
 	var hero_rules: Array = []
 	for h in unit.get_attached_heroes():
-		if h is GameUnit and h != unit:
+		if h is GameUnit and h != unit and (h.get_alive_count() > 0 or unit_gone(unit)):
 			heroes.append(h)
 			hero_rules.append([] + (h as GameUnit).get_special_rules())
 	if _claim_core == null:

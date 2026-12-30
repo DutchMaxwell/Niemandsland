@@ -1592,6 +1592,41 @@ func test_the_room_ends_while_the_attacker_is_waited_for(asked: bool, given_up: 
 	assert_int(_said("P2 to activate")).override_failure_message("how often the turn went on:\n" + _log()).is_equal(1)
 
 
+## Two players against the computer, and the host's table ends the activation of the one who was lost: the computer has its turn then, once.
+## The room lives on without them ("away"), or it ends meanwhile. With `last` no player has a unit left: the round still waits for the computer.
+func test_the_computer_answers_the_activation_the_host_has_ended(how: String, last: bool, test_parameters := [["away", false], ["disconnect", false],
+		["given up", false], ["disconnect", true]]) -> void:
+	await _table("gf", false, _two_weapons())
+	assert_bool(await _t.start(_unit("Mine"))).is_true()
+	await _walk(-5.0)
+	await _shoot("defense")
+	await _cut_in_the_attack(_told())
+	_unit("Foe").unit_properties["player_id"] = 3   # the computer's from here on
+	SoloHarness.start(_t.main, [3], 2)
+	_unit("Other").is_activated = last
+	var played: Array = []
+	_t.main.solo_activation_done = func(_done: Variant) -> void: played.append(_t.main.opr_army_manager.current_round)
+	var round_no: int = _t.main.opr_army_manager.current_round
+	_t.net.active = how == "away"
+	_t.main._is_reconnecting = how != "away"
+	CoreActivation.settle_cut(_t.main, 1, how == "away")
+	if how != "away":
+		await _until(func() -> bool: return _unit("Foe").get_alive_count() < 10)
+		await get_tree().create_timer(1.0).timeout
+		assert_bool(CoreActivation.settling.has(1)).override_failure_message("fixture: nobody is waited for:\n" + _log()).is_true()
+		assert_array(played).override_failure_message("fixture: the computer has played").is_empty()
+	SoloHarness.instant(_t.main)
+	if how == "disconnect":
+		_t.main._on_disconnect_pressed()
+	elif how == "given up":
+		_t.main._on_relay_reconnect_failed("the room is gone")
+	await _until(func() -> bool: return not played.is_empty())
+	await get_tree().create_timer(2.0).timeout
+	assert_int(_t.main.opr_army_manager.current_round).override_failure_message(_log()).is_equal(round_no + (1 if last else 0))
+	assert_bool(_unit("Mine").is_activated).override_failure_message(_log()).is_equal(not last)   # a new round refreshes it
+	assert_int(played.count(round_no)).override_failure_message("the computer's turns in this round:\n" + _log()).is_equal(1)
+
+
 ## The attacker stays away, and their activation was the last of the round. The host is asked for Second Wind meanwhile, and
 ## their own link may break under that card (`breaks`): the turn is handed over once.
 func test_the_turn_is_handed_over_once_under_an_open_card(breaks: bool, test_parameters := [[false], [true]]) -> void:

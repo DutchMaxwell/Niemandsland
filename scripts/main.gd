@@ -22227,7 +22227,8 @@ func _on_remote_activation_updated(game_unit: GameUnit) -> void:
 			undo_manager.expire_move_takebacks()   # #162: the game moved on
 	if _hosts_two_people() and not _solo_engine_automatic() and game_unit != null and game_unit.is_activated:
 		hotseat_record_activation(unit_owner_slot(game_unit.unit_properties))   # by hand: only noted
-	if _online_ai_room() and _turn_is_host() and game_unit != null and game_unit.is_activated and not _solo_is_ai_unit(game_unit):
+	# Against the computer, also when the room has just ended and this table alone has finished a lost player's activation.
+	if not solo_ai_slots.is_empty() and _turn_is_host() and game_unit != null and game_unit.is_activated and not _solo_is_ai_unit(game_unit):
 		_solo_ensure_playing_phase()
 		if _solo_alternation_ready(game_unit):
 			if _solo_replied_this_round(game_unit.unit_id):
