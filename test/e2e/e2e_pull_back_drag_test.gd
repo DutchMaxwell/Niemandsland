@@ -459,7 +459,6 @@ func test_the_card_stays_clear_of_the_open_unit_card(near: bool, test_parameters
 	await get_tree().create_timer(1.5).timeout   # the unit card glides to its place
 	await _frames(5)
 	var open: Rect2 = _t.main.unit_dock.presented_rect()
-	print("CLEAR near %s: unit card %s, question before %s and now %s, move %s" % [near, open, on, _question(), _on_screen(squad, 3.0)])
 	assert_bool(open.intersects(on)).override_failure_message("fixture: the unit card does not reach the question").is_true()
 	assert_bool(open.intersects(_question())).override_failure_message("the question lies over the unit card: %s, %s" % [_question(), open]).is_false()
 	_card_is_beside(squad, 3.0)
