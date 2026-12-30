@@ -12,7 +12,8 @@ func test_only_the_host_hears_a_guests_wish() -> void:
 		var nm: Node = auto_free(NetworkManagerScript.new())
 		nm.is_host = row[0]
 		var hits := [0]
-		nm.remote_sort_table_received.connect(func(_by: int, _sorted: bool) -> void: hits[0] += 1)
+		var hear := func(_by: int, _sorted: bool, _nr: int) -> void: hits[0] += 1
+		nm.remote_sort_table_received.connect(hear)
 		var word := {"m": "sync_sort_table", "a": []}
 		var frame := MPCommand.encode("rpc", 1, word, nm.table_number.wire())
 		nm._on_raw_command(row[1], frame)

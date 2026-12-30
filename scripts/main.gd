@@ -14592,25 +14592,24 @@ func _do_sort_table() -> void:
 	object_manager.put_down(true, true)   # a guest's table is sorted by the host's word alone: no hand holds or changes anything until then
 	radial_menu_controller.close_menu()
 	radial_menu_controller.close_dialogs()
-	if network_manager.ask_for_sort():
-		_sort_wish.sent(network_manager.table_number.wire())
-	else:
+	if not network_manager.ask_for_sort(_sort_wish.begin(network_manager.table_number.wire())):
+		_sort_wish.over()
 		_show_toast("The table is not sorted: no connection to the host.")
 
 
 ## At the host the wish of a guest: it sorts now, or says to all that an attack is open. Every wish gets its answer, also when nothing was there to
-## sort. At a guest the host's word, `asked_by` whom, and whether the host has sorted.
-func _on_remote_sort_table(asked_by := 0, sorted := true) -> void:
+## sort. At a guest the host's word, `asked_by` whom and with which number, and whether the host has sorted.
+func _on_remote_sort_table(asked_by := 0, sorted := true, nr := 0) -> void:
 	if network_manager.is_host:
 		sorted = not CoreActivation.attack_open(self)
 		if not sorted:
 			_log_rule_event(BattleLog.Category.GENERAL, "Sort Table: not now. " + HandWounds.WAIT)
 	elif asked_by == network_manager.get_my_peer_id():
-		_sort_wish.over()
+		_sort_wish.answered(nr)
 	if sorted:
 		object_manager.sort_table(false)
 	if network_manager.is_host:
-		network_manager.broadcast_sort_table(sorted)
+		network_manager.broadcast_sort_table(sorted, nr)
 
 
 ## Automatic rounds can only settle in play. A manual table keeps its independent round tools.

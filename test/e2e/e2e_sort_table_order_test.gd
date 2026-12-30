@@ -59,9 +59,9 @@ func _sorts() -> Array:
 	return _t.net.wire.filter(func(f: Dictionary) -> bool: return f.t == "rpc" and f.p.m == "sync_sort_table").map(func(f: Dictionary) -> int: return f.to)
 
 
-## The host's answer to the wish of this table (peer 2).
-func _answer(sorted := true, asked_by := 2) -> void:
-	_says(1, "sync_sort_table", [asked_by, sorted])
+## The host's answer to a wish, the first one of this table (peer 2).
+func _answer(sorted := true, asked_by := 2, nr := 1) -> void:
+	_says(1, "sync_sort_table", [asked_by, sorted, nr])
 
 
 func _the_table_stands() -> void:
@@ -251,6 +251,30 @@ func test_only_the_own_answer_ends_the_wait(asked_by: int, sorted: bool, test_pa
 	assert_array(_stand()).is_equal([false, false, false, false, false])
 
 
+## The first answer comes after its five seconds, and this player has pressed again meanwhile: it sorts, and the hands go on waiting for the
+## second one. The times are those of a slow host.
+func test_a_late_answer_does_not_end_a_newer_wait() -> void:
+	await _guests_seat()
+	var pause := func(s: float) -> void: await get_tree().create_timer(s, true, false, true).timeout
+	ReplacedTable.sort_table(_t.main)
+	await pause.call(5.2)
+	assert_bool(_t.main.copy_refuses()).override_failure_message("fixture: the first wait is not over").is_false()
+	_t.net.wire.clear()
+	ReplacedTable.sort_table(_t.main)
+	assert_array(_t.net.wire.filter(func(f: Dictionary) -> bool: return f.t == "rpc" and f.p.m == "sync_sort_table").map(
+			func(f: Dictionary) -> Array: return f.p.a)).is_equal([[0, true, 2]])
+	_t.net.wire.clear()
+	await pause.call(0.8)
+	_answer(true, 2, 1)
+	await pause.call(2.0)
+	await _hand("delete")
+	assert_array(_stand()).override_failure_message("the late answer has freed the hands").is_equal([true, true, true, true, true])
+	assert_array(_sent()).is_empty()
+	_answer(true, 2, 2)
+	await _hand("delete")
+	assert_array(_stand()).is_equal([false, false, false, false, false])
+
+
 ## The host answers every wish by name: sorted, refused while an attack is open, and also on a table without units.
 func test_every_wish_gets_its_answer(at: String, test_parameters := [["units"], ["terrain only"], ["attack"]]) -> void:
 	if at == "terrain only":
@@ -263,10 +287,10 @@ func test_every_wish_gets_its_answer(at: String, test_parameters := [["units"], 
 	_t.net.wire.clear()
 	if at == "attack":
 		_t.main._solo_ai_busy = true
-	_says(2, "sync_sort_table")
+	_says(2, "sync_sort_table", [0, true, 7])
 	_t.main._solo_ai_busy = false
 	var words: Array = _t.net.wire.filter(func(f: Dictionary) -> bool: return f.t == "rpc" and f.p.m == "sync_sort_table")
-	assert_array(words.map(func(f: Dictionary) -> Array: return [f.to, f.p.a])).is_equal([[0, [2, at != "attack"]]])
+	assert_array(words.map(func(f: Dictionary) -> Array: return [f.to, f.p.a])).is_equal([[0, [2, at != "attack", 7]]])
 
 
 ## The host sorts when it handles a guest's wish, here behind the army of that guest, and tells everybody. A figure of another guest that
