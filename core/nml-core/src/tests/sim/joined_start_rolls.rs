@@ -53,7 +53,7 @@ fn each_name_is_rolled_once_for_its_bearers() {
             let plus = if name == "Bounding" { 1.0 } else { 0.0 };
             let (both, lines, faces) = rolled(system, book, &[name], &[name], seed);
             assert_eq!((both, faces.len()), ([faces[0] as f64 + plus; 2], 1), "{name}: one die for the two of them");
-            assert_eq!(lines, ["a", "ah"].map(|who| format!("{name}: {who} +{:.0}\" on every move band this activation", both[0])));
+            assert_eq!(lines, [format!("{name}: a +{0:.0}\", ah +{0:.0}\" on every move band this activation", both[0])]);
             for bearer in [0, 1] {
                 let (squad, hero): (&[&str], &[&str]) = if bearer == 0 { (&[name], &[]) } else { (&[], &[name]) };
                 let (one, lines, faces) = rolled(system, book, squad, hero, seed);
@@ -185,6 +185,33 @@ fn a_paid_start_is_not_rolled_again() {
             tray.pay(start, true, true, [0, 0]);
             let (_, shot) = resolve_stochastic_tray_on_board(&statics, &st, &action, &super::lent_moves::open_ground(), seams(NEW), &mut GodotRng::new(3), &mut tray).unwrap();
             assert_eq!(shot.log.iter().filter(|l| l.contains("every move band")).count(), rolls, "kind {kind}, paid {start}: {:?}", shot.log);
+        }
+    }
+}
+
+/// The same for a unit by itself, read off the way it goes: the table's inches are in the band, and where the player let the roll
+/// be the core adds none of its own.
+#[test]
+fn a_paid_start_moves_the_unit_by_the_tables_inches_alone() {
+    for kind in [ADVANCE, RUSH] {
+        let went = |rule: bool, paid: f64| {
+            let (mut st, mut statics) = unit("gf", "wolf_brothers", &[], &[], 1, 30.0, NEW);
+            Rc::make_mut(&mut st.attached)[0].clear();
+            statics[0].bounding_place = rule.then(|| PlaceSpec { name: "Bounding".into(), dice: 1, plus: 1.0 });
+            let mut action = buff_action(None);
+            (action.kind, action.traced) = (kind, (paid > 0.0).then(|| StartInches::from(paid).traced()));
+            action.dest = Some([0.0, 0.0, -90.0 * IN2M]);
+            let mut tray = Tray::supplied_with(vec![], true);
+            tray.pay(true, true, true, [0, 0]);
+            let (next, _) = resolve_stochastic_tray_on_board(&statics, &st, &action, &super::lent_moves::open_ground(), seams(NEW), &mut GodotRng::new(3), &mut tray).unwrap();
+            let way = crate::geom::sub(crate::geom::centre(&next.positions[0]), crate::geom::centre(&st.positions[0]));
+            f64::from(crate::geom::length(way)) / IN2M
+        };
+        let band = went(false, 0.0);
+        assert!(band > 4.0, "kind {kind}: the unit moves: {band}");
+        for paid in [0.0, 3.0] {
+            let far = went(true, paid);
+            assert!((far - band - paid).abs() < 0.05, "kind {kind}, paid {paid}: {far} against a band of {band}");
         }
     }
 }

@@ -309,3 +309,87 @@ fn live_charge_tests_contact_after_the_landing_but_checks_the_walk_separately() 
     }
     assert!(matches!(charge(13.0, 10.0, false), ActStep::Refused { reason, .. } if reason.contains("allowance")));
 }
+
+#[test]
+fn speed_debuff_move_the_walk_before_teleport_spends_the_mark() {
+    for walk in [0., 3.] {
+        move_with_hop(walk, false);
+    }
+    move_with_hop(0., true);
+}
+
+fn move_with_hop(walk: f64, exited: bool) {
+    let (mut st, statics) = beat_scene("gf", "daemons_of_change", &["Teleport"], 1);
+    st.command_epoch = 247;
+    st.mark_speed_debuff(0, crate::mods::SpeedDebuff(0, 1));
+    let seams = Seams { rules_epoch: 247, tray_exact: true, hero_attach: true, ..Seams::default() };
+    let x = walk * crate::IN2M;
+    let mut t = vec![Input::Begin];
+    let (kind, charge) = if exited {
+        t.push(Input::Exited);
+        (ADVANCE, None)
+    } else {
+        st.positions[2][0][0] = x + 5. * crate::IN2M;
+        (CHARGE, Some("b".into()))
+    };
+    t.extend([
+        Input::Placed { at: vec![[x, 0., 0.]], trails: vec![], pose: None, free: false },
+        Input::TeleportSpace { from: [x as f32, 0., 0.], table: Default::default(), who: Vec::new() },
+        Input::Intent { kind, shoot: None, split: None, charge, no_step: true,
+            no_defender_step: true, teleport: Some([x + 3. * crate::IN2M, 0.]) },
+    ]);
+    for _ in 0..32 {
+        match step_activation(&statics, &st, "a", &Terrain::default(), seams, &t, true) {
+            ActStep::NeedRoll { faces, .. } => t.push(Input::Faces(vec![4; faces])),
+            ActStep::Done { state, lines, .. } => {
+                assert_eq!(state.beat_teleported, [0]);
+                assert_eq!(state.speed_debuff[0].is_empty(), exited || walk > 0.);
+                assert_eq!(lines.iter().filter(|l| l.rule == "speed_debuff").count(), usize::from(exited || walk > 0.));
+                return;
+            }
+            other => panic!("{other:?}"),
+        }
+    }
+    panic!("move did not finish");
+}
+
+/// A placed walk within the table's drop floor is no move, also when a landing was offered after it and refused: the marks stay as they
+/// were, at the unit and its Hero. Older games count it from half a millimetre on. With no landing in play it was a Hold all along.
+#[test]
+fn a_walk_within_the_drop_floor_leaves_the_marks() {
+    use crate::acts::PENDING_EPOCH_WALK_FLOOR as NEW;
+    let run = |walk: f64, hero: f64, hop: bool, epoch: u32| {
+        let (mut st, statics) = beat_scene("gf", "daemons_of_change", &["Teleport"], 1);
+        (st.attached, st.attached_to) = (Rc::new(vec![vec![1], vec![], vec![], vec![]]), Rc::new(vec![None, Some(0), None, None]));
+        (st.round, st.moved_round, st.act_moved_round) = (3, vec![2, 1, -1, -1], vec![1, -1, -1, -1]);
+        let i = crate::IN2M;
+        let two = |x: f64| vec![[x * i, 0.0, 0.0], [x * i, 0.0, 2.4 * i]];   // the Hero's two models, clear of each other
+        st.positions[1] = two(-3.0);
+        let mut t = vec![Input::Begin, Input::Placed { at: [vec![[walk * i, 0.0, 0.0]], two(hero - 3.0)].concat(), trails: vec![], pose: None, free: false }];
+        if hop {   // a building stands where it would land
+            t.push(Input::TeleportSpace { from: [(walk * i) as f32, 0.0, 0.0], table: crate::sim::TeleportClearance { discs: vec![([0.05, 0.0], 0.03)], ..Default::default() }, who: Vec::new() });
+        }
+        t.push(Input::Intent { kind: ADVANCE, shoot: None, split: None, charge: None, no_step: true, no_defender_step: true, teleport: hop.then_some([0.05, 0.0]) });
+        let seams = Seams { rules_epoch: epoch, tray_exact: true, hero_attach: true, ..Seams::default() };
+        for _ in 0..32 {
+            match step_activation(&statics, &st, "a", &Terrain::default(), seams, &t, true) {
+                ActStep::NeedRoll { faces, .. } => t.push(Input::Faces(vec![4; faces])),
+                ActStep::Done { state, lines, .. } => {
+                    assert_eq!(lines.iter().any(|l| l.rule == "teleport" && l.text.contains("keeps its position")), hop, "fixture: {lines:?}");
+                    let at = if hop || walk > 0.1 { walk * i } else { 0.0 };
+                    assert!((state.positions[0][0][0] - at).abs() < 1e-6, "fixture: {walk} {hero} {hop} {epoch}: {:?}", state.positions[..2].to_vec());
+                    return [0, 1].map(|u| (state.moved_round[u], state.act_moved_round[u]));
+                }
+                other => panic!("{other:?}"),
+            }
+        }
+        panic!("did not finish");
+    };
+    let (stood, went) = ([(2, 1), (1, -1)], [(3, 3); 2]);
+    for (walk, hero, hop, epoch, marks) in [
+        (0.05, 0.05, true, NEW, stood), (0.2, 0.0, true, NEW, went), (0.0, 0.2, true, NEW, went), (0.05, 0.05, true, NEW - 1, went),
+        (0.05, 0.05, false, NEW, stood), (0.05, 0.05, false, NEW - 1, stood), (0.2, 0.0, false, NEW, went),
+    ] {
+        assert_eq!(run(walk, hero, hop, epoch), marks, "{walk} inch, Hero {hero}, landing refused: {hop}, epoch {epoch}");
+    }
+}

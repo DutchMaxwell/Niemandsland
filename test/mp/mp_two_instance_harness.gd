@@ -418,11 +418,17 @@ func _run_command(seq: int, action: String, payload: Dictionary) -> void:
 		ReplacedTable.open_clear_question(_main)
 	elif action == "confirm_clear":
 		var question := _find_card("Clear Table")
-		ok = question != null
-		if ok:
-			question.resolve(true)
+		if _main.network_manager.follows_a_host():
+			ok = question == null   # a guest is refused at the press, with no question to confirm
+		else:
+			ok = question != null
+			if ok:
+				question.resolve(true)
 	elif action in CARDS:
 		var card := _find_card(CARDS[action])
+		ok = card != null
+		if ok:
+			card.resolve(bool(payload.get("yes", false)))
 		ok = card != null
 		if ok:
 			card.resolve(bool(payload.get("yes", false)))
@@ -585,6 +591,12 @@ func _run_command(seq: int, action: String, payload: Dictionary) -> void:
 			CoreActivation.announce(_main, _unit("mp2_oc_g1"))
 	elif action == "move_untold":   # on this table alone, nothing goes out
 		(_unit(str(payload["unit"])).models[0] as ModelInstance).node.global_position.z += float(payload["dz_in"]) * IN2M
+	elif action == "computer_seat":   # with one, everybody is on the side against it and may act at any time
+		_main.solo_ai_slots = {int(payload["slot"]): true} if int(payload["slot"]) > 0 else {}
+	elif action == "press_activate":   # not waited for: the state shows what became of it
+		_main.radial_menu_controller.card_start_activation(_unit(str(payload["unit"])))
+	elif action == "press_end":
+		_main.radial_menu_controller.card_end_activation(_unit(str(payload["unit"])))
 	elif action == "end_again":   # the check that follows the End of an activation this table ran
 		CoreActivation._note_resolved(_main, _unit(str(payload["unit"])))
 		CoreActivation.announce(_main, _unit(str(payload["unit"])))
@@ -1023,7 +1035,9 @@ func _auto_verb_preview() -> bool:
 	var aim: Vector3 = _main.solo_controller.unit_centre(_unit(P1C_UNIT))
 	_auto_goal = Vector3(aim.x, _main.solo_controller.unit_centre(unit).y, aim.z)
 	await SoloHarness.click_auto_point(_main, _auto_goal)
-	await get_tree().process_frame
+	var shown := Engine.get_process_frames()
+	while Engine.get_process_frames() == shown:   # a landing can be clicked from the frame after it, and the host's word may come early in one
+		await get_tree().process_frame
 	var preview: Dictionary = _main._solo_target_mode.get("auto_previews", {}).get(_auto_goal, {})
 	_auto_preview = preview.get("landing", []).map(func(spot: Dictionary) -> Array: return _rounded(spot["pos"]))
 	return not _auto_preview.is_empty()
@@ -1537,6 +1551,7 @@ func _snapshot() -> Dictionary:
 		"board_line": JSON.stringify(AiActRecorder.tiers_of_board(_main.generated_board())).sha256_text().left(16) \
 			if _main != null else "",
 		"units": {},
+		"open": {},
 		"los": _los_result.duplicate(true),
 		"ai_slots": [],
 		"remote_save_wounds": _remote_save_wounds,
@@ -1576,6 +1591,8 @@ func _snapshot() -> Dictionary:
 	}
 	if _args.has("three-tables") and _main != null:
 		state["table_number"] = nm.table_number.wire() if nm != null and nm.get("table_number") != null else []
+		var notice := SoloHarness.notice_label(_main)
+		state["notice"] = notice.text if notice != null else ""
 		state["marks"] = _main.pinned_rulers.ruler_count() + _main.battlefield_stains.get_children().filter(
 			func(c: Node) -> bool: return not c is HazardsLibrary and not c.is_queued_for_deletion()).size()
 	if _main != null and _main.get("object_manager") != null:
@@ -1631,10 +1648,13 @@ func _snapshot() -> Dictionary:
 				markers.append(names)
 			var transport = _main.opr_army_manager.transport_of(unit)
 			var records: Array = _main._solo_spell_mods.get(unit.get_instance_id(), [])
+			# Beside `units`, which both tables must show alike: an open activation is known only to the table that plays it.
+			state.open[str(unit_id)] = CoreActivation.session_open(unit.unit_id)
 			state.units[str(unit_id)] = {
 				"player_id": int(unit.unit_properties.get("player_id", 0)),
 				"activated": unit.is_activated,
 				"activation_round": unit.activation_round,
+				"started": unit.unit_properties.get("activation_started_round", 0),
 				"bounding_roll": unit.unit_properties.get("bounding_roll", null),
 				"fatigued": unit.is_fatigued,
 				"status_markers": {

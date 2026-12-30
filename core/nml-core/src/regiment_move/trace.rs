@@ -35,19 +35,37 @@ fn extends(old: BlockPath, next: BlockPath) -> bool {
 pub fn preview(state: &State, u: usize, statics: &[UnitStatic], terrain: &Terrain, half_m: [f64; 2], mode: Mode,
                rolled: f64, trace: &[Pose], target: Option<usize>, seams: Seams) -> Result<Preview, &'static str> {
     let al = crate::activation::allowance(statics, state, u, seams, terrain);
+    let change = crate::model_allowance::group_change(state, u, seams.rules_epoch);
     let band = match mode {
         Mode::Hold => 0.,
-        Mode::Advance => al.advance + rolled,
-        Mode::Rush => al.rush + rolled,
-        Mode::Charge => al.charge + rolled,
+        Mode::Advance => change.apply(al.advance + rolled, crate::sim::ADVANCE),
+        Mode::Rush => change.apply(al.rush + rolled, crate::sim::RUSH),
+        Mode::Charge => change.apply(al.charge + rolled, crate::sim::CHARGE),
     };
-    let named = target.map(|v| (v, al.charge_reach(rolled, PLAYER_DROP_SLACK_IN)));
     // The rolled step a Hold keeps (`activation::rolled_hold`) may come with a turn as wide as a Hold's.
     // The roll is asked first: nothing dragged yet is a step only for a unit that rolled one.
     let step = |inches| crate::activation::rolled_hold::within_roll(crate::sim::ADVANCE, inches, rolled, state.command_epoch);
     let stepping = matches!(mode, Mode::Advance | Mode::Rush) && step(0.) && block(state, u).is_some_and(|b| trace.iter()
         .all(|p| step((p.centre[0] - b.centre[0]).hypot(p.centre[2] - b.centre[2]) / crate::IN2M)));
-    follow(state, u, &statics[state.roster.profile[u]], terrain, half_m, mode, band, trace, named, stepping)
+    let show = |band: f64| {
+        let named = target.map(|v| (v, band + PLAYER_DROP_SLACK_IN));
+        follow(state, u, &statics[state.roster.profile[u]], terrain, half_m, mode, band, trace, named, stepping)
+    };
+    // a named Charge is held to the band at that enemy (`follow` refuses a target that is none)
+    let Some(charge) = target.filter(|&v| mode == Mode::Charge && v < state.units() && !state.positions[v].is_empty())
+        .map(|v| crate::activation::block_charge_bands(statics, state, u, v, rolled, seams, terrain)) else { return show(band) };
+    // as the check judges it: without Versatile Reach first, with it only where needed
+    let [plain, with] = charge.cut;
+    let mut shown = show(plain)?;
+    if shown.reason.is_some() && with > plain {
+        // Reach counts only where it gets the block further: into contact or along more of the drag
+        let more = show(with)?;
+        if more.reason.is_none() || more.accepted.len() > shown.accepted.len() { shown = more; }
+    }
+    if shown.reason.is_some() && charge.uncut[1] > with && show(charge.uncut[1])?.reason.is_none() {
+        shown.reason = shown.reason.map(|why| format!("{}. {}", why.trim_end_matches('.'), crate::activation::shroud_cause(charge)));
+    }
+    Ok(shown)
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -127,7 +145,7 @@ fn follow(state: &State, u: usize, us: &UnitStatic, terrain: &Terrain, half_m: [
         if let Some((v, reach)) = target {
             let judged = |at: Pose| {
                 let frame = crate::regiment::Block { centre: at.centre, facing_rad: at.facing_rad, ..start };
-                let pose = crate::activation::BlockPose { anchor: frame.to_world([0., frame.half_extents[1]]), facing_rad: frame.facing_rad, ranks: None };
+                let pose = crate::activation::BlockPose { anchor: frame.to_world([0., frame.half_extents[1]]), facing_rad: frame.facing_rad, ranks: None, walk: None };
                 crate::mv::block::placed_charge(state, terrain, u, v, &pose, reach, rules_epoch).ok_or_else(|| "not a regiment block".to_string())?
             };
             let end = match crate::mv::block::with_charge_ground(state, terrain, u, v, reach, rules_epoch, |ground, name, holds| {
@@ -135,14 +153,19 @@ fn follow(state: &State, u: usize, us: &UnitStatic, terrain: &Terrain, half_m: [
                     prefix(mv, previous)?;
                     (ground.way)(mv)
                 };
-                charge_end(state, u, v, name, band(reach), holds, &Ground { way: &way, ..ground })
+                charge_end(state, u, v, name, band(reach), holds, &Ground { way: &way, walked: previous, ..ground })
             }) {
                 // spec RG-15d: with no way into contact the block may stand where the player left it, if the judge ends it there
                 Err(why) => return if judged(out.pose).is_ok_and(|land| land.notes.lines.iter().any(|l| l.contains("no way into contact"))) { Ok(()) } else { Err(why) },
                 Ok(end) => end,
             };
             // A fixed pivot can leave fewer models in contact than the unrestricted drop requires.
-            if previous.is_some() { judged(end.charger)?; }
+            // a way that holds a turn is the one candidate: no slide of the hand changes it
+            let turned = previous.is_some_and(|p| p.turn_rad.abs() > EPS_RAD);
+            let slide = super::SLIDE_HINT;
+            if previous.is_some() {
+                judged(end.charger).map_err(|why| if turned { why.replace(slide, "Take the turn back to reach more models.") } else { why })?;
+            }
             accept(&mut out, &end.approach, true)?;
             out.pose = end.charger;
             out.target_pose = end.target;
@@ -254,7 +277,7 @@ mod tests {
         st.regiment[2] = Some(crate::state::RegimentPose { facing_rad: std::f64::consts::PI,
             anchor: [0., 0., 6. * IN2M - 0.0125], frontage: 1, start_models: 1 });
         let ground = super::Ground { table: super::Obb { c: [0.; 2], he: [1.; 2], yaw: 0., kind: crate::terrain::NONE, slabs: vec![] },
-            way: &|_| Ok(false), stands: &|_, _| true, sweeps: &|_, _, _| true };
+            way: &|_| Ok(false), stands: &|_, _| true, sweeps: &|_, _, _| true, walked: None };
         let direct = super::charge_end(&st, 0, 2, "u", 6., true, &ground).unwrap();
         let hit = path(&st, &[pose(0., 1., 0.)], Mode::Charge, Some((2, 6.))).unwrap();
         assert_eq!(hit.reason, None);

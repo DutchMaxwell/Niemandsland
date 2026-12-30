@@ -83,6 +83,7 @@ same commit as the struct change.
 | `speed_debuff` | pending table support for Speed Debuff | no | no | yes - pending [live slot, model number] pairs per member from pending epoch 247, absent when empty |
 | `bearers` | battle_sim.gd `_model_kit` (`auras` and `carries` of a `kits` entry) | no | no | no (capture input) |
 | `carried_rules` | battle_sim.gd `capture` (`AuraPicks.carried_entry`) | no | no | no (capture input) |
+| `outfits` | — (built by the core when it reads the board, from `kits`, `bearers` and the command bearers) | no | no | no (core-derived; from pending epoch 256, empty below it; the table asks for a return as a step of its own and reads the board anew) |
 | `regiment` | battle_sim.gd:407 (AoF: Regiments tray yaw, front-edge anchor, frontage, starting models) | no | no | no (capture input; no activation writer yet) |
 | `walk_ranks` | not captured (set from a placed pose while the walk is judged) | no | no | no (cleared when the walk has landed) |
 | `mods` | battle_sim.gd:2119 | no | no | no (capture input) |
@@ -105,7 +106,7 @@ same commit as the struct change.
 | `casualty_f32` | none (core bookkeeping) | `EPOCH_94_PARITY_BATCH`: the casualty order measures distance the table's way (f32); set from the seams at the activation's start | no | no (not serialised, false on a board that never ran an activation) |
 | `vs_mark_round` | main.gd:24332 | yes (`land_delta`, P4.0-4e) | no | no (delta) |
 | `hit_and_run_round` | act_recorder.gd:1153 | yes (`_land_own_step`, including a step with no room to move) | no | no (delta) |
-| `fired_round` | none yet (the table's own `shot_round` is the lock of the whole unit and is no source for it) | the round in which this member rolled attacks in his unit's last activation, in its volley or in a strike while it moved (Crossing Strike), a miss counts; written for the members of a joined unit from `PENDING_EPOCH_JOINED_EXTRA_MOVES`, emptied when the unit's next activation begins, read by the step after a volley (`sim::step_after`) | no | no (delta, `stamps`; never sent below that epoch) |
+| `fired_round` | `unit_properties["fired_round"]`, landed from the core's `stamps`; written by the table itself only for a shot rolled by hand or cut off (`CoreActivation.note_hand_shot`), for every member with a ranged weapon | the round in which this member last rolled attacks for his unit, in its volley or in a strike while it moved (Crossing Strike), a miss counts; written for the members of a joined unit from `PENDING_EPOCH_JOINED_EXTRA_MOVES`; the first attack of a later activation empties it for all of them, an activation without an attack leaves it; read by the step after a volley (`sim::step_after`) | no | no (delta, `stamps`; never sent below that epoch) |
 | `dash_round` | act_recorder.gd:1156 | yes (`_land_own_step`, end-of-activation Dash) | no | no (delta) |
 | `moved_round` | act_recorder.gd:1279 | yes (`_land_stamps`, also `_land_own_step` for Dash and Hit & Run) | X/Z only | no (delta) |
 | `act_moved_round` | act_recorder.gd:1193 | yes (`STEP_STAMPS`, core-owned since epoch 110) | no | no (delta) |

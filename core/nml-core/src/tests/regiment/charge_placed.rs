@@ -58,7 +58,7 @@ fn charge_rolled(st: &State, terrain: &Terrain, to: Option<([f64; 2], f64)>, rol
         let yaw: f64 = deg.to_radians();
         let at = check(st, 0, "Block", Pose { centre: [x, 0.0, z], facing_rad: yaw }, Mode::Charge, 40.0).map_or_else(|_| placed(st, [x, z], deg), |mv| mv.placed);
         let half = crate::regiment::block(st, 0).expect("a block").half_extents[1];
-        let pose = BlockPose { anchor: [x + yaw.sin() * half, 0.0, z + yaw.cos() * half], facing_rad: yaw, ranks: None };
+        let pose = BlockPose { anchor: [x + yaw.sin() * half, 0.0, z + yaw.cos() * half], facing_rad: yaw, ranks: None, walk: None };
         inputs.push(Input::Placed { at, trails: vec![], pose: Some(pose), free: false });
     }
     inputs.push(Input::Intent { kind: CHARGE, shoot: None, charge: Some(target), split: None, no_step: true, no_defender_step: true, teleport: None });
@@ -71,7 +71,7 @@ fn charge_rolled(st: &State, terrain: &Terrain, to: Option<([f64; 2], f64)>, rol
 }
 
 /// Unit 0's models in their slots of its frame centred at `at` (metres) facing `deg`.
-fn placed(st: &State, at: [f64; 2], deg: f64) -> Vec<[f64; 3]> {
+pub(super) fn placed(st: &State, at: [f64; 2], deg: f64) -> Vec<[f64; 3]> {
     let b = crate::regiment::block(st, 0).expect("a block");
     let to = Block { centre: [at[0], 0.0, at[1]], facing_rad: deg.to_radians(), ..b };
     st.positions[0].iter().map(|&p| to.to_world(b.to_local(p))).collect()
@@ -208,18 +208,46 @@ fn a_placed_charge_reaches_as_far_as_its_rolled_inches() {
 #[test]
 fn charge_after_a_pickup_must_match_the_unrestricted_contact() {
     use crate::regiment_move::trace::preview;
-    let mut st = duel(10, 5, [5., 7.], 180.);
-    st.command_epoch = 222;
     let terrain = crate::mv::step::tests::board(vec![]);
     let seams = Seams { rules_epoch: 222, ..Default::default() };
     let statics = [UnitStatic { name: "Block".into(), ..Default::default() }];
-    // The sampled pivot fixes a way with three models in contact. A free approach brings five.
-    let pickup = Pose { centre: [5. * IN2M, 0., 7. * IN2M], facing_rad: 199.9391084_f64.to_radians() };
-    let hit = preview(&st, 0, &statics, &terrain, [0.9144, 0.6096], Mode::Charge, 0., &[pickup], Some(1), seams).unwrap();
-    assert_eq!(hit.reason.as_deref(), Some("Block: a charge ends in contact. 3 of 5 models in contact. Slide along the edge to reach more models."));
+    let turned_at = |x: f64, deg: f64| {
+        let mut st = duel(10, 5, [x, 7.], 180.);
+        st.command_epoch = 222;
+        let pickup = Pose { centre: [x * IN2M, 0., 7. * IN2M], facing_rad: deg.to_radians() };
+        (preview(&st, 0, &statics, &terrain, [0.9144, 0.6096], Mode::Charge, 0., &[pickup], Some(1), seams).unwrap(), pickup)
+    };
+    // the walked way is the one candidate: straight on from the turn and the closing slide bring all five
+    assert_eq!(turned_at(5., 199.9391084).0.reason, None);
+    // from here the same way brings three of the five a free approach brings: only taking the turn back helps
+    let (hit, pickup) = turned_at(7., 195.);
+    assert_eq!(hit.reason.as_deref(), Some("Block: a charge ends in contact. 3 of 5 models in contact. Take the turn back to reach more models."));
     assert_eq!(hit.accepted, [pickup]);
     assert_eq!(hit.pose, pickup);
     assert!(hit.target_pose.is_none());
+}
+
+/// The same board when the charge is carried out: the way walked says where the block went, not how much contact is enough.
+#[test]
+fn a_walked_way_with_less_contact_is_not_carried_out() {
+    use crate::regiment_move::{charge_end, check, Band, Ground, Mode as Legs};
+    let terrain = crate::mv::step::tests::board(vec![]);
+    let mut st = duel(10, 5, [7., 7.], 180.);
+    st.command_epoch = 222;
+    let pickup = Pose { centre: [7. * IN2M, 0., 7. * IN2M], facing_rad: 195f64.to_radians() };
+    let walked = check(&st, 0, "Block", pickup, Legs::Charge, Band::Stepping(1e9)).expect("a leg").path;
+    let own = crate::mv::block::with_charge_ground(&st, &terrain, 0, 1, 12.0, 222, |ground, name, holds| {
+        charge_end(&st, 0, 1, name, 12.0, holds, &Ground { table: ground.table.clone(), walked: Some(walked), ..ground })
+    }).expect("the walked way reaches the target");
+    let b = crate::regiment::block(&st, 0).expect("a block");
+    let front = |p: Pose| {
+        let at = crate::regiment::Block { centre: p.centre, facing_rad: p.facing_rad, ..b };
+        (at.to_world([0.0, at.half_extents[1]]), at.facing_rad)
+    };
+    let (anchor, facing_rad) = front(own.charger);
+    let pose = crate::activation::BlockPose { anchor, facing_rad, ranks: None, walk: Some(front(pickup)) };
+    let why = crate::mv::block::placed_charge(&st, &terrain, 0, 1, &pose, 12.0, 222).expect("a block").expect_err("too little contact");
+    assert!(why.contains("3 of 5"), "{why}");
 }
 
 /// Spec RG-15d's scene: a charger 5 wide, 6" from its target, and between them two units that leave `gap_in` open.
@@ -353,7 +381,7 @@ fn a_block_that_may_not_charge_is_refused_with_its_target_named() {
     let seams = crate::plan::table_step_seams(Seams { rules_epoch: NEW, tray_exact: true, hero_attach: true, ..Default::default() });
     let board = crate::mv::step::tests::board(vec![]);
     for (st, centre_z) in [(duel(10, 5, [0.0, 6.0], 180.0), FRONT_Z), (walls(1.2), AT_WALLS)] {
-        let pose = BlockPose { anchor: [0.0, 0.0, centre_z - BASE_M], facing_rad: std::f64::consts::PI, ranks: None };
+        let pose = BlockPose { anchor: [0.0, 0.0, centre_z - BASE_M], facing_rad: std::f64::consts::PI, ranks: None, walk: None };
         let drop = Drop { mode: CHARGE, pose: Some(pose), target: Some(1), ..Default::default() };
         let ask = |statics: &[UnitStatic]| check_move(statics, &st, 0, seams, &board, &drop, true);
         let free = UnitStatic { name: "Block".into(), ..Default::default() };

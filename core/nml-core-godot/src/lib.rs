@@ -744,14 +744,14 @@ impl NmlCore {
     /// An empty target requests the untargeted bands. Unknown nonempty target IDs are refused.
     #[func]
     #[allow(clippy::too_many_arguments)]
-    fn activation_bands(&mut self, h: i64, unit: GString, target: GString, bounding_in: f64, feat_advance_in: f64, feat_rush_in: f64,
+    fn activation_bands(&mut self, h: i64, unit: GString, target: GString, bounding_in: Variant, feat_advance_in: f64, feat_rush_in: f64,
         vr_charge_in: f64, rules_epoch: i64) -> VarDictionary {
         let Some(i) = self.index(h) else { return actcall::not_ok("unknown handle") };
         let seams = Seams { rules_epoch: u32::try_from(rules_epoch).unwrap_or(0), ..self.seams_for_step() };
         let absent = Terrain::absent();
         let terrain = self.header.as_ref().map(|hd| &hd.terrain).unwrap_or(&absent);
         let slot = self.slab[i].as_ref().unwrap();
-        actcall::activation_bands_of(&slot.statics, &slot.cap.state, &unit.to_string(), &target.to_string(), bounding_in,
+        actcall::activation_bands_of(&slot.statics, &slot.cap.state, &unit.to_string(), &target.to_string(), actcall::start_inches(bounding_in),
             [feat_advance_in, feat_rush_in], vr_charge_in, seams, terrain)
     }
 
@@ -884,13 +884,47 @@ impl NmlCore {
     /// The longest charge (inches) `unit` has on handle `h` against any living enemy, with `bounding_in` rolled inches: the
     /// player's drag cap on Charge (`activation::charge_most`). 0.0 = unknown handle or unit, or no enemy.
     #[func]
-    fn charge_most(&mut self, h: i64, unit: GString, bounding_in: f64) -> f64 {
+    fn charge_most(&mut self, h: i64, unit: GString, bounding_in: Variant) -> f64 {
         let Some(i) = self.index(h) else { return 0.0 };
         let seams = self.seams_for_step();
         let absent = Terrain::absent();
         let terrain = self.header.as_ref().map(|hd| &hd.terrain).unwrap_or(&absent);
         let slot = self.slab[i].as_ref().unwrap();
-        slot.cap.state.roster.index.get(&unit.to_string()).map_or(0.0, |&si| nml_core::activation::charge_most(&slot.statics, &slot.cap.state, si, bounding_in, seams, terrain))
+        slot.cap.state.roster.index.get(&unit.to_string()).map_or(0.0, |&si| nml_core::activation::charge_most(&slot.statics, &slot.cap.state, si, actcall::start_inches(bounding_in.clone()), seams, terrain))
+    }
+
+    /// What `unit` itself gets of the rolled inches `rolled` of its unit's activation on handle `h` (`StartInches::of`, the drop
+    /// check's own question, so ring, drag and drop cannot say different numbers). 0.0 = unknown handle or unit.
+    #[func]
+    fn rolled_of(&mut self, h: i64, unit: GString, rolled: Variant) -> f64 {
+        let Some(i) = self.index(h) else { return 0.0 };
+        let epoch = self.seams_for_step().rules_epoch;
+        let state = &self.slab[i].as_ref().unwrap().cap.state;
+        state.roster.index.get(&unit.to_string()).map_or(0.0, |&u| actcall::start_inches(rolled.clone()).of(state, state.attached_to[u].unwrap_or(u), u, epoch))
+    }
+
+    /// The start rolls of the joined unit `unit` on handle `h` (`actcall::start_rolls_of`); `{}` for an unknown handle too.
+    #[func]
+    fn roll_start_inches(&mut self, h: i64, unit: GString, state: i64, rules_epoch: i64) -> VarDictionary {
+        let Some(i) = self.index(h) else { return VarDictionary::new() };
+        let slot = self.slab[i].as_ref().unwrap();
+        actcall::start_rolls_of(&slot.statics, &slot.cap.state, &unit.to_string(), state, u32::try_from(rules_epoch).unwrap_or(0))
+    }
+
+    /// A model's own movement rings when a mark is live in its unit.
+    #[func]
+    fn mover_preview(&mut self, h: i64, unit: GString, number: i64, bounding_in: f64) -> VarDictionary {
+        let Some(i) = self.index(h) else { return VarDictionary::new() };
+        let seams = self.seams_for_step();
+        let absent = Terrain::absent();
+        let terrain = self.header.as_ref().map(|hd| &hd.terrain).unwrap_or(&absent);
+        let slot = self.slab[i].as_ref().unwrap();
+        let state = &slot.cap.state;
+        let Some(&si) = state.roster.index.get(&unit.to_string()) else { return VarDictionary::new() };
+        match nml_core::activation::mover_preview(&slot.statics, state, (si, number), bounding_in, seams, terrain) {
+            Some([a, r, c]) => vdict! { "advance" => a, "rush" => r, "charge" => c },
+            None => VarDictionary::new(),
+        }
     }
 
     /// Preview the entire regiment trace against the captured start, without advancing state or dice.
@@ -1074,7 +1108,7 @@ impl NmlCore {
     }
 
     /// The step a player's unit may make after its shot: the rule, its inches (`move_in`) and the round stamp a step of
-    /// `distance_in` leaves. It moves nothing and spends nothing.
+    /// `distance_in` leaves. It moves nothing and spends nothing. `each`: the members of a joined unit are asked one by one.
     #[func]
     fn hit_and_run_proposal(&mut self, h: i64, unit: GString, distance_in: f64, shot_round: i64, replacing: bool) -> VarDictionary {
         let Some(i) = self.index(h) else { return actcall::not_ok("unknown handle") };
@@ -1085,7 +1119,7 @@ impl NmlCore {
         let Some(&si) = state.roster.index.get(&unit.to_string()) else { return actcall::not_ok("unknown unit") };
         let a = nml_core::sim::hit_and_run_proposal(reg, state, si, epoch, distance_in, shot_round, replacing);
         vdict! { "ok" => true, "refused" => a.refused, "hit_and_run_round" => a.hit_and_run_round,
-            "rule" => a.rule.as_str(), "move_in" => a.move_in, "log" => a.log.as_str(), "note" => a.note.as_str() }
+            "rule" => a.rule.as_str(), "move_in" => a.move_in, "log" => a.log.as_str(), "note" => a.note.as_str(), "each" => a.each }
     }
 
     /// The charge close-in (`nml_core::mv::close_in`, from `EPOCH_113_CHARGE_CLOSE_IN`): on handle `h` (the board after the

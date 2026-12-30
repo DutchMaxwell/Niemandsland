@@ -35,6 +35,7 @@ static func offer(main, unit: GameUnit, tape: Array = [], session: Dictionary = 
 	var ghost := TeleportLanding.new()
 	ghost.name = "TeleportLanding"
 	main.add_child(ghost)
+	if early: ghost.add_to_group(&"start_landing")
 	var sc: SoloController = main.solo_controller
 	var centre := sc.unit_centre(unit)
 	var origin := Vector2(centre.x, centre.z)
@@ -82,8 +83,10 @@ static func _fits(main, unit: GameUnit, mode: int, entry: Dictionary) -> bool:
 	props.erase("teleport_activation")
 	if h == 0: return false
 	var core: Object = main.solo_controller._core_node_ready()
-	var result: Dictionary = core.check_move(h, unit.unit_id,
-		{"mode": mode, "positions": PackedVector3Array(entry.positions), "trails": entry.trails}, true)
+	var drop := {"mode": mode, "positions": PackedVector3Array(entry.positions), "trails": entry.trails}
+	if entry.has("pose"):
+		drop = {"mode": mode, "positions": PackedVector3Array(), "trails": [], "pose": entry.pose}
+	var result: Dictionary = core.check_move(h, unit.unit_id, drop, true)
 	core.release(h)
 	if result.get("ok", false): return true
 	var reason := "Ethereal: %s" % result.reason
