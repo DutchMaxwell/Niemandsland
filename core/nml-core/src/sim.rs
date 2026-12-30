@@ -6740,15 +6740,29 @@ fn owner_retreat(statics: &[UnitStatic], next: &mut State, (si, unit): (usize, u
     // The full step has three book names. Fighter and the six-inch boosts already carry their own.
     let rule = hit_and_run_name(next, ti, rule, seams.rules_epoch);
     // Both sides may already have moved since pile-in. Show those bases before asking.
-    land_melee_positions(next, si, tray);
-    land_melee_positions(next, ti, tray);
+    land_block(next, si, tray);
+    land_block(next, ti, tray);
+    let block = crate::regiment::block(next, unit);
     let mut hints = vec![band.to_string(), "step".into(), rule.into()];
     if strike { hints.push(RETREATING_STRIKE_REACH_IN.to_string()); }
+    if block.is_some() { hints.push("block".into()); }
     let Some(answer) = tray.reach_free_hinted(&id, &key, hints) else { return true };
     let name = &statics[next.roster.profile[ti]].name;
-    let (mut dice, mut who) = (0, vec![unit, ti]);
+    let (mut dice, mut who, mut passed) = (0, vec![unit, ti], Vec::new());
     let moved = if answer == "stay" {
         false
+    } else if let Some(b) = &block {
+        let step = owner_step::pose_of(b, &answer).ok_or_else(|| format!("{answer} is no place for a block (pose:<facing>;<x>,<z>)"))
+            .and_then(|to| post_melee_block::rule_step(next, unit, name, to, (rule, band.into()), seams, t));
+        match step {
+            Ok(Some((cand, lines))) => {
+                (dice, passed) = (late_move::owed(statics, next, &cand, ti, seams, None, Cover::Board(t)), lines);
+                *next = cand;
+                true
+            }
+            Ok(None) => false,
+            Err(why) => { tray.refuse_free(&id, why); return true; }
+        }
     } else {
         match apply_post_melee(next, t, (ti, si), name, (band.into(), false, rule, each.map_or(0.0, |_| step_after::STILL_IN)), &answer, seams) {
             Ok((cand, true)) => {
@@ -6768,7 +6782,7 @@ fn owner_retreat(statics: &[UnitStatic], next: &mut State, (si, unit): (usize, u
     if moved {
         note_step(next, &who, false);
         lent::spend(statics, next, ti, Part::Step, true);
-        if !strike || dice > 0 { land_melee_positions(next, ti, tray); }
+        if !strike || dice > 0 { land_block(next, ti, tray); }
     }
     if moved || !strike {
         let went = |rule: &str, name: &str, band: f32| format!("{rule}: {name} steps up to {band}\" out of the melee");
@@ -6777,6 +6791,7 @@ fn owner_retreat(statics: &[UnitStatic], next: &mut State, (si, unit): (usize, u
         shot.log.push(text.clone());
         tray.say(|| LogLine { rule: "hit_and_run", category: Category::Movement, side: next.player[ti], detail: None, text });
     }
+    say_move_lines(passed, next.player[ti], tray, shot);
     late_move::take(statics, next, unit, dice, Cover::Board(t), seams, tray, shot);
     if strike && standing_member(next, unit, seams).is_some() { owner_strike(statics, next, unit, seams, tray, shot, moved); }
     true
@@ -6787,7 +6802,7 @@ fn owner_strike(statics: &[UnitStatic], next: &mut State, unit: usize, seams: Se
                 tray: &mut Tray, shot: &mut ShootResult, moved: bool) {
     let ti = standing_member(next, unit, seams).unwrap_or(unit);
     if moved {
-        land_melee_positions(next, ti, tray);
+        land_block(next, ti, tray);
         let key = &next.roster.keys[unit];
         let mut targets: Vec<_> = enemy_gaps(next, ti).filter(|&(_, gap)| gap <= RETREATING_STRIKE_REACH_IN).collect();
         targets.sort_by(|a, b| a.1.total_cmp(&b.1));
@@ -6826,6 +6841,12 @@ fn defender_step(statics: &[UnitStatic], next: &mut State, (si, ti): (usize, usi
     step_after_melee(statics, next, (si, ti), seams, cover, (tray, shot), owner);
 }
 
+/// Is the player of `u` asked for its step after a melee? From 199, in AoF: Regiments from 262.
+fn asks_the_step(state: &State, u: usize, rules_epoch: u32) -> bool {
+    let from = if state.profile(u).game_system == crate::regiment::REGIMENTS { crate::acts::PENDING_EPOCH_REGIMENT_STEP_AFTER_MELEE } else { crate::acts::EPOCH_199_MARK_GRANTS };
+    rule_on(rules_epoch, from)
+}
+
 /// `defender_step` for either side of the melee: `ti` steps, `si` is its enemy, `owner` = its player moves it. From 199 a player's
 /// charger takes its step here too (`resolve_with`).
 fn step_after_melee(statics: &[UnitStatic], next: &mut State, (si, ti): (usize, usize), seams: Seams, cover: Cover,
@@ -6858,7 +6879,7 @@ fn step_after_melee(statics: &[UnitStatic], next: &mut State, (si, ti): (usize, 
     } else if !carries {
         return;
     } else if owner {
-        if rule_on(seams.rules_epoch, crate::acts::EPOCH_199_MARK_GRANTS) && next.profile(ti).game_system != crate::regiment::REGIMENTS {
+        if asks_the_step(next, ti, seams.rules_epoch) {
             if next.shaken[ti] || next.dormant[ti] { return; }
             if let Cover::Board(t) = cover {
                 if owner_retreat(statics, next, (si, unit), seams, t, (tray, shot), (rule, band, each.as_deref())) {
@@ -19807,9 +19828,8 @@ fn resolve_with(
                 }
             }
         }
-        // From 199 the player's charger is asked for the step the computer's takes above (AoF: Regiments: not yet).
-        let foe = fought.filter(|_| kind == CHARGE && rule_on(seams.rules_epoch, crate::acts::EPOCH_199_MARK_GRANTS)
-            && next.profile(si).game_system != crate::regiment::REGIMENTS);
+        // The player's charger is asked for the step the computer's takes above.
+        let foe = fought.filter(|_| kind == CHARGE && asks_the_step(&next, si, seams.rules_epoch));
         let asks = foe.zip(dice.as_mut()).filter(|(_, (tray, _))| tray.no_step()).map(|(foe, (tray, shot))|
             step_after_melee(statics, &mut next, (foe, si), seams, cover, (tray, shot), true)).is_some();
         // A lent rule of that step is used up once the step is taken. After a volley its player's drag is judged by the unit's
