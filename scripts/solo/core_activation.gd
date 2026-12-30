@@ -5396,6 +5396,12 @@ static func _last_move_refused(main, gu: GameUnit) -> bool:
 			over.append(str(movers[unit].get("log", "")))
 		elif y > 0.0 and x > y + 0.01:
 			over.append("%s: a model moved %.1f\" - the %s allowance is %.1f\"." % [unit.get_name(), x, movers[unit]["rule"], y])
+	# A block "may only pivot if it's explicitly stated" (AoF: Regiments Advanced Rules v3.6.1, p.8); no step after a volley states it.
+	var began: Dictionary = _last_move(gu)["back"].get("rows", {}) if AiActRecorder.rules_epoch >= AiActRecorder.EPOCH_REGIMENT_STEP_WITHOUT_TURN else {}
+	for tray: RegimentTray in RegimentTray.trays_of(gu.get_alive_models_with_attached()):
+		var row: Array = began.get(int(tray.get_meta("network_id", 0)), [])
+		if not row.is_empty() and absf(angle_difference(row[1], tray.rotation.y)) > 0.001:
+			over.append("%s: %s moves the block, it does not turn it." % [gu.get_name(), _last_move(gu)["rule"]])
 	var held: bool = not over.is_empty() and main.object_manager._strict_movement_enforced()
 	for text: String in over:
 		main._log_rule_event(BattleLog.Category.MOVEMENT, text)
