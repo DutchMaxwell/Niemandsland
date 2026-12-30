@@ -1313,9 +1313,9 @@ pub(crate) struct Walk {
 }
 
 /// Rules-must-log: from 199 Strider names itself when the furthest model walked past the cap it was spared (6" and its rolled inches),
-/// which its own limit `full_in` allows.
-pub(crate) fn strider_line(state: &State, si: usize, name: &str, seams: Seams, full_in: f64, x: f64, slack_in: f64, cap_in: f64) -> Option<LogLine> {
-    (full_in.min(x - slack_in) > cap_in && rule_on(seams.rules_epoch, crate::acts::EPOCH_199_MARK_GRANTS)).then(|| LogLine {
+/// `sure_in` = what it walked for certain and by its own limit.
+pub(crate) fn strider_line(state: &State, si: usize, name: &str, seams: Seams, sure_in: f64, x: f64, cap_in: f64) -> Option<LogLine> {
+    (sure_in > cap_in && rule_on(seams.rules_epoch, crate::acts::EPOCH_199_MARK_GRANTS)).then(|| LogLine {
         rule: "strider", category: Category::Movement, side: state.player[si], detail: None,
         text: format!("Strider: {name} moves {x:.1}\" through Difficult terrain, not held to {cap_in}\""),
     })
@@ -1487,7 +1487,7 @@ fn check_models(statics: &[UnitStatic], state: &State, moved: &State, si: usize,
     let mut noted = None;
     let strode: Vec<LogLine> = judged.iter().filter(|(_, l)| walk.strode.contains(&l.0)).filter_map(|(x, l)| {
         if noted == Some(l.0) { return None; }
-        let line = strider_line(state, si, &statics[state.roster.profile[l.0]].name, seams, l.4, *x, slack_in, DIFFICULT_MOVE_CAP_IN + rolled(l.0))?;
+        let line = strider_line(state, si, &statics[state.roster.profile[l.0]].name, seams, l.4.min(*x - slack_in), *x, DIFFICULT_MOVE_CAP_IN + rolled(l.0))?;
         noted = Some(l.0);
         Some(line)
     }).collect();
@@ -1658,7 +1658,7 @@ fn check_block_move(statics: &[UnitStatic], state: &State, si: usize, seams: Sea
         }
         lines.push(LogLine { rule: "move_overrun", category: Category::Movement, side: state.player[si], text, detail: capped.then(|| "Difficult terrain".into()) });
     }
-    lines.extend(strider_line(state, si, &us.name, seams, if strode { y } else { 0.0 }, x, slack_in, cap));
+    lines.extend(strider_line(state, si, &us.name, seams, if strode { y.min(x - slack_in) } else { 0.0 }, x, cap));
     let passed = crate::regiment_move::passage::lines(state, terrain, si, &mv.rects, &mv.of, seams.rules_epoch);
     lines.extend(mv.lines.into_iter().map(|text| ("pivot", text)).chain(passed)
         .map(|(rule, text)| LogLine { rule, category: Category::Movement, side: state.player[si], text, detail: None }));
