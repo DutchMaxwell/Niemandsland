@@ -79,8 +79,6 @@ var _table_biome_presenter: TableBiomePresenter = null   # display only: the ref
 ## closing frame.
 var _closing := false
 
-# Group rotation state
-var _is_group_rotating: bool = false
 # Guard to prevent re-broadcasting remote dice rolls (avoids ping-pong loop)
 var _is_showing_remote_roll: bool = false
 # Guard while applying a peer's mirrored cup composition, so mirroring it doesn't re-broadcast.
@@ -1434,7 +1432,7 @@ func _solo_activate_one_ai_body(restart: GameUnit = null, over := Callable()) ->
 		# unit's name ("rushes → Snipers") even though it was heading for a marker, masking whether the AI ever
 		# contested the mission. When the tree routed toward an objective, say so; the enemy stays the combat
 		# target for any shooting that follows.
-		var goal_label: String = "an objective" if bool(report.get("to_objective", false)) else target.get_name()
+		var goal_label := ActIntent.goal_label(report, target.get_name())
 		if int(report.get("action", 0)) == AiDecision.Action.HOLD or (not has_move and not report.get("disembarked", false)
 				and AiActRecorder.rules_epoch >= AiActRecorder.EPOCH_199_MARK_GRANTS and report.get("action") in [AiDecision.Action.ADVANCE, AiDecision.Action.RUSH]):
 			# A HOLD has no move goal — the arrow printed the TREE's target while the weapon overlay could
@@ -1446,7 +1444,7 @@ func _solo_activate_one_ai_body(restart: GameUnit = null, over := Callable()) ->
 			# Community #164: when the official not-activated-first key walked past a NEARER
 			# enemy that already acted, say why — the by-the-book pick reads irrational silent.
 			var acts_soon: String = " — hits it before it acts" \
-				if bool(report.get("target_acts_soon", false)) and not bool(report.get("to_objective", false)) else ""
+				if bool(report.get("target_acts_soon", false)) and goal_label == target.get_name() else ""
 			# Release-pass find: solo AI units never write an 'activated' line — the stage-3
 			# expandable reasoning rides THIS narration line instead (click ▸ / hover).
 			battle_log.log_event(BattleLog.Category.MOVEMENT, "%s %s (→ %s)%s" % [
@@ -1921,15 +1919,20 @@ func hotseat_offer_coordinate(bearer: GameUnit) -> bool:
 	return true
 
 
-## A pending choice and a reserved activation both belong to this bearer and this round.
+## A pending choice and a reserved activation both belong to this bearer and this round. An open choice names its bearer itself.
 func _cancel_table_coordinate(undone: GameUnit = null) -> void:
-	if _table_coordinate_bearer_id == 0 or (undone != null and undone.get_instance_id() != _table_coordinate_bearer_id):
+	var picking := _solo_target_mode.has("coordinate")
+	var bearer_id: int = _solo_target_mode["unit"].get_instance_id() if picking else _table_coordinate_bearer_id
+	if bearer_id == 0 or (undone != null and undone.get_instance_id() != bearer_id):
 		return
 	_table_coordinate_bearer_id = 0
 	CoreActivation.choosing = ""
-	var picking := _solo_target_mode.has("coordinate")
 	if picking:
 		_solo_end_targeting()
+		if undone != null:
+			_solo_replied_ids.erase(undone.unit_id)   # its next activation is a new one: it is offered again and earns its reply
+			var table := _table_generation
+			(func() -> void: if table == _table_generation: _solo_pump()).call_deferred()   # a reply owed from before has waited for this choice
 	elif _solo_coordinate_hold_id != 0:
 		var receiver := instance_from_id(_solo_coordinate_hold_id) as GameUnit
 		_solo_coordinate_hold_id = 0
@@ -1951,12 +1954,12 @@ func _cancel_table_coordinate(undone: GameUnit = null) -> void:
 
 
 func _coordinate_blocks(unit: GameUnit) -> bool:
-	if not _solo_engine_automatic() or unit == null:
+	if unit == null:
 		return false
-	if _solo_target_mode.has("coordinate"):
+	if _solo_target_mode.has("coordinate"):   # against the computer too: its reply comes after the choice
 		hotseat_log_refusal("Coordinate: choose a friendly unit or decline first")
 		return true
-	if _solo_coordinate_hold_active() and _solo_coordinate_hold_id != unit.get_instance_id():
+	if _solo_engine_automatic() and _solo_coordinate_hold_active() and _solo_coordinate_hold_id != unit.get_instance_id():
 		var receiver := instance_from_id(_solo_coordinate_hold_id) as GameUnit
 		hotseat_log_refusal("Coordinate: %s activates next" % receiver.get_name())
 		return true
@@ -2047,8 +2050,23 @@ func _on_coordinate_answer(answer: Dictionary) -> void:
 		await _table_coordinate_done(bearer, null)
 
 
+## The unit whose player chooses is destroyed or back on its army tray: nobody is left who could choose. That is a no, as with Esc.
+## A guest's pick that is under way is the host's to answer.
+func _solo_coordinate_lost() -> bool:
+	if not _solo_target_mode.has("coordinate") or _solo_target_mode.has("asked"):
+		return false
+	var bearer: GameUnit = _solo_target_mode["unit"]
+	if not SoloController.unit_gone(bearer) and not SoloController.on_army_tray(bearer):
+		return false
+	_solo_end_targeting()
+	_solo_coordinate_decline(bearer)
+	return true
+
+
 ## Coordinate-mode click: one pick, and the receiver is the next unit the player plays.
 func _solo_coordinate_click(target: GameUnit) -> void:
+	if _solo_coordinate_lost():   # the loss came in this very frame
+		return
 	await _solo_coordinate_pick(_solo_target_mode.get("unit"), target)
 
 
@@ -2419,7 +2437,7 @@ func _solo_pump(restart: GameUnit = null) -> void:
 	# Coordinate: the receiver activates IMMEDIATELY — the AI's owed reply waits behind it. The
 	# hold releases itself the moment the receiver has acted (or died / left the table), so an
 	# abandoned hand-off can never strand the alternation.
-	if _solo_coordinate_hold_active():
+	if _solo_coordinate_hold_active() or _solo_target_mode.has("coordinate"):   # its pick or its no comes back here
 		return
 	# #196 belt-and-braces at the ONE place AI turns run: a controller whose ai_slot a
 	# human peer occupies (survivor of a solo session that rolled into hosting) never acts.
@@ -3657,7 +3675,7 @@ func _let_go() -> void:
 	if _ambush_placing != 0 and not _ambush_hosting:
 		_close_ambush_question()
 	SecondWindPrompt.close(self)
-	object_manager.put_back_what_is_held()
+	object_manager.put_down(true)
 	radial_menu_controller.close_menu()
 	radial_menu_controller.close_dialogs()
 
@@ -13989,10 +14007,10 @@ func _unhandled_key_input(event: InputEvent) -> void:
 	var focus_owner := get_viewport().gui_get_focus_owner()
 	if focus_owner is LineEdit or focus_owner is TextEdit:
 		return
-	# Enter focuses the chat input during a live session (Esc inside it returns).
+	# Enter focuses the chat input during a live session (Esc inside it returns), but a place that waits for its Enter comes first.
 	if event is InputEventKey and event.pressed and not event.echo \
 			and event.keycode in [KEY_ENTER, KEY_KP_ENTER] \
-			and _chat_panel and _chat_panel.visible and _chat_input:
+			and _chat_panel and _chat_panel.visible and _chat_input and CoreActivation.replace_pick.is_empty():
 		_chat_input.grab_focus()
 		get_viewport().set_input_as_handled()
 		return
@@ -14001,9 +14019,8 @@ func _unhandled_key_input(event: InputEvent) -> void:
 		if not event.pressed:
 			# Stop group rotation when R or Shift is released
 			if event.keycode == KEY_R or event.keycode == KEY_SHIFT:
-				if _is_group_rotating:
+				if object_manager.group_turn_is_held():
 					object_manager.commit_rotation_capture()
-				_is_group_rotating = false
 			return
 
 		# Get cursor position on table for all operations
@@ -14083,9 +14100,8 @@ func _unhandled_key_input(event: InputEvent) -> void:
 			get_viewport().set_input_as_handled()
 		# Rotate selected group around first object (Shift+R) - continuous rotation
 		elif event.keycode == KEY_R and event.shift_pressed:
-			if not _is_group_rotating:
-				object_manager.begin_rotation_capture()
-			_is_group_rotating = true
+			if not object_manager.group_turn_is_held():
+				object_manager.begin_rotation_capture(true)
 			get_viewport().set_input_as_handled()
 		# Snap each movable piece to the nearest quarter turn.
 		elif event.keycode == KEY_R and event.ctrl_pressed and not event.shift_pressed:
@@ -14179,12 +14195,13 @@ func _process(delta: float) -> void:
 			or _block_guide.unit.get_alive_count() == 0):
 		_clear_block_preview()
 	_check_fps_advisory()
+	_solo_coordinate_lost()
 	if _solo_target_mode.has("auto_point"):
 		_solo_auto_point_dwell()   # Automodus 1.8e: plan the Rush cell the cursor rests on
 	# Handle continuous group rotation (Shift+R held; add Ctrl to reverse).
 	# Regiment movement-tray blocks rotate by MOUSE control (cursor-follow), not a
 	# continuous spin — object_manager._rotate_regiments_to_cursor handles that path.
-	if _is_group_rotating and object_manager.turn_is_held():
+	if object_manager.group_turn_is_held():
 		var selected: Array[Node3D] = object_manager.rotation_objects()
 		if object_manager.is_selection_regiment_only():
 			object_manager.step_regiment_cursor_rotation(delta)

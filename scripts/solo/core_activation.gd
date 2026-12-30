@@ -1536,7 +1536,7 @@ static func pick_push_replace(main, gu: GameUnit, hints: Array) -> String:
 	main._log_rule_event(BattleLog.Category.MOVEMENT, "Push: drag %s's other models within 1 in of model %d, then Enter - Esc places for you" % [gu.get_name(), slot + 1])
 	var out: Array = replace_pick["out"]
 	main._solo_owner_active_key = asked
-	var placed := await _placed(main, out)
+	var placed := await _placed(main, out, stood)
 	if is_instance_valid(ring):
 		ring.queue_free()
 	if not placed:
@@ -1557,19 +1557,26 @@ static func pick_push_replace(main, gu: GameUnit, hints: Array) -> String:
 
 ## Waits until the drag of `replace_pick` is answered into `out`. Nobody waits for the answer any more (the time is over, the one
 ## who asked is gone): it closes, what is held goes back, and no take-back leads to a place that was only shown. False then, and
-## when a load or a teardown has discarded it.
-static func _placed(main, out: Array) -> bool:
+## when a load or a teardown has discarded it. The figures of `stood` go back with a question that is withdrawn: only here, the table
+## that asked says it to the others.
+static func _placed(main, out: Array, stood: Dictionary) -> bool:
 	var key: String = main._bind_owner_cancel(func() -> void:
 		if is_same(replace_pick.get("out"), out):
-			main.object_manager.put_back_what_is_held()
+			main.object_manager.put_down(true)
+			for node in stood:
+				if is_instance_valid(node) and not main.object_manager.is_parked(node):
+					node.global_position = stood[node]
 			main.answer_stands()
 			replace_pick = {})
 	while out.is_empty() and is_instance_valid(main) and main.is_inside_tree() and is_same(replace_pick.get("out"), out):
 		await main.get_tree().process_frame
-	if not is_instance_valid(main):   # the table is gone, and the drag with it
+	if not is_instance_valid(main) or not main.is_inside_tree():   # the table is gone, and the drag with it
 		return false
 	main._solo_owner_cancel.erase(key)
-	return is_same(replace_pick.get("out"), out)
+	if not is_same(replace_pick.get("out"), out):   # who ended it has let go of its figures: the hand may be at the next question by now
+		return false
+	main.object_manager.put_down()
+	return true
 
 
 ## Player drag for a post-melee consolidation (up to 3") or 1" pull-back (`post_melee:<unit>`): reuses `replace_pick`
@@ -1598,16 +1605,25 @@ static func pick_post_melee(main, gu: GameUnit, hints: Array, retry := {}) -> St
 		msg = "%s: drag %s up to %.0f\".%s Enter to confirm, Esc to stay." % [hints[2], gu.get_name(), band, strike]
 	else:
 		main._log_rule_event(BattleLog.Category.MOVEMENT, msg)
-	main._show_toast(msg)
 	var out: Array = replace_pick["out"]
-	if not await _placed(main, out):
+	var card: PromptCard = null
+	if step or block:
+		main._show_toast(msg)
+	else:
+		card = load("res://scripts/hud/block_choice.gd").new(gu, null, false, band, pullback)
+		card.stand_beside(main, out, band)
+	var answered := await _placed(main, out, main.object_manager.loose_places(gu))
+	if is_instance_valid(card):
+		card.queue_free()
+	if not answered:
 		return "auto" if block else ""   # A load or teardown discarded this choice. Never restore its old positions.
 	replace_pick = {}
 	main.answer_stands()
 	if not step and not out.is_empty() and str(out[0]) == "auto" and main.battle_log != null:
 		main.battle_log.log_event(BattleLog.Category.MOVEMENT, "%s: automatic post-melee move for %s" % [
 			main._solo_owner_name(gu), gu.get_name()], true)
-	var ok := not out.is_empty() and str(out[0]) == "done"
+	var stays := not out.is_empty() and str(out[0]) == "stay"
+	var ok := stays or not out.is_empty() and str(out[0]) == "done"
 	var pose: Dictionary = tray.core_pose() if tray != null else {}
 	if tray != null:
 		tray.global_transform = stood
@@ -1617,7 +1633,7 @@ static func pick_post_melee(main, gu: GameUnit, hints: Array, retry := {}) -> St
 		var nd: Node3D = (alive[k] as ModelInstance).node
 		if nd == null or main.object_manager.is_parked(nd): continue   # removed meanwhile: the core takes a list without it
 		if ok:
-			var p: Vector3 = main.object_manager.resting_position(nd)
+			var p: Vector3 = before[k] if stays else main.object_manager.resting_position(nd)
 			spots.append("%d:%f,%f,%f" % [k, p.x, p.y, p.z])
 		nd.global_position = before[k]
 	if block:   # the core judges the step: move or turn, never both
@@ -5829,6 +5845,8 @@ static func forget_drop(unit: GameUnit, drop_id: int, redo: Variant = null) -> b
 				redo[unit] = {"base": drops[i - 1], "before": d, "after": _drop_snapshot(s, drop_id), "handle": s.handle}
 			d["withdrawn"] = true
 			_restore_drop(s, d)
+			if s.has("landing") and not bool((s["landing"] as Dictionary).get("early", false)):
+				s.erase("landing")
 			drops.remove_at(i)
 			if drops.is_empty():
 				s.erase("drops")
@@ -8532,6 +8550,8 @@ static func reset_all(main) -> void:
 	_resolved.clear()   # one-core-beats/human-door
 	_committed.clear()
 	_resolved_unit.clear()
+	if main != null and not replace_pick.is_empty() and main.object_manager.is_inside_tree():   # not when the whole table leaves
+		main.object_manager.put_down(true)
 	replace_pick.clear()
 	skip_push_pick()   # answered, not cleared: its own end takes the rings off the table
 	last_target = null
