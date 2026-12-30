@@ -2204,7 +2204,7 @@ func _act(unit: GameUnit, start: Dictionary = {}) -> Dictionary:
 	if to_obj:
 		claim_marker(obj_pos)   # runner ledger: the NEXT spare unit this round fans to a different marker
 	var placed := _ai_pick_goal(unit, target_unit, archetype, ctx, action, do_shoot, shoot_range, to_obj, solver_used,
-		solver_goal, flank_goal, obj_pos, centre, tcentre, advance, rush)
+		solver_goal, flank_goal, obj_pos, centre, tcentre, advance, rush, report)
 	var to_flank: bool = placed["to_flank"]
 	var goal: Vector3 = placed["goal"]
 	var goal_dist := MoveIntent.distance_inches(centre, goal)
@@ -2230,8 +2230,6 @@ func _act(unit: GameUnit, start: Dictionary = {}) -> Dictionary:
 		action_why = "Cumbersome: %s keeps only Hold or a plain Advance without a volley" % unit.get_name()
 		if not cumb_named:
 			_rule_note(report, "Cumbersome: %s may only Hold or take a plain Advance without a volley (rules 3.6)" % unit.get_name(), true)
-	if action == AiDecision.Action.RUSH or action == AiDecision.Action.ADVANCE:
-		report["goal_marker"] = _marker_number(goal)   # the move line names it (`ActIntent.goal_label`)
 	# A0 (NML-202): the AI feeds execute_intent() the SAME intent shape the player's
 	# player_intent() will (PR 2) — one executor, no second truth for the move/shoot gates.
 	var band_in: float = (rush if action == AiDecision.Action.RUSH
@@ -2540,7 +2538,7 @@ func _ai_record_action(unit: GameUnit, archetype: int, ctx: Dictionary, dec: Dic
 ## {goal, to_flank}.
 func _ai_pick_goal(unit: GameUnit, target_unit: GameUnit, archetype: int, ctx: Dictionary, action: int,
 		do_shoot: bool, shoot_range: int, to_obj: bool, solver_used: bool, solver_goal: Vector3, flank_goal: Vector3,
-		obj_pos: Vector3, centre: Vector3, tcentre: Vector3, advance: float, rush: float) -> Dictionary:
+		obj_pos: Vector3, centre: Vector3, tcentre: Vector3, advance: float, rush: float, report: Dictionary) -> Dictionary:
 	# The general position solver (when it fired) already chose a filtered, dual-channel-scored destination
 	# that subsumes the flank anchor; otherwise fall back to the Wave-1 goal (objective / flank / enemy).
 	var to_flank: bool = (solver_used or flank_goal != NO_OBJECTIVE) and not to_obj
@@ -2583,6 +2581,8 @@ func _ai_pick_goal(unit: GameUnit, target_unit: GameUnit, archetype: int, ctx: D
 					"why": "clears %s's line of fire" % str(yg["friend"]),
 					"data": {"friend": str(yg["friend"]),
 						"offset_in": float(yg["offset"]) / INCHES_TO_METERS, "role": archetype_role_label(archetype)}})
+	if action != AiDecision.Action.CHARGE:
+		report["goal_marker"] = _marker_number(goal)   # the move line names it (`ActIntent.goal_label`)
 	return {"goal": goal, "to_flank": to_flank}
 
 

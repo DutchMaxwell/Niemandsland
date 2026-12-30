@@ -54,8 +54,8 @@ static func validate(intent: Dictionary) -> String:
 	return ""
 
 
-## What the move line prints behind the arrow: the marker the walk steers at by the number on its token
-## (`goal_marker`), a walk toward a marker that names none "an objective", else the target.
+## What the move line prints behind the arrow: the marker the walk steers at, by the number on its
+## token (`goal_marker`); a walk toward a marker that names none "an objective"; else the target.
 static func goal_label(report: Dictionary, target_name: String) -> String:
 	var marker := int(report.get("goal_marker", 0))
 	if marker > 0:
