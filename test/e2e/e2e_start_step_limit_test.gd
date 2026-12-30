@@ -115,9 +115,10 @@ func test_what_is_left_is_each_models_own(sys: String, faction: String, hero_fir
 	var hero: GameUnit = f[1]
 	await _t.walk(squad, f[2], 0.0, CoreActivation.CAP_RUSH, squad.models)
 	_assert_went(squad, f[2], hero, 0.0)
+	var left: float = 6.0 + f[2] - _x(squad.models[0])   # the hand sets down to the pixel
 	await _t.walk(squad, 18.0, 0.0, CoreActivation.CAP_RUSH, hero.models + squad.models if hero_first else squad.models + hero.models)
 	_assert_went(squad, f[2] + 6.0, hero, 6.0)
-	assert_float(_cap).is_equal_approx(6.0, 0.01)
+	assert_float(_cap).is_equal_approx(left, 0.01)
 	assert_str(_said).is_equal("Difficult terrain: 0.0\" left")
 
 
