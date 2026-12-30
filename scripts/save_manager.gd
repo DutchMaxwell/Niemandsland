@@ -81,7 +81,7 @@ func with_standing_block(action: Callable) -> Variant:
 		if tray is RegimentTray and not tray.preview.is_empty():
 			previews[tray] = {"pose": tray.global_transform, "picker": tray.preview.picker}
 			tray.global_transform = tray.stood
-	var result: Variant = object_manager.read_at_rest(action) if object_manager is ObjectManager else action.call()
+	var result: Variant = object_manager.read_at_rest(action) if is_instance_valid(object_manager) and object_manager.has_method("read_at_rest") else action.call()
 	for tray in previews:
 		if is_instance_valid(tray) and tray.preview.get("picker") == previews[tray].picker:
 			tray.global_transform = previews[tray].pose
