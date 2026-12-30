@@ -143,7 +143,7 @@ fn block_rush(t: &Terrain, side: f64, ahead: f64, aside: f64, epoch: u32) -> Str
     let from = crate::regiment::block(&st, 0).unwrap();
     let facing_rad = if aside == 0.0 { east } else { 0.0 };
     let to = crate::regiment::Block { centre: [from.centre[0] + ahead * IN2M, 0.0, from.centre[2] + aside * IN2M], facing_rad, ..from };
-    let pose = Some(BlockPose { anchor: to.to_world([0.0, to.half_extents[1]]), facing_rad, ranks: None });
+    let pose = Some(BlockPose { anchor: to.to_world([0.0, to.half_extents[1]]), facing_rad, ranks: None, walk: None });
     let drop = Drop { mode: RUSH, pose, bounding_in: 3.0.into(), ..Default::default() };
     match check_move(&statics, &st, 0, seams(epoch), t, &drop, true) { Check::Refused { reason } => reason, _ => String::new() }
 }

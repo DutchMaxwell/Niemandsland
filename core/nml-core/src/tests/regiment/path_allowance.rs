@@ -57,7 +57,7 @@ fn rolled_inches_come_on_top_of_the_difficult_gate() {
         (st.command_epoch, seams.rules_epoch) = (epoch, epoch);
         for (inches, legal) in [(most + 0.005, true), (most + 0.015, false)] {
             let p = pickup(inches, 0.);
-            let front = BlockPose { anchor: [0., 0., p.centre[2] + BASE_M], facing_rad: 0., ranks: None };
+            let front = BlockPose { anchor: [0., 0., p.centre[2] + BASE_M], facing_rad: 0., ranks: None, walk: None };
             let drop = Drop { mode: crate::sim::RUSH, pose: Some(front), bounding_in: 3.0.into(), ..Default::default() };
             let passed = matches!(check_move(&stats, &st, 0, seams, &forest, &drop, true), Check::Ok { .. });
             assert_eq!(passed, legal, "drop {epoch} {inches}");
