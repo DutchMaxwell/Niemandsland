@@ -1234,7 +1234,7 @@ fn check_move_within(statics: &[UnitStatic], state: &State, moved: &State, si: u
     let Check::Ok { lines } = check else { return check };
     let named = drop.target.filter(|_| enforce && drop.named);
     match named.and_then(|t| Some((t, PlacedCharge::of(statics, state, si, seams, terrain, drop)?))) {
-        Some((t, by_hand)) => by_hand.answer(statics, state, si, t, seams, terrain, lines),
+        Some((t, by_hand)) => by_hand.answer(statics, &start_step::walking(state, &drop.bounding_in, seams.rules_epoch), si, t, seams, terrain, lines),
         None => Check::Ok { lines },
     }
 }
@@ -1280,9 +1280,15 @@ impl PlacedCharge {
         let models = || crate::mv::step::movers_of(state, si).into_iter().zip(&self.used_in);
         if step < 0.0 {
             let wood = self.difficult || self.step(&mut there.clone(), si, ti, seams, &Terrain::default()).is_some_and(|s| s.0 >= 0.0);
-            let (most, why) = if wood { (DIFFICULT_MOVE_CAP_IN, format!(" in Difficult terrain ({DIFFICULT_MOVE_CAP_IN:.0}\" in all)")) } else { (f64::INFINITY, String::new()) };
-            let left = models().map(|(m, used)| self.band.mover(m).min(most) - used).fold(0.0, f64::max);
-            return Check::Refused { reason: format!("{}: {:.1}\" short of {} - at most {left:.1}\" of the Charge is left{why}.", name(si), -step, name(ti)) };
+            let own = |m: crate::mv::step::Mover| start_step::own_of(state, si, m.unit, seams.rules_epoch);
+            let most = |m| if wood { DIFFICULT_MOVE_CAP_IN + own(m) } else { f64::INFINITY };
+            let each: Vec<(f64, f64)> = models().map(|(m, used)| (self.band.mover(m).min(most(m)) - used, own(m))).collect();
+            let left = each.iter().map(|m| m.0).fold(f64::NEG_INFINITY, f64::max);
+            // among those who have as much left, one who rolled names the limit
+            let rolled = each.iter().filter(|m| m.0 >= left - PLAYER_DROP_SLACK_IN).map(|m| m.1).fold(0.0, f64::max);
+            let limit = if rolled > 0.0 { start_step::said(rolled) } else { format!(" ({DIFFICULT_MOVE_CAP_IN:.0}\" in all)") };
+            let why = if wood { format!(" in Difficult terrain{limit}") } else { String::new() };
+            return Check::Refused { reason: format!("{}: {:.1}\" short of {} - at most {:.1}\" of the Charge is left{why}.", name(si), -step, name(ti), left.max(0.0)) };
         }
         let picks = models().find(|(m, used)| after.positions[m.unit][m.model] != there.positions[m.unit][m.model]
             && *used + step > self.unpicked.mover(*m) + PLAYER_DROP_SLACK_IN + crate::sim::BASE_CONTACT_EPSILON_IN);
@@ -1617,7 +1623,7 @@ fn check_block_move(statics: &[UnitStatic], state: &State, si: usize, seams: Sea
     // that may not Charge takes the way below, which refuses it.
     if let Some(ti) = drop.target.filter(|_| kind == CHARGE && !us.unmovable && !us.cumbersome && judged_as_block_charge(state, si, seams, terrain)) {
         let charge = block_charge_bands(statics, state, si, ti, rolled, seams, terrain);
-        match judge_block_charge(state, terrain, (si, ti), &pose, charge, slack_in, seams.rules_epoch) {
+        match judge_block_charge(&start_step::walking(state, &drop.bounding_in, seams.rules_epoch), terrain, (si, ti), &pose, charge, slack_in, seams.rules_epoch) {
             Some((Ok(land), needed)) => {
                 if crate::regiment_move::stood(state, si, to).is_some_and(|st| stray(&std::iter::once(si).chain(state.attached[si].iter().copied()).flat_map(|u| st.positions[u].clone()).collect::<Vec<_>>())) {
                     return astray();
