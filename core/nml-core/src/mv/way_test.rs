@@ -10,8 +10,9 @@ use crate::state::{Objective, RegimentPose, State};
 use crate::terrain::{self, CellParams, Obb, PlainTerrain, Terrain, TierGrid};
 use crate::IN2M;
 
-/// A 32 mm base.
+/// A 32 mm base and the centre distance two of them keep under the 1" rule.
 const RADIUS_M: f64 = 0.016;
+const KEEP: f64 = 2.0 * 0.016 / IN2M + 1.0;
 
 type P = (f64, f64);
 
@@ -96,13 +97,27 @@ fn the_way_round_a_wall_shortens_by_the_band() {
     assert!(gained >= 5.0, "the way shortened by {gained:.2} of a 6 band");
 }
 
+/// The walked polyline of the one model, table-centred.
+fn trail(land: &Landing) -> Vec<P> {
+    land.trails[0].iter().map(|p| (f64::from(p[0]) - 24.0, f64::from(p[1]) - 24.0)).collect()
+}
+
+/// The least distance from `p` to any segment of `way`.
+fn clearance(way: &[P], p: P) -> f64 {
+    way.windows(2).map(|w| {
+        let d = (w[1].0 - w[0].0, w[1].1 - w[0].1);
+        let t = (((p.0 - w[0].0) * d.0 + (p.1 - w[0].1) * d.1) / (d.0 * d.0 + d.1 * d.1).max(1e-9)).clamp(0.0, 1.0);
+        dist(p, (w[0].0 + d.0 * t, w[0].1 + d.1 * t))
+    }).fold(f64::MAX, f64::min)
+}
+
 #[test]
-fn a_friend_on_the_corner_is_walked_round() {
-    let (start, marker, friend) = ((0.0, -12.0), (0.0, 12.0), (7.0, -6.0));
-    let (end, _) = walk(&field(start, &[friend], &[], marker), &long_wall().build(), marker, 6.0, WAY);
-    let gained = past_the_end(start, marker) - past_the_end(end, marker);
-    assert!(gained >= 4.0, "the way shortened by {gained:.2} of a 6 band");
-    assert!(dist(end, friend) >= 2.0 * RADIUS_M / IN2M - 0.05, "stands on the friend at {end:?}");
+fn a_friend_on_the_shared_way_is_walked_round() {
+    let (start, marker, friend) = ((0.0, -12.0), (0.0, 12.0), (3.4, -9.0));
+    let (end, land) = walk(&field(start, &[friend], &[], marker), &long_wall().build(), marker, 14.0, WAY);
+    assert!(past_the_end(end, marker) <= past_the_end(friend, marker) - 3.0, "not past the friend: {end:?}");
+    let near = clearance(&trail(&land), friend);
+    assert!(near >= KEEP - 0.1, "walked {near:.2} from the friend's centre");
 }
 
 #[test]
@@ -149,10 +164,30 @@ fn a_marker_nobody_can_stand_on_is_approached_to_within_three_inches() {
 
 #[test]
 fn the_way_does_not_lead_through_dangerous_ground() {
-    let t = Board { pieces: vec![((0.0, -3.0), (6.0, 3.0), terrain::DANGEROUS)], ..Default::default() }.build();
     let (start, marker) = ((0.0, -10.0), (0.0, 12.0));
-    let (end, land) = walk(&field(start, &[], &[], marker), &t, marker, 12.0, WAY);
-    assert!(!land.dangerous[0], "walked into the dangerous ground to {end:?}");
+    let walked = |centre: P, half: P, epoch| {
+        let t = Board { pieces: vec![(centre, half, terrain::DANGEROUS)], ..Default::default() }.build();
+        let (end, land) = walk(&field(start, &[], &[], marker), &t, marker, 12.0, epoch);
+        (land.dangerous[0], dist(start, marker) - dist(end, marker), end)
+    };
+    // the control: a piece the walk before this went round
+    for epoch in [WAY - 1, WAY] {
+        let (hurt, gained, end) = walked((3.5, -3.0), (3.0, 3.0), epoch);
+        assert!(!hurt && gained >= 10.0, "epoch {epoch}: dangerous {hurt}, gained {gained:.2}, ends {end:?}");
+    }
+    // a piece square on the line, which the walk before this clipped
+    let (hurt, gained, end) = walked((0.0, -3.0), (1.5, 1.5), WAY);
+    assert!(!hurt && gained >= 9.0, "dangerous {hurt}, gained {gained:.2}, ends {end:?}");
+}
+
+/// A marker 5" deep in Dangerous ground: nobody may rest there, so the walk ends at its edge, on the way as before it.
+#[test]
+fn a_marker_deep_in_dangerous_ground_is_approached_as_before() {
+    let t = Board { pieces: vec![((0.0, 12.0), (5.0, 5.0), terrain::DANGEROUS)], ..Default::default() }.build();
+    let (start, marker) = ((0.0, -6.0), (0.0, 12.0));
+    let gap = |epoch| dist(walk(&field(start, &[], &[], marker), &t, marker, 18.0, epoch).0, marker);
+    let (before, now) = (gap(WAY - 1), gap(WAY));
+    assert!(now <= before + 0.05, "ends {now:.2} from the marker, was {before:.2}");
 }
 
 #[test]
@@ -198,4 +233,39 @@ fn a_regiment_block_moves_as_before() {
     };
     assert!(moved(WAY).contains("Some"), "not a block move: {}", moved(WAY));
     assert_eq!(moved(WAY), moved(WAY - 1));
+}
+
+/// No way round a strip across the whole table: the walk goes through it, Difficult paying the cap, Dangerous as before.
+#[test]
+fn a_strip_across_the_table_is_walked_through_as_before() {
+    let (start, marker) = ((0.5, -2.5), (0.5, 12.0));
+    for kind in [terrain::FOREST, terrain::DANGEROUS] {
+        let t = Board { pieces: vec![((0.0, 1.5), (24.0, 1.5), kind)], ..Default::default() }.build();
+        let gained = |epoch| walk(&field(start, &[], &[], marker), &t, marker, 12.0, epoch).0 .1 - start.1;
+        let (before, now) = (gained(WAY - 1), gained(WAY));
+        assert!(before >= 5.0 && now >= before - 0.05, "class {kind}: gains {now:.2}, was {before:.2}");
+    }
+}
+
+/// A 3" bank across the whole table, ladders on both sides: the only way is up.
+#[test]
+fn a_climb_on_the_way_is_paid_out_of_the_band() {
+    let cell = |x: usize, z: usize| (z * 16 + x) as u16;
+    let mut level_in = vec![0.0; 256];
+    for x in 0..16 {
+        for z in 6..8 {
+            level_in[usize::from(cell(x, z))] = 3.0;
+        }
+    }
+    let ladders = (0..16).flat_map(|x| [[cell(x, 5), cell(x, 6)], [cell(x, 8), cell(x, 7)]]).collect();
+    let tiers = TierGrid { nx: 16, nz: 16, cell_in: 3.0, level_in, ladders, stairs: Vec::new() };
+    let t = Board { tiers: Some(tiers), ..Default::default() }.build();
+    let (start, marker) = ((0.5, -9.0), (0.5, 12.0));
+    // 3" to the edge and 3" up: 5" does not pay it, 8" does
+    let (end, land) = walk(&field(start, &[], &[], marker), &t, marker, 5.0, WAY);
+    assert!(land.climb_in == 0.0 && end.1 > -8.0 && end.1 < -6.0, "{:.2} climbed, ends {end:?}", land.climb_in);
+    let (end, land) = walk(&field(start, &[], &[], marker), &t, marker, 8.0, WAY);
+    let ground: f64 = trail(&land).windows(2).map(|w| dist(w[0], w[1])).sum();
+    assert!(land.climb_in == 3.0 && end.1 > -6.0, "{:.2} climbed, ends {end:?}", land.climb_in);
+    assert!(ground + land.climb_in <= 8.05, "ground {ground:.2} plus climb {:.2}", land.climb_in);
 }
