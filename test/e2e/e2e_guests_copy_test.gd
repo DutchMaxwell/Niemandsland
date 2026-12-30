@@ -336,12 +336,13 @@ func test_sort_table_waits_for_the_table() -> void:
 	for m: ModelInstance in _unit("Mine").models:   # only one that stands as a spawned one does is in the table
 		m.node.add_to_group("selectable")
 		m.node.add_to_group("opr_unit")
-	says.call("sync_model_wounds", [_unit("Mine").unit_id, 4, 0, false])
+	var id := _unit("Mine").unit_id   # the table is empty while it is built
+	says.call("sync_model_wounds", [id, 4, 0, false])
 	assert_int(_unit("Mine").get_alive_count()).override_failure_message("fixture: no casualty").is_equal(4)
 	var state := _hosts_table()
 	ReplacedTable.build_full_table(_t.main, state)
 	says.call("sync_sort_table", [])
-	says.call("sync_model_wounds", [_unit("Mine").unit_id, 1, 0, false])
+	says.call("sync_model_wounds", [id, 1, 0, false])
 	await _the_table_stands()
 	assert_array(_unit("Mine").models.map(func(m: ModelInstance) -> bool: return m.is_alive)).is_equal([true, false, true, true, true])
 
