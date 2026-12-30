@@ -4961,12 +4961,12 @@ static func bands(main, gu: GameUnit, member: GameUnit = null, model: ModelInsta
 		"charge": maxf(a["charge"] + more, core.charge_most(h, part.unit_id, start_inches(host)))}
 
 
-## Ticket 12 (DRAG-BAND-DIFFICULT): does the core's drop check hold `gu`'s move to the 6" Difficult cap, for the walked
+## Ticket 12 (DRAG-BAND-DIFFICULT): how far does the core's drop check let `gu` go through Difficult terrain, for the walked
 ## trails (`now`: the drag in flight, ObjectManager.drag_paths(); a model in it stands at its path's end, every other one
 ## where it stands now)? The core's own test
 ## (`move_difficult`), so the drag band and the drop's refusal never disagree. -1 = not on the core move path: the caller's
-## own check applies; 0 / 1 = the core's answer.
-static func drag_difficult(main, gu: GameUnit, now: Dictionary) -> int:
+## own check applies; INF = not held; else the inches left to the models in the hand (`spent`: node -> what it had walked at the pickup).
+static func drag_difficult(main, gu: GameUnit, now: Dictionary, spent := {}) -> float:
 	if gu == null or not _sessions.has(gu.unit_id) or not on_move_path(main, gu):
 		return -1
 	var sc: SoloController = main.solo_controller
@@ -4976,12 +4976,12 @@ static func drag_difficult(main, gu: GameUnit, now: Dictionary) -> int:
 	var at: Array = drag_models(gu).map(func(m: ModelInstance) -> Vector3:
 		var p: Variant = now.get(int(m.node.get_meta("network_id", 0)))
 		return Vector3(p[-1].x, 0.0, p[-1].y) if p != null else main.object_manager.resting_position(m.node))
-	var r: Dictionary = core.move_difficult(int(_sessions[gu.unit_id]["handle"]), gu.unit_id,
-		{"positions": PackedVector3Array(at), "trails": session_trails(main, gu, now)})
+	var r: Dictionary = core.move_difficult(int(_sessions[gu.unit_id]["handle"]), gu.unit_id, {"positions": PackedVector3Array(at), "bounding_in": start_inches(gu),
+		"trails": session_trails(main, gu, now), "spent_in": PackedFloat64Array(drag_models(gu).map(func(m: ModelInstance) -> float: return spent.get(m.node, -1.0)))})
 	if not bool(r.get("ok", false)):
 		push_error("drag_difficult: the core answered %s for %s" % [r, gu.get_name()])
 		return -1
-	return 1 if bool(r["difficult"]) else 0
+	return float(r["left_in"])
 
 
 ## Whether `unit_id`'s activation is open (Started and not yet ended or cancelled).

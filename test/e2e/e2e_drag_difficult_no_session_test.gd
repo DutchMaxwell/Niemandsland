@@ -64,7 +64,7 @@ func test_a_manual_hvh_drag_through_forest_caps_at_six_inches_without_a_session(
 	_paint_strip()
 	var u := _unit("Walker", -11.0)
 	assert_bool(CoreActivation.applies(_t.main)).is_false()
-	assert_int(_t.main.core_drag_difficult(u, {})).is_equal(-1)
+	assert_float(_t.main.core_drag_difficult(u, {})).is_equal(-1.0)
 	var got := await _walk_distance(u, CoreActivation.CAP_RUSH, 10.0)
 	assert_float(got).override_failure_message(
 			"a 10\" Rush through forest without a session got %.2f\", expected the 6\" Difficult cap" % got) \
