@@ -376,6 +376,11 @@ func start(gu: GameUnit) -> bool:
 	return await E2EBoot.start_activation(main, gu)
 
 
+## The computer's Coordinate offer for `bearer`, as its activation asks it.
+func coordinate_ai(bearer: GameUnit) -> void:
+	await main._solo_try_coordinate_ai(bearer)
+
+
 ## The card's End activation.
 func end(gu: GameUnit) -> void:
 	await main.radial_menu_controller.card_end_activation(gu)
@@ -509,7 +514,8 @@ func show_deploy_turn() -> void:
 
 ## The human's "✓ Unit placed" in the guided deployment; true when the placement was taken (the unit is on record).
 func deploy_done(gu: GameUnit) -> bool:
-	main._solo_deploy_human_done_one()
+	var seat: int = main._deploy_local_press_seat()
+	main._solo_deploy_human_done_one(seat, main._solo_deploy_presence(seat)["placed"])
 	await runner.simulate_frames(2)
 	return (main._solo_deploy_fsm.get("human_placed", {}) as Dictionary).has(gu.unit_id)
 
