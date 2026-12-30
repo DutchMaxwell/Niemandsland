@@ -1902,6 +1902,7 @@ func _solo_try_coordinate_human(bearer: GameUnit) -> bool:
 	for c in cands:
 		rings.append(_solo_spawn_pulse_ring(solo_controller.unit_centre(c), Color(0.4, 0.85, 1.0)))
 	_solo_target_mode = {"unit": bearer, "coordinate": true, "coord_valid": cands, "cast_rings": rings}
+	_table_coordinate_bearer_id = bearer.get_instance_id()   # every offer, also against the computer, registers its bearer
 	if battle_log != null:
 		battle_log.log_event(BattleLog.Category.GENERAL,
 			"Coordinate: %s may hand its activation to one of %d friendly units within %.0f\" — click one (ESC declines)" % [
@@ -1917,7 +1918,6 @@ func hotseat_offer_coordinate(bearer: GameUnit) -> bool:
 	_solo_update_coordinate_hold()
 	if SoloController.off_field(bearer) or not _solo_try_coordinate_human(bearer):
 		return false
-	_table_coordinate_bearer_id = bearer.get_instance_id()
 	if network_manager != null and network_manager.follows_a_host():
 		CoreActivation.choosing = bearer.unit_id
 	return true
