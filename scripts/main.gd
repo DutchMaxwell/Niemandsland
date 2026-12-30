@@ -2643,7 +2643,7 @@ func _solo_after_activation(kept: Array = []) -> void:
 	# A cleared table has no round to end: the cut action of the old one comes through here.
 	if _solo_game_finished or solo_controller == null or _solo_ai_busy or not _solo_alternation_active() or opr_army_manager.game_units.is_empty():
 		return
-	if CoreActivation.human_seats(self).any(func(seat: int) -> bool: return not solo_controller.eligible_units_for(seat).is_empty()):
+	if _people_can_act():
 		return
 	if not solo_controller.eligible_ai_units().is_empty():
 		return
@@ -3161,19 +3161,29 @@ func _solo_start_round_and_open(open := {}) -> void:
 	# Live and resumed rounds await recovery and placement (GF 3.6.1 p.2, Ambush) before the AI can act.
 	if not await _solo_round_start(opr_army_manager.current_round, open):
 		return
-	var human_has: bool = not solo_controller.eligible_units_for(solo_controller.human_slot).is_empty()
+	var human_has := _people_can_act()
 	var ai_has: bool = not solo_controller.eligible_ai_units().is_empty()
 	# Only the new opener can owe an AI activation here. Discard any replies from the previous round.
 	var hf: bool = _solo_ai_took_last_activation   # the human finished first (the AI took the last activation)
-	var first := int((ClassDB.instantiate("NmlCore") as Object).call("first_turn",
-		solo_controller.human_slot if hf else solo_controller.ai_slot, human_has if hf else ai_has, ai_has if hf else human_has))
-	var ai_opens: bool = first == solo_controller.ai_slot   # the core's first turn (0 = nobody has a unit on the table)
+	var first := int((ClassDB.instantiate("NmlCore") as Object).call("first_turn", _finished_first_side(),
+		human_has if hf else ai_has, ai_has if hf else human_has))
+	var ai_opens: bool = first == side_for_slot(solo_controller.ai_slot)   # the core's first turn (0 = nobody has a unit on the table)
 	_solo_pending_replies = SoloController.pending_replies_at_round_start(ai_opens)
 	_solo_replied_ids.clear()   # a new round: every unit's activation owes the AI one fresh reply (finding 5)
 	if ai_opens:
 		await _solo_pump()
 	if _solo_leaving or table != _table_generation: return   # a load during the opener: the loaded game has its own turn
 	_sync_ai_turn_state(first)
+
+
+## Has a unit of any person at the table still to act? In co-op every partner's seat counts.
+func _people_can_act() -> bool:
+	return CoreActivation.human_seats(self).any(func(seat: int) -> bool: return not solo_controller.eligible_units_for(seat).is_empty())
+
+
+## The side that finished the round first, as the core counts sides: 1 or 2, so in co-op the people's or the computer's and no seat.
+func _finished_first_side() -> int:
+	return side_for_slot(solo_controller.human_slot if _solo_ai_took_last_activation else solo_controller.ai_slot)
 
 
 ## Books the round end (seize, secret reveals, relic pickups, destructible markers, round/end VP) through `NmlCore`.
@@ -3289,8 +3299,7 @@ func _solo_core_round_begin(h: int, finished_first: int = -1) -> int:
 	if h <= 0:
 		return 0
 	var core: Object = solo_controller._core_node_ready()
-	var first: int = finished_first if finished_first >= 0 else (
-		solo_controller.human_slot if _solo_ai_took_last_activation else solo_controller.ai_slot)
+	var first: int = finished_first if finished_first >= 0 else _finished_first_side()
 	var r: Dictionary = core.round_begin(h, first)
 	core.release(int(r.get("handle", 0)))
 	core.release(h)
