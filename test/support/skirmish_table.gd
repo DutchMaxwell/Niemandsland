@@ -17,7 +17,7 @@ const RECEIVE_DOORS := [["remote_activation_updated", "_on_remote_activation_upd
 	["remote_wounds_updated", "_on_remote_wounds_updated"], ["remote_round_advanced", "_on_remote_round_advanced"],
 	["remote_regiment_wounds_updated", "_on_remote_regiment_wounds_updated"],
 	["player_disconnected", "_on_player_left"], ["remote_spell_mods_updated", "_on_remote_spell_mods_updated"],
-	["left_as_guest", "_on_left_as_guest"]]
+	["remote_objective_owner_updated", "_on_remote_objective_owner_updated"], ["left_as_guest", "_on_left_as_guest"]]
 
 ## Every epoch a feature test pinned through `need_epoch` (the shipped-epoch gate reads it).
 static var pins: Array[int] = []
@@ -376,6 +376,11 @@ func start(gu: GameUnit) -> bool:
 	return await E2EBoot.start_activation(main, gu)
 
 
+## The computer's Coordinate offer for `bearer`, as its activation asks it.
+func coordinate_ai(bearer: GameUnit) -> void:
+	await main._solo_try_coordinate_ai(bearer)
+
+
 ## The card's End activation.
 func end(gu: GameUnit) -> void:
 	await main.radial_menu_controller.card_end_activation(gu)
@@ -509,7 +514,8 @@ func show_deploy_turn() -> void:
 
 ## The human's "✓ Unit placed" in the guided deployment; true when the placement was taken (the unit is on record).
 func deploy_done(gu: GameUnit) -> bool:
-	main._solo_deploy_human_done_one()
+	var seat: int = main._deploy_local_press_seat()
+	main._solo_deploy_human_done_one(seat, main._solo_deploy_presence(seat)["placed"])
 	await runner.simulate_frames(2)
 	return (main._solo_deploy_fsm.get("human_placed", {}) as Dictionary).has(gu.unit_id)
 

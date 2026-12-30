@@ -977,26 +977,34 @@ func movement_origin(node: Node3D) -> Vector3:
 	return origins.get_or_add(node, node.global_position)
 
 
-## Where the loose figures of `unit` and its Heroes stand while a question is answered by a drag. A block goes back with its tray.
+## Where the loose figures of `unit` and its Heroes stand, and which way they face, while a question is answered by a drag. A block goes back
+## with its tray.
 func loose_places(unit: GameUnit) -> Dictionary:
 	var stood := {}
 	for m: ModelInstance in unit.get_alive_models_with_attached():
 		if is_instance_valid(m.node) and not m.node.get_parent() is RegimentTray:
-			stood[m.node] = m.node.global_position
+			stood[m.node] = [m.node.global_position, m.node.rotation.y]
 	return stood
 
 
-## Every step of a drag is sent as it goes. The answer lands from where the figures stood, and a place nobody has confirmed was
-## only shown: back with them, here and on every other table. All are sent, moved or not: another table may be a step ahead.
-func put_back(stood: Dictionary) -> void:
+## The one way back to what `loose_places` has kept. Every step of a drag is sent as it goes. The answer lands from where the figures stood,
+## and a place nobody has confirmed was only shown. `turns`: the way they face too, for the player has confirmed none. `told`: by the table
+## that asked, to every other one. All are sent then, moved or not: another table may be a step ahead.
+func put_back(stood: Dictionary, turns := true, told := false) -> void:
 	var batch: Array = []
+	var faced: Array = []
 	for node in stood:
 		if is_instance_valid(node) and not is_parked(node):
-			node.global_position = stood[node]
+			node.global_position = stood[node][0]
+			if turns:
+				node.rotation.y = stood[node][1]
 			if node.has_meta("network_id"):
 				batch.append_array([int(node.get_meta("network_id")), node.global_position.x, node.global_position.y, node.global_position.z])
-	if not batch.is_empty() and _is_networked():
+				faced.append_array([int(node.get_meta("network_id")), node.rotation.y])
+	if told and not batch.is_empty() and _is_networked():
 		_network_manager.broadcast_move_batch(batch)
+		if turns:
+			_network_manager.broadcast_rotation_batch(faced)
 
 
 ## A figure that has fallen, was removed or is aboard a transport: it lies beside the table and stays there.
@@ -1666,10 +1674,12 @@ func _destroy_box_select_rect() -> void:
 ## The currently-selected objects this player may MOVE: own (or unowned) live objects.
 ## In multiplayer another player's models can be selected (to inspect / ring) but not dragged, with one exception:
 ## `for_drag` also takes the enemy models that are a handle of this machine's push / Mind Control pick.
+## While a question about places is open, only its figures are turned: its end takes back just theirs. A drag has its own gate, with words.
 func _movable_selection(for_drag := false) -> Array[Node3D]:
 	var out: Array[Node3D] = []
 	for obj in _selected_objects:
 		if is_instance_valid(obj) and not is_object_locked(obj) \
+				and (for_drag or CoreActivation.replace_pick.is_empty() or CoreActivation.replacing(_drag_unit_of(obj))) \
 				and (_foreign_owner_slot(obj) <= 0 or (for_drag and CoreActivation.push_handle(_drag_unit_of(obj)))):
 			out.append(obj)
 	return out
