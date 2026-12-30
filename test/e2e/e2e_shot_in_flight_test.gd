@@ -246,6 +246,36 @@ func test_a_figure_taken_off_a_block_between_two_landings(off: int, epoch: int, 
 	_block_stands(off, 3 if off == 0 else 0)
 
 
+## An attack that was cut off goes on after its wounds on a block came through and the word of them did not, only that of an earlier wound.
+## The core tells them again, and nothing changes: a wound, a loss, a wound on a figure in front, a healing, and one on the joined Hero.
+func test_wounds_on_a_block_told_again_change_nothing(what: String, rows: Array, test_parameters := [["the wounded figure", [[1, TOUGH - 7]]],
+		["the wounded figure falls", [[1, 0], [0, TOUGH - 5]]], ["the front one", [[0, TOUGH - 4]]], ["healed", [[1, TOUGH - 2]]], ["its Hero", [[1, TOUGH - 7]]]]) -> void:
+	await _shot_waits(true, 2, 201)
+	var hero: GameUnit = null
+	if what == "its Hero":
+		hero = t.unit("aofr", 2, "Lord", 1, TOUGH, 8, 3, {}, ["Hero"])
+		EquipmentDistributor.attach_hero_to_unit(hero, foe)
+	var start := CoreActivation._start_models(t.main)
+	var told := func(unit: GameUnit, lost: Array) -> Dictionary: return {"unit": unit.unit_id, "loss_line": false, "models": lost.map(func(r: Array) -> Dictionary:
+		return {"slot": r[0], "at": (unit.models[r[0]] as ModelInstance).node.global_position, "wounds_left": r[1], "dead": r[1] == 0})}
+	var landings: Array = [told.call(foe, [[1, TOUGH - 5]])]
+	var done := {}
+	await CoreActivation.land_step(t.main, shooter, landings, start, done)
+	var word := done.duplicate(true)
+	landings.append(told.call(foe, rows))
+	if hero != null:
+		landings.append(told.call(hero, [[0, TOUGH - 1]]))
+	await CoreActivation.land_step(t.main, shooter, landings, start, done)
+	var reg: Regiment = t.main.opr_army_manager.regiments[foe.unit_id]
+	var stands := func() -> Array: return [foe.models.map(func(m: ModelInstance) -> int: return m.wounds_current if m.is_alive else 0),
+		reg.wounds_taken, reg.picked.duplicate(), hero.models[0].wounds_current if hero != null else 0]
+	var once: Array = stands.call()
+	for r: Array in rows:
+		assert_int(once[0][r[0]]).override_failure_message("fixture: %s" % [once]).is_equal(r[1])
+	await CoreActivation.land_step(t.main, shooter, landings, start, word.merged({"again": true}))
+	assert_array(stands.call()).override_failure_message("%s" % [t.lines]).is_equal(once)
+
+
 ## Two figures were pushed 2" and the attack was cut off. It goes on with the places of its start. The first figure has gone since, by
 ## hand or by the core, and the second stands where that one stood at the start. Its wound is its own.
 func test_a_wound_after_a_push_finds_its_model(gone: String, test_parameters := [["nobody"], ["by hand"], ["by the core"]]) -> void:
