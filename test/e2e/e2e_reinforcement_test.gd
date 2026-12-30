@@ -498,7 +498,7 @@ func test_the_arrival_beat_runs_inside_round_start_before_eligibility_is_read() 
 	# read. A copy that arrived after that read would be missing from the whole round's alternation.
 	var u := _carrier("Clan Rats", 3, 2)          # NACHTMAHR's own unit
 	u.is_shaken = true
-	_main.solo_begin_reinforcement(u)
+	await ArrivalFacade.computer_withdrawal(_main, u)       # the computer's own withdrawal
 	var next_round: int = _main.opr_army_manager.current_round + 1
 	_main.opr_army_manager.current_round = next_round
 
@@ -597,15 +597,15 @@ func test_a_full_strip_loses_the_return_at_the_round_start() -> void:
 
 # === 8. A DESTROYED CARRIER ASKS FROM ITS PARKED MODEL OR THE ARMY TRAY =====================
 
-func _destroyed_carrier() -> GameUnit:
-	if not _main.opr_army_manager.army_trays.has(1) or not is_instance_valid(_main.opr_army_manager.army_trays[1]):
-		_main.opr_army_manager._create_army_tray(1, "Test Army P1", Color(0.75, 0.35, 0.2))
-	var u := _carrier("Clan Rats", 2)
+func _destroyed_carrier(pid: int = 1) -> GameUnit:
+	if not _main.opr_army_manager.army_trays.has(pid) or not is_instance_valid(_main.opr_army_manager.army_trays[pid]):
+		_main.opr_army_manager._create_army_tray(pid, "Test Army P%d" % pid, Color(0.75, 0.35, 0.2))
+	var u := _carrier("Clan Rats", 2, pid)
 	for m in u.models:
 		var mi := m as ModelInstance
 		mi.is_alive = false
 		mi.wounds_current = 0
-		_main.opr_army_manager.set_loose_model_dead(mi.node, 1, true, u.unit_id)
+		_main.opr_army_manager.set_loose_model_dead(mi.node, pid, true, u.unit_id)
 	await E2EBoot.settle(get_tree())
 	return u
 
@@ -671,6 +671,66 @@ func _pick(id: String) -> bool:
 	return _picked == [id]
 
 
+## The player never withdraws the computer's unit by hand: the ring keeps the entry but refuses it, offline and while the
+## computer plays. The computer's own withdrawal at the round start calls the sacrifice directly, as before.
+func test_a_computer_carrier_cannot_be_withdrawn_by_the_player(playing: bool, test_parameters := [[false], [true]]) -> void:
+	var u := _carrier("Clan Rats", 3, 2)          # NACHTMAHR's own unit
+	u.is_shaken = true
+	SoloHarness.hold_ai_reply(_main, playing)
+	await _open_menu_on([(u.models[0] as ModelInstance).node])
+	var item := _menu_item("reinforce")
+	assert_object(item).override_failure_message(
+		"a Shaken computer carrier offered no Reinforce entry at all: %s" % [_menu_ids()]).is_not_null()
+	if item == null:
+		return
+	assert_bool(item.enabled).override_failure_message("the player may withdraw the computer's unit (playing=%s)" % playing).is_false()
+	assert_str(item.tooltip).contains("NACHTMAHR")
+	_main.radial_menu_controller.radial_menu.action_selected.emit("reinforce", {"game_unit": u})
+	await _runner.simulate_frames(10)
+	assert_int(u.get_alive_count()).override_failure_message("the computer's unit left the table").is_equal(3)
+	assert_int(SoloController.reinforcement_due_round(u)).is_equal(-1)
+	assert_str(_log_text()).contains("NACHTMAHR plays this unit")
+	SoloHarness.hold_ai_reply(_main, false)
+	await E2EBoot.settle(get_tree())
+
+
+func test_the_computers_own_withdrawal_still_makes_its_promise() -> void:
+	var u := _carrier("Clan Rats", 3, 2)
+	u.is_shaken = true
+	await ArrivalFacade.computer_withdrawal(_main, u)
+	assert_int(u.get_alive_count()).is_zero()
+	assert_int(SoloController.reinforcement_due_round(u)).is_equal(_main.opr_army_manager.current_round + 1)
+	await E2EBoot.settle(get_tree())
+
+
+## While the computer plays, a Shaken target stays on the table: taking it off would pull it out of the computer's attack.
+## Once the computer's activation has finished, its owner may still withdraw it.
+func test_a_target_cannot_leave_during_the_computers_activation() -> void:
+	var u := _carrier("Clan Rats", 3)
+	u.is_shaken = true
+	SoloHarness.hold_ai_reply(_main, true)
+	await _open_menu_on([(u.models[0] as ModelInstance).node])
+	var item := _menu_item("reinforce")
+	assert_object(item).override_failure_message(
+		"a human Shaken carrier offered no Reinforce entry: %s" % [_menu_ids()]).is_not_null()
+	if item == null:
+		return
+	assert_bool(item.enabled).override_failure_message("a target may vanish while the computer plays").is_false()
+	assert_str(item.tooltip).is_equal(ActionReservation.COMPUTER_PLAYS)
+	_main.radial_menu_controller.radial_menu.action_selected.emit("reinforce", {"game_unit": u})
+	await _runner.simulate_frames(10)
+	assert_int(u.get_alive_count()).override_failure_message("the target vanished in the computer's activation").is_equal(3)
+	assert_int(SoloController.reinforcement_due_round(u)).is_equal(-1)
+	assert_str(_log_text()).contains(ActionReservation.COMPUTER_PLAYS)
+	SoloHarness.hold_ai_reply(_main, false)
+	await E2EBoot.settle(get_tree())
+	_main.radial_menu_controller.radial_menu.action_selected.emit("reinforce", {"game_unit": u})
+	await _runner.simulate_frames(10)
+	assert_int(u.get_alive_count()).override_failure_message("the unit could not be withdrawn after the computer finished").is_zero()
+	assert_int(SoloController.reinforcement_due_round(u)).is_equal(_main.opr_army_manager.current_round + 1)
+	await E2EBoot.settle(get_tree())
+
+
 func test_a_destroyed_carrier_can_reinforce_from_its_parked_model() -> void:
 	var u := await _destroyed_carrier()
 	await _open_menu_on([(u.models[0] as ModelInstance).node])
@@ -704,4 +764,46 @@ func test_a_destroyed_carrier_can_reinforce_from_the_army_tray() -> void:
 	assert_int(SoloController.reinforcement_due_round(u)) \
 		.is_equal(_main.opr_army_manager.current_round + 1)
 	assert_str(_log_text()).contains("is removed from the table as destroyed (it was already destroyed)")
+	await E2EBoot.settle(get_tree())
+
+
+func test_a_destroyed_computer_carrier_cannot_be_withdrawn_from_the_army_tray(playing: bool, test_parameters := [[false], [true]]) -> void:
+	var u := await _destroyed_carrier(2)
+	SoloHarness.hold_ai_reply(_main, playing)
+	var tray: Node3D = _main.opr_army_manager.army_trays[2]
+	await _open_menu_on([tray])
+	var id := "reinforce_unit_%s" % u.unit_id
+	var item := _menu_item(id)
+	assert_object(item).override_failure_message(
+		"a destroyed computer carrier's army tray offered no Reinforce: %s" % [_menu_ids()]).is_not_null()
+	if item == null:
+		return
+	assert_bool(item.enabled).override_failure_message("the player may withdraw the computer's unit from the army tray (playing=%s)" % playing).is_false()
+	assert_str(item.tooltip).contains("NACHTMAHR")
+	_main.radial_menu_controller.radial_menu.action_selected.emit(id, {})
+	await _runner.simulate_frames(10)
+	assert_int(SoloController.reinforcement_due_round(u)).is_equal(-1)
+	assert_str(_log_text()).contains("NACHTMAHR plays this unit")
+	SoloHarness.hold_ai_reply(_main, false)
+	await E2EBoot.settle(get_tree())
+
+
+func test_a_human_carrier_cannot_be_withdrawn_from_the_army_tray_while_the_computer_plays() -> void:
+	var u := await _destroyed_carrier()
+	SoloHarness.hold_ai_reply(_main, true)
+	var tray: Node3D = _main.opr_army_manager.army_trays[1]
+	await _open_menu_on([tray])
+	var id := "reinforce_unit_%s" % u.unit_id
+	var item := _menu_item(id)
+	assert_object(item).override_failure_message(
+		"a human carrier's army tray offered no Reinforce: %s" % [_menu_ids()]).is_not_null()
+	if item == null:
+		return
+	assert_bool(item.enabled).override_failure_message("a target may vanish from the army tray while the computer plays").is_false()
+	assert_str(item.tooltip).is_equal(ActionReservation.COMPUTER_PLAYS)
+	_main.radial_menu_controller.radial_menu.action_selected.emit(id, {})
+	await _runner.simulate_frames(10)
+	assert_int(SoloController.reinforcement_due_round(u)).is_equal(-1)
+	assert_str(_log_text()).contains(ActionReservation.COMPUTER_PLAYS)
+	SoloHarness.hold_ai_reply(_main, false)
 	await E2EBoot.settle(get_tree())
