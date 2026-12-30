@@ -3,7 +3,7 @@
 //! rules; the answer comes out as a plain dictionary (lines and landings included).
 use crate::plain;
 use godot::prelude::*;
-use nml_core::activation::{activation_bands, allowance, begin_check, check_move, delta_of, drop_difficult_left, restored_of, step_activation, step_delta, ActStep, CastInput, Check, ConsolidatePlan, Drop, Input, UnitDelta};
+use nml_core::activation::{activation_bands, allowance, begin_check, check_move, delta_of, drag_price as core_drag_price, drop_difficult_left, restored_of, step_activation, step_delta, ActStep, CastInput, Check, ConsolidatePlan, DragAsk, Drop, Input, UnitDelta};
 use nml_core::io::{Seams, SplitShot};
 use nml_core::landing::Landing;
 use nml_core::logline::LogLine;
@@ -702,6 +702,74 @@ pub fn check_of(statics: &[UnitStatic], state: &State, unit: &str, terrain: &Ter
         }
         Check::Refused { reason } => not_ok(&reason),
     }
+}
+
+#[rustfmt::skip]
+fn xy_of(v: &Variant) -> Option<[f64; 2]> {
+    if let Ok(p) = v.try_to::<Vector2>() { return (p.x.is_finite() && p.y.is_finite()).then_some([p.x as f64, p.y as f64]); }
+    let a: Vec<Variant> = plain::any_array(v).iter_shared().collect();
+    let [x, z] = a.as_slice() else { return None; };
+    let n = |v: &Variant| v.try_to::<f64>().ok().or_else(|| v.try_to::<i64>().ok().map(|i| i as f64));
+    let (x, z) = (n(x)?, n(z)?);
+    (x.is_finite() && z.is_finite()).then_some([x, z])
+}
+
+#[rustfmt::skip]
+fn arr_of(v: &Variant) -> Option<Vec<Variant>> {
+    let ok = matches!(v.get_type(), VariantType::ARRAY | VariantType::PACKED_BYTE_ARRAY | VariantType::PACKED_INT32_ARRAY | VariantType::PACKED_INT64_ARRAY | VariantType::PACKED_FLOAT32_ARRAY | VariantType::PACKED_FLOAT64_ARRAY | VariantType::PACKED_STRING_ARRAY | VariantType::PACKED_VECTOR2_ARRAY | VariantType::PACKED_VECTOR3_ARRAY);
+    ok.then(|| plain::any_array(v).iter_shared().collect())
+}
+
+#[rustfmt::skip]
+fn path_of(v: &Variant) -> Option<Vec<[f64; 2]>> {
+    arr_of(v)?.iter().map(|p| xy_of(p)).collect()
+}
+
+#[rustfmt::skip]
+fn legs_of(v: &Variant) -> Option<Vec<Vec<[f64; 2]>>> {
+    let a = arr_of(v)?;
+    if a.is_empty() { return Some(Vec::new()); }
+    if xy_of(&a[0]).is_some() { return Some(vec![path_of(v)?]); }
+    a.iter().map(|leg| path_of(leg)).collect()
+}
+
+#[rustfmt::skip]
+fn drag_ask_of(d: &VarDictionary) -> Result<(DragAsk, Vec<Vec<Vec<[f64; 2]>>>), &'static str> {
+    let pts = |k: &str| -> Option<Vec<[f64; 2]>> { let v = d.get(k)?; path_of(&v) };
+    let anchor = d.get("anchor").and_then(|v| xy_of(&v)).ok_or("anchor is not a point")?;
+    let offsets = pts("offsets").ok_or("offsets are not all points")?;
+    let path = pts("path").ok_or("path is not all points")?;
+    let mode = d.get("mode").and_then(|v| v.try_to::<i64>().ok()).ok_or("mode is not an integer")?;
+    let models = match d.get("models") {
+        Some(v) => plain::any_array(&v).iter_shared().map(|m| m.try_to::<i64>().ok().and_then(|n| usize::try_from(n).ok())).collect::<Option<Vec<_>>>().ok_or("models are not indices")?,
+        None => Vec::new(),
+    };
+    let prior = match d.get("prior") {
+        Some(v) => plain::any_array(&v).iter_shared().map(|m| legs_of(&m).ok_or("prior is not paths of points")).collect::<Result<Vec<_>, _>>()?,
+        None => Vec::new(),
+    };
+    let bounding_in = d.get("bounding_in").map_or_else(StartInches::default, start_inches);
+    Ok((DragAsk { mode, anchor, offsets, models, path, bounding_in }, prior))
+}
+
+/// `NmlCore.drag_price`: the read-only price of one drag (`DragAsk` + earlier legs); `{ok, keep, model:{unit,index}, used, band, dry, why}`.
+#[rustfmt::skip]
+pub fn drag_price_of(statics: &[UnitStatic], state: &State, unit: &str, terrain: &Terrain, seams: Seams, spec: &VarDictionary) -> VarDictionary {
+    let Some(&si) = state.roster.index.get(unit) else { return not_ok("unknown unit"); };
+    let (ask, prior) = match drag_ask_of(spec) { Ok(x) => x, Err(why) => return not_ok(why) };
+    let a = core_drag_price(statics, state, si, terrain, seams, &ask, &prior);
+    let mut d = VarDictionary::new();
+    let mut model = VarDictionary::new();
+    model.set("unit", state.roster.keys.get(a.member).map_or("", String::as_str));
+    model.set("index", a.model as i64);
+    d.set("ok", true);
+    d.set("keep", a.keep_m);
+    d.set("model", &model);
+    d.set("used", a.used_in);
+    d.set("band", a.band_in);
+    d.set("dry", a.dry);
+    d.set("why", a.why);
+    d
 }
 
 /// `NmlCore.move_difficult`: `{"ok": true, "difficult": bool, "left_in"}` (does `check_move` hold this drop to the Difficult cap, and
