@@ -471,6 +471,34 @@ fn a_block_that_never_came_to_the_wood_stops_short_of_it() {
     }
 }
 
+/// RED: a way shorter than the limit still named it, though the block never came to the wood. The wood is in the lane of the walking
+/// Hero, 6.5" ahead; a short wall 5.5" ahead lies under a flying model of the squad, which may cross it but not stand on it.
+#[test]
+fn a_block_held_by_a_wall_before_the_wood_names_no_limit() {
+    use super::charge_reach::{put as stand, BASE_IN};
+    let mut st = table("aofr", 5);
+    // the rank's front at -0.5", the wood's squares 0.1" inside the Hero's base
+    let (hero_x, z) = (BASE_IN / 2.0 - 0.1, -0.5 - BASE_IN / 2.0);
+    stand(&mut st, 1, 1, 1, [hero_x, z], 0.0);
+    st.regiment[1] = None;
+    stand(&mut st, 0, 5, 5, [hero_x - 2.0 * BASE_IN, z], 0.0);
+    let outer = (0..5).max_by(|&a, &b| st.positions[0][a][0].total_cmp(&st.positions[0][b][0])).unwrap();
+    st.positions[0].remove(outer);
+    (st.alive[0], st.attached, st.attached_to) = (4, std::rc::Rc::new(vec![vec![1], vec![], vec![], vec![]]), std::rc::Rc::new(vec![None, Some(0), None, None]));
+    std::rc::Rc::make_mut(&mut st.radii)[..2].clone_from_slice(&[vec![BASE / 2.0; 4], vec![BASE / 2.0]]);
+    super::charge_closing::flying(&mut st, 0);
+    let under = hero_x - 2.0 * BASE_IN;
+    let wall = [[[(under - 0.3) * IN2M, 5.0 * IN2M], [(under + 0.3) * IN2M, 5.0 * IN2M]]];
+    let forest = piece_board(crate::terrain::FOREST, &[[12.0, 14.0]], &wall, &[]);
+    let limit = crate::acts::PENDING_EPOCH_START_STEP_LIMIT;
+    for rules_epoch in [limit, limit - 1] {
+        let to = [(under * IN2M) as f32, 0.0, (30.0 * IN2M) as f32];
+        let land = MoveRules { rules_epoch }.plain_move(&st, &forest, 0, to, 12.0, true, true, crate::mv::FAST_PLANNER_GUARD).expect("a landing");
+        assert!((land.arc_in - 4.5).abs() < 1e-3, "at {rules_epoch}: {} {:?}", land.arc_in, land.notes.lines);
+        assert_eq!(land.notes.lines, ["Difficult Terrain: u stops short of it", "Terrain: u stops short - a model would stand on impassable terrain or on a wall"], "at {rules_epoch}");
+    }
+}
+
 /// RED on main: an intact building is Impassable; the block stops short of it.
 #[test]
 fn a_block_stops_short_of_a_building() {

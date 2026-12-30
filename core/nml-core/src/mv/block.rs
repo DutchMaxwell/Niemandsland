@@ -66,7 +66,7 @@ pub(crate) fn block_landing(state: &State, t: &Terrain, si: usize, dest: V3, ban
         let to = Pose { centre: [b.centre[0] + s * d, b.centre[1], b.centre[2] + c * d], facing_rad };
         let mv = check(state, si, name, to, Mode::Advance, band_in).ok()?;
         match block_terrain(state, si, name, seams, t, &mv, first_in) {
-            Ok(walk) if within_band(&walk, band_in, cap_in) => Some((mv, !walk.difficult && d > cap_m + AT_GOAL_M)),
+            Ok(walk) if within_band(&walk, band_in, cap_in) => Some((mv, !walk.difficult)),
             Ok(walk) => {
                 capped |= walk.difficult;
                 None
@@ -77,7 +77,7 @@ pub(crate) fn block_landing(state: &State, t: &Terrain, si: usize, dest: V3, ban
             }
         }
     });
-    // the block went further than Difficult ground lets it, so it never came to that ground
+    // the way that is walked stays out of Difficult ground; only a longer one, which was given up, came to it
     let clear = step.as_ref().is_some_and(|s| s.1);
     let mut landing = match step {
         Some((mv, _)) => land(state, t, si, &b, &mv, (mv.path.to, mv.path.to), band_in, rules_epoch),
