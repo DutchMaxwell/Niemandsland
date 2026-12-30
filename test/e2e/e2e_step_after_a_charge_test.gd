@@ -162,6 +162,37 @@ func test_escape_leaves_the_unit_where_it_stands() -> void:
 	assert_bool(_spent()).is_false()
 
 
+## Up to 0.1 inch is no move, as at every drop of the table. Dragged an inch away and then back to `drag_in` from its place, the unit stays
+## where it stood, turned as its player confirmed it, tests no ground and keeps the step of the round.
+func test_a_step_of_a_tenth_of_an_inch_is_none(seat: String, drag_in: float, test_parameters := [["H", 0.05], ["O", 0.09], ["H", 0.1], ["H", 0.2]]) -> void:
+	await _table(seat, "gf", ["Hit & Run"], "custodian_brothers")
+	var overlay: Node3D = _t.main.terrain_overlay   # Dangerous where the move back ends, so the charge and that move test it too
+	overlay.grid_cells[overlay.world_to_cell(Vector3((-BASE_IN - 1.0) * INCH, 0.0, 0.0))] = TerrainRules.TerrainType.DANGEROUS
+	await _charge()
+	await _asked("Hit & Run", 3)
+	var node := (_runner.models[0] as ModelInstance).node
+	var tests := _t.count("Runner takes one Dangerous terrain test")
+	var from := _x()
+	await _t.walk(_runner, -1.0, 0.0, int(_t.main.object_manager._movement_cap))
+	await _t.walk(_runner, 1.0 - drag_in, 0.0, int(_t.main.object_manager._movement_cap))
+	assert_float(from - _x()).override_failure_message("fixture: not dragged").is_equal_approx(drag_in, 0.01)
+	node.global_position.x = (from - drag_in) * INCH   # to the last digit
+	if drag_in == 0.1:
+		assert_float((from * INCH - node.global_position.x) * CoreActivation.METERS_TO_INCHES).override_failure_message("fixture: no rounding above 0.1").is_greater(0.1)
+	node.rotation.y += 0.5
+	var face := node.rotation.y
+	SoloHarness.instant(_t.main, true)
+	_t.main.seed_tray_rng(1)
+	_key(KEY_ENTER)
+	await _over(seat)
+	var steps := drag_in > 0.1
+	assert_float(from - _x()).override_failure_message(_said()).is_equal_approx(drag_in if steps else 0.0, 0.005)
+	assert_float(angle_difference(face, node.rotation.y)).is_equal_approx(0.0, 0.001)
+	assert_int(_t.count("Hit & Run: Runner stays put")).override_failure_message(_said()).is_equal(int(not steps))
+	assert_int(_t.count("Runner takes one Dangerous terrain test") - tests).override_failure_message(_said()).is_equal(int(steps))
+	assert_bool(_spent()).is_equal(steps)
+
+
 ## Auto moves and fights by itself; the step stays the player's choice, as after an Auto shot.
 func test_an_auto_charge_asks_for_the_step() -> void:
 	await _table("H", "gf", ["Hit & Run"], "custodian_brothers")
@@ -324,6 +355,21 @@ func test_who_stays_after_a_kill_does_not_jump() -> void:
 	_key(KEY_ESCAPE)
 	await _over("H")
 	_all_went(from, 0.0, "who stays")
+
+
+## Dragged away and back to within 0.1 inch after the kill is no move either: the models are back where they stood, and the log says that the unit holds its ground.
+func test_a_tenth_of_an_inch_after_a_kill_is_no_move() -> void:
+	await _import("H", [], 1)
+	await _fight()
+	await _t.runner.simulate_frames(2)
+	var melee := _spots()
+	await _drag(1.0)
+	await _drag(-0.91)
+	_all_went(melee, 0.09, "fixture: the drag")
+	_key(KEY_ENTER)
+	await _over("H")
+	_all_went(melee, 0.0, "who hardly moves")
+	assert_int(_t.count("Consolidation: Prosecution Sisters holds its ground")).override_failure_message(_said()).is_equal(1)
 
 
 ## The Guard charges the Runner and is destroyed by the strike back. The Runner has walked 2" in its own activation (`walked`), or
