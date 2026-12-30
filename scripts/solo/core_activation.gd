@@ -3422,7 +3422,12 @@ static func _casts_tail(main) -> void:
 ## so a joined hero that walked goes in here after them (the core's `placed_chain_len`), with its own path. GF / AoF / GFF / AoFS
 ## Core Rules v3.6.1, Dangerous Terrain: one model of the unit that moves across it is enough for the unit's test. A Hero who
 ## stood goes in as well, so the core reads the unit whole; while nobody walked there is no input, and the unit stays a Hold.
+## At rest: a joined Hero that another player holds stands where its walk ended.
 static func _cast_placed(main, unit: GameUnit, s: Dictionary) -> Array:
+	return at_rest(main.solo_controller, _placed_now.bind(main, unit, s))
+
+
+static func _placed_now(main, unit: GameUnit, s: Dictionary) -> Array:
 	var own := unit.get_alive_models().size()
 	# The drop measured the joined Heroes too; their rows are read afresh below, so only the unit's own part is kept here.
 	var placed := (s["transcript"] as Array).filter(func(e: Dictionary) -> bool: return str(e["t"]) == "placed" and own > 0).slice(-1)
@@ -3914,7 +3919,7 @@ static func shoot_verdict(main, unit: GameUnit, target: GameUnit) -> Dictionary:
 	var core: Object = (main.solo_controller as SoloController)._core_node_ready() if main.solo_controller != null else null
 	var s: Dictionary = _sessions.get(unit.unit_id, {})
 	var why := "%s has no open activation in the rules core - press Activate first" % unit.get_name()
-	why = why if core == null or s.is_empty() else TableWatch.follow(main, unit, s)
+	why = why if core == null or s.is_empty() else TableWatch.follow(main, unit)
 	if not why.is_empty(): return _target_refused(unit, target, why)
 	var t := _tape(main, unit, s) + [{"t": "intent", "kind": human_shot_mode(main, unit), "shoot": target.unit_id, "no_step": true}]
 	TeleportLanding.attach(s, t)
@@ -4930,7 +4935,7 @@ static func open_session(main, gu: GameUnit, rean_before: Variant = -999, again 
 		start_t.append({"t": "exited"})   # it left its transport before the Start
 	_begun += 1
 	_settled.erase(0)   # the host's word was about an older start: in a game opened again this one may have its number
-	var s := {"handle": h, "nr": _begun, "transcript": start_t, "start_models": _start_models(main), "start_pos": start_pos,
+	var s := {"handle": h, "form": last_plain, "nr": _begun, "transcript": start_t, "start_models": _start_models(main), "start_pos": start_pos,
 		"others": TableWatch.others(main, gu),
 		"start_trays": at_rest(main.solo_controller, func() -> Array: return RegimentTray.trays_of(start_own).map(_tray_row)),
 		"start_rot": start_rot, "start_own": start_own, "dice": false, "cast": false, "reanimated_round_before": rb,
@@ -5519,7 +5524,7 @@ static func place(main, gu: GameUnit, mode: int, now: Dictionary, check_only := 
 		push_error("drop_refused: no core for %s's open activation - the drop is not checked" % gu.get_name())
 		return {}
 	var s: Dictionary = _sessions[gu.unit_id]
-	if not TableWatch.follow(main, gu, s).is_empty():
+	if not TableWatch.follow(main, gu).is_empty():
 		return _table_changed(gu)
 	var at: Array = drag_models(gu).map(func(m: ModelInstance) -> Vector3: return main.object_manager.resting_position(m.node))   # step 69b: no drag lift
 	var trails := session_trails(main, gu, now)   # step 66 (MOVE_GAPS 5)
@@ -6052,7 +6057,7 @@ static func human_shoot(main, attacker: GameUnit, target: GameUnit, on_throw: Ca
 	if s.is_empty():
 		push_error("human_shoot: %s has no session after the door let it through" % attacker.get_name())
 		return true
-	if TableWatch.stops_attack(main, attacker, target, s): return true
+	if TableWatch.stops_attack(main, attacker, target): return true
 	if auto:
 		var p := place(main, attacker, mode, {})
 		if not bool(p.get("ok", false)) or table_struck(attacker):
@@ -6120,7 +6125,7 @@ static func human_shoot_split(main, attacker: GameUnit, target_a: GameUnit, targ
 	if s.is_empty():
 		push_error("human_shoot_split: %s has no session after the door let it through" % attacker.get_name())
 		return true
-	if TableWatch.stops_attack(main, attacker, target_a, s) or TableWatch.stops_attack(main, attacker, target_b, s) or not await ground_test(main, attacker):
+	if TableWatch.stops_attack(main, attacker, target_a) or TableWatch.stops_attack(main, attacker, target_b) or not await ground_test(main, attacker):
 		return true
 	var parts: Array = [
 		{"target": target_a, "shots": _human_shots(main, attacker, target_a, 0, []).filter(
@@ -6357,7 +6362,7 @@ static func human_charge(main, attacker: GameUnit, target: GameUnit, auto := fal
 	var core: Object = (main.solo_controller as SoloController)._core_node_ready() if main.solo_controller != null else null
 	if core == null: return false
 	var s: Dictionary = _sessions.get(attacker.unit_id, {})
-	if TableWatch.stops_attack(main, attacker, target, s): return true
+	if TableWatch.stops_attack(main, attacker, target, auto): return true
 	var tu: GameUnit = main._solo_combat_unit(target)
 	var recapture := auto or s.is_empty() or cast_this_activation(attacker) or int(attacker.unit_properties.get("reanimated_round", -1)) == int(main.opr_army_manager.current_round)
 	var before := {}
@@ -6668,7 +6673,7 @@ static func end(main, gu: GameUnit, on_throw: Callable = Callable()) -> bool:
 		return await _end_aside(main, gu)
 	if _defer_dangerous_morale() and not await ground_test(main, gu):
 		return true   # nobody is left, or another door waits for its dice
-	TableWatch.follow(main, gu, _sessions[gu.unit_id])   # an End is never held up: a walk that no longer fits ends as it was judged
+	TableWatch.follow(main, gu)   # an End is never held up: a walk that no longer fits ends as it was judged
 	var t := _tape(main, gu, _sessions[gu.unit_id])
 	if missed_charge:
 		t.append({"t": "missed_charge"})

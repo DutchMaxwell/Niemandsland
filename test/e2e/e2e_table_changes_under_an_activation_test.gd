@@ -7,6 +7,7 @@ const INCH := 0.0254
 const GUEST := 2
 const SAYS := "Mine goes on with the table as it stands now"
 const STOPS := "The table has changed"
+const JOINED_MOVEMENT := 248   # core/nml-core/src/pending/joined_movement.rs: every model of a joined unit is judged by its own walk
 const TEMPEST := {"name": "Electric Tempest", "threshold": 2, "range_in": 12, "needs_los": true,
 	"target": {"side": "enemy", "count": 1, "kind": "unit"}, "effect": {"kind": "damage", "hits": 4, "weapon_rules": ["Surge"]}}
 const FLOCK := {"name": "Flock Attack", "threshold": 1, "range_in": 12,
@@ -186,8 +187,10 @@ func test_an_enemy_put_beside_the_walked_unit_is_shot() -> void:
 
 
 ## A block of Mine that walked 5" ahead, in the rules that judge a block as one body. Before them it is judged like loose models.
-func _walked_block(seat: String, at_in := 20.0, rules := []) -> void:
+func _walked_block(seat: String, at_in := 20.0, rules := [], rough := false) -> void:
 	await _table(seat, at_in, "aofr", 1, rules)
+	if rough:
+		_dangerous_ahead()
 	_t.need_epoch(AiActRecorder.EPOCH_AOFR_BLOCK_MOVE)
 	_mine.unit_properties.merge({"regiment_mode": true, "base_width_mm": 25, "base_depth_mm": 25}, true)
 	var tray := ModelInstance.new()   # what the hand holds of a block
@@ -195,6 +198,12 @@ func _walked_block(seat: String, at_in := 20.0, rules := []) -> void:
 	await _start()
 	await _t.walk(_mine, 0.0, 5.0, CoreActivation.CAP_ADVANCE, [tray])
 	assert_float(tray.node.global_position.z / INCH).override_failure_message("fixture: the block did not walk: %s" % [_t.lines]).is_greater(4.0)
+
+
+## Dangerous Terrain 2.5" ahead: whoever walks 5" owes a test, whose dice come before a spell.
+func _dangerous_ahead() -> void:
+	var ground: Node3D = _t.main.terrain_overlay
+	ground.grid_cells[ground.world_to_cell(Vector3(0.0, 0.0, 2.5 * INCH))] = TerrainRules.TerrainType.DANGEROUS
 
 
 ## The enemy is put onto the place a block has walked to: its walk no longer fits the table, so nothing is shot from there. The
@@ -224,15 +233,17 @@ func test_a_block_whose_walk_still_fits_shoots(seat: String, test_parameters := 
 	assert_int(int(_mine.unit_properties.get("shot_round", -1))).override_failure_message("not shot: %s" % [_t.lines]).is_equal(2)
 
 
-## A caster with just the tokens of its spell. The table is read before they are paid: a mark that another unit was given meanwhile does
-## not cost the cast. With an enemy put onto the place of a block the cast is refused and nothing is spent; when that one is gone it is cast.
+## A caster with just the tokens of its spell, behind Dangerous Terrain. The table is read before the test is rolled and the tokens are paid:
+## a mark that another unit was given meanwhile does not cost the cast. With an enemy put onto the place of a block the cast is refused,
+## nothing is rolled and nothing is spent; when that one is gone it is cast.
 func test_a_cast_reads_the_table_before_it_pays(seat: String, refused: bool, test_parameters := [["S", false], ["H", false], ["O", false],
 		["H", true], ["O", true]]) -> void:
 	var spell := FLOCK if refused else TEMPEST
 	if refused:
-		await _walked_block(seat, 10.0, ["Caster(1)"])
+		await _walked_block(seat, 10.0, ["Caster(1)"], true)
 	else:
 		await _table(seat, 10.0, "gff", 1, ["Caster(2)"])
+		_dangerous_ahead()
 		await _start()
 		await _t.walk(_mine, 0.0, 5.0, CoreActivation.CAP_ADVANCE)
 	_mine.unit_properties["faction_folder"] = "beastmen" if refused else "human_inquisition"
@@ -242,32 +253,96 @@ func test_a_cast_reads_the_table_before_it_pays(seat: String, refused: bool, tes
 		await SoloHarness.cast(_t.main, _mine, spell, [_foe])
 		assert_int(_mine.casts_current).override_failure_message("tokens were spent: %s" % [_t.lines]).is_equal(1)
 		assert_int(_casts()).override_failure_message("%s" % [_t.lines]).is_equal(0)
-		assert_bool(_t.lines.any(func(l: String) -> bool: return l.contains("cannot cast") and l.contains(STOPS))) \
-			.override_failure_message("nothing said why: %s" % [_t.lines]).is_true()
+		assert_int(_tests()).override_failure_message("the ground was rolled: %s" % [_t.lines]).is_equal(0)
+		assert_int(_t.count(STOPS)).override_failure_message("nothing said why: %s" % [_t.lines]).is_equal(1)
 		_shift(10.0, 0.0)
 	else:
 		_mark(false)
-	assert_bool(SkirmishTable.next_dice(_t.main, [1])).is_true()   # the cast fails on its die: nobody is asked for saves
+	assert_bool(SkirmishTable.next_dice(_t.main, [6, 6, 6, 1])).is_true()   # the ground does nothing, the cast fails: nobody is asked for saves
 	await SoloHarness.cast(_t.main, _mine, spell, [_foe])
 	assert_int(_casts()).override_failure_message("not cast: %s" % [_t.lines]).is_equal(1)
 	assert_int(_mine.casts_current).override_failure_message("%s" % [_t.lines]).is_equal(0)
+	assert_int(_tests()).override_failure_message("the ground was not rolled once: %s" % [_t.lines]).is_equal(1)
+	assert_int(_t.count(SAYS)).override_failure_message("the board stood before the table was read: %s" % [_t.lines]).is_equal(0 if refused else 1)
 
 
 func _casts() -> int:
 	return _t.lines.filter(func(l: String) -> bool: return l.contains("casting attempt")).size()
 
 
-## This player's unit has walked, another unit was given a mark, and the other player holds a figure of the walked unit in the hand, or its
-## block. The walk that was accepted stands, and the unit shoots. The read leaves it in the hand, and it rests where its walk ended.
-func test_a_walked_unit_in_the_other_hand_shoots(what: String, test_parameters := [["one of two"], ["the block"], ["a figure of the block"]]) -> void:
+func _tests() -> int:
+	return _t.lines.filter(func(l: String) -> bool: return l.contains("Dangerous terrain test")).size()
+
+
+## A 6" unit under a speed spell advances 7" by its Auto button, and an enemy is given a mark while it is on its way. What the walk has
+## spent stays the walk's: the core takes it, and the shot that follows is the core's.
+func test_an_auto_advance_keeps_what_it_had_at_its_start() -> void:
+	await _table("O", 31.0)
+	var spell: Dictionary = SpellsRegistry.entry_for("gf", "human_inquisition", "Shock Speed")
+	SoloHarness.announce_spell_effect(_t.main, _mine, "Shock Speed", spell["effect"], [_mine])
+	await _start()
+	var from: Vector3 = _mine.models[0].node.global_position
+	var marked := [false]
+	_t.main.battle_log.entry_added.connect(func(e: Dictionary) -> void:
+		if not marked[0] and str(e["text"]).begins_with("Auto: Mine "):
+			marked[0] = true
+			_mark(false))
+	assert_bool(SkirmishTable.next_dice(_t.main, [1])).is_true()   # a miss: nobody is asked for saves
+	await SoloHarness.auto_verb(_t.main, _mine, AiDecision.Action.ADVANCE, _foe)
+	assert_bool(marked[0]).override_failure_message("fixture: no mark on the way: %s" % [_t.lines]).is_true()
+	assert_float(_mine.models[0].node.global_position.distance_to(from) / INCH).override_failure_message("%s" % [_t.lines]).is_greater(6.5)
+	assert_bool(_t.lines.any(func(l: String) -> bool: return l.contains("the core refused"))).override_failure_message("%s" % [_t.lines]).is_false()
+	assert_str(CoreActivation.auto_refused).override_failure_message("%s" % [_t.lines]).is_empty()
+	assert_int(_t.count(SAYS)).override_failure_message("%s" % [_t.lines]).is_equal(1)
+	assert_int(int(_mine.unit_properties.get("shot_round", -1))).override_failure_message("not shot: %s" % [_t.lines]).is_equal(2)
+
+
+## The board of an open activation, taken by the core again from its form, is the same board: with a joined Hero who casts, of a block,
+## and of a unit that has left its transport since its Start.
+func test_a_board_taken_again_is_the_same(what: String, test_parameters := [["a squad with a Hero"], ["a block"], ["out of a transport"]]) -> void:
+	if what == "a block":
+		await _walked_block("H")
+	else:
+		await _table("H", 20.0, "gf", 2)
+		if what == "a squad with a Hero":
+			_join_a_captain(["Caster(2)"])
+			await _start()
+		else:
+			var truck := _t.unit("gf", 1, "Truck", 1, 6, -5.0, 0.0, {}, ["Transport(11)"])
+			assert_bool(_t.main.opr_army_manager.set_unit_embarked(_mine, truck, true)).is_true()
+			await _start()
+			_t.disembark(_mine)
+	var core: Object = (_t.main.solo_controller as SoloController)._core_node_ready()
+	var h := int(_session()["handle"])
+	var form: Dictionary = (CoreActivation.AttackRecord as GDScript).call("form_of", _t.main, _session().get("form", {}), h)
+	var again := int(core.capture_plain(form))
+	assert_int(again).override_failure_message(str(core.last_error())).is_not_equal(0)
+	assert_str(JSON.stringify(core.plain_of(again), "", true)).is_equal(JSON.stringify(core.plain_of(h), "", true))
+	core.release(again)
+
+
+func _join_a_captain(rules := []) -> GameUnit:
+	var hero := _t.unit("gf", 1, "Captain", 1, 3, -1.5, 0.0, {}, rules)
+	hero.models[0].node.reparent(_t.main.object_manager)
+	EquipmentDistributor.attach_hero_to_unit(hero, _mine)
+	return hero
+
+
+## This player's unit has walked, another unit was given a mark, and the other player holds a figure of the walked unit in the hand, its
+## Hero who walked with it, or its block. The walk that was accepted stands, and the unit shoots. The read leaves it in the hand, and it rests where its walk ended.
+func test_a_walked_unit_in_the_other_hand_shoots(what: String, test_parameters := [["one of two"], ["the block"], ["a figure of the block"], ["its Hero"]]) -> void:
 	var held: Node3D
-	if what == "one of two":
+	if what in ["one of two", "its Hero"]:
 		await _table("O", 20.0, "gf", 2)
+		if what == "its Hero":
+			_t.need_epoch(JOINED_MOVEMENT)
+			held = _join_a_captain().models[0].node
 		await _start()
-		await _t.walk(_mine, 0.0, 2.0, CoreActivation.CAP_ADVANCE)
+		await _t.walk(_mine, 0.0, 2.0, CoreActivation.CAP_ADVANCE, _mine.get_alive_models_with_attached())
 	else:
 		await _walked_block("O")
-	held = _mine.models[0].node
+	if held == null:
+		held = _mine.models[0].node
 	if what == "the block":
 		held = RegimentTray.host_tray(held)
 	_mark(false)
@@ -275,7 +350,7 @@ func test_a_walked_unit_in_the_other_hand_shoots(what: String, test_parameters :
 	var to := walked_to + Vector3(0.0, 0.0, 8.0 * INCH)
 	_frame("move_objects_batch_networked", [[int(held.get_meta("network_id")), to.x, to.y, to.z], true])
 	assert_float(held.global_position.distance_to(to)).override_failure_message("fixture: no preview").is_less(0.001)
-	assert_str(str(CoreActivation.shoot_verdict(_t.main, _mine, _foe).get("refused"))).not_contains(STOPS)
+	assert_str(str(CoreActivation.shoot_verdict(_t.main, _mine, _foe).get("refused", ""))).is_empty()
 	assert_float(held.global_position.distance_to(to)).override_failure_message("the read moved it out of the hand").is_less(0.001)
 	assert_bool(SkirmishTable.next_dice(_t.main, [1, 1])).is_true()   # misses: nobody is asked for saves
 	await _t.shoot(_mine, _foe)

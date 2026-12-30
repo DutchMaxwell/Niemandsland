@@ -43,9 +43,10 @@ static func _differs(a: Array, b: Array) -> bool:
 	return a[1] != b[1] or maxf((a[2] as Vector3).distance_to(b[2]), turned) > CoreActivation.STOOD_IN * INCH
 
 
-## Brings the board of `gu`'s open activation `s` up to the table: "", or what to say when the walk already made does not fit the changed
-## table. Then the board stays as it was, so taking the walk back, Cancel and End stay open.
-static func follow(main, gu: GameUnit, s: Dictionary) -> String:
+## Brings the board of `gu`'s open activation up to the table: "", or what to say when the walk already made does not fit the changed
+## table. Then the board stays as it was, so taking the walk back, Cancel and End stay open. `charging`: the walk is an Auto Charge.
+static func follow(main, gu: GameUnit, charging := false) -> String:
+	var s: Dictionary = CoreActivation._sessions.get(gu.unit_id, {})
 	if s.is_empty() or bool(s["dice"]) or bool(s["cast"]) or s.has("stands"):   # `stands`: what a stopped attack had done lies on that board
 		return ""
 	var now := others(main, gu)
@@ -53,16 +54,18 @@ static func follow(main, gu: GameUnit, s: Dictionary) -> String:
 	if names.is_empty():
 		return ""
 	# At rest first, the active unit's start places inside it: a figure of its own that another player holds goes back to its Start too.
-	var h: int = main.object_manager.read_at_rest(_read_from_start.bind(main, gu, s))
-	if h == 0:
-		return ""
+	var form: Dictionary = main.object_manager.read_at_rest(_form_now.bind(main, gu, s))
 	var core: Object = (main.solo_controller as SoloController)._core_node_ready()
-	if not main.object_manager.read_at_rest(_walk_fits.bind(main, gu, s, core, h)):
+	var h := int(core.capture_plain(form)) if not form.is_empty() else 0
+	if h == 0:
+		push_error("TableWatch.follow: %s" % core.last_error())
+		return ""
+	if not charging and not main.object_manager.read_at_rest(_walk_fits.bind(main, gu, s, core, h)):
 		core.release(h)
 		return str(CoreActivation._table_changed(gu)["reason"])
 	core.release(int(s["handle"]))
-	s["handle"] = h
-	s["others"] = now
+	s.merge({"handle": h, "form": form, "others": now}, true)
+	CoreActivation.last_plain = form
 	var own: Array = s["start_models"].filter(func(e: Dictionary) -> bool: return _is_own(gu, e["model"].unit))
 	s["start_models"] = CoreActivation._start_models(main).filter(func(e: Dictionary) -> bool: return not _is_own(gu, e["model"].unit)) + own
 	main._log_rule_event(BattleLog.Category.GENERAL, "%s goes on with the table as it stands now - changed since its start: %s" % [
@@ -91,9 +94,10 @@ static func _walk_fits(main, gu: GameUnit, s: Dictionary, core: Object, h: int) 
 			or bool(CoreActivation._block_path(main, s["block_tray"], mode, {}, "", h).get("ok", true))
 
 
-## The table for the core with `gu` as it was at its Start: its places, its moved stamps and, on every unit, what a one-time effect of
-## this activation spent. All of it is back on return.
-static func _read_from_start(main, gu: GameUnit, s: Dictionary) -> int:
+## The form of `gu`'s board with every other unit as it stands now, less what a one-time effect of this activation spent on it. The rows of
+## `gu` and its joined Heroes stay, and so does what belongs to no unit (markers, the round's ledgers): nothing this activation did is read
+## again. Only whom they see is, so they stand at their Start for that. All of it is back on return. {} = no board.
+static func _form_now(main, gu: GameUnit, s: Dictionary) -> Dictionary:
 	var stood := {}
 	for node: Node3D in s["start_trays"].map(func(row: Array) -> Node3D: return row[0]) \
 			+ s["start_own"].map(func(m: ModelInstance) -> Node3D: return m.node):
@@ -107,28 +111,39 @@ static func _read_from_start(main, gu: GameUnit, s: Dictionary) -> int:
 			e["model"].node.rotation.y = s["start_rot"][s["start_own"].find(e["model"])]
 			e["model"].node.global_position = e["at"]
 	var props := {}
-	for u: GameUnit in main.opr_army_manager.get_all_game_units():
+	for u: GameUnit in main.opr_army_manager.get_all_game_units().filter(func(x: GameUnit) -> bool: return not _is_own(gu, x)):
 		var then: Dictionary = (s["journal"]["props"] as Dictionary).get(u.get_instance_id(), {}).duplicate()
 		for k in CoreActivation.JOURNAL_KEYS:
 			then[k] = then.get(k)
-		if s["moved_before"].has(u.unit_id):
-			then.merge({"moved_round": s["moved_before"][u.unit_id], "act_moved_round": s["act_moved_before"][u.unit_id]})
 		props[u] = u.unit_properties
 		u.unit_properties = u.unit_properties.merged(then, true)
 		for k in then:
 			if then[k] == null:
 				u.unit_properties.erase(k)
-	var h := CoreActivation.capture_sc(main.solo_controller, func(_plain: Dictionary) -> void: pass)   # stamped: never the reach board
+	var read := {}
+	var h := CoreActivation.capture_sc(main.solo_controller, func(plain: Dictionary) -> void: read["now"] = plain)   # stamped: never the reach board
 	for u: GameUnit in props:
 		u.unit_properties = props[u]
 	for node: Node3D in stood:
 		node.global_transform = stood[node]
-	return h
+	if h == 0:
+		return {}
+	(main.solo_controller as SoloController)._core_node_ready().release(h)
+	var form := CoreActivation.AttackRecord.form_of(main, s["form"], int(s["handle"]))
+	var units: Dictionary = read["now"]["units"]
+	for id: String in form["units"]:
+		if units.has(id) and _is_own(gu, main.opr_army_manager.game_units[id]):
+			units[id] = form["units"][id].merged({"los": units[id].get("los", {})}, true)
+	return form.merged({"units": units, "unit_order": read["now"]["unit_order"]}, true)
 
 
 ## Whether an attack of `gu` on `target` stops here, said to the player: the target is gone, or the walk no longer fits. End stays open.
-static func stops_attack(main, gu: GameUnit, target: GameUnit, s: Dictionary) -> bool:
-	return gone(main, gu, target) or _say(main, follow(main, gu, s))
+static func stops_attack(main, gu: GameUnit, target: GameUnit, charging := false) -> bool:
+	return gone(main, gu, target) or stops_here(main, gu, charging)
+
+
+static func stops_here(main, gu: GameUnit, charging := false) -> bool:
+	return _say(main, follow(main, gu, charging))
 
 
 ## `unit` has left the table since the Start, whatever the board still holds.

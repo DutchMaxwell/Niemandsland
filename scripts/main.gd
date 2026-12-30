@@ -10774,6 +10774,8 @@ func _run_player_intent(unit: GameUnit, verb: int, target: GameUnit, point: Vari
 			unit.get_name(), str(placed.get("reason", "no core"))]
 		push_warning(why)
 		_log_rule_event(BattleLog.Category.MOVEMENT, why, false)
+	if verb == AiDecision.Action.CHARGE:
+		TableWatch.follow(self, unit, true)   # before the dice of its way: from them on the board stands as measured
 	if dangerous_dice > 0 and not core_tests and not CoreActivation.ground_tested(unit):
 		if core_move:
 			CoreActivation.table_paid_dangerous(unit)
@@ -11034,7 +11036,8 @@ func _run_human_cast_core(unit: GameUnit, member: GameUnit, entry: Dictionary, t
 		return
 	CoreActivation.set_cast_pending(unit, true)
 	await begin_activation(unit)   # D23: the cast is the committed action
-	var stands: bool = await CoreActivation.ground_test(self, unit)
+	# The table is read before the terrain test: from its dice on the board stands as measured.
+	var stands: bool = not TableWatch.stops_here(self, unit) and await CoreActivation.ground_test(self, unit)
 	if stands and member.get_alive_count() == 0:
 		_log_rule_event(BattleLog.Category.COMBAT, "%s fell in Dangerous terrain before the cast: no spell, no token spent" % member.get_name())
 	if not stands or member.get_alive_count() == 0:
@@ -11140,8 +11143,8 @@ func _run_human_cast_core(unit: GameUnit, member: GameUnit, entry: Dictionary, t
 	var paid_before := {}
 	for payer in payers:
 		paid_before[payer.unit_id] = payer.casts_current
-	# The table is read before anything is spent: the core's board pays the tokens itself.
-	var refusal := TableWatch.follow(self, unit, CoreActivation._sessions.get(unit.unit_id, {}))
+	# And before anything is spent, a player may have thought about a boost for long: the core's board pays the tokens itself.
+	var refusal := TableWatch.follow(self, unit)
 	if refusal.is_empty():
 		refusal = solo_controller._apply_core_cast_payment(member, threshold, threshold, spell_name,
 			int(cast["boost"]), cast["boost_sources"], int(cast["interference"]), cast["interference_sources"], cast["lent"])

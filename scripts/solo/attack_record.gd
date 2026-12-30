@@ -36,15 +36,20 @@ static func begin(main, h: int, unit: GameUnit, charge: bool, start_models: Arra
 		"models": start_models.map(func(e: Dictionary) -> Array: return _name(e["model"]) + [e["at"]])})
 
 
-## The board of handle `h` in the form the core takes, packed: a tenth of its size on the wire.
+## The board of handle `h`, packed: a tenth of its size on the wire.
 static func _board(main, h: int) -> PackedByteArray:
-	var board: Dictionary = CoreActivation.last_plain.duplicate()
+	return var_to_bytes(form_of(main, CoreActivation.last_plain, h)).compress(FileAccess.COMPRESSION_DEFLATE)
+
+
+## The board of handle `h` in the form the core takes. What the core does not hand out, the profiles, is in `full`, a form it took before.
+static func form_of(main, full: Dictionary, h: int) -> Dictionary:
+	var board := full.duplicate()
 	var now: Dictionary = (main.solo_controller as SoloController)._core_node_ready().plain_of(h)
 	board.merge(now, true)
 	board["units"] = {}
 	for id: String in now["units"]:
-		board["units"][id] = (CoreActivation.last_plain["units"].get(id, {}) as Dictionary).merged(now["units"][id], true)
-	return var_to_bytes(board).compress(FileAccess.COMPRESSION_DEFLATE)
+		board["units"][id] = (full["units"].get(id, {}) as Dictionary).merged(now["units"][id], true)
+	return board
 
 
 ## After every answer of the core and every throw. `tape` holds the dice and the choices in their order; in `counts`, `given`
