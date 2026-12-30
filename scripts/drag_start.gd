@@ -29,16 +29,16 @@ func drop() -> void:
 	_press = {}
 
 
-## Every input event while a press is kept: motion with the button held carries it; letting go (seen or lost), the right
-## button and Escape call it off.
+## Every input event while a press is kept: motion with the button held carries it. Any left or right button event (letting
+## go, or a new press after a lost release), a motion without the left button and Escape call it off; an ordinary press is
+## kept anew by `take`, which runs after this.
 func input(event: InputEvent) -> void:
 	if _press.is_empty():
 		return
 	var button := event as InputEventMouseButton
 	var motion := event as InputEventMouseMotion
 	if event.is_action_pressed("ui_cancel") or (motion != null and not motion.button_mask & MOUSE_BUTTON_MASK_LEFT) \
-			or (button != null and (button.button_index == MOUSE_BUTTON_RIGHT and button.pressed
-			or button.button_index == MOUSE_BUTTON_LEFT and not button.pressed)):
+			or (button != null and button.button_index in [MOUSE_BUTTON_LEFT, MOUSE_BUTTON_RIGHT]):
 		drop()
 	elif motion != null:
 		_carried(motion.position)

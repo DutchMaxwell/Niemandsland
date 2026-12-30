@@ -335,3 +335,19 @@ func test_a_yes_within_the_same_frame_lifts_nothing() -> void:
 	await _release(await _carry(from, 4.0))
 	assert_int(_began(mine)).override_failure_message("the host's yes started nothing:\n" + _says()).is_equal(1)
 	assert_float(_moved_in(mine, from)).override_failure_message("lifted after the wait, without a new drag").is_less(0.05)
+
+
+func test_a_new_press_after_a_lost_release_drops_the_kept_one() -> void:
+	var rifles: GameUnit = (await _table())[0]
+	var from := _at(rifles)
+	_press(_nodes(rifles))
+	var ruler := InputEventMouseButton.new()   # Shift+left: the ruler, pressed with no release of the unit's press seen
+	ruler.button_index = MOUSE_BUTTON_LEFT
+	ruler.pressed = true
+	ruler.shift_pressed = true
+	var vp := _t.main.get_viewport()
+	ruler.position = vp.get_screen_transform() * _screen(from)
+	ruler.global_position = ruler.position
+	vp.push_input(ruler)
+	await _release(await _carry(from, 3.0))
+	_assert_untouched(rifles, from)
