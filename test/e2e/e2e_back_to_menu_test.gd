@@ -8,6 +8,7 @@ extends GdUnitTestSuite
 ## Real: scenes/main.tscn as the current scene, the real cards and their buttons, the real menu scene.
 
 const E2EBoot := preload("res://test/e2e/e2e_boot.gd")
+const ReplacedTable := preload("res://test/support/replaced_table_facade.gd")
 const MENU := "scenes/startup_menu.tscn"
 
 
@@ -152,6 +153,25 @@ func _press(title: String, text: String) -> void:
 					return
 	fail("no button '%s' on a card '%s'" % [text, title])
 
+
+## End Battle while a load waits for the computer's running turn: the table goes, and the wait ends with it.
+func test_end_battle_during_a_restore(timeout := 60000) -> void:
+	var path := "user://end_battle_restore.nml"
+	assert_int(_main.save_manager.save_game(path)).is_equal(OK)
+	var loading := [false]
+	(func() -> void:
+		await ReplacedTable.load_while_computer_plays(_main, path)
+		loading[0] = true
+	).call()
+	var deadline := Time.get_ticks_msec() + 5000
+	while not ReplacedTable.leaving(_main) and Time.get_ticks_msec() < deadline:
+		await get_tree().process_frame
+	assert_bool(ReplacedTable.leaving(_main)).override_failure_message("the load never waited for the computer").is_true()
+	DirAccess.remove_absolute(ProjectSettings.globalize_path(path))
+	_main.end_battle_btn.pressed.emit()
+	await _leaves(func() -> void: _press("End Battle", "Yes, Exit"))
+	await E2EBoot.settle(get_tree())
+	assert_bool(loading[0]).override_failure_message("the load went on after the table was gone").is_false()
 
 ## A guest who keeps the table can still end the battle even if the host never sent the last answer.
 func test_end_battle_after_leaving_the_host(door: String, wait: String, test_parameters := [

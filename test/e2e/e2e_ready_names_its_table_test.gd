@@ -304,7 +304,7 @@ func test_unmapped_peer_cannot_overwrite_activation_start_or_attack_record() -> 
 			"board": PackedByteArray([1]), "models": [],
 		}, bogus_peer)
 		Import.host_command(_main, "attack_record", {
-			"table": tbl, "attack": 7, "tape": [], "hit": {}, "rest": {}, "pools": {},
+			"table": tbl, "attack": 7, "tape": [], "hit": {}, "rest": {},
 			"owing": [], "probes": [], "given": {"enforce": false, "spot": {}},
 			"printed": 0, "fallen": 0, "attacked": true,
 		}, bogus_peer)
@@ -321,7 +321,7 @@ func test_unmapped_peer_cannot_overwrite_activation_start_or_attack_record() -> 
 		"board": PackedByteArray([1]), "models": [],
 	}, 42)
 	Import.host_command(_main, "attack_record", {
-		"table": tbl, "attack": 9, "tape": [], "hit": {}, "rest": {}, "pools": {},
+		"table": tbl, "attack": 9, "tape": [], "hit": {}, "rest": {},
 		"owing": [], "probes": [], "given": {"enforce": false, "spot": {}},
 		"printed": 0, "fallen": 0, "attacked": true,
 	}, 42)

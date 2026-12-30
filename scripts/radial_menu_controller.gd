@@ -1293,8 +1293,7 @@ func _revive_unit_models(game_unit: GameUnit) -> void:
 			army_manager.set_loose_model_dead(model.node, pid, false)
 		_update_wound_marker(model)
 		_reform_regiment_for_model(model)
-		if network_manager:
-			network_manager.broadcast_model_wounds(model)
+		_tell_hand_wounds(model)
 	if revived > 0:
 		_log_manual_revive(game_unit, "")
 	# Token re-derivation on revive now runs off the set_loose_model_dead choke-point signal (J9).
@@ -1349,8 +1348,8 @@ func _revive_single_model(model: ModelInstance, game_unit: GameUnit, broadcast :
 		army_manager.set_loose_model_dead(model.node, pid, false)
 	_update_wound_marker(model)
 	_reform_regiment_for_model(model)
-	if network_manager and broadcast:
-		network_manager.broadcast_model_wounds(model)
+	if broadcast:
+		_tell_hand_wounds(model)
 
 
 # === Public entry points for the unit-card dock — mirror the radial-menu actions (markers + MP) ===
@@ -1543,8 +1542,13 @@ func _on_wounds_changed(model: ModelInstance, new_wounds: int) -> void:
 
 	# Regiments (AoF:R): close ranks on a casualty, re-open on revive.
 	_reform_regiment_for_model(model)
+	_tell_hand_wounds(model)
 
-	# Broadcast wounds change to remote peers
+
+## A hand has changed the wounds of one figure: a block is counted anew here, as every table that is told does, and the others are told.
+func _tell_hand_wounds(model: ModelInstance) -> void:
+	if army_manager != null and model.unit is GameUnit:
+		army_manager.refresh_regiment_pool((model.unit as GameUnit).unit_id)
 	if network_manager:
 		network_manager.broadcast_model_wounds(model)
 
