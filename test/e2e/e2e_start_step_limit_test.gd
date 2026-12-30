@@ -106,7 +106,8 @@ func test_a_charge_has_six_inches_after_the_roll(seat: String, epoch: int, fight
 	assert_int(int(u.unit_properties.get("fought_round", -1))).override_failure_message("%s" % [_t.lines]).is_equal(2 if fights else -1)
 
 
-## Two models that rolled and a joined Hero who did not, all in a line across the way, the wood 4" ahead of them.
+## Two models that rolled and a joined Hero who did not, all in a line across the way, the wood 4" ahead of them. Their bases do not
+## touch: a drop pushes overlapping ones apart, and that little way counts as walked.
 func _squad_and_hero(sys: String, faction: String) -> Array:
 	_t = await SkirmishTable.boot(self, "H")
 	_t.need_epoch(NEW)
@@ -115,8 +116,10 @@ func _squad_and_hero(sys: String, faction: String) -> Array:
 	var hero := _t.unit(sys, 1, "Captain", 1, 3, START, 2.4, {}, ["Hero"])
 	EquipmentDistributor.attach_hero_to_unit(hero, squad)
 	_t.unit(sys, 2, "Foe", 1, 3, 0.0, 20.0)
-	for m: ModelInstance in squad.models + hero.models:
-		m.node.add_to_group("miniature")
+	var all: Array = squad.models + hero.models
+	for i in all.size():
+		all[i].node.add_to_group("miniature")
+		all[i].node.global_position.z = i * 1.3 * INCH
 	_forest([-4.5, -1.5, 1.5])
 	assert_bool(await _t.start(squad)).override_failure_message("fixture: %s" % [_t.lines]).is_true()
 	var rolled := CoreActivation.rolled_inches(squad)
@@ -140,10 +143,9 @@ func test_what_is_left_is_each_models_own(sys: String, faction: String, hero_fir
 	var hero: GameUnit = f[1]
 	await _t.walk(squad, f[2], 0.0, CoreActivation.CAP_RUSH, squad.models)
 	_assert_went(squad, f[2], hero, 0.0)
-	var left: float = 6.0 + f[2] - _x(squad.models[0])   # the hand sets down to the pixel
 	await _t.walk(squad, 18.0, 0.0, CoreActivation.CAP_RUSH, hero.models + squad.models if hero_first else squad.models + hero.models)
 	_assert_went(squad, f[2] + 6.0, hero, 6.0)
-	assert_float(_cap).is_equal_approx(left, 0.01)
+	assert_float(_cap).is_equal_approx(6.0, 0.01)
 	assert_str(_said).is_equal("Difficult terrain: 0.0\" left")
 
 
