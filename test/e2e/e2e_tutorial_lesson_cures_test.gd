@@ -1133,6 +1133,55 @@ func test_lesson_leaves_casts_and_the_open_log_visible_at_large_scale(timeout :=
 		window.get_visible_rect().get_center().x - HouseStyle.GAP_ROW * 0.5, 1.0)
 
 
+func test_wounds_window_clears_the_lesson_at_scale_2(timeout := 120000) -> void:
+	await _load_board()
+	var director := await _director_at_t06_step("wounds")
+	var window := get_tree().root
+	var old_scale := window.content_scale_factor
+	window.content_scale_factor = 2.0
+	await Boot.settle(get_tree(), 5)
+	await _center_director_target(director)
+	var model := _master_brother_model()
+	assert_object(model).override_failure_message("fixture: the tutorial board has no Master Brother").is_not_null()
+	if model == null:
+		return
+	if _model_point(model.node) == Vector2.INF:
+		main.camera_pivot.focus_on(model.node.global_position)
+		await Boot.settle(get_tree())
+	assert_bool(await _right_click_model_node(model.node)).is_true()
+	assert_bool(await _pick(main.radial_menu_controller.radial_menu, "wounds")).is_true()
+	await Boot.settle(get_tree(), 5)
+	var dialog: WoundsDialog = main.radial_menu_controller.wounds_dialog
+	assert_bool(dialog.visible).override_failure_message("the Wounds entry did not open the WOUNDS window").is_true()
+	if dialog.visible:
+		_assert_lesson_clear(_coach_of(director), _panel_rect(dialog))
+	window.content_scale_factor = old_scale
+	await Boot.settle(get_tree())
+
+
+func test_markers_window_clears_skip_and_end_at_scale_2(timeout := 120000) -> void:
+	await _load_board()
+	var director := await _director_at_t06_step("token")
+	var window := get_tree().root
+	var old_scale := window.content_scale_factor
+	window.content_scale_factor = 2.0
+	await Boot.settle(get_tree(), 5)
+	await _center_director_target(director, 0.15)
+	var target := await _right_click_lit_model(director)
+	assert_object(target).override_failure_message("fixture: no model inside the lit frame opened a radial menu").is_not_null()
+	if target == null:
+		return
+	assert_bool(await _pick(main.radial_menu_controller.radial_menu, "add_marker")) \
+		.override_failure_message("the model menu has no Token entry").is_true()
+	await Boot.settle(get_tree(), 5)
+	var dialog: MarkerDialog = main.radial_menu_controller.marker_dialog
+	assert_bool(dialog.visible).override_failure_message("the Token entry did not open the MARKERS window").is_true()
+	if dialog.visible:
+		_assert_lesson_clear(_coach_of(director), _panel_rect(dialog))
+	window.content_scale_factor = old_scale
+	await Boot.settle(get_tree())
+
+
 func _assert_lesson_clear(coach: TutorialCoachMark, panel: Rect2) -> void:
 	assert_bool(panel.has_area()).is_true()
 	for item: Control in [coach._card, coach._skip_lesson_btn, coach._end_btn]:
