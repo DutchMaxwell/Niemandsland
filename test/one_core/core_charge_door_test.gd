@@ -477,6 +477,18 @@ func test_a_warding_pair_is_equal_with_the_target_unmoved_and_moved() -> void:
 	_assert_legs(bad)
 
 
+## A core half that names no alias of the Warding family (Knightborn, Regeneration) still fails the reader: the family bridge only
+## accepts the printed alias of a name the table says, it never hides a missing rule.
+func test_a_missing_warding_rule_is_still_log_missing() -> void:
+	var pair := await _dpar1_pair(0, [], "robot_legions", ["Knightborn"], "knight_brothers")
+	var core: Dictionary = pair["core"].duplicate(true)
+	core["lines"] = (core["lines"] as Array).map(func(l: String) -> String:
+		return l.replace("Knightborn", "it").replace("Regeneration", "it"))
+	var v := RosterSweep.compare_charge_dpar1(pair["table"], core)
+	assert_str(str(v["verdict"])).override_failure_message("missing Warding family: %s" % [v]).is_equal("LOG-MISSING")
+	assert_array((v["classes"] as Dictionary).get("LOG-MISSING", [])).contains(["Regeneration"])
+
+
 ## 3.6.1 (#4099): the Valiant family's morale share holds while the unit has not moved this round.
 func test_a_valiant_pair_is_equal_with_the_target_unmoved_and_moved() -> void:
 	var bad := await _dpar1_leg("Valiant unmoved", [], "robot_legions", ["Valiant"], "battle_brothers", false, false,
