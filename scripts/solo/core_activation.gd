@@ -7045,7 +7045,8 @@ static func ask_move(sc: SoloController, h: int, unit: GameUnit, kind: int, goal
 	var r: Dictionary = core.unit_move(h, unit.unit_id, kind, goal, target_id, sc._charge_own if each_own else band_in,
 		SoloController.fast_planner, SoloController.fast_planner_guard, AiActRecorder.rules_epoch, player)
 	const CAP := SoloController.DIFFICULT_MOVE_CAP_IN
-	if player or kind not in [CAP_ADVANCE, CAP_RUSH] or not r.get("ok", false) or not r["moved"] or r["budget_in"] <= CAP:
+	# A block's landing (`pose`) has judged its own ground, each member by the rules of its own unit.
+	if player or kind not in [CAP_ADVANCE, CAP_RUSH] or not r.get("ok", false) or not r["moved"] or r["budget_in"] <= CAP or r.has("pose"):
 		return r
 	# A final detour can cross Difficult even when the original plan was clear. Ask the activation
 	# check about the actual trails of all who walk (`model_ids`, the unit's own first) before landing anything.
