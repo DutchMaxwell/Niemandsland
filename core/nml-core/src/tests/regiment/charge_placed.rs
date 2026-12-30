@@ -42,13 +42,13 @@ fn charge(st: &State, to: Option<([f64; 2], f64)>) -> ActStep {
 }
 
 fn charge_over(st: &State, terrain: &Terrain, to: Option<([f64; 2], f64)>) -> ActStep {
-    charge_rolled(st, terrain, to, 0.0)
+    charge_rolled(st, terrain, to, 0.0, NEW)
 }
 
 /// `rolled`: the inches the unit's Bounding roll gave at the activation's start.
-fn charge_rolled(st: &State, terrain: &Terrain, to: Option<([f64; 2], f64)>, rolled: f64) -> ActStep {
+fn charge_rolled(st: &State, terrain: &Terrain, to: Option<([f64; 2], f64)>, rolled: f64, epoch: u32) -> ActStep {
     let statics = vec![UnitStatic { name: "Block".into(), ..Default::default() }; 4];
-    let seams = crate::plan::table_step_seams(Seams { rules_epoch: NEW, tray_exact: true, hero_attach: true, ..Default::default() });
+    let seams = crate::plan::table_step_seams(Seams { rules_epoch: epoch, tray_exact: true, hero_attach: true, ..Default::default() });
     let target = st.roster.keys[1].clone();
     let mut inputs = vec![Input::Begin];
     if rolled > 0.0 {
@@ -200,9 +200,31 @@ fn a_placed_charge_reaches_as_far_as_its_rolled_inches() {
     let board = crate::mv::step::tests::board(vec![]);
     let at = Some(([0.0, FRONT_Z], 180.0));
     assert!(matches!(charge_over(&st, &board, at), ActStep::Refused { .. }), "13\" is beyond the 12\" band");
-    let (after, _) = done(charge_rolled(&st, &board, at, 2.0));
+    let (after, _) = done(charge_rolled(&st, &board, at, 2.0, NEW));
     let pose = after.regiment[0].expect("a block");
     assert!((pose.anchor[2] - BASE_M).abs() < 1e-6, "the landing stands flush on the front: {pose:?}");
+}
+
+/// 8" through a wood with 3" rolled. RED: held to 6" in all, by the check, the landing and the ruler alike.
+#[test]
+fn a_placed_charge_has_six_inches_after_its_rolled_ones() {
+    use crate::acts::PENDING_EPOCH_START_STEP_LIMIT as OWN;
+    let mut st = duel(10, 5, [0.0, FRONT_Z / IN2M + 8.0], 180.0);
+    let wood = piece_board(crate::terrain::FOREST, &[[11.0, 13.0], [12.0, 13.0], [10.0, 13.0], [13.0, 13.0]], &[], &[]);
+    let at = Some(([0.0, FRONT_Z], 180.0));
+    let (after, _) = done(charge_rolled(&st, &wood, at, 3.0, OWN));
+    assert!((after.regiment[0].expect("a block").anchor[2] - BASE_M).abs() < 1e-6 && after.walk_start.is_none());
+    for (rolled, epoch) in [(1.0, OWN), (3.0, OWN - 1)] {
+        assert!(matches!(charge_rolled(&st, &wood, at, rolled, epoch), ActStep::Refused { .. }), "{rolled}\" rolled at {epoch}");
+    }
+    let statics = [UnitStatic { name: "Block".into(), ..Default::default() }];
+    let mut shown = |rolled: f64, epoch: u32| {
+        st.command_epoch = epoch;
+        let seams = Seams { rules_epoch: epoch, ..Default::default() };
+        crate::regiment_move::trace::preview(&st, 0, &statics, &wood, [0.9144, 0.6096], Mode::Charge, rolled, &[], Some(1), seams).unwrap().reason
+    };
+    assert_eq!(shown(3.0, OWN), None);
+    assert!(shown(1.0, OWN).is_some() && shown(3.0, OWN - 1).is_some());
 }
 
 #[test]

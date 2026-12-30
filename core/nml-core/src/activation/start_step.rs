@@ -1,6 +1,8 @@
 //! The move at the start of an activation has a Difficult Terrain limit of its own (`PENDING_EPOCH_START_STEP_LIMIT`).
 use super::{cliff_drop_in, has, jumps_on, ruin_floor_y, rule_on, slab_priced_in, Seams, State, Terrain, DIFFICULT_MOVE_CAP_IN};
 use crate::acts::{EPOCH_94_PARITY_BATCH, PENDING_EPOCH_START_STEP_LIMIT};
+use crate::geom::{self, V3};
+use crate::start_rolls::StartInches;
 use std::borrow::Cow;
 
 /// The rolled inches that are a move of their own.
@@ -11,6 +13,24 @@ pub(crate) fn own_move_in(rolled_in: f64, rules_epoch: u32) -> f64 {
 /// The same of the member `u` of unit `si`, while the walk of an activation is judged (`State::walk_start`).
 pub(crate) fn own_of(state: &State, si: usize, u: usize, rules_epoch: u32) -> f64 {
     if state.walk_start.is_none() { 0.0 } else { own_move_in(state.walk_start.of(state, si, u, rules_epoch), rules_epoch) }
+}
+
+/// What each member of unit `si` may go in all where Difficult Terrain holds the unit, as (unit index, inches).
+pub(crate) fn caps(state: &State, si: usize, rules_epoch: u32) -> Vec<(usize, f64)> {
+    std::iter::once(si).chain(state.attached[si].iter().copied()).map(|u| (u, DIFFICULT_MOVE_CAP_IN + own_of(state, si, u, rules_epoch))).collect()
+}
+
+/// `state` while a move with these rolled inches is judged on it.
+pub(crate) fn walking<'a>(state: &'a State, rolled: &StartInches, rules_epoch: u32) -> Cow<'a, State> {
+    if rolled.is_none() || !rule_on(rules_epoch, PENDING_EPOCH_START_STEP_LIMIT) { return Cow::Borrowed(state); }
+    Cow::Owned(State { walk_start: rolled.clone(), ..state.clone() })
+}
+
+/// Where a model that goes straight from `from` to `to` in `walked_in` inches has used up the `left_in` rolled ones among them.
+/// `None`: not before the end, so no part of this way is under the limit.
+pub(crate) fn used_up(from: V3, to: V3, left_in: f64, walked_in: f64) -> Option<V3> {
+    if left_in <= 0.0 { return Some(from); }
+    (left_in < walked_in).then(|| geom::add(from, geom::mul(geom::sub(to, from), left_in / walked_in)))
 }
 
 /// The limit's two parts, for the sentence that names it.

@@ -47,6 +47,7 @@ pub fn preview(state: &State, u: usize, statics: &[UnitStatic], terrain: &Terrai
     let step = |inches| crate::activation::rolled_hold::within_roll(crate::sim::ADVANCE, inches, rolled, state.command_epoch);
     let stepping = matches!(mode, Mode::Advance | Mode::Rush) && step(0.) && block(state, u).is_some_and(|b| trace.iter()
         .all(|p| step((p.centre[0] - b.centre[0]).hypot(p.centre[2] - b.centre[2]) / crate::IN2M)));
+    let state = &*crate::activation::start_step::walking(state, &rolled.into(), state.command_epoch);
     let show = |band: f64| {
         let named = target.map(|v| (v, band + PLAYER_DROP_SLACK_IN));
         follow(state, u, &statics[state.roster.profile[u]], terrain, half_m, mode, band, trace, named, stepping, rolled)

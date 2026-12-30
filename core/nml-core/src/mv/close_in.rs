@@ -229,7 +229,7 @@ pub fn table_charge_close_in(state: &State, t: &Terrain, charger: usize, target:
     if origins.len() != budget.len() { return None; }
     let mut out = state.clone();
     let n = super::step::MoveRules { rules_epoch }.charge_close_in_from(&mut out, t, charger, target, origins.to_vec(),
-        budget, band.far_in, true, toll);
+        budget, &band, true, toll);
     Some((n, out))
 }
 

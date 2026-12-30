@@ -147,12 +147,15 @@ pub(crate) fn with_charge_ground<R>(state: &State, t: &Terrain, si: usize, ci: u
     let holds = [&printed.special_rules, &printed.item_grants].into_iter().any(|rules| crate::rules::has_special_rule(rules, "Immobile"));
     let (name, seams) = (&state.profile(si).name, Seams { rules_epoch, ..Seams::default() });
     let strides = |u: usize| state.profile(u).special_rules.iter().any(|r| r == "Strider");
+    let first_in = crate::activation::start_step::own_of(state, si, si, rules_epoch);
+    let cap_in = DIFFICULT_MOVE_CAP_IN + first_in;
     let way = |mv: &BlockMove| {
-        let walk = block_terrain(state, si, name, seams, t, mv, 0.0)?;
-        let far = if walk.difficult { "more than 6\" through Difficult terrain" } else { "beyond the Charge move with its climbs" };
-        within_band(&walk, band_in, DIFFICULT_MOVE_CAP_IN).then_some(()).ok_or_else(|| format!("{name}: {far}"))?;
+        let walk = block_terrain(state, si, name, seams, t, mv, first_in)?;
+        let far = || if walk.difficult { format!("more than {cap_in:.0}\"{} through Difficult terrain", crate::activation::start_step::said(first_in)) }
+            else { "beyond the Charge move with its climbs".into() };
+        within_band(&walk, band_in, cap_in).then_some(()).ok_or_else(|| format!("{name}: {}", far()))?;
         // longer than Difficult ground allows: no base held to that cap may enter any on the closing slide
-        Ok(walk.walked_in.iter().copied().fold(0.0, f64::max) > DIFFICULT_MOVE_CAP_IN + WALK_NOISE_IN)
+        Ok(walk.walked_in.iter().copied().fold(0.0, f64::max) > cap_in + WALK_NOISE_IN)
     };
     // each base by its own unit's rules (Flying, ADV p.16; Strider)
     let sweeps = |swept: &[Obb], u: usize, long: bool| may_sweep(t, swept, passage::flies(state, u), long && !strides(u), rules_epoch);

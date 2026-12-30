@@ -6983,7 +6983,7 @@ static func _land_core_moves(main, gu: GameUnit, r: Dictionary, what: String) ->
 
 static func unit_move(sc: SoloController, unit: GameUnit, kind: int, goal: Vector3, target: GameUnit, band_in: float,
 		player := false) -> Dictionary:
-	var h := move_board(sc, null, sc._walk_start if kind != CAP_CHARGE else 0.0)
+	var h := move_board(sc, null, sc._walk_start)
 	if h == 0:
 		return {"ok": false, "reason": "the core could not read the board"}
 	var r := ask_move(sc, h, unit, kind, goal, target, band_in, player)
@@ -7535,8 +7535,8 @@ static func far_in(band_in: Variant) -> float:
 ## frees it), 0 = capture one here.
 static func charge_gate(sc: SoloController, unit: GameUnit, target: GameUnit, band_in: Variant, gap_in: float, h := 0) -> Dictionary:
 	var own := h == 0
-	if own:
-		h = capture_sc(sc)
+	if own:   # with the inches the unit rolled at its start: the player's are in the session
+		h = move_board(sc, null, start_inches(acting(unit)) if _sessions.has(acting(unit).unit_id) else sc._walk_start)
 	var r: Dictionary = {}
 	if h != 0:
 		var core: Object = sc._core_node_ready()
