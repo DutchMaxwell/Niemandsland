@@ -19,6 +19,7 @@
         "owner": "Pathfinders",
         "owner_key": "1793356002.9857_2392302156",
         "step": "need_roll",
+        "strike": 0,
         "target": 4
       },
       "transcript": [
@@ -65,6 +66,7 @@
         "owner": "Hive Swarms",
         "owner_key": "1793355998.29986_2537673570",
         "step": "need_roll",
+        "strike": 1,
         "target": 6
       },
       "transcript": [
