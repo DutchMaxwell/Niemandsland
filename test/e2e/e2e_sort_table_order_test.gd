@@ -59,6 +59,11 @@ func _sorts() -> Array:
 	return _t.net.wire.filter(func(f: Dictionary) -> bool: return f.t == "rpc" and f.p.m == "sync_sort_table").map(func(f: Dictionary) -> int: return f.to)
 
 
+## The host's answer to the wish of this table (peer 2).
+func _answer(sorted := true, asked_by := 2) -> void:
+	_says(1, "sync_sort_table", [asked_by, sorted])
+
+
 func _the_table_stands() -> void:
 	await _t.main.save_manager.restore_settled()
 	await _t.runner.simulate_frames(4)
@@ -168,7 +173,7 @@ func test_no_hand_changes_the_table_before_the_hosts_word(way: String, test_para
 	assert_array(_all_of_foe()).override_failure_message("%s changed the table" % way).is_equal(before)
 	assert_array(_sent()).override_failure_message("%s went out behind the wish: %s" % [way, _sent()]).is_empty()
 	assert_bool(_t.toast_shows("Wait until the host has sorted the table.")).is_equal(way != "drag")
-	_says(1, "sync_sort_table")
+	_answer()
 	assert_array(_all_of_foe()).is_equal(before)
 	await get_tree().create_timer(1.7, true, false, true).timeout   # the figures have glided home
 	await _hand(way)
@@ -202,18 +207,23 @@ func test_what_is_in_the_hand_goes_back_before_the_wish(what: String, test_param
 	assert_array(_sent()).override_failure_message("behind the wish: %s" % [_sent()]).is_empty()
 
 
-## The hand is free again with the host's word, with its no, with the host's table after a lost link, and at the latest after five seconds.
-func test_the_wait_ends(how: String, test_parameters := [["word"], ["no"], ["link"], ["time"]]) -> void:
+## The hand is free again with the host's answer, sorted or refused, with a table that replaces the one the wish was for, with the host's table
+## after a lost link, and at the latest after five seconds.
+func test_the_wait_ends(how: String, test_parameters := [["sorted"], ["refused"], ["replaced"], ["link"], ["time"]]) -> void:
 	await _guests_seat()
-	var state := _full_table([], ["room", 2], 1)
+	var state := _full_table([], ["room", 2] if how == "replaced" else ROOM, 1)
 	ReplacedTable.sort_table(_t.main)
 	assert_bool(_t.main.copy_refuses()).is_true()
 	assert_str(_t.main.only_to_look_at()).override_failure_message("another seat's answer waits too").is_empty()
 	match how:
-		"word": _says(1, "sync_sort_table")
-		"no": _says(1, "sync_log_event", [BattleLog.Category.GENERAL, "Sort Table: not now. " + HandWounds.WAIT, false, ""])
-		"link":
-			ReplacedTable.link_drops(_t.main)
+		"sorted":
+			_answer()
+			assert_bool(_t.main.copy_refuses()).is_false()
+			await get_tree().create_timer(1.7, true, false, true).timeout   # the figures have glided home
+		"refused": _answer(false)
+		"replaced", "link":
+			if how == "link":
+				ReplacedTable.link_drops(_t.main)
 			ReplacedTable.build_full_table(_t.main, state)
 			await _the_table_stands()
 		"time":
@@ -221,6 +231,42 @@ func test_the_wait_ends(how: String, test_parameters := [["word"], ["no"], ["lin
 			assert_bool(_t.main.copy_refuses()).override_failure_message("free before the host has answered").is_true()
 			await get_tree().create_timer(1.2, true, false, true).timeout
 	assert_bool(_t.main.copy_refuses()).is_false()
+	var before := _all_of_foe()
+	await _hand("drag")
+	assert_array(_all_of_foe()).override_failure_message("the drag is still held").is_not_equal(before)
+
+
+## The host has pressed Sort Table itself, or answers another guest, before it handles this wish. Its word sorts here too, and the hands go on
+## waiting for the own answer: a figure removed between the two would be back here with the second one, and off at the host.
+func test_only_the_own_answer_ends_the_wait(asked_by: int, sorted: bool, test_parameters := [[0, true], [3, true], [3, false]]) -> void:
+	await _guests_seat()
+	ReplacedTable.sort_table(_t.main)
+	_t.net.wire.clear()
+	_answer(sorted, asked_by)
+	await _hand("delete")
+	assert_array(_stand()).override_failure_message("a figure is off between the two words").is_equal([true, true, true, true, true])
+	assert_array(_sent()).is_empty()
+	_answer()
+	await _hand("delete")
+	assert_array(_stand()).is_equal([false, false, false, false, false])
+
+
+## The host answers every wish by name: sorted, refused while an attack is open, and also on a table without units.
+func test_every_wish_gets_its_answer(at: String, test_parameters := [["units"], ["terrain only"], ["attack"]]) -> void:
+	if at == "terrain only":
+		_t = await SkirmishTable.boot(self, "O")
+		_t.net.is_host = true
+		_t.net.table_number.take_over(ROOM)
+		_t.main.object_manager._network_manager = _t.net
+	else:
+		await _table(true)
+	_t.net.wire.clear()
+	if at == "attack":
+		_t.main._solo_ai_busy = true
+	_says(2, "sync_sort_table")
+	_t.main._solo_ai_busy = false
+	var words: Array = _t.net.wire.filter(func(f: Dictionary) -> bool: return f.t == "rpc" and f.p.m == "sync_sort_table")
+	assert_array(words.map(func(f: Dictionary) -> Array: return [f.to, f.p.a])).is_equal([[0, [2, at != "attack"]]])
 
 
 ## The host sorts when it handles a guest's wish, here behind the army of that guest, and tells everybody. A figure of another guest that

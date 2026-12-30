@@ -3668,16 +3668,13 @@ func only_to_look_at() -> String:
 	return "Wait until the host's table stands here again." if away or building else ""
 
 
-const SORT_ASKED := "Wait until the host has sorted the table."
-const SORT_REFUSED := "Sort Table: not now. " + HandWounds.WAIT
-const SORT_WAIT_MS := 5000
-var _sort_asked_until := 0   # the host is asked to sort this table: until its word is here, its no, the end of the link, or this time
+var _sort_wish := SortWish.new()
 
-## Why no hand may change this table now, "" when it may. The sort takes back places, wounds, markers, casts and activations: what a hand did
-## after the wish would stand at the host and be gone here. An answer of another seat asks `only_to_look_at` and does not wait.
+## Why no hand may change this table now, "" when it may: it is only to look at, or the host is asked to sort it (`SortWish`). An answer of
+## another seat asks `only_to_look_at` and does not wait for a sort.
 func hand_waits() -> String:
 	var why := only_to_look_at()
-	return SORT_ASKED if why.is_empty() and Time.get_ticks_msec() < _sort_asked_until else why
+	return SortWish.TEXT if why.is_empty() and _sort_wish.waits(network_manager.table_number.wire()) else why
 
 
 ## The one gate: every way that changes a figure, a counter or the board asks here, and the player hears the same.
@@ -3691,7 +3688,7 @@ func copy_refuses() -> bool:
 ## The link to the others is broken: no start outlives it. At a guest nothing new begins until the host's table stands here again.
 func _host_goes_away() -> void:
 	ActionReservation.reset()
-	_sort_asked_until = 0
+	_sort_wish.over()
 	if network_manager.is_host:
 		return
 	_host_lost_after = _states_arrived
@@ -14596,18 +14593,24 @@ func _do_sort_table() -> void:
 	radial_menu_controller.close_menu()
 	radial_menu_controller.close_dialogs()
 	if network_manager.ask_for_sort():
-		_sort_asked_until = Time.get_ticks_msec() + SORT_WAIT_MS
+		_sort_wish.sent(network_manager.table_number.wire())
 	else:
 		_show_toast("The table is not sorted: no connection to the host.")
 
 
-## At the host a guest's wish: it sorts now and tells everybody, or says to all that an attack is open. At a guest the host's word.
-func _on_remote_sort_table() -> void:
-	if network_manager.is_host and CoreActivation.attack_open(self):
-		_log_rule_event(BattleLog.Category.GENERAL, SORT_REFUSED)
-	else:
-		_sort_asked_until = 0
-		object_manager.sort_table(network_manager.is_host)
+## At the host the wish of a guest: it sorts now, or says to all that an attack is open. Every wish gets its answer, also when nothing was there to
+## sort. At a guest the host's word, `asked_by` whom, and whether the host has sorted.
+func _on_remote_sort_table(asked_by := 0, sorted := true) -> void:
+	if network_manager.is_host:
+		sorted = not CoreActivation.attack_open(self)
+		if not sorted:
+			_log_rule_event(BattleLog.Category.GENERAL, "Sort Table: not now. " + HandWounds.WAIT)
+	elif asked_by == network_manager.get_my_peer_id():
+		_sort_wish.over()
+	if sorted:
+		object_manager.sort_table(false)
+	if network_manager.is_host:
+		network_manager.broadcast_sort_table(sorted)
 
 
 ## Automatic rounds can only settle in play. A manual table keeps its independent round tools.
@@ -16193,8 +16196,6 @@ func table_warn_at_end(gu: GameUnit) -> void:
 ## A rules line from a peer. Written straight into the log — never re-broadcast, or two clients would
 ## bounce the same line at each other forever.
 func _on_remote_log_event(category: int, text: String, ai: bool, detail: String) -> void:
-	if text == SORT_REFUSED:
-		_sort_asked_until = 0
 	if battle_log == null or text.is_empty():
 		return
 	battle_log.log_event(category, text, ai, detail)

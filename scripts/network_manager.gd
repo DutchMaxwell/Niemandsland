@@ -49,7 +49,7 @@ signal remote_casts_updated(game_unit: GameUnit)
 ## NML-929 — a unit's full active spell/buff modifier record list changed on a peer. `records` is
 ## raw wire data: the receiver normalises it before installing anything.
 signal remote_spell_mods_updated(game_unit: GameUnit, records: Array)
-signal remote_sort_table_received
+signal remote_sort_table_received(asked_by: int, sorted: bool)
 signal remote_unit_deleted(game_unit: GameUnit)
 signal remote_round_advanced()
 var remote_round_start_state: Dictionary = {}
@@ -1652,10 +1652,11 @@ func take_remote_round_start_state() -> Dictionary:
 ## place in the order: from a guest it is a wish (`ask_for_sort`), and only the host's own word sorts a guest's table. What fell
 ## before that word is back at every table, what falls after it is off. The receiver re-runs the reset LOCALLY: each model's
 ## import_position is part of the synced game-unit state, and the status/wound/marker reset mirrors too.
+## The host's word says `asked_by` whom (a peer, 0: by nobody), and whether it has `sorted` or refused the wish.
 @rpc("any_peer", "call_remote", "reliable")
-func sync_sort_table() -> void:
+func sync_sort_table(asked_by: int = 0, sorted: bool = true) -> void:
 	if is_host or _get_sender() == HOST_PEER_ID:
-		remote_sort_table_received.emit()
+		remote_sort_table_received.emit(asked_by, sorted)
 
 
 ## A guest's Sort Table. False when it does not go out: the link is down.
@@ -1663,10 +1664,10 @@ func ask_for_sort() -> bool:
 	return send_command("rpc", {"m": "sync_sort_table", "a": []}, HOST_PEER_ID)
 
 
-## The host has sorted its table: its word to all peers.
-func broadcast_sort_table() -> void:
+## The host's word to all peers: it has sorted its table, or not. While it handles a guest's wish, that guest is the sender.
+func broadcast_sort_table(sorted := true) -> void:
 	if is_multiplayer_active():
-		_remote_call("sync_sort_table", [], 0)
+		_remote_call("sync_sort_table", [_get_sender(), sorted], 0)
 
 
 func _reanimation_refusal(unit_id: String, restored: Array) -> String:
