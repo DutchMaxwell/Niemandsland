@@ -448,6 +448,8 @@ const EPOCH_AOFR_CHARGE_ALIGN := 205
 ## Mirror of the core's `PENDING_EPOCH_DANGEROUS_MORALE_END` (244): from it the table defers its own Dangerous-wound
 ## morale to the activation's end and keeps the pending wounds and final receipt across a rejoin.
 const EPOCH_DANGEROUS_MORALE_END := 244
+## Mirror of the core's `PENDING_EPOCH_WAY_TO_MARKER`: from it a marker order hands the move door the whole band.
+const EPOCH_WAY_TO_MARKER := 261
 const SPAWN_PROFILES_EPOCH := 8
 
 static var _max := 5000
