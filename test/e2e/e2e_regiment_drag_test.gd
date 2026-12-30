@@ -1962,3 +1962,273 @@ func test_turn_in_hand_logs_only_the_accepted_drop(
 		assert_float(walk).is_equal_approx(2.0, 0.05)
 		assert_float(tray.global_basis.z.angle_to(start.basis.z)).is_equal_approx(PI / 6.0, 0.001)
 		assert_int(moves.call()).is_equal(before + 1)
+
+
+## A real click on the first figure of `target`, through the window's input chain: what the table does on a press happens
+## before the target check.
+func _press_on(target: GameUnit) -> void:
+	var at: Vector2 = _main.get_viewport().get_camera_3d().unproject_position(target.models[0].node.global_position + Vector3(0.0, 0.016, 0.0))
+	Boot.click_canvas(_main.get_viewport(), at, true)
+	Boot.click_canvas(_main.get_viewport(), at, false)
+
+
+## A turn still held with R or Shift+R lands on the next press or command, before anything reads the table: the block
+## is set down with its pose and nothing refuses it.
+func test_a_click_on_the_target_takes_the_turn_the_key_holds(how: String, test_parameters := [["shot"], ["split"], ["charge"]]) -> void:
+	var charge := how == "charge"
+	var blocks := await _on_table(2.5 if charge else 12.0, ObjectManager.MovementCap.CHARGE if charge else ObjectManager.MovementCap.ADVANCE,
+		AiActRecorder.EPOCH_AOFR_CHARGE_ALIGN if charge else BLOCK_MOVE, false, false, false, -1, 0.0, false,
+		"beside" if how == "split" else "")
+	var tray := blocks[0]
+	var guards := UnitUtils.get_game_unit(tray)
+	var enemy := UnitUtils.get_game_unit(blocks[1])
+	assert_int(guards.get_attached_heroes().size()).is_equal(1)
+	var manager: ObjectManager = _main.object_manager
+	manager.select_objects([tray])
+	_main.solo_begin_targeting(guards, charge)
+	if how == "split":   # the second pick of a declared split fire
+		_main._solo_target_mode.merge({"split_first": UnitUtils.get_game_unit(blocks[2]), "split_b_names": ["Bow"],
+			"split_rest_names": [], "split_visuals": []})
+	var charges := CoreActivation.human_charges
+	CoreActivation.last_volley_fired = false
+	var key := InputEventAction.new()
+	key.action = "rotate_object"
+	key.pressed = true
+	_main.get_viewport().push_input(key)
+	manager.rotate_selected_group(5.0 if charge else 10.0)
+	var turned := tray.rotation.y
+	assert_bool(manager.turn_is_held()).is_true()
+	_press_on(enemy)
+	await Boot.settle(get_tree(), 120)
+	assert_bool(manager.turn_is_held()).is_false()
+	assert_bool(_logged("is set down with its pose")).is_false()
+	assert_bool(_logged("The table has changed")).is_false()
+	if how == "split":
+		assert_bool(_main._solo_target_mode.has("split_second")).is_true()
+		assert_float(absf(angle_difference(turned, tray.rotation.y))).is_less(0.001)
+	elif charge:
+		assert_int(CoreActivation.human_charges).is_equal(charges + 1)
+	else:
+		assert_bool(CoreActivation.last_volley_fired).is_true()
+		assert_float(absf(angle_difference(turned, tray.rotation.y))).is_less(0.001)
+
+
+func test_the_cards_end_takes_a_turn_shift_and_r_hold() -> void:
+	var blocks := await _on_table(22.0, ObjectManager.MovementCap.ADVANCE)
+	var tray := blocks[0]
+	var guards := UnitUtils.get_game_unit(tray)
+	var manager: ObjectManager = _main.object_manager
+	assert_bool(CoreActivation.session_open(guards.unit_id)).is_true()   # the walk to its place opened it
+	manager.select_objects([tray])
+	await Boot.settle(get_tree(), 30)
+	var at := await _hold_button("End activation")
+	_key(KEY_SHIFT)
+	_key(KEY_R, true, true)
+	assert_bool(manager.turn_is_held()).is_true()
+	manager.rotate_selected_group(10.0)
+	await Boot.settle(get_tree(), 3)
+	var turned := tray.rotation.y
+	Boot.click_canvas(_main.get_viewport(), at, false)
+	assert_bool(manager.turn_is_held()).is_false()
+	await Boot.settle(get_tree(), 30)
+	_key(KEY_R, false, true)
+	_key(KEY_SHIFT, false)
+	await Boot.settle(get_tree(), 10)
+	assert_bool(CoreActivation.session_open(guards.unit_id)).is_false()
+	assert_bool(_logged("Guards activated")).is_true()
+	assert_float(absf(angle_difference(turned, tray.rotation.y))).override_failure_message("the block turned on").is_less(0.001)
+	assert_bool(_logged("is set down with its pose")).is_false()
+
+
+func _log_index(part: String) -> int:
+	var lines: Array = _main.battle_log.entries()
+	for i in lines.size():
+		if str(lines[i].text).contains(part):
+			return i
+	return -1
+
+
+func _key(code: Key, pressed := true, shift := false) -> void:
+	var key := InputEventKey.new()
+	key.keycode = code
+	key.pressed = pressed
+	key.shift_pressed = shift
+	_main.get_viewport().push_input(key)
+
+
+## R goes down and the selected block turns, and the key stays held.
+func _turn_with_r_held(tray: RegimentTray) -> float:
+	var key := InputEventAction.new()
+	key.action = "rotate_object"
+	key.pressed = true
+	_main.get_viewport().push_input(key)
+	_main.object_manager.rotate_selected_group(10.0)
+	assert_bool(_main.object_manager.turn_is_held()).is_true()
+	return tray.rotation.y
+
+
+## The volley is fired with the pose the block stands in: the turn is set down first, then the dice.
+func _assert_turned_then_fired() -> void:
+	assert_bool(_main.object_manager.turn_is_held()).is_false()
+	assert_int(_log_index("Pivot: Guards")).override_failure_message("the turn never landed").is_greater_equal(0)
+	assert_int(_log_index("Guards fires Bow at")).override_failure_message("no volley").is_greater(_log_index("Pivot: Guards"))
+	assert_bool(_logged("The table has changed")).is_false()
+
+
+func _release_r() -> void:
+	var key := InputEventAction.new()
+	key.action = "rotate_object"
+	_main.get_viewport().push_input(key)
+
+
+## The button `text` goes down; letting go at the returned spot is what acts.
+func _hold_button(text: String) -> Vector2:
+	var shown: Button = null
+	for button: Button in _main.find_children("*", "Button", true, false):
+		if button.text == text and button.is_visible_in_tree():
+			shown = button
+	assert_object(shown).override_failure_message("no %s button" % text).is_not_null()
+	var at: Vector2 = shown.get_global_rect().get_center()
+	Boot.motion_canvas(_main.get_viewport(), at)
+	await Boot.settle(get_tree(), 3)
+	Boot.click_canvas(_main.get_viewport(), at, true)
+	return at
+
+
+## R turns the block while `text` is held, and the button is let go. Returns how the block stood when it was let go.
+func _let_go_over(text: String, tray: RegimentTray) -> float:
+	var at := await _hold_button(text)
+	_turn_with_r_held(tray)
+	await Boot.settle(get_tree(), 3)
+	var turned := tray.rotation.y
+	Boot.click_canvas(_main.get_viewport(), at, false)
+	return turned
+
+
+func _undo() -> void:
+	var key := InputEventKey.new()
+	key.keycode = KEY_Z
+	key.ctrl_pressed = true
+	key.pressed = true
+	_main.get_viewport().push_input(key)
+	await Boot.settle(get_tree(), 10)
+
+
+## Cancel takes the unit back to its start. A turn made under the held button belongs to the activation and goes back with
+## it: neither the key coming up nor an Undo afterwards brings it again.
+func test_cancel_let_go_while_r_is_held_takes_the_turn_back() -> void:
+	var blocks := await _on_table(22.0, ObjectManager.MovementCap.ADVANCE)
+	var tray := blocks[0]
+	var start := tray.rotation.y
+	_main.object_manager.select_objects([tray])
+	await Boot.settle(get_tree(), 30)
+	await _let_go_over("Cancel", tray)
+	await Boot.settle(get_tree(), 60)
+	assert_bool(_main.object_manager.turn_is_held()).override_failure_message("the turn outlived the Cancel").is_false()
+	_release_r()
+	await Boot.settle(get_tree(), 10)
+	await _undo()
+	assert_float(absf(angle_difference(start, tray.rotation.y))).override_failure_message("the cancelled turn came back").is_less(0.001)
+	assert_bool(_logged("Activate Guards first")).is_false()
+
+
+## The End of the step after shooting: the turn lands inside the step, and nothing of it is left to tell or to undo after it.
+func test_the_end_of_the_step_after_shooting_takes_the_turn_r_holds() -> void:
+	var tray := await _after_shooting(true, 25, BLOCK_MOVE)
+	var guards := UnitUtils.get_game_unit(tray)
+	await Boot.settle(get_tree(), 30)
+	var turned := await _let_go_over("End activation", tray)
+	await Boot.settle(get_tree(), 60)
+	assert_bool(CoreActivation.last_move_open(guards)).is_false()
+	assert_bool(_main.object_manager.turn_is_held()).override_failure_message("the turn outlived its activation").is_false()
+	_release_r()
+	await Boot.settle(get_tree(), 10)
+	await _undo()
+	assert_float(absf(angle_difference(turned, tray.rotation.y))).override_failure_message("the finished block turned again").is_less(0.001)
+
+
+## A sight preview reads the block and commits nothing: the turn lasts while R is down, whatever the cursor passes.
+func test_a_preview_across_two_headings_keeps_the_turn_r_holds() -> void:
+	var blocks := await _on_table(12.0, ObjectManager.MovementCap.ADVANCE, BLOCK_MOVE, false, false, false, -1, 0.0, false,
+		"beside")
+	var tray := blocks[0]
+	var guards := UnitUtils.get_game_unit(tray)
+	CoreActivation.close_session(_main, guards.unit_id)
+	guards.unit_properties["bounding_roll"] = {"round": _armies.current_round, "in": 2.0, "rule": "Bounding"}
+	assert_bool(CoreActivation.open_session(_main, guards)).is_true()
+	await _drag(tray, tray.facing_dir() * (1.0 * INCH_M))
+	_main.object_manager.select_objects([tray])
+	await Boot.settle(get_tree(), 3)
+	_main.solo_begin_targeting(guards, false)
+	var logged: int = _main.battle_log.entries().size()
+	_turn_with_r_held(tray)
+	var camera: Camera3D = _main.get_viewport().get_camera_3d()
+	for target: int in [1, 2]:
+		var spot: Vector3 = UnitUtils.get_game_unit(blocks[target]).models[0].node.global_position
+		Boot.motion_canvas(_main.get_viewport(), camera.unproject_position(spot + Vector3(0.0, 0.016, 0.0)))
+		await Boot.settle(get_tree(), 30)
+	assert_bool(_main.object_manager.turn_is_held()).override_failure_message("a preview set the turn down").is_true()
+	assert_int(_main.battle_log.entries().slice(logged).filter(func(line) -> bool: return str(line.text).begins_with("Pivot: ")).size()).is_equal(0)
+	_release_r()
+	await Boot.settle(get_tree(), 10)
+	assert_bool(_main.object_manager.turn_is_held()).is_false()
+
+
+## Ctrl+Z is a command: the held turn lands first, so Undo takes back exactly that turn and the one before is still there.
+func test_undo_while_r_is_held_takes_back_the_held_turn_only() -> void:
+	var blocks := await _on_table(22.0, ObjectManager.MovementCap.ADVANCE)
+	var tray := blocks[0]
+	CoreActivation.close_session(_main, UnitUtils.get_game_unit(tray).unit_id)
+	_main.opr_army_manager.game_phase = OPRArmyManager.GamePhase.DEPLOYMENT   # no activation holds the block to one pivot
+	_main.object_manager.select_objects([tray])
+	await Boot.settle(get_tree(), 30)
+	var start := tray.rotation.y
+	_turn_with_r_held(tray)
+	_release_r()
+	await Boot.settle(get_tree(), 10)
+	var first := tray.rotation.y
+	_turn_with_r_held(tray)
+	await _undo()
+	_release_r()
+	await Boot.settle(get_tree(), 10)
+	assert_float(absf(angle_difference(first, tray.rotation.y))).override_failure_message("Undo took back more than the held turn").is_less(0.001)
+	await _undo()
+	assert_float(absf(angle_difference(start, tray.rotation.y))).override_failure_message("the first turn was lost").is_less(0.001)
+
+
+## Fire! acts when the button is let go: a turn begun under the held button lands before the split volley reads the block.
+func test_fire_let_go_while_r_is_held_takes_the_turn() -> void:
+	var blocks := await _on_table(12.0, ObjectManager.MovementCap.ADVANCE, BLOCK_MOVE, false, false, false, -1, 0.0, false,
+		"beside")
+	var tray := blocks[0]
+	var guards := UnitUtils.get_game_unit(tray)
+	_main.object_manager.select_objects([tray])
+	_main.solo_begin_targeting(guards, false)
+	_main._solo_target_mode.merge({"split_first": UnitUtils.get_game_unit(blocks[2]), "split_b_names": ["Bow"],
+		"split_rest_names": [], "split_visuals": []})
+	_press_on(UnitUtils.get_game_unit(blocks[1]))
+	await Boot.settle(get_tree(), 30)
+	await _let_go_over("Fire!", tray)
+	await Boot.settle(get_tree(), 120)
+	_assert_turned_then_fired()
+
+
+## Another player's table starts loading: a turn held with Shift+R lands, and the cursor turns nothing any more.
+func test_a_loading_partner_ends_a_turn_shift_and_r_hold() -> void:
+	var blocks := await _on_table(22.0, ObjectManager.MovementCap.ADVANCE)
+	var tray := blocks[0]
+	_main.object_manager.select_objects([tray])
+	await Boot.settle(get_tree(), 3)
+	_key(KEY_SHIFT)
+	_key(KEY_R, true, true)
+	assert_bool(_main.object_manager.turn_is_held()).is_true()
+	_main.object_manager.rotate_selected_group(10.0)
+	var turned := tray.rotation.y
+	_main.network_manager.session_busy_changed.emit(true)
+	assert_bool(_main.object_manager.turn_is_held()).is_false()
+	Boot.motion_canvas(_main.get_viewport(), Vector2(40.0, 40.0))
+	await Boot.settle(get_tree(), 10)
+	assert_float(absf(angle_difference(turned, tray.rotation.y))).override_failure_message("the block turned on").is_less(0.001)
+	_key(KEY_R, false)
+	_key(KEY_SHIFT, false)
+	_main.network_manager.session_busy_changed.emit(false)
