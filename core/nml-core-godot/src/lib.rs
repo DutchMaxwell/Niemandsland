@@ -957,11 +957,13 @@ impl NmlCore {
     }
 
     /// Read-only price of one drag of `unit` on handle `h` (`spec`: mode, anchor, offsets, path, optional models, prior,
-    /// bounding_in). Returns `{ok, keep, model:{unit,index}, used, band, dry, why}` with keep in metres and used/band in inches;
-    /// `{"ok": false, "reason"}` when the handle, unit or spec is not understood. No state is written.
+    /// bounding_in, exited). Returns `{ok, keep, model:{unit,index}, used, band, dry, why, reason}` with keep in metres and
+    /// used/band in inches; `{"ok": false, "reason"}` when the handle, unit or spec is not understood. No state is written.
     #[func]
     fn drag_price(&mut self, h: i64, unit: GString, spec: VarDictionary) -> VarDictionary {
-        let Some(i) = self.index(h) else { return actcall::not_ok("unknown handle") };
+        let Some(i) = self.index(h) else {
+            return actcall::not_ok("unknown handle");
+        };
         let seams = self.seams_for_step();
         let absent = Terrain::absent();
         let terrain = self.header.as_ref().map(|hd| &hd.terrain).unwrap_or(&absent);

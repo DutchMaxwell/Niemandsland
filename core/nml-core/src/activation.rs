@@ -1139,7 +1139,7 @@ pub fn check_move(statics: &[UnitStatic], state: &State, si: usize, seams: Seams
         return Check::Refused { reason: exited_refusal(&statics[state.roster.profile[si]].name) };
     }
     let whole = drop.pose.is_none().then(|| with_heroes(state, si, drop.placed.len(), seams.rules_epoch)).flatten();
-    check_move_within(statics, state, whole.as_ref().unwrap_or(state), si, seams, terrain, drop, enforce, PLAYER_DROP_SLACK_IN)
+    check_move_within(statics, state, whole.as_ref().unwrap_or(state), si, seams, terrain, drop, enforce, PLAYER_DROP_SLACK_IN, &mut Walk::default())
 }
 
 /// From 199 a joined Hero moves with his unit in the books that join them (GF, AoF; AoF: Regiments from
@@ -1208,11 +1208,14 @@ fn exited_refusal(name: &str) -> String {
 pub fn check_landed_move(statics: &[UnitStatic], state: &State, si: usize, seams: Seams, terrain: &Terrain, drop: &Drop, enforce: bool) -> Check {
     let each = drop.pose.is_none() && (model_allowance::by_member(state, si, seams.rules_epoch) || model_allowance::varies(state, si, seams.rules_epoch));
     let whole = each.then(|| with_heroes(state, si, drop.placed.len(), seams.rules_epoch)).flatten();
-    check_move_within(statics, state, whole.as_ref().unwrap_or(state), si, seams, terrain, drop, enforce, DOOR_BAND_SLACK_IN + MOVE_NOISE_IN)
+    check_move_within(statics, state, whole.as_ref().unwrap_or(state), si, seams, terrain, drop, enforce, DOOR_BAND_SLACK_IN + MOVE_NOISE_IN, &mut Walk::default())
 }
 
 #[allow(clippy::too_many_arguments)]
-fn check_move_within(statics: &[UnitStatic], state: &State, moved: &State, si: usize, seams: Seams, terrain: &Terrain, drop: &Drop, enforce: bool, slack_in: f64) -> Check {
+fn check_move_within(statics: &[UnitStatic], state: &State, moved: &State, si: usize, seams: Seams, terrain: &Terrain, drop: &Drop, enforce: bool, slack_in: f64, walk: &mut Walk) -> Check {
+    if drop.exited && enforce && rule_on(seams.rules_epoch, crate::acts::EPOCH_199_MARK_GRANTS) {
+        return Check::Refused { reason: exited_refusal(&statics[state.roster.profile[si]].name) };
+    }
     let si = standing_member(state, si, seams).unwrap_or(si); // a joined Hero alone is the unit: its models, its rules
     if let Some(pose) = drop.pose.filter(|_| recovers_as_block(state, si, seams.rules_epoch)) {
         let name = &statics[state.roster.profile[si]].name;
@@ -1232,7 +1235,7 @@ fn check_move_within(statics: &[UnitStatic], state: &State, moved: &State, si: u
             return check_block_move(statics, state, si, seams, terrain, &held, (&b, pose, mode), enforce, slack_in);
         }
     }
-    let check = check_models(statics, state, moved, si, seams, terrain, drop, enforce, slack_in, &mut Walk::default());
+    let check = check_models(statics, state, moved, si, seams, terrain, drop, enforce, slack_in, walk);
     let Check::Ok { lines } = check else { return check };
     let named = drop.target.filter(|_| enforce && drop.named);
     match named.and_then(|t| Some((t, PlacedCharge::of(statics, state, si, seams, terrain, drop)?))) {
@@ -1314,6 +1317,8 @@ fn versatile_line(state: &State, si: usize, name: &str, inches: f64) -> LogLine 
 pub(crate) struct Walk {
     pub used_in: Vec<f64>,
     pub difficult: bool,
+    /// Why the walk was refused, where the walk knows it: `"difficult"`, `"climb"` or `"over budget"`; empty = none/other.
+    pub why: &'static str,
     /// The members that only Strider keeps out of the cap.
     pub strode: Vec<usize>,
     /// Asked: the member each model belongs to (`model_allowance::owners`), empty where the unit's own rules hold for all.
@@ -1382,7 +1387,10 @@ pub(crate) fn walk_models(state: &State, si: usize, name: &str, hop_in: Option<f
         // the same way unless it is a drop the book allows, which pays its height. A Flying unit ignores the edges.
         let floor_y = ruin_floor_y(seams, &state.positions[si][i]).filter(|_| state.book(si).vertical_moves);
         let drop_in = match (rule_on(seams.rules_epoch, EPOCH_94_PARITY_BATCH) && !flying).then(|| cliff_drop_in(terrain, &path, state.book(si).vertical_moves, jumps_on(state, si, seams), floor_y)) {
-            Some(None) => return Err(format!("{name}: cliff: no ladder here")),
+            Some(None) => {
+                walk.why = "climb";
+                return Err(format!("{name}: cliff: no ladder here"));
+            }
             Some(Some((d, jumps))) => {
                 // Jumping (3.6 skirmish p.15): one line per jumping model; the jump's height is not counted toward the move.
                 let dice = jump_dice_for(state, si, &jumps);
@@ -1524,6 +1532,7 @@ fn check_models(statics: &[UnitStatic], state: &State, moved: &State, si: usize,
     let why = if capped { format!(" in Difficult terrain{}", start_step::said(rolled(who))) } else { against };
     let text = format!("{name}: a model moved {x:.1}\" - the {mode} allowance is {y:.1}\"{why}.");
     if enforce {
+        walk.why = if capped { "difficult" } else { "over budget" };
         return Check::Refused { reason: text };
     }
     let detail = if capped { Some("Difficult terrain".to_string()) } else { (!a.widened_by.is_empty()).then(|| a.widened_by.join(", ")) };

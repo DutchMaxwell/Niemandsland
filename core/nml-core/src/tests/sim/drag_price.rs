@@ -85,6 +85,7 @@ fn ask(mode: i64, anchor: [f64; 2], offsets: &[[f64; 2]], path: Vec<[f64; 2]>) -
         models: Vec::new(),
         path,
         bounding_in: Default::default(),
+        exited: false,
     }
 }
 
@@ -96,12 +97,14 @@ fn one_model(mut a: DragAsk, chain: usize) -> DragAsk {
 }
 
 fn why_of(reason: &str) -> &'static str {
-    if reason.contains("Difficult terrain") {
+    if reason.contains("cliff: no ladder here") {
+        "climb"
+    } else if reason.contains("Difficult terrain") {
         "difficult"
     } else if reason.contains("allowance is") {
         "over budget"
     } else {
-        "climb"
+        "other"
     }
 }
 
@@ -201,6 +204,7 @@ fn make_drop(
         placed,
         trails,
         bounding_in: ask.bounding_in.clone(),
+        exited: ask.exited,
         ..Default::default()
     }
 }
@@ -229,13 +233,28 @@ fn verify(
             true,
         )
     };
+    let cut = ans.keep_m < full_m - EPS;
     match at(ans.keep_m) {
-        Check::Ok { .. } => {}
+        Check::Ok { .. } if cut => {}
+        Check::Ok { .. } => {
+            assert_eq!(
+                ans.why, "",
+                "{label} at epoch {epoch}: the whole stroke is accepted"
+            );
+            assert_eq!(
+                ans.reason, "",
+                "{label} at epoch {epoch}: an accepted drop has no refusal"
+            );
+        }
         Check::Refused { reason } if ans.keep_m <= EPS => {
             assert_eq!(
                 ans.why,
                 why_of(&reason),
                 "{label} at epoch {epoch}: keep 0 stands refused for another reason: {reason}"
+            );
+            assert_eq!(
+                ans.reason, reason,
+                "{label} at epoch {epoch}: keep 0 returns the refusal sentence"
             );
         }
         other => panic!(
@@ -243,31 +262,33 @@ fn verify(
             ans.keep_m / IN2M
         ),
     }
-    if ans.keep_m < full_m - EPS {
+    if cut {
         match at(ans.keep_m + 0.1 * IN2M) {
             Check::Refused { reason } => {
-                assert!(
-                    reason.contains("Difficult terrain")
-                        || reason.contains("allowance is")
-                        || reason.contains("cliff: no ladder"),
-                    "{label} at epoch {epoch}: unexpected refusal: {reason}"
-                );
                 assert_eq!(
                     ans.why,
                     why_of(&reason),
                     "{label} at epoch {epoch}: why for {reason}"
                 );
+                if ans.keep_m > EPS {
+                    assert_eq!(
+                        ans.reason, reason,
+                        "{label} at epoch {epoch}: reason at 0.1\" further"
+                    );
+                } else {
+                    assert!(!ans.reason.is_empty(), "{label} at epoch {epoch}: refusal sentence");
+                    assert_eq!(
+                        why_of(&ans.reason),
+                        why_of(&reason),
+                        "{label} at epoch {epoch}: same refusal kind 0.1\" further"
+                    );
+                }
             }
             other => panic!(
                 "{label} at epoch {epoch}: 0.1\" beyond the price {} is accepted: {other:?}",
                 ans.keep_m / IN2M
             ),
         }
-    } else {
-        assert_eq!(
-            ans.why, "",
-            "{label} at epoch {epoch}: the whole stroke is accepted"
-        );
     }
     ans
 }
@@ -705,5 +726,259 @@ fn shape_10_shorter_difficult_cut_is_not_blamed_on_the_farther_obstacle() {
         assert_eq!(ans.why, "difficult", "shape 10 epoch {epoch}: Difficult, not the step");
         near(ans.used_in, 6.0, &format!("shape 10 used epoch {epoch}"));
         near(ans.band_in, 6.0, &format!("shape 10 band epoch {epoch}"));
+    }
+}
+
+/// A unit that left its transport this activation cannot move: `check_move` refuses any drop, and `drag_price` keeps 0
+/// with the same sentence and an unclassified `"other"` why.
+#[test]
+fn exited_unit_is_refused_with_the_kept_sentence() {
+    for epoch in [E247, E248] {
+        let (st, statics) = joined("aof", "human_empire", &[], &[], epoch);
+        let mut a = ask(
+            ADVANCE,
+            [0.0, 0.0],
+            &all_offsets(&st, [0.0, 0.0]),
+            east(0.0, 2.0, 0.0),
+        );
+        a.exited = true;
+        let prior = vec![Vec::new(); 3];
+        let ans = verify(
+            "exited",
+            &st,
+            &statics,
+            0,
+            0,
+            &Terrain::default(),
+            epoch,
+            &a,
+            &prior,
+            2.0 * IN2M,
+        );
+        assert_eq!(ans.keep_m, 0.0, "exited epoch {epoch}: nothing may stand");
+        assert_eq!(ans.why, "other", "exited epoch {epoch}");
+        assert!(
+            ans.reason.contains("left its transport"),
+            "exited epoch {epoch}: {}",
+            ans.reason
+        );
+    }
+}
+
+/// The largest step and the first refused step in a linear walk of 0.05" from the start.
+fn first_refusal_in(
+    st: &State,
+    statics: &[UnitStatic],
+    terrain: &Terrain,
+    epoch: u32,
+    ask: &DragAsk,
+    prior: &[Vec<Vec<[f64; 2]>>],
+    full_in: f64,
+) -> (f64, f64) {
+    let mut last = 0.0;
+    let mut step = 0.0;
+    while step <= full_in + EPS {
+        let ok = matches!(
+            check_move(
+                statics,
+                st,
+                0,
+                seams(epoch),
+                terrain,
+                &make_drop(st, 0, ask, prior, step * IN2M),
+                true,
+            ),
+            Check::Ok { .. }
+        );
+        if !ok {
+            return (last, step);
+        }
+        last = step;
+        step = ((step + 0.05) * 100.0).round() / 100.0;
+    }
+    (last, full_in)
+}
+
+/// The cut is the first refusal: a Rush enters Difficult terrain and leaves it again; longer is never accepted again.
+#[test]
+fn the_cut_stops_at_the_first_refusal_when_difficult_terrain_is_left_again() {
+    for epoch in [E247, E248] {
+        let (st, statics) = joined("aof", "human_empire", &[], &[], epoch);
+        let terrain = board(vec![forest_obb(1.0, 2.0)]);
+        let a = ask(
+            RUSH,
+            [0.0, 0.0],
+            &all_offsets(&st, [0.0, 0.0]),
+            east(0.0, 8.0, 0.0),
+        );
+        let prior = vec![Vec::new(); 3];
+        let ans = verify(
+            "difficult and out",
+            &st,
+            &statics,
+            0,
+            0,
+            &terrain,
+            epoch,
+            &a,
+            &prior,
+            8.0 * IN2M,
+        );
+        assert_eq!(ans.why, "difficult", "difficult and out epoch {epoch}");
+        let (last, first) = first_refusal_in(&st, &statics, &terrain, epoch, &a, &prior, 8.0);
+        let keep_in = ans.keep_m / IN2M;
+        assert!(
+            keep_in >= last - EPS && keep_in < first + EPS,
+            "difficult and out epoch {epoch}: keep {keep_in:.3} vs linear last {last:.2}, first refused {first:.2}"
+        );
+        assert!(keep_in > 2.0, "epoch {epoch}: the cut is after the forest is left");
+    }
+}
+
+/// The cut is the first refusal: a walk climbs a slab and comes down again; longer is never accepted again.
+#[test]
+fn the_cut_stops_at_the_first_refusal_when_a_climb_comes_down_again() {
+    for epoch in [E247, E248] {
+        let (st, statics) = joined("aof", "human_empire", &[], &[], epoch);
+        let terrain = board(vec![slab_lane(1.0, 2.0, 0.0, 20.0, 1.0)]);
+        let a = ask(
+            ADVANCE,
+            [0.0, 0.0],
+            &all_offsets(&st, [0.0, 0.0]),
+            east(0.0, 8.0, 0.0),
+        );
+        let prior = vec![Vec::new(); 3];
+        let ans = verify(
+            "climb and down",
+            &st,
+            &statics,
+            0,
+            0,
+            &terrain,
+            epoch,
+            &a,
+            &prior,
+            8.0 * IN2M,
+        );
+        assert_eq!(ans.why, "over budget", "climb and down epoch {epoch}");
+        let (last, first) = first_refusal_in(&st, &statics, &terrain, epoch, &a, &prior, 8.0);
+        let keep_in = ans.keep_m / IN2M;
+        assert!(
+            keep_in >= last - EPS && keep_in < first + EPS,
+            "climb and down epoch {epoch}: keep {keep_in:.3} vs linear last {last:.2}, first refused {first:.2}"
+        );
+        assert!(keep_in > 2.0, "epoch {epoch}: the cut is after the slab is left");
+    }
+}
+
+/// Release benchmark: 21 models, 30 pieces of ruins and cliffs, a bent path of 40 points, three earlier legs.
+#[test]
+#[ignore = "benchmark: run with --release -- --ignored --nocapture"]
+fn bench_price_21_models_30_pieces_40_points_three_earlier_legs() {
+    use std::time::Instant;
+    let (mut st, mut statics) = joined("aof", "human_empire", &[], &[], E248);
+    st.attached = Rc::new(vec![vec![]; 4]);
+    st.attached_to = Rc::new(vec![None; 4]);
+    let mut positions = Vec::new();
+    for i in 0..21 {
+        let col = (i % 7) as f64;
+        let row = (i / 7) as f64;
+        positions.push([
+            (col * 0.4 - 1.2) * IN2M,
+            0.0,
+            (row * 0.4 - 0.4) * IN2M,
+        ]);
+    }
+    st.positions[0] = positions.clone();
+    st.positions[1].clear();
+    st.wounds[0] = vec![1; 21];
+    st.wounds[1].clear();
+    st.alive[0] = 21;
+    st.alive[1] = 0;
+    let mut radii = (*st.radii).clone();
+    radii[0] = vec![IN2M; 21];
+    radii[1] = Vec::new();
+    st.radii = Rc::new(radii);
+    statics[0].model_count = 21;
+    statics[0].wounds_max = vec![1; 21];
+    let mut pieces = Vec::new();
+    for k in 0..30 {
+        let col = (k % 10) as f64;
+        let row = (k / 10) as f64;
+        let x0 = 1.0 + col * 1.5;
+        let zc = if row < 1.5 {
+            -6.0 - row * 3.0
+        } else {
+            6.0 + (row - 1.5) * 3.0
+        };
+        pieces.push(slab_lane(x0, x0 + 1.0, zc, 0.8, 2.0 + (k % 3) as f64));
+    }
+    let terrain = board(pieces);
+    let path = |length_in: f64| -> Vec<[f64; 2]> {
+        (0..40)
+            .map(|i| {
+                let t = i as f64 / 39.0;
+                let x = 0.75 + length_in * t;
+                let z = 0.4 * (std::f64::consts::TAU * t).sin();
+                [x * IN2M, z * IN2M]
+            })
+            .collect()
+    };
+    let prior: Vec<Vec<Vec<[f64; 2]>>> = positions
+        .iter()
+        .map(|p| {
+            let east = |a: f64, b: f64| vec![[p[0] + a * IN2M, p[2]], [p[0] + b * IN2M, p[2]]];
+            vec![east(0.0, 0.25), east(0.25, 0.5), east(0.5, 0.75)]
+        })
+        .collect();
+    let offsets: Vec<[f64; 2]> = positions.iter().map(|p| [p[0], p[2]]).collect();
+    let make_ask = |length_in: f64| DragAsk {
+        mode: ADVANCE,
+        anchor: [0.75 * IN2M, 0.0],
+        offsets: offsets.clone(),
+        models: Vec::new(),
+        path: path(length_in),
+        bounding_in: Default::default(),
+        exited: false,
+    };
+    for (label, length_in) in [("fits", 3.0), ("cut", 8.0)] {
+        let ask = make_ask(length_in);
+        let ans = drag_price(&statics, &st, 0, &terrain, seams(E248), &ask, &prior);
+        if label == "fits" {
+            assert_eq!(ans.why, "", "the fitting path is accepted");
+            let full_m: f64 = ask
+                .path
+                .windows(2)
+                .map(|w| (w[1][0] - w[0][0]).hypot(w[1][1] - w[0][1]))
+                .sum();
+            assert!(
+                (ans.keep_m - full_m).abs() < EPS,
+                "fit keep {} vs full {}",
+                ans.keep_m / IN2M,
+                full_m / IN2M
+            );
+        } else {
+            assert_ne!(ans.why, "", "the long path is cut");
+            assert!(
+                ans.keep_m < length_in * IN2M,
+                "cut keep {}",
+                ans.keep_m / IN2M
+            );
+        }
+        let mut ms = Vec::with_capacity(200);
+        for _ in 0..200 {
+            let t = Instant::now();
+            let got = drag_price(&statics, &st, 0, &terrain, seams(E248), &ask, &prior);
+            ms.push(t.elapsed().as_secs_f64() * 1000.0);
+            assert_eq!(got.keep_m, ans.keep_m);
+        }
+        ms.sort_by(f64::total_cmp);
+        println!(
+            "BENCH {label}: median {:.3} ms, worst {:.3} ms, keep {:.2} in, why {:?}",
+            ms[ms.len() / 2],
+            ms[ms.len() - 1],
+            ans.keep_m / IN2M,
+            ans.why
+        );
     }
 }
