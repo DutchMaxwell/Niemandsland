@@ -534,6 +534,40 @@ and a Hero beside the block go together. Any other answer SHALL be refused with 
 - **WHEN** an answer moves a single model, turns and moves, or moves the block 4"
 - **THEN** it is refused with its reason and the block stands where it was
 
+### Requirement: (RG-24c) The step a rule gives after a melee moves the block and does not turn it
+The owner of a block, charger or charged unit, SHALL be asked once per round for the step of Hit & Run, Harassing, Hit &
+Run Fighter or their Enhanced forms (army books) after a melee. The answer SHALL be one move of the whole block by up to
+the 3" or 6" of the rule in any direction, or none, with its facing kept: a unit may pivot only where it is explicitly
+stated (ADV p.8). The move SHALL follow RG-24b, and any other answer SHALL be refused with its reason.
+
+#### Scenario: A charged block steps away
+- **WHEN** a block with Hit & Run was charged, nobody was destroyed, and its owner moves it 3" to the side
+- **THEN** it stands there with its old facing and the battle log names Hit & Run
+
+#### Scenario: An answer that turns the block
+- **WHEN** the answer turns the block by 20 degrees and moves it 1"
+- **THEN** it is refused with its reason, the block stands where it was, and neither the step nor a strike is spent
+
+#### Scenario: Hardly a move
+- **WHEN** the answer moves the block by no more than 0.1"
+- **THEN** the block stays, and the step is not spent
+
+#### Scenario: A step over Dangerous ground
+- **WHEN** a base of the block crosses Dangerous ground on its step
+- **THEN** the whole unit takes the test at its new place
+
+### Requirement: (RG-24d) Retreating Strike measures from the real bases
+The reach of Retreating Strike (army books) of a block or against one SHALL be measured as in RG-10, from the bases of
+both units, a joined Hero's (RG-29) among them on either side.
+
+#### Scenario: A strike from corner to corner
+- **WHEN** a block with Retreating Strike ends its step with a corner 2.8" from the corner of an enemy block
+- **THEN** the strike reaches
+
+#### Scenario: A Hero beside the block
+- **WHEN** the Hero beside the block ends the step 2" from an enemy, the block itself more than 3" from it
+- **THEN** the strike reaches
+
 ### Requirement: (RG-25) A Shaken block may turn up to 90 degrees while it recovers
 A Shaken block that spends its activation recovering SHALL be allowed one pivot of up to 90 degrees and then stays idle
 (ADV p.12); the choice SHALL go to the owner as an owner request.
