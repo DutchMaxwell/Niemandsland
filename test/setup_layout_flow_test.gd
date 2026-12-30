@@ -157,3 +157,70 @@ func test_explicit_choices_stay_visible_during_and_after_loading(who: String, te
 	assert_str(dialog._opponent_name.text).is_equal(expected)
 	dialog.opponent.set_manifest(MANIFEST)
 	assert_str(dialog._opponent_name.text).is_equal(expected)
+
+
+func test_create_from_the_layout_page_takes_the_editors_restored_size() -> void:
+	var dialog := _dialog(true)
+	var layout: SetupLayout = dialog.layout
+	layout.set_table(Vector2(6, 4), dialog.selected_system)
+	layout.editor.place_prefab(TerrainPrefabs.keys()[0], Vector2i(3, 3), 0, false, false)
+	dialog._select_size("square")
+	assert_vector(layout.editor.table_size_feet).is_equal(Vector2(4, 4))
+	dialog._show_state("layout")
+	await get_tree().process_frame
+	layout.open_editor()
+	await get_tree().process_frame
+	layout.editor.undo()
+	assert_vector(layout.editor.table_size_feet).override_failure_message("Undo did not restore the setup editor's size").is_equal(Vector2(6, 4))
+	layout.editor._on_close_pressed()
+	var chosen: Array = []
+	dialog.size_chosen.connect(func(feet: Vector2) -> void: chosen.append(feet))
+	(dialog.find_child("CreateTable", true, false) as Button).pressed.emit()
+	assert_int(chosen.size()).is_equal(1)
+	assert_vector(chosen[0]).override_failure_message("Create table kept the selector's 4 x 4 ft instead of the editor's 6 x 4 ft").is_equal(Vector2(6, 4))
+	assert_str(dialog.selected_size).is_equal("standard")
+
+
+func test_going_back_from_the_layout_page_takes_the_editors_restored_custom_size() -> void:
+	var dialog := _dialog(true)
+	dialog.custom_inches = Vector2(84, 60)
+	dialog._select_size("custom")
+	var layout: SetupLayout = dialog.layout
+	assert_vector(layout.editor.table_size_feet).is_equal(Vector2(7, 5))
+	layout.editor.place_prefab(TerrainPrefabs.keys()[0], Vector2i(3, 3), 0, false, false)
+	dialog._select_size("standard")
+	assert_vector(layout.editor.table_size_feet).is_equal(Vector2(6, 4))
+	dialog._show_state("layout")
+	await get_tree().process_frame
+	layout.open_editor()
+	await get_tree().process_frame
+	layout.editor.undo()
+	assert_vector(layout.editor.table_size_feet).override_failure_message("Undo did not restore the custom size").is_equal(Vector2(7, 5))
+	layout.editor._on_close_pressed()
+	_esc(dialog)
+	await get_tree().process_frame
+	assert_str(dialog.selected_size).override_failure_message("the selector did not follow the restored custom size").is_equal("custom")
+	assert_vector(dialog.chosen_inches()).override_failure_message("the selector kept the old custom dimensions").is_equal(Vector2(84, 60))
+
+
+func test_no_freed_inner_page_is_used_after_returning_to_state_one() -> void:
+	var dialog := _dialog(true)
+	var row := dialog.find_child("OpponentRow", true, false) as Button
+	row.pressed.emit()
+	await get_tree().process_frame
+	_esc(dialog)
+	await get_tree().process_frame
+	var chosen: Array = []
+	dialog.size_chosen.connect(func(feet: Vector2) -> void: chosen.append(feet))
+	dialog._create.pressed.emit()
+	assert_int(chosen.size()).override_failure_message("Create table after the who page was freed did not create the table").is_equal(1)
+
+	var again := _dialog(true)
+	var row_again := again.find_child("OpponentRow", true, false) as Button
+	row_again.pressed.emit()
+	await get_tree().process_frame
+	_esc(again)
+	await get_tree().process_frame
+	row_again.pressed.emit()
+	await get_tree().process_frame
+	assert_bool(_visible(again, "Who_solo")).override_failure_message("row 04 did not open the who page after the way back").is_true()
