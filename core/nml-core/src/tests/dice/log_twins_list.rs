@@ -68,7 +68,7 @@ const UNTWINNED: &[(&str, &str, &str)] = &[
     ("sim.rs", r#"Routed: {} is destroyed with {}"#, "silent"),
     ("sim.rs", r#"Speed Feat: {} — +{feat_in:.0}\" {} band this ac"#, "other"),
     ("sim.rs", r#"Surge: {} against {} — granted by {}, once"#, "other"),
-    ("sim.rs", r#"climb_line(statics, &next, &land, pi_s, seams.ru"#, "other"),
+    ("sim.rs", r#"climb_line(statics, &next, land, pi_s, seams.rul"#, "other"),
     ("sim.rs", r#"climb_line(statics, &next, &land, pi_s, seams.ru"#, "other"),
     ("sim.rs", r#"Who Can Strike: {line}"#, "twin"),
     ("sim.rs", r#"[feat] {name} spent by {}"#, "other"),
