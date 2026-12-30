@@ -8992,9 +8992,8 @@ static func announce(main, actor: GameUnit, target: GameUnit = null, extra: Arra
 	var ids: Array = touched.map(func(gu: GameUnit) -> String: return gu.unit_id)
 	_announced[actor.unit_id] = round_no
 	_put_right.erase(actor.unit_id)
-	var here: Array = at_rest(main.solo_controller, func() -> Array: return [digest(touched), rows(touched)])
-	nm.send_command("activation_check", {"unit": actor.unit_id, "units": ids, "round": round_no, "digest": here[0],
-		"rows": here[1], "joins": joins(main), "retry": 0}, 0)
+	nm.send_command("activation_check", {"unit": actor.unit_id, "units": ids, "round": round_no, "digest": at_rest(main.solo_controller, digest.bind(touched)),
+		"rows": at_rest(main.solo_controller, rows.bind(touched)), "joins": joins(main), "retry": 0}, 0)
 
 
 ## Step 51: the checks that matched this table (read by the gates).
