@@ -352,7 +352,7 @@ func move_act_seq() -> int:
 var last_move_budget_in: float = 0.0
 var last_move_budget_own: Dictionary = {}   # the same per unit key, where a joined Hero and his squad charged each their own distance
 var _charge_own: Dictionary = {}   # the intent's `charge_own` while execute_intent runs a charge
-var _walk_start: Variant = 0.0   # the inches rolled at the start while execute_intent moves the unit (`CoreActivation.start_inches`)
+var _walk_start: Variant = 0.0   # the inches rolled at the start of the activation, until execute_intent has moved the unit (`CoreActivation.start_inches`)
 var last_dangerous_dice: int = 0   # Bug 23: Tough-weighted dice for the move's dangerous tests (p.12)
 ## The unit whose last move took the Dangerous test ONLY through Unstable ruins (rules 3.6: over 6" into or through a
 ## ruin), null otherwise. Read once by the battle-log line of the test (take_unstable_cause), so it names its cause.
@@ -718,6 +718,7 @@ func activate_next_ai_unit() -> GameUnit:
 				last_report = _act_disembark(unit)
 			_:
 				last_report = _act(unit, start)
+				_walk_start = 0.0
 				if bool(start.get("idle_shaken", false)):
 					# The mandatory flight happened; the core's gate kept a Shaken aircraft's shot.
 					last_report["idle_shaken"] = true
@@ -1813,8 +1814,11 @@ func nearest_hurtable_enemy(unit: GameUnit) -> GameUnit:
 func _start_roll(board: int, unit: GameUnit, report: Dictionary) -> Dictionary:
 	var each: Dictionary = _core_node_ready().roll_start_inches(board, unit.unit_id, _rng.state, AiActRecorder.rules_epoch) if board != 0 else {}
 	if each.is_empty():
-		return CoreActivation.bounding_roll(unit, _rng)
+		var one := CoreActivation.bounding_roll(unit, _rng)
+		_walk_start = float(one.get("inches", 0.0))   # the charge gate asks with the rolled inches
+		return one
 	var own: Dictionary = each["own"]
+	_walk_start = own if not own.is_empty() else 0.0
 	_rng.state = int(each["state"])
 	if not own.is_empty():
 		report["bounding_in"] = own   # `CoreActivation.ai_transcript` tells the core
@@ -1976,7 +1980,7 @@ func _act(unit: GameUnit, start: Dictionary = {}) -> Dictionary:
 	# target crosses difficult terrain would be CAPPED SHORT — it is no legal intent, so the tree never
 	# sees it as available (the wasted "charge falls short" activations from the live tests).
 	# The rules core judges the cap and the corridor (`CoreActivation.charge_gate`), each clause on its own.
-	var charge_gate := CoreActivation.charge_gate(self, unit, target_unit, bands.get("charge_own", charge_band), charge_gap, board)
+	var charge_gate := CoreActivation.charge_gate(self, unit, target_unit, bands.get("charge_own", charge_band), charge_gap, 0 if report.has("bounding_in") else board)
 	if board != 0:
 		_core_node_ready().release(board)
 	var charge_capped := bool(charge_gate.get("difficult", false))
