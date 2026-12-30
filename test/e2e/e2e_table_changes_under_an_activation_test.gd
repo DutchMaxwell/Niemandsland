@@ -302,6 +302,7 @@ func test_an_auto_advance_keeps_what_it_had_at_its_start() -> void:
 	await _t.runner.simulate_frames(1)
 	await SoloHarness.click_auto_point(_t.main, goal)
 	assert_bool(SkirmishTable.next_dice(_t.main, [1])).is_true()   # a miss: nobody is asked for saves
+	await _t.prepare_pick(_foe)
 	assert_bool(await SoloHarness.click_target(_t.main, _foe)).override_failure_message("fixture: no pick: %s" % [_t.lines]).is_true()
 	await _t.runner.simulate_frames(5)
 	assert_bool(_foe.is_fatigued).override_failure_message("fixture: no mark on the way: %s" % [_t.lines]).is_true()
