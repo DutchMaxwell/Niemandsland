@@ -36,6 +36,7 @@ func _table(seat: String, at_in: float, sys := "gf", models := 1, rules := []) -
 	if seat == "O":
 		_t.seat_guest(20.0)
 		_t.main.object_manager._network_manager = _t.net
+		_t.net.remote_unit_marker_updated.connect(Callable(_t.main, "_on_remote_unit_marker_updated"))   # as main.gd does in _ready
 	SoloHarness.instant(_t.main)
 	_t.main.opr_army_manager.current_round = 2
 	_mine = _t.unit(sys, 1, "Mine", models, 3, 0.0, 0.0, {}, rules)
