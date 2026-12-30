@@ -282,6 +282,55 @@ func test_unmapped_peer_report_and_timeout_leave_away_seat_untouched(by_timeout:
 		"Unmapped peer must not let the battle start while seat 2 is still away").is_empty()
 
 
+## Unmapped peers sending activation_start or attack_record must not overwrite seat 1 or a remapped seat 2.
+func test_unmapped_peer_cannot_overwrite_activation_start_or_attack_record() -> void:
+	CoreActivation.AttackRecord.forget()
+	var tbl: Array = _host.table_number.wire()
+	_host.peer_to_slot[1] = 1
+	_host.slot_to_peer[1] = 1
+	_host.peer_to_slot.erase(2)
+	_host.connected_peers.append(42)
+	_host.validated_peers[42] = true
+	_host.peer_to_slot[42] = 2
+	_host.slot_to_peer[2] = 42
+	Import.host_command(_main, "activation_start", {"table": tbl, "unit": "real_p1", "round": 1}, 1)
+	Import.host_command(_main, "activation_start", {"table": tbl, "unit": "real_p2", "round": 1}, 42)
+	assert_str(str(CoreActivation.told_start(1).get("unit", ""))).is_equal("real_p1")
+	assert_str(str(CoreActivation.told_start(2).get("unit", ""))).is_equal("real_p2")
+	for bogus_peer in [2, 99]:
+		Import.host_command(_main, "activation_start", {"table": tbl, "unit": "spoof_u", "round": 1}, bogus_peer)
+		Import.host_command(_main, "attack_record", {
+			"table": tbl, "attack": 7, "unit": "spoof_u", "charge": false,
+			"board": PackedByteArray([1]), "models": [],
+		}, bogus_peer)
+		Import.host_command(_main, "attack_record", {
+			"table": tbl, "attack": 7, "tape": [], "hit": {}, "rest": {}, "pools": {},
+			"owing": [], "probes": [], "given": {"enforce": false, "spot": {}},
+			"printed": 0, "fallen": 0, "attacked": true,
+		}, bogus_peer)
+	assert_str(str(CoreActivation.told_start(1).get("unit", ""))).override_failure_message(
+		"Unmapped peer must not overwrite host activation_start").is_equal("real_p1")
+	assert_str(str(CoreActivation.told_start(2).get("unit", ""))).override_failure_message(
+		"Unmapped peer matching seat 2 must not overwrite seat 2 activation_start").is_equal("real_p2")
+	assert_int(CoreActivation.AttackRecord.open_attack(_main, 1)).override_failure_message(
+		"Unmapped peer must not record an attack for seat 1").is_equal(0)
+	assert_int(CoreActivation.AttackRecord.open_attack(_main, 2)).override_failure_message(
+		"Unmapped peer matching seat 2 must not record an attack for seat 2").is_equal(0)
+	Import.host_command(_main, "attack_record", {
+		"table": tbl, "attack": 9, "unit": "real_p2", "charge": false,
+		"board": PackedByteArray([1]), "models": [],
+	}, 42)
+	Import.host_command(_main, "attack_record", {
+		"table": tbl, "attack": 9, "tape": [], "hit": {}, "rest": {}, "pools": {},
+		"owing": [], "probes": [], "given": {"enforce": false, "spot": {}},
+		"printed": 0, "fallen": 0, "attacked": true,
+	}, 42)
+	assert_int(CoreActivation.AttackRecord.open_attack(_main, 2)).is_equal(9)
+	CoreActivation.AttackRecord.forget()
+	CoreActivation.on_start_told(_main, {"table": tbl}, 1)
+	CoreActivation.on_start_told(_main, {"table": tbl}, 2)
+
+
 ## The link is back within the 25 seconds and the table takes longer to build: the start waits for it, 60 seconds at the most.
 ## Lost once more after the 25: nobody is there and the time is over.
 func test_a_slow_table_is_waited_for(lost_again: bool, test_parameters := [[false], [true]]) -> void:

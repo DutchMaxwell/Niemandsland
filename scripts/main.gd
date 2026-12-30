@@ -18325,13 +18325,13 @@ func _on_network_command(type: String, payload: Variant, _from_peer: int) -> voi
 	elif type == "activation_check" and payload is Dictionary:
 		CoreActivation.on_check(self, payload, _from_peer)   # one-core P3 step 51 (N6 b)
 	elif type == "activation_start" and payload is Dictionary:
-		CoreActivation.on_start_told(self, payload, network_manager.slot_for_peer(_from_peer))
+		CoreActivation.on_start_told(self, payload, int(network_manager.peer_to_slot.get(_from_peer, 0)))
 	elif type == "activation_ask" and payload is Dictionary:
 		ActionReservation.on_asked(self, payload, _from_peer)
 	elif type == "activation_answer" and _from_peer == 1 and payload is Dictionary:
 		ActionReservation.on_answer(self, payload)
 	elif type == "attack_record" and payload is Dictionary:
-		CoreActivation.AttackRecord.keep(self, payload, network_manager.slot_for_peer(_from_peer))
+		CoreActivation.AttackRecord.keep(self, payload, int(network_manager.peer_to_slot.get(_from_peer, 0)))
 	elif type == "attack_finished" and _from_peer == 1 and payload == CoreActivation.AttackRecord.at_host:
 		CoreActivation.AttackRecord.at_host = 0
 	elif type == "activation_mismatch" and payload is Dictionary:
