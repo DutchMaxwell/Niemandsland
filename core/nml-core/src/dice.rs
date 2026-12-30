@@ -750,9 +750,7 @@ impl Tray {
     /// A line said as part of a cast outside `tray_cast`: the caster key covers it like the lines the cast itself said.
     pub(crate) fn with_cast_caster<T>(&mut self, caster: &str, f: impl FnOnce(&mut Self) -> T) -> T {
         let was = self.cast_caster.replace(caster.to_string());
-        let out = f(self);
-        self.cast_caster = was;
-        out
+        let out = f(self); self.cast_caster = was; out
     }
 
     /// Where the next line would stand: how many lines this tray holds and how many draws it has taken (both 0 on a seeded one), the mark
