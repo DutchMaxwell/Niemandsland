@@ -9,6 +9,9 @@ signal dialog_closed()
 ## Current model being edited
 var _model: ModelInstance = null
 
+## Asked with the model before a press changes anything: true = not now.
+var refuses := func(_edited: ModelInstance) -> bool: return false
+
 ## UI references (assigned in _ready or via scene)
 @onready var title_label: Label = $Panel/Margin/VBox/TitleLabel
 @onready var wounds_label: Label = $Panel/Margin/VBox/WoundsContainer/WoundsLabel
@@ -97,8 +100,15 @@ func _update_display() -> void:
 		kill_button.disabled = not _model.is_alive
 
 
+## The press comes to nothing. The card shows what stands now, for an attack may have landed since it was opened.
+func _held() -> bool:
+	var held: bool = _model == null or refuses.call(_model)
+	_update_display()
+	return held
+
+
 func _on_minus_pressed() -> void:
-	if not _model or _model.wounds_current <= 0:
+	if _held() or _model.wounds_current <= 0:
 		return
 
 	_model.wounds_current -= 1
@@ -110,7 +120,7 @@ func _on_minus_pressed() -> void:
 
 
 func _on_plus_pressed() -> void:
-	if not _model or _model.wounds_current >= _model.wounds_max:
+	if _held() or _model.wounds_current >= _model.wounds_max:
 		return
 
 	_model.wounds_current += 1
@@ -121,7 +131,7 @@ func _on_plus_pressed() -> void:
 
 
 func _on_heal_full_pressed() -> void:
-	if not _model:
+	if _held():
 		return
 
 	_model.reset_wounds()
@@ -130,7 +140,7 @@ func _on_heal_full_pressed() -> void:
 
 
 func _on_kill_pressed() -> void:
-	if not _model:
+	if _held():
 		return
 
 	_model.wounds_current = 0

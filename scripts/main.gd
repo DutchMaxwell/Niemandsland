@@ -14318,7 +14318,8 @@ func _undo() -> void:
 	if not undo_manager or has_node("TeleportLanding") or is_instance_valid(RegimentTray.walking_charge):   # a landing is measured from where the unit stands: the key waits for it
 		return
 	var my_peer: int = network_manager.get_my_peer_id() if network_manager else 0
-	if undo_manager.can_undo_for(my_peer):
+	var block: GameUnit = undo_manager.next_wounds_for(my_peer)
+	if undo_manager.can_undo_for(my_peer) and not (block != null and HandWounds.refused(self, block)):
 		undo_manager.undo_for(my_peer)
 
 
@@ -14327,7 +14328,8 @@ func _redo() -> void:
 	if not undo_manager or has_node("TeleportLanding") or is_instance_valid(RegimentTray.walking_charge):
 		return
 	var my_peer: int = network_manager.get_my_peer_id() if network_manager else 0
-	if undo_manager.can_redo_for(my_peer):
+	var block: GameUnit = undo_manager.next_wounds_for(my_peer, true)
+	if undo_manager.can_redo_for(my_peer) and not (block != null and HandWounds.refused(self, block)):
 		undo_manager.redo_for(my_peer)
 		CoreActivation.tell_step(self)   # a turn made again is a step like the first time
 
