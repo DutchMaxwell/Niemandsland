@@ -539,6 +539,7 @@ func test_the_card_goes_with_its_last_move(how: String, test_parameters := [["tw
 			await _t.runner.simulate_frames(5)
 			assert_bool(mine.is_activated).override_failure_message("ended before its dice lie:\n" + _log()).is_false()
 			dice.set_physics_process(true)
+			dice.show_faces(range(dice.dice_count).map(func(_i: int) -> int: return 6))   # no wound, no morale test
 			SoloHarness.instant(_t.main)
 		"removed":
 			for model: ModelInstance in mine.models:
@@ -601,6 +602,7 @@ func test_the_ground_is_tested_once(away: bool, test_parameters := [[false], [tr
 	await _t.end(_unit("Mine"))
 	_mines()
 	await _drag(1.0)
+	assert_bool(SkirmishTable.next_dice(_t.main, [0, 0, 0, 0, 0])).is_true()   # no 1: three wounds would owe a morale test, one roll more
 	await _t.end(_unit("Mine"))
 	assert_array([_said("takes one Dangerous terrain test"), _said("P1 (One): ") - rolls]).override_failure_message("one test, one roll for the step that ended:\n" + _log()).is_equal([1, 1])
 
