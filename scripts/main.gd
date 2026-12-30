@@ -18201,6 +18201,11 @@ func _on_network_command(type: String, payload: Variant, _from_peer: int) -> voi
 	elif type == "request_game_state":
 		if network_manager.is_host and network_manager.is_peer_validated(_from_peer):   # it has passed the version handshake
 			await _send_join_state(_from_peer)
+	elif type == "army_transfer_failed" and payload is Dictionary and _from_peer == 1 \
+			and not network_manager.is_host \
+			and int((payload as Dictionary).get("slot", 0)) == network_manager.get_my_player_slot():
+		network_manager.ask_for_the_table()
+		_show_toast("⚠ Your army did not reach the host — the host's table is loaded again")
 	elif type == "table_stands" and payload is Dictionary:
 		var attempt := int(payload.get("attempt", 0))
 		if network_manager.table_number.stands(_from_peer, attempt):
@@ -19331,7 +19336,18 @@ func _refuse_army_stream(restore_gen: int, buf: Dictionary, slot: int, reason: S
 	push_warning("[ArmySync] Refused army from peer %d for seat %d: %s" % [buf.peer, slot, reason])
 	_show_toast(reason)
 	_finish_army_stream(restore_gen, slot, buf, false)
-	network_manager.ask_for_the_table()
+	if network_manager.is_host:
+		_tell_sender_army_failed(slot, buf, reason)
+	else:
+		network_manager.ask_for_the_table()
+
+
+## The host tells the sender of an army that never stood, so the sender does not keep an army the host does not have.
+func _tell_sender_army_failed(slot: int, buf: Dictionary, why: String) -> void:
+	var peer := int(buf.get("peer", 0))
+	if peer <= 0:
+		return
+	network_manager.send_command("army_transfer_failed", {"slot": slot, "why": why}, peer)
 
 
 func _finish_army_stream(restore_gen: int, slot: int, buf: Dictionary, came: bool) -> void:
@@ -19388,11 +19404,15 @@ func _arm_import_await_timeout(player_id: int, gen: int) -> void:
 ## provably never held either; force-releasing them would clobber a *concurrent* legitimate restore
 ## / busy state (another player's join or import), reintroducing the interleave the lock guards.
 func _abort_import_await(player_id: int) -> void:
+	var buf: Dictionary = _incoming_armies.get(player_id, {})
 	push_warning("[ArmySync] Import from player_id=%d timed out after %.0fs — aborting, session recoverable" % [player_id, IMPORT_AWAIT_TIMEOUT_SEC])
 	_import_await_guard.clear(player_id)
 	_incoming_armies.erase(player_id)
 	_stream_panel_done(player_id, false)   # the panel stays for whatever else still loads
-	network_manager.ask_for_the_table()
+	if network_manager.is_host:
+		_tell_sender_army_failed(player_id, buf, "timeout")
+	else:
+		network_manager.ask_for_the_table()
 	_show_toast("⚠ Army import from another player timed out — %s" % ("ask them to import again" if network_manager.is_host
 		else "the host's table is loaded again"))
 
