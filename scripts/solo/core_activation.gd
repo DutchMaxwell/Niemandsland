@@ -7048,17 +7048,19 @@ static func ask_move(sc: SoloController, h: int, unit: GameUnit, kind: int, goal
 	if player or kind not in [CAP_ADVANCE, CAP_RUSH] or not r.get("ok", false) or not r["moved"] or r["budget_in"] <= CAP:
 		return r
 	# A final detour can cross Difficult even when the original plan was clear. Ask the activation
-	# check about the actual trails (host first, as in ai_transcript) before landing anything.
-	var positions: Array = r["units"].get(unit.unit_id, [])  # A joined hero can be the sole survivor.
+	# check about the actual trails of all who walk (`model_ids`, the unit's own first) before landing anything.
+	var positions := []
 	var trails := []
-	for i in positions.size():
+	for i in (r["model_ids"] as Array).size():
+		var id := str(r["model_ids"][i]).rsplit(":", true, 1)
+		positions.append(r["units"][id[0]][int(id[1])])
 		trails.append(Array(r["trails"][i]).map(func(v: Vector3) -> Vector2: return Vector2(v.x, v.z)))
 	var check: Dictionary = core.move_difficult(h, unit.unit_id, {"positions": positions, "trails": trails, "bounding_in": sc._walk_start})
 	if not check.get("ok", false):
 		return check
-	if not check["difficult"] or r["budget_in"] <= check["cap_in"]:
+	if r["budget_in"] <= check["left_in"]:   # endless where nobody is held
 		return r
-	return core.unit_move(h, unit.unit_id, kind, goal, target_id, check["cap_in"],
+	return core.unit_move(h, unit.unit_id, kind, goal, target_id, check["left_in"],
 		SoloController.fast_planner, SoloController.fast_planner_guard, AiActRecorder.rules_epoch, player)
 
 
