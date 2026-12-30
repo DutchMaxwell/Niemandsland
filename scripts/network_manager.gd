@@ -1992,6 +1992,8 @@ func rotate_objects_batch_networked(batch: Array) -> void:
 		var obj_id := int(batch[i])
 		var node: Node3D = id_to_node.get(obj_id)
 		if node and not (from_guest and UnitUtils.is_terrain(node)):
+			if om.has_method("end_glide"):
+				om.end_glide(node)
 			node.rotation.y = float(batch[i + 1])
 		i += 2
 

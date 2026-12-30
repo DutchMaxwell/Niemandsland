@@ -866,6 +866,7 @@ func _add_to_selection(obj: Node3D) -> bool:
 	if obj in _selected_objects:
 		return true
 
+	end_glide(obj)
 	_selected_objects.append(obj)
 	# Clear any gold hover overlay on this object first, then apply the green glow,
 	# so the two material overlays never fight over the same mesh.
@@ -2084,6 +2085,7 @@ func _send_held(delta: float) -> void:
 ## A held drag preview from another table: on its first frame remember where the figure stood, so a lost
 ## dragger can put it back there without undoing a later authoritative move. A block that is held carries it along meanwhile (`read_at_rest`).
 func note_move_preview(id: int, node: Node3D, owner: int) -> void:
+	end_glide(node)
 	if not _remote_preview_starts.has(id) or not is_instance_valid(_remote_preview_starts[id].get("node")):
 		_remote_preview_starts[id] = {"node": node, "pos": rest_of(node), "owner": owner}
 
@@ -2124,6 +2126,8 @@ func rest_of(node: Node3D) -> Vector3:
 ## as its rollback pose, even off turn, so release or Escape leaves it on the moved place instead of
 ## bringing it back to the drag's start.
 func on_authoritative_move_networked(id: int, node: Node3D, at: Vector3, sender: int) -> void:
+	if node != null:
+		end_glide(node)
 	if _remote_preview_starts.has(id):
 		var entry: Dictionary = _remote_preview_starts[id]
 		if int(entry.get("owner", 0)) == sender:
@@ -5348,6 +5352,7 @@ func _sort_block_home(army_manager, regiment: Regiment) -> void:
 	tray.frontage = width
 	regiment.frontage = width
 	(regiment.game_unit as GameUnit).unit_properties["frontage"] = width
+	end_glide(tray)
 	# Re-form at home: a Hero's spot can be a row in world metres, not one that turns with the tray.
 	var was := tray.global_transform
 	tray.rotation.y = 0.0
@@ -5357,6 +5362,16 @@ func _sort_block_home(army_manager, regiment: Regiment) -> void:
 	var move := create_tween().bind_node(tray).set_parallel(true).set_ease(Tween.EASE_IN_OUT).set_trans(Tween.TRANS_CUBIC)
 	move.tween_property(tray, "global_position", home, SORT_ANIM_DURATION)
 	move.tween_property(tray, "rotation:y", tray.rotation.y - wrapf(tray.rotation.y, -PI, PI), SORT_ANIM_DURATION)
+	tray.set_meta("gliding", [move])
+
+
+## The way home after Sort Table is only shown: the piece belongs there from the first frame, at every table. Who takes it in hand, moves, turns
+## or parks it, here or at another table, finds it at home, and no rest of the way takes it off its new place.
+func end_glide(piece: Node3D) -> void:
+	for way: Tween in piece.get_meta("gliding", []):
+		if way.is_valid():
+			way.custom_step(2.0 * SORT_ANIM_DURATION)
+	piece.remove_meta("gliding")
 
 
 ## Animates every model of a unit from its current spot back to its import
@@ -5368,6 +5383,7 @@ func _animate_unit_to_import(game_unit) -> void:
 		if not node or not is_instance_valid(node):
 			continue
 
+		end_glide(node)
 		var target: Vector3 = model.import_position
 		target.y = SORT_ANIM_RESTING_Y
 
@@ -5381,12 +5397,15 @@ func _animate_unit_to_import(game_unit) -> void:
 		move_tween.tween_property(node, "global_position", target, duration)
 		# Snap to the exact target to avoid floating-point drift.
 		move_tween.tween_callback(func() -> void: node.global_position = target)
+		var ways := [move_tween]
 
 		if model.import_rotation != Vector3.ZERO:
 			var rot_tween: Tween = create_tween().bind_node(node)
 			rot_tween.set_ease(Tween.EASE_IN_OUT)
 			rot_tween.set_trans(Tween.TRANS_CUBIC)
 			rot_tween.tween_property(node, "rotation", model.import_rotation, duration)
+			ways.append(rot_tween)
+		node.set_meta("gliding", ways)
 
 
 ## ============================================================================
