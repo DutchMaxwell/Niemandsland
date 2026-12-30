@@ -138,6 +138,33 @@ func test_the_hand_has_the_last_word_at_both_tables(way: String, late: bool, tes
 	assert_array(there).override_failure_message("after %s the tables differ:\nhere  %s\nthere %s" % [way, here, there]).is_equal(here)
 
 
+## Ctrl+Z on the way home takes back the drag before the sort: Foe stands where that drag began, and not at home.
+func test_an_undo_on_the_way_home_counts() -> void:
+	await _table()
+	_t.net.my_peer = 2
+	_t.net.my_slot = 2
+	_t.net.is_host = false
+	for i in 5:
+		_node(i).global_position = _homes()[i] + AWAY
+	await _t.walk(_foe(), 2.0, 2.0, CoreActivation.CAP_ADVANCE)
+	_t.main.object_manager.sort_table(false)
+	await _t.runner.simulate_frames(4)
+	assert_str(_t.main.undo_manager.undo_for(2)).override_failure_message("fixture: nothing to take back").is_not_empty()
+	var stands: Array = (await _at_rest()).map(func(p: Array) -> Vector3: return p[0])
+	assert_array(stands).is_equal(_homes().map(func(h: Vector3) -> Vector3: return (h + AWAY).snappedf(0.001)))
+
+
+## Whoever sets a figure down on its way, by whatever door, ends its glide: no step and no end point comes after it.
+func test_a_glide_gives_way_to_every_other_place() -> void:
+	await _table()
+	await _on_its_way(true)
+	var put := _node(2).global_position + Vector3(0.1, 0.0, 0.1)
+	_node(2).global_position = put
+	var stands: Array = await _at_rest()
+	assert_vector(_node(2).global_position).is_equal(put)
+	assert_vector(stands[1][0]).override_failure_message("its neighbour has stopped too").is_equal(_homes()[1])
+
+
 ## Nobody touches Foe: it is home at the end, also when a second sort comes on its way.
 func test_the_way_home_ends_at_home(again: bool, test_parameters := [[false], [true]]) -> void:
 	await _table()

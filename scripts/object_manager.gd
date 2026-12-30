@@ -5352,26 +5352,41 @@ func _sort_block_home(army_manager, regiment: Regiment) -> void:
 	tray.frontage = width
 	regiment.frontage = width
 	(regiment.game_unit as GameUnit).unit_properties["frontage"] = width
-	end_glide(tray)
 	# Re-form at home: a Hero's spot can be a row in world metres, not one that turns with the tray.
 	var was := tray.global_transform
 	tray.rotation.y = 0.0
 	tray.global_position = home
 	army_manager.apply_regiment_wounds(regiment, 0, null, false)   # each table sorts for itself
 	tray.global_transform = was
-	var move := create_tween().bind_node(tray).set_parallel(true).set_ease(Tween.EASE_IN_OUT).set_trans(Tween.TRANS_CUBIC)
-	move.tween_property(tray, "global_position", home, SORT_ANIM_DURATION)
-	move.tween_property(tray, "rotation:y", tray.rotation.y - wrapf(tray.rotation.y, -PI, PI), SORT_ANIM_DURATION)
-	tray.set_meta("gliding", [move])
+	_glide_home(tray, home, tray.rotation - Vector3(0.0, wrapf(tray.rotation.y, -PI, PI), 0.0), SORT_ANIM_DURATION)
 
 
-## The way home after Sort Table is only shown: the piece belongs there from the first frame, at every table. Who takes it in hand, moves, turns
-## or parks it, here or at another table, finds it at home, and no rest of the way takes it off its new place.
+## The glide of Sort Table is only a picture and gives way: it moves the piece only while that stands where the glide itself has put it last, and
+## turns it only while it faces as the glide has left it. Whoever places it ends the glide, its end point included.
+func _glide_home(piece: Node3D, home: Vector3, facing: Vector3, duration: float) -> void:
+	if piece.has_meta("glide"):
+		(piece.get_meta("glide") as Tween).kill()   # a second sort goes on from here
+	var from := piece.global_position
+	var from_facing := piece.rotation
+	var own := [from, piece.basis]
+	var step := func(t: float) -> void:
+		if piece.global_position == own[0]:
+			piece.global_position = home if t >= 1.0 else from.lerp(home, t)
+			own[0] = piece.global_position
+		if piece.basis.is_equal_approx(own[1]):
+			piece.rotation = from_facing.lerp(facing, t)
+			own[1] = piece.basis
+	var glide := create_tween().bind_node(piece).set_ease(Tween.EASE_IN_OUT).set_trans(Tween.TRANS_CUBIC)
+	glide.tween_method(step, 0.0, 1.0, duration)
+	piece.set_meta("glide", glide)
+
+
+## Who takes a piece in hand, here or at another table, or removes it, finds it at the end of its glide: the drag measures from there, and there a
+## casualty comes back.
 func end_glide(piece: Node3D) -> void:
-	for way: Tween in piece.get_meta("gliding", []):
-		if way.is_valid():
-			way.custom_step(2.0 * SORT_ANIM_DURATION)
-	piece.remove_meta("gliding")
+	if piece.has_meta("glide") and (piece.get_meta("glide") as Tween).is_valid():
+		(piece.get_meta("glide") as Tween).custom_step(2.0 * SORT_ANIM_DURATION)
+	piece.remove_meta("glide")
 
 
 ## Animates every model of a unit from its current spot back to its import
@@ -5383,7 +5398,6 @@ func _animate_unit_to_import(game_unit) -> void:
 		if not node or not is_instance_valid(node):
 			continue
 
-		end_glide(node)
 		var target: Vector3 = model.import_position
 		target.y = SORT_ANIM_RESTING_Y
 
@@ -5391,21 +5405,7 @@ func _animate_unit_to_import(game_unit) -> void:
 			-SORT_ANIM_DURATION_JITTER, SORT_ANIM_DURATION_JITTER
 		)
 
-		var move_tween: Tween = create_tween().bind_node(node)
-		move_tween.set_ease(Tween.EASE_IN_OUT)
-		move_tween.set_trans(Tween.TRANS_CUBIC)
-		move_tween.tween_property(node, "global_position", target, duration)
-		# Snap to the exact target to avoid floating-point drift.
-		move_tween.tween_callback(func() -> void: node.global_position = target)
-		var ways := [move_tween]
-
-		if model.import_rotation != Vector3.ZERO:
-			var rot_tween: Tween = create_tween().bind_node(node)
-			rot_tween.set_ease(Tween.EASE_IN_OUT)
-			rot_tween.set_trans(Tween.TRANS_CUBIC)
-			rot_tween.tween_property(node, "rotation", model.import_rotation, duration)
-			ways.append(rot_tween)
-		node.set_meta("gliding", ways)
+		_glide_home(node, target, model.import_rotation if model.import_rotation != Vector3.ZERO else node.rotation, duration)
 
 
 ## ============================================================================
