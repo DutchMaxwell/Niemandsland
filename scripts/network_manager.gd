@@ -557,6 +557,8 @@ func _on_peer_disconnected(id: int) -> void:
 			player_names.erase(id)
 	else:
 		player_names.erase(id)
+	# What they held in the hand goes back, and what still waits here of it is not shown any more: no release follows. Their drops stay.
+	_held_frames = _held_frames.filter(func(f: Array) -> bool: return f[0] != id or not _is_preview(f[1]))
 	var om := _object_manager()
 	if om != null and om.has_method("restore_remote_previews"):
 		om.restore_remote_previews(id)
@@ -882,6 +884,11 @@ func _hold(from_peer: int, what: String, env: Dictionary) -> bool:
 func _takes_a_vote_back(env: Dictionary) -> bool:
 	var args: Variant = env["p"].get("a")
 	return args is Array and not args.is_empty() and is_same(args[0], false)
+
+
+func _is_preview(env: Dictionary) -> bool:
+	var args: Variant = env["p"].get("a") if env["t"] == "rpc" else null
+	return _name_of(env) == "move_objects_batch_networked" and args is Array and args.size() > 1 and is_same(args[1], true)
 
 
 func _is_army_frame(env: Dictionary) -> bool:
