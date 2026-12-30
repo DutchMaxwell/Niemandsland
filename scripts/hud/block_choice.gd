@@ -1,5 +1,7 @@
 extends PromptCard
 ## The tray previews only. The activation replays the answer from the original pose.
+## Loose models have no tray. They are dragged as always, so their card stands beside a free table: it takes no key, and no
+## click but on itself.
 
 var unit: GameUnit
 var tray: RegimentTray
@@ -7,12 +9,30 @@ var mode := ""
 var turning := false
 var grab: Variant
 var limit := 180
+var loose: Array   # loose models: where their pick waits for "done", "auto" or "stay"
+var _from: Array   # where they stood when their player was asked, and how far they may go (metres)
+var _band := 0.0
+var _on_right := true
+var _view: Array   # what the card was placed beside, on the screen. The camera glides behind its own node, so that is no measure
 
 
-func _init(gu: GameUnit, block: RegimentTray, shaken := false) -> void:
+## `band_in`: how far loose models may move (inches). `back`: they must move back, so they cannot stay. `step`: why they may make a step
+## of their own. The game has no place for that one, so the player's only other answer is to stay.
+func _init(gu: GameUnit, block: RegimentTray, shaken := false, band_in := 3.0, back := false, step := "") -> void:
 	unit = gu
 	tray = block
-	if shaken:
+	cancel_value = "stay"
+	if block == null:
+		var why := ('%s must move back to 1" from the enemy.' if back else "%s destroyed the enemy unit.") % unit.get_name()
+		var other := "Move for me" if step.is_empty() else "Stay"
+		super("After melee", (why if step.is_empty() else step) + '\nDrag the models up to %s", then confirm the place%s.\nEnter = Confirm place, Esc = %s.'
+			% [("%.2f" % band_in).trim_suffix(".00"), "" if back else ", or stay", other], "Confirm place", other)
+		ok_value = "done"
+		cancel_value = "auto"
+		find_child("CloseButton", true, false).visible = false   # the card stands until the move is answered
+		if not back and step.is_empty():
+			add_action("Stay", "stay")
+	elif shaken:
 		limit = 90
 		super("End activation", "%s are Shaken.\nTurn in place up to 90° or stay." % unit.get_name(), "Turn", "Stay")
 		ok_value = "turn"
@@ -20,7 +40,57 @@ func _init(gu: GameUnit, block: RegimentTray, shaken := false) -> void:
 		super("After melee", '%s destroyed the enemy unit.\nMove up to 3", turn in place up to 180°, or stay.' % unit.get_name(), "Move", "Stay")
 		ok_value = "move"
 		add_action("Turn", "turn")
-	cancel_value = "stay"
+
+
+## The card of loose models, `band_in` inches from their move at the least. Whoever waits for `out` takes it away again.
+func stand_beside(main, out: Array, band_in: float) -> void:
+	loose = out
+	for model: ModelInstance in unit.get_alive_models_with_attached().filter(func(m: ModelInstance) -> bool: return m.node != null):
+		_from.append(model.node.global_position)
+	_band = band_in * 0.0254
+	main.add_child(self)
+	($Shield as Control).mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_process(0.0)
+
+
+## Loose models: beside them and every place they may reach, on the side of the screen with more room. The player may turn and move
+## the camera meanwhile: the card follows, and changes sides only when its own is taken. The open unit card takes room on the right.
+func _process(_delta: float) -> void:
+	var cam := get_viewport().get_camera_3d()
+	if _from.is_empty() or cam == null:
+		return
+	var vp := get_viewport().get_visible_rect().size
+	var wide := vp.x
+	var open: Rect2 = get_parent().unit_dock.presented_rect()
+	if open.position.x > wide / 2.0:
+		vp.x = open.position.x
+	var left := vp.x
+	var right := 0.0
+	for at: Vector3 in _from:
+		for k in 16:   # corners around the circle of the move
+			var corner := at + Vector3.RIGHT.rotated(Vector3.UP, TAU * k / 16.0) * _band / cos(PI / 16.0)
+			if not cam.is_position_behind(corner):
+				var x := cam.unproject_position(corner).x
+				left = minf(left, x)
+				right = maxf(right, x)
+	if _view == [left, right, vp]:
+		return
+	if _view.is_empty() or (vp.x - right if _on_right else left) < WIDTH + 32:
+		_on_right = vp.x - right >= left
+	_view = [left, right, vp]
+	_holder.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	_holder.offset_right = (vp.x if _on_right else clampf(left, WIDTH + 32, vp.x)) - wide
+	if _on_right:
+		_holder.offset_left = clampf(right, 0.0, vp.x - WIDTH - 32)
+
+
+func _beside_the_table() -> void:
+	var vp := get_viewport().get_visible_rect().size
+	if vp.x < 900 + WIDTH + 32:
+		beside_rect(Rect2(0, 0, minf(vp.x / 2.0, vp.x - WIDTH - 32), 450))
+		_holder.offset_bottom = minf(vp.y, 400)
+	else:
+		beside_rect(Rect2(0, 0, 900, 450))
 
 
 func pick(main, retry: Dictionary) -> String:
@@ -30,12 +100,7 @@ func pick(main, retry: Dictionary) -> String:
 	var lock := {"unit": unit, "band": 3.0, "out": []}
 	CoreActivation.replace_pick = lock
 	main.add_child(self)
-	var vp := get_viewport().get_visible_rect().size
-	if vp.x < 900 + WIDTH + 32:
-		beside_rect(Rect2(0, 0, minf(vp.x / 2.0, vp.x - WIDTH - 32), 450))
-		_holder.offset_bottom = minf(vp.y, 400)
-	else:
-		beside_rect(Rect2(0, 0, 900, 450))
+	_beside_the_table()
 	_reset()
 	var stay := tray.core_pose()
 	if not retry.is_empty():
@@ -113,6 +178,9 @@ func _reset(reopen := true) -> void:
 
 
 func resolve(value: Variant) -> void:
+	if value in ["done", "auto", "stay"] and tray == null:
+		loose.append(value)
+		return
 	if value not in ["move", "turn"]:
 		super(value)
 		return

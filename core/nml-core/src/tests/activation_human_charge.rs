@@ -129,6 +129,24 @@ fn hit_fail_rout(kind: &str, n: usize) -> Vec<u8> {
     vec![if kind == "defense" || kind == "morale" { 1 } else { 6 }; n]
 }
 
+/// What comes before the blows is no part of the strike: a healing die has no number, and the strike's own rolls count from 0.
+#[test]
+fn a_healing_die_before_the_blows_is_none_of_them() {
+    for mend in [false, true] {
+        let (mut st, mut statics) = melee_line(2.0, 1, 4, vec![blade(2, 1)], 1, 4, vec![blade(1, 1)]);
+        statics[0].mend_active = mend;
+        st.wounds[0] = vec![2];
+        let (mut t, mut strikes) = (vec![Begin, charge_intent("b")], Vec::new());
+        while let ActStep::NeedRoll { faces, kind, strike, .. } = step_activation(&statics, &st, "a", &flat_board(), melee_seams(), &t, true) {
+            t.push(Faces(hit_fail_pass(kind, faces)));
+            strikes.push(strike);
+        }
+        let first = usize::from(mend);
+        assert!(strikes.len() > first + 1, "fixture: no melee: {strikes:?}");
+        assert_eq!(strikes, (0..strikes.len()).map(|i| i.checked_sub(first)).collect::<Vec<_>>(), "Mend: {mend}");
+    }
+}
+
 fn parry_line(a_melee: Vec<ShootProfile>) -> (State, Vec<UnitStatic>) {
     let (st, mut units) = melee_line(6.0, 1, 1, a_melee, 1, 3, vec![]);
     units[2].ctx.parry_dice = 1;

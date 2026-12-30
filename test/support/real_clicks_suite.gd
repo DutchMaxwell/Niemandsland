@@ -1031,6 +1031,8 @@ func _return_unit_run(label: String) -> void:
 	assert_bool(text.contains("revives Lost") or text.contains("Lost returns to the battle")).override_failure_message("return_unit logged nothing for %s: %s" % [label, text]).is_true()
 
 
+## Objective owner radial entries. A guest pick asserts the command and its clicked spot, then applies the host's answer;
+## test_a_guest_capture_resolves_the_clicked_marker_after_a_marker_is_removed covers the two-instance way.
 func _objective_owner_run(label: String) -> void:
 	await _boot(label)
 	_raw_unit(1, "P1 Unit", 1, -10, 0, "gff", "robot_legions", [], 1, 4, 4)
@@ -1038,6 +1040,7 @@ func _objective_owner_run(label: String) -> void:
 	_t.main.map_layout_editor.point_symmetry_enabled = false
 	_t.main.map_layout_editor._toggle_objective_at_position(Vector2(30.0, 24.0))
 	assert_int(_t.main.terrain_overlay.get_objectives().size()).override_failure_message("fixture: no objective marker for %s" % label).is_equal(1)
+	var spot: Vector3 = _t.main.terrain_overlay.get_objectives()[0]
 	var token: Node3D = _t.main.terrain_overlay.objective_meshes[0]
 	await _open_nodes([token])
 	for id in ["set_owner_0", "set_owner_1", "set_owner_2"]:
@@ -1048,11 +1051,29 @@ func _objective_owner_run(label: String) -> void:
 			assert_bool(it.enabled).is_true()
 	if _item("set_owner_2") == null:
 		return
-	assert_bool(await _pick("set_owner_2")).override_failure_message("real set_owner_2 pick failed for %s" % label).is_true()
+	await _capture_objective_owner(label, "set_owner_2", 2, spot)
 	assert_int(_t.main.terrain_overlay.get_objective_owner(0)).override_failure_message("set_owner_2 did not change the owner for %s" % label).is_equal(2)
 	await _open_nodes([token])
-	assert_bool(await _pick("set_owner_0")).override_failure_message("real set_owner_0 pick failed for %s" % label).is_true()
+	await _capture_objective_owner(label, "set_owner_0", 0, spot)
 	assert_int(_t.main.terrain_overlay.get_objective_owner(0)).override_failure_message("set_owner_0 did not clear the owner for %s" % label).is_equal(0)
+
+
+func _capture_objective_owner(label: String, pick_id: String, owner_id: int, spot: Vector3) -> void:
+	if _guest != null and not _guest.is_host:
+		var mark := _guest.wire.size()
+		assert_bool(await _pick(pick_id)).override_failure_message("real %s pick failed for %s" % [pick_id, label]).is_true()
+		var sent: Array = _guest.wire.slice(mark).filter(func(c: Dictionary) -> bool: return str(c.get("t", "")) == "objective_capture")
+		assert_int(sent.size()).override_failure_message("%s sent no objective_capture for %s: %s" % [pick_id, label, str(_guest.wire.slice(mark))]).is_equal(1)
+		if sent.is_empty():
+			return
+		var payload: Dictionary = sent[0].get("p", {})
+		assert_int(int(sent[0].get("to", 0))).override_failure_message("the guest capture did not go to the host for %s" % label).is_equal(1)
+		assert_array(payload.get("spot", [])).override_failure_message("the guest capture did not name the clicked spot for %s" % label).is_equal([spot.x, spot.y, spot.z])
+		assert_int(int(payload.get("owner", -1))).override_failure_message("the guest capture sent the wrong owner for %s" % label).is_equal(owner_id)
+		_guest.remote_objective_owner_updated.emit(0, owner_id)
+		await _t.runner.simulate_frames(2)
+		return
+	assert_bool(await _pick(pick_id)).override_failure_message("real %s pick failed for %s" % [pick_id, label]).is_true()
 
 
 func _delete_terrain_and_generic(seat: String) -> void:

@@ -451,6 +451,220 @@ func test_a_told_start_that_nobody_ends_holds_nobody_for_good(why: String, test_
 	assert_bool(CoreActivation.session_open(_unit("Mine").unit_id)).is_true()
 
 
+## A guest is back whose unit has ended but still chooses who acts next (Coordinate): its activation goes on, so nobody else
+## begins, and a table that is sent once more still names it. One that does not choose begins anew, and holds nobody.
+func test_a_choice_that_came_back_holds_the_others(still: bool, test_parameters := [[true], [false]]) -> void:
+	await _table(false)
+	_t.unit("gf", 4, "Allied", 3, 1, -16.0, 12.0, {}, [])   # a second guest
+	_t.net.peer_to_slot[4] = 4
+	_t.net.slot_to_peer[4] = 4
+	_t.net.connected_peers.append(4)
+	_t.net.command_received.emit("activation_start", {"unit": _unit("Theirs").unit_id, "nr": 1, "round": 1,
+		"table": _t.net.table_number.wire()}, GUEST)
+	for i in 2:
+		_t.net.command_received.emit("table_stands", {"attempt": _t.net.table_number.sent_to([GUEST]),
+			"choosing": _unit("Theirs").unit_id if still else ""}, GUEST)
+		await _t.runner.simulate_frames(3)
+		assert_str(str(CoreActivation.told_start(GUEST).get("unit", ""))).is_equal(_unit("Theirs").unit_id if still else "")
+	var no := _asks(1, "Allied", 4)
+	if still:
+		assert_str(no).contains("Theirs")
+	else:
+		assert_str(no).is_empty()
+		_gives_back(1, 4)
+	await _press("Mine")
+	assert_bool(CoreActivation.session_open(_unit("Mine").unit_id)).override_failure_message(_t.toast_text()).is_not_equal(still)
+	if still:
+		_untouched("Mine")
+		assert_bool(_t.toast_shows("Theirs")).override_failure_message(_t.toast_text()).is_true()
+
+
+## `called` has ended its activation, and its player is asked who acts next (Coordinate). `Friend` stands beside Theirs.
+func _chooses(called: String, alone := false) -> void:
+	await _table(called == "Theirs")
+	_t.unit("gf", 2, "Friend", 3, 1, -16.0, 12.0, {}, [])
+	SoloHarness.instant(_t.main, false)
+	_t.net.host_grants = true
+	_t.net.active = not alone
+	_unit(called).unit_properties.merge({"faction_folder": "human_defense_force", "special_rules": ["Coordinate"]}, true)
+	assert_bool(await _t.start(_unit(called))).is_true()
+	(func() -> void: await _t.end(_unit(called))).call()
+	await _t.runner.simulate_frames(10)
+	assert_object(SoloHarness.targeting_unit(_t.main)).override_failure_message("fixture: no choice\n" + "\n".join(_t.lines)).is_same(_unit(called))
+	_t.net.wire.clear()
+
+
+## The host still chooses who acts next. Nobody else begins, and the computer does not reply: a partner would act in between, and the
+## computer with them. A no ends the choice: one reply, and the partner may begin.
+func test_nobody_begins_while_the_host_chooses_who_acts_next() -> void:
+	await _chooses("Mine")
+	for any_time in [false, true]:
+		assert_str(_asks(1, "Theirs", GUEST, any_time)).is_equal("Wait. Ada is playing Mine.")
+	await _t.runner.simulate_frames(60)
+	assert_bool(_unit("Foe").is_activated).override_failure_message("the computer acts before the choice").is_false()
+	var replies: Array = []
+	_t.main.solo_activation_done = func(_done_by: Variant) -> void: replies.append(1)
+	_no()
+	var until := Time.get_ticks_msec() + 15000
+	while (replies.is_empty() or _t.main._solo_ai_busy) and Time.get_ticks_msec() < until:
+		await get_tree().process_frame
+	assert_int(replies.size()).override_failure_message("one reply:\n" + "\n".join(_t.lines)).is_equal(1)
+	assert_str(_asks(2, "Theirs")).is_empty()
+
+
+func _no() -> void:
+	var esc := InputEventKey.new()
+	esc.keycode = KEY_ESCAPE
+	esc.pressed = true
+	(func() -> void: await SoloHarness.targeting_input(_t.main, esc)).call()
+
+
+## What the computer's units have done, each with whether `other` had acted by then.
+func _replies_seeing(other: GameUnit) -> Array:
+	var foes: Array = []
+	_t.main.solo_activation_done = func(_done_by: Variant) -> void: foes.append(other.is_activated)
+	return foes
+
+
+func _until_replied(foes: Array) -> void:
+	var until := Time.get_ticks_msec() + 15000
+	while (foes.is_empty() or _t.main._solo_ai_busy) and Time.get_ticks_msec() < until:
+		await get_tree().process_frame
+
+
+## A reply the computer still owes waits for the choice: the pick, the no or the undo calls it, and the chosen unit goes first. The undo
+## adds none.
+func test_a_reply_that_is_owed_waits_for_the_choice(how: String, test_parameters := [["no"], ["yes"], ["undone"]]) -> void:
+	await _chooses("Mine")
+	_t.main._solo_pending_replies = 1
+	var other := _unit("Other")
+	var foes := _replies_seeing(other)
+	_t.main._solo_pump()
+	await get_tree().create_timer(1.5).timeout
+	assert_array(foes).override_failure_message("the computer acts before the choice").is_empty()
+	if how == "yes":
+		await _t.prepare_pick(other)
+		assert_bool(await SoloHarness.click_target(_t.main, other)).is_true()
+		await get_tree().create_timer(1.5).timeout
+		assert_array(foes).override_failure_message("the computer acts before the chosen unit").is_empty()
+		assert_bool(await _t.start(other)).override_failure_message("\n".join(_t.lines)).is_true()
+		(func() -> void: await _t.end(other)).call()
+	elif how == "no":
+		_no()
+	else:
+		await _t.main.radial_menu_controller.card_toggle_activation(_unit("Mine"))
+	await _until_replied(foes)
+	assert_array(foes).override_failure_message("the computer's only unit, after the choice:\n" + "\n".join(_t.lines)).is_equal([how == "yes"])
+	if how == "undone":
+		assert_bool(_unit("Mine").is_activated).is_false()
+		assert_int(_t.main._solo_pending_replies).override_failure_message("the undo has added a reply").is_zero()
+
+
+## The activation is taken back and the table is replaced before the frame ends: the reply that was owed there is not played on the new one.
+func test_an_owed_reply_does_not_reach_another_table() -> void:
+	await _chooses("Mine", true)
+	_t.main._solo_pending_replies = 1
+	var foes := _replies_seeing(_unit("Other"))
+	_t.main.radial_menu_controller.card_toggle_activation(_unit("Mine"))
+	assert_object(SoloHarness.targeting_unit(_t.main)).override_failure_message("fixture: the choice is not over yet").is_null()
+	_t.main._table_generation += 1
+	await get_tree().create_timer(3.0).timeout
+	assert_array(foes).override_failure_message("a reply on another table:\n" + "\n".join(_t.lines)).is_empty()
+	assert_int(_t.main._solo_pending_replies).is_equal(1)
+
+
+## The unit whose player chooses is destroyed, or taken back to its army tray: nobody is left who could choose, and that is a no. The
+## computer replies once, the partner may begin, and nothing is handed on, also when the player clicks a unit on offer in the same frame.
+func test_a_unit_that_is_gone_hands_on_nothing(how: String, alone: bool, clicks: bool, test_parameters := [["destroyed", false, false],
+		["destroyed", true, false], ["tray", true, false], ["destroyed", true, true], ["tray", true, true]]) -> void:
+	await _chooses("Mine", alone)
+	var mine := _unit("Mine")
+	var other := _unit("Other")
+	await _t.prepare_pick(other)
+	var foes := _replies_seeing(other)
+	if how == "tray":
+		var tray := Node3D.new()
+		tray.set_meta("tray_size", Vector2(1.0, 1.0))
+		_t.main.add_child(tray)
+		tray.global_position = Vector3(3.0, 0.0, 0.0)
+		_t.main.opr_army_manager.army_trays[1] = tray
+		for m: ModelInstance in mine.models:
+			m.node.global_position = tray.global_position
+	else:
+		for m: ModelInstance in mine.models:
+			m.apply_damage(9)
+	if clicks:
+		assert_object(SoloHarness.targeting_unit(_t.main)).override_failure_message("fixture: a frame went by before the click").is_same(mine)
+		assert_bool(await SoloHarness.click_target(_t.main, other)).is_true()
+	await _until_replied(foes)
+	assert_object(SoloHarness.targeting_unit(_t.main)).override_failure_message("the choice stands:\n" + "\n".join(_t.lines)).is_null()
+	assert_array(foes).override_failure_message("one reply:\n" + "\n".join(_t.lines)).is_equal([false])
+	assert_bool(other.was_activated_via_coordinate()).is_false()
+	assert_int(_t.main._solo_pending_replies).is_zero()
+	if not alone:
+		assert_str(_asks(1, "Theirs")).is_empty()
+
+
+## The mark of the unit whose player chooses is taken back, or the round goes on: the choice is over. Esc finds nothing, the computer
+## owes nothing for it, and the next unit begins; the unit itself begins anew and is asked again.
+func test_the_choice_ends_with_its_activation(alone: bool, how: String, test_parameters := [[false, "undone"], [true, "undone"], [true, "again"], [false, "round"], [true, "round"]]) -> void:
+	await _chooses("Mine", alone)
+	var mine := _unit("Mine")
+	var other := _unit("Other")
+	var foes := _replies_seeing(other)
+	if how == "round":
+		_t.main._do_next_round()
+	else:
+		await _t.main.radial_menu_controller.card_toggle_activation(mine)
+	await _t.runner.simulate_frames(10)
+	assert_object(SoloHarness.targeting_unit(_t.main)).override_failure_message("the choice stands:\n" + "\n".join(_t.lines)).is_null()
+	assert_int(_t.count("Coordinate: hand-off cancelled — " + ("round ended" if how == "round" else "activation undone"))).is_equal(1)
+	_no()
+	await get_tree().create_timer(1.5).timeout
+	assert_int(_t.count("Coordinate: Mine declines the hand-off — its activation ends here")).override_failure_message("Esc answers a choice that is over").is_zero()
+	if how == "round":
+		assert_int(_t.main.opr_army_manager.current_round).is_equal(2)
+		return
+	assert_array(foes).override_failure_message("a reply to nothing:\n" + "\n".join(_t.lines)).is_empty()
+	var next := mine if how == "again" else other
+	assert_bool(await _t.start(next)).override_failure_message("\n".join(_t.lines)).is_true()
+	(func() -> void: await _t.end(next)).call()
+	await _t.runner.simulate_frames(10)
+	assert_object(SoloHarness.targeting_unit(_t.main)).is_same(mine if how == "again" else null)
+	_no()
+	await _until_replied(foes)
+	assert_array(foes).override_failure_message("one reply:\n" + "\n".join(_t.lines)).is_equal([how != "again"])
+
+
+## The player who chooses starts no other unit meanwhile either: at the host's table, at a guest's, and alone against the computer.
+func test_the_player_who_chooses_begins_nothing_else(called: String, alone: bool, test_parameters := [["Mine", false], ["Theirs", false], ["Mine", true]]) -> void:
+	await _chooses(called, alone)
+	var other := "Friend" if called == "Theirs" else "Other"
+	_press(other)
+	await _t.runner.simulate_frames(10)
+	_untouched(other)
+	assert_array(_sent("activation_ask")).override_failure_message("the host is asked for a second start").is_empty()
+	assert_int(_t.count("Coordinate: choose a friendly unit or decline first")).is_equal(1)
+	assert_object(SoloHarness.targeting_unit(_t.main)).override_failure_message("the choice is gone").is_same(_unit(called))
+
+
+## The room went to manual rules while the guest was choosing. Its End comes after that, and nothing stays reserved here.
+func test_an_end_after_the_switch_to_manual_rules_frees_the_start() -> void:
+	await _table(false)
+	_t.main.solo_ai_slots = {}
+	_t.main.opr_army_manager.rules_automation = RulesAutomation.Level.AUTOMATIC
+	var theirs := _unit("Theirs")
+	_t.net.command_received.emit("activation_start", {"unit": theirs.unit_id, "nr": 1, "round": 1, "table": _t.net.table_number.wire()}, GUEST)
+	_t.net.command_received.emit("table_stands", {"attempt": _t.net.table_number.sent_to([GUEST]), "choosing": theirs.unit_id}, GUEST)
+	assert_bool(_t.main.set_rules_automation(RulesAutomation.Level.MANUAL, "Ada")).is_true()
+	assert_str(str(CoreActivation.told_start(GUEST).get("unit", ""))).is_equal(theirs.unit_id)
+	_t.net._on_raw_command(GUEST, MPCommand.encode("rpc", 1, {"m": "sync_unit_activation", "a": [theirs.unit_id, true, 1, 1]},
+		_t.net.table_number.wire()))
+	await _t.runner.simulate_frames(3)
+	assert_bool(theirs.is_activated).is_true()
+	assert_dict(CoreActivation.told_start(GUEST)).is_empty()
+
+
 ## Nobody is there to end it: the player reads that, and not that somebody without a name plays on.
 func test_a_start_whose_player_was_lost_says_so() -> void:
 	await _table(false)

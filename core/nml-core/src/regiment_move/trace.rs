@@ -49,7 +49,7 @@ pub fn preview(state: &State, u: usize, statics: &[UnitStatic], terrain: &Terrai
         .all(|p| step((p.centre[0] - b.centre[0]).hypot(p.centre[2] - b.centre[2]) / crate::IN2M)));
     let show = |band: f64| {
         let named = target.map(|v| (v, band + PLAYER_DROP_SLACK_IN));
-        follow(state, u, &statics[state.roster.profile[u]], terrain, half_m, mode, band, trace, named, stepping)
+        follow(state, u, &statics[state.roster.profile[u]], terrain, half_m, mode, band, trace, named, stepping, rolled)
     };
     // a named Charge is held to the band at that enemy (`follow` refuses a target that is none)
     let Some(charge) = target.filter(|&v| mode == Mode::Charge && v < state.units() && !state.positions[v].is_empty())
@@ -70,7 +70,7 @@ pub fn preview(state: &State, u: usize, statics: &[UnitStatic], terrain: &Terrai
 
 #[allow(clippy::too_many_arguments)]
 fn follow(state: &State, u: usize, us: &UnitStatic, terrain: &Terrain, half_m: [f64; 2], mode: Mode,
-               band_in: f64, trace: &[Pose], target: Option<(usize, f64)>, stepping: bool) -> Result<Preview, &'static str> {
+               band_in: f64, trace: &[Pose], target: Option<(usize, f64)>, stepping: bool, rolled: f64) -> Result<Preview, &'static str> {
     let rules_epoch = state.command_epoch;
     let since = if target.is_some() { acts::PENDING_EPOCH_AOFR_CHARGE_ALIGN } else { acts::PENDING_EPOCH_AOFR_BLOCK_MOVE };
     if !acts::rule_on(rules_epoch, since) { return Err("block movement is unavailable at this rules epoch"); }
@@ -101,7 +101,9 @@ fn follow(state: &State, u: usize, us: &UnitStatic, terrain: &Terrain, half_m: [
         })
     };
     let cap = crate::mv::step::DIFFICULT_MOVE_CAP_IN;
-    let initial = if full > cap && capped_here(state) { cap } else { full };
+    // the rolled inches are a move of their own: only what follows them is held to the cap (`start_step`)
+    let own = crate::activation::start_step::own_move_in(rolled, rules_epoch);
+    let initial = if full > cap && own <= 0. && capped_here(state) { cap } else { full };
     let mut out = Preview { accepted: vec![], pose: from, target_pose: None, spent_in: 0., left_in: initial, spent_rad: 0., left_rad: turn, reason: None };
     let mut previous = None;
     let prefix = |mv: &BlockMove, prior: Option<BlockPath>| {
@@ -115,7 +117,9 @@ fn follow(state: &State, u: usize, us: &UnitStatic, terrain: &Terrain, half_m: [
         {
             return Err(format!("{}: the block leaves the table", us.name));
         }
-        let walk = block_terrain(state, u, &us.name, seams, terrain, mv)?;
+        let own = if mv.path.ahead() { own } else { own / 2. };
+        let cap = cap + own;
+        let walk = block_terrain(state, u, &us.name, seams, terrain, mv, own)?;
         let spent = walk.walked_in.iter().copied().fold(0., f64::max);
         // Reconstructing the centre from a rotated front anchor can leave sub-epsilon drift.
         let spent = if spent * crate::IN2M <= EPS_M { 0. } else { spent };
@@ -125,7 +129,7 @@ fn follow(state: &State, u: usize, us: &UnitStatic, terrain: &Terrain, half_m: [
         // A pivot is free even after a long clear leg. Only a further walk starts on the turned bases.
         let [x, _, z] = path.to.centre;
         let at_pivot = path.turn_rad.abs() > EPS_RAD && (x - path.pivot_m[0]).hypot(z - path.pivot_m[2]) <= EPS_M;
-        let capped = limit > cap && (spent == 0. || at_pivot) && super::stood(state, u, path.to).is_some_and(|st| capped_here(&st));
+        let capped = limit > cap && (spent == 0. || at_pivot) && spent >= own && super::stood(state, u, path.to).is_some_and(|st| capped_here(&st));
         let usable = if capped { cap } else { limit };
         out.spent_in = spent;
         out.left_in = (usable - spent).max(0.);
@@ -145,7 +149,7 @@ fn follow(state: &State, u: usize, us: &UnitStatic, terrain: &Terrain, half_m: [
         if let Some((v, reach)) = target {
             let judged = |at: Pose| {
                 let frame = crate::regiment::Block { centre: at.centre, facing_rad: at.facing_rad, ..start };
-                let pose = crate::activation::BlockPose { anchor: frame.to_world([0., frame.half_extents[1]]), facing_rad: frame.facing_rad, ranks: None };
+                let pose = crate::activation::BlockPose { anchor: frame.to_world([0., frame.half_extents[1]]), facing_rad: frame.facing_rad, ranks: None, walk: None };
                 crate::mv::block::placed_charge(state, terrain, u, v, &pose, reach, rules_epoch).ok_or_else(|| "not a regiment block".to_string())?
             };
             let end = match crate::mv::block::with_charge_ground(state, terrain, u, v, reach, rules_epoch, |ground, name, holds| {
@@ -200,7 +204,7 @@ mod tests {
             cell_params: CellParams { table_size_feet: [6., 4.], grid_size_inches: 3., inches_to_meters: IN2M, ..Default::default() },
             ..Default::default()
         });
-        super::follow(st, 0, &us, &terrain, [1.; 2], mode, 6., poses, target, false)
+        super::follow(st, 0, &us, &terrain, [1.; 2], mode, 6., poses, target, false, 0.)
     }
 
     #[test]
@@ -208,7 +212,7 @@ mod tests {
         let st = board();
         let us = crate::unit::UnitStatic::build(&mut Default::default(), st.profile(0));
         let turn = |deg, half| super::follow(&st, 0, &us, &crate::terrain::Terrain::absent(),
-            [half, 1.], Mode::Hold, 0., &[pose(0., 0., deg)], None, false).unwrap();
+            [half, 1.], Mode::Hold, 0., &[pose(0., 0., deg)], None, false, 0.).unwrap();
         for deg in [-90., 90., 180.] {
             assert!(turn(deg, 0.015).reason.is_some(), "corner leaves during {deg} degrees");
             assert!(turn(deg, 0.0125 * 2_f64.sqrt()).reason.is_none());

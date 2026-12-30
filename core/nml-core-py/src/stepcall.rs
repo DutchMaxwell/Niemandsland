@@ -162,7 +162,8 @@ fn input_of(v: &Value) -> Option<Input> {
                 Some(p) => {
                     let a = coords(p.get("anchor")?, 3)?;
                     Some(nmlcore::activation::BlockPose { anchor: [a[0], a[1], a[2]], facing_rad: p.get("facing")?.as_f64()?,
-                        ranks: p.get("ranks").and_then(|v| v.as_u64()).and_then(|n| u8::try_from(n).ok()) })
+                        ranks: p.get("ranks").and_then(|v| v.as_u64()).and_then(|n| u8::try_from(n).ok()),
+                        walk: p.get("walk").and_then(|w| { let a = coords(w.get("anchor")?, 3)?; Some(([a[0], a[1], a[2]], w.get("facing")?.as_f64()?)) }) })
                 }
             };
             Input::Placed { at, trails, pose, free: o.get("free").and_then(Value::as_bool).unwrap_or(false) }
@@ -223,11 +224,17 @@ pub fn refused(index: usize, reason: &str) -> Value {
 pub fn run(statics: &[UnitStatic], state: &State, unit: &str, terrain: &Terrain, seams: Seams, t: &[Input], enforce: bool) -> (Value, Option<State>) {
     let mut next = None;
     let out = match step_activation(statics, state, unit, terrain, seams, t, enforce) {
-        ActStep::NeedRoll { index, faces, kind, count, target, owner, owner_key, lines, landings } => json!({
-            "step": "need_roll", "index": index as i64, "faces": faces as i64, "kind": kind, "count": count,
-            "target": target, "owner": owner, "owner_key": owner_key,
-            "lines": lines_of(&lines), "landings": landings_of(state, &landings),
-        }),
+        ActStep::NeedRoll { index, faces, kind, count, target, owner, owner_key, caster_slot, strike, lines, landings } => {
+            let mut out = json!({
+                "step": "need_roll", "index": index as i64, "faces": faces as i64, "kind": kind, "count": count,
+                "target": target, "owner": owner, "owner_key": owner_key, "strike": strike.map_or(-1, |n| n as i64),
+                "lines": lines_of(&lines), "landings": landings_of(state, &landings),
+            });
+            if let Some(slot) = caster_slot {
+                out["caster_slot"] = json!(slot);
+            }
+            out
+        }
         ActStep::Open => json!({"step": "open"}),
         // P4.0-5 / CC-9a: the same answer shape as the Godot seam's `need_choice`, with lines and landings before the choice.
         ActStep::NeedChoice { id, options, owner, wounds, deadly, lines, landings, parry, payers } => {

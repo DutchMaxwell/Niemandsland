@@ -175,7 +175,7 @@ fn a_hold_after_a_hop_keeps_both_dangerous_endpoints() {
         let pose = landed.regiment[0].unwrap();
         let mut tray = crate::dice::Tray::supplied(vec![vec![6; dice as usize]]);
         tray.place(landed.positions[0].clone(), vec![]);
-        tray.place_pose(crate::activation::BlockPose { anchor: pose.anchor, facing_rad: pose.facing_rad, ranks: None });
+        tray.place_pose(crate::activation::BlockPose { anchor: pose.anchor, facing_rad: pose.facing_rad, ranks: None, walk: None });
         let (end, shot) = crate::sim::resolve_stochastic_tray_on_board(&statics, &st, &act, &t, seams,
             &mut crate::rng::GodotRng::new(0), &mut tray).unwrap();
         assert_eq!(end.moved_round[0], st.moved_round[0]);
@@ -194,7 +194,7 @@ fn player_turn_dice(t: &Terrain) -> [i64; 2] {
     let (st, statics, seams) = walk_fixture(&turn_start(), NEW);
     let end = computer_turn(0.04, &board()).0;
     let pose = end.regiment[0].unwrap();
-    let pose = BlockPose { anchor: pose.anchor, facing_rad: pose.facing_rad, ranks: None };
+    let pose = BlockPose { anchor: pose.anchor, facing_rad: pose.facing_rad, ranks: None, walk: None };
     let inputs = [Input::Begin, Input::Placed { at: end.positions[0].clone(), trails: vec![], pose: Some(pose), free: false },
         Input::Intent { kind: crate::sim::ADVANCE, shoot: None, split: None, charge: None, no_step: false, no_defender_step: false, teleport: None }];
     let activation = match step_activation(&statics, &st, &st.roster.keys[0], t, seams, &inputs, true) {
@@ -452,6 +452,53 @@ fn a_block_crossing_difficult_ground_moves_at_most_six_inches() {
     assert!(lines.iter().any(|l| l == "Difficult Terrain: u moves at most 6\""), "{lines:?}");
 }
 
+/// RED: the line named the limit of a leg that was given up, 9" beside a way of 13". It belongs to the leg that was taken.
+#[test]
+fn a_block_that_never_came_to_the_wood_stops_short_of_it() {
+    let mut st = table("aofr", 10);
+    st.walk_start = 3.0.into();
+    let limit = crate::acts::PENDING_EPOCH_START_STEP_LIMIT;
+    let short = "Difficult Terrain: u stops short of it";
+    // a wood from 2" and one from 14" before the front rank
+    for (rules_epoch, row, went_in, said) in [(limit, 13.0, 9.0, "Difficult Terrain: u moves at most 9\" (6\" and the 3.0\" rolled)"),
+        (limit - 1, 13.0, 6.0, "Difficult Terrain: u moves at most 6\""), (limit, 17.0, 13.125, short), (limit - 1, 17.0, 13.125, short)] {
+        let forest = piece_board(crate::terrain::FOREST, &[[11.0, row], [12.0, row]], &[], &[]);
+        let to = [0.0, 0.0, (20.0 * IN2M) as f32];
+        let land = MoveRules { rules_epoch }.plain_move(&st, &forest, 0, to, 15.0, true, true, crate::mv::FAST_PLANNER_GUARD).expect("a landing");
+        assert!((land.arc_in - went_in).abs() < 1e-3, "at {rules_epoch}, row {row}: {}", land.arc_in);
+        assert!(land.arc_in <= land.budget_in, "{} of {}", land.arc_in, land.budget_in);
+        assert_eq!(land.notes.lines, [said], "at {rules_epoch}, row {row}");
+    }
+}
+
+/// RED: a way shorter than the limit still named it, though the block never came to the wood. The wood is in the lane of the walking
+/// Hero, 6.5" ahead; a short wall 5.5" ahead lies under a flying model of the squad, which may cross it but not stand on it.
+#[test]
+fn a_block_held_by_a_wall_before_the_wood_names_no_limit() {
+    use super::charge_reach::{put as stand, BASE_IN};
+    let mut st = table("aofr", 5);
+    // the rank's front at -0.5", the wood's squares 0.1" inside the Hero's base
+    let (hero_x, z) = (BASE_IN / 2.0 - 0.1, -0.5 - BASE_IN / 2.0);
+    stand(&mut st, 1, 1, 1, [hero_x, z], 0.0);
+    st.regiment[1] = None;
+    stand(&mut st, 0, 5, 5, [hero_x - 2.0 * BASE_IN, z], 0.0);
+    let outer = (0..5).max_by(|&a, &b| st.positions[0][a][0].total_cmp(&st.positions[0][b][0])).unwrap();
+    st.positions[0].remove(outer);
+    (st.alive[0], st.attached, st.attached_to) = (4, std::rc::Rc::new(vec![vec![1], vec![], vec![], vec![]]), std::rc::Rc::new(vec![None, Some(0), None, None]));
+    std::rc::Rc::make_mut(&mut st.radii)[..2].clone_from_slice(&[vec![BASE / 2.0; 4], vec![BASE / 2.0]]);
+    super::charge_closing::flying(&mut st, 0);
+    let under = hero_x - 2.0 * BASE_IN;
+    let wall = [[[(under - 0.3) * IN2M, 5.0 * IN2M], [(under + 0.3) * IN2M, 5.0 * IN2M]]];
+    let forest = piece_board(crate::terrain::FOREST, &[[12.0, 14.0]], &wall, &[]);
+    let limit = crate::acts::PENDING_EPOCH_START_STEP_LIMIT;
+    for rules_epoch in [limit, limit - 1] {
+        let to = [(under * IN2M) as f32, 0.0, (30.0 * IN2M) as f32];
+        let land = MoveRules { rules_epoch }.plain_move(&st, &forest, 0, to, 12.0, true, true, crate::mv::FAST_PLANNER_GUARD).expect("a landing");
+        assert!((land.arc_in - 4.5).abs() < 1e-3, "at {rules_epoch}: {} {:?}", land.arc_in, land.notes.lines);
+        assert_eq!(land.notes.lines, ["Difficult Terrain: u stops short of it", "Terrain: u stops short - a model would stand on impassable terrain or on a wall"], "at {rules_epoch}");
+    }
+}
+
 /// RED on main: an intact building is Impassable; the block stops short of it.
 #[test]
 fn a_block_stops_short_of_a_building() {
@@ -500,7 +547,7 @@ fn a_hero_beside_the_block_counts_with_his_printed_base() {
     let st = at(edge);
     let mv = check(&st, 0, "a", ahead(edge), Mode::Advance, 6.0).unwrap();
     let seams = crate::sim::Seams { rules_epoch: NEW, ..Default::default() };
-    let inside = crate::regiment_terrain::block_terrain(&st, 0, "a", seams, &board(), &mv).map(|_| ());
+    let inside = crate::regiment_terrain::block_terrain(&st, 0, "a", seams, &board(), &mv, 0.0).map(|_| ());
     assert!(inside.is_ok(), "0.1\" inside the table: {inside:?}");
 }
 

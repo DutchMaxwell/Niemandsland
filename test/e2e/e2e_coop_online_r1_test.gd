@@ -71,7 +71,7 @@ class WiredNet extends "res://scripts/network_manager.gd":
 		callv(method, args)
 		_sender_override = 0
 
-	func move_objects_batch_networked(batch: Array) -> void:
+	func move_objects_batch_networked(batch: Array, _preview := false) -> void:
 		if owner_main == null or owner_main.object_manager == null:
 			return
 		var id_to_node: Dictionary = owner_main.object_manager.pieces_by_number()
@@ -162,19 +162,7 @@ func _boot_coop_pair(ai_seat: int) -> Dictionary:
 	Facade.wire_net_signals(hmain, hnet)
 	Facade.wire_net_signals(gmain, gnet)
 	for entry in [[hmain, hnet], [gmain, gnet]]:
-		var m: Node = entry[0]
-		var n: WiredNet = entry[1]
-		m.network_manager = n
-		m.radial_menu_controller.network_manager = n
-		m.object_manager._network_manager = n
-		m.solo_coop_table = true
-		m.opr_army_manager.rules_automation = RulesAutomation.Level.AUTOMATIC
-		m.opr_army_manager.game_phase = OPRArmyManager.GamePhase.PLAYING
-		SoloHarness.start(m, [ai_seat], host_seat)
-		m.solo_controller.network_manager = n
-		Facade.set_fast_ai(m, true)
-		Facade.set_batch(m, true)
-		Facade.set_auto_saves(m, true)
+		_play_on(entry[0], entry[1], ai_seat, host_seat)
 	_tables.append({"runner": hrun, "main": hmain, "net": hnet, "real_net": hreal})
 	_tables.append({"runner": grun, "main": gmain, "net": gnet, "real_net": greal})
 	return {
@@ -183,7 +171,51 @@ func _boot_coop_pair(ai_seat: int) -> Dictionary:
 	}
 
 
-## Spawn a mirrored unit on BOTH tables with identical unit_id and per-model network_id.
+func _play_on(m: Node, n: WiredNet, ai_seat: int, host_seat: int) -> void:
+	m.network_manager = n
+	m.radial_menu_controller.network_manager = n
+	m.object_manager._network_manager = n
+	m.solo_coop_table = true
+	m.opr_army_manager.rules_automation = RulesAutomation.Level.AUTOMATIC
+	m.opr_army_manager.game_phase = OPRArmyManager.GamePhase.PLAYING
+	SoloHarness.start(m, [ai_seat], host_seat)
+	m.solo_controller.network_manager = n
+	Facade.set_fast_ai(m, true)
+	Facade.set_batch(m, true)
+	Facade.set_auto_saves(m, true)
+
+
+## A second partner on seat 4 joins the pair's room: `_mirror_unit` places its units there too, under "w".
+func _add_watcher(pair: Dictionary) -> void:
+	var hnet: WiredNet = pair["hnet"]
+	var gnet: WiredNet = pair["gnet"]
+	var wrun: GdUnitSceneRunner = scene_runner(E2EBoot.MAIN_SCENE)
+	var wmain: Node = wrun.scene()
+	await wrun.simulate_frames(4)
+	var wreal: Node = wmain.network_manager
+	var wnet: WiredNet = auto_free(WiredNet.new())
+	wnet.is_host = false
+	wnet.host_seat = hnet.host_seat
+	wnet.my_slot = 4
+	wnet.my_peer = 43
+	wnet.owner_main = wmain
+	wnet.army_manager = wmain.opr_army_manager
+	wnet.table_number.take_over(hnet.table_number.wire())
+	hnet.connected_peers = [42, 43]
+	hnet.validated_peers[43] = true
+	for n: WiredNet in [hnet, gnet, wnet]:
+		n.peer_to_slot = {1: hnet.my_slot, 42: gnet.my_slot, 43: 4}
+		n.slot_to_peer = {hnet.my_slot: 1, gnet.my_slot: 42, 4: 43}
+		n.peers_by_id = {1: hnet, 42: gnet, 43: wnet}
+	Facade.wire_net_signals(wmain, wnet)
+	_play_on(wmain, wnet, pair["ai_seat"], pair["host_seat"])
+	_tables.append({"runner": wrun, "main": wmain, "net": wnet, "real_net": wreal})
+	pair["wmain"] = wmain
+	for t in _tables:   # loading the third scene has put the first table back into the deployment
+		t["main"].opr_army_manager.game_phase = OPRArmyManager.GamePhase.PLAYING
+
+
+## Spawn a mirrored unit on EVERY table with identical unit_id and per-model network_id.
 func _mirror_unit(pair: Dictionary, pid: int, uname: String, x_in: float, z_in: float,
 		rules: Array = [], weapon: Dictionary = {}, models: int = 3, tough: int = 1,
 		faction: String = "battle_brothers") -> Dictionary:
@@ -191,7 +223,9 @@ func _mirror_unit(pair: Dictionary, pid: int, uname: String, x_in: float, z_in: 
 	var base_nid := _next_net_id
 	_next_net_id += models + 2
 	var created := {}
-	for key in ["hmain", "gmain"]:
+	for key in ["hmain", "gmain", "wmain"]:
+		if not pair.has(key):
+			continue
 		var m: Node = pair[key]
 		var spec := {
 			"player": pid, "name": uname, "models": models, "x_in": x_in, "z_step_in": 1.2,
@@ -212,7 +246,7 @@ func _mirror_unit(pair: Dictionary, pid: int, uname: String, x_in: float, z_in: 
 					mi.node.reparent(m.object_manager)
 				mi.node.set_meta("network_id", base_nid + i)
 		created[key] = u
-	return {"id": uid, "h": created["hmain"] as GameUnit, "g": created["gmain"] as GameUnit}
+	return {"id": uid, "h": created["hmain"] as GameUnit, "g": created["gmain"] as GameUnit, "w": created.get("wmain") as GameUnit}
 
 
 func _wait_settled(pair: Dictionary, timeout_ms: int = 15000) -> void:
@@ -542,6 +576,33 @@ func test_partner_coordinate_undo_and_repick_pays_only_one_ai_reply(timeout := 1
 	_assert_tables_match(pair, [u_host, u_bearer, u_recv, u_ai_a, u_ai_b], "Coordinate undo+repick")
 
 
+## The chooser takes the bearer's activation back before the chosen unit begins: the mark on that unit is gone at all three tables,
+## also at the partner's who took no part in the choice.
+func test_a_hand_off_taken_back_leaves_no_mark_at_a_third_table(chooser: String, test_parameters := [["g"], ["h"]]) -> void:
+	var pair := await _boot_coop_pair(3)
+	await _add_watcher(pair)
+	var acting: Node = pair[chooser + "main"]
+	var other: Node = pair["gmain" if chooser == "h" else "hmain"]
+	Facade.set_batch(acting, false)
+	var seat := int(pair["guest_seat" if chooser == "g" else "host_seat"])
+	var u_bearer := _mirror_unit(pair, seat, "BearerW", -10.0, 0.0, ["Coordinate"], {}, 2, 1, "human_defense_force")
+	var u_recv := _mirror_unit(pair, seat, "RecvW", -10.0, 5.0, [], {}, 2, 1, "human_defense_force")
+	_mirror_unit(pair, 3, "AiW", 14.0, -4.0, [], {}, 2, 1)
+	await Facade.end_activation_via_radial(acting, other, u_bearer[chooser])
+	await (pair["hrun"] as GdUnitSceneRunner).simulate_frames(4)
+	await Facade.click_coordinate_receiver(acting, u_recv[chooser])
+	await (pair["hrun"] as GdUnitSceneRunner).simulate_frames(6)
+	for at: String in ["h", "g", "w"]:
+		assert_bool((u_recv[at] as GameUnit).was_activated_via_coordinate()).override_failure_message("fixture: no mark at " + at).is_true()
+		assert_bool((u_bearer[at] as GameUnit).is_activated).override_failure_message("fixture: the bearer is fresh at " + at).is_true()
+
+	await Facade.undo_activation_via_radial(acting, other, u_bearer[chooser])
+	await (pair["hrun"] as GdUnitSceneRunner).simulate_frames(6)
+	for at: String in ["h", "g", "w"]:
+		assert_bool((u_bearer[at] as GameUnit).is_activated).override_failure_message("the bearer is still spent at " + at).is_false()
+		assert_bool((u_recv[at] as GameUnit).was_activated_via_coordinate()).override_failure_message("the mark stays at " + at).is_false()
+
+
 ## R1 point b: after partner's Coordinate pick (before receiver starts), host has called
 ## CoreActivation.forget_end for the bearer and a save on the host holds the bearer spent.
 func test_partner_coordinate_forgets_start_and_host_save_holds_spent_bearer(timeout := 120000) -> void:
@@ -650,3 +711,101 @@ func test_guest_end_after_ambush_redeployment_brings_one_host_computer_reply(
 	assert_bool(SoloController.unit_in_reserve(u_guest["h"])).is_equal(leaves)
 	assert_bool(SoloController.unit_in_reserve(u_guest["g"])).is_equal(leaves)
 	_assert_tables_match(pair, [u_host, u_guest, u_ai_a, u_ai_b], "Ambush Re-Deployment leaves=%s" % str(leaves))
+
+
+## The guest's unit with Reinforcement, with its army profile (the copy is built from it), on both tables. Shaken by the last
+## activation, the host's: its player has the question on their own screen when this returns.
+func _partner_is_asked(pair: Dictionary, last: Dictionary) -> PromptCard:
+	for key: String in ["h", "g"]:
+		var m: Node = pair[key + "main"]
+		var src := OPRApiClient.OPRUnit.new()
+		src.name = "Carrier"
+		src.size = 3
+		src.quality = 4
+		src.defense = 4
+		src.base_size_round = 25
+		src.game_system = "gf"
+		src.special_rules.assign(["Tough(1)", "Reinforcement"])
+		var u: GameUnit = m.opr_army_manager.create_runtime_unit({"opr_unit": src, "faction_folder": "ratmen_clans"}, pair["guest_seat"],
+			range(3).map(func(i: int) -> Vector3: return Vector3((-8.0 + 1.2 * i) * 0.0254, 0.0, 0.0)), "spawn")
+		m.opr_army_manager.game_units.erase(u.unit_id)
+		u.unit_id = "u_carrier"
+		m.opr_army_manager.game_units[u.unit_id] = u
+		for i in u.models.size():
+			(u.models[i] as ModelInstance).node.set_meta("network_id", 5000 + i)
+		u.is_activated = true
+		u.is_shaken = true
+	SoloHarness.instant(pair["gmain"], false)   # the headless batch asks nobody
+	Facade.end_activation_via_radial(pair["hmain"], pair["gmain"], last["h"])
+	var until := Time.get_ticks_msec() + 10000
+	while _question(pair["gmain"]) == null and Time.get_ticks_msec() < until:
+		await get_tree().process_frame
+	return _question(pair["gmain"])
+
+
+func _question(m: Node) -> PromptCard:
+	for c in m.find_children("*", "CanvasLayer", true, false):
+		if c is PromptCard and c.title == "Reinforcement" and not c.is_queued_for_deletion():
+			return c
+	return null
+
+
+func _copies_of(m: Node) -> int:
+	return m.opr_army_manager.get_all_game_units().filter(func(u: GameUnit) -> bool:
+		return str(u.unit_properties.get("origin", "")) == "reinforcement").size()
+
+
+## The partner decides about a copy at the round's end and the host presses Next Round: the round waits, the copy comes.
+func test_next_round_waits_for_a_partners_question(timeout := 120000) -> void:
+	var pair := await _boot_coop_pair(3)
+	var last := _mirror_unit(pair, 1, "HostLast", -16.0, -6.0)
+	var foe := _mirror_unit(pair, 3, "Foe", 14.0, 4.0)
+	(foe["h"] as GameUnit).is_activated = true
+	(foe["g"] as GameUnit).is_activated = true
+	var card := await _partner_is_asked(pair, last)
+	assert_object(card).override_failure_message("fixture: the partner is not asked").is_not_null()
+	if card == null:
+		return
+	assert_bool(Facade.press_next_round(pair["hmain"])).override_failure_message("the host may press Next Round").is_false()
+	await (pair["hrun"] as GdUnitSceneRunner).simulate_frames(20)
+	assert_int(pair["hmain"].opr_army_manager.current_round).override_failure_message("the round closed under the question").is_equal(1)
+	assert_object(_question(pair["gmain"])).is_not_null()
+	SoloHarness.instant(pair["gmain"])   # the copy is placed without a click
+	card.resolve(true)
+	var until := Time.get_ticks_msec() + 15000
+	while _copies_of(pair["hmain"]) == 0 and Time.get_ticks_msec() < until:
+		await get_tree().process_frame
+	assert_int(pair["hmain"].opr_army_manager.current_round).is_equal(2)
+	assert_int(pair["gmain"].opr_army_manager.current_round).is_equal(2)
+	assert_int(_copies_of(pair["hmain"])).override_failure_message("the copy is lost").is_equal(1)
+
+
+## A mark is taken back at the host while the partner decides. The host's own unit may act again, the computer's acts again at once,
+## both in the same round.
+func test_a_mark_taken_back_under_a_partners_question_keeps_the_round(whose: String, test_parameters := [["player"], ["computer"]]) -> void:
+	var pair := await _boot_coop_pair(3)
+	var last := _mirror_unit(pair, 1, "HostLast", -16.0, -6.0)
+	var foe := _mirror_unit(pair, 3, "Foe", 14.0, 4.0)
+	(foe["h"] as GameUnit).is_activated = true
+	(foe["g"] as GameUnit).is_activated = true
+	var card := await _partner_is_asked(pair, last)
+	assert_object(card).override_failure_message("fixture: the partner is not asked").is_not_null()
+	if card == null:
+		return
+	var played: Array = []
+	pair["hmain"].solo_activation_done = func(_done: Variant) -> void: played.append(pair["hmain"].opr_army_manager.current_round)
+	var unit: GameUnit = last["h"] if whose == "player" else foe["h"]
+	pair["hmain"].radial_menu_controller.card_toggle_activation(unit)
+	assert_bool(unit.is_activated).override_failure_message("fixture: the mark stays").is_false()
+	card.resolve(false)
+	if whose == "computer":   # it acts, and the round is about to end once more
+		var until := Time.get_ticks_msec() + 15000
+		while (played.is_empty() or _question(pair["gmain"]) == null) and Time.get_ticks_msec() < until:
+			await get_tree().process_frame
+		assert_array(played).override_failure_message("the computer's unit does not act in this round").is_equal([1])
+		assert_object(_question(pair["gmain"])).override_failure_message("a new closing asks anew").is_not_null()
+	else:
+		await (pair["hrun"] as GdUnitSceneRunner).simulate_frames(60)
+		assert_array(played).is_empty()
+	assert_int(pair["hmain"].opr_army_manager.current_round).override_failure_message("the round closes over a unit that may act").is_equal(1)
+	assert_int(pair["gmain"].opr_army_manager.current_round).is_equal(1)

@@ -7,6 +7,7 @@ signal departure_processed
 const Boot := preload("res://test/e2e/e2e_boot.gd")
 const Import := preload("res://test/support/army_import_flow.gd")
 const ReplacedTable := preload("res://test/support/replaced_table_facade.gd")
+const PresenceFrames := preload("res://test/support/presence_frames.gd")
 const STOPPED := "The table was cleared. Import the army again."
 
 var _runner: GdUnitSceneRunner
@@ -181,7 +182,8 @@ func test_a_guests_clear_does_not_stop_the_host_import() -> void:
 	await Boot.settle(get_tree())
 	for child in _main.get_children():
 		assert_bool(child is PromptCard and not child.is_queued_for_deletion()).override_failure_message("the guest was asked to confirm").is_false()
-	assert_array(other.wire).override_failure_message("the guest's Clear Table sent something").is_empty()
+	var stray: Array = PresenceFrames.without_presence(other.wire)
+	assert_array(stray).override_failure_message("the guest's Clear Table sent something other than presence: %s" % str(stray)).is_empty()
 	var toast := _main.get_node_or_null("UI/SoloActionToast") as Label
 	assert_str(toast.text if toast != null and toast.visible else "").override_failure_message("nobody told the player").is_equal("Only the host clears the table.")
 	_seat(loader)

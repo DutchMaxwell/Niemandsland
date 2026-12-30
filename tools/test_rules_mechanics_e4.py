@@ -16,6 +16,7 @@ FIXTURE = ROOT / "test/fixtures/aofr_361_names.json"
 AOFR_RULES = ROOT / "assets/solo/rules_mechanics_aofr.json"
 AOF_RULES = ROOT / "assets/solo/rules_mechanics_aof.json"
 AOFR_SPELLS = ROOT / "assets/solo/spells_mechanics_aofr.json"
+CORE_SRC = ROOT / "core/nml-core/src"
 
 AOF_EPOCH = 216
 SPELL_EPOCH = 217
@@ -45,27 +46,11 @@ DIRECT_GRANT_TARGETS = {
 SPELL_EFFECT_KINDS = {"damage", "buff", "debuff", "utility"}
 SPELL_STATUSES = {"modeled", "castable"}
 
+# Direct core readers with no map row: the core answers these names itself at epoch 216+, so no row is
+# needed. Every other fixture name must have a live row at 216+ or one of the written buckets above.
 DIRECT_CORE_NAMES = set(
-    "Bravery Aura|Brutal|Counter in Melee Aura|Crossing Strike|Decimate|Demolish|"
-    "Dodge|Enhanced Angelic Blessing Buff|Enhanced Bestial|Enhanced Bestial Aura|"
-    "Enhanced Buccaneer|Enhanced Buccaneer Aura|Enhanced Changebound Aura|"
-    "Enhanced Cursed Undead|Enhanced Cursed Undead Buff|Enhanced Destroyer Aura|"
-    "Enhanced Empyrean Spirit Aura|Enhanced Harassing|Enhanced Harassing Aura|"
-    "Enhanced Havocbound|Enhanced Havocbound Aura|Enhanced Highborn|"
-    "Enhanced Highborn Aura|Enhanced Hold the Line Buff|Enhanced Lucky Aura|"
-    "Enhanced Lustbound|Enhanced Lustbound Aura|Enhanced Mischievous|"
-    "Enhanced Mischievous Aura|Enhanced Ossified|Enhanced Ossified Aura|"
-    "Enhanced Piercing Warrior|Enhanced Primal|Enhanced Primal Buff|"
-    "Enhanced Royal Warrior Aura|Enhanced Scurry|Enhanced Scurry Aura|"
-    "Enhanced Shadowborn Aura|Enhanced Sturdy Aura|Enhanced Vale Oath|"
-    "Enhanced Vale Oath Aura|Enhanced Versatile Warrior|Enhanced Vinci Tech|"
-    "Enhanced Vinci Tech Aura|Enhanced Warden|Enhanced Warden Aura|"
-    "Enhanced Wave-Step|Enhanced Wave-Step Aura|Enhanced Wild Veil Aura|Fracture|"
-    "Fragment|Grounded Defense|Grounded Defense Aura|Nimble|Obliterate|Pierce|"
-    "Piercing Charge|Piercing Charge Aura|Piercing Marksman Aura|Piercing Warrior|"
-    "Precision Charge|Puncture|Purge|Reap|Scourge|Smash|Spell Drain|"
-    "Spell Resistance|Spell Resistance Aura|Takedown when Shooting|"
-    "Versatile Expert|Vicious|Violent".split("|")
+    "Brutal|Enhanced Piercing Warrior|Enhanced Versatile Warrior|Nimble|"
+    "Piercing Warrior|Vicious|Violent".split("|")
 )
 
 EXPECTED_COPY_FOLDERS = {
@@ -98,7 +83,12 @@ EXPECTED_COPY_FOLDERS = {
     ),
     "Increased Shooting Range": ("ratmen",),
     "Piercing Charge Buff": ("common",),
-    "Piercing Marksman": ("havoc_dwarves",),
+    "Piercing Marksman": (
+        "havoc_dwarves",
+        "kingdom_of_angels",
+        "orcs",
+        "vampiric_undead",
+    ),
     "Quick Throw": (
         "dragon_empire",
         "duchies_of_vinci",
@@ -144,6 +134,17 @@ def _live_rule_names():
         for name, entry in section.items()
         if isinstance(entry, dict) and _active_rule_row(entry, AOF_EPOCH) is not None
     }
+
+
+def _core_rule_name_source(name):
+    needle = '"%s"' % name
+    for path in sorted(CORE_SRC.rglob("*.rs")):
+        if "tests" in path.relative_to(CORE_SRC).parts:
+            continue
+        for line in path.read_text(encoding="utf-8").splitlines():
+            if needle in line.split("//", 1)[0]:
+                return True
+    return False
 
 
 def _disposition(name, live_names):
@@ -236,6 +237,16 @@ def test_every_aofr_361_rule_name_has_exactly_one_disposition(name):
         assert _aofr_row(folder, name) == _expected_copy_row(folder, name), (name, folder)
 
 
+@pytest.mark.parametrize("name", sorted(DIRECT_CORE_NAMES))
+def test_direct_core_name_stands_in_core_and_has_no_live_row(name):
+    assert _core_rule_name_source(name), (
+        "%s is in DIRECT_CORE_NAMES but does not stand as a rule name in core/nml-core/src" % name
+    )
+    assert name not in _live_rule_names(), (
+        "%s has a live aofr row at epoch 216+ and must leave DIRECT_CORE_NAMES" % name
+    )
+
+
 def test_every_aofr_361_spell_name_has_an_epoch_217_row():
     spells_map = _load(AOFR_SPELLS)
     next_names = set()
@@ -269,6 +280,25 @@ def test_every_aofr_granted_name_resolves_to_a_known_rule():
                 if isinstance(row.get("next"), dict):
                     stack.append(row["next"])
     assert not missing, sorted(missing)
+
+
+def test_every_aofr_spell_granted_name_has_a_live_row_at_216():
+    live = _live_rule_names()
+    missing = set()
+
+    def walk(node):
+        if isinstance(node, dict):
+            target = node.get("grants_rule")
+            if isinstance(target, str) and target and target not in live:
+                missing.add(target)
+            for value in node.values():
+                walk(value)
+        elif isinstance(node, list):
+            for value in node:
+                walk(value)
+
+    walk(_load(AOFR_SPELLS))
+    assert not missing, "spell-granted names without a live aofr row at epoch 216+: %s" % sorted(missing)
 
 
 def test_aofr_rule_and_spell_factions_match_and_spell_classes_are_known():

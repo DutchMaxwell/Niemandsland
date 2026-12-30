@@ -15,8 +15,10 @@ const INCH := 0.0254
 const RECEIVE_DOORS := [["remote_activation_updated", "_on_remote_activation_updated"],
 	["turn_state_received", "_on_turn_state_received"], ["command_received", "_on_network_command"],
 	["remote_wounds_updated", "_on_remote_wounds_updated"], ["remote_round_advanced", "_on_remote_round_advanced"],
+	["remote_regiment_wounds_updated", "_on_remote_regiment_wounds_updated"],
 	["player_disconnected", "_on_player_left"], ["remote_spell_mods_updated", "_on_remote_spell_mods_updated"],
-	["left_as_guest", "_on_left_as_guest"], ["seat_settled", "_on_room_seat_settled"]]
+	["remote_objective_owner_updated", "_on_remote_objective_owner_updated"], ["left_as_guest", "_on_left_as_guest"],
+	["seat_settled", "_on_room_seat_settled"]]
 
 ## Every epoch a feature test pinned through `need_epoch` (the shipped-epoch gate reads it).
 static var pins: Array[int] = []
@@ -34,6 +36,8 @@ class WireNet extends "res://scripts/network_manager.gd":
 		wire.append({"t": type, "p": payload, "to": target_peer, "n": number_for(type, payload)})
 		if host_grants and type == "activation_ask" and payload.has("unit"):   # the host's table is not here to answer
 			command_received.emit("activation_answer", {"nr": payload["nr"], "no": ""}, 1)
+		if host_grants and type == "coordinate_activation":
+			command_received.emit("coordinate_answer", payload.merged({"yes": true}), 1)
 		return sends
 	var sends := true
 	var host_grants := true   # these suites play what one table does; whether the host grants a start has a suite of its own
@@ -378,6 +382,11 @@ func start(gu: GameUnit) -> bool:
 	return await E2EBoot.start_activation(main, gu)
 
 
+## The computer's Coordinate offer for `bearer`, as its activation asks it.
+func coordinate_ai(bearer: GameUnit) -> void:
+	await main._solo_try_coordinate_ai(bearer)
+
+
 ## The card's End activation.
 func end(gu: GameUnit) -> void:
 	await main.radial_menu_controller.card_end_activation(gu)
@@ -511,7 +520,8 @@ func show_deploy_turn() -> void:
 
 ## The human's "✓ Unit placed" in the guided deployment; true when the placement was taken (the unit is on record).
 func deploy_done(gu: GameUnit) -> bool:
-	main._solo_deploy_human_done_one()
+	var seat: int = main._deploy_local_press_seat()
+	main._solo_deploy_human_done_one(seat, main._solo_deploy_presence(seat)["placed"])
 	await runner.simulate_frames(2)
 	return (main._solo_deploy_fsm.get("human_placed", {}) as Dictionary).has(gu.unit_id)
 
@@ -528,6 +538,17 @@ func toast_shows(needle: String) -> bool:
 		if c is Label and (c as Label).text.contains(needle):
 			return true
 	return false
+
+
+## An open card has a label with these words.
+func card_says(words: String) -> bool:
+	return main.get_children().any(func(c: Node) -> bool: return c is PromptCard and c.visible and not c.is_queued_for_deletion() \
+		and c.find_children("*", "Label", true, false).any(func(l: Label) -> bool: return l.text.contains(words)))
+
+
+## A card with this title is open.
+func card_open(title: String) -> bool:
+	return main.get_children().any(func(c: Node) -> bool: return c is PromptCard and c.title == title and c.visible and not c.is_queued_for_deletion())
 
 
 ## O seat: a human guest (peer 2) holds slot 2 - its units' owner choices go over the wire; `timeout_s` bounds the wait.
