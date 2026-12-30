@@ -68,7 +68,7 @@ func before_test() -> void:
 	SoloHarness.auto_saves(_main)
 	SoloHarness.fast(_main)
 	_main._autosave_controller.set_lesson_paused(true)
-	_a = _human("Rifles", 10, 0.0, 901)
+	_a = _human("Rifles", 10, -6.0, 901)   # off the exact table centre, which reads as "no table point" for a press
 	_b = _human("Scouts", 3, -14.0, 951)
 	_foe = ParityTable._make_unit(_main, SIDE.merged({"player": 2, "name": "Def", "models": 5, "x_in": 12.0}),
 		{"name": "Rifle", "range_in": 24, "attacks": 1, "count": 5, "rules": []})
@@ -119,17 +119,19 @@ func _frames(method: String) -> Array:
 	return _net.sent.filter(func(f: Dictionary) -> bool: return f["m"] == method)
 
 
-## A real drag of the whole unit `dx_in` inches along +x, landed (the drop tween done).
-func _drag(u: GameUnit, dx_in: float) -> void:
+## A real drag of the whole unit `dx_in` inches along +x, landed (the drop tween done): the press by the drag machine's own
+## door, the pointer's motion and the release as real events. `with_unit` is selected along with it.
+func _drag(u: GameUnit, dx_in: float, with_unit: GameUnit = null) -> void:
 	var om: Node3D = _main.object_manager
 	om._deselect_all()
-	for m in u.models:
+	for m in u.models + (with_unit.models if with_unit != null else []):
 		om._add_to_selection((m as ModelInstance).node)
 	var a: Node3D = (u.models[0] as ModelInstance).node
 	om._start_dragging(_screen(a.global_position.x, a.global_position.z))
-	om._update_drag(_screen(a.global_position.x + dx_in * INCH, a.global_position.z))
+	var px := _screen(a.global_position.x + dx_in * INCH, a.global_position.z)
+	E2EBoot.motion_canvas(_main.get_viewport(), px, Vector2.ZERO, MOUSE_BUTTON_MASK_LEFT)
 	await _runner.simulate_frames(1)
-	om._stop_dragging()
+	E2EBoot.click_canvas(_main.get_viewport(), px, false)
 	await _runner.simulate_frames(3)
 	await DropLanding.landed(get_tree(), u.models.map(func(m: ModelInstance) -> Node3D: return m.node))
 	await get_tree().create_timer(0.3).timeout   # a new drop id (a millisecond stamp) for the next drag
@@ -228,21 +230,21 @@ func test_card_start_rechecks_the_current_computer_seat() -> void:
 	assert_bool(CoreActivation.session_open(_a.unit_id)).is_false()
 
 
-## (a) A unit that was not started cannot be dragged: nothing moves and the game says to activate it first, once (log and
-## toast). After the card's Activate the same drag moves it and stamps it moved.
+## (a) A unit that was not started is not moved by a press: under half an inch nothing happens. Carried further, the drag
+## starts the activation once and only then moves it and stamps it moved.
 func test_a_unit_that_was_not_started_moves_only_after_activate() -> void:
 	var at := _poses(_a)
-	await _drag(_a, 4.0)
+	await _drag(_a, 0.3)
 	assert_array(_poses(_a)).override_failure_message("an un-activated unit moved").is_equal(at)
-	assert_int(_lines("Activate Rifles first.")).override_failure_message("lines: %s" % [_main.battle_log.entries().slice(-3)]).is_equal(1)
+	assert_bool(CoreActivation.session_open(_a.unit_id)).is_false()
 	assert_bool(_a.unit_properties.has("moved_round")).is_false()
-	await _main.radial_menu_controller.card_start_activation(_a)
+	await _drag(_a, 4.0)
 	assert_bool(CoreActivation.session_open(_a.unit_id)).is_true()
 	assert_bool(_a.is_activated).override_failure_message("the Start spent the unit").is_false()
-	await _drag(_a, 4.0)
 	assert_array(_poses(_a)).override_failure_message("the started unit did not move").is_not_equal(at)
 	assert_int(int(_a.unit_properties.get("moved_round", -1))).is_equal(1)
-	assert_int(_lines("Activate Rifles first.")).override_failure_message("a second refusal").is_equal(1)
+	assert_int(_lines("Rifles begins its activation.")).is_equal(1)
+	assert_int(_lines("Activate Rifles first.")).override_failure_message("a drag that only lacks its Start was refused").is_equal(0)
 
 
 func _notice_visible(text: String) -> bool:
@@ -253,7 +255,7 @@ func _notice_visible(text: String) -> bool:
 
 
 func test_activate_retires_its_own_advice_but_keeps_the_log() -> void:
-	await _drag(_a, 1.0)
+	await _drag(_a, 1.0, _b)   # two units lack more than a Start: held, and the first is named
 	await _present(_a)
 	assert_bool(_notice_visible("Activate Rifles first.")).is_true()
 	_press("Activate")
@@ -266,8 +268,8 @@ func test_activate_retires_its_own_advice_but_keeps_the_log() -> void:
 
 
 func test_activate_preserves_newer_advice_for_another_unit() -> void:
-	await _drag(_a, 1.0)
-	await _drag(_b, 1.0)
+	await _drag(_a, 1.0, _b)
+	await _drag(_b, 1.0, _a)
 	await _present(_a)
 	_press("Activate")
 	await _runner.simulate_frames(2)
@@ -275,12 +277,12 @@ func test_activate_preserves_newer_advice_for_another_unit() -> void:
 	assert_bool(_notice_visible("Activate Scouts first.")).is_true()
 
 
-## Live test 24.11. (LOG-SPAM): every click on a unit that was not started is a drag attempt, and each one wrote the same
-## "Activate <Unit> first." line (ten in a row in round 1). The toast answers every attempt; the log says it once a round.
-func test_repeated_clicks_on_a_unit_that_was_not_started_log_the_refusal_once() -> void:
+## Live test 24.11. (LOG-SPAM): every refused drag attempt wrote the same "Activate <Unit> first." line (ten in a row in
+## round 1). The toast answers every attempt; the log says it once a round.
+func test_repeated_refused_drags_log_the_refusal_once() -> void:
 	var at := _poses(_a)
 	for i in 3:
-		await _drag(_a, 4.0)
+		await _drag(_a, 4.0, _b)
 	assert_array(_poses(_a)).override_failure_message("an un-activated unit moved").is_equal(at)
 	assert_int(_lines("Activate Rifles first.")).override_failure_message("lines: %s" % [_main.battle_log.entries().slice(-4)]).is_equal(1)
 
