@@ -67,7 +67,7 @@ func _deploy() -> Array:
 	await _main._solo_deploy_begin_side(true)
 	for m in (hu[0] as GameUnit).models:   # the human's one phase unit, inside the frame
 		(m as ModelInstance).node.global_position = Vector3(0.0, 0.0, -20.0 * INCH)
-	_main._solo_deploy_human_done_one()
+	preload("res://test/support/coop_online_r3_facade.gd").deploy_done_one(_main)
 	return [ai, hu]
 
 
