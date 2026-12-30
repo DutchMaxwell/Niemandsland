@@ -1384,7 +1384,10 @@ pub(crate) fn walk_models(state: &State, si: usize, name: &str, hop_in: Option<f
             if path.len() > 2 && !straight_flight(&path) {
                 flight_error = Some("Aircraft must Advance in a straight line.");
             }
-            x = x.max(inch(a, b));
+            let flew = inch(a, b);
+            walk.used_in.push(flew);
+            paths.push(Vec::new());
+            x = x.max(flew);
             continue;
         }
         // L-RF1: nobody walks through or ends on a building (an intact house); Flying crosses it but may not end on it.
@@ -1502,16 +1505,14 @@ fn check_models(statics: &[UnitStatic], state: &State, moved: &State, si: usize,
         let mut own: Vec<_> = judged.iter().map(|(_, l)| (l.0, inches(l.4, l.3, l.2))).collect();
         own.dedup_by_key(|b| b.0);
         let mut band = ChargeBand::of_members(own);
-        if drop.mode == CHARGE {
-            model_allowance::per_mover(state, si, seams.rules_epoch, &mut band, |who, change| {
-                if let Some(i) = walked.iter().position(|&(w, c, _)| (w, c) == (who, change)) {
-                    let l = &judged[i].1;
-                    return inches(l.4, l.3, l.2);
-                }
-                let l = limit(who, change);
-                inches(l.4, l.3, l.2)
-            });
-        }
+        model_allowance::per_mover(state, si, seams.rules_epoch, &mut band, |who, change| {
+            if let Some(i) = walked.iter().position(|&(w, c, _)| (w, c) == (who, change)) {
+                let l = &judged[i].1;
+                return inches(l.4, l.3, l.2);
+            }
+            let l = limit(who, change);
+            inches(l.4, l.3, l.2)
+        });
         band
     };
     walk.bands = band(true);

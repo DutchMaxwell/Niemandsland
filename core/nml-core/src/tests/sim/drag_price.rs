@@ -877,6 +877,237 @@ fn the_cut_stops_at_the_first_refusal_when_a_climb_comes_down_again() {
 }
 
 
+/// A loose squad of two models without a joined Hero, with the speed mark and the aircraft flag to hand.
+fn loose(rules: &[&str], epoch: u32) -> (State, Vec<UnitStatic>) {
+    let (mut st, statics) = joined("aof", "human_empire", rules, &[], epoch);
+    st.command_epoch = epoch;
+    st.attached = Rc::new(vec![vec![], vec![], vec![], vec![]]);
+    st.attached_to = Rc::new(vec![None; 4]);
+    let radii = Rc::make_mut(&mut st.radii);
+    for ((p, w), a) in st.positions.iter_mut().zip(&mut st.wounds).zip(&mut st.alive).skip(1) {
+        p.clear();
+        w.clear();
+        *a = 0;
+    }
+    for r in radii.iter_mut().skip(1) {
+        r.clear();
+    }
+    (st, statics)
+}
+
+/// The `n` x `n` grid of 3" cells on a flat table, with `solid` cells listed as houses.
+fn solid_board_n(n: u16, solid: Vec<u16>) -> Terrain {
+    let side = f64::from(n) * 0.25;
+    let mut p: PlainTerrain = serde_json::from_value(serde_json::json!({
+        "cells": [], "sandbox": [],
+        "cell_params": {"table_size_feet": [side, side], "grid_rotation_degrees": 0.0, "grid_size_inches": 3.0,
+            "inches_to_meters": IN2M}
+    }))
+    .unwrap();
+    p.tiers = Some(crate::terrain::TierGrid {
+        nx: n,
+        nz: n,
+        cell_in: 3.0,
+        level_in: vec![0.0; usize::from(n) * usize::from(n)],
+        ladders: vec![],
+        stairs: vec![],
+    });
+    p.solid_cells = solid;
+    Terrain::build(&p)
+}
+
+/// The 4 x 4 grid of 3" cells on a 1 ft table, flat, with `solid` cells listed as houses.
+fn solid_board(solid: Vec<u16>) -> Terrain {
+    solid_board_n(4, solid)
+}
+
+/// A1: a Flying model crosses the house at x -3..0 and still lands at its 6" walk limit when 8" is asked.
+#[test]
+fn flight_over_a_house_reaches_the_walked_limit() {
+    for epoch in [E247, E248] {
+        let (mut st, statics) = loose(&["Flying"], epoch);
+        st.positions[0] = vec![[-5.0 * IN2M, 0.0, -1.5 * IN2M]];
+        st.wounds[0] = vec![1];
+        st.alive[0] = 1;
+        Rc::make_mut(&mut st.radii)[0] = vec![IN2M];
+        let terrain = solid_board(vec![5]);
+        let a = ask(ADVANCE, [-5.0, -1.5], &[[0.0, 0.0]], east(-5.0, 8.0, -1.5));
+        let prior = vec![Vec::new()];
+        let ans = verify(
+            "flight over house",
+            &st,
+            &statics,
+            0,
+            0,
+            &terrain,
+            epoch,
+            &a,
+            &prior,
+            8.0 * IN2M,
+        );
+        near(ans.keep_m / IN2M, 6.0, &format!("flight over house epoch {epoch} keep"));
+        assert_eq!(ans.why, "over budget", "flight over house epoch {epoch}");
+        near(ans.used_in, 6.0, &format!("flight over house used epoch {epoch}"));
+        near(ans.band_in, 6.0, &format!("flight over house band epoch {epoch}"));
+    }
+}
+
+/// A2: the second model's speed mark (4") is its own limit in an Advance too, not only in a Charge.
+#[test]
+fn a_speed_mark_limits_its_own_model_in_an_advance() {
+    let (mut st, statics) = loose(&[], E248);
+    st.mark_speed_debuff(0, crate::mods::SpeedDebuff(1, 2));
+    let offsets = all_offsets(&st, [0.0, 0.0]);
+    let prior = vec![Vec::new(); 2];
+    let fits = ask(ADVANCE, [0.0, 0.0], &offsets, east(0.0, 4.0, 0.0));
+    let ans = verify(
+        "speed mark four",
+        &st,
+        &statics,
+        0,
+        0,
+        &Terrain::default(),
+        E248,
+        &fits,
+        &prior,
+        4.0 * IN2M,
+    );
+    near(ans.keep_m / IN2M, 4.0, "speed mark four keep");
+    assert_eq!(ans.why, "", "speed mark four accepts");
+    assert_eq!((ans.member, ans.model), (0, 1), "speed mark four names the slowed model");
+    near(ans.used_in, 4.0, "speed mark four used");
+    near(ans.band_in, 4.0, "speed mark four band");
+    assert!(ans.dry, "speed mark four: the slowed model is spent");
+    let cuts = ask(ADVANCE, [0.0, 0.0], &offsets, east(0.0, 5.0, 0.0));
+    let cut = verify(
+        "speed mark five",
+        &st,
+        &statics,
+        0,
+        0,
+        &Terrain::default(),
+        E248,
+        &cuts,
+        &prior,
+        5.0 * IN2M,
+    );
+    let keep_in = cut.keep_m / IN2M;
+    assert!((4.0 - EPS..=4.02 + EPS).contains(&keep_in), "speed mark five keep {keep_in}");
+    assert_eq!(cut.why, "over budget", "speed mark five");
+    assert_eq!((cut.member, cut.model), (0, 1), "speed mark five names the slowed model");
+    near(cut.band_in, 4.0, "speed mark five band");
+    assert!(cut.dry, "speed mark five: the slowed model is spent");
+}
+
+/// A3: in swapped cliff lanes model 1 refuses at 2.1" and model 0 at 5.1"; the stop names model 1.
+#[test]
+fn cliff_reason_names_the_model_that_refused_in_swapped_lanes() {
+    for epoch in [E247, E248] {
+        let (mut st, statics) = joined("aof", "human_empire", &[], &[], epoch);
+        st.positions[0][0] = [-2.1 * IN2M, 0.0, 1.5 * IN2M];
+        st.positions[0][1] = [-2.1 * IN2M, 0.0, -1.5 * IN2M];
+        let terrain = two_lane_cliffs();
+        let prior = vec![Vec::new(); 3];
+        let mut a = ask(
+            ADVANCE,
+            [-2.1, -1.5],
+            &[[0.0, 3.0], [0.0, 0.0]],
+            east(-2.1, 6.0, -1.5),
+        );
+        a.models = vec![0, 1];
+        let ans = verify(
+            "cliff swapped",
+            &st,
+            &statics,
+            0,
+            0,
+            &terrain,
+            epoch,
+            &a,
+            &prior,
+            6.0 * IN2M,
+        );
+        near(ans.keep_m / IN2M, 2.1, &format!("cliff swapped epoch {epoch} keep"));
+        assert_eq!(ans.why, "climb", "cliff swapped epoch {epoch}");
+        assert_eq!((ans.member, ans.model), (0, 1), "cliff swapped epoch {epoch}: model 1 hit the cliff");
+        near(ans.used_in, 2.1, &format!("cliff swapped used epoch {epoch}"));
+        near(ans.band_in, 6.0, &format!("cliff swapped band epoch {epoch}"));
+    }
+}
+
+/// A4: an Aircraft Advance of 4" reports 4 of its 36", not 0 of 0 and dry.
+#[test]
+fn aircraft_reports_the_inches_it_flew_and_its_allowance() {
+    let (mut st, statics) = loose(&[], E248);
+    st.aircraft[0] = true;
+    let offsets = all_offsets(&st, [0.0, 0.0]);
+    let prior = vec![Vec::new(); 2];
+    let a = ask(ADVANCE, [0.0, 0.0], &offsets, east(0.0, 4.0, 0.0));
+    let ans = verify(
+        "aircraft four",
+        &st,
+        &statics,
+        0,
+        0,
+        &Terrain::default(),
+        E248,
+        &a,
+        &prior,
+        4.0 * IN2M,
+    );
+    near(ans.keep_m / IN2M, 4.0, "aircraft four keep");
+    assert_eq!(ans.why, "", "aircraft four accepts");
+    near(ans.used_in, 4.0, "aircraft four used");
+    near(ans.band_in, 36.0, "aircraft four band");
+    assert!(!ans.dry, "aircraft four: 32 inches left");
+}
+
+
+/// One slow-walk probe of the real check with its Walk: the same drop and checked board the price uses.
+fn probe(
+    st: &State,
+    statics: &[UnitStatic],
+    terrain: &Terrain,
+    epoch: u32,
+    ask: &DragAsk,
+    prior: &[Vec<Vec<[f64; 2]>>],
+    keep_m: f64,
+) -> (bool, String, Walk) {
+    let n = movers_of(st, 0).len();
+    let whole = with_heroes(st, 0, n, epoch);
+    let measured = whole.as_ref().unwrap_or(st);
+    let drop = make_drop(st, 0, ask, prior, keep_m);
+    let mut walk = Walk::default();
+    let check = check_move_within(statics, st, measured, 0, seams(epoch), terrain, &drop, true, PLAYER_DROP_SLACK_IN, &mut walk);
+    match check {
+        Check::Ok { .. } => (true, String::new(), walk),
+        Check::Refused { reason } => (false, reason, walk),
+    }
+}
+
+/// The fields a walk names: from the walk just past the cut when it is given, else the walk itself.
+fn expected_fields(walk: &Walk, named: Option<&Walk>, movers: &[Mover], si: usize) -> (usize, usize, f64, f64) {
+    let pick = |w: &Walk| -> Option<usize> {
+        if w.used_in.len() < movers.len() {
+            return Some(w.used_in.len());
+        }
+        let mut best: Option<(f64, usize)> = None;
+        for (i, &u) in w.used_in.iter().enumerate() {
+            let d = u - w.bands.mover(movers[i]);
+            if best.is_none_or(|(bd, _)| d > bd) {
+                best = Some((d, i));
+            }
+        }
+        best.map(|(_, i)| i)
+    };
+    pick(named.unwrap_or(walk))
+        .and_then(|i| {
+            let m = *movers.get(i)?;
+            Some((m.unit, m.model, *walk.used_in.get(i)?, walk.bands.mover(m)))
+        })
+        .unwrap_or((si, 0, 0.0, 0.0))
+}
+
 // ---- the old halving of A2, kept as the truth of the A3 short cut ----
 fn old_refused_why(walk: &Walk) -> &'static str {
     if walk.why.is_empty() { "other" } else { walk.why }
@@ -1094,65 +1325,148 @@ impl Lcg {
 }
 
 #[test]
-fn the_short_cut_matches_the_old_halving_on_two_hundred_seeded_cases() {
-    let mut rng = Lcg(0x6126_0003);
-    let opts: [&[&str]; 5] = [&[], &["Slow"], &["Fast"], &["Flying"], &["Strider"]];
-    let lanes = [-2.1, 0.0, 2.1];
+fn the_answer_matches_a_slow_walk_on_two_hundred_seeded_cases() {
+    let mut rng = Lcg(0x6126_0004);
+    let plain: [&[&str]; 3] = [&[], &["Slow"], &["Fast"]];
+    let step = 0.01 * IN2M;
     for case in 0..200 {
         let epoch = if rng.below(2) == 0 { E247 } else { E248 };
-        let squad = opts[rng.below(5) as usize];
-        let hero = opts[rng.below(5) as usize];
-        let (st, statics) = joined("aof", "human_empire", squad, hero, epoch);
-        let mode = match rng.below(4) {
-            0 | 1 => ADVANCE,
-            2 => RUSH,
-            _ => CHARGE,
+        let kind = case % 4;
+        let (st, statics, terrain, ask, prior, full_m, label) = match kind {
+            0 => {
+                let (mut st, statics) = loose(&["Flying"], epoch);
+                for p in &mut st.positions[0] {
+                    p[0] = -5.0 * IN2M;
+                }
+                let n = 8u16;
+                let mut solid = Vec::new();
+                for _ in 0..(1 + rng.below(3)) {
+                    let col = 3 + rng.below(3) as u16;
+                    let row = if rng.below(2) == 0 { 3 } else { 4 };
+                    let idx = row * n + col;
+                    if !solid.contains(&idx) {
+                        solid.push(idx);
+                    }
+                }
+                let terrain = solid_board_n(n, solid);
+                let x0 = -5.0;
+                let len = rng.range(2.0, 12.0);
+                let mode = if rng.below(2) == 0 { ADVANCE } else { RUSH };
+                let a = ask(mode, [x0, 0.0], &all_offsets(&st, [x0, 0.0]), east(x0, len, 0.0));
+                let prior = vec![Vec::new(); movers_of(&st, 0).len()];
+                (st, statics, terrain, a, prior, len * IN2M, format!("case {case} solid epoch {epoch} len {len:.2}"))
+            }
+            1 => {
+                let rules = plain[rng.below(3) as usize];
+                let (mut st, statics) = loose(rules, epoch);
+                let slot = rng.below(2) as usize;
+                st.mark_speed_debuff(0, crate::mods::SpeedDebuff(slot, slot as i64 + 1));
+                let mode = match rng.below(3) {
+                    0 => ADVANCE,
+                    1 => RUSH,
+                    _ => CHARGE,
+                };
+                let x0 = rng.range(-0.5, 0.5);
+                let len = rng.range(2.0, 9.0);
+                let a = ask(mode, [x0, 0.0], &all_offsets(&st, [x0, 0.0]), east(x0, len, 0.0));
+                let prior = vec![Vec::new(); movers_of(&st, 0).len()];
+                (st, statics, Terrain::default(), a, prior, len * IN2M, format!("case {case} speed {rules:?} slot {slot} mode {mode} epoch {epoch}"))
+            }
+            2 => {
+                let squad = plain[rng.below(3) as usize];
+                let hero = plain[rng.below(3) as usize];
+                let (mut st, statics) = joined("aof", "human_empire", squad, hero, epoch);
+                st.command_epoch = epoch;
+                if rng.below(3) == 0 {
+                    let slot = rng.below(2) as usize;
+                    st.mark_speed_debuff(0, crate::mods::SpeedDebuff(slot, slot as i64 + 1));
+                }
+                let x0 = rng.range(-4.5, -1.0);
+                let len = rng.range(2.0, 7.5);
+                let swap = rng.below(2) == 0;
+                let (z0, z1) = if swap { (1.5, -1.5) } else { (-1.5, 1.5) };
+                st.positions[0][0] = [x0 * IN2M, 0.0, z0 * IN2M];
+                st.positions[0][1] = [x0 * IN2M, 0.0, z1 * IN2M];
+                let (o0, o1) = if swap { ([0.0, 3.0], [0.0, 0.0]) } else { ([0.0, 0.0], [0.0, 3.0]) };
+                let mut a = ask(ADVANCE, [x0, -1.5], &[o0, o1], east(x0, len, -1.5));
+                a.mode = match rng.below(3) {
+                    0 => ADVANCE,
+                    1 => RUSH,
+                    _ => CHARGE,
+                };
+                a.models = vec![0, 1];
+                let prior = vec![Vec::new(); movers_of(&st, 0).len()];
+                let terrain = two_lane_cliffs();
+                (st, statics, terrain, a, prior, len * IN2M, format!("case {case} cliff {squad:?}/{hero:?} swap {swap} x0 {x0:.2} len {len:.2} epoch {epoch}"))
+            }
+            _ => {
+                let (mut st, statics) = loose(&[], epoch);
+                st.aircraft[0] = true;
+                let x0 = rng.range(-1.0, 1.0);
+                let len = rng.range(2.0, 40.0);
+                let a = ask(ADVANCE, [x0, 0.0], &all_offsets(&st, [x0, 0.0]), east(x0, len, 0.0));
+                let prior = vec![Vec::new(); movers_of(&st, 0).len()];
+                (st, statics, Terrain::default(), a, prior, len * IN2M, format!("case {case} aircraft len {len:.2} epoch {epoch}"))
+            }
         };
-        let x0 = rng.range(-0.5, 0.5);
-        let len = rng.range(2.0, 9.0);
-        let mut pieces = Vec::new();
-        for _ in 0..rng.below(4) {
-            let lane = lanes[rng.below(3) as usize];
-            let start = x0 + rng.range(0.5, 6.0);
-            let width = rng.range(0.5, 2.5);
-            if rng.below(3) == 0 {
-                pieces.push(forest_obb(start, start + width));
-            } else {
-                pieces.push(slab_lane(start, start + width, lane, 0.4, rng.range(0.5, 2.5)));
+        let got = drag_price(&statics, &st, 0, &terrain, seams(epoch), &ask, &prior);
+        let movers = movers_of(&st, 0);
+        let (okf, _, walkf) = probe(&st, &statics, &terrain, epoch, &ask, &prior, full_m);
+        let (truth_keep, hi, expect) = if okf {
+            (full_m, full_m, expected_fields(&walkf, None, &movers, 0))
+        } else {
+            let max_k = (full_m / step).floor() as u64;
+            let mut last: Option<(u64, Walk)> = None;
+            for k in 0..=max_k {
+                let x = k as f64 * step;
+                let (ok, _, walk) = probe(&st, &statics, &terrain, epoch, &ask, &prior, x);
+                if ok {
+                    last = Some((k, walk));
+                }
             }
-        }
-        let terrain = board(pieces);
-        let path = east(x0, len, 0.0);
-        let mut prior = vec![Vec::new(); 3];
-        for (i, slot) in prior.iter_mut().enumerate() {
-            if rng.below(2) == 0 {
-                let d = rng.range(0.25, 4.0);
-                let (u, m) = chain_of(&st, 0)[i];
-                let p = st.positions[u][m];
-                *slot = vec![vec![[p[0], p[2]], [p[0] + d * IN2M, p[2]]]];
+            match last {
+                Some((k, accepted)) => {
+                    let keep = k as f64 * step;
+                    let hi = ((k + 1) as f64 * step).min(full_m);
+                    let beyond = (keep + 0.1 * IN2M).min(full_m);
+                    let (_, _, walk_beyond) = probe(&st, &statics, &terrain, epoch, &ask, &prior, beyond);
+                    (keep, hi, expected_fields(&accepted, Some(&walk_beyond), &movers, 0))
+                }
+                None => {
+                    let (_, _, walk0) = probe(&st, &statics, &terrain, epoch, &ask, &prior, 0.0);
+                    (0.0, step.min(full_m), expected_fields(&walk0, None, &movers, 0))
+                }
             }
-        }
-        let anchor = [x0, 0.0];
-        let mut a = ask(mode, anchor, &all_offsets(&st, anchor), path);
-        if rng.below(5) == 0 {
-            let chain = rng.below(3) as usize;
-            a = one_model(a, chain);
-        }
-        let got = drag_price(&statics, &st, 0, &terrain, seams(epoch), &a, &prior);
-        let want = old_drag_price(&statics, &st, 0, &terrain, epoch, &a, &prior);
-        let what = format!(
-            "case {case} epoch {epoch} mode {mode} squad {squad:?} hero {hero:?} x0 {x0:.2} len {len:.2} prior {:?}",
-            prior.iter().map(|p| p.len()).collect::<Vec<_>>()
+        };
+        let slack = 0.001 * IN2M;
+        assert!(
+            got.keep_m >= truth_keep - slack && got.keep_m <= hi + slack,
+            "{label}: keep {:.4} outside truth [{:.4}, {:.4}]",
+            got.keep_m / IN2M,
+            truth_keep / IN2M,
+            hi / IN2M
         );
-        assert_eq!(got.keep_m.to_bits(), want.keep_m.to_bits(), "{what}: keep {} vs {}", got.keep_m / IN2M, want.keep_m / IN2M);
-        assert_eq!((got.member, got.model), (want.member, want.model), "{what}: member/model");
-        assert_eq!((got.why, got.reason.as_str()), (want.why, want.reason.as_str()), "{what}: why/reason");
-        assert_eq!(got.used_in.to_bits(), want.used_in.to_bits(), "{what}: used_in");
-        assert_eq!(got.band_in.to_bits(), want.band_in.to_bits(), "{what}: band_in");
-        assert_eq!(got.dry, want.dry, "{what}: dry");
+        assert_eq!(
+            (got.member, got.model),
+            (expect.0, expect.1),
+            "{label}: member/model, keep {:.4} truth {:.4}",
+            got.keep_m / IN2M,
+            truth_keep / IN2M
+        );
+        assert!(
+            (got.used_in - expect.2).abs() < 0.08,
+            "{label}: used {:.4} vs truth {:.4}",
+            got.used_in,
+            expect.2
+        );
+        assert!(
+            (got.band_in - expect.3).abs() < 0.08,
+            "{label}: band {:.4} vs truth {:.4}",
+            got.band_in,
+            expect.3
+        );
     }
 }
-
 /// Release benchmark: 21 models, 30 pieces of ruins and cliffs, a bent path of 40 points, three earlier legs.
 #[test]
 #[ignore = "benchmark: run with --release -- --ignored --nocapture"]

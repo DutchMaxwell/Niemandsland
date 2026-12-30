@@ -12,6 +12,8 @@ use crate::unit::UnitStatic;
 const CUT_STEPS: usize = 17;
 /// How far past the cut the refusal sentence is read (inches), as the truth test asks it.
 const BEYOND_IN: f64 = 0.1;
+/// How far the landing search steps back along the stroke (inches), the grid the truth walk uses.
+const BACK_IN: f64 = 0.01;
 
 #[derive(Debug, Clone, Default)]
 pub struct DragAsk {
@@ -83,41 +85,34 @@ fn bad(si_eff: usize) -> DragAnswer { DragAnswer { member: si_eff, dry: true, wh
 fn answer(
     keep_m: f64,
     walk: &Walk,
+    named: Option<&Walk>,
     why: &'static str,
     reason: String,
     movers: &[Mover],
     si: usize,
 ) -> DragAnswer {
-    let mut best: Option<(f64, usize, usize, f64, f64)> = None;
-    for (m, &u) in movers.iter().zip(&walk.used_in) {
-        let b = walk.bands.mover(*m);
-        let d = u - b;
-        if best.is_none_or(|(bd, ..)| d > bd) {
-            best = Some((d, m.unit, m.model, u, b));
-        }
-    }
-    let (member, model, used_in, band_in) = match best {
-        Some((_, member, model, used_in, band_in)) => (member, model, used_in, band_in),
-        None => (si, 0, 0.0, 0.0),
-    };
-    DragAnswer {
-        keep_m,
-        member,
-        model,
-        used_in,
-        band_in,
-        dry: !why.is_empty() || used_in >= band_in - 0.05,
-        why,
-        reason,
-    }
+    let (member, model, used_in, band_in) = refused(named.unwrap_or(walk), movers)
+        .and_then(|i| {
+            let m = *movers.get(i)?;
+            Some((m.unit, m.model, *walk.used_in.get(i)?, walk.bands.mover(m)))
+        })
+        .unwrap_or((si, 0, 0.0, 0.0));
+    DragAnswer { keep_m, member, model, used_in, band_in, dry: !why.is_empty() || used_in >= band_in - 0.05, why, reason }
 }
 
-/// The chain model the full refusal names: the one whose walk stopped first, else the one furthest past its band.
+/// The chain model a refusal names: the one whose walk stopped first (a truncated walk), else the one furthest past its band.
 fn refused(walk: &Walk, movers: &[Mover]) -> Option<usize> {
     if walk.used_in.len() < movers.len() {
         return Some(walk.used_in.len());
     }
-    (0..movers.len()).max_by(|&a, &b| (walk.used_in[a] - walk.bands.mover(movers[a])).total_cmp(&(walk.used_in[b] - walk.bands.mover(movers[b]))))
+    let mut best: Option<(f64, usize)> = None;
+    for (i, &u) in walk.used_in.iter().enumerate() {
+        let d = u - walk.bands.mover(movers[i]);
+        if best.is_none_or(|(bd, _)| d > bd) {
+            best = Some((d, i));
+        }
+    }
+    best.map(|(_, i)| i)
 }
 
 /// Price the common `path` of a drag of `si`: the longest prefix whose drop `check_move` accepts, and the model whose
@@ -160,7 +155,7 @@ pub fn drag_price(
         .sum();
     let flies: Vec<bool> = movers.iter().map(|m| state.aircraft[si_eff] || state.profile(m.unit).special_rules.iter().any(|r| r == "Flying")).collect();
     let ledges = crate::mv::step::ledges_by_flight(terrain, &flies, seams.rules_epoch);
-    let eval = |max_m: f64, only: Option<usize>| {
+    let eval = |max_m: f64, only: Option<usize>, landing: bool| {
         let stroke = prefix(&ask.path, max_m);
         let mut placed = Vec::with_capacity(n);
         let mut trails = Vec::with_capacity(n);
@@ -197,7 +192,7 @@ pub fn drag_price(
             exited: ask.exited,
             ..Default::default()
         };
-        let mut walk = Walk { only, ledges: Some(ledges.clone()), ..Default::default() };
+        let mut walk = Walk { only, ledges: Some(ledges.clone()), passing: !landing, ..Default::default() };
         let check = check_move_within(
             statics,
             state,
@@ -215,44 +210,82 @@ pub fn drag_price(
             Check::Ok { .. } => (true, String::new(), walk),
         }
     };
-    let (ok, _, fail) = eval(full, None);
+    let (ok, _, walk) = eval(full, None, true);
     if ok {
-        return answer(full, &fail, "", String::new(), &movers, si_eff);
+        return answer(full, &walk, None, "", String::new(), &movers, si_eff);
     }
-    let (ok0, reason0, walk0) = eval(0.0, None);
+    let (ok0, reason0, walk0) = eval(0.0, None, false);
     if !ok0 {
-        return answer(0.0, &walk0, refused_why(&walk0), reason0, &movers, si_eff);
+        return answer(0.0, &walk0, None, refused_why(&walk0), reason0, &movers, si_eff);
     }
-    let (mut bound, mut fail) = (full, fail);
-    for _ in 0..n {
-        let Some(m) = refused(&fail, &movers) else { break; };
-        if eval(bound, Some(m)).0 {
-            break;
-        }
+    let bisect = |only: Option<usize>| -> f64 {
         let (mut lo, mut hi) = (0.0, full);
         for _ in 0..CUT_STEPS {
             let mid = (lo + hi) / 2.0;
-            if eval(mid, Some(m)).0 {
+            if eval(mid, only, false).0 {
                 lo = mid;
             } else {
                 hi = mid;
             }
         }
-        if lo >= bound {
+        lo
+    };
+    let mut w = full;
+    let (okf, _, failf) = eval(full, None, false);
+    if !okf {
+        let mut done = false;
+        let (mut bound, mut fail) = (full, failf);
+        for _ in 0..n {
+            let Some(m) = refused(&fail, &movers) else { break; };
+            if eval(bound, Some(m), false).0 {
+                break;
+            }
+            let lo = bisect(Some(m));
+            if lo >= bound {
+                break;
+            }
+            let (ok_cut, _, walk_cut) = eval(lo, None, false);
+            if ok_cut {
+                w = lo;
+                done = true;
+                break;
+            }
+            (bound, fail) = (lo, walk_cut);
+        }
+        if !done {
+            w = bisect(None);
+        }
+    }
+    let (landed, _, walk_w) = eval(w, None, true);
+    if landed {
+        let beyond = (w + BEYOND_IN * INCHES_TO_METERS).min(full);
+        let (_, reason, walk_beyond) = eval(beyond, None, true);
+        return answer(w, &walk_w, Some(&walk_beyond), refused_why(&walk_beyond), reason, &movers, si_eff);
+    }
+    let step = BACK_IN * INCHES_TO_METERS;
+    let (mut hi, mut lo, mut good) = (w, None, Walk::default());
+    let mut k = (w / step).floor() as u64;
+    loop {
+        let x = k as f64 * step;
+        let (ok, _, walk) = eval(x, None, true);
+        if ok {
+            lo = Some(x);
+            good = walk;
             break;
         }
-        let (ok_cut, _, walk_cut) = eval(lo, None);
-        if ok_cut {
-            let beyond = (lo + BEYOND_IN * INCHES_TO_METERS).min(full);
-            let (_, reason_beyond, walk_beyond) = eval(beyond, None);
-            return answer(lo, &walk_cut, refused_why(&walk_beyond), reason_beyond, &movers, si_eff);
+        hi = x;
+        if k == 0 {
+            break;
         }
-        (bound, fail) = (lo, walk_cut);
+        k -= 1;
     }
-    let (mut lo, mut hi, mut good) = (0.0, full, walk0);
+    let Some(mut lo) = lo else {
+        let (_, reason0, walk0) = eval(0.0, None, true);
+        return answer(0.0, &walk0, None, refused_why(&walk0), reason0, &movers, si_eff);
+    };
     for _ in 0..CUT_STEPS {
         let mid = (lo + hi) / 2.0;
-        let (ok, _, walk) = eval(mid, None);
+        let (ok, _, walk) = eval(mid, None, true);
         if ok {
             lo = mid;
             good = walk;
@@ -261,6 +294,6 @@ pub fn drag_price(
         }
     }
     let beyond = (lo + BEYOND_IN * INCHES_TO_METERS).min(full);
-    let (_, reason_cut, walk_cut) = eval(beyond, None);
-    answer(lo, &good, refused_why(&walk_cut), reason_cut, &movers, si_eff)
+    let (_, reason, walk_beyond) = eval(beyond, None, true);
+    answer(lo, &good, Some(&walk_beyond), refused_why(&walk_beyond), reason, &movers, si_eff)
 }
