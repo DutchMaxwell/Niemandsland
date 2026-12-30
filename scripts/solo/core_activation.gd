@@ -1944,6 +1944,7 @@ static func drive(main, h: int, unit: GameUnit, transcript: Array, ai: bool,
 		if str(r.get("waits", "")) not in ["", str(_sessions.get(unit.unit_id, {}).get("late_speed", ""))]:
 			main._solo_spend_once_kind(unit, ["speed"], "", move_kind)   # cast after the move: the move used what the unit carried
 		var lines: Array = r.get("lines", [])
+		if not cx.is_empty(): cx["answer_owner"] = _roller_of(main, unit, transcript, str(r.get("owner", "")), str(r.get("owner_key", ""))) if str(r.get("step", "")) == "need_roll" and str(r.get("kind", "")) == "cast" else (_roller_of(main, unit, transcript, "", str(r.get("id", "")).get_slice(":", 2)) if str(r.get("step", "")) == "need_choice" and str(r.get("id", "")).begins_with("interference:") else null)
 		for i in range(printed, lines.size()):
 			var line: Dictionary = lines[i]
 			landed["drained"] = landed.get("drained", false) or str(line.get("rule", "")) == "drain"   # tokens taken by the core
@@ -2123,7 +2124,7 @@ static func drive(main, h: int, unit: GameUnit, transcript: Array, ai: bool,
 		if beat.is_valid() and mapped.is_empty():
 			await beat.call("throw", r, [])
 		if kind == "cast" and not cx.is_empty():
-			_name_cast_caster(main, cx, r)
+			_name_cast_caster(cx, r)
 			await _cast_throw(main, cx)
 		if known == null and kind == "defense" and roller != unit and not main._solo_is_ai_unit(roller) \
 				and main._solo_i_own_unit(roller):   # step 42 (O21): a local defender sees its saves coming, as on the table
@@ -2227,7 +2228,7 @@ static func _end_cast_token(token: int) -> void:
 	if token > 0 and _cast_token_live == token:
 		_cast_token_live = 0
 
-static func end_cast_token(_unit_id := "") -> void:
+static func end_cast_token() -> void:
 	_cast_token_live = 0
 
 ## CC-12: the cast side of one core-driven activation: the planned casts (`report["casts"]`, plan order), the presentation's
@@ -2281,8 +2282,9 @@ static func _cast_line(main, unit: GameUnit, cx: Dictionary, line: Dictionary) -
 	if cur.is_empty():
 		var casts: Array = cx["casts"]
 		var idx := int(cx["next"])
-		while idx < casts.size() and ((casts[idx] as Dictionary).get("caster") == null \
-				or ((casts[idx] as Dictionary)["caster"] as GameUnit).get_alive_count() == 0):
+		var owner: Variant = cx.get("answer_owner")
+		while idx < casts.size() and ((casts[idx] as Dictionary).get("caster") != owner if owner != null \
+				else ((casts[idx] as Dictionary).get("caster") == null or ((casts[idx] as Dictionary)["caster"] as GameUnit).get_alive_count() == 0)):
 			idx += 1   # a caster that is gone before its turn casts silently nothing (the table skips it)
 		if idx >= casts.size():
 			return
@@ -2312,7 +2314,7 @@ static func _cast_targets(c: Dictionary) -> Array:
 	return (c.get("targets", []) as Array).filter(func(t: Variant) -> bool: return t is GameUnit and not SoloController.unit_gone(t as GameUnit))
 
 
-static func _name_cast_caster(_main, cx: Dictionary, r: Dictionary) -> void:
+static func _name_cast_caster(cx: Dictionary, r: Dictionary) -> void:
 	var cur: Dictionary = cx.get("cur", {})
 	var caster: Variant = _cast_of(cx).get("caster")
 	if cur.is_empty() or not (caster is GameUnit):
@@ -4902,7 +4904,7 @@ static func open_session(main, gu: GameUnit, rean_before: Variant = -999, again 
 	var h := capture(main)
 	if h == 0:
 		return false
-	end_cast_token(gu.unit_id)
+	end_cast_token()
 	var round_no: int = main.opr_army_manager.current_round
 	var starts: Dictionary = {}
 	if int(gu.unit_properties.get("moved_round", -1)) == round_no and main.move_trails != null:
@@ -5183,7 +5185,7 @@ static func close_session(main, unit_id: String, over := true) -> void:
 	_free_fall_ring(_sessions[unit_id])
 	_sessions.erase(unit_id)
 	_ending.erase(unit_id)
-	end_cast_token(unit_id)
+	end_cast_token()
 	if main != null and str(main.get("_movement_cap_picked_for")) == unit_id:
 		main.set("_movement_cap_picked_for", "")   # a mode pressed in this activation is not the next one's declaration
 	if main != null and main.save_manager != null:

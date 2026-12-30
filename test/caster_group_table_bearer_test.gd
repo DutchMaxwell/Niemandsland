@@ -18,7 +18,7 @@ func before_test() -> void:
 
 func after_test() -> void:
 	AiActRecorder.rules_epoch = _epoch_before
-	CoreActivation.end_cast_token("A")
+	CoreActivation.end_cast_token()
 
 
 func _model(u: GameUnit, x_in: float, index: int, alive := true) -> ModelInstance:
@@ -174,7 +174,7 @@ func test_an_empty_throw_or_a_gone_activation_locks_nothing() -> void:
 	var cx := _cx(fake, caster, 2)
 	CoreActivation._cast_thrown(fake, cx, {"target": 4}, [])
 	assert_array(caster.caster_group_pick()).override_failure_message("an empty throw locks nothing").is_equal([2, false])
-	CoreActivation.end_cast_token(caster.unit_id)
+	CoreActivation.end_cast_token()
 	CoreActivation._cast_thrown(fake, cx, {"target": 4}, [4])
 	assert_array(caster.caster_group_pick()).override_failure_message(
 		"a cast whose activation no longer runs locks nothing").is_equal([2, false])
@@ -206,7 +206,7 @@ func test_the_cast_row_maps_the_slot_to_the_durable_model_on_the_board() -> void
 	var fake := _fake(caster)
 	fake.solo_controller = FakeController.new()
 	var cx := _cx(fake, caster, -1)
-	CoreActivation._name_cast_caster(fake, cx, {"caster_slot": 1})
+	CoreActivation._name_cast_caster(cx, {"caster_slot": 1})
 	assert_int(int((cx["cur"] as Dictionary).get("caster", -9))).override_failure_message(
 		"slot 1 on the board is card model 3, durable model index 2").is_equal(2)
 
@@ -218,7 +218,7 @@ func test_a_cast_after_the_designated_bearer_fell_locks_the_survivor_durable_mod
 	var fake := _fake(caster)
 	fake.solo_controller = FakeController.new()
 	var cx := _cx(fake, caster, -1)
-	CoreActivation._name_cast_caster(fake, cx, {"caster_slot": 0})
+	CoreActivation._name_cast_caster(cx, {"caster_slot": 0})
 	assert_int(int((cx["cur"] as Dictionary).get("caster", -9))).override_failure_message(
 		"the surviving slot 0 is durable model 1 after model 0 fell").is_equal(1)
 	CoreActivation._cast_thrown(fake, cx, {"target": 4}, [4])
