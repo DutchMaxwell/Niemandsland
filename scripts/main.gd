@@ -1432,7 +1432,7 @@ func _solo_activate_one_ai_body(restart: GameUnit = null, over := Callable()) ->
 		# unit's name ("rushes → Snipers") even though it was heading for a marker, masking whether the AI ever
 		# contested the mission. When the tree routed toward an objective, say so; the enemy stays the combat
 		# target for any shooting that follows.
-		var goal_label: String = "an objective" if bool(report.get("to_objective", false)) else target.get_name()
+		var goal_label := ActIntent.goal_label(report, target.get_name())
 		if int(report.get("action", 0)) == AiDecision.Action.HOLD or (not has_move and not report.get("disembarked", false)
 				and AiActRecorder.rules_epoch >= AiActRecorder.EPOCH_199_MARK_GRANTS and report.get("action") in [AiDecision.Action.ADVANCE, AiDecision.Action.RUSH]):
 			# A HOLD has no move goal — the arrow printed the TREE's target while the weapon overlay could
@@ -1444,7 +1444,7 @@ func _solo_activate_one_ai_body(restart: GameUnit = null, over := Callable()) ->
 			# Community #164: when the official not-activated-first key walked past a NEARER
 			# enemy that already acted, say why — the by-the-book pick reads irrational silent.
 			var acts_soon: String = " — hits it before it acts" \
-				if bool(report.get("target_acts_soon", false)) and not bool(report.get("to_objective", false)) else ""
+				if bool(report.get("target_acts_soon", false)) and goal_label == target.get_name() else ""
 			# Release-pass find: solo AI units never write an 'activated' line — the stage-3
 			# expandable reasoning rides THIS narration line instead (click ▸ / hover).
 			battle_log.log_event(BattleLog.Category.MOVEMENT, "%s %s (→ %s)%s" % [
@@ -18572,7 +18572,7 @@ func _sync_state_to_peer(peer_id: int) -> bool:
 	state["turn_state"] = _hotseat_side_on_turn()   # 3.3a: the token rides the full-state push
 	_number_full_table(state, [peer_id])
 	state["ambush_placing"] = _ambush_placing
-	state["open_start"] = CoreActivation.told_start(network_manager.slot_for_peer(peer_id))
+	state["open_start"] = CoreActivation.start_for(self, network_manager.slot_for_peer(peer_id))
 	CoreActivation.AttackRecord.put_open_attack(self, network_manager.slot_for_peer(peer_id), state)
 	state["redeploy"] = _redeploy_setup.snapshot()
 	if _roll_off != null and opr_army_manager.is_deployment_phase():   # a late or rejoining guest sees the dice and the winner, not the button

@@ -2204,7 +2204,7 @@ func _act(unit: GameUnit, start: Dictionary = {}) -> Dictionary:
 	if to_obj:
 		claim_marker(obj_pos)   # runner ledger: the NEXT spare unit this round fans to a different marker
 	var placed := _ai_pick_goal(unit, target_unit, archetype, ctx, action, do_shoot, shoot_range, to_obj, solver_used,
-		solver_goal, flank_goal, obj_pos, centre, tcentre, advance, rush)
+		solver_goal, flank_goal, obj_pos, centre, tcentre, advance, rush, report)
 	var to_flank: bool = placed["to_flank"]
 	var goal: Vector3 = placed["goal"]
 	var goal_dist := MoveIntent.distance_inches(centre, goal)
@@ -2538,7 +2538,7 @@ func _ai_record_action(unit: GameUnit, archetype: int, ctx: Dictionary, dec: Dic
 ## {goal, to_flank}.
 func _ai_pick_goal(unit: GameUnit, target_unit: GameUnit, archetype: int, ctx: Dictionary, action: int,
 		do_shoot: bool, shoot_range: int, to_obj: bool, solver_used: bool, solver_goal: Vector3, flank_goal: Vector3,
-		obj_pos: Vector3, centre: Vector3, tcentre: Vector3, advance: float, rush: float) -> Dictionary:
+		obj_pos: Vector3, centre: Vector3, tcentre: Vector3, advance: float, rush: float, report: Dictionary) -> Dictionary:
 	# The general position solver (when it fired) already chose a filtered, dual-channel-scored destination
 	# that subsumes the flank anchor; otherwise fall back to the Wave-1 goal (objective / flank / enemy).
 	var to_flank: bool = (solver_used or flank_goal != NO_OBJECTIVE) and not to_obj
@@ -2581,7 +2581,7 @@ func _ai_pick_goal(unit: GameUnit, target_unit: GameUnit, archetype: int, ctx: D
 					"why": "clears %s's line of fire" % str(yg["friend"]),
 					"data": {"friend": str(yg["friend"]),
 						"offset_in": float(yg["offset"]) / INCHES_TO_METERS, "role": archetype_role_label(archetype)}})
-	return {"goal": goal, "to_flank": to_flank}
+	return _naming_marker(report, action, {"goal": goal, "to_flank": to_flank})
 
 
 ## The AI keeps a held marker: no kite back off it while an enemy could seize the emptied marker (HOLD instead).
@@ -6159,6 +6159,19 @@ func _deploy_facing_rad(unit: GameUnit, fallback: Node3D = null) -> float:
 		if raw_reg is Regiment and is_instance_valid((raw_reg as Regiment).tray):
 			return (raw_reg as Regiment).tray.global_rotation.y
 	return fallback.rotation.y if fallback != null and is_instance_valid(fallback) else 0.0
+
+
+## `placed` as it came; the report learns the number on the token (1..n) of the marker a move's goal stands on, so the
+## move line can name it (`ActIntent.goal_label`). A charge steers at its target, never at a marker.
+func _naming_marker(report: Dictionary, action: int, placed: Dictionary) -> Dictionary:
+	var objs: Variant = objectives_provider.call() if objectives_provider.is_valid() else []
+	var goal: Vector3 = placed["goal"]
+	if action != AiDecision.Action.CHARGE and objs is Array:
+		for i in (objs as Array).size():
+			if Vector2(objs[i].x, objs[i].z).distance_to(Vector2(goal.x, goal.z)) < 0.005:   # 5 mm: the marker itself
+				report["goal_marker"] = i + 1
+				break
+	return placed
 
 
 ## The objective the activating unit should head for — the nearest marker this AI side does NOT control,
