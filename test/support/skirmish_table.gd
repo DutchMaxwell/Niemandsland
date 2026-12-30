@@ -15,8 +15,9 @@ const INCH := 0.0254
 const RECEIVE_DOORS := [["remote_activation_updated", "_on_remote_activation_updated"],
 	["turn_state_received", "_on_turn_state_received"], ["command_received", "_on_network_command"],
 	["remote_wounds_updated", "_on_remote_wounds_updated"], ["remote_round_advanced", "_on_remote_round_advanced"],
+	["remote_regiment_wounds_updated", "_on_remote_regiment_wounds_updated"],
 	["player_disconnected", "_on_player_left"], ["remote_spell_mods_updated", "_on_remote_spell_mods_updated"],
-	["left_as_guest", "_on_left_as_guest"]]
+	["remote_objective_owner_updated", "_on_remote_objective_owner_updated"], ["left_as_guest", "_on_left_as_guest"]]
 
 ## Every epoch a feature test pinned through `need_epoch` (the shipped-epoch gate reads it).
 static var pins: Array[int] = []
@@ -525,6 +526,11 @@ func toast_shows(needle: String) -> bool:
 		if c is Label and (c as Label).text.contains(needle):
 			return true
 	return false
+
+
+## A card with this title is open.
+func card_open(title: String) -> bool:
+	return main.get_children().any(func(c: Node) -> bool: return c is PromptCard and c.title == title and c.visible and not c.is_queued_for_deletion())
 
 
 ## O seat: a human guest (peer 2) holds slot 2 - its units' owner choices go over the wire; `timeout_s` bounds the wait.

@@ -102,6 +102,10 @@ static func table_stands(main: Node, peer: int, attempt: int) -> void:
 	main._on_network_command("table_stands", {"attempt": attempt}, peer)
 
 
+static func host_command(main: Node, type: String, payload: Variant, peer: int) -> void:
+	main._on_network_command(type, payload, peer)
+
+
 ## A carried relic as a load leaves it: at its bearer and hidden.
 static func show_carried(main: Node) -> void:
 	main._solo_rebind_carried_after_load()

@@ -37,6 +37,20 @@ fn a_step_after_its_own_shot_is_a_move_of_the_activation() {
     assert_eq!(run(&[], NEW), (false, [[false, false]; 2]), "who holds and fires has not moved");
 }
 
+/// Only who steps has moved: the others of the unit stand.
+#[test]
+fn a_step_of_the_bearers_alone_is_their_own_move() {
+    let run: &[&str] = &["Harassing"];
+    for (rules, who) in [([run, &[]], 0), ([&[], run], 1)] {
+        let went = |epoch| marks(&volley(&unit(rules, [true, true], epoch), epoch));
+        let mut want = [[false, false]; 2];
+        want[who] = [true, true];
+        assert_eq!(went(NEW), want, "{rules:?}");
+        want[who] = [true, false];
+        assert_eq!(went(NEW - 1), want, "{rules:?}, older games");
+    }
+}
+
 /// The step of a unit that was charged is made in the enemy's activation.
 #[test]
 fn a_step_out_of_the_enemys_charge_is_none() {
@@ -53,18 +67,20 @@ fn a_dash_is_a_move_of_the_activation_for_all_who_go() {
     assert_eq!(run(NEW - 1), ([true, true], [[true, false], [false, false]]), "older games");
 }
 
-/// The table writes what the core's two doors say, and nothing where nobody went.
+/// The table writes what the core's two doors say, and nothing where nobody went. The step door answers for a unit without a Hero: the
+/// members of a joined one step with the shot itself.
 #[test]
 fn the_doors_name_the_marks() {
     let ground = super::lent_moves::open_ground();
     let both = |mark| [(0, mark, 1), (1, mark, 1)];
+    let own = |mark| (0, mark, 1);
     for epoch in [NEW, NEW - 1] {
         let (mut st, statics) = unit([&["Harassing"], &["Harassing"]], [true, true], epoch);
-        (st.fired_round[0], st.fired_round[1]) = (1, 1);
+        (st.attached, st.attached_to) = (Rc::new(vec![vec![]; 4]), Rc::new(vec![None; 4]));
         let step = |st: &State| hit_and_run_step(&statics, st, 0, seams(epoch), Cover::Board(&ground), true, true).unwrap().marks;
-        assert_eq!(step(&st), if epoch == NEW { [both("moved_round"), both("act_moved_round")].concat() } else { both("moved_round").to_vec() });
-        (st.moved_round[0], st.act_moved_round[0]) = (1, 1);
-        assert_eq!(step(&st), if epoch == NEW { vec![(1, "moved_round", 1), (1, "act_moved_round", 1)] } else { vec![(1, "moved_round", 1)] }, "a mark it has is not told again");
+        assert_eq!(step(&st), if epoch == NEW { vec![own("moved_round"), own("act_moved_round")] } else { vec![own("moved_round")] });
+        st.moved_round[0] = 1;
+        assert_eq!(step(&st), if epoch == NEW { vec![own("act_moved_round")] } else { vec![] }, "a mark it has is not told again");
         st.hit_and_run_round = vec![1; 4];
         assert_eq!(step(&st), [], "no step, no mark");
         let (st, statics) = dashers(epoch);

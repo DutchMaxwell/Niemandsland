@@ -17,7 +17,7 @@ use crate::activation::BlockPose;
 use crate::geom::V3;
 use crate::io::Seams;
 use crate::regiment::{self, Arc, Block};
-use crate::regiment_move::{charge_end, charge_placed, closing_rects, passage, ChargeEnd, check, stood, BlockMove, Ground, Mode, Pose, MOVE_TURN_RAD};
+use crate::regiment_move::{charge_end, charge_placed, closing_rects, passage, Band, ChargeEnd, check, stood, BlockMove, Ground, Mode, Pose, MOVE_TURN_RAD};
 use crate::regiment_terrain::{block_terrain, may_stand, may_sweep, BlockWalk};
 use crate::state::State;
 use crate::terrain::{self, Obb, Terrain};
@@ -63,7 +63,7 @@ pub(crate) fn block_landing(state: &State, t: &Terrain, si: usize, dest: V3, ban
     let step = legs.into_iter().find_map(|d| {
         let to = Pose { centre: [b.centre[0] + s * d, b.centre[1], b.centre[2] + c * d], facing_rad };
         let mv = check(state, si, name, to, Mode::Advance, band_in).ok()?;
-        match block_terrain(state, si, name, seams, t, &mv) {
+        match block_terrain(state, si, name, seams, t, &mv, 0.0) {
             Ok(walk) if within_band(&walk, band_in) => Some(mv),
             Ok(walk) => {
                 capped |= walk.difficult;
@@ -114,9 +114,20 @@ pub(crate) fn block_charge(state: &State, t: &Terrain, si: usize, ci: usize, ban
 /// `None` without a block; `Err` with the player's reason when the place is no end as good as the search's own.
 pub(crate) fn placed_charge(state: &State, t: &Terrain, si: usize, ci: usize, pose: &BlockPose, band_in: f64, rules_epoch: u32) -> Option<Result<Landing, String>> {
     let deep = regiment::block(state, si)?.half_extents[1];
-    let ((s, c), a) = (pose.facing_rad.sin_cos(), pose.anchor);
-    let placed = Pose { centre: [a[0] - s * deep, a[1], a[2] - c * deep], facing_rad: pose.facing_rad };
-    landed(state, t, si, ci, band_in, rules_epoch, |ground, name, holds| charge_placed(state, si, ci, name, band_in, holds, ground, placed))
+    let centred = |a: [f64; 3], facing_rad: f64| {
+        let (s, c) = facing_rad.sin_cos();
+        Pose { centre: [a[0] - s * deep, a[1], a[2] - c * deep], facing_rad }
+    };
+    let placed = centred(pose.anchor, pose.facing_rad);
+    // the way walked by hand: the Charge goes on from it, as the preview shows it, and the ground under it counts
+    let walked = pose.walk.and_then(|(a, facing)| {
+        let to = centred(a, facing);
+        crate::regiment_move::check(state, si, &state.profile(si).name, to, Mode::Charge, Band::Stepping(1e9)).ok()
+    });
+    let walked = walked.map(|mv| mv.path);
+    landed(state, t, si, ci, band_in, rules_epoch, |ground, name, holds| {
+        charge_placed(state, si, ci, name, band_in, holds, &Ground { table: ground.table.clone(), walked, ..*ground }, placed)
+    })
 }
 
 /// The landing of the charge `ask` finds on the ground the plain move reads.
@@ -146,7 +157,7 @@ pub(crate) fn with_charge_ground<R>(state: &State, t: &Terrain, si: usize, ci: u
     let (name, seams) = (&state.profile(si).name, Seams { rules_epoch, ..Seams::default() });
     let strides = |u: usize| state.profile(u).special_rules.iter().any(|r| r == "Strider");
     let way = |mv: &BlockMove| {
-        let walk = block_terrain(state, si, name, seams, t, mv)?;
+        let walk = block_terrain(state, si, name, seams, t, mv, 0.0)?;
         let far = if walk.difficult { "more than 6\" through Difficult terrain" } else { "beyond the Charge move with its climbs" };
         within_band(&walk, band_in).then_some(()).ok_or_else(|| format!("{name}: {far}"))?;
         // longer than Difficult ground allows: no base held to that cap may enter any on the closing slide

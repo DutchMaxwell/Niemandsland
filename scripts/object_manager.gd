@@ -86,6 +86,7 @@ const MOVE_BROADCAST_INTERVAL: float = 0.05  # ~20 Hz
 # Undo capture: rotation.y per object snapshotted at the start of a rotate
 # gesture; committed as one RotateAction when the gesture ends.
 var _rotation_capture: Dictionary = {}
+var _group_capture := false   # begun with Shift+R: main turns it as one group
 var _turned_around: Array[Node3D] = []   # the pieces a group turn has moved, also when they end where they began
 var _rotation_capture_pos: Dictionary = {}   # one-core P3 step 65a: position per object at the gesture start
 var _group_turn_refused := false   # one-core P3 step 65: a refused group turn says why once per gesture
@@ -113,6 +114,7 @@ var _remote_preview_starts: Dictionary = {}
 # must restore the ORIGINAL facing.
 var _drag_start_rotations: Dictionary = {}
 var _drag_turn: UndoManager.RotateAction
+var _lowering: Array = []   # the animations of the last drops, until the figures are down
 var _release_positions := {}
 var _drop_separated := false
 var _hover_hint_obj: Node3D = null  # last emitted hover_changed target (dedupe)
@@ -218,10 +220,11 @@ var _walked_before_drag := -1.0
 var _path_cap := false
 var _free_play := false
 ## MOVE_GAPS D2 (maintainer, 12.11.): set once a dragged model's path touched Difficult terrain;
-## the strict cap then stays at DIFFICULT_CAP_IN for the rest of this drag.
+## the hand then stops at `_difficult_left` for the rest of this drag.
 var _drag_hit_difficult: bool = false
 const DIFFICULT_CAP_IN := 6.0
-const DIFFICULT_CAP_REASON := "Difficult terrain: 6\" cap"
+var _difficult_left_in := INF   # what the core leaves what is in the hand, from the pickup on; INF = it has not said so
+var _spent_in := {}   # node in the hand -> inches it had walked at the pickup
 
 # Movement cap: an opt-in limit so a dragged model/unit can't move further than its Advance or
 # Rush/Charge allowance. OFF = free drag (sandbox default). Set from the HUD "Movement" area.
@@ -932,6 +935,8 @@ func _pickup_budget() -> void:
 	_walked_before_drag = -1.0
 	_free_play = false
 	_drag_hit_difficult = false
+	_difficult_left_in = INF
+	_spent_in = {}
 	var main := get_node_or_null("/root/Main")
 	var anchor := _cap_anchor_model_node()
 	if main == null or anchor == null or _is_reserve_placement(anchor):
@@ -948,13 +953,19 @@ func _pickup_budget() -> void:
 		return
 	for node in paths:
 		if node == anchor or _drag_start_positions.has(node):
-			var path: PackedVector2Array = paths[node]
-			_walked_before_drag = maxf(_walked_before_drag, priced_walk_inches(path, node) / METERS_TO_INCHES)
-	_drag_hit_difficult = CoreActivation.drag_difficult(main, unit, {}) == 1
+			_spent_in[node] = priced_walk_inches(paths[node], node)
+			_walked_before_drag = maxf(_walked_before_drag, _spent_in[node] / METERS_TO_INCHES)
+	_drag_hit_difficult = _core_holds(CoreActivation.drag_difficult(main, unit, {}, _spent_in))
+
+
+## Takes the core's answer for the limit in Difficult terrain (`CoreActivation.drag_difficult`): does it hold this move?
+func _core_holds(left_in: float) -> bool:
+	_difficult_left_in = left_in if left_in >= 0.0 else INF
+	return _difficult_left_in < INF
 
 
 func _difficult_left() -> float:
-	return maxf(0.0, DIFFICULT_CAP_IN / METERS_TO_INCHES - maxf(0.0, _walked_before_drag))
+	return _difficult_left_in / METERS_TO_INCHES if _difficult_left_in < INF else maxf(0.0, DIFFICULT_CAP_IN / METERS_TO_INCHES - maxf(0.0, _walked_before_drag))
 
 
 ## Each question owns its origins. The first ring or pickup sees the model before it moves.
@@ -966,26 +977,34 @@ func movement_origin(node: Node3D) -> Vector3:
 	return origins.get_or_add(node, node.global_position)
 
 
-## Where the loose figures of `unit` and its Heroes stand while a question is answered by a drag. A block goes back with its tray.
+## Where the loose figures of `unit` and its Heroes stand, and which way they face, while a question is answered by a drag. A block goes back
+## with its tray.
 func loose_places(unit: GameUnit) -> Dictionary:
 	var stood := {}
 	for m: ModelInstance in unit.get_alive_models_with_attached():
 		if is_instance_valid(m.node) and not m.node.get_parent() is RegimentTray:
-			stood[m.node] = m.node.global_position
+			stood[m.node] = [m.node.global_position, m.node.rotation.y]
 	return stood
 
 
-## Every step of a drag is sent as it goes. The answer lands from where the figures stood, and a place nobody has confirmed was
-## only shown: back with them, here and on every other table. All are sent, moved or not: another table may be a step ahead.
-func put_back(stood: Dictionary) -> void:
+## The one way back to what `loose_places` has kept. Every step of a drag is sent as it goes. The answer lands from where the figures stood,
+## and a place nobody has confirmed was only shown. `turns`: the way they face too, for the player has confirmed none. `told`: by the table
+## that asked, to every other one. All are sent then, moved or not: another table may be a step ahead.
+func put_back(stood: Dictionary, turns := true, told := false) -> void:
 	var batch: Array = []
+	var faced: Array = []
 	for node in stood:
 		if is_instance_valid(node) and not is_parked(node):
-			node.global_position = stood[node]
+			node.global_position = stood[node][0]
+			if turns:
+				node.rotation.y = stood[node][1]
 			if node.has_meta("network_id"):
 				batch.append_array([int(node.get_meta("network_id")), node.global_position.x, node.global_position.y, node.global_position.z])
-	if not batch.is_empty() and _is_networked():
+				faced.append_array([int(node.get_meta("network_id")), node.rotation.y])
+	if told and not batch.is_empty() and _is_networked():
 		_network_manager.broadcast_move_batch(batch)
+		if turns:
+			_network_manager.broadcast_rotation_batch(faced)
 
 
 ## A figure that has fallen, was removed or is aboard a transport: it lies beside the table and stays there.
@@ -993,13 +1012,28 @@ static func is_parked(node: Node3D) -> bool:
 	return node.get_meta("deleted", false) or node.get_meta("embarked", false)
 
 
-## Lets go of what is held or turned, as the mouse and the key do.
-func put_down() -> void:
-	if _is_rotating:
+## The one end of all that this table holds, turns or lowers. It goes down where it is, as with the mouse and the key. Or it goes `back` to where the
+## player took it up, and the gesture leaves nothing to tell or to undo. Afterwards no frame and no released key moves a figure.
+func put_down(back := false) -> void:
+	if back:
+		for obj in _rotation_capture:
+			if is_instance_valid(obj):
+				obj.rotation.y = _rotation_capture[obj]
+				obj.global_position = _rotation_capture_pos.get(obj, obj.global_position)
+				if obj is RegimentTray and not obj.path_preview.is_empty():
+					CoreActivation.preview_block(get_parent(), obj)
+		_forget_held_turn()
+		_cancel_drag(false)
+		end_held_input()
+	elif turn_is_held():
 		commit_rotation_capture()
-		_is_rotating = false
+	_is_rotating = false
 	if _is_dragging:
 		_stop_dragging()
+	for drop: Tween in _lowering:
+		if drop.is_valid():
+			drop.custom_step(1.0)
+	_lowering.clear()
 
 
 ## Stop the formation where its first model would leave its own circle. The ray starts
@@ -1640,10 +1674,12 @@ func _destroy_box_select_rect() -> void:
 ## The currently-selected objects this player may MOVE: own (or unowned) live objects.
 ## In multiplayer another player's models can be selected (to inspect / ring) but not dragged, with one exception:
 ## `for_drag` also takes the enemy models that are a handle of this machine's push / Mind Control pick.
+## While a question about places is open, only its figures are turned: its end takes back just theirs. A drag has its own gate, with words.
 func _movable_selection(for_drag := false) -> Array[Node3D]:
 	var out: Array[Node3D] = []
 	for obj in _selected_objects:
 		if is_instance_valid(obj) and not is_object_locked(obj) \
+				and (for_drag or CoreActivation.replace_pick.is_empty() or CoreActivation.replacing(_drag_unit_of(obj))) \
 				and (_foreign_owner_slot(obj) <= 0 or (for_drag and CoreActivation.push_handle(_drag_unit_of(obj)))):
 			out.append(obj)
 	return out
@@ -1653,8 +1689,9 @@ func _start_dragging(screen_pos: Vector2) -> void:
 	if _selected_objects.is_empty():
 		return
 	if turn_is_held():   # it ends with the pick-up, told and undoable; what R turns from here on belongs to the drag
+		var group := _group_capture
 		commit_rotation_capture()
-		begin_rotation_capture()
+		begin_rotation_capture(group)
 
 	# Only OWN (or unowned) objects are draggable; another player's models stay selected
 	# (for inspection / rings) but never move.
@@ -1727,8 +1764,6 @@ func _start_dragging(screen_pos: Vector2) -> void:
 func _end_grab_turn() -> void:
 	if _turn_drop_id >= 0:
 		_is_rotating = false
-		if get_parent() != null and "_is_group_rotating" in get_parent():
-			get_parent()._is_group_rotating = false
 		commit_rotation_capture()
 
 
@@ -1770,6 +1805,7 @@ func _stop_dragging() -> void:
 
 		# Build batch of final positions for network broadcast
 		var drop_batch: Array = []
+		_lowering = _lowering.filter(func(drop: Tween) -> bool: return drop.is_valid())
 
 		# Smoothly lower objects back down and re-enable physics for rigid bodies
 		for obj in _drag_start_positions:
@@ -1796,6 +1832,7 @@ func _stop_dragging() -> void:
 
 				var tween = create_tween()
 				obj.set_meta("drop_tween", tween)
+				_lowering.append(tween)
 				tween.set_ease(Tween.EASE_OUT)
 				tween.set_trans(Tween.TRANS_QUAD)
 				tween.tween_property(obj, "global_position:y", target_y, 0.2)
@@ -1955,22 +1992,13 @@ func _forget_held_turn() -> void:
 	commit_rotation_capture()   # nothing of it is left to tell or to undo
 
 
-## What the player drags or turns stands where they took it up again, and the gesture leaves nothing to tell or to undo.
-func put_back_what_is_held() -> void:
-	for obj in _rotation_capture:
-		if is_instance_valid(obj):
-			obj.rotation.y = _rotation_capture[obj]
-			obj.global_position = _rotation_capture_pos.get(obj, obj.global_position)
-			if obj is RegimentTray and not obj.path_preview.is_empty():
-				CoreActivation.preview_block(get_parent(), obj)
-	_forget_held_turn()
-	_cancel_drag(false)
-	end_held_input()
-
-
 ## A turn is held, and no refused drop has ended it.
 func turn_is_held() -> bool:
 	return not _rotation_capture.is_empty()
+
+
+func group_turn_is_held() -> bool:
+	return _group_capture and turn_is_held()
 
 
 ## A selection may include scenery, whole blocks and several loose models of one
@@ -2093,7 +2121,7 @@ func restore_remote_previews(owner_filter: int = -1) -> void:
 func on_link_lost() -> void:
 	restore_remote_previews(-1)
 	if _is_dragging or not _rotation_capture.is_empty():
-		put_back_what_is_held()
+		put_down(true)
 
 
 func _restore_drag_start(restore_facing: bool, told := true) -> void:
@@ -2909,8 +2937,9 @@ func rotation_objects() -> Array[Node3D]:
 	return _movable_selection().filter(func(o): return _rotation_capture.has(o))
 
 
-## Snapshots rotation.y of the current selection at the start of a rotate gesture.
-func begin_rotation_capture() -> void:
+## Snapshots rotation.y of the current selection at the start of a rotate gesture, `group`: of Shift+R.
+func begin_rotation_capture(group := false) -> void:
+	_group_capture = group
 	_rotation_capture.clear()
 	_rotation_capture_pos.clear()
 	_group_turn_refused = false
@@ -3384,11 +3413,13 @@ func _update_drag(screen_pos: Vector2) -> void:
 				var difficult_m := _difficult_left()
 				if not _drag_hit_difficult and arc_cap > difficult_m:
 					_drag_hit_difficult = _drag_touches_difficult(committed, from_pt, head)
+					difficult_m = _difficult_left()
 				if _drag_hit_difficult and arc_cap > difficult_m:
 					if _strict_cap_meters > 0.0:
 						_strict_cap_meters = difficult_m
 					_movement_cap_meters = difficult_m
-					drag_walk = _trim_drag_path(MoveLedger.with_final(committed, head), difficult_m, _drag_anchor_object, _strict_cap_meters > 0.0)
+					drag_walk = _trim_drag_path(MoveLedger.with_final(committed, head), difficult_m, _drag_anchor_object, _strict_cap_meters > 0.0) \
+							if difficult_m > 0.0 else {"points": PackedVector2Array([Vector2(_drag_anchor_position.x, _drag_anchor_position.z)]), "capped": true}
 					drag_capped = drag_capped or bool(drag_walk.get("capped", false))
 					if climb_reason.is_empty():
 						climb_reason = str(drag_walk.get("blocked_reason", ""))
@@ -3451,7 +3482,7 @@ func _update_drag(screen_pos: Vector2) -> void:
 			cap_in += _prior_readout_inches()
 			var reason := climb_reason
 			if _drag_hit_difficult:
-				reason += ("; " if not reason.is_empty() else "") + DIFFICULT_CAP_REASON
+				reason += ("; " if not reason.is_empty() else "") + "Difficult terrain: %.1f\" left" % maxf(0.0, _difficult_left() * METERS_TO_INCHES - consumed_inches + _prior_readout_inches())
 			movement_capped.emit(consumed_inches, cap_in,
 					drag_capped or consumed_inches >= cap_in - 0.05 or not climb_reason.is_empty(), reason)
 
@@ -3477,9 +3508,9 @@ func _drag_touches_difficult(committed: PackedVector2Array, a: Vector2, b: Vecto
 	var main := get_node_or_null("/root/Main")
 	var gu := _activation_unit_of(_cap_anchor_model_node())
 	if main != null and main.has_method("core_drag_difficult"):
-		var core := int(main.call("core_drag_difficult", gu, drag_paths(b, committed)))
-		if core >= 0:
-			return core == 1
+		var core := float(main.call("core_drag_difficult", gu, drag_paths(b, committed), _spent_in))
+		if core >= 0.0:
+			return _core_holds(core)
 	if gu == null or terrain_overlay == null or not terrain_overlay.has_method("sight"):
 		return false
 	var legs := PackedFloat64Array()
@@ -5599,12 +5630,30 @@ func _apply_row_arrangement(objects: Array[Node3D], num_rows: int, unit_key: Str
 	arrangement_applied.emit("rows")
 
 
+## The pieces a formation key may set anew. One-core P3 step 65 (O14 (1b)): a unit that was not started is not re-formed. The drag's
+## gate lets a unit off turn pass, for a drag goes back at its drop; a formation has no drop, so it is refused before anything moves.
+func _formation_gate(objects: Array[Node3D]) -> Array[Node3D]:
+	var free := _drag_gate(objects)
+	var main := get_node_or_null("/root/Main")
+	if free.size() < 2 or main == null or not main.has_method("hotseat_off_turn_drag"):
+		return free
+	var asked := {}
+	for obj in free:
+		var unit := _drag_unit_of(obj)
+		if unit == null or asked.has(unit):
+			continue
+		asked[unit] = true
+		if main.call("hotseat_off_turn_drag", unit):
+			return []
+	return free
+
+
 ## Arrange selected objects in N rows, centred on the unit's current centre (keys 1-9)
 func arrange_selected_in_rows(num_rows: int) -> void:
 	var objects: Array[Node3D] = _movable_selection()  # own-only in MP; all live in single-player
 	if objects.size() < 2:
 		return
-	objects = _drag_gate(objects)  # one-core P3 step 65 (O14 (1b)): a unit that was not started is not re-formed
+	objects = _formation_gate(objects)
 	if objects.size() < 2:
 		return
 	var unit_key := _arrange_unit_key(objects)
@@ -5623,7 +5672,7 @@ func adjust_row_spacing(step_delta: int) -> bool:
 	var unit_key := _arrange_unit_key(objects)
 	if unit_key.is_empty() or unit_key != _last_row_arrange_key or _last_row_arrange_rows <= 0:
 		return false
-	objects = _drag_gate(objects)
+	objects = _formation_gate(objects)
 	if objects.size() < 2:
 		return false
 	var current_step: int = int(_unit_row_gap_steps.get(unit_key, ARRANGE_DEFAULT_GAP_STEPS))
@@ -5641,7 +5690,7 @@ func arrange_selected_arrow() -> void:
 	var objects: Array[Node3D] = _movable_selection()  # own-only in MP; all live in single-player
 	if objects.size() < 2:
 		return
-	objects = _drag_gate(objects)   # one-core P3 step 65 (O14 (1b)): a unit that was not started is not re-formed
+	objects = _formation_gate(objects)
 	if objects.size() < 2:
 		return
 

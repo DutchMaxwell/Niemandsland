@@ -566,10 +566,13 @@ func _add_opponent_row(column: VBoxContainer) -> void:
 ## Change on a folded row returns to state one, except row 04 of the layout page (the who page) and the who page's
 ## row 05 (the layout page).
 func _show_state(state: String) -> void:
+	if state != "layout" and _step04 is SetupLayoutStep:
+		_sync_size_from_layout_editor()
 	for part: Control in [_system_step, _columns, _footer, _page.get_child(_footer.get_index() - 1)]:
 		part.visible = state.is_empty()
 	if is_instance_valid(_step04):
 		_step04.queue_free()
+	_step04 = null
 	_layout()   # the title block follows: in the left column in state one, over an inner page otherwise
 	if state.is_empty():
 		return
@@ -808,6 +811,21 @@ func chosen_inches() -> Vector2:
 	return Vector2(72,48) if selected_size == "standard" else Vector2(48,48) if selected_size == "square" else custom_inches
 
 
+func _sync_size_from_layout_editor() -> void:
+	if layout == null or not is_instance_valid(layout.editor):
+		return
+	var inches: Vector2 = layout.editor.table_size_feet * 12.0
+	if inches.is_equal_approx(Vector2(72,48)):
+		selected_size = "standard"
+	elif inches.is_equal_approx(Vector2(48,48)):
+		selected_size = "square"
+	else:
+		selected_size = "custom"
+		custom_inches = inches
+	_sync_inputs()
+	_refresh()
+
+
 static func valid_dimensions(inches: Vector2) -> bool:
 	return is_finite(inches.x) and is_finite(inches.y) and inches.x >= 12-0.0001 and inches.y >= 12-0.0001 and inches.x <= 240+0.0001 and inches.y <= 240+0.0001
 
@@ -885,6 +903,8 @@ func _refresh_biome_step() -> void:
 
 
 func _confirm() -> void:
+	if not _emitted and _step04 is SetupLayoutStep:
+		_sync_size_from_layout_editor()
 	if _emitted or not _valid:
 		return
 	_emitted = true

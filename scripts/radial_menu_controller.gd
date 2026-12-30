@@ -79,6 +79,7 @@ const PLAYER_COLOR_NAMES := {1: "Blue", 2: "Red", 3: "Green", 4: "Gold"}
 ## of the greyed entries).
 const AI_UNIT_ACTIVATE_REFUSAL := "NACHTMAHR plays this unit. Use the Activated chip on its card to correct the marker."
 const AI_UNIT_REMOVE_REFUSAL := "NACHTMAHR plays this unit. Its casualties come from the rules."
+const AI_UNIT_REINFORCE_REFUSAL := "NACHTMAHR plays this unit. Its Reinforcement is the computer's choice."
 ## AoF:R v3.5.1 p.6 Unit Formations: a player re-forms their own unit.
 const AI_UNIT_FRONTAGE_REFUSAL := "NACHTMAHR plays this unit. It sets its own formation."
 
@@ -93,6 +94,9 @@ var _regiment_wound_dialog_pool_max: int = 0
 ## Plan 2.8: the wounds dialog edits the model BEFORE it emits, so the "from" wounds are kept here.
 var _wounds_edit_model: ModelInstance = null
 var _wounds_edit_from: int = 0
+## The unit whose figure the open wounds card edits (per-model or pooled regiment); null while closed.
+var _wounds_dialog_unit: GameUnit = null
+var _ending_fallen_units: Dictionary = {}
 
 ## Is the radial menu scene loaded
 var _menu_scene: PackedScene = null
@@ -234,7 +238,10 @@ func open_menu(screen_position: Vector2, selected_objects: Array) -> void:
 	# Mission objectives are pickable bodies carrying an objective_index meta;
 	# they have no GameUnit, so detect them first.
 	if first_obj.has_meta("objective_index"):
-		context["objective_index"] = int(first_obj.get_meta("objective_index"))
+		var obj_index := int(first_obj.get_meta("objective_index"))
+		context["objective_index"] = obj_index
+		var spots: Array = terrain_overlay.get_objectives() if terrain_overlay != null and terrain_overlay.has_method("get_objectives") else []
+		context["objective_spot"] = spots[obj_index] if obj_index >= 0 and obj_index < spots.size() else first_obj.global_position
 		radial_menu.open(screen_position, _create_objective_menu(), context)
 		return
 
@@ -243,9 +250,12 @@ func open_menu(screen_position: Vector2, selected_objects: Array) -> void:
 	# model nodes revive at their last spot.
 	if first_obj.is_in_group("army_tray"):
 		var tray_player: int = int(first_obj.get_meta("player_id", 0))
-		radial_menu.open(screen_position,
-			RadialMenu.create_army_tray_menu(_returnable_units_for_player(tray_player)),
-			{"army_tray_player": tray_player})
+		var tray_items: Array[RadialMenu.RadialMenuItem] = RadialMenu.create_army_tray_menu(_returnable_units_for_player(tray_player))
+		if army_manager != null:
+			for item in tray_items:
+				if item.id.begins_with("reinforce_unit_"):
+					_apply_reinforcement_refusal(army_manager.get_game_unit_by_id(item.id.trim_prefix("reinforce_unit_")), [item])
+		radial_menu.open(screen_position, tray_items, {"army_tray_player": tray_player})
 		return
 
 	# A DEAD loose model parked on the tray: revive (whole unit when fully destroyed, otherwise just
@@ -271,6 +281,7 @@ func open_menu(screen_position: Vector2, selected_objects: Array) -> void:
 			context["selection_dead"] = sel_dead
 			var dead_items := RadialMenu.create_dead_model_menu(unit_dead, sel_dead.size())
 			dead_items.append_array(RadialMenu.reinforcement_items(dead_unit))
+			_apply_reinforcement_refusal(dead_unit, dead_items)
 			radial_menu.open(screen_position, dead_items, context)
 		return
 
@@ -399,6 +410,7 @@ func _apply_attack_refusal(unit: GameUnit, items: Array) -> void:
 ## Solo (acceptance 0.3.16): NACHTMAHR plays its own units, so its wheel offers no Activate, no Remove and no Frontage. The entries
 ## stay in place, greyed, with the reason as their tooltip; the Activated chip on the unit card still corrects the marker.
 func _apply_unit_refusals(unit: GameUnit, items: Array) -> void:
+	_apply_reinforcement_refusal(unit, items)
 	if unit != null and army_manager != null and army_manager.regiments.has(unit.unit_id) and not _may_retire_regiment(unit):
 		for item in items:
 			if item.id == "delete_unit":
@@ -417,6 +429,23 @@ func _apply_unit_refusals(unit: GameUnit, items: Array) -> void:
 		elif item.id == "regiment_frontage":
 			item.enabled = false
 			item.tooltip = AI_UNIT_FRONTAGE_REFUSAL
+
+
+## Solo, outside a numbered room: the player never withdraws the computer's unit for Reinforcement, and no target leaves
+## while the computer is playing (it would vanish in the computer's attack). The entry stays greyed with the reason.
+func _apply_reinforcement_refusal(unit: GameUnit, items: Array) -> void:
+	if unit == null:
+		return
+	var main_node := get_node_or_null("/root/Main")
+	var ai_unit := _is_ai_unit(unit)
+	var computer_plays: bool = main_node != null and bool(main_node.get("_solo_ai_busy"))
+	if not ai_unit and not computer_plays:
+		return
+	var reason: String = AI_UNIT_REINFORCE_REFUSAL if ai_unit else ActionReservation.COMPUTER_PLAYS
+	for item in items:
+		if item.id == "reinforce" or item.id.begins_with("reinforce_unit_"):
+			item.enabled = false
+			item.tooltip = reason
 
 
 ## Online, only the unit's own seat may start, end or mark its activation. The entries stay in
@@ -654,11 +683,22 @@ func _active_player_ids() -> Array[int]:
 
 ## Sets the owner of the objective in the context, recolors it, and syncs it.
 func _set_objective_owner(context: Dictionary, action_id: String) -> void:
+	var owner_id := int(action_id.substr("set_owner_".length()))
+	var spot: Variant = context.get("objective_spot")
+	if spot is Vector3 and terrain_overlay and terrain_overlay.has_method("objective_index_near"):
+		if network_manager != null and network_manager.is_multiplayer_active() and not network_manager.is_host:
+			network_manager.send_command("objective_capture", {"spot": [(spot as Vector3).x, (spot as Vector3).y, (spot as Vector3).z], "owner": owner_id}, 1)
+			return
+		var resolved: int = terrain_overlay.objective_index_near(terrain_overlay.get_objectives(), spot as Vector3)
+		if resolved >= 0:
+			terrain_overlay.set_objective_owner(resolved, owner_id)
+			if network_manager:
+				network_manager.broadcast_objective_owner(resolved, owner_id)
+		return
+
 	var index: int = context.get("objective_index", -1)
 	if index < 0:
 		return
-
-	var owner_id := int(action_id.substr("set_owner_".length()))
 
 	if terrain_overlay and terrain_overlay.has_method("set_objective_owner"):
 		terrain_overlay.set_objective_owner(index, owner_id)
@@ -686,6 +726,7 @@ func _open_wounds_dialog(context: Dictionary) -> void:
 		return
 	_wounds_edit_model = model
 	_wounds_edit_from = model.wounds_current
+	_wounds_dialog_unit = model.unit as GameUnit if model.unit is GameUnit else null
 
 	if wounds_dialog:
 		wounds_dialog.open(model)
@@ -1173,6 +1214,8 @@ func _delete_unit(context: Dictionary) -> void:
 	if army_manager != null and army_manager.transport_capacity(game_unit) > 0:
 		for cu in army_manager.cargo_units(game_unit):
 			if army_manager.set_unit_embarked(cu as GameUnit, null, false):
+				# Before the transport's own end is told: the other table would take it for destroyed with its cargo aboard.
+				SoloController.tell_embarked(network_manager, cu as GameUnit, game_unit, false)
 				_travel_transport_log("%s is unloaded (transport removed from the table)" % str((cu as GameUnit).unit_properties.get("name", "unit")))
 
 	# A LOOSE unit is not destroyed permanently: every model is parked (desaturated) on the tray,
@@ -1510,6 +1553,39 @@ func _on_wounds_changed(model: ModelInstance, new_wounds: int) -> void:
 func _on_wounds_dialog_closed() -> void:
 	_regiment_wound_dialog_tray = null
 	_regiment_wound_dialog_pool_max = 0
+	var edited := _wounds_dialog_unit
+	_wounds_dialog_unit = null
+	if edited != null:
+		_end_fallen_units_activation(edited)
+
+
+## A unit whose last figure fell by the wounds card during its own open activation has no living figure left to press
+## End. The table that took the figure ends the activation once the card is closed; Plus in the open card may give the
+## figure back first. A card still open on the unit or a result still running waits first; a seat in the
+## lost-connection settlement waits for that settlement to clear and is then ended here if its activation is
+## still open, so a fallen unit is never left without an End. Online only its own player's table ends it.
+func _end_fallen_units_activation(unit: GameUnit) -> void:
+	var game_unit := CoreActivation.acting(unit)
+	if game_unit == null or _ending_fallen_units.has(game_unit.unit_id):
+		return
+	var unit_id := game_unit.unit_id
+	_ending_fallen_units[unit_id] = true
+	var main_node := get_node_or_null("/root/Main")
+	while main_node != null and is_instance_valid(main_node) \
+			and (_wounds_card_on(game_unit) or CoreActivation.result_open(main_node)):
+		await main_node.get_tree().process_frame
+	if main_node == null or not is_instance_valid(main_node) or not is_instance_valid(game_unit) \
+			or not CoreActivation.session_open(unit_id) or game_unit.is_activated \
+			or not SoloController.unit_gone(game_unit) or _foreign_activation_refused(game_unit):
+		_ending_fallen_units.erase(unit_id)
+		return
+	await card_end_activation(game_unit)
+	_ending_fallen_units.erase(unit_id)
+
+
+func _wounds_card_on(game_unit: GameUnit) -> bool:
+	return wounds_dialog != null and wounds_dialog.visible and _wounds_dialog_unit != null \
+		and CoreActivation.acting(_wounds_dialog_unit) == game_unit
 
 
 ## If the model belongs to a regiment movement-tray block, re-rank the block so the
@@ -1547,6 +1623,7 @@ func _open_regiment_wounds_dialog(context: Dictionary) -> void:
 	# Stash the tray + pool so the wounds_changed handler can resolve back to the regiment.
 	_regiment_wound_dialog_tray = tray
 	_regiment_wound_dialog_pool_max = pool
+	_wounds_dialog_unit = gu
 	if wounds_dialog:
 		wounds_dialog.open(proxy)
 	else:

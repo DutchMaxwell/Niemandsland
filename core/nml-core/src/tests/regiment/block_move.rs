@@ -175,7 +175,7 @@ fn a_hold_after_a_hop_keeps_both_dangerous_endpoints() {
         let pose = landed.regiment[0].unwrap();
         let mut tray = crate::dice::Tray::supplied(vec![vec![6; dice as usize]]);
         tray.place(landed.positions[0].clone(), vec![]);
-        tray.place_pose(crate::activation::BlockPose { anchor: pose.anchor, facing_rad: pose.facing_rad, ranks: None });
+        tray.place_pose(crate::activation::BlockPose { anchor: pose.anchor, facing_rad: pose.facing_rad, ranks: None, walk: None });
         let (end, shot) = crate::sim::resolve_stochastic_tray_on_board(&statics, &st, &act, &t, seams,
             &mut crate::rng::GodotRng::new(0), &mut tray).unwrap();
         assert_eq!(end.moved_round[0], st.moved_round[0]);
@@ -194,7 +194,7 @@ fn player_turn_dice(t: &Terrain) -> [i64; 2] {
     let (st, statics, seams) = walk_fixture(&turn_start(), NEW);
     let end = computer_turn(0.04, &board()).0;
     let pose = end.regiment[0].unwrap();
-    let pose = BlockPose { anchor: pose.anchor, facing_rad: pose.facing_rad, ranks: None };
+    let pose = BlockPose { anchor: pose.anchor, facing_rad: pose.facing_rad, ranks: None, walk: None };
     let inputs = [Input::Begin, Input::Placed { at: end.positions[0].clone(), trails: vec![], pose: Some(pose), free: false },
         Input::Intent { kind: crate::sim::ADVANCE, shoot: None, split: None, charge: None, no_step: false, no_defender_step: false, teleport: None }];
     let activation = match step_activation(&statics, &st, &st.roster.keys[0], t, seams, &inputs, true) {
@@ -500,7 +500,7 @@ fn a_hero_beside_the_block_counts_with_his_printed_base() {
     let st = at(edge);
     let mv = check(&st, 0, "a", ahead(edge), Mode::Advance, 6.0).unwrap();
     let seams = crate::sim::Seams { rules_epoch: NEW, ..Default::default() };
-    let inside = crate::regiment_terrain::block_terrain(&st, 0, "a", seams, &board(), &mv).map(|_| ());
+    let inside = crate::regiment_terrain::block_terrain(&st, 0, "a", seams, &board(), &mv, 0.0).map(|_| ());
     assert!(inside.is_ok(), "0.1\" inside the table: {inside:?}");
 }
 
