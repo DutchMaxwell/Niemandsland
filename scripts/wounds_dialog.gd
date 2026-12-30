@@ -12,7 +12,7 @@ var _model: ModelInstance = null
 ## Asked with the model before a press changes anything: true = not now.
 var refuses := func(_edited: ModelInstance) -> bool: return false
 var _was_refused := false   # the last press
-var _dead_key := KEY_NONE   # refused while it was held down: its repeats do nothing either, until it is pressed anew
+var _live_key := KEY_NONE   # the last key whose press went through: only its repeats go on while it is held
 
 ## UI references (assigned in _ready or via scene)
 @onready var title_label: Label = $Panel/Margin/VBox/TitleLabel
@@ -161,9 +161,9 @@ func _input(event: InputEvent) -> void:
 			close()
 			get_viewport().set_input_as_handled()
 		elif event.keycode in [KEY_MINUS, KEY_KP_SUBTRACT, KEY_EQUAL, KEY_KP_ADD]:
-			if not event.echo or event.keycode != _dead_key:
+			if not event.echo or event.keycode == _live_key:
 				_on_step(-1 if event.keycode in [KEY_MINUS, KEY_KP_SUBTRACT] else 1)
-				_dead_key = event.keycode if _was_refused else KEY_NONE
+				_live_key = KEY_NONE if _was_refused else event.keycode
 			get_viewport().set_input_as_handled()
 
 

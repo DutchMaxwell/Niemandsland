@@ -190,8 +190,9 @@ func test_no_press_changes_wounds_under_a_shot(kind: String, test_parameters := 
 
 
 ## A held key was refused under the shot. Its repeats do nothing after it either, until the key is pressed anew; then it goes on as long as
-## it is held.
-func test_a_held_key_changes_nothing_later(key: Key, test_parameters := [[KEY_MINUS], [KEY_KP_SUBTRACT], [KEY_KP_ADD]]) -> void:
+## it is held. `tapped`: another key that is pressed and refused meanwhile, which revives none of the two.
+func test_a_held_key_changes_nothing_later(key: Key, tapped: Key, test_parameters := [[KEY_MINUS, KEY_NONE], [KEY_KP_SUBTRACT, KEY_NONE],
+		[KEY_KP_ADD, KEY_NONE], [KEY_MINUS, KEY_KP_ADD]]) -> void:
 	await _table("O", 3, TOUGH, false, false)
 	for i in 6:
 		_press("minus_button")
@@ -202,7 +203,9 @@ func test_a_held_key_changes_nothing_later(key: Key, test_parameters := [[KEY_MI
 			_radial().card_open_wounds(foe)
 		for i in 10:
 			_key(key, false, down[0])
-			down[0] = true)
+			down[0] = true
+		if tapped != KEY_NONE:
+			_key(tapped))
 	await t.runner.simulate_frames(30)
 	for i in 5:
 		_key(key, false, true)
