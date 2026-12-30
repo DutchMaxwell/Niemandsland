@@ -847,6 +847,22 @@ pub(crate) fn standing_rects(state: &State, u: usize) -> Vec<Obb> {
     moved_bases(state, u).into_iter().map(|(p, he)| Obb { c: [p[0], p[2]], he, yaw, kind: crate::terrain::NONE, slabs: Vec::new() }).collect()
 }
 
+/// The gap in inches between the units of `u` and `v`, their joined Heroes too, from the closest real bases (AoF: Regiments Advanced Rules
+/// v3.6.1, Measuring Distances). `None` when neither is a block.
+pub(crate) fn units_gap_in(state: &State, u: usize, v: usize) -> Option<f64> {
+    let [u, v] = [u, v].map(|x| state.attached_to[x].unwrap_or(x));
+    let (own, theirs) = (standing_rects(state, u), standing_rects(state, v));
+    let loose = |rects: &[Obb], x: usize| std::iter::once(x).chain(state.attached[x].iter().copied())
+        .map(|w| crate::regiment::rects_gap_m(rects, state, w)).fold(f64::INFINITY, f64::min);
+    let gap_m = match (own.is_empty(), theirs.is_empty()) {
+        (true, true) => return None,
+        (false, true) => loose(&own, v),
+        (true, false) => loose(&theirs, u),
+        (false, false) => own.iter().flat_map(|a| theirs.iter().map(move |b| crate::regiment::obb_gap_m(a, b))).fold(f64::INFINITY, f64::min),
+    };
+    Some(gap_m / IN2M)
+}
+
 /// Does block `u` at `ends`, within 1" of `v`'s unit (its joined Heroes are part of it), come closer than 1" or closer than
 /// it stands? One that stands that close already may stay, turn or step away (General Movement, as `mv::legal::crowded`).
 fn closer(state: &State, u: usize, v: usize, ends: &[Obb]) -> bool {
