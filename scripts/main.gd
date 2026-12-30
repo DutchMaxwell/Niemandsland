@@ -18495,6 +18495,8 @@ func _on_network_command(type: String, payload: Variant, _from_peer: int) -> voi
 				network_manager.seat_is_settled(seat)
 				if _aura_my_seat() > 0 and seat == 3 - _aura_my_seat() and has_node("AuraPickPanel"):
 					$AuraPickPanel.begin_again()
+				# What that table said of its player's attack may be old by now: a first die has come since, or the end.
+				network_manager.send_command("attack_open", CoreActivation.AttackRecord.open_attack(self, seat), _from_peer)
 	elif type == "sync_ai_slots" and payload is Dictionary \
 			and (payload as Dictionary).get("slots") is Array \
 			and _from_peer == 1 and not _turn_is_host():
@@ -18545,6 +18547,8 @@ func _on_network_command(type: String, payload: Variant, _from_peer: int) -> voi
 		CoreActivation.AttackRecord.keep(self, payload, int(network_manager.peer_to_slot.get(_from_peer, 0)))
 	elif type == "attack_finished" and _from_peer == 1 and payload == CoreActivation.AttackRecord.at_host:
 		CoreActivation.AttackRecord.at_host = 0
+	elif type == "attack_open" and _from_peer == 1 and payload is int:
+		CoreActivation.AttackRecord.at_host = payload
 	elif type == "activation_mismatch" and payload is Dictionary:
 		CoreActivation.on_mismatch(self, payload, _from_peer)   # one-core P3 step 52 (O13 (b))
 	elif type == "correct_unit_activated" and payload is Dictionary:
