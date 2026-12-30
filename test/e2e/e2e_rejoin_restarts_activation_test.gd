@@ -1684,8 +1684,8 @@ func test_a_figure_killed_on_the_hosts_card_stays_off() -> void:
 	assert_array(_off("Foe")).override_failure_message(_log()).is_equal([0])
 
 
-func _tough_foe() -> Dictionary:
-	return _row("b", "Foe", 4).merged({"rules": [{"name": "Tough", "rating": 3}]}, true)
+func _tough_foe(size := 4) -> Dictionary:
+	return _row("b", "Foe", size).merged({"rules": [{"name": "Tough", "rating": 3}]}, true)
 
 
 ## The host has taken the whole shooting block off on its card and still has the card open when the shooter's time is over. Plus gives one
@@ -1709,28 +1709,30 @@ func test_plus_on_the_shooters_card_gives_back_one_figure() -> void:
 	assert_array(_off("Mine")).override_failure_message(_log()).is_equal([1, 2, 3, 4])
 
 
-## The link breaks right behind the wounds on a block: they came through, the word that they have landed did not. The host goes on from the
-## dice, whose wounds are on the block already.
+## The link breaks right behind the wounds of the second volley on a block: they came through, the word that they have landed did not, only
+## that of the first volley's. The host goes on from the dice, whose wounds are on the block already.
 func test_wounds_on_a_block_land_once_when_the_word_of_them_is_lost() -> void:
-	await _table("aofr", false, _row("a", "Mine", 5), _tough_foe())
+	await _table("aofr", false, _two_weapons(), _tough_foe(8))
 	_t.need_epoch(AiActRecorder.EPOCH_AOFR_BLOCK_MOVE)
 	var foe := _unit("Foe")
 	_t.main.opr_army_manager.form_regiment(foe)
 	_t.main.opr_army_manager.network_manager = _t.net   # it tells the room of a block's wounds
 	assert_bool(await _t.start(_unit("Mine"))).is_true()
-	await _shoot("morale", false, [0, 0, 0, 0, 0, 0, 0, 1, 1, 1])
+	await _shoot("morale", false, [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1])
 	var landed: Array = _frames("sync_regiment_wounds")
-	assert_array(landed.map(func(f: Dictionary) -> int: return f["p"]["a"][1])).override_failure_message("fixture: %s" % _log()).is_equal([7])
-	var told: int = _t.net.wire.find(landed[0])
-	_t.net.wire.assign(range(_t.net.wire.size()).filter(func(i: int) -> bool: return i < told or str(_t.net.wire[i]["t"]) != "attack_record") \
+	assert_array(landed.map(func(f: Dictionary) -> int: return f["p"]["a"][1])).override_failure_message("fixture: %s" % _log()).is_equal([10, 14])
+	var last: int = _t.net.wire.find(landed.back())
+	_t.net.wire.assign(range(_t.net.wire.size()).filter(func(i: int) -> bool: return i < last or str(_t.net.wire[i]["t"]) != "attack_record") \
 		.map(func(i: int) -> Dictionary: return _t.net.wire[i]))
+	var word: Dictionary = _t.net.wire.filter(func(f: Dictionary) -> bool: return str(f["t"]) == "attack_record").back()["p"]["rest"]
+	assert_int(word["regw:%s" % foe.unit_id].reduce(func(sum: int, w: int) -> int: return sum + w)).override_failure_message("fixture: %s" % [word]).is_equal(14)
 	await _cut_in_the_attack(_told())
 	foe = _unit("Foe")   # built anew
 	var left := func() -> Array: return foe.models.map(func(m: ModelInstance) -> int: return m.wounds_current if m.is_alive else 0)
-	assert_array(left.call()).override_failure_message("fixture: the wounds did not come through").is_equal([3, 2, 0, 0])
-	assert_array(await _answered(func() -> void: await CoreActivation.settle_cut(_t.main, 1, true), "", {}, false, 6)).contains(["morale"])
-	assert_array(left.call()).override_failure_message(_log()).is_equal([3, 2, 0, 0])
-	assert_int(int(_t.main.opr_army_manager.regiments[foe.unit_id].wounds_taken)).is_equal(7)
+	assert_array(left.call()).override_failure_message("fixture: the wounds did not come through").is_equal([3, 3, 3, 1, 0, 0, 0, 0])
+	assert_array(await _answered(func() -> void: await CoreActivation.settle_cut(_t.main, 1, true), "", {}, false, 6)).is_equal(["morale"])
+	assert_array(left.call()).override_failure_message(_log()).is_equal([3, 3, 3, 1, 0, 0, 0, 0])
+	assert_int(int(_t.main.opr_army_manager.regiments[foe.unit_id].wounds_taken)).is_equal(14)
 
 
 ## The first weapon's hits wait for their blocks. An attacker who is back is asked for the second weapon and for nothing the
