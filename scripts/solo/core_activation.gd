@@ -1977,7 +1977,10 @@ static func drive(main, h: int, unit: GameUnit, transcript: Array, ai: bool,
 		if str(r.get("waits", "")) not in ["", str(_sessions.get(unit.unit_id, {}).get("late_speed", ""))]:
 			main._solo_spend_once_kind(unit, ["speed"], "", move_kind)   # cast after the move: the move used what the unit carried
 		var lines: Array = r.get("lines", [])
+		var cast_over := int(r.get("cast_over", -1))
 		for i in range(printed, lines.size()):
+			if i == cast_over and not cx.is_empty() and not bool(cx.get("closed", false)):
+				await _cast_close(main, cx)
 			var line: Dictionary = lines[i]
 			landed["drained"] = landed.get("drained", false) or str(line.get("rule", "")) == "drain"   # tokens taken by the core
 			if not cx.is_empty():
@@ -1998,6 +2001,8 @@ static func drive(main, h: int, unit: GameUnit, transcript: Array, ai: bool,
 					continue
 			if not str(line["text"]) in _sessions.get(unit.unit_id, {}).get("said_drop", []):
 				main._log_rule_event(int(line["category"]), log_text, ai, str(line["detail"]))
+		if cast_over == lines.size() and not cx.is_empty() and not bool(cx.get("closed", false)):
+			await _cast_close(main, cx)
 		printed = maxi(printed, lines.size())
 		var prev_cl := _charge_landing
 		_charge_landing = prev_cl or is_charge
@@ -2144,9 +2149,10 @@ static func drive(main, h: int, unit: GameUnit, transcript: Array, ai: bool,
 		var known: Variant = _answered(given, asked) if strikes < 0 else null
 		var roller := _roller_of(main, unit, transcript, owner, str(r.get("owner_key", "")))
 		var label: String = "AI (%s)" % _shown_owner(roller, owner) if main._solo_is_ai_unit(roller) else main._roller_label(roller)
-		# CC-12b/12c: a cast leg is the tray's own kind with the table's leg and purpose; it ends only at the core's word (the
-		# volley's announce line or done), never on a roll kind - a spell can ask an ordinary morale die and the core goes on.
+		# CC-12b/12c: a cast leg is the tray's own kind with the table's leg and purpose; it ends only at the core's cast_over marker.
 		var mapped: Array = CAST_KINDS.get(kind, [])
+		if mapped.is_empty() and not cx.is_empty() and bool(cx["began"]) and not bool(cx.get("closed", false)):
+			mapped = [kind, "spell"]
 		var tray_kind := kind if mapped.is_empty() else str(mapped[0])
 		var purpose := ""
 		if kind == "cast":
@@ -2251,7 +2257,7 @@ static func _cast_spell_of(transcript: Array, owner_key: String) -> String:
 ## volley's stage opens then: the table's casts run in their own stages before it).
 static func cast_context(main, report: Dictionary, volley: Callable = Callable()) -> Dictionary:
 	var before: Dictionary = main._solo_act_flags if not main._solo_act_flags.is_empty() else main._solo_unit_flags()
-	return {"report": report, "casts": report.get("casts", []), "next": 0, "cur": {}, "began": false, "ended": false, "landed": {},
+	return {"report": report, "casts": report.get("casts", []), "next": 0, "cur": {}, "began": false, "ended": false, "closed": false, "landed": {},
 		"before": before, "volley": volley, "volley_open": false, "pre_due": false}
 
 
@@ -2260,19 +2266,26 @@ static func cast_context(main, report: Dictionary, volley: Callable = Callable()
 ## stage; the volley's own announce ("<unit> fires at ...") ends the cast leg (the spell's saves, wounds and morale lines carry the
 ## shared machinery's tags - `save`, `shoot`, `morale` - so the tag alone cannot say where the leg ends). The cards close where
 ## the table's do: the cast die's line closes "Cast roll", the spell's own lines "Effect".
-static func _cast_line(main, unit: GameUnit, cx: Dictionary, line: Dictionary) -> void:
-	if bool(cx["ended"]):
+static func _cast_close(main, cx: Dictionary) -> void:
+	if bool(cx["closed"]):
 		return
+	await _cast_finish(main, cx)
+	cx["closed"] = true
+
+
+static func _cast_line(main, unit: GameUnit, cx: Dictionary, line: Dictionary) -> void:
 	var rule := str(line["rule"])
 	var text := str(line["text"])
-	if bool(cx["began"]) and (rule == "indirect" or text.begins_with("%s fires" % unit.get_name())):
-		await _cast_finish(main, cx)
+	if bool(cx["began"]) and bool(cx.get("closed", false)) \
+			and (rule == "indirect" or text.begins_with("%s fires" % unit.get_name())):
 		if rule == "indirect":
 			(cx["report"] as Dictionary).erase("volley_note")
 		else:
 			main._solo_flush_volley_note(cx["report"])   # the table's order: casts, the volley's note, then its first line
 		_cast_open_volley(cx)
 		cx["pre_due"] = true   # the casts' casualties of this very step land after its lines: `drive` writes the `pre` block then
+		return
+	if bool(cx["ended"]) or bool(cx.get("closed", false)):
 		return
 	var is_result := text.contains(": cast roll ")   # the die's own line (rule `cast`) belongs to the cast on the stage
 	var cur: Dictionary = cx["cur"]

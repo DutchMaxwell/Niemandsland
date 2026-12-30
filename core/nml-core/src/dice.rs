@@ -201,7 +201,7 @@ impl Tray {
     /// marks the tray starved. A 6 always passes a Morale test, so Mind Control
     /// and Fatigue Debuff move nothing. A wrong group still sets `mismatch`.
     pub fn supplied_with(groups: Vec<Vec<u8>>, check: bool) -> Tray {
-        let feed = Feed { groups, next: 0, starved_at: None, mismatch: None, placed: None, placed_trails: None, placed_pose: None, walked_way: false, placed_free: false, teleport_space: None, kinds: Vec::new(), owners: Vec::new(), casters: Vec::new(), split_takedown: Vec::new(), wound_choices: Vec::new(), interference_choices: Vec::new(), strike_back_choices: Vec::new(), blast_choices: Vec::new(), free_choices: Vec::new(), protection_tests: crate::dice::protection::ProtectionTests::default(), blast_at: None, blast_left: Vec::new(), alloc_landed: Vec::new(), choice_seq: 0, casts: Vec::new(), cast_payments: Vec::new(), cast_refused: None, paid: (false, false, false), paid_pre_melee: [0, 0], no_step: false, no_defender_step: false, casts_only: false, strike_at: None, check, starved_selection: false };
+        let feed = Feed { groups, next: 0, starved_at: None, mismatch: None, placed: None, placed_trails: None, placed_pose: None, walked_way: false, placed_free: false, teleport_space: None, kinds: Vec::new(), owners: Vec::new(), casters: Vec::new(), split_takedown: Vec::new(), wound_choices: Vec::new(), interference_choices: Vec::new(), strike_back_choices: Vec::new(), blast_choices: Vec::new(), free_choices: Vec::new(), protection_tests: crate::dice::protection::ProtectionTests::default(), blast_at: None, blast_left: Vec::new(), alloc_landed: Vec::new(), choice_seq: 0, casts: Vec::new(), cast_payments: Vec::new(), cast_refused: None, paid: (false, false, false), paid_pre_melee: [0, 0], no_step: false, no_defender_step: false, casts_only: false, cast_over: None, strike_at: None, check, starved_selection: false };
         Tray { rng: GodotRng::new(0), feed: Some(feed), zero_draws: false, indirect_held: None, committed_move: None, lines: Vec::new(), line_casters: Vec::new(), cast_caster: None, landings: Vec::new(), outcome_at: None, aimed: None, consolidate: Vec::new(), push: None, shots: Vec::new(), parry_ctx: None, parry_ordinals: Vec::new() }
     }
 
@@ -753,6 +753,39 @@ impl Tray {
         let out = f(self); self.cast_caster = was; out
     }
 
+    /// The core's word that the cast step is over, after the last cast line and everything a spell asked for. Seeded trays keep nothing.
+    pub(crate) fn mark_cast_over(&mut self) {
+        if let Some(feed) = self.feed.as_ref() {
+            let mark = CastMark { line: self.lines.len(), draw: feed.next, choice: feed.choice_seq };
+            if let Some(feed) = self.feed.as_mut() {
+                feed.cast_over = Some(mark);
+            }
+        }
+    }
+
+    /// The cast-step marker of this tray, if casts began and the block finished.
+    pub fn cast_over(&self) -> Option<CastMark> {
+        self.feed.as_ref().and_then(|f| f.cast_over)
+    }
+
+    /// The marker as it stands in the lines said before draw `draw` (the step API's starved view); `None` when not reached yet.
+    pub fn cast_over_upto(&self, draw: usize) -> Option<CastMark> {
+        let mark = self.cast_over()?;
+        if mark.draw > draw {
+            return None;
+        }
+        let line = self.lines.iter().take(mark.line).filter(|(at, _)| *at <= draw).count();
+        Some(CastMark { line, ..mark })
+    }
+
+    fn shift_cast_over(&mut self, at: usize) {
+        if let Some(feed) = self.feed.as_mut() {
+            if let Some(mark) = feed.cast_over.as_mut().filter(|m| at <= m.line) {
+                mark.line += 1;
+            }
+        }
+    }
+
     /// Where the next line would stand: how many lines this tray holds and how many draws it has taken (both 0 on a seeded one), the mark
     /// `say_at` goes back to.
     pub fn mark(&self) -> (usize, usize) {
@@ -768,6 +801,7 @@ impl Tray {
         let at = mark.0.min(self.lines.len());
         self.lines.insert(at, (mark.1, f()));
         self.line_casters.insert(at, self.cast_caster.clone());
+        self.shift_cast_over(at);
         if let Some(held) = self.outcome_at.as_mut().filter(|h| **h >= at) {
             *held += 1;
         }
@@ -790,6 +824,7 @@ impl Tray {
             Some(at) if at + 1 == self.lines.len() => {
                 self.lines.insert(at, line);
                 self.line_casters.insert(at, caster);
+                self.shift_cast_over(at);
                 self.outcome_at = Some(at + 1);
             }
             _ => {
@@ -863,6 +898,14 @@ pub(crate) enum TakedownModel {
     Hero(usize),
 }
 
+/// The core's word that the activation's cast step is over: the line boundary and the draw/choice order it was reached at.
+#[derive(Clone, Copy, Debug)]
+pub struct CastMark {
+    pub line: usize,
+    pub draw: usize,
+    pub choice: usize,
+}
+
 /// Supplied faces for `Tray::supplied`.
 #[derive(Debug, Clone)]
 pub struct Feed {
@@ -926,6 +969,8 @@ pub struct Feed {
     no_defender_step: bool,
     /// `Input::Casts`: the activation's casts alone (`Tray::stop_after_casts`).
     casts_only: bool,
+    /// The line boundary after the cast block and everything a spell asked for, once casts began.
+    cast_over: Option<CastMark>,
     /// The first draw of the strike itself (`Tray::begin_strike`).
     strike_at: Option<usize>,
     /// The volley_shots check mode: a missing group serves a neutral face and does not starve.

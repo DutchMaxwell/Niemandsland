@@ -7,7 +7,7 @@
 //! asks again with one more group. Resolvers are pure in their faces, so
 //! re-running from the start is exact — no resolver had to change.
 
-use crate::dice::{Roll, ShootResult, Tray};
+use crate::dice::{CastMark, Roll, ShootResult, Tray};
 use crate::landing::Landing;
 use crate::logline::LogLine;
 
@@ -53,30 +53,40 @@ pub fn step_with_check<T>(
     resolve: impl FnOnce(&mut Tray) -> T,
     rolls: impl Fn(&T) -> &[Roll],
 ) -> Step<T> {
+    step_with_check_mark(supplied, check, resolve, rolls).0
+}
+
+/// [`step_with_check`] plus the core's cast-step marker, as far as the returned step's lines reach.
+pub fn step_with_check_mark<T>(
+    supplied: &[Vec<u8>],
+    check: bool,
+    resolve: impl FnOnce(&mut Tray) -> T,
+    rolls: impl Fn(&T) -> &[Roll],
+) -> (Step<T>, Option<CastMark>) {
     let mut tray = Tray::supplied_with(supplied.to_vec(), check);
     let out = resolve(&mut tray);
     let feed = tray.feed().expect("supplied tray");
     let records = rolls(&out).len();
     if feed.draws() != records {
         let reason = "tray draws and roll records disagree: a resolver drew dice without a roll record".to_string();
-        return Step::Refused { draws: feed.draws(), records, reason };
+        return (Step::Refused { draws: feed.draws(), records, reason }, None);
     }
     if let Some((index, wanted, got)) = feed.mismatch {
         let reason = format!("roll {index}: wanted {wanted} faces, got {got}");
-        return Step::Refused { draws: feed.draws(), records, reason };
+        return (Step::Refused { draws: feed.draws(), records, reason }, None);
     }
     match feed.starved_at {
-        None => Step::Done(out, tray.all_lines(), tray.all_landings()),
+        None => (Step::Done(out, tray.all_lines(), tray.all_landings()), tray.cast_over()),
         Some((index, faces)) => match rolls(&out).get(index) {
             Some(r) => {
                 let lines = tray.lines_upto(index);
                 let landings = tray.landings_upto(index);
                 let kind = feed.kind_of(index).unwrap_or(r.kind);
-                Step::NeedRoll { index, faces, kind, count: r.count, target: r.target, owner: r.owner.clone(), owner_unit: feed.owner_of(index), caster_slot: feed.caster_of(index), strike: feed.strike_roll(index), lines, landings }
+                (Step::NeedRoll { index, faces, kind, count: r.count, target: r.target, owner: r.owner.clone(), owner_unit: feed.owner_of(index), caster_slot: feed.caster_of(index), strike: feed.strike_roll(index), lines, landings }, tray.cast_over_upto(index))
             }
             None => {
                 let reason = format!("roll {index}: no roll record for this draw");
-                Step::Refused { draws: feed.draws(), records, reason }
+                (Step::Refused { draws: feed.draws(), records, reason }, None)
             }
         },
     }

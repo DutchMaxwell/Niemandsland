@@ -125,9 +125,16 @@ func _run(spell: Dictionary, seed: int, mode: String, opts := {}) -> Dictionary:
 	var foe_start: Vector3 = (foe.models[0] as ModelInstance).node.global_position
 	var painted := {}   # a Dangerous block under the caster: the core rolls the test from the captured board
 	var dangerous := 0
+	var advance := bool(opts.get("advance", false))
+	if advance:   # paint the Dangerous ground where the Advance ends, then put the caster back for the capture
+		for m in caster.models:
+			(m as ModelInstance).node.global_position += Vector3(5.0 * 0.0254, 0.0, 0.0)
 	if bool(opts.get("dangerous", false)):
 		painted = Harness._paint_cover(_main, caster, _main.terrain_overlay.TerrainType.DANGEROUS)
 		dangerous = OPRArmyManager.dangerous_dice_for(caster)
+	if advance:
+		for m in caster.models:
+			(m as ModelInstance).node.global_position -= Vector3(5.0 * 0.0254, 0.0, 0.0)
 	var on_self: bool = str((spell["target"] as Dictionary)["side"]) == "friendly"
 	var cast := {"caster": caster, "caster_unit": caster, "name": str(spell["name"]), "spell": spell,
 		"targets": [caster] if on_self else [foe], "boost": 0, "interference": 0, "base_target": 4, "threshold": int(spell["threshold"]),
@@ -136,6 +143,9 @@ func _run(spell: Dictionary, seed: int, mode: String, opts := {}) -> Dictionary:
 	var report := {"action": AiDecision.Action.HOLD, "moved": false, "casts": [cast]}
 	if bool(opts.get("rush", false)):   # the planner's Rush: 8 in away from the foe (the table has moved it; the capture below is the start)
 		report["action"] = AiDecision.Action.RUSH
+		report["moved"] = true
+	if bool(opts.get("advance", false)):   # the planner's Advance: 5 in toward the foe (the capture below is the start)
+		report["action"] = AiDecision.Action.ADVANCE
 		report["moved"] = true
 	if bool(opts.get("charge", false)):   # a charging caster: casts before its charge, an action the one call does not take
 		report["action"] = AiDecision.Action.CHARGE
@@ -157,6 +167,10 @@ func _run(spell: Dictionary, seed: int, mode: String, opts := {}) -> Dictionary:
 		for m in caster.models:
 			(m as ModelInstance).node.global_position += Vector3(-8.0 * 0.0254, 0.0, 0.0)
 		caster.unit_properties["moved_round"] = _main.opr_army_manager.current_round   # the table's own stamp of a move
+	if bool(opts.get("advance", false)):
+		for m in caster.models:
+			(m as ModelInstance).node.global_position += Vector3(5.0 * 0.0254, 0.0, 0.0)
+		caster.unit_properties["moved_round"] = _main.opr_army_manager.current_round
 	_main._solo_act_flags = _main._solo_unit_flags()   # the AI body's own, taken before the Dangerous test
 	var pre_path := "user://cast_door_pre.jsonl"
 	AiActRecorder._stream = FileAccess.open(pre_path, FileAccess.WRITE)
@@ -212,7 +226,7 @@ func _run(spell: Dictionary, seed: int, mode: String, opts := {}) -> Dictionary:
 		"mods": Harness._spell_state(_main, [caster, foe]), "tokens": caster.casts_current, "pre": pre,
 		"takes": out_takes, "marked": out_marked, "ids": [caster.unit_id, foe.unit_id], "flags_left": SoloHarness.flags_handed_over(_main),
 		"marker": str((disc as Label3D).text) if disc is Label3D else "", "caster_wounds": Harness._final([caster]),
-		"foe_moved_in": ((foe.models[0] as ModelInstance).node.global_position - foe_start).length() / 0.0254, "core_ran": CoreActivation.ai_runs - runs_before, "cards": cards,
+		"foe_moved_in": ((foe.models[0] as ModelInstance).node.global_position - foe_start).length() / 0.0254, "core_ran": CoreActivation.ai_runs - runs_before, "cards": cards, "shots": shots.size(),
 		"sub_taken": CoreActivation.cast_sub_taken - int(subs_before[0]), "fallbacks": CoreActivation.cast_fallbacks - int(subs_before[1]), "ledger": AiActRecorder._ledger_of(caster).get("buffs", []).size()
 			+ AiActRecorder._ledger_of(foe).get("buffs", []).size()}
 	for gu in [caster, foe]:
@@ -363,6 +377,72 @@ func test_a_spells_morale_die_does_not_end_the_cast_leg_before_a_joined_heros_sp
 		await _main.get_tree().process_frame
 	assert_bool(seen_morale).override_failure_message("fixture: no seed asked the Terrifying Fury morale die").is_true()
 	assert_array(bad).override_failure_message("\n".join(bad.slice(0, 2))).is_empty()
+
+
+## The Dangerous wounds' end-of-activation morale test is not part of the cast show: a Tough(3) caster moves through Dangerous
+## terrain, survives two ones and a six on one wound, casts its buff, and the cast closes before the morale test is shown.
+func test_the_cast_closes_before_the_dangerous_morale_test(timeout := 300000) -> void:
+	var seed := 496
+	var trace_tap := func(line: Dictionary) -> void: _rec.calls.append("log " + str(line["text"]))
+	_main.battle_log.entry_added.connect(trace_tap)
+	var door := await _run(TERROR_SEEKER, seed, "run_ai", {"dangerous": true, "caster_tough": 3, "advance": true})
+	_main.battle_log.entry_added.disconnect(trace_tap)
+	var danger: Array = (door["rolls"] as Array).filter(func(r: String) -> bool:
+		if not r.contains("|dangerous|"):
+			return false
+		var f: Array = r.get_slice("|", 4).split(",")
+		f.sort()
+		return f == ["1", "1", "6"])
+	var cast_ok: bool = (door["rolls"] as Array).any(func(r: String) -> bool:
+		if not r.begins_with("cast|"):
+			return false
+		var p := r.split("|")
+		return p.size() >= 5 and int(p[4].split(",")[0]) >= int(p[2].get_slice("x", 1).trim_suffix("+"))
+	)
+	assert_bool(not danger.is_empty() and cast_ok).override_failure_message("fixture seed %d: rolls %s" % [seed, str(door["rolls"])]).is_true()
+	if danger.is_empty() or not cast_ok:
+		return
+	var calls: Array = door["cards"]
+	var begin_i: int = calls.find("begin Mystic casts Terror Seeker")
+	var end_i := -1
+	if begin_i >= 0:
+		for i in range(begin_i + 1, calls.size()):
+			if str(calls[i]) == "end":
+				end_i = i
+				break
+	var morale_i := -1
+	for i in calls.size():
+		if str(calls[i]).begins_with("log ") and str(calls[i]).to_lower().contains("morale"):
+			morale_i = i
+			break
+	assert_bool(begin_i >= 0 and end_i >= 0 and morale_i >= 0 and end_i < morale_i).override_failure_message(
+		"seed %d: cast begin %d end %d, morale line %d, calls %s" % [seed, begin_i, end_i, morale_i, str(calls)]).is_true()
+
+
+## A spell's own ordinary morale die belongs under the cast; it must not be presented as the volley's result and eat its toast.
+func test_a_spell_morale_die_keeps_the_volleys_result_toast(timeout := 300000) -> void:
+	var seed := 5
+	var door := await _run(TERRIFYING_FURY, seed, "run_ai", {"faction": "daemons_of_war", "shoot": true})
+	var morale: Array = (door["rolls"] as Array).filter(func(r: String) -> bool: return r.contains("|morale|"))
+	var attacks: Array = (door["rolls"] as Array).filter(func(r: String) -> bool:
+		return r.contains("|attack|") and not r.begins_with("cast|"))
+	var hit := false
+	for r: String in attacks:
+		var parts: PackedStringArray = r.split("|")
+		if parts.size() < 5:
+			continue
+		var target := int(parts[2].get_slice("x", 1).trim_suffix("+"))
+		for face: String in parts[4].split(","):
+			hit = hit or int(face) >= target
+	assert_bool(not morale.is_empty() and hit).override_failure_message("fixture seed %d: rolls %s" % [seed, str(door["rolls"])]).is_true()
+	if morale.is_empty() or not hit:
+		return
+	var result: Array = (door["cards"] as Array).filter(func(c: String) -> bool: return c.begins_with("phase Result"))
+	var kept: bool = result.any(func(c: String) -> bool:
+		return c.contains("toast Foe: ") and not c.contains("toast Foe: 0 hits"))
+	var spell_leg: bool = morale.all(func(r: String) -> bool: return r.begins_with("spell|"))
+	assert_bool(kept and spell_leg).override_failure_message(
+		"seed %d: shots %s, morale %s, result cards %s, cards %s, rolls %s" % [seed, str(door["shots"]), str(morale), str(result), str(door["cards"]), str(door["rolls"])]).is_true()
 
 
 ## Deep Hypnosis (GF Soul-Snatcher Cults v3.6.1: the target must take a Morale Test; if it fails, you
@@ -784,6 +864,9 @@ func test_a_casting_unit_with_a_pre_attack_beat_is_taken_in_core_order() -> void
 	var lines: Array = []
 	var tap := Harness._line_tap(lines)
 	_main.battle_log.entry_added.connect(tap)
+	_rec.calls.clear()
+	var trace_tap := func(line: Dictionary) -> void: _rec.calls.append("log " + str(line["text"]))
+	_main.battle_log.entry_added.connect(trace_tap)
 	CoreShadow.tap.clear()
 	CoreShadow.tapping = true
 	_main.seed_tray_rng(0)
@@ -791,6 +874,8 @@ func test_a_casting_unit_with_a_pre_attack_beat_is_taken_in_core_order() -> void
 	var res: Dictionary = await SoloHarness.ai_cast_and_beats(_main, mender, report, h)
 	CoreShadow.tapping = false
 	_main.battle_log.entry_added.disconnect(tap)
+	_main.battle_log.entry_added.disconnect(trace_tap)
+	var calls: Array = _rec.calls.duplicate()
 	var rolls: Array = CoreShadow.tap.duplicate()
 	CoreShadow.tap.clear()
 	var wounds_after: int = (mender.models[1] as ModelInstance).wounds_current
@@ -809,6 +894,21 @@ func test_a_casting_unit_with_a_pre_attack_beat_is_taken_in_core_order() -> void
 		if mend_idx < 0 and int(r.get("count", 0)) == 1 and int(r.get("target", 0)) == 1:
 			mend_idx = i
 	assert_bool(cast_idx >= 0 and mend_idx > cast_idx).override_failure_message("expected cast roll before Mend roll, got %s" % [rolls]).is_true()
+	var mend_leg := str((rolls[mend_idx] as Dictionary).get("leg", "")) if mend_idx >= 0 else ""
+	assert_bool(mend_leg != "spell").override_failure_message("Mend's die is not part of the cast: %s" % str(rolls)).is_true()
+	var begin_i: int = calls.find("begin Mender casts Protective Dome")
+	var end_i := -1
+	if begin_i >= 0:
+		for i in range(begin_i + 1, calls.size()):
+			if str(calls[i]) == "end":
+				end_i = i
+				break
+	var mend_line_i := -1
+	for i in calls.size():
+		if str(calls[i]).begins_with("log ") and str(calls[i]).contains("Mend:"):
+			mend_line_i = i
+			break
+	assert_bool(begin_i >= 0 and end_i >= 0 and mend_line_i > end_i).override_failure_message("the cast must close before Mend: begin %d end %d Mend line %d calls %s" % [begin_i, end_i, mend_line_i, str(calls)]).is_true()
 	assert_int(lines.filter(func(l: String) -> bool: return l.contains("Mend:")).size()).is_equal(1)
 	assert_int(wounds_after).override_failure_message("Mend must heal the wounded Tough model").is_greater(1)
 
