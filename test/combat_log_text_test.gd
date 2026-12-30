@@ -72,17 +72,48 @@ func test_save_dice_line_past_six_shows_six_plus() -> void:
 	)
 
 
-func test_melee_result_names_the_printed_wound_ignoring_rule() -> void:
-	var attacker: GameUnit = auto_free(GameUnit.new())
-	attacker.unit_properties = {"game_system": "gf", "faction_folder": "robot_legions", "special_rules": []}
-	var defender: GameUnit = auto_free(GameUnit.new())
-	defender.unit_properties = {"game_system": "gf", "faction_folder": "robot_legions", "special_rules": ["Self-Repair"]}
-	var old_text := "Melee result: Att took 0, Def took 1 — Def loses the melee (1 wound cancelled by Regeneration does not count)"
-	assert_str(CoreActivation._melee_result_plain_text({"att": attacker, "def": defender}, old_text)).is_equal(
-		"Melee result: Att took 0, Def took 1 — Def loses the melee (1 wound ignored by Self-Repair does not count)"
+func test_melee_result_names_the_wounds_every_rule_really_ignored() -> void:
+	var show := {"ignored": {}}
+	CoreActivation._melee_ignored_line(show, "Def rolls 2 self-repair dice (6+) — 1 wound ignored")
+	CoreActivation._melee_ignored_line(show, "Def rolls 1 self-repair die (6+) — 0 wounds ignored")
+	CoreActivation._melee_ignored_line(
+		show, "Def rolls 4 regeneration dice (6+) — 2 wounds ignored"
 	)
-	defender.unit_properties["special_rules"] = []
-	attacker.unit_properties["special_rules"] = ["Regeneration"]
-	assert_str(CoreActivation._melee_result_plain_text({"att": attacker, "def": defender}, old_text)).is_equal(
-		"Melee result: Att took 0, Def took 1 — Def loses the melee (1 wound ignored by Regeneration does not count)"
+	var text := (
+		"Melee result: Att took 0, Def took 3 — Def loses the melee "
+		+ "(3 wounds cancelled by Regeneration do not count)"
+	)
+	assert_str(CoreActivation._melee_result_plain_text(show, text)).is_equal(
+		(
+			"Melee result: Att took 0, Def took 3 — Def loses the melee "
+			+ "(1 wound ignored by Self-Repair and 2 wounds ignored by Regeneration do not count)"
+		)
+	)
+	show["ignored"] = {}
+	CoreActivation._melee_ignored_line(
+		show, "Def: 1 wound ignores Regeneration — no regeneration roll"
+	)
+	CoreActivation._melee_ignored_line(show, "Def rolls 1 Knightborn die (6+) — 1 wound ignored")
+	text = (
+		"Melee result: Att took 0, Def took 1 — Def loses the melee "
+		+ "(1 wound cancelled by Regeneration does not count)"
+	)
+	assert_str(CoreActivation._melee_result_plain_text(show, text)).is_equal(
+		(
+			"Melee result: Att took 0, Def took 1 — Def loses the melee "
+			+ "(1 wound ignored by Knightborn does not count)"
+		)
+	)
+	show["ignored"] = {}
+	CoreActivation._melee_ignored_line(show, "Att rolls 1 regeneration die (6+) — 1 wound ignored")
+	CoreActivation._melee_ignored_line(show, "Def rolls 1 regeneration die (6+) — 1 wound ignored")
+	text = (
+		"Melee result: Att took 0, Def took 1 — Def loses the melee "
+		+ "(2 wounds cancelled by Regeneration do not count)"
+	)
+	assert_str(CoreActivation._melee_result_plain_text(show, text)).is_equal(
+		(
+			"Melee result: Att took 0, Def took 1 — Def loses the melee "
+			+ "(2 wounds ignored by Regeneration do not count)"
+		)
 	)

@@ -1446,7 +1446,8 @@ func _solo_activate_one_ai_body(restart: GameUnit = null, over := Callable()) ->
 			# Community #164: when the official not-activated-first key walked past a NEARER
 			# enemy that already acted, say why — the by-the-book pick reads irrational silent.
 			var acts_soon: String = " — target has not activated yet" \
-				if bool(report.get("target_acts_soon", false)) and goal_label == target.get_name() else ""
+				if bool(report.get("target_acts_soon", false)) and not bool(report.get("to_objective", false)) \
+					and not target.is_activated and goal_label == target.get_name() else ""
 			# Release-pass find: solo AI units never write an 'activated' line — the stage-3
 			# expandable reasoning rides THIS narration line instead (click ▸ / hover).
 			battle_log.log_event(BattleLog.Category.MOVEMENT, "%s %s (→ %s)%s" % [
@@ -8930,7 +8931,7 @@ func _owner_answer(unit: GameUnit, id: String, options: Array, purpose: String, 
 	elif id.begins_with("post_melee:") and id.ends_with(":target"):
 		pass
 	elif id.begins_with("post_melee:") and battle_log != null:
-		battle_log.log_event(BattleLog.Category.MOVEMENT, "%s: no answer to the %s — the core moves %s" % [_solo_owner_name(unit), purpose, unit.get_name()], true)
+		battle_log.log_event(BattleLog.Category.MOVEMENT, "Consolidation: %s moves automatically (%s)" % [unit.get_name(), _solo_owner_name(unit)], true)
 	elif battle_log != null:
 		battle_log.log_event(BattleLog.Category.COMBAT,
 			"%s: no answer to the %s — the automatic pick stands" % [_solo_owner_name(unit), purpose], true)
