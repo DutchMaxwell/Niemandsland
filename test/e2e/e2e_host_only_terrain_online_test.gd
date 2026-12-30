@@ -675,6 +675,43 @@ func test_a_full_table_join_clears_offline_terrain_history() -> void:
 	_done()
 
 
+## A connected guest with the host's table standing cannot copy a selected piece or undo the terrain edit it brought.
+func test_a_connected_guest_copies_no_piece_and_undoes_no_terrain_edit() -> void:
+	await _boot()
+	_as_host(false)
+	var hill := _terrain(Vector3(0.1, 0.0, 0.2), 555)
+	var om: ObjectManager = _t.main.object_manager
+	om.select_objects([hill])
+	hill.rotation.y = 0.1
+	assert_bool(om.snap_selected_rotation()).override_failure_message("fixture: the offline turn did not run").is_true()
+	hill.rotation.y = 0.6
+	var state := _host_state()
+	_join_as_guest(false)
+	await _deliver_first_table(state, hill)
+	assert_bool(_t.net.is_any_remote_peer_busy()).override_failure_message("the first table left the gate closed").is_false()
+	var joined_hill: Node3D = om.find_by_network_id(555)
+	assert_object(joined_hill).override_failure_message("the first table brought no ruin").is_not_null()
+	assert_float(joined_hill.rotation.y).override_failure_message(
+		"the first table did not bring the host's terrain turn").is_equal_approx(0.6, 0.0001)
+	assert_bool(_t.main.undo_manager.can_undo()).override_failure_message(
+		"the connected guest kept the old table's terrain history").is_false()
+	var camera := _top_camera(joined_hill.global_position, 0.8)
+	await get_tree().physics_frame
+	_box(camera, [joined_hill])
+	assert_array(om.get_selected_objects()).override_failure_message(
+		"the connected guest selected the host's piece").is_empty()
+	_t.net.wire.clear()
+	await _key(KEY_C, true)
+	assert_array(TerrainHost.clipboard(_t.main)).override_failure_message(
+		"Ctrl+C copied the host's piece").is_empty()
+	await _key(KEY_V, true)
+	assert_int(_count_terrain()).override_failure_message("Ctrl+V built a piece from the clipboard").is_equal(1)
+	await _key(KEY_Z, true)
+	assert_float(joined_hill.rotation.y).override_failure_message(
+		"Ctrl+Z undid the host's terrain turn").is_equal_approx(0.6, 0.0001)
+	_done()
+
+
 func test_a_joining_guest_gates_old_gestures_until_the_host_table_arrives() -> void:
 	await _boot()
 	_as_host(false)
