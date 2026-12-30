@@ -268,6 +268,21 @@ func test_a_drift_while_turning_ends_on_the_start_centre(models: int, test_param
 		assert_float((_block.models[i] as ModelInstance).node.global_position.distance_to(_tray.global_transform * (local[i] as Vector3))).is_less(0.02 * INCH)
 
 
+## A turn taken back after a refused step and made again speaks once: the first Pivot line already stands.
+func test_a_turn_taken_back_after_a_refused_step_is_logged_once() -> void:
+	await _table()
+	await _cursor_turn(120.0)
+	await _drag(Vector3(0, 0, 2) * INCH)
+	assert_bool(_t.toast_shows("up to 90")).override_failure_message(_said() + _t.toast_text()).is_true()
+	_t.main.undo_manager.undo()
+	await Boot.settle(get_tree(), 3)
+	await _cursor_turn(120.0)
+	await _t.end(_block)
+	await _t.runner.simulate_frames(5)
+	assert_int(_t.count("Pivot: Brutes turns 120 degrees (Hold: up to 180)")) \
+		.override_failure_message(_said()).is_equal(1)
+
+
 ## The later Ethereal landing is still offered when a shooting block only turned on the spot: the turn is a Hold, and the
 ## landing check has to read the block's pose and ranks like the walk did.
 func test_an_ethereal_block_that_turns_is_offered_its_later_landing() -> void:
