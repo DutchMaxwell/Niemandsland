@@ -33,7 +33,8 @@ impl Move<'_> {
             call.opts.radii = vec![self.own_r_m / IN2M];
             call.opts.charge_allowance = Some(WHOLE_WAY_IN);
             call.opts.difficult_cap_in = None;
-            plan_unit_step_call(&call, self.fast_planner, self.guard).ok().map(|p| p.trails[0].clone())
+            // a unit that stands on the goal has no way to search: the planner answers it with no trail at all
+            plan_unit_step_call(&call, self.fast_planner, self.guard).ok().and_then(|p| p.trails.into_iter().next())
         };
         let arrives = |w: &[V2]| w.last().is_some_and(|&e| dist(e, goal) <= crate::OBJECTIVE_CONTROL_IN);
         let mut way = search(avoid_diff)?;

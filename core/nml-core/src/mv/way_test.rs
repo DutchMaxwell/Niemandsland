@@ -269,3 +269,32 @@ fn a_climb_on_the_way_is_paid_out_of_the_band() {
     assert!(land.climb_in == 3.0 && end.1 > -6.0, "{:.2} climbed, ends {end:?}", land.climb_in);
     assert!(ground + land.climb_in <= 8.05, "ground {ground:.2} plus climb {:.2}", land.climb_in);
 }
+
+/// The sole model holding the marker is ordered to it: nothing to search, and nothing breaks.
+#[test]
+fn a_unit_on_the_marker_is_ordered_to_it() {
+    let marker = (0.0, 0.0);
+    for start in [marker, (0.0001, 0.0)] {
+        let open = Board::default().build();
+        let at = |epoch| walk(&field(start, &[], &[], marker), &open, marker, 3.0, epoch).0;
+        assert_eq!(at(WAY), at(WAY - 1), "from {start:?}");
+    }
+}
+
+/// A strip of Difficult ground some way off: one move and two in a row gain what they gained before (within the slant of
+/// the way).
+#[test]
+fn a_strip_further_off_costs_no_ground() {
+    let (start, marker) = ((0.5, -12.0), (0.5, 12.0));
+    for (off, deep) in [(5.0, 3.0), (7.0, 3.0), (9.0, 3.0), (11.0, 3.0), (7.0, 1.0), (9.0, 1.0), (10.0, 1.0)] {
+        let strip = ((0.0, start.1 + off + deep / 2.0), (24.0, deep / 2.0), terrain::FOREST);
+        let t = Board { pieces: vec![strip], ..Default::default() }.build();
+        let gained = |epoch| {
+            let one = walk(&field(start, &[], &[], marker), &t, marker, 12.0, epoch).0;
+            let two = walk(&field(one, &[], &[], marker), &t, marker, 12.0, epoch).0;
+            (one.1 - start.1, two.1 - start.1)
+        };
+        let (before, now) = (gained(WAY - 1), gained(WAY));
+        assert!(now.0 >= before.0 - 0.15 && now.1 >= before.1 - 0.15, "{off} off, {deep} deep: {now:?}, was {before:?}");
+    }
+}
