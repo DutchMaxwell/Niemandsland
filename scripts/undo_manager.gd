@@ -63,6 +63,13 @@ func can_undo_for(peer_id: int) -> bool:
 	return false
 
 
+## The block whose wounds this player's next Ctrl+Z (`again`: Ctrl+Y) changes; null when it is something else.
+func next_wounds_for(peer_id: int, again := false) -> GameUnit:
+	var own := (_redo_stack if again else _undo_stack).filter(func(a: UndoableAction) -> bool: return a.peer_id == peer_id)
+	var next := own.back() as RegimentWoundAction if not own.is_empty() else null
+	return next._regiment.game_unit if next != null and next._regiment != null else null
+
+
 func can_redo_for(peer_id: int) -> bool:
 	for action in _redo_stack:
 		if action.peer_id == peer_id:

@@ -104,6 +104,14 @@ static func keep(main, part: Dictionary, seat: int) -> void:
 		(_kept[seat] as Dictionary).merge(part, true)
 
 
+## A guest who is here has an attack open, as far as this host knows. One who was cut off is not here, and what the host settles for them
+## after the attack leaves the wounds card free: its last figure may still be given back. A guest whose table was sent to it anew does not
+## tell the end: the first die may be on its way. That attack counts until this guest attacks again, ends the activation or leaves.
+static func guest_attacks(main) -> bool:
+	return _kept.keys().any(func(seat: int) -> bool: return main._solo_peer_for_slot(seat) != 0 and not CoreActivation.settling.has(seat) \
+		and _kept[seat]["table"] == main.network_manager.table_number.wire())
+
+
 ## The number of `seat`'s attack that the host holds, 0 = none.
 static func _held(seat: int) -> int:
 	return int((_kept.get(seat, {}) as Dictionary).get("attack", 0))
