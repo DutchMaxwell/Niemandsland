@@ -53,6 +53,8 @@ signal context_menu_requested(screen_pos: Vector2, selected_objects: Array)
 # Multi-selection support
 var _selected_objects: Array[Node3D] = []
 var _is_dragging: bool = false
+const DragStart := preload("res://scripts/drag_start.gd")
+var _drag_start := DragStart.new(self)   # a press on a unit that lacks only its Start
 var _drag_plane: Plane
 var _object_counter: int = 0
 
@@ -461,6 +463,7 @@ func _is_game_blocking_input() -> bool:
 ## Only LIVE gestures are claimed here; plain hover stays in _unhandled_input where the UI can win, and
 ## the button that STARTS a gesture is still gated by the UI, so a drag can never begin on a panel.
 func _input(event: InputEvent) -> void:
+	_drag_start.input(event)
 	# A pending tray right-click watches motion here too (stage 1), for the same reason: the gesture is
 	# live, and the camera orbit it drives must not lose track of how far the pointer went.
 	if _tray_rmb_tray != null and event is InputEventMouseMotion:
@@ -1696,6 +1699,8 @@ func _start_dragging(screen_pos: Vector2) -> void:
 	# Only OWN (or unowned) objects are draggable; another player's models stay selected
 	# (for inspection / rings) but never move.
 	var movable := _movable_selection(true)
+	if _drag_start.take(movable, screen_pos):
+		return   # nothing is lifted or said: the drag itself starts the activation
 	movable = _drag_gate(movable, true)   # one-core P3 step 30: nothing is lifted for a unit whose activation is not open
 	if movable.is_empty():
 		return
