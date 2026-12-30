@@ -1567,6 +1567,9 @@ func test_find_1_a_capture_during_an_unlocked_open_is_dropped_at_both_tables() -
 	var host_world: Array = _main.terrain_overlay.get_objectives().duplicate()
 	assert_array(_main.terrain_overlay.get_objective_owners()).override_failure_message("the host kept a capture from during the open").is_equal([0, 0])
 	assert_int(_main.battle_log.entries().size() - log_before).override_failure_message("dropping a capture wrote no single log line").is_equal(1)
+	if _main.battle_log.entries().size() > log_before:
+		var last_line: Dictionary = _main.battle_log.entries().back()
+		assert_str(str(last_line.get("text", ""))).override_failure_message("the dropped-capture line does not name the map change").is_equal("The map was changed: captured markers are neutral again.")
 	var packets := _settings_sent(wire)
 	var obj_packets := _objectives_sent(wire)
 	assert_bool(packets.any(func(s: Dictionary) -> bool: return s.has("terrain_layout"))).is_true()
@@ -1945,3 +1948,82 @@ func test_round6_locked_load_confirmation_does_not_promise_undo() -> void:
 				text = (label as Label).text
 				break
 	assert_str(text).override_failure_message("the locked load question promised Ctrl+Z").is_equal("Loading replaces the map you are editing. The old map does not come back.")
+
+
+## Round 6B (a): Deploy/Stop in a locked editor keeps a captured marker and its owner at the host and sends it to the guest.
+func test_round6b_a_locked_deploy_toggle_keeps_the_capture() -> void:
+	_main.opr_army_manager.set_game_phase(OPRArmyManager.GamePhase.PLAYING)
+	await Boot.settle(get_tree())
+	_set_objectives_local([Vector2(12.0, 0.0)], [2])
+	var marker_world: Vector3 = _main.terrain_overlay.get_objectives()[0]
+	var wire := _guest_wire(true)
+	MapHost.open_map(_main)
+	await Boot.settle(get_tree())
+	assert_bool(_ed.rotation_slider.editable).override_failure_message("a captured marker did not lock the opening").is_false()
+	_ed._objectives_toggle_btn.button_pressed = true
+	_ed._objectives_toggle_btn.button_pressed = false
+	await Boot.settle(get_tree())
+	assert_array(_main.terrain_overlay.get_objective_owners()).override_failure_message("the deploy toggle dropped the capture at the host").is_equal([2])
+	assert_bool((_main.terrain_overlay.get_objectives()[0] as Vector3).is_equal_approx(marker_world)).override_failure_message("the deploy toggle moved the marker").is_true()
+	var sent := _objectives_sent(wire)
+	assert_bool(sent.is_empty()).override_failure_message("the deploy toggle sent no marker list").is_false()
+	if not sent.is_empty():
+		var packet: Array = (sent[-1] as Dictionary).get("objectives", [])
+		assert_int(packet.size()).is_equal(1)
+		if packet.size() == 1:
+			assert_int(int((packet[0] as Array)[3])).override_failure_message("the deploy toggle sent a neutral owner").is_equal(2)
+
+
+## Round 6B (b): adding and removing one marker in a locked editor keeps the capture of the marker that stays.
+func test_round6b_locked_marker_add_and_remove_keep_the_capture() -> void:
+	_main.opr_army_manager.set_game_phase(OPRArmyManager.GamePhase.PLAYING)
+	await Boot.settle(get_tree())
+	_set_objectives_local([Vector2(12.0, 0.0)], [2])
+	var wire := _guest_wire(true)
+	MapHost.open_map(_main)
+	await Boot.settle(get_tree())
+	var added_pos: Vector2 = _ed.mission_objectives[0] + Vector2(12.0, 0.0)
+	_ed._toggle_objective_at_position(added_pos)
+	await Boot.settle(get_tree())
+	assert_array(_main.terrain_overlay.get_objective_owners()).override_failure_message("adding a marker in a locked editor wiped the capture").is_equal([2, 0])
+	var sent := _objectives_sent(wire)
+	assert_bool(sent.is_empty()).override_failure_message("adding a marker sent no marker list").is_false()
+	_ed._toggle_objective_at_position(_ed.mission_objectives[1])
+	await Boot.settle(get_tree())
+	assert_array(_main.terrain_overlay.get_objective_owners()).override_failure_message("removing a marker in a locked editor wiped the capture").is_equal([2])
+
+
+## Round 6B (c): loading the same map at the same turn in a locked editor keeps the captured marker's owner.
+func test_round6b_a_locked_same_turn_load_keeps_the_capture() -> void:
+	_main.opr_army_manager.set_game_phase(OPRArmyManager.GamePhase.PLAYING)
+	await Boot.settle(get_tree())
+	_set_objectives_local([Vector2(12.0, 0.0)], [2])
+	var marker_raw: Vector2 = _ed.mission_objectives[0]
+	var wire := _guest_wire(true)
+	MapHost.open_map(_main)
+	await Boot.settle(get_tree())
+	_write_turned_map(0.0, Vector2i(20, 20), [marker_raw])
+	assert_bool(_ed.load_layout(TURNED_MAP)).override_failure_message("a same-turn map was refused in the locked editor").is_true()
+	await Boot.settle(get_tree())
+	assert_array(_main.terrain_overlay.get_objective_owners()).override_failure_message("loading the same map in a locked editor wiped the capture").is_equal([2])
+	var sent := _objectives_sent(wire)
+	assert_bool(sent.is_empty()).override_failure_message("the locked load sent no marker list").is_false()
+	if not sent.is_empty():
+		var packet: Array = (sent[-1] as Dictionary).get("objectives", [])
+		assert_int(packet.size()).is_equal(1)
+		if packet.size() == 1:
+			assert_int(int((packet[0] as Array)[3])).override_failure_message("the locked load sent a neutral owner").is_equal(2)
+
+
+## Round 6B never-opened: a map load and close with the editor never opened keeps an owner that was already restored.
+func test_round6b_a_map_load_with_the_editor_never_opened_keeps_a_restored_owner() -> void:
+	_set_objectives_local([Vector2(12.0, 0.0)], [2])
+	var marker_raw: Vector2 = _ed.mission_objectives[0]
+	assert_bool(_ed.visible).override_failure_message("fixture: the editor is not open").is_false()
+	_write_turned_map(0.0, Vector2i(20, 20), [marker_raw])
+	assert_bool(_ed.load_layout(TURNED_MAP)).override_failure_message("the map did not load").is_true()
+	await Boot.settle(get_tree())
+	assert_array(_main.terrain_overlay.get_objective_owners()).override_failure_message("a map load without an open editor wiped the restored owner").is_equal([2])
+	_ed._on_close_pressed()
+	await Boot.settle(get_tree())
+	assert_array(_main.terrain_overlay.get_objective_owners()).override_failure_message("a close without an open editor wiped the restored owner").is_equal([2])

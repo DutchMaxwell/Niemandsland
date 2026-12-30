@@ -20173,7 +20173,7 @@ func _on_map_layout_closed() -> void:
 			"wall_segments": walls_serialized,
 			"placed_objects": objects_serialized,
 		})
-	if not _is_guest_of_room() and not _map_editor_opened_locked and map_layout_editor and map_layout_editor.has_method("get_objectives_for_overlay"):
+	if not _is_guest_of_room() and map_layout_editor != null and map_layout_editor.visible and not _map_editor_opened_locked and map_layout_editor.has_method("get_objectives_for_overlay"):
 		_place_editor_markers_neutral(map_layout_editor.get_objectives_for_overlay())
 
 
@@ -20349,7 +20349,7 @@ func _apply_objective_capture(payload: Dictionary) -> void:
 
 func _place_editor_markers_neutral(world_objectives: Array) -> void:
 	if terrain_overlay == null: return
-	if terrain_overlay.get_objective_owners().any(func(o: int) -> bool: return o != 0): _log_rule_event(BattleLog.Category.GENERAL, "Map closed: marker ownership was dropped.")
+	if terrain_overlay.get_objective_owners().any(func(o: int) -> bool: return o != 0): _log_rule_event(BattleLog.Category.GENERAL, "The map was changed: captured markers are neutral again.")
 	terrain_overlay.update_objectives(world_objectives)
 	_broadcast_objectives_list()
 
@@ -20361,11 +20361,13 @@ func _on_objectives_changed(objectives: Array) -> void:
 	var world_objectives: Array[Vector3] = []
 	if map_layout_editor and map_layout_editor.has_method("get_objectives_for_overlay"):
 		world_objectives = map_layout_editor.get_objectives_for_overlay()
+	if not _is_guest_of_room() and map_layout_editor != null and map_layout_editor.visible and not _map_editor_opened_locked:
+		_place_editor_markers_neutral(world_objectives); return
+	terrain_overlay.update_objectives_keeping_owners(world_objectives)
 	if _is_guest_of_room():
-		terrain_overlay.update_objectives_keeping_owners(world_objectives)
 		_send_objective_edit(old_world, world_objectives)
 		return
-	_place_editor_markers_neutral(world_objectives)
+	_broadcast_objectives_list()
 
 
 ## Update terrain overlay when map layout changes
