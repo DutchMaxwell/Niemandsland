@@ -165,9 +165,10 @@ func test_an_enemy_put_beside_the_walked_unit_is_shot() -> void:
 	assert_vector((_mine.models[0] as ModelInstance).node.global_position).is_equal_approx(walked, Vector3.ONE * 0.001)
 
 
-## A block of Mine that walked 5" ahead.
+## A block of Mine that walked 5" ahead, in the rules that judge a block as one body. Before them it is judged like loose models.
 func _walked_block(seat: String) -> void:
 	await _table(seat, 20.0, "aofr")
+	_t.need_epoch(AiActRecorder.EPOCH_AOFR_BLOCK_MOVE)
 	_mine.unit_properties.merge({"regiment_mode": true, "base_width_mm": 25, "base_depth_mm": 25}, true)
 	var tray := ModelInstance.new()   # what the hand holds of a block
 	tray.node = _t.main.opr_army_manager.form_regiment(_mine).tray
