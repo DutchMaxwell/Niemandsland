@@ -9,12 +9,12 @@ use crate::activation::{check_move, step_activation, ActStep, Check, Drop, Input
 /// One charge by hand: the squad's two models drawn `squad_in` inches straight ahead and the Hero `hero_in`. `stays`: nobody touched the
 /// Hero, so the row of the declared charge does not name him. `free`: the players had the movement limit off.
 #[derive(Clone, Copy, Default)]
-struct Drawn { squad_in: f64, hero_in: f64, rolled_in: f64, detour_in: f64, stays: bool, free: bool }
+pub(super) struct Drawn { pub squad_in: f64, pub hero_in: f64, pub rolled_in: f64, pub detour_in: f64, pub stays: bool, pub free: bool }
 
 /// After the melee the charger steps back an inch (p. 10 there, Consolidation Moves).
 const BACK_IN: f64 = 1.0;
 
-fn drawn(squad_in: f64, hero_in: f64) -> Drawn { Drawn { squad_in, hero_in, ..Default::default() } }
+pub(super) fn drawn(squad_in: f64, hero_in: f64) -> Drawn { Drawn { squad_in, hero_in, ..Default::default() } }
 
 /// Where the models of the drawn charge end and the way each of them took.
 fn rows(st: &State, drawn: &Drawn) -> (Vec<[f64; 3]>, Vec<Vec<[f64; 2]>>) {
@@ -30,7 +30,7 @@ fn rows(st: &State, drawn: &Drawn) -> (Vec<[f64; 3]>, Vec<Vec<[f64; 2]>>) {
 
 /// What the player reads when he names the enemy (`None`: accepted), and how far squad and Hero then stood from their start in inches when
 /// the melee was fought (`None`: no melee).
-fn named(st: &State, statics: &[UnitStatic], drawn: &Drawn, board: &crate::terrain::Terrain, epoch: u32) -> (Option<String>, Option<[f64; 2]>) {
+pub(super) fn named(st: &State, statics: &[UnitStatic], drawn: &Drawn, board: &crate::terrain::Terrain, epoch: u32) -> (Option<String>, Option<[f64; 2]>) {
     let (mut placed, mut trails) = rows(st, drawn);
     let drop = Drop { mode: CHARGE, target: Some(2), named: true, bounding_in: drawn.rolled_in.into(), placed: placed.clone(), trails: trails.clone(), ..Default::default() };
     let refused = match check_move(statics, st, 0, seams(epoch), board, &drop, true) {

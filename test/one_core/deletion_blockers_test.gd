@@ -1153,11 +1153,12 @@ func test_the_ai_bounding_roll_is_the_cores() -> void:
 
 ## The AI activation's working bands in `_act` are the core's (`NmlCore.activation_bands`) on ONE board per activation,
 ## which the Speed Feat door and the charge gate share and `_act` frees; the table's own band reads and inch adds are gone.
+## Only a unit whose Start rolled inches has its charge judged on a new board, one that knows those inches.
 func test_the_ai_activation_bands_are_the_cores() -> void:
 	var act := _span(_source(CONTROLLER), "func _act(")
 	assert_int(act.count("CoreActivation.capture_sc(self)")).override_failure_message("_act must capture ONE board").is_equal(1)
 	assert_str(act).override_failure_message("_act does not ask the core for its bands").contains("CoreActivation.activation_bands(self, board,")
-	for shared in ["CoreActivation.speed_feat_spend(self, unit, board)", "charge_gap, board)", ".release(board)", "bands.get(\"lines\""]:
+	for shared in ["CoreActivation.speed_feat_spend(self, unit, board)", "charge_gap, 0 if report.has(\"bounding_in\") else board)", ".release(board)", "bands.get(\"lines\""]:
 		assert_str(act).override_failure_message("_act does not share its board: %s" % shared).contains(shared)
 	for gone in ["move_bands_for_unit(", "musician_move_bonus_in(", "rapid_charge_reach_bonus_in(", "melee_shroud_charge_in(",
 			"advance += ", "rush += ", "charge_reach += "]:
