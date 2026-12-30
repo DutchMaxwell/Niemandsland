@@ -103,11 +103,11 @@ fn bucket(ins: &Ins, s: &State) -> u64 {
     h
 }
 
-/// The test switches that change a rule's reading (process globals) and the trace env: with any on, nothing is memoised.
+/// The test switches that change a rule's reading and the trace env: with any on, nothing is memoised.
 fn bypass() -> bool {
     crate::mv::plain_memo::trace_rules_on()
-        || crate::mv::step::LADDER_DISABLED.load(Ordering::Relaxed)
-        || crate::mv::step::STALL_DISABLED.load(Ordering::Relaxed)
+        || crate::mv::step::ladder_disabled()
+        || crate::mv::step::stall_disabled()
         || crate::rules::LEGACY_PREFIX_RULES.load(Ordering::Relaxed)
         || crate::unit::LEGACY_NO_COND_AP.load(Ordering::Relaxed)
 }
