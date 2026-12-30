@@ -2118,6 +2118,13 @@ static func drive(main, h: int, unit: GameUnit, transcript: Array, ai: bool,
 		if known == null and kind == "defense" and roller != unit and not main._solo_is_ai_unit(roller) \
 				and main._solo_i_own_unit(roller):   # step 42 (O21): a local defender sees its saves coming, as on the table
 			await main._solo_ask_saves(unit, roller, _shot_weapon(unit, lines), int(r["faces"]), int(r["target"]), 0)
+		if opens and strikes <= 0:   # what is asked here still holds when the die is thrown, so every wait before it is waited out first
+			var until := Time.get_ticks_msec() + int(main.OWNER_REJOIN_WAIT_S * 1000.0)
+			while main._rejoin_handshake_pending() and not main._solo_i_own_unit(roller) and Time.get_ticks_msec() < until:
+				await main.get_tree().process_frame
+			await main._solo_tray_free()
+			if _tables != table_no or main.opr_army_manager.current_round != round_no: continue   # the next step says so
+			if session != null and not is_same(session, _sessions.get(unit.unit_id)): main._solo_stage_end(); return {"step": "cancelled"}   # Cancel has said so
 		if opens and strikes == 0 and TableWatch.stops(main, unit, transcript):
 			replies.resize(stood)
 			for key: Variant in landed.keys():   # only what has landed stands
@@ -2157,10 +2164,8 @@ static func drive(main, h: int, unit: GameUnit, transcript: Array, ai: bool,
 
 ## Takes the first answer to `asked` out of `given`; null = there is none, the players say it.
 static func _answered(given: Array, asked: Array) -> Variant:
-	for i in given.size():
-		if given[i][0] == asked:
-			return given.pop_at(i)[1]
-	return null
+	var at := given.map(func(reply: Array) -> Array: return reply[0]).find(asked)
+	return given.pop_at(at)[1] if at >= 0 else null
 
 
 ## Whether `transcript` says the table paid the activation's pre-attack beats (`paid` entry, `beats` true): then the core does
@@ -4161,14 +4166,13 @@ static func _regiment_picks(gu: GameUnit, by_slot: Array, core_w: Array, known :
 ## move to the core's positions with the table's own writer (`_apply_model_positions`), and their start entries follow them, so
 ## a later landing of the same activation (the volley's, `at` = the pushed position) finds them. Landed once (`done`).
 static func _land_push(main, gu: GameUnit, to: Array, start_models: Array, done: Dictionary, key: String, pose: Dictionary) -> void:
-	if done.has(key):
-		return
+	var landed := done.has(key)   # by an attack that was stopped: only the places the core names are taken up again
 	done[key] = null
 	var alive: Array = _models_by_slot(start_models, gu).filter(func(m: ModelInstance) -> bool: return m.is_alive)
 	if alive.size() != to.size():
-		push_error("CoreActivation.land_step: %s was pushed with %d models in the core, the table holds %d" % [gu.get_name(), to.size(), alive.size()])
+		if not landed: push_error("CoreActivation.land_step: %s was pushed with %d models in the core, the table holds %d" % [gu.get_name(), to.size(), alive.size()])
 		return
-	main.solo_controller._apply_model_positions(alive, to, [], pose)
+	if not landed: main.solo_controller._apply_model_positions(alive, to, [], pose)
 	for e in start_models:
 		var i := alive.find(e["model"])
 		if i >= 0:
@@ -5955,8 +5959,7 @@ static func human_shoot(main, attacker: GameUnit, target: GameUnit, on_throw: Ca
 	if s.is_empty():
 		push_error("human_shoot: %s has no session after the door let it through" % attacker.get_name())
 		return true
-	if TableWatch.gone(main, attacker, target):
-		return true
+	if TableWatch.gone(main, attacker, target): return true
 	if auto:
 		var p := place(main, attacker, mode, {})
 		if not bool(p.get("ok", false)) or table_struck(attacker):
@@ -6245,8 +6248,7 @@ static func human_charge(main, attacker: GameUnit, target: GameUnit, auto := fal
 	main._ensure_solo_controller()
 	var core: Object = (main.solo_controller as SoloController)._core_node_ready() if main.solo_controller != null else null
 	if core == null: return false
-	if TableWatch.gone(main, attacker, target):
-		return true
+	if TableWatch.gone(main, attacker, target): return true
 	var s: Dictionary = _sessions.get(attacker.unit_id, {})
 	var tu: GameUnit = main._solo_combat_unit(target)
 	var recapture := auto or s.is_empty() or cast_this_activation(attacker) or int(attacker.unit_properties.get("reanimated_round", -1)) == int(main.opr_army_manager.current_round)
