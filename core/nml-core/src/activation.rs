@@ -1272,10 +1272,10 @@ impl PlacedCharge {
             let wood = self.difficult || self.step(&mut there.clone(), si, ti, seams, &Terrain::default()).is_some_and(|s| s.0 >= 0.0);
             let own = |m: crate::mv::step::Mover| start_step::own_of(state, si, m.unit, seams.rules_epoch);
             let most = |m| if wood { DIFFICULT_MOVE_CAP_IN + own(m) } else { f64::INFINITY };
-            let (left, rolled) = models().map(|(m, used)| (self.band.mover(m).min(most(m)) - used, own(m))).fold((0.0, 0.0), |a, b| if b.0 > a.0 { b } else { a });
+            let (left, rolled) = models().map(|(m, used)| (self.band.mover(m).min(most(m)) - used, own(m))).fold((f64::NEG_INFINITY, 0.0), |a, b| if b.0 > a.0 { b } else { a });
             let limit = if rolled > 0.0 { start_step::said(rolled) } else { format!(" ({DIFFICULT_MOVE_CAP_IN:.0}\" in all)") };
             let why = if wood { format!(" in Difficult terrain{limit}") } else { String::new() };
-            return Check::Refused { reason: format!("{}: {:.1}\" short of {} - at most {left:.1}\" of the Charge is left{why}.", name(si), -step, name(ti)) };
+            return Check::Refused { reason: format!("{}: {:.1}\" short of {} - at most {:.1}\" of the Charge is left{why}.", name(si), -step, name(ti), left.max(0.0)) };
         }
         let picks = models().find(|(m, used)| after.positions[m.unit][m.model] != there.positions[m.unit][m.model]
             && *used + step > self.unpicked.mover(*m) + PLAYER_DROP_SLACK_IN + crate::sim::BASE_CONTACT_EPSILON_IN);

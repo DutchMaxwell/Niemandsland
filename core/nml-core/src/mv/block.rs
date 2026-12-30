@@ -88,7 +88,7 @@ pub(crate) fn block_landing(state: &State, t: &Terrain, si: usize, dest: V3, ban
         }
     };
     if capped {
-        let held = format!("moves at most {cap_in:.0}\"{}", crate::activation::start_step::said(first_in));
+        let held = format!("moves at most {}", crate::activation::start_step::most(first_in));
         landing.notes.lines.push(format!("Difficult Terrain: {name} {}", if clear { "stops short of it" } else { &held }));
     }
     if let Some(why) = stopped {
@@ -165,7 +165,7 @@ pub(crate) fn with_charge_ground<R>(state: &State, t: &Terrain, si: usize, ci: u
     let cap_in = DIFFICULT_MOVE_CAP_IN + first_in;
     let way = |mv: &BlockMove| {
         let walk = block_terrain(state, si, name, seams, t, mv, first_in)?;
-        let far = || if walk.difficult { format!("more than {cap_in:.0}\"{} through Difficult terrain", crate::activation::start_step::said(first_in)) }
+        let far = || if walk.difficult { format!("more than {} through Difficult terrain", crate::activation::start_step::most(first_in)) }
             else { "beyond the Charge move with its climbs".into() };
         within_band(&walk, band_in, cap_in).then_some(()).ok_or_else(|| format!("{name}: {}", far()))?;
         // longer than Difficult ground allows: no base held to that cap may enter any on the closing slide

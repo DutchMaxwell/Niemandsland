@@ -2380,7 +2380,8 @@ fn passages(self, state: &State, si: usize, movers: &[Mover], held: bool) -> Vec
         let at = self.mover_rules(state, si, m);
         let has = |rule: &str| acting_rules(state, at, self.rules_epoch).iter().any(|r| r == rule);
         let flying = has("Flying");
-        super::close_in::Passage { flying, units: crosses && (flying || has("Traversal")), difficult_ok: held || ignores_difficult(state, at, self.rules_epoch) }
+        let difficult_in = if held || ignores_difficult(state, at, self.rules_epoch) { f64::INFINITY } else { start_step::own_of(state, si, m.unit, self.rules_epoch) };
+        super::close_in::Passage { flying, units: crosses && (flying || has("Traversal")), difficult_in }
     }).collect()
 }
 

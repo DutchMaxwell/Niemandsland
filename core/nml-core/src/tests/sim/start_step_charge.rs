@@ -1,5 +1,6 @@
 //! A charge has the limit of the other moves in Difficult Terrain (`start_step_limit`): 6" after the rolled inches, the last step into
 //! base contact included.
+use super::charge_finished_landing_199::scene;
 use super::joined_allowance::seams;
 use super::joined_charge::facing;
 use super::placed_charge_step::{drawn, named, Drawn};
@@ -7,6 +8,7 @@ use super::start_step_computer::belt;
 use super::start_step_limit::rolled;
 use super::*;
 use crate::acts::PENDING_EPOCH_START_STEP_LIMIT as NEW;
+use crate::mv::close_route::Toll;
 use crate::terrain::Terrain;
 
 /// The computer's charge at an enemy `gap` inches before the member `front`: is there a melee, and the furthest way of squad and Hero.
@@ -40,6 +42,30 @@ fn a_wood_left_with_the_roll_limits_no_charge() {
     }
 }
 
+/// Two walkers have left the wood when the roll is used up. One stands at his enemy, the other half an inch before his own and closes in.
+/// RED: his way was looked for from the start, and the wood he had left shut it.
+#[test]
+fn a_wood_left_with_the_roll_keeps_nobody_from_his_enemy() {
+    let ends = |roll: f64, epoch: u32| {
+        let (mut start, _) = scene(&[[-1.0, 0.0], [-1.0, 1.5]], [11.0, 0.0]);
+        let r_in = start.radii[0][0] / IN2M;
+        let at = |x: [f64; 2]| vec![[x[0] * IN2M, 0.0, 0.0], [x[1] * IN2M, 0.0, 1.5 * IN2M]];
+        (start.positions[1], start.alive[1], start.wounds[1]) = (at([10.0 + 2.0 * r_in; 2]), 2, vec![1; 2]);
+        Rc::make_mut(&mut start.radii)[1] = vec![r_in * IN2M; 2];
+        start.walk_start = rolled(&start, [roll, 0.0]);
+        let mut next = start.clone();
+        next.positions[0] = at([10.0, 9.5]);
+        crate::mv::step::MoveRules { rules_epoch: epoch }.charge_close_in_state(&mut next, &start, &belt(-1..0), 0, 1, &[11.0, 10.5], 15.0, true, Toll::Free);
+        [next.positions[0][0][0] / IN2M, next.positions[0][1][0] / IN2M]
+    };
+    let [first, second] = ends(3.0, NEW);
+    assert!((first - 10.0).abs() < 1e-6 && second > 9.95, "{first} {second}");
+    // the roll ends in the wood, or nobody counts it: he stays where he landed
+    for (roll, epoch) in [(1.0, NEW), (3.0, NEW - 1)] {
+        assert!((ends(roll, epoch)[1] - 9.5).abs() < 1e-3, "{roll}\" rolled at {epoch}: {:?}", ends(roll, epoch));
+    }
+}
+
 /// Only the squad rolled: it reaches the enemy, the Hero keeps his 6".
 #[test]
 fn a_joined_hero_without_the_roll_keeps_his_six_in_a_charge() {
@@ -62,6 +88,22 @@ fn the_last_step_of_a_charge_by_hand_has_the_same_limit() {
     assert!(said.contains("0.8\" short of") && said.ends_with("of the Charge is left in Difficult terrain (6\" and the 3.0\" rolled)."), "{said}");
     assert!(hand(8.0, 8.9, NEW - 1).0.is_some(), "an older game");
 }
+
+/// Nothing at all is left, once by a hair more than that: the refusal still names the roll. RED: it said 6" in all.
+#[test]
+fn a_charge_that_is_used_up_names_the_roll_too() {
+    for (roll, walked) in [(2.0, 8.0), (3.0, 9.005)] {
+        let (st, statics) = facing(&[], &[], 0, walked + 0.8, NEW);
+        let said = named(&st, &statics, &Drawn { rolled_in: roll, ..drawn(walked, 6.0) }, &belt(-1..6), NEW).0.unwrap();
+        assert!(said.ends_with(&format!("at most 0.0\" of the Charge is left in Difficult terrain (6\" and the {roll:.1}\" rolled).")), "{said}");
+    }
+}
+
+/// The limit in a sentence: the sum is printed as it is.
+#[test]
+fn the_whole_limit_is_printed_as_it_is() {
+    use crate::activation::start_step::most;
+    assert_eq!([most(0.0), most(3.0), most(1.5)], ["6\"", "9\" (6\" and the 3.0\" rolled)", "7.5\" (6\" and the 1.5\" rolled)"]);
 
 /// The reach to a point, which the computer asks before it runs for a marker: 6" after the roll, for the unit as far as its slowest member.
 #[test]
