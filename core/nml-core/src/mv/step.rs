@@ -1192,14 +1192,14 @@ fn plan_once(
 ) -> (Vec<V2>, Vec<Vec<V2>>, Option<MoveCall>) {
     let (state, t) = (self.state, self.t);
     let mpos: Vec<V2> = self.movers.iter().map(|m| t.to_inch(pos_of(state, *m))).collect();
-    let delta =
-        clamp_delta_to_bounds(&self.pos, plan_unit_move(&self.pos, self.aim(reach_in), reach_in), self.half);
+    let aim = self.aim(reach_in, avoid_diff, avoid_dang);
+    let delta = clamp_delta_to_bounds(&self.pos, plan_unit_move(&self.pos, aim, reach_in), self.half);
     if delta == [0.0, 0.0, 0.0] {
         let trails = mpos.iter().map(|p| vec![*p, *p]).collect();
         return (mpos, trails, None);
     }
     let mut call = self.build_call(delta, reach_in, avoid_diff, avoid_dang);
-    if self.way.is_some() {
+    if self.way_for(avoid_diff, avoid_dang).is_some() {
         // the point aimed at may lie round a corner: the route to it has the band, not the straight length
         call.opts.charge_allowance = Some(reach_in);
     }
@@ -1621,7 +1621,7 @@ fn rigid_sweep_dangerous(&self, goal: V3, reach_in: f64, radii_m: &[f64]) -> usi
 fn danger_detour(&self, band_in: f64, reach: f64, avoid_diff: bool, check_diff: bool, radii_m: &[f64])
     -> Option<(Self, f64, (Vec<V2>, Vec<Vec<V2>>, Option<MoveCall>), f64)> {
     let clean = |tr: &[Vec<V2>]| !self.any_dangerous(tr, radii_m) && !(check_diff && self.any_slowed(tr, radii_m));
-    let aim = self.aim(reach);
+    let aim = self.aim(reach, avoid_diff, true);
     let d = clamp_delta_to_bounds(&self.pos, plan_unit_move(&self.pos, aim, band_in), self.half);
     let (sx, sz) = (-d[2], d[0]); // Vector2(-delta.z, delta.x).normalized(), f32 like the table's
     let lensq = sx * sx + sz * sz;
@@ -1809,7 +1809,7 @@ fn execute_from(&self, band_in: f64, mut avoid_diff: bool, radii_m: &[f64],
         let mut best_ach = achieved_in(&starts, &planned);
         let mut best_coherent = super::gate::coherent_placement(&planned, &radii_in, flags);
         let start_coherent = super::gate::coherent_placement(&starts, &radii_in, flags);
-        let goal_gap_in = g2::distance_to(super::centroid(&starts), t.to_inch(self.aim(budget_in)));
+        let goal_gap_in = g2::distance_to(super::centroid(&starts), t.to_inch(self.aim(budget_in, avoid_diff, avoid_dang)));
         if !self.allow_contact && !LADDER_DISABLED.load(Ordering::Relaxed)
             && rescue_should_fire(
                 best_ach, planned_in, best_coherent, start_coherent, goal_gap_in, budget_in,
@@ -1870,7 +1870,7 @@ fn execute_from(&self, band_in: f64, mut avoid_diff: bool, radii_m: &[f64],
         {
             sidestep_spent = !big; // the table spends the attempt even if no candidate wins
             let anchor = geom::div(self.pos.iter().fold([0.0; 3], |a, p| geom::add(a, *p)), self.pos.len() as f64);
-            let aim = self.aim(granted_reach);
+            let aim = self.aim(granted_reach, avoid_diff, avoid_dang);
             let to_goal = [aim[0] - anchor[0], aim[2] - anchor[2]];
             if g2::length(to_goal) > 0.001 {
                 let compare = flags; // the ladder already carries this unit's chain
@@ -2898,6 +2898,7 @@ fn plain_move_fresh(
         open: [false; 2],
     };
     mv.way = mv.way_to_marker(avoid_diff);
+    let avoid_diff = avoid_diff && !mv.way.as_ref().is_some_and(|w| w.through_difficult);
     let land = mv.execute(band_in, avoid_diff, &radii_m);
     Some(land)
 }

@@ -26,21 +26,19 @@ impl Move<'_> {
         let centre_w = self.pos.iter().fold([0.0f32; 3], |a, p| [a[0] + p[0] / n, p[1], a[2] + p[2] / n]);
         let (centre, goal) = (planner_point(centre_w, t, self.rules_epoch), planner_point(self.goal, t, self.rules_epoch));
         let to_goal = [self.goal[0] - centre_w[0], 0.0, self.goal[2] - centre_w[2]];
-        let mut call = self.build_call(to_goal, WHOLE_WAY_IN, avoid_diff, self.avoid_dang);
-        call.model_pos = vec![centre];
-        call.delta = [goal[0] - centre[0], goal[1] - centre[1]];
-        call.opts.radii = vec![self.own_r_m / IN2M];
-        call.opts.charge_allowance = Some(WHOLE_WAY_IN);
-        call.opts.difficult_cap_in = None;
-        // A way round leaves the box of the straight line: the whole table's solid ground counts.
-        let board = t.board_in();
-        let margin = board[0] + board[1];
-        call.opts.forbid_cells = fine_cells(&call.model_pos, call.delta, board, margin, t, &|w| {
-            let ty = t.type_at(w);
-            ty == terrain::CONTAINER || ty == terrain::RUINS || ty == terrain::DANGEROUS
-        });
-        let search = |c: &MoveCall| plan_unit_step_call(c, self.fast_planner, self.guard).ok().map(|p| p.trails[0].clone());
-        let way = search(&call)?;
+        let search = |avoid_diff: bool| {
+            let mut call = self.build_call(to_goal, WHOLE_WAY_IN, avoid_diff, self.avoid_dang);
+            call.model_pos = vec![centre];
+            call.delta = [goal[0] - centre[0], goal[1] - centre[1]];
+            call.opts.radii = vec![self.own_r_m / IN2M];
+            call.opts.charge_allowance = Some(WHOLE_WAY_IN);
+            call.opts.difficult_cap_in = None;
+            plan_unit_step_call(&call, self.fast_planner, self.guard).ok().map(|p| p.trails[0].clone())
+        };
+        let arrives = |w: &[V2]| w.last().is_some_and(|&e| dist(e, goal) <= crate::OBJECTIVE_CONTROL_IN);
+        let mut way = search(avoid_diff)?;
+        // no way round the difficult ground: the way through it, which the move then pays with the 6" cap
+        let through_difficult = avoid_diff && !arrives(&way) && search(false).filter(|w| arrives(w)).map(|w| way = w).is_some();
         // no way at all, or one that leads no nearer: the walk toward the goal as before
         if dist(*way.last()?, goal) >= dist(centre, goal) {
             if super::super::plain_memo::trace_rules_on() {
@@ -48,13 +46,20 @@ impl Move<'_> {
             }
             return None;
         }
-        let ledges = std::mem::take(&mut call.opts.ledges);
-        Some(Way { points: way, ledges })
+        let cut_short = (!arrives(&way)).then_some((avoid_diff, self.avoid_dang));
+        Some(Way { ledges: self.walls_and_ledges().1, points: way, cut_short, through_difficult })
     }
 
-    /// Where this move aims with `reach_in` to walk: that far along the way, or the goal where there is none.
-    pub(super) fn aim(&self, reach_in: f64) -> V3 {
-        let Some(way) = &self.way else { return self.goal };
+    /// The way this pass walks on. One that was cut short does not hold a pass which walks through ground the search had
+    /// to avoid: that pass aims at the goal itself, as before.
+    pub(super) fn way_for(&self, avoid_diff: bool, avoid_dang: bool) -> Option<&Way> {
+        let opens = |(diff, dang): (bool, bool)| (diff && !avoid_diff) || (dang && !avoid_dang);
+        self.way.as_ref().filter(|w| !w.cut_short.is_some_and(opens))
+    }
+
+    /// Where this pass aims with `reach_in` to walk: that far along the way, or the goal where there is none.
+    pub(super) fn aim(&self, reach_in: f64, avoid_diff: bool, avoid_dang: bool) -> V3 {
+        let Some(way) = self.way_for(avoid_diff, avoid_dang) else { return self.goal };
         let cut = trim_polyline_priced_strict(&way.points, reach_in, &way.ledges, 1.0);
         let p = cut.last().copied().unwrap_or(way.points[0]);
         let [x, z] = super::super::gate::to_world_f32(p, self.t.board_in());
@@ -67,4 +72,8 @@ impl Move<'_> {
 pub(super) struct Way {
     points: Vec<V2>,
     ledges: Vec<Ledge>,
+    /// The avoid flags it was searched with, where it did not arrive.
+    cut_short: Option<(bool, bool)>,
+    /// Only a way through difficult ground arrives: no pass of this move routes round it.
+    pub(super) through_difficult: bool,
 }
