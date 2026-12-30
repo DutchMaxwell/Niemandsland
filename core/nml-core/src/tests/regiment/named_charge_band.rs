@@ -169,3 +169,33 @@ fn the_drag_preview_keeps_the_plain_band_where_reach_gets_no_further() {
     let taken = left(20.0, 7.0);
     assert!((taken - 1.0).abs() < 1e-6, "13\" walked needs the 14 with Reach: {taken}");
 }
+
+/// Before a target is named a block's drag goes as far as its longest Charge against any enemy: the drop names it then.
+#[test]
+fn a_drag_without_a_name_goes_as_far_as_the_longest_charge_against_any_enemy() {
+    let left = |reach, shroud| {
+        let (st, statics, seams) = facing(30.0, reach, shroud);
+        preview(&st, 0, &statics, &piece_board(0, &[], &[], &[]), [24.0 * crate::IN2M; 2], Mode::Charge, 0.0, &[], None, seams).unwrap().left_in
+    };
+    let plain = left(None, None);
+    assert!((left(REACH, None) - plain - 2.0).abs() < 1e-9, "the pick that reaches an enemy counts");
+    assert!((left(None, SHROUD) - plain + 3.0).abs() < 1e-9, "the only enemy cuts every charge there is");
+}
+
+/// The longest Charge of a block is a block's: Versatile Reach only where every living member has it.
+#[test]
+fn the_longest_charge_of_a_block_picks_reach_only_where_every_member_has_it() {
+    let (mut st, statics, seams) = facing(15.0, None, None);
+    st.attached = std::rc::Rc::new(vec![vec![2], vec![], vec![], vec![]]);
+    st.alive[2] = 1;
+    let mut roster = (*st.roster).clone();
+    roster.profile = vec![0, 0, 1, 0];
+    st.roster = std::rc::Rc::new(roster);
+    let most = |squad: Option<f64>, hero: Option<f64>| {
+        let mut both = vec![statics[0].clone(); 2];
+        (both[0].versatile_reach_charge_in, both[1].versatile_reach_charge_in) = (squad, hero);
+        crate::activation::charge_most(&both, &st, 0, 0.0, seams, &piece_board(0, &[], &[], &[]))
+    };
+    let plain = most(None, None);
+    assert_eq!([most(REACH, None) - plain, most(None, REACH) - plain, most(REACH, REACH) - plain], [0.0, 0.0, 2.0]);
+}

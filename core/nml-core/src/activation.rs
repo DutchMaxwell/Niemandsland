@@ -721,12 +721,15 @@ pub fn charge_most(statics: &[UnitStatic], state: &State, si: usize, bounding_in
 
 fn charge_most_for(statics: &[UnitStatic], state: &State, (si, change): (usize, Change), bounding_in: StartInches, seams: Seams, terrain: &Terrain) -> f64 {
     let rolled = bounding_in.of(state, state.attached_to[si].unwrap_or(si), si, seams.rules_epoch);
+    // AoF: Regiments: a block's longest Charge is judged as its named Charge is (Versatile Reach only where every member has it)
+    let block = rule_on(seams.rules_epoch, crate::acts::PENDING_EPOCH_AOFR_BLOCK_MOVE) && crate::regiment::block(state, si).is_some();
     let most = |e: usize| {
+        if block { return block_charge_bands(statics, state, si, e, rolled, seams, terrain).cut[1]; }
         let full = charge_band_at(statics, state, si, e, rolled, seams, terrain).0;
-        change.apply(full, CHARGE)
+        shrouded(statics, state, e, change.apply(full, CHARGE), seams)
     };
     (0..state.units()).filter(|&e| state.player[e] != state.player[si] && state.alive[e] > 0 && !state.positions[e].is_empty())
-        .map(|e| shrouded(statics, state, e, most(e), seams)).fold(0.0, f64::max)
+        .map(most).fold(0.0, f64::max)
 }
 
 /// Movement rings from take-off, keyed by the model's number even after earlier losses.
