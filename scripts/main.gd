@@ -20396,12 +20396,16 @@ func _apply_objective_capture(payload: Dictionary) -> void:
 	terrain_overlay.set_objective_owner(index, owner_id)
 	network_manager.broadcast_objective_owner(index, owner_id)
 
-func _place_editor_markers_neutral(world_objectives: Array) -> void:
+func _place_editor_markers_neutral(world_objectives: Array, restored_owners: Array = []) -> void:
 	if terrain_overlay == null:
 		return
+	var current: Array = terrain_overlay.get_objectives()
+	var owners: Array = []
+	for i in range(world_objectives.size()):
+		owners.append(0 if terrain_overlay.objective_index_near(current, world_objectives[i] as Vector3) >= 0 else (int(restored_owners[i]) if i < restored_owners.size() else 0))
 	if terrain_overlay.get_objective_owners().any(func(o: int) -> bool: return o != 0):
 		_log_rule_event(BattleLog.Category.GENERAL, "The map was changed: captured markers are neutral again.")
-	terrain_overlay.update_objectives(world_objectives)
+	terrain_overlay.update_objectives(world_objectives, owners)
 	_broadcast_objectives_list()
 
 ## Handle objectives change from Map Tool
@@ -20411,8 +20415,9 @@ func _on_objectives_changed(objectives: Array) -> void:
 	var world_objectives: Array[Vector3] = []
 	if map_layout_editor and map_layout_editor.has_method("get_objectives_for_overlay"):
 		world_objectives = map_layout_editor.get_objectives_for_overlay()
+	var restored: Variant = map_layout_editor.take_restored_objective_owners() if map_layout_editor != null and map_layout_editor.has_method("take_restored_objective_owners") else null
 	if not _is_guest_of_room() and map_layout_editor != null and map_layout_editor.visible and not _map_editor_opened_locked:
-		_place_editor_markers_neutral(world_objectives)
+		_place_editor_markers_neutral(world_objectives, restored if restored is Array else [])
 		return
 	terrain_overlay.update_objectives_keeping_owners(world_objectives)
 	if _is_guest_of_room():

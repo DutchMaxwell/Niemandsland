@@ -1176,6 +1176,7 @@ func _snapshot() -> Dictionary:
 		"loaded_map": loaded_map,
 		"next_id": _next_piece_id,
 		"objectives": mission_objectives.duplicate(),
+		"objective_owners": objective_owners_provider.call() if objective_owners_provider.is_valid() else [],
 		"rotation": grid_rotation_degrees,
 	}
 
@@ -1212,6 +1213,7 @@ func _apply_snapshot(snap: Dictionary) -> void:
 	_next_piece_id = int(snap.get("next_id", _next_piece_id))
 	if snap.has("objectives") and not _grid_locked:
 		mission_objectives.assign(snap["objectives"])
+		_restored_objective_owners = (snap.get("objective_owners", []) as Array).duplicate()
 		_update_objectives_status()
 		objectives_changed.emit(mission_objectives)
 	_rebuild_derived()
