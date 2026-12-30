@@ -440,7 +440,7 @@ func _apply_reinforcement_refusal(unit: GameUnit, items: Array) -> void:
 		return
 	var reason: String = AI_UNIT_REINFORCE_REFUSAL if ai_unit else ActionReservation.COMPUTER_PLAYS
 	for item in items:
-		if item.id == "reinforce":
+		if item.id == "reinforce" or item.id.begins_with("reinforce_unit_"):
 			item.enabled = false
 			item.tooltip = reason
 
