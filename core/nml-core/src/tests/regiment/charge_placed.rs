@@ -205,11 +205,11 @@ fn a_placed_charge_reaches_as_far_as_its_rolled_inches() {
     assert!((pose.anchor[2] - BASE_M).abs() < 1e-6, "the landing stands flush on the front: {pose:?}");
 }
 
-/// 8" through a wood with 3" rolled. RED: held to 6" in all, by the check, the landing and the ruler alike.
+/// 8.8" through a wood with 3" rolled; a turn on the way is free and wins the block an inch, not two. RED: held to 6" in all, by the check, the landing and the ruler alike.
 #[test]
 fn a_placed_charge_has_six_inches_after_its_rolled_ones() {
     use crate::acts::PENDING_EPOCH_START_STEP_LIMIT as OWN;
-    let mut st = duel(10, 5, [0.0, FRONT_Z / IN2M + 8.0], 180.0);
+    let mut st = duel(10, 5, [0.0, FRONT_Z / IN2M + 8.8], 180.0);
     let wood = piece_board(crate::terrain::FOREST, &[[11.0, 13.0], [12.0, 13.0], [10.0, 13.0], [13.0, 13.0]], &[], &[]);
     let at = Some(([0.0, FRONT_Z], 180.0));
     let (after, _) = done(charge_rolled(&st, &wood, at, 3.0, OWN));

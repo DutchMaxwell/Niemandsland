@@ -48,12 +48,13 @@ fn a_joined_hero_without_the_roll_keeps_his_six_in_a_charge() {
     assert!(!charges(1, 8.5, [0.0, 0.0], &belt(1..2), NEW).0, "nobody rolled");
 }
 
-/// By hand: the last step is paid from the 6" after the roll, and who is short of it reads both numbers.
+/// By hand: the last step is paid from the 6" after the roll, and who is short of it reads both numbers. The Hero beside them did not
+/// roll and has less left than they have.
 #[test]
 fn the_last_step_of_a_charge_by_hand_has_the_same_limit() {
     let hand = |walked: f64, gap: f64, epoch| {
         let (st, statics) = facing(&[], &[], 0, gap, epoch);
-        named(&st, &statics, &Drawn { rolled_in: 3.0, ..drawn(walked, 5.0) }, &belt(-1..6), epoch)
+        named(&st, &statics, &Drawn { rolled_in: 3.0, ..drawn(walked, 5.9) }, &belt(-1..6), epoch)
     };
     let (refused, fought) = hand(8.0, 8.9, NEW);
     assert_eq!((refused, fought.is_some()), (None, true));
