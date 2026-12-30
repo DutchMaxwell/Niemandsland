@@ -2056,10 +2056,32 @@ func _send_held(delta: float) -> void:
 
 
 ## A held drag preview from another table: on its first frame remember where the figure stood, so a lost
-## dragger can put it back there without undoing a later authoritative move.
+## dragger can put it back there without undoing a later authoritative move. A block that is held carries it along meanwhile (`read_at_rest`).
 func note_move_preview(id: int, node: Node3D, owner: int) -> void:
 	if not _remote_preview_starts.has(id) or not is_instance_valid(_remote_preview_starts[id].get("node")):
-		_remote_preview_starts[id] = {"node": node, "pos": node.global_position, "owner": owner}
+		_remote_preview_starts[id] = {"node": node, "pos": read_at_rest(func() -> Vector3: return node.global_position), "owner": owner}
+
+
+## The numbers of the pieces other tables hold, blocks first: a block carries the figures that stand in it, so it is set down before them.
+func _held_elsewhere() -> Array:
+	var is_block := func(id: int) -> bool: return is_instance_valid(_remote_preview_starts[id]["node"]) and _remote_preview_starts[id]["node"] is RegimentTray
+	var ids := _remote_preview_starts.keys()
+	return ids.filter(is_block) + ids.filter(func(id: int) -> bool: return not is_block.call(id))
+
+
+## What `read` finds while every piece another table holds in the hand stands where it rests: what is shown of it meanwhile is no accepted
+## move. It is shown again before the next frame, the last one set down first.
+func read_at_rest(read: Callable) -> Variant:
+	var shown: Array = []
+	for id: int in _held_elsewhere():
+		var node: Variant = _remote_preview_starts[id]["node"]
+		if is_instance_valid(node):
+			shown.push_front([node, node.global_position])
+			node.global_position = _remote_preview_starts[id]["pos"]
+	var found: Variant = read.call()
+	for s: Array in shown:
+		s[0].global_position = s[1]
+	return found
 
 
 ## An authoritative move: the sender's own accepted release/refusal clears its preview entry; any other move
@@ -2094,7 +2116,7 @@ func note_local_authoritative_move(batch: Array) -> void:
 ## Put previewed figures back at their recorded starts and forget them. `owner_filter` >= 0 restores only one
 ## peer's drags (0 = unknown direct replay, treated as every peer's). Silent: nothing is broadcast.
 func restore_remote_previews(owner_filter: int = -1) -> void:
-	for id in _remote_preview_starts.keys():
+	for id in _held_elsewhere():
 		var entry: Dictionary = _remote_preview_starts[id]
 		var owner := int(entry.get("owner", 0))
 		if owner_filter >= 0 and owner != owner_filter and owner != 0:
@@ -3038,7 +3060,7 @@ func _send_turned() -> void:
 	for obj in movable:
 		if is_instance_valid(obj) and obj.has_meta("network_id"):
 			batch.append_array([int(obj.get_meta("network_id")), obj.rotation.y])
-	_broadcast_arrange_positions(_turned_around.filter(func(o): return o in movable))
+	broadcast_places(_turned_around.filter(func(o): return o in movable))
 	_turned_around.clear()
 	if not batch.is_empty() and _is_networked():
 		_network_manager.broadcast_rotation_batch(batch)
@@ -5615,7 +5637,7 @@ func _apply_row_arrangement(objects: Array[Node3D], num_rows: int, unit_key: Str
 	_last_row_arrange_rows = actual_rows
 
 	_reform_no_gain_clamp(objects, before_reform)
-	_broadcast_arrange_positions(objects)
+	broadcast_places(objects)
 	_formation_drop(objects, before_reform)
 	arrangement_applied.emit("rows")
 
@@ -5735,7 +5757,7 @@ func arrange_selected_arrow() -> void:
 	_last_row_arrange_key = ""
 	_last_row_arrange_rows = 0
 	_reform_no_gain_clamp(objects, before_reform)
-	_broadcast_arrange_positions(objects)
+	broadcast_places(objects)
 	_formation_drop(objects, before_reform)
 	arrangement_applied.emit("arrow")
 
@@ -5870,18 +5892,20 @@ func _selection_centroid(objects: Array[Node3D]) -> Vector3:
 	return sum / float(objects.size())
 
 
-## Broadcast the post-arrange positions of every networked object in one batch,
-## so a formation snap (rows / arrow) mirrors to remote peers like a drag does.
-func _broadcast_arrange_positions(objects: Array[Node3D]) -> void:
+## Broadcast the positions of every networked object, so a formation snap (rows / arrow) or a group turn mirrors to
+## remote peers like a drag does. What the hand holds goes out as a preview: it is accepted with the drop.
+func broadcast_places(objects: Array[Node3D]) -> void:
 	if not _network_manager or not _network_manager.is_multiplayer_active():
 		return
-	var batch: Array = []
+	var batches: Array = [[], []]   # what stands on the table, what the hand holds
 	for obj in objects:
 		if is_instance_valid(obj) and obj.has_meta("network_id"):
 			var p: Vector3 = obj.global_position
-			batch.append_array([obj.get_meta("network_id"), p.x, p.y, p.z])
-	if batch.size() > 0:
-		_network_manager.broadcast_move_batch(batch)
+			batches[int(_is_dragging and _drag_start_positions.has(obj))].append_array([obj.get_meta("network_id"), p.x, p.y, p.z])
+	if not batches[0].is_empty():
+		_network_manager.broadcast_move_batch(batches[0])
+	if not batches[1].is_empty():
+		_network_manager.broadcast_move_preview_batch(batches[1])
 
 
 ## Copy selected objects to clipboard (Ctrl+C)

@@ -688,7 +688,18 @@ static func activation_bands(sc: SoloController, h: int, unit: GameUnit, target:
 
 ## `capture` from the controller alone (its army manager is main's `opr_army_manager`): the move door's board (B1).
 ## `stamp` may edit the plain form before the core reads it. 0 without a core or when the header is refused.
+## All of it, the places the reach board is kept for too, is read with every piece in its resting place (`at_rest`).
 static func capture_sc(sc: SoloController, stamp := Callable(), viewer := -1, gather: GameUnit = null) -> int:
+	return at_rest(sc, _capture_board.bind(sc, stamp, viewer, gather))
+
+
+## `ObjectManager.read_at_rest` of `sc`'s table.
+static func at_rest(sc: SoloController, read: Callable) -> Variant:
+	var hands: Variant = sc.army_manager.object_manager if sc != null and sc.army_manager != null else null
+	return hands.read_at_rest(read) if is_instance_valid(hands) and hands.has_method("read_at_rest") else read.call()
+
+
+static func _capture_board(sc: SoloController, stamp: Callable, viewer: int, gather: GameUnit) -> int:
 	var core: Object = sc._core_node_ready()
 	if core == null or sc.army_manager == null:
 		return 0
@@ -3932,8 +3943,12 @@ static func _shown_owner(roller: GameUnit, owner: String) -> String:
 	return (host as GameUnit).get_name() if host is GameUnit and (host as GameUnit).get_alive_count() <= 0 else owner
 
 
-## Every living model on the table and its position at the activation start, in get_alive_models() order.
+## Every living model on the table and its position at the activation start, in get_alive_models() order; as the board has it (`at_rest`).
 static func _start_models(main) -> Array:
+	return at_rest(main.solo_controller, _living_models.bind(main))
+
+
+static func _living_models(main) -> Array:
 	var out: Array = []
 	for gu in main.opr_army_manager.game_units.values():
 		for m in (gu as GameUnit).get_alive_models():
@@ -7197,7 +7212,7 @@ static func charge_band_vs(sc: SoloController, unit: GameUnit, target: GameUnit,
 	var core := _reach_board(sc, true) if unit != null and target != null else null
 	if core == null:
 		return out
-	out["gap_in"] = melee_gap_in(unit, target)
+	out["gap_in"] = at_rest(sc, melee_gap_in.bind(unit, target))
 	var r: Dictionary = core.charge_vs_board(unit.unit_id, target.unit_id, band_in, AiActRecorder.rules_epoch)
 	if bool(r.get("ok", false)):
 		out.merge(r, true)
@@ -7250,7 +7265,7 @@ static func _reach_board(sc: SoloController, placed := false) -> Object:
 	var core: Object = sc._core_node_ready() if sc != null and sc.army_manager != null else null
 	if core == null:
 		return null
-	if _reach_core_id != core.get_instance_id() or _reach_sig != _reach_signature(sc) or (placed and _reach_places != _places(sc)):
+	if _reach_core_id != core.get_instance_id() or _reach_sig != _reach_signature(sc) or (placed and _reach_places != at_rest(sc, _places.bind(sc))):
 		var h := capture_sc(sc)   # adopts its board as the reach board
 		if h == 0:
 			return null
@@ -7576,8 +7591,8 @@ static func charge_gate(sc: SoloController, unit: GameUnit, target: GameUnit, ba
 	if h != 0:
 		var core: Object = sc._core_node_ready()
 		var probe: bool = core.charge_needs_probe(h, unit.unit_id, target.unit_id)
-		r = core.charge_gate(h, unit.unit_id, target.unit_id, band_in, gap_in, sc.unit_centre(unit),
-			sc.unit_centre(target), probe, AiActRecorder.rules_epoch)
+		r = core.charge_gate(h, unit.unit_id, target.unit_id, band_in, gap_in, at_rest(sc, sc.unit_centre.bind(unit)),
+			at_rest(sc, sc.unit_centre.bind(target)), probe, AiActRecorder.rules_epoch)
 		if own:
 			core.release(h)
 	if not bool(r.get("ok", false)):
