@@ -7,7 +7,8 @@ extends RefCounted
 const INCH := 0.0254
 
 
-## What of the units beside `gu` counts here: whether each is off the table, else its living models with wounds, place and turn. A
+## What of the units beside `gu` counts here: whether each is off the table, Shaken, Fatigued, and its living models with wounds, place and
+## turn. The marks that only rules write (`CoreActivation.JOURNAL_KEYS`) are read as at the Start and cannot be set by hand. A
 ## figure in another player's hand counts where it rests.
 static func others(main, gu: GameUnit) -> Dictionary:
 	return main.object_manager.read_at_rest(_others.bind(main, gu))
@@ -19,7 +20,7 @@ static func _others(main, gu: GameUnit) -> Dictionary:
 		if u == gu or u.get_attached_to() == gu:
 			continue
 		var off: bool = SoloController.is_passenger(u) or SoloController.unit_in_reserve(u)
-		out[u] = [[off]]
+		out[u] = [[[off, u.is_shaken, u.is_fatigued]]]
 		for m: ModelInstance in [] if off else u.get_alive_models():
 			if is_instance_valid(m.node):
 				out[u].append([m, m.wounds_current, m.node.global_position, m.node.global_rotation.y])

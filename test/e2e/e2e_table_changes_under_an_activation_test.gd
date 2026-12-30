@@ -77,6 +77,17 @@ func _wounds(i: int, left: int) -> void:
 		_t.main.radial_menu_controller._on_wounds_changed(m, left)
 
 
+## The enemy's card sets a mark on it.
+func _mark(shaken: bool) -> void:
+	if _t.net != null:
+		_frame("sync_unit_marker", [_foe.unit_id, "ShakenMarker" if shaken else "FatiguedMarker", true, Color.WHITE, -1])
+	elif shaken:
+		_t.main.radial_menu_controller.card_toggle_shaken(_foe)
+	else:
+		_t.main.radial_menu_controller.card_toggle_fatigued(_foe)
+	assert_bool(_foe.is_shaken if shaken else _foe.is_fatigued).override_failure_message("fixture: no mark was set").is_true()
+
+
 func _session() -> Dictionary:
 	return CoreActivation._sessions.get(_mine.unit_id, {})
 
@@ -91,6 +102,8 @@ func _board_is_the_table(when: String) -> void:
 	var row := _row(_foe)
 	assert_int(int(row["alive"])).override_failure_message("%s: the board counts %s models, the table %d" % [when, row["alive"], alive.size()]) \
 		.is_equal(alive.size())
+	assert_array([row["shaken"], row["fatigued"]]).override_failure_message("%s: Shaken, Fatigued on the board: %s" % [when, [row["shaken"], row["fatigued"]]]) \
+		.is_equal([_foe.is_shaken, _foe.is_fatigued])
 	for i in mini(alive.size(), int(row["alive"])):
 		var off: float = BattleSim._vec3_of(row["positions"][i]).distance_to(alive[i].node.global_position) / INCH
 		assert_float(off).override_failure_message("%s: the board has a model %.1f\" from its place" % [when, off]).is_less(0.05)
@@ -101,7 +114,8 @@ func _board_is_the_table(when: String) -> void:
 func test_a_drop_sees_the_table_as_it_is(seat: String, change: String, test_parameters := [
 	["S", "moved"], ["S", "wounded"], ["S", "dead model"], ["S", "back again"],
 	["H", "moved"], ["H", "wounded"], ["H", "dead model"], ["H", "back again"],
-	["O", "moved"], ["O", "wounded"], ["O", "dead model"], ["O", "back again"]]) -> void:
+	["O", "moved"], ["O", "wounded"], ["O", "dead model"], ["O", "back again"],
+	["S", "Shaken"], ["H", "Fatigued"], ["O", "Shaken"], ["O", "Fatigued"]]) -> void:
 	await _table(seat, 20.0)
 	if change == "back again":
 		_wounds(1, 0)
@@ -112,6 +126,7 @@ func test_a_drop_sees_the_table_as_it_is(seat: String, change: String, test_para
 		"wounded": _wounds(0, 1)
 		"dead model": _wounds(1, 0)
 		"back again": _wounds(1, 3)
+		"Shaken", "Fatigued": _mark(change == "Shaken")
 	await _t.walk(_mine, 0.0, 2.0, CoreActivation.CAP_ADVANCE)
 	_board_is_the_table(change)
 	assert_int(_t.count(SAYS)).override_failure_message("one line names it: %s" % [_t.lines]).is_equal(1)
