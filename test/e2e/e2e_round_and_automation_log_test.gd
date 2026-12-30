@@ -38,7 +38,7 @@ func test_an_agreed_automatic_level_announces_once() -> void:
 	_t = await SkirmishTable.boot(self, "O")
 	_t.net.is_host = false
 	_t.main.opr_army_manager.rules_automation = MANUAL
-	_t.net.command_received.emit("rules_state", {"level": RulesAutomation.Level.AUTOMATIC, "wants": [1, 2], "line": "Rules automation: Automatic (agreed by P1 and P2)"}, 1)
+	_t.net.command_received.emit("rules_state", {"level": RulesAutomation.Level.AUTOMATIC, "wants": [1, 2], "line": "Rules automation: Automatic (agreed by P1 and P2)", "line_number": 1}, 1)
 	await _t.runner.simulate_frames(2)
 	_t.net.command_received.emit("rules_state", {"level": RulesAutomation.Level.AUTOMATIC, "wants": [1, 2], "line": ""}, 1)
 	await _t.runner.simulate_frames(2)

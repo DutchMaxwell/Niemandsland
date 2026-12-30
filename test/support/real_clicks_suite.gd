@@ -819,14 +819,14 @@ func _rules_proposal_run(label: String, accept: bool) -> void:
 		assert_bool(bool(wish["p"]["on"])).is_equal(accept)
 		if accept:
 			_guest.command_received.emit("rules_state", {"level": RulesAutomation.Level.AUTOMATIC, "wants": [1, 2],
-				"line": "Rules automation: Automatic (agreed by P1 and P2)"}, 1)
+				"line": "Rules automation: Automatic (agreed by P1 and P2)", "line_number": 1}, 1)
 			await _t.runner.simulate_frames(2)
 			assert_int(int(_t.main.opr_army_manager.rules_automation)).is_equal(RulesAutomation.Level.AUTOMATIC)
 			assert_str(_log_since_text(start)).contains("agreed by P1 and P2")
 		else:
 			assert_int(int(_t.main.opr_army_manager.rules_automation)).is_equal(RulesAutomation.Level.MANUAL)
 			_guest.command_received.emit("rules_state", {"level": RulesAutomation.Level.MANUAL, "wants": [],
-				"line": "P2 did not agree — rules stay manual"}, 1)
+				"line": "P2 did not agree — rules stay manual", "line_number": 1}, 1)
 			await _t.runner.simulate_frames(2)
 			assert_str(_log_since_text(start)).contains("did not agree")
 

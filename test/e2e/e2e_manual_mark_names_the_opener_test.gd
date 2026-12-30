@@ -27,7 +27,7 @@ func _automatic(label: String) -> void:
 			_t.main._settle_rules_room("Rules automation: Automatic (agreed by P1 and P2)")
 		else:
 			_guest.command_received.emit("rules_state", {"level": RulesAutomation.Level.AUTOMATIC, "wants": [1, 2],
-				"line": "Rules automation: Automatic (agreed by P1 and P2)"}, 1)
+				"line": "Rules automation: Automatic (agreed by P1 and P2)", "line_number": 1}, 1)
 	else:
 		assert_bool(_t.main.set_rules_automation(RulesAutomation.Level.AUTOMATIC, "Player 1")).is_true()
 	await _t.runner.simulate_frames(6)

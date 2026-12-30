@@ -108,7 +108,7 @@ func test_the_room_state_closes_the_guests_card_and_a_late_key_answers_nothing(t
 	_t.net.my_slot = 2
 	_t.net.command_received.emit("rules_state", {"level": RulesAutomation.Level.MANUAL, "wants": [1], "line": ""}, 1)
 	await _wait_cards("Turn on automatic rules?", 1)
-	_t.net.command_received.emit("rules_state", {"level": RulesAutomation.Level.MANUAL, "wants": [], "line": "P2 did not agree — rules stay manual"}, 1)
+	_t.net.command_received.emit("rules_state", {"level": RulesAutomation.Level.MANUAL, "wants": [], "line": "P2 did not agree — rules stay manual", "line_number": 1}, 1)
 	await _wait_cards("Turn on automatic rules?", 0)
 	_t.net.wire.clear()
 	await _type(KEY_ENTER)
@@ -151,6 +151,7 @@ func test_the_hosts_pause_closes_the_guests_card_without_an_answer(timeout := 12
 	assert_array(_t.main._room_wants).is_empty()
 	# The host is back: the switch follows the room again, also while the table is rebuilt.
 	_t.main.internet_lobby.host_rejoined.emit()
+	_t.net.is_host = false   # this harness table has no relay peer: it stays the guest
 	_t.main._host_lost_after = -1
 	_t.net.command_received.emit("rules_state", {"level": RulesAutomation.Level.AUTOMATIC, "wants": [1, 2], "line": "Rules automation: Automatic (agreed by P1 and P2)", "line_number": 1}, 1)
 	await _t.runner.simulate_frames(2)

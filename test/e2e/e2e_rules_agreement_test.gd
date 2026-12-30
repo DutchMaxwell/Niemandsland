@@ -6,6 +6,8 @@ const MANUAL := RulesAutomation.Level.MANUAL
 const AUTOMATIC := RulesAutomation.Level.AUTOMATIC
 const P2 := 2
 const P3 := 3
+const SAVE := "user://rules_agreement_room.nml"
+const ReplacedTable := preload("res://test/support/replaced_table_facade.gd")
 
 var _t: SkirmishTable
 
@@ -14,6 +16,8 @@ func after_test() -> void:
 	if _t != null:
 		_t.teardown()
 	_t = null
+	if FileAccess.file_exists(SAVE):
+		DirAccess.remove_absolute(ProjectSettings.globalize_path(SAVE))
 
 
 func _host(level := MANUAL, peers: Array = [P2]) -> void:
@@ -401,7 +405,7 @@ func test_a_returning_guest_keeps_the_room_automatic_and_a_newcomer_gets_the_car
 	assert_array(_cards()).is_empty()   # the host is in the wants list
 	_t.teardown()
 	await _guest(MANUAL, 3)
-	_t.net.command_received.emit("rules_state", {"level": MANUAL, "wants": [1], "line": "Rules automation: Manual (P3 joined)"}, 1)
+	_t.net.command_received.emit("rules_state", {"level": MANUAL, "wants": [1], "line": "Rules automation: Manual (P3 joined)", "line_number": 1}, 1)
 	await _wait_cards(1)
 	assert_int(_cards().size()).is_equal(1)
 	assert_bool(_t.main._rules_switch.button_pressed).is_false()
@@ -409,23 +413,28 @@ func test_a_returning_guest_keeps_the_room_automatic_and_a_newcomer_gets_the_car
 	assert_int(_t.lines.filter(func(l: String) -> bool: return l.contains("P3 joined")).size()).is_equal(1)
 
 
-## Case 11: an agreed room stays agreed over a load; Manual pressed while the host clears stays Manual.
+## Case 11: an agreed room stays agreed over a load whose file names a computer on a human seat;
+## Manual pressed while the host really clears the table stays Manual.
 func test_an_agreed_room_stays_agreed_over_a_load_and_manual_stays_manual_over_a_clear() -> void:
 	await _host(AUTOMATIC, [P2])
 	_t.main._rules_room.yes = {"tok-1": true, "tok-2": true}
-	_t.main.solo_ai_slots = {2: true}
 	_t.net.human_slots = [2]
-	_t.main._settle_room_after_load()
+	SoloHarness.start(_t.main, [2])
+	var before := int(_t.main.opr_army_manager.rules_automation)
+	assert_int(_t.main.save_manager.save_game(SAVE)).is_equal(OK)
+	_t.main.opr_army_manager.rules_automation = before
+	await SoloHarness.load_file(_t.main, SAVE)
 	await _t.runner.simulate_frames(2)
-	assert_dict(_t.main.solo_ai_slots).is_empty()
+	assert_dict(_t.main.solo_ai_slots).override_failure_message("the file's computer seat on P2's seat stayed").is_empty()
 	assert_int(int(_t.main.opr_army_manager.rules_automation)).override_failure_message("a swapped human army broke the agreement").is_equal(AUTOMATIC)
 	assert_bool(_t.main.set_rules_automation(MANUAL, "P1")).is_true()
 	_t.net.wire.clear()
-	_t.main._settle_room_after_load()
+	await ReplacedTable.clear_table(_t.main)
 	await _t.runner.simulate_frames(2)
 	assert_int(int(_t.main.opr_army_manager.rules_automation)).override_failure_message("the clear took Manual back").is_equal(MANUAL)
-	assert_int(int(_last_state()["level"])).is_equal(MANUAL)
-	assert_array(_last_state()["wants"]).is_empty()
+	for state: Dictionary in _states():
+		assert_int(int(state["level"])).override_failure_message("the clear sent another level").is_equal(MANUAL)
+		assert_array(state["wants"]).is_empty()
 
 
 ## Case 12: a computer seat keeps the stored level; unticking the last one decides again; a person takes its seat.
