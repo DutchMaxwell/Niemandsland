@@ -3970,22 +3970,26 @@ func _build_coop_room_state() -> Dictionary:
 	var fsm := {}
 	for k: String in ["phase", "human_turn", "winner_is_ai", "phase_i", "phase_left", "human_out", "ai_edge", "aura_picks", "step", "closes", "wait_reason", "human_scout_ids"]:
 		if _solo_deploy_fsm.has(k): fsm[k] = _solo_deploy_fsm[k]
-	var aura_done := {}
-	for uid: String in (opr_army_manager.game_units if opr_army_manager != null else {}):
-		var props: Dictionary = (opr_army_manager.game_units[uid] as GameUnit).unit_properties
-		if not (props.get("aura_picks_fixed", []) as Array).is_empty():
-			aura_done[uid] = props.get("aura_picks", {}).duplicate(true)
 	return {
 		"mission": SoloController.mission_state_to_dict(_solo_mission_id),
 		"game_rounds": solo_controller.game_rounds if solo_controller != null else _solo_mission_rounds(_solo_mission_id),
 		"objectives": objs,
 		"deploy_axis": terrain_overlay.deployment_axis if terrain_overlay != null else "z",
 		"deploy_flipped": terrain_overlay.deployment_colors_flipped if terrain_overlay != null else false,
-		"deploy_fsm": fsm, "deploy_prompt": _coop_deploy_prompt(), "aura_done": aura_done,
+		"deploy_fsm": fsm, "deploy_prompt": _coop_deploy_prompt(), "aura_done": _coop_aura_done(),
 		"redeploy": _redeploy_setup.snapshot(),
 		"redeploy_done": solo_controller._redeploy_done if solo_controller != null else false,
 		"pending_replies": _solo_pending_replies, "ai_took_last_activation": _solo_ai_took_last_activation,
 	}
+
+
+func _coop_aura_done() -> Dictionary:
+	var aura_done := {}
+	for uid: String in (opr_army_manager.game_units if opr_army_manager != null else {}):
+		var props: Dictionary = (opr_army_manager.game_units[uid] as GameUnit).unit_properties
+		if not (props.get("aura_picks_fixed", []) as Array).is_empty():
+			aura_done[uid] = props.get("aura_picks", {}).duplicate(true)
+	return aura_done
 
 
 func _deploy_local_press_seat() -> int:
@@ -18691,6 +18695,8 @@ func _on_network_command(type: String, payload: Variant, _from_peer: int) -> voi
 	elif type == "coop_room_state" and _from_peer == 1 and payload is Dictionary:
 		await save_manager.restore_settled()
 		_apply_coop_room_state(payload)
+	elif type == "aura_grants" and _from_peer == 1 and payload is Dictionary:
+		_apply_watcher_aura_picks(payload.get("done"))
 	elif type == "activation_check" and payload is Dictionary:
 		CoreActivation.on_check(self, payload, _from_peer)   # one-core P3 step 51 (N6 b)
 	elif type == "activation_start" and payload is Dictionary:
@@ -21983,6 +21989,21 @@ func _apply_watcher_aura_picks(done: Variant) -> void:
 			chosen.append(pick)
 	if not AuraPicks.apply_deployment(opr_army_manager, chosen).is_empty() and unit_dock != null:
 		unit_dock.refresh_aura_picks()
+
+
+## The host tells every watcher the chosen grants after both players revealed, also without a computer seat.
+func _send_aura_grants_to_watchers() -> void:
+	if network_manager == null or not network_manager.is_multiplayer_active() or not network_manager.is_host \
+			or _online_ai_room():
+		return
+	var done := _coop_aura_done()
+	if done.is_empty():
+		return
+	for peer: int in network_manager.peer_to_slot:
+		var slot := int(network_manager.peer_to_slot[peer])
+		if slot == 1 or slot == 2 or not network_manager.connected_peers.has(peer):
+			continue
+		network_manager.send_command("aura_grants", {"done": done}, peer)
 
 
 ## The window names the units of one table and waits for the other player of one room. It goes with either, unanswered.
