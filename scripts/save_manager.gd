@@ -50,6 +50,8 @@ var table_turn: Array = []
 ## The finished deployment roll-off (DeploymentRollOffFlow.result) travels the same way; {} = none, or the game has begun.
 var roll_off_getter: Callable  # () -> Dictionary
 var roll_off: Dictionary = {}
+var choosing_getter: Callable  # () -> String: the unit whose player still chooses who acts next (Coordinate), "" = nobody
+var choosing := ""             # what the loaded file carried
 var match_over_getter: Callable  # () -> String: the shown result of a finished battle, "" while it runs
 var match_over := ""             # what the loaded file carried
 var network_manager: Node  # Session role: a guest never loads a save into a shared game (see load_game)
@@ -393,6 +395,7 @@ func _serialize_game_state() -> Dictionary:
 		"current_player": 1,  # No turn-order system yet; players track this themselves
 		"table_turn": table_turn_getter.call() if table_turn_getter.is_valid() else [],   # optional key, as rule_state
 		"roll_off": roll_off_getter.call() if roll_off_getter.is_valid() else {},   # optional too
+		"choosing": str(choosing_getter.call()) if choosing_getter.is_valid() else "",   # optional too
 		# The result of a finished battle, so a load does not play it on. Optional key, as rule_state.
 		"match_over": str(match_over_getter.call()) if match_over_getter.is_valid() else "",
 		"token_library": lib,
@@ -1300,6 +1303,7 @@ func _deserialize_game_state(state_data: Dictionary) -> void:
 	core_restart_id = str(state_data.get("core_activation_restart_id", ""))
 	table_turn = state_data.get("table_turn", [])
 	roll_off = state_data["roll_off"] if state_data.get("roll_off") is Dictionary else {}
+	choosing = str(state_data.get("choosing", ""))
 	if army_manager:
 		army_manager.set_current_round(int(state_data.get("current_round", 1)))
 		# Restore the game phase. Older saves without the key predate the phase gate; a loaded battle
