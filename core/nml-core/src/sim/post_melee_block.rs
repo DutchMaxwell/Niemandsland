@@ -14,6 +14,8 @@ use crate::{Seams, IN2M};
 /// this slack.
 const MOVE_IN: f64 = 3.0;
 const TOUCH_M: f64 = 0.0005;
+/// Our number of even parts of the way the computer tries, the whole way first.
+const STEPS: u32 = 8;
 const EPS: f64 = 1e-6;
 
 /// Unit `u`'s block (named `name`) stepped to the pose `to`: a turn (same centre) or a move (same facing), never both.
@@ -62,6 +64,17 @@ pub(crate) fn rule_step(state: &State, u: usize, name: &str, to: Pose, (rule, ba
         return Err(format!("{name}: {away:.1}\" - the {rule} allowance is {band_in:.1}\"."));
     }
     moved(state, u, name, to, seams, terrain).map(Some)
+}
+
+/// The computer's step of unit `u`'s block along `dir` (a unit vector in x, z) for up to `band_in` inches, the facing kept: the longest of
+/// `STEPS` even parts of the way that ends on a legal place. `None` = it finds none.
+pub(crate) fn step_away(state: &State, u: usize, name: &str, dir: [f64; 2], band_in: f64, seams: Seams, terrain: &Terrain) -> Option<(State, Vec<String>)> {
+    let b = block(state, u)?;
+    (1..=STEPS).rev().find_map(|k| {
+        let m = band_in * IN2M * f64::from(k) / f64::from(STEPS);
+        let to = Pose { centre: [b.centre[0] + dir[0] * m, b.centre[1], b.centre[2] + dir[1] * m], facing_rad: b.facing_rad };
+        rule_step(state, u, name, to, ("the step", band_in), seams, terrain).ok().flatten()
+    })
 }
 
 /// The block carried to `to` without a turn, and the lines of what it passed.
