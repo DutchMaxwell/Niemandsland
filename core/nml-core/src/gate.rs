@@ -10,6 +10,7 @@
 //! gate and this port has to exist.
 
 use crate::acts::{rule_on, EPOCH_73_V36};
+use crate::activation::start_step;
 use crate::combat::shrouded_reach;
 use crate::geom::{self, V3};
 use crate::mv::charge_band::ChargeBand;
@@ -92,7 +93,8 @@ pub fn charge_illegal_tuned(
 #[allow(clippy::too_many_arguments)]
 pub fn difficult_capped(state: &State, terrain: &Terrain, attacker: usize, gap_in: f64, from: V3, to: V3,
     rules_epoch: u32, honour_no_difficult: bool) -> bool {
-    if gap_in <= DIFFICULT_MOVE_CAP_IN || gap_in.is_infinite() {
+    let first_in = start_step::own_of(state, state.attached_to[attacker].unwrap_or(attacker), attacker, rules_epoch);
+    if gap_in <= DIFFICULT_MOVE_CAP_IN + first_in || gap_in.is_infinite() {
         return false;
     }
     if honour_no_difficult && crate::sim::ignores_difficult(state, attacker, rules_epoch) {
@@ -100,7 +102,8 @@ pub fn difficult_capped(state: &State, terrain: &Terrain, attacker: usize, gap_i
     }
     // G4-T8: from `EPOCH_73_V36` the corridor ends at the CONTACT point, not the target's centre.
     let to = if rule_on(rules_epoch, EPOCH_73_V36) { charge_probe_end(from, to, gap_in) } else { to };
-    corridor_forced_through(from, to, state.charge_probe_r[attacker], terrain, rules_epoch)
+    let far_in = geom::length(geom::sub(to, from)) as f64 / crate::IN2M;
+    start_step::used_up(from, to, first_in, far_in).is_some_and(|from| corridor_forced_through(from, to, state.charge_probe_r[attacker], terrain, rules_epoch))
 }
 
 /// NML-1038, the move-to-point twin of [`difficult_capped`] (the table's `reach_capped_by_difficult`): a move of

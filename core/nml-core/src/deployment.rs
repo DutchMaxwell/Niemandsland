@@ -5564,6 +5564,17 @@ pub fn arrive_unit(
     st.dormant[i] = false;
     st.earliest_arrival_round[i] = -1;
     st.ambush_arrived_round[i] = round_no;
+    // AoF: Regiments: the block's frame stands with its models (`PENDING_EPOCH_AOFR_BLOCK_MOVE`), its facing as it was:
+    // moved by the mean of each model's way from its own slot, right with a short last rank and a Hero in the row.
+    let new = rule_on(rules_epoch, crate::acts::PENDING_EPOCH_AOFR_BLOCK_MOVE);
+    if let Some(b) = crate::regiment::block(st, i).filter(|_| new) {
+        let slots = crate::regiment::own_slots(st, i, &b);
+        let way = st.positions[i].iter().zip(slots).map(|(p, s)| (p, b.to_world(s)))
+            .fold([0.0, 0.0], |sum, (p, at)| [sum[0] + p[0] - at[0], sum[1] + p[2] - at[2]]);
+        if let Some(pose) = st.regiment[i].as_mut() {
+            pose.anchor = [pose.anchor[0] + way[0] / n as f64, 0.0, pose.anchor[2] + way[1] / n as f64];
+        }
+    }
 }
 
 /// The arrival stamp a rule-created unit carries: a unit a Spawn or Split rule places counts as having

@@ -338,5 +338,67 @@ fn a_block_turn_only_is_reported_with_and_without_hero() {
     assert!(block_only_turned(&st_solo, 0, ADVANCE, &at_solo, Some(pose_solo), BLOCK), "single block 45 deg turn is Hold");
 }
 
+#[test]
+fn a_block_that_arrives_stands_with_its_front() {
+    let (mut held, statics) = line();
+    held.positions[0] = Vec::new();   // held in reserve
+    (held.dormant_models, held.dormant_wounds) = (vec![0; held.positions.len()], vec![Vec::new(); held.positions.len()]);
+    (held.dormant_models[0], held.dormant_wounds[0]) = (2, vec![1; 2]);
+    let arrive = |epoch| {
+        let mut st = held.clone();
+        crate::deployment::arrive_unit(&mut st, 0, (0.3, 0.6), 2, &statics[0], &[(0.0, 0.0), (0.025, 0.0)], epoch);
+        let mid = st.positions[0].iter().fold([0.0, 0.0], |a, p| [a[0] + p[0] / 2.0, a[1] + p[2] / 2.0]);
+        let centre = crate::regiment::block(&st, 0).unwrap().centre;
+        ((centre[0] - mid[0]).hypot(centre[2] - mid[1]) / INCHES_TO_METERS, st.regiment[0].unwrap().anchor)
+    };
+    let (off, _) = arrive(BLOCK);
+    assert!(off < 0.01, "the front stayed {off:.1}\" behind");
+    assert_eq!(arrive(BLOCK - 1).1, held.regiment[0].unwrap().anchor);
+}
+
+/// A short last rank and a Hero in the front row move the models' mean off the middle of the block.
+#[test]
+fn an_arriving_block_with_a_short_last_rank_keeps_its_front() {
+    for hero in [false, true] {
+        let (mut held, statics) = line();
+        held.positions[0] = Vec::new();   // held in reserve
+        (held.dormant_models, held.dormant_wounds) = (vec![0; held.positions.len()], vec![Vec::new(); held.positions.len()]);
+        (held.dormant_models[0], held.dormant_wounds[0]) = (7, vec![1; 7]);
+        held.regiment[0] = Some(RegimentPose { facing_rad: 0.0, anchor: [0.3, 0.0, 0.1125], frontage: 5, start_models: 7 });
+        if !hero {
+            held.attached = std::rc::Rc::new(vec![vec![]; 4]);
+        }
+        let of_hero = held.roster.profile[1];
+        let profile = &mut std::rc::Rc::get_mut(&mut held.profiles).unwrap().list[of_hero];
+        (profile.base_w_mm, profile.base_d_mm) = (25.0, 25.0);
+        // the models land on the block's own places around the spot
+        let heroes = vec![[0.025, 0.025]; usize::from(hero)];
+        let places: Vec<(f64, f64)> = crate::regiment::hero_block_slots([0.025, 0.025], 7, &heroes, 5)[..7].iter().map(|s| (s[0], s[1])).collect();
+        crate::deployment::arrive_unit(&mut held, 0, (0.3, 0.6), 2, &statics[0], &places, BLOCK);
+        let centre = block(&held, 0).unwrap().centre;
+        let off = (centre[0] - 0.3).hypot(centre[2] - 0.6) / INCHES_TO_METERS;
+        assert!(off < 0.01, "hero {hero}: the block stands {off:.2}\" off its models");
+    }
+}
+
+/// Models set down without the block's pose would leave its front where it stood.
+#[test]
+fn a_block_placed_without_its_pose_is_refused() {
+    let (st, statics) = line();
+    let step = |epoch, east: f64| {
+        let (at, _) = placed(&st, 0.0, east);
+        let order = [Input::Begin, Input::Placed { pose: None, at, trails: vec![], free: false }, intent(ADVANCE, None)];
+        step_activation(&statics, &st, "a", &table(), seams(epoch), &order, true)
+    };
+    let refused = |s| matches!(s, ActStep::Refused { reason, .. } if reason == "Guard: a block is set down with its pose");
+    assert!(refused(step(BLOCK, 3.0)));
+    done(step(BLOCK, 0.0));   // the rows of a cast or a charge name where the models stand
+    assert!(!refused(step(BLOCK - 1, 3.0)));
+    let (mut at, _) = placed(&st, 0.0, 0.0);
+    at.last_mut().unwrap()[0] += 3.0 * INCHES_TO_METERS;   // the joined Hero walked alone, the squad stood
+    let order = [Input::Begin, Input::Placed { pose: None, at, trails: vec![], free: false }, intent(ADVANCE, None)];
+    assert!(refused(step_activation(&statics, &st, "a", &table(), seams(BLOCK), &order, true)), "a Hero moves the block too");
+}
+
 #[path = "activation_block_placed.rs"]
 mod placed;
