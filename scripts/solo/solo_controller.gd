@@ -2618,13 +2618,12 @@ func _ai_demote_capped_rush(unit: GameUnit, target_unit: GameUnit, action: int,
 	# inches — a dominated action. With a ranged weapon and a legal target in range + LOS after the
 	# capped move, demote to ADVANCE and take the volley. Quick Shot units keep the Rush (they may
 	# shoot after it), a joined one does not (maybe only one model may); a Slow unit's Advance is shorter than the cap.
-	var held_in := 0.0   # to how many inches the corridor holds the Rush
-	if action == AiDecision.Action.RUSH and (not quick_shot or not unit.get_attached_heroes().is_empty()) \
-			and shoot_range > 0 and goal_dist > DIFFICULT_MOVE_CAP_IN:
-		held_in = CoreActivation.reach_capped(self, unit, [goal], [goal_dist], _walk_start)[0]
-	if held_in > 0.0 and held_in <= advance \
-			and target_unit != null and enemy_dist - held_in <= float(shoot_range) \
-			and _has_los(unit, target_unit):
+	# To how many inches the corridor holds the Rush, 0 = not at all or no matter.
+	var held_in: float = CoreActivation.reach_capped(self, unit, [goal], [goal_dist], _walk_start)[0] \
+			if action == AiDecision.Action.RUSH and (not quick_shot or not unit.get_attached_heroes().is_empty()) \
+			and shoot_range > 0 and goal_dist > DIFFICULT_MOVE_CAP_IN else 0.0
+	if held_in > 0.0 and held_in <= advance and target_unit != null \
+			and enemy_dist - held_in <= float(shoot_range) and _has_los(unit, target_unit):
 		action = AiDecision.Action.ADVANCE
 		do_shoot = true
 		action_why = "rush demoted: capped to the advance distance"
