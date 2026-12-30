@@ -351,6 +351,46 @@ func test_a_step_nobody_took_says_nothing(away: bool, test_parameters := [[false
 	assert_int(_said(BACK)).override_failure_message(_log()).is_equal(0)
 
 
+## The host gives figures back that had fallen when their player's table took the step back: nobody was left there ("all"), or the
+## others were ("one"), or it happens only while the host still waits ("late"). They take the step back too, the End is their player's.
+func test_a_figure_given_back_takes_the_step_back_too(who: String, test_parameters := [["all"], ["one"], ["late"], ["nobody"]]) -> void:
+	await _step_open("gf")
+	var began := _places()
+	await _drag(1.0)
+	assert_array(_places()).override_failure_message("fixture: nobody stepped\n" + _log()).is_not_equal(began)
+	var told := _told()
+	var fell: Array = [1] if who == "one" or who == "nobody" else range(5)
+	for i: int in fell:
+		(_unit("Mine").models[i] as ModelInstance).apply_damage(1)
+	await _rejoin()
+	_forgotten(told)
+	var said := _said(BACK)
+	assert_int(said).override_failure_message("fixture: at the player's table\n" + _log()).is_equal(1 if fell.size() == 1 else 0)
+	var card: WoundsDialog = _t.main.radial_menu_controller.wounds_dialog
+	card.open(_unit("Mine").models[fell[0]])
+	if who != "late" and who != "nobody":
+		card.plus_button.pressed.emit()
+	if who != "late":
+		card.close()
+	var over: Array = []
+	(func() -> void:
+		await CoreActivation.settle_cut(_t.main, 1, false)
+		over.append(true)).call()
+	if who == "late":
+		await get_tree().create_timer(0.4).timeout
+		assert_array(over).override_failure_message("decided under the open card").is_empty()
+		card.plus_button.pressed.emit()
+		card.close()
+	await _t.runner.simulate_frames(30)
+	assert_array(over).override_failure_message("it still waits\n" + _log()).is_equal([true])
+	var stand: Array = range(5).filter(func(i: int) -> bool: return (_unit("Mine").models[i] as ModelInstance).is_alive)
+	assert_array(stand).is_equal({"all": [0], "one": [0, 1, 2, 3, 4], "late": [0], "nobody": [0, 2, 3, 4]}[who])
+	assert_array(_places()).override_failure_message(_log()).is_equal(stand.map(func(i: int) -> Vector2: return began[i]))
+	assert_int(_said(BACK) - said).override_failure_message(_log()).is_equal(0 if who == "nobody" else 1)
+	assert_bool(_unit("Mine").is_activated).is_false()
+	assert_dict(CoreActivation.told_start(1)).override_failure_message("the End is its player's").is_not_empty()
+
+
 ## The step has ended and a Dash follows: the step is booked, a lost link leaves it.
 func test_a_step_that_has_ended_stays(away: bool, test_parameters := [[false], [true]]) -> void:
 	await _step_open("gf", false, ["Hit & Run", "Dash"])
