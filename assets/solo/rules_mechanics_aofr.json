@@ -1432,7 +1432,13 @@
     "closest": true
    },
    "since_epoch": 216
-  }
+  },
+  "Fracture": {"primitive": "Crack", "rated": false, "book_version": "3.6.1", "params": {"on6_ap": 2}, "since_epoch": 216},
+  "Puncture": {"primitive": "Disintegrate", "rated": false, "book_version": "3.6.1", "params": {"ap_bonus": 2, "condition": "vs_armor", "threshold": 3, "bypass_regen": true}, "since_epoch": 216},
+  "Piercing Charge": {"primitive": "Piercing Assault", "rated": false, "book_version": "3.6.1", "params": {"ap_bonus": 1, "condition": "on_charge"}, "since_epoch": 216},
+  "Pierce": {"primitive": "Pierce", "rated": false, "book_version": "3.6.1", "params": {"ap_bonus": 1, "condition": "over_half_range"}, "since_epoch": 216},
+  "Scourge": {"primitive": "Scourge", "rated": false, "book_version": "3.6.1", "params": {"phantom_wounds_per_save_one": 2}, "since_epoch": 216},
+  "Crossing Strike": {"primitive": "Strafing", "rated": false, "book_version": "3.6.1", "params": {"move_through_attack": true, "weapon_only": true}, "since_epoch": 216}
  },
  "factions": {
   "beastmen": {
@@ -2554,7 +2560,8 @@
      "over_in": 9.0,
      "pick_one": true
     }
-   }
+   },
+   "Obliterate": {"primitive": "Bane", "rated": false, "book_version": "3.6.1", "params": {"reroll_save_sixes": true, "reroll_save_low": 4, "condition": "vs_tough_ge", "threshold": 3, "bypass_regen": true, "over_in": 0}, "since_epoch": 216}
   },
   "dark_elves": {
    "Ambush Aura": {
@@ -3296,7 +3303,8 @@
     "params": {
      "grants": "Wave-Step Boost"
     }
-   }
+   },
+   "Reap": {"primitive": "Bane", "rated": false, "book_version": "3.6.1", "params": {"reroll_save_sixes": true, "reroll_save_low": 4, "condition": "shaken_or_fatigued", "upgrades": "Reap", "over_in": 0, "bypass_regen": false}, "since_epoch": 216}
   },
   "dragon_empire": {
    "Breath Attack": {
@@ -3774,7 +3782,8 @@
      "los_needs_hold": false
     },
     "since_epoch": 216
-   }
+   },
+   "Demolish": {"primitive": "Indirect", "rated": false, "book_version": "3.6.1", "params": {"ignores_cover": true, "cover_only": true, "ap_bonus": 1, "condition": "near_terrain"}, "since_epoch": 216}
   },
   "duchies_of_vinci": {
    "Disintegrate": {
@@ -4987,7 +4996,8 @@
     "params": {
      "grants": "Warden Boost"
     }
-   }
+   },
+   "Smash": {"primitive": "Bane", "rated": false, "book_version": "3.6.1", "params": {"reroll_save_sixes": true, "condition": "over_half_range", "bypass_regen": false}, "since_epoch": 216}
   },
   "ghostly_undead": {
    "Bane Mark": {
@@ -5364,7 +5374,8 @@
      "unmoved": true
     },
     "since_epoch": 216
-   }
+   },
+   "Reap": {"primitive": "Bane", "rated": false, "book_version": "3.6.1", "params": {"reroll_save_sixes": true, "reroll_save_low": 4, "condition": "shaken_or_fatigued", "upgrades": "Reap", "over_in": 0, "bypass_regen": false}, "since_epoch": 216}
   },
   "giant_tribes": {
    "Bounding": {
@@ -5747,7 +5758,8 @@
       "extra_wound_per_save_one": 1
      }
     }
-   }
+   },
+   "Obliterate": {"primitive": "Bane", "rated": false, "book_version": "3.6.1", "params": {"reroll_save_sixes": true, "reroll_save_low": 4, "condition": "vs_tough_ge", "threshold": 3, "bypass_regen": true, "over_in": 0}, "since_epoch": 216}
   },
   "giant_tribes_plague_disciples": {
    "Bounding": {
@@ -5880,7 +5892,8 @@
      "upgrades": "Plaguebound"
     },
     "since_epoch": 216
-   }
+   },
+   "Decimate": {"primitive": "Bane", "rated": false, "book_version": "3.6.1", "params": {"reroll_save_sixes": true, "condition": "above_half_strength", "bypass_regen": false}, "since_epoch": 216}
   },
   "giant_tribes_war_disciples": {
    "Bounding": {
@@ -6003,7 +6016,8 @@
      "upgrades": "Warbound"
     },
     "since_epoch": 216
-   }
+   },
+   "Purge": {"primitive": "Purge", "rated": false, "book_version": "3.6.1", "params": {"ap_bonus": 2, "condition": "shaken_or_fatigued"}, "since_epoch": 216}
   },
   "goblins": {
    "Bounding": {
@@ -6849,7 +6863,8 @@
      "over_in": 0
     },
     "since_epoch": 216
-   }
+   },
+   "Decimate": {"primitive": "Bane", "rated": false, "book_version": "3.6.1", "params": {"reroll_save_sixes": true, "condition": "above_half_strength", "bypass_regen": false}, "since_epoch": 216}
   },
   "havoc_dwarves": {
    "Disintegrate": {
@@ -7235,7 +7250,8 @@
      "over_in": 9.0
     },
     "since_epoch": 216
-   }
+   },
+   "Purge": {"primitive": "Purge", "rated": false, "book_version": "3.6.1", "params": {"ap_bonus": 2, "condition": "shaken_or_fatigued"}, "since_epoch": 216}
   },
   "havoc_warriors": {
    "Breath Attack": {
@@ -9139,7 +9155,8 @@
       "grants": "Versatile Defense"
      }
     }
-   }
+   },
+   "Obliterate": {"primitive": "Bane", "rated": false, "book_version": "3.6.1", "params": {"reroll_save_sixes": true, "reroll_save_low": 4, "condition": "vs_tough_ge", "threshold": 3, "bypass_regen": true, "over_in": 0}, "since_epoch": 216}
   },
   "mummified_undead": {
    "Bane in Melee Aura": {
@@ -9949,7 +9966,8 @@
      "save_fail_max": 2
     },
     "since_epoch": 216
-   }
+   },
+   "Fragment": {"primitive": "Bane", "rated": false, "book_version": "3.6.1", "params": {"reroll_save_sixes": true, "reroll_save_low": 4, "condition": "def_4_6", "bypass_regen": false, "over_in": 0}, "since_epoch": 216}
   },
   "orcs": {
    "Counter-Attack": {
@@ -11144,7 +11162,8 @@
      "grants": "Enhanced Plaguebound"
     },
     "since_epoch": 216
-   }
+   },
+   "Decimate": {"primitive": "Bane", "rated": false, "book_version": "3.6.1", "params": {"reroll_save_sixes": true, "condition": "above_half_strength", "bypass_regen": false}, "since_epoch": 216}
   },
   "ratmen": {
    "Ambush Aura": {
@@ -12318,7 +12337,8 @@
       "once": false
      }
     }
-   }
+   },
+   "Obliterate": {"primitive": "Bane", "rated": false, "book_version": "3.6.1", "params": {"reroll_save_sixes": true, "reroll_save_low": 4, "condition": "vs_tough_ge", "threshold": 3, "bypass_regen": true, "over_in": 0}, "since_epoch": 216}
   },
   "rift_daemons_of_plague": {
    "Ambush Aura": {
@@ -12589,7 +12609,8 @@
      "grants": "Enhanced Plaguebound"
     },
     "since_epoch": 216
-   }
+   },
+   "Decimate": {"primitive": "Bane", "rated": false, "book_version": "3.6.1", "params": {"reroll_save_sixes": true, "condition": "above_half_strength", "bypass_regen": false}, "since_epoch": 216}
   },
   "rift_daemons_of_war": {
    "+1 to Defense": {
@@ -12990,7 +13011,8 @@
      "grants": "Enhanced Warbound"
     },
     "since_epoch": 216
-   }
+   },
+   "Purge": {"primitive": "Purge", "rated": false, "book_version": "3.6.1", "params": {"ap_bonus": 2, "condition": "shaken_or_fatigued"}, "since_epoch": 216}
   },
   "saurians": {
    "Bounding": {
@@ -14639,7 +14661,8 @@
       "rush_bonus_in": 6.0
      }
     }
-   }
+   },
+   "Fragment": {"primitive": "Bane", "rated": false, "book_version": "3.6.1", "params": {"reroll_save_sixes": true, "reroll_save_low": 4, "condition": "def_4_6", "bypass_regen": false, "over_in": 0}, "since_epoch": 216}
   },
   "volcanic_dwarves": {
    "Breath Attack": {
@@ -15005,7 +15028,8 @@
       "grants": "Unstoppable in Melee"
      }
     }
-   }
+   },
+   "Demolish": {"primitive": "Indirect", "rated": false, "book_version": "3.6.1", "params": {"ignores_cover": true, "cover_only": true, "ap_bonus": 1, "condition": "near_terrain"}, "since_epoch": 216}
   },
   "war_disciples": {
    "Bloodthirsty Fighter": {
@@ -15401,7 +15425,8 @@
      "grants": "Enhanced Warbound"
     },
     "since_epoch": 216
-   }
+   },
+   "Purge": {"primitive": "Purge", "rated": false, "book_version": "3.6.1", "params": {"ap_bonus": 2, "condition": "shaken_or_fatigued"}, "since_epoch": 216}
   },
   "wood_elves": {
    "Breath Attack": {
@@ -15955,7 +15980,8 @@
      "unmoved": true
     },
     "since_epoch": 216
-   }
+   },
+   "Smash": {"primitive": "Bane", "rated": false, "book_version": "3.6.1", "params": {"reroll_save_sixes": true, "condition": "over_half_range", "bypass_regen": false}, "since_epoch": 216}
   }
  }
 }
