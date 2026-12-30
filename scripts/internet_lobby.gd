@@ -25,6 +25,9 @@ signal relay_reconnect_failed(reason: String)
 signal host_paused()
 ## The host is present again (we rejoined as host, or the host returned).
 signal host_rejoined()
+## Emitted once `_miss_unnamed` finishes: at the host every present peer is named;
+## at a guest only the host is named by the relay.
+signal room_roster_settled()
 ## Guest side: our own dropped connection was re-established (fresh peer id) — re-announce needed.
 signal relay_reconnected()
 signal peer_joined(peer_id: int)
@@ -200,7 +203,12 @@ func _connect_recovery_signals() -> void:
 	relay_peer.relay_reconnect_failed.connect(_on_relay_reconnect_failed)
 	relay_peer.host_paused.connect(_on_host_paused)
 	relay_peer.host_rejoined.connect(_on_host_rejoined)
+	relay_peer.room_roster_settled.connect(func() -> void: room_roster_settled.emit())
 	relay_peer.relay_reconnected.connect(_on_relay_reconnected)
+
+
+func has_unnamed_peers() -> bool:
+	return relay_peer != null and relay_peer.has_unnamed_peers()
 
 
 func _on_relay_connection_lost() -> void:

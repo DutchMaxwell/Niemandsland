@@ -5708,13 +5708,13 @@ func _solo_deploy_begin_side(ai_edge: Variant) -> void:
 				set_aside.size(), ", ".join(aside_names), OPRApiClient.rules_cite(_solo_rules_system())], false)
 	# The player's SCOUT units are set aside for the scout phase (p.14: "May be set aside before
 	# deployment. After all other units are deployed …") — named so he keeps them on the tray.
-	var human_scouts: PackedStringArray = []   # the core picks them (deploy_side_units): alive, Scout, unjoined, not held
-	for gu in solo_controller.scouts_set_aside(_deploy_human_units()):
-		human_scouts.append((gu as GameUnit).get_name())
+	var scouts := solo_controller.scouts_set_aside(_deploy_human_units())
+	var human_scouts: PackedStringArray = PackedStringArray(scouts.map(func(gu: GameUnit) -> String: return gu.get_name()))
 	if not human_scouts.is_empty() and battle_log != null:
 		_log_rule_event(BattleLog.Category.GENERAL,
 			"Scout phase later: keep %s on the tray — scouts deploy AFTER all other units (%s)" % [", ".join(human_scouts), OPRApiClient.rules_cite(_solo_rules_system())], false)
 	_solo_deploy_fsm["human_scouts"] = human_scouts
+	_solo_deploy_fsm["human_scout_ids"] = PackedStringArray(scouts.map(func(gu: GameUnit) -> String: return gu.unit_id))
 	_solo_deploy_fsm["phase"] = "main"
 	_solo_deploy_fsm["human_out"] = false
 	_solo_flush_dev()
@@ -6142,11 +6142,13 @@ func _solo_deploy_presence(seat: int) -> Dictionary:
 		_solo_deploy_fsm["human_placed"] = {}
 	var seen: Dictionary = _solo_deploy_fsm["human_placed"]
 	var scout_only := str(_solo_deploy_fsm.get("phase", "main")) == "scout"
+	var scout_ids := Array(_solo_deploy_fsm.get("human_scout_ids", []))
 	var trect := _table_rect()
 	for u in (_deploy_human_units() if seat == DEPLOY_ALL_SEATS else opr_army_manager.get_game_units_for_player(seat)):
 		var gu := u as GameUnit
 		if gu == null or gu.is_destroyed() or seen.has(gu.unit_id) or (gu.has_method("is_attached") and gu.is_attached()) \
-				or opr_army_manager.transport_of(gu) != null or (scout_only and not SoloController.unit_has_scout(gu)):
+				or opr_army_manager.transport_of(gu) != null \
+				or (scout_only and not (scout_ids.has(gu.unit_id) if _solo_deploy_fsm.has("human_scout_ids") else SoloController.unit_has_scout(gu))):
 			continue
 		var cnt := _unit_presence_on_table(gu, trect)
 		var on := int(cnt["on"])
