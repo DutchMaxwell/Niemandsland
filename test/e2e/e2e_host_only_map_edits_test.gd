@@ -1926,7 +1926,7 @@ func test_round6_online_host_start_refuses_while_a_pick_is_open() -> void:
 	MapHost.set_pick(_main, "defender")
 	await Boot.settle(get_tree())
 	wire.sent.clear()
-	_main._on_start_game_pressed()
+	MapHost.start_game(_main)
 	await Boot.settle(get_tree())
 	assert_str(MapHost.toast(_main)).override_failure_message("the host ready did not name the open pick").contains("defender")
 	for s in wire.sent:
