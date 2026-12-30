@@ -213,6 +213,35 @@ func test_a_strike_on_the_way_gives_the_step(seat: String, sys: String, rule: St
 	await _handed_over(seat)
 
 
+## A player Rushes over an enemy (Crossing Strike) and steps; or Advances over an enemy and follows with a real volley: both are one
+## turn of shooting, so exactly one step is offered and made.
+func test_a_rush_strike_and_a_volley_give_one_step(seat: String, sys: String, rule: String, faction: String, rush: bool, test_parameters := [
+		["H", "aof", "Hit & Run", "wood_elves", true], ["S", "gf", "Guerrilla", "rebel_guerrillas", true],
+		["H", "aof", "Hit & Run", "wood_elves", false], ["O", "gf", SHOOTER, "custodian_brothers", false]]) -> void:
+	await _table(seat, sys, [rule, "Flying"], faction, true, ["Crossing Strike"])
+	_t.need_epoch(249)
+	var low := _t.unit(sys, 2, "Low", 1, 18, 3.0, 0.0, RIFLE)
+	low.is_activated = true
+	_stand_as_spawned()
+	assert_bool(await _t.start(_runner)).override_failure_message(_said()).is_true()
+	await _t.walk(_runner, 6.0, 0.0, CoreActivation.CAP_RUSH if rush else CoreActivation.CAP_ADVANCE)
+	assert_vector(_at(_runner)).override_failure_message("premise: it passed over him\n" + _said()).is_equal_approx(Vector2(6.0, 0.0), Vector2(0.2, 0.2))
+	_t.main.seed_tray_rng(1)
+	if rush:
+		await _end()
+	else:
+		await _t.shoot(_runner, _guard)
+	assert_int(_t.count("Crossing Strike: Runner passes over Low")).override_failure_message(_said()).is_equal(1)
+	assert_int(_offers(rule, 3)).override_failure_message("exactly one step after strike and volley:\n" + _said()).is_equal(1)
+	await _still_ours(seat)
+	assert_float(await _drag(2.5)).override_failure_message("the drag was refused:\n" + _said()).is_equal_approx(2.5, 0.2)
+	await _end()
+	assert_bool(_spent()).override_failure_message(_said()).is_true()
+	assert_int(_stepped()).override_failure_message(_said()).is_equal(1)
+	assert_int(_offers(rule, 3)).override_failure_message("a second step after End:\n" + _said()).is_equal(1)
+	await _handed_over(seat)
+
+
 ## The Runner flies 6" along x, with an enemy half way and `beside` inches off its path, fires at nobody and ends.
 func _fly_and_end(seat: String, sys: String, rule: String, faction: String, beside: float, epoch: int) -> GameUnit:
 	await _table(seat, sys, [rule, "Flying"], faction, true, ["Crossing Strike"])
