@@ -19,6 +19,10 @@ static func wire_net_signals(main: Node, net: Node) -> void:
 	net.ready_state_changed.connect(main._on_ready_state_changed)
 	net.player_disconnected.connect(main._on_player_left)
 	net.command_received.connect(main._on_network_command)
+	net.session_busy_changed.connect(main._on_session_busy_changed)
+	net.remote_army_header_received.connect(main._on_remote_army_header)
+	net.remote_army_unit_received.connect(main._on_remote_army_unit)
+	net.remote_army_complete_received.connect(main._on_remote_army_complete)
 
 
 static func refresh_phase_ui(main: Node) -> void:
@@ -154,3 +158,31 @@ static func start_mission_deploy(main: Node, mission_id: String, roles: Dictiona
 	main.terrain_overlay.set_deployment_axis(SoloController.edge_axis(edge))
 	main.terrain_overlay.set_deployment_colors_flipped(false)
 	await main._solo_deploy_begin_side(edge)
+
+
+static func start_deploy_pressed(main: Node) -> void:
+	main.call("_on_solo_deploy_pressed")
+
+
+static func army_import_allowed(main: Node, slot: int) -> bool:
+	return bool(main.call("_army_import_allowed", slot))
+
+
+static func import_opr_army(main: Node) -> void:
+	main.call("_on_import_opr_army")
+
+
+static func import_army_handoff(main: Node, army: OPRApiClient.OPRArmy, slot: int, ai_controlled := false) -> bool:
+	return bool(await main.call("_on_opr_army_imported", army, slot, ai_controlled))
+
+
+static func abort_import_await(main: Node, slot: int) -> void:
+	main.call("_abort_import_await", slot)
+
+
+static func broadcast_room_state(main: Node) -> void:
+	main.call("_broadcast_coop_room_state")
+
+
+static func mark_human_placed(main: Node, uid: String) -> void:
+	(main._solo_deploy_fsm.get_or_add("human_placed", {}) as Dictionary)[uid] = true

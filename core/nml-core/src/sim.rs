@@ -6435,6 +6435,16 @@ fn tray_hit_and_run_said(
     let ported = (seams.movement && !seams.move_rigid) || rule_on(seams.rules_epoch, crate::acts::EPOCH_96_PARITY_BATCH);
     if ported && !seams.plain_only {
         if let Cover::Board(t) = cover {
+            if rule_on(seams.rules_epoch, crate::acts::PENDING_EPOCH_REGIMENT_STEP_WITHOUT_TURN) && crate::regiment::block(next, unit).is_some() {
+                let away = dir.map(f64::from);
+                let Some((there, lines)) = post_melee_block::step_away(next, unit, &us.name, away, band.into(), seams, t) else { return false };
+                said.dice = late_move::owed(statics, next, &there, si, seams, None, cover);
+                *next = there;
+                said.pose = next.regiment[unit].filter(|_| after_shoot);
+                said.lines.extend(lines);
+                note_step(next, &who, own_move);
+                return true;
+            }
             let land = nearest_enemy_of(next, si).and_then(|foe| {
                 // `_move_away` :4767 — the table's own `_nearest_enemy_of`
                 // anchor (:9669), mirrored through the bearer's own centre;
