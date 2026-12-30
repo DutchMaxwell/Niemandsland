@@ -8878,7 +8878,7 @@ func _owner_answer(unit: GameUnit, id: String, options: Array, purpose: String, 
 			battle_log.log_event(BattleLog.Category.COMBAT, "Waiting for %s — interference against %s" % [_solo_owner_name(unit), purpose], true)
 		elif id.begins_with("boost:") and battle_log != null:
 			battle_log.log_event(BattleLog.Category.COMBAT, "Waiting for %s — boost for %s" % [_solo_owner_name(unit), purpose], true)
-		var block: bool = AiActRecorder.rules_epoch >= 213 and id.begins_with("post_melee:") and options.size() >= 3 and options[2] == "block"
+		var block: bool = AiActRecorder.rules_epoch >= 213 and id.begins_with("post_melee:") and options.size() >= 3 and options[-1] == "block"
 		block = block or (AiActRecorder.rules_epoch >= 214 and id.begins_with("shaken_pivot:"))
 		if block: _solo_show_toast("Waiting for %s…" % unit.get_name(), 0)
 		var reply: Dictionary = await _owner_request(owner_peer, {"unit": unit.unit_id, "who": unit.get_name(), "kind": "choice",
@@ -8941,7 +8941,7 @@ func _owner_choice_fallback(id: String, options: Array, ctx: Dictionary) -> Stri
 		return "stay"
 	if id.begins_with("post_melee:") and id.ends_with(":target"):
 		return "auto"
-	return "auto" if id.begins_with("post_melee:") and options.size() >= 3 and str(options[2]) == "block" else ""
+	return "auto" if id.begins_with("post_melee:") and options.size() >= 3 and str(options[-1]) == "block" else ""
 
 
 ## P4.0-6: the answer on the choice's OWN machine. An AI unit (or the headless batch) keeps the core's
@@ -11764,7 +11764,16 @@ func _unhandled_input(event: InputEvent) -> void:
 
 ## At each Esc press, before any handler acts: does something else own it? (_unhandled_input reads the answer.)
 func _input(event: InputEvent) -> void:
+	# A held turn lands before any command can start: on a button press (the wheel only zooms), on the left button's
+	# release, which is when the interface's buttons act, and on Enter, Esc, Ctrl+Z or Ctrl+Y.
 	var key := event as InputEventKey
+	var click := event as InputEventMouseButton
+	var commands: bool = click != null and click.button_index <= MOUSE_BUTTON_MIDDLE \
+			and (click.pressed or click.button_index == MOUSE_BUTTON_LEFT) \
+			or key != null and key.pressed and not key.echo \
+			and (key.keycode in [KEY_ENTER, KEY_KP_ENTER, KEY_ESCAPE] or key.ctrl_pressed and key.keycode in [KEY_Z, KEY_Y])
+	if commands and object_manager != null and not object_manager._is_dragging:
+		object_manager.land_held_turn()
 	if key != null and key.pressed and not key.echo and key.keycode == KEY_ESCAPE:
 		_esc_owned = _esc_owner_active()
 
@@ -21073,16 +21082,12 @@ func _deployment_gate_refuses_start() -> bool:
 		return true
 	var slot := _deployment_gate_slot()
 	if slot == 0:
-		# Guest whose slot is not assigned yet: we cannot tell whose army to inspect, and guessing named
-		# the host's units at him. Refuse truthfully — the window is short (main.gd awaits slot_assigned).
 		_solo_show_toast("Still joining — your player slot is being assigned. Try again in a moment.")
 		return true
 	if _aura_picks_before_deployment() != null:
 		_solo_show_toast("Finish aura picks before starting the game.")
 		return true
-	if _map_pick_open():
-		_solo_show_toast("Finish the %s before starting the game." % ("relic drop" if not _solo_relic_drop_active.is_empty() else "VIP pick" if not _solo_vip_pick.is_empty() else "defender's marker pick" if not _solo_defender_markers_pick.is_empty() else "marker pick"))
-		return true
+	if _map_pick_open(): _solo_show_toast("Finish the %s before starting the game." % ("relic drop" if not _solo_relic_drop_active.is_empty() else "VIP pick" if not _solo_vip_pick.is_empty() else "defender's marker pick" if not _solo_defender_markers_pick.is_empty() else "marker pick")); return true
 	var checks_ai: bool = (slot < 0 or (_online_ai_room() and _turn_is_host())) and not solo_ai_slots.is_empty()
 	var left := _units_still_on_tray(slot)
 	if slot >= 0 and checks_ai:

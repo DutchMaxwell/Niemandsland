@@ -35,7 +35,7 @@ const EPOCHS: &[(&str, u32)] = epochs![
     PENDING_EPOCH_AOFR_JOINED_AURA,
 ];
 /// Regiments gates numbered beyond the reserved block.
-const BEYOND: &[(&str, u32)] = epochs![PENDING_EPOCH_REGIMENT_STEP_AFTER_MELEE];
+const BEYOND: &[(&str, u32)] = epochs![PENDING_EPOCH_REGIMENT_STEP_AFTER_MELEE, PENDING_EPOCH_REGIMENT_STEP_WITHOUT_TURN];
 
 #[test]
 fn every_reserved_gate_is_exercised() {
