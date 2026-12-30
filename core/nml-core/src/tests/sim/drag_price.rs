@@ -212,6 +212,8 @@ fn make_drop(
     }
 }
 
+// The truth test takes the whole case at once: label, board, rules, ask, prior and path length.
+#[allow(clippy::too_many_arguments)]
 fn verify(
     label: &str,
     st: &State,
@@ -1122,12 +1124,12 @@ fn the_short_cut_matches_the_old_halving_on_two_hundred_seeded_cases() {
         let terrain = board(pieces);
         let path = east(x0, len, 0.0);
         let mut prior = vec![Vec::new(); 3];
-        for i in 0..3 {
+        for (i, slot) in prior.iter_mut().enumerate() {
             if rng.below(2) == 0 {
                 let d = rng.range(0.25, 4.0);
                 let (u, m) = chain_of(&st, 0)[i];
                 let p = st.positions[u][m];
-                prior[i] = vec![vec![[p[0], p[2]], [p[0] + d * IN2M, p[2]]]];
+                *slot = vec![vec![[p[0], p[2]], [p[0] + d * IN2M, p[2]]]];
             }
         }
         let anchor = [x0, 0.0];

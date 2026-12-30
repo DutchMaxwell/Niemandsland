@@ -730,17 +730,19 @@ fn arr_of(v: &Variant) -> Option<Vec<Variant>> {
 }
 
 fn path_of(v: &Variant) -> Option<Vec<[f64; 2]>> {
-    arr_of(v)?.iter().map(|p| xy_of(p)).collect()
+    arr_of(v)?.iter().map(xy_of).collect()
 }
 
 fn legs_of(v: &Variant) -> Option<Vec<Vec<[f64; 2]>>> {
     let a = arr_of(v)?;
     if a.is_empty() { return Some(Vec::new()); }
     if xy_of(&a[0]).is_some() { return Some(vec![path_of(v)?]); }
-    a.iter().map(|leg| path_of(leg)).collect()
+    a.iter().map(path_of).collect()
 }
 
-fn drag_ask_of(d: &VarDictionary) -> Result<(DragAsk, Vec<Vec<Vec<[f64; 2]>>>), &'static str> {
+type PriorLegs = Vec<Vec<Vec<[f64; 2]>>>;
+
+fn drag_ask_of(d: &VarDictionary) -> Result<(DragAsk, PriorLegs), &'static str> {
     let pts = |k: &str| d.get(k).and_then(|v| path_of(&v));
     let anchor = d.get("anchor").and_then(|v| xy_of(&v)).ok_or("anchor is not a point")?;
     let offsets = pts("offsets").ok_or("offsets are not all points")?;
