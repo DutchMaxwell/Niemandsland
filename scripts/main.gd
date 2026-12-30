@@ -717,6 +717,7 @@ func _ready() -> void:
 
 	# Connect game state sync signals (remote wounds, activation, markers, casts, delete)
 	network_manager.remote_wounds_updated.connect(_on_remote_wounds_updated)
+	network_manager.remote_regiment_wounds_updated.connect(_on_remote_regiment_wounds_updated)
 	network_manager.remote_activation_updated.connect(_on_remote_activation_updated)
 	network_manager.remote_unit_marker_updated.connect(_on_remote_unit_marker_updated)
 	network_manager.remote_model_marker_updated.connect(_on_remote_model_marker_updated)
@@ -22319,6 +22320,8 @@ func _on_remote_wounds_updated(model: ModelInstance) -> void:
 			_spawn_stain_for_model(model)  # blood/oil where the model fell (issue #60)
 		elif model.is_alive and model.node and is_instance_valid(model.node):
 			model.node.set_meta("deleted", false)
+		if model.unit is GameUnit:
+			radial_menu_controller._end_fallen_units_activation(model.unit as GameUnit)
 
 
 ## A model was removed locally (radial Delete / Delete key / wounds → 0): leave a stain.
@@ -22518,10 +22521,18 @@ func _on_remote_casts_updated(game_unit: GameUnit) -> void:
 		radial_menu_controller._update_caster_marker(game_unit)
 
 
+## Called when a remote peer changes a regiment's pooled wounds
+func _on_remote_regiment_wounds_updated(game_unit: GameUnit) -> void:
+	if radial_menu_controller and game_unit != null:
+		radial_menu_controller._end_fallen_units_activation(game_unit)
+
+
 ## Called when a remote peer deletes an entire unit
 func _on_remote_unit_deleted(game_unit: GameUnit) -> void:
 	if radial_menu_controller:
 		radial_menu_controller.unit_deleted.emit(game_unit)
+		if game_unit != null:
+			radial_menu_controller._end_fallen_units_activation(game_unit)
 
 
 ## A unit another player's rule created mid-game has just been built here. A unit that simply
