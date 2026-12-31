@@ -5,6 +5,7 @@ extends GdUnitTestSuite
 
 const INCH := 0.0254
 const GUEST := 2
+const RemotePreviewHold := preload("res://test/support/remote_preview_hold.gd")
 
 var _t: SkirmishTable
 var _mine: GameUnit
@@ -83,7 +84,10 @@ func _start_while_held(order: String) -> void:
 	var before := _read_now()
 	_guest_sends(held, true)
 	assert_float(_pieces()[0].global_position.distance_to(held[0])).override_failure_message("fixture: no preview").is_less(0.001)
-	var let_go := func() -> void: _guest_sends(rest, false)
+	var hold := RemotePreviewHold.start(_t.main.object_manager, _pieces(), GUEST)
+	var let_go := func() -> void:
+		hold.stop()
+		_guest_sends(rest, false)
 	if order == "let go before":
 		let_go.call()
 	var tray: DiceTray = _t.main.dice_roller_control
@@ -259,11 +263,14 @@ func test_a_loaded_game_has_the_unit_where_it_rests(let_go: bool, test_parameter
 		node.add_to_group("selectable")
 		node.add_to_group("opr_unit")
 	var rest := _held(_pieces())
+	var hold := RemotePreviewHold.start(_t.main.object_manager, _pieces(), GUEST)
 	assert_bool(await _t.start(_mine)).override_failure_message("fixture: the activation did not open: %s" % [_t.lines]).is_true()
 	if let_go:
+		hold.stop()
 		_guest_sends(rest, false)
 	var path := "user://e2e_resting_place.nml"
 	assert_int(_t.main.save_manager.save_game(path)).is_equal(OK)
+	hold.stop()
 	var saved: Dictionary = JSON.parse_string(FileAccess.get_file_as_string(path))
 	_assert_row(_of(saved["game_units"], _foe), rest, "saved")
 	var id := _foe.unit_id
@@ -284,6 +291,7 @@ func test_a_newcomer_gets_the_place_where_it_rests(sys: String, test_parameters 
 	var rest := _places(figures)
 	var pieces := _pieces()
 	var block_rest := _held(pieces)
+	var hold := RemotePreviewHold.start(_t.main.object_manager, pieces, GUEST)
 	var shown := _places(figures)
 	_t.net.wire.clear()
 	await _t.main._sync_state_to_peer(3)
@@ -294,6 +302,7 @@ func test_a_newcomer_gets_the_place_where_it_rests(sys: String, test_parameters 
 		var at: Array = row["regiment"]["tray_pos"]
 		assert_float(Vector3(at[0], at[1], at[2]).distance_to(block_rest[0]) / INCH).override_failure_message("the tray").is_less(0.05)
 	_assert_places(figures, shown, "the hand lost a figure")
+	hold.stop()
 	_t.net._on_peer_disconnected(GUEST)
 	_assert_places(figures, rest, "not back in its place")
 
@@ -308,7 +317,9 @@ func test_a_cancelled_start_leaves_the_unit_where_it_rested(sys: String, test_pa
 		own = [_t.main.opr_army_manager.form_regiment(_mine).tray]
 		await _t.runner.simulate_frames(3)
 	var rest := _held(own)
+	var hold := RemotePreviewHold.start(_t.main.object_manager, own, GUEST)
 	assert_bool(await _t.start(_mine)).override_failure_message("fixture: the activation did not open: %s" % [_t.lines]).is_true()
+	hold.stop()
 	_guest_sends(rest, false, own)
 	_assert_places(own, rest, "fixture: let go")
 	_t.net.wire.clear()

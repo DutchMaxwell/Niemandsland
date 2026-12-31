@@ -175,6 +175,13 @@ func _spawn_loose_pair(hmain: Node, gmain: Node, p1: Vector3, p2: Vector3) -> Di
 	return {"hm1": hm1, "hm2": hm2, "gm1": gm1, "gm2": gm2}
 
 
+func _wait_until(runner: GdUnitSceneRunner, done: Callable, max_frames: int = 120) -> void:
+	for _i in range(max_frames):
+		if done.call():
+			return
+		await runner.simulate_frames(1, 16)
+
+
 ## 1. Dropping every mid-gesture preview message on the wire: both tables still show the exact same
 ##    centre and facing after a moved drop with turn, a click-turn drop, a turn alone, and Shift+R.
 func test_dropping_every_preview_still_lands_identical_tables() -> void:
@@ -201,7 +208,7 @@ func test_dropping_every_preview_still_lands_identical_tables() -> void:
 	key.keycode = KEY_R
 	key.pressed = true
 	gmain.object_manager.call("_unhandled_input", key)
-	await grun.simulate_frames(8)
+	await _wait_until(grun, func() -> bool: return absf(gtray.rotation.y) > 0.5)
 	key.pressed = false
 	gmain.object_manager.call("_unhandled_input", key)
 	var land_pos := orig_pos + Vector3(0.12, 0.0, -0.05)
@@ -217,10 +224,11 @@ func test_dropping_every_preview_still_lands_identical_tables() -> void:
 	gnet.drop_previews = true
 	gmain.object_manager.select_objects([gtray])
 	gmain.object_manager.call("_start_dragging", gcam.unproject_position(gtray.global_position))
+	var prev_rot := gtray.rotation.y
 	E2EBoot.motion_canvas(gmain.get_viewport(), gcam.unproject_position(land_pos + Vector3(0.0, 0.0, -0.25)))
 	key.pressed = true
 	gmain.object_manager.call("_unhandled_input", key)
-	await grun.simulate_frames(8)
+	await _wait_until(grun, func() -> bool: return absf(angle_difference(gtray.rotation.y, prev_rot)) > 0.3)
 	key.pressed = false
 	gmain.object_manager.call("_unhandled_input", key)
 	gnet.drop_previews = false
@@ -241,7 +249,7 @@ func test_dropping_every_preview_still_lands_identical_tables() -> void:
 	gmain.object_manager.select_objects([gm1])
 	key.pressed = true
 	gmain.object_manager.call("_unhandled_input", key)
-	await grun.simulate_frames(8)
+	await _wait_until(grun, func() -> bool: return absf(gm1.rotation.y) > 0.5)
 	gnet.drop_previews = false
 	key.pressed = false
 	gmain.object_manager.call("_unhandled_input", key)
@@ -294,7 +302,7 @@ func test_lock_during_r_and_shift_r_puts_back_rest_pose_on_both_tables() -> void
 	key.keycode = KEY_R
 	key.pressed = true
 	gmain.object_manager.call("_unhandled_input", key)
-	await grun.simulate_frames(8)
+	await _wait_until(grun, func() -> bool: return absf(gm1.rotation.y) > 0.5 and absf(hm1.rotation.y) > 0.5)
 	assert_float(absf(gm1.rotation.y)).is_greater(0.5)
 	assert_float(absf(hm1.rotation.y)).is_greater(0.5)
 	gmain.object_manager.set_object_locked(gm1, true, true)
@@ -379,7 +387,9 @@ func test_lock_after_accepted_landing_with_r_held_keeps_landed_pose(
 	key.keycode = KEY_R
 	key.pressed = true
 	gmain.object_manager.call("_unhandled_input", key)
-	await grun.simulate_frames(6)
+	await _wait_until(grun, func() -> bool:
+		return absf(gpiece.rotation.y) > 0.5 and (drop_previews or absf(hpiece.rotation.y) > 0.5)
+	)
 
 	# Drag farther on clear ground, then release mouse first while R stays held.
 	var end_pos := start_pos + Vector3(0.20, 0.0, -0.06)
