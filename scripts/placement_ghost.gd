@@ -97,6 +97,7 @@ static func validate(shape: Array, at: Vector3, rot: float, zone: Dictionary,
 
 func begin(shape: Array, zone: Dictionary, blockers: Array, bounds: Rect2,
 		commit: Callable, cancel: Callable) -> void:
+	child_entered_tree.connect(PhotoView.mark)
 	_shape = shape
 	_zone = zone
 	_blockers = blockers
