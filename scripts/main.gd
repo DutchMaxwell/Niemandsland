@@ -16634,6 +16634,7 @@ func _on_trails_dropped(moves: Array, undoable: bool = false) -> void:
 			for p in path:
 				batch.append(p.x)
 				batch.append(p.y)
+			batch.append(float(mv.get("climb_in", 0.0)))
 	if _scenario_mode:
 		move_trails.group_lesson_stamps(drop_id)
 	for unit_id in per_unit:
