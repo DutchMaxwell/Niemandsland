@@ -59,3 +59,7 @@ func broadcast_camera_direction(_yaw: float, _pitch: float, _zoom: float) -> voi
 
 func broadcast_camera_position(_pos: Vector3) -> void:
 	pass
+
+
+func broadcast_rotation_batch(_batch: Array) -> void:
+	pass

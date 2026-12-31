@@ -584,7 +584,7 @@ const ARMY_CLEAR_PENDING := "Wait for Clear Table to finish."
 var _retry_after_clear := false
 const ARMY_LOCK_REASON := "Armies are locked once deployment starts. Start a new game to change armies."
 const AI_SEAT_LOCK_REASON := "Computer seats are locked once deployment starts. Start a new game to change them."
-const COOP_WATCHER_MSG := "This game is two players against NACHTMAHR. You are watching."
+const COOP_WATCHER_MSG := "This game against NACHTMAHR has no free seat. You are watching."
 ## player_id -> army name of a REMOTE army (its armies[] slot holds null here); the left panel's "AI plays P<n>" row reads it.
 var _remote_army_names: Dictionary = {}
 ## Inactivity window (seconds) a guest waits between remote army-import RPCs before it gives up.
@@ -798,6 +798,7 @@ func _ready() -> void:
 	save_manager.save_completed.connect(_on_save_completed)
 	save_manager.load_completed.connect(_on_load_completed)
 	save_manager.load_failed.connect(_on_load_failed)
+	save_manager.load_ended.connect(network_manager.let_newcomers_in)
 	save_manager.table_replacing.connect(_end_play_on_replaced_table)
 	save_manager.before_table_replaced = TableLeaving.finish.bind(self)
 
@@ -912,6 +913,7 @@ func _ready() -> void:
 	network_manager.army_manager = opr_army_manager
 	network_manager.armies_of_people = ArmyChoice.seats_of_people.bind(self)
 	network_manager.table_rebuilding = func() -> bool: return save_manager != null and save_manager.is_restore_in_flight()
+	network_manager.file_is_loading = func() -> bool: return save_manager.loads > 0
 	save_manager._restore_unlocked.connect(func() -> void:
 		if network_manager != null:
 			network_manager._retry_ready_start()
@@ -919,6 +921,8 @@ func _ready() -> void:
 	network_manager.seat_settled.connect(func(_slot: int) -> void: _coop_try_close_stage())
 	opr_army_manager.army_spawned.connect(func(_a, _m) -> void: _coop_try_close_stage(), CONNECT_DEFERRED)
 	object_manager.drag_state_ended.connect(_coop_try_close_stage)
+	network_manager.newcomer_watches = func() -> bool: return not solo_ai_slots.is_empty() \
+		and (_coop_armies_locked() or not opr_army_manager.is_deployment_phase())
 	network_manager.seat_held_by_ai = func(s: int) -> bool: return s == 3 and is_coop_table() and solo_ai_slots.has(3)
 	network_manager.seat_is_watcher = func(s: int) -> bool: return is_coop_table() and s > 3
 	network_manager.guided_running = _coop_guided_running
@@ -14504,6 +14508,7 @@ func _unhandled_key_input(event: InputEvent) -> void:
 		# selected RegimentTray blocks are affected; loose models are ignored.
 		elif event.keycode == KEY_B and not event.shift_pressed and not event.ctrl_pressed:
 			if opr_army_manager:
+				object_manager.land_held_turn()
 				var own := radial_menu_controller.drop_computer_units(object_manager.get_selected_objects(),
 					RadialMenuController.AI_UNIT_FRONTAGE_REFUSAL)
 				opr_army_manager.cycle_selected_regiment_frontage(core_rerank_gate(own))
@@ -14553,8 +14558,11 @@ func answer_stands(asked := {}, since := 0) -> void:
 ## Reverts the most recent undoable action OWNED BY THIS PLAYER (Ctrl+Z). In
 ## multiplayer each player only undoes their own actions, never a peer's.
 func _undo() -> void:
-	if not undo_manager or has_node("TeleportLanding") or is_instance_valid(RegimentTray.walking_charge):   # a landing is measured from where the unit stands: the key waits for it
+	if not undo_manager or has_node("TeleportLanding") or is_instance_valid(RegimentTray.walking_charge) \
+			or (object_manager != null and object_manager._is_dragging):   # a landing is measured from where the unit stands: the key waits for it
 		return
+	if object_manager != null:
+		object_manager.land_held_turn()
 	var my_peer: int = network_manager.get_my_peer_id() if network_manager else 0
 	var block: GameUnit = undo_manager.next_wounds_for(my_peer)
 	if undo_manager.can_undo_for(my_peer) and not (block != null and HandWounds.refused(self, block)):
@@ -14563,8 +14571,11 @@ func _undo() -> void:
 
 ## Re-applies the most recently undone action OWNED BY THIS PLAYER (Ctrl+Y / Ctrl+Shift+Z).
 func _redo() -> void:
-	if not undo_manager or has_node("TeleportLanding") or is_instance_valid(RegimentTray.walking_charge):
+	if not undo_manager or has_node("TeleportLanding") or is_instance_valid(RegimentTray.walking_charge) \
+			or (object_manager != null and object_manager._is_dragging):
 		return
+	if object_manager != null:
+		object_manager.land_held_turn()
 	var my_peer: int = network_manager.get_my_peer_id() if network_manager else 0
 	var block: GameUnit = undo_manager.next_wounds_for(my_peer, true)
 	if undo_manager.can_redo_for(my_peer) and not (block != null and HandWounds.refused(self, block)):
@@ -19572,7 +19583,7 @@ func _army_import_allowed(player_id: int) -> bool:
 		_show_toast(ARMY_CLEAR_PENDING)
 		return false
 	if is_coop_table() and player_id > 3:
-		_solo_show_toast("This game is two players against NACHTMAHR. You are watching.")
+		_solo_show_toast(COOP_WATCHER_MSG)
 		return false
 	if _refuse_unoffered_third_seat(player_id):
 		return false
@@ -22437,6 +22448,8 @@ func new_board_refusal() -> String:
 		return "New board needs a generated board on the table"
 	if _is_reconnecting:
 		return "A new board only when the connection is back"
+	if network_manager != null and network_manager.watches(network_manager.get_my_player_slot()):
+		return "A new board only when a player asks for it — you are watching"
 	if opr_army_manager == null or not opr_army_manager.is_deployment_phase():
 		return "A new board only before any unit is deployed — the battle has begun"
 	var trect := _table_rect()

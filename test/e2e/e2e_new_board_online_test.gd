@@ -171,13 +171,69 @@ func test_it_ends_when_somebody_leaves_or_joins(how: String, test_parameters := 
 	if how == "leaves":
 		HostSeat.is_sent_away(_t.net, 3)
 	else:
-		HostSeat.has_joined(_t.main, 4)
+		_joins(4)
 	await _t.runner.simulate_frames(3)
 	assert_array(_cards()).override_failure_message("the question still stands").is_empty()
 	assert_int(_sent("settle_new_board").size()).is_equal(1)
 	await _says(3, "answer_new_board", {"id": _sent("ask_new_board")[0]["id"], "why": ""})
 	assert_str(_code()).is_equal(OLD)
 	assert_int(_t.lines.filter(func(l: String) -> bool: return l.ends_with("— the board stays")).size()).is_equal(1)
+
+
+func _joins(peer: int) -> void:
+	_t.net.connected_peers.append(peer)
+	_t.net.validated_peers[peer] = true
+	_t.net.peer_to_slot[peer] = peer
+	_t.net.slot_to_peer[peer] = peer
+	HostSeat.has_joined(_t.main, peer)
+
+
+## A game against the computer: who sits in seat 4 only watches.
+func _against_the_computer(seat: int) -> void:
+	_t.main.solo_ai_slots = {seat: true}
+	_t.main.solo_coop_table = true
+	_t.net.seat_is_watcher = _t.real_net().seat_is_watcher
+
+
+## Who watches is not asked, their No counts nowhere, and nobody waits for them: they come and leave while a proposal is open, and
+## it stands. The board is laid for everybody with the last Yes of the players, at once when nobody else plays.
+func test_who_watches_has_no_say(others: Array, computer: int, away: bool, test_parameters := [
+		[[2], 3, true], [[], 2, true], [[], 2, false]]) -> void:
+	_t.main.add_child(_t.net)   # the wait for a lost player is a timer of the tree
+	_against_the_computer(computer)
+	_host(others + [4])
+	_t.net.slot_to_peer[4] = 4   # both ways, or a lost link is nobody's
+	if away:
+		HostSeat.is_sent_away(_t.net, 4)
+	assert_bool(_t.main.new_board()).is_true()
+	if not others.is_empty():
+		var id: int = _sent("ask_new_board")[0]["id"]
+		_joins(4)
+		await _says(4, "answer_new_board", {"id": id, "why": "Cem did not agree"})
+		await _says(4, "propose_new_board", {"board": _other(77)})
+		HostSeat.is_sent_away(_t.net, 4)
+		await _t.runner.simulate_frames(3)
+		assert_array(_sent("settle_new_board")).override_failure_message("somebody who only watches ended it").is_empty()
+		assert_int(_sent("ask_new_board").size()).override_failure_message("somebody who only watches put their board in its place").is_equal(1)
+		assert_str(_code()).is_equal(OLD)
+		await _says(2, "answer_new_board", {"id": id, "why": ""})
+	assert_array(_sent("settle_new_board").map(func(w: Dictionary) -> String: return w["why"])).is_equal([""])
+	assert_str(_code()).is_not_equal(OLD)
+
+
+## At the table of who watches: no question and no answer, a word at the button, and the board with the host's word.
+func test_the_board_comes_to_who_watches() -> void:
+	_guest()
+	_t.net.my_slot = 4
+	_against_the_computer(2)
+	await _says(1, "ask_new_board", {"id": 5, "board": _other(), "by": 1})
+	assert_array(_cards()).override_failure_message("somebody who only watches is asked").is_empty()
+	assert_array(_sent("answer_new_board")).is_empty()
+	assert_bool(_t.main.new_board()).is_false()
+	assert_bool(_t.toast_shows("you are watching")).override_failure_message("the button does not say why").is_true()
+	assert_array(_sent("propose_new_board")).is_empty()
+	await _says(1, "settle_new_board", {"why": "", "board": _other(), "by": 1})
+	assert_str(_code()).is_equal(GeneratedBoard.code(_other()))
 
 
 ## Nobody is asked while a player is on the way back, and nobody lays a board alone while their own connection is.
