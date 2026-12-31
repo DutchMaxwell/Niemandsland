@@ -219,7 +219,7 @@ func test_deploy_rest_reads_resting_places_for_local_drag_and_remote_preview_but
 	assert_str(DeployRest.of_unit(hmain, p_gu)).override_failure_message(
 		"Host holding a local drag over partner's legal model must not cause a DeployRest refusal").is_empty()
 	# Control: an actual local DROP of h1 onto p1 must still refuse.
-	assert_bool(hmain.deploy_drop_refused([h_gu.models[0]], true)).override_failure_message(
+	assert_bool(hmain.deploy_drop_refused([h_gu.models[0]])).override_failure_message(
 		"Actual local drop directly onto another base must still be refused").is_true()
 	# (a2) Dragging h1 temporarily off-table must still count as resting on-table until released.
 	h_node.global_position = tray

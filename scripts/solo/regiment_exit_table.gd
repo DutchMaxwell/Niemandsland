@@ -7,7 +7,7 @@ extends RefCounted
 ## {"fits": false}, or {"fits": true, "at": Vector2} - the tray's centre in world x/z metres. `yaw` is the tray's yaw.
 ## With `at` that one spot is judged, without it the core looks for the first that fits. {} = `unit` is no block.
 static func ask(main, unit: GameUnit, transport: GameUnit, yaw: float, at := Vector2.INF) -> Dictionary:
-	var q := query(main, unit, transport, yaw, at)
+	var q: Dictionary = main.object_manager.read_at_rest(query.bind(main, unit, transport, yaw, at), true) if main != null and main.object_manager != null else query(main, unit, transport, yaw, at)
 	if q.is_empty():
 		return {}
 	var core: Object = CoreActivation.rules_core()
