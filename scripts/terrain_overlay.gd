@@ -577,6 +577,7 @@ func update_overlay(cells_data: Dictionary, table_size: Vector2, grid_rotation: 
 		# #1888, 28.10.2026: a late rebuild must not resurrect the flat tiles while MODELS is active.
 		mesh_instance.visible = overlay_mode != OverlayMode.MODELS
 		add_child(mesh_instance)
+		PhotoView.mark(mesh_instance)
 		overlay_meshes.append(mesh_instance)
 
 	# Always-visible Asgard effect labels per terrain zone (shown in any overlay mode).
@@ -892,6 +893,7 @@ func _create_polygon_zone_mesh(vertices: Array[Vector3], color: Color) -> MeshIn
 
 	mesh_instance.material_override = material
 	_board_zone_look(mesh_instance, points_2d, zone_y)
+	PhotoView.mark(mesh_instance)
 
 	return mesh_instance
 
@@ -1234,6 +1236,7 @@ func _create_deployment_zone_mesh(pos: Vector3, size: Vector2, color: Color) -> 
 	mesh_instance.material_override = material
 	var h := size / 2.0
 	_board_zone_look(mesh_instance, PackedVector2Array([Vector2(-h.x, -h.y), Vector2(h.x, -h.y), Vector2(h.x, h.y), Vector2(-h.x, h.y)]), 0.0)
+	PhotoView.mark(mesh_instance)
 
 	return mesh_instance
 
@@ -1280,6 +1283,7 @@ func _board_zone_look(zone: MeshInstance3D, outline: PackedVector2Array, y: floa
 	mat.cull_mode = BaseMaterial3D.CULL_DISABLED
 	rim.material_override = mat
 	zone.add_child(rim)
+	PhotoView.mark(rim)
 
 
 ## Get terrain type at a world position
@@ -1488,6 +1492,7 @@ func _rebuild_terrain_labels() -> void:
 		lbl.rotation_degrees = Vector3(-90.0, rad_to_deg(rotation_rad), 0.0)  # flat, grid-aligned
 		lbl.position = Vector3(pos.x, LABEL_Y, pos.z)
 		add_child(lbl)
+		PhotoView.mark(lbl)
 		_terrain_labels.append(lbl)
 
 
@@ -1764,6 +1769,7 @@ func _create_seize_radius_ring(pos: Vector3, radius: float, color: Color) -> Mes
 	material.render_priority = SEIZE_RING_RENDER_PRIORITY  # topmost overlay layer, above zones (issue #71)
 
 	mesh_instance.material_override = material
+	PhotoView.mark(mesh_instance)
 
 	return mesh_instance
 
@@ -1815,6 +1821,7 @@ func _create_objective_token(pos: Vector3, number: int, fill_color: Color, borde
 	border_material.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
 	border_mesh.material_override = border_material
 	container.add_child(border_mesh)
+	PhotoView.mark(border_mesh)
 
 	# Create fill disc (on top of border) - colored by owner
 	var fill_mesh = MeshInstance3D.new()
@@ -1832,6 +1839,7 @@ func _create_objective_token(pos: Vector3, number: int, fill_color: Color, borde
 	fill_material.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
 	fill_mesh.material_override = fill_material
 	container.add_child(fill_mesh)
+	PhotoView.mark(fill_mesh)
 
 	# Create 3D text label for the objective number
 	var label_3d = Label3D.new()
@@ -1849,6 +1857,7 @@ func _create_objective_token(pos: Vector3, number: int, fill_color: Color, borde
 	label_3d.no_depth_test = false  # terrain hides the number like the token; the lift keeps it off the token top
 	label_3d.shaded = false
 	container.add_child(label_3d)
+	PhotoView.mark(label_3d)
 
 	return container
 
@@ -3965,6 +3974,7 @@ func show_placement_layer(layer: StringName, geom: Dictionary, prefix: String, f
 		if fill != null:
 			fill.name = "%sFill_%d" % [prefix, i]
 			add_child(fill)
+			PhotoView.mark(fill)
 			meshes.append(fill)
 	var rims: Array = geom["rims"]
 	for i in rims.size():
@@ -3973,6 +3983,7 @@ func show_placement_layer(layer: StringName, geom: Dictionary, prefix: String, f
 		if rim != null:
 			rim.name = "%sRim_%d" % [prefix, i]
 			add_child(rim)
+			PhotoView.mark(rim)
 			meshes.append(rim)
 	_placement_layers[layer] = meshes
 

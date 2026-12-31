@@ -46,6 +46,10 @@ static func show_human_deploy_turn(main: Node, handoff: bool = true) -> void:
 	main._solo_deploy_show_human_turn(handoff)
 
 
+static func deploy_fsm(main: Node) -> Dictionary:
+	return main._solo_deploy_fsm
+
+
 static func set_deploy_queue(main: Node, units: Array) -> void:
 	main.solo_controller._deploy_alt["queue"] = units
 
