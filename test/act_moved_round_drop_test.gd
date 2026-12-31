@@ -75,7 +75,7 @@ func test_a_click_and_a_deployment_drag_stamp_nothing() -> void:
 
 
 func test_the_other_table_receives_the_stamp() -> void:
-	assert_bool(NetworkManagerScript.SYNCABLE_UNIT_PROPERTIES.has("act_moved_round")) \
+	assert_bool(NetworkManagerScript.is_syncable_unit_property("act_moved_round")) \
 		.override_failure_message("MP: the joiner's core would read the unit as not moved").is_true()
 
 

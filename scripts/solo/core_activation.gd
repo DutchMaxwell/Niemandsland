@@ -8612,7 +8612,7 @@ static func _tell_start(main, gu: GameUnit, over := 0) -> void:
 static func _start_word(main, gu: GameUnit, over := 0) -> Dictionary:
 	if main == null or main.network_manager == null or not main.network_manager.follows_a_host():
 		return {}
-	var table := {"table": main.network_manager.table_number.wire()}
+	var table := {"table": main.network_manager.table_number.stamp()}
 	if gu != null:
 		_sessions[gu.unit_id].merge(table.merged({"told": int(_sessions[gu.unit_id].get("told", 0)) + 1}), true)
 	return ({"over": over} if gu == null else _start_of(main, gu)).merged(table)
@@ -8639,7 +8639,7 @@ static func forget_end(main, gu: GameUnit) -> void:
 static func on_start_told(main, start: Dictionary, seat: int) -> void:
 	if start.has("settled") and not main.network_manager.is_host and main.save_manager.is_restore_in_flight():
 		_settled[0] = start   # a table that stands has put its unit back itself: the word is too late
-	if seat <= 0 or not main.network_manager.is_host or start.get("table") != main.network_manager.table_number.wire():
+	if seat <= 0 or not main.network_manager.is_host or start.get("table") != main.network_manager.table_number.stamp():
 		return
 	if start.has("unit"):
 		if start["unit"] != told_start(seat).get("unit"):
@@ -8838,7 +8838,7 @@ static func _owe_morale(main, gu: GameUnit) -> GameUnit:
 ## start: the walk is taken back at every table, before anybody can move onto that place. What it caused stays.
 ## `level_comes`: this room is Automatic, and the host's word on it is still on its way to this table.
 static func restart_cut(main, level_comes := false) -> void:
-	var own := _cut if _cut.get("table") == main.network_manager.table_number.wire() else {}   # joined anew, it may be another table
+	var own := _cut if _cut.get("table") == main.network_manager.table_number.stamp() else {}   # joined anew, it may be another table
 	var hosts := _host_cut
 	var chose := choosing
 	_cut = {}
@@ -8847,7 +8847,7 @@ static func restart_cut(main, level_comes := false) -> void:
 	if main.network_manager.follows_a_host():
 		var word: Dictionary = _settled.get(0, {})
 		_settled.erase(0)
-		if word.get("table") == main.network_manager.table_number.wire():
+		if word.get("table") == main.network_manager.table_number.stamp():
 			var over := [word["settled"], word["nr"]]
 			own = {} if [own.get("unit"), own.get("nr")] == over else own
 			hosts = {} if [hosts.get("unit"), hosts.get("nr")] == over else hosts
@@ -8863,7 +8863,7 @@ static func _restart(main, s: Dictionary, chose := "", level_comes := false) -> 
 			or int(gu.unit_properties.get("activation_started_round", -1)) != round_no:
 		return   # nobody of it is left, or a Start the host never heard of: the unit has not begun
 	# Only the End was lost: the host has seen every step, and it is still that table.
-	if _ended.get(gu.unit_id) == [round_no, s.get("told"), main.network_manager.table_number.wire()]:
+	if _ended.get(gu.unit_id) == [round_no, s.get("told"), main.network_manager.table_number.stamp()]:
 		gu.activate(1)
 		main.radial_menu_controller._update_activated_markers(gu)
 		choosing = chose if chose == gu.unit_id else ""
@@ -9198,7 +9198,7 @@ static func undo_journal(main, gu: GameUnit) -> void:
 			var had := was.has(k)
 			if had == u.unit_properties.has(k) and (not had or u.unit_properties[k] == was[k]):
 				continue
-			if _NET.SYNCABLE_UNIT_PROPERTIES.has(k):
+			if _NET.is_syncable_unit_property(k):
 				main._sync_unit_property(u, k, _copy(was[k]) if had else null)
 			elif had:
 				u.unit_properties[k] = _copy(was[k])
