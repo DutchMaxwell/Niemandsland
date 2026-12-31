@@ -338,12 +338,31 @@ fn a_base_is_in_the_zones_only_when_no_border_runs_through_it() {
     let half = (0.050, 0.050);
     let notch = [Zone::Poly(vec![[-36, -24], [36, -24], [36, -12], [1, -12], [0, -17], [-1, -12], [-36, -12]])];
     let tip = -17.0 * INCH_M;
-    assert!(!base_in_zones(&notch, (0.0, tip + 0.0004 - 0.050), half), "a bite of 0.4 mm");
-    assert!(base_in_zones(&notch, (0.0, tip - 0.0004 - 0.050), half), "below the tip");
+    assert!(!base_in_zones(&notch, (0.0, tip + 0.0004 - 0.050), half, 0.0), "a bite of 0.4 mm");
+    assert!(base_in_zones(&notch, (0.0, tip - 0.0004 - 0.050), half, 0.0), "below the tip");
     let left = Zone::Poly(vec![[-36, -24], [0, -24], [0, -12], [-36, -12]]);
     let meeting = [left.clone(), Zone::Poly(vec![[0, -24], [36, -24], [36, -12], [0, -12]])];
     let slit = [left, Zone::Poly(vec![[0, -24], [36, -24], [36, -12], [1, -12]])];
     let middle = (0.0, -18.0 * INCH_M);
-    assert!(base_in_zones(&meeting, middle, half), "zones that touch along an edge");
-    assert!(!base_in_zones(&slit, middle, half), "zones with a slit between them");
+    assert!(base_in_zones(&meeting, middle, half, 0.0), "zones that touch along an edge");
+    assert!(!base_in_zones(&slit, middle, half, 0.0), "zones with a slit between them");
+}
+
+/// A block turned by 45 degrees, as a player may set it, flush along a slanted zone edge: its own corners are inside. The
+/// straight box round it is not.
+#[test]
+fn the_finish_asks_a_turned_block_base_as_it_stands() {
+    let zone = [Zone::Poly(vec![[-24, -24], [24, -24], [-24, 24]])];
+    let table = Rect { pos: (-0.6096, -0.6096), size: (1.2192, 1.2192) };
+    let mut s = wide(1, 1, &[], &table);
+    s.model_shapes = vec![ModelShape { is_oval: false, w_mm: 100, d_mm: 100, tough: 1, n: 1 }];
+    s.facing_rad = std::f64::consts::FRAC_PI_4;
+    let out_of_zone = |from_edge: f64| {
+        let at = (-from_edge * std::f64::consts::FRAC_1_SQRT_2) as f32;
+        let unit = SettleUnit { models: vec![[at, at]], geoms: settle_shape_geoms_blocks(&s, NOW, &[0]), zone: table,
+            flying: false, footprint: Vec::new(), shapes: zone.to_vec(), chain_in: 9.0, blocks: vec![0] };
+        settle_verdicts(&[unit], &[1], &[9.0], &Terrain::default(), &[], &[], NOW)[0].out_of_zone
+    };
+    assert_eq!(out_of_zone(0.050), 0, "flush on the edge");
+    assert_eq!(out_of_zone(0.048), 1, "2 mm over it");
 }

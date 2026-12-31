@@ -1888,17 +1888,21 @@ pub fn deploy_place_id_reach(
 
 /// Does a square base of half extents `half` at `m` lie wholly in the union of the drawn zones? It does when its corners
 /// do and no border of the union runs through it. A disc is convex, so four corners in one settle it; otherwise the
-/// polygons answer. Asked a micrometre inside, where a rounded position of a flush base cannot turn it.
-pub(crate) fn base_in_zones(zones: &[Zone], m: (f64, f64), (hw, hd): (f64, f64)) -> bool {
+/// polygons answer alone: a disc takes a base only whole. Asked a micrometre inside, where a rounded position of a flush
+/// base cannot turn it; a gap between two borders that is narrower still is not seen. `yaw` is the base's turn.
+pub(crate) fn base_in_zones(zones: &[Zone], m: (f64, f64), (hw, hd): (f64, f64), yaw: f64) -> bool {
     const IN: f64 = 1e-6;
     let (cw, cd) = (hw - IN, hd - IN);
     let corners = [(-cw, -cd), (cw, -cd), (-cw, cd), (cw, cd)];
-    let in_one = |z: &Zone, q: (f64, f64)| zones_contain(std::slice::from_ref(z), (m.0 + q.0, m.1 + q.1));
+    // the base's own frame, where it is a straight rectangle at the origin: polygon points go in, asked points come out
+    let (sin, cos) = yaw.sin_cos();
+    let local = |x: f64, z: f64| ((x - m.0) * cos - (z - m.1) * sin, (x - m.0) * sin + (z - m.1) * cos);
+    let in_one = |z: &Zone, q: (f64, f64)| zones_contain(std::slice::from_ref(z), (m.0 + q.0 * cos + q.1 * sin, m.1 - q.0 * sin + q.1 * cos));
     if zones.iter().any(|z| matches!(z, Zone::Disc { .. }) && corners.iter().all(|&c| in_one(z, c))) { return true }
     let covered = |q: (f64, f64)| zones.iter().any(|z| matches!(z, Zone::Poly(_)) && in_one(z, q));
     // every polygon edge, in metres from the base's centre
     let edges = || zones.iter().filter_map(|z| if let Zone::Poly(p) = z { Some(p) } else { None }).flat_map(|p| {
-        (0..p.len()).map(|i| [p[i], p[(i + 1) % p.len()]].map(|v| (v[0] as f64 * crate::IN2M - m.0, v[1] as f64 * crate::IN2M - m.1)))
+        (0..p.len()).map(move |i| [p[i], p[(i + 1) % p.len()]].map(|v| local(v[0] as f64 * crate::IN2M, v[1] as f64 * crate::IN2M)))
     });
     let cross = |a: (f64, f64), b: (f64, f64)| a.0 * b.1 - a.1 * b.0;
     corners.iter().all(|&c| covered(c)) && !edges().any(|[a, b]| {
@@ -1942,7 +1946,8 @@ fn base_fits(board: &Terrain, walls: &[WallSeg], m: (f64, f64), (hw, hd): (f64, 
     let rect = crate::terrain::Obb { c: [m.0, m.1], he: [hw + 0.002, hd + 0.002], yaw: 0.0, kind: crate::terrain::NONE, slabs: Vec::new() };
     let wall = |&[a, b]: &WallSeg| crate::regiment_terrain::crosses_rect(&rect, [a[0] as f64, a[1] as f64], [b[0] as f64, b[1] as f64]);
     inside && !walls.iter().any(wall) && !crate::regiment_terrain::any_point(&rect, |q| cell_blocked(board, (q[0], q[1]), flying) || prop_blocked(board, (q[0], q[1])))
-        && zones.is_none_or(|z| base_in_zones(z, m, (hw, hd)))
+        // the placement's half extents already lie along the table, so it asks them unturned
+        && zones.is_none_or(|z| base_in_zones(z, m, (hw, hd), 0.0))
 }
 
 /// `deploy_place_id_reach` that knows the side's PLACED model bases (`placed`, `[x, z, base radius]`). From
@@ -2008,7 +2013,7 @@ pub fn deploy_place_id_placed(
     // whole base, not its centre
     let outside = |z: &[Zone], p: (f64, f64)| match block_half {
         // a block's bases are the squares its deployment is judged by, so every scan asks them whole
-        Some(half) => footprint.iter().any(|o| !base_in_zones(z, (p.0 + o.0, p.1 + o.1), half)),
+        Some(half) => footprint.iter().any(|o| !base_in_zones(z, (p.0 + o.0, p.1 + o.1), half, 0.0)),
         None if footprint.is_empty() => !zone_admits_base(z, p, base_r, rules_epoch),
         None => footprint.iter().any(|o| !zone_admits_base(z, (p.0 + o.0, p.1 + o.1), base_r, rules_epoch)),
     };
@@ -6660,11 +6665,10 @@ pub fn settle_verdicts(
                 // a block under the block deployment is asked of the drawn zones as its placement asked it
                 let block = !loose && rule_on(rules_epoch, crate::acts::PENDING_EPOCH_AOFR_BLOCK_DEPLOY);
                 let o = s.as_judged().rect();
-                let (sin, cos) = (o.yaw.sin().abs(), o.yaw.cos().abs());
                 s.as_judged().outline().iter().any(|c| {
                     c.pos.0 < zx - t || c.pos.0 > ex + t || c.pos.1 < zy - t || c.pos.1 > ey + t
                         || (!block && !u.shapes.is_empty() && !zones_contain(&u.shapes, c.pos))
-                }) || (block && !u.shapes.is_empty() && !base_in_zones(&u.shapes, p, (cos * o.he[0] + sin * o.he[1], sin * o.he[0] + cos * o.he[1])))
+                }) || (block && !u.shapes.is_empty() && !base_in_zones(&u.shapes, p, (o.he[0], o.he[1]), o.yaw))
             } else {
                 p.0 - r < zx - t || p.0 + r > ex + t || p.1 - r < zy - t || p.1 + r > ey + t
                     || (!u.shapes.is_empty() && !zones_contain_base(&u.shapes, p, (r - t).max(0.0)))
