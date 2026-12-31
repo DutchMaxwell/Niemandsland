@@ -534,6 +534,7 @@ func _on_peer_disconnected(id: int) -> void:
 	validated_peers.erase(id)
 	_peer_connections.erase(id)
 	table_number.lost(id)
+	player_names.erase(id)   # a name belongs to this peer number, and the number is gone
 	# Release the live transport binding and mark the seat away BEFORE clearing busy, so a
 	# synchronous session_busy_changed(false) listener sees seats_away already populated.
 	if peer_to_slot.has(id):
@@ -544,9 +545,6 @@ func _on_peer_disconnected(id: int) -> void:
 			_wait_for_seat(slot)
 			if _is_session_host():
 				_remote_call("sync_slot_table", [peer_to_slot], 0)
-			player_names.erase(id)
-	else:
-		player_names.erase(id)
 	# What they held in the hand goes back, and what still waits here of it is not shown any more: no release follows. Their drops stay.
 	_held_frames = _held_frames.filter(func(f: Array) -> bool: return f[0] != id or not _is_preview(f[1]))
 	# Failsafe: a peer that crashed/dropped mid-load must not freeze the table forever.

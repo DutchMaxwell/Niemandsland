@@ -323,8 +323,8 @@ func test_a_returning_guest_still_pauses_when_the_host_is_missing() -> void:
 	assert_bool(peer.has_unnamed_peers()).is_false()
 
 
-## After a relay restart guest 2 is back before guest 3: 3 leaves the roster at the rejoin, and is added normally
-## once the relay names them later.
+## After a relay restart guest 2 is back before guest 3: 3 leaves the roster at the rejoin, and when the
+## relay names the guest again it is a new peer number, added like any new peer.
 func test_a_guest_missed_on_the_return_is_added_normally_when_named_later() -> void:
 	var peer := RelayMultiplayerPeer.new()
 	peer._pending_code = "ABC123"
@@ -337,12 +337,16 @@ func test_a_guest_missed_on_the_return_is_added_normally_when_named_later() -> v
 	_hears(peer, "room_joined", 2)
 	_hears(peer, "peer_connected", 1)
 	_hears(peer, "heartbeat_ack")
+	assert_array(heard).override_failure_message(
+		"the departed guest must leave before the roster settles").is_equal(["here:1", "left:3", "gone:3", "settled"])
+	assert_bool(peer.is_known_peer(3)).is_false()
 	heard.clear()
-	_hears(peer, "peer_connected", 3)
+	_hears(peer, "peer_connected", 4)
 	_hears(peer, "heartbeat_ack")
 	assert_array(heard).override_failure_message(
-		"a guest named later after leaving the stale roster must be added like any new peer").is_equal(["here:3"])
-	assert_bool(peer.is_known_peer(3)).is_true()
+		"a guest named again with a new number after leaving the stale roster must be added like any new peer").is_equal(["here:4"])
+	assert_bool(peer.is_known_peer(4)).is_true()
+	assert_bool(peer.is_known_peer(3)).is_false()
 	assert_bool(peer.has_unnamed_peers()).is_false()
 
 
