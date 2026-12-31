@@ -18992,6 +18992,7 @@ func _sync_loaded_state_to_clients(round_starts := false) -> void:
 func _number_full_table(state: Dictionary, peers: Array) -> void:
 	state["table_number"] = network_manager.table_number.wire()
 	state["attempt"] = network_manager.table_number.sent_to(peers)
+	state["sorts"] = network_manager.table_number.sorts
 	for peer: int in peers:
 		CoreActivation.wait_for_table(self, peer, state["attempt"])
 	if _aura_my_seat() > 0 and peers.any(func(p: int) -> bool: return int(network_manager.peer_to_slot.get(p, 0)) == 3 - _aura_my_seat()):
@@ -19085,6 +19086,7 @@ func _rpc_sync_game_state(state: Dictionary) -> void:
 		_apply_turn_token(int(state["turn_state"]))
 
 	var other_table: bool = network_manager.table_number.take_over(state.get("table_number", []))
+	network_manager.table_number.sorts = int(state.get("sorts", 0))
 	var table_gone := bool(state.get("table_replaced", false)) or other_table   # the host's load, seen or missed
 	var clear_marks := table_gone or _joining_new_table   # a first join replaces an own table; a rejoin keeps the same one
 	_joining_new_table = false
