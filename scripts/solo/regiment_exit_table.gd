@@ -85,10 +85,11 @@ static func stand(main, unit: GameUnit, transport: GameUnit, toward := Vector3.I
 static func query(main, unit: GameUnit, transport: GameUnit, yaw: float, at := Vector2.INF) -> Dictionary:
 	var army: OPRArmyManager = main.opr_army_manager
 	var block: Regiment = army.regiments.get(unit.unit_id)
-	if block == null or not is_instance_valid(block.tray) or _carrier(transport) == null:
+	var door := _carrier(transport)
+	if block == null or not is_instance_valid(block.tray) or door == null:
 		return {}
 	# The carrier's footprint as it lies: in a forced exit it stays in the way, also when the transport is destroyed.
-	var carrier: Array = main._judged_base(_carrier(transport))
+	var carrier: Array = main._judged_base(door)
 	var lies := carrier_place(transport)
 	carrier[0] = lies.x
 	carrier[1] = lies.z
@@ -106,9 +107,9 @@ static func query(main, unit: GameUnit, transport: GameUnit, yaw: float, at := V
 		return {}
 	var others: Array = [carrier]
 	for other: GameUnit in army.get_all_game_units():
-		if other == unit or other == transport or unit.get_attached_heroes().has(other):
+		if other == unit or unit.get_attached_heroes().has(other):
 			continue
-		var alive := other.get_alive_models().filter(func(m: ModelInstance) -> bool: return m.node != null)
+		var alive := other.get_alive_models().filter(func(m: ModelInstance) -> bool: return m.node != null and m != door)
 		if alive.any(DeployRest.over_table.bind(main)):
 			others.append_array(alive.map(func(m: ModelInstance) -> Array: return main._judged_base(m)))
 	var feet: Vector2 = main.table.table_size

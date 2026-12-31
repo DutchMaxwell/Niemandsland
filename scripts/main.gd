@@ -21635,7 +21635,7 @@ func deploy_spot_break(gu: GameUnit) -> String:
 
 
 ## One base as the core's deployment judge reads it: [x_m, z_m, radius_m, oval, semi_x_m, semi_z_m, yaw, square], or []
-## without a live node. A regiment's model stands on a square base turned with its tray.
+## without a live node. A regiment's model stands on a square base turned with its tray, and so does a Hero that has joined it.
 func _judged_base(mi: ModelInstance) -> Array:
 	if mi == null or mi.node == null or not is_instance_valid(mi.node):
 		return []
@@ -21643,7 +21643,7 @@ func _judged_base(mi: ModelInstance) -> Array:
 	var shape := SeparationChecker.shape_for_model(mi)
 	var oval := shape != null and shape.kind == SeparationChecker.BaseShape.Kind.OVAL
 	var gu := mi.unit as GameUnit
-	if gu != null and opr_army_manager.regiments.has(gu.unit_id):   # the tray's own base size (RegimentTray.collect_members)
+	if gu != null and opr_army_manager.regiments.has(_solo_combat_unit(gu).unit_id):   # the tray's own base size (RegimentTray.collect_members)
 		return [p.x, p.z, SoloController.model_base_radius_m(mi), false, float(gu.unit_properties.get("base_width_mm", 25)) * 0.0005,
 			float(gu.unit_properties.get("base_depth_mm", 25)) * 0.0005, mi.node.global_rotation.y, true]
 	return [p.x, p.z, SoloController.model_base_radius_m(mi), oval, shape.semi_x if oval else 0.0,

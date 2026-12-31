@@ -120,6 +120,41 @@ func test_a_container_takes_the_spot_away() -> void:
 	assert_vector(other["at"]).is_not_equal(spot)
 
 
+## A Hero that has joined another block stands on a square base there. Its corner lies 2 mm over the corner of the first spot: a round
+## base of the same width would clear it.
+func test_the_corner_of_a_hero_in_another_block_takes_the_spot_away() -> void:
+	await _aboard()
+	var spot := _ask()
+	var corner: Vector2 = (spot["slots"] as Array).map(func(s: Array) -> Vector2: return Vector2(s[0], s[1])).reduce(
+		func(best: Vector2, s: Vector2) -> Vector2: return s if s.x + s.y > best.x + best.y else best)
+	var others := _t.unit("aofr", 2, "Others", 5, 1, 60.0, 0.0)
+	var hero := _t.unit("aofr", 2, "Champion", 1, 3, 60.0, 2.0)
+	for u: GameUnit in [others, hero]:
+		u.unit_properties.merge({"regiment_mode": true, "base_size_round": 25, "base_width_mm": 25, "base_depth_mm": 25}, true)
+	EquipmentDistributor.attach_hero_to_unit(hero, others)
+	_t.main.opr_army_manager.form_regiment(others)
+	var node: Node3D = hero.models[0].node
+	assert_object(node.get_parent()).override_failure_message("fixture: not in the block").is_instanceof(RegimentTray)
+	(node.get_parent() as Node3D).global_rotation.y = 0.0
+	var beside := (spot["at"] as Vector2) + corner + Vector2.ONE * 0.023
+	node.global_position = Vector3(beside.x, node.global_position.y, beside.y)
+	assert_bool(_ask(spot["at"]).get("fits", true)).override_failure_message("corner over corner").is_false()
+	node.global_position += Vector3(0.003, 0.0, 0.003)   # now the corners are 1 mm apart
+	assert_bool(_ask(spot["at"]).get("fits", false)).override_failure_message("nothing in the way").is_true()
+
+
+## The other models of the unit that carries them are in the way like everybody else.
+func test_the_second_model_of_the_transport_takes_the_spot_away() -> void:
+	await _aboard()
+	var spot: Vector2 = _ask()["at"]
+	var second := _t.unit("aofr", 1, "Second", 1, 6, 60.0, 0.0).models[0] as ModelInstance
+	second.unit = _wagon
+	_wagon.models.append(second)
+	assert_bool(_ask(spot).get("fits", false)).override_failure_message("fixture: it is far away").is_true()
+	second.node.global_position = Vector3(spot.x, second.node.global_position.y, spot.y)
+	assert_bool(_ask(spot).get("fits", true)).override_failure_message("stands on the second wagon").is_false()
+
+
 ## Getting out without a drag: the block stands where the core found room, two ranks of five behind the front it had,
 ## and the board the activation goes on with carries that front. A joined Captain stands in the block.
 func test_the_block_that_got_out_stands_ranked_behind_its_front(hero: bool, test_parameters := [[false], [true]]) -> void:
@@ -215,7 +250,8 @@ func test_the_partners_table_shows_the_same_block() -> void:
 	_stands_ranked()
 
 
-## A move taken back after the exit ends where the block got out, tray and models. A cancelled activation takes the exit back too.
+## A move taken back after the exit (`reset_to_start`) ends where the block got out, tray and models. `cancel` alone takes the exit back
+## too; the wheel's Unload has closed it by then.
 func test_the_way_back_ends_at_the_exit() -> void:
 	await _aboard()
 	await _get_out()
