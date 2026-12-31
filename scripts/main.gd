@@ -19559,6 +19559,13 @@ func _number_full_table(state: Dictionary, peers: Array) -> void:
 			$AuraPickPanel.begin_again(false)
 
 
+## Sort Table takes the units off that a rule made during the battle, one that is still being built too. The table that sorts names them for the room.
+func log_made_units_gone(units: Array) -> void:
+	if not units.is_empty() and not network_manager.follows_a_host():
+		_log_rule_event(BattleLog.Category.GENERAL, "Sort Table: %s leaves the table, made by a rule during the battle" % ", ".join(
+			units.map(func(u: GameUnit) -> String: return u.get_name())))
+
+
 ## The table is replaced: a load, Clear Table here or at the other table, the host's state at a guest (its load, or the
 ## rejoin). Before the units go, no open question, pick or activation outlives them; an End that still waits for an answer
 ## hands nothing over. `table_gone` is false for the host's join or rejoin, which sends the same table: the other table's
@@ -19576,6 +19583,8 @@ func _end_play_on_replaced_table(table_gone := true, clear_marks := true, told_s
 		_solo_pending_replies = 0   # nobody has acted: no answer is owed, nor one for a hand-off cut short here
 		if not network_manager.follows_a_host():   # the others read it before they sort
 			_log_rule_event(BattleLog.Category.GENERAL, "Sort Table: every unit is as imported. Nothing from before it can be undone")
+			var made: Array = opr_army_manager.get_all_game_units().filter(func(u: GameUnit) -> bool: return u.made_by_a_rule())
+			log_made_units_gone(made + network_manager.call_off_builds().filter(func(u: GameUnit) -> bool: return not made.has(u)))
 			for unit: GameUnit in opr_army_manager.get_all_game_units():
 				reinforcement_taken_back(unit)
 	if undo_manager != null: undo_manager.clear()
@@ -20357,7 +20366,8 @@ func _on_remote_army_complete(player_id: int, rule_descriptions: Dictionary, spe
 					max_counter = c
 	object_manager._object_counter = max_counter
 	_army_panel.placing(buf.holder)
-	await save_manager._deserialize_objects(all_objects, restore_gen, buf.table_generation)
+	await save_manager._deserialize_objects(all_objects, restore_gen,
+			func() -> bool: return buf.table_generation == opr_army_manager.table_generation)
 	if _stop_stale_army_stream(restore_gen, player_id, buf):
 		return
 

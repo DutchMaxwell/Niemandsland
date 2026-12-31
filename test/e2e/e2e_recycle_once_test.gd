@@ -94,13 +94,14 @@ func test_the_copy_wiped_out_in_one_volley_does_not_return(timeout := 240000) ->
 	await E2EBoot.settle(get_tree())
 
 
-## After a sort the battle begins anew for the unit: it returns once more, as it does after a save and a load.
+## After a sort the battle begins anew for the unit: its copy is gone, and it returns once more.
 func test_a_sorted_unit_returns_once_more(timeout := 240000) -> void:
 	var fighters := _on_table(2, "Fighters", 3)
+	fighters.unit_properties.erase("origin")   # as an imported unit: the copy alone is made by a rule
 	await _wipe(fighters)
 	_main.object_manager.sort_table()
 	await _runner.simulate_frames(4)
-	assert_array([_copies_of("Fighters").size(), fighters.get_alive_count()]).override_failure_message("fixture").is_equal([1, 3])
+	assert_array([_copies_of("Fighters").size(), fighters.get_alive_count()]).is_equal([0, 3])
 	await _wipe(fighters)
-	assert_int(_copies_of("Fighters").size()).is_equal(2)
+	assert_int(_copies_of("Fighters").size()).is_equal(1)
 	await E2EBoot.settle(get_tree())
