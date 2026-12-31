@@ -3686,9 +3686,18 @@ func only_to_look_at() -> String:
 	return "Wait until the host's table stands here again." if away or building else ""
 
 
+var _sort_wish := SortWish.new()
+
+## Why no hand may change this table now, "" when it may: it is only to look at, or the host is asked to sort it (`SortWish`). An answer of
+## another seat asks `only_to_look_at` and does not wait for a sort.
+func hand_waits() -> String:
+	var why := only_to_look_at()
+	return SortWish.TEXT if why.is_empty() and _sort_wish.waits(network_manager) else why
+
+
 ## The one gate: every way that changes a figure, a counter or the board asks here, and the player hears the same.
 func copy_refuses() -> bool:
-	var why := only_to_look_at()
+	var why := hand_waits()
 	if not why.is_empty():
 		_show_toast(why)
 	return not why.is_empty()
@@ -3697,6 +3706,7 @@ func copy_refuses() -> bool:
 ## The link to the others is broken: no start outlives it. At a guest nothing new begins until the host's table stands here again.
 func _host_goes_away() -> void:
 	ActionReservation.reset()
+	_sort_wish.over()
 	if network_manager.is_host:
 		return
 	_host_lost_after = _states_arrived
@@ -3719,7 +3729,7 @@ func _let_go() -> void:
 ## An edit key of a copy. F only shows arcs and ranges; a bare letter that needs Ctrl or Shift to edit is a camera key or none.
 func _copy_refuses_key(event: InputEventKey) -> bool:
 	var bare := not event.ctrl_pressed and not event.shift_pressed
-	return not only_to_look_at().is_empty() and event.keycode != KEY_F and not (bare and event.keycode in [KEY_A, KEY_C, KEY_D, KEY_V, KEY_Y, KEY_Z]) \
+	return not hand_waits().is_empty() and event.keycode != KEY_F and not (bare and event.keycode in [KEY_A, KEY_C, KEY_D, KEY_V, KEY_Y, KEY_Z]) \
 		and copy_refuses()
 
 
@@ -14763,13 +14773,32 @@ func _on_sort_table() -> void:
 
 
 func _do_sort_table() -> void:
-	if not copy_refuses() and not HandWounds.refused(self, null):   # it heals and revives everybody
+	if copy_refuses() or HandWounds.refused(self, null):   # it heals and revives everybody
+		return
+	if not network_manager.follows_a_host():
 		object_manager.sort_table()
+		return
+	object_manager.put_down(true, true)   # a guest's table is sorted by the host's word alone: no hand holds or changes anything until then
+	radial_menu_controller.close_menu()
+	radial_menu_controller.close_dialogs()
+	if not network_manager.ask_for_sort(_sort_wish.begin(network_manager.table_number.wire())):
+		_sort_wish.over()
+		_show_toast("The table is not sorted: no connection to the host.")
 
 
-## A remote peer ran Sort Table — re-run the reset locally WITHOUT re-broadcasting (no echo loop).
-func _on_remote_sort_table() -> void:
-	object_manager.sort_table(false)
+## At the host the wish of a guest: it sorts now, or says to all that an attack is open. Every wish gets its answer, also when nothing was there to
+## sort. At a guest the host's word, `asked_by` whom and with which number, and whether the host has sorted.
+func _on_remote_sort_table(asked_by := 0, sorted := true, nr := 0) -> void:
+	if network_manager.is_host:
+		sorted = not CoreActivation.attack_open(self)
+		if not sorted:
+			_log_rule_event(BattleLog.Category.GENERAL, "Sort Table: not now. " + HandWounds.WAIT)
+	elif asked_by == network_manager.get_my_peer_id():
+		_sort_wish.answered(nr)
+	if sorted:
+		object_manager.sort_table(false)
+	if network_manager.is_host:
+		network_manager.broadcast_sort_table(sorted, nr)
 
 
 ## Automatic rounds can only settle in play. A manual table keeps its independent round tools.
