@@ -15431,9 +15431,9 @@ func _hide_window_for_close() -> void:
 
 ## A player left the table on purpose. The host leaving ends the room: close our side now (no 20 s
 ## host-paused wait, no rejoin that can only fail) and offer the way back to the menu.
-func _on_peer_session_ended(from_peer: int) -> void:
+func _on_peer_session_ended(from_peer: int, who: String) -> void:
 	var text := "The host left — you are alone at the table" if from_peer == 1 \
-		else "%s left the table" % _peer_display_name(from_peer)
+		else "%s left the table" % who
 	# The log ships in "Report a problem", which cannot scrub a leaver's name (the roster has already
 	# dropped it): log the peer id and slot only; the name stays in the battle log and the toast.
 	print("[Network] Peer %d (slot %s) ended its session" % [from_peer, str(network_manager.peer_to_slot.get(from_peer, "?"))])
@@ -15477,7 +15477,7 @@ func _charge_hint(consumed_in: float) -> void:
 			or object_manager._movement_cap != ObjectManager.MovementCap.ADVANCE:
 		return
 	var foe := ChargeHint.foe_for_capped_drag(object_manager.get_selected_objects(),
-			opr_army_manager.get_all_game_units(), movement_range_controller, consumed_in)
+			opr_army_manager.get_all_game_units(), movement_range_controller, consumed_in, solo_controller)
 	if foe != null:
 		_charge_hint_shown = true
 		_show_toast(ChargeHint.text(foe.get_name()))
@@ -18800,7 +18800,8 @@ func _on_network_command(type: String, payload: Variant, _from_peer: int) -> voi
 			if panel != null:
 				panel.receive(seat, type, payload)
 	elif type == "session_ended":
-		_on_peer_session_ended.call_deferred(_from_peer)   # deferred: it closes the socket being polled
+		# the name is read now: the disconnect can erase it before the deferred call runs
+		_on_peer_session_ended.call_deferred(_from_peer, _peer_display_name(_from_peer))
 	elif type == "sync_rules_automation" and payload is Dictionary:
 		if not payload.has("yes") or [_from_peer, payload["yes"]] == _rules_accepted:   # it takes back that Yes and no newer one
 			_on_sync_rules_automation((payload as Dictionary).get("level"), _from_peer)
