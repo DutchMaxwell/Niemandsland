@@ -209,13 +209,13 @@ func _saved_and_opened() -> GameUnit:
 	return null
 
 
-## Phantoms of an imported list, 20 in left of the middle of the table, and a foe far away.
+## Phantoms of an imported list, 20 in left of the middle of the table, and a foe far away, in the seat "S" the computer's.
 func _imported_phantoms(seat: String) -> GameUnit:
 	_t = await SkirmishTable.boot(self, seat)
 	for row: Array in [[1, "Phantoms", -20.0], [2, "Corsairs", 20.0]]:
 		await _t.import_data({"id": "l%d" % row[0], "name": row[1], "gameSystem": "aof", "specialRules": [], "units": [{"id": "u%d" % row[0],
 			"selectionId": "s%d" % row[0], "name": row[1], "size": 1, "cost": 50, "quality": 4, "defense": 4, "rules": [], "items": [], "upgrades": [],
-			"selectedUpgrades": [], "weapons": [], "loadout": []}]}, row[0])
+			"selectedUpgrades": [], "weapons": [], "loadout": []}]}, row[0], seat == "S" and row[0] == 2)
 	_t.main.opr_army_manager.game_phase = OPRArmyManager.GamePhase.PLAYING
 	var mine: GameUnit
 	for u: GameUnit in _t.main.opr_army_manager.get_all_game_units():
