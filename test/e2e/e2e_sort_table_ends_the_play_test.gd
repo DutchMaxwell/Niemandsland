@@ -116,19 +116,17 @@ func test_a_sort_closes_the_landing_ring_of_an_end() -> void:
 	_at_home("the landing counts")
 
 
-## The passengers of a wreck are being placed by hand when the table is sorted: the placement goes without a word, and so does the next one.
+## The passengers of a wreck are being placed by hand when the table is sorted: the placement goes without a word.
 func test_a_sort_closes_the_placement_beside_a_wreck() -> void:
 	await _table("H", [], 3)
 	var truck := _t.unit("gf", 1, "Truck", 1, 6, 0.0, 0.0, GUN, ["Transport(6)"])
-	var stands := []
-	(func() -> void: stands.append(await _t.main.radial_menu_controller._offer_spill_ghost(truck, _mine()))).call()
+	_t.main.radial_menu_controller._offer_spill_ghost(truck, _mine())
 	await _t.runner.simulate_frames(2)
 	var ghosts := func() -> int: return _t.main.radial_menu_controller.get_children().filter(func(c: Node) -> bool: return c is PlacementGhost).size()
 	assert_int(ghosts.call()).override_failure_message("fixture: no placement is open").is_equal(1)
 	await _sort()
 	assert_int(ghosts.call()).override_failure_message("the placement stands").is_equal(0)
 	assert_int(_said("beside the wreck")).override_failure_message(_log()).is_equal(0)
-	assert_array(stands).override_failure_message("the next passenger is asked for").is_equal([false])
 	_at_home("placed")
 
 

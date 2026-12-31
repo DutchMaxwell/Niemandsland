@@ -29,8 +29,8 @@ func test_only_the_host_hears_a_guests_wish() -> void:
 		)
 
 
-## What a player wrote before they saw the sort is dropped, a word that nobody has listed too. Only the
-## listed ones pass, and each of them is a word that is really sent.
+## What a player wrote before they saw the sort is dropped, a word that nobody has listed too. Only
+## the listed ones pass, and each of them is a word that is really sent.
 func test_only_a_listed_word_from_before_the_sort_counts() -> void:
 	var nm: Node = auto_free(NetworkManagerScript.new())
 	nm.is_host = true

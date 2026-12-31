@@ -19168,11 +19168,10 @@ func _number_full_table(state: Dictionary, peers: Array) -> void:
 func _end_play_on_replaced_table(table_gone := true, clear_marks := true, told_start := {}, sorted := false) -> void:
 	if sorted:
 		_cancel_table_coordinate(null, "table sorted")
-		if not network_manager.follows_a_host():   # the others hear it before they sort
+		if not network_manager.follows_a_host():   # the others read it before they sort
+			_log_rule_event(BattleLog.Category.GENERAL, "Sort Table: every unit is as imported. Nothing from before it can be undone")
 			for unit: GameUnit in opr_army_manager.get_all_game_units():
 				reinforcement_taken_back(unit)
-		if battle_log != null:   # each table sorts for itself, so nobody is told
-			battle_log.log_event(BattleLog.Category.GENERAL, "Sort Table: every unit is as imported. Nothing from before it can be undone")
 	if radial_menu_controller != null:
 		radial_menu_controller.close_menu()
 		radial_menu_controller.close_dialogs()
