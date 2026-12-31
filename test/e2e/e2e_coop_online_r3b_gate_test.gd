@@ -658,7 +658,7 @@ func test_non_scout_with_same_name_as_scout_is_required_in_main_stage() -> void:
 
 
 ## 9. When P2 is past grace with its only regular dead and P1's close waits on a watcher's
-##    grace, reviving P2's regular before grace ends brings P2 back into the seat count and
+##    table that still loads, reviving P2's regular before it stands brings P2 back into the seat count and
 ##    must hold the main stage until P2's regular is placed and closed.
 func test_revived_unit_for_settled_seat_during_wait_holds_main_stage() -> void:
 	var pair := await _boot_pair(true)
@@ -682,17 +682,17 @@ func test_revived_unit_for_settled_seat_during_wait_holds_main_stage() -> void:
 	await _settle_both(pair)
 	Facade.set_human_deploy(hmain)
 
-	# Watcher disconnects (grace wait active); P1 places its regular and closes seat 1.
-	Facade.peer_disconnected(hnet, 44)
+	# The watcher's table loads (the stage waits); P1 places its regular and closes seat 1.
+	Facade.set_remote_peer_busy(hnet, 44, true)
 	_move_both(pair, h1, Vector3(-0.3, 0.0, 0.3))
 	assert_str(Facade.close_seat(hmain, 1)).is_empty()
 	await _settle_both(pair)
-	assert_str(str(Facade.deploy_fsm(hmain).get("wait_reason", ""))).contains("Waiting")
+	assert_str(str(Facade.deploy_fsm(hmain).get("wait_reason", ""))).contains("finish loading")
 
-	# Revive P2's regular on its tray BEFORE watcher's grace ends, then settle the watcher.
+	# Revive P2's regular on its tray BEFORE the watcher's table stands, then let it stand.
 	for key in ["hmain", "gmain"]:
 		((p1[key] as GameUnit).models[0] as ModelInstance).is_alive = true
-	hnet.seat_is_settled(4)
+	Facade.set_remote_peer_busy(hnet, 44, false)
 	await _settle_both(pair)
 
 	assert_str(str(Facade.deploy_fsm(hmain).get("phase", ""))).override_failure_message(
