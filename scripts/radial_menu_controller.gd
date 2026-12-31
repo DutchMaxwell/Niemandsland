@@ -3232,8 +3232,9 @@ func _refuse_computers_passenger(unit: GameUnit) -> bool:
 	if not _computers_passenger(unit):
 		return false
 	var main_node := get_node_or_null("/root/Main")
-	main_node.hotseat_log_refusal(AI_UNIT_TRANSPORT_REFUSAL)
-	main_node._solo_show_toast(AI_UNIT_TRANSPORT_REFUSAL)
+	if main_node != null:
+		main_node.hotseat_log_refusal(AI_UNIT_TRANSPORT_REFUSAL)
+		main_node._solo_show_toast(AI_UNIT_TRANSPORT_REFUSAL)
 	return true
 
 
