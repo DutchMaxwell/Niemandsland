@@ -37,3 +37,14 @@ static func places(models: Array) -> Dictionary:
 ## there, and no other table searches a place of its own.
 static func boarding_spots(unit: GameUnit) -> Array:
 	return unit.unit_properties.get("embark_return_spots", []).map(func(s: Array) -> Vector3: return Vector3(s[0], s[1], s[2]))
+
+
+## The places of `at` whose model lives at this table: one that has fallen here meanwhile lies on the army tray and stays there.
+static func of_the_living(unit: GameUnit, at: Array) -> Array:
+	var living := unit.get_alive_models_with_attached().filter(func(m: ModelInstance) -> bool: return is_instance_valid(m.node))
+	var numbers := living.map(func(m: ModelInstance) -> int: return int(m.node.get_meta("network_id", -1)))
+	var out: Array = []
+	for i in range(0, at.size(), 4):
+		if numbers.has(int(at[i])):
+			out.append_array(at.slice(i, i + 4))
+	return out

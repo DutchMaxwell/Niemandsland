@@ -14,8 +14,9 @@ const PASSES_A_SORT: PackedStringArray = [
 	"move_object_networked", "move_objects_batch_networked", "rotate_object_networked", "rotate_objects_batch_networked",
 	"spawn_object_networked", "spawn_object_data_networked", "sync_object_visibility", "sync_object_lock", "sync_table_settings",
 	"sync_objective_owner", "objective_edit", "objective_capture", "sync_token_define", "sync_token_edit",
-	# Who plays: an army on its way, a unit that is new or gone for good, in reserve or not, its spells, and its marks but those of the round.
-	"sync_army_header", "sync_army_unit", "sync_army_complete", "sync_unit_created", "sync_unit_delete", "sync_unit_visible", "sync_spell_mods",
+	# Who plays: an army on its way, a unit that is new or gone for good, in reserve or not, and what a sort leaves on it. Their
+	# handlers drop the rest of such a word (`NetworkManager.before_the_sort`).
+	"sync_army_header", "sync_army_unit", "sync_army_complete", "sync_unit_created", "sync_unit_delete", "sync_unit_visible",
 	"sync_unit_property",
 	# The round, the side on turn, the deployment and what the players vote on.
 	"sync_round_advance", "sync_turn_state", "_rpc_report_ready", "request_roll_off", "redeploy_step", "aura_ready", "aura_picks", "ask_ai_seat",
