@@ -49,8 +49,6 @@ func _two_tables() -> void:
 	_other_net.validated_peers[1] = true
 	_other_net.army_manager = _other.main.opr_army_manager
 	_other_net.pieces = _other.main.object_manager
-	for net: Node in [_t.net, _other_net]:
-		net.table_number.take_over(["a room", 1])   # so every message says which table it is for
 	for t: SkirmishTable in [_t, _other]:
 		t.main.opr_army_manager.rules_automation = RulesAutomation.Level.AUTOMATIC
 		t.main.opr_army_manager.current_round = 1
@@ -225,6 +223,8 @@ func test_an_exit_behind_a_sort_brings_nothing() -> void:
 	_guest_and_host()
 	assert_bool(await _t.start(sides[0]["squad"])).is_true()
 	_deliver(true)
+	for net: Node in [_t.net, _other_net]:
+		net.table_number.take_over(["a room", 1])   # now, for in a room the start would wait for the host: the exit says which table it is for
 	_t.disembark(sides[0]["squad"])
 	var there: GameUnit = sides[1]["squad"]
 	var kept := _kept_start(there)
