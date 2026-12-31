@@ -33,9 +33,7 @@ static func places(models: Array) -> Dictionary:
 	return {"at": at, "poses": poses}
 
 
-## The places alone, in the chain's order. An exit without any leaves `unit` where it had got in: a message never has a table search.
-static func spots(exit: Dictionary, unit: GameUnit) -> Array:
-	var at: Array = exit.get("at", [])
-	if at.is_empty() and not exit.is_empty():
-		return unit.unit_properties.get("embark_return_spots", []).map(func(s: Array) -> Vector3: return Vector3(s[0], s[1], s[2]))
-	return range(0, at.size() - 3, 4).map(func(i: int) -> Vector3: return Vector3(at[i + 1], at[i + 2], at[i + 3]))
+## Where `unit` had got in, in the chain's order. From there a message moves each model by its number: one that it does not name stays
+## there, and no other table searches a place of its own.
+static func boarding_spots(unit: GameUnit) -> Array:
+	return unit.unit_properties.get("embark_return_spots", []).map(func(s: Array) -> Vector3: return Vector3(s[0], s[1], s[2]))

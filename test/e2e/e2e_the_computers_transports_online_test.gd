@@ -238,7 +238,7 @@ func test_an_exit_behind_a_sort_brings_only_its_marks() -> void:
 
 
 ## No table searches a place for an exit that came by message: whoever has no place in it stands where the unit had got in.
-func test_an_exit_with_too_few_places_starts_no_search(told: int, test_parameters := [[0], [1]]) -> void:
+func test_an_exit_with_too_few_places_starts_no_search(told: Array, test_parameters := [[[]], [[0]], [[0, 2]]]) -> void:
 	var sides: Array = (await _aboard("gf", false))[0]
 	_guest_and_host()
 	var there: GameUnit = sides[1]["squad"]
@@ -246,8 +246,9 @@ func test_an_exit_with_too_few_places_starts_no_search(told: int, test_parameter
 	assert_bool(await _t.start(sides[0]["squad"])).is_true()
 	_t.disembark(sides[0]["squad"])
 	for frame: Dictionary in _t.net.wire.filter(func(f: Dictionary) -> bool: return f["p"] is Dictionary and f["p"].get("m") == "sync_unit_embark"):
-		frame["p"]["a"][3]["at"].resize(told * 4)
-	for i in told:
+		var at: Array = frame["p"]["a"][3]["at"]
+		frame["p"]["a"][3]["at"] = told.reduce(func(out: Array, i: int) -> Array: return out + at.slice(i * 4, i * 4 + 4), [])
+	for i: int in told:
 		want[i] = _stand(sides[0]["squad"])[i]
 	_deliver(true)
 	assert_object(_other.main.opr_army_manager.transport_of(there)).is_null()
