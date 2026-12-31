@@ -392,6 +392,11 @@ func reset_activation() -> void:
 	unit_properties.erase("activated_via_coordinate")
 
 
+## Whether a rule put this unit on the table during the battle (Reinforcement, Split, Spawn, the copy of a mission): it stands in no army list.
+func made_by_a_rule() -> bool:
+	return str(unit_properties.get("origin", "")) != ""
+
+
 ## Resets unit status, wounds, markers and model visibility to import state.
 ## Used by Sort Table. Note: model positions/rotations are NOT changed here -
 ## the caller animates models back to their import positions (see

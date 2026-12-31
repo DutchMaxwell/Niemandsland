@@ -5450,6 +5450,9 @@ func sort_table(broadcast: bool = true) -> void:
 	var resettable: Array = all_units.filter(func(u) -> bool: return u != null and u.has_method("reset_to_import_state"))
 	for game_unit in resettable:
 		army_manager.set_unit_embarked(game_unit, null, false)   # nobody is aboard at import
+	for made: GameUnit in resettable.filter(func(u: GameUnit) -> bool: return u.made_by_a_rule()):
+		resettable.erase(made)
+		army_manager.retire_made_unit(made)
 	for game_unit in resettable:
 		game_unit.reset_to_import_state()
 		for model: ModelInstance in game_unit.models:
@@ -5458,7 +5461,10 @@ func sort_table(broadcast: bool = true) -> void:
 				army_manager.set_loose_model_dead(model.node, int(game_unit.unit_properties.get("player_id", 1)), false)
 	main.solo_rehydrate_spell_state()   # no unit carries a spell any more
 	if main.solo_controller != null:   # and the computer waits only for those that are still in reserve
-		main.solo_controller.ambush_reserve = main.solo_controller.ambush_reserve.filter(SoloController.unit_in_reserve)
+		main.solo_controller.ambush_reserve = resettable.filter(func(u: GameUnit) -> bool:
+			return main.solo_controller.ambush_reserve.has(u) and SoloController.unit_in_reserve(u))
+	if main.unit_dock != null:
+		main.unit_dock.rebuild()
 	var in_blocks := {}
 	for regiment: Regiment in army_manager.regiments.values():
 		var host := regiment.game_unit as GameUnit
