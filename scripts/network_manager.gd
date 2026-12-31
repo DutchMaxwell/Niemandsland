@@ -1473,6 +1473,8 @@ func sync_move_trails(owner_slot: int, unit_id: String, unit_name: String,
 	var trails := get_node_or_null("/root/Main/MoveTrails")
 	if trails == null or not trails.has_method("commit_trail"):
 		return
+	if army_manager and round_num >= 0 and round_num < army_manager.current_round:
+		return   # walked in a round that is over here: the figure stands where it went, but its way counts no more and leaves no chalk
 	var i := 0
 	while i + 2 < batch.size():
 		var model_id := int(batch[i])
