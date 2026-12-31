@@ -333,8 +333,8 @@ func _stand(unit: GameUnit, column: int, z_sign: float) -> void:
 		model.node.global_position = Vector3(-0.66 + column * 0.4 + (i % 5) * 0.045, 0.0, z_sign * (0.42 + (i / 5) * 0.045))
 
 
-## A guided deployment against the computer up to the last "Done": the computer has placed everything, so has the player.
-func _deploy_all_but_done(winner_is_ai: bool) -> void:
+## A guided deployment against the computer, started: the armies on the trays, the side picked.
+func _start_the_guide(winner_is_ai: bool, mission := "", custom_zones := false) -> void:
 	var roll := Facade.new(_main)
 	_main.table.setup_table(Vector2(6, 4))
 	for pid in [1, 2]:
@@ -342,9 +342,20 @@ func _deploy_all_but_done(winner_is_ai: bool) -> void:
 	await get_tree().create_timer(OPRArmyManager.TRAY_DROP_DURATION + 0.3).timeout
 	SoloHarness.start(_main, [2], 1)
 	SoloHarness.fast(_main)
+	if custom_zones:
+		_draw_triangles()
 	await roll.press_start_deployment()
+	if not mission.is_empty():
+		SoloController.mission_roles = {"attacker": 2, "defender": 1} if winner_is_ai else {"attacker": 1, "defender": 2}
+		roll.arm_mission(mission)
 	Sides.fsm(_main).merge({"phase": "side", "winner_is_ai": winner_is_ai}, true)
 	await roll.begin_side(winner_is_ai)
+
+
+## A guided deployment up to the last "Done": the computer has placed everything, so has the player.
+func _deploy_all_but_done(winner_is_ai: bool, custom_zones := false) -> void:
+	await _start_the_guide(winner_is_ai, "", custom_zones)
+	var roll := Facade.new(_main)
 	var mine: Array = _main.opr_army_manager.get_game_units_for_player(1)
 	var side := 1.0 if SoloController.ai_deploy_edge == "neg_z" else -1.0
 	var column := 0
@@ -462,3 +473,73 @@ func test_the_scout_band_is_drawn_again_after_a_load_in_the_scout_stage() -> voi
 	await _save_and_reopen()
 	assert_int(_main.terrain_overlay.scout_overlay_meshes.size()).is_greater(0)
 
+
+
+## A triangle along each long edge as the player-drawn zones: its bounding rectangle holds ground the zone does not.
+func _draw_triangles() -> void:
+	var zones: Array = [-1.0, 1.0].map(func(side: float) -> Array[Vector3]:
+		return [Vector3(-0.9, 0.0, side * 0.6), Vector3(0.9, 0.0, side * 0.6), Vector3(0.0, 0.0, side * 0.15)] as Array[Vector3])
+	_main.terrain_overlay.set_custom_zones(zones[0], zones[1])
+	_main.terrain_overlay.set_deployment_zones(2)
+
+
+func test_a_drawn_zone_holds_the_computers_unit_after_a_load() -> void:
+	await _deploy_all_but_done(false, true)
+	await _save_and_reopen()
+	var sc := SoloHarness.controller(_main)
+	var unit: GameUnit = _main.opr_army_manager.get_game_units_for_player(2)[0]
+	var side := -1.0 if unit.models[0].node.global_position.z < 0.0 else 1.0
+	for i in unit.models.size():   # inside the triangle's bounding rectangle, outside the triangle
+		unit.models[i].node.global_position = Vector3(0.6 + (i % 4) * 0.04, 0.0, side * (0.2 + (i / 4) * 0.04))
+	sc.deploy_finish()
+	await _runner.simulate_frames(2)
+	for model: ModelInstance in unit.models:
+		var at := model.node.global_position
+		assert_bool(absf(at.x) <= 0.9 * (absf(at.z) - 0.15) / 0.45 + 0.01).override_failure_message("left outside the drawn zone at %s" % at).is_true()
+
+
+## Every mission of the data file: what its guide saves is read back, the open phase with it.
+func test_every_missions_guide_survives_the_round_trip() -> void:
+	var missions: Array = MissionCatalog.mission_ids()
+	assert_int(missions.size()).is_greater(10)
+	for mission: String in missions:
+		await Sides.clear_table(_main)
+		await _start_the_guide(false, mission)
+		var sc := SoloHarness.controller(_main)
+		sc.deploy_place_n(sc.deploy_pending())   # the save of a half-done deployment is its own case
+		while sc.deploy_next_scout() != null:
+			pass
+		var phase_i: int = int(Sides.fsm(_main).get("phase_i", -1))
+		await _save_and_reopen()
+		assert_bool(Sides.loaded_guide_lost(_main)).override_failure_message("%s: the file was given up" % mission).is_false()
+		assert_int(int(Sides.fsm(_main).get("phase_i", -1))).override_failure_message("%s: the phase" % mission).is_equal(phase_i)
+
+
+## Ambush with the data file's rows, saved in the defender's last phase: the player is the defender.
+func test_an_ambush_saved_in_the_defenders_last_phase_keeps_winner_zone_and_gates() -> void:
+	await _start_the_guide(true, "ambush")
+	var mine: Array = _main.opr_army_manager.get_game_units_for_player(1)
+	var side := 1.0 if SoloController.ai_deploy_edge == "neg_z" else -1.0
+	var column := 0
+	while int(Sides.fsm(_main)["phase_i"]) < 2 and column < mine.size():
+		_stand(mine[column], column, side)
+		column += 1
+		Facade.new(_main).human_done_one()
+		await _runner.simulate_frames(2)
+	var before: Dictionary = Sides.fsm(_main).duplicate(true)
+	assert_int(int(before["phase_i"])).override_failure_message("the last phase is not open").is_equal(2)
+	var drawn: Dictionary = _main.terrain_overlay.style_zones().duplicate(true)
+	_save(SAVE)
+	await Sides.clear_table(_main)
+	_main.terrain_overlay.set_style_zones({})
+	await _open(SAVE)
+	await get_tree().create_timer(OPRArmyManager.TRAY_DROP_DURATION + 0.3).timeout
+	assert_bool(Sides.loaded_guide_lost(_main)).is_false()
+	assert_bool(bool(Sides.fsm(_main)["winner_is_ai"])).is_true()
+	assert_dict(Sides.fsm(_main).get("phase_gates", {})).is_equal(before["phase_gates"])
+	assert_dict(_main.terrain_overlay.style_zones()).is_equal(drawn)
+	mine = _main.opr_army_manager.get_game_units_for_player(1)
+	_stand(mine[column], column, side)
+	Facade.new(_main).human_done_one()
+	await _runner.simulate_frames(2)
+	assert_int(int(Sides.fsm(_main)["phase_left"])).is_equal(int(before["phase_left"]) - 1)
