@@ -130,14 +130,32 @@ func test_spell_token_lands_on_lone_hero() -> void:
 	_t.main._solo_place_spell_tokens("Aura Mark", [target], {"kind": "buff", "grants_rule": "Aura"})
 	assert_bool(target.unit_properties.has("spell_records")).is_true()
 
-func test_cast_runner_skips_a_caster_whose_own_models_are_dead() -> void:
+func test_cast_line_without_a_caster_key_is_a_fault_and_opens_nothing() -> void:
 	_t = await SkirmishTable.boot(self, "S")
 	var host := _lone("gf", 1, "Caster", 0.0, 0.0)
-	var report := {"casts": [{"caster": host, "caster_unit": host, "name": "Mend", "spell": {}, "targets": []}]}
+	var hero := host.get_attached_heroes()[0] as GameUnit
+	var report := {"casts": [{"caster": hero, "caster_unit": host, "name": "Mend", "spell": {}, "targets": []}]}
 	var cx := CoreActivation.cast_context(_t.main, report)
 	await CoreActivation._cast_line(_t.main, host, cx,
-		{"rule": "cast", "text": "%s: cast roll 4" % host.get_name()})
+		{"rule": "cast", "text": "%s: cast roll 4" % hero.get_name()})
 	assert_bool((cx["cur"] as Dictionary).is_empty()).is_true()
+	assert_array(cx["taken"]).is_empty()
+	assert_bool(_has("Cast line has no caster")).override_failure_message(
+		"the fault names the missing caster: %s" % [str(_t.lines)]).is_true()
+
+
+func test_cast_line_naming_a_stranger_is_a_fault_and_opens_nothing() -> void:
+	_t = await SkirmishTable.boot(self, "S")
+	var host := _lone("gf", 1, "Caster", 0.0, 0.0)
+	var hero := host.get_attached_heroes()[0] as GameUnit
+	var report := {"casts": [{"caster": hero, "caster_unit": host, "name": "Mend", "spell": {}, "targets": []}]}
+	var cx := CoreActivation.cast_context(_t.main, report)
+	await CoreActivation._cast_line(_t.main, host, cx,
+		{"rule": "cast", "text": "%s: cast roll 4" % hero.get_name()}, host.unit_id)
+	assert_bool((cx["cur"] as Dictionary).is_empty()).is_true()
+	assert_array(cx["taken"]).is_empty()
+	assert_bool(_has("Cast line names a caster outside the plan")).override_failure_message(
+		"the fault names the stranger key: %s" % [str(_t.lines)]).is_true()
 
 
 func test_cast_runner_keeps_a_living_hero_caster() -> void:
@@ -147,8 +165,9 @@ func test_cast_runner_keeps_a_living_hero_caster() -> void:
 	var report := {"casts": [{"caster": hero, "caster_unit": host, "name": "Mend", "spell": {}, "targets": []}]}
 	var cx := CoreActivation.cast_context(_t.main, report)
 	await CoreActivation._cast_line(_t.main, host, cx,
-		{"rule": "cast", "text": "%s: cast roll 4" % host.get_name()})
+		{"rule": "cast", "text": "%s: cast roll 4" % hero.get_name()}, hero.unit_id)
 	assert_bool((cx["cur"] as Dictionary).is_empty()).is_false()
+	assert_array(cx["taken"]).is_equal([0])
 
 func test_ground_morale_keeps_lone_hero() -> void:
 	_t = await SkirmishTable.boot(self, "S")

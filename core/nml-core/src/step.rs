@@ -20,8 +20,9 @@ pub enum Step<T> {
     /// replay runs on filler 1s, so a later line would tell a false story.
     /// `landings` follow the same rule and are cumulative: each `NeedRoll`
     /// repeats the earlier ones, the table skips what it has landed.
-    /// `strike` as `Feed::strike_roll` says it; `caster_slot` is the bearer the cast row rolled from.
-    NeedRoll { index: usize, faces: usize, kind: &'static str, count: i64, target: i64, owner: String, owner_unit: Option<usize>, caster_slot: Option<usize>, strike: Option<usize>, lines: Vec<LogLine>, landings: Vec<Landing> },
+    /// `strike` as `Feed::strike_roll` says it; `caster_slot` is the bearer the cast row rolled from,
+    /// `caster_model` its 1-based card number when the board supplied one.
+    NeedRoll { index: usize, faces: usize, kind: &'static str, count: i64, target: i64, owner: String, owner_unit: Option<usize>, caster_slot: Option<usize>, caster_model: Option<i64>, strike: Option<usize>, lines: Vec<LogLine>, landings: Vec<Landing> },
     /// The core will not answer for this exchange: the draws and the records
     /// disagree (some draw pushed no record, so a feed index no longer names its
     /// roll), or a supplied group had the wrong number of faces. `draws` and
@@ -82,7 +83,7 @@ pub fn step_with_check_mark<T>(
                 let lines = tray.lines_upto(index);
                 let landings = tray.landings_upto(index);
                 let kind = feed.kind_of(index).unwrap_or(r.kind);
-                (Step::NeedRoll { index, faces, kind, count: r.count, target: r.target, owner: r.owner.clone(), owner_unit: feed.owner_of(index), caster_slot: feed.caster_of(index), strike: feed.strike_roll(index), lines, landings }, tray.cast_over_upto(index))
+                (Step::NeedRoll { index, faces, kind, count: r.count, target: r.target, owner: r.owner.clone(), owner_unit: feed.owner_of(index), caster_slot: feed.caster_of(index), caster_model: feed.caster_model_of(index), strike: feed.strike_roll(index), lines, landings }, tray.cast_over_upto(index))
             }
             None => {
                 let reason = format!("roll {index}: no roll record for this draw");

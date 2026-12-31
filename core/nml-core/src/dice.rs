@@ -390,9 +390,9 @@ impl Tray {
         }
     }
 
-    pub fn caster_next(&mut self, slot: usize) {
+    pub fn caster_next(&mut self, slot: usize, model: Option<i64>) {
         if let Some(feed) = self.feed.as_mut() {
-            feed.casters.push((feed.next, slot));
+            feed.casters.push((feed.next, slot, model));
         }
     }
 
@@ -932,7 +932,7 @@ pub struct Feed {
     kinds: Vec<(usize, &'static str)>,
     /// One-core P4 step 4.0-9: (draw, the drawing unit) from `Tray::owner_next`.
     owners: Vec<(usize, Option<usize>)>,
-    casters: Vec<(usize, usize)>,
+    casters: Vec<(usize, usize, Option<i64>)>,
     /// The transcript's wound-allocation choices, one per id (`Tray::offer_wound_alloc`).
     pub wound_choices: Vec<WoundChoice>,
     /// CC-9c: the transcript's cast-interference choices, one per id (`Tray::offer_interference`).
@@ -1082,7 +1082,12 @@ impl Feed {
     }
 
     pub fn caster_of(&self, index: usize) -> Option<usize> {
-        self.casters.iter().find(|(at, _)| *at == index).map(|(_, s)| *s)
+        self.casters.iter().find(|(at, _, _)| *at == index).map(|(_, s, _)| *s)
+    }
+
+    /// The card's model number the cast row carried for draw `index`, when the board supplied one.
+    pub fn caster_model_of(&self, index: usize) -> Option<i64> {
+        self.casters.iter().find(|(at, _, _)| *at == index).and_then(|(_, _, m)| *m)
     }
 
     /// How many rolls of the strike itself came before draw `index`; `None` = the draw comes before the strike.

@@ -25,8 +25,8 @@ pub enum JumpKind {
     Refused,
 }
 
-/// Whole inches, an inch begun counting as one.
-fn inches_up(d_in: f64) -> u32 {
+/// Whole inches, an inch begun counting as one: the dice of a jump, and those of a fall.
+pub fn inches_up(d_in: f64) -> u32 {
     (d_in - EPS_IN).ceil().max(0.0) as u32
 }
 

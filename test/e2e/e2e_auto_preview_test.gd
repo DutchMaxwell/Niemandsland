@@ -613,6 +613,58 @@ func test_reanimated_models_are_named_in_the_log(timeout := 60000) -> void:
 
 # --- Automodus step 1.8c (OD 6): Charge dims the enemies it cannot reach; hovering one names why ---
 
+## The circle is the longest charge against a lit enemy; a hovered enemy shows the band against itself.
+func test_the_charge_circle_is_the_longest_lit_band_and_a_hovered_enemy_shows_its_own(timeout := 60000) -> void:
+	var unit := _shooter(1, "Scout", 0.0)
+	var hidden := _pickable(2, "Hidden", -9.0)
+	var marked := _pickable(2, "Marked", 14.0)
+	for u in [unit, hidden, marked]:
+		u.unit_properties.merge({"game_system": "aof", "faction_folder": "dark_elves", "base_size_round": 32})
+	hidden.unit_properties["special_rules"] = ["Melee Shrouding"]
+	marked.unit_properties["spell_records"] = [{"spell": "Rapid Charge Mark", "hit_mod": 0, "def_mod": 0, "casting_mod": 0,
+		"morale_mod": 0, "range_in": 0, "advance_in": 0, "rush_in": 0, "grants_rule": "Rapid Charge", "scope": "",
+		"trigger": "attackers", "beneficiary": "attackers", "consumption": "none", "expires": "round", "duration": "",
+		"value": 1, "rule": "", "source": "test"}]
+	await _runner.simulate_frames(1)
+	await _begin_auto(unit, AiDecision.Action.CHARGE)
+	assert_float(_ring_in(unit)).is_equal_approx(16.0, 0.01)
+	await _hover(_pick_point(hidden))
+	assert_float(_ring_in(unit)).is_equal_approx(10.0, 0.01)
+	await _hover(Vector2(4.0, 4.0))
+	assert_float(_ring_in(unit)).is_equal_approx(16.0, 0.01)
+	await _click(Vector2.ZERO, MOUSE_BUTTON_RIGHT)
+
+
+## A squad and its joined Hero rolled 1" and 3" at the activation's start, 9" and 12" from the lit enemy: Intent goes with
+## the member that has the most to spare (13"), and the circle says the same. A dimmed enemy gets no circle at all.
+func test_the_charge_circle_is_the_reach_intent_uses_with_each_members_own_roll(timeout := 60000) -> void:
+	var unit := _shooter(1, "Scout", 0.0)
+	var hero := _shooter(1, "Captain", -3.0)
+	var foe := _pickable(2, "Foe", 10.26)
+	var far := _pickable(2, "Far", -20.0)
+	for u in [unit, hero, foe, far]:
+		u.unit_properties.merge({"game_system": "aof", "faction_folder": "dark_elves", "base_size_round": 32})
+	hero.unit_properties["special_rules"] = ["Hero"]
+	EquipmentDistributor.attach_hero_to_unit(hero, unit)
+	await _runner.simulate_frames(1)
+	var epoch: int = AiActRecorder.rules_epoch
+	AiActRecorder.rules_epoch = 260   # the members' own start rolls
+	unit.unit_properties["special_rules"] = ["Bounding"]
+	hero.unit_properties["special_rules"] = ["Hero", "Bounding"]
+	await _activate(unit)
+	CoreActivation._sessions[unit.unit_id]["transcript"][1]["bounding_in"] = {unit.unit_id: 1.0, hero.unit_id: 3.0}
+	await _main.solo_begin_auto(unit, AiDecision.Action.CHARGE)
+	assert_float(_ring_in(unit)).is_equal_approx(13.0, 0.01)
+	await _hover(_pick_point(foe))
+	assert_float(_ring_in(unit)).is_equal_approx(13.0, 0.01)
+	await _hover(_pick_point(far))
+	assert_bool((unit.models[0] as ModelInstance).node.has_node(RangeRingController.SPELL_PREVIEW_NODE_NAME)).is_false()
+	await _hover(Vector2(4.0, 4.0))
+	assert_float(_ring_in(unit)).is_equal_approx(13.0, 0.01)
+	await _click(Vector2.ZERO, MOUSE_BUTTON_RIGHT)
+	AiActRecorder.rules_epoch = epoch
+
+
 func test_charge_dims_unreachable_enemies(timeout := 60000) -> void:
 	var charger := _shooter(1, "Chargers", 0.0)
 	var near := _shooter(2, "Near", 8.0)
