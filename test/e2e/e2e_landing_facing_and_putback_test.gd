@@ -1,6 +1,7 @@
 extends GdUnitTestSuite
 ## Accepted landings carry both centre and facing (even when every mid-gesture preview is lost),
-## and locking a held piece or revoking free-move puts back both drags and held turns on this table.
+## locking a held piece puts back what the hand holds on both tables, and an accepted landing
+## stays put if locked while R is still held.
 
 const E2EBoot := preload("res://test/e2e/e2e_boot.gd")
 
@@ -268,8 +269,8 @@ func test_dropping_every_preview_still_lands_identical_tables() -> void:
 
 
 ## 2. Locking a piece during plain R or Shift+R puts back every held piece to its resting centre
-##    and facing on the local table without sending a turn afterward.
-func test_lock_during_r_and_shift_r_puts_back_rest_pose_on_local_table() -> void:
+##    and facing on both tables without sending a turn afterward.
+func test_lock_during_r_and_shift_r_puts_back_rest_pose_on_both_tables() -> void:
 	var room := await _boot_room()
 	var hmain: Node = room["hmain"]
 	var gmain: Node = room["gmain"]
@@ -278,6 +279,8 @@ func test_lock_during_r_and_shift_r_puts_back_rest_pose_on_local_table() -> void
 	var p1 := Vector3(-0.20, 0.0, 0.15)
 	var p2 := Vector3(-0.10, 0.0, 0.15)
 	var pair := _spawn_loose_pair(hmain, gmain, p1, p2)
+	var hm1: Node3D = pair["hm1"]
+	var hm2: Node3D = pair["hm2"]
 	var gm1: Node3D = pair["gm1"]
 	var gm2: Node3D = pair["gm2"]
 	var gcam: Camera3D = gmain.get_viewport().get_camera_3d()
@@ -293,14 +296,17 @@ func test_lock_during_r_and_shift_r_puts_back_rest_pose_on_local_table() -> void
 	gmain.object_manager.call("_unhandled_input", key)
 	await grun.simulate_frames(8)
 	assert_float(absf(gm1.rotation.y)).is_greater(0.5)
+	assert_float(absf(hm1.rotation.y)).is_greater(0.5)
+	gmain.object_manager.set_object_locked(gm1, true, true)
 	gnet.sent_methods.clear()
-	gmain.object_manager.set_object_locked(gm1, true)
 	key.pressed = false
 	gmain.object_manager.call("_unhandled_input", key)
 	assert_float(absf(gm1.rotation.y)).override_failure_message(
 		"Locking during R must restore the model's resting facing on the local table").is_less(0.001)
+	assert_float(absf(hm1.rotation.y)).override_failure_message(
+		"Locking during R must restore the model's resting facing on the partner table").is_less(0.001)
 	assert_bool(gnet.sent_methods.has("rotate_objects_batch_networked")).is_false()
-	gmain.object_manager.set_object_locked(gm1, false)
+	gmain.object_manager.set_object_locked(gm1, false, true)
 
 	# (b) Shift+R on two loose models, then press L before releasing Shift+R.
 	gmain.object_manager.select_objects([gm1, gm2])
@@ -312,14 +318,96 @@ func test_lock_during_r_and_shift_r_puts_back_rest_pose_on_local_table() -> void
 	gmain.call("_unhandled_key_input", skey)
 	gmain.call("_process", 0.15)
 	assert_float(gm2.global_position.distance_to(p2)).is_greater(0.005)
+	assert_float(hm2.global_position.distance_to(p2)).is_greater(0.005)
+	gmain.object_manager.set_object_locked(gm1, true, true)
 	gnet.sent_methods.clear()
-	gmain.object_manager.set_object_locked(gm1, true)
 	skey.pressed = false
 	gmain.call("_unhandled_key_input", skey)
 	assert_float(gm2.global_position.distance_to(p2)).override_failure_message(
 		"Locking during Shift+R must restore the second model's resting position locally").is_less(0.001)
+	assert_float(hm2.global_position.distance_to(p2)).override_failure_message(
+		"Locking during Shift+R must restore the second model's resting position on the partner table").is_less(0.001)
 	assert_float(absf(gm1.rotation.y)).override_failure_message(
 		"Locking during Shift+R must restore the first model's resting facing locally").is_less(0.001)
+	assert_float(absf(hm1.rotation.y)).override_failure_message(
+		"Locking during Shift+R must restore the first model's resting facing on the partner table").is_less(0.001)
 	assert_float(absf(gm2.rotation.y)).override_failure_message(
 		"Locking during Shift+R must restore the second model's resting facing locally").is_less(0.001)
+	assert_float(absf(hm2.rotation.y)).override_failure_message(
+		"Locking during Shift+R must restore the second model's resting facing on the partner table").is_less(0.001)
 	assert_bool(gnet.sent_methods.has("rotate_objects_batch_networked")).is_false()
+
+
+## 3. Drag partway, press and hold R, drag farther on clear ground, release mouse first, wait to
+##    settle, press L while still holding R, then release R: both loose figures and regiment trays
+##    keep their accepted ground landing and facing on both tables (with or without previews).
+func test_lock_after_accepted_landing_with_r_held_keeps_landed_pose(
+	as_tray: bool, drop_previews: bool,
+	test_parameters := [[false, false], [true, false], [false, true], [true, true]]
+) -> void:
+	var room := await _boot_room()
+	var hmain: Node = room["hmain"]
+	var gmain: Node = room["gmain"]
+	var gnet: WiredNet = room["gnet"]
+	var grun: GdUnitSceneRunner = room["grun"]
+	var start_pos := Vector3(-0.12, 0.0, 0.12)
+	var hpiece: Node3D
+	var gpiece: Node3D
+	if as_tray:
+		var nid := _next_net_id
+		_next_net_id += 1
+		hpiece = _spawn_regiment(hmain, 2, "LandedTray", start_pos, nid)
+		gpiece = _spawn_regiment(gmain, 2, "LandedTray", start_pos, nid)
+	else:
+		var pair := _spawn_loose_pair(hmain, gmain, start_pos, start_pos + Vector3(0.06, 0.0, 0.0))
+		hpiece = pair["hm1"]
+		gpiece = pair["gm1"]
+	var gcam: Camera3D = gmain.get_viewport().get_camera_3d()
+	gcam.make_current()
+
+	gnet.drop_previews = drop_previews
+	gmain.object_manager.select_objects([gpiece])
+	gmain.object_manager.call("_start_dragging", gcam.unproject_position(start_pos))
+	var mid_pos := start_pos + Vector3(0.08, 0.0, 0.0)
+	gmain.object_manager.call("_update_drag", gcam.unproject_position(mid_pos))
+	assert_float(gpiece.global_position.y).is_greater(0.01)
+
+	# Press and hold R while lifted partway through the drag.
+	E2EBoot.motion_canvas(gmain.get_viewport(), gcam.unproject_position(mid_pos + Vector3(0.25, 0.0, 0.0)))
+	var key := InputEventKey.new()
+	key.physical_keycode = KEY_R
+	key.keycode = KEY_R
+	key.pressed = true
+	gmain.object_manager.call("_unhandled_input", key)
+	await grun.simulate_frames(6)
+
+	# Drag farther on clear ground, then release mouse first while R stays held.
+	var end_pos := start_pos + Vector3(0.20, 0.0, -0.06)
+	gmain.object_manager.call("_update_drag", gcam.unproject_position(end_pos))
+	gnet.drop_previews = false
+	gmain.object_manager.call("_stop_dragging")
+	await get_tree().create_timer(0.28).timeout
+	await grun.simulate_frames(2)
+
+	var landed_pos := Vector3(end_pos.x, 0.0, end_pos.z)
+	var landed_rot := gpiece.rotation.y
+	assert_float(gpiece.global_position.distance_to(landed_pos)).is_less(0.005)
+	assert_float(hpiece.global_position.distance_to(landed_pos)).is_less(0.005)
+	assert_float(absf(angle_difference(hpiece.rotation.y, landed_rot))).is_less(0.001)
+
+	# Press L while R is still held, then release R: the accepted landing must stay put on both tables.
+	gmain.object_manager.set_object_locked(gpiece, true, true)
+	key.pressed = false
+	gmain.object_manager.call("_unhandled_input", key)
+	await grun.simulate_frames(2)
+
+	assert_float(absf(gpiece.global_position.y)).override_failure_message(
+		"Locking after an accepted landing while R is held must not lift the piece back above the board").is_less(0.005)
+	assert_float(gpiece.global_position.distance_to(landed_pos)).override_failure_message(
+		"Locking after an accepted landing while R is held must keep the accepted centre locally").is_less(0.005)
+	assert_float(hpiece.global_position.distance_to(landed_pos)).override_failure_message(
+		"Locking after an accepted landing while R is held must keep the accepted centre on the partner table").is_less(0.005)
+	assert_float(absf(angle_difference(gpiece.rotation.y, landed_rot))).override_failure_message(
+		"Locking after an accepted landing while R is held must keep the accepted facing locally").is_less(0.001)
+	assert_float(absf(angle_difference(hpiece.rotation.y, landed_rot))).override_failure_message(
+		"Locking after an accepted landing while R is held must keep the accepted facing on the partner table").is_less(0.001)

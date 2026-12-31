@@ -785,11 +785,7 @@ func _try_select_at_mouse(screen_pos: Vector2, alt_pressed: bool = false) -> voi
 ## move any model (fully solo / self-refereed games). SESSION state: only the HOST's toggle sets it, the
 ## value syncs to every peer through the table-settings broadcast, so guests may move the host's army
 ## too — they just cannot operate the toggle.
-var host_free_move: bool = false:
-	set(value):
-		host_free_move = value
-		if not value and (_drag_start_positions.keys() + _rotation_capture.keys()).any(func(o): return is_instance_valid(o) and _foreign_owner_slot(o) > 0):
-			put_down(true)
+var host_free_move: bool = false
 
 
 ## Whose unit or model this is; 0 when nobody owns it.
@@ -1783,7 +1779,7 @@ func _start_dragging(screen_pos: Vector2) -> void:
 
 
 func _end_grab_turn() -> void:
-	if _turn_drop_id >= 0:
+	if turn_is_held():
 		_is_rotating = false
 		commit_rotation_capture()
 
@@ -1794,7 +1790,6 @@ func _stop_dragging() -> void:
 		pickup_ghosts.end()
 	clear_landing_preview()
 	if _is_dragging and not _selected_objects.is_empty():
-		_end_grab_turn()
 		# Check the same landing that undo and the network see. A refused drop
 		# restores the entire selection without a tutorial event or trail.
 		var moved := _drag_moved_at_all()
@@ -1810,6 +1805,7 @@ func _stop_dragging() -> void:
 		if _snapback_off_turn_drag():
 			_reset_drag_state()
 			return
+		_end_grab_turn()
 		# Publish one turn first so a translation comes off first.
 		if _drag_turn != null:
 			_drag_turn.drop_id = _drag_drop_id
@@ -3037,7 +3033,7 @@ func commit_rotation_capture() -> void:
 	var from := _rotation_capture_pos
 	_rotation_capture_pos = {}
 	var turned_blocks: Array[GameUnit] = []
-	var grabbed := _is_dragging and drop_id >= 0
+	var grabbed := _is_dragging
 	if grabbed:
 		# R and a later snap share one landing. A return to pickup yaw cancels the turn.
 		_drag_turn = null
@@ -3152,8 +3148,9 @@ func deselect_object(obj: Node3D) -> void:
 	var held := _drag_start_positions.erase(obj) or _rotation_capture.has(obj)
 	_rotation_capture.erase(obj)
 	_rotation_capture_pos.erase(obj)
+	_turned_around.erase(obj)
 	if held:
-		put_down(true)
+		put_down(true, true)
 	_remove_from_selection(obj)
 
 
@@ -6227,7 +6224,7 @@ func set_object_locked(obj: Node3D, locked: bool, broadcast := false) -> void:
 	if obj == _unlock_target:
 		_unlock_target = null
 	if locked and (obj in _selected_objects or _rotation_capture.has(obj)):
-		put_down(true)
+		put_down(true, true)
 		_deselect_all()
 	obj.set_meta("locked", locked)
 
