@@ -722,10 +722,6 @@ func activate_next_ai_unit() -> GameUnit:
 				if bool(start.get("idle_shaken", false)):
 					# The mandatory flight happened; the core's gate kept a Shaken aircraft's shot.
 					last_report["idle_shaken"] = true
-	if bool(last_report.get("disembarked", false)):   # an exit is a move (GF / AoF Core Rules v3.6.1, Transport) and does not glide: a walk is marked there
-		for member: GameUnit in [unit] + unit.get_attached_heroes().filter(func(h: GameUnit) -> bool: return h.get_alive_count() > 0):
-			for key: String in ["moved_round", "act_moved_round"]:
-				_sync_unit_latch(member, key, _current_round())
 	if not last_move_paths.is_empty():   # it moved: face the enemy (a reached charge: the charged unit)
 		var foe := last_report.get("target") as GameUnit
 		face_nearest_enemy(unit, foe if foe != null and int(last_report.get("action", -1)) == AiDecision.Action.CHARGE
@@ -821,19 +817,15 @@ func _act_disembark(unit: GameUnit) -> Dictionary:
 
 
 ## The computer loads or unloads a transport, here and at the other tables. Who gets out stands there where they stand here.
+## An exit is a move (GF / AoF Core Rules v3.6.1, Transport) and does not glide: a walk is marked there.
 func _set_embarked(unit: GameUnit, transport: GameUnit, embarked: bool, toward := Vector3.INF, spots := []) -> bool:
 	if not army_manager.set_unit_embarked(unit, transport, embarked, toward, spots):
 		return false
+	for member: GameUnit in [] if embarked else [unit] + unit.get_attached_heroes().filter(func(h: GameUnit) -> bool: return h.get_alive_count() > 0):
+		for key: String in ["moved_round", "act_moved_round"]:
+			member.unit_properties[key] = _current_round()
 	tell_embarked(network_manager, unit, transport, embarked)
 	return true
-
-
-## Tells the other tables that `unit` got into or out of `transport` here. Who got out stands there where they stand here.
-static func tell_embarked(net: Object, unit: GameUnit, transport: GameUnit, embarked: bool) -> void:
-	if net != null and net.has_method("broadcast_unit_embark"):
-		net.broadcast_unit_embark(unit.unit_id, transport.unit_id, embarked)
-	if not embarked:
-		_tell_positions(net, unit)
 
 
 func eligible_ai_units() -> Array:
@@ -5020,9 +5012,10 @@ func _plan_member_cast(unit: GameUnit, member: GameUnit, hold_out: Array = []) -
 ## ALL legal target units of a spell from an arbitrary caster side (spell wave F2: the human
 ## cast flow highlights these and lets the PLAYER choose; the AI path ranks them by EV below).
 ## own_slot/other_slot define the perspective — side "friendly" draws from own_slot.
-func spell_candidates(unit: GameUnit, entry: Dictionary, own_slot: int, other_slot: int) -> Array:
+func spell_candidates(unit: GameUnit, entry: Dictionary, own_slot: int, other_slot: int, member: GameUnit = null, chosen := -1) -> Array:
 	if is_passenger(unit):
 		return []
+	var casting := member if member != null else unit
 	var friendly := str(entry.get("target", {}).get("side", "enemy")) == "friendly"
 	# Roster order: the caster's side, then the pool. Every friendly Spell Conduit bearer (army book)
 	# carries its own reach as conduit_in; the core picks the origins and walks the targets.
@@ -5040,6 +5033,16 @@ func spell_candidates(unit: GameUnit, entry: Dictionary, own_slot: int, other_sl
 			"bases": CoreActivation._contact_rows(u, {}), "alive": not u.is_destroyed(),
 			"reserve": off_field(u), "attached": u.is_attached(), "shaken": u.is_shaken,
 			"of": (u.get_attached_to() if u.is_attached() else u).get_instance_id()}
+		if u == unit and casting.caster_group_eligible():
+			var bearer := CasterGroupPick.bearer_view(u, chosen)
+			if bearer != null:
+				row.source = bearer
+				row.origin = CoreActivation._contact_rows(bearer, {})
+		elif u == unit and AiActRecorder.rules_epoch >= AiActRecorder.EPOCH_CASTER_GROUP \
+				and casting != unit and casting.get_attached_to() == unit:
+			# Old table fault: the joined Hero's target list used the squad's bases; the core measures from him.
+			row.source = casting
+			row.origin = CoreActivation._contact_rows(casting, {})
 		if AuraPicks.has_rule(u, "Spell Conduit") or not RulesRegistry.unit_rules_of_primitive(u, "Spell Conduit").is_empty():
 			var origin := AuraPicks.origin(u, "Spell Conduit")
 			if u != unit and origin != u:
@@ -5072,7 +5075,7 @@ func _spell_targets(unit: GameUnit, member: GameUnit, entry: Dictionary, graded:
 		fields = SpellsRegistry.effect_fields(entry["name"], effect)
 		if not fields.is_empty():
 			fields["duration"] = spell_duration(army_manager, member, entry["name"], effect)["duration"]
-	for cu in spell_candidates(unit, entry, ai_slot, human_slot):
+	for cu in spell_candidates(unit, entry, ai_slot, human_slot, member):
 		if not fields.is_empty() and _already_active(cu, fields):
 			if not unchanged.has(entry["name"]):
 				unchanged.append(entry["name"])
@@ -9003,23 +9006,19 @@ func _place_unit_at(unit: GameUnit, spot: Vector2, leg := "") -> void:
 
 ## Broadcast the unit's CURRENT model positions (incl. attached heroes) as one move batch (MP mirror).
 func _broadcast_positions(unit: GameUnit) -> void:
-	_tell_positions(network_manager, unit)
-
-
-static func _tell_positions(net: Object, unit: GameUnit) -> void:
-	if net == null or not net.has_method("broadcast_move_batch"):
+	if network_manager == null or not network_manager.has_method("broadcast_move_batch"):
 		return
-	var batch: Array = []
-	for m in _deploy_models(unit):
-		var node: Node3D = (m as ModelInstance).node
-		if node != null and is_instance_valid(node) and node.has_meta("network_id"):
-			batch.append(node.get_meta("network_id"))
-			batch.append(node.global_position.x)
-			batch.append(node.global_position.y)
-			batch.append(node.global_position.z)
-	if not batch.is_empty():
-		net.broadcast_move_batch(batch)
-	RegimentTray.broadcast_poses(net, _deploy_models(unit))   # a regiment's members: by its tray's pose
+	var places := TransportExit.places(_deploy_models(unit))
+	if not places["at"].is_empty():
+		network_manager.broadcast_move_batch(places["at"])
+	for pose: Array in places["poses"]:
+		network_manager.broadcast_regiment_pose.callv(pose)
+
+
+## Tells the other tables that `unit` got into or out of `transport` here. Who got out stands there where they stand here.
+static func tell_embarked(net: Object, unit: GameUnit, transport: GameUnit, embarked: bool) -> void:
+	if net != null and net.has_method("broadcast_unit_embark"):
+		net.broadcast_unit_embark(unit.unit_id, transport.unit_id, embarked, {} if embarked else TransportExit.of(unit))
 
 
 ## Coverage wave — Second Wind (Inquisitorial Agent / Martial Prowess): once per game a full-

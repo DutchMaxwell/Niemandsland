@@ -245,9 +245,9 @@ fn flow_order_is_nearest_to_the_destination_first() {
     // `goal_anchor` is the CENTROID plus delta, not any one model's slot.
     let pos: Vec<V2> = vec![[0.0, 0.0], [3.0, 0.0], [10.0, 0.0]];
     assert_eq!(centroid(&pos), [13.0 / 3.0, 0.0]);
-    assert_eq!(flow_order(&pos, [0.0, 0.0]), vec![1, 0, 2]);
+    assert_eq!(flow_order(&pos, [0.0, 0.0], false), vec![1, 0, 2]);
     // Push the anchor past the far model and the order reverses.
-    assert_eq!(flow_order(&pos, [20.0, 0.0]), vec![2, 1, 0]);
+    assert_eq!(flow_order(&pos, [20.0, 0.0], false), vec![2, 1, 0]);
 }
 
 #[test]
@@ -255,11 +255,11 @@ fn a_flow_order_tie_goes_to_the_lower_index() {
     // Two models, so the centroid sits exactly between them: every delta of 0
     // leaves both EXACTLY equidistant, and the tie-break is the model index.
     let pos: Vec<V2> = vec![[0.0, 0.0], [2.0, 0.0]];
-    assert_eq!(flow_order(&pos, [0.0, 0.0]), vec![0, 1]);
+    assert_eq!(flow_order(&pos, [0.0, 0.0], false), vec![0, 1]);
     // The mirror image orders the same way — the tie-break is the INDEX, not
     // the geometry.
     let mirrored: Vec<V2> = vec![[2.0, 0.0], [0.0, 0.0]];
-    assert_eq!(flow_order(&mirrored, [0.0, 0.0]), vec![0, 1]);
+    assert_eq!(flow_order(&mirrored, [0.0, 0.0], false), vec![0, 1]);
 }
 
 #[test]
@@ -274,8 +274,8 @@ fn the_flow_order_tie_band_is_eps_on_the_squared_distance() {
     };
     assert!(gap(2.0e-5) > 0.0 && gap(2.0e-5) <= EPS, "gap {} is not inside the band", gap(2.0e-5));
     assert!(gap(5.0e-5) > EPS, "gap {} is not outside the band", gap(5.0e-5));
-    assert_eq!(flow_order(&pos, [2.0e-5, 0.0]), vec![0, 1], "a near-tie keeps the index order");
-    assert_eq!(flow_order(&pos, [5.0e-5, 0.0]), vec![1, 0], "outside the band, distance decides");
+    assert_eq!(flow_order(&pos, [2.0e-5, 0.0], false), vec![0, 1], "a near-tie keeps the index order");
+    assert_eq!(flow_order(&pos, [5.0e-5, 0.0], false), vec![1, 0], "outside the band, distance decides");
 }
 
 // === Unit tests — the progressive-coherency pull =============================
@@ -344,6 +344,7 @@ fn a_two_model_flow_places_the_leader_then_pulls_the_straggler_in() {
         charge_slots: &[],
         ledges: &[],
         climb_cost: false,
+        whole_order: false,
     };
     let got = plan_sequential_flow(
         &pos, delta, &radii, &walls, &grid, &opts, 40.0, false, ThetaCfg::default(),
@@ -383,6 +384,7 @@ fn ledge_flow(dy_in: f64) -> (V2, Vec<V2>, Vec<Ledge>) {
         charge_slots: &[],
         ledges: &ledges,
         climb_cost: false,
+        whole_order: false,
     };
     let got = plan_sequential_flow(
         &[[10.0, 10.0]], [6.0, 0.0], &[0.5], &[], &Grid::default(), &opts, 48.0, false,
@@ -496,6 +498,7 @@ fn charge_flow(slot: V2, allowance: f64) -> nml_core::mv::FlowResult {
         charge_slots: &slots,
         ledges: &[],
         climb_cost: false,
+        whole_order: false,
     };
     plan_sequential_flow(
         &pos, [8.0, 0.0], &radii, &walls, &grid, &opts, 40.0, true, ThetaCfg::default(),

@@ -205,6 +205,8 @@ pub struct MoveNotes {
     pub stall_toll: Option<(f64, f64)>,
     /// `goal_in_danger`: the goal lies in Dangerous ground, so the route could not go around.
     pub goal_in_danger: bool,
+    /// The way to a marker leads through Dangerous ground, the way round costing more than the test is worth.
+    pub way_through_danger: bool,
     /// `goal_in_unstable` (rules 3.6): a move over 6" whose rigid targets land in an Unstable ruin.
     pub goal_in_unstable: bool,
     /// `Move::danger_notes`: models that take the p.12 test (route, stood in it at the start, or the carried rule).
@@ -1205,6 +1207,7 @@ fn build_call(&self, delta_world: V3, reach_in: f64, avoid_diff: bool, avoid_dan
             ledges,
             climb_cost: rule_on(self.rules_epoch, EPOCH_74_CLIMB_COST),
             exact_ways: rule_on(self.rules_epoch, crate::acts::EPOCH_199_MARK_GRANTS),
+            whole_order: rule_on(self.rules_epoch, crate::acts::PENDING_EPOCH_WHOLE_ORDER),
         },
         planned: Vec::new(),
         trails: Vec::new(),
@@ -1608,7 +1611,8 @@ fn execute(&self, band_in: f64, mut avoid_diff: bool, radii_m: &[f64]) -> Landin
 
 /// `goal_in_danger` / `goal_in_unstable` of `Move::execute`, read before any detour re-aims the goal.
 fn goal_notes(&self, mut land: Landing, band_in: f64) -> Landing {
-    land.notes.goal_in_danger = !self.flying && !self.avoid_dang;
+    land.notes.way_through_danger = self.way.as_ref().is_some_and(|w| w.through_danger);
+    land.notes.goal_in_danger = !self.flying && !self.avoid_dang && !land.notes.way_through_danger;
     let d = clamp_delta_to_bounds(&self.pos, plan_unit_move(&self.pos, self.goal, band_in), self.half);
     land.notes.goal_in_unstable = rule_on(self.rules_epoch, EPOCH_73_V36) && !self.flying
         && (d[0] as f64).hypot(d[2] as f64) > (UNSTABLE_MOVE_IN + UNSTABLE_SLACK_IN) * IN2M
@@ -2963,6 +2967,7 @@ fn plain_move_fresh(
         open: [false; 2],
     };
     mv.way = mv.way_to_marker(avoid_diff);
+    (mv.avoid_dang, mv.open[1]) = mv.way.as_ref().map_or((mv.avoid_dang, false), |w| (w.avoid_dang, w.through_danger));
     let avoid_diff = avoid_diff && !mv.way.as_ref().is_some_and(|w| w.through_difficult);
     let marker_in = way::marker_band(state, si, goal, half, band_in, mv.way.as_ref(), self.rules_epoch);
     let mut land = mv.execute(marker_in.unwrap_or(band_in), avoid_diff, &radii_m);

@@ -77,7 +77,7 @@ class WiredNet extends "res://scripts/network_manager.gd":
 	func send_game_meta(_system: String, _factions: Array) -> void:
 		pass
 
-	func rotate_objects_batch_networked(_batch: Array) -> void:
+	func rotate_objects_batch_networked(_batch: Array, _preview := false) -> void:
 		pass
 
 	func push_roster_to_peer(_peer_id: int) -> void:
@@ -390,11 +390,12 @@ func test_pre_start_ambush_reconcile_releases_on_board_and_keeps_tray_in_reserve
 		"Ambush unit still on tray must stay in reserve").is_true()
 
 
-## 5. R3b-1 round 7 point 1: phased missions (The Raid) still credit both human seats when the host
-##    clicks Unit placed while the partner has no Ready wire yet.
+## 5. Phased missions (The Raid): host and partner each credit their own human seat via their own
+##    strip's "Unit placed" button before the attack phase finishes.
 func test_the_raid_phase_panel_counts_both_human_units_in_r3b1() -> void:
 	var pair := await _boot_pair()
 	var hmain: Node = pair["hmain"]
+	var gmain: Node = pair["gmain"]
 	var tray := Vector3(5.0, 0.0, 0.0)
 	var inch := 0.0254
 	var h1 := _add_unit(pair, 1, "u_r_h1", "RaidHost", tray)
@@ -404,16 +405,24 @@ func test_the_raid_phase_panel_counts_both_human_units_in_r3b1() -> void:
 	await Facade.start_mission_deploy(hmain, "the_raid", {"attacker": 1, "defender": 3}, "neg_z")
 	await _settle_both(pair)
 	Facade.set_human_deploy(hmain)
+	await _settle_both(pair)
 	var fsm := Facade.deploy_fsm(hmain)
 	assert_bool(fsm.has("phases")).override_failure_message("The Raid must use phased deployment").is_true()
 	assert_int(int(fsm.get("phase_left", 0))).is_equal(2)
-	# Place both human units legally inside edge_band_12, then click Unit placed on the host panel.
+	# Place both human units legally inside edge_band_12; host credits only seat 1, partner credits seat 2.
 	_move_both(pair, h1, Vector3(-20.0 * inch, 0.0, -20.0 * inch))
 	_move_both(pair, p1, Vector3(20.0 * inch, 0.0, -20.0 * inch))
 	Facade.deploy_panel_btn1(hmain).pressed.emit()
 	await _settle_both(pair)
 	assert_bool(Facade.deploy_fsm(hmain).has("phases")).override_failure_message(
-		"Host Unit placed in The Raid must credit both human seats and finish the attack phase"
+		"Host Unit placed in The Raid must credit only seat 1 while connected partner still has a unit"
+	).is_true()
+	assert_bool((Facade.deploy_fsm(hmain).get("human_placed", {}) as Dictionary).has("u_r_h1")).is_true()
+	assert_bool((Facade.deploy_fsm(hmain).get("human_placed", {}) as Dictionary).has("u_r_p1")).is_false()
+	Facade.deploy_panel_btn1(gmain).pressed.emit()
+	await _settle_both(pair)
+	assert_bool(Facade.deploy_fsm(hmain).has("phases")).override_failure_message(
+		"Partner Unit placed in The Raid must credit seat 2 and finish the attack phase"
 	).is_false()
 	assert_bool((ai1["hmain"] as GameUnit).models[0].node.global_position.x < 1.5).is_true()
 	assert_bool((ai2["hmain"] as GameUnit).models[0].node.global_position.x < 1.5).override_failure_message(
@@ -475,13 +484,25 @@ func test_host_reconnect_keeps_own_seat_scope_and_one_screen_uses_all_seats() ->
 		"Online room during reconnect must keep host's own seat, not DEPLOY_ALL_SEATS").is_equal(1)
 	_move_both(pair, h1, Vector3(-0.3, 0.0, 0.3))
 	_move_both(pair, pamb, Vector3(0.3, 0.0, 0.3))
+	Facade.clear_toast(hmain)
+	Facade.deploy_done_one_seat(hmain, seat)
+	await _settle_both(pair)
+	assert_bool((Facade.deploy_fsm(hmain).get("human_placed", {}) as Dictionary).has("u_h1")).override_failure_message(
+		"Unit placed while host link is down must be refused without crediting any unit").is_false()
+	assert_str(Facade.toast_text(hmain)).contains("Wait until the connection is back.")
+	assert_bool(SoloController.unit_in_reserve(pamb["hmain"])).override_failure_message(
+		"Own-seat press during reconnect must not book or release partner's Ambush unit").is_true()
+
+	# Once the link is back, own-seat press credits host's unit and still leaves partner's Ambush in reserve
+	hnet.active = true
 	Facade.deploy_done_one_seat(hmain, seat)
 	await _settle_both(pair)
 	assert_bool((Facade.deploy_fsm(hmain).get("human_placed", {}) as Dictionary).has("u_h1")).is_true()
 	assert_bool(SoloController.unit_in_reserve(pamb["hmain"])).override_failure_message(
-		"Own-seat press during reconnect must not book or release partner's Ambush unit").is_true()
+		"Own-seat press after reconnect must still keep partner's Ambush unit in reserve").is_true()
 
-	# One-screen co-op (room left -> table_number.known() == false) returns DEPLOY_ALL_SEATS
+	# One-screen co-op (offline + room left -> table_number.known() == false) returns DEPLOY_ALL_SEATS
+	hnet.active = false
 	hnet.table_number.leave_room()
 	assert_int(Facade.local_press_seat(hmain)).is_equal(Facade.all_seats(hmain))
 
