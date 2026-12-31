@@ -26,10 +26,10 @@ func capture(main: Node) -> Variant:
 		if main._solo_deploy_fsm.has(key):
 			guide[key] = main._solo_deploy_fsm[key]
 	var sc: SoloController = main.solo_controller
-	var zones := {}   # Re-Deployment holds each of the computer's units to the zone it was set up in
-	for unit: GameUnit in sc._deploy_zone_of:
-		var z: Rect2 = sc._deploy_zone_of[unit]
-		zones[unit.unit_id] = [z.position.x, z.position.y, z.size.x, z.size.y]
+	var zones := {}   # Re-Deployment holds each of the computer's units to the zone it was set up in; [] = none
+	for unit: GameUnit in _computers_on_table(main):
+		var z: Variant = sc._deploy_zone_of.get(unit)
+		zones[unit.unit_id] = [z.position.x, z.position.y, z.size.x, z.size.y] if z is Rect2 else []
 	return {"deploy_fsm": guide, "redeploy": room["redeploy"], "redeploy_done": room["redeploy_done"], "zones": zones,
 		"computer_left": sc.deploy_pending() + sc.deploy_scouts_pending()}
 
@@ -45,6 +45,10 @@ func restore(main: Node, saved: Variant) -> void:
 	var guide: Dictionary = (entry.get("deploy_fsm", {}) as Dictionary).duplicate(true)
 	# The computer's queue of units still to place is not saved: with units left the set-up is started again.
 	if not str(guide.get("phase", "")) in _RESUMABLE or not guide.has("winner_is_ai") or int(entry.get("computer_left", 1)) > 0:
+		lost = true
+		return
+	# A unit that can still be re-deployed without its zone would be free to take the whole table: never that.
+	if not bool(entry["redeploy_done"]) and not _computers_on_table(main).all(func(u: GameUnit) -> bool: return entry["zones"].has(u.unit_id)):
 		lost = true
 		return
 	main._ensure_solo_controller()
@@ -71,7 +75,7 @@ func restore(main: Node, saved: Variant) -> void:
 	for unit_id: String in entry["zones"]:
 		var unit: GameUnit = main.opr_army_manager.get_game_unit_by_id(unit_id)
 		var z: Array = entry["zones"][unit_id]
-		if unit != null:
+		if unit != null and not z.is_empty():
 			sc._deploy_zone_of[unit] = Rect2(z[0], z[1], z[2], z[3])
 	main._coop_bump_deploy_step(true)
 	if str(guide["phase"]) != "done":
@@ -103,8 +107,16 @@ func _sound(entry: Dictionary) -> bool:
 	return (entry["redeploy"] as Array).all(func(a: Variant) -> bool: return a is Array and a.size() == 2 and a[0] is float) \
 		and (guide.get("phases", []) as Array).all(func(a: Variant) -> bool: return a is Array and a.size() == 2) \
 		and (guide.get("phase_placed", {}) as Dictionary).values().all(func(n: Variant) -> bool: return n is float) \
-		and (entry["zones"] as Dictionary).values().all(func(z: Variant) -> bool: return _numbers(z, 4))
+		and (entry["zones"] as Dictionary).values().all(func(z: Variant) -> bool: return _numbers(z, 0) or _numbers(z, 4))
 
 
 func _numbers(value: Variant, count: int) -> bool:
 	return value is Array and value.size() == count and value.all(func(n: Variant) -> bool: return n is float)
+
+
+## The computer's units that stand on the table as units of their own (no passenger, joined Hero or reserve).
+func _computers_on_table(main: Node) -> Array:
+	var am: OPRArmyManager = main.opr_army_manager
+	return am.get_all_game_units().filter(func(u: GameUnit) -> bool:
+		return main.solo_ai_slots.has(int(u.unit_properties.get("player_id", 0))) and u.get_alive_count() > 0 \
+			and not u.is_attached() and am.transport_of(u) == null and not SoloController.unit_in_reserve(u))

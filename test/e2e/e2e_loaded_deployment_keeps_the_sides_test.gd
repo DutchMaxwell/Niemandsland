@@ -440,6 +440,7 @@ func test_a_damaged_entry_makes_the_roll_off_again(damage: String, value: Varian
 	["human_scouts", "none"],
 	["redeploy", {}],
 	["computer_left", "no"],
+	["zones", {}],   # a Re-Deployment is still open and the computer's units have no zone
 ]) -> void:
 	await _deploy_all_but_done(true)
 	await _save_and_reopen(func(state: Dictionary) -> void:
