@@ -196,6 +196,8 @@ const UNDONE_BY_A_SORT: Array[String] = [
 	"sync_unit_embark",        # who is aboard: the same; an exit with its places, marks and new start
 	"sync_unit_activation",    # the End, or the End taken back: after the sort nobody has been activated
 	"sync_reanimation",        # wounds, places and the marks of the round
+	"sync_model_marker", "sync_unit_marker", "sync_model_marker_value", "sync_unit_marker_value",   # Shaken, Fatigued, tokens: the sort takes all off
+	"sync_unit_casts",         # Caster Points: the sort gives the pool of the round
 	"sync_move_trails"]        # nothing else: the sort clears them
 const READY_VOTE := "_rpc_report_ready"
 const HOSTS_CLEAR := "clear_objects_networked"

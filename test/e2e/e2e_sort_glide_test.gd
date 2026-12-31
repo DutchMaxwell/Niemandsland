@@ -6,9 +6,6 @@ extends GdUnitTestSuite
 
 const ReplacedTable := preload("res://test/support/replaced_table_facade.gd")
 const AWAY := Vector3(0.0, 0.0, 6.0 * 0.0254)   # where Foe stands before the sort, seen from its home
-## KNOWN LIMIT: these pass a sort their sender had not seen, as they always did. So a passenger of a wreck can stay Shaken, and a unit that has
-## boarded can stay activated, on one table only, until the next sort or until the mark is taken off by hand.
-const PASSES_A_SORT := ["sync_unit_marker", "sync_unit_activation"]
 
 var _t: SkirmishTable
 
@@ -222,7 +219,7 @@ func test_nothing_passes_a_sort_its_sender_had_not_seen(way: String, seat: int, 
 
 
 ## Foe boards a transport, or sits in one that is destroyed, and the host has sorted already. A sort leaves nobody aboard, so Foe stands at home at
-## both tables and can be taken up. The marks that boarding and a wreck set are left out here: they are the known limit (`PASSES_A_SORT`).
+## both tables and can be taken up. The End of a unit that has boarded and the Shaken of a wreck's passenger come too late as well.
 func test_a_sort_leaves_nobody_aboard(what: String, test_parameters := [["boards"], ["wreck"]]) -> void:
 	var truck := _row("t", "Truck")
 	truck.merge({"size": 1, "rules": [{"name": "Transport", "rating": 11}]}, true)
@@ -250,7 +247,7 @@ func test_a_sort_leaves_nobody_aboard(what: String, test_parameters := [["boards
 			assert_bool(am.transport_of(_foe()) == null).override_failure_message("fixture: %s" % what).is_equal(what == "wreck")
 		_sort_comes()
 		if seat == 1:
-			for frame: Dictionary in tables[0][2].filter(func(f: Dictionary) -> bool: return f.t == "rpc" and f.p.m not in PASSES_A_SORT):
+			for frame: Dictionary in tables[0][2].filter(func(f: Dictionary) -> bool: return f.t == "rpc"):
 				_arrives(2, frame)
 		var sent: Array = _t.net.wire.duplicate(true)
 		var stands: Array = await _at_rest()
