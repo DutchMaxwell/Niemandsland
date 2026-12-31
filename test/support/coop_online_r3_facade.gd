@@ -29,6 +29,7 @@ static func wire_net_signals(main: Node, net: Node) -> void:
 	net.player_disconnected.connect(main._on_player_left)
 	net.command_received.connect(main._on_network_command)
 	net.session_busy_changed.connect(main._on_session_busy_changed)
+	net.remote_sort_table_received.connect(func() -> void: main.call("_on_remote_sort_table"))
 	net.remote_army_header_received.connect(main._on_remote_army_header)
 	net.remote_army_unit_received.connect(main._on_remote_army_unit)
 	net.remote_army_complete_received.connect(main._on_remote_army_complete)
@@ -357,3 +358,46 @@ static func cancel_local_drag(main: Node) -> void:
 		if is_instance_valid(obj):
 			(obj as Node3D).global_position = main.object_manager._drag_start_positions[obj]
 	main.object_manager._reset_drag_state()
+
+
+static func deploy_done_tail(main: Node) -> void:
+	main.call("_solo_deploy_done_tail")
+
+
+static func press_deploy(main: Node) -> void:
+	main.call("_on_solo_deploy_pressed")
+
+
+static func start_roll_off(main: Node) -> void:
+	main.call("_solo_deploy_roll_off")
+
+
+static func set_paced_fast(main: Node) -> void:
+	main.set("_solo_batch", false)
+	main.set("_solo_fast", true)
+
+
+static func delete_unit(main: Node, gu: GameUnit) -> void:
+	for m in gu.models:
+		(m as ModelInstance).is_alive = false
+	main.call("_on_unit_deleted", gu)
+
+
+static func set_pending_advance(main: Node, kind: String) -> void:
+	main._solo_deploy_fsm["pending_advance"] = kind
+
+
+static func set_host_seat_away(net: Node, seat: int) -> void:
+	net.seats_away[seat] = Time.get_ticks_msec()
+
+
+static func restore_remote_previews(main: Node, owner_peer: int = -1) -> void:
+	main.object_manager.restore_remote_previews(owner_peer)
+
+
+static func apply_room_state(main: Node, state: Dictionary) -> void:
+	main.call("_apply_coop_room_state", state)
+
+
+static func build_room_state(main: Node) -> Dictionary:
+	return main.call("_build_coop_room_state")

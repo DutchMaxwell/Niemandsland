@@ -2133,6 +2133,20 @@ func rest_of(node: Node3D) -> Vector3:
 	return read_at_rest(func() -> Vector3: return node.global_position)
 
 
+## Peers that currently hold a live remote drag preview on this table (valid nodes only).
+func remote_preview_peers() -> Array[int]:
+	var peers: Array[int] = []
+	for id in _remote_preview_starts.keys():
+		var entry: Dictionary = _remote_preview_starts[id]
+		if not is_instance_valid(entry.get("node")):
+			_remote_preview_starts.erase(id)
+			continue
+		var owner := int(entry.get("owner", 0))
+		if not peers.has(owner):
+			peers.append(owner)
+	return peers
+
+
 ## An authoritative move: the sender's own accepted release/refusal clears its preview entry; any other move
 ## is a push and becomes the place a lost dragger restores to. A figure this table holds gets the new place
 ## as its rollback pose, even off turn, so release or Escape leaves it on the moved place instead of
@@ -2144,6 +2158,8 @@ func on_authoritative_move_networked(id: int, node: Node3D, at: Vector3, sender:
 		var entry: Dictionary = _remote_preview_starts[id]
 		if int(entry.get("owner", 0)) == sender:
 			_remote_preview_starts.erase(id)
+			if _remote_preview_starts.is_empty():
+				drag_state_ended.emit()
 		else:
 			entry["pos"] = at
 	if _is_dragging and node != null and _drag_start_positions.has(node):
@@ -2167,6 +2183,7 @@ func note_local_authoritative_move(batch: Array) -> void:
 ## Put previewed figures back at their recorded starts and forget them. `owner_filter` >= 0 restores only one
 ## peer's drags (0 = unknown direct replay, treated as every peer's). Silent: nothing is broadcast.
 func restore_remote_previews(owner_filter: int = -1) -> void:
+	var cleared := false
 	for id in _held_elsewhere():
 		var entry: Dictionary = _remote_preview_starts[id]
 		var owner := int(entry.get("owner", 0))
@@ -2176,6 +2193,9 @@ func restore_remote_previews(owner_filter: int = -1) -> void:
 		if is_instance_valid(node):
 			(node as Node3D).global_position = entry.get("pos", (node as Node3D).global_position)
 		_remote_preview_starts.erase(id)
+		cleared = true
+	if cleared:
+		drag_state_ended.emit()
 
 
 ## The link is gone (server lost, host paused, session closed): put back what the hand holds without
@@ -5248,6 +5268,7 @@ func _create_tree_mesh() -> Mesh:
 ## Clear all objects from the table
 ## If broadcast is true and multiplayer is active, syncs to other clients
 func clear_all_objects(broadcast: bool = true) -> void:
+	put_down(true)
 	pending_imports.clear()
 	# Broadcast to other clients if in multiplayer (before clearing locally)
 	if broadcast and _network_manager and _network_manager.is_multiplayer_active():
@@ -5288,6 +5309,7 @@ func clear_all_objects(broadcast: bool = true) -> void:
 ## Unlike clear_all_objects(), this preserves the models
 func sort_table(broadcast: bool = true) -> void:
 	put_down(true, true)   # a release after the sort would move nothing here and leave the last held place at the other tables
+	restore_remote_previews()
 	# Sort Table teleports every model back to its import spot — the trails no longer
 	# describe any executed move, so they and the active travel clear (locally and via the synced re-run).
 	if move_trails != null:
