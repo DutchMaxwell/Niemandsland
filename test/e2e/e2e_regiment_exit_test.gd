@@ -338,6 +338,29 @@ func test_a_transport_on_its_own_tray_sets_its_passengers_down(door: String, blo
 		_stands_ranked()
 
 
+## The Guards have fallen and their Captain boards alone. He has no ranks: he gets out as a loose model, by choice and from a wreck,
+## beside the wagon as it stands then.
+func test_the_hero_of_a_fallen_block_gets_out_alone(wreck: bool, test_parameters := [[true], [false]]) -> void:
+	await _aboard("H", true, true)
+	var armies: OPRArmyManager = _t.main.opr_army_manager
+	assert_bool(armies.set_unit_embarked(_guards, null, false)).is_true()
+	armies.apply_regiment_wounds(armies.regiments[_guards.unit_id], 10)
+	var captain := _guards.get_attached_heroes()[0] as GameUnit
+	assert_array([_guards.get_alive_count(), captain.get_alive_count()]).is_equal([0, 1])
+	assert_bool(armies.set_unit_embarked(_guards, _wagon, true)).is_true()
+	armies.regiments[_wagon.unit_id].tray.global_position = Vector3(-20.0 * INCH, 0.0, 0.0)
+	var place := _carrier_at()
+	if wreck:
+		_t.main.network_manager.sync_model_wounds(_wagon.unit_id, 0, 0, false)
+	else:
+		assert_bool(await _t.start(captain)).override_failure_message("\n".join(_t.lines)).is_true()
+		_t.disembark(_guards)
+	await Boot.settle(get_tree(), 4)
+	assert_bool(_is_out()).override_failure_message("still aboard\n%s" % "\n".join(_t.lines)).is_true()
+	var at := _flat(captain.models[0].node.global_position)
+	assert_float(at.distance_to(place) / INCH).override_failure_message("he at %s, the wagon at %s" % [at / INCH, place / INCH]).is_between(0.9, 7.5)
+
+
 ## The carrier's footprint stays in the way, also when the last wound has destroyed it (the forced exit).
 func test_the_block_never_stands_on_its_carrier() -> void:
 	await _aboard()

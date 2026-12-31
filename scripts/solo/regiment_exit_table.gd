@@ -19,10 +19,11 @@ static func ask(main, unit: GameUnit, transport: GameUnit, yaw: float, at := Vec
 	return res.merged({"slots": q["slots"]})
 
 
-## Does `unit` leave a transport as one ranked block?
+## Does `unit` leave a transport as one ranked block? The Hero of a fallen block has no ranks left and gets out as a loose model.
 static func is_block(army: OPRArmyManager, unit: GameUnit) -> bool:
 	var block: Regiment = army.regiments.get(unit.unit_id)
-	return AiActRecorder.rules_epoch >= AiActRecorder.EPOCH_AOFR_BLOCK_MOVE and block != null and is_instance_valid(block.tray)
+	var ranked := block != null and is_instance_valid(block.tray) and unit.get_alive_count() > 0
+	return AiActRecorder.rules_epoch >= AiActRecorder.EPOCH_AOFR_BLOCK_MOVE and ranked
 
 
 ## Where the transport's base lies. A destroyed one is already parked beside the table and remembers its last place on it.
