@@ -13,6 +13,7 @@ extends GdUnitTestSuite
 const E2EBoot := preload("res://test/e2e/e2e_boot.gd")
 const ParityTable := preload("res://test/parity/parity_table.gd")
 const Harness := preload("res://test/one_core/golden_witness_harness.gd")
+const ShowFacade := preload("res://test/support/cast_show_facade.gd")
 const SEER := {
 	"key": "seer",
 	"player": 1,
@@ -1379,3 +1380,168 @@ func test_a_guests_wound_in_the_closing_reply_owes_the_morale_before_the_wound(t
 		assert_array(net.calls[owe_i]["value"]).override_failure_message("the debt names the pre-wound strength:\n" + why).is_equal([1, 1, 2, 1])
 	if owe_i >= 0 and wound_i >= 0:
 		assert_bool(owe_i < wound_i).override_failure_message("the debt is sent before the wound:\n" + why).is_true()
+
+
+## nml-yffw.572: starts the human cast without awaiting it here; `done[0]` turns true when the cast has ended.
+func _cast_in_background(seer: GameUnit, foe: GameUnit, done: Array) -> void:
+	await SoloHarness.cast(_main, seer, PSYCHIC_BLAST, [foe])
+	done[0] = true
+
+
+## Polls until the action toast shows a text containing `text`.
+func _until_toast(text: String, seconds := 15.0) -> bool:
+	var waited := 0.0
+	while waited < seconds:
+		if ShowFacade.toast_showing(_main) and ShowFacade.toast_text(_main).contains(text):
+			return true
+		await get_tree().create_timer(0.01).timeout
+		waited += 0.01
+	return false
+
+
+## Polls until the background cast has ended and collects every toast text shown on the way.
+func _toasts_until_done(done: Array, seconds := 20.0) -> Array:
+	var seen: Array = []
+	var waited := 0.0
+	while not done[0] and waited < seconds:
+		if ShowFacade.toast_showing(_main):
+			var t := ShowFacade.toast_text(_main)
+			if not seen.has(t):
+				seen.append(t)
+		await get_tree().create_timer(0.01).timeout
+		waited += 0.01
+	if ShowFacade.toast_showing(_main):
+		var last := ShowFacade.toast_text(_main)
+		if not seen.has(last):
+			seen.append(last)
+	return seen
+
+
+## Lays the faces of the next throws down (throw 1 = the cast die, throw 2 = the spell's saves): off the batch the tray's
+## physics roll would otherwise be random. `throws_faces` = one face list per throw.
+func _lay_throws(throws_faces: Array) -> void:
+	var tray: DiceTray = _main.dice_roller_control
+	var laying := [false]
+	var throws := [0]
+	tray.roll_started.connect(func() -> void:
+		if laying[0]:
+			return
+		throws[0] += 1
+		await get_tree().process_frame
+		if is_instance_valid(tray):
+			var faces: Array = throws_faces[mini(throws[0], throws_faces.size()) - 1]
+			laying[0] = true
+			tray.show_faces(faces)
+			laying[0] = false)
+
+
+## Another table is loaded mid-show, as the Split test does: the core's sessions close, `_tables` goes up, the old units leave.
+func _load_replacement_table(units: Array) -> void:
+	CoreActivation.reset_all(_main)
+	for u in units:
+		_main.opr_army_manager.game_units.erase((u as GameUnit).unit_id)
+
+
+## nml-yffw.572: a table loaded while the human spell's announcement is being shown (stage off, fast pace). Nothing of that
+## spell may reach the new table: no cast die asked, no spell toast, and its rings and line leave with the load.
+## RED on f37a421c4f: the hold ends on the new table, the cast die is rolled there, the announce toast stays up to 6 s and the
+## rings + line stay in `_solo_live_announce_human` until the next human announce.
+func test_a_table_loaded_during_the_cast_announce_hold_leaves_no_die_no_toast_and_no_rings(timeout := 120000) -> void:
+	SoloHarness.instant(_main, false)   # the pace holds run (fast scale): the stage is off, as on the table
+	var seer := _unit(SEER, RIFLE)
+	var foe := _unit(FOE)
+	_started(seer)
+	_lay_throws([[4], [6, 6, 6, 3, 3, 3]])
+	var done := [false]
+	var run := func() -> void:
+		await _cast_in_background(seer, foe, done)
+	run.call()
+	var announced: bool = await _until_toast("Seer casts Psychic Blast at Foe")
+	(
+		assert_bool(announced)
+		. override_failure_message("the cast never showed its announcement")
+		. is_true()
+	)
+	var nodes: Array = ShowFacade.human_announce(_main).duplicate()
+	(
+		assert_int(nodes.size())
+		. override_failure_message("the announcement left no rings and line on the table")
+		. is_equal(3)
+	)
+	var at_load: String = ShowFacade.toast_text(_main) if ShowFacade.toast_showing(_main) else ""
+	_load_replacement_table([seer, foe])
+	var seen: Array = await _toasts_until_done(done)
+	await get_tree().process_frame
+	await get_tree().process_frame   # the sweep's queue_free is flushed at the end of its frame
+	(
+		assert_bool(done[0])
+		. override_failure_message("the cast did not end after the load")
+		. is_true()
+	)
+	for n in nodes:
+		(
+			assert_bool(is_instance_valid(n))
+			. override_failure_message("a ring or the line of the old spell's announcement is still on the new table")
+			. is_false()
+		)
+	(
+		assert_array(ShowFacade.human_announce(_main))
+		. override_failure_message("the announce sweep list still holds the old spell's nodes")
+		. is_empty()
+	)
+	seen.erase(at_load)
+	(
+		assert_array(seen)
+		. override_failure_message("a spell toast showed on the new table after the load: %s" % str(seen))
+		. is_empty()
+	)
+	(
+		assert_bool(ShowFacade.toast_showing(_main))
+		. override_failure_message("the old spell's toast is still on the new table: %s" % ShowFacade.toast_text(_main))
+		. is_false()
+	)
+	(
+		assert_int(ShowFacade.dice_shown(_main))
+		. override_failure_message("the cast die was rolled on the new table")
+		. is_equal(0)
+	)
+
+
+## nml-yffw.572: a table loaded while the human damage spell's loss toast is being held (stage off, fast pace). The old spell
+## must not show its next toast ("resolves") on the new table and its rings + line leave with the load.
+## RED on f37a421c4f: after the hold `_cast_finish` still shows "Seer resolves Psychic Blast" on the replacement table.
+func test_a_table_loaded_during_the_loss_toast_hold_leaves_no_resolves_toast_on_the_new_table(timeout := 120000) -> void:
+	SoloHarness.instant(_main, false)
+	var seer := _unit(SEER, RIFLE)
+	var foe := _unit(FOE)
+	_started(seer)
+	_lay_throws([[4], [6, 6, 6, 3, 3, 3]])
+	var done := [false]
+	var run := func() -> void:
+		await _cast_in_background(seer, foe, done)
+	run.call()
+	var loss: bool = await _until_toast("loses")
+	(
+		assert_bool(loss)
+		. override_failure_message("the cast never showed its loss toast")
+		. is_true()
+	)
+	var at_load: String = ShowFacade.toast_text(_main) if ShowFacade.toast_showing(_main) else ""
+	_load_replacement_table([seer, foe])
+	var seen: Array = await _toasts_until_done(done)
+	(
+		assert_bool(done[0])
+		. override_failure_message("the cast did not end after the load")
+		. is_true()
+	)
+	seen.erase(at_load)
+	(
+		assert_array(seen)
+		. override_failure_message("the old spell showed a toast on the new table after the load: %s" % str(seen))
+		. is_empty()
+	)
+	(
+		assert_bool(ShowFacade.toast_showing(_main))
+		. override_failure_message("the old spell's toast is still on the new table: %s" % ShowFacade.toast_text(_main))
+		. is_false()
+	)
