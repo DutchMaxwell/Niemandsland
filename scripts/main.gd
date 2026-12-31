@@ -4331,8 +4331,10 @@ func _is_host_online() -> bool:
 	return network_manager != null and network_manager.is_multiplayer_active() and network_manager.is_host
 
 
+## A computer seat in a room makes a co-op table. The room counts, not its link: it goes on when the host is back, and its number
+## is gone when it is lost for good. A table without a room keeps the mark it has.
 func _pin_coop_from_host_setup() -> void:
-	if _is_host_online():
+	if _is_host_online() or (network_manager != null and network_manager.is_host and network_manager.table_number.known()):
 		solo_coop_table = not solo_ai_slots.is_empty()
 	elif solo_ai_slots.is_empty():
 		solo_coop_table = false
@@ -18877,6 +18879,7 @@ func _clamp_rules_online(who: String) -> void:
 ## again; one that is still open stays only while the players can agree.
 func _settle_room_after_load() -> void:
 	if not network_manager.is_multiplayer_active():
+		_pin_coop_from_host_setup()
 		return
 	for slot: int in solo_ai_slots.keys():
 		if network_manager.slot_has_human_peer(slot):
