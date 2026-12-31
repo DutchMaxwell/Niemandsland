@@ -5067,8 +5067,8 @@ static func open_session(main, gu: GameUnit, rean_before: Variant = -999, again 
 	if _defer_dangerous_morale() and (s.has("ground_before") or s.has("late_before") or s.has("morale_taken")):
 		table_paid_dangerous(gu)   # the reopened activation already paid its Dangerous test
 	_ended.erase(gu.unit_id)
-	_tell_start(main, gu)
 	_roll_start_inches(main, gu, s)
+	_tell_start(main, gu)   # after the roll: the host takes its picture of this start as it hears of it
 	if main.save_manager != null:
 		main.save_manager.note_activation_start(gu.get_name(), gu.unit_id)   # P4.0-7 (D5): what a mid-step save stores
 	last_target = null   # step 50: a new activation never inherits the target of a cancelled one

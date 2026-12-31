@@ -17613,6 +17613,8 @@ func _on_relay_reconnect_failed(reason: String) -> void:
 	if network_manager:
 		network_manager.disconnect_game()
 		network_manager.player_names.clear()
+	if has_node("AuraPickPanel"):   # at the host: the other player will not confirm any more (a guest's window has gone with the room)
+		$AuraPickPanel.look_who_is_there()
 	_update_network_ui(false, false)
 	_cleanup_all_presence()
 	_offer_the_copy("Connection lost", "The connection to the host did not come back")
