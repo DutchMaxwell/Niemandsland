@@ -475,11 +475,22 @@ func test_host_reconnect_keeps_own_seat_scope_and_one_screen_uses_all_seats() ->
 		"Online room during reconnect must keep host's own seat, not DEPLOY_ALL_SEATS").is_equal(1)
 	_move_both(pair, h1, Vector3(-0.3, 0.0, 0.3))
 	_move_both(pair, pamb, Vector3(0.3, 0.0, 0.3))
+	Facade.clear_toast(hmain)
+	Facade.deploy_done_one_seat(hmain, seat)
+	await _settle_both(pair)
+	assert_bool((Facade.deploy_fsm(hmain).get("human_placed", {}) as Dictionary).has("u_h1")).override_failure_message(
+		"Unit placed while host link is down must be refused without crediting any unit").is_false()
+	assert_str(Facade.toast_text(hmain)).contains("Wait until the connection is back.")
+	assert_bool(SoloController.unit_in_reserve(pamb["hmain"])).override_failure_message(
+		"Own-seat press during reconnect must not book or release partner's Ambush unit").is_true()
+
+	# Once the link is back, own-seat press credits host's unit and still leaves partner's Ambush in reserve
+	hnet.active = true
 	Facade.deploy_done_one_seat(hmain, seat)
 	await _settle_both(pair)
 	assert_bool((Facade.deploy_fsm(hmain).get("human_placed", {}) as Dictionary).has("u_h1")).is_true()
 	assert_bool(SoloController.unit_in_reserve(pamb["hmain"])).override_failure_message(
-		"Own-seat press during reconnect must not book or release partner's Ambush unit").is_true()
+		"Own-seat press after reconnect must still keep partner's Ambush unit in reserve").is_true()
 
 	# One-screen co-op (room left -> table_number.known() == false) returns DEPLOY_ALL_SEATS
 	hnet.table_number.leave_room()
