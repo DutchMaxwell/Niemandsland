@@ -207,6 +207,12 @@ func set_title_tone(colour: Color) -> void:
 	_title_label.add_theme_color_override(&"font_color", colour)
 
 
+## Replaces the body text of an open card without touching its answer.
+func set_text(text: String) -> void:
+	if _text_label != null:
+		_text_label.text = text
+
+
 func answer(unanswered: Variant = false, cut := Callable()) -> Signal:
 	var wait := AnswerWait.new()
 	_watch_answer(self, wait, unanswered, cut)

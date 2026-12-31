@@ -548,6 +548,27 @@ func test_loose_unit_in_the_selection_can_refuse_a_drop_or_pivot(
 	roll.set_solo_fsm({})
 
 
+## A block that is turned on the spot and cannot stand that way goes back, and the log names who and why.
+func test_a_block_that_cannot_stand_turned_hears_why() -> void:
+	await Import.accept(_main, _list(false, 25))
+	var guards: GameUnit = _armies.get_all_game_units()[0]
+	var tray: RegimentTray = _armies.regiments[guards.unit_id].tray
+	_camera().size = 3.0
+	await _drag(tray, -tray.global_position)
+	var pose := tray.global_transform
+	SoloHarness.start(_main)
+	var roll := RollOff.new(_main)
+	roll.set_solo_fsm({"phase": "main"})
+	var overlay: Node3D = _main.terrain_overlay
+	var cell: Vector2i = overlay.world_to_cell(pose.origin + pose.basis.z * 0.05)
+	overlay.grid_cells[cell] = overlay.TerrainType.CONTAINER
+	_main.object_manager.select_objects([tray])
+	_main.object_manager.rotate_selected_group(90.0)
+	_same(tray, pose)
+	assert_bool(_logged("the drop goes back")).is_true()
+	roll.set_solo_fsm({})
+
+
 func test_a_ruin_first_in_the_selection_still_obeys_the_slower_block() -> void:
 	AiActRecorder.rules_epoch = HERO_FRONT
 	var army := _list(false, 25)

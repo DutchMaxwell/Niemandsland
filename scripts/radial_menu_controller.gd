@@ -1014,6 +1014,8 @@ func _solo_activation_rules(unit: GameUnit, commit := "") -> bool:
 	if main_node != null and main_node.has_method("core_door_refused") and main_node.call("core_door_refused", unit):
 		return false
 	if commit != "":
+		if RegimentExitTable.no_room(main_node, unit, army_manager.transport_of(unit)):   # it stays aboard: nothing begins, nothing is spent
+			return false
 		CoreActivation.note_commit(main_node, unit, commit)   # one-core P3 step 68 (O16): the unit leaves its transport - Cancel is gone
 	if main_node != null and main_node.has_method("begin_activation"):
 		await main_node.call("begin_activation", unit)
@@ -1711,6 +1713,7 @@ func _on_loose_model_dead_changed(node: Node3D, dead: bool) -> void:
 		_clear_unit_status_tokens(node, gu)
 	else:
 		_redraw_unit_tokens(gu)
+	_update_caster_marker(gu)
 
 
 func _update_wound_marker(model: ModelInstance) -> void:
@@ -1745,17 +1748,25 @@ func _on_casts_changed(unit: GameUnit, _new_casts: int) -> void:
 		network_manager.broadcast_unit_casts(unit)
 
 
-## Updates or creates a caster point marker (purple disc) next to a unit's first model.
+## Updates or creates the caster point marker (purple disc) on the chosen Caster Group model, or the first model of
+## every other caster unit.
 func _update_caster_marker(unit: GameUnit) -> void:
 	if unit.models.is_empty():
 		return
 
-	var model = unit.models[0]
-	if not model.node or not is_instance_valid(model.node):
-		return
-
 	var is_active = unit.is_caster()
-	_update_token(model.node, unit, "CasterMarker", is_active, unit.casts_current)
+	var chosen: ModelInstance = null
+	if is_active and unit.caster_group_eligible():
+		chosen = CasterGroupPick.bearer_model(unit)
+	if is_active and (chosen == null or chosen.node == null or not is_instance_valid(chosen.node)):
+		var alive := unit.get_alive_models()
+		chosen = alive[0] if not alive.is_empty() else null
+	for model in unit.models:
+		if model.node and is_instance_valid(model.node) and model != chosen:
+			_update_token(model.node, unit, "CasterMarker", false)
+	if not is_active or chosen == null or not chosen.node or not is_instance_valid(chosen.node):
+		return
+	_update_token(chosen.node, unit, "CasterMarker", true, unit.casts_current)
 
 
 ## Public method to initialize caster marker for a unit after import.
@@ -2390,6 +2401,7 @@ func _update_token(model_node: Node3D, unit: GameUnit, marker_name: String, is_a
 		_reposition_all_tokens(model_node, unit, marker_name)
 	else:
 		_reposition_all_tokens(model_node, unit)
+	PhotoView.mark_tree(existing_marker)
 
 
 # ===== Marker Dialog Network Broadcasts =====
@@ -2770,6 +2782,7 @@ func _render_special_weapon_ring(model: ModelInstance) -> void:
 			_create_ring_divider(ring_root, base_radius - band, base_radius, center - seg / 2.0, divider_color)
 
 	model.node.add_child(ring_root)
+	PhotoView.mark_tree(ring_root)
 
 
 ## Colour of a unit's bases (player colour), used so the ring matches the base.
@@ -3079,7 +3092,7 @@ func _begin_disembark_ghost(unit: GameUnit) -> void:
 		return
 	if not _transport_activation_open(unit, "disembark"):
 		return
-	if DisplayServer.get_name() == "headless":
+	if DisplayServer.get_name() == "headless" or RegimentExitTable.is_block(army_manager, unit):   # the ghost hangs loose models only
 		_disembark_unit(unit)
 		return
 	var spots: Array = army_manager.disembark_positions(tr, unit)
@@ -3154,6 +3167,10 @@ func _disembark_unit(unit: GameUnit, override_spots: Array = []) -> void:
 		return
 	if not _transport_activation_open(unit, "disembark"):
 		return
+	if RegimentExitTable.is_block(army_manager, unit):
+		override_spots = RegimentExitTable.leave(get_node_or_null("/root/Main"), unit, tr)
+		if override_spots.is_empty():
+			return
 	if army_manager.set_unit_embarked(unit, null, false, Vector3.INF, override_spots):
 		var economy := _activation_economy_on()
 		# #209 correction (maintainer rules check): exiting is "any move action" (p.15) and an
@@ -3310,7 +3327,7 @@ func _on_transport_cargo_spilled(transport: GameUnit, spilled: Array) -> void:
 		_transport_log(msg)
 	for u in spilled:
 		var unit := u as GameUnit
-		if unit == null or _is_ai_unit(unit) or DisplayServer.get_name() == "headless" \
+		if unit == null or _is_ai_unit(unit) or DisplayServer.get_name() == "headless" or RegimentExitTable.is_block(army_manager, unit) \
 				or (network_manager != null and network_manager.is_multiplayer_active() \
 				and int(unit.unit_properties.get("player_id", 1)) != network_manager.get_my_player_slot()):
 			continue

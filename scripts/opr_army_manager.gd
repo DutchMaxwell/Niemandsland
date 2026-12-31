@@ -522,6 +522,8 @@ func form_regiment(game_unit) -> Regiment:
 ## without redistributing the wounds or including an attached Hero.
 func refresh_regiment_pool(unit_id: String, forming := false) -> void:
 	var regiment := regiments.get(unit_id) as Regiment
+	if regiment != null and not forming:   # the last wound of a figure on its tray, which nobody parks (`set_loose_model_dead`)
+		_spill_destroyed_transport(regiment.game_unit)
 	if regiment == null or (not forming and AiActRecorder.rules_epoch < AiActRecorder.EPOCH_AOFR_BLOCK_MOVE):
 		return
 	var game_unit := regiment.game_unit as GameUnit
@@ -972,6 +974,7 @@ func apply_regiment_wounds(regiment: Regiment, wounds_taken: int, picked = null,
 			RegimentTray.broadcast_poses(network_manager, gu.get_alive_models())
 	if taken != taken_before and (broadcast or not said):
 		regiment_wounds_applied.emit(gu.get_name(), taken - taken_before, pool - taken, pool)
+	_spill_destroyed_transport(gu)
 
 
 ## Apply the host's casualty mask and counter. A snapshot already carries the exact formation.
@@ -1258,6 +1261,7 @@ func _add_tray_border(tray: Node3D, tray_size: Vector2, border_color: Color) -> 
 		border_instance.material_override = border_material
 		border_instance.position = positions[i]
 		tray.add_child(border_instance)
+		PhotoView.mark(border_instance)
 
 
 ## Add the Ambush/Scout deployment band to a tray. Reserves the tray's near (-Z) third, split at
@@ -1296,6 +1300,7 @@ func _add_ambush_scout_band(tray: Node3D, bounds: Vector2, divider_color: Color)
 	divider_instance.material_override = divider_material
 	divider_instance.position = Vector3(0.0, BAND_DIVIDER_Y, band_z_mid)
 	tray.add_child(divider_instance)
+	PhotoView.mark(divider_instance)
 
 	# (c) Two small flat labels anchored BOTTOM-LEFT in each half (fixed orientation, no camera-follow).
 	# Bottom (the near +Z edge) so they clear the minis, which fill the band from the inner (-Z) edge.
@@ -1326,6 +1331,7 @@ func _add_band_tint_quad(tray: Node3D, size: Vector2, local_pos: Vector3, color:
 	mesh_instance.material_override = material
 	mesh_instance.position = local_pos
 	tray.add_child(mesh_instance)
+	PhotoView.mark(mesh_instance)
 
 
 ## One small flat band label parented under `tray` (tray-local pos). Lies flat (billboard off, -90°
@@ -1431,6 +1437,7 @@ static func build_tray_group_header(tray: Node3D, text: String) -> Label3D:
 	label.pixel_size = BAND_LABEL_PIXEL_SIZE
 	label.rotation_degrees = Vector3(-90.0, 0.0, 0.0)  # flat, fixed orientation (no camera-follow)
 	tray.add_child(label)
+	PhotoView.mark(label)
 	return label
 
 
@@ -3557,8 +3564,11 @@ func set_unit_embarked(unit: GameUnit, transport: GameUnit, embarked: bool,
 			transport = t
 		# #210: the cursor-placement ghost hands PLAYER-CHOSEN spots in (already validated
 		# against the fully-within-6" zone + overlap); without them the auto-placer decides.
-		exit_spots = override_spots if not override_spots.is_empty() \
-				else disembark_positions(transport, unit, exit_toward)
+		exit_spots = override_spots
+		if exit_spots.is_empty() and RegimentExitTable.is_block(self, unit):   # without room it takes `return_spots`, where its tray still is
+			exit_spots = RegimentExitTable.stand(get_node_or_null("/root/Main"), unit, transport, exit_toward)
+		elif exit_spots.is_empty():
+			exit_spots = disembark_positions(transport, unit, exit_toward)
 		unit.unit_properties.erase("embarked_in")
 		var cargo2: Array = transport.unit_properties.get("cargo_unit_ids", [])
 		cargo2.erase(unit.unit_id)
@@ -3626,6 +3636,8 @@ func disembark_positions(transport: GameUnit, unit: GameUnit, exit_toward: Vecto
 
 ## Solo uses the complete core formation or stays aboard. Manual exits and spills keep their placer.
 func solo_disembark_positions(transport: GameUnit, unit: GameUnit, exit_toward: Vector3) -> Array:
+	if transport != null and unit != null and RegimentExitTable.is_block(self, unit):
+		return RegimentExitTable.leave(get_node_or_null("/root/Main"), unit, transport, exit_toward)
 	return _exit_positions(transport, unit, exit_toward, true)
 
 

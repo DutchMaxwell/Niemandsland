@@ -152,6 +152,7 @@ static func build_base(
 		ring.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		ring.set_meta(SHARED_MATERIAL_META, true)
 		root.add_child(ring)
+		PhotoView.mark(ring)
 
 	return root
 

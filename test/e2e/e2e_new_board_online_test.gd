@@ -294,6 +294,21 @@ func test_a_waiting_question_goes_with_the_hosts_link() -> void:
 	assert_array(_sent("answer_new_board")).is_empty()
 
 
+## The host's own link is lost while its board question stands: the question and the open vote go with it.
+func test_the_hosts_own_lost_link_forgets_its_board_question() -> void:
+	_host([2, 3])
+	await _says(2, "propose_new_board", {"board": _other()})
+	assert_int(_cards().size()).is_equal(1)
+	var id: int = int(_sent("ask_new_board")[0]["id"])
+	_t.main._on_relay_connection_lost()
+	await _t.runner.simulate_frames(3)
+	assert_array(_cards()).override_failure_message("the board question outlived the host's link").is_empty()
+	assert_dict(_t.main._board_vote._open).override_failure_message("a late answer still counts").is_empty()
+	await _says(2, "answer_new_board", {"id": id, "why": ""})
+	await _says(3, "answer_new_board", {"id": id, "why": ""})
+	assert_array(_sent("settle_new_board")).override_failure_message("an answer after the loss settled the board").is_empty()
+
+
 ## The host asks a guest whose table is still being built. Returns what ends the build.
 func _asked_while_it_builds() -> Callable:
 	_guest()

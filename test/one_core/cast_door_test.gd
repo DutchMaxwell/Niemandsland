@@ -118,6 +118,8 @@ func _run(spell: Dictionary, seed: int, mode: String, opts := {}) -> Dictionary:
 	if opts.has("caster_tough"):   # a Tough caster: its Dangerous test can wound it without killing it
 		spec = spec.merged({"tough": int(opts["caster_tough"])}, true)
 	var caster := ParityTable._make_unit(_main, spec, RIFLE if shoot else STAFF)   # `faction`: the book the caster's spell comes from (utility spells live in other factions)
+	if opts.has("caster_wounds"):   # a wounded caster: Mend has a patient, the wounds count for the end-of-activation morale test
+		(caster.models[0] as ModelInstance).wounds_current = int(opts["caster_wounds"])
 	var foe := ParityTable._make_unit(_main, FOE.merged({"models": int(opts.get("foe_models", 6)),
 		"tough": int(opts.get("foe_tough", 1))}, true), {})
 	if bool(opts.get("fizzle", false)):
@@ -125,9 +127,16 @@ func _run(spell: Dictionary, seed: int, mode: String, opts := {}) -> Dictionary:
 	var foe_start: Vector3 = (foe.models[0] as ModelInstance).node.global_position
 	var painted := {}   # a Dangerous block under the caster: the core rolls the test from the captured board
 	var dangerous := 0
+	var advance := bool(opts.get("advance", false))
+	if advance:   # paint the Dangerous ground where the Advance ends, then put the caster back for the capture
+		for m in caster.models:
+			(m as ModelInstance).node.global_position += Vector3(5.0 * 0.0254, 0.0, 0.0)
 	if bool(opts.get("dangerous", false)):
 		painted = Harness._paint_cover(_main, caster, _main.terrain_overlay.TerrainType.DANGEROUS)
 		dangerous = OPRArmyManager.dangerous_dice_for(caster)
+	if advance:
+		for m in caster.models:
+			(m as ModelInstance).node.global_position -= Vector3(5.0 * 0.0254, 0.0, 0.0)
 	var on_self: bool = str((spell["target"] as Dictionary)["side"]) == "friendly"
 	var cast := {"caster": caster, "caster_unit": caster, "name": str(spell["name"]), "spell": spell,
 		"targets": [caster] if on_self else [foe], "boost": 0, "interference": 0, "base_target": 4, "threshold": int(spell["threshold"]),
@@ -136,6 +145,9 @@ func _run(spell: Dictionary, seed: int, mode: String, opts := {}) -> Dictionary:
 	var report := {"action": AiDecision.Action.HOLD, "moved": false, "casts": [cast]}
 	if bool(opts.get("rush", false)):   # the planner's Rush: 8 in away from the foe (the table has moved it; the capture below is the start)
 		report["action"] = AiDecision.Action.RUSH
+		report["moved"] = true
+	if bool(opts.get("advance", false)):   # the planner's Advance: 5 in toward the foe (the capture below is the start)
+		report["action"] = AiDecision.Action.ADVANCE
 		report["moved"] = true
 	if bool(opts.get("charge", false)):   # a charging caster: casts before its charge, an action the one call does not take
 		report["action"] = AiDecision.Action.CHARGE
@@ -157,6 +169,10 @@ func _run(spell: Dictionary, seed: int, mode: String, opts := {}) -> Dictionary:
 		for m in caster.models:
 			(m as ModelInstance).node.global_position += Vector3(-8.0 * 0.0254, 0.0, 0.0)
 		caster.unit_properties["moved_round"] = _main.opr_army_manager.current_round   # the table's own stamp of a move
+	if bool(opts.get("advance", false)):
+		for m in caster.models:
+			(m as ModelInstance).node.global_position += Vector3(5.0 * 0.0254, 0.0, 0.0)
+		caster.unit_properties["moved_round"] = _main.opr_army_manager.current_round
 	_main._solo_act_flags = _main._solo_unit_flags()   # the AI body's own, taken before the Dangerous test
 	var pre_path := "user://cast_door_pre.jsonl"
 	AiActRecorder._stream = FileAccess.open(pre_path, FileAccess.WRITE)
@@ -212,7 +228,7 @@ func _run(spell: Dictionary, seed: int, mode: String, opts := {}) -> Dictionary:
 		"mods": Harness._spell_state(_main, [caster, foe]), "tokens": caster.casts_current, "pre": pre,
 		"takes": out_takes, "marked": out_marked, "ids": [caster.unit_id, foe.unit_id], "flags_left": SoloHarness.flags_handed_over(_main),
 		"marker": str((disc as Label3D).text) if disc is Label3D else "", "caster_wounds": Harness._final([caster]),
-		"foe_moved_in": ((foe.models[0] as ModelInstance).node.global_position - foe_start).length() / 0.0254, "core_ran": CoreActivation.ai_runs - runs_before, "cards": cards,
+		"foe_moved_in": ((foe.models[0] as ModelInstance).node.global_position - foe_start).length() / 0.0254, "core_ran": CoreActivation.ai_runs - runs_before, "cards": cards, "shots": shots.size(),
 		"sub_taken": CoreActivation.cast_sub_taken - int(subs_before[0]), "fallbacks": CoreActivation.cast_fallbacks - int(subs_before[1]), "ledger": AiActRecorder._ledger_of(caster).get("buffs", []).size()
 			+ AiActRecorder._ledger_of(foe).get("buffs", []).size()}
 	for gu in [caster, foe]:
@@ -305,6 +321,130 @@ func test_a_utility_spell_is_taken_by_the_door(timeout := 600000) -> void:
 	var bad: Array = await _grid(TERRIFYING_FURY, {"faction": "daemons_of_war"}, "body")
 	assert_array(bad).override_failure_message("\n".join(bad.slice(0, 2))).is_empty()
 	assert_int(CoreActivation.cast_probe_refusals).override_failure_message("a probe refused: %s" % str(CoreActivation.cast_probe_reasons)).is_equal(0)
+
+
+## A spell's own ordinary morale roll (Terrifying Fury) is not the end of the cast leg: the core goes on to the joined
+## Hero's spell, whose stage, lines and die must still be shown before the cast leg ends at the core's done.
+func test_a_spells_morale_die_does_not_end_the_cast_leg_before_a_joined_heros_spell(timeout := 300000) -> void:
+	var fury: Dictionary = SpellsRegistry.entry_for("gf", "daemons_of_war", "Terrifying Fury")
+	var flame: Dictionary = SpellsRegistry.entry_for("gf", "daemons_of_war", "Flame of Destruction")
+	assert_bool(fury.is_empty() or flame.is_empty()).override_failure_message("fixture: the daemons_of_war book lacks a spell").is_false()
+	if fury.is_empty() or flame.is_empty():
+		return
+	var bad: Array = []
+	var seen_morale := false
+	for seed in SEEDS:
+		var host := ParityTable._make_unit(_main, MYSTIC.merged({"key": "dg", "name": "Daemon",
+			"faction_folder": "daemons_of_war", "rules": ["Caster"]}, true), STAFF)
+		var hero := ParityTable._make_unit(_main, MYSTIC.merged({"key": "dh", "name": "Herald", "x_in": -1.5,
+			"faction_folder": "daemons_of_war", "rules": ["Hero", "Caster(3)"]}, true), STAFF)
+		var foe := ParityTable._make_unit(_main, FOE, {})
+		EquipmentDistributor.attach_hero_to_unit(hero, host)
+		host.casts_current = 3
+		hero.casts_current = 3
+		var casts: Array = [
+			{"caster": host, "caster_unit": host, "name": "Terrifying Fury", "spell": fury, "targets": [foe],
+				"boost": 0, "interference": 0, "base_target": 4, "threshold": int(fury["threshold"]), "owner_label": "AI (Daemon)",
+				"interference_open": false, "boost_sources": [], "interference_sources": [], "conduit": null, "conduit_shaken": [], "pools": []},
+			{"caster": hero, "caster_unit": host, "name": "Flame of Destruction", "spell": flame, "targets": [foe],
+				"boost": 0, "interference": 0, "base_target": 4, "threshold": int(flame["threshold"]), "owner_label": "AI (Herald)",
+				"interference_open": false, "boost_sources": [], "interference_sources": [], "conduit": null, "conduit_shaken": [], "pools": []},
+		]
+		host.spend_caster_points(int(fury["threshold"]))
+		hero.spend_caster_points(int(flame["threshold"]))
+		RoundSpellHelper.clear_spell_tokens(_main)
+		var lines: Array = []
+		var tap := Harness._line_tap(lines)
+		_main.battle_log.entry_added.connect(tap)
+		CoreShadow.tap.clear()
+		CoreShadow.tapping = true
+		_rec.calls.clear()
+		_main.seed_tray_rng(seed)
+		var ok: bool = await CoreActivation.run_casts(_main, host, {"casts": casts})
+		CoreShadow.tapping = false
+		_main.battle_log.entry_added.disconnect(tap)
+		var rolls: Array = CoreShadow.tap.duplicate()
+		CoreShadow.tap.clear()
+		if rolls.any(func(r: Dictionary) -> bool: return str(r["kind"]) == "morale"):
+			seen_morale = true
+		var hero_stage: bool = _rec.calls.any(func(c: String) -> bool: return c.begins_with("begin Herald casts Flame of Destruction"))
+		var cast_dice := rolls.filter(func(r: Dictionary) -> bool: return str(r["leg"]) == "cast").size()
+		if not ok or not hero_stage or cast_dice != 2:
+			bad.append("seed %d: ok %s, hero stage %s, cast dice %d, calls %s, rolls %s, lines %s" % [
+				seed, ok, hero_stage, cast_dice, str(_rec.calls), str(rolls), str(lines)])
+		for gu in [host, hero, foe]:
+			SoloHarness.set_spell_mods(_main, gu as GameUnit, [])
+		RoundSpellHelper.clear_spell_tokens(_main)
+		Harness._free_units(_main, [host, hero, foe])
+		await _main.get_tree().process_frame
+	assert_bool(seen_morale).override_failure_message("fixture: no seed asked the Terrifying Fury morale die").is_true()
+	assert_array(bad).override_failure_message("\n".join(bad.slice(0, 2))).is_empty()
+
+
+## The Dangerous wounds' end-of-activation morale test is not part of the cast show: a Tough(3) caster moves through Dangerous
+## terrain, survives two ones and a six on one wound, casts its buff, and the cast closes before the morale test is shown.
+func test_the_cast_closes_before_the_dangerous_morale_test(timeout := 300000) -> void:
+	var seed := 496
+	var trace_tap := func(line: Dictionary) -> void: _rec.calls.append("log " + str(line["text"]))
+	_main.battle_log.entry_added.connect(trace_tap)
+	var door := await _run(TERROR_SEEKER, seed, "run_ai", {"dangerous": true, "caster_tough": 3, "advance": true})
+	_main.battle_log.entry_added.disconnect(trace_tap)
+	var danger: Array = (door["rolls"] as Array).filter(func(r: String) -> bool:
+		if not r.contains("|dangerous|"):
+			return false
+		var f: Array = r.get_slice("|", 4).split(",")
+		f.sort()
+		return f == ["1", "1", "6"])
+	var cast_ok: bool = (door["rolls"] as Array).any(func(r: String) -> bool:
+		if not r.begins_with("cast|"):
+			return false
+		var p := r.split("|")
+		return p.size() >= 5 and int(p[4].split(",")[0]) >= int(p[2].get_slice("x", 1).trim_suffix("+"))
+	)
+	assert_bool(not danger.is_empty() and cast_ok).override_failure_message("fixture seed %d: rolls %s" % [seed, str(door["rolls"])]).is_true()
+	if danger.is_empty() or not cast_ok:
+		return
+	var calls: Array = door["cards"]
+	var begin_i: int = calls.find("begin Mystic casts Terror Seeker")
+	var end_i := -1
+	if begin_i >= 0:
+		for i in range(begin_i + 1, calls.size()):
+			if str(calls[i]) == "end":
+				end_i = i
+				break
+	var morale_i := -1
+	for i in calls.size():
+		if str(calls[i]).begins_with("log ") and str(calls[i]).to_lower().contains("morale"):
+			morale_i = i
+			break
+	assert_bool(begin_i >= 0 and end_i >= 0 and morale_i >= 0 and end_i < morale_i).override_failure_message(
+		"seed %d: cast begin %d end %d, morale line %d, calls %s" % [seed, begin_i, end_i, morale_i, str(calls)]).is_true()
+
+
+## A spell's own ordinary morale die belongs under the cast; it must not be presented as the volley's result and eat its toast.
+func test_a_spell_morale_die_keeps_the_volleys_result_toast(timeout := 300000) -> void:
+	var seed := 5
+	var door := await _run(TERRIFYING_FURY, seed, "run_ai", {"faction": "daemons_of_war", "shoot": true})
+	var morale: Array = (door["rolls"] as Array).filter(func(r: String) -> bool: return r.contains("|morale|"))
+	var attacks: Array = (door["rolls"] as Array).filter(func(r: String) -> bool:
+		return r.contains("|attack|") and not r.begins_with("cast|"))
+	var hit := false
+	for r: String in attacks:
+		var parts: PackedStringArray = r.split("|")
+		if parts.size() < 5:
+			continue
+		var target := int(parts[2].get_slice("x", 1).trim_suffix("+"))
+		for face: String in parts[4].split(","):
+			hit = hit or int(face) >= target
+	assert_bool(not morale.is_empty() and hit).override_failure_message("fixture seed %d: rolls %s" % [seed, str(door["rolls"])]).is_true()
+	if morale.is_empty() or not hit:
+		return
+	var result: Array = (door["cards"] as Array).filter(func(c: String) -> bool: return c.begins_with("phase Result"))
+	var kept: bool = result.any(func(c: String) -> bool:
+		return c.contains("toast Foe: ") and not c.contains("toast Foe: 0 hits"))
+	var spell_leg: bool = morale.all(func(r: String) -> bool: return r.begins_with("spell|"))
+	assert_bool(kept and spell_leg).override_failure_message(
+		"seed %d: shots %s, morale %s, result cards %s, cards %s, rolls %s" % [seed, str(door["shots"]), str(morale), str(result), str(door["cards"]), str(door["rolls"])]).is_true()
 
 
 ## Deep Hypnosis (GF Soul-Snatcher Cults v3.6.1: the target must take a Morale Test; if it fails, you
@@ -726,6 +866,9 @@ func test_a_casting_unit_with_a_pre_attack_beat_is_taken_in_core_order() -> void
 	var lines: Array = []
 	var tap := Harness._line_tap(lines)
 	_main.battle_log.entry_added.connect(tap)
+	_rec.calls.clear()
+	var trace_tap := func(line: Dictionary) -> void: _rec.calls.append("log " + str(line["text"]))
+	_main.battle_log.entry_added.connect(trace_tap)
 	CoreShadow.tap.clear()
 	CoreShadow.tapping = true
 	_main.seed_tray_rng(0)
@@ -733,6 +876,8 @@ func test_a_casting_unit_with_a_pre_attack_beat_is_taken_in_core_order() -> void
 	var res: Dictionary = await SoloHarness.ai_cast_and_beats(_main, mender, report, h)
 	CoreShadow.tapping = false
 	_main.battle_log.entry_added.disconnect(tap)
+	_main.battle_log.entry_added.disconnect(trace_tap)
+	var calls: Array = _rec.calls.duplicate()
 	var rolls: Array = CoreShadow.tap.duplicate()
 	CoreShadow.tap.clear()
 	var wounds_after: int = (mender.models[1] as ModelInstance).wounds_current
@@ -751,6 +896,21 @@ func test_a_casting_unit_with_a_pre_attack_beat_is_taken_in_core_order() -> void
 		if mend_idx < 0 and int(r.get("count", 0)) == 1 and int(r.get("target", 0)) == 1:
 			mend_idx = i
 	assert_bool(cast_idx >= 0 and mend_idx > cast_idx).override_failure_message("expected cast roll before Mend roll, got %s" % [rolls]).is_true()
+	var mend_leg := str((rolls[mend_idx] as Dictionary).get("leg", "")) if mend_idx >= 0 else ""
+	assert_bool(mend_leg != "spell").override_failure_message("Mend's die is not part of the cast: %s" % str(rolls)).is_true()
+	var begin_i: int = calls.find("begin Mender casts Protective Dome")
+	var end_i := -1
+	if begin_i >= 0:
+		for i in range(begin_i + 1, calls.size()):
+			if str(calls[i]) == "end":
+				end_i = i
+				break
+	var mend_line_i := -1
+	for i in calls.size():
+		if str(calls[i]).begins_with("log ") and str(calls[i]).contains("Mend:"):
+			mend_line_i = i
+			break
+	assert_bool(begin_i >= 0 and end_i >= 0 and mend_line_i > end_i).override_failure_message("the cast must close before Mend: begin %d end %d Mend line %d calls %s" % [begin_i, end_i, mend_line_i, str(calls)]).is_true()
 	assert_int(lines.filter(func(l: String) -> bool: return l.contains("Mend:")).size()).is_equal(1)
 	assert_int(wounds_after).override_failure_message("Mend must heal the wounded Tough model").is_greater(1)
 
@@ -845,3 +1005,261 @@ func test_a_casting_buff_record_counts_for_its_own_model_alone() -> void:
 	SoloHarness.set_spell_mods(_main, host, [])
 	Harness._free_units(_main, [host, hero])
 	assert_array(nets).override_failure_message("host, Hero: %s" % str(nets)).is_equal([1, 0])
+
+
+const CEREBRAL_TRAUMA := {"name": "Cerebral Trauma", "threshold": 3, "range_in": 24, "needs_los": true,
+	"target": {"side": "enemy", "count": 1, "kind": "unit"},
+	"effect": {"kind": "damage", "hits": 6, "weapon_rules": ["AP(1)", "Smash"]}}
+const ROT_WAVE := {"name": "Rot Wave", "threshold": 2, "range_in": 18, "needs_los": true,
+	"target": {"side": "enemy", "count": 1, "kind": "unit"},
+	"effect": {"kind": "damage", "hits": 4, "weapon_rules": []}}
+
+
+## The first seed (from 1) whose tray dice open with `want`: an int is an exact face, a Callable(face) -> bool a condition.
+## `_run` reseeds the tray with it, so a case's roll sequence is exact instead of searched seed by seed.
+func _seed_where(want: Array) -> int:
+	for s in range(1, 500000):
+		var rng := RandomNumberGenerator.new()
+		rng.seed = s
+		var ok := true
+		for w in want:
+			var d := rng.randi_range(1, 6)
+			ok = (d == int(w)) if w is int else bool((w as Callable).call(d))
+			if not ok:
+				break
+		if ok:
+			return s
+	return 0
+
+
+## The toast a stage card was recorded with (`phase <title> | announce <n> | toast <text> | lines <..>`).
+func _toast_of(card: String) -> String:
+	var i := card.find(" | toast ")
+	if i < 0:
+		return ""
+	var rest := card.substr(i + " | toast ".length())
+	var j := rest.find(" | ")
+	return rest if j < 0 else rest.substr(0, j)
+
+
+## The Effect cards' toasts of `spell`'s damage cast, in order.
+func _effect_toasts(cards: Array, spell: String) -> Array:
+	var out: Array = []
+	for c in cards:
+		var card := str(c)
+		if card.begins_with("phase Effect") and _toast_of(card).begins_with(spell + ": "):
+			out.append(_toast_of(card))
+	return out
+
+
+## The battle-log lines that show a dead model landing a second time under the dice (a cast landing landed twice).
+func _twice_landed(lines: Array) -> Array:
+	return lines.filter(func(l: Variant) -> bool: return str(l).contains("left the table under the dice"))
+
+
+## The reader's board: a damage cast that ends its reply (no line follows the cast) still shows the real loss in its toast -
+## the core marks the reply's cast landings (`cast_landings`) and the close lands exactly those before the toast.
+func test_a_cast_that_ends_its_reply_shows_its_losses_in_the_toast() -> void:
+	var seed := _seed_where([func(f: int) -> bool: return f >= 4,
+		func(f: int) -> bool: return f < 6, 6, 6, 6, 6, 6])   # cast passes; of 6 saves at 6+ (AP 2) one fails (1..5), five are sixes
+	assert_int(seed).override_failure_message("no seed rolls the fixture's dice").is_greater(0)
+	var door := await _run(PSYCHIC_BLAST, seed, "run_ai", {"foe_models": 10})
+	var why := "seed %d: rolls %s\nlines %s\ncards %s" % [seed, str(door["rolls"]), str(door["lines"]), str(door["cards"])]
+	assert_int(int((door["final"] as Array)[1]["alive"])).override_failure_message("fixture, one model falls:\n" + why).is_equal(9)
+	var toasts: Array = _effect_toasts(door["cards"], "Psychic Blast")
+	assert_int(toasts.size()).override_failure_message("one Effect card:\n" + why).is_equal(1)
+	if toasts.size() == 1:
+		assert_str(str(toasts[0])).override_failure_message(why).is_equal("Psychic Blast: 6 hits → 1 wound land — Foe loses 1 model")
+	assert_array(_twice_landed(door["lines"])).override_failure_message(why).is_empty()
+
+
+## A damage cast with every save made still says zero losses (the toast reads the landed models, not a guess).
+func test_a_cast_without_a_loss_still_says_zero_models() -> void:
+	var seed := _seed_where([func(f: int) -> bool: return f >= 4,
+		func(f: int) -> bool: return f >= 4, func(f: int) -> bool: return f >= 4,
+		func(f: int) -> bool: return f >= 4, func(f: int) -> bool: return f >= 4])   # cast passes; all 4 saves at 4+ pass
+	assert_int(seed).override_failure_message("no seed rolls the fixture's dice").is_greater(0)
+	var door := await _run(ROT_WAVE, seed, "run_ai", {"faction": "plague_disciples", "foe_models": 10})
+	var why := "seed %d: rolls %s\nlines %s\ncards %s" % [seed, str(door["rolls"]), str(door["lines"]), str(door["cards"])]
+	assert_int(int((door["final"] as Array)[1]["alive"])).override_failure_message("fixture, no model falls:\n" + why).is_equal(10)
+	var toasts: Array = _effect_toasts(door["cards"], "Rot Wave")
+	assert_int(toasts.size()).override_failure_message("one Effect card:\n" + why).is_equal(1)
+	if toasts.size() == 1:
+		assert_str(str(toasts[0])).override_failure_message(why).is_equal("Rot Wave: 4 hits → 0 wounds land — Foe loses 0 models")
+	assert_array(_twice_landed(door["lines"])).override_failure_message(why).is_empty()
+
+
+## A Mend heal follows the cast in the same reply (the cast closes inside the line loop): the toast counts the cast's own
+## landings alone and the heal still lands, once.
+func test_a_mend_heal_after_the_cast_keeps_the_toasts_losses() -> void:
+	var seed := _seed_where([func(f: int) -> bool: return f >= 4,
+		func(f: int) -> bool: return f < 5, func(f: int) -> bool: return f >= 5, func(f: int) -> bool: return f >= 5,
+		func(f: int) -> bool: return f >= 5, func(f: int) -> bool: return f >= 5,
+		func(f: int) -> bool: return f >= 5])   # cast passes; one save at 5+ (AP 1) fails, five pass
+	assert_int(seed).override_failure_message("no seed rolls the fixture's dice").is_greater(0)
+	var door := await _run(CEREBRAL_TRAUMA, seed, "run_ai", {"faction": "battle_brothers", "rules": ["Caster", "Mend"],
+		"caster_tough": 3, "caster_wounds": 1, "foe_models": 10})
+	var why := "seed %d: rolls %s\nlines %s\ncards %s" % [seed, str(door["rolls"]), str(door["lines"]), str(door["cards"])]
+	var mend: Array = (door["lines"] as Array).filter(func(l: Variant) -> bool: return str(l).contains("Mend: Mystic heals"))
+	assert_int(mend.size()).override_failure_message("fixture, one heal line:\n" + why).is_equal(1)
+	assert_int(int((door["final"] as Array)[1]["alive"])).override_failure_message("fixture, one model falls:\n" + why).is_equal(9)
+	assert_int(int((door["caster_wounds"] as Array)[0]["wounds"])).override_failure_message("the heal lands:\n" + why).is_greater(1)
+	var toasts: Array = _effect_toasts(door["cards"], "Cerebral Trauma")
+	assert_int(toasts.size()).override_failure_message("one Effect card:\n" + why).is_equal(1)
+	if toasts.size() == 1:
+		assert_str(str(toasts[0])).override_failure_message(why).is_equal("Cerebral Trauma: 6 hits → 1 wound land — Foe loses 1 model")
+	assert_array(_twice_landed(door["lines"])).override_failure_message(why).is_empty()
+
+
+## A cast that wipes its target: the loss asks no morale die, so the reply that lands it is the one that ends the cast, and
+## the early landing at the mark is what puts the loss in the toast (red with that landing taken out).
+func test_a_cast_that_wipes_its_target_shows_the_losses_in_the_toast() -> void:
+	var seed := _seed_where([func(f: int) -> bool: return f >= 4,
+		func(f: int) -> bool: return f < 6, func(f: int) -> bool: return f < 6, func(f: int) -> bool: return f < 6,
+		func(f: int) -> bool: return f < 6, func(f: int) -> bool: return f < 6, func(f: int) -> bool: return f < 6])   # cast passes; all six saves at 6+ (AP 2) fail
+	assert_int(seed).override_failure_message("no seed rolls the fixture's dice").is_greater(0)
+	var door := await _run(PSYCHIC_BLAST, seed, "run_ai", {"foe_models": 1})
+	var why := "seed %d: rolls %s\nlines %s\ncards %s" % [seed, str(door["rolls"]), str(door["lines"]), str(door["cards"])]
+	var morale: Array = (door["lines"] as Array).filter(func(l: Variant) -> bool: return str(l).contains("morale"))
+	assert_array(morale).override_failure_message("fixture, a dead target asks no morale die:\n" + why).is_empty()
+	assert_int(int((door["final"] as Array)[1]["alive"])).override_failure_message("fixture, the last model falls:\n" + why).is_equal(0)
+	var toasts: Array = _effect_toasts(door["cards"], "Psychic Blast")
+	assert_int(toasts.size()).override_failure_message("one Effect card:\n" + why).is_equal(1)
+	if toasts.size() == 1:
+		assert_str(str(toasts[0])).override_failure_message(why).is_equal("Psychic Blast: 6 hits → 1 wound land — Foe loses 1 model")
+	assert_array(_twice_landed(door["lines"])).override_failure_message(why).is_empty()
+
+
+## Two casters in one activation (a host and its joined hero): each cast's toast shows its own loss, the first cast's
+## landing is not landed again at the second close, and the last close lands the last cast's casualties before its toast.
+func test_two_casters_in_one_activation_each_show_their_own_losses() -> void:
+	var seed := _seed_where([func(f: int) -> bool: return f >= 4,
+		func(f: int) -> bool: return f < 4, func(f: int) -> bool: return f >= 4, func(f: int) -> bool: return f >= 4,
+		func(f: int) -> bool: return f >= 4,
+		func(f: int) -> bool: return f >= 4,
+		func(f: int) -> bool: return f < 4, func(f: int) -> bool: return f < 4, func(f: int) -> bool: return f >= 4,
+		func(f: int) -> bool: return f >= 4])   # cast 1 passes and kills one, cast 2 passes and kills two (saves at 4+)
+	assert_int(seed).override_failure_message("no seed rolls the fixture's dice").is_greater(0)
+	var host := ParityTable._make_unit(_main, MYSTIC.merged({"key": "lead", "name": "Elder",
+		"faction_folder": "plague_disciples"}, true), STAFF)
+	var hero := ParityTable._make_unit(_main, MYSTIC.merged({"key": "sh", "name": "Shaman", "x_in": -1.5,
+		"faction_folder": "plague_disciples", "rules": ["Hero", "Caster"]}, true), STAFF)
+	var foe := ParityTable._make_unit(_main, FOE.merged({"models": 10}, true), {})
+	EquipmentDistributor.attach_hero_to_unit(hero, host)
+	host.casts_current = 3
+	hero.casts_current = 3
+	var casts: Array = []
+	for c in [host, hero]:
+		casts.append({"caster": c, "caster_unit": host, "name": "Rot Wave", "spell": ROT_WAVE, "targets": [foe],
+			"boost": 0, "interference": 0, "base_target": 4, "threshold": int(ROT_WAVE["threshold"]),
+			"owner_label": "AI (%s)" % (c as GameUnit).get_name(), "interference_open": false, "boost_sources": [],
+			"interference_sources": [], "conduit": null, "conduit_shaken": [], "pools": []})
+	host.spend_caster_points(int(ROT_WAVE["threshold"]))
+	hero.spend_caster_points(int(ROT_WAVE["threshold"]))
+	RoundSpellHelper.clear_spell_tokens(_main)
+	var lines: Array = []
+	var tap := Harness._line_tap(lines)
+	_main.battle_log.entry_added.connect(tap)
+	CoreShadow.tap.clear()
+	CoreShadow.tapping = true
+	_rec.calls.clear()
+	_main.seed_tray_rng(seed)
+	var ok: bool = await CoreActivation.run_casts(_main, host, {"casts": casts})
+	CoreShadow.tapping = false
+	_main.battle_log.entry_added.disconnect(tap)
+	var rolls: Array = CoreShadow.tap.duplicate()
+	CoreShadow.tap.clear()
+	var cards: Array = _rec.calls.duplicate()
+	var foe_alive := foe.get_alive_count()
+	for gu in [host, hero, foe]:
+		SoloHarness.set_spell_mods(_main, gu as GameUnit, [])
+	RoundSpellHelper.clear_spell_tokens(_main)
+	Harness._free_units(_main, [host, hero, foe])
+	await _main.get_tree().process_frame
+	var why := "seed %d: ok %s\nrolls %s\nlines %s\ncards %s" % [seed, ok, str(rolls), str(lines), str(cards)]
+	assert_bool(ok).override_failure_message("the casts did not run:\n" + why).is_true()
+	assert_int(foe_alive).override_failure_message("fixture, three models fall:\n" + why).is_equal(7)
+	var toasts: Array = _effect_toasts(cards, "Rot Wave")
+	assert_int(toasts.size()).override_failure_message("one Effect card per cast:\n" + why).is_equal(2)
+	if toasts.size() == 2:
+		assert_str(str(toasts[0])).override_failure_message(why).is_equal("Rot Wave: 4 hits → 1 wound land — Foe loses 1 model")
+		assert_str(str(toasts[1])).override_failure_message(why).is_equal("Rot Wave: 4 hits → 2 wounds land — Foe loses 2 models")
+	assert_array(_twice_landed(lines)).override_failure_message(why).is_empty()
+
+## A profile lookup that waits: the Split placement asks for the new unit's profile while the test swaps the table.
+class SlowProfile extends OPRApiClient:
+	var profile: OPRApiClient.OPRUnit
+	var on_wait: Callable
+
+	func named_unit_profile(_book_id: String, _system: String, _faction: String, _unit_name: String, _count: int) -> OPRApiClient.OPRUnit:
+		await on_wait.call()
+		return profile
+
+
+## The last model of a human Split unit falls to the first of two casts; the table is replaced while the Split placement is
+## asked (the profile lookup waits): the new table gets no loss toast, no "resolves" and no next caster.
+func test_a_split_placement_that_waits_through_a_table_replacement_shows_nothing_on_the_new_table() -> void:
+	var seed := _seed_where([func(f: int) -> bool: return f >= 4, func(f: int) -> bool: return f < 4, 1, 1, 1,
+		func(f: int) -> bool: return f >= 4, 1, 1, 1, 1])   # cast 1 passes and one save at 4+ fails; cast 2 passes, its saves fail
+	assert_int(seed).override_failure_message("no seed rolls the fixture's dice").is_greater(0)
+	var host := ParityTable._make_unit(_main, MYSTIC.merged({"key": "lead", "name": "Elder",
+		"faction_folder": "plague_disciples"}, true), STAFF)
+	var hero := ParityTable._make_unit(_main, MYSTIC.merged({"key": "sh", "name": "Shaman", "x_in": -1.5,
+		"faction_folder": "plague_disciples", "rules": ["Hero", "Caster"]}, true), STAFF)
+	var splitter := ParityTable._make_unit(_main, FOE.merged({"key": "sp", "name": "Carrier", "models": 1,
+		"faction_folder": "daemons_of_change", "rules": ["Split(Hatchlings [3])"]}, true), {})
+	var foe := ParityTable._make_unit(_main, FOE.merged({"models": 10}, true), {})
+	EquipmentDistributor.attach_hero_to_unit(hero, host)
+	host.casts_current = 3
+	hero.casts_current = 3
+	var casts: Array = []
+	for pair in [[host, splitter], [hero, foe]]:
+		casts.append({"caster": pair[0], "caster_unit": host, "name": "Rot Wave", "spell": ROT_WAVE, "targets": [pair[1]],
+			"boost": 0, "interference": 0, "base_target": 4, "threshold": int(ROT_WAVE["threshold"]),
+			"owner_label": "AI (%s)" % (pair[0] as GameUnit).get_name(), "interference_open": false, "boost_sources": [],
+			"interference_sources": [], "conduit": null, "conduit_shaken": [], "pools": []})
+	RoundSpellHelper.clear_spell_tokens(_main)
+	var h := CoreActivation.capture(_main)
+	host.spend_caster_points(int(ROT_WAVE["threshold"]))
+	hero.spend_caster_points(int(ROT_WAVE["threshold"]))
+	var hatch := OPRApiClient.OPRUnit.new()
+	hatch.name = "Hatchlings"
+	hatch.size = 3
+	hatch.quality = 5
+	hatch.defense = 5
+	hatch.game_system = "gf"
+	hatch.base_size_round = 25
+	hatch.special_rules.assign([])
+	var at_load := [-1]
+	var slow := SlowProfile.new()
+	slow.profile = hatch
+	slow.on_wait = func() -> void:
+		at_load[0] = _rec.calls.size()
+		CoreActivation.reset_all(_main)   # another table is loaded: the core's sessions close and `_tables` goes up
+		_main.opr_army_manager.game_units.erase(splitter.unit_id)   # the old table's carrier is not on the loaded one
+		await _main.get_tree().process_frame
+	var real_api = _main.opr_army_manager.api_client
+	var slots_before: Dictionary = _main.solo_ai_slots.duplicate()
+	_main.solo_ai_slots = {}   # the carrier is a human seat's unit: its Split placement waits for its owner
+	_main.opr_army_manager.api_client = slow
+	_rec.calls.clear()
+	_main.seed_tray_rng(seed)
+	var report := {"action": AiDecision.Action.HOLD, "moved": false, "casts": casts, "cast_door": true}
+	var ok: bool = await CoreActivation.run_ai(_main, host, report, null, h, [], true)
+	_main.opr_army_manager.api_client = real_api
+	slow.free()
+	_main.solo_ai_slots = slots_before
+	var calls: Array = _rec.calls.duplicate()
+	var after: Array = calls.slice(at_load[0]) if at_load[0] >= 0 else []
+	for gu in [host, hero, splitter, foe]:
+		SoloHarness.set_spell_mods(_main, gu as GameUnit, [])
+	RoundSpellHelper.clear_spell_tokens(_main)
+	Harness._free_units(_main, [host, hero, splitter, foe])
+	await _main.get_tree().process_frame
+	var why := "seed %d: ok %s, at_load %d, calls %s" % [seed, ok, at_load[0], str(calls)]
+	assert_bool(ok).override_failure_message("the activation did not run:\n" + why).is_true()
+	assert_int(splitter.get_alive_count()).override_failure_message("fixture, the carrier's last model falls:\n" + why).is_equal(0)
+	assert_int(at_load[0]).override_failure_message("fixture, the Split placement was never asked:\n" + why).is_greater_equal(0)
+	var shown: Array = after.filter(func(c: Variant) -> bool:
+		return str(c).contains("resolves") or str(c).contains("loses") or str(c).begins_with("begin "))
+	assert_array(shown).override_failure_message("the new table got the old table's cast show: %s" % str(after)).is_empty()

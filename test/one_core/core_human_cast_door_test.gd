@@ -1305,3 +1305,77 @@ func _card(title := "Enemy spell!") -> PromptCard:
 				if c is PromptCard and (c as PromptCard).title == title:
 					return c
 	return null
+
+const POW := {"name": "Pow!", "threshold": 3, "range_in": 18, "needs_los": true,
+	"target": {"side": "enemy", "count": 1, "kind": "unit"},
+	"effect": {"kind": "damage", "hits": 6, "weapon_rules": ["Hazardous"]}}
+
+
+## The guest's transport that records the sends in order: a unit property and a model's wounds.
+class OrderNet:
+	extends FakeNet
+	var calls: Array = []
+
+	func broadcast_unit_property(_gu: GameUnit, key: String, value: Variant) -> void:
+		calls.append({"kind": "property", "key": key, "value": value})
+
+	func broadcast_model_wounds(model: ModelInstance) -> void:
+		calls.append({"kind": "wounds", "wounds": model.wounds_current})
+
+
+## The first seed whose tray dice open with a passed cast (4+), six Hazardous dice with exactly one 1, and six saves on 6+ all
+## passed (Pow! has AP 4, so only a natural 6 saves): the target loses nobody, no Morale die splits the closing reply.
+func _seed_pow_hazard() -> int:
+	var rng := RandomNumberGenerator.new()
+	for s in range(1, 500000):
+		rng.seed = s
+		if rng.randi_range(1, 6) < 4:
+			continue
+		var ones := 0
+		for i in 6:
+			if rng.randi_range(1, 6) == 1:
+				ones += 1
+		if ones != 1:
+			continue
+		var ok := true
+		for i in 6:
+			if rng.randi_range(1, 6) < 6:
+				ok = false
+				break
+		if ok:
+			return s
+	return 0
+
+
+## A guest's lone caster takes its first wound (Hazardous) in the reply that closes the cast: the host's lost-link morale debt
+## names the strength BEFORE the wound and is sent before the wound itself.
+func test_a_guests_wound_in_the_closing_reply_owes_the_morale_before_the_wound(timeout := 120000) -> void:
+	var net := OrderNet.new()
+	auto_free(net)
+	net.army_manager = _main.opr_army_manager
+	_main.network_manager = net
+	_main.radial_menu_controller.network_manager = net
+	var caster := _unit(SEER.merged({"name": "Warlock", "tough": 3, "faction_folder": "goblin_reclaimers"}, true), RIFLE)
+	(caster.models[0] as ModelInstance).wounds_current = 2
+	var foe := _unit(FOE)
+	_started(caster, ObjectManager.MovementCap.OFF, 3)
+	var seed := _seed_pow_hazard()
+	assert_int(seed).override_failure_message("no seed rolls the fixture's dice").is_greater(0)
+	_main.seed_tray_rng(seed)
+	await SoloHarness.cast(_main, caster, POW, [foe])
+	var why := "seed %d: wounds %d, calls %s" % [seed, (caster.models[0] as ModelInstance).wounds_current, str(net.calls)]
+	assert_int((caster.models[0] as ModelInstance).wounds_current).override_failure_message("fixture, one Hazardous wound lands:\n" + why).is_equal(1)
+	var owe_i := -1
+	var wound_i := -1
+	for i in net.calls.size():
+		var c: Dictionary = net.calls[i]
+		if str(c.get("kind", "")) == "property" and str(c.get("key", "")) == "morale_owed" and c.get("value") is Array:
+			owe_i = i
+		elif str(c.get("kind", "")) == "wounds" and int(c.get("wounds", -1)) == 1 and wound_i < 0:
+			wound_i = i
+	assert_int(owe_i).override_failure_message("no morale_owed send:\n" + why).is_greater_equal(0)
+	assert_int(wound_i).override_failure_message("no wound send:\n" + why).is_greater_equal(0)
+	if owe_i >= 0:
+		assert_array(net.calls[owe_i]["value"]).override_failure_message("the debt names the pre-wound strength:\n" + why).is_equal([1, 1, 2, 1])
+	if owe_i >= 0 and wound_i >= 0:
+		assert_bool(owe_i < wound_i).override_failure_message("the debt is sent before the wound:\n" + why).is_true()

@@ -5,11 +5,13 @@ extends GdUnitTestSuite
 const E2EBoot := preload("res://test/e2e/e2e_boot.gd")
 const ParityTable := preload("res://test/parity/parity_table.gd")
 const DeployFacade := preload("res://test/support/coop_deploy_facade.gd")
+const WayIn := preload("res://test/support/coop_wayin_facade.gd")
 const RollOff := preload("res://test/support/roll_off_facade.gd")
 const Sides := preload("res://test/support/deployment_sides_facade.gd")
 const PRACTICE := "res://assets/tutorial/tutorial_army_p%d.json"
 const SAVE := "user://resumed_coop_guide_test.nml"
 const INCH := 0.0254
+const RULE := "Infiltrate Aura"
 
 
 class WiredNet extends "res://scripts/network_manager.gd":
@@ -77,6 +79,15 @@ class WiredNet extends "res://scripts/network_manager.gd":
 		return _sender_override if _sender_override > 0 else super._get_sender()
 
 	func send_game_meta(_system: String, _factions: Array) -> void:
+		pass
+
+	func push_roster_to_peer(_peer_id: int) -> void:
+		pass
+
+	func push_busy_state_to_peer(_peer_id: int) -> void:
+		pass
+
+	func sync_rulers_to_peer(_peer_id: int) -> void:
 		pass
 
 
@@ -151,11 +162,12 @@ func _boot_pair() -> Dictionary:
 	return {"hmain": hmain, "gmain": gmain, "hnet": hnet, "gnet": gnet, "hrun": hrun, "grun": grun}
 
 
-func _make(main: Node, pid: int, uname: String, x_in: float, rules: Array = [], weapon: Dictionary = {}) -> GameUnit:
+func _make(main: Node, pid: int, uname: String, x_in: float, rules: Array = [], weapon: Dictionary = {},
+		system := "gf", faction := "battle_brothers") -> GameUnit:
 	var u := ParityTable._make_unit(main, {
 		"player": pid, "name": uname, "models": 1, "x_in": x_in, "z_step_in": 1.2,
-		"tough": 1, "quality": 4, "defense": 4, "game_system": "gf",
-		"faction_folder": "battle_brothers", "rules": rules,
+		"tough": 1, "quality": 4, "defense": 4, "game_system": system,
+		"faction_folder": faction, "rules": rules,
 	}, weapon)
 	return u
 
@@ -607,6 +619,80 @@ func test_online_host_f11_in_deployment_keeps_phase_and_guide_unchanged() -> voi
 	assert_bool(bool(DeployFacade.deploy_fsm(hmain).get("human_turn", false))).is_true()
 	assert_bool(ai_u.is_activated).is_false()
 	assert_vector((ai_u.models[0] as ModelInstance).node.global_position).is_equal(pos_before)
+
+
+func _aura_pick(main: Node, unit: GameUnit) -> void:
+	var panel := main.get_node_or_null("AuraPickPanel")
+	assert_object(panel).override_failure_message("no aura panel").is_not_null()
+	if panel == null:
+		return
+	for row in panel.get_node("%Rows").get_children():
+		if row.get_meta("unit_id", "") == unit.unit_id:
+			row.pressed.emit()
+			return
+	fail("no aura row for %s" % unit.get_name())
+
+
+func _aura_press(main: Node, button: String) -> void:
+	var panel := main.get_node_or_null("AuraPickPanel")
+	assert_object(panel).override_failure_message("no aura panel").is_not_null()
+	if panel == null:
+		return
+	var b: Button = panel.get_node("%" + button)
+	b.pressed.emit()
+
+
+## Guided co-op in stored Manual: the computer wins the roll-off, the host's aura card must stay
+## open when P2 reconnects (repeating Manual), and Continue then lets the waiting guided deployment
+## leave the side phase for main.
+func test_reconnect_keeps_the_open_aura_card_and_guided_coop_deploy_goes_on(timeout := 180000) -> void:
+	var pair := await _boot_pair()
+	var hmain: Node = pair["hmain"]
+	var gmain: Node = pair["gmain"]
+	var hnet: WiredNet = pair["hnet"]
+	hmain.solo_ai_slots = {3: true}
+	hmain.solo_coop_table = true
+	gmain.solo_ai_slots = {3: true}
+	gmain.solo_coop_table = true
+	var bearer := _make(hmain, 1, "P1 Bearer", 0.0, [RULE], {}, "gff", "dwarf_guilds")
+	var veteran := _make(hmain, 1, "P1 Veteran", 8.0, [], {}, "gff", "dwarf_guilds")
+	_make(hmain, 2, "P2 Squad", -48.0)
+	_make(hmain, 3, "AI Trooper", 48.0)
+	SoloHarness.start(hmain, [3], 1)
+	SoloHarness.fast(hmain)
+	assert_int(hmain.opr_army_manager.rules_automation).is_equal(RulesAutomation.Level.MANUAL)
+	var epoch_before := AiActRecorder.rules_epoch
+	AiActRecorder.rules_epoch = 197
+
+	DeployFacade.start_deploy_side(hmain, "neg_z")
+	await E2EBoot.settle(get_tree(), 4)
+	assert_str(str(DeployFacade.deploy_fsm(hmain).get("phase", ""))).override_failure_message(
+		"the computer did not win the guided roll-off into the side phase").is_equal("side")
+	var card := hmain.get_node_or_null("AuraPickPanel")
+	assert_object(card).override_failure_message("the P1 aura card did not open").is_not_null()
+	if card == null:
+		AiActRecorder.rules_epoch = epoch_before
+		return
+
+	hnet._rejoined_peers[42] = true
+	hnet.validated_peers[42] = true
+	WayIn.peer_version_validated(hmain, 42)
+	await E2EBoot.settle(get_tree(), 4)
+	assert_int(hmain.opr_army_manager.rules_automation).override_failure_message(
+		"the reconnect did not repeat the stored Manual level").is_equal(RulesAutomation.Level.MANUAL)
+	assert_object(hmain.get_node_or_null("AuraPickPanel")).override_failure_message(
+		"the card closed under the repeated Manual state").is_same(card)
+
+	SoloHarness.instant(hmain)
+	_aura_pick(hmain, veteran)
+	_aura_press(hmain, "Confirm")
+	_aura_press(hmain, "Continue")
+	await E2EBoot.settle(get_tree(), 4)
+	assert_str(str(DeployFacade.deploy_fsm(hmain).get("phase", ""))).override_failure_message(
+		"guided deployment did not go on after Continue").is_equal("main")
+	assert_bool(hmain.opr_army_manager.is_deployment_phase()).is_true()
+	assert_object(hmain.opr_army_manager.get_game_unit_by_id(bearer.unit_id)).is_not_null()
+	AiActRecorder.rules_epoch = epoch_before
 
 
 func test_online_guest_f11_in_play_does_nothing() -> void:
