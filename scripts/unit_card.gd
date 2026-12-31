@@ -506,11 +506,16 @@ func _clear_spell_range_preview() -> void:
 		range_ring_controller.clear_spell_preview()
 
 
-## The table model nodes of the current (caster) unit — where the spell-range ring is anchored.
+## The table model nodes of the current (caster) unit — where the spell-range ring is anchored: the chosen Caster
+## Group caster alone once one is named.
 func _caster_model_nodes() -> Array:
 	var nodes: Array = []
 	if _current_unit:
-		for m in _current_unit.models:
+		var bearer := CasterGroupPick.bearer_model(_current_unit)
+		if bearer != null and is_instance_valid(bearer.node):
+			nodes.append(bearer.node)
+			return nodes
+		for m in _current_unit.get_alive_models():
 			if m and is_instance_valid(m.node):
 				nodes.append(m.node)
 	return nodes

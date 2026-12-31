@@ -30,11 +30,13 @@ func capture(main: Node) -> Variant:
 			guide[key] = main._solo_deploy_fsm[key]
 	var sc: SoloController = main.solo_controller
 	var zones := {}   # Re-Deployment holds each of the computer's units to the zone it was set up in; [] = none, as the
-	# game records it for some Vanguard drops
+	var shapes := {}   # game records it for some Vanguard drops. A drawn or catalog zone is more than its rectangle.
 	for unit: GameUnit in _computers_on_table(main):
 		var z: Variant = sc._deploy_zone_of.get(unit)
 		zones[unit.unit_id] = [z.position.x, z.position.y, z.size.x, z.size.y] if z is Rect2 else []
-	return {"deploy_fsm": guide, "redeploy": room["redeploy"], "redeploy_done": room["redeploy_done"], "zones": zones,
+		if not (sc._deploy_zone_shapes_of.get(unit, []) as Array).is_empty():
+			shapes[unit.unit_id] = sc._deploy_zone_shapes_of[unit]
+	return {"deploy_fsm": guide, "redeploy": room["redeploy"], "redeploy_done": room["redeploy_done"], "zones": zones, "shapes": shapes,
 		"computer_left": sc.deploy_pending() + sc.deploy_scouts_pending()}
 
 
@@ -81,10 +83,28 @@ func restore(main: Node, saved: Variant) -> void:
 		var z: Array = entry["zones"][unit_id]
 		if unit != null and not z.is_empty():
 			sc._deploy_zone_of[unit] = Rect2(z[0], z[1], z[2], z[3])
+	for unit_id: String in entry["shapes"]:
+		var unit: GameUnit = main.opr_army_manager.get_game_unit_by_id(unit_id)
+		if unit != null:
+			sc._deploy_zone_shapes_of[unit] = entry["shapes"][unit_id]
+	_open_phase(main, guide)
 	main._coop_bump_deploy_step(true)
 	if str(guide["phase"]) != "done":
 		main._solo_deploy_show_human_turn()
 	main.sync_scout_phase_overlay()
+
+
+## A phased mission: neither the file nor the table keeps the open phase's gates and its drawn zone.
+func _open_phase(main: Node, guide: Dictionary) -> void:
+	if not guide.has("phases"):
+		return
+	var row: Array = guide["phases"][int(guide["phase_i"])]
+	var slot := int(SoloController.mission_roles[row[0]])
+	if slot != main.solo_controller.ai_slot:
+		guide["phase_gates"] = main._solo_phase_gates(row, slot)
+	if main.terrain_overlay != null:
+		var zone: Dictionary = main._solo_phase_zone(row, slot)
+		main.terrain_overlay.set_style_zones(zone["style"], int(zone["player"]) if str(row[2]) == "own" else 0)
 
 
 ## True when Start Game has nothing to resume on a loaded deployment: the roll-off is made again, never a guessed winner.
@@ -103,7 +123,7 @@ func roll_again(main: Node) -> bool:
 func _sound(entry: Dictionary) -> bool:
 	var guide: Variant = entry.get("deploy_fsm")
 	if not (guide is Dictionary and entry.get("redeploy") is Array and entry.get("redeploy_done") is bool
-			and entry.get("computer_left") is float and entry.get("zones") is Dictionary):
+			and entry.get("computer_left") is float and entry.get("zones") is Dictionary and entry.get("shapes") is Dictionary):
 		return false
 	for key: String in guide:
 		if not _KINDS.has(key) or typeof(guide[key]) != typeof(_KINDS[key]):
@@ -114,7 +134,8 @@ func _sound(entry: Dictionary) -> bool:
 		return false
 	return (entry["redeploy"] as Array).all(func(a: Variant) -> bool: return a is Array and a.size() == 2 and a[0] is float) \
 		and (guide.get("phase_placed", {}) as Dictionary).values().all(func(n: Variant) -> bool: return n is float) \
-		and (entry["zones"] as Dictionary).values().all(func(z: Variant) -> bool: return _numbers(z, 0) or _numbers(z, 4))
+		and (entry["zones"] as Dictionary).values().all(func(z: Variant) -> bool: return _numbers(z, 0) or _numbers(z, 4)) \
+		and (entry["shapes"] as Dictionary).values().all(_shape)
 
 
 ## A phase row as the mission data writes it: role, share, zone style, and gates where the phase has its own.
@@ -122,6 +143,13 @@ func _phase_row(row: Variant) -> bool:
 	return row is Array and (row.size() == 3 or row.size() == 4) \
 		and row.slice(0, 3).all(func(s: Variant) -> bool: return s is String) and SoloController.mission_roles.has(row[0]) \
 		and (row.size() == 3 or row[3] is Dictionary and row[3].values().all(func(n: Variant) -> bool: return n is float))
+
+
+## A zone shape: polygons of x/y corners and discs (`DeploymentCatalog.zone_shapes`).
+func _shape(shape: Variant) -> bool:
+	return shape is Array and shape.all(func(p: Variant) -> bool:
+		return p.all(_numbers.bind(2)) if p is Array \
+			else p is Dictionary and p.get("disc") is Dictionary and _numbers(p["disc"].get("c"), 2) and p["disc"].get("r_in") is float)
 
 
 func _numbers(value: Variant, count: int) -> bool:

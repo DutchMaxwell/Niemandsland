@@ -1711,6 +1711,7 @@ func _on_loose_model_dead_changed(node: Node3D, dead: bool) -> void:
 		_clear_unit_status_tokens(node, gu)
 	else:
 		_redraw_unit_tokens(gu)
+	_update_caster_marker(gu)
 
 
 func _update_wound_marker(model: ModelInstance) -> void:
@@ -1745,17 +1746,25 @@ func _on_casts_changed(unit: GameUnit, _new_casts: int) -> void:
 		network_manager.broadcast_unit_casts(unit)
 
 
-## Updates or creates a caster point marker (purple disc) next to a unit's first model.
+## Updates or creates the caster point marker (purple disc) on the chosen Caster Group model, or the first model of
+## every other caster unit.
 func _update_caster_marker(unit: GameUnit) -> void:
 	if unit.models.is_empty():
 		return
 
-	var model = unit.models[0]
-	if not model.node or not is_instance_valid(model.node):
-		return
-
 	var is_active = unit.is_caster()
-	_update_token(model.node, unit, "CasterMarker", is_active, unit.casts_current)
+	var chosen: ModelInstance = null
+	if is_active and unit.caster_group_eligible():
+		chosen = CasterGroupPick.bearer_model(unit)
+	if is_active and (chosen == null or chosen.node == null or not is_instance_valid(chosen.node)):
+		var alive := unit.get_alive_models()
+		chosen = alive[0] if not alive.is_empty() else null
+	for model in unit.models:
+		if model.node and is_instance_valid(model.node) and model != chosen:
+			_update_token(model.node, unit, "CasterMarker", false)
+	if not is_active or chosen == null or not chosen.node or not is_instance_valid(chosen.node):
+		return
+	_update_token(chosen.node, unit, "CasterMarker", true, unit.casts_current)
 
 
 ## Public method to initialize caster marker for a unit after import.
