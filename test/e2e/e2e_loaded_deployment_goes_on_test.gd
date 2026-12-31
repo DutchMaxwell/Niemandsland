@@ -144,6 +144,19 @@ func test_a_computer_scout_after_the_phases_lands_as_without_the_save() -> void:
 	assert_dict(_computer_spots()).override_failure_message("the Scout's spot").is_equal(without_the_save)
 
 
+## An earlier build's file of a computer with nobody left to drop carries no queue: the winner of the roll-off stays.
+func test_a_finished_queue_of_an_earlier_save_keeps_the_winner() -> void:
+	await _start_the_guide(false)
+	await _human_drop(0)
+	_save(SAVE, func(state: Dictionary) -> void:
+		state["setup"].erase("queue")
+		state["setup"]["computer_left"] = 0)
+	await Sides.clear_table(_main)
+	await _open(SAVE)
+	assert_bool(Sides.loaded_guide_lost(_main)).override_failure_message("no new roll-off").is_false()
+	assert_bool(Facade.new(_main).solo_winner_is_ai()).is_false()
+
+
 ## A computer drop is one call, so the drop's log line is the first moment anything else can run.
 func test_a_save_taken_inside_a_computer_drop_has_that_unit_down() -> void:
 	await _start_the_guide(false)
