@@ -289,12 +289,12 @@ func test_partner_receives_notices_and_read_only_stage_panel_closing_on_done(tim
 		return
 	assert_bool(Facade.deploy_panel_text(gmain).contains("Your side's turn")).is_true()
 	assert_bool(Facade.deploy_panel_btn1(gmain).visible).override_failure_message(
-		"R3a partner panel must be read-only (no button 1)").is_false()
+		"Connected partner strip shows its own action button 1 on its side's turn").is_true()
 	assert_bool(Facade.deploy_panel_btn2(gmain).visible).override_failure_message(
-		"R3a partner panel must be read-only (no button 2)").is_false()
+		"Connected partner strip shows its own action button 2 on its side's turn").is_true()
 
 	# Host places its unit; both human seats close main -> Scout stage notice & panel update ->
-	# Scout placed -> both human seats close Scout -> done hides panel.
+	# Partner places its Scout via its own strip -> both human seats close Scout -> done hides panel.
 	_move_unit_on_table(u_p1["h"] as GameUnit, hnet, -0.3, 0.45)
 	await hrun.simulate_frames(4)
 	Facade.deploy_panel_btn1(hmain).pressed.emit()
@@ -306,6 +306,8 @@ func test_partner_receives_notices_and_read_only_stage_panel_closing_on_done(tim
 	assert_bool(Facade.log_text(gmain).contains("SCOUT phase:")).is_true()
 	assert_bool(Facade.deploy_panel_text(gmain).to_lower().contains("scout")).is_true()
 	_move_unit_on_table(u_p2_scout["h"] as GameUnit, hnet, 0.3, 0.45)
+	await hrun.simulate_frames(4)
+	Facade.deploy_panel_btn1(gmain).pressed.emit()
 	await hrun.simulate_frames(4)
 	Facade.deploy_panel_btn1(hmain).pressed.emit()
 	await hrun.simulate_frames(4)

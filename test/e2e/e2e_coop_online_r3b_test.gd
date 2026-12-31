@@ -390,11 +390,12 @@ func test_pre_start_ambush_reconcile_releases_on_board_and_keeps_tray_in_reserve
 		"Ambush unit still on tray must stay in reserve").is_true()
 
 
-## 5. R3b-1 round 7 point 1: phased missions (The Raid) still credit both human seats when the host
-##    clicks Unit placed while the partner has no Ready wire yet.
+## 5. Phased missions (The Raid): host and partner each credit their own human seat via their own
+##    strip's "Unit placed" button before the attack phase finishes.
 func test_the_raid_phase_panel_counts_both_human_units_in_r3b1() -> void:
 	var pair := await _boot_pair()
 	var hmain: Node = pair["hmain"]
+	var gmain: Node = pair["gmain"]
 	var tray := Vector3(5.0, 0.0, 0.0)
 	var inch := 0.0254
 	var h1 := _add_unit(pair, 1, "u_r_h1", "RaidHost", tray)
@@ -404,16 +405,24 @@ func test_the_raid_phase_panel_counts_both_human_units_in_r3b1() -> void:
 	await Facade.start_mission_deploy(hmain, "the_raid", {"attacker": 1, "defender": 3}, "neg_z")
 	await _settle_both(pair)
 	Facade.set_human_deploy(hmain)
+	await _settle_both(pair)
 	var fsm := Facade.deploy_fsm(hmain)
 	assert_bool(fsm.has("phases")).override_failure_message("The Raid must use phased deployment").is_true()
 	assert_int(int(fsm.get("phase_left", 0))).is_equal(2)
-	# Place both human units legally inside edge_band_12, then click Unit placed on the host panel.
+	# Place both human units legally inside edge_band_12; host credits only seat 1, partner credits seat 2.
 	_move_both(pair, h1, Vector3(-20.0 * inch, 0.0, -20.0 * inch))
 	_move_both(pair, p1, Vector3(20.0 * inch, 0.0, -20.0 * inch))
 	Facade.deploy_panel_btn1(hmain).pressed.emit()
 	await _settle_both(pair)
 	assert_bool(Facade.deploy_fsm(hmain).has("phases")).override_failure_message(
-		"Host Unit placed in The Raid must credit both human seats and finish the attack phase"
+		"Host Unit placed in The Raid must credit only seat 1 while connected partner still has a unit"
+	).is_true()
+	assert_bool((Facade.deploy_fsm(hmain).get("human_placed", {}) as Dictionary).has("u_r_h1")).is_true()
+	assert_bool((Facade.deploy_fsm(hmain).get("human_placed", {}) as Dictionary).has("u_r_p1")).is_false()
+	Facade.deploy_panel_btn1(gmain).pressed.emit()
+	await _settle_both(pair)
+	assert_bool(Facade.deploy_fsm(hmain).has("phases")).override_failure_message(
+		"Partner Unit placed in The Raid must credit seat 2 and finish the attack phase"
 	).is_false()
 	assert_bool((ai1["hmain"] as GameUnit).models[0].node.global_position.x < 1.5).is_true()
 	assert_bool((ai2["hmain"] as GameUnit).models[0].node.global_position.x < 1.5).override_failure_message(
