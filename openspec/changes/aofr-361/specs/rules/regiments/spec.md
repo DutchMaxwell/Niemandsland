@@ -259,6 +259,19 @@ arrive with its nearest edge at the table edge.
 - **WHEN** an `aofr` Ambush block 4 ranks deep arrives with its rear edge 0.5" from a table edge
 - **THEN** the arrival is legal
 
+### Requirement: (RG-14b) The opponent's block arrives whole and faces the nearest enemy
+The opponent SHALL bring its block in whole, every base at least 1" from other units, with its front toward the enemy
+nearest to its spot; only where that front fits nowhere it SHALL be turned by quarter turns (AI layer: the book leaves
+the facing to the unit's player).
+
+#### Scenario: The opponent's block on the far edge
+- **WHEN** the opponent's Ambush block arrives at the table edge behind the battle
+- **THEN** its front looks at the nearest enemy, and it may shoot at that enemy in the same round
+
+#### Scenario: No room for the block
+- **WHEN** no spot holds the whole block with any of the four fronts
+- **THEN** it stays in reserve
+
 ### Requirement: (RG-15) The charged facing is decided at declaration
 The facing a charge hits SHALL be the target's arc that holds the most base centres of the charger's front row at
 declaration: the living models of that one row, a Hero who fits and a Hero beside the block, each once (ADV p.10). The

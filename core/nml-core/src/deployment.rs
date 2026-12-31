@@ -153,7 +153,7 @@ pub fn across_yaw(zone: &Rect) -> f64 {
 }
 
 /// AoF: Regiments Advanced Rules v3.6.1, General Movement: never within 1" of another unit's models.
-const BLOCK_KEEP_OFF_M: f64 = 0.0254;
+pub(crate) const BLOCK_KEEP_OFF_M: f64 = 0.0254;
 
 /// One unit's deployed result (slice 5/6 fill this; the gate compares it).
 /// Serde = the binding's plain-dict schema (step 7): `spot`/`models` as
@@ -800,7 +800,7 @@ pub fn main_stage_units(units: &[SideUnit]) -> Vec<usize> {
 /// `DEPLOY_WALL_CLEARANCE_M` (ai_deployment.gd:268).
 pub const DEPLOY_WALL_CLEARANCE_M: f64 = 0.02;
 /// `TERRAIN_SAMPLE_STEP_M` — half a 3" terrain cell (ai_deployment.gd:211).
-const TERRAIN_SAMPLE_STEP_M: f64 = 0.0381;
+pub(crate) const TERRAIN_SAMPLE_STEP_M: f64 = 0.0381;
 
 // ---- the PROP layer (NML-1155): the banked stand-in for `hits_prop`
 // (ai_deployment.gd:300-309), the Godot physics probe that is NOT directly
@@ -1021,7 +1021,7 @@ pub fn spot_blocked(
 
 /// Heightfield plan step 14 (R10): a base never stands partly over a tier edge - one of its rim samples reads another tier
 /// level than its centre. A board with no tiers reads level 0 everywhere: never.
-fn straddles_tiers(board: &Terrain, c: (f64, f64), ring: &[[f32; 2]]) -> bool {
+pub(crate) fn straddles_tiers(board: &Terrain, c: (f64, f64), ring: &[[f32; 2]]) -> bool {
     let m = board.in2m();
     let level = |x: f64, z: f64| board.tier_in_at(x / m, z / m);
     let here = level(c.0, c.1);
@@ -4885,7 +4885,7 @@ pub struct ArrivalBeacon {
 /// (solo_controller.gd:10065): the beacon circle's bounding box. The Vector2
 /// ctor narrows `brad` once, the subtraction runs at f32, and the size is the
 /// f64 doubling narrowed at its own ctor — three separate real_t boundaries.
-fn beacon_box(b: &ArrivalBeacon) -> Rect {
+pub(crate) fn beacon_box(b: &ArrivalBeacon) -> Rect {
     let r32 = b.radius_m as f32;
     Rect::new(
         (b.pos.0 as f32 - r32) as f64,
@@ -4899,7 +4899,7 @@ fn beacon_box(b: &ArrivalBeacon) -> Rect {
 /// do not intersect. Godot's `intersects` excludes the borders, so a
 /// zero-width touch is NOT an intersection; the caller's `size <= 0` guard
 /// (:10063) then reads the same either way.
-fn rect_intersection(a: &Rect, b: &Rect) -> Rect {
+pub(crate) fn rect_intersection(a: &Rect, b: &Rect) -> Rect {
     let (ae, be) = (a.end(), b.end());
     if a.pos.0 >= be.0 || ae.0 <= b.pos.0 || a.pos.1 >= be.1 || ae.1 <= b.pos.1 {
         return Rect::new(0.0, 0.0, 0.0, 0.0);
@@ -5201,6 +5201,8 @@ pub struct ArrivalPlan {
     pub positions: Vec<(f64, f64)>,
     pub radius: f64,
     pub beacon_index: Option<usize>,
+    /// The tray yaw of a regiment that arrives as one block (`regiment_arrival`); then `radius` is 0. `None` = a loose unit.
+    pub yaw: Option<f64>,
 }
 
 /// Mission-reserve arrival configuration from the deployment catalog (`SoloController._mission_arrival`):
@@ -5320,7 +5322,7 @@ pub fn arrive_one_plan(
     );
     if !spot.0.is_finite() || !spot.1.is_finite() { return None; }
     let positions = if regiment { Vec::new() } else { place_arrived_models(spot, model_count, &footprint, rules_epoch) };
-    Some(ArrivalPlan { spot, positions, radius, beacon_index })
+    Some(ArrivalPlan { spot, positions, radius, beacon_index, yaw: None })
 }
 
 /// `_finish_reserve_arrival`'s state half (solo_controller.gd:10118-10123) plus
