@@ -325,12 +325,12 @@ func test_two_sorts_at_once(seen: Array, counts: bool, test_parameters := [[["ro
 	assert_vector(stands[0][0]).is_equal((put if counts else _homes()[0] as Vector3).snappedf(0.001))
 
 
-## A guest sorts and the host clears the table, each before hearing of the other. The next table counts from the start at both, so a move and a
-## wound that one of them tells there count at the other. The figures that were on their way home are gone, and so are their glides.
+## The host sorts and then clears the table. The next table counts from the start at the host and at a guest, so a move and a wound that one of
+## them tells there count at the other. The figures that were on their way home are gone, and so are their glides.
 func test_a_new_table_starts_at_no_sort(host: bool, test_parameters := [[false], [true]]) -> void:
 	await _table()
 	_away_at(1 if host else 2)
-	_t.main.object_manager.sort_table()
+	_sort_comes()
 	assert_int(_t.net.table_number.sorts).override_failure_message("fixture: the sort does not count").is_equal(1)
 	if host:
 		await _t.main._do_clear_all()

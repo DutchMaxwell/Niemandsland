@@ -415,7 +415,8 @@ func test_r9_post_melee_winner_drag_refusal_fallback_and_loser_pullback() -> voi
 	var text_b := _log_from(n_b)
 	assert_bool(done_b.is_empty()).is_false()
 	assert_bool(cancelled).override_failure_message("R9b: post_melee drag did not open").is_true()
-	assert_str(text_b).contains("automatic post-melee move").not_contains("no answer to the post-melee move")
+	assert_str(text_b).contains("moves automatically (").not_contains("chooses the automatic move") \
+		.not_contains("no answer to the post-melee move")
 	assert_float((att_b.models[0] as ModelInstance).node.global_position.z).override_failure_message("R9b: core goal must move winner toward FarFoeB").is_greater(0.5 * IN2M)
 	RosterSweep.free_units(_main, [att_b, foe_b, spare_b])
 
@@ -476,7 +477,7 @@ func test_compulsory_pullback_after_failed_morale_is_not_a_shaken_drag() -> void
 	assert_array(done).is_equal([true])
 	assert_bool(att.is_activated).is_true()
 	assert_bool(att.is_shaken).override_failure_message(text).is_true()
-	assert_str(text).contains("Runner fails morale").contains("automatic post-melee move").contains("Runner moves back 1\"")
+	assert_str(text).contains("Runner fails morale").contains("Consolidation: Runner moves automatically (").contains("Runner moves back 1\"")
 	assert_str(text).not_contains("moved while Shaken")
 	await E2EBoot.settle(get_tree())
 	RosterSweep.free_units(_main, [att, foe])

@@ -1818,6 +1818,7 @@ mod charge_precision;
 mod close_in_place;
 mod close_route_paths;
 mod past_bases;
+mod past_units_264;
 mod way_round_paths;
 mod courage_buff;
 mod skirmish_b4_chain;

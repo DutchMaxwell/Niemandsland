@@ -5,12 +5,16 @@
 ### Requirement: A move goes round other units
 With automatic rules and the movement limit on, a model whose drawn way or straight line comes within 1" of another unit, and closer than
 it started, SHALL go the shortest way that keeps 1", when that way fits the inches of the move. The table SHALL charge the length of that
-way. A way that is clear SHALL stay as it was drawn. The way round MUST NOT enter Difficult or Dangerous Terrain the drawn way did not
-touch.
+way; the battle log SHALL name it, the drawn length and the unit. A clear way SHALL stay as drawn. The way round MUST NOT enter Difficult
+or Dangerous Terrain the drawn way did not touch, nor ask for a throw it did not.
 
 #### Scenario: Round the end of an enemy rank
 - **WHEN** a player with 6" to go drops a model 4" ahead, behind the end of an enemy rank, and the way round the end is 5.2" long
 - **THEN** the drop stands, 5.2" are spent, and the ribbon on the table runs round the end of the rank
+
+#### Scenario: A long way round for a missed inch
+- **WHEN** a drawn way of 4.6" passes 0.9" from an enemy unit and the only way that keeps 1" is 11.5" long
+- **THEN** a model with 12" to go walks it, and the log names the unit, the 11.5" walked and the 4.6" drawn
 
 #### Scenario: A friend in the way
 - **WHEN** the straight line of a model crosses the base of a friendly unit and there is room beside it
@@ -28,6 +32,14 @@ touch.
 - **WHEN** the only way round leads through a forest the drawn way did not touch
 - **THEN** that way is not taken
 
+#### Scenario: A ruin on the short side
+- **WHEN** a player draws 5.8" past a ruin, which costs no test, and the short way round an enemy base is 6.5" long and leads through it
+- **THEN** the model goes round the other side when the inches of the move last for that
+
+#### Scenario: A gap on the short side
+- **WHEN** a skirmish model's drawn way stays on firm ground and the short way round leads over a gap it would have to jump
+- **THEN** the model goes round the other side when the inches of the move last for that, and rolls nothing
+
 ### Requirement: A way that cannot keep 1 inch is named
 When no way keeps 1" but the drawn way crosses no base, the drop SHALL stand as drawn. When the drawn way crosses a base and a way round
 the bases fits, the model SHALL take that one. In both cases the battle log SHALL name the moving unit, the unit passed and the distance.
@@ -42,13 +54,18 @@ A model that starts closer than 1" MAY leave and comes no closer.
 - **THEN** the move is neither changed nor named
 
 ### Requirement: No way round refuses the drop
-When the drawn way crosses the base of another unit and no way round the bases fits the inches of the move, the drop SHALL be refused, the
-figures SHALL go back to where they were picked up, and the message SHALL name the unit in the way. A drop that breaks another rule as it
-was drawn SHALL be refused with the reason of that rule.
+When the drawn way crosses the base of another unit and no way round the bases is found within the inches of the move, the drop SHALL be
+refused, the figures SHALL go back to where they were picked up, and the message SHALL name the unit in the way and say that a way can be
+drawn by hand. A clear way drawn by hand SHALL stand. A drop that breaks another rule as it was drawn SHALL be refused with the reason of
+that rule.
 
 #### Scenario: A closed rank
 - **WHEN** an enemy rank closes a lane between two buildings and a player drops a model behind it
 - **THEN** the model goes back and the message says which unit is in the way
+
+#### Scenario: A way only the player sees
+- **WHEN** a drop was refused for a unit in the way and the player drags the figures to the same places in several steps round that unit
+- **THEN** every step stands as drawn
 
 #### Scenario: The way round is too long
 - **WHEN** the way round the rank is 7" long and the unit has 6"

@@ -1468,8 +1468,9 @@ func _solo_activate_one_ai_body(restart: GameUnit = null, over := Callable()) ->
 		else:
 			# Community #164: when the official not-activated-first key walked past a NEARER
 			# enemy that already acted, say why — the by-the-book pick reads irrational silent.
-			var acts_soon: String = " — hits it before it acts" \
-				if bool(report.get("target_acts_soon", false)) and goal_label == target.get_name() else ""
+			var acts_soon: String = " — target has not activated yet" \
+				if bool(report.get("target_acts_soon", false)) and not bool(report.get("to_objective", false)) \
+					and not target.is_activated and goal_label == target.get_name() else ""
 			# Release-pass find: solo AI units never write an 'activated' line — the stage-3
 			# expandable reasoning rides THIS narration line instead (click ▸ / hover).
 			battle_log.log_event(BattleLog.Category.MOVEMENT, "%s %s (→ %s)%s" % [
@@ -3691,9 +3692,18 @@ func only_to_look_at() -> String:
 	return "Wait until the host's table stands here again." if away or building else ""
 
 
+var _sort_wish := SortWish.new()
+
+## Why no hand may change this table now, "" when it may: it is only to look at, or the host is asked to sort it (`SortWish`). An answer of
+## another seat asks `only_to_look_at` and does not wait for a sort.
+func hand_waits() -> String:
+	var why := only_to_look_at()
+	return SortWish.TEXT if why.is_empty() and _sort_wish.waits(network_manager) else why
+
+
 ## The one gate: every way that changes a figure, a counter or the board asks here, and the player hears the same.
 func copy_refuses() -> bool:
-	var why := only_to_look_at()
+	var why := hand_waits()
 	if not why.is_empty():
 		_show_toast(why)
 	return not why.is_empty()
@@ -3702,6 +3712,7 @@ func copy_refuses() -> bool:
 ## The link to the others is broken: no start outlives it. At a guest nothing new begins until the host's table stands here again.
 func _host_goes_away() -> void:
 	ActionReservation.reset()
+	_sort_wish.over()
 	if network_manager.is_host:
 		return
 	_host_lost_after = _states_arrived
@@ -3724,7 +3735,7 @@ func _let_go() -> void:
 ## An edit key of a copy. F only shows arcs and ranges; a bare letter that needs Ctrl or Shift to edit is a camera key or none.
 func _copy_refuses_key(event: InputEventKey) -> bool:
 	var bare := not event.ctrl_pressed and not event.shift_pressed
-	return not only_to_look_at().is_empty() and event.keycode != KEY_F and not (bare and event.keycode in [KEY_A, KEY_C, KEY_D, KEY_V, KEY_Y, KEY_Z]) \
+	return not hand_waits().is_empty() and event.keycode != KEY_F and not (bare and event.keycode in [KEY_A, KEY_C, KEY_D, KEY_V, KEY_Y, KEY_Z]) \
 		and copy_refuses()
 
 
@@ -3958,6 +3969,12 @@ func _sync_ai_turn_state(slot := -1, send_pending := true) -> void:
 
 func _coop_deploy_started() -> bool:
 	return not _solo_deploy_fsm.is_empty() or not SoloController.deploy_sides.is_empty()
+
+
+## True while a guided deployment of this table is under way, online or not.
+func _deploy_guide_runs() -> bool:
+	return opr_army_manager != null and opr_army_manager.is_deployment_phase() \
+		and not _solo_deploy_fsm.is_empty() and str(_solo_deploy_fsm.get("phase", "")) != "done"
 
 
 func _coop_armies_locked() -> bool:
@@ -9121,7 +9138,7 @@ func _owner_answer(unit: GameUnit, id: String, options: Array, purpose: String, 
 	elif id.begins_with("post_melee:") and id.ends_with(":target"):
 		pass
 	elif id.begins_with("post_melee:") and battle_log != null:
-		battle_log.log_event(BattleLog.Category.MOVEMENT, "%s: no answer to the %s — the core moves %s" % [_solo_owner_name(unit), purpose, unit.get_name()], true)
+		battle_log.log_event(BattleLog.Category.MOVEMENT, "Consolidation: %s moves automatically (%s)" % [unit.get_name(), _solo_owner_name(unit)], true)
 	elif battle_log != null:
 		battle_log.log_event(BattleLog.Category.COMBAT,
 			"%s: no answer to the %s — the automatic pick stands" % [_solo_owner_name(unit), purpose], true)
@@ -14762,13 +14779,32 @@ func _on_sort_table() -> void:
 
 
 func _do_sort_table() -> void:
-	if not copy_refuses() and not HandWounds.refused(self, null):   # it heals and revives everybody
+	if copy_refuses() or HandWounds.refused(self, null):   # it heals and revives everybody
+		return
+	if not network_manager.follows_a_host():
 		object_manager.sort_table()
+		return
+	object_manager.put_down(true, true)   # a guest's table is sorted by the host's word alone: no hand holds or changes anything until then
+	radial_menu_controller.close_menu()
+	radial_menu_controller.close_dialogs()
+	if not network_manager.ask_for_sort(_sort_wish.begin(network_manager.table_number.wire())):
+		_sort_wish.over()
+		_show_toast("The table is not sorted: no connection to the host.")
 
 
-## A remote peer ran Sort Table — re-run the reset locally WITHOUT re-broadcasting (no echo loop).
-func _on_remote_sort_table() -> void:
-	object_manager.sort_table(false)
+## At the host the wish of a guest: it sorts now, or says to all that an attack is open. Every wish gets its answer, also when nothing was there to
+## sort. At a guest the host's word, `asked_by` whom and with which number, and whether the host has sorted.
+func _on_remote_sort_table(asked_by := 0, sorted := true, nr := 0) -> void:
+	if network_manager.is_host:
+		sorted = not CoreActivation.attack_open(self)
+		if not sorted:
+			_log_rule_event(BattleLog.Category.GENERAL, "Sort Table: not now. " + HandWounds.WAIT)
+	elif asked_by == network_manager.get_my_peer_id():
+		_sort_wish.answered(nr)
+	if sorted:
+		object_manager.sort_table(false)
+	if network_manager.is_host:
+		network_manager.broadcast_sort_table(sorted, nr)
 
 
 ## Automatic rounds can only settle in play. A manual table keeps its independent round tools.
@@ -19519,8 +19555,7 @@ func _army_seat_taken(slot: int) -> bool:
 func _army_replace_locked(slot: int) -> bool:
 	if _tutorial_table and _tutorial_mode and (network_manager == null or not network_manager.is_multiplayer_active()):
 		return false
-	var deploying := not _solo_deploy_fsm.is_empty() and str(_solo_deploy_fsm.get("phase", "")) != "done"
-	return _coop_armies_locked() or (_army_seat_taken(slot) and (deploying or not opr_army_manager.is_deployment_phase()))
+	return _coop_armies_locked() or (_army_seat_taken(slot) and (_deploy_guide_runs() or not opr_army_manager.is_deployment_phase()))
 
 
 func _army_import_allowed(player_id: int) -> bool:
@@ -20969,7 +21004,7 @@ func _on_solo_ai_toggled(pressed: bool, player_id: int, ask_peer: int = 0) -> vo
 	if ask_peer > 0 and is_coop_table() and _slot_for_peer(ask_peer) > 3:
 		network_manager.send_command("ask_ai_seat", {"refused": COOP_WATCHER_MSG}, ask_peer)
 		return
-	if _coop_armies_locked():
+	if _coop_armies_locked() or _deploy_guide_runs():   # the guide would go on with a computer that has nothing left to place
 		if ask_peer > 0:
 			network_manager.send_command("ask_ai_seat", {"refused": AI_SEAT_LOCK_REASON}, ask_peer)
 			return
