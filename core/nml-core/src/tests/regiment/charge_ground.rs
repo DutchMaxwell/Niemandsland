@@ -52,7 +52,7 @@ fn a_charge_goes_round_a_wall_when_another_way_is_free() {
     }
     assert_eq!(land.hit.map(|h| h.side), Some(Arc::Front));
     let open = charge(&st, &wall(5.0, [15.0, 18.0])).unwrap();
-    assert!(!open.notes.lines.iter().any(|l| l.starts_with("Pivot")), "without the wall it goes straight: {:?}", open.notes.lines);
+    assert!(!open.notes.lines.iter().any(|(_, l)| l.starts_with("Pivot")), "without the wall it goes straight: {:?}", open.notes.lines);
 }
 
 /// RED: the same. No way round: the charge is refused with the ground's own reason. A Flying charger crosses the wall.

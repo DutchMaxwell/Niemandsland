@@ -1659,9 +1659,13 @@ fn check_block_move(statics: &[UnitStatic], state: &State, si: usize, seams: Sea
                 if crate::regiment_move::stood(state, si, to).is_some_and(|st| stray(&std::iter::once(si).chain(state.attached[si].iter().copied()).flat_map(|u| st.positions[u].clone()).collect::<Vec<_>>())) {
                     return astray();
                 }
-                let line = |text| LogLine { rule: "pivot", category: Category::Movement, side: state.player[si], text, detail: None };
                 let lines = block_charge_lines(statics, state, (si, ti), charge, needed, seams.rules_epoch);
-                return Check::Ok { lines: lines.into_iter().chain(land.notes.lines.into_iter().map(line)).collect() };
+                let new_ids = rule_on(seams.rules_epoch, crate::acts::PENDING_EPOCH_LOG_LINES);
+                let notes = land.notes.lines.into_iter().map(|(rule, text)| LogLine {
+                    rule: if new_ids { rule } else { "pivot" },
+                    category: Category::Movement, side: state.player[si], text, detail: None,
+                });
+                return Check::Ok { lines: lines.into_iter().chain(notes).collect() };
             }
             Some((Err(reason), _)) if enforce => return Check::Refused { reason },
             _ => {}

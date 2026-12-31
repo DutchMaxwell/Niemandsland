@@ -185,6 +185,22 @@ fn the_musician_says_what_it_gives_and_takes() {
         (0.0, Some("Musician (from A): its bearer is dead - Ah gets no +1\" move".into())));
 }
 
+/// From the new epoch a unit without a Hero that gets its own Musician's inch says so on every move action.
+#[test]
+fn the_plain_own_musician_inch_is_said_from_265() {
+    let mut st = picks_line("aofs", &["Musician"], None);
+    st.cmd_bearer = vec![Some(0), None, None, None];
+    let statics: Vec<UnitStatic> = ["A", "Ah", "B", "Bh"].iter().map(|n| UnitStatic { name: (*n).into(), ..Default::default() }).collect();
+    assert_eq!(crate::sim::command_musician_in(&statics, &st, 0, RUSH, 264), (0.0, None), "old epoch stays silent");
+    assert_eq!(crate::sim::command_musician_in(&statics, &st, 0, RUSH, 265),
+        (0.0, Some("Musician: A moves +1\"".into())), "the plain own inch is named from the new epoch");
+    assert_eq!(crate::sim::command_musician_in(&statics, &st, 0, ADVANCE, 265),
+        (0.0, Some("Musician: A moves +1\"".into())));
+    assert_eq!(crate::sim::command_musician_in(&statics, &st, 0, CHARGE, 265),
+        (0.0, Some("Musician: A moves +1\"".into())));
+    assert_eq!(crate::sim::command_musician_in(&statics, &st, 0, HOLD, 265), (0.0, None), "Hold is no move action");
+}
+
 /// The real charge spends the same band: a Musician whose bearer is dead falls 1 in short of a charge the recorded band
 /// reaches (no melee is fought), and the move log says why.
 #[test]
