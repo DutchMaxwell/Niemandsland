@@ -1918,9 +1918,6 @@ func _stop_dragging() -> void:
 		# sampled path translated to this base, with the drop-RESOLVED final position appended and
 		# collinear noise simplified — never re-routed), its measured arc length ("arc_in") and the
 		# base half-width ("radius_m") — main.gd commits these as visible trails + ledger entries.
-		var anchor_end := Vector2(_drag_anchor_object.global_position.x, _drag_anchor_object.global_position.z) \
-				if _drag_anchor_object != null and is_instance_valid(_drag_anchor_object) else Vector2.INF
-		var base_path: PackedVector2Array = _drag_shared_path(_drag_path_points, anchor_end) if anchor_end.is_finite() else MoveLedger.simplify(_drag_path_points)
 		# ONE drop identity for this physical drop (#162): shared by the trail commit, the
 		# ledger entries, the MP messages and the take-back, so an undo can find them all.
 		var drop_id: int = _drag_drop_id
@@ -1935,8 +1932,8 @@ func _stop_dragging() -> void:
 			var inches: float = start.distance_to(end) * METERS_TO_INCHES
 			if inches > 0.1:
 				var offset := Vector2(start.x - _drag_anchor_position.x, start.z - _drag_anchor_position.z)
-				var path: PackedVector2Array = MoveLedger.with_final(
-						MoveLedger.translated(base_path, offset), Vector2(end.x, end.z))
+				var path: PackedVector2Array = _drag_shared_path(
+						MoveLedger.translated(_drag_path_points, offset), Vector2(end.x, end.z))
 				var walk := _trim_drag_path(path, 0.0, obj, false)
 				moves.append({"node": obj, "from": start, "to": end, "inches": inches,
 						"path": path, "arc_in": float(walk["total_in"]),
@@ -2258,7 +2255,6 @@ func drag_drop_id() -> int:
 func drag_paths(head := Vector2.INF, committed := PackedVector2Array()) -> Dictionary:
 	var out := {}
 	var ahead := head.is_finite()
-	var base_path: PackedVector2Array = _drag_shared_path(committed, head) if ahead else MoveLedger.simplify(_drag_path_points)
 	for obj in _selected_objects:
 		if not is_instance_valid(obj) or not _drag_start_positions.has(obj) or not obj.has_meta("network_id"):
 			continue
@@ -2266,7 +2262,8 @@ func drag_paths(head := Vector2.INF, committed := PackedVector2Array()) -> Dicti
 		var offset := Vector2(start.x - _drag_anchor_position.x, start.z - _drag_anchor_position.z)
 		var at := head + offset if ahead else Vector2(obj.global_position.x, obj.global_position.z)
 		if at.distance_to(Vector2(start.x, start.z)) * METERS_TO_INCHES > 0.1:
-			out[int(obj.get_meta("network_id"))] = MoveLedger.with_final(MoveLedger.translated(base_path, offset), at)
+			var source := committed if ahead else _drag_path_points
+			out[int(obj.get_meta("network_id"))] = _drag_shared_path(MoveLedger.translated(source, offset), at)
 	return out
 
 
@@ -3506,15 +3503,19 @@ func _update_drag(screen_pos: Vector2) -> void:
 				core_gu = _activation_unit_of(_cap_anchor_model_node())
 				var raw_desired := Vector2(_drag_anchor_position.x + delta_xz.x, _drag_anchor_position.z + delta_xz.z)
 				var raw_committed := MoveLedger.retrace(_drag_path_points, raw_desired, _retrace_tolerance_m())
-				var raw_candidate := MoveLedger.with_final(raw_committed, raw_desired)
-				var spec := _drag_price_spec(core_gu, _drag_shared_path(raw_committed, raw_desired))
+				var priced_path := _drag_shared_path(raw_committed, raw_desired)
+				var spec := _drag_price_spec(core_gu, priced_path)
 				if not spec.is_empty():
 					core_answer = CoreActivation.drag_price(get_parent(), core_gu, spec)
 				if not core_answer.is_empty():
-					core_kept = MoveLedger.truncate_to_length(raw_candidate, float(core_answer.get("keep", 0.0)))
-					head = core_kept[core_kept.size() - 1] if not core_kept.is_empty() else Vector2(_drag_anchor_position.x, _drag_anchor_position.z)
+					var keep := float(core_answer.get("keep", 0.0))
+					var kept_all := keep >= MoveLedger.length_meters(priced_path) - 0.000001
 					var next_committed := raw_committed
-					if core_kept.size() < raw_candidate.size():
+					if kept_all:
+						head = raw_desired
+					else:
+						core_kept = MoveLedger.truncate_to_length(priced_path, keep)
+						head = core_kept[core_kept.size() - 1] if not core_kept.is_empty() else Vector2(_drag_anchor_position.x, _drag_anchor_position.z)
 						next_committed = core_kept.slice(0, maxi(1, core_kept.size() - 1))
 					if next_committed.is_empty():
 						next_committed = PackedVector2Array([head])

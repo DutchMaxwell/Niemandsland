@@ -445,6 +445,61 @@ func test_mixed_hand_in_difficult_terrain_reaches_three_and_a_half_inches() -> v
 	assert_float(climber.global_position.y / INCH).is_equal_approx(2.0, 0.05)
 
 
+## The release branch without a head appends its final BEFORE simplifying, like the ruler: the Aircraft's tiny last
+## leg keeps the bend out of both, so the released model stands where the ruler accepted it.
+func test_aircraft_release_keeps_the_same_simplified_path_as_the_ruler() -> void:
+	AiActRecorder.rules_epoch = 248
+	var u := _unit(1, "Plane", Vector2(0.0, 0.0), ["Aircraft"])
+	var node: Node3D = (u.models[0] as ModelInstance).node
+	assert_bool(CoreActivation.open_session(_main, u)).is_true()
+	await _drag_steps(node, [Vector2(2.0, 0.0), Vector2(2.15, 0.05)], ObjectManager.MovementCap.ADVANCE, true)
+	assert_float(node.global_position.x / INCH).override_failure_message(
+		"aircraft end: %s" % [node.global_position]).is_equal_approx(2.15, 0.02)
+	assert_float(node.global_position.z / INCH).override_failure_message(
+		"aircraft end: %s" % [node.global_position]).is_equal_approx(0.05, 0.02)
+
+
+## When the core accepts the whole asked line, nothing is cut: the raw three-point line ends at 0.26", not early
+## on the longer raw path.
+func test_an_accepted_simplified_stroke_reaches_its_end() -> void:
+	AiActRecorder.rules_epoch = 248
+	var u := _unit(1, "Walker", Vector2(0.0, 0.0))
+	var node: Node3D = (u.models[0] as ModelInstance).node
+	assert_bool(CoreActivation.open_session(_main, u)).is_true()
+	await _drag_steps(node, [Vector2(0.20, 0.075), Vector2(0.26, 0.0)], ObjectManager.MovementCap.ADVANCE, true)
+	assert_float(node.global_position.x / INCH).override_failure_message(
+		"stroke end: %s" % [node.global_position]).is_equal_approx(0.26, 0.01)
+	assert_float(node.global_position.z / INCH).override_failure_message(
+		"stroke end: %s" % [node.global_position]).is_equal_approx(0.0, 0.01)
+
+
+## A push-out belongs only to the model that was pushed: A is pushed sideways 0.3", B's trail and next price stay straight.
+func test_a_pushed_anchor_does_not_bend_the_others_trail_or_price() -> void:
+	AiActRecorder.rules_epoch = 164
+	var u := _unit(1, "Pair", Vector2(0.0, 0.0), [], "gf", 2)
+	var a: Node3D = u.models[0].node
+	var b: Node3D = u.models[1].node
+	b.global_position = Vector3(-1.8 * INCH, 0.0, 0.0)
+	var stand := _unit(1, "Stand", Vector2(3.0, 0.96))
+	assert_bool(CoreActivation.open_session(_main, u)).is_true()
+	await _drag_steps(a, [Vector2(3.0, 0.0)], ObjectManager.MovementCap.ADVANCE, true, [a, b])
+	var a_z := a.global_position.z / INCH
+	assert_float(absf(a_z)).override_failure_message("A was pushed sideways: %s (stand at %s)" % [a.global_position, stand.models[0].node.global_position]).is_equal_approx(0.3, 0.05)
+	assert_float(b.global_position.x / INCH).override_failure_message("B straight x: %s" % [b.global_position]).is_equal_approx(1.2, 0.03)
+	assert_float(b.global_position.z / INCH).override_failure_message("B straight z: %s" % [b.global_position]).is_equal_approx(0.0, 0.03)
+	var b_id := int(b.get_meta("network_id"))
+	var b_entry: Dictionary = {}
+	for e: Dictionary in _main.move_trails.ledger.entries:
+		if int(e["model"]) == b_id:
+			b_entry = e
+	assert_bool(b_entry.is_empty()).override_failure_message("no ledger entry for B").is_false()
+	assert_float(float(b_entry["inches"])).override_failure_message("B trail inches: %s" % [b_entry]).is_equal_approx(3.0, 0.05)
+	for p: Vector2 in b_entry["points"]:
+		assert_float(p.y / INCH).override_failure_message("B trail bent: %s" % [b_entry]).is_equal_approx(0.0, 0.05)
+	await _drag_steps(b, [Vector2(2.2, 0.0)], ObjectManager.MovementCap.ADVANCE, true)
+	assert_str(_main.distance_label.text).override_failure_message("B next price: %s" % [_main.distance_label.text]).starts_with('4.0/6.0"')
+
+
 func test_hand_built_slab_door_is_unchanged_below_epoch_164(timeout := 120000) -> void:
 	AiActRecorder.rules_epoch = 163
 	_spawn_2in_step(3.0)

@@ -1453,26 +1453,28 @@ fn an_accepted_stroke_names_the_model_in_the_hand_with_the_least_left() {
     assert!(!ans.dry, "B has five inches left");
 }
 
-/// A refusal of another kind names the model in the hand with the least left, not a spent model outside it.
+/// A cliff refusal of B after 1" while A is spent (6 of 6) names B in the hand with B's numbers.
 #[test]
 fn an_other_refusal_names_the_model_in_the_hand() {
     let (mut st, statics) = loose(&[], E248);
-    st.aircraft[0] = true;
+    st.positions[0][0] = [0.0, 0.0, 0.0];
+    st.positions[0][1] = [-IN2M, 0.0, -1.5 * IN2M];
     let a0 = st.positions[0][0];
     let prior = vec![
         vec![vec![[a0[0], a0[2]], [a0[0] + 6.0 * IN2M, a0[2]]]],
         Vec::new(),
     ];
-    let path = vec![[0.0, -2.1 * IN2M], [4.0 * IN2M, -2.1 * IN2M], [4.0 * IN2M, -0.1 * IN2M]];
-    let mut a = ask(ADVANCE, [0.0, -2.1], &[[0.0, 0.0]], path);
+    let path = vec![[-IN2M, -1.5 * IN2M], [0.2 * IN2M, -1.5 * IN2M]];
+    let mut a = ask(ADVANCE, [-1.0, -1.5], &[[0.0, 0.0]], path);
     a.models = vec![1];
-    let ans = drag_price(&statics, &st, 0, &Terrain::default(), seams(E248), &a, &prior);
-    assert_eq!(ans.why, "other", "the aircraft turn is an unclassified refusal");
-    assert!(ans.reason.contains("straight line"), "reason: {}", ans.reason);
+    let ans = drag_price(&statics, &st, 0, &two_lane_cliffs(), seams(E248), &a, &prior);
+    assert_eq!(ans.why, "climb", "the cliff gap is another refusal");
+    assert!(ans.reason.contains("cliff: no ladder here"), "reason: {}", ans.reason);
     assert_eq!((ans.member, ans.model), (0, 1), "B in the hand is named: {:?}", (ans.member, ans.model));
-    near(ans.used_in, 4.0, "B's used");
-    near(ans.band_in, 36.0, "B's band");
-    assert!(!ans.dry, "B has inches left");
+    near(ans.keep_m / IN2M, 1.0, "B keeps the inch before the gap");
+    near(ans.used_in, 1.0, "B's used");
+    near(ans.band_in, 6.0, "B's band");
+    assert!(!ans.dry, "B has five inches left");
 }
 
 /// An Aircraft's keep ends before the table edge the release check would refuse.
