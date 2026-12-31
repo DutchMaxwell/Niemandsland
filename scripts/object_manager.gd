@@ -988,8 +988,17 @@ func loose_places(unit: GameUnit) -> Dictionary:
 	var stood := {}
 	for m: ModelInstance in unit.get_alive_models_with_attached():
 		if is_instance_valid(m.node) and not m.node.get_parent() is RegimentTray:
+			finish_lowering(m.node)
 			stood[m.node] = [rest_of(m.node), m.node.rotation.y]
 	return stood
+
+
+func finish_lowering(obj: Node3D) -> void:
+	if is_instance_valid(obj) and obj.has_meta("drop_tween"):
+		var drop: Tween = obj.get_meta("drop_tween")
+		if drop.is_valid():
+			drop.custom_step(1.0)
+		obj.remove_meta("drop_tween")
 
 
 ## The one way back to what `loose_places` has kept. Every step of a drag is sent as it goes. The answer lands from where the figures stood,
@@ -1735,6 +1744,7 @@ func _start_dragging(screen_pos: Vector2) -> void:
 	# Store start positions for the movable objects and lift them
 	for obj in movable:
 		if is_instance_valid(obj):
+			finish_lowering(obj)
 			if CoreActivation.replace_pick.has("band"):
 				movement_origin(obj)
 			_drag_start_positions[obj] = rest_of(obj)
@@ -1805,7 +1815,10 @@ func _stop_dragging() -> void:
 		if _snapback_off_turn_drag():
 			_reset_drag_state()
 			return
-		_end_grab_turn()
+		var keep_turn := turn_is_held()
+		var keep_group := _group_capture
+		if keep_turn:
+			commit_rotation_capture()
 		# Publish one turn first so a translation comes off first.
 		if _drag_turn != null:
 			_drag_turn.drop_id = _drag_drop_id
@@ -1816,6 +1829,8 @@ func _stop_dragging() -> void:
 			_restore_drag_start(false)
 			_finish_drop([])
 			_reset_drag_state()
+			if keep_turn:
+				begin_rotation_capture(keep_group)
 			return
 		if _drop_separated:
 			drop_separated.emit(true)
@@ -1912,6 +1927,10 @@ func _stop_dragging() -> void:
 						"from_raw": _drag_start_positions[obj],
 						"from_rot": float(_drag_start_rotations.get(obj, obj.rotation.y))})
 		_finish_drop(moves)
+		_reset_drag_state()
+		if keep_turn:
+			begin_rotation_capture(keep_group)
+		return
 	_reset_drag_state()
 
 
@@ -2997,6 +3016,7 @@ func begin_rotation_capture(group := false) -> void:
 	_group_turn_refused = false
 	for obj in _movable_selection():
 		if is_instance_valid(obj):
+			finish_lowering(obj)
 			_rotation_capture[obj] = obj.rotation.y
 			_rotation_capture_pos[obj] = rest_of(obj)
 	# Only while a block turns: a group turn of loose models records its own drop, which this gesture never takes back.
@@ -5585,6 +5605,7 @@ func _apply_row_arrangement(objects: Array[Node3D], num_rows: int, unit_key: Str
 	# #192: remember the pre-reform positions — the no-gain clamp measures against them.
 	var before_reform: Array = []
 	for obj in objects:
+		finish_lowering(obj)
 		before_reform.append(obj.global_position)
 
 	var count := objects.size()
@@ -5753,6 +5774,7 @@ func arrange_selected_arrow() -> void:
 	# #192: remember the pre-reform positions — the no-gain clamp measures against them.
 	var before_reform: Array = []
 	for obj in objects:
+		finish_lowering(obj)
 		before_reform.append(obj.global_position)
 
 	var count = objects.size()
@@ -5979,11 +6001,7 @@ func paste_from_clipboard(cursor_pos: Vector3) -> void:
 	for obj in _clipboard:
 		if is_instance_valid(obj):
 			# A copy must start at the resting height even during the short drop animation.
-			if obj.has_meta("drop_tween"):
-				var drop: Tween = obj.get_meta("drop_tween")
-				if drop.is_valid():
-					drop.custom_step(1.0)
-				obj.remove_meta("drop_tween")
+			finish_lowering(obj)
 			clipboard_center += obj.global_position
 			valid_count += 1
 
@@ -6226,6 +6244,8 @@ func set_object_locked(obj: Node3D, locked: bool, broadcast := false) -> void:
 	if locked and (obj in _selected_objects or _rotation_capture.has(obj)):
 		put_down(true, true)
 		_deselect_all()
+	elif locked:
+		finish_lowering(obj)
 	obj.set_meta("locked", locked)
 
 	# Visual feedback - change material or add indicator

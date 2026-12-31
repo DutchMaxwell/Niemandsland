@@ -386,14 +386,13 @@ func test_lock_after_accepted_landing_with_r_held_keeps_landed_pose(
 	gmain.object_manager.call("_update_drag", gcam.unproject_position(end_pos))
 	gnet.drop_previews = false
 	gmain.object_manager.call("_stop_dragging")
+	var landed_pos := Vector3(end_pos.x, 0.0, end_pos.z)
+	var landed_rot := gpiece.rotation.y
 	await get_tree().create_timer(0.28).timeout
 	await grun.simulate_frames(2)
 
-	var landed_pos := Vector3(end_pos.x, 0.0, end_pos.z)
-	var landed_rot := gpiece.rotation.y
 	assert_float(gpiece.global_position.distance_to(landed_pos)).is_less(0.005)
 	assert_float(hpiece.global_position.distance_to(landed_pos)).is_less(0.005)
-	assert_float(absf(angle_difference(hpiece.rotation.y, landed_rot))).is_less(0.001)
 
 	# Press L while R is still held, then release R: the accepted landing must stay put on both tables.
 	gmain.object_manager.set_object_locked(gpiece, true, true)
@@ -411,3 +410,184 @@ func test_lock_after_accepted_landing_with_r_held_keeps_landed_pose(
 		"Locking after an accepted landing while R is held must keep the accepted facing locally").is_less(0.001)
 	assert_float(absf(angle_difference(hpiece.rotation.y, landed_rot))).override_failure_message(
 		"Locking after an accepted landing while R is held must keep the accepted facing on the partner table").is_less(0.001)
+
+
+## 4. Pressing R about 0.05 s after an accepted mouse-up (during the 0.2 s lowering) finishes the
+##    landing before capturing, so locking after settle keeps ground height on both tables.
+func test_r_during_lowering_then_lock_keeps_ground_height(
+	as_tray: bool, test_parameters := [[false], [true]]
+) -> void:
+	var room := await _boot_room()
+	var hmain: Node = room["hmain"]
+	var gmain: Node = room["gmain"]
+	var grun: GdUnitSceneRunner = room["grun"]
+	var start_pos := Vector3(-0.12, 0.0, 0.12)
+	var hpiece: Node3D
+	var gpiece: Node3D
+	if as_tray:
+		var nid := _next_net_id
+		_next_net_id += 1
+		hpiece = _spawn_regiment(hmain, 2, "SinkTray", start_pos, nid)
+		gpiece = _spawn_regiment(gmain, 2, "SinkTray", start_pos, nid)
+	else:
+		var pair := _spawn_loose_pair(hmain, gmain, start_pos, start_pos + Vector3(0.06, 0.0, 0.0))
+		hpiece = pair["hm1"]
+		gpiece = pair["gm1"]
+	var gcam: Camera3D = gmain.get_viewport().get_camera_3d()
+	gcam.make_current()
+
+	gmain.object_manager.select_objects([gpiece])
+	gmain.object_manager.call("_start_dragging", gcam.unproject_position(start_pos))
+	var end_pos := start_pos + Vector3(0.18, 0.0, -0.04)
+	gmain.object_manager.call("_update_drag", gcam.unproject_position(end_pos))
+	gmain.object_manager.call("_stop_dragging")
+	var landed_rot := gpiece.rotation.y
+	await get_tree().create_timer(0.05).timeout
+	assert_float(gpiece.global_position.y).is_greater(0.005)
+
+	# Press R during descent, hold until past the 0.2 s lowering window, then press L and release R.
+	E2EBoot.motion_canvas(gmain.get_viewport(), gcam.unproject_position(end_pos + Vector3(0.0, 0.0, 0.25)))
+	var key := InputEventKey.new()
+	key.physical_keycode = KEY_R
+	key.keycode = KEY_R
+	key.pressed = true
+	gmain.object_manager.call("_unhandled_input", key)
+	await get_tree().create_timer(0.22).timeout
+	await grun.simulate_frames(4)
+	gmain.object_manager.set_object_locked(gpiece, true, true)
+	key.pressed = false
+	gmain.object_manager.call("_unhandled_input", key)
+	await grun.simulate_frames(2)
+
+	var landed_pos := Vector3(end_pos.x, 0.0, end_pos.z)
+	assert_float(absf(gpiece.global_position.y)).override_failure_message(
+		"Pressing R 0.05 s after drop then locking must not restore a mid-descent height locally").is_less(0.005)
+	assert_float(gpiece.global_position.distance_to(landed_pos)).is_less(0.005)
+	assert_float(hpiece.global_position.distance_to(landed_pos)).is_less(0.005)
+	assert_float(absf(angle_difference(gpiece.rotation.y, landed_rot))).is_less(0.001)
+	assert_float(absf(angle_difference(hpiece.rotation.y, landed_rot))).is_less(0.001)
+
+
+## 5. Pressing Shift+R on two figures 0.05 s after drop finishes lowering before orbiting, so the
+##    partner never sees a raised second figure and locking puts both back at ground level.
+func test_shift_r_during_lowering_keeps_ground_height_on_partner_table() -> void:
+	var room := await _boot_room()
+	var hmain: Node = room["hmain"]
+	var gmain: Node = room["gmain"]
+	var grun: GdUnitSceneRunner = room["grun"]
+	var p1 := Vector3(-0.18, 0.0, 0.14)
+	var p2 := Vector3(-0.10, 0.0, 0.14)
+	var pair := _spawn_loose_pair(hmain, gmain, p1, p2)
+	var hm1: Node3D = pair["hm1"]
+	var hm2: Node3D = pair["hm2"]
+	var gm1: Node3D = pair["gm1"]
+	var gm2: Node3D = pair["gm2"]
+	var gcam: Camera3D = gmain.get_viewport().get_camera_3d()
+	gcam.make_current()
+
+	gmain.object_manager.select_objects([gm1, gm2])
+	gmain.object_manager.call("_start_dragging", gcam.unproject_position(p1))
+	var delta := Vector3(0.14, 0.0, -0.04)
+	gmain.object_manager.call("_update_drag", gcam.unproject_position(p1 + delta))
+	gmain.object_manager.call("_stop_dragging")
+	var landed_p1 := Vector3(p1.x + delta.x, 0.0, p1.z + delta.z)
+	var landed_p2 := Vector3(p2.x + delta.x, 0.0, p2.z + delta.z)
+	var landed_rot1 := gm1.rotation.y
+	var landed_rot2 := gm2.rotation.y
+	await get_tree().create_timer(0.05).timeout
+	assert_float(gm2.global_position.y).is_greater(0.005)
+
+	var skey := InputEventKey.new()
+	skey.physical_keycode = KEY_R
+	skey.keycode = KEY_R
+	skey.shift_pressed = true
+	skey.pressed = true
+	gmain.call("_unhandled_key_input", skey)
+	gmain.call("_process", 0.15)
+	assert_float(absf(gm2.global_position.y)).override_failure_message(
+		"Shift+R during lowering must settle the second figure to ground height locally").is_less(0.005)
+	assert_float(absf(hm2.global_position.y)).override_failure_message(
+		"Shift+R during lowering must not send a raised second figure to the partner table").is_less(0.005)
+	assert_float(hm2.global_position.distance_to(landed_p2)).is_greater(0.005)
+
+	gmain.object_manager.set_object_locked(gm1, true, true)
+	skey.pressed = false
+	gmain.call("_unhandled_key_input", skey)
+	await grun.simulate_frames(2)
+	assert_float(gm1.global_position.distance_to(landed_p1)).is_less(0.005)
+	assert_float(hm1.global_position.distance_to(landed_p1)).is_less(0.005)
+	assert_float(gm2.global_position.distance_to(landed_p2)).is_less(0.005)
+	assert_float(hm2.global_position.distance_to(landed_p2)).is_less(0.005)
+	assert_float(absf(angle_difference(hm1.rotation.y, landed_rot1))).is_less(0.001)
+	assert_float(absf(angle_difference(hm2.rotation.y, landed_rot2))).is_less(0.001)
+
+
+## 6. Holding R across an accepted mouse-up hands the turn on from the landed pose: moving the
+##    cursor keeps aiming both loose figures and trays, and locking restores the accepted landing.
+func test_r_held_across_mouse_up_keeps_aiming_from_landed_pose(
+	as_tray: bool, test_parameters := [[false], [true]]
+) -> void:
+	var room := await _boot_room()
+	var hmain: Node = room["hmain"]
+	var gmain: Node = room["gmain"]
+	var grun: GdUnitSceneRunner = room["grun"]
+	var start_pos := Vector3(-0.12, 0.0, 0.12)
+	var hpiece: Node3D
+	var gpiece: Node3D
+	if as_tray:
+		var nid := _next_net_id
+		_next_net_id += 1
+		hpiece = _spawn_regiment(hmain, 2, "AimTray", start_pos, nid)
+		gpiece = _spawn_regiment(gmain, 2, "AimTray", start_pos, nid)
+	else:
+		var pair := _spawn_loose_pair(hmain, gmain, start_pos, start_pos + Vector3(0.06, 0.0, 0.0))
+		hpiece = pair["hm1"]
+		gpiece = pair["gm1"]
+	var gcam: Camera3D = gmain.get_viewport().get_camera_3d()
+	gcam.make_current()
+
+	gmain.object_manager.select_objects([gpiece])
+	gmain.object_manager.call("_start_dragging", gcam.unproject_position(start_pos))
+	var mid_pos := start_pos + Vector3(0.08, 0.0, 0.0)
+	gmain.object_manager.call("_update_drag", gcam.unproject_position(mid_pos))
+
+	# Hold R while dragging to end_pos, then release mouse while R stays down.
+	var end_pos := start_pos + Vector3(0.18, 0.0, -0.04)
+	gmain.object_manager.call("_update_drag", gcam.unproject_position(end_pos))
+	var key := InputEventKey.new()
+	key.physical_keycode = KEY_R
+	key.keycode = KEY_R
+	key.pressed = true
+	gmain.object_manager.call("_unhandled_input", key)
+	gmain.object_manager.call("_process", 0.1)
+	assert_float(absf(gpiece.rotation.y)).is_greater(0.5)
+	gmain.object_manager.call("_stop_dragging")
+	var landed_rot := gpiece.rotation.y
+	var landed_pos := Vector3(end_pos.x, 0.0, end_pos.z)
+	assert_float(absf(gpiece.global_position.y)).is_less(0.005)
+
+	# Aim the table cursor to a different direction while R is still held: piece must follow from its landed pose.
+	var cam2 := Camera3D.new()
+	cam2.fov = 30.0
+	gmain.add_child(cam2)
+	cam2.global_position = Vector3(4.0, 3.0, 4.0)
+	cam2.look_at(Vector3(4.0, 0.0, 3.5), Vector3.UP)
+	cam2.make_current()
+	await grun.simulate_frames(1)
+	gmain.object_manager.call("_process", 0.1)
+	var aimed_rot := gpiece.rotation.y
+	assert_float(absf(angle_difference(aimed_rot, landed_rot))).override_failure_message(
+		"Holding R across mouse-up must keep aiming the piece toward the cursor after landing").is_greater(0.4)
+	assert_float(absf(angle_difference(hpiece.rotation.y, aimed_rot))).is_less(0.05)
+
+	# Locking now puts back to the accepted landing (ground centre + landed facing) on both tables.
+	gmain.object_manager.set_object_locked(gpiece, true, true)
+	key.pressed = false
+	gmain.object_manager.call("_unhandled_input", key)
+	await grun.simulate_frames(2)
+	gcam.make_current()
+	cam2.free()
+	assert_float(gpiece.global_position.distance_to(landed_pos)).is_less(0.005)
+	assert_float(hpiece.global_position.distance_to(landed_pos)).is_less(0.005)
+	assert_float(absf(angle_difference(gpiece.rotation.y, landed_rot))).is_less(0.001)
+	assert_float(absf(angle_difference(hpiece.rotation.y, landed_rot))).is_less(0.001)
