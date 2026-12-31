@@ -401,7 +401,7 @@ fn the_step_after_an_attack_names_its_pivot_too() {
     let seams = crate::sim::Seams { rules_epoch: NEW, movement: true, hero_attach: true, ..Default::default() };
     let (mut said, t) = (crate::sim::late_move::Walked::default(), board());
     assert!(crate::sim::tray_hit_and_run_said(&statics, &mut st, 0, seams, crate::sim::Cover::Board(&t), true, &mut said), "the unit steps");
-    assert_eq!(said.lines, vec![format!("Pivot: {} turns 90 degrees (up to 90)", st.profile(0).name)]);
+    assert_eq!(said.lines, vec![("pivot", format!("Pivot: {} turns 90 degrees (up to 90)", st.profile(0).name))]);
     let b = block(&st, 0).unwrap();
     assert!(b.centre[0] > 1.0 * IN2M && b.centre[2].abs() < 1e-4, "the block stepped to its left: {b:?}");
 }
@@ -463,7 +463,7 @@ fn advanced_on(st: &State, t: &Terrain, band_in: f64, z_in: f64) -> (f64, Vec<St
     let n = st.positions[0].len();
     let end = land.end[..n].iter().map(|p| f64::from(p[2])).sum::<f64>() / n as f64;
     let start = st.positions[0].iter().map(|p| p[2]).sum::<f64>() / n as f64;
-    ((end - start) / IN2M, land.notes.lines.clone())
+    ((end - start) / IN2M, land.notes.lines.iter().map(|(_, text)| text.clone()).collect())
 }
 
 /// RED on main: the mover walks through a wall. It now stops short of it, at the furthest step the front rank clears, and
@@ -502,7 +502,7 @@ fn a_block_that_never_came_to_the_wood_stops_short_of_it() {
         let land = MoveRules { rules_epoch }.plain_move(&st, &forest, 0, to, 15.0, true, true, crate::mv::FAST_PLANNER_GUARD).expect("a landing");
         assert!((land.arc_in - went_in).abs() < 1e-3, "at {rules_epoch}, row {row}: {}", land.arc_in);
         assert!(land.arc_in <= land.budget_in, "{} of {}", land.arc_in, land.budget_in);
-        assert_eq!(land.notes.lines, [said], "at {rules_epoch}, row {row}");
+        assert_eq!(land.notes.lines, [("difficult_terrain", said.to_string())], "at {rules_epoch}, row {row}");
     }
 }
 
@@ -530,7 +530,7 @@ fn a_block_held_by_a_wall_before_the_wood_names_no_limit() {
         let to = [(under * IN2M) as f32, 0.0, (30.0 * IN2M) as f32];
         let land = MoveRules { rules_epoch }.plain_move(&st, &forest, 0, to, 12.0, true, true, crate::mv::FAST_PLANNER_GUARD).expect("a landing");
         assert!((land.arc_in - 4.5).abs() < 1e-3, "at {rules_epoch}: {} {:?}", land.arc_in, land.notes.lines);
-        assert_eq!(land.notes.lines, ["Difficult Terrain: u stops short of it", "Terrain: u stops short - a model would stand on impassable terrain or on a wall"], "at {rules_epoch}");
+        assert_eq!(land.notes.lines, [("difficult_terrain", "Difficult Terrain: u stops short of it".to_string()), ("terrain", "Terrain: u stops short - a model would stand on impassable terrain or on a wall".to_string())], "at {rules_epoch}");
     }
 }
 

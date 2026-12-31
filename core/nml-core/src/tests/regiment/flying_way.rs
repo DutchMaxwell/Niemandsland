@@ -207,7 +207,7 @@ fn the_computer_takes_the_way_over_a_unit() {
     for rule in ["Flying", "Traversal"] {
         let (z, lines) = far(rule, NEW);
         assert!((z - 12.0).abs() < 0.01, "{rule}: {z}");
-        assert!(lines.iter().any(|l| l.starts_with(&format!("{rule}: "))), "{lines:?}");
+        assert!(lines.iter().any(|(_, l)| l.starts_with(&format!("{rule}: "))), "{lines:?}");
     }
 }
 
@@ -225,7 +225,7 @@ fn a_charge_passes_the_unit_that_screens_its_target() {
         assert_eq!(land.is_ok(), passes, "{rule}");
         let Ok(land) = land else { continue };
         assert_eq!(land.hit.map(|h| h.side), Some(crate::regiment::Arc::Front));
-        assert!(land.notes.lines.iter().any(|l| l.starts_with(&format!("{rule}: "))), "{:?}", land.notes.lines);
+        assert!(land.notes.lines.iter().any(|(_, l)| l.starts_with(&format!("{rule}: "))), "{:?}", land.notes.lines);
     }
 }
 
@@ -334,10 +334,10 @@ fn the_closing_slide_passes_a_unit_on_the_same_front() {
     for rule in ["Flying", "Traversal"] {
         let (left, lines) = told(&charge(&start(rule), &open()).unwrap());
         assert!((left - beside).abs() < 0.01, "{rule}: right beside the unit it passed, {left}");
-        assert!(lines.len() == 1 && lines[0].starts_with(&format!("{rule}: ")), "{lines:?}");
+        assert!(lines.len() == 1 && lines[0].1.starts_with(&format!("{rule}: ")), "{lines:?}");
     }
     let (left, lines) = told(&charge(&start("Fast"), &open()).unwrap());
-    assert!(left > beside + 1.0 && lines.iter().all(|l| l.starts_with("Pivot: ")), "on foot it comes round him: {left} {lines:?}");
+    assert!(left > beside + 1.0 && lines.iter().all(|(_, l)| l.starts_with("Pivot: ")), "on foot it comes round him: {left} {lines:?}");
 }
 
 /// A unit stands before the middle of a wide front, with room for the whole charger on either side of it. The computer closes up on the near
@@ -362,7 +362,7 @@ fn a_players_charge_let_go_a_hair_too_far_ends_beside_the_unit_it_passed() {
         for off in [0.0, 0.05] {
             let land = placed(off).unwrap_or_else(|why| panic!("{rule}, {off} inches too far: {why}"));
             assert!((middle(&land) - far).abs() < 0.01, "{rule}, {off} inches too far: {}", middle(&land));
-            assert!(land.notes.lines.iter().any(|l| l.starts_with(&format!("{rule}: "))), "{:?}", land.notes.lines);
+            assert!(land.notes.lines.iter().any(|(_, l)| l.starts_with(&format!("{rule}: "))), "{:?}", land.notes.lines);
         }
         assert!(placed(0.15).is_err(), "{rule}: on the unit it passed");
     }

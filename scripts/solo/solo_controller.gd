@@ -722,10 +722,6 @@ func activate_next_ai_unit() -> GameUnit:
 				if bool(start.get("idle_shaken", false)):
 					# The mandatory flight happened; the core's gate kept a Shaken aircraft's shot.
 					last_report["idle_shaken"] = true
-	if bool(last_report.get("disembarked", false)):   # an exit is a move (GF / AoF Core Rules v3.6.1, Transport) and does not glide: a walk is marked there
-		for member: GameUnit in [unit] + unit.get_attached_heroes().filter(func(h: GameUnit) -> bool: return h.get_alive_count() > 0):
-			for key: String in ["moved_round", "act_moved_round"]:
-				_sync_unit_latch(member, key, _current_round())
 	if not last_move_paths.is_empty():   # it moved: face the enemy (a reached charge: the charged unit)
 		var foe := last_report.get("target") as GameUnit
 		face_nearest_enemy(unit, foe if foe != null and int(last_report.get("action", -1)) == AiDecision.Action.CHARGE
@@ -821,19 +817,15 @@ func _act_disembark(unit: GameUnit) -> Dictionary:
 
 
 ## The computer loads or unloads a transport, here and at the other tables. Who gets out stands there where they stand here.
+## An exit is a move (GF / AoF Core Rules v3.6.1, Transport) and does not glide: a walk is marked there.
 func _set_embarked(unit: GameUnit, transport: GameUnit, embarked: bool, toward := Vector3.INF, spots := []) -> bool:
 	if not army_manager.set_unit_embarked(unit, transport, embarked, toward, spots):
 		return false
+	for member: GameUnit in [] if embarked else [unit] + unit.get_attached_heroes().filter(func(h: GameUnit) -> bool: return h.get_alive_count() > 0):
+		for key: String in ["moved_round", "act_moved_round"]:
+			member.unit_properties[key] = _current_round()
 	tell_embarked(network_manager, unit, transport, embarked)
 	return true
-
-
-## Tells the other tables that `unit` got into or out of `transport` here. Who got out stands there where they stand here.
-static func tell_embarked(net: Object, unit: GameUnit, transport: GameUnit, embarked: bool) -> void:
-	if net != null and net.has_method("broadcast_unit_embark"):
-		net.broadcast_unit_embark(unit.unit_id, transport.unit_id, embarked)
-	if not embarked:
-		_tell_positions(net, unit)
 
 
 func eligible_ai_units() -> Array:
@@ -4168,6 +4160,7 @@ func _core_plan(state: Dictionary, me: int) -> Dictionary:
 		_core_refresh_terrain()
 		core_join_units(_core_node, state)
 	var plain: Dictionary = BattleSim.state_to_plain(state, false)
+	CoreActivation.fill_casters_in_plain(_core_node, plain, state)   # the Caster Group caster the card shows, no stored default
 	AiActRecorder._stamp_gate_reads(state, plain)   # M2-0d per-unit charge-gate reads
 	plain["second_wind"] = CoreActivation.second_wind_plain(state, self)
 	var statics := {"opener_seat": AiPlanner.opener_seat,
@@ -5287,9 +5280,14 @@ func _debuff_value_on_target_defense(cand: GameUnit, effect: Dictionary) -> floa
 ## the reach alone decides, seen or not. `exclude` drops the casting member itself (the ±1
 ## comes from OTHER models). `priced` maps a member's instance id to the tokens the core's cast price left it
 ## (`NmlCore.spell_cast_price`). Returns [{unit, tokens}] nearest-first (a deterministic draw order).
+## It is asked as the question opens, with every piece in its resting place: who may give tokens then pays, moved by hand meanwhile or not.
 const SPELL_ACCUMULATOR_REACH_IN := 12.0   # wave B: the battery's own lend radius
 
 func _aura_casters(slot: int, caster_unit: GameUnit, exclude: GameUnit, priced := {}) -> Array:
+	return CoreActivation.at_rest(self, _aura_casters_now.bind(slot, caster_unit, exclude, priced))
+
+
+func _aura_casters_now(slot: int, caster_unit: GameUnit, exclude: GameUnit, priced: Dictionary) -> Array:
 	if is_passenger(caster_unit):
 		return []
 	var aura_in := float(RulesRegistry.unit_param(caster_unit, "Caster", "aura_in", AiEv.core.spell_defaults()["aura_in"]))
@@ -8997,23 +8995,19 @@ func _place_unit_at(unit: GameUnit, spot: Vector2, leg := "") -> void:
 
 ## Broadcast the unit's CURRENT model positions (incl. attached heroes) as one move batch (MP mirror).
 func _broadcast_positions(unit: GameUnit) -> void:
-	_tell_positions(network_manager, unit)
-
-
-static func _tell_positions(net: Object, unit: GameUnit) -> void:
-	if net == null or not net.has_method("broadcast_move_batch"):
+	if network_manager == null or not network_manager.has_method("broadcast_move_batch"):
 		return
-	var batch: Array = []
-	for m in _deploy_models(unit):
-		var node: Node3D = (m as ModelInstance).node
-		if node != null and is_instance_valid(node) and node.has_meta("network_id"):
-			batch.append(node.get_meta("network_id"))
-			batch.append(node.global_position.x)
-			batch.append(node.global_position.y)
-			batch.append(node.global_position.z)
-	if not batch.is_empty():
-		net.broadcast_move_batch(batch)
-	RegimentTray.broadcast_poses(net, _deploy_models(unit))   # a regiment's members: by its tray's pose
+	var places := TransportExit.places(_deploy_models(unit))
+	if not places["at"].is_empty():
+		network_manager.broadcast_move_batch(places["at"])
+	for pose: Array in places["poses"]:
+		network_manager.broadcast_regiment_pose.callv(pose)
+
+
+## Tells the other tables that `unit` got into or out of `transport` here. Who got out stands there where they stand here.
+static func tell_embarked(net: Object, unit: GameUnit, transport: GameUnit, embarked: bool) -> void:
+	if net != null and net.has_method("broadcast_unit_embark"):
+		net.broadcast_unit_embark(unit.unit_id, transport.unit_id, embarked, {} if embarked else TransportExit.of(unit))
 
 
 ## Coverage wave — Second Wind (Inquisitorial Agent / Martial Prowess): once per game a full-
@@ -9125,7 +9119,7 @@ func spend_second_wind(unit: GameUnit) -> String:
 		return ""
 	var key := "%d:%d" % [_second_wind_round_no(), seat]
 	_second_wind_round_uses[key] = spend.uses
-	for mark in ["shot_round", "fought_round", "activated_via_coordinate", "activation_started_round", "reanimated_round"]:
+	for mark in ["shot_round", "fought_round", "activated_via_coordinate", "activation_started_round", "reanimated_round", "start_landing"]:
 		if unit.unit_properties.has(mark):
 			_sync_unit_latch(unit, mark, null)
 	_sync_unit_latch(unit, "second_wind_used", spend.used)

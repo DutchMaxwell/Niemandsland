@@ -349,6 +349,7 @@ fn notes_of(n: &MoveNotes) -> VarDictionary {
         d.set("detour", &x);
     }
     d.set("goal_in_danger", n.goal_in_danger);
+    d.set("way_through_danger", n.way_through_danger);
     d.set("goal_in_unstable", n.goal_in_unstable);
     d.set("dangerous_models", n.dangerous_models as i64);
     d.set("stood", n.stood as i64);
@@ -356,7 +357,7 @@ fn notes_of(n: &MoveNotes) -> VarDictionary {
     d.set("dangerous_dice", n.dangerous_dice);
     d.set("unstable", n.unstable);
     // the mover's own rule lines (a block's Pivot), for the table's battle log
-    d.set("lines", &n.lines.iter().map(GString::from).collect::<PackedStringArray>());
+    d.set("lines", &n.lines.iter().map(|(_, text)| GString::from(text)).collect::<PackedStringArray>());
     d
 }
 

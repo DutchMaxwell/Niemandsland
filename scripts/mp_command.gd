@@ -6,8 +6,8 @@ extends RefCounted
 ## (RelayMultiplayerPeer.send_command) — entirely BELOW Godot's @rpc/SceneMultiplayer path-cache,
 ## so it survives transport reconnects (a new peer id never invalidates anything here).
 ##
-## `n` is the number of the table the command was written for (`TableNumber.wire`), left out for
-## what names none.
+## `n` is the number of the table the command was written for and of the sorts its sender has seen
+## there (`TableNumber.stamp`), left out for what names none.
 ##
 ## Keys are kept short (t/s/p/n) to minimise per-frame overhead on the bursty army-sync path.
 
