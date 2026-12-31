@@ -769,7 +769,7 @@ pub fn run(statics: &[UnitStatic], state: &State, unit: &str, terrain: &Terrain,
                 out.set("caster_slot", slot as i64);
             }
             if let Some(model) = caster_model {
-                out.set("caster_model", model as i64);
+                out.set("caster_model", model);
             }
             out.set("strike", strike.map_or(-1, |n| n as i64));
             out.set("lines", &lines_of(&lines));
