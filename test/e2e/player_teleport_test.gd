@@ -363,7 +363,7 @@ func _joined(bearer: String) -> Array:
 		u.unit_properties.merge({"game_system": "aof", "faction_folder": "shadow_stalkers", "special_rules": ["Ethereal"] if named else []}, true)
 		_main.opr_army_manager.game_units[u.unit_id] = u
 	EquipmentDistributor.attach_hero_to_unit(hero, squad)
-	var foe := _unit(2, "Guard", Vector3(-9 * INCH, 0, 0), "aofs")
+	var foe := _unit(2, "Guard", Vector3(-9 * INCH, 0, 0), "aof")
 	assert_object(foe).is_not_null()
 	SoloHarness.controller(_main)
 	return [squad, hero]
@@ -407,29 +407,35 @@ func test_only_the_hero_who_has_ethereal_is_set_down_and_not_away_from_his_squad
 	assert_int(_said("Captain is set down, Squad stays")).is_equal(1)
 	assert_bool(hero.unit_properties.has("teleport_used_this_activation")).is_true()
 	assert_bool(squad.unit_properties.has("teleport_used_this_activation")).is_false()
-	# the landing stands after a Cancel, as it does for a whole unit: the next start asks nothing and the Hero still pays for it
-	CoreActivation.cancel(_main, squad)
-	await _runner.simulate_frames(2)
+	# a landing at the start commits the activation, as it does for a whole unit: there is no Cancel
+	assert_bool(CoreActivation.can_cancel(squad.unit_id)).is_false()
+	# a load or a lost connection opens the same activation again: no second landing for the Hero, and he still pays
+	CoreActivation.close_session(_main, squad.unit_id)
 	_asked = false
 	_land.call_deferred(1, Vector2(0, 3))
-	await _main.radial_menu_controller.card_start_activation(squad)
+	assert_bool(await TeleportLanding.offer(_main, squad, [], {})).is_false()
 	await _runner.simulate_frames(2)
 	assert_bool(_asked).override_failure_message("the Hero was asked for a second landing").is_false()
 	assert_int(_said("Captain has landed in this activation already")).is_equal(1)
 	assert_float((_spots(hero)[0] as Vector2).distance_to(Vector2(0, 1.9))).is_less(0.05)
-	# what is stamped later in the activation is taken back with it
-	_main._solo_stamp_teleport(squad, Vector2.ZERO)
-	CoreActivation.cancel(_main, squad)
-	await _runner.simulate_frames(2)
-	for key in ["teleport_used_this_activation", "teleport_to"]:
-		assert_bool(squad.unit_properties.has(key)).override_failure_message("Cancel left the mark %s" % key).is_false()
-		assert_bool(hero.unit_properties.has(key)).override_failure_message("Cancel took the Hero's mark %s" % key).is_true()
+	assert_bool(hero.unit_properties.has("teleport_used_this_activation")).is_true()
+	assert_bool(squad.unit_properties.has("teleport_used_this_activation")).is_false()
 
 
 func test_the_squads_ethereal_leaves_the_hero_where_he_stands_at_the_end() -> void:
 	var pair := _joined("Squad")
 	var squad: GameUnit = pair[0]
 	var hero: GameUnit = pair[1]
+	_answer.call_deferred("Ethereal", 6, true, true)
+	await _main.radial_menu_controller.card_start_activation(squad)
+	await _runner.simulate_frames(2)
+	# a start that set nobody down keeps its Cancel, and the Cancel takes back what was stamped in the activation
+	_main._solo_stamp_teleport(squad, Vector2.ZERO)
+	CoreActivation.cancel(_main, squad)
+	await _runner.simulate_frames(2)
+	assert_bool(CoreActivation.session_open(squad.unit_id)).is_false()
+	for key in ["teleport_used_this_activation", "teleport_to"]:
+		assert_bool(squad.unit_properties.has(key)).override_failure_message("Cancel left the mark %s" % key).is_false()
 	_answer.call_deferred("Ethereal", 6, true, true)
 	await _main.radial_menu_controller.card_start_activation(squad)
 	await _runner.simulate_frames(2)
