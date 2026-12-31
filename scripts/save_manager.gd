@@ -6,6 +6,7 @@ class_name SaveManager
 signal save_completed(path: String)
 signal load_completed(object_count: int)
 signal load_failed(error: String)
+signal load_ended   # after either of them, also after a load that broke off: no file is loading any more
 ## A load is about to clear the table it replaces: what belongs to that table and is not saved goes now.
 signal table_replacing
 ## Awaited before a load replaces the table, while the old one still stands.
@@ -54,6 +55,7 @@ var choosing_getter: Callable  # () -> String: the unit whose player still choos
 var choosing := ""             # what the loaded file carried
 var match_over_getter: Callable  # () -> String: the shown result of a finished battle, "" while it runs
 var match_over := ""             # what the loaded file carried
+var loads := 0             # how many files are loading right now
 var network_manager: Node  # Session role: a guest never loads a save into a shared game (see load_game)
 ## P4.0-7 (D5): the unit whose activation a load just rewound ("" = none); game state carries it for the one log line.
 var core_restart := ""
@@ -534,10 +536,14 @@ func restore_state(state: Dictionary) -> Error:
 ## when it stops on a runtime error mid-restore this wrapper releases it instead, because a stranded lock would
 ## keep every later restore (and the autosave) waiting for good.
 func load_game(path: String, prepare_models: Callable = Callable()) -> Error:
+	loads += 1
 	var held: Array = []   # the lock generation while _load_game holds it
 	var err: Error = await _load_game(path, held, prepare_models)
 	if not held.is_empty():
 		end_restore(held.pop_back())
+	loads -= 1
+	if loads == 0:
+		load_ended.emit()
 	return err
 
 
