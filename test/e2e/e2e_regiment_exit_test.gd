@@ -147,7 +147,9 @@ func test_the_corner_of_a_hero_in_another_block_takes_the_spot_away() -> void:
 func test_the_second_model_of_the_transport_takes_the_spot_away() -> void:
 	await _aboard()
 	var spot: Vector2 = _ask()["at"]
-	var second := _t.unit("aofr", 1, "Second", 1, 6, 60.0, 0.0).models[0] as ModelInstance
+	var lender := _t.unit("aofr", 1, "Second", 1, 6, 60.0, 0.0)
+	var second := lender.models[0] as ModelInstance
+	lender.models.clear()   # a model of the wagon's unit alone
 	second.unit = _wagon
 	_wagon.models.append(second)
 	assert_bool(_ask(spot).get("fits", false)).override_failure_message("fixture: it is far away").is_true()
