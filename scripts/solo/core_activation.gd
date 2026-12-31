@@ -277,6 +277,30 @@ static func unit_coherent(sc: SoloController, unit: GameUnit) -> bool:
 	return bool(rules_core().unit_coherency(JSON.stringify(q, "", false, true)).get("valid", false))
 
 
+## `unit_coherent` with the models of `at` ({model: world point}) standing there instead, and none of them on the base of a
+## member who stays: what the core's `placement::barred` asks of a placement at its end.
+static func unit_together_at(sc: SoloController, unit: GameUnit, at: Dictionary) -> bool:
+	var bases := []
+	var moved := []
+	var stay := []
+	for model in sc._moving_models(unit):
+		var row: Array = CoherencyChecker._base_row(model)
+		if at.has(model):
+			var p: Vector3 = at[model]
+			row[0] = p.x
+			row[1] = p.z
+			if sc.surface_y_provider.is_valid() and climb_on():
+				row[2] = sc.surface_y_provider.call(Vector2(p.x, p.z))
+			moved.append(row)
+		else:
+			stay.append(row)
+		bases.append(row)
+	if moved.any(func(a): return stay.any(func(b): return Vector2(a[0] - b[0], a[1] - b[1]).length() + 1e-6 < a[3] + b[3])):
+		return false
+	var q := {"bases": bases, "max_chain_in": RulesRegistry.book_chain_in(unit), "slack_in": 0.0, "rules_epoch": AiActRecorder.rules_epoch}
+	return bases.size() <= 1 or bool(rules_core().unit_coherency(JSON.stringify(q, "", false, true)).get("valid", false))
+
+
 ## Packs a unit's living models for `NmlCore.casualty_order` and `NmlCore.attacker_pick_model`.
 static func _casualty_models(unit: GameUnit) -> Array:
 	var rows: Array = []
@@ -601,11 +625,14 @@ static func _ring_capture(main) -> int:
 	return h
 
 
+static var capture_calls := 0   # test seam: display reads must add none
+
 ## A core handle for the board as it stands (BattleSim.capture, plain form, gate reads); 0 on failure. `ai`: the AI activation's board, whose table once-records
 ## the landing compares against later (`land_late_once_records`); with `at_start`, the last way walked is then that unit's own. The first
 ## capture of a game sends the game header, exactly as the AI's `_core_plan` does (one header per game, shared with it),
 ## so every step runs at the game's rules epoch, not at epoch 0.
 static func capture(main, ai := false, at_start: GameUnit = null, viewer := -1) -> int:
+	capture_calls += 1
 	var sc: SoloController = main.solo_controller
 	if sc == null:
 		return 0
@@ -4043,7 +4070,7 @@ static func attack_refusal(main, unit: GameUnit, melee: bool) -> String:
 ## Pick before range checks. A cancelled attack moves nothing. A new declaration starts fresh.
 static func aim_landing(main, unit: GameUnit, target: GameUnit = null) -> void:
 	var s: Dictionary = _sessions.get(unit.unit_id, {})
-	if s.is_empty() or teleport_rule_name(unit).is_empty(): return
+	if s.is_empty() or not TeleportLanding.may_offer(main, unit): return
 	s.erase("landing")
 	var mode := AiDecision.Action.CHARGE if target else human_shot_mode(main, unit)
 	await TeleportLanding.offer(main, unit, s.transcript + [{"t": "intent", "kind": mode}], s, target)
@@ -5121,8 +5148,21 @@ static func open_session(main, gu: GameUnit, rean_before: Variant = -999, again 
 	if s.has("block_tray"):
 		preview_block(main, s.block_tray)
 	main._update_movement_cap_display()
-	_refresh_card(main)
+	_refresh_card(main, gu)
 	return true
+
+
+## The durable bearer named by `unit`'s open activation form while he lives, else the first living model, or -1.
+## A pick cannot arrive during an open activation: the cast die's lock is the only writer.
+static func session_caster_model(unit: GameUnit) -> int:
+	var s: Variant = _sessions.get(unit.unit_id)
+	if not (s is Dictionary):
+		return -1
+	var row: Variant = ((s as Dictionary).get("form", {}) as Dictionary).get("units", {}).get(unit.unit_id)
+	if not (row is Dictionary):
+		return -1
+	var bearer := CasterGroupPick.durable_in_row(row as Dictionary)
+	return bearer if bearer >= 0 and CasterGroupPick.slot_of(unit, bearer) >= 0 else CasterGroupPick.model_at(unit, 0)
 
 
 ## Bounding, Wolfborn, Wave-Step, Rapid Blink (army books 3.6.1: "When this unit is activated, you may move all models with this
@@ -5345,7 +5385,7 @@ static func close_session(main, unit_id: String, over := true) -> void:
 		main.save_manager.note_activation_end()   # P4.0-7 (D5): an ended activation saves as the table stands
 	if main != null:
 		main._refresh_movement_cap_row()   # step 31: an ended unit shows Off again
-	_refresh_card(main)
+	_refresh_card(main, gu)
 
 
 ## Step 35 (O9): the first die of a roll THIS table throws commits every open activation: from then on its Cancel is gone.
@@ -5361,10 +5401,12 @@ static func note_die(main) -> void:
 
 
 ## Step 36: the presented unit card follows the sessions (its End / Cancel buttons); a table without a dock (a scene being
-## freed) has nothing to refresh.
-static func _refresh_card(main) -> void:
+## freed) has nothing to refresh. The session's Caster Group disc follows the same door.
+static func _refresh_card(main, unit: GameUnit = null) -> void:
 	if main != null and main.unit_dock != null:
 		main.unit_dock.refresh_presented()
+	if main != null and unit != null and main.radial_menu_controller != null:
+		main.radial_menu_controller._update_caster_marker(unit)
 
 
 ## Step 36: round advance ends every activation, so every open session closes.
@@ -7837,7 +7879,12 @@ static func climb_on() -> bool:
 static func teleport_rule_name(unit: GameUnit) -> String:
 	if unit == null:
 		return ""
-	return str(_boardless_core().teleport_rule_name(_boardless_profile(rules_holder(unit)), AiActRecorder.rules_epoch))
+	return member_teleport_rule(rules_holder(unit))
+
+
+## The teleport rule `member` has himself, whatever unit he is joined to.
+static func member_teleport_rule(member: GameUnit) -> String:
+	return str(_boardless_core().teleport_rule_name(_boardless_profile(member), AiActRecorder.rules_epoch))
 
 
 ## Whether the once-per-game Shot Modifier / Piercing Assault `entry` is spent on `unit` (`NmlCore.shot_feat_spent`,
@@ -9038,6 +9085,9 @@ const JOURNAL_KEYS := {
 	"utility_buff_round": "Utility Buff",
 	"precision_tag_used": "Precision Tag",
 	"tag_markers": "Precision Tag",
+	"teleport_used_this_activation": "",   # a placement's marks come back with the models; no rule line of their own
+	"teleport_activation": "",
+	"teleport_to": "",
 }
 const _NET := preload("res://scripts/network_manager.gd")
 ## Step 67 (R8): the unit_properties keys the tripwire never reports, each with why. Every other key is a gameplay key.
@@ -9111,7 +9161,7 @@ static func undo_journal(main, gu: GameUnit) -> void:
 				u.unit_properties[k] = _copy(was[k])
 			else:
 				u.unit_properties.erase(k)
-			if not rules.has(JOURNAL_KEYS[k]) and (k != "utility_buff_round" or _carries_buff(u)):
+			if JOURNAL_KEYS[k] != "" and not rules.has(JOURNAL_KEYS[k]) and (k != "utility_buff_round" or _carries_buff(u)):
 				rules.append(JOURNAL_KEYS[k])
 	var mods: Dictionary = _sessions[gu.unit_id]["journal"].get("mods", {})
 	var all: Dictionary = _sessions[gu.unit_id]["journal"].get("all", {})
