@@ -209,6 +209,9 @@ func _deliver_first_table(state: Dictionary, old_piece: Node = null, unit_id := 
 				and not _t.net.is_any_remote_peer_busy() and (unit_id.is_empty() or joined != null):
 			break
 	await _t.runner.simulate_frames(2)
+	_t.net.command_received.emit("rules_state", {"level": RulesAutomation.Level.MANUAL, "wants": [],
+		"line": "", "line_number": 0}, 1)
+	await _t.runner.simulate_frames(2)
 	return _t.main.opr_army_manager.get_game_unit_by_id(unit_id) if not unit_id.is_empty() else null
 
 

@@ -102,7 +102,9 @@ func _boot(label: String) -> void:
 		_guest.my_slot = _local(label)
 		_guest.peer_to_slot = {1: 1, 2: 2}
 		_guest.slot_to_peer = {1: 1, 2: 2}
+		_guest.token_to_slot = {"tok-1": 1, "tok-2": 2}
 		_guest.connected_peers.assign([other_peer])
+		_guest.validated_peers[other_peer] = true
 		_guest.army_manager = _t.main.opr_army_manager
 		_t.main.network_manager = _guest
 		_t.main.radial_menu_controller.network_manager = _guest
@@ -770,20 +772,27 @@ func _rules_start_run(yes: bool) -> void:
 	assert_bool(await _wait_until(func() -> bool: return _card("Play with rules automation?") == null)).is_true()
 	if yes:
 		assert_bool(await _wait_until(func() -> bool:
-			return _guest.wire.any(func(c: Dictionary) -> bool: return str(c["t"]) == "propose_rules_automation"))).override_failure_message(
-				"Yes sent no propose_rules_automation: %s" % [str(_guest.wire)]).is_true()
+			return _guest.wire.any(func(c: Dictionary) -> bool: return str(c["t"]) == "rules_state"))).override_failure_message(
+				"Yes sent no rules_state: %s" % [str(_guest.wire)]).is_true()
+		var state: Dictionary = _guest.wire.filter(func(c: Dictionary) -> bool: return str(c["t"]) == "rules_state").back()["p"]
+		assert_int(int(state["level"])).is_equal(RulesAutomation.Level.MANUAL)
+		assert_array(state["wants"]).is_equal([1])
 	else:
-		assert_bool(_guest.wire.any(func(c: Dictionary) -> bool: return str(c["t"]) == "propose_rules_automation")).override_failure_message(
-			"Not now sent a proposal: %s" % [str(_guest.wire)]).is_false()
+		assert_bool(_guest.wire.any(func(c: Dictionary) -> bool: return str(c["t"]) == "rules_state")).override_failure_message(
+			"Not now sent a room state: %s" % [str(_guest.wire)]).is_false()
 		assert_bool(int(_t.main.opr_army_manager.rules_automation) == RulesAutomation.Level.MANUAL).is_true()
 
 
 func _rules_proposal_run(label: String, accept: bool) -> void:
 	await _boot(label)
-	_t.main.opr_army_manager.rules_automation = RulesAutomation.Level.MANUAL
+	_t.seed_room([], RulesAutomation.Level.MANUAL)
 	_guest.wire.clear()
-	var other := 3 - _local(label)
-	_guest.command_received.emit("propose_rules_automation", {}, other)
+	var local := _local(label)
+	var other := 3 - local
+	if local == 1:
+		_guest.command_received.emit("rules_wish", {"on": true}, other)
+	else:
+		_guest.command_received.emit("rules_state", {"level": RulesAutomation.Level.MANUAL, "wants": [1], "line": ""}, 1)
 	var card: PromptCard = await _wait_card("Turn on automatic rules?")
 	assert_object(card).override_failure_message("rules proposal card did not open for %s" % label).is_not_null()
 	if card == null:
@@ -793,15 +802,33 @@ func _rules_proposal_run(label: String, accept: bool) -> void:
 	var start: int = _t.main.battle_log.entries().size()
 	await _press_card(card, "Agree" if accept else "Not now")
 	assert_bool(await _wait_until(func() -> bool: return _card("Turn on automatic rules?") == null)).is_true()
-	if accept:
-		assert_int(int(_t.main.opr_army_manager.rules_automation)).override_failure_message("Agree did not apply Automatic for %s" % label).is_equal(RulesAutomation.Level.AUTOMATIC)
-		assert_bool(_guest.wire.any(func(c: Dictionary) -> bool: return str(c["t"]) == "confirm_rules_automation")).override_failure_message(
-			"Agree sent no confirm: %s" % [str(_guest.wire)]).is_true()
+	if local == 1:
+		var state: Dictionary = _guest.wire.filter(func(c: Dictionary) -> bool: return str(c["t"]) == "rules_state").back()["p"]
+		if accept:
+			assert_int(int(state["level"])).is_equal(RulesAutomation.Level.AUTOMATIC)
+			assert_array(state["wants"]).is_equal([1, 2])
+			assert_int(int(_t.main.opr_army_manager.rules_automation)).is_equal(RulesAutomation.Level.AUTOMATIC)
+			assert_str(str(state["line"])).contains("agreed by P1 and P2")
+		else:
+			assert_int(int(state["level"])).is_equal(RulesAutomation.Level.MANUAL)
+			assert_array(state["wants"]).is_empty()
+			assert_int(int(_t.main.opr_army_manager.rules_automation)).is_equal(RulesAutomation.Level.MANUAL)
+			assert_str(str(state["line"])).contains("did not agree")
 	else:
-		assert_int(int(_t.main.opr_army_manager.rules_automation)).is_equal(RulesAutomation.Level.MANUAL)
-		assert_bool(_guest.wire.any(func(c: Dictionary) -> bool: return str(c["t"]) == "decline_rules_automation")).override_failure_message(
-			"Not now sent no decline: %s" % [str(_guest.wire)]).is_true()
-		assert_str(_log_since_text(start)).override_failure_message("Not now logged no stay-manual line: %s" % [_log_since_text(start)]).contains("did not agree")
+		var wish: Dictionary = _guest.wire.filter(func(c: Dictionary) -> bool: return str(c["t"]) == "rules_wish").back()
+		assert_bool(bool(wish["p"]["on"])).is_equal(accept)
+		if accept:
+			_guest.command_received.emit("rules_state", {"level": RulesAutomation.Level.AUTOMATIC, "wants": [1, 2],
+				"line": "Rules automation: Automatic (agreed by P1 and P2)", "line_number": 1}, 1)
+			await _t.runner.simulate_frames(2)
+			assert_int(int(_t.main.opr_army_manager.rules_automation)).is_equal(RulesAutomation.Level.AUTOMATIC)
+			assert_str(_log_since_text(start)).contains("agreed by P1 and P2")
+		else:
+			assert_int(int(_t.main.opr_army_manager.rules_automation)).is_equal(RulesAutomation.Level.MANUAL)
+			_guest.command_received.emit("rules_state", {"level": RulesAutomation.Level.MANUAL, "wants": [],
+				"line": "P2 did not agree — rules stay manual", "line_number": 1}, 1)
+			await _t.runner.simulate_frames(2)
+			assert_str(_log_since_text(start)).contains("did not agree")
 
 
 func _new_board_run(label: String, accept: bool) -> void:
