@@ -43,11 +43,11 @@ func _two_weapons() -> Dictionary:
 
 
 ## This table is the guest. Its unit Mine stands at z = 12 in with Other beside it, the host's ten Foes at `foe_z`.
-func _table(system := "gf", hero := false, mine := _row("a", "Mine", 5)) -> void:
+func _table(system := "gf", hero := false, mine := _row("a", "Mine", 5), foe := _row("b", "Foe", 10)) -> void:
 	_t = await SkirmishTable.boot(self, "O")
 	var units := [mine, _row("c", "Other", 5)]
 	await _t.import_data({"id": "l1", "name": "One", "gameSystem": system, "specialRules": [], "units": units + ([HERO] if hero else [])}, 1)
-	await _t.import_data({"id": "l2", "name": "Two", "gameSystem": system, "specialRules": [], "units": [_row("b", "Foe", 10)]}, 2)
+	await _t.import_data({"id": "l2", "name": "Two", "gameSystem": system, "specialRules": [], "units": [foe]}, 2)
 	_t.main.opr_army_manager.game_phase = OPRArmyManager.GamePhase.PLAYING
 	_t.main.opr_army_manager.rules_automation = RulesAutomation.Level.AUTOMATIC
 	_put("Mine", 0.0, 12.0)
@@ -1023,6 +1023,11 @@ func _as_host(told: Array) -> void:
 	assert_dict(CoreActivation.told_start(1)).override_failure_message("fixture: the host knows of no start").is_not_empty()
 
 
+## The faces of an answer whose dice all show 6 (`_answered`).
+func _sixes(p: Dictionary, _from: int) -> Array:
+	return range(int(p["count"])).map(func(_i: int) -> int: return 6)
+
+
 ## Runs `job` and answers every roll that the other player is asked for with ones, and "Push?" with yes. Returns the kinds it was
 ## asked. Asked for `gone_at`, player 1 loses the connection again, and their time is over; with `in_time` they are back after
 ## half a second. `back`: at the first question player 1 is there again.
@@ -1275,8 +1280,9 @@ func _there() -> void:
 	_t.net.connected_peers.append(1)
 
 
-## The same after its attack, whose test the host still takes: the card was open before, or it is opened during the test. Nothing is
-## decided while the card is open or while the player is lost once more. A figure that is back then leaves the End to its player.
+## The same after its attack, whose test the host still takes: the card was open before, or it is opened during the test. Then its press waits
+## for the end of the test. Nothing is decided while the card is open or while the player is lost once more. A figure that is back then
+## leaves the End to its player.
 func test_an_open_wounds_card_after_an_attack(before: bool, order: String, test_parameters := [[true, "plus, close"], [true, "close"],
 		[false, "plus, close"], [false, "close"], [false, "plus, minus, close"], [false, "lost, close, back"], [false, "lost, close, for good"]]) -> void:
 	await _cut_before_the_test()
@@ -1293,7 +1299,11 @@ func test_an_open_wounds_card_after_an_attack(before: bool, order: String, test_
 		assert_bool(CoreActivation.settling.has(1)).override_failure_message("fixture: nothing is settled").is_true()
 		card = _card_on_the_last_figure()
 		card.minus_button.pressed.emit()
+		assert_bool(SoloController.unit_gone(_unit("Mine"))).override_failure_message("a wound by hand under the test").is_false()
 	await get_tree().create_timer(2.0).timeout
+	if not before:
+		card.minus_button.pressed.emit()
+		assert_bool(SoloController.unit_gone(_unit("Mine"))).override_failure_message("still refused after the test\n" + _log()).is_true()
 	for step: String in order.split(", "):
 		assert_array(over + _marks()).override_failure_message("decided before '%s'\n%s" % [step, _log()]).is_empty()
 		assert_dict(CoreActivation.told_start(1)).override_failure_message("its start is forgotten before '%s'" % step).is_not_empty()
@@ -1648,6 +1658,144 @@ func _cut_in_the_attack(told: Array) -> void:
 	_as_host(told)
 	for f: Dictionary in record:
 		CoreActivation.AttackRecord.keep(_t.main, bytes_to_var(var_to_bytes(f["p"])), 1)
+
+
+## Mine has shot at the block Foe and waits for the saves, and its player's link breaks. This table is the host now.
+func _shot_at_a_block_is_cut(foe := _row("b", "Foe", 10), blocks := ["Foe"], by_card := false) -> void:
+	await _table("aofr", false, _row("a", "Mine", 1 if by_card else 5), foe)
+	_t.need_epoch(AiActRecorder.EPOCH_AOFR_BLOCK_MOVE)
+	for called: String in blocks:
+		_t.main.opr_army_manager.form_regiment(_unit(called))
+	if by_card:
+		_minus_on_the_card("Foe")
+	elif foe["size"] < 10:
+		_says(2, "sync_model_wounds", [_unit("Foe").unit_id, 0, 2, true])   # its owner's card, before the shot
+	assert_bool(await _t.start(_unit("Mine"))).is_true()
+	await _shoot("defense", false, [0, 1] if by_card else [0, 0, 0, 0, 0, 0, 0, 1])
+	await _cut_in_the_attack(_told())
+	_t.net.peer_to_slot = {1: 1, 2: 2, 3: 3}
+
+
+func _minus_on_the_card(called: String) -> void:
+	_t.main.radial_menu_controller.card_open_wounds(_unit(called))
+	var card: WoundsDialog = _t.main.radial_menu_controller.wounds_dialog
+	card.minus_button.pressed.emit()
+	card.close()
+
+
+func _says(peer: int, method: String, args: Array) -> void:
+	_t.net._on_raw_command(peer, MPCommand.encode("rpc", 1, {"m": method, "a": args}, _t.net.table_number.wire()))
+
+
+func _off(called: String) -> Array:
+	var u := _unit(called)
+	return range(u.models.size()).filter(func(i: int) -> bool: return not u.models[i].is_alive)
+
+
+## Before the host finishes a cut shot at a block, figures are taken off by hand: on the card here, or at another table, the shooter's own
+## too. Every save passes, and the table stays as the hands have left it, the block that nobody shot at as well.
+func test_a_cut_shot_goes_on_from_the_table_as_it_stands(by: String, off: Dictionary, test_parameters := [["nobody", {}], ["the card here", {"Foe": [8, 9]}],
+		["a third table", {"Foe": [8, 9]}], ["a third table, one figure", {"Foe": [9]}], ["the shooting table", {"Foe": [8, 9]}],
+		["the shooting table, another block", {"Other": [4]}]]) -> void:
+	await _shot_at_a_block_is_cut(_row("b", "Foe", 10), ["Foe", "Other"])
+	var foe := _unit("Foe").unit_id
+	var tray: RegimentTray = _t.main.opr_army_manager.regiments[foe].tray
+	match by:
+		"the card here":
+			_t.main.opr_army_manager.regiment_take_casualty(tray)
+			_t.main.opr_army_manager.regiment_take_casualty(tray)
+		"a third table", "the shooting table":
+			_says(1 if by == "the shooting table" else 3, "sync_regiment_wounds", [foe, 2, {}, false])
+		"a third table, one figure":
+			_says(3, "sync_model_wounds", [foe, 9, 0, false])
+		"the shooting table, another block":
+			_says(1, "sync_regiment_wounds", [_unit("Other").unit_id, 1, {}, false])
+	for called: String in ["Foe", "Other"]:
+		assert_array(_off(called)).override_failure_message("fixture: %s" % called).is_equal(off.get(called, []))
+	assert_array(await _answered(func() -> void: await CoreActivation.settle_cut(_t.main, 1, true), "", {}, false, _sixes)) \
+		.override_failure_message("fixture: the host did not go on with the shot: %s" % _log()).contains(["defense"])
+	for called: String in ["Foe", "Other"]:
+		assert_array(_off(called)).override_failure_message("%s: %s" % [called, _log()]).is_equal(off.get(called, []))
+		assert_int(int(_t.main.opr_army_manager.regiments[_unit(called).unit_id].wounds_taken)).override_failure_message(called).is_equal(off.get(called, []).size())
+
+
+## The same for one figure of a Tough block on the host's own card, which leaves the block's count as it was: the figure had lost a wound
+## before the shot, now it is off.
+func test_a_figure_killed_on_the_hosts_card_stays_off() -> void:
+	await _shot_at_a_block_is_cut(_tough_foe())
+	var foe := _unit("Foe")
+	var reg: Regiment = _t.main.opr_army_manager.regiments[foe.unit_id]
+	reg.wounds_taken = 0
+	reg.picked = {}
+	_t.net.peer_to_slot.erase(1)   # the shooter's player is away: only then is the card free
+	_t.main.radial_menu_controller.card_open_wounds(foe)
+	var card: WoundsDialog = _t.main.radial_menu_controller.wounds_dialog
+	card.minus_button.pressed.emit()
+	card.minus_button.pressed.emit()
+	card.close()
+	assert_array(_off("Foe")).override_failure_message("fixture: the card did not take it off").is_equal([0])
+	assert_array(await _answered(func() -> void: await CoreActivation.settle_cut(_t.main, 1, true), "", {}, false, _sixes)).contains(["defense"])
+	assert_array(_off("Foe")).override_failure_message(_log()).is_equal([0])
+
+
+## A figure of a Tough block that still stands has lost a wound on the card before the shot. The host goes on with the cut shot, one more wound
+## lands, and both count.
+func test_a_wound_on_the_card_and_one_of_the_cut_shot_both_count() -> void:
+	await _shot_at_a_block_is_cut(_tough_foe(), ["Foe"], true)
+	assert_array(await _answered(func() -> void: await CoreActivation.settle_cut(_t.main, 1, true))).contains(["defense"])
+	var foe := _unit("Foe")
+	assert_array(foe.models.map(func(m: ModelInstance) -> int: return m.wounds_current)).override_failure_message(_log()).is_equal([2, 3, 3, 2])
+	assert_int(int(_t.main.opr_army_manager.regiments[foe.unit_id].wounds_taken)).override_failure_message(_log()).is_equal(2)
+
+
+func _tough_foe() -> Dictionary:
+	return _row("b", "Foe", 4).merged({"rules": [{"name": "Tough", "rating": 3}]}, true)
+
+
+## The host has taken the whole shooting block off on its card and still has the card open when the shooter's time is over. Plus gives one
+## figure back, and the shot goes on: that one figure stands, not the five that shot.
+func test_plus_on_the_shooters_card_gives_back_one_figure() -> void:
+	await _shot_at_a_block_is_cut(_row("b", "Foe", 10), ["Mine", "Foe"])
+	_t.net.peer_to_slot.erase(1)   # their player is away: only then is the card free
+	_t.main.radial_menu_controller.card_open_wounds(_unit("Mine"))
+	var card: WoundsDialog = _t.main.radial_menu_controller.wounds_dialog
+	for i in 5:
+		card.minus_button.pressed.emit()
+	assert_int(_unit("Mine").get_alive_count()).override_failure_message("fixture: the card did not take them off").is_equal(0)
+	var over: Array = []
+	(func() -> void:
+		over.append(await _answered(func() -> void: await CoreActivation.settle_cut(_t.main, 1, true), "", {}, false, _sixes))).call()
+	await get_tree().create_timer(1.0).timeout
+	assert_array(over).override_failure_message("decided while the card is open: %s" % _log()).is_empty()
+	card.plus_button.pressed.emit()
+	card.close()
+	await _until(func() -> bool: return not over.is_empty())
+	assert_array(over).override_failure_message("fixture: the shot did not go on: %s" % _log()).is_equal([["defense"]])
+	assert_array(_off("Mine")).override_failure_message(_log()).is_equal([1, 2, 3, 4])
+
+
+## The link breaks right behind the wounds on a block: they came through, the word that they have landed did not. The host goes on from the
+## dice, whose wounds are on the block already.
+func test_wounds_on_a_block_land_once_when_the_word_of_them_is_lost() -> void:
+	await _table("aofr", false, _row("a", "Mine", 5), _tough_foe())
+	_t.need_epoch(AiActRecorder.EPOCH_AOFR_BLOCK_MOVE)
+	var foe := _unit("Foe")
+	_t.main.opr_army_manager.form_regiment(foe)
+	_t.main.opr_army_manager.network_manager = _t.net   # it tells the room of a block's wounds
+	assert_bool(await _t.start(_unit("Mine"))).is_true()
+	await _shoot("morale", false, [0, 0, 0, 0, 0, 0, 0, 1, 1, 1])
+	var landed: Array = _frames("sync_regiment_wounds")
+	assert_array(landed.map(func(f: Dictionary) -> int: return f["p"]["a"][1])).override_failure_message("fixture: %s" % _log()).is_equal([7])
+	var told: int = _t.net.wire.find(landed[0])
+	_t.net.wire.assign(range(_t.net.wire.size()).filter(func(i: int) -> bool: return i < told or str(_t.net.wire[i]["t"]) != "attack_record") \
+		.map(func(i: int) -> Dictionary: return _t.net.wire[i]))
+	await _cut_in_the_attack(_told())
+	foe = _unit("Foe")   # built anew
+	var left := func() -> Array: return foe.models.map(func(m: ModelInstance) -> int: return m.wounds_current if m.is_alive else 0)
+	assert_array(left.call()).override_failure_message("fixture: the wounds did not come through").is_equal([3, 2, 0, 0])
+	assert_array(await _answered(func() -> void: await CoreActivation.settle_cut(_t.main, 1, true), "", {}, false, _sixes)).contains(["morale"])
+	assert_array(left.call()).override_failure_message(_log()).is_equal([3, 2, 0, 0])
+	assert_int(int(_t.main.opr_army_manager.regiments[foe.unit_id].wounds_taken)).is_equal(7)
 
 
 ## The first weapon's hits wait for their blocks. An attacker who is back is asked for the second weapon and for nothing the
@@ -2164,7 +2312,7 @@ func test_a_strange_record_is_not_kept() -> void:
 		CoreActivation.AttackRecord.keep(_t.main, whole.merged(part, true), 1)
 		assert_dict(CoreActivation.AttackRecord._kept).override_failure_message(str(part)).is_empty()
 	CoreActivation.AttackRecord.keep(_t.main, whole.duplicate(), 1)
-	var later := {"attack": 4, "tape": [], "hit": {}, "rest": {}, "pools": {}, "owing": [], "probes": [], "given": {"enforce": true, "spot": {}},
+	var later := {"attack": 4, "tape": [], "hit": {}, "rest": {}, "owing": [], "probes": [], "given": {"enforce": true, "spot": {}},
 		"printed": 0, "fallen": 0, "attacked": true, "table": whole["table"]}
 	for part: Dictionary in [{"tape": 3}, {"given": {"enforce": true}}, {"given": {"spot": {}}}, {"given": {"enforce": 1, "spot": {}}}, {"given": {"enforce": true, "spot": []}}]:
 		CoreActivation.AttackRecord.keep(_t.main, later.merged(part, true), 1)
@@ -2196,6 +2344,37 @@ func test_an_older_attack_does_not_close_a_newer_record() -> void:
 	assert_int(over.call()).is_equal(1)
 
 
+## The host sends its table to a guest in the middle of the guest's own attack. What that table says of the attack is old when it stands:
+## a first die has come since, or the attack has ended. The host answers the report that the table stands, and the guest waits for the
+## attack exactly as long as it is open.
+func test_a_guest_hears_how_its_attack_stands(since: String, waits: Array, test_parameters := [["a die", [true, false]],
+		["its end", [false]], ["nothing", [false]]]) -> void:
+	await _table()
+	assert_bool(await _t.start(_unit("Mine"))).is_true()
+	if since != "nothing":
+		await _shoot("defense" if since == "a die" else "")
+	var told := _told()
+	var record: Array = _t.net.wire.filter(func(f: Dictionary) -> bool: return str(f["t"]) == "attack_record").duplicate(true)
+	assert_bool(record.any(func(f: Dictionary) -> bool: return f["p"].has("over"))).override_failure_message("fixture").is_equal(since == "its end")
+	await _rejoin(_state().merged({"open_attack": record[0]["p"]["attack"] if since == "its end" else 0}, true))
+	assert_bool(CoreActivation.attack_pending(_t.main)).override_failure_message("fixture: what the table said").is_equal(since == "its end")
+	_as_host(told)
+	for f: Dictionary in record:
+		CoreActivation.AttackRecord.keep(_t.main, bytes_to_var(var_to_bytes(f["p"])), 1)
+	_t.net.peer_to_slot = {1: 1, 2: 2}
+	ArmyImportFlow.send_state(_t.main, 1)
+	var attempt := _attempt()
+	_t.net.wire.clear()
+	await _answered(func() -> void:
+		ArmyImportFlow.table_stands(_t.main, 1, attempt)
+		await _until(func() -> bool: return CoreActivation.AttackRecord._kept.is_empty() and CoreActivation.settling.is_empty()))
+	_t.net.is_host = false
+	var words: Array = _t.net.wire.filter(func(f: Dictionary) -> bool: return str(f["t"]) in ["attack_open", "attack_finished"])
+	assert_array(words.map(func(f: Dictionary) -> bool:
+		_t.net.command_received.emit(f["t"], f["p"], 1)
+		return CoreActivation.attack_pending(_t.main))).override_failure_message("%s\n%s" % [words, _log()]).is_equal(waits)
+
+
 ## The guest's shot is thrown and this table is the host's: it knows the start and the record.
 func _host_with_a_record() -> void:
 	await _table()
@@ -2210,12 +2389,12 @@ func _host_with_a_record() -> void:
 	assert_bool(CoreActivation.AttackRecord.attacked(_t.main, 1)).override_failure_message("fixture: the host has no record").is_true()
 
 
-## The host knows no start any more (the End was faster): it does not say that an attack is open, and a guest who waits is let go.
+## The End was faster than the last word of the attack: the host does not say that an attack is open, and a guest who waits is let go, once.
 func test_a_guest_without_an_open_start_is_let_go() -> void:
 	await _host_with_a_record()
+	_t.net.wire.clear()
 	CoreActivation.on_start_told(_t.main, {"over": CoreActivation.told_start(1)["nr"], "table": _t.net.table_number.wire()}, 1)
 	assert_bool(CoreActivation.AttackRecord.attacked(_t.main, 1)).is_false()
-	_t.net.wire.clear()
 	await CoreActivation.settle_cut(_t.main, 1, false)
 	assert_int(_t.net.wire.filter(func(f: Dictionary) -> bool: return str(f["t"]) == "attack_finished").size()) \
 		.override_failure_message("the guest waits for good").is_equal(1)

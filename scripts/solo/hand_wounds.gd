@@ -7,6 +7,7 @@ extends RefCounted
 ## from both tables first: the test is resolved once, on the table that closes.
 
 const KEY := "hand_wounds"   # unit property while open: [models, wounds] when the game asked
+const WAIT := "Wounds can be changed by hand once this attack is done."
 
 
 static func ask(main, unit: GameUnit) -> void:
@@ -18,6 +19,15 @@ static func ask(main, unit: GameUnit) -> void:
 static func is_open(main, unit: GameUnit) -> bool:
 	var host: GameUnit = main._solo_combat_unit(unit) if main != null and unit != null else null
 	return host != null and host.unit_properties.has(KEY)
+
+
+## While an attack is open here nobody's wounds change by hand: it puts its losses on the wounds its board has, so the change would be lost
+## or count twice. Asked at the press, nothing is kept for later. A unit the game has asked the players to wound stays open.
+static func refused(main, unit: GameUnit) -> bool:
+	if main == null or not CoreActivation.attack_open(main) or is_open(main, unit):
+		return false
+	main._show_toast(WAIT)
+	return true
 
 
 ## One battle-log line per model the players take off by hand.

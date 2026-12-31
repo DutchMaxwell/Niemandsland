@@ -2402,13 +2402,14 @@ static func _interference_context(main, cx: Dictionary) -> Dictionary:
 	return ctx
 
 
-## The first of `payers` (the core's rows: [unit key, most it gives]) who cannot give its part of `n` tokens any more, by name; "The caster" once
-## its unit has left the table. "" = everybody can.
+## The first of `payers` (the core's rows: [unit key, most it gives]) who cannot give its part of `n` tokens any more, by name: they are spent,
+## or its last model has fallen; "The caster" once its unit has left the table. "" = everybody can.
 static func payer_gone(main, payers: Array, n: int) -> String:
 	for pay: Array in payers:
 		var take := mini(int(pay[1]), n)
 		var gu: GameUnit = main.opr_army_manager.get_game_unit_by_id(str(pay[0]))
-		if take > 0 and (gu == null or gu.casts_current < take):
+		if take > 0 and (gu == null or gu.casts_current < take \
+				or main.opr_army_manager.get_game_unit_by_id(str(pay[0]).trim_suffix("+")).get_alive_count() == 0):   # "+": its second pool
 			return "The caster" if gu == null else gu.get_name()
 		n -= take
 	return "" if n == 0 else "The caster"
@@ -3554,6 +3555,8 @@ static func human_cast(main, unit: GameUnit, cast: Dictionary) -> bool:
 	if r.has("handle"):
 		core.release(int(r["handle"]))
 	if str(r["step"]) != "refused":
+		for spent: Array in cast["spends"]:   # [line, the computer's]: who pays is told once nothing refuses the cast any more
+			main._log_rule_event(BattleLog.Category.COMBAT, spent[0], spent[1])
 		var cx := cast_context(main, report)
 		cx["human"] = true
 		r = await drive(main, int(s["handle"]), unit, t, false, Callable(), true, Callable(), cx)
@@ -4207,7 +4210,10 @@ static func _land_regiment(main, gu: GameUnit, reg, entry: Dictionary, key: Stri
 		var off: bool = not by_slot[slot].is_alive and _taken_off(main, by_slot[slot], lm, done)
 		done["%s:%d" % [key, slot]] = by_slot[slot] if off else null
 		if off: continue
-		rows.append({"slot": slot, "dead": bool(lm["dead"]), "wounds_left": int(lm["wounds_left"])})
+		var left := 0 if lm["dead"] else int(lm["wounds_left"])
+		# A cut attack goes on: this landing may have come through before the word of it. Only what is missing of it on the figure lands.
+		if done.has("again"): core_w[slot] = clampi(by_slot[slot].wounds_current, mini(left, core_w[slot]), maxi(left, core_w[slot]))
+		rows.append({"slot": slot, "dead": bool(lm["dead"]), "wounds_left": left})
 	var alive := gu.get_alive_models()
 	var pool_left := 0
 	for m in alive:
@@ -6229,6 +6235,14 @@ static func attack_pending(main) -> bool:
 	var prompt := "Finish the post-melee move (Enter to confirm, Esc for auto)."
 	main._show_toast(prompt if replace_pick.has("band") else "Finish the %s first." % ("shot" if _charging == null else "melee"))
 	return true
+
+
+## An attack is open here: this table's own, the computer's activation, one of a guest who is here, or one that asks this player for
+## dice. A spell and a Dangerous test count too. What it costs lands on the wounds its board has. A cut one that waits does not count.
+static func attack_open(main) -> bool:
+	return _charging != null or _shooting != null or AttackRecord.at_host != 0 or main._solo_ai_busy or not _pending_results.is_empty() \
+		or _sessions.values().any(func(s: Dictionary) -> bool: return bool(s.get("casting", false)) or s.has("ground_rolling")) \
+		or not main._solo_owner_open.is_empty() or AttackRecord.guest_attacks(main)
 
 
 ## A standalone result can outlive the activation that caused it. Track the whole
@@ -8348,6 +8362,8 @@ static func on_start_told(main, start: Dictionary, seat: int) -> void:
 static func _forget_start(main, seat: int) -> void:
 	if not told_start(seat).is_empty():
 		main.save_manager.note_activation_end()
+		if not settling.has(seat):
+			AttackRecord.close(main, seat)   # an attack whose end was never told is over with the activation
 	_told_starts.erase(seat)
 
 
