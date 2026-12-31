@@ -24,7 +24,7 @@ class FakeNet extends "res://test/support/presence_stub_net.gd":
 		return false
 	func broadcast_unit_activation(gu: GameUnit) -> void:
 		sent.append({"kind": "activation", "unit": gu.unit_id})
-	func broadcast_unit_embark(unit_id: String, _transport_id: String, _embarked: bool) -> void:
+	func broadcast_unit_embark(unit_id: String, _transport_id: String, _embarked: bool, _exit := {}) -> void:
 		sent.append({"kind": "embark", "unit": unit_id})
 
 

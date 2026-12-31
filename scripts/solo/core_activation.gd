@@ -5720,7 +5720,9 @@ static func place(main, gu: GameUnit, mode: int, now: Dictionary, check_only := 
 		return _table_changed(gu)
 	var at: Array = drag_models(gu).map(func(m: ModelInstance) -> Vector3: return main.object_manager.resting_position(m.node))   # step 69b: no drag lift
 	var trails := session_trails(main, gu, now)   # step 66 (MOVE_GAPS 5)
-	var drop := {"mode": mode, "positions": PackedVector3Array(at), "trails": trails}
+	var drop_id: int = int(main.object_manager.drag_drop_id()) if main.object_manager.has_method("drag_drop_id") else -1
+	var gone := _gone_before(gu, trails, now if drop_id >= 0 else {})   # what no hand drags (Auto) keeps the way it went
+	var drop := {"mode": mode, "positions": PackedVector3Array(at), "trails": trails, "gone": gone}
 	var pose := _block_drop_pose(main, gu)
 	if not pose.is_empty():
 		_hand_on_ranks(s, pose)
@@ -5739,12 +5741,15 @@ static func place(main, gu: GameUnit, mode: int, now: Dictionary, check_only := 
 				if line["rule"] == "move_overrun" and (line["text"] == r["reason"] or _regiment_of(gu) != null):
 					r.merge({"past_limit": true, "reason": line["text"]}, true)
 		return r
-	var drop_id: int = int(main.object_manager.drag_drop_id()) if main.object_manager.has_method("drag_drop_id") else -1
 	# Keep one start for all frames of a turn.
 	if drop_id >= 0 and not (s.get("drops", []) as Array).any(func(d: Dictionary) -> bool: return int(d["id"]) == drop_id):
 		(s.get_or_add("drops", []) as Array).append(_drop_snapshot(s, drop_id))
 	if r.has("trace") and main.object_manager.turn_in_progress():
 		return r
+	if r.has("ways"):
+		var ways := _ways_of_drag(gu, r["ways"], gone, now)
+		main.object_manager.take_ways(ways)
+		now = now.merged(ways, true)
 	s["transcript"] = (s["transcript"] as Array).filter(func(e: Dictionary) -> bool: return str(e["t"]) != "placed") \
 		+ [{"t": "placed", "positions": at, "trails": session_trails(main, gu, now, false, at)}]
 	if not reach_at.is_empty():
@@ -5784,6 +5789,29 @@ static func place(main, gu: GameUnit, mode: int, now: Dictionary, check_only := 
 			s["strafe_receipt"] = pick
 	_say_drop(main, s, r.get("lines", []))
 	return r
+
+
+## Per model of `gu` how many points of its trail it had walked before the drag in flight picked it up; all of them for a model that is
+## not in the hand. The core looks for a way round other units from there on.
+static func _gone_before(gu: GameUnit, trails: Array, now: Dictionary) -> PackedInt32Array:
+	var models: Array = drag_models(gu)
+	var out := PackedInt32Array()
+	for i in models.size():
+		var held: PackedVector2Array = now.get(int(models[i].node.get_meta("network_id", 0)), PackedVector2Array())
+		out.append(maxi(trails[i].size() - maxi(held.size() - 1, 0), 0))
+	return out
+
+
+## Network id -> the leg of the drag in flight each model of `gu` walked, cut from the `ways` the core gave (whole trails, `check_move`):
+## a figure that went round other units walked that way, not the drawn one.
+static func _ways_of_drag(gu: GameUnit, ways: Array, gone: PackedInt32Array, now: Dictionary) -> Dictionary:
+	var models: Array = drag_models(gu)
+	var out := {}
+	for i in models.size():
+		var id := int(models[i].node.get_meta("network_id", 0))
+		if now.has(id) and ways[i].size() >= 2:
+			out[id] = ways[i].slice(maxi(gone[i] - 1, 0))
+	return out
 
 
 ## The core's check of a drop of `gu` (`mode`, `positions`, `trails`; `target` = the enemy the player names for a Charge that
@@ -5829,7 +5857,8 @@ static func _say_drop(main, s: Dictionary, lines: Array, named := false) -> void
 		if rule == "move_overrun": s["overrun"] = true
 		if rule == "versatile_reach": s["pick_line"] = str(line["text"])
 		elif (not named or (rule == "move_overrun" and not said)) and not str(line["text"]) in before:
-			main._log_rule_event(BattleLog.Category.MOVEMENT, str(line["text"]), false, str(line["detail"]))
+			var text := str(line["text"]).replace("{cite}", OPRApiClient.rules_cite(main._solo_rules_system()))
+			main._log_rule_event(BattleLog.Category.MOVEMENT, text, false, str(line["detail"]))
 
 
 ## Replay the same trace against today's obstacles. A paid leg or a glide
@@ -5947,8 +5976,8 @@ static func may_name_short(gu: GameUnit) -> bool:
 ## Step 66 (MOVE_GAPS 5): per alive model of `gu` (get_alive_models() order) the path it walked this activation, as the
 ## core's drop check takes it: this unit's ledger entries since its session opened (drop order, each join point once) and
 ## then the drag in flight (`now`: model id -> path, ObjectManager.drag_paths(); a refused drop is never recorded). A model
-## that did not walk, or whose path does not run unbroken from where the core captured it to where it stands (the ledger
-## and the board disagree: a take-back, a move the ledger never saw), gets [] and is checked by its chord, as before.
+## that did not walk, or whose path does not run unbroken (`_unbroken`) from where the core captured it to where it stands (the
+## ledger and the board disagree: a take-back, a move the ledger never saw), gets [] and is checked by its chord, as before.
 ## `sent` = the placements a transcript carries beside the paths: a path ends there, and a model that stands elsewhere without an
 ## unbroken one gets the straight line to it (the core resolves a missing path as "crossed nothing"). `host` = the unit whose
 ## open activation `gu`, its joined hero, walks in.
@@ -5980,15 +6009,25 @@ static func session_trails(main, gu: GameUnit, now: Dictionary, preview := false
 
 
 ## `paths` joined end to start (each join point once) when the first starts at `start`, each starts where the one before
-## ended and the last ends at `end`, all within the core's 0.01" trail tolerance; else an empty path.
+## ended and the last ends at `end`, all within the core's 0.01" trail tolerance; else an empty path. A step of up to
+## `STOOD_IN` between them (a small group turn) is kept on the table and booked nowhere: it is walked straight, as a leg of its own.
 static func _unbroken(paths: Array, start: Vector2, end: Vector2) -> PackedVector2Array:
 	var out := PackedVector2Array()
-	var tol := 0.01 / METERS_TO_INCHES
+	var at := start
 	for p: PackedVector2Array in paths:
-		if p.size() < 2 or (out[out.size() - 1] if not out.is_empty() else start).distance_to(p[0]) > tol:
+		var gap := INF if p.size() < 2 else at.distance_to(p[0]) * METERS_TO_INCHES
+		if gap > STOOD_IN:
 			return PackedVector2Array()
-		out.append_array(p if out.is_empty() else p.slice(1))
-	return out if not out.is_empty() and out[out.size() - 1].distance_to(end) <= tol else PackedVector2Array()
+		if gap > 0.01 and out.is_empty():
+			out.append(start)
+		out.append_array(p if out.is_empty() or gap > 0.01 else p.slice(1))
+		at = out[-1]
+	var left := at.distance_to(end) * METERS_TO_INCHES
+	if out.is_empty() or left > STOOD_IN:
+		return PackedVector2Array()
+	if left > 0.01:
+		out.append(end)
+	return out
 
 
 ## Keep the existing Off selector available to humans who can shoot Indirect (native weapon, own grant, or a living
@@ -8495,12 +8534,19 @@ static func _start_of(main, gu: GameUnit) -> Dictionary:
 ## have landed): the count shows later whether the host has seen them all. `gu` null: its activation number `over` is over
 ## without an End. The number keeps a late word of one activation away from the next.
 static func _tell_start(main, gu: GameUnit, over := 0) -> void:
-	if main != null and main.network_manager != null and main.network_manager.follows_a_host():
-		var table := {"table": main.network_manager.table_number.wire()}
-		if gu != null:
-			_sessions[gu.unit_id].merge(table.merged({"told": int(_sessions[gu.unit_id].get("told", 0)) + 1}), true)
-		var start := {"over": over} if gu == null else _start_of(main, gu)
-		main.network_manager.send_command("activation_start", start.merged(table), 1)
+	var start := _start_word(main, gu, over)
+	if not start.is_empty():
+		main.network_manager.send_command("activation_start", start, 1)
+
+
+## What `_tell_start` says; {} where no host is told.
+static func _start_word(main, gu: GameUnit, over := 0) -> Dictionary:
+	if main == null or main.network_manager == null or not main.network_manager.follows_a_host():
+		return {}
+	var table := {"table": main.network_manager.table_number.wire()}
+	if gu != null:
+		_sessions[gu.unit_id].merge(table.merged({"told": int(_sessions[gu.unit_id].get("told", 0)) + 1}), true)
+	return ({"over": over} if gu == null else _start_of(main, gu)).merged(table)
 
 
 static func tell_step(main) -> void:
@@ -8866,17 +8912,17 @@ static func exit_spent(gu: GameUnit) -> bool:
 
 
 ## The unit just left its transport: remember where (the way back never ends on the army tray). The session's board still has it on
-## the tray, so the core gets it where it stands: its cast, its shot and its End are measured from there.
-static func note_exit(main, gu: GameUnit, transport: GameUnit) -> void:
+## the tray, so the core gets it where it stands: its cast, its shot and its End are measured from there. Returns the start with the
+## NEW places, for the host to keep: it goes out with the exit (`TransportExit.of`).
+static func note_exit(main, gu: GameUnit, transport: GameUnit) -> Dictionary:
 	if not _sessions.has(gu.unit_id):
-		return
+		return {}
 	var s: Dictionary = _sessions[gu.unit_id]
 	var spots := {}
 	for row in start_rows(gu):
 		var n: Node3D = row[0]
 		spots[n] = [n.global_position, n.rotation.y]
 	s.merge({"exit_spots": spots, "exit_from": transport}, true)
-	_tell_start(main, gu)
 	(s["transcript"] as Array).append({"t": "exited"})
 	for e: Dictionary in s["start_models"]:
 		e["at"] = spots.get(e["model"].node, [e["at"]])[0]
@@ -8887,6 +8933,7 @@ static func note_exit(main, gu: GameUnit, transport: GameUnit) -> void:
 		s["handle"] = h
 	elif AiActRecorder.rules_epoch >= 199:
 		push_error("note_exit: the core does not take the place where %s left %s" % [gu.get_name(), transport.get_name()])
+	return _start_word(main, gu)
 
 
 static func start_mark(gu: GameUnit) -> Array:

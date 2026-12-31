@@ -68,7 +68,12 @@ static func deploy_panel_visible(main: Node) -> bool:
 
 
 static func deploy_panel_text(main: Node) -> String:
-	return str(main._solo_deploy_ui_label.text) if main._solo_deploy_ui_label != null else ""
+	if main._solo_deploy_ui_label == null:
+		return ""
+	for ch in main._solo_deploy_ui_label.get_parent().get_children():
+		if ch is Label and ch.visible and not str((ch as Label).text).begins_with("•"):
+			return str((ch as Label).text)
+	return str(main._solo_deploy_ui_label.text)
 
 
 static func deploy_panel_btn1(main: Node) -> Button:
