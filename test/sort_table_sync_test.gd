@@ -42,7 +42,7 @@ func test_only_a_listed_word_from_before_the_sort_counts() -> void:
 		var told: Dictionary = {"t": word, "p": {}, "n": ["a room", 1, 1]}
 		assert_bool(nm._hold(2, word, told)).override_failure_message(word + " is lost").is_false()
 	var code := ""
-	for file: String in ["network_manager", "main"]:
+	for file: String in ["network_manager", "main", "board_vote", "deployment_roll_off"]:
 		code += FileAccess.get_file_as_string("res://scripts/%s.gd" % file)
 	for word: String in TableNumber.PASSES_A_SORT:
 		var late: Dictionary = {"t": word, "p": {}, "n": ["a room", 1]}

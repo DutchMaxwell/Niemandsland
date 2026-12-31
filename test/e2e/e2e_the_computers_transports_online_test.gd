@@ -232,7 +232,7 @@ func test_an_exit_behind_a_sort_brings_nothing() -> void:
 	_other_net.table_number.sorts += 1
 	_deliver(true)
 	assert_array(_stand(there)).is_equal(home)
-	assert_array(_kept_start(there)).override_failure_message("the host keeps a place the sort has taken back").is_equal(kept)
+	assert_array(_kept_start(there)).override_failure_message("the host keeps %s, not %s" % [_kept_start(there), kept]).is_equal(kept)
 	for key: String in TransportExit.MARKS:
 		assert_bool(there.unit_properties.has(key)).override_failure_message(key).is_false()
 
