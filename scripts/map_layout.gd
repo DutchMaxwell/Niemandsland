@@ -240,6 +240,7 @@ signal deployment_type_changed(type: int)
 
 const GUEST_LOCK_TOOLTIP := "Only the host edits the map."
 const GRID_LOCKED_TEXT := "The grid turns only before the battle."
+const PICK_LOCKED_TEXT := "The grid turns again after the pick."
 var _guest_locked := false
 var _grid_locked := false
 var _guest_lock_saved: Array[Dictionary] = []
@@ -1234,15 +1235,18 @@ func _zone_snapshot_differs(snap: Dictionary) -> bool:
 func _sync_rotation_control() -> void:
 	if rotation_slider:
 		rotation_slider.set_value_no_signal(grid_rotation_degrees)
+		rotation_slider.editable = not _grid_locked and not _pick_is_open() and not _guest_locked
+		rotation_slider.tooltip_text = GUEST_LOCK_TOOLTIP if _guest_locked else (GRID_LOCKED_TEXT if _grid_locked else (PICK_LOCKED_TEXT if _pick_is_open() else ""))
 	if rotation_label:
-		rotation_label.text = GRID_LOCKED_TEXT if _grid_locked else "Grid Rotation: %.0f°" % grid_rotation_degrees
+		rotation_label.text = GRID_LOCKED_TEXT if _grid_locked else (PICK_LOCKED_TEXT if _pick_is_open() else "Grid Rotation: %.0f°" % grid_rotation_degrees)
+
+
+func _pick_is_open() -> bool:
+	return relic_drop_active or vip_pick_active or marker_pick_active or defender_marker_target > 0
 
 
 func set_grid_locked(locked: bool) -> void:
 	_grid_locked = locked
-	if rotation_slider:
-		rotation_slider.editable = not locked and not _guest_locked
-		rotation_slider.tooltip_text = GUEST_LOCK_TOOLTIP if _guest_locked else (GRID_LOCKED_TEXT if locked else "")
 	_sync_rotation_control()
 
 
@@ -1334,7 +1338,7 @@ func _apply_rotation_value(value: float) -> void:
 
 
 func _on_rotation_changed(value: float) -> void:
-	if _grid_locked:
+	if _grid_locked or _pick_is_open():
 		_sync_rotation_control()
 		return
 	if _rotation_gesture_active or is_equal_approx(value, grid_rotation_degrees):
@@ -1392,6 +1396,7 @@ func drop_pick() -> bool:
 	vip_pick_active = false
 	marker_pick_active = false
 	defender_marker_target = 0
+	_sync_rotation_control()
 	_update_objectives_status()   # takes the hand-placement banner down
 	if switched:   # back without `toggled`: nothing of the old table is published
 		_objectives_toggle_btn.set_pressed_no_signal(false)
@@ -1419,6 +1424,7 @@ func _on_close_pressed() -> void:
 		relic_drop_active = false
 		marker_pick_active = false
 		vip_pick_active = false
+		_sync_rotation_control()
 		hide()
 		layout_closed.emit()  # closing this prompt keeps the deterministic default
 		return
@@ -1662,6 +1668,7 @@ func _on_defender_markers_confirm_pressed(auto: bool = false) -> void:
 		var c: Dictionary = AiEv.core.defender_marker_plan(0, defender_marker_target, mission_objectives.size(), true)
 		if str(c["status"]) != "ready": defender_markers_refused.emit(int(c["placed"]), int(c["required"]), int(c["delta"])); return
 	defender_marker_target = 0
+	_sync_rotation_control()
 	if _objectives_toggle_btn != null and _objectives_toggle_btn.button_pressed: _objectives_toggle_btn.button_pressed = false
 	_update_objectives_status(); if not auto: _emit_layout_update()
 	defender_markers_done.emit(auto)
@@ -3250,6 +3257,7 @@ func begin_relic_drop(centre: Vector3, base_radius_m: float, reach_in := 1.0) ->
 	relic_drop_centre = _relic_world_to_inch(centre)
 	relic_drop_radius_in = base_radius_m / 0.0254
 	relic_drop_active = true
+	_sync_rotation_control()
 	grid_container.queue_redraw()
 
 
@@ -3269,6 +3277,7 @@ func try_relic_drop(inch_pos: Vector2) -> bool:
 
 func begin_vip_pick() -> void:
 	vip_pick_active = true
+	_sync_rotation_control()
 	grid_container.queue_redraw()
 
 
@@ -3312,6 +3321,7 @@ func try_vip_pick(inch_pos: Vector2) -> bool:
 func begin_marker_pick(required: int = 0) -> void:
 	marker_pick_active = required <= 0
 	defender_marker_target = maxi(required, 0)
+	_sync_rotation_control()
 	_update_objectives_status()
 
 ## A click within the snap tolerance of a marker picks it; anything else is refused.

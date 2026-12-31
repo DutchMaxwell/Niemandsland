@@ -1016,6 +1016,7 @@ func test_the_guest_lock_ends_with_the_role() -> void:
 	MapHost.set_pick(_main, "vip")
 	await Boot.settle(get_tree())
 	_assert_controls_locked()
+	MapHost.drop_open_choices(_main)
 	MapHost.disconnect_pressed(_main)
 	await Boot.settle(get_tree())
 	for entry: Dictionary in snapshot:
@@ -2067,3 +2068,74 @@ func test_round8_a_loaded_playing_game_retires_the_load_question_and_keeps_its_m
 	MapHost.close_editor(_main)
 	await Boot.settle(get_tree())
 	assert_object(_ed.get_node_or_null("LoadConfirm")).override_failure_message("the load question outlived the normal close").is_null()
+
+
+## Round 550: while a secret pick is open the grid is held on both tables; before and after the pick it turns and the guest follows.
+func test_round550_a_secret_pick_holds_the_grid_and_turns_again_after_it() -> void:
+	await _open_offline()
+	_ed.set_objectives_from_table_inches([Vector2.ZERO, Vector2(12.0, 0.0)])
+	_ed._update_objectives_status()
+	var wire := _guest_wire(true)
+	_ed.rotation_slider.value = 15.0
+	await get_tree().process_frame
+	assert_float(_ed.grid_rotation_degrees).override_failure_message("the grid did not turn before the pick").is_equal_approx(15.0, 0.001)
+	MapHost.close_editor(_main)
+	await Boot.settle(get_tree())
+	var first := _terrain_sent(wire)
+	assert_int(first.size()).override_failure_message("the ordinary close before the pick sent no terrain").is_equal(1)
+	assert_float(float((first[0] as Dictionary).get("grid_rotation", -1.0))).override_failure_message("the ordinary close sent the old angle").is_equal_approx(15.0, 0.001)
+	wire.is_host = false
+	MapHost.remote_table_settings(_main, {"terrain_layout": first[0]})
+	await Boot.settle(get_tree())
+	assert_float(_ed.grid_rotation_degrees).override_failure_message("the guest did not follow before the pick").is_equal_approx(15.0, 0.001)
+	wire.is_host = true
+	SoloController.mission_markers = [{"secret": "", "revealed": false}, {"secret": "", "revealed": false}]
+	MapHost.set_pick(_main, "secret")
+	await Boot.settle(get_tree())
+	assert_bool(_ed.rotation_slider.editable).override_failure_message("the secret pick left the slider free").is_false()
+	assert_str(_ed.rotation_label.text).override_failure_message("the locked pick row does not say why").is_equal("The grid turns again after the pick.")
+	_ed.rotation_slider.value = 30.0
+	await get_tree().process_frame
+	assert_float(_ed.grid_rotation_degrees).override_failure_message("the secret pick turned the host grid").is_equal_approx(15.0, 0.001)
+	assert_int(_terrain_sent(wire).size()).override_failure_message("turning during the secret pick sent the map").is_equal(1)
+	MapHost.close_editor(_main)
+	await Boot.settle(get_tree())
+	assert_int(_terrain_sent(wire).size()).override_failure_message("closing the secret pick sent the map").is_equal(1)
+	assert_float(_ed.grid_rotation_degrees).override_failure_message("the secret pick changed the host angle").is_equal_approx(15.0, 0.001)
+	assert_float(float((_terrain_sent(wire)[-1] as Dictionary).get("grid_rotation", -1.0))).override_failure_message("the guest table lost its angle").is_equal_approx(15.0, 0.001)
+	await _open_offline()
+	assert_bool(_ed.rotation_slider.editable).override_failure_message("the slider stayed locked after the secret pick").is_true()
+	assert_str(_ed.rotation_label.text).override_failure_message("the label stayed locked after the secret pick").is_equal("Grid Rotation: 15°")
+	_ed.rotation_slider.value = 30.0
+	await get_tree().process_frame
+	assert_float(_ed.grid_rotation_degrees).override_failure_message("the grid did not turn after the pick").is_equal_approx(30.0, 0.001)
+	MapHost.close_editor(_main)
+	await Boot.settle(get_tree())
+	var last := _terrain_sent(wire)
+	assert_int(last.size()).override_failure_message("the ordinary close after the pick sent no terrain").is_equal(2)
+	assert_float(float((last[-1] as Dictionary).get("grid_rotation", -1.0))).override_failure_message("the close after the pick sent the old angle").is_equal_approx(30.0, 0.001)
+	wire.is_host = false
+	MapHost.remote_table_settings(_main, {"terrain_layout": last[-1]})
+	await Boot.settle(get_tree())
+	assert_float(_ed.grid_rotation_degrees).override_failure_message("the guest did not follow after the pick").is_equal_approx(30.0, 0.001)
+
+
+## Round 550: every pick holds the grid; dropping it frees the grid again.
+func test_round550_every_pick_holds_the_grid_and_drop_frees_it(kind: String, test_parameters := [["vip"], ["relic"], ["secret"], ["defender"]]) -> void:
+	await _open_offline()
+	_ed.set_objectives_from_table_inches([Vector2.ZERO, Vector2(12.0, 0.0)])
+	_ed._update_objectives_status()
+	if kind == "secret" or kind == "defender":
+		SoloController.mission_markers = [{"secret": "", "revealed": false}, {"secret": "", "revealed": false}]
+	MapHost.set_pick(_main, kind)
+	await Boot.settle(get_tree())
+	assert_bool(_ed.rotation_slider.editable).override_failure_message("%s left the slider free" % kind).is_false()
+	assert_str(_ed.rotation_label.text).override_failure_message("%s did not say why the grid is held" % kind).is_equal("The grid turns again after the pick.")
+	_ed.rotation_slider.value = 30.0
+	await get_tree().process_frame
+	assert_float(_ed.grid_rotation_degrees).override_failure_message("%s turned the grid" % kind).is_equal_approx(0.0, 0.001)
+	MapHost.drop_open_choices(_main)
+	await Boot.settle(get_tree())
+	await _open_offline()
+	assert_bool(_ed.rotation_slider.editable).override_failure_message("%s: dropping kept the slider locked" % kind).is_true()
+	assert_str(_ed.rotation_label.text).override_failure_message("%s: dropping kept the lock sentence" % kind).is_equal("Grid Rotation: 0°")

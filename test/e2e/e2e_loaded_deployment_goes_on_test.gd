@@ -1,0 +1,195 @@
+extends "res://test/support/loaded_deployment_suite.gd"
+## A save taken while the computer still has units to drop: the load goes on with its own queue.
+
+
+## Where the computer's units stand that are off their tray, by unit id (millimetres).
+func _computer_spots() -> Dictionary:
+	var out := {}
+	var half: Vector2 = _main.table.table_size * 0.3048 / 2.0
+	for unit: GameUnit in _main.opr_army_manager.get_game_units_for_player(2):
+		var at := unit.models[0].node.global_position as Vector3
+		if absf(at.x) <= half.x and absf(at.z) <= half.y:
+			out[unit.unit_id] = Vector2(snappedf(at.x, 0.001), snappedf(at.z, 0.001))
+	return out
+
+
+## No model of another unit stands within 12 cm of `unit`'s first one.
+func _clear_of_others(unit: GameUnit) -> bool:
+	var at := unit.models[0].node.global_position as Vector3
+	return _main.opr_army_manager.get_all_game_units().all(func(other: GameUnit) -> bool:
+		return other == unit or other.models.all(func(m: ModelInstance) -> bool: return m.node.global_position.distance_to(at) > 0.12))
+
+
+## The player's next unit that still waits on its tray stands where the gates and its zone admit it, and is handed over.
+func _human_drop_next() -> void:
+	var half: Vector2 = _main.table.table_size * 0.3048 / 2.0
+	var roll := Facade.new(_main)
+	var side := 1.0 if SoloController.ai_deploy_edge == "neg_z" else -1.0
+	for unit: GameUnit in _main.opr_army_manager.get_game_units_for_player(1):
+		var at := unit.models[0].node.global_position as Vector3
+		if unit.is_attached() or (absf(at.x) <= half.x and absf(at.z) <= half.y):
+			continue
+		for spot in 14:
+			for i in unit.models.size():
+				(unit.models[i] as ModelInstance).node.global_position = Vector3(
+					-0.85 + (spot % 7) * 0.24 + (i % 5) * 0.045, 0.0, side * (0.5 - (spot / 7) * 0.08 + (i / 5) * 0.045))
+			if _clear_of_others(unit) and roll.human_gate_violation(unit) == "" and roll.phase_zone_violation(unit) == "":
+				break
+		roll.human_done_one()
+		await _runner.simulate_frames(2)
+		return
+
+
+## One drop of the player in the guide: the unit of `column` stands on its side and is handed over.
+func _human_drop(column: int) -> void:
+	var side := 1.0 if SoloController.ai_deploy_edge == "neg_z" else -1.0
+	_stand(_main.opr_army_manager.get_game_units_for_player(1)[column], column, side)
+	Facade.new(_main).human_done_one()
+	await _runner.simulate_frames(2)
+
+
+func _hand_over_until_the_computer_drops() -> void:
+	for column in range(1, _main.opr_army_manager.get_game_units_for_player(1).size()):
+		if not _computer_spots().is_empty():
+			return
+		await _human_drop(column)
+
+
+func test_a_deployment_half_done_goes_on_after_a_load(winner_is_ai: bool, test_parameters := [[true], [false]]) -> void:
+	await _start_the_guide(winner_is_ai)
+	await _human_drop(0)
+	assert_int(SoloHarness.controller(_main).deploy_pending()).is_greater(1)
+	_save(SAVE)
+	var placed := _computer_spots()
+	await _human_drop(1)
+	var without_the_save := _computer_spots()
+	assert_int(without_the_save.size()).is_greater(placed.size())   # a unit brings its joined Hero along
+
+	await Sides.clear_table(_main)
+	await _open(SAVE)
+	await get_tree().create_timer(OPRArmyManager.TRAY_DROP_DURATION + 0.3).timeout
+	assert_str(Facade.new(_main).solo_phase()).override_failure_message("no new roll-off").is_equal("main")
+	assert_dict(_computer_spots()).override_failure_message("a placed unit moved").is_equal(placed)
+	await _human_drop(1)
+	assert_dict(_computer_spots()).override_failure_message("the next drop").is_equal(without_the_save)
+
+
+## The queue the file carries, for the ids it names.
+func _saved_queue(path: String) -> Dictionary:
+	return (JSON.parse_string(FileAccess.get_file_as_string(path)) as Dictionary)["setup"]["queue"]
+
+
+func _queued_ids(queue: Dictionary) -> Array:
+	return (queue["main"] as Array).map(func(i: float) -> String: return queue["all"][int(i)])
+
+
+## The file only orders the queue: who is still to be set up is what the loaded table says.
+func test_the_table_decides_who_is_still_to_drop(how: String, test_parameters := [["gone"], ["dead"], ["aboard"], ["twice"]]) -> void:
+	await _start_the_guide(false)
+	await _human_drop(0)
+	var pending := SoloHarness.controller(_main).deploy_pending()
+	_save(SAVE)
+	var queued := _queued_ids(_saved_queue(SAVE))
+	var next: GameUnit = _main.opr_army_manager.get_game_unit_by_id(queued[0])
+	if how == "dead":
+		for model: ModelInstance in next.models:
+			model.is_alive = false
+	elif how == "aboard":
+		next.unit_properties["embarked_in"] = queued[1]
+	_save(SAVE, func(state: Dictionary) -> void:
+		var queue: Dictionary = state["setup"]["queue"]
+		if how == "gone":
+			queue["all"][int(queue["main"][0])] = "gone"
+		elif how == "twice":
+			queue["main"][1] = queue["main"][0])
+	await Sides.clear_table(_main)
+	await _open(SAVE)
+	await get_tree().create_timer(OPRArmyManager.TRAY_DROP_DURATION + 0.3).timeout
+	# "gone": the file's id names nothing; the unit it stood for is still waiting and joins at the end
+	var still := pending if how in ["gone", "twice"] else pending - 1
+	assert_int(SoloHarness.controller(_main).deploy_pending()).is_equal(still)
+	assert_int(_log_count("it is skipped")).is_equal(0 if how == "twice" else 1)
+	_save(NEXT)   # the next save holds the same queue, each unit once
+	var again := _queued_ids(_saved_queue(NEXT))
+	assert_int(again.size()).is_equal(still)
+	for id: String in queued.slice(1):
+		assert_int(again.count(id)).is_equal(1)
+
+
+## Attack and Defend, the computer attacks: its Scout of the Scout stage lands in the zone the running phase left live.
+func test_a_computer_scout_after_the_phases_lands_as_without_the_save() -> void:
+	await _arm_the_table()
+	for pid: int in [1, 2]:
+		var own: Array = _main.opr_army_manager.get_game_units_for_player(pid).filter(func(u: GameUnit) -> bool: return not u.is_attached())
+		for unit: GameUnit in own.slice(own.size() - (1 if pid == 1 else 3)):   # one Scout of the player's, three of the computer's
+			unit.unit_properties["special_rules"] = ["Scout"]
+			for model: ModelInstance in unit.models:
+				model.properties["special_rules"] = ["Scout"]
+	await _pick_the_side(true, "ambush")
+	for i in 8:
+		if Facade.new(_main).solo_phase() != "scout":
+			await _human_drop_next()
+	assert_str(Facade.new(_main).solo_phase()).is_equal("scout")
+	assert_int(SoloHarness.controller(_main).deploy_scouts_pending()).is_greater(0)
+	_save(SAVE)
+	var placed := _computer_spots()
+	await _human_drop_next()
+	var without_the_save := _computer_spots()
+	assert_int(without_the_save.size()).is_greater(placed.size())
+
+	await Sides.clear_table(_main)
+	await _open(SAVE)
+	await get_tree().create_timer(OPRArmyManager.TRAY_DROP_DURATION + 0.3).timeout
+	await _human_drop_next()
+	assert_dict(_computer_spots()).override_failure_message("the Scout's spot").is_equal(without_the_save)
+
+
+## An earlier build's file of a computer with nobody left to drop carries no queue: the winner of the roll-off stays.
+func test_a_finished_queue_of_an_earlier_save_keeps_the_winner() -> void:
+	await _start_the_guide(false)
+	await _human_drop(0)
+	_save(SAVE, func(state: Dictionary) -> void:
+		state["setup"].erase("queue")
+		state["setup"]["computer_left"] = 0)
+	await Sides.clear_table(_main)
+	await _open(SAVE)
+	assert_bool(Sides.loaded_guide_lost(_main)).override_failure_message("no new roll-off").is_false()
+	assert_bool(Facade.new(_main).solo_winner_is_ai()).is_false()
+
+
+## A computer drop is one call, so the drop's log line is the first moment anything else can run.
+func test_a_save_taken_inside_a_computer_drop_has_that_unit_down() -> void:
+	await _start_the_guide(false)
+	_main.battle_log.entry_added.connect(func(entry: Dictionary) -> void:
+		if str(entry["text"]).begins_with("NACHTMAHR deploys ") and not FileAccess.file_exists(SAVE):
+			_save(SAVE))
+	await _human_drop(0)
+	assert_bool(FileAccess.file_exists(SAVE)).override_failure_message("no drop was saved").is_true()
+	var pending := SoloHarness.controller(_main).deploy_pending()
+	var placed := _computer_spots()
+	await Sides.clear_table(_main)
+	await _open(SAVE)
+	await get_tree().create_timer(OPRArmyManager.TRAY_DROP_DURATION + 0.3).timeout
+	assert_dict(_computer_spots()).is_equal(placed)
+	assert_int(SoloHarness.controller(_main).deploy_pending()).is_equal(pending)
+	assert_bool(bool(Sides.fsm(_main)["human_turn"])).override_failure_message("the turn is nobody's").is_true()
+
+
+## Ambush, saved while the defender places and the whole attack still waits: the player is the defender.
+func test_an_attack_and_defend_queue_goes_on_after_a_load() -> void:
+	await _start_the_guide(true, "ambush")
+	await _human_drop(0)
+	var pending := SoloHarness.controller(_main).deploy_pending()
+	assert_int(pending).is_greater(0)
+	_save(SAVE)
+	await _hand_over_until_the_computer_drops()
+	var without_the_save := _computer_spots()
+	assert_dict(without_the_save).is_not_empty()
+
+	await Sides.clear_table(_main)
+	await _open(SAVE)
+	await get_tree().create_timer(OPRArmyManager.TRAY_DROP_DURATION + 0.3).timeout
+	assert_int(SoloHarness.controller(_main).deploy_pending()).is_equal(pending)
+	assert_dict(_computer_spots()).is_empty()
+	await _hand_over_until_the_computer_drops()
+	assert_dict(_computer_spots()).override_failure_message("the attack").is_equal(without_the_save)
