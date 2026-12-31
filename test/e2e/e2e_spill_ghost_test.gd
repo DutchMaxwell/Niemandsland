@@ -94,8 +94,9 @@ func _cancel_ghost() -> void:
 		(g as PlacementGhost)._finish(false)
 
 
-func _click(button: MouseButton) -> InputEventMouseButton:
+func _click(button: MouseButton, at: Vector3) -> InputEventMouseButton:
 	var ev := InputEventMouseButton.new()
+	ev.position = _main.get_viewport().get_camera_3d().unproject_position(at)
 	ev.button_index = button
 	ev.pressed = true
 	return ev
@@ -183,13 +184,15 @@ func test_a_drop_outside_the_ring_is_refused(timeout := 120000) -> void:
 	var cargo: GameUnit = tc[1]
 	var auto_spots := _cargo_spots(cargo)
 	_probe = func(g: PlacementGhost) -> void:
-		g._cursor = Vector3(0.5, 0, 0)   # ~20" out — outside the 6" ring
+		var far := Vector3(0.5, 0, 0)   # ~20" out — outside the 6" ring
+		g._unhandled_input(_click(MOUSE_BUTTON_LEFT, far))
 		_facts["valid"] = g.is_valid_now()
-		g._unhandled_input(_click(MOUSE_BUTTON_LEFT))
+		_facts["off_m"] = g._cursor.distance_to(far)   # the click goes by its own place on the screen
 		_facts["still_open"] = not g.is_queued_for_deletion()
 	get_tree().create_timer(0.2).timeout.connect(_probe_open_ghost)
 	get_tree().create_timer(0.8).timeout.connect(_cancel_ghost)   # close the still-open ghost
 	await _main.radial_menu_controller._offer_spill_ghost(truck, cargo)
+	assert_float(float(_facts.get("off_m", 1.0))).is_less(0.001)
 	assert_bool(bool(_facts.get("valid", true))) \
 		.override_failure_message("fixture check: the far cursor reads as legal — the ring is not enforced") \
 		.is_false()
