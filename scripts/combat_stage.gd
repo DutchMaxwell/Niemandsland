@@ -97,10 +97,17 @@ func activation_end(run := -1) -> void:
 	_collecting = false
 	if _panel == null or not is_instance_valid(_panel):
 		return
+	_stop_fade()
 	_fade = create_tween()
 	_fade.tween_interval(maxf(hold_s, 1.0))
 	_fade.tween_property(_panel, "modulate:a", 0.0, 0.5)
 	_fade.tween_callback(_panel.hide)   # A transparent Control still intercepts pointer input.
+
+
+## Stops the running fade, so a second one never runs beside the first.
+func _stop_fade() -> void:
+	if _fade != null and _fade.is_valid():
+		_fade.kill()
 
 
 ## The table was replaced while a phase was held: the wait ends now (paused or not) and the card goes.
@@ -112,8 +119,7 @@ func abort() -> void:
 	_view = -1
 	_collecting = false
 	_pending = []
-	if _fade != null and _fade.is_valid():
-		_fade.kill()
+	_stop_fade()
 	if _panel != null and is_instance_valid(_panel):
 		_panel.hide()
 
@@ -155,8 +161,7 @@ func _unhandled_key_input(event: InputEvent) -> void:
 
 func _render() -> void:
 	_ensure_panel()
-	if _fade != null and _fade.is_valid():
-		_fade.kill()
+	_stop_fade()
 	_panel.modulate.a = 1.0
 	_panel.visible = true
 	var idx := (_phases.size() - 1) if _view == -1 else _view

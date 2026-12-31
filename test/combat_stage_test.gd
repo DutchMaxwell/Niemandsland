@@ -162,3 +162,43 @@ func test_lesson_results_keep_a_moved_position_until_return_to_regular_play() ->
 	assert_float(stage._panel.position.y).is_equal(CombatStage.DEFAULT_TOP)
 	assert_float(stage._panel.get_global_rect().get_center().x).is_equal_approx(
 		get_viewport().get_visible_rect().get_center().x, 1.0)
+
+
+## nml-yffw.572 round four: a second fade must stop the first. A fades, B ends while the stage is
+## switched off, C begins and is paused: C's card stays (visible, opaque) where A's old fade would
+## hide it. RED on 768ac424e6: activation_end starts a second tween without killing the first and
+## _render kills only the tracked one, so A's old fade hides C's paused card.
+func test_a_second_fade_stops_the_first_and_a_paused_card_stays() -> void:
+	var st := _stage(0.0)   # fade: 1.0 s beat, then 0.5 s out
+	st.activation_begin("A fires at B")
+	st.collect("A line")
+	await st.phase("To hit")
+	await Boot.settle(get_tree())
+	st.activation_end()   # A's fade is running
+	var fade_a: Tween = st._fade
+	assert_bool(fade_a != null and fade_a.is_valid()).is_true()
+	st.enabled = false
+	st.activation_begin("B fires at A")   # begins while the stage is switched off
+	st.activation_end()                    # B's end while the setting is off: a second fade
+	(
+		assert_bool(fade_a.is_valid())
+		.override_failure_message("B's end started a second fade without stopping A's")
+		.is_false()
+	)
+	st.enabled = true
+	st.activation_begin("C fires at B")
+	st.collect("C line")
+	st.toggle_pause()
+	st.phase("To hit")   # fire-and-forget: holds, paused
+	await get_tree().process_frame
+	await get_tree().process_frame
+	await get_tree().create_timer(2.0).timeout
+	(
+		assert_bool(st._panel.visible and is_equal_approx(st._panel.modulate.a, 1.0))
+		.override_failure_message("an old fade hid or dimmed C's paused card (visible=%s, alpha=%s)"
+			% [str(st._panel.visible), str(st._panel.modulate.a)])
+		.is_true()
+	)
+	st.toggle_pause()
+	await get_tree().process_frame
+	await get_tree().process_frame
