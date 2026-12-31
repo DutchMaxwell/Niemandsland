@@ -12,8 +12,11 @@ static func remove(main: Node, unit: GameUnit) -> void:
 	main.radial_menu_controller._delete_unit({"game_unit": unit})
 
 
-## The wheel's Kill entry on every model of a loose unit.
+## The wheel's Kill entry on every model of a loose unit; a unit on a tray takes all the wounds its count can hold.
 static func destroy(main: Node, unit: GameUnit) -> void:
+	if main.opr_army_manager.regiments.has(unit.unit_id):
+		SoloHarness.pooled_wounds(main, unit, 99)
+		return
 	for m: ModelInstance in unit.get_alive_models():
 		main.radial_menu_controller._kill_loose_to_tray(m, unit)
 
