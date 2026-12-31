@@ -451,7 +451,6 @@ func test_a_coop_guide_loaded_at_the_aura_picks_shows_both_the_same_edge_and_mar
 	(hmain.opr_army_manager.get_game_units_for_player(1)[0] as GameUnit).unit_properties.merge(
 		{"special_rules": [RULE], "faction_folder": "dwarf_guilds", "game_system": "gff"}, true)
 	SoloHarness.start(hmain, [3], 1)
-	SoloHarness.instant(hmain)
 	SoloHarness.fast(hmain)
 	DeployFacade.start_deploy_pressed(hmain)
 	await E2EBoot.settle(get_tree(), 4)
