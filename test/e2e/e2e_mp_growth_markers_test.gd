@@ -34,6 +34,8 @@ class FakeNet extends "res://test/support/presence_stub_net.gd":
 	func slot_has_human_peer(_slot: int) -> bool:
 		return false
 	var is_host := true
+	func before_the_sort() -> bool:
+		return false
 	func broadcast_round_advance() -> void:
 		sent.append({"kind": "round_advance"})
 	func broadcast_unit_property(_unit: GameUnit, _key: String, _value: Variant) -> void:
