@@ -85,3 +85,15 @@ static func wire_ready_taken_back(main: Node, net: Node) -> void:
 
 static func ready_asked_again(main: Node) -> String:
 	return str(main._ready_asked_again)
+
+
+## The guide as a save carries it and a load puts it back (file types: the entry goes through JSON).
+static func resume_guide_as_after_a_load(main: Node) -> void:
+	var entry: Dictionary = JSON.parse_string(JSON.stringify(main._checkpoint.capture(main)))
+	main._solo_deploy_fsm = {}
+	main._checkpoint.restore(main, entry)
+
+
+## The host records `seat` as done with its deployment step.
+static func close_seat(main: Node, seat: int) -> void:
+	main._coop_close_seat(seat)

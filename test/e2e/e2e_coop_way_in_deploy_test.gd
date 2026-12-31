@@ -267,6 +267,35 @@ func test_online_guide_done_casts_host_ready_and_waits_for_partner() -> void:
 	assert_str(logs).contains("NACHTMAHR won the roll-off — it takes the first turn")
 
 
+func test_a_resumed_guide_on_a_coop_host_keeps_the_winner_of_the_roll_off() -> void:
+	var pair := await _boot_pair()
+	var hmain: Node = pair["hmain"]
+	var gmain: Node = pair["gmain"]
+	for main: Node in [hmain, gmain]:
+		main.solo_ai_slots = {3: true}
+		main.solo_coop_table = true
+	_make(hmain, 1, "Host Squad", 0.0)
+	_make(gmain, 2, "Guest Squad", 8.0)
+	_make(hmain, 2, "Guest Squad", 8.0)
+	_make(hmain, 3, "AI Trooper", 4.0)
+	SoloHarness.start(hmain, [3], 1)
+	SoloHarness.instant(hmain)
+	SoloHarness.fast(hmain)
+	DeployFacade.set_deploy_fsm(hmain, {"phase": "main", "winner_is_ai": true, "human_turn": true, "human_out": false,
+		"human_scouts": PackedStringArray()})
+
+	DeployFacade.resume_guide_as_after_a_load(hmain)
+	await E2EBoot.settle(get_tree(), 4)
+	DeployFacade.press_ready(hmain)   # Start Game: the host's own seat is done
+	DeployFacade.close_seat(hmain, 2)   # the partner's seat
+	await E2EBoot.settle(get_tree(), 6)
+	DeployFacade.press_ready(gmain)
+	await E2EBoot.settle(get_tree(), 6)
+	assert_bool(hmain.opr_army_manager.is_deployment_phase()).override_failure_message("the battle did not open").is_false()
+	var logs := "\n".join(hmain.battle_log.entries().map(func(e: Dictionary) -> String: return str(e["text"])))
+	assert_str(logs).contains("NACHTMAHR won the roll-off — it takes the first turn")
+
+
 func test_changing_ai_seat_during_deployment_resets_stale_ready_votes() -> void:
 	var pair := await _boot_pair()
 	var hmain: Node = pair["hmain"]

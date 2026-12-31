@@ -363,16 +363,48 @@ func _computer_has_activated() -> bool:
 	return _main.opr_army_manager.get_game_units_for_player(2).any(func(u: GameUnit) -> bool: return u.is_activated)
 
 
-func test_the_roll_off_winner_opens_after_a_load_before_the_last_done(winner_is_ai: bool, test_parameters := [[true], [false]]) -> void:
-	await _deploy_all_but_done(winner_is_ai)
-	_save(SAVE)
+func _log_count(words: String) -> int:
+	return _main.battle_log.entries().filter(func(e: Dictionary) -> bool: return str(e["text"]).contains(words)).size()
+
+
+## Saves before the last "Done", clears the table and opens the file again.
+func _save_and_reopen(edit: Callable = Callable()) -> void:
+	_save(SAVE, edit)
 	await Sides.clear_table(_main)
 	await _open(SAVE)
 	await get_tree().create_timer(OPRArmyManager.TRAY_DROP_DURATION + 0.3).timeout
-	Facade.new(_main).press_start_game()
+
+
+func test_the_roll_off_winner_opens_after_a_load_before_the_last_done(winner_is_ai: bool, deploy_first: bool, test_parameters := [
+	[true, false],
+	[false, false],
+	[true, true],
+]) -> void:
+	await _deploy_all_but_done(winner_is_ai)
+	await _save_and_reopen()
+	var roll := Facade.new(_main)
+	if deploy_first:   # the panel's own button instead of Start Game: the resumed guide stays, nothing is rolled
+		await roll.press_start_deployment()
+		assert_str(roll.solo_phase()).is_equal("main")
+	roll.press_start_game()
 	for i in 240:
 		if _computer_has_activated():
 			break
 		await _runner.simulate_frames(2)
 	assert_bool(_main.opr_army_manager.is_deployment_phase()).override_failure_message("the battle did not open").is_false()
 	assert_bool(_computer_has_activated()).override_failure_message("the first turn").is_equal(winner_is_ai)
+	roll.press_start_game()
+	await _runner.simulate_frames(4)
+	assert_int(_log_count("Deployment complete")).override_failure_message("the opening runs once").is_equal(1)
+
+
+func test_a_file_that_does_not_say_who_won_makes_the_roll_off_again() -> void:
+	await _deploy_all_but_done(true)
+	await _save_and_reopen(func(state: Dictionary) -> void: state.erase("setup"))
+	var roll := Facade.new(_main)
+	for press in 2:
+		roll.press_start_game()
+		await _runner.simulate_frames(6)
+		assert_bool(_main.opr_army_manager.is_deployment_phase()).override_failure_message("a winner was guessed").is_true()
+		assert_str(roll.solo_phase()).is_equal("rolloff")
+	assert_int(_log_count("roll-off is made again")).is_equal(1)
