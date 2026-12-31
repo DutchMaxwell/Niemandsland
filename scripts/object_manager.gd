@@ -2100,7 +2100,7 @@ func _drop_refused(main: Node, obj: Node3D, unit: GameUnit, check_only: bool) ->
 	if main.has_method("attacked_unit_drag_refused"):
 		if main.call("attacked_unit_drag_refused", _activation_unit_of(obj), _drag_distance_in(), check_only):
 			return true
-	return main.has_method("deploy_drop_refused") and main.call("deploy_drop_refused", _drop_models(unit), check_only)
+	return main.has_method("deploy_drop_refused") and main.call("deploy_drop_refused", _drop_models(unit))   # a block that turns on the spot hears why, too
 
 
 ## The held pieces for the other tables, throttled to ~20 Hz because of the relay's rate limit. Asked every frame, not with
