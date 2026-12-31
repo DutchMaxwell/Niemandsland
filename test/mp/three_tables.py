@@ -68,8 +68,12 @@ def _repairs(run) -> None:
     roles = ("host", *GUESTS)
 
     def seen(states: dict[str, dict]) -> list[tuple]:
-        """Per table: the place of the unit in inches from where it began, its matches, the lines of a repair."""
-        return [(round((states[r]["units"][UNIT]["positions"][0][2] - began) / 0.0254, 1), states[r]["one_core"]["checks_ok"],
+        """Per table: the place of the unit in inches from where it began (None while the table is being built), its matches, the
+        lines of a repair."""
+        def place(units: dict) -> float | None:
+            return round((units[UNIT]["positions"][0][2] - began) / 0.0254, 1) if UNIT in units else None
+
+        return [(place(states[r]["units"]), states[r]["one_core"]["checks_ok"],
                  sum("the tables disagreed after its activation" in t for t in states[r]["battle_log_tail"])) for r in roles]
 
     def expect(label: str, wanted: list[tuple]) -> None:
@@ -80,6 +84,7 @@ def _repairs(run) -> None:
         print(f"[mp2] PASS {label}: {wanted}")
 
     _all(run, "set_automatic")
+    run.wait_condition("agreed Automatic room", lambda s: all(v.get("rules") == 1 for v in s.values()))   # a Manual room checks no End
     began = run.states()["host"]["units"][UNIT]["positions"][0][2]
     # One asks, late: the other guest has agreed and moved the unit on before the repair is sent.
     run.command("guest", "move_untold", {"unit": UNIT, "dz_in": 3.0})
