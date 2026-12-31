@@ -1971,6 +1971,9 @@ static func drive(main, h: int, unit: GameUnit, transcript: Array, ai: bool,
 		var casters: Array = r.get("line_casters", [])
 		var cast_over := int(r.get("cast_over", -1))
 		var cast_landings := int(r.get("cast_landings", -1))
+		if not cx.is_empty():
+			cx["step_landings"] = r.get("landings", [])   # the reply's cast share lands before a cast finishes, the handoff to the next cast too
+			cx["step_cast_landings"] = cast_landings   # -1 (no mark: the reply asks the next cast's die): the whole reply's landings are the cast's
 		for i in range(printed, lines.size()):
 			if i == cast_over and not cx.is_empty() and not bool(cx.get("closed", false)):
 				await land_step(main, unit, (r.get("landings", []) as Array).slice(0, maxi(0, cast_landings)), start_models, landed)
@@ -1978,7 +1981,7 @@ static func drive(main, h: int, unit: GameUnit, transcript: Array, ai: bool,
 			var line: Dictionary = lines[i]
 			landed["drained"] = landed.get("drained", false) or str(line.get("rule", "")) == "drain"   # tokens taken by the core
 			if not cx.is_empty():
-				await _cast_line(main, unit, cx, line, str(casters[i]) if i < casters.size() else "")
+				await _cast_line(main, unit, cx, line, str(casters[i]) if i < casters.size() else "", start_models, landed)
 			if on_line.is_valid():
 				await on_line.call(line)   # the melee show cuts its phase card before the line that opens the next one
 			# P4.D-48: a melee line carries "{cite}" where the table cites its rules book (the core holds no book version).
@@ -2293,7 +2296,7 @@ static func _cast_close(main, cx: Dictionary) -> void:
 	cx["closed"] = true
 
 
-static func _cast_line(main, unit: GameUnit, cx: Dictionary, line: Dictionary, caster_key := "") -> void:
+static func _cast_line(main, unit: GameUnit, cx: Dictionary, line: Dictionary, caster_key := "", start_models: Array = [], landed: Dictionary = {}) -> void:
 	var rule := str(line["rule"])
 	var text := str(line["text"])
 	if bool(cx["began"]) and bool(cx.get("closed", false)) \
@@ -2337,6 +2340,9 @@ static func _cast_line(main, unit: GameUnit, cx: Dictionary, line: Dictionary, c
 			main._log_rule_event(BattleLog.Category.GENERAL, why, main._solo_is_ai_unit(unit))
 		return
 	if not cur.is_empty() and rule == "cast" and not is_result and (bool(cur.get("rolled", false)) or bool(cur.get("fizzle", false))):
+		var step_landings: Array = cx.get("step_landings", [])
+		var share: int = int(cx.get("step_cast_landings", -1))
+		await land_step(main, unit, step_landings if share < 0 else step_landings.slice(0, share), start_models, landed)
 		await _cast_finish(main, cx)
 		cur = {}
 	if cur.is_empty():
