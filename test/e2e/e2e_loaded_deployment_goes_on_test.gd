@@ -193,3 +193,52 @@ func test_an_attack_and_defend_queue_goes_on_after_a_load() -> void:
 	assert_dict(_computer_spots()).is_empty()
 	await _hand_over_until_the_computer_drops()
 	assert_dict(_computer_spots()).override_failure_message("the attack").is_equal(without_the_save)
+
+
+## The roll-off seed that lets `winner` (1 = the player, 2 = the computer) win on the first pair.
+func _seed_won_by(winner: int) -> int:
+	for seed_value in range(1, 200):
+		var r := DeploymentRollOff.from_seed(seed_value + 7)
+		var p := DeploymentRollOffTable.outcome(r["pairs"], int(r["winner"]), 0)
+		if int(p["winner"]) == winner and not bool(p["tie"]):
+			return seed_value
+	return -1
+
+
+func test_a_save_before_the_first_drop_keeps_the_winner(winner: int, mission: String, test_parameters := [[1, ""], [2, ""], [1, "ambush"]]) -> void:
+	await _arm_the_table()
+	var roll := Facade.new(_main)
+	if not mission.is_empty():
+		roll.arm_mission(mission)
+	await roll.press_start_deployment()
+	Sides.fsm(_main)["seed"] = _seed_won_by(winner)
+	var save_at_the_roll_off := func(entry: Dictionary) -> void:
+		if str(entry["text"]).contains("The winner chooses a table edge"):
+			_save(SAVE)
+	_main.battle_log.entry_added.connect(save_at_the_roll_off)
+	roll.press_strip()
+	for i in 600:
+		if not roll.solo_phase() in ["rolloff", "rolling"]:
+			break
+		await get_tree().process_frame
+	await get_tree().create_timer(1.0).timeout
+	_main.battle_log.entry_added.disconnect(save_at_the_roll_off)
+	var asked := roll.strip_text()
+
+	await Sides.clear_table(_main)
+	await _open(SAVE)
+	await get_tree().create_timer(OPRArmyManager.TRAY_DROP_DURATION + 1.0).timeout
+	var loaded := Facade.new(_main)
+	assert_bool(Sides.loaded_guide_lost(_main)).override_failure_message("no new roll-off").is_false()
+	assert_bool(loaded.solo_winner_is_ai() == true).is_equal(winner == 2)
+	if winner == 1:
+		assert_str(loaded.solo_phase()).is_equal("side")
+		assert_str(loaded.strip_text()).override_failure_message("the winner's question").is_equal(asked)
+		assert_dict(_computer_spots()).is_empty()
+		for i in 2:   # "Attack" first where the mission asks for it, then the table edge
+			if loaded.solo_phase() == "side":
+				await loaded.press_strip()
+				await get_tree().create_timer(1.0).timeout
+	assert_str(loaded.solo_phase()).is_equal("main")
+	if winner == 2:
+		assert_dict(_computer_spots()).override_failure_message("the winner deploys first").is_not_empty()
