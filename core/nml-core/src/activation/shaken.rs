@@ -1,6 +1,7 @@
 //! Shaken recovery for AoF: Regiments (Advanced Rules v3.6.1 p.12).
 
 use super::{placed_chain_len, rule_on, BlockPose, Category, LogLine, Seams, State, Tray, UnitStatic, INCHES_TO_METERS, PLACED_OFF_POSE_IN};
+use std::borrow::Cow;
 use std::f64::consts::{PI, TAU};
 
 use crate::acts::PENDING_EPOCH_AOFR_SHAKEN_PIVOT;
@@ -37,7 +38,8 @@ pub(super) fn turn_by_hand(state: &State, u: usize, name: &str, pose: BlockPose,
     if away > slack || deg.abs() > MOVE_TURN_RAD.to_degrees() {
         return Err(only());
     }
-    let next = turned(state, u, name, from.facing_rad + deg.to_radians(), seams, terrain)?;
+    // no turn moves nothing: where the block stands is not judged anew (deployment can leave one over the edge or on a unit)
+    let next = if deg == 0.0 { Cow::Borrowed(state) } else { Cow::Owned(turned(state, u, name, from.facing_rad + deg.to_radians(), seams, terrain)?) };
     let heroes = state.attached[u].iter().filter(|_| seams.hero_attach && placed.len() == placed_chain_len(state, u));
     let want: Vec<&[f64; 3]> = std::iter::once(&u).chain(heroes).flat_map(|&m| &next.positions[m]).collect();
     let astray = placed.len() != want.len() || placed.iter().zip(want).any(|(a, b)| (a[0] - b[0]).hypot(a[2] - b[2]) > slack);

@@ -135,3 +135,26 @@ fn a_block_that_stays_where_it_stands_may_hold_there() {
         assert!(matches!(&moved, Check::Refused { reason } if reason.contains(why)), "{what}: {moved:?}");
     }
 }
+
+/// The same for a Shaken block: recovering without a turn moves nothing either.
+#[test]
+fn a_shaken_block_that_does_not_turn_recovers_wherever_it_stands() {
+    use crate::activation::{check_move, BlockPose, Check, Drop};
+    let board = crate::mv::step::tests::board(vec![]);
+    let seams = Seams { rules_epoch: NEW, tray_exact: true, hero_attach: true, ..Seams::default() };
+    let mut over = table(1.1, 0.0, false, NEW);
+    put(&mut over.0, 0, 10, 5, [-(36.0 - DEEP / 2.0 + 0.03), 0.0], 90.0);
+    for (what, (mut st, statics)) in [("over the edge", over), ("on another unit", table(-6.3, 0.0, false, NEW))] {
+        st.shaken[0] = true;
+        let pose = st.regiment[0].unwrap();
+        let judge = |deg: f64| {
+            let at = Some(BlockPose { anchor: pose.anchor, facing_rad: pose.facing_rad + deg.to_radians(), ranks: None, walk: None });
+            let b = crate::regiment::block(&st, 0).unwrap();
+            let at = at.map(|p| BlockPose { anchor: [b.centre[0] + p.facing_rad.sin() * b.half_extents[1], p.anchor[1], b.centre[2] + p.facing_rad.cos() * b.half_extents[1]], ..p });
+            check_move(&statics, &st, 0, seams, &board, &Drop { mode: HOLD, pose: at, ..Default::default() }, true)
+        };
+        assert!(matches!(judge(0.0), Check::Ok { .. }), "{what}: {:?}", judge(0.0));
+        let turned = judge(10.0);
+        assert!(matches!(turned, Check::Refused { .. }), "{what}: a turn is judged as ever: {turned:?}");
+    }
+}
