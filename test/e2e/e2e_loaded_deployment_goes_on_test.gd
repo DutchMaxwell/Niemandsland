@@ -13,15 +13,31 @@ func _computer_spots() -> Dictionary:
 	return out
 
 
-## The player's next unit that still waits on its tray.
+## No model of another unit stands within 12 cm of `unit`'s first one.
+func _clear_of_others(unit: GameUnit) -> bool:
+	var at := unit.models[0].node.global_position as Vector3
+	return _main.opr_army_manager.get_all_game_units().all(func(other: GameUnit) -> bool:
+		return other == unit or other.models.all(func(m: ModelInstance) -> bool: return m.node.global_position.distance_to(at) > 0.12))
+
+
+## The player's next unit that still waits on its tray stands where the gates and its zone admit it, and is handed over.
 func _human_drop_next() -> void:
 	var half: Vector2 = _main.table.table_size * 0.3048 / 2.0
-	var units: Array = _main.opr_army_manager.get_game_units_for_player(1)
-	for i in units.size():
-		var at := (units[i] as GameUnit).models[0].node.global_position as Vector3
-		if (absf(at.x) > half.x or absf(at.z) > half.y) and not (units[i] as GameUnit).is_attached():
-			await _human_drop(i)
-			return
+	var roll := Facade.new(_main)
+	var side := 1.0 if SoloController.ai_deploy_edge == "neg_z" else -1.0
+	for unit: GameUnit in _main.opr_army_manager.get_game_units_for_player(1):
+		var at := unit.models[0].node.global_position as Vector3
+		if unit.is_attached() or (absf(at.x) <= half.x and absf(at.z) <= half.y):
+			continue
+		for spot in 14:
+			for i in unit.models.size():
+				(unit.models[i] as ModelInstance).node.global_position = Vector3(
+					-0.85 + (spot % 7) * 0.24 + (i % 5) * 0.045, 0.0, side * (0.5 - (spot / 7) * 0.08 + (i / 5) * 0.045))
+			if _clear_of_others(unit) and roll.human_gate_violation(unit) == "" and roll.phase_zone_violation(unit) == "":
+				break
+		roll.human_done_one()
+		await _runner.simulate_frames(2)
+		return
 
 
 ## One drop of the player in the guide: the unit of `column` stands on its side and is handed over.
@@ -105,7 +121,7 @@ func test_a_computer_scout_after_the_phases_lands_as_without_the_save() -> void:
 	await _arm_the_table()
 	for pid: int in [1, 2]:
 		var own: Array = _main.opr_army_manager.get_game_units_for_player(pid).filter(func(u: GameUnit) -> bool: return not u.is_attached())
-		for unit: GameUnit in own.slice(own.size() - pid):   # one Scout of the player's, two of the computer's
+		for unit: GameUnit in own.slice(own.size() - (1 if pid == 1 else 3)):   # one Scout of the player's, three of the computer's
 			unit.unit_properties["special_rules"] = ["Scout"]
 			for model: ModelInstance in unit.models:
 				model.properties["special_rules"] = ["Scout"]
