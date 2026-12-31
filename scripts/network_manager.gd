@@ -3463,7 +3463,8 @@ func broadcast_unit_embark(unit_id: String, transport_id: String, embarked: bool
 	_remote_call("sync_unit_embark", [unit_id, transport_id, embarked, exit], 0)
 
 
-## Who is outside here already only takes the places and the marks: the same message twice changes nothing.
+## Who is outside here already only takes the places and the marks: the same message twice changes nothing. A guest's new start belongs
+## to the places: where a sort has overtaken them, the host does not hear of it.
 func sync_unit_embark(unit_id: String, transport_id: String, embarked: bool, exit := {}) -> void:
 	if army_manager == null:
 		return
@@ -3477,13 +3478,13 @@ func sync_unit_embark(unit_id: String, transport_id: String, embarked: bool, exi
 			army_manager.set_unit_embarked(unit, tr, true)   # gate re-runs peer-side (idempotent)
 		return
 	if not sorted:
-		army_manager.set_unit_embarked(unit, null, false, Vector3.INF, TransportExit.spots(exit))
+		army_manager.set_unit_embarked(unit, null, false, Vector3.INF, TransportExit.spots(exit, unit))
 		move_objects_batch_networked(exit.get("at", []))
 		for pose: Array in exit.get("poses", []):
 			sync_regiment_pose.callv(pose)
+		if not exit.get("start", {}).is_empty():
+			command_received.emit("activation_start", exit["start"], _get_sender())
 	var marks: Dictionary = exit.get("marks", {})   # the marks of the round are not the sort's
 	for id: String in marks:
 		for key: String in marks[id]:
 			sync_unit_property(id, key, marks[id][key])
-	if not exit.get("start", {}).is_empty():
-		command_received.emit("activation_start", exit["start"], _get_sender())

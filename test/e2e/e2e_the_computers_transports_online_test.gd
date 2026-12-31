@@ -177,12 +177,27 @@ func test_a_guests_exit_arrives_whole_or_not_at_all(joined: bool, test_parameter
 	assert_bool(await _t.start(sides[0]["squad"])).override_failure_message("\n".join(_t.lines)).is_true()
 	_deliver(true)
 	_t.disembark(sides[0]["squad"])
-	var there: GameUnit = sides[1]["squad"]
-	var told := func() -> Array:
-		var rows: Dictionary = CoreActivation.told_start(1).get("rows", {})
-		return there.get_alive_models_with_attached().map(func(m: ModelInstance) -> Vector3:
-			return rows.get(int(m.node.get_meta("network_id")), [Vector3.INF])[0].snappedf(0.001))
-	_whole_or_nothing(sides, TransportExit.MARKS, told)
+	_whole_or_nothing(sides, TransportExit.MARKS, _kept_start.bind(sides[1]["squad"]))
+
+
+## Every table gets a guest's new start inside the exit. Its host keeps it, with the places outside; another guest's table drops it.
+func test_only_the_host_keeps_the_start_inside_an_exit(host: bool, test_parameters := [[true], [false]]) -> void:
+	var sides: Array = (await _aboard("gf", false))[0]
+	_guest_and_host()
+	_other_net.is_host = host
+	assert_bool(await _t.start(sides[0]["squad"])).is_true()
+	_t.net.wire.clear()   # the word of the start itself goes to the host alone, as before
+	_t.disembark(sides[0]["squad"])
+	_deliver(true)
+	assert_array(_stand(sides[1]["squad"])).override_failure_message("fixture: the exit did not arrive").is_equal(_stand(sides[0]["squad"]))
+	assert_array(_kept_start(sides[1]["squad"])).is_equal(_stand(sides[0]["squad"]) if host else [])
+
+
+## Where the host's record of seat 1 has the models of `there` begin; [] without a record.
+func _kept_start(there: GameUnit) -> Array:
+	var rows: Dictionary = CoreActivation.told_start(1).get("rows", {})
+	return [] if rows.is_empty() else there.get_alive_models_with_attached().map(func(m: ModelInstance) -> Vector3:
+		return rows.get(int(m.node.get_meta("network_id")), [Vector3.INF])[0].snappedf(0.001))
 
 
 ## The same exit told again, and one that arrives for a unit that stands outside already.
@@ -201,20 +216,42 @@ func test_an_exit_told_twice_changes_nothing() -> void:
 	assert_array([_stand(sides[1]["squad"]), sides[1]["squad"].unit_properties]).is_equal(once)
 
 
-## A Sort Table that the exit's table had not seen yet has sent everybody home: the places are dropped, the marks of the round stay.
+## A Sort Table that the exit's table had not seen yet has sent everybody home: the places are dropped, and with them the new start the
+## host would keep. The marks of the round stay.
 func test_an_exit_behind_a_sort_brings_only_its_marks() -> void:
 	var sides: Array = (await _aboard("gf", false))[0]
 	_guest_and_host()
 	assert_bool(await _t.start(sides[0]["squad"])).is_true()
+	_deliver(true)
 	_t.disembark(sides[0]["squad"])
 	var there: GameUnit = sides[1]["squad"]
+	var kept := _kept_start(there)
+	assert_array(kept).override_failure_message("fixture: the host has no start").is_not_empty()
 	assert_bool(_other.main.opr_army_manager.set_unit_embarked(there, null, false)).is_true()   # as the sort does
 	var home := _stand(there)
 	_other_net.table_number.sorts += 1
 	_deliver(true)
 	assert_array(_stand(there)).is_equal(home)
+	assert_array(_kept_start(there)).override_failure_message("the host keeps a place the sort has taken back").is_equal(kept)
 	for key: String in TransportExit.MARKS:
 		assert_int(int(there.unit_properties.get(key, -1))).override_failure_message(key).is_equal(1)
+
+
+## No table searches a place for an exit that came by message: whoever has no place in it stands where the unit had got in.
+func test_an_exit_with_too_few_places_starts_no_search(told: int, test_parameters := [[0], [1]]) -> void:
+	var sides: Array = (await _aboard("gf", false))[0]
+	_guest_and_host()
+	var there: GameUnit = sides[1]["squad"]
+	var want := (there.unit_properties["embark_return_spots"] as Array).map(func(s: Array) -> Vector3: return Vector3(s[0], s[1], s[2]).snappedf(0.001))
+	assert_bool(await _t.start(sides[0]["squad"])).is_true()
+	_t.disembark(sides[0]["squad"])
+	for frame: Dictionary in _t.net.wire.filter(func(f: Dictionary) -> bool: return f["p"] is Dictionary and f["p"].get("m") == "sync_unit_embark"):
+		frame["p"]["a"][3]["at"].resize(told * 4)
+	for i in told:
+		want[i] = _stand(sides[0]["squad"])[i]
+	_deliver(true)
+	assert_object(_other.main.opr_army_manager.transport_of(there)).is_null()
+	assert_array(_stand(there)).is_equal(want)
 
 
 func _guest_and_host() -> void:

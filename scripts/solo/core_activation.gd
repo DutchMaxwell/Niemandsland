@@ -8845,8 +8845,8 @@ static func exit_spent(gu: GameUnit) -> bool:
 
 
 ## The unit just left its transport: remember where (the way back never ends on the army tray). The session's board still has it on
-## the tray, so the core gets it where it stands: its cast, its shot and its End are measured from there. Returns what the host is
-## to hear of the start; it goes out with the exit (`TransportExit.of`).
+## the tray, so the core gets it where it stands: its cast, its shot and its End are measured from there. Returns the start with the
+## NEW places, for the host to keep: it goes out with the exit (`TransportExit.of`).
 static func note_exit(main, gu: GameUnit, transport: GameUnit) -> Dictionary:
 	if not _sessions.has(gu.unit_id):
 		return {}

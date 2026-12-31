@@ -828,12 +828,6 @@ func _set_embarked(unit: GameUnit, transport: GameUnit, embarked: bool, toward :
 	return true
 
 
-## Tells the other tables that `unit` got into or out of `transport` here. Who got out stands there where they stand here.
-static func tell_embarked(net: Object, unit: GameUnit, transport: GameUnit, embarked: bool) -> void:
-	if net != null and net.has_method("broadcast_unit_embark"):
-		net.broadcast_unit_embark(unit.unit_id, transport.unit_id, embarked, {} if embarked else TransportExit.of(unit))
-
-
 func eligible_ai_units() -> Array:
 	return eligible_units_for(ai_slot)
 
@@ -9003,17 +8997,17 @@ func _place_unit_at(unit: GameUnit, spot: Vector2, leg := "") -> void:
 func _broadcast_positions(unit: GameUnit) -> void:
 	if network_manager == null or not network_manager.has_method("broadcast_move_batch"):
 		return
-	var batch: Array = []
-	for m in _deploy_models(unit):
-		var node: Node3D = (m as ModelInstance).node
-		if node != null and is_instance_valid(node) and node.has_meta("network_id"):
-			batch.append(node.get_meta("network_id"))
-			batch.append(node.global_position.x)
-			batch.append(node.global_position.y)
-			batch.append(node.global_position.z)
-	if not batch.is_empty():
-		network_manager.broadcast_move_batch(batch)
-	RegimentTray.broadcast_poses(network_manager, _deploy_models(unit))   # a regiment's members: by its tray's pose
+	var places := TransportExit.places(_deploy_models(unit))
+	if not places["at"].is_empty():
+		network_manager.broadcast_move_batch(places["at"])
+	for pose: Array in places["poses"]:
+		network_manager.broadcast_regiment_pose.callv(pose)
+
+
+## Tells the other tables that `unit` got into or out of `transport` here. Who got out stands there where they stand here.
+static func tell_embarked(net: Object, unit: GameUnit, transport: GameUnit, embarked: bool) -> void:
+	if net != null and net.has_method("broadcast_unit_embark"):
+		net.broadcast_unit_embark(unit.unit_id, transport.unit_id, embarked, {} if embarked else TransportExit.of(unit))
 
 
 ## Coverage wave — Second Wind (Inquisitorial Agent / Martial Prowess): once per game a full-
