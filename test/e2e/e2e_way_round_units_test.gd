@@ -88,15 +88,15 @@ func test_no_way_round_puts_the_figure_back() -> void:
 	await _table(EPOCH, 14, -8.0)
 	await _t.walk(_walker, 5.0, 0.0, CoreActivation.CAP_ADVANCE)
 	assert_float(_at().length()).override_failure_message(_said()).is_less(0.05)
-	assert_int(_lines("Walker: Rank is in the way.").size()).override_failure_message(_said()).is_equal(1)
+	assert_int(_lines("Walker: Rank is in the way. No way round was found - if you see one, draw it by hand.").size()
+	).override_failure_message(_said()).is_equal(1)
 	assert_array(_booked()).is_empty()
 	await _t.walk(_walker, -5.9, 0.0, CoreActivation.CAP_ADVANCE)
 	assert_float(_at().distance_to(Vector2(-5.9, 0.0))).override_failure_message(_said()).is_less(0.05)
 
 
-## Two figures, each with a base and the same wood before it: no way is found for the pair, the message says so and what to do. The same
-## places are reached in three straight drags for each figure, and every one stands as it was drawn.
-func test_a_way_that_is_not_found_is_drawn_by_hand() -> void:
+## Two figures, each with a base and the same wood before it, in one drag: each goes round the wood on its own side, and both ways are booked.
+func test_two_figures_go_round_a_wood_each() -> void:
 	_t = await SkirmishTable.boot(self, "H")
 	_t.need_epoch(EPOCH)
 	var wood: Node = _t.main.terrain_overlay
@@ -108,16 +108,12 @@ func test_a_way_that_is_not_found_is_drawn_by_hand() -> void:
 		rank.models[i].node.global_position = Vector3(1.5, 0.0, 0.5 - 2.0 * i) * INCH
 	assert_bool(await _t.start(_walker)).override_failure_message(_said()).is_true()
 	await _t.walk(_walker, 5.8, 0.0, CoreActivation.CAP_RUSH)
-	assert_float(_at().distance_to(Vector2(-1.4, 0.5))).override_failure_message(_said()).is_less(0.05)
-	assert_int(_lines("Walker: Rank is in the way. No way round was found - if you see one, draw it by hand.").size()
-	).override_failure_message(_said()).is_equal(1)
-	for i in 2:
-		var side: float = [2.5, -2.5][i]
-		for leg: Vector2 in [Vector2(0.0, side), Vector2(5.8, 0.0), Vector2(0.0, -side)]:
-			await _t.walk(_walker, leg.x, leg.y, CoreActivation.CAP_RUSH, [_walker.models[i]])
+	assert_float(_at().distance_to(Vector2(4.4, 0.5))).override_failure_message(_said()).is_less(0.05)
+	assert_int(_lines("Walker goes round Rank: ").size()).override_failure_message(_said()).is_equal(1)
 	var ways := _booked()
-	assert_array(ways.map(func(w: PackedVector2Array) -> int: return w.size())).override_failure_message(_said()).is_equal([2, 2, 2, 2, 2, 2])
-	assert_float(_at().distance_to(Vector2(4.4, 0.5))).override_failure_message(_said()).is_less(0.15)
+	assert_int(ways.size()).override_failure_message(_said()).is_equal(2)
+	for way: PackedVector2Array in ways:
+		assert_float(_inches(way)).override_failure_message("%s\n%s" % [way, _said()]).is_between(6.5, 12.02)
 
 
 ## Undo takes the whole way back: the figure stands at its start and has its 6" again.
