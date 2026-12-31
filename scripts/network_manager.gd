@@ -509,6 +509,7 @@ func _on_peer_connected(id: int) -> void:
 	print("[Network] Player connected: Peer ID %d (total peers: %d, dup=%s)" % [id, connected_peers.size() + (0 if already else 1), already])
 	if not already:
 		connected_peers.append(id)
+		player_names.erase(id)
 	_peer_connections.erase(id)
 	_next_connection += 1
 	_peer_connections[id] = _next_connection
