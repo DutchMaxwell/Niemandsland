@@ -11207,6 +11207,10 @@ func solo_begin_cast(unit: GameUnit) -> void:
 		entries.append({"entry": e, "text": str(live_text.get(sp_name, "")), "tried": already,
 			"payers": prices[int(e.get("threshold", 1))],
 			"enabled": (not already) and not (prices[int(e.get("threshold", 1))] as Array).is_empty()})   # the core prices it and reports tried spells
+	var pick_bearer := -1
+	if member == unit and unit.caster_group_eligible() and not CoreActivation.session_open(unit.unit_id) \
+			and CasterGroupPick.caster_model(unit) < 0:
+		pick_bearer = CasterGroupPick.ask_caster(self, unit)
 	var picker := SpellPickerDialog.new()
 	add_child(picker)
 	var spell_lesson := _scenario_mode and _scenario_chapter == "S-SPELL"
@@ -11220,7 +11224,7 @@ func solo_begin_cast(unit: GameUnit) -> void:
 	var sides: Dictionary = _solo_cast_sides(unit)
 	var cands: Array = []
 	for foe in ((sides["foes"] as Array) if not (sides["foes"] as Array).is_empty() else [0]):
-		for c in solo_controller.spell_candidates(unit, entry, int(sides["own"]), int(foe), member):
+		for c in solo_controller.spell_candidates(unit, entry, int(sides["own"]), int(foe), member, pick_bearer):
 			if not cands.has(c):
 				cands.append(c)
 	# Wave 4: name the ONE thing Extended Buff Range does not do, at the moment it would matter.
@@ -11246,10 +11250,12 @@ func solo_begin_cast(unit: GameUnit) -> void:
 	var cand_rings: Array = []
 	for cu in cands:
 		cand_rings.append(_solo_spawn_pulse_ring(solo_controller.unit_centre(cu), ring_col))
-	_solo_target_mode = {"unit": unit, "cast_entry": entry, "cast_member": member,
+	_solo_target_mode = {"unit": unit, "cast_entry": entry, "cast_member": member, "cast_bearer": pick_bearer,
 		"cast_valid": cands, "cast_rings": cand_rings}
 	if range_ring_controller != null and range_ring_controller.has_method("show_spell_preview"):
-		range_ring_controller.show_spell_preview(_solo_caster_nodes(unit), float(entry.get("range_in", 0)))
+		var ring_member: GameUnit = member if member != unit else unit
+		range_ring_controller.show_spell_preview(_solo_caster_nodes(ring_member, pick_bearer if ring_member == unit else -1),
+			float(entry.get("range_in", 0)))
 	if battle_log != null:
 		battle_log.log_event(BattleLog.Category.GENERAL, cast_pick_prompt(unit.get_name(), side, str(entry.get("name", "?")), cands.size()))
 
@@ -12286,8 +12292,8 @@ func _solo_unit_nodes(unit: GameUnit) -> Array:
 
 
 ## The nodes a spell-range preview is drawn around: the chosen Caster Group caster alone once one is named.
-func _solo_caster_nodes(unit: GameUnit) -> Array:
-	var bearer := CasterGroupPick.bearer_model(self, unit)
+func _solo_caster_nodes(unit: GameUnit, chosen := -1) -> Array:
+	var bearer := CasterGroupPick.bearer_model(unit, chosen)
 	if bearer != null and bearer.node != null and is_instance_valid(bearer.node):
 		return [bearer.node]
 	return _solo_unit_nodes(unit)

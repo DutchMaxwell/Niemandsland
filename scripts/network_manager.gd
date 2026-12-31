@@ -1931,6 +1931,8 @@ func sync_unit_property(unit_id: String, key: String, value: Variant) -> void:
 			game_unit.unit_properties.erase(key)
 		else:
 			game_unit.unit_properties[key] = value
+		if key == "caster_pick":
+			remote_casts_updated.emit(game_unit)
 
 
 ## RPC: adopt a unit's full active spell/buff modifier record list (see broadcast_spell_mods).

@@ -1703,6 +1703,7 @@ func _on_loose_model_dead_changed(node: Node3D, dead: bool) -> void:
 		_clear_unit_status_tokens(node, gu)
 	else:
 		_redraw_unit_tokens(gu)
+	_update_caster_marker(gu)
 
 
 func _update_wound_marker(model: ModelInstance) -> void:
@@ -1746,9 +1747,10 @@ func _update_caster_marker(unit: GameUnit) -> void:
 	var is_active = unit.is_caster()
 	var chosen: ModelInstance = null
 	if is_active and unit.caster_group_eligible():
-		chosen = CasterGroupPick.bearer_model(get_node_or_null("/root/Main"), unit)
+		chosen = CasterGroupPick.bearer_model(unit)
 	if is_active and (chosen == null or chosen.node == null or not is_instance_valid(chosen.node)):
-		chosen = unit.models[0]
+		var alive := unit.get_alive_models()
+		chosen = alive[0] if not alive.is_empty() else null
 	for model in unit.models:
 		if model.node and is_instance_valid(model.node) and model != chosen:
 			_update_token(model.node, unit, "CasterMarker", false)

@@ -601,11 +601,14 @@ static func _ring_capture(main) -> int:
 	return h
 
 
+static var capture_calls := 0   # test seam: display reads must add none
+
 ## A core handle for the board as it stands (BattleSim.capture, plain form, gate reads); 0 on failure. `ai`: the AI activation's board, whose table once-records
 ## the landing compares against later (`land_late_once_records`); with `at_start`, the last way walked is then that unit's own. The first
 ## capture of a game sends the game header, exactly as the AI's `_core_plan` does (one header per game, shared with it),
 ## so every step runs at the game's rules epoch, not at epoch 0.
 static func capture(main, ai := false, at_start: GameUnit = null, viewer := -1) -> int:
+	capture_calls += 1
 	var sc: SoloController = main.solo_controller
 	if sc == null:
 		return 0
@@ -5074,6 +5077,15 @@ static func open_session(main, gu: GameUnit, rean_before: Variant = -999, again 
 	main._update_movement_cap_display()
 	_refresh_card(main)
 	return true
+
+
+## The durable bearer named by `unit`'s open activation form (`caster_bearer` live slot -> card number), or -1.
+static func session_caster_model(unit: GameUnit) -> int:
+	var s: Variant = _sessions.get(unit.unit_id)
+	if not (s is Dictionary):
+		return -1
+	var row: Variant = ((s as Dictionary).get("form", {}) as Dictionary).get("units", {}).get(unit.unit_id)
+	return CasterGroupPick.durable_in_row(row as Dictionary) if row is Dictionary else -1
 
 
 ## Bounding, Wolfborn, Wave-Step, Rapid Blink (army books 3.6.1: "When this unit is activated, you may move all models with this
