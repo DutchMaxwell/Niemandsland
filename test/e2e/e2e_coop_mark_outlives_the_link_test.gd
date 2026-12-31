@@ -154,8 +154,7 @@ func test_ready_waits_through_the_dice_a_tie_and_the_side(timeout := 90000) -> v
 
 
 ## Last Stand: the computer defends and stands, the players attack and owe a unit each in the band along the edges. In the middle
-## of the table "Unit placed" refuses one, so Ready does too. Once both stand in the band the host is ready, and the guest's vote
-## begins the battle.
+## of the table "Unit placed" refuses one, so Ready does too. Once both stand in the band, finishing the guide begins the battle.
 func test_ready_waits_for_the_placing_steps_of_a_mission() -> void:
 	await _room()
 	await _load_through_an_outage()
@@ -170,8 +169,6 @@ func test_ready_waits_for_the_placing_steps_of_a_mission() -> void:
 	Facade.clear_toast(_main)
 	Facade.deploy_done_one(_main)
 	assert_str(_step()).override_failure_message("the deployment does not end: " + Facade.toast_text(_main)).is_equal("done")
-	assert_bool(_t.net.is_local_ready()).is_true()
-	_guest_votes()
 	assert_int(_main.opr_army_manager.game_phase).is_equal(PLAYING)
 
 

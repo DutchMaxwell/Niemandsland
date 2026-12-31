@@ -33,8 +33,10 @@ func _room() -> void:
 	_t.net.validated_peers = {42: true}
 	_t.net.peer_to_slot = {1: 1, 42: 2}
 	_t.net.slot_to_peer = {1: 1, 2: 42}
+	_t.net.token_to_slot = {"tok-1": 1, "tok-2": 2}
 	_t.net._ready_by_slot = {1: true, 2: true}
 	_t.net.seats_away = {2: Time.get_ticks_msec()}
+	_t.seed_room([1, 2], RulesAutomation.Level.AUTOMATIC)
 	_t.net.wire.clear()
 
 

@@ -1412,6 +1412,7 @@ func _update_front_arc_aid(start_pos: Vector3, end_pos: Vector3) -> void:
 		_measure_front_label.render_priority = OVERLAY_UI_LABEL_PRIORITY  # above ground stains (issue #82)
 		_measure_front_label.font_size = MEASURE_AID_FONT_SIZE
 		add_child(_measure_front_label)
+		PhotoView.mark(_measure_front_label)
 	_measure_front_label.visible = true
 	_measure_front_label.text = RegimentFacingVisualizer.quadrant_label(quadrant)
 	_measure_front_label.modulate = _arc_label_color(quadrant)
@@ -2211,6 +2212,20 @@ func rest_of(node: Node3D) -> Vector3:
 	return read_at_rest(func() -> Vector3: return node.global_position)
 
 
+## Peers that currently hold a live remote drag preview on this table (valid nodes only).
+func remote_preview_peers() -> Array[int]:
+	var peers: Array[int] = []
+	for id in _remote_preview_starts.keys():
+		var entry: Dictionary = _remote_preview_starts[id]
+		if not is_instance_valid(entry.get("node")):
+			_remote_preview_starts.erase(id)
+			continue
+		var owner := int(entry.get("owner", 0))
+		if not peers.has(owner):
+			peers.append(owner)
+	return peers
+
+
 ## One writer for every resting-pose memory when an accepted pose is sent (`sender < 0`) or received
 ## (`sender >= 0`): `at` (Vector3 or null) and `rot` (float or null) are both explicit — null means
 ## this message says nothing about that field.
@@ -2225,6 +2240,8 @@ func note_accepted_pose(id: int, node: Node3D, at: Variant, rot: Variant, sender
 			if node != null and rot == null and entry.has("rot"):
 				node.rotation.y = float(entry["rot"])
 			_remote_preview_starts.erase(id)
+			if _remote_preview_starts.is_empty():
+				drag_state_ended.emit()
 		else:
 			if at is Vector3:
 				entry["pos"] = at
@@ -2248,6 +2265,7 @@ func note_accepted_pose(id: int, node: Node3D, at: Variant, rot: Variant, sender
 ## Put previewed figures back at their recorded starts and forget them. `owner_filter` >= 0 restores only one
 ## peer's drags (0 = unknown direct replay, treated as every peer's). Silent: nothing is broadcast.
 func restore_remote_previews(owner_filter: int = -1, only_expired := false) -> void:
+	var cleared := false
 	for id in _held_elsewhere():
 		var entry: Dictionary = _remote_preview_starts[id]
 		var owner := int(entry.get("owner", 0))
@@ -2260,6 +2278,9 @@ func restore_remote_previews(owner_filter: int = -1, only_expired := false) -> v
 			(node as Node3D).global_position = entry.get("pos", (node as Node3D).global_position)
 			(node as Node3D).rotation.y = float(entry.get("rot", (node as Node3D).rotation.y))
 		_remote_preview_starts.erase(id)
+		cleared = true
+	if cleared:
+		drag_state_ended.emit()
 
 
 ## The link is gone (server lost, host paused, session closed): put back what the hand holds without
@@ -3226,6 +3247,7 @@ func _show_rotation_label(degrees: float) -> void:
 		_rotation_label.outline_modulate = Color.BLACK
 		_rotation_label.modulate = Color.WHITE
 		add_child(_rotation_label)
+		PhotoView.mark(_rotation_label)
 	# Normalise to (-180, 180] for a readable readout (a 270° CW turn reads as -90°).
 	var deg := fmod(degrees, 360.0)
 	if deg > 180.0:
@@ -3279,6 +3301,7 @@ func _create_drag_line() -> void:
 	_drag_line.material_override = material
 	_drag_line.visible = false
 	add_child(_drag_line)
+	PhotoView.mark(_drag_line)
 
 	# Create 3D label
 	_drag_label = Label3D.new()
@@ -3294,6 +3317,7 @@ func _create_drag_line() -> void:
 	_drag_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	_drag_label.visible = false
 	add_child(_drag_label)
+	PhotoView.mark(_drag_label)
 
 
 ## Update drag line visualization
@@ -3937,6 +3961,7 @@ func _create_measure_line() -> void:
 	material.render_priority = OVERLAY_UI_RENDER_PRIORITY
 	_measure_line.material_override = material
 	add_child(_measure_line)
+	PhotoView.mark(_measure_line)
 
 	# Create 3D label for distance display (~2cm text height)
 	# Render after line to appear on top
@@ -3952,6 +3977,7 @@ func _create_measure_line() -> void:
 	_measure_label.outline_modulate = Color.BLACK
 	_measure_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	add_child(_measure_label)
+	PhotoView.mark(_measure_label)
 
 
 ## Update the measurement line mesh and label
@@ -4019,6 +4045,7 @@ func _update_measure_line(from_pos: Vector3, to_pos: Vector3, distance_inches: f
 			_measure_los_warning.render_priority = OVERLAY_UI_LABEL_PRIORITY  # above ground stains (issue #82)
 			_measure_los_warning.font_size = 32
 			add_child(_measure_los_warning)
+			PhotoView.mark(_measure_los_warning)
 
 		_measure_los_warning.visible = true
 		_measure_los_warning.text = "🚫"  # Blocked symbol
@@ -5335,6 +5362,7 @@ func _create_tree_mesh() -> Mesh:
 ## Clear all objects from the table
 ## If broadcast is true and multiplayer is active, syncs to other clients
 func clear_all_objects(broadcast: bool = true) -> void:
+	put_down(true)
 	pending_imports.clear()
 	# Broadcast to other clients if in multiplayer (before clearing locally)
 	if broadcast and _network_manager and _network_manager.is_multiplayer_active():
@@ -5375,6 +5403,7 @@ func clear_all_objects(broadcast: bool = true) -> void:
 ## Unlike clear_all_objects(), this preserves the models
 func sort_table(broadcast: bool = true) -> void:
 	put_down(true, true)   # a release after the sort would move nothing here and leave the last held place at the other tables
+	restore_remote_previews()
 	# Sort Table teleports every model back to its import spot — the trails no longer
 	# describe any executed move, so they and the active travel clear (locally and via the synced re-run).
 	if move_trails != null:

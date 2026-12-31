@@ -3,6 +3,7 @@ extends Node
 ## Test control travels through files; game state travels through the real relay.
 
 const ReplacedTable := preload("res://test/support/replaced_table_facade.gd")
+const RulesRoomFacade := preload("res://test/support/rules_room_facade.gd")
 const STATE_WRITE_INTERVAL_S := 0.10
 const SPELL_UNIT := "mp2_spell"
 const FATIGUE_UNIT := "mp2_fatigue"
@@ -516,8 +517,8 @@ func _run_command(seq: int, action: String, payload: Dictionary) -> void:
 	elif action == "press_start":
 		ReserveFacade.press_start(_main)
 	elif action == "set_automatic":
-		_main.opr_army_manager.rules_automation = RulesAutomation.Level.AUTOMATIC
 		_main._hotseat_turn = null
+		RulesRoomFacade.send_wish(_main, true)
 	elif action == "activate":
 		await _activate(str(payload.get("unit", "")), int(payload.get("slot", 0)))
 	elif action == "setup_second_wind":

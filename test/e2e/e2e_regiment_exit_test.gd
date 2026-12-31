@@ -26,13 +26,15 @@ func _row(id: String, called: String, size: int, rules: Array, more := {}) -> Di
 
 
 ## Ten Guards in their two ranks (with `hero` a joined Captain too) are aboard a wagon at x = 10". They belong to player 1, in the
-## seat "S" to the computer.
-func _aboard(seat := "H", hero := false) -> void:
+## seat "S" to the computer. `ranked`: the wagon comes with player 1's list, so it stands on a tray of its own as in a real game.
+func _aboard(seat := "H", hero := false, ranked := false) -> void:
 	_t = await SkirmishTable.boot(self, seat)
 	_t.need_epoch(AiActRecorder.EPOCH_AOFR_BLOCK_MOVE)
 	var armies: OPRArmyManager = _t.main.opr_army_manager
-	var side := 2 if seat == "S" else 1
+	var side := 2 if seat == "S" and not ranked else 1
 	var rows := [_row("guards", "Guards", 10, [])]
+	if ranked:
+		rows.append(_row("wagon", "Wagon", 1, [{"name": "Tough", "rating": 6}, {"name": "Transport", "rating": 11}]))
 	if hero:
 		rows.append(_row("captain", "Captain", 1, [{"name": "Hero"}], {"joinToUnit": "guards"}))
 	var army := await _t.import_data({"gameSystem": "aofr", "name": "Army 1", "units": rows}, side, side == 2)
@@ -43,7 +45,11 @@ func _aboard(seat := "H", hero := false) -> void:
 		await get_tree().process_frame
 	await get_tree().create_timer(OPRArmyManager.TRAY_DROP_DURATION + 0.3).timeout
 	armies.game_phase = OPRArmyManager.GamePhase.PLAYING
-	_wagon = _t.unit("aofr", side, "Wagon", 1, 6, 10.0, 0.0, {}, ["Transport(11)"])
+	if ranked:
+		_wagon = armies.get_game_unit(army.units[1])
+		armies.regiments[_wagon.unit_id].tray.global_position = Vector3(10.0 * INCH, 0.0, 0.0)
+	else:
+		_wagon = _t.unit("aofr", side, "Wagon", 1, 6, 10.0, 0.0, {}, ["Transport(11)"])
 	assert_int(_guards.get_attached_heroes().size()).is_equal(int(hero))
 	assert_bool(armies.set_unit_embarked(_guards, _wagon, true)).is_true()
 	await Boot.settle(get_tree(), 3)
@@ -125,7 +131,7 @@ func test_a_container_takes_the_spot_away() -> void:
 func test_the_corner_of_a_hero_in_another_block_takes_the_spot_away() -> void:
 	await _aboard()
 	var spot := _ask()
-	var corner: Vector2 = (spot["slots"] as Array).map(func(s: Array) -> Vector2: return Vector2(s[0], s[1])).reduce(
+	var corner: Vector2 = (spot["query"]["slots"] as Array).map(func(s: Array) -> Vector2: return Vector2(s[0], s[1])).reduce(
 		func(best: Vector2, s: Vector2) -> Vector2: return s if s.x + s.y > best.x + best.y else best)
 	var others := _t.unit("aofr", 2, "Others", 5, 1, 60.0, 0.0)
 	var hero := _t.unit("aofr", 2, "Champion", 1, 3, 60.0, 2.0)
@@ -174,6 +180,190 @@ func test_the_block_that_got_out_stands_ranked_behind_its_front(hero: bool, test
 		{"unit": _guards.unit_id, "mode": "advance", "trace": [], "half_m": Vector2(0.9, 0.6)})
 	var there: Vector3 = (seen.get("pose", {}) as Dictionary).get("anchor", Vector3.INF)
 	assert_float(_flat(there).distance_to(_flat(front)) / INCH).override_failure_message(str(seen)).is_less(0.1)
+
+
+## The block hangs at the cursor, opened by the player's button `door` (the wagon's Unload or the passengers' Disembark) and turned
+## `turns` times.
+func _hang(turns := 0, door := "unload_cargo_0") -> PlacementGhost:
+	var who: GameUnit = _guards if _guards.get_alive_count() > 0 else _guards.get_attached_heroes()[0]
+	assert_bool(await _t.start(who)).override_failure_message("\n".join(_t.lines)).is_true()
+	var wheel: Node = _t.main.radial_menu_controller
+	wheel.network_manager = _t.net
+	wheel.places_at_cursor = true
+	await wheel._on_action_selected(door, {"cargo_units": [_guards], "disembark_unit": _guards})
+	var found: Array = wheel.get_children().filter(func(c: Node) -> bool: return c is PlacementGhost)
+	assert_array(found).override_failure_message("nothing hangs at the cursor\n%s" % "\n".join(_t.lines)).has_size(1)
+	var ghost: PlacementGhost = found[0] if not found.is_empty() else null
+	if ghost != null:
+		assert_bool(ghost.is_valid_now()).is_equal(ghost is RegimentExitGhost)   # a loose one opens on the carrier itself
+		for i in turns:
+			_press(ghost, KEY_R)
+	return ghost
+
+
+func _press(ghost: PlacementGhost, key: Key) -> void:
+	var event := InputEventKey.new()
+	event.keycode = key
+	event.pressed = true
+	ghost._unhandled_input(event)
+
+
+## A click on that point of the table, without a motion of the mouse before it.
+func _click(ghost: PlacementGhost, at: Vector3) -> void:
+	var event := InputEventMouseButton.new()
+	event.button_index = MOUSE_BUTTON_LEFT
+	event.pressed = true
+	event.position = _t.main.get_viewport().get_camera_3d().unproject_position(at)
+	ghost._unhandled_input(event)
+	await Boot.settle(get_tree(), 4)
+
+
+func _is_green(ghost: PlacementGhost) -> bool:
+	return (ghost._discs[0].material_override as StandardMaterial3D).albedo_color.is_equal_approx(PlacementGhost.placement_color(true))
+
+
+## The block stands where the player clicked, with the front they turned it to. The other tables get that one pose with the exit.
+func test_the_player_turns_the_block_and_places_it(door: String, test_parameters := [["unload_cargo_0"], ["disembark"]]) -> void:
+	await _aboard("O", true)
+	var yaw := _tray().global_rotation.y
+	var ghost := await _hang(2, door)
+	if ghost == null:
+		return
+	var free := RegimentExitTable.ask(_t.main, _guards, _wagon, ghost._rot)
+	assert_bool(free.get("fits", false)).override_failure_message(str(free)).is_true()
+	var at: Vector2 = free.get("at", Vector2.ZERO)   # the turned block needs more room than the place it hung at first
+	assert_float(_flat(ghost._cursor).distance_to(at) / INCH).override_failure_message("fixture: the mouse is there already").is_greater(0.1)
+	assert_array(ghost.placement_positions()).has_size(11)
+	_t.net.wire.clear()
+	await _click(ghost, Vector3(at.x, 0.0, at.y))
+	assert_bool(_is_out()).is_true()
+	assert_float(_flat(_tray().global_position).distance_to(at) / INCH).is_less(0.01)
+	assert_float(angle_difference(yaw, _tray().global_rotation.y)).is_equal_approx(PI / 6.0, 0.001)
+	_stands_ranked()
+	var told := _t.net.wire.filter(func(f: Dictionary) -> bool: return f["p"] is Dictionary and f["p"].get("m") == "sync_unit_embark")
+	assert_array(told).has_size(1)
+	if told.is_empty():
+		return
+	var pose: Array = told[0]["p"]["a"][3]["poses"][0]
+	assert_vector(pose[1]).is_equal_approx(_tray().global_position, Vector3.ONE * 0.0001)
+	assert_float(angle_difference(pose[2], _tray().global_rotation.y)).is_equal_approx(0.0, 0.0001)
+
+
+## Too far away the block is red and a click does nothing. Esc leaves it aboard.
+func test_a_spot_too_far_away_is_refused_and_esc_stays_aboard() -> void:
+	await _aboard()
+	var tray := _tray().global_transform
+	var ghost := await _hang()
+	if ghost == null:
+		return
+	await _click(ghost, ghost._cursor + Vector3(-14.0 * INCH, 0.0, 0.0))
+	assert_bool(is_instance_valid(ghost) and not _is_green(ghost)).is_true()
+	_press(ghost, KEY_ESCAPE)
+	await Boot.settle(get_tree(), 2)
+	assert_bool(_is_out()).is_false()
+	assert_bool(_tray().global_transform.is_equal_approx(tray)).is_true()
+	assert_str("\n".join(_t.lines)).contains("Guards stays inside Wagon (placement cancelled)")
+
+
+## Somebody else comes to stand on the green spot while the block hangs there, and leaves again. The mouse rests: the colour follows the
+## table by itself, and a click goes by it.
+func test_the_colour_follows_the_table_while_the_mouse_rests() -> void:
+	await _aboard()
+	var ghost := await _hang()
+	if ghost == null:
+		return
+	var at := ghost._cursor
+	var late := _t.unit("aofr", 2, "Late", 1, 3, at.x / INCH, at.z / INCH)
+	await get_tree().create_timer(0.4).timeout
+	assert_bool(_is_green(ghost)).override_failure_message("green on a taken spot").is_false()
+	await _click(ghost, at)
+	assert_bool(_is_out()).is_false()
+	late.models[0].node.global_position += Vector3(0.0, 0.0, 20.0 * INCH)
+	await get_tree().create_timer(0.4).timeout
+	assert_bool(_is_green(ghost)).override_failure_message("red on a free spot").is_true()
+	await _click(ghost, at)
+	assert_bool(_is_out()).is_true()
+	_stands_ranked()
+
+
+## What the block hangs for is over while it hangs there: it ends by itself, and no click gets it out any more. The log says that it stays
+## inside only where that is true.
+func test_the_placement_ends_with_the_table_it_was_opened_on(over: String, test_parameters := [["round"], ["link"], ["match"],
+		["placement"], ["wreck"], ["files"], ["wagon moves"], ["wagon turns"], ["wagon dead"]]) -> void:
+	await _aboard("O")
+	if over == "link":   # this is a guest's table
+		_t.net.is_host = false
+		_t.net.table_number.take_over(["room", 1])
+	var ghost := await _hang()
+	if ghost == null:
+		return
+	match over:
+		"round":
+			_t.main.opr_army_manager.advance_round()
+		"link":
+			_t.main._on_host_paused()
+		"match":
+			_t.main._solo_game_finished = true
+		"placement":
+			var newer := PlacementGhost.new()
+			_t.main.add_child(newer)
+			newer.begin([], {}, [], Rect2(), Callable(), Callable())
+		"wreck":
+			Transport.destroy(_t.main, _wagon)
+		"files":
+			assert_int(_t.main.opr_army_manager.cycle_selected_regiment_frontage([_tray()])).is_equal(1)
+		"wagon moves":
+			_wagon.models[0].node.global_position.x += 0.5 * INCH
+		"wagon turns":
+			_wagon.models[0].node.rotation.y += 0.5
+		"wagon dead":
+			_wagon.models[0].is_alive = false
+	await Boot.settle(get_tree(), 4)
+	assert_bool(is_instance_valid(ghost)).override_failure_message("it still hangs there").is_false()
+	assert_bool(_is_out()).is_equal(over == "wreck")
+	assert_bool("\n".join(_t.lines).contains("Guards stays inside Wagon (placement cancelled)")).is_equal(over != "wreck")
+
+
+## A click above the horizon meets no table: nothing is placed, and the block goes on hanging where it hung.
+func test_a_click_into_the_sky_places_nothing() -> void:
+	await _aboard()
+	var ghost := await _hang()
+	if ghost == null:
+		return
+	var at := ghost._cursor
+	var sky := Camera3D.new()   # it looks up, over everything
+	sky.physics_interpolation_mode = Node.PHYSICS_INTERPOLATION_MODE_OFF   # it stands there at once
+	_t.main.add_child(sky)
+	sky.global_transform = Transform3D(Basis(Vector3.RIGHT, PI / 4.0), Vector3(0.0, 1.0, 1.5))
+	sky.make_current()
+	await _click(ghost, sky.global_position - sky.global_basis.z)
+	assert_bool(_is_out()).is_false()
+	assert_bool(is_instance_valid(ghost)).is_true()
+	if not is_instance_valid(ghost):
+		return
+	assert_bool(_is_green(ghost)).override_failure_message("fixture: the spot it hangs over is no longer green").is_true()
+	assert_vector(ghost._cursor).is_equal(at)
+
+
+## The Captain is the last one left and hangs at the cursor as a loose model. A loss of the Guards is taken back: his spot is no spot for a
+## block. Or the wagon goes on: the ring he was offered lies around the place it had.
+func test_the_placement_of_the_loose_hero_ends_too(over: String, test_parameters := [["loss taken back"], ["wagon moves"]]) -> void:
+	await _aboard("H", true)
+	var armies: OPRArmyManager = _t.main.opr_army_manager
+	armies.apply_regiment_wounds(armies.regiments[_guards.unit_id], 10)
+	assert_dict(_ask()).override_failure_message("ranks without a living model").is_empty()
+	var ghost := await _hang()
+	if ghost == null:
+		return
+	assert_bool(ghost is RegimentExitGhost).is_false()
+	if over == "wagon moves":
+		_wagon.models[0].node.global_position.x += 0.5 * INCH
+	else:
+		armies.apply_regiment_wounds(armies.regiments[_guards.unit_id], 9)
+		assert_int(_guards.get_alive_count()).override_failure_message("fixture: nobody came back").is_equal(1)
+	await Boot.settle(get_tree(), 4)
+	assert_bool(is_instance_valid(ghost)).override_failure_message("it still hangs there").is_false()
+	assert_bool(_is_out()).is_false()
 
 
 ## The wagon drove 20" aside since they got in. A shot right after the exit goes by the front the block has now.
@@ -286,6 +476,73 @@ func test_a_destroyed_transport_leaves_the_block_in_its_ranks(room: bool, test_p
 	else:
 		assert_vector(_tray().global_position).is_equal_approx(got_in, Vector3.ONE * 0.001)
 	_stands_ranked()
+
+
+## A transport of a real list stands on a tray of its own. Whichever door its last wound comes through, its passengers get out beside it,
+## once: the wounds card, the computer's shot, the count or the figure's wound that another table tells. In every rules version.
+func test_a_transport_on_its_own_tray_sets_its_passengers_down(door: String, block: bool, epoch: int, test_parameters := [
+		["card", true, 201], ["card", false, 201], ["card", false, 199], ["card", true, 199], ["shot", true, 201], ["shot", false, 199],
+		["count told", true, 201], ["count told", false, 199], ["figure told", true, 201], ["figure told", false, 199]]) -> void:
+	await _aboard("S" if door == "shot" else "H", false, true)
+	var armies: OPRArmyManager = _t.main.opr_army_manager
+	if not block:   # loose ones in their place
+		assert_bool(armies.set_unit_embarked(_guards, null, false)).is_true()
+		_tray().global_position = Vector3(-30.0 * INCH, 0.0, 0.0)
+		_guards = _t.unit("aofr", 1, "Scouts", 3, 1, 8.0, 4.0)
+		assert_bool(armies.set_unit_embarked(_guards, _wagon, true)).is_true()
+	AiActRecorder.rules_epoch = epoch
+	var place := _carrier_at()
+	var spilled := []
+	armies.transport_cargo_spilled.connect(func(_from: GameUnit, units: Array) -> void: spilled.append_array(units))
+	match door:
+		"card":
+			_t.main.radial_menu_controller.card_open_wounds(_wagon)
+			(_t.main.radial_menu_controller.wounds_dialog.kill_button as Button).pressed.emit()
+			_t.main.radial_menu_controller.wounds_dialog.close()
+		"shot":
+			SoloHarness.pooled_wounds(_t.main, _wagon, 5)
+			var gun := _t.unit("aofr", 2, "Gun", 1, 6, 10.0, 15.0, {"name": "Cannon", "range_in": 36, "attacks": 1, "count": 1, "rules": []})
+			assert_bool(SkirmishTable.next_dice(_t.main, [6, 1])).is_true()
+			await SoloHarness.ai_shoot_through_core(_t.main, {"unit": gun, "moved": false, "action": AiDecision.Action.HOLD})
+		"count told":
+			for time in 2:   # the same word twice
+				_t.main.network_manager.sync_regiment_wounds(_wagon.unit_id, 6)
+		"figure told":
+			for time in 2:
+				_t.main.network_manager.sync_model_wounds(_wagon.unit_id, 0, 0, false)
+	await Boot.settle(get_tree(), 4)
+	var said := "\n".join(_t.lines)
+	assert_bool(_wagon.is_destroyed()).override_failure_message("fixture: it lives\n%s" % said).is_true()
+	assert_bool(_is_out()).override_failure_message("still aboard\n%s" % said).is_true()
+	assert_array(spilled).is_equal([_guards])
+	assert_bool(_guards.is_shaken).is_true()
+	for m: ModelInstance in _guards.get_alive_models():
+		assert_float(_flat(m.node.global_position).distance_to(place) / INCH).override_failure_message("%s, the wreck at %s" % [m.node.global_position / INCH, place / INCH]).is_between(1.0, 9.0)
+	if block and epoch >= AiActRecorder.EPOCH_AOFR_BLOCK_MOVE:   # below it a block gets out as loose models do
+		_stands_ranked()
+
+
+## The Guards have fallen and their Captain boards alone. He has no ranks: he gets out as a loose model, by choice and from a wreck,
+## beside the wagon as it stands then.
+func test_the_hero_of_a_fallen_block_gets_out_alone(wreck: bool, test_parameters := [[true], [false]]) -> void:
+	await _aboard("H", true, true)
+	var armies: OPRArmyManager = _t.main.opr_army_manager
+	assert_bool(armies.set_unit_embarked(_guards, null, false)).is_true()
+	armies.apply_regiment_wounds(armies.regiments[_guards.unit_id], 10)
+	var captain := _guards.get_attached_heroes()[0] as GameUnit
+	assert_array([_guards.get_alive_count(), captain.get_alive_count()]).is_equal([0, 1])
+	assert_bool(armies.set_unit_embarked(_guards, _wagon, true)).is_true()
+	armies.regiments[_wagon.unit_id].tray.global_position = Vector3(-20.0 * INCH, 0.0, 0.0)
+	var place := _carrier_at()
+	if wreck:
+		_t.main.network_manager.sync_model_wounds(_wagon.unit_id, 0, 0, false)
+	else:
+		assert_bool(await _t.start(captain)).override_failure_message("\n".join(_t.lines)).is_true()
+		_t.disembark(_guards)
+	await Boot.settle(get_tree(), 4)
+	assert_bool(_is_out()).override_failure_message("still aboard\n%s" % "\n".join(_t.lines)).is_true()
+	var at := _flat(captain.models[0].node.global_position)
+	assert_float(at.distance_to(place) / INCH).override_failure_message("he at %s, the wagon at %s" % [at / INCH, place / INCH]).is_between(0.9, 7.5)
 
 
 ## The carrier's footprint stays in the way, also when the last wound has destroyed it (the forced exit).
