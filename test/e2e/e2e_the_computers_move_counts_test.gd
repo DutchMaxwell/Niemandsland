@@ -93,6 +93,10 @@ func test_the_marks_go_over_the_wire_once(aboard: bool, gap: float, does: String
 	for frame: Dictionary in _t.net.wire:
 		if frame["p"] is Dictionary and str(frame["p"].get("m", "")) == "sync_unit_property" and str(frame["p"]["a"][1]) in ["moved_round", "act_moved_round"]:
 			sent.append("%s %s %s" % frame["p"]["a"])
+		if frame["p"] is Dictionary and str(frame["p"].get("m", "")) == "sync_unit_embark":   # who got out tells them with the exit
+			var marks: Dictionary = frame["p"]["a"][3]["marks"]
+			for id: String in marks:
+				sent.append_array(["moved_round", "act_moved_round"].map(func(key: String) -> String: return "%s %s %s" % [id, key, marks[id][key]]))
 	var wanted := []
 	for member: GameUnit in [squad] + squad.get_attached_heroes():
 		wanted.append_array(["%s moved_round 1" % member.unit_id, "%s act_moved_round 1" % member.unit_id])

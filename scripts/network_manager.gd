@@ -207,13 +207,13 @@ const HELD_WHILE_REBUILDING: Array[String] = [
 	"ask_new_board", "settle_new_board",
 	"_rpc_report_ready", "request_game_state"]   # only a host gets these: they wait until the army that is on its way stands
 ## What places a unit or parks a figure of it, and nothing that a Sort Table does not undo as well. Together with the moves and turns, which can
-## also mean terrain (`_overtaken`), and with the places of a Reanimation, whose marks of the round stay (`sync_reanimation`).
+## also mean terrain (`_overtaken`), and with the places of a Reanimation and of an exit, whose marks of the round stay
+## (`sync_reanimation`, `sync_unit_embark`).
 const PLACES_A_UNIT: Array[String] = [
 	"sync_regiment_pose",      # nothing else
 	"sync_regiment_frontage",  # the width: the sort gives the block its width of the import
 	"sync_regiment_wounds",    # wounds and picks: the sort heals
 	"sync_model_wounds",       # wounds: the sort heals; the cargo of a wreck gets out: the sort empties every transport; a stain: only a picture
-	"sync_unit_embark",        # who is aboard: the same
 	"sync_move_trails"]        # nothing else: the sort clears them
 const READY_VOTE := "_rpc_report_ready"
 const HOSTS_CLEAR := "clear_objects_networked"
@@ -1459,7 +1459,7 @@ func sync_rulers_to_peer(peer_id: int) -> void:
 
 ## Broadcast ONE unit's committed trails from a single drop, so the OPPONENT sees the
 ## painted proof too. `batch` is flat plain data, per moved model:
-## [model_id, radius_m, n_points, x0, z0, x1, z1, ...] — a handful of floats per move
+## [model_id, radius_m, n_points, x0, z0, x1, z1, ..., climb_in] — a handful of floats per move
 ## (simplified polylines), strictly additive display data: the host-authoritative move
 ## path (broadcast_move/_batch) is untouched. drop_id groups the messages of one drop
 ## so the receiver's per-owner activation fade matches the sender's exactly.
@@ -1493,9 +1493,11 @@ func sync_move_trails(owner_slot: int, unit_id: String, unit_name: String,
 			pts.append(Vector2(float(batch[i]), float(batch[i + 1])))
 			i += 2
 			j += 1
+		var climb_in := float(batch[i]) if i < batch.size() else 0.0
+		i += 1
 		if pts.size() >= 2 and radius > 0.0:
 			trails.commit_trail(owner_slot, unit_id, unit_name, model_id, pts,
-					radius, round_num, drop_id)
+					radius, round_num, drop_id, climb_in)
 
 
 ## #162 — a peer TOOK BACK a move: mirror the take-back so the drop's chalk + inch
@@ -3495,23 +3497,37 @@ func broadcast_camera_position(pos: Vector3) -> void:
 ## cargo SPILL needs no RPC of its own: the killing wound already syncs, and each peer's
 ## dead-parking choke point derives the identical spill deterministically. Tray slot order may
 ## differ per peer (cosmetic only — disembark addresses the UNIT, never a slot).
-func broadcast_unit_embark(unit_id: String, transport_id: String, embarked: bool) -> void:
+## `exit`: all that getting out has changed (`TransportExit.of`), in this one message.
+func broadcast_unit_embark(unit_id: String, transport_id: String, embarked: bool, exit := {}) -> void:
 	if not is_multiplayer_active():
 		return
 	if not _validate_rpc_ready("broadcast_unit_embark"):
 		return
-	_remote_call("sync_unit_embark", [unit_id, transport_id, embarked], 0)
+	_remote_call("sync_unit_embark", [unit_id, transport_id, embarked, exit], 0)
 
 
-func sync_unit_embark(unit_id: String, transport_id: String, embarked: bool) -> void:
+## Who is outside here already only takes the places and the marks: the same message twice changes nothing. A guest's new start belongs
+## to the places: where a sort has overtaken them, the host does not hear of it.
+func sync_unit_embark(unit_id: String, transport_id: String, embarked: bool, exit := {}) -> void:
 	if army_manager == null:
 		return
 	var unit := army_manager.get_game_unit_by_id(unit_id)
 	if unit == null:
 		return
+	var sorted := _command_sorts < table_number.sorts   # a sort its sender had not seen yet has emptied every transport
 	if embarked:
 		var tr := army_manager.get_game_unit_by_id(transport_id)
-		if tr != null:
+		if tr != null and not sorted:
 			army_manager.set_unit_embarked(unit, tr, true)   # gate re-runs peer-side (idempotent)
-	else:
-		army_manager.set_unit_embarked(unit, null, false)
+		return
+	if not sorted:
+		army_manager.set_unit_embarked(unit, null, false, Vector3.INF, [] if exit.is_empty() else TransportExit.boarding_spots(unit))
+		move_objects_batch_networked(exit.get("at", []))
+		for pose: Array in exit.get("poses", []):
+			sync_regiment_pose.callv(pose)
+		if not exit.get("start", {}).is_empty():
+			command_received.emit("activation_start", exit["start"], _get_sender())
+	var marks: Dictionary = exit.get("marks", {})   # the marks of the round are not the sort's
+	for id: String in marks:
+		for key: String in marks[id]:
+			sync_unit_property(id, key, marks[id][key])
