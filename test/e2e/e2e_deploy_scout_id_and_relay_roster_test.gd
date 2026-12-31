@@ -4,6 +4,7 @@ extends GdUnitTestSuite
 
 const E2EBoot := preload("res://test/e2e/e2e_boot.gd")
 const Facade := preload("res://test/support/deploy_scout_relay_facade.gd")
+const NetworkManager := preload("res://scripts/network_manager.gd")
 
 var _table: SkirmishTable
 
@@ -165,6 +166,128 @@ func test_relay_has_unnamed_peers_and_emits_room_roster_settled_after_heartbeat(
 	lobby.relay_peer = null
 	remove_child(lobby)
 	lobby.free()
+
+
+## A returning guest knew host 1 and guest 3. The relay names the host, not 3: the lobby reports 3 gone and
+## settles with nobody unnamed; when 3 is named later they are added like any new peer.
+func test_returning_guest_lobby_drops_departed_peer_and_adds_them_when_named_later() -> void:
+	var lobby := InternetLobby.new()
+	add_child(lobby)
+	var relay := Facade.attach_relay(lobby, {1: true, 3: true})
+	relay._pending_code = "ABC123"
+	var events: Array[String] = []
+	relay.peer_disconnected.connect(func(pid: int) -> void: events.append("left:%d" % pid))
+	relay.peer_connected.connect(func(pid: int) -> void: events.append("joined:%d" % pid))
+	lobby.room_roster_settled.connect(func() -> void: events.append("settled"))
+
+	Facade.relay_control(relay, {"type": "room_joined", "peer_id": 2})
+	Facade.relay_control(relay, {"type": "peer_connected", "peer_id": 1})
+	assert_bool(bool(lobby.call("has_unnamed_peers"))).is_true()
+	Facade.relay_control(relay, {"type": "heartbeat_ack"})
+	assert_array(events).override_failure_message(
+		"departed guest 3 must leave before the roster settles").is_equal(["joined:1", "left:3", "settled"])
+	assert_bool(bool(lobby.call("has_unnamed_peers"))).is_false()
+
+	events.clear()
+	Facade.relay_control(relay, {"type": "peer_connected", "peer_id": 3})
+	assert_array(events).override_failure_message(
+		"a guest named later must be added normally").is_equal(["joined:3"])
+	assert_bool(bool(lobby.call("has_unnamed_peers"))).is_false()
+	Facade.relay_close(relay)
+	lobby.relay_peer = null
+	remove_child(lobby)
+	lobby.free()
+
+
+func _roster_labels(main: Node) -> Array[String]:
+	var out: Array[String] = []
+	for row in main._roster_vbox.get_children():
+		if row.is_queued_for_deletion():
+			continue
+		for label in row.find_children("*", "Label", true, false):
+			out.append((label as Label).text)
+	return out
+
+
+## After a relay restart guest 2 is back before guest 3: 3 leaves the returning guest's roster, and is added
+## normally when the relay names them later; 3's seat and army are neither doubled nor lost (nor guest 2's own).
+func test_returning_guest_table_drops_departed_peer_and_restores_guest_when_named_later() -> void:
+	_table = await SkirmishTable.boot(self, "O")
+	var main: Node = _table.main
+	var net: SkirmishTable.WireNet = _table.net
+	net.is_host = false
+	net.host_seat = 1
+	net.my_peer = 2
+	net.my_slot = 2
+	net.connected_peers.assign([1, 3])
+	net.validated_peers = {1: true, 3: true}
+	net.peer_to_slot = {1: 1, 2: 2, 3: 3}
+	net.slot_to_peer = {1: 1, 2: 2, 3: 3}
+	net.player_names = {1: "Host 1", 3: "Guest 3"}
+	net.peer_remapped.connect(main._on_peer_remapped)
+	net.slot_table_synced.connect(main._on_slot_table_synced)
+
+	var own_army := OPRApiClient.OPRArmy.new()
+	own_army.name = "Own 2"
+	main.opr_army_manager.armies[2] = own_army
+	var guest_army := OPRApiClient.OPRArmy.new()
+	guest_army.name = "Guest 3"
+	main.opr_army_manager.armies[3] = guest_army
+	var own_unit := _spawn_unit(main, 2, "u_own2", "Own Squad", Vector3(-0.3, 0.0, 0.3))
+	var guest_unit := _spawn_unit(main, 3, "u_guest3", "Guest Squad", Vector3(0.3, 0.0, 0.3))
+	main._rebuild_roster()
+	await _table.runner.simulate_frames(1)
+	var before := _roster_labels(main)
+	assert_bool(before.has("Host 1 (host)")).is_true()
+	assert_bool(before.has("Guest 3")).override_failure_message("guest 3 must be in the roster before the rejoin").is_true()
+
+	var relay := Facade.attach_relay(main.internet_lobby, {1: true, 3: true})
+	relay._pending_code = "ABC123"
+	var heard: Array[String] = []
+	relay.peer_disconnected.connect(func(pid: int) -> void:
+		heard.append("left:%d" % pid)
+		net._on_peer_disconnected(pid))
+	relay.peer_connected.connect(func(pid: int) -> void:
+		heard.append("joined:%d" % pid)
+		if pid == 3:
+			if not net.connected_peers.has(pid):
+				net.connected_peers.append(pid)
+			main._on_player_joined(pid))
+	main.internet_lobby.room_roster_settled.connect(func() -> void: heard.append("settled"))
+
+	Facade.relay_control(relay, {"type": "room_joined", "peer_id": 2})
+	Facade.relay_control(relay, {"type": "peer_connected", "peer_id": 1})
+	Facade.relay_control(relay, {"type": "heartbeat_ack"})
+	await _table.runner.simulate_frames(2)
+	assert_array(heard).override_failure_message("missing guest 3 must leave before the roster settles").is_equal(["joined:1", "left:3", "settled"])
+	assert_bool(net.connected_peers.has(3)).is_false()
+	assert_bool(net.peer_to_slot.has(3)).is_false()
+	assert_bool(net.player_names.has(3)).is_false()
+	assert_bool(_roster_labels(main).has("Guest 3")).override_failure_message("guest 3 must leave the roster").is_false()
+	assert_int(main.opr_army_manager.game_units.values().filter(func(u: GameUnit) -> bool: return int(u.unit_properties.get("player_id", 0)) == 3).size()).is_equal(1)
+	assert_object(main.opr_army_manager.armies[3]).is_same(guest_army)
+
+	# The relay names guest 3 later: added normally, one seat, same army.
+	net.validated_peers[3] = true
+	Facade.relay_control(relay, {"type": "peer_connected", "peer_id": 3})
+	net._rpc_remap_peer(NetworkManager.SLOT_RESERVED_PEER, 3, 3)
+	net.player_names[3] = "Guest 3"
+	main._rebuild_roster()
+	await _table.runner.simulate_frames(2)
+	assert_bool(heard.has("joined:3")).override_failure_message("guest 3 named later must be added").is_true()
+	assert_bool(net.connected_peers.has(3)).is_true()
+	assert_int(net.connected_peers.count(3)).is_equal(1)
+	assert_int(net.peer_to_slot.get(3, 0)).is_equal(3)
+	assert_int(net.peer_to_slot.values().count(3)).is_equal(1)
+	assert_int(net.get_my_player_slot()).is_equal(2)
+	assert_int(net.peer_to_slot.get(2, 0)).is_equal(2)
+	assert_bool(_roster_labels(main).has("Guest 3")).override_failure_message("guest 3 must be back in the roster once").is_true()
+	assert_int(_roster_labels(main).count("Guest 3")).is_equal(1)
+	assert_int(main.opr_army_manager.game_units.values().filter(func(u: GameUnit) -> bool: return int(u.unit_properties.get("player_id", 0)) == 3).size()).is_equal(1)
+	assert_object(main.opr_army_manager.armies[3]).is_same(guest_army)
+	assert_bool(main.opr_army_manager.game_units.has(own_unit.unit_id)).is_true()
+	assert_bool(main.opr_army_manager.game_units.has(guest_unit.unit_id)).is_true()
+	assert_object(main.opr_army_manager.armies[2]).is_same(own_army)
 
 
 func test_legacy_save_with_names_only_still_sees_placed_scout_in_scout_stage() -> void:
