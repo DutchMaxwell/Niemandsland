@@ -76,6 +76,8 @@ func serialize_game_state() -> Dictionary:
 ## Run a save, an activation check or a correction synchronously at the confirmed positions: what another table holds in the hand
 ## counts where it rests (`ObjectManager.read_at_rest`).
 func with_standing_block(action: Callable) -> Variant:
+	if is_instance_valid(object_manager) and object_manager.has_method("finish_all_lowering"):
+		object_manager.finish_all_lowering()
 	var previews := {}
 	for tray in object_manager.get_children() if object_manager else []:
 		if tray is RegimentTray and not tray.preview.is_empty():
@@ -326,8 +328,6 @@ func _serialize_object(obj: Node3D) -> Dictionary:
 	if obj.get_meta("locked", false):
 		data["locked"] = true
 	data["network_id"] = obj.get_meta("network_id", 0)
-	if object_manager:
-		object_manager.finish_lowering(obj)
 	data["position"] = [obj.global_position.x, obj.global_position.y, obj.global_position.z]
 	data["rotation"] = [obj.rotation_degrees.x, obj.rotation_degrees.y, obj.rotation_degrees.z]
 	# Persist a deleted (hidden) generic object so it stays deleted after reload.
@@ -353,8 +353,6 @@ func _serialize_game_units() -> Array:
 				# A parked dead loose model is saved at its REVIVE spot (its original table position),
 				# not the tray slot — restore places it there and the post-load hook re-parks it (G4).
 				var is_dead: bool = bool(model.node.get_meta("deleted", false))
-				if object_manager:
-					object_manager.finish_lowering(model.node)
 				var pos: Vector3 = model.node.global_position
 				if is_dead and model.node.has_meta("revive_transform"):
 					pos = (model.node.get_meta("revive_transform") as Transform3D).origin

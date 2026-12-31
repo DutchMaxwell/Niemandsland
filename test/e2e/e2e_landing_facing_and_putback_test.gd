@@ -591,3 +591,245 @@ func test_r_held_across_mouse_up_keeps_aiming_from_landed_pose(
 	assert_float(hpiece.global_position.distance_to(landed_pos)).is_less(0.005)
 	assert_float(absf(angle_difference(gpiece.rotation.y, landed_rot))).is_less(0.001)
 	assert_float(absf(angle_difference(hpiece.rotation.y, landed_rot))).is_less(0.001)
+
+
+## 7. Saving (or autosaving / snapshotting) a formed regiment tray 0.05 s into its drop descent
+##    settles all running lowerings first, so reloading keeps tray and models on the ground.
+func test_save_and_reload_sinking_regiment_tray_stands_on_ground() -> void:
+	var room := await _boot_room()
+	var hmain: Node = room["hmain"]
+	var hrun: GdUnitSceneRunner = room["hrun"]
+	var start_pos := Vector3(-0.10, 0.0, 0.14)
+	var nid := _next_net_id
+	_next_net_id += 6
+	var htray := _spawn_regiment(hmain, 1, "SinkSaveTray", start_pos, nid)
+	var gu0: GameUnit = hmain.opr_army_manager.get_all_game_units()[0]
+	for i in range(gu0.models.size()):
+		var nd: Node3D = (gu0.models[i] as ModelInstance).node
+		nd.add_to_group("opr_unit")
+		nd.add_to_group("selectable")
+		nd.set_meta("game_unit", gu0)
+		nd.set_meta("model_index", i)
+		nd.set_meta("network_id", nid + 1 + i)
+	var hcam: Camera3D = hmain.get_viewport().get_camera_3d()
+	hcam.make_current()
+
+	hmain.object_manager.select_objects([htray])
+	hmain.object_manager.call("_start_dragging", hcam.unproject_position(start_pos))
+	var end_pos := start_pos + Vector3(0.16, 0.0, -0.05)
+	hmain.object_manager.call("_update_drag", hcam.unproject_position(end_pos))
+	hmain.object_manager.call("_stop_dragging")
+	await get_tree().create_timer(0.05).timeout
+	assert_float(htray.global_position.y).override_failure_message(
+		"Fixture: tray must still be mid-descent 0.05 s after mouse-up").is_greater(0.005)
+
+	var save_path := "user://_test_sinking_tray_save.nml"
+	var err: Error = hmain.save_manager.save_game(save_path)
+	assert_int(err).is_equal(OK)
+	var load_err: Error = await hmain.save_manager.load_game(save_path)
+	DirAccess.remove_absolute(ProjectSettings.globalize_path(save_path))
+	assert_int(load_err).is_equal(OK)
+	await hrun.simulate_frames(2)
+
+	var found_tray: RegimentTray = null
+	var found_unit: GameUnit = null
+	for gu: GameUnit in hmain.opr_army_manager.get_all_game_units():
+		if gu.get_name() == "SinkSaveTray":
+			found_unit = gu
+			if not gu.models.is_empty():
+				found_tray = RegimentTray.host_tray((gu.models[0] as ModelInstance).node)
+			break
+	assert_object(found_unit).is_not_null()
+	assert_object(found_tray).is_not_null()
+	assert_float(absf(found_tray.global_position.y)).override_failure_message(
+		"Reloaded regiment tray saved mid-descent must stand on the ground").is_less(0.005)
+	for mi: ModelInstance in found_unit.models:
+		assert_float(absf(mi.node.global_position.y)).override_failure_message(
+			"Reloaded regiment model saved mid-descent must stand on the ground").is_less(0.005)
+
+
+## 8. Pressing Ctrl+Z (or Ctrl+Y) while plain R is still held after a drop ends the held turn
+##    first; a turn with no angle change leaves no undo row, so Undo returns both tables to A and
+##    locking before releasing R keeps both tables at A.
+func test_undo_while_r_held_after_drop_ends_turn_and_lock_keeps_both_tables_at_start() -> void:
+	var room := await _boot_room()
+	var hmain: Node = room["hmain"]
+	var gmain: Node = room["gmain"]
+	var grun: GdUnitSceneRunner = room["grun"]
+	var pos_a := Vector3(-0.18, 0.0, 0.14)
+	var pair := _spawn_loose_pair(hmain, gmain, pos_a, pos_a + Vector3(0.08, 0.0, 0.0))
+	var hm1: Node3D = pair["hm1"]
+	var gm1: Node3D = pair["gm1"]
+	var gcam: Camera3D = gmain.get_viewport().get_camera_3d()
+	gcam.make_current()
+
+	gmain.object_manager.select_objects([gm1])
+	gmain.object_manager.call("_start_dragging", gcam.unproject_position(pos_a))
+	var pos_b := pos_a + Vector3(0.22, 0.0, -0.04)
+	gmain.object_manager.call("_update_drag", gcam.unproject_position(pos_b))
+	var r_key := InputEventKey.new()
+	r_key.physical_keycode = KEY_R
+	r_key.keycode = KEY_R
+	r_key.pressed = true
+	gmain.object_manager.call("_unhandled_input", r_key)
+	gmain.object_manager.call("_stop_dragging")
+	assert_float(gm1.global_position.distance_to(pos_b)).is_less(0.005)
+	assert_float(hm1.global_position.distance_to(pos_b)).is_less(0.005)
+
+	# Press Ctrl+Z while R is still held (no further rotation after mouse-up), then press L.
+	var undo_key := InputEventKey.new()
+	undo_key.physical_keycode = KEY_Z
+	undo_key.keycode = KEY_Z
+	undo_key.ctrl_pressed = true
+	undo_key.pressed = true
+	gmain.call("_unhandled_key_input", undo_key)
+	undo_key.pressed = false
+	gmain.call("_unhandled_key_input", undo_key)
+	assert_float(gm1.global_position.distance_to(pos_a)).is_less(0.005)
+	assert_float(hm1.global_position.distance_to(pos_a)).is_less(0.005)
+
+	var lock_key := InputEventKey.new()
+	lock_key.physical_keycode = KEY_L
+	lock_key.keycode = KEY_L
+	lock_key.pressed = true
+	gmain.call("_unhandled_key_input", lock_key)
+	r_key.pressed = false
+	gmain.object_manager.call("_unhandled_input", r_key)
+	await grun.simulate_frames(2)
+	assert_float(gm1.global_position.distance_to(pos_a)).override_failure_message(
+		"Locking while R is held after Ctrl+Z must keep the local model at A").is_less(0.005)
+	assert_float(hm1.global_position.distance_to(pos_a)).override_failure_message(
+		"Locking while R is held after Ctrl+Z must keep the partner model at A").is_less(0.005)
+
+	# Redo guard: unlock, hold R with no turn, press Ctrl+Y, then press L -> both stay at B.
+	gmain.object_manager.set_object_locked(gm1, false, true)
+	gmain.object_manager.select_objects([gm1])
+	r_key.pressed = true
+	gmain.object_manager.call("_unhandled_input", r_key)
+	var redo_key := InputEventKey.new()
+	redo_key.physical_keycode = KEY_Y
+	redo_key.keycode = KEY_Y
+	redo_key.ctrl_pressed = true
+	redo_key.pressed = true
+	gmain.call("_unhandled_key_input", redo_key)
+	gmain.call("_unhandled_key_input", lock_key)
+	r_key.pressed = false
+	gmain.object_manager.call("_unhandled_input", r_key)
+	await grun.simulate_frames(2)
+	assert_float(gm1.global_position.distance_to(pos_b)).override_failure_message(
+		"Locking while R is held after Ctrl+Y must keep the local model at B").is_less(0.005)
+	assert_float(hm1.global_position.distance_to(pos_b)).override_failure_message(
+		"Locking while R is held after Ctrl+Y must keep the partner model at B").is_less(0.005)
+
+
+## 9. Guard: Ctrl+Z after a real turn while R is still held commits that turn and takes back the
+##    turn first, leaving the piece at B until a second Ctrl+Z takes back the move.
+func test_undo_after_real_turn_with_r_held_takes_back_turn_first() -> void:
+	var room := await _boot_room()
+	var hmain: Node = room["hmain"]
+	var gmain: Node = room["gmain"]
+	var grun: GdUnitSceneRunner = room["grun"]
+	var pos_a := Vector3(-0.14, 0.0, 0.14)
+	var pair := _spawn_loose_pair(hmain, gmain, pos_a, pos_a + Vector3(0.08, 0.0, 0.0))
+	var hm1: Node3D = pair["hm1"]
+	var gm1: Node3D = pair["gm1"]
+	var gcam: Camera3D = gmain.get_viewport().get_camera_3d()
+	gcam.make_current()
+
+	gmain.object_manager.select_objects([gm1])
+	gmain.object_manager.call("_start_dragging", gcam.unproject_position(pos_a))
+	var pos_b := pos_a + Vector3(0.20, 0.0, -0.04)
+	gmain.object_manager.call("_update_drag", gcam.unproject_position(pos_b))
+	var r_key := InputEventKey.new()
+	r_key.physical_keycode = KEY_R
+	r_key.keycode = KEY_R
+	r_key.pressed = true
+	gmain.object_manager.call("_unhandled_input", r_key)
+	gmain.object_manager.call("_process", 0.1)
+	gmain.object_manager.call("_stop_dragging")
+	var landed_rot := gm1.rotation.y
+
+	# Turn further to a new angle while R stays held.
+	var cam2 := Camera3D.new()
+	cam2.fov = 30.0
+	gmain.add_child(cam2)
+	cam2.global_position = Vector3(4.0, 3.0, 4.0)
+	cam2.look_at(Vector3(4.0, 0.0, 3.5), Vector3.UP)
+	cam2.make_current()
+	await grun.simulate_frames(1)
+	gmain.object_manager.call("_process", 0.1)
+	var turned_rot := gm1.rotation.y
+	assert_float(absf(angle_difference(turned_rot, landed_rot))).is_greater(0.4)
+
+	# First Ctrl+Z must undo only the real turn (piece stays at B at landed_rot).
+	var undo_key := InputEventKey.new()
+	undo_key.physical_keycode = KEY_Z
+	undo_key.keycode = KEY_Z
+	undo_key.ctrl_pressed = true
+	undo_key.pressed = true
+	gmain.call("_unhandled_key_input", undo_key)
+	assert_float(gm1.global_position.distance_to(pos_b)).override_failure_message(
+		"First Ctrl+Z after a real turn must leave the piece at B").is_less(0.005)
+	assert_float(absf(angle_difference(gm1.rotation.y, landed_rot))).override_failure_message(
+		"First Ctrl+Z after a real turn must restore the pre-turn facing").is_less(0.001)
+	assert_float(absf(angle_difference(hm1.rotation.y, landed_rot))).is_less(0.001)
+
+	# Second Ctrl+Z now takes back the move to A.
+	gmain.call("_unhandled_key_input", undo_key)
+	r_key.pressed = false
+	gmain.object_manager.call("_unhandled_input", r_key)
+	gcam.make_current()
+	cam2.free()
+	assert_float(gm1.global_position.distance_to(pos_a)).is_less(0.005)
+	assert_float(hm1.global_position.distance_to(pos_a)).is_less(0.005)
+
+
+## 10. Arranging rows (key 2) while R is held ends the held turn first so locking before releasing
+##     R keeps both tables on the arranged row instead of snapping the local figures back.
+func test_row_arrange_while_r_held_ends_turn_and_lock_keeps_both_tables_aligned() -> void:
+	var room := await _boot_room()
+	var hmain: Node = room["hmain"]
+	var gmain: Node = room["gmain"]
+	var grun: GdUnitSceneRunner = room["grun"]
+	var p1 := Vector3(-0.20, 0.0, 0.15)
+	var p2 := Vector3(-0.10, 0.0, 0.15)
+	var pair := _spawn_loose_pair(hmain, gmain, p1, p2)
+	var hm1: Node3D = pair["hm1"]
+	var hm2: Node3D = pair["hm2"]
+	var gm1: Node3D = pair["gm1"]
+	var gm2: Node3D = pair["gm2"]
+	var gcam: Camera3D = gmain.get_viewport().get_camera_3d()
+	gcam.make_current()
+
+	gmain.object_manager.select_objects([gm1, gm2])
+	var r_key := InputEventKey.new()
+	r_key.physical_keycode = KEY_R
+	r_key.keycode = KEY_R
+	r_key.pressed = true
+	gmain.object_manager.call("_unhandled_input", r_key)
+	gmain.object_manager.call("_process", 0.1)
+	assert_float(absf(gm1.rotation.y)).is_greater(0.4)
+
+	var k2 := InputEventKey.new()
+	k2.physical_keycode = KEY_2
+	k2.keycode = KEY_2
+	k2.pressed = true
+	gmain.call("_unhandled_key_input", k2)
+	var row_p1 := gm1.global_position
+	var row_p2 := gm2.global_position
+	assert_float(hm1.global_position.distance_to(row_p1)).is_less(0.001)
+	assert_float(hm2.global_position.distance_to(row_p2)).is_less(0.001)
+
+	var l_key := InputEventKey.new()
+	l_key.physical_keycode = KEY_L
+	l_key.keycode = KEY_L
+	l_key.pressed = true
+	gmain.call("_unhandled_key_input", l_key)
+	r_key.pressed = false
+	gmain.object_manager.call("_unhandled_input", r_key)
+	await grun.simulate_frames(2)
+	assert_float(gm1.global_position.distance_to(row_p1)).override_failure_message(
+		"Locking after row arrange while R was held must keep guest figures on the arranged row").is_less(0.001)
+	assert_float(gm2.global_position.distance_to(row_p2)).is_less(0.001)
+	assert_float(hm1.global_position.distance_to(row_p1)).is_less(0.001)
+	assert_float(hm2.global_position.distance_to(row_p2)).is_less(0.001)

@@ -14445,6 +14445,7 @@ func _unhandled_key_input(event: InputEvent) -> void:
 		# selected RegimentTray blocks are affected; loose models are ignored.
 		elif event.keycode == KEY_B and not event.shift_pressed and not event.ctrl_pressed:
 			if opr_army_manager:
+				object_manager.land_held_turn()
 				var own := radial_menu_controller.drop_computer_units(object_manager.get_selected_objects(),
 					RadialMenuController.AI_UNIT_FRONTAGE_REFUSAL)
 				opr_army_manager.cycle_selected_regiment_frontage(core_rerank_gate(own))
@@ -14496,6 +14497,8 @@ func answer_stands(asked := {}, since := 0) -> void:
 func _undo() -> void:
 	if not undo_manager or has_node("TeleportLanding") or is_instance_valid(RegimentTray.walking_charge):   # a landing is measured from where the unit stands: the key waits for it
 		return
+	if object_manager != null:
+		object_manager.land_held_turn()
 	var my_peer: int = network_manager.get_my_peer_id() if network_manager else 0
 	var block: GameUnit = undo_manager.next_wounds_for(my_peer)
 	if undo_manager.can_undo_for(my_peer) and not (block != null and HandWounds.refused(self, block)):
@@ -14506,6 +14509,8 @@ func _undo() -> void:
 func _redo() -> void:
 	if not undo_manager or has_node("TeleportLanding") or is_instance_valid(RegimentTray.walking_charge):
 		return
+	if object_manager != null:
+		object_manager.land_held_turn()
 	var my_peer: int = network_manager.get_my_peer_id() if network_manager else 0
 	var block: GameUnit = undo_manager.next_wounds_for(my_peer, true)
 	if undo_manager.can_redo_for(my_peer) and not (block != null and HandWounds.refused(self, block)):

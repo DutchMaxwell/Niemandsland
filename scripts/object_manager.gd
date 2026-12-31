@@ -1001,6 +1001,13 @@ func finish_lowering(obj: Node3D) -> void:
 		obj.remove_meta("drop_tween")
 
 
+func finish_all_lowering() -> void:
+	for drop: Tween in _lowering:
+		if drop.is_valid():
+			drop.custom_step(1.0)
+	_lowering.clear()
+
+
 ## The one way back to what `loose_places` has kept. Every step of a drag is sent as it goes. The answer lands from where the figures stood,
 ## and a place nobody has confirmed was only shown. `turns`: the way they face too, for the player has confirmed none. `told`: by the table
 ## that asked, to every other one. All are sent then, moved or not: another table may be a step ahead.
@@ -1054,10 +1061,7 @@ func put_down(back := false, told := false) -> void:
 	_is_rotating = false
 	if _is_dragging:
 		_stop_dragging()
-	for drop: Tween in _lowering:
-		if drop.is_valid():
-			drop.custom_step(1.0)
-	_lowering.clear()
+	finish_all_lowering()
 
 
 ## Stop the formation where its first model would leave its own circle. The ray starts
@@ -2891,6 +2895,7 @@ func snap_selected_rotation() -> bool:
 	var movable := _movable_selection()
 	if movable.is_empty() or (not _is_dragging and _drag_gate(movable).size() != movable.size()):
 		return false
+	if not _is_dragging: land_held_turn()
 	begin_rotation_capture()
 	var before := _turn_snapshot(movable)
 	for obj in movable:
@@ -5603,6 +5608,7 @@ func _min_row_pair_gap_in(
 ## centroid preservation; retains #192 no-gain clamping, MP broadcast, and play-time move drops.
 func _apply_row_arrangement(objects: Array[Node3D], num_rows: int, unit_key: String) -> void:
 	# #192: remember the pre-reform positions — the no-gain clamp measures against them.
+	land_held_turn()
 	var before_reform: Array = []
 	for obj in objects:
 		finish_lowering(obj)
@@ -5772,6 +5778,7 @@ func arrange_selected_arrow() -> void:
 		return
 
 	# #192: remember the pre-reform positions — the no-gain clamp measures against them.
+	land_held_turn()
 	var before_reform: Array = []
 	for obj in objects:
 		finish_lowering(obj)
@@ -5991,6 +5998,7 @@ func paste_from_clipboard(cursor_pos: Vector3) -> void:
 		push_warning("Clipboard is empty")
 		return
 	# Finish the original gesture while undo still sees the pickup selection.
+	land_held_turn()
 	if _is_dragging:
 		_stop_dragging()
 	_pasted_nodes_scratch = []
