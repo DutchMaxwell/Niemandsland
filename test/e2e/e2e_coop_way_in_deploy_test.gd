@@ -25,6 +25,9 @@ class WiredNet extends "res://scripts/network_manager.gd":
 	func _validate_rpc_ready(_context: String = "") -> bool:
 		return active
 
+	func _is_session_host() -> bool:
+		return is_host   # not in the tree: no multiplayer to ask when a file is loaded
+
 	func get_my_peer_id() -> int:
 		return my_peer
 
