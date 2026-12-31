@@ -352,7 +352,7 @@ func test_a_spells_morale_die_does_not_end_the_cast_leg_before_a_joined_heros_sp
 		]
 		host.spend_caster_points(int(fury["threshold"]))
 		hero.spend_caster_points(int(flame["threshold"]))
-		_main._solo_spell_tokens_active.clear()
+		RoundSpellHelper.clear_spell_tokens(_main)
 		var lines: Array = []
 		var tap := Harness._line_tap(lines)
 		_main.battle_log.entry_added.connect(tap)
@@ -373,8 +373,8 @@ func test_a_spells_morale_die_does_not_end_the_cast_leg_before_a_joined_heros_sp
 			bad.append("seed %d: ok %s, hero stage %s, cast dice %d, calls %s, rolls %s, lines %s" % [
 				seed, ok, hero_stage, cast_dice, str(_rec.calls), str(rolls), str(lines)])
 		for gu in [host, hero, foe]:
-			_main._solo_spell_mods.erase((gu as GameUnit).get_instance_id())
-		_main._solo_spell_tokens_active.clear()
+			SoloHarness.set_spell_mods(_main, gu as GameUnit, [])
+		RoundSpellHelper.clear_spell_tokens(_main)
 		Harness._free_units(_main, [host, hero, foe])
 		await _main.get_tree().process_frame
 	assert_bool(seen_morale).override_failure_message("fixture: no seed asked the Terrifying Fury morale die").is_true()
@@ -1156,7 +1156,7 @@ func test_two_casters_in_one_activation_each_show_their_own_losses() -> void:
 			"interference_sources": [], "conduit": null, "conduit_shaken": [], "pools": []})
 	host.spend_caster_points(int(ROT_WAVE["threshold"]))
 	hero.spend_caster_points(int(ROT_WAVE["threshold"]))
-	_main._solo_spell_tokens_active.clear()
+	RoundSpellHelper.clear_spell_tokens(_main)
 	var lines: Array = []
 	var tap := Harness._line_tap(lines)
 	_main.battle_log.entry_added.connect(tap)
@@ -1172,8 +1172,8 @@ func test_two_casters_in_one_activation_each_show_their_own_losses() -> void:
 	var cards: Array = _rec.calls.duplicate()
 	var foe_alive := foe.get_alive_count()
 	for gu in [host, hero, foe]:
-		_main._solo_spell_mods.erase((gu as GameUnit).get_instance_id())
-	_main._solo_spell_tokens_active.clear()
+		SoloHarness.set_spell_mods(_main, gu as GameUnit, [])
+	RoundSpellHelper.clear_spell_tokens(_main)
 	Harness._free_units(_main, [host, hero, foe])
 	await _main.get_tree().process_frame
 	var why := "seed %d: ok %s\nrolls %s\nlines %s\ncards %s" % [seed, ok, str(rolls), str(lines), str(cards)]
@@ -1218,7 +1218,7 @@ func test_a_split_placement_that_waits_through_a_table_replacement_shows_nothing
 			"boost": 0, "interference": 0, "base_target": 4, "threshold": int(ROT_WAVE["threshold"]),
 			"owner_label": "AI (%s)" % (pair[0] as GameUnit).get_name(), "interference_open": false, "boost_sources": [],
 			"interference_sources": [], "conduit": null, "conduit_shaken": [], "pools": []})
-	_main._solo_spell_tokens_active.clear()
+	RoundSpellHelper.clear_spell_tokens(_main)
 	var h := CoreActivation.capture(_main)
 	host.spend_caster_points(int(ROT_WAVE["threshold"]))
 	hero.spend_caster_points(int(ROT_WAVE["threshold"]))
@@ -1252,8 +1252,8 @@ func test_a_split_placement_that_waits_through_a_table_replacement_shows_nothing
 	var calls: Array = _rec.calls.duplicate()
 	var after: Array = calls.slice(at_load[0]) if at_load[0] >= 0 else []
 	for gu in [host, hero, splitter, foe]:
-		_main._solo_spell_mods.erase((gu as GameUnit).get_instance_id())
-	_main._solo_spell_tokens_active.clear()
+		SoloHarness.set_spell_mods(_main, gu as GameUnit, [])
+	RoundSpellHelper.clear_spell_tokens(_main)
 	Harness._free_units(_main, [host, hero, splitter, foe])
 	await _main.get_tree().process_frame
 	var why := "seed %d: ok %s, at_load %d, calls %s" % [seed, ok, at_load[0], str(calls)]
