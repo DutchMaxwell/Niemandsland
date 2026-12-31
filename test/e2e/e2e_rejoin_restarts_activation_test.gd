@@ -457,12 +457,12 @@ func test_manual_rules_end_an_open_choice(when: String, test_parameters := [["bu
 		await _choice_unheard()
 	if when == "building":
 		_t.net.wire.clear()
-		(func() -> void:
-			assert_str(_t.main.only_to_look_at()).override_failure_message("fixture: the table stands already").is_not_empty()
-			_t.net.command_received.emit("rules_state", {"level": RulesAutomation.Level.AUTOMATIC, "wants": [1, 2],
-				"line": "", "line_number": 0}, 1)
-			_the_room_plays_by_hand()).call_deferred()
+		assert_str(_t.main.only_to_look_at()).override_failure_message("fixture: the table stands already").is_not_empty()
 		await ArmyImportFlow.join(_t.main, _host_saw)
+		_t.net._on_raw_command(1, MPCommand.encode("rules_state", 1, {"level": RulesAutomation.Level.AUTOMATIC, "wants": [1, 2],
+			"line": "", "line_number": 0}))
+		_t.net._on_raw_command(1, MPCommand.encode("rules_state", 1, {"level": RulesAutomation.Level.MANUAL, "wants": [],
+			"line": "", "line_number": 0}))
 		await _t.runner.simulate_frames(10)
 	elif when != "never lost":
 		await _rejoin(_host_saw)
@@ -487,6 +487,33 @@ func test_manual_rules_end_an_open_choice(when: String, test_parameters := [["bu
 
 func _the_room_plays_by_hand() -> void:
 	_t.net.command_received.emit("rules_state", {"level": RulesAutomation.Level.MANUAL, "wants": [], "line": "", "line_number": 0}, 1)
+
+
+## The guest has heard Automatic and asks for a new table. While the request travels the host goes Manual and sends its
+## word, then answers with the table; the held word is dropped with the table and the host's say arrives again behind it.
+## At the end both tables play Manual and the host hears the End once.
+func test_the_hosts_later_table_and_word_leave_both_tables_manual() -> void:
+	await _choice()
+	var automatic := {"level": RulesAutomation.Level.AUTOMATIC, "wants": [1, 2], "line": "", "line_number": 0}
+	_t.net._on_raw_command(1, MPCommand.encode("rules_state", 1, automatic))
+	await _t.runner.simulate_frames(3)
+	assert_int(_t.main.opr_army_manager.rules_automation).override_failure_message("fixture: the guest has not heard Automatic").is_equal(RulesAutomation.Level.AUTOMATIC)
+	_host_without_the_end(_told().size())
+	_host_saw["game_state"][RulesAutomation.SAVE_KEY] = RulesAutomation.Level.MANUAL
+	_t.net.wire.clear()
+	_t.net.ask_for_the_table()
+	var manual := {"level": RulesAutomation.Level.MANUAL, "wants": [], "line": "Rules automation: Manual (changed by P1)", "line_number": 1}
+	_t.net._on_raw_command(1, MPCommand.encode("rules_state", 1, manual))
+	_t.net._on_raw_command(1, MPCommand.encode("sync_game_state", 1, {"state": _host_saw}))
+	await _until(func() -> bool: return _t.net.wire.any(func(f: Dictionary) -> bool: return f.t == "table_stands"))
+	await _t.runner.simulate_frames(10)
+	_t.net._on_raw_command(1, MPCommand.encode("rules_state", 1, manual))
+	await _t.runner.simulate_frames(5)
+	assert_int(_t.main.opr_army_manager.rules_automation).override_failure_message("the guest's level: %s" % [_log()]).is_equal(RulesAutomation.Level.MANUAL)
+	assert_int(RulesAutomation.from_game_state(_host_saw["game_state"])).override_failure_message("the host's table is not Manual").is_equal(RulesAutomation.Level.MANUAL)
+	assert_array(_marks()).override_failure_message("the host hears %d Ends\n%s" % [_marks().size(), _log()]).is_equal([[_unit("Mine").unit_id, true]])
+	assert_str(CoreActivation.choosing).is_empty()
+	assert_bool(_unit("Mine").is_activated).is_true()
 
 
 ## The same unit had a choice in the round before. Now it was Shaken and only idled, so its End hands over to nobody.

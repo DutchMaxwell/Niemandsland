@@ -9,6 +9,7 @@ var army_numbers: Dictionary = {}
 var armies_here: Dictionary = {}
 var armies_on_their_way: Dictionary = {}
 var peer_to_slot: Dictionary = {}
+var seat_is_watcher := Callable()
 var table_number := TableNumber.new()
 
 

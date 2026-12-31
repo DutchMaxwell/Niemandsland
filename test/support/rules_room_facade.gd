@@ -15,6 +15,10 @@ static func settle(main: Node, line := "") -> void:
 	main._settle_rules_room(line)
 
 
+static func send_wish(main: Node, on: bool) -> void:
+	main._send_room_wish(on)
+
+
 static func receive_state(main: Node, level: int, wants: Array, line := "", line_number := 0) -> void:
 	main._on_rules_state({"level": level, "wants": wants, "line": line, "line_number": line_number})
 

@@ -190,8 +190,6 @@ func _join_as_guest(by_dialog := false) -> void:
 	_t.net.peer_to_slot = {1: 1, 2: 2}
 	_t.net.slot_to_peer = {1: 1, 2: 2}
 	_t.net.connected_peers.assign([2])
-	_t.net.command_received.emit("rules_state", {"level": RulesAutomation.Level.MANUAL, "wants": [],
-		"line": "", "line_number": 0}, 1)
 	if by_dialog:
 		MapHost.joined_by_dialog(_t.main)
 	else:
@@ -210,6 +208,9 @@ func _deliver_first_table(state: Dictionary, old_piece: Node = null, unit_id := 
 				and _t.main._full_table_build == -1 and not _t.main.save_manager.is_restore_in_flight() \
 				and not _t.net.is_any_remote_peer_busy() and (unit_id.is_empty() or joined != null):
 			break
+	await _t.runner.simulate_frames(2)
+	_t.net.command_received.emit("rules_state", {"level": RulesAutomation.Level.MANUAL, "wants": [],
+		"line": "", "line_number": 0}, 1)
 	await _t.runner.simulate_frames(2)
 	return _t.main.opr_army_manager.get_game_unit_by_id(unit_id) if not unit_id.is_empty() else null
 

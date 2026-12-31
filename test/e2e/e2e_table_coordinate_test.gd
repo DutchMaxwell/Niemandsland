@@ -239,8 +239,7 @@ func test_the_open_choice_is_loaded_into_a_room(seat: int, agreed: bool, test_pa
 	if agreed:
 		t.seed_room([1, 2], RulesAutomation.Level.AUTOMATIC)
 	else:
-		t.main._rules_room.open_room("tok-1", false)
-		t.main.opr_army_manager.rules_automation = RulesAutomation.Level.MANUAL
+		t.seed_room([], RulesAutomation.Level.MANUAL)
 		t.guest_leaves()
 	SoloHarness.instant(t.main, false)
 	await SoloHarness.load_file(t.main, SAVE)
