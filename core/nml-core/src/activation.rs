@@ -21,6 +21,7 @@ use crate::step::{step_with_check, Step};
 use crate::terrain::{is_difficult, Terrain};
 use crate::unit::UnitStatic;
 
+pub(crate) mod past_units;
 pub(crate) mod rolled_hold;
 pub(crate) mod start_step;
 pub mod drag_price;
@@ -686,8 +687,11 @@ pub fn activation_bands(statics: &[UnitStatic], state: &State, si: usize, ti: im
 /// dropped under army books 3.6.1 (`EPOCH_110_EDITION_361`) for a target that moved in its own activation this round when
 /// every shrouding row it carries says so.
 fn target_shroud(statics: &[UnitStatic], state: &State, ti: usize, rules_epoch: u32) -> Option<[f64; 2]> {
+    // from 266 a granted Enhanced Shadowborn keeps the cut of a moved target, as `gate::melee_shroud_charge_in` reads it
+    let kept = rule_on(rules_epoch, crate::acts::PENDING_EPOCH_SHADOWBORN_MOVED)
+        && crate::buff_grants::enhanced_shadowborn(statics, state, ti, rules_epoch);
     let moved = rule_on(rules_epoch, crate::acts::EPOCH_110_EDITION_361) && statics[state.roster.profile[ti]].melee_shroud_unmoved
-        && state.act_moved_round[ti] == state.round;
+        && state.act_moved_round[ti] == state.round && !kept;
     crate::sim::live_darkborn(statics, state, ti, rules_epoch).map_or(state.shroud[ti], |s| s.melee).filter(|_| !moved)
 }
 
@@ -862,7 +866,9 @@ pub struct Drop { pub mode: i64, pub placed: Vec<[f64; 3]>, pub trails: Vec<Vec<
     pub acts: Option<i64>,
     /// AoF: Regiments: the enemy a block's Charge drop touches and names no charge at. Its band judges the walk (Melee
     /// Shrouding, the Rapid Charge grant); how the block stands to it is judged only when the charge is declared.
-    pub reach_at: Option<usize> }
+    pub reach_at: Option<usize>,
+    /// How many points of its trail each model had walked before this drag picked it up (none: all of the trail is this drag's).
+    pub gone: Vec<usize> }
 
 impl Drop {
     /// This drop as a charge at `target`, the enemy the player names for it (`named`).
@@ -1038,6 +1044,15 @@ pub fn jump_dice_of(state: &State, si: usize, seams: Seams, terrain: &Terrain, d
     }).collect()
 }
 
+/// Every throw the way of model `i` of `drop` asks for, in whole dice: the Dangerous test, the jump, and the fall when it fails (one roll for
+/// all its drops together). Whoever compares two ways compares these lists, so a throw a way can ask for one day belongs in here.
+pub(crate) fn throws_of(state: &State, si: usize, seams: Seams, t: &Terrain, drop: &Drop, i: usize) -> Vec<(&'static str, u32)> {
+    let own: Vec<_> = drop.trails.iter().enumerate().map(|(k, w)| if k == i { w.clone() } else { Vec::new() }).collect();
+    let tested = crate::mv::step::placed_landing(state, si, t, &own, 0.0, seams.hero_attach, seams.rules_epoch).dangerous.get(i) == Some(&true);
+    let jumps = jump_dice_of(state, si, seams, t, drop).into_iter().filter(|j| j.0 == i).flat_map(|(_, dice, fall_in, _)| [("jump", dice), ("fall", crate::mv::jump::inches_up(fall_in))]);
+    tested.then_some(("dangerous", 1)).into_iter().chain(jumps).collect()
+}
+
 /// L-RF1 (GF BG 3.6 p.11-12: a building is Impassable): does a walked path (world XZ metres) touch a solid tier cell? Sampled
 /// every 0.1 in, so a leg through a house corner, where the cliff test sees no crossing, counts too. No solid cell: `false`.
 fn enters_solid(terrain: &Terrain, path: &[[f64; 2]]) -> bool {
@@ -1148,11 +1163,33 @@ const PLACED_OFF_POSE_IN: f64 = 0.1;
 
 /// The check of a PLAYER's drop (`NmlCore.check_move`, `CoreActivation.place`): the allowance plus float noise, no more.
 pub fn check_move(statics: &[UnitStatic], state: &State, si: usize, seams: Seams, terrain: &Terrain, drop: &Drop, enforce: bool) -> Check {
+    check_move_ways(statics, state, si, seams, terrain, drop, enforce).0
+}
+
+/// `check_move`, and where models went round other units (`past_units`) the trail of each model, world XZ metres; no trails where all
+/// went as drawn.
+pub fn check_move_ways(statics: &[UnitStatic], state: &State, si: usize, seams: Seams, terrain: &Terrain, drop: &Drop, enforce: bool) -> (Check, Vec<Vec<[f64; 2]>>) {
     if drop.exited && enforce && rule_on(seams.rules_epoch, crate::acts::EPOCH_199_MARK_GRANTS) {
-        return Check::Refused { reason: exited_refusal(&statics[state.roster.profile[si]].name) };
+        return (Check::Refused { reason: exited_refusal(&statics[state.roster.profile[si]].name) }, Vec::new());
     }
     let whole = drop.pose.is_none().then(|| with_heroes(state, si, drop.placed.len(), seams.rules_epoch)).flatten();
-    check_move_within(statics, state, whole.as_ref().unwrap_or(state), si, seams, terrain, drop, enforce, PLAYER_DROP_SLACK_IN, &mut Walk::default())
+    let board = whole.as_ref().unwrap_or(state);
+    let judged = |drop: &Drop| check_move_within(statics, state, board, si, seams, terrain, drop, enforce, PLAYER_DROP_SLACK_IN, &mut Walk::default());
+    let me = standing_member(state, si, seams).unwrap_or(si);
+    let drawn = judged(drop);
+    // A drop that breaks another rule is refused for that one, whoever is in the way.
+    if matches!(drawn, Check::Refused { .. }) { return (drawn, Vec::new()); }
+    match past_units::ask(statics, state, board, me, seams, terrain, drop, enforce, |d| matches!(judged(d), Check::Ok { .. })) {
+        None => (drawn, Vec::new()),
+        Some(Err(v)) => {
+            let name = |u: usize| &statics[state.roster.profile[u]].name;
+            (Check::Refused { reason: format!("{}: {} is in the way. No way round was found - if you see one, draw it by hand.", name(me), name(v)) }, Vec::new())
+        }
+        Some(Ok(past)) => match if past.detour { judged(&past.drop) } else { drawn } {
+            Check::Ok { lines } => (Check::Ok { lines: past.lines.into_iter().chain(lines).collect() }, if past.detour { past.drop.trails } else { Vec::new() }),
+            refused => (refused, Vec::new()),
+        },
+    }
 }
 
 /// From 199 a joined Hero moves with his unit in the books that join them (GF, AoF; AoF: Regiments from
@@ -1598,6 +1635,12 @@ pub(crate) fn block_charge_bands(statics: &[UnitStatic], state: &State, si: usiz
     BlockCharge { cut: cut(bands(0.0)), uncut: bands(0.0), unmarked: cut(bands(mark)), reach }
 }
 
+/// The inches block `si` may Charge `ti`: the band `check_move` holds a drop at that enemy to, Versatile Reach and the
+/// target's Melee Shrouding in it. `started` = the inches rolled at its activation's start.
+pub fn block_charge_reach(statics: &[UnitStatic], state: &State, si: usize, ti: usize, started: &StartInches, seams: Seams, terrain: &Terrain) -> f64 {
+    block_charge_bands(statics, state, si, ti, started.of(state, si, si, seams.rules_epoch), seams, terrain).cut[1]
+}
+
 /// The log lines of a block Charge at `ti`; `picked` = it needs Versatile Reach, `marked` = it needs the target's Rapid
 /// Charge grant. Melee Shrouding is named where it cuts.
 fn block_charge_lines(statics: &[UnitStatic], state: &State, (si, ti): (usize, usize), charge: BlockCharge, (picked, marked): (bool, bool), rules_epoch: u32) -> Vec<LogLine> {
@@ -1859,18 +1902,18 @@ fn cast_break(statics: &[UnitStatic], state: &State, left: &mut [i64], tried: &m
             }
         }
     }
+    let named = |key: &str| crate::sim::payer_of(state, key).map_or_else(|| key.to_string(), |(i, _)| statics[state.roster.profile[i]].name.clone());
     // GF v3.6.1 Spell Accumulator: only one that may lend to this caster pays a part of the price (the reach is `cast_payers`').
     if let Some((k, _)) = c.lent.iter().find(|(k, _)| crate::sim::payer_of(state, k).is_none_or(|(u, lent)|
         lent != crate::sim::own_tokens(statics, state, u) || !crate::sim::lends_price(statics, state, u, ci, rules_epoch))) {
-        return Err(format!("cast {}: {k} may not lend {} spell tokens for {}", c.seq, caster.name, c.spell));
+        return Err(format!("cast {}: {} may not lend {} spell tokens for {}", c.seq, named(k), caster.name, c.spell));
     }
     let purse = |key: &str| crate::sim::payer_of(state, key).map(|(i, lent)| if lent { state.units() + i } else { i });
     // CC-5b: check the threshold at the game's epoch, then pay boost and interference in listed order.
     let debits = match crate::spell::cast_payment(spell.threshold, &c.caster, c.threshold, &c.lent, c.boost,
         &c.boost_sources, c.interference, &c.interference_sources, rules_epoch, |key| purse(key).map(|i| left[i])) {
         Ok(debits) => debits,
-        Err(err) => return Err(format!("cast {}: {}", c.seq, err.message(&c.spell, |key|
-            crate::sim::payer_of(state, key).map_or_else(|| key.to_string(), |(i, _)| statics[state.roster.profile[i]].name.clone())))),
+        Err(err) => return Err(format!("cast {}: {}", c.seq, err.message(&c.spell, named))),
     };
     for (key, n) in &debits {
         if let Some(i) = purse(key) { left[i] -= n; }
@@ -2396,7 +2439,7 @@ fn step_recorded(statics: &[UnitStatic], state: &State, unit: &str, terrain: &Te
         let mode = if missed { CHARGE } else if stepped.is_some() && declared == HOLD { ADVANCE } else { declared };
         let drop = Drop { mode, placed: p.clone(), trails: trails.clone(), pose, bounding_in: paid_bounding_in, exited: false,
             acts: (missed || crate::start_rolls::each_for_himself(state, si, seams.rules_epoch)).then_some(kind),
-            target: action.charge.as_deref().filter(|_| kind == CHARGE).and_then(|k| state.roster.index.get(k)).map(|&i| crate::sim::charge_target_unit(state, i, seams)), named: false, reach_at: None };
+            target: action.charge.as_deref().filter(|_| kind == CHARGE).and_then(|k| state.roster.index.get(k)).map(|&i| crate::sim::charge_target_unit(state, i, seams)), named: false, reach_at: None, gone: Vec::new() };
         let drop = match touched.filter(|_| missed) {
             Some(enemy) => drop.reaching(state, &enemy, seams),
             None => drop,
@@ -4449,6 +4492,7 @@ mod tests {
     fn an_accumulator_pays_its_part_of_the_price_and_the_line_names_both_payers() {
         let (mut st, mut statics) = caster_line();
         for u in [0, 1] { statics[u].spells[0].threshold = 3; }
+        for u in [1, 3] { statics[u].name = format!("Lender {u}"); }
         (statics[1].is_caster, statics[1].spell_accumulator) = (false, true);
         st.attached = Rc::new(vec![vec![]; st.units()]);
         st.attached_to = Rc::new(vec![None; st.units()]);
@@ -4465,9 +4509,10 @@ mod tests {
         assert_eq!(lines.iter().filter(|l| l.text == said).count(), 1, "{lines:?}");
         let mut shaken = st.clone();
         shaken.shaken[1] = true;
-        for (what, st, lent, epoch) in [("Shaken", &shaken, key(1), 199), ("no accumulator", &st, key(3), 199), ("unknown", &st, "zz".into(), 199), ("below 199", &st, key(1), 198)] {
+        for (what, st, lent, said, epoch) in [("Shaken", &shaken, key(1), "Lender 1", 199), ("no accumulator", &st, key(3), "Lender 3", 199),
+                ("unknown", &st, "zz".into(), "zz", 199), ("below 199", &st, key(1), "Lender 1", 198)] {
             let ActStep::Refused { index: 2, reason } = ask(st, 1, &[(&lent, 2)], epoch, &[]) else { panic!("{what}") };
-            assert_eq!(reason, format!("cast 0: {lent} may not lend {} spell tokens for Bolt", statics[0].name), "{what}");
+            assert_eq!(reason, format!("cast 0: {said} may not lend {} spell tokens for Bolt", statics[0].name), "{what}");
         }
         let ActStep::Refused { reason, .. } = ask(&st, -1, &[(&key(1), 4)], 199, &[]) else { panic!("more lent than the price") };
         assert_eq!(reason, "cast 0: a holds 1 token(s) but Bolt asks -1 of it");
@@ -4480,6 +4525,7 @@ mod tests {
         let (mut st, mut statics) = caster_line();
         for u in [0, 1] { statics[u].spells[0].threshold = 3; }
         (statics[1].spell_accumulator, statics[1].lends_per_round) = (true, 1);
+        statics[1].name = "Lender".into();
         st.attached = Rc::new(vec![vec![]; st.units()]);
         st.attached_to = Rc::new(vec![None; st.units()]);
         (st.casts, st.lends) = (vec![1, 3, 0, 1], vec![0, 3, 0, 0]);
@@ -4498,7 +4544,7 @@ mod tests {
             assert_eq!(lines.iter().filter(|l| l.text == said).count(), 1, "{lines:?}");
         }
         let ActStep::Refused { index: 2, reason } = ask(&own, &own) else { panic!("a caster's own tokens pay no other unit's price") };
-        assert_eq!(reason, format!("cast 0: {own} may not lend {} spell tokens for Bolt", statics[0].name));
+        assert_eq!(reason, format!("cast 0: Lender may not lend {} spell tokens for Bolt", statics[0].name));
         st.lends[1] = 1;
         let c = CastInput { base: 4, threshold: 3, lent: vec![(pool.clone(), 2)], ..bolt(0) };
         let t = [Begin, intent(HOLD, None), Input::Cast(c)];

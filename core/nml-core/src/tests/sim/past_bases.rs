@@ -92,10 +92,10 @@ fn the_way_round_the_end_of_a_rank_keeps_its_room_and_its_inches() {
     let rank = [[2.5, 1.0], [2.5, 2.4], [2.5, 3.8]];
     let (st, _) = table(&rank, &[]);
     let (drawn, wide) = ([[0.0, 0.0], [5.0, 0.0]], discs(&st, 2, 1.0));
-    let way = round(&open_ground(), &drawn, R, R, 6.0, &wide).expect("round the end");
+    let way = round(&open_ground(), &drawn, R, R, 6.0, &wide, 0).expect("round the end");
     assert_eq!((way[0], way[way.len() - 1]), (drawn[0], drawn[1]));
     assert!(met(&way, R, &wide).is_empty() && (5.3..6.0).contains(&length(&way)), "{way:?}");
-    assert!(round(&open_ground(), &drawn, R, R, length(&way) - 0.01, &wide).is_none());
+    assert!(round(&open_ground(), &drawn, R, R, length(&way) - 0.01, &wide, 0).is_none());
 }
 
 /// The rank's near end is open, but a forest or Dangerous ground lies there: nobody is sent through ground the drawn way does not touch.
@@ -103,7 +103,7 @@ fn the_way_round_the_end_of_a_rank_keeps_its_room_and_its_inches() {
 fn the_way_round_enters_no_ground_the_drawn_way_leaves_out() {
     let (st, _) = table(&(0..20).map(|k| [2.3, 1.6 + 1.3 * f64::from(k)]).collect::<Vec<_>>(), &[]);
     let wide = discs(&st, 2, 1.0);
-    let go = |t: &Terrain, drawn: &[[f64; 2]]| round(t, drawn, R, R, 12.0, &wide).is_some();
+    let go = |t: &Terrain, drawn: &[[f64; 2]]| round(t, drawn, R, R, 12.0, &wide, 0).is_some();
     let straight = [[0.0, 0.65], [4.6, 0.65]];
     assert!(go(&open_ground(), &straight));
     for kind in [FOREST, DANGEROUS] {
@@ -127,7 +127,7 @@ fn the_way_round_reads_the_ground_as_it_is_counted() {
         // A rank from this base up to the table edge: the only way round is the one beside the Dangerous ground.
         let rank: Vec<[f64; 2]> = (0..17).map(|k| [foe[0], foe[1] + 1.3 * f64::from(k)]).collect();
         let wide = discs(&table(&rank, &[]).0, 2, 1.0);
-        let go = |z: f64, counted: f64| round(&t, &[[0.0, z], [4.6, z]], r, counted, 12.0, &wide);
+        let go = |z: f64, counted: f64| round(&t, &[[0.0, z], [4.6, z]], r, counted, 12.0, &wide, 0);
         assert!(go(z, counted).is_none(), "{:?}", go(z, counted));
         assert!(go(z, counted - 0.2).is_some(), "with a smaller base there is a way");
         assert!(go(counted - 0.03, counted).is_some(), "the drawn way takes the test already");
@@ -141,7 +141,7 @@ fn from_beside_a_wall_the_way_round_goes_past_its_end() {
     let wall = [[-3.0, -0.65], [1.2, -0.65]];
     let t = Terrain::build(&PlainTerrain { walls: vec![wall.map(|q| q.map(|v| v * IN2M))], cell_params: GRID, ..Default::default() });
     let (st, _) = table(&(0..20).map(|k| [2.5, 1.0 + 1.3 * f64::from(k)]).collect::<Vec<_>>(), &[]);
-    let way = round(&t, &[[0.0, 0.0], [5.0, 0.0]], R, R, 12.0, &discs(&st, 2, 0.0)).expect("past the end of the wall");
+    let way = round(&t, &[[0.0, 0.0], [5.0, 0.0]], R, R, 12.0, &discs(&st, 2, 0.0), 0).expect("past the end of the wall");
     let off = way.windows(2).map(|l| seg_seg_distance(v2(l[0]), v2(l[1]), v2(wall[0]), v2(wall[1]))).fold(f64::INFINITY, f64::min);
     assert!(off > R, "{off:.3} from the wall: {way:?}");
 }

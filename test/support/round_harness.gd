@@ -83,7 +83,7 @@ static func remote_round_advanced(main: Node) -> void:
 
 
 static func peer_session_ended(main: Node, peer: int) -> void:
-	main._on_peer_session_ended(peer)
+	main._on_peer_session_ended(peer, main._peer_display_name(peer))
 
 
 ## The table setup's Cancel.

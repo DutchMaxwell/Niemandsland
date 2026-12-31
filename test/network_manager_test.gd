@@ -413,3 +413,63 @@ func test_a_second_connect_without_an_announce_gets_the_kick() -> void:
 	nm._on_peer_connected(2)
 	await get_tree().create_timer(8.25).timeout
 	assert_array(peer.kicked).is_equal([2])
+
+
+## A host whose file is loading, with peers 2 and 3 on the line; only 2 has said its version.
+func _host_in_a_load(peer: FakeTransport) -> RecordingManager:
+	get_tree().get_multiplayer().multiplayer_peer = peer
+	var nm := auto_free(RecordingManager.new()) as RecordingManager
+	add_child(nm)
+	nm.is_host = true
+	nm.slot_to_peer = {1: 1}
+	nm.file_is_loading = func() -> bool: return true
+	for id: int in [2, 3]:
+		nm._on_peer_connected(id)
+		nm.connected_peers.append(id)
+	nm._on_raw_command(2, MPCommand.encode("rpc", 1, {"m": "_rpc_announce_rules_version", "a": [nm.get_rules_version()]}))
+	nm._on_raw_command(2, MPCommand.encode("rpc", 2, {"m": "_rpc_announce_version", "a": [nm.get_game_version(), "new"]}))
+	return nm
+
+
+## A new player comes while a file is loading: no seat and no kick, however long it takes. When it is over they get the first free
+## seat, once. Whoever has said no version is still sent away.
+func test_a_new_player_waits_for_the_end_of_a_load() -> void:
+	var peer := FakeTransport.new()
+	var nm := _host_in_a_load(peer)
+	var let_in: Array = []
+	nm.peer_version_validated.connect(func(id: int) -> void: let_in.append(id))
+	for id: int in [2, 3]:
+		nm.enforce_version_handshake_timeout(id)
+	assert_array(peer.kicked).is_equal([3])
+	assert_array(let_in).is_empty()
+	assert_bool(nm.peer_to_slot.has(2)).is_false()
+	nm.let_newcomers_in()
+	nm.let_newcomers_in()
+	assert_array(let_in).is_equal([2])
+	assert_int(nm.peer_to_slot.get(2, 0)).is_equal(2)
+	assert_array(nm.sent.filter(func(f: Array) -> bool: return f[0] == "_rpc_assign_slot")).is_equal([["_rpc_assign_slot", [2], 2]])
+
+
+## The room is closed while the file is loading, and another one is opened: nobody of the old room comes in there.
+func test_a_new_room_lets_nobody_in_who_waited_in_the_old_one() -> void:
+	var nm := _host_in_a_load(FakeTransport.new())
+	nm.disconnect_game()
+	get_tree().get_multiplayer().multiplayer_peer = FakeTransport.new()
+	nm.is_host = true
+	assert_bool(nm.is_multiplayer_active()).is_true()
+	nm.let_newcomers_in()
+	assert_dict(nm.peer_to_slot).is_empty()
+	assert_bool(nm.is_peer_validated(2)).is_false()
+
+
+## The number of who waits connects anew, and nobody saw the old connection end: the new one has announced nothing. It gets no seat with
+## the word of the old one, and the kick when it stays silent.
+func test_a_second_connect_does_not_wait_with_the_word_of_the_first() -> void:
+	var peer := FakeTransport.new()
+	var nm := _host_in_a_load(peer)
+	nm._on_peer_connected(2)
+	nm.enforce_version_handshake_timeout(2)
+	assert_array(peer.kicked).is_equal([2])
+	nm.let_newcomers_in()
+	assert_bool(nm.peer_to_slot.has(2)).is_false()
+	assert_bool(nm.is_peer_validated(2)).is_false()

@@ -49,7 +49,7 @@ signal remote_casts_updated(game_unit: GameUnit)
 ## NML-929 — a unit's full active spell/buff modifier record list changed on a peer. `records` is
 ## raw wire data: the receiver normalises it before installing anything.
 signal remote_spell_mods_updated(game_unit: GameUnit, records: Array)
-signal remote_sort_table_received
+signal remote_sort_table_received(asked_by: int, sorted: bool, nr: int)
 signal remote_unit_deleted(game_unit: GameUnit)
 signal remote_round_advanced()
 var remote_round_start_state: Dictionary = {}
@@ -124,6 +124,7 @@ const SYNCABLE_UNIT_PROPERTIES: PackedStringArray = [
 	"hero_tests_morale", "versatile_pick", "versatile_pick_round",
 	"spotted_round", "vs_mark_round", "piercing_spot_round", "reckless_rolled_round",
 	"dash_round",                   # the round Dash last moved this unit (int; once per round)
+	"start_landing",                # an Ethereal landing as the activation began, {round, from: [x, z], to: [x, z]}: the two ends of its jump, in metres
 	"bounding_roll",                # {round, in, rule}: the inches rolled at the unit's activation start this round (in: a number, or {unit id: inches})
 	"dangerous_morale_pending",     # M16: {round, before: [alive, wounds], own} for the deferred Dangerous-wound morale
 	"dangerous_morale_taken",       # M16: the round the activation's final Dangerous-wound morale was taken (int)
@@ -229,6 +230,10 @@ var table_rebuilding := Callable()   # set by main: true while a restore of this
 var seat_held_by_ai := Callable()   # set by main: true when a seat (co-op P3) is reserved for NACHTMAHR
 var seat_is_watcher := Callable()   # set by main: true when a seat watches (co-op seats > 3)
 var guided_running := Callable()    # set by main: true while guided deployment owns the start transition
+var file_is_loading := Callable()   # set by main: true from the start of a file's load to its end
+var _newcomers := {}   # host only: peer -> token of the new players who came while a file was loading, in the order they came
+var newcomer_watches := Callable()   # set by main: true once a game against the computer has begun; who comes new then takes no side
+const FIRST_WATCHER_SEAT := 4
 var _held_frames: Array = []   # [from_peer, envelope]
 ## Lists on their way to this table: seat -> the peer that sends it, from its first message until the army stands here (main
 ## erases it, however it ends). What that peer sends meanwhile names units nobody has built yet, so it waits, the host's
@@ -520,7 +525,9 @@ func _on_peer_connected(id: int) -> void:
 	print("[Network] Player connected: Peer ID %d (total peers: %d, dup=%s)" % [id, connected_peers.size() + (0 if already else 1), already])
 	if not already:
 		connected_peers.append(id)
+		player_names.erase(id)
 	_peer_connections.erase(id)
+	_newcomers.erase(id)   # a new connection has announced nothing yet
 	_next_connection += 1
 	_peer_connections[id] = _next_connection
 	player_connected.emit(id)
@@ -543,8 +550,10 @@ func _on_peer_disconnected(id: int) -> void:
 	connected_peers.erase(id)   # first: an unknown id once logged "remaining peers: -1"
 	push_warning("[Network] Player disconnected: Peer ID %d (remaining peers: %d, rpc_errors=%d)" % [id, connected_peers.size(), _rpc_error_count])
 	validated_peers.erase(id)
+	_newcomers.erase(id)
 	_peer_connections.erase(id)
 	table_number.lost(id)
+	player_names.erase(id)   # a name belongs to this peer number, and the number is gone
 	# Release the live transport binding and mark the seat away BEFORE clearing busy, so a
 	# synchronous session_busy_changed(false) listener sees seats_away already populated.
 	if peer_to_slot.has(id):
@@ -555,9 +564,6 @@ func _on_peer_disconnected(id: int) -> void:
 			_wait_for_seat(slot)
 			if _is_session_host():
 				_remote_call("sync_slot_table", [peer_to_slot], 0)
-			player_names.erase(id)
-	else:
-		player_names.erase(id)
 	# What they held in the hand goes back, and what still waits here of it is not shown any more: no release follows. Their drops stay.
 	_held_frames = _held_frames.filter(func(f: Array) -> bool: return f[0] != id or not _is_preview(f[1]))
 	# Failsafe: a peer that crashed/dropped mid-load must not freeze the table forever.
@@ -824,9 +830,11 @@ func _table_is_rebuilding() -> bool:
 
 ## A newer state, or a link drop that frees the restore lock on a half-built table: what was held is not run any more.
 ## `keep_armies`: another guest's army still on its way is in no state of the host yet, so a newer state keeps it, and what
-## another guest sent from a table that is only now arriving here.
+## another guest sent from a table that is only now arriving here. Who waited for the end of a load announces themselves again when the
+## room stands again.
 func drop_held_frames(keep_armies := false, drop_armies := false, refused: Dictionary = {}) -> void:
 	cancel_army_replacement()
+	_newcomers.clear()
 	_my_army = 0   # the host's table comes, or has come
 	_set_table_is_owed(false)
 	_held_frames = _held_frames.filter(func(f: Array) -> bool: return keep_armies and f[0] != HOST_PEER_ID and (_place_of(f[1]) == 1 or _is_army_frame(f[1])) and not _army_frame_dropped(f[1], drop_armies, refused))
@@ -1056,7 +1064,7 @@ func enforce_version_handshake_timeout(peer_id: int, guard: Array = []) -> void:
 		return
 	if not multiplayer.is_server():
 		return
-	if is_peer_validated(peer_id):
+	if is_peer_validated(peer_id) or _newcomers.has(peer_id):
 		return
 	if not connected_peers.has(peer_id):
 		return  # already gone
@@ -1145,6 +1153,23 @@ func _rpc_announce_version(client_version: String, client_token: String = "") ->
 	if is_peer_validated(sender) and int(slot_to_peer.get(int(token_to_slot.get(client_token, 0)), -1)) == sender:
 		print("[Network] Peer %d re-announced, already validated in slot %d — ignored" % [sender, slot_for_peer(sender)])
 		return
+	# While a file is loading nobody knows whose armies it holds: a new player has no seat until it is over.
+	if file_is_loading.is_valid() and bool(file_is_loading.call()) and not token_to_slot.has(client_token):
+		_newcomers[sender] = client_token
+		return
+	_let_in(sender, client_token)
+
+
+## Host: the load of a file is over. Who came meanwhile is let in as if they came now, in the order they came.
+func let_newcomers_in() -> void:
+	var came := _newcomers
+	_newcomers = {}
+	for peer: int in came:
+		_let_in(peer, came[peer])
+
+
+## Host: `sender` has passed the version check and gets a seat, then the table.
+func _let_in(sender: int, client_token: String) -> void:
 	validated_peers[sender] = true
 	# Resolve the stable slot SYNCHRONOUSLY (no await) so concurrent rejoins bind
 	# atomically, BEFORE the state-sync that main.gd runs on peer_version_validated.
@@ -1154,7 +1179,7 @@ func _rpc_announce_version(client_version: String, client_token: String = "") ->
 	# Existing guests also need the new sender before the first army frame.
 	_remote_call("sync_slot_table", [peer_to_slot], 0)
 	_remote_call("_rpc_assign_slot", [slot], sender)  # guest caches it for get_my_player_slot()
-	print("[Network] Peer %d passed handshake (%s) -> slot %d" % [sender, host_version, slot])
+	print("[Network] Peer %d passed handshake (%s) -> slot %d" % [sender, get_game_version(), slot])
 	peer_version_validated.emit(sender)
 
 
@@ -1222,9 +1247,12 @@ func _resolve_slot_for_token(token: String, new_peer: int) -> int:
 
 
 ## Host: hand a never-seen (or anonymous) peer the first army of a person that nobody plays yet, else the lowest seat nobody
-## has had. A non-empty token reserves the slot for the whole session; an empty token does not (anonymous).
+## has had, or one to watch from once a game against the computer has begun: that seat's army is placed and played by then.
+## A non-empty token reserves the slot for the whole session; an empty token does not (anonymous).
 func _allocate_fresh_slot(new_peer: int, token: String = "") -> int:
-	var slot := maxi(1, _free_army())
+	var slot := _free_army()
+	if slot == 0:
+		slot = FIRST_WATCHER_SEAT if newcomer_watches.is_valid() and bool(newcomer_watches.call()) else 1
 	while slot == host_seat or slot_to_peer.has(slot) or _seat_is_the_computers(slot):
 		slot += 1
 	if not token.is_empty():
@@ -1431,7 +1459,7 @@ func sync_rulers_to_peer(peer_id: int) -> void:
 
 ## Broadcast ONE unit's committed trails from a single drop, so the OPPONENT sees the
 ## painted proof too. `batch` is flat plain data, per moved model:
-## [model_id, radius_m, n_points, x0, z0, x1, z1, ...] — a handful of floats per move
+## [model_id, radius_m, n_points, x0, z0, x1, z1, ..., climb_in] — a handful of floats per move
 ## (simplified polylines), strictly additive display data: the host-authoritative move
 ## path (broadcast_move/_batch) is untouched. drop_id groups the messages of one drop
 ## so the receiver's per-owner activation fade matches the sender's exactly.
@@ -1465,9 +1493,11 @@ func sync_move_trails(owner_slot: int, unit_id: String, unit_name: String,
 			pts.append(Vector2(float(batch[i]), float(batch[i + 1])))
 			i += 2
 			j += 1
+		var climb_in := float(batch[i]) if i < batch.size() else 0.0
+		i += 1
 		if pts.size() >= 2 and radius > 0.0:
 			trails.commit_trail(owner_slot, unit_id, unit_name, model_id, pts,
-					radius, round_num, drop_id)
+					radius, round_num, drop_id, climb_in)
 
 
 ## #162 — a peer TOOK BACK a move: mirror the take-back so the drop's chalk + inch
@@ -1672,21 +1702,28 @@ func take_remote_round_start_state() -> Dictionary:
 	return state
 
 
-## RPC: Sync "Sort Table" (reset every unit to its import state + positions). The receiver re-runs
-## the reset LOCALLY — each model's import_position is part of the synced game-unit state, so both
-## peers land identically. A command (not a position batch) so the status/wound/marker reset
-## mirrors too. The handler runs sort_table(broadcast=false) to avoid an echo loop.
+## RPC: "Sort Table" (reset every unit to its import state + positions). It counts for the whole table, so the HOST gives its
+## place in the order: from a guest it is a wish (`ask_for_sort`), and only the host's own word sorts a guest's table. What fell
+## before that word is back at every table, what falls after it is off. The receiver re-runs the reset LOCALLY: each model's
+## import_position is part of the synced game-unit state, and the status/wound/marker reset mirrors too.
+## The host's word says `asked_by` whom (a peer, 0: by nobody), whether it has `sorted` or refused, and the number `nr` that wish came with.
 @rpc("any_peer", "call_remote", "reliable")
-func sync_sort_table() -> void:
-	remote_sort_table_received.emit()   # what the hand gives back in there is from before the sort
-	table_number.sorts += 1
+func sync_sort_table(asked_by: int = 0, sorted: bool = true, nr: int = 0) -> void:
+	if is_host or _get_sender() == HOST_PEER_ID:
+		remote_sort_table_received.emit(asked_by, sorted, nr)   # what the hand gives back in there is from before the sort
+		table_number.sorts += int(sorted and not is_host)   # the host counts in its answer
 
 
-## Broadcast a Sort Table action to all peers.
-func broadcast_sort_table() -> void:
+## A guest's Sort Table. False when it does not go out: the link is down.
+func ask_for_sort(nr: int) -> bool:
+	return send_command("rpc", {"m": "sync_sort_table", "a": [0, true, nr]}, HOST_PEER_ID)
+
+
+## The host's word to all peers: it has sorted its table, or not. While it handles a guest's wish, that guest is the sender.
+func broadcast_sort_table(sorted := true, nr := 0) -> void:
 	if is_multiplayer_active():
-		_remote_call("sync_sort_table", [], 0)
-		table_number.sorts += 1
+		_remote_call("sync_sort_table", [_get_sender(), sorted, nr], 0)
+		table_number.sorts += int(sorted)
 
 
 func _reanimation_refusal(unit_id: String, restored: Array) -> String:
@@ -1915,6 +1952,10 @@ func sync_unit_visible(unit_id: String, is_visible: bool, in_reserve: bool) -> v
 		remote_unit_visibility_updated.emit(game_unit, is_visible, in_reserve)
 
 
+## Host: the player of `peer` says this unit has been deployed where it stands.
+signal guest_deployed_unit(game_unit: GameUnit, peer: int)
+
+
 ## RPC: apply a HIDDEN per-unit state delta (see broadcast_unit_property). `value == null` erases
 ## the key. Deliberately emits NO signal: every reader of these keys is a PURE reader that asks
 ## unit_properties at the moment it needs the number (move_bands_for_props, shooting_range_bonus,
@@ -1927,6 +1968,11 @@ func sync_unit_property(unit_id: String, key: String, value: Variant) -> void:
 
 	var game_unit = army_manager.get_game_unit_by_id(unit_id)
 	if game_unit:
+		# Where a unit was deployed comes from the host alone. A guest's message only says that it was: its spots are not read.
+		if key == VanguardPlacement.FROM and _get_sender() > HOST_PEER_ID:
+			if is_host:
+				guest_deployed_unit.emit(game_unit, _get_sender())
+			return
 		if value == null:
 			game_unit.unit_properties.erase(key)
 		else:
@@ -2611,6 +2657,11 @@ func is_local_ready() -> bool:
 	return _local_ready
 
 
+## Whoever sits in this seat only watches: the game neither waits for them nor asks them.
+func watches(seat: int) -> bool:
+	return seat_is_watcher.is_valid() and bool(seat_is_watcher.call(seat))
+
+
 ## The player slots currently seated at the table: the host plus every VALIDATED
 ## connected guest's canonical slot. This is the set that must all be ready before play begins.
 ## Host-side (a guest has no roster) — deterministic (sorted).
@@ -2619,7 +2670,7 @@ func seated_slots() -> Array:
 	for p in connected_peers:
 		if validated_peers.get(p, false):
 			var s: int = slot_for_peer(p)
-			if seat_is_watcher.is_valid() and bool(seat_is_watcher.call(s)):
+			if watches(s):
 				continue
 			if not slots.has(s):
 				slots.append(s)
@@ -2651,9 +2702,9 @@ func all_players_ready() -> bool:
 
 
 ## The battle does not start without a player whose connection is lost until their table stands again (`seat_is_settled`) or
-## the time is over and nobody is there. Lost once more before that: the time counts on.
+## the time is over and nobody is there. Lost once more before that: the time counts on. Who only watches is no absence.
 func _wait_for_seat(slot: int) -> void:
-	if not is_host or not is_inside_tree():
+	if not is_host or not is_inside_tree() or watches(slot):
 		return
 	var since: int = seats_away.get_or_add(slot, Time.get_ticks_msec())
 	ready_state_changed.emit(false, ready_count(), seated_slots().size())
