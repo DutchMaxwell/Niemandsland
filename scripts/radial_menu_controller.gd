@@ -1006,6 +1006,8 @@ func _solo_activation_rules(unit: GameUnit, commit := "") -> bool:
 	if main_node != null and main_node.has_method("core_door_refused") and main_node.call("core_door_refused", unit):
 		return false
 	if commit != "":
+		if RegimentExitTable.no_room(main_node, unit, army_manager.transport_of(unit)):   # it stays aboard: nothing begins, nothing is spent
+			return false
 		CoreActivation.note_commit(main_node, unit, commit)   # one-core P3 step 68 (O16): the unit leaves its transport - Cancel is gone
 	if main_node != null and main_node.has_method("begin_activation"):
 		await main_node.call("begin_activation", unit)

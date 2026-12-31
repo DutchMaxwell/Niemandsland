@@ -179,7 +179,12 @@ func test_a_block_without_room_stays_aboard(seat: String, test_parameters := [["
 	var before := _tray().global_transform
 	_wall_in()
 	if seat == "H":
-		await _get_out()
+		assert_bool(await _t.start(_guards)).is_true()
+		await _t.main.radial_menu_controller._on_action_selected("unload_cargo_0", {"cargo_units": [_guards]})   # the wheel's Unload
+		assert_bool(CoreActivation.can_cancel(_guards.unit_id)).override_failure_message("the refused exit took Cancel away").is_true()
+		assert_bool(_guards.is_activated).is_false()
+		for key: String in ["disembarked_round", "exit_move_round", "moved_round", "act_moved_round"]:
+			assert_int(int(_guards.unit_properties.get(key, -1))).override_failure_message(key).is_equal(-1)
 	else:
 		_t.unit("aofr", 1, "Target", 1, 18, 30.0, 0.0)
 		assert_bool(_t.main.solo_controller._act_disembark(_guards).get("disembarked", true)).is_false()

@@ -41,33 +41,48 @@ static func _carrier(transport: GameUnit) -> ModelInstance:
 
 ## The way out by choice, a player's or the computer's: `stand`, and without room the reason in the battle log and on the toast.
 static func leave(main, unit: GameUnit, transport: GameUnit, toward := Vector3.INF) -> Array:
-	var spots := stand(main, unit, transport, toward)
-	if spots.is_empty() and main != null:
-		var why := "%s stays inside %s: there is no room for the whole block fully within 6\" of it (%s)." % [
-			unit.get_name(), transport.get_name(), OPRApiClient.rules_cite(RulesRegistry.system_of_unit(unit))]
-		main._log_rule_event(BattleLog.Category.MOVEMENT, why)
-		main._show_toast(why)
-	return spots
+	return [] if no_room(main, unit, transport, toward) else stand(main, unit, transport, toward)
 
 
-## Stands `unit`'s block beside `transport`: the tray moves there, and the spots of its models come back in the chain's order.
-## The rules leave the front after an exit open: the computer looks `toward` its enemy first, then comes the front the tray
-## has, then a quarter turn. [] = no room anywhere, nothing moves.
-static func stand(main, unit: GameUnit, transport: GameUnit, toward := Vector3.INF) -> Array:
+## Does `unit`'s block have to stay inside `transport`? Then the log and the toast say why. Nothing moves.
+static func no_room(main, unit: GameUnit, transport: GameUnit, toward := Vector3.INF) -> bool:
+	if main == null or transport == null or not is_block(main.opr_army_manager, unit) or not first_spot(main, unit, transport, toward).is_empty():
+		return false
+	var why := "%s stays inside %s: there is no room for the whole block fully within 6\" of it (%s)." % [
+		unit.get_name(), transport.get_name(), OPRApiClient.rules_cite(RulesRegistry.system_of_unit(unit))]
+	main._log_rule_event(BattleLog.Category.MOVEMENT, why)
+	main._show_toast(why)
+	return true
+
+
+## Where `unit`'s block could stand beside `transport`: the core's answer with the "yaw" of its front, {} without room. The rules
+## leave the front after an exit open: the computer looks `toward` its enemy first, then comes the front the tray has, then a
+## quarter turn.
+static func first_spot(main, unit: GameUnit, transport: GameUnit, toward := Vector3.INF) -> Dictionary:
 	if main == null or not is_block(main.opr_army_manager, unit) or _carrier(transport) == null:
-		return []
-	var tray := main.opr_army_manager.regiments[unit.unit_id].tray as RegimentTray
+		return {}
 	var from := carrier_place(transport)
-	var fronts := [tray.global_rotation.y, tray.global_rotation.y + PI / 2]
+	var yaw: float = main.opr_army_manager.regiments[unit.unit_id].tray.global_rotation.y
+	var fronts := [yaw, yaw + PI / 2]
 	if toward != Vector3.INF:
 		fronts.push_front(atan2(toward.x - from.x, toward.z - from.z))
 	for front: float in fronts:
 		var reply := ask(main, unit, transport, front)
 		if reply.get("fits", false):
-			tray.global_rotation.y = front
-			tray.global_position = Vector3(reply["at"].x, from.y, reply["at"].y)
-			return (reply["slots"] as Array).map(func(s: Array) -> Vector3: return tray.to_global(Vector3(s[0], 0.0, s[1])))
-	return []
+			return reply.merged({"yaw": front})
+	return {}
+
+
+## Stands `unit`'s block at that spot: the tray moves there, and the places of its models come back in the chain's order. [] = no
+## room anywhere, nothing moves.
+static func stand(main, unit: GameUnit, transport: GameUnit, toward := Vector3.INF) -> Array:
+	var spot := first_spot(main, unit, transport, toward)
+	if spot.is_empty():
+		return []
+	var tray := main.opr_army_manager.regiments[unit.unit_id].tray as RegimentTray
+	tray.global_rotation.y = spot["yaw"]
+	tray.global_position = Vector3(spot["at"].x, carrier_place(transport).y, spot["at"].y)
+	return (spot["slots"] as Array).map(func(s: Array) -> Vector3: return tray.to_global(Vector3(s[0], 0.0, s[1])))
 
 
 static func query(main, unit: GameUnit, transport: GameUnit, yaw: float, at := Vector2.INF) -> Dictionary:
