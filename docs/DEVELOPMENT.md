@@ -77,7 +77,7 @@ The overview of all test layers, with what each proves and which CI job runs it,
 Build the rules core and import first ([Build the rules core](#build-the-rules-core)), then:
 
 ```bash
-# all suites: several hours in one process (CI splits them into 18 shards); -c keeps going after a
+# all suites: several hours in one process (CI splits them into 21 shards); -c keeps going after a
 # failure, so the report shows every failing case
 timeout 6h godot --headless --path . -s res://addons/gdUnit4/bin/GdUnitCmdTool.gd \
   --ignoreHeadlessMode -c -a res://test
