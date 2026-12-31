@@ -28,10 +28,23 @@ pub(crate) struct Past { pub drop: Drop, pub detour: bool, pub lines: Vec<LogLin
 /// asked. `Err`: the unit in the way. Without `enforce` no way is changed or refused, only named. `allowed` judges the drop with the ways
 /// found so far: a way it refuses (too long for this model, Difficult ground, a climb) is none. So is a way that asks for a throw the drawn
 /// one does not ask for (`throws_of`): a ruin costs one only on a way of more than 6", a gap where a skirmish model jumps. Then the ground
-/// that costs it is shut, and only when that leaves no way either the next closer one is tried. One model is looked at after the other: a
-/// way that is only free once a later model has left its own is not found, and the player who sees it draws it.
+/// that costs it is shut, and only when that leaves no way either the next closer one is tried. One model is looked at after the other,
+/// while the later ones walk as drawn: one of them in Difficult ground holds all to 6". Where that leaves no way, all are looked for once
+/// more, each while the later ones have not moved and round the ground that costs first, and the whole drop is judged at the end.
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn ask(statics: &[UnitStatic], state: &State, moved: &State, si: usize, seams: Seams, t: &Terrain, drop: &Drop, enforce: bool, allowed: impl Fn(&Drop) -> bool) -> Option<Result<Past, usize>> {
+    let look = |apart| look(statics, state, moved, si, seams, t, drop, enforce, &allowed, apart);
+    match look(false) {
+        // Who is in the way even then is named; where only the whole drop does not hold, the unit of the first look.
+        Some(Err(v)) if drop.placed.len() > 1 => Some(look(true)?.and_then(|past| if allowed(&past.drop) { Ok(past) } else { Err(v) })),
+        told => told,
+    }
+}
+
+/// `ask`, once. `apart`: a way is judged while the later models have not moved, and of those with as much room the one that shuts most is
+/// tried first.
+#[allow(clippy::too_many_arguments)]
+fn look(statics: &[UnitStatic], state: &State, moved: &State, si: usize, seams: Seams, t: &Terrain, drop: &Drop, enforce: bool, allowed: &impl Fn(&Drop) -> bool, apart: bool) -> Option<Result<Past, usize>> {
     if !crate::acts::rule_on(seams.rules_epoch, crate::acts::PENDING_EPOCH_WAY_PAST_UNITS) || drop.pose.is_some() || crate::regiment::block(state, si).is_some() {
         return None;
     }
@@ -74,13 +87,22 @@ pub(crate) fn ask(statics: &[UnitStatic], state: &State, moved: &State, si: usiz
             let most = walk.bands.mover(*m).max(free.bands.mover(*m)) + PLAYER_DROP_SLACK_IN;
             let drawn = past.drop.trails[i].clone();
             let asked = throws_of(state, si, seams, t, &past.drop, i);
+            let judged = |way: &Drop| {
+                let mut way = way.clone();
+                for j in (i + 1..way.placed.len()).filter(|_| apart) {
+                    way.placed[j] = still.placed[j];
+                    way.trails[j].clear();
+                }
+                allowed(&way)
+            };
             // Where only the inch is missed, no way that misses it too takes the place of the drawn one.
             let found = if crossed.is_empty() { &rooms[..1] } else { rooms }.iter().find_map(|&by| {
                 let ways = |shut| round(t, &way, r, state.radii[m.unit][m.model] / IN2M, most, &room(by), shut);
-                (0..4).map_while(ways).find(|found| {
+                let fits = |found: &Vec<P>| {
                     past.drop.trails[i] = gone.iter().chain(found).map(|q| q.map(|v| v * IN2M)).collect();
-                    allowed(&past.drop) && throws_of(state, si, seams, t, &past.drop, i).iter().all(|n| asked.iter().any(|a| n.0 == a.0 && n.1 <= a.1))
-                })
+                    judged(&past.drop) && throws_of(state, si, seams, t, &past.drop, i).iter().all(|n| asked.iter().any(|a| n.0 == a.0 && n.1 <= a.1))
+                };
+                if apart { (0..4).rev().filter_map(ways).find(fits) } else { (0..4).map_while(ways).find(fits) }
             });
             match (found, crossed.first()) {
                 (Some(found), _) => {

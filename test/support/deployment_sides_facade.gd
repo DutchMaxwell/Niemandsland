@@ -36,3 +36,16 @@ static func push_state_to(main: Node, peer: int) -> void:
 
 static func receive_state(main: Node, state: Dictionary) -> void:
 	await main._rpc_sync_game_state(state)
+
+
+## What Re-Deployment asks the computer for: its markers and the units with a recorded set-up zone.
+## The loaded file could not say where the guide stood.
+static func loaded_guide_lost(main: Node) -> bool:
+	return main._checkpoint.lost
+
+
+static func computer_memory(main: Node) -> Array:
+	var sc: SoloController = main.solo_controller
+	var ids: Array = sc._deploy_zone_of.keys().map(func(u: GameUnit) -> String: return u.unit_id)
+	ids.sort()
+	return [sc._deploy_objectives.duplicate(), ids]
