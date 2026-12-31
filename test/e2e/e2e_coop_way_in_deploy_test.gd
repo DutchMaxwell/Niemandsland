@@ -7,6 +7,7 @@ const ParityTable := preload("res://test/parity/parity_table.gd")
 const DeployFacade := preload("res://test/support/coop_deploy_facade.gd")
 const WayIn := preload("res://test/support/coop_wayin_facade.gd")
 const RollOff := preload("res://test/support/roll_off_facade.gd")
+const Sides := preload("res://test/support/deployment_sides_facade.gd")
 const PRACTICE := "res://assets/tutorial/tutorial_army_p%d.json"
 const SAVE := "user://resumed_coop_guide_test.nml"
 const INCH := 0.0254
@@ -380,6 +381,58 @@ func test_a_guide_saved_on_a_coop_host_resumes_on_a_fresh_table(winner_is_ai: bo
 	var logs := "\n".join(fresh.battle_log.entries().map(func(e: Dictionary) -> String: return str(e["text"])))
 	assert_bool(logs.contains("NACHTMAHR won the roll-off — it takes the first turn")) \
 		.override_failure_message("who opens").is_equal(winner_is_ai)
+	DirAccess.remove_absolute(ProjectSettings.globalize_path(SAVE))
+
+
+## Saved with computer units still to drop: the fresh host and the returning guest stand at the same step, and the
+## computer's order stays in the file.
+func test_a_coop_guide_saved_between_two_drops_goes_on() -> void:
+	var pair := await _boot_pair()
+	var hmain: Node = pair["hmain"]
+	var gmain: Node = pair["gmain"]
+	for main: Node in [hmain, gmain]:
+		main.solo_ai_slots = {3: true}
+		main.solo_coop_table = true
+	hmain.table.setup_table(Vector2(6, 4))
+	for seat: Array in [[1, 1], [2, 1], [3, 2]]:
+		await _army(hmain, seat[0], seat[1])
+	await get_tree().create_timer(OPRArmyManager.TRAY_DROP_DURATION + 0.3).timeout
+	SoloHarness.start(hmain, [3], 1)
+	SoloHarness.instant(hmain)
+	SoloHarness.fast(hmain)
+	DeployFacade.start_deploy_pressed(hmain)
+	await E2EBoot.settle(get_tree(), 4)
+	DeployFacade.deploy_fsm(hmain).merge({"phase": "side", "winner_is_ai": true}, true)
+	await RollOff.new(hmain).begin_side(true)   # the computer drops first, then it is the players' turn
+	await E2EBoot.settle(get_tree(), 6)
+	var pending := SoloHarness.controller(hmain).deploy_pending()
+	assert_int(pending).is_greater(0)
+	var strip := RollOff.new(gmain).strip_text()
+	assert_int(hmain.save_manager.save_game(SAVE)).is_equal(OK)
+
+	DeployFacade.set_deploy_fsm(gmain, {})   # the guest was away
+	var fresh := await _fresh_host(pair["gnet"])
+	SoloController.ai_deploy_edge = ""
+	await SoloHarness.load_file(fresh, SAVE)
+	await get_tree().create_timer(OPRArmyManager.TRAY_DROP_DURATION + 0.3).timeout
+	SoloHarness.instant(fresh)
+	SoloHarness.fast(fresh)
+	Sides.push_state_to(fresh, 42)
+	await E2EBoot.settle(get_tree(), 6)
+	assert_str(str(DeployFacade.deploy_fsm(gmain).get("phase", ""))).is_equal("main")
+	assert_int(int(DeployFacade.deploy_fsm(gmain).get("step", -1))).is_equal(int(DeployFacade.deploy_fsm(fresh)["step"]))
+	assert_str(RollOff.new(gmain).strip_text()).override_failure_message("the guest's strip").is_equal(strip)
+	var side := 1.0 if SoloController.ai_deploy_edge == "neg_z" else -1.0
+	var mine: GameUnit = fresh.opr_army_manager.get_game_units_for_player(1)[0]
+	for i in mine.models.size():
+		(mine.models[i] as ModelInstance).node.global_position = Vector3(-0.6 + (i % 5) * 0.045, 0.0, side * (0.42 + (i / 5) * 0.045))
+	RollOff.new(fresh).human_done_one()
+	await E2EBoot.settle(get_tree(), 6)
+	assert_int(SoloHarness.controller(fresh).deploy_pending()).is_equal(pending - 1)
+	var wire := var_to_str(_tables.back()["net"].sent)
+	assert_str(wire).contains("coop_room_state")
+	for word: String in ['"queue"', '"setup"', "scout_queue", '"occupied"']:
+		assert_str(wire).override_failure_message("%s went over the wire" % word).not_contains(word)
 	DirAccess.remove_absolute(ProjectSettings.globalize_path(SAVE))
 
 

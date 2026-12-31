@@ -423,17 +423,27 @@ func test_a_block_without_room_stays_aboard(seat: String, test_parameters := [["
 	assert_float(_tray().global_rotation.y).is_equal_approx(before.basis.get_euler().y, 0.001)
 
 
-## The other table gets the block with its front inside the one message of the exit: no pose and no model on its own.
-func test_the_partners_table_shows_the_same_block() -> void:
-	await _aboard("O")
+## The other table gets the block with its front inside the one message of the exit: no pose and no model on its own. Beside a wreck it
+## has put the block down already when that message comes, behind the wounds.
+func test_the_partners_table_shows_the_same_block(wreck: bool, test_parameters := [[false], [true]]) -> void:
+	await _aboard("O", false, true)
+	_t.main.opr_army_manager.network_manager = _t.net   # tells the wounds of a unit on a tray
 	_t.net.wire.clear()
-	await _get_out()
+	if wreck:
+		Transport.destroy(_t.main, _wagon)
+		await Boot.settle(get_tree(), 4)
+	else:
+		await _get_out()
 	var calls: Array = _t.net.wire.filter(func(f: Dictionary) -> bool: return f.p is Dictionary and f.p.has("m")).map(func(f: Dictionary) -> Array: return [f.p.m, f.p.a])
 	var exits := calls.filter(func(c: Array) -> bool: return c[0] == "sync_unit_embark")
 	assert_array(exits).override_failure_message(str(calls)).has_size(1)
 	assert_array(calls.filter(func(c: Array) -> bool: return str(c[0]).begins_with("sync_move") or c[0] == "sync_regiment_pose")).is_empty()
+	if wreck:
+		var order := calls.map(func(c: Array) -> String: return c[0])
+		assert_int(order.find("sync_regiment_wounds")).override_failure_message(str(order)).is_between(0, order.find("sync_unit_embark"))
 	var here := _tray().global_transform
-	_t.main.opr_army_manager.set_unit_embarked(_guards, _wagon, true)   # as the other table stands before it hears of the exit
+	if not wreck:   # as the other table stands before it hears of the exit
+		_t.main.opr_army_manager.set_unit_embarked(_guards, _wagon, true)
 	_tray().global_transform = Transform3D(Basis(Vector3.UP, 1.0), Vector3.ZERO)
 	for exit: Array in exits:
 		_t.net.callv("sync_unit_embark", exit[1])

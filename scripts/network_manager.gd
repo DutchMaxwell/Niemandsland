@@ -3524,7 +3524,7 @@ func sync_unit_embark(unit_id: String, transport_id: String, embarked: bool, exi
 			army_manager.set_unit_embarked(unit, tr, true)   # gate re-runs peer-side (idempotent)
 		return
 	army_manager.set_unit_embarked(unit, null, false, Vector3.INF, [] if exit.is_empty() else TransportExit.boarding_spots(unit))
-	move_objects_batch_networked(exit.get("at", []))
+	move_objects_batch_networked(TransportExit.of_the_living(unit, exit.get("at", [])))
 	for pose: Array in exit.get("poses", []):
 		sync_regiment_pose.callv(pose)
 	if not exit.get("start", {}).is_empty():
