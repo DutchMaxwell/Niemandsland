@@ -4983,8 +4983,8 @@ func _hotseat_verb_refused(unit: GameUnit, acting_slot := 0) -> bool:
 
 ## Whether a deployment DROP goes back to where the drag started: one of the dragged `models` cannot physically stand where
 ## it is (`DeployRest`). A drop with no base over the table carries its models back to the tray and stands. Logs the line
-## and toasts; true means the drop commits nothing. `check_only` = only ask: neither moves nor logs.
-func deploy_drop_refused(models: Array, check_only := false) -> bool:
+## and toasts; true means the drop commits nothing.
+func deploy_drop_refused(models: Array) -> bool:
 	if not _human_deployment() and str(_solo_deploy_fsm.get("phase", "done")) == "done":
 		return false
 	var own := models.filter(func(m: ModelInstance) -> bool: return m != null and m.unit != null and not _solo_is_ai_unit(m.unit))
@@ -4992,7 +4992,7 @@ func deploy_drop_refused(models: Array, check_only := false) -> bool:
 		return false
 	var bad := DeployRest.breaks(self)
 	var stuck := own.filter(func(m: ModelInstance) -> bool: return bad.has(m))
-	if not stuck.is_empty() and not check_only:
+	if not stuck.is_empty():
 		_warn_table_rule("⚠ %s %s; the drop goes back" % [(stuck[0].unit as GameUnit).get_name(), bad[stuck[0]][1]])
 	return not stuck.is_empty()
 
@@ -11405,6 +11405,10 @@ func solo_begin_cast(unit: GameUnit) -> void:
 		entries.append({"entry": e, "text": str(live_text.get(sp_name, "")), "tried": already,
 			"payers": prices[int(e.get("threshold", 1))],
 			"enabled": (not already) and not (prices[int(e.get("threshold", 1))] as Array).is_empty()})   # the core prices it and reports tried spells
+	var pick_bearer := -1
+	if member == unit and unit.caster_group_eligible() and not CoreActivation.session_open(unit.unit_id) \
+			and CasterGroupPick.caster_model(unit) < 0:
+		pick_bearer = CasterGroupPick.ask_caster(self, unit)
 	var picker := SpellPickerDialog.new()
 	add_child(picker)
 	var spell_lesson := _scenario_mode and _scenario_chapter == "S-SPELL"
@@ -11418,7 +11422,7 @@ func solo_begin_cast(unit: GameUnit) -> void:
 	var sides: Dictionary = _solo_cast_sides(unit)
 	var cands: Array = []
 	for foe in ((sides["foes"] as Array) if not (sides["foes"] as Array).is_empty() else [0]):
-		for c in solo_controller.spell_candidates(unit, entry, int(sides["own"]), int(foe)):
+		for c in solo_controller.spell_candidates(unit, entry, int(sides["own"]), int(foe), member, pick_bearer):
 			if not cands.has(c):
 				cands.append(c)
 	# Wave 4: name the ONE thing Extended Buff Range does not do, at the moment it would matter.
@@ -11444,10 +11448,12 @@ func solo_begin_cast(unit: GameUnit) -> void:
 	var cand_rings: Array = []
 	for cu in cands:
 		cand_rings.append(_solo_spawn_pulse_ring(solo_controller.unit_centre(cu), ring_col))
-	_solo_target_mode = {"unit": unit, "cast_entry": entry, "cast_member": member,
+	_solo_target_mode = {"unit": unit, "cast_entry": entry, "cast_member": member, "cast_bearer": pick_bearer,
 		"cast_valid": cands, "cast_rings": cand_rings}
 	if range_ring_controller != null and range_ring_controller.has_method("show_spell_preview"):
-		range_ring_controller.show_spell_preview(_solo_unit_nodes(unit), float(entry.get("range_in", 0)))
+		var ring_member: GameUnit = member if member != unit else unit
+		range_ring_controller.show_spell_preview(_solo_caster_nodes(ring_member, pick_bearer if ring_member == unit else -1),
+			float(entry.get("range_in", 0)))
 	if battle_log != null:
 		battle_log.log_event(BattleLog.Category.GENERAL, cast_pick_prompt(unit.get_name(), side, str(entry.get("name", "?")), cands.size()))
 
@@ -12481,6 +12487,14 @@ func _solo_unit_nodes(unit: GameUnit) -> Array:
 		if node != null and is_instance_valid(node):
 			out.append(node)
 	return out
+
+
+## The nodes a spell-range preview is drawn around: the chosen Caster Group caster alone once one is named.
+func _solo_caster_nodes(unit: GameUnit, chosen := -1) -> Array:
+	var bearer := CasterGroupPick.bearer_model(unit, chosen)
+	if bearer != null and bearer.node != null and is_instance_valid(bearer.node):
+		return [bearer.node]
+	return _solo_unit_nodes(unit)
 
 
 ## Ray-pick the unit under the cursor (models carry meta "game_unit"; trays resolve via their regiment).
@@ -21837,7 +21851,7 @@ func deploy_spot_break(gu: GameUnit) -> String:
 
 
 ## One base as the core's deployment judge reads it: [x_m, z_m, radius_m, oval, semi_x_m, semi_z_m, yaw, square], or []
-## without a live node. A regiment's model stands on a square base turned with its tray.
+## without a live node. A regiment's model stands on a square base turned with its tray, and so does a Hero that has joined it.
 func _judged_base(mi: ModelInstance) -> Array:
 	if mi == null or mi.node == null or not is_instance_valid(mi.node):
 		return []
@@ -21845,7 +21859,7 @@ func _judged_base(mi: ModelInstance) -> Array:
 	var shape := SeparationChecker.shape_for_model(mi)
 	var oval := shape != null and shape.kind == SeparationChecker.BaseShape.Kind.OVAL
 	var gu := mi.unit as GameUnit
-	if gu != null and opr_army_manager.regiments.has(gu.unit_id):   # the tray's own base size (RegimentTray.collect_members)
+	if gu != null and opr_army_manager.regiments.has(_solo_combat_unit(gu).unit_id):   # the tray's own base size (RegimentTray.collect_members)
 		return [p.x, p.z, SoloController.model_base_radius_m(mi), false, float(gu.unit_properties.get("base_width_mm", 25)) * 0.0005,
 			float(gu.unit_properties.get("base_depth_mm", 25)) * 0.0005, mi.node.global_rotation.y, true]
 	return [p.x, p.z, SoloController.model_base_radius_m(mi), oval, shape.semi_x if oval else 0.0,
