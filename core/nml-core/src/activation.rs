@@ -3,7 +3,7 @@
 //! `step_activation`, which resolves the activation through the step API.
 
 use crate::acts::{rule_on, EPOCH_94_PARITY_BATCH};
-use crate::dice::{CastDebits, CastPayments, FreeChoice, TakedownModel, Tray};
+use crate::dice::{CastDebits, CastMark, CastPayments, FreeChoice, TakedownModel, Tray};
 use crate::gate::INCHES_TO_METERS;
 use crate::io::{Action, Seams, SplitShot};
 use crate::landing::Landing;
@@ -17,7 +17,7 @@ use crate::rng::GodotRng;
 use crate::sim::{band_parts, standing_member, ReanimationSkip, resolve_stochastic_tray_on_board, BandParts, Cover, ADVANCE, CHARGE, HOLD, REANIMATION_CHOICE, REPOSITION, RUSH};
 use crate::start_rolls::StartInches;
 use crate::state::State;
-use crate::step::{step_with_check, Step};
+use crate::step::{step_with_check, step_with_check_mark, Step};
 use crate::terrain::{is_difficult, Terrain};
 use crate::unit::UnitStatic;
 
@@ -146,7 +146,7 @@ pub enum ActStep {
     /// `landings` are only those before the starved draw. `owner` is the rolling unit's name (a label), `owner_key`
     /// its roster key (who rolls; "" when the core cannot tell, see `owner_key_of`). `strike` as `Feed::strike_roll` says it.
     /// `caster_slot` is the bearer the cast row rolled from; `caster_model` its 1-based card number when the board supplied one.
-    NeedRoll { index: usize, faces: usize, kind: &'static str, count: i64, target: i64, owner: String, owner_key: String, caster_slot: Option<usize>, caster_model: Option<i64>, strike: Option<usize>, lines: Vec<LogLine>, line_casters: Vec<Option<String>>, landings: Vec<Landing> },
+    NeedRoll { index: usize, faces: usize, kind: &'static str, count: i64, target: i64, owner: String, owner_key: String, caster_slot: Option<usize>, caster_model: Option<i64>, strike: Option<usize>, lines: Vec<LogLine>, line_casters: Vec<Option<String>>, landings: Vec<Landing>, cast_over: Option<usize>, cast_landings: Option<usize> },
     /// The activation is open and waits for the next input.
     Open,
     /// P4.0-5 / CC-9a: the core needs one answer before it can resolve (`option: ""` asked). `id` and every
@@ -154,7 +154,7 @@ pub enum ActStep {
     /// `owner` is the roster key of the unit whose side answers. `lines` and `landings` are only those before
     /// the choice point (cumulative, like `NeedRoll`). `wounds` = how many an allocation the core opened itself places, else 0.
     /// Answer with `Input::Choice { id, option }`; `auto` = no answer to a question the core opened itself: its own pick stands.
-    NeedChoice { id: String, options: Vec<String>, owner: String, wounds: i64, deadly: Vec<i64>, lines: Vec<LogLine>, line_casters: Vec<Option<String>>, landings: Vec<Landing>, parry: Option<Box<crate::parry_choice::Question>>, payers: Vec<(String, i64)> },
+    NeedChoice { id: String, options: Vec<String>, owner: String, wounds: i64, deadly: Vec<i64>, lines: Vec<LogLine>, line_casters: Vec<Option<String>>, landings: Vec<Landing>, parry: Option<Box<crate::parry_choice::Question>>, payers: Vec<(String, i64)>, cast_over: Option<usize>, cast_landings: Option<usize> },
     /// Input `index` breaks an order rule; `reason` is the sentence the player sees.
     Refused { index: usize, reason: String },
     /// The activation was cancelled before its first die; the state is untouched
@@ -164,7 +164,7 @@ pub enum ActStep {
     /// knows it diverged from the table says so; `[]` on a fully ported volley. `revived`: each casualty Reanimation stood back
     /// up, `(member unit, casualty ordinal at the start)` in restore order (`ShootResult.revived`, `restored_of`). `volley_fired`:
     /// a weapon rolled attacks at a declared target, or in a strike of the move (`ShootResult.struck`): the unit has shot.
-    Done { state: State, lines: Vec<LogLine>, line_casters: Vec<Option<String>>, landings: Vec<Landing>, unported: Vec<&'static str>, revived: Vec<(usize, usize)>, reanimation_skip: Option<ReanimationSkip>, volley_fired: bool, speed_move: Option<i64> },
+    Done { state: State, lines: Vec<LogLine>, line_casters: Vec<Option<String>>, landings: Vec<Landing>, unported: Vec<&'static str>, revived: Vec<(usize, usize)>, reanimation_skip: Option<ReanimationSkip>, volley_fired: bool, speed_move: Option<i64>, cast_over: Option<usize>, cast_landings: Option<usize> },
 }
 
 /// The order rules, checked in their numbered order on each input; the error
@@ -2092,7 +2092,7 @@ fn step_recorded(statics: &[UnitStatic], state: &State, unit: &str, terrain: &Te
             .and_then(|(u, spell, _)| moved.buffs[u].iter().position(|b| *b.name == *spell).map(|i| (u, i, moved.buffs[u].remove(i))));
         let rest: Vec<Input> = std::iter::once(Input::Begin).chain(t[casts..].iter().cloned()).collect();
         return match step_recorded(statics, &moved, unit, terrain, seams, &rest, enforce, check, shots) {
-            ActStep::Done { state: mut s, mut lines, mut line_casters, landings, unported, revived, reanimation_skip, volley_fired, speed_move } => {
+            ActStep::Done { state: mut s, mut lines, mut line_casters, landings, unported, revived, reanimation_skip, volley_fired, speed_move, cast_over, cast_landings } => {
                 let said = s.lent_late.len() > state.lent_late.len(); // a rule for the start of the activation: its line is there
                 if left_start(state, si, &t[..casts]) {
                     s.bands[si] = state.bands[si];
@@ -2111,7 +2111,7 @@ fn step_recorded(statics: &[UnitStatic], state: &State, unit: &str, terrain: &Te
                 for &u in &chain {
                     s.positions[u] = back_to_start(&s.positions[u], &moved.positions[u], &state.positions[u]);
                 }
-                ActStep::Done { state: s, lines, line_casters, landings, unported, revived, reanimation_skip, volley_fired, speed_move }
+                ActStep::Done { state: s, lines, line_casters, landings, unported, revived, reanimation_skip, volley_fired, speed_move, cast_over, cast_landings }
             }
             ActStep::Refused { index, reason } => ActStep::Refused { index: if index == 0 { 0 } else { index + casts - 1 }, reason },
             other => other,
@@ -2374,7 +2374,7 @@ fn step_recorded(statics: &[UnitStatic], state: &State, unit: &str, terrain: &Te
             return ActStep::Refused { index: i, reason: format!("the open choice is {want}, not {id}") };
         }
         if option.is_empty() {
-            return ActStep::NeedChoice { id: want, options, owner, wounds: 0, deadly: Vec::new(), lines: Vec::new(), line_casters: Vec::new(), landings: Vec::new(), parry: None, payers: Vec::new() };
+            return ActStep::NeedChoice { id: want, options, owner, wounds: 0, deadly: Vec::new(), lines: Vec::new(), line_casters: Vec::new(), landings: Vec::new(), parry: None, payers: Vec::new(), cast_over: None, cast_landings: None };
         }
         let model = if let Some(hero) = option.strip_prefix("hero:").filter(|_| listed).and_then(|k| state.roster.index.get(k)) {
             TakedownModel::Hero(*hero)
@@ -2538,6 +2538,7 @@ fn step_recorded(statics: &[UnitStatic], state: &State, unit: &str, terrain: &Te
     let reached_casters = std::cell::RefCell::new(Vec::new());
     let cast_refused = std::cell::RefCell::new(None);
     let reached_shots = std::cell::RefCell::new(Vec::new());
+    let reached_cast_over = std::cell::Cell::new(None::<CastMark>);
     let run = |statics: &[UnitStatic]| {
         let resolve = |tray: &mut Tray| {
             tray.committed_move = Some(if exited { ADVANCE }
@@ -2596,9 +2597,12 @@ fn step_recorded(statics: &[UnitStatic], state: &State, unit: &str, terrain: &Te
             *reached_casters.borrow_mut() = tray.stamped_line_casters();
             out
         };
-        step_with_check(&faces, check, resolve, |r| r.as_ref().map_or(&[][..], |(_, s)| s.rolls.as_slice()))
+        let (step, over) = step_with_check_mark(&faces, check, resolve, |r| r.as_ref().map_or(&[][..], |(_, s)| s.rolls.as_slice()));
+        reached_cast_over.set(over);
+        step
     };
     let first = run(statics);
+    let first_over = reached_cast_over.take();
     *shots.borrow_mut() = reached_shots.take();
     let first_casters = reached_casters.take();
     // Every reached choice (interference and wound_alloc) in (draw, reach) order, before the first
@@ -2689,7 +2693,7 @@ fn step_recorded(statics: &[UnitStatic], state: &State, unit: &str, terrain: &Te
         }
     }
     events.sort_by_key(|(at, order, _)| (*at, *order));
-    for (at, _, ev) in events {
+    for (at, order, ev) in events {
         if matches!(&ev, Pending::Ask { id, .. } if automatic.contains(&id)) { continue; }
         if matches!(first, Step::NeedRoll { index, .. } if index < at) {
             continue;
@@ -2702,7 +2706,10 @@ fn step_recorded(statics: &[UnitStatic], state: &State, unit: &str, terrain: &Te
             Pending::Ask { id, options, owner, lines, line_casters, landings, parry, payers } => {
                 let (wounds, deadly) = wound_choices.iter().find(|c| c.id == id).map_or((0, Vec::new()), |c| (c.wounds, c.deadly.clone()));
                 let pad = moved.len();
-                ActStep::NeedChoice { id, options, owner, wounds, deadly, lines: [moved, lines].concat(), line_casters: [vec![None; pad], line_casters].concat(), landings, parry, payers }
+                let over = first_over.filter(|m| m.line <= lines.len() && (m.draw, m.choice) <= (at, order));
+                let cast_over = over.map(|m| m.line + pad);
+                let cast_landings = over.map(|m| m.landings);
+                ActStep::NeedChoice { id, options, owner, wounds, deadly, lines: [moved, lines].concat(), line_casters: [vec![None; pad], line_casters].concat(), landings, parry, payers, cast_over, cast_landings }
             }
         };
     }
@@ -2744,7 +2751,9 @@ fn step_recorded(statics: &[UnitStatic], state: &State, unit: &str, terrain: &Te
             });
             let pad = moved.len();
             let casters: Vec<Option<String>> = first_casters.iter().filter(|(at, _)| *at <= index).map(|(_, c)| c.clone()).collect();
-            ActStep::NeedRoll { index, faces, kind, count, target, owner, owner_key, caster_slot, caster_model, strike, lines: [moved, lines].concat(), line_casters: [vec![None; pad], casters].concat(), landings }
+            let cast_over = first_over.map(|m| m.line + pad);
+            let cast_landings = first_over.map(|m| m.landings);
+            ActStep::NeedRoll { index, faces, kind, count, target, owner, owner_key, caster_slot, caster_model, strike, lines: [moved, lines].concat(), line_casters: [vec![None; pad], casters].concat(), landings, cast_over, cast_landings }
         }
         Step::Refused { reason, .. } => ActStep::Refused { index: t.len(), reason },
         Step::Done(Ok((end, shot)), lines, landings) => {
@@ -2761,7 +2770,9 @@ fn step_recorded(statics: &[UnitStatic], state: &State, unit: &str, terrain: &Te
             }
             let pad = moved.len();
             let casters: Vec<Option<String>> = first_casters.into_iter().map(|(_, c)| c).collect();
-            ActStep::Done { state: end, lines: [moved, lines].concat(), line_casters: [vec![None; pad], casters].concat(), landings, unported: shot.unported, revived: shot.revived, reanimation_skip: None, volley_fired: shot.volley_fired || shot.struck, speed_move: shot.speed_move }
+            let cast_over = first_over.map(|m| m.line + pad);
+            let cast_landings = first_over.map(|m| m.landings);
+            ActStep::Done { state: end, lines: [moved, lines].concat(), line_casters: [vec![None; pad], casters].concat(), landings, unported: shot.unported, revived: shot.revived, reanimation_skip: None, volley_fired: shot.volley_fired || shot.struck, speed_move: shot.speed_move, cast_over, cast_landings }
         }
         Step::Done(Err(u), ..) => ActStep::Refused { index: t.len(), reason: format!("{u:?}") },
     }
@@ -2802,9 +2813,9 @@ fn start_alone(statics: &[UnitStatic], state: &State, unit: &str, terrain: &Terr
     if let [_, _, Input::Choice { id, option }] = t {
         if *id == die {
             return if option.is_empty() && crate::sim::reckless_die_asked(statics, state, si, seams) {
-                ActStep::NeedChoice { id: die, options: vec!["roll".into(), "skip".into()], owner: state.roster.keys[si].clone(), wounds: 0, deadly: Vec::new(), lines: Vec::new(), line_casters: Vec::new(), landings: Vec::new(), parry: None, payers: Vec::new() }
+                ActStep::NeedChoice { id: die, options: vec!["roll".into(), "skip".into()], owner: state.roster.keys[si].clone(), wounds: 0, deadly: Vec::new(), lines: Vec::new(), line_casters: Vec::new(), landings: Vec::new(), parry: None, payers: Vec::new(), cast_over: None, cast_landings: None }
             } else {
-                ActStep::Done { state: state.clone(), lines: Vec::new(), line_casters: Vec::new(), landings: Vec::new(), unported: Vec::new(), revived: Vec::new(), reanimation_skip: None, volley_fired: false, speed_move: None }
+                ActStep::Done { state: state.clone(), lines: Vec::new(), line_casters: Vec::new(), landings: Vec::new(), unported: Vec::new(), revived: Vec::new(), reanimation_skip: None, volley_fired: false, speed_move: None, cast_over: None, cast_landings: None }
             };
         }
     }
@@ -2848,17 +2859,17 @@ fn start_alone(statics: &[UnitStatic], state: &State, unit: &str, terrain: &Terr
     };
     match step_with_check(&faces, check, resolve, |(_, shot, _)| shot.rolls.as_slice()) {
         Step::NeedRoll { index, faces, kind, count, target, owner, caster_slot, caster_model, lines, landings, .. } =>
-            ActStep::NeedRoll { index, faces, kind, count, target, owner, owner_key: state.roster.keys[si].clone(), caster_slot, caster_model, strike: None, line_casters: line_casters_for(&lines), lines, landings },
+            ActStep::NeedRoll { index, faces, kind, count, target, owner, owner_key: state.roster.keys[si].clone(), caster_slot, caster_model, strike: None, line_casters: line_casters_for(&lines), lines, landings, cast_over: None, cast_landings: None },
         Step::Refused { reason, .. } => ActStep::Refused { index: t.len(), reason },
         // A bad answer is refused at its input; an ask the spend reached is NeedChoice with the lines before it; an answer to a choice
         // never opened (it does not matter: one candidate, or successes for all) is refused; an ask never reached is done automatic.
         Step::Done((next, shot, reanimation_skip), lines, landings) => match (answer, reached.take()) {
             (Some((i, _)), Some(FreeChoice { bad: Some(reason), .. })) => ActStep::Refused { index: i, reason },
             (Some((_, None)), Some(FreeChoice { reached: Some((_, owner)), hints, lines, landings, .. })) =>
-                ActStep::NeedChoice { id, options: hints, owner, wounds: 0, deadly: Vec::new(), line_casters: line_casters_for(&lines), lines, landings, parry: None, payers: Vec::new() },
+                ActStep::NeedChoice { id, options: hints, owner, wounds: 0, deadly: Vec::new(), line_casters: line_casters_for(&lines), lines, landings, parry: None, payers: Vec::new(), cast_over: None, cast_landings: None },
             (Some((i, Some(_))), Some(FreeChoice { reached: None, .. })) =>
                 ActStep::Refused { index: i, reason: format!("no Reanimation choice is open in this activation start (got {id})") },
-            _ => ActStep::Done { state: next, line_casters: line_casters_for(&lines), lines, landings, unported: Vec::new(), revived: shot.revived, reanimation_skip, volley_fired: false, speed_move: None },
+            _ => ActStep::Done { state: next, line_casters: line_casters_for(&lines), lines, landings, unported: Vec::new(), revived: shot.revived, reanimation_skip, volley_fired: false, speed_move: None, cast_over: None, cast_landings: None },
         },
     }
 }
