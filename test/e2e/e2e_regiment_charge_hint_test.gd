@@ -19,15 +19,17 @@ func after_test() -> void:
 	_foe = null
 
 
-## Five Guards and their Captain as one block on the table, one enemy `gap_in` ahead of it.
-func _block_facing(gap_in: float, foe_rules: Array = []) -> void:
+## Five Guards and their Captain as one block on the table, one enemy `gap_in` ahead of it. The Guards have Versatile
+## Reach, the Captain has it too with `captain_reaches`.
+func _block_facing(gap_in: float, captain_reaches := true, foe_rules: Array = []) -> void:
 	_t = await SkirmishTable.boot(self, "H")
 	_t.need_epoch(AiActRecorder.EPOCH_AOFR_BLOCK_MOVE)
 	var armies: OPRArmyManager = _t.main.opr_army_manager
 	var army := await _t.import_data({"gameSystem": "aofr", "name": "Army 1", "units": [
-		{"id": "guards", "selectionId": "a", "name": "Guards", "size": 5, "bases": {"square": "25"}, "rules": []},
+		{"id": "guards", "selectionId": "a", "name": "Guards", "size": 5, "bases": {"square": "25"},
+			"rules": ["Versatile Reach"], "loadout": [{"name": "Blade", "attacks": 1, "count": 5}]},
 		{"id": "captain", "selectionId": "b", "joinToUnit": "a", "name": "Captain", "size": 1, "bases": {"square": "25"},
-			"rules": ["Hero", "Tough(3)"]}]}, 1)
+			"rules": ["Hero", "Tough(3)"] + (["Versatile Reach"] if captain_reaches else [])}]}, 1)
 	_guards = armies.get_game_unit(army.units[0])
 	for member: GameUnit in _members():
 		member.unit_properties["faction_folder"] = "sky_city_dwarves"   # the faction whose Versatile Reach reads +2"
@@ -52,28 +54,24 @@ func _members() -> Array:
 	return [_guards] + _guards.get_attached_heroes()
 
 
-func _reach(members: Array) -> void:
-	for member: GameUnit in members:
-		member.unit_properties["special_rules"] = member.unit_properties.get("special_rules", []) + ["Versatile Reach"]
-
-
 func _named() -> GameUnit:
 	return ChargeHint.foe_for_capped_drag([_guards.models[0].node], _t.main.opr_army_manager.get_all_game_units(),
 		_t.main.movement_range_controller, WALKED, _t.main.solo_controller)
 
 
 func test_reach_that_the_joined_hero_lacks_names_no_enemy_the_block_cannot_reach() -> void:
-	await _block_facing(7.0)
+	await _block_facing(7.0, false)
 	assert_int(_guards.get_attached_heroes().size()).is_equal(1)
-	_reach([_guards])
 	assert_object(_named()).override_failure_message("13\" is past the 12\" the block has").is_null()
-	_reach(_guards.get_attached_heroes())
-	assert_object(_named()).override_failure_message("every member has the +2\" now").is_same(_foe)
+
+
+func test_reach_that_every_member_has_reaches_the_enemy_at_thirteen_inches() -> void:
+	await _block_facing(7.0)
+	assert_object(_named()).override_failure_message("6\" walked, 7\" to go, 14\" in all").is_same(_foe)
 
 
 func test_a_shrouded_enemy_is_named_as_far_as_the_block_may_really_charge() -> void:
-	await _block_facing(4.0, ["Melee Shrouding"])
-	_reach(_members())
+	await _block_facing(4.0, true, ["Melee Shrouding"])
 	assert_object(_named()).override_failure_message("12\" + 2\" - 3\" reaches 10\"").is_same(_foe)
 	_foe.models[0].node.global_position.x += 1.5 * INCH
 	await get_tree().physics_frame
