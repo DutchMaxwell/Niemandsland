@@ -78,6 +78,7 @@ var _table_biome_presenter: TableBiomePresenter = null   # display only: the ref
 ## Set on NOTIFICATION_WM_CLOSE_REQUEST: pending startup/table work must not extend the
 ## closing frame.
 var _closing := false
+var _scene_leaving := false
 
 # Guard to prevent re-broadcasting remote dice rolls (avoids ping-pong loop)
 var _is_showing_remote_roll: bool = false
@@ -633,6 +634,7 @@ func _ready() -> void:
 	# Stamp the running version onto the HUD shortcuts label so it can never go stale — the version
 	# lives ONLY in application/config/version (single source of truth; see also startup_menu).
 	_apply_version_to_info_label()
+	add_child(PhotoView.new())
 
 	# Connect hamburger menu toggle
 	hamburger_button.pressed.connect(_on_hamburger_pressed)
@@ -15802,6 +15804,7 @@ func _on_end_battle_confirmed() -> void:
 ## before the next; queued twice, it also runs after the calls they defer. Until then no autosave:
 ## a guest who leaves is no guest any more, and the host's table would go into their own slots.
 func _change_to_main_menu(scene := "res://scenes/startup_menu.tscn") -> void:
+	_scene_leaving = true
 	if _autosave_controller != null:
 		_autosave_controller.set_lesson_paused(true)
 	await get_tree().process_frame
