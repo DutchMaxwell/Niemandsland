@@ -25,6 +25,7 @@ var undo_manager: UndoManager = null
 ## Reference to the OPR army manager
 var army_manager: OPRArmyManager = null
 var match_finished: Callable = func() -> bool: return false
+var places_at_cursor := DisplayServer.get_name() != "headless"   # without a screen a unit gets out at the first free spot
 var copy_refuses: Callable = func() -> bool: return false   # set by main: this table is only to look at, the player is told so
 
 ## Reference to OPR stats tooltip
@@ -643,9 +644,12 @@ func _on_action_selected(action_id: String, context: Dictionary) -> void:
 		"revive_selected":
 			_revive_selected_dead(context)
 		"disembark":
-			var leaving := context.get("disembark_unit") as GameUnit
-			if not _refuse_computers_passenger(leaving) and await _solo_activation_rules(leaving, "disembark"):
-				_disembark_unit(leaving)
+			var rider := context.get("disembark_unit") as GameUnit
+			if not _refuse_computers_passenger(rider) and await _solo_activation_rules(rider, "disembark"):
+				if RegimentExitTable.is_block(army_manager, rider):   # a block is placed as a whole, from this menu too
+					_begin_disembark_ghost(rider)
+				else:
+					_disembark_unit(rider)
 		"stay_embarked":
 			_stay_embarked(context.get("disembark_unit") as GameUnit)
 		"delete_unit":
@@ -3090,8 +3094,11 @@ func _begin_disembark_ghost(unit: GameUnit) -> void:
 		return
 	if not _transport_activation_open(unit, "disembark"):
 		return
-	if DisplayServer.get_name() == "headless" or RegimentExitTable.is_block(army_manager, unit):   # the ghost hangs loose models only
+	if not places_at_cursor:
 		_disembark_unit(unit)
+		return
+	if RegimentExitTable.is_block(army_manager, unit):
+		_hang_block(unit, tr)
 		return
 	var spots: Array = army_manager.disembark_positions(tr, unit)
 	if spots.is_empty():
@@ -3150,12 +3157,45 @@ func _begin_disembark_ghost(unit: GameUnit) -> void:
 	var ghost := PlacementGhost.new()
 	add_child(ghost)
 	ghost.begin(shape, PlacementGhost.circle_zone(zone_c, zone_m), blockers, bounds,
-		func(positions: Array) -> void: _disembark_unit(unit, positions),
-		func() -> void: _transport_log("%s stays inside %s (placement cancelled)" % [
-			str(unit.unit_properties.get("name", "unit")), str(tr.unit_properties.get("name", "transport"))]))
+		func(positions: Array) -> void: _disembark_unit(unit, positions), _stays_inside.bind(unit, tr))
+	ghost.still_stands = _as_opened(unit)
 
 
-func _disembark_unit(unit: GameUnit, override_spots: Array = []) -> void:
+## The placement at the cursor ends without an exit. Nothing is said when the unit is not aboard any more: its transport went meanwhile.
+func _stays_inside(unit: GameUnit, tr: GameUnit) -> void:
+	if army_manager.transport_of(unit) == tr:
+		_transport_log("%s stays inside %s (placement cancelled)" % [unit.get_name(), tr.get_name()])
+
+
+## Asked while `unit`'s way out hangs at the cursor: does the table stand as it stands now? The same transport where it is and living models, the
+## same files of a block, the same round and open activation, a game that still runs at a table this player may change, and no newer placement.
+func _as_opened(unit: GameUnit) -> Callable:
+	var main_node := get_node("/root/Main")
+	var tr := army_manager.transport_of(unit)
+	var lies := func(m: ModelInstance) -> Variant: return m.node.global_transform if is_instance_valid(m.node) else null
+	var now := func() -> Array:
+		var block: Regiment = army_manager.regiments.get(unit.unit_id)
+		return [army_manager.transport_of(unit), tr.get_alive_models().map(lies), block.tray.frontage if block != null and is_instance_valid(block.tray) else 0,
+			army_manager.current_round, CoreActivation.session_open(unit.unit_id), match_finished.call(), main_node.hand_waits(), PlacementGhost.begun,
+			([unit] + unit.get_attached_heroes()).map(func(u: GameUnit) -> Array: return u.get_alive_models())]
+	var opened: Array = now.call()
+	return func() -> bool: return now.call() == opened
+
+
+## An AoF: Regiments block hangs at the cursor as a whole before it gets out. Without room the direct way says so.
+func _hang_block(unit: GameUnit, tr: GameUnit) -> void:
+	var ghost := RegimentExitGhost.new()
+	add_child(ghost)
+	if ghost.hang(get_node("/root/Main"), unit, tr, func(spot: Dictionary) -> void: _disembark_unit(unit, [], spot), _stays_inside.bind(unit, tr)):
+		ghost.still_stands = _as_opened(unit)
+	else:
+		ghost.free()
+		_disembark_unit(unit)
+
+
+## `override_spots`: where loose models were placed. `judged`: where the player placed a block, the core's answer (`RegimentExitTable.judge`).
+## A block never takes the spots of loose models.
+func _disembark_unit(unit: GameUnit, override_spots: Array = [], judged := {}) -> void:
 	if unit == null or army_manager == null:
 		return
 	if _refuse_foreign_activation(unit):
@@ -3166,7 +3206,8 @@ func _disembark_unit(unit: GameUnit, override_spots: Array = []) -> void:
 	if not _transport_activation_open(unit, "disembark"):
 		return
 	if RegimentExitTable.is_block(army_manager, unit):
-		override_spots = RegimentExitTable.leave(get_node_or_null("/root/Main"), unit, tr)
+		var main_node := get_node_or_null("/root/Main")
+		override_spots = RegimentExitTable.leave(main_node, unit, tr) if judged.is_empty() else RegimentExitTable.put(main_node, unit, tr, judged)
 		if override_spots.is_empty():
 			return
 	if army_manager.set_unit_embarked(unit, null, false, Vector3.INF, override_spots):
