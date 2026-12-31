@@ -1649,8 +1649,8 @@ static func pick_post_melee(main, gu: GameUnit, hints: Array, retry := {}) -> St
 	if not answered:
 		return "auto" if block else ""   # A load or teardown discarded this choice. Never restore its old positions.
 	if not step and not out.is_empty() and str(out[0]) == "auto" and main.battle_log != null:
-		main.battle_log.log_event(BattleLog.Category.MOVEMENT, "%s: automatic post-melee move for %s" % [
-			main._solo_owner_name(gu), gu.get_name()], true)
+		main.battle_log.log_event(BattleLog.Category.MOVEMENT, "Consolidation: %s moves automatically (%s)" % [
+			gu.get_name(), main._solo_owner_name(gu)], true)
 	var ok := not out.is_empty() and str(out[0]) == "done"
 	# Up to 0.1 inch is no move, as at every drop: then each model is named where it stood. The way back to 1" from the enemy is owed however short it is.
 	var still := not block and not pullback and not stood.keys().any(func(nd: Variant) -> bool: return is_instance_valid(nd) \
@@ -3834,10 +3834,58 @@ static func _melee_beat(main, transcript: Array, show: Dictionary, ev: String, a
 		main._vfx_hit_strip(roller, faces.size(), saves, show["striker"])
 
 
+## The result line's rule in the player's words: the core names Regeneration for every rule that ignores
+## a wound. `show["ignored"]` holds each roller's wounds per printed rule, from the core's roll lines.
+static func _melee_result_plain_text(show: Dictionary, text: String) -> String:
+	var re := RegEx.create_from_string(" \\(\\d+ wounds? cancelled by Regeneration (?:does|do) not count\\)")
+	var hit := re.search(text)
+	if hit == null:
+		return text
+	var by_roller: Dictionary = show.get("ignored", {})
+	var counts := {}
+	for roller in by_roller:
+		for rule in by_roller[roller]:
+			counts[rule] = int(counts.get(rule, 0)) + int(by_roller[roller][rule])
+	var parts: Array[String] = []
+	var total := 0
+	for rule in counts:
+		var n := int(counts[rule])
+		if n <= 0:
+			continue
+		total += n
+		parts.append("%d wound%s ignored by %s" % [n, "" if n == 1 else "s", str(rule)])
+	if parts.is_empty():
+		return text.replace(" cancelled by Regeneration ", " ignored by Regeneration ")
+	var note := " (%s %s not count)" % [" and ".join(PackedStringArray(parts)), "does" if total == 1 else "do"]
+	return text.substr(0, hit.get_start()) + note + text.substr(hit.get_end())
+
+
+## Count one core wound-ignore roll line under its roller and printed rule name. Bypass lines
+## ("ignore Regeneration — no ... roll") and zero-ignored rolls add nothing: only the rule that
+## really ignored a wound is named.
+static func _melee_ignored_line(show: Dictionary, text: String) -> void:
+	var re := RegEx.create_from_string("^(.+) rolls \\d+ (.+) di(?:e|ce) \\(\\d+\\+\\) — (\\d+) wounds? ignored$")
+	var hit := re.search(text)
+	if hit == null or int(hit.get_string(3)) <= 0:
+		return
+	var rule := hit.get_string(2)
+	match rule:
+		"regeneration": rule = "Regeneration"
+		"self-repair": rule = "Self-Repair"
+		"resistance": rule = "Resistance"
+	var by_roller: Dictionary = show.get("ignored", {})
+	var roller := hit.get_string(1)
+	var counts: Dictionary = by_roller.get(roller, {})
+	counts[rule] = int(counts.get(rule, 0)) + int(hit.get_string(3))
+	by_roller[roller] = counts
+	show["ignored"] = by_roller
+
+
 ## The cards a core line opens or renames, before the line is logged: Impact, the strike-back nobody rolls, the result, Morale
 ## without a roll, Consolidation.
 static func _melee_line(main, show: Dictionary, line: Dictionary) -> void:
 	var text := str(line["text"])
+	_melee_ignored_line(show, text)
 	if text.contains("Impact(") and text.contains(" rolls "):
 		show["cur"] = "Impact"
 	elif text.begins_with("Counter: "):
@@ -3845,6 +3893,7 @@ static func _melee_line(main, show: Dictionary, line: Dictionary) -> void:
 	elif text.contains("no melee weapons"):
 		await _melee_card(main, show, "%s strikes back" % (show["def"] as GameUnit).get_name())
 	elif text.begins_with("Melee result:"):
+		line["text"] = _melee_result_plain_text(show, text)
 		await _melee_card(main, show, "Melee result")
 	elif text.begins_with("Consolidation:") or text.contains(" consolidates "):
 		await _melee_card(main, show, "Consolidation")
@@ -5081,8 +5130,8 @@ static func open_session(main, gu: GameUnit, rean_before: Variant = -999, again 
 	if _defer_dangerous_morale() and (s.has("ground_before") or s.has("late_before") or s.has("morale_taken")):
 		table_paid_dangerous(gu)   # the reopened activation already paid its Dangerous test
 	_ended.erase(gu.unit_id)
-	_tell_start(main, gu)
 	_roll_start_inches(main, gu, s)
+	_tell_start(main, gu)   # after the roll: the host takes its picture of this start as it hears of it
 	if main.save_manager != null:
 		main.save_manager.note_activation_start(gu.get_name(), gu.unit_id)   # P4.0-7 (D5): what a mid-step save stores
 	last_target = null   # step 50: a new activation never inherits the target of a cancelled one
@@ -6640,7 +6689,7 @@ static func forget_activation(main, gu: GameUnit) -> void:
 	_resolved_unit.erase(gu.unit_id)
 	main._solo_replied_ids.erase(gu.unit_id)
 	for u in [gu] + gu.get_attached_heroes():
-		for mark in ["shot_round", "fought_round", "activation_started_round", "reanimated_round", "bounding_roll"]:
+		for mark in ["shot_round", "fought_round", "activation_started_round", "reanimated_round", "bounding_roll", "start_landing"]:
 			u.unit_properties.erase(mark)   # that a model moved stays: the rules that ask for it speak of the round
 		_JOURNAL.clear_dangerous(main, u)
 		main.move_trails.ledger.close_moves(u.unit_id)   # the first activation's moves are no part of the new one
@@ -7476,9 +7525,10 @@ static func land_move(sc: SoloController, unit: GameUnit, r: Dictionary, band_in
 	if bool(r["sidestep_spent"]):
 		sc._sidestep_budget -= 1
 	if n.has("stall_toll"):
-		sc.last_move_toll_note = "%s: crossing DANGEROUS ground%s - expected toll %.1f wounds %s cap %.1f" % [unit.get_name(),
-			" as ordered" if player and float(n["stall_toll"]) >= float(n["stall_cap"]) else "",
-			float(n["stall_toll"]), "<" if float(n["stall_toll"]) < float(n["stall_cap"]) else ">=", float(n["stall_cap"])]
+		var crossed := int(r["dangerous"]) > 0
+		sc.last_move_toll_note = "%s: %s Dangerous Terrain%s" % [unit.get_name(),
+			"crosses" if crossed else "stops before",
+			" as ordered" if crossed and player and float(n["stall_toll"]) >= float(n["stall_cap"]) else ""]
 	sc.board_clamp_notes.append_array(move_notes(unit.get_name(), n, float(r["budget_in"])))
 	var data := {"band_in": band_in, "budget_in": r["budget_in"], "arc_in": r["arc_in"], "achieved_in": r["arc_in"],
 		"dangerous_models": r["dangerous"], "door": "core",
@@ -7534,6 +7584,14 @@ static func charge_band_vs(sc: SoloController, unit: GameUnit, target: GameUnit,
 	if bool(r.get("ok", false)):
 		out.merge(r, true)
 	return out
+
+
+## The inches the block `unit` may Charge `target`: the core's band for a drop at that enemy (`NmlCore.block_charge_reach`).
+static func block_charge_reach(sc: SoloController, unit: GameUnit, target: GameUnit) -> float:
+	var core := _reach_board(sc, true)
+	if core == null:
+		return 0.0
+	return core.block_charge_reach(unit.unit_id, target.unit_id, start_inches(unit), AiActRecorder.rules_epoch)
 
 
 ## Use the final declaration after any planner replacement. Earlier recordings keep their movement read.
@@ -8201,8 +8259,7 @@ static func move_notes(who: String, n: Dictionary, band_in: float) -> Array:
 		out.append("%s sidesteps %s (%.1f\" %s)" % [who, "Unstable ruins" if bool(n["detour"]["ruins"]) else "Dangerous ground",
 			absf(shift), "right" if shift > 0.0 else "left"])
 	elif n.has("detour"):
-		out.append("%s stops short of %s (%.1f\" of %.1f\", expected toll %.1f wounds)" % [who, "Unstable ruins" if bool(n["detour"]["ruins"])
-			else "Dangerous ground", float(n["detour"]["reach_in"]), float(n["detour"]["of_in"]), float(n["detour"]["toll"])])
+		out.append("%s stops before %s" % [who, "Unstable ruins" if bool(n["detour"]["ruins"]) else "Dangerous Terrain"])
 	if int(n["charge_cut"]) > 0:
 		out.append("%s: %s stop at the %.0f\" charge band (Charge: move up to the band, or as close as possible)" % [who, count.call("charge_cut"), band_in])
 	if bool(n["charge_torn"]):

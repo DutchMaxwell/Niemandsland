@@ -49,6 +49,7 @@ static func offer(main, unit: GameUnit, tape: Array = [], session: Dictionary = 
 		return false
 	if early:
 		if rule != "Ethereal" or not CoreActivation.is_core_unit(main, unit): return false
+		if _has_landed(main, unit): return false
 	elif own.is_empty() and unit.unit_properties.get("teleport_used_this_activation", false): return false
 	var mode := AiDecision.Action.HOLD if early else int(tape[-1].kind)
 	var pick := {"spots": {}, "early": early}
@@ -112,6 +113,10 @@ static func offer(main, unit: GameUnit, tape: Array = [], session: Dictionary = 
 		main._log_rule_event(BattleLog.Category.MOVEMENT, "%s: set down together within %.0f\" - %s's reach." % [rule, cap_in,
 			goes[reaches.find(cap_in)].get_name()])
 	if early:   # Open the movement session at the landing, with the reduced bands.
+		# The mark goes out before the place, so a link that breaks between the two never leaves a jump without its price.
+		var mark := {"round": main.opr_army_manager.current_round, "from": [origin.x, origin.y], "to": [pick.to.x, pick.to.y]}
+		if not goes.is_empty(): mark["who"] = goes.map(func(m: GameUnit): return m.unit_id)   # a joined unit: who of it was set down
+		main._sync_unit_property(unit, "start_landing", mark)
 		sc._apply_model_positions(models, positions)
 		for member: GameUnit in ([unit] if goes.is_empty() else goes):
 			main._solo_stamp_teleport(member, pick.to)
@@ -120,6 +125,32 @@ static func offer(main, unit: GameUnit, tape: Array = [], session: Dictionary = 
 		for i in models.size():
 			pick.spots[int(models[i].node.get_meta("network_id", 0))] = pick.to + shape[i].off
 		attach(session, tape)
+	return true
+
+
+## This activation has begun before (a load, a lost connection, a mark taken back) and stands where it landed: there is no second landing,
+## and the first one is paid for with the movement, as before. A unit that still stands where it jumped from never landed on this
+## table: the link broke before its place came. It is asked as at a first start. "Where it jumped from" is within 0.1 in, and for a jump
+## shorter than 0.2 in within half of it. Not "nearer to that end than to the other": a unit may land and then walk back.
+static func _has_landed(main, unit: GameUnit) -> bool:
+	var mark: Dictionary = unit.unit_properties.get("start_landing", {})
+	if int(mark.get("round", 0)) != main.opr_army_manager.current_round:
+		return false
+	var who: Array = mark.get("who", [])   # none named: the unit as a whole
+	var landed: Array = [unit] if who.is_empty() else ([unit] + unit.get_attached_heroes()).filter(func(m: GameUnit): return who.has(m.unit_id))
+	if landed.is_empty():
+		return false
+	var at: Vector3 = main.solo_controller.unit_centre(landed[0])
+	var from := Vector2(mark["from"][0], mark["from"][1])
+	var near := minf(0.1 * SoloController.INCHES_TO_METERS, from.distance_to(Vector2(mark["to"][0], mark["to"][1])) / 2.0)
+	if Vector2(at.x, at.z).distance_to(from) <= near:
+		main._sync_unit_property(unit, "start_landing", null)
+		return false
+	for m: GameUnit in landed:
+		var spot: Vector3 = main.solo_controller.unit_centre(m)
+		main._solo_stamp_teleport(m, Vector2(spot.x, spot.z))
+	main._log_rule_event(BattleLog.Category.MOVEMENT, "Ethereal: %s has landed in this activation already, and moves less for it."
+		% " and ".join(landed.map(func(m: GameUnit): return m.get_name())))
 	return true
 
 

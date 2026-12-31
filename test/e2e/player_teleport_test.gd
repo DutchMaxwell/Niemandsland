@@ -407,11 +407,23 @@ func test_only_the_hero_who_has_ethereal_is_set_down_and_not_away_from_his_squad
 	assert_int(_said("Captain is set down, Squad stays")).is_equal(1)
 	assert_bool(hero.unit_properties.has("teleport_used_this_activation")).is_true()
 	assert_bool(squad.unit_properties.has("teleport_used_this_activation")).is_false()
+	# the landing stands after a Cancel, as it does for a whole unit: the next start asks nothing and the Hero still pays for it
 	CoreActivation.cancel(_main, squad)
 	await _runner.simulate_frames(2)
-	assert_float((_spots(hero)[0] as Vector2).distance_to(Vector2(2, 0))).override_failure_message("Cancel left the Hero there").is_less(0.05)
+	_asked = false
+	_land.call_deferred(1, Vector2(0, 3))
+	await _main.radial_menu_controller.card_start_activation(squad)
+	await _runner.simulate_frames(2)
+	assert_bool(_asked).override_failure_message("the Hero was asked for a second landing").is_false()
+	assert_int(_said("Captain has landed in this activation already")).is_equal(1)
+	assert_float((_spots(hero)[0] as Vector2).distance_to(Vector2(0, 1.9))).is_less(0.05)
+	# what is stamped later in the activation is taken back with it
+	_main._solo_stamp_teleport(squad, Vector2.ZERO)
+	CoreActivation.cancel(_main, squad)
+	await _runner.simulate_frames(2)
 	for key in ["teleport_used_this_activation", "teleport_to"]:
-		assert_bool(hero.unit_properties.has(key)).override_failure_message("Cancel left the mark %s" % key).is_false()
+		assert_bool(squad.unit_properties.has(key)).override_failure_message("Cancel left the mark %s" % key).is_false()
+		assert_bool(hero.unit_properties.has(key)).override_failure_message("Cancel took the Hero's mark %s" % key).is_true()
 
 
 func test_the_squads_ethereal_leaves_the_hero_where_he_stands_at_the_end() -> void:
