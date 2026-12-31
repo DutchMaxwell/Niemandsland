@@ -190,6 +190,36 @@ fn a_marker_deep_in_dangerous_ground_is_approached_as_before() {
     assert!(now <= before + 0.05, "ends {now:.2} from the marker, was {before:.2}");
 }
 
+/// A wood across the whole table behind the strip: the band decides whether a move ends in it, never which way is walked.
+#[test]
+fn a_wood_behind_dangerous_ground_leaves_the_way_to_the_whole_way() {
+    let (start, marker) = ((0.0, -10.0), (0.0, 12.0));
+    let pieces = [((-6.0, -3.0), (18.0, 1.5), terrain::DANGEROUS), ((0.0, 2.5), (24.0, 1.5), terrain::FOREST)];
+    let t = Board { pieces: pieces.to_vec(), ..Default::default() }.build();
+    for rules in [vec![], vec!["Strider".to_string()]] {
+        let mut st = field(start, &[], &[], marker);
+        std::rc::Rc::get_mut(&mut st.profiles).unwrap().list[0].special_rules = rules.clone();
+        for band in [10.0, 12.0] {
+            let (end, land) = walk(&st, &t, marker, band, WAY);
+            assert!(end.0.abs() < 1.0 && land.notes.way_through_danger, "{rules:?}: a {band} band ends at ({:.1}, {:.1})", end.0, end.1);
+        }
+    }
+}
+
+/// No Dangerous ground, nothing to weigh: a marker inside a wood is walked to as a player's order walks there.
+#[test]
+fn a_marker_in_a_wood_without_danger_is_approached_as_before() {
+    let (start, marker) = ((0.0, -10.0), (0.0, 12.0));
+    let t = Board { pieces: vec![((0.0, 12.0), (8.0, 6.0), terrain::FOREST)], ..Default::default() }.build();
+    let st = field(start, &[], &[], marker);
+    for band in [6.0, 12.0, 24.0] {
+        let player = MoveRules { rules_epoch: WAY }
+            .plain_move_player(&st, &t, 0, world(marker), band, true, true, FAST_PLANNER_GUARD)
+            .unwrap();
+        assert_eq!(walk(&st, &t, marker, band, WAY).1.end, player.end, "band {band}");
+    }
+}
+
 #[test]
 fn a_way_through_difficult_ground_keeps_the_six_inch_cap() {
     let mut b = long_wall();
