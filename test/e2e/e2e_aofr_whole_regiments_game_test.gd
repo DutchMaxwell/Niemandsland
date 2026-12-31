@@ -262,7 +262,7 @@ func before_test() -> void:
 	_terrain_wall_stops = 0
 	_game_emitted = false
 	var env_epoch := OS.get_environment("NML_REGIMENTS_GAME_EPOCH").strip_edges()
-	AiActRecorder.rules_epoch = int(env_epoch) if env_epoch.is_valid_int() else 240
+	AiActRecorder.rules_epoch = int(env_epoch) if env_epoch.is_valid_int() else 265
 	_tree = get_tree()
 	Boot.arm_harness_mode()
 	_before = Boot.root_children(_tree)
@@ -323,11 +323,15 @@ func _install_probe() -> void:
 	_probe.set_repo_root(CoreAssets.root())
 	_probe.set_seams(BattleSim.spacing_enabled(), BattleSim.cast_phase_enabled())
 	var brain := "res://" + CoreAssets.FILES[CoreAssets.FILES.size() - 2]
+	var brain_loaded := false
 	if _probe.has_method("set_brain_onnx") and FileAccess.file_exists(brain):
 		var parsed = JSON.parse_string(FileAccess.get_file_as_string(brain.get_basename() + ".json"))
 		var meta: Dictionary = parsed if parsed is Dictionary else {}
 		if bool(_probe.set_brain_onnx(FileAccess.get_file_as_bytes(brain), str(meta.get("sha256", "")))):
 			_solo.shipped_brain_sha = str(meta.get("sha256", ""))
+			brain_loaded = true
+	if not brain_loaded:
+		print("BRAIN: no evaluator in this core; the game plays on with plain picks")
 	_solo._core_node = _probe
 
 
