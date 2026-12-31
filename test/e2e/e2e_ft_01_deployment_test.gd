@@ -234,3 +234,53 @@ func test_the_second_side_placing_twice_in_a_row_stands_with_a_warning(timeout :
 		.override_failure_message("the warning says no roll-off decided the order: %s" % [_t.lines]).is_equal(1)
 	await _drop(us[1], 6.0, -18.0)
 	assert_int(_order_lines().size()).override_failure_message("only Dogs broke it: %s" % [_t.lines]).is_equal(1)
+
+
+## Taking back a push on the table leaves the unit standing there: the next push is no first placement.
+func test_taking_back_a_push_is_no_first_placement(timeout := 120000) -> void:
+	var us := await _deploy("gff")
+	var sc := _t.unit("gff", 1, "Pathfinders", 1, 1, 0.0, 0.0, {}, ["Scout"])
+	(sc.models[0] as ModelInstance).node.global_position = TRAY + Vector3(0, 0, 0.5)
+	await _drag_drop(sc, 0.0, -14.0)
+	assert_int(_scout_warning_count()).override_failure_message("the first early placement warns: %s" % [_t.lines]).is_equal(1)
+	await _drag_drop(sc, 0.0, -11.0)
+	assert_int(_scout_warning_count()).override_failure_message("a push on the table warns not again: %s" % [_t.lines]).is_equal(1)
+	_t.main._undo()
+	var before := _scout_warning_count()
+	await _drag_drop(sc, 0.0, -12.0)
+	assert_int(_scout_warning_count()).override_failure_message("the undone push is no first placement: %s" % [_t.lines]).is_equal(before)
+
+
+## A Scout saved standing on the table is no first placement when it is pushed after the load.
+func test_a_loaded_scout_on_the_table_is_pushed_without_a_warning(timeout := 120000) -> void:
+	var us := await _deploy("gff")
+	var sc := _t.unit("gff", 1, "Pathfinders", 1, 1, 0.0, 0.0, {}, ["Scout"])
+	_place(sc, 0.0, -14.0)
+	_save()
+	await SoloHarness.load_file(_t.main, SAVE)
+	await E2EBoot.settle(get_tree())
+	assert_bool(_t.main.opr_army_manager.is_deployment_phase()).is_true()
+	var loaded := _find_unit("Pathfinders")
+	assert_object(loaded).override_failure_message("the save holds the Scout").is_not_null()
+	var before := _scout_warning_count()
+	await _drag_drop(loaded, 0.0, -12.0)
+	assert_int(_scout_warning_count()).override_failure_message("a push of the standing Scout is no first placement: %s" % [_t.lines]).is_equal(before)
+
+
+## A guest allowed to move the host's already placed Scout pushes it on the table without a first-placement warning.
+func test_a_guest_pushing_the_hosts_placed_scout_does_not_warn(timeout := 120000) -> void:
+	_t.teardown()
+	_t = await SkirmishTable.boot(self, "O")
+	var us := await _deploy("gff")
+	var sc := _t.unit("gff", 1, "Pathfinders", 1, 1, 0.0, 0.0, {}, ["Scout"])
+	_place(sc, 0.0, -14.0)
+	_t.net.is_host = false
+	_t.net.my_slot = 2
+	_t.net.my_peer = 2
+	_t.net.peer_to_slot = {1: 1, 2: 2}
+	_t.net.slot_to_peer = {1: 1, 2: 2}
+	_t.main.object_manager._network_manager = _t.net
+	_t.main.object_manager.host_free_move = true
+	var before := _scout_warning_count()
+	await _drag_drop(sc, 0.0, -12.0)
+	assert_int(_scout_warning_count()).override_failure_message("the guest's push of the host's standing Scout warns: %s" % [_t.lines]).is_equal(before)

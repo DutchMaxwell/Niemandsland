@@ -305,12 +305,11 @@ class MoveTakebackAction extends UndoableAction:
 	var _log: Node = null
 	var _moved_unit: GameUnit = null
 	var _previous_marks: Dictionary[GameUnit, Dictionary] = {}
-	var _on_undo: Callable = Callable()
 
 	func _init(models: Array[Node3D], from_pos: Array[Vector3], from_rot: Array[float],
 			owner_slot: int, p_unit_key: String, unit_name: String, drop_id: int,
 			move_trails: Node, network_manager: Node, battle_log: Node,
-			owner_peer_id: int = 0, moved_unit: GameUnit = null, on_undo: Callable = Callable()) -> void:
+			owner_peer_id: int = 0, moved_unit: GameUnit = null) -> void:
 		_models = models
 		_from_pos = from_pos
 		_from_rot = from_rot
@@ -322,7 +321,6 @@ class MoveTakebackAction extends UndoableAction:
 		_net = network_manager
 		_log = battle_log
 		_moved_unit = moved_unit
-		_on_undo = on_undo
 		if moved_unit != null:
 			_remember_marks(moved_unit)
 			for model in models:
@@ -371,8 +369,6 @@ class MoveTakebackAction extends UndoableAction:
 			_trails.undo_drop(_owner_slot, unit_key, _drop_id)
 		if _moved_unit != null:
 			CoreActivation.forget_drop(_moved_unit, _drop_id)
-		if _on_undo.is_valid():
-			_on_undo.call()
 		if _net != null and _net.is_multiplayer_active():
 			_net.broadcast_move_trails_undo(_owner_slot, unit_key, _drop_id)
 		if _log != null:
