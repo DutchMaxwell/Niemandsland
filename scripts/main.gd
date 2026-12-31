@@ -6162,7 +6162,7 @@ func _solo_deploy_begin_side(ai_edge: Variant, loaded := false) -> void:   # loa
 		_solo_deploy_fsm["aura_picks"] = true
 		_broadcast_coop_room_state()
 		await panel.finished   # grants must precede the AI's reserve partition
-		_solo_deploy_fsm.erase("aura_picks")
+	_solo_deploy_fsm.erase("aura_picks")   # also when a loaded guide brings it and the picks are made already
 	var queued: int = solo_controller.deploy_begin(zone, _solo_deploy_fsm.get("objectives", []),
 		Callable(), Callable(), int(_solo_deploy_fsm.get("seed", 0)), _solo_deploy_gates_for(solo_controller.ai_slot))
 	var drawn := DeploymentCatalog.drawn_zone_of(terrain_overlay, solo_controller.ai_slot)   # Custom Zones: the drawn zone
