@@ -1894,9 +1894,7 @@ pub(crate) fn base_in_zones(zones: &[Zone], m: (f64, f64), (hw, hd): (f64, f64))
     let (cw, cd) = (hw - IN, hd - IN);
     let corners = [(-cw, -cd), (cw, -cd), (-cw, cd), (cw, cd)];
     let in_one = |z: &Zone, q: (f64, f64)| zones_contain(std::slice::from_ref(z), (m.0 + q.0, m.1 + q.1));
-    if zones.iter().any(|z| matches!(z, Zone::Disc { .. }) && corners.iter().all(|&c| in_one(z, c))) {
-        return true;
-    }
+    if zones.iter().any(|z| matches!(z, Zone::Disc { .. }) && corners.iter().all(|&c| in_one(z, c))) { return true }
     let covered = |q: (f64, f64)| zones.iter().any(|z| matches!(z, Zone::Poly(_)) && in_one(z, q));
     // every polygon edge, in metres from the base's centre
     let edges = || zones.iter().filter_map(|z| if let Zone::Poly(p) = z { Some(p) } else { None }).flat_map(|p| {
@@ -1911,9 +1909,7 @@ pub(crate) fn base_in_zones(zones: &[Zone], m: (f64, f64), (hw, hd): (f64, f64))
         for (p, q) in [(-d.0, a.0 + cw), (d.0, cw - a.0), (-d.1, a.1 + cd), (d.1, cd - a.1)] {
             if p < 0.0 { t0 = t0.max(q / p) } else if p > 0.0 { t1 = t1.min(q / p) } else if q <= 0.0 { return false }
         }
-        if len <= 0.0 || t1 <= t0 {
-            return false;
-        }
+        if len <= 0.0 || t1 <= t0 { return false }
         let mut cuts = vec![t0, t1];
         for [c, e] in edges() {
             let (f, ac) = ((e.0 - c.0, e.1 - c.1), (c.0 - a.0, c.1 - a.1));
@@ -6663,10 +6659,9 @@ pub fn settle_verdicts(
             let outside_zone = if s.square {
                 // a block under the block deployment is asked of the drawn zones as its placement asked it
                 let block = !loose && rule_on(rules_epoch, crate::acts::PENDING_EPOCH_AOFR_BLOCK_DEPLOY);
-                let judged = s.as_judged();
-                let o = judged.rect();
+                let o = s.as_judged().rect();
                 let (sin, cos) = (o.yaw.sin().abs(), o.yaw.cos().abs());
-                judged.outline().iter().any(|c| {
+                s.as_judged().outline().iter().any(|c| {
                     c.pos.0 < zx - t || c.pos.0 > ex + t || c.pos.1 < zy - t || c.pos.1 > ey + t
                         || (!block && !u.shapes.is_empty() && !zones_contain(&u.shapes, c.pos))
                 }) || (block && !u.shapes.is_empty() && !base_in_zones(&u.shapes, p, (cos * o.he[0] + sin * o.he[1], sin * o.he[0] + cos * o.he[1])))
