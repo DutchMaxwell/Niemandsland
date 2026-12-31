@@ -38,9 +38,8 @@ static func offer(main, unit: GameUnit, tape: Array = [], session: Dictionary = 
 	var early := tape.is_empty()
 	var own := _own_members(main, unit)
 	if early:   # for every unit that starts: a spell may lend it the rule in this activation, as it did in an earlier one
-		for member: GameUnit in ([unit] if own.is_empty() else own):
+		for member: GameUnit in [unit] + unit.get_attached_heroes():
 			member.unit_properties.erase("teleport_used_this_activation")
-		for member: GameUnit in ([CoreActivation.rules_holder(unit)] if own.is_empty() else own):
 			member.unit_properties.erase("teleport_activation")
 	var rule := CoreActivation.teleport_rule_name(unit) if own.is_empty() else ""
 	var goes: Array = own.filter(func(m: GameUnit):
@@ -52,7 +51,8 @@ static func offer(main, unit: GameUnit, tape: Array = [], session: Dictionary = 
 	if early:
 		if rule != "Ethereal" or not CoreActivation.is_core_unit(main, unit): return false
 		if _has_landed(main, unit): return false
-	elif own.is_empty() and unit.unit_properties.get("teleport_used_this_activation", false): return false
+	elif own.is_empty() and ([unit] + unit.get_attached_heroes()).any(func(m: GameUnit): return m.unit_properties.get("teleport_used_this_activation", false)):
+		return false   # asked of every member: a squad may have fallen after its Hero was set down
 	var mode := AiDecision.Action.HOLD if early else int(tape[-1].kind)
 	var pick := {"spots": {}, "early": early}
 	session["landing"] = pick
@@ -73,7 +73,8 @@ static func offer(main, unit: GameUnit, tape: Array = [], session: Dictionary = 
 	main.add_child(ghost)
 	if early: ghost.add_to_group(&"start_landing")
 	var sc: SoloController = main.solo_controller
-	var centre := sc.unit_centre(unit if goes.is_empty() else goes[0])   # the core measures from the first bearer's own middle
+	# the core measures from the first bearer's own middle, without one from the member the unit acts by (the first survivor)
+	var centre := sc.unit_centre(CoreActivation.rules_holder(unit) if goes.is_empty() else goes[0])
 	var origin := Vector2(centre.x, centre.z)
 	var models := sc._moving_models(unit)
 	if not goes.is_empty():
@@ -202,7 +203,13 @@ func _spot_legal() -> bool:
 	var sc: SoloController = get_parent().solo_controller
 	return CoreActivation.rules_core().teleport_candidate_in_range(_zone.m / SoloController.INCHES_TO_METERS, _space.from, pt) \
 		and CoreActivation.rest_spot_legal(sc, _space, pt, _zone.c.y) \
-		and placement_positions().all(func(p: Vector3): return CoreActivation.clamp_to_table(sc, p) == p)   # no model leaves the table
+		and _on_table(get_parent()._table_rect())
+
+
+## No base leaves the table, asked of the core with every base's own radius. An edge strip as wide as the table is the
+## zone that judges whole bases; the ghost's empty zone judges their centres only.
+func _on_table(table_rect: Rect2) -> bool:
+	return validate(_shape, _cursor, _rot, edge_strip_zone(table_rect.size.x + table_rect.size.y), [], table_rect)
 
 
 func _unhandled_input(event: InputEvent) -> void:
