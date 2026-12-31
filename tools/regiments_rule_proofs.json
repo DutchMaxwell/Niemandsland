@@ -16,6 +16,7 @@
   "RG-12": {"pending": "2.5"},
   "RG-13": {"tests": ["core/nml-core/src/regiment.rs::a_block_is_inside_a_zone_only_with_every_corner"], "pending": "2.6"},
   "RG-14": {"pending": "2.7"},
+  "RG-14b": ["core/nml-core/src/tests/regiment/block_arrival.rs::an_ambusher_on_the_far_edge_faces_the_nearest_enemy", "core/nml-core/src/tests/regiment/block_arrival.rs::a_wide_block_beside_a_wall_of_units_keeps_its_inch", "core/nml-core/src/tests/regiment/block_arrival.rs::without_room_for_its_front_it_turns_a_quarter_and_else_stays_in_reserve", "test/one_core/aofr_block_deploy_test.gd::test_a_block_from_reserve_looks_at_the_nearest_enemy_and_shoots"],
   "RG-15": {"pending": "3.1"},
   "RG-15b": {"tests": ["core/nml-core/src/tests/regiment/flank_morale.rs::the_side_that_was_hit_counts_not_the_declared_one", "core/nml-core/src/tests/regiment/flank_morale.rs::the_charged_side_is_known_below_the_morale_epoch", "core/nml-core/src/tests/regiment/charge_facing.rs::the_front_row_is_one_base_deep_in_a_deeper_frame", "core/nml-core/src/tests/regiment/charge_facing.rs::a_hero_beside_the_block_votes_once_however_deep_his_base_is"], "pending": "3.16"},
   "RG-15c": {"tests": ["core/nml-core/src/tests/regiment/charge_facing.rs::without_two_blocks_there_is_no_charged_facing", "core/nml-core/src/tests/regiment/flank_morale.rs::aof_units_have_no_flank"], "pending": "3.6"},

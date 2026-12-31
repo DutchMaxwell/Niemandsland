@@ -442,6 +442,23 @@ func test_arrive_one_matches_arrival_layout_at_epochs_113_and_114() -> void:
 					.is_less(1e-5)
 
 
+## A regiment's block in the query counts from the rules version with block deployment. Before it the answer is the one without it.
+func test_arrive_one_reads_the_block_only_from_its_rules_version() -> void:
+	var core: Object = ClassDB.instantiate("NmlCore")
+	var plain := {"zone": Rect2(Vector2(-0.9144, -0.6096), Vector2(1.8288, 1.2192)), "objectives": [Vector2(0.1, -0.4)],
+		"occupied": [{"pos": Vector2(0.1, -0.4), "radius": 0.03}], "enemies": [{"pos": Vector2(0.3, 0.2), "min_dist_m": 0.0, "pad_m": 0.02}],
+		"beacons": [], "arrival_rings": {"ring_m": 9.0 * INCH, "edge_band_m": 0.0}, "special_rules": ["Ambush"], "model_count": 6,
+		"base_r": 0.0125, "regiment": true, "system": "aofr"}
+	var block := {"block": {"hosts": 5, "frontage": 5}, "models": Array(range(6)).map(func(i: int) -> Array: return [false, 25 if i < 5 else 50, 25 if i < 5 else 50, 1])}
+	for epoch in [199, 202, 203]:
+		plain["rules_epoch"] = epoch
+		var without: Dictionary = core.call("arrive_one", plain)
+		var with: Dictionary = core.call("arrive_one", plain.merged(block))
+		assert_bool(without["placed"] and with["placed"]).is_true()
+		assert_bool(with == without).override_failure_message("%d: %s\n%s" % [epoch, without, with]).is_equal(epoch < 203)
+		assert_bool(with.has("yaw")).is_equal(epoch >= 203)
+
+
 func test_arrive_one_decides_beacon_waiver_distances_and_terrain_class_from_facts() -> void:
 	var core: Object = ClassDB.instantiate("NmlCore")
 	assert_bool(core.has_method("arrive_one")).is_true()
