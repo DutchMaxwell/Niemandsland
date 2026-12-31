@@ -114,6 +114,9 @@ fn refused(walk: &Walk, movers: &[Mover]) -> Option<usize> {
     }
     let mut best: Option<(f64, usize)> = None;
     for (i, &u) in walk.used_in.iter().enumerate() {
+        if walk.refused_by.is_some_and(|w| movers[i].unit != w) {
+            continue;
+        }
         let d = u - walk.bands.mover(movers[i]);
         if best.is_none_or(|(bd, _)| d > bd) {
             best = Some((d, i));
