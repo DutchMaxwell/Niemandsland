@@ -5444,6 +5444,7 @@ func sort_table(broadcast: bool = true) -> void:
 		push_warning("Sort Table: No units to reset")
 		return
 
+	main._end_play_on_replaced_table(false, false, {}, true)
 	# Reset status/wounds/markers/visibility, then animate the regiment blocks and the loose
 	# models back to where the import put them, so the movement can be followed on the table.
 	var resettable: Array = all_units.filter(func(u) -> bool: return u != null and u.has_method("reset_to_import_state"))
@@ -5473,8 +5474,8 @@ func sort_table(broadcast: bool = true) -> void:
 	var radial_controller = main.get("radial_menu_controller")
 	if radial_controller:
 		for game_unit in all_units:
-			if radial_controller.has_method("initialize_status_markers_for_unit"):
-				radial_controller.initialize_status_markers_for_unit(game_unit)
+			if radial_controller.has_method("take_discs_off"):
+				radial_controller.take_discs_off(game_unit)
 			if radial_controller.has_method("initialize_caster_marker_for_unit"):
 				radial_controller.initialize_caster_marker_for_unit(game_unit)
 
@@ -5540,6 +5541,12 @@ func _glide_home(piece: Node3D, home: Vector3, facing: Vector3, duration: float)
 func end_glide(piece: Node3D) -> void:
 	if _glides.has(piece.get_instance_id()):
 		(_glides[piece.get_instance_id()][1] as Tween).custom_step(2.0 * SORT_ANIM_DURATION)   # `finished` strikes it off
+
+
+## An activation starts: everybody stands at home from now on, for what it measures and for the picture.
+func end_glides() -> void:
+	for row: Array in _glides.values():
+		end_glide(row[0])
 
 
 ## Whether Sort Table also turns this piece: a block always, a loose figure only when its import gave it a facing.
