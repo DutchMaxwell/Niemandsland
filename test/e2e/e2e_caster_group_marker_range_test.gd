@@ -349,6 +349,29 @@ func test_a_joined_hero_does_not_light_a_foe_only_the_squad_reaches() -> void:
 		"the core's candidate list drops the foe only the squad reaches").is_false()
 
 
+func test_a_joined_hero_at_epoch_199_keeps_the_squad_targets() -> void:
+	_t = await SkirmishTable.boot(self, "H")
+	_t.need_epoch(199)
+	var foe := _t.unit("gf", 2, "Foe", 1, 1, 32.0, 0.0, BLADE)
+	var inside := _t.unit("gf", 2, "Inside", 1, 1, 8.0, 0.0, BLADE)
+	var group := _t.unit("gf", 1, "Guard", 2, 1, 30.0, 0.0, BLADE, ["Caster Group"])
+	var seer := _t.unit("gf", 1, "Seer", 1, 3, 0.0, 0.0, BLADE, ["Hero", "Caster(3)"])
+	for u: GameUnit in [foe, inside, group, seer]:
+		u.unit_properties["faction_folder"] = "human_inquisition"
+	(group.models[0] as ModelInstance).node.global_position = Vector3(30.0 * INCH, 0.0, 0.0)
+	(group.models[1] as ModelInstance).node.global_position = Vector3(40.0 * INCH, 0.0, 0.0)
+	(seer.models[0] as ModelInstance).node.global_position = Vector3(0.0, 0.0, 0.0)
+	group.initialize_caster_points()
+	seer.initialize_caster_points()
+	EquipmentDistributor.attach_hero_to_unit(seer, group)
+	var entry := SpellsRegistry.entry_for("gf", "human_inquisition", "Expel Threat")
+	var candidates: Array = _t.main.solo_controller.spell_candidates(group, entry, 1, 2, seer)
+	assert_bool(candidates.has(foe)).override_failure_message(
+		"at epoch 199 the joined Hero's cast still uses the squad's bases").is_true()
+	assert_bool(candidates.has(inside)).override_failure_message(
+		"at epoch 199 the joined unit's bases still include the attached Hero").is_true()
+
+
 func test_hover_takes_no_capture() -> void:
 	_t = await SkirmishTable.boot(self, "H")
 	_t.need_epoch(EPOCH)

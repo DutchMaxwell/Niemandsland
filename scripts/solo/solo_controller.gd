@@ -5046,7 +5046,8 @@ func spell_candidates(unit: GameUnit, entry: Dictionary, own_slot: int, other_sl
 			if bearer != null:
 				row.source = bearer
 				row.origin = CoreActivation._contact_rows(bearer, {})
-		elif u == unit and casting != unit and casting.get_attached_to() == unit:
+		elif u == unit and AiActRecorder.rules_epoch >= AiActRecorder.EPOCH_CASTER_GROUP \
+				and casting != unit and casting.get_attached_to() == unit:
 			# Old table fault: the joined Hero's target list used the squad's bases; the core measures from him.
 			row.source = casting
 			row.origin = CoreActivation._contact_rows(casting, {})
