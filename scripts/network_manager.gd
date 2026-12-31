@@ -1459,7 +1459,7 @@ func sync_rulers_to_peer(peer_id: int) -> void:
 
 ## Broadcast ONE unit's committed trails from a single drop, so the OPPONENT sees the
 ## painted proof too. `batch` is flat plain data, per moved model:
-## [model_id, radius_m, n_points, x0, z0, x1, z1, ...] — a handful of floats per move
+## [model_id, radius_m, n_points, x0, z0, x1, z1, ..., climb_in] — a handful of floats per move
 ## (simplified polylines), strictly additive display data: the host-authoritative move
 ## path (broadcast_move/_batch) is untouched. drop_id groups the messages of one drop
 ## so the receiver's per-owner activation fade matches the sender's exactly.
@@ -1493,9 +1493,11 @@ func sync_move_trails(owner_slot: int, unit_id: String, unit_name: String,
 			pts.append(Vector2(float(batch[i]), float(batch[i + 1])))
 			i += 2
 			j += 1
+		var climb_in := float(batch[i]) if i < batch.size() else 0.0
+		i += 1
 		if pts.size() >= 2 and radius > 0.0:
 			trails.commit_trail(owner_slot, unit_id, unit_name, model_id, pts,
-					radius, round_num, drop_id)
+					radius, round_num, drop_id, climb_in)
 
 
 ## #162 — a peer TOOK BACK a move: mirror the take-back so the drop's chalk + inch

@@ -190,6 +190,36 @@ fn a_marker_deep_in_dangerous_ground_is_approached_as_before() {
     assert!(now <= before + 0.05, "ends {now:.2} from the marker, was {before:.2}");
 }
 
+/// A wood across the whole table behind the strip: the band decides whether a move ends in it, never which way is walked.
+#[test]
+fn a_wood_behind_dangerous_ground_leaves_the_way_to_the_whole_way() {
+    let (start, marker) = ((0.0, -10.0), (0.0, 12.0));
+    let pieces = [((-6.0, -3.0), (18.0, 1.5), terrain::DANGEROUS), ((0.0, 2.5), (24.0, 1.5), terrain::FOREST)];
+    let t = Board { pieces: pieces.to_vec(), ..Default::default() }.build();
+    for rules in [vec![], vec!["Strider".to_string()]] {
+        let mut st = field(start, &[], &[], marker);
+        std::rc::Rc::get_mut(&mut st.profiles).unwrap().list[0].special_rules = rules.clone();
+        for band in [10.0, 12.0] {
+            let (end, land) = walk(&st, &t, marker, band, WAY);
+            assert!(end.0.abs() < 1.0 && land.notes.way_through_danger, "{rules:?}: a {band} band ends at ({:.1}, {:.1})", end.0, end.1);
+        }
+    }
+}
+
+/// No Dangerous ground, nothing to weigh: a marker inside a wood is walked to as a player's order walks there.
+#[test]
+fn a_marker_in_a_wood_without_danger_is_approached_as_before() {
+    let (start, marker) = ((0.0, -10.0), (0.0, 12.0));
+    let t = Board { pieces: vec![((0.0, 12.0), (8.0, 6.0), terrain::FOREST)], ..Default::default() }.build();
+    let st = field(start, &[], &[], marker);
+    for band in [6.0, 12.0, 24.0] {
+        let player = MoveRules { rules_epoch: WAY }
+            .plain_move_player(&st, &t, 0, world(marker), band, true, true, FAST_PLANNER_GUARD)
+            .unwrap();
+        assert_eq!(walk(&st, &t, marker, band, WAY).1.end, player.end, "band {band}");
+    }
+}
+
 #[test]
 fn a_way_through_difficult_ground_keeps_the_six_inch_cap() {
     let mut b = long_wall();
@@ -391,4 +421,35 @@ fn a_model_above_the_table_is_granted_the_line_over_the_table() {
     st.positions[0][0][1] = 3.0 * IN2M;
     let band = granted(&st, marker);
     assert!((band - 4.0).abs() < 0.05, "granted {band:.2}");
+}
+
+/// Dangerous ground across the line with its only open end 12" off to the side: round it is about 13" more than through
+/// it. Which way is walked must not hang on where the band happens to end on the straight line.
+#[test]
+fn the_computer_does_not_walk_far_round_dangerous_ground() {
+    let (start, marker) = ((0.0, -10.0), (0.0, 12.0));
+    let t = Board { pieces: vec![((-6.0, -3.0), (18.0, 1.5), terrain::DANGEROUS)], ..Default::default() }.build();
+    let st = field(start, &[], &[], marker);
+    let gained = |band, epoch| dist(start, marker) - dist(walk(&st, &t, marker, band, epoch).0, marker);
+    for band in [6.0, 12.0] {
+        let now = gained(band, WAY);
+        assert!(now >= band - 0.5, "a {band} band gains {now:.2}");
+        assert!(walk(&st, &t, marker, band, WAY).1.notes.way_through_danger, "the {band} move says nothing");
+    }
+    // on a short search the way round is found only by the last, longer look: it is weighed all the same
+    let late = MoveRules { rules_epoch: WAY }.plain_move(&st, &t, 0, world(marker), 12.0, true, true, 64).unwrap();
+    assert!(late.notes.way_through_danger, "a way round that is found late is not weighed");
+    // an enemy holds the only gap: a way round that never arrives is not the cheaper one
+    let pieces = [((-6.0, -3.0), (18.0, 1.5)), ((20.0, -3.0), (4.0, 1.5))].map(|(c, h)| (c, h, terrain::DANGEROUS));
+    let shut = Board { pieces: pieces.to_vec(), ..Default::default() }.build();
+    let end = walk(&field(start, &[], &[(14.0, -3.0)], marker), &shut, marker, 12.0, WAY).0;
+    let held = dist(start, marker) - dist(end, marker);
+    assert!(held >= 11.5, "with the gap held a 12 band gains {held:.2}");
+    let before = gained(12.0, WAY - 1);
+    assert!(before < 6.0, "an earlier game walks as it did, gaining {before:.2}");
+    // a player's order takes no test the player did not ask for
+    let auto = MoveRules { rules_epoch: WAY }
+        .plain_move_player(&st, &t, 0, world(marker), 12.0, true, true, FAST_PLANNER_GUARD)
+        .unwrap();
+    assert!(!auto.dangerous[0], "the player's order walks into it");
 }
