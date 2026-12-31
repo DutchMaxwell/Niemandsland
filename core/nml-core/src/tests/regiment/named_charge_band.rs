@@ -4,8 +4,8 @@
 use super::block_move::piece_board;
 use super::charge_placed::{duel, placed};
 use super::charge_reach::BASE_M;
-use crate::activation::{block_charge_bands, check_move, step_activation, ActStep, BlockPose, Check, Drop, Input};
-use crate::acts::{PENDING_EPOCH_AOFR_BLOCK_MOVE as BLOCK_MOVE, PENDING_EPOCH_AOFR_CHARGE_ALIGN as NEW};
+use crate::activation::{block_charge_bands, charge_vs, check_move, step_activation, ActStep, BlockPose, Check, Drop, Input};
+use crate::acts::{PENDING_EPOCH_AOFR_BLOCK_MOVE as BLOCK_MOVE, PENDING_EPOCH_AOFR_CHARGE_ALIGN as NEW, PENDING_EPOCH_SHADOWBORN_MOVED as SINCE};
 use crate::io::Seams;
 use crate::regiment_move::{trace::preview, Mode, Pose};
 use crate::sim::CHARGE;
@@ -225,4 +225,31 @@ fn end_without_a_fight_holds_the_walk_to_the_band_at_the_touched_enemy() {
     assert!(matches!(end_after_drag(15.0, REACH, None, false), ActStep::Refused { .. }), "13\" walk, no enemy named");
     let said = lines(end_after_drag(15.0, REACH, None, true));
     assert!(said.iter().any(|l| l == "Versatile Reach: Block picks +2\" when charging (14\" in all)"), "{said:?}");
+}
+
+/// Army books 3.6.1: moving ends a Shadowborn cut for the round, but not one a live grant has made Enhanced. The named reads
+/// say what the gate says: the drop, the block's band and the table's loose-model read.
+#[test]
+fn a_moved_target_with_a_granted_enhanced_shadowborn_keeps_its_cut() {
+    let (mut st, mut statics, seams) = facing(13.0, None, Some([2.0, 6.0]));   // an 11" gap
+    let target = &mut statics[st.roster.profile[1]];
+    (target.melee_shroud_unmoved, target.ctx.ranged_shroud_name) = (true, "Shadowborn");
+    target.rules_epoch = SINCE;   // a unit on the table is built at the epoch it plays
+    st.act_moved_round[1] = st.round;
+    let read = |st: &State, epoch: u32| {
+        let seams = Seams { rules_epoch: epoch, ..seams };
+        let block = block_charge_bands(&statics, st, 0, 1, 0.0, seams, &crate::mv::step::tests::board(vec![])).cut[0];
+        (block, charge_vs(&statics, st, 0, 1, 12.0, epoch).charge_band)
+    };
+    assert_eq!(read(&st, SINCE), (12.0, 12.0), "moved and not granted: no cut");
+    st.buffs[1] = vec![crate::mods::LiveMod { hit_mod: 0, casting_mod: 0, morale_mod: 0, ap_mod: 0, def_mod: 0, defense_mod: 0,
+        move_mod: 0, range_in: 0, grants_rule: "Enhanced Shadowborn".into(), scope: "".into(), model: false, attackers: false,
+        once: false, game: false, name: "Sparkle".into() }];
+    assert_eq!(read(&st, SINCE), (10.0, 10.0), "the grant keeps the cut after the move");
+    assert_eq!(read(&st, SINCE - 1), (12.0, 12.0), "recorded games replay as they were played");
+    st.command_epoch = SINCE;
+    match drop_on(&st, &statics, Seams { rules_epoch: SINCE, ..seams }) {
+        ActStep::Refused { reason, .. } => assert!(reason.contains("Melee Shrouding"), "{reason}"),
+        other => panic!("11\" gap against a 10\" band: {other:?}"),
+    }
 }
