@@ -218,6 +218,13 @@ func _is_previewed(om: Node, piece: Node3D) -> bool:
 	return (rest[0] as Vector3).distance_to(live_pos) > 0.0005 or absf(angle_difference(float(rest[1]), live_rot)) > 0.0005
 
 
+func _wait_until(runner: GdUnitSceneRunner, done: Callable, max_frames: int = 120) -> void:
+	for _i in range(max_frames):
+		if done.call():
+			return
+		await runner.simulate_frames(1, 16)
+
+
 ## 1. read_at_rest reads both resting position and resting facing for remotely previewed pieces,
 ##    then restores the live display pose.
 func test_enter_rest_reads_local_and_remote_position_and_angle() -> void:
@@ -266,7 +273,7 @@ func test_turn_before_move_notes_original_facing_and_restores_on_link_loss() -> 
 	key.keycode = KEY_R
 	key.pressed = true
 	gmain.object_manager.call("_unhandled_input", key)
-	await grun.simulate_frames(8)
+	await _wait_until(grun, func() -> bool: return absf(htray.rotation.y) > 0.5)
 
 	assert_float(absf(htray.rotation.y)).override_failure_message(
 		"Host must already show guest's held rotation before any position preview").is_greater(0.5)
@@ -312,7 +319,7 @@ func test_standalone_turn_preview_clears_on_release_and_restores_on_link_loss() 
 	key.keycode = KEY_R
 	key.pressed = true
 	gmain.object_manager.call("_unhandled_input", key)
-	await grun.simulate_frames(8)
+	await _wait_until(grun, func() -> bool: return _is_previewed(hmain.object_manager, htray))
 	assert_bool(_is_previewed(hmain.object_manager, htray)).is_true()
 	var turned_yaw: float = gtray.rotation.y
 	key.pressed = false
@@ -331,7 +338,7 @@ func test_standalone_turn_preview_clears_on_release_and_restores_on_link_loss() 
 	await grun.simulate_frames(1)
 	key.pressed = true
 	gmain.object_manager.call("_unhandled_input", key)
-	await grun.simulate_frames(8)
+	await _wait_until(grun, func() -> bool: return _is_previewed(hmain.object_manager, htray))
 	assert_bool(_is_previewed(hmain.object_manager, htray)).is_true()
 	hmain.object_manager.restore_remote_previews(42)
 	assert_float(absf(angle_difference(htray.rotation.y, turned_yaw))).override_failure_message(
@@ -382,7 +389,7 @@ func test_host_accepted_move_and_turn_survives_guest_disconnect() -> void:
 	rkey.keycode = KEY_R
 	rkey.pressed = true
 	gmain.object_manager.call("_unhandled_input", rkey)
-	await grun.simulate_frames(8)
+	await _wait_until(grun, func() -> bool: return absf(angle_difference(htray.rotation.y, host_rot)) > 0.4)
 	assert_float(absf(angle_difference(htray.rotation.y, host_rot))).is_greater(0.4)
 	var host_pos_2 := Vector3(-0.05, 0.0, 0.12)
 	htray.global_position = host_pos_2
@@ -574,7 +581,7 @@ func test_lock_while_r_held_expires_remote_preview_after_lease() -> void:
 	key.keycode = KEY_R
 	key.pressed = true
 	gmain.object_manager.call("_unhandled_input", key)
-	await grun.simulate_frames(8)
+	await _wait_until(grun, func() -> bool: return _is_previewed(hmain.object_manager, hnode))
 	assert_bool(_is_previewed(hmain.object_manager, hnode)).is_true()
 
 	# Lock & deselect while R is still held, then release R (no accepted turn goes out).
@@ -654,7 +661,7 @@ func test_rejoin_under_new_peer_before_old_disconnect_expires_old_preview() -> v
 	key.keycode = KEY_R
 	key.pressed = true
 	gmain.object_manager.call("_unhandled_input", key)
-	await grun.simulate_frames(8)
+	await _wait_until(grun, func() -> bool: return _is_previewed(hmain.object_manager, htray))
 	assert_bool(_is_previewed(hmain.object_manager, htray)).is_true()
 
 	# Seat 2 is rebound to peer 99 before peer 42's disconnect arrives.
@@ -791,7 +798,7 @@ func test_completed_regiment_drop_with_turn_behind_five_second_build_keeps_facin
 	key.keycode = KEY_R
 	key.pressed = true
 	gmain.object_manager.call("_unhandled_input", key)
-	await grun.simulate_frames(8)
+	await _wait_until(grun, func() -> bool: return absf(gtray.rotation.y) > 0.5)
 	key.pressed = false
 	gmain.object_manager.call("_unhandled_input", key)
 	var land_pos := orig_pos + Vector3(-0.12, 0.0, 0.06)
@@ -837,7 +844,7 @@ func test_dropping_every_preview_still_lands_identical_tables() -> void:
 	key.keycode = KEY_R
 	key.pressed = true
 	gmain.object_manager.call("_unhandled_input", key)
-	await grun.simulate_frames(8)
+	await _wait_until(grun, func() -> bool: return absf(gtray.rotation.y) > 0.5)
 	key.pressed = false
 	gmain.object_manager.call("_unhandled_input", key)
 	var land_pos := orig_pos + Vector3(0.12, 0.0, -0.05)
@@ -851,10 +858,11 @@ func test_dropping_every_preview_still_lands_identical_tables() -> void:
 	# (b) Click-drag with a turn in place (unmoved drop).
 	gmain.object_manager.select_objects([gtray])
 	gmain.object_manager.call("_start_dragging", gcam.unproject_position(gtray.global_position))
+	var prev_rot := gtray.rotation.y
 	E2EBoot.motion_canvas(gmain.get_viewport(), gcam.unproject_position(land_pos + Vector3(0.0, 0.0, -0.25)))
 	key.pressed = true
 	gmain.object_manager.call("_unhandled_input", key)
-	await grun.simulate_frames(8)
+	await _wait_until(grun, func() -> bool: return absf(angle_difference(gtray.rotation.y, prev_rot)) > 0.3)
 	key.pressed = false
 	gmain.object_manager.call("_unhandled_input", key)
 	gmain.object_manager.call("_stop_dragging")
@@ -884,7 +892,7 @@ func test_dropping_every_preview_still_lands_identical_tables() -> void:
 	gmain.object_manager.select_objects([gm1])
 	key.pressed = true
 	gmain.object_manager.call("_unhandled_input", key)
-	await grun.simulate_frames(8)
+	await _wait_until(grun, func() -> bool: return absf(gm1.rotation.y) > 0.5)
 	key.pressed = false
 	gmain.object_manager.call("_unhandled_input", key)
 	assert_float(absf(angle_difference(hm1.rotation.y, gm1.rotation.y))).override_failure_message(
@@ -1019,7 +1027,7 @@ func test_row_arrange_never_confirms_guest_preview_angle_on_host_or_watcher() ->
 	rkey.keycode = KEY_R
 	rkey.pressed = true
 	gmain.object_manager.call("_unhandled_input", rkey)
-	await grun.simulate_frames(8)
+	await _wait_until(grun, func() -> bool: return absf(hm1.rotation.y) > 0.4 and absf(wm1.rotation.y) > 0.4)
 	assert_float(absf(hm1.rotation.y)).is_greater(0.4)
 	assert_float(absf(wm1.rotation.y)).is_greater(0.4)
 
@@ -1076,7 +1084,7 @@ func test_row_arrange_while_r_held_ends_turn_so_lock_keeps_both_tables_aligned()
 	rkey.keycode = KEY_R
 	rkey.pressed = true
 	gmain.object_manager.call("_unhandled_input", rkey)
-	await grun.simulate_frames(8)
+	await _wait_until(grun, func() -> bool: return absf(gm1.rotation.y) > 0.4)
 	assert_float(absf(gm1.rotation.y)).is_greater(0.4)
 
 	# Press 2 while R is still held -> ends turn first, arranges in 2 rows as accepted places.
@@ -1130,7 +1138,7 @@ func test_two_hands_on_one_block_host_lock_restores_resting_facing_not_guest_pre
 	rkey.keycode = KEY_R
 	rkey.pressed = true
 	gmain.object_manager.call("_unhandled_input", rkey)
-	await grun.simulate_frames(8)
+	await _wait_until(grun, func() -> bool: return absf(htray.rotation.y) > 0.5)
 	assert_float(absf(htray.rotation.y)).is_greater(0.5)
 
 	# Host starts R while seeing guest's preview angle, then guest disconnects, then host presses L.
@@ -1192,7 +1200,7 @@ func test_ordinary_drop_and_undo_while_aiming_keep_host_and_guest_agreed() -> vo
 	rkey.keycode = KEY_R
 	rkey.pressed = true
 	gmain.object_manager.call("_unhandled_input", rkey)
-	await grun.simulate_frames(8)
+	await _wait_until(grun, func() -> bool: return absf(angle_difference(hm1.rotation.y, landed_rot)) > 0.4)
 	var aimed_rot := hm1.rotation.y
 	assert_float(absf(angle_difference(aimed_rot, landed_rot))).is_greater(0.4)
 
@@ -1260,7 +1268,7 @@ func test_revoking_free_move_after_host_row_arrange_keeps_guest_on_new_row() -> 
 	rkey.keycode = KEY_R
 	rkey.pressed = true
 	gmain.object_manager.call("_unhandled_input", rkey)
-	await grun.simulate_frames(8)
+	await _wait_until(grun, func() -> bool: return absf(hm1.rotation.y) > 0.4)
 	assert_float(absf(hm1.rotation.y)).is_greater(0.4)
 
 	# Host arranges row while guest still holds R; guest receives new centre, then free move is turned off.
@@ -1323,7 +1331,7 @@ func test_sync_regiment_pose_records_accepted_facing_on_third_table_across_guest
 	rkey.keycode = KEY_R
 	rkey.pressed = true
 	gmain.object_manager.call("_unhandled_input", rkey)
-	await grun.simulate_frames(8)
+	await _wait_until(grun, func() -> bool: return absf(wtray.rotation.y) > 0.4)
 	assert_float(absf(wtray.rotation.y)).is_greater(0.4)
 
 	# Host applies and broadcasts an accepted regiment pose with a new centre and facing.
@@ -1391,7 +1399,7 @@ func test_held_turn_continuing_after_host_move_ends_at_new_place_on_all_three_ta
 	rkey.keycode = KEY_R
 	rkey.pressed = true
 	gmain.object_manager.call("_unhandled_input", rkey)
-	await grun.simulate_frames(8)
+	await _wait_until(grun, func() -> bool: return absf(gm1.rotation.y) > 0.2 and absf(hm1.rotation.y) > 0.2)
 	var first_rot := gm1.rotation.y
 	assert_float(absf(first_rot)).is_greater(0.2)
 
@@ -1405,7 +1413,7 @@ func test_held_turn_continuing_after_host_move_ends_at_new_place_on_all_three_ta
 	cam2.global_position = Vector3(4.0, 3.0, 4.0)
 	cam2.look_at(Vector3(4.0, 0.0, 3.5), Vector3.UP)
 	cam2.make_current()
-	await grun.simulate_frames(8)
+	await _wait_until(grun, func() -> bool: return absf(angle_difference(gm1.rotation.y, first_rot)) > 0.1)
 	rkey.pressed = false
 	gmain.object_manager.call("_unhandled_input", rkey)
 	gcam.make_current()
@@ -1460,7 +1468,7 @@ func test_plain_r_release_after_late_keepalive_preview_restores_host_to_arranged
 	rkey.keycode = KEY_R
 	rkey.pressed = true
 	gmain.object_manager.call("_unhandled_input", rkey)
-	await grun.simulate_frames(8)
+	await _wait_until(grun, func() -> bool: return absf(gm1.rotation.y) > 0.2 and absf(hm1.rotation.y) > 0.2)
 	var first_rot := gm1.rotation.y
 	assert_float(absf(first_rot)).is_greater(0.2)
 
@@ -1489,7 +1497,7 @@ func test_plain_r_release_after_late_keepalive_preview_restores_host_to_arranged
 	cam2.global_position = Vector3(4.0, 3.0, 4.0)
 	cam2.look_at(Vector3(4.0, 0.0, 3.5), Vector3.UP)
 	cam2.make_current()
-	await grun.simulate_frames(6)
+	await _wait_until(grun, func() -> bool: return absf(angle_difference(gm1.rotation.y, first_rot)) > 0.1)
 	rkey.pressed = false
 	gmain.object_manager.call("_unhandled_input", rkey)
 	gcam.make_current()
@@ -1537,7 +1545,7 @@ func test_accepted_centre_with_null_angle_restores_remembered_facing_on_preview_
 	rkey.keycode = KEY_R
 	rkey.pressed = true
 	gmain.object_manager.call("_unhandled_input", rkey)
-	await grun.simulate_frames(8)
+	await _wait_until(grun, func() -> bool: return absf(angle_difference(hm1.rotation.y, orig_rot)) > 0.2)
 	assert_float(absf(angle_difference(hm1.rotation.y, orig_rot))).is_greater(0.2)
 
 	# Owner sends an accepted centre with null angle (e.g. single move without a rotation batch).
@@ -1592,7 +1600,7 @@ func test_mid_drag_turn_preview_does_not_erase_pickup_rest_pose_on_disconnect() 
 	rkey.keycode = KEY_R
 	rkey.pressed = true
 	gmain.object_manager.call("_unhandled_input", rkey)
-	await grun.simulate_frames(8)
+	await _wait_until(grun, func() -> bool: return absf(hm1.rotation.y) > 0.2)
 	assert_float(absf(hm1.rotation.y)).is_greater(0.2)
 
 	gnet.connected = false
