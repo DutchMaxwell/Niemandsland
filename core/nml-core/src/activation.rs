@@ -142,8 +142,8 @@ pub enum ActStep {
     /// Roll `faces` dice and send them as the next `Faces`; `lines` and
     /// `landings` are only those before the starved draw. `owner` is the rolling unit's name (a label), `owner_key`
     /// its roster key (who rolls; "" when the core cannot tell, see `owner_key_of`). `strike` as `Feed::strike_roll` says it.
-    /// `caster_slot` is the bearer the cast row rolled from.
-    NeedRoll { index: usize, faces: usize, kind: &'static str, count: i64, target: i64, owner: String, owner_key: String, caster_slot: Option<usize>, strike: Option<usize>, lines: Vec<LogLine>, line_casters: Vec<Option<String>>, landings: Vec<Landing> },
+    /// `caster_slot` is the bearer the cast row rolled from; `caster_model` its 1-based card number when the board supplied one.
+    NeedRoll { index: usize, faces: usize, kind: &'static str, count: i64, target: i64, owner: String, owner_key: String, caster_slot: Option<usize>, caster_model: Option<i64>, strike: Option<usize>, lines: Vec<LogLine>, line_casters: Vec<Option<String>>, landings: Vec<Landing> },
     /// The activation is open and waits for the next input.
     Open,
     /// P4.0-5 / CC-9a: the core needs one answer before it can resolve (`option: ""` asked). `id` and every
@@ -2647,14 +2647,14 @@ fn step_recorded(statics: &[UnitStatic], state: &State, unit: &str, terrain: &Te
         }
     }
     match first {
-        Step::NeedRoll { index, faces, kind, count, target, owner, owner_unit, caster_slot, strike, lines, landings } => {
+        Step::NeedRoll { index, faces, kind, count, target, owner, owner_unit, caster_slot, caster_model, strike, lines, landings } => {
             let owner_key = owner_key_of(statics, state, &owner, owner_unit, |keyed| match run(keyed) {
                 Step::NeedRoll { index: i, kind: k, count: c, target: g, owner, .. } if (i, k, c, g) == (index, kind, count, target) => Some(owner),
                 _ => None,
             });
             let pad = moved.len();
             let casters: Vec<Option<String>> = first_casters.iter().filter(|(at, _)| *at <= index).map(|(_, c)| c.clone()).collect();
-            ActStep::NeedRoll { index, faces, kind, count, target, owner, owner_key, caster_slot, strike, lines: [moved, lines].concat(), line_casters: [vec![None; pad], casters].concat(), landings }
+            ActStep::NeedRoll { index, faces, kind, count, target, owner, owner_key, caster_slot, caster_model, strike, lines: [moved, lines].concat(), line_casters: [vec![None; pad], casters].concat(), landings }
         }
         Step::Refused { reason, .. } => ActStep::Refused { index: t.len(), reason },
         Step::Done(Ok((end, shot)), lines, landings) => {
@@ -2757,8 +2757,8 @@ fn start_alone(statics: &[UnitStatic], state: &State, unit: &str, terrain: &Terr
         (next, shot, reanimation_skip)
     };
     match step_with_check(&faces, check, resolve, |(_, shot, _)| shot.rolls.as_slice()) {
-        Step::NeedRoll { index, faces, kind, count, target, owner, caster_slot, lines, landings, .. } =>
-            ActStep::NeedRoll { index, faces, kind, count, target, owner, owner_key: state.roster.keys[si].clone(), caster_slot, strike: None, line_casters: line_casters_for(&lines), lines, landings },
+        Step::NeedRoll { index, faces, kind, count, target, owner, caster_slot, caster_model, lines, landings, .. } =>
+            ActStep::NeedRoll { index, faces, kind, count, target, owner, owner_key: state.roster.keys[si].clone(), caster_slot, caster_model, strike: None, line_casters: line_casters_for(&lines), lines, landings },
         Step::Refused { reason, .. } => ActStep::Refused { index: t.len(), reason },
         // A bad answer is refused at its input; an ask the spend reached is NeedChoice with the lines before it; an answer to a choice
         // never opened (it does not matter: one candidate, or successes for all) is refused; an ask never reached is done automatic.
