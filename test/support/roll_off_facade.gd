@@ -32,6 +32,10 @@ func press_start_game() -> void:
 	_main._start_game_button.pressed.emit()
 
 
+func start_gate_refuses() -> bool:
+	return _main._deployment_gate_refuses_start()
+
+
 func ai_busy() -> bool:
 	return _main._solo_ai_busy
 
@@ -64,9 +68,19 @@ func press_strip() -> void:
 	_main._solo_deploy_ui_btn1.pressed.emit()
 
 
+## A restored table drops its open aura card; the partner's next frame opens a new one.
+func close_aura_picks() -> void:
+	_main._close_aura_picks()
+
+
 ## The online roll-off's applied result on this table (empty before).
 func online_result() -> Dictionary:
 	return _main._roll_off.result if _main._roll_off != null else {}
+
+
+## Put a finished online roll-off result on this table (the Automatic room reopens its aura card by it).
+func set_online_result(result: Dictionary) -> void:
+	_main._roll_off_wire().result = result.duplicate(true)
 
 
 func deploy_first_slot() -> int:

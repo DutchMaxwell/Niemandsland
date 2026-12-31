@@ -20,7 +20,7 @@ var _peer_locked := false
 var _revealed := false
 
 
-func begin(table: Node, choices: Array[Pick], slot: int) -> void:
+func begin(table: Node, choices: Array[Pick], slot: int, partner_started := false) -> void:
 	get_viewport().gui_release_focus()
 	_table = table
 	_choices = choices
@@ -57,6 +57,8 @@ func begin(table: Node, choices: Array[Pick], slot: int) -> void:
 		_edit(0)
 	elif slot and not _peer_locked:
 		_locked = true
+		if not partner_started:
+			_send("aura_ready")
 		_wait()
 	else:
 		_reveal()

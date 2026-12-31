@@ -26,13 +26,15 @@ func _row(id: String, called: String, size: int, rules: Array, more := {}) -> Di
 
 
 ## Ten Guards in their two ranks (with `hero` a joined Captain too) are aboard a wagon at x = 10". They belong to player 1, in the
-## seat "S" to the computer.
-func _aboard(seat := "H", hero := false) -> void:
+## seat "S" to the computer. `ranked`: the wagon comes with player 1's list, so it stands on a tray of its own as in a real game.
+func _aboard(seat := "H", hero := false, ranked := false) -> void:
 	_t = await SkirmishTable.boot(self, seat)
 	_t.need_epoch(AiActRecorder.EPOCH_AOFR_BLOCK_MOVE)
 	var armies: OPRArmyManager = _t.main.opr_army_manager
-	var side := 2 if seat == "S" else 1
+	var side := 2 if seat == "S" and not ranked else 1
 	var rows := [_row("guards", "Guards", 10, [])]
+	if ranked:
+		rows.append(_row("wagon", "Wagon", 1, [{"name": "Tough", "rating": 6}, {"name": "Transport", "rating": 11}]))
 	if hero:
 		rows.append(_row("captain", "Captain", 1, [{"name": "Hero"}], {"joinToUnit": "guards"}))
 	var army := await _t.import_data({"gameSystem": "aofr", "name": "Army 1", "units": rows}, side, side == 2)
@@ -43,7 +45,11 @@ func _aboard(seat := "H", hero := false) -> void:
 		await get_tree().process_frame
 	await get_tree().create_timer(OPRArmyManager.TRAY_DROP_DURATION + 0.3).timeout
 	armies.game_phase = OPRArmyManager.GamePhase.PLAYING
-	_wagon = _t.unit("aofr", side, "Wagon", 1, 6, 10.0, 0.0, {}, ["Transport(11)"])
+	if ranked:
+		_wagon = armies.get_game_unit(army.units[1])
+		armies.regiments[_wagon.unit_id].tray.global_position = Vector3(10.0 * INCH, 0.0, 0.0)
+	else:
+		_wagon = _t.unit("aofr", side, "Wagon", 1, 6, 10.0, 0.0, {}, ["Transport(11)"])
 	assert_int(_guards.get_attached_heroes().size()).is_equal(int(hero))
 	assert_bool(armies.set_unit_embarked(_guards, _wagon, true)).is_true()
 	await Boot.settle(get_tree(), 3)
@@ -286,6 +292,73 @@ func test_a_destroyed_transport_leaves_the_block_in_its_ranks(room: bool, test_p
 	else:
 		assert_vector(_tray().global_position).is_equal_approx(got_in, Vector3.ONE * 0.001)
 	_stands_ranked()
+
+
+## A transport of a real list stands on a tray of its own. Whichever door its last wound comes through, its passengers get out beside it,
+## once: the wounds card, the computer's shot, the count or the figure's wound that another table tells. In every rules version.
+func test_a_transport_on_its_own_tray_sets_its_passengers_down(door: String, block: bool, epoch: int, test_parameters := [
+		["card", true, 201], ["card", false, 201], ["card", false, 199], ["card", true, 199], ["shot", true, 201], ["shot", false, 199],
+		["count told", true, 201], ["count told", false, 199], ["figure told", true, 201], ["figure told", false, 199]]) -> void:
+	await _aboard("S" if door == "shot" else "H", false, true)
+	var armies: OPRArmyManager = _t.main.opr_army_manager
+	if not block:   # loose ones in their place
+		assert_bool(armies.set_unit_embarked(_guards, null, false)).is_true()
+		_tray().global_position = Vector3(-30.0 * INCH, 0.0, 0.0)
+		_guards = _t.unit("aofr", 1, "Scouts", 3, 1, 8.0, 4.0)
+		assert_bool(armies.set_unit_embarked(_guards, _wagon, true)).is_true()
+	AiActRecorder.rules_epoch = epoch
+	var place := _carrier_at()
+	var spilled := []
+	armies.transport_cargo_spilled.connect(func(_from: GameUnit, units: Array) -> void: spilled.append_array(units))
+	match door:
+		"card":
+			_t.main.radial_menu_controller.card_open_wounds(_wagon)
+			(_t.main.radial_menu_controller.wounds_dialog.kill_button as Button).pressed.emit()
+			_t.main.radial_menu_controller.wounds_dialog.close()
+		"shot":
+			SoloHarness.pooled_wounds(_t.main, _wagon, 5)
+			var gun := _t.unit("aofr", 2, "Gun", 1, 6, 10.0, 15.0, {"name": "Cannon", "range_in": 36, "attacks": 1, "count": 1, "rules": []})
+			assert_bool(SkirmishTable.next_dice(_t.main, [6, 1])).is_true()
+			await SoloHarness.ai_shoot_through_core(_t.main, {"unit": gun, "moved": false, "action": AiDecision.Action.HOLD})
+		"count told":
+			for time in 2:   # the same word twice
+				_t.main.network_manager.sync_regiment_wounds(_wagon.unit_id, 6)
+		"figure told":
+			for time in 2:
+				_t.main.network_manager.sync_model_wounds(_wagon.unit_id, 0, 0, false)
+	await Boot.settle(get_tree(), 4)
+	var said := "\n".join(_t.lines)
+	assert_bool(_wagon.is_destroyed()).override_failure_message("fixture: it lives\n%s" % said).is_true()
+	assert_bool(_is_out()).override_failure_message("still aboard\n%s" % said).is_true()
+	assert_array(spilled).is_equal([_guards])
+	assert_bool(_guards.is_shaken).is_true()
+	for m: ModelInstance in _guards.get_alive_models():
+		assert_float(_flat(m.node.global_position).distance_to(place) / INCH).override_failure_message("%s, the wreck at %s" % [m.node.global_position / INCH, place / INCH]).is_between(1.0, 9.0)
+	if block and epoch >= AiActRecorder.EPOCH_AOFR_BLOCK_MOVE:   # below it a block gets out as loose models do
+		_stands_ranked()
+
+
+## The Guards have fallen and their Captain boards alone. He has no ranks: he gets out as a loose model, by choice and from a wreck,
+## beside the wagon as it stands then.
+func test_the_hero_of_a_fallen_block_gets_out_alone(wreck: bool, test_parameters := [[true], [false]]) -> void:
+	await _aboard("H", true, true)
+	var armies: OPRArmyManager = _t.main.opr_army_manager
+	assert_bool(armies.set_unit_embarked(_guards, null, false)).is_true()
+	armies.apply_regiment_wounds(armies.regiments[_guards.unit_id], 10)
+	var captain := _guards.get_attached_heroes()[0] as GameUnit
+	assert_array([_guards.get_alive_count(), captain.get_alive_count()]).is_equal([0, 1])
+	assert_bool(armies.set_unit_embarked(_guards, _wagon, true)).is_true()
+	armies.regiments[_wagon.unit_id].tray.global_position = Vector3(-20.0 * INCH, 0.0, 0.0)
+	var place := _carrier_at()
+	if wreck:
+		_t.main.network_manager.sync_model_wounds(_wagon.unit_id, 0, 0, false)
+	else:
+		assert_bool(await _t.start(captain)).override_failure_message("\n".join(_t.lines)).is_true()
+		_t.disembark(_guards)
+	await Boot.settle(get_tree(), 4)
+	assert_bool(_is_out()).override_failure_message("still aboard\n%s" % "\n".join(_t.lines)).is_true()
+	var at := _flat(captain.models[0].node.global_position)
+	assert_float(at.distance_to(place) / INCH).override_failure_message("he at %s, the wagon at %s" % [at / INCH, place / INCH]).is_between(0.9, 7.5)
 
 
 ## The carrier's footprint stays in the way, also when the last wound has destroyed it (the forced exit).

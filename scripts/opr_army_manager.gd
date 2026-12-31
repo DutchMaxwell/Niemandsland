@@ -522,6 +522,8 @@ func form_regiment(game_unit) -> Regiment:
 ## without redistributing the wounds or including an attached Hero.
 func refresh_regiment_pool(unit_id: String, forming := false) -> void:
 	var regiment := regiments.get(unit_id) as Regiment
+	if regiment != null and not forming:   # the last wound of a figure on its tray, which nobody parks (`set_loose_model_dead`)
+		_spill_destroyed_transport(regiment.game_unit)
 	if regiment == null or (not forming and AiActRecorder.rules_epoch < AiActRecorder.EPOCH_AOFR_BLOCK_MOVE):
 		return
 	var game_unit := regiment.game_unit as GameUnit
@@ -972,6 +974,7 @@ func apply_regiment_wounds(regiment: Regiment, wounds_taken: int, picked = null,
 			RegimentTray.broadcast_poses(network_manager, gu.get_alive_models())
 	if taken != taken_before and (broadcast or not said):
 		regiment_wounds_applied.emit(gu.get_name(), taken - taken_before, pool - taken, pool)
+	_spill_destroyed_transport(gu)
 
 
 ## Apply the host's casualty mask and counter. A snapshot already carries the exact formation.
