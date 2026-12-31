@@ -124,6 +124,7 @@ const SYNCABLE_UNIT_PROPERTIES: PackedStringArray = [
 	"hero_tests_morale", "versatile_pick", "versatile_pick_round",
 	"spotted_round", "vs_mark_round", "piercing_spot_round", "reckless_rolled_round",
 	"dash_round",                   # the round Dash last moved this unit (int; once per round)
+	"start_landing",                # an Ethereal landing as the activation began, {round, from: [x, z], to: [x, z]}: the two ends of its jump, in metres
 	"bounding_roll",                # {round, in, rule}: the inches rolled at the unit's activation start this round (in: a number, or {unit id: inches})
 	"dangerous_morale_pending",     # M16: {round, before: [alive, wounds], own} for the deferred Dangerous-wound morale
 	"dangerous_morale_taken",       # M16: the round the activation's final Dangerous-wound morale was taken (int)
@@ -529,6 +530,7 @@ func _on_peer_connected(id: int) -> void:
 	print("[Network] Player connected: Peer ID %d (total peers: %d, dup=%s)" % [id, connected_peers.size() + (0 if already else 1), already])
 	if not already:
 		connected_peers.append(id)
+		player_names.erase(id)
 	_peer_connections.erase(id)
 	_next_connection += 1
 	_peer_connections[id] = _next_connection
@@ -554,6 +556,7 @@ func _on_peer_disconnected(id: int) -> void:
 	validated_peers.erase(id)
 	_peer_connections.erase(id)
 	table_number.lost(id)
+	player_names.erase(id)   # a name belongs to this peer number, and the number is gone
 	# Release the live transport binding and mark the seat away BEFORE clearing busy, so a
 	# synchronous session_busy_changed(false) listener sees seats_away already populated.
 	if peer_to_slot.has(id):
@@ -564,9 +567,6 @@ func _on_peer_disconnected(id: int) -> void:
 			_wait_for_seat(slot)
 			if _is_session_host():
 				_remote_call("sync_slot_table", [peer_to_slot], 0)
-			player_names.erase(id)
-	else:
-		player_names.erase(id)
 	# What they held in the hand goes back, and what still waits here of it is not shown any more: no release follows. Their drops stay.
 	_held_frames = _held_frames.filter(func(f: Array) -> bool: return f[0] != id or not _is_preview(f[1]))
 	# Failsafe: a peer that crashed/dropped mid-load must not freeze the table forever.
@@ -1931,6 +1931,10 @@ func sync_unit_visible(unit_id: String, is_visible: bool, in_reserve: bool) -> v
 		remote_unit_visibility_updated.emit(game_unit, is_visible, in_reserve)
 
 
+## Host: the player of `peer` says this unit has been deployed where it stands.
+signal guest_deployed_unit(game_unit: GameUnit, peer: int)
+
+
 ## RPC: apply a HIDDEN per-unit state delta (see broadcast_unit_property). `value == null` erases
 ## the key. Deliberately emits NO signal: every reader of these keys is a PURE reader that asks
 ## unit_properties at the moment it needs the number (move_bands_for_props, shooting_range_bonus,
@@ -1943,6 +1947,11 @@ func sync_unit_property(unit_id: String, key: String, value: Variant) -> void:
 
 	var game_unit = army_manager.get_game_unit_by_id(unit_id)
 	if game_unit:
+		# Where a unit was deployed comes from the host alone. A guest's message only says that it was: its spots are not read.
+		if key == VanguardPlacement.FROM and _get_sender() > HOST_PEER_ID:
+			if is_host:
+				guest_deployed_unit.emit(game_unit, _get_sender())
+			return
 		if value == null:
 			game_unit.unit_properties.erase(key)
 		else:

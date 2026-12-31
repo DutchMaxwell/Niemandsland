@@ -183,6 +183,26 @@ func test_the_cut_activation_begins_again_at_its_start(system: String, hero: boo
 	assert_float(_z("Mine")).override_failure_message("more than its Advance:\n" + _log()).is_equal(6.0)
 
 
+## The unit landed by Ethereal as its activation began, 3 in further on. The host knows that from the guest's messages. After the lost link the
+## activation begins again at the landing: no second one, and the first is still paid for.
+func test_a_landing_at_the_start_counts_after_the_link_was_lost() -> void:
+	await _table("aof")
+	var mine := _unit("Mine")
+	mine.unit_properties.merge({"faction_folder": "shadow_stalkers", "special_rules": ["Ethereal"]}, true)
+	var x := _at("Mine").map(func(p: Vector2) -> float: return p.x)
+	assert_bool(await _t.start_and_land(mine, 3.0)).override_failure_message("fixture: no ring:\n" + _log()).is_true()
+	for key: String in ["teleport_used_this_activation", "teleport_activation", "teleport_to"]:
+		mine.unit_properties.erase(key)
+	_t.net.replay_on_host(mine, ["start_landing"])
+	_t.net.is_host = false
+	await _rejoin()
+	assert_int(_said("Mine" + AGAIN)).override_failure_message(_log()).is_equal(1)
+	assert_bool(await _t.start_and_land(_unit("Mine"), 3.0)).override_failure_message("a second landing:\n" + _log()).is_false()
+	for i in x.size():
+		assert_float((_at("Mine")[i].x - x[i]) / INCH).override_failure_message(_log()).is_equal_approx(3.0, 0.02)
+	assert_dict(CoreActivation.bands(_t.main, _unit("Mine"))).is_equal({"advance": 0.0, "rush": 6.0, "charge": 6.0})
+
+
 ## The guest's game was closed and opened again: it remembers nothing, the host does.
 func _closed(starts: Array) -> void:
 	var state := _host_table(starts)
