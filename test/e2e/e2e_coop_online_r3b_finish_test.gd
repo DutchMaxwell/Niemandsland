@@ -38,6 +38,9 @@ class WiredNet extends NetworkManager:
 	func _validate_rpc_ready(_ctx := "") -> bool:
 		return connected
 
+	func _object_manager() -> Node:
+		return get_parent().get_node_or_null("ObjectManager") if get_parent() != null else null
+
 	func _remote_call(method: String, args: Array, target_peer: int = 0) -> void:
 		if not connected:
 			return
