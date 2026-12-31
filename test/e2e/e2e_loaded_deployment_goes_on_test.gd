@@ -89,7 +89,8 @@ func test_the_table_decides_who_is_still_to_drop(how: String, test_parameters :=
 	await Sides.clear_table(_main)
 	await _open(SAVE)
 	await get_tree().create_timer(OPRArmyManager.TRAY_DROP_DURATION + 0.3).timeout
-	var still := pending if how == "twice" else pending - 1
+	# "gone": the file's id names nothing; the unit it stood for is still waiting and joins at the end
+	var still := pending if how in ["gone", "twice"] else pending - 1
 	assert_int(SoloHarness.controller(_main).deploy_pending()).is_equal(still)
 	assert_int(_log_count("it is skipped")).is_equal(0 if how == "twice" else 1)
 	_save(NEXT)   # the next save holds the same queue, each unit once
