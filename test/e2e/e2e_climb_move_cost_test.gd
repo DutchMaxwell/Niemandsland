@@ -16,6 +16,7 @@ var _main: Node
 var _root_before: Array
 var _enforce_before: bool
 var _epoch_before: int
+var _next_net_id := 800
 
 
 func before_test() -> void:
@@ -33,6 +34,7 @@ func before_test() -> void:
 	SoloHarness.lesson_paused(_main, true)
 	_enforce_before = GraphicsSettings.enforce_movement_limit
 	GraphicsSettings.enforce_movement_limit = true
+	_next_net_id = 800
 
 
 func after_test() -> void:
@@ -55,7 +57,8 @@ func _unit(pid: int, uname: String, pos_in: Vector2, rules: Array = [], system :
 		var m := u.models[i] as ModelInstance
 		m.node.global_position = Vector3(pos_in.x * INCH, 0.0, pos_in.y * INCH)
 		m.node.add_to_group("miniature")
-		m.node.set_meta("network_id", 800 + pid * 20 + i + randi() % 50)
+		m.node.set_meta("network_id", _next_net_id)
+		_next_net_id += 1
 		m.node.set_meta("model_instance", m)
 		m.node.set_meta("opr_player_id", pid)
 	return u
@@ -378,11 +381,50 @@ func test_the_figure_that_climbs_holds_the_whole_hand(held: String, walked_in: f
 			"the climber" if node == climber else "the other", node.global_position.x / INCH, snaps]).is_equal_approx(4.0, 0.06)
 	assert_float(climber.global_position.y / INCH).is_equal_approx(2.0, 0.05)
 	assert_str(str(snaps[1]["label"])).override_failure_message("%s" % [snaps]).contains("incl. 2.0\" climb")
+	assert_str(str(_main.distance_label.text)).override_failure_message("release readout was '%s', held by %s: %s" % [
+		_main.distance_label.text, held, snaps]).starts_with('6.0/6.0"')
 
 
-## Mixed hand in Difficult terrain: the flat walker has 4.4" left, the climber 6", and a 4" translation costs them 5.6" and 6".
-## The hand reaches that 4", not less, and the climber pays the 2" climb.
-func test_mixed_hand_in_difficult_terrain_reaches_four_inches() -> void:
+## The ruler and the release judge the same sparse path: an Aircraft drawn through a 0.05" bend (simplified away)
+## reaches its 4" end instead of stopping short of the straight-flight check.
+func test_aircraft_bent_drag_and_release_agree_on_the_sparse_path() -> void:
+	AiActRecorder.rules_epoch = 248
+	var u := _unit(1, "Plane", Vector2(0.0, 0.0), ["Aircraft"])
+	var node: Node3D = (u.models[0] as ModelInstance).node
+	assert_bool(CoreActivation.open_session(_main, u)).is_true()
+	var before_log: int = _main.battle_log.size()
+	await _drag_steps(node, [Vector2(2.0, 0.05), Vector2(4.0, 0.0)], ObjectManager.MovementCap.ADVANCE, true)
+	assert_float(node.global_position.x / INCH).override_failure_message("aircraft end x: %s" % [node.global_position]).is_equal_approx(4.0, 0.08)
+	assert_float(node.global_position.z / INCH).override_failure_message("aircraft end z: %s" % [node.global_position]).is_equal_approx(0.0, 0.08)
+	for entry: Dictionary in _main.battle_log.entries().slice(before_log):
+		assert_str(str(entry["text"])).override_failure_message("%s" % [entry]).not_contains("straight line")
+
+
+## Walking back along the painted core-priced path refunds the inches (the raw points stay the painted path).
+func test_walking_back_refunds_inches_on_the_core_path() -> void:
+	AiActRecorder.rules_epoch = 164
+	_spawn_2in_step(3.0)
+	await Boot.settle(get_tree(), 3)
+	var u := _unit(1, "Walker", Vector2(-3.0, 0.0))
+	var node: Node3D = (u.models[0] as ModelInstance).node
+	assert_bool(CoreActivation.open_session(_main, u)).is_true()
+	var om: ObjectManager = _main.object_manager
+	om.select_objects([node])
+	om.set_movement_cap(ObjectManager.MovementCap.ADVANCE)
+	var from := Vector2(node.global_position.x, node.global_position.z)
+	var at := func(x_in: float) -> Vector2:
+		return _main.get_viewport().get_camera_3d().unproject_position(Vector3(from.x + x_in * INCH, 0.0, from.y))
+	om._start_dragging(at.call(0.0))
+	om._update_drag(at.call(3.0))
+	assert_float((node.global_position.x - from.x) / INCH).override_failure_message("out: %s" % [node.global_position]).is_equal_approx(3.0, 0.08)
+	om._update_drag(at.call(1.0))
+	assert_float((node.global_position.x - from.x) / INCH).override_failure_message("back: %s" % [node.global_position]).is_equal_approx(1.0, 0.08)
+	om._cancel_drag()
+
+
+## Mixed hand in Difficult terrain: the flat walker already spent 2.5" and the forest caps its Rush at 6" in all, while the
+## climber pays the 2" climb and still has room (3.5" + 2" = 5.5"); the forest stops the hand at 3.5", both models agree.
+func test_mixed_hand_in_difficult_terrain_reaches_three_and_a_half_inches() -> void:
 	AiActRecorder.rules_epoch = 164
 	_spawn_2in_step(3.0)
 	await Boot.settle(get_tree(), 3)
@@ -390,16 +432,16 @@ func test_mixed_hand_in_difficult_terrain_reaches_four_inches() -> void:
 	var climber: Node3D = u.models[0].node
 	var walker: Node3D = u.models[1].node
 	walker.global_position = Vector3(0.0, 0.0, -1.8 * INCH)
-	assert_bool(CoreActivation.open_session(_main, u)).is_true()
-	await _drag_steps(walker, [Vector2(-0.8, -1.8)], ObjectManager.MovementCap.ADVANCE)
-	await _drag_steps(walker, [Vector2(0.0, -1.8)], ObjectManager.MovementCap.ADVANCE)
 	var o: Node3D = _main.terrain_overlay
 	for x: float in [0.0, 3.0]:
 		o.grid_cells[o.world_to_cell(Vector3(x * INCH, 0.0, -1.5 * INCH))] = TerrainRules.TerrainType.FOREST
-	var snaps := await _drag_steps(walker, [Vector2(2.0, -1.8), Vector2(5.5, -1.8)], ObjectManager.MovementCap.ADVANCE, true, [walker, climber])
+	assert_bool(CoreActivation.open_session(_main, u)).is_true()
+	await _drag_steps(walker, [Vector2(-1.25, -1.8)], ObjectManager.MovementCap.RUSH)
+	await _drag_steps(walker, [Vector2(0.0, -1.8)], ObjectManager.MovementCap.RUSH)
+	var snaps := await _drag_steps(walker, [Vector2(1.5, -1.8), Vector2(5.5, -1.8)], ObjectManager.MovementCap.RUSH, true, [walker, climber])
 	for node: Node3D in [walker, climber]:
 		assert_float(node.global_position.x / INCH).override_failure_message(
-			"the mixed hand stands at %.2f\": %s" % [node.global_position.x / INCH, snaps]).is_equal_approx(4.0, 0.06)
+			"the mixed hand stands at %.2f\": %s" % [node.global_position.x / INCH, snaps]).is_equal_approx(3.5, 0.06)
 	assert_float(climber.global_position.y / INCH).is_equal_approx(2.0, 0.05)
 
 

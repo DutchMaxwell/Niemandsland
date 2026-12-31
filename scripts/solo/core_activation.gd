@@ -5281,6 +5281,7 @@ static func drag_price(main, gu: GameUnit, spec: Dictionary) -> Dictionary:
 	ask["prior"] = _drag_prior(main, gu)
 	ask["bounding_in"] = start_inches(gu)
 	ask["exited"] = exit_spent(gu)
+	ask["half"] = sc._table_half_extents()
 	var r: Dictionary = core.drag_price(int(_sessions[gu.unit_id]["handle"]), gu.unit_id, ask)
 	if not bool(r.get("ok", false)):
 		push_error("drag_price: the core answered %s for %s" % [r, gu.get_name()])

@@ -762,7 +762,8 @@ fn drag_ask_of(d: &VarDictionary) -> Result<(DragAsk, PriorLegs), &'static str> 
     };
     let bounding_in = d.get("bounding_in").map_or_else(StartInches::default, start_inches);
     let exited = d.get("exited").is_some_and(|v| plain::flag(&v));
-    Ok((DragAsk { mode, anchor, offsets, models, path, bounding_in, exited }, prior))
+    let half = d.get("half").and_then(|v| xy_of(&v));
+    Ok((DragAsk { mode, anchor, offsets, models, path, bounding_in, exited, half }, prior))
 }
 
 /// `NmlCore.drag_price`: the read-only price of one drag (`DragAsk` + earlier legs);

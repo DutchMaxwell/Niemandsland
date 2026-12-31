@@ -191,7 +191,7 @@ func test_the_ruler_names_a_hero_who_has_walked_too_far(cap: int, x_in: float, h
 	var want := ""
 	if held:
 		want = "Difficult terrain: Captain has already moved 7.0\", the limit is 6.0\"" \
-				if cap == CoreActivation.CAP_RUSH else "Captain: a model moved 7.0\" - the Advance allowance is 6.0\"."
+				if cap == CoreActivation.CAP_RUSH else "Captain has already moved 7.0\", the limit is 6.0\""
 	assert_str(_said).override_failure_message("'%s' %s" % [_said, _t.lines]).is_equal(want)
 	assert_int(_t.count("Captain: a model moved 7.0\" - the Rush allowance is 6.0\" in Difficult terrain.")).override_failure_message(
 		"%s" % [_t.lines]).is_equal(0)
@@ -289,8 +289,7 @@ func test_a_motion_cut_before_the_wood_shows_the_limit_of_the_way_taken() -> voi
 	om._start_dragging(at.call(0.0))
 	om._update_drag(at.call(10.0))
 	assert_float((node.global_position.x - from.x) / INCH).override_failure_message("%s" % [_t.lines]).is_equal_approx(6.0, 0.08)
-	assert_str(_said).not_contains("Difficult terrain")
-	assert_str(_said).contains("Advance")
+	assert_str(_said).is_equal("")
 	om._cancel_drag()
 
 

@@ -5,7 +5,7 @@ use super::{
 };
 use crate::gate::INCHES_TO_METERS;
 use crate::mv::charge_band::ChargeBand;
-use crate::mv::step::{movers_of, Mover};
+use crate::mv::step::{aircraft_bases_at, aircraft_on_board, movers_of, Mover};
 use crate::start_rolls::StartInches;
 use crate::unit::UnitStatic;
 
@@ -23,6 +23,8 @@ pub struct DragAsk {
     pub path: Vec<[f64; 2]>,
     pub bounding_in: StartInches,
     pub exited: bool,
+    /// The table half-extents in metres, the same bounds the release check gets for an Aircraft.
+    pub half: Option<[f64; 2]>,
 }
 
 #[derive(Debug, Clone, Default, PartialEq)]
@@ -85,6 +87,8 @@ fn refused_why(walk: &Walk) -> &'static str {
 
 fn bad(si_eff: usize) -> DragAnswer { DragAnswer { member: si_eff, dry: false, why: "other", ..Default::default() } }
 
+// The answer spans the accepted walk, the refused probe, the hand flags and the fallback member; a bundle would only move the argument list.
+#[allow(clippy::too_many_arguments)]
 fn answer(
     keep_m: f64,
     walk: &Walk,
@@ -92,10 +96,15 @@ fn answer(
     why: &'static str,
     reason: String,
     movers: &[Mover],
+    in_hand: &[bool],
     si: usize,
 ) -> DragAnswer {
     let named_walk = named.unwrap_or(walk);
-    let picked = refused(named_walk, movers);
+    let picked = if why == "over budget" || why == "difficult" {
+        refused(named_walk, movers)
+    } else {
+        in_hand_least_left(walk, named_walk, movers, in_hand)
+    };
     let (member, model, used_in, band_in, limit_in, climb_in) = picked
         .and_then(|i| {
             let m = *movers.get(i)?;
@@ -105,6 +114,34 @@ fn answer(
         })
         .unwrap_or((si, 0, 0.0, 0.0, 0.0, 0.0));
     DragAnswer { keep_m, member, model, used_in, band_in, limit_in, climb_in, dry: band_in - used_in < 0.01, why, reason }
+}
+
+/// Everything that is not a budget or Difficult refusal names the model in the hand with the least left; a walk that
+/// stopped on its way keeps the model it stopped at when that model is in the hand.
+fn in_hand_least_left(walk: &Walk, named_walk: &Walk, movers: &[Mover], in_hand: &[bool]) -> Option<usize> {
+    let stopped = (named_walk.used_in.len() < movers.len()).then_some(named_walk.used_in.len());
+    let mut best: Option<(f64, usize)> = None;
+    for (i, m) in movers.iter().enumerate() {
+        if !in_hand.get(i).copied().unwrap_or(false) {
+            continue;
+        }
+        let Some(&used) = walk.used_in.get(i) else { continue; };
+        let left = walk.bands.mover(*m) - used;
+        if best.is_none_or(|(least, _)| left < least) {
+            best = Some((left, i));
+        }
+    }
+    if let Some(t) = stopped.filter(|&t| in_hand.get(t).copied().unwrap_or(false)) {
+        if let Some(&used) = walk.used_in.get(t) {
+            let left = walk.bands.mover(movers[t]) - used;
+            if best.is_none_or(|(least, _)| left <= least + 1e-9) {
+                return Some(t);
+            }
+        } else if walk.used_in.is_empty() {
+            return Some(t);
+        }
+    }
+    best.map(|(_, i)| i).or_else(|| refused(named_walk, movers))
 }
 
 /// The chain model a refusal names: the one whose walk stopped first (a truncated walk), else the one furthest past its band.
@@ -152,6 +189,7 @@ pub fn drag_price(
         };
         *slot = Some(o);
     }
+    let in_hand: Vec<bool> = offsets.iter().map(Option::is_some).collect();
     let mut priors: Vec<Vec<[f64; 2]>> = Vec::with_capacity(n);
     for i in 0..n {
         priors.push(joined(prior.get(i).map_or(&[][..], Vec::as_slice)));
@@ -194,6 +232,11 @@ pub fn drag_price(
             placed.push([end[0], p[1], end[1]]);
             trails.push(trail);
         }
+        let off_board = state.aircraft[si] && crate::acts::rule_on(seams.rules_epoch, crate::acts::EPOCH_199_MARK_GRANTS)
+            && ask.half.is_some_and(|half| {
+                let bases = aircraft_bases_at(state, &movers, &placed);
+                !aircraft_on_board(&bases, half)
+            });
         let drop = Drop {
             mode: ask.mode,
             placed,
@@ -217,16 +260,19 @@ pub fn drag_price(
         );
         match check {
             Check::Refused { reason } => (false, reason, walk),
-            Check::Ok { .. } => (true, String::new(), walk),
+            Check::Ok { .. } => {
+                if off_board { (false, "Aircraft base crosses the table edge".to_string(), walk) }
+                else { (true, String::new(), walk) }
+            }
         }
     };
     let (ok, _, walk) = eval(full, None, true);
     if ok {
-        return answer(full, &walk, None, "", String::new(), &movers, si_eff);
+        return answer(full, &walk, None, "", String::new(), &movers, &in_hand, si_eff);
     }
     let (ok0, reason0, walk0) = eval(0.0, None, false);
     if !ok0 {
-        return answer(0.0, &walk0, None, refused_why(&walk0), reason0, &movers, si_eff);
+        return answer(0.0, &walk0, None, refused_why(&walk0), reason0, &movers, &in_hand, si_eff);
     }
     let rem = |band: &ChargeBand| {
         let left = movers.iter().enumerate().map(|(i, m)| band.mover(*m) - walk0.used_in.get(i).copied().unwrap_or(0.0)).fold(f64::INFINITY, f64::min);
@@ -257,7 +303,7 @@ pub fn drag_price(
     } else {
         let (ok, reason, walk) = eval(0.0, None, true);
         if !ok {
-            return answer(0.0, &walk, None, refused_why(&walk), reason, &movers, si_eff);
+            return answer(0.0, &walk, None, refused_why(&walk), reason, &movers, &in_hand, si_eff);
         }
         (0.0, above, walk)
     };
@@ -274,5 +320,5 @@ pub fn drag_price(
     }
     let beyond = (lo + BEYOND_IN * INCHES_TO_METERS).min(full);
     let (_, reason, walk_beyond) = eval(beyond, None, true);
-    answer(lo, &good, Some(&walk_beyond), refused_why(&walk_beyond), reason, &movers, si_eff)
+    answer(lo, &good, Some(&walk_beyond), refused_why(&walk_beyond), reason, &movers, &in_hand, si_eff)
 }

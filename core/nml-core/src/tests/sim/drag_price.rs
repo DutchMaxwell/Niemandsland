@@ -89,6 +89,7 @@ fn ask(mode: i64, anchor: [f64; 2], offsets: &[[f64; 2]], path: Vec<[f64; 2]>) -
         path,
         bounding_in: Default::default(),
         exited: false,
+        half: None,
     }
 }
 
@@ -1225,25 +1226,56 @@ fn probe(
     }
 }
 
-/// The fields a walk names: from the walk just past the cut when it is given, else the walk itself.
-fn expected_fields(walk: &Walk, named: Option<&Walk>, movers: &[Mover], si: usize) -> (usize, usize, f64, f64) {
-    let pick = |w: &Walk| -> Option<usize> {
-        if w.used_in.len() < movers.len() {
-            return Some(w.used_in.len());
-        }
+/// The fields a walk names under the drag-price naming rule: budget/Difficult names the refused member, everything
+/// else the model in the hand with the least left.
+fn expected_fields(walk: &Walk, named: Option<&Walk>, movers: &[Mover], ask: &DragAsk, why: &str, si: usize) -> (usize, usize, f64, f64) {
+    let named_walk = named.unwrap_or(walk);
+    let in_hand: Vec<bool> = (0..movers.len()).map(|i| {
+        if ask.models.is_empty() { ask.offsets.get(i).is_some() } else { ask.models.contains(&i) }
+    }).collect();
+    let pick = if why == "over budget" || why == "difficult" {
+        let w = named_walk;
+        let truncated = (w.used_in.len() < movers.len()).then_some(w.used_in.len());
+        truncated.or_else(|| {
+            let mut best: Option<(f64, usize)> = None;
+            for (i, &u) in w.used_in.iter().enumerate() {
+                if w.refused_by.is_some_and(|who| movers[i].unit != who) {
+                    continue;
+                }
+                let d = u - w.bands.mover(movers[i]);
+                if best.is_none_or(|(bd, _)| d > bd) {
+                    best = Some((d, i));
+                }
+            }
+            best.map(|(_, i)| i)
+        })
+    } else {
+        let stopped = (named_walk.used_in.len() < movers.len()).then_some(named_walk.used_in.len());
         let mut best: Option<(f64, usize)> = None;
-        for (i, &u) in w.used_in.iter().enumerate() {
-            if w.refused_by.is_some_and(|who| movers[i].unit != who) {
+        for (i, m) in movers.iter().enumerate() {
+            if !in_hand[i] {
                 continue;
             }
-            let d = u - w.bands.mover(movers[i]);
-            if best.is_none_or(|(bd, _)| d > bd) {
-                best = Some((d, i));
+            let Some(&u) = walk.used_in.get(i) else { continue; };
+            let left = walk.bands.mover(*m) - u;
+            if best.is_none_or(|(bl, _)| left < bl) {
+                best = Some((left, i));
             }
         }
-        best.map(|(_, i)| i)
+        if let Some(t) = stopped.filter(|&t| in_hand[t]) {
+            if let Some(&u) = walk.used_in.get(t) {
+                let left = walk.bands.mover(movers[t]) - u;
+                if best.is_none_or(|(bl, _)| left <= bl + 1e-9) {
+                    Some(t)
+                } else {
+                    best.map(|(_, i)| i)
+                }
+            } else if walk.used_in.is_empty() { Some(t) } else { best.map(|(_, i)| i) }
+        } else {
+            best.map(|(_, i)| i)
+        }
     };
-    pick(named.unwrap_or(walk))
+    pick
         .and_then(|i| {
             let m = *movers.get(i)?;
             Some((m.unit, m.model, *walk.used_in.get(i)?, walk.bands.mover(m)))
@@ -1401,6 +1433,63 @@ fn a_paid_descent_is_part_of_the_climb() {
     near(ans.climb_in, 2.0, "descent climb");
 }
 
+/// An accepted stroke names the model in the hand, not a spent model left outside it.
+#[test]
+fn an_accepted_stroke_names_the_model_in_the_hand_with_the_least_left() {
+    let (st, statics) = loose(&[], E248);
+    let a0 = st.positions[0][0];
+    let prior = vec![
+        vec![vec![[a0[0], a0[2]], [a0[0] + 3.0 * IN2M, a0[2]]], vec![[a0[0] + 3.0 * IN2M, a0[2]], [a0[0], a0[2]]]],
+        Vec::new(),
+    ];
+    let mut a = ask(ADVANCE, [0.0, -2.1], &[[0.0, 0.0]], east(0.0, 1.0, -2.1));
+    a.models = vec![1];
+    let ans = drag_price(&statics, &st, 0, &Terrain::default(), seams(E248), &a, &prior);
+    assert_eq!(ans.why, "", "the one-inch walk is accepted");
+    near(ans.keep_m / IN2M, 1.0, "accepted keep");
+    assert_eq!((ans.member, ans.model), (0, 1), "B in the hand is named: {:?}", (ans.member, ans.model));
+    near(ans.used_in, 1.0, "B's used");
+    near(ans.band_in, 6.0, "B's band");
+    assert!(!ans.dry, "B has five inches left");
+}
+
+/// A refusal of another kind names the model in the hand with the least left, not a spent model outside it.
+#[test]
+fn an_other_refusal_names_the_model_in_the_hand() {
+    let (mut st, statics) = loose(&[], E248);
+    st.aircraft[0] = true;
+    let a0 = st.positions[0][0];
+    let prior = vec![
+        vec![vec![[a0[0], a0[2]], [a0[0] + 6.0 * IN2M, a0[2]]]],
+        Vec::new(),
+    ];
+    let path = vec![[0.0, -2.1 * IN2M], [4.0 * IN2M, -2.1 * IN2M], [4.0 * IN2M, -0.1 * IN2M]];
+    let mut a = ask(ADVANCE, [0.0, -2.1], &[[0.0, 0.0]], path);
+    a.models = vec![1];
+    let ans = drag_price(&statics, &st, 0, &Terrain::default(), seams(E248), &a, &prior);
+    assert_eq!(ans.why, "other", "the aircraft turn is an unclassified refusal");
+    assert!(ans.reason.contains("straight line"), "reason: {}", ans.reason);
+    assert_eq!((ans.member, ans.model), (0, 1), "B in the hand is named: {:?}", (ans.member, ans.model));
+    near(ans.used_in, 4.0, "B's used");
+    near(ans.band_in, 36.0, "B's band");
+    assert!(!ans.dry, "B has inches left");
+}
+
+/// An Aircraft's keep ends before the table edge the release check would refuse.
+#[test]
+fn an_aircraft_keep_ends_before_the_table_edge() {
+    let (mut st, statics) = loose(&[], E248);
+    st.aircraft[0] = true;
+    let offsets = all_offsets(&st, [0.0, 0.0]);
+    let prior = vec![Vec::new(); movers_of(&st, 0).len()];
+    let mut a = ask(ADVANCE, [0.0, 0.0], &offsets, east(0.0, 10.0, 0.0));
+    a.half = Some([6.0 * IN2M, 6.0 * IN2M]);
+    let ans = drag_price(&statics, &st, 0, &Terrain::default(), seams(E248), &a, &prior);
+    assert_eq!(ans.why, "other", "the table edge is a refusal");
+    assert!(ans.reason.contains("table edge"), "reason: {}", ans.reason);
+    assert!(ans.keep_m > 0.0 && ans.keep_m < 6.0 * IN2M, "keep stays on the table: {:.4}", ans.keep_m / IN2M);
+}
+
 #[test]
 fn the_answer_matches_a_slow_walk_on_two_hundred_seeded_cases() {
     let mut rng = Lcg(0x6126_0004);
@@ -1538,7 +1627,7 @@ fn the_answer_matches_a_slow_walk_on_two_hundred_seeded_cases() {
         let cut = got.keep_m < full_m - EPS;
         let beyond = (got.keep_m + 0.1 * IN2M).min(full_m);
         let (_, _, walk_beyond) = probe(&st, &statics, &terrain, epoch, &ask, &prior, beyond);
-        let expect = expected_fields(&land, (cut && ok).then_some(&walk_beyond), &movers, 0);
+        let expect = expected_fields(&land, (cut && ok).then_some(&walk_beyond), &movers, &ask, got.why, 0);
         assert_eq!((got.member, got.model), (expect.0, expect.1), "{label}: member/model keep {:.4}", got.keep_m / IN2M);
         assert!((got.used_in - expect.2).abs() < 0.08, "{label}: used {:.4} vs landing {:.4}", got.used_in, expect.2);
         assert!((got.band_in - expect.3).abs() < 0.08, "{label}: band {:.4} vs landing {:.4}", got.band_in, expect.3);
@@ -1615,6 +1704,7 @@ fn bench_price_21_models_30_pieces_40_points_three_earlier_legs() {
         path: path(length_in),
         bounding_in: Default::default(),
         exited: false,
+        half: None,
     };
     for (label, length_in) in [("fits", 3.0), ("cut", 8.0)] {
         let ask = make_ask(length_in);

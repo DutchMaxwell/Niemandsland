@@ -208,6 +208,11 @@ var _lines: Array = []
 ## The anchor model's NET traversed path this drag (retrace-erased, budget-refunding —
 ## MoveLedger.extend_path). Feeds the consumed-inches readout, live trail, ledger + log.
 var _drag_path_points: PackedVector2Array = PackedVector2Array()
+var _drag_core_priced := false
+var _drag_core_used := 0.0
+var _drag_core_cap := 0.0
+var _drag_core_dry := false
+var _drag_core_reason := ""
 var _drag_anchor_object: Node3D = null
 var _drag_drop_id: int = -1
 var _turn_drop_id := -1
@@ -1892,16 +1897,20 @@ func _stop_dragging() -> void:
 		# which is cleared further below).
 		_record_move_for_undo()
 
-		# Emit the final MOVEMENT-travel distance = the anchor's NET arc (with the drop-
-		# resolved final appended), so the HUD's parting readout matches the trail stamp,
-		# the ledger and the battle log — not the crow-flight straight line.
+		# Emit the final MOVEMENT-travel distance: a drag the core has priced keeps the core's `used` of its last
+		# frame; a path without a session keeps the anchor's net arc plus the pickup sum.
 		if _drag_anchor_object != null and is_instance_valid(_drag_anchor_object):
 			var final_pos = _drag_anchor_object.global_position
 			final_pos.y = 0.0  # table surface level
-			var final_path := MoveLedger.with_final(_drag_path_points, Vector2(final_pos.x, final_pos.z))
-			var arc_inches := priced_walk_inches(final_path, _drag_anchor_object)
-			if arc_inches > 0.1:  # Only emit if actually moved
-				distance_changed.emit(arc_inches + _prior_readout_inches(), _drag_anchor_position, final_pos)
+			if _drag_core_priced:
+				if _drag_core_used > 0.1:
+					distance_changed.emit(_drag_core_used, _drag_anchor_position, final_pos)
+					movement_capped.emit(_drag_core_used, _drag_core_cap, _drag_core_dry, _drag_core_reason)
+			else:
+				var final_path := MoveLedger.with_final(_drag_path_points, Vector2(final_pos.x, final_pos.z))
+				var arc_inches := priced_walk_inches(final_path, _drag_anchor_object)
+				if arc_inches > 0.1:  # Only emit if actually moved
+					distance_changed.emit(arc_inches + _prior_readout_inches(), _drag_anchor_position, final_pos)
 
 		# Battle-Log / replay seam: every object that actually moved, with exact from→to table positions
 		# (y flattened to the table plane). Read from _drag_start_positions BEFORE it is cleared below.
@@ -1909,7 +1918,9 @@ func _stop_dragging() -> void:
 		# sampled path translated to this base, with the drop-RESOLVED final position appended and
 		# collinear noise simplified — never re-routed), its measured arc length ("arc_in") and the
 		# base half-width ("radius_m") — main.gd commits these as visible trails + ledger entries.
-		var base_path: PackedVector2Array = MoveLedger.simplify(_drag_path_points)
+		var anchor_end := Vector2(_drag_anchor_object.global_position.x, _drag_anchor_object.global_position.z) \
+				if _drag_anchor_object != null and is_instance_valid(_drag_anchor_object) else Vector2.INF
+		var base_path: PackedVector2Array = _drag_shared_path(_drag_path_points, anchor_end) if anchor_end.is_finite() else MoveLedger.simplify(_drag_path_points)
 		# ONE drop identity for this physical drop (#162): shared by the trail commit, the
 		# ledger entries, the MP messages and the take-back, so an undo can find them all.
 		var drop_id: int = _drag_drop_id
@@ -2247,7 +2258,7 @@ func drag_drop_id() -> int:
 func drag_paths(head := Vector2.INF, committed := PackedVector2Array()) -> Dictionary:
 	var out := {}
 	var ahead := head.is_finite()
-	var base_path: PackedVector2Array = MoveLedger.simplify(MoveLedger.with_final(committed, head) if ahead else _drag_path_points)
+	var base_path: PackedVector2Array = _drag_shared_path(committed, head) if ahead else MoveLedger.simplify(_drag_path_points)
 	for obj in _selected_objects:
 		if not is_instance_valid(obj) or not _drag_start_positions.has(obj) or not obj.has_meta("network_id"):
 			continue
@@ -2311,6 +2322,11 @@ func _reset_drag_state() -> void:
 	_drag_anchor_position = Vector3.ZERO
 	_drag_anchor_object = null
 	_drag_path_points = PackedVector2Array()
+	_drag_core_priced = false
+	_drag_core_used = 0.0
+	_drag_core_cap = 0.0
+	_drag_core_dry = false
+	_drag_core_reason = ""
 	_strict_cap_meters = 0.0
 	_drag_drop_id = -1
 	_destroy_drag_line()
@@ -3491,7 +3507,7 @@ func _update_drag(screen_pos: Vector2) -> void:
 				var raw_desired := Vector2(_drag_anchor_position.x + delta_xz.x, _drag_anchor_position.z + delta_xz.z)
 				var raw_committed := MoveLedger.retrace(_drag_path_points, raw_desired, _retrace_tolerance_m())
 				var raw_candidate := MoveLedger.with_final(raw_committed, raw_desired)
-				var spec := _drag_price_spec(core_gu, raw_candidate)
+				var spec := _drag_price_spec(core_gu, _drag_shared_path(raw_committed, raw_desired))
 				if not spec.is_empty():
 					core_answer = CoreActivation.drag_price(get_parent(), core_gu, spec)
 				if not core_answer.is_empty():
@@ -3588,7 +3604,13 @@ func _update_drag(screen_pos: Vector2) -> void:
 			climb_in = float(core_answer.get("climb", 0.0))
 			cap_in = float(core_answer.get("limit", 0.0))
 			reason = _drag_price_reason(core_gu, core_answer)
+			_drag_core_priced = true
+			_drag_core_used = consumed_inches
+			_drag_core_cap = cap_in
+			_drag_core_dry = bool(core_answer.get("dry", false))
+			_drag_core_reason = reason
 		else:
+			_drag_core_priced = false
 			# CONSUMED inches = the net traveled ARC plus climbed height (GF p.11) — the movement-travel
 			# measurement ("the band measures live"), and EXACTLY the cap once the brush is dry.
 			# Falls back to the straight distance for a non-model drag (no path recorded).
@@ -3629,6 +3651,11 @@ func _update_drag(screen_pos: Vector2) -> void:
 			if move_trails != null and have_path:
 				move_trails.update_live(_drag_path_points, head)
 			_show_landing_ghosts()
+
+
+## The sparse polyline both the ruler and the release judge: append the final, then simplify the whole path.
+func _drag_shared_path(committed: PackedVector2Array, final: Vector2) -> PackedVector2Array:
+	return MoveLedger.simplify(MoveLedger.with_final(committed, final))
 
 
 ## The core door's ask for one drag of `gu`: selected chain models, the common stroke and the anchor pickup.
@@ -3677,18 +3704,24 @@ func _drag_price_named_model(gu: GameUnit, answer: Dictionary) -> ModelInstance:
 	return null
 
 
-## The ruler's reason in the words of the named figure: Difficult names the inches left or the figure's earlier walk.
+## The ruler's reason in the words of the named figure: Difficult names the inches left or the figure's earlier walk;
+## a budget refusal is silent in the hand and names an outside figure's earlier walk.
 func _drag_price_reason(gu: GameUnit, answer: Dictionary) -> String:
 	var why := str(answer.get("why", ""))
-	if why != "difficult":
-		return str(answer.get("reason", ""))
 	var model := _drag_price_named_model(gu, answer)
 	var used := float(answer.get("used", 0.0))
 	var limit := float(answer.get("limit", 0.0))
 	var who := ""
 	if model != null and model.unit is GameUnit:
 		who = (model.unit as GameUnit).get_name()
-	if model != null and _drag_start_positions.has(model.node):
+	var in_hand := model != null and _drag_start_positions.has(model.node)
+	if why == "over budget":
+		if in_hand:
+			return ""
+		return "%s has already moved %.1f\", the limit is %.1f\"" % [who, used, limit]
+	if why != "difficult":
+		return str(answer.get("reason", ""))
+	if in_hand:
 		if used <= limit + CoreActivation.TRAIL_TOLERANCE_IN:
 			return "Difficult terrain: %.1f\" left" % maxf(0.0, limit - used)
 		return "Difficult terrain: %s would have moved %.1f\" in all, the limit is %.1f\"" % [who, used, limit]
