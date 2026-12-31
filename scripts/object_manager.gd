@@ -116,7 +116,7 @@ var _drag_was_networked := false
 const PREVIEW_KEEPALIVE_S: float = 1.0
 const PREVIEW_LEASE_S: float = 3.0
 var _remote_preview_starts: Dictionary = {}
-var _reading_at_rest := false
+var _reading_at_rest := 0
 var preview_clock: float = 0.0
 var _preview_keepalive: float = 0.0
 var _glides := {}   # instance id of a piece on its way home -> [piece, tween, step, own] (`_glide_home`)
@@ -2176,40 +2176,68 @@ func _held_elsewhere() -> Array:
 	return ids.filter(is_block) + ids.filter(func(id: int) -> bool: return not is_block.call(id))
 
 
-## What `read` finds while every piece another table holds in the hand stands where it rests (centre and facing):
-## what is shown of it meanwhile is no accepted move. What glides home after a sort stands there already.
-## It is shown again before the next frame, the last one set down first.
-func read_at_rest(read: Callable) -> Variant:
-	# A read inside a read: they lie down already, and whom the outer one has moved since stays there.
-	if _reading_at_rest: return read.call()
-	_reading_at_rest = true
+## Put held pieces back at their resting place and angle (and finish Sort Table glides) until
+## `leave_rest` restores the display. Re-entrant: nested calls move only pieces not yet set down.
+func enter_rest(include_local := false) -> Array:
+	var need := 2 if include_local else 1
+	if _reading_at_rest >= need:
+		return []
+	var prev := _reading_at_rest
+	_reading_at_rest = need
 	var on_the_way := {}
-	for id: int in _glides:
+	for id: int in (_glides if prev == 0 else {}):
 		if is_instance_valid(_glides[id][0]):
 			on_the_way[id] = _glides[id][3][2]
 			_glides[id][2].call(1.0)
 	var shown: Array = []
-	for id: int in _held_elsewhere():
+	var seen := {}
+	for id: int in (_held_elsewhere() if prev == 0 else []):
 		var entry: Dictionary = _remote_preview_starts[id]
 		var node: Variant = entry["node"]
 		if is_instance_valid(node):
+			seen[node] = true
 			shown.push_front([node, node.global_position, node.rotation.y])
 			node.global_position = entry["pos"]
 			node.rotation.y = float(entry.get("rot", node.rotation.y))
-	var found: Variant = read.call()
-	for s: Array in shown:
+	if include_local:
+		var holding_drag := _is_dragging and not _drag_releasing
+		var local_nodes: Array = (_drag_start_positions.keys() if holding_drag else []) + _rotation_capture.keys()
+		var is_block := func(n: Variant) -> bool: return is_instance_valid(n) and n is RegimentTray
+		for node in local_nodes.filter(is_block) + local_nodes.filter(func(n: Variant) -> bool: return not is_block.call(n)):
+			if not is_instance_valid(node) or seen.has(node):
+				continue
+			seen[node] = true
+			shown.push_front([node, node.global_position, node.rotation.y])
+			var has_drag := holding_drag and _drag_start_positions.has(node)
+			node.global_position = _drag_start_positions[node] if has_drag else _rotation_capture_pos.get(node, node.global_position)
+			node.rotation.y = float(_drag_start_rotations.get(node, node.rotation.y) if has_drag else _rotation_capture.get(node, node.rotation.y))
+	return [prev, shown, on_the_way]
+
+
+func leave_rest(token: Array) -> void:
+	if token.is_empty():
+		return
+	for s: Array in (token[1] as Array):
 		s[0].global_position = s[1]
 		s[0].rotation.y = s[2]
-	for id: int in on_the_way:
-		if _glides.has(id) and is_instance_valid(_glides[id][0]):   # else `read` has ended the glide
-			_glides[id][2].call(on_the_way[id])
-	_reading_at_rest = false
+	for id: int in (token[2] as Dictionary):
+		if _glides.has(id) and is_instance_valid(_glides[id][0]):   # else the read has ended the glide
+			_glides[id][2].call(token[2][id])
+	_reading_at_rest = int(token[0])
+
+
+## What `read` finds while held pieces stand where they rest (centre and facing); glides stand home.
+## The read must not free a node.
+func read_at_rest(read: Callable, include_local := false) -> Variant:
+	var token := enter_rest(include_local)
+	var found: Variant = read.call()
+	leave_rest(token)
 	return found
 
 
 ## Where `node` rests. Whoever writes a place down for later writes this one.
-func rest_of(node: Node3D) -> Vector3:
-	return read_at_rest(func() -> Vector3: return node.global_position)
+func rest_of(node: Node3D, include_local := false) -> Vector3:
+	return read_at_rest(func() -> Vector3: return node.global_position, include_local)
 
 
 ## Peers that currently hold a live remote drag preview on this table (valid nodes only).
@@ -2569,7 +2597,7 @@ func clear_landing_preview() -> void:
 ## Local-only geometry; no RPC of its own (the standard move broadcast carries it).
 ## Return whether the tutorial should explain separation. Only an accepted drop emits the signal.
 func _resolve_drop_separation() -> bool:
-	var army := get_node_or_null("/root/Main/OPRArmyManager")
+	var army := get_node_or_null("../OPRArmyManager")
 	if army == null or not army.has_method("get_all_game_units"):
 		return false
 	var movable := _drag_start_positions.keys()
@@ -2597,8 +2625,10 @@ func _resolve_drop_separation() -> bool:
 
 	# Phase 1 — unit-scoped enemy snap + other-unit contact push (charge semantics). Skipped
 	# when nothing else is on the field, but Phase 2 (absolute anti-stacking) still runs.
+	# Non-dragged obstacles are read at their resting pose so remote drag previews never push
+	# a real drop sideways or hide a resting base.
 	var separated_applied := false
-	var candidates := _separation_candidates(army, dragged_ids)
+	var candidates: Array = read_at_rest(func() -> Array: return _separation_candidates(army, dragged_ids))
 	if not candidates.is_empty():
 		var min_move: float = SeparationResolver.RESOLVE_EPSILON_INCHES * SeparationResolver.INCHES_TO_METERS
 		for obj in movable:
@@ -2629,7 +2659,8 @@ func _resolve_drop_separation() -> bool:
 	# rule (which binds only between units and exempts a charge). The snap/push above only
 	# considers OTHER units, so same-unit siblings and mutually-dragged models can still be
 	# stacked; this pass closes that.
-	_resolve_drop_stacking(army, movable, dragged_ids)
+	var fixed: Array = candidates.map(func(c: Dictionary) -> SeparationChecker.BaseShape: return c["shape"])
+	_resolve_drop_stacking(movable, fixed)
 
 	return separated_applied
 
@@ -2642,7 +2673,7 @@ func _resolve_drop_separation() -> bool:
 ## (this runs before the drop batch / undo record in _stop_dragging). Best-effort escape
 ## for a fully-surrounded drop (SeparationResolver.resolve_overlaps settles at the
 ## shallowest opening rather than leaving a deep stack).
-func _resolve_drop_stacking(army: Node, movable: Array, dragged_ids: Dictionary) -> void:
+func _resolve_drop_stacking(movable: Array, fixed: Array) -> void:
 	# Movable items with live shapes (rebuilt at their post-snap/push positions).
 	var items: Array = []
 	for obj in movable:
@@ -2655,20 +2686,6 @@ func _resolve_drop_stacking(army: Node, movable: Array, dragged_ids: Dictionary)
 		items.append({"node": obj, "shapes": shapes})
 	if items.is_empty():
 		return
-
-	# Fixed obstacles: every alive base NOT part of the drag (all units, both armies).
-	var fixed: Array = []
-	for game_unit in army.get_all_game_units():
-		if game_unit == null:
-			continue
-		for model in game_unit.get_alive_models():
-			if model == null or model.node == null or not is_instance_valid(model.node):
-				continue
-			if dragged_ids.has(model.node.get_instance_id()):
-				continue
-			var shape := SeparationChecker.shape_for_model(model)
-			if shape != null:
-				fixed.append(shape)
 
 	var min_move: float = SeparationResolver.RESOLVE_EPSILON_INCHES * SeparationResolver.INCHES_TO_METERS
 	# Outer relaxation: moving one item can nudge it into another dragged item, so re-pass
@@ -5450,11 +5467,15 @@ func sort_table(broadcast: bool = true) -> void:
 	var resettable: Array = all_units.filter(func(u) -> bool: return u != null and u.has_method("reset_to_import_state"))
 	for game_unit in resettable:
 		army_manager.set_unit_embarked(game_unit, null, false)   # nobody is aboard at import
+	for game_unit in resettable:
 		game_unit.reset_to_import_state()
 		for model: ModelInstance in game_unit.models:
 			# a parked casualty comes back through the one door: its colour, its casualty slot and its stored spot
 			if is_instance_valid(model.node) and model.node.has_meta("revive_transform"):
 				army_manager.set_loose_model_dead(model.node, int(game_unit.unit_properties.get("player_id", 1)), false)
+	main.solo_rehydrate_spell_state()   # no unit carries a spell any more
+	if main.solo_controller != null:   # and the computer waits only for those that are still in reserve
+		main.solo_controller.ambush_reserve = main.solo_controller.ambush_reserve.filter(SoloController.unit_in_reserve)
 	var in_blocks := {}
 	for regiment: Regiment in army_manager.regiments.values():
 		var host := regiment.game_unit as GameUnit
