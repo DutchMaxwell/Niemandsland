@@ -919,6 +919,8 @@ const CAP_ADVANCE := 1
 const CAP_RUSH := 2
 const CAP_CHARGE := 3
 const METERS_TO_INCHES := 39.3701
+## The core's trail tolerance in inches (`STANDS_IN` in `mv/step.rs`): a shorter trail stands, and joins/limits read equal within it.
+const TRAIL_TOLERANCE_IN := 0.01
 
 
 ## Offer the core a way to ask each human owner. Only the core knows which rules apply.
@@ -6006,7 +6008,7 @@ static func session_trails(main, gu: GameUnit, now: Dictionary, preview := false
 ## ended and the last ends at `end`, all within the core's 0.01" trail tolerance; else an empty path.
 static func _unbroken(paths: Array, start: Vector2, end: Vector2) -> PackedVector2Array:
 	var out := PackedVector2Array()
-	var tol := 0.01 / METERS_TO_INCHES
+	var tol := TRAIL_TOLERANCE_IN / METERS_TO_INCHES
 	for p: PackedVector2Array in paths:
 		if p.size() < 2 or (out[out.size() - 1] if not out.is_empty() else start).distance_to(p[0]) > tol:
 			return PackedVector2Array()

@@ -3685,11 +3685,13 @@ func _drag_price_reason(gu: GameUnit, answer: Dictionary) -> String:
 	var model := _drag_price_named_model(gu, answer)
 	var used := float(answer.get("used", 0.0))
 	var limit := float(answer.get("limit", 0.0))
-	if model != null and _drag_start_positions.has(model.node) and used <= limit:
-		return "Difficult terrain: %.1f\" left" % maxf(0.0, limit - used)
 	var who := ""
 	if model != null and model.unit is GameUnit:
 		who = (model.unit as GameUnit).get_name()
+	if model != null and _drag_start_positions.has(model.node):
+		if used <= limit + CoreActivation.TRAIL_TOLERANCE_IN:
+			return "Difficult terrain: %.1f\" left" % maxf(0.0, limit - used)
+		return "Difficult terrain: %s would have moved %.1f\" in all, the limit is %.1f\"" % [who, used, limit]
 	return "Difficult terrain: %s has already moved %.1f\", the limit is %.1f\"" % [who, used, limit]
 
 
