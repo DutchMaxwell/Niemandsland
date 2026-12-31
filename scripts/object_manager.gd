@@ -1831,6 +1831,9 @@ func _stop_dragging() -> void:
 	if _is_dragging and not _selected_objects.is_empty():
 		# Check the same landing that undo and the network see. A refused drop
 		# restores the entire selection without a tutorial event or trail.
+		if _drag_core_priced and not _drag_core_committed.is_empty():
+			_drag_path_points = _drag_core_committed
+			_drag_core_committed = PackedVector2Array()
 		var moved := _drag_moved_at_all()
 		var click := not moved and (_drag_anchor_object is RegimentTray
 				or _drag_unit_of(_drag_anchor_object) != null)
@@ -3765,8 +3768,8 @@ func _drag_shared_path(committed: PackedVector2Array, final: Vector2) -> PackedV
 ## The core-priced committed line already ends at the exact keep tip (and carries the fold's cuts); the release
 ## appends only the model's own resolved final (a push-out), never re-simplifying or guessing the tip.
 func _drag_release_path(source: PackedVector2Array, offset: Vector2, final: Vector2) -> PackedVector2Array:
-	if not _drag_core_committed.is_empty():
-		return MoveLedger.with_final(MoveLedger.translated(_drag_core_committed, offset), final)
+	if _drag_core_priced:
+		return MoveLedger.with_final(MoveLedger.translated(source, offset), final)
 	return _drag_shared_path(MoveLedger.translated(source, offset), final)
 
 

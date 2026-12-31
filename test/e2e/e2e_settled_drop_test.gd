@@ -41,6 +41,11 @@ func _x() -> float:
 	return (_unit.models[0] as ModelInstance).node.global_position.x / INCH
 
 
+func _miniatures() -> void:
+	for m: ModelInstance in _unit.models:
+		m.node.add_to_group("miniature")
+
+
 func _placements() -> Array:
 	var tape: Array = CoreActivation._sessions[_unit.unit_id]["transcript"]
 	return tape.filter(func(e: Dictionary) -> bool: return e["t"] == "placed")
@@ -95,6 +100,33 @@ func test_snap_past_the_limit_tries_a_shorter_walk() -> void:
 	await _table.walk(_unit, 5.95, 0.0, CoreActivation.CAP_ADVANCE)
 	assert_float(_x()).is_between(START + 5.735, START + 5.751)
 	_check_placement()
+	assert_str("\n".join(_table.lines)).not_contains("Drop refused.")
+	CoreActivation.close_session(_table.main, _unit.unit_id)
+
+
+func test_snap_past_the_limit_with_a_miniature_tries_a_shorter_walk() -> void:
+	await _start(6.25, "S", "gff")
+	_miniatures()
+	await _table.walk(_unit, 5.95, 0.0, CoreActivation.CAP_ADVANCE)
+	assert_float(_x()).is_between(START + 5.735, START + 5.751)
+	assert_int(_placements().size()).is_equal(1)
+	_check_placement()
+	assert_str("\n".join(_table.lines)).not_contains("Drop refused.")
+	CoreActivation.close_session(_table.main, _unit.unit_id)
+
+
+func test_snap_past_the_limit_with_a_second_miniature_beside_it_tries_a_shorter_walk() -> void:
+	await _start(6.25, "S", "gff", 2)
+	for i in _unit.models.size():
+		(_unit.models[i] as ModelInstance).node.global_position.z = i * 1.8 * INCH
+	_miniatures()
+	await _table.walk(_unit, 5.95, 0.0, CoreActivation.CAP_ADVANCE)
+	assert_int(_placements().size()).is_equal(1)
+	var row: Dictionary = _placements()[0]
+	for i in _unit.models.size():
+		var at: float = (_unit.models[i] as ModelInstance).node.global_position.x / INCH
+		assert_float(at).is_between(START + 5.735, START + 5.751)
+		assert_float((row["trails"][i] as PackedVector2Array)[-1].x / INCH).is_equal_approx(at, 0.001)
 	assert_str("\n".join(_table.lines)).not_contains("Drop refused.")
 	CoreActivation.close_session(_table.main, _unit.unit_id)
 
