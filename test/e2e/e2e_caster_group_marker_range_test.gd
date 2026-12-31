@@ -170,11 +170,17 @@ func test_an_open_activation_keeps_its_start_caster_when_the_board_changes() -> 
 	_t.need_epoch(EPOCH)
 	var foe := _t.unit("gf", 2, "Foe", 1, 1, 28.0, 0.0, BLADE)
 	var group := _group()
-	assert_bool(await _t.start(group)).override_failure_message("the group's activation opens").is_true()
-	(foe.models[0] as ModelInstance).node.global_position = Vector3(4.0 * INCH, 0.0, 0.0)
-	_t.main.radial_menu_controller._update_caster_marker(group)
+	_t.main.radial_menu_controller.initialize_caster_marker_for_unit(group)
 	var first: Node3D = (group.models[0] as ModelInstance).node
 	var second: Node3D = (group.models[1] as ModelInstance).node
+	assert_bool(first.get_node_or_null("CasterMarker") != null).override_failure_message(
+		"the disc starts on the first living model before Start").is_true()
+	assert_bool(await _t.start(group)).override_failure_message("the group's activation opens").is_true()
+	assert_bool(second.get_node_or_null("CasterMarker") != null).override_failure_message(
+		"Start moves the disc to the caster its form named, model 2").is_true()
+	assert_bool(first.get_node_or_null("CasterMarker") != null).override_failure_message(
+		"the old model loses the disc at Start").is_false()
+	(foe.models[0] as ModelInstance).node.global_position = Vector3(4.0 * INCH, 0.0, 0.0)
 	assert_bool(second.get_node_or_null("CasterMarker") != null).override_failure_message(
 		"the open activation keeps the caster its start form named, model 2").is_true()
 	assert_bool(first.get_node_or_null("CasterMarker") != null).override_failure_message(
@@ -183,6 +189,11 @@ func test_an_open_activation_keeps_its_start_caster_when_the_board_changes() -> 
 		"the cast uses the session's model 2, which cannot reach the moved foe").is_false()
 	assert_array(_caster_nodes(group)).override_failure_message(
 		"the range preview uses the session's model 2").is_equal([second])
+	await _t.end(group)
+	assert_bool(first.get_node_or_null("CasterMarker") != null).override_failure_message(
+		"ending without a cast returns the disc to the first living model").is_true()
+	assert_bool(second.get_node_or_null("CasterMarker") != null).override_failure_message(
+		"the session caster loses the disc when the activation ends").is_false()
 
 
 func test_a_cast_without_an_activation_asks_once_when_the_picker_opens() -> void:
@@ -272,6 +283,70 @@ func test_a_joined_hero_casts_with_his_own_range_ring() -> void:
 	assert_bool((_t.main._solo_target_mode.get("cast_valid", []) as Array).has(foe)).override_failure_message(
 		"the foe at 4 inches is within the Hero's 12 inch spell").is_true()
 	_t.main._solo_end_targeting()
+
+
+func test_a_joined_hero_does_not_light_a_foe_only_the_squad_reaches() -> void:
+	_t = await SkirmishTable.boot(self, "H")
+	_t.need_epoch(EPOCH)
+	var foe := _t.unit("gf", 2, "Foe", 1, 1, 32.0, 0.0, BLADE)
+	var inside := _t.unit("gf", 2, "Inside", 1, 1, 8.0, 0.0, BLADE)
+	var group := _t.unit("gf", 1, "Guard", 2, 1, 30.0, 0.0, BLADE, ["Caster Group"])
+	var seer := _t.unit("gf", 1, "Seer", 1, 3, 0.0, 0.0, BLADE, ["Hero", "Caster(3)"])
+	for u: GameUnit in [foe, inside, group, seer]:
+		u.unit_properties["faction_folder"] = "human_inquisition"
+	(group.models[0] as ModelInstance).node.global_position = Vector3(30.0 * INCH, 0.0, 0.0)
+	(group.models[1] as ModelInstance).node.global_position = Vector3(40.0 * INCH, 0.0, 0.0)
+	(seer.models[0] as ModelInstance).node.global_position = Vector3(0.0, 0.0, 0.0)
+	group.unit_properties["caster_pick"] = [0, false]
+	group.initialize_caster_points()
+	seer.initialize_caster_points()
+	group.casts_current = 1
+	seer.casts_current = 1
+	EquipmentDistributor.attach_hero_to_unit(seer, group)
+	assert_bool(await _t.start(group)).override_failure_message("the group's activation opens").is_true()
+	_t.main.solo_begin_cast(group)
+	var card := await _prompt("Who casts?")
+	assert_object(card).override_failure_message("the who-casts card opens").is_not_null()
+	if card == null:
+		return
+	var pick := _button_in(card, "Seer")
+	assert_object(pick).override_failure_message("the Hero is offered as caster").is_not_null()
+	if pick == null:
+		return
+	pick.pressed.emit()
+	var picker := await _spell_picker("Seer")
+	assert_object(picker).override_failure_message("the Hero's spell picker opens").is_not_null()
+	if picker == null:
+		return
+	var spell := _button_in(picker, "Expel Threat")
+	assert_object(spell).override_failure_message("the Hero's spell is offered").is_not_null()
+	if spell == null:
+		return
+	spell.pressed.emit()
+	for i in 60:
+		await get_tree().process_frame
+		if not _t.main._solo_target_mode.is_empty():
+			break
+	assert_object(_t.main._solo_target_mode.get("cast_member")).override_failure_message(
+		"the cast belongs to the chosen Hero").is_same(seer)
+	assert_array(_t.main.range_ring_controller._preview_models).override_failure_message(
+		"the joined Hero's cast ring is drawn around his own model").is_equal([(seer.models[0] as ModelInstance).node])
+	assert_bool((_t.main._solo_target_mode.get("cast_valid", []) as Array).has(inside)).override_failure_message(
+		"a foe inside the Hero's 18 inch ring is lit").is_true()
+	assert_bool((_t.main._solo_target_mode.get("cast_valid", []) as Array).has(foe)).override_failure_message(
+		"a foe beside the squad, outside the Hero's 18 inch ring, is not lit").is_false()
+	_t.main._solo_cast_click(foe)
+	assert_bool(not _t.main._solo_target_mode.is_empty()).override_failure_message(
+		"a click on the foe outside the Hero's ring is refused").is_true()
+	assert_array(_t.main._solo_target_mode.get("cast_picked", [])).override_failure_message(
+		"the refused click picks nobody").is_empty()
+	_t.main._solo_end_targeting()
+	var entry := SpellsRegistry.entry_for("gf", "human_inquisition", "Expel Threat")
+	var candidates: Array = _t.main.solo_controller.spell_candidates(group, entry, 1, 2, seer)
+	assert_bool(candidates.has(inside)).override_failure_message(
+		"the core's candidate list keeps the foe inside the Hero's ring").is_true()
+	assert_bool(candidates.has(foe)).override_failure_message(
+		"the core's candidate list drops the foe only the squad reaches").is_false()
 
 
 func test_hover_takes_no_capture() -> void:

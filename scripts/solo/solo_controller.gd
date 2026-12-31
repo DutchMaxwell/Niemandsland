@@ -5046,6 +5046,10 @@ func spell_candidates(unit: GameUnit, entry: Dictionary, own_slot: int, other_sl
 			if bearer != null:
 				row.source = bearer
 				row.origin = CoreActivation._contact_rows(bearer, {})
+		elif u == unit and casting != unit and casting.get_attached_to() == unit:
+			# Old table fault: the joined Hero's target list used the squad's bases; the core measures from him.
+			row.source = casting
+			row.origin = CoreActivation._contact_rows(casting, {})
 		if AuraPicks.has_rule(u, "Spell Conduit") or not RulesRegistry.unit_rules_of_primitive(u, "Spell Conduit").is_empty():
 			var origin := AuraPicks.origin(u, "Spell Conduit")
 			if u != unit and origin != u:
