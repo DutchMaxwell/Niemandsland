@@ -67,6 +67,8 @@ CARGO_PROFILE_RELEASE_LTO=false CARGO_PROFILE_RELEASE_CODEGEN_UNITS=16 \
   cargo test --manifest-path core/nml-core/Cargo.toml --release
 # the Godot extension
 cargo build --manifest-path core/nml-core-godot/Cargo.toml --release
+# local work only: `--profile daily` (thin LTO, 16 codegen units, lighter debug info) builds in about half the time
+# with much less memory; release stays the ship, CI and export profile.
 # the Python bindings: check, build the wheel, install it, run its tests
 cargo check --manifest-path core/nml-core-py/Cargo.toml
 pip install maturin pytest numpy pytest-timeout
