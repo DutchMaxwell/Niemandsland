@@ -58,6 +58,7 @@ const ROUND_MARKS: PackedStringArray = [
 	"dangerous_morale_pending",     # M16: {round, before: [alive, wounds], own} for the deferred Dangerous-wound morale
 	"dangerous_morale_taken",       # M16: the round the activation's final Dangerous-wound morale was taken (int)
 	"delayed_action_round",         # the round a Delayed Action carrier passed in (int; once per round)
+	"reinforcement_due_round",      # the round a sacrificed unit's copy is due (int; null = kept)
 ]
 ## Those that stay on the table that wrote them: a stamp of the round, and what a landing leaves for its activation.
 const OWN_ROUND_MARKS: PackedStringArray = ["utility_buff_round", "teleport_used_this_activation", "teleport_activation", "teleport_to"]
@@ -400,9 +401,6 @@ func reset_to_import_state() -> void:
 	for mark: String in ROUND_MARKS + OWN_ROUND_MARKS:
 		unit_properties.erase(mark)
 
-	# Reset caster points
-	reset_caster_points()
-
 	# Reset each model
 	for model in models:
 		# Reset wounds
@@ -415,6 +413,7 @@ func reset_to_import_state() -> void:
 		if model.node and is_instance_valid(model.node):
 			model.node.visible = true
 			model.node.set_meta("deleted", false)
+	reset_caster_points()   # last: a Caster Group's points count its living models
 
 
 # ===== Caster Points Methods =====

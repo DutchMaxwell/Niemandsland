@@ -71,7 +71,7 @@ static func end(main, number: int) -> void:
 
 
 static func _tell(main, part: Dictionary) -> void:
-	main.network_manager.send_command("attack_record", part.merged({"attack": _number, "table": main.network_manager.table_number.stamp()}), 1)
+	main.network_manager.send_command("attack_record", part.merged({"attack": _number, "table": main.network_manager.table_number.wire()}), 1)
 
 
 static func _name(m: ModelInstance) -> Array:
@@ -91,7 +91,7 @@ const LATER := {"tape": TYPE_ARRAY, "hit": TYPE_DICTIONARY, "rest": TYPE_DICTION
 ## The host keeps what a guest tells. A record for a table that is gone, one with a missing or strange part, or a late word of
 ## another attack than the one it holds, counts nothing.
 static func keep(main, part: Dictionary, seat: int) -> void:
-	if seat <= 0 or not main.network_manager.is_host or part.get("table") != main.network_manager.table_number.stamp():
+	if seat <= 0 or not main.network_manager.is_host or part.get("table") != main.network_manager.table_number.wire():
 		return
 	var told := func(shape: Dictionary) -> bool: return shape.keys().all(func(k: String) -> bool: return typeof(part.get(k)) == shape[k])
 	var held := _held(seat)
@@ -109,7 +109,7 @@ static func keep(main, part: Dictionary, seat: int) -> void:
 ## tell the end: the first die may be on its way. That attack counts until this guest attacks again, ends the activation or leaves.
 static func guest_attacks(main) -> bool:
 	return _kept.keys().any(func(seat: int) -> bool: return main._solo_peer_for_slot(seat) != 0 and not CoreActivation.settling.has(seat) \
-		and _kept[seat]["table"] == main.network_manager.table_number.stamp())
+		and _kept[seat]["table"] == main.network_manager.table_number.wire())
 
 
 ## The number of `seat`'s attack that the host holds, 0 = none.
@@ -144,7 +144,7 @@ static func put_open_attack(main, seat: int, state: Dictionary) -> void:
 ## Whether a die of `seat`'s open attack at this table is recorded: from then on the attack is made.
 static func attacked(main, seat: int) -> bool:
 	var a: Dictionary = _kept.get(seat, {})
-	return bool(a.get("attacked", false)) and a["table"] == main.network_manager.table_number.stamp() \
+	return bool(a.get("attacked", false)) and a["table"] == main.network_manager.table_number.wire() \
 		and not CoreActivation.told_start(seat).is_empty()
 
 

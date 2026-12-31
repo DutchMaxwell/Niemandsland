@@ -8501,23 +8501,6 @@ static func note_cut(main, gone: bool, told := {}) -> void:
 			_cut = _start_of(main, gu)
 
 
-## Sort Table puts everybody back as imported: no activation is open any more, at no table. As after a load nothing walks a unit back to where it
-## had begun, nobody waits for an End, and what was told before the sort counts nothing (`TableNumber.stamp`). Ctrl+Z reaches no step of it. A target
-## or a Coordinate hand-off being picked, and an open menu of a unit, end with it. An attack or a spell under way has refused the sort (`attack_open`).
-static func end_for_sort(main) -> void:
-	main._cancel_table_coordinate(null, "table sorted")
-	if not main._solo_target_mode.is_empty():
-		main._solo_end_targeting()
-	main.radial_menu_controller.close_menu()
-	main.radial_menu_controller.close_dialogs()
-	for id: String in _sessions:
-		main.undo_manager.expire_move_takebacks(id)
-	for seat: int in _told_starts.keys():
-		_forget_start(main, seat)
-	note_cut(main, true)
-	reset_all(main)
-
-
 ## Where `gu`'s open activation began and on which table, as it is kept beyond this table or this game.
 static func _start_of(main, gu: GameUnit) -> Dictionary:
 	var rows := {}

@@ -113,7 +113,6 @@ const SYNCABLE_UNIT_PROPERTIES: PackedStringArray = [
 	"spell_move_mod",   # {advance, rush} — the NET spell movement delta the move bands read.
 	"spell_range_mod",  # int — the NET spell shooting-range delta every volley/plan site reads.
 	# Latch sweep F2b: the table that runs the NEXT answer / the next round start may not be the one that wrote these.
-	"reinforcement_due_round",  # the round a sacrificed unit's copy is due (int; null = kept)
 	"reinforcement_spent",      # Reinforcement used, once per game (bool)
 	"speed_feat_used_speed_feat",       # D22 (NML-984): a spent once-per-game Speed Feat (bool) —
 	"speed_feat_used_speed_feat_aura",  # the other table's wheel must not offer it again.
@@ -186,19 +185,6 @@ const HELD_WHILE_REBUILDING: Array[String] = [
 	"coop_room_state",
 	"ask_new_board", "settle_new_board",
 	"_rpc_report_ready", "request_game_state"]   # only a host gets these: they wait until the army that is on its way stands
-## What a Sort Table undoes as a whole: places, wounds, activations and marks of the round. Written before the sort was seen, it is dropped.
-## Together with the moves and turns, which can also mean terrain (`_overtaken`), and with a single mark of the round (`sync_unit_property`).
-const UNDONE_BY_A_SORT: Array[String] = [
-	"sync_regiment_pose",      # nothing else
-	"sync_regiment_frontage",  # the width: the sort gives the block its width of the import
-	"sync_regiment_wounds",    # wounds and picks: the sort heals
-	"sync_model_wounds",       # wounds: the sort heals; the cargo of a wreck gets out: the sort empties every transport; a stain: only a picture
-	"sync_unit_embark",        # who is aboard: the same; an exit with its places, marks and new start
-	"sync_unit_activation",    # the End, or the End taken back: after the sort nobody has been activated
-	"sync_reanimation",        # wounds, places and the marks of the round
-	"sync_model_marker", "sync_unit_marker", "sync_model_marker_value", "sync_unit_marker_value",   # Shaken, Fatigued, tokens: the sort takes all off
-	"sync_unit_casts",         # Caster Points: the sort gives the pool of the round
-	"sync_move_trails"]        # nothing else: the sort clears them
 const READY_VOTE := "_rpc_report_ready"
 const HOSTS_CLEAR := "clear_objects_networked"
 const PICKS_READY := "aura_ready"
@@ -860,7 +846,7 @@ func drop_held_of_host() -> void:
 func _hold(from_peer: int, what: String, env: Dictionary) -> bool:
 	var place := _place_of(env)
 	if place < 0 or (place > 0 and is_host):
-		print("[Network] '%s' from peer %d is for another table, dropped" % [what, from_peer])
+		print("[Network] '%s' from peer %d is for another table, or from before Sort Table: dropped" % [what, from_peer])
 		return true
 	if place == 0 and not HELD_WHILE_REBUILDING.has(what):
 		return false
@@ -948,7 +934,9 @@ func _name_of(env: Dictionary) -> String:
 
 
 func _place_of(env: Dictionary) -> int:
-	return 0 if WITHOUT_A_TABLE.has(_name_of(env)) else table_number.place_of(env.get("n", []).slice(0, 2))
+	var number: Array = env.get("n", [])
+	var place := 0 if WITHOUT_A_TABLE.has(_name_of(env)) else table_number.place_of(number.slice(0, 2))
+	return -1 if place == 0 and not number.is_empty() and table_number.overtaken(number, _name_of(env)) else place
 
 
 ## Once this table stands: what was held for it runs in its order, one at a time (one of them may start a rebuild), what was
@@ -979,10 +967,7 @@ func _deliver(from_peer: int, env: Dictionary) -> void:
 	_command_slot = int(env.get("sender_slot", 0))
 	var number: Array = env.get("n", [])
 	_command_sorts = int(number[2]) if number.size() > 2 else 0
-	if _command_sorts < table_number.sorts and UNDONE_BY_A_SORT.has(_name_of(env)):
-		print("[Network] '%s' from peer %d was sent before Sort Table, dropped" % [_name_of(env), from_peer])
-	else:
-		callv(str(payload.get("m", "")), payload.get("a", []))
+	callv(str(payload.get("m", "")), payload.get("a", []))
 	_command_sorts = NO_COMMAND
 	_command_sender = 0
 	_command_slot = 0
@@ -1924,7 +1909,7 @@ func sync_unit_visible(unit_id: String, is_visible: bool, in_reserve: bool) -> v
 		return
 	var game_unit = army_manager.get_game_unit_by_id(unit_id)
 	if game_unit:
-		remote_unit_visibility_updated.emit(game_unit, is_visible, in_reserve)
+		remote_unit_visibility_updated.emit(game_unit, is_visible or _command_sorts < table_number.sorts, in_reserve)   # a sort shows everybody
 
 
 ## Host: the player of `peer` says this unit has been deployed where it stands.

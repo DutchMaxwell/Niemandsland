@@ -117,6 +117,11 @@ static func _fits(main, unit: GameUnit, mode: int, entry: Dictionary) -> bool:
 	return false
 
 
+## Its table is gone or sorted: nobody lands any more, and nothing of the action goes on.
+func cancel() -> void:
+	_abort("", is_in_group(&"start_landing"))
+
+
 func _abort(unit_id: String, early: bool) -> void:
 	get_parent()._solo_deploy_ui_hide()
 	get_parent()._solo_end_targeting()

@@ -94,6 +94,7 @@ static func validate(shape: Array, at: Vector3, rot: float, zone: Dictionary,
 
 func begin(shape: Array, zone: Dictionary, blockers: Array, bounds: Rect2,
 		commit: Callable, cancel: Callable) -> void:
+	add_to_group(&"placement")   # it ends with the table it belongs to
 	_shape = shape
 	_zone = zone
 	_blockers = blockers
