@@ -32,7 +32,7 @@ static func wire_net_signals(main: Node, net: Node) -> void:
 	net.remote_army_header_received.connect(main._on_remote_army_header)
 	net.remote_army_unit_received.connect(main._on_remote_army_unit)
 	net.remote_army_complete_received.connect(main._on_remote_army_complete)
-	for sig in [&"remote_table_clearing", &"remote_table_cleared"]:
+	for sig in [&"remote_table_clearing", &"remote_table_cleared", &"remote_table_settings_changed"]:
 		for conn in main.network_manager.get_signal_connection_list(sig):
 			if not net.is_connected(sig, conn.callable):
 				net.connect(sig, conn.callable)
@@ -353,3 +353,15 @@ static func cancel_local_drag(main: Node) -> void:
 		if is_instance_valid(obj):
 			(obj as Node3D).global_position = main.object_manager._drag_start_positions[obj]
 	main.object_manager._reset_drag_state()
+
+
+static func restore_remote_previews(main: Node, owner_peer: int = -1) -> void:
+	main.object_manager.restore_remote_previews(owner_peer)
+
+
+static func apply_room_state(main: Node, state: Dictionary) -> void:
+	main.call("_apply_coop_room_state", state)
+
+
+static func build_room_state(main: Node) -> Dictionary:
+	return main.call("_build_coop_room_state")

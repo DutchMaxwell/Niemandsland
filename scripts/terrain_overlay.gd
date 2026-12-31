@@ -759,6 +759,11 @@ func style_zones() -> Dictionary:
 	return _style_zones
 
 
+## Which player's style zone is drawn alone (0 = both players).
+func style_only_player() -> int:
+	return _style_only_player
+
+
 func _create_style_zones() -> void:
 	for player in ([_style_only_player] if _style_only_player > 0 else [1, 2]):
 		for poly in DeploymentCatalog.zone_polygons(_style_zones, player):

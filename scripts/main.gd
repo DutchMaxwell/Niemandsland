@@ -4002,7 +4002,7 @@ func _build_coop_room_state() -> Dictionary:
 			var p: Vector3 = pts[i]
 			objs.append([p.x, p.y, p.z, int(owners[i]) if i < owners.size() else 0])
 	var fsm := {}
-	for k: String in ["phase", "human_turn", "winner_is_ai", "phase_i", "phase_left", "human_out", "ai_edge", "aura_picks", "step", "closes", "wait_reason", "human_scout_ids", "keep_closes"]:
+	for k: String in ["phase", "human_turn", "winner_is_ai", "phases", "phase_i", "phase_left", "phase_gates", "human_out", "ai_edge", "aura_picks", "step", "closes", "wait_reason", "human_scout_ids", "keep_closes"]:
 		if _solo_deploy_fsm.has(k): fsm[k] = _solo_deploy_fsm[k]
 	var link_wait := _coop_is_link_waiting()
 	if link_wait: _solo_deploy_fsm["link_waiting"] = true
@@ -4012,6 +4012,9 @@ func _build_coop_room_state() -> Dictionary:
 		"objectives": objs,
 		"deploy_axis": terrain_overlay.deployment_axis if terrain_overlay != null else "z",
 		"deploy_flipped": terrain_overlay.deployment_colors_flipped if terrain_overlay != null else false,
+		"deploy_type": int(terrain_overlay.current_deployment_type) if terrain_overlay != null else 0,
+		"deploy_style": terrain_overlay.style_zones().duplicate(true) if terrain_overlay != null and terrain_overlay.current_deployment_type == terrain_overlay.DeploymentType.STYLE else {},
+		"deploy_style_player": terrain_overlay.style_only_player() if terrain_overlay != null and terrain_overlay.current_deployment_type == terrain_overlay.DeploymentType.STYLE else 0,
 		"deploy_fsm": fsm, "deploy_prompt": _coop_deploy_prompt(), "link_waiting": link_wait, "aura_done": _coop_aura_done(),
 		"redeploy": _redeploy_setup.snapshot(),
 		"redeploy_done": solo_controller._redeploy_done if solo_controller != null else false,
@@ -4177,7 +4180,7 @@ func _coop_try_close_stage() -> void:
 
 func _coop_seat_close_error(seat: int, include_seen := false) -> Dictionary:
 	var read := func() -> Dictionary: return _coop_seat_close_error_at_rest(seat, include_seen)
-	return object_manager.read_at_rest(read) if object_manager != null and object_manager.has_method("read_at_rest") else read.call()
+	return object_manager.read_at_rest(read, true) if object_manager != null and object_manager.has_method("read_at_rest") else read.call()
 
 
 func _coop_seat_close_error_at_rest(seat: int, include_seen := false) -> Dictionary:
@@ -4363,6 +4366,16 @@ func _apply_coop_room_state(s: Dictionary) -> void:
 	if s.has("pending_replies"): _solo_pending_replies = int(s["pending_replies"])
 	if s.has("ai_took_last_activation"): _solo_ai_took_last_activation = bool(s["ai_took_last_activation"])
 	_solo_restore_drawn_sides()
+	if terrain_overlay != null and s.has("deploy_type"):
+		var dtype := int(s["deploy_type"])
+		var style: Dictionary = s.get("deploy_style", {}) if s.get("deploy_style") is Dictionary else {}
+		var splayer := int(s.get("deploy_style_player", 0))
+		if dtype == terrain_overlay.DeploymentType.STYLE and not style.is_empty():
+			if terrain_overlay.current_deployment_type != terrain_overlay.DeploymentType.STYLE \
+					or terrain_overlay.style_zones() != style or terrain_overlay.style_only_player() != splayer:
+				terrain_overlay.set_style_zones(style.duplicate(true), splayer)
+		elif terrain_overlay.current_deployment_type != dtype:
+			terrain_overlay.set_deployment_zones(dtype)
 	_solo_rebind_carried_after_load()
 	sync_scout_phase_overlay()
 	_coop_guest_link_waiting = bool(s.get("link_waiting", false))
@@ -4874,9 +4887,9 @@ func deploy_drop_refused(models: Array, check_only := false) -> bool:
 	if not _human_deployment() and str(_solo_deploy_fsm.get("phase", "done")) == "done":
 		return false
 	var own := models.filter(func(m: ModelInstance) -> bool: return m != null and m.unit != null and not _solo_is_ai_unit(m.unit))
-	if not own.any(DeployRest.over_table.bind(self)):
+	if not own.any(DeployRest.over_table.bind(self, false)):
 		return false
-	var bad := DeployRest.breaks(self)
+	var bad := DeployRest.breaks(self, own)
 	var stuck := own.filter(func(m: ModelInstance) -> bool: return bad.has(m))
 	if not stuck.is_empty() and not check_only:
 		_warn_table_rule("⚠ %s %s; the drop goes back" % [(stuck[0].unit as GameUnit).get_name(), bad[stuck[0]][1]])
@@ -5557,6 +5570,7 @@ func _solo_human_gate_violation(gu: GameUnit) -> String:
 		gates = _solo_deploy_fsm["phase_gates"]
 	if gates.is_empty():
 		return ""
+	var rest: Array = object_manager.enter_rest(true) if object_manager != null else []
 	var models: Array = []
 	for m in gu.get_alive_models():
 		var mi := m as ModelInstance
@@ -5567,8 +5581,11 @@ func _solo_human_gate_violation(gu: GameUnit) -> String:
 	if terrain_overlay != null:
 		for o in terrain_overlay.get_objectives():
 			markers.append(Vector2(o.x, o.z))
-	return SoloController.gate_violation(gates, models, solo_controller.bases_of_slot(solo_controller.ai_slot),
+	var out := SoloController.gate_violation(gates, models, solo_controller.bases_of_slot(solo_controller.ai_slot),
 		solo_controller.bases_of_slot(solo_controller.human_slot, gu), markers)
+	if object_manager != null:
+		object_manager.leave_rest(rest)
+	return out
 
 
 ## List total of a seat's army; 0 when unknown.
@@ -6045,7 +6062,7 @@ func _solo_phase_start(i: int, owed: int) -> void:
 		terrain_overlay.set_style_zones(style, int(zone["player"]) if str((phases[i] as Array)[2]) == "own" else 0)
 	if slot == solo_controller.ai_slot:
 		solo_controller.deploy_set_zone(_solo_style_rect(style, int(zone["player"])),
-			DeploymentCatalog.zone_shapes(str(zone["id"]), int(zone["player"]), _deploy_board_in()))
+			DeploymentCatalog.zone_shapes(style, int(zone["player"])))
 		solo_controller.deploy_set_gates(phase_gates)
 		var done: Array = solo_controller.deploy_place_n(owed)
 		placed[slot] = int(placed.get(slot, 0)) + done.size()
@@ -6284,17 +6301,20 @@ func _solo_phase_zone_violation(gu: GameUnit, judged := true) -> String:
 	# _table_warn_deployment names it, and the placement stands.
 	if not _solo_deploy_fsm.has("phases"):
 		return ""
-	var phases: Array = _solo_deploy_fsm["phases"]
-	var zone := _solo_phase_zone(phases[int(_solo_deploy_fsm["phase_i"])] as Array, solo_controller.human_slot)
+	var drawn: bool = terrain_overlay != null and terrain_overlay.current_deployment_type == terrain_overlay.DeploymentType.STYLE \
+		and not terrain_overlay.style_zones().is_empty()
+	var zone: Dictionary = {} if drawn else _solo_phase_zone(_solo_deploy_fsm["phases"][int(_solo_deploy_fsm["phase_i"])] as Array, solo_controller.human_slot)
+	var shapes: Array = DeploymentCatalog.zone_shapes(terrain_overlay.style_zones(), maxi(1, terrain_overlay.style_only_player())) if drawn \
+		else DeploymentCatalog.zone_shapes(zone["style"], int(zone["player"]))
 	# The phase zone is judged like every deployment zone, by the core (`NmlCore.deploy_break`, area "style"): every
 	# base fully within it, so no base hangs out of the zone ("placing one unit each within 12\" of their table edge").
 	var bases: Array = []
 	for m in gu.get_alive_models_with_attached():
-		var base := _judged_base(m as ModelInstance)
+		var base := _judged_base(m as ModelInstance, true)
 		if not base.is_empty():
 			bases.append(base)
 	var q := {"unit": bases, "scout": false, "enemies": [], "epoch": AiActRecorder.rules_epoch, "area": "style",
-		"zones": DeploymentCatalog.zone_shapes(str(zone["id"]), int(zone["player"]), _deploy_board_in())}
+		"zones": shapes}
 	var why: Dictionary = (ClassDB.instantiate("NmlCore") as Object).call("deploy_break", JSON.stringify(q))
 	if str(why.get("kind", "")) != "outside_zone":
 		return ""
@@ -13901,7 +13921,7 @@ func _unit_presence_on_table(gu: GameUnit, trect: Rect2) -> Dictionary:
 			if mi == null or mi.node == null or not is_instance_valid(mi.node):
 				continue
 			total += 1
-			var p := mi.node.global_position
+			var p: Vector3 = object_manager.rest_of(mi.node, true) if object_manager != null else mi.node.global_position
 			if trect.has_point(Vector2(p.x, p.z)):
 				on += 1
 	return {"on": on, "total": total}
@@ -17276,19 +17296,23 @@ func _send_join_state(peer_id: int) -> void:
 	# Hand the joining peer the current biome (host-authoritative table state — the biome
 	# is not part of the serialized .nml game state, so it must be pushed separately).
 	if table != null:
-		network_manager.broadcast_table_settings({"biome": table.biome})
+		network_manager.broadcast_table_settings({"biome": table.biome}, peer_id)
 	# The game system is host-owned table state and must reach the joiner before its first list does.
 	if opr_army_manager != null and not str(opr_army_manager.table_system).is_empty():
-		network_manager.broadcast_table_settings({"game_system": opr_army_manager.table_system})
-	# #194 belt-and-braces: re-push the deployment-zone type so the joiner builds the zone
-	# GEOMETRY even if the state-sync race loses — without meshes, its "Show Deployment
-	# Zones" tick was a silent no-op (visibility only flips existing meshes).
-	if map_layout_editor != null and int(map_layout_editor.deployment_type) > 0:
-		network_manager.broadcast_table_settings({"deployment_type": int(map_layout_editor.deployment_type)})
+		network_manager.broadcast_table_settings({"game_system": opr_army_manager.table_system}, peer_id)
+	# #194 belt-and-braces: re-push the deployment-zone type in force to the joiner only (never
+	# overwrite a phased mission's STYLE zone with the map tool's choice or disturb other peers).
+	var join_deploy_type: int = int(terrain_overlay.current_deployment_type) if terrain_overlay != null \
+		else (int(map_layout_editor.deployment_type) if map_layout_editor != null else 0)
+	if join_deploy_type == 0 and map_layout_editor != null and terrain_overlay != null \
+			and terrain_overlay.current_deployment_type != terrain_overlay.DeploymentType.STYLE:
+		join_deploy_type = int(map_layout_editor.deployment_type)
+	if join_deploy_type > 0 and (terrain_overlay == null or join_deploy_type != terrain_overlay.DeploymentType.STYLE):
+		network_manager.broadcast_table_settings({"deployment_type": join_deploy_type}, peer_id)
 	# Late joiners also need the session's free-move state (host-operated, applies to everyone): off as well, a guest who was
 	# away has not heard that it ended.
 	if object_manager != null:
-		network_manager.broadcast_table_settings({"free_move": object_manager.host_free_move})
+		network_manager.broadcast_table_settings({"free_move": object_manager.host_free_move}, peer_id)
 	# Replay the current pinned rulers so the late-joiner sees existing measurements
 	# (session-only state, not part of the .nml save).
 	network_manager.sync_rulers_to_peer(peer_id)
@@ -21302,12 +21326,16 @@ func _table_rect() -> Rect2:
 ## measured — casualties are parked on the tray by design, and a per-model test would flag every unit
 ## that ever lost one. A unit whose models have not spawned yet cannot be judged and counts as placed.
 func _unit_is_off_table(gu: GameUnit, trect: Rect2) -> bool:
+	var rest: Array = object_manager.enter_rest(true) if object_manager != null else []
 	var pts := PackedVector2Array()
 	for m in gu.get_alive_models():
 		var node: Node3D = (m as ModelInstance).node
 		if node != null and is_instance_valid(node):
 			pts.append(Vector2(node.global_position.x, node.global_position.z))
-	return CoreActivation.rules_core().formation_off_table(pts, trect)
+	var out: bool = CoreActivation.rules_core().formation_off_table(pts, trect)
+	if object_manager != null:
+		object_manager.leave_rest(rest)
+	return out
 
 
 ## Units of `slot` (-1 = every army on this table) that still stand on their tray — the deployment
@@ -21707,18 +21735,21 @@ func deploy_spot_break(gu: GameUnit) -> String:
 
 ## One base as the core's deployment judge reads it: [x_m, z_m, radius_m, oval, semi_x_m, semi_z_m, yaw, square], or []
 ## without a live node. A regiment's model stands on a square base turned with its tray.
-func _judged_base(mi: ModelInstance) -> Array:
+func _judged_base(mi: ModelInstance, include_local := false) -> Array:
 	if mi == null or mi.node == null or not is_instance_valid(mi.node):
 		return []
+	var rest: Array = object_manager.enter_rest(include_local) if object_manager != null else []
 	var p: Vector3 = mi.node.global_position
 	var shape := SeparationChecker.shape_for_model(mi)
 	var oval := shape != null and shape.kind == SeparationChecker.BaseShape.Kind.OVAL
 	var gu := mi.unit as GameUnit
-	if gu != null and opr_army_manager.regiments.has(gu.unit_id):   # the tray's own base size (RegimentTray.collect_members)
-		return [p.x, p.z, SoloController.model_base_radius_m(mi), false, float(gu.unit_properties.get("base_width_mm", 25)) * 0.0005,
-			float(gu.unit_properties.get("base_depth_mm", 25)) * 0.0005, mi.node.global_rotation.y, true]
-	return [p.x, p.z, SoloController.model_base_radius_m(mi), oval, shape.semi_x if oval else 0.0,
-		shape.semi_z if oval else 0.0, shape.yaw if oval else 0.0]
+	var out: Array = [p.x, p.z, SoloController.model_base_radius_m(mi), false, float(gu.unit_properties.get("base_width_mm", 25)) * 0.0005,
+		float(gu.unit_properties.get("base_depth_mm", 25)) * 0.0005, mi.node.global_rotation.y, true] \
+		if gu != null and opr_army_manager.regiments.has(gu.unit_id) else \
+		[p.x, p.z, SoloController.model_base_radius_m(mi), oval, shape.semi_x if oval else 0.0, shape.semi_z if oval else 0.0, shape.yaw if oval else 0.0]
+	if object_manager != null:
+		object_manager.leave_rest(rest)
+	return out
 
 
 ## Warn and allow (29.11., #3864): a drop that puts a unit on the table for the first time this deployment and breaks the
