@@ -6,6 +6,7 @@ extends GdUnitTestSuite
 const ArrivalFacade := preload("res://test/support/arrival_facade.gd")
 const SORTED := "Sort Table: every unit is as imported"
 const INCH := 0.0254
+const CASTER_GROUP_EPOCH := 246   # from it on the points are counted anew at every refill
 const GUN := {"name": "Gun", "range_in": 24, "attacks": 1, "count": 1, "rules": []}
 
 var _t: SkirmishTable
@@ -139,7 +140,9 @@ func test_a_sort_takes_every_disc_off(disc: String, test_parameters := [["Shaken
 		"FatiguedMarker": _mine().is_fatigued = true
 		"ActivatedMarker": _mine().is_activated = true
 		"WoundMarker": _mine().models[1].wounds_current = 1
-		"own": menu._on_marker_dialog_marker_added(_mine(), UnitMarker.create_custom("Poisoned", Color.GREEN))
+		"own":
+			_mine().models[1].add_marker("Poisoned")
+			menu._on_marker_dialog_marker_added(_mine().models[1], UnitMarker.create_custom("Poisoned", Color.GREEN))
 	menu.initialize_status_markers_for_unit(_mine())
 	menu.initialize_wound_markers_for_unit(_mine())
 	var discs := func() -> Array:
@@ -182,6 +185,8 @@ func test_a_start_during_the_glide_is_a_start_at_home() -> void:
 ## The points of a Caster Group count its living figures: whoever comes back with the sort counts again.
 func test_a_sort_fills_up_the_points_of_a_group_with_losses() -> void:
 	await _table("H", [{"name": "Caster Group"}])
+	_t.need_epoch(CASTER_GROUP_EPOCH)
+	_mine().initialize_caster_points()
 	var full: int = _mine().casts_current
 	assert_int(full).override_failure_message("fixture: no points").is_greater(0)
 	for i in [3, 4]:
