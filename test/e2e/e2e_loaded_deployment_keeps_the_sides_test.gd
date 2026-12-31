@@ -313,3 +313,66 @@ func test_the_next_file_of_two_people_gets_a_new_tables_sides(timeout := 120000)
 func test_a_new_table_forgets_the_last_games_edge(timeout := 120000) -> void:
 	assert_str(SoloController.ai_deploy_edge).is_empty()
 	assert_bool(_statics().get("deploy_sides") in [null, {}]).override_failure_message("the last game's sides").is_true()
+
+
+const PRACTICE := "res://assets/tutorial/tutorial_army_p%d.json"
+
+
+func _spawn_practice(pid: int) -> void:
+	var am: OPRArmyManager = _main.opr_army_manager
+	var army = await am.api_client._parse_tts_api_response(FileAccess.get_file_as_string(PRACTICE % pid))
+	army.player_id = pid
+	am.armies[pid] = army
+	await am.spawn_army(army)
+
+
+## Every model of `unit` in a block of rows on the side `z_sign`, the units side by side.
+func _stand(unit: GameUnit, column: int, z_sign: float) -> void:
+	for i in unit.models.size():
+		var model: ModelInstance = unit.models[i]
+		model.node.global_position = Vector3(-0.66 + column * 0.4 + (i % 5) * 0.045, 0.0, z_sign * (0.42 + (i / 5) * 0.045))
+
+
+## A guided deployment against the computer up to the last "Done": the computer has placed everything, so has the player.
+func _deploy_all_but_done(winner_is_ai: bool) -> void:
+	var roll := Facade.new(_main)
+	_main.table.setup_table(Vector2(6, 4))
+	for pid in [1, 2]:
+		await _spawn_practice(pid)
+	await get_tree().create_timer(OPRArmyManager.TRAY_DROP_DURATION + 0.3).timeout
+	SoloHarness.start(_main, [2], 1)
+	SoloHarness.fast(_main)
+	await roll.press_start_deployment()
+	Sides.fsm(_main).merge({"phase": "side", "winner_is_ai": winner_is_ai}, true)
+	await roll.begin_side(winner_is_ai)
+	var mine: Array = _main.opr_army_manager.get_game_units_for_player(1)
+	var side := 1.0 if SoloController.ai_deploy_edge == "neg_z" else -1.0
+	var column := 0
+	while SoloHarness.controller(_main).deploy_pending() > 0 and column < mine.size():
+		_stand(mine[column], column, side)
+		column += 1
+		roll.human_done_one()
+		await _runner.simulate_frames(2)
+	while column < mine.size():
+		_stand(mine[column], column, side)
+		column += 1
+	assert_int(SoloHarness.controller(_main).deploy_pending()).override_failure_message("the computer still has units").is_equal(0)
+
+
+func _computer_has_activated() -> bool:
+	return _main.opr_army_manager.get_game_units_for_player(2).any(func(u: GameUnit) -> bool: return u.is_activated)
+
+
+func test_the_roll_off_winner_opens_after_a_load_before_the_last_done(winner_is_ai: bool, test_parameters := [[true], [false]]) -> void:
+	await _deploy_all_but_done(winner_is_ai)
+	_save(SAVE)
+	await Sides.clear_table(_main)
+	await _open(SAVE)
+	await get_tree().create_timer(OPRArmyManager.TRAY_DROP_DURATION + 0.3).timeout
+	Facade.new(_main).press_start_game()
+	for i in 240:
+		if _computer_has_activated():
+			break
+		await _runner.simulate_frames(2)
+	assert_bool(_main.opr_army_manager.is_deployment_phase()).override_failure_message("the battle did not open").is_false()
+	assert_bool(_computer_has_activated()).override_failure_message("the first turn").is_equal(winner_is_ai)
