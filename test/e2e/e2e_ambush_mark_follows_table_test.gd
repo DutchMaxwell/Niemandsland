@@ -9,10 +9,13 @@ const E2EBoot := preload("res://test/e2e/e2e_boot.gd")
 const Import := preload("res://test/support/army_import_flow.gd")
 const Reserve := preload("res://test/support/reserve_facade.gd")
 const RollOff := preload("res://test/support/roll_off_facade.gd")
+const Setup := preload("res://test/support/redeploy_facade.gd")
 const INCH := 0.0254
 const GUEST_PEER := 2
 
 var _t: SkirmishTable
+var _redeploy_answer := true
+var _redeploy_asked := 0
 
 
 func after_test() -> void:
@@ -34,6 +37,37 @@ func _room() -> void:
 	_t.net.token_to_slot = {"tok-1": 1, "tok-2": 2}
 	_t.net.human_slots = [2]
 	Import.wire_ready(_t.main, _t.net)
+
+
+## The same Automatic online room seen from the guest's table (slot 2, peer 2): the host sent the Ready mark
+## over the visibility frame, so the guest's copy carries `ambush_reserve` while the unit stands on the table.
+func _guest_room() -> void:
+	_t = await SkirmishTable.boot(self, "O")
+	SoloHarness.instant(_t.main, false)   # the Ready gate is the human deployment path; batch skips it
+	_t.main.opr_army_manager.set_game_phase(OPRArmyManager.GamePhase.DEPLOYMENT)
+	_t.main.opr_army_manager.current_round = 1
+	_t.net.is_host = false
+	_t.net.my_slot = 2
+	_t.net.my_peer = 2
+	_t.net.peer_to_slot = {1: 1, GUEST_PEER: 2}
+	_t.net.slot_to_peer = {1: 1, 2: GUEST_PEER}
+	_t.net.token_to_slot = {"tok-1": 1, "tok-2": 2}
+	_t.net.human_slots = [1]
+	Import.wire_ready(_t.main, _t.net)
+	_redeploy_answer = true
+	_redeploy_asked = 0
+	_t.main.child_entered_tree.connect(_answer_redeploy)
+
+
+## The guest player's answer to the Re-Deployment card ("Redeploy a unit" / "Pass").
+func _answer_redeploy(node: Node) -> void:
+	if node is PromptCard and (node as PromptCard).title == "Re-Deployment":
+		_redeploy_asked += 1
+		node.call_deferred("resolve", _redeploy_answer)
+
+
+func _count(needle: String) -> int:
+	return _log_text().count(needle)
 
 
 func _on_tray(pid: int, title: String, rules: Array = []) -> GameUnit:
@@ -71,6 +105,21 @@ func _visibility_frame(gu: GameUnit, reserve: bool, from := 0) -> bool:
 		if a.size() >= 3 and str(a[0]) == gu.unit_id and bool(a[2]) == reserve:
 			return true
 	return false
+
+
+## How many sync_unit_visible frames for `gu` carrying `reserve` went over the wire since `from`.
+func _visibility_count(gu: GameUnit, reserve: bool, from := 0) -> int:
+	var n := 0
+	for frame: Dictionary in _t.net.wire.slice(from):
+		if str(frame.get("t", "")) != "rpc":
+			continue
+		var p: Dictionary = frame.get("p", {})
+		if str(p.get("m", "")) != "sync_unit_visible":
+			continue
+		var a: Array = p.get("a", [])
+		if a.size() >= 3 and str(a[0]) == gu.unit_id and bool(a[2]) == reserve:
+			n += 1
+	return n
 
 
 func _log_text() -> String:
@@ -308,6 +357,114 @@ func test_switching_automation_off_and_on_during_play_keeps_a_placed_held_squad_
 	assert_bool(Reserve.ready_in_round(_t.main, 3, 2, "online").has(held)) \
 		.override_failure_message("the waiting guest squad is not in P2's round-3 arrival choice") \
 		.is_true()
+
+
+## Guest Re-Deployment misses no legal choice: the host's Ready marked the guest's Ambush squad on its tray;
+## the guest places it, presses Ready, chooses "Redeploy a unit", moves that marked squad and presses Ready
+## again. The on-table squad is a Re-Deployment candidate even though the guest's copy still carries the
+## host's mark (the host releases it at the start), so the move is counted, logged once and sent to the host.
+func test_guest_redeployment_counts_the_marked_on_table_squad(timeout := 120000) -> void:
+	await _guest_room()
+	_on_table(1, "Guard", -6.0)
+	_t.unit("gff", 2, "Captain", 1, 3, 6.0, 0.0, {}, ["Re-Deployment"])
+	var marked := _on_tray(2, "Raiders", ["Ambush"])
+	marked.unit_properties["ambush_reserve"] = true   # the host pressed Ready while the squad stood on its tray
+	assert_bool(await _drag_onto_table(marked, -3.0, 0.0)) \
+		.override_failure_message("precondition: the guest's real drag of the marked squad onto the table must land") \
+		.is_true()
+	assert_bool(SoloController.unit_in_reserve(marked)) \
+		.override_failure_message("precondition: the guest's copy still carries the host's Ambush mark") \
+		.is_true()
+
+	await _t.press_start()   # the guest's first Ready: the Re-Deployment card asks
+	assert_int(_redeploy_asked).override_failure_message("the guest is offered Re-Deployment") \
+		.is_greater(0)
+	E2EBoot.place_unit_at(marked, Vector3(-3.0 * INCH, 0.0, 1.0 * INCH))   # moves just that squad
+	_redeploy_answer = false   # pass any remaining turn of the side
+	await _t.press_start()   # the guest's second Ready: the move is judged
+	await E2EBoot.settle(get_tree(), 2)
+
+	assert_int(_count("Re-Deployment: P2 removes Raiders and deploys it again")) \
+		.override_failure_message("the guest's move of the marked on-table squad was not counted as Re-Deployment: %s" % _log_text()) \
+		.is_equal(1)
+	assert_bool(_t.net.wire.any(func(f: Dictionary) -> bool:
+		return str(f.get("t", "")) == "redeploy_step" \
+			and int((f.get("p", {}) as Dictionary).get("pid", 0)) == 2 \
+			and str((f.get("p", {}) as Dictionary).get("unit", "")) == marked.unit_id)) \
+		.override_failure_message("the counted move never went to the host") \
+		.is_true()
+
+
+## An Ambush unit still on its tray under the same host mark is not offered for Re-Deployment: the side may
+## choose to redeploy, then drag it onto the table before the second Ready, and still no move is counted.
+func test_guest_redeployment_does_not_offer_a_marked_ambush_unit_still_on_the_tray(timeout := 120000) -> void:
+	await _guest_room()
+	_on_table(1, "Guard", -6.0)
+	_t.unit("gff", 2, "Captain", 1, 3, 6.0, 0.0, {}, ["Re-Deployment"])
+	var on_tray := _on_tray(2, "Lurker", ["Ambush"])
+	on_tray.unit_properties["ambush_reserve"] = true   # the host's Ready marked it while it still stood on the tray
+	assert_bool(SoloController.unit_in_reserve(on_tray)).is_true()
+
+	await _t.press_start()   # the guest chooses "Redeploy a unit"
+	assert_int(_redeploy_asked).override_failure_message("the guest is offered Re-Deployment") \
+		.is_greater(0)
+	assert_bool(await _drag_onto_table(on_tray, -3.0, 0.0)) \
+		.override_failure_message("precondition: the marked unit's drag onto the table lands") \
+		.is_true()
+	_redeploy_answer = false   # pass any remaining turn of the side
+	await _t.press_start()
+	await E2EBoot.settle(get_tree(), 2)
+
+	assert_int(_count("Re-Deployment: P2 removes Lurker")) \
+		.override_failure_message("an Ambush unit still on the tray was offered for Re-Deployment: %s" % _log_text()) \
+		.is_equal(0)
+	assert_int(_count("Re-Deployment: P2 passes")).is_equal(1)
+
+
+## After the guest's Re-Deployment the host's start releases the mark exactly once (one visibility frame,
+## one log line) and the squad already on the table is not offered again as a round-1 arriving reserve.
+func test_host_start_after_guest_redeployment_releases_the_mark_once(timeout := 120000) -> void:
+	await _room()
+	_on_table(1, "Guard", -6.0)
+	_t.unit("gff", 2, "Captain", 1, 3, 6.0, 0.0, {}, ["Re-Deployment"])
+	var marked := _on_tray(2, "Raiders", ["Ambush"])
+	await _t.press_start()   # the host's first Ready marks the guest's off-table Ambush squad
+	assert_bool(SoloController.unit_in_reserve(marked)) \
+		.override_failure_message("precondition: the host's Ready marked the guest's Ambush squad") \
+		.is_true()
+	assert_bool(_t.main.opr_army_manager.is_deployment_phase()).is_true()
+
+	assert_bool(await _drag_onto_table(marked, -3.0, 0.0)) \
+		.override_failure_message("precondition: the guest's drag of the marked squad onto the table lands") \
+		.is_true()
+	assert_bool(SoloController.unit_in_reserve(marked)).is_true()
+	var moved_to: Vector3 = (marked.models[0] as ModelInstance).node.global_position
+
+	# The guest's Re-Deployment answer reaches the host: one unit moved, then the side's remaining turn passes.
+	Setup.remote_answer(_t.main, {"pid": 2, "unit": marked.unit_id}, GUEST_PEER)
+	Setup.remote_answer(_t.main, {"pid": 2, "unit": ""}, GUEST_PEER)
+	assert_int(_count("Re-Deployment: P2 removes Raiders and deploys it again")).is_equal(1)
+
+	var since := _t.net.wire.size()
+	await _t.press_start()   # the host's Ready: the gate releases the mark on the placed squad
+	_guest_ready()           # both ready: battle start runs its own release pass
+	await _until(func() -> bool: return not _t.main.opr_army_manager.is_deployment_phase())
+	await E2EBoot.settle(get_tree(), 2)
+
+	assert_int(_count("Raiders deploys normally — Ambush not used")) \
+		.override_failure_message("the battle start did not release the mark exactly once: %s" % _log_text()) \
+		.is_equal(1)
+	assert_int(_visibility_count(marked, false, since)) \
+		.override_failure_message("the release visibility frame did not go over the wire exactly once") \
+		.is_equal(1)
+	assert_bool(SoloController.unit_in_reserve(marked)).is_false()
+	assert_bool(Reserve.held_of(_t.main, 2).has(marked)) \
+		.override_failure_message("the placed squad was offered again as a round-1 arriving reserve") \
+		.is_false()
+	assert_bool(Reserve.in_arrival_pool(_t.main, marked)).is_false()
+	assert_float(((marked.models[0] as ModelInstance).node.global_position - moved_to).length()) \
+		.override_failure_message("the placed squad was placed a second time as an arriving reserve") \
+		.is_less(0.001)
 
 
 ## A solo guided deployment with no NACHTMAHR units left and one held Ambush unit on the player's tray,
