@@ -397,6 +397,19 @@ func made_by_a_rule() -> bool:
 	return str(unit_properties.get("origin", "")) != ""
 
 
+## Whether a mark of the round (`ROUND_MARKS`) that was written or wiped in round `told_in` counts here: not after a later round has written or
+## wiped it. Asked at every table where the mark goes out or comes in, so the unit knows the round of each; a Sort Table forgets them with the rest.
+func takes_mark(key: String, told_in: int) -> bool:
+	if told_in < 0 or not ROUND_MARKS.has(key):
+		return true
+	var since: Dictionary = get_meta("marks_since", {})
+	if told_in < since.get(key, told_in):
+		return false
+	since[key] = told_in
+	set_meta("marks_since", since)
+	return true
+
+
 ## Resets unit status, wounds, markers and model visibility to import state.
 ## Used by Sort Table. Note: model positions/rotations are NOT changed here -
 ## the caller animates models back to their import positions (see
