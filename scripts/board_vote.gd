@@ -2,14 +2,15 @@ extends RefCounted
 ## "New board" in an online room. The host settles a proposal once for everybody: a guest's proposal and every answer go to
 ## the host, one No ends it, the last Yes lays the board, first at the host and then at all others on the host's word.
 ## A proposal is for the players who are at the table. It ends when one of them leaves or another one joins, when a newer one
-## is made, and with the table or the connection; the board stays then.
+## is made, and with the table or the connection; the board stays then. Who only watches asks for none, is not asked and gets the board.
 
 const HOST := 1
 const AWAY := "A player is on the way back"
 
 var _main: Node
 var _count := 0                 # host only: how many proposals this room has seen
-var _open := {}                 # host only: the open proposal: "id", "board", "by" (a peer), "asked" (peers who owe an answer)
+var _open := {}                 # host only: the open proposal: "id", "board", "by" (a peer), "asked" (peers who owe an answer),
+                                # "players" (who was at the table when it was made)
 var _card: PromptCard = null    # the question on this screen
 
 
@@ -27,7 +28,7 @@ func propose(board: Dictionary) -> void:
 
 func on_command(type: String, payload: Dictionary, from_peer: int) -> void:
 	if _net().is_host:
-		if type == "propose_new_board" and payload.get("board") is Dictionary:
+		if type == "propose_new_board" and payload.get("board") is Dictionary and not _net().watches(_net().slot_for_peer(from_peer)):
 			_ask_everybody(payload["board"], from_peer)
 		elif type == "answer_new_board":
 			_count_answer(from_peer, int(payload.get("id", 0)), str(payload.get("why", "")))
@@ -37,10 +38,16 @@ func on_command(type: String, payload: Dictionary, from_peer: int) -> void:
 		_settled(payload)
 
 
-## Host only: the players at the table are not the ones who were asked any more.
+## Host only: somebody came or left. When the players at the table are not the ones who were asked any more, it ends.
 func players_changed(what: String) -> void:
-	if not _open.is_empty():
+	if not _open.is_empty() and _players() != _open.get("players"):
 		_settle(what)
+
+
+## Host only: the peers who play here, the host last.
+func _players() -> Array:
+	return _net().connected_peers.filter(func(peer: int) -> bool:
+		return _net().is_peer_validated(peer) and not _net().watches(_net().slot_for_peer(peer))) + [HOST]
 
 
 ## The table or the connection is gone: nobody waits for an answer, and none is sent from here.
@@ -50,10 +57,10 @@ func forget() -> void:
 
 
 func _ask_everybody(board: Dictionary, by: int) -> void:
-	var asked: Array = _net().connected_peers.filter(_net().is_peer_validated) + [HOST]
+	var asked := _players()
 	asked.erase(by)
 	_count += 1
-	_open = {"id": _count, "board": board, "by": by, "asked": asked}
+	_open = {"id": _count, "board": board, "by": by, "asked": asked, "players": _players()}
 	var question := {"id": _count, "board": board, "by": by}
 	if asked.is_empty() or not _net().seats_away.is_empty():
 		_settle("" if _net().seats_away.is_empty() else AWAY)
@@ -65,7 +72,7 @@ func _ask_everybody(board: Dictionary, by: int) -> void:
 ## The question on this screen, in place of an older one. A table that may lay no board says so without asking its player.
 func _ask(question: Dictionary) -> void:
 	_close_card()
-	if int(question["by"]) == _net().get_my_peer_id():
+	if int(question["by"]) == _net().get_my_peer_id() or _net().watches(_net().get_my_player_slot()):
 		return
 	var why: String = _main.new_board_refusal()
 	if why.is_empty():

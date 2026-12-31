@@ -230,6 +230,10 @@ var table_rebuilding := Callable()   # set by main: true while a restore of this
 var seat_held_by_ai := Callable()   # set by main: true when a seat (co-op P3) is reserved for NACHTMAHR
 var seat_is_watcher := Callable()   # set by main: true when a seat watches (co-op seats > 3)
 var guided_running := Callable()    # set by main: true while guided deployment owns the start transition
+var file_is_loading := Callable()   # set by main: true from the start of a file's load to its end
+var _newcomers := {}   # host only: peer -> token of the new players who came while a file was loading, in the order they came
+var newcomer_watches := Callable()   # set by main: true once a game against the computer has begun; who comes new then takes no side
+const FIRST_WATCHER_SEAT := 4
 var _held_frames: Array = []   # [from_peer, envelope]
 ## Lists on their way to this table: seat -> the peer that sends it, from its first message until the army stands here (main
 ## erases it, however it ends). What that peer sends meanwhile names units nobody has built yet, so it waits, the host's
@@ -522,6 +526,7 @@ func _on_peer_connected(id: int) -> void:
 	if not already:
 		connected_peers.append(id)
 	_peer_connections.erase(id)
+	_newcomers.erase(id)   # a new connection has announced nothing yet
 	_next_connection += 1
 	_peer_connections[id] = _next_connection
 	player_connected.emit(id)
@@ -544,6 +549,7 @@ func _on_peer_disconnected(id: int) -> void:
 	connected_peers.erase(id)   # first: an unknown id once logged "remaining peers: -1"
 	push_warning("[Network] Player disconnected: Peer ID %d (remaining peers: %d, rpc_errors=%d)" % [id, connected_peers.size(), _rpc_error_count])
 	validated_peers.erase(id)
+	_newcomers.erase(id)
 	_peer_connections.erase(id)
 	table_number.lost(id)
 	# Release the live transport binding and mark the seat away BEFORE clearing busy, so a
@@ -825,9 +831,11 @@ func _table_is_rebuilding() -> bool:
 
 ## A newer state, or a link drop that frees the restore lock on a half-built table: what was held is not run any more.
 ## `keep_armies`: another guest's army still on its way is in no state of the host yet, so a newer state keeps it, and what
-## another guest sent from a table that is only now arriving here.
+## another guest sent from a table that is only now arriving here. Who waited for the end of a load announces themselves again when the
+## room stands again.
 func drop_held_frames(keep_armies := false, drop_armies := false, refused: Dictionary = {}) -> void:
 	cancel_army_replacement()
+	_newcomers.clear()
 	_my_army = 0   # the host's table comes, or has come
 	_set_table_is_owed(false)
 	_held_frames = _held_frames.filter(func(f: Array) -> bool: return keep_armies and f[0] != HOST_PEER_ID and (_place_of(f[1]) == 1 or _is_army_frame(f[1])) and not _army_frame_dropped(f[1], drop_armies, refused))
@@ -1057,7 +1065,7 @@ func enforce_version_handshake_timeout(peer_id: int, guard: Array = []) -> void:
 		return
 	if not multiplayer.is_server():
 		return
-	if is_peer_validated(peer_id):
+	if is_peer_validated(peer_id) or _newcomers.has(peer_id):
 		return
 	if not connected_peers.has(peer_id):
 		return  # already gone
@@ -1146,6 +1154,23 @@ func _rpc_announce_version(client_version: String, client_token: String = "") ->
 	if is_peer_validated(sender) and int(slot_to_peer.get(int(token_to_slot.get(client_token, 0)), -1)) == sender:
 		print("[Network] Peer %d re-announced, already validated in slot %d — ignored" % [sender, slot_for_peer(sender)])
 		return
+	# While a file is loading nobody knows whose armies it holds: a new player has no seat until it is over.
+	if file_is_loading.is_valid() and bool(file_is_loading.call()) and not token_to_slot.has(client_token):
+		_newcomers[sender] = client_token
+		return
+	_let_in(sender, client_token)
+
+
+## Host: the load of a file is over. Who came meanwhile is let in as if they came now, in the order they came.
+func let_newcomers_in() -> void:
+	var came := _newcomers
+	_newcomers = {}
+	for peer: int in came:
+		_let_in(peer, came[peer])
+
+
+## Host: `sender` has passed the version check and gets a seat, then the table.
+func _let_in(sender: int, client_token: String) -> void:
 	validated_peers[sender] = true
 	# Resolve the stable slot SYNCHRONOUSLY (no await) so concurrent rejoins bind
 	# atomically, BEFORE the state-sync that main.gd runs on peer_version_validated.
@@ -1155,7 +1180,7 @@ func _rpc_announce_version(client_version: String, client_token: String = "") ->
 	# Existing guests also need the new sender before the first army frame.
 	_remote_call("sync_slot_table", [peer_to_slot], 0)
 	_remote_call("_rpc_assign_slot", [slot], sender)  # guest caches it for get_my_player_slot()
-	print("[Network] Peer %d passed handshake (%s) -> slot %d" % [sender, host_version, slot])
+	print("[Network] Peer %d passed handshake (%s) -> slot %d" % [sender, get_game_version(), slot])
 	peer_version_validated.emit(sender)
 
 
@@ -1223,9 +1248,12 @@ func _resolve_slot_for_token(token: String, new_peer: int) -> int:
 
 
 ## Host: hand a never-seen (or anonymous) peer the first army of a person that nobody plays yet, else the lowest seat nobody
-## has had. A non-empty token reserves the slot for the whole session; an empty token does not (anonymous).
+## has had, or one to watch from once a game against the computer has begun: that seat's army is placed and played by then.
+## A non-empty token reserves the slot for the whole session; an empty token does not (anonymous).
 func _allocate_fresh_slot(new_peer: int, token: String = "") -> int:
-	var slot := maxi(1, _free_army())
+	var slot := _free_army()
+	if slot == 0:
+		slot = FIRST_WATCHER_SEAT if newcomer_watches.is_valid() and bool(newcomer_watches.call()) else 1
 	while slot == host_seat or slot_to_peer.has(slot) or _seat_is_the_computers(slot):
 		slot += 1
 	if not token.is_empty():
@@ -2617,6 +2645,11 @@ func is_local_ready() -> bool:
 	return _local_ready
 
 
+## Whoever sits in this seat only watches: the game neither waits for them nor asks them.
+func watches(seat: int) -> bool:
+	return seat_is_watcher.is_valid() and bool(seat_is_watcher.call(seat))
+
+
 ## The player slots currently seated at the table: the host plus every VALIDATED
 ## connected guest's canonical slot. This is the set that must all be ready before play begins.
 ## Host-side (a guest has no roster) — deterministic (sorted).
@@ -2625,7 +2658,7 @@ func seated_slots() -> Array:
 	for p in connected_peers:
 		if validated_peers.get(p, false):
 			var s: int = slot_for_peer(p)
-			if seat_is_watcher.is_valid() and bool(seat_is_watcher.call(s)):
+			if watches(s):
 				continue
 			if not slots.has(s):
 				slots.append(s)
@@ -2657,9 +2690,9 @@ func all_players_ready() -> bool:
 
 
 ## The battle does not start without a player whose connection is lost until their table stands again (`seat_is_settled`) or
-## the time is over and nobody is there. Lost once more before that: the time counts on.
+## the time is over and nobody is there. Lost once more before that: the time counts on. Who only watches is no absence.
 func _wait_for_seat(slot: int) -> void:
-	if not is_host or not is_inside_tree():
+	if not is_host or not is_inside_tree() or watches(slot):
 		return
 	var since: int = seats_away.get_or_add(slot, Time.get_ticks_msec())
 	ready_state_changed.emit(false, ready_count(), seated_slots().size())
