@@ -190,6 +190,8 @@ func _join_as_guest(by_dialog := false) -> void:
 	_t.net.peer_to_slot = {1: 1, 2: 2}
 	_t.net.slot_to_peer = {1: 1, 2: 2}
 	_t.net.connected_peers.assign([2])
+	_t.net.command_received.emit("rules_state", {"level": RulesAutomation.Level.MANUAL, "wants": [],
+		"line": "", "line_number": 0}, 1)
 	if by_dialog:
 		MapHost.joined_by_dialog(_t.main)
 	else:

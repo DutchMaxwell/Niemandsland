@@ -154,6 +154,7 @@ static func boot(suite: Node, seat: String, build_controller := true) -> Skirmis
 					t.net.connect(pair[0], Callable(t.main, pair[1]))
 			if build_controller:
 				SoloHarness.controller(t.main)
+			t.main._rules_room.open_room("tok-1", true)
 			t.main._apply_turn_token(1)
 	SoloHarness.instant(t.main)
 	SoloHarness.fast(t.main)

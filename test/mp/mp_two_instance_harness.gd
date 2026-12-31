@@ -516,8 +516,8 @@ func _run_command(seq: int, action: String, payload: Dictionary) -> void:
 	elif action == "press_start":
 		ReserveFacade.press_start(_main)
 	elif action == "set_automatic":
-		_main.opr_army_manager.rules_automation = RulesAutomation.Level.AUTOMATIC
 		_main._hotseat_turn = null
+		_main._send_room_wish(true)
 	elif action == "activate":
 		await _activate(str(payload.get("unit", "")), int(payload.get("slot", 0)))
 	elif action == "setup_second_wind":

@@ -56,6 +56,7 @@ func _table(system := "gf", hero := false, mine := _row("a", "Mine", 5), foe := 
 	if hero:
 		_put("Captain", 0.0, 13.6)
 	_t.seat_guest(30.0)
+	_t.seed_room([1, 2], RulesAutomation.Level.AUTOMATIC)
 	_t.net.is_host = false
 	_asked = 0
 	await _t.runner.simulate_frames(5)

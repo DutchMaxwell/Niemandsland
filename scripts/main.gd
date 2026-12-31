@@ -14972,8 +14972,10 @@ func _rules_link_down() -> bool:
 
 
 func _seat_is_watcher(seat: int) -> bool:
-	return seat > 0 and network_manager != null and network_manager.seat_is_watcher.is_valid() \
-		and bool(network_manager.seat_is_watcher.call(seat))
+	if seat <= 0 or network_manager == null:
+		return false
+	var check: Variant = network_manager.get("seat_is_watcher")
+	return check is Callable and (check as Callable).is_valid() and bool((check as Callable).call(seat))
 
 
 func _rules_switch_should_be_on() -> bool:
@@ -15025,7 +15027,7 @@ func _room_seats() -> Array:
 		var seat := int(away)
 		if seats.has(seat):
 			continue
-		if network_manager.seat_is_watcher.is_valid() and bool(network_manager.seat_is_watcher.call(seat)):
+		if _seat_is_watcher(seat):
 			continue
 		seats.append(seat)
 	seats.sort()
@@ -19145,7 +19147,11 @@ func _rpc_sync_game_state(state: Dictionary) -> void:
 	# a guest that joins/reconnects mid-play lands in PLAYING (trails live), not DEPLOYMENT.
 	if not SoloController.deploy_sides.is_empty():
 		_solo_forget_drawn_sides()   # an earlier game's sides: the host's state says which there are now
+	# A room's rules_state that reached this link is the host's latest word; the pushed game_state may be older.
+	var heard_level: int = opr_army_manager.rules_automation if _rules_heard and opr_army_manager != null else -1
 	save_manager._deserialize_game_state(state.get("game_state", {}))
+	if heard_level >= 0 and opr_army_manager != null:
+		opr_army_manager.rules_automation = heard_level
 	_solo_restore_drawn_sides()
 	_refresh_cited_hints()
 	_sync_move_trails_deployment()
