@@ -1974,16 +1974,28 @@ static func drive(main, h: int, unit: GameUnit, transcript: Array, ai: bool,
 		if not cx.is_empty():
 			cx["step_landings"] = r.get("landings", [])   # the reply's cast share lands before a cast finishes, the handoff to the next cast too
 			cx["step_cast_landings"] = cast_landings   # -1 (no mark: the reply asks the next cast's die): the whole reply's landings are the cast's
+		# The host's lost-link morale debts name the strength BEFORE this reply's losses: recorded before any of them lands (the mark, the hand-off, the late landing).
+		if not ai and not (attacked and is_charge):   # a melee has a test of its own, for its loser
+			for entry: Dictionary in (r.get("landings", []) as Array).slice(fallen):
+				owing.append(_owe_morale(main, main.opr_army_manager.game_units.get(str(entry["unit"]))))
 		for i in range(printed, lines.size()):
 			if i == cast_over and not cx.is_empty() and not bool(cx.get("closed", false)):
 				await land_step(main, unit, (r.get("landings", []) as Array).slice(0, maxi(0, cast_landings)), start_models, landed)
+				if _table_gone(main, table_no):
+					return {"step": "cancelled"}
 				await _cast_close(main, cx)
+				if _table_gone(main, table_no):
+					return {"step": "cancelled"}
 			var line: Dictionary = lines[i]
 			landed["drained"] = landed.get("drained", false) or str(line.get("rule", "")) == "drain"   # tokens taken by the core
 			if not cx.is_empty():
 				await _cast_line(main, unit, cx, line, str(casters[i]) if i < casters.size() else "", start_models, landed)
+				if _table_gone(main, table_no):
+					return {"step": "cancelled"}
 			if on_line.is_valid():
 				await on_line.call(line)   # the melee show cuts its phase card before the line that opens the next one
+				if _table_gone(main, table_no):
+					return {"step": "cancelled"}
 			# P4.D-48: a melee line carries "{cite}" where the table cites its rules book (the core holds no book version).
 			var log_text := str(line["text"]).replace("{cite}",
 				OPRApiClient.rules_cite(RulesRegistry.system_of_unit(unit)))
@@ -2000,16 +2012,17 @@ static func drive(main, h: int, unit: GameUnit, transcript: Array, ai: bool,
 				main._log_rule_event(int(line["category"]), log_text, ai, str(line["detail"]))
 		if cast_over == lines.size() and not cx.is_empty() and not bool(cx.get("closed", false)):
 			await land_step(main, unit, (r.get("landings", []) as Array).slice(0, maxi(0, cast_landings)), start_models, landed)
+			if _table_gone(main, table_no):
+				return {"step": "cancelled"}
 			await _cast_close(main, cx)
+			if _table_gone(main, table_no):
+				return {"step": "cancelled"}
 		printed = maxi(printed, lines.size())
 		var prev_cl := _charge_landing
 		_charge_landing = prev_cl or is_charge
 		if strikes >= 0 and (r.get("landings", []) as Array).size() > fallen and unit in [_shooting, _charging]:
 			if unit == _shooting: main._sync_unit_property(unit, "shot_round", round_no)   # before the wound itself
 			else: main._sync_unit_property(unit, "fought_round", round_no)
-		if not ai and not (attacked and is_charge):   # a melee has a test of its own, for its loser
-			for entry: Dictionary in (r.get("landings", []) as Array).slice(fallen):
-				owing.append(_owe_morale(main, main.opr_army_manager.game_units.get(str(entry["unit"]))))
 		fallen = (r.get("landings", []) as Array).size()
 		var had := landed.size()
 		await land_step(main, unit, r.get("landings", []), start_models, landed)
@@ -2018,7 +2031,7 @@ static func drive(main, h: int, unit: GameUnit, transcript: Array, ai: bool,
 		_charge_landing = prev_cl
 		if _tables == table_no:
 			AttackRecord.step(main, unit, transcript, landed, {"printed": printed, "fallen": fallen, "attacked": attacked, "probes": probes, "given": {"enforce": enforce, "spot": spot}}, owing)
-		if _tables != table_no: main._solo_stage_end(); return {"step": "cancelled"}   # a Split unit waited for its place, and said so
+		if _table_gone(main, table_no): return {"step": "cancelled"}   # a Split unit waited for its place, and said so
 		if not cx.is_empty() and bool(cx["pre_due"]):
 			_cast_leg_end(main, cx)
 		# R5: a Spot pick the core refuses (the unit moved since) is said and dropped; the core then spots the nearest.
@@ -2283,6 +2296,14 @@ static func cast_context(main, report: Dictionary, volley: Callable = Callable()
 		"token": token}
 
 
+## A landing or a show waited while the table was replaced (a load, Clear Table): the stage ends here and the action is cancelled.
+static func _table_gone(main, table_no: int) -> bool:
+	if _tables == table_no:
+		return false
+	main._solo_stage_end()
+	return true
+
+
 ## CC-12b: the cast presentation, driven by the core's lines, each looked at before it is printed. The first line tagged `cast` /
 ## `spell` of a caster opens that caster's first planned cast not yet taken (the core names the caster on the line,
 ## `line_casters`); the next cast's first `cast` line closes the one on the stage; the volley's own announce ("<unit> fires at
@@ -2343,6 +2364,8 @@ static func _cast_line(main, unit: GameUnit, cx: Dictionary, line: Dictionary, c
 		var step_landings: Array = cx.get("step_landings", [])
 		var share: int = int(cx.get("step_cast_landings", -1))   # no mark (share < 0): the reply stops at the next cast's cast die, so its landings are only those of casts already resolved
 		await land_step(main, unit, step_landings if share < 0 else step_landings.slice(0, share), start_models, landed)
+		if _table_gone(main, int(cx.get("table", _tables))):
+			return   # the table was replaced while the landing waited: no _cast_finish and no next caster
 		await _cast_finish(main, cx)
 		cur = {}
 	if cur.is_empty():
