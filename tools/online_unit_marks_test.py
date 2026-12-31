@@ -27,7 +27,6 @@ LOCAL = {
     "reanimation_aura_ended",  # deduplicates a log line
     "teleport_to", "teleport_used_this_activation",  # local activation in progress
     "aura_picks_fixed",  # pre-deployment prompt state, separate from the picks
-    "caster_pick",  # Caster Group pick: kept in saves; its online sender is a later piece
 }
 
 
@@ -76,6 +75,11 @@ def assert_rule_marks_travel():
     network = scripts[SCRIPTS / "network_manager.gd"]
     props = re.search(r"const SYNCABLE_UNIT_PROPERTIES[^=]*= \[(.*?)\n\]", network, re.S)[1]
     allowed = set(re.findall(r'"(\w+)"', props))
+
+    # An exit from a transport carries its marks in its own message.
+    if "TransportExit.of(" in scripts[SCRIPTS / "radial_menu_controller.gd"]:
+        marks = re.search(r"const MARKS := \[([^\]]+)\]", scripts[SCRIPTS / "transport_exit.gd"])[1]
+        senders.update(re.findall(r'"(\w+)"', marks))
 
     # Core deltas use a variable key. Follow the actual names crossing the bindings.
     activation = scripts[SCRIPTS / "solo/core_activation.gd"]

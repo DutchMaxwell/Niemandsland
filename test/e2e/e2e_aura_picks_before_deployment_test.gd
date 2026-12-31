@@ -20,6 +20,7 @@ class WireNet extends "res://scripts/network_manager.gd":
 		return active
 	func disconnect_game() -> void:   # the real one needs a node in the tree
 		active = false
+		is_host = false
 		table_number.leave_room()
 		peer_to_slot.clear()
 		seats_away.clear()
@@ -73,14 +74,16 @@ func _open(seat: String, epoch := 197, second := true, multiple := false) -> voi
 	_main.opr_army_manager.rules_automation = RulesAutomation.Level.MANUAL if seat == "manual" else RulesAutomation.Level.AUTOMATIC
 	if seat == "solo":
 		SoloHarness.start(_main, [2], 1)
+	elif seat == "coop":   # two people and the computer in seat 3
+		SoloHarness.start(_main, [3], 1)
 	else:
 		_main.solo_ai_slots = {}
-	if seat in ["online", "guest"]:
+	if seat in ["online", "guest", "coop"]:
 		var net: WireNet = auto_free(WireNet.new())
 		net.army_manager = _main.opr_army_manager
 		_main.network_manager = net
 		_main.radial_menu_controller.network_manager = net
-		net.is_host = seat == "online"
+		net.is_host = seat != "guest"
 		net.peer_to_slot = {1: 1, 21: 2}
 		net.slot = 2 if seat == "guest" else 1
 	for row in [["Bearer", 1, [] if seat == "second_only" else [RULE], 50, 0.0], ["Veteran", 1, [], 60, 4.0], ["Warrior", 1, [], 35, 8.0],
@@ -400,11 +403,12 @@ func test_the_exchange_begins_again_when_the_guest_is_back(locked: bool, test_pa
 	_assert_fixed("Captain", ["Foe"])
 
 
-## A guest who is lost is waited for until their time or the room is over. Then the rules core picks for that seat, and the log says so. The
-## host's own picks stay the host's, also when they come later.
-func test_the_core_picks_for_a_guest_who_is_gone_for_good(locked: bool, room_over: bool,
-		test_parameters := [[true, false], [false, false], [true, true]]) -> void:
-	_open("online")
+## A guest who is lost is waited for until their time or the room is over: the host leaves it, or its own link is lost for good. Then the rules
+## core picks for that seat, and the log says so. The host's own picks stay the host's, also when they come later.
+func test_the_core_picks_for_a_guest_who_is_gone_for_good(locked: bool, room_ends: String, seat: String, test_parameters := [
+		[true, "", "online"], [false, "", "online"], [true, "leaves", "online"], [true, "rejoin fails", "online"],
+		[false, "rejoin fails", "online"], [true, "rejoin fails", "coop"]]) -> void:
+	_open(seat)
 	if not _check_draft():
 		return
 	var net := _main.network_manager as WireNet
@@ -418,8 +422,8 @@ func test_the_core_picks_for_a_guest_who_is_gone_for_good(locked: bool, room_ove
 	net.seats_away[2] = Time.get_ticks_msec()
 	net.ready_state_changed.emit(false, 0, 1)   # lost, and may still come back
 	_check_draft()
-	if room_over:
-		ReplacedTable.lose_the_link(_main, "leaves")
+	if room_ends != "":
+		ReplacedTable.lose_the_link(_main, room_ends)
 	else:
 		net.seat_is_settled(2)
 	if not locked:

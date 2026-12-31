@@ -64,7 +64,7 @@ class WiredNet extends NetworkManager:
 	func send_game_meta(_system: String, _factions: Array) -> void:
 		pass
 
-	func rotate_objects_batch_networked(_batch: Array) -> void:
+	func rotate_objects_batch_networked(_batch: Array, _preview := false) -> void:
 		pass
 
 	func push_roster_to_peer(_peer_id: int) -> void:

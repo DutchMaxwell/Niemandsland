@@ -1,0 +1,518 @@
+extends GdUnitTestSuite
+## Caster Group caster on the table: no default is ever stored, sent or logged; the card shows the core's suggested
+## bearer on the board as it is and the owner may preview, cancel and choose while unlocked; the first cast die locks
+## the bearer for the rest of the game, and the same token pool follows the designation.
+## Real: the main scene, the card buttons, a real click on a model through the table input, the table's cast and the
+## core's target revalidation.
+
+const EPOCH := 246
+const SAVE := "user://caster_group_choice_midcast_test.save"
+const INCH := 0.0254
+const BLADE := {"name": "Blade", "range_in": 0, "attacks": 1, "count": 1, "rules": []}
+
+var _t: SkirmishTable
+var _seen_titles: Array = []
+
+
+func after_test() -> void:
+	GraphicsSettings.combat_stage_hold_s = 2.5
+	if FileAccess.file_exists(SAVE):
+		DirAccess.remove_absolute(ProjectSettings.globalize_path(SAVE))
+	if _t != null:
+		_t.teardown()
+	_t = null
+
+
+func _place(model: ModelInstance, x_in: float, z_in := 0.0) -> void:
+	model.node.global_position = Vector3(x_in * INCH, 0.0, z_in * INCH)
+
+
+func _spell(name: String) -> Dictionary:
+	return SpellsRegistry.entry_for("gf", "robot_legions", name)
+
+
+func _deploy() -> void:
+	_t.main.opr_army_manager.set_game_phase(OPRArmyManager.GamePhase.DEPLOYMENT)
+	await _t.main.get_tree().process_frame
+
+
+## A computer group's walk and cast through the AI body's seams: the board is captured before the move (main.gd's
+## `_solo_core_ai_h`), the group walks `walk_in` inches toward the foe (at x = 0), its card is shown on the walked
+## board (`present_unit`, which asks the core on that board), then the body's cast slot runs with `dangerous` dice
+## owed. Returns the core's own cast line naming the model it cast from.
+func _ai_walk_and_cast(group: GameUnit, foe: GameUnit, walk_in: float, dangerous := 0, seed := 0,
+		card_needle := "") -> String:
+	var spell := _spell("Triangulation Bots")
+	group.casts_current = maxi(group.casts_current, int(spell["threshold"]))
+	_t.main.seed_tray_rng(seed)
+	var h := CoreActivation.capture(_t.main, true)
+	group.spend_caster_points(int(spell["threshold"]))
+	for m in group.models:
+		(m as ModelInstance).node.global_position.x -= walk_in * INCH
+	group.unit_properties["moved_round"] = _t.main.opr_army_manager.current_round
+	var cast := {"caster": group, "caster_unit": group, "name": str(spell["name"]), "spell": spell,
+		"targets": [foe], "boost": 0, "interference": 0, "base_target": 4, "threshold": int(spell["threshold"]),
+		"owner_label": "AI (Computer Cult)", "interference_open": false, "boost_sources": [], "interference_sources": [],
+		"conduit": null, "conduit_shaken": [], "pools": []}
+	var report := {"action": AiDecision.Action.RUSH, "moved": true, "casts": [cast]}
+	if dangerous > 0:
+		report["dangerous_dice"] = dangerous
+	if not card_needle.is_empty():
+		assert_bool(_t.card_shows(group, card_needle)).override_failure_message(
+			"the card on the walked board names %s" % card_needle).is_true()
+	_t.main._solo_spell_tokens_active.clear()
+	_t.main._solo_core_ai_h = h
+	_t.main._solo_act_flags = _t.main._solo_unit_flags()
+	var takes: bool = CoreActivation.takes_ai_activation(_t.main, group, report)
+	assert_bool(takes).override_failure_message("the core takes the computer's cast activation").is_true()
+	if dangerous > 0:
+		report["core_dangerous"] = dangerous
+	await _t.main._solo_ai_casts(group, report, takes)
+	await _t.main._solo_ai_core_call(group, report, null, [])
+	SoloHarness.release_ai_board(_t.main, h)
+	await _t.main.get_tree().process_frame
+	var lines: Array = _t.lines.filter(func(l: String) -> bool:
+		return l.begins_with("Caster Group: model ") and l.ends_with(" is the caster for the rest of the game."))
+	assert_int(lines.size()).override_failure_message("the core's cast line: %s" % [str(_t.lines)]).is_equal(1)
+	return str(lines[0])
+
+
+## Record, replay, same transcript: the joined caster line names the caster the core used and the replay casts from
+## the same model and writes the same line.
+func _seed_with_faces(faces: Array) -> int:
+	for s in range(1, 100000):
+		var rng := RandomNumberGenerator.new()
+		rng.seed = s
+		var ok := true
+		for f in faces:
+			if rng.randi_range(1, 6) != int(f):
+				ok = false
+				break
+		if ok:
+			return s
+	return 0
+
+
+func _paint_dangerous(main: Node, x0_in: float, x1_in: float) -> Dictionary:
+	var o: Node3D = main.terrain_overlay
+	if o == null:
+		return {}
+	var saved := {}
+	var a: Vector2i = o.world_to_cell(Vector3(x0_in * INCH, 0.0, -1.0 * INCH))
+	var b: Vector2i = o.world_to_cell(Vector3(x1_in * INCH, 0.0, 2.0 * INCH))
+	for cx in range(mini(a.x, b.x), maxi(a.x, b.x) + 1):
+		for cz in range(mini(a.y, b.y), maxi(a.y, b.y) + 1):
+			var key := Vector2i(cx, cz)
+			saved[key] = {"had": o.grid_cells.has(key), "value": int(o.grid_cells.get(key, 0))}
+			o.grid_cells[key] = o.TerrainType.DANGEROUS
+	return saved
+
+
+func _unpaint_dangerous(main: Node, saved: Dictionary) -> void:
+	var o: Node3D = main.terrain_overlay
+	if o == null:
+		return
+	for key in saved:
+		var row: Dictionary = saved[key]
+		if bool(row["had"]):
+			o.grid_cells[key] = int(row["value"])
+		else:
+			o.grid_cells.erase(key)
+
+
+func test_the_successor_after_dangerous_terrain_locks_on_a_failed_cast() -> void:
+	_t = await SkirmishTable.boot(self, "S")
+	_t.need_epoch(EPOCH)
+	var group := _t.unit("gf", 2, "Computer Cult", 2, 1, 0.0, 0.0, {}, ["Caster Group"])
+	_place(group.models[0], 8.0)
+	_place(group.models[1], 5.0)
+	var foe := _t.unit("gf", 1, "Foe", 1, 12, 0.0, 0.0, BLADE)
+	group.unit_properties["faction_folder"] = "robot_legions"
+	group.unit_properties["caster_pick"] = [0, false]
+	group.initialize_caster_points()
+	var painted := _paint_dangerous(_t.main, 0.0, 10.0)
+	var seed := _seed_with_faces([1, 6, 1])
+	assert_int(seed).override_failure_message("no seed gives the dangerous loss and a failed cast").is_greater(0)
+	await _ai_walk_and_cast(group, foe, 4.0, 2, seed)
+	_unpaint_dangerous(_t.main, painted)
+	assert_int(group.get_alive_count()).override_failure_message(
+		"the Dangerous test killed the designated model: %s" % [str(_t.lines)]).is_equal(1)
+	assert_array(group.caster_group_pick()).override_failure_message(
+		"the failed cast after the fall locks the surviving model, not the dead designated one").is_equal([1, true])
+	var saved := GameUnit.from_dict(JSON.parse_string(JSON.stringify(group.to_dict())))
+	assert_array(saved.caster_group_pick()).override_failure_message(
+		"the save keeps the survivor's lock").is_equal([1, true])
+
+
+func test_a_human_dangerous_loss_before_the_cast_locks_the_survivor_and_a_revived_model_stays_free() -> void:
+	_t = await SkirmishTable.boot(self, "H")
+	_t.need_epoch(EPOCH)
+	var group := _t.unit("gf", 1, "Cult", 2, 1, 0.0, 0.0, BLADE, ["Caster Group"])
+	_place(group.models[0], 8.0)
+	_place(group.models[1], 5.0)
+	var foe := _t.unit("gf", 2, "Foe", 1, 12, 0.0, 0.0, BLADE)
+	group.unit_properties["faction_folder"] = "robot_legions"
+	group.unit_properties["caster_pick"] = [0, false]
+	group.initialize_caster_points()
+	var painted := _paint_dangerous(_t.main, 0.0, 10.0)
+	assert_bool(await _t.start(group)).is_true()
+	await _t.walk(group, -4.0, 0.0, CoreActivation.CAP_ADVANCE)
+	assert_bool(SkirmishTable.next_dice(_t.main, [1, 6, 1])).override_failure_message("no seed gives the dangerous loss and a failed cast").is_true()
+	var done := [false]
+	(func() -> void:
+		await SoloHarness.cast(_t.main, group, _spell("Gauss Bots"), [foe])
+		done[0] = true
+	).call()
+	var asked := 0
+	var frames := 0
+	while not done[0] and frames < 1200:
+		for n in _t.main.get_children():
+			if n is InterferenceDialog and not n.is_queued_for_deletion():
+				for c in n.get_children():
+					if c is PromptCard and asked < 3:
+						asked += 1
+						(c as PromptCard).resolve(0)
+		await _t.main.get_tree().process_frame
+		frames += 1
+	assert_bool(done[0]).override_failure_message("the cast did not finish: %s" % [str(_t.lines)]).is_true()
+	_unpaint_dangerous(_t.main, painted)
+	assert_int(group.get_alive_count()).override_failure_message(
+		"the Dangerous test killed the designated model: %s" % [str(_t.lines)]).is_equal(1)
+	assert_array(group.caster_group_pick()).override_failure_message(
+		"the failed cast after the fall locks surviving model 2, not the dead designated model 1").is_equal([1, true])
+	_t.main.radial_menu_controller._revive_single_model(group.models[0], group)
+	assert_bool(group.models[0].is_alive).override_failure_message("model 1 is back on the table").is_true()
+	assert_array(group.caster_group_pick()).override_failure_message(
+		"model 1 brought back after the lock stays free").is_equal([1, true])
+	await _t.end(group)
+
+
+func _assert_pick_over_the_wire(group: GameUnit, expected: Array) -> void:
+	var sent: Array = _t.net.wire.filter(func(f: Dictionary) -> bool:
+		return f.t == "rpc" and f.p.m == "sync_unit_property" and f.p.a[0] == group.unit_id and f.p.a[1] == "caster_pick")
+	assert_array(sent).override_failure_message("the table sent no caster lock: %s" % [sent]).has_size(1)
+	assert_array(_t.net.replay_on_host(group, ["caster_pick"])).override_failure_message(
+		"the other table never heard the lock").is_equal(["caster_pick"])
+	assert_array(group.caster_group_pick()).override_failure_message(
+		"both tables keep the locked bearer").is_equal(expected)
+
+
+func test_a_revived_parked_model_does_not_take_the_lock_after_a_passed_terrain_test() -> void:
+	_t = await SkirmishTable.boot(self, "O")
+	_t.need_epoch(EPOCH)
+	var group := _t.unit("gf", 1, "Cult", 2, 1, 0.0, 0.0, BLADE, ["Caster Group"])
+	_place(group.models[0], 0.0)
+	_place(group.models[1], 2.0)
+	var foe := _t.unit("gf", 2, "Foe", 1, 12, 4.0, 0.0, BLADE)
+	group.unit_properties["faction_folder"] = "robot_legions"
+	group.unit_properties["caster_pick"] = [0, false]
+	group.initialize_caster_points()
+	var painted := _paint_dangerous(_t.main, 2.0, 2.0)
+	_t.main.radial_menu_controller._kill_loose_to_tray(group.models[0], group)
+	assert_bool(await _t.start(group)).is_true()
+	_t.main.radial_menu_controller._revive_single_model(group.models[0], group)
+	assert_bool(group.models[0].is_alive).override_failure_message("model 1 is back on the table").is_true()
+	assert_bool(SkirmishTable.next_dice(_t.main, [6, 1])).override_failure_message("no seed gives a passed test and a failed cast").is_true()
+	var done := [false]
+	(func() -> void:
+		await SoloHarness.cast(_t.main, group, _spell("Gauss Bots"), [foe])
+		done[0] = true
+	).call()
+	var asked := 0
+	var frames := 0
+	while not done[0] and frames < 1200:
+		for n in _t.main.get_children():
+			if n is InterferenceDialog and not n.is_queued_for_deletion():
+				for c in n.get_children():
+					if c is PromptCard and asked < 3:
+						asked += 1
+						(c as PromptCard).resolve(0)
+		await _t.main.get_tree().process_frame
+		frames += 1
+	assert_bool(done[0]).override_failure_message("the cast did not finish: %s" % [str(_t.lines)]).is_true()
+	_unpaint_dangerous(_t.main, painted)
+	assert_int(group.get_alive_count()).override_failure_message(
+		"the passed Dangerous test killed nobody: %s" % [str(_t.lines)]).is_equal(2)
+	assert_bool(_t.lines.any(func(l: String) -> bool: return l.contains("Caster Group: model 2 of Cult is the caster for the rest of the game."))) \
+		.override_failure_message("the core named model 2: %s" % [str(_t.lines)]).is_true()
+	_assert_pick_over_the_wire(group, [1, true])
+	await _t.end(group)
+
+
+func test_a_standalone_computer_cast_without_an_opening_board_locks_the_picked_caster() -> void:
+	_t = await SkirmishTable.boot(self, "S")
+	_t.need_epoch(EPOCH)
+	var group := _t.unit("gf", 2, "Computer Cult", 3, 1, 0.0, 0.0, {}, ["Caster Group"])
+	_place(group.models[0], 8.0)
+	_place(group.models[1], 5.0)
+	_place(group.models[2], 2.0)
+	var foe := _t.unit("gf", 1, "Foe", 1, 12, 0.0, 0.0, BLADE)
+	group.unit_properties["faction_folder"] = "robot_legions"
+	group.unit_properties["caster_pick"] = [2, false]
+	group.initialize_caster_points()
+	var spell := _spell("Triangulation Bots")
+	var threshold := int(spell["threshold"])
+	group.casts_current = maxi(group.casts_current, threshold)
+	group.spend_caster_points(threshold)
+	var cast := {"caster": group, "caster_unit": group, "name": str(spell["name"]), "spell": spell,
+		"targets": [foe], "boost": 0, "interference": 0, "base_target": 4, "threshold": threshold,
+		"owner_label": "AI (Computer Cult)", "interference_open": false, "boost_sources": [], "interference_sources": [],
+		"conduit": null, "conduit_shaken": [], "pools": []}
+	var report := {"action": AiDecision.Action.RUSH, "moved": false, "casts": [cast]}
+	_t.main.seed_tray_rng(0)
+	_t.main._solo_spell_tokens_active.clear()
+	_t.main._solo_core_ai_h = 0
+	_t.main._solo_act_flags = _t.main._solo_unit_flags()
+	var took: bool = await CoreActivation.run_casts(_t.main, group, report)
+	assert_bool(took).override_failure_message("the standalone cast resolves through the core").is_true()
+	assert_array(group.caster_group_pick()).override_failure_message(
+		"a standalone cast with no opening board still locks the pick on its die").is_equal([2, true])
+
+func _cast_dict(caster: GameUnit, host: GameUnit, spell: Dictionary, foe: GameUnit) -> Dictionary:
+	var threshold := int(spell["threshold"])
+	return {"caster": caster, "caster_unit": host, "name": str(spell["name"]), "spell": spell,
+		"targets": [foe], "boost": 0, "interference": 0, "base_target": 4, "threshold": threshold,
+		"owner_label": "AI (Computer Cult)", "interference_open": false, "boost_sources": [], "interference_sources": [],
+		"conduit": null, "conduit_shaken": [], "pools": []}
+
+
+## The reader's case: a Caster Group of one one-wound model with a joined Caster Hero of Tough(3) casts both in one core
+## call after a Dangerous test; the group's model falls, its cast is skipped and the Hero's die is the only cast die.
+## Control: the group survives and casts first, locking its bearer.
+func _run_group_and_hero(faces: Array) -> Dictionary:
+	_t = await SkirmishTable.boot(self, "S")
+	_t.need_epoch(EPOCH)
+	var group := _t.unit("gf", 2, "Computer Cult", 1, 1, 0.0, 0.0, {}, ["Caster Group"])
+	_place(group.models[0], 8.0)
+	var hero := _t.unit("gf", 2, "Seer", 1, 3, 0.0, 0.0, {}, ["Hero", "Caster(3)"])
+	_place(hero.models[0], 6.0)
+	EquipmentDistributor.attach_hero_to_unit(hero, group)
+	var foe := _t.unit("gf", 1, "Foe", 1, 12, 0.0, 0.0, BLADE)
+	group.unit_properties["faction_folder"] = "robot_legions"
+	hero.unit_properties["faction_folder"] = "robot_legions"
+	group.unit_properties["caster_pick"] = [0, false]
+	group.initialize_caster_points()
+	hero.initialize_caster_points()
+	var spell := _spell("Triangulation Bots")
+	var threshold := int(spell["threshold"])
+	group.casts_current = maxi(group.casts_current, threshold)
+	hero.casts_current = maxi(hero.casts_current, threshold)
+	var painted := _paint_dangerous(_t.main, 0.0, 10.0)
+	var seed := _seed_with_faces(faces)
+	assert_int(seed).override_failure_message("no seed gives the requested dice %s" % [str(faces)]).is_greater(0)
+	var h := CoreActivation.capture(_t.main, true)
+	group.spend_caster_points(threshold)
+	hero.spend_caster_points(threshold)
+	for u: GameUnit in [group, hero]:
+		for m in u.models:
+			(m as ModelInstance).node.global_position.x -= 4.0 * INCH
+	group.unit_properties["moved_round"] = _t.main.opr_army_manager.current_round
+	var report := {"action": AiDecision.Action.RUSH, "moved": true, "dangerous_dice": 4,
+		"casts": [_cast_dict(group, group, spell, foe), _cast_dict(hero, group, spell, foe)]}
+	_t.main.combat_stage.force_for_tests = true
+	GraphicsSettings.combat_stage_hold_s = 0.0
+	_t.main.seed_tray_rng(seed)
+	_t.main._solo_spell_tokens_active.clear()
+	_t.main._solo_core_ai_h = h
+	_t.main._solo_act_flags = _t.main._solo_unit_flags()
+	var takes: bool = CoreActivation.takes_ai_activation(_t.main, group, report)
+	assert_bool(takes).override_failure_message("the core takes the cast activation").is_true()
+	report["core_dangerous"] = 4
+	await _t.main._solo_ai_casts(group, report, takes)
+	await _t.main._solo_ai_core_call(group, report, null, [])
+	SoloHarness.release_ai_board(_t.main, h)
+	_unpaint_dangerous(_t.main, painted)
+	await _t.main.get_tree().process_frame
+	return {"group": group, "hero": hero, "headline": str(_t.main.combat_stage._headline)}
+
+
+func test_a_joined_hero_casts_when_the_group_falls_in_the_same_core_call() -> void:
+	var out := await _run_group_and_hero([1, 6, 6, 6, 6])
+	var group := out["group"] as GameUnit
+	var hero := out["hero"] as GameUnit
+	assert_int(group.get_alive_count()).override_failure_message(
+		"the Dangerous test killed the group's last model: %s" % [str(_t.lines)]).is_equal(0)
+	assert_int(hero.get_alive_count()).override_failure_message("the joined Hero lives").is_equal(1)
+	assert_str(out["headline"]).override_failure_message(
+		"the Cast card names the Hero: %s" % [str(_t.lines)]).is_equal("Seer casts Triangulation Bots")
+	assert_bool(_t.lines.any(func(l: String) -> bool: return l.contains("core named no caster"))).override_failure_message(
+		"the fallen group's rule raises no warning: %s" % [str(_t.lines)]).is_false()
+	assert_array(group.caster_group_pick()).override_failure_message(
+		"the group stays unlocked when only the Hero cast").is_equal([0, false])
+
+
+func test_the_group_casts_first_and_locks_when_it_lives() -> void:
+	var out := await _run_group_and_hero([6, 6, 6, 6, 6, 6])
+	var group := out["group"] as GameUnit
+	assert_int(group.get_alive_count()).override_failure_message(
+		"the group survives all sixes: %s" % [str(_t.lines)]).is_equal(1)
+	assert_str(out["headline"]).override_failure_message(
+		"the second Cast card names the Hero: %s" % [str(_t.lines)]).is_equal("Seer casts Triangulation Bots")
+	var first := -1
+	var second := -1
+	for i in _t.lines.size():
+		var line := str(_t.lines[i])
+		if first < 0 and line.contains("Computer Cult casts Triangulation Bots"):
+			first = i
+		if second < 0 and line.contains("Seer") and line.contains("casts Triangulation Bots"):
+			second = i
+	assert_int(first).override_failure_message("the group's own cast line comes first: %s" % [str(_t.lines)]).is_greater(-1)
+	assert_int(second).override_failure_message("the Hero's cast line follows: %s" % [str(_t.lines)]).is_greater(first)
+	assert_array(group.caster_group_pick()).override_failure_message(
+		"the group's own first cast die locks its bearer").is_equal([0, true])
+
+
+func _card_texts(n: Node) -> Array:
+	var out: Array = []
+	if n is Label:
+		out.append((n as Label).text)
+	elif n is Button:
+		out.append((n as Button).text)
+	for c in n.get_children():
+		out.append_array(_card_texts(c))
+	return out
+
+
+func _interference_cards() -> Array:
+	var out: Array = []
+	for n in _t.main.get_children():
+		if n is InterferenceDialog:
+			for c in n.get_children():
+				if c is PromptCard:
+					out.append(c)
+	return out
+
+
+func _drive_core(main: Node, unit: GameUnit, report: Dictionary, takes: bool, done: Array) -> void:
+	await main._solo_ai_casts(unit, report, takes)
+	await main._solo_ai_core_call(unit, report, null, [])
+	done[0] = true
+
+
+## The reader's case: the group's Surprise Attack kills its only target before the casts; the group's cast fizzles with
+## its own caster named and the joined Hero's cast follows in the same core call. With `interfere` the foe's question
+## about the Hero's cast opens first and waits for its answer.
+func _run_surprise_group_and_hero(interfere: bool) -> Dictionary:
+	_t = await SkirmishTable.boot(self, "S")
+	_t.need_epoch(EPOCH)
+	var group := _t.unit("gf", 2, "Computer Cult", 1, 1, 0.0, 0.0, {}, ["Caster Group", "Surprise Attack(1)"])
+	_place(group.models[0], 8.0)
+	var hero := _t.unit("gf", 2, "Seer", 1, 3, 0.0, 0.0, {}, ["Hero", "Caster(3)"])
+	_place(hero.models[0], 6.0)
+	EquipmentDistributor.attach_hero_to_unit(hero, group)
+	var foe := _t.unit("gf", 1, "Foe", 1, 1, 0.0, 0.0, BLADE)
+	_place(foe.models[0], 4.0)
+	var ally := _t.unit("gf", 2, "Ally", 1, 1, 0.0, 0.0, BLADE)
+	_place(ally.models[0], -4.0)
+	var battery := _t.unit("gf", 1, "Battery", 1, 1, 0.0, 0.0, BLADE, ["Caster(1)"])
+	_place(battery.models[0], 21.0)
+	for u: GameUnit in [group, hero, ally, battery]:
+		u.unit_properties["faction_folder"] = "alien_hives"
+	group.unit_properties["caster_pick"] = [0, false]
+	group.initialize_caster_points()
+	hero.initialize_caster_points()
+	battery.casts_current = 1
+	var group_spell := SpellsRegistry.entry_for("gf", "alien_hives", "Hive Shriek")
+	var hero_spell := SpellsRegistry.entry_for("gf", "alien_hives", "Terror Seeker")
+	var threshold := int(group_spell["threshold"])
+	group.casts_current = maxi(group.casts_current, threshold)
+	hero.casts_current = maxi(hero.casts_current, int(hero_spell["threshold"]))
+	var seed := _seed_with_faces([6, 1, 6])
+	assert_int(seed).override_failure_message("no seed gives the requested dice [6, 1, 6]").is_greater(0)
+	var h := CoreActivation.capture(_t.main, true)
+	group.spend_caster_points(threshold)
+	hero.spend_caster_points(int(hero_spell["threshold"]))
+	var group_cast := _cast_dict(group, group, group_spell, foe)
+	var hero_cast := {"caster": hero, "caster_unit": group, "name": str(hero_spell["name"]), "spell": hero_spell,
+		"targets": [ally], "boost": 0, "interference": 0, "base_target": 4, "threshold": int(hero_spell["threshold"]),
+		"owner_label": "AI (Computer Cult)", "interference_open": false, "boost_sources": [], "interference_sources": [],
+		"conduit": null, "conduit_shaken": [], "pools": []}
+	if interfere:
+		var pool: Array = _t.main.solo_controller._aura_casters(1, group, null)
+		assert_array(pool).override_failure_message("the foe's spell token pool is empty").has_size(1)
+		hero_cast["interference_open"] = true
+		hero_cast["pools"] = [[1, pool]]
+	var report := {"action": AiDecision.Action.HOLD, "moved": false, "core_surprise": true,
+		"casts": [group_cast, hero_cast]}
+	_t.main.combat_stage.force_for_tests = true
+	GraphicsSettings.combat_stage_hold_s = 0.0
+	_t.main.seed_tray_rng(seed)
+	_t.main._solo_spell_tokens_active.clear()
+	_t.main._solo_core_ai_h = h
+	_t.main._solo_act_flags = _t.main._solo_unit_flags()
+	var takes: bool = CoreActivation.takes_ai_activation(_t.main, group, report)
+	assert_bool(takes).override_failure_message("the core takes the Surprise Attack activation").is_true()
+	var shown: Array = []
+	var done := [false]
+	_drive_core(_t.main, group, report, takes, done)
+	var frames := 0
+	var answered := {}
+	while not done[0] and frames < 1200:
+		for card in _interference_cards():
+			var id := (card as PromptCard).get_instance_id()
+			if answered.has(id):
+				continue
+			answered[id] = true
+			shown.append(_card_texts(card))
+			(card as PromptCard).resolve(0)
+		await _t.main.get_tree().process_frame
+		frames += 1
+	assert_bool(done[0]).override_failure_message("the core call did not finish (frames %d): %s" % [frames, str(_t.lines)]).is_true()
+	SoloHarness.release_ai_board(_t.main, h)
+	await _t.main.get_tree().process_frame
+	var phases: Array = (_t.main.combat_stage._phases as Array).map(func(p: Dictionary) -> String: return str(p["title"]))
+	return {"group": group, "hero": hero, "foe": foe, "headline": str(_t.main.combat_stage._headline),
+		"phases": phases, "shown": shown}
+
+
+func _first_line(needle: String) -> int:
+	for i in _t.lines.size():
+		if str(_t.lines[i]).contains(needle):
+			return i
+	return -1
+
+
+func _assert_surprise_lines() -> void:
+	var fizzle := _first_line("Computer Cult's Hive Shriek fizzles")
+	var announce := _first_line("casts Terror Seeker at Ally")
+	var result := _first_line("Terror Seeker: cast roll 6 vs 4+ — SUCCESS")
+	var effect := _first_line("Terror Seeker on Ally is ACTIVE")
+	assert_int(fizzle).override_failure_message("the group's cast fizzles under its own name: %s" % [str(_t.lines)]).is_greater(-1)
+	assert_int(announce).override_failure_message("the Hero's announcement follows: %s" % [str(_t.lines)]).is_greater(fizzle)
+	assert_int(result).override_failure_message("the Hero's cast roll follows: %s" % [str(_t.lines)]).is_greater(announce)
+	assert_int(effect).override_failure_message("the Hero's buff lands last: %s" % [str(_t.lines)]).is_greater(result)
+	for l in _t.lines:
+		var line := str(l)
+		assert_bool(line.contains("Cast line has no caster") or line.contains("Cast line names a caster outside the plan")).override_failure_message(
+			"no caster-key fault line: %s" % [str(_t.lines)]).is_false()
+
+
+func test_the_groups_surprise_kill_fizzles_only_the_groups_cast_and_the_hero_casts() -> void:
+	var out := await _run_surprise_group_and_hero(false)
+	assert_int((out["foe"] as GameUnit).get_alive_count()).override_failure_message(
+		"the burst killed the group's only target: %s" % [str(_t.lines)]).is_equal(0)
+	assert_str(out["headline"]).override_failure_message(
+		"the last Cast card names the Hero: %s" % [str(_t.lines)]).is_equal("Seer casts Terror Seeker")
+	assert_array(out["phases"]).override_failure_message(
+		"the Hero's cast has announcement, cast roll and effect phases: %s" % [str(_t.lines)]).is_equal(["Cast", "Cast roll", "Effect"])
+	_assert_surprise_lines()
+	assert_array((out["group"] as GameUnit).caster_group_pick()).override_failure_message(
+		"the group's fizzle locks nothing").is_equal([0, false])
+	assert_array(out["shown"]).override_failure_message("no interference question opens for a closed cast").is_empty()
+
+
+func test_the_foes_interference_question_opens_before_the_hero_cast() -> void:
+	var out := await _run_surprise_group_and_hero(true)
+	assert_str(out["headline"]).override_failure_message(
+		"the last Cast card names the Hero: %s" % [str(_t.lines)]).is_equal("Seer casts Terror Seeker")
+	assert_array(out["phases"]).override_failure_message(
+		"the Hero's cast has announcement, cast roll and effect phases: %s" % [str(_t.lines)]).is_equal(["Cast", "Cast roll", "Effect"])
+	_assert_surprise_lines()
+	var cards: Array = out["shown"]
+	assert_int(cards.size()).override_failure_message(
+		"the foe's interference question opens once: %s" % [str(cards)]).is_equal(1)
+	if cards.is_empty():
+		return
+	var joined := " | ".join((cards[0] as Array).map(func(x: Variant) -> String: return str(x)))
+	assert_bool(joined.contains("Seer is casting Terror Seeker at Ally.")).override_failure_message(
+		"the question names the Hero and its target: %s" % [joined]).is_true()
