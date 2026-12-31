@@ -289,3 +289,35 @@ func test_the_hosts_own_broadcast_move_after_a_preview_keeps_its_place_when_the_
 		)
 		. is_less(TOL_M)
 	)
+
+
+## Two figures of a unit are dragged, the first one up a step of 2". What the other table is sent makes the same number out of each way
+## there: the first with the climb, the second without.
+func test_the_watching_table_reads_the_climb_of_each_figure() -> void:
+	_t = await SkirmishTable.boot(self, "O")
+	SoloHarness.instant(_t.main, false)
+	_t.main.opr_army_manager.current_round = 2
+	var step := SandboxTerrainProp.new()
+	step.configure("step_2in", ObjectManager.SandboxPropKind.RUIN, Vector2(9.0, 6.0), [0.0, 2.0])
+	step.rotation.y = PI
+	step.position = Vector3(2.9, 0.0, -1.75) * INCH   # its open edge is 2" before the first figure
+	_t.main.object_manager.add_child(step)
+	_unit = _t.unit("gf", 1, "Mine", 2, 3, 0.0, 0.0)
+	(_unit.models[1] as ModelInstance).node.global_position.z = 3.5 * INCH
+	await _t.runner.simulate_frames(3)
+	assert_bool(await _t.start(_unit)).override_failure_message("fixture: the activation did not open: %s" % [_t.lines]).is_true()
+	await _t.walk(_unit, 5.0, 0.0, CoreActivation.CAP_RUSH)
+	var ledger: MoveLedger = _t.main.move_trails.ledger
+	var booked := ledger.entries_for_unit(_unit.unit_id)
+	assert_array(booked.map(func(e: Dictionary) -> int: return roundi(float(e["climb_in"])))).override_failure_message(
+		"fixture: %s\n%s" % [booked, _t.lines]).is_equal([2, 0])
+	var sent: Array = _t.net.wire.filter(func(m: Dictionary) -> bool: return m["t"] == "rpc" and m["p"]["m"] == "sync_move_trails")
+	assert_int(sent.size()).is_equal(1)
+	var a: Array = sent[0]["p"]["a"].duplicate()
+	a[1] = "as the other table books it"
+	_t.real_net().callv("sync_move_trails", a)
+	var there := ledger.entries_for_unit(a[1])
+	assert_int(there.size()).is_equal(2)
+	for i in 2:
+		assert_int(there[i]["model"]).is_equal(booked[i]["model"])
+		assert_float(there[i]["inches"]).override_failure_message("%s\n%s" % [booked[i], there[i]]).is_equal_approx(booked[i]["inches"], 0.001)
