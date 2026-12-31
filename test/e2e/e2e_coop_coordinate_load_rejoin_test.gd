@@ -7,12 +7,17 @@ extends GdUnitTestSuite
 ## 2. Host hands off A to B, guest rejoins before B acts, B ends normally, computer answers, and
 ##    host later unticks A without any guest polling in between -> B keeps its Coordinate stamp
 ##    equally on both tables.
-## 3. Guest hands off via Coordinate to a guest unit, rejoins, and undoes the bearer -> both host
-##    and guest cancel the hold, clear the Coordinate mark, and drop pending_replies to 0 on both.
-## 4. Guest starts its Coordinate receiver via the real radial door, host saves mid-activation and
-##    reloads online with the same seats -> host restores the hold on the guest's receiver without
-##    spending the reply early, then pays exactly 1 AI reply when the guest ends its receiver.
-## 5. Two-human room without an AI seat still zeroes pending_replies on sync_game_state.
+## 3. Two-human Automatic room, live path without save or rejoin: guest finishes A with Coordinate,
+##    picks ready B via guest's own pick, receives yes + A's activation echo -> Start on a third
+##    ready unit C is refused with "B activates next" and both tables still name the same pair.
+## 4. Guest hands off via Coordinate to a guest unit via guest's own pick, rejoins, and undoes the
+##    bearer -> both host and guest cancel the hold, clear the Coordinate mark, and drop
+##    pending_replies to 0 on both.
+## 5. Guest hands off via guest's own pick and starts its Coordinate receiver via the real radial
+##    door (asserting Start succeeded), host saves mid-activation and reloads online with the same
+##    seats -> host restores the hold on the guest's receiver without spending the reply early,
+##    then pays exactly 1 AI reply when the guest ends its receiver.
+## 6. Two-human room without an AI seat still zeroes pending_replies on sync_game_state.
 
 const E2EBoot := preload("res://test/e2e/e2e_boot.gd")
 const ParityTable := preload("res://test/parity/parity_table.gd")
@@ -343,19 +348,75 @@ func test_bearer_undo_after_spent_receiver_keeps_stamp_on_rejoined_guest() -> vo
 	assert_int(Facade.coordinate_bearer_id(gmain)).is_equal(0)
 
 
+func test_live_guest_coordinate_pick_survives_bearer_echo_and_blocks_third_unit() -> void:
+	var pair := await _boot_pair(false)
+	var hmain: Node = pair["hmain"]
+	var gmain: Node = pair["gmain"]
+	var hnet: WiredNet = pair["hnet"]
+	_unit(hmain, 1, "u_h1", "HostSquad", 20.0, 0.0)
+	var h_a := _unit(hmain, 2, "u_g_a", "GuestA", -20.0, 0.0, ["Coordinate"])
+	var h_b := _unit(hmain, 2, "u_g_b", "GuestB", -20.0, 6.0)
+	_unit(hmain, 2, "u_g_c", "GuestC", -20.0, -6.0)
+
+	# Initial table sync so guest has the units, then play live on guest's turn (no save/rejoin after pick).
+	await Facade.receive_game_state(gmain, await _pull_state(hmain, hnet))
+	await E2EBoot.settle(get_tree(), 4)
+	Facade.set_turn_token(hmain, 2)
+	Facade.set_turn_token(gmain, 2)
+	Facade.set_interactive(gmain)
+	Facade.clear_log(gmain)
+
+	var g_a: GameUnit = _find_unit(gmain, "u_g_a", "GuestA")
+	var g_b: GameUnit = _find_unit(gmain, "u_g_b", "GuestB")
+	var g_c: GameUnit = _find_unit(gmain, "u_g_c", "GuestC")
+	assert_object(g_a).is_not_null()
+	assert_object(g_b).is_not_null()
+	assert_object(g_c).is_not_null()
+
+	# Guest finishes A and picks B through guest's own pick -> host sends coordinate_answer (yes) + A's activation echo.
+	await Facade.end_activation_via_radial(gmain, hmain, g_a)
+	await E2EBoot.settle(get_tree(), 4)
+	await Facade.click_coordinate_receiver(gmain, g_b)
+	await E2EBoot.settle(get_tree(), 8)
+	assert_bool(h_a.is_activated).is_true()
+	assert_bool(g_a.is_activated).is_true()
+
+	# Press Start on C: refused with "GuestB activates next" and BOTH tables still name (hold=B, bearer=A).
+	Facade.clear_log(gmain)
+	await Facade.start_activation_via_radial(gmain, hmain, g_c)
+	await E2EBoot.settle(get_tree(), 4)
+	assert_bool(CoreActivation.session_open(g_c.unit_id)).override_failure_message(
+		"Start on C must be refused while GuestB is reserved by Coordinate").is_false()
+	assert_bool("GuestB activates next" in Facade.log_text(gmain)).override_failure_message(
+		"guest must refuse C with 'GuestB activates next', got:\n%s" % Facade.log_text(gmain)).is_true()
+	assert_int(Facade.coordinate_hold_id(hmain)).is_equal(h_b.get_instance_id())
+	assert_int(Facade.coordinate_bearer_id(hmain)).is_equal(h_a.get_instance_id())
+	assert_int(Facade.coordinate_hold_id(gmain)).override_failure_message(
+		"guest must still hold GuestB after A's activation echo").is_equal(g_b.get_instance_id())
+	assert_int(Facade.coordinate_bearer_id(gmain)).override_failure_message(
+		"guest must still keep GuestA as bearer after A's activation echo").is_equal(g_a.get_instance_id())
+
+
 func test_guest_rejoin_during_guest_coordinate_restores_bearer_so_undo_cancels_both_tables() -> void:
 	var pair := await _boot_pair(true)
 	var hmain: Node = pair["hmain"]
 	var gmain: Node = pair["gmain"]
 	var hnet: WiredNet = pair["hnet"]
 	_unit(hmain, 1, "u_h_other", "HostSquad", -20.0, -10.0)
-	var g_bearer := _unit(hmain, 2, "u_g_bearer", "GuestBearer", -20.0, 0.0, ["Coordinate"])
+	_unit(hmain, 2, "u_g_bearer", "GuestBearer", -20.0, 0.0, ["Coordinate"])
 	var g_recv := _unit(hmain, 2, "u_g_recv", "GuestRecv", -20.0, 6.0)
 	_unit(hmain, 3, "u_ai_1", "NachtOne", 20.0, 0.0)
 
-	# Guest picks GuestRecv via host's _receive_coordinate.
-	await Facade.receive_coordinate(hmain, {"nr": 1, "unit": g_bearer.unit_id, "receiver": g_recv.unit_id, "round": 1}, 42)
+	# Sync table to guest, then let the GUEST finish GuestBearer and pick GuestRecv through its own pick.
+	await Facade.receive_game_state(gmain, await _pull_state(hmain, hnet))
 	await E2EBoot.settle(get_tree(), 4)
+	Facade.set_interactive(gmain)
+	var g_bearer_live: GameUnit = _find_unit(gmain, "u_g_bearer", "GuestBearer")
+	var g_recv_live: GameUnit = _find_unit(gmain, "u_g_recv", "GuestRecv")
+	await Facade.end_activation_via_radial(gmain, hmain, g_bearer_live)
+	await E2EBoot.settle(get_tree(), 4)
+	await Facade.click_coordinate_receiver(gmain, g_recv_live)
+	await E2EBoot.settle(get_tree(), 8)
 	assert_bool(g_recv.was_activated_via_coordinate()).is_true()
 	assert_int(Facade.pending_replies(hmain)).is_equal(1)
 
@@ -389,20 +450,31 @@ func test_host_saves_after_guest_receiver_starts_and_reloads_keeping_hold_and_on
 	var gmain: Node = pair["gmain"]
 	var hnet: WiredNet = pair["hnet"]
 	_unit(hmain, 1, "u_h_other", "HostSquad", -20.0, -10.0)
-	var g_bearer := _unit(hmain, 2, "u_g_bearer", "GuestBearer", -20.0, 0.0, ["Coordinate"])
+	_unit(hmain, 2, "u_g_bearer", "GuestBearer", -20.0, 0.0, ["Coordinate"])
 	var g_recv := _unit(hmain, 2, "u_g_recv", "GuestRecv", -20.0, 6.0)
 	_unit(hmain, 3, "u_ai_1", "NachtOne", 20.0, 0.0)
 	_unit(hmain, 3, "u_ai_2", "NachtTwo", 20.0, 6.0)
 
-	# Sync table to guest, hand off to GuestRecv, and let the GUEST start GuestRecv via the real radial door.
-	await Facade.receive_coordinate(hmain, {"nr": 1, "unit": g_bearer.unit_id, "receiver": g_recv.unit_id, "round": 1}, 42)
-	await E2EBoot.settle(get_tree(), 4)
+	# Sync table to guest, let GUEST hand off to GuestRecv via its own pick, and start GuestRecv via real radial door.
 	await Facade.receive_game_state(gmain, await _pull_state(hmain, hnet))
 	await E2EBoot.settle(get_tree(), 4)
+	Facade.set_interactive(gmain)
+	var g_bearer_on_guest: GameUnit = _find_unit(gmain, "u_g_bearer", "GuestBearer")
 	var g_recv_on_guest: GameUnit = _find_unit(gmain, "u_g_recv", "GuestRecv")
+	assert_object(g_bearer_on_guest).is_not_null()
 	assert_object(g_recv_on_guest).is_not_null()
+	await Facade.end_activation_via_radial(gmain, hmain, g_bearer_on_guest)
+	await E2EBoot.settle(get_tree(), 4)
+	await Facade.click_coordinate_receiver(gmain, g_recv_on_guest)
+	await E2EBoot.settle(get_tree(), 8)
+	assert_bool(g_recv.was_activated_via_coordinate()).is_true()
+
 	await Facade.start_activation_via_radial(gmain, hmain, g_recv_on_guest)
 	await E2EBoot.settle(get_tree(), 6)
+	assert_bool(CoreActivation.session_open(g_recv_on_guest.unit_id)).override_failure_message(
+		"guest Start on GuestRecv before save must succeed").is_true()
+	assert_bool(Facade.has_told_start(2, g_recv_on_guest.unit_id)).override_failure_message(
+		"host must have recorded guest's start snapshot before save").is_true()
 	assert_int(hmain.save_manager.save_game(SAVE)).is_equal(OK)
 
 	# Host reloads online with the same seats and resyncs guest: hold on GuestRecv stays active, AI does NOT act first.

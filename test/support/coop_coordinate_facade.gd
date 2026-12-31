@@ -80,6 +80,31 @@ static func set_pending_replies(main: Node, count: int) -> void:
 	main._solo_pending_replies = count
 
 
+static func set_interactive(main: Node) -> void:
+	main._solo_batch = false
+
+
+static func click_coordinate_receiver(main: Node, receiver: GameUnit) -> void:
+	await main._solo_coordinate_click(receiver)
+
+
+static func set_turn_token(main: Node, slot: int) -> void:
+	main.call("_apply_turn_token", slot)
+
+
+static func log_text(main: Node) -> String:
+	return main.battle_log.export_as_text() if main.battle_log != null else ""
+
+
+static func clear_log(main: Node) -> void:
+	if main.battle_log != null:
+		main.battle_log.clear()
+
+
+static func has_told_start(seat: int, unit_id: String) -> bool:
+	return str(CoreActivation.told_start(seat).get("unit", "")) == unit_id
+
+
 static func start_activation_via_radial(acting: Node, other: Node, unit: GameUnit) -> void:
 	var a_name := acting.name
 	var o_name := other.name
