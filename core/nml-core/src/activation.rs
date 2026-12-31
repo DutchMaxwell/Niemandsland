@@ -1366,9 +1366,13 @@ fn versatile_line(state: &State, si: usize, name: &str, inches: f64) -> LogLine 
 #[derive(Default)]
 pub(crate) struct Walk {
     pub used_in: Vec<f64>,
+    /// The part of `used_in` that is a climb, per model.
+    pub climb_in: Vec<f64>,
     pub difficult: bool,
     /// Why the walk was refused, where the walk knows it: `"difficult"`, `"climb"` or `"over budget"`; empty = none/other.
     pub why: &'static str,
+    /// The member whose walk refused it, beside `why`.
+    pub refused_by: Option<usize>,
     /// The members that only Strider keeps out of the cap.
     pub strode: Vec<usize>,
     /// Asked: the member each model belongs to (`model_allowance::owners`), empty where the unit's own rules hold for all.
@@ -1421,6 +1425,7 @@ pub(crate) fn walk_models(state: &State, si: usize, name: &str, hop_in: Option<f
     for (i, (a, b)) in start.iter().zip(&drop.placed).enumerate() {
         if walk.only.is_some_and(|o| o != i) {
             walk.used_in.push(0.0);
+            walk.climb_in.push(0.0);
             paths.push(Vec::new());
             continue;
         }
@@ -1437,6 +1442,7 @@ pub(crate) fn walk_models(state: &State, si: usize, name: &str, hop_in: Option<f
             }
             let flew = inch(a, b);
             walk.used_in.push(flew);
+            walk.climb_in.push(0.0);
             paths.push(Vec::new());
             x = x.max(flew);
             continue;
@@ -1452,6 +1458,7 @@ pub(crate) fn walk_models(state: &State, si: usize, name: &str, hop_in: Option<f
         let drop_in = match (rule_on(seams.rules_epoch, EPOCH_94_PARITY_BATCH) && !flying).then(|| cliff_drop_in(terrain, &path, state.book(si).vertical_moves, jumps_on(state, si, seams), floor_y)) {
             Some(None) => {
                 walk.why = "climb";
+                walk.refused_by = (!who.is_empty()).then_some(who.get(i).copied().unwrap_or(si));
                 return Err(format!("{name}: cliff: no ladder here"));
             }
             Some(Some((d, jumps))) => {
@@ -1481,7 +1488,14 @@ pub(crate) fn walk_models(state: &State, si: usize, name: &str, hop_in: Option<f
         }
         // From EPOCH_164_CLIMB_LEDGES, <=3" slab drops are already priced in `world_ledges_of`: avoid charging twice.
         let slab_priced = if flying { 0.0 } else { slab_priced_in(terrain, &path, floor_y, seams) };
-        walk.used_in.push((drop_in - slab_priced).max(0.0) + if path.is_empty() { inch(a, b) } else { crate::mv::step::trail_walk_in_epoch(&path, ledges, seams.rules_epoch).0 });
+        let (walked, climbed) = if path.is_empty() {
+            (inch(a, b), 0.0)
+        } else {
+            crate::mv::step::trail_walk_in_epoch(&path, ledges, seams.rules_epoch)
+        };
+        let descent = (drop_in - slab_priced).max(0.0);
+        walk.used_in.push(descent + walked);
+        walk.climb_in.push(climbed + descent);
         x = x.max(walk.used_in[walk.used_in.len() - 1]);
         paths.push(path);
     }
@@ -1521,6 +1535,7 @@ fn check_models(statics: &[UnitStatic], state: &State, moved: &State, si: usize,
     let hop_in = statics[state.roster.profile[si]].teleport.as_ref().filter(|_| hopped)
         .map(|s| crate::unit::teleport_cap_in(&s.name, acts == RUSH));
     walk.who = model_allowance::owners(state, si, start.len(), seams.rules_epoch);
+    let by_member = !walk.who.is_empty();
     if crate::start_rolls::asks_each(state, si, seams.rules_epoch) {
         let own = crate::placement::bearers(statics, state, si, acts, seams);
         let placed = |u: usize| state.teleport_used[u] && own.iter().any(|b| b.0 == u);
@@ -1603,6 +1618,7 @@ fn check_models(statics: &[UnitStatic], state: &State, moved: &State, si: usize,
     let text = format!("{name}: a model moved {x:.1}\" - the {mode} allowance is {y:.1}\"{why}.");
     if enforce {
         walk.why = if capped { "difficult" } else { "over budget" };
+        walk.refused_by = by_member.then_some(who);
         return Check::Refused { reason: text };
     }
     let detail = if capped { Some("Difficult terrain".to_string()) } else { (!a.widened_by.is_empty()).then(|| a.widened_by.join(", ")) };
@@ -1902,18 +1918,18 @@ fn cast_break(statics: &[UnitStatic], state: &State, left: &mut [i64], tried: &m
             }
         }
     }
+    let named = |key: &str| crate::sim::payer_of(state, key).map_or_else(|| key.to_string(), |(i, _)| statics[state.roster.profile[i]].name.clone());
     // GF v3.6.1 Spell Accumulator: only one that may lend to this caster pays a part of the price (the reach is `cast_payers`').
     if let Some((k, _)) = c.lent.iter().find(|(k, _)| crate::sim::payer_of(state, k).is_none_or(|(u, lent)|
         lent != crate::sim::own_tokens(statics, state, u) || !crate::sim::lends_price(statics, state, u, ci, rules_epoch))) {
-        return Err(format!("cast {}: {k} may not lend {} spell tokens for {}", c.seq, caster.name, c.spell));
+        return Err(format!("cast {}: {} may not lend {} spell tokens for {}", c.seq, named(k), caster.name, c.spell));
     }
     let purse = |key: &str| crate::sim::payer_of(state, key).map(|(i, lent)| if lent { state.units() + i } else { i });
     // CC-5b: check the threshold at the game's epoch, then pay boost and interference in listed order.
     let debits = match crate::spell::cast_payment(spell.threshold, &c.caster, c.threshold, &c.lent, c.boost,
         &c.boost_sources, c.interference, &c.interference_sources, rules_epoch, |key| purse(key).map(|i| left[i])) {
         Ok(debits) => debits,
-        Err(err) => return Err(format!("cast {}: {}", c.seq, err.message(&c.spell, |key|
-            crate::sim::payer_of(state, key).map_or_else(|| key.to_string(), |(i, _)| statics[state.roster.profile[i]].name.clone())))),
+        Err(err) => return Err(format!("cast {}: {}", c.seq, err.message(&c.spell, named))),
     };
     for (key, n) in &debits {
         if let Some(i) = purse(key) { left[i] -= n; }
@@ -4492,6 +4508,7 @@ mod tests {
     fn an_accumulator_pays_its_part_of_the_price_and_the_line_names_both_payers() {
         let (mut st, mut statics) = caster_line();
         for u in [0, 1] { statics[u].spells[0].threshold = 3; }
+        for u in [1, 3] { statics[u].name = format!("Lender {u}"); }
         (statics[1].is_caster, statics[1].spell_accumulator) = (false, true);
         st.attached = Rc::new(vec![vec![]; st.units()]);
         st.attached_to = Rc::new(vec![None; st.units()]);
@@ -4508,9 +4525,10 @@ mod tests {
         assert_eq!(lines.iter().filter(|l| l.text == said).count(), 1, "{lines:?}");
         let mut shaken = st.clone();
         shaken.shaken[1] = true;
-        for (what, st, lent, epoch) in [("Shaken", &shaken, key(1), 199), ("no accumulator", &st, key(3), 199), ("unknown", &st, "zz".into(), 199), ("below 199", &st, key(1), 198)] {
+        for (what, st, lent, said, epoch) in [("Shaken", &shaken, key(1), "Lender 1", 199), ("no accumulator", &st, key(3), "Lender 3", 199),
+                ("unknown", &st, "zz".into(), "zz", 199), ("below 199", &st, key(1), "Lender 1", 198)] {
             let ActStep::Refused { index: 2, reason } = ask(st, 1, &[(&lent, 2)], epoch, &[]) else { panic!("{what}") };
-            assert_eq!(reason, format!("cast 0: {lent} may not lend {} spell tokens for Bolt", statics[0].name), "{what}");
+            assert_eq!(reason, format!("cast 0: {said} may not lend {} spell tokens for Bolt", statics[0].name), "{what}");
         }
         let ActStep::Refused { reason, .. } = ask(&st, -1, &[(&key(1), 4)], 199, &[]) else { panic!("more lent than the price") };
         assert_eq!(reason, "cast 0: a holds 1 token(s) but Bolt asks -1 of it");
@@ -4523,6 +4541,7 @@ mod tests {
         let (mut st, mut statics) = caster_line();
         for u in [0, 1] { statics[u].spells[0].threshold = 3; }
         (statics[1].spell_accumulator, statics[1].lends_per_round) = (true, 1);
+        statics[1].name = "Lender".into();
         st.attached = Rc::new(vec![vec![]; st.units()]);
         st.attached_to = Rc::new(vec![None; st.units()]);
         (st.casts, st.lends) = (vec![1, 3, 0, 1], vec![0, 3, 0, 0]);
@@ -4541,7 +4560,7 @@ mod tests {
             assert_eq!(lines.iter().filter(|l| l.text == said).count(), 1, "{lines:?}");
         }
         let ActStep::Refused { index: 2, reason } = ask(&own, &own) else { panic!("a caster's own tokens pay no other unit's price") };
-        assert_eq!(reason, format!("cast 0: {own} may not lend {} spell tokens for Bolt", statics[0].name));
+        assert_eq!(reason, format!("cast 0: Lender may not lend {} spell tokens for Bolt", statics[0].name));
         st.lends[1] = 1;
         let c = CastInput { base: 4, threshold: 3, lent: vec![(pool.clone(), 2)], ..bolt(0) };
         let t = [Begin, intent(HOLD, None), Input::Cast(c)];
