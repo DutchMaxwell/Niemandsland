@@ -215,6 +215,7 @@ var _lines: Array = []
 var _drag_path_points: PackedVector2Array = PackedVector2Array()
 var _drag_anchor_object: Node3D = null
 var _drag_drop_id: int = -1
+var _ways_taken := {}   # network id -> the way the core gave a model of this drag round other units, in the place of the drawn one
 var _turn_drop_id := -1
 ## D2a floor picking: the ray-probe start height for every settle/lift this drag. Reset to
 ## SURFACE_PROBE_TOP_Y (the top) at drag start; the mouse wheel steps it down/up while
@@ -1912,7 +1913,7 @@ func _stop_dragging() -> void:
 		if _drag_anchor_object != null and is_instance_valid(_drag_anchor_object):
 			var final_pos = _drag_anchor_object.global_position
 			final_pos.y = 0.0  # table surface level
-			var final_path := MoveLedger.with_final(_drag_path_points, Vector2(final_pos.x, final_pos.z))
+			var final_path: PackedVector2Array = _way_taken(_drag_anchor_object, MoveLedger.with_final(_drag_path_points, Vector2(final_pos.x, final_pos.z)))
 			var arc_inches := priced_walk_inches(final_path, _drag_anchor_object)
 			if arc_inches > 0.1:  # Only emit if actually moved
 				distance_changed.emit(arc_inches + _prior_readout_inches(), _drag_anchor_position, final_pos)
@@ -1938,8 +1939,7 @@ func _stop_dragging() -> void:
 			var inches: float = start.distance_to(end) * METERS_TO_INCHES
 			if inches > 0.1:
 				var offset := Vector2(start.x - _drag_anchor_position.x, start.z - _drag_anchor_position.z)
-				var path: PackedVector2Array = MoveLedger.with_final(
-						MoveLedger.translated(base_path, offset), Vector2(end.x, end.z))
+				var path := _way_taken(obj, MoveLedger.with_final(MoveLedger.translated(base_path, offset), Vector2(end.x, end.z)))
 				var walk := _trim_drag_path(path, 0.0, obj, false)
 				moves.append({"node": obj, "from": start, "to": end, "inches": inches,
 						"path": path, "arc_in": float(walk["total_in"]),
@@ -1954,6 +1954,11 @@ func _stop_dragging() -> void:
 			begin_rotation_capture(keep_group)
 		return
 	_reset_drag_state()
+
+
+## The way `obj` took round other units in this drag, else the `drawn` one.
+func _way_taken(obj: Node3D, drawn: PackedVector2Array) -> PackedVector2Array:
+	return _ways_taken.get(int(obj.get_meta("network_id", 0)), drawn)
 
 
 func _finish_drop(moves: Array) -> void:
@@ -2370,9 +2375,17 @@ func _reset_drag_state() -> void:
 	_drag_path_points = PackedVector2Array()
 	_strict_cap_meters = 0.0
 	_drag_drop_id = -1
+	_ways_taken = {}
 	_destroy_drag_line()
 	if was_dragging:
 		drag_state_ended.emit()
+
+
+## The ways the core gave models in the hand (network id -> path) round other units: the end of this drag books them as
+## walked. Without a drag (Auto) nobody would book them, and the next one must not, so none is kept.
+func take_ways(ways: Dictionary) -> void:
+	if _is_dragging:
+		_ways_taken.merge(ways, true)
 
 
 ## A legal release can be pushed past the allowance. Walk the formation

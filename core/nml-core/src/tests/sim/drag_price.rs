@@ -1233,6 +1233,9 @@ fn expected_fields(walk: &Walk, named: Option<&Walk>, movers: &[Mover], si: usiz
         }
         let mut best: Option<(f64, usize)> = None;
         for (i, &u) in w.used_in.iter().enumerate() {
+            if w.refused_by.is_some_and(|who| movers[i].unit != who) {
+                continue;
+            }
             let d = u - w.bands.mover(movers[i]);
             if best.is_none_or(|(bd, _)| d > bd) {
                 best = Some((d, i));
@@ -1263,6 +1266,139 @@ impl Lcg {
     fn range(&mut self, lo: f64, hi: f64) -> f64 {
         lo + (hi - lo) * (self.next() % 1001) as f64 / 1000.0
     }
+}
+
+/// The two numbers the table draws from: the limit that actually held the named model and the climb in its use.
+#[test]
+fn a_walker_in_the_wood_names_its_difficult_limit_and_climb() {
+    let (st, statics) = joined("aof", "human_empire", &[], &[], E248);
+    let terrain = board(vec![forest_obb(1.0, 12.0)]);
+    let a = ask(RUSH, [0.0, 0.0], &all_offsets(&st, [0.0, 0.0]), east(0.0, 10.0, 0.0));
+    let prior = vec![Vec::new(); movers_of(&st, 0).len()];
+    let ans = drag_price(&statics, &st, 0, &terrain, seams(E248), &a, &prior);
+    assert_eq!(ans.why, "difficult");
+    near(ans.used_in, 6.0, "walker in wood used");
+    near(ans.limit_in, 6.0, "walker in wood limit");
+    near(ans.climb_in, 0.0, "walker in wood climb");
+    assert!(ans.dry);
+}
+
+#[test]
+fn a_hero_outside_the_hand_who_walked_seven_is_held_by_difficult_terrain() {
+    let (st, statics) = joined("aof", "human_empire", &[], &[], E248);
+    let terrain = board(vec![forest_obb(1.0, 12.0)]);
+    let prior = prior_east(&st, 2, -7.0);
+    let mut a = ask(ADVANCE, [0.0, 0.0], &[[0.0, 0.0], [0.0, -2.1]], east(0.0, 8.0, 0.0));
+    a.mode = RUSH;
+    a.models = vec![0, 1];
+    let ans = drag_price(&statics, &st, 0, &terrain, seams(E248), &a, &prior);
+    assert_eq!(ans.member, 1, "the outside Hero holds the line");
+    assert_eq!(ans.why, "difficult");
+    near(ans.used_in, 7.0, "outside Hero used");
+    near(ans.limit_in, 6.0, "outside Hero limit");
+    near(ans.climb_in, 0.0, "outside Hero climb");
+    assert!(ans.keep_m > 0.0, "the clear part before the wood stands");
+}
+
+#[test]
+fn a_climber_reports_the_climb_inside_its_use() {
+    let (st, statics) = joined("aof", "human_empire", &[], &[], E248);
+    let terrain = board(vec![slab_lane(3.0, 20.0, 0.0, 20.0, 2.0)]);
+    let a = ask(ADVANCE, [0.0, 0.0], &all_offsets(&st, [0.0, 0.0]), east(0.0, 5.0, 0.0));
+    let prior = vec![Vec::new(); movers_of(&st, 0).len()];
+    let ans = drag_price(&statics, &st, 0, &terrain, seams(E248), &a, &prior);
+    assert_eq!(ans.why, "over budget");
+    near(ans.used_in, 6.0, "climber used");
+    near(ans.limit_in, 6.0, "climber limit");
+    near(ans.climb_in, 2.0, "climber climb");
+}
+
+#[test]
+fn a_strider_in_the_wood_is_held_by_its_own_band_not_the_difficult_limit() {
+    let (st, statics) = joined("aof", "human_empire", &["Strider"], &[], E248);
+    let terrain = board(vec![forest_obb(1.0, 12.0)]);
+    let mut a = ask(RUSH, [0.0, 0.0], &[[0.0, 0.0]], east(0.0, 13.0, 0.0));
+    a.models = vec![0];
+    let prior = vec![Vec::new(); movers_of(&st, 0).len()];
+    let ans = drag_price(&statics, &st, 0, &terrain, seams(E248), &a, &prior);
+    assert_eq!(ans.why, "over budget");
+    near(ans.used_in, 12.0, "Strider used");
+    near(ans.limit_in, 12.0, "Strider limit");
+    near(ans.climb_in, 0.0, "Strider climb");
+}
+
+#[test]
+fn a_refusal_that_is_neither_names_its_band_and_no_climb() {
+    let (st, statics) = joined("aof", "human_empire", &[], &[], E248);
+    let a = ask(ADVANCE, [0.0, 0.0], &all_offsets(&st, [0.0, 0.0]), east(0.0, 7.0, 0.0));
+    let prior = vec![Vec::new(); movers_of(&st, 0).len()];
+    let ans = drag_price(&statics, &st, 0, &Terrain::default(), seams(E248), &a, &prior);
+    assert_eq!(ans.why, "over budget");
+    near(ans.used_in, 6.0, "plain refusal used");
+    near(ans.limit_in, 6.0, "plain refusal limit");
+    near(ans.climb_in, 0.0, "plain refusal climb");
+}
+
+#[test]
+fn an_advance_in_the_wood_is_held_by_its_own_band_not_the_difficult_limit() {
+    let (mut st, statics) = loose(&[], E248);
+    st.mark_speed_debuff(0, crate::mods::SpeedDebuff(1, 2));
+    let terrain = board(vec![forest_obb(1.0, 12.0)]);
+    let offsets = all_offsets(&st, [0.0, 0.0]);
+    let prior = vec![Vec::new(); 2];
+    let a = ask(ADVANCE, [0.0, 0.0], &offsets, east(0.0, 5.0, 0.0));
+    let ans = drag_price(&statics, &st, 0, &terrain, seams(E248), &a, &prior);
+    assert_eq!(ans.why, "over budget");
+    near(ans.limit_in, 4.0, "four-inch Advance limit");
+
+    let (st, statics) = joined("aof", "human_empire", &[], &[], E248);
+    let a = ask(ADVANCE, [0.0, 0.0], &all_offsets(&st, [0.0, 0.0]), east(0.0, 10.0, 0.0));
+    let prior = vec![Vec::new(); movers_of(&st, 0).len()];
+    let tie = drag_price(&statics, &st, 0, &terrain, seams(E248), &a, &prior);
+    assert_eq!(tie.why, "over budget", "six-inch Advance ties the Difficult cap");
+    near(tie.limit_in, 6.0, "six-inch Advance limit");
+}
+
+#[test]
+fn a_tie_in_the_wood_names_the_unit_of_its_reason() {
+    for (squad, hero, why) in [
+        (&[][..], &["Fast"][..], "difficult"),
+        (&["Fast"][..], &[][..], "over budget"),
+    ] {
+        let (st, statics) = joined("aof", "human_empire", squad, hero, E248);
+        let terrain = board(vec![forest_obb(1.0, 12.0)]);
+        let a = ask(ADVANCE, [0.0, 0.0], &all_offsets(&st, [0.0, 0.0]), east(0.0, 10.0, 0.0));
+        let prior = vec![Vec::new(); movers_of(&st, 0).len()];
+        let ans = drag_price(&statics, &st, 0, &terrain, seams(E248), &a, &prior);
+        let name = &statics[st.roster.profile[ans.member]].name;
+        assert_eq!((ans.member, ans.model), (1, 0), "the Hero is named: squad {squad:?}, Hero {hero:?}: {ans:?}");
+        assert_eq!(ans.why, why, "why belongs to the named Hero");
+        near(ans.limit_in, 6.0, "the Hero's Difficult limit");
+        assert!(ans.reason.starts_with(&format!("{name}:")), "reason names {name}: {}", ans.reason);
+        assert_eq!(ans.reason.contains("Difficult terrain"), ans.why == "difficult", "why and reason agree: {}", ans.reason);
+    }
+}
+
+#[test]
+fn a_slab_drop_stays_in_the_climb_once() {
+    let (mut st, statics) = loose(&[], E248);
+    st.positions[0][0] = [5.0 * IN2M, 2.0 * IN2M, 0.0];
+    let terrain = board(vec![slab_lane(3.0, 20.0, 0.0, 20.0, 2.0)]);
+    let a = one_model(ask(ADVANCE, [5.0, 0.0], &[[0.0, 0.0]], east(5.0, -4.0, 0.0)), 0);
+    let prior = vec![Vec::new(); movers_of(&st, 0).len()];
+    let ans = drag_price(&statics, &st, 0, &terrain, seams(E248), &a, &prior);
+    near(ans.used_in, 6.0, "slab drop used");
+    near(ans.climb_in, 2.0, "slab drop climb");
+}
+
+#[test]
+fn a_paid_descent_is_part_of_the_climb() {
+    let (st, statics, terrain) = skirmish_gap();
+    let a = ask(ADVANCE, [-4.5, 1.5], &[[0.0, 0.0]], east(-4.5, 2.0, 1.5));
+    let prior = vec![vec![Vec::new()]];
+    let ans = drag_price(&statics, &st, 0, &terrain, seams(E248), &a, &prior);
+    near(ans.used_in, 4.0, "descent used");
+    near(ans.climb_in, 2.0, "descent climb");
 }
 
 #[test]
