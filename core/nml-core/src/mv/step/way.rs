@@ -111,6 +111,15 @@ impl Move<'_> {
         let Some(round) = round.filter(|w| !self.avoid_dang || cost(w) > straight + worth) else {
             return own;
         };
+        // only Dangerous ground that a shorter way could cross makes one: without it the second search is not made
+        // a cell of such a way is within the way's length, plus the marker's reach and the cell's diagonal, of both ends
+        let slack = crate::OBJECTIVE_CONTROL_IN + std::f64::consts::SQRT_2 * terrain::CELL_IN;
+        let (from, to, reach) = (centre, at(self.goal), cost(&round) - worth + slack);
+        let mid = |c: i32| ((f64::from(c) + 0.5) * terrain::CELL_IN) as f32;
+        let ground = terrain_cells(self.t, self.t.board_in(), false, false).0;
+        if self.avoid_dang && !ground.iter().any(|(c, k)| terrain::is_dangerous(*k as i32) && dist(from, [mid(c.0), mid(c.1)]) + dist([mid(c.0), mid(c.1)], to) <= reach) {
+            return own;
+        }
         match self.way_found(avoid_diff, false, true).filter(|w| left(w) <= 0.0) {
             Some(over) if cost(&round) - polyline_length(&over.points) > worth => {
                 Some(Way { through_danger: true, ..over })
@@ -158,6 +167,10 @@ impl Move<'_> {
         };
         let arrives = |w: &[V2]| w.last().is_some_and(|&e| dist(e, goal) <= crate::OBJECTIVE_CONTROL_IN);
         let (mut way, zones) = search(avoid_diff, true)?;
+        // the way through Dangerous ground only counts where it arrives at once: no later look is spent on it
+        if open && !arrives(&way) {
+            return None;
+        }
         // no way round the difficult ground: the way through it, which the move then pays with the 6" cap
         let through = avoid_diff && !arrives(&way);
         let mut through_difficult = through && search(false, true).filter(|(w, _)| arrives(w)).map(|(w, _)| way = w).is_some();
