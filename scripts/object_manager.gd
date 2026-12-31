@@ -2170,15 +2170,15 @@ func rest_of(node: Node3D) -> Vector3:
 	return read_at_rest(func() -> Vector3: return node.global_position)
 
 
-## One writer for every resting-pose memory when an accepted pose is sent (`sender == 0`) or received
-## (`sender > 0`): `at` (Vector3 or null) and `rot` (float or null) are both explicit — null means
+## One writer for every resting-pose memory when an accepted pose is sent (`sender < 0`) or received
+## (`sender >= 0`): `at` (Vector3 or null) and `rot` (float or null) are both explicit — null means
 ## this message says nothing about that field.
 func note_accepted_pose(id: int, node: Node3D, at: Variant, rot: Variant, sender: int) -> void:
-	if node != null and at is Vector3:
+	if sender >= 0 and node != null and at is Vector3:
 		end_glide(node)
 	if _remote_preview_starts.has(id):
 		var entry: Dictionary = _remote_preview_starts[id]
-		if sender > 0 and int(entry.get("owner", 0)) == sender:
+		if sender >= 0 and int(entry.get("owner", -1)) == sender:
 			if node != null and not (at is Vector3) and entry.has("pos"):
 				node.global_position = entry["pos"]
 			if node != null and rot == null and entry.has("rot"):
@@ -2189,7 +2189,7 @@ func note_accepted_pose(id: int, node: Node3D, at: Variant, rot: Variant, sender
 				entry["pos"] = at
 			if rot != null:
 				entry["rot"] = float(rot)
-	if sender == 0 or node == null:
+	if sender < 0 or node == null:
 		return
 	if _is_dragging and _drag_start_positions.has(node) and at is Vector3:
 		_drag_start_positions[node] = at

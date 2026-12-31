@@ -1527,7 +1527,7 @@ func broadcast_move(object_id: int, pos: Vector3) -> void:
 		return
 	var om := _object_manager()
 	if om != null:
-		om.note_accepted_pose(object_id, null, pos, null, 0)
+		om.note_accepted_pose(object_id, null, pos, null, -1)
 	_remote_call("move_object_networked", [object_id, pos.x, pos.y, pos.z], 0)
 
 
@@ -1540,7 +1540,7 @@ func broadcast_move_batch(batch: Array) -> void:
 	var om := _object_manager()
 	if om != null:
 		for i in range(0, batch.size() - 3, 4):
-			om.note_accepted_pose(int(batch[i]), null, Vector3(float(batch[i + 1]), float(batch[i + 2]), float(batch[i + 3])), null, 0)
+			om.note_accepted_pose(int(batch[i]), null, Vector3(float(batch[i + 1]), float(batch[i + 2]), float(batch[i + 3])), null, -1)
 	_remote_call("move_objects_batch_networked", [batch], 0)
 
 
@@ -2149,13 +2149,13 @@ func broadcast_regiment_pose(unit_id: String, tray_pos: Vector3, tray_yaw: float
 						by_id[int(child.get_meta("network_id"))] = child
 				var place := Transform3D(Basis(Vector3.UP, tray_yaw), tray_pos)
 				if tray.has_meta("network_id"):
-					om.note_accepted_pose(int(tray.get_meta("network_id")), tray, tray_pos, tray_yaw, 0)
+					om.note_accepted_pose(int(tray.get_meta("network_id")), tray, tray_pos, tray_yaw, -1)
 				for i in range(0, members.size() - 2, 3):
 					var id := int(members[i])
 					var child: Node3D = by_id.get(id)
 					if child != null:
 						var at: Vector3 = place * Vector3(float(members[i + 1]), child.position.y, float(members[i + 2]))
-						om.note_accepted_pose(id, child, at, null, 0)
+						om.note_accepted_pose(id, child, at, null, -1)
 		_remote_call("sync_regiment_pose", [unit_id, tray_pos, tray_yaw, members], 0)
 
 
@@ -2284,7 +2284,7 @@ func broadcast_rotation(object_id: int, rot_y: float) -> void:
 		_remote_call("rotate_objects_batch_networked", [[object_id, rot_y], true], 0)
 		return
 	if om != null:
-		om.note_accepted_pose(object_id, null, null, rot_y, 0)
+		om.note_accepted_pose(object_id, null, null, rot_y, -1)
 	_remote_call("rotate_object_networked", [object_id, rot_y], 0)
 
 
@@ -2303,7 +2303,7 @@ func broadcast_rotation_batch(batch: Array) -> void:
 	if not (parts[0] as Array).is_empty():
 		if om != null:
 			for i in range(0, (parts[0] as Array).size() - 1, 2):
-				om.note_accepted_pose(int(parts[0][i]), null, null, float(parts[0][i + 1]), 0)
+				om.note_accepted_pose(int(parts[0][i]), null, null, float(parts[0][i + 1]), -1)
 		_remote_call("rotate_objects_batch_networked", [parts[0]], 0)
 	if not (parts[1] as Array).is_empty():
 		_remote_call("rotate_objects_batch_networked", [parts[1], true], 0)
