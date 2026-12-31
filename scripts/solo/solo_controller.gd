@@ -5034,7 +5034,7 @@ func spell_candidates(unit: GameUnit, entry: Dictionary, own_slot: int, other_sl
 			"reserve": off_field(u), "attached": u.is_attached(), "shaken": u.is_shaken,
 			"of": (u.get_attached_to() if u.is_attached() else u).get_instance_id()}
 		if u == unit and casting.caster_group_eligible():
-			var bearer := _caster_group_bearer_view(u, chosen)
+			var bearer := CasterGroupPick.bearer_view(u, chosen)
 			if bearer != null:
 				row.source = bearer
 				row.origin = CoreActivation._contact_rows(bearer, {})
@@ -5056,10 +5056,6 @@ func spell_candidates(unit: GameUnit, entry: Dictionary, own_slot: int, other_sl
 		"epoch": AiActRecorder.rules_epoch}
 	var sight := func(o: int, t: int) -> bool: return _has_los(rows[o].get("source", units[o]), units[t])
 	return Array(CoreActivation.rules_core().table_spell_targets(rows, request, sight)).map(func(i: int): return units[i])
-
-
-func _caster_group_bearer_view(u: GameUnit, chosen := -1) -> GameUnit:
-	return CasterGroupPick.bearer_view(u, chosen)
 
 
 ## Only a matching unspent record proves a repeat has no benefit. Zero estimated value alone does not.
