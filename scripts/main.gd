@@ -1464,8 +1464,9 @@ func _solo_activate_one_ai_body(restart: GameUnit = null, over := Callable()) ->
 		else:
 			# Community #164: when the official not-activated-first key walked past a NEARER
 			# enemy that already acted, say why — the by-the-book pick reads irrational silent.
-			var acts_soon: String = " — hits it before it acts" \
-				if bool(report.get("target_acts_soon", false)) and goal_label == target.get_name() else ""
+			var acts_soon: String = " — target has not activated yet" \
+				if bool(report.get("target_acts_soon", false)) and not bool(report.get("to_objective", false)) \
+					and not target.is_activated and goal_label == target.get_name() else ""
 			# Release-pass find: solo AI units never write an 'activated' line — the stage-3
 			# expandable reasoning rides THIS narration line instead (click ▸ / hover).
 			battle_log.log_event(BattleLog.Category.MOVEMENT, "%s %s (→ %s)%s" % [
@@ -3952,6 +3953,12 @@ func _sync_ai_turn_state(slot := -1, send_pending := true) -> void:
 
 func _coop_deploy_started() -> bool:
 	return not _solo_deploy_fsm.is_empty() or not SoloController.deploy_sides.is_empty()
+
+
+## True while a guided deployment of this table is under way, online or not.
+func _deploy_guide_runs() -> bool:
+	return opr_army_manager != null and opr_army_manager.is_deployment_phase() \
+		and not _solo_deploy_fsm.is_empty() and str(_solo_deploy_fsm.get("phase", "")) != "done"
 
 
 func _coop_armies_locked() -> bool:
@@ -9115,7 +9122,7 @@ func _owner_answer(unit: GameUnit, id: String, options: Array, purpose: String, 
 	elif id.begins_with("post_melee:") and id.ends_with(":target"):
 		pass
 	elif id.begins_with("post_melee:") and battle_log != null:
-		battle_log.log_event(BattleLog.Category.MOVEMENT, "%s: no answer to the %s — the core moves %s" % [_solo_owner_name(unit), purpose, unit.get_name()], true)
+		battle_log.log_event(BattleLog.Category.MOVEMENT, "Consolidation: %s moves automatically (%s)" % [unit.get_name(), _solo_owner_name(unit)], true)
 	elif battle_log != null:
 		battle_log.log_event(BattleLog.Category.COMBAT,
 			"%s: no answer to the %s — the automatic pick stands" % [_solo_owner_name(unit), purpose], true)
@@ -19421,8 +19428,7 @@ func _army_seat_taken(slot: int) -> bool:
 func _army_replace_locked(slot: int) -> bool:
 	if _tutorial_table and _tutorial_mode and (network_manager == null or not network_manager.is_multiplayer_active()):
 		return false
-	var deploying := not _solo_deploy_fsm.is_empty() and str(_solo_deploy_fsm.get("phase", "")) != "done"
-	return _coop_armies_locked() or (_army_seat_taken(slot) and (deploying or not opr_army_manager.is_deployment_phase()))
+	return _coop_armies_locked() or (_army_seat_taken(slot) and (_deploy_guide_runs() or not opr_army_manager.is_deployment_phase()))
 
 
 func _army_import_allowed(player_id: int) -> bool:
@@ -20869,7 +20875,7 @@ func _on_solo_ai_toggled(pressed: bool, player_id: int, ask_peer: int = 0) -> vo
 	if ask_peer > 0 and is_coop_table() and _slot_for_peer(ask_peer) > 3:
 		network_manager.send_command("ask_ai_seat", {"refused": COOP_WATCHER_MSG}, ask_peer)
 		return
-	if _coop_armies_locked():
+	if _coop_armies_locked() or _deploy_guide_runs():   # the guide would go on with a computer that has nothing left to place
 		if ask_peer > 0:
 			network_manager.send_command("ask_ai_seat", {"refused": AI_SEAT_LOCK_REASON}, ask_peer)
 			return
