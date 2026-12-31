@@ -214,6 +214,10 @@ static func set_deploy_fsm(main: Node, fsm: Dictionary) -> void:
 	main._solo_deploy_fsm = fsm.duplicate(true)
 
 
+static func show_human_turn(main: Node) -> void:
+	main.call("_solo_deploy_show_human_turn")
+
+
 static func start_side_real_panel(main: Node, edge := "neg_z") -> void:
 	main._solo_batch = false
 	main._solo_deploy_fsm = {
