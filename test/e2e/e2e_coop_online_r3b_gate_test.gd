@@ -434,7 +434,15 @@ func test_held_remote_preview_and_cancelled_local_drag_cannot_advance_stage() ->
 	await _settle_both(pair)
 
 	assert_str(str(Facade.deploy_fsm(hmain).get("phase", ""))).override_failure_message(
-		"Remote preview over a legal spot must be read at rest on tray and NOT enter Scout").is_equal("main")
+		"Stage must wait while a partner holds a remote preview").is_equal("main")
+	assert_str(Facade.deploy_panel_text(hmain)).contains("Player 2 is moving a unit.")
+	assert_str(Facade.deploy_panel_text(pair["gmain"])).contains("Put down the units you hold first.")
+
+	# Cancel the remote preview back to the tray -> wakes stage, sees unit on tray, drops seat 2 close.
+	Facade.restore_remote_previews(hmain, 42)
+	await _settle_both(pair)
+	assert_str(str(Facade.deploy_fsm(hmain).get("phase", ""))).override_failure_message(
+		"Cancelled remote preview returns to tray and must NOT enter Scout").is_equal("main")
 	assert_bool(Facade.seat_has_close(hmain, 1)).is_true()
 	assert_bool(Facade.seat_has_close(hmain, 2)).is_false()
 

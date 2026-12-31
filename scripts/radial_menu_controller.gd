@@ -1923,6 +1923,13 @@ func _on_boundary_gained(game_unit: GameUnit) -> void:
 	_redraw_unit_tokens(game_unit)
 
 
+## Sort Table has reset `game_unit`: no status, wound or marker is left to show, on its boundary or on a figure.
+func take_discs_off(game_unit: GameUnit) -> void:
+	for node: Variant in [_get_unit_token_node(game_unit)] + game_unit.models.map(func(m: ModelInstance) -> Variant: return m.node):
+		if is_instance_valid(node):
+			_clear_unit_status_tokens(node, game_unit)
+
+
 ## Removes every active unit-wide token from a node (boundary container OR a model
 ## node). Snapshots the names first: removing a token re-lays out the rest, which
 ## mutates the live child list mid-iteration.
@@ -3354,6 +3361,7 @@ func _on_transport_cargo_spilled(transport: GameUnit, spilled: Array) -> void:
 		_update_shaken_markers(unit)
 		if network_manager:
 			network_manager.broadcast_unit_marker(unit, "ShakenMarker", true)
+			_tell_spill.call_deferred(transport, unit, network_manager.table_number.sorts)   # behind the wounds: ahead of them the others would unload a whole transport
 		var cite_unit := OPRApiClient.rules_cite(RulesRegistry.system_of_unit(unit))
 		var cite_transport := OPRApiClient.rules_cite(RulesRegistry.system_of_unit(transport))
 		var dice_duty := ("NACHTMAHR rolls its test now (one die per model, Tough(X) rolls X — %s)" % cite_unit) \
@@ -3366,13 +3374,24 @@ func _on_transport_cargo_spilled(transport: GameUnit, spilled: Array) -> void:
 		# NML-957 step 6: this line stays LOCAL — both machines replay the spill through the
 		# wounds sync, so a broadcast copy would arrive twice on every screen (exclusion 1).
 		_transport_log(msg)
+	var main_node := get_node_or_null("/root/Main")
+	var table: Variant = main_node.get("_table_generation") if main_node != null else null
 	for u in spilled:
 		var unit := u as GameUnit
 		if unit == null or _is_ai_unit(unit) or DisplayServer.get_name() == "headless" or RegimentExitTable.is_block(army_manager, unit) \
+				or (main_node != null and main_node.get("_table_generation") != table) \
 				or (network_manager != null and network_manager.is_multiplayer_active() \
 				and int(unit.unit_properties.get("player_id", 1)) != network_manager.get_my_player_slot()):
 			continue
 		await _offer_spill_ghost(transport, unit)
+
+
+## Each table has looked for a place beside the wreck by itself, and a base that lies elsewhere there finds another one. Where `unit`
+## stands at its own seat's table (the computer's: the host's) holds at all of them. A Sort Table since then (`sorts`) has the last word.
+func _tell_spill(transport: GameUnit, unit: GameUnit, sorts: int) -> void:
+	if network_manager.table_number.sorts == sorts and network_manager.is_multiplayer_active() and army_manager.transport_of(unit) == null and (network_manager.is_host if _is_ai_unit(unit) \
+			else int(unit.unit_properties.get("player_id", 1)) == network_manager.get_my_player_slot()):
+		network_manager.broadcast_unit_embark(unit.unit_id, transport.unit_id, false, TransportExit.of(unit))
 
 
 ## #210 — the wreck-spill reposition pass: the standard formation-at-cursor ghost after the auto
@@ -3429,6 +3448,7 @@ func _offer_spill_ghost(transport: GameUnit, unit: GameUnit) -> void:
 	var tsize: Vector2 = (main_node.table.table_size * 0.3048) if main_node != null and main_node.get("table") != null else Vector2(2000.0, 2000.0)
 	var bounds := Rect2(-tsize.x / 2.0, -tsize.y / 2.0, tsize.x, tsize.y)
 	var state := {"done": false, "pos": []}
+	var table: Variant = main_node.get("_table_generation") if main_node != null else null
 	var ghost := PlacementGhost.new()
 	add_child(ghost)
 	ghost.begin(shape, PlacementGhost.circle_zone(anchor, OPRArmyManager.DISEMBARK_ZONE_IN * 0.0254 + t_r), blockers, bounds,
@@ -3438,8 +3458,8 @@ func _offer_spill_ghost(transport: GameUnit, unit: GameUnit) -> void:
 		func() -> void: state["done"] = true)
 	while not state["done"] and is_inside_tree():
 		await get_tree().process_frame
-	if not is_inside_tree():
-		return   # left the tree (End Battle) — keep the automatic formation
+	if not is_inside_tree() or (main_node != null and main_node.get("_table_generation") != table):
+		return   # left the tree (End Battle), or the table is sorted or replaced: nobody stands beside a wreck — keep the automatic formation
 	if (state["pos"] as Array).is_empty():
 		_transport_log("%s keeps its automatic formation beside the wreck" % str(unit.unit_properties.get("name", "unit")))
 		return

@@ -2636,6 +2636,9 @@ func set_game_phase(phase: int) -> void:
 		return
 	if phase == GamePhase.PLAYING and not settle_regiment_drops():
 		return
+	if phase == GamePhase.PLAYING and object_manager != null and object_manager.has_method("put_down"):
+		object_manager.put_down(object_manager.is_dragging())
+		object_manager.restore_remote_previews()
 	if phase == GamePhase.PLAYING and CoreActivation.rules_core().tracks_second_wind_start(AiActRecorder.rules_epoch):
 		SoloController.capture_second_wind_start(self)
 	game_phase = phase
