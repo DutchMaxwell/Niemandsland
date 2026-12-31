@@ -76,6 +76,8 @@ func serialize_game_state() -> Dictionary:
 ## Run a save, an activation check or a correction synchronously at the confirmed positions: what another table holds in the hand
 ## counts where it rests (`ObjectManager.read_at_rest`).
 func with_standing_block(action: Callable) -> Variant:
+	if is_instance_valid(object_manager) and object_manager.has_method("finish_all_lowering"):
+		object_manager.finish_all_lowering()
 	var previews := {}
 	for tray in object_manager.get_children() if object_manager else []:
 		if tray is RegimentTray and not tray.preview.is_empty():

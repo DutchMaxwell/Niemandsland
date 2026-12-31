@@ -731,6 +731,7 @@ func _ready() -> void:
 	network_manager.remote_unit_marker_value_updated.connect(_on_remote_unit_marker_value_updated)
 	network_manager.remote_model_marker_value_updated.connect(_on_remote_model_marker_value_updated)
 	network_manager.remote_unit_visibility_updated.connect(_on_remote_unit_visibility_updated)
+	network_manager.guest_deployed_unit.connect(_on_guest_deployed_unit)
 	network_manager.remote_objective_owner_updated.connect(_on_remote_objective_owner_updated)
 	network_manager.remote_token_defined.connect(_on_remote_token_defined)
 	network_manager.remote_token_edited.connect(_on_remote_token_edited)
@@ -5451,9 +5452,9 @@ func _on_solo_deploy_pressed() -> void:
 		if not _deploy_human_units().any(func(u: GameUnit) -> bool: return u != null and not u.is_destroyed() and u.get_alive_count() > 0):
 			_solo_show_toast("Load at least one human army before deploying.")
 			return
-	# A new roll-off: no side is picked until the winner picks one (`_solo_deploy_begin_side`).
-	SoloController.ai_deploy_edge = ""
-	SoloController.deploy_sides = {}
+	# A new roll-off: no side is picked until the winner picks one (`_solo_deploy_begin_side`), and no unit stands deployed.
+	_solo_no_side_picked()
+	_vanguard.forget()
 	if terrain_overlay != null:
 		terrain_overlay.set_deployment_axis("z")
 	var w: float = table.table_size.x * 0.3048
@@ -14550,6 +14551,7 @@ func _unhandled_key_input(event: InputEvent) -> void:
 		# selected RegimentTray blocks are affected; loose models are ignored.
 		elif event.keycode == KEY_B and not event.shift_pressed and not event.ctrl_pressed:
 			if opr_army_manager:
+				object_manager.land_held_turn()
 				var own := radial_menu_controller.drop_computer_units(object_manager.get_selected_objects(),
 					RadialMenuController.AI_UNIT_FRONTAGE_REFUSAL)
 				opr_army_manager.cycle_selected_regiment_frontage(core_rerank_gate(own))
@@ -14599,8 +14601,11 @@ func answer_stands(asked := {}, since := 0) -> void:
 ## Reverts the most recent undoable action OWNED BY THIS PLAYER (Ctrl+Z). In
 ## multiplayer each player only undoes their own actions, never a peer's.
 func _undo() -> void:
-	if not undo_manager or has_node("TeleportLanding") or is_instance_valid(RegimentTray.walking_charge):   # a landing is measured from where the unit stands: the key waits for it
+	if not undo_manager or has_node("TeleportLanding") or is_instance_valid(RegimentTray.walking_charge) \
+			or (object_manager != null and object_manager._is_dragging):   # a landing is measured from where the unit stands: the key waits for it
 		return
+	if object_manager != null:
+		object_manager.land_held_turn()
 	var my_peer: int = network_manager.get_my_peer_id() if network_manager else 0
 	var block: GameUnit = undo_manager.next_wounds_for(my_peer)
 	if undo_manager.can_undo_for(my_peer) and not (block != null and HandWounds.refused(self, block)):
@@ -14609,8 +14614,11 @@ func _undo() -> void:
 
 ## Re-applies the most recently undone action OWNED BY THIS PLAYER (Ctrl+Y / Ctrl+Shift+Z).
 func _redo() -> void:
-	if not undo_manager or has_node("TeleportLanding") or is_instance_valid(RegimentTray.walking_charge):
+	if not undo_manager or has_node("TeleportLanding") or is_instance_valid(RegimentTray.walking_charge) \
+			or (object_manager != null and object_manager._is_dragging):
 		return
+	if object_manager != null:
+		object_manager.land_held_turn()
 	var my_peer: int = network_manager.get_my_peer_id() if network_manager else 0
 	var block: GameUnit = undo_manager.next_wounds_for(my_peer, true)
 	if undo_manager.can_redo_for(my_peer) and not (block != null and HandWounds.refused(self, block)):
@@ -15485,9 +15493,9 @@ func _hide_window_for_close() -> void:
 
 ## A player left the table on purpose. The host leaving ends the room: close our side now (no 20 s
 ## host-paused wait, no rejoin that can only fail) and offer the way back to the menu.
-func _on_peer_session_ended(from_peer: int) -> void:
+func _on_peer_session_ended(from_peer: int, who: String) -> void:
 	var text := "The host left — you are alone at the table" if from_peer == 1 \
-		else "%s left the table" % _peer_display_name(from_peer)
+		else "%s left the table" % who
 	# The log ships in "Report a problem", which cannot scrub a leaver's name (the roster has already
 	# dropped it): log the peer id and slot only; the name stays in the battle log and the toast.
 	print("[Network] Peer %d (slot %s) ended its session" % [from_peer, str(network_manager.peer_to_slot.get(from_peer, "?"))])
@@ -15531,7 +15539,7 @@ func _charge_hint(consumed_in: float) -> void:
 			or object_manager._movement_cap != ObjectManager.MovementCap.ADVANCE:
 		return
 	var foe := ChargeHint.foe_for_capped_drag(object_manager.get_selected_objects(),
-			opr_army_manager.get_all_game_units(), movement_range_controller, consumed_in)
+			opr_army_manager.get_all_game_units(), movement_range_controller, consumed_in, solo_controller)
 	if foe != null:
 		_charge_hint_shown = true
 		_show_toast(ChargeHint.text(foe.get_name()))
@@ -18800,6 +18808,8 @@ func _on_network_command(type: String, payload: Variant, _from_peer: int) -> voi
 				and not str(p.get("refused", "")).is_empty():
 			_solo_show_toast(str(p["refused"]))
 			_refresh_solo_panel.call_deferred()
+	elif type == "deploy_refused" and payload is Dictionary and _from_peer == 1:
+		_solo_show_toast(str(payload.get("why", "")))
 	elif type == "match_over" and payload is Dictionary and _from_peer == 1 \
 			and _online_rules_room() and not _turn_is_host():
 		_finish_match_once(str(payload.get("text", "")))
@@ -18859,7 +18869,8 @@ func _on_network_command(type: String, payload: Variant, _from_peer: int) -> voi
 			if panel != null:
 				panel.receive(seat, type, payload)
 	elif type == "session_ended":
-		_on_peer_session_ended.call_deferred(_from_peer)   # deferred: it closes the socket being polled
+		# the name is read now: the disconnect can erase it before the deferred call runs
+		_on_peer_session_ended.call_deferred(_from_peer, _peer_display_name(_from_peer))
 	elif type == "sync_rules_automation" and payload is Dictionary:
 		if not payload.has("yes") or [_from_peer, payload["yes"]] == _rules_accepted:   # it takes back that Yes and no newer one
 			_on_sync_rules_automation((payload as Dictionary).get("level"), _from_peer)
@@ -21148,15 +21159,19 @@ func _init_deployment_zones_ui() -> void:
 
 ## The sides now drawn are the picked ones: the save and the state push carry them.
 func _solo_note_drawn_sides() -> void:
+	_vanguard.forget()   # a unit set down before the sides were given was not deployed there
 	if terrain_overlay != null:
-		SoloController.deploy_sides = {"axis": str(terrain_overlay.deployment_axis),
-			"flipped": bool(terrain_overlay.deployment_colors_flipped)}
+		SoloController.deploy_sides = {"axis": str(terrain_overlay.deployment_axis), "flipped": bool(terrain_overlay.deployment_colors_flipped)}
+
+
+func _solo_no_side_picked() -> void:
+	SoloController.ai_deploy_edge = ""
+	SoloController.deploy_sides = {}
 
 
 ## A new or replaced table: the last game's edge and sides do not stay on it.
 func _solo_forget_drawn_sides() -> void:
-	SoloController.ai_deploy_edge = ""
-	SoloController.deploy_sides = {}
+	_solo_no_side_picked()
 	if terrain_overlay != null:
 		terrain_overlay.set_deployment_axis("z")
 		terrain_overlay.set_deployment_colors_flipped(false)
@@ -22269,6 +22284,10 @@ func _on_unit_moved() -> void:
 	# nearby walls fade out.
 	_separation_cache_valid = false
 	_check_separation_for_selected_units(false)
+
+
+func _on_guest_deployed_unit(gu: GameUnit, peer: int) -> void:
+	_vanguard.deployed_by(gu, peer)
 
 
 ## Only a real drop in play spends the stationary benefits. ObjectManager filters the
