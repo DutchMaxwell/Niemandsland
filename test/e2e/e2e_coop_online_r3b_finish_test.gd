@@ -733,7 +733,21 @@ func test_battle_start_commits_held_group_turn_matching_both_tables() -> void:
 	assert_float(absf(angle_difference(ha.rotation.y, 0.0))).override_failure_message(
 		"Host must already show the turned pivot heading before battle start").is_greater(0.05)
 
+	# While partner's held group-turn preview is live on host, host Ready waits.
 	hnet.set_local_ready(true)
+	await _settle_both(pair)
+	assert_int(hmain.opr_army_manager.game_phase).override_failure_message(
+		"Host Ready must wait while partner's held group-turn preview is live").is_equal(OPRArmyManager.GamePhase.DEPLOYMENT)
+	assert_bool(hmain.object_manager.remote_preview_peers().has(42)).is_true()
+
+	# Once the earlier preview clears, seat 1 is still Ready; a new turn begun right before seat 2
+	# presses Ready (before its preview reaches host) commits cleanly on both tables when PLAYING arrives.
+	gmain.object_manager.commit_rotation_capture()
+	await _settle_both(pair)
+	assert_int(hmain.opr_army_manager.game_phase).is_equal(OPRArmyManager.GamePhase.DEPLOYMENT)
+	gmain.object_manager.begin_rotation_capture(true)
+	gmain.object_manager.rotate_selected_group(18.0)
+	gnet.set_local_ready(true)
 	await _settle_both(pair)
 	assert_int(hmain.opr_army_manager.game_phase).is_equal(OPRArmyManager.GamePhase.PLAYING)
 	assert_int(gmain.opr_army_manager.game_phase).is_equal(OPRArmyManager.GamePhase.PLAYING)
@@ -795,10 +809,21 @@ func test_battle_start_commits_held_regiment_turn_matching_both_tables() -> void
 	assert_float(absf(angle_difference(htray.rotation.y, gtray.rotation.y))).override_failure_message(
 		"Host must already show the turned regiment heading before battle start").is_less(0.001)
 	assert_float(absf(angle_difference(htray.rotation.y, 0.0))).is_greater(0.5)
-	# Turn a little further right before battle start so the final commit batch must also reach host.
-	gtray.rotation.y += 0.2
-
+	# While partner's held regiment-turn preview is live on host, host Ready waits.
 	hnet.set_local_ready(true)
+	await _settle_both(pair)
+	assert_int(hmain.opr_army_manager.game_phase).override_failure_message(
+		"Host Ready must wait while partner's held regiment-turn preview is live").is_equal(OPRArmyManager.GamePhase.DEPLOYMENT)
+	assert_bool(hmain.object_manager.remote_preview_peers().has(42)).is_true()
+
+	# Once the earlier preview clears, seat 1 is still Ready; a new regiment turn begun right before
+	# seat 2 presses Ready (before its preview reaches host) commits the final heading to host on PLAYING.
+	gmain.object_manager.commit_rotation_capture()
+	await _settle_both(pair)
+	assert_int(hmain.opr_army_manager.game_phase).is_equal(OPRArmyManager.GamePhase.DEPLOYMENT)
+	gmain.object_manager.begin_rotation_capture(false)
+	gtray.rotation.y = 1.0
+	gnet.set_local_ready(true)
 	await _settle_both(pair)
 	assert_int(hmain.opr_army_manager.game_phase).is_equal(OPRArmyManager.GamePhase.PLAYING)
 	assert_int(gmain.opr_army_manager.game_phase).is_equal(OPRArmyManager.GamePhase.PLAYING)
