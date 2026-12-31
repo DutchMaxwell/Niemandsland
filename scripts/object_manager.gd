@@ -1963,7 +1963,7 @@ func _drag_gate(objs: Array[Node3D], from_click := false) -> Array[Node3D]:
 	var main := get_node_or_null("/root/Main")
 	if main == null or not main.has_method("core_drag_blocked"):
 		return objs
-	if main.has_method("only_to_look_at") and not main.only_to_look_at().is_empty():   # terrain and markers too; no word, for every plain click comes here
+	if main.has_method("hand_waits") and not main.hand_waits().is_empty():   # terrain and markers too; no word, for every plain click comes here
 		return []
 	var out: Array[Node3D] = []
 	var refused: GameUnit = null
