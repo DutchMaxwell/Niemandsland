@@ -4,6 +4,7 @@ extends GdUnitTestSuite
 
 const E2EBoot := preload("res://test/e2e/e2e_boot.gd")
 const Facade := preload("res://test/support/deploy_scout_relay_facade.gd")
+const NetworkManager := preload("res://scripts/network_manager.gd")
 
 var _table: SkirmishTable
 
@@ -165,6 +166,302 @@ func test_relay_has_unnamed_peers_and_emits_room_roster_settled_after_heartbeat(
 	lobby.relay_peer = null
 	remove_child(lobby)
 	lobby.free()
+
+
+## A returning guest knew host 1 and guest 3. The relay names the host, not 3: the lobby reports 3 gone and
+## settles with nobody unnamed; when 3 is named later they are added like any new peer.
+func test_returning_guest_lobby_drops_departed_peer_and_adds_them_when_named_later() -> void:
+	var lobby := InternetLobby.new()
+	add_child(lobby)
+	var relay := Facade.attach_relay(lobby, {1: true, 3: true})
+	relay._pending_code = "ABC123"
+	var events: Array[String] = []
+	relay.peer_disconnected.connect(func(pid: int) -> void: events.append("left:%d" % pid))
+	relay.peer_connected.connect(func(pid: int) -> void: events.append("joined:%d" % pid))
+	lobby.room_roster_settled.connect(func() -> void: events.append("settled"))
+
+	Facade.relay_control(relay, {"type": "room_joined", "peer_id": 2})
+	Facade.relay_control(relay, {"type": "peer_connected", "peer_id": 1})
+	assert_bool(bool(lobby.call("has_unnamed_peers"))).is_true()
+	Facade.relay_control(relay, {"type": "heartbeat_ack"})
+	assert_array(events).override_failure_message(
+		"departed guest 3 must leave before the roster settles").is_equal(["joined:1", "left:3", "settled"])
+	assert_bool(bool(lobby.call("has_unnamed_peers"))).is_false()
+
+	events.clear()
+	Facade.relay_control(relay, {"type": "peer_connected", "peer_id": 3})
+	assert_array(events).override_failure_message(
+		"a guest named later must be added normally").is_equal(["joined:3"])
+	assert_bool(bool(lobby.call("has_unnamed_peers"))).is_false()
+	Facade.relay_close(relay)
+	lobby.relay_peer = null
+	remove_child(lobby)
+	lobby.free()
+
+
+func _roster_labels(main: Node) -> Array[String]:
+	var out: Array[String] = []
+	for row in main._roster_vbox.get_children():
+		if row.is_queued_for_deletion():
+			continue
+		for label in row.find_children("*", "Label", true, false):
+			out.append((label as Label).text)
+	return out
+
+
+## After a relay restart guest 2 is back before guest 3: 3 leaves the returning guest's roster, and is added
+## normally under a new number when the relay names the returning guest later; 3's seat and army are neither
+## doubled nor lost (nor guest 2's own).
+func test_returning_guest_table_drops_departed_peer_and_restores_guest_when_named_later() -> void:
+	_table = await SkirmishTable.boot(self, "O")
+	var main: Node = _table.main
+	var net: SkirmishTable.WireNet = _table.net
+	net.is_host = false
+	net.host_seat = 1
+	net.my_peer = 2
+	net.my_slot = 2
+	net.connected_peers.assign([1, 3])
+	net.validated_peers = {1: true, 3: true}
+	net.peer_remapped.connect(main._on_peer_remapped)
+	net.slot_table_synced.connect(main._on_slot_table_synced)
+	net.remote_player_name_updated.connect(main._on_remote_player_name_updated)
+	net.sync_slot_table({1: 1, 2: 2, 3: 3})
+	net.sync_player_roster({1: "Host 1", 3: "Guest 3"})
+	assert_bool(net.slot_to_peer.is_empty()).override_failure_message("a first-join guest has no reverse slot map").is_true()
+
+	var own_army := OPRApiClient.OPRArmy.new()
+	own_army.name = "Own 2"
+	main.opr_army_manager.armies[2] = own_army
+	var guest_army := OPRApiClient.OPRArmy.new()
+	guest_army.name = "Guest 3"
+	main.opr_army_manager.armies[3] = guest_army
+	var own_unit := _spawn_unit(main, 2, "u_own2", "Own Squad", Vector3(-0.3, 0.0, 0.3))
+	var guest_unit := _spawn_unit(main, 3, "u_guest3", "Guest Squad", Vector3(0.3, 0.0, 0.3))
+	main._rebuild_roster()
+	await _table.runner.simulate_frames(1)
+	var before := _roster_labels(main)
+	assert_bool(before.has("Host 1 (host)")).is_true()
+	assert_bool(before.has("Guest 3")).override_failure_message("guest 3 must be in the roster before the rejoin").is_true()
+
+	var relay := Facade.attach_relay(main.internet_lobby, {1: true, 3: true})
+	relay._pending_code = "ABC123"
+	var heard: Array[String] = []
+	relay.peer_disconnected.connect(func(pid: int) -> void:
+		heard.append("left:%d" % pid)
+		net._on_peer_disconnected(pid)
+		if pid != 1:
+			net.sync_slot_table({1: 1, 2: 2}))
+	relay.peer_connected.connect(func(pid: int) -> void:
+		heard.append("joined:%d" % pid)
+		if pid == 4:
+			if not net.connected_peers.has(pid):
+				net.connected_peers.append(pid)
+			main._on_player_joined(pid))
+	main.internet_lobby.room_roster_settled.connect(func() -> void: heard.append("settled"))
+
+	Facade.relay_control(relay, {"type": "room_joined", "peer_id": 2})
+	Facade.relay_control(relay, {"type": "peer_connected", "peer_id": 1})
+	Facade.relay_control(relay, {"type": "heartbeat_ack"})
+	await _table.runner.simulate_frames(2)
+	assert_array(heard).override_failure_message("missing guest 3 must leave before the roster settles").is_equal(["joined:1", "left:3", "settled"])
+	assert_bool(net.connected_peers.has(3)).is_false()
+	assert_bool(net.slot_to_peer.is_empty()).is_true()
+	assert_bool(net.peer_to_slot.has(3)).override_failure_message("the host's next slot table drops guest 3").is_false()
+	assert_bool(net.player_names.has(3)).override_failure_message("the departed peer's name must leave with its number").is_false()
+	assert_bool(_roster_labels(main).has("Guest 3")).override_failure_message("guest 3 must leave the roster").is_false()
+	assert_int(main.opr_army_manager.game_units.values().filter(func(u: GameUnit) -> bool: return int(u.unit_properties.get("player_id", 0)) == 3).size()).is_equal(1)
+	assert_object(main.opr_army_manager.armies[3]).is_same(guest_army)
+
+	# The relay names the returning guest under a new number: added normally, one seat, same army.
+	net.validated_peers[4] = true
+	Facade.relay_control(relay, {"type": "peer_connected", "peer_id": 4})
+	net._rpc_remap_peer(NetworkManager.SLOT_RESERVED_PEER, 4, 3)
+	net.sync_slot_table({1: 1, 2: 2, 4: 3})
+	net.sync_player_roster({1: "Host 1", 4: "Guest 3"})
+	main._rebuild_roster()
+	await _table.runner.simulate_frames(2)
+	assert_bool(heard.has("joined:4")).override_failure_message("the returning guest named later must be added").is_true()
+	assert_bool(net.connected_peers.has(4)).is_true()
+	assert_int(net.connected_peers.count(4)).is_equal(1)
+	assert_int(net.peer_to_slot.get(4, 0)).is_equal(3)
+	assert_int(net.peer_to_slot.values().count(3)).is_equal(1)
+	assert_int(net.get_my_player_slot()).is_equal(2)
+	assert_int(net.peer_to_slot.get(2, 0)).is_equal(2)
+	assert_bool(_roster_labels(main).has("Guest 3")).override_failure_message("the returning guest must be back in the roster once").is_true()
+	assert_int(_roster_labels(main).count("Guest 3")).is_equal(1)
+	assert_bool(net.player_names.has(3)).is_false()
+	assert_int(main.opr_army_manager.game_units.values().filter(func(u: GameUnit) -> bool: return int(u.unit_properties.get("player_id", 0)) == 3).size()).is_equal(1)
+	assert_object(main.opr_army_manager.armies[3]).is_same(guest_army)
+	assert_bool(main.opr_army_manager.game_units.has(own_unit.unit_id)).is_true()
+	assert_bool(main.opr_army_manager.game_units.has(guest_unit.unit_id)).is_true()
+	assert_object(main.opr_army_manager.armies[2]).is_same(own_army)
+
+
+## A guest who never announced a name reuses the departed number 3: the row says "Player 3", never
+## the old guest's name, even though the name roster only merges entries.
+func test_guest_roster_shows_fallback_when_a_departed_peer_number_is_reused_unnamed() -> void:
+	_table = await SkirmishTable.boot(self, "O")
+	var main: Node = _table.main
+	var net: SkirmishTable.WireNet = _table.net
+	net.is_host = false
+	net.host_seat = 1
+	net.my_peer = 2
+	net.my_slot = 2
+	net.connected_peers.assign([1, 3])
+	net.validated_peers = {1: true, 3: true}
+	net.sync_slot_table({1: 1, 2: 2, 3: 3})
+	net.sync_player_roster({1: "Host 1", 3: "Guest 3"})
+	main._rebuild_roster()
+	await _table.runner.simulate_frames(1)
+	assert_bool(_roster_labels(main).has("Guest 3")).override_failure_message("the named guest must be shown before leaving").is_true()
+
+	net._on_peer_disconnected(3)
+	net.sync_slot_table({1: 1, 2: 2})
+	main._rebuild_roster()
+	await _table.runner.simulate_frames(1)
+	assert_bool(net.player_names.has(3)).override_failure_message("the departed peer's name must leave with its number").is_false()
+	assert_bool(_roster_labels(main).has("Guest 3")).is_false()
+
+	net.connected_peers.append(3)
+	net.validated_peers[3] = true
+	main._on_player_joined(3)
+	net.sync_slot_table({1: 1, 2: 2, 3: 3})
+	net.sync_player_roster({1: "Host 1"})
+	main._rebuild_roster()
+	await _table.runner.simulate_frames(1)
+	var labels := _roster_labels(main)
+	assert_bool(labels.has("Player 3")).override_failure_message("an unnamed reused peer number must show Player 3").is_true()
+	assert_bool(labels.has("Guest 3")).override_failure_message("the old name must never appear on the new person").is_false()
+
+
+## The leave notice reads the leaver's name when session_ended arrives. A disconnect in the same frame
+## erases that name before the deferred notice runs; the battle log must still carry it, at guest and host.
+func test_leave_message_and_disconnect_in_one_frame_keep_the_leavers_name(is_host: bool, test_parameters := [[false], [true]]) -> void:
+	_table = await SkirmishTable.boot(self, "O")
+	var main: Node = _table.main
+	var net: SkirmishTable.WireNet = _table.net
+	net.is_host = is_host
+	net.host_seat = 1
+	net.my_peer = 1 if is_host else 2
+	net.my_slot = 1 if is_host else 2
+	net.connected_peers.assign([2, 3] if is_host else [1, 3])
+	net.validated_peers = {1: true, 2: true, 3: true}
+	net.sync_slot_table({1: 1, 2: 2, 3: 3})
+	if is_host:
+		net.slot_to_peer = {1: 1, 2: 2, 3: 3}
+	net.sync_player_roster({1: "Host 1", 2: "Guest 2", 3: "Guest 3"})
+
+	net.command_received.emit("session_ended", {}, 3)
+	net._on_peer_disconnected(3)
+	assert_bool(net.player_names.has(3)).override_failure_message("the disconnect must erase the leaver's name").is_false()
+	await _table.runner.simulate_frames(2)
+	assert_bool(_table.lines.has("Guest 3 left the table")).override_failure_message(
+		"the leave notice at %s lost the leaver's name" % ("host" if is_host else "guest")).is_true()
+
+
+## The host's roster can still carry a departed number's old name. A number that connects anew is
+## erased on the way in, so the unnamed new person shows "Player N" at guest 2 and at the host.
+func test_a_peer_number_that_connects_anew_starts_without_the_old_name(is_host: bool, test_parameters := [[false], [true]]) -> void:
+	_table = await SkirmishTable.boot(self, "O")
+	var main: Node = _table.main
+	var net: SkirmishTable.WireNet = _table.net
+	add_child(net)
+	net.is_host = is_host
+	net.host_seat = 1
+	net.my_peer = 1 if is_host else 2
+	net.my_slot = 1 if is_host else 2
+	net.remote_player_name_updated.connect(main._on_remote_player_name_updated)
+	net.connected_peers.assign([2] if is_host else [1, 3])
+	net.validated_peers = {1: true, 2: true, 3: true}
+	net.sync_slot_table({1: 1, 2: 2})
+	if is_host:
+		net.slot_to_peer = {1: 1, 2: 2}
+	net.sync_player_roster({1: "Host 1", 2: "Guest 2", 3: "Guest 3"})
+	if not is_host:
+		# Guest 2 has dropped 3 at the relay miss, then the host's whole roster arrives with 3's name.
+		net._on_peer_disconnected(3)
+		net.sync_slot_table({1: 1, 2: 2})
+		assert_bool(net.player_names.has(3)).is_false()
+		net.sync_player_roster({1: "Host 1", 2: "Guest 2", 3: "Guest 3"})
+		assert_bool(net.player_names.has(3)).is_true()
+	# The wait ends with a slot table without 3; an unnamed guest connects as 3.
+	net.sync_slot_table({1: 1, 2: 2})
+	net._on_peer_connected(3)
+	net.sync_slot_table({1: 1, 2: 2, 3: 3})
+	main._rebuild_roster()
+	await _table.runner.simulate_frames(1)
+	var labels := _roster_labels(main)
+	assert_bool(labels.has("Player 3")).override_failure_message(
+		"the unnamed reused number at %s must show Player 3" % ("host" if is_host else "guest 2")).is_true()
+	assert_bool(labels.has("Guest 3")).override_failure_message(
+		"the old name must not return at %s" % ("host" if is_host else "guest 2")).is_false()
+	assert_bool(labels.has("Host 1 (you)" if is_host else "Host 1 (host)")).override_failure_message(
+		"the host's own name must stay in the roster").is_true()
+
+	# Guard: a named newcomer still shows the name told after connecting.
+	net._on_peer_connected(4)
+	net.sync_slot_table({1: 1, 2: 2, 3: 3, 4: 4})
+	net.sync_player_roster({1: "Host 1", 2: "Guest 2", 4: "New Guest"})
+	main._rebuild_roster()
+	await _table.runner.simulate_frames(1)
+	assert_bool(_roster_labels(main).has("New Guest")).override_failure_message(
+		"a named newcomer must show its name").is_true()
+
+
+## A repeated peer_connected notice for a peer that never left keeps the name already known.
+func test_a_repeated_connected_notice_keeps_the_peer_name() -> void:
+	_table = await SkirmishTable.boot(self, "O")
+	var main: Node = _table.main
+	var net: SkirmishTable.WireNet = _table.net
+	add_child(net)
+	net.is_host = true
+	net.host_seat = 1
+	net.my_peer = 1
+	net.my_slot = 1
+	net.connected_peers.assign([2])
+	net.validated_peers = {2: true}
+	net.sync_slot_table({1: 1, 2: 2})
+	net.slot_to_peer = {1: 1, 2: 2}
+	net.sync_player_roster({1: "Host 1", 2: "Guest 2"})
+	net._on_peer_connected(2)
+	assert_bool(net.player_names.has(2)).override_failure_message(
+		"a repeated notice for guest 2 must keep the name").is_true()
+	main._rebuild_roster()
+	await _table.runner.simulate_frames(1)
+	assert_bool(_roster_labels(main).has("Guest 2")).override_failure_message(
+		"guest 2 must still show the name").is_true()
+
+
+## The re-created host's own name is erased when host 1 connects anew, then returns with the
+## host roster: sync_player_roster, sent to a validated peer by push_roster_to_peer.
+func test_the_recreated_host_name_returns_with_the_roster() -> void:
+	_table = await SkirmishTable.boot(self, "O")
+	var main: Node = _table.main
+	var net: SkirmishTable.WireNet = _table.net
+	add_child(net)
+	net.is_host = false
+	net.host_seat = 1
+	net.my_peer = 2
+	net.my_slot = 2
+	net.connected_peers.assign([3])
+	net.validated_peers = {1: true, 2: true, 3: true}
+	net.sync_slot_table({1: 1, 2: 2, 3: 3})
+	net.remote_player_name_updated.connect(main._on_remote_player_name_updated)
+	net.sync_player_roster({1: "Host 1", 2: "Guest 2", 3: "Guest 3"})
+	net._on_peer_connected(1)
+	assert_bool(net.player_names.has(1)).override_failure_message(
+		"a host connecting anew drops the old host name").is_false()
+	main._rebuild_roster()
+	await _table.runner.simulate_frames(1)
+	assert_bool(_roster_labels(main).has("Player 1 (host)")).override_failure_message(
+		"until the host roster comes, host 1 shows the seat fallback").is_true()
+	net.sync_slot_table({1: 1, 2: 2, 3: 3})
+	net.sync_player_roster({1: "Host 1", 2: "Guest 2", 3: "Guest 3"})
+	main._rebuild_roster()
+	await _table.runner.simulate_frames(1)
+	assert_str(str(net.player_names.get(1, ""))).is_equal("Host 1")
+	assert_bool(_roster_labels(main).has("Host 1 (host)")).override_failure_message(
+		"the host roster must restore the host's own name").is_true()
 
 
 func test_legacy_save_with_names_only_still_sees_placed_scout_in_scout_stage() -> void:
