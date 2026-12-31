@@ -5400,6 +5400,12 @@ func end_glide(piece: Node3D) -> void:
 	piece.remove_meta("glide")
 
 
+## Whether Sort Table also turns this piece: a block always, a loose figure only when its import gave it a facing.
+func sort_turns(piece: Node3D) -> bool:
+	var model := UnitUtils.get_model_instance(piece)
+	return model == null or model.import_rotation != Vector3.ZERO
+
+
 ## Animates every model of a unit from its current spot back to its import
 ## position. Tweens are created in the same frame so all models start moving
 ## simultaneously; per-model duration jitter gives the swarm a busy look.
@@ -5416,7 +5422,7 @@ func _animate_unit_to_import(game_unit) -> void:
 			-SORT_ANIM_DURATION_JITTER, SORT_ANIM_DURATION_JITTER
 		)
 
-		_glide_home(node, target, model.import_rotation if model.import_rotation != Vector3.ZERO else node.rotation, duration)
+		_glide_home(node, target, model.import_rotation if sort_turns(node) else node.rotation, duration)
 
 
 ## ============================================================================

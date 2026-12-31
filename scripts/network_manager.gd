@@ -2010,8 +2010,10 @@ func rotate_objects_batch_networked(batch: Array) -> void:
 	while i + 1 < batch.size():
 		var obj_id := int(batch[i])
 		var node: Node3D = id_to_node.get(obj_id)
-		if node and not (from_guest and UnitUtils.is_terrain(node)) and not _overtaken(node):
-			if om.has_method("end_glide"):
+		var late := _overtaken(node)
+		# A sort that leaves the facing alone leaves it alone at the sender's table too: there this turn stands.
+		if node and not (from_guest and UnitUtils.is_terrain(node)) and not (late and om.sort_turns(node)):
+			if not late and om.has_method("end_glide"):
 				om.end_glide(node)
 			node.rotation.y = float(batch[i + 1])
 		i += 2

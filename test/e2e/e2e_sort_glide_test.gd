@@ -95,7 +95,7 @@ func _on_its_way(seat: int) -> void:
 
 
 func _at_rest() -> Array:
-	await get_tree().create_timer(1.8, true, false, true).timeout
+	await get_tree().create_timer(1.8).timeout   # the clock of the glide itself
 	return _places()
 
 
@@ -132,7 +132,7 @@ func _hand(way: String) -> void:
 		"drag given up":
 			await _hold()
 			om.put_down(true, true)
-		"turn":
+		"turn", "turned home":
 			_pick()
 			await _key(KEY_R, true, true)
 			await _key(KEY_R, false)
@@ -167,11 +167,15 @@ func test_the_hand_has_the_last_word_at_both_tables(way: String, late: bool, tes
 
 
 ## The guest who owns Foe moves, turns, holds or removes it, and the host has sorted already: what the guest sends comes in after the sort at the
-## host and at another guest, in the glide or later. The sort reaches the guest too and takes the unit home, so it is home at every table.
+## host and at another guest, in the glide or later. The sort reaches the guest too and takes the unit home, so it is home at every table, and it
+## faces the same way at each: as at its import when that gave it a facing ("turned home"), else as its player has turned it.
 func test_nothing_passes_a_sort_its_sender_had_not_seen(way: String, seat: int, late: bool, test_parameters := [["drag", 1, false], ["drag", 1, true],
-		["drag", 3, false], ["held", 1, false], ["held", 1, true], ["held", 3, false], ["turn", 1, false], ["rows", 1, false],
-		["delete", 1, false], ["delete", 3, true]]) -> void:
+		["drag", 3, false], ["held", 1, false], ["held", 1, true], ["held", 3, false], ["turn", 1, false], ["turn", 3, true],
+		["turned home", 1, false], ["rows", 1, false], ["delete", 1, false], ["delete", 3, true]]) -> void:
 	await _table()
+	if way == "turned home":
+		for m: ModelInstance in _foe().models:
+			m.import_rotation = Vector3(0.0, 0.3, 0.0)
 	_away_at(2)
 	_t.net.wire.clear()
 	if way == "held":
