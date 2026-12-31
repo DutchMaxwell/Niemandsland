@@ -228,7 +228,7 @@ pub fn refused(index: usize, reason: &str) -> Value {
 pub fn run(statics: &[UnitStatic], state: &State, unit: &str, terrain: &Terrain, seams: Seams, t: &[Input], enforce: bool) -> (Value, Option<State>) {
     let mut next = None;
     let out = match step_activation(statics, state, unit, terrain, seams, t, enforce) {
-        ActStep::NeedRoll { index, faces, kind, count, target, owner, owner_key, caster_slot, caster_model, strike, lines, line_casters, landings, cast_over } => {
+        ActStep::NeedRoll { index, faces, kind, count, target, owner, owner_key, caster_slot, caster_model, strike, lines, line_casters, landings, cast_over, cast_landings } => {
             let mut out = json!({
                 "step": "need_roll", "index": index as i64, "faces": faces as i64, "kind": kind, "count": count,
                 "target": target, "owner": owner, "owner_key": owner_key, "strike": strike.map_or(-1, |n| n as i64),
@@ -244,11 +244,12 @@ pub fn run(statics: &[UnitStatic], state: &State, unit: &str, terrain: &Terrain,
                 out["line_casters"] = lc;
             }
             if let Some(over) = cast_over { out["cast_over"] = json!(over as i64); }
+            if let Some(n) = cast_landings { out["cast_landings"] = json!(n as i64); }
             out
         }
         ActStep::Open => json!({"step": "open"}),
         // P4.0-5 / CC-9a: the same answer shape as the Godot seam's `need_choice`, with lines and landings before the choice.
-        ActStep::NeedChoice { id, options, owner, wounds, deadly, lines, line_casters, landings, parry, payers, cast_over } => {
+        ActStep::NeedChoice { id, options, owner, wounds, deadly, lines, line_casters, landings, parry, payers, cast_over, cast_landings } => {
             let mut out = json!({
                 "step": "need_choice", "id": id, "options": options, "owner": owner, "wounds": wounds, "deadly": deadly,
                 "lines": lines_of(&lines), "landings": landings_of(state, &landings),
@@ -257,6 +258,7 @@ pub fn run(statics: &[UnitStatic], state: &State, unit: &str, terrain: &Terrain,
                 out["line_casters"] = lc;
             }
             if let Some(over) = cast_over { out["cast_over"] = json!(over as i64); }
+            if let Some(n) = cast_landings { out["cast_landings"] = json!(n as i64); }
             if !payers.is_empty() {
                 out["payers"] = json!(payers);
             }
@@ -273,13 +275,14 @@ pub fn run(statics: &[UnitStatic], state: &State, unit: &str, terrain: &Terrain,
         }
         ActStep::Refused { index, reason } => refused(index, &reason),
         ActStep::Cancelled { lines } => json!({"step": "cancelled", "lines": lines_of(&lines)}),
-        ActStep::Done { state: s, lines, line_casters, landings, revived: ids, cast_over, .. } => {
+        ActStep::Done { state: s, lines, line_casters, landings, revived: ids, cast_over, cast_landings, .. } => {
             let mut answer = json!({"step": "done", "lines": lines_of(&lines), "landings": landings_of(state, &landings), "delta": delta_array(state, &s),
                 "illegal": legal::illegal_json(&s, &legal::landing_illegal(state, &s, terrain, seams.rules_epoch))});
             if let Some(lc) = line_casters_of(&line_casters) {
                 answer["line_casters"] = lc;
             }
             if let Some(over) = cast_over { answer["cast_over"] = json!(over as i64); }
+            if let Some(n) = cast_landings { answer["cast_landings"] = json!(n as i64); }
             // The Godot seam's start answer: what it restored, and no delta row.
             if t.get(1) == Some(&Input::Start) {
                 let (revived, healed) = restored_of(state, &s, &ids);

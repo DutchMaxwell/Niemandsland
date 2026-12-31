@@ -1970,8 +1970,10 @@ static func drive(main, h: int, unit: GameUnit, transcript: Array, ai: bool,
 		var lines: Array = r.get("lines", [])
 		var casters: Array = r.get("line_casters", [])
 		var cast_over := int(r.get("cast_over", -1))
+		var cast_landings := int(r.get("cast_landings", -1))
 		for i in range(printed, lines.size()):
 			if i == cast_over and not cx.is_empty() and not bool(cx.get("closed", false)):
+				await land_step(main, unit, (r.get("landings", []) as Array).slice(0, maxi(0, cast_landings)), start_models, landed)
 				await _cast_close(main, cx)
 			var line: Dictionary = lines[i]
 			landed["drained"] = landed.get("drained", false) or str(line.get("rule", "")) == "drain"   # tokens taken by the core
@@ -1994,6 +1996,7 @@ static func drive(main, h: int, unit: GameUnit, transcript: Array, ai: bool,
 			if not str(line["text"]) in _sessions.get(unit.unit_id, {}).get("said_drop", []):
 				main._log_rule_event(int(line["category"]), log_text, ai, str(line["detail"]))
 		if cast_over == lines.size() and not cx.is_empty() and not bool(cx.get("closed", false)):
+			await land_step(main, unit, (r.get("landings", []) as Array).slice(0, maxi(0, cast_landings)), start_models, landed)
 			await _cast_close(main, cx)
 		printed = maxi(printed, lines.size())
 		var prev_cl := _charge_landing

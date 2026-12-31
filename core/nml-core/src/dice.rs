@@ -756,7 +756,7 @@ impl Tray {
     /// The core's word that the cast step is over, after the last cast line and everything a spell asked for. Seeded trays keep nothing.
     pub(crate) fn mark_cast_over(&mut self) {
         if let Some(feed) = self.feed.as_ref() {
-            let mark = CastMark { line: self.lines.len(), draw: feed.next, choice: feed.choice_seq };
+            let mark = CastMark { line: self.lines.len(), landings: self.landings.len(), draw: feed.next, choice: feed.choice_seq };
             if let Some(feed) = self.feed.as_mut() {
                 feed.cast_over = Some(mark);
             }
@@ -898,10 +898,11 @@ pub(crate) enum TakedownModel {
     Hero(usize),
 }
 
-/// The core's word that the activation's cast step is over: the line boundary and the draw/choice order it was reached at.
+/// The core's word that the activation's cast step is over: the line boundary, how many landings belong to the cast, and the draw/choice order it was reached at.
 #[derive(Clone, Copy, Debug)]
 pub struct CastMark {
     pub line: usize,
+    pub landings: usize,
     pub draw: usize,
     pub choice: usize,
 }
