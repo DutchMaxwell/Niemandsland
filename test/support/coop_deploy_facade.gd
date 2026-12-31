@@ -98,3 +98,8 @@ static func wire_ready_taken_back(main: Node, net: Node) -> void:
 
 static func ready_asked_again(main: Node) -> String:
 	return str(main._ready_asked_again)
+
+
+## The host records `seat` as done with its deployment step.
+static func close_seat(main: Node, seat: int) -> void:
+	main._coop_close_seat(seat)
