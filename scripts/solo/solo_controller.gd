@@ -9001,11 +9001,7 @@ func _place_unit_at(unit: GameUnit, spot: Vector2, leg := "") -> void:
 
 ## Broadcast the unit's CURRENT model positions (incl. attached heroes) as one move batch (MP mirror).
 func _broadcast_positions(unit: GameUnit) -> void:
-	_tell_positions(network_manager, unit)
-
-
-static func _tell_positions(net: Object, unit: GameUnit) -> void:
-	if net == null or not net.has_method("broadcast_move_batch"):
+	if network_manager == null or not network_manager.has_method("broadcast_move_batch"):
 		return
 	var batch: Array = []
 	for m in _deploy_models(unit):
@@ -9016,8 +9012,8 @@ static func _tell_positions(net: Object, unit: GameUnit) -> void:
 			batch.append(node.global_position.y)
 			batch.append(node.global_position.z)
 	if not batch.is_empty():
-		net.broadcast_move_batch(batch)
-	RegimentTray.broadcast_poses(net, _deploy_models(unit))   # a regiment's members: by its tray's pose
+		network_manager.broadcast_move_batch(batch)
+	RegimentTray.broadcast_poses(network_manager, _deploy_models(unit))   # a regiment's members: by its tray's pose
 
 
 ## Coverage wave — Second Wind (Inquisitorial Agent / Martial Prowess): once per game a full-
