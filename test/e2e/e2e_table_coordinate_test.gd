@@ -236,8 +236,10 @@ func test_the_open_choice_is_loaded_into_a_room(seat: int, agreed: bool, test_pa
 	t.teardown()
 	t = await SkirmishTable.boot(self, "O")
 	t.seat_guest(20.0)
-	t.main.opr_army_manager.rules_automation = RulesAutomation.Level.AUTOMATIC if agreed else RulesAutomation.Level.MANUAL
-	if not agreed:
+	if agreed:
+		t.seed_room([1, 2], RulesAutomation.Level.AUTOMATIC)
+	else:
+		t.seed_room([], RulesAutomation.Level.MANUAL)
 		t.guest_leaves()
 	SoloHarness.instant(t.main, false)
 	await SoloHarness.load_file(t.main, SAVE)
@@ -253,6 +255,7 @@ func test_the_open_choice_is_loaded_into_a_room(seat: int, agreed: bool, test_pa
 		await SoloHarness.targeting_input(t.main, esc)
 	if not agreed:
 		t.seat_guest(20.0)
+		t.net.validated_peers[2] = true
 		if not t.net.peer_version_validated.is_connected(Callable(t.main, "_on_peer_version_validated")):
 			t.net.peer_version_validated.connect(Callable(t.main, "_on_peer_version_validated"))
 		t.net.peer_version_validated.emit(2)
@@ -261,8 +264,7 @@ func test_the_open_choice_is_loaded_into_a_room(seat: int, agreed: bool, test_pa
 		assert_int(cards.size()).override_failure_message("fixture: the host is not asked").is_equal(1)
 		(cards[0] as PromptCard).ok_button.pressed.emit()
 		await t.runner.simulate_frames(2)
-		var asked: Array = t.net.wire.filter(func(f: Dictionary) -> bool: return f.t == "propose_rules_automation")
-		t.net.command_received.emit("confirm_rules_automation", {"id": asked.back().p.get("id", 0)}, 2)
+		t.net.command_received.emit("rules_wish", {"on": true}, 2)
 	assert_int(t.main.opr_army_manager.rules_automation).is_equal(RulesAutomation.Level.AUTOMATIC)
 	assert_str(t.main.hotseat_turn_refusal(3 - seat)).override_failure_message("the other player is next:\n" + "\n".join(t.lines)).is_empty()
 	assert_str(t.main.hotseat_turn_refusal(seat)).override_failure_message("the side acts twice:\n" + "\n".join(t.lines)).is_not_empty()

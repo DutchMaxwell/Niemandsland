@@ -3,13 +3,14 @@
 //! centre, per-model landing positions, footprint radius, and beacon index.
 use crate::{mvcall, plain};
 use godot::prelude::*;
-use nml_core::acts::CURRENT_RULES_EPOCH;
+use nml_core::acts::{rule_on, CURRENT_RULES_EPOCH, PENDING_EPOCH_AOFR_BLOCK_DEPLOY};
 use nml_core::deployment::{
     arrive_one_plan_for_facts, deploy_footprint_radius, zones_contain, ArrivalBeacon, ArrivalEnemy,
     ArrivalFacts, ArrivalZone, MissionArrival, Occupied, Rect, AMBUSH_BEACON_RADIUS_IN,
     PROBE_RADIUS_M,
 };
 use nml_core::objectives::zones_of_list;
+use nml_core::regiment_arrival::{arriving_block, Base, BlockArrival};
 use nml_core::terrain::Terrain;
 
 fn dnum(d: &VarDictionary, k: &str, def: f64) -> f64 { d.get(k).map_or(def, |v| plain::num(&v)) }
@@ -93,6 +94,18 @@ fn own_ring_m_of(q: &VarDictionary) -> f64 {
     dnum(q, "own_ring_m", 0.0)
 }
 
+/// The ranked block a query names (`models` = base rows as `deploy_place` reads them, the tray's own first; `block` = its
+/// living `hosts` and `frontage`), from `PENDING_EPOCH_AOFR_BLOCK_DEPLOY`; `None` = searched and placed as before.
+fn block_of(q: &VarDictionary, rules_epoch: u32) -> Option<Vec<Base>> {
+    let b = q.get("block").and_then(|v| v.try_to::<VarDictionary>().ok()).filter(|_| rule_on(rules_epoch, PENDING_EPOCH_AOFR_BLOCK_DEPLOY))?;
+    let size = |row: Variant| [1, 2].map(|i| plain::num(&plain::any_array(&row).at(i)) / 1000.0);
+    let bases: Vec<[f64; 2]> = darr(q, "models").iter_shared().map(size).collect();
+    let hosts = usize::try_from(dint(&b, "hosts", 0)).ok().filter(|n| (1..=bases.len()).contains(n))?;
+    Some(arriving_block(bases[0], hosts, &bases[hosts..], usize::try_from(dint(&b, "frontage", 1)).unwrap_or(1)))
+}
+
+/// A regiment that arrives as one block (`block_of`) also gets `"yaw"`: the tray stands at `spot` turned to it, and `radius` says
+/// nothing: each of `positions` is one base of its own size.
 pub fn arrive_one(q: &VarDictionary) -> Result<VarDictionary, String> {
     let zone = zone_of(q)?;
     let shape = q.get("shape").filter(|v| v.get_type() != VariantType::NIL).map(|v| zones_of_list(&mvcall::flat(&v))).filter(|z| !z.is_empty());
@@ -129,9 +142,15 @@ pub fn arrive_one(q: &VarDictionary) -> Result<VarDictionary, String> {
     let rules_epoch = u32::try_from(dint(q, "rules_epoch", i64::from(CURRENT_RULES_EPOCH))).unwrap_or(CURRENT_RULES_EPOCH);
 
     let mut out = VarDictionary::new();
-    match arrive_one_plan_for_facts(&zone, shape.as_deref(), &objectives, &mut occupied, &enemies, &beacons, &facts,
-        &board, model_count, base_r, regiment, &system, rules_epoch) {
+    let plan = match block_of(q, rules_epoch) {
+        Some(block) => BlockArrival { zone: &zone, shape: shape.as_deref(), objectives: &objectives, occupied: &occupied, enemies: &enemies,
+            beacons: &beacons, facts: &facts, board: &board }.plan(&block),
+        None => arrive_one_plan_for_facts(&zone, shape.as_deref(), &objectives, &mut occupied, &enemies, &beacons, &facts,
+            &board, model_count, base_r, regiment, &system, rules_epoch),
+    };
+    match plan {
         Some(plan) => {
+            if let Some(yaw) = plan.yaw { out.set("yaw", yaw); }
             out.set("placed", true);
             out.set("spot", Vector2::new(plan.spot.0 as f32, plan.spot.1 as f32));
             let positions: PackedVector2Array = plan.positions.iter().map(|&(x, z)| Vector2::new(x as f32, z as f32)).collect();

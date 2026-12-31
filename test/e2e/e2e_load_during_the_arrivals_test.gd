@@ -616,7 +616,9 @@ func test_a_player_who_became_a_guest_starts_no_round() -> void:
 
 func _guest_joins() -> void:
 	_t.net.peer_to_slot = {1: 1, 42: 2}
+	_t.net.token_to_slot = {"tok-1": 1, "tok-2": 2}
 	_t.net.connected_peers.append(42)
+	_t.seed_room([1, 2], RulesAutomation.Level.AUTOMATIC)
 
 
 func _asks() -> Array:

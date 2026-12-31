@@ -19,8 +19,7 @@ const PASSES_A_SORT: PackedStringArray = [
 	"sync_unit_property",
 	# The round, the side on turn, the deployment and what the players vote on.
 	"sync_round_advance", "sync_turn_state", "_rpc_report_ready", "request_roll_off", "redeploy_step", "aura_ready", "aura_picks", "ask_ai_seat",
-	"sync_rules_automation", "propose_rules_automation", "confirm_rules_automation", "decline_rules_automation", "propose_new_board",
-	"answer_new_board"]
+	"propose_new_board", "answer_new_board"]
 
 ## How many Sort Tables this table has seen, its own included; the next table of the room starts at 0. Every message for a table carries it
 ## (`stamp`), so a message says itself whether its sender knew of the last sort. A guest takes over the host's with the full table.

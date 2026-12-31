@@ -7846,20 +7846,20 @@ func _deploy_block_of(unit: GameUnit) -> Variant:
 
 
 ## Land a placed unit on the core's model rows (host first, then joined heroes); a regiment reforms as its tray, turned
-## to the core's `yaw` when it deploys as one block.
-func _land_core_models(unit: GameUnit, spot: Vector2, models: PackedVector2Array, yaw := NAN) -> void:
+## to the core's `yaw` when it deploys as one block. `leg`: "arrival" from reserve.
+func _land_core_models(unit: GameUnit, spot: Vector2, models: PackedVector2Array, yaw := NAN, leg := "deploy") -> void:
 	var alive: Array = _deploy_models(unit)
 	if _is_regiment(unit) or models.size() != alive.size():
 		if _is_regiment(unit) and not is_nan(yaw):
 			(army_manager.regiments[unit.unit_id] as Regiment).tray.global_rotation.y = yaw
-		_place_unit_at(unit, spot, "deploy")
+		_place_unit_at(unit, spot, leg)
 		return
 	for i in range(alive.size()):
 		var node: Node3D = (alive[i] as ModelInstance).node
 		if node != null and is_instance_valid(node):
 			node.global_position = Vector3(models[i].x, node.global_position.y, models[i].y)
 	_broadcast_positions(unit)
-	face_nearest_enemy(unit, null, true)
+	face_nearest_enemy(unit, null, leg != "arrival")
 
 
 var deploy_settle_held := 0   # units the finish held this game (none since the core settles every form), left as placed
@@ -8716,9 +8716,9 @@ func _try_place_reserve_unit(unit: GameUnit, arrival_zone: Rect2, occupied: Arra
 		"mission_arrival": _mission_arrival,
 		"arrival_rings": rings,
 		"special_rules": unit.get_special_rules(),
-		"model_count": models.size(),
+		"model_count": models.size(), "models": _deploy_base_rows(models),
 		"base_r": _deploy_base_radius(models),
-		"regiment": _is_regiment(unit),
+		"regiment": _is_regiment(unit), "block": _deploy_block_of(unit),
 		"system": RulesRegistry.system_of_unit(unit),
 		"rules_epoch": AiActRecorder.rules_epoch,
 		"terrain": AiActRecorder._terrain_line(terrain_type_at),
@@ -8730,7 +8730,7 @@ func _try_place_reserve_unit(unit: GameUnit, arrival_zone: Rect2, occupied: Arra
 	var radius: float = float(res["radius"])
 	var positions: PackedVector2Array = res["positions"]
 	var beacon_idx: int = int(res.get("beacon_index", -1))
-	_finish_reserve_arrival(unit, spot, occupied, radius, round_no, positions)
+	_finish_reserve_arrival(unit, spot, occupied, radius, round_no, positions, float(res.get("yaw", NAN)))
 	if beacon_idx >= 0 and beacon_idx < beacons.size():
 		var bd := beacons[beacon_idx] as Dictionary
 		var brad := float(bd["radius_m"])
@@ -8785,18 +8785,13 @@ func _repel_ambush_note(unit: GameUnit, enemy_positions: Array) -> String:
 ## (activatable this round — arriving from Ambush is DEPLOYMENT, not an activation) and stamp the
 ## arrival round (no seizing/contesting this round). Re-Deployment's return date is spent here.
 func _finish_reserve_arrival(unit: GameUnit, spot: Vector2, occupied: Array, radius: float, round_no: int,
-		positions: PackedVector2Array = PackedVector2Array()) -> void:
-	if not positions.is_empty() and not _is_regiment(unit):
-		var alive: Array = _deploy_models(unit)
-		for i in range(mini(alive.size(), positions.size())):
-			var node: Node3D = (alive[i] as ModelInstance).node
-			if node != null and is_instance_valid(node):
-				node.global_position = Vector3(positions[i].x, node.global_position.y, positions[i].y)
-		_broadcast_positions(unit)
-		face_nearest_enemy(unit)
-	else:
-		_place_unit_at(unit, spot, "arrival")
-	occupied.append({"pos": spot, "radius": radius})
+		positions: PackedVector2Array = PackedVector2Array(), yaw := NAN) -> void:
+	_land_core_models(unit, spot, positions, yaw, "arrival")
+	var ranked: Array = [] if is_nan(yaw) else _deploy_models(unit)
+	for i in ranked.size():   # a block: base by base, each at its own size, as the board is read anew (`occupied_from_live_bases`)
+		occupied.append({"pos": positions[i], "radius": model_base_radius_m(ranked[i]) + 0.005})
+	if ranked.is_empty():
+		occupied.append({"pos": spot, "radius": radius})
 	AuraPicks.settle()   # a fallen aura's picks are decided while this one is still off the table
 	unit.unit_properties["ambush_reserve"] = false
 	# MP (online co-op): the table that ends the round, or runs the unit's next attack, is not always the one that closed the

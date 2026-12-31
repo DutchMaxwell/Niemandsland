@@ -9,6 +9,7 @@ extends GdUnitTestSuite
 
 const E2EBoot := preload("res://test/e2e/e2e_boot.gd")
 const ArmyImportFlow := preload("res://test/support/army_import_flow.gd")
+const RulesRoomFacade := preload("res://test/support/rules_room_facade.gd")
 const GUEST_PEER := 42
 
 var _runner: GdUnitSceneRunner
@@ -56,6 +57,9 @@ func _fake_session() -> void:
 
 func _agreed_automatic_room(on_turn_slot: int) -> void:
 	_main.solo_ai_slots = {}
+	_net.token_to_slot = {"tok-1": 1, "tok-2": 2}
+	RulesRoomFacade.agree_only(_main, ["tok-1", "tok-2"])
+	RulesRoomFacade.set_room_wants(_main, [1, 2])
 	_main.opr_army_manager.rules_automation = RulesAutomation.Level.AUTOMATIC
 	_main.opr_army_manager.game_phase = OPRArmyManager.GamePhase.PLAYING
 	_main._hotseat_turn = TwoHumanTurn.new()

@@ -65,6 +65,11 @@ func _room(me: int) -> void:
 	_net.is_host = me == 1
 	_net.army_manager = _main.opr_army_manager
 	_net.peer_to_slot = {1: 1, 42: 2}
+	_net.slot_to_peer = {1: 1, 2: 42}
+	_net.token_to_slot = {"tok-1": 1, "tok-2": 2}
+	_net.connected_peers.assign([42] if me == 1 else [1])
+	if me == 1:
+		_net.validated_peers[42] = true
 	_main.network_manager = _net
 
 
@@ -451,11 +456,12 @@ func test_the_switch_to_automatic_names_a_side_that_can_act(online: bool, winner
 	assert_bool(_main.opr_army_manager.is_deployment_phase()).override_failure_message("the game did not start").is_false()
 	if online:
 		_net.sent.clear()
-		RoundHarness.network_command(_main, "propose_rules_automation", {}, 42)
-		await _runner.simulate_frames(2)
-		var cards := get_tree().get_nodes_in_group(&"table_question")
+		RoundHarness.network_command(_main, "rules_wish", {"on": true}, 42)
+		await _runner.simulate_frames(3)
+		var cards := _main.get_children().filter(func(n: Node) -> bool:
+			return n is PromptCard and (n as PromptCard).title == "Turn on automatic rules?" and not n.is_queued_for_deletion())
 		assert_int(cards.size()).is_equal(1)
-		(cards[0] as PromptCard).resolve(true)
+		(cards[0] as PromptCard).ok_button.pressed.emit()
 	else:
 		assert_bool(_main.set_rules_automation(RulesAutomation.Level.AUTOMATIC, "P1")).is_true()
 	await _runner.simulate_frames(6)
@@ -463,8 +469,8 @@ func test_the_switch_to_automatic_names_a_side_that_can_act(online: bool, winner
 	if online:
 		assert_array(_frames("sync_turn_state")).is_equal([[side]])
 		var order: Array = _net.sent.map(func(f: Array) -> String: return f[0]).filter(func(t: String) -> bool:
-			return t in ["confirm_rules_automation", "sync_turn_state"])
-		assert_array(order).is_equal(["confirm_rules_automation", "sync_turn_state"])
+			return t in ["rules_state", "sync_turn_state"])
+		assert_array(order).is_equal(["rules_state", "rules_state", "sync_turn_state"])
 	elif not p1_deployed and not p2_deployed:
 		await _next_round_goes_on()
 	else:
@@ -535,7 +541,7 @@ func test_the_arrivals_end_in_a_room_that_went_manual() -> void:
 		if Reserve.prompt_open(_main):
 			break
 	assert_bool(Reserve.prompt_open(_main)).override_failure_message(_log_text()).is_true()
-	RoundHarness.network_command(_main, "sync_rules_automation", {"level": RulesAutomation.Level.MANUAL}, 42)
+	RoundHarness.network_command(_main, "rules_wish", {"on": false}, 42)
 	var before: int = _net.sent.size()
 	Reserve.keep_waiting(_main)
 	await _runner.simulate_frames(20)
@@ -545,7 +551,7 @@ func test_the_arrivals_end_in_a_room_that_went_manual() -> void:
 	_main.opr_army_manager.rules_automation = RulesAutomation.Level.AUTOMATIC
 	RoundHarness.turn_token(_main, 0)
 	RoundHarness.network_command(_main, "ambush_placing", {"slot": 1}, 1)
-	RoundHarness.network_command(_main, "sync_rules_automation", {"level": RulesAutomation.Level.MANUAL}, 1)
+	RoundHarness.network_command(_main, "rules_state", {"level": RulesAutomation.Level.MANUAL, "wants": [], "line": ""}, 1)
 	assert_str(_main.hotseat_turn_refusal(2)).is_equal("P1 is still placing from Ambush.")
 	RoundHarness.network_command(_main, "ambush_placing", {"slot": 0}, 1)
 	assert_str(_main.hotseat_turn_refusal(2)).is_equal("Wait for the round to start.")

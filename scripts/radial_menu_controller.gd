@@ -2408,6 +2408,7 @@ func _update_token(model_node: Node3D, unit: GameUnit, marker_name: String, is_a
 		_reposition_all_tokens(model_node, unit, marker_name)
 	else:
 		_reposition_all_tokens(model_node, unit)
+	PhotoView.mark_tree(existing_marker)
 
 
 # ===== Marker Dialog Network Broadcasts =====
@@ -2788,6 +2789,7 @@ func _render_special_weapon_ring(model: ModelInstance) -> void:
 			_create_ring_divider(ring_root, base_radius - band, base_radius, center - seg / 2.0, divider_color)
 
 	model.node.add_child(ring_root)
+	PhotoView.mark_tree(ring_root)
 
 
 ## Colour of a unit's bases (player colour), used so the ring matches the base.
