@@ -52,8 +52,9 @@ pub enum Input {
     Cancel,
     /// The unit left its transport by its own exit in this activation: that was its Advance (`EPOCH_199_MARK_GRANTS`).
     Exited,
-    /// End after a drag under Charge without a fight. Its walk used the Charge allowance.
-    MissedCharge,
+    /// End after a drag under Charge without a fight. Its walk used the Charge allowance. `Some`: the enemy the drop
+    /// touched (AoF: Regiments), whose band judges that walk (`Drop::reach_at`).
+    MissedCharge(Option<String>),
     /// P4.0-5: one answer to a `NeedChoice`, by the choice's stable `id` and an option id. An EMPTY
     /// `option` asks the core what it is waiting for: the next answer is `ActStep::NeedChoice`.
     /// A transcript without a `Choice` keeps the core's automatic pick (the default policy).
@@ -721,12 +722,15 @@ pub fn charge_most(statics: &[UnitStatic], state: &State, si: usize, bounding_in
 
 fn charge_most_for(statics: &[UnitStatic], state: &State, (si, change): (usize, Change), bounding_in: StartInches, seams: Seams, terrain: &Terrain) -> f64 {
     let rolled = bounding_in.of(state, state.attached_to[si].unwrap_or(si), si, seams.rules_epoch);
+    // AoF: Regiments: a block's longest Charge is judged as its named Charge is (Versatile Reach only where every member has it)
+    let block = rule_on(seams.rules_epoch, crate::acts::PENDING_EPOCH_AOFR_BLOCK_MOVE) && crate::regiment::block(state, si).is_some();
     let most = |e: usize| {
+        if block { return block_charge_bands(statics, state, si, e, rolled, seams, terrain).cut[1]; }
         let full = charge_band_at(statics, state, si, e, rolled, seams, terrain).0;
-        change.apply(full, CHARGE)
+        shrouded(statics, state, e, change.apply(full, CHARGE), seams)
     };
     (0..state.units()).filter(|&e| state.player[e] != state.player[si] && state.alive[e] > 0 && !state.positions[e].is_empty())
-        .map(|e| shrouded(statics, state, e, most(e), seams)).fold(0.0, f64::max)
+        .map(most).fold(0.0, f64::max)
 }
 
 /// Movement rings from take-off, keyed by the model's number even after earlier losses.
@@ -853,13 +857,22 @@ pub fn charge_vs(statics: &[UnitStatic], state: &State, si: usize, ti: usize, ba
 #[derive(Debug, Clone, Default)]
 pub struct Drop { pub mode: i64, pub placed: Vec<[f64; 3]>, pub trails: Vec<Vec<[f64; 2]>>, pub pose: Option<BlockPose>, pub bounding_in: StartInches, pub target: Option<usize>, pub named: bool, pub exited: bool,
     /// What the activation is where it is not `mode`: after its own exit a declared Rush is an Advance, and a step on a Hold is a Hold.
-    pub acts: Option<i64> }
+    pub acts: Option<i64>,
+    /// AoF: Regiments: the enemy a block's Charge drop touches and names no charge at. Its band judges the walk (Melee
+    /// Shrouding, the Rapid Charge grant); how the block stands to it is judged only when the charge is declared.
+    pub reach_at: Option<usize> }
 
 impl Drop {
     /// This drop as a charge at `target`, the enemy the player names for it (`named`).
     pub fn against(self, state: &State, target: &str, seams: Seams) -> Drop {
         let t = state.roster.index.get(target).map(|&i| crate::sim::charge_target_unit(state, i, seams));
         Drop { target: t, named: t.is_some(), ..self }
+    }
+
+    /// This drop with the band of the enemy it touches (`reach_at`).
+    pub fn reaching(self, state: &State, enemy: &str, seams: Seams) -> Drop {
+        let at = state.roster.index.get(enemy).map(|&i| crate::sim::charge_target_unit(state, i, seams));
+        Drop { reach_at: at, ..self }
     }
 }
 
@@ -1610,8 +1623,8 @@ fn check_block_move(statics: &[UnitStatic], state: &State, si: usize, seams: Sea
         _ => return Check::Refused { reason: "movement mode not declared".to_string() },
     };
     let full = group_change(state, si, seams.rules_epoch).apply(full, kind);
-    // a named Charge is held to the band at that enemy
-    let at = drop.target.filter(|_| kind == CHARGE).map(|t| (t, block_charge_bands(statics, state, si, t, rolled, seams, terrain)));
+    // a named Charge is held to the band at that enemy, and so is a drop that touches one
+    let at = drop.target.or(drop.reach_at).filter(|_| kind == CHARGE).map(|t| (t, block_charge_bands(statics, state, si, t, rolled, seams, terrain)));
     let full = at.map_or(full, |(_, charge)| charge.cut[1]);
     let ((s, c), a, deep) = (pose.facing_rad.sin_cos(), pose.anchor, b.half_extents[1]);
     let to = Pose { centre: [a[0] - s * deep, a[1], a[2] - c * deep], facing_rad: pose.facing_rad };
@@ -2347,11 +2360,16 @@ fn step_recorded(statics: &[UnitStatic], state: &State, unit: &str, terrain: &Te
         // A Hold with a rolled step has no mode of its own for the walk: it is checked as the Advance it could have been.
         // A missed charge used Charge inches for the walk. Its action and Teleport still follow the Rush.
         let missed = declared == RUSH && kind == RUSH && action.shoot.is_none() && action.split.is_none()
-            && action.charge.is_none() && t[..at_intent].contains(&Input::MissedCharge);
+            && action.charge.is_none() && t[..at_intent].iter().any(|x| matches!(x, Input::MissedCharge(_)));
+        let touched = t[..at_intent].iter().find_map(|x| match x { Input::MissedCharge(enemy) => enemy.clone(), _ => None });
         let mode = if missed { CHARGE } else if stepped.is_some() && declared == HOLD { ADVANCE } else { declared };
         let drop = Drop { mode, placed: p.clone(), trails: trails.clone(), pose, bounding_in: paid_bounding_in, exited: false,
             acts: (missed || crate::start_rolls::each_for_himself(state, si, seams.rules_epoch)).then_some(kind),
-            target: action.charge.as_deref().filter(|_| kind == CHARGE).and_then(|k| state.roster.index.get(k)).map(|&i| crate::sim::charge_target_unit(state, i, seams)), named: false };
+            target: action.charge.as_deref().filter(|_| kind == CHARGE).and_then(|k| state.roster.index.get(k)).map(|&i| crate::sim::charge_target_unit(state, i, seams)), named: false, reach_at: None };
+        let drop = match touched.filter(|_| missed) {
+            Some(enemy) => drop.reaching(state, &enemy, seams),
+            None => drop,
+        };
         match check_landed_move(statics, state, si, seams, terrain, &drop, enforce) {
             Check::Refused { reason } => return ActStep::Refused { index: pi, reason },
             Check::Ok { lines } => moved = lines,
@@ -7230,7 +7248,7 @@ mod tests {
         st.bands[0].charge = Some(16.0);
         let end = |st: &State, inches, missed, enforce| {
             let mut t = vec![Begin, placed(east(inches))];
-            if missed { t.push(Input::MissedCharge); }
+            if missed { t.push(Input::MissedCharge(None)); }
             t.push(intent(RUSH, None));
             step_activation(&statics, st, "a", &Terrain::default(), seams(), &t, enforce)
         };

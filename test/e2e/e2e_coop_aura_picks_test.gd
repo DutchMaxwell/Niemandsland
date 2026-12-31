@@ -263,3 +263,46 @@ func test_coop_frame_first_opens_the_panel_and_reveals(timeout := 120000) -> voi
 
 func test_two_human_room_frame_first_opens_the_panel_and_reveals(timeout := 120000) -> void:
 	await _assert_frame_first_opens_the_panel(false)
+
+
+func test_third_person_in_a_people_only_room_receives_the_chosen_aura_grants(timeout := 120000) -> void:
+	var a := await _boot_table(1, true, false)
+	var b := await _boot_table(2, false, false)
+	var c := await _boot_table(3, false, false)
+	var host_net: FakeNet = a["fake"]
+	host_net.connected_peers = [42, 43]
+	host_net.validated_peers = {42: true, 43: true}
+	host_net.peer_to_slot = {1: 1, 42: 2, 43: 3}
+	host_net.slot_to_peer = {1: 1, 2: 42, 3: 43}
+	host_net.token_to_slot = {"tok-1": 1, "tok-2": 2, "tok-3": 3}
+	c["fake"].my_peer = 43
+	c["fake"].peer_to_slot = {1: 1, 42: 2, 43: 3}
+	c["fake"].slot_to_peer = {1: 1, 2: 42, 3: 43}
+	for t in [a, b, c]:
+		_add_units(t, false)
+	SoloHarness.aura_picks_before_deployment(a["main"])
+	SoloHarness.aura_picks_before_deployment(b["main"])
+	SoloHarness.aura_picks_before_deployment(c["main"])
+	assert_object(_panel(c)).override_failure_message(
+		"the third person opened a private aura card").is_null()
+	_pick(a, "Elite")
+	_press(a, "Confirm")
+	_pick(b, "Raider")
+	_press(b, "Confirm")
+	await _exchange_aura(a, b)
+	for t in [a, b]:
+		assert_bool(bool(_panel(t).get("_revealed"))).override_failure_message(
+			"a player did not reveal after both confirmed").is_true()
+	assert_bool(_army_state(a) == _army_state(b)).override_failure_message(
+		"the two players did not land the same aura picks").is_true()
+	for f in a["fake"].sent:
+		if str(f["t"]) != "rpc":
+			c["fake"].deliver(1, str(f["t"]), f["p"])
+	await get_tree().process_frame
+	assert_bool(_army_state(c) == _army_state(a)).override_failure_message(
+		"the third person missed the chosen aura grants and picks").is_true()
+	for t in [a, c]:
+		_assert_pick(t, "Bearer", "Elite")
+		_assert_pick(t, "Captain", "Raider")
+	await E2EBoot.settle(get_tree())
+	_close_tables()
