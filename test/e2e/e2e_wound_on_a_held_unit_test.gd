@@ -282,9 +282,10 @@ func test_the_wounds_of_the_walking_unit_go_by_where_it_walked() -> void:
 
 
 ## A player's charge online: the charged unit's own player moves it before the fight or while the dice are thrown. It piles in,
-## both sides strike, and the wounds and the places at the end are those of an untouched table.
-func test_a_melee_ends_the_same_on_a_unit_moved_meanwhile(before: bool, dx: float, dz: float, test_parameters := [
-		[true, 0.0, 1.2], [false, 3.0, 4.0]]) -> void:
+## both sides strike. Moved before the fight, all ends as if it had stood there from the start; once a die is out, as on an
+## untouched table. `reach`: the inches of the charge; the first row's ends beside the unit wherever it stands, so both runs charge alike.
+func test_a_melee_ends_the_same_on_a_unit_moved_meanwhile(before: bool, dx: float, dz: float, reach: float, test_parameters := [
+		[true, 0.0, 1.2, 6.2], [false, 3.0, 4.0, 7.0]]) -> void:
 	await _table("O")
 	var left := []
 	for moved: bool in [false, true]:
@@ -295,8 +296,10 @@ func test_a_melee_ends_the_same_on_a_unit_moved_meanwhile(before: bool, dx: floa
 		var line := _t.unit("gf", 2, "Line", FIGURES, 1, -4.0, 0.0, {"name": "Claw", "range_in": 0, "attacks": 2, "count": FIGURES, "rules": []})
 		line.unit_properties["defense"] = 6
 		_spawned([att, line])
+		if before and not moved:
+			_carry(line, dx, dz)
 		assert_bool(await _t.start(att)).is_true()
-		await _t.walk(att, 7.0, 0.0, ObjectManager.MovementCap.CHARGE)
+		await _t.walk(att, reach, 0.0, ObjectManager.MovementCap.CHARGE)
 		var pull := func(e: Dictionary) -> void:
 			if str(e["text"]).begins_with("Att strikes"):
 				_carry(line, dx, dz)
@@ -319,6 +322,9 @@ func test_a_melee_ends_the_same_on_a_unit_moved_meanwhile(before: bool, dx: floa
 		left.append(row)
 	for who: String in ["Line takes", "Att takes"]:
 		assert_bool(left[0]["log"].any(func(l: String) -> bool: return l.begins_with(who))).override_failure_message(str(left[0])).is_true()
+	var read_anew := "Att goes on with the table as it stands now - changed since its start: Line"
+	assert_int(left[1]["log"].count(read_anew)).override_failure_message(str(left[1])).is_equal(1 if before else 0)
+	left[1]["log"].erase(read_anew)
 	assert_dict(left[1]).override_failure_message("moved:\n%s\nunmoved:\n%s" % [left[1], left[0]]).is_equal(left[0])
 
 

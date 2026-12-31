@@ -219,8 +219,8 @@ pub struct MoveNotes {
     pub dangerous_dice: i64,
     /// `last_dangerous_unstable_unit`: every counted model tests only for an Unstable ruin.
     pub unstable: bool,
-    /// AoF: Regiments: the battle-log lines of the rules a block's move applied (`mv::block`: its pivot).
-    pub lines: Vec<String>,
+    /// AoF: Regiments: the battle-log lines of the rules a block's move applied, each with the rule that spoke.
+    pub lines: Vec<(&'static str, String)>,
     /// Models the charge close-in moved to finish this landing (`MoveRules::close_charge`).
     pub closed_in: usize,
     /// A charge whose members go each their own distance (`ChargeBand::own`).

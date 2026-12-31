@@ -3,7 +3,7 @@
 //! rules; the answer comes out as a plain dictionary (lines and landings included).
 use crate::plain;
 use godot::prelude::*;
-use nml_core::activation::{activation_bands, allowance, begin_check, check_move, delta_of, drop_difficult_left, restored_of, step_activation, step_delta, ActStep, CastInput, Check, ConsolidatePlan, Drop, Input, UnitDelta};
+use nml_core::activation::{activation_bands, allowance, begin_check, check_move, delta_of, drag_price as core_drag_price, drop_difficult_left, restored_of, step_activation, step_delta, ActStep, CastInput, Check, ConsolidatePlan, DragAsk, Drop, Input, UnitDelta};
 use nml_core::io::{Seams, SplitShot};
 use nml_core::landing::Landing;
 use nml_core::logline::LogLine;
@@ -186,7 +186,7 @@ pub(crate) fn input_of(v: &Variant) -> Option<Input> {
         "casts" => Input::Casts,
         "cancel" => Input::Cancel,
         "exited" => Input::Exited,
-        "missed_charge" => Input::MissedCharge,
+        "missed_charge" => Input::MissedCharge(field("reach_at").map(|v| plain::text(&v)).filter(|k| !k.is_empty())),
         "teleport_space" => {
             let p = field("from")?.try_to::<Vector2>().ok()?;
             let table = teleport_space(field("radius")?.try_to().ok()?, field("walls")?.try_to().ok()?, field("discs")?.try_to().ok()?)?;
@@ -693,7 +693,10 @@ pub fn check_of(statics: &[UnitStatic], state: &State, unit: &str, terrain: &Ter
         }
     }
     let drop = match drop_of(drop) {
-        Ok(d) => match drop.get("target") { Some(t) => d.against(state, &t.to_string(), seams), None => d },
+        Ok(d) => {
+            let d = match drop.get("reach_at") { Some(t) => d.reaching(state, &t.to_string(), seams), None => d };
+            match drop.get("target") { Some(t) => d.against(state, &t.to_string(), seams), None => d }
+        }
         Err(why) => return not_ok(why),
     };
     match check_move(statics, state, si, seams, terrain, &drop, enforce) {
@@ -713,6 +716,75 @@ pub fn check_of(statics: &[UnitStatic], state: &State, unit: &str, terrain: &Ter
         }
         Check::Refused { reason } => not_ok(&reason),
     }
+}
+
+fn xy_of(v: &Variant) -> Option<[f64; 2]> {
+    if let Ok(p) = v.try_to::<Vector2>() { return (p.x.is_finite() && p.y.is_finite()).then_some([p.x as f64, p.y as f64]); }
+    let a: Vec<Variant> = plain::any_array(v).iter_shared().collect();
+    let [x, z] = a.as_slice() else { return None; };
+    let n = |v: &Variant| v.try_to::<f64>().ok().or_else(|| v.try_to::<i64>().ok().map(|i| i as f64));
+    let (x, z) = (n(x)?, n(z)?);
+    (x.is_finite() && z.is_finite()).then_some([x, z])
+}
+
+fn arr_of(v: &Variant) -> Option<Vec<Variant>> {
+    let ok = matches!(v.get_type(), VariantType::ARRAY | VariantType::PACKED_BYTE_ARRAY | VariantType::PACKED_INT32_ARRAY | VariantType::PACKED_INT64_ARRAY | VariantType::PACKED_FLOAT32_ARRAY | VariantType::PACKED_FLOAT64_ARRAY | VariantType::PACKED_STRING_ARRAY | VariantType::PACKED_VECTOR2_ARRAY | VariantType::PACKED_VECTOR3_ARRAY);
+    ok.then(|| plain::any_array(v).iter_shared().collect())
+}
+
+fn path_of(v: &Variant) -> Option<Vec<[f64; 2]>> {
+    arr_of(v)?.iter().map(xy_of).collect()
+}
+
+fn legs_of(v: &Variant) -> Option<Vec<Vec<[f64; 2]>>> {
+    let a = arr_of(v)?;
+    if a.is_empty() { return Some(Vec::new()); }
+    if xy_of(&a[0]).is_some() { return Some(vec![path_of(v)?]); }
+    a.iter().map(path_of).collect()
+}
+
+type PriorLegs = Vec<Vec<Vec<[f64; 2]>>>;
+
+fn drag_ask_of(d: &VarDictionary) -> Result<(DragAsk, PriorLegs), &'static str> {
+    let pts = |k: &str| d.get(k).and_then(|v| path_of(&v));
+    let anchor = d.get("anchor").and_then(|v| xy_of(&v)).ok_or("anchor is not a point")?;
+    let offsets = pts("offsets").ok_or("offsets are not all points")?;
+    let path = pts("path").ok_or("path is not all points")?;
+    let mode = d.get("mode").and_then(|v| v.try_to::<i64>().ok()).ok_or("mode is not an integer")?;
+    let index = |m: Variant| m.try_to::<i64>().ok().and_then(|n| usize::try_from(n).ok());
+    let models = match d.get("models") {
+        Some(v) => plain::any_array(&v).iter_shared().map(index).collect::<Option<Vec<_>>>().ok_or("models are not indices")?,
+        None => Vec::new(),
+    };
+    let prior = match d.get("prior") {
+        Some(v) => plain::any_array(&v).iter_shared().map(|m| legs_of(&m).ok_or("prior is not paths of points")).collect::<Result<Vec<_>, _>>()?,
+        None => Vec::new(),
+    };
+    let bounding_in = d.get("bounding_in").map_or_else(StartInches::default, start_inches);
+    let exited = d.get("exited").is_some_and(|v| plain::flag(&v));
+    Ok((DragAsk { mode, anchor, offsets, models, path, bounding_in, exited }, prior))
+}
+
+/// `NmlCore.drag_price`: the read-only price of one drag (`DragAsk` + earlier legs);
+/// `{ok, keep, model:{unit,index}, used, band, dry, why, reason}`.
+/// Between two natural ends a rare legal place farther on may be missed: the player stops the stroke there and gets it.
+pub fn drag_price_of(statics: &[UnitStatic], state: &State, unit: &str, terrain: &Terrain, seams: Seams, spec: &VarDictionary) -> VarDictionary {
+    let Some(&si) = state.roster.index.get(unit) else { return not_ok("unknown unit") };
+    let (ask, prior) = match drag_ask_of(spec) { Ok(x) => x, Err(why) => return not_ok(why) };
+    let a = core_drag_price(statics, state, si, terrain, seams, &ask, &prior);
+    let mut model = VarDictionary::new();
+    model.set("unit", state.roster.keys.get(a.member).map_or("", String::as_str));
+    model.set("index", a.model as i64);
+    let mut d = VarDictionary::new();
+    d.set("ok", true);
+    d.set("keep", a.keep_m);
+    d.set("model", &model);
+    d.set("used", a.used_in);
+    d.set("band", a.band_in);
+    d.set("dry", a.dry);
+    d.set("why", a.why);
+    d.set("reason", a.reason.as_str());
+    d
 }
 
 /// `NmlCore.move_difficult`: `{"ok": true, "difficult": bool, "left_in"}` (does `check_move` hold this drop to the Difficult cap, and
@@ -756,7 +828,7 @@ pub fn run(statics: &[UnitStatic], state: &State, unit: &str, terrain: &Terrain,
     let mut out = VarDictionary::new();
     let mut next = None;
     match step_activation(statics, state, unit, terrain, seams, t, enforce) {
-        ActStep::NeedRoll { index, faces, kind, count, target, owner, owner_key, caster_slot, strike, lines, line_casters, landings } => {
+        ActStep::NeedRoll { index, faces, kind, count, target, owner, owner_key, caster_slot, caster_model, strike, lines, line_casters, landings } => {
             out.set("step", "need_roll");
             out.set("index", index as i64);
             out.set("faces", faces as i64);
@@ -767,6 +839,9 @@ pub fn run(statics: &[UnitStatic], state: &State, unit: &str, terrain: &Terrain,
             out.set("owner_key", owner_key.as_str());
             if let Some(slot) = caster_slot {
                 out.set("caster_slot", slot as i64);
+            }
+            if let Some(model) = caster_model {
+                out.set("caster_model", model);
             }
             out.set("strike", strike.map_or(-1, |n| n as i64));
             out.set("lines", &lines_of(&lines));

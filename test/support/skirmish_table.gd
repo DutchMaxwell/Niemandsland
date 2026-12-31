@@ -17,7 +17,8 @@ const RECEIVE_DOORS := [["remote_activation_updated", "_on_remote_activation_upd
 	["remote_wounds_updated", "_on_remote_wounds_updated"], ["remote_round_advanced", "_on_remote_round_advanced"],
 	["remote_regiment_wounds_updated", "_on_remote_regiment_wounds_updated"],
 	["player_disconnected", "_on_player_left"], ["remote_spell_mods_updated", "_on_remote_spell_mods_updated"],
-	["remote_objective_owner_updated", "_on_remote_objective_owner_updated"], ["left_as_guest", "_on_left_as_guest"]]
+	["remote_objective_owner_updated", "_on_remote_objective_owner_updated"], ["left_as_guest", "_on_left_as_guest"],
+	["remote_sort_table_received", "_on_remote_sort_table"]]
 
 ## Every epoch a feature test pinned through `need_epoch` (the shipped-epoch gate reads it).
 static var pins: Array[int] = []
@@ -376,6 +377,26 @@ func start(gu: GameUnit) -> bool:
 	return await E2EBoot.start_activation(main, gu)
 
 
+## `start`, and the ring for a landing before the move, if one comes up, answered with a landing `dx_in` inches along x. True: one came up.
+func start_and_land(gu: GameUnit, dx_in: float) -> bool:
+	var ring := {"came": false, "over": false}
+	_land_when_asked(ring, dx_in)
+	await start(gu)
+	await runner.simulate_frames(2)
+	ring["over"] = true
+	return ring["came"]
+
+
+func _land_when_asked(ring: Dictionary, dx_in: float) -> void:
+	while not ring["came"] and not ring["over"] and is_instance_valid(main):
+		var ghost := main.get_node_or_null("TeleportLanding") as PlacementGhost
+		if ghost != null:
+			ring["came"] = true
+			ghost._cursor += Vector3(dx_in * 0.0254, 0.0, 0.0)
+			ghost._finish(ghost.is_valid_now())
+		await _tree.process_frame
+
+
 ## The computer's Coordinate offer for `bearer`, as its activation asks it.
 func coordinate_ai(bearer: GameUnit) -> void:
 	await main._solo_try_coordinate_ai(bearer)
@@ -543,6 +564,11 @@ func card_says(words: String) -> bool:
 ## A card with this title is open.
 func card_open(title: String) -> bool:
 	return main.get_children().any(func(c: Node) -> bool: return c is PromptCard and c.title == title and c.visible and not c.is_queued_for_deletion())
+
+
+## A spell's effect stays on `gu` until it is used, as after a cast that worked.
+func record_spell(gu: GameUnit, spell_name: String, effect: Dictionary) -> void:
+	main._solo_record_spell_mod(gu, spell_name, effect)
 
 
 ## O seat: a human guest (peer 2) holds slot 2 - its units' owner choices go over the wire; `timeout_s` bounds the wait.

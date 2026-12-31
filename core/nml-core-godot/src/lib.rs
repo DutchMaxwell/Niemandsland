@@ -956,6 +956,21 @@ impl NmlCore {
         actcall::check_of(&slot.statics, &slot.cap.state, &unit.to_string(), terrain, seams, &drop, enforce)
     }
 
+    /// Read-only price of one drag of `unit` on handle `h` (`spec`: mode, anchor, offsets, path, optional models, prior,
+    /// bounding_in, exited). Returns `{ok, keep, model:{unit,index}, used, band, dry, why, reason}` with keep in metres and
+    /// used/band in inches; `{"ok": false, "reason"}` when the handle, unit or spec is not understood. No state is written.
+    #[func]
+    fn drag_price(&mut self, h: i64, unit: GString, spec: VarDictionary) -> VarDictionary {
+        let Some(i) = self.index(h) else {
+            return actcall::not_ok("unknown handle");
+        };
+        let seams = self.seams_for_step();
+        let absent = Terrain::absent();
+        let terrain = self.header.as_ref().map(|hd| &hd.terrain).unwrap_or(&absent);
+        let slot = self.slab[i].as_ref().unwrap();
+        actcall::drag_price_of(&slot.statics, &slot.cap.state, &unit.to_string(), terrain, seams, &spec)
+    }
+
     /// Classify one sample when the drag has no activation handle for `move_difficult`.
     #[func]
     fn terrain_is_difficult(&self, terrain_type: i64) -> bool {

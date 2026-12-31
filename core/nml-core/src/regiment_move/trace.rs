@@ -42,6 +42,11 @@ pub fn preview(state: &State, u: usize, statics: &[UnitStatic], terrain: &Terrai
         Mode::Rush => change.apply(al.rush + rolled, crate::sim::RUSH),
         Mode::Charge => change.apply(al.charge + rolled, crate::sim::CHARGE),
     };
+    // Before a target is named a Charge drag goes as far as the longest Charge against any enemy: the drop names it then.
+    let band = match crate::activation::charge_most(statics, state, u, rolled, seams, terrain) {
+        most if mode == Mode::Charge && target.is_none() && most > 0. => most,
+        _ => band,
+    };
     // The rolled step a Hold keeps (`activation::rolled_hold`) may come with a turn as wide as a Hold's.
     // The roll is asked first: nothing dragged yet is a step only for a unit that rolled one.
     let step = |inches| crate::activation::rolled_hold::within_roll(crate::sim::ADVANCE, inches, rolled, state.command_epoch);
@@ -161,7 +166,7 @@ fn follow(state: &State, u: usize, us: &UnitStatic, terrain: &Terrain, half_m: [
                 charge_end(state, u, v, name, band(reach), holds, &Ground { way: &way, walked: previous, ..ground })
             }) {
                 // spec RG-15d: with no way into contact the block may stand where the player left it, if the judge ends it there
-                Err(why) => return if judged(out.pose).is_ok_and(|land| land.notes.lines.iter().any(|l| l.contains("no way into contact"))) { Ok(()) } else { Err(why) },
+                Err(why) => return if judged(out.pose).is_ok_and(|land| land.notes.lines.iter().any(|(_, l)| l.contains("no way into contact"))) { Ok(()) } else { Err(why) },
                 Ok(end) => end,
             };
             // A fixed pivot can leave fewer models in contact than the unrestricted drop requires.

@@ -4,6 +4,7 @@ extends RefCounted
 
 
 static func install(main: Node, net: Node) -> void:
+	net.undeployed_seats = main.network_manager.undeployed_seats
 	main.network_manager = net
 	main.save_manager.network_manager = net
 	if main.radial_menu_controller != null:
@@ -101,6 +102,14 @@ static func army_stands(main: Node, seat: int) -> void:
 	var net: Node = main.network_manager
 	net.army_is_over(seat, true)
 	net._hand_out_held()
+
+
+static func run_ai_turn(main: Node) -> void:
+	await main._run_solo_ai_turn()
+
+
+static func start_game(main: Node) -> void:
+	main._on_start_game_pressed()
 
 
 static func toast(main: Node) -> String:
