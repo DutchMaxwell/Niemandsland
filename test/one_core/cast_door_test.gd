@@ -1010,17 +1010,24 @@ func test_a_casting_buff_record_counts_for_its_own_model_alone() -> void:
 const CEREBRAL_TRAUMA := {"name": "Cerebral Trauma", "threshold": 3, "range_in": 24, "needs_los": true,
 	"target": {"side": "enemy", "count": 1, "kind": "unit"},
 	"effect": {"kind": "damage", "hits": 6, "weapon_rules": ["AP(1)", "Smash"]}}
+const ROT_WAVE := {"name": "Rot Wave", "threshold": 2, "range_in": 18, "needs_los": true,
+	"target": {"side": "enemy", "count": 1, "kind": "unit"},
+	"effect": {"kind": "damage", "hits": 4, "weapon_rules": []}}
 
 
-## The first seed (from 1) whose tray dice open with `faces` (0 = any face but a 1): `_run` reseeds the tray with it, so a
-## case's roll sequence is exact instead of searched seed by seed.
-func _seed_for(faces: Array) -> int:
-	for s in range(1, 100000):
+## The first seed (from 1) whose tray dice open with `want`: an int is an exact face, a Callable(face) -> bool a condition.
+## `_run` reseeds the tray with it, so a case's roll sequence is exact instead of searched seed by seed.
+func _seed_where(want: Array) -> int:
+	for s in range(1, 500000):
 		var rng := RandomNumberGenerator.new()
 		rng.seed = s
-		if faces.all(func(f: int) -> bool:
+		var ok := true
+		for w in want:
 			var d := rng.randi_range(1, 6)
-			return d == f if f > 0 else d > 1):
+			ok = (d == int(w)) if w is int else bool((w as Callable).call(d))
+			if not ok:
+				break
+		if ok:
 			return s
 	return 0
 
@@ -1053,7 +1060,8 @@ func _twice_landed(lines: Array) -> Array:
 ## The reader's board: a damage cast that ends its reply (no line follows the cast) still shows the real loss in its toast -
 ## the core marks the reply's cast landings (`cast_landings`) and the close lands exactly those before the toast.
 func test_a_cast_that_ends_its_reply_shows_its_losses_in_the_toast() -> void:
-	var seed := _seed_for([6, 1, 0, 0, 0, 0, 0])   # cast die 6; of 6 saves at 2+ one fails: one wound, one model
+	var seed := _seed_where([func(f: int) -> bool: return f >= 4,
+		func(f: int) -> bool: return f < 6, 6, 6, 6, 6, 6])   # cast passes; of 6 saves at 6+ (AP 2) one fails (1..5), five are sixes
 	assert_int(seed).override_failure_message("no seed rolls the fixture's dice").is_greater(0)
 	var door := await _run(PSYCHIC_BLAST, seed, "run_ai", {"foe_models": 10})
 	var why := "seed %d: rolls %s\nlines %s\ncards %s" % [seed, str(door["rolls"]), str(door["lines"]), str(door["cards"])]
@@ -1067,22 +1075,27 @@ func test_a_cast_that_ends_its_reply_shows_its_losses_in_the_toast() -> void:
 
 ## A damage cast with every save made still says zero losses (the toast reads the landed models, not a guess).
 func test_a_cast_without_a_loss_still_says_zero_models() -> void:
-	var seed := _seed_for([6, 0, 0, 0, 0, 0, 0])   # cast die 6; all 6 saves at 2+ pass: no wound
+	var seed := _seed_where([func(f: int) -> bool: return f >= 4,
+		func(f: int) -> bool: return f >= 4, func(f: int) -> bool: return f >= 4,
+		func(f: int) -> bool: return f >= 4, func(f: int) -> bool: return f >= 4])   # cast passes; all 4 saves at 4+ pass
 	assert_int(seed).override_failure_message("no seed rolls the fixture's dice").is_greater(0)
-	var door := await _run(PSYCHIC_BLAST, seed, "run_ai", {"foe_models": 10})
+	var door := await _run(ROT_WAVE, seed, "run_ai", {"faction": "plague_disciples", "foe_models": 10})
 	var why := "seed %d: rolls %s\nlines %s\ncards %s" % [seed, str(door["rolls"]), str(door["lines"]), str(door["cards"])]
 	assert_int(int((door["final"] as Array)[1]["alive"])).override_failure_message("fixture, no model falls:\n" + why).is_equal(10)
-	var toasts: Array = _effect_toasts(door["cards"], "Psychic Blast")
+	var toasts: Array = _effect_toasts(door["cards"], "Rot Wave")
 	assert_int(toasts.size()).override_failure_message("one Effect card:\n" + why).is_equal(1)
 	if toasts.size() == 1:
-		assert_str(str(toasts[0])).override_failure_message(why).is_equal("Psychic Blast: 6 hits → 0 wounds land — Foe loses 0 models")
+		assert_str(str(toasts[0])).override_failure_message(why).is_equal("Rot Wave: 4 hits → 0 wounds land — Foe loses 0 models")
 	assert_array(_twice_landed(door["lines"])).override_failure_message(why).is_empty()
 
 
 ## A Mend heal follows the cast in the same reply (the cast closes inside the line loop): the toast counts the cast's own
 ## landings alone and the heal still lands, once.
 func test_a_mend_heal_after_the_cast_keeps_the_toasts_losses() -> void:
-	var seed := _seed_for([6, 1, 3, 3, 3, 3, 3, 0])   # cast die 6; one save at 3+ fails (a 1), five pass; the Mend D3 is no 1
+	var seed := _seed_where([func(f: int) -> bool: return f >= 4,
+		func(f: int) -> bool: return f < 5, func(f: int) -> bool: return f >= 5, func(f: int) -> bool: return f >= 5,
+		func(f: int) -> bool: return f >= 5, func(f: int) -> bool: return f >= 5,
+		func(f: int) -> bool: return f >= 5])   # cast passes; one save at 5+ (AP 1) fails, five pass
 	assert_int(seed).override_failure_message("no seed rolls the fixture's dice").is_greater(0)
 	var door := await _run(CEREBRAL_TRAUMA, seed, "run_ai", {"faction": "battle_brothers", "rules": ["Caster", "Mend"],
 		"caster_tough": 3, "caster_wounds": 1, "foe_models": 10})
@@ -1098,49 +1111,51 @@ func test_a_mend_heal_after_the_cast_keeps_the_toasts_losses() -> void:
 	assert_array(_twice_landed(door["lines"])).override_failure_message(why).is_empty()
 
 
-## A line after the cast in the same reply (the Dangerous terrain's end-of-activation morale test): the cast closes inside the
-## line loop, lands only its own casualties and shows the real loss.
+## A line after the cast in the same reply (the Foe's morale test below half strength): the cast closes inside the line loop,
+## lands only its own casualties and shows the real loss.
 func test_a_morale_line_after_the_cast_keeps_the_toasts_losses() -> void:
-	var seed := _seed_for([1, 1, 6, 6, 1, 0, 0, 0, 0, 0])   # Dangerous 1,1,6 (two wounds, alive); cast die 6; one save at 2+ fails
+	var seed := _seed_where([func(f: int) -> bool: return f >= 4,
+		func(f: int) -> bool: return f < 6, func(f: int) -> bool: return f < 6, func(f: int) -> bool: return f < 6,
+		func(f: int) -> bool: return f < 6, 6, 6, 6])   # cast passes; four of 6 saves at 6+ fail (Foe 2/6, below half), two are sixes; morale die 6
 	assert_int(seed).override_failure_message("no seed rolls the fixture's dice").is_greater(0)
-	var door := await _run(PSYCHIC_BLAST, seed, "run_ai", {"rules": ["Caster", "Hive Bond"], "caster_tough": 3,
-		"dangerous": true, "advance": true, "foe_models": 10})
+	var door := await _run(PSYCHIC_BLAST, seed, "run_ai", {"foe_models": 6})
 	var why := "seed %d: rolls %s\nlines %s\ncards %s" % [seed, str(door["rolls"]), str(door["lines"]), str(door["cards"])]
-	var caster_row: Dictionary = (door["caster_wounds"] as Array)[0]
-	assert_bool(int(caster_row["alive"]) == 1 and int(caster_row["wounds"]) == 1).override_failure_message(
-		"fixture, the caster lives at one wound:\n" + why).is_true()
-	var morale: Array = (door["rolls"] as Array).filter(func(r: String) -> bool: return r.contains("|morale|"))
-	assert_int(morale.size()).override_failure_message("fixture, the end-of-activation morale die:\n" + why).is_equal(1)
-	var behind: Array = (door["lines"] as Array).filter(func(l: Variant) -> bool: return str(l).contains("against Dangerous terrain"))
-	assert_bool(not behind.is_empty()).override_failure_message("fixture, the morale line behind the cast:\n" + why).is_true()
-	assert_int(int((door["final"] as Array)[1]["alive"])).override_failure_message("fixture, one model falls:\n" + why).is_equal(9)
+	var behind: Array = (door["lines"] as Array).filter(func(l: Variant) -> bool: return str(l).contains("passes morale"))
+	assert_int(behind.size()).override_failure_message("fixture, the Foe's morale line behind the cast:\n" + why).is_equal(1)
+	assert_int(int((door["final"] as Array)[1]["alive"])).override_failure_message("fixture, four models fall:\n" + why).is_equal(2)
 	var toasts: Array = _effect_toasts(door["cards"], "Psychic Blast")
 	assert_int(toasts.size()).override_failure_message("one Effect card:\n" + why).is_equal(1)
 	if toasts.size() == 1:
-		assert_str(str(toasts[0])).override_failure_message(why).is_equal("Psychic Blast: 6 hits → 1 wound land — Foe loses 1 model")
+		assert_str(str(toasts[0])).override_failure_message(why).is_equal("Psychic Blast: 6 hits → 4 wounds land — Foe loses 4 models")
 	assert_array(_twice_landed(door["lines"])).override_failure_message(why).is_empty()
 
 
 ## Two casters in one activation (a host and its joined hero): each cast's toast shows its own loss, the first cast's
 ## landing is not landed again at the second close, and the last close lands the last cast's casualties before its toast.
 func test_two_casters_in_one_activation_each_show_their_own_losses() -> void:
-	var seed := _seed_for([6, 1, 0, 0, 0, 0, 0, 6, 1, 1, 0, 0, 0, 0])   # cast 1 kills one (one 1), cast 2 kills two (two 1s)
+	var seed := _seed_where([func(f: int) -> bool: return f >= 4,
+		func(f: int) -> bool: return f < 4, func(f: int) -> bool: return f >= 4, func(f: int) -> bool: return f >= 4,
+		func(f: int) -> bool: return f >= 4,
+		func(f: int) -> bool: return f >= 4,
+		func(f: int) -> bool: return f < 4, func(f: int) -> bool: return f < 4, func(f: int) -> bool: return f >= 4,
+		func(f: int) -> bool: return f >= 4])   # cast 1 passes and kills one, cast 2 passes and kills two (saves at 4+)
 	assert_int(seed).override_failure_message("no seed rolls the fixture's dice").is_greater(0)
-	var host := ParityTable._make_unit(_main, MYSTIC.merged({"key": "lead", "name": "Elder"}, true), STAFF)
+	var host := ParityTable._make_unit(_main, MYSTIC.merged({"key": "lead", "name": "Elder",
+		"faction_folder": "plague_disciples"}, true), STAFF)
 	var hero := ParityTable._make_unit(_main, MYSTIC.merged({"key": "sh", "name": "Shaman", "x_in": -1.5,
-		"rules": ["Hero", "Caster"]}, true), STAFF)
+		"faction_folder": "plague_disciples", "rules": ["Hero", "Caster"]}, true), STAFF)
 	var foe := ParityTable._make_unit(_main, FOE.merged({"models": 10}, true), {})
 	EquipmentDistributor.attach_hero_to_unit(hero, host)
 	host.casts_current = 3
 	hero.casts_current = 3
 	var casts: Array = []
 	for c in [host, hero]:
-		casts.append({"caster": c, "caster_unit": host, "name": "Psychic Blast", "spell": PSYCHIC_BLAST, "targets": [foe],
-			"boost": 0, "interference": 0, "base_target": 4, "threshold": int(PSYCHIC_BLAST["threshold"]),
+		casts.append({"caster": c, "caster_unit": host, "name": "Rot Wave", "spell": ROT_WAVE, "targets": [foe],
+			"boost": 0, "interference": 0, "base_target": 4, "threshold": int(ROT_WAVE["threshold"]),
 			"owner_label": "AI (%s)" % (c as GameUnit).get_name(), "interference_open": false, "boost_sources": [],
 			"interference_sources": [], "conduit": null, "conduit_shaken": [], "pools": []})
-	host.spend_caster_points(int(PSYCHIC_BLAST["threshold"]))
-	hero.spend_caster_points(int(PSYCHIC_BLAST["threshold"]))
+	host.spend_caster_points(int(ROT_WAVE["threshold"]))
+	hero.spend_caster_points(int(ROT_WAVE["threshold"]))
 	_main._solo_spell_tokens_active.clear()
 	var lines: Array = []
 	var tap := Harness._line_tap(lines)
@@ -1164,9 +1179,9 @@ func test_two_casters_in_one_activation_each_show_their_own_losses() -> void:
 	var why := "seed %d: ok %s\nrolls %s\nlines %s\ncards %s" % [seed, ok, str(rolls), str(lines), str(cards)]
 	assert_bool(ok).override_failure_message("the casts did not run:\n" + why).is_true()
 	assert_int(foe_alive).override_failure_message("fixture, three models fall:\n" + why).is_equal(7)
-	var toasts: Array = _effect_toasts(cards, "Psychic Blast")
+	var toasts: Array = _effect_toasts(cards, "Rot Wave")
 	assert_int(toasts.size()).override_failure_message("one Effect card per cast:\n" + why).is_equal(2)
 	if toasts.size() == 2:
-		assert_str(str(toasts[0])).override_failure_message(why).is_equal("Psychic Blast: 6 hits → 1 wound land — Foe loses 1 model")
-		assert_str(str(toasts[1])).override_failure_message(why).is_equal("Psychic Blast: 6 hits → 2 wounds land — Foe loses 2 models")
+		assert_str(str(toasts[0])).override_failure_message(why).is_equal("Rot Wave: 4 hits → 1 wound land — Foe loses 1 model")
+		assert_str(str(toasts[1])).override_failure_message(why).is_equal("Rot Wave: 4 hits → 2 wounds land — Foe loses 2 models")
 	assert_array(_twice_landed(lines)).override_failure_message(why).is_empty()
