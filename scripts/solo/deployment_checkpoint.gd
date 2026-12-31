@@ -3,10 +3,10 @@ extends RefCounted
 ## state already sends a partner (`main._build_coop_room_state`), plus what only the table that runs the computer needs:
 ## its queue of units still to drop. That queue goes into the file only, never to a partner.
 
-const _OWN := ["human_placed", "human_scouts", "phases", "phase_done", "phase_placed"]
+const _OWN := ["seed", "dice", "human_placed", "human_scouts", "phases", "phase_done", "phase_placed"]
 const _RESUMABLE := ["main", "scout", "done"]   # placing, or waiting for the shared start; an earlier question is asked again
 ## What a file may carry for a guide key, by the kind of value (numbers come back from JSON as floats).
-const _KINDS := {"phase": "", "ai_edge": "", "wait_reason": "", "winner_is_ai": true, "human_turn": true,
+const _KINDS := {"phase": "", "ai_edge": "", "wait_reason": "", "seed": 0.0, "dice": [], "winner_is_ai": true, "human_turn": true,
 	"human_out": true, "aura_picks": true, "step": 0.0, "phase_i": 0.0, "phase_left": 0.0, "phase_done": 0.0,
 	"closes": {}, "human_placed": {}, "phase_placed": {}, "human_scouts": [], "human_scout_ids": [], "phases": []}
 
@@ -52,6 +52,9 @@ func restore(main: Node, saved: Variant) -> void:
 		return
 	var entry: Dictionary = saved if saved is Dictionary and _sound(saved) else {}
 	var guide: Dictionary = (entry.get("deploy_fsm", {}) as Dictionary).duplicate(true)
+	if str(guide.get("phase", "")) == "side" and guide.has("winner_is_ai") and guide.has("seed") and guide.has("dice"):
+		_ask_again(main, guide)
+		return
 	# Units left to drop and no queue: an earlier save of this kind. The set-up is started again.
 	if not str(guide.get("phase", "")) in _RESUMABLE or not guide.has("winner_is_ai") \
 			or int(entry.get("computer_left", 1)) > 0 and (entry.get("queue", {}) as Dictionary).is_empty():
@@ -99,6 +102,15 @@ func restore(main: Node, saved: Variant) -> void:
 	main.sync_scout_phase_overlay()
 
 
+## Nothing is placed yet: the winner stands, and their choice (table edge, attack or defend) is made again.
+func _ask_again(main: Node, guide: Dictionary) -> void:
+	main._ensure_solo_controller()
+	main._solo_guide_begin(int(guide["seed"]))
+	main._solo_deploy_fsm.merge({"phase": "side", "winner_is_ai": guide["winner_is_ai"], "dice": guide["dice"]}, true)
+	main._coop_bump_deploy_step(true)
+	main._solo_after_roll_off()
+
+
 ## A phased mission: neither the file nor the table keeps the open phase's gates and its drawn zone.
 func _open_phase(main: Node, guide: Dictionary) -> void:
 	if not guide.has("phases"):
@@ -130,6 +142,8 @@ func _sound(entry: Dictionary) -> bool:
 	if not (guide is Dictionary and entry.get("redeploy") is Array and entry.get("redeploy_done") is bool
 			and entry.get("computer_left") is float and entry.get("zones") is Dictionary and entry.get("shapes") is Dictionary
 			and _sound_queue(entry.get("queue", {}))):   # no queue: an earlier save, good when nobody is left
+		return false
+	if guide.has("dice") and not _numbers(guide["dice"], 2):
 		return false
 	for key: String in guide:
 		if not _KINDS.has(key) or typeof(guide[key]) != typeof(_KINDS[key]):
