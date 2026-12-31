@@ -5,6 +5,7 @@ extends GdUnitTestSuite
 
 const INCH := 0.0254
 const GUEST := 2
+const RemotePreviewHold := preload("res://test/support/remote_preview_hold.gd")
 const SAYS := "Mine goes on with the table as it stands now"
 const STOPS := "The table has changed"
 const JOINED_MOVEMENT := 248   # core/nml-core/src/pending/joined_movement.rs: every model of a joined unit is judged by its own walk
@@ -383,6 +384,7 @@ func test_a_walked_unit_in_the_other_hand_shoots(what: String, test_parameters :
 	var to := walked_to + Vector3(0.0, 0.0, 8.0 * INCH)
 	_frame("move_objects_batch_networked", [[int(held.get_meta("network_id")), to.x, to.y, to.z], true])
 	assert_float(held.global_position.distance_to(to)).override_failure_message("fixture: no preview").is_less(0.001)
+	var hold := RemotePreviewHold.start(_t.main.object_manager, [held], GUEST)
 	assert_str(str(CoreActivation.shoot_verdict(_t.main, _mine, _foe).get("refused", ""))).is_empty()
 	assert_float(held.global_position.distance_to(to)).override_failure_message("the read moved it out of the hand").is_less(0.001)
 	assert_bool(SkirmishTable.next_dice(_t.main, [1, 1, 1])).is_true()   # misses: nobody is asked for saves
@@ -391,6 +393,7 @@ func test_a_walked_unit_in_the_other_hand_shoots(what: String, test_parameters :
 	assert_int(_t.count(SAYS)).override_failure_message("%s" % [_t.lines]).is_equal(1)
 	assert_int(int(_mine.unit_properties.get("shot_round", -1))).override_failure_message("not shot: %s" % [_t.lines]).is_equal(2)
 	assert_float(_t.main.object_manager.rest_of(held).distance_to(walked_to)).override_failure_message("it rests elsewhere").is_less(0.001)
+	hold.stop()
 
 
 ## The board of a move's start, on which a rule like Instinctive looks around: a figure that the other player holds stands at that start,

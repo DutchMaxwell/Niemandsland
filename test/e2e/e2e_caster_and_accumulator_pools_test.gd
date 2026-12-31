@@ -11,6 +11,7 @@ const BOOKS := {"gf": ["human_inquisition", "Searing Burst"], "gff": ["human_inq
 
 const CASTER := "Odd Relic"   # made-up items
 const LENDER := "Odd Vessel"
+const RemotePreviewHold := preload("res://test/support/remote_preview_hold.gd")
 
 var _t: SkirmishTable
 var _seer: GameUnit
@@ -296,10 +297,9 @@ func test_a_held_model_is_asked_for_tokens_where_it_rests(side: int, rests: floa
 	var nid := int(node.get_meta("network_id"))
 	om.note_move_preview(nid, node, 2)
 	node.global_position.x = shown * 0.0254
-	var keep := func() -> void: om.note_move_preview(nid, node, 2)
-	_t.main.get_tree().process_frame.connect(keep)
+	var hold := RemotePreviewHold.start(om, [node], 2)
 	await _cast(2)
-	_t.main.get_tree().process_frame.disconnect(keep)
+	hold.stop()
 	var log := "\n".join(_t.lines)
 	assert_float(node.global_position.x / 0.0254).override_failure_message("the hand let go").is_equal_approx(shown, 0.01)
 	assert_int(_seer.casts_current).override_failure_message(log).is_equal(0)
