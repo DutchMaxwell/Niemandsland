@@ -396,6 +396,7 @@ impl NmlCore {
         // A unit captured aboard carries no block: its width and start count come with the front at its place.
         let aboard = state.roster.index.get(&unit.to_string()).copied();
         if let (Some(u), Some(p), Ok(d)) = (aboard, front, pose.try_to::<VarDictionary>()) {
+            state.regiment.resize(state.units(), None); // empty while no other block stands on the table
             if let (Some(block @ None), Some(width), Some(start)) = (state.regiment.get_mut(u), d.get("frontage"), d.get("start_models")) {
                 let (frontage, start_models) = (crate::plain::int(&width) as u8, crate::plain::int(&start) as u16);
                 *block = Some(nml_core::state::RegimentPose { facing_rad: p.facing_rad, anchor: p.anchor, frontage, start_models });

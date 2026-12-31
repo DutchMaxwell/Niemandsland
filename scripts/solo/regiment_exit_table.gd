@@ -39,36 +39,35 @@ static func _carrier(transport: GameUnit) -> ModelInstance:
 	return (lying.filter(func(m: ModelInstance) -> bool: return m.is_alive) + lying + [null])[0]
 
 
+## The way out by choice, a player's or the computer's: `stand`, and without room the reason in the battle log and on the toast.
+static func leave(main, unit: GameUnit, transport: GameUnit, toward := Vector3.INF) -> Array:
+	var spots := stand(main, unit, transport, toward)
+	if spots.is_empty() and main != null:
+		var why := "%s stays inside %s: there is no room for the whole block fully within 6\" of it (%s)." % [
+			unit.get_name(), transport.get_name(), OPRApiClient.rules_cite(RulesRegistry.system_of_unit(unit))]
+		main._log_rule_event(BattleLog.Category.MOVEMENT, why)
+		main._show_toast(why)
+	return spots
+
+
 ## Stands `unit`'s block beside `transport`: the tray moves there, and the spots of its models come back in the chain's order.
 ## The rules leave the front after an exit open: the computer looks `toward` its enemy first, then comes the front the tray
-## has, then its quarter turns. Without room anywhere the answer is [] and nothing moves; a `forced` exit (the transport
-## is lost) then ends where the transport stood.
-static func stand(main, unit: GameUnit, transport: GameUnit, toward := Vector3.INF, forced := false) -> Array:
+## has, then a quarter turn. [] = no room anywhere, nothing moves.
+static func stand(main, unit: GameUnit, transport: GameUnit, toward := Vector3.INF) -> Array:
 	if main == null or not is_block(main.opr_army_manager, unit) or _carrier(transport) == null:
 		return []
 	var tray := main.opr_army_manager.regiments[unit.unit_id].tray as RegimentTray
 	var from := carrier_place(transport)
-	var fronts := [0.0, PI / 2, -PI / 2, PI].map(func(turn: float) -> float: return tray.global_rotation.y + turn)
+	var fronts := [tray.global_rotation.y, tray.global_rotation.y + PI / 2]
 	if toward != Vector3.INF:
 		fronts.push_front(atan2(toward.x - from.x, toward.z - from.z))
-	var slots: Array = []
 	for front: float in fronts:
 		var reply := ask(main, unit, transport, front)
-		slots = reply.get("slots", [])
 		if reply.get("fits", false):
-			return _set_down(tray, front, Vector3(reply["at"].x, from.y, reply["at"].y), slots)
-	return _set_down(tray, fronts[0], from, slots) if forced and not slots.is_empty() else []
-
-
-static func _set_down(tray: RegimentTray, front: float, at: Vector3, slots: Array) -> Array:
-	tray.global_rotation.y = front
-	tray.global_position = at
-	return slots.map(func(s: Array) -> Vector3: return tray.to_global(Vector3(s[0], 0.0, s[1])))
-
-
-## Did a forced exit find no room, so that the block stands where its transport stood?
-static func stands_on_the_wreck(army: OPRArmyManager, unit: GameUnit, transport: GameUnit) -> bool:
-	return is_block(army, unit) and army.regiments[unit.unit_id].tray.global_position.is_equal_approx(carrier_place(transport))
+			tray.global_rotation.y = front
+			tray.global_position = Vector3(reply["at"].x, from.y, reply["at"].y)
+			return (reply["slots"] as Array).map(func(s: Array) -> Vector3: return tray.to_global(Vector3(s[0], 0.0, s[1])))
+	return []
 
 
 static func query(main, unit: GameUnit, transport: GameUnit, yaw: float, at := Vector2.INF) -> Dictionary:

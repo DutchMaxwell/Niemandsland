@@ -3558,9 +3558,9 @@ func set_unit_embarked(unit: GameUnit, transport: GameUnit, embarked: bool,
 		# #210: the cursor-placement ghost hands PLAYER-CHOSEN spots in (already validated
 		# against the fully-within-6" zone + overlap); without them the auto-placer decides.
 		exit_spots = override_spots
-		if exit_spots.is_empty():   # an AoF: Regiments block stays a block, also when its transport is lost
-			exit_spots = RegimentExitTable.stand(get_node_or_null("/root/Main"), unit, transport, exit_toward, true)
-		if exit_spots.is_empty():
+		if exit_spots.is_empty() and RegimentExitTable.is_block(self, unit):   # without room it takes `return_spots`, where its tray still is
+			exit_spots = RegimentExitTable.stand(get_node_or_null("/root/Main"), unit, transport, exit_toward)
+		elif exit_spots.is_empty():
 			exit_spots = disembark_positions(transport, unit, exit_toward)
 		unit.unit_properties.erase("embarked_in")
 		var cargo2: Array = transport.unit_properties.get("cargo_unit_ids", [])
@@ -3630,7 +3630,7 @@ func disembark_positions(transport: GameUnit, unit: GameUnit, exit_toward: Vecto
 ## Solo uses the complete core formation or stays aboard. Manual exits and spills keep their placer.
 func solo_disembark_positions(transport: GameUnit, unit: GameUnit, exit_toward: Vector3) -> Array:
 	if transport != null and unit != null and RegimentExitTable.is_block(self, unit):
-		return RegimentExitTable.stand(get_node_or_null("/root/Main"), unit, transport, exit_toward)
+		return RegimentExitTable.leave(get_node_or_null("/root/Main"), unit, transport, exit_toward)
 	return _exit_positions(transport, unit, exit_toward, true)
 
 

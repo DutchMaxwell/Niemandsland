@@ -167,18 +167,19 @@ func test_the_computers_block_gets_out_facing_the_enemy() -> void:
 	_stands_ranked()
 
 
-## Nowhere room for the whole block: it stays aboard and its tray does not move. The player reads why.
+## Nowhere room for the whole block: it stays aboard and its tray does not move. The log and the toast say why.
 func test_a_block_without_room_stays_aboard(seat: String, test_parameters := [["H"], ["S"]]) -> void:
 	await _aboard(seat)
 	var before := _tray().global_transform
 	_wall_in()
 	if seat == "H":
 		await _get_out()
-		assert_str("\n".join(_t.lines)).contains("Guards stays inside Wagon")
 	else:
 		_t.unit("aofr", 1, "Target", 1, 18, 30.0, 0.0)
 		assert_bool(_t.main.solo_controller._act_disembark(_guards).get("disembarked", true)).is_false()
 	assert_bool(_is_out()).is_false()
+	assert_str("\n".join(_t.lines)).contains("Guards stays inside Wagon: there is no room")
+	assert_bool(_t.toast_shows("there is no room")).is_true()
 	assert_vector(_tray().global_transform.origin).is_equal(before.origin)
 	assert_float(_tray().global_rotation.y).is_equal_approx(before.basis.get_euler().y, 0.001)
 
@@ -219,21 +220,23 @@ func test_the_way_back_ends_at_the_exit() -> void:
 	assert_bool(_is_out()).is_false()
 
 
-## The wagon is destroyed: the block stands beside the wreck, or - with nowhere room - where the wagon stood, and the log says so.
+## The wagon is destroyed: the block stands beside the wreck. With nowhere room it goes, as loose units do, where it got in.
 func test_a_destroyed_transport_leaves_the_block_in_its_ranks(room: bool, test_parameters := [[true], [false]]) -> void:
 	await _aboard()
 	var place := _carrier_at()
+	var got_in := _tray().global_position
 	if not room:
 		_wall_in()
-	assert_bool(_wagon.models[0].apply_damage(6)).is_true()
 	Transport.destroy(_t.main, _wagon)
 	await Boot.settle(get_tree(), 4)
 	assert_bool(_is_out()).is_true()
 	assert_bool(_guards.is_shaken).is_true()
 	assert_float(_carrier_at().distance_to(place)).override_failure_message("fixture: the wreck is not parked").is_greater(0.2)
-	assert_float(_flat(_tray().global_position).distance_to(place) / INCH).is_between(1.0 if room else 0.0, 10.0 if room else 0.01)
+	if room:
+		assert_float(_flat(_tray().global_position).distance_to(place) / INCH).is_between(1.0, 10.0)
+	else:
+		assert_vector(_tray().global_position).is_equal_approx(got_in, Vector3.ONE * 0.001)
 	_stands_ranked()
-	assert_bool("\n".join(_t.lines).contains("stands where the transport stood")).is_equal(not room)
 
 
 ## The carrier's footprint stays in the way, also when the last wound has destroyed it (the forced exit).

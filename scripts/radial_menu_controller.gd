@@ -3147,10 +3147,8 @@ func _disembark_unit(unit: GameUnit, override_spots: Array = []) -> void:
 	if not _transport_activation_open(unit, "disembark"):
 		return
 	if RegimentExitTable.is_block(army_manager, unit):
-		override_spots = RegimentExitTable.stand(get_node_or_null("/root/Main"), unit, tr)
+		override_spots = RegimentExitTable.leave(get_node_or_null("/root/Main"), unit, tr)
 		if override_spots.is_empty():
-			_transport_log("%s stays inside %s - there is no room for the whole block fully within 6\" of it (%s)" % [
-				unit.get_name(), tr.get_name(), OPRApiClient.rules_cite(RulesRegistry.system_of_unit(unit))])
 			return
 	if army_manager.set_unit_embarked(unit, null, false, Vector3.INF, override_spots):
 		CoreActivation.note_exit(get_node_or_null("/root/Main"), unit, tr)
@@ -3307,8 +3305,6 @@ func _on_transport_cargo_spilled(transport: GameUnit, spilled: Array) -> void:
 			+ "%s: placed fully within 6\" of the wreck, is SHAKEN, %s") % [
 			str(transport.unit_properties.get("name", "transport")), cite_transport,
 			str(unit.unit_properties.get("name", "unit")), dice_duty]
-		if RegimentExitTable.stands_on_the_wreck(army_manager, unit, transport):
-			msg += " There is no room for the whole block beside the wreck: it stands where the transport stood."
 		# NML-957 step 6: this line stays LOCAL — both machines replay the spill through the
 		# wounds sync, so a broadcast copy would arrive twice on every screen (exclusion 1).
 		_transport_log(msg)
