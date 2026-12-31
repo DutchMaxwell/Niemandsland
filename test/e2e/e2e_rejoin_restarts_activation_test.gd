@@ -2473,6 +2473,40 @@ func test_a_file_from_a_guests_walk_opens_at_its_start() -> void:
 	DirAccess.remove_absolute(path)
 
 
+## The guest's unit rolls extra inches when its activation starts. The host hears all of the start in the order in which it was sent and saves.
+## Whoever opens that file starts the unit again: the inches of the round stand in it, nobody rolls a second time.
+func test_the_hosts_file_knows_the_inches_a_guest_has_rolled(joined: bool, test_parameters := [[false], [true]]) -> void:
+	await _table("aof", joined)
+	if joined:
+		_t.need_epoch(249)   # from here on each bearer of a joined unit rolls for himself
+	var mine := _unit("Mine")
+	mine.unit_properties.merge({"faction_folder": "goblins", "special_rules": ["Bounding"]}, true)
+	for m: ModelInstance in mine.models:
+		m.properties["special_rules"] = ["Bounding"]
+	assert_bool(await _t.start(mine)).is_true()
+	var rolled: Variant = CoreActivation.start_inches(mine)
+	assert_int(_said("Bounding: ")).override_failure_message("fixture: nothing rolled:\n" + _log()).is_equal(1)
+	assert_bool(rolled is Dictionary).override_failure_message("fixture: %s" % [rolled]).is_equal(joined)
+	var sent: Array = bytes_to_var(var_to_bytes(_t.net.wire))
+	_t.main.save_manager.note_activation_end()   # this table is the host's from here on: it has no activation of its own
+	mine.unit_properties.erase("bounding_roll")
+	_t.net.is_host = true
+	for f: Dictionary in sent:
+		if str(f["t"]) == "activation_start":
+			CoreActivation.on_start_told(_t.main, f["p"], 1)
+		elif f["p"] is Dictionary and f["p"].get("m") == "sync_unit_property":
+			_t.net.callv("sync_unit_property", f["p"]["a"])
+	assert_dict(CoreActivation.told_start(1)).override_failure_message("fixture: the host knows of no start").is_not_empty()
+	var path := "user://a_guests_roll.nml"
+	assert_int(_t.main.save_manager.save_game(path)).is_equal(OK)
+	assert_int(await _t.main.save_manager.load_game(path)).is_equal(OK)
+	DirAccess.remove_absolute(path)
+	await _t.runner.simulate_frames(5)
+	assert_bool(await _t.start(_unit("Mine"))).is_true()
+	assert_int(_said("Bounding: ")).override_failure_message("rolled again:\n" + _log()).is_equal(1)
+	assert_that(CoreActivation.start_inches(_unit("Mine"))).is_equal(rolled)
+
+
 ## Where the first model of `called` stands in a file that is saved now, in inches.
 func _saved_z(called: String) -> float:
 	return float(_saved_models(called)[0]["position"][2]) / INCH
