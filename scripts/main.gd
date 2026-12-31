@@ -545,7 +545,6 @@ var _start_game_button: Button = null
 var _new_board_button: Button = null   # "New board" beside Start, while a generated board stands in deployment
 var _board_vote := BoardVote.new(self)   # New board online: everybody at the table is asked, the host counts the answers
 var _vanguard := VanguardPlacement.new(self)   # a player's free placement after deploying (deployment only)
-var _deploy_down := {}   # #3864: unit_id -> true for the units a hand-placed deployment already put on the table
 var _deploy_first_slot := 0   # the side that placed first on a hand-placed table = the deployment roll-off winner (0 = none yet)
 var _game_phase_status_label: Label = null
 var _ready_asked_again := ""   # this player's Ready was taken back: what they read until they press it again
@@ -11586,6 +11585,7 @@ func _run_human_cast_core(unit: GameUnit, member: GameUnit, entry: Dictionary, t
 	if CoreActivation.result_pending(self):
 		return
 	CoreActivation.set_cast_pending(unit, true)
+	var began := CoreActivation.session_of(unit)
 	await begin_activation(unit)   # D23: the cast is the committed action
 	# The table is read before the terrain test: from its dice on the board stands as measured.
 	var stands: bool = not TableWatch.stops_here(self, unit) and await CoreActivation.ground_test(self, unit)
@@ -11619,8 +11619,12 @@ func _run_human_cast_core(unit: GameUnit, member: GameUnit, entry: Dictionary, t
 	if pool > 0:
 		var dlg := InterferenceDialog.new()
 		add_child(dlg)
+		var owner_key := _bind_owner_cancel(dlg.cancel)   # a replaced table and a new round close it like a question card
 		cast["boost"] = await dlg.ask(member.get_name(), spell_name, _solo_cast_target_label(targets), cast_target, 0, pool, "boost",
 			CoreActivation.spell_book_text(self, member, spell_name))
+		_solo_owner_cancel.erase(owner_key)
+		if _cast_called_off(unit, began, spell_name):
+			return
 		cast["boost_sources"] = CoreActivation.draw_aura_tokens(helpers, int(cast["boost"]))
 		var payers := PackedStringArray((cast["boost_sources"] as Array).map(func(d: Dictionary) -> String: return "%s ×%d" % [(d["unit"] as GameUnit).get_name(), int(d["tokens"])]))
 		if int(cast["boost"]) > 0:
@@ -11630,7 +11634,6 @@ func _run_human_cast_core(unit: GameUnit, member: GameUnit, entry: Dictionary, t
 	elif own_has_left:
 		_log_rule_event(BattleLog.Category.COMBAT, "%s: no caster of P%d %s — no boost" % [spell_name, own_slot, _solo_aura_reach_words()], true)
 	if is_coop_table():
-		var table := _table_generation
 		for p_slot: int in _solo_ai_cast_foes():
 			if p_slot == own_slot:
 				continue
@@ -11649,7 +11652,7 @@ func _run_human_cast_core(unit: GameUnit, member: GameUnit, entry: Dictionary, t
 				"boost": 0, "effect_text": CoreActivation.spell_book_text(self, member, spell_name)}
 			var ans: String = await _owner_choice(ask_unit if ask_unit != null else holder,
 				"boost:0:%s:%d" % [member.unit_id, p_slot], opts, spell_name, 0, ctx)
-			if table != _table_generation:
+			if _cast_called_off(unit, began, spell_name):
 				return
 			var add := clampi(int(ans), 0, p_pool) if ans.is_valid_int() else 0
 			if add > 0:
@@ -11714,6 +11717,17 @@ func _run_human_cast_core(unit: GameUnit, member: GameUnit, entry: Dictionary, t
 			solo_controller._broadcast_casts(payer)
 	CoreActivation.set_cast_pending(unit, false)
 	human_cast_resolved.emit(unit)
+
+
+## While the boost of a spell was asked for, the activation `began` that casts it ended (a sorted or replaced table, a new round): the spell ends too.
+## Nothing is paid yet, so nothing is given back. An activation that the unit has begun since stays as it is.
+func _cast_called_off(unit: GameUnit, began: Dictionary, spell_name: String) -> bool:
+	if is_same(began, CoreActivation.session_of(unit)):
+		return false
+	_log_rule_event(BattleLog.Category.COMBAT, "%s: %s is not cast: its activation ended before the boost was answered. No spell token is spent" % [
+		unit.get_name(), spell_name])
+	human_cast_resolved.emit(unit)
+	return true
 
 
 ## Execute the picked human cast (async; fired from the targeting click).
@@ -18840,7 +18854,8 @@ func _on_load_replacing_table(table_gone := true, sorted := false) -> void:
 	_solo_unlock_table()   # an open Ambush arrival held the table for its reserve models
 	CommandPicks.finish(self)   # an armed pick and its rings hold units of the old table
 	_solo_ended_records.clear()   # revoked grants of the old table's records
-	_solo_replied_ids.clear()   # whoever acts again earns its answer again
+	_solo_replied_ids.clear()   # whoever acts again earns its answer again,
+	_solo_activation_wounds_start.clear()   # and counts the wounds of its new activation
 	if solo_controller != null: solo_controller._peeked_unit = null
 	_table_generation += 1   # a turn or a waiting request that wakes later stops
 	_solo_round_flow = 0   # its round end or start counts for nothing on the next table
@@ -21656,12 +21671,14 @@ func _table_rect() -> Rect2:
 ## Does this unit's live centre stand OFF the table (i.e. still on its tray)? Only ALIVE models are
 ## measured — casualties are parked on the tray by design, and a per-model test would flag every unit
 ## that ever lost one. A unit whose models have not spawned yet cannot be judged and counts as placed.
-func _unit_is_off_table(gu: GameUnit, trect: Rect2) -> bool:
+func _unit_is_off_table(gu: GameUnit, trect: Rect2, moves: Array = []) -> bool:
 	var pts := PackedVector2Array()
 	for m in gu.get_alive_models():
 		var node: Node3D = (m as ModelInstance).node
 		if node != null and is_instance_valid(node):
-			pts.append(Vector2(node.global_position.x, node.global_position.z))
+			var found := moves.filter(func(mv: Dictionary) -> bool: return mv.get("node") == node)
+			var at: Vector3 = found[0].get("from", found[0].get("from_raw", node.global_position)) if not found.is_empty() else node.global_position
+			pts.append(Vector2(at.x, at.z))
 	return CoreActivation.rules_core().formation_off_table(pts, trect)
 
 
@@ -22082,23 +22099,23 @@ func _judged_base(mi: ModelInstance) -> Array:
 ## the side that placed first is counted as first, and the lines say so. Counted from the table, so a peer sees both sides.
 func _table_warn_deploy_order(moves: Array) -> void:
 	var trect := _table_rect()
+	var seen := {}
 	for mv in moves:
 		var gu := UnitUtils.get_game_unit((mv as Dictionary).get("node") as Node3D)
-		if gu == null or _deploy_down.has(gu.unit_id) or _solo_is_ai_unit(gu) or _unit_is_off_table(gu, trect):
+		if gu == null or seen.has(gu.unit_id) or _solo_is_ai_unit(gu) or not _unit_is_off_table(gu, trect, moves) or _unit_is_off_table(gu, trect):
 			continue
-		_deploy_down[gu.unit_id] = true
+		seen[gu.unit_id] = true
 		var slot := int(gu.unit_properties.get("player_id", 1))
 		var cite := OPRApiClient.rules_cite(RulesRegistry.system_of_unit(gu))
 		var waiting := _units_still_on_tray(-1).filter(func(u: GameUnit) -> bool: return not SoloController.unit_has_scout(u))
 		var scout := SoloController.unit_has_scout(gu)
 		var mine := _deployed_count(slot, trect)
 		var theirs := _deployed_count(3 - slot, trect)
-		var rolled := _roll_off != null and not _roll_off.result.is_empty()
-		var no_roll := "" if rolled else "no roll-off was made; first placer counted as first; "
+		var no_roll := "" if _roll_off != null and not _roll_off.result.is_empty() else "no roll-off was made; first placer counted as first; "
 		if _deploy_first_slot == 0 and not scout:
 			_deploy_first_slot = 3 - slot if theirs > 0 else slot
 			_log_rule_event(BattleLog.Category.GENERAL, "Deployment: P%d places first — %sone unit each in turn from here (%s)" % [
-				_deploy_first_slot, "the roll-off winner; " if rolled else no_roll, cite])
+				_deploy_first_slot, "the roll-off winner; " if no_roll.is_empty() else no_roll, cite])
 		var q := {"scout": scout, "waiting_non_scouts": waiting.size(), "slot": slot, "first_slot": _deploy_first_slot,
 			"mine": mine, "theirs": theirs,
 			"other_waiting": waiting.any(func(u: GameUnit) -> bool: return int(u.unit_properties.get("player_id", 1)) != slot)}
@@ -22172,7 +22189,6 @@ func _on_game_phase_changed(phase: int) -> void:
 	answer_stands()
 	if phase == OPRArmyManager.GamePhase.PLAYING and map_layout_editor != null and map_layout_editor.visible:
 		map_layout_editor._on_close_pressed()
-	_deploy_down.clear()   # a new deployment counts its placements afresh
 	if phase != OPRArmyManager.GamePhase.PLAYING:
 		_redeploy_setup.reset(self)
 	_vanguard.preview(null)

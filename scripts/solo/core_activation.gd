@@ -5349,6 +5349,11 @@ static func session_open(unit_id: String) -> bool:
 	return _sessions.has(unit_id)
 
 
+## The open activation of `unit` itself, to ask with `is_same` whether it is still the one: a unit that has begun again has another.
+static func session_of(unit: GameUnit) -> Dictionary:
+	return _sessions.get(unit.unit_id, {})
+
+
 ## The unit that acts when `unit` does: a joined Hero has no activation of its own (GF / AoF Core Rules v3.6.1 p. 2, Hero), so its
 ## card and its wheel work on the unit's, and that is the only way there once the unit's own models have fallen.
 static func acting(unit: GameUnit) -> GameUnit:
