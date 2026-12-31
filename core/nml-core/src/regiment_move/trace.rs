@@ -42,6 +42,11 @@ pub fn preview(state: &State, u: usize, statics: &[UnitStatic], terrain: &Terrai
         Mode::Rush => change.apply(al.rush + rolled, crate::sim::RUSH),
         Mode::Charge => change.apply(al.charge + rolled, crate::sim::CHARGE),
     };
+    // Before a target is named a Charge drag goes as far as the longest Charge against any enemy: the drop names it then.
+    let band = match crate::activation::charge_most(statics, state, u, rolled, seams, terrain) {
+        most if mode == Mode::Charge && target.is_none() && most > 0. => most,
+        _ => band,
+    };
     // The rolled step a Hold keeps (`activation::rolled_hold`) may come with a turn as wide as a Hold's.
     // The roll is asked first: nothing dragged yet is a step only for a unit that rolled one.
     let step = |inches| crate::activation::rolled_hold::within_roll(crate::sim::ADVANCE, inches, rolled, state.command_epoch);

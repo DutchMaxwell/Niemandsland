@@ -202,7 +202,7 @@ const HELD_WHILE_REBUILDING: Array[String] = [
 	# Commands of their own, not "rpc": a question waits behind the casualties sent before it.
 	"request_roll", "request_cancelled", "request_ambush_turn", "second_wind_request", "second_wind_close",
 	"second_wind_spent", "activation_check", "activation_mismatch", "correct_unit_activated", "correct_joins", "sync_ai_slots",
-	"redeploy_step", "ambush_placing", "aura_ready", "aura_picks", "attack_finished", "attack_open",
+	"redeploy_step", "ambush_placing", "aura_ready", "aura_picks", "aura_grants", "attack_finished", "attack_open",
 	"coop_room_state",
 	"ask_new_board", "settle_new_board",
 	"_rpc_report_ready", "request_game_state"]   # only a host gets these: they wait until the army that is on its way stands
