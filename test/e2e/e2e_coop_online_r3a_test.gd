@@ -72,7 +72,7 @@ class WiredNet extends "res://scripts/network_manager.gd":
 		callv(method, args)
 		_sender_override = 0
 
-	func rotate_objects_batch_networked(_batch: Array) -> void:
+	func rotate_objects_batch_networked(_batch: Array, _preview := false) -> void:
 		pass
 
 	func set_local_ready(_ready: bool) -> void:
