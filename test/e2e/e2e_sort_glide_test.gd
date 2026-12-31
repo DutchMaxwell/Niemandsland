@@ -6,9 +6,6 @@ extends GdUnitTestSuite
 
 const ReplacedTable := preload("res://test/support/replaced_table_facade.gd")
 const AWAY := Vector3(0.0, 0.0, 6.0 * 0.0254)   # where Foe stands before the sort, seen from its home
-## KNOWN LIMIT: these pass a sort their sender had not seen, as they always did. So a passenger of a wreck can stay Shaken, and a unit that has
-## boarded can stay activated, on one table only, until the next sort or until the mark is taken off by hand.
-const PASSES_A_SORT := ["sync_unit_marker", "sync_unit_activation"]
 
 var _t: SkirmishTable
 
@@ -224,7 +221,7 @@ func test_nothing_passes_a_sort_its_sender_had_not_seen(way: String, seat: int, 
 
 
 ## Foe boards a transport, or sits in one that is destroyed, and the host has sorted already. A sort leaves nobody aboard, so Foe stands at home at
-## both tables and can be taken up. The marks that boarding and a wreck set are left out here: they are the known limit (`PASSES_A_SORT`).
+## both tables and can be taken up. The End of a unit that has boarded and the Shaken of a wreck's passenger come too late as well.
 func test_a_sort_leaves_nobody_aboard(what: String, test_parameters := [["boards"], ["wreck"]]) -> void:
 	var truck := _row("t", "Truck")
 	truck.merge({"size": 1, "rules": [{"name": "Transport", "rating": 11}]}, true)
@@ -252,7 +249,7 @@ func test_a_sort_leaves_nobody_aboard(what: String, test_parameters := [["boards
 			assert_bool(am.transport_of(_foe()) == null).override_failure_message("fixture: %s" % what).is_equal(what == "wreck")
 		_sort_comes()
 		if seat == 1:
-			for frame: Dictionary in tables[0][2].filter(func(f: Dictionary) -> bool: return f.t == "rpc" and f.p.m not in PASSES_A_SORT):
+			for frame: Dictionary in tables[0][2].filter(func(f: Dictionary) -> bool: return f.t == "rpc"):
 				_arrives(2, frame)
 		var sent: Array = _t.net.wire.duplicate(true)
 		var stands: Array = await _at_rest()
@@ -351,15 +348,15 @@ func test_a_new_table_starts_at_no_sort(host: bool, test_parameters := [[false],
 	assert_bool(_foe().models[1].is_alive).override_failure_message("the wound on the new table does not count").is_false()
 
 
-## A Reanimation that crosses the sort of another player: the sort has healed and placed everybody, but the marks of the round stay as at the
-## table of its player.
-func test_a_reanimation_keeps_its_marks() -> void:
+## A Reanimation that crosses the sort of another player: the sort has healed and placed everybody and wiped the marks of the round, as it
+## does at the table of its player.
+func test_a_reanimation_from_before_the_sort_brings_nothing() -> void:
 	await _table()
 	_t.real_net().peer_to_slot = {1: 1, 2: 2}
 	await _on_its_way(1)
 	_arrives(2, {"t": "rpc", "p": {"m": "sync_reanimation", "a": [_foe().unit_id, 2, [[_foe().unit_id, 0, 1, _homes()[0] + AWAY]]]}, "n": ["room", 1]})
-	assert_array(["reanimated_round", "activation_started_round"].map(func(k: String) -> int: return int(_foe().unit_properties.get(k, 0)))) \
-		.is_equal([2, 2])
+	for key: String in ["reanimated_round", "activation_started_round"]:
+		assert_bool(_foe().unit_properties.has(key)).override_failure_message(key).is_false()
 	assert_array((await _at_rest()).map(func(p: Array) -> Vector3: return p[0])).is_equal(_homes())
 
 
@@ -378,16 +375,16 @@ func test_the_count_comes_with_the_full_table() -> void:
 	assert_array(_t.net.number_for("rpc", {"m": "move_objects_batch_networked", "a": []})).is_equal(["room", 1, 3])
 
 
-## Ctrl+Z on the way home takes back the drag before the sort: Foe stands where that drag began, and not at home.
-func test_an_undo_on_the_way_home_counts() -> void:
+## Ctrl+Z on the way home does not take back the drag before the sort: Foe goes home.
+func test_an_undo_on_the_way_home_takes_nothing_back() -> void:
 	await _table()
 	_away_at(2)
 	await _t.walk(_foe(), 2.0, 2.0, CoreActivation.CAP_ADVANCE)
+	assert_bool(_t.main.undo_manager.can_undo_for(2)).override_failure_message("fixture: nothing to take back").is_true()
 	_t.main.object_manager.sort_table(false)
 	await _t.runner.simulate_frames(4)
-	assert_str(_t.main.undo_manager.undo_for(2)).override_failure_message("fixture: nothing to take back").is_not_empty()
-	var stands: Array = (await _at_rest()).map(func(p: Array) -> Vector3: return p[0])
-	assert_array(stands).is_equal(_homes().map(func(h: Vector3) -> Vector3: return (h + AWAY).snappedf(0.001)))
+	assert_str(_t.main.undo_manager.undo_for(2)).is_empty()
+	assert_array((await _at_rest()).map(func(p: Array) -> Vector3: return p[0])).is_equal(_homes())
 
 
 ## Whoever sets a figure down on its way, by whatever door, ends its glide: no step and no end point comes after it.

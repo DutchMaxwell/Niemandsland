@@ -2212,6 +2212,20 @@ func rest_of(node: Node3D) -> Vector3:
 	return read_at_rest(func() -> Vector3: return node.global_position)
 
 
+## Peers that currently hold a live remote drag preview on this table (valid nodes only).
+func remote_preview_peers() -> Array[int]:
+	var peers: Array[int] = []
+	for id in _remote_preview_starts.keys():
+		var entry: Dictionary = _remote_preview_starts[id]
+		if not is_instance_valid(entry.get("node")):
+			_remote_preview_starts.erase(id)
+			continue
+		var owner := int(entry.get("owner", 0))
+		if not peers.has(owner):
+			peers.append(owner)
+	return peers
+
+
 ## One writer for every resting-pose memory when an accepted pose is sent (`sender < 0`) or received
 ## (`sender >= 0`): `at` (Vector3 or null) and `rot` (float or null) are both explicit — null means
 ## this message says nothing about that field.
@@ -2226,6 +2240,8 @@ func note_accepted_pose(id: int, node: Node3D, at: Variant, rot: Variant, sender
 			if node != null and rot == null and entry.has("rot"):
 				node.rotation.y = float(entry["rot"])
 			_remote_preview_starts.erase(id)
+			if _remote_preview_starts.is_empty():
+				drag_state_ended.emit()
 		else:
 			if at is Vector3:
 				entry["pos"] = at
@@ -2249,6 +2265,7 @@ func note_accepted_pose(id: int, node: Node3D, at: Variant, rot: Variant, sender
 ## Put previewed figures back at their recorded starts and forget them. `owner_filter` >= 0 restores only one
 ## peer's drags (0 = unknown direct replay, treated as every peer's). Silent: nothing is broadcast.
 func restore_remote_previews(owner_filter: int = -1, only_expired := false) -> void:
+	var cleared := false
 	for id in _held_elsewhere():
 		var entry: Dictionary = _remote_preview_starts[id]
 		var owner := int(entry.get("owner", 0))
@@ -2261,6 +2278,9 @@ func restore_remote_previews(owner_filter: int = -1, only_expired := false) -> v
 			(node as Node3D).global_position = entry.get("pos", (node as Node3D).global_position)
 			(node as Node3D).rotation.y = float(entry.get("rot", (node as Node3D).rotation.y))
 		_remote_preview_starts.erase(id)
+		cleared = true
+	if cleared:
+		drag_state_ended.emit()
 
 
 ## The link is gone (server lost, host paused, session closed): put back what the hand holds without
@@ -5353,6 +5373,7 @@ func _create_tree_mesh() -> Mesh:
 ## Clear all objects from the table
 ## If broadcast is true and multiplayer is active, syncs to other clients
 func clear_all_objects(broadcast: bool = true) -> void:
+	put_down(true)
 	pending_imports.clear()
 	# Broadcast to other clients if in multiplayer (before clearing locally)
 	if broadcast and _network_manager and _network_manager.is_multiplayer_active():
@@ -5393,6 +5414,7 @@ func clear_all_objects(broadcast: bool = true) -> void:
 ## Unlike clear_all_objects(), this preserves the models
 func sort_table(broadcast: bool = true) -> void:
 	put_down(true, true)   # a release after the sort would move nothing here and leave the last held place at the other tables
+	restore_remote_previews()
 	# Sort Table teleports every model back to its import spot — the trails no longer
 	# describe any executed move, so they and the active travel clear (locally and via the synced re-run).
 	if move_trails != null:
@@ -5422,6 +5444,7 @@ func sort_table(broadcast: bool = true) -> void:
 		push_warning("Sort Table: No units to reset")
 		return
 
+	main._end_play_on_replaced_table(false, false, {}, true)
 	# Reset status/wounds/markers/visibility, then animate the regiment blocks and the loose
 	# models back to where the import put them, so the movement can be followed on the table.
 	var resettable: Array = all_units.filter(func(u) -> bool: return u != null and u.has_method("reset_to_import_state"))
@@ -5451,8 +5474,8 @@ func sort_table(broadcast: bool = true) -> void:
 	var radial_controller = main.get("radial_menu_controller")
 	if radial_controller:
 		for game_unit in all_units:
-			if radial_controller.has_method("initialize_status_markers_for_unit"):
-				radial_controller.initialize_status_markers_for_unit(game_unit)
+			if radial_controller.has_method("take_discs_off"):
+				radial_controller.take_discs_off(game_unit)
 			if radial_controller.has_method("initialize_caster_marker_for_unit"):
 				radial_controller.initialize_caster_marker_for_unit(game_unit)
 
@@ -5518,6 +5541,12 @@ func _glide_home(piece: Node3D, home: Vector3, facing: Vector3, duration: float)
 func end_glide(piece: Node3D) -> void:
 	if _glides.has(piece.get_instance_id()):
 		(_glides[piece.get_instance_id()][1] as Tween).custom_step(2.0 * SORT_ANIM_DURATION)   # `finished` strikes it off
+
+
+## An activation starts: everybody stands at home from now on, for what it measures and for the picture.
+func end_glides() -> void:
+	for row: Array in _glides.values():
+		end_glide(row[0])
 
 
 ## Whether Sort Table also turns this piece: a block always, a loose figure only when its import gave it a facing.

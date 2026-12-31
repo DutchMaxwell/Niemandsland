@@ -29,6 +29,34 @@ func test_only_the_host_hears_a_guests_wish() -> void:
 		)
 
 
+## What a player wrote before they saw the sort is dropped, a word that nobody has listed too. Only
+## the listed ones pass, and each of them is a word that is really sent.
+func test_only_a_listed_word_from_before_the_sort_counts() -> void:
+	var nm: Node = auto_free(NetworkManagerScript.new())
+	nm.is_host = true
+	nm.table_number.take_over(["a room", 1])
+	nm.table_number.sorts = 1
+	for word: String in ["a_word_of_tomorrow", "sync_unit_marker", "coordinate_activation"]:
+		var late: Dictionary = {"t": word, "p": {}, "n": ["a room", 1]}
+		assert_bool(nm._hold(2, word, late)).override_failure_message(word + " passes").is_true()
+		var told: Dictionary = {"t": word, "p": {}, "n": ["a room", 1, 1]}
+		assert_bool(nm._hold(2, word, told)).override_failure_message(word + " is lost").is_false()
+	# The rules level names no table, so a wish that crosses the sort still counts.
+	var sender: Node = auto_free(NetworkManagerScript.new())
+	sender.table_number.take_over(["a room", 1])
+	for word: String in ["rules_wish", "rules_state"]:
+		var crossing: Dictionary = {"t": word, "p": {}, "n": sender.number_for(word, {})}
+		assert_bool(nm._hold(2, word, crossing)).override_failure_message(word).is_false()
+	var code := ""
+	for file: String in ["network_manager", "main", "board_vote", "deployment_roll_off"]:
+		code += FileAccess.get_file_as_string("res://scripts/%s.gd" % file)
+	for word: String in TableNumber.PASSES_A_SORT:
+		var late: Dictionary = {"t": word, "p": {}, "n": ["a room", 1]}
+		assert_bool(nm._hold(2, word, late)).override_failure_message(word + " is lost").is_false()
+		var known: bool = nm.has_method(word) or code.contains('"%s"' % word)
+		assert_bool(known).override_failure_message(word + " is never sent").is_true()
+
+
 ## A guest that is still building the host's table is sorted after that, and counts the sort then.
 func test_the_sort_waits_for_the_table_that_is_being_built() -> void:
 	var nm: Node = auto_free(NetworkManagerScript.new())
