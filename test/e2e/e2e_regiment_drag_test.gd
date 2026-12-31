@@ -1901,6 +1901,7 @@ func test_one_grab_one_turn_undo(
 		om._cancel_drag()
 	else:
 		om._stop_dragging()
+	var landed := Transform3D(tray.global_basis, pickup.origin)
 	if delay >= 0:
 		cam.global_position += Vector3(0.1, 0, 0.1)
 		if delay:
@@ -1909,6 +1910,19 @@ func test_one_grab_one_turn_undo(
 		om._unhandled_input(key)
 	await Boot.settle(get_tree(), 3)
 	if cancel:
+		_same(tray, pickup)
+		assert_bool(om.undo_manager.can_undo_for(peer)).is_false()
+		return
+	if deploy and delay > 0:
+		var aimed := om.get_cursor_table_position()
+		var expected_yaw := ObjectManager.facing_rotation_to(
+			tray.global_position.x, tray.global_position.z, aimed.x, aimed.z
+		)
+		assert_float(angle_difference(expected_yaw, tray.rotation.y)).is_equal_approx(0.0, 0.01)
+		assert_str(om.undo_manager.undo_for(peer)).starts_with("Rotate")
+		_same(tray, landed)
+		assert_float(rad_to_deg(angle_difference(yaw, tray.rotation.y))).is_equal_approx(55.0, 0.1)
+		assert_str(om.undo_manager.undo_for(peer)).starts_with("Rotate")
 		_same(tray, pickup)
 		assert_bool(om.undo_manager.can_undo_for(peer)).is_false()
 		return

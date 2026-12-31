@@ -81,14 +81,14 @@ func _armies(sys: String, joined: bool, gap: float, seat := 2) -> Array:
 
 
 ## Everything the host has said about units and pieces reaches the other table.
-func _deliver() -> Array:
+func _deliver(from_guest := false) -> Array:
 	var said := []
 	for frame: Dictionary in _t.net.wire:
 		var method := str(frame["p"].get("m", "")) if frame["t"] == "rpc" else ""
-		if method in ["sync_unit_embark", "move_object_networked", "move_objects_batch_networked", "sync_regiment_pose", "sync_unit_property",
+		if from_guest and frame["t"] == "activation_start" or method in ["sync_unit_embark", "move_object_networked", "move_objects_batch_networked", "sync_regiment_pose", "sync_unit_property",
 				"sync_unit_activation", "sync_model_wounds"]:
 			said.append(method)
-			_other_net._on_raw_command(1, MPCommand.encode(frame["t"], 1, frame["p"], frame.get("n", [])))
+			_other_net._on_raw_command(2 if from_guest else 1, MPCommand.encode(frame["t"], 1, frame["p"], frame.get("n", [])))
 	_t.net.wire.clear()
 	return said
 
@@ -131,6 +131,139 @@ func test_who_gets_out_stands_there_at_both_tables(sys: String, joined: bool, ga
 	if sys == "aofr":   # turned away there: only the place the first table tells puts it right
 		_other.main.opr_army_manager.regiments[sides[1]["squad"].unit_id].tray.rotation.y += 0.5
 	await _gets_out(sides, [])
+
+
+## Wherever the link breaks, the other table has the whole exit or nothing of it: the squad is aboard and has spent nothing, or it
+## stands outside where it stands here, once and for all, with its marks. A guest's exit also moves the start its host keeps.
+func _whole_or_nothing(sides: Array, keys: Array, told_there: Callable) -> void:
+	var here: GameUnit = sides[0]["squad"]
+	var there: GameUnit = sides[1]["squad"]
+	var before := [_stand(there), told_there.call()]
+	assert_object(_other.main.opr_army_manager.transport_of(there)).override_failure_message("fixture: not aboard").is_not_null()
+	var frames: Array = _t.net.wire.duplicate(true)
+	_t.net.wire.clear()
+	var said := []
+	for frame: Dictionary in frames:
+		said.append(str(frame["p"].get("m", frame["t"])) if frame["p"] is Dictionary else str(frame["t"]))
+		if said[-1] in ["sync_log_event", "sync_unit_activation", "sync_turn_state"]:
+			continue
+		_other_net._on_raw_command(_t.net.my_peer, MPCommand.encode(frame["t"], 1, frame["p"], frame.get("n", [])))
+		var aboard: bool = _other.main.opr_army_manager.transport_of(there) != null
+		var why := "the link breaks after %s: %s" % [said, "aboard" if aboard else "outside"]
+		for member: GameUnit in [there] + there.get_attached_heroes():
+			for key: String in keys:
+				assert_int(int(member.unit_properties.get(key, -1))).override_failure_message("%s, %s of %s" % [why, key, member.get_name()]) \
+					.is_equal(-1 if aboard else 1)
+		assert_array(_stand(there)).override_failure_message(why).is_equal(before[0] if aboard else _stand(here))
+		assert_array(told_there.call()).override_failure_message(why + ", the start the host keeps").is_equal(before[1] if aboard or before[1].is_empty() else _stand(here))
+	assert_object(_other.main.opr_army_manager.transport_of(there)).override_failure_message("still aboard after %s" % [said]).is_null()
+
+
+func test_the_computers_exit_arrives_whole_or_not_at_all(joined: bool, test_parameters := [[false], [true]]) -> void:
+	await _two_tables()
+	var sides := _armies("gf", joined, 38.0)
+	for i in 2:
+		sides[i]["truck"].activate(1)
+		assert_bool([_t, _other][i].main.opr_army_manager.set_unit_embarked(sides[i]["squad"], sides[i]["truck"], true)).is_true()
+	_t.net.wire.clear()
+	assert_object(await _t.main._solo_activate_one_ai()).is_same(sides[0]["squad"])
+	_whole_or_nothing(sides, ["moved_round", "act_moved_round"], func() -> Array: return [])
+
+
+## This table is a guest's, the other one its host's.
+func test_a_guests_exit_arrives_whole_or_not_at_all(joined: bool, test_parameters := [[false], [true]]) -> void:
+	var sides: Array = (await _aboard("gf", joined))[0]
+	_guest_and_host()
+	assert_bool(await _t.start(sides[0]["squad"])).override_failure_message("\n".join(_t.lines)).is_true()
+	_deliver(true)
+	_t.disembark(sides[0]["squad"])
+	_whole_or_nothing(sides, TransportExit.MARKS, _kept_start.bind(sides[1]["squad"]))
+
+
+## Every table gets a guest's new start inside the exit. Its host keeps it, with the places outside; another guest's table drops it.
+func test_only_the_host_keeps_the_start_inside_an_exit(host: bool, test_parameters := [[true], [false]]) -> void:
+	var sides: Array = (await _aboard("gf", false))[0]
+	_guest_and_host()
+	_other_net.is_host = host
+	assert_bool(await _t.start(sides[0]["squad"])).is_true()
+	_t.net.wire.clear()   # the word of the start itself goes to the host alone, as before
+	_t.disembark(sides[0]["squad"])
+	_deliver(true)
+	assert_array(_stand(sides[1]["squad"])).override_failure_message("fixture: the exit did not arrive").is_equal(_stand(sides[0]["squad"]))
+	assert_array(_kept_start(sides[1]["squad"])).is_equal(_stand(sides[0]["squad"]) if host else [])
+
+
+## Where the host's record of seat 1 has the models of `there` begin; [] without a record.
+func _kept_start(there: GameUnit) -> Array:
+	var rows: Dictionary = CoreActivation.told_start(1).get("rows", {})
+	return [] if rows.is_empty() else there.get_alive_models_with_attached().map(func(m: ModelInstance) -> Vector3:
+		return rows.get(int(m.node.get_meta("network_id")), [Vector3.INF])[0].snappedf(0.001))
+
+
+## The same exit told again, and one that arrives for a unit that stands outside already.
+func test_an_exit_told_twice_changes_nothing() -> void:
+	var sides: Array = (await _aboard("gf", true))[0]
+	_guest_and_host()
+	assert_bool(await _t.start(sides[0]["squad"])).is_true()
+	_deliver(true)
+	_t.disembark(sides[0]["squad"])
+	var frames: Array = _t.net.wire.filter(func(f: Dictionary) -> bool: return f["p"] is Dictionary and f["p"].get("m") == "sync_unit_embark")
+	assert_array(frames).has_size(1)
+	_deliver(true)
+	var once := [_stand(sides[1]["squad"]), sides[1]["squad"].unit_properties.duplicate(true)]
+	_t.net.wire.append(frames[0])
+	_deliver(true)
+	assert_array([_stand(sides[1]["squad"]), sides[1]["squad"].unit_properties]).is_equal(once)
+
+
+## A Sort Table that the exit's table had not seen yet has sent everybody home: the places are dropped, and with them the new start the
+## host would keep. The marks of the round stay.
+func test_an_exit_behind_a_sort_brings_only_its_marks() -> void:
+	var sides: Array = (await _aboard("gf", false))[0]
+	_guest_and_host()
+	assert_bool(await _t.start(sides[0]["squad"])).is_true()
+	_deliver(true)
+	_t.disembark(sides[0]["squad"])
+	var there: GameUnit = sides[1]["squad"]
+	var kept := _kept_start(there)
+	assert_array(kept).override_failure_message("fixture: the host has no start").is_not_empty()
+	assert_bool(_other.main.opr_army_manager.set_unit_embarked(there, null, false)).is_true()   # as the sort does
+	var home := _stand(there)
+	_other_net.table_number.sorts += 1
+	_deliver(true)
+	assert_array(_stand(there)).is_equal(home)
+	assert_array(_kept_start(there)).override_failure_message("the host keeps a place the sort has taken back").is_equal(kept)
+	for key: String in TransportExit.MARKS:
+		assert_int(int(there.unit_properties.get(key, -1))).override_failure_message(key).is_equal(1)
+
+
+## No table searches a place for an exit that came by message: whoever has no place in it stands where the unit had got in.
+func test_an_exit_with_too_few_places_starts_no_search(told: Array, test_parameters := [[[]], [[0]], [[0, 2]]]) -> void:
+	var sides: Array = (await _aboard("gf", false))[0]
+	_guest_and_host()
+	var there: GameUnit = sides[1]["squad"]
+	var want := (there.unit_properties["embark_return_spots"] as Array).map(func(s: Array) -> Vector3: return Vector3(s[0], s[1], s[2]).snappedf(0.001))
+	assert_bool(await _t.start(sides[0]["squad"])).is_true()
+	_t.disembark(sides[0]["squad"])
+	for frame: Dictionary in _t.net.wire.filter(func(f: Dictionary) -> bool: return f["p"] is Dictionary and f["p"].get("m") == "sync_unit_embark"):
+		var at: Array = frame["p"]["a"][3]["at"]
+		frame["p"]["a"][3]["at"] = told.reduce(func(out: Array, i: int) -> Array: return out + at.slice(i * 4, i * 4 + 4), [])
+	for i: int in told:
+		want[i] = _stand(sides[0]["squad"])[i]
+	_deliver(true)
+	assert_object(_other.main.opr_army_manager.transport_of(there)).is_null()
+	assert_array(_stand(there)).is_equal(want)
+
+
+func _guest_and_host() -> void:
+	_t.net.is_host = false
+	_t.net.my_peer = 2
+	_other_net.is_host = true
+	_other_net.my_slot = 1
+	_other_net.peer_to_slot = {2: 1}
+	_other_net.validated_peers[2] = true
+	_other.main.network_manager = _other_net
+	_other_net.command_received.connect(_other.main._on_network_command)
 
 
 ## From the deployment on: the computer loads its truck, and in the battle the squad gets out.
