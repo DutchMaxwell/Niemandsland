@@ -364,6 +364,8 @@ func test_drag_price_returns_keep_model_used_band_and_why() -> void:
 	assert_bool(r["dry"]).is_true()
 	assert_float(float(r["used"])).is_equal_approx(6.0, 0.05)
 	assert_float(float(r["band"])).is_equal_approx(6.0, 0.05)
+	assert_float(float(r["limit"])).is_equal_approx(6.0, 0.05)
+	assert_float(float(r["climb"])).is_equal_approx(0.0, 0.05)
 	assert_str((r["model"] as Dictionary)["unit"]).is_equal("a")
 	assert_int(int((r["model"] as Dictionary)["index"])).is_greater_equal(0)
 	var inside: Dictionary = _core.drag_price(_h, "a", _drag_spec(5.0))
@@ -372,6 +374,8 @@ func test_drag_price_returns_keep_model_used_band_and_why() -> void:
 	assert_str(inside["why"]).is_equal("")
 	assert_str(str(inside["reason"])).is_equal("")
 	assert_bool(inside["dry"]).is_false()
+	assert_float(float(inside["limit"])).is_equal_approx(6.0, 0.05)
+	assert_float(float(inside["climb"])).is_equal_approx(0.0, 0.05)
 	var prior := [[], [], []]
 	prior[0] = [PackedVector2Array([Vector2.ZERO, Vector2(2.0 * IN2M, 0)])]
 	var moved := _drag_spec(5.0, {"anchor": Vector2(2.0 * IN2M, 0), "prior": prior})
@@ -383,6 +387,8 @@ func test_drag_price_returns_keep_model_used_band_and_why() -> void:
 	assert_str(earlier["why"]).is_equal("over budget")
 	assert_str(str(earlier["reason"])).contains("the Advance allowance is 6.0")
 	assert_int(roundi(float(earlier["used"]))).is_equal(6)
+	assert_float(float(earlier["limit"])).is_equal_approx(6.0, 0.05)
+	assert_float(float(earlier["climb"])).is_equal_approx(0.0, 0.05)
 	assert_bool(earlier["dry"]).is_true()
 	var exited_h: int = _headed_handle(_core, 248)
 	var exited: Dictionary = _core.drag_price(exited_h, "a", _drag_spec(1.0, {"exited": true}))

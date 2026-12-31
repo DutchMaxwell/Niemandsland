@@ -44,6 +44,9 @@ impl ChargeBand {
             models: movers.into_iter().zip(limits.iter().copied()).collect() })
     }
 
+    /// Whether any limit was worked out for this walk yet.
+    pub(crate) fn has_limits(&self) -> bool { self.far_in > 0.0 || !self.own.is_empty() || !self.models.is_empty() }
+
     /// What a model of `unit` may go.
     pub fn of(&self, unit: usize) -> f64 { self.own.iter().find(|o| o.0 == unit).map_or(self.far_in, |o| o.1.min(self.far_in)) }
 
