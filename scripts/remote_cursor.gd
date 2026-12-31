@@ -94,6 +94,7 @@ func _build_cursor() -> void:
 	_label.billboard = BaseMaterial3D.BILLBOARD_ENABLED
 	_label.no_depth_test = true
 	add_child(_label)
+	PhotoView.mark_tree(self)
 
 
 ## Recolour the cursor (ring/dot material + label) when a slot-table sync corrects this peer's colour on

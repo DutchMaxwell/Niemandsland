@@ -44,3 +44,8 @@ static func token_names_of(main: Node, unit: GameUnit) -> Array:
 		if (e as Dictionary).get("unit") == unit:
 			out.append(str((e as Dictionary).get("token", "")))
 	return out
+
+
+## Clears the spell tokens the table holds between isolated probes.
+static func clear_spell_tokens(main: Node) -> void:
+	main._solo_spell_tokens_active.clear()

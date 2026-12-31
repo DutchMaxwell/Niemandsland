@@ -109,6 +109,8 @@ pub struct FlowOpts<'a> {
     pub ledges: &'a [Ledge],
     /// `opts["climb_cost"]` (`EPOCH_74_CLIMB_COST`) — the legs added after the priced walk pay their climb.
     pub climb_cost: bool,
+    /// `opts["whole_order"]` (`PENDING_EPOCH_WHOLE_ORDER`) — in `flow_order` a chain of near ties is one tie.
+    pub whole_order: bool,
 }
 
 impl<'a> FlowOpts<'a> {
@@ -129,6 +131,7 @@ impl<'a> FlowOpts<'a> {
             charge_slots: &call.opts.charge_slots,
             ledges: &call.opts.ledges,
             climb_cost: call.opts.climb_cost,
+            whole_order: call.opts.whole_order,
         }
     }
 }
@@ -253,10 +256,19 @@ fn base_zones(model_pos: &[V2], delta: V2, opts: &FlowOpts, cfg: ThetaCfg) -> Ve
 /// The flow's processing order — movement_planner.gd:1041-1047.
 ///
 /// The comparator is `|da - db| > EPS ? da < db : a < b` over
-/// `distance_squared_to(goal_anchor)`, i.e. the tie band is in SQUARED inches.
-pub fn flow_order(model_pos: &[V2], delta: V2) -> Vec<usize> {
+/// `distance_squared_to(goal_anchor)`, i.e. the tie band is in SQUARED inches. That is no order where three
+/// models form a chain, the first a tie with the second, the second with the third, but not the first with the
+/// third: from 21 models on the sort may stop the program on it. With `whole` (`PENDING_EPOCH_WHOLE_ORDER`)
+/// such a chain is one tie; without a chain the order is the same.
+pub fn flow_order(model_pos: &[V2], delta: V2, whole: bool) -> Vec<usize> {
     let goal_anchor = add(centroid(model_pos), delta);
     let mut order: Vec<usize> = (0..model_pos.len()).collect();
+    if whole {
+        let far = |i: usize| distance_squared_to(model_pos[i], goal_anchor);
+        order.sort_by(|&a, &b| far(a).total_cmp(&far(b)));
+        order.chunk_by_mut(|&a, &b| far(b) - far(a) <= EPS).for_each(<[usize]>::sort_unstable);
+        return order;
+    }
     order.sort_by(|&a, &b| {
         let da = distance_squared_to(model_pos[a], goal_anchor);
         let db = distance_squared_to(model_pos[b], goal_anchor);
@@ -303,7 +315,7 @@ pub fn plan_sequential_flow(
     let board = board_extents(board_in, opts.board_y_in);
     // :1039 — a charge funds its detour arc from the full charge band.
     let allowance = opts.charge_allowance.unwrap_or_else(|| length(delta));
-    let order = flow_order(model_pos, delta);
+    let order = flow_order(model_pos, delta, opts.whole_order);
 
     let base_clearance = opts.clearance;
     let base = base_zones(model_pos, delta, opts, cfg);

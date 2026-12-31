@@ -7,6 +7,7 @@ var _main: Node
 var _before: Array
 var _asked := false
 var _old_limit: bool
+var _old_epoch: int
 
 
 class WireNet extends "res://scripts/network_manager.gd":
@@ -30,6 +31,7 @@ func before_test() -> void:
 	_main.opr_army_manager.rules_automation = RulesAutomation.Level.AUTOMATIC
 	_main.opr_army_manager.game_phase = OPRArmyManager.GamePhase.PLAYING
 	_main.opr_army_manager.current_round = 1
+	_old_epoch = AiActRecorder.rules_epoch
 	_old_limit = GraphicsSettings.enforce_movement_limit
 	GraphicsSettings.enforce_movement_limit = true
 	SoloHarness.instant(_main)
@@ -40,6 +42,7 @@ func before_test() -> void:
 
 
 func after_test() -> void:
+	AiActRecorder.rules_epoch = _old_epoch
 	GraphicsSettings.enforce_movement_limit = _old_limit
 	CoreActivation.reset_all(_main)
 	E2EBoot.free_stray_root_nodes(get_tree(), _before)
@@ -340,3 +343,317 @@ func test_interrupt_landing_when_removing_loading_or_disconnecting(interruption:
 	assert_bool(CoreActivation.session_open(u.unit_id)).is_false()
 	assert_array(resumed).is_empty()
 	assert_bool(u.unit_properties.has("teleport_to")).is_false()
+
+
+# === A joined unit: each member by his own rule (rules epoch 249) ===
+
+## Two squad models at 0 and -2 inches, the Hero at 2 inches: one unit, and only `bearer` has Ethereal.
+func _joined(bearer: String, other := "") -> Array:
+	AiActRecorder.rules_epoch = AiActRecorder.EPOCH_JOINED_EXTRA_MOVES
+	var squad := E2EBoot.make_unit(_main.object_manager, 1, "Squad", [Vector3.ZERO, Vector3(0, 0, -2 * INCH)])
+	var hero := E2EBoot.make_unit(_main.object_manager, 1, "Captain", [Vector3(2 * INCH, 0, 0)])
+	var n := 7200
+	for u: GameUnit in [squad, hero]:
+		for m: ModelInstance in u.models:
+			n += 1
+			m.node.set_meta("network_id", n)
+		u.source_type = "opr"
+		u.source_data = OPRApiClient.OPRUnit.new()
+		var named := u.get_name() == bearer
+		var book := "halflings" if other == "Teleport" and not named else "shadow_stalkers"   # a book that knows the rule
+		u.unit_properties.merge({"game_system": "aof", "faction_folder": book, "special_rules": ["Ethereal"] if named else ([] if other.is_empty() else [other])}, true)
+		_main.opr_army_manager.game_units[u.unit_id] = u
+	EquipmentDistributor.attach_hero_to_unit(hero, squad)
+	var foe := _unit(2, "Guard", Vector3(-9 * INCH, 0, 0), "aof")
+	assert_object(foe).is_not_null()
+	SoloHarness.controller(_main)
+	return [squad, hero]
+
+
+func _spots(u: GameUnit) -> Array:
+	return u.models.map(func(m): return Vector2(m.node.global_position.x, m.node.global_position.z) / INCH)
+
+
+func _said(part: String) -> int:
+	return _main.battle_log.entries().filter(func(e: Dictionary) -> bool: return str(e.text).contains(part)).size()
+
+
+var _space_seen := {}
+var _texts_seen := []
+
+
+## Press Later (at a start) or Skip (at the end), whichever ring shows up.
+func _decline(word: String) -> void:
+	if _main.get_node_or_null("TeleportLanding") == null:
+		return
+	_asked = true
+	_texts_seen = _main.find_children("*", "Label", true, false).filter(func(l): return l.is_visible_in_tree()).map(func(l): return l.text)
+	SoloHarness.press_deploy_ui_button(_main, word)
+
+
+## The player's two clicks on the ring that shows up: `apart` first (refused, if given), then `to`.
+func _land(shown: int, to: Vector2, apart: Variant = null) -> void:
+	var ghost := _main.get_node_or_null("TeleportLanding") as PlacementGhost
+	if ghost == null:
+		return
+	_asked = true
+	_space_seen = ghost._space.duplicate()
+	_texts_seen = _main.find_children("*", "Label", true, false).filter(func(l): return l.is_visible_in_tree()).map(func(l): return l.text)
+	assert_int(ghost._shape.size()).override_failure_message("models in the ghost").is_equal(shown)
+	if apart != null:
+		_click(Vector3(apart.x, 0, apart.y) * INCH)
+		assert_bool(ghost.is_queued_for_deletion()).override_failure_message("a landing that leaves the unit apart went through").is_false()
+	_click(Vector3(to.x, 0, to.y) * INCH)
+	if not ghost.is_queued_for_deletion():
+		ghost._finish(false)
+
+
+func test_only_the_hero_who_has_ethereal_is_set_down_and_not_away_from_his_squad() -> void:
+	var pair := _joined("Captain")
+	var squad: GameUnit = pair[0]
+	var hero: GameUnit = pair[1]
+	var stood := _spots(squad)
+	_land.call_deferred(1, Vector2(0, 1.9), Vector2(6, 0))
+	await _main.radial_menu_controller.card_start_activation(squad)
+	await _runner.simulate_frames(2)
+	assert_bool(_asked).override_failure_message("the Hero's own Ethereal was not offered").is_true()
+	assert_bool(_texts_seen.any(func(t): return str(t).contains("-6\" movement for Captain"))).override_failure_message("who pays is not named").is_true()
+	assert_array(_spots(squad)).override_failure_message("the squad went along").is_equal(stood)
+	assert_float((_spots(hero)[0] as Vector2).distance_to(Vector2(0, 1.9))).is_less(0.05)
+	assert_int(_said("would not stand together there")).is_equal(1)
+	assert_int(_said("Captain is set down, Squad stays")).is_equal(1)
+	assert_bool(hero.unit_properties.has("teleport_used_this_activation")).is_true()
+	assert_bool(squad.unit_properties.has("teleport_used_this_activation")).is_false()
+	# a landing at the start commits the activation, as it does for a whole unit: there is no Cancel
+	assert_bool(CoreActivation.can_cancel(squad.unit_id)).is_false()
+	# a load or a lost connection opens the same activation again: no second landing for the Hero, and he still pays
+	CoreActivation.close_session(_main, squad.unit_id)
+	_asked = false
+	_land.call_deferred(1, Vector2(0, 3))
+	assert_bool(await TeleportLanding.offer(_main, squad, [], {})).is_false()
+	await _runner.simulate_frames(2)
+	assert_bool(_asked).override_failure_message("the Hero was asked for a second landing").is_false()
+	assert_int(_said("Captain has landed in this activation already")).is_equal(1)
+	assert_float((_spots(hero)[0] as Vector2).distance_to(Vector2(0, 1.9))).is_less(0.05)
+	assert_bool(hero.unit_properties.has("teleport_used_this_activation")).is_true()
+	assert_bool(squad.unit_properties.has("teleport_used_this_activation")).is_false()
+
+
+func test_the_squads_ethereal_leaves_the_hero_where_he_stands_at_the_end() -> void:
+	var pair := _joined("Squad")
+	var squad: GameUnit = pair[0]
+	var hero: GameUnit = pair[1]
+	hero.unit_properties["teleport_activation"] = AiActRecorder.activation_serial   # left over from an earlier activation
+	_answer.call_deferred("Ethereal", 6, true, true)
+	await _main.radial_menu_controller.card_start_activation(squad)
+	await _runner.simulate_frames(2)
+	assert_bool(hero.unit_properties.has("teleport_activation")).override_failure_message("the Hero still pays for an old landing").is_false()
+	# a start that set nobody down keeps its Cancel, and the Cancel takes back what was stamped in the activation
+	squad.unit_properties.merge({"teleport_used_this_activation": true, "teleport_to": Vector2.ZERO}, true)
+	CoreActivation.cancel(_main, squad)
+	await _runner.simulate_frames(2)
+	assert_bool(CoreActivation.session_open(squad.unit_id)).is_false()
+	for key in ["teleport_used_this_activation", "teleport_to"]:
+		assert_bool(squad.unit_properties.has(key)).override_failure_message("Cancel left the mark %s" % key).is_false()
+	_answer.call_deferred("Ethereal", 6, true, true)
+	await _main.radial_menu_controller.card_start_activation(squad)
+	await _runner.simulate_frames(2)
+	_asked = false
+	_main.object_manager.set_movement_cap(ObjectManager.MovementCap.ADVANCE)
+	_land.call_deferred(2, Vector2(4, -1))
+	await _main.radial_menu_controller.card_end_activation(squad)
+	await _runner.simulate_frames(2)
+	assert_bool(_asked).is_true()
+	assert_float((_spots(squad)[0] as Vector2).distance_to(Vector2(4, 0))).is_less(0.05)
+	assert_float((_spots(squad)[1] as Vector2).distance_to(Vector2(4, -2))).is_less(0.05)
+	assert_float((_spots(hero)[0] as Vector2).distance_to(Vector2(2, 0))).override_failure_message("the Hero went along").is_less(0.05)
+	assert_int(_said("Squad is set down, Captain stays")).is_equal(1)
+
+
+func test_after_the_heros_landing_only_the_squad_jumps_by_its_own_teleport() -> void:
+	var pair := _joined("Captain", "Teleport")
+	var squad: GameUnit = pair[0]
+	var hero: GameUnit = pair[1]
+	_land.call_deferred(1, Vector2(0, 1.9))
+	await _main.radial_menu_controller.card_start_activation(squad)
+	await _runner.simulate_frames(2)
+	var hero_at := _spots(hero)
+	_asked = false
+	_main.object_manager.set_movement_cap(ObjectManager.MovementCap.ADVANCE)
+	assert_str(CoreActivation.member_teleport_rule(squad)).is_equal("Teleport")
+	_land.call_deferred(2, Vector2(1, -1))
+	await _main.radial_menu_controller.card_end_activation(squad)
+	await _runner.simulate_frames(2)
+	assert_bool(_asked).is_true()
+	assert_array(_space_seen.get("who", [])).is_equal([squad.unit_id])
+	assert_float((_space_seen.from as Vector2).distance_to(Vector2(0, -INCH))).override_failure_message("the ring is not the squad's").is_less(0.001)
+	assert_array(_spots(hero)).override_failure_message("the Hero jumped a second time").is_equal(hero_at)
+	assert_float((_spots(squad)[0] as Vector2).distance_to(Vector2(1, 0))).is_less(0.05)
+	assert_bool(hero.unit_properties.has("teleport_activation")).override_failure_message("the Hero keeps the price past the end").is_false()
+
+
+func test_a_squad_that_falls_after_the_heros_landing_gives_him_no_second_one() -> void:
+	var squad: GameUnit = _joined("Captain")[0]
+	_land.call_deferred(1, Vector2(0, 1.9))
+	await _main.radial_menu_controller.card_start_activation(squad)
+	await _runner.simulate_frames(2)
+	for m in squad.models:
+		m.is_alive = false
+	_asked = false
+	_decline.call_deferred("Skip")
+	await _main.radial_menu_controller.card_end_activation(squad)
+	await _runner.simulate_frames(2)
+	assert_bool(_asked).override_failure_message("the Hero got a second landing").is_false()
+
+
+func test_a_fallen_squad_is_measured_from_its_first_survivor() -> void:
+	var pair := _joined("nobody", "Teleport")
+	var squad: GameUnit = pair[0]
+	var hero: GameUnit = pair[1]
+	hero.unit_properties.merge({"faction_folder": "halflings", "special_rules": ["Teleport"]}, true)
+	hero.models[0].node.global_position = Vector3.ZERO
+	var second := E2EBoot.make_unit(_main.object_manager, 1, "Herald", [Vector3(2 * INCH, 0, 0)])
+	second.models[0].node.set_meta("network_id", 7299)
+	second.source_type = "opr"
+	second.source_data = OPRApiClient.OPRUnit.new()
+	second.unit_properties.merge({"game_system": "aof", "faction_folder": "halflings", "special_rules": []}, true)
+	_main.opr_army_manager.game_units[second.unit_id] = second
+	EquipmentDistributor.attach_hero_to_unit(second, squad)
+	for m in squad.models:
+		m.is_alive = false
+	var session := {}
+	_land.call_deferred(2, Vector2(2, 0), Vector2(3.5, 0))   # 3.5" from the first Hero is out of reach
+	assert_bool(await TeleportLanding.offer(_main, squad, [{"t": "intent", "kind": AiDecision.Action.ADVANCE}], session)).is_true()
+	var spots: Dictionary = session.landing.spots
+	assert_float((spots[7299] as Vector2).x).override_failure_message("both move by 2 inches").is_equal_approx(4 * INCH, 0.001)
+
+
+func test_a_fallen_squad_is_asked_by_its_first_survivor_alone() -> void:
+	var squad: GameUnit = _joined("nobody")[0]
+	var second := E2EBoot.make_unit(_main.object_manager, 1, "Herald", [Vector3(-2 * INCH, 0, 0)])
+	second.models[0].node.set_meta("network_id", 7299)
+	second.source_type = "opr"
+	second.source_data = OPRApiClient.OPRUnit.new()
+	second.unit_properties.merge({"game_system": "aof", "faction_folder": "shadow_stalkers", "special_rules": ["Ethereal"]}, true)
+	_main.opr_army_manager.game_units[second.unit_id] = second
+	EquipmentDistributor.attach_hero_to_unit(second, squad)
+	for m in squad.models:
+		m.is_alive = false
+	assert_bool(TeleportLanding.may_offer(_main, squad)).is_false()
+	_land.call_deferred(1, Vector2(0, 3))
+	assert_bool(await TeleportLanding.offer(_main, squad, [], {})).is_false()
+
+
+func test_a_hero_who_has_not_used_his_ethereal_cannot_walk_and_jump(other: String, test_parameters := [[""], ["Teleport"]]) -> void:
+	var pair := _joined("Captain", other)
+	var squad: GameUnit = pair[0]
+	var hero: GameUnit = pair[1]
+	assert_str(CoreActivation.member_teleport_rule(squad)).is_equal(other)
+	_decline.call_deferred("Later")
+	await _main.radial_menu_controller.card_start_activation(squad)
+	await _runner.simulate_frames(2)
+	_main.object_manager.set_movement_cap(ObjectManager.MovementCap.ADVANCE)
+	var walked := []
+	for m in squad.models + hero.models:
+		m.node.global_position += Vector3.RIGHT * 6 * INCH
+		walked.append({"node": m.node, "inches": 6.0})
+	await SoloHarness.drop(_main, walked)
+	assert_bool(CoreActivation.place(_main, squad, AiDecision.Action.ADVANCE, {}).ok).is_true()
+	_asked = false
+	_decline.call_deferred("Skip")
+	await _main.radial_menu_controller.card_end_activation(squad)
+	await _runner.simulate_frames(2)
+	assert_bool(_asked).override_failure_message("a landing was offered that the Hero cannot pay for").is_false()
+	assert_int(_said("allowance is 0.0")).is_equal(1)
+
+
+func test_a_landing_keeps_every_model_on_the_table() -> void:
+	SoloHarness.controller(_main)
+	var edge: float = _main.solo_controller._table_half_extents().x / INCH
+	var u := E2EBoot.make_unit(_main.object_manager, 1, "Rank", [Vector3((edge - 5) * INCH, 0, 0), Vector3((edge - 3) * INCH, 0, 0)])
+	u.models[0].node.set_meta("network_id", 7301)
+	u.models[1].node.set_meta("network_id", 7302)
+	u.source_type = "opr"
+	u.source_data = OPRApiClient.OPRUnit.new()
+	u.unit_properties.merge({"game_system": "aof", "faction_folder": "shadow_stalkers", "special_rules": ["Ethereal"]}, true)
+	_main.opr_army_manager.game_units[u.unit_id] = u
+	_unit(2, "Guard", Vector3.LEFT * 9 * INCH, "aof")
+	_land.call_deferred(2, Vector2(edge - 2.5, 0), Vector2(edge - 1, 0))   # the first click puts a model over the edge
+	await _main.radial_menu_controller.card_start_activation(u)
+	await _runner.simulate_frames(2)
+	assert_float((_spots(u)[1] as Vector2).x).is_equal_approx(edge - 1.5, 0.05)
+
+
+## Ask the open ring whether the unit may stand at each of these points, then close it unanswered.
+func _probe(points: Array, seen: Array) -> void:
+	var ghost := _main.get_node_or_null("TeleportLanding") as PlacementGhost
+	if ghost == null:
+		return
+	for p: Vector3 in points:
+		ghost._cursor = p
+		seen.append(ghost.is_valid_now())
+	ghost._finish(false)
+
+
+## `metres` from the right table edge for each model; the first base flush with it, a 1" jump along the edge.
+func _at_the_edge(base_mm: int, metres: Array, centres: Array) -> Array:
+	SoloHarness.controller(_main)
+	var edge: float = _main.solo_controller._table_half_extents().x
+	var u := E2EBoot.make_unit(_main.object_manager, 1, "Rank", metres.map(func(d): return Vector3(edge - d, 0, 0)))
+	for i in u.models.size():
+		u.models[i].node.set_meta("network_id", 7301 + i)
+	u.source_type = "opr"
+	u.source_data = OPRApiClient.OPRUnit.new()
+	u.unit_properties.merge({"game_system": "aof", "faction_folder": "shadow_stalkers", "special_rules": ["Ethereal"], "base_size_round": base_mm}, true)
+	_main.opr_army_manager.game_units[u.unit_id] = u
+	_unit(2, "Guard", Vector3.LEFT * 9 * INCH, "aof")
+	var seen := []
+	_probe.call_deferred(centres.map(func(d): return Vector3(edge - d, 0, INCH)), seen)
+	await TeleportLanding.offer(_main, u, [], {})
+	return seen
+
+
+func test_a_base_flush_with_the_edge_may_jump_along_it() -> void:
+	assert_array(await _at_the_edge(32, [0.0161, 0.0661], [0.0411, 0.0401])).is_equal([true, false])
+
+
+func test_a_wide_base_that_hangs_over_the_edge_is_refused() -> void:
+	assert_array(await _at_the_edge(50, [0.075], [0.021, 0.026])).is_equal([false, true])
+
+
+func _marks(u: GameUnit) -> Array:
+	return ["teleport_used_this_activation", "teleport_activation", "teleport_to"].map(func(k): return u.unit_properties.get(k))
+
+
+func test_an_online_guest_and_a_computer_unit_get_no_half_offer() -> void:
+	var pair := _joined("Squad")
+	var squad: GameUnit = pair[0]
+	var hero: GameUnit = pair[1]
+	var kept: Node = _main.network_manager
+	var guest: WireNet = auto_free(WireNet.new())
+	var home := (squad.models + hero.models).map(func(m): return m.node.global_position)
+	for seat: String in ["guest", "computer"]:
+		_main.network_manager = guest if seat == "guest" else kept
+		_main.solo_ai_slots = {} if seat == "guest" else {1: true}
+		var seen := []
+		for epoch: int in [AiActRecorder.EPOCH_JOINED_EXTRA_MOVES - 1, AiActRecorder.EPOCH_JOINED_EXTRA_MOVES]:
+			AiActRecorder.rules_epoch = epoch
+			for tape: Array in [[], [{"t": "intent", "kind": AiDecision.Action.ADVANCE}]]:
+				var all: Array = squad.models + hero.models
+				for i in all.size():
+					all[i].node.global_position = home[i]
+				for u: GameUnit in pair:
+					for key in ["teleport_used_this_activation", "teleport_activation", "teleport_to", "start_landing"]:
+						u.unit_properties.erase(key)
+				if tape.is_empty():   # a mark from an earlier activation: the start clears it on these seats too
+					hero.unit_properties["teleport_used_this_activation"] = true
+				var session := {}
+				_land.call_deferred(3, Vector2(0, 3))
+				await TeleportLanding.offer(_main, squad, tape, session)
+				await _runner.simulate_frames(2)
+				assert_bool(tape.size() != 1).override_failure_message("%s: no landing at the end" % seat).is_true()
+				seen.append(var_to_bytes([tape, _spots(squad), _spots(hero), _marks(squad), _marks(hero), session.get("landing", {}).get("spots", {})]))
+				assert_bool(hero.unit_properties.get("teleport_used_this_activation", false)).override_failure_message(seat).is_false()
+		assert_bool(seen[0] == seen[2]).override_failure_message("%s: the start landing differs" % seat).is_true()
+		assert_bool(seen[1] == seen[3]).override_failure_message("%s: the tape differs" % seat).is_true()
+	_main.network_manager = kept

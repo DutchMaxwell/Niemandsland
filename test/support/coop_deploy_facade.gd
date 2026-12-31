@@ -15,6 +15,19 @@ static func begin_deploy_side(main: Node, ai_edge: Variant = "neg_z") -> void:
 	await main._solo_deploy_begin_side(ai_edge)
 
 
+static func start_deploy_side(main: Node, ai_edge: Variant = "neg_z") -> void:
+	main._solo_deploy_fsm = {
+		"phase": "side",
+		"winner_is_ai": true,
+		"human_out": false,
+		"human_scouts": PackedStringArray(),
+		"w": 72.0,
+		"d": 48.0,
+		"seed": 7,
+	}
+	main._solo_deploy_begin_side(ai_edge)
+
+
 static func deploy_fsm(main: Node) -> Dictionary:
 	return main._solo_deploy_fsm
 
@@ -85,3 +98,8 @@ static func wire_ready_taken_back(main: Node, net: Node) -> void:
 
 static func ready_asked_again(main: Node) -> String:
 	return str(main._ready_asked_again)
+
+
+## The host records `seat` as done with its deployment step.
+static func close_seat(main: Node, seat: int) -> void:
+	main._coop_close_seat(seat)

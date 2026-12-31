@@ -439,19 +439,76 @@ fn by_hand(t: &Terrain, board: &(State, Vec<UnitStatic>), drags: &[(usize, [f64;
     }).collect()
 }
 
-/// Two models walk through a forest and a base each. The way of the first is looked for while the second still goes through the forest,
-/// which holds both to 6", so none is found. The player sees one for each, 10.8" long, and draws them in three straight drags a model.
+/// A wood at x 0 to 3, z -3 to 0, and two models 1.4" before it.
+fn at_a_wood(foes: &[[f64; 2]], z: [f64; 2]) -> ((State, Vec<UnitStatic>), Terrain) {
+    let mut board = table(foes, &[]);
+    pair(&mut board, [-1.4, z[1]]);
+    board.0.positions[0][0] = [-1.4 * IN2M, 0.0, z[0] * IN2M];
+    (board, Terrain::build(&PlainTerrain { cells: vec![[15.0, 14.0, f64::from(FOREST)]], cell_params: GRID, ..Default::default() }))
+}
+
+/// What the two are told for a Rush 5.8" straight ahead, and their ways in inches: the same with the lines of the drag and without.
+fn ahead((board, wood): &((State, Vec<UnitStatic>), Terrain)) -> (Check, Vec<Vec<[f64; 2]>>) {
+    let from = &board.0.positions[0];
+    let drop = Drop { mode: RUSH, placed: from.iter().map(|p| [p[0] + 5.8 * IN2M, 0.0, p[2]]).collect(), ..Default::default() };
+    let trails = from.iter().zip(&drop.placed).map(|(a, b)| vec![[a[0], a[2]], [b[0], b[2]]]).collect();
+    let told = |drop: &Drop| check_move_ways(&board.1, &board.0, 0, seams(NEW), wood, drop, true);
+    let (check, ways) = told(&drop);
+    assert_eq!(told(&Drop { trails, ..drop }), (check.clone(), ways.clone()));
+    (check, ways.iter().map(|w| w.iter().map(|q| q.map(|v| v / IN2M)).collect()).collect())
+}
+
+/// Two models walk through a wood and a base each. While one of them goes through the wood it holds both to 6", so each is looked for a way
+/// with the other one standing: both go round the wood, on their own side. Drawn by hand, three straight drags a model, it stands too.
 #[test]
-fn a_way_the_search_does_not_find_can_be_drawn_by_hand() {
-    let mut board = table(&[[1.5, 0.5], [1.5, -1.5]], &[]);
-    pair(&mut board, [-1.4, -1.5]);
-    board.0.positions[0][0] = [-1.4 * IN2M, 0.0, 0.5 * IN2M];
-    let wood = Terrain::build(&PlainTerrain { cells: vec![[15.0, 14.0, f64::from(FOREST)]], cell_params: GRID, ..Default::default() });
-    let placed = [0.5, -1.5].map(|z| [4.4 * IN2M, 0.0, z * IN2M]).to_vec();
-    let straight = check_move_ways(&board.1, &board.0, 0, seams(NEW), &wood, &Drop { mode: RUSH, placed, ..Default::default() }, true);
-    assert_eq!(straight, (Check::Refused { reason: barred("b") }, vec![]));
+fn two_models_go_round_a_wood_each() {
+    let foes = [[1.5, 0.5], [1.5, -1.5]];
+    let both = at_a_wood(&foes, [0.5, -1.5]);
+    let (check, ways) = ahead(&both);
+    let Check::Ok { lines } = check else { panic!("{check:?}") };
+    assert_eq!(texts(&lines), [round("b")]);
+    assert!(ways.iter().all(|way| (6.5..12.01).contains(&length(way)) && gap(way, &foes) > 0.999), "{ways:?}");
     let drags = [(0, [-1.4, 3.0]), (0, [4.4, 3.0]), (0, [4.4, 0.5]), (1, [-1.4, -4.0]), (1, [4.4, -4.0]), (1, [4.4, -1.5])];
-    assert_eq!(by_hand(&wood, &board, &drags), vec![Ok(vec![]); 6]);
+    assert_eq!(by_hand(&both.1, &both.0, &drags), vec![Ok(vec![]); 6]);
+}
+
+/// The first model has a way of 5.8" through the wood, its mate only one of 10" round it. So the first one goes round it as well: in the
+/// wood it would hold both to 6".
+#[test]
+fn a_model_leaves_the_wood_for_its_mate() {
+    let went = |foes: &[[f64; 2]], z: [f64; 2]| {
+        let (check, ways) = ahead(&at_a_wood(foes, z));
+        assert!(matches!(check, Check::Ok { .. }), "{check:?}");
+        ways.iter().map(|w| length(w)).collect::<Vec<_>>()
+    };
+    let alone = went(&[[1.5, 2.6]], [0.5, -9.0]);
+    assert!((5.8..6.0).contains(&alone[0]), "{alone:?}");
+    let both = went(&[[1.5, 2.6], [1.5, -2.2], [1.5, -3.5]], [0.5, -2.2]);
+    assert!(both.iter().all(|w| (9.5..12.01).contains(w)), "{both:?}");
+}
+
+/// The mate has nobody in his way and walks through the wood as drawn: that holds both to 6", and the unit in the way is named.
+#[test]
+fn a_mate_in_the_wood_holds_the_way_round_to_six_inches() {
+    assert_eq!(ahead(&at_a_wood(&[[1.5, 0.5]], [0.5, -2.5])), (Check::Refused { reason: barred("b") }, vec![]));
+}
+
+/// Two of five have their ways round the wood, the last one stands in a lane between two walls and cannot pass "bh": that unit is named,
+/// not the one the others go round.
+#[test]
+fn the_unit_that_is_in_the_way_at_the_end_is_named() {
+    let lane = |friends: &[[f64; 2]]| {
+        let mut board = table(&[[1.5, 0.5], [1.5, -1.5]], friends);
+        board.0.positions[0] = [0.5, -1.5, 2.5, 4.5, 6.5].map(|z| [-1.4 * IN2M, 0.0, z * IN2M]).to_vec();
+        board.0.alive[0] = 5;
+        board.0.wounds[0] = vec![1; 5];
+        Rc::make_mut(&mut board.0.radii)[0] = vec![R * IN2M; 5];
+        let walls = [5.5, 7.5].map(|z| [[-15.0 * IN2M, z * IN2M], [15.0 * IN2M, z * IN2M]]).to_vec();
+        let cells = vec![[15.0, 14.0, f64::from(FOREST)]];
+        ahead(&(board, Terrain::build(&PlainTerrain { walls, cells, cell_params: GRID, ..Default::default() }))).0
+    };
+    assert!(matches!(lane(&[]), Check::Ok { .. }), "{:?}", lane(&[]));
+    assert_eq!(lane(&[[1.5, 6.5]]), Check::Refused { reason: barred("bh") });
 }
 
 /// Strider steps out of a wood beside a cliff: the short side is shut by the cliff, the wood holds nobody back, and the long side is

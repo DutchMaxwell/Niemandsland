@@ -254,6 +254,21 @@ func test_a_landing_at_the_start_counts_after_a_load(seat: String, dx_in: float,
 	AiActRecorder.activation_serial = counted
 
 
+## Sort Table puts the unit back as imported: its next start in this round is asked for a landing again, and nothing is paid for the first.
+func test_a_sort_forgets_the_landing() -> void:
+	var u := await _imported_phantoms("H")
+	assert_bool(await _t.start_and_land(u, 3.0)).override_failure_message("fixture: no ring:\n" + "\n".join(_t.lines)).is_true()
+	assert_dict(CoreActivation.bands(_t.main, u)).is_equal({"advance": 0.0, "rush": 6.0, "charge": 6.0})
+	_t.main.object_manager.sort_table(false)
+	await get_tree().create_timer(2.0).timeout
+	for mark: String in ["start_landing", "teleport_used_this_activation", "teleport_activation", "teleport_to"]:
+		assert_bool(u.unit_properties.has(mark)).override_failure_message(mark + " stands").is_false()
+	u.models[0].node.global_position = Vector3(-20.0 * INCH, u.models[0].node.global_position.y, 0.0)
+	SoloHarness.press_deploy_ui_button.call_deferred(_t.main, "Later")
+	assert_bool(await _t.start(u)).override_failure_message("\n".join(_t.lines)).is_true()
+	assert_dict(CoreActivation.bands(_t.main, u)).override_failure_message("\n".join(_t.lines)).is_equal({"advance": 6.0, "rush": 12.0, "charge": 12.0})
+
+
 ## A guest's unit lands as its activation begins. The host knows it from the guest's messages alone, and saves: the same. The guest's link
 ## may break after any of them. The mark goes out before the place. With the mark alone the unit stands where it was and is asked again;
 ## with both it has landed, also when the host has not heard of the start yet. The same for a landing of 0.05 in.

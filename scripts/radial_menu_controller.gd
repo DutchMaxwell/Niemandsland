@@ -25,6 +25,7 @@ var undo_manager: UndoManager = null
 ## Reference to the OPR army manager
 var army_manager: OPRArmyManager = null
 var match_finished: Callable = func() -> bool: return false
+var places_at_cursor := DisplayServer.get_name() != "headless"   # without a screen a unit gets out at the first free spot
 var copy_refuses: Callable = func() -> bool: return false   # set by main: this table is only to look at, the player is told so
 
 ## Reference to OPR stats tooltip
@@ -643,9 +644,12 @@ func _on_action_selected(action_id: String, context: Dictionary) -> void:
 		"revive_selected":
 			_revive_selected_dead(context)
 		"disembark":
-			var leaving := context.get("disembark_unit") as GameUnit
-			if not _refuse_computers_passenger(leaving) and await _solo_activation_rules(leaving, "disembark"):
-				_disembark_unit(leaving)
+			var rider := context.get("disembark_unit") as GameUnit
+			if not _refuse_computers_passenger(rider) and await _solo_activation_rules(rider, "disembark"):
+				if RegimentExitTable.is_block(army_manager, rider):   # a block is placed as a whole, from this menu too
+					_begin_disembark_ghost(rider)
+				else:
+					_disembark_unit(rider)
 		"stay_embarked":
 			_stay_embarked(context.get("disembark_unit") as GameUnit)
 		"delete_unit":
@@ -1014,6 +1018,8 @@ func _solo_activation_rules(unit: GameUnit, commit := "") -> bool:
 	if main_node != null and main_node.has_method("core_door_refused") and main_node.call("core_door_refused", unit):
 		return false
 	if commit != "":
+		if RegimentExitTable.no_room(main_node, unit, army_manager.transport_of(unit)):   # it stays aboard: nothing begins, nothing is spent
+			return false
 		CoreActivation.note_commit(main_node, unit, commit)   # one-core P3 step 68 (O16): the unit leaves its transport - Cancel is gone
 	if main_node != null and main_node.has_method("begin_activation"):
 		await main_node.call("begin_activation", unit)
@@ -1711,6 +1717,7 @@ func _on_loose_model_dead_changed(node: Node3D, dead: bool) -> void:
 		_clear_unit_status_tokens(node, gu)
 	else:
 		_redraw_unit_tokens(gu)
+	_update_caster_marker(gu)
 
 
 func _update_wound_marker(model: ModelInstance) -> void:
@@ -1745,17 +1752,25 @@ func _on_casts_changed(unit: GameUnit, _new_casts: int) -> void:
 		network_manager.broadcast_unit_casts(unit)
 
 
-## Updates or creates a caster point marker (purple disc) next to a unit's first model.
+## Updates or creates the caster point marker (purple disc) on the chosen Caster Group model, or the first model of
+## every other caster unit.
 func _update_caster_marker(unit: GameUnit) -> void:
 	if unit.models.is_empty():
 		return
 
-	var model = unit.models[0]
-	if not model.node or not is_instance_valid(model.node):
-		return
-
 	var is_active = unit.is_caster()
-	_update_token(model.node, unit, "CasterMarker", is_active, unit.casts_current)
+	var chosen: ModelInstance = null
+	if is_active and unit.caster_group_eligible():
+		chosen = CasterGroupPick.bearer_model(unit)
+	if is_active and (chosen == null or chosen.node == null or not is_instance_valid(chosen.node)):
+		var alive := unit.get_alive_models()
+		chosen = alive[0] if not alive.is_empty() else null
+	for model in unit.models:
+		if model.node and is_instance_valid(model.node) and model != chosen:
+			_update_token(model.node, unit, "CasterMarker", false)
+	if not is_active or chosen == null or not chosen.node or not is_instance_valid(chosen.node):
+		return
+	_update_token(chosen.node, unit, "CasterMarker", true, unit.casts_current)
 
 
 ## Public method to initialize caster marker for a unit after import.
@@ -1906,6 +1921,13 @@ func _on_boundary_gained(game_unit: GameUnit) -> void:
 		if model.node and is_instance_valid(model.node):
 			_clear_unit_status_tokens(model.node, game_unit)
 	_redraw_unit_tokens(game_unit)
+
+
+## Sort Table has reset `game_unit`: no status, wound or marker is left to show, on its boundary or on a figure.
+func take_discs_off(game_unit: GameUnit) -> void:
+	for node: Variant in [_get_unit_token_node(game_unit)] + game_unit.models.map(func(m: ModelInstance) -> Variant: return m.node):
+		if is_instance_valid(node):
+			_clear_unit_status_tokens(node, game_unit)
 
 
 ## Removes every active unit-wide token from a node (boundary container OR a model
@@ -2390,6 +2412,7 @@ func _update_token(model_node: Node3D, unit: GameUnit, marker_name: String, is_a
 		_reposition_all_tokens(model_node, unit, marker_name)
 	else:
 		_reposition_all_tokens(model_node, unit)
+	PhotoView.mark_tree(existing_marker)
 
 
 # ===== Marker Dialog Network Broadcasts =====
@@ -2770,6 +2793,7 @@ func _render_special_weapon_ring(model: ModelInstance) -> void:
 			_create_ring_divider(ring_root, base_radius - band, base_radius, center - seg / 2.0, divider_color)
 
 	model.node.add_child(ring_root)
+	PhotoView.mark_tree(ring_root)
 
 
 ## Colour of a unit's bases (player colour), used so the ring matches the base.
@@ -3079,8 +3103,11 @@ func _begin_disembark_ghost(unit: GameUnit) -> void:
 		return
 	if not _transport_activation_open(unit, "disembark"):
 		return
-	if DisplayServer.get_name() == "headless":
+	if not places_at_cursor:
 		_disembark_unit(unit)
+		return
+	if RegimentExitTable.is_block(army_manager, unit):
+		_hang_block(unit, tr)
 		return
 	var spots: Array = army_manager.disembark_positions(tr, unit)
 	if spots.is_empty():
@@ -3139,12 +3166,45 @@ func _begin_disembark_ghost(unit: GameUnit) -> void:
 	var ghost := PlacementGhost.new()
 	add_child(ghost)
 	ghost.begin(shape, PlacementGhost.circle_zone(zone_c, zone_m), blockers, bounds,
-		func(positions: Array) -> void: _disembark_unit(unit, positions),
-		func() -> void: _transport_log("%s stays inside %s (placement cancelled)" % [
-			str(unit.unit_properties.get("name", "unit")), str(tr.unit_properties.get("name", "transport"))]))
+		func(positions: Array) -> void: _disembark_unit(unit, positions), _stays_inside.bind(unit, tr))
+	ghost.still_stands = _as_opened(unit)
 
 
-func _disembark_unit(unit: GameUnit, override_spots: Array = []) -> void:
+## The placement at the cursor ends without an exit. Nothing is said when the unit is not aboard any more: its transport went meanwhile.
+func _stays_inside(unit: GameUnit, tr: GameUnit) -> void:
+	if army_manager.transport_of(unit) == tr:
+		_transport_log("%s stays inside %s (placement cancelled)" % [unit.get_name(), tr.get_name()])
+
+
+## Asked while `unit`'s way out hangs at the cursor: does the table stand as it stands now? The same transport where it is and living models, the
+## same files of a block, the same round and open activation, a game that still runs at a table this player may change, and no newer placement.
+func _as_opened(unit: GameUnit) -> Callable:
+	var main_node := get_node("/root/Main")
+	var tr := army_manager.transport_of(unit)
+	var lies := func(m: ModelInstance) -> Variant: return m.node.global_transform if is_instance_valid(m.node) else null
+	var now := func() -> Array:
+		var block: Regiment = army_manager.regiments.get(unit.unit_id)
+		return [army_manager.transport_of(unit), tr.get_alive_models().map(lies), block.tray.frontage if block != null and is_instance_valid(block.tray) else 0,
+			army_manager.current_round, CoreActivation.session_open(unit.unit_id), match_finished.call(), main_node.hand_waits(), PlacementGhost.begun,
+			([unit] + unit.get_attached_heroes()).map(func(u: GameUnit) -> Array: return u.get_alive_models())]
+	var opened: Array = now.call()
+	return func() -> bool: return now.call() == opened
+
+
+## An AoF: Regiments block hangs at the cursor as a whole before it gets out. Without room the direct way says so.
+func _hang_block(unit: GameUnit, tr: GameUnit) -> void:
+	var ghost := RegimentExitGhost.new()
+	add_child(ghost)
+	if ghost.hang(get_node("/root/Main"), unit, tr, func(spot: Dictionary) -> void: _disembark_unit(unit, [], spot), _stays_inside.bind(unit, tr)):
+		ghost.still_stands = _as_opened(unit)
+	else:
+		ghost.free()
+		_disembark_unit(unit)
+
+
+## `override_spots`: where loose models were placed. `judged`: where the player placed a block, the core's answer (`RegimentExitTable.judge`).
+## A block never takes the spots of loose models.
+func _disembark_unit(unit: GameUnit, override_spots: Array = [], judged := {}) -> void:
 	if unit == null or army_manager == null:
 		return
 	if _refuse_foreign_activation(unit):
@@ -3154,6 +3214,11 @@ func _disembark_unit(unit: GameUnit, override_spots: Array = []) -> void:
 		return
 	if not _transport_activation_open(unit, "disembark"):
 		return
+	if RegimentExitTable.is_block(army_manager, unit):
+		var main_node := get_node_or_null("/root/Main")
+		override_spots = RegimentExitTable.leave(main_node, unit, tr) if judged.is_empty() else RegimentExitTable.put(main_node, unit, tr, judged)
+		if override_spots.is_empty():
+			return
 	if army_manager.set_unit_embarked(unit, null, false, Vector3.INF, override_spots):
 		var economy := _activation_economy_on()
 		# #209 correction (maintainer rules check): exiting is "any move action" (p.15) and an
@@ -3308,9 +3373,12 @@ func _on_transport_cargo_spilled(transport: GameUnit, spilled: Array) -> void:
 		# NML-957 step 6: this line stays LOCAL — both machines replay the spill through the
 		# wounds sync, so a broadcast copy would arrive twice on every screen (exclusion 1).
 		_transport_log(msg)
+	var main_node := get_node_or_null("/root/Main")
+	var table: Variant = main_node.get("_table_generation") if main_node != null else null
 	for u in spilled:
 		var unit := u as GameUnit
-		if unit == null or _is_ai_unit(unit) or DisplayServer.get_name() == "headless" \
+		if unit == null or _is_ai_unit(unit) or DisplayServer.get_name() == "headless" or RegimentExitTable.is_block(army_manager, unit) \
+				or (main_node != null and main_node.get("_table_generation") != table) \
 				or (network_manager != null and network_manager.is_multiplayer_active() \
 				and int(unit.unit_properties.get("player_id", 1)) != network_manager.get_my_player_slot()):
 			continue
@@ -3371,6 +3439,7 @@ func _offer_spill_ghost(transport: GameUnit, unit: GameUnit) -> void:
 	var tsize: Vector2 = (main_node.table.table_size * 0.3048) if main_node != null and main_node.get("table") != null else Vector2(2000.0, 2000.0)
 	var bounds := Rect2(-tsize.x / 2.0, -tsize.y / 2.0, tsize.x, tsize.y)
 	var state := {"done": false, "pos": []}
+	var table: Variant = main_node.get("_table_generation") if main_node != null else null
 	var ghost := PlacementGhost.new()
 	add_child(ghost)
 	ghost.begin(shape, PlacementGhost.circle_zone(anchor, OPRArmyManager.DISEMBARK_ZONE_IN * 0.0254 + t_r), blockers, bounds,
@@ -3380,8 +3449,8 @@ func _offer_spill_ghost(transport: GameUnit, unit: GameUnit) -> void:
 		func() -> void: state["done"] = true)
 	while not state["done"] and is_inside_tree():
 		await get_tree().process_frame
-	if not is_inside_tree():
-		return   # left the tree (End Battle) — keep the automatic formation
+	if not is_inside_tree() or (main_node != null and main_node.get("_table_generation") != table):
+		return   # left the tree (End Battle), or the table is sorted or replaced: nobody stands beside a wreck — keep the automatic formation
 	if (state["pos"] as Array).is_empty():
 		_transport_log("%s keeps its automatic formation beside the wreck" % str(unit.unit_properties.get("name", "unit")))
 		return

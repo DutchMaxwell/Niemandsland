@@ -3,7 +3,7 @@
 //! rules; the answer comes out as a plain dictionary (lines and landings included).
 use crate::plain;
 use godot::prelude::*;
-use nml_core::activation::{activation_bands, allowance, begin_check, check_move, delta_of, drag_price as core_drag_price, drop_difficult_left, restored_of, step_activation, step_delta, ActStep, CastInput, Check, ConsolidatePlan, DragAsk, Drop, Input, UnitDelta};
+use nml_core::activation::{activation_bands, allowance, begin_check, check_move_ways, delta_of, drag_price as core_drag_price, drop_difficult_left, restored_of, step_activation, step_delta, ActStep, CastInput, Check, ConsolidatePlan, DragAsk, Drop, Input, UnitDelta};
 use nml_core::io::{Seams, SplitShot};
 use nml_core::landing::Landing;
 use nml_core::logline::LogLine;
@@ -664,7 +664,7 @@ pub(crate) fn block_pose(p: Variant) -> Option<nml_core::activation::BlockPose> 
         walk: p.get("walk").and_then(block_pose).map(|w| (w.anchor, w.facing_rad)) })
 }
 
-/// A drop off the table's dictionary: `mode` (int), `positions` (Vector3 per model) and `trails` (per model its path as Vector2,
+/// A drop off the table's dictionary: `mode` (int), `positions` (Vector3 per model), `gone` (optional, `Drop::gone`) and `trails` (per model its path as Vector2,
 /// x = world X, y = world Z, metres; absent or an empty entry = no trail). `pose` (AoF: Regiments, optional): the block's end
 /// pose `{"anchor": Vector3, "facing": float}`, its front edge's centre in world metres and the tray's yaw in radians.
 fn drop_of(d: &VarDictionary) -> Result<Drop, &'static str> {
@@ -674,13 +674,14 @@ fn drop_of(d: &VarDictionary) -> Result<Drop, &'static str> {
     let trails = list("trails").iter_shared().map(trail).collect::<Option<Vec<_>>>();
     let pose = d.get("pose").map(|p| block_pose(p).ok_or("pose needs an anchor (Vector3) and a facing (float)")).transpose()?;
     match (placed, trails) {
-        (Some(placed), Some(trails)) => Ok(Drop { mode: d.get("mode").map_or(0, |m| plain::int(&m)), placed, trails, pose, bounding_in: d.get("bounding_in").map_or_else(StartInches::default, start_inches), exited: d.get("exited").is_some_and(|v| plain::flag(&v)), ..Default::default() }),
+        (Some(placed), Some(trails)) => Ok(Drop { mode: d.get("mode").map_or(0, |m| plain::int(&m)), placed, trails, pose, gone: list("gone").iter_shared().map(|n| plain::int(&n).max(0) as usize).collect(), bounding_in: d.get("bounding_in").map_or_else(StartInches::default, start_inches), exited: d.get("exited").is_some_and(|v| plain::flag(&v)), ..Default::default() }),
         (None, _) => Err("positions are not all Vector3"),
         _ => Err("trails are not all Vector2"),
     }
 }
 
-/// `NmlCore.check_move`: `{"ok": true, "lines"}` or `{"ok": false, "reason"}` for one drop of `unit` (its start is `state`).
+/// `NmlCore.check_move`: `{"ok": true, "lines"}` or `{"ok": false, "reason"}` for one drop of `unit` (its start is `state`). `"ways"` where
+/// a model went round other units: per model its whole trail as it walked it, empty for one that has none.
 pub fn check_of(statics: &[UnitStatic], state: &State, unit: &str, terrain: &Terrain, seams: Seams, drop: &VarDictionary, enforce: bool) -> VarDictionary {
     let Some(&si) = state.roster.index.get(unit) else { return not_ok("unknown unit") };
     if state.aircraft[si] && nml_core::acts::rule_on(seams.rules_epoch, nml_core::acts::EPOCH_199_MARK_GRANTS) {
@@ -699,11 +700,16 @@ pub fn check_of(statics: &[UnitStatic], state: &State, unit: &str, terrain: &Ter
         }
         Err(why) => return not_ok(why),
     };
-    match check_move(statics, state, si, seams, terrain, &drop, enforce) {
+    let (check, ways) = check_move_ways(statics, state, si, seams, terrain, &drop, enforce);
+    match check {
         Check::Ok { lines } => {
             let mut d = VarDictionary::new();
             d.set("ok", true);
             d.set("lines", &lines_of(&lines));
+            if !ways.is_empty() {
+                let way = |w: &Vec<[f64; 2]>| w.iter().map(|q| Vector2::new(q[0] as f32, q[1] as f32)).collect::<PackedVector2Array>();
+                d.set("ways", &ways.iter().map(way).collect::<Array<PackedVector2Array>>());
+            }
             // a block's drop: the ranks it was judged with and whether it turned, for the pose the table keeps of the walk
             if let Some(pose) = drop.pose.filter(|_| nml_core::acts::rule_on(seams.rules_epoch, nml_core::acts::PENDING_EPOCH_AOFR_BLOCK_MOVE)) {
                 let held = nml_core::regiment::walked(state, si, Some(pose));
@@ -831,7 +837,7 @@ pub fn run(statics: &[UnitStatic], state: &State, unit: &str, terrain: &Terrain,
     let mut out = VarDictionary::new();
     let mut next = None;
     match step_activation(statics, state, unit, terrain, seams, t, enforce) {
-        ActStep::NeedRoll { index, faces, kind, count, target, owner, owner_key, caster_slot, caster_model, strike, lines, line_casters, landings } => {
+        ActStep::NeedRoll { index, faces, kind, count, target, owner, owner_key, caster_slot, caster_model, strike, lines, line_casters, landings, cast_over, cast_landings } => {
             out.set("step", "need_roll");
             out.set("index", index as i64);
             out.set("faces", faces as i64);
@@ -852,9 +858,11 @@ pub fn run(statics: &[UnitStatic], state: &State, unit: &str, terrain: &Terrain,
                 out.set("line_casters", &lc);
             }
             out.set("landings", &landings_of(state, &landings));
+            if let Some(over) = cast_over { out.set("cast_over", over as i64); }
+            if let Some(n) = cast_landings { out.set("cast_landings", n as i64); }
         }
         ActStep::Open => out.set("step", "open"),
-        ActStep::NeedChoice { id, options, owner, wounds, deadly, lines, line_casters, landings, parry, payers } => {
+        ActStep::NeedChoice { id, options, owner, wounds, deadly, lines, line_casters, landings, parry, payers, cast_over, cast_landings } => {
             out.set("step", "need_choice");
             out.set("id", id.as_str());
             out.set("wounds", wounds);
@@ -870,6 +878,8 @@ pub fn run(statics: &[UnitStatic], state: &State, unit: &str, terrain: &Terrain,
                 out.set("line_casters", &lc);
             }
             out.set("landings", &landings_of(state, &landings));
+            if let Some(over) = cast_over { out.set("cast_over", over as i64); }
+            if let Some(n) = cast_landings { out.set("cast_landings", n as i64); }
             if !payers.is_empty() {
                 let mut ps = VarArray::new();
                 for (k, n) in &payers {
@@ -900,7 +910,7 @@ pub fn run(statics: &[UnitStatic], state: &State, unit: &str, terrain: &Terrain,
             out.set("step", "cancelled");
             out.set("lines", &lines_of(&lines));
         }
-        ActStep::Done { state: s, lines, line_casters, landings, unported, revived: ids, reanimation_skip, volley_fired, speed_move } => {
+        ActStep::Done { state: s, lines, line_casters, landings, unported, revived: ids, reanimation_skip, volley_fired, speed_move, cast_over, cast_landings } => {
             out.set("step", "done");
             if let Some(kind) = speed_move {
                 out.set("speed_move", kind);
@@ -909,6 +919,8 @@ pub fn run(statics: &[UnitStatic], state: &State, unit: &str, terrain: &Terrain,
                 out.set("volley_fired", volley_fired);
             }
             out.set("lines", &lines_of(&lines));
+            if let Some(over) = cast_over { out.set("cast_over", over as i64); }
+            if let Some(n) = cast_landings { out.set("cast_landings", n as i64); }
             if let Some(lc) = line_casters_of(&line_casters) {
                 out.set("line_casters", &lc);
             }
