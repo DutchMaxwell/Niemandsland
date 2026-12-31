@@ -439,6 +439,55 @@ func test_a_coop_guide_saved_between_two_drops_goes_on() -> void:
 	DirAccess.remove_absolute(ProjectSettings.globalize_path(SAVE))
 
 
+## The host saves with the edge taken and the aura picks open: after the load both tables show that edge and the edited markers.
+func test_a_coop_guide_loaded_at_the_aura_picks_shows_both_the_same_edge_and_markers() -> void:
+	var pair := await _boot_pair()
+	var hmain: Node = pair["hmain"]
+	var gmain: Node = pair["gmain"]
+	for main: Node in [hmain, gmain]:
+		main.solo_ai_slots = {3: true}
+		main.solo_coop_table = true
+	hmain.table.setup_table(Vector2(6, 4))
+	for seat: Array in [[1, 1], [2, 1], [3, 2]]:
+		await _army(hmain, seat[0], seat[1])
+	await get_tree().create_timer(OPRArmyManager.TRAY_DROP_DURATION + 0.3).timeout
+	(hmain.opr_army_manager.get_game_units_for_player(1)[0] as GameUnit).unit_properties.merge(
+		{"special_rules": [RULE], "faction_folder": "dwarf_guilds", "game_system": "gff"}, true)
+	SoloHarness.start(hmain, [3], 1)
+	SoloHarness.instant(hmain)
+	SoloHarness.fast(hmain)
+	DeployFacade.start_deploy_pressed(hmain)
+	await E2EBoot.settle(get_tree(), 4)
+	DeployFacade.deploy_fsm(hmain).merge({"phase": "side", "winner_is_ai": false, "dice": [5, 2]}, true)
+	Sides.flip_zone_colours(hmain, true)   # the players took the other zone
+	RollOff.new(hmain).begin_side(true)
+	await E2EBoot.settle(get_tree(), 4)
+	assert_object(hmain.get_node_or_null("AuraPickPanel")).override_failure_message("fixture: no aura panel").is_not_null()
+	var editor: Control = hmain.map_layout_editor
+	hmain.map_layout_btn.pressed.emit()
+	editor.clear_objectives_and_history()
+	editor._add_objective(Vector2(20, 20))
+	editor._on_close_pressed()
+	await E2EBoot.settle(get_tree(), 4)
+	var markers: Array = hmain.terrain_overlay.get_objectives()
+	var flipped: bool = hmain.terrain_overlay.deployment_colors_flipped
+	var edge := SoloController.ai_deploy_edge
+	assert_int(hmain.save_manager.save_game(SAVE)).is_equal(OK)
+
+	DeployFacade.set_deploy_fsm(gmain, {})   # the guest was away
+	var fresh := await _fresh_host(pair["gnet"])
+	SoloController.ai_deploy_edge = ""
+	await SoloHarness.load_file(fresh, SAVE)
+	await get_tree().create_timer(OPRArmyManager.TRAY_DROP_DURATION + 0.3).timeout
+	Sides.push_state_to(fresh, 42)
+	await E2EBoot.settle(get_tree(), 6)
+	assert_str(SoloController.ai_deploy_edge).is_equal(edge)
+	for main: Node in [fresh, gmain]:
+		assert_array(main.terrain_overlay.get_objectives()).is_equal(markers)
+		assert_bool(main.terrain_overlay.deployment_colors_flipped).is_equal(flipped)
+	assert_object(fresh.get_node_or_null("AuraPickPanel")).override_failure_message("the host's open picks").is_not_null()
+	DirAccess.remove_absolute(ProjectSettings.globalize_path(SAVE))
+
 func test_changing_ai_seat_during_deployment_resets_stale_ready_votes() -> void:
 	var pair := await _boot_pair()
 	var hmain: Node = pair["hmain"]
