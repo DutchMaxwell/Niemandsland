@@ -1674,8 +1674,7 @@ func take_remote_round_start_state() -> Dictionary:
 func sync_sort_table(asked_by: int = 0, sorted: bool = true, nr: int = 0) -> void:
 	if is_host or _get_sender() == HOST_PEER_ID:
 		remote_sort_table_received.emit(asked_by, sorted, nr)   # what the hand gives back in there is from before the sort
-		if sorted and not is_host:   # the host counts in its answer
-			table_number.sorts += 1
+		table_number.sorts += int(sorted and not is_host)   # the host counts in its answer
 
 
 ## A guest's Sort Table. False when it does not go out: the link is down.
