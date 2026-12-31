@@ -162,6 +162,7 @@ func _build_preview_ring(model_node: Node3D, range_inches: int) -> void:
 	ring.material_override = mat
 	ring.position = Vector3(0, RING_Y, 0)
 	root.add_child(ring)
+	PhotoView.mark(ring)
 	model_node.add_child(root)
 
 
@@ -188,6 +189,7 @@ func _build_ring(model_node: Node3D, range_inches: int) -> void:
 	ring.material_override = mat
 	ring.position = Vector3(0, RING_Y, 0)
 	root.add_child(ring)
+	PhotoView.mark(ring)
 	model_node.add_child(root)
 
 
@@ -257,6 +259,7 @@ func _label_band(models: Array, range_inches: int, root_name: String) -> void:
 	label.outline_size = LABEL_OUTLINE
 	label.position = offset + Vector3.UP * (RING_Y + 0.02)
 	owner.get_node(root_name).add_child(label)
+	PhotoView.mark(label)
 
 
 func _clear_ring_node(model_node: Node3D) -> void:
