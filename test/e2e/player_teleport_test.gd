@@ -430,7 +430,7 @@ func test_the_squads_ethereal_leaves_the_hero_where_he_stands_at_the_end() -> vo
 	await _main.radial_menu_controller.card_start_activation(squad)
 	await _runner.simulate_frames(2)
 	# a start that set nobody down keeps its Cancel, and the Cancel takes back what was stamped in the activation
-	_main._solo_stamp_teleport(squad, Vector2.ZERO)
+	squad.unit_properties.merge({"teleport_used_this_activation": true, "teleport_to": Vector2.ZERO}, true)
 	CoreActivation.cancel(_main, squad)
 	await _runner.simulate_frames(2)
 	assert_bool(CoreActivation.session_open(squad.unit_id)).is_false()
