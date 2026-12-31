@@ -8931,8 +8931,8 @@ static func start_rows(gu: GameUnit) -> Array:
 ## A block's tray goes first: its figures are its children, it would take them along.
 static func back_rows(gu: GameUnit) -> Array:
 	var exit: Dictionary = (_sessions[gu.unit_id] as Dictionary).get("exit_spots", {})
-	return (_sessions[gu.unit_id].get("start_trays", []) as Array).filter(func(row: Array) -> bool: return is_instance_valid(row[0])) \
-		+ start_rows(gu).map(func(row: Array) -> Array: return [row[0]] + exit.get(row[0], [row[1], row[2]]))
+	var trays := (_sessions[gu.unit_id].get("start_trays", []) as Array).filter(func(row: Array) -> bool: return is_instance_valid(row[0]))
+	return (trays + start_rows(gu)).map(func(row: Array) -> Array: return [row[0]] + exit.get(row[0], row.slice(1)))   # a tray's row also holds its front edge
 
 
 ## Has `gu`'s open activation already made its move by leaving its transport?
@@ -8951,12 +8951,15 @@ static func note_exit(main, gu: GameUnit, transport: GameUnit) -> Dictionary:
 	for row in start_rows(gu):
 		var n: Node3D = row[0]
 		spots[n] = [n.global_position, n.rotation.y]
-	s.merge({"exit_spots": spots, "exit_from": transport}, true)
+	var trays := RegimentTray.trays_of(gu.get_alive_models()).map(_tray_row)   # a block's tray goes back to the exit too
+	s.merge({"exit_spots": trays.reduce(func(all: Dictionary, r: Array) -> Dictionary: return all.merged({r[0]: r.slice(1)}), spots),
+		"exit_from": transport}, true)
 	(s["transcript"] as Array).append({"t": "exited"})
 	for e: Dictionary in s["start_models"]:
 		e["at"] = spots.get(e["model"].node, [e["at"]])[0]
 	var core: Object = (main.solo_controller as SoloController)._core_node_ready()
-	var h: int = core.stand_after_exit(int(s["handle"]), gu.unit_id, PackedVector3Array(spots.values().map(func(p: Array) -> Vector3: return p[0])))
+	var h: int = core.stand_after_exit(int(s["handle"]), gu.unit_id, PackedVector3Array(spots.values().map(func(p: Array) -> Vector3: return p[0])),
+			_block_drop_pose(main, gu))
 	if h != 0:
 		core.release(int(s["handle"]))
 		s["handle"] = h

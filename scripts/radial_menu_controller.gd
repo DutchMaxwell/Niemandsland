@@ -1014,6 +1014,8 @@ func _solo_activation_rules(unit: GameUnit, commit := "") -> bool:
 	if main_node != null and main_node.has_method("core_door_refused") and main_node.call("core_door_refused", unit):
 		return false
 	if commit != "":
+		if RegimentExitTable.no_room(main_node, unit, army_manager.transport_of(unit)):   # it stays aboard: nothing begins, nothing is spent
+			return false
 		CoreActivation.note_commit(main_node, unit, commit)   # one-core P3 step 68 (O16): the unit leaves its transport - Cancel is gone
 	if main_node != null and main_node.has_method("begin_activation"):
 		await main_node.call("begin_activation", unit)
@@ -3088,7 +3090,7 @@ func _begin_disembark_ghost(unit: GameUnit) -> void:
 		return
 	if not _transport_activation_open(unit, "disembark"):
 		return
-	if DisplayServer.get_name() == "headless":
+	if DisplayServer.get_name() == "headless" or RegimentExitTable.is_block(army_manager, unit):   # the ghost hangs loose models only
 		_disembark_unit(unit)
 		return
 	var spots: Array = army_manager.disembark_positions(tr, unit)
@@ -3163,6 +3165,10 @@ func _disembark_unit(unit: GameUnit, override_spots: Array = []) -> void:
 		return
 	if not _transport_activation_open(unit, "disembark"):
 		return
+	if RegimentExitTable.is_block(army_manager, unit):
+		override_spots = RegimentExitTable.leave(get_node_or_null("/root/Main"), unit, tr)
+		if override_spots.is_empty():
+			return
 	if army_manager.set_unit_embarked(unit, null, false, Vector3.INF, override_spots):
 		var economy := _activation_economy_on()
 		# #209 correction (maintainer rules check): exiting is "any move action" (p.15) and an
@@ -3319,7 +3325,7 @@ func _on_transport_cargo_spilled(transport: GameUnit, spilled: Array) -> void:
 		_transport_log(msg)
 	for u in spilled:
 		var unit := u as GameUnit
-		if unit == null or _is_ai_unit(unit) or DisplayServer.get_name() == "headless" \
+		if unit == null or _is_ai_unit(unit) or DisplayServer.get_name() == "headless" or RegimentExitTable.is_block(army_manager, unit) \
 				or (network_manager != null and network_manager.is_multiplayer_active() \
 				and int(unit.unit_properties.get("player_id", 1)) != network_manager.get_my_player_slot()):
 			continue
