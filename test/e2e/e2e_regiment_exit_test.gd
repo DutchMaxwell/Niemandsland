@@ -297,7 +297,7 @@ func test_a_destroyed_transport_leaves_the_block_in_its_ranks(room: bool, test_p
 ## A transport of a real list stands on a tray of its own. Whichever door its last wound comes through, its passengers get out beside it,
 ## once: the wounds card, the computer's shot, the count or the figure's wound that another table tells. In every rules version.
 func test_a_transport_on_its_own_tray_sets_its_passengers_down(door: String, block: bool, epoch: int, test_parameters := [
-		["card", true, 201], ["card", false, 201], ["card", false, 199], ["shot", true, 201], ["shot", false, 199],
+		["card", true, 201], ["card", false, 201], ["card", false, 199], ["card", true, 199], ["shot", true, 201], ["shot", false, 199],
 		["count told", true, 201], ["count told", false, 199], ["figure told", true, 201], ["figure told", false, 199]]) -> void:
 	await _aboard("S" if door == "shot" else "H", false, true)
 	var armies: OPRArmyManager = _t.main.opr_army_manager
@@ -334,7 +334,7 @@ func test_a_transport_on_its_own_tray_sets_its_passengers_down(door: String, blo
 	assert_bool(_guards.is_shaken).is_true()
 	for m: ModelInstance in _guards.get_alive_models():
 		assert_float(_flat(m.node.global_position).distance_to(place) / INCH).override_failure_message("%s, the wreck at %s" % [m.node.global_position / INCH, place / INCH]).is_between(1.0, 9.0)
-	if block:
+	if block and epoch >= AiActRecorder.EPOCH_AOFR_BLOCK_MOVE:   # below it a block gets out as loose models do
 		_stands_ranked()
 
 
