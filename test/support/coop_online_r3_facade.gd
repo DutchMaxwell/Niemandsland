@@ -324,6 +324,10 @@ static func try_close_stage(main: Node) -> void:
 		main.call("_coop_try_close_stage")
 
 
+static func close_all_seats(main: Node) -> String:
+	return str(main.call("_coop_close_all_seats")) if main.has_method("_coop_close_all_seats") else ""
+
+
 static func attach_relay_peer(main: Node, net: Node, known_peers: Dictionary) -> RelayMultiplayerPeer:
 	var relay := RelayMultiplayerPeer.new()
 	relay._known_peers = known_peers.duplicate()

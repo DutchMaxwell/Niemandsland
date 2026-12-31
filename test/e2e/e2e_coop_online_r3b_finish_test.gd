@@ -637,7 +637,7 @@ func test_same_second_restart_rolloff_is_not_corrupted_by_earlier_rolloff_timer(
 	# Wait past the first half of the first roll-off, then clear, revive, and start a fresh roll-off with the SAME seed.
 	await get_tree().create_timer(0.15).timeout
 	((h1["hmain"] as GameUnit).models[0] as ModelInstance).is_alive = false
-	Facade.try_close_stage(hmain)
+	Facade.close_all_seats(hmain)
 	await E2EBoot.settle(get_tree(), 2)
 	assert_bool(Facade.deploy_fsm(hmain).is_empty()).is_true()
 

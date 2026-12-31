@@ -4221,7 +4221,7 @@ func _coop_deploy_placed(ask_seat: int, ask_peer: int = 0) -> void:
 
 
 func _coop_end_guide_no_humans() -> bool:
-	if _deploy_human_units().any(func(u: GameUnit) -> bool: return u != null and not u.is_destroyed() and u.get_alive_count() > 0):
+	if not _online_ai_room() or not _turn_is_host() or _deploy_human_units().any(func(u: GameUnit) -> bool: return u != null and not u.is_destroyed() and u.get_alive_count() > 0):
 		return false
 	_solo_deploy_fsm = {}
 	SoloController.deploy_sides.clear()
@@ -4247,7 +4247,7 @@ func _coop_hold_deploy(pending: String, wait: String) -> void:
 
 func _coop_try_close_stage() -> void:
 	_coop_sync_link_wait_view()
-	if not _coop_guided_running() or not _turn_is_host() or _coop_end_guide_no_humans():
+	if not _coop_guided_running() or not _turn_is_host():
 		return
 	var was_wait := bool(_solo_deploy_fsm.get("link_waiting", false))
 	if _coop_link_waiting(false):
@@ -4269,6 +4269,7 @@ func _coop_try_close_stage() -> void:
 	if pending == "start":
 		_coop_finish_deploy()
 		return
+	if _coop_end_guide_no_humans(): return
 	_solo_deploy_fsm.erase("pending_advance")
 	if not _coop_recheck_closed_seats() or not all_closed:
 		_solo_deploy_fsm["human_turn"] = true
@@ -4280,12 +4281,12 @@ func _coop_try_close_stage() -> void:
 
 
 func _coop_finish_deploy() -> void:
-	if _coop_end_guide_no_humans() or _coop_link_waiting(false):
-		return
+	if _coop_link_waiting(false): return
 	var wait := _coop_may_go_on()
 	if not wait.is_empty():
 		_coop_hold_deploy("start", wait)
 		return
+	if _coop_end_guide_no_humans(): return
 	var closes_before := (_solo_deploy_fsm.get("closes", {}) as Dictionary).size()
 	if not _coop_recheck_closed_seats(true) or _deployment_gate_refuses_start(true):
 		_solo_deploy_fsm.erase("pending_advance")
