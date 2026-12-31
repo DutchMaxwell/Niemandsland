@@ -11,15 +11,12 @@ static func ask(main, unit: GameUnit, transport: GameUnit, yaw: float, at := Vec
 	if q.is_empty():
 		return {}
 	var core: Object = CoreActivation.rules_core()
-	var board: Variant = null
-	if main.terrain_overlay != null:
-		board = AiActRecorder.terrain_line_of(main.terrain_overlay)
+	var board: Variant = AiActRecorder.terrain_line_of(main.terrain_overlay) if main.terrain_overlay != null else null
 	var res: Dictionary = core.call("regiment_exit", JSON.stringify(q, "", false, true), board)
 	if not res.has("fits"):
 		push_error("NmlCore.regiment_exit refused the query: %s" % str(core.call("last_error")))
 		return {}
-	res["slots"] = q["slots"]
-	return res
+	return res.merged({"slots": q["slots"]})
 
 
 ## Does `unit` leave a transport as one ranked block?
