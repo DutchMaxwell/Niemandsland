@@ -97,6 +97,10 @@ class WireNet extends "res://scripts/network_manager.gd":
 				if args[0] == u.unit_id and args[1] in keys:
 					sync_unit_property(args[0], args[1], args[2])
 					received.append(args[1])
+			if frame.p is Dictionary and frame.p.get("m") == "sync_unit_embark":   # an exit brings its marks along
+				sync_unit_embark.callv(frame.p.a)
+				var marks: Dictionary = frame.p.a[3].get("marks", {}).get(u.unit_id, {})
+				received.append_array(keys.filter(func(key: String) -> bool: return marks.has(key)))
 		return received
 
 
