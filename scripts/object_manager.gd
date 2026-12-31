@@ -5468,11 +5468,15 @@ func sort_table(broadcast: bool = true) -> void:
 	var resettable: Array = all_units.filter(func(u) -> bool: return u != null and u.has_method("reset_to_import_state"))
 	for game_unit in resettable:
 		army_manager.set_unit_embarked(game_unit, null, false)   # nobody is aboard at import
+	for game_unit in resettable:
 		game_unit.reset_to_import_state()
 		for model: ModelInstance in game_unit.models:
 			# a parked casualty comes back through the one door: its colour, its casualty slot and its stored spot
 			if is_instance_valid(model.node) and model.node.has_meta("revive_transform"):
 				army_manager.set_loose_model_dead(model.node, int(game_unit.unit_properties.get("player_id", 1)), false)
+	main.solo_rehydrate_spell_state()   # no unit carries a spell any more
+	if main.solo_controller != null:   # and the computer waits only for those that are still in reserve
+		main.solo_controller.ambush_reserve = main.solo_controller.ambush_reserve.filter(SoloController.unit_in_reserve)
 	var in_blocks := {}
 	for regiment: Regiment in army_manager.regiments.values():
 		var host := regiment.game_unit as GameUnit

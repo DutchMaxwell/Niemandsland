@@ -2604,11 +2604,12 @@ static func attach_joined_heroes_of(units: Array, by_unit: Dictionary) -> Array:
 ## Advances to the next game round (OPR round transition - pure bookkeeping):
 ## every unit may activate again and casters gain their per-round points (capped).
 ## The players, not the app, decide when to call this.
-func advance_round() -> void:
+## `gives` false: a Sort Table has overtaken this round, so its units keep what the sort gave them.
+func advance_round(gives := true) -> void:
 	CoreActivation.note_round_end(self)   # one-core P3 step 52c: the ending round's result for a late digest check (flag on)
 	current_round += 1
 	for game_unit in game_units.values():
-		if game_unit:
+		if game_unit and gives:
 			game_unit.reset_activation()
 			game_unit.add_round_caster_points()
 	round_advanced.emit(current_round)
