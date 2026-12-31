@@ -1411,7 +1411,7 @@ func _fallback_shot_verdicts(rows: Array, sight: Callable, granted: Callable) ->
 	return CoreActivation.rules_core().fallback_shot_eligible(rows, AiActRecorder.rules_epoch, sight, granted)
 
 
-func best_shoot_target_now(ai_unit: GameUnit, held: bool = true) -> GameUnit:
+func best_shoot_target_now(ai_unit: GameUnit, held: bool = true, rushed: bool = false) -> GameUnit:
 	if army_manager == null or is_passenger(ai_unit):
 		return null
 	var weapons := _unit_weapons(ai_unit)
@@ -1452,7 +1452,7 @@ func best_shoot_target_now(ai_unit: GameUnit, held: bool = true) -> GameUnit:
 		if not bool(ok[i]):
 			continue
 		var hu := pool[i]
-		if inst_refused.has(hu.unit_id):
+		if inst_refused.has(hu.unit_id) or (rushed and not CoreActivation.quick_shot(ai_unit, hu)):
 			continue
 		var d: float = rows[i]["gap_in"]
 		var them := AiEv.ctx_for(hu, CoreActivation.unit_in_cover(hu, self), CoreActivation.counter_models(hu), _held_now(hu))
@@ -2213,6 +2213,7 @@ func _act(unit: GameUnit, start: Dictionary = {}) -> Dictionary:
 	_move_extra = {"enemy_gap_in": charge_gap, "to_objective": to_obj, "flank": to_flank,
 		"large": _move_base_radius_m(_moving_models(unit)) >= LARGE_BASE_RADIUS_IN * INCHES_TO_METERS}
 	action = _ai_kite_guard(unit, action, to_obj, to_flank, shoot_range, enemy_dist)
+	quick_shot = CoreActivation.quick_shot(unit, target_unit)   # the plan or the solver may have changed the target
 	var demote := _ai_demote_capped_rush(unit, target_unit, action, do_shoot, action_why, quick_shot,
 		shoot_range, goal, goal_dist, advance, enemy_dist)
 	action = int(demote["action"])
@@ -2796,7 +2797,7 @@ func execute_intent(intent: Dictionary, report: Dictionary) -> Dictionary:
 	if fire.retry:
 		# _run_ai_shooting split-fires — each weapon picks its OWN in-range+LOS target — so opening the
 		# can_shoot gate is enough; no need to thread a specific target through.
-		var retgt: GameUnit = best_shoot_target_now(unit, action == AiDecision.Action.HOLD) if fire.pick else null
+		var retgt: GameUnit = best_shoot_target_now(unit, action == AiDecision.Action.HOLD, action == AiDecision.Action.RUSH) if fire.pick else null
 		if retgt != null:
 			report["can_shoot"] = true
 			_note_nearest_model_reach(report, unit, retgt, CoreActivation.reach_vs(self, float(shoot_range_in), retgt, unit))
@@ -4583,7 +4584,7 @@ func _solve_position(unit: GameUnit, primary_target: GameUnit, weapons: Array, a
 			var pen: float = CoreActivation.aircraft_cut_in(self, gu, unit, float(AiArchetype.max_range_inches(_unit_weapons(unit)))) if is_aircraft(gu) else 0.0
 			targets.append({"centre": g2,
 				"def_ctx": AiEv.ctx_for(gu, CoreActivation.unit_in_cover(gu, self), CoreActivation.counter_models(gu)),
-				"range_penalty_in": pen})
+				"range_penalty_in": pen, "quick": CoreActivation.quick_shot(unit, gu)})
 			threats.append({"centre": g2, "range_in": float(AiArchetype.max_range_inches(_unit_weapons(gu)))})
 	if is_shooter and targets.is_empty():
 		return {}
@@ -4618,7 +4619,6 @@ func _solve_position(unit: GameUnit, primary_target: GameUnit, weapons: Array, a
 		"toward": Vector2(naive_goal.x, naive_goal.z),
 		"advance_m": advance * INCHES_TO_METERS,
 		"rush_m": rush * INCHES_TO_METERS,
-		"quick_shot": CoreActivation.quick_shot(unit, primary_target),   # GH #325 spell grant included
 		"our_profiles": our_profiles, "our_ctx": our_ctx, "shoot_range_in": base_range_in,
 		"targets": targets, "threats": threats, "in_per_m": in_per_m, "is_shooter": is_shooter,
 		"objective": ({"pos": Vector2(obj_pos.x, obj_pos.z),

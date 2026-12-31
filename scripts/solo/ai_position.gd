@@ -97,10 +97,6 @@ static func solve(p: Dictionary) -> Dictionary:
 	var objective: Dictionary = p.get("objective", {})
 	var band_frac_pick: float = float(p.get("band_frac_pick", 0.0))
 	var pick: Callable = p.get("pick", Callable())
-	# Quick Shot (army-book): "may shoot after using Rush actions" — every reachable firing spot is a
-	# this-turn shot, not only those inside the Advance band.
-	var quick_shot: bool = bool(p.get("quick_shot", false))
-
 	# --- 1. JOINT ENUMERATION: build the candidate destination set (deterministic order) ---
 	var raw: Array = _candidate_points(from, toward, rush_m, bearings, band_fracs, objective, in_per_m)
 	var cands: Array = []
@@ -157,10 +153,15 @@ static func solve(p: Dictionary) -> Dictionary:
 		if to_objective:
 			kept = kept.filter(func(c): return float((c as Dictionary)["obj_gap_in"]) <= seize_in)
 		if not kept.is_empty():
-			# Prefer shots we can take THIS turn (travel ≤ advance) — firing now is the whole point.
-			# A Quick Shot unit shoots after Rushing too, so its WHOLE kept pool is this-turn shots.
-			var now_shots: Array = kept if quick_shot \
-				else kept.filter(func(c): return float((c as Dictionary)["travel_in"]) <= advance_m * in_per_m + 0.01)
+			# Prefer shots we can take THIS turn — firing now is the whole point. Within the Advance band that is any
+			# target; beyond it (a Rush) only a "quick" one (Quick Shot: the unit's own, or a mark on that enemy).
+			var now_shots: Array = []
+			for c in kept:
+				var cd := c as Dictionary
+				if float(cd["travel_in"]) <= advance_m * in_per_m + 0.01:
+					now_shots.append(cd)
+				elif int(cd["quick_index"]) >= 0:
+					now_shots.append(cd.merged({"ev": cd["quick_ev"], "target_index": cd["quick_index"]}, true))
 			var pool: Array = now_shots if not now_shots.is_empty() else kept
 			did_shoot = not now_shots.is_empty()
 			# --- 4. ARGMAX WITHIN THE DIFFICULTY BAND (rank EV, then location, then deterministic index) ---
@@ -193,9 +194,8 @@ static func solve(p: Dictionary) -> Dictionary:
 
 	var travel_in := float(chosen["travel_in"])
 	var action := "advance" if (did_shoot and travel_in <= advance_m * in_per_m + 0.01) else "rush"
-	# Quick Shot (army-book): the unit "may shoot after using Rush actions" — a shooting spot beyond
-	# the Advance band keeps its volley instead of being demoted to a dry Rush.
-	var shoot := did_shoot and (action == "advance" or bool(p.get("quick_shot", false)))
+	# A shot chosen beyond the Advance band is a Quick Shot one, so it keeps its volley after the Rush.
+	var shoot := did_shoot
 	return {
 		"used": true,
 		"goal": chosen["pos"],
@@ -250,6 +250,8 @@ static func _evaluate(pt: Vector2, from: Vector2, toward: Vector2, in_per_m: flo
 	# Target channel — the best expected-wounds shot available FROM this spot (joint with the position).
 	var best_ev := 0.0
 	var best_t := -1
+	var quick_ev := 0.0   # the best shot at a target the unit may shoot after a Rush
+	var quick_t := -1
 	if is_shooter:
 		for i in range(targets.size()):
 			var t := targets[i] as Dictionary
@@ -263,6 +265,9 @@ static func _evaluate(pt: Vector2, from: Vector2, toward: Vector2, in_per_m: flo
 			if ev > best_ev + EV_EPS:
 				best_ev = ev
 				best_t = i
+			if bool(t.get("quick", false)) and ev > quick_ev + EV_EPS:
+				quick_ev = ev
+				quick_t = i
 	var can_shoot := best_t >= 0 and best_ev > 0.0
 	# Location channel.
 	var cover := cover_at.is_valid() and bool(cover_at.call(pt))
@@ -286,6 +291,7 @@ static func _evaluate(pt: Vector2, from: Vector2, toward: Vector2, in_per_m: flo
 	var loc_fallback := loc - APPROACH_WEIGHT * goal_gap_in
 	return {
 		"pos": pt, "travel_in": travel_in, "ev": best_ev, "target_index": best_t, "can_shoot": can_shoot,
+		"quick_ev": quick_ev, "quick_index": quick_t,
 		"cover": cover, "threatened": threatened, "blocks_friend": blocks, "loc": loc,
 		"obj_gap_in": obj_gap_in, "loc_fallback": loc_fallback,
 	}

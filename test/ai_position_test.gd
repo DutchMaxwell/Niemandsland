@@ -63,11 +63,28 @@ func test_quick_shot_keeps_the_volley_on_a_rush_distance_spot() -> void:
 	var plain := AiPosition.solve(p)
 	if bool(plain.get("used", false)):
 		assert_bool(bool(plain.get("shoot", false))).is_false()   # beyond Advance = dry rush for a plain unit
-	p["quick_shot"] = true
+	p["targets"] = [(p["targets"][0] as Dictionary).merged({"quick": true})]   # the core's answer for this enemy
 	var qs := AiPosition.solve(p)
 	assert_bool(bool(qs.get("used", false))).is_true()
 	assert_bool(bool(qs.get("shoot", false))).is_true()
 	assert_str(str(qs.get("action", ""))).is_equal("rush")
+
+
+## A Quick Shot that only one enemy's mark gives: a spot beyond the Advance band is a shot at that enemy alone, however
+## much better another target would be from there.
+func test_a_quick_shot_mark_counts_only_against_the_marked_enemy() -> void:
+	var soft := Vector2(-4.0 * IN, -20.0 * IN)
+	var marked := Vector2(4.0 * IN, -20.0 * IN)
+	var p := _base_params()
+	p["advance_m"] = 2.0 * IN
+	p["toward"] = soft
+	p["targets"] = [{"centre": soft, "def_ctx": {"defense": 6, "tough": 1, "models": 10}, "range_penalty_in": 0.0},
+		{"centre": marked, "def_ctx": {"defense": 2, "tough": 1, "models": 5}, "range_penalty_in": 0.0, "quick": true}]
+	p["los"] = func(a: Vector2, _b: Vector2) -> bool: return a.x > 3.0 * IN
+	var sol := AiPosition.solve(p)
+	assert_bool(bool(sol.get("shoot", false))).is_true()
+	assert_str(str(sol.get("action", ""))).is_equal("rush")
+	assert_int(int(sol.get("target_index", -1))).is_equal(1)
 
 
 func test_prefers_a_covered_firing_spot_over_an_exposed_one() -> void:
