@@ -7483,6 +7483,14 @@ static func charge_band_vs(sc: SoloController, unit: GameUnit, target: GameUnit,
 	return out
 
 
+## The inches the block `unit` may Charge `target`: the core's band for a drop at that enemy (`NmlCore.block_charge_reach`).
+static func block_charge_reach(sc: SoloController, unit: GameUnit, target: GameUnit) -> float:
+	var core := _reach_board(sc, true)
+	if core == null:
+		return 0.0
+	return core.block_charge_reach(unit.unit_id, target.unit_id, start_inches(unit), AiActRecorder.rules_epoch)
+
+
 ## Use the final declaration after any planner replacement. Earlier recordings keep their movement read.
 static func indirect_hold(declared: int, effective_held: bool) -> bool:
 	return bool(rules_core().indirect_hold(declared, effective_held, AiActRecorder.rules_epoch))

@@ -1427,6 +1427,19 @@ impl NmlCore {
         reach_dict(statics, st, &shooter, &target, range_in, with_bonus, rules_epoch)
     }
 
+    /// The inches the block `unit` may Charge `target` on the reach board (`nml_core::activation::block_charge_reach`);
+    /// `started` = the inches rolled at its activation's start. 0 without a board or for an unknown unit. Reads only.
+    #[func]
+    fn block_charge_reach(&mut self, unit: GString, target: GString, started: Variant, rules_epoch: i64) -> f64 {
+        let Some((st, statics)) = self.reach_board.as_ref() else { return 0.0 };
+        let index = |key: GString| st.roster.index.get(&key.to_string()).copied();
+        let (Some(si), Some(ti)) = (index(unit), index(target)) else { return 0.0 };
+        let absent = Terrain::absent();
+        let terrain = self.header.as_ref().map(|hd| &hd.terrain).unwrap_or(&absent);
+        let seams = nml_core::io::Seams { rules_epoch: u32::try_from(rules_epoch).unwrap_or(0), ..Default::default() };
+        nml_core::activation::block_charge_reach(statics, st, si, ti, &actcall::start_inches(started), seams, terrain)
+    }
+
     /// `unit`'s charge band against `target` on the reach board (`nml_core::activation::charge_vs`): `band_in` plus the target's
     /// attackers-side Rapid Charge grant as the core's charge reads it, then the target's Melee Shrouding, at `rules_epoch`.
     /// Answers `{"ok": true, "rapid_mark_in", "charge", "charge_band", "shroud": [penalty_in, floor_in] or []}` or
