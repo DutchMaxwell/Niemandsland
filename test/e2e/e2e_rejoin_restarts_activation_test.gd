@@ -260,7 +260,7 @@ func test_words_from_before_the_sort_bring_nothing_back(word: String, test_param
 	var said: Array = {"start": _told(), "mark": [["rpc", {"m": "sync_unit_property", "a": [mine.unit_id, "moved_round", 1]}]],
 		"end": [["rpc", {"m": "sync_unit_activation", "a": [mine.unit_id, true, 1, 1]}]]}[word]
 	if word == "start":
-		said = said.map(func(start: Dictionary) -> Array: return ["activation_start", start])
+		said = said.map(func(start: Dictionary) -> Array: return ["activation_start", start["p"]])
 	CoreActivation.reset_all(_t.main)
 	_t.net.is_host = true
 	_t.main.object_manager.sort_table(false)
