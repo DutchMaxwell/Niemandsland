@@ -1964,7 +1964,7 @@ func hotseat_offer_coordinate(bearer: GameUnit) -> bool:
 
 
 ## A pending choice and a reserved activation both belong to this bearer and this round. An open choice names its bearer itself.
-func _cancel_table_coordinate(undone: GameUnit = null) -> void:
+func _cancel_table_coordinate(undone: GameUnit = null, otherwise := "round ended") -> void:
 	var picking := _solo_target_mode.has("coordinate")
 	var bearer_id: int = _solo_target_mode["unit"].get_instance_id() if picking else _table_coordinate_bearer_id
 	if bearer_id == 0 or (undone != null and undone.get_instance_id() != bearer_id):
@@ -1994,7 +1994,7 @@ func _cancel_table_coordinate(undone: GameUnit = null) -> void:
 	# Only the chooser knows about an open pick. For a confirmed pick the host logs for both.
 	if picking or _turn_is_host():
 		_log_rule_event(BattleLog.Category.GENERAL,
-			"Coordinate: hand-off cancelled — " + ("activation undone" if undone != null else "round ended"))
+			"Coordinate: hand-off cancelled — " + ("activation undone" if undone != null else otherwise))
 
 
 func _coordinate_blocks(unit: GameUnit) -> bool:
@@ -8330,6 +8330,7 @@ func begin_activation(unit: GameUnit, start: Dictionary = {}) -> bool:
 	_solo_snapshot_activation_wounds(unit)
 	if unit == null or opr_army_manager == null or solo_controller == null:
 		return false
+	if object_manager != null: object_manager.end_glides()   # what this start measures, it measures from home
 	var host := _solo_combat_unit(unit)
 	if host == null or opr_army_manager.game_phase != OPRArmyManager.GamePhase.PLAYING:
 		return false
@@ -15063,6 +15064,9 @@ func _on_sort_table() -> void:
 func _do_sort_table() -> void:
 	if copy_refuses() or HandWounds.refused(self, null):   # it heals and revives everybody
 		return
+	if _sort_waits() != "":
+		_show_toast(_sort_waits())
+		return
 	if not network_manager.follows_a_host():
 		object_manager.sort_table()
 		return
@@ -15074,13 +15078,20 @@ func _do_sort_table() -> void:
 		_show_toast("The table is not sorted: no connection to the host.")
 
 
-## At the host the wish of a guest: it sorts now, or says to all that an attack is open. Every wish gets its answer, also when nothing was there to
+## Why the table is not sorted now, "" when it can be: what begins or ends a round, and the roll-off for the deployment, would be cut in half.
+func _sort_waits() -> String:
+	if _solo_round_flow > 0:
+		return ActionReservation.ROUND_TURNS
+	return "Wait for the roll-off." if str(_solo_deploy_fsm.get("phase", "")) == "rolling" else ""
+
+
+## At the host the wish of a guest: it sorts now, or says to all that an attack is open or a round begins. Every wish gets its answer, also when nothing was there to
 ## sort. At a guest the host's word, `asked_by` whom and with which number, and whether the host has sorted.
 func _on_remote_sort_table(asked_by := 0, sorted := true, nr := 0) -> void:
 	if network_manager.is_host:
-		sorted = not CoreActivation.attack_open(self)
+		sorted = not CoreActivation.attack_open(self) and _sort_waits() == ""
 		if not sorted:
-			_log_rule_event(BattleLog.Category.GENERAL, "Sort Table: not now. " + HandWounds.WAIT)
+			_log_rule_event(BattleLog.Category.GENERAL, "Sort Table: not now. " + (_sort_waits() if _sort_waits() != "" else HandWounds.WAIT))
 	elif asked_by == network_manager.get_my_peer_id():
 		_sort_wish.answered(nr)
 	if sorted:
@@ -18799,8 +18810,19 @@ func _on_save_completed(path: String) -> void:
 
 
 ## The guided deployment is not saved: a running one belongs to the table a load replaces, so its prompt goes with it.
+func _drop_deployment() -> void:
+	_redeploy_setup.reset(self)
+	_solo_deploy_fsm = {}
+	_checkpoint.lost = false   # what a file could not say was said about that table
+	_solo_deploy_ui_hide()
+	_solo_growth_one_owed = false   # the old opening's sweep: its beat may wake after the load
+	_vanguard.preview(null)   # Clear Table changes no phase, so the placement is renewed here too
+	_vanguard = VanguardPlacement.new(self)
+	_close_aura_picks()
+
+
 ## Not on load_completed, which can arrive twice and would then close a prompt the loaded table opened itself.
-func _on_load_replacing_table(table_gone := true) -> void:
+func _on_load_replacing_table(table_gone := true, sorted := false) -> void:
 	_clear_block_preview()
 	if table_gone:
 		_solo_forget_drawn_sides()   # a load brings its own back; Clear Table starts with a new table's sides
@@ -18815,19 +18837,14 @@ func _on_load_replacing_table(table_gone := true) -> void:
 	_solo_ai_busy = false   # a computer turn or arrival beat of this table ends with it,
 	_solo_resuming_reply = false
 	_cancel_ambush()
-	_redeploy_setup.reset(self)
-	_solo_deploy_fsm = {}
-	_checkpoint.lost = false   # what a file could not say was said about that table
-	_solo_deploy_ui_hide()
+	if not sorted:   # the same armies are still being set up
+		_drop_deployment()
 	_solo_unlock_table()   # an open Ambush arrival held the table for its reserve models
 	CommandPicks.finish(self)   # an armed pick and its rings hold units of the old table
 	_solo_ended_records.clear()   # revoked grants of the old table's records
-	_solo_growth_one_owed = false   # the old opening's sweep: its beat may wake after the load
-	_vanguard.preview(null)   # Clear Table changes no phase, so the placement is renewed here too
-	_vanguard = VanguardPlacement.new(self)
+	_solo_replied_ids.clear()   # whoever acts again earns its answer again
 	if solo_controller != null: solo_controller._peeked_unit = null
 	_table_generation += 1   # a turn or a waiting request that wakes later stops
-	_close_aura_picks()
 	_solo_round_flow = 0   # its round end or start counts for nothing on the next table
 	if table_gone:   # not after the host's rejoin: there the same table stands and the other one still waits for this one
 		_solo_drop_open_choices()
@@ -19477,7 +19494,20 @@ func _number_full_table(state: Dictionary, peers: Array) -> void:
 ## hands nothing over. `table_gone` is false for the host's join or rejoin, which sends the same table: the other table's
 ## questions stand, what this table asked ends with its actions. `clear_marks` is true for a table that is gone (a load,
 ## Clear Table, the host's load) and for a guest's first join from an own table; a rejoin to the same table keeps its marks.
-func _end_play_on_replaced_table(table_gone := true, clear_marks := true, told_start := {}) -> void:
+## Sort Table goes through here too (`sorted`): it keeps the table, but no activation, pick, placement, menu or Ctrl+Z from before it.
+func _end_play_on_replaced_table(table_gone := true, clear_marks := true, told_start := {}, sorted := false) -> void:
+	if radial_menu_controller != null:
+		radial_menu_controller.close_menu()
+		radial_menu_controller.close_dialogs()
+	if is_inside_tree() and (table_gone or sorted):   # after a rejoin the other table still waits for the place it asked for
+		get_tree().call_group(&"placement", "cancel")
+	if sorted:
+		_cancel_table_coordinate(null, "table sorted")
+		_solo_pending_replies = 0   # nobody has acted: no answer is owed, nor one for a hand-off cut short here
+		if not network_manager.follows_a_host():   # the others read it before they sort
+			_log_rule_event(BattleLog.Category.GENERAL, "Sort Table: every unit is as imported. Nothing from before it can be undone")
+			for unit: GameUnit in opr_army_manager.get_all_game_units():
+				reinforcement_taken_back(unit)
 	if undo_manager != null: undo_manager.clear()
 	if table_gone and network_manager != null:
 		_army_refused.clear()
@@ -19486,7 +19516,7 @@ func _end_play_on_replaced_table(table_gone := true, clear_marks := true, told_s
 		network_manager.reset_ready_state()
 		_update_game_phase_ui()
 		_drop_streams(false)   # an army that was arriving belongs to the old table
-	_on_load_replacing_table(table_gone)
+	_on_load_replacing_table(table_gone, sorted)
 	if clear_marks:
 		_clear_old_table_marks()
 	if not _solo_target_mode.is_empty():
@@ -19495,7 +19525,7 @@ func _end_play_on_replaced_table(table_gone := true, clear_marks := true, told_s
 	if not (_solo_model_pick.is_empty() and CoreActivation.push_pick.is_empty() and CoreActivation.replace_pick.is_empty()):
 		for key: String in _solo_owner_open.keys():
 			_cancel_remote_question(key)
-	CoreActivation.note_cut(self, table_gone, told_start)
+	CoreActivation.note_cut(self, table_gone or sorted, told_start)
 	CoreActivation.reset_all(self)
 	for unit in opr_army_manager.get_all_game_units():
 		unit.deactivate()

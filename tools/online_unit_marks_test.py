@@ -74,7 +74,8 @@ def assert_rule_marks_travel():
     ))
     network = scripts[SCRIPTS / "network_manager.gd"]
     props = re.search(r"const SYNCABLE_UNIT_PROPERTIES[^=]*= \[(.*?)\n\]", network, re.S)[1]
-    allowed = set(re.findall(r'"(\w+)"', props))
+    marks = re.search(r"const ROUND_MARKS[^=]*= \[(.*?)\n\]", scripts[SCRIPTS / "game_unit.gd"], re.S)[1]
+    allowed = set(re.findall(r'"(\w+)"', props + marks))
 
     # An exit from a transport carries its marks in its own message.
     if "TransportExit.of(" in scripts[SCRIPTS / "radial_menu_controller.gd"]:
