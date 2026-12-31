@@ -247,6 +247,7 @@ func test_the_computer_answers_again_after_a_sort() -> void:
 	await SoloHarness.human_activation(_t.main, _mine())
 	assert_int(_t.main._solo_pending_replies).override_failure_message("fixture: no answer is owed:\n" + _log()).is_equal(1)
 	await _sort()
+	assert_int(_t.main._solo_pending_replies).override_failure_message("the answer from before the sort is still owed:\n" + _log()).is_zero()
 	SoloHarness.hold_ai_reply(_t.main)
 	await SoloHarness.human_activation(_t.main, _mine())
 	assert_int(_t.main._solo_pending_replies).override_failure_message("the computer owes nothing:\n" + _log()).is_equal(1)
