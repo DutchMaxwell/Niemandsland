@@ -43,17 +43,19 @@ pub fn met(way: &[P], r: f64, discs: &[(usize, Disc)]) -> Vec<usize> {
 
 /// The way round `discs` in the place of `drawn`, `most` inches at the longest: over no ground and through no wall that one leaves out.
 /// The ground is read with the radius `counted`, with which a Dangerous test and the Difficult cap are counted: the circle round an oval
-/// base. `None`: there is none.
-pub fn round(t: &Terrain, drawn: &[P], r: f64, counted: f64, most: f64, discs: &[(usize, Disc)]) -> Option<Vec<P>> {
+/// base. `shut` closes what the shortest way may not pay for: 0 nothing, 1 the ruins, 2 also the ledges the drawn way does
+/// not cross, 3 also Difficult ground (last: Strider pays nothing for it, and may stand in it). `None`: there is none.
+pub fn round(t: &Terrain, drawn: &[P], r: f64, counted: f64, most: f64, discs: &[(usize, Disc)], shut: usize) -> Option<Vec<P>> {
     let world = |q: P| [(q[0] * IN2M) as f32, 0.0, (q[1] * IN2M) as f32];
     let touches = |class: fn(i32) -> bool| drawn.windows(2).any(|l| t.way_crosses(world(l[0]), world(l[1]), counted * IN2M, class));
-    let toll = if touches(terrain::is_dangerous) { Toll::Dangerous } else if touches(terrain::is_unstable) { Toll::Unstable } else { Toll::Free };
-    let walls = t.walls_world_m().iter().copied().chain(t.solid_walls_world_m()).map(|w| w.map(|q| q.map(|v| f64::from(v) / IN2M)));
+    let toll = if touches(terrain::is_dangerous) { Toll::Dangerous } else if shut == 0 && touches(terrain::is_unstable) { Toll::Unstable } else { Toll::Free };
+    let walls = t.walls_world_m().iter().copied().chain(t.solid_walls_world_m()).map(|w| w.map(|q| q.map(|v| f64::from(v) / IN2M)))
+        .chain(t.tier_edges().iter().filter(|_| shut >= 2).map(|e| [e.a, e.b]));
     let off = |w: &Seg| drawn.windows(2).map(|l| seg_seg_distance(v2(l[0]), v2(l[1]), v2(w[0]), v2(w[1]))).fold(f64::INFINITY, f64::min);
     let (off, walls): (Vec<f64>, Vec<Seg>) = walls.map(|w| (off(&w), w)).filter(|w| w.0 >= r - AT_WALL_IN).unzip();
     // Who stands at a wall is nearer to it than `WALL_CLEAR_IN`: a base that much smaller goes round circles that much larger.
     let less = (r + WALL_CLEAR_IN + 0.001 - off.into_iter().fold(f64::INFINITY, f64::min)).max(0.0);
-    let difficult_in = if touches(terrain::is_difficult) { f64::INFINITY } else { 0.0 };
+    let difficult_in = if shut < 3 && touches(terrain::is_difficult) { f64::INFINITY } else { 0.0 };
     let ground = Ground { t, flying: false, difficult_in, whole_base: true, toll, wide_in: counted - r + less };
     let half = if t.is_valid() { t.board_in().map(|b| b * 0.5 - less) } else { [f64::INFINITY; 2] };
     let discs: Vec<Disc> = discs.iter().map(|&(_, o)| Disc { r: o.r + less, ..o }).collect();
