@@ -6665,7 +6665,7 @@ static func forget_activation(main, gu: GameUnit) -> void:
 	_resolved_unit.erase(gu.unit_id)
 	main._solo_replied_ids.erase(gu.unit_id)
 	for u in [gu] + gu.get_attached_heroes():
-		for mark in ["shot_round", "fought_round", "activation_started_round", "reanimated_round", "bounding_roll"]:
+		for mark in ["shot_round", "fought_round", "activation_started_round", "reanimated_round", "bounding_roll", "start_landing"]:
 			u.unit_properties.erase(mark)   # that a model moved stays: the rules that ask for it speak of the round
 		_JOURNAL.clear_dangerous(main, u)
 		main.move_trails.ledger.close_moves(u.unit_id)   # the first activation's moves are no part of the new one
@@ -7560,6 +7560,14 @@ static func charge_band_vs(sc: SoloController, unit: GameUnit, target: GameUnit,
 	if bool(r.get("ok", false)):
 		out.merge(r, true)
 	return out
+
+
+## The inches the block `unit` may Charge `target`: the core's band for a drop at that enemy (`NmlCore.block_charge_reach`).
+static func block_charge_reach(sc: SoloController, unit: GameUnit, target: GameUnit) -> float:
+	var core := _reach_board(sc, true)
+	if core == null:
+		return 0.0
+	return core.block_charge_reach(unit.unit_id, target.unit_id, start_inches(unit), AiActRecorder.rules_epoch)
 
 
 ## Use the final declaration after any planner replacement. Earlier recordings keep their movement read.

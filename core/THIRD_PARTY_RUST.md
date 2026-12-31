@@ -133,4 +133,4 @@ crates (`nml-core`, `nml-core-godot`) are MIT ([`LICENSE`](../LICENSE)). Each li
 | zlib-rs | 0.6.7 | Zlib | all | https://github.com/trifectatechfoundation/zlib-rs |
 | zmij | 1.0.23 | MIT | all | https://github.com/dtolnay/zmij |
 
-<!-- inputs sha256: 38ff8d17e8e48e738ef86a00eb94c2cfd9e19b925942ac5a3e1d342779d6b0d7 -->
+<!-- inputs sha256: eea3055a8bae48e8de57f8142ccd857081229727fa610f5041e73e9153568589 -->

@@ -3686,9 +3686,18 @@ func only_to_look_at() -> String:
 	return "Wait until the host's table stands here again." if away or building else ""
 
 
+var _sort_wish := SortWish.new()
+
+## Why no hand may change this table now, "" when it may: it is only to look at, or the host is asked to sort it (`SortWish`). An answer of
+## another seat asks `only_to_look_at` and does not wait for a sort.
+func hand_waits() -> String:
+	var why := only_to_look_at()
+	return SortWish.TEXT if why.is_empty() and _sort_wish.waits(network_manager) else why
+
+
 ## The one gate: every way that changes a figure, a counter or the board asks here, and the player hears the same.
 func copy_refuses() -> bool:
-	var why := only_to_look_at()
+	var why := hand_waits()
 	if not why.is_empty():
 		_show_toast(why)
 	return not why.is_empty()
@@ -3697,6 +3706,7 @@ func copy_refuses() -> bool:
 ## The link to the others is broken: no start outlives it. At a guest nothing new begins until the host's table stands here again.
 func _host_goes_away() -> void:
 	ActionReservation.reset()
+	_sort_wish.over()
 	if network_manager.is_host:
 		return
 	_host_lost_after = _states_arrived
@@ -3719,7 +3729,7 @@ func _let_go() -> void:
 ## An edit key of a copy. F only shows arcs and ranges; a bare letter that needs Ctrl or Shift to edit is a camera key or none.
 func _copy_refuses_key(event: InputEventKey) -> bool:
 	var bare := not event.ctrl_pressed and not event.shift_pressed
-	return not only_to_look_at().is_empty() and event.keycode != KEY_F and not (bare and event.keycode in [KEY_A, KEY_C, KEY_D, KEY_V, KEY_Y, KEY_Z]) \
+	return not hand_waits().is_empty() and event.keycode != KEY_F and not (bare and event.keycode in [KEY_A, KEY_C, KEY_D, KEY_V, KEY_Y, KEY_Z]) \
 		and copy_refuses()
 
 
@@ -4321,8 +4331,10 @@ func _is_host_online() -> bool:
 	return network_manager != null and network_manager.is_multiplayer_active() and network_manager.is_host
 
 
+## A computer seat in a room makes a co-op table. The room counts, not its link: it goes on when the host is back, and its number
+## is gone when it is lost for good. A table without a room keeps the mark it has.
 func _pin_coop_from_host_setup() -> void:
-	if _is_host_online():
+	if _is_host_online() or (network_manager != null and network_manager.is_host and network_manager.table_number.known()):
 		solo_coop_table = not solo_ai_slots.is_empty()
 	elif solo_ai_slots.is_empty():
 		solo_coop_table = false
@@ -14763,13 +14775,32 @@ func _on_sort_table() -> void:
 
 
 func _do_sort_table() -> void:
-	if not copy_refuses() and not HandWounds.refused(self, null):   # it heals and revives everybody
+	if copy_refuses() or HandWounds.refused(self, null):   # it heals and revives everybody
+		return
+	if not network_manager.follows_a_host():
 		object_manager.sort_table()
+		return
+	object_manager.put_down(true, true)   # a guest's table is sorted by the host's word alone: no hand holds or changes anything until then
+	radial_menu_controller.close_menu()
+	radial_menu_controller.close_dialogs()
+	if not network_manager.ask_for_sort(_sort_wish.begin(network_manager.table_number.wire())):
+		_sort_wish.over()
+		_show_toast("The table is not sorted: no connection to the host.")
 
 
-## A remote peer ran Sort Table — re-run the reset locally WITHOUT re-broadcasting (no echo loop).
-func _on_remote_sort_table() -> void:
-	object_manager.sort_table(false)
+## At the host the wish of a guest: it sorts now, or says to all that an attack is open. Every wish gets its answer, also when nothing was there to
+## sort. At a guest the host's word, `asked_by` whom and with which number, and whether the host has sorted.
+func _on_remote_sort_table(asked_by := 0, sorted := true, nr := 0) -> void:
+	if network_manager.is_host:
+		sorted = not CoreActivation.attack_open(self)
+		if not sorted:
+			_log_rule_event(BattleLog.Category.GENERAL, "Sort Table: not now. " + HandWounds.WAIT)
+	elif asked_by == network_manager.get_my_peer_id():
+		_sort_wish.answered(nr)
+	if sorted:
+		object_manager.sort_table(false)
+	if network_manager.is_host:
+		network_manager.broadcast_sort_table(sorted, nr)
 
 
 ## Automatic rounds can only settle in play. A manual table keeps its independent round tools.
@@ -15400,9 +15431,9 @@ func _hide_window_for_close() -> void:
 
 ## A player left the table on purpose. The host leaving ends the room: close our side now (no 20 s
 ## host-paused wait, no rejoin that can only fail) and offer the way back to the menu.
-func _on_peer_session_ended(from_peer: int) -> void:
+func _on_peer_session_ended(from_peer: int, who: String) -> void:
 	var text := "The host left — you are alone at the table" if from_peer == 1 \
-		else "%s left the table" % _peer_display_name(from_peer)
+		else "%s left the table" % who
 	# The log ships in "Report a problem", which cannot scrub a leaver's name (the roster has already
 	# dropped it): log the peer id and slot only; the name stays in the battle log and the toast.
 	print("[Network] Peer %d (slot %s) ended its session" % [from_peer, str(network_manager.peer_to_slot.get(from_peer, "?"))])
@@ -15446,7 +15477,7 @@ func _charge_hint(consumed_in: float) -> void:
 			or object_manager._movement_cap != ObjectManager.MovementCap.ADVANCE:
 		return
 	var foe := ChargeHint.foe_for_capped_drag(object_manager.get_selected_objects(),
-			opr_army_manager.get_all_game_units(), movement_range_controller, consumed_in)
+			opr_army_manager.get_all_game_units(), movement_range_controller, consumed_in, solo_controller)
 	if foe != null:
 		_charge_hint_shown = true
 		_show_toast(ChargeHint.text(foe.get_name()))
@@ -18769,7 +18800,8 @@ func _on_network_command(type: String, payload: Variant, _from_peer: int) -> voi
 			if panel != null:
 				panel.receive(seat, type, payload)
 	elif type == "session_ended":
-		_on_peer_session_ended.call_deferred(_from_peer)   # deferred: it closes the socket being polled
+		# the name is read now: the disconnect can erase it before the deferred call runs
+		_on_peer_session_ended.call_deferred(_from_peer, _peer_display_name(_from_peer))
 	elif type == "sync_rules_automation" and payload is Dictionary:
 		if not payload.has("yes") or [_from_peer, payload["yes"]] == _rules_accepted:   # it takes back that Yes and no newer one
 			_on_sync_rules_automation((payload as Dictionary).get("level"), _from_peer)
@@ -18848,6 +18880,7 @@ func _clamp_rules_online(who: String) -> void:
 ## again; one that is still open stays only while the players can agree.
 func _settle_room_after_load() -> void:
 	if not network_manager.is_multiplayer_active():
+		_pin_coop_from_host_setup()
 		return
 	for slot: int in solo_ai_slots.keys():
 		if network_manager.slot_has_human_peer(slot):

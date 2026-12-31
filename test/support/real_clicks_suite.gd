@@ -1110,6 +1110,11 @@ func _sort_table_run(label: String) -> void:
 	if card == null:
 		return
 	await _press_card(card, "Sort Table")
+	if _guest != null and not _guest.is_host:   # a guest's table is sorted by the host's word alone
+		var asked: Array = _guest.wire.filter(func(c: Dictionary) -> bool: return c["t"] == "rpc" and c["p"]["m"] == "sync_sort_table")
+		assert_array(asked.map(func(c: Dictionary) -> int: return c["to"])).is_equal([1])
+		assert_bool(u.is_activated).override_failure_message("the guest has sorted its own table").is_true()
+		_guest.remote_sort_table_received.emit(_guest.get_my_peer_id(), true, 1)
 	assert_bool(await _wait_until(func() -> bool:
 		return not u.is_activated and not u.is_fatigued and not u.is_shaken)).override_failure_message(
 			"Sort Table OK did not reset the unit status for %s" % label).is_true()
