@@ -211,6 +211,13 @@ func _spawn_regiment(m: Node, slot: int, unit_name: String, block_pos: Vector3, 
 	return rtray
 
 
+func _wait_until(runner: GdUnitSceneRunner, done: Callable, max_frames: int = 120) -> void:
+	for _i in range(max_frames):
+		if done.call():
+			return
+		await runner.simulate_frames(1, 16)
+
+
 ## 24. Dragging a figure, then holding R during the drag so a turn preview arrives, then
 ##     disconnecting before drop must NOT erase the pickup rest pose: host restores the pickup centre.
 func test_mid_drag_turn_preview_does_not_erase_pickup_rest_pose_on_disconnect() -> void:
@@ -251,7 +258,7 @@ func test_mid_drag_turn_preview_does_not_erase_pickup_rest_pose_on_disconnect() 
 	rkey.keycode = KEY_R
 	rkey.pressed = true
 	gmain.object_manager.call("_unhandled_input", rkey)
-	await grun.simulate_frames(8)
+	await _wait_until(grun, func() -> bool: return absf(hm1.rotation.y) > 0.2)
 	assert_float(absf(hm1.rotation.y)).is_greater(0.2)
 
 	gnet.connected = false
@@ -308,7 +315,7 @@ func test_held_turn_continuing_after_host_move_ends_at_new_place_on_all_three_ta
 	rkey.keycode = KEY_R
 	rkey.pressed = true
 	gmain.object_manager.call("_unhandled_input", rkey)
-	await grun.simulate_frames(8)
+	await _wait_until(grun, func() -> bool: return absf(gm1.rotation.y) > 0.2)
 	var first_rot := gm1.rotation.y
 	assert_float(absf(first_rot)).is_greater(0.2)
 
@@ -322,7 +329,7 @@ func test_held_turn_continuing_after_host_move_ends_at_new_place_on_all_three_ta
 	cam2.global_position = Vector3(4.0, 3.0, 4.0)
 	cam2.look_at(Vector3(4.0, 0.0, 3.5), Vector3.UP)
 	cam2.make_current()
-	await grun.simulate_frames(8)
+	await _wait_until(grun, func() -> bool: return absf(angle_difference(gm1.rotation.y, first_rot)) > 0.1)
 	rkey.pressed = false
 	gmain.object_manager.call("_unhandled_input", rkey)
 	gcam.make_current()
@@ -377,7 +384,7 @@ func test_plain_r_release_after_late_keepalive_preview_restores_host_to_arranged
 	rkey.keycode = KEY_R
 	rkey.pressed = true
 	gmain.object_manager.call("_unhandled_input", rkey)
-	await grun.simulate_frames(8)
+	await _wait_until(grun, func() -> bool: return absf(gm1.rotation.y) > 0.2)
 	var first_rot := gm1.rotation.y
 	assert_float(absf(first_rot)).is_greater(0.2)
 
@@ -406,7 +413,7 @@ func test_plain_r_release_after_late_keepalive_preview_restores_host_to_arranged
 	cam2.global_position = Vector3(4.0, 3.0, 4.0)
 	cam2.look_at(Vector3(4.0, 0.0, 3.5), Vector3.UP)
 	cam2.make_current()
-	await grun.simulate_frames(6)
+	await _wait_until(grun, func() -> bool: return absf(angle_difference(gm1.rotation.y, first_rot)) > 0.1)
 	rkey.pressed = false
 	gmain.object_manager.call("_unhandled_input", rkey)
 	gcam.make_current()
@@ -457,7 +464,7 @@ func test_sync_regiment_pose_records_accepted_facing_on_third_table_across_guest
 	rkey.keycode = KEY_R
 	rkey.pressed = true
 	gmain.object_manager.call("_unhandled_input", rkey)
-	await grun.simulate_frames(8)
+	await _wait_until(grun, func() -> bool: return absf(wtray.rotation.y) > 0.4)
 	assert_float(absf(wtray.rotation.y)).is_greater(0.4)
 
 	# Host applies and broadcasts an accepted regiment pose with a new centre and facing.
