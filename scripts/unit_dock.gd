@@ -876,6 +876,10 @@ func _clear_spell_ring() -> void:
 func _presented_model_nodes() -> Array:
 	var out: Array = []
 	if _presented_unit != null:
+		var bearer := CasterGroupPick.bearer_model(get_node_or_null("/root/Main") if is_inside_tree() else null, _presented_unit)
+		if bearer != null and is_instance_valid(bearer.node):
+			out.append(bearer.node)
+			return out
 		for m in _presented_unit.models:
 			if m.node != null and is_instance_valid(m.node):
 				out.append(m.node)

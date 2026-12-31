@@ -5020,9 +5020,10 @@ func _plan_member_cast(unit: GameUnit, member: GameUnit, hold_out: Array = []) -
 ## ALL legal target units of a spell from an arbitrary caster side (spell wave F2: the human
 ## cast flow highlights these and lets the PLAYER choose; the AI path ranks them by EV below).
 ## own_slot/other_slot define the perspective — side "friendly" draws from own_slot.
-func spell_candidates(unit: GameUnit, entry: Dictionary, own_slot: int, other_slot: int) -> Array:
+func spell_candidates(unit: GameUnit, entry: Dictionary, own_slot: int, other_slot: int, member: GameUnit = null) -> Array:
 	if is_passenger(unit):
 		return []
+	var casting := member if member != null else unit
 	var friendly := str(entry.get("target", {}).get("side", "enemy")) == "friendly"
 	# Roster order: the caster's side, then the pool. Every friendly Spell Conduit bearer (army book)
 	# carries its own reach as conduit_in; the core picks the origins and walks the targets.
@@ -5040,6 +5041,11 @@ func spell_candidates(unit: GameUnit, entry: Dictionary, own_slot: int, other_sl
 			"bases": CoreActivation._contact_rows(u, {}), "alive": not u.is_destroyed(),
 			"reserve": off_field(u), "attached": u.is_attached(), "shaken": u.is_shaken,
 			"of": (u.get_attached_to() if u.is_attached() else u).get_instance_id()}
+		if u == unit and casting.caster_group_eligible():
+			var bearer := _caster_group_bearer_view(u)
+			if bearer != null:
+				row.source = bearer
+				row.origin = CoreActivation._contact_rows(bearer, {})
 		if AuraPicks.has_rule(u, "Spell Conduit") or not RulesRegistry.unit_rules_of_primitive(u, "Spell Conduit").is_empty():
 			var origin := AuraPicks.origin(u, "Spell Conduit")
 			if u != unit and origin != u:
@@ -5053,6 +5059,10 @@ func spell_candidates(unit: GameUnit, entry: Dictionary, own_slot: int, other_sl
 		"epoch": AiActRecorder.rules_epoch}
 	var sight := func(o: int, t: int) -> bool: return _has_los(rows[o].get("source", units[o]), units[t])
 	return Array(CoreActivation.rules_core().table_spell_targets(rows, request, sight)).map(func(i: int): return units[i])
+
+
+func _caster_group_bearer_view(u: GameUnit) -> GameUnit:
+	return CasterGroupPick.bearer_view(get_parent(), u)
 
 
 ## Only a matching unspent record proves a repeat has no benefit. Zero estimated value alone does not.
@@ -5072,7 +5082,7 @@ func _spell_targets(unit: GameUnit, member: GameUnit, entry: Dictionary, graded:
 		fields = SpellsRegistry.effect_fields(entry["name"], effect)
 		if not fields.is_empty():
 			fields["duration"] = spell_duration(army_manager, member, entry["name"], effect)["duration"]
-	for cu in spell_candidates(unit, entry, ai_slot, human_slot):
+	for cu in spell_candidates(unit, entry, ai_slot, human_slot, member):
 		if not fields.is_empty() and _already_active(cu, fields):
 			if not unchanged.has(entry["name"]):
 				unchanged.append(entry["name"])
