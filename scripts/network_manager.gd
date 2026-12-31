@@ -124,7 +124,7 @@ const SYNCABLE_UNIT_PROPERTIES: PackedStringArray = [
 	"hero_tests_morale", "versatile_pick", "versatile_pick_round",
 	"spotted_round", "vs_mark_round", "piercing_spot_round", "reckless_rolled_round",
 	"dash_round",                   # the round Dash last moved this unit (int; once per round)
-	"start_landing_round",          # the round in which the unit landed by Ethereal as its activation began (int): it stands there after a load
+	"start_landing",                # an Ethereal landing as the activation began, {round, from: [x, z]}: where the unit jumped from, in metres
 	"bounding_roll",                # {round, in, rule}: the inches rolled at the unit's activation start this round (in: a number, or {unit id: inches})
 	"dangerous_morale_pending",     # M16: {round, before: [alive, wounds], own} for the deferred Dangerous-wound morale
 	"dangerous_morale_taken",       # M16: the round the activation's final Dangerous-wound morale was taken (int)

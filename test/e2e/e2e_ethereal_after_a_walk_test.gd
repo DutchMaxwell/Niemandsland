@@ -254,8 +254,11 @@ func test_a_landing_at_the_start_counts_after_a_load(seat: String, test_paramete
 	AiActRecorder.activation_serial = counted
 
 
-## A guest's unit lands as its activation begins. The host knows it from the guest's messages alone, and saves: the same.
-func test_the_hosts_file_knows_a_guests_landing() -> void:
+## A guest's unit lands as its activation begins. The host knows it from the guest's messages alone, and saves: the same. The guest's link
+## may break after any of them. The mark goes out before the place. With the mark alone the unit stands where it was and is asked again;
+## with both it has landed, also when the host has not heard of the start yet.
+@warning_ignore('unused_parameter')
+func test_the_hosts_file_knows_a_guests_landing(last: String, test_parameters := [["start"], ["place"], ["mark"]]) -> void:
 	var u := await _imported_phantoms("O")
 	_t.net.is_host = false
 	assert_bool(await _t.start_and_land(u, 3.0)).override_failure_message("fixture: no ring:\n" + "\n".join(_t.lines)).is_true()
@@ -263,9 +266,23 @@ func test_the_hosts_file_knows_a_guests_landing() -> void:
 	for key: String in ["teleport_used_this_activation", "teleport_activation", "teleport_to"]:
 		u.unit_properties.erase(key)
 	var sent: Array = bytes_to_var(var_to_bytes(_t.net.wire))
-	_t.net.replay_on_host(u, ["start_landing_round", "activation_started_round"])
+	var order := []
 	for f: Dictionary in sent:
-		if str(f["t"]) == "activation_start":
-			CoreActivation.on_start_told(_t.main, f["p"], 1)
-	assert_dict(CoreActivation.told_start(1)).override_failure_message("fixture: the host knows of no start").is_not_empty()
-	await _assert_landed_once(await _saved_and_opened())
+		if f["p"] is Dictionary and (f["p"].get("m") == "move_objects_batch_networked" or f["p"].get("m") == "sync_unit_property" \
+				and f["p"]["a"][1] == "start_landing"):
+			order.append(f["p"]["m"])
+	assert_array(order).is_equal(["sync_unit_property", "move_objects_batch_networked"])
+	_t.net.replay_on_host(u, ["start_landing", "activation_started_round"])
+	if last == "start":
+		for f: Dictionary in sent:
+			if str(f["t"]) == "activation_start":
+				CoreActivation.on_start_told(_t.main, f["p"], 1)
+		assert_dict(CoreActivation.told_start(1)).override_failure_message("fixture: the host knows of no start").is_not_empty()
+	elif last == "mark":
+		u.models[0].node.global_position.x = -20.0 * INCH
+	u = await _saved_and_opened()
+	if last == "mark":
+		assert_bool(await _t.start_and_land(u, 3.0)).override_failure_message("not asked again:\n" + "\n".join(_t.lines)).is_true()
+		assert_dict(CoreActivation.bands(_t.main, u)).is_equal({"advance": 0.0, "rush": 6.0, "charge": 6.0})
+	else:
+		await _assert_landed_once(u)

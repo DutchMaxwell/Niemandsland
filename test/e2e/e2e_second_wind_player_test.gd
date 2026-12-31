@@ -717,12 +717,13 @@ func test_nothing_of_the_first_activation_stays_on_the_hero(who: String, test_pa
 	var hero := _carrier(pid, "Inquisitor", P1_LINE + Vector3(0.0, 0.0, 0.05))
 	EquipmentDistributor.attach_hero_to_unit(hero, unit)
 	_unit(3 - pid, "Grenzer", P2_LINE).is_activated = who == "computer"
-	var gone := ["shot_round", "activation_started_round", "reanimated_round", "bounding_roll", "start_landing_round"]
+	var gone := ["shot_round", "activation_started_round", "reanimated_round", "bounding_roll", "start_landing"]
 	if who != "guest":
 		gone.append("vs_mark_round")   # the host sends this one by itself
+	var shapes := {"bounding_roll": {"round": round_no, "in": 2.0, "rule": "Bounding"}, "start_landing": {"round": round_no, "from": [0.0, 0.0]}}
 	for u: GameUnit in [unit, hero]:
 		for mark: String in gone:
-			u.unit_properties[mark] = {"round": round_no, "in": 2.0, "rule": "Bounding"} if mark == "bounding_roll" else round_no
+			u.unit_properties[mark] = shapes.get(mark, round_no)
 		for mark in ["moved_round", "act_moved_round"]:
 			u.unit_properties[mark] = round_no
 	var seen: Array = []

@@ -191,7 +191,7 @@ func test_a_landing_at_the_start_counts_after_the_link_was_lost() -> void:
 	assert_bool(await _t.start_and_land(mine, 3.0)).override_failure_message("fixture: no ring:\n" + _log()).is_true()
 	for key: String in ["teleport_used_this_activation", "teleport_activation", "teleport_to"]:
 		mine.unit_properties.erase(key)
-	_t.net.replay_on_host(mine, ["start_landing_round"])
+	_t.net.replay_on_host(mine, ["start_landing"])
 	_t.net.is_host = false
 	await _rejoin()
 	assert_int(_said("Mine" + AGAIN)).override_failure_message(_log()).is_equal(1)

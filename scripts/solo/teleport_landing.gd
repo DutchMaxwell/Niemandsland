@@ -66,9 +66,10 @@ static func offer(main, unit: GameUnit, tape: Array = [], session: Dictionary = 
 		return false
 	pick["to"] = Vector2(ghost._cursor.x, ghost._cursor.z)
 	if early:   # Open the movement session at the landing, with the reduced bands.
+		# The mark goes out before the place, so a link that breaks between the two never leaves a jump without its price.
+		main._sync_unit_property(unit, "start_landing", {"round": main.opr_army_manager.current_round, "from": [origin.x, origin.y]})
 		sc._apply_model_positions(models, positions)
 		main._solo_stamp_teleport(unit, pick.to)
-		main._sync_unit_property(unit, "start_landing_round", main.opr_army_manager.current_round)
 		main._log_rule_event(BattleLog.Category.MOVEMENT, "%s: %s lands before moving." % [rule, unit.get_name()])
 	else:
 		for i in models.size():
@@ -78,11 +79,16 @@ static func offer(main, unit: GameUnit, tape: Array = [], session: Dictionary = 
 
 
 ## This activation has begun before (a load, a lost connection, a mark taken back) and stands where it landed: there is no second landing,
-## and the first one is paid for with the movement, as before.
+## and the first one is paid for with the movement, as before. A unit that still stands where it jumped from (0.1 in) never landed on
+## this table: the link broke before its place came. It is asked as at a first start.
 static func _has_landed(main, unit: GameUnit) -> bool:
-	if unit.unit_properties.get("start_landing_round") != main.opr_army_manager.current_round:
+	var mark: Dictionary = unit.unit_properties.get("start_landing", {})
+	if int(mark.get("round", 0)) != main.opr_army_manager.current_round:
 		return false
 	var at: Vector3 = main.solo_controller.unit_centre(unit)
+	if Vector2(at.x, at.z).distance_to(Vector2(mark["from"][0], mark["from"][1])) <= 0.1 * SoloController.INCHES_TO_METERS:
+		main._sync_unit_property(unit, "start_landing", null)
+		return false
 	main._solo_stamp_teleport(unit, Vector2(at.x, at.z))
 	main._log_rule_event(BattleLog.Category.MOVEMENT, "Ethereal: %s has landed in this activation already, and moves less for it." % unit.get_name())
 	return true
