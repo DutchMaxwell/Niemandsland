@@ -473,11 +473,12 @@ func test_the_scout_band_is_drawn_again_after_a_load_in_the_scout_stage() -> voi
 
 
 
-## Every mission of the data file: what its guide saves is read back, the open phase with it.
-func test_every_missions_guide_survives_the_round_trip() -> void:
+## Every mission of the data file, in two halves: what its guide saves is read back, the open phase with it.
+func test_every_missions_guide_survives_the_round_trip(half: int, test_parameters := [[0], [1]]) -> void:
 	var missions: Array = MissionCatalog.mission_ids()
 	assert_int(missions.size()).is_greater(10)
-	for mission: String in missions:
+	var mid := missions.size() / 2
+	for mission: String in (missions.slice(0, mid) if half == 0 else missions.slice(mid)):
 		await Sides.clear_table(_main)
 		await _start_the_guide(false, mission)
 		var sc := SoloHarness.controller(_main)

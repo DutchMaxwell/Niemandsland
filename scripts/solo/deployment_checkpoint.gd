@@ -21,7 +21,10 @@ func capture(main: Node) -> Variant:
 	if main.solo_controller == null:
 		return null
 	var room: Dictionary = main._build_coop_room_state()
-	var guide: Dictionary = room["deploy_fsm"]
+	var guide := {}   # what a load knows: a key the room state gains later never makes a file unreadable
+	for key: String in room["deploy_fsm"]:
+		if _KINDS.has(key):
+			guide[key] = room["deploy_fsm"][key]
 	for key: String in _OWN:
 		if main._solo_deploy_fsm.has(key):
 			guide[key] = main._solo_deploy_fsm[key]
