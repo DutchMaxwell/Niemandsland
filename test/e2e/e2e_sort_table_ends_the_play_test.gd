@@ -200,8 +200,9 @@ func test_a_start_during_the_glide_is_a_start_at_home() -> void:
 	_at_home("it starts on its way")
 
 
-## The points of a Caster Group count its living figures: whoever comes back with the sort counts again.
-func test_a_sort_fills_up_the_points_of_a_group_with_losses() -> void:
+## The points of a Caster Group are those of the import again, whatever its losses had made of its income: with a refill that had counted fewer figures, and
+## for a table that was rebuilt while one of them was gone, as a guest's is after a break in its line.
+func test_a_sort_fills_up_the_points_of_a_group_with_losses(between: String, test_parameters := [["nothing"], ["a round"], ["a rebuilt table"]]) -> void:
 	await _table("H", [{"name": "Caster Group"}])
 	_t.need_epoch(CASTER_GROUP_EPOCH)
 	_mine().initialize_caster_points()
@@ -212,9 +213,17 @@ func test_a_sort_fills_up_the_points_of_a_group_with_losses() -> void:
 		m.wounds_current = 0
 		m.is_alive = false
 		_t.main.opr_army_manager.set_loose_model_dead(m.node, 1, true)
+	if between == "a round":
+		_mine().add_round_caster_points()
+	elif between == "a rebuilt table":
+		var again := GameUnit.from_dict(_mine().to_dict())
+		_mine().casts_per_round = again.casts_per_round
+	if between != "nothing":
+		assert_int(_mine().casts_per_round).override_failure_message("fixture: the losses cost no income").is_less(full)
 	_mine().casts_current = 0
 	await _sort()
-	assert_int(_mine().casts_current).override_failure_message("points, %d living" % _mine().get_alive_models().size()).is_equal(full)
+	assert_array([_mine().casts_current, _mine().casts_per_round]) \
+		.override_failure_message("points and income, %d living" % _mine().get_alive_models().size()).is_equal([full, full])
 
 
 ## A unit was taken off the table for a fresh copy of it and the sort puts it back: it stands here itself, so no copy comes at the round start.
@@ -237,12 +246,36 @@ func test_the_computer_answers_again_after_a_sort() -> void:
 	SoloHarness.hold_ai_reply(_t.main)
 	await SoloHarness.human_activation(_t.main, _mine())
 	assert_int(_t.main._solo_pending_replies).override_failure_message("fixture: no answer is owed:\n" + _log()).is_equal(1)
-	_t.main._solo_pending_replies = 0
 	await _sort()
 	SoloHarness.hold_ai_reply(_t.main)
 	await SoloHarness.human_activation(_t.main, _mine())
 	assert_int(_t.main._solo_pending_replies).override_failure_message("the computer owes nothing:\n" + _log()).is_equal(1)
 	_t.main._solo_pending_replies = 0
+
+
+## Two players against the computer: the host has said yes to a guest's hand-off, and the computer's answer to it waits for the other unit. The sort
+## takes the hand-off back and the answer with it, so the first activation afterwards is answered once, not twice.
+func test_an_answer_that_waited_for_a_hand_off_goes_with_the_sort() -> void:
+	await _table("O")
+	SoloHarness.start(_t.main, [3], 1)
+	SoloHarness.turn_token(_t.main, 2)
+	var units := ["Leader", "Scout"].map(func(called: String) -> GameUnit:
+		return _t.unit("gff", 2, called, 1, 1, 10.0 if called == "Leader" else 14.0, 8.0, GUN, ["Coordinate"] if called == "Leader" else []))
+	units[0].unit_properties["faction_folder"] = "human_defense_force"
+	for i in 2:
+		_t.unit("gff", 3, "Computer %d" % i, 1, 1, 6.0 * i, -20.0)
+	SoloHarness.hold_ai_reply(_t.main)
+	_t.net._on_raw_command(2, MPCommand.encode("coordinate_activation", 1, {"unit": units[0].unit_id, "receiver": units[1].unit_id, "round": 1},
+		_t.net.table_number.wire()))
+	await _t.runner.simulate_frames(3)
+	assert_array([SoloHarness.coordinate_hold(_t.main) != 0, _t.main._solo_pending_replies]) \
+		.override_failure_message("fixture: no answer waits:\n" + _log()).is_equal([true, 1])
+	await _sort()
+	SoloHarness.hold_ai_reply(_t.main)
+	await SoloHarness.human_activation(_t.main, _mine())
+	assert_array([SoloHarness.coordinate_hold(_t.main) != 0, _t.main._solo_pending_replies]) \
+		.override_failure_message("held, answers owed:\n" + _log()).is_equal([false, 1])
+	SoloHarness.hold_ai_reply(_t.main, false)
 
 
 ## A round that begins or ends, or the roll-off for the deployment, is not cut in half: the press is refused with a sentence, and the host answers a

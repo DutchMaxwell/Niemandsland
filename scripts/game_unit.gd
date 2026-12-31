@@ -408,7 +408,7 @@ func reset_to_import_state() -> void:
 		if model.node and is_instance_valid(model.node):
 			model.node.visible = true
 			model.node.set_meta("deleted", false)
-	reset_caster_points()   # last: a Caster Group's points count its living models
+	initialize_caster_points()   # last, and as at the import: a Caster Group's income counts its living models
 
 
 # ===== Caster Points Methods =====

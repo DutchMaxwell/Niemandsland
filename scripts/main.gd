@@ -19293,6 +19293,7 @@ func _end_play_on_replaced_table(table_gone := true, clear_marks := true, told_s
 		get_tree().call_group(&"placement", "cancel")
 	if sorted:
 		_cancel_table_coordinate(null, "table sorted")
+		_solo_pending_replies = 0   # nobody has acted: no answer is owed, nor one for a hand-off cut short here
 		if not network_manager.follows_a_host():   # the others read it before they sort
 			_log_rule_event(BattleLog.Category.GENERAL, "Sort Table: every unit is as imported. Nothing from before it can be undone")
 			for unit: GameUnit in opr_army_manager.get_all_game_units():
