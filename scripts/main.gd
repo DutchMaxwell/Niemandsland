@@ -9815,6 +9815,7 @@ func _solo_show_attack_announce(shooter: GameUnit, target: GameUnit, verb: Strin
 	im.surface_add_vertex(to + Vector3(0, 0.05, 0))
 	im.surface_end()
 	add_child(line)
+	PhotoView.mark(line)
 	nodes.append(line)
 	_solo_show_explain("%s %s %s" % [shooter.get_name(), verb, target.get_name()])
 	if battle_log != null and log_line:   # one-core P3 step 42b: on the core path the core says this line
@@ -9840,6 +9841,7 @@ func _solo_spawn_pulse_ring(at: Vector3, color: Color) -> MeshInstance3D:
 	mat.no_depth_test = true
 	ring.material_override = mat
 	add_child(ring)
+	PhotoView.mark(ring)
 	ring.global_position = at + Vector3(0, 0.01, 0)
 	if GraphicsSettings.calm_mode:
 		return ring   # Calm: a static attention marker, no pulsing scale/alpha
@@ -9873,6 +9875,7 @@ func _solo_spawn_picked_ring(at: Vector3) -> MeshInstance3D:
 	mat.no_depth_test = true
 	ring.material_override = mat
 	add_child(ring)
+	PhotoView.mark(ring)
 	ring.global_position = at + Vector3(0, 0.012, 0)
 	return ring
 
@@ -9906,6 +9909,8 @@ func _solo_spawn_fire_vector(attacker: GameUnit, target: GameUnit, label_text: S
 	lbl.text = label_text
 	lbl.modulate = color
 	add_child(lbl)
+	PhotoView.mark(line)
+	PhotoView.mark(lbl)
 	lbl.global_position = (from + to) * 0.5 + Vector3(0, 0.06, 0)
 	return [line, lbl]
 
