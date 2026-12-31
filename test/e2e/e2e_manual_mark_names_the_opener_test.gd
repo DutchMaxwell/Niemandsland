@@ -22,8 +22,12 @@ func _mark(label: String, unit: GameUnit) -> void:
 
 func _automatic(label: String) -> void:
 	if _base_seat(label) == "O":
-		_guest.command_received.emit("propose_rules_automation", {}, 3 - _local(label))
-		await _press_card(await _wait_card("Turn on automatic rules?"), "Agree")
+		if _local(label) == 1:
+			_t.main._rules_room.yes = {"tok-1": true, "tok-2": true}
+			_t.main._settle_rules_room("Rules automation: Automatic (agreed by P1 and P2)")
+		else:
+			_guest.command_received.emit("rules_state", {"level": RulesAutomation.Level.AUTOMATIC, "wants": [1, 2],
+				"line": "Rules automation: Automatic (agreed by P1 and P2)", "line_number": 1}, 1)
 	else:
 		assert_bool(_t.main.set_rules_automation(RulesAutomation.Level.AUTOMATIC, "Player 1")).is_true()
 	await _t.runner.simulate_frames(6)
