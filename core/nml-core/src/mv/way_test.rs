@@ -409,6 +409,12 @@ fn the_computer_does_not_walk_far_round_dangerous_ground() {
     // on a short search the way round is found only by the last, longer look: it is weighed all the same
     let late = MoveRules { rules_epoch: WAY }.plain_move(&st, &t, 0, world(marker), 12.0, true, true, 64).unwrap();
     assert!(late.notes.way_through_danger, "a way round that is found late is not weighed");
+    // an enemy holds the only gap: a way round that never arrives is not the cheaper one
+    let pieces = [((-6.0, -3.0), (18.0, 1.5)), ((20.0, -3.0), (4.0, 1.5))].map(|(c, h)| (c, h, terrain::DANGEROUS));
+    let shut = Board { pieces: pieces.to_vec(), ..Default::default() }.build();
+    let end = walk(&field(start, &[], &[(14.0, -3.0)], marker), &shut, marker, 12.0, WAY).0;
+    let held = dist(start, marker) - dist(end, marker);
+    assert!(held >= 11.5, "with the gap held a 12 band gains {held:.2}");
     let before = gained(12.0, WAY - 1);
     assert!(before < 6.0, "an earlier game walks as it did, gaining {before:.2}");
     // a player's order takes no test the player did not ask for

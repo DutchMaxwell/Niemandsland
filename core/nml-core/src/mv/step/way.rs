@@ -102,16 +102,17 @@ impl Move<'_> {
         let at = |p: V3| planner_point(p, self.t, self.rules_epoch);
         let n = self.pos.len() as f32;
         let centre = at(self.pos.iter().fold([0.0f32; 3], |a, p| [a[0] + p[0] / n, p[1], a[2] + p[2] / n]));
-        let arrives = |w: &Way| w.points.last().is_some_and(|&e| dist(e, at(self.goal)) <= crate::OBJECTIVE_CONTROL_IN);
+        // what a way that stops short still lacks, at least: the straight rest up to the marker
+        let left = |w: &Way| w.points.last().map_or(0.0, |&e| (dist(e, at(self.goal)) - crate::OBJECTIVE_CONTROL_IN).max(0.0));
+        let cost = |w: &Way| polyline_length(&w.points) + left(w);
         let worth = (self.wounds_now() as f64 / 6.0).max(1.0) * DANGER_INCHES_PER_WOUND;
         let round = if self.avoid_dang { own.clone() } else { self.way_found(avoid_diff, true, false) };
         let straight = dist(centre, at(self.goal)) - crate::OBJECTIVE_CONTROL_IN;
-        let Some(round) = round.filter(|w| arrives(w) && (!self.avoid_dang || polyline_length(&w.points) > straight + worth))
-        else {
+        let Some(round) = round.filter(|w| !self.avoid_dang || cost(w) > straight + worth) else {
             return own;
         };
-        match self.way_found(avoid_diff, false, true).filter(arrives) {
-            Some(over) if polyline_length(&round.points) - polyline_length(&over.points) > worth => {
+        match self.way_found(avoid_diff, false, true).filter(|w| left(w) <= 0.0) {
+            Some(over) if cost(&round) - polyline_length(&over.points) > worth => {
                 Some(Way { through_danger: true, ..over })
             }
             Some(_) => Some(round),
