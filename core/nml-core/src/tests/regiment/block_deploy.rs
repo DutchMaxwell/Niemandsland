@@ -1,7 +1,8 @@
 //! The opponent deploys a regiment as one block. Book: AoF: Regiments Advanced Rules v3.6.1, Deploying Armies, General
 //! Movement (1" from other units); spec RG-13. Metres, 25 mm bases, a 6 ft x 4 ft table.
 use crate::acts::PENDING_EPOCH_AOFR_BLOCK_DEPLOY as NOW;
-use crate::deployment::{across_yaw, block_spec, deploy_base_radius_of, deploy_turn, ModelShape, Occupied, Placement, Rect, UnitSpec};
+use crate::deployment::{across_yaw, block_spec, deploy_base_radius_of, deploy_turn, zones_contain, ModelShape, Occupied, Placement, Rect, UnitSpec};
+use crate::objectives::Zone;
 use crate::regiment::obb_gap_m;
 use crate::terrain::{obb_edges_m, Obb, Terrain};
 
@@ -233,4 +234,41 @@ fn a_block_takes_a_legal_spot_when_only_the_circles_are_full() {
         let base = Obb { c: [b.pos.0, b.pos.1], he: [b.radius; 2], yaw: 0.0, kind: crate::terrain::NONE, slabs: Vec::new() };
         assert!(obb_gap_m(&block, &base) >= INCH_M - 1e-6, "{:?} beside {:?}", p.spot, b.pos);
     }
+}
+
+/// Six ranks of 50 mm bases leave a 12" zone 5 mm of play, less than the grid's step: the scan has to start flush with the
+/// zone's edge on both axes, or it has no row and hands out its centre, here on another unit.
+#[test]
+fn a_block_as_deep_as_the_zone_is_still_scanned() {
+    let host = [0.025, 0.050];
+    let mut s = wide(30, 5, &[], &SEED_ZONE);
+    s.block = Some(block_spec(host, 30, &[], 5, across_yaw(&SEED_ZONE)));
+    s.model_shapes = vec![ModelShape { is_oval: false, w_mm: 25, d_mm: 50, tough: 1, n: 30 }];
+    s.base_r_m = deploy_base_radius_of(&s);
+    let friend = [Occupied { pos: SEED_ZONE.centre(), radius: BASE_M / 2.0 }];
+    let (p, _) = deploy_turn(&s, 2, &SEED_ZONE, None, None, &mut friend.to_vec(), &friend, &[], &SEED_MARKS, &Terrain::default(), NOW);
+    let other = Obb { c: [friend[0].pos.0, friend[0].pos.1], he: [BASE_M / 2.0; 2], yaw: 0.0, kind: crate::terrain::NONE, slabs: Vec::new() };
+    for m in &p.models {
+        let base = Obb { c: [m.0, m.1], he: host.map(|v| v / 2.0), yaw: 0.0, kind: crate::terrain::NONE, slabs: Vec::new() };
+        assert!(inside(&base, &SEED_ZONE) && obb_gap_m(&base, &other) >= INCH_M - 1e-6, "{:?} at {:?}", m, p.spot);
+    }
+}
+
+/// A drawn zone with a narrow notch between a base's corners: the corners are inside, the base is not.
+#[test]
+fn a_block_base_is_not_set_over_a_notch_of_a_drawn_zone() {
+    let zone = [Zone::Poly(vec![[-36, -24], [36, -24], [36, -12], [1, -12], [0, -22], [0, -12], [-36, -12]])];
+    let side = 0.050;
+    let mut s = wide(1, 1, &[], &SEED_ZONE);
+    s.block = Some(block_spec([side; 2], 1, &[], 1, 0.0));
+    s.model_shapes = vec![ModelShape { is_oval: false, w_mm: 50, d_mm: 50, tough: 1, n: 1 }];
+    s.base_r_m = deploy_base_radius_of(&s);
+    // the scan's spot whose centre the notch runs through, with the objective on it
+    let wanted = (SEED_ZONE.pos.0 + 37.0 * side / 2.0, SEED_ZONE.pos.1 + 10.0 * side / 2.0);
+    let mut full = vec![Occupied { pos: SEED_ZONE.centre(), radius: 2.0 }];
+    let down = [Occupied { pos: (0.8, -0.55), radius: BASE_M / 2.0 }];
+    let (p, _) = deploy_turn(&s, 2, &SEED_ZONE, Some(&zone), None, &mut full, &down, &[], &[wanted], &Terrain::default(), NOW);
+    let off = |i: i32| side * (f64::from(i) / 100.0 - 0.5) * 0.98;
+    let out: Vec<_> = (0..=100).flat_map(|i| (0..=100).map(move |k| (off(i), off(k)))).filter(|o| !zones_contain(&zone, (p.spot.0 + o.0, p.spot.1 + o.1))).collect();
+    assert!(out.is_empty(), "{:?}: {} sample points outside the zone", p.spot, out.len());
 }

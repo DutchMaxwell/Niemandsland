@@ -1895,7 +1895,10 @@ fn base_fits(board: &Terrain, walls: &[WallSeg], m: (f64, f64), (hw, hd): (f64, 
         && c.1 <= end.1 + 1e-6 && zones.is_none_or(|z| zones_contain(z, c)));
     let rect = crate::terrain::Obb { c: [m.0, m.1], he: [hw + 0.002, hd + 0.002], yaw: 0.0, kind: crate::terrain::NONE, slabs: Vec::new() };
     let wall = |&[a, b]: &WallSeg| crate::regiment_terrain::crosses_rect(&rect, [a[0] as f64, a[1] as f64], [b[0] as f64, b[1] as f64]);
-    inside && !walls.iter().any(wall) && !crate::regiment_terrain::any_point(&rect, |q| cell_blocked(board, (q[0], q[1]), flying) || prop_blocked(board, (q[0], q[1])))
+    // a drawn zone may be cut in between the corners, so it is asked under the whole base, like the ground
+    let own = crate::terrain::Obb { he: [hw, hd], ..rect.clone() };
+    let admitted = zones.is_none_or(|z| !crate::regiment_terrain::any_point(&own, |q| !zones_contain(z, (q[0], q[1]))));
+    inside && admitted && !walls.iter().any(wall) && !crate::regiment_terrain::any_point(&rect, |q| cell_blocked(board, (q[0], q[1]), flying) || prop_blocked(board, (q[0], q[1])))
 }
 
 /// `deploy_place_id_reach` that knows the side's PLACED model bases (`placed`, `[x, z, base radius]`). From
@@ -1903,7 +1906,7 @@ fn base_fits(board: &Terrain, walls: &[WallSeg], m: (f64, f64), (hw, hd): (f64, 
 /// footprint discs, the search goes on against the real bases instead of dropping every placed unit (the old rung 2,
 /// which put every such unit on the same objective-near spot, stacked); with no spot clear of every base either, the
 /// unit takes the zone spot whose bases overlap the fewest placed bases (rung 3, logged by the caller). Below the
-/// epoch, and with `placed` empty, byte-identical to `deploy_place_id_reach`.
+/// epoch, and with `placed` empty and no block, byte-identical to `deploy_place_id_reach`.
 ///
 /// `block_half` names a Regiments block (`BlockSpec::half`): no base of it may end over the table's edge (the Vanguard
 /// move is not held to the zone), and against the placed bases it is judged as the rectangles it is, 1" apart, not as
@@ -2037,7 +2040,13 @@ pub fn deploy_place_id_placed(
             zone, objectives, &with_gates(occupied), radius, &blocked, DEPLOY_SPOT_STEP_M, footprint, base_r, forward_y,
         );
     }
-    if spot.0.is_infinite() && rule_on(rules_epoch, EPOCH_123_PLACE_NO_STACK) && !placed.is_empty() {
+    // a block's last scans start flush: the first row and column stand its own half extent of each axis inside the zone
+    let flush = block_half.map(|(hw, hd)| {
+        let (x, y) = footprint.iter().fold((0.0f64, 0.0f64), |m, o| (m.0.max(o.0.abs()), m.1.max(o.1.abs())));
+        [(x + hw, y + hd)]
+    });
+    let stacks = rule_on(rules_epoch, EPOCH_123_PLACE_NO_STACK) && !placed.is_empty();
+    if spot.0.is_infinite() && (stacks || block_half.is_some()) {
         let own: Vec<(f64, f64)> = if footprint.is_empty() { vec![(0.0, 0.0)] } else { footprint.to_vec() };
         let touches = |m: (f64, f64), b: &Occupied| match block_half {
             None => v2_dist(m, b.pos) < base_r + b.radius + BASE_CLEAR_M,
@@ -2051,6 +2060,8 @@ pub fn deploy_place_id_placed(
         };
         rung = 2;
         let clear = |p: (f64, f64)| blocked(p) || clashes(p) > 0;
+        // as a footprint of no radius, the flush corner is exactly the margin the scans start at
+        let (scan, scan_r) = flush.as_ref().map_or((footprint, base_r), |f| (&f[..], 0.0));
         spot = match block_half {
             None => best_spot(zone, objectives, &gate_occ, radius, &clear, DEPLOY_SPOT_STEP_M, footprint, base_r, forward_y),
             // a block is asked base by base, rectangle by rectangle, as its deployment is judged: the corner circles of
@@ -2060,12 +2071,12 @@ pub fn deploy_place_id_placed(
                     let m = (p.0 + o.0, p.1 + o.1);
                     !over_edge(m) && base_fits(board, walls, m, half, zone, zones, flying) && !placed.iter().any(|b| touches(m, b))
                 });
-                best_spot(zone, objectives, &gate_occ, radius, &|p| !free(p), DEPLOY_SPOT_STEP_M, footprint, half.0.min(half.1), forward_y)
+                best_spot(zone, objectives, &gate_occ, radius, &|p| !free(p), DEPLOY_SPOT_STEP_M, scan, scan_r, forward_y)
             }
         };
         if spot.0.is_infinite() {
             rung = 3;
-            spot = least_overlap_spot(zone, objectives, radius, footprint, base_r, &blocked, &clashes);
+            spot = least_overlap_spot(zone, objectives, radius, scan, scan_r, &blocked, &clashes);
         }
     }
     if spot.0.is_infinite() && rung < 2 {
