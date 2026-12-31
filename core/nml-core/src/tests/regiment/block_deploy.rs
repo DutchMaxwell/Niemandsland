@@ -268,7 +268,39 @@ fn a_block_base_is_not_set_over_a_notch_of_a_drawn_zone() {
     let mut full = vec![Occupied { pos: SEED_ZONE.centre(), radius: 2.0 }];
     let down = [Occupied { pos: (0.8, -0.55), radius: BASE_M / 2.0 }];
     let (p, _) = deploy_turn(&s, 2, &SEED_ZONE, Some(&zone), None, &mut full, &down, &[], &[wanted], &Terrain::default(), NOW);
+    assert_eq!(points_outside(&zone, p.spot, side), 0, "{:?}", p.spot);
+}
+
+/// How many points of a dense grid under a square base of `side` at `at` stand outside the drawn zone.
+fn points_outside(zone: &[Zone], at: (f64, f64), side: f64) -> usize {
     let off = |i: i32| side * (f64::from(i) / 100.0 - 0.5) * 0.98;
-    let out: Vec<_> = (0..=100).flat_map(|i| (0..=100).map(move |k| (off(i), off(k)))).filter(|o| !zones_contain(&zone, (p.spot.0 + o.0, p.spot.1 + o.1))).collect();
-    assert!(out.is_empty(), "{:?}: {} sample points outside the zone", p.spot, out.len());
+    (0..=100).flat_map(|i| (0..=100).map(move |k| (off(i), off(k)))).filter(|o| !zones_contain(zone, (at.0 + o.0, at.1 + o.1))).count()
+}
+
+/// The same question on the first scan, over an empty zone: the circle round the base keeps its nine points inside while
+/// the notch cuts in between them.
+#[test]
+fn the_first_scan_asks_a_drawn_zone_under_the_whole_base_too() {
+    let zone = [Zone::Poly(vec![[-36, -24], [36, -24], [36, -12], [1, -12], [0, -17], [0, -12], [-36, -12]])];
+    let side = 0.100;
+    let mut s = wide(1, 1, &[], &SEED_ZONE);
+    s.block = Some(block_spec([side; 2], 1, &[], 1, 0.0));
+    s.model_shapes = vec![ModelShape { is_oval: false, w_mm: 100, d_mm: 100, tough: 1, n: 1 }];
+    s.base_r_m = deploy_base_radius_of(&s);
+    let wanted = (-0.03408932, -0.41388932);
+    let (p, _) = deploy_turn(&s, 2, &SEED_ZONE, Some(&zone), None, &mut Vec::new(), &[], &[], &[wanted], &Terrain::default(), NOW);
+    assert_eq!(points_outside(&zone, p.spot, side), 0, "{:?}", p.spot);
+}
+
+/// The same zone drawn: the flush row lies on its edge, where the rounding of a position must not put a corner outside.
+#[test]
+fn a_block_as_deep_as_a_drawn_zone_stands_in_it_without_a_warning() {
+    let zone = [Zone::Poly(vec![[-36, -24], [36, -24], [36, -12], [-36, -12]])];
+    let host = [0.025, 0.050];
+    let mut s = wide(30, 5, &[], &SEED_ZONE);
+    s.block = Some(block_spec(host, 30, &[], 5, across_yaw(&SEED_ZONE)));
+    s.model_shapes = vec![ModelShape { is_oval: false, w_mm: 25, d_mm: 50, tough: 1, n: 30 }];
+    s.base_r_m = deploy_base_radius_of(&s);
+    let (p, events) = deploy_turn(&s, 2, &SEED_ZONE, Some(&zone), None, &mut Vec::new(), &[], &[], &SEED_MARKS, &Terrain::default(), NOW);
+    assert!(events.is_empty(), "{:?}: {:?}", p.spot, events.iter().map(|e| e.rule.as_str()).collect::<Vec<_>>());
 }

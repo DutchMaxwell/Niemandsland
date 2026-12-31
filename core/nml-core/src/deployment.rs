@@ -1886,19 +1886,27 @@ pub fn deploy_place_id_reach(
         vanguard, push_m, rules_epoch, zones, gates, enemy, friend_bases, &[], None)
 }
 
+/// Does a square base of half extents `half` at `m` lie wholly in the drawn zones? Asked at its corners and, like the
+/// ground, under the whole base: a zone may be cut in between the corners.
+fn base_in_zones(zones: &[Zone], m: (f64, f64), (hw, hd): (f64, f64)) -> bool {
+    let base = crate::terrain::Obb { c: [m.0, m.1], he: [hw, hd], yaw: 0.0, kind: crate::terrain::NONE, slabs: Vec::new() };
+    // a micrometre inside: a flush base lies on the zone's edge, where a rounded position must not put it outside
+    let (cw, cd) = (hw - 1e-6, hd - 1e-6);
+    [(-cw, -cd), (cw, -cd), (-cw, cd), (cw, cd)].iter().all(|&(x, z)| zones_contain(zones, (m.0 + x, m.1 + z)))
+        && !crate::regiment_terrain::any_point(&base, |q| !zones_contain(zones, (q[0], q[1])))
+}
+
 /// Does a square base of half extents `half` at `m` lie wholly in the zone, on ground it may stand on and through no
 /// wall? The ground's part of the deployment's judge (`impossible_rest_on`), with the dangerous ground the search avoids.
 fn base_fits(board: &Terrain, walls: &[WallSeg], m: (f64, f64), (hw, hd): (f64, f64), zone: &Rect, zones: Option<&[Zone]>, flying: bool) -> bool {
     let end = zone.end();
     let corners = [(-hw, -hd), (hw, -hd), (-hw, hd), (hw, hd)].map(|(x, z)| (m.0 + x, m.1 + z));
     let inside = corners.iter().all(|&c| c.0 >= zone.pos.0 - 1e-6 && c.0 <= end.0 + 1e-6 && c.1 >= zone.pos.1 - 1e-6
-        && c.1 <= end.1 + 1e-6 && zones.is_none_or(|z| zones_contain(z, c)));
+        && c.1 <= end.1 + 1e-6);
     let rect = crate::terrain::Obb { c: [m.0, m.1], he: [hw + 0.002, hd + 0.002], yaw: 0.0, kind: crate::terrain::NONE, slabs: Vec::new() };
     let wall = |&[a, b]: &WallSeg| crate::regiment_terrain::crosses_rect(&rect, [a[0] as f64, a[1] as f64], [b[0] as f64, b[1] as f64]);
-    // a drawn zone may be cut in between the corners, so it is asked under the whole base, like the ground
-    let own = crate::terrain::Obb { he: [hw, hd], ..rect.clone() };
-    let admitted = zones.is_none_or(|z| !crate::regiment_terrain::any_point(&own, |q| !zones_contain(z, (q[0], q[1]))));
-    inside && admitted && !walls.iter().any(wall) && !crate::regiment_terrain::any_point(&rect, |q| cell_blocked(board, (q[0], q[1]), flying) || prop_blocked(board, (q[0], q[1])))
+    inside && !walls.iter().any(wall) && !crate::regiment_terrain::any_point(&rect, |q| cell_blocked(board, (q[0], q[1]), flying) || prop_blocked(board, (q[0], q[1])))
+        && zones.is_none_or(|z| base_in_zones(z, m, (hw, hd)))
 }
 
 /// `deploy_place_id_reach` that knows the side's PLACED model bases (`placed`, `[x, z, base radius]`). From
@@ -1962,14 +1970,14 @@ pub fn deploy_place_id_placed(
     };
     // wholly within the zone: EVERY footprint base counts, not just the unit's centre - and from step 8b's epoch each
     // whole base, not its centre
-    let outside = |z: &[Zone], p: (f64, f64)| {
-        if footprint.is_empty() {
-            !zone_admits_base(z, p, base_r, rules_epoch)
-        } else {
-            footprint.iter().any(|o| !zone_admits_base(z, (p.0 + o.0, p.1 + o.1), base_r, rules_epoch))
-        }
+    let outside = |z: &[Zone], p: (f64, f64)| match block_half {
+        // a block's bases are the squares its deployment is judged by, so every scan asks them whole
+        Some(half) => footprint.iter().any(|o| !base_in_zones(z, (p.0 + o.0, p.1 + o.1), half)),
+        None if footprint.is_empty() => !zone_admits_base(z, p, base_r, rules_epoch),
+        None => footprint.iter().any(|o| !zone_admits_base(z, (p.0 + o.0, p.1 + o.1), base_r, rules_epoch)),
     };
-    let zone_blocked = |p: (f64, f64)| zones.is_some_and(|z| outside(z, p)) || terrain_only(p);
+    // the ground first: a zone is sampled only where the ground is free
+    let zone_blocked = |p: (f64, f64)| terrain_only(p) || zones.is_some_and(|z| outside(z, p));
     // the friend reach: not near any friend placed so far = blocked (the side's first unit is free)
     let near_a_friend = |p: (f64, f64)| {
         if friends.is_empty() || reach <= 0.0 {
