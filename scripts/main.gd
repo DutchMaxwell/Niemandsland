@@ -446,6 +446,7 @@ var _ai_lists: AiLists = null               # where NACHTMAHR's lists come from 
 var _solo_fast: bool = SoloGrade.load_fast_ai()   # local pacing preference across tables
 var _solo_auto_saves: bool = false           # A3 (NML-202): skip _solo_prompt_saves' dialog, roll straight to the tray
 var _redeploy_setup := preload("res://scripts/solo/redeploy_setup.gd").new()   # two humans' Re-Deployment before the start
+var _checkpoint := preload("res://scripts/solo/deployment_checkpoint.gd").new()   # the guided deployment across a save
 var _solo_batch: bool = false                # headless sweeps: instant (non-physics) dice + zero pacing holds (implies fast)
 var _solo_core_ai_h: int = 0                 # one-core P3 step 42: the AI activation's board before its move (0 = none)
 var _solo_core_shadow_h: int = 0             # C-3: NML_CORE_SHADOW=1 only - the same board for EVERY OPR AI unit (0 = none)
@@ -1076,6 +1077,7 @@ func _ready() -> void:
 	save_manager.coop_table_setter = _adopt_saved_coop_table
 	save_manager.solo_mission_id_getter = func() -> String: return _solo_mission_id
 	save_manager.roll_off_getter = roll_off_result
+	save_manager.setup_getter = _checkpoint.capture.bind(self)
 	save_manager.choosing_getter = func() -> String:   # a guest's copy has no rings any more once the host is lost
 		return _solo_target_mode["unit"].unit_id if _solo_target_mode.has("coordinate") else CoreActivation.choosing
 	save_manager.match_over_getter = func() -> String: return _match_words if _solo_game_finished else ""
@@ -5591,6 +5593,7 @@ func _on_solo_deploy_pressed() -> void:
 	# mehr" lets the opponent deploy its rest. Then the SCOUT phase (same procedure, 12" band),
 	# then the game starts with the roll-off winner taking round 1's first turn (p.7).
 	# The roll-off is the player's own step (maintainer 03.12.): nothing is rolled until "Roll off" is pressed.
+	_checkpoint.lost = false   # a guide starts
 	_solo_deploy_fsm = {"phase": "rolloff", "human_turn": false,
 		"human_out": false, "objectives": objectives, "seed": seed_value, "w": w, "d": d,
 		"human_placed": {}, "outcome": []}
@@ -14983,8 +14986,7 @@ func _on_remote_sort_table(asked_by := 0, sorted := true, nr := 0) -> void:
 	if network_manager.is_host:
 		sorted = not CoreActivation.attack_open(self) and _sort_waits() == ""
 		if not sorted:
-			_log_rule_event(BattleLog.Category.GENERAL,
-				"Sort Table: not now. " + (_sort_waits() if _sort_waits() != "" else HandWounds.WAIT))
+			_log_rule_event(BattleLog.Category.GENERAL, "Sort Table: not now. " + (_sort_waits() if _sort_waits() != "" else HandWounds.WAIT))
 	elif asked_by == network_manager.get_my_peer_id():
 		_sort_wish.answered(nr)
 	if sorted:
@@ -18567,6 +18569,7 @@ func _on_save_completed(path: String) -> void:
 func _drop_deployment() -> void:
 	_redeploy_setup.reset(self)
 	_solo_deploy_fsm = {}
+	_checkpoint.lost = false   # what a file could not say was said about that table
 	_solo_deploy_ui_hide()
 	_solo_growth_one_owed = false   # the old opening's sweep: its beat may wake after the load
 	_vanguard.preview(null)   # Clear Table changes no phase, so the placement is renewed here too
@@ -18678,6 +18681,8 @@ func _on_load_completed(object_count: int) -> void:
 	var playing := solo_ai_slots.size() == 1 and opr_army_manager.game_phase == OPRArmyManager.GamePhase.PLAYING
 	_solo_rebind_ai_reserves_after_load(reply != null or playing)
 	_refresh_solo_panel()   # step 17: a fresh-process load leaves armies[] empty; the trays carry the seats
+	_checkpoint.restore(self, save_manager.setup)   # before the host's re-sync: a partner gets the resumed guide
+	save_manager.setup = null
 	if not save_manager.match_over.is_empty():   # the file of a finished battle: over again, after the seats and their controller stand
 		if not solo_ai_slots.is_empty():
 			_ensure_solo_controller()   # a new one would clear the result
@@ -21929,7 +21934,7 @@ func _table_warn_deployment(units: Array) -> void:
 ## Start-Game / Ready button pressed. Single-player: start play now. Multiplayer: toggle THIS player's
 ## ready flag and report it to the host — the host's both-ready gate fires the authoritative transition.
 func _on_start_game_pressed() -> void:
-	if copy_refuses():
+	if copy_refuses() or _checkpoint.roll_again(self):
 		return
 	if network_manager != null and network_manager.is_multiplayer_active():
 		if _coop_guided_running():

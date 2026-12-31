@@ -51,6 +51,8 @@ var table_turn: Array = []
 ## The finished deployment roll-off (DeploymentRollOffFlow.result) travels the same way; {} = none, or the game has begun.
 var roll_off_getter: Callable  # () -> Dictionary
 var roll_off: Dictionary = {}
+var setup_getter: Callable  # () -> Dictionary, the running guided deployment (`deployment_checkpoint.gd`)
+var setup: Variant = null   # what the loaded file carried; null = a file older than the entry
 var choosing_getter: Callable  # () -> String: the unit whose player still chooses who acts next (Coordinate), "" = nobody
 var choosing := ""             # what the loaded file carried
 var match_over_getter: Callable  # () -> String: the shown result of a finished battle, "" while it runs
@@ -454,6 +456,8 @@ func save_game(path: String) -> Error:
 		state["solo_ai_slots"] = ai_slots_getter.call()
 	if coop_table_getter.is_valid():
 		state["coop_table"] = bool(coop_table_getter.call())
+	if setup_getter.is_valid():   # file saves only, as the designation above
+		state["setup"] = setup_getter.call()
 	# P4.0-7 (D5): a save mid-activation stores the activation's START snapshot, so a load rewinds instead of resuming
 	# a half-run volley. Outside an activation the serializer above stands untouched (byte-identical save).
 	if not activation_start.is_empty():
@@ -681,6 +685,7 @@ func _load_game(path: String, held: Array, prepare_models: Callable) -> Error:
 	# key (a save from an older build) leaves the live designation alone.
 	if ai_slots_setter.is_valid() and state.get("solo_ai_slots") is Array:
 		ai_slots_setter.call(state["solo_ai_slots"])
+	setup = state.get("setup")
 	if coop_table_setter.is_valid():
 		coop_table_setter.call(state["coop_table"] if state.get("coop_table") is bool else null)
 

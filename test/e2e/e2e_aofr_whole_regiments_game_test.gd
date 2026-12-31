@@ -6,6 +6,7 @@ extends GdUnitTestSuite
 
 const Boot := preload("res://test/e2e/e2e_boot.gd")
 const Import := preload("res://test/support/army_import_flow.gd")
+const PlaceMatch := preload("res://test/support/regiment_place_match.gd")
 const INCH := 0.0254
 const GRADE := "daemmerung"
 const WATCHDOG_SEC := 600
@@ -451,10 +452,6 @@ func _vec2s(arr: Variant) -> Array:
 				out.append(Vector2(float(p[0]), float(p[2])))
 			elif p is Vector3:
 				out.append(Vector2(p.x, p.z))
-	out.sort_custom(func(a: Vector2, b: Vector2) -> bool:
-		if not is_equal_approx(a.x, b.x):
-			return a.x < b.x
-		return a.y < b.y)
 	return out
 
 
@@ -472,10 +469,6 @@ func _table_positions(gu: GameUnit) -> Array:
 		var mi := m as ModelInstance
 		if mi != null and mi.node != null and is_instance_valid(mi.node):
 			out.append(Vector2(mi.node.global_position.x, mi.node.global_position.z))
-	out.sort_custom(func(a: Vector2, b: Vector2) -> bool:
-		if not is_equal_approx(a.x, b.x):
-			return a.x < b.x
-		return a.y < b.y)
 	return out
 
 
@@ -611,10 +604,12 @@ func _audit(expected: Dictionary, round_no: int) -> void:
 			if tp.size() != cp.size():
 				_diff(round_no, gu.get_name(), "positions.count", action, tp.size(), cp.size())
 			else:
-				for i in tp.size():
-					if tp[i].distance_to(cp[i]) > POS_TOL_M:
-						_diff(round_no, gu.get_name(), "positions[%d]" % i, action, tp[i], cp[i])
-						break
+				var places := PlaceMatch.compare(tp, cp, POS_TOL_M)
+				if not bool(places["ok"]):
+					var worst: Dictionary = places["worst"]
+					var dist_mm := float(worst.get("distance", INF)) * 1000.0
+					_diff(round_no, gu.get_name(), "positions[dist=%.3fmm]" % dist_mm, action,
+						worst.get("table"), worst.get("core"))
 			if m == host and table_alive > 0:
 				if tray == null:
 					_diff(round_no, gu.get_name(), "tray", action, "none", "present")

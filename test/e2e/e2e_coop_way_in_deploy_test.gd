@@ -5,6 +5,9 @@ extends GdUnitTestSuite
 const E2EBoot := preload("res://test/e2e/e2e_boot.gd")
 const ParityTable := preload("res://test/parity/parity_table.gd")
 const DeployFacade := preload("res://test/support/coop_deploy_facade.gd")
+const RollOff := preload("res://test/support/roll_off_facade.gd")
+const PRACTICE := "res://assets/tutorial/tutorial_army_p%d.json"
+const SAVE := "user://resumed_coop_guide_test.nml"
 const INCH := 0.0254
 
 
@@ -21,6 +24,9 @@ class WiredNet extends "res://scripts/network_manager.gd":
 
 	func _validate_rpc_ready(_context: String = "") -> bool:
 		return active
+
+	func _is_session_host() -> bool:
+		return is_host   # not in the tree: no multiplayer to ask when a file is loaded
 
 	func get_my_peer_id() -> int:
 		return my_peer
@@ -266,6 +272,106 @@ func test_online_guide_done_casts_host_ready_and_waits_for_partner() -> void:
 		"shared start must move guest to PLAYING once both players are ready").is_false()
 	var logs := "\n".join(hmain.battle_log.entries().map(func(e: Dictionary) -> String: return str(e["text"])))
 	assert_str(logs).contains("NACHTMAHR won the roll-off — it takes the first turn")
+
+
+## A freshly started host table in the same room: the file the first host saved is loaded into it.
+func _fresh_host(gnet: WiredNet) -> Node:
+	var run: GdUnitSceneRunner = scene_runner(E2EBoot.MAIN_SCENE)
+	var main: Node = run.scene()
+	await run.simulate_frames(4)
+	var real: Node = main.network_manager
+	var net: WiredNet = auto_free(WiredNet.new())
+	net.is_host = true
+	net.connected_peers = [42]
+	net.validated_peers = {42: true}
+	net.peer_to_slot = {1: 1, 42: 2}
+	net.slot_to_peer = {1: 1, 2: 42}
+	net.army_manager = main.opr_army_manager
+	net.peers_by_id = {1: net, 42: gnet}
+	gnet.peers_by_id = net.peers_by_id
+	net.remote_game_phase_changed.connect(main._on_remote_game_phase_changed)
+	DeployFacade.wire_ready_taken_back(main, net)
+	DeployFacade.wire_command_received(main, net)
+	main.network_manager = net
+	main.radial_menu_controller.network_manager = net
+	main.object_manager._network_manager = net
+	_tables.append({"runner": run, "main": main, "net": net, "real_net": real})
+	return main
+
+
+## The practice army `list` for player `pid`, every model in rows on the side `z_sign`.
+func _army(main: Node, pid: int, list: int) -> void:
+	var am: OPRArmyManager = main.opr_army_manager
+	var army = await am.api_client._parse_tts_api_response(FileAccess.get_file_as_string(PRACTICE % list))
+	army.player_id = pid
+	am.armies[pid] = army
+	await am.spawn_army(army)
+
+
+func _stand(main: Node, pid: int, first_column: int, z_sign: float) -> void:
+	var units: Array = main.opr_army_manager.get_game_units_for_player(pid)
+	for u in units.size():
+		var models: Array = (units[u] as GameUnit).models
+		for i in models.size():
+			(models[i] as ModelInstance).node.global_position = Vector3(
+				-0.82 + (first_column + u) * 0.22 + (i % 4) * 0.045, 0.0, z_sign * (0.40 + (i / 4) * 0.045))
+
+
+func test_a_guide_saved_on_a_coop_host_resumes_on_a_fresh_table(winner_is_ai: bool, after_done: bool, test_parameters := [
+	[true, false],   # saved while the sides still place
+	[false, false],
+	[true, true],    # saved after the host's "Done", while the partner's Ready is open
+	[false, true],
+]) -> void:
+	var pair := await _boot_pair()
+	var hmain: Node = pair["hmain"]
+	var gmain: Node = pair["gmain"]
+	for main: Node in [hmain, gmain]:
+		main.solo_ai_slots = {3: true}
+		main.solo_coop_table = true
+	hmain.table.setup_table(Vector2(6, 4))
+	for seat: Array in [[1, 1], [2, 1], [3, 2]]:
+		await _army(hmain, seat[0], seat[1])
+	await get_tree().create_timer(OPRArmyManager.TRAY_DROP_DURATION + 0.3).timeout
+	SoloHarness.start(hmain, [3], 1)
+	SoloHarness.instant(hmain)
+	SoloHarness.fast(hmain)
+	DeployFacade.start_deploy_pressed(hmain)
+	await E2EBoot.settle(get_tree(), 4)
+	DeployFacade.deploy_fsm(hmain).merge({"phase": "side", "winner_is_ai": winner_is_ai}, true)
+	await RollOff.new(hmain).begin_side(winner_is_ai)
+	SoloHarness.controller(hmain).deploy_remaining()
+	var side := 1.0 if SoloController.ai_deploy_edge == "neg_z" else -1.0
+	_stand(hmain, 1, 0, side)
+	_stand(hmain, 2, 4, side)
+	DeployFacade.deploy_fsm(hmain).merge({"human_turn": true, "human_out": false}, true)
+	if after_done:
+		DeployFacade.press_ready(hmain)   # Start Game: the host's own seat is done
+		DeployFacade.close_seat(hmain, 2)
+		await E2EBoot.settle(get_tree(), 6)
+		assert_str(str(DeployFacade.deploy_fsm(hmain).get("phase", ""))).is_equal("done")
+	else:
+		DeployFacade.deploy_fsm(hmain)["wait_reason"] = "Waiting for Player 2 to return…"
+	assert_int(hmain.save_manager.save_game(SAVE)).is_equal(OK)
+
+	var fresh := await _fresh_host(pair["gnet"])
+	SoloController.ai_deploy_edge = ""
+	await SoloHarness.load_file(fresh, SAVE)
+	await get_tree().create_timer(OPRArmyManager.TRAY_DROP_DURATION + 0.3).timeout
+	SoloHarness.instant(fresh)
+	SoloHarness.fast(fresh)
+	assert_bool(DeployFacade.deploy_fsm(fresh).has("wait_reason")).override_failure_message("a stale wait").is_false()
+	DeployFacade.press_ready(fresh)   # Start Game (saved while placing), or Ready again (saved while waiting)
+	if not after_done:
+		DeployFacade.close_seat(fresh, 2)
+	await E2EBoot.settle(get_tree(), 6)
+	DeployFacade.press_ready(gmain)
+	await E2EBoot.settle(get_tree(), 30)
+	assert_bool(fresh.opr_army_manager.is_deployment_phase()).override_failure_message("the battle did not open").is_false()
+	var logs := "\n".join(fresh.battle_log.entries().map(func(e: Dictionary) -> String: return str(e["text"])))
+	assert_bool(logs.contains("NACHTMAHR won the roll-off — it takes the first turn")) \
+		.override_failure_message("who opens").is_equal(winner_is_ai)
+	DirAccess.remove_absolute(ProjectSettings.globalize_path(SAVE))
 
 
 func test_changing_ai_seat_during_deployment_resets_stale_ready_votes() -> void:
