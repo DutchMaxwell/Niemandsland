@@ -182,12 +182,14 @@ func _button(main: Node) -> String:
 	return "Ready" if main.network_manager != null and main.network_manager.is_multiplayer_active() else "Start"
 
 
-## unit_id -> [unit, centre] of the side's units on the table (a joined Hero rides its unit).
+## unit_id -> [unit, centre] of the side's units on the table (a joined Hero rides its unit). A unit
+## standing on the table counts even while a guest's copy still carries the host's Ambush mark; a mission
+## reserve keeps its mark and is no candidate.
 func _units(main: Node, pid: int) -> Dictionary:
 	var out := {}
 	for gu: GameUnit in main.opr_army_manager.get_all_game_units():
 		if gu != null and main.side_for_slot(int(gu.unit_properties.get("player_id", 0))) == pid \
-				and gu.get_alive_count() > 0 and not SoloController.unit_in_reserve(gu) \
+				and gu.get_alive_count() > 0 and not bool(gu.unit_properties.get("mission_reserve", false)) \
 				and not (gu.has_method("is_attached") and gu.is_attached()) and not main._unit_is_off_table(gu, main._table_rect()):
 			out[gu.unit_id] = [gu, main.solo_controller.unit_centre(gu)]
 	return out
