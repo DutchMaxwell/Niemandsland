@@ -1363,6 +1363,8 @@ fn versatile_line(state: &State, si: usize, name: &str, inches: f64) -> LogLine 
 #[derive(Default)]
 pub(crate) struct Walk {
     pub used_in: Vec<f64>,
+    /// The part of `used_in` that is a climb, per model.
+    pub climb_in: Vec<f64>,
     pub difficult: bool,
     /// Why the walk was refused, where the walk knows it: `"difficult"`, `"climb"` or `"over budget"`; empty = none/other.
     pub why: &'static str,
@@ -1418,6 +1420,7 @@ pub(crate) fn walk_models(state: &State, si: usize, name: &str, hop_in: Option<f
     for (i, (a, b)) in start.iter().zip(&drop.placed).enumerate() {
         if walk.only.is_some_and(|o| o != i) {
             walk.used_in.push(0.0);
+            walk.climb_in.push(0.0);
             paths.push(Vec::new());
             continue;
         }
@@ -1434,6 +1437,7 @@ pub(crate) fn walk_models(state: &State, si: usize, name: &str, hop_in: Option<f
             }
             let flew = inch(a, b);
             walk.used_in.push(flew);
+            walk.climb_in.push(0.0);
             paths.push(Vec::new());
             x = x.max(flew);
             continue;
@@ -1478,7 +1482,13 @@ pub(crate) fn walk_models(state: &State, si: usize, name: &str, hop_in: Option<f
         }
         // From EPOCH_164_CLIMB_LEDGES, <=3" slab drops are already priced in `world_ledges_of`: avoid charging twice.
         let slab_priced = if flying { 0.0 } else { slab_priced_in(terrain, &path, floor_y, seams) };
-        walk.used_in.push((drop_in - slab_priced).max(0.0) + if path.is_empty() { inch(a, b) } else { crate::mv::step::trail_walk_in_epoch(&path, ledges, seams.rules_epoch).0 });
+        let (walked, climbed) = if path.is_empty() {
+            (inch(a, b), 0.0)
+        } else {
+            crate::mv::step::trail_walk_in_epoch(&path, ledges, seams.rules_epoch)
+        };
+        walk.used_in.push((drop_in - slab_priced).max(0.0) + walked);
+        walk.climb_in.push(climbed);
         x = x.max(walk.used_in[walk.used_in.len() - 1]);
         paths.push(path);
     }
@@ -1599,7 +1609,7 @@ fn check_models(statics: &[UnitStatic], state: &State, moved: &State, si: usize,
     let why = if capped { format!(" in Difficult terrain{}", start_step::said(rolled(who))) } else { against };
     let text = format!("{name}: a model moved {x:.1}\" - the {mode} allowance is {y:.1}\"{why}.");
     if enforce {
-        walk.why = if capped { "difficult" } else { "over budget" };
+        walk.why = if capped || difficult { "difficult" } else { "over budget" };
         return Check::Refused { reason: text };
     }
     let detail = if capped { Some("Difficult terrain".to_string()) } else { (!a.widened_by.is_empty()).then(|| a.widened_by.join(", ")) };

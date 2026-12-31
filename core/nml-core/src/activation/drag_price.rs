@@ -32,6 +32,10 @@ pub struct DragAnswer {
     pub model: usize,
     pub used_in: f64,
     pub band_in: f64,
+    /// The allowance that held the named model in this refusal: 6 in Difficult terrain, else its band.
+    pub limit_in: f64,
+    /// The part of `used_in` that is a climb.
+    pub climb_in: f64,
     pub dry: bool,
     pub why: &'static str,
     pub reason: String,
@@ -90,13 +94,20 @@ fn answer(
     movers: &[Mover],
     si: usize,
 ) -> DragAnswer {
-    let (member, model, used_in, band_in) = refused(named.unwrap_or(walk), movers)
+    let named_walk = named.unwrap_or(walk);
+    let picked = refused(named_walk, movers);
+    let (member, model, used_in, band_in, limit_in, climb_in) = picked
         .and_then(|i| {
             let m = *movers.get(i)?;
-            Some((m.unit, m.model, *walk.used_in.get(i)?, walk.bands.mover(m)))
+            let limit = if named_walk.bands.far_in > 0.0 || !named_walk.bands.own.is_empty() || !named_walk.bands.models.is_empty() {
+                named_walk.bands.mover(m)
+            } else {
+                walk.bands.mover(m)
+            };
+            Some((m.unit, m.model, *walk.used_in.get(i)?, walk.bands.mover(m), limit, *walk.climb_in.get(i)?))
         })
-        .unwrap_or((si, 0, 0.0, 0.0));
-    DragAnswer { keep_m, member, model, used_in, band_in, dry: band_in - used_in < 0.01, why, reason }
+        .unwrap_or((si, 0, 0.0, 0.0, 0.0, 0.0));
+    DragAnswer { keep_m, member, model, used_in, band_in, limit_in, climb_in, dry: band_in - used_in < 0.01, why, reason }
 }
 
 /// The chain model a refusal names: the one whose walk stopped first (a truncated walk), else the one furthest past its band.
