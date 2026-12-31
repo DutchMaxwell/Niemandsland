@@ -1,53 +1,8 @@
-extends GdUnitTestSuite
+extends "res://test/support/loaded_deployment_suite.gd"
 ## A game saved during deployment against the computer comes back with the sides as they were picked, on every screen in
 ## the room: the file and the host's state push carry them. A table that is replaced starts with a new table's sides.
 
-const E2EBoot := preload("res://test/e2e/e2e_boot.gd")
-const Facade := preload("res://test/support/roll_off_facade.gd")
-const Sides := preload("res://test/support/deployment_sides_facade.gd")
 const Room := preload("res://test/support/skirmish_table.gd")
-const CONTROLLER := "res://scripts/solo/solo_controller.gd"
-const SAVE := "user://loaded_deployment_sides_test.nml"
-const NEXT := "user://loaded_deployment_sides_next_test.nml"
-
-var _runner: GdUnitSceneRunner
-var _main: Node
-var _root_before: Array
-var _system_before: String
-var _net: Variant = null
-var _real_net: Variant = null
-
-
-func before_test() -> void:
-	E2EBoot.arm_harness_mode()
-	_root_before = E2EBoot.root_children(get_tree())
-	SoloController.ai_deploy_edge = "pos_z"   # what the table before this one left behind
-	_statics().set("deploy_sides", {"axis": "x", "flipped": true})
-	_runner = scene_runner(E2EBoot.MAIN_SCENE)
-	_main = _runner.scene()
-	await _runner.simulate_frames(4)
-	_system_before = _main.opr_army_manager.table_system
-	_real_net = _main.network_manager
-
-
-func after_test() -> void:
-	if is_instance_valid(_main):
-		_main.network_manager = _real_net
-		_main.opr_army_manager.table_system = _system_before
-	SoloController.mission_reset("end", {})
-	SoloController.ai_deploy_edge = ""
-	_statics().set("deploy_sides", {})
-	_net = null
-	for path in [SAVE, NEXT]:
-		DirAccess.remove_absolute(ProjectSettings.globalize_path(path))
-	E2EBoot.free_stray_root_nodes(get_tree(), _root_before)
-	_main = null
-	_runner = null
-
-
-## The script as an object: its statics are reached by name, so this suite also runs on a build without the newest one.
-func _statics() -> Object:
-	return load(CONTROLLER)
 
 
 ## The computer on `ai_slot`; the human picks a side as the roll-off winner does ("swap", or an edge name).
@@ -62,21 +17,6 @@ func _pick(ai_slot: int, choice: String) -> void:
 	_main.table.setup_table(Vector2(6, 4))
 	_main.opr_army_manager.table_system = "aofs"
 	await roll.pick_edge(choice)
-
-
-func _save(path: String, edit: Callable = Callable()) -> void:
-	assert_int(_main.save_manager.save_game(path)).is_equal(OK)
-	if edit.is_valid():
-		var state: Dictionary = JSON.parse_string(FileAccess.get_file_as_string(path))
-		edit.call(state)
-		var out := FileAccess.open(path, FileAccess.WRITE)
-		out.store_string(JSON.stringify(state))
-		out.close()
-
-
-func _open(path: String) -> void:
-	await SoloHarness.load_file(_main, path)
-	await _runner.simulate_frames(4)
 
 
 ## What a fresh program draws before any file is opened.
@@ -315,43 +255,6 @@ func test_a_new_table_forgets_the_last_games_edge(timeout := 120000) -> void:
 	assert_bool(_statics().get("deploy_sides") in [null, {}]).override_failure_message("the last game's sides").is_true()
 
 
-const PRACTICE := "res://assets/tutorial/tutorial_army_p%d.json"
-
-
-func _spawn_practice(pid: int) -> void:
-	var am: OPRArmyManager = _main.opr_army_manager
-	var army = await am.api_client._parse_tts_api_response(FileAccess.get_file_as_string(PRACTICE % pid))
-	army.player_id = pid
-	am.armies[pid] = army
-	await am.spawn_army(army)
-
-
-## Every model of `unit` in a block of rows on the side `z_sign`, the units side by side.
-func _stand(unit: GameUnit, column: int, z_sign: float) -> void:
-	for i in unit.models.size():
-		var model: ModelInstance = unit.models[i]
-		model.node.global_position = Vector3(-0.66 + column * 0.4 + (i % 5) * 0.045, 0.0, z_sign * (0.42 + (i / 5) * 0.045))
-
-
-## A guided deployment against the computer, started: the armies on the trays, the side picked.
-func _start_the_guide(winner_is_ai: bool, mission := "", custom_zones := false) -> void:
-	var roll := Facade.new(_main)
-	_main.table.setup_table(Vector2(6, 4))
-	for pid in [1, 2]:
-		await _spawn_practice(pid)
-	await get_tree().create_timer(OPRArmyManager.TRAY_DROP_DURATION + 0.3).timeout
-	SoloHarness.start(_main, [2], 1)
-	SoloHarness.fast(_main)
-	if custom_zones:
-		_draw_triangles()
-	await roll.press_start_deployment()
-	if not mission.is_empty():
-		SoloController.mission_roles = {"attacker": 2, "defender": 1} if winner_is_ai else {"attacker": 1, "defender": 2}
-		roll.arm_mission(mission)
-	Sides.fsm(_main).merge({"phase": "side", "winner_is_ai": winner_is_ai}, true)
-	await roll.begin_side(winner_is_ai)
-
-
 ## A guided deployment up to the last "Done": the computer has placed everything, so has the player.
 func _deploy_all_but_done(winner_is_ai: bool, custom_zones := false) -> void:
 	await _start_the_guide(winner_is_ai, "", custom_zones)
@@ -372,10 +275,6 @@ func _deploy_all_but_done(winner_is_ai: bool, custom_zones := false) -> void:
 
 func _computer_has_activated() -> bool:
 	return _main.opr_army_manager.get_game_units_for_player(2).any(func(u: GameUnit) -> bool: return u.is_activated)
-
-
-func _log_count(words: String) -> int:
-	return _main.battle_log.entries().filter(func(e: Dictionary) -> bool: return str(e["text"]).contains(words)).size()
 
 
 ## Saves before the last "Done", clears the table and opens the file again.
@@ -472,15 +371,6 @@ func test_the_scout_band_is_drawn_again_after_a_load_in_the_scout_stage() -> voi
 	Sides.fsm(_main)["phase"] = "scout"
 	await _save_and_reopen()
 	assert_int(_main.terrain_overlay.scout_overlay_meshes.size()).is_greater(0)
-
-
-
-## A triangle along each long edge as the player-drawn zones: its bounding rectangle holds ground the zone does not.
-func _draw_triangles() -> void:
-	var zones: Array = [-1.0, 1.0].map(func(side: float) -> Array[Vector3]:
-		return [Vector3(-0.9, 0.0, side * 0.6), Vector3(0.9, 0.0, side * 0.6), Vector3(0.0, 0.0, side * 0.15)] as Array[Vector3])
-	_main.terrain_overlay.set_custom_zones(zones[0], zones[1])
-	_main.terrain_overlay.set_deployment_zones(2)
 
 
 func test_a_drawn_zone_holds_the_computers_unit_after_a_load() -> void:
