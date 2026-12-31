@@ -229,25 +229,25 @@ func _imported_phantoms(seat: String) -> GameUnit:
 	return mine
 
 
-## The unit has landed 3 in further on: it is not asked again, it still pays with its movement, and the log says so once.
-func _assert_landed_once(u: GameUnit) -> void:
+## The unit has landed `dx_in` further on: it is not asked again, it still pays with its movement, and the log says so once.
+func _assert_landed_once(u: GameUnit, dx_in: float) -> void:
 	assert_bool(await _t.start_and_land(u, 3.0)).override_failure_message("a second landing:\n" + "\n".join(_t.lines)).is_false()
 	assert_bool(CoreActivation.session_open(u.unit_id)).override_failure_message("\n".join(_t.lines)).is_true()
-	assert_float(u.models[0].node.global_position.x / INCH).is_equal_approx(-17.0, 0.01)
+	assert_float(u.models[0].node.global_position.x / INCH).is_equal_approx(-20.0 + dx_in, 0.01)
 	assert_dict(CoreActivation.bands(_t.main, u)).is_equal({"advance": 0.0, "rush": 6.0, "charge": 6.0})
 	assert_int(_t.count("Ethereal: Phantoms has landed in this activation already")).is_equal(1)
 
 
 ## AoF core rules 3.6.1, Ethereal: once per activation. A unit lands as its activation begins and the game is saved: the file holds it where it
 ## landed. Whoever opens that file goes on with this activation, in a game that has counted other activations meanwhile. In the next
-## round it is asked again.
-func test_a_landing_at_the_start_counts_after_a_load(seat: String, test_parameters := [["S"], ["H"]]) -> void:
+## round it is asked again. A landing of 0.05 in is one too.
+func test_a_landing_at_the_start_counts_after_a_load(seat: String, dx_in: float, test_parameters := [["S", 3.0], ["H", 3.0], ["H", 0.05]]) -> void:
 	var u := await _imported_phantoms(seat)
-	assert_bool(await _t.start_and_land(u, 3.0)).override_failure_message("fixture: no ring:\n" + "\n".join(_t.lines)).is_true()
+	assert_bool(await _t.start_and_land(u, dx_in)).override_failure_message("fixture: no ring:\n" + "\n".join(_t.lines)).is_true()
 	var counted: int = AiActRecorder.activation_serial
 	AiActRecorder.activation_serial += 5
 	u = await _saved_and_opened()
-	await _assert_landed_once(u)
+	await _assert_landed_once(u, dx_in)
 	CoreActivation.close_session(_t.main, u.unit_id)
 	_t.main.opr_army_manager.current_round += 1
 	assert_bool(await _t.start_and_land(u, 3.0)).override_failure_message("not asked in the next round:\n" + "\n".join(_t.lines)).is_true()
@@ -256,12 +256,13 @@ func test_a_landing_at_the_start_counts_after_a_load(seat: String, test_paramete
 
 ## A guest's unit lands as its activation begins. The host knows it from the guest's messages alone, and saves: the same. The guest's link
 ## may break after any of them. The mark goes out before the place. With the mark alone the unit stands where it was and is asked again;
-## with both it has landed, also when the host has not heard of the start yet.
+## with both it has landed, also when the host has not heard of the start yet. The same for a landing of 0.05 in.
 @warning_ignore('unused_parameter')
-func test_the_hosts_file_knows_a_guests_landing(last: String, test_parameters := [["start"], ["place"], ["mark"]]) -> void:
+func test_the_hosts_file_knows_a_guests_landing(last: String, dx_in: float,
+		test_parameters := [["start", 3.0], ["place", 3.0], ["mark", 3.0], ["place", 0.05], ["mark", 0.05]]) -> void:
 	var u := await _imported_phantoms("O")
 	_t.net.is_host = false
-	assert_bool(await _t.start_and_land(u, 3.0)).override_failure_message("fixture: no ring:\n" + "\n".join(_t.lines)).is_true()
+	assert_bool(await _t.start_and_land(u, dx_in)).override_failure_message("fixture: no ring:\n" + "\n".join(_t.lines)).is_true()
 	_t.main.save_manager.note_activation_end()   # this table is the host's from here on: it has no activation of its own
 	for key: String in ["teleport_used_this_activation", "teleport_activation", "teleport_to"]:
 		u.unit_properties.erase(key)
@@ -285,4 +286,4 @@ func test_the_hosts_file_knows_a_guests_landing(last: String, test_parameters :=
 		assert_bool(await _t.start_and_land(u, 3.0)).override_failure_message("not asked again:\n" + "\n".join(_t.lines)).is_true()
 		assert_dict(CoreActivation.bands(_t.main, u)).is_equal({"advance": 0.0, "rush": 6.0, "charge": 6.0})
 	else:
-		await _assert_landed_once(u)
+		await _assert_landed_once(u, dx_in)

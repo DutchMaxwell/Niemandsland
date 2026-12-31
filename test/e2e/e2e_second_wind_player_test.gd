@@ -720,7 +720,7 @@ func test_nothing_of_the_first_activation_stays_on_the_hero(who: String, test_pa
 	var gone := ["shot_round", "activation_started_round", "reanimated_round", "bounding_roll", "start_landing"]
 	if who != "guest":
 		gone.append("vs_mark_round")   # the host sends this one by itself
-	var shapes := {"bounding_roll": {"round": round_no, "in": 2.0, "rule": "Bounding"}, "start_landing": {"round": round_no, "from": [0.0, 0.0]}}
+	var shapes := {"bounding_roll": {"round": round_no, "in": 2.0, "rule": "Bounding"}, "start_landing": {"round": round_no, "from": [0.0, 0.0], "to": [0.1, 0.0]}}
 	for u: GameUnit in [unit, hero]:
 		for mark: String in gone:
 			u.unit_properties[mark] = shapes.get(mark, round_no)
