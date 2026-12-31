@@ -149,7 +149,6 @@ static func boot(suite: Node, seat: String, build_controller := true) -> Skirmis
 			t.net = suite.auto_free(WireNet.new())
 			t.net.is_host = true   # this table is the host, slot 1: it owns the turn token
 			t.net.token_to_slot = {"tok-1": 1}
-			t.net.slot_to_peer = {1: 1}
 			t.net.peer_to_slot = {1: 1}
 			t.net.army_manager = t.main.opr_army_manager
 			t.main.network_manager = t.net
@@ -159,7 +158,6 @@ static func boot(suite: Node, seat: String, build_controller := true) -> Skirmis
 					t.net.connect(pair[0], Callable(t.main, pair[1]))
 			if build_controller:
 				SoloHarness.controller(t.main)
-			t.seed_room([1], RulesAutomation.Level.AUTOMATIC)
 			t.main._apply_turn_token(1)
 	SoloHarness.instant(t.main)
 	SoloHarness.fast(t.main)
