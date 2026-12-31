@@ -27,7 +27,7 @@ pub(super) fn pivot_id(unit: &str) -> String {
 /// The degrees a player turned a Shaken block by hand, as its pivot takes them (Advanced Rules v3.6.1 p.8, p.12): about
 /// its own centre, at most 90, to a legal end, every model (`placed`; empty = the pose alone) where that turn puts it.
 /// `Err` is the player's reason: anything else is no pivot, and a Shaken unit does nothing else.
-pub(super) fn turn_by_hand(state: &State, u: usize, name: &str, pose: BlockPose, placed: &[[f64; 3]], seams: Seams,
+pub(super) fn turn_by_hand(state: &State, u: usize, name: &str, pose: BlockPose, (placed, trails): (&[[f64; 3]], &[Vec<[f64; 2]>]), seams: Seams,
                            terrain: &Terrain) -> Result<f64, String> {
     let only = || format!("{name} is Shaken: it may only turn on the spot, up to 90 degrees.");
     let Some(from) = block_at(state, u, seams.rules_epoch) else { return Err(only()) };
@@ -38,8 +38,9 @@ pub(super) fn turn_by_hand(state: &State, u: usize, name: &str, pose: BlockPose,
     if away > slack || deg.abs() > MOVE_TURN_RAD.to_degrees() {
         return Err(only());
     }
-    // no turn moves nothing: where the block stands is not judged anew (deployment can leave one over the edge or on a unit)
-    let next = if deg == 0.0 { Cow::Borrowed(state) } else { Cow::Owned(turned(state, u, name, from.facing_rad + deg.to_radians(), seams, terrain)?) };
+    // no turn and no walked way moves nothing: where the block stands is not judged anew (deployment can leave one over
+    // the edge or on a unit)
+    let next = if deg == 0.0 && !trails.iter().any(|w| super::walked(w)) { Cow::Borrowed(state) } else { Cow::Owned(turned(state, u, name, from.facing_rad + deg.to_radians(), seams, terrain)?) };
     let heroes = state.attached[u].iter().filter(|_| seams.hero_attach && placed.len() == placed_chain_len(state, u));
     let want: Vec<&[f64; 3]> = std::iter::once(&u).chain(heroes).flat_map(|&m| &next.positions[m]).collect();
     let astray = placed.len() != want.len() || placed.iter().zip(want).any(|(a, b)| (a[0] - b[0]).hypot(a[2] - b[2]) > slack);

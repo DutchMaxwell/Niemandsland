@@ -117,21 +117,26 @@ fn a_block_that_stays_where_it_stands_may_hold_there() {
     use crate::activation::{check_move, BlockPose, Check, Drop};
     let board = crate::mv::step::tests::board(vec![]);
     let seams = Seams { rules_epoch: NEW, tray_exact: true, hero_attach: true, ..Seams::default() };
-    let judge = |(st, statics): &(State, Vec<UnitStatic>), mode: i64, aside_in: f64| {
+    let judge = |(st, statics): &(State, Vec<UnitStatic>), mode: i64, aside_in: f64, out_in: f64| {
         let pose = st.regiment[0].unwrap();
         let d = [pose.facing_rad.cos() * aside_in * IN2M, -pose.facing_rad.sin() * aside_in * IN2M];
         let shift = |p: [f64; 3]| [p[0] + d[0], p[1], p[2] + d[1]];
         let at = Some(BlockPose { anchor: shift(pose.anchor), facing_rad: pose.facing_rad, ranks: None, walk: None });
-        let drop = Drop { mode, placed: st.positions[0].iter().map(|&p| shift(p)).collect(), pose: at, ..Default::default() };
+        let way = |p: &[f64; 3]| vec![[p[0], p[2]], [p[0] + out_in * IN2M, p[2]], [p[0], p[2]]];
+        let trails = if out_in == 0.0 { vec![] } else { st.positions[0].iter().map(way).collect() };
+        let drop = Drop { mode, placed: st.positions[0].iter().map(|&p| shift(p)).collect(), pose: at, trails, ..Default::default() };
         check_move(statics, st, 0, seams, &board, &drop, true)
     };
     let mut over = table(1.1, 0.0, false, NEW);
     put(&mut over.0, 0, 10, 5, [-(36.0 - DEEP / 2.0 + 0.03), 0.0], 90.0); // the rear rank 0.03" past the table's edge
     for (what, on, why) in [("over the edge", over, "leave the table"), ("on another unit", table(-6.3, 0.0, false, NEW), "would end on")] {
-        let held = judge(&on, HOLD, 0.0);
+        let held = judge(&on, HOLD, 0.0, 0.0);
         assert!(matches!(held, Check::Ok { .. }), "{what}: {held:?}");
+        // a way walked out and back ends where it began, and is a move all the same
+        let back = judge(&on, HOLD, 0.0, 1.0);
+        assert!(matches!(&back, Check::Refused { reason } if reason.contains(why)), "{what}: {back:?}");
         // a block that does move is judged as ever: half an inch to the side it is still there
-        let moved = judge(&on, ADVANCE, 0.5);
+        let moved = judge(&on, ADVANCE, 0.5, 0.0);
         assert!(matches!(&moved, Check::Refused { reason } if reason.contains(why)), "{what}: {moved:?}");
     }
 }
@@ -139,7 +144,7 @@ fn a_block_that_stays_where_it_stands_may_hold_there() {
 /// The same for a Shaken block: recovering without a turn moves nothing either.
 #[test]
 fn a_shaken_block_that_does_not_turn_recovers_wherever_it_stands() {
-    use crate::activation::{check_move, BlockPose, Check, Drop};
+    use crate::activation::{check_move, step_activation, ActStep, BlockPose, Check, Drop, Input};
     let board = crate::mv::step::tests::board(vec![]);
     let seams = Seams { rules_epoch: NEW, tray_exact: true, hero_attach: true, ..Seams::default() };
     let mut over = table(1.1, 0.0, false, NEW);
@@ -156,5 +161,18 @@ fn a_shaken_block_that_does_not_turn_recovers_wherever_it_stands() {
         assert!(matches!(judge(0.0), Check::Ok { .. }), "{what}: {:?}", judge(0.0));
         let turned = judge(10.0);
         assert!(matches!(turned, Check::Refused { .. }), "{what}: a turn is judged as ever: {turned:?}");
+        // the step itself: dropped where it stands it stays idle, walked an inch and back it does not
+        let step = |out_in: f64| {
+            let b = crate::regiment::block(&st, 0).unwrap();
+            let anchor = [b.centre[0] + pose.facing_rad.sin() * b.half_extents[1], pose.anchor[1], b.centre[2] + pose.facing_rad.cos() * b.half_extents[1]];
+            let at = st.positions[0].clone();
+            let trails = at.iter().map(|p| if out_in == 0.0 { vec![] } else { vec![[p[0], p[2]], [p[0] + out_in * IN2M, p[2]], [p[0], p[2]]] }).collect();
+            let pose = Some(BlockPose { anchor, facing_rad: pose.facing_rad, ranks: None, walk: None });
+            let t = [Input::Begin, Input::Placed { at, trails, pose, free: false },
+                Input::Intent { kind: HOLD, shoot: None, split: None, charge: None, no_step: false, no_defender_step: false, teleport: None }];
+            step_activation(&statics, &st, "a", &board, seams, &t, true)
+        };
+        assert!(matches!(step(0.0), ActStep::Done { .. }), "{what}: dropped where it stands");
+        assert!(matches!(step(1.0), ActStep::Refused { ref reason, .. } if reason.contains("idle")), "{what}: walked out and back");
     }
 }

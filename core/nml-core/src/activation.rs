@@ -1271,7 +1271,7 @@ pub(crate) fn check_move_within(statics: &[UnitStatic], state: &State, moved: &S
     let si = standing_member(state, si, seams).unwrap_or(si); // a joined Hero alone is the unit: its models, its rules
     if let Some(pose) = drop.pose.filter(|_| recovers_as_block(state, si, seams.rules_epoch)) {
         let name = &statics[state.roster.profile[si]].name;
-        return match shaken::turn_by_hand(state, si, name, pose, &drop.placed, seams, terrain) {
+        return match shaken::turn_by_hand(state, si, name, pose, (&drop.placed, &drop.trails), seams, terrain) {
             Ok(_) => Check::Ok { lines: Vec::new() }, // the End names the turn, as for the answered question
             Err(reason) => Check::Refused { reason },
         };
@@ -1753,11 +1753,11 @@ fn check_block_move(statics: &[UnitStatic], state: &State, si: usize, seams: Sea
     let stepped = rolled_hold::anybody(state, si, drop.mode, &drop.bounding_in, seams.rules_epoch) && rolled_hold::walked_each(state, si, drop, seams, terrain)
         .is_some_and(|walked| rolled_hold::all_inside(state, si, drop.mode, &walked, &drop.bounding_in, seams.rules_epoch));
     let band = if us.unmovable { Band::Immobile } else if us.cumbersome { Band::Cumbersome(reach) } else if stepped { Band::Stepping(reach) } else if quick { Band::Quick(reach) } else { Band::Normal(reach) };
-    // A block that stays where it stands ends no move, so its place is not judged anew: the computer's deployment can leave one
+    // A block that stays where it stands, with no way walked out and back, ends no move, so its place is not judged anew: the computer's deployment can leave one
     // over the edge or on another unit, and every later Hold was refused there, its volley with it. What the mode itself
     // forbids stays refused.
     let turned = pose.facing_rad - b.facing_rad;
-    let left_alone = kind != CHARGE && (to.centre[0] - b.centre[0]).hypot(to.centre[2] - b.centre[2]) <= UNMOVED
+    let left_alone = kind != CHARGE && !drop.trails.iter().any(|w| walked(w)) && (to.centre[0] - b.centre[0]).hypot(to.centre[2] - b.centre[2]) <= UNMOVED
         && turned.sin().abs() <= UNMOVED && turned.cos() > 0.0 && crate::regiment_move::decompose(Pose::from(b), to, mode, band).is_ok()
         && !stray(&std::iter::once(si).chain(state.attached[si].iter().copied()).flat_map(|u| state.positions[u].clone()).collect::<Vec<_>>());
     let refused = |reason| if left_alone { Check::Ok { lines: Vec::new() } } else { Check::Refused { reason } };
@@ -2176,8 +2176,8 @@ fn step_recorded(statics: &[UnitStatic], state: &State, unit: &str, terrain: &Te
     // the turn is taken, logged and replayed as the answer to the pivot question.
     let by_hand = at.filter(|&i| recovers_as_block(state, i, seams.rules_epoch)).and_then(|i| {
         let pi = t.iter().rposition(|x| matches!(x, Input::Placed { .. }))?;
-        let Input::Placed { at: spots, pose: Some(pose), .. } = &t[pi] else { return None };
-        let deg = shaken::turn_by_hand(state, i, name, *pose, spots, seams, terrain).ok()?;
+        let Input::Placed { at: spots, trails, pose: Some(pose), .. } = &t[pi] else { return None };
+        let deg = shaken::turn_by_hand(state, i, name, *pose, (spots, trails), seams, terrain).ok()?;
         Some((pi, format!("pivot:{deg}")))
     });
     let placed = placed.filter(|_| by_hand.is_none());
