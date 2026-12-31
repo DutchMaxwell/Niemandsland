@@ -2569,7 +2569,7 @@ func clear_landing_preview() -> void:
 ## Local-only geometry; no RPC of its own (the standard move broadcast carries it).
 ## Return whether the tutorial should explain separation. Only an accepted drop emits the signal.
 func _resolve_drop_separation() -> bool:
-	var army := get_node_or_null("/root/Main/OPRArmyManager")
+	var army := get_node_or_null("../OPRArmyManager")
 	if army == null or not army.has_method("get_all_game_units"):
 		return false
 	var movable := _drag_start_positions.keys()
@@ -2597,8 +2597,10 @@ func _resolve_drop_separation() -> bool:
 
 	# Phase 1 — unit-scoped enemy snap + other-unit contact push (charge semantics). Skipped
 	# when nothing else is on the field, but Phase 2 (absolute anti-stacking) still runs.
+	# Non-dragged obstacles are read at their resting pose so remote drag previews never push
+	# a real drop sideways or hide a resting base.
 	var separated_applied := false
-	var candidates := _separation_candidates(army, dragged_ids)
+	var candidates: Array = read_at_rest(func() -> Array: return _separation_candidates(army, dragged_ids))
 	if not candidates.is_empty():
 		var min_move: float = SeparationResolver.RESOLVE_EPSILON_INCHES * SeparationResolver.INCHES_TO_METERS
 		for obj in movable:
@@ -2629,7 +2631,8 @@ func _resolve_drop_separation() -> bool:
 	# rule (which binds only between units and exempts a charge). The snap/push above only
 	# considers OTHER units, so same-unit siblings and mutually-dragged models can still be
 	# stacked; this pass closes that.
-	_resolve_drop_stacking(army, movable, dragged_ids)
+	var fixed: Array = candidates.map(func(c: Dictionary) -> SeparationChecker.BaseShape: return c["shape"])
+	_resolve_drop_stacking(movable, fixed)
 
 	return separated_applied
 
@@ -2642,7 +2645,7 @@ func _resolve_drop_separation() -> bool:
 ## (this runs before the drop batch / undo record in _stop_dragging). Best-effort escape
 ## for a fully-surrounded drop (SeparationResolver.resolve_overlaps settles at the
 ## shallowest opening rather than leaving a deep stack).
-func _resolve_drop_stacking(army: Node, movable: Array, dragged_ids: Dictionary) -> void:
+func _resolve_drop_stacking(movable: Array, fixed: Array) -> void:
 	# Movable items with live shapes (rebuilt at their post-snap/push positions).
 	var items: Array = []
 	for obj in movable:
@@ -2655,20 +2658,6 @@ func _resolve_drop_stacking(army: Node, movable: Array, dragged_ids: Dictionary)
 		items.append({"node": obj, "shapes": shapes})
 	if items.is_empty():
 		return
-
-	# Fixed obstacles: every alive base NOT part of the drag (all units, both armies).
-	var fixed: Array = []
-	for game_unit in army.get_all_game_units():
-		if game_unit == null:
-			continue
-		for model in game_unit.get_alive_models():
-			if model == null or model.node == null or not is_instance_valid(model.node):
-				continue
-			if dragged_ids.has(model.node.get_instance_id()):
-				continue
-			var shape := SeparationChecker.shape_for_model(model)
-			if shape != null:
-				fixed.append(shape)
 
 	var min_move: float = SeparationResolver.RESOLVE_EPSILON_INCHES * SeparationResolver.INCHES_TO_METERS
 	# Outer relaxation: moving one item can nudge it into another dragged item, so re-pass
