@@ -298,9 +298,7 @@ func test_a_refused_spot_changes_nothing_and_its_player_reads_why(timeout := 120
 	assert_array(u.unit_properties.get(FROM, [])).is_equal(before)
 	assert_array(_told(u)).is_equal([[before, 0]])
 	var why: Array = _t.net.wire.filter(func(f: Dictionary) -> bool: return f.t == "deploy_refused")
-	assert_int(why.size()).is_equal(1)
-	assert_int(why[0].to).is_equal(2)
-	assert_str(why[0].p["why"]).is_equal("Raiders must be placed fully inside the marked zone")
+	assert_array(why.map(func(f: Dictionary) -> Array: return [f.to, f.p["why"]])).is_equal([[2, "Raiders must be placed fully inside the marked zone"]])
 
 
 ## At a guest's table only the host's word counts for the spot, and its reason is shown.
