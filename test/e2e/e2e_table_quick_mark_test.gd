@@ -49,3 +49,18 @@ func test_the_marked_enemy_is_shot_after_the_rush() -> void:
 func test_an_own_quick_shot_counts_for_every_enemy() -> void:
 	await _rush_round(30.0, 10.0, ["Quick Shot"])
 	assert_str(str(_lines("Bow"))).override_failure_message("%s" % [t.lines]).contains("Plain")
+
+
+## The volley itself picks a target per weapon, nearest first: after the Rush it has to pass the unmarked one by.
+func test_the_volley_after_a_rush_passes_a_nearer_unmarked_enemy_by() -> void:
+	t = await SkirmishTable.boot(self, "A")
+	archers = t.unit("gf", 2, "Archers", 3, 1, -1, 0, {"name": "Bow", "range_in": 12, "attacks": 2, "count": 3, "rules": []})
+	marked = t.unit("gf", 1, "Marked", 1, 6, 9, 0)
+	plain = t.unit("gf", 1, "Plain", 1, 6, 4, 2)
+	marked.unit_properties["spell_records"] = [{"spell": "Test Spell", "hit_mod": 0, "def_mod": 0, "casting_mod": 0,
+		"morale_mod": 0, "range_in": 0, "advance_in": 0, "rush_in": 0, "grants_rule": "Quick Shot", "scope": "",
+		"beneficiary": "attackers", "duration": "once"}]
+	t.main._solo_core_ai_h = CoreActivation.capture(t.main, true)   # the board an activation starts from
+	await t.main._run_ai_shooting({"unit": archers, "action": AiDecision.Action.RUSH, "can_shoot": true, "shoot": true, "target": marked})
+	assert_str(str(_lines("Bow"))).override_failure_message("%s" % [t.lines]).contains("Marked").not_contains("Plain")
+	assert_array(_lines("cannot")).override_failure_message("%s" % [t.lines]).is_empty()
