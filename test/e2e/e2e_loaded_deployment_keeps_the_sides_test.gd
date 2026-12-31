@@ -313,3 +313,234 @@ func test_the_next_file_of_two_people_gets_a_new_tables_sides(timeout := 120000)
 func test_a_new_table_forgets_the_last_games_edge(timeout := 120000) -> void:
 	assert_str(SoloController.ai_deploy_edge).is_empty()
 	assert_bool(_statics().get("deploy_sides") in [null, {}]).override_failure_message("the last game's sides").is_true()
+
+
+const PRACTICE := "res://assets/tutorial/tutorial_army_p%d.json"
+
+
+func _spawn_practice(pid: int) -> void:
+	var am: OPRArmyManager = _main.opr_army_manager
+	var army = await am.api_client._parse_tts_api_response(FileAccess.get_file_as_string(PRACTICE % pid))
+	army.player_id = pid
+	am.armies[pid] = army
+	await am.spawn_army(army)
+
+
+## Every model of `unit` in a block of rows on the side `z_sign`, the units side by side.
+func _stand(unit: GameUnit, column: int, z_sign: float) -> void:
+	for i in unit.models.size():
+		var model: ModelInstance = unit.models[i]
+		model.node.global_position = Vector3(-0.66 + column * 0.4 + (i % 5) * 0.045, 0.0, z_sign * (0.42 + (i / 5) * 0.045))
+
+
+## A guided deployment against the computer, started: the armies on the trays, the side picked.
+func _start_the_guide(winner_is_ai: bool, mission := "", custom_zones := false) -> void:
+	var roll := Facade.new(_main)
+	_main.table.setup_table(Vector2(6, 4))
+	for pid in [1, 2]:
+		await _spawn_practice(pid)
+	await get_tree().create_timer(OPRArmyManager.TRAY_DROP_DURATION + 0.3).timeout
+	SoloHarness.start(_main, [2], 1)
+	SoloHarness.fast(_main)
+	if custom_zones:
+		_draw_triangles()
+	await roll.press_start_deployment()
+	if not mission.is_empty():
+		SoloController.mission_roles = {"attacker": 2, "defender": 1} if winner_is_ai else {"attacker": 1, "defender": 2}
+		roll.arm_mission(mission)
+	Sides.fsm(_main).merge({"phase": "side", "winner_is_ai": winner_is_ai}, true)
+	await roll.begin_side(winner_is_ai)
+
+
+## A guided deployment up to the last "Done": the computer has placed everything, so has the player.
+func _deploy_all_but_done(winner_is_ai: bool, custom_zones := false) -> void:
+	await _start_the_guide(winner_is_ai, "", custom_zones)
+	var roll := Facade.new(_main)
+	var mine: Array = _main.opr_army_manager.get_game_units_for_player(1)
+	var side := 1.0 if SoloController.ai_deploy_edge == "neg_z" else -1.0
+	var column := 0
+	while SoloHarness.controller(_main).deploy_pending() > 0 and column < mine.size():
+		_stand(mine[column], column, side)
+		column += 1
+		roll.human_done_one()
+		await _runner.simulate_frames(2)
+	while column < mine.size():
+		_stand(mine[column], column, side)
+		column += 1
+	assert_int(SoloHarness.controller(_main).deploy_pending()).override_failure_message("the computer still has units").is_equal(0)
+
+
+func _computer_has_activated() -> bool:
+	return _main.opr_army_manager.get_game_units_for_player(2).any(func(u: GameUnit) -> bool: return u.is_activated)
+
+
+func _log_count(words: String) -> int:
+	return _main.battle_log.entries().filter(func(e: Dictionary) -> bool: return str(e["text"]).contains(words)).size()
+
+
+## Saves before the last "Done", clears the table and opens the file again.
+func _save_and_reopen(edit: Callable = Callable()) -> void:
+	_save(SAVE, edit)
+	await Sides.clear_table(_main)
+	await _open(SAVE)
+	await get_tree().create_timer(OPRArmyManager.TRAY_DROP_DURATION + 0.3).timeout
+
+
+func test_the_roll_off_winner_opens_after_a_load_before_the_last_done(winner_is_ai: bool, deploy_first: bool, test_parameters := [
+	[true, false],
+	[false, false],
+	[true, true],
+]) -> void:
+	await _deploy_all_but_done(winner_is_ai)
+	var memory := Sides.computer_memory(_main)
+	assert_array(memory[1]).is_not_empty()
+	await _save_and_reopen()
+	assert_array(Sides.computer_memory(_main)).override_failure_message("what Re-Deployment reads").is_equal(memory)
+	var roll := Facade.new(_main)
+	if deploy_first:   # the panel's own button instead of Start Game: the resumed guide stays, nothing is rolled
+		await roll.press_start_deployment()
+		assert_str(roll.solo_phase()).is_equal("main")
+	roll.press_start_game()
+	for i in 240:
+		if _computer_has_activated():
+			break
+		await _runner.simulate_frames(2)
+	assert_bool(_main.opr_army_manager.is_deployment_phase()).override_failure_message("the battle did not open").is_false()
+	assert_bool(_computer_has_activated()).override_failure_message("the first turn").is_equal(winner_is_ai)
+	roll.press_start_game()
+	await _runner.simulate_frames(4)
+	assert_int(_log_count("Deployment complete")).override_failure_message("the opening runs once").is_equal(1)
+
+
+func test_a_file_that_does_not_say_who_won_makes_the_roll_off_again() -> void:
+	await _deploy_all_but_done(true)
+	await _save_and_reopen(func(state: Dictionary) -> void: state.erase("setup"))
+	_save(NEXT)   # saved again before Start Game: the copy says no more than the old file
+	await Sides.clear_table(_main)
+	await _open(NEXT)
+	await get_tree().create_timer(OPRArmyManager.TRAY_DROP_DURATION + 0.3).timeout
+	var roll := Facade.new(_main)
+	for press in 2:
+		roll.press_start_game()
+		await _runner.simulate_frames(6)
+		assert_bool(_main.opr_army_manager.is_deployment_phase()).override_failure_message("a winner was guessed").is_true()
+		assert_str(roll.solo_phase()).is_equal("rolloff")
+	assert_int(_log_count("roll-off is made again")).is_equal(1)
+
+
+## The old file's verdict is about that table: it is gone once a guide starts or the table is set up anew.
+func test_a_guide_started_or_a_new_table_forgets_the_old_file(cleared: bool, test_parameters := [[false], [true]]) -> void:
+	await _deploy_all_but_done(true)
+	await _save_and_reopen(func(state: Dictionary) -> void: state.erase("setup"))
+	var roll := Facade.new(_main)
+	if cleared:
+		await Sides.clear_table(_main)
+		SoloHarness.start(_main, [2], 1)
+	else:
+		await roll.press_start_deployment()
+		roll.set_solo_fsm({"phase": "done"})   # that guide has finished
+	roll.press_start_game()
+	await _runner.simulate_frames(6)
+	assert_int(_log_count("roll-off is made again")).is_equal(0)
+
+
+func test_a_damaged_entry_makes_the_roll_off_again(damage: String, value: Variant, test_parameters := [
+	["entry", "a word"],
+	["deploy_fsm", "a word"],
+	["winner_is_ai", "yes"],
+	["human_scouts", "none"],
+	["redeploy", {}],
+	["computer_left", "no"],
+	["zones", {}],   # a Re-Deployment is still open and the computer's units have no zone
+]) -> void:
+	await _deploy_all_but_done(true)
+	await _save_and_reopen(func(state: Dictionary) -> void:
+		if damage == "entry":
+			state["setup"] = value
+		elif state["setup"].has(damage):
+			state["setup"][damage] = value
+		else:
+			state["setup"]["deploy_fsm"][damage] = value)
+	Facade.new(_main).press_start_game()
+	await _runner.simulate_frames(6)
+	assert_bool(_main.opr_army_manager.is_deployment_phase()).is_true()
+	assert_str(Facade.new(_main).solo_phase()).is_equal("rolloff")
+
+
+func test_the_scout_band_is_drawn_again_after_a_load_in_the_scout_stage() -> void:
+	await _deploy_all_but_done(false)
+	Sides.fsm(_main)["phase"] = "scout"
+	await _save_and_reopen()
+	assert_int(_main.terrain_overlay.scout_overlay_meshes.size()).is_greater(0)
+
+
+
+## A triangle along each long edge as the player-drawn zones: its bounding rectangle holds ground the zone does not.
+func _draw_triangles() -> void:
+	var zones: Array = [-1.0, 1.0].map(func(side: float) -> Array[Vector3]:
+		return [Vector3(-0.9, 0.0, side * 0.6), Vector3(0.9, 0.0, side * 0.6), Vector3(0.0, 0.0, side * 0.15)] as Array[Vector3])
+	_main.terrain_overlay.set_custom_zones(zones[0], zones[1])
+	_main.terrain_overlay.set_deployment_zones(2)
+
+
+func test_a_drawn_zone_holds_the_computers_unit_after_a_load() -> void:
+	await _deploy_all_but_done(false, true)
+	await _save_and_reopen()
+	var sc := SoloHarness.controller(_main)
+	var unit: GameUnit = _main.opr_army_manager.get_game_units_for_player(2)[0]
+	var side := -1.0 if unit.models[0].node.global_position.z < 0.0 else 1.0
+	for i in unit.models.size():   # inside the triangle's bounding rectangle, outside the triangle
+		unit.models[i].node.global_position = Vector3(0.6 + (i % 4) * 0.04, 0.0, side * (0.2 + (i / 4) * 0.04))
+	sc.deploy_finish()
+	await _runner.simulate_frames(2)
+	for model: ModelInstance in unit.models:
+		var at := model.node.global_position
+		assert_bool(absf(at.x) <= 0.9 * (absf(at.z) - 0.15) / 0.45 + 0.01).override_failure_message("left outside the drawn zone at %s" % at).is_true()
+
+
+## Every mission of the data file, in two halves: what its guide saves is read back, the open phase with it.
+func test_every_missions_guide_survives_the_round_trip(half: int, test_parameters := [[0], [1]]) -> void:
+	var missions: Array = MissionCatalog.mission_ids()
+	assert_int(missions.size()).is_greater(10)
+	var mid := missions.size() / 2
+	for mission: String in (missions.slice(0, mid) if half == 0 else missions.slice(mid)):
+		await Sides.clear_table(_main)
+		await _start_the_guide(false, mission)
+		var sc := SoloHarness.controller(_main)
+		sc.deploy_place_n(sc.deploy_pending())   # the save of a half-done deployment is its own case
+		while sc.deploy_next_scout() != null:
+			pass
+		var phase_i: int = int(Sides.fsm(_main).get("phase_i", -1))
+		await _save_and_reopen()
+		assert_bool(Sides.loaded_guide_lost(_main)).override_failure_message("%s: the file was given up" % mission).is_false()
+		assert_int(int(Sides.fsm(_main).get("phase_i", -1))).override_failure_message("%s: the phase" % mission).is_equal(phase_i)
+
+
+## Ambush with the data file's rows, saved in the defender's last phase: the player is the defender.
+func test_an_ambush_saved_in_the_defenders_last_phase_keeps_winner_zone_and_gates() -> void:
+	await _start_the_guide(true, "ambush")
+	var mine: Array = _main.opr_army_manager.get_game_units_for_player(1)
+	var side := 1.0 if SoloController.ai_deploy_edge == "neg_z" else -1.0
+	var column := 0
+	while int(Sides.fsm(_main)["phase_i"]) < 2 and column < mine.size():
+		_stand(mine[column], column, side)
+		column += 1
+		Facade.new(_main).human_done_one()
+		await _runner.simulate_frames(2)
+	var before: Dictionary = Sides.fsm(_main).duplicate(true)
+	assert_int(int(before["phase_i"])).override_failure_message("the last phase is not open").is_equal(2)
+	var drawn: Dictionary = _main.terrain_overlay.style_zones().duplicate(true)
+	_save(SAVE)
+	await Sides.clear_table(_main)
+	_main.terrain_overlay.set_style_zones({})
+	await _open(SAVE)
+	await get_tree().create_timer(OPRArmyManager.TRAY_DROP_DURATION + 0.3).timeout
+	assert_bool(Sides.loaded_guide_lost(_main)).is_false()
+	assert_bool(bool(Sides.fsm(_main)["winner_is_ai"])).is_true()
+	assert_dict(Sides.fsm(_main).get("phase_gates", {})).is_equal(before["phase_gates"])
+	assert_dict(_main.terrain_overlay.style_zones()).is_equal(drawn)
+	mine = _main.opr_army_manager.get_game_units_for_player(1)
+	_stand(mine[column], column, side)
+	Facade.new(_main).human_done_one()
+	await _runner.simulate_frames(2)
+	assert_int(int(Sides.fsm(_main)["phase_left"])).is_equal(int(before["phase_left"]) - 1)

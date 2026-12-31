@@ -85,7 +85,7 @@ class WiredNet extends "res://scripts/network_manager.gd":
 	func send_game_meta(_system: String, _factions: Array) -> void:
 		pass
 
-	func rotate_objects_batch_networked(_batch: Array) -> void:
+	func rotate_objects_batch_networked(_batch: Array, _preview := false) -> void:
 		pass
 
 	func sync_move_trails(_a: int, _b: String, _c: String, _d: int, _e: int, _f: Array) -> void:

@@ -148,12 +148,17 @@ fn decompose_within(from: Pose, to: Pose, mode: Mode, band_in: Band, eps_m: f64,
             across / sin
         };
         let first = along - second * cos;
-        if first < -eps_m || second < -eps_m {
+        // second = across / sin: a small turn magnifies the rounding of a pose. A first leg behind the start that moves the
+        // end less than that rounding off the way (a turn on the spot, then straight ahead) is no leg.
+        let rounded = first < -eps_m && first + second >= 0.0 && (first * sin).abs() <= EPS_M;
+        if (first < -eps_m && !rounded) || second < -eps_m {
             return None;
         }
-        let (first, second) = (first.max(0.0), second.max(0.0));
+        // there the split is noise and only the sum is sound, so the sum is the way
+        let walked = if rounded { first + second } else { first.max(0.0) + second.max(0.0) };
+        let (first, second) = (first.max(0.0), second.max(0.0).min(walked));
         let pivot = [x + first * fx, y, z + first * fz];
-        Some((path(pivot, (first + second) / IN2M), Legs { dir: [fx, fz], first_m: first, second_m: second }))
+        Some((path(pivot, walked / IN2M), Legs { dir: [fx, fz], first_m: first, second_m: second }))
     };
     let (s, c) = from.facing_rad.sin_cos();
     if let Some(ahead) = solve(s, c) {
@@ -340,9 +345,11 @@ struct Closing {
 }
 
 impl Closing {
-    /// More models in contact beat fewer, then more frontage, then the shorter way.
-    fn beats(&self, other: &Self) -> bool {
-        (self.models, self.length) > (other.models, other.length) || (self.models, self.length) == (other.models, other.length) && self.slid_m < other.slid_m - EPS_M
+    /// The best closing has the lowest rank: more models in contact beat fewer, then more frontage, then the shorter way. The way counts
+    /// in steps of `EPS_M`. Two ways compared with that slack are no order: of three, each a little longer than the one before, the
+    /// first equals the second and the second the third, but not the first the third, and a sort may stop the program on that.
+    fn rank(&self) -> (std::cmp::Reverse<(usize, i64)>, i64) {
+        (std::cmp::Reverse((self.models, self.length)), (self.slid_m / EPS_M).round() as i64)
     }
 }
 
@@ -517,7 +524,7 @@ fn close_up(state: &State, u: usize, shown: Arc, wall: &Obb, onto: usize, long: 
     reached.retain(|c| c.length > 0);
     match wanted.map(|w| x_of(w.centre)) {
         Some(x) => reached.sort_by(|a, b| b.models.cmp(&a.models).then((x_of(a.pose.centre) - x).abs().total_cmp(&(x_of(b.pose.centre) - x).abs()))),
-        None => reached.sort_by(|a, b| if a.beats(b) { std::cmp::Ordering::Less } else if b.beats(a) { std::cmp::Ordering::Greater } else { std::cmp::Ordering::Equal }),
+        None => reached.sort_by_key(Closing::rank),
     }
     let clear = |st: &State| { let ends = standing_rects(st, u); others.iter().all(|&v| !crate::regiment::rects_hit(&ends, st, v, OVERLAP_M)) };
     reached.into_iter().find(|c| stood(state, u, c.pose).is_some_and(|st| clear(&st) && (ground.stands)(&st, u)))
@@ -583,7 +590,7 @@ fn closing_ways(state: &State, charger: usize, target: usize, side: Option<Arc>,
         let Some(enough) = enough else { return Ok(()) };
         if let Some(found) = stood(state, charger, mv.path.to).and_then(|there| close(&there, long)) {
             let mut best = best.borrow_mut();
-            if best.as_ref().is_none_or(|(_, b)| found.beats(b)) {
+            if best.as_ref().is_none_or(|(_, b)| found.rank() < b.rank()) {
                 *best = Some((mv.clone(), found));
             }
             if (found.models, found.length) >= enough {
@@ -801,6 +808,19 @@ fn snap_as(from: Pose, to: Pose, mode: Mode, corner_m: f64, any: Band) -> Pose {
     Pose { centre: [f[0] + a * ax + b * after[0], f[1], f[2] + a * az + b * after[1]], facing_rad: from.facing_rad + turn }
 }
 
+/// The path of a drop and the pose it ends in: the drop is first put onto a legal pose right next to it (`snap`). A snap
+/// that turns a legal drop into a refused one is not taken.
+fn snapped_path(from: Pose, to: Pose, mode: Mode, band: Band, corner_m: f64) -> Result<(Pose, BlockPath), Refusal> {
+    // a Quick Shot Rush moves as an Advance may, so its end snaps to the same directions
+    let snap_mode = if mode == Mode::Rush && matches!(band, Band::Quick(_)) { Mode::Advance } else { mode };
+    let any = if matches!(band, Band::Stepping(_)) { Band::Stepping(f64::MAX) } else { Band::Normal(f64::MAX) };
+    let snapped = snap_as(from, to, snap_mode, corner_m, any);
+    match decompose(from, snapped, mode, band) {
+        Ok(path) => Ok((snapped, path)),
+        Err(refusal) => decompose(from, to, mode, band).map(|path| (to, path)).map_err(|_| refusal),
+    }
+}
+
 /// A checked block move: the path, every moved model's end (the host's models, then its joined Heroes'), each one's
 /// straight legs in world XZ metres (the pivot between them is walked by nobody), and the lines the move logs.
 /// `stages`: the same models after the first leg and after the pivot. `rects`: every base swept along a leg and every
@@ -910,11 +930,7 @@ pub fn check(state: &State, u: usize, name: &str, to: Pose, mode: Mode, band: im
     let b = crate::regiment::block(state, u).ok_or_else(|| format!("{name}: not a regiment block"))?;
     let from = Pose::from(&b);
     let band = band.into();
-    // a Quick Shot Rush moves as an Advance may, so its end snaps to the same directions
-    let snap_mode = if mode == Mode::Rush && matches!(band, Band::Quick(_)) { Mode::Advance } else { mode };
-    let any = if matches!(band, Band::Stepping(_)) { Band::Stepping(f64::MAX) } else { Band::Normal(f64::MAX) };
-    let to = snap_as(from, to, snap_mode, b.half_extents[0].hypot(b.half_extents[1]), any);
-    let path = decompose(from, to, mode, band).map_err(|r| refusal_text(name, mode, r))?;
+    let (to, path) = snapped_path(from, to, mode, band, b.half_extents[0].hypot(b.half_extents[1])).map_err(|r| refusal_text(name, mode, r))?;
     let frames = [from.facing_rad, from.facing_rad, to.facing_rad, to.facing_rad];
     let centres = [from.centre, path.pivot_m, path.pivot_m, to.centre];
     let at = |k: usize| Block { centre: centres[k], facing_rad: frames[k], ..b };
@@ -1064,7 +1080,7 @@ fn reach_from(state: &State, charger: usize, target: usize, side: Option<Arc>, n
 
 #[cfg(test)]
 mod tests {
-    use super::{decompose, Band, Block, BlockPath, Mode::*, Pose, Refusal::*, IN2M};
+    use super::{decompose, snapped_path, Band, Block, BlockPath, Mode::*, Pose, Refusal::*, IN2M};
     use crate::activation::{registry_move_bands, simulation_bands, PrintedMovement};
 
     fn pose(x_in: f64, z_in: f64, facing_deg: f64) -> Pose {
@@ -1136,6 +1152,33 @@ mod tests {
     fn advance_cannot_pivot_out_and_back() {
         // A diagonal displacement with the original facing needs at least two pivots.
         assert_eq!(decompose(pose(0.0, 0.0, 0.0), pose(1.0, 2.0, 0.0), Advance, 6.0), Err(NotStraight));
+    }
+
+    #[test]
+    fn a_small_turn_does_not_make_a_leg_out_of_rounding() {
+        // A game's numbers: the computer turned 0.2 degrees on the spot and advanced 6". The pose came back from the table a
+        // few nanometres off, and that divided by the sine of the turn put the first leg 2 micrometres behind the start.
+        let at = |x, z, facing_rad| Pose { centre: [x, 0.0, z], facing_rad };
+        let (x, z, turn) = (0.40931323170661926, -0.12588679939508438, -0.003406569);
+        let start = at(x, z, 0.0);
+        let path = decompose(start, at(0.40879406426727727, 0.026512315641752555, turn), Advance, 6.0).unwrap();
+        assert_eq!(path.pivot_m, start.centre);
+        assert!((path.distance_in - 6.0).abs() < 1e-5, "{}", path.distance_in);
+        // another game, facing the other way and turning to the other side
+        let (from, to) = (at(0.4032777008413281, 0.11887767016887622, -3.141592503), at(0.40302278558242094, -0.03352211595035742, -3.139920025));
+        assert!(decompose(from, to, Advance, 6.0).is_ok());
+        // a first leg the rounding cannot explain is still refused: a millimetre behind the start
+        let (s, c) = f64::sin_cos(turn);
+        assert_eq!(decompose(start, at(x + 6.0 * IN2M * s, z - 0.001 + 6.0 * IN2M * c, turn), Advance, 6.0), Err(NotStraight));
+    }
+
+    #[test]
+    fn the_snap_of_a_drop_does_not_turn_a_legal_way_down() {
+        // A turn just over the snap's angle slack: the snap puts the rounded leg back and keeps the longer one, past the band.
+        let (turn, far) = (0.0045_f64, 6.0 * IN2M);
+        let (s, c) = turn.sin_cos();
+        let (from, to) = (Pose { centre: [0.0; 3], facing_rad: 0.0 }, Pose { centre: [far * s + 9e-9, 0.0, far * c], facing_rad: turn });
+        assert!(snapped_path(from, to, Advance, 6.0.into(), 0.07).is_ok());
     }
 
     #[test]

@@ -2222,6 +2222,7 @@ mod ap_rules_notes_199;
 mod save_hit_regen_notes_199;
 
 mod base_turns_stay;
+mod orders;
 
     #[test]
     fn turned_oval_reach_keeps_the_living_index_of_a_singleton_slice() {

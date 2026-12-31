@@ -1366,9 +1366,13 @@ fn versatile_line(state: &State, si: usize, name: &str, inches: f64) -> LogLine 
 #[derive(Default)]
 pub(crate) struct Walk {
     pub used_in: Vec<f64>,
+    /// The part of `used_in` that is a climb, per model.
+    pub climb_in: Vec<f64>,
     pub difficult: bool,
     /// Why the walk was refused, where the walk knows it: `"difficult"`, `"climb"` or `"over budget"`; empty = none/other.
     pub why: &'static str,
+    /// The member whose walk refused it, beside `why`.
+    pub refused_by: Option<usize>,
     /// The members that only Strider keeps out of the cap.
     pub strode: Vec<usize>,
     /// Asked: the member each model belongs to (`model_allowance::owners`), empty where the unit's own rules hold for all.
@@ -1421,6 +1425,7 @@ pub(crate) fn walk_models(state: &State, si: usize, name: &str, hop_in: Option<f
     for (i, (a, b)) in start.iter().zip(&drop.placed).enumerate() {
         if walk.only.is_some_and(|o| o != i) {
             walk.used_in.push(0.0);
+            walk.climb_in.push(0.0);
             paths.push(Vec::new());
             continue;
         }
@@ -1437,6 +1442,7 @@ pub(crate) fn walk_models(state: &State, si: usize, name: &str, hop_in: Option<f
             }
             let flew = inch(a, b);
             walk.used_in.push(flew);
+            walk.climb_in.push(0.0);
             paths.push(Vec::new());
             x = x.max(flew);
             continue;
@@ -1452,6 +1458,7 @@ pub(crate) fn walk_models(state: &State, si: usize, name: &str, hop_in: Option<f
         let drop_in = match (rule_on(seams.rules_epoch, EPOCH_94_PARITY_BATCH) && !flying).then(|| cliff_drop_in(terrain, &path, state.book(si).vertical_moves, jumps_on(state, si, seams), floor_y)) {
             Some(None) => {
                 walk.why = "climb";
+                walk.refused_by = (!who.is_empty()).then_some(who.get(i).copied().unwrap_or(si));
                 return Err(format!("{name}: cliff: no ladder here"));
             }
             Some(Some((d, jumps))) => {
@@ -1481,7 +1488,14 @@ pub(crate) fn walk_models(state: &State, si: usize, name: &str, hop_in: Option<f
         }
         // From EPOCH_164_CLIMB_LEDGES, <=3" slab drops are already priced in `world_ledges_of`: avoid charging twice.
         let slab_priced = if flying { 0.0 } else { slab_priced_in(terrain, &path, floor_y, seams) };
-        walk.used_in.push((drop_in - slab_priced).max(0.0) + if path.is_empty() { inch(a, b) } else { crate::mv::step::trail_walk_in_epoch(&path, ledges, seams.rules_epoch).0 });
+        let (walked, climbed) = if path.is_empty() {
+            (inch(a, b), 0.0)
+        } else {
+            crate::mv::step::trail_walk_in_epoch(&path, ledges, seams.rules_epoch)
+        };
+        let descent = (drop_in - slab_priced).max(0.0);
+        walk.used_in.push(descent + walked);
+        walk.climb_in.push(climbed + descent);
         x = x.max(walk.used_in[walk.used_in.len() - 1]);
         paths.push(path);
     }
@@ -1521,6 +1535,7 @@ fn check_models(statics: &[UnitStatic], state: &State, moved: &State, si: usize,
     let hop_in = statics[state.roster.profile[si]].teleport.as_ref().filter(|_| hopped)
         .map(|s| crate::unit::teleport_cap_in(&s.name, acts == RUSH));
     walk.who = model_allowance::owners(state, si, start.len(), seams.rules_epoch);
+    let by_member = !walk.who.is_empty();
     if crate::start_rolls::asks_each(state, si, seams.rules_epoch) {
         let own = crate::placement::bearers(statics, state, si, acts, seams);
         let placed = |u: usize| state.teleport_used[u] && own.iter().any(|b| b.0 == u);
@@ -1603,6 +1618,7 @@ fn check_models(statics: &[UnitStatic], state: &State, moved: &State, si: usize,
     let text = format!("{name}: a model moved {x:.1}\" - the {mode} allowance is {y:.1}\"{why}.");
     if enforce {
         walk.why = if capped { "difficult" } else { "over budget" };
+        walk.refused_by = by_member.then_some(who);
         return Check::Refused { reason: text };
     }
     let detail = if capped { Some("Difficult terrain".to_string()) } else { (!a.widened_by.is_empty()).then(|| a.widened_by.join(", ")) };
