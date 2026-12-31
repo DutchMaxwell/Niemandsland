@@ -19166,16 +19166,17 @@ func _number_full_table(state: Dictionary, peers: Array) -> void:
 ## Clear Table, the host's load) and for a guest's first join from an own table; a rejoin to the same table keeps its marks.
 ## Sort Table goes through here too (`sorted`): it keeps the table, but no activation, pick, placement, menu or Ctrl+Z from before it.
 func _end_play_on_replaced_table(table_gone := true, clear_marks := true, told_start := {}, sorted := false) -> void:
+	if radial_menu_controller != null:
+		radial_menu_controller.close_menu()
+		radial_menu_controller.close_dialogs()
+	if is_inside_tree() and (table_gone or sorted):   # after a rejoin the other table still waits for the place it asked for
+		get_tree().call_group(&"placement", "cancel")
 	if sorted:
 		_cancel_table_coordinate(null, "table sorted")
 		if not network_manager.follows_a_host():   # the others read it before they sort
 			_log_rule_event(BattleLog.Category.GENERAL, "Sort Table: every unit is as imported. Nothing from before it can be undone")
 			for unit: GameUnit in opr_army_manager.get_all_game_units():
 				reinforcement_taken_back(unit)
-	if radial_menu_controller != null:
-		radial_menu_controller.close_menu()
-		radial_menu_controller.close_dialogs()
-	if is_inside_tree(): get_tree().call_group(&"placement", "cancel")
 	if undo_manager != null: undo_manager.clear()
 	if table_gone and network_manager != null:
 		_army_refused.clear()

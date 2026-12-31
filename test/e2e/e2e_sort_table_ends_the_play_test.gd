@@ -131,6 +131,24 @@ func test_a_sort_closes_the_placement_beside_a_wreck() -> void:
 	_at_home("placed")
 
 
+## A player places a copy the other table has asked for, and the link is lost and comes back: that table still waits, so the placement stands. Cut off
+## here, it would count as a no, and the copy would be lost.
+func test_a_rejoin_leaves_a_placement_open() -> void:
+	await _table("H", [], 1)
+	var ends := []
+	var place := func() -> void:
+		await _t.main._solo_rule_unit_ghost([{"r": 0.0125, "off": Vector2.ZERO}], PlacementGhost.circle_zone(Vector3.ZERO, 0.3), [], Rect2(-1, -1, 2, 2))
+		ends.append(true)
+	place.call()
+	await _t.runner.simulate_frames(2)
+	_t.main._end_play_on_replaced_table(false, false)
+	await _t.runner.simulate_frames(3)
+	assert_array(ends).override_failure_message("the placement is cut off").is_empty()
+	get_tree().call_group(&"placement", "cancel")
+	await _t.runner.simulate_frames(3)
+	assert_array(ends).is_equal([true])
+
+
 ## No disc of a status, a wound or a marker of the players stays on the table behind a sort.
 func test_a_sort_takes_every_disc_off(disc: String, test_parameters := [["ShakenMarker"], ["FatiguedMarker"], ["ActivatedMarker"], ["WoundMarker"], ["own"]]) -> void:
 	await _table("H", [{"name": "Tough", "rating": 3}], 3)
