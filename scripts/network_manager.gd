@@ -1922,6 +1922,10 @@ func sync_unit_visible(unit_id: String, is_visible: bool, in_reserve: bool) -> v
 		remote_unit_visibility_updated.emit(game_unit, is_visible, in_reserve)
 
 
+## Host: the player of `peer` says this unit has been deployed where it stands.
+signal guest_deployed_unit(game_unit: GameUnit, peer: int)
+
+
 ## RPC: apply a HIDDEN per-unit state delta (see broadcast_unit_property). `value == null` erases
 ## the key. Deliberately emits NO signal: every reader of these keys is a PURE reader that asks
 ## unit_properties at the moment it needs the number (move_bands_for_props, shooting_range_bonus,
@@ -1934,6 +1938,11 @@ func sync_unit_property(unit_id: String, key: String, value: Variant) -> void:
 
 	var game_unit = army_manager.get_game_unit_by_id(unit_id)
 	if game_unit:
+		# Where a unit was deployed comes from the host alone. A guest's message only says that it was: its spots are not read.
+		if key == VanguardPlacement.FROM and _get_sender() > HOST_PEER_ID:
+			if is_host:
+				guest_deployed_unit.emit(game_unit, _get_sender())
+			return
 		if value == null:
 			game_unit.unit_properties.erase(key)
 		else:

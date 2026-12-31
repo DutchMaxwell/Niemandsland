@@ -729,6 +729,7 @@ func _ready() -> void:
 	network_manager.remote_unit_marker_value_updated.connect(_on_remote_unit_marker_value_updated)
 	network_manager.remote_model_marker_value_updated.connect(_on_remote_model_marker_value_updated)
 	network_manager.remote_unit_visibility_updated.connect(_on_remote_unit_visibility_updated)
+	network_manager.guest_deployed_unit.connect(_on_guest_deployed_unit)
 	network_manager.remote_objective_owner_updated.connect(_on_remote_objective_owner_updated)
 	network_manager.remote_token_defined.connect(_on_remote_token_defined)
 	network_manager.remote_token_edited.connect(_on_remote_token_edited)
@@ -5401,9 +5402,9 @@ func _on_solo_deploy_pressed() -> void:
 		if not _deploy_human_units().any(func(u: GameUnit) -> bool: return u != null and not u.is_destroyed() and u.get_alive_count() > 0):
 			_solo_show_toast("Load at least one human army before deploying.")
 			return
-	# A new roll-off: no side is picked until the winner picks one (`_solo_deploy_begin_side`).
-	SoloController.ai_deploy_edge = ""
-	SoloController.deploy_sides = {}
+	# A new roll-off: no side is picked until the winner picks one (`_solo_deploy_begin_side`), and no unit stands deployed.
+	_solo_no_side_picked()
+	_vanguard.forget()
 	if terrain_overlay != null:
 		terrain_overlay.set_deployment_axis("z")
 	var w: float = table.table_size.x * 0.3048
@@ -18741,6 +18742,8 @@ func _on_network_command(type: String, payload: Variant, _from_peer: int) -> voi
 				and not str(p.get("refused", "")).is_empty():
 			_solo_show_toast(str(p["refused"]))
 			_refresh_solo_panel.call_deferred()
+	elif type == "deploy_refused" and payload is Dictionary and _from_peer == 1:
+		_solo_show_toast(str(payload.get("why", "")))
 	elif type == "match_over" and payload is Dictionary and _from_peer == 1 \
 			and _online_rules_room() and not _turn_is_host():
 		_finish_match_once(str(payload.get("text", "")))
@@ -21090,15 +21093,19 @@ func _init_deployment_zones_ui() -> void:
 
 ## The sides now drawn are the picked ones: the save and the state push carry them.
 func _solo_note_drawn_sides() -> void:
+	_vanguard.forget()   # a unit set down before the sides were given was not deployed there
 	if terrain_overlay != null:
-		SoloController.deploy_sides = {"axis": str(terrain_overlay.deployment_axis),
-			"flipped": bool(terrain_overlay.deployment_colors_flipped)}
+		SoloController.deploy_sides = {"axis": str(terrain_overlay.deployment_axis), "flipped": bool(terrain_overlay.deployment_colors_flipped)}
+
+
+func _solo_no_side_picked() -> void:
+	SoloController.ai_deploy_edge = ""
+	SoloController.deploy_sides = {}
 
 
 ## A new or replaced table: the last game's edge and sides do not stay on it.
 func _solo_forget_drawn_sides() -> void:
-	SoloController.ai_deploy_edge = ""
-	SoloController.deploy_sides = {}
+	_solo_no_side_picked()
 	if terrain_overlay != null:
 		terrain_overlay.set_deployment_axis("z")
 		terrain_overlay.set_deployment_colors_flipped(false)
@@ -22210,6 +22217,10 @@ func _on_unit_moved() -> void:
 	# nearby walls fade out.
 	_separation_cache_valid = false
 	_check_separation_for_selected_units(false)
+
+
+func _on_guest_deployed_unit(gu: GameUnit, peer: int) -> void:
+	_vanguard.deployed_by(gu, peer)
 
 
 ## Only a real drop in play spends the stationary benefits. ObjectManager filters the
