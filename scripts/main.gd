@@ -1947,7 +1947,7 @@ func hotseat_offer_coordinate(bearer: GameUnit) -> bool:
 
 
 ## A pending choice and a reserved activation both belong to this bearer and this round. An open choice names its bearer itself.
-func _cancel_table_coordinate(undone: GameUnit = null) -> void:
+func _cancel_table_coordinate(undone: GameUnit = null, otherwise := "round ended") -> void:
 	var picking := _solo_target_mode.has("coordinate")
 	var bearer_id: int = _solo_target_mode["unit"].get_instance_id() if picking else _table_coordinate_bearer_id
 	if bearer_id == 0 or (undone != null and undone.get_instance_id() != bearer_id):
@@ -1977,7 +1977,7 @@ func _cancel_table_coordinate(undone: GameUnit = null) -> void:
 	# Only the chooser knows about an open pick. For a confirmed pick the host logs for both.
 	if picking or _turn_is_host():
 		_log_rule_event(BattleLog.Category.GENERAL,
-			"Coordinate: hand-off cancelled — " + ("activation undone" if undone != null else "round ended"))
+			"Coordinate: hand-off cancelled — " + ("activation undone" if undone != null else otherwise))
 
 
 func _coordinate_blocks(unit: GameUnit) -> bool:

@@ -5344,6 +5344,7 @@ func sort_table(broadcast: bool = true) -> void:
 		push_warning("Sort Table: No units to reset")
 		return
 
+	CoreActivation.end_for_sort(main)
 	# Reset status/wounds/markers/visibility, then animate the regiment blocks and the loose
 	# models back to where the import put them, so the movement can be followed on the table.
 	var resettable: Array = all_units.filter(func(u) -> bool: return u != null and u.has_method("reset_to_import_state"))

@@ -243,11 +243,34 @@ func test_a_sort_ends_the_guests_own_activation() -> void:
 func test_a_sort_leaves_nothing_to_cancel() -> void:
 	var home: Array = await _sorted_under_mine("alone")
 	assert_bool(CoreActivation.session_open(_unit("Mine").unit_id)).override_failure_message("still open").is_false()
+	assert_str(_t.main.undo_manager.undo()).override_failure_message("Ctrl+Z takes back a step of it").is_empty()
 	CoreActivation.cancel(_t.main, _unit("Mine"))
 	await _t.runner.simulate_frames(5)
 	assert_array(_at("Mine")).override_failure_message("the sort is undone:\n" + _log()).is_equal(home)
 	for key in ["activation_started_round", "moved_round", "act_moved_round"]:
 		assert_bool(_unit("Mine").unit_properties.has(key)).override_failure_message(key + " stands").is_false()
+
+
+## A guest had not seen the sort when it wrote these words, and the host has sorted when they come in: none of them brings anything back.
+func test_words_from_before_the_sort_bring_nothing_back(word: String, test_parameters := [["start"], ["mark"], ["end"]]) -> void:
+	await _table()
+	assert_bool(await _t.start(_unit("Mine"))).is_true()
+	await _walk(-5.0)
+	var mine := _unit("Mine")
+	var said: Array = {"start": _told(), "mark": [["rpc", {"m": "sync_unit_property", "a": [mine.unit_id, "moved_round", 1]}]],
+		"end": [["rpc", {"m": "sync_unit_activation", "a": [mine.unit_id, true, 1, 1]}]]}[word]
+	if word == "start":
+		said = said.map(func(start: Dictionary) -> Array: return ["activation_start", start])
+	CoreActivation.reset_all(_t.main)
+	_t.net.is_host = true
+	_t.main.object_manager.sort_table(false)
+	_t.net.table_number.sorts += 1
+	for m: Array in said:
+		_t.net._on_raw_command(1, MPCommand.encode(m[0], 1, m[1], _t.net.table_number.wire()))
+	await _t.runner.simulate_frames(5)
+	assert_dict(CoreActivation.told_start(1)).override_failure_message("the host waits for its end").is_empty()
+	assert_bool(mine.is_activated).override_failure_message("activated").is_false()
+	assert_bool(mine.unit_properties.has("moved_round")).override_failure_message("moved").is_false()
 
 
 ## The guest's game was closed and opened again: it remembers nothing, the host does.

@@ -217,8 +217,8 @@ func test_an_exit_told_twice_changes_nothing() -> void:
 
 
 ## A Sort Table that the exit's table had not seen yet has sent everybody home: the places are dropped, and with them the new start the
-## host would keep. The marks of the round stay.
-func test_an_exit_behind_a_sort_brings_only_its_marks() -> void:
+## host would keep and the marks of the round.
+func test_an_exit_behind_a_sort_brings_nothing() -> void:
 	var sides: Array = (await _aboard("gf", false))[0]
 	_guest_and_host()
 	assert_bool(await _t.start(sides[0]["squad"])).is_true()
@@ -234,7 +234,7 @@ func test_an_exit_behind_a_sort_brings_only_its_marks() -> void:
 	assert_array(_stand(there)).is_equal(home)
 	assert_array(_kept_start(there)).override_failure_message("the host keeps a place the sort has taken back").is_equal(kept)
 	for key: String in TransportExit.MARKS:
-		assert_int(int(there.unit_properties.get(key, -1))).override_failure_message(key).is_equal(1)
+		assert_bool(there.unit_properties.has(key)).override_failure_message(key).is_false()
 
 
 ## No table searches a place for an exit that came by message: whoever has no place in it stands where the unit had got in.

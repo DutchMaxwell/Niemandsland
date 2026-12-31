@@ -100,7 +100,6 @@ const SLOT_RESERVED_PEER: int = 0
 const SYNCABLE_UNIT_PROPERTIES: PackedStringArray = [
 	"speed_debuff",  # Pending live slots and card numbers. Null clears the entire row.
 	"spot_markers",     # Precision Spotter marks (int). The token on the table is a plain boolean.
-	"ambush_arrived_round",  # the round a unit arrived from Ambush / Reinforcement (int): the seize lock and the arrival bonuses read it
 	"mission_reserve",       # D8a mission reserve hold (bool / erased on arrival): cleared on the arriving owner's table too
 	"tag_markers",      # Precision Tag marks (int) — the Spotter pool's once-per-game sister.
 	"piercing_spot_markers",  # Piercing Spotter marks (int), apart from the Tag pool: an attack removes any number of them.
@@ -108,31 +107,12 @@ const SYNCABLE_UNIT_PROPERTIES: PackedStringArray = [
 	"piercing_tag_source",   # which rule placed it (String): Piercing Target's pool stands, every other tag spends.
 	# Latch sweep F3: stamps a rule on one table writes and an attack resolved on the OTHER table reads (the AI answers each
 	# human on that human's machine, so a unit is attacked and defended on either).
-	"moved_round",                  # the round the unit last moved (int): Entrenched / Artillery read the TARGET's stamp
-	"act_moved_round",              # the round the unit last moved in its OWN activation (int): the 3.6.1 not-moved rules read it
-	"ravage_round",                 # the round Ravage last rolled (int; once per round)
-	"regenerative_strength_round",  # the round its token dice last rolled (int; once per round)
-	"reckless_ap_round",            # Reckless Piercing: the round the bearer's weapons carry AP(+1) (int)
-	"retreating_strike_round",     # The round this unit spent Retreating Strike (int)
-	"reckless_backfire_round",      # Reckless Piercing: the round enemies carry AP(+1) against it (int)
-	"mind_control_moved_round",     # the round Mind Control last moved this unit (int; once per round)
-	"hit_and_run_round", "strafe_round", "shot_round", "fought_round",
-	"fired_round",                  # the round in which this member of a joined unit fired (int): his own step after a shot
-	"activated_via_coordinate", "disembarked_round", "exit_move_round", "reanimated_round", "activation_started_round",
-	"morale_owed",   # [round, models, wounds, seat] before the first wounds of `seat`'s open action (CoreActivation.settle_cut)
-	"spawn_offered_round", "spawn_spent",   # per model and rule
-	"hero_tests_morale", "versatile_pick", "versatile_pick_round",
-	"spotted_round", "vs_mark_round", "piercing_spot_round", "reckless_rolled_round",
-	"dash_round",                   # the round Dash last moved this unit (int; once per round)
-	"start_landing",                # an Ethereal landing as the activation began, {round, from: [x, z], to: [x, z]}: the two ends of its jump, in metres
-	"bounding_roll",                # {round, in, rule}: the inches rolled at the unit's activation start this round (in: a number, or {unit id: inches})
-	"dangerous_morale_pending",     # M16: {round, before: [alive, wounds], own} for the deferred Dangerous-wound morale
-	"dangerous_morale_taken",       # M16: the round the activation's final Dangerous-wound morale was taken (int)
+	"spawn_spent",   # per model and rule
+	"hero_tests_morale",
 	"vengeance_markers",            # Vengeance markers on the destroyer (int): +1 to hit per marker for whoever attacks it
 	"spell_move_mod",   # {advance, rush} — the NET spell movement delta the move bands read.
 	"spell_range_mod",  # int — the NET spell shooting-range delta every volley/plan site reads.
 	# Latch sweep F2b: the table that runs the NEXT answer / the next round start may not be the one that wrote these.
-	"delayed_action_round",     # the round a Delayed Action carrier passed in (int; once per round)
 	"reinforcement_due_round",  # the round a sacrificed unit's copy is due (int; null = kept)
 	"reinforcement_spent",      # Reinforcement used, once per game (bool)
 	"speed_feat_used_speed_feat",       # D22 (NML-984): a spent once-per-game Speed Feat (bool) —
@@ -165,7 +145,7 @@ const SYNCABLE_UNIT_PROPERTIES: PackedStringArray = [
 ]
 
 ## Latches whose key is BUILT from a rule name (one per rule), so no fixed list can name them all. Only these
-## name families; anything else still has to be listed above.
+## name families; anything else still has to be listed above, or as a mark of the round (`GameUnit.ROUND_MARKS`).
 const SYNCABLE_UNIT_PROPERTY_PREFIXES: PackedStringArray = [
 	"storm_used_",           # Storm Attack family: storm_used_<snake_case rule>
 	"takedown_bonus_used_",  # Takedown Shot / Strike bonus group: takedown_bonus_used_<rule name>
@@ -175,7 +155,7 @@ const SYNCABLE_UNIT_PROPERTY_PREFIXES: PackedStringArray = [
 
 ## Whether `key` may cross the wire as a hidden unit property (both directions are gated on this).
 static func is_syncable_unit_property(key: String) -> bool:
-	if SYNCABLE_UNIT_PROPERTIES.has(key):
+	if SYNCABLE_UNIT_PROPERTIES.has(key) or GameUnit.ROUND_MARKS.has(key):
 		return true
 	for prefix in SYNCABLE_UNIT_PROPERTY_PREFIXES:
 		if key.begins_with(prefix):
@@ -206,14 +186,16 @@ const HELD_WHILE_REBUILDING: Array[String] = [
 	"coop_room_state",
 	"ask_new_board", "settle_new_board",
 	"_rpc_report_ready", "request_game_state"]   # only a host gets these: they wait until the army that is on its way stands
-## What places a unit or parks a figure of it, and nothing that a Sort Table does not undo as well. Together with the moves and turns, which can
-## also mean terrain (`_overtaken`), and with the places of a Reanimation and of an exit, whose marks of the round stay
-## (`sync_reanimation`, `sync_unit_embark`).
-const PLACES_A_UNIT: Array[String] = [
+## What a Sort Table undoes as a whole: places, wounds, activations and marks of the round. Written before the sort was seen, it is dropped.
+## Together with the moves and turns, which can also mean terrain (`_overtaken`), and with a single mark of the round (`sync_unit_property`).
+const UNDONE_BY_A_SORT: Array[String] = [
 	"sync_regiment_pose",      # nothing else
 	"sync_regiment_frontage",  # the width: the sort gives the block its width of the import
 	"sync_regiment_wounds",    # wounds and picks: the sort heals
 	"sync_model_wounds",       # wounds: the sort heals; the cargo of a wreck gets out: the sort empties every transport; a stain: only a picture
+	"sync_unit_embark",        # who is aboard: the same; an exit with its places, marks and new start
+	"sync_unit_activation",    # the End, or the End taken back: after the sort nobody has been activated
+	"sync_reanimation",        # wounds, places and the marks of the round
 	"sync_move_trails"]        # nothing else: the sort clears them
 const READY_VOTE := "_rpc_report_ready"
 const HOSTS_CLEAR := "clear_objects_networked"
@@ -995,7 +977,7 @@ func _deliver(from_peer: int, env: Dictionary) -> void:
 	_command_slot = int(env.get("sender_slot", 0))
 	var number: Array = env.get("n", [])
 	_command_sorts = int(number[2]) if number.size() > 2 else 0
-	if _command_sorts < table_number.sorts and PLACES_A_UNIT.has(_name_of(env)):
+	if _command_sorts < table_number.sorts and UNDONE_BY_A_SORT.has(_name_of(env)):
 		print("[Network] '%s' from peer %d was sent before Sort Table, dropped" % [_name_of(env), from_peer])
 	else:
 		callv(str(payload.get("m", "")), payload.get("a", []))
@@ -1760,8 +1742,7 @@ func sync_reanimation(unit_id: String, round_no: int, restored: Array) -> void:
 		return
 	var sender := _get_sender()
 	var om := _object_manager()
-	# A sort its sender had not seen yet has healed and placed everybody; the marks of the round are not the sort's.
-	for row in restored if _command_sorts >= table_number.sorts else []:
+	for row in restored:
 		sync_model_wounds(row[0], row[1], row[2], true)
 		if row[3] != null:
 			# A fallen model may have just rejoined the ranks.
@@ -1963,8 +1944,8 @@ signal guest_deployed_unit(game_unit: GameUnit, peer: int)
 ## halves that DO need a refresh (the "Spotted" token) travel on the marker channel already.
 @rpc("any_peer", "call_remote", "reliable")
 func sync_unit_property(unit_id: String, key: String, value: Variant) -> void:
-	if not army_manager or not is_syncable_unit_property(key):
-		return
+	if not army_manager or not is_syncable_unit_property(key) or _command_sorts < table_number.sorts and GameUnit.ROUND_MARKS.has(key):
+		return   # the last: written before a Sort Table that this table has seen and that wiped it
 
 	var game_unit = army_manager.get_game_unit_by_id(unit_id)
 	if game_unit:
@@ -3506,28 +3487,25 @@ func broadcast_unit_embark(unit_id: String, transport_id: String, embarked: bool
 	_remote_call("sync_unit_embark", [unit_id, transport_id, embarked, exit], 0)
 
 
-## Who is outside here already only takes the places and the marks: the same message twice changes nothing. A guest's new start belongs
-## to the places: where a sort has overtaken them, the host does not hear of it.
+## Who is outside here already only takes the places and the marks: the same message twice changes nothing.
 func sync_unit_embark(unit_id: String, transport_id: String, embarked: bool, exit := {}) -> void:
 	if army_manager == null:
 		return
 	var unit := army_manager.get_game_unit_by_id(unit_id)
 	if unit == null:
 		return
-	var sorted := _command_sorts < table_number.sorts   # a sort its sender had not seen yet has emptied every transport
 	if embarked:
 		var tr := army_manager.get_game_unit_by_id(transport_id)
-		if tr != null and not sorted:
+		if tr != null:
 			army_manager.set_unit_embarked(unit, tr, true)   # gate re-runs peer-side (idempotent)
 		return
-	if not sorted:
-		army_manager.set_unit_embarked(unit, null, false, Vector3.INF, [] if exit.is_empty() else TransportExit.boarding_spots(unit))
-		move_objects_batch_networked(exit.get("at", []))
-		for pose: Array in exit.get("poses", []):
-			sync_regiment_pose.callv(pose)
-		if not exit.get("start", {}).is_empty():
-			command_received.emit("activation_start", exit["start"], _get_sender())
-	var marks: Dictionary = exit.get("marks", {})   # the marks of the round are not the sort's
+	army_manager.set_unit_embarked(unit, null, false, Vector3.INF, [] if exit.is_empty() else TransportExit.boarding_spots(unit))
+	move_objects_batch_networked(exit.get("at", []))
+	for pose: Array in exit.get("poses", []):
+		sync_regiment_pose.callv(pose)
+	if not exit.get("start", {}).is_empty():
+		command_received.emit("activation_start", exit["start"], _get_sender())
+	var marks: Dictionary = exit.get("marks", {})
 	for id: String in marks:
 		for key: String in marks[id]:
 			sync_unit_property(id, key, marks[id][key])
