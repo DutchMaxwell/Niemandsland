@@ -833,3 +833,98 @@ func test_row_arrange_while_r_held_ends_turn_and_lock_keeps_both_tables_aligned(
 	assert_float(gm2.global_position.distance_to(row_p2)).is_less(0.001)
 	assert_float(hm1.global_position.distance_to(row_p1)).is_less(0.001)
 	assert_float(hm2.global_position.distance_to(row_p2)).is_less(0.001)
+
+
+## 11. Undo (Ctrl+Z) and Redo (Ctrl+Y) do nothing while the mouse holds a piece in a live drag:
+##     the history stays intact, locking mid-drag returns both tables to the pickup spot, and
+##     Ctrl+Z / Ctrl+Y after release still take back / redo the prior move.
+func test_undo_and_redo_do_nothing_during_live_drag_and_preserve_history() -> void:
+	var room := await _boot_room()
+	var hmain: Node = room["hmain"]
+	var gmain: Node = room["gmain"]
+	var grun: GdUnitSceneRunner = room["grun"]
+	var pos_a := Vector3(-0.18, 0.0, 0.14)
+	var pos_b := pos_a + Vector3(0.22, 0.0, -0.04)
+	var pair := _spawn_loose_pair(hmain, gmain, pos_a, pos_a + Vector3(0.08, 0.0, 0.0))
+	var hm1: Node3D = pair["hm1"]
+	var gm1: Node3D = pair["gm1"]
+	var gcam: Camera3D = gmain.get_viewport().get_camera_3d()
+	gcam.make_current()
+
+	# First move: A -> B.
+	gmain.object_manager.select_objects([gm1])
+	gmain.object_manager.call("_start_dragging", gcam.unproject_position(pos_a))
+	gmain.object_manager.call("_update_drag", gcam.unproject_position(pos_b))
+	gmain.object_manager.call("_stop_dragging")
+	await get_tree().create_timer(0.25).timeout
+	assert_float(gm1.global_position.distance_to(pos_b)).is_less(0.005)
+	assert_float(hm1.global_position.distance_to(pos_b)).is_less(0.005)
+
+	# Pick up again at B, hold R, press Ctrl+Z with mouse still down, then press L before mouse-up.
+	gmain.object_manager.call("_start_dragging", gcam.unproject_position(pos_b))
+	var r_key := InputEventKey.new()
+	r_key.physical_keycode = KEY_R
+	r_key.keycode = KEY_R
+	r_key.pressed = true
+	gmain.object_manager.call("_unhandled_input", r_key)
+	gmain.object_manager.call("_process", 0.1)
+
+	var z_key := InputEventKey.new()
+	z_key.physical_keycode = KEY_Z
+	z_key.keycode = KEY_Z
+	z_key.ctrl_pressed = true
+	z_key.pressed = true
+	gmain.call("_unhandled_key_input", z_key)
+	assert_bool(gmain.undo_manager.can_undo_for(42)).override_failure_message(
+		"Ctrl+Z during a live drag must not consume the previous move from undo history").is_true()
+
+	var l_key := InputEventKey.new()
+	l_key.physical_keycode = KEY_L
+	l_key.keycode = KEY_L
+	l_key.pressed = true
+	gmain.call("_unhandled_key_input", l_key)
+	r_key.pressed = false
+	gmain.object_manager.call("_unhandled_input", r_key)
+	await grun.simulate_frames(2)
+	assert_float(gm1.global_position.distance_to(pos_b)).is_less(0.005)
+	assert_float(hm1.global_position.distance_to(pos_b)).is_less(0.005)
+	assert_bool(gmain.undo_manager.can_undo_for(42)).is_true()
+
+	# Unlock and press Ctrl+Z after release -> takes the first move back to A on both tables.
+	gmain.object_manager.set_object_locked(gm1, false, true)
+	gmain.call("_unhandled_key_input", z_key)
+	await grun.simulate_frames(2)
+	assert_float(gm1.global_position.distance_to(pos_a)).override_failure_message(
+		"Ctrl+Z after release must take the preserved first move back to A locally").is_less(0.005)
+	assert_float(hm1.global_position.distance_to(pos_a)).override_failure_message(
+		"Ctrl+Z after release must take the preserved first move back to A on host").is_less(0.005)
+	assert_bool(gmain.undo_manager.can_redo_for(42)).is_true()
+
+	# Same for Ctrl+Y during a live drag at A: must do nothing and preserve Redo history.
+	gmain.object_manager.select_objects([gm1])
+	gmain.object_manager.call("_start_dragging", gcam.unproject_position(pos_a))
+	r_key.pressed = true
+	gmain.object_manager.call("_unhandled_input", r_key)
+	gmain.object_manager.call("_process", 0.1)
+	var y_key := InputEventKey.new()
+	y_key.physical_keycode = KEY_Y
+	y_key.keycode = KEY_Y
+	y_key.ctrl_pressed = true
+	y_key.pressed = true
+	gmain.call("_unhandled_key_input", y_key)
+	assert_bool(gmain.undo_manager.can_redo_for(42)).override_failure_message(
+		"Ctrl+Y during a live drag must not consume the redo history").is_true()
+	gmain.call("_unhandled_key_input", l_key)
+	r_key.pressed = false
+	gmain.object_manager.call("_unhandled_input", r_key)
+	await grun.simulate_frames(2)
+	assert_float(gm1.global_position.distance_to(pos_a)).is_less(0.005)
+	assert_float(hm1.global_position.distance_to(pos_a)).is_less(0.005)
+
+	gmain.object_manager.set_object_locked(gm1, false, true)
+	gmain.call("_unhandled_key_input", y_key)
+	await grun.simulate_frames(2)
+	assert_float(gm1.global_position.distance_to(pos_b)).override_failure_message(
+		"Ctrl+Y after release must re-apply the preserved move to B locally").is_less(0.005)
+	assert_float(hm1.global_position.distance_to(pos_b)).override_failure_message(
+		"Ctrl+Y after release must re-apply the preserved move to B on host").is_less(0.005)

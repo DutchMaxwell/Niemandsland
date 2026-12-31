@@ -14495,7 +14495,8 @@ func answer_stands(asked := {}, since := 0) -> void:
 ## Reverts the most recent undoable action OWNED BY THIS PLAYER (Ctrl+Z). In
 ## multiplayer each player only undoes their own actions, never a peer's.
 func _undo() -> void:
-	if not undo_manager or has_node("TeleportLanding") or is_instance_valid(RegimentTray.walking_charge):   # a landing is measured from where the unit stands: the key waits for it
+	if not undo_manager or has_node("TeleportLanding") or is_instance_valid(RegimentTray.walking_charge) \
+			or (object_manager != null and object_manager._is_dragging):   # a landing is measured from where the unit stands: the key waits for it
 		return
 	if object_manager != null:
 		object_manager.land_held_turn()
@@ -14507,7 +14508,8 @@ func _undo() -> void:
 
 ## Re-applies the most recently undone action OWNED BY THIS PLAYER (Ctrl+Y / Ctrl+Shift+Z).
 func _redo() -> void:
-	if not undo_manager or has_node("TeleportLanding") or is_instance_valid(RegimentTray.walking_charge):
+	if not undo_manager or has_node("TeleportLanding") or is_instance_valid(RegimentTray.walking_charge) \
+			or (object_manager != null and object_manager._is_dragging):
 		return
 	if object_manager != null:
 		object_manager.land_held_turn()
