@@ -1609,7 +1609,7 @@ fn check_models(statics: &[UnitStatic], state: &State, moved: &State, si: usize,
     let why = if capped { format!(" in Difficult terrain{}", start_step::said(rolled(who))) } else { against };
     let text = format!("{name}: a model moved {x:.1}\" - the {mode} allowance is {y:.1}\"{why}.");
     if enforce {
-        walk.why = if capped || difficult { "difficult" } else { "over budget" };
+        walk.why = if capped { "difficult" } else { "over budget" };
         return Check::Refused { reason: text };
     }
     let detail = if capped { Some("Difficult terrain".to_string()) } else { (!a.widened_by.is_empty()).then(|| a.widened_by.join(", ")) };

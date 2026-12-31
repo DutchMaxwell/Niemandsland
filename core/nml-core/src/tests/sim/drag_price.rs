@@ -1337,6 +1337,26 @@ fn a_refusal_that_is_neither_names_its_band_and_no_climb() {
 }
 
 #[test]
+fn an_advance_in_the_wood_is_held_by_its_own_band_not_the_difficult_limit() {
+    let (mut st, statics) = loose(&[], E248);
+    st.mark_speed_debuff(0, crate::mods::SpeedDebuff(1, 2));
+    let terrain = board(vec![forest_obb(1.0, 12.0)]);
+    let offsets = all_offsets(&st, [0.0, 0.0]);
+    let prior = vec![Vec::new(); 2];
+    let a = ask(ADVANCE, [0.0, 0.0], &offsets, east(0.0, 5.0, 0.0));
+    let ans = drag_price(&statics, &st, 0, &terrain, seams(E248), &a, &prior);
+    assert_eq!(ans.why, "over budget");
+    near(ans.limit_in, 4.0, "four-inch Advance limit");
+
+    let (st, statics) = joined("aof", "human_empire", &[], &[], E248);
+    let a = ask(ADVANCE, [0.0, 0.0], &all_offsets(&st, [0.0, 0.0]), east(0.0, 10.0, 0.0));
+    let prior = vec![Vec::new(); movers_of(&st, 0).len()];
+    let tie = drag_price(&statics, &st, 0, &terrain, seams(E248), &a, &prior);
+    assert_eq!(tie.why, "over budget", "six-inch Advance ties the Difficult cap");
+    near(tie.limit_in, 6.0, "six-inch Advance limit");
+}
+
+#[test]
 fn the_answer_matches_a_slow_walk_on_two_hundred_seeded_cases() {
     let mut rng = Lcg(0x6126_0004);
     let plain: [&[&str]; 3] = [&[], &["Slow"], &["Fast"]];

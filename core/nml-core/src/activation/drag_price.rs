@@ -99,11 +99,8 @@ fn answer(
     let (member, model, used_in, band_in, limit_in, climb_in) = picked
         .and_then(|i| {
             let m = *movers.get(i)?;
-            let limit = if named_walk.bands.far_in > 0.0 || !named_walk.bands.own.is_empty() || !named_walk.bands.models.is_empty() {
-                named_walk.bands.mover(m)
-            } else {
-                walk.bands.mover(m)
-            };
+            // A walk refused before the limits were worked out has none; the accepted walk's band holds it.
+            let limit = if named_walk.bands.has_limits() { named_walk.bands.mover(m) } else { walk.bands.mover(m) };
             Some((m.unit, m.model, *walk.used_in.get(i)?, walk.bands.mover(m), limit, *walk.climb_in.get(i)?))
         })
         .unwrap_or((si, 0, 0.0, 0.0, 0.0, 0.0));
