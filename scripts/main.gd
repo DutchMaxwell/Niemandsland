@@ -21547,12 +21547,13 @@ func _table_rect() -> Rect2:
 ## Does this unit's live centre stand OFF the table (i.e. still on its tray)? Only ALIVE models are
 ## measured — casualties are parked on the tray by design, and a per-model test would flag every unit
 ## that ever lost one. A unit whose models have not spawned yet cannot be judged and counts as placed.
-func _unit_is_off_table(gu: GameUnit, trect: Rect2, starts: Dictionary = {}) -> bool:
+func _unit_is_off_table(gu: GameUnit, trect: Rect2, moves: Array = []) -> bool:
 	var pts := PackedVector2Array()
 	for m in gu.get_alive_models():
 		var node: Node3D = (m as ModelInstance).node
 		if node != null and is_instance_valid(node):
-			var at: Vector3 = starts.get(node, node.global_position)
+			var found := moves.filter(func(mv: Dictionary) -> bool: return mv.get("node") == node)
+			var at: Vector3 = found[0].get("from", found[0].get("from_raw", node.global_position)) if not found.is_empty() else node.global_position
 			pts.append(Vector2(at.x, at.z))
 	return CoreActivation.rules_core().formation_off_table(pts, trect)
 
@@ -21974,13 +21975,10 @@ func _judged_base(mi: ModelInstance) -> Array:
 ## the side that placed first is counted as first, and the lines say so. Counted from the table, so a peer sees both sides.
 func _table_warn_deploy_order(moves: Array) -> void:
 	var trect := _table_rect()
-	var starts := {}
-	for mv: Dictionary in moves:
-		starts[mv["node"]] = mv.get("from", mv.get("from_raw", (mv["node"] as Node3D).global_position))
 	var seen := {}
 	for mv in moves:
 		var gu := UnitUtils.get_game_unit((mv as Dictionary).get("node") as Node3D)
-		if gu == null or seen.has(gu.unit_id) or _solo_is_ai_unit(gu) or not _unit_is_off_table(gu, trect, starts) or _unit_is_off_table(gu, trect):
+		if gu == null or seen.has(gu.unit_id) or _solo_is_ai_unit(gu) or not _unit_is_off_table(gu, trect, moves) or _unit_is_off_table(gu, trect):
 			continue
 		seen[gu.unit_id] = true
 		var slot := int(gu.unit_properties.get("player_id", 1))
@@ -21989,12 +21987,11 @@ func _table_warn_deploy_order(moves: Array) -> void:
 		var scout := SoloController.unit_has_scout(gu)
 		var mine := _deployed_count(slot, trect)
 		var theirs := _deployed_count(3 - slot, trect)
-		var rolled := _roll_off != null and not _roll_off.result.is_empty()
-		var no_roll := "" if rolled else "no roll-off was made; first placer counted as first; "
+		var no_roll := "" if _roll_off != null and not _roll_off.result.is_empty() else "no roll-off was made; first placer counted as first; "
 		if _deploy_first_slot == 0 and not scout:
 			_deploy_first_slot = 3 - slot if theirs > 0 else slot
 			_log_rule_event(BattleLog.Category.GENERAL, "Deployment: P%d places first — %sone unit each in turn from here (%s)" % [
-				_deploy_first_slot, "the roll-off winner; " if rolled else no_roll, cite])
+				_deploy_first_slot, "the roll-off winner; " if no_roll.is_empty() else no_roll, cite])
 		var q := {"scout": scout, "waiting_non_scouts": waiting.size(), "slot": slot, "first_slot": _deploy_first_slot,
 			"mine": mine, "theirs": theirs,
 			"other_waiting": waiting.any(func(u: GameUnit) -> bool: return int(u.unit_properties.get("player_id", 1)) != slot)}
