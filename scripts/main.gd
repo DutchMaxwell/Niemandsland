@@ -79,8 +79,6 @@ var _table_biome_presenter: TableBiomePresenter = null   # display only: the ref
 ## closing frame.
 var _closing := false
 
-# Guard to prevent re-broadcasting remote dice rolls (avoids ping-pong loop)
-var _is_showing_remote_roll: bool = false
 # Guard while applying a peer's mirrored cup composition, so mirroring it doesn't re-broadcast.
 var _is_mirroring_dice: bool = false
 var _group_rotation_broadcast_timer: float = 0.0
@@ -161,13 +159,15 @@ var _movement_cap_picked_for := ""   # the one selected unit the player last pre
 # Success evaluation + rerolls (display-only aids; the rules live in DiceRules).
 var _success_target: int = DiceRules.TARGET_NONE
 var _success_modifier: int = 0
-var _next_roll_owner: String = ""   # attribution for the next tray roll ("AI (…)"); empty = "You" (goal 001)
+## Each throw has ONE record, made when it starts: whose it is ("owner", none = "You"), "kind" ("defense" words the dice line as "defends"),
+## "purpose" (tray label, other tables), "reroll" and "count" of a re-roll, "asked" (the other table's question it answers) and its "table".
+## The kind "shown" is no throw: dice another table threw, or the roll-off's. They are neither logged nor told on.
+var _throw := {}   # the last one that started; its landing, the logs, the wire and whoever waits for it read it
+var _next_throw := {}   # handed over by whoever throws, taken by the start
 var _solo_tray_busy: bool = false   # NML-954: a _solo_tray_roll is in flight — the tray is exclusive
 var _cast_on_faces: Callable = Callable()
 var _solo_leg: String = "main"   # AI-G4 H1a: the activation leg a tray roll belongs to ("spell" inside the cast leg; dice.jsonl `leg`)
 var _solo_act_flags: Dictionary = {}   # H-DANG-CUT: the board's `_solo_unit_flags` taken BEFORE the dangerous test, handed to the cast leg's `pre` diff
-var _next_roll_purpose: String = ""   # what the roll is about — tray label + MP context (community #170)
-var _next_roll_kind: String = "attack"   # Bug 16: "defense" words the dice-log line as "defends … blocks"
 var _last_local_roll_kind: String = "attack"   # the kind of the last logged LOCAL roll, kept for its hand reroll
 var _target_buttons: Array[Button] = []
 var _modifier_value_label: Label = null
@@ -175,8 +175,6 @@ var _reroll_buttons: Dictionary = {}  # Dictionary[DiceRules.RerollMode, Button]
 var _last_faces: Array[int] = []
 var _last_color_tags: Array[int] = []  # per-die colour tags of _last_faces (issue #77)
 var _last_roll_local: bool = false
-var _pending_reroll_mode: int = DiceRules.REROLL_NONE
-var _pending_reroll_count: int = 0
 var _remote_roll_context: Dictionary = {}
 
 # Network UI elements
@@ -6405,8 +6403,8 @@ func _solo_mission_reserve_rolls(round_number: int, thrown := false) -> void:
 		if rolled.is_empty():
 			continue
 		var faces: Array = rolled.map(func(e: Dictionary) -> int: return int(e["roll"]))
-		await _solo_tray_show(faces, on, _solo_player_label(slot), "attack",
-			"%s: reserve arrival (%d+)" % [_solo_player_label(slot), on])
+		if await _solo_tray_show(faces, on, _solo_player_label(slot), "attack",
+				"%s: reserve arrival (%d+)" % [_solo_player_label(slot), on]) == null: return
 		for e in rolled:
 			_log_rule_event(BattleLog.Category.GENERAL, "Reserve roll: %s rolls %d (needs %d+) — %s" % [
 				(e["unit"] as GameUnit).get_name(), int(e["roll"]), on,
@@ -9018,33 +9016,41 @@ func seed_tray_rng(seed_value: int) -> void:
 
 
 ## Begin one attributed tray display/roll: lock the tray, expire move take-backs, set count/target/purpose/owner,
-## and return the previous tray settings for `_solo_tray_finish`.
-func _solo_tray_begin(count: int, success_target: int, owner: String, roll_kind: String, purpose: String) -> Array:
+## and return the previous tray settings and the record of this throw for `_solo_tray_finish`.
+func _solo_tray_begin(count: int, success_target: int, owner: String, roll_kind: String, purpose: String, asked := "") -> Array:
 	CoreActivation.note_die(self)   # one-core P3 step 35: a batch roll may not emit roll_started; idempotent
 	_solo_tray_busy = true   # NML-954: the ONE tray is exclusive — see _on_transport_spill_dangerous
 	# A cast uses the attack tray. Only the log distinguishes it from the spell's actual attacks.
-	_next_roll_kind = "cast" if _solo_leg == "cast" and roll_kind == "attack" else roll_kind
 	if purpose.is_empty():
 		purpose = roll_purpose_fallback(owner, success_target)
-	_next_roll_purpose = purpose
+	_next_throw = {"owner": owner, "kind": "cast" if _solo_leg == "cast" and roll_kind == "attack" else roll_kind, "purpose": purpose, "asked": asked}
 	_set_roll_purpose(purpose)
 	if undo_manager != null:
 		undo_manager.expire_move_takebacks()
-	var prev := [_dice_count, _success_target, _success_modifier]
+	var prev := [_dice_count, _success_target, _success_modifier, _next_throw]
 	_dice_count = count
 	_update_dice_set(count)
 	_success_target = success_target
 	_success_modifier = 0
 	_update_success_controls_display()
-	_next_roll_owner = owner
 	return prev
 
 
-## Finish one attributed tray display/roll: read the shown faces, record the dice tap/shadow, restore tray settings.
+## Whether a throw still counts: its table stands. One that answers another table's question counts as long as that question is open, also
+## when the same table comes again.
+func _throw_stands(throw: Dictionary) -> bool:
+	var asked := str(throw.get("asked", ""))
+	return throw.get("table", _table_generation) == _table_generation if asked.is_empty() else not _solo_owner_cancelled.has(asked)
+
+
+## Finish one attributed tray display/roll: read the shown faces, record the dice tap/shadow, restore tray settings. A throw that counts no
+## more has no faces and no record: null, which is not the empty list of a roll of no dice. Whoever gets it ends without a word.
 func _solo_tray_finish(count: int, success_target: int, owner: String, roll_kind: String, prev: Array,
-		fallback_faces: Array = []) -> Array:
-	var faces: Array = _faces_in_order(dice_roller_control.per_dice_result()) if dice_roller_control != null else fallback_faces
-	if solo_controller != null and _solo_dice_trace_enabled:
+		fallback_faces: Array = []) -> Variant:
+	var faces: Variant = null
+	if _throw_stands(prev[3]):
+		faces = _faces_in_order(dice_roller_control.per_dice_result()) if dice_roller_control != null else fallback_faces
+	if solo_controller != null and _solo_dice_trace_enabled and faces != null:
 		_solo_dice_seq += 1
 		solo_controller.record_decision({"kind": "dice", "seq": _solo_dice_seq, "roll_kind": roll_kind,
 			"owner": owner, "target": success_target, "count": count, "faces": faces})
@@ -9055,7 +9061,7 @@ func _solo_tray_finish(count: int, success_target: int, owner: String, roll_kind
 		if AiActRecorder.rules_epoch >= AiActRecorder.EPOCH_73_V36:
 			dice_rec["leg"] = "dangerous" if roll_kind == "dangerous" else _solo_leg
 		AiDiceRecorder.record(dice_rec)
-	CoreShadow.note_roll(roll_kind, count, success_target, faces, owner, "dangerous" if roll_kind == "dangerous" else _solo_leg)   # C-3
+	if faces != null: CoreShadow.note_roll(roll_kind, count, success_target, faces, owner, "dangerous" if roll_kind == "dangerous" else _solo_leg)   # C-3
 	_dice_count = int(prev[0])
 	_update_dice_set(_dice_count)
 	_success_target = int(prev[1])
@@ -9070,18 +9076,18 @@ const SOLO_TRAY_WAIT_MS := 20000
 
 
 ## One throw at a time: a second one ends the first in the air, and both are read from its dice. A throw waits here until
-## the tray is free. False = its table is gone meanwhile, nothing is thrown.
-func _solo_tray_free() -> bool:
-	var table := _table_generation
+## the tray is free. False = it counts no more, nothing is thrown.
+func _solo_tray_free(asked := "") -> bool:
+	var throw := {"table": _table_generation, "asked": asked}
 	var until := Time.get_ticks_msec() + SOLO_TRAY_WAIT_MS
 	while _solo_tray_busy and Time.get_ticks_msec() < until:
 		if not is_inside_tree():
 			return false
 		await get_tree().process_frame
-	if _solo_tray_busy and table == _table_generation and battle_log != null:
+	if _solo_tray_busy and _throw_stands(throw) and battle_log != null:
 		battle_log.log_event(BattleLog.Category.GENERAL,
 			"The last throw did not finish within %ds — throwing now" % [SOLO_TRAY_WAIT_MS / 1000], false)
-	return table == _table_generation
+	return _throw_stands(throw)
 
 
 ## The buttons of the dice window throw nothing while a throw of the game is on the tray.
@@ -9095,9 +9101,9 @@ func _solo_tray_taken() -> bool:
 ## owner, logs & broadcasts via _on_roller_finished, records the dice trace & shadow, paces in interactive play,
 ## then restores tray settings). Never draws or decides any die.
 func _solo_tray_show(faces: Array, success_target: int, owner: String, roll_kind: String = "attack",
-		purpose: String = "") -> Array:
+		purpose: String = "") -> Variant:
 	if not await _solo_tray_free():
-		return []
+		return null
 	var count := faces.size()
 	var prev := _solo_tray_begin(count, success_target, owner, roll_kind, purpose)
 	var ints: Array[int] = []
@@ -9111,14 +9117,14 @@ func _solo_tray_show(faces: Array, success_target: int, owner: String, roll_kind
 
 
 ## One attributed roll in the real dice tray: set count + success target, roll, await, read the faces,
-## then restore the player's previous tray settings.
+## then restore the player's previous tray settings. `asked` = the question of another table it answers.
 func _solo_tray_roll(count: int, success_target: int, owner: String, roll_kind: String = "attack",
-		purpose: String = "", trap_roll: bool = false) -> Array:
-	if not await _solo_tray_free():
-		return []
+		purpose: String = "", trap_roll: bool = false, asked := "") -> Variant:
+	if not await _solo_tray_free(asked):
+		return null
 	# A quantity roll has no success threshold on either player's tray. Keep the original target in the dice trace.
 	var display_target := DiceRules.TARGET_NONE if trap_roll else success_target
-	var prev := _solo_tray_begin(count, display_target, owner, "trap" if trap_roll else roll_kind, purpose)
+	var prev := _solo_tray_begin(count, display_target, owner, "trap" if trap_roll else roll_kind, purpose, asked)
 	if _solo_batch:
 		var _inst: Array[int] = []
 		for _di in count:
@@ -9237,7 +9243,7 @@ func _owner_requests_instance() -> OwnerRequests:
 ## wording, default `purpose`), "label" (the caller's own tray label for a LOCAL roll, default
 ## `_roller_label`) and, for a save batch, "striker"/"weapon"/"defense"/"ap" (the prompt).
 func _owner_roll(unit: GameUnit, count: int, target: int, roll_kind: String, purpose: String,
-		ask: Dictionary = {}, seat := 0) -> Array:
+		ask: Dictionary = {}, seat := 0) -> Variant:
 	if seat == 0 and (_solo_is_ai_unit(unit) or _solo_i_own_unit(unit)):
 		var label := str(ask.get("label", ""))
 		return await _solo_tray_roll(count, target, label if not label.is_empty() else _roller_label(unit),
@@ -9251,7 +9257,7 @@ func _owner_roll(unit: GameUnit, count: int, target: int, roll_kind: String, pur
 		while owner_peer == 0 and Time.get_ticks_msec() < wait_until:
 			await get_tree().create_timer(0.1).timeout
 			owner_peer = _solo_peer_for_slot(unit_owner_slot(unit.unit_properties))
-	if table != _table_generation: return []   # the table it was to be asked about is gone: nothing is sent or said
+	if table != _table_generation: return null   # the table it was to be asked about is gone: nothing is sent or said
 	var owner_name := _solo_owner_name(unit)
 	var what := str(ask.get("what", purpose))
 	if battle_log != null:
@@ -9260,7 +9266,7 @@ func _owner_roll(unit: GameUnit, count: int, target: int, roll_kind: String, pur
 		return await _owner_roll_fallback(unit, count, target, roll_kind, purpose, ask)
 	var reply: Dictionary = await _owner_request(owner_peer, {"unit": unit.unit_id, "who": unit.get_name(), "kind": roll_kind,
 		"count": count, "target": target, "purpose": purpose, "ask": ask}, seat)
-	if table != _table_generation: return []   # also an answer or a leave just before the table went
+	if table != _table_generation: return null   # also an answer or a leave just before the table went
 	if reply.is_empty():
 		return CoreActivation.AttackRecord.not_thrown(self, unit, count, roll_kind)
 	if not bool(reply.get("done", false)):
@@ -9310,7 +9316,7 @@ func _resend_pending_owner_requests(peer_id: int) -> void:
 ## The no-reply path (vacant seat, timeout): a VISIBLE auto-roll instead of a hang — the same
 ## tray roll the AI makes, but labelled, so nobody reads it as the owner's dice.
 func _owner_roll_fallback(unit: GameUnit, count: int, target: int, roll_kind: String, purpose: String,
-		ask: Dictionary) -> Array:
+		ask: Dictionary) -> Variant:
 	if ask.has("weapon"):
 		_solo_log_save_threshold(unit, int(ask.get("defense", 0)), int(ask.get("ap", 0)))
 	return await _solo_tray_roll(count, target, "AI (%s)" % unit.get_name(), roll_kind,
@@ -9615,7 +9621,7 @@ func _rpc_request_roll(rq: Dictionary, from_peer: int) -> void:
 		_solo_owner_open[key] = from_peer
 		_solo_owner_active_key = key
 	var ask: Dictionary = rq.get("ask", {})
-	var faces: Array
+	var faces: Variant
 	if ask.has("choice"):
 		# P4.0-6: OUR pick for the core's choice; a skipped pick answers nothing, so the core falls back.
 		var c: Dictionary = ask["choice"]
@@ -9635,18 +9641,18 @@ func _rpc_request_roll(rq: Dictionary, from_peer: int) -> void:
 			int(ask.get("defense", 0)), int(ask.get("ap", 0)))
 	else:
 		faces = await _solo_tray_roll(int(rq.get("count", 0)), int(rq.get("target", 0)),
-			_roller_label(unit), str(rq.get("kind", "attack")), str(rq.get("purpose", "")))
+			_roller_label(unit), str(rq.get("kind", "attack")), str(rq.get("purpose", "")), false, key if req > 0 else "")
 	if _solo_owner_active_key == key:
 		_solo_owner_active_key = ""
 	if req > 0:
 		_solo_owner_open.erase(key)
 		_solo_owner_cancel.erase(key)
-		if _solo_owner_cancelled.erase(key):
+		if _solo_owner_cancelled.erase(key) or faces == null:
 			return
 		_solo_owner_answers[key] = faces
 		while _solo_owner_answers.size() > OWNER_ANSWER_HISTORY:
 			_solo_owner_answers.erase(_solo_owner_answers.keys()[0])
-	_send_owner_answer(rq, faces, from_peer)
+	if faces != null: _send_owner_answer(rq, faces, from_peer)
 
 
 ## The answer names the question as it was asked: the asker's session, its number and its occurrence.
@@ -9698,7 +9704,7 @@ func _rpc_roll_result(req: int, faces: Array) -> void:
 
 ## Save prompt (locked decision: prompt + auto-roll for speed): the human confirms and their save dice
 ## roll in the tray, attributed to "You". Returns the rolled faces.
-func _solo_prompt_saves(attacker: GameUnit, target: GameUnit, weapon_name: String, hits: int, defense: int, ap: int) -> Array:
+func _solo_prompt_saves(attacker: GameUnit, target: GameUnit, weapon_name: String, hits: int, defense: int, ap: int) -> Variant:
 	# A3 (NML-202): the panel switch (or _run_player_intent's own first-use flip) skips the ask —
 	# the threshold log line and the tray roll are unchanged either way.
 	# Rules plan 2.5: name WHOSE saves these are — "You" in solo (byte-identical), the defending
@@ -9707,12 +9713,12 @@ func _solo_prompt_saves(attacker: GameUnit, target: GameUnit, weapon_name: Strin
 	var defender_lbl: String = _roller_label(target)
 	await _solo_ask_saves(attacker, target, weapon_name, hits, defense, ap)
 	if not owner_key.is_empty() and _solo_owner_cancelled.has(owner_key):
-		return []
+		return null
 	# The battle log states the MODIFIED threshold (GF v3.5.1 AP(X): "targets get -X to Defense rolls"),
 	# so the AP arithmetic is auditable after the fact (maintainer field-test finding).
 	_solo_log_save_threshold(target, defense, ap)
 	return await _solo_tray_roll(hits, defense + ap, defender_lbl, "defense",
-		"Defense save vs %s" % weapon_name)
+		"Defense save vs %s" % weapon_name, false, owner_key)
 
 
 ## The "Incoming fire!" card before a human's saves (none once saves auto-roll). One-core P3 step 42 (O21): the core
@@ -13666,13 +13672,13 @@ func _solo_battleborn_recovery() -> void:
 			continue
 		var rule: String = offer["rule"]
 		var target: int = offer["target"]
-		var faces: Array
+		var faces: Variant
 		if _solo_is_ai_unit(gu):
 			faces = await _solo_tray_roll(1, target, "AI (%s)" % gu.get_name(), "battleborn")
 		else:
 			# The owner rolls locally or online, with the visible fallback for an empty seat.
 			faces = await _owner_roll(gu, 1, target, "battleborn", "%s recovery" % rule)
-		if CoreActivation.left_behind(self, gu): return   # loaded over or cleared while its owner was asked
+		if faces == null or CoreActivation.left_behind(self, gu): return   # loaded over or cleared while its owner was asked
 		_solo_spend_once_kind(gu, ["rule:" + rule])   # lent once: its die uses it up
 		var recovered: bool = CoreActivation.rules_core().battleborn_recovered(PackedInt64Array(faces), target)
 		if recovered and radial_menu_controller != null:
@@ -15043,7 +15049,6 @@ func _after_clear_table() -> void:
 	if terrain_overlay != null:
 		terrain_overlay.clear_scout_phase_overlay()
 	sync_scout_phase_overlay()
-	_clear_dice_log()
 	_solo_game_finished = false
 	_update_round_button()  # clear_all_objects() resets the round to 1
 	_clear_map_objectives()
@@ -15939,9 +15944,9 @@ func _on_roll_button_pressed() -> void:
 	if _solo_tray_taken():
 		return
 	# A manual roll has no scripted purpose — clear any leftover label (community #170).
-	_next_roll_purpose = ""
 	_set_roll_purpose("")
 	_update_dice_set(_dice_count)
+	_next_throw = {"kind": "attack"}
 	dice_roller_control.roll()
 
 
@@ -15949,11 +15954,17 @@ func _on_quick_roll_button_pressed() -> void:
 	if _solo_tray_taken():
 		return
 	_update_dice_set(_dice_count)
+	_next_throw = {"kind": "attack"}
 	dice_roller_control.quick_roll()
 
 
 func _on_roller_started() -> void:
-	if not _is_showing_remote_roll:
+	if _next_throw.is_empty() and OS.is_debug_build():
+		push_error("a throw started without a record: it counts as thrown by hand")
+	_throw = _next_throw
+	_throw.merge({"table": _table_generation})
+	_next_throw = {}
+	if _throw.get("kind") != "shown":
 		CoreActivation.note_die(self)   # one-core P3 step 35: the first die of this table's own roll ends every Cancel
 	# Every roll shows its dice: an AI, scripted or remote roll unfolds a collapsed dice window,
 	# exactly as the always-open panel showed them before (house-style pass, 23.09.).
@@ -15966,13 +15977,18 @@ func _on_roller_started() -> void:
 	AudioManager.play_sfx(AudioManager.SFXType.DICE_ROLL)
 
 
+## The one door of every throw, by hand or by a rule. One that counts no more says nothing: no line, no word to the others, no re-roll, no
+## take-back that ends.
 func _on_roller_finished(_total: int) -> void:
+	roll_button.text = "Roll"
+	roll_button.disabled = false
+	if not _throw_stands(_throw):
+		_rest_dice_display()
+		return
 	# #162: dice hit the tray — every open movement take-back expires (the grilled
 	# boundary: once dice rolled, the game state is committed like at a real table).
 	if undo_manager != null:
 		undo_manager.expire_move_takebacks()
-	roll_button.text = "Roll"
-	roll_button.disabled = false
 	AudioManager.play_sfx(AudioManager.SFXType.DICE_IMPACT)
 
 	var faces: Array[int] = _faces_in_order(dice_roller_control.per_dice_result())
@@ -15981,23 +15997,23 @@ func _on_roller_finished(_total: int) -> void:
 	var color_tags: Array[int] = dice_roller_control.get_color_tags()
 	_last_faces = faces
 	_last_color_tags = color_tags
-	_last_roll_local = not _is_showing_remote_roll
+	_last_roll_local = _throw.get("kind") != "shown"
 	# Always update the success column for the most recent roll (local or remote);
 	# remote rolls are evaluated under the SENDER's target/modifier context.
-	var context: Dictionary = _remote_roll_context if _is_showing_remote_roll else _current_roll_context()
+	var context: Dictionary = _current_roll_context(_throw) if _last_roll_local else _remote_roll_context
 	_populate_current_roll_column(faces, context)
 	_update_reroll_buttons()
 
 	# Skip logging/broadcast when showing a remote player's roll: the remote
 	# handler already logged it, and re-broadcasting would cause a ping-pong loop.
-	if _is_showing_remote_roll:
-		_is_showing_remote_roll = false
+	if not _last_roll_local:
 		return
 
 	# Solo (goal 001): an AI-triggered tray roll is attributed to the AI in the logs, not to "You".
-	var roller_name := _next_roll_owner if not _next_roll_owner.is_empty() else "You"
-	_next_roll_owner = ""
-	if _next_roll_kind == "trap":
+	var roller_name := str(_throw.get("owner", ""))
+	if roller_name.is_empty():
+		roller_name = "You"
+	if _throw.get("kind") == "trap":
 		context[DiceRules.CTX_TRAP_ROLL] = true
 	_add_dice_log_entry(roller_name, faces, context, color_tags)
 
@@ -16005,10 +16021,6 @@ func _on_roller_finished(_total: int) -> void:
 	# so the mirrored result keeps the sender's colours.
 	if network_manager.is_multiplayer_active():
 		network_manager.broadcast_dice_roll(faces, context, dice_roller_control.get_color_tags())
-
-	_pending_reroll_mode = DiceRules.REROLL_NONE
-	_pending_reroll_count = 0
-	_next_roll_purpose = ""   # consume-on-roll: a later manual roll must not inherit it
 
 
 ## Face values of a tray result in stable die order ("die_0".."die_N" keys).
@@ -16019,25 +16031,17 @@ func _faces_in_order(per_dice: Dictionary) -> Array[int]:
 	return faces
 
 
-## The roll kind a local line carries: a hand reroll keeps the kind of the roll it belongs to;
-## every fresh throw reads the pending kind as before.
-func _local_roll_kind() -> String:
-	if _pending_reroll_mode != DiceRules.REROLL_NONE:
-		return _last_local_roll_kind
-	return _next_roll_kind
-
-
 ## Roll-context Dictionary (DiceRules.CTX_* keys) describing the local success
-## selectors and any pending reroll — attached to the success column, the dice
+## selectors and what `throw` was — attached to the success column, the dice
 ## log and the multiplayer broadcast so all clients render the same evaluation.
-func _current_roll_context() -> Dictionary:
+func _current_roll_context(throw := {}) -> Dictionary:
 	return {
 		DiceRules.CTX_TARGET: _success_target,
 		DiceRules.CTX_MODIFIER: _success_modifier,
-		DiceRules.CTX_REROLL_MODE: _pending_reroll_mode,
-		DiceRules.CTX_REROLL_COUNT: _pending_reroll_count,
-		DiceRules.CTX_PURPOSE: _next_roll_purpose,
-		DiceRules.CTX_ROLL_KIND: _local_roll_kind(),
+		DiceRules.CTX_REROLL_MODE: throw.get("reroll", DiceRules.REROLL_NONE),
+		DiceRules.CTX_REROLL_COUNT: throw.get("count", 0),
+		DiceRules.CTX_PURPOSE: throw.get("purpose", ""),
+		DiceRules.CTX_ROLL_KIND: throw.get("kind", "attack"),
 	}
 
 
@@ -16416,12 +16420,12 @@ func _on_reroll_pressed(mode: int) -> void:
 	var indices: Array[int] = DiceRules.reroll_indices(_last_faces, mode, _success_target, _success_modifier)
 	if indices.is_empty():
 		return
-	_pending_reroll_mode = mode
-	_pending_reroll_count = indices.size()
+	_next_throw = {"reroll": mode, "count": indices.size(), "kind": _last_local_roll_kind}   # of the roll it belongs to
 	dice_controls_changed.emit(&"reroll", mode)
 	# Deliberately NOT calling _update_dice_set here: the dice_count/roller_size
 	# setters rebuild the tray and would wipe the kept dice.
 	dice_roller_control.reroll(indices)
+	_next_throw = {}   # also when fewer dice lie there by now and none was tossed
 
 
 ## Enables exactly the reroll buttons that would re-toss at least one die of
@@ -17003,15 +17007,11 @@ func _log_battle_dice(player_name: String, faces: Array, context: Dictionary, fr
 		return
 	if game_record_collector != null:
 		game_record_collector.on_dice_rolled(faces, context)   # PR B1: observed dice faces
-	var kind := _local_roll_kind()   # consume-on-log (Bug 16): exactly ONE line carries the save wording
+	var kind := str(context.get(DiceRules.CTX_ROLL_KIND, "attack"))   # Bug 16: it rides the context, a peer's as well as our own
 	if from_peer:
-		# The sender's kind rides the roll context; consume it once per roll, leaving the
-		# local pending kind alone (a peer roll must not eat or borrow it).
-		kind = str(context.get(DiceRules.CTX_ROLL_KIND, "attack"))
-		context.erase(DiceRules.CTX_ROLL_KIND)
+		context.erase(DiceRules.CTX_ROLL_KIND)   # once per roll
 	else:
 		_last_local_roll_kind = kind
-		_next_roll_kind = "attack"
 	if bool(context.get(DiceRules.CTX_TRAP_ROLL, false)):
 		return   # Both tables get the core trap total. Raw D6 faces belong in the dice history only.
 	var target: int = int(context.get(DiceRules.CTX_TARGET, DiceRules.TARGET_NONE))
@@ -17089,9 +17089,8 @@ func _clear_dice_log() -> void:
 		child.queue_free()
 
 
-## A saved table carries no dice history. Preserve the player's tray settings.
-func _clear_loaded_dice_display() -> void:
-	_clear_dice_log()
+## No throw lies in the tray any more. Preserve the player's tray settings.
+func _rest_dice_display() -> void:
 	_set_roll_purpose("")
 	_last_faces = []
 	_last_color_tags = []
@@ -18349,13 +18348,10 @@ func _on_remote_dice_rolled(peer_id: int, results: Array, context: Dictionary, t
 	# A throw of the game itself is never dropped: then the other player's dice stand in the dice log only.
 	if _solo_tray_busy:
 		return
-	# Guard prevents roll_finnished from re-logging/re-broadcasting.
-	_is_showing_remote_roll = true
+	_next_throw = {"kind": "shown"}   # keeps roll_finnished from re-logging/re-broadcasting
 	_remote_roll_context = context
 	# Mirror the sender's roll purpose onto this tray (community #170) — it rides the context.
 	_set_roll_purpose(str(context.get(DiceRules.CTX_PURPOSE, "")))
-	_pending_reroll_mode = DiceRules.REROLL_NONE
-	_pending_reroll_count = 0
 	# Mirror guard: _update_dice_set → dice_count setter must not re-broadcast composition.
 	_is_mirroring_dice = true
 	_update_dice_set(faces.size())
@@ -18872,6 +18868,10 @@ func _on_load_replacing_table(table_gone := true, sorted := false) -> void:
 	_solo_activation_wounds_start.clear()   # and counts the wounds of its new activation
 	if solo_controller != null: solo_controller._peeked_unit = null
 	_table_generation += 1   # a turn or a waiting request that wakes later stops
+	_solo_stage_end()   # here, not when a throw of the old table lands: by then another card may stand
+	for key: String in _vfx_seals.keys():   # and the ring of our own cast fades, at every table: no die ends it any more
+		if key.begins_with("0:"):
+			_vfx_emit({"k": "seal_end", "sid": int(key.get_slice(":", 2)), "o": int(SpellSeal.Outcome.CANCEL), "tg": [], "dmg": false})
 	_solo_round_flow = 0   # its round end or start counts for nothing on the next table
 	if table_gone:   # not after the host's rejoin: there the same table stands and the other one still waits for this one
 		_solo_drop_open_choices()
@@ -18918,7 +18918,6 @@ func _on_load_completed(object_count: int) -> void:
 	save_manager.core_restart_id = ""
 	if not restart.is_empty():
 		_log_rule_event(BattleLog.Category.GENERAL, "%s: the activation restarts from its start." % restart)
-	_clear_loaded_dice_display()
 	_coop_sync_link_wait_view(true)
 	_copy_only = false
 	_solo_game_finished = false
@@ -19561,10 +19560,12 @@ func _end_play_on_replaced_table(table_gone := true, clear_marks := true, told_s
 	_owner_requests_instance().unheard.clear()   # and nobody has to be told later what a replaced table decided
 
 
-## A replaced table keeps none of the old table's session marks: pinned rulers, blood/oil stains and
+## A replaced table keeps none of the old table's session marks: its dice, pinned rulers, blood/oil stains and
 ## their fires, and the fire-light budget. No save stores them, so every load, Clear Table, the
 ## host's load and a guest's first join from an own table drop them through this one call.
 func _clear_old_table_marks() -> void:
+	_clear_dice_log()
+	_rest_dice_display()
 	if pinned_rulers != null:
 		pinned_rulers.clear_all()
 	if battlefield_stains != null:
@@ -22620,12 +22621,12 @@ func _roll_off_wire() -> DeploymentRollOffFlow:
 
 
 ## Roll-off dice in the real tray: the faces are shown, not re-rolled, so every table shows the same dice; the
-## tray neither logs nor broadcasts them as a roll of its own.
+## tray neither logs nor broadcasts them as a roll of its own. A throw of the game keeps the tray, as for another player's dice.
 func _roll_off_show_faces(faces: Array, purpose: String) -> void:
-	if dice_roller_control == null:
+	if dice_roller_control == null or _solo_tray_busy:
 		return
 	_set_roll_purpose(purpose)
-	_is_showing_remote_roll = true
+	_next_throw = {"kind": "shown"}
 	_remote_roll_context = {DiceRules.CTX_PURPOSE: purpose}
 	_is_mirroring_dice = true
 	_update_dice_set(faces.size())

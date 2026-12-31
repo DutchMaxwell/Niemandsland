@@ -32,7 +32,7 @@ class Tray extends "res://scripts/main.gd":
 		return {"done": true, "faces": faces}
 
 	func _solo_tray_roll(count: int, target: int, owner: String, kind: String = "attack",
-			_purpose: String = "", _trap_roll: bool = false) -> Array:
+			_purpose: String = "", _trap_roll: bool = false, _asked := "") -> Array:
 		prompts.append(["ai" if owner.begins_with("AI (") else "local", kind, count, target])
 		return faces
 
