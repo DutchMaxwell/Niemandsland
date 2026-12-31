@@ -29,7 +29,7 @@ static func wire_net_signals(main: Node, net: Node) -> void:
 	net.player_disconnected.connect(main._on_player_left)
 	net.command_received.connect(main._on_network_command)
 	net.session_busy_changed.connect(main._on_session_busy_changed)
-	net.remote_sort_table_received.connect(func() -> void: main.call("_on_remote_sort_table"))
+	net.remote_sort_table_received.connect(main._on_remote_sort_table)
 	net.remote_army_header_received.connect(main._on_remote_army_header)
 	net.remote_army_unit_received.connect(main._on_remote_army_unit)
 	net.remote_army_complete_received.connect(main._on_remote_army_complete)
