@@ -19,6 +19,9 @@ class WiredNet extends NetworkManager:
 	var peers_by_id: Dictionary = {}
 	var sent: Array = []
 	var connected := true
+	var held_methods: Array[String] = []
+	var held_calls: Array = []
+	var drop_methods: Array[String] = []
 
 	func is_multiplayer_active() -> bool:
 		return connected
@@ -44,6 +47,11 @@ class WiredNet extends NetworkManager:
 	func _remote_call(method: String, args: Array, target_peer: int = 0) -> void:
 		if not connected:
 			return
+		if drop_methods.has(method):
+			return
+		if held_methods.has(method):
+			held_calls.append({"m": method, "a": args.duplicate(true), "to": target_peer})
+			return
 		for pid in peers_by_id:
 			if pid == my_peer or (target_peer != 0 and pid != target_peer):
 				continue
@@ -56,6 +64,18 @@ class WiredNet extends NetworkManager:
 				dst._remote_sender = my_peer
 				dst.callv(method, args)
 				dst._remote_sender = prev
+
+	func flush_held(method: String = "") -> void:
+		var remaining: Array = []
+		for call_entry: Dictionary in held_calls:
+			if not method.is_empty() and str(call_entry["m"]) != method:
+				remaining.append(call_entry)
+				continue
+			var prev_held := held_methods.duplicate()
+			held_methods.erase(str(call_entry["m"]))
+			_remote_call(str(call_entry["m"]), call_entry["a"], int(call_entry["to"]))
+			held_methods = prev_held
+		held_calls = remaining
 
 	func send_command(type: String, payload: Variant = {}, target_peer: int = 0) -> bool:
 		if not connected:
@@ -931,3 +951,120 @@ func test_host_drag_shows_numbered_sentence_to_guest_and_own_sentence_to_host() 
 	assert_str(Facade.deploy_panel_text(gmain)).override_failure_message(
 		"Empty-handed guest must see the numbered sentence naming Player 1").is_equal("Player 1 is moving a unit.")
 	Facade.cancel_local_drag(hmain)
+
+
+## 17. A drag preview of a loose reserve model that crosses Sort Table (arriving at host after its
+##     local Sort and before the partner receives Sort) expires after the preview lease so the host's
+##     seat entry clears and both guided deployment and ordinary Ready proceed.
+func test_preview_crossing_sort_table_expires_after_lease_so_guide_and_ready_proceed() -> void:
+	# (a) Guided co-op deployment: partner drags a loose Ambush reserve model while host sorts,
+	#     one more preview arrives at host after local Sort, partner puts down on receiving Sort,
+	#     the reserve stays off-table while other units deploy, and the lease expiry wakes the guide.
+	var pair := await _boot_pair()
+	var hmain: Node = pair["hmain"]
+	var gmain: Node = pair["gmain"]
+	var hnet: WiredNet = pair["hnet"]
+	var gnet: WiredNet = pair["gnet"]
+	var tray := Vector3(5.0, 0.0, 0.0)
+	var h1 := _add_unit(pair, 1, "u_f17a_h1", "HostCrossGuide", tray)
+	var p1 := _add_unit(pair, 2, "u_f17a_p1", "PartnerCrossGuide", tray)
+	var p_res := _add_unit(pair, 2, "u_f17a_res", "PartnerCrossReserve", tray, ["Ambush"])
+	var ai1 := _add_unit(pair, 3, "u_f17a_ai", "NachtCrossGuide", tray)
+	await Facade.deploy_begin_side(hmain, "south", false)
+	await _settle_both(pair)
+	Facade.set_human_deploy(hmain)
+
+	var hp_res: Node3D = ((p_res["hmain"] as GameUnit).models[0] as ModelInstance).node
+	var gp_res: Node3D = ((p_res["gmain"] as GameUnit).models[0] as ModelInstance).node
+	var res_nid := int(hp_res.get_meta("network_id"))
+	Facade.begin_local_drag(gmain, gp_res, Vector3(4.85, 0.0, 0.05))
+	gnet.broadcast_move_preview_batch([res_nid, 4.85, 0.0, 0.05])
+	assert_bool(hmain.object_manager.remote_preview_peers().has(42)).is_true()
+
+	# Host sorts locally while sync_sort_table is still in transit to guest; one more preview
+	# arrives at host after host's local Sort and recreates the remote preview entry.
+	hnet.held_methods.append("sync_sort_table")
+	hmain.object_manager.sort_table(true)
+	assert_array(hmain.object_manager.remote_preview_peers()).is_empty()
+	gnet.broadcast_move_preview_batch([res_nid, 4.8, 0.0, 0.1])
+	assert_bool(hmain.object_manager.remote_preview_peers().has(42)).override_failure_message(
+		"Crossing preview arriving after host local Sort must recreate the preview entry").is_true()
+
+	# Guest receives sync_sort_table and puts down; its pre-Sort cancel restore does not clear the
+	# host's post-Sort entry (just as an overtaken pre-Sort frame is dropped on the wire).
+	gnet.drop_methods.append_array(["move_objects_batch_networked", "rotate_objects_batch_networked"])
+	hnet.flush_held("sync_sort_table")
+	gnet.drop_methods.clear()
+	await _settle_both(pair)
+	assert_bool(gmain.object_manager.is_dragging()).is_false()
+	assert_bool(hmain.object_manager.remote_preview_peers().has(42)).is_true()
+
+	# Deploy the other units, leaving the Ambush reserve aside; before the lease expires, guide waits.
+	_move_both(pair, h1, Vector3(-0.3, 0.0, 0.3))
+	_move_both(pair, p1, Vector3(0.3, 0.0, 0.3))
+	_move_both(pair, ai1, Vector3(0.0, 0.0, -0.3))
+	assert_str(Facade.close_seat(hmain, 1)).is_empty()
+	assert_str(Facade.close_seat(hmain, 2)).is_empty()
+	await _settle_both(pair)
+	assert_int(hmain.opr_army_manager.game_phase).override_failure_message(
+		"Guide must still wait before the stale crossing preview's lease expires").is_equal(OPRArmyManager.GamePhase.DEPLOYMENT)
+
+	# Advance host past PREVIEW_LEASE_S (3 s): entry clears and wakes the waiting guide into play.
+	for _i in range(32):
+		hmain.object_manager._process(0.1)
+	await _settle_both(pair)
+	assert_array(hmain.object_manager.remote_preview_peers()).override_failure_message(
+		"Stale crossing preview entry must expire after the 3 s lease").is_empty()
+	assert_int(hmain.opr_army_manager.game_phase).override_failure_message(
+		"Guided deployment must proceed into PLAYING once the lease expires").is_equal(OPRArmyManager.GamePhase.PLAYING)
+	assert_int(gmain.opr_army_manager.game_phase).is_equal(OPRArmyManager.GamePhase.PLAYING)
+
+	# (b) Plain two-human ordinary Ready: same crossing preview blocks Ready until lease expiry,
+	#     then clears so Ready starts play on both tables.
+	var pair2 := await _boot_pair()
+	var hmain2: Node = pair2["hmain"]
+	var gmain2: Node = pair2["gmain"]
+	var hnet2: WiredNet = pair2["hnet"]
+	var gnet2: WiredNet = pair2["gnet"]
+	for m in [hmain2, gmain2]:
+		m.solo_ai_slots.clear()
+		m.solo_coop_table = false
+		Facade.set_deploy_fsm(m, {})
+	var h2 := _add_unit(pair2, 1, "u_f17b_h1", "HostCrossReady", Vector3(-0.3, 0.0, 0.3))
+	var p2 := _add_unit(pair2, 2, "u_f17b_p1", "PartnerCrossReady", Vector3(0.3, 0.0, 0.3))
+	var p2_res := _add_unit(pair2, 2, "u_f17b_res", "PartnerCrossReadyRes", tray, ["Ambush"])
+	var hp2_res: Node3D = ((p2_res["hmain"] as GameUnit).models[0] as ModelInstance).node
+	var gp2_res: Node3D = ((p2_res["gmain"] as GameUnit).models[0] as ModelInstance).node
+	var res2_nid := int(hp2_res.get_meta("network_id"))
+	Facade.begin_local_drag(gmain2, gp2_res, Vector3(4.85, 0.0, 0.05))
+	gnet2.broadcast_move_preview_batch([res2_nid, 4.85, 0.0, 0.05])
+
+	hnet2.held_methods.append("sync_sort_table")
+	hmain2.object_manager.sort_table(true)
+	gnet2.broadcast_move_preview_batch([res2_nid, 4.8, 0.0, 0.1])
+	assert_bool(hmain2.object_manager.remote_preview_peers().has(42)).is_true()
+	gnet2.drop_methods.append_array(["move_objects_batch_networked", "rotate_objects_batch_networked"])
+	hnet2.flush_held("sync_sort_table")
+	gnet2.drop_methods.clear()
+	await _settle_both(pair2)
+	assert_bool(gmain2.object_manager.is_dragging()).is_false()
+
+	_move_both(pair2, h2, Vector3(-0.3, 0.0, 0.3))
+	_move_both(pair2, p2, Vector3(0.3, 0.0, 0.3))
+	gnet2.set_local_ready(true)
+	hnet2.set_local_ready(true)
+	await _settle_both(pair2)
+	assert_int(hmain2.opr_army_manager.game_phase).override_failure_message(
+		"Ordinary Ready must be held back before the stale crossing preview's lease expires").is_equal(OPRArmyManager.GamePhase.DEPLOYMENT)
+
+	for _i in range(32):
+		hmain2.object_manager._process(0.1)
+	await _settle_both(pair2)
+	assert_array(hmain2.object_manager.remote_preview_peers()).override_failure_message(
+		"Stale crossing preview entry must expire after the 3 s lease (ordinary Ready)").is_empty()
+	gnet2.set_local_ready(true)
+	hnet2.set_local_ready(true)
+	await _settle_both(pair2)
+	assert_int(hmain2.opr_army_manager.game_phase).override_failure_message(
+		"Ordinary Ready must proceed into PLAYING once the lease expires").is_equal(OPRArmyManager.GamePhase.PLAYING)
+	assert_int(gmain2.opr_army_manager.game_phase).is_equal(OPRArmyManager.GamePhase.PLAYING)
