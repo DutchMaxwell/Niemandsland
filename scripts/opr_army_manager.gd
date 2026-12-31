@@ -1261,6 +1261,7 @@ func _add_tray_border(tray: Node3D, tray_size: Vector2, border_color: Color) -> 
 		border_instance.material_override = border_material
 		border_instance.position = positions[i]
 		tray.add_child(border_instance)
+		PhotoView.mark(border_instance)
 
 
 ## Add the Ambush/Scout deployment band to a tray. Reserves the tray's near (-Z) third, split at
@@ -1299,6 +1300,7 @@ func _add_ambush_scout_band(tray: Node3D, bounds: Vector2, divider_color: Color)
 	divider_instance.material_override = divider_material
 	divider_instance.position = Vector3(0.0, BAND_DIVIDER_Y, band_z_mid)
 	tray.add_child(divider_instance)
+	PhotoView.mark(divider_instance)
 
 	# (c) Two small flat labels anchored BOTTOM-LEFT in each half (fixed orientation, no camera-follow).
 	# Bottom (the near +Z edge) so they clear the minis, which fill the band from the inner (-Z) edge.
@@ -1329,6 +1331,7 @@ func _add_band_tint_quad(tray: Node3D, size: Vector2, local_pos: Vector3, color:
 	mesh_instance.material_override = material
 	mesh_instance.position = local_pos
 	tray.add_child(mesh_instance)
+	PhotoView.mark(mesh_instance)
 
 
 ## One small flat band label parented under `tray` (tray-local pos). Lies flat (billboard off, -90°
@@ -1434,6 +1437,7 @@ static func build_tray_group_header(tray: Node3D, text: String) -> Label3D:
 	label.pixel_size = BAND_LABEL_PIXEL_SIZE
 	label.rotation_degrees = Vector3(-90.0, 0.0, 0.0)  # flat, fixed orientation (no camera-follow)
 	tray.add_child(label)
+	PhotoView.mark(label)
 	return label
 
 
