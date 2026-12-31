@@ -142,6 +142,7 @@ func test_the_block_that_got_out_stands_ranked_behind_its_front(hero: bool, test
 ## The wagon drove 20" aside since they got in. A shot right after the exit goes by the front the block has now.
 func test_a_shot_after_the_exit_goes_by_the_new_front(ahead: bool, test_parameters := [[true], [false]]) -> void:
 	await _aboard()
+	_t.need_epoch(202)   # the front arc of a shot is judged from this pending epoch
 	_wagon.models[0].node.global_position += Vector3(-20.0 * INCH, 0.0, 0.0)
 	await _get_out()
 	var tray := _tray()
@@ -150,8 +151,11 @@ func test_a_shot_after_the_exit_goes_by_the_new_front(ahead: bool, test_paramete
 	await get_tree().physics_frame
 	var before := _t.lines.size()
 	await _t.aim(_guards, target)
+	await get_tree().create_timer(1.5).timeout   # the volley rolls on after the click
+	await Boot.settle(get_tree(), 6)
 	var said := "\n".join(_t.lines.slice(before))
-	assert_bool(said.contains("Guards shoot")).override_failure_message(said).is_equal(ahead)
+	assert_bool(said.contains("Guards fires at Target")).override_failure_message(said).is_equal(ahead)
+	assert_bool(said.contains("Target: ")).override_failure_message(said).is_equal(not ahead)   # the click names its refusal
 
 
 ## The computer's block turns its front to the enemy when it gets out: the rules leave the front open.
