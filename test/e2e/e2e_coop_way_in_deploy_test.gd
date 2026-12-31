@@ -30,7 +30,7 @@ class WiredNet extends "res://scripts/network_manager.gd":
 
 	func send_command(type: String, payload: Variant = {}, target_peer: int = 0) -> bool:
 		sent.append({"t": type, "p": payload, "to": target_peer})
-		if type == "coop_room_state":
+		if type in ["coop_room_state", "coop_deploy_action", "coop_deploy_refused"]:
 			for pid in peers_by_id:
 				if int(pid) == my_peer or (target_peer != 0 and int(pid) != target_peer):
 					continue
@@ -190,11 +190,12 @@ func test_guide_sees_partner_placement_scouts_and_syncs_partner_ambush_release()
 	assert_bool(scouts.has("Partner Scout")).override_failure_message(
 		"guide must include partner's Scout unit in human_scouts").is_true()
 
-	# Partner deploys P2 Drop normally onto the table and host presses "✓ Unit placed".
+	# Partner deploys P2 Drop normally onto the table and presses "✓ Unit placed" on its own strip.
 	(p2_amb.models[0] as ModelInstance).node.global_position = Vector3(0.0, 0.0, 0.2)
+	(p2_amb_guest.models[0] as ModelInstance).node.global_position = Vector3(0.0, 0.0, 0.2)
 	hnet.visible_broadcasts.clear()
-	var placed_btn := DeployFacade.deploy_panel_button(hmain, "Unit placed")
-	assert_object(placed_btn).override_failure_message("guide human turn panel must be open").is_not_null()
+	var placed_btn := DeployFacade.deploy_panel_button(gmain, "Unit placed")
+	assert_object(placed_btn).override_failure_message("guide partner turn panel must be open").is_not_null()
 	if placed_btn == null:
 		return
 	placed_btn.pressed.emit()
