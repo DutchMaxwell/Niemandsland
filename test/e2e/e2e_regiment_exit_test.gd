@@ -195,21 +195,21 @@ func test_a_block_without_room_stays_aboard(seat: String, test_parameters := [["
 	assert_float(_tray().global_rotation.y).is_equal_approx(before.basis.get_euler().y, 0.001)
 
 
-## The other table gets the block with its front in one message, and no model on its own.
+## The other table gets the block with its front inside the one message of the exit: no pose and no model on its own.
 func test_the_partners_table_shows_the_same_block() -> void:
 	await _aboard("O")
 	_t.net.wire.clear()
 	await _get_out()
 	var calls: Array = _t.net.wire.filter(func(f: Dictionary) -> bool: return f.p is Dictionary and f.p.has("m")).map(func(f: Dictionary) -> Array: return [f.p.m, f.p.a])
-	var poses := calls.filter(func(c: Array) -> bool: return c[0] == "sync_regiment_pose" and c[1][0] == _guards.unit_id)
-	assert_array(poses).override_failure_message(str(calls)).has_size(1)
-	assert_array(calls.filter(func(c: Array) -> bool: return str(c[0]).begins_with("sync_move"))).is_empty()
+	var exits := calls.filter(func(c: Array) -> bool: return c[0] == "sync_unit_embark")
+	assert_array(exits).override_failure_message(str(calls)).has_size(1)
+	assert_array(calls.filter(func(c: Array) -> bool: return str(c[0]).begins_with("sync_move") or c[0] == "sync_regiment_pose")).is_empty()
 	var here := _tray().global_transform
+	_t.main.opr_army_manager.set_unit_embarked(_guards, _wagon, true)   # as the other table stands before it hears of the exit
 	_tray().global_transform = Transform3D(Basis(Vector3.UP, 1.0), Vector3.ZERO)
-	for m: ModelInstance in _guards.get_alive_models():
-		m.node.position = Vector3.ZERO
-	if not poses.is_empty():
-		_t.net.callv("sync_regiment_pose", poses[0][1])
+	for exit: Array in exits:
+		_t.net.callv("sync_unit_embark", exit[1])
+	assert_bool(_is_out()).is_true()
 	assert_vector(_tray().global_position).is_equal_approx(here.origin, Vector3.ONE * 0.001)
 	assert_float(_tray().global_rotation.y).is_equal_approx(here.basis.get_euler().y, 0.001)
 	_stands_ranked()
