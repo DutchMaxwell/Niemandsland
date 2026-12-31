@@ -1908,6 +1908,13 @@ func _on_boundary_gained(game_unit: GameUnit) -> void:
 	_redraw_unit_tokens(game_unit)
 
 
+## Sort Table has reset `game_unit`: no status, wound or marker is left to show, on its boundary or on a figure.
+func take_discs_off(game_unit: GameUnit) -> void:
+	for node: Variant in [_get_unit_token_node(game_unit)] + game_unit.models.map(func(m: ModelInstance) -> Variant: return m.node):
+		if is_instance_valid(node):
+			_clear_unit_status_tokens(node, game_unit)
+
+
 ## Removes every active unit-wide token from a node (boundary container OR a model
 ## node). Snapshots the names first: removing a token re-lays out the rest, which
 ## mutates the live child list mid-iteration.
@@ -3314,14 +3321,16 @@ func _on_transport_cargo_spilled(transport: GameUnit, spilled: Array) -> void:
 				or (network_manager != null and network_manager.is_multiplayer_active() \
 				and int(unit.unit_properties.get("player_id", 1)) != network_manager.get_my_player_slot()):
 			continue
-		await _offer_spill_ghost(transport, unit)
+		if not await _offer_spill_ghost(transport, unit):
+			return
 
 
 ## #210 — the wreck-spill reposition pass: the standard formation-at-cursor ghost after the auto
 ## placement; ESC / right-click confirms the auto formation, a legal LMB drop repositions in the 6" ring.
-func _offer_spill_ghost(transport: GameUnit, unit: GameUnit) -> void:
+## False when the table was sorted or replaced meanwhile: nobody stands beside a wreck any more.
+func _offer_spill_ghost(transport: GameUnit, unit: GameUnit) -> bool:
 	if transport == null or unit == null or army_manager == null:
-		return
+		return true
 	var chain: Array = [unit]
 	if unit.has_method("get_attached_heroes"):
 		chain.append_array(unit.get_attached_heroes())
@@ -3339,14 +3348,14 @@ func _offer_spill_ghost(transport: GameUnit, unit: GameUnit) -> void:
 			nodes.append(mi.node)
 			shape.append({"r": (sh.bounding_radius() if sh != null else SeparationChecker.DEFAULT_BASE_RADIUS_M)})
 	if nodes.is_empty():
-		return
+		return true
 	var t_model = null
 	for tm in transport.models:
 		if tm.node != null and is_instance_valid(tm.node):
 			t_model = tm
 			break
 	if t_model == null:
-		return
+		return true
 	var anchor: Vector3 = t_model.node.global_position if t_model.is_alive or not t_model.node.has_meta("revive_transform") else (t_model.node.get_meta("revive_transform") as Transform3D).origin
 	var t_shape := SeparationChecker.shape_for_model(t_model)
 	var t_r: float = t_shape.bounding_radius() if t_shape != null else SeparationChecker.DEFAULT_BASE_RADIUS_M
@@ -3371,6 +3380,7 @@ func _offer_spill_ghost(transport: GameUnit, unit: GameUnit) -> void:
 	var tsize: Vector2 = (main_node.table.table_size * 0.3048) if main_node != null and main_node.get("table") != null else Vector2(2000.0, 2000.0)
 	var bounds := Rect2(-tsize.x / 2.0, -tsize.y / 2.0, tsize.x, tsize.y)
 	var state := {"done": false, "pos": []}
+	var table: Variant = main_node.get("_table_generation") if main_node != null else 0
 	var ghost := PlacementGhost.new()
 	add_child(ghost)
 	ghost.begin(shape, PlacementGhost.circle_zone(anchor, OPRArmyManager.DISEMBARK_ZONE_IN * 0.0254 + t_r), blockers, bounds,
@@ -3380,17 +3390,18 @@ func _offer_spill_ghost(transport: GameUnit, unit: GameUnit) -> void:
 		func() -> void: state["done"] = true)
 	while not state["done"] and is_inside_tree():
 		await get_tree().process_frame
-	if not is_inside_tree():
-		return   # left the tree (End Battle) — keep the automatic formation
+	if not is_inside_tree() or (main_node != null and main_node.get("_table_generation") != table):
+		return false   # left the tree (End Battle) — keep the automatic formation
 	if (state["pos"] as Array).is_empty():
 		_transport_log("%s keeps its automatic formation beside the wreck" % str(unit.unit_properties.get("name", "unit")))
-		return
+		return true
 	for i in mini(nodes.size(), (state["pos"] as Array).size()):
 		var n2 := nodes[i] as Node3D
 		n2.global_position = (state["pos"] as Array)[i] as Vector3
 		if network_manager != null and network_manager.is_multiplayer_active() and n2.has_meta("network_id"):
 			network_manager.broadcast_move(n2.get_meta("network_id"), n2.global_position)
 	_transport_log("%s re-forms beside the wreck" % str(unit.unit_properties.get("name", "unit")))
+	return true
 
 
 ## Whether a unit belongs to the solo AI — asked through the same /root/Main hop

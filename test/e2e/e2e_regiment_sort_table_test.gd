@@ -132,8 +132,8 @@ func _drag(gu: GameUnit, walk: Vector3) -> void:
 	camera.queue_free()
 
 
-## Ctrl+Z after the sort takes back the drag made before it, as it does for loose models; the block stays whole.
-func test_undo_after_the_sort_leaves_each_block_whole() -> void:
+## Ctrl+Z after the sort does not take back the drag made before it: the block stays at home, and whole.
+func test_no_undo_after_the_sort_moves_a_block() -> void:
 	await _table()
 	var gu := _units[0]
 	var from := _tray(gu).global_position
@@ -141,8 +141,9 @@ func test_undo_after_the_sort_leaves_each_block_whole() -> void:
 	_t.main._on_remote_sort_table()
 	await _sorted()
 	_assert_home("sorted")
-	assert_str(_t.main.undo_manager.undo()).contains("Take back move")
+	assert_str(_t.main.undo_manager.undo()).is_empty()
 	await get_tree().create_timer(1.0).timeout
+	_assert_home("after Ctrl+Z")
 	var was: Array = _home[gu]
 	var models := gu.get_alive_models_with_attached()
 	for i in models.size():

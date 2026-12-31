@@ -373,16 +373,16 @@ func test_the_count_comes_with_the_full_table() -> void:
 	assert_array(_t.net.number_for("rpc", {"m": "move_objects_batch_networked", "a": []})).is_equal(["room", 1, 3])
 
 
-## Ctrl+Z on the way home takes back the drag before the sort: Foe stands where that drag began, and not at home.
-func test_an_undo_on_the_way_home_counts() -> void:
+## Ctrl+Z on the way home does not take back the drag before the sort: Foe goes home.
+func test_an_undo_on_the_way_home_takes_nothing_back() -> void:
 	await _table()
 	_away_at(2)
 	await _t.walk(_foe(), 2.0, 2.0, CoreActivation.CAP_ADVANCE)
+	assert_bool(_t.main.undo_manager.can_undo_for(2)).override_failure_message("fixture: nothing to take back").is_true()
 	_t.main.object_manager.sort_table(false)
 	await _t.runner.simulate_frames(4)
-	assert_str(_t.main.undo_manager.undo_for(2)).override_failure_message("fixture: nothing to take back").is_not_empty()
-	var stands: Array = (await _at_rest()).map(func(p: Array) -> Vector3: return p[0])
-	assert_array(stands).is_equal(_homes().map(func(h: Vector3) -> Vector3: return (h + AWAY).snappedf(0.001)))
+	assert_str(_t.main.undo_manager.undo_for(2)).is_empty()
+	assert_array((await _at_rest()).map(func(p: Array) -> Vector3: return p[0])).is_equal(_homes())
 
 
 ## Whoever sets a figure down on its way, by whatever door, ends its glide: no step and no end point comes after it.

@@ -5405,8 +5405,8 @@ func sort_table(broadcast: bool = true) -> void:
 	var radial_controller = main.get("radial_menu_controller")
 	if radial_controller:
 		for game_unit in all_units:
-			if radial_controller.has_method("initialize_status_markers_for_unit"):
-				radial_controller.initialize_status_markers_for_unit(game_unit)
+			if radial_controller.has_method("take_discs_off"):
+				radial_controller.take_discs_off(game_unit)
 			if radial_controller.has_method("initialize_caster_marker_for_unit"):
 				radial_controller.initialize_caster_marker_for_unit(game_unit)
 

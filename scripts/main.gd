@@ -14843,8 +14843,8 @@ func _on_sort_table() -> void:
 func _do_sort_table() -> void:
 	if copy_refuses() or HandWounds.refused(self, null):   # it heals and revives everybody
 		return
-	if _solo_round_flow > 0:
-		_show_toast(ActionReservation.ROUND_TURNS)
+	if _sort_waits() != "":
+		_show_toast(_sort_waits())
 		return
 	if not network_manager.follows_a_host():
 		object_manager.sort_table()
@@ -14857,14 +14857,21 @@ func _do_sort_table() -> void:
 		_show_toast("The table is not sorted: no connection to the host.")
 
 
+## Why the table is not sorted now, "" when it can be: what begins or ends a round, and the roll-off for the deployment, would be cut in half.
+func _sort_waits() -> String:
+	if _solo_round_flow > 0:
+		return ActionReservation.ROUND_TURNS
+	return "Wait for the roll-off." if str(_solo_deploy_fsm.get("phase", "")) == "rolling" else ""
+
+
 ## At the host the wish of a guest: it sorts now, or says to all that an attack is open or a round begins. Every wish gets its answer, also when nothing was there to
 ## sort. At a guest the host's word, `asked_by` whom and with which number, and whether the host has sorted.
 func _on_remote_sort_table(asked_by := 0, sorted := true, nr := 0) -> void:
 	if network_manager.is_host:
-		sorted = not CoreActivation.attack_open(self) and _solo_round_flow == 0
+		sorted = not CoreActivation.attack_open(self) and _sort_waits() == ""
 		if not sorted:
 			_log_rule_event(BattleLog.Category.GENERAL,
-				"Sort Table: not now. " + (ActionReservation.ROUND_TURNS if _solo_round_flow > 0 else HandWounds.WAIT))
+				"Sort Table: not now. " + (_sort_waits() if _sort_waits() != "" else HandWounds.WAIT))
 	elif asked_by == network_manager.get_my_peer_id():
 		_sort_wish.answered(nr)
 	if sorted:
@@ -18444,7 +18451,6 @@ func _on_save_completed(path: String) -> void:
 
 
 ## The guided deployment is not saved: a running one belongs to the table a load replaces, so its prompt goes with it.
-## Not on load_completed, which can arrive twice and would then close a prompt the loaded table opened itself.
 func _drop_deployment() -> void:
 	_redeploy_setup.reset(self)
 	_solo_deploy_fsm = {}
@@ -18455,6 +18461,7 @@ func _drop_deployment() -> void:
 	_close_aura_picks()
 
 
+## Not on load_completed, which can arrive twice and would then close a prompt the loaded table opened itself.
 func _on_load_replacing_table(table_gone := true, sorted := false) -> void:
 	_clear_block_preview()
 	if table_gone:
@@ -19161,6 +19168,11 @@ func _number_full_table(state: Dictionary, peers: Array) -> void:
 func _end_play_on_replaced_table(table_gone := true, clear_marks := true, told_start := {}, sorted := false) -> void:
 	if sorted:
 		_cancel_table_coordinate(null, "table sorted")
+		if not network_manager.follows_a_host():   # the others hear it before they sort
+			for unit: GameUnit in opr_army_manager.get_all_game_units():
+				reinforcement_taken_back(unit)
+		if battle_log != null:   # each table sorts for itself, so nobody is told
+			battle_log.log_event(BattleLog.Category.GENERAL, "Sort Table: every unit is as imported. Nothing from before it can be undone")
 	if radial_menu_controller != null:
 		radial_menu_controller.close_menu()
 		radial_menu_controller.close_dialogs()
