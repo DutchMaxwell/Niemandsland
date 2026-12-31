@@ -785,7 +785,7 @@ func _rules_start_run(yes: bool) -> void:
 
 func _rules_proposal_run(label: String, accept: bool) -> void:
 	await _boot(label)
-	_t.main.opr_army_manager.rules_automation = RulesAutomation.Level.MANUAL
+	_t.seed_room([], RulesAutomation.Level.MANUAL)
 	_guest.wire.clear()
 	var local := _local(label)
 	var other := 3 - local

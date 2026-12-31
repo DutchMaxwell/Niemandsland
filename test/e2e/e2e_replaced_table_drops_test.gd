@@ -26,6 +26,8 @@ func after_test() -> void:
 ## A table of Mine (player 1) and Foe (player 2) 8 in apart, saved to SAVE.
 func _table(seat: String) -> void:
 	_t = await SkirmishTable.boot(self, seat)
+	if seat == "O":
+		_t.seed_room([], RulesAutomation.Level.AUTOMATIC)
 	_t.unit("gf", 2, "Foe", 1, 12, 8.0, 0.0, BLADE)
 	_t.unit("gf", 1, "Mine", 1, 12, 0.0, 0.0, BLADE)
 	for unit: GameUnit in _t.main.opr_army_manager.get_all_game_units():
