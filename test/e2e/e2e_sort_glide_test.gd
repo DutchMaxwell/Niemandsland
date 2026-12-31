@@ -349,15 +349,15 @@ func test_a_new_table_starts_at_no_sort(host: bool, test_parameters := [[false],
 	assert_bool(_foe().models[1].is_alive).override_failure_message("the wound on the new table does not count").is_false()
 
 
-## A Reanimation that crosses the sort of another player: the sort has healed and placed everybody, but the marks of the round stay as at the
-## table of its player.
-func test_a_reanimation_keeps_its_marks() -> void:
+## A Reanimation that crosses the sort of another player: the sort has healed and placed everybody and wiped the marks of the round, as it
+## does at the table of its player.
+func test_a_reanimation_from_before_the_sort_brings_nothing() -> void:
 	await _table()
 	_t.real_net().peer_to_slot = {1: 1, 2: 2}
 	await _on_its_way(1)
 	_arrives(2, {"t": "rpc", "p": {"m": "sync_reanimation", "a": [_foe().unit_id, 2, [[_foe().unit_id, 0, 1, _homes()[0] + AWAY]]]}, "n": ["room", 1]})
-	assert_array(["reanimated_round", "activation_started_round"].map(func(k: String) -> int: return int(_foe().unit_properties.get(k, 0)))) \
-		.is_equal([2, 2])
+	for key: String in ["reanimated_round", "activation_started_round"]:
+		assert_bool(_foe().unit_properties.has(key)).override_failure_message(key).is_false()
 	assert_array((await _at_rest()).map(func(p: Array) -> Vector3: return p[0])).is_equal(_homes())
 
 
