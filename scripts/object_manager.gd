@@ -2227,6 +2227,7 @@ func leave_rest(token: Array) -> void:
 
 
 ## What `read` finds while held pieces stand where they rest (centre and facing); glides stand home.
+## The read must not free a node.
 func read_at_rest(read: Callable, include_local := false) -> Variant:
 	var token := enter_rest(include_local)
 	var found: Variant = read.call()

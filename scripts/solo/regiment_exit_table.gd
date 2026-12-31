@@ -32,10 +32,15 @@ static func is_block(army: OPRArmyManager, unit: GameUnit) -> bool:
 	return AiActRecorder.rules_epoch >= AiActRecorder.EPOCH_AOFR_BLOCK_MOVE and ranked
 
 
-## Where the transport's base lies. A destroyed one is already parked beside the table and remembers its last place on it.
-static func carrier_place(transport: GameUnit) -> Vector3:
+## Where the transport's base rests. A living one reads through `main.object_manager` with local drags at rest;
+## a destroyed one is already parked beside the table and remembers its last place on it.
+static func carrier_place(transport: GameUnit, main = null) -> Vector3:
 	var model := _carrier(transport)
-	return model.node.global_position if model.is_alive else (model.node.get_meta("revive_transform", model.node.global_transform) as Transform3D).origin
+	if model == null:
+		return Vector3.ZERO
+	if not model.is_alive:
+		return (model.node.get_meta("revive_transform", model.node.global_transform) as Transform3D).origin
+	return main.object_manager.rest_of(model.node, true) if main != null and main.object_manager != null else model.node.global_position
 
 
 static func _carrier(transport: GameUnit) -> ModelInstance:
@@ -65,7 +70,7 @@ static func no_room(main, unit: GameUnit, transport: GameUnit, toward := Vector3
 static func first_spot(main, unit: GameUnit, transport: GameUnit, toward := Vector3.INF) -> Dictionary:
 	if main == null or not is_block(main.opr_army_manager, unit) or _carrier(transport) == null:
 		return {}
-	var from := carrier_place(transport)
+	var from := carrier_place(transport, main)
 	var yaw: float = main.opr_army_manager.regiments[unit.unit_id].tray.global_rotation.y
 	var fronts := [yaw, yaw + PI / 2]
 	if toward != Vector3.INF:
@@ -88,7 +93,7 @@ static func stand(main, unit: GameUnit, transport: GameUnit, toward := Vector3.I
 static func put(main, unit: GameUnit, transport: GameUnit, spot: Dictionary) -> Array:
 	var tray := main.opr_army_manager.regiments[unit.unit_id].tray as RegimentTray
 	tray.global_rotation.y = spot["query"]["yaw"]
-	tray.global_position = Vector3(spot["at"].x, carrier_place(transport).y, spot["at"].y)
+	tray.global_position = Vector3(spot["at"].x, carrier_place(transport, main).y, spot["at"].y)
 	return (spot["query"]["slots"] as Array).map(func(s: Array) -> Vector3: return tray.to_global(Vector3(s[0], 0.0, s[1])))
 
 
@@ -98,7 +103,7 @@ static func query(main, unit: GameUnit, transport: GameUnit, yaw: float, at := V
 	if block == null or not is_instance_valid(block.tray) or _carrier(transport) == null:
 		return {}
 	# The carrier's footprint as it lies: in a forced exit it stays in the way, also when the transport is destroyed.
-	var lies := carrier_place(transport)
+	var lies := carrier_place(transport, main)
 	var carrier: Array = [lies.x, lies.z] + (main._judged_base(_carrier(transport)) as Array).slice(2)
 	var shaped: bool = carrier[4] > 0.0   # an oval or a square base has its own half width and depth
 	var tray := block.tray as RegimentTray

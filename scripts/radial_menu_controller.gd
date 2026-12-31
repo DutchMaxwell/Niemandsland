@@ -3145,6 +3145,9 @@ func _begin_disembark_ghost(unit: GameUnit) -> void:
 	var t_shape := SeparationChecker.shape_for_model(t_model)
 	var t_r: float = t_shape.bounding_radius() if t_shape != null else SeparationChecker.DEFAULT_BASE_RADIUS_M
 	var zone_m: float = OPRArmyManager.DISEMBARK_ZONE_IN * 0.0254 + t_r
+	var main_node := _exit_main()
+	var om: Node = main_node.object_manager if main_node != null else null
+	var rest: Array = om.enter_rest(true) if om != null else []
 	var blockers: Array = []
 	for g in army_manager.get_all_game_units():
 		var gu := g as GameUnit
@@ -3156,13 +3159,14 @@ func _begin_disembark_ghost(unit: GameUnit) -> void:
 				var s2 := SeparationChecker.shape_for_model(mi2)
 				blockers.append({"p": mi2.node.global_position,
 					"r": (s2.bounding_radius() if s2 != null else SeparationChecker.DEFAULT_BASE_RADIUS_M)})
+	if om != null:
+		om.leave_rest(rest)
 	var bounds := Rect2(-1000.0, -1000.0, 2000.0, 2000.0)
-	var main_node := get_node_or_null("/root/Main")
 	if main_node != null and main_node.get("table") != null:
 		var w: float = main_node.table.table_size.x * 0.3048
 		var dd: float = main_node.table.table_size.y * 0.3048
 		bounds = Rect2(-w / 2.0, -dd / 2.0, w, dd)
-	var zone_c: Vector3 = t_model.node.global_position
+	var zone_c := RegimentExitTable.carrier_place(tr, main_node)
 	var ghost := PlacementGhost.new()
 	add_child(ghost)
 	ghost.begin(shape, PlacementGhost.circle_zone(zone_c, zone_m), blockers, bounds,
@@ -3202,6 +3206,10 @@ func _hang_block(unit: GameUnit, tr: GameUnit) -> void:
 		_disembark_unit(unit)
 
 
+func _exit_main() -> Node:
+	return get_parent() if get_parent() != null and "object_manager" in get_parent() else get_node_or_null("/root/Main")
+
+
 ## `override_spots`: where loose models were placed. `judged`: where the player placed a block, the core's answer (`RegimentExitTable.judge`).
 ## A block never takes the spots of loose models.
 func _disembark_unit(unit: GameUnit, override_spots: Array = [], judged := {}) -> void:
@@ -3215,7 +3223,7 @@ func _disembark_unit(unit: GameUnit, override_spots: Array = [], judged := {}) -
 	if not _transport_activation_open(unit, "disembark"):
 		return
 	if RegimentExitTable.is_block(army_manager, unit):
-		var main_node := get_node_or_null("/root/Main")
+		var main_node := _exit_main()
 		override_spots = RegimentExitTable.leave(main_node, unit, tr) if judged.is_empty() else RegimentExitTable.put(main_node, unit, tr, judged)
 		if override_spots.is_empty():
 			return
@@ -3415,7 +3423,8 @@ func _offer_spill_ghost(transport: GameUnit, unit: GameUnit) -> void:
 			break
 	if t_model == null:
 		return
-	var anchor: Vector3 = t_model.node.global_position if t_model.is_alive or not t_model.node.has_meta("revive_transform") else (t_model.node.get_meta("revive_transform") as Transform3D).origin
+	var main_node := _exit_main()
+	var anchor := RegimentExitTable.carrier_place(transport, main_node)
 	var t_shape := SeparationChecker.shape_for_model(t_model)
 	var t_r: float = t_shape.bounding_radius() if t_shape != null else SeparationChecker.DEFAULT_BASE_RADIUS_M
 	var centroid := Vector3.ZERO
@@ -3425,6 +3434,8 @@ func _offer_spill_ghost(transport: GameUnit, unit: GameUnit) -> void:
 	for i in nodes.size():
 		var n := nodes[i] as Node3D
 		(shape[i] as Dictionary)["off"] = Vector2(n.global_position.x - centroid.x, n.global_position.z - centroid.z)
+	var om: Node = main_node.object_manager if main_node != null else null
+	var rest: Array = om.enter_rest(true) if om != null else []
 	var blockers: Array = []
 	for g in army_manager.get_all_game_units():
 		var gu := g as GameUnit
@@ -3435,7 +3446,8 @@ func _offer_spill_ghost(transport: GameUnit, unit: GameUnit) -> void:
 			if mi2.node != null and is_instance_valid(mi2.node) and not bool(mi2.node.get_meta("embarked", false)):
 				var s2 := SeparationChecker.shape_for_model(mi2)
 				blockers.append({"p": mi2.node.global_position, "r": (s2.bounding_radius() if s2 != null else SeparationChecker.DEFAULT_BASE_RADIUS_M)})
-	var main_node := get_node_or_null("/root/Main")
+	if om != null:
+		om.leave_rest(rest)
 	var tsize: Vector2 = (main_node.table.table_size * 0.3048) if main_node != null and main_node.get("table") != null else Vector2(2000.0, 2000.0)
 	var bounds := Rect2(-tsize.x / 2.0, -tsize.y / 2.0, tsize.x, tsize.y)
 	var state := {"done": false, "pos": []}
