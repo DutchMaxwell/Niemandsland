@@ -203,6 +203,78 @@ func test_a_landing_at_the_start_counts_after_the_link_was_lost() -> void:
 	assert_dict(CoreActivation.bands(_t.main, _unit("Mine"))).is_equal({"advance": 0.0, "rush": 6.0, "charge": 6.0})
 
 
+## Mine has begun and walked when Sort Table sends everybody home, at the table of `who`.
+func _sorted_under_mine(who: String) -> Array:
+	await _table()
+	var home := _unit("Mine").models.map(func(m: ModelInstance) -> Vector2:
+		return Vector2(m.import_position.x, m.import_position.z).snapped(Vector2(0.0001, 0.0001)))
+	assert_bool(await _t.start(_unit("Mine"))).is_true()
+	await _walk(-5.0)
+	if who == "host":   # this table is the host's now, and it knows the guest's start
+		CoreActivation.reset_all(_t.main)
+		_as_host(_told())
+	elif who == "alone":
+		_t.net.active = false
+	_t.main.object_manager.sort_table(false)
+	await get_tree().create_timer(2.0).timeout
+	assert_array(_at("Mine")).override_failure_message("fixture: not sorted").is_equal(home)
+	return home
+
+
+## Sort Table is the state of the import: no activation is open any more. The host does not wait for the end of a guest's, and when the
+## guest's link is lost nothing puts the unit back at where it had begun.
+func test_a_sort_ends_a_guests_activation_at_the_host() -> void:
+	var home: Array = await _sorted_under_mine("host")
+	assert_dict(CoreActivation.told_start(1)).override_failure_message("the host waits for its end").is_empty()
+	await CoreActivation.settle_cut(_t.main, 1, true)
+	await _t.runner.simulate_frames(5)
+	assert_array(_at("Mine")).override_failure_message("the sort is undone:\n" + _log()).is_equal(home)
+
+
+## The guest's own table after that sort: the link is lost and comes back, and the unit stays at home. It begins anew with its whole move.
+func test_a_sort_ends_the_guests_own_activation() -> void:
+	var home: Array = await _sorted_under_mine("guest")
+	await _rejoin(_host_table(_told()))
+	assert_array(_at("Mine")).override_failure_message("the sort is undone:\n" + _log()).is_equal(home)
+	assert_int(_said("Mine" + AGAIN)).override_failure_message(_log()).is_equal(0)
+	assert_bool(await _t.start(_unit("Mine"))).override_failure_message(_log()).is_true()
+	assert_dict(CoreActivation.bands(_t.main, _unit("Mine"))).is_equal({"advance": 6.0, "rush": 12.0, "charge": 12.0})
+
+
+## One table for everybody: Cancel does not walk the unit back to where it had begun before the sort.
+func test_a_sort_leaves_nothing_to_cancel() -> void:
+	var home: Array = await _sorted_under_mine("alone")
+	assert_bool(CoreActivation.session_open(_unit("Mine").unit_id)).override_failure_message("still open").is_false()
+	assert_str(_t.main.undo_manager.undo()).override_failure_message("Ctrl+Z takes back a step of it").is_empty()
+	CoreActivation.cancel(_t.main, _unit("Mine"))
+	await _t.runner.simulate_frames(5)
+	assert_array(_at("Mine")).override_failure_message("the sort is undone:\n" + _log()).is_equal(home)
+	for key in ["activation_started_round", "moved_round", "act_moved_round"]:
+		assert_bool(_unit("Mine").unit_properties.has(key)).override_failure_message(key + " stands").is_false()
+
+
+## A guest had not seen the sort when it wrote these words, and the host has sorted when they come in: none of them brings anything back.
+func test_words_from_before_the_sort_bring_nothing_back(word: String, test_parameters := [["start"], ["mark"], ["end"]]) -> void:
+	await _table()
+	assert_bool(await _t.start(_unit("Mine"))).is_true()
+	await _walk(-5.0)
+	var mine := _unit("Mine")
+	var said: Array = {"start": _told(), "mark": [["rpc", {"m": "sync_unit_property", "a": [mine.unit_id, "moved_round", 1]}]],
+		"end": [["rpc", {"m": "sync_unit_activation", "a": [mine.unit_id, true, 1, 1]}]]}[word]
+	if word == "start":
+		said = said.map(func(start: Dictionary) -> Array: return ["activation_start", start["p"]])
+	CoreActivation.reset_all(_t.main)
+	_t.net.is_host = true
+	_t.main.object_manager.sort_table(false)
+	_t.net.table_number.sorts += 1
+	for m: Array in said:
+		_t.net._on_raw_command(1, MPCommand.encode(m[0], 1, m[1], _t.net.table_number.wire()))
+	await _t.runner.simulate_frames(5)
+	assert_dict(CoreActivation.told_start(1)).override_failure_message("the host waits for its end").is_empty()
+	assert_bool(mine.is_activated).override_failure_message("activated").is_false()
+	assert_bool(mine.unit_properties.has("moved_round")).override_failure_message("moved").is_false()
+
+
 ## The guest's game was closed and opened again: it remembers nothing, the host does.
 func _closed(starts: Array) -> void:
 	var state := _host_table(starts)

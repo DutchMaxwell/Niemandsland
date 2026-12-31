@@ -34,6 +34,30 @@ var models: Array[ModelInstance] = []
 ## }
 var unit_properties: Dictionary = {}
 
+## The marks of the round among them: what the unit has done, or what has been rolled or picked for it, in the round they name. They cross
+## the wire (`NetworkManager.is_syncable_unit_property`), and Sort Table wipes them.
+const ROUND_MARKS: PackedStringArray = [
+	"ambush_arrived_round",         # the round a unit arrived from Ambush / Reinforcement (int): the seize lock and the arrival bonuses read it
+	"moved_round",                  # the round the unit last moved (int): Entrenched / Artillery read the TARGET's stamp
+	"act_moved_round",              # the round the unit last moved in its OWN activation (int): the 3.6.1 not-moved rules read it
+	"ravage_round", "regenerative_strength_round", "mind_control_moved_round", "dash_round", "delayed_action_round",   # the round of its last use (int; once per round)
+	"reckless_ap_round", "reckless_backfire_round",   # Reckless Piercing: the round its weapons carry AP(+1), and the round enemies carry AP(+1) against it (int)
+	"retreating_strike_round",      # The round this unit spent Retreating Strike (int)
+	"hit_and_run_round", "strafe_round", "shot_round", "fought_round",
+	"fired_round",                  # the round in which this member of a joined unit fired (int): his own step after a shot
+	"activated_via_coordinate", "disembarked_round", "exit_move_round", "reanimated_round", "activation_started_round",
+	"morale_owed",                  # [round, models, wounds, seat] before the first wounds of `seat`'s open action (CoreActivation.settle_cut)
+	"spawn_offered_round", "versatile_pick", "versatile_pick_round",
+	"spotted_round", "vs_mark_round", "piercing_spot_round", "reckless_rolled_round",
+	"start_landing",                # an Ethereal landing as the activation began, {round, from: [x, z], to: [x, z], who: [unit id]}: the two ends of its jump, in metres; who = which of a joined unit
+	"bounding_roll",                # {round, in, rule}: the inches rolled at the unit's activation start this round (in: a number, or {unit id: inches})
+	"dangerous_morale_pending",     # M16: {round, before: [alive, wounds], own} for the deferred Dangerous-wound morale
+	"dangerous_morale_taken",       # M16: the round the activation's final Dangerous-wound morale was taken (int)
+	"reinforcement_due_round",      # the round a sacrificed unit's copy is due (int; null = kept)
+]
+## Those that stay on the table that wrote them: a stamp of the round, and what a landing leaves for its activation.
+const OWN_ROUND_MARKS: PackedStringArray = ["utility_buff_round", "teleport_used_this_activation", "teleport_activation", "teleport_to"]
+
 # ===== Activation State =====
 
 ## Whether this unit has activated this round
@@ -369,10 +393,8 @@ func reset_to_import_state() -> void:
 	is_fatigued = false
 	is_shaken = false
 	activation_round = 0
-	unit_properties.erase("activated_via_coordinate")
-
-	# Reset caster points
-	reset_caster_points()
+	for mark: String in ROUND_MARKS + OWN_ROUND_MARKS:
+		unit_properties.erase(mark)
 
 	# Reset each model
 	for model in models:
@@ -386,6 +408,7 @@ func reset_to_import_state() -> void:
 		if model.node and is_instance_valid(model.node):
 			model.node.visible = true
 			model.node.set_meta("deleted", false)
+	initialize_caster_points()   # last, and as at the import: a Caster Group's income counts its living models
 
 
 # ===== Caster Points Methods =====
