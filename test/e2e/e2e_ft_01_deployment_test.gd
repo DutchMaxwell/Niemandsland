@@ -134,6 +134,22 @@ func test_a_scout_placed_before_the_others_stands_with_a_warning(timeout := 1200
 	assert_int(_order_lines().size()).override_failure_message("only the Scout broke it: %s" % [_t.lines]).is_equal(1)
 
 
+## A player's real placement drag from tray to (x_in, z_in): the drop door records the take-back too.
+func _drag_drop(u: GameUnit, x_in: float, z_in: float) -> void:
+	var om = _t.main.object_manager
+	var m := u.models[0] as ModelInstance
+	om._deselect_all()
+	om._add_to_selection(m.node)
+	var cam: Camera3D = _t.main.get_viewport().get_camera_3d()
+	var from: Vector3 = m.node.global_position
+	om._start_dragging(cam.unproject_position(Vector3(from.x, 0.0, from.z)))
+	om._update_drag(cam.unproject_position(Vector3(x_in * INCH, 0.0, z_in * INCH)))
+	await _t.runner.simulate_frames(1)
+	om._stop_dragging()
+	await _t.runner.simulate_frames(3)
+	await _t.main.get_tree().create_timer(0.3).timeout
+
+
 func _scout_warning_count() -> int:
 	return _t.count("\u26a0 Pathfinders is a Scout placed while")
 
@@ -161,7 +177,7 @@ func test_a_deployment_load_forgets_the_placed_scout(timeout := 120000) -> void:
 	var sc := _t.unit("gff", 1, "Pathfinders", 1, 1, 0.0, 0.0, {}, ["Scout"])
 	(sc.models[0] as ModelInstance).node.global_position = TRAY + Vector3(0, 0, 0.5)
 	_save()
-	await _drop(sc, 0.0, -14.0)
+	await _drag_drop(sc, 0.0, -14.0)
 	assert_int(_scout_warning_count()).override_failure_message("the first early placement warns: %s" % [_t.lines]).is_equal(1)
 	await SoloHarness.load_file(_t.main, SAVE)
 	await E2EBoot.settle(get_tree())
@@ -169,7 +185,7 @@ func test_a_deployment_load_forgets_the_placed_scout(timeout := 120000) -> void:
 	var before := _scout_warning_count()
 	var loaded := _find_unit("Pathfinders")
 	assert_object(loaded).override_failure_message("the save holds the Scout").is_not_null()
-	await _drop(loaded, 0.0, -14.0)
+	await _drag_drop(loaded, 0.0, -14.0)
 	assert_int(_scout_warning_count()).override_failure_message("the early Scout on the loaded table warns again: %s" % [_t.lines]).is_equal(before + 1)
 
 
@@ -179,12 +195,12 @@ func test_a_second_deployment_load_forgets_the_placed_scout_again(timeout := 120
 	var sc := _t.unit("gff", 1, "Pathfinders", 1, 1, 0.0, 0.0, {}, ["Scout"])
 	(sc.models[0] as ModelInstance).node.global_position = TRAY + Vector3(0, 0, 0.5)
 	_save()
-	await _drop(sc, 0.0, -14.0)
+	await _drag_drop(sc, 0.0, -14.0)
 	for round_trip in 2:
 		await SoloHarness.load_file(_t.main, SAVE)
 		await E2EBoot.settle(get_tree())
 		var before := _scout_warning_count()
-		await _drop(_find_unit("Pathfinders"), 0.0, -14.0)
+		await _drag_drop(_find_unit("Pathfinders"), 0.0, -14.0)
 		assert_int(_scout_warning_count()).override_failure_message("load %d: the early Scout warns again: %s" % [round_trip + 1, _t.lines]).is_equal(before + 1)
 
 
@@ -193,11 +209,11 @@ func test_an_undone_scout_placement_warns_again(timeout := 120000) -> void:
 	var us := await _deploy("gff")
 	var sc := _t.unit("gff", 1, "Pathfinders", 1, 1, 0.0, 0.0, {}, ["Scout"])
 	(sc.models[0] as ModelInstance).node.global_position = TRAY + Vector3(0, 0, 0.5)
-	await _drop(sc, 0.0, -14.0)
+	await _drag_drop(sc, 0.0, -14.0)
 	assert_int(_scout_warning_count()).override_failure_message("the first early placement warns: %s" % [_t.lines]).is_equal(1)
 	_t.main._undo()
 	var before := _scout_warning_count()
-	await _drop(sc, 0.0, -14.0)
+	await _drag_drop(sc, 0.0, -14.0)
 	assert_int(_scout_warning_count()).override_failure_message("the early Scout warns again after the undo: %s" % [_t.lines]).is_equal(before + 1)
 
 

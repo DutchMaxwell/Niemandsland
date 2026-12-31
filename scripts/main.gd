@@ -16597,7 +16597,8 @@ func _on_trails_dropped(moves: Array, undoable: bool = false) -> void:
 				from_rot.append(float(r))
 			undo_manager.push(UndoManager.MoveTakebackAction.new(nodes, from_pos, from_rot,
 					int(tb["owner"]), str(unit_id), str(tb["name"]), drop_id,
-					move_trails, network_manager, battle_log, peer, tb["unit"] as GameUnit))
+					move_trails, network_manager, battle_log, peer, tb["unit"] as GameUnit,
+					Callable(self, "_forget_deploy_placement").bind(str(unit_id))))
 
 
 ## The GameUnit behind a dragged battlefield piece (model node or regiment tray) — the
@@ -19181,6 +19182,7 @@ func _clear_old_table_marks() -> void:
 		pinned_rulers.clear_all()
 	if battlefield_stains != null:
 		battlefield_stains.clear_all()
+	_deploy_down.clear()   # a replaced table counts its placements afresh
 
 
 ## RPC to sync game state to clients (mirrors save_manager.load_game() deserialization)
@@ -21719,6 +21721,11 @@ func _judged_base(mi: ModelInstance) -> Array:
 			float(gu.unit_properties.get("base_depth_mm", 25)) * 0.0005, mi.node.global_rotation.y, true]
 	return [p.x, p.z, SoloController.model_base_radius_m(mi), oval, shape.semi_x if oval else 0.0,
 		shape.semi_z if oval else 0.0, shape.yaw if oval else 0.0]
+
+
+## A placement taken back returns its unit to the tray: placing it again is its first placement again.
+func _forget_deploy_placement(unit_id: String) -> void:
+	_deploy_down.erase(unit_id)
 
 
 ## Warn and allow (29.11., #3864): a drop that puts a unit on the table for the first time this deployment and breaks the
