@@ -5577,17 +5577,6 @@ func _on_solo_deploy_pressed() -> void:
 		if not _deploy_human_units().any(func(u: GameUnit) -> bool: return u != null and not u.is_destroyed() and u.get_alive_count() > 0):
 			_solo_show_toast("Load at least one human army before deploying.")
 			return
-	# Seeded for reproducibility (solo convention); the seed lands in the console + battle log.
-	var seed_value: int = int(Time.get_unix_time_from_system()) % 100000
-	_solo_guide_begin(seed_value)
-	_solo_deploy_ui_show("Deployment roll-off: you and NACHTMAHR each roll one die. Roll higher to choose a table edge. %s" %
-		_solo_deploy_first_hint(),
-		"Roll off", _solo_deploy_roll_off)
-	_coop_bump_deploy_step(true)
-
-
-## A guide at its roll-off: nothing placed, the mission's markers laid out from `seed_value`.
-func _solo_guide_begin(seed_value: int) -> void:
 	# A new roll-off: no side is picked until the winner picks one (`_solo_deploy_begin_side`), and no unit stands deployed.
 	_solo_no_side_picked()
 	_vanguard.forget()
@@ -5595,6 +5584,8 @@ func _solo_guide_begin(seed_value: int) -> void:
 		terrain_overlay.set_deployment_axis("z")
 	var w: float = table.table_size.x * 0.3048
 	var d: float = table.table_size.y * 0.3048
+	# Seeded for reproducibility (solo convention); the seed lands in the console + battle log.
+	var seed_value: int = int(Time.get_unix_time_from_system()) % 100000
 	_solo_apply_mission_if_chosen(seed_value)   # BEFORE objectives is read — an armed mission may have just placed them
 	# The AI's zone edge is chosen AFTER the roll-off (winner picks a side — GF v3.5.1 p.6);
 	# _solo_deploy_begin_side builds the zone from the choice.
@@ -5612,6 +5603,10 @@ func _solo_guide_begin(seed_value: int) -> void:
 	_solo_deploy_fsm = {"phase": "rolloff", "human_turn": false,
 		"human_out": false, "objectives": objectives, "seed": seed_value, "w": w, "d": d,
 		"human_placed": {}, "outcome": []}
+	_solo_deploy_ui_show("Deployment roll-off: you and NACHTMAHR each roll one die. Roll higher to choose a table edge. %s" %
+		_solo_deploy_first_hint(),
+		"Roll off", _solo_deploy_roll_off)
+	_coop_bump_deploy_step(true)
 
 
 ## The player pressed "Roll off": their die lands in the tray and logs; after a short beat NACHTMAHR's die lands
@@ -5649,18 +5644,21 @@ func _solo_deploy_roll_off() -> void:
 	_log_rule_event(BattleLog.Category.GENERAL, "Deployment roll-off: %s %s %d to %d. The winner chooses a table edge. %s (%s) [seed %d]" % ["NACHTMAHR" if winner_is_ai else "you", "wins" if winner_is_ai else "win", ai_roll if winner_is_ai else you_roll, you_roll if winner_is_ai else ai_roll, _solo_deploy_first_hint("NACHTMAHR deploys first." if winner_is_ai else "You deploy first."), OPRApiClient.rules_cite(_solo_rules_system()), seed_value], winner_is_ai)
 	await _solo_after_roll_off()
 
-
-## The roll-off winner's choice: the computer makes it, the player is asked.
+## The roll-off winner's choice: the computer makes it, the player is asked. A loaded guide goes on from what was answered.
 func _solo_after_roll_off() -> void:
+	if _solo_deploy_fsm.has("ai_edge"):   # a loaded guide whose side is taken: the aura picks and on
+		await _solo_deploy_begin_side(str(_solo_deploy_fsm["ai_edge"]), true)
+		return
 	var winner_is_ai := bool(_solo_deploy_fsm["winner_is_ai"])
 	var you_roll := int(_solo_deploy_fsm["dice"][0])
 	var ai_roll := int(_solo_deploy_fsm["dice"][1])
+	var asks_role := _solo_mission_has_roles() and SoloController.mission_roles.is_empty()
 	if winner_is_ai:
-		if _solo_mission_has_roles():
+		if asks_role:
 			await _solo_roles_chosen(SoloController.roles_ai_pick(MissionCatalog.get_mission(_solo_mission_id)), you_roll, ai_roll, true)
 			return
 		await _solo_deploy_begin_side(SoloController.opposite_edge(_solo_human_edge()))
-	elif _solo_mission_has_roles():
+	elif asks_role:
 		_solo_deploy_ui_show("Roll-off %d:%d — YOU win.\nDo you attack or defend?" % [you_roll, ai_roll], "Attack", func() -> void: _solo_roles_chosen("attacker", you_roll, ai_roll), "Defend", func() -> void: _solo_roles_chosen("defender", you_roll, ai_roll))
 	else:
 		_solo_deploy_side_prompt(you_roll, ai_roll)
@@ -6049,7 +6047,7 @@ func _solo_deploy_pick_edge(edge: String) -> void:
 
 ## Build the zones from the chosen AI edge, queue the AI army (main + scout queues), set the
 ## reserves aside on BOTH sides, and start the MAIN phase with the roll-off winner's placement.
-func _solo_deploy_begin_side(ai_edge: Variant) -> void:
+func _solo_deploy_begin_side(ai_edge: Variant, loaded := false) -> void:   # loaded: the file holds the markers as they stand
 	_solo_note_drawn_sides()   # every pick ends here, the player's and NACHTMAHR's
 	var edge := ("neg_z" if bool(ai_edge) else "pos_z") if ai_edge is bool else str(ai_edge)
 	var ai_neg_z := edge == "neg_z"
@@ -6058,7 +6056,7 @@ func _solo_deploy_begin_side(ai_edge: Variant) -> void:
 		if str((choice as Dictionary).get("edge", "")) == edge:
 			legal = true
 			break
-	if legal and SoloController.edge_axis(edge) == "x":
+	if legal and SoloController.edge_axis(edge) == "x" and not loaded:
 		_solo_rotate_mission_markers_for_axis("x")
 	# The core sets the side up (P-4): the AI's strip at its edge, and on Sabotage/Demolition who owns the first /
 	# second edge marker (the side chosen at the roll-off, not slot order), written into the markers by the adapter.
@@ -6068,7 +6066,7 @@ func _solo_deploy_begin_side(ai_edge: Variant) -> void:
 	if setup.is_empty():
 		return   # fail closed (pushed): without the core's strip the AI queues nothing
 	var owners: PackedInt64Array = setup["marker_owners"]
-	if owners.size() == 2 and SoloController.mission_markers.size() >= 2 and battle_log != null:
+	if owners.size() == 2 and SoloController.mission_markers.size() >= 2 and battle_log != null and not loaded:
 		_log_rule_event(BattleLog.Category.GENERAL, "%s: %s owns the first-edge marker; %s owns the second-edge marker" % [
 			MissionCatalog.display_name(_solo_mission_id), ("NACHTMAHR" if owners[0] == 2 else "your side") if is_coop_table() else ("P%d" % owners[0]), ("NACHTMAHR" if owners[1] == 2 else "your side") if is_coop_table() else ("P%d" % owners[1])], true)
 	_solo_rapid_round_one_done = false   # a fresh game owes its round-1 Rapid Ambush beat again

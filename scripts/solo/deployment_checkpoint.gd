@@ -53,7 +53,7 @@ func restore(main: Node, saved: Variant) -> void:
 	var entry: Dictionary = saved if saved is Dictionary and _sound(saved) else {}
 	var guide: Dictionary = (entry.get("deploy_fsm", {}) as Dictionary).duplicate(true)
 	if str(guide.get("phase", "")) == "side" and guide.has("winner_is_ai") and guide.has("seed") and guide.has("dice"):
-		_ask_again(main, guide)
+		_go_on_after_the_roll_off(main, guide)
 		return
 	# Units left to drop and no queue: an earlier save of this kind. The set-up is started again.
 	if not str(guide.get("phase", "")) in _RESUMABLE or not guide.has("winner_is_ai") \
@@ -80,9 +80,7 @@ func restore(main: Node, saved: Variant) -> void:
 	main._redeploy_setup.restore(entry.get("redeploy", []) as Array)
 	var sc: SoloController = main.solo_controller
 	sc._redeploy_done = bool(entry.get("redeploy_done", false))
-	sc._deploy_objectives = []   # the markers of the loaded map, as the guide's start reads them
-	for o: Vector3 in (main.terrain_overlay.get_objectives() if main.terrain_overlay != null else []):
-		sc._deploy_objectives.append(Vector2(o.x, o.z))
+	sc._deploy_objectives = _markers_of(main)
 	sc._deploy_zone_of = {}
 	sc._deploy_zone_shapes_of = {}
 	for unit_id: String in entry["zones"]:
@@ -102,13 +100,20 @@ func restore(main: Node, saved: Variant) -> void:
 	main.sync_scout_phase_overlay()
 
 
-## Nothing is placed yet: the winner stands, and their choice (table edge, attack or defend) is made again.
-func _ask_again(main: Node, guide: Dictionary) -> void:
+## Nothing is placed yet. The table stands as the file holds it (markers, zone colours, roles, a side already taken) and
+## the guide goes on from the roll-off's winner: nothing is laid out or decided again.
+func _go_on_after_the_roll_off(main: Node, guide: Dictionary) -> void:
 	main._ensure_solo_controller()
-	main._solo_guide_begin(int(guide["seed"]))
-	main._solo_deploy_fsm.merge({"phase": "side", "winner_is_ai": guide["winner_is_ai"], "dice": guide["dice"]}, true)
+	main._solo_deploy_fsm = guide.merged({"objectives": _markers_of(main), "w": main.table.table_size.x * 0.3048,
+		"d": main.table.table_size.y * 0.3048, "outcome": []}, true)
 	main._coop_bump_deploy_step(true)
 	main._solo_after_roll_off()
+
+
+## The markers that stand on the loaded table, on the plane.
+func _markers_of(main: Node) -> Array:
+	var standing: Array = main.terrain_overlay.get_objectives() if main.terrain_overlay != null else []
+	return standing.map(func(o: Vector3) -> Vector2: return Vector2(o.x, o.z))
 
 
 ## A phased mission: neither the file nor the table keeps the open phase's gates and its drawn zone.
