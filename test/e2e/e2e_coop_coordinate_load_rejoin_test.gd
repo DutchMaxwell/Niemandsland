@@ -2,14 +2,17 @@ extends GdUnitTestSuite
 ## E2E — Online co-op Coordinate hand-off across load and guest rejoin.
 ## Proves:
 ## 1. Host hands off via Coordinate to a host unit (1 owed reply); guest rejoins and receives
-##    sync_game_state -> guest keeps pending_replies == 1, restores the Coordinate hold so other
-##    units are blocked locally, and clears the hold when the host later revokes or spends the mark.
-## 2. Guest hands off via Coordinate to a guest unit, rejoins, and undoes the bearer -> both host
-##    and guest cancel the hold, clear the Coordinate mark, and drop the owed reply back to 0.
-## 3. Guest starts its Coordinate receiver, host saves mid-activation and reloads online with the
-##    same seats -> host restores the hold on the guest's receiver and does not fire the AI reply
-##    before the receiver ends, then pays exactly 1 AI reply when it ends.
-## 4. Two-human room without an AI seat still zeroes pending_replies on sync_game_state.
+##    sync_game_state -> guest keeps pending_replies == 1, restores the Coordinate hold and bearer,
+##    and clears both when the receiver ends normally over the real activation message.
+## 2. Host hands off A to B, guest rejoins before B acts, B ends normally, computer answers, and
+##    host later unticks A without any guest polling in between -> B keeps its Coordinate stamp
+##    equally on both tables.
+## 3. Guest hands off via Coordinate to a guest unit, rejoins, and undoes the bearer -> both host
+##    and guest cancel the hold, clear the Coordinate mark, and drop pending_replies to 0 on both.
+## 4. Guest starts its Coordinate receiver via the real radial door, host saves mid-activation and
+##    reloads online with the same seats -> host restores the hold on the guest's receiver without
+##    spending the reply early, then pays exactly 1 AI reply when the guest ends its receiver.
+## 5. Two-human room without an AI seat still zeroes pending_replies on sync_game_state.
 
 const E2EBoot := preload("res://test/e2e/e2e_boot.gd")
 const ParityTable := preload("res://test/parity/parity_table.gd")
@@ -282,10 +285,61 @@ func test_guest_rejoin_during_host_coordinate_keeps_hold_and_pending_replies() -
 		"rejoined co-op guest must restore host's Coordinate bearer").is_equal(g_bearer.get_instance_id())
 	assert_bool(Facade.coordinate_hold_active(gmain)).is_true()
 
-	# If host later revokes the mark (e.g. bypassed/cancelled), guest's restored hold clears cleanly.
-	g_recv.unit_properties.erase("activated_via_coordinate")
-	assert_bool(Facade.coordinate_hold_active(gmain)).override_failure_message(
-		"revoked activated_via_coordinate mark must clear guest's restored hold").is_false()
+	# Spend B by its real activation on the host: both tables clear the hold and mirror 0 owed replies.
+	await Facade.end_activation_via_radial(hmain, gmain, h_recv)
+	for _i in 40:
+		if not Facade.ai_busy(hmain) and Facade.pending_replies(hmain) == 0:
+			break
+		await E2EBoot.settle(get_tree(), 2)
+	await E2EBoot.settle(get_tree(), 6)
+	assert_bool(g_recv.is_activated).is_true()
+	assert_bool(g_recv.was_activated_via_coordinate()).is_true()
+	assert_int(Facade.coordinate_hold_id(gmain)).is_equal(0)
+	assert_int(Facade.coordinate_bearer_id(gmain)).is_equal(0)
+	assert_int(Facade.pending_replies(hmain)).is_equal(0)
+	assert_int(Facade.pending_replies(gmain)).override_failure_message(
+		"guest must mirror pending_replies == 0 after receiver ends and computer answers").is_equal(0)
+
+
+func test_bearer_undo_after_spent_receiver_keeps_stamp_on_rejoined_guest() -> void:
+	var pair := await _boot_pair(true)
+	var hmain: Node = pair["hmain"]
+	var gmain: Node = pair["gmain"]
+	var hnet: WiredNet = pair["hnet"]
+	var h_bearer := _unit(hmain, 1, "u_h_bearer", "HostBearer", -20.0, 0.0, ["Coordinate"])
+	var h_recv := _unit(hmain, 1, "u_h_recv", "HostRecv", -20.0, 6.0)
+	_unit(hmain, 2, "u_g_other", "GuestSquad", -20.0, -10.0)
+	_unit(hmain, 3, "u_ai_1", "NachtOne", 20.0, 0.0)
+	_unit(hmain, 3, "u_ai_2", "NachtTwo", 20.0, 6.0)
+
+	# Host hands off A to B; guest rejoins before B acts.
+	h_bearer.activate(1)
+	await Facade.coordinate_pick(hmain, h_bearer, h_recv)
+	await E2EBoot.settle(get_tree(), 4)
+	await Facade.receive_game_state(gmain, await _pull_state(hmain, hnet))
+	await E2EBoot.settle(get_tree(), 4)
+	var g_recv: GameUnit = _find_unit(gmain, "u_h_recv", "HostRecv")
+	assert_object(g_recv).is_not_null()
+
+	# B finishes normally, computer replies, round stays open (GuestSquad still unactivated).
+	# Deliberately DO NOT poll guest's hold through the facade between B's End and A's undo.
+	await Facade.end_activation_via_radial(hmain, gmain, h_recv)
+	for _i in 40:
+		if not Facade.ai_busy(hmain) and Facade.pending_replies(hmain) == 0:
+			break
+		await E2EBoot.settle(get_tree(), 2)
+	await E2EBoot.settle(get_tree(), 6)
+	assert_int(hmain.opr_army_manager.current_round).is_equal(1)
+
+	# Host unticks A's Activated marker over the real wire: B's Coordinate stamp must stay equal on both tables.
+	await Facade.toggle_activation_via_radial(hmain, gmain, h_bearer)
+	await E2EBoot.settle(get_tree(), 6)
+	assert_bool(h_bearer.is_activated).is_false()
+	assert_bool(h_recv.was_activated_via_coordinate()).override_failure_message(
+		"host must keep Coordinate stamp on already-spent receiver after later bearer undo").is_true()
+	assert_bool(g_recv.was_activated_via_coordinate()).override_failure_message(
+		"rejoined guest must keep Coordinate stamp on already-spent receiver equal to host after bearer undo").is_true()
+	assert_int(Facade.coordinate_hold_id(gmain)).is_equal(0)
 	assert_int(Facade.coordinate_bearer_id(gmain)).is_equal(0)
 
 
@@ -317,36 +371,49 @@ func test_guest_rejoin_during_guest_coordinate_restores_bearer_so_undo_cancels_b
 	assert_int(Facade.coordinate_bearer_id(gmain)).override_failure_message(
 		"rejoined co-op guest must restore coordinate_bearer id for undo cancellation").is_equal(gr_bearer.get_instance_id())
 
-	# Guest undoes bearer activation after rejoin: both tables clear the hold and mark; host clears reply debt.
-	gmain.radial_menu_controller.card_toggle_activation(gr_bearer)
+	# Guest undoes bearer activation after rejoin: both tables clear the hold, mark, and owed reply.
+	await Facade.toggle_activation_via_radial(gmain, hmain, gr_bearer)
 	await E2EBoot.settle(get_tree(), 6)
 	assert_bool(gr_recv.was_activated_via_coordinate()).is_false()
 	assert_bool(Facade.coordinate_hold_active(gmain)).is_false()
 	assert_bool(g_recv.was_activated_via_coordinate()).is_false()
 	assert_bool(Facade.coordinate_hold_active(hmain)).is_false()
 	assert_int(Facade.pending_replies(hmain)).is_equal(0)
+	assert_int(Facade.pending_replies(gmain)).override_failure_message(
+		"guest must also mirror pending_replies == 0 after bearer undo cancels the hand-off").is_equal(0)
 
 
 func test_host_saves_after_guest_receiver_starts_and_reloads_keeping_hold_and_one_reply() -> void:
 	var pair := await _boot_pair(true)
 	var hmain: Node = pair["hmain"]
+	var gmain: Node = pair["gmain"]
+	var hnet: WiredNet = pair["hnet"]
 	_unit(hmain, 1, "u_h_other", "HostSquad", -20.0, -10.0)
 	var g_bearer := _unit(hmain, 2, "u_g_bearer", "GuestBearer", -20.0, 0.0, ["Coordinate"])
 	var g_recv := _unit(hmain, 2, "u_g_recv", "GuestRecv", -20.0, 6.0)
 	_unit(hmain, 3, "u_ai_1", "NachtOne", 20.0, 0.0)
 	_unit(hmain, 3, "u_ai_2", "NachtTwo", 20.0, 6.0)
 
-	# Guest hands off to GuestRecv; guest starts GuestRecv so host records start snapshot; host saves before End.
+	# Sync table to guest, hand off to GuestRecv, and let the GUEST start GuestRecv via the real radial door.
 	await Facade.receive_coordinate(hmain, {"nr": 1, "unit": g_bearer.unit_id, "receiver": g_recv.unit_id, "round": 1}, 42)
 	await E2EBoot.settle(get_tree(), 4)
-	hmain.save_manager.note_activation_start(g_recv.get_name(), g_recv.unit_id)
+	await Facade.receive_game_state(gmain, await _pull_state(hmain, hnet))
+	await E2EBoot.settle(get_tree(), 4)
+	var g_recv_on_guest: GameUnit = _find_unit(gmain, "u_g_recv", "GuestRecv")
+	assert_object(g_recv_on_guest).is_not_null()
+	await Facade.start_activation_via_radial(gmain, hmain, g_recv_on_guest)
+	await E2EBoot.settle(get_tree(), 6)
 	assert_int(hmain.save_manager.save_game(SAVE)).is_equal(OK)
 
-	# Host reloads online with the same seats: hold on GuestRecv stays active, AI does NOT act first.
+	# Host reloads online with the same seats and resyncs guest: hold on GuestRecv stays active, AI does NOT act first.
 	await SoloHarness.load_file(hmain, SAVE)
 	await E2EBoot.settle(get_tree(), 10)
+	await Facade.receive_game_state(gmain, await _pull_state(hmain, hnet))
+	await E2EBoot.settle(get_tree(), 4)
 	var reloaded_recv: GameUnit = _find_unit(hmain, "u_g_recv", "GuestRecv")
+	var guest_reloaded_recv: GameUnit = _find_unit(gmain, "u_g_recv", "GuestRecv")
 	assert_object(reloaded_recv).override_failure_message("reloaded host missing GuestRecv").is_not_null()
+	assert_object(guest_reloaded_recv).override_failure_message("resynced guest missing GuestRecv").is_not_null()
 	var ai_done := func() -> int:
 		return hmain.opr_army_manager.get_game_units_for_player(3).filter(func(u: GameUnit) -> bool: return u.is_activated).size()
 	assert_int(Facade.coordinate_hold_id(hmain)).override_failure_message(
@@ -355,13 +422,13 @@ func test_host_saves_after_guest_receiver_starts_and_reloads_keeping_hold_and_on
 	assert_int(ai_done.call()).override_failure_message(
 		"host must not spend owed AI reply before guest's Coordinate receiver acts").is_equal(0)
 
-	# Now guest's receiver ends: host pays exactly 1 AI reply (not 0, not 2).
-	reloaded_recv.activate(1)
-	await Facade.finish_human_activation(hmain, reloaded_recv)
+	# Now the GUEST starts and ends its own receiver after reload: host pays exactly 1 AI reply (not 0, not 2).
+	await Facade.end_activation_via_radial(gmain, hmain, guest_reloaded_recv)
 	await E2EBoot.settle(get_tree(), 10)
 	assert_int(ai_done.call()).override_failure_message(
 		"ending guest's Coordinate receiver after reload must pay exactly 1 AI reply").is_equal(1)
 	assert_int(Facade.pending_replies(hmain)).is_equal(0)
+	assert_int(Facade.pending_replies(gmain)).is_equal(0)
 
 
 func test_non_coop_room_still_zeroes_pending_replies_on_sync_game_state() -> void:

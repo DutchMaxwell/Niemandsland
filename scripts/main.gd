@@ -23487,6 +23487,8 @@ func _on_remote_activation_updated(game_unit: GameUnit) -> void:
 	if game_unit != null and not game_unit.is_activated:
 		_cancel_table_coordinate(game_unit)
 		_on_mark_taken_back(game_unit)
+	elif game_unit != null and game_unit.is_activated and not _turn_is_host() and not _solo_is_ai_unit(game_unit):
+		_solo_update_coordinate_hold(CoreActivation.acting(game_unit).get_instance_id())
 	if radial_menu_controller:
 		radial_menu_controller._update_activated_markers(game_unit)
 	# Marked Activated remotely = that unit's activation is done — its trails fade

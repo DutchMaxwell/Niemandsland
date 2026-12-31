@@ -13,7 +13,7 @@ static func wire_net(main: Node, net: Node) -> void:
 		["command_received", "_on_network_command"],
 		["remote_activation_updated", "_on_remote_activation_updated"],
 		["remote_round_advanced", "_on_remote_round_advanced"],
-		["remote_turn_state_received", "_on_remote_turn_state_received"],
+		["turn_state_received", "_on_turn_state_received"],
 		["remote_game_phase_changed", "_on_remote_game_phase_changed"],
 	]:
 		if net.has_signal(pair[0]) and main.has_method(pair[1]):
@@ -34,6 +34,10 @@ static func restore_net(main: Node, real_net: Node) -> void:
 
 static func pending_replies(main: Node) -> int:
 	return int(main._solo_pending_replies)
+
+
+static func ai_busy(main: Node) -> bool:
+	return bool(main._solo_ai_busy)
 
 
 static func coordinate_hold_id(main: Node) -> int:
@@ -74,3 +78,36 @@ static func finish_human_activation(main: Node, gu: GameUnit) -> void:
 
 static func set_pending_replies(main: Node, count: int) -> void:
 	main._solo_pending_replies = count
+
+
+static func start_activation_via_radial(acting: Node, other: Node, unit: GameUnit) -> void:
+	var a_name := acting.name
+	var o_name := other.name
+	other.name = "_OtherTable"
+	acting.name = "Main"
+	if not CoreActivation.session_open(unit.unit_id):
+		await acting.radial_menu_controller.card_start_activation(unit)
+	acting.name = a_name
+	other.name = o_name
+
+
+static func toggle_activation_via_radial(acting: Node, other: Node, unit: GameUnit) -> void:
+	var a_name := acting.name
+	var o_name := other.name
+	other.name = "_OtherTable"
+	acting.name = "Main"
+	await acting.radial_menu_controller.card_toggle_activation(unit)
+	acting.name = a_name
+	other.name = o_name
+
+
+static func end_activation_via_radial(acting: Node, other: Node, unit: GameUnit) -> void:
+	var a_name := acting.name
+	var o_name := other.name
+	other.name = "_OtherTable"
+	acting.name = "Main"
+	if not CoreActivation.session_open(unit.unit_id):
+		await acting.radial_menu_controller.card_start_activation(unit)
+	await acting.radial_menu_controller.card_toggle_activation(unit)
+	acting.name = a_name
+	other.name = o_name
