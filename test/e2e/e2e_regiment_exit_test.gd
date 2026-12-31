@@ -4,6 +4,7 @@ extends GdUnitTestSuite
 ## Real: the main scene, the list import, the embark and the core.
 
 const Boot := preload("res://test/e2e/e2e_boot.gd")
+const Transport := preload("res://test/support/transport_facade.gd")
 const INCH := 0.0254
 
 var _t: SkirmishTable
@@ -19,22 +20,74 @@ func after_test() -> void:
 	_wagon = null
 
 
-## Ten Guards in their two ranks are aboard a wagon at x = 10".
-func _aboard() -> void:
-	_t = await SkirmishTable.boot(self, "H")
+func _row(id: String, called: String, size: int, rules: Array, more := {}) -> Dictionary:
+	return {"id": id, "selectionId": id, "name": called, "size": size, "bases": {"square": "25"}, "rules": rules,
+		"loadout": [{"name": "Rifle", "range": 24, "attacks": 1, "count": size}]}.merged(more)
+
+
+## Ten Guards in their two ranks (with `hero` a joined Captain too) are aboard a wagon at x = 10". They belong to player 1, in the
+## seat "S" to the computer.
+func _aboard(seat := "H", hero := false) -> void:
+	_t = await SkirmishTable.boot(self, seat)
 	_t.need_epoch(AiActRecorder.EPOCH_AOFR_BLOCK_MOVE)
 	var armies: OPRArmyManager = _t.main.opr_army_manager
-	var army := await _t.import_data({"gameSystem": "aofr", "name": "Army 1", "units": [{"id": "guards",
-		"selectionId": "a", "name": "Guards", "size": 10, "bases": {"square": "25"}, "rules": []}]}, 1)
+	var side := 2 if seat == "S" else 1
+	var rows := [_row("guards", "Guards", 10, [])]
+	if hero:
+		rows.append(_row("captain", "Captain", 1, [{"name": "Hero"}], {"joinToUnit": "guards"}))
+	var army := await _t.import_data({"gameSystem": "aofr", "name": "Army 1", "units": rows}, side, side == 2)
 	_guards = armies.get_game_unit(army.units[0])
 	var loading := func(node: Node) -> bool: return node is LoadingOverlay
 	var deadline := Time.get_ticks_msec() + 5000
 	while get_tree().root.get_children().any(loading) and Time.get_ticks_msec() < deadline:
 		await get_tree().process_frame
 	await get_tree().create_timer(OPRArmyManager.TRAY_DROP_DURATION + 0.3).timeout
-	_wagon = _t.unit("aofr", 1, "Wagon", 1, 6, 10.0, 0.0, {}, ["Transport(11)"])
+	armies.game_phase = OPRArmyManager.GamePhase.PLAYING
+	_wagon = _t.unit("aofr", side, "Wagon", 1, 6, 10.0, 0.0, {}, ["Transport(11)"])
+	assert_int(_guards.get_attached_heroes().size()).is_equal(int(hero))
 	assert_bool(armies.set_unit_embarked(_guards, _wagon, true)).is_true()
 	await Boot.settle(get_tree(), 3)
+
+
+func _tray() -> RegimentTray:
+	return _t.main.opr_army_manager.regiments[_guards.unit_id].tray
+
+
+func _flat(p: Vector3) -> Vector2:
+	return Vector2(p.x, p.z)
+
+
+## The Guards get out in their own activation, as the player's button does it.
+func _get_out() -> void:
+	assert_bool(await _t.start(_guards)).override_failure_message("\n".join(_t.lines)).is_true()
+	_t.disembark(_guards)
+	await Boot.settle(get_tree(), 4)
+
+
+func _is_out() -> bool:
+	return _t.main.opr_army_manager.transport_of(_guards) == null
+
+
+## Every model has a seat of its own on the tray, in ranks of five.
+func _stands_ranked() -> void:
+	var tray := _tray()
+	var seats := _guards.get_alive_models_with_attached().map(func(m: ModelInstance) -> Vector2: return _flat(tray.to_local(m.node.global_position)) / INCH)
+	var said := "%s, tray %s" % [seats, tray.global_position / INCH]
+	var deep := 0.6 if seats.size() == 10 else 1.1
+	for i in seats.size():
+		assert_float(absf(seats[i].x)).override_failure_message(said).is_less(2.1)
+		assert_float(absf(seats[i].y)).override_failure_message(said).is_less(deep)
+		for k in i:
+			assert_float((seats[i] as Vector2).distance_to(seats[k])).override_failure_message(said).is_greater(0.95)
+
+
+## Containers on every field around the wagon: nobody finds room beside it.
+func _wall_in() -> void:
+	var overlay: Node3D = _t.main.terrain_overlay
+	var from := _carrier_at()
+	for x in range(-14, 15):
+		for z in range(-14, 15):
+			overlay.grid_cells[overlay.world_to_cell(Vector3(from.x + x * INCH, 0.0, from.y + z * INCH))] = overlay.TerrainType.CONTAINER
 
 
 func _ask(at := Vector2.INF) -> Dictionary:
@@ -68,27 +121,119 @@ func test_a_container_takes_the_spot_away() -> void:
 
 
 ## Getting out without a drag: the block stands where the core found room, two ranks of five behind the front it had,
-## and the board the activation goes on with carries that front.
-func test_the_block_that_got_out_stands_ranked_behind_its_front() -> void:
-	await _aboard()
-	var tray: RegimentTray = _t.main.opr_army_manager.regiments[_guards.unit_id].tray
+## and the board the activation goes on with carries that front. A joined Captain stands in the block.
+func test_the_block_that_got_out_stands_ranked_behind_its_front(hero: bool, test_parameters := [[false], [true]]) -> void:
+	await _aboard("H", hero)
+	var tray := _tray()
 	var yaw := tray.global_rotation.y
-	assert_bool(await _t.start(_guards)).override_failure_message("\n".join(_t.lines)).is_true()
-	_t.disembark(_guards)
-	await Boot.settle(get_tree(), 4)
-	var from := _carrier_at()
-	assert_float(Vector2(tray.global_position.x, tray.global_position.z).distance_to(from) / INCH).is_less(10.0)
+	await _get_out()
+	assert_bool(_is_out()).is_true()
+	assert_float(_flat(tray.global_position).distance_to(_carrier_at()) / INCH).is_less(10.0)
 	assert_float(tray.global_rotation.y).is_equal_approx(yaw, 0.01)
-	var local := _guards.get_alive_models().map(func(m: ModelInstance) -> Vector3: return tray.to_local(m.node.global_position) / INCH)
-	for p: Vector3 in local:
-		assert_float(absf(p.x)).override_failure_message(str(local)).is_less(2.1)
-		assert_float(absf(p.z)).override_failure_message(str(local)).is_less(0.6)
+	_stands_ranked()
 	var front: Vector3 = tray.core_pose().anchor
 	var session: Dictionary = CoreActivation._sessions[_guards.unit_id]
 	var seen: Dictionary = _t.main.solo_controller._core_node_ready().block_path(int(session.handle),
 		{"unit": _guards.unit_id, "mode": "advance", "trace": [], "half_m": Vector2(0.9, 0.6)})
 	var there: Vector3 = (seen.get("pose", {}) as Dictionary).get("anchor", Vector3.INF)
-	assert_float(Vector2(there.x - front.x, there.z - front.z).length() / INCH).override_failure_message(str(seen)).is_less(0.1)
+	assert_float(_flat(there).distance_to(_flat(front)) / INCH).override_failure_message(str(seen)).is_less(0.1)
+
+
+## The wagon drove 20" aside since they got in. A shot right after the exit goes by the front the block has now.
+func test_a_shot_after_the_exit_goes_by_the_new_front(ahead: bool, test_parameters := [[true], [false]]) -> void:
+	await _aboard()
+	_wagon.models[0].node.global_position += Vector3(-20.0 * INCH, 0.0, 0.0)
+	await _get_out()
+	var tray := _tray()
+	var target := _t.unit("aofr", 2, "Target", 1, 18, 0.0, 0.0, {"name": "Blade", "range_in": 0, "attacks": 1, "count": 1, "rules": []})
+	target.models[0].node.global_position = tray.global_position + tray.facing_dir() * (10.0 if ahead else -10.0) * INCH
+	await get_tree().physics_frame
+	var before := _t.lines.size()
+	await _t.aim(_guards, target)
+	var said := "\n".join(_t.lines.slice(before))
+	assert_bool(said.contains("Guards shoot")).override_failure_message(said).is_equal(ahead)
+
+
+## The computer's block turns its front to the enemy when it gets out: the rules leave the front open.
+func test_the_computers_block_gets_out_facing_the_enemy() -> void:
+	await _aboard("S")
+	_t.unit("aofr", 1, "Target", 1, 18, 30.0, 0.0)
+	var report: Dictionary = _t.main.solo_controller._act_disembark(_guards)
+	await Boot.settle(get_tree(), 4)
+	assert_bool(report.get("disembarked", false)).is_true()
+	assert_bool(_is_out()).is_true()
+	assert_float(_tray().facing_dir().x).is_greater(0.99)
+	assert_float(_flat(_tray().global_position).distance_to(_carrier_at()) / INCH).is_less(10.0)
+	_stands_ranked()
+
+
+## Nowhere room for the whole block: it stays aboard and its tray does not move. The player reads why.
+func test_a_block_without_room_stays_aboard(seat: String, test_parameters := [["H"], ["S"]]) -> void:
+	await _aboard(seat)
+	var before := _tray().global_transform
+	_wall_in()
+	if seat == "H":
+		await _get_out()
+		assert_str("\n".join(_t.lines)).contains("Guards stays inside Wagon")
+	else:
+		_t.unit("aofr", 1, "Target", 1, 18, 30.0, 0.0)
+		assert_bool(_t.main.solo_controller._act_disembark(_guards).get("disembarked", true)).is_false()
+	assert_bool(_is_out()).is_false()
+	assert_vector(_tray().global_transform.origin).is_equal(before.origin)
+	assert_float(_tray().global_rotation.y).is_equal_approx(before.basis.get_euler().y, 0.001)
+
+
+## The other table gets the block with its front in one message, and no model on its own.
+func test_the_partners_table_shows_the_same_block() -> void:
+	await _aboard("O")
+	_t.net.wire.clear()
+	await _get_out()
+	var calls: Array = _t.net.wire.filter(func(f: Dictionary) -> bool: return f.p is Dictionary and f.p.has("m")).map(func(f: Dictionary) -> Array: return [f.p.m, f.p.a])
+	var poses := calls.filter(func(c: Array) -> bool: return c[0] == "sync_regiment_pose" and c[1][0] == _guards.unit_id)
+	assert_array(poses).override_failure_message(str(calls)).has_size(1)
+	assert_array(calls.filter(func(c: Array) -> bool: return str(c[0]).begins_with("sync_move"))).is_empty()
+	var here := _tray().global_transform
+	_tray().global_transform = Transform3D(Basis(Vector3.UP, 1.0), Vector3.ZERO)
+	for m: ModelInstance in _guards.get_alive_models():
+		m.node.position = Vector3.ZERO
+	if not poses.is_empty():
+		_t.net.callv("sync_regiment_pose", poses[0][1])
+	assert_vector(_tray().global_position).is_equal_approx(here.origin, Vector3.ONE * 0.001)
+	assert_float(_tray().global_rotation.y).is_equal_approx(here.basis.get_euler().y, 0.001)
+	_stands_ranked()
+
+
+## A move taken back after the exit ends where the block got out, tray and models. A cancelled activation takes the exit back too.
+func test_the_way_back_ends_at_the_exit() -> void:
+	await _aboard()
+	await _get_out()
+	var tray := _tray()
+	var out := tray.global_transform
+	tray.global_position += Vector3(0.0, 0.0, 3.0 * INCH)
+	CoreActivation.reset_to_start(_t.main, _guards, "")
+	await Boot.settle(get_tree(), 2)
+	assert_vector(tray.global_position).is_equal_approx(out.origin, Vector3.ONE * 0.001)
+	_stands_ranked()
+	CoreActivation.cancel(_t.main, _guards)
+	await Boot.settle(get_tree(), 2)
+	assert_bool(_is_out()).is_false()
+
+
+## The wagon is destroyed: the block stands beside the wreck, or - with nowhere room - where the wagon stood, and the log says so.
+func test_a_destroyed_transport_leaves_the_block_in_its_ranks(room: bool, test_parameters := [[true], [false]]) -> void:
+	await _aboard()
+	var place := _carrier_at()
+	if not room:
+		_wall_in()
+	assert_bool(_wagon.models[0].apply_damage(6)).is_true()
+	Transport.destroy(_t.main, _wagon)
+	await Boot.settle(get_tree(), 4)
+	assert_bool(_is_out()).is_true()
+	assert_bool(_guards.is_shaken).is_true()
+	assert_float(_carrier_at().distance_to(place)).override_failure_message("fixture: the wreck is not parked").is_greater(0.2)
+	assert_float(_flat(_tray().global_position).distance_to(place) / INCH).is_between(1.0 if room else 0.0, 10.0 if room else 0.01)
+	_stands_ranked()
+	assert_bool("\n".join(_t.lines).contains("stands where the transport stood")).is_equal(not room)
 
 
 ## The carrier's footprint stays in the way, also when the last wound has destroyed it (the forced exit).

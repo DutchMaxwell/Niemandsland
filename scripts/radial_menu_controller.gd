@@ -3071,7 +3071,7 @@ func _begin_disembark_ghost(unit: GameUnit) -> void:
 		return
 	if not _transport_activation_open(unit, "disembark"):
 		return
-	if DisplayServer.get_name() == "headless":
+	if DisplayServer.get_name() == "headless" or RegimentExitTable.is_block(army_manager, unit):   # the ghost hangs loose models only
 		_disembark_unit(unit)
 		return
 	var spots: Array = army_manager.disembark_positions(tr, unit)
@@ -3146,15 +3146,21 @@ func _disembark_unit(unit: GameUnit, override_spots: Array = []) -> void:
 		return
 	if not _transport_activation_open(unit, "disembark"):
 		return
+	if RegimentExitTable.is_block(army_manager, unit):
+		override_spots = RegimentExitTable.stand(get_node_or_null("/root/Main"), unit, tr)
+		if override_spots.is_empty():
+			_transport_log("%s stays inside %s - there is no room for the whole block fully within 6\" of it (%s)" % [
+				unit.get_name(), tr.get_name(), OPRApiClient.rules_cite(RulesRegistry.system_of_unit(unit))])
+			return
 	if army_manager.set_unit_embarked(unit, null, false, Vector3.INF, override_spots):
 		CoreActivation.note_exit(get_node_or_null("/root/Main"), unit, tr)
 		if network_manager:
 			network_manager.broadcast_unit_embark(unit.unit_id, tr.unit_id, false)
-			if network_manager.is_multiplayer_active():   # a block's tray goes by its pose
+			if RegimentExitTable.is_block(army_manager, unit):   # its tray's pose carries every model
 				RegimentTray.broadcast_poses(network_manager, unit.get_alive_models())
 			# #210: a ghost-placed exit uses PLAYER spots — the remote side auto-placed on the
 			# embark message, so correct it with the real positions (same path a drag syncs).
-			if not override_spots.is_empty() and network_manager.is_multiplayer_active():
+			elif not override_spots.is_empty() and network_manager.is_multiplayer_active():
 				var sync_chain: Array = [unit]
 				if unit.has_method("get_attached_heroes"):
 					sync_chain.append_array(unit.get_attached_heroes())
@@ -3301,12 +3307,14 @@ func _on_transport_cargo_spilled(transport: GameUnit, spilled: Array) -> void:
 			+ "%s: placed fully within 6\" of the wreck, is SHAKEN, %s") % [
 			str(transport.unit_properties.get("name", "transport")), cite_transport,
 			str(unit.unit_properties.get("name", "unit")), dice_duty]
+		if RegimentExitTable.stands_on_the_wreck(army_manager, unit, transport):
+			msg += " There is no room for the whole block beside the wreck: it stands where the transport stood."
 		# NML-957 step 6: this line stays LOCAL — both machines replay the spill through the
 		# wounds sync, so a broadcast copy would arrive twice on every screen (exclusion 1).
 		_transport_log(msg)
 	for u in spilled:
 		var unit := u as GameUnit
-		if unit == null or _is_ai_unit(unit) or DisplayServer.get_name() == "headless" \
+		if unit == null or _is_ai_unit(unit) or DisplayServer.get_name() == "headless" or RegimentExitTable.is_block(army_manager, unit) \
 				or (network_manager != null and network_manager.is_multiplayer_active() \
 				and int(unit.unit_properties.get("player_id", 1)) != network_manager.get_my_player_slot()):
 			continue
