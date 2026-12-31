@@ -12,6 +12,8 @@ extends RefCounted
 ## index under the pointer, -1 before a click.
 static var picking: GameUnit = null
 static var preview_model := -1
+static var _rings: Array = []
+static var _at: Dictionary = {}
 
 
 ## The live slot of the living durable model `durable` in `u`, or -1 when it no longer stands.
@@ -58,9 +60,14 @@ static func durable_in_row(row: Dictionary) -> int:
 
 static func _model_of(unit: GameUnit, durable: int) -> ModelInstance:
 	for m in unit.get_alive_models():
-		if int((m as ModelInstance).model_index) == durable:
-			return m as ModelInstance
+		if int((m as ModelInstance).model_index) == durable and (m as ModelInstance).node != null and is_instance_valid((m as ModelInstance).node): return m as ModelInstance
 	return null
+
+
+## Every unit with Caster Group prints the rule on all its models (and a joined Hero is his own unit): the carriers
+## are the living models standing on the table.
+static func _carriers(unit: GameUnit) -> Array:
+	return unit.get_alive_models().filter(func(m: ModelInstance) -> bool: return m.node != null and is_instance_valid(m.node))
 
 
 ## The durable index of the caster the table shows for `unit`, without asking the core: the stored or locked bearer
@@ -124,6 +131,120 @@ static func card_line(unit: GameUnit) -> String:
 	elif unit.caster_group_bearer() < 0:
 		line += " (suggested)"
 	return line
+
+
+## Whether this table plays with a named caster: an Automatic table or one with a computer seat.
+static func refusal(main, unit: GameUnit) -> String:
+	if unit == null or not unit.caster_group_eligible(): return "not a Caster Group"
+	if main == null or not (main._solo_engine_automatic() or not main.solo_ai_slots.is_empty()): return "the table is Manual: the players pick their caster themselves"
+	if main._solo_is_ai_unit(unit) or not main._solo_i_own_unit(unit): return "only %s's owner picks its caster" % unit.get_name()
+	if not CoreActivation.open_unit_name(main, null).is_empty(): return "Finish the open activation first."
+	if unit.caster_group_committed(): return "%s's caster is locked by its first cast" % unit.get_name()
+	if _carriers(unit).size() < 2: return "%s needs two living models to choose a caster" % unit.get_name()
+	return ""
+
+
+static func actions(main, unit: GameUnit) -> Array:
+	if unit == null or not unit.caster_group_eligible(): return []
+	if picking == unit:
+		return [["Set caster", "caster_confirm"], ["Cancel", "caster_cancel"]] if preview_model >= 0 and _model_of(unit, preview_model) != null else [["Cancel", "caster_cancel"]]
+	return [["Change caster", "caster_pick"]] if refusal(main, unit).is_empty() else []
+
+
+static func _clear_rings() -> void:
+	for r in _rings:
+		if is_instance_valid(r): (r as Node).queue_free()
+	_rings.clear()
+	_at.clear()
+
+
+static func _draw(main) -> void:
+	_clear_rings()
+	for mi: ModelInstance in _carriers(picking):
+		var ring: MeshInstance3D = main._solo_spawn_picked_ring(mi.node.global_position) if int(mi.model_index) == preview_model else main._solo_spawn_pulse_ring(mi.node.global_position, Color(0.25, 0.95, 1.0, 0.8))
+		var torus := ring.mesh as TorusMesh
+		torus.inner_radius = SoloController.model_base_radius_m(mi) + 0.003
+		torus.outer_radius = torus.inner_radius + (0.006 if int(mi.model_index) == preview_model else 0.003)
+		_rings.append(ring)
+		_at[int(mi.model_index)] = mi.node.global_position
+
+
+static func _refresh(main) -> void:
+	if main == null or main.unit_dock == null: return
+	if picking != null: main.unit_dock.present_unit(picking)
+	else: main.unit_dock.refresh_presented()
+
+
+static func begin(main, unit: GameUnit) -> void:
+	var why := refusal(main, unit)
+	if not why.is_empty():
+		main._show_toast(why)
+		return
+	finish(main)
+	picking = unit
+	_draw(main)
+	_refresh(main)
+
+
+static func finish(main) -> void:
+	_clear_rings()
+	picking = null
+	preview_model = -1
+	_refresh(main)
+
+
+static func recheck(main) -> void:
+	if picking == null: return
+	if main.opr_army_manager.game_units.get(picking.unit_id) != picking \
+			or not UnitUtils.get_unique_units(main.object_manager.get_selected_objects()).has(picking) \
+			or not refusal(main, picking).is_empty():
+		finish(main)
+		return
+	var fell := preview_model >= 0 and _model_of(picking, preview_model) == null
+	if fell: preview_model = -1
+	var now := {}
+	for mi: ModelInstance in _carriers(picking):
+		now[int(mi.model_index)] = mi.node.global_position
+	if fell or now != _at: _draw(main)
+	if fell: _refresh(main)
+
+
+static func confirm(main) -> void:
+	if picking == null or preview_model < 0 or _model_of(picking, preview_model) == null: return
+	var why := refusal(main, picking)
+	if not why.is_empty():
+		main._show_toast(why)
+		finish(main)
+		return
+	main._sync_unit_property(picking, "caster_pick", [preview_model, false])
+	main._log_rule_event(BattleLog.Category.GENERAL, "Caster Group: %s - model %d is the caster" % [picking.get_name(), preview_model + 1])
+	finish(main)
+
+
+static func _model_at(main, screen_pos: Vector2) -> ModelInstance:
+	var camera: Camera3D = main.get_viewport().get_camera_3d()
+	if camera == null: return null
+	var query := PhysicsRayQueryParameters3D.create(camera.project_ray_origin(screen_pos), camera.project_ray_origin(screen_pos) + camera.project_ray_normal(screen_pos) * 100.0)
+	var col: Object = main.get_viewport().world_3d.direct_space_state.intersect_ray(query).get("collider")
+	if col is Node and (col as Node).has_meta("model_instance"): return (col as Node).get_meta("model_instance") as ModelInstance
+	return null
+
+
+static func input(main, event: InputEvent) -> bool:
+	if picking == null: return false
+	var key := event as InputEventKey
+	var mb := event as InputEventMouseButton
+	if (key != null and key.pressed and not key.echo and key.keycode == KEY_ESCAPE) \
+			or (mb != null and mb.pressed and mb.button_index == MOUSE_BUTTON_RIGHT):
+		finish(main)
+		return true
+	if mb == null or not mb.pressed or mb.button_index != MOUSE_BUTTON_LEFT: return false
+	var mi := _model_at(main, mb.position)
+	if mi != null and mi.is_alive and mi.unit == picking and _model_of(picking, int(mi.model_index)) != null:
+		preview_model = int(mi.model_index)
+		_draw(main)
+		_refresh(main)
+	return true
 
 
 ## Asks the core once for the ranked caster on the board as it stands (a target picker with no open activation),

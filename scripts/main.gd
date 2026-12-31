@@ -604,6 +604,7 @@ var _import_await_guard := ImportAwaitGuard.new()
 ## One-core P3 R4: the open activations live in CoreActivation's static store, which outlives this scene; the table
 ## that leaves the tree (quit to menu, before any new game) closes them.
 func _exit_tree() -> void:
+	CasterGroupPick.finish(self)
 	if _owner_requests != null:
 		_owner_requests.close()
 	_army_panel.drop()
@@ -14898,6 +14899,7 @@ func _apply_version_to_info_label() -> void:
 
 
 func _process(delta: float) -> void:
+	if CasterGroupPick.picking != null: CasterGroupPick.recheck(self)
 	if not _block_guide.is_empty() and (Time.get_ticks_msec() >= _block_guide.until_ms
 			or _block_guide.unit.get_alive_count() == 0):
 		_clear_block_preview()
