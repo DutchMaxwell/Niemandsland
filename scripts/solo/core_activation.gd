@@ -2041,6 +2041,8 @@ static func drive(main, h: int, unit: GameUnit, transcript: Array, ai: bool,
 			await _cast_close(main, cx)
 			if _table_gone(main, table_no):
 				return {"step": "cancelled"}
+		if not cx.is_empty() and bool(cx.get("closed", false)):
+			_cast_leg_end(main, cx)   # the core's cast mark: the leg's `pre` block is written before anything after the casts lands
 		printed = maxi(printed, lines.size())
 		var prev_cl := _charge_landing
 		_charge_landing = prev_cl or is_charge
@@ -2056,8 +2058,6 @@ static func drive(main, h: int, unit: GameUnit, transcript: Array, ai: bool,
 		if _tables == table_no:
 			AttackRecord.step(main, unit, transcript, landed, {"printed": printed, "fallen": fallen, "attacked": attacked, "probes": probes, "given": {"enforce": enforce, "spot": spot}}, owing)
 		if _table_gone(main, table_no): return {"step": "cancelled"}   # a Split unit waited for its place, and said so
-		if not cx.is_empty() and bool(cx["pre_due"]):
-			_cast_leg_end(main, cx)
 		# R5: a Spot pick the core refuses (the unit moved since) is said and dropped; the core then spots the nearest.
 		if str(r["step"]) == "refused" and int(r["index"]) - transcript.size() in range(picks.size()):
 			main._log_rule_event(BattleLog.Category.COMBAT, "%s - the nearest enemy is spotted" % str(r["reason"]), ai)
@@ -2316,7 +2316,7 @@ static func cast_context(main, report: Dictionary, volley: Callable = Callable()
 	var session: Variant = _sessions.get((caster as GameUnit).unit_id) if caster is GameUnit else null
 	var token := _new_cast_token() if not casts.is_empty() else 0
 	return {"report": report, "casts": casts, "taken": [], "cur": {}, "began": false, "ended": false, "closed": false, "landed": {},
-		"before": before, "volley": volley, "volley_open": false, "pre_due": false, "table": _tables, "session": session,
+		"before": before, "volley": volley, "volley_open": false, "table": _tables, "session": session,
 		"token": token}
 
 
@@ -2351,7 +2351,6 @@ static func _cast_line(main, unit: GameUnit, cx: Dictionary, line: Dictionary, c
 		else:
 			main._solo_flush_volley_note(cx["report"])   # the table's order: casts, the volley's note, then its first line
 		_cast_open_volley(cx)
-		cx["pre_due"] = true   # the casts' casualties of this very step land after its lines: `drive` writes the `pre` block then
 		return
 	if bool(cx["ended"]) or bool(cx.get("closed", false)):
 		return
@@ -2690,7 +2689,6 @@ static func _cast_leg_end(main, cx: Dictionary) -> void:
 		return
 	cx["ended"] = true
 	_end_cast_token(int(cx.get("token", 0)))
-	cx["pre_due"] = false
 	main._solo_refresh_caster_markers()
 	var before: Dictionary = main._solo_act_flags if not main._solo_act_flags.is_empty() else cx["before"]
 	main._solo_act_flags = {}
