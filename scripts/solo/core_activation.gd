@@ -5187,8 +5187,9 @@ static func bands(main, gu: GameUnit, member: GameUnit = null, model: ModelInsta
 		part = host
 		a = core.move_allowance(h, part.unit_id)
 	var more := rolled_inches(part)
-	return {"advance": a["advance"] + more, "rush": a["rush"] + more,
-		"charge": maxf(a["charge"] + more, core.charge_most(h, part.unit_id, start_inches(host)))}
+	var most: float = core.charge_most(h, part.unit_id, start_inches(host))
+	var at_enemies := most > 0.0 and _regiment_of(host) != null   # a block's ring is its longest Charge, cuts and all
+	return {"advance": a["advance"] + more, "rush": a["rush"] + more, "charge": most if at_enemies else maxf(a["charge"] + more, most)}
 
 
 ## Ticket 12 (DRAG-BAND-DIFFICULT): how far does the core's drop check let `gu` go through Difficult terrain, for the walked
@@ -5420,13 +5421,14 @@ static func drop_refused(main, gu: GameUnit, check_only := false) -> bool:
 	var mode := declared_mode(main, gu)
 	if mode == 0:
 		return false   # declared_mode reported the defect
-	var r := place(main, gu, mode, main.object_manager.drag_paths(), check_only)
+	var touched := _touched_by_block(main, gu) if mode == AiDecision.Action.CHARGE else ""
+	var r := place(main, gu, mode, main.object_manager.drag_paths(), check_only, "", touched)
 	if r.get("past_limit", false):
 		var legal := func() -> bool:
-			return bool(place(main, gu, mode, main.object_manager.drag_paths(), true).get("ok", false))
-		if main.object_manager.shorter_landing(legal):
+			return bool(place(main, gu, mode, main.object_manager.drag_paths(), true, "", touched).get("ok", false))
+		if main.object_manager.shorter_landing(legal, _regiment_of(gu) == null):
 			var reason := str(r.get("reason", ""))
-			r = place(main, gu, mode, main.object_manager.drag_paths())
+			r = place(main, gu, mode, main.object_manager.drag_paths(), false, "", touched)
 			if r.get("ok", false):
 				main._log_rule_event(BattleLog.Category.MOVEMENT, reason + " Move shortened.")
 	if r.is_empty() or bool(r.get("ok", false)):
@@ -5436,6 +5438,28 @@ static func drop_refused(main, gu: GameUnit, check_only := false) -> bool:
 	main._log_rule_event(BattleLog.Category.MOVEMENT, str(r.get("reason", "")) + " Drop refused.")
 	main._show_toast(str(r.get("reason", "")))
 	return true
+
+
+## A drop by hand ends this close to an enemy when it means to touch it (inches): a block has no contact snap.
+const DROP_REACH_IN := 0.25
+
+
+## AoF: Regiments: the enemy a block's Charge drop means. One it touches (the core's contact slack) before one within
+## `DROP_REACH_IN`; of several the one under a Rapid Charge Mark. "" = none or no single one: the drop keeps the block's
+## plain band. Asked once, at the release: the placed row keeps the answer for End; a new drop, Undo or Cancel drop it
+## with the row.
+static func _touched_by_block(main, gu: GameUnit) -> String:
+	if _regiment_of(gu) == null:
+		return ""
+	var near: Array = main.opr_army_manager.get_all_game_units().filter(func(e: GameUnit) -> bool:
+		return main._engine_enemy(gu, e) and not e.is_attached() and not SoloController.unit_gone(e) and not SoloController.off_field(e) \
+			and melee_gap_in(gu, e) <= DROP_REACH_IN)
+	var touched := near.filter(func(e: GameUnit) -> bool: return melee_gap_in(gu, e) <= SeparationChecker.BASE_CONTACT_EPSILON_INCHES)
+	if touched.is_empty():
+		touched = near
+	if touched.size() > 1:
+		touched = touched.filter(func(e: GameUnit) -> bool: return float(charge_band_vs(main.solo_controller, gu, e, 12).rapid_mark_in) > 0.0)
+	return (touched[0] as GameUnit).unit_id if touched.size() == 1 else ""
 
 
 ## Measure every member of a tray at its centre and each loose model at its own base.
@@ -5618,7 +5642,7 @@ static func _hand_on_ranks(s: Dictionary, pose: Dictionary) -> void:
 ## The core's drop check of `gu`'s placement (an open session): every alive model where it stands now, at `mode`, with the walked
 ## trails (`now`: the drag in flight, ObjectManager.drag_paths()). The core's answer: ok = the placement replaces the
 ## session's one and its lines are written; not ok = nothing changes (the caller says why). {} = no core: reported, unchecked.
-static func place(main, gu: GameUnit, mode: int, now: Dictionary, check_only := false, target_id := "") -> Dictionary:
+static func place(main, gu: GameUnit, mode: int, now: Dictionary, check_only := false, target_id := "", reach_at := "") -> Dictionary:
 	var sc: SoloController = main.solo_controller
 	var core: Object = sc._core_node_ready() if sc != null else null
 	if core == null:
@@ -5635,6 +5659,7 @@ static func place(main, gu: GameUnit, mode: int, now: Dictionary, check_only := 
 		_hand_on_ranks(s, pose)
 		drop["pose"] = pose
 	if not target_id.is_empty(): drop.target = target_id
+	if not reach_at.is_empty(): drop.reach_at = reach_at
 	var r := _check_drop(main, gu, drop)
 	if check_only or r.has("accepted"):
 		return r
@@ -5643,8 +5668,9 @@ static func place(main, gu: GameUnit, mode: int, now: Dictionary, check_only := 
 		# an impassable landing or a broken trail, and never log a trial.
 		if main.object_manager.has_method("shorter_landing"):
 			var soft := _check_drop(main, gu, drop, false)
-			r["past_limit"] = (soft.get("lines", []) as Array).any(
-				func(line: Dictionary) -> bool: return line["rule"] == "move_overrun" and line["text"] == r["reason"])
+			for line: Dictionary in soft.get("lines", []):   # a block's check words the refusal otherwise: the overrun line says why
+				if line["rule"] == "move_overrun" and (line["text"] == r["reason"] or _regiment_of(gu) != null):
+					r.merge({"past_limit": true, "reason": line["text"]}, true)
 		return r
 	var drop_id: int = int(main.object_manager.drag_drop_id()) if main.object_manager.has_method("drag_drop_id") else -1
 	# Keep one start for all frames of a turn.
@@ -5654,6 +5680,8 @@ static func place(main, gu: GameUnit, mode: int, now: Dictionary, check_only := 
 		return r
 	s["transcript"] = (s["transcript"] as Array).filter(func(e: Dictionary) -> bool: return str(e["t"]) != "placed") \
 		+ [{"t": "placed", "positions": at, "trails": session_trails(main, gu, now, false, at)}]
+	if not reach_at.is_empty():
+		s["transcript"][-1]["reach_at"] = reach_at
 	if not pose.is_empty():
 		for k in ["ranks", "turned"]:   # what the walk was judged with stays with it
 			if r.has(k): pose[k] = r[k]
@@ -6785,7 +6813,8 @@ static func end(main, gu: GameUnit, on_throw: Callable = Callable()) -> bool:
 	TableWatch.follow(main, gu)   # an End is never held up: a walk that no longer fits ends as it was judged
 	var t := _tape(main, gu, _sessions[gu.unit_id])
 	if missed_charge:
-		t.append({"t": "missed_charge"})
+		var placed := t.filter(func(e: Dictionary) -> bool: return str(e["t"]) == "placed")
+		t.append({"t": "missed_charge", "reach_at": "" if placed.is_empty() else str(placed[-1].get("reach_at", ""))})
 	t.append({"t": "intent", "kind": mode, "shoot": "", "no_step": true})
 	_ending[gu.unit_id] = true
 	await TeleportLanding.offer(main, gu, t)

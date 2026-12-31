@@ -186,7 +186,7 @@ pub(crate) fn input_of(v: &Variant) -> Option<Input> {
         "casts" => Input::Casts,
         "cancel" => Input::Cancel,
         "exited" => Input::Exited,
-        "missed_charge" => Input::MissedCharge,
+        "missed_charge" => Input::MissedCharge(field("reach_at").map(|v| plain::text(&v)).filter(|k| !k.is_empty())),
         "teleport_space" => {
             let p = field("from")?.try_to::<Vector2>().ok()?;
             let table = teleport_space(field("radius")?.try_to().ok()?, field("walls")?.try_to().ok()?, field("discs")?.try_to().ok()?)?;
@@ -693,7 +693,10 @@ pub fn check_of(statics: &[UnitStatic], state: &State, unit: &str, terrain: &Ter
         }
     }
     let drop = match drop_of(drop) {
-        Ok(d) => match drop.get("target") { Some(t) => d.against(state, &t.to_string(), seams), None => d },
+        Ok(d) => {
+            let d = match drop.get("reach_at") { Some(t) => d.reaching(state, &t.to_string(), seams), None => d };
+            match drop.get("target") { Some(t) => d.against(state, &t.to_string(), seams), None => d }
+        }
         Err(why) => return not_ok(why),
     };
     match check_move(statics, state, si, seams, terrain, &drop, enforce) {

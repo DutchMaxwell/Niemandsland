@@ -10853,6 +10853,7 @@ func solo_begin_auto(unit: GameUnit, verb: int) -> void:
 	# Automodus 1.6: light up exactly the enemies player_intent accepts for this verb; with none, say
 	# why (the first refusal) and do not enter the mode.
 	var valid: Array = []
+	var reach := {}   # a Charge: how far Intent itself would go against each lit enemy
 	var dimmed: Dictionary = {}   # Automodus 1.8c (OD 6): refused engine enemies -> the reason their hover names
 	var first_reason := ""
 	# Automodus 1.8b/1.8f (OD 5, OD 13): Rush and Advance go to a FREE table point — no lit enemies, only the unit's
@@ -10873,6 +10874,7 @@ func solo_begin_auto(unit: GameUnit, verb: int) -> void:
 			dimmed[cand] = str(verdict["refused"])
 		else:
 			valid.append(cand)
+			reach[cand] = float(verdict.get("charge_band_in", 0.0))
 	if valid.is_empty() and (first_reason != "" or not to_point):
 		_solo_target_mode = {}
 		if battle_log != null:
@@ -10894,8 +10896,11 @@ func solo_begin_auto(unit: GameUnit, verb: int) -> void:
 		prompt = "Hover or click a point to preview. Click that point to " + ("rush" if verb == AiDecision.Action.RUSH else "advance")
 	_solo_target_mode["auto_hint"] = _make_status_banner("AutoMoveHint",
 		prompt + "  ·  Esc or right-click cancels", STATUS_LANE_BANNER)
-	if band > 0 and range_ring_controller != null and range_ring_controller.has_method("show_spell_preview"):
-		range_ring_controller.show_spell_preview(_solo_unit_nodes(unit), band)
+	if verb == AiDecision.Action.CHARGE and not valid.is_empty():   # each lit enemy has its reach, the circle is the longest
+		_solo_target_mode["auto_reach"] = reach
+		band = reach.values().max()
+	_solo_target_mode["auto_band"] = band
+	_solo_show_auto_circle(band)
 	if to_point and battle_log != null:
 		battle_log.log_event(BattleLog.Category.GENERAL, "%s: hover the table to see where your models end, click to %s there; right-click or Esc cancels" % [
 			unit.get_name(), "rush" if verb == AiDecision.Action.RUSH else "advance"])
@@ -11063,6 +11068,12 @@ func _solo_preview_for(unit: GameUnit, verb: int, target: GameUnit, point: Varia
 	return solo_controller.preview_intent(intent, probe)
 
 
+## The Auto window's circle, `band` inches round each of the unit's models.
+func _solo_show_auto_circle(band: float) -> void:
+	if range_ring_controller != null and range_ring_controller.has_method("show_spell_preview"):   # 0 clears it
+		range_ring_controller.show_spell_preview(_solo_unit_nodes(_solo_target_mode.get("unit")), band)
+
+
 ## Automodus step 1.7 (#1828): hovering a lit target shows where every model lands plus the shooting lines;
 ## anything else (empty table, own unit, an unlit enemy) clears it. One planner run per target per mode
 ## (cached in auto_previews by instance id), and the ghosts are rebuilt only when the hovered target
@@ -11071,10 +11082,15 @@ func _solo_show_auto_preview(target: GameUnit) -> void:
 	if landing_preview == null:
 		return
 	if target == null or not (_solo_target_mode.get("auto_valid", []) as Array).has(target):
-		_solo_target_mode.erase("auto_hovered")
+		var dimmed: Dictionary = _solo_target_mode.get("auto_dimmed", {})
+		var hovered := _solo_target_mode.erase("auto_hovered")
+		if dimmed.has(target) and _solo_target_mode.has("auto_reach"):   # no ring beside a refusal
+			_solo_target_mode["auto_ring_off"] = true
+			_solo_show_auto_circle(0.0)
+		elif _solo_target_mode.erase("auto_ring_off") or hovered:
+			_solo_show_auto_circle(_solo_target_mode.get("auto_band", 0.0))
 		landing_preview.clear()
 		# Automodus 1.8c (OD 6): a dimmed enemy names why — once per enemy per mode (kept as a refused preview).
-		var dimmed: Dictionary = _solo_target_mode.get("auto_dimmed", {})
 		var said: Dictionary = _solo_target_mode.get("auto_previews", {})
 		if dimmed.has(target) and not said.has(target.get_instance_id()):
 			said[target.get_instance_id()] = {"refused": dimmed[target]}
@@ -11086,6 +11102,8 @@ func _solo_show_auto_preview(target: GameUnit) -> void:
 		return
 	_solo_target_mode["auto_hovered"] = target
 	_solo_target_mode["auto_preview_frame"] = Engine.get_process_frames()
+	if _solo_target_mode.has("auto_reach"):   # a hovered enemy shows its own
+		_solo_show_auto_circle(_solo_target_mode.auto_reach[target])
 	var cache: Dictionary = _solo_target_mode.get("auto_previews", {})
 	var key := target.get_instance_id()
 	if not cache.has(key):
