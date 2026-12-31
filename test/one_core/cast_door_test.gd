@@ -51,7 +51,7 @@ class StageRec extends CombatStage:
 		calls.append("begin %s" % headline)
 		super.activation_begin(headline)
 
-	func phase(title: String) -> void:
+	func phase(title: String) -> int:
 		var toast: String = main._solo_toast.text if is_instance_valid(main._solo_toast) else ""
 		if not _pending.is_empty():
 			calls.append("phase %s | announce %d | toast %s | lines %s" % [title, (main._solo_live_announce as Array).size(), toast, " / ".join(_pending)])
@@ -59,11 +59,11 @@ class StageRec extends CombatStage:
 			hold_title = ""
 			_paused = true
 			when_held.call()
-		await super.phase(title)
+		return await super.phase(title)
 
-	func activation_end() -> void:
+	func activation_end(no := -1) -> void:
 		calls.append("end")
-		super.activation_end()
+		super.activation_end(no)
 
 
 static var _CONSUMED := RegEx.create_from_string(" / \"[^\"]+\" on [^ ]+ is consumed \\(applies once\\)")
@@ -1342,3 +1342,78 @@ func test_a_table_replaced_during_the_first_casters_finish_opens_no_next_stage(t
 	assert_array(opened).override_failure_message("the next caster's stage opened on the replaced table: %s" % str(after)).is_empty()
 	var held: Array = after.filter(func(c: Variant) -> bool: return str(c).contains("held"))
 	assert_array(held).override_failure_message("the cast-only call wrote a 'held' line on the replaced table: %s" % str(after)).is_empty()
+
+
+## nml-yffw.572 round three (c): the first die has not fallen yet when the table is replaced (the first caster's "Cast" card
+## is paused): the cast-only call ends, no die is rolled and the battle log gets no "held" line on the new table.
+func test_a_table_replaced_before_the_first_die_writes_no_held_line(timeout := 300000) -> void:
+	var seed := _seed_where([func(f: int) -> bool: return f >= 4,
+		func(f: int) -> bool: return f < 4, func(f: int) -> bool: return f >= 4, func(f: int) -> bool: return f >= 4,
+		func(f: int) -> bool: return f >= 4,
+		func(f: int) -> bool: return f >= 4,
+		func(f: int) -> bool: return f < 4, func(f: int) -> bool: return f < 4, func(f: int) -> bool: return f >= 4,
+		func(f: int) -> bool: return f >= 4])
+	assert_int(seed).override_failure_message("no seed rolls the fixture's dice").is_greater(0)
+	var host := ParityTable._make_unit(_main, MYSTIC.merged({"key": "lead", "name": "Elder",
+		"faction_folder": "plague_disciples"}, true), STAFF)
+	var hero := ParityTable._make_unit(_main, MYSTIC.merged({"key": "sh", "name": "Shaman", "x_in": -1.5,
+		"faction_folder": "plague_disciples", "rules": ["Hero", "Caster"]}, true), STAFF)
+	var foe := ParityTable._make_unit(_main, FOE.merged({"models": 10}, true), {})
+	EquipmentDistributor.attach_hero_to_unit(hero, host)
+	host.casts_current = 3
+	hero.casts_current = 3
+	var casts: Array = []
+	for c in [host, hero]:
+		casts.append({"caster": c, "caster_unit": host, "name": "Rot Wave", "spell": ROT_WAVE, "targets": [foe],
+			"boost": 0, "interference": 0, "base_target": 4, "threshold": int(ROT_WAVE["threshold"]),
+			"owner_label": "AI (%s)" % (c as GameUnit).get_name(), "interference_open": false, "boost_sources": [],
+			"interference_sources": [], "conduit": null, "conduit_shaken": [], "pools": []})
+	host.spend_caster_points(int(ROT_WAVE["threshold"]))
+	hero.spend_caster_points(int(ROT_WAVE["threshold"]))
+	RoundSpellHelper.clear_spell_tokens(_main)
+	var lines: Array = []
+	var tap := Harness._line_tap(lines)
+	_main.battle_log.entry_added.connect(tap)
+	_rec.calls.clear()
+	_rec.hold_title = "Cast"
+	var at_load := [-1]
+	_rec.when_held = func() -> void:
+		at_load[0] = _rec.calls.size()
+		CoreActivation.reset_all(_main)   # another table is loaded: the core's sessions close and `_tables` goes up
+		_main.opr_army_manager.game_units.erase(foe.unit_id)   # the old table's foe is not on the loaded one
+	_main.seed_tray_rng(seed)
+	CoreShadow.tap.clear()
+	CoreShadow.tapping = true
+	var done := [false]
+	var run := func() -> void:
+		await CoreActivation.run_casts(_main, host, {"casts": casts})
+		done[0] = true
+	run.call()
+	await _until(func() -> bool: return at_load[0] >= 0)
+	(
+		assert_int(at_load[0])
+		. override_failure_message("fixture, the first caster's Cast card was never paused")
+		. is_greater_equal(0)
+	)
+	_rec._paused = false   # the paused card is advanced
+	_rec.skip()
+	await _until(func() -> bool: return done[0])
+	CoreShadow.tapping = false
+	_main.battle_log.entry_added.disconnect(tap)
+	var rolls: Array = CoreShadow.tap.duplicate()
+	CoreShadow.tap.clear()
+	var calls: Array = _rec.calls.duplicate()
+	for gu in [host, hero, foe]:
+		SoloHarness.set_spell_mods(_main, gu as GameUnit, [])
+	RoundSpellHelper.clear_spell_tokens(_main)
+	Harness._free_units(_main, [host, hero, foe])
+	await _main.get_tree().process_frame
+	var why := "seed %d: at_load %d, rolls %s, lines %s, calls %s" % [seed, at_load[0], str(rolls), str(lines), str(calls)]
+	assert_bool(done[0]).override_failure_message("the cast-only call did not end:\n" + why).is_true()
+	assert_array(rolls).override_failure_message("a die fell on the new table:\n" + why).is_empty()
+	var held: Array = lines.filter(func(l: Variant) -> bool:
+		return str(l).contains("held") or str(l).contains("cannot resolve its cast"))
+	assert_array(held).override_failure_message("the replaced table got a 'held' line:\n" + why).is_empty()
+	var opened: Array = (calls.slice(at_load[0]) if at_load[0] >= 0 else []).filter(func(c: Variant) -> bool:
+		return str(c).begins_with("begin ") or str(c).begins_with("phase "))
+	assert_array(opened).override_failure_message("the replaced table got another stage card: %s" % str(calls)).is_empty()

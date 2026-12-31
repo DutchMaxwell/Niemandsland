@@ -28,15 +28,15 @@ class StageRec extends CombatStage:
 		calls.append("begin %s" % headline)
 		super.activation_begin(headline)
 
-	func phase(title: String) -> void:
+	func phase(title: String) -> int:
 		var toast: String = main._solo_toast.text if is_instance_valid(main._solo_toast) else ""
 		calls.append("phase %s | announce %d | cues %d | toast %s | lines %s" % [title,
 			(main._solo_live_announce as Array).size(), int(main._vfx_seq) - cues0, toast, " / ".join(_pending)])
-		await super.phase(title)
+		return await super.phase(title)
 
-	func activation_end() -> void:
+	func activation_end(no := -1) -> void:
 		calls.append("end")
-		super.activation_end()
+		super.activation_end(no)
 
 
 var _runner: GdUnitSceneRunner

@@ -30,7 +30,34 @@ static func notice(main: Node, text: String) -> void:
 
 ## True while the combat stage holds a phase card.
 static func stage_holding(main: Node) -> bool:
-	return main.combat_stage._holding
+	return int(main.combat_stage._holding) != 0
+
+
+## True while the combat stage's card is on screen.
+static func stage_showing(main: Node) -> bool:
+	var panel: Variant = main.combat_stage._panel
+	return panel != null and is_instance_valid(panel) and (panel as PanelContainer).visible
+
+
+## The rule lines the stage collected since its last phase card.
+static func stage_pending(main: Node) -> Array:
+	return main.combat_stage._pending
+
+
+## True while the stage collects COMBAT lines into its next card.
+static func stage_collecting(main: Node) -> bool:
+	return main.combat_stage._collecting
+
+
+## True while the stage's card is fading out.
+static func stage_fading(main: Node) -> bool:
+	var fade: Variant = main.combat_stage._fade
+	return fade != null and (fade as Tween).is_valid()
+
+
+## A COMBAT rule line on the battle log (the stage's own stream).
+static func line(main: Node, text: String) -> void:
+	main.battle_log.log_event(BattleLog.Category.COMBAT, text, true)
 
 
 ## Pause / resume the stage's hold (SPACE).

@@ -9732,21 +9732,22 @@ func _solo_stage_begin(headline: String) -> void:
 
 ## Phase boundary: the stage holds (skippable, pausable); with the stage inert an optional
 ## legacy pace-hold keeps the old fixed rhythm.
-func _solo_stage_phase(title: String, fallback_pace: int = -1) -> void:
+func _solo_stage_phase(title: String, fallback_pace: int = -1) -> int:
 	if _solo_stage_active():
-		await combat_stage.phase(title)
+		return await combat_stage.phase(title)
 	elif fallback_pace >= 0:
 		await _solo_pace_hold(fallback_pace)
+	return 0
 
 
-func _solo_stage_end() -> void:
+func _solo_stage_end(no := -1) -> void:
 	if _solo_stage_active():
-		combat_stage.activation_end()
+		combat_stage.activation_end(no)
 
 
-## The table was replaced: the stage's wait ends here (a paused card too) and the card goes.
+## The table was replaced: the stage's wait ends here (a paused card too) and the card goes, whatever the setting says now.
 func _solo_stage_abort() -> void:
-	if _solo_stage_active():
+	if combat_stage != null:
 		combat_stage.abort()
 
 

@@ -67,13 +67,13 @@ func test_skip_advances_a_holding_phase_immediately() -> void:
 	st.phase("To hit")   # fire-and-forget: runs to its first await and holds
 	await get_tree().process_frame
 	await get_tree().process_frame
-	assert_bool(st._holding) \
+	assert_bool(int(st._holding) != 0) \
 		.override_failure_message("the phase must HOLD — pacing is the whole point") \
 		.is_true()
 	st.skip()
 	await get_tree().process_frame
 	await get_tree().process_frame
-	assert_bool(st._holding).is_false()
+	assert_bool(int(st._holding) != 0).is_false()
 
 
 func test_pause_keeps_holding_beyond_the_beat() -> void:
@@ -84,13 +84,13 @@ func test_pause_keeps_holding_beyond_the_beat() -> void:
 	st.phase("To hit")
 	for i in range(5):
 		await get_tree().process_frame
-	assert_bool(st._holding) \
+	assert_bool(int(st._holding) != 0) \
 		.override_failure_message("SPACE-pause must hold the card past the beat") \
 		.is_true()
 	st.toggle_pause()
 	for i in range(5):
 		await get_tree().process_frame
-	assert_bool(st._holding).is_false()
+	assert_bool(int(st._holding) != 0).is_false()
 
 
 func test_browse_walks_the_running_activation() -> void:

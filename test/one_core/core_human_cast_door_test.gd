@@ -422,10 +422,10 @@ func test_a_target_click_during_the_cast_roll_cannot_start_a_volley(timeout := 1
 	var stage: CombatStage = _main.combat_stage
 	stage.force_for_tests = true
 	SoloHarness.cast(_main, seer, BLOODTHIRST, [foe])
-	var on_roll := func() -> bool: return stage._holding and stage._phases.back().title == "Cast roll"
+	var on_roll := func() -> bool: return int(stage._holding) != 0 and stage._phases.back().title == "Cast roll"
 	await _until(func() -> bool: return on_roll.call() or not events.is_empty())
-	assert_bool(stage._holding).is_true()
-	if not stage._holding:
+	assert_bool(int(stage._holding) != 0).is_true()
+	if int(stage._holding) == 0:
 		return
 	assert_str(stage._phases.back().title).is_equal("Cast roll")
 	SoloHarness.fire(_main, seer, foe)
@@ -1633,4 +1633,209 @@ func test_a_paused_cast_card_cleared_then_advanced_leaves_a_new_notice_and_the_n
 		assert_array(seen)
 		. override_failure_message("the old cast's return hid the new notice or cleared the new cast's flag: %s" % str(seen))
 		. is_equal([[true, true]])
+	)
+
+
+## nml-yffw.572 round three (a): a paused Cast card, Combat Stage switched off, Clear Table: the old card goes and its wait
+## ends, whatever the setting says now.
+## RED on a18fd323ff: `_solo_stage_abort` only aborts while the stage is active, so the paused card stays and its wait survives.
+func test_a_paused_cast_card_goes_at_the_clear_even_with_the_stage_switched_off(timeout := 120000) -> void:
+	SoloHarness.instant(_main, false)
+	_main.combat_stage.force_for_tests = true
+	GraphicsSettings.combat_stage_hold_s = 60.0
+	var seer := _unit(SEER, RIFLE)
+	var foe := _unit(FOE)
+	_started(seer)
+	_lay_throws([[4], [6, 6, 6, 6, 6, 6]])
+	var done := [false]
+	var run := func() -> void:
+		await _cast_in_background(seer, foe, done)
+	run.call()
+	(
+		assert_bool(await _until_toast("Seer casts Psychic Blast at Foe"))
+		. override_failure_message("the cast never showed its announcement")
+		.is_true()
+	)
+	await _until(func() -> bool: return ShowFacade.stage_holding(_main))
+	ShowFacade.stage_pause(_main)
+	var was_on := GraphicsSettings.show_combat_stage
+	GraphicsSettings.show_combat_stage = false
+	await ReplacedTableFacade.clear_table(_main)
+	await get_tree().process_frame
+	await get_tree().process_frame
+	GraphicsSettings.show_combat_stage = was_on
+	GraphicsSettings.combat_stage_hold_s = 2.5
+	_main.combat_stage.force_for_tests = false
+	(
+		assert_bool(ShowFacade.stage_showing(_main))
+		. override_failure_message("the paused Cast card of the old table is still on screen after Clear Table")
+		.is_false()
+	)
+	await _until(func() -> bool: return done[0], 1.0)
+	(
+		assert_bool(done[0])
+		. override_failure_message("the old cast's wait behind the paused card survived Clear Table")
+		.is_true()
+	)
+	ShowFacade.stage_skip(_main)   # a red run: release the surviving paused wait
+	await get_tree().process_frame
+	await get_tree().process_frame
+
+
+## nml-yffw.572 round three (b): the old cast's wait is ended by the clear, a new cast starts in the same frame and its Cast
+## card is held; the old return comes late: the new card stays, still collects its lines and is not faded.
+## RED on a18fd323ff: the new phase overwrites the abort's advance bit, so the old wait survives the clear and its late return
+## ends the new card.
+func test_a_late_return_of_the_cleared_cast_leaves_the_new_card_and_its_lines(timeout := 120000) -> void:
+	SoloHarness.instant(_main, false)
+	_main.combat_stage.force_for_tests = true
+	GraphicsSettings.combat_stage_hold_s = 60.0
+	var seer := _unit(SEER, RIFLE)
+	var foe := _unit(FOE)
+	_started(seer)
+	_lay_throws([[4], [6, 6, 6, 6, 6, 6]])
+	var done := [false]
+	var run := func() -> void:
+		await _cast_in_background(seer, foe, done)
+	run.call()
+	(
+		assert_bool(await _until_toast("Seer casts Psychic Blast at Foe"))
+		. override_failure_message("the cast never showed its announcement")
+		.is_true()
+	)
+	await _until(func() -> bool: return ShowFacade.stage_holding(_main))
+	await ReplacedTableFacade.clear_table(_main)
+	_main.opr_army_manager.game_phase = OPRArmyManager.GamePhase.PLAYING
+	_main.opr_army_manager.current_round = 1
+	var seer2 := _unit(SEER, RIFLE)
+	var foe2 := _unit(FOE)
+	_started(seer2)
+	var done2 := [false]
+	var run2 := func() -> void:
+		await _cast_in_background(seer2, foe2, done2)
+	run2.call()
+	(
+		assert_bool(await _until_toast("Seer casts Psychic Blast at Foe"))
+		. override_failure_message("the new cast never showed its announcement")
+		.is_true()
+	)
+	await _until(func() -> bool: return ShowFacade.stage_holding(_main) and ShowFacade.stage_collecting(_main))
+	await _until(func() -> bool: return done[0], 1.0)
+	(
+		assert_bool(done[0])
+		. override_failure_message("the old cast's wait survived the clear")
+		.is_true()
+	)
+	(
+		assert_bool(ShowFacade.stage_holding(_main))
+		. override_failure_message("the old cast's late return ended the new cast's Cast card")
+		.is_true()
+	)
+	(
+		assert_bool(ShowFacade.stage_fading(_main))
+		. override_failure_message("the old cast's late return faded the new cast's card")
+		.is_false()
+	)
+	ShowFacade.line(_main, "Probe line for the new card")
+	(
+		assert_bool(ShowFacade.stage_pending(_main).has("Probe line for the new card"))
+		. override_failure_message("the old cast's late return stopped the stage collecting the new cast's lines: %s"
+			% str(ShowFacade.stage_pending(_main)))
+		.is_true()
+	)
+	ShowFacade.stage_skip(_main)
+	GraphicsSettings.combat_stage_hold_s = 0.0
+	await _toasts_until_done(done2)
+	await get_tree().process_frame
+	GraphicsSettings.combat_stage_hold_s = 2.5
+	_main.combat_stage.force_for_tests = false
+	(
+		assert_bool(done2[0])
+		. override_failure_message("the new cast did not end")
+		.is_true()
+	)
+
+
+## nml-yffw.572 round three (b) through a real file load: a paused Cast card, Combat Stage switched off, the table loaded
+## from a save: the old card goes and its wait ends; the loaded table's cast holds its own card and collects its lines.
+## RED on a18fd323ff: the abort is skipped while the stage is off, so the paused card stays through the load and its wait
+## survives.
+func test_a_real_file_load_with_the_stage_switched_off_ends_the_paused_cast_card(timeout := 120000) -> void:
+	SoloHarness.instant(_main, false)
+	_main.combat_stage.force_for_tests = true
+	GraphicsSettings.combat_stage_hold_s = 60.0
+	var path := "user://cast_show_572_round3.nml"
+	var seer := _unit(SEER, RIFLE)
+	var foe := _unit(FOE)
+	for u in [seer, foe]:   # only models that stand as spawned ones do are saved
+		for m in (u as GameUnit).models:
+			(m as ModelInstance).node.reparent(_main.object_manager)
+			(m as ModelInstance).node.add_to_group("selectable")
+			(m as ModelInstance).node.add_to_group("opr_unit")
+	_started(seer)
+	assert_int(_main.save_manager.save_game(path)).is_equal(OK)
+	_lay_throws([[4], [6, 6, 6, 6, 6, 6]])
+	var done := [false]
+	var run := func() -> void:
+		await _cast_in_background(seer, foe, done)
+	run.call()
+	(
+		assert_bool(await _until_toast("Seer casts Psychic Blast at Foe"))
+		. override_failure_message("the cast never showed its announcement")
+		.is_true()
+	)
+	await _until(func() -> bool: return ShowFacade.stage_holding(_main))
+	ShowFacade.stage_pause(_main)
+	var was_on := GraphicsSettings.show_combat_stage
+	GraphicsSettings.show_combat_stage = false
+	await SoloHarness.load_file(_main, path)
+	DirAccess.remove_absolute(ProjectSettings.globalize_path(path))
+	await get_tree().process_frame
+	await get_tree().process_frame
+	(
+		assert_bool(ShowFacade.stage_showing(_main))
+		. override_failure_message("the paused Cast card of the old table is still on screen after the load")
+		.is_false()
+	)
+	await _until(func() -> bool: return done[0], 1.0)
+	(
+		assert_bool(done[0])
+		. override_failure_message("the old cast's wait behind the paused card survived the load")
+		.is_true()
+	)
+	GraphicsSettings.show_combat_stage = was_on
+	var loaded: Array = _main.opr_army_manager.get_all_game_units()
+	var seer2: GameUnit = loaded.filter(func(u: GameUnit) -> bool: return u.get_name() == "Seer")[0]
+	var foe2: GameUnit = loaded.filter(func(u: GameUnit) -> bool: return u.get_name() == "Foe")[0]
+	_units.append(seer2)
+	_units.append(foe2)
+	_main.opr_army_manager.game_phase = OPRArmyManager.GamePhase.PLAYING
+	_main.opr_army_manager.current_round = 1
+	_started(seer2)
+	var done2 := [false]
+	var run2 := func() -> void:
+		await _cast_in_background(seer2, foe2, done2)
+	run2.call()
+	(
+		assert_bool(await _until_toast("Seer casts Psychic Blast at Foe"))
+		. override_failure_message("the loaded table's cast never showed its announcement")
+		.is_true()
+	)
+	await _until(func() -> bool: return ShowFacade.stage_holding(_main) and ShowFacade.stage_collecting(_main))
+	ShowFacade.line(_main, "Probe line on the loaded table")
+	(
+		assert_bool(ShowFacade.stage_pending(_main).has("Probe line on the loaded table"))
+		. override_failure_message("the loaded table's card collects no lines: %s" % str(ShowFacade.stage_pending(_main)))
+		.is_true()
+	)
+	ShowFacade.stage_skip(_main)
+	GraphicsSettings.combat_stage_hold_s = 0.0
+	await _toasts_until_done(done2)
+	await get_tree().process_frame
+	GraphicsSettings.combat_stage_hold_s = 2.5
+	_main.combat_stage.force_for_tests = false
+	(
+		assert_bool(done2[0])
+		. override_failure_message("the loaded table's cast did not end")
+		.is_true()
 	)

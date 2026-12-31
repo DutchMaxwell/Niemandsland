@@ -20,8 +20,9 @@ var _pending: Array = []     # rule lines collected since the last phase boundar
 var _collecting := false
 var _view := -1              # browse index; -1 = live
 var _paused := false
-var _advance := false
-var _holding := false
+var _no := 0                 # every phase gets a number of its own; a wait remembers its own
+var _advanced := 0           # the last phase number that was let go (click, skip, abort)
+var _holding := 0            # the phase whose wait is held now (0 = none)
 
 var _panel: PanelContainer = null
 var _head_label: Label = null
@@ -65,29 +66,31 @@ func collect(line: String) -> void:
 
 ## The pacing gate: closes the pending lines into a phase card and HOLDS — the beat elapses,
 ## the player clicks ahead, or the stage is inert. A phase with no lines is no beat at all.
-func phase(title: String) -> void:
+func phase(title: String) -> int:
 	if not active():
 		_pending = []
-		return
-	if _pending.is_empty():
-		return
+	if not active() or _pending.is_empty():
+		return 0
+	_no += 1
+	var no := _no
 	_phases.append({"title": title, "lines": _pending})
 	_pending = []
 	_view = -1
 	_render()
-	_advance = false
-	_holding = true
+	_holding = no
 	var waited := 0.0
-	while not _advance and (_paused or _view != -1 or waited < maxf(hold_s, 0.0)) and is_inside_tree():
+	while _advanced != no and (_paused or _view != -1 or waited < maxf(hold_s, 0.0)) and is_inside_tree():
 		await get_tree().process_frame
 		if not _paused and _view == -1:
 			waited += get_process_delta_time()
-	_holding = false
+	if _holding == no: _holding = 0
+	return no
 
 
 ## Closes the collection window; the card lingers one beat, then fades (non-blocking).
 ## The history stays browsable until the next activation resets it.
-func activation_end() -> void:
+func activation_end(no := -1) -> void:
+	if no >= 0 and no != _no: return
 	_collecting = false
 	if _panel == null or not is_instance_valid(_panel):
 		return
@@ -99,7 +102,9 @@ func activation_end() -> void:
 
 ## The table was replaced while a phase was held: the wait ends now (paused or not) and the card goes.
 func abort() -> void:
-	_advance = true
+	_advanced = _holding
+	_holding = 0
+	_no += 1
 	_paused = false
 	_view = -1
 	_collecting = false
@@ -116,7 +121,7 @@ func skip() -> void:
 		_view = -1
 		_render()
 		return
-	_advance = true
+	_advanced = _holding
 
 
 func toggle_pause() -> void:
@@ -140,7 +145,7 @@ func _unhandled_key_input(event: InputEvent) -> void:
 	var k := event as InputEventKey
 	if k == null or not k.pressed or k.keycode != KEY_SPACE:
 		return
-	if _holding and _panel != null and is_instance_valid(_panel) and _panel.visible:
+	if _holding != 0 and _panel != null and is_instance_valid(_panel) and _panel.visible:
 		toggle_pause()
 		get_viewport().set_input_as_handled()
 

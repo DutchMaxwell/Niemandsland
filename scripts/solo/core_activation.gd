@@ -1974,7 +1974,7 @@ static func drive(main, h: int, unit: GameUnit, transcript: Array, ai: bool,
 			else:
 				main._log_rule_event(BattleLog.Category.GENERAL, line + ("its round is over"
 					if main.opr_army_manager.current_round != round_no else "its activation is over"))
-			main._solo_stage_end()
+			main._solo_stage_end(int((cx.get("cur", {}) as Dictionary).get("stage", -1)))
 			return {"step": "cancelled"}
 		var inputs := transcript
 		# R5: the radial Spot's picks answer `spot_target:<bearer>` once an action is declared (the core rolls the spot in it).
@@ -2352,7 +2352,7 @@ static func _table_gone(main, table_no: int, cur := {}) -> bool:
 	if not announce.is_empty():
 		main._solo_clear_announce(announce)
 	main._solo_hide_toast_gen(int((cur as Dictionary).get("toast", 0)))   # only this cast's own toast, never a newer notice
-	main._solo_stage_end()
+	main._solo_stage_end(int(cur.get("stage", 0)))   # only this cast's own phase: a newer card stays
 	return true
 
 
@@ -2386,7 +2386,7 @@ static func _cast_line(main, unit: GameUnit, cx: Dictionary, line: Dictionary, c
 	var cur: Dictionary = cx["cur"]
 	if not cur.is_empty() and bool(cur.get("result", false)) and not bool(cur.get("roll_card", false)):
 		cur["roll_card"] = true
-		await main._solo_stage_phase("Cast roll")
+		cur["stage"] = await main._solo_stage_phase("Cast roll")
 		if _table_gone(main, int(cx.get("table", _tables)), cur):
 			return
 	if rule != "cast" and rule != "spell":
@@ -2478,7 +2478,7 @@ static func _cast_throw(main, cx: Dictionary) -> void:
 	cur["announce"] = main._solo_show_attack_announce(c.get("caster_unit", c["caster"]), targets[0], "casts %s at" % name, false)
 	cur["toast"] = main._solo_toast_gen
 	cur["seal"] = main._vfx_seal_begin(c["caster"], entry, entry.get("effect", {}), name)
-	await main._solo_stage_phase("Cast", SoloController.Pace.ANNOUNCE)
+	cur["stage"] = await main._solo_stage_phase("Cast", SoloController.Pace.ANNOUNCE)
 
 
 ## Exact army-book effect text for `spell_name` cast by `caster` (from `OPRArmyManager.get_spells_for_unit`).
@@ -2636,15 +2636,15 @@ static func _cast_finish_show(main, cx: Dictionary) -> void:
 	var name := str(c.get("name", "?"))
 	var caster: GameUnit = c["caster"]
 	if bool(cur.get("fizzle", false)):
-		await main._solo_stage_phase("Cast")
+		cur["stage"] = await main._solo_stage_phase("Cast")
 		if _table_gone(main, table_no, cur):
 			return
-		main._solo_stage_end()
+		main._solo_stage_end(int(cur.get("stage", 0)))
 		return
 	var effect: Dictionary = (c.get("spell", {}) as Dictionary).get("effect", {})
 	var success := bool(cur["success"])
 	if not bool(cur.get("roll_card", false)):
-		await main._solo_stage_phase("Cast roll")
+		cur["stage"] = await main._solo_stage_phase("Cast roll")
 		if _table_gone(main, table_no, cur):
 			return
 	if not success:
@@ -2652,7 +2652,7 @@ static func _cast_finish_show(main, cx: Dictionary) -> void:
 		await main._solo_show_outcome("%s fails to cast %s" % [caster.get_name(), name], cur)
 		if _table_gone(main, table_no, cur):
 			return
-		main._solo_stage_end()
+		main._solo_stage_end(int(cur.get("stage", 0)))
 		return
 	if str(effect.get("kind", "")) != "damage":
 		land_cast_effect(main, cx, int(cur["idx"]))
@@ -2668,14 +2668,14 @@ static func _cast_finish_show(main, cx: Dictionary) -> void:
 				("" if lost == 1 else "s")], cur)
 			if _table_gone(main, table_no, cur):
 				return
-	await main._solo_stage_phase("Effect")
+	cur["stage"] = await main._solo_stage_phase("Effect")
 	if _table_gone(main, table_no, cur):
 		return
 	main._solo_clear_announce(cur["announce"])
 	await main._solo_show_outcome("%s resolves %s" % [caster.get_name(), name], cur)
 	if _table_gone(main, table_no, cur):
 		return
-	main._solo_stage_end()
+	main._solo_stage_end(int(cur.get("stage", 0)))
 
 
 ## CC-12a: a hit buff / debuff / other non-damage cast takes effect on the table, once: the table's own announce line,
