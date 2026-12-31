@@ -5425,6 +5425,7 @@ func _on_solo_deploy_pressed() -> void:
 	# mehr" lets the opponent deploy its rest. Then the SCOUT phase (same procedure, 12" band),
 	# then the game starts with the roll-off winner taking round 1's first turn (p.7).
 	# The roll-off is the player's own step (maintainer 03.12.): nothing is rolled until "Roll off" is pressed.
+	_checkpoint.lost = false   # a guide starts
 	_solo_deploy_fsm = {"phase": "rolloff", "human_turn": false,
 		"human_out": false, "objectives": objectives, "seed": seed_value, "w": w, "d": d,
 		"human_placed": {}, "outcome": []}
@@ -18389,6 +18390,7 @@ func _on_load_replacing_table(table_gone := true) -> void:
 	_cancel_ambush()
 	_redeploy_setup.reset(self)
 	_solo_deploy_fsm = {}
+	_checkpoint.lost = false   # what a file could not say was said about that table
 	_solo_deploy_ui_hide()
 	_solo_unlock_table()   # an open Ambush arrival held the table for its reserve models
 	CommandPicks.finish(self)   # an armed pick and its rings hold units of the old table

@@ -381,7 +381,10 @@ func test_the_roll_off_winner_opens_after_a_load_before_the_last_done(winner_is_
 	[true, true],
 ]) -> void:
 	await _deploy_all_but_done(winner_is_ai)
+	var memory := Sides.computer_memory(_main)
+	assert_array(memory[1]).is_not_empty()
 	await _save_and_reopen()
+	assert_array(Sides.computer_memory(_main)).override_failure_message("what Re-Deployment reads").is_equal(memory)
 	var roll := Facade.new(_main)
 	if deploy_first:   # the panel's own button instead of Start Game: the resumed guide stays, nothing is rolled
 		await roll.press_start_deployment()
@@ -401,6 +404,10 @@ func test_the_roll_off_winner_opens_after_a_load_before_the_last_done(winner_is_
 func test_a_file_that_does_not_say_who_won_makes_the_roll_off_again() -> void:
 	await _deploy_all_but_done(true)
 	await _save_and_reopen(func(state: Dictionary) -> void: state.erase("setup"))
+	_save(NEXT)   # saved again before Start Game: the copy says no more than the old file
+	await Sides.clear_table(_main)
+	await _open(NEXT)
+	await get_tree().create_timer(OPRArmyManager.TRAY_DROP_DURATION + 0.3).timeout
 	var roll := Facade.new(_main)
 	for press in 2:
 		roll.press_start_game()
@@ -408,3 +415,49 @@ func test_a_file_that_does_not_say_who_won_makes_the_roll_off_again() -> void:
 		assert_bool(_main.opr_army_manager.is_deployment_phase()).override_failure_message("a winner was guessed").is_true()
 		assert_str(roll.solo_phase()).is_equal("rolloff")
 	assert_int(_log_count("roll-off is made again")).is_equal(1)
+
+
+## The old file's verdict is about that table: it is gone once a guide starts or the table is set up anew.
+func test_a_guide_started_or_a_new_table_forgets_the_old_file(cleared: bool, test_parameters := [[false], [true]]) -> void:
+	await _deploy_all_but_done(true)
+	await _save_and_reopen(func(state: Dictionary) -> void: state.erase("setup"))
+	var roll := Facade.new(_main)
+	if cleared:
+		await Sides.clear_table(_main)
+		SoloHarness.start(_main, [2], 1)
+	else:
+		await roll.press_start_deployment()
+		roll.set_solo_fsm({"phase": "done"})   # that guide has finished
+	roll.press_start_game()
+	await _runner.simulate_frames(6)
+	assert_int(_log_count("roll-off is made again")).is_equal(0)
+
+
+func test_a_damaged_entry_makes_the_roll_off_again(damage: String, value: Variant, test_parameters := [
+	["entry", "a word"],
+	["deploy_fsm", "a word"],
+	["winner_is_ai", "yes"],
+	["human_scouts", "none"],
+	["redeploy", {}],
+	["computer_left", "no"],
+]) -> void:
+	await _deploy_all_but_done(true)
+	await _save_and_reopen(func(state: Dictionary) -> void:
+		if damage == "entry":
+			state["setup"] = value
+		elif state["setup"].has(damage):
+			state["setup"][damage] = value
+		else:
+			state["setup"]["deploy_fsm"][damage] = value)
+	Facade.new(_main).press_start_game()
+	await _runner.simulate_frames(6)
+	assert_bool(_main.opr_army_manager.is_deployment_phase()).is_true()
+	assert_str(Facade.new(_main).solo_phase()).is_equal("rolloff")
+
+
+func test_the_scout_band_is_drawn_again_after_a_load_in_the_scout_stage() -> void:
+	await _deploy_all_but_done(false)
+	Sides.fsm(_main)["phase"] = "scout"
+	await _save_and_reopen()
+	assert_int(_main.terrain_overlay.scout_overlay_meshes.size()).is_greater(0)
+

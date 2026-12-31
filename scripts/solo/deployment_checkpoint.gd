@@ -3,22 +3,35 @@ extends RefCounted
 ## state already sends a partner (`main._build_coop_room_state`), plus what only the table that runs the computer needs.
 
 const _OWN := ["human_placed", "human_scouts", "phases", "phase_done", "phase_placed"]
-const _RESUMABLE := ["main", "scout"]   # the placing stages; a roll-off or side question is asked again
+const _RESUMABLE := ["main", "scout", "done"]   # placing, or waiting for the shared start; an earlier question is asked again
+## What a file may carry for a guide key, by the kind of value (numbers come back from JSON as floats).
+const _KINDS := {"phase": "", "ai_edge": "", "wait_reason": "", "winner_is_ai": true, "human_turn": true,
+	"human_out": true, "aura_picks": true, "step": 0.0, "phase_i": 0.0, "phase_left": 0.0, "phase_done": 0.0,
+	"closes": {}, "human_placed": {}, "phase_placed": {}, "human_scouts": [], "human_scout_ids": [], "phases": []}
 
 var lost := false   # the loaded file cannot say where the guide stood: Start Game makes the roll-off again
 
 
-## The save's entry: {} while no guided deployment runs.
-func capture(main: Node) -> Dictionary:
-	if not main._deploy_guide_runs() or main.solo_controller == null:
+## The save's entry: {} when no guide has run on this table, null when what it reached cannot be said.
+func capture(main: Node) -> Variant:
+	if lost:
+		return null   # a save made from that table says no more than the file did
+	if not main.opr_army_manager.is_deployment_phase() or main._solo_deploy_fsm.is_empty():
 		return {}
+	if main.solo_controller == null:
+		return null
 	var room: Dictionary = main._build_coop_room_state()
 	var guide: Dictionary = room["deploy_fsm"]
 	for key: String in _OWN:
 		if main._solo_deploy_fsm.has(key):
 			guide[key] = main._solo_deploy_fsm[key]
-	return {"deploy_fsm": guide, "redeploy": room["redeploy"], "redeploy_done": room["redeploy_done"],
-		"computer_left": main.solo_controller.deploy_pending() + main.solo_controller.deploy_scouts_pending()}
+	var sc: SoloController = main.solo_controller
+	var zones := {}   # Re-Deployment holds each of the computer's units to the zone it was set up in
+	for unit: GameUnit in sc._deploy_zone_of:
+		var z: Rect2 = sc._deploy_zone_of[unit]
+		zones[unit.unit_id] = [z.position.x, z.position.y, z.size.x, z.size.y]
+	return {"deploy_fsm": guide, "redeploy": room["redeploy"], "redeploy_done": room["redeploy_done"], "zones": zones,
+		"computer_left": sc.deploy_pending() + sc.deploy_scouts_pending()}
 
 
 ## `saved` = the loaded file's entry: null = the file is older than the entry, {} = no guide was running.
@@ -28,10 +41,10 @@ func restore(main: Node, saved: Variant) -> void:
 		return
 	if saved is Dictionary and (saved as Dictionary).is_empty():
 		return
-	var entry: Dictionary = saved if saved is Dictionary else {}
+	var entry: Dictionary = saved if saved is Dictionary and _sound(saved) else {}
 	var guide: Dictionary = (entry.get("deploy_fsm", {}) as Dictionary).duplicate(true)
 	# The computer's queue of units still to place is not saved: with units left the set-up is started again.
-	if not str(guide.get("phase", "")) in _RESUMABLE or int(entry.get("computer_left", 1)) > 0:
+	if not str(guide.get("phase", "")) in _RESUMABLE or not guide.has("winner_is_ai") or int(entry.get("computer_left", 1)) > 0:
 		lost = true
 		return
 	main._ensure_solo_controller()
@@ -42,11 +55,28 @@ func restore(main: Node, saved: Variant) -> void:
 		placed[int(slot)] = int(guide["phase_placed"][slot])
 	guide["phase_placed"] = placed
 	guide["human_placed"] = guide.get("human_placed", {})
+	guide.erase("wait_reason")   # the closes are gone too; a wait is said again when it is true again
+	if str(guide["phase"]) == "done" and not main.network_manager.is_multiplayer_active():
+		guide["phase"] = "main" if (guide["human_scouts"] as PackedStringArray).is_empty() else "scout"
+		guide["human_out"] = false   # no shared start to wait for here: "Done" finishes the guide
 	main._solo_deploy_fsm = guide
 	main._redeploy_setup.restore(entry.get("redeploy", []) as Array)
-	main.solo_controller._redeploy_done = bool(entry.get("redeploy_done", false))
+	var sc: SoloController = main.solo_controller
+	sc._redeploy_done = bool(entry.get("redeploy_done", false))
+	sc._deploy_objectives = []   # the markers of the loaded map, as the guide's start reads them
+	for o: Vector3 in (main.terrain_overlay.get_objectives() if main.terrain_overlay != null else []):
+		sc._deploy_objectives.append(Vector2(o.x, o.z))
+	sc._deploy_zone_of = {}
+	sc._deploy_zone_shapes_of = {}
+	for unit_id: String in entry["zones"]:
+		var unit: GameUnit = main.opr_army_manager.get_game_unit_by_id(unit_id)
+		var z: Array = entry["zones"][unit_id]
+		if unit != null:
+			sc._deploy_zone_of[unit] = Rect2(z[0], z[1], z[2], z[3])
 	main._coop_bump_deploy_step(true)
-	main._solo_deploy_show_human_turn()
+	if str(guide["phase"]) != "done":
+		main._solo_deploy_show_human_turn()
+	main.sync_scout_phase_overlay()
 
 
 ## True when Start Game has nothing to resume on a loaded deployment: the roll-off is made again, never a guessed winner.
@@ -59,3 +89,22 @@ func roll_again(main: Node) -> bool:
 		"This save does not say where the deployment stood, so the deployment roll-off is made again", true)
 	main._on_solo_deploy_pressed()
 	return true
+
+
+## A damaged or hand-edited entry is no entry: every part a load reads has the kind of value the game wrote there.
+func _sound(entry: Dictionary) -> bool:
+	var guide: Variant = entry.get("deploy_fsm")
+	if not (guide is Dictionary and entry.get("redeploy") is Array and entry.get("redeploy_done") is bool
+			and entry.get("computer_left") is float and entry.get("zones") is Dictionary):
+		return false
+	for key: String in guide:
+		if not _KINDS.has(key) or typeof(guide[key]) != typeof(_KINDS[key]):
+			return false
+	return (entry["redeploy"] as Array).all(func(a: Variant) -> bool: return a is Array and a.size() == 2 and a[0] is float) \
+		and (guide.get("phases", []) as Array).all(func(a: Variant) -> bool: return a is Array and a.size() == 2) \
+		and (guide.get("phase_placed", {}) as Dictionary).values().all(func(n: Variant) -> bool: return n is float) \
+		and (entry["zones"] as Dictionary).values().all(func(z: Variant) -> bool: return _numbers(z, 4))
+
+
+func _numbers(value: Variant, count: int) -> bool:
+	return value is Array and value.size() == count and value.all(func(n: Variant) -> bool: return n is float)
