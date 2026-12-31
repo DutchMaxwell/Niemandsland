@@ -339,7 +339,7 @@ pub(crate) fn toll(&self) -> Toll {
     }
 
     /// The distance this landing had, member by member.
-    pub fn band(&self) -> ChargeBand { ChargeBand { far_in: self.budget_in, own: self.notes.own.clone(), models: self.notes.models.clone(), ..Default::default() } }
+    pub fn band(&self) -> ChargeBand { ChargeBand { far_in: self.budget_in, own: self.notes.own.clone(), models: self.notes.models.clone() } }
 
     /// `SoloController.last_move_remaining_in` :8659-8667.
     pub fn remaining_in(&self) -> f64 {

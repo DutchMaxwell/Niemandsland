@@ -832,7 +832,7 @@ pub fn charge_vs(statics: &[UnitStatic], state: &State, si: usize, ti: usize, ba
     let separate = model_allowance::by_member(state, si, rules_epoch) || model_allowance::varies(state, si, rules_epoch);
     let mut one = |u: usize| {
         let rapid_mark = crate::sim::rapid_charge_mark_bonus_in(statics, state, u, Some(ti), CHARGE, rules_epoch);
-        let (gap, charge, versatile) = crate::gate::charge_contact(state, statics, u, ti, (raw(u) + rapid_mark, band.spent_in), rules_epoch, |m, b| models.push((m, b)));
+        let (gap, charge, versatile) = crate::gate::charge_contact(state, statics, u, ti, raw(u) + rapid_mark, rules_epoch, |m, b| models.push((m, b)));
         ChargeVs { rapid_mark, charge, charge_band: cut(charge), shroud, versatile,
             models: Vec::new(), own: Vec::new(), picked: Vec::new(), gap: separate.then_some(gap) }
     };
@@ -841,7 +841,7 @@ pub fn charge_vs(statics: &[UnitStatic], state: &State, si: usize, ti: usize, ba
     let spare = |c: &ChargeVs| c.charge_band - c.gap.expect("member gap");
     let (_, best) = all.iter().max_by(|p, q| spare(&p.1).total_cmp(&spare(&q.1))).expect("a member lives");
     // Versatile Reach is picked only where nobody gets there without it.
-    let versatile = if spare(best) >= band.spent_in { 0.0 } else { all.iter().map(|(_, c)| c.versatile).fold(0.0, f64::max) };
+    let versatile = if spare(best) >= 0.0 { 0.0 } else { all.iter().map(|(_, c)| c.versatile).fold(0.0, f64::max) };
     let bears = |u: usize| statics[state.roster.profile[u]].versatile_reach_charge_in.is_some();
     let picked = all.iter().map(|(u, _)| (*u, raw(*u) + if bears(*u) { versatile } else { 0.0 })).collect();
     let own = all.iter().map(|&(u, ref c)| (u, models.iter().filter(|(m, _)| m.unit == u).map(|p| p.1).fold(c.charge_band, f64::max))).collect();

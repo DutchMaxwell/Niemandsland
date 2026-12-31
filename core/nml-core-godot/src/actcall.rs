@@ -462,10 +462,9 @@ fn each_own(d: &mut VarDictionary, state: &State, versus: Option<&nml_core::acti
 }
 
 /// `NmlCore.charge_vs_board`: `nml_core::activation::charge_vs` of `unit` against `target`, or `not_ok`.
-pub fn charge_vs_of(statics: &[UnitStatic], state: &State, unit: &str, target: &str, (band_in, spent_in): (&Variant, f64), rules_epoch: u32) -> VarDictionary {
+pub fn charge_vs_of(statics: &[UnitStatic], state: &State, unit: &str, target: &str, band_in: &Variant, rules_epoch: u32) -> VarDictionary {
     let (Some(&si), Some(&ti)) = (state.roster.index.get(unit), state.roster.index.get(target)) else { return not_ok("unknown unit") };
-    let mut band = match crate::movecall::given(state, si, rules_epoch, band_in) { Ok(band) => band, Err(why) => return not_ok(&why) };
-    band.spent_in = spent_in;
+    let band = match crate::movecall::given(state, si, rules_epoch, band_in) { Ok(band) => band, Err(why) => return not_ok(&why) };
     let c = nml_core::activation::charge_vs(statics, state, si, ti, band, rules_epoch);
     let mut d = VarDictionary::new();
     d.set("ok", true);

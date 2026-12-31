@@ -1434,15 +1434,7 @@ impl NmlCore {
     #[func]
     fn charge_vs_board(&mut self, unit: GString, target: GString, band_in: Variant, rules_epoch: i64) -> VarDictionary {
         let Some((st, statics)) = self.reach_board.as_ref() else { return actcall::not_ok("no reach board") };
-        actcall::charge_vs_of(statics, st, &unit.to_string(), &target.to_string(), (&band_in, 0.0), u32::try_from(rules_epoch).unwrap_or(0))
-    }
-
-    /// `charge_vs_board` for a charge `spent_in` inches under way: Versatile Reach is picked where the walked inches and
-    /// the gap together need it.
-    #[func]
-    fn charge_vs_walked(&mut self, unit: GString, target: GString, band_in: Variant, spent_in: f64, rules_epoch: i64) -> VarDictionary {
-        let Some((st, statics)) = self.reach_board.as_ref() else { return actcall::not_ok("no reach board") };
-        actcall::charge_vs_of(statics, st, &unit.to_string(), &target.to_string(), (&band_in, spent_in), u32::try_from(rules_epoch).unwrap_or(0))
+        actcall::charge_vs_of(statics, st, &unit.to_string(), &target.to_string(), &band_in, u32::try_from(rules_epoch).unwrap_or(0))
     }
 
     /// DOOR-I: `nml_core::sim::indirect_sight_waiver` read with no board - whether the shooter's own Indirect weapons

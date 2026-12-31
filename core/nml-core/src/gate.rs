@@ -168,7 +168,7 @@ fn contacts<'a>(state: &'a State, attacker: usize, victim: usize, band: &'a Char
 
 /// Compare each gap with the same base's final reach, both before and after the optional pick.
 /// The table keeps these limits for the declaration, landing and close-in.
-pub(crate) fn charge_contact(state: &State, statics: &[UnitStatic], u: usize, target: usize, (raw, spent): (f64, f64), epoch: u32,
+pub(crate) fn charge_contact(state: &State, statics: &[UnitStatic], u: usize, target: usize, raw: f64, epoch: u32,
     mut record: impl FnMut(crate::mv::step::Mover, f64)) -> (f64, f64, f64) {
     let us = &statics[state.roster.profile[u]];
     let bonus = us.versatile_reach_charge_in.filter(|_| !us.melee.is_empty()).unwrap_or_default();
@@ -182,15 +182,15 @@ pub(crate) fn charge_contact(state: &State, statics: &[UnitStatic], u: usize, ta
             let charge = change.apply(raw, crate::sim::CHARGE);
             let limit = cut(charge);
             record(m, limit);
-            helps |= bonus > 0.0 && gap + spent <= cut(change.apply(raw + bonus, crate::sim::CHARGE));
+            helps |= bonus > 0.0 && gap <= cut(change.apply(raw + bonus, crate::sim::CHARGE));
             (gap, charge, limit - gap)
         }).max_by(|a, b| a.2.total_cmp(&b.2));
-        if let Some((gap, charge, spare)) = best { return (gap, charge, if spare < spent && helps { bonus } else { 0.0 }); }
+        if let Some((gap, charge, spare)) = best { return (gap, charge, if spare < 0.0 && helps { bonus } else { 0.0 }); }
     }
     let gap = own_gap_in(state, u, target, epoch);
     let change = model_allowance::group_change(state, u, epoch);
     let charge = change.apply(raw, crate::sim::CHARGE);
-    let reaches = |b| gap + spent <= if model_allowance::varies(state, u, epoch) { cut(b) } else { b };
+    let reaches = |b| gap <= if model_allowance::varies(state, u, epoch) { cut(b) } else { b };
     (gap, charge, if !reaches(charge) && reaches(change.apply(raw + bonus, crate::sim::CHARGE)) { bonus } else { 0.0 })
 }
 

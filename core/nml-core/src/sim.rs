@@ -15959,7 +15959,7 @@ fn versatile_reach_charge_in(
     let Some(ti) = ci else { return 0.0 };
     // Keep the historical pick for moves without a model adjustment.
     let raw = if crate::model_allowance::varies(state, state.attached_to[si].unwrap_or(si), rules_epoch) { parts.raw_charge() } else { parts.base + parts.bounding };
-    crate::gate::charge_contact(state, statics, si, ti, (raw + parts.rapid_mark, 0.0), rules_epoch, |_, _| {}).2
+    crate::gate::charge_contact(state, statics, si, ti, raw + parts.rapid_mark, rules_epoch, |_, _| {}).2
 }
 
 /// Speed Feat applies to one activation. Once the unit has activated, no new spend is possible

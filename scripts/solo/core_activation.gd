@@ -5370,12 +5370,6 @@ static func _touched_by_block(main, gu: GameUnit) -> String:
 	return (touched[0] as GameUnit).unit_id if touched.size() == 1 else ""
 
 
-## `unit`'s charge band AT `enemy`: the Rapid Charge grant, Melee Shrouding, and Versatile Reach where it takes that.
-static func charge_at(sc: SoloController, unit: GameUnit, enemy: GameUnit, band_in: float, spent_in := 0.0) -> float:
-	var at := charge_band_vs(sc, unit, enemy, band_in, spent_in)
-	return float(at["charge_band"]) + float(at["versatile_in"])
-
-
 ## Measure every member of a tray at its centre and each loose model at its own base.
 ## Count drops since the last move opened plus the current drag, falling back to straight distance.
 static func _walked_in(main, gu: GameUnit, member: GameUnit = null) -> float:
@@ -7397,15 +7391,14 @@ static func shoot_reach(sc: SoloController, shooter: GameUnit, target: GameUnit,
 ## Where a joined Hero and his squad charge each their own distance, `band_in` may be {unit key: inches}; the numbers are
 ## then those of the one with the most to spare, `charge_own` has each one's band, `picked_own` each one's `band_in` with
 ## Versatile Reach picked.
-static func charge_band_vs(sc: SoloController, unit: GameUnit, target: GameUnit, band_in: Variant, spent_in := 0.0) -> Dictionary:
+static func charge_band_vs(sc: SoloController, unit: GameUnit, target: GameUnit, band_in: Variant) -> Dictionary:
 	var far := far_in(band_in)
 	var out := {"rapid_mark_in": 0.0, "charge": far, "charge_band": far, "shroud": [], "versatile_in": 0.0}
 	var core := _reach_board(sc, true) if unit != null and target != null else null
 	if core == null:
 		return out
 	out["gap_in"] = at_rest(sc, melee_gap_in.bind(unit, target))
-	var r: Dictionary = core.charge_vs_board(unit.unit_id, target.unit_id, band_in, AiActRecorder.rules_epoch) if spent_in <= 0.0 \
-			else core.charge_vs_walked(unit.unit_id, target.unit_id, band_in, spent_in, AiActRecorder.rules_epoch)
+	var r: Dictionary = core.charge_vs_board(unit.unit_id, target.unit_id, band_in, AiActRecorder.rules_epoch)
 	if bool(r.get("ok", false)):
 		out.merge(r, true)
 	return out
