@@ -16,6 +16,7 @@ const GUEST_PEER := 2
 var _t: SkirmishTable
 var _redeploy_answer := true
 var _redeploy_asked := 0
+var _hold_redeploy := false
 
 
 func after_test() -> void:
@@ -54,8 +55,10 @@ func _guest_room() -> void:
 	_t.net.token_to_slot = {"tok-1": 1, "tok-2": 2}
 	_t.net.human_slots = [1]
 	Import.wire_ready(_t.main, _t.net)
+	_t.net.table_number.take_over(["room", 1])
 	_redeploy_answer = true
 	_redeploy_asked = 0
+	_hold_redeploy = false
 	_t.main.child_entered_tree.connect(_answer_redeploy)
 
 
@@ -63,7 +66,8 @@ func _guest_room() -> void:
 func _answer_redeploy(node: Node) -> void:
 	if node is PromptCard and (node as PromptCard).title == "Re-Deployment":
 		_redeploy_asked += 1
-		node.call_deferred("resolve", _redeploy_answer)
+		if not _hold_redeploy:
+			node.call_deferred("resolve", _redeploy_answer)
 
 
 func _count(needle: String) -> int:
@@ -465,6 +469,152 @@ func test_host_start_after_guest_redeployment_releases_the_mark_once(timeout := 
 	assert_float(((marked.models[0] as ModelInstance).node.global_position - moved_to).length()) \
 		.override_failure_message("the placed squad was placed a second time as an arriving reserve") \
 		.is_less(0.001)
+
+
+## Keep each model's present spot as its import spot, so a real Sort Table returns the unit there.
+func _home_at_import(gu: GameUnit) -> void:
+	for m in gu.models:
+		var mi := m as ModelInstance
+		mi.import_position = mi.node.global_position
+
+
+## The host's real Sort Table message arrives at this guest table; the glides land at home.
+func _host_sorts() -> void:
+	_t.net._on_raw_command(1, MPCommand.encode("rpc", 1, {"m": "sync_sort_table", "a": [0, true, 0]}, _t.net.table_number.stamp()))
+	await _t.runner.simulate_frames(4)
+	_t.main.object_manager.end_glides()
+
+
+func _open_redeploy_cards() -> int:
+	return _t.main.get_children().filter(func(c: Node) -> bool: return c is PromptCard and (c as PromptCard).title == "Re-Deployment" \
+			and (c as PromptCard).visible and not c.is_queued_for_deletion()).size()
+
+
+func _redeploy_steps(from := 0, pid := 0, unit: Variant = null) -> int:
+	var n := 0
+	for frame: Dictionary in _t.net.wire.slice(from):
+		if str(frame.get("t", "")) != "redeploy_step":
+			continue
+		var p: Dictionary = frame.get("p", {})
+		if pid > 0 and int(p.get("pid", 0)) != pid:
+			continue
+		if unit != null and str(p.get("unit", "")) != str(unit):
+			continue
+		n += 1
+	return n
+
+
+## Guest room with the host's Guard, the guest's Captain (Re-Deployment) and marked Raiders both on the table;
+## the guest's units return to their trays on a sort. Returns [Captain, Raiders].
+func _guest_redeploy_pair() -> Array:
+	await _guest_room()
+	var guard := _on_table(1, "Guard", -6.0)
+	_home_at_import(guard)
+	var captain := _t.unit("gff", 2, "Captain", 1, 3, 60.0, 0.0, {}, ["Re-Deployment"])
+	_home_at_import(captain)
+	var raiders := _on_tray(2, "Raiders", ["Ambush"])
+	_home_at_import(raiders)
+	raiders.unit_properties["ambush_reserve"] = true
+	assert_bool(await _drag_onto_table(captain, 6.0, 0.0)) \
+		.override_failure_message("precondition: the guest places Captain").is_true()
+	assert_bool(await _drag_onto_table(raiders, -3.0, 0.0)) \
+		.override_failure_message("precondition: the guest places the marked Raiders").is_true()
+	return [captain, raiders]
+
+
+## Reader-2 finding 1: the guest accepted Re-Deployment, the host sorted, and Captain and Raiders were placed
+## anew over 1 cm from their pre-sort spots. No stale comparison refuses two moves: the card comes again and
+## one unit may be moved.
+func test_a_sort_after_an_accepted_redeployment_asks_again_and_counts_one_new_move(timeout := 120000) -> void:
+	var pair: Array = await _guest_redeploy_pair()
+	var captain: GameUnit = pair[0]
+	var raiders: GameUnit = pair[1]
+	await _t.press_start()   # the guest chooses "Redeploy a unit"
+	assert_int(_redeploy_asked).override_failure_message("the guest is offered Re-Deployment").is_equal(1)
+
+	await _host_sorts()
+	assert_bool(await _drag_onto_table(captain, 7.0, 0.0)) \
+		.override_failure_message("precondition: Captain is placed anew after the sort").is_true()
+	assert_bool(await _drag_onto_table(raiders, -1.5, 0.0)) \
+		.override_failure_message("precondition: Raiders are placed anew after the sort").is_true()
+	var since := _t.net.wire.size()
+	await _t.press_start()   # Ready: the old comparison saw two moves and refused
+
+	assert_int(_redeploy_asked).override_failure_message("the card did not come again after the sort: %s" % Setup.last_toast(_t.main)).is_equal(2)
+	assert_int(_redeploy_steps(since)).override_failure_message("a fresh placement from the tray sent a Re-Deployment answer").is_equal(0)
+	assert_int(_count("Re-Deployment: P2 removes")).override_failure_message("a fresh placement was counted as a move: %s" % _log_text()).is_equal(0)
+	assert_bool(Setup.last_toast(_t.main).contains("move ONE unit")) \
+		.override_failure_message("the guest was refused after the sort: %s" % Setup.last_toast(_t.main)).is_false()
+
+	E2EBoot.place_unit_at(captain, Vector3(7.0 * INCH, 0.0, 1.0 * INCH))   # one unit may be moved
+	await _t.press_start()
+	assert_int(_count("Re-Deployment: P2 removes Captain and deploys it again")) \
+		.override_failure_message("one unit could not be moved after the card came again: %s" % _log_text()).is_equal(1)
+	assert_int(_redeploy_steps(0, 2, captain.unit_id)).override_failure_message("the counted move never went to the host").is_equal(1)
+
+
+## Reader-2 finding 2: the host sorts while the guest's Re-Deployment card is open. The card closes without a
+## Pass; nothing is sent, the turn stays open at both tables and Ready asks the same side again.
+func test_a_sort_while_the_redeployment_card_is_open_sends_no_pass(timeout := 120000) -> void:
+	var pair: Array = await _guest_redeploy_pair()
+	var captain: GameUnit = pair[0]
+	var raiders: GameUnit = pair[1]
+	_hold_redeploy = true
+	await _t.press_start()   # the card stays open, unanswered
+	assert_int(_open_redeploy_cards()).override_failure_message("fixture: the Re-Deployment card is open").is_equal(1)
+	assert_int(_redeploy_asked).is_equal(1)
+
+	var since := _t.net.wire.size()
+	await _host_sorts()
+	assert_int(_open_redeploy_cards()).override_failure_message("the sort did not close the open card").is_equal(0)
+	assert_int(_count("Re-Deployment: P2 passes")).override_failure_message("the sort closed the card as a Pass: %s" % _log_text()).is_equal(0)
+	assert_int(_redeploy_steps(since, 2, "")).override_failure_message("a Pass went to the host for a card the sort closed").is_equal(0)
+
+	assert_bool(await _drag_onto_table(captain, 7.0, 0.0)) \
+		.override_failure_message("precondition: Captain is placed anew after the sort").is_true()
+	assert_bool(await _drag_onto_table(raiders, -1.5, 0.0)) \
+		.override_failure_message("precondition: Raiders are placed anew after the sort").is_true()
+	_hold_redeploy = false
+	_redeploy_answer = true
+	await _t.press_start()
+	assert_int(_redeploy_asked).override_failure_message("the turn was lost on the sort; the side was not asked again: %s" % Setup.last_toast(_t.main)).is_equal(2)
+	assert_int(_redeploy_steps(since, 2, "")).override_failure_message("a Pass went over the wire").is_equal(0)
+
+
+## An answer given before the sort still stands: the side has one turn left, and the unit it already deployed
+## again is refused a second time.
+func test_an_answer_given_before_a_sort_still_stands(timeout := 120000) -> void:
+	var pair: Array = await _guest_redeploy_pair()
+	var captain: GameUnit = pair[0]
+	var raiders: GameUnit = pair[1]
+	await _t.press_start()   # the guest chooses "Redeploy a unit"
+	assert_int(_redeploy_asked).is_equal(1)
+	E2EBoot.place_unit_at(captain, Vector3(6.0 * INCH, 0.0, 1.0 * INCH))
+	_hold_redeploy = true
+	await _t.press_start()   # Captain's answer is given; the remaining card waits open
+	assert_int(_count("Re-Deployment: P2 removes Captain and deploys it again")).is_equal(1)
+	assert_int(_redeploy_steps(0, 2, captain.unit_id)).is_equal(1)
+	assert_int(_open_redeploy_cards()).is_equal(1)
+
+	await _host_sorts()
+	assert_int(_count("Re-Deployment: P2 passes")).override_failure_message("the sort closed the remaining card as a Pass").is_equal(0)
+	assert_bool(await _drag_onto_table(captain, 7.0, 0.0)) \
+		.override_failure_message("precondition: Captain is placed anew after the sort").is_true()
+	assert_bool(await _drag_onto_table(raiders, -1.5, 0.0)) \
+		.override_failure_message("precondition: Raiders are placed anew after the sort").is_true()
+	_hold_redeploy = false
+	_redeploy_answer = true
+	await _t.press_start()   # one turn remains: the card asks again
+	assert_int(_redeploy_asked).override_failure_message("the answer given before the sort was lost; the side was not asked for its remaining turn").is_equal(3)
+
+	E2EBoot.place_unit_at(captain, Vector3(7.0 * INCH, 0.0, 1.0 * INCH))   # Captain was already deployed again
+	await _t.press_start()
+	assert_int(_count("Re-Deployment: P2 removes Captain and deploys it again")) \
+		.override_failure_message("a unit already deployed again was counted a second time: %s" % _log_text()).is_equal(1)
+	assert_int(_redeploy_steps(0, 2, captain.unit_id)) \
+		.override_failure_message("a second answer for Captain went to the host").is_equal(1)
+	assert_bool(Setup.last_toast(_t.main).contains("move ONE unit")) \
+		.override_failure_message("the unit already deployed again was not refused: %s" % Setup.last_toast(_t.main)).is_true()
 
 
 ## A solo guided deployment with no NACHTMAHR units left and one held Ambush unit on the player's tray,
