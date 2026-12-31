@@ -5146,7 +5146,8 @@ func core_activation_ended(gu: GameUnit, ended: bool) -> void:
 	var target: GameUnit = CoreActivation.last_target
 	CoreActivation.last_target = null
 	if gu != null and ended:   # step 52c: `ended`, as a round end may have refreshed the flag
-		CoreActivation.rules_holder(gu).unit_properties.erase("teleport_activation")
+		for member: GameUnit in [gu] + gu.get_attached_heroes():
+			member.unit_properties.erase("teleport_activation")
 		CoreActivation.announce(self, gu, target)
 
 

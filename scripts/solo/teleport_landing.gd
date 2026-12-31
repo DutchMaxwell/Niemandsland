@@ -17,10 +17,11 @@ static func attach(session: Dictionary, tape: Array) -> bool:
 
 ## The members of a joined unit that act each by his own rule (GF / AoF Core Rules v3.6.1 p.2, Hero; the core's
 ## `placement::bearers`), from EPOCH_JOINED_EXTRA_MOVES. Empty = the unit is placed as a whole, as before: no joined Hero, an
-## older game, a computer unit, an online guest.
+## older game, a computer unit, an online guest, or a fallen squad (the core then acts by its first survivor for everybody).
 static func _own_members(main, unit: GameUnit) -> Array:
 	if AiActRecorder.rules_epoch < AiActRecorder.EPOCH_JOINED_EXTRA_MOVES or unit.get_attached_heroes().is_empty() \
-			or not str(unit.unit_properties.get("game_system", "")) in ["gf", "aof"] or main._solo_is_ai_unit(unit) or main._is_guest_of_room():
+			or not str(unit.unit_properties.get("game_system", "")) in ["gf", "aof"] or main._solo_is_ai_unit(unit) or main._is_guest_of_room() \
+			or unit.get_alive_models().is_empty():
 		return []
 	return ([unit] + unit.get_attached_heroes()).filter(func(m: GameUnit): return not m.get_alive_models().is_empty())
 
@@ -35,11 +36,12 @@ static func may_offer(main, unit: GameUnit) -> bool:
 static func offer(main, unit: GameUnit, tape: Array = [], session: Dictionary = {}, target: GameUnit = null) -> bool:
 	if session.has("landing"): return attach(session, tape)
 	var early := tape.is_empty()
-	if early:   # for every unit that starts: a spell may lend it the rule in this activation, as it did in an earlier one
-		for member: GameUnit in [unit] + unit.get_attached_heroes():
-			member.unit_properties.erase("teleport_used_this_activation")
-		CoreActivation.rules_holder(unit).unit_properties.erase("teleport_activation")
 	var own := _own_members(main, unit)
+	if early:   # for every unit that starts: a spell may lend it the rule in this activation, as it did in an earlier one
+		for member: GameUnit in ([unit] if own.is_empty() else own):
+			member.unit_properties.erase("teleport_used_this_activation")
+		for member: GameUnit in ([CoreActivation.rules_holder(unit)] if own.is_empty() else own):
+			member.unit_properties.erase("teleport_activation")
 	var rule := CoreActivation.teleport_rule_name(unit) if own.is_empty() else ""
 	var goes: Array = own.filter(func(m: GameUnit):
 		var named := CoreActivation.member_teleport_rule(m)
@@ -62,7 +64,10 @@ static func offer(main, unit: GameUnit, tape: Array = [], session: Dictionary = 
 	var cap_in: float = reach.call(rule) if own.is_empty() else (0.0 if goes.is_empty() else float(reaches.min()))
 	if cap_in <= 0.0: return false
 	if not own.is_empty(): rule = CoreActivation.member_teleport_rule(goes[reaches.find(cap_in)])
-	if rule == "Ethereal" and tape.any(func(e): return e.t == "placed" and not _fits(main, unit, mode, e)): return false
+	# who pays with movement: whoever is set down by Ethereal, whichever rule's reach is the shorter one
+	var priced: Array = goes.filter(func(m: GameUnit): return CoreActivation.member_teleport_rule(m) == "Ethereal") if not own.is_empty() \
+		else ([CoreActivation.rules_holder(unit)] if rule == "Ethereal" else [])
+	if not priced.is_empty() and tape.any(func(e): return e.t == "placed" and not _fits(main, unit, priced, mode, e)): return false
 	var ghost := TeleportLanding.new()
 	ghost.name = "TeleportLanding"
 	main.add_child(ghost)
@@ -79,6 +84,7 @@ static func offer(main, unit: GameUnit, tape: Array = [], session: Dictionary = 
 		models.size(), models.map(func(m): return SoloController.model_base_radius_m(m)).max())
 	ghost._space = {"t": "teleport_space", "from": origin, "radius": footprint,
 		"walls": sc._rest_walls().duplicate(true), "discs": sc._spacing_zones_world(unit, target)}
+	if not own.is_empty(): ghost._space["who"] = goes.map(func(m: GameUnit): return m.unit_id)   # the core sets down only these
 	pick["space"] = ghost._space
 	if goes.size() < own.size():   # somebody stays: the whole unit must stand together after the landing
 		ghost._apart = func() -> bool:
@@ -94,7 +100,8 @@ static func offer(main, unit: GameUnit, tape: Array = [], session: Dictionary = 
 	main.opr_army_manager.loose_model_dead_changed.connect(abort.unbind(2))
 	main.network_manager.server_disconnected.connect(abort)
 	ghost.begin(shape, circle_zone(centre, cap_in * SoloController.INCHES_TO_METERS), [], Rect2(), ghost.chosen.emit, ghost.chosen.emit.bind([]))
-	var cost := " Then -6\" movement this activation." if rule == "Ethereal" else ""
+	var cost := "" if priced.is_empty() else (" Then -6\" movement this activation." if own.is_empty()
+		else " Then -6\" movement for %s this activation." % " and ".join(priced.map(func(m: GameUnit): return m.get_name())))
 	main._solo_deploy_ui_show("%s · %s — Click a landing within %.0f\".%s" % [rule, who, cap_in, cost],
 		"Later" if early else "Skip", ghost._finish.bind(false))
 	var positions: Array = await ghost.chosen
@@ -155,11 +162,12 @@ static func _has_landed(main, unit: GameUnit) -> bool:
 
 
 ## Replay the walked route against the core's bands with the landing cost included.
-static func _fits(main, unit: GameUnit, mode: int, entry: Dictionary) -> bool:
-	var props := CoreActivation.rules_holder(unit).unit_properties
-	props["teleport_activation"] = AiActRecorder.activation_serial
+static func _fits(main, unit: GameUnit, priced: Array, mode: int, entry: Dictionary) -> bool:
+	for member: GameUnit in priced:
+		member.unit_properties["teleport_activation"] = AiActRecorder.activation_serial
 	var h := CoreActivation.capture(main, false, unit)
-	props.erase("teleport_activation")
+	for member: GameUnit in priced:
+		member.unit_properties.erase("teleport_activation")
 	if h == 0: return false
 	var core: Object = main.solo_controller._core_node_ready()
 	var drop := {"mode": mode, "positions": PackedVector3Array(entry.positions), "trails": entry.trails}
@@ -191,8 +199,10 @@ func is_valid_now() -> bool:
 
 func _spot_legal() -> bool:
 	var pt := Vector2(_cursor.x, _cursor.z)
+	var sc: SoloController = get_parent().solo_controller
 	return CoreActivation.rules_core().teleport_candidate_in_range(_zone.m / SoloController.INCHES_TO_METERS, _space.from, pt) \
-		and CoreActivation.rest_spot_legal(get_parent().solo_controller, _space, pt, _zone.c.y)
+		and CoreActivation.rest_spot_legal(sc, _space, pt, _zone.c.y) \
+		and placement_positions().all(func(p: Vector3): return CoreActivation.clamp_to_table(sc, p) == p)   # no model leaves the table
 
 
 func _unhandled_input(event: InputEvent) -> void:
