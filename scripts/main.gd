@@ -729,6 +729,7 @@ func _ready() -> void:
 	network_manager.remote_unit_marker_value_updated.connect(_on_remote_unit_marker_value_updated)
 	network_manager.remote_model_marker_value_updated.connect(_on_remote_model_marker_value_updated)
 	network_manager.remote_unit_visibility_updated.connect(_on_remote_unit_visibility_updated)
+	network_manager.guest_deployed_unit.connect(_on_guest_deployed_unit)
 	network_manager.remote_objective_owner_updated.connect(_on_remote_objective_owner_updated)
 	network_manager.remote_token_defined.connect(_on_remote_token_defined)
 	network_manager.remote_token_edited.connect(_on_remote_token_edited)
@@ -5407,6 +5408,7 @@ func _on_solo_deploy_pressed() -> void:
 	_solo_deploy_fsm = {"phase": "rolloff", "human_turn": false,
 		"human_out": false, "objectives": objectives, "seed": seed_value, "w": w, "d": d,
 		"human_placed": {}, "outcome": []}
+	_vanguard.forget()
 	_solo_deploy_ui_show("Deployment roll-off: you and NACHTMAHR each roll one die. Roll higher to choose a table edge. %s" %
 		_solo_deploy_first_hint(),
 		"Roll off", _solo_deploy_roll_off)
@@ -5839,6 +5841,7 @@ func _solo_deploy_pick_edge(edge: String) -> void:
 ## reserves aside on BOTH sides, and start the MAIN phase with the roll-off winner's placement.
 func _solo_deploy_begin_side(ai_edge: Variant) -> void:
 	_solo_note_drawn_sides()   # every pick ends here, the player's and NACHTMAHR's
+	_vanguard.forget()
 	var edge := ("neg_z" if bool(ai_edge) else "pos_z") if ai_edge is bool else str(ai_edge)
 	var ai_neg_z := edge == "neg_z"
 	var legal := false
@@ -18701,6 +18704,8 @@ func _on_network_command(type: String, payload: Variant, _from_peer: int) -> voi
 				and not str(p.get("refused", "")).is_empty():
 			_solo_show_toast(str(p["refused"]))
 			_refresh_solo_panel.call_deferred()
+	elif type == "deploy_refused" and payload is Dictionary and _from_peer == 1:
+		_solo_show_toast(str(payload.get("why", "")))
 	elif type == "match_over" and payload is Dictionary and _from_peer == 1 \
 			and _online_rules_room() and not _turn_is_host():
 		_finish_match_once(str(payload.get("text", "")))
@@ -22169,6 +22174,10 @@ func _on_unit_moved() -> void:
 	# nearby walls fade out.
 	_separation_cache_valid = false
 	_check_separation_for_selected_units(false)
+
+
+func _on_guest_deployed_unit(gu: GameUnit, peer: int) -> void:
+	_vanguard.deployed_by(gu, peer)
 
 
 ## Only a real drop in play spends the stationary benefits. ObjectManager filters the

@@ -7,6 +7,7 @@ extends GdUnitTestSuite
 ## RED before: the phase refused the spot, the Start named it a unit outside its zone, and no line named the rule.
 
 const INCH := 0.0254
+const FROM := "vanguard_from"
 const RULES := [["gff", "Vanguard"], ["gff", "Union Assault"], ["gff", "Fanatic"], ["aofs", "Drakesworn"]]
 const FACTION := {"Vanguard": "dark_brothers", "Union Assault": "worker_unions", "Fanatic": "soul_snatcher_cults", "Drakesworn": "volcanic_dwarves"}
 
@@ -225,3 +226,133 @@ func test_a_phase_takes_the_placement_and_refuses_one_too_far(timeout := 120000)
 	assert_bool(await _t.deploy_done(u)).override_failure_message(_text()).is_true()
 	assert_str(_text()).contains("Vanguard: Raiders takes its free 9\" placement after deploying")
 	SoloController.mission_roles = roles0
+
+
+## The other tables of the room hear `spots` for `u` from `peer`, as the relay hands it out.
+func _says(peer: int, u: GameUnit, spots: Variant) -> void:
+	_t.net._deliver(peer, {"t": "rpc", "p": {"m": "sync_unit_property", "a": [u.unit_id, FROM, spots]}})
+
+
+## What this table told the room about where `u` was deployed: [spots, receiver], 0 = everybody.
+func _told(u: GameUnit) -> Array:
+	var out := []
+	for f: Dictionary in _t.net.wire:
+		if f.p is Dictionary and f.p.get("m") == "sync_unit_property" and f.p.a[0] == u.unit_id and f.p.a[1] == FROM:
+			out.append([f.p.a[2], f.to])
+	return out
+
+
+func _stands(u: GameUnit) -> Array:
+	var at := (u.models[0] as ModelInstance).node.global_position
+	return [[at.x, at.z]]
+
+
+## The host's table with a guest on seat 2, whose unit stands with its far rim at 12" from the near edge. `computer`: seat 3 is the
+## computer's, and a phase of the mission deploys both people at the near edge.
+func _room(computer: bool) -> GameUnit:
+	await _boot("O")
+	_t.seat_guest(5.0)
+	if computer:
+		_t.main.solo_ai_slots = {3: true}
+		_t.main.solo_coop_table = true
+		_t.main._solo_deploy_fsm = {"phase": "main", "human_turn": true, "human_out": false, "human_placed": {}, "objectives": [],
+			"seed": 5, "phases": [["attacker", "all", "edge_band_12"]], "phase_i": 0, "phase_left": 2, "phase_placed": {}, "phase_done": 0, "phase_gates": {}}
+	var u := _raider(12.0)
+	u.unit_properties["player_id"] = 2
+	_t.net.wire.clear()
+	return u
+
+
+## A guest's table says its unit has been deployed and names any spot. The host writes the one where the unit stands on its own
+## table and tells everybody. Between two people the guest may have picked the near edge on its own screen: nothing is refused.
+@warning_ignore('unused_parameter')
+func test_the_host_writes_where_the_unit_stands_on_its_table(computer: bool, test_parameters := [[true], [false]]) -> void:
+	var u := await _room(computer)
+	if not computer:   # a third person dragged it: that table did not judge by this player's edge
+		_says(3, u, _stands(u))
+		assert_bool(u.unit_properties.has(FROM)).override_failure_message("the word of a third person counted").is_false()
+		_t.net.wire.clear()
+	_says(2, u, [[0.0, 18.0 * INCH]])
+	assert_array(u.unit_properties.get(FROM, [])).override_failure_message("stored: %s" % [u.unit_properties.get(FROM)]).is_equal(_stands(u))
+	assert_array(_told(u)).is_equal([[_stands(u), 0]])
+	assert_array(_t.net.wire.filter(func(f: Dictionary) -> bool: return f.t == "deploy_refused")).is_empty()
+	if computer:   # so the far side is no Vanguard placement of it
+		_put(u, 0.0, 42.0)
+		assert_str(_t.main._solo_phase_zone_violation(u)).contains("from where it was deployed")
+
+
+## The host's table finds the spot outside the zone. The deployed spot of before stays, or none; everybody hears that, and the
+## player of the unit reads why.
+func test_a_refused_spot_changes_nothing_and_its_player_reads_why(timeout := 120000) -> void:
+	var u := await _room(true)
+	_put(u, 0.0, 19.0)
+	_says(2, u, _stands(u))
+	assert_bool(u.unit_properties.has(FROM)).override_failure_message("stored").is_false()
+	assert_array(_told(u)).is_equal([[null, 0]])
+	_put(u, 0.0, 12.0)
+	_says(2, u, _stands(u))
+	var before := _stands(u)
+	_put(u, 0.0, 19.0)
+	_t.net.wire.clear()
+	_says(2, u, _stands(u))
+	assert_array(u.unit_properties.get(FROM, [])).is_equal(before)
+	assert_array(_told(u)).is_equal([[before, 0]])
+	var why: Array = _t.net.wire.filter(func(f: Dictionary) -> bool: return f.t == "deploy_refused")
+	assert_int(why.size()).is_equal(1)
+	assert_int(why[0].to).is_equal(2)
+	assert_str(why[0].p["why"]).is_equal("Raiders must be placed fully inside the marked zone")
+
+
+## At a guest's table only the host's word counts for the spot, and its reason is shown.
+func test_a_guest_takes_the_spot_and_the_reason_from_the_host_alone(timeout := 120000) -> void:
+	var u := await _room(false)
+	_t.net.is_host = false
+	_t.net.my_slot = 2
+	_drop(u, 0.0, 36.5 + 2.0 * _radius_in(u))   # its own zone, at the far edge
+	var own := _stands(u)
+	assert_array(_told(u)).is_equal([[own, 0]])
+	_says(3, u, [[0.0, 0.0]])
+	assert_array(u.unit_properties[FROM]).override_failure_message("another guest's word counted").is_equal(own)
+	_t.net.command_received.emit("deploy_refused", {"why": "another guest's reason"}, 3)
+	assert_str(_t.toast_text()).contains("may now be dragged")
+	_says(1, u, null)
+	_t.net.command_received.emit("deploy_refused", {"why": "Raiders must be placed fully inside the marked zone"}, 1)
+	assert_bool(u.unit_properties.has(FROM)).is_false()
+	assert_str(_t.toast_text()).is_equal("Raiders must be placed fully inside the marked zone")
+
+
+## The battle has begun while a guest's word was on its way: no table keeps the spot any more.
+func test_a_late_word_after_the_start_of_the_battle_is_nothing(timeout := 120000) -> void:
+	var u := await _room(false)
+	_t.main.opr_army_manager.game_phase = OPRArmyManager.GamePhase.PLAYING
+	_says(2, u, _stands(u))
+	assert_bool(u.unit_properties.has(FROM)).is_false()
+	assert_array(_told(u)).is_empty()
+
+
+## A unit set down before the guided deployment, or before its roll-off gave the sides, was not deployed there. The player takes
+## the other edge: the unit on the old one is named. Its next deployment is a new one, and the placement after it is said again.
+@warning_ignore('unused_parameter')
+func test_a_spot_from_before_the_sides_does_not_count(seat: String, test_parameters := [["S"], ["O"]]) -> void:
+	await _boot(seat)
+	if seat == "O":
+		_t.seat_guest(5.0)
+		_t.main.solo_ai_slots = {3: true}
+		_t.main.solo_coop_table = true
+	var u := _raider(12.0)
+	_drop(u, 0.0, 12.0)
+	_drop(u, 0.0, 19.0)
+	assert_bool(u.unit_properties.has(FROM)).is_true()
+	_t.main._on_solo_deploy_pressed()
+	assert_bool(u.unit_properties.has(FROM)).override_failure_message("kept at the start of the guide").is_false()
+	_drop(u, 0.0, 12.0)
+	_drop(u, 0.0, 19.0)
+	assert_int(_t.count("Vanguard: Raiders takes its free")).override_failure_message(_text()).is_equal(2)
+	_drop(u, 0.0, 12.0)
+	await _t.main._solo_deploy_pick_side(true)
+	assert_bool(u.unit_properties.has(FROM)).override_failure_message("kept after the sides were given").is_false()
+	_t.lines.clear()
+	_t.main._table_warn_deployment([u])
+	assert_str(_text()).override_failure_message(_text()).contains("⚠ Raiders stands ").contains("from P1's table edge")
+	if seat == "O":
+		assert_array(_told(u).filter(func(row: Array) -> bool: return row[0] == null)).is_equal([[null, 0], [null, 0]])

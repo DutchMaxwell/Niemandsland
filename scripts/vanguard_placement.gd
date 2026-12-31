@@ -6,8 +6,8 @@ extends RefCounted
 ## words the answer. A spot inside its zone is the deployment. A spot past the zone is the placement, always measured from the
 ## deployed one, so drags never add up.
 
-## Unit property: each model's [x, z] in metres where the unit last stood in its zone. It is saved with the unit, and an online
-## room's other table holds it for a rejoin; only the owner's table judges.
+## Unit property: each model's [x, z] in metres where the unit last stood in its zone. It is saved with the unit. In an online
+## room the host's value counts, read off the host's own table.
 const FROM := "vanguard_from"
 
 var _main: Node
@@ -55,6 +55,29 @@ func close() -> void:
 		gu.unit_properties.erase(FROM)
 
 
+## The guided deployment starts, or its roll-off has given the sides: a unit that stood somewhere before was not deployed there.
+func forget() -> void:
+	for gu: GameUnit in _main.opr_army_manager.get_all_game_units():
+		_main._sync_unit_property(gu, FROM, null)
+
+
+## Host: the player of `peer` says `gu` has been deployed. What counts is where it stands on this table, and every table gets
+## that. A spot that is no deployment changes nothing, and the player reads why. Only a room with a computer seat has one set of
+## zones, the host's. Between two people each one picks an edge on their own screen alone: this table would refuse a right spot
+## of the other's unit. So it judges its own units, and for another's only the word of that unit's player counts, whose table has.
+func deployed_by(gu: GameUnit, peer: int) -> void:
+	if not _main.opr_army_manager.is_deployment_phase():
+		return   # the battle has begun: every table drops the spots
+	var judges: bool = not _main.solo_ai_slots.is_empty() or _main._solo_i_own_unit(gu)
+	var why: String = _main.deploy_spot_break(gu) if judges else ""
+	var counts: bool = judges or _main.network_manager.slot_for_peer(peer) == int(gu.unit_properties.get("player_id", 0))
+	if why.is_empty() and counts and _may_place(gu):
+		gu.unit_properties[FROM] = _spots(gu)
+	_main.network_manager.broadcast_unit_property(gu, FROM, gu.unit_properties.get(FROM))
+	if not why.is_empty():
+		_main.network_manager.send_command("deploy_refused", {"why": "%s %s" % [gu.get_name(), why]}, peer)
+
+
 ## Every unit a player dropped during deployment.
 func dropped(moves: Array) -> void:
 	var seen := {}
@@ -82,6 +105,8 @@ func settle(units: Array) -> void:
 
 func _judge(gu: GameUnit) -> void:
 	if _main.deploy_spot_break(gu).is_empty():
+		if _from(gu).is_empty():
+			_said.erase(gu.unit_id)   # a new deployment: its placement is named again
 		if _from(gu).is_empty() and _offers():
 			var kind := SoloController.deploy_unit_kind(gu)
 			_main._solo_show_toast("%s: %s may now be dragged anywhere fully within %d\" of this spot, over %d\" from enemy units without %s" % [
