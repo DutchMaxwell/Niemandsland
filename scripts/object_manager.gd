@@ -114,6 +114,7 @@ var _drag_was_networked := false
 # Held previews received from another table: network_id -> {node, pos (drag start), owner peer}.
 var _remote_preview_starts: Dictionary = {}
 var _reading_at_rest := false
+var _glides := {}   # instance id of a piece on its way home -> [piece, tween, step, own] (`_glide_home`)
 # #162: pre-drag yaw per object — auto-face rewrites rotation.y on drop; the take-back
 # must restore the ORIGINAL facing.
 var _drag_start_rotations: Dictionary = {}
@@ -2099,11 +2100,16 @@ func _held_elsewhere() -> Array:
 
 
 ## What `read` finds while every piece another table holds in the hand stands where it rests: what is shown of it meanwhile is no accepted
-## move. It is shown again before the next frame, the last one set down first.
+## move. What glides home after a sort stands there already. It is shown again before the next frame, the last one set down first.
 func read_at_rest(read: Callable) -> Variant:
 	# A read inside a read: they lie down already, and whom the outer one has moved since stays there.
 	if _reading_at_rest: return read.call()
 	_reading_at_rest = true
+	var on_the_way := {}
+	for id: int in _glides:
+		if is_instance_valid(_glides[id][0]):
+			on_the_way[id] = _glides[id][3][2]
+			_glides[id][2].call(1.0)
 	var shown: Array = []
 	for id: int in _held_elsewhere():
 		var node: Variant = _remote_preview_starts[id]["node"]
@@ -2113,6 +2119,9 @@ func read_at_rest(read: Callable) -> Variant:
 	var found: Variant = read.call()
 	for s: Array in shown:
 		s[0].global_position = s[1]
+	for id: int in on_the_way:
+		if _glides.has(id) and is_instance_valid(_glides[id][0]):   # else `read` has ended the glide
+			_glides[id][2].call(on_the_way[id])
 	_reading_at_rest = false
 	return found
 
@@ -5309,6 +5318,7 @@ func sort_table(broadcast: bool = true) -> void:
 	# models back to where the import put them, so the movement can be followed on the table.
 	var resettable: Array = all_units.filter(func(u) -> bool: return u != null and u.has_method("reset_to_import_state"))
 	for game_unit in resettable:
+		army_manager.set_unit_embarked(game_unit, null, false)   # nobody is aboard at import
 		game_unit.reset_to_import_state()
 		for model: ModelInstance in game_unit.models:
 			# a parked casualty comes back through the one door: its colour, its casualty slot and its stored spot
@@ -5374,13 +5384,15 @@ func _sort_block_home(army_manager, regiment: Regiment) -> void:
 ## turns it only while it faces as the glide has left it. Whoever places it ends the glide, its end point included. The height does not count: a
 ## figure put down just before the sort is still being lowered.
 func _glide_home(piece: Node3D, home: Vector3, facing: Vector3, duration: float) -> void:
-	if piece.has_meta("glide"):
-		(piece.get_meta("glide") as Tween).kill()   # a second sort goes on from here
+	var id := piece.get_instance_id()
+	if _glides.has(id):
+		(_glides[id][1] as Tween).kill()   # a second sort goes on from here
 	_remote_preview_starts.erase(int(piece.get_meta("network_id", -1)))   # out of the hand of another table too: it rests at home now
 	var from := piece.global_position
 	var from_facing := piece.rotation
-	var own := [Vector2(from.x, from.z), piece.basis]
+	var own := [Vector2(from.x, from.z), piece.basis, 0.0]   # where it has put the piece, how it faces, how far it is
 	var step := func(t: float) -> void:
+		own[2] = t
 		if own[0].is_equal_approx(Vector2(piece.global_position.x, piece.global_position.z)):
 			piece.global_position = home if t >= 1.0 else from.lerp(home, t)
 			own[0] = Vector2(piece.global_position.x, piece.global_position.z)
@@ -5389,15 +5401,15 @@ func _glide_home(piece: Node3D, home: Vector3, facing: Vector3, duration: float)
 			own[1] = piece.basis
 	var glide := create_tween().bind_node(piece).set_ease(Tween.EASE_IN_OUT).set_trans(Tween.TRANS_CUBIC)
 	glide.tween_method(step, 0.0, 1.0, duration)
-	piece.set_meta("glide", glide)
+	glide.finished.connect(func() -> void: _glides.erase(id))
+	_glides[id] = [piece, glide, step, own]
 
 
 ## Who takes a piece in hand, here or at another table, or removes it, finds it at the end of its glide: the drag measures from there, and there a
 ## casualty comes back.
 func end_glide(piece: Node3D) -> void:
-	if piece.has_meta("glide") and (piece.get_meta("glide") as Tween).is_valid():
-		(piece.get_meta("glide") as Tween).custom_step(2.0 * SORT_ANIM_DURATION)
-	piece.remove_meta("glide")
+	if _glides.has(piece.get_instance_id()):
+		(_glides[piece.get_instance_id()][1] as Tween).custom_step(2.0 * SORT_ANIM_DURATION)   # `finished` strikes it off
 
 
 ## Whether Sort Table also turns this piece: a block always, a loose figure only when its import gave it a facing.

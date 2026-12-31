@@ -26,9 +26,10 @@ func _row(id: String, called: String) -> Dictionary:
 		"name": "Rifle", "range": 24, "attacks": 1, "count": 5, "specialRules": []}]}
 
 
-func _table() -> void:
+## `more`: units of the same player beside Foe.
+func _table(more: Array = []) -> void:
 	_t = await SkirmishTable.boot(self, "O")
-	await _t.import_data({"id": "l2", "name": "Two", "gameSystem": "gf", "specialRules": [], "units": [_row("b", "Foe")]}, 2)
+	await _t.import_data({"id": "l2", "name": "Two", "gameSystem": "gf", "specialRules": [], "units": [_row("b", "Foe")] + more}, 2)
 	_t.main.object_manager._network_manager = _t.net
 	_t.net.peer_to_slot = {1: 1, 2: 2}
 	_t.net.slot_to_peer = {1: 1, 2: 2}
@@ -39,8 +40,8 @@ func _table() -> void:
 	await _t.runner.simulate_frames(5)
 
 
-func _foe() -> GameUnit:
-	return _t.main.opr_army_manager.get_all_game_units()[0]
+func _foe(called := "Foe") -> GameUnit:
+	return _t.main.opr_army_manager.get_all_game_units().filter(func(u: GameUnit) -> bool: return u.get_name() == called)[0]
 
 
 func _node(i: int) -> Node3D:
@@ -54,6 +55,14 @@ func _places() -> Array:
 
 func _homes() -> Array:
 	return _foe().models.map(func(m: ModelInstance) -> Vector3: return Vector3(m.import_position.x, 0.0, m.import_position.z).snappedf(0.001))
+
+
+## What else the sort and the messages before it decide about Foe: the wounds and who has fallen, the marks, and whether it is aboard.
+func _marks() -> Array:
+	var figures := _foe().models.map(func(m: ModelInstance) -> Array:
+		return [m.wounds_current, m.is_alive, m.node.visible, m.node.get_meta("deleted", false), m.node.has_meta("embarked"), m.markers.size()])
+	return [figures, _t.main.opr_army_manager.transport_of(_foe()) == null, _foe().is_shaken, _foe().is_fatigued, _foe().is_activated,
+		_foe().unit_properties.get("reanimated_round", 0), _foe().unit_properties.get("activation_started_round", 0)]
 
 
 ## This table is the one of peer `seat`: the host (1), the guest who owns Foe (2), another guest (3). Foe stands away from home, and nobody has
@@ -191,6 +200,7 @@ func test_nothing_passes_a_sort_its_sender_had_not_seen(way: String, seat: int, 
 		await _t.runner.simulate_frames(6)
 		om._stop_dragging()
 	var here: Array = await _at_rest()
+	var marks := _marks()
 	var sent: Array = _t.net.wire.duplicate(true)
 	await _on_its_way(seat)
 	if late:
@@ -201,6 +211,68 @@ func test_nothing_passes_a_sort_its_sender_had_not_seen(way: String, seat: int, 
 	for places: Array in [here, there]:
 		assert_array(places.map(func(p: Array) -> Vector3: return p[0])).override_failure_message("%s: %s" % [way, places]).is_equal(_homes())
 	assert_array(there).is_equal(here)
+	assert_array(_marks()).override_failure_message("%s: the marks and wounds differ:\nhere  %s\nthere %s" % [way, marks, _marks()]).is_equal(marks)
+
+
+## Foe boards a transport, or sits in one that is destroyed, and the host has sorted already. A sort leaves nobody aboard, so Foe stands at home at
+## both tables and can be taken up.
+func test_a_sort_leaves_nobody_aboard(what: String, test_parameters := [["boards"], ["wreck"]]) -> void:
+	var truck := _row("t", "Truck")
+	truck.merge({"size": 1, "rules": [{"name": "Transport", "rating": 11}]}, true)
+	await _table([truck])
+	var tables := []
+	for seat: int in [2, 1]:
+		_away_at(seat)
+		var am: Node = _t.main.opr_army_manager
+		var wreck: ModelInstance = _foe("Truck").models[0]
+		wreck.reset_wounds()
+		am.set_loose_model_dead(wreck.node, 2, false)
+		wreck.node.global_position = _homes()[0] + 2.0 * AWAY
+		if what == "wreck":
+			assert_bool(am.set_unit_embarked(_foe(), _foe("Truck"), true)).override_failure_message("fixture: Foe cannot board").is_true()
+		if seat == 2:
+			_t.net.wire.clear()
+			if what == "boards":
+				_t.main.radial_menu_controller._embark_unit({"game_unit": _foe(), "embark_target": _foe("Truck")})
+			else:
+				_t.main.object_manager.deselect_all()
+				_t.main.object_manager._add_to_selection(wreck.node)
+				await _key(KEY_DELETE, true)
+				await _key(KEY_DELETE, false)
+			assert_bool(am.transport_of(_foe()) == null).override_failure_message("fixture: %s" % what).is_equal(what == "wreck")
+		_sort_comes()
+		if seat == 1:
+			for frame: Dictionary in tables[0][2].filter(func(f: Dictionary) -> bool: return f.t == "rpc" and not "marker" in f.p.m):
+				_arrives(2, frame)
+		var sent: Array = _t.net.wire.duplicate(true)
+		var stands: Array = await _at_rest()
+		tables.append([stands, _marks(), sent])
+		assert_array(stands.map(func(p: Array) -> Vector3: return p[0])).override_failure_message("%s, seat %d" % [what, seat]).is_equal(_homes())
+		assert_array([am.transport_of(_foe()) == null, _node(0).has_meta("embarked"), _foe("Truck").unit_properties.get("cargo_unit_ids", [])]) \
+			.override_failure_message("%s, seat %d: still aboard" % [what, seat]).is_equal([true, false, []])
+	assert_array(tables[1].slice(0, 2)).is_equal(tables[0].slice(0, 2))
+
+
+## A save, an autosave or the full table for a player who joins, written while Foe glides home, holds Foe at home and facing as it will. On the
+## screen it glides on.
+func test_a_table_written_on_the_way_holds_the_end_of_it() -> void:
+	await _table()
+	for m: ModelInstance in _foe().models:
+		m.import_rotation = Vector3(0.0, 0.3, 0.0)
+	await _on_its_way(1)
+	var shown := _places()
+	var state: Dictionary = _t.main.save_manager.serialize_game_state()
+	ReplacedTable.send_table(_t.main, false)
+	assert_array(_places()).override_failure_message("the glide has jumped").is_equal(shown)
+	var sent: Array = _t.net.wire.filter(func(f: Dictionary) -> bool: return str(f.t) == "sync_game_state")
+	assert_array(sent).override_failure_message("fixture: no full table went out").is_not_empty()
+	var home: Array = await _at_rest()
+	assert_array(home.map(func(p: Array) -> Vector3: return p[0])).override_failure_message("the glide has stopped").is_equal(_homes())
+	for table: Dictionary in [state, sent[-1].p.state]:
+		_away_at(2)
+		await ReplacedTable.build_full_table(_t.main, table)
+		await _t.main.save_manager.restore_settled()
+		assert_array(_places()).is_equal(home)
 
 
 ## The guest holds Foe when the host sorts, and then leaves without another word: the figures were in that hand, and they are home all the same.
