@@ -196,16 +196,25 @@ const HELD_WHILE_REBUILDING: Array[String] = [
 	"sync_table_settings", "sync_unit_property", "sync_unit_visible", "sync_unit_embark", "sync_unit_created",
 	"sync_unit_delete", "clear_objects_networked", "sync_army_header", "sync_army_unit", "sync_army_complete",
 	"move_object_networked", "move_objects_batch_networked", "rotate_object_networked", "rotate_objects_batch_networked",
-	"sync_regiment_pose", "sync_regiment_frontage", "sync_object_visibility", "sync_object_lock", "spawn_object_networked",
+	"sync_regiment_pose", "sync_regiment_frontage", "sync_object_visibility", "sync_object_lock", "spawn_object_networked", "sync_sort_table",
 	"spawn_object_data_networked", "spawn_sandbox_terrain_networked",
 	# Commands of their own, not "rpc": a question waits behind the casualties sent before it.
 	"request_roll", "request_cancelled", "request_ambush_turn", "second_wind_request", "second_wind_close",
 	"second_wind_spent", "activation_check", "activation_mismatch", "correct_unit_activated", "correct_joins", "sync_ai_slots",
-	"redeploy_step", "ambush_placing", "aura_ready", "aura_picks", "attack_finished", "attack_open",
+	"redeploy_step", "ambush_placing", "aura_ready", "aura_picks", "aura_grants", "attack_finished", "attack_open",
 	"coop_room_state",
 	"ask_new_board", "settle_new_board",
 	"rules_state",
 	"_rpc_report_ready", "request_game_state"]   # only a host gets these: they wait until the army that is on its way stands
+## What places a unit or parks a figure of it, and nothing that a Sort Table does not undo as well. Together with the moves and turns, which can
+## also mean terrain (`_overtaken`), and with the places of a Reanimation, whose marks of the round stay (`sync_reanimation`).
+const PLACES_A_UNIT: Array[String] = [
+	"sync_regiment_pose",      # nothing else
+	"sync_regiment_frontage",  # the width: the sort gives the block its width of the import
+	"sync_regiment_wounds",    # wounds and picks: the sort heals
+	"sync_model_wounds",       # wounds: the sort heals; the cargo of a wreck gets out: the sort empties every transport; a stain: only a picture
+	"sync_unit_embark",        # who is aboard: the same
+	"sync_move_trails"]        # nothing else: the sort clears them
 const READY_VOTE := "_rpc_report_ready"
 const HOSTS_CLEAR := "clear_objects_networked"
 const PICKS_READY := "aura_ready"
@@ -269,6 +278,8 @@ var _command_seq: int = 0
 ## a command dispatch (fall back to the @rpc sender).
 var _command_sender: int = 0
 var _command_slot := 0
+const NO_COMMAND := 1 << 30
+var _command_sorts := NO_COMMAND   # the sorts its sender had seen
 ## The lobby's host_paused signal is wired once, as soon as Main has it (Main builds the lobby in _ready).
 var _host_pause_bound := false
 ## Guest side: the slot the host assigned us (0 = not yet assigned).
@@ -687,7 +698,7 @@ func send_command(type: String, payload: Variant = {}, target_peer: int = 0) -> 
 
 ## The number a command carries: the table it is written for, or [] for what names none.
 func number_for(type: String, payload: Variant) -> Array:
-	return [] if WITHOUT_A_TABLE.has(_name_of({"t": type, "p": payload})) else table_number.wire()
+	return [] if WITHOUT_A_TABLE.has(_name_of({"t": type, "p": payload})) else table_number.stamp()
 
 
 ## Send a former-@rpc call over the command channel: `method` invoked remotely with `args`.
@@ -954,7 +965,7 @@ func _name_of(env: Dictionary) -> String:
 
 
 func _place_of(env: Dictionary) -> int:
-	return 0 if WITHOUT_A_TABLE.has(_name_of(env)) else table_number.place_of(env.get("n", []))
+	return 0 if WITHOUT_A_TABLE.has(_name_of(env)) else table_number.place_of(env.get("n", []).slice(0, 2))
 
 
 ## Once this table stands: what was held for it runs in its order, one at a time (one of them may start a rebuild), what was
@@ -970,6 +981,12 @@ func _hand_out_held() -> void:
 			_deliver(held[0], held[1])
 
 
+## The sender of the message that runs now had not seen a Sort Table that this table has. The room has one order, so the sort comes after the
+## message at the sender's table too, and takes `piece` home there: it is not moved past the sort here either.
+func _overtaken(piece: Node3D) -> bool:
+	return _command_sorts < table_number.sorts and UnitUtils.get_game_unit(piece) != null
+
+
 func _deliver(from_peer: int, env: Dictionary) -> void:
 	if str(env.get("t", "")) != "rpc":
 		command_received.emit(str(env.get("t", "")), env.get("p", null), from_peer)
@@ -977,7 +994,13 @@ func _deliver(from_peer: int, env: Dictionary) -> void:
 	var payload: Dictionary = env.get("p", {})
 	_command_sender = from_peer
 	_command_slot = int(env.get("sender_slot", 0))
-	callv(str(payload.get("m", "")), payload.get("a", []))
+	var number: Array = env.get("n", [])
+	_command_sorts = int(number[2]) if number.size() > 2 else 0
+	if _command_sorts < table_number.sorts and PLACES_A_UNIT.has(_name_of(env)):
+		print("[Network] '%s' from peer %d was sent before Sort Table, dropped" % [_name_of(env), from_peer])
+	else:
+		callv(str(payload.get("m", "")), payload.get("a", []))
+	_command_sorts = NO_COMMAND
 	_command_sender = 0
 	_command_slot = 0
 
@@ -1567,7 +1590,7 @@ func move_objects_batch_networked(batch: Array, preview := false) -> void:
 	while i + 3 < batch.size():
 		var obj_id := int(batch[i])
 		var node: Node3D = id_to_node.get(obj_id)
-		if node and not (from_guest and UnitUtils.is_terrain(node)):
+		if node and not (from_guest and UnitUtils.is_terrain(node)) and not _overtaken(node):
 			var at := Vector3(float(batch[i + 1]), float(batch[i + 2]), float(batch[i + 3]))
 			if preview:
 				if om.has_method("note_move_preview"):
@@ -1664,13 +1687,15 @@ func take_remote_round_start_state() -> Dictionary:
 ## mirrors too. The handler runs sort_table(broadcast=false) to avoid an echo loop.
 @rpc("any_peer", "call_remote", "reliable")
 func sync_sort_table() -> void:
-	remote_sort_table_received.emit()
+	remote_sort_table_received.emit()   # what the hand gives back in there is from before the sort
+	table_number.sorts += 1
 
 
 ## Broadcast a Sort Table action to all peers.
 func broadcast_sort_table() -> void:
 	if is_multiplayer_active():
 		_remote_call("sync_sort_table", [], 0)
+		table_number.sorts += 1
 
 
 func _reanimation_refusal(unit_id: String, restored: Array) -> String:
@@ -1707,7 +1732,8 @@ func sync_reanimation(unit_id: String, round_no: int, restored: Array) -> void:
 		return
 	var sender := _get_sender()
 	var om := _object_manager()
-	for row in restored:
+	# A sort its sender had not seen yet has healed and placed everybody; the marks of the round are not the sort's.
+	for row in restored if _command_sorts >= table_number.sorts else []:
 		sync_model_wounds(row[0], row[1], row[2], true)
 		if row[3] != null:
 			# A fallen model may have just rejoined the ranks.
@@ -2001,7 +2027,11 @@ func rotate_objects_batch_networked(batch: Array) -> void:
 	while i + 1 < batch.size():
 		var obj_id := int(batch[i])
 		var node: Node3D = id_to_node.get(obj_id)
-		if node and not (from_guest and UnitUtils.is_terrain(node)):
+		var late := _overtaken(node)
+		# A sort that leaves the facing alone leaves it alone at the sender's table too: there this turn stands.
+		if node and not (from_guest and UnitUtils.is_terrain(node)) and not (late and om.sort_turns(node)):
+			if not late and om.has_method("end_glide"):
+				om.end_glide(node)
 			node.rotation.y = float(batch[i + 1])
 		i += 2
 

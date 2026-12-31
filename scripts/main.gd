@@ -1923,6 +1923,7 @@ func _solo_try_coordinate_human(bearer: GameUnit) -> bool:
 	for c in cands:
 		rings.append(_solo_spawn_pulse_ring(solo_controller.unit_centre(c), Color(0.4, 0.85, 1.0)))
 	_solo_target_mode = {"unit": bearer, "coordinate": true, "coord_valid": cands, "cast_rings": rings}
+	_table_coordinate_bearer_id = bearer.get_instance_id()   # every offer, also against the computer, registers its bearer
 	if battle_log != null:
 		battle_log.log_event(BattleLog.Category.GENERAL,
 			"Coordinate: %s may hand its activation to one of %d friendly units within %.0f\" — click one (ESC declines)" % [
@@ -1938,7 +1939,6 @@ func hotseat_offer_coordinate(bearer: GameUnit) -> bool:
 	_solo_update_coordinate_hold()
 	if SoloController.off_field(bearer) or not _solo_try_coordinate_human(bearer):
 		return false
-	_table_coordinate_bearer_id = bearer.get_instance_id()
 	if network_manager != null and network_manager.follows_a_host():
 		CoreActivation.choosing = bearer.unit_id
 	return true
@@ -3986,22 +3986,26 @@ func _build_coop_room_state() -> Dictionary:
 	var fsm := {}
 	for k: String in ["phase", "human_turn", "winner_is_ai", "phase_i", "phase_left", "human_out", "ai_edge", "aura_picks", "step", "closes", "wait_reason", "human_scout_ids"]:
 		if _solo_deploy_fsm.has(k): fsm[k] = _solo_deploy_fsm[k]
-	var aura_done := {}
-	for uid: String in (opr_army_manager.game_units if opr_army_manager != null else {}):
-		var props: Dictionary = (opr_army_manager.game_units[uid] as GameUnit).unit_properties
-		if not (props.get("aura_picks_fixed", []) as Array).is_empty():
-			aura_done[uid] = props.get("aura_picks", {}).duplicate(true)
 	return {
 		"mission": SoloController.mission_state_to_dict(_solo_mission_id),
 		"game_rounds": solo_controller.game_rounds if solo_controller != null else _solo_mission_rounds(_solo_mission_id),
 		"objectives": objs,
 		"deploy_axis": terrain_overlay.deployment_axis if terrain_overlay != null else "z",
 		"deploy_flipped": terrain_overlay.deployment_colors_flipped if terrain_overlay != null else false,
-		"deploy_fsm": fsm, "deploy_prompt": _coop_deploy_prompt(), "aura_done": aura_done,
+		"deploy_fsm": fsm, "deploy_prompt": _coop_deploy_prompt(), "aura_done": _coop_aura_done(),
 		"redeploy": _redeploy_setup.snapshot(),
 		"redeploy_done": solo_controller._redeploy_done if solo_controller != null else false,
 		"pending_replies": _solo_pending_replies, "ai_took_last_activation": _solo_ai_took_last_activation,
 	}
+
+
+func _coop_aura_done() -> Dictionary:
+	var aura_done := {}
+	for uid: String in (opr_army_manager.game_units if opr_army_manager != null else {}):
+		var props: Dictionary = (opr_army_manager.game_units[uid] as GameUnit).unit_properties
+		if not (props.get("aura_picks_fixed", []) as Array).is_empty():
+			aura_done[uid] = props.get("aura_picks", {}).duplicate(true)
+	return aura_done
 
 
 func _deploy_local_press_seat() -> int:
@@ -10855,6 +10859,7 @@ func solo_begin_auto(unit: GameUnit, verb: int) -> void:
 	# Automodus 1.6: light up exactly the enemies player_intent accepts for this verb; with none, say
 	# why (the first refusal) and do not enter the mode.
 	var valid: Array = []
+	var reach := {}   # a Charge: how far Intent itself would go against each lit enemy
 	var dimmed: Dictionary = {}   # Automodus 1.8c (OD 6): refused engine enemies -> the reason their hover names
 	var first_reason := ""
 	# Automodus 1.8b/1.8f (OD 5, OD 13): Rush and Advance go to a FREE table point — no lit enemies, only the unit's
@@ -10875,6 +10880,7 @@ func solo_begin_auto(unit: GameUnit, verb: int) -> void:
 			dimmed[cand] = str(verdict["refused"])
 		else:
 			valid.append(cand)
+			reach[cand] = float(verdict.get("charge_band_in", 0.0))
 	if valid.is_empty() and (first_reason != "" or not to_point):
 		_solo_target_mode = {}
 		if battle_log != null:
@@ -10896,8 +10902,11 @@ func solo_begin_auto(unit: GameUnit, verb: int) -> void:
 		prompt = "Hover or click a point to preview. Click that point to " + ("rush" if verb == AiDecision.Action.RUSH else "advance")
 	_solo_target_mode["auto_hint"] = _make_status_banner("AutoMoveHint",
 		prompt + "  ·  Esc or right-click cancels", STATUS_LANE_BANNER)
-	if band > 0 and range_ring_controller != null and range_ring_controller.has_method("show_spell_preview"):
-		range_ring_controller.show_spell_preview(_solo_unit_nodes(unit), band)
+	if verb == AiDecision.Action.CHARGE and not valid.is_empty():   # each lit enemy has its reach, the circle is the longest
+		_solo_target_mode["auto_reach"] = reach
+		band = reach.values().max()
+	_solo_target_mode["auto_band"] = band
+	_solo_show_auto_circle(band)
 	if to_point and battle_log != null:
 		battle_log.log_event(BattleLog.Category.GENERAL, "%s: hover the table to see where your models end, click to %s there; right-click or Esc cancels" % [
 			unit.get_name(), "rush" if verb == AiDecision.Action.RUSH else "advance"])
@@ -11065,6 +11074,12 @@ func _solo_preview_for(unit: GameUnit, verb: int, target: GameUnit, point: Varia
 	return solo_controller.preview_intent(intent, probe)
 
 
+## The Auto window's circle, `band` inches round each of the unit's models.
+func _solo_show_auto_circle(band: float) -> void:
+	if range_ring_controller != null and range_ring_controller.has_method("show_spell_preview"):   # 0 clears it
+		range_ring_controller.show_spell_preview(_solo_unit_nodes(_solo_target_mode.get("unit")), band)
+
+
 ## Automodus step 1.7 (#1828): hovering a lit target shows where every model lands plus the shooting lines;
 ## anything else (empty table, own unit, an unlit enemy) clears it. One planner run per target per mode
 ## (cached in auto_previews by instance id), and the ghosts are rebuilt only when the hovered target
@@ -11073,10 +11088,15 @@ func _solo_show_auto_preview(target: GameUnit) -> void:
 	if landing_preview == null:
 		return
 	if target == null or not (_solo_target_mode.get("auto_valid", []) as Array).has(target):
-		_solo_target_mode.erase("auto_hovered")
+		var dimmed: Dictionary = _solo_target_mode.get("auto_dimmed", {})
+		var hovered := _solo_target_mode.erase("auto_hovered")
+		if dimmed.has(target) and _solo_target_mode.has("auto_reach"):   # no ring beside a refusal
+			_solo_target_mode["auto_ring_off"] = true
+			_solo_show_auto_circle(0.0)
+		elif _solo_target_mode.erase("auto_ring_off") or hovered:
+			_solo_show_auto_circle(_solo_target_mode.get("auto_band", 0.0))
 		landing_preview.clear()
 		# Automodus 1.8c (OD 6): a dimmed enemy names why — once per enemy per mode (kept as a refused preview).
-		var dimmed: Dictionary = _solo_target_mode.get("auto_dimmed", {})
 		var said: Dictionary = _solo_target_mode.get("auto_previews", {})
 		if dimmed.has(target) and not said.has(target.get_instance_id()):
 			said[target.get_instance_id()] = {"refused": dimmed[target]}
@@ -11088,6 +11108,8 @@ func _solo_show_auto_preview(target: GameUnit) -> void:
 		return
 	_solo_target_mode["auto_hovered"] = target
 	_solo_target_mode["auto_preview_frame"] = Engine.get_process_frames()
+	if _solo_target_mode.has("auto_reach"):   # a hovered enemy shows its own
+		_solo_show_auto_circle(_solo_target_mode.auto_reach[target])
 	var cache: Dictionary = _solo_target_mode.get("auto_previews", {})
 	var key := target.get_instance_id()
 	if not cache.has(key):
@@ -17733,6 +17755,8 @@ func _on_relay_reconnect_failed(reason: String) -> void:
 	if network_manager:
 		network_manager.disconnect_game()
 		network_manager.player_names.clear()
+	if has_node("AuraPickPanel"):   # at the host: the other player will not confirm any more (a guest's window has gone with the room)
+		$AuraPickPanel.look_who_is_there()
 	_update_network_ui(false, false)
 	_cleanup_all_presence()
 	_offer_the_copy("Connection lost", "The connection to the host did not come back")
@@ -18847,6 +18871,8 @@ func _on_network_command(type: String, payload: Variant, _from_peer: int) -> voi
 	elif type == "coop_room_state" and _from_peer == 1 and payload is Dictionary:
 		await save_manager.restore_settled()
 		_apply_coop_room_state(payload)
+	elif type == "aura_grants" and _from_peer == 1 and payload is Dictionary:
+		_apply_watcher_aura_picks(payload.get("done"))
 	elif type == "activation_check" and payload is Dictionary:
 		CoreActivation.on_check(self, payload, _from_peer)   # one-core P3 step 51 (N6 b)
 	elif type == "activation_start" and payload is Dictionary:
@@ -19098,6 +19124,7 @@ func _sync_loaded_state_to_clients(round_starts := false) -> void:
 func _number_full_table(state: Dictionary, peers: Array) -> void:
 	state["table_number"] = network_manager.table_number.wire()
 	state["attempt"] = network_manager.table_number.sent_to(peers)
+	state["sorts"] = network_manager.table_number.sorts
 	for peer: int in peers:
 		CoreActivation.wait_for_table(self, peer, state["attempt"])
 	if _aura_my_seat() > 0 and peers.any(func(p: int) -> bool: return int(network_manager.peer_to_slot.get(p, 0)) == 3 - _aura_my_seat()):
@@ -19190,6 +19217,7 @@ func _rpc_sync_game_state(state: Dictionary) -> void:
 		_apply_turn_token(int(state["turn_state"]))
 
 	var other_table: bool = network_manager.table_number.take_over(state.get("table_number", []))
+	network_manager.table_number.sorts = int(state.get("sorts", 0))
 	var table_gone := bool(state.get("table_replaced", false)) or other_table   # the host's load, seen or missed
 	var clear_marks := table_gone or _joining_new_table   # a first join replaces an own table; a rejoin keeps the same one
 	_joining_new_table = false
@@ -22124,6 +22152,21 @@ func _apply_watcher_aura_picks(done: Variant) -> void:
 			chosen.append(pick)
 	if not AuraPicks.apply_deployment(opr_army_manager, chosen).is_empty() and unit_dock != null:
 		unit_dock.refresh_aura_picks()
+
+
+## The host tells every watcher the chosen grants after both players revealed, also without a computer seat.
+func _send_aura_grants_to_watchers() -> void:
+	if network_manager == null or not network_manager.is_multiplayer_active() or not network_manager.is_host \
+			or _online_ai_room():
+		return
+	var done := _coop_aura_done()
+	if done.is_empty():
+		return
+	for peer: int in network_manager.peer_to_slot:
+		var slot := int(network_manager.peer_to_slot[peer])
+		if slot == 1 or slot == 2 or not network_manager.connected_peers.has(peer):
+			continue
+		network_manager.send_command("aura_grants", {"done": done}, peer)
 
 
 ## The window names the units of one table and waits for the other player of one room. It goes with either, unanswered.

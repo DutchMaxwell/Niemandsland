@@ -194,6 +194,7 @@ func _reveal() -> void:
 	for i in lines.size():
 		_table.battle_log.log_event(BattleLog.Category.GENERAL, "%s · %s" % [_label(_choices[i].player), lines[i]])
 	_table._broadcast_coop_room_state()
+	_table._send_aura_grants_to_watchers()
 	_summary(_choices, false)
 
 

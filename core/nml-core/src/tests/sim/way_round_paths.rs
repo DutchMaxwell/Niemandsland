@@ -21,7 +21,7 @@ mod ways {
     }
 
     fn walker(t: &Terrain) -> Ground<'_> {
-        Ground { t, flying: false, difficult_in: 0.0, whole_base: true, toll: Toll::Free }
+        Ground { t, flying: false, difficult_in: 0.0, whole_base: true, toll: Toll::Free, wide_in: 0.0 }
     }
 
     /// The other unit's bases with the room the way leaves them.
