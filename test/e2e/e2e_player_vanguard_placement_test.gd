@@ -248,7 +248,7 @@ func _stands(u: GameUnit) -> Array:
 
 
 ## The host's table with a guest on seat 2, whose unit stands with its far rim at 12" from the near edge. `computer`: seat 3 is the
-## computer's, and a phase of the mission deploys both people at the near edge.
+## computer's, and a phase of the mission deploys within 12" of a table edge.
 func _room(computer: bool) -> GameUnit:
 	await _boot("O")
 	_t.seat_guest(5.0)
@@ -276,8 +276,8 @@ func test_the_host_writes_where_the_unit_stands_on_its_table(computer: bool, tes
 	assert_array(u.unit_properties.get(FROM, [])).override_failure_message("stored: %s" % [u.unit_properties.get(FROM)]).is_equal(_stands(u))
 	assert_array(_told(u)).is_equal([[_stands(u), 0]])
 	assert_array(_t.net.wire.filter(func(f: Dictionary) -> bool: return f.t == "deploy_refused")).is_empty()
-	if computer:   # so the far side is no Vanguard placement of it
-		_put(u, 0.0, 42.0)
+	if computer:   # 1" outside the zone at the far edge, and within 9" of the spot the guest named: no Vanguard placement from where it stood
+		_put(u, 0.0, 35.0)
 		assert_str(_t.main._solo_phase_zone_violation(u)).contains("from where it was deployed")
 
 
