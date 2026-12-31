@@ -492,7 +492,8 @@ func test_host_reconnect_keeps_own_seat_scope_and_one_screen_uses_all_seats() ->
 	assert_bool(SoloController.unit_in_reserve(pamb["hmain"])).override_failure_message(
 		"Own-seat press after reconnect must still keep partner's Ambush unit in reserve").is_true()
 
-	# One-screen co-op (room left -> table_number.known() == false) returns DEPLOY_ALL_SEATS
+	# One-screen co-op (offline + room left -> table_number.known() == false) returns DEPLOY_ALL_SEATS
+	hnet.active = false
 	hnet.table_number.leave_room()
 	assert_int(Facade.local_press_seat(hmain)).is_equal(Facade.all_seats(hmain))
 
