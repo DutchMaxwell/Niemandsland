@@ -996,7 +996,7 @@ func _campaign_row_for(seed_value: int) -> Dictionary:
 func _campaign_import(file: String, slot: int) -> OPRApiClient.OPRArmy:
 	if file.is_empty():
 		return null
-	var text: String = await _main._ai_lists.list_text(file)
+	var text: String = await Import.list_text(_main, file)
 	if text.is_empty():
 		return null
 	var army = await _armies.api_client._parse_tts_api_response(text)
@@ -1005,7 +1005,7 @@ func _campaign_import(file: String, slot: int) -> OPRApiClient.OPRArmy:
 	var a := army as OPRApiClient.OPRArmy
 	a.player_id = slot
 	a.name = AiLists.display_army_name(a.name)
-	await _main._on_opr_army_imported(a, slot, true)
+	await Import.accept_ai(_main, a, slot)
 	await Boot.settle(_tree, 2)
 	return a
 
@@ -1022,7 +1022,7 @@ func _wait_regiments_any() -> bool:
 
 
 func _campaign_play_async(opener: int) -> void:
-	await _main._solo_run_both_ai_game(opener)
+	await SoloHarness.both_ai_game(_main, opener)
 	_game_done = true
 
 
@@ -1184,12 +1184,11 @@ func _campaign_game(seed_value: int) -> void:
 		assert_bool(_campaign_ok).override_failure_message(_campaign_error).is_true()
 		return
 
-	_main._solo_fast = true
-	_main._solo_batch = true
-	_main._solo_auto_saves = true
+	SoloHarness.fast(_main)
+	SoloHarness.instant(_main)
+	SoloHarness.auto_saves(_main)
 	_main.set_both_ai(true, GRADE, GRADE, seed_value)
-	_main._ensure_solo_controller()
-	_solo = _main.solo_controller
+	_solo = SoloHarness.controller(_main)
 	if _solo == null:
 		_campaign_ok = false
 		_campaign_error = "no SoloController"
@@ -1197,7 +1196,7 @@ func _campaign_game(seed_value: int) -> void:
 		assert_bool(_campaign_ok).override_failure_message(_campaign_error).is_true()
 		return
 	_solo._rng.seed = seed_value
-	_solo.game_rounds = _main._solo_mission_rounds("")
+	_solo.game_rounds = Import.mission_rounds(_main, "")
 	_install_probe()
 
 	if _campaign_terrain_wanted(seed_value):
@@ -1255,7 +1254,7 @@ func _campaign_game(seed_value: int) -> void:
 			_campaign_error = "P%d deployed no unit" % int(slot)
 			break
 		for u in _solo.ambush_reserve:
-			_main._solo_set_unit_visible(u, false)
+			Import.set_unit_visible(_main, u, false)
 	if not _campaign_ok:
 		_campaign_emit(meta, points, _campaign_error)
 		assert_bool(_campaign_ok).override_failure_message(_campaign_error).is_true()
@@ -1319,15 +1318,14 @@ func test_the_whole_aofr_regiments_game_holds_the_core_state(seed_value: int, te
 	assert_bool(await _wait_regiments()).override_failure_message("regiments did not settle").is_true()
 	assert_int(_armies.regiments.size()).override_failure_message("not every host formed a regiment").is_equal(5)
 
-	_main._solo_fast = true
-	_main._solo_batch = true
-	_main._solo_auto_saves = true
+	SoloHarness.fast(_main)
+	SoloHarness.instant(_main)
+	SoloHarness.auto_saves(_main)
 	_main.set_both_ai(true, GRADE, GRADE, _seed)
-	_main._ensure_solo_controller()
-	_solo = _main.solo_controller
+	_solo = SoloHarness.controller(_main)
 	assert_object(_solo).override_failure_message("no SoloController").is_not_null()
 	_solo._rng.seed = _seed
-	_solo.game_rounds = _main._solo_mission_rounds("")
+	_solo.game_rounds = Import.mission_rounds(_main, "")
 	_install_probe()
 
 	# Centre-line markers in world metres, the same placement the arena uses.
@@ -1361,7 +1359,7 @@ func test_the_whole_aofr_regiments_game_holds_the_core_state(seed_value: int, te
 		var res: Dictionary = _solo.deploy_army(zone, objectives, Callable(), Callable(), _seed + int(slot))
 		assert_int(int(res.get("deployed", 0))).override_failure_message("P%d deployed no unit" % int(slot)).is_greater(0)
 		for u in _solo.ambush_reserve:
-			_main._solo_set_unit_visible(u, false)
+			Import.set_unit_visible(_main, u, false)
 	await Boot.settle(_tree, 4)
 
 	seed(_seed)
@@ -1386,7 +1384,7 @@ func test_the_whole_aofr_regiments_game_holds_the_core_state(seed_value: int, te
 		_last_activation = "before first activation"
 	_last_activation_ms = Time.get_ticks_msec()
 	_arm_watchdog("whole_game", WATCHDOG_SEC)
-	await _main._solo_run_both_ai_game(opener)
+	await SoloHarness.both_ai_game(_main, opener)
 	_finished = true
 	if _err_log_on and _err_log != null:
 		OS.remove_logger(_err_log)
@@ -1406,7 +1404,7 @@ func test_the_whole_aofr_regiments_game_holds_the_core_state(seed_value: int, te
 	if not _diff_rows.is_empty():
 		for row in _diff_rows:
 			printerr("RESULT_DIFF %s" % str(row))
-	assert_bool(_main._solo_game_finished).override_failure_message("the game did not finish").is_true()
+	assert_bool(Import.game_finished(_main)).override_failure_message("the game did not finish").is_true()
 	assert_int(_activations_started).override_failure_message("no activation ran").is_greater(0)
 	assert_str(_validate_rows(_activation_rows, _activations_started)).override_failure_message("activation rows incomplete").is_empty()
 	assert_int(_activations_done).override_failure_message("activation callbacks skipped a unit").is_equal(_activations_started)
