@@ -1,0 +1,377 @@
+extends GdUnitTestSuite
+## E2E — Online co-op Coordinate hand-off across load and guest rejoin.
+## Proves:
+## 1. Host hands off via Coordinate to a host unit (1 owed reply); guest rejoins and receives
+##    sync_game_state -> guest keeps pending_replies == 1, restores the Coordinate hold so other
+##    units are blocked locally, and clears the hold when the host later revokes or spends the mark.
+## 2. Guest hands off via Coordinate to a guest unit, rejoins, and undoes the bearer -> both host
+##    and guest cancel the hold, clear the Coordinate mark, and drop the owed reply back to 0.
+## 3. Guest starts its Coordinate receiver, host saves mid-activation and reloads online with the
+##    same seats -> host restores the hold on the guest's receiver and does not fire the AI reply
+##    before the receiver ends, then pays exactly 1 AI reply when it ends.
+## 4. Two-human room without an AI seat still zeroes pending_replies on sync_game_state.
+
+const E2EBoot := preload("res://test/e2e/e2e_boot.gd")
+const ParityTable := preload("res://test/parity/parity_table.gd")
+const Facade := preload("res://test/support/coop_coordinate_facade.gd")
+const SAVE := "user://coop_coordinate_load_rejoin_test.nml"
+const BLADE := {"name": "Blade", "range_in": 0, "attacks": 1, "count": 1, "rules": []}
+
+
+class WiredNet extends "res://scripts/network_manager.gd":
+	var sent: Array = []
+	var my_slot := 1
+	var my_peer := 1
+	var active := true
+	var peers_by_id: Dictionary = {}
+	var _sender_override := 0
+
+	func is_multiplayer_active() -> bool:
+		return active
+
+	func _is_session_host() -> bool:
+		return is_host
+
+	func _validate_rpc_ready(_context: String = "") -> bool:
+		return active
+
+	func get_my_peer_id() -> int:
+		return my_peer
+
+	func get_my_player_slot() -> int:
+		return my_slot
+
+	func _get_sender() -> int:
+		return _sender_override if _sender_override > 0 else super._get_sender()
+
+	func send_command(type: String, payload: Variant = {}, target_peer: int = 0) -> bool:
+		sent.append({"t": type, "p": payload, "to": target_peer})
+		var copy: Variant = payload.duplicate(true) if payload is Dictionary or payload is Array else payload
+		for pid in peers_by_id:
+			if int(pid) == my_peer:
+				continue
+			if target_peer != 0 and int(pid) != target_peer:
+				continue
+			var other: WiredNet = peers_by_id[pid]
+			other.call_deferred("_deliver_command", type, copy, my_peer)
+		return true
+
+	func _deliver_command(type: String, payload: Variant, from_peer: int) -> void:
+		command_received.emit(type, payload, from_peer)
+
+	func _remote_call(method: String, args: Array, target_peer: int = 0) -> void:
+		var copy := args.duplicate(true)
+		sent.append({"t": "rpc", "m": method, "a": copy, "to": target_peer})
+		for pid in peers_by_id:
+			if int(pid) == my_peer:
+				continue
+			if target_peer != 0 and int(pid) != target_peer:
+				continue
+			var other: WiredNet = peers_by_id[pid]
+			if other.has_method(method):
+				other.call_deferred("_deliver_rpc", method, copy, my_peer)
+
+	func _deliver_rpc(method: String, args: Array, from_peer: int) -> void:
+		_sender_override = from_peer
+		callv(method, args)
+		_sender_override = 0
+
+	func push_roster_to_peer(_peer_id: int) -> void:
+		pass
+
+	func push_busy_state_to_peer(_peer_id: int) -> void:
+		pass
+
+	func sync_rulers_to_peer(_peer_id: int) -> void:
+		pass
+
+	func send_game_meta(_system: String, _factions: Array) -> void:
+		pass
+
+
+var _tables: Array = []
+var _root_before: Array
+var _next_nid: int = 9000
+
+
+func before_test() -> void:
+	E2EBoot.arm_harness_mode()
+	_root_before = E2EBoot.root_children(get_tree())
+	_tables.clear()
+	_next_nid = 9000
+	ActionReservation.reset()
+	SoloController.mission_reset("end", {})
+	SoloController.mission_roles = {}
+	SoloController.ai_deploy_edge = ""
+	SoloController.deploy_sides = {}
+
+
+func after_test() -> void:
+	for t in _tables:
+		if is_instance_valid(t["main"]):
+			CoreActivation.reset_all(t["main"])
+			Facade.restore_net(t["main"], t["real_net"])
+	for t in _tables:
+		if is_instance_valid(t["net"]):
+			t["net"].free()
+	_tables.clear()
+	ActionReservation.reset()
+	SoloController.mission_reset("end", {})
+	SoloController.mission_roles = {}
+	SoloController.ai_deploy_edge = ""
+	SoloController.deploy_sides = {}
+	DirAccess.remove_absolute(ProjectSettings.globalize_path(SAVE))
+	await E2EBoot.settle(get_tree())
+	E2EBoot.free_stray_root_nodes(get_tree(), _root_before)
+
+
+func _boot_pair(coop := true) -> Dictionary:
+	var hrun: GdUnitSceneRunner = scene_runner(E2EBoot.MAIN_SCENE)
+	var hmain: Node = hrun.scene()
+	var grun: GdUnitSceneRunner = scene_runner(E2EBoot.MAIN_SCENE)
+	var gmain: Node = grun.scene()
+	await hrun.simulate_frames(4)
+	await grun.simulate_frames(4)
+
+	var hreal: Node = hmain.network_manager
+	var greal: Node = gmain.network_manager
+	var hnet: WiredNet = auto_free(WiredNet.new())
+	var gnet: WiredNet = auto_free(WiredNet.new())
+	hnet.is_host = true
+	hnet.my_peer = 1
+	hnet.my_slot = 1
+	hnet.connected_peers = [42]
+	hnet.validated_peers = {42: true}
+	hnet.peer_to_slot = {1: 1, 42: 2}
+	hnet.slot_to_peer = {1: 1, 2: 42}
+	hnet.table_number.open_room()
+	gnet.is_host = false
+	gnet.my_peer = 42
+	gnet.my_slot = 2
+	gnet.peer_to_slot = {1: 1, 42: 2}
+	gnet.slot_to_peer = {1: 1, 2: 42}
+	gnet.table_number.take_over(hnet.table_number.wire())
+	var peers := {1: hnet, 42: gnet}
+	hnet.peers_by_id = peers
+	gnet.peers_by_id = peers
+
+	if coop:
+		SoloHarness.start(hmain, [3], 1)
+		hmain.solo_coop_table = true
+		gmain.solo_ai_slots = {3: true}
+		gmain.solo_coop_table = true
+		hmain.opr_army_manager.rules_automation = RulesAutomation.Level.AUTOMATIC
+		gmain.opr_army_manager.rules_automation = RulesAutomation.Level.AUTOMATIC
+	else:
+		hmain.solo_ai_slots = {}
+		gmain.solo_ai_slots = {}
+		hmain.opr_army_manager.rules_automation = RulesAutomation.Level.AUTOMATIC
+		gmain.opr_army_manager.rules_automation = RulesAutomation.Level.AUTOMATIC
+		SoloHarness.controller(hmain)
+		SoloHarness.controller(gmain)
+
+	for main: Node in [hmain, gmain]:
+		main.opr_army_manager.game_phase = OPRArmyManager.GamePhase.PLAYING
+		main.opr_army_manager.current_round = 1
+		SoloHarness.instant(main)
+		SoloHarness.fast(main)
+		SoloHarness.auto_saves(main)
+		SoloHarness.lesson_paused(main)
+
+	Facade.wire_net(hmain, hnet)
+	Facade.wire_net(gmain, gnet)
+
+	_tables.append({"main": hmain, "net": hnet, "real_net": hreal})
+	_tables.append({"main": gmain, "net": gnet, "real_net": greal})
+	return {"hmain": hmain, "gmain": gmain, "hnet": hnet, "gnet": gnet, "hrun": hrun, "grun": grun}
+
+
+func _unit(main: Node, pid: int, uid: String, uname: String, x_in: float, z_in: float,
+		rules: Array = []) -> GameUnit:
+	var gu := ParityTable._make_unit(main, {
+		"player": pid, "name": uname, "models": 1, "x_in": x_in, "z_step_in": 1.2,
+		"tough": 12, "quality": 4, "defense": 4, "game_system": "gff",
+		"faction_folder": "human_defense_force", "rules": rules,
+	}, BLADE)
+	gu.unit_id = uid
+	gu.unit_properties["unit_id"] = uid
+	main.opr_army_manager.game_units.erase(gu.unit_id)
+	for k in main.opr_army_manager.game_units.keys():
+		if main.opr_army_manager.game_units[k] == gu:
+			main.opr_army_manager.game_units.erase(k)
+			break
+	main.opr_army_manager.game_units[uid] = gu
+	for i in gu.models.size():
+		var mi := gu.models[i] as ModelInstance
+		mi.node.reparent(main.object_manager)
+		mi.node.add_to_group("selectable")
+		mi.node.add_to_group("opr_unit")
+		mi.node.global_position.z = z_in * 0.0254
+		mi.node.set_meta("model_instance", mi)
+		mi.node.set_meta("model_index", i)
+		mi.node.set_meta("game_unit", gu)
+		mi.node.set_meta("opr_unit_id", uid)
+		mi.node.set_meta("opr_player_id", pid)
+		if not mi.node.has_meta("network_id"):
+			_next_nid += 1
+			mi.node.set_meta("network_id", _next_nid)
+	return gu
+
+
+func _find_unit(main: Node, uid: String, uname: String) -> GameUnit:
+	var by_id: GameUnit = main.opr_army_manager.get_game_unit_by_id(uid)
+	if by_id != null:
+		return by_id
+	for gu: GameUnit in main.opr_army_manager.get_all_game_units():
+		if gu.get_name() == uname:
+			return gu
+	return null
+
+
+func _last_pushed_state(hnet: WiredNet) -> Dictionary:
+	var state := {}
+	for f in hnet.sent:
+		if str(f.get("t", "")) == "sync_game_state":
+			state = (f["p"] as Dictionary).get("state", {})
+	assert_bool(state.is_empty()).override_failure_message("host sent no sync_game_state").is_false()
+	return state.duplicate(true)
+
+
+func _pull_state(hmain: Node, hnet: WiredNet) -> Dictionary:
+	var saved_peers := hnet.peers_by_id
+	hnet.peers_by_id = {1: hnet}
+	hnet.sent.clear()
+	await Facade.sync_state_to_peer(hmain, 42)
+	hnet.peers_by_id = saved_peers
+	return _last_pushed_state(hnet)
+
+
+func test_guest_rejoin_during_host_coordinate_keeps_hold_and_pending_replies() -> void:
+	var pair := await _boot_pair(true)
+	var hmain: Node = pair["hmain"]
+	var gmain: Node = pair["gmain"]
+	var hnet: WiredNet = pair["hnet"]
+	var h_bearer := _unit(hmain, 1, "u_h_bearer", "HostBearer", -20.0, 0.0, ["Coordinate"])
+	var h_recv := _unit(hmain, 1, "u_h_recv", "HostRecv", -20.0, 6.0)
+	_unit(hmain, 2, "u_g_other", "GuestSquad", -20.0, -10.0)
+	_unit(hmain, 3, "u_ai_1", "NachtOne", 20.0, 0.0)
+	_unit(hmain, 3, "u_ai_2", "NachtTwo", 20.0, 6.0)
+
+	# Host finishes HostBearer and hands off to HostRecv: 1 pending reply held behind HostRecv.
+	h_bearer.activate(1)
+	await Facade.coordinate_pick(hmain, h_bearer, h_recv)
+	await E2EBoot.settle(get_tree(), 4)
+	assert_bool(h_recv.was_activated_via_coordinate()).is_true()
+	assert_int(Facade.pending_replies(hmain)).is_equal(1)
+	assert_bool(Facade.coordinate_hold_active(hmain)).is_true()
+
+	# Guest rejoins and receives ONLY sync_game_state (before any separate turn/room message).
+	var state := await _pull_state(hmain, hnet)
+	await Facade.receive_game_state(gmain, state)
+	await E2EBoot.settle(get_tree(), 4)
+
+	var g_bearer: GameUnit = _find_unit(gmain, "u_h_bearer", "HostBearer")
+	var g_recv: GameUnit = _find_unit(gmain, "u_h_recv", "HostRecv")
+	assert_object(g_bearer).override_failure_message("synced guest missing HostBearer").is_not_null()
+	assert_object(g_recv).override_failure_message("synced guest missing HostRecv").is_not_null()
+	assert_int(Facade.pending_replies(gmain)).override_failure_message(
+		"sync_game_state must not overwrite host's pending_replies to 0 on co-op guest").is_equal(1)
+	assert_int(Facade.coordinate_hold_id(gmain)).override_failure_message(
+		"rejoined co-op guest must restore host's active Coordinate hold").is_equal(g_recv.get_instance_id())
+	assert_int(Facade.coordinate_bearer_id(gmain)).override_failure_message(
+		"rejoined co-op guest must restore host's Coordinate bearer").is_equal(g_bearer.get_instance_id())
+	assert_bool(Facade.coordinate_hold_active(gmain)).is_true()
+
+	# If host later revokes the mark (e.g. bypassed/cancelled), guest's restored hold clears cleanly.
+	g_recv.unit_properties.erase("activated_via_coordinate")
+	assert_bool(Facade.coordinate_hold_active(gmain)).override_failure_message(
+		"revoked activated_via_coordinate mark must clear guest's restored hold").is_false()
+	assert_int(Facade.coordinate_bearer_id(gmain)).is_equal(0)
+
+
+func test_guest_rejoin_during_guest_coordinate_restores_bearer_so_undo_cancels_both_tables() -> void:
+	var pair := await _boot_pair(true)
+	var hmain: Node = pair["hmain"]
+	var gmain: Node = pair["gmain"]
+	var hnet: WiredNet = pair["hnet"]
+	_unit(hmain, 1, "u_h_other", "HostSquad", -20.0, -10.0)
+	var g_bearer := _unit(hmain, 2, "u_g_bearer", "GuestBearer", -20.0, 0.0, ["Coordinate"])
+	var g_recv := _unit(hmain, 2, "u_g_recv", "GuestRecv", -20.0, 6.0)
+	_unit(hmain, 3, "u_ai_1", "NachtOne", 20.0, 0.0)
+
+	# Guest picks GuestRecv via host's _receive_coordinate.
+	await Facade.receive_coordinate(hmain, {"nr": 1, "unit": g_bearer.unit_id, "receiver": g_recv.unit_id, "round": 1}, 42)
+	await E2EBoot.settle(get_tree(), 4)
+	assert_bool(g_recv.was_activated_via_coordinate()).is_true()
+	assert_int(Facade.pending_replies(hmain)).is_equal(1)
+
+	# Guest rejoins via sync_game_state.
+	await Facade.receive_game_state(gmain, await _pull_state(hmain, hnet))
+	await E2EBoot.settle(get_tree(), 4)
+
+	var gr_bearer: GameUnit = _find_unit(gmain, "u_g_bearer", "GuestBearer")
+	var gr_recv: GameUnit = _find_unit(gmain, "u_g_recv", "GuestRecv")
+	assert_object(gr_bearer).override_failure_message("synced guest missing GuestBearer").is_not_null()
+	assert_object(gr_recv).override_failure_message("synced guest missing GuestRecv").is_not_null()
+	assert_int(Facade.coordinate_hold_id(gmain)).is_equal(gr_recv.get_instance_id())
+	assert_int(Facade.coordinate_bearer_id(gmain)).override_failure_message(
+		"rejoined co-op guest must restore coordinate_bearer id for undo cancellation").is_equal(gr_bearer.get_instance_id())
+
+	# Guest undoes bearer activation after rejoin: both tables clear the hold and mark; host clears reply debt.
+	gmain.radial_menu_controller.card_toggle_activation(gr_bearer)
+	await E2EBoot.settle(get_tree(), 6)
+	assert_bool(gr_recv.was_activated_via_coordinate()).is_false()
+	assert_bool(Facade.coordinate_hold_active(gmain)).is_false()
+	assert_bool(g_recv.was_activated_via_coordinate()).is_false()
+	assert_bool(Facade.coordinate_hold_active(hmain)).is_false()
+	assert_int(Facade.pending_replies(hmain)).is_equal(0)
+
+
+func test_host_saves_after_guest_receiver_starts_and_reloads_keeping_hold_and_one_reply() -> void:
+	var pair := await _boot_pair(true)
+	var hmain: Node = pair["hmain"]
+	_unit(hmain, 1, "u_h_other", "HostSquad", -20.0, -10.0)
+	var g_bearer := _unit(hmain, 2, "u_g_bearer", "GuestBearer", -20.0, 0.0, ["Coordinate"])
+	var g_recv := _unit(hmain, 2, "u_g_recv", "GuestRecv", -20.0, 6.0)
+	_unit(hmain, 3, "u_ai_1", "NachtOne", 20.0, 0.0)
+	_unit(hmain, 3, "u_ai_2", "NachtTwo", 20.0, 6.0)
+
+	# Guest hands off to GuestRecv; guest starts GuestRecv so host records start snapshot; host saves before End.
+	await Facade.receive_coordinate(hmain, {"nr": 1, "unit": g_bearer.unit_id, "receiver": g_recv.unit_id, "round": 1}, 42)
+	await E2EBoot.settle(get_tree(), 4)
+	hmain.save_manager.note_activation_start(g_recv.get_name(), g_recv.unit_id)
+	assert_int(hmain.save_manager.save_game(SAVE)).is_equal(OK)
+
+	# Host reloads online with the same seats: hold on GuestRecv stays active, AI does NOT act first.
+	await SoloHarness.load_file(hmain, SAVE)
+	await E2EBoot.settle(get_tree(), 10)
+	var reloaded_recv: GameUnit = _find_unit(hmain, "u_g_recv", "GuestRecv")
+	assert_object(reloaded_recv).override_failure_message("reloaded host missing GuestRecv").is_not_null()
+	var ai_done := func() -> int:
+		return hmain.opr_army_manager.get_game_units_for_player(3).filter(func(u: GameUnit) -> bool: return u.is_activated).size()
+	assert_int(Facade.coordinate_hold_id(hmain)).override_failure_message(
+		"host reload online must keep Coordinate hold on guest's receiver").is_equal(reloaded_recv.get_instance_id())
+	assert_int(Facade.pending_replies(hmain)).is_equal(1)
+	assert_int(ai_done.call()).override_failure_message(
+		"host must not spend owed AI reply before guest's Coordinate receiver acts").is_equal(0)
+
+	# Now guest's receiver ends: host pays exactly 1 AI reply (not 0, not 2).
+	reloaded_recv.activate(1)
+	await Facade.finish_human_activation(hmain, reloaded_recv)
+	await E2EBoot.settle(get_tree(), 10)
+	assert_int(ai_done.call()).override_failure_message(
+		"ending guest's Coordinate receiver after reload must pay exactly 1 AI reply").is_equal(1)
+	assert_int(Facade.pending_replies(hmain)).is_equal(0)
+
+
+func test_non_coop_room_still_zeroes_pending_replies_on_sync_game_state() -> void:
+	var pair := await _boot_pair(false)
+	var hmain: Node = pair["hmain"]
+	var gmain: Node = pair["gmain"]
+	var hnet: WiredNet = pair["hnet"]
+	_unit(hmain, 1, "u_p1", "P1Unit", -20.0, 0.0)
+	_unit(hmain, 2, "u_p2", "P2Unit", 20.0, 0.0)
+	Facade.set_pending_replies(hmain, 2)
+	await Facade.receive_game_state(gmain, await _pull_state(hmain, hnet))
+	await E2EBoot.settle(get_tree(), 4)
+	assert_int(Facade.pending_replies(gmain)).is_equal(0)

@@ -1857,8 +1857,8 @@ func _solo_update_coordinate_hold(actor: Variant = null) -> GameUnit:
 	var recv := instance_from_id(_solo_coordinate_hold_id) as GameUnit
 	var present := is_instance_valid(recv)
 	var result: Dictionary = CoreActivation.rules_core().coordinate_hold(_solo_coordinate_hold_id,
-		present and not SoloController.unit_gone(recv), present and recv.is_activated,
-		present and SoloController.off_field(recv), actor)
+		present and not SoloController.unit_gone(recv) and (not _online_ai_room() or _turn_is_host() or recv.was_activated_via_coordinate()),
+		present and recv.is_activated, present and SoloController.off_field(recv), actor)
 	_solo_coordinate_hold_id = result.hold
 	if result.hold == 0:
 		_table_coordinate_bearer_id = 0
@@ -19050,14 +19050,14 @@ func _solo_rebind_ai_reserves_after_load(restarting := false) -> void:
 		solo_controller.ambush_reserve = held
 
 
-## Coordinate: a player's unit that was handed the turn still activates next, before the computer's reply or the other player. In an
-## online game with a computer the host tracks the hand-off for every human seat; a guest only tracks its own.
+## Coordinate: a player's unit that was handed the turn still activates next, before the computer's reply or the other player.
+## Every table restores the active human hand-off so a rejoined co-op partner mirrors the hold locally too.
 func _solo_restore_coordinate_hold() -> void:
 	_solo_coordinate_hold_id = 0
 	_table_coordinate_bearer_id = 0
 	for unit in opr_army_manager.get_all_game_units():
 		var slot := unit_owner_slot(unit.unit_properties)
-		if not unit.was_activated_via_coordinate() or _solo_is_ai_unit(unit) or _online_ai_room() and not _turn_is_host() and slot != _local_slot():
+		if not unit.was_activated_via_coordinate() or _solo_is_ai_unit(unit):
 			continue
 		_solo_coordinate_hold_id = unit.get_instance_id()
 		if not _solo_coordinate_hold_active():
@@ -19687,7 +19687,8 @@ func _rpc_sync_game_state(state: Dictionary) -> void:
 	if state.get("solo_ai_slots") is Array:
 		_rpc_sync_ai_slots(state["solo_ai_slots"], state.get("coop_table"))
 	_solo_restore_coordinate_hold()
-	_solo_pending_replies = 0   # the host drives the computer and owes every reply
+	if not _online_ai_room():
+		_solo_pending_replies = 0   # outside co-op the host drives the computer and owes every reply
 	# What the state alone does not put on screen, as a load does it (_on_load_completed): the log's round, the carried
 	# relic at its bearer and the unit strip.
 	if battle_log != null and opr_army_manager != null:
