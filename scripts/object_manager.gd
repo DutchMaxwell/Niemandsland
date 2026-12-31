@@ -5275,6 +5275,7 @@ func clear_all_objects(broadcast: bool = true) -> void:
 ## Resets all units to their import positions and clears all markers/status
 ## Unlike clear_all_objects(), this preserves the models
 func sort_table(broadcast: bool = true) -> void:
+	put_down(true, true)   # a release after the sort would move nothing here and leave the last held place at the other tables
 	# Sort Table teleports every model back to its import spot — the trails no longer
 	# describe any executed move, so they and the active travel clear (locally and via the synced re-run).
 	if move_trails != null:
@@ -5375,6 +5376,7 @@ func _sort_block_home(army_manager, regiment: Regiment) -> void:
 func _glide_home(piece: Node3D, home: Vector3, facing: Vector3, duration: float) -> void:
 	if piece.has_meta("glide"):
 		(piece.get_meta("glide") as Tween).kill()   # a second sort goes on from here
+	_remote_preview_starts.erase(int(piece.get_meta("network_id", -1)))   # out of the hand of another table too: it rests at home now
 	var from := piece.global_position
 	var from_facing := piece.rotation
 	var own := [Vector2(from.x, from.z), piece.basis]
