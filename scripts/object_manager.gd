@@ -1412,6 +1412,7 @@ func _update_front_arc_aid(start_pos: Vector3, end_pos: Vector3) -> void:
 		_measure_front_label.render_priority = OVERLAY_UI_LABEL_PRIORITY  # above ground stains (issue #82)
 		_measure_front_label.font_size = MEASURE_AID_FONT_SIZE
 		add_child(_measure_front_label)
+		PhotoView.mark(_measure_front_label)
 	_measure_front_label.visible = true
 	_measure_front_label.text = RegimentFacingVisualizer.quadrant_label(quadrant)
 	_measure_front_label.modulate = _arc_label_color(quadrant)
@@ -3237,6 +3238,7 @@ func _show_rotation_label(degrees: float) -> void:
 		_rotation_label.outline_modulate = Color.BLACK
 		_rotation_label.modulate = Color.WHITE
 		add_child(_rotation_label)
+		PhotoView.mark(_rotation_label)
 	# Normalise to (-180, 180] for a readable readout (a 270° CW turn reads as -90°).
 	var deg := fmod(degrees, 360.0)
 	if deg > 180.0:
@@ -3290,6 +3292,7 @@ func _create_drag_line() -> void:
 	_drag_line.material_override = material
 	_drag_line.visible = false
 	add_child(_drag_line)
+	PhotoView.mark(_drag_line)
 
 	# Create 3D label
 	_drag_label = Label3D.new()
@@ -3305,6 +3308,7 @@ func _create_drag_line() -> void:
 	_drag_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	_drag_label.visible = false
 	add_child(_drag_label)
+	PhotoView.mark(_drag_label)
 
 
 ## Update drag line visualization
@@ -3948,6 +3952,7 @@ func _create_measure_line() -> void:
 	material.render_priority = OVERLAY_UI_RENDER_PRIORITY
 	_measure_line.material_override = material
 	add_child(_measure_line)
+	PhotoView.mark(_measure_line)
 
 	# Create 3D label for distance display (~2cm text height)
 	# Render after line to appear on top
@@ -3963,6 +3968,7 @@ func _create_measure_line() -> void:
 	_measure_label.outline_modulate = Color.BLACK
 	_measure_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	add_child(_measure_label)
+	PhotoView.mark(_measure_label)
 
 
 ## Update the measurement line mesh and label
@@ -4030,6 +4036,7 @@ func _update_measure_line(from_pos: Vector3, to_pos: Vector3, distance_inches: f
 			_measure_los_warning.render_priority = OVERLAY_UI_LABEL_PRIORITY  # above ground stains (issue #82)
 			_measure_los_warning.font_size = 32
 			add_child(_measure_los_warning)
+			PhotoView.mark(_measure_los_warning)
 
 		_measure_los_warning.visible = true
 		_measure_los_warning.text = "🚫"  # Blocked symbol

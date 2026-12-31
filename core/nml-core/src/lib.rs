@@ -50,6 +50,7 @@ pub mod policy;
 pub mod playout;
 pub mod playout_memo;
 pub mod regiment;
+pub mod regiment_arrival;
 pub mod regiment_exit;
 mod regiment_face;
 pub mod regiment_move;

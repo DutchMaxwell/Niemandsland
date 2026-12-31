@@ -202,7 +202,7 @@ func test_a_guest_whose_table_was_built_again(timeout := 120000) -> void:
 			state = bytes_to_var(var_to_bytes(f["p"]["state"]))
 	assert_dict(state).override_failure_message("fixture: the host sent no table").is_not_empty()
 	_drop_blocks(state)
-	_t.net.command_received.emit.call_deferred("restore_rules_automation", {}, 1)
+	_t.net.command_received.emit.call_deferred("rules_state", {"level": RulesAutomation.Level.AUTOMATIC, "wants": [1, 2], "line": ""}, 1)
 	await ArmyImportFlow.join(_t.main, state)
 	await _t.runner.simulate_frames(10)
 	assert_int(_blocks().size()).override_failure_message("the table built again still lists its old blocks").is_equal(0)

@@ -18374,6 +18374,7 @@ fn resolve_with(
                     }
                 }
             }
+            tray.mark_cast_over();
             if !side_up(&next, si, seams) {
                 return Ok(if casts_only { next } else { finish_activation(statics, state, next, si, seams, cover) });
             }

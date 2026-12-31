@@ -319,16 +319,20 @@ var _solo_grade_logged := ""   # the grade line this game already logged ("" = n
 var _solo_opponent_brain: Dictionary = {}  # the opponent the game really runs (GameRecordCollector.opponent_brain),
                                            # set with the "opponent:" line; {} = no AI seat graded
 var _rules_chip: Label = null                # rules-automation chip beside the round button (plan 1.3)
+var _rules_switch: CheckButton = null        # the Rules automation switch, redrawn from the room state
 var _system_chip: Label = null               # read-only game-system chip beside the rules chip: the system the table was set up for
 var _turn_chip: Label = null                 # hotseat turn chip beside the rules chip (plan 2.T2a)
-var _rules_proposal_pending := false         # online: waiting for the other player's answer (plan 3.0)
-var _rules_agreement_mode := 0               # 0 idle, 1 proposing, 2 confirming (plan 3.0)
-var _rules_proposal_timed_out := false       # the confirm card was closed by the 30 s timer, not by a button
-var _rules_agreement_card: PromptCard = null # the open confirm card, so a timeout can close it
-var _rules_proposer_peer := 0                # who asked, while this table is confirming
-var _rules_proposal_serial := 0              # counts accepted proposals: a waiter of an older one must not ask
-var _rules_proposal_timer: Timer = null      # one 30 s timer, used by whichever side is waiting
+var _rules_room := RulesRoom.new()           # host: who wants Automatic, by client token
+var _room_wants: Array = []                  # last seat list from the host, shown never stored
+var _room_rules_card: PromptCard = null      # "Turn on automatic rules?" card, opened and closed by state
+var _room_rules_card_gen := 0                # a pending uncovered waiter of an older card gives up
 var _rules_start_asked := false              # the host's start question was shown once in this room
+var _rules_start_card: PromptCard = null     # the host's open start question
+var _rules_start_gen := 0                    # a waiter overtaken by a newer question or a load gives up
+var _rules_line_number := 0                  # host: running number of the room's log lines
+var _rules_last_line := ""                   # host: the last log line, carried by every room state
+var _rules_line_written := 0                 # every table: the largest line number written here
+var _rules_line_room := ""                   # every table: the room code the written number belongs to
 var _pending_joins: Array[int] = []   # the relay can reuse a peer ID while its snapshot still waits
 var _army_refused: Dictionary = {}
 var _states_arrived := 0   # the full states the host has sent this guest
@@ -436,6 +440,7 @@ var _solo_game_finished: bool = false:       # summary shown after SOLO_GAME_ROU
 	get: return _solo_game_finished or _copy_only
 var _copy_only := false                      # what is left of an online game whose host is gone: to look at and to save, not to play on
 var _host_lost_after := -1                   # at a guest: how many full tables had come when the host was lost, until a later one stands
+var _rules_heard := false                    # at a guest: a rules_state of the host has reached this table on this link
 var _result_panel: CanvasLayer = null
 var _match_words := ""                       # the shown result; online it rides the full-state push to a guest who rejoins
 var _solo_cargo_hint_round: int = -1         # #338: passengers-left hint printed once per round
@@ -538,9 +543,6 @@ var deployment_flip_check: CheckBox = null
 var _start_game_button: Button = null
 var _new_board_button: Button = null   # "New board" beside Start, while a generated board stands in deployment
 var _board_vote := BoardVote.new(self)   # New board online: everybody at the table is asked, the host counts the answers
-var _proposals := 0          # how many times this table has asked for Rules automation: each names its number, and so does its answer; the newest is the open one
-var _rules_asked_id := 0     # the number of the rules proposal whose card is open here
-var _rules_accepted := []    # the last one this table agreed to: [its sender, its number]
 var _vanguard := VanguardPlacement.new(self)   # a player's free placement after deploying (deployment only)
 var _deploy_first_slot := 0   # the side that placed first on a hand-placed table = the deployment roll-off winner (0 = none yet)
 var _game_phase_status_label: Label = null
@@ -759,6 +761,8 @@ func _ready() -> void:
 	network_manager.ready_state_changed.connect(_on_ready_state_changed)
 	network_manager.ready_taken_back.connect(_on_ready_taken_back)
 	network_manager.left_as_guest.connect(_on_left_as_guest)
+	if network_manager.has_signal("seat_settled"):
+		network_manager.seat_settled.connect(_on_room_seat_settled)
 	network_manager.on_the_way_back = func() -> bool: return _is_reconnecting
 	network_manager.undeployed_seats = func() -> Array:
 		if _map_pick_open():
@@ -3663,6 +3667,8 @@ func _stop_play() -> void:
 func _on_left_as_guest() -> void:
 	if _closing:
 		return
+	_clear_room_rules()
+	get_tree().call_group(&"table_question", "queue_free")   # nobody hears an answer any more
 	var start: Dictionary = save_manager.activation_start
 	var unit: String = save_manager.activation_unit
 	_let_go()
@@ -9808,6 +9814,7 @@ func _solo_show_attack_announce(shooter: GameUnit, target: GameUnit, verb: Strin
 	im.surface_add_vertex(to + Vector3(0, 0.05, 0))
 	im.surface_end()
 	add_child(line)
+	PhotoView.mark(line)
 	nodes.append(line)
 	_solo_show_explain("%s %s %s" % [shooter.get_name(), verb, target.get_name()])
 	if battle_log != null and log_line:   # one-core P3 step 42b: on the core path the core says this line
@@ -9833,6 +9840,7 @@ func _solo_spawn_pulse_ring(at: Vector3, color: Color) -> MeshInstance3D:
 	mat.no_depth_test = true
 	ring.material_override = mat
 	add_child(ring)
+	PhotoView.mark(ring)
 	ring.global_position = at + Vector3(0, 0.01, 0)
 	if GraphicsSettings.calm_mode:
 		return ring   # Calm: a static attention marker, no pulsing scale/alpha
@@ -9866,6 +9874,7 @@ func _solo_spawn_picked_ring(at: Vector3) -> MeshInstance3D:
 	mat.no_depth_test = true
 	ring.material_override = mat
 	add_child(ring)
+	PhotoView.mark(ring)
 	ring.global_position = at + Vector3(0, 0.012, 0)
 	return ring
 
@@ -9899,6 +9908,8 @@ func _solo_spawn_fire_vector(attacker: GameUnit, target: GameUnit, label_text: S
 	lbl.text = label_text
 	lbl.modulate = color
 	add_child(lbl)
+	PhotoView.mark(line)
+	PhotoView.mark(lbl)
 	lbl.global_position = (from + to) * 0.5 + Vector3(0, 0.06, 0)
 	return [line, lbl]
 
@@ -15175,11 +15186,14 @@ func _update_round_button() -> void:
 func set_rules_automation(level: int, who: String) -> bool:
 	if opr_army_manager == null or not RulesAutomation.change_allowed(level, not solo_ai_slots.is_empty(), _solo_resolution_pending()):
 		return false
-	if network_manager != null and network_manager.is_multiplayer_active():
-		if level == RulesAutomation.Level.AUTOMATIC:
-			return propose_rules_automation()   # plan 3.0: Automatic online needs the other player's confirm
-		_cancel_rules_proposal()                # a pending proposal is dropped when Manual is taken
-		_clamp_rules_online(who)                # Manual online is unilateral and immediate (A1)
+	var online: bool = network_manager != null and (
+		network_manager.is_multiplayer_active() or network_manager.follows_a_host() or _is_reconnecting)
+	if online:
+		if not network_manager.is_multiplayer_active() or _rules_link_down() \
+				or _seat_is_watcher(network_manager.get_my_player_slot()):
+			_sync_rules_switch()
+			return false
+		_send_room_wish(level == RulesAutomation.Level.AUTOMATIC)
 		return true
 	var changed: bool = opr_army_manager.rules_automation != level
 	opr_army_manager.rules_automation = level
@@ -15295,6 +15309,8 @@ func _update_rules_chip() -> void:
 		next_round_btn.add_sibling(_rules_chip)
 	_rules_chip.visible = RulesAutomation.ui_enabled()
 	_rules_chip.text = RulesAutomation.chip_text(opr_army_manager.rules_automation, not solo_ai_slots.is_empty())
+	if not _room_wants.is_empty() and opr_army_manager.rules_automation == RulesAutomation.Level.MANUAL:
+		_rules_chip.text = "Asking the other player…"
 	_update_system_chip()
 	if _turn_chip == null:
 		_turn_chip = Label.new()
@@ -15304,17 +15320,49 @@ func _update_rules_chip() -> void:
 		next_round_btn.add_sibling(_turn_chip)
 	_turn_chip.visible = RulesAutomation.ui_enabled() and _solo_engine_automatic() and _hotseat_side_on_turn() != 0
 	_turn_chip.text = "Turn: P%d" % _hotseat_side_on_turn()
-	# Plan 3.0: while a proposal is in flight the chip says so, instead of naming a level nobody agreed to.
-	if _rules_proposal_pending:
-		_rules_chip.text = "Asking the other player…"
+	_sync_rules_switch()
 	_update_game_phase_ui()   # the deployment line names the real level
 	var arrival := get_node_or_null("TableArrival")
 	if arrival != null and arrival.has_method("refresh_caption"):
 		arrival.refresh_caption()   # the open invite card's line names it too
 
 
-## The Rules automation switch, in the "Rules" section. Local: immediate. Online: Automatic is proposed and the
-## other player confirms (Manual is immediate). Locked on while an AI slot is ticked.
+func _rules_link_down() -> bool:
+	if network_manager == null:
+		return false
+	if _is_reconnecting:
+		return true
+	if network_manager.is_multiplayer_active():
+		return not network_manager.is_host and not _rules_heard
+	return network_manager.follows_a_host() or network_manager.is_host
+
+
+func _seat_is_watcher(seat: int) -> bool:
+	return seat > 0 and network_manager != null and network_manager.seat_is_watcher.is_valid() \
+		and bool(network_manager.seat_is_watcher.call(seat))
+
+
+func _rules_switch_should_be_on() -> bool:
+	if opr_army_manager == null:
+		return false
+	if opr_army_manager.rules_automation == RulesAutomation.Level.AUTOMATIC:
+		return true
+	if network_manager == null or not network_manager.is_multiplayer_active():
+		return false
+	var seat: int = network_manager.get_my_player_slot()
+	return seat > 0 and _room_wants.has(seat)
+
+
+func _sync_rules_switch() -> void:
+	if _rules_switch == null or not is_instance_valid(_rules_switch) or _rules_switch.is_queued_for_deletion():
+		return
+	_rules_switch.set_pressed_no_signal(_rules_switch_should_be_on())
+	_rules_switch.disabled = not solo_ai_slots.is_empty() or _rules_link_down() \
+		or _seat_is_watcher(network_manager.get_my_player_slot() if network_manager != null else 0)
+
+
+## The Rules automation switch, in the "Rules" section. Local: immediate. Online: a press only sends the wish;
+## the switch is drawn again from the room state. Locked on while an AI slot is ticked.
 func _add_rules_toggle() -> void:
 	if not RulesAutomation.ui_enabled() or rules_panel_box == null or opr_army_manager == null:
 		return
@@ -15322,122 +15370,249 @@ func _add_rules_toggle() -> void:
 	var cb := CheckButton.new()
 	cb.text = "Rules automation"
 	cb.tooltip_text = "Automatic: the game rolls and applies the rules it models. Rules listed at game start under 'apply by hand' stay manual. Locked on while the AI plays." if ai else "Automatic: the game rolls and applies the rules it models. Rules listed at game start under 'apply by hand' stay manual. Manual: you use the dice tray. Online, turning Automatic on asks the other player to agree."
-	cb.button_pressed = RulesAutomation.effective(opr_army_manager.rules_automation, ai) == RulesAutomation.Level.AUTOMATIC
-	cb.disabled = ai
+	cb.button_pressed = _rules_switch_should_be_on()
+	cb.disabled = ai or _rules_link_down() \
+		or _seat_is_watcher(network_manager.get_my_player_slot() if network_manager != null else 0)
 	cb.focus_mode = Control.FOCUS_NONE
 	cb.toggled.connect(func(on: bool) -> void:
 		var lvl: int = RulesAutomation.Level.AUTOMATIC if on else RulesAutomation.Level.MANUAL
 		if not set_rules_automation(lvl, "P1"):
-			cb.set_pressed_no_signal(not on))
+			cb.set_pressed_no_signal(not on)
+		else:
+			_sync_rules_switch())
 	rules_panel_box.add_child(cb)
+	_rules_switch = cb
 
 
-## Plan 3.0 (Q6): ask the other player to turn Automatic on. Sends the proposal, shows the waiting chip
-## and arms the 30 s timer; Automatic is applied only when the peer confirms.
-func propose_rules_automation() -> bool:
-	if network_manager == null or not network_manager.is_multiplayer_active() or _rules_proposal_pending:
+## Host: the seats the start waits for, watching seats excepted.
+func _room_seats() -> Array:
+	var seats: Array = network_manager.seated_slots()
+	for away: Variant in network_manager.seats_away.keys():
+		var seat := int(away)
+		if seats.has(seat):
+			continue
+		if network_manager.seat_is_watcher.is_valid() and bool(network_manager.seat_is_watcher.call(seat)):
+			continue
+		seats.append(seat)
+	seats.sort()
+	return seats
+
+
+func _room_tokens() -> Array:
+	var tokens: Array = []
+	for seat: int in _room_seats():
+		tokens.append(str(network_manager.token_for_slot(seat)))
+	return tokens
+
+
+func _seat_list_text(seats: Array) -> String:
+	var text := ""
+	for i in seats.size():
+		if i > 0:
+			text += " and " if i == seats.size() - 1 else ", "
+		text += "P%d" % int(seats[i])
+	return text
+
+
+## Host: one decision for every change of the room. A computer seat keeps the stored level; otherwise
+## Automatic when every person of the room wants it. The state goes to every table, always.
+func _settle_rules_room(line: String = "") -> void:
+	if network_manager == null or not network_manager.is_host or opr_army_manager == null:
+		return
+	var before: int = opr_army_manager.rules_automation
+	var computer := not solo_ai_slots.is_empty()
+	var level: int = _rules_room.decide(_room_tokens(), computer, before)
+	var wants: Array = []
+	for seat: int in _room_seats():
+		if _rules_room.wants(network_manager.token_for_slot(seat)):
+			wants.append(seat)
+	var out_line := line if level == RulesAutomation.Level.MANUAL else ""
+	if level != before and level == RulesAutomation.Level.AUTOMATIC:
+		out_line = "Rules automation: Automatic (agreed by %s)" % _seat_list_text(_room_seats())
+	if not out_line.is_empty():
+		_rules_line_number += 1
+		_rules_last_line = out_line
+	if network_manager.is_multiplayer_active():
+		network_manager.send_command("rules_state", {
+			"level": level, "wants": wants, "line": _rules_last_line, "line_number": _rules_line_number}, 0)
+	_apply_rules_state(level, wants, _rules_last_line, _rules_line_number)
+
+
+## Every table: adopt the host's room state and draw the switch, chip and card from it. A room line is
+## written once: only when its running number is higher than the last one written here.
+func _apply_rules_state(level: int, wants: Array, line: String, line_number: int = 0) -> void:
+	_rules_heard = true
+	var seats: Array = []
+	for seat: Variant in wants:
+		seats.append(int(seat))
+	seats.sort()
+	_room_wants = seats
+	var normalized := int(level)
+	var changed := opr_army_manager != null and opr_army_manager.rules_automation != normalized
+	if opr_army_manager != null:
+		opr_army_manager.rules_automation = normalized
+	if not line.is_empty() and line_number > _rules_line_written:
+		_rules_line_written = line_number
+		_log_rules_line(line)
+	_update_round_button()
+	if changed:
+		_name_turn_on_automatic()
+	if normalized == RulesAutomation.Level.MANUAL:
+		_end_choice_by_hand()
+	elif normalized == RulesAutomation.Level.AUTOMATIC:
+		_open_aura_picks_again()
+		if CoreActivation.choosing != "" and only_to_look_at().is_empty() and not _solo_target_mode.has("coordinate"):
+			CoreActivation.choose_again(self, opr_army_manager.get_game_unit_by_id(CoreActivation.choosing))
+	_sync_rules_switch()
+	_sync_room_rules_card()
+
+
+func _on_rules_state(payload: Dictionary) -> void:
+	if network_manager == null or network_manager.is_host:
+		return
+	if not payload.has("level") or not payload.has("wants") or not payload.get("wants") is Array:
+		return
+	var raw_level: Variant = payload["level"]
+	if not (raw_level is int or raw_level is float) or not (int(raw_level) in [RulesAutomation.Level.MANUAL, RulesAutomation.Level.AUTOMATIC]):
+		return
+	var raw_line: Variant = payload.get("line", "")
+	var raw_number: Variant = payload.get("line_number", 0)
+	_apply_rules_state(int(raw_level), payload["wants"], str(raw_line),
+		int(raw_number) if raw_number is int or raw_number is float else 0)
+
+
+## Host: a validated guest's wish. The token is found by the seat bound to the sender, never by the message.
+func _on_rules_wish(from_peer: int, payload: Variant) -> void:
+	if network_manager == null or not network_manager.is_host or not network_manager.is_multiplayer_active():
+		return
+	if not (payload is Dictionary) or not ((payload as Dictionary).get("on") is bool):
+		return
+	if not network_manager.is_peer_validated(from_peer):
+		return
+	var seat: int = int(network_manager.peer_to_slot.get(from_peer, 0))
+	if seat <= 0 or _seat_is_watcher(seat):
+		return
+	var token: String = str(network_manager.token_for_slot(seat))
+	if token.is_empty():
+		return
+	_host_apply_rules_wish(seat, token, bool((payload as Dictionary)["on"]))
+
+
+## Host: the same wish path for a guest and for the host's own table.
+func _host_apply_rules_wish(seat: int, token: String, on: bool) -> void:
+	if token.is_empty():
+		return
+	var was_yes: bool = _rules_room.wants(token)
+	var before: int = opr_army_manager.rules_automation
+	if on:
+		_rules_room.yes[token] = true
+		_settle_rules_room()
+		return
+	_rules_room.yes.clear()
+	var line := ""
+	if before == RulesAutomation.Level.AUTOMATIC:
+		line = "Rules automation: Manual (changed by P%d)" % seat
+	elif not was_yes:
+		line = "P%d did not agree — rules stay manual" % seat
+	_settle_rules_room(line)
+
+
+func _send_room_wish(on: bool) -> void:
+	if network_manager == null or not network_manager.is_multiplayer_active() or _rules_link_down():
+		return
+	if _seat_is_watcher(network_manager.get_my_player_slot()):
+		return
+	if network_manager.is_host:
+		var seat: int = network_manager.get_my_player_slot()
+		_host_apply_rules_wish(seat, network_manager.token_for_slot(seat), on)
+	elif network_manager.follows_a_host():
+		network_manager.send_command("rules_wish", {"on": on}, 1)
+		_sync_rules_switch()
+
+
+func _room_rules_card_should_stand() -> bool:
+	if network_manager == null or not network_manager.is_multiplayer_active() or _rules_link_down():
 		return false
-	_rules_proposal_pending = true
-	_rules_agreement_mode = 1
-	_proposals += 1
-	network_manager.send_command("propose_rules_automation", {"id": _proposals})
-	_start_rules_agreement_timer()
-	_update_rules_chip()
-	return true
+	if opr_army_manager == null or not solo_ai_slots.is_empty() or _room_wants.is_empty():
+		return false
+	var seat: int = network_manager.get_my_player_slot()
+	return seat > 0 and not _seat_is_watcher(seat) and not _room_wants.has(seat)
 
 
-func _cancel_rules_proposal() -> void:
-	_rules_proposal_pending = false
-	_rules_agreement_mode = 0
-	_rules_proposal_timed_out = false
-	if _rules_proposal_timer != null:
-		_rules_proposal_timer.stop()
-	_update_rules_chip()
-
-
-func _start_rules_agreement_timer() -> void:
-	if _rules_proposal_timer == null:
-		_rules_proposal_timer = Timer.new()
-		_rules_proposal_timer.one_shot = true
-		_rules_proposal_timer.wait_time = RULES_AGREEMENT_TIMEOUT
-		_rules_proposal_timer.timeout.connect(_on_rules_agreement_timeout)
-		add_child(_rules_proposal_timer)
-	_rules_proposal_timer.start()
-
-
-## 30 s without an answer: the proposal is dead, the room stays Manual, one plain line for both players.
-func _on_rules_agreement_timeout() -> void:
-	var confirming := _rules_agreement_mode == 2
-	_rules_proposal_pending = false
-	_rules_agreement_mode = 0
-	if _rules_proposal_timer != null:
-		_rules_proposal_timer.stop()
-	if confirming and _rules_agreement_card != null and is_instance_valid(_rules_agreement_card):
-		_rules_proposal_timed_out = true
-		_rules_agreement_card.queue_free()
-	_log_rules_line("%s did not confirm, rules stay manual" % _peer_display_name(_other_peer_id()))
-	_update_rules_chip()
-
-
-## A peer asks to turn Automatic on: one plain confirm card; the answer decides.
-func _on_rules_proposal(from_peer: int, id := 0) -> void:
-	if network_manager == null or not network_manager.is_multiplayer_active():
-		return
-	_rules_asked_id = id   # asked again while the card is open: its answer goes to the newer proposal
-	if _rules_agreement_card != null and is_instance_valid(_rules_agreement_card):
-		if from_peer == _rules_proposer_peer:
-			_start_rules_agreement_timer()
-			return
-		var older := _rules_agreement_card   # another player asks: the card that names them takes its place
-		_rules_agreement_card = null
-		older.resolve(false)
-	_rules_agreement_mode = 2
-	_rules_proposer_peer = from_peer
-	_rules_proposal_serial += 1
-	var serial := _rules_proposal_serial
-	_rules_proposal_timed_out = false
-	_start_rules_agreement_timer()   # the proposer's clock runs whether or not the card can show yet
-	await PromptCard.uncovered(get_tree())
-	if serial != _rules_proposal_serial or _rules_agreement_mode != 2:
-		return   # dropped or timed out while it waited, or a later request has taken its place
-	var card := PromptCard.new("Turn on automatic rules?",
-		"%s asks to turn Rules automation on for both players. Both must agree." % _peer_display_name(from_peer),
-		"Agree", "Not now")
-	card.add_to_group(&"table_question")   # a replaced table takes its questions with it, unanswered
-	add_child(card)
-	_rules_agreement_card = card
-	var accept: Variant = await card.answer(false)
-	if _rules_agreement_card != card:
-		return   # the proposal ended while the card stood: nothing is answered
-	_rules_agreement_card = null
-	if _rules_proposal_timed_out:
-		_rules_proposal_timed_out = false
-		return
-	_on_rules_agreement_response(bool(accept), from_peer)
-
-
-## The other side can no longer answer or be answered: the proposal ends without an answer and the rules stay as they were.
-func _end_rules_proposal(why: String) -> void:
-	_board_vote.forget()   # nor can anybody answer the question about a board, also one that still waits for this table
-	network_manager.drop_held_commands("ask_new_board")
-	if _rules_agreement_mode == 0:
-		return
-	var card := _rules_agreement_card
-	_rules_agreement_card = null
-	_cancel_rules_proposal()
+func _close_room_rules_card() -> void:
+	_room_rules_card_gen += 1
+	var card := _room_rules_card
+	_room_rules_card = null
 	if card != null and is_instance_valid(card):
-		card.resolve(false)   # closes it; its waiter sees that the card is no longer the proposal's
-	_log_rules_line("%s — rules stay manual" % why)
+		card.resolve(false)
 
 
-## `peer_id` has gone: the proposal it made, or ours when nobody is left to answer it.
-func _end_rules_proposal_after_flush(peer_id: int) -> void:
-	await get_tree().process_frame   # a rejoin in the same frame is no leave (#1882)
-	if network_manager == null or network_manager.connected_peers.has(peer_id):
+func _close_rules_start_card() -> void:
+	_rules_start_gen += 1
+	var card := _rules_start_card
+	_rules_start_card = null
+	if card != null and is_instance_valid(card):
+		card.resolve(false)
+
+
+## One function opens and closes the card from the room state, and closes it when the link breaks.
+func _sync_room_rules_card() -> void:
+	if _rules_start_card != null and is_instance_valid(_rules_start_card) \
+			and (not _room_wants.is_empty() or not solo_ai_slots.is_empty() or _rules_link_down()):
+		_close_rules_start_card()
+	var should := _room_rules_card_should_stand()
+	if not should:
+		_close_room_rules_card()
 		return
-	if (_rules_agreement_mode == 2 and peer_id == _rules_proposer_peer) \
-			or (_rules_agreement_mode == 1 and network_manager.connected_peers.is_empty()):
-		_end_rules_proposal("The other player left before the rules question was answered")
+	var first := int(_room_wants[0])
+	var body := "P%d asks to turn Rules automation on for everyone at the table. Everyone has to agree." % first
+	if _room_rules_card != null and is_instance_valid(_room_rules_card) and not _room_rules_card.is_queued_for_deletion():
+		_room_rules_card.set_text(body)
+		return
+	_room_rules_card = null
+	_room_rules_card_gen += 1
+	var gen := _room_rules_card_gen
+	await PromptCard.uncovered(get_tree())
+	if gen != _room_rules_card_gen or not _room_rules_card_should_stand():
+		return
+	if _room_rules_card != null and is_instance_valid(_room_rules_card) and not _room_rules_card.is_queued_for_deletion():
+		_room_rules_card.set_text(body)
+		return
+	var card := PromptCard.new("Turn on automatic rules?", body, "Agree", "Not now")
+	add_child(card)
+	_room_rules_card = card
+	var answer: Variant = await card.answer(null)
+	if _room_rules_card != card:
+		return
+	_room_rules_card = null
+	if answer is not bool:
+		return
+	_send_room_wish(bool(answer))
+
+
+func _clear_room_rules() -> void:
+	_rules_heard = false
+	_room_wants = []
+	_close_room_rules_card()
+	_close_rules_start_card()
+	_sync_rules_switch()
+	if opr_army_manager != null:
+		_update_rules_chip()
+
+
+## Another room is joined: its log lines start at one, and no earlier line counts as written there.
+func _reset_room_rules_lines(room_code: String = "") -> void:
+	_rules_line_number = 0
+	_rules_last_line = ""
+	_rules_line_written = 0
+	_rules_line_room = room_code
+
+
+## The connection or the table is gone: no answer to a board question, no held question about one.
+func _forget_board_question() -> void:
+	_board_vote.forget()
+	if network_manager != null:
+		network_manager.drop_held_commands("ask_new_board")
 
 
 func _expire_waiting_table() -> void:
@@ -15448,62 +15623,8 @@ func _expire_waiting_table() -> void:
 
 func _end_connection_waits() -> void:
 	_expire_waiting_table()
-	_end_rules_proposal("The connection ended before the rules question was answered")
-
-
-## The answer to a proposal: Agree applies Automatic here, logs the agreed line and tells the proposer;
-## Not now stays Manual and tells the proposer so.
-func _on_rules_agreement_response(accept: bool, from_peer: int) -> void:
-	if _rules_proposal_timer != null:
-		_rules_proposal_timer.stop()
-	_rules_agreement_mode = 0
-	if accept:
-		# First: the turn that follows counts in an Automatic room only.
-		network_manager.send_command("confirm_rules_automation", {"id": _rules_asked_id}, from_peer)
-		_rules_accepted = [from_peer, _rules_asked_id]
-		_apply_rules_automatic_agreed()
-	else:
-		network_manager.send_command("decline_rules_automation", {"id": _rules_asked_id}, from_peer)
-		_log_rules_line("%s did not agree — rules stay manual" % _peer_display_name(from_peer))
-
-
-## The proposer's side of the agreement. An answer counts for the proposal it names, while that one is open. A Yes to an
-## older one, or to none (bare Automatic on the wire, rule 1.4), turns nothing on here, and the table that gave it goes back,
-## unless it has agreed to a newer one by then.
-func _on_rules_agreement_confirmed(from_peer: int, id := 0) -> void:
-	if not _rules_proposal_pending or id != _proposals:
-		if opr_army_manager.rules_automation == RulesAutomation.Level.MANUAL:
-			network_manager.send_command("sync_rules_automation", {"level": RulesAutomation.Level.MANUAL, "yes": id}, from_peer)
-		return
-	_rules_proposal_pending = false
-	_rules_agreement_mode = 0
-	if _rules_proposal_timer != null:
-		_rules_proposal_timer.stop()
-	_apply_rules_automatic_agreed()
-	_update_rules_chip()
-
-
-func _on_rules_agreement_declined(from_peer: int, id := 0) -> void:
-	if not _rules_proposal_pending or id != _proposals:
-		return
-	_rules_proposal_pending = false
-	_rules_agreement_mode = 0
-	if _rules_proposal_timer != null:
-		_rules_proposal_timer.stop()
-	_log_rules_line("%s did not agree — rules stay manual" % _peer_display_name(from_peer))
-	_update_rules_chip()
-
-
-func _apply_rules_automatic_agreed() -> void:
-	_rules_restored_in_sync = true    # #1873: the sync may still be rebuilding — keep this level
-	var changed: bool = opr_army_manager == null \
-		or opr_army_manager.rules_automation != RulesAutomation.Level.AUTOMATIC
-	if opr_army_manager != null:
-		opr_army_manager.rules_automation = RulesAutomation.Level.AUTOMATIC
-	if changed:
-		_log_rules_line("Rules automation: Automatic (agreed by P1 and P2)")
-	_update_round_button()
-	_name_turn_on_automatic()
+	_clear_room_rules()
+	_forget_board_question()
 
 
 func _log_rules_line(text: String) -> void:
@@ -15586,6 +15707,7 @@ func _change_to_main_menu(scene := "res://scenes/startup_menu.tscn") -> void:
 ## close the relay peer, clear the MultiplayerAPI peer, reset NetworkManager. The next scene is offline.
 func _end_online_session(notify: bool = true) -> void:
 	_is_reconnecting = false
+	_clear_room_rules()
 	ActionReservation.reset()   # nobody answers a start that waits any more
 	for key: String in _solo_owner_open.keys():
 		_cancel_remote_question(key)
@@ -17381,9 +17503,15 @@ func _on_peer_version_validated(peer_id: int) -> void:
 	_pin_coop_from_host_setup()
 	if slot_released or solo_coop_table != coop_before:
 		_solo_broadcast_ai_slots()
-	# A rejoin keeps an agreed Automatic room and the host re-sends it; only a NEW player never agreed.
-	if not network_manager.is_rejoin(peer_id) or not _solo_engine_automatic():
-		_clamp_rules_online("the online room")   # plan 1.4: before the push, so the guest never receives Automatic
+	var joined_line := ""
+	var seat: int = int(network_manager.peer_to_slot.get(peer_id, 0))
+	if seat > 0 and not network_manager.is_rejoin(peer_id) and solo_ai_slots.is_empty():
+		joined_line = "Rules automation: Manual (P%d joined)" % seat
+	elif seat > 0 and network_manager.is_rejoin(peer_id) and not network_manager.seats_away.has(seat) \
+			and opr_army_manager != null \
+			and opr_army_manager.rules_automation == RulesAutomation.Level.AUTOMATIC:
+		joined_line = "Rules automation: Manual (P%d is back)" % seat
+	_settle_rules_room(joined_line)
 	await _send_join_state(peer_id)
 
 
@@ -17421,10 +17549,8 @@ func _send_join_state(peer_id: int) -> void:
 	# Replay the current pinned rulers so the late-joiner sees existing measurements
 	# (session-only state, not part of the .nml save).
 	network_manager.sync_rulers_to_peer(peer_id)
-	# Validation already switched a newcomer to Manual. Recovery alone keeps the agreement.
+	_settle_rules_room()
 	var keep_agreed: bool = _solo_engine_automatic()
-	if keep_agreed:
-		network_manager.send_command("restore_rules_automation", {}, peer_id)
 	if keep_agreed or _online_ai_room():
 		for slot: int in _ambush_turn_waiters:   # its open arrival question went with the table this push replaced
 			if not _ambush_turn_waiters[slot] and _solo_peer_for_slot(slot) == peer_id:
@@ -17443,15 +17569,20 @@ func _rules_start_question_due() -> bool:
 
 func _rules_start_can_be_agreed() -> bool:
 	return RulesAutomation.ui_enabled() and solo_ai_slots.is_empty() \
-		and network_manager != null and network_manager.is_multiplayer_active() and not network_manager.connected_peers.is_empty() \
+		and network_manager != null and network_manager.is_multiplayer_active() and network_manager.is_host \
+		and not network_manager.connected_peers.is_empty() and _room_wants.is_empty() \
 		and opr_army_manager != null and opr_army_manager.rules_automation == RulesAutomation.Level.MANUAL
 
 
-## Yes sends the usual proposal (the guest gets the confirm card); Not now leaves the room Manual - the
-## Rules switch changes it later. A rejoin or reconnect finds the flag set and never asks again.
+## The host's start card: Yes puts the host into the room's yes, Not now sends nothing. It is not
+## asked when somebody already wants Automatic, and closes when that happens while it stands.
 func _ask_rules_start_question() -> void:
 	_rules_start_asked = true
+	_rules_start_gen += 1
+	var gen := _rules_start_gen
 	await PromptCard.uncovered(get_tree())
+	if gen != _rules_start_gen:
+		return   # a newer question or a load has overtaken this waiter
 	if not _rules_start_can_be_agreed():   # the room changed while it waited
 		if network_manager.connected_peers.is_empty():
 			_rules_start_asked = false
@@ -17460,6 +17591,7 @@ func _ask_rules_start_question() -> void:
 		"The game can roll and apply the rules it models for both players. The other player has to agree too.",
 		"Yes", "Not now")
 	card.name = "RulesStartQuestion"
+	_rules_start_card = card
 	add_child(card)
 	var ui := get_node_or_null("UI")
 	if ui != null:
@@ -17467,12 +17599,15 @@ func _ask_rules_start_question() -> void:
 			if child is InviteCard and (child as InviteCard).visible:
 				card.beside_rect((child as InviteCard).card_rect())
 				break
-	if not bool(await card.answer(false)):
+	var accepted: Variant = await card.answer(false)
+	if gen != _rules_start_gen or _rules_start_card != card:
 		return
-	if _rules_start_can_be_agreed():
-		propose_rules_automation()
-	elif network_manager.connected_peers.is_empty():
-		_rules_start_asked = false   # the other player left: asked again at the return
+	_rules_start_card = null
+	if not bool(accepted):
+		return
+	if network_manager != null and network_manager.is_host and network_manager.is_multiplayer_active() \
+			and solo_ai_slots.is_empty():
+		_send_room_wish(true)
 
 
 ## #196 — a human peer occupies `slot`: any AI designation on it is void. Logged, because a
@@ -17534,7 +17669,6 @@ func _on_player_left(peer_id: int) -> void:
 	_release_owner_waiters_after_flush(peer_id)
 	_drop_streams_after_flush(peer_id)
 	_board_vote.players_changed("A player has left")
-	_end_rules_proposal_after_flush(peer_id)
 	CoreActivation.wait_for_lost(self)
 	var player_count = network_manager.connected_peers.size()
 	if network_manager.is_host:
@@ -17556,6 +17690,8 @@ func _on_player_left(peer_id: int) -> void:
 ## Internet multiplayer handlers
 func _on_internet_room_ready(code: String) -> void:
 	_update_network_ui(true, true)
+	_clear_room_rules()
+	_reset_room_rules_lines(code)
 	_rules_start_asked = false          # new room — the start question must be asked again
 	_owner_requests_instance().unheard.clear()   # nothing kept for the last room's guest is owed to this one
 	var display_code = InternetLobby._format_code(code)
@@ -17572,12 +17708,20 @@ func _on_internet_room_ready(code: String) -> void:
 		_take_chosen_seat()
 		network_manager.seed_host_identity()
 		_pin_coop_from_host_setup()
-	_clamp_rules_online("the online room")   # plan 1.4: a room created from an Automatic local game is Manual
+		var was_automatic: bool = opr_army_manager != null \
+			and opr_army_manager.rules_automation == RulesAutomation.Level.AUTOMATIC
+		_rules_room.open_room(network_manager.token_for_slot(network_manager.host_seat), was_automatic)
+		_settle_rules_room()
 	_register_local_name()
 
 
 func _on_internet_connected(peer_id: int) -> void:
 	_is_reconnecting = false  # (re)connected — resume presence broadcasts (Fix A)
+	if network_manager == null or not network_manager.is_host:
+		_clear_room_rules()
+		var room_code: String = internet_lobby.room_code if internet_lobby != null else ""
+		if room_code != _rules_line_room:
+			_reset_room_rules_lines(room_code)
 	# Mirror the server role onto network_manager.is_host: only the ENet host_game()
 	# set it before, so every role-gated host check read false for internet sessions
 	# (RC7). multiplayer.is_server() is backed by the relay peer (_my_peer_id == 1).
@@ -17788,6 +17932,7 @@ func _on_internet_failed(reason: String) -> void:
 
 
 func _on_internet_disconnected() -> void:
+	_clear_room_rules()
 	_solo_release_owner_waiters()
 	_release_host_waits()
 	_update_network_ui(false, false)
@@ -17801,9 +17946,10 @@ func _on_internet_disconnected() -> void:
 ## room: the relay preserves a host-dropped room for a short window so the host can
 ## reclaim peer id 1 and re-sync state, instead of ending everyone's game on a Wi-Fi blip.
 func _on_relay_connection_lost() -> void:
+	_is_reconnecting = true  # pause presence broadcasts until we're back (Fix A)
+	_clear_room_rules()
 	_end_connection_waits()
 	_army_panel.done("join")   # Announce once below, after dropping interrupted transfers.
-	_is_reconnecting = true  # pause presence broadcasts until we're back (Fix A)
 	if save_manager:
 		save_manager.reset_restore_lock()  # a drop can strand an in-flight restore; don't deadlock the re-sync
 	network_manager.drop_held_frames()
@@ -17833,6 +17979,7 @@ func _on_relay_reconnecting() -> void:
 ## Rejoin failed (relay unreachable or the room is gone, e.g. host left). End the
 ## session cleanly with a clear message.
 func _on_relay_reconnect_failed(reason: String) -> void:
+	_clear_room_rules()
 	_solo_release_owner_waiters()   # #1867: the link is gone — every pending owner wait ends
 	if network_manager != null and network_manager.is_host:
 		CoreActivation.settle_all(self)
@@ -17865,7 +18012,8 @@ func _on_host_paused() -> void:
 	network_manager.cancel_army_replacement()
 	network_manager.drop_held_of_host()
 	_drop_streams(false, 1)   # the host's half-sent army; its table is pushed again when it is back
-	_end_rules_proposal("The host's connection dropped before the rules question was answered")
+	_clear_room_rules()
+	_forget_board_question()
 	GameMenu.set_status(network_status_label, "Host disconnected — waiting for reconnect…", HouseStyle.TONE_WARN)
 
 
@@ -17905,6 +18053,7 @@ func _on_host_rejoined() -> void:
 			# We reclaimed peer id 1: restore our own slot-1 identity binding (RC8).
 			network_manager.seed_host_identity()
 			CoreActivation.host_is_back(self)
+			_settle_rules_room()
 			network_manager.start_if_nobody_is_named()
 			_coop_try_close_stage()
 		else:
@@ -17918,6 +18067,7 @@ func _on_host_rejoined() -> void:
 			network_manager.broadcast_peer_busy(true)
 	_coop_sync_link_wait_view()
 	GameMenu.set_status(network_status_label, "Reconnected", HouseStyle.TONE_OK)
+	_sync_rules_switch()
 
 
 # ============================================================================
@@ -18573,7 +18723,6 @@ func _on_load_replacing_table(table_gone := true) -> void:
 	_clear_block_preview()
 	if table_gone:
 		_solo_forget_drawn_sides()   # a load brings its own back; Clear Table starts with a new table's sides
-	_load_found_agreed_level = _online_turn_room()
 	if table_gone:   # the next game rolls off again, and it or the file names who is on turn
 		_forget_roll_off()
 		if _turn_is_host() or not save_manager.is_restore_in_flight():   # a room played by hand sends no turn, so a guest clears its own
@@ -18605,7 +18754,6 @@ func _on_load_replacing_table(table_gone := true) -> void:
 		for key: String in _solo_owner_open.keys():
 			_cancel_remote_question(key)
 		_board_vote.forget()   # and a late yes must lay no board over the new one,
-		_cancel_rules_proposal()   # nor switch it to Automatic,
 		get_tree().call_group(&"table_question", "queue_free")   # neither from here nor from the card the other table opened
 		if is_instance_valid(_result_panel): _result_panel.free()   # the old table's result
 
@@ -19009,28 +19157,18 @@ func _on_network_command(type: String, payload: Variant, _from_peer: int) -> voi
 		var seat := int(network_manager.peer_to_slot.get(_from_peer, 1 if _from_peer == 1 else 0))
 		if _aura_my_seat() > 0 and seat == 3 - _aura_my_seat() and opr_army_manager.is_deployment_phase() \
 				and int(payload.get("attempt", 0)) == aura_attempt:
-			var panel := _aura_picks_before_deployment()
+			var panel := _aura_picks_before_deployment(true)
 			if panel != null:
 				panel.receive(seat, type, payload)
 	elif type == "session_ended":
 		# the name is read now: the disconnect can erase it before the deferred call runs
 		_on_peer_session_ended.call_deferred(_from_peer, _peer_display_name(_from_peer))
-	elif type == "sync_rules_automation" and payload is Dictionary:
-		if not payload.has("yes") or [_from_peer, payload["yes"]] == _rules_accepted:   # it takes back that Yes and no newer one
-			_on_sync_rules_automation((payload as Dictionary).get("level"), _from_peer)
-	elif type == "restore_rules_automation" and _from_peer == 1:
-		_apply_rules_automatic_agreed()   # the host re-sends the agreed level to a rejoined guest
-		_open_aura_picks_again()
-		if CoreActivation.choosing != "" and only_to_look_at().is_empty() and not _solo_target_mode.has("coordinate"):
-			CoreActivation.choose_again(self, opr_army_manager.get_game_unit_by_id(CoreActivation.choosing))
+	elif type == "rules_state" and _from_peer == 1 and payload is Dictionary:
+		_on_rules_state(payload)
+	elif type == "rules_wish" and payload is Dictionary:
+		_on_rules_wish(_from_peer, payload)
 	elif type.ends_with("_new_board") and payload is Dictionary:
 		_board_vote.on_command(type, payload, _from_peer)
-	elif type == "propose_rules_automation" and payload is Dictionary:
-		_on_rules_proposal(_from_peer, int(payload.get("id", 0)))
-	elif type == "confirm_rules_automation" and payload is Dictionary:
-		_on_rules_agreement_confirmed(_from_peer, int(payload.get("id", 0)))
-	elif type == "decline_rules_automation" and payload is Dictionary:
-		_on_rules_agreement_declined(_from_peer, int(payload.get("id", 0)))
 	elif type == "request_next_round":
 		# 3.3b: a guest asked the host to advance — only the host runs the end-round path, then
 		# broadcasts sync_round_advance for the guests to apply.
@@ -19054,43 +19192,13 @@ func _on_network_command(type: String, payload: Variant, _from_peer: int) -> voi
 			_ambush_turn_waiters[_slot] = true
 
 
-## Plan 1.4: a rules-automation value from a peer. MANUAL is unilateral and applies at once; an
-## AUTOMATIC value is ignored (online Automatic needs the later two-player agreement).
-func _on_sync_rules_automation(level: Variant, from_peer: int) -> void:
-	if not RulesAutomation.accepts_online(level):
-		print("[Rules] ignoring online rules-automation value %s from peer %d (rooms stay Manual)" % [str(level), from_peer])
-		return
-	_set_rules_manual_logged(_peer_display_name(from_peer))
-	_end_choice_by_hand()
+## Host: a lost player's time is over and nobody sits there. The room lost a seat.
+func _on_room_seat_settled(_slot: int) -> void:
+	_settle_rules_room()
 
 
-## Sets the level to MANUAL; logs locally (each side logs its own line, nothing is re-broadcast)
-## only when it actually changed. Returns whether it changed.
-func _set_rules_manual_logged(who: String) -> bool:
-	_rules_restored_in_sync = false
-	_load_found_agreed_level = false   # taken back, or a player joined who never agreed, while the file is being read
-	if opr_army_manager == null or opr_army_manager.rules_automation == RulesAutomation.Level.MANUAL:
-		return false
-	opr_army_manager.rules_automation = RulesAutomation.Level.MANUAL
-	if battle_log != null:
-		battle_log.log_event(BattleLog.Category.GENERAL, "Rules automation: Manual (changed by %s)" % who)
-	_update_round_button()
-	return true
-
-
-## Plan 1.4: while a network session is live the room's level is MANUAL. Called when a room is created,
-## when the host admits a guest, and after a guest adopts the pushed state; tells the peers once.
-func _clamp_rules_online(who: String) -> void:
-	if network_manager == null or not network_manager.is_multiplayer_active():
-		return
-	if _set_rules_manual_logged(who):
-		network_manager.send_command("sync_rules_automation", {"level": RulesAutomation.Level.MANUAL}, 0)
-		_end_choice_by_hand()
-
-
-## A game the host loads into a room: a seat that a player holds is no computer seat, whatever the file says. The room stays
-## Automatic only when both players had agreed to that before (plan 3.0). Otherwise it is Manual, and the start question is due
-## again; one that is still open stays only while the players can agree.
+## A game the host loads into a room: a seat that a player holds is no computer seat, whatever the file says.
+## The room decides with the tokens it already holds; the start card comes back only when the room is Manual.
 func _settle_room_after_load() -> void:
 	if not network_manager.is_multiplayer_active():
 		_pin_coop_from_host_setup()
@@ -19099,14 +19207,18 @@ func _settle_room_after_load() -> void:
 		if network_manager.slot_has_human_peer(slot):
 			_solo_release_slot_to_human(slot)
 	_pin_coop_from_host_setup()
-	if not (_load_found_agreed_level and _online_turn_room()):
-		_clamp_rules_online("the loaded game")
-		_rules_start_asked = false
-	var open := get_node_or_null("RulesStartQuestion")
-	if open != null and _rules_start_can_be_agreed():
+	var before: int = opr_army_manager.rules_automation if opr_army_manager != null else RulesAutomation.Level.MANUAL
+	var line := ""
+	if before == RulesAutomation.Level.AUTOMATIC and _rules_room.decide(_room_tokens(), not solo_ai_slots.is_empty(), before) == RulesAutomation.Level.MANUAL:
+		line = "Rules automation: Manual (changed by the loaded game)"
+	_settle_rules_room(line)
+	var manual := opr_army_manager != null and opr_army_manager.rules_automation == RulesAutomation.Level.MANUAL
+	if _rules_start_card != null and is_instance_valid(_rules_start_card) and _rules_start_can_be_agreed():
 		_rules_start_asked = true
-	elif open != null:
-		open.queue_free()
+	else:
+		_close_rules_start_card()
+		if manual:
+			_rules_start_asked = false
 
 
 ## #673 co-op: the wire shape of the AI-slot designation sync — sorted player ids, one message
@@ -19259,9 +19371,8 @@ func _sync_loaded_state_to_clients(round_starts := false) -> void:
 	if _solo_game_finished:   # as at a join
 		state["match_over"] = _match_words
 	network_manager.send_command("sync_game_state", {"state": state}, 0)
-	if _online_turn_room():
-		network_manager.send_command("restore_rules_automation", {}, 0)   # as at a rejoin
-	elif _rules_start_question_due():
+	_settle_rules_room()
+	if _rules_start_question_due():
 		_ask_rules_start_question()
 	_broadcast_coop_room_state(0)
 
@@ -19337,7 +19448,6 @@ func _rpc_sync_game_state(state: Dictionary) -> void:
 	_retry_after_clear = false
 	_states_arrived += 1
 	var arrival := _states_arrived
-	_rules_restored_in_sync = false   # #1873: per sync — a restore that lands below must survive the tail
 	var obj_count = state.get("objects", []).size()
 	var unit_count = state.get("game_units", []).size()
 	_roll_off_wire().hold()   # keep later dice in order, even while the army still owns the table
@@ -19483,16 +19593,9 @@ func _rpc_sync_game_state(state: Dictionary) -> void:
 	# as the host's live result frame, so the guest shows the host's dice and its button names the winner.
 	_roll_off_wire().take(state.get("roll_off"), state.get("roll_off_dice", []))
 	_redeploy_setup.restore(state.get("redeploy", []))   # after the phase above, whose change resets it
-	# plan 1.4: a plain join clamps to Manual locally (the host clamped the newcomer already). A rejoin
-	# is the exception: the host re-sends the agreed level right after this push, and that restore may
-	# have landed while this async sync was rebuilding (#1873) — then the tail must not undo it.
-	if _rules_restored_in_sync:
-		opr_army_manager.rules_automation = RulesAutomation.Level.AUTOMATIC   # agreed while the pushed state still said Manual
-	else:
-		_set_rules_manual_logged("the online room")
 	if arrival == _states_arrived:   # a newer state waits or builds: written before this way back, so that one ends with it
 		_host_lost_after = -1 if arrival > _host_lost_after else _host_lost_after   # not the one that was being built then
-		CoreActivation.restart_cut(self, not _rules_restored_in_sync and solo_ai_slots.is_empty() \
+		CoreActivation.restart_cut(self, not _rules_heard and solo_ai_slots.is_empty() \
 			and RulesAutomation.from_game_state(state.get("game_state", {})) == RulesAutomation.Level.AUTOMATIC)
 		network_manager.send_command("table_stands", {"attempt": state.get("attempt", 0), "choosing": CoreActivation.choosing}, 1)
 		_open_aura_picks_again()
@@ -19789,6 +19892,8 @@ func _on_opr_army_imported(army: OPRApiClient.OPRArmy, player_id: int, ai_contro
 	if was_designated != ai_controlled and _turn_is_host():
 		_pin_coop_from_host_setup()
 		_solo_broadcast_ai_slots()
+		if _is_host_online():
+			_settle_rules_room()
 	_rebuild_roster()
 	_solo_sync_difficulty()   # give the AI slot its grade → position solver + knobs run (not the naive baseline)
 	_refresh_solo_panel.call_deferred()
@@ -21164,6 +21269,8 @@ func _on_solo_ai_toggled(pressed: bool, player_id: int, ask_peer: int = 0) -> vo
 	_pin_coop_from_host_setup()
 	if was_set != pressed:
 		_solo_broadcast_ai_slots(dropped_last)
+	if _is_host_online():
+		_settle_rules_room()
 	_update_round_button()
 	_solo_sync_difficulty()
 	_rebuild_roster()
@@ -22268,12 +22375,16 @@ func _aura_my_seat() -> int:
 	return s if s == 1 or s == 2 else -1
 
 
-func _aura_picks_before_deployment() -> Node:
-	if opr_army_manager == null or battle_log == null or not CoreActivation.applies(self):
-		return null
+## A partner's aura_ready / aura_picks proves the picks began under Automatic, so it opens the
+## card here even in Manual; CoreActivation.applies is asked only for a card this table opens itself.
+func _aura_picks_before_deployment(partner_started := false) -> Node:
 	var panel := get_node_or_null("AuraPickPanel")
 	if panel != null:
 		return panel
+	if opr_army_manager == null or battle_log == null:
+		return null
+	if not partner_started and not CoreActivation.applies(self):
+		return null
 	var pending := AuraPicks.deployment_choices(opr_army_manager)
 	if pending.is_empty():
 		return null
@@ -22287,7 +22398,7 @@ func _aura_picks_before_deployment() -> Node:
 		return null
 	panel = preload("res://scenes/aura_picks/panel.tscn").instantiate()
 	add_child(panel)
-	panel.begin(self, pending, _aura_my_seat())
+	panel.begin(self, pending, _aura_my_seat(), partner_started)
 	return panel
 
 

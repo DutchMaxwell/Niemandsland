@@ -348,7 +348,7 @@ func test_the_tables_reanimation_start_is_gone() -> void:
 
 func test_only_startup_refuses_a_missing_rules_core() -> void:
 	var src := _source(MAIN)
-	for header in ["func _run_solo_ai_turn(", "func set_rules_automation(", "func _on_rules_proposal(",
+	for header in ["func _run_solo_ai_turn(", "func set_rules_automation(", "func _on_rules_wish(",
 			"func _adopt_saved_ai_slots(", "func _on_opr_army_imported(", "func _on_solo_ai_toggled("]:
 		var body := _span(src, header)
 		assert_str(body).is_not_empty()
