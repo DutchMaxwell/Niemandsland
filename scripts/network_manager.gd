@@ -49,7 +49,7 @@ signal remote_casts_updated(game_unit: GameUnit)
 ## NML-929 — a unit's full active spell/buff modifier record list changed on a peer. `records` is
 ## raw wire data: the receiver normalises it before installing anything.
 signal remote_spell_mods_updated(game_unit: GameUnit, records: Array)
-signal remote_sort_table_received
+signal remote_sort_table_received(asked_by: int, sorted: bool, nr: int)
 signal remote_unit_deleted(game_unit: GameUnit)
 signal remote_round_advanced()
 var remote_round_start_state: Dictionary = {}
@@ -1672,21 +1672,28 @@ func take_remote_round_start_state() -> Dictionary:
 	return state
 
 
-## RPC: Sync "Sort Table" (reset every unit to its import state + positions). The receiver re-runs
-## the reset LOCALLY — each model's import_position is part of the synced game-unit state, so both
-## peers land identically. A command (not a position batch) so the status/wound/marker reset
-## mirrors too. The handler runs sort_table(broadcast=false) to avoid an echo loop.
+## RPC: "Sort Table" (reset every unit to its import state + positions). It counts for the whole table, so the HOST gives its
+## place in the order: from a guest it is a wish (`ask_for_sort`), and only the host's own word sorts a guest's table. What fell
+## before that word is back at every table, what falls after it is off. The receiver re-runs the reset LOCALLY: each model's
+## import_position is part of the synced game-unit state, and the status/wound/marker reset mirrors too.
+## The host's word says `asked_by` whom (a peer, 0: by nobody), whether it has `sorted` or refused, and the number `nr` that wish came with.
 @rpc("any_peer", "call_remote", "reliable")
-func sync_sort_table() -> void:
-	remote_sort_table_received.emit()   # what the hand gives back in there is from before the sort
-	table_number.sorts += 1
+func sync_sort_table(asked_by: int = 0, sorted: bool = true, nr: int = 0) -> void:
+	if is_host or _get_sender() == HOST_PEER_ID:
+		remote_sort_table_received.emit(asked_by, sorted, nr)   # what the hand gives back in there is from before the sort
+		table_number.sorts += int(sorted and not is_host)   # the host counts in its answer
 
 
-## Broadcast a Sort Table action to all peers.
-func broadcast_sort_table() -> void:
+## A guest's Sort Table. False when it does not go out: the link is down.
+func ask_for_sort(nr: int) -> bool:
+	return send_command("rpc", {"m": "sync_sort_table", "a": [0, true, nr]}, HOST_PEER_ID)
+
+
+## The host's word to all peers: it has sorted its table, or not. While it handles a guest's wish, that guest is the sender.
+func broadcast_sort_table(sorted := true, nr := 0) -> void:
 	if is_multiplayer_active():
-		_remote_call("sync_sort_table", [], 0)
-		table_number.sorts += 1
+		_remote_call("sync_sort_table", [_get_sender(), sorted, nr], 0)
+		table_number.sorts += int(sorted)
 
 
 func _reanimation_refusal(unit_id: String, restored: Array) -> String:

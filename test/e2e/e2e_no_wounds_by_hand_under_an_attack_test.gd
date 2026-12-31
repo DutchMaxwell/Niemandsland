@@ -423,7 +423,8 @@ func test_a_selection_is_refused_for_any_unit_in_it() -> void:
 	_assert_open("Return", _verb.bind("return_unit_%s" % foe.unit_id, {"army_tray_player": 2}))
 
 
-## Sort Table heals and revives everybody. An attack that begins while its question is open refuses it at the OK, at either table.
+## Sort Table heals and revives everybody. An attack that begins while its question is open refuses it at the OK, at either table. A guest who
+## does not know of the attack asks the host, which refuses too and says so to all.
 func test_sort_table_waits_for_the_attack(at: String, test_parameters := [["host"], ["guest"]]) -> void:
 	await _table("O", 3, TOUGH, false, at == "host")
 	_press("minus_button")
@@ -439,6 +440,9 @@ func test_sort_table_waits_for_the_attack(at: String, test_parameters := [["host
 		await sort.call()
 		assert_bool(_says_wait()).override_failure_message("nobody says why").is_true()
 		assert_int(_lost()).override_failure_message("everybody was healed").is_equal(1)
+		_sort_frame(GUEST)
+		assert_int(_lost()).override_failure_message("a guest's wish has healed everybody").is_equal(1)
+		assert_int(t.count("Sort Table: not now. " + WAIT)).is_equal(1)
 		_tell_attack({"over": true})
 	else:
 		_cards()[0].resolve(false)
@@ -447,7 +451,13 @@ func test_sort_table_waits_for_the_attack(at: String, test_parameters := [["host
 	Replaced.open_sort_question(t.main)
 	await t.runner.simulate_frames(2)
 	await sort.call()
+	if at == "guest":
+		_sort_frame(1)   # asked for at the host: here is its word
 	assert_int(_lost()).override_failure_message("still refused").is_equal(0)
+
+
+func _sort_frame(from: int) -> void:
+	t.net._on_raw_command(from, MPCommand.encode("rpc", 1, {"m": "sync_sort_table", "a": []}, t.net.table_number.wire()))
 
 
 ## A table with Manual rules has no attack of the game: the hand is free, also while the dice roll.
