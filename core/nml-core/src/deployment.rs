@@ -1886,14 +1886,54 @@ pub fn deploy_place_id_reach(
         vanguard, push_m, rules_epoch, zones, gates, enemy, friend_bases, &[], None)
 }
 
-/// Does a square base of half extents `half` at `m` lie wholly in the drawn zones? Asked at its corners and, like the
-/// ground, under the whole base: a zone may be cut in between the corners.
-fn base_in_zones(zones: &[Zone], m: (f64, f64), (hw, hd): (f64, f64)) -> bool {
-    let base = crate::terrain::Obb { c: [m.0, m.1], he: [hw, hd], yaw: 0.0, kind: crate::terrain::NONE, slabs: Vec::new() };
-    // a micrometre inside: a flush base lies on the zone's edge, where a rounded position must not put it outside
-    let (cw, cd) = (hw - 1e-6, hd - 1e-6);
-    [(-cw, -cd), (cw, -cd), (-cw, cd), (cw, cd)].iter().all(|&(x, z)| zones_contain(zones, (m.0 + x, m.1 + z)))
-        && !crate::regiment_terrain::any_point(&base, |q| !zones_contain(zones, (q[0], q[1])))
+/// Does a square base of half extents `half` at `m` lie wholly in the union of the drawn zones? It does when its corners
+/// do and no border of the union runs through it. A disc is convex, so four corners in one settle it; otherwise the
+/// polygons answer. Asked a micrometre inside, where a rounded position of a flush base cannot turn it.
+pub(crate) fn base_in_zones(zones: &[Zone], m: (f64, f64), (hw, hd): (f64, f64)) -> bool {
+    const IN: f64 = 1e-6;
+    let (cw, cd) = (hw - IN, hd - IN);
+    let corners = [(-cw, -cd), (cw, -cd), (-cw, cd), (cw, cd)];
+    let in_one = |z: &Zone, q: (f64, f64)| zones_contain(std::slice::from_ref(z), (m.0 + q.0, m.1 + q.1));
+    if zones.iter().any(|z| matches!(z, Zone::Disc { .. }) && corners.iter().all(|&c| in_one(z, c))) {
+        return true;
+    }
+    let covered = |q: (f64, f64)| zones.iter().any(|z| matches!(z, Zone::Poly(_)) && in_one(z, q));
+    // every polygon edge, in metres from the base's centre
+    let edges = || zones.iter().filter_map(|z| if let Zone::Poly(p) = z { Some(p) } else { None }).flat_map(|p| {
+        (0..p.len()).map(|i| [p[i], p[(i + 1) % p.len()]].map(|v| (v[0] as f64 * crate::IN2M - m.0, v[1] as f64 * crate::IN2M - m.1)))
+    });
+    let cross = |a: (f64, f64), b: (f64, f64)| a.0 * b.1 - a.1 * b.0;
+    corners.iter().all(|&c| covered(c)) && !edges().any(|[a, b]| {
+        // the part of this edge inside the base, cut where another edge crosses or runs along it
+        let d = (b.0 - a.0, b.1 - a.1);
+        let len = d.0.hypot(d.1);
+        let (mut t0, mut t1) = (0.0f64, 1.0f64);
+        for (p, q) in [(-d.0, a.0 + cw), (d.0, cw - a.0), (-d.1, a.1 + cd), (d.1, cd - a.1)] {
+            if p < 0.0 { t0 = t0.max(q / p) } else if p > 0.0 { t1 = t1.min(q / p) } else if q <= 0.0 { return false }
+        }
+        if len <= 0.0 || t1 <= t0 {
+            return false;
+        }
+        let mut cuts = vec![t0, t1];
+        for [c, e] in edges() {
+            let (f, ac) = ((e.0 - c.0, e.1 - c.1), (c.0 - a.0, c.1 - a.1));
+            let at = |v: (f64, f64)| ((v.0 - a.0) * d.0 + (v.1 - a.1) * d.1) / (len * len);
+            let turn = cross(d, f);
+            if turn != 0.0 && (-1e-9..=1.0 + 1e-9).contains(&(cross(ac, d) / turn)) {
+                cuts.push(cross(ac, f) / turn);
+            } else if turn == 0.0 && cross(ac, d) == 0.0 {
+                cuts.extend([at(c), at(e)]);
+            }
+        }
+        cuts.retain(|t| (t0..=t1).contains(t));
+        cuts.sort_by(f64::total_cmp);
+        // a piece is a border of the union when one side of its middle lies in no zone; a piece of no length is none
+        cuts.windows(2).filter(|w| (w[1] - w[0]) * len > 1e-9).any(|w| {
+            let t = (w[0] + w[1]) / 2.0;
+            let (mid, side) = ((a.0 + d.0 * t, a.1 + d.1 * t), (-d.1 / len * IN, d.0 / len * IN));
+            !covered((mid.0 + side.0, mid.1 + side.1)) || !covered((mid.0 - side.0, mid.1 - side.1))
+        })
+    })
 }
 
 /// Does a square base of half extents `half` at `m` lie wholly in the zone, on ground it may stand on and through no
@@ -6621,10 +6661,15 @@ pub fn settle_verdicts(
             let (p, r) = ((s.center[0] as f64, s.center[1] as f64), s.bounding_radius());
             let loose = blocks[offsets[ui] + i] < 0;
             let outside_zone = if s.square {
-                s.as_judged().outline().iter().any(|c| {
+                // a block under the block deployment is asked of the drawn zones as its placement asked it
+                let block = !loose && rule_on(rules_epoch, crate::acts::PENDING_EPOCH_AOFR_BLOCK_DEPLOY);
+                let judged = s.as_judged();
+                let o = judged.rect();
+                let (sin, cos) = (o.yaw.sin().abs(), o.yaw.cos().abs());
+                judged.outline().iter().any(|c| {
                     c.pos.0 < zx - t || c.pos.0 > ex + t || c.pos.1 < zy - t || c.pos.1 > ey + t
-                        || (!u.shapes.is_empty() && !zones_contain(&u.shapes, c.pos))
-                })
+                        || (!block && !u.shapes.is_empty() && !zones_contain(&u.shapes, c.pos))
+                }) || (block && !u.shapes.is_empty() && !base_in_zones(&u.shapes, p, (cos * o.he[0] + sin * o.he[1], sin * o.he[0] + cos * o.he[1])))
             } else {
                 p.0 - r < zx - t || p.0 + r > ex + t || p.1 - r < zy - t || p.1 + r > ey + t
                     || (!u.shapes.is_empty() && !zones_contain_base(&u.shapes, p, (r - t).max(0.0)))

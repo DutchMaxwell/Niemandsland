@@ -1,7 +1,8 @@
 //! The opponent deploys a regiment as one block. Book: AoF: Regiments Advanced Rules v3.6.1, Deploying Armies, General
 //! Movement (1" from other units); spec RG-13. Metres, 25 mm bases, a 6 ft x 4 ft table.
 use crate::acts::PENDING_EPOCH_AOFR_BLOCK_DEPLOY as NOW;
-use crate::deployment::{across_yaw, block_spec, deploy_base_radius_of, deploy_turn, zones_contain, ModelShape, Occupied, Placement, Rect, UnitSpec};
+use crate::deployment::{across_yaw, base_in_zones, block_spec, deploy_base_radius_of, deploy_turn, settle_shape_geoms_blocks, settle_verdicts, zones_contain,
+    ModelShape, Occupied, Placement, Rect, SettleUnit, UnitSpec};
 use crate::objectives::Zone;
 use crate::regiment::obb_gap_m;
 use crate::terrain::{obb_edges_m, Obb, Terrain};
@@ -303,4 +304,46 @@ fn a_block_as_deep_as_a_drawn_zone_stands_in_it_without_a_warning() {
     s.base_r_m = deploy_base_radius_of(&s);
     let (p, events) = deploy_turn(&s, 2, &SEED_ZONE, Some(&zone), None, &mut Vec::new(), &[], &[], &SEED_MARKS, &Terrain::default(), NOW);
     assert!(events.is_empty(), "{:?}: {:?}", p.spot, events.iter().map(|e| e.rule.as_str()).collect::<Vec<_>>());
+}
+
+/// Twelve ranks of 25 mm squares fill a drawn 12" zone flush: what the placement sets down, the finish must not call out of
+/// the zone, though the rear row's rounded position puts its corners a thousandth of a millimetre past the edge.
+#[test]
+fn the_finish_judges_a_flush_block_as_the_placement_did() {
+    let zone = [Zone::Poly(vec![[-36, -24], [36, -24], [36, -12], [-36, -12]])];
+    let s = wide(60, 5, &[], &SEED_ZONE);
+    let (p, _) = deploy_turn(&s, 2, &SEED_ZONE, Some(&zone), None, &mut Vec::new(), &[], &[], &SEED_MARKS, &Terrain::default(), NOW);
+    let unit = SettleUnit { models: p.models.iter().map(|m| [m.0 as f32, m.1 as f32]).collect(), geoms: settle_shape_geoms_blocks(&s, NOW, &[0; 60]),
+        zone: SEED_ZONE, flying: false, footprint: Vec::new(), shapes: zone.to_vec(), chain_in: 9.0, blocks: vec![0; 60] };
+    let v = settle_verdicts(&[unit], &[1], &[9.0], &Terrain::default(), &[], &[], NOW);
+    assert_eq!(v[0].out_of_zone, 0, "{:?}", p.spot);
+}
+
+/// A 5.54 mm cut lies under the base's side of the spot by the objective.
+#[test]
+fn a_block_base_is_not_set_over_a_cut_narrower_than_any_grid() {
+    let zone = [Zone::Poly(vec![[-36, -24], [36, -24], [36, -12], [-6, -12], [-7, -15], [-7, -12], [-36, -12]])];
+    let side = 0.100;
+    let mut s = wide(1, 1, &[], &SEED_ZONE);
+    s.block = Some(block_spec([side; 2], 1, &[], 1, 0.0));
+    s.model_shapes = vec![ModelShape { is_oval: false, w_mm: 100, d_mm: 100, tough: 1, n: 1 }];
+    s.base_r_m = deploy_base_radius_of(&s);
+    let (p, _) = deploy_turn(&s, 2, &SEED_ZONE, Some(&zone), None, &mut Vec::new(), &[], &[], &[(-0.18408932, -0.41388932)], &Terrain::default(), NOW);
+    assert_eq!(points_outside(&zone, p.spot, side), 0, "{:?}", p.spot);
+}
+
+/// The one question, asked directly: a notch's tip 0.4 mm into the base, two zones meeting under it, and a slit between them.
+#[test]
+fn a_base_is_in_the_zones_only_when_no_border_runs_through_it() {
+    let half = (0.050, 0.050);
+    let notch = [Zone::Poly(vec![[-36, -24], [36, -24], [36, -12], [1, -12], [0, -17], [-1, -12], [-36, -12]])];
+    let tip = -17.0 * INCH_M;
+    assert!(!base_in_zones(&notch, (0.0, tip + 0.0004 - 0.050), half), "a bite of 0.4 mm");
+    assert!(base_in_zones(&notch, (0.0, tip - 0.0004 - 0.050), half), "below the tip");
+    let left = Zone::Poly(vec![[-36, -24], [0, -24], [0, -12], [-36, -12]]);
+    let meeting = [left.clone(), Zone::Poly(vec![[0, -24], [36, -24], [36, -12], [0, -12]])];
+    let slit = [left, Zone::Poly(vec![[0, -24], [36, -24], [36, -12], [1, -12]])];
+    let middle = (0.0, -18.0 * INCH_M);
+    assert!(base_in_zones(&meeting, middle, half), "zones that touch along an edge");
+    assert!(!base_in_zones(&slit, middle, half), "zones with a slit between them");
 }
