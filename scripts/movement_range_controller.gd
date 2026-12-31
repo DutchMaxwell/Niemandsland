@@ -271,7 +271,7 @@ func _build_indicator(model_node: Node3D) -> void:
 	var props := _props_of(model_node)
 	var unit := _game_unit_of(model_node)
 	var main := get_parent()
-	var open := CoreActivation.bands(main, unit)   # an open activation: the core's answer from its start, as in the drag's cap
+	var open := CoreActivation.bands(main, unit, unit, UnitUtils.get_model_instance(model_node))
 	var bands := open if not open.is_empty() else _with_human_move_rules(bands_for_unit_board(model_node, props), unit)
 	var spent := float(main.object_manager.spent_move_inches(model_node, unit)) if main != null and main.get("object_manager") != null else 0.0
 	var root := Node3D.new()

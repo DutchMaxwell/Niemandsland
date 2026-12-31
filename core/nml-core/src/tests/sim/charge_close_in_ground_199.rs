@@ -98,7 +98,7 @@ fn a_way_round_a_wall_in_a_ruin_counts_in_full() {
             cell_params: CellParams { table_size_feet: [6.0, 4.0], grid_rotation_degrees: 0.0, grid_size_inches: 3.0, inches_to_meters: IN2M },
             ..Default::default()
         });
-        let ground = Ground { t: &t, flying: false, difficult_ok: false, whole_base: true, toll };
+        let ground = Ground { t: &t, flying: false, difficult_in: 0.0, whole_base: true, toll, wide_in: 0.0 };
         ground.route_len(&mut [None, None], [-1.0, 0.0], [4.2, 0.0], 0.5, 12.0, &[], &[[[1.5, -half_wall], [1.5, half_wall]]], [36.0, 24.0])
     };
     assert!(round(0.5, Toll::Free).is_some_and(|l| l > 5.3 && l < 6.0), "{:?}", round(0.5, Toll::Free));

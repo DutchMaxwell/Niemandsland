@@ -167,3 +167,69 @@ func test_zoom_death_and_reduce_motion_restore_original_visibility_and_transform
 	GraphicsSettings.apply_preset(old_preset)
 	GraphicsSettings.idle_motion = old_idle
 	GraphicsSettings.reduce_motion = old_reduce
+
+
+# One joint in the rest pose. Both materials see exactly the same surface and light.
+func _idle_panel(source: StandardMaterial3D) -> ArrayMesh:
+	var quad := QuadMesh.new()
+	quad.size = Vector2(0.9, 0.9)
+	var arrays := quad.get_mesh_arrays()
+	var joints := PackedByteArray()
+	joints.resize(4 * arrays[Mesh.ARRAY_VERTEX].size())
+	var weights := joints.duplicate()
+	for i in range(0, weights.size(), 4):
+		weights[i] = 255
+	arrays[Mesh.ARRAY_CUSTOM0] = joints
+	arrays[Mesh.ARRAY_CUSTOM1] = weights
+	var mesh := ArrayMesh.new()
+	mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays)
+	mesh.surface_set_material(0, source)
+	return mesh
+
+
+func test_idle_keeps_the_static_gloss_map_and_the_matt_fallback() -> void:
+	const MAP := "res://test/fixtures/idle_roughness.svg"
+	var pose := Image.create(3, 1, false, Image.FORMAT_RGBAF)
+	pose.set_pixel(0, 0, Color(1, 0, 0, 0))
+	pose.set_pixel(1, 0, Color(0, 1, 0, 0))
+	pose.set_pixel(2, 0, Color(0, 0, 1, 0))
+	var poses := ImageTexture.create_from_image(pose)
+	var source := StandardMaterial3D.new()
+	source.albedo_color = Color(0.1, 0.1, 0.1)
+	var entry := {"frames": 1, "fps": 24.0}
+	var glossy := Idle.material_for(source, poses, entry, {"gloss": MAP})
+	var matt := Idle.material_for(source, poses, entry)
+	assert_object(glossy.get_shader_parameter("gloss_tex")).is_same(CtexLoader.load_ctex(MAP))
+	assert_object(matt.get_shader_parameter("gloss_tex")).is_null()
+	if DisplayServer.get_name() == "headless":
+		return
+
+	var view := SubViewport.new()
+	view.size = Vector2i(256, 64)
+	view.own_world_3d = true
+	view.render_target_update_mode = SubViewport.UPDATE_ALWAYS
+	add_child(auto_free(view))
+	var camera := Camera3D.new()
+	camera.set_orthogonal(1.0, 0.1, 120.0)
+	camera.position.z = 100.0  # Near-normal incidence on all four panels.
+	view.add_child(camera)
+	view.add_child(DirectionalLight3D.new())
+	var mesh := _idle_panel(source)
+	for i in 4:
+		var root := Node3D.new()
+		root.position.x = i - 1.5
+		view.add_child(root)
+		var panel := MeshInstance3D.new()
+		panel.mesh = mesh
+		root.add_child(panel)
+		if i % 2 == 0:
+			CtexLoader.apply_to_mesh(root, "", "", "", false, MAP if i == 0 else "")
+			CtexLoader.brighten_once(panel.get_active_material(0))
+		else:
+			panel.set_surface_override_material(0, glossy if i == 1 else matt)
+	await RenderingServer.frame_post_draw
+	var image := view.get_texture().get_image()
+	# Two static and idle pairs. The left half of the first pair must catch the light.
+	assert_float(image.get_pixel(16, 32).r).is_greater(image.get_pixel(48, 32).r + 0.2)
+	for x in [16, 48, 144, 176]:
+		assert_float(image.get_pixel(x + 64, 32).r).is_equal_approx(image.get_pixel(x, 32).r, 0.03)

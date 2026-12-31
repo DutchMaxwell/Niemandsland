@@ -228,12 +228,29 @@ func test_regiment_split_wound_matches_the_live_landing() -> void:
 	_check_landing("exact wipe", wipe, [2, true, true, 1, 2], [1, 2], 1)
 	assert_array(wipe["offers"]).is_equal([[1, true]])
 	gu = _split_regiment(false, 3)
-	gu.models[2].is_alive = false
+	gu.models[2].is_alive = false   # it had left before: the block loses two now, not three
 	_check_landing("overkill", await _landing_case(probe, gu, [dead.call(0), dead.call(1), dead.call(2)], true),
-		[3, true, true, 1, 3], [1, 3], 1)
+		[3, true, true, 1, 3], [1, 2], 1)
 	gu = _split_regiment()
 	_check_landing("duplicate slot", await _landing_case(probe, gu, [dead.call(0), dead.call(0)]),
 		[1, false, false, -1, 1], [1], 0)
+
+
+## A block's last figure waits for the place of its Split, one wound before its end, when the link breaks. The attack goes on: the Split is
+## offered again, and the block ends with its whole count.
+func test_a_split_is_offered_again_after_a_cut() -> void:
+	var probe := auto_free(RegimentProbe.new()) as RegimentProbe
+	probe.opr_army_manager = _main.opr_army_manager
+	var gu := _split_regiment(true)
+	var reg: Regiment = probe.opr_army_manager.regiments[gu.unit_id]
+	var start := gu.models.map(func(m: ModelInstance) -> Dictionary: return {"model": m, "at": m.node.global_position})
+	probe.opr_army_manager.apply_regiment_wounds(reg, 3)
+	assert_int(gu.get_alive_count()).override_failure_message("fixture").is_equal(1)
+	await CoreActivation.land_step(probe, gu, [{"unit": gu.unit_id, "loss_line": false, "moved_to": [], "models": [0, 1].map(func(i: int) -> Dictionary:
+		return {"slot": i, "dead": true, "wounds_left": 0})}], start, {"again": true, "regw:%s" % gu.unit_id: [2, 2]})
+	assert_array(probe.offers).is_equal([[1, true]])
+	assert_int(int(reg.wounds_taken)).is_equal(4)
+	assert_int(gu.get_alive_count()).is_equal(0)
 
 
 ## The live landing takes its Split verdict from the rules core; no GDScript landing loop decides it.

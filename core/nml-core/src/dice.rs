@@ -68,8 +68,14 @@ pub struct Tray {
     /// Only a supplied activation can fold a declaration into a different effective action.
     /// Seeded simulations already carry the declared action.
     pub(crate) indirect_held: Option<bool>,
+    /// A zero-inch move counts as Hold for shooting. Keep the declaration for effects spent on commitment.
+    pub(crate) committed_move: Option<i64>,
     /// One-core P3: `say` lines, each stamped with the feed's draws so far.
     lines: Vec<(usize, LogLine)>,
+    /// Caster roster key per line, aligned with `lines`; `None` = not a line of a cast.
+    line_casters: Vec<Option<String>>,
+    /// The caster whose cast is being resolved; `say` lines take its key.
+    pub(crate) cast_caster: Option<String>,
     /// One-core P3: `land` landings, each stamped with the feed's draws so far.
     landings: Vec<(usize, Landing)>,
     /// The index of a morale outcome line the wounds of the SAME test are still to be reported ahead of: No Retreat's
@@ -118,6 +124,9 @@ pub struct VolleyShot {
     pub hold_lost: bool,
 }
 
+/// What the human defender's Parry pick resolved to: an explicit answer, the suggested pick (empty/auto/closed), or a refused answer.
+pub enum ParryPick { Answered(Vec<i64>), Suggested, Refused }
+
 impl Tray {
     /// Notes one volley selection (`VolleyShot`); a no-op on a seeded tray.
     pub fn note_shot(&mut self, shot: impl FnOnce(bool) -> VolleyShot) {
@@ -143,13 +152,13 @@ impl Tray {
     /// engine and what `GodotRng::new` mirrors; a negative seed must land on
     /// the same stream on both sides.
     pub fn seeded(seed: i64) -> Tray {
-        Tray { rng: GodotRng::new(seed), feed: None, zero_draws: false, indirect_held: None, lines: Vec::new(), landings: Vec::new(), outcome_at: None, aimed: None, consolidate: Vec::new(), push: None, shots: Vec::new(), parry_ctx: None, parry_ordinals: Vec::new() }
+        Tray { rng: GodotRng::new(seed), feed: None, zero_draws: false, indirect_held: None, committed_move: None, lines: Vec::new(), line_casters: Vec::new(), cast_caster: None, landings: Vec::new(), outcome_at: None, aimed: None, consolidate: Vec::new(), push: None, shots: Vec::new(), parry_ctx: None, parry_ordinals: Vec::new() }
     }
 
     /// A tray that continues a generator already in flight — how a replay
     /// reaches a recorded position in the stream.
     pub fn from_rng(rng: GodotRng) -> Tray {
-        Tray { rng, feed: None, zero_draws: false, indirect_held: None, lines: Vec::new(), landings: Vec::new(), outcome_at: None, aimed: None, consolidate: Vec::new(), push: None, shots: Vec::new(), parry_ctx: None, parry_ordinals: Vec::new() }
+        Tray { rng, feed: None, zero_draws: false, indirect_held: None, committed_move: None, lines: Vec::new(), line_casters: Vec::new(), cast_caster: None, landings: Vec::new(), outcome_at: None, aimed: None, consolidate: Vec::new(), push: None, shots: Vec::new(), parry_ctx: None, parry_ordinals: Vec::new() }
     }
 
     /// Re-seeds in place, as a second `seed_tray_rng` call would.
@@ -192,8 +201,8 @@ impl Tray {
     /// marks the tray starved. A 6 always passes a Morale test, so Mind Control
     /// and Fatigue Debuff move nothing. A wrong group still sets `mismatch`.
     pub fn supplied_with(groups: Vec<Vec<u8>>, check: bool) -> Tray {
-        let feed = Feed { groups, next: 0, starved_at: None, mismatch: None, placed: None, placed_trails: None, placed_pose: None, walked_way: false, placed_free: false, teleport_space: None, kinds: Vec::new(), owners: Vec::new(), split_takedown: Vec::new(), wound_choices: Vec::new(), interference_choices: Vec::new(), strike_back_choices: Vec::new(), blast_choices: Vec::new(), free_choices: Vec::new(), protection_tests: crate::dice::protection::ProtectionTests::default(), blast_at: None, blast_left: Vec::new(), alloc_landed: Vec::new(), choice_seq: 0, casts: Vec::new(), cast_payments: Vec::new(), cast_refused: None, paid: (false, false, false), paid_pre_melee: [0, 0], no_step: false, no_defender_step: false, casts_only: false, check, starved_selection: false };
-        Tray { rng: GodotRng::new(0), feed: Some(feed), zero_draws: false, indirect_held: None, lines: Vec::new(), landings: Vec::new(), outcome_at: None, aimed: None, consolidate: Vec::new(), push: None, shots: Vec::new(), parry_ctx: None, parry_ordinals: Vec::new() }
+        let feed = Feed { groups, next: 0, starved_at: None, mismatch: None, placed: None, placed_trails: None, placed_pose: None, walked_way: false, placed_free: false, teleport_space: None, kinds: Vec::new(), owners: Vec::new(), casters: Vec::new(), split_takedown: Vec::new(), wound_choices: Vec::new(), interference_choices: Vec::new(), strike_back_choices: Vec::new(), blast_choices: Vec::new(), free_choices: Vec::new(), protection_tests: crate::dice::protection::ProtectionTests::default(), blast_at: None, blast_left: Vec::new(), alloc_landed: Vec::new(), choice_seq: 0, casts: Vec::new(), cast_payments: Vec::new(), cast_refused: None, paid: (false, false, false), paid_pre_melee: [0, 0], no_step: false, no_defender_step: false, casts_only: false, strike_at: None, check, starved_selection: false };
+        Tray { rng: GodotRng::new(0), feed: Some(feed), zero_draws: false, indirect_held: None, committed_move: None, lines: Vec::new(), line_casters: Vec::new(), cast_caster: None, landings: Vec::new(), outcome_at: None, aimed: None, consolidate: Vec::new(), push: None, shots: Vec::new(), parry_ctx: None, parry_ordinals: Vec::new() }
     }
 
     /// The supplied feed, if this tray has one.
@@ -261,6 +270,11 @@ impl Tray {
         if let Some(feed) = self.feed.as_mut() {
             feed.casts_only = on;
         }
+    }
+
+    /// The volley or the melee itself begins with the next draw: the way there and what comes before an attack is over.
+    pub fn begin_strike(&mut self) {
+        if let Some(f) = self.feed.as_mut() { f.strike_at.get_or_insert(f.next); }
     }
 
     /// `Input::Casts`: whether the resolver stops after the cast slot (`false` on every seeded tray).
@@ -376,11 +390,17 @@ impl Tray {
         }
     }
 
+    pub fn caster_next(&mut self, slot: usize, model: Option<i64>) {
+        if let Some(feed) = self.feed.as_mut() {
+            feed.casters.push((feed.next, slot, model));
+        }
+    }
+
     /// The transcript names a wound-allocation choice `id` (answered when `answer` is `Some`); one per
     /// target group. A supplied tray keeps it; a seeded tray ignores the call, so every seeded path lands automatically as before.
     pub fn offer_wound_alloc(&mut self, id: String, answer: Option<Vec<usize>>) {
         if let Some(feed) = self.feed.as_mut() {
-            feed.wound_choices.push(WoundChoice { id, answer, reached: None, wounds: 0, deadly: Vec::new(), bad: None, lines: Vec::new(), landings: Vec::new(), order: 0 });
+            feed.wound_choices.push(WoundChoice { id, answer, reached: None, wounds: 0, deadly: Vec::new(), bad: None, lines: Vec::new(), line_casters: Vec::new(), landings: Vec::new(), order: 0 });
         }
     }
 
@@ -439,6 +459,7 @@ impl Tray {
         c.bad = c.answer.as_ref().and_then(|a| a.iter().find(|s| !options.contains(s))).map(|s| format!("slot:{s} is not an option of {id}"));
         if c.answer.is_none() {
             c.lines = self.lines.iter().map(|(_, l)| l.clone()).collect();
+            c.line_casters = self.line_casters.clone();
             c.landings = self.landings.iter().map(|(_, l)| l.clone()).collect();
         }
         c.answer.clone().filter(|_| c.bad.is_none())
@@ -456,7 +477,7 @@ impl Tray {
     /// `answer` is `Some`). A supplied tray keeps it; a seeded tray ignores the call.
     pub fn offer_interference(&mut self, id: String, answer: Option<i64>) {
         if let Some(feed) = self.feed.as_mut() {
-            feed.interference_choices.push(InterferenceChoice { id, answer, reached: None, bad: None, payers: Vec::new(), lines: Vec::new(), landings: Vec::new(), order: 0 });
+            feed.interference_choices.push(InterferenceChoice { id, answer, reached: None, bad: None, payers: Vec::new(), lines: Vec::new(), line_casters: Vec::new(), landings: Vec::new(), order: 0 });
         }
     }
 
@@ -476,6 +497,7 @@ impl Tray {
         c.bad = c.answer.filter(|&n| n < 0 || n > pool);
         if c.answer.is_none() {
             c.lines = self.lines.iter().map(|(_, l)| l.clone()).collect();
+            c.line_casters = self.line_casters.clone();
             c.landings = self.landings.iter().map(|(_, l)| l.clone()).collect();
         }
         c.answer.filter(|_| c.bad.is_none())
@@ -485,7 +507,7 @@ impl Tray {
     /// `Some(false)` = hold, `None` = only asked). A supplied tray keeps it; a seeded tray ignores the call.
     pub fn offer_strike_back(&mut self, id: String, answer: Option<bool>) {
         if let Some(feed) = self.feed.as_mut() {
-            feed.strike_back_choices.push(StrikeBackChoice { id, answer, reached: None, lines: Vec::new(), landings: Vec::new(), order: 0 });
+            feed.strike_back_choices.push(StrikeBackChoice { id, answer, reached: None, lines: Vec::new(), line_casters: Vec::new(), landings: Vec::new(), order: 0 });
         }
     }
 
@@ -507,7 +529,7 @@ impl Tray {
     /// that take the remainder hits, `None` = only asked). A supplied tray keeps it; a seeded tray ignores the call.
     pub fn offer_blast_split(&mut self, id: String, answer: Option<Vec<String>>) {
         if let Some(feed) = self.feed.as_mut() {
-            feed.blast_choices.push(BlastChoice { id, answer, reached: None, bad: false, lines: Vec::new(), landings: Vec::new(), order: 0 });
+            feed.blast_choices.push(BlastChoice { id, answer, reached: None, bad: false, lines: Vec::new(), line_casters: Vec::new(), landings: Vec::new(), order: 0 });
         }
     }
 
@@ -518,7 +540,7 @@ impl Tray {
 
     pub(crate) fn offer_free_for(&mut self, id: String, answer: Option<String>, defense_unit: Option<usize>) {
         if let Some(feed) = self.feed.as_mut() {
-            feed.free_choices.push(FreeChoice { id, defense_unit, parry: None, hints: Vec::new(), answer, reached: None, bad: None, lines: Vec::new(), landings: Vec::new(), order: 0 });
+            feed.free_choices.push(FreeChoice { id, defense_unit, parry: None, hints: Vec::new(), answer, reached: None, bad: None, lines: Vec::new(), line_casters: Vec::new(), landings: Vec::new(), order: 0 });
         }
     }
 
@@ -533,6 +555,7 @@ impl Tray {
             feed.choice_seq += 1;
             if c.answer.is_none() {
                 c.lines = self.lines.iter().map(|(_, l)| l.clone()).collect();
+                c.line_casters = self.line_casters.clone();
                 c.landings = self.landings.iter().map(|(_, l)| l.clone()).collect();
             }
         }
@@ -560,7 +583,7 @@ impl Tray {
     }
 
     /// A Parry event reaches its choice `id`: the human defender is offered one when the event needs a choice.
-    pub fn parry_pick(&mut self, id: &str, owner: &str, event: &Event, faces: &[u8], human: bool) -> Option<Vec<i64>> {
+    pub fn parry_pick(&mut self, id: &str, owner: &str, event: &Event, faces: &[u8], human: bool) -> Option<ParryPick> {
         if !event.ask || !human { return None; }
         if self.feed.as_ref()?.free_choices.iter().all(|c| c.id != id) {
             self.offer_free(id.to_string(), None);
@@ -571,11 +594,13 @@ impl Tray {
             c.parry = Some(event.question(faces));
         }
         let answer = answer?;
-        match event.validate(&answer) {
-            Ok(counts) => Some(counts),
+        let suggested = answer.is_empty() || answer == "auto";
+        match event.validate(&answer, faces) {
+            Ok(_) if suggested => Some(ParryPick::Suggested),
+            Ok(counts) => Some(ParryPick::Answered(counts)),
             Err(why) => {
                 if let Some(c) = self.feed.as_mut().and_then(|f| f.free_choices.iter_mut().find(|c| c.id == id)) { c.bad = Some(why); }
-                None
+                Some(ParryPick::Refused)
             }
         }
     }
@@ -629,6 +654,7 @@ impl Tray {
         c.bad = pick.is_some() && hit.is_none();
         if c.answer.is_none() {
             c.lines = self.lines.iter().map(|(_, l)| l.clone()).collect();
+            c.line_casters = self.line_casters.clone();
             c.landings = self.landings.iter().map(|(_, l)| l.clone()).collect();
         }
         hit
@@ -646,6 +672,7 @@ impl Tray {
         feed.choice_seq += 1;
         if c.answer.is_none() {
             c.lines = self.lines.iter().map(|(_, l)| l.clone()).collect();
+            c.line_casters = self.line_casters.clone();
             c.landings = self.landings.iter().map(|(_, l)| l.clone()).collect();
         }
         c.answer
@@ -716,7 +743,14 @@ impl Tray {
     pub fn say(&mut self, f: impl FnOnce() -> LogLine) {
         if let Some(feed) = self.feed.as_ref() {
             self.lines.push((feed.next, f()));
+            self.line_casters.push(self.cast_caster.clone());
         }
+    }
+
+    /// A line said as part of a cast outside `tray_cast`: the caster key covers it like the lines the cast itself said.
+    pub(crate) fn with_cast_caster<T>(&mut self, caster: &str, f: impl FnOnce(&mut Self) -> T) -> T {
+        let was = self.cast_caster.replace(caster.to_string());
+        let out = f(self); self.cast_caster = was; out
     }
 
     /// Where the next line would stand: how many lines this tray holds and how many draws it has taken (both 0 on a seeded one), the mark
@@ -733,6 +767,7 @@ impl Tray {
         }
         let at = mark.0.min(self.lines.len());
         self.lines.insert(at, (mark.1, f()));
+        self.line_casters.insert(at, self.cast_caster.clone());
         if let Some(held) = self.outcome_at.as_mut().filter(|h| **h >= at) {
             *held += 1;
         }
@@ -750,13 +785,17 @@ impl Tray {
     /// since, else at the end like `say`.
     pub fn say_wounds(&mut self, f: impl FnOnce() -> LogLine) {
         let Some(feed) = self.feed.as_ref() else { return };
-        let line = (feed.next, f());
+        let (line, caster) = ((feed.next, f()), self.cast_caster.clone());
         match self.outcome_at {
             Some(at) if at + 1 == self.lines.len() => {
                 self.lines.insert(at, line);
+                self.line_casters.insert(at, caster);
                 self.outcome_at = Some(at + 1);
             }
-            _ => self.lines.push(line),
+            _ => {
+                self.lines.push(line);
+                self.line_casters.push(caster);
+            }
         }
     }
 
@@ -774,6 +813,11 @@ impl Tray {
     /// Every line said on this tray, in order.
     pub fn all_lines(&self) -> Vec<LogLine> {
         self.lines.iter().map(|(_, l)| l.clone()).collect()
+    }
+
+    /// Each line's caster key with its draw stamp, aligned with `all_lines` / `lines_upto`.
+    pub fn stamped_line_casters(&self) -> Vec<(usize, Option<String>)> {
+        self.lines.iter().zip(self.line_casters.iter()).map(|((at, _), c)| (*at, c.clone())).collect()
     }
 
     /// One-core P3: a supplied tray keeps the landing, stamped with the draws
@@ -845,6 +889,7 @@ pub struct Feed {
     kinds: Vec<(usize, &'static str)>,
     /// One-core P4 step 4.0-9: (draw, the drawing unit) from `Tray::owner_next`.
     owners: Vec<(usize, Option<usize>)>,
+    casters: Vec<(usize, usize, Option<i64>)>,
     /// The transcript's wound-allocation choices, one per id (`Tray::offer_wound_alloc`).
     pub wound_choices: Vec<WoundChoice>,
     /// CC-9c: the transcript's cast-interference choices, one per id (`Tray::offer_interference`).
@@ -881,6 +926,8 @@ pub struct Feed {
     no_defender_step: bool,
     /// `Input::Casts`: the activation's casts alone (`Tray::stop_after_casts`).
     casts_only: bool,
+    /// The first draw of the strike itself (`Tray::begin_strike`).
+    strike_at: Option<usize>,
     /// The volley_shots check mode: a missing group serves a neutral face and does not starve.
     check: bool,
     /// A roll that may change a volley's selection ran dry (`note_shot`'s `exact`).
@@ -901,6 +948,7 @@ pub struct WoundChoice {
     pub deadly: Vec<i64>,   // the damage of each Deadly wound among them; they are placed first, in this order
     pub bad: Option<String>,
     pub lines: Vec<LogLine>,
+    pub line_casters: Vec<Option<String>>,
     pub landings: Vec<Landing>,
     pub order: usize,
 }
@@ -915,6 +963,7 @@ pub struct InterferenceChoice {
     pub bad: Option<i64>,
     pub payers: Vec<(String, i64)>,
     pub lines: Vec<LogLine>,
+    pub line_casters: Vec<Option<String>>,
     pub landings: Vec<Landing>,
     pub order: usize,
 }
@@ -931,6 +980,7 @@ pub struct FreeChoice {
     pub reached: Option<(usize, String)>,
     pub bad: Option<String>,
     pub lines: Vec<LogLine>,
+    pub line_casters: Vec<Option<String>>,
     pub landings: Vec<Landing>,
     pub order: usize,
 }
@@ -951,6 +1001,7 @@ pub struct BlastChoice {
     pub reached: Option<(usize, Vec<String>, String)>,
     pub bad: bool,
     pub lines: Vec<LogLine>,
+    pub line_casters: Vec<Option<String>>,
     pub landings: Vec<Landing>,
     pub order: usize,
 }
@@ -964,6 +1015,7 @@ pub struct StrikeBackChoice {
     pub answer: Option<bool>,
     pub reached: Option<(usize, String)>,
     pub lines: Vec<LogLine>,
+    pub line_casters: Vec<Option<String>>,
     pub landings: Vec<Landing>,
     pub order: usize,
 }
@@ -982,6 +1034,20 @@ impl Feed {
     /// The unit `Tray::owner_next` stamped for draw `index`, if any.
     pub fn owner_of(&self, index: usize) -> Option<usize> {
         self.owners.iter().find(|(at, _)| *at == index).and_then(|(_, u)| *u)
+    }
+
+    pub fn caster_of(&self, index: usize) -> Option<usize> {
+        self.casters.iter().find(|(at, _, _)| *at == index).map(|(_, s, _)| *s)
+    }
+
+    /// The card's model number the cast row carried for draw `index`, when the board supplied one.
+    pub fn caster_model_of(&self, index: usize) -> Option<i64> {
+        self.casters.iter().find(|(at, _, _)| *at == index).and_then(|(_, _, m)| *m)
+    }
+
+    /// How many rolls of the strike itself came before draw `index`; `None` = the draw comes before the strike.
+    pub fn strike_roll(&self, index: usize) -> Option<usize> {
+        index.checked_sub(self.strike_at?)
     }
 
     fn take(&mut self, n: usize) -> Vec<u8> {
@@ -1063,6 +1129,8 @@ pub struct ShootResult {
     pub volley_fired: bool,
     /// The units whose own weapons rolled those attacks.
     pub(crate) fired: Vec<usize>,
+    /// The strike of a move through an enemy rolled attacks (`sim::tray_strafing`): that is shooting too, from 249.
+    pub(crate) struck: bool,
     /// The move that used the speed band. The table folds its own one-use records into that band.
     pub(crate) speed_move: Option<i64>,
     /// Unsaved wounds after Deadly, Shred and Regeneration — handed to the
@@ -4022,11 +4090,17 @@ pub(crate) fn parry_strike(pending: &mut [Pending<'_>], def: &Ctx, def_owner: &s
         let owner = tray.parry_ctx.as_ref().map_or_else(|| def_owner.to_string(), |x| x.2.clone());
         let human = tray.parry_ctx.as_ref().is_some_and(|x| x.3);
         let chosen = event.ask.then(|| tray.parry_pick(&parry_id, &owner, &event, &parry_faces, human)).flatten();
-        let counts = chosen.as_ref().unwrap_or(&event.recommendation);
-        if let Some(c) = chosen.as_ref().filter(|c| *c != &event.recommendation) {
-            let line = event.cancel_line(def_owner, c);
-            out.log.push(line.clone());
-            say_rule(tray, "parry", def.side, || line);
+        let counts = match &chosen { Some(ParryPick::Answered(c)) => c, _ => &event.recommendation };
+        if human && event.ask {
+            let line = match &chosen {
+                Some(ParryPick::Answered(c)) => event.cancel_line(def_owner, c),
+                Some(ParryPick::Suggested) => format!("{} (suggested)", event.cancel_line(def_owner, &event.recommendation)),
+                _ => String::new(),
+            };
+            if !line.is_empty() {
+                out.log.push(line.clone());
+                say_rule(tray, "parry", def.side, || line);
+            }
         }
         for ((i, six), cut) in at.into_iter().zip(event.mask(counts)) {
             if !cut { continue; }

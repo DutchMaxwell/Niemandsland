@@ -1,5 +1,5 @@
 extends GdUnitTestSuite
-## A player supplies a landing on the live table. No injected intent or AI plan.
+## A player supplies a landing on the live table.
 const E2EBoot := preload("res://test/e2e/e2e_boot.gd")
 const INCH := 0.0254
 var _runner: GdUnitSceneRunner
@@ -75,6 +75,7 @@ func _answer(rule: String, inches: int, skip: bool, early := false, occupied := 
 	_asked = true
 	var labels := _main.find_children("*", "Label", true, false)
 	assert_bool(labels.any(func(l): return l.is_visible_in_tree() and l.text.contains(rule) and l.text.contains("landing"))).is_true()
+	assert_bool(labels.any(func(l): return l.is_visible_in_tree() and l.text.contains("landing within %d\"" % inches))).is_true()
 	assert_bool(labels.any(func(l): return l.is_visible_in_tree() and l.text.contains("-6\" movement"))).is_equal(rule == "Ethereal")
 	assert_float(ghost._zone.m).is_equal_approx(inches * INCH, 0.00001)
 	_click(Vector3.RIGHT * (inches + 0.2) * INCH)
@@ -92,7 +93,7 @@ func _answer(rule: String, inches: int, skip: bool, early := false, occupied := 
 		ghost._finish(false)
 
 
-func _end(system: String, book: String, rule: String, inches: int, skip := false, rush := false) -> void:
+func _end(system: String, book: String, rule: String, inches: int, skip := false, rush := false, exited := false) -> void:
 	if system == "gff":
 		SoloHarness.start(_main, [2], 1)
 	else:
@@ -101,6 +102,8 @@ func _end(system: String, book: String, rule: String, inches: int, skip := false
 	_main.solo_controller.network_manager = wire
 	var u := _unit(1, "Scout", Vector3.ZERO, system)
 	u.unit_properties.merge({"faction_folder": book, "special_rules": [rule]}, true)
+	if exited:
+		u.unit_properties["exit_move_round"] = _main.opr_army_manager.current_round
 	_unit(2, "Guard", Vector3.LEFT * 2 * INCH, system)
 	if rule == "Ethereal":
 		_answer.call_deferred(rule, inches, true, true)
@@ -189,6 +192,23 @@ func test_full_advance_leaves_no_free_ethereal_at_end() -> void:
 
 func test_gf_rush_uses_longer_teleport() -> void:
 	await _end("gf", "wormhole_daemons_of_change", "Teleport", 6, false, true)
+
+
+func test_hold_after_leaving_a_transport_offers_three_inches_of_teleport() -> void:
+	SoloHarness.controller(_main)
+	var u := _unit(1, "Scout", Vector3.ZERO, "gf")
+	u.unit_properties.merge({"faction_folder": "wormhole_daemons_of_change", "special_rules": ["Teleport"],
+		"exit_move_round": _main.opr_army_manager.current_round}, true)
+	await _main.radial_menu_controller.card_start_activation(u)
+	var tape: Array = CoreActivation._sessions[u.unit_id].transcript + [{"t": "intent", "kind": AiDecision.Action.HOLD}]
+	_answer.call_deferred("Teleport", 3, false, false, false)
+	assert_bool(await TeleportLanding.offer(_main, u, tape)).is_true()
+	assert_bool(_asked).is_true()
+	assert_bool(tape[-1].has("teleport")).is_true()
+
+
+func test_a_rush_after_leaving_a_transport_offers_three_inches_of_teleport() -> void:
+	await _end("gf", "wormhole_daemons_of_change", "Teleport", 3, false, true, true)
 
 
 func test_aof_ethereal_uses_the_same_picker() -> void:

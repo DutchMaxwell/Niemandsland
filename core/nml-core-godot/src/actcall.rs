@@ -3,12 +3,14 @@
 //! rules; the answer comes out as a plain dictionary (lines and landings included).
 use crate::plain;
 use godot::prelude::*;
-use nml_core::activation::{activation_bands, allowance, begin_check, check_move, delta_of, drop_difficult, restored_of, step_activation, step_delta, ActStep, CastInput, Check, ConsolidatePlan, Drop, Input, UnitDelta};
+use nml_core::activation::{activation_bands, allowance, begin_check, check_move, delta_of, drag_price as core_drag_price, drop_difficult_left, restored_of, step_activation, step_delta, ActStep, CastInput, Check, ConsolidatePlan, DragAsk, Drop, Input, UnitDelta};
 use nml_core::io::{Seams, SplitShot};
 use nml_core::landing::Landing;
 use nml_core::logline::LogLine;
 use nml_core::mv::legal;
 use nml_core::sim::ReanimationSkip;
+use nml_core::rng::{GodotRng, PCG_DEFAULT_INC_64};
+use nml_core::start_rolls::{self, StartInches};
 use nml_core::state::State;
 use nml_core::terrain::Terrain;
 use nml_core::unit::UnitStatic;
@@ -149,6 +151,30 @@ pub(crate) fn teleport_space(radius: f64, walls: VarArray, discs: VarArray) -> O
     Some(table)
 }
 
+/// The inches rolled at an activation start as the table hands them on: one number, or each bearer's own `{unit key: inches}`.
+pub(crate) fn start_inches(v: Variant) -> StartInches {
+    match v.try_to::<VarDictionary>() {
+        Ok(d) => StartInches { unit: 0.0, own: d.iter_shared().map(|(k, x)| (plain::text(&k), plain::num(&x))).collect() },
+        Err(_) => plain::num(&v).into(),
+    }
+}
+
+/// `NmlCore.roll_start_inches`: the start rolls of a joined unit whose members roll for themselves, on the table's stream:
+/// `{"own": {unit key: inches}, "lines": [..], "state": <the stream after them>}`. Empty where one roll holds for the unit.
+pub fn start_rolls_of(statics: &[UnitStatic], state: &State, unit: &str, stream: i64, rules_epoch: u32) -> VarDictionary {
+    let mut d = VarDictionary::new();
+    let Some(&si) = state.roster.index.get(unit) else { return d };
+    if !start_rolls::asks_each(state, si, rules_epoch) { return d; }
+    let mut rng = GodotRng { state: stream as u64, inc: (PCG_DEFAULT_INC_64 << 1) | 1 };
+    let (rolled, lines) = start_rolls::roll_each(statics, state, si, rules_epoch, &mut rng);
+    let own: VarDictionary = rolled.own.iter().map(|(key, inches)| (key.as_str().to_variant(), inches.to_variant())).collect();
+    let lines: VarArray = lines.iter().map(|line| line.as_str().to_variant()).collect();
+    d.set("own", &own);
+    d.set("lines", &lines);
+    d.set("state", rng.state_i64());
+    d
+}
+
 pub(crate) fn input_of(v: &Variant) -> Option<Input> {
     let d = v.try_to::<VarDictionary>().ok()?;
     let field = |k: &str| d.get(k);
@@ -160,6 +186,7 @@ pub(crate) fn input_of(v: &Variant) -> Option<Input> {
         "casts" => Input::Casts,
         "cancel" => Input::Cancel,
         "exited" => Input::Exited,
+        "missed_charge" => Input::MissedCharge(field("reach_at").map(|v| plain::text(&v)).filter(|k| !k.is_empty())),
         "teleport_space" => {
             let p = field("from")?.try_to::<Vector2>().ok()?;
             let table = teleport_space(field("radius")?.try_to().ok()?, field("walls")?.try_to().ok()?, field("discs")?.try_to().ok()?)?;
@@ -207,7 +234,7 @@ pub(crate) fn input_of(v: &Variant) -> Option<Input> {
             let pre: Vec<i64> = field("pre_melee").map_or(Vec::new(), |v| plain::any_array(&v).iter_shared().map(|w| plain::int(&w)).collect());
             let pre_melee = [pre.first().copied().unwrap_or(0), pre.get(1).copied().unwrap_or(0)];
             let wounds_start = field("wounds_start").map(|v| plain::int(&v));
-            Input::Paid { start: on("start"), dangerous: on("dangerous"), beats: on("beats"), surprise, pre_melee, wounds_start, bounding_in: field("bounding_in").map_or(0.0, |v| plain::num(&v)).into() }
+            Input::Paid { start: on("start"), dangerous: on("dangerous"), beats: on("beats"), surprise, pre_melee, wounds_start, bounding_in: field("bounding_in").map_or_else(StartInches::default, start_inches) }
         }
         _ => return None,
     })
@@ -230,6 +257,17 @@ pub(crate) fn lines_of(lines: &[LogLine]) -> VarArray {
         out.push(&d.to_variant());
     }
     out
+}
+
+fn line_casters_of(casters: &[Option<String>]) -> Option<VarArray> {
+    if !casters.iter().any(Option::is_some) {
+        return None;
+    }
+    let mut out = VarArray::new();
+    for c in casters {
+        out.push(&c.as_deref().unwrap_or("").to_variant());
+    }
+    Some(out)
 }
 
 pub(crate) fn landings_of(state: &State, landings: &[Landing]) -> VarArray {
@@ -313,6 +351,9 @@ fn pack_delta(rows: Vec<UnitDelta>, after: &State, statics: &[UnitStatic], rules
             }
             d.set(key, &list);
         }
+        if let Some(picks) = &u.speed_debuff {
+            d.set("speed_debuff", &crate::plain::variant_of(&serde_json::json!(picks)));
+        }
         d.set("growth_markers", u.growth_markers);
         let balances = nml_core::activation::growth_by_rule(statics, after, &u.key, rules_epoch);
         if !balances.is_empty() {
@@ -365,7 +406,8 @@ fn pack_delta(rows: Vec<UnitDelta>, after: &State, statics: &[UnitStatic], rules
 }
 
 /// `NmlCore.move_allowance`: the unit's move allowance in inches per mode at its activation start, and the rules
-/// that widen it. Empty for a unit the roster does not know.
+/// that widen it. Empty for a unit the roster does not know. `by_member`: the unit is part of a joined unit whose squad and Heroes
+/// move by their own rules, so the answer is for this part alone.
 pub fn allowance_of(statics: &[UnitStatic], state: &State, unit: &str, terrain: &Terrain, seams: Seams) -> VarDictionary {
     let mut d = VarDictionary::new();
     let Some(&si) = state.roster.index.get(unit) else { return d };
@@ -378,12 +420,13 @@ pub fn allowance_of(statics: &[UnitStatic], state: &State, unit: &str, terrain: 
     d.set("rush", a.rush);
     d.set("charge", a.charge);
     d.set("widened_by", &by);
+    d.set("by_member", nml_core::model_allowance::by_member(state, si, seams.rules_epoch));
     d
 }
 
 /// `NmlCore.activation_bands`: `nml_core::activation::activation_bands` of `unit` against `target`, or `not_ok`.
 #[allow(clippy::too_many_arguments)]
-pub fn activation_bands_of(statics: &[UnitStatic], state: &State, unit: &str, target: &str, bounding_in: f64, feat: [f64; 2],
+pub fn activation_bands_of(statics: &[UnitStatic], state: &State, unit: &str, target: &str, bounding_in: StartInches, feat: [f64; 2],
     vr_in: f64, seams: Seams, terrain: &Terrain) -> VarDictionary {
     let Some(&si) = state.roster.index.get(unit) else { return not_ok("unknown unit") };
     let ti = if target.is_empty() {
@@ -419,7 +462,13 @@ pub fn activation_bands_of(statics: &[UnitStatic], state: &State, unit: &str, ta
 fn each_own(d: &mut VarDictionary, state: &State, versus: Option<&nml_core::activation::ChargeVs>) {
     let Some((c, gap)) = versus.and_then(|c| Some((c, c.gap?))) else { return };
     for (k, v) in [("gap_in", gap), ("versatile_in", c.versatile)] { d.set(k, v); }
-    d.set("charge_own", &own_of(state, &c.own));
+    let mut own = own_of(state, &c.own);
+    if !c.models.is_empty() {
+        // Unit keys are strings. The integer key holds final inches in mover order.
+        let limits: PackedFloat64Array = c.models.iter().map(|(_, b)| *b).collect();
+        own.set(-1, &limits);
+    }
+    d.set("charge_own", &own);
     d.set("picked_own", &own_of(state, &c.picked));
 }
 
@@ -515,6 +564,17 @@ pub fn hit_and_run_of(statics: &[UnitStatic], state: &State, unit: &str, terrain
     d.set("move_in", a.move_in);
     d.set("dice", a.dice);
     d.set("units", &units);
+    d.set("marks", &marks_dict(state, &a.marks));
+    d
+}
+
+/// The marks a step has set, `{unit: {mark: round}}`.
+fn marks_dict(state: &State, marks: &[(usize, &'static str, i64)]) -> VarDictionary {
+    let mut d = VarDictionary::new();
+    for (u, ..) in marks {
+        let own: VarDictionary = marks.iter().filter(|m| m.0 == *u).map(|m| (m.1.to_variant(), m.2.to_variant())).collect();
+        d.set(state.key(*u), &own);
+    }
     d
 }
 
@@ -529,7 +589,7 @@ pub fn dash_step_of(statics: &[UnitStatic], state: &State, unit: &str, terrain: 
     }
     let mut d = VarDictionary::new();
     d.set("ok", true); d.set("moved", a.moved); d.set("rule", a.rule.as_str());
-    d.set("inches", a.inches); d.set("dice", a.dice); d.set("state", rng.state_i64()); d.set("units", &units);
+    d.set("inches", a.inches); d.set("dice", a.dice); d.set("state", rng.state_i64()); d.set("units", &units); d.set("marks", &marks_dict(state, &a.marks));
     d
 }
 
@@ -599,7 +659,9 @@ pub fn not_ok(reason: &str) -> VarDictionary {
 pub(crate) fn block_pose(p: Variant) -> Option<nml_core::activation::BlockPose> {
     let p = p.try_to::<VarDictionary>().ok()?;
     let a = p.get("anchor")?.try_to::<Vector3>().ok()?;
-    Some(nml_core::activation::BlockPose { anchor: [a.x as f64, a.y as f64, a.z as f64], facing_rad: p.get("facing")?.try_to::<f64>().ok()? })
+    Some(nml_core::activation::BlockPose { anchor: [a.x as f64, a.y as f64, a.z as f64], facing_rad: p.get("facing")?.try_to::<f64>().ok()?,
+        ranks: p.get("ranks").and_then(|v| v.try_to::<i64>().ok()).and_then(|n| u8::try_from(n).ok()),
+        walk: p.get("walk").and_then(block_pose).map(|w| (w.anchor, w.facing_rad)) })
 }
 
 /// A drop off the table's dictionary: `mode` (int), `positions` (Vector3 per model) and `trails` (per model its path as Vector2,
@@ -612,7 +674,7 @@ fn drop_of(d: &VarDictionary) -> Result<Drop, &'static str> {
     let trails = list("trails").iter_shared().map(trail).collect::<Option<Vec<_>>>();
     let pose = d.get("pose").map(|p| block_pose(p).ok_or("pose needs an anchor (Vector3) and a facing (float)")).transpose()?;
     match (placed, trails) {
-        (Some(placed), Some(trails)) => Ok(Drop { mode: d.get("mode").map_or(0, |m| plain::int(&m)), placed, trails, pose, bounding_in: d.get("bounding_in").map_or(0.0, |v| plain::num(&v)).into(), exited: d.get("exited").is_some_and(|v| plain::flag(&v)), ..Default::default() }),
+        (Some(placed), Some(trails)) => Ok(Drop { mode: d.get("mode").map_or(0, |m| plain::int(&m)), placed, trails, pose, bounding_in: d.get("bounding_in").map_or_else(StartInches::default, start_inches), exited: d.get("exited").is_some_and(|v| plain::flag(&v)), ..Default::default() }),
         (None, _) => Err("positions are not all Vector3"),
         _ => Err("trails are not all Vector2"),
     }
@@ -631,7 +693,10 @@ pub fn check_of(statics: &[UnitStatic], state: &State, unit: &str, terrain: &Ter
         }
     }
     let drop = match drop_of(drop) {
-        Ok(d) => match drop.get("target") { Some(t) => d.against(state, &t.to_string(), seams), None => d },
+        Ok(d) => {
+            let d = match drop.get("reach_at") { Some(t) => d.reaching(state, &t.to_string(), seams), None => d };
+            match drop.get("target") { Some(t) => d.against(state, &t.to_string(), seams), None => d }
+        }
         Err(why) => return not_ok(why),
     };
     match check_move(statics, state, si, seams, terrain, &drop, enforce) {
@@ -639,21 +704,102 @@ pub fn check_of(statics: &[UnitStatic], state: &State, unit: &str, terrain: &Ter
             let mut d = VarDictionary::new();
             d.set("ok", true);
             d.set("lines", &lines_of(&lines));
+            // a block's drop: the ranks it was judged with and whether it turned, for the pose the table keeps of the walk
+            if let Some(pose) = drop.pose.filter(|_| nml_core::acts::rule_on(seams.rules_epoch, nml_core::acts::PENDING_EPOCH_AOFR_BLOCK_MOVE)) {
+                let held = nml_core::regiment::walked(state, si, Some(pose));
+                if let Some(ranks) = nml_core::regiment::ranks(&held, si) {
+                    d.set("ranks", i64::from(ranks));
+                }
+                d.set("turned", nml_core::regiment::drop_turns(&held, si, pose, drop.mode == nml_core::sim::HOLD));
+            }
             d
         }
         Check::Refused { reason } => not_ok(&reason),
     }
 }
 
-/// `NmlCore.move_difficult`: `{"ok": true, "difficult": bool}` (does `check_move` hold this drop to the 6" Difficult cap?)
-/// or `{"ok": false, "reason"}`. `drop` as `check_move` takes it; its mode is not read.
+fn xy_of(v: &Variant) -> Option<[f64; 2]> {
+    if let Ok(p) = v.try_to::<Vector2>() { return (p.x.is_finite() && p.y.is_finite()).then_some([p.x as f64, p.y as f64]); }
+    let a: Vec<Variant> = plain::any_array(v).iter_shared().collect();
+    let [x, z] = a.as_slice() else { return None; };
+    let n = |v: &Variant| v.try_to::<f64>().ok().or_else(|| v.try_to::<i64>().ok().map(|i| i as f64));
+    let (x, z) = (n(x)?, n(z)?);
+    (x.is_finite() && z.is_finite()).then_some([x, z])
+}
+
+fn arr_of(v: &Variant) -> Option<Vec<Variant>> {
+    let ok = matches!(v.get_type(), VariantType::ARRAY | VariantType::PACKED_BYTE_ARRAY | VariantType::PACKED_INT32_ARRAY | VariantType::PACKED_INT64_ARRAY | VariantType::PACKED_FLOAT32_ARRAY | VariantType::PACKED_FLOAT64_ARRAY | VariantType::PACKED_STRING_ARRAY | VariantType::PACKED_VECTOR2_ARRAY | VariantType::PACKED_VECTOR3_ARRAY);
+    ok.then(|| plain::any_array(v).iter_shared().collect())
+}
+
+fn path_of(v: &Variant) -> Option<Vec<[f64; 2]>> {
+    arr_of(v)?.iter().map(xy_of).collect()
+}
+
+fn legs_of(v: &Variant) -> Option<Vec<Vec<[f64; 2]>>> {
+    let a = arr_of(v)?;
+    if a.is_empty() { return Some(Vec::new()); }
+    if xy_of(&a[0]).is_some() { return Some(vec![path_of(v)?]); }
+    a.iter().map(path_of).collect()
+}
+
+type PriorLegs = Vec<Vec<Vec<[f64; 2]>>>;
+
+fn drag_ask_of(d: &VarDictionary) -> Result<(DragAsk, PriorLegs), &'static str> {
+    let pts = |k: &str| d.get(k).and_then(|v| path_of(&v));
+    let anchor = d.get("anchor").and_then(|v| xy_of(&v)).ok_or("anchor is not a point")?;
+    let offsets = pts("offsets").ok_or("offsets are not all points")?;
+    let path = pts("path").ok_or("path is not all points")?;
+    let mode = d.get("mode").and_then(|v| v.try_to::<i64>().ok()).ok_or("mode is not an integer")?;
+    let index = |m: Variant| m.try_to::<i64>().ok().and_then(|n| usize::try_from(n).ok());
+    let models = match d.get("models") {
+        Some(v) => plain::any_array(&v).iter_shared().map(index).collect::<Option<Vec<_>>>().ok_or("models are not indices")?,
+        None => Vec::new(),
+    };
+    let prior = match d.get("prior") {
+        Some(v) => plain::any_array(&v).iter_shared().map(|m| legs_of(&m).ok_or("prior is not paths of points")).collect::<Result<Vec<_>, _>>()?,
+        None => Vec::new(),
+    };
+    let bounding_in = d.get("bounding_in").map_or_else(StartInches::default, start_inches);
+    let exited = d.get("exited").is_some_and(|v| plain::flag(&v));
+    Ok((DragAsk { mode, anchor, offsets, models, path, bounding_in, exited }, prior))
+}
+
+/// `NmlCore.drag_price`: the read-only price of one drag (`DragAsk` + earlier legs);
+/// `{ok, keep, model:{unit,index}, used, band, dry, why, reason}`.
+/// Between two natural ends a rare legal place farther on may be missed: the player stops the stroke there and gets it.
+pub fn drag_price_of(statics: &[UnitStatic], state: &State, unit: &str, terrain: &Terrain, seams: Seams, spec: &VarDictionary) -> VarDictionary {
+    let Some(&si) = state.roster.index.get(unit) else { return not_ok("unknown unit") };
+    let (ask, prior) = match drag_ask_of(spec) { Ok(x) => x, Err(why) => return not_ok(why) };
+    let a = core_drag_price(statics, state, si, terrain, seams, &ask, &prior);
+    let mut model = VarDictionary::new();
+    model.set("unit", state.roster.keys.get(a.member).map_or("", String::as_str));
+    model.set("index", a.model as i64);
+    let mut d = VarDictionary::new();
+    d.set("ok", true);
+    d.set("keep", a.keep_m);
+    d.set("model", &model);
+    d.set("used", a.used_in);
+    d.set("band", a.band_in);
+    d.set("dry", a.dry);
+    d.set("why", a.why);
+    d.set("reason", a.reason.as_str());
+    d
+}
+
+/// `NmlCore.move_difficult`: `{"ok": true, "difficult": bool, "left_in"}` (does `check_move` hold this drop to the Difficult cap, and
+/// how far may the models in the hand go on then, each with 6" and the inches it rolled at the start) or `{"ok": false, "reason"}`.
+/// `drop` as `check_move` takes it; its mode is not read. `spent_in` = the inches each model walked before, below 0 = not in the hand.
 pub fn difficult_of(state: &State, unit: &str, terrain: &Terrain, drop: &VarDictionary, seams: Seams) -> VarDictionary {
     let Some(&si) = state.roster.index.get(unit) else { return not_ok("unknown unit") };
+    let spent = drop.get("spent_in").map(|s| s.to::<PackedFloat64Array>()).unwrap_or_default();
     match drop_of(drop) {
         Ok(d) => {
             let mut out = VarDictionary::new();
             out.set("ok", true);
-            out.set("difficult", drop_difficult(state, si, terrain, &d, seams));
+            let left = drop_difficult_left(state, si, terrain, &d, spent.as_slice(), seams);
+            out.set("difficult", left.is_some());
+            out.set("left_in", left.unwrap_or(f64::INFINITY));
             out
         }
         Err(why) => not_ok(why),
@@ -682,7 +828,7 @@ pub fn run(statics: &[UnitStatic], state: &State, unit: &str, terrain: &Terrain,
     let mut out = VarDictionary::new();
     let mut next = None;
     match step_activation(statics, state, unit, terrain, seams, t, enforce) {
-        ActStep::NeedRoll { index, faces, kind, count, target, owner, owner_key, lines, landings } => {
+        ActStep::NeedRoll { index, faces, kind, count, target, owner, owner_key, caster_slot, caster_model, strike, lines, line_casters, landings } => {
             out.set("step", "need_roll");
             out.set("index", index as i64);
             out.set("faces", faces as i64);
@@ -691,11 +837,21 @@ pub fn run(statics: &[UnitStatic], state: &State, unit: &str, terrain: &Terrain,
             out.set("target", target);
             out.set("owner", owner.as_str());
             out.set("owner_key", owner_key.as_str());
+            if let Some(slot) = caster_slot {
+                out.set("caster_slot", slot as i64);
+            }
+            if let Some(model) = caster_model {
+                out.set("caster_model", model);
+            }
+            out.set("strike", strike.map_or(-1, |n| n as i64));
             out.set("lines", &lines_of(&lines));
+            if let Some(lc) = line_casters_of(&line_casters) {
+                out.set("line_casters", &lc);
+            }
             out.set("landings", &landings_of(state, &landings));
         }
         ActStep::Open => out.set("step", "open"),
-        ActStep::NeedChoice { id, options, owner, wounds, deadly, lines, landings, parry, payers } => {
+        ActStep::NeedChoice { id, options, owner, wounds, deadly, lines, line_casters, landings, parry, payers } => {
             out.set("step", "need_choice");
             out.set("id", id.as_str());
             out.set("wounds", wounds);
@@ -707,6 +863,9 @@ pub fn run(statics: &[UnitStatic], state: &State, unit: &str, terrain: &Terrain,
             out.set("options", &all);
             out.set("owner", owner.as_str());
             out.set("lines", &lines_of(&lines));
+            if let Some(lc) = line_casters_of(&line_casters) {
+                out.set("line_casters", &lc);
+            }
             out.set("landings", &landings_of(state, &landings));
             if !payers.is_empty() {
                 let mut ps = VarArray::new();
@@ -730,6 +889,7 @@ pub fn run(statics: &[UnitStatic], state: &State, unit: &str, terrain: &Terrain,
                 out.set("blocked", q.blocked);
                 out.set("recommendation", &q.recommendation.iter().map(|x| x.to_variant()).collect::<VarArray>());
                 out.set("faces", &q.faces.iter().map(|x| x.to_variant()).collect::<VarArray>());
+                out.set("mark", q.mark.as_str());
             }
         }
         ActStep::Refused { index, reason } => out = refused(index, &reason),
@@ -737,7 +897,7 @@ pub fn run(statics: &[UnitStatic], state: &State, unit: &str, terrain: &Terrain,
             out.set("step", "cancelled");
             out.set("lines", &lines_of(&lines));
         }
-        ActStep::Done { state: s, lines, landings, unported, revived: ids, reanimation_skip, volley_fired, speed_move } => {
+        ActStep::Done { state: s, lines, line_casters, landings, unported, revived: ids, reanimation_skip, volley_fired, speed_move } => {
             out.set("step", "done");
             if let Some(kind) = speed_move {
                 out.set("speed_move", kind);
@@ -746,6 +906,9 @@ pub fn run(statics: &[UnitStatic], state: &State, unit: &str, terrain: &Terrain,
                 out.set("volley_fired", volley_fired);
             }
             out.set("lines", &lines_of(&lines));
+            if let Some(lc) = line_casters_of(&line_casters) {
+                out.set("line_casters", &lc);
+            }
             let mut marks = VarArray::new();
             for m in &unported {
                 marks.push(&m.to_variant());

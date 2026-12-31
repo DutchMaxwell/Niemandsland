@@ -290,6 +290,34 @@ func test_only_the_placement_uses_teleport_up(sys: String, skip: bool, test_para
 	assert_int(_records()).override_failure_message(_said()).is_equal(1 if skip else 0)
 
 
+## A caster lends itself Teleport in a second round: the placement is offered again, the one of the first round does not count any
+## more. One table plays both rounds; solo and online begin with the note the first round leaves on the unit.
+@warning_ignore("unused_parameter")
+func test_a_placement_lent_again_is_offered_again(seat: String, sys: String, book: String, spell: String, test_parameters := [
+		["H", "gf", "soul_snatcher_cults", "Bio-Displacer"], ["H", "aof", "vampiric_undead", "Dance of Death"],
+		["S", "gff", "soul_snatcher_cults", "Bio-Displacer"], ["O", "gf", "soul_snatcher_cults", "Bio-Displacer"]]) -> void:
+	await _table(seat, sys, book, spell)
+	if seat == "H":
+		await _start_and_cast()
+		await _end_with_a_landing()
+		assert_bool(await _t.start(_foe)).override_failure_message(_said()).is_true()
+		await _t.end(_foe)
+		await _t.main._do_next_round(1)
+	else:
+		_seer.unit_properties["teleport_used_this_activation"] = true
+	await _start_and_cast()
+	await _end_with_a_landing()
+
+
+func _end_with_a_landing() -> void:
+	_t.main.object_manager.set_movement_cap(ADVANCE)
+	var asked := []
+	_answer_landing.call_deferred(false, asked)
+	await _t.end(_seer)
+	assert_int(asked.size()).override_failure_message("no landing was offered:\n" + _said()).is_equal(1)
+	assert_int(_records()).override_failure_message(_said()).is_equal(0)
+
+
 func _answer_landing(skip: bool, asked: Array) -> void:
 	var ghost := _t.main.get_node_or_null("TeleportLanding") as PlacementGhost
 	if ghost == null:

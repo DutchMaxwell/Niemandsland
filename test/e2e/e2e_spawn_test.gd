@@ -1,5 +1,6 @@
 extends GdUnitTestSuite
 
+const ArmyImportFlow := preload("res://test/support/army_import_flow.gd")
 const Boot := preload("res://test/e2e/e2e_boot.gd")
 const INCH := 0.0254
 const ArrivalFacade := preload("res://test/support/arrival_facade.gd")
@@ -9,15 +10,33 @@ var _roots: Array
 
 
 class Offers extends "res://scripts/main.gd":
+	signal resume_offer
 	var tape := []
+	var toasts := []
+	var hold_first := false
+	var screen: Node
+
+	# There is no scene to clean up here. The real host pause still interrupts the start.
+	func _let_go() -> void:
+		pass
+
+	func run_start(carrier: GameUnit, start: Dictionary) -> bool:
+		return await _run_start_rules(carrier, start)
 
 	func offer(carrier: GameUnit) -> bool:
 		return await _solo_try_spawn(carrier)
 
+	func _show_toast(text: String) -> void:
+		toasts.append(text)
+
 	func _solo_create_rule_unit(carrier: GameUnit, anchor: ModelInstance, raw: String,
 			reach_in: float, origin: String, pooled_casualty := false) -> bool:
 		tape.append([opr_army_manager.current_round, carrier.models.find(anchor), raw, reach_in, origin])
-		return tape.size() == 2   # decline the first, place the second, decline the retry
+		if screen != null and tape.size() == 1:
+			return await ArrivalFacade.ask_spawn(screen, _start_cut(carrier))
+		if hold_first and tape.size() == 1:
+			await resume_offer
+		return (not hold_first) and tape.size() == 2   # decline the first, place the second, decline the retry
 
 
 func before_test() -> void:
@@ -92,6 +111,133 @@ func test_identical_bearers_offer_in_slot_order_and_only_the_decline_returns() -
 	assert_array(table.tape).is_equal([[1, 0, raw, 6.0, "spawn"], [1, 1, raw, 6.0, "spawn"], [2, 0, raw, 6.0, "spawn"]])
 	assert_dict(carrier.unit_properties.spawn_offered_round).is_equal({a: 2, b: 1.0})   # JSON loads the untouched stamp as a float
 	assert_dict(carrier.unit_properties.spawn_spent).is_equal({b: true})
+
+
+## Next Round does not move on while the first of two Spawn bearers waits for its offer; after declining it the second
+## bearer is still asked in the same round.
+func test_next_round_waits_while_the_first_spawn_offer_is_open() -> void:
+	var table: Offers = auto_free(Offers.new())
+	table.opr_army_manager = _main.opr_army_manager
+	table.opr_army_manager.rules_automation = RulesAutomation.Level.MANUAL
+	table.opr_army_manager.current_round = 1
+	table.hold_first = true
+	var carrier := _carrier()
+	var second := ModelInstance.from_dict(carrier.models[0].to_dict())
+	second.unit = carrier
+	second.node = carrier.models[0].node
+	carrier.models.append(second)
+	var raw := "Spawn(Hatchlings [3])"
+	var mark := CoreActivation.begin_start_mark(table, carrier)
+	assert_bool(mark.is_empty()).override_failure_message("the start mark is already running").is_false()
+	var result := [null]
+	var job := func() -> void:
+		result[0] = await table.offer(carrier)
+	job.call()
+	assert_array(table.tape).override_failure_message("the first offer is not open yet").has_size(1)
+	await table._do_next_round(1)
+	assert_int(table.opr_army_manager.current_round).override_failure_message("the round moved on under the open spawn offer").is_equal(1)
+	assert_array(table.toasts).override_failure_message("the hold does not name the unit").contains(["Finish the start of Carrier first."])
+	table.resume_offer.emit()
+	var until := Time.get_ticks_msec() + 2000
+	while result[0] == null and Time.get_ticks_msec() < until:
+		await get_tree().process_frame
+	assert_bool(result[0] is bool).override_failure_message("the offer loop did not finish").is_true()
+	assert_array(table.tape).override_failure_message("the two bearers were not both asked in round 1: %s" % [table.tape]) \
+		.is_equal([[1, 0, raw, 6.0, "spawn"], [1, 1, raw, 6.0, "spawn"]])
+	assert_dict(carrier.unit_properties.get("spawn_offered_round", {})).override_failure_message("the second bearer was not offered in the same round") \
+		.is_equal({"0:" + raw: 1, "1:" + raw: 1})
+	assert_bool(CoreActivation.finish_start_mark(table, carrier, mark)).is_true()
+	await table._do_next_round(1)
+	assert_int(table.opr_army_manager.current_round).override_failure_message("Next Round is still held after the start").is_equal(2)
+
+
+func test_a_partner_advances_while_spawn_is_open(accepted: bool, test_parameters := [[true], [false]]) -> void:
+	var table: Offers = auto_free(Offers.new())
+	table.screen = _main
+	table.opr_army_manager = _main.opr_army_manager
+	table.opr_army_manager.current_round = 1
+	var net: SkirmishTable.WireNet = auto_free(SkirmishTable.WireNet.new())
+	net.army_manager = table.opr_army_manager
+	table.network_manager = net
+	var carrier := _carrier()
+	var start := {}
+	var done := []
+	(func() -> void: done.append(await table.run_start(carrier, start))).call()
+	var card := _main.get_children().filter(func(node): return node is PromptCard).front() as PromptCard
+	assert_object(card).is_not_null()
+	if card == null: return
+	var ghosts := func() -> Array: return _main.get_children().filter(func(node): return node is PlacementGhost)
+	if accepted:
+		card.resolve(true)
+		var ready := Time.get_ticks_msec() + 2000
+		while ghosts.call().is_empty() and Time.get_ticks_msec() < ready:
+			await get_tree().process_frame
+		assert_array(ghosts.call()).has_size(1)
+	net.sync_round_advance(false)
+	assert_int(table.opr_army_manager.current_round).is_equal(2)
+	var until := Time.get_ticks_msec() + 2000
+	while (done.is_empty() or is_instance_valid(card) or not ghosts.call().is_empty()) and Time.get_ticks_msec() < until:
+		await get_tree().process_frame
+	assert_array(ghosts.call()).is_empty()
+	assert_bool(is_instance_valid(card)).is_false()
+	assert_array(done).is_equal([false])
+	assert_bool(start.get("cut", false)).is_true()
+	assert_bool(CoreActivation.start_running(table, carrier)).is_false()
+	assert_array(_spawned()).is_empty()
+	assert_dict(carrier.unit_properties.get("spawn_spent", {})).is_empty()
+	var retry := {}
+	await table.run_start(carrier, retry)
+	assert_dict(retry).is_empty()
+	assert_int(int(carrier.unit_properties.get("activation_started_round", -1))).is_equal(2)
+	assert_array(table.tape).has_size(2)
+	if is_instance_valid(card): card.resolve(false)
+	for ghost in ghosts.call(): ghost.cancel()
+
+
+func test_the_guest_loses_the_host_while_spawn_waits(pause: bool, test_parameters := [[true], [false]]) -> void:
+	var table: Offers = auto_free(Offers.new())
+	table.opr_army_manager = _main.opr_army_manager
+	table.opr_army_manager.current_round = 1
+	table.battle_log = _main.battle_log
+	table.network_status_label = _main.network_status_label
+	var net: SkirmishTable.WireNet = auto_free(SkirmishTable.WireNet.new())
+	net.is_host = false
+	net.army_manager = table.opr_army_manager
+	table.network_manager = net
+	table.hold_first = true
+	var carrier := _carrier()
+	var second := ModelInstance.from_dict(carrier.models[0].to_dict())
+	second.unit = carrier
+	second.node = carrier.models[0].node
+	carrier.models.append(second)
+	var start := {}
+	var done := [false]
+	var job := func() -> void:
+		await table.run_start(carrier, start)
+		done[0] = true
+	job.call()
+	assert_array(table.tape).has_size(1)
+	var duplicate := {}
+	await table.run_start(carrier, duplicate)
+	assert_bool(duplicate.get("cut", false)).is_true()
+	assert_bool(CoreActivation.start_running(table, carrier)).is_true()
+	if pause:
+		ArmyImportFlow.host_paused(table)
+	else:
+		net.active = false
+	net.wire.clear()
+	table.resume_offer.emit()
+	assert_array(table.tape).has_size(1)
+	assert_bool(done[0]).is_true()
+	assert_bool(start.get("cut", false)).is_true()
+	assert_bool(CoreActivation.start_running(table, carrier)).is_false()
+	assert_bool(carrier.unit_properties.has("activation_started_round")).is_false()
+	assert_array(net.wire).is_empty()
+	assert_dict(carrier.unit_properties.spawn_offered_round).is_empty()
+	net.active = true
+	await table.run_start(carrier, {})
+	assert_array(table.tape).has_size(3)
+	assert_int(table.tape[1][1]).is_zero()
 
 
 func test_failed_insertion_holds_only_this_round_and_success_survives_reload() -> void:

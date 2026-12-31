@@ -661,18 +661,26 @@ pub struct State {
     pub caster_bearer: Vec<Option<usize>>,
     /// Caster Group: per unit, true once this group's first cast attempt has locked its bearer for the game.
     pub caster_committed: Vec<bool>,
-    /// Caster Group: per unit, the card's model numbers (1-based durable ids), slot-aligned with `positions`; EMPTY = not
-    /// supplied, and the log lines fall back to slot + 1. Used only for the lock and hand-over lines.
+    /// Card numbers aligned with positions for Caster Group and Speed Debuff. Empty falls back to slot + 1.
     pub model_numbers: Vec<Vec<i64>>,
+    /// Pending Speed Debuff picks per member. Empty for games without a pick.
+    pub speed_debuff: Vec<Vec<crate::mods::SpeedDebuff>>,
     /// (slot, rule) for every rule a model lends through an item: its auras (names ending " Aura", from the kit's `auras`)
     /// and the other rules its item gives (the kit's `carries`). Shifts with `kit_remove`.
     pub bearers: Vec<Rc<Vec<(usize, String)>>>,
     /// Per unit: rule -> how many of its models had it from their items when the game began (auras aside; fallen models
     /// count). Empty, or a unit past the end = none, as every record before them.
     pub carried_rules: Vec<Rc<std::collections::BTreeMap<String, i64>>>,
+    /// Per unit what each of its models carried when the board was read, and which of them stands in each slot now (`returned_gear`);
+    /// empty below pending epoch 256.
+    pub outfits: Rc<Vec<crate::returned_gear::Outfit>>,
     /// AoF: Regiments (RG-01, design L14): per unit, the pose the table set on a regiment's tray, `None` for every other
     /// unit. EMPTY = no unit carries one (every record before it, every other game system: readers use `regiment::block`).
     pub regiment: Vec<Option<RegimentPose>>,
+    /// (unit, ranks) while a block's walk and the charge that ends it are judged (`regiment::walked`); `None` otherwise.
+    pub walk_ranks: Option<(usize, u8)>,
+    /// The inches rolled at the start of the activation whose move is judged (`start_step::own_of`); empty otherwise.
+    pub walk_start: crate::start_rolls::StartInches,
     pub mods: Vec<Mods>,
     pub mods_base: Vec<Rc<Mods>>,
     /// `capture()`'s attachment keys resolved to ROSTER indices — battle_sim.gd:
@@ -1041,6 +1049,7 @@ impl State {
     /// Tray-exact S1b: slot `i` of unit `u` left the table — its kit goes with it, so `kits`
     /// stays slot-aligned with `positions`. A no-op when the unit carries none.
     pub fn kit_remove(&mut self, u: usize, i: usize) {
+        crate::returned_gear::falls(self, u, i);
         if let Some(k) = self.kits.get_mut(u).filter(|k| i < k.len()) {
             Rc::make_mut(k).remove(i);
         }
@@ -1093,6 +1102,7 @@ impl State {
     /// Tray-exact S1b: the unit's slots changed in a way no kit can follow (all models gone,
     /// or a body came back whose kit is unknown) — it carries none from here (slot order).
     pub fn kits_drop(&mut self, u: usize) {
+        crate::returned_gear::forget(self, u);
         if let Some(k) = self.kits.get_mut(u).filter(|k| !k.is_empty()) {
             *k = Rc::new(Vec::new());
         }
@@ -1101,6 +1111,7 @@ impl State {
         }
         // a unit with no model left has no bearer; a revived body is not the bearer come back
         if self.positions.get(u).is_some_and(|p| p.is_empty()) {
+            if let Some(picks) = self.speed_debuff.get_mut(u) { picks.clear(); }
             for b in [self.cmd_bearer.get_mut(u), self.cmd_musician.get_mut(u)].into_iter().flatten() {
                 *b = None;
             }
@@ -1181,6 +1192,14 @@ impl State {
     }
     /// Drop model `slot` of unit `u` from both per-model lists, as a casualty does.
     pub(crate) fn remove_model_at(&mut self, u: usize, slot: usize) {
+        self.keep_model_numbers(u, self.radii[u].len());
+        if let Some(picks) = self.speed_debuff.get_mut(u) {
+            picks.retain_mut(|p| {
+                if p.0 == slot { return false; }
+                if p.0 > slot { p.0 -= 1; }
+                true
+            });
+        }
         if slot < self.radii[u].len() {
             Rc::make_mut(&mut self.radii)[u].remove(slot);
         }
@@ -1194,18 +1213,27 @@ impl State {
     /// Insert a revived model at `slot` of unit `u`: its radius `r`, and its turn 0 (straight) only
     /// when the unit already carries a turn list.
     pub(crate) fn insert_model_at(&mut self, u: usize, slot: usize, r: f64) {
+        self.keep_model_numbers(u, self.radii[u].len());
+        if let Some(picks) = self.speed_debuff.get_mut(u) {
+            for p in picks.iter_mut().filter(|p| p.0 >= slot) { p.0 += 1; }
+        }
         Rc::make_mut(&mut self.radii)[u].insert(slot, r);
         if let Some(len) = self.base_turns.get(u).map(Vec::len).filter(|&len| len > 0) {
             Rc::make_mut(&mut self.base_turns)[u].insert(slot.min(len), 0.0);
         }
         if let Some(numbers) = self.model_numbers.get_mut(u).filter(|n| !n.is_empty()) {
-            numbers.insert(slot.min(numbers.len()), 0);
+            // Distinguish returned bases for picks while keeping them outside the card's positive numbers.
+            let number = if crate::acts::rule_on(self.command_epoch, crate::acts::PENDING_EPOCH_SPEED_DEBUFF_MODEL) {
+                numbers.iter().copied().min().unwrap_or(0).min(0).saturating_sub(1)
+            } else { 0 };
+            numbers.insert(slot.min(numbers.len()), number);
         }
     }
     /// Clear both per-model lists of unit `u` when it leaves the table.
     pub(crate) fn clear_models(&mut self, u: usize) {
         // Retire the group while the card's model numbers are still slot-aligned (the wounds are gone by now).
         crate::caster_group::sync(self, u, self.command_epoch);
+        if let Some(picks) = self.speed_debuff.get_mut(u) { picks.clear(); }
         Rc::make_mut(&mut self.radii)[u].clear();
         if self.base_turns.get(u).is_some_and(|t| !t.is_empty()) {
             Rc::make_mut(&mut self.base_turns)[u].clear();
@@ -1229,6 +1257,7 @@ impl State {
     /// Permute the first `r` model slots of unit `u` by `perm` (new slot -> old slot), as
     /// `align_restored_slots` does; a non-empty turn list moves with its radii.
     pub(crate) fn permute_models(&mut self, u: usize, r: usize, perm: &[usize]) {
+        crate::returned_gear::reorder(self, u, perm);
         let old_r: Vec<f64> = self.radii[u][..r].to_vec();
         for (new_slot, &old_slot) in perm.iter().take(r).enumerate() {
             Rc::make_mut(&mut self.radii)[u][new_slot] = old_r[old_slot];

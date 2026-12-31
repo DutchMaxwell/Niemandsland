@@ -307,7 +307,7 @@ fn by_hand(st: &State, deg: f64, east: f64) -> (Vec<[f64; 3]>, BlockPose) {
     let centre = [from.centre[0] + east * INCHES_TO_METERS, from.centre[1], from.centre[2]];
     let to = crate::regiment::Block { centre, facing_rad: from.facing_rad + deg.to_radians(), ..from };
     let at = st.positions[0].iter().map(|p| to.to_world(from.to_local(*p))).collect();
-    (at, BlockPose { anchor: to.to_world([0.0, to.half_extents[1]]), facing_rad: to.facing_rad })
+    (at, BlockPose { anchor: to.to_world([0.0, to.half_extents[1]]), facing_rad: to.facing_rad, ranks: None, walk: None })
 }
 
 /// The drop, then End: the table declares Advance at every Start.

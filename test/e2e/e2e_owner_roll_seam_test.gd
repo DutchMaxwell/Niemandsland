@@ -11,6 +11,7 @@ extends GdUnitTestSuite
 
 const E2EBoot := preload("res://test/e2e/e2e_boot.gd")
 const OwnerResendHarness := preload("res://test/support/owner_resend_harness.gd")
+const LeaveSessionHarness := preload("res://test/support/leave_session_harness.gd")
 const GUEST_PEER := 42
 
 var _runner: GdUnitSceneRunner
@@ -52,8 +53,8 @@ func after_test() -> void:
 
 func _fake_session(peer_to_slot: Dictionary, names: Dictionary) -> void:
 	var src := GDScript.new()
-	src.source_code = "extends \"res://scripts/network_manager.gd\"\nvar sent: Array = []\n" \
-		+ "func is_multiplayer_active() -> bool:\n\treturn true\n" \
+	src.source_code = "extends \"res://scripts/network_manager.gd\"\nvar sent: Array = []\nvar active: bool = true\n" \
+		+ "func is_multiplayer_active() -> bool:\n\treturn active\n" \
 		+ "var my_slot: int = 1\n" \
 		+ "func get_my_player_slot() -> int:\n\treturn my_slot\n" \
 		+ "func send_command(type: String, payload: Variant = {}, target_peer: int = 0) -> bool:\n" \
@@ -638,6 +639,40 @@ func _rejoin_into_slot(new_peer: int, slot: int) -> void:
 		await get_tree().process_frame
 
 
+## A lost host link must end the question the guest's table is waiting for at once, not after the 120 s bound.
+func test_a_host_link_loss_releases_the_open_owner_request_at_once(timeout := 120000) -> void:
+	assert_bool(_seam_exists()).is_true()
+	if not _seam_exists():
+		return
+	_fake_session({1: 1, GUEST_PEER: 2}, {GUEST_PEER: "Guest"})
+	var req := await _started_request(1)
+	LeaveSessionHarness.link_lost(_main)
+	await _wait_for_request(0.5)
+	assert_bool(_req_done).override_failure_message(
+		"the host link loss left the question waiting for its timeout").is_true()
+	assert_bool(bool(_req_result.get("done", true))).is_false()
+	assert_bool(_rejoin.is_pending(req)).is_false()
+	await _drain()
+	_end_session()
+
+
+## A guest who ends their session for good ends the open question on this table at once.
+func test_a_guest_session_end_ends_its_open_request(timeout := 120000) -> void:
+	assert_bool(_seam_exists()).is_true()
+	if not _seam_exists():
+		return
+	_fake_session({1: 1, GUEST_PEER: 2}, {GUEST_PEER: "Guest"})
+	var req := await _started_request(GUEST_PEER)
+	_rejoin.route("session_ended", {}, GUEST_PEER)
+	await _wait_for_request(0.5)
+	assert_bool(_req_done).override_failure_message(
+		"the departed owner's question waited for its timeout").is_true()
+	assert_bool(bool(_req_result.get("done", true))).is_false()
+	assert_bool(_rejoin.is_pending(req)).is_false()
+	await _drain()
+	_end_session()
+
+
 ## The request ids on the wire addressed to one peer.
 func _request_ids_to(peer: int) -> Array:
 	var out: Array = []
@@ -815,6 +850,43 @@ func test_a_question_released_for_an_absent_owner_is_cancelled_again_after_the_r
 	_end_session()
 
 
+## A question whose timeout falls while the host's link is down is auto-answered on the host's table,
+## but its card stays on the owner's table: the host keeps the notice and cancels it once on return.
+func test_a_question_that_times_out_during_a_lost_link_is_cancelled_after_the_rejoin(timeout := 120000) -> void:
+	_fake_session({1: 1, GUEST_PEER: 2}, {GUEST_PEER: "Guest"})
+	_rejoin.set_timeout(0.4)
+	_net.connected_peers = Array([GUEST_PEER], TYPE_INT, "", null)
+	var req := await _start_strike_back_question()
+	assert_int(req).is_greater(0)
+	var asked := _requests()
+	assert_int(asked.size()).is_equal(1)
+	var rs := str(((asked[0] as Array)[1] as Dictionary).get("rs", ""))
+	_net.active = false
+	_net.connected_peers.clear()
+	await _settle_requests()
+	await get_tree().create_timer(0.1).timeout
+	assert_bool(_rejoin.is_pending(req)).override_failure_message(
+		"the timed-out request is over on the host").is_false()
+	assert_array(_cancellations()).override_failure_message(
+		"no cancel can reach the owner while the link is down").is_empty()
+	_net.active = true
+	var back := GUEST_PEER + 1
+	await _rejoin_into_slot(back, 2)
+	var again := _cancellations().filter(func(c: Array) -> bool: return int(c[2]) == back)
+	assert_int(again.size()).override_failure_message(
+		"the returning owner must be told once that the timed-out question is over").is_equal(1)
+	if not again.is_empty():
+		assert_int(int((again[0][1] as Dictionary).get("req", 0))).is_equal(req)
+		assert_str(str((again[0][1] as Dictionary).get("rs", ""))).is_equal(rs)
+	var line := "Guard: strike-back choice answered automatically while the link was down - it strikes back"
+	assert_str(_log_text()).contains(line)
+	assert_array(_net.told).contains([line])
+	await _rejoin_into_slot(back + 1, 2)
+	assert_int(_cancellations().filter(func(c: Array) -> bool: return int(c[2]) == back + 1).size()).override_failure_message(
+		"it is said once, not again at every join").is_equal(0)
+	_end_session()
+
+
 ## A kept cancel belongs to its table and its room: once either is gone, a later join hears nothing about it.
 func test_a_kept_cancel_does_not_outlive_its_table_or_room(gone: String,
 		test_parameters := [["table_replaced"], ["new_room"]]) -> void:
@@ -884,6 +956,54 @@ func test_request_cancelled_closes_open_save_card_and_sends_no_stale_reply(timeo
 	assert_int(_rejoin.dice_log_count()).override_failure_message(
 		"a cancelled save card must not roll dice").is_equal(dice_before)
 	_end_session()
+
+
+## A lost guest builds its table anew and its action begins again or ends at the host: nobody waits for this answer any more, and
+## dice thrown for it would count for nothing. The host's question waits for the host's return.
+func test_a_question_closes_when_its_asker_is_lost(asker: int, stays: int, test_parameters := [[GUEST_PEER, 0], [1, 1]]) -> void:
+	_fake_session({1: 1, GUEST_PEER: 2}, {GUEST_PEER: "Guest"})
+	SoloHarness.auto_saves(_main, false)
+	var rq := _save_request(88, _unit(1, "Rifles"))
+	rq["rs"] = "s1"
+	_rejoin.owner_receives(rq, asker)
+	for _i in 6:
+		await get_tree().process_frame
+	assert_int(_cards("incoming fire").size()).override_failure_message("fixture: no card").is_equal(1)
+	var dice_before: int = _rejoin.dice_log_count()
+	_end_session()   # the real net is back: what follows a lost player needs one in the tree
+	_main.network_manager.player_disconnected.emit(asker)
+	for _i in 6:
+		await get_tree().process_frame
+	assert_int(_cards("incoming fire").size()).is_equal(stays)
+	assert_int(_rejoin.dice_log_count()).override_failure_message("a closed card throws dice").is_equal(dice_before)
+	_rejoin.cancel_on_wire(88, "s1", asker)
+	for _i in 6:
+		await get_tree().process_frame
+
+
+## The same for the two questions that cost something: tokens for the cast, and the hits of an attack that is now settled again.
+func test_help_and_parry_close_when_their_asker_is_lost(id: String, ctx: Dictionary, test_parameters := [
+		["boost:u0:u1:0", {"mode": "boost", "caster": "Seer", "spell": "Bolt", "targets": "Foe", "base": 4, "boost": 0}],
+		["parry_pick:u0:u1:melee:strike#1", {"parry": {"blocked": 2, "recommendation": [2], "mark": "m",
+			"groups": [{"count": 3, "sources": ["Swords"]}]}}]]) -> void:
+	_fake_session({1: 1, GUEST_PEER: 2}, {GUEST_PEER: "Guest"})
+	SoloHarness.instant(_main, false)
+	var unit := _unit(1, "Rifles")
+	_rejoin.owner_receives({"req": 89, "rs": "s1", "unit": unit.unit_id, "kind": "choice", "count": 0, "target": 0, "purpose": "",
+		"ask": {"choice": {"id": id, "options": ["0", "1", "2"], "wounds": 0, "ctx": ctx}}}, GUEST_PEER)
+	for _i in 6:
+		await get_tree().process_frame
+	var open := _main.find_children("*", "PromptCard", true, false).filter(func(c: Node) -> bool: return c.visible)
+	assert_int(open.size()).override_failure_message("fixture: no card").is_equal(1)
+	_end_session()
+	_main.network_manager.player_disconnected.emit(GUEST_PEER)
+	for _i in 6:
+		await get_tree().process_frame
+	assert_array(_main.find_children("*", "PromptCard", true, false).filter(func(c: Node) -> bool: return c.visible)) \
+		.override_failure_message("still asked for a player who is gone").is_empty()
+	_rejoin.cancel_on_wire(89, "s1", GUEST_PEER)
+	for _i in 6:
+		await get_tree().process_frame
 
 
 ## A copy of a question that was sent again arrives after its asker has cancelled it, or the cancel overtakes the first copy:

@@ -13,14 +13,14 @@ use super::*;
         // 100" due west OF THE UNIT: the retreat candidate's own dest shape
         let dest = [(30.0 - RETREAT_GOAL_IN) * IN2M, 0.0, 24.0 * IN2M];
         let mut hold = false;
-        let (goal, band) = s10_dest_arms(&statics, &st, 0, ADVANCE, dest, 6.0, &mut hold);
+        let (goal, band) = s10_dest_arms(&statics, &st, 0, ADVANCE, dest, 6.0, &mut hold, 0);
         assert!(!hold);
         assert!((band - 3.75).abs() < 1e-4);
         assert!((goal[0] - (centre[0] as f64 - 20.0 * IN2M)).abs() < 1e-5);
         let mut st2 = st.clone();
         st2.positions[2] = vec![[(30.0 + 23.9) * IN2M, 0.0, 24.0 * IN2M]];
         let mut hold2 = false;
-        let (_, band2) = s10_dest_arms(&statics, &st2, 0, ADVANCE, dest, 6.0, &mut hold2);
+        let (_, band2) = s10_dest_arms(&statics, &st2, 0, ADVANCE, dest, 6.0, &mut hold2, 0);
         assert!(hold2 && band2 == 0.0);
     }
 
@@ -32,12 +32,12 @@ use super::*;
         let (st, statics) = s10_line();
         let marker = st.objectives[0].pos;
         let mut hold = false;
-        let (dest, band) = s10_dest_arms(&statics, &st, 0, RUSH, marker, 12.0, &mut hold);
+        let (dest, band) = s10_dest_arms(&statics, &st, 0, RUSH, marker, 12.0, &mut hold, 0);
         assert!(!hold);
         assert!((band - 5.0).abs() < 1e-4);
         assert_eq!(dest, marker);
         let enemy_centre = [(30.0 + 20.0) * IN2M, 0.0, 24.0 * IN2M];
-        let (_, band_far) = s10_dest_arms(&statics, &st, 0, RUSH, enemy_centre, 12.0, &mut hold);
+        let (_, band_far) = s10_dest_arms(&statics, &st, 0, RUSH, enemy_centre, 12.0, &mut hold, 0);
         assert!((band_far - 12.0).abs() < 1e-4);
     }
 
@@ -80,3 +80,41 @@ use super::*;
         let dx = st.positions[0][0][0] - next.positions[0][0][0];
         assert!((dx / IN2M - 3.75).abs() < 0.05, "moved {} in", dx / IN2M);
     }
+
+    /// From 261 a marker order is not cut to the straight distance: a 12" Rush round a wall's end seizes the marker 6"
+    /// straight ahead (before it, the unit is granted those 6" and stops at the wall). On open ground it ends where it did.
+    #[test]
+    fn a_rush_round_a_wall_end_reaches_its_marker() {
+        use crate::acts::PENDING_EPOCH_WAY_TO_MARKER as WAY;
+        let (mut st, statics) = s10_line();
+        (st.attached, st.attached_to) = (Rc::new(vec![Vec::new(); 4]), Rc::new(vec![None; 4]));
+        let at = |x: f64, z: f64| vec![[x * IN2M, 0.0, z * IN2M]];
+        (st.positions[0], st.positions[1], st.positions[2], st.positions[3]) =
+            (at(0.0, -3.0), at(-20.0, -20.0), at(20.0, -20.0), at(20.0, 20.0));
+        let marker = [0.0, 0.0, 3.0 * IN2M];
+        st.objectives = vec![crate::state::Objective { pos: marker, owner: -1 }];
+        let gap = |walls: Vec<[[f64; 2]; 2]>, epoch| {
+            let board = crate::terrain::Terrain::build(&crate::terrain::PlainTerrain {
+                walls,
+                cell_params: crate::terrain::CellParams {
+                    table_size_feet: [4.0, 4.0],
+                    grid_rotation_degrees: 0.0,
+                    grid_size_inches: 3.0,
+                    inches_to_meters: IN2M,
+                },
+                ..Default::default()
+            });
+            let action = Action { kind: RUSH, unit: "a".into(), dest: Some(marker), shoot: None, charge: None,
+                patient: false, split: None, traced: None, teleport: None };
+            let seams = Seams { movement: true, rules_epoch: epoch, ..Seams::default() };
+            let mut rng = crate::rng::GodotRng::new(0);
+            let next = resolve_stochastic_on_board(&statics, &st, &action, &board, seams, &mut rng).unwrap();
+            let end = next.positions[0][0];
+            (end[0] - marker[0]).hypot(end[2] - marker[2]) / IN2M
+        };
+        let wall = vec![[[-24.0 * IN2M, 0.0], [4.0 * IN2M, 0.0]]];
+        let (before, now) = (gap(wall.clone(), WAY - 1), gap(wall, WAY));
+        assert!(before > 3.0 && now <= 3.0, "ends {now:.2} from the marker, was {before:.2}");
+        assert!((gap(Vec::new(), WAY) - gap(Vec::new(), WAY - 1)).abs() < 1e-3);
+    }
+

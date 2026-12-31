@@ -533,7 +533,7 @@ Sharing game records with the developer will only ever be opt-in and is off by d
 
 ## Tests
 
-gdUnit4: **10,740 test functions** across **1,673 suites** in `test/` and its subfolders (incl. `coherency_checker`,
+gdUnit4: **11,233 test functions** across **1,714 suites** in `test/` and its subfolders (incl. `coherency_checker`,
 `save_manager`, `startup_menu`, `internet_lobby`, `relay_multiplayer_peer`, `network_manager` /
 `network_version_handshake`, `dice_rules`, `player_identity`, the movement/spacing
 suites `separation_checker` / `separation_resolver` / `separation_zone`, `move_ledger` /
@@ -541,7 +541,7 @@ suites `separation_checker` / `separation_resolver` / `separation_zone`, `move_l
 suites — `solo_controller`, `ai_decision` /
 `ai_targeting` / `ai_position` / `ai_round_planner` / `ai_spell`,
 `rules_registry`, `spells_registry`, `terrain_rules`, `sight_fan`, `transport_state` / `transport_embark`, `autosave_controller`). The
-**end-to-end layer** (`test/e2e/`, **580 suites**)
+**end-to-end layer** (`test/e2e/`, **646 suites**)
 boots the real `scenes/main.tscn` and drives the real menu / deployment-gate / click-ownership
 / battle-log-export / AI-path-label flows that unit tests skip. Python: the nml-core-py bindings
 suite (**174 pytest files**) and `relay/` (**108 test functions** across 4 pytest files, 84 in

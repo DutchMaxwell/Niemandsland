@@ -4,6 +4,7 @@ extends RefCounted
 
 
 static func install(main: Node, net: Node) -> void:
+	net.undeployed_seats = main.network_manager.undeployed_seats
 	main.network_manager = net
 	main.save_manager.network_manager = net
 	if main.radial_menu_controller != null:
@@ -103,6 +104,14 @@ static func army_stands(main: Node, seat: int) -> void:
 	net._hand_out_held()
 
 
+static func run_ai_turn(main: Node) -> void:
+	await main._run_solo_ai_turn()
+
+
+static func start_game(main: Node) -> void:
+	main._on_start_game_pressed()
+
+
 static func toast(main: Node) -> String:
 	var t: Label = main._solo_toast as Label
 	return t.text if is_instance_valid(t) and t.visible else ""
@@ -132,6 +141,10 @@ static func set_pick(main: Node, kind: String) -> void:
 static func pick_open(main: Node) -> bool:
 	return not (main._solo_vip_pick.is_empty() and main._solo_secret_pick.is_empty() \
 		and main._solo_relic_drop_active.is_empty() and main._solo_defender_markers_pick.is_empty())
+
+
+static func resize_table(main: Node, size_feet: Vector2) -> void:
+	main._set_table_size(size_feet)
 
 
 static func clear_picks(main: Node) -> void:

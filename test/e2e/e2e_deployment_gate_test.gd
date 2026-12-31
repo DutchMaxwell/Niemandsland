@@ -248,6 +248,33 @@ func test_a_base_just_inside_an_impassable_cell_is_refused_and_never_started_ove
 		.is_false()
 
 
+## A model whose stock profile already carries Tough(9) on a 25 mm base keeps that 25 mm base on the
+## table. The finish passed its raw Tough to the core, which enlarged it to 80 mm and called it forbidden
+## rest while the drop (impossible_rest, the true table base) read the same 25 mm base clear.
+func test_a_stock_tough_base_keeps_its_table_size_at_the_finish(timeout := 120000) -> void:
+	SoloHarness.start(_main)
+	var o: Node3D = _main.terrain_overlay
+	var cell_m := 3.0 * 0.0254   # GRID_SIZE_INCHES
+	o.grid_cells[o.world_to_cell(Vector3(cell_m * 0.5, 0.0, cell_m * 0.5))] = o.TerrainType.CONTAINER
+	var r := 0.0125   # 25 mm round base
+	# Centre 2.5 mm left of the container border: the true base is clear, an 80 mm base reaches in.
+	var keeper := _register(1, "Grail Keeper", Vector3(-r - 0.0025, 0.0, cell_m * 0.5), 1)
+	keeper.unit_properties.merge({
+		"base_size_round": 25, "base_width_mm": 25, "base_depth_mm": 25, "base_is_oval": false,
+		"base_stock_tough": 9,
+	}, true)
+	keeper.models[0].properties = {"tough": 9}
+	_register(2, "Pathfinders", ON_TABLE_2)
+
+	assert_str(DeployRest.of_unit(_main, keeper)) \
+		.override_failure_message("the drop judge enlarged a stock Tough(9) 25 mm base") \
+		.is_empty()
+	var offenders: Array = _main.solo_controller.deploy_finish(true)
+	assert_array(offenders) \
+		.override_failure_message("the finish called the true 25 mm base forbidden rest: %s" % str(offenders)) \
+		.is_empty()
+
+
 ## Acceptance 0.3.16 (stacked drops): seven hand drops landed on top of each other, the core's deployment settlement
 ## reported "overlaps another unit" and the battle began without a word at the table. A human rule break is warned and
 ## allowed (29.11.): the settlement names every unit it leaves illegal, not only forbidden rest. RED on main: no line.

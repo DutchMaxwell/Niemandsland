@@ -82,6 +82,46 @@ pub(crate) const SPEED_DEBUFF: &str = "Speed Debuff";
 pub(crate) const SPEED_DEBUFF_ADVANCE_IN: i64 = -2;
 pub(crate) const SPEED_DEBUFF_RUSH_IN: i64 = -4;
 
+/// Current live slot and persistent model number within this member.
+#[derive(Clone, Copy, Debug, serde::Serialize, serde::Deserialize, PartialEq, Eq)]
+pub struct SpeedDebuff(pub usize, pub i64);
+
+impl State {
+    // When the table supplied no numbers, freeze the initial slot order before a casualty changes it.
+    pub(crate) fn keep_model_numbers(&mut self, u: usize, count: usize) {
+        if !rule_on(self.command_epoch, crate::acts::PENDING_EPOCH_SPEED_DEBUFF_MODEL) { return; }
+        if self.model_numbers.len() <= u { self.model_numbers.resize_with(u + 1, Vec::new); }
+        if self.model_numbers[u].is_empty() {
+            self.model_numbers[u] = (1..=count as i64).collect();
+        }
+    }
+
+    pub(crate) fn movement_change(&self, u: usize, model: usize, epoch: u32) -> crate::model_allowance::Change {
+        if self.has_movement_change(u, epoch) && self.speed_debuff[u].iter().any(|pick| pick.0 == model) {
+            crate::model_allowance::Change { advance: SPEED_DEBUFF_ADVANCE_IN, rush: SPEED_DEBUFF_RUSH_IN }
+        } else {
+            Default::default()
+        }
+    }
+
+    pub(crate) fn has_movement_change(&self, u: usize, epoch: u32) -> bool {
+        rule_on(epoch, crate::acts::PENDING_EPOCH_SPEED_DEBUFF_MODEL) && self.speed_debuff.get(u).is_some_and(|row| !row.is_empty())
+    }
+
+    pub fn mark_speed_debuff(&mut self, u: usize, pick: SpeedDebuff) {
+        if !rule_on(self.command_epoch, crate::acts::PENDING_EPOCH_SPEED_DEBUFF_MODEL)
+            || pick.0 >= self.wounds[u].len() || self.wounds[u][pick.0] <= 0
+            || self.speed_model_number(u, pick.0) != pick.1 { return; }
+        self.keep_model_numbers(u, self.wounds[u].len());
+        if self.speed_debuff.len() <= u { self.speed_debuff.resize_with(u + 1, Vec::new); }
+        if !self.speed_debuff[u].contains(&pick) { self.speed_debuff[u].push(pick); }
+    }
+
+    pub(crate) fn speed_model_number(&self, u: usize, slot: usize) -> i64 {
+        self.model_numbers.get(u).and_then(|n| n.get(slot)).copied().unwrap_or(slot as i64 + 1)
+    }
+}
+
 impl LiveMod {
     /// Older records and joined targets carry a Slow grant instead.
     pub(crate) fn speed_debuff(&self) -> bool {

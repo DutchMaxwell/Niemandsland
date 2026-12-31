@@ -129,8 +129,10 @@ pub(super) const SURPRISE_ATTACK: &str = "Surprise Attack";
 pub(super) fn one_of(tray: &mut Tray, next: &State, seams: Seams, bearer: usize, rule: &str, keys: &[String]) -> (Option<usize>, &'static str) {
     let key = next.roster.keys[bearer].clone();
     let id = format!("tag_target:{key}:{rule}");
-    if keys.len() < 2 || !rule_on(seams.rules_epoch, crate::acts::EPOCH_199_MARK_GRANTS)
-        || !tray.feed().is_some_and(|f| f.free_choices.iter().any(|c| c.id == id))
+    // A submitted model answer must still match if a casualty or a move has shrunk the list.
+    if !rule_on(seams.rules_epoch, crate::acts::EPOCH_199_MARK_GRANTS)
+        || !tray.feed().is_some_and(|f| f.free_choices.iter().any(|c| c.id == id
+            && (keys.len() >= 2 || speed_debuff::by_model(rule, seams.rules_epoch) && c.answer.is_some())))
     {
         return (None, "");
     }

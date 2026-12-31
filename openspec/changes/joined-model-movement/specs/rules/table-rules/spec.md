@@ -170,6 +170,16 @@ melee only. A positive step SHALL spend the same use across all five. Others sta
 - **WHEN** a squad bearer of Hit & Run survives melee with an unused move and its Hero has no such rule
 - **THEN** that bearer can take a coherent step of up to 3 inches while the Hero stays fixed
 
+### Requirement: A strike while moving counts as shooting
+From rules epoch 249 an attack with Crossing Strike SHALL count as shooting for the step after shooting
+in Grimdark Future, Firefight, Age of Fantasy, Skirmish and Regiments, a miss too, for a plain unit as
+well as for the bearer in a joined unit. A move that crosses nobody SHALL give nothing. With a shot in
+the same activation it SHALL still be one step.
+
+#### Scenario: A flyer fires at nobody
+- **WHEN** a unit with Crossing Strike and Harassing rushes over an enemy and declares no shot
+- **THEN** it may take its step of 3 inches once
+
 ### Requirement: Action and travel remain distinguishable in a joined unit
 From rules epoch 248 in Grimdark Future and Age of Fantasy, a joined unit SHALL retain its declared
 action and count as moved this round as soon as any member actually moves. A model's own travel
@@ -205,7 +215,7 @@ In Grimdark Future and Age of Fantasy a joined unit SHALL replay its previous or
 rules epoch 248 and previous extra moves below 249 byte for byte, including random draws and the log.
 The pending constants are 248 (`PENDING_EPOCH_JOINED_MOVEMENT`), 249 (`PENDING_EPOCH_JOINED_EXTRA_MOVES`)
 and 250 (`PENDING_EPOCH_BOUNDING_ON_HOLD`). Earlier recordings SHALL retain their activation gates.
-Firefight, Skirmish and Regiments SHALL remain unchanged.
+Outside this strike rule Firefight, Skirmish and Regiments SHALL remain unchanged.
 
 #### Scenario: A recording between the changes
 - **WHEN** a recording at epoch 248 contains a Rush and an activation move

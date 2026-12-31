@@ -781,9 +781,11 @@ func set_loose_model_dead(node: Node3D, player_id: int, dead: bool, unit_id: Str
 	node.visible = true
 	if node is CollisionObject3D:
 		node.collision_layer = MINIATURE_COLLISION_LAYER  # stays clickable for revive
+	if object_manager != null and object_manager.has_method("end_glide"):
+		object_manager.end_glide(node)
 	if dead:
 		if not node.has_meta("revive_transform"):
-			node.set_meta("revive_transform", node.global_transform)
+			node.set_meta("revive_transform", Transform3D(node.global_basis, object_manager.rest_of(node)) if object_manager != null and object_manager.has_method("rest_of") else node.global_transform)
 		_desaturate_model(node)
 		var slot := _claim_dead_slot(player_id, node, unit_id, forced_slot)
 		if slot != Vector3.ZERO:
@@ -1904,7 +1906,8 @@ func _create_unit_model(unit: OPRApiClient.OPRUnit, player_color: Color, name_su
 			var aabb = _get_model_aabb(glb_instance)
 			var tough := visual_tough(_get_tough_value(unit), unit.game_system)
 			var entry_fit_scale: float = model_library.fit_scale(faction_folder, glb_name) if model_library != null else 1.0
-			var fit = _compute_model_fit(aabb, natural_base_long_mm, tough, hover_lift, natural_base_short_mm, fit_to_base, _get_body_aabb(glb_instance), is_mount, entry_fit_scale)
+			var true_size := model_library != null and model_library.true_size(faction_folder, glb_name)
+			var fit = _compute_model_fit(aabb, natural_base_long_mm, tough, hover_lift, natural_base_short_mm, fit_to_base, _get_body_aabb(glb_instance), is_mount, entry_fit_scale, true_size)
 			var final_scale = fit.scale
 
 			glb_instance.scale = Vector3(final_scale, final_scale, final_scale)
@@ -2093,7 +2096,8 @@ func create_model_from_properties(props: Dictionary, model_tough: int = 0, glb_n
 			var aabb = _get_model_aabb(glb_instance)
 			var tough := visual_tough(_get_tough_value_from_rules(props.get("special_rules", [])), str(props.get("game_system", "")))
 			var entry_fit_scale: float = model_library.fit_scale(faction_folder, glb_name) if model_library != null else 1.0
-			var fit = _compute_model_fit(aabb, natural_base_long_mm, tough, hover_lift, natural_base_short_mm, fit_to_base, _get_body_aabb(glb_instance), is_mount, entry_fit_scale)
+			var true_size := model_library != null and model_library.true_size(faction_folder, glb_name)
+			var fit = _compute_model_fit(aabb, natural_base_long_mm, tough, hover_lift, natural_base_short_mm, fit_to_base, _get_body_aabb(glb_instance), is_mount, entry_fit_scale, true_size)
 			var final_scale = fit.scale
 
 			glb_instance.scale = Vector3(final_scale, final_scale, final_scale)
@@ -3147,6 +3151,8 @@ func _apply_manifest_base_overrides(army: OPRApiClient.OPRArmy) -> void:
 ## fit_scale: optional per-entry manifest multiplier (default 1.0) applied MULTIPLICATIVELY to the
 ## computed scale on every path (grounding recomputed after) — a deliberate artistic size correction
 ## (first user: scarab swarms at 0.5, whose base-fitted mound reads too large).
+## true_size: the manifest says the figure was built in real millimetres: scale 1 before fit_scale, so neither the height
+## target (Tough), the base stretch nor the footprint cap applies; it may overhang its base.
 ## Returns { "scale": float, "y_offset": float, "height": float }.
 ## #1891: moves the visible figure (`glb`, the wrapper's child) by the `ModelLibrary.VISUAL_CENTRE_OFFSET_MM` row of the
 ## key it resolves to, turned with the figure's own yaw; the wrapper (the model's position for every rule) does not move.
@@ -3158,7 +3164,7 @@ static func apply_visual_centre(glb: Node3D, library: ModelLibrary, faction: Str
 		glb.position += Basis(Vector3.UP, glb.rotation.y) * off
 
 
-func _compute_model_fit(aabb: AABB, base_long_mm: int, tough: int, hover_lift_m: float, base_short_mm: int = -1, fit_to_base: bool = false, body_aabb: AABB = AABB(), is_mount: bool = false, fit_scale: float = 1.0) -> Dictionary:
+func _compute_model_fit(aabb: AABB, base_long_mm: int, tough: int, hover_lift_m: float, base_short_mm: int = -1, fit_to_base: bool = false, body_aabb: AABB = AABB(), is_mount: bool = false, fit_scale: float = 1.0, true_size: bool = false) -> Dictionary:
 	# Contract v1.2: when the GLB carries a named `body` node, the BODY box drives HEIGHT **and the
 	# horizontal footprint cap** — composed parts (a banner pole, a raised great weapon, a protruding
 	# bow) can neither shrink the body nor change the model's scale. Measuring the cap on the COMBINED
@@ -3216,6 +3222,8 @@ func _compute_model_fit(aabb: AABB, base_long_mm: int, tough: int, hover_lift_m:
 	# Rider mode: the rider-constant scale is EXACT — the footprint never caps it (the mount's size
 	# follows the model's own proportions); the >2.5x warning below is the only footprint guard.
 	var final_scale: float = height_scale if rider_mode else min(height_scale, footprint_scale)
+	if true_size:
+		final_scale = 1.0
 	# Optional per-entry manifest correction (default 1.0): multiplicative, AFTER the normal fit, so
 	# grounding and heights below are recomputed from the corrected scale.
 	if fit_scale > 0.0 and fit_scale != 1.0:
@@ -3224,7 +3232,7 @@ func _compute_model_fit(aabb: AABB, base_long_mm: int, tough: int, hover_lift_m:
 	# Defensive: a composed mount is rider-normalized, so its footprint should land near its base. If
 	# the scale still spills the COMBINED footprint far over the base (a mis-authored / non-normalized
 	# comp), warn rather than silently ship a table-filling regression.
-	if (is_mount or rider_mode) and max(aabb.size.x, aabb.size.z) * final_scale > base_long_mm * 0.001 * 2.5:
+	if not true_size and (is_mount or rider_mode) and max(aabb.size.x, aabb.size.z) * final_scale > base_long_mm * 0.001 * 2.5:
 		push_warning("OPRArmyManager: mounted model footprint %.3fm exceeds base %dmm by >2.5x (rider-constant fit)" % [max(aabb.size.x, aabb.size.z) * final_scale, base_long_mm])
 
 	# Feet on the base top (the base is 3mm tall); Aircraft additionally sit on a flight stand (lift).

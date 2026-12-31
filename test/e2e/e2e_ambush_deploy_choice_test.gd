@@ -37,7 +37,7 @@ func test_deploying_an_ambush_unit_is_choosing_not_to_ambush() -> void:
 	(held.models[0] as ModelInstance).model_index = 0
 	held.unit_properties["ambush_reserve"] = true
 	_main.opr_army_manager.game_units[held.unit_id] = held
-	var placed: Array = _main._solo_deploy_newly_placed_human()
+	var placed: Array = preload("res://test/support/coop_online_r3_facade.gd").newly_placed_all(_main)
 	assert_bool(placed.has(tank)).is_true()
 	assert_bool(bool(tank.unit_properties.get("ambush_reserve", true))).is_false()
 	assert_bool(placed.has(held)).is_false()

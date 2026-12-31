@@ -53,7 +53,7 @@ fn each_name_is_rolled_once_for_its_bearers() {
             let plus = if name == "Bounding" { 1.0 } else { 0.0 };
             let (both, lines, faces) = rolled(system, book, &[name], &[name], seed);
             assert_eq!((both, faces.len()), ([faces[0] as f64 + plus; 2], 1), "{name}: one die for the two of them");
-            assert_eq!(lines, ["a", "ah"].map(|who| format!("{name}: {who} +{:.0}\" on every move band this activation", both[0])));
+            assert_eq!(lines, [format!("{name}: a +{0:.0}\", ah +{0:.0}\" on every move band this activation", both[0])]);
             for bearer in [0, 1] {
                 let (squad, hero): (&[&str], &[&str]) = if bearer == 0 { (&[name], &[]) } else { (&[], &[name]) };
                 let (one, lines, faces) = rolled(system, book, squad, hero, seed);
@@ -189,6 +189,33 @@ fn a_paid_start_is_not_rolled_again() {
     }
 }
 
+/// The same for a unit by itself, read off the way it goes: the table's inches are in the band, and where the player let the roll
+/// be the core adds none of its own.
+#[test]
+fn a_paid_start_moves_the_unit_by_the_tables_inches_alone() {
+    for kind in [ADVANCE, RUSH] {
+        let went = |rule: bool, paid: f64| {
+            let (mut st, mut statics) = unit("gf", "wolf_brothers", &[], &[], 1, 30.0, NEW);
+            Rc::make_mut(&mut st.attached)[0].clear();
+            statics[0].bounding_place = rule.then(|| PlaceSpec { name: "Bounding".into(), dice: 1, plus: 1.0 });
+            let mut action = buff_action(None);
+            (action.kind, action.traced) = (kind, (paid > 0.0).then(|| StartInches::from(paid).traced()));
+            action.dest = Some([0.0, 0.0, -90.0 * IN2M]);
+            let mut tray = Tray::supplied_with(vec![], true);
+            tray.pay(true, true, true, [0, 0]);
+            let (next, _) = resolve_stochastic_tray_on_board(&statics, &st, &action, &super::lent_moves::open_ground(), seams(NEW), &mut GodotRng::new(3), &mut tray).unwrap();
+            let way = crate::geom::sub(crate::geom::centre(&next.positions[0]), crate::geom::centre(&st.positions[0]));
+            f64::from(crate::geom::length(way)) / IN2M
+        };
+        let band = went(false, 0.0);
+        assert!(band > 4.0, "kind {kind}: the unit moves: {band}");
+        for paid in [0.0, 3.0] {
+            let far = went(true, paid);
+            assert!((far - band - paid).abs() < 0.05, "kind {kind}, paid {paid}: {far} against a band of {band}");
+        }
+    }
+}
+
 /// Rolls handed over by unit key count where the members roll for themselves, and only there: elsewhere the one number is everybody's. A Hero
 /// whose squad falls after the roll keeps his inches.
 #[test]
@@ -234,15 +261,37 @@ fn a_recorded_roll_and_a_step_name_the_rule_of_their_bearer() {
 
 /// How far a player may draw a charge: as far as the member who goes furthest, and one epoch below as far as the one roll takes everybody.
 #[test]
-fn a_charge_is_drawn_as_far_as_its_furthest_member_goes() {
+fn a_charge_is_drawn_for_each_member_as_far_as_he_goes() {
     let board = super::lent_moves::open_ground();
-    let most = |st: &State, statics: &[UnitStatic], inches: StartInches, epoch: u32| crate::activation::charge_most(statics, st, 0, inches, seams(epoch), &board);
+    let most = |st: &State, statics: &[UnitStatic], u: usize, inches: StartInches, epoch: u32| crate::activation::charge_most(statics, st, u, inches, seams(epoch), &board);
     for own in [[2.0, 0.0], [0.0, 2.0], [1.0, 2.0], [2.0, 1.0]] {
         let (st, statics) = unit("gf", "wolf_brothers", &["Nimble"], &["Wolfborn"], 1, 30.0, NEW);
-        assert_eq!(most(&st, &statics, keyed(&st, own), NEW), 14.0, "{own:?}");
+        assert_eq!([0, 1].map(|u| most(&st, &statics, u, keyed(&st, own), NEW)), own.map(|inches| 12.0 + inches), "{own:?}");
     }
     let (st, statics) = unit("gf", "wolf_brothers", &["Nimble"], &[], 1, 30.0, NEW - 1);
-    assert_eq!((most(&st, &statics, 2.0.into(), NEW - 1), most(&st, &statics, 0.0.into(), NEW - 1)), (14.0, 12.0));
+    assert_eq!((most(&st, &statics, 0, 2.0.into(), NEW - 1), most(&st, &statics, 0, 0.0.into(), NEW - 1)), (14.0, 12.0));
+}
+
+/// A recorded start: from 249 each bearer's keyed inches, one number only for the squad; before that keys say nothing and one number holds for both.
+#[test]
+fn a_recorded_start_replays_each_bearer_from_the_epoch_on() {
+    let replayed = |epoch: u32, traced: Vec<crate::io::TracedRoll>| {
+        let (st, statics) = unit("gf", "wolf_brothers", &["Nimble"], &["Wolfborn"], 1, 30.0, epoch);
+        let mut action = buff_action(None);
+        (action.kind, action.dest, action.traced) = (ADVANCE, Some([25.0 * IN2M, 0.0, 0.0]), Some(traced));
+        let (after, shot) = resolve_stochastic_tray_on_board(&statics, &st, &action, &super::lent_moves::open_ground(), seams(epoch), &mut GodotRng::new(3), &mut Tray::seeded(9)).unwrap();
+        let far = [0, 1].map(|u| st.positions[u].iter().zip(&after.positions[u]).map(|(a, b)| (b[0] - a[0]).hypot(b[2] - a[2]) / IN2M).fold(0.0, f64::max)).into_iter().fold(0.0, f64::max);
+        (far, shot.log)
+    };
+    let keyed_rolls = keyed(&unit("gf", "wolf_brothers", &["Nimble"], &["Wolfborn"], 1, 30.0, NEW).0, [1.0, 2.0]).traced();
+    let (far, log) = replayed(NEW, keyed_rolls.clone());
+    assert!((far - 7.0).abs() < 0.1 && log.iter().any(|l| l.starts_with("Nimble: a — +1")) && log.iter().any(|l| l.starts_with("Wolfborn: ah — +2")), "249 keyed: {far}, {log:?}");
+    let (far, log) = replayed(NEW - 1, keyed_rolls);
+    assert!((far - 6.0).abs() < 0.1 && log.iter().all(|l| !l.contains("every move band")), "248 keys: {far}, {log:?}");
+    let (far, log) = replayed(NEW - 1, StartInches::from(2.0).traced());
+    assert!((far - 8.0).abs() < 0.1 && log.iter().any(|l| l.starts_with("Bounding: a — +2")), "248 number: {far}, {log:?}");
+    let (far, _) = replayed(NEW, StartInches::from(2.0).traced());
+    assert!((far - 6.0).abs() < 0.1, "249 number: {far}");
 }
 
 /// Below the epoch the squad's roll is everybody's and the Hero's rule rolls nothing; a unit without a Hero, or with a fallen one, is the same on both sides.

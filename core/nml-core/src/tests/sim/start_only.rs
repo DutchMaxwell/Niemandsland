@@ -42,7 +42,7 @@ const LINE_JOINED: &str = "Reanimation: Rean does not reanimate — a joined mod
 
 /// Unit "a" (side 0): `n` models of Tough(`tough`) with Reanimation at 5+; the first `wounds.len()` stand in a row along +X (1.5 in
 /// apart, 32 mm bases) with those wounds, the rest fell. Units "ah", "b" and "bh" stand far away and are not joined ("b", "bh" are the foe).
-fn carrier(n: usize, tough: i64, wounds: &[i64]) -> (State, Vec<UnitStatic>) {
+pub(super) fn carrier(n: usize, tough: i64, wounds: &[i64]) -> (State, Vec<UnitStatic>) {
     let mut st = four_unit_line();
     let mut rean = st.profiles.list[0].clone();
     rean.wounds_max = vec![tough; n];
@@ -75,7 +75,7 @@ fn join_bare_hero(st: &mut State, statics: &mut Vec<UnitStatic>) {
     statics.push(UnitStatic { name: "hero".into(), ..Default::default() });
 }
 
-fn ask_with(st: &State, statics: &[UnitStatic], seams: Seams, t: &[Input]) -> ActStep {
+pub(super) fn ask_with(st: &State, statics: &[UnitStatic], seams: Seams, t: &[Input]) -> ActStep {
     step_activation(statics, st, "a", &crate::terrain::Terrain::default(), seams, t, true)
 }
 
@@ -102,14 +102,15 @@ fn texts(lines: &[crate::logline::LogLine]) -> Vec<&str> {
 #[test]
 fn a_start_asks_the_pool_and_restores() {
     let (st, statics) = carrier(5, 2, &[2, 1, 2]);
-    let ActStep::NeedRoll { index, faces, kind, count, target, owner_key, lines, .. } = ask(&st, &statics, &[Input::Begin, Input::Start]) else {
+    let ActStep::NeedRoll { index, faces, kind, count, target, owner_key, lines, line_casters, .. } = ask(&st, &statics, &[Input::Begin, Input::Start]) else {
         panic!("the pool first")
     };
     assert_eq!((index, faces, kind, count, target, owner_key.as_str()), (0, 5, "reanimation", 5, 5, "a"));
-    assert!(lines.is_empty(), "{lines:?}");
-    let ActStep::Done { state, lines, landings, unported, revived: ids, reanimation_skip: None, volley_fired: false, speed_move: None } = ask(&st, &statics, &[Input::Begin, Input::Start, pool_faces()]) else {
+    assert!(lines.is_empty() && line_casters.is_empty(), "{lines:?}");
+    let ActStep::Done { state, lines, line_casters, landings, unported, revived: ids, reanimation_skip: None, volley_fired: false, speed_move: None, .. } = ask(&st, &statics, &[Input::Begin, Input::Start, pool_faces()]) else {
         panic!("done on the pool's faces")
     };
+    assert_eq!(line_casters.len(), lines.len());
     assert_eq!(texts(&lines), ["Reanimation: Rean rolls 5 dice (5) — 3 success(es)", "Reanimation: 1 model restored (1 wound(s) back)",
         "Reanimation: 1 model restored (1 wound(s) back)"]);
     assert!(landings.is_empty() && unported.is_empty());
@@ -405,11 +406,12 @@ const BACK_2: &str = "Reanimation: 1 model restored (2 wound(s) back)";
 #[test]
 fn the_owner_is_asked_only_when_it_matters() {
     let (st, statics) = carrier(5, 2, &[2, 1, 2]);
-    let ActStep::NeedChoice { id, options, owner, lines, landings, .. } = start_with(&st, &statics, &[6, 5, 6, 1, 2], Some("")) else {
+    let ActStep::NeedChoice { id, options, owner, lines, line_casters, landings, .. } = start_with(&st, &statics, &[6, 5, 6, 1, 2], Some("")) else {
         panic!("asked")
     };
     assert_eq!((id.as_str(), owner.as_str()), ("reanimation:a", "a"));
     assert_eq!(options, ["slot:a:1", "dead:a:0", "dead:a:1"]);
+    assert_eq!(line_casters.len(), lines.len());
     assert_eq!((texts(&lines), landings.len()), (vec![ROLL_3], 0));
     // Successes for every candidate, or one candidate only: nothing to choose, so an ask is done automatically and an answer refused.
     let (all, _) = done(start_with(&st, &statics, &[6, 6, 6, 6, 6], Some("")));

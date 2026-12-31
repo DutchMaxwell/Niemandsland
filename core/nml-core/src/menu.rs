@@ -449,7 +449,7 @@ fn advance_objective_shoot(
     })?;
     let (dx, dz) = (obj.pos[0] - cx, obj.pos[2] - cz);
     let dist_in = dx.hypot(dz) / IN2M;
-    let (advance_in, _) = crate::sim::live_bands_of(statics, state, unit);
+    let advance_in = crate::sim::estimated_advance_in(statics, state, unit);
     let step_in = advance_in.min(dist_in - OBJ_STOP_IN);
     if step_in < 0.5 {
         return None;
@@ -483,9 +483,8 @@ fn advance_objective_shoot(
 ///
 /// Sight is NOT re-probed at the destination: `sees`/`los_pairs` are recorded
 /// per unit PAIR, not per point, so the post-advance answer does not exist in
-/// the state. The advance band is the LIVE one (`sim::live_bands_of`): the
-/// state's own `bands[i].advance` plus the granted solo family's delta, the
-/// band the real move spends. The GDScript adds
+/// the state. The estimated Advance includes grants and any model penalty
+/// on the next move (`sim::estimated_advance_in`). The GDScript adds
 /// `max_activation_advance_bonus_in` (Bounding/Quick/Teleport) on
 /// top, which this crate does not model at all; the effect is a slightly
 /// TIGHTER gate than the table's, i.e. this never offers a shot the GDScript
@@ -507,10 +506,7 @@ pub fn advance_shoots(
     rules_epoch: u32,
 ) -> Vec<usize> {
     let us = &statics[state.roster.profile[i]];
-    // evmove — the LIVE advance band: the state's own static band plus the
-    // granted solo family's delta (`sim::live_bands_of`, quiet), so the
-    // optimistic gap prices the granted band the real move will spend.
-    let (advance_in, _) = crate::sim::live_bands_of(statics, state, i);
+    let advance_in = crate::sim::estimated_advance_in(statics, state, i);
     let mut out = Vec::new();
     for e in enemy_keys(state, i) {
         if !offers_shot(state, us, i, e, tuning) {
@@ -743,6 +739,10 @@ pub fn best_charge(
 fn charge_paths_blocked(state: &State, terrain: &Terrain, statics: &[UnitStatic], ix: &crate::mv::reach::ReachIndex, i: usize, e: usize) -> bool {
     let epoch = statics.get(state.roster.profile[i]).map_or(0, |s| s.rules_epoch);
     let members = crate::model_allowance::members(state, i, epoch);
+    // A group path omits which model has the shorter allowance. Ask the contact planner on the live board.
+    if crate::model_allowance::varies(state, i, state.command_epoch) {
+        return !charge_executes_at(state, terrain, statics, i, e, state.command_epoch);
+    }
     // The disc index cannot pick the closest pair or the contact point of a turned oval.
     if rule_on(state.command_epoch, crate::acts::PENDING_EPOCH_TURNED_OVAL_BASE)
         && members.iter().chain([&e]).any(|&u| matches!(state.base_shape(u), geom::BaseShape::Oval { .. }))
@@ -830,7 +830,7 @@ pub(crate) fn charge_executes_at(
     if !rule_on(epoch, EPOCH_73_V36) || !terrain.is_valid() {
         return true;
     }
-    let band = crate::model_allowance::charge_band(state, i, epoch, |m| crate::gate::own_charge_in(state, statics, Some(terrain), m, e));
+    let band = crate::gate::planned_charge(state, statics, Some(terrain), i, e, epoch);
     crate::mv::step::MoveRules { rules_epoch: epoch }.charge_reaches_contact(state, terrain, i, e, band, true)
 }
 

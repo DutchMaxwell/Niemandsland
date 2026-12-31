@@ -232,9 +232,7 @@ static func _living_centre(u: GameUnit) -> Variant:
 const TWO_BEARERS_EPOCH := 104
 ## Mirror of the core's `PENDING_EPOCH_TURNED_OVAL_BASE`: oval base turns are captured from this epoch on.
 const TURNED_OVAL_BASE_EPOCH := 240
-## Mirror of the core's `PENDING_EPOCH_CASTER_GROUP`: the card's model numbers are captured from this epoch on.
-const CASTER_GROUP_NUMBERS_EPOCH := 246
-
+const SPEED_DEBUFF_EPOCH := 247
 
 ## KIT-BEARER-NAME: the index in `u.models` of the model carrying `rule` (Banner or Musician) - the first whose equipment
 ## holds it, else the last model.
@@ -307,9 +305,9 @@ static func _stamp_los(units: Dictionary, los_of: Callable, key: Variant) -> voi
 ## (GF/AoF v3.5.1 p.5): its reserve and transport state, joins, Aircraft flag and per standing model the node, place, facing and
 ## base. Compared by value (a Dictionary key), so two different boards never share answers. Plain values only: a
 ## Callable kept in a static outlives its script at shutdown and corrupts the heap (`los_env` holds ids, no Callables).
-static func _los_key(army: OPRArmyManager, los_of: Callable, los_env: Variant) -> Array:
+static func _los_key(army: OPRArmyManager, los_of: Callable, los_env: Variant, coop: bool = false, ai_slots: Array = []) -> Array:
 	var board: Array = [los_of.get_object_id(), los_of.get_method(), los_of.hash(), los_env, AiActRecorder.rules_epoch,
-		army.get_instance_id()]
+		army.get_instance_id(), coop, ai_slots.duplicate()]
 	for uid in army.game_units:
 		var u: GameUnit = army.game_units[uid]
 		var host: Variant = u.get_attached_to()
@@ -339,8 +337,9 @@ static func capture(army: OPRArmyManager, objectives_provider: Callable = Callab
 		var wounds: Array = []
 		var radii: Array = []
 		var base_turns: Array = []
-		var model_numbers: Array = []   # Caster Group: card's 1-based model numbers, slot-aligned with wounds
-		var collect_numbers := AiActRecorder.rules_epoch >= CASTER_GROUP_NUMBERS_EPOCH and u.has_special_rule("Caster Group")
+		var model_numbers: Array = []   # Card numbers (from 1), slot-aligned with wounds
+		var track_models := AiActRecorder.rules_epoch >= SPEED_DEBUFF_EPOCH
+		var collect_numbers := track_models or u.caster_group_eligible()
 		var kits: Array = []   # tray-exact S2: one _model_kit per living model, aligned with positions
 		# Arrivals S1: a unit still on the tray (Ambush reserve) enters the
 		# snapshot DORMANT — zero table presence (alive=0, so every existing
@@ -441,8 +440,16 @@ static func capture(army: OPRArmyManager, objectives_provider: Callable = Callab
 			var musician := _command_bearer(u, "Musician") if named else bearer
 			if kit.has("Banner") and kit.has("Musician") and musician != bearer:
 				units[uid]["cmd_musician"] = _bearer_slot(u, musician)
-		if not dormant and not model_numbers.is_empty() and u.caster_group_eligible():
+		if not dormant and not model_numbers.is_empty() and (track_models or u.caster_group_eligible()):
 			units[uid]["model_numbers"] = model_numbers
+			if track_models and u.unit_properties.has("speed_debuff"):
+				units[uid]["speed_debuff"] = u.live_speed_marks(model_numbers)
+		if not dormant and u.caster_group_eligible():
+			var bearer := CasterGroupPick.bearer_slot(u)
+			if bearer >= 0:
+				units[uid]["caster_bearer"] = bearer
+			if u.caster_group_committed():
+				units[uid]["caster_committed"] = true
 		if dormant:
 			var du: Dictionary = units[uid]
 			du["dormant"] = true
@@ -473,7 +480,7 @@ static func capture(army: OPRArmyManager, objectives_provider: Callable = Callab
 		(units[by_sel[key]]["attached"] as Array).append(k)
 	_stamp_hero_aura(units)
 	if los_of.is_valid():
-		_stamp_los(units, los_of, null if los_env == null else _los_key(army, los_of, los_env))
+		_stamp_los(units, los_of, null if los_env == null else _los_key(army, los_of, los_env, coop, ai_slots))
 	var objectives: Array = []
 	if objectives_provider.is_valid():
 		var objs: Variant = objectives_provider.call()
@@ -504,11 +511,11 @@ static func capture(army: OPRArmyManager, objectives_provider: Callable = Callab
 		# destruction state, or they optimise a mission that no longer exists.
 		var mm: Array = []
 		for mk in SoloController.mission_markers:
-			mm.append(mask_secret_for((mk as Dictionary).duplicate(), viewer))
+			mm.append(mask_secret_for((mk as Dictionary).duplicate(), viewer, coop, ai_slots))
 		state["markers_meta"] = mm
 		state["destroy_seq"] = [int(SoloController.mission_destroy_seq[0])]
 	if not SoloController.mission_roles.is_empty():   # D2a: absent for every roles-less mission
-		state["attacker"] = int(SoloController.mission_roles["attacker"])
+		state["attacker"] = TeamSides.side_for(int(SoloController.mission_roles["attacker"]), coop, ai_slots)
 	if terrain_at.is_valid():   # absent key = pre-T2b snapshot, byte-identical
 		state["terrain_at"] = terrain_at
 	return state
@@ -518,8 +525,8 @@ static func capture(army: OPRArmyManager, objectives_provider: Callable = Callab
 ## `secret` kind goes, and so do `carry` / `carried_by`, which only the relic carries and would give
 ## it away. `revealed: false` stays, so a viewer can still tell "a marker I know nothing about".
 ## `viewer` 0 (the default) = no viewing seat, nothing is masked.
-static func mask_secret_for(mk: Dictionary, viewer: int) -> Dictionary:
-	if viewer == 0 or int(SoloController.mission_roles.get("attacker", 0)) != viewer:
+static func mask_secret_for(mk: Dictionary, viewer: int, coop: bool = false, ai_slots: Array = []) -> Dictionary:
+	if viewer == 0 or TeamSides.side_for(int(SoloController.mission_roles.get("attacker", 0)), coop, ai_slots) != TeamSides.side_for(viewer, coop, ai_slots):
 		return mk
 	if mk.has("secret") and not bool(mk.get("revealed", false)):
 		mk.erase("secret")
@@ -542,7 +549,8 @@ const _UNIT_DYNAMIC := ["alive", "wounds", "radii", "base_turns", "in_cover", "s
 	"kits",   # tray-exact S2: casualty_order's per-model read, aligned with positions (io.rs PlainKit)
 	"cmd_bearer",   # ruling D16: the command-group bearer's slot, -1 = killed (io.rs `cmd_bearer`)
 	"cmd_musician", "carried_rules",   # KIT-BEARER-NAME: the Musician's own slot; rule -> item carriers at the start (io.rs)
-	"model_numbers"]   # Caster Group: card's 1-based model numbers, slot-aligned with positions (io.rs)
+	"caster_bearer", "caster_committed",   # the Caster Group bearer's live slot (-1 cleared) and first-cast lock
+	"speed_debuff", "model_numbers"]   # Live slots and stable card numbers
 ## `with_profile` false skips the per-unit STATIC profile (identical on every
 ## node of one game — a recorder that already wrote it once, e.g. NML-1073's
 ## nodes.jsonl header line, passes false to save the recompute AND the bytes).

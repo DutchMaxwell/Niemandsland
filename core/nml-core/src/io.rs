@@ -239,6 +239,8 @@ pub(crate) struct PlainUnit {
     /// Caster Group: the card's model numbers (1-based) slot-aligned with `positions`; absent = none supplied.
     #[serde(default)]
     model_numbers: Vec<i64>,
+    #[serde(default)]
+    speed_debuff: Vec<crate::mods::SpeedDebuff>,
     /// `State::carried_rules`; absent = counted off the kits (a game's first state), none without kits.
     #[serde(default)]
     carried_rules: std::collections::BTreeMap<String, i64>,
@@ -1255,8 +1257,10 @@ pub(crate) fn state_of(
         caster_bearer: Vec::with_capacity(n),
         caster_committed: Vec::with_capacity(n),
         model_numbers: Vec::with_capacity(n),
+        speed_debuff: Vec::new(),
         bearers: Vec::with_capacity(n),
         carried_rules: Vec::with_capacity(n),
+        outfits: Rc::default(),
         regiment: Vec::new(),
         mods: Vec::with_capacity(n),
         mods_base: Vec::with_capacity(n),
@@ -1304,6 +1308,8 @@ pub(crate) fn state_of(
         second_wind_start: Default::default(),
         second_wind_round: -1,
         second_wind_uses: Default::default(),
+        walk_ranks: None,
+        walk_start: Default::default(),
         sidestep_budget: plain.sidestep_budget,
         limited_used: Rc::new(vec![Vec::new(); n]),
         // C-12: the `used` flag folds from the ledger below (the bearer's once-per-game placement
@@ -1395,6 +1401,7 @@ pub(crate) fn state_of(
         });
         st.caster_committed.push(u.caster_committed);
         st.model_numbers.push(if u.model_numbers.len() == st.wounds[ui].len() { u.model_numbers } else { Vec::new() });
+        for pick in u.speed_debuff { st.mark_speed_debuff(ui, pick); }
         st.regiment.push(match (u.facing, u.anchor, u.frontage) {
             (Some(facing_rad), Some(anchor), Some(frontage)) if frontage > 0 => Some(crate::state::RegimentPose {
                 facing_rad, anchor, frontage,
@@ -1450,6 +1457,7 @@ pub(crate) fn state_of(
     st.attached_to = Rc::new(
         host_keys.iter().map(|k| st.roster.index.get(k.as_str()).copied()).collect(),
     );
+    st.outfits = crate::returned_gear::at_start(&st, rules_epoch);
     st.rebuild_sees();
     st
 }
@@ -1487,8 +1495,9 @@ pub fn fold_ledger(
     st.vs_mark_round[ui] = ledger.vs_mark_round;
     st.second_wind_used[ui] = ledger.second_wind_used;
     if let Some(count) = ledger.second_wind_start.filter(|_| crate::sim::tracks_second_wind_start(rules_epoch)) {
-        Rc::make_mut(&mut st.second_wind_start).insert(st.player[ui], count);
-        st.set_second_wind_uses(rules_epoch, st.player[ui], ledger.second_wind_uses);
+        let owner = st.owner_of(ui);
+        Rc::make_mut(&mut st.second_wind_start).insert(owner, count);
+        st.set_second_wind_uses(rules_epoch, owner, ledger.second_wind_uses);
     }
     st.surprise_attack_used[ui] = ledger.surprise_attack_used;
     st.reinforcement_used[ui] = ledger.reinforcement_used;
@@ -1812,13 +1821,22 @@ pub fn plain_of(st: &State) -> serde_json::Value {
         if let Some(m) = st.cmd_musician.get(i).copied().filter(|m| Some(*m) != st.cmd_bearer.get(i).copied()) {
             u.insert("cmd_musician".into(), m.map_or(-1, |b| b as i64).into());
         }
-        if crate::caster_group::unit_eligible(st, i, st.command_epoch) {
+        let caster = crate::caster_group::unit_eligible(st, i, st.command_epoch);
+        if caster {
             if let Some(b) = st.caster_bearer.get(i).copied().flatten() {
                 u.insert("caster_bearer".into(), if b == crate::caster_group::CLEARED { -1 } else { b as i64 }.into());
             }
             if st.caster_committed.get(i).copied().unwrap_or(false) {
                 u.insert("caster_committed".into(), true.into());
             }
+        }
+        let speed = crate::acts::rule_on(st.command_epoch, crate::acts::PENDING_EPOCH_SPEED_DEBUFF_MODEL);
+        if speed {
+            if let Some(picks) = st.speed_debuff.get(i).filter(|p| !p.is_empty()) {
+                u.insert("speed_debuff".into(), serde_json::json!(picks));
+            }
+        }
+        if caster || speed {
             if let Some(numbers) = st.model_numbers.get(i).filter(|n| !n.is_empty()) {
                 u.insert("model_numbers".into(), serde_json::json!(numbers));
             }

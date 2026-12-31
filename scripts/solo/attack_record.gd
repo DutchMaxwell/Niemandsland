@@ -59,10 +59,7 @@ static func step(main, unit: GameUnit, tape: Array, landed: Dictionary, counts: 
 			hit[key] = _name(landed[key])
 		else:
 			rest[key] = landed[key]
-	var pools := {}
-	for id: String in main.opr_army_manager.regiments:
-		pools[id] = [main.opr_army_manager.regiments[id].wounds_taken, main.opr_army_manager.regiments[id].picked]
-	_tell(main, {"tape": tape, "hit": hit, "rest": rest, "pools": pools,
+	_tell(main, {"tape": tape, "hit": hit, "rest": rest,
 		"owing": owing.filter(func(u: GameUnit) -> bool: return u != null).map(func(u: GameUnit) -> String: return u.unit_id)}.merged(counts))
 
 
@@ -87,14 +84,14 @@ static func _model(main, named: Array) -> ModelInstance:
 
 
 const FIRST := {"attack": TYPE_INT, "unit": TYPE_STRING, "charge": TYPE_BOOL, "board": TYPE_PACKED_BYTE_ARRAY, "models": TYPE_ARRAY}
-const LATER := {"tape": TYPE_ARRAY, "hit": TYPE_DICTIONARY, "rest": TYPE_DICTIONARY, "pools": TYPE_DICTIONARY,
+const LATER := {"tape": TYPE_ARRAY, "hit": TYPE_DICTIONARY, "rest": TYPE_DICTIONARY,
 	"owing": TYPE_ARRAY, "probes": TYPE_ARRAY, "given": TYPE_DICTIONARY, "printed": TYPE_INT, "fallen": TYPE_INT, "attacked": TYPE_BOOL}
 
 
 ## The host keeps what a guest tells. A record for a table that is gone, one with a missing or strange part, or a late word of
 ## another attack than the one it holds, counts nothing.
 static func keep(main, part: Dictionary, seat: int) -> void:
-	if not main.network_manager.is_host or part.get("table") != main.network_manager.table_number.wire():
+	if seat <= 0 or not main.network_manager.is_host or part.get("table") != main.network_manager.table_number.wire():
 		return
 	var told := func(shape: Dictionary) -> bool: return shape.keys().all(func(k: String) -> bool: return typeof(part.get(k)) == shape[k])
 	var held := _held(seat)
@@ -105,6 +102,14 @@ static func keep(main, part: Dictionary, seat: int) -> void:
 		_kept.erase(seat)
 	elif held != 0 and part.get("attack") == held and told.call(LATER) and part["given"].get("enforce") is bool and part["given"].get("spot") is Dictionary:
 		(_kept[seat] as Dictionary).merge(part, true)
+
+
+## A guest who is here has an attack open, as far as this host knows. One who was cut off is not here, and what the host settles for them
+## after the attack leaves the wounds card free: its last figure may still be given back. A guest whose table was sent to it anew does not
+## tell the end: the first die may be on its way. That attack counts until this guest attacks again, ends the activation or leaves.
+static func guest_attacks(main) -> bool:
+	return _kept.keys().any(func(seat: int) -> bool: return main._solo_peer_for_slot(seat) != 0 and not CoreActivation.settling.has(seat) \
+		and _kept[seat]["table"] == main.network_manager.table_number.wire())
 
 
 ## The number of `seat`'s attack that the host holds, 0 = none.
@@ -166,11 +171,7 @@ static func finish(main, seat: int, gu: GameUnit) -> void:
 	if h == 0:
 		push_warning("AttackRecord.finish: %s" % core.last_error())
 		return
-	for id: String in a["pools"]:   # a block's losses count on: back to what the record has already counted
-		var reg: Variant = main.opr_army_manager.regiments.get(id)
-		if reg != null and int(reg.wounds_taken) != int(a["pools"][id][0]):
-			main.opr_army_manager.apply_regiment_wounds(reg, int(a["pools"][id][0]), a["pools"][id][1])
-	var landed: Dictionary = (a["rest"] as Dictionary).duplicate()
+	var landed: Dictionary = (a["rest"] as Dictionary).merged({"again": true})
 	for key: Variant in a["hit"]:
 		landed[key] = _model(main, a["hit"][key])
 	main._log_rule_event(BattleLog.Category.COMBAT, "%s: its attack goes on from where the connection was lost." % gu.get_name())

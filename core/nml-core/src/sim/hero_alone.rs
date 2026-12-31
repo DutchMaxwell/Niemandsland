@@ -54,17 +54,25 @@ pub(crate) fn this_round(state: &State, rows: &[i64], at: usize, epoch: u32) -> 
     used(at) || (rule_on(epoch, crate::acts::EPOCH_199_MARK_GRANTS) && state.attached_to[at].is_some_and(used))
 }
 
-/// Did the unit `at` stands for take its Hit & Run step this round?
+/// Did the unit `at` stands for take its Hit & Run step this round? Where each member has his own, did `at`: no use passes to a survivor.
 pub(crate) fn step_taken(state: &State, at: usize, epoch: u32) -> bool {
-    this_round(state, &state.hit_and_run_round, at, epoch)
+    if crate::start_rolls::each_for_himself(state, at, epoch) { state.hit_and_run_round[at] == state.round } else { this_round(state, &state.hit_and_run_round, at, epoch) }
 }
 
-/// `unit` took that step, moved by the member `at`.
-pub(crate) fn note_step(state: &mut State, unit: usize, at: usize) {
-    for u in [unit, at] {
+/// `who` took that step: the unit and the member that moved it, or each member that moved. `own`: in the unit's own activation.
+pub(crate) fn note_step(state: &mut State, who: &[usize], own: bool) {
+    for &u in who {
         state.hit_and_run_round[u] = state.round;
         state.moved_round[u] = state.round;
+        if own { state.act_moved_round[u] = state.round; }
     }
+}
+
+/// The move marks a step has set, as the table writes them: (unit, mark, round).
+pub type MoveMarks = Vec<(usize, &'static str, i64)>;
+pub(super) fn marks_set(before: &State, after: &State) -> MoveMarks {
+    [("moved_round", &before.moved_round, &after.moved_round), ("act_moved_round", &before.act_moved_round, &after.act_moved_round)].into_iter()
+        .flat_map(|(mark, was, is)| (0..is.len()).filter(|&u| is[u] != was[u]).map(move |u| (u, mark, is[u]))).collect()
 }
 
 /// The marker tokens of a unit and its joined Hero count together (GF and AoF Core Rules v3.6.1 p. 2, Hero): when an attack at `ti`

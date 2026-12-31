@@ -122,6 +122,18 @@ def test_the_rows_of_a_file_reach_the_act_they_belong_to(tmp_path):
     assert srg.placed_units({"units": start}, next(a for a in lines if a["act"] == 10)["pick"]["action"]) == [key]
 
 
+def test_each_bearers_start_roll_reaches_his_act_from_the_file(tmp_path):
+    """A row of the start roll with a unit key belongs to that bearer and goes back to the act with its number; a row without one stays out."""
+    line = {"kind": "act", "state": {"units": {}}, "pick": {"action": {"unit": "a", "kind": 1}}}
+    row = lambda plus, unit: {"kind": "traced", "act": 1, "tag": "bounding_d3", "faces": [], "plus": plus, "bonus_in": float(plus), **unit}
+    rows = [{"kind": "header"}, line, row(3, {}), row(1, {"unit": "a"}), row(2, {"unit": "ah"})]
+    (tmp_path / "acts.jsonl").write_text("".join(json.dumps(r) + "\n" for r in rows))
+    (tmp_path / "dice.jsonl").write_text("")
+    (tmp_path / "arena_1.json").write_text(json.dumps({"dice_seed": 7}))
+    assert srg.read_game(tmp_path)[1][0]["pick"]["action"]["traced"] == [
+        {"tag": "bounding_d3", "unit": "a", "faces": [], "plus": 1}, {"tag": "bounding_d3", "unit": "ah", "faces": [], "plus": 2}]
+
+
 @pytest.mark.parametrize("mine", [True, False])
 def test_the_gate_sets_down_whom_the_file_names(capsys, tmp_path, mine):
     """The unit named: the act is silent as it was. Somebody else named: this unit was not set down, so its volley is there again."""

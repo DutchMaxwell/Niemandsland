@@ -386,7 +386,9 @@ func test_a_load_does_not_wait_for_the_players_consolidation() -> void:
 			if (card as PromptCard).title.begins_with("Strike back") and not card.is_queued_for_deletion():
 				(card as PromptCard).resolve(true)
 		if SoloHarness.model_pick_open(_t.main):   # a die got through: the player's own wound
-			SoloHarness.click_model_pick(_t.main, mine, 0)
+			var alive := mine.get_alive_models()
+			if not alive.is_empty():
+				SoloHarness.click_model_pick(_t.main, mine, mine.models.find(alive[0]))
 		return not CoreActivation.replace_pick.is_empty()
 	var came := await _until(asked, 30000)
 	assert_bool(came).override_failure_message("no consolidation is asked for: %s / %s / pick %s" % [_t.lines, _open_questions(),
@@ -458,3 +460,23 @@ func test_a_resumed_arrival_question_does_not_hold_the_next_load() -> void:
 	await SoloHarness.load_file(_t.main, RESUMED)
 	assert_int(noted[0]).override_failure_message("the load stands still for %d ms" % noted[0]).is_less(1000)
 	assert_bool(noted[1]).override_failure_message("the note went while the old table stood").is_true()
+
+
+## Finding 2: a load while the computer's own Reanimation waits does not let the old activation write its save snapshot
+## on the new table or choose a unit of the loaded game.
+func test_a_load_while_the_computers_reanimation_waits_leaves_the_loaded_table_alone() -> void:
+	var mine := await _board(1, 14.0, GUN, ["Reanimation"])
+	_save()
+	SoloHarness.instant(_t.main, false)
+	SoloHarness.auto_saves(_t.main)
+	var done := [false]
+	(func() -> void:
+		await _t.main._solo_activate_one_ai()
+		done[0] = true).call()
+	assert_bool(await _until(func() -> bool: return _t.main._solo_tray_busy)) 		.override_failure_message("the computer's Reanimation never waits: %s" % [_t.lines]).is_true()
+	await SoloHarness.load_file(_t.main, SAVE)
+	assert_bool(await _until(func() -> bool: return done[0], 10000)) 		.override_failure_message("the old activation never ends: %s" % [_t.lines]).is_true()
+	await _t.runner.simulate_frames(30)
+	assert_bool(_t.main.save_manager.activation_start.is_empty()) 		.override_failure_message("the old activation wrote a snapshot on the new table: %s" % [_t.lines]) 		.is_true()
+	for unit: GameUnit in _t.main.opr_army_manager.get_all_game_units():
+		assert_bool(unit.is_activated).override_failure_message("%s of the loaded game acted unasked: %s" % [unit.get_name(), _t.lines]) 			.is_false()

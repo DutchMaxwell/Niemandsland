@@ -78,7 +78,6 @@ Throughout this section, including **Online play**, a **0.3.18** mark means we p
 - **Wrong reason for a refused shot.** If a rule such as Cumbersome stops a catapult from shooting after it moves, the game says the target is out of range. The game correctly refuses the shot but gives the wrong reason. **0.3.18**
 - **Destroyed charge target.** If NACHTMAHR destroys its charge target with a spell, the battle log says the charge fell infinitely short. Only the message is wrong.
 - **Regiments: moving and shooting.** In Age of Fantasy: Regiments, after you drag a regiment the game can refuse a shot even though the target is in range. 0.3.16 has this fault too. **0.3.18**
-- **Coordinate against NACHTMAHR.** Answer the Coordinate question before you activate another unit. If you leave it open and choose while NACHTMAHR responds to that activation, one of its units may act before the unit you chose. **0.3.18**
 
 ### Online play
 

@@ -64,6 +64,11 @@ static func link_lost(main: Node) -> void:
 	main._on_relay_connection_lost()
 
 
+## The button Disconnect.
+static func leave_the_room(main: Node) -> void:
+	main._on_disconnect_pressed()
+
+
 ## The host is back in its room; the relay has not named anybody yet.
 static func link_is_back(main: Node) -> void:
 	main._on_host_rejoined()
@@ -95,6 +100,10 @@ static func send_loaded(main: Node) -> void:
 ## A guest's report at the host: the full table of `attempt` stands there.
 static func table_stands(main: Node, peer: int, attempt: int) -> void:
 	main._on_network_command("table_stands", {"attempt": attempt}, peer)
+
+
+static func host_command(main: Node, type: String, payload: Variant, peer: int) -> void:
+	main._on_network_command(type, payload, peer)
 
 
 ## A carried relic as a load leaves it: at its bearer and hidden.

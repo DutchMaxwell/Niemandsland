@@ -957,17 +957,30 @@ func _node(u: GameUnit, i: int = 0) -> Node3D:
 	return (u.models[i] as ModelInstance).node
 
 
-## Step 30 (O9, O15 (1)): a lifecycle unit that was not started cannot be dragged: nothing lifts, one toast and one log
-## line; after the Start the same drag lifts.
+## Step 30 (O9, O15 (1)): a press lifts nothing of a lifecycle unit that was not started. Carried past half an inch it
+## starts the activation and only then lifts it; a unit that lacks more than its Start is held and says so.
 func test_a_unit_that_was_not_started_cannot_be_dragged() -> void:
 	var u := _human("Rifles")
+	for m: ModelInstance in u.models:
+		m.node.global_position.x -= 6.0 * 0.0254   # the exact table centre reads as "no table point"
 	var at := _node(u).global_position
-	assert_bool(_drag_starts([_node(u)])).override_failure_message("dragged without a Start").is_false()
+	assert_bool(_drag_starts([_node(u)])).override_failure_message("lifted without a Start").is_false()
 	assert_vector(_node(u).global_position).is_equal(at)
-	assert_int(_log_lines("Activate Rifles first.").size()).is_equal(1)
-	assert_int(_toasts("Activate Rifles first.").size()).is_equal(1)
-	CoreActivation.open_session(_main, u)
-	assert_bool(_drag_starts([_node(u)])).override_failure_message("no drag after the Start").is_true()
+	assert_bool(CoreActivation.session_open(u.unit_id)).is_false()
+	var om: Node3D = _main.object_manager
+	var cam: Camera3D = _main.get_viewport().get_camera_3d()
+	om._selected_objects.assign([_node(u)])
+	om._start_dragging(cam.unproject_position(Vector3(at.x, 0.0, at.z)))
+	E2EBoot.motion_canvas(_main.get_viewport(), cam.unproject_position(Vector3(at.x + 3.0 * 0.0254, 0.0, at.z)),
+			Vector2.ZERO, MOUSE_BUTTON_MASK_LEFT)
+	assert_int(_log_lines("Rifles begins its activation.").size()).is_equal(1)
+	assert_bool(om._is_dragging).override_failure_message("no lift after the start").is_true()
+	om._cancel_drag()
+	assert_int(_log_lines("Activate Rifles first.").size()).is_equal(0)
+	var other := _human("Bravo")
+	assert_bool(_drag_starts([_node(other)])).is_false()
+	assert_int(_log_lines("Finish Rifles's activation first.").size()).is_equal(1)
+	assert_int(_toasts("Finish Rifles's activation first.").size()).is_equal(1)
 
 
 ## Step 30 (O5): with A's activation open, a model of B says the O5 sentence.
@@ -2170,7 +2183,7 @@ func _rush_without_session(strict: bool, forest: bool) -> void:
 	var saved := _paint_forest_strip()
 	var u := _human("Rifles")
 	_main.solo_ai_slots = {}
-	assert_int(_main.core_drag_difficult(u, {})).is_equal(-1)
+	assert_float(_main.core_drag_difficult(u, {})).is_equal(-1.0)
 	var n := _node(u)
 	var start := _xz(n.global_position)
 	_main.object_manager.set_movement_cap(ObjectManager.MovementCap.RUSH)

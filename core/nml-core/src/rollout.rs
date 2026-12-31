@@ -500,8 +500,12 @@ fn reinforcement_arrivals(statics: &[UnitStatic], terrain: &Terrain, rules_epoch
         }
         let p = &st.profiles.list[pi];
         let n = st.dormant_models[i].max(1) as usize;
-        let (base_r, radius) = (p.base_radius, deployment::deploy_footprint_radius(n, p.base_radius));
-        let footprint = deployment::deploy_footprint_offsets(n, p.base_radius, false);
+        let base_r = p.base_radius;
+        // AoF: Regiments: a block comes back in its formation, so the spot search checks the ground it takes.
+        let (radius, footprint) = match crate::regiment::arrival_places(st, i, n, rules_epoch) {
+            Some(places) => (places.iter().map(|o| o.0.hypot(o.1)).fold(0.0, f64::max) + base_r + 0.01, places),
+            None => (deployment::deploy_footprint_radius(n, base_r), deployment::deploy_footprint_offsets(n, base_r, false)),
+        };
         // The p.13 difficult-terrain exemption the arrival branches on, the
         // same two names `arrival_reads` reads (nml-core-py/src/lib.rs:1081).
         let flying = has_special_rule(&p.special_rules, "Flying")
@@ -545,6 +549,7 @@ fn reinforcement_arrivals(statics: &[UnitStatic], terrain: &Terrain, rules_epoch
         let round = st.round;
         deployment::arrive_unit(st, i, spot, round, &statics[pi], &footprint, rules_epoch);
         crate::sim::settle_models(terrain, &mut st.positions[i], rules_epoch); // heightfield plan step 14: arrive_unit writes y 0
+        crate::regiment::rest_on_models(st, i, rules_epoch);
         if whole {
             // `arrive_one` booked the copy as ONE disc of its whole footprint; the next copy meets its real bases.
             occupied.pop();

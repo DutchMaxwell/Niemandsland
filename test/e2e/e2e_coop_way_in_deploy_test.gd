@@ -30,6 +30,13 @@ class WiredNet extends "res://scripts/network_manager.gd":
 
 	func send_command(type: String, payload: Variant = {}, target_peer: int = 0) -> bool:
 		sent.append({"t": type, "p": payload, "to": target_peer})
+		if type == "coop_room_state":
+			for pid in peers_by_id:
+				if int(pid) == my_peer or (target_peer != 0 and int(pid) != target_peer):
+					continue
+				var other: WiredNet = peers_by_id[pid]
+				if is_instance_valid(other) and other.active:
+					other.command_received.emit(type, payload, my_peer)
 		return true
 
 	func broadcast_unit_visible(gu: GameUnit, vis: bool) -> void:
@@ -122,6 +129,8 @@ func _boot_pair() -> Dictionary:
 	gnet.remote_game_phase_changed.connect(gmain._on_remote_game_phase_changed)
 	DeployFacade.wire_ready_taken_back(hmain, hnet)
 	DeployFacade.wire_ready_taken_back(gmain, gnet)
+	DeployFacade.wire_command_received(hmain, hnet)
+	DeployFacade.wire_command_received(gmain, gnet)
 	hmain.network_manager = hnet
 	hmain.radial_menu_controller.network_manager = hnet
 	hmain.object_manager._network_manager = hnet
@@ -218,6 +227,13 @@ func test_online_guide_done_casts_host_ready_and_waits_for_partner() -> void:
 	SoloHarness.start(hmain, [3], 1)
 	SoloHarness.instant(hmain)
 	SoloHarness.fast(hmain)
+
+	# Host starts guided deployment: real coop_room_state delivers the guide to the guest.
+	DeployFacade.start_deploy_pressed(hmain)
+	await E2EBoot.settle(get_tree(), 4)
+	assert_str(str(DeployFacade.deploy_fsm(gmain).get("phase", ""))).override_failure_message(
+		"real coop_room_state after Deploy must deliver the running guide to the guest").is_equal("rolloff")
+
 	DeployFacade.set_deploy_fsm(hmain, {
 		"phase": "main",
 		"winner_is_ai": true,
@@ -225,9 +241,12 @@ func test_online_guide_done_casts_host_ready_and_waits_for_partner() -> void:
 		"human_scouts": PackedStringArray(),
 	})
 
-	# Host finishes guide while partner P2 is still deploying: must vote Ready, NOT start play!
+	# Host finishes guide while partner P2 is still deploying: broadcasts real room state (phase "done"),
+	# casts the host's Ready vote, and waits for partner P2 (does NOT start play).
 	DeployFacade.deploy_done_tail(hmain)
 	await E2EBoot.settle(get_tree(), 4)
+	assert_str(str(DeployFacade.deploy_fsm(gmain).get("phase", ""))).override_failure_message(
+		"real coop_room_state after done tail must leave guest holding phase done").is_equal("done")
 	assert_bool(hnet.is_local_ready()).override_failure_message(
 		"online guide Done must cast the host's Ready vote").is_true()
 	assert_bool(hmain.opr_army_manager.is_deployment_phase()).override_failure_message(
@@ -292,6 +311,32 @@ func test_changing_ai_seat_during_deployment_resets_stale_ready_votes() -> void:
 		await DeployFacade.deliver_command(gmain, "sync_ai_slots", sync_msgs[0]["p"], 1)
 	assert_int(int(gnet._my_army)).override_failure_message(
 		"receiving sync_ai_slots must NOT erase guest's _my_army").is_equal(7)
+
+	# Ready without Deploy is refused at both tables while a computer seat is set, and nothing starts.
+	DeployFacade.press_ready(gmain)
+	assert_str(DeployFacade.last_toast(gmain)).contains("The host presses Deploy first")
+	assert_bool(gnet.is_local_ready()).is_false()
+	assert_bool(hnet.is_slot_ready(2)).is_false()
+	assert_bool(hmain.opr_army_manager.is_deployment_phase()).is_true()
+	DeployFacade.press_ready(hmain)
+	assert_str(DeployFacade.last_toast(hmain)).contains("The host presses Deploy first")
+	assert_bool(hnet.is_local_ready()).is_false()
+	assert_bool(hmain.opr_army_manager.is_deployment_phase()).is_true()
+
+	# Host runs guided deployment through to done (real coop_room_state delivers phase "done" to guest).
+	SoloHarness.start(hmain, [3], 1)
+	SoloHarness.instant(hmain)
+	SoloHarness.fast(hmain)
+	DeployFacade.start_deploy_pressed(hmain)
+	await E2EBoot.settle(get_tree(), 4)
+	assert_str(str(DeployFacade.deploy_fsm(gmain).get("phase", ""))).is_equal("rolloff")
+	DeployFacade.deploy_done_tail(hmain)
+	await E2EBoot.settle(get_tree(), 4)
+	assert_str(str(DeployFacade.deploy_fsm(gmain).get("phase", ""))).is_equal("done")
+	assert_bool(hnet.is_local_ready()).is_true()
+	# Withdraw host's auto-Ready so guest votes first with its kept army number, then host Ready starts play.
+	DeployFacade.press_ready(hmain)
+	assert_bool(hnet.is_local_ready()).is_false()
 
 	# Both players vote Ready again with their kept army numbers: battle starts cleanly!
 	DeployFacade.press_ready(gmain)

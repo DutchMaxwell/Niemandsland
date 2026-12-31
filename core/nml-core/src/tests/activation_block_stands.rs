@@ -60,7 +60,7 @@ fn placed(st: &State, deg: f64, ahead: f64) -> (Vec<[f64; 3]>, BlockPose) {
     let centre = [from.centre[0], from.centre[1], from.centre[2] + ahead * IN];
     let to = Block { centre, facing_rad: from.facing_rad + deg.to_radians(), ..from };
     let at = st.positions[0].iter().map(|p| to.to_world(from.to_local(*p))).collect();
-    (at, BlockPose { anchor: to.to_world([0.0, to.half_extents[1]]), facing_rad: to.facing_rad })
+    (at, BlockPose { anchor: to.to_world([0.0, to.half_extents[1]]), facing_rad: to.facing_rad, ranks: None, walk: None })
 }
 
 /// The door's answer to the drop, and the activation that follows it with a shot at "b".
@@ -153,5 +153,5 @@ fn the_computers_held_block_keeps_its_shots() {
     let (_, pose) = land.pose.expect("a block's pose");
     let at = land.end.iter().map(|&p| p.map(f64::from)).collect();
     assert!((pose.anchor[2] - FRONT).abs() < 1e-6 && pose.facing_rad == 0.0, "it holds: {pose:?}");
-    fires(&st, &statics, ADVANCE, (at, BlockPose { anchor: pose.anchor, facing_rad: pose.facing_rad }));
+    fires(&st, &statics, ADVANCE, (at, BlockPose { anchor: pose.anchor, facing_rad: pose.facing_rad, ranks: None, walk: None }));
 }

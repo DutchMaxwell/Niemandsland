@@ -10,9 +10,11 @@
 //! gate and this port has to exist.
 
 use crate::acts::{rule_on, EPOCH_73_V36};
+use crate::activation::start_step;
 use crate::combat::shrouded_reach;
 use crate::geom::{self, V3};
 use crate::mv::charge_band::ChargeBand;
+use crate::model_allowance::{self, Change};
 use crate::state::State;
 use crate::terrain::{base_in_terrain_at, is_difficult, Terrain, CELL_IN};
 use crate::unit::UnitStatic;
@@ -63,6 +65,11 @@ pub fn charge_illegal_tuned(
     }
     let b = to.unwrap_or_else(|| geom::centre(&state.positions[victim]));
     let epoch = statics.get(state.roster.profile[attacker]).map_or(0, |s| s.rules_epoch);
+    if model_allowance::varies(state, attacker, epoch) {
+        let band = planned_charge(state, statics, Some(terrain), attacker, victim, epoch);
+        return !contacts(state, attacker, victim, &band).any(|(m, gap, inches, start)| gap <= inches
+            && !difficult_capped(state, terrain, m, gap, start, b, epoch, honour_no_difficult));
+    }
     if crate::model_allowance::by_member(state, attacker, epoch) {
         // One member who gets there with his own distance is enough.
         return !member_charges(state, statics, Some(terrain), attacker, victim).into_iter().any(|(m, gap, band)| gap <= band
@@ -86,7 +93,8 @@ pub fn charge_illegal_tuned(
 #[allow(clippy::too_many_arguments)]
 pub fn difficult_capped(state: &State, terrain: &Terrain, attacker: usize, gap_in: f64, from: V3, to: V3,
     rules_epoch: u32, honour_no_difficult: bool) -> bool {
-    if gap_in <= DIFFICULT_MOVE_CAP_IN || gap_in.is_infinite() {
+    let first_in = start_step::own_of(state, state.attached_to[attacker].unwrap_or(attacker), attacker, rules_epoch);
+    if gap_in <= DIFFICULT_MOVE_CAP_IN + first_in || gap_in.is_infinite() {
         return false;
     }
     if honour_no_difficult && crate::sim::ignores_difficult(state, attacker, rules_epoch) {
@@ -94,15 +102,25 @@ pub fn difficult_capped(state: &State, terrain: &Terrain, attacker: usize, gap_i
     }
     // G4-T8: from `EPOCH_73_V36` the corridor ends at the CONTACT point, not the target's centre.
     let to = if rule_on(rules_epoch, EPOCH_73_V36) { charge_probe_end(from, to, gap_in) } else { to };
-    corridor_forced_through(from, to, state.charge_probe_r[attacker], terrain, rules_epoch)
+    let far_in = geom::length(geom::sub(to, from)) as f64 / crate::IN2M;
+    start_step::used_up(from, to, first_in, far_in).is_some_and(|from| corridor_forced_through(from, to, state.charge_probe_r[attacker], terrain, rules_epoch))
 }
 
 /// NML-1038, the move-to-point twin of [`difficult_capped`] (the table's `reach_capped_by_difficult`): a move of
 /// `dist_in` from `from` toward `to` whose straight corridor and both 4" doglegs cross difficult ground is capped at 6"
 /// (GF / AoF 3.6 Difficult Terrain); Strider / Flying ignore it. The corridor runs to `to` itself.
 pub fn reach_capped(state: &State, terrain: &Terrain, unit: usize, dist_in: f64, from: V3, to: V3, rules_epoch: u32) -> bool {
-    dist_in > DIFFICULT_MOVE_CAP_IN && !dist_in.is_infinite() && crate::model_allowance::held_ways(state, unit, from, to, rules_epoch).into_iter()
-        .any(|([a, b], r)| corridor_forced_through(a, b, r, terrain, rules_epoch))
+    reach_held_in(state, terrain, unit, dist_in, from, to, rules_epoch).is_some()
+}
+
+/// The inches that move is capped at: 6" after those rolled at the start of its activation (`State::walk_start`). `None`: it is not. Where
+/// rough ground holds one of the members, all go together, so the least that any of them rolled counts, who flies too.
+pub fn reach_held_in(state: &State, terrain: &Terrain, unit: usize, dist_in: f64, from: V3, to: V3, rules_epoch: u32) -> Option<f64> {
+    let (way_in, host) = (geom::length(geom::sub(to, from)) as f64 / crate::IN2M, state.attached_to[unit].unwrap_or(unit));
+    let least = model_allowance::members(state, unit, rules_epoch).into_iter().map(|m| start_step::own_of(state, host, m, rules_epoch)).reduce(f64::min);
+    let most = DIFFICULT_MOVE_CAP_IN + least.unwrap_or(0.0);
+    (dist_in > most && !dist_in.is_infinite() && model_allowance::held_ways(state, unit, from, to, rules_epoch).into_iter().any(|([a, b], r, first)|
+        start_step::used_up(a, b, first, way_in).is_some_and(|a| corridor_forced_through(a, b, r, terrain, rules_epoch)))).then_some(most)
 }
 
 /// The charge declaration gate's rule clauses for one attacker/victim pair, each judged on its own (the table's
@@ -128,6 +146,11 @@ pub fn charge_clauses(state: &State, terrain: &Terrain, attacker: usize, victim:
         out_of_band: gap_in > band_in,
         difficult: difficult_capped(state, terrain, who, gap_in, from, to, rules_epoch, true),
     };
+    if model_allowance::varies(state, attacker, rules_epoch) {
+        if band.models.is_empty() && model_allowance::individual(state, attacker, rules_epoch) { return clauses(attacker, 0.0, f64::INFINITY, from); }
+        return contacts(state, attacker, victim, &band).map(|(m, gap, inches, start)| clauses(m, inches, gap, start))
+            .min_by_key(|c| (c.out_of_band, c.difficult)).unwrap_or_else(|| clauses(attacker, 0.0, f64::INFINITY, from));
+    }
     // Where the members move by their own rules, the one with the fewest clauses against him answers, also where all have one distance.
     let own = who.iter().filter(|_| crate::model_allowance::by_member(state, attacker, rules_epoch)).map(|&m| clauses(m, band.of(m), own_gap_in(state, m, victim, rules_epoch), geom::centre(&state.positions[m])));
     own.min_by_key(|c| (c.out_of_band, c.difficult)).unwrap_or_else(|| clauses(attacker, band.far_in, gap_in, from))
@@ -146,10 +169,54 @@ pub fn charge_probe_end(a: V3, b: V3, gap_in: f64) -> V3 {
     if dist <= reach { b } else { lerp(a, b, reach / dist) }
 }
 
+fn contacts<'a>(state: &'a State, attacker: usize, victim: usize, band: &'a ChargeBand) -> impl Iterator<Item = (usize, f64, f64, V3)> + 'a {
+    crate::mv::step::movers(state, attacker).map(move |m| {
+        (m.unit, crate::sim::mover_gap_in(state, m, victim), band.mover(m), geom::to_f32(state.positions[m.unit][m.model]))
+    })
+}
+
+/// Compare each gap with the same base's final reach, both before and after the optional pick.
+/// The table keeps these limits for the declaration, landing and close-in.
+pub(crate) fn charge_contact(state: &State, statics: &[UnitStatic], u: usize, target: usize, raw: f64, epoch: u32,
+    mut record: impl FnMut(crate::mv::step::Mover, f64)) -> (f64, f64, f64) {
+    let us = &statics[state.roster.profile[u]];
+    let bonus = us.versatile_reach_charge_in.filter(|_| !us.melee.is_empty()).unwrap_or_default();
+    let cut = |b| melee_shroud_charge_in(b, state, statics, target);
+    let mut helps = false;
+    if model_allowance::individual(state, state.attached_to[u].unwrap_or(u), epoch) {
+        let joined = model_allowance::by_member(state, u, epoch);
+        let best = crate::mv::step::movers(state, u).filter(|m| !joined || m.unit == u).map(|m| {
+            let gap = crate::sim::mover_gap_in(state, m, target);
+            let change = state.movement_change(m.unit, m.model, epoch);
+            let charge = change.apply(raw, crate::sim::CHARGE);
+            let limit = cut(charge);
+            record(m, limit);
+            helps |= bonus > 0.0 && gap <= cut(change.apply(raw + bonus, crate::sim::CHARGE));
+            (gap, charge, limit - gap)
+        }).max_by(|a, b| a.2.total_cmp(&b.2));
+        if let Some((gap, charge, spare)) = best { return (gap, charge, if spare < 0.0 && helps { bonus } else { 0.0 }); }
+    }
+    let gap = own_gap_in(state, u, target, epoch);
+    let change = model_allowance::group_change(state, u, epoch);
+    let charge = change.apply(raw, crate::sim::CHARGE);
+    let reaches = |b| gap <= if model_allowance::varies(state, u, epoch) { cut(b) } else { b };
+    (gap, charge, if !reaches(charge) && reaches(change.apply(raw + bonus, crate::sim::CHARGE)) { bonus } else { 0.0 })
+}
+
+pub(crate) fn planned_charge(state: &State, statics: &[UnitStatic], board: Option<&Terrain>, u: usize, victim: usize, epoch: u32) -> ChargeBand {
+    let mut band = model_allowance::charge_band(state, u, epoch, |m| own_charge_in(state, statics, board, m, victim));
+    model_allowance::per_mover(state, u, epoch, &mut band, |m, change| adjusted_charge(state, statics, board, m, victim, change));
+    band
+}
+
 /// Each member of `attacker`'s unit (`model_allowance::members`): his index, his own models' gap to `victim` and how far his own charge at
 /// it may go, in inches.
 pub(crate) fn member_charges(state: &State, statics: &[UnitStatic], board: Option<&Terrain>, attacker: usize, victim: usize) -> Vec<(usize, f64, f64)> {
     let epoch = statics.get(state.roster.profile[attacker]).map_or(0, |s| s.rules_epoch);
+    if model_allowance::varies(state, attacker, epoch) {
+        let band = planned_charge(state, statics, board, attacker, victim, epoch);
+        return contacts(state, attacker, victim, &band).map(|(m, gap, inches, _)| (m, gap, inches)).collect();
+    }
     crate::model_allowance::members(state, attacker, epoch).into_iter().map(|m| (m, own_gap_in(state, m, victim, epoch), own_charge_in(state, statics, board, m, victim))).collect()
 }
 
@@ -158,10 +225,15 @@ pub(crate) fn member_charges(state: &State, statics: &[UnitStatic], board: Optio
 /// everybody else `charge_band_in`.
 pub(crate) fn own_charge_in(state: &State, statics: &[UnitStatic], board: Option<&Terrain>, u: usize, victim: usize) -> f64 {
     let epoch = statics.get(state.roster.profile[u]).map_or(0, |s| s.rules_epoch);
-    if !crate::model_allowance::by_member(state, u, epoch) && !rule_on(epoch, crate::acts::PENDING_EPOCH_CHARGE_COUNT) {
+    adjusted_charge(state, statics, board, u, victim, model_allowance::group_change(state, u, epoch))
+}
+
+fn adjusted_charge(state: &State, statics: &[UnitStatic], board: Option<&Terrain>, u: usize, victim: usize, change: Change) -> f64 {
+    let epoch = statics.get(state.roster.profile[u]).map_or(0, |s| s.rules_epoch);
+    if !model_allowance::varies(state, u, epoch) && change == Change::default() && !crate::model_allowance::by_member(state, u, epoch) && !rule_on(epoch, crate::acts::PENDING_EPOCH_CHARGE_COUNT) {
         return charge_band_in(state, statics, u, victim);
     }
-    melee_shroud_charge_in(crate::sim::landing_charge_in(statics, state, board, u, victim, epoch), state, statics, victim)
+    melee_shroud_charge_in(crate::sim::landing_charge_in(statics, state, board, u, victim, change), state, statics, victim)
 }
 
 /// The live charge reach of `attacker` against `victim` in inches: the spend fold's band (`charge` or the Rush band

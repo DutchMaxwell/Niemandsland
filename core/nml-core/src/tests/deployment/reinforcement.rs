@@ -411,3 +411,36 @@ fn book_199_trade_federations_return_at_full_strength() {
     assert!(!st.dormant[i]);
     assert_eq!(st.alive[i], 3);
 }
+
+/// A Regiments copy comes back as its block: set down in its formation, its frame at the ground's height.
+#[test]
+fn a_regiment_copy_arrives_in_its_formation_on_the_ground() {
+    let epoch = crate::acts::PENDING_EPOCH_AOFR_BLOCK_MOVE;
+    let (mut st, statics) = line(epoch);
+    let i = idx(&st, "p1_0_a");
+    let mut list = st.profiles.list.clone();
+    let p = &mut list[st.roster.profile[i]];
+    (p.game_system, p.base_w_mm, p.base_d_mm) = ("aofr".into(), 25.0, 25.0);
+    st.profiles = std::rc::Rc::new(crate::state::Profiles { list, index: Default::default() });
+    st.regiment = vec![None; st.units()];
+    st.regiment[i] = Some(crate::state::RegimentPose { facing_rad: 0.5, anchor: [0.0; 3], frontage: 2, start_models: 3 });
+    let plain: PlainTerrain = serde_json::from_value(serde_json::json!({
+        "cells": [], "sandbox": [], "walls": [],
+        "cell_params": {"table_size_feet": [6.0, 4.0], "grid_rotation_degrees": 0.0,
+                        "grid_size_inches": 6.0, "inches_to_meters": crate::IN2M},
+        "tiers": {"nx": 24, "nz": 16, "cell_in": 3.0, "level_in": vec![4.5; 384]},
+    }))
+    .expect("a raised board");
+    let board = Terrain::build(&plain);
+    for round in [1, 2] {
+        st.round = round;
+        reinforcement_round_start(&statics, &board, seams_at(epoch), &mut st);
+    }
+    assert!(!st.dormant[i], "the copy is back");
+    let b = crate::regiment::block(&st, i).expect("a block");
+    for (m, s) in st.positions[i].iter().zip(crate::regiment::own_slots(&st, i, &b)) {
+        let at = b.to_world(s);
+        assert!((m[0] - at[0]).hypot(m[2] - at[2]) < 0.01 * crate::IN2M, "model at {m:?}, its slot {at:?}");
+        assert!(m[1] > 0.1 && (m[1] - at[1]).abs() < 1e-9, "model at height {}, its frame at {}", m[1], at[1]);
+    }
+}

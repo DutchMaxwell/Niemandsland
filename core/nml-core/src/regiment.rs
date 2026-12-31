@@ -25,6 +25,7 @@
 
 use crate::acts::{rule_on, PENDING_EPOCH_AOFR_FRONT_ARC_SHOOTING};
 use crate::state::State;
+use std::borrow::Cow;
 use crate::terrain::{obb_edges_m, obb_holds_m, Obb};
 
 /// One of the four 90° quadrants around a block, named from the block's own point of view.
@@ -74,13 +75,61 @@ pub fn block(state: &State, u: usize) -> Option<Block> {
     let files = usize::from(pose.frontage);
     let start_files = files.min(usize::from(pose.start_models).max(1));
     // a Hero in the front row pushes models back, so the last occupied rank is the one of all of them together
-    let ranks = if living_heroes(state, u).next().is_none() { alive.div_ceil(files) } else { seats_at(state, u, start_files, files).0.ranks() };
+    let now = if living_heroes(state, u).next().is_none() { alive.div_ceil(files) } else { seats_at(state, u, start_files, files).0.ranks() };
+    // a walk keeps the depth it was judged with (`walked`): at least what stands now, at most the full block
+    let ranks = state.walk_ranks.filter(|&(i, _)| i == u)
+        .map_or(now, |(_, r)| usize::from(r).clamp(now, full_ranks(state, u, start_files, files).max(now)));
     let (w, d) = base_m(state, u);
     let half_extents = [start_files as f64 * w / 2.0, ranks as f64 * d / 2.0];
     let (s, c) = pose.facing_rad.sin_cos();
     // the front edge's centre is the anchor; the frame's centre lies half its depth behind it (local -Z)
     let centre = [pose.anchor[0] - s * half_extents[1], pose.anchor[1], pose.anchor[2] - c * half_extents[1]];
     Some(Block { centre, facing_rad: pose.facing_rad, frontage: pose.frontage, start_frontage: start_files as u8, half_extents })
+}
+
+/// The ranks of the full block: everybody who started, every joined Hero who stands in the row seated too, dead or alive.
+fn full_ranks(state: &State, u: usize, start_files: usize, files: usize) -> usize {
+    let heroes: Vec<[f64; 2]> = state.attached.get(u).into_iter().flatten().map(|&h| base_m(state, h).into()).collect();
+    let started = state.regiment.get(u).copied().flatten().map_or(0, |p| usize::from(p.start_models));
+    Seats::new(base_m(state, u).into(), started, &heroes, start_files, files).ranks()
+}
+
+/// Whether a block that ends facing `facing_rad` has turned since the start `state` holds: the walk's own decision.
+pub fn turns(state: &State, u: usize, facing_rad: f64) -> bool {
+    state.regiment.get(u).copied().flatten().is_some_and(|start| {
+        let off = (facing_rad - start.facing_rad).rem_euclid(std::f64::consts::TAU);
+        off.min(std::f64::consts::TAU - off) > crate::regiment_move::EPS_RAD
+    })
+}
+
+/// Whether the drop to `pose` turns the block: `turns` after the snap the move check makes (`regiment_move::snap`), so a
+/// wobble that is walked as a straight line is no turn. `hold`: a turn in place, which may pass 90 degrees.
+pub fn drop_turns(state: &State, u: usize, pose: crate::activation::BlockPose, hold: bool) -> bool {
+    use crate::regiment_move::{snap, Mode, Pose};
+    block(state, u).is_some_and(|b| {
+        let ((s, c), d, [x, y, z]) = (pose.facing_rad.sin_cos(), b.half_extents[1], pose.anchor);
+        let to = Pose { centre: [x - s * d, y, z - c * d], facing_rad: pose.facing_rad };
+        let mode = if hold { Mode::Hold } else { Mode::Advance };
+        turns(state, u, snap(Pose::from(&b), to, mode, b.half_extents[0].hypot(d)).facing_rad)
+    })
+}
+
+/// The pose of a walk's `trace` whose depth the whole walk is read with: the last one that turns and names its ranks. A
+/// straight walk reads the same at every depth. A turn is what `drop_turns` calls one: the start may have been read
+/// from the table again since a row was noted, a wobble away from it.
+pub fn turned_with(state: &State, u: usize, trace: &[crate::activation::BlockPose]) -> Option<crate::activation::BlockPose> {
+    trace.iter().rev().copied().find(|p| p.ranks.is_some() && drop_turns(state, u, *p, false))
+}
+
+/// `state` with block unit `u` read at the depth its walk was judged with, when the drop's pose names one: a rank lost to
+/// the walk's own Dangerous test changes neither its path nor its length (AoF: Regiments Advanced Rules v3.6.1).
+pub fn walked(state: &State, u: usize, pose: Option<crate::activation::BlockPose>) -> Cow<'_, State> {
+    pose.and_then(|p| p.ranks).map_or(Cow::Borrowed(state), |r| Cow::Owned(State { walk_ranks: Some((u, r)), ..state.clone() }))
+}
+
+/// The ranks unit `u`'s block is read with, to name in an accepted walk's pose; `None` without a block.
+pub fn ranks(state: &State, u: usize) -> Option<u8> {
+    block(state, u).map(|b| (b.half_extents[1] * 2.0 / base_m(state, u).1).round() as u8)
 }
 
 /// One model's base of unit `u`, `(width, depth)` in metres: the profile's base in millimetres, else the first model's
@@ -308,12 +357,35 @@ fn seats_at(state: &State, u: usize, start_frontage: usize, frontage: usize) -> 
 }
 
 /// The slots of block `u`'s own models, now `b`, as they stand with its living joined heroes: the places its frame reads.
-/// The tests hold the door's places against them; a move keeps each model where it stands.
-#[cfg(test)]
+/// A move keeps each model where it stands.
 pub(crate) fn own_slots(state: &State, u: usize, b: &Block) -> Vec<[f64; 2]> {
     let (seats, heroes) = seats_at(state, u, usize::from(b.start_frontage), usize::from(b.frontage));
     let bases: Vec<[f64; 2]> = heroes.iter().map(|&h| base_m(state, h).into()).collect();
     slots_of(base_m(state, u).into(), &bases, &seats)[..seats.hosts.len()].to_vec()
+}
+
+/// Where a block with no models on the table puts `n` of them, set down in its formation: offsets from its middle, world
+/// XZ metres, turned as its pose faces, its living joined Heroes seated. `None` without a pose or below the block moves' epoch.
+pub(crate) fn arrival_places(state: &State, u: usize, n: usize, rules_epoch: u32) -> Option<Vec<(f64, f64)>> {
+    let pose = state.regiment.get(u).copied().flatten().filter(|_| crate::acts::rule_on(rules_epoch, crate::acts::PENDING_EPOCH_AOFR_BLOCK_MOVE))?;
+    if state.profile(u).game_system != REGIMENTS {
+        return None;
+    }
+    let heroes: Vec<[f64; 2]> = living_heroes(state, u).map(|h| base_m(state, h).into()).collect();
+    let (slots, _) = hero_block_seats(base_m(state, u).into(), n, usize::from(pose.start_models), &heroes, usize::from(pose.frontage));
+    let (s, c) = pose.facing_rad.sin_cos();
+    Some(slots.iter().take(n).map(|l| (l[0] * c + l[1] * s, -l[0] * s + l[1] * c)).collect())
+}
+
+/// The frame of block `u` stands at the height of its highest model, after its models were settled on the ground.
+pub(crate) fn rest_on_models(state: &mut State, u: usize, rules_epoch: u32) {
+    if !crate::acts::rule_on(rules_epoch, crate::acts::PENDING_EPOCH_AOFR_BLOCK_MOVE) {
+        return;
+    }
+    let top = state.positions[u].iter().map(|p| p[1]).reduce(f64::max);
+    if let (Some(y), Some(pose)) = (top, state.regiment.get_mut(u).and_then(Option::as_mut)) {
+        pose.anchor[1] = y;
+    }
 }
 
 /// Every host cell of a block's whole rectangle, `[x, z]` in metres in the block's frame, the empty files of a short last

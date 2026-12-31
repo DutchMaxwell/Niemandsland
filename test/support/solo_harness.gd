@@ -550,7 +550,7 @@ static func seeded_volley(main: Node, att: GameUnit, foe: GameUnit, human: bool)
 	var before := tray_rng_state(main)
 	var started := true
 	if human:
-		started = await main.core_activation_start(att)
+		started = await main.core_activation_start(att) and CoreActivation.session_open(att.unit_id)
 		if started:
 			await fire(main, att, foe)
 	else:
@@ -617,7 +617,7 @@ static func ai_deploys_all(main: Node, seed_value := 5) -> void:
 		"outcome": [],
 	}
 	await main._solo_deploy_begin_side(true)
-	await main._solo_deploy_human_out()
+	await main._solo_deploy_human_out(main.DEPLOY_ALL_SEATS)
 
 
 ## GEN-1: a player's Shoot at `target` through the radial's targeting door and a left click

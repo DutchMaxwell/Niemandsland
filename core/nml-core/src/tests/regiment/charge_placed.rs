@@ -19,7 +19,7 @@ use crate::IN2M;
 const FRONT_Z: f64 = 2.0 * BASE_M;
 
 /// A target of ten, five wide, at the centre facing +z, and a charger of `m` models `files` wide at `at` inches facing `deg`.
-fn duel(m: usize, files: u8, at: [f64; 2], deg: f64) -> State {
+pub(super) fn duel(m: usize, files: u8, at: [f64; 2], deg: f64) -> State {
     let mut st = facing_off(10, m, files, at, deg);
     let keys = st.roster.keys.clone();
     st.roster = std::rc::Rc::new(crate::state::Roster { index: keys.iter().cloned().zip(0..).collect(), keys, profile: vec![0; 4] });
@@ -42,13 +42,13 @@ fn charge(st: &State, to: Option<([f64; 2], f64)>) -> ActStep {
 }
 
 fn charge_over(st: &State, terrain: &Terrain, to: Option<([f64; 2], f64)>) -> ActStep {
-    charge_rolled(st, terrain, to, 0.0)
+    charge_rolled(st, terrain, to, 0.0, NEW)
 }
 
 /// `rolled`: the inches the unit's Bounding roll gave at the activation's start.
-fn charge_rolled(st: &State, terrain: &Terrain, to: Option<([f64; 2], f64)>, rolled: f64) -> ActStep {
+fn charge_rolled(st: &State, terrain: &Terrain, to: Option<([f64; 2], f64)>, rolled: f64, epoch: u32) -> ActStep {
     let statics = vec![UnitStatic { name: "Block".into(), ..Default::default() }; 4];
-    let seams = crate::plan::table_step_seams(Seams { rules_epoch: NEW, tray_exact: true, hero_attach: true, ..Default::default() });
+    let seams = crate::plan::table_step_seams(Seams { rules_epoch: epoch, tray_exact: true, hero_attach: true, ..Default::default() });
     let target = st.roster.keys[1].clone();
     let mut inputs = vec![Input::Begin];
     if rolled > 0.0 {
@@ -58,7 +58,7 @@ fn charge_rolled(st: &State, terrain: &Terrain, to: Option<([f64; 2], f64)>, rol
         let yaw: f64 = deg.to_radians();
         let at = check(st, 0, "Block", Pose { centre: [x, 0.0, z], facing_rad: yaw }, Mode::Charge, 40.0).map_or_else(|_| placed(st, [x, z], deg), |mv| mv.placed);
         let half = crate::regiment::block(st, 0).expect("a block").half_extents[1];
-        let pose = BlockPose { anchor: [x + yaw.sin() * half, 0.0, z + yaw.cos() * half], facing_rad: yaw };
+        let pose = BlockPose { anchor: [x + yaw.sin() * half, 0.0, z + yaw.cos() * half], facing_rad: yaw, ranks: None, walk: None };
         inputs.push(Input::Placed { at, trails: vec![], pose: Some(pose), free: false });
     }
     inputs.push(Input::Intent { kind: CHARGE, shoot: None, charge: Some(target), split: None, no_step: true, no_defender_step: true, teleport: None });
@@ -71,7 +71,7 @@ fn charge_rolled(st: &State, terrain: &Terrain, to: Option<([f64; 2], f64)>, rol
 }
 
 /// Unit 0's models in their slots of its frame centred at `at` (metres) facing `deg`.
-fn placed(st: &State, at: [f64; 2], deg: f64) -> Vec<[f64; 3]> {
+pub(super) fn placed(st: &State, at: [f64; 2], deg: f64) -> Vec<[f64; 3]> {
     let b = crate::regiment::block(st, 0).expect("a block");
     let to = Block { centre: [at[0], 0.0, at[1]], facing_rad: deg.to_radians(), ..b };
     st.positions[0].iter().map(|&p| to.to_world(b.to_local(p))).collect()
@@ -200,26 +200,78 @@ fn a_placed_charge_reaches_as_far_as_its_rolled_inches() {
     let board = crate::mv::step::tests::board(vec![]);
     let at = Some(([0.0, FRONT_Z], 180.0));
     assert!(matches!(charge_over(&st, &board, at), ActStep::Refused { .. }), "13\" is beyond the 12\" band");
-    let (after, _) = done(charge_rolled(&st, &board, at, 2.0));
+    let (after, _) = done(charge_rolled(&st, &board, at, 2.0, NEW));
     let pose = after.regiment[0].expect("a block");
     assert!((pose.anchor[2] - BASE_M).abs() < 1e-6, "the landing stands flush on the front: {pose:?}");
+}
+
+/// 8.8" through a wood with 3" rolled; a turn on the way is free and wins the block an inch, not two. RED: held to 6" in all, by the check, the landing and the ruler alike.
+#[test]
+fn a_placed_charge_has_six_inches_after_its_rolled_ones() {
+    use crate::acts::PENDING_EPOCH_START_STEP_LIMIT as OWN;
+    let mut st = duel(10, 5, [0.0, FRONT_Z / IN2M + 8.8], 180.0);
+    let wood = piece_board(crate::terrain::FOREST, &[[11.0, 13.0], [12.0, 13.0], [10.0, 13.0], [13.0, 13.0]], &[], &[]);
+    let at = Some(([0.0, FRONT_Z], 180.0));
+    let (after, _) = done(charge_rolled(&st, &wood, at, 3.0, OWN));
+    // it was fought, and the block stepped its inch back
+    let back_in = (after.regiment[0].expect("a block").anchor[2] - BASE_M) / IN2M;
+    assert!((back_in - 1.0).abs() < 1e-2 && after.walk_start.is_none(), "{back_in}");
+    for (rolled, epoch) in [(1.0, OWN), (3.0, OWN - 1)] {
+        assert!(matches!(charge_rolled(&st, &wood, at, rolled, epoch), ActStep::Refused { .. }), "{rolled}\" rolled at {epoch}");
+    }
+    let statics = [UnitStatic { name: "Block".into(), ..Default::default() }];
+    let mut shown = |rolled: f64, epoch: u32| {
+        st.command_epoch = epoch;
+        let seams = Seams { rules_epoch: epoch, ..Default::default() };
+        crate::regiment_move::trace::preview(&st, 0, &statics, &wood, [0.9144, 0.6096], Mode::Charge, rolled, &[], Some(1), seams).unwrap().reason
+    };
+    assert_eq!(shown(3.0, OWN), None);
+    assert!(shown(1.0, OWN).is_some() && shown(3.0, OWN - 1).is_some());
 }
 
 #[test]
 fn charge_after_a_pickup_must_match_the_unrestricted_contact() {
     use crate::regiment_move::trace::preview;
-    let mut st = duel(10, 5, [5., 7.], 180.);
-    st.command_epoch = 222;
     let terrain = crate::mv::step::tests::board(vec![]);
     let seams = Seams { rules_epoch: 222, ..Default::default() };
     let statics = [UnitStatic { name: "Block".into(), ..Default::default() }];
-    // The sampled pivot fixes a way with three models in contact. A free approach brings five.
-    let pickup = Pose { centre: [5. * IN2M, 0., 7. * IN2M], facing_rad: 199.9391084_f64.to_radians() };
-    let hit = preview(&st, 0, &statics, &terrain, [0.9144, 0.6096], Mode::Charge, 0., &[pickup], Some(1), seams).unwrap();
-    assert_eq!(hit.reason.as_deref(), Some("Block: a charge ends in contact. 3 of 5 models in contact. Slide along the edge to reach more models."));
+    let turned_at = |x: f64, deg: f64| {
+        let mut st = duel(10, 5, [x, 7.], 180.);
+        st.command_epoch = 222;
+        let pickup = Pose { centre: [x * IN2M, 0., 7. * IN2M], facing_rad: deg.to_radians() };
+        (preview(&st, 0, &statics, &terrain, [0.9144, 0.6096], Mode::Charge, 0., &[pickup], Some(1), seams).unwrap(), pickup)
+    };
+    // the walked way is the one candidate: straight on from the turn and the closing slide bring all five
+    assert_eq!(turned_at(5., 199.9391084).0.reason, None);
+    // from here the same way brings three of the five a free approach brings: only taking the turn back helps
+    let (hit, pickup) = turned_at(7., 195.);
+    assert_eq!(hit.reason.as_deref(), Some("Block: a charge ends in contact. 3 of 5 models in contact. Take the turn back to reach more models."));
     assert_eq!(hit.accepted, [pickup]);
     assert_eq!(hit.pose, pickup);
     assert!(hit.target_pose.is_none());
+}
+
+/// The same board when the charge is carried out: the way walked says where the block went, not how much contact is enough.
+#[test]
+fn a_walked_way_with_less_contact_is_not_carried_out() {
+    use crate::regiment_move::{charge_end, check, Band, Ground, Mode as Legs};
+    let terrain = crate::mv::step::tests::board(vec![]);
+    let mut st = duel(10, 5, [7., 7.], 180.);
+    st.command_epoch = 222;
+    let pickup = Pose { centre: [7. * IN2M, 0., 7. * IN2M], facing_rad: 195f64.to_radians() };
+    let walked = check(&st, 0, "Block", pickup, Legs::Charge, Band::Stepping(1e9)).expect("a leg").path;
+    let own = crate::mv::block::with_charge_ground(&st, &terrain, 0, 1, 12.0, 222, |ground, name, holds| {
+        charge_end(&st, 0, 1, name, 12.0, holds, &Ground { table: ground.table.clone(), walked: Some(walked), ..ground })
+    }).expect("the walked way reaches the target");
+    let b = crate::regiment::block(&st, 0).expect("a block");
+    let front = |p: Pose| {
+        let at = crate::regiment::Block { centre: p.centre, facing_rad: p.facing_rad, ..b };
+        (at.to_world([0.0, at.half_extents[1]]), at.facing_rad)
+    };
+    let (anchor, facing_rad) = front(own.charger);
+    let pose = crate::activation::BlockPose { anchor, facing_rad, ranks: None, walk: Some(front(pickup)) };
+    let why = crate::mv::block::placed_charge(&st, &terrain, 0, 1, &pose, 12.0, 222).expect("a block").expect_err("too little contact");
+    assert!(why.contains("3 of 5"), "{why}");
 }
 
 /// Spec RG-15d's scene: a charger 5 wide, 6" from its target, and between them two units that leave `gap_in` open.
@@ -353,7 +405,7 @@ fn a_block_that_may_not_charge_is_refused_with_its_target_named() {
     let seams = crate::plan::table_step_seams(Seams { rules_epoch: NEW, tray_exact: true, hero_attach: true, ..Default::default() });
     let board = crate::mv::step::tests::board(vec![]);
     for (st, centre_z) in [(duel(10, 5, [0.0, 6.0], 180.0), FRONT_Z), (walls(1.2), AT_WALLS)] {
-        let pose = BlockPose { anchor: [0.0, 0.0, centre_z - BASE_M], facing_rad: std::f64::consts::PI };
+        let pose = BlockPose { anchor: [0.0, 0.0, centre_z - BASE_M], facing_rad: std::f64::consts::PI, ranks: None, walk: None };
         let drop = Drop { mode: CHARGE, pose: Some(pose), target: Some(1), ..Default::default() };
         let ask = |statics: &[UnitStatic]| check_move(statics, &st, 0, seams, &board, &drop, true);
         let free = UnitStatic { name: "Block".into(), ..Default::default() };
@@ -416,4 +468,35 @@ fn a_flush_drop_beside_a_lone_model_is_taken() {
         let (after, _) = done(charge(&st, Some(([x * IN2M, 2.0 * BASE_M], 180.0))));
         assert!((after.regiment[0].expect("a block").anchor[0] - x * IN2M).abs() < 1e-3, "{x}");
     }
+}
+
+/// From the new epoch an accepted player block charge keeps the charge's own rule id, and its pivot keeps "pivot".
+#[test]
+fn an_accepted_player_block_charge_keeps_its_rule_ids_from_265() {
+    let open = crate::mv::step::tests::board(vec![]);
+    let st = walls(1.2);
+    let ActStep::Done { lines: old, .. } = charge_rolled(&st, &open, Some(([0.0, AT_WALLS], 180.0)), 0.0, 264) else {
+        panic!("the old charge lands short");
+    };
+    assert_eq!(old.iter().find(|l| l.text.contains("no way into contact")).map(|l| l.rule), Some("pivot"), "{old:?}");
+    let step = charge_rolled(&st, &open, Some(([0.0, AT_WALLS], 180.0)), 0.0, 265);
+    let ActStep::Done { lines, .. } = step else { panic!("the charge lands short: {step:?}") };
+    let contact = lines.iter().find(|l| l.text.contains("no way into contact")).expect("the charge line");
+    assert_eq!((contact.rule, contact.text.as_str()),
+        ("charge", "Block: no way into contact - the charge ends short of Block, no melee"), "{lines:?}");
+
+    let turning = lone(duel(10, 5, [0.0, 8.0], 180.0), 0.0);
+    let mut turning = turning;
+    turning.positions[1] = vec![[10.0 * IN2M, 0.0, 8.0 * IN2M]];
+    for (u, side) in [(2, -1.0), (3, 1.0)] {
+        put(&mut turning, u, 5, 5, [6.0, 8.0 + side * (1.6 + 5.0 * BASE_IN) / 2.0], 90.0);
+        turning.alive[u] = 5;
+    }
+    let way = |x: f64| check(&turning, 0, "Block", Pose { centre: [x, 0.0, 8.0 * IN2M], facing_rad: std::f64::consts::FRAC_PI_2 }, Mode::Charge, 12.0).is_ok();
+    let far = (1..).map(|k| f64::from(k) * 1e-4).take_while(|&x| way(x)).last().expect("it can come closer");
+    let ActStep::Done { lines, .. } = charge_rolled(&turning, &open, Some(([far, 8.0 * IN2M], 90.0)), 0.0, 265) else {
+        panic!("the charge ends short");
+    };
+    let pivot = lines.iter().find(|l| l.text.starts_with("Pivot:")).expect("the pivot line");
+    assert_eq!(pivot.rule, "pivot", "{lines:?}");
 }

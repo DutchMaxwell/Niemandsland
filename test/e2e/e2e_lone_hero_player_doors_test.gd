@@ -53,6 +53,26 @@ func test_coordinate_gate_and_candidates() -> void:
 	await _t.main._solo_try_coordinate_ai(bearer)
 	assert_bool(receiver.is_activated).is_true()
 
+# The same p.: a unit that was itself handed the turn hands it no further, whichever of its names ends.
+func test_a_lone_hero_handed_the_turn_hands_it_no_further() -> void:
+	_t = await SkirmishTable.boot(self, "S")
+	var bearer := _t.unit("gf", 2, "Bearer", 1, 1, 0.0, 0.0, {}, ["Coordinate"])
+	var host := _lone("gf", 2, "Host", 8.0, 0.0)
+	var third := _t.unit("gf", 2, "Third", 1, 1, 17.0, 0.0)   # out of the bearer's reach, inside the Hero's
+	var hero: GameUnit = host.get_attached_heroes()[0]
+	hero.unit_properties["special_rules"] = ["Hero", "Coordinate"]
+	for u: GameUnit in [bearer, host, hero]:
+		u.unit_properties["faction_folder"] = "human_defense_force"
+	_t.unit("gf", 1, "Foe", 1, 1, 30.0, 0.0)
+	bearer.activate(1)
+	await _t.coordinate_ai(bearer)
+	assert_bool(hero.is_activated).override_failure_message("\n".join(_t.lines)).is_true()
+	# The search reads the mark from each member's own row, so the Hero's row carries what the joined unit holds.
+	for u: GameUnit in [host, hero]:
+		assert_bool(AiActRecorder._ledger_of(u).get("activated_via_coordinate", false)).override_failure_message(u.get_name()).is_true()
+	await _t.coordinate_ai(host)
+	assert_bool(third.is_activated).override_failure_message("\n".join(_t.lines)).is_false()
+
 func test_human_auto_charge_list_has_lone_hero() -> void:
 	_t = await SkirmishTable.boot(self, "S")
 	var attacker := _t.unit("gf", 1, "Attacker", 1, 1, 0.0, 0.0,
@@ -110,14 +130,32 @@ func test_spell_token_lands_on_lone_hero() -> void:
 	_t.main._solo_place_spell_tokens("Aura Mark", [target], {"kind": "buff", "grants_rule": "Aura"})
 	assert_bool(target.unit_properties.has("spell_records")).is_true()
 
-func test_cast_runner_skips_a_caster_whose_own_models_are_dead() -> void:
+func test_cast_line_without_a_caster_key_is_a_fault_and_opens_nothing() -> void:
 	_t = await SkirmishTable.boot(self, "S")
 	var host := _lone("gf", 1, "Caster", 0.0, 0.0)
-	var report := {"casts": [{"caster": host, "caster_unit": host, "name": "Mend", "spell": {}, "targets": []}]}
+	var hero := host.get_attached_heroes()[0] as GameUnit
+	var report := {"casts": [{"caster": hero, "caster_unit": host, "name": "Mend", "spell": {}, "targets": []}]}
 	var cx := CoreActivation.cast_context(_t.main, report)
 	await CoreActivation._cast_line(_t.main, host, cx,
-		{"rule": "cast", "text": "%s: cast roll 4" % host.get_name()})
+		{"rule": "cast", "text": "%s: cast roll 4" % hero.get_name()})
 	assert_bool((cx["cur"] as Dictionary).is_empty()).is_true()
+	assert_array(cx["taken"]).is_empty()
+	assert_bool(_has("Cast line has no caster")).override_failure_message(
+		"the fault names the missing caster: %s" % [str(_t.lines)]).is_true()
+
+
+func test_cast_line_naming_a_stranger_is_a_fault_and_opens_nothing() -> void:
+	_t = await SkirmishTable.boot(self, "S")
+	var host := _lone("gf", 1, "Caster", 0.0, 0.0)
+	var hero := host.get_attached_heroes()[0] as GameUnit
+	var report := {"casts": [{"caster": hero, "caster_unit": host, "name": "Mend", "spell": {}, "targets": []}]}
+	var cx := CoreActivation.cast_context(_t.main, report)
+	await CoreActivation._cast_line(_t.main, host, cx,
+		{"rule": "cast", "text": "%s: cast roll 4" % hero.get_name()}, host.unit_id)
+	assert_bool((cx["cur"] as Dictionary).is_empty()).is_true()
+	assert_array(cx["taken"]).is_empty()
+	assert_bool(_has("Cast line names a caster outside the plan")).override_failure_message(
+		"the fault names the stranger key: %s" % [str(_t.lines)]).is_true()
 
 
 func test_cast_runner_keeps_a_living_hero_caster() -> void:
@@ -127,8 +165,9 @@ func test_cast_runner_keeps_a_living_hero_caster() -> void:
 	var report := {"casts": [{"caster": hero, "caster_unit": host, "name": "Mend", "spell": {}, "targets": []}]}
 	var cx := CoreActivation.cast_context(_t.main, report)
 	await CoreActivation._cast_line(_t.main, host, cx,
-		{"rule": "cast", "text": "%s: cast roll 4" % host.get_name()})
+		{"rule": "cast", "text": "%s: cast roll 4" % hero.get_name()}, hero.unit_id)
 	assert_bool((cx["cur"] as Dictionary).is_empty()).is_false()
+	assert_array(cx["taken"]).is_equal([0])
 
 func test_ground_morale_keeps_lone_hero() -> void:
 	_t = await SkirmishTable.boot(self, "S")

@@ -74,6 +74,7 @@ const SHAPES := {
 	"versatile_defense:*": {"scenario": "versatile_defense", "seats": ["solo", "hotseat", "online"]},
 	"versatile_mode:*": {"scenario": "versatile", "seats": ["solo", "hotseat", "online"]},
 	"reanimation:*": {"scenario": "reanimation", "seats": ["solo", "hotseat", "online"]},
+	"parry_pick:*:*:melee:*#*": {"scenario": "parry_pick", "seats": ["solo", "hotseat", "online"]},
 }
 
 ## Choices the core can ask that no game seam asks a human owner today: the core's automatic pick decides them. Each row names why
@@ -83,8 +84,6 @@ const KNOWN_GAPS := {
 		+ "Until the owner can answer, the core turns toward the nearest living enemy"},
 	"spot_target:*": {"scenario": "", "why": "the Precision Spotter target is answered ahead, by the radial Spot (CoreActivation."
 		+ "record_spot; drive sends it with the action), not probed. Without a pick the core spots the nearest enemy, as before"},
-	"parry_pick:*:*:melee:*#*": {"scenario": "", "why": "the defender's pick is computed by the core until its question is wired; "
-		+ "until then the core cancels the most dangerous hits"},
 }
 
 ## Ids the core builds that are not choices (options of a choice, roster keys, row keys).
@@ -280,6 +279,21 @@ func _strike_probe(scenario: String) -> Dictionary:
 	return {"ids": ids, "want": want[scenario]}
 
 
+## A Rending six and a plain hit: two Parry groups, so the defender is asked which hit to block.
+func _parry_probe() -> Dictionary:
+	var striker := _unit(2, "ParryStriker", 0.0, {"game_system": "gff", "faction_folder": "robot_legions", "models": 1},
+		{"name": "Blade", "range_in": 0, "attacks": 2, "count": 1, "rules": ["Rending"]})
+	var target := _unit(1, "Parrier", 2.0, {"game_system": "gff", "faction_folder": "robot_legions", "models": 1, "rules": ["Parry(1)"]})
+	var epoch := AiActRecorder.rules_epoch
+	AiActRecorder.rules_epoch = 245
+	_main.solo_controller._core_header_done = false
+	var t := [{"t": "begin"}, {"t": "intent", "kind": AiDecision.Action.CHARGE, "charge": target.unit_id}]
+	var ids := _core_asks(striker, target.unit_id, t, false, true)
+	AiActRecorder.rules_epoch = epoch
+	_main.opr_army_manager.game_units.clear()
+	return {"ids": ids, "want": "parry_pick:%s:%s:melee:strike#1" % [striker.unit_id, target.unit_id]}
+
+
 ## A melee and a spell whose Blast leaves one hit over. Only their dice tell, so the step asks without a probe.
 func _split_probe(scenario: String) -> Dictionary:
 	var side := {"game_system": "aofs", "faction_folder": "furious_tribes"}
@@ -300,7 +314,7 @@ func _split_probe(scenario: String) -> Dictionary:
 
 
 ## What the core asks `owner` by itself while `actor` plays `t` to its end. Attacks hit, saves fail unless `all_six`.
-func _core_asks(actor: GameUnit, owner: String, t: Array, all_six: bool) -> Array:
+func _core_asks(actor: GameUnit, owner: String, t: Array, all_six: bool, parry_six := false) -> Array:
 	var core := DangerousHarness.core_node(_main)
 	var h := CoreActivation.capture(_main)
 	var ids := []
@@ -310,8 +324,11 @@ func _core_asks(actor: GameUnit, owner: String, t: Array, all_six: bool) -> Arra
 		step = r.step
 		match step:
 			"need_roll":
-				var face := 6 if all_six or r.kind in ["attack", "cast"] else 1
-				t.append({"t": "faces", "faces": range(int(r.faces)).map(func(_j: int) -> int: return face)})
+				var face := 6 if all_six or r.kind in ["attack", "cast"] or (parry_six and r.kind == "parry") else 1
+				var faces := range(int(r.faces)).map(func(_j: int) -> int: return face)
+				if parry_six and r.kind == "attack":
+					faces = range(int(r.faces)).map(func(j: int) -> int: return 6 if j == 0 else 4)
+				t.append({"t": "faces", "faces": faces})
 			"need_choice":
 				if r.owner == owner:
 					ids.append(r.id)
@@ -331,6 +348,8 @@ func _probe(scenario: String) -> Dictionary:
 			return _strike_probe(scenario)
 		"melee_split", "cast_split":
 			return _split_probe(scenario)
+		"parry_pick":
+			return _parry_probe()
 		"feat":
 			var guard := _unit(1, "Guard", 0.0)
 			var foe := _unit(2, "Foe", 12.0)

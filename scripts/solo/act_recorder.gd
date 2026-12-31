@@ -448,6 +448,13 @@ const EPOCH_AOFR_CHARGE_ALIGN := 205
 ## Mirror of the core's `PENDING_EPOCH_DANGEROUS_MORALE_END` (244): from it the table defers its own Dangerous-wound
 ## morale to the activation's end and keeps the pending wounds and final receipt across a rejoin.
 const EPOCH_DANGEROUS_MORALE_END := 244
+## Mirror of the core's `PENDING_EPOCH_WAY_TO_MARKER`: from it a marker order hands the move door the whole band.
+const EPOCH_WAY_TO_MARKER := 261
+## Mirror of the core's `PENDING_EPOCH_JOINED_MOVEMENT`: from it the members of a joined unit (GF / AoF) answer for their
+## own movement rules.
+const EPOCH_JOINED_MOVEMENT := 248
+## Mirror of the core's `PENDING_EPOCH_REGIMENT_STEP_WITHOUT_TURN`: from it a block takes the step after a volley without a turn.
+const EPOCH_REGIMENT_STEP_WITHOUT_TURN := 263
 const SPAWN_PROFILES_EPOCH := 8
 
 static var _max := 5000
@@ -553,14 +560,26 @@ static func auto(act: int, round_no: int, player: int, unit: String, action: int
 ## shots.jsonl record joins its per-shot aim onto the pick's action (dice_gate.py
 ## inject_split_aim) — never rewrites an already-written line. No-op when NML_ACT_DUMP is
 ## unset, the header never got written, or the line cap is hit.
-static func traced(act: int, tag: String, faces: Array, plus: int, bonus_in: float) -> void:
+static func traced(act: int, tag: String, faces: Array, plus: int, bonus_in: float, unit := "") -> void:
 	var f := _dump_stream()
 	if f == null or _count >= _max or not _header_written:
 		return
-	f.store_line(JSON.stringify({"kind": "traced", "act": act, "tag": tag,
-		"faces": faces, "plus": plus, "bonus_in": bonus_in}, "", true, true))
+	var line := {"kind": "traced", "act": act, "tag": tag, "faces": faces, "plus": plus, "bonus_in": bonus_in}
+	if not unit.is_empty():
+		line["unit"] = unit   # the member who rolled, where squad and joined Hero roll each for himself
+	f.store_line(JSON.stringify(line, "", true, true))
 	f.flush()   # a same-process reader (the unit test) must see the line without a close()
 	_count += 1
+
+
+## The members' start rolls of one activation, a row each: all of them or, where the row limit would cut them, none. One bearer
+## alone on record would replay the other one without his inches and keep a fresh roll from him.
+static func traced_rolls(act: int, own: Dictionary) -> void:
+	if _dump_stream() != null and _header_written and _count + own.size() > _max:
+		push_warning("AiActRecorder: the %d start rolls of act %d do not fit under the row limit, none recorded" % [own.size(), act])
+		return
+	for key in own:
+		traced(act, "bounding_d3", [], int(own[key]), float(own[key]), str(key))
 
 
 ## AI-G4 H1a (rules 3.6, EPOCH_73_V36): the units the activation's CAST LEG changed (and, from the activation's start,
@@ -606,13 +625,32 @@ static func played(act: int) -> void:
 ## The verb the table EXECUTED when its own gates turned the
 ## planner's pick into another one (a planned Hold that walks into range as an Advance), as a line of its own joined
 ## by `act` - the act line carries the pick and was flushed before the activation ran. The replay gates play `verb`.
-## No-op below epoch 73, when NML_ACT_DUMP is unset, before the header exists, or when the line cap is hit.
+## The target(s) the executed volley really fired at are a separate `kind:"volley"` line written after the volley's
+## per-weapon aimed groups are fixed (`executed_volley`), so a post-move retarget or a split fire is not reduced to
+## the pick's target. No-op below epoch 73, when NML_ACT_DUMP is unset, before the header exists, or at the line cap.
 static func executed_verb(act: int, verb: int, planned: int) -> void:
 	var f := _dump_stream()
 	if f == null or _count >= _max or not _header_written or rules_epoch < EPOCH_73_V36:
 		return
 	f.store_line(JSON.stringify({"kind": "verb", "act": act, "verb": verb, "planned": planned}, "", true, true))
 	f.flush()   # a same-process reader (the unit test) must see the line without a close()
+	_count += 1
+
+
+## The unit ids the executed volley really fired at, joined by `act` to the act and `verb` lines (additive, epoch 73+):
+## `targets` is every aimed group in the table's order, so more than one id means split fire. Empty records that a
+## corrected shooting action fired no volley, clearing the pick's own target. Older records have no line.
+static func executed_volley(act: int, targets: Array) -> void:
+	var f := _dump_stream()
+	if f == null or _count >= _max or not _header_written or rules_epoch < EPOCH_73_V36:
+		return
+	var ids: Array = []
+	for t in targets:
+		var id := str(t)
+		if not ids.has(id):
+			ids.append(id)
+	f.store_line(JSON.stringify({"kind": "volley", "act": act, "targets": ids}, "", true, true))
+	f.flush()
 	_count += 1
 
 
@@ -1180,6 +1218,9 @@ static func _ledger_of(u: GameUnit) -> Dictionary:
 	var hnr := int(u.unit_properties.get("hit_and_run_round", -1))
 	if hnr != -1:
 		ledger["hit_and_run_round"] = hnr
+	var fired := int(u.unit_properties.get("fired_round", -1))   # the core's note who fired in a joined unit; older rules leave none
+	if fired != -1:
+		ledger["fired_round"] = fired
 	var dr := int(u.unit_properties.get("dash_round", -1))
 	if dr != -1:
 		ledger["dash_round"] = dr
@@ -1244,8 +1285,9 @@ static func _ledger_of(u: GameUnit) -> Dictionary:
 	# game_unit.gd:328). A BOOL, erased at the round reset, so its presence already
 	# means "this round"; the core folds it into its own round stamp. Without it a
 	# replayed act could hand off a second time in a round the table already closed
-	# — the #493/#498 divergence shape.
-	if u.was_activated_via_coordinate():
+	# — the #493/#498 divergence shape. The table keeps it on the unit a member acts as, and every member carries it:
+	# a joined Hero left alone is the row the core asks.
+	if CoreActivation.acting(u).was_activated_via_coordinate():
 		ledger["activated_via_coordinate"] = true
 	# Wave 3 — the Storm Attack family's once-per-game flags (main.gd:17244
 	# writes `storm_used_<snake>` per rule): recorded as the DISPLAY names

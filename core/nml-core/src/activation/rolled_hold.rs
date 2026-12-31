@@ -13,13 +13,15 @@ pub(crate) fn within_roll(declared: i64, walked_in: f64, rolled_in: f64, rules_e
 /// model's, for a unit that moves by its own rules. A block placed by its pose spends what its two legs cost its models (paid ground in; the
 /// turn between them is no walk). `None` = a placement that does not match, or a way the judge refuses: it proves no step.
 pub(crate) fn walked_each(state: &State, u: usize, drop: &Drop, seams: Seams, terrain: &Terrain) -> Option<Vec<(usize, f64)>> {
+    let held = crate::regiment::walked(state, u, drop.pose);   // a rank lost on the way changes no measured inch
+    let state = held.as_ref();
     if let Some((block, pose)) = crate::regiment::block(state, u).zip(drop.pose) {
         let ((s, c), deep) = (pose.facing_rad.sin_cos(), block.half_extents[1]);
         let centre = [pose.anchor[0] - s * deep, block.centre[1], pose.anchor[2] - c * deep];
         if (centre[0] - block.centre[0]).hypot(centre[2] - block.centre[2]) <= DROP_FLOOR_IN * INCHES_TO_METERS { return Some(vec![(u, 0.0)]); } // a turn on the spot
         let (to, legs) = (crate::regiment_move::Pose { centre, facing_rad: pose.facing_rad }, crate::regiment_move::Mode::Advance);
         let mv = crate::regiment_move::check(state, u, "", to, legs, crate::regiment_move::Band::Stepping(1e9)).ok()?;
-        return crate::regiment_terrain::block_terrain(state, u, "", seams, terrain, &mv).ok().map(|w| vec![(u, w.walked_in.into_iter().fold(0.0, f64::max))]);
+        return crate::regiment_terrain::block_terrain(state, u, "", seams, terrain, &mv, 0.0).ok().map(|w| vec![(u, w.walked_in.into_iter().fold(0.0, f64::max))]);
     }
     let u = super::standing_member(state, u, seams).unwrap_or(u); // a joined Hero alone is the unit
     // each model by the rules of its own member, the joined Heroes counted in

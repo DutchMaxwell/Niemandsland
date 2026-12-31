@@ -1265,13 +1265,14 @@ func test_reanimation_recounts_a_moved_block_on_both_tables_and_reload() -> void
 	await _two_tables(false, false, true)
 
 
-func _restore_first(table: Node, unit: GameUnit, fallen: GameUnit) -> void:
+func _restore_first(table: Node, unit: GameUnit, fallen: GameUnit) -> Array:
 	var alive := {}
 	var dead := {}
 	CoreActivation.reanimation_models(unit, alive, dead)
 	var entry := {"unit": fallen.unit_id, "dead": 0, "wounds": 1, "at": Vector3.ZERO}
 	var landed := CoreActivation._land_reanimation(table, unit, [entry], [], alive, dead)
 	assert_int(landed.models).is_equal(1)
+	return landed.restored
 
 
 func _returned(table: Node, uid: String, missing: Dictionary) -> void:
@@ -1303,8 +1304,8 @@ func _return_to_block(
 	await _drag_and_turn(camera, tray, rider, guard.models[2].node, Vector3(0, 0, 0.15))
 	RegimentTray.broadcast_poses(guest, guard.models)
 	assert_int(guest.relay(net, "sync_regiment_pose")).is_equal(1)
-	_restore_first(sender, host, host)
-	assert_int(net.relay(guest, "sync_model_wounds")).is_equal(1)
+	net.broadcast_reanimation(uid, net.army_manager.current_round, _restore_first(sender, host, host))
+	assert_int(net.relay(guest, "sync_reanimation")).is_equal(1)
 	for table: Node in [sender, _main]:
 		_returned(table, uid, {})
 		table.radial_menu_controller.card_open_wounds(
@@ -1363,7 +1364,8 @@ func _partial_return(sender: Node, guest: Seat, host: GameUnit) -> void:
 	var entry := {"unit": uid, "dead": 1, "wounds": 1, "at": Vector3.ZERO}
 	var landed := CoreActivation._land_reanimation(sender, host, [entry], [], alive, dead)
 	assert_int(landed.models).is_equal(1)
-	assert_int(net.relay(guest, "sync_model_wounds")).is_equal(1)
+	net.broadcast_reanimation(uid, net.army_manager.current_round, landed.restored)
+	assert_int(net.relay(guest, "sync_reanimation")).is_equal(1)
 	for table: Node in [sender, _main]:
 		var block: Regiment = table.opr_army_manager.regiments[uid]
 		assert_int(block.game_unit.models[9].wounds_current).is_equal(1)
@@ -1371,10 +1373,28 @@ func _partial_return(sender: Node, guest: Seat, host: GameUnit) -> void:
 		assert_dict(block.picked).is_equal({3: 1, 9: 2})
 	CoreActivation.reanimation_models(host, alive, dead)
 	var heal := {"unit": uid, "slot": alive[uid].find(host.models[9]), "wounds_left": 3}
-	CoreActivation._land_reanimation(sender, host, [], [heal], alive, dead)
-	assert_int(net.relay(guest, "sync_model_wounds")).is_equal(1)
+	landed = CoreActivation._land_reanimation(sender, host, [], [heal], alive, dead)
+	net.broadcast_reanimation(uid, net.army_manager.current_round, landed.restored)
+	assert_int(net.relay(guest, "sync_reanimation")).is_equal(1)
 	for table: Node in [sender, _main]:
 		_returned(table, uid, {3: 1})
+
+
+func test_a_return_with_a_loose_position_keeps_both_warriors_in_the_ranks() -> void:
+	var tray := await _patrol()
+	AiActRecorder.rules_epoch = AiActRecorder.EPOCH_AOFR_BLOCK_MOVE
+	var reg: Regiment = tray.get_meta("regiment")
+	var uid: String = reg.game_unit.unit_id
+	_armies.apply_regiment_wounds(reg, 2, {0: 1, 4: 1})
+	_returned(_main, uid, {0: 1, 4: 1})
+	var guest := _seat(_main, false)
+	var away := tray.global_position + Vector3.RIGHT
+	var rows := [[uid, 4, 1, null], [uid, 0, 1, away], [uid, 1, 1, away]]
+	guest._on_raw_command(1, MPCommand.encode("rpc", 1, {
+		"m": "sync_reanimation", "a": [uid, _armies.current_round, rows]}))
+	_returned(_main, uid, {})
+	assert_int(reg.game_unit.unit_properties.get("reanimated_round", -1)).is_equal(_armies.current_round)
+	assert_int(reg.game_unit.unit_properties.get("activation_started_round", -1)).is_equal(_armies.current_round)
 
 
 func test_activation_start_recovers_one_warrior_on_open_ground() -> void:

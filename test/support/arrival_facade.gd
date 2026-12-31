@@ -61,6 +61,11 @@ static func reinforcement_round_start(main: Node, round_number: int) -> void:
 	await main._reinforcement_round_start(round_number)
 
 
+## The computer's own Reinforcement withdrawal, which the round-start beat calls directly.
+static func computer_withdrawal(main: Node, unit: GameUnit) -> void:
+	await main._reinforcement_sacrifice(unit)
+
+
 ## The hot-seat / online "Next Round" (main._do_next_round): the round advance with its Reinforcement beat.
 static func next_round(main: Node) -> void:
 	await main._do_next_round()
@@ -84,6 +89,16 @@ static func warn_ambush_proximity(main: Node, gu: GameUnit) -> void:
 ## Enter placement with an already chosen model, as for a pending Spawn.
 static func place_spawn(main: Node, carrier: GameUnit, anchor: ModelInstance, rule: String) -> bool:
 	return await main._solo_create_rule_unit(carrier, anchor, rule, 6.0, "spawn")
+
+
+## Use the player's card and ghost even when the runner has no display.
+static func ask_spawn(main: Node, cut: Callable) -> bool:
+	if not await main._solo_confirm_rule_unit("Spawn", "Hatchlings", 3, cut):
+		return false
+	var shape := SoloController.reinforcement_shape([0.012, 0.012, 0.012], OPRArmyManager.BASE_EDGE_GAP_M)
+	var zone := PlacementGhost.circle_zone(Vector3.ZERO, 0.16)
+	var spots: Array = await main._solo_rule_unit_ghost(shape, zone, [], Rect2(-1, -1, 2, 2), cut)
+	return not spots.is_empty()
 
 
 ## Rejected placements have no live unit to inspect.

@@ -50,6 +50,8 @@ var table_turn: Array = []
 ## The finished deployment roll-off (DeploymentRollOffFlow.result) travels the same way; {} = none, or the game has begun.
 var roll_off_getter: Callable  # () -> Dictionary
 var roll_off: Dictionary = {}
+var choosing_getter: Callable  # () -> String: the unit whose player still chooses who acts next (Coordinate), "" = nobody
+var choosing := ""             # what the loaded file carried
 var match_over_getter: Callable  # () -> String: the shown result of a finished battle, "" while it runs
 var match_over := ""             # what the loaded file carried
 var network_manager: Node  # Session role: a guest never loads a save into a shared game (see load_game)
@@ -71,14 +73,15 @@ func serialize_game_state() -> Dictionary:
 	return with_standing_block(_collect_game_state)
 
 
-## Run a save, an activation check or a correction synchronously at the confirmed positions.
+## Run a save, an activation check or a correction synchronously at the confirmed positions: what another table holds in the hand
+## counts where it rests (`ObjectManager.read_at_rest`).
 func with_standing_block(action: Callable) -> Variant:
 	var previews := {}
 	for tray in object_manager.get_children() if object_manager else []:
 		if tray is RegimentTray and not tray.preview.is_empty():
 			previews[tray] = {"pose": tray.global_transform, "picker": tray.preview.picker}
 			tray.global_transform = tray.stood
-	var result: Variant = action.call()
+	var result: Variant = object_manager.read_at_rest(action) if is_instance_valid(object_manager) and object_manager.has_method("read_at_rest") else action.call()
 	for tray in previews:
 		if is_instance_valid(tray) and tray.preview.get("picker") == previews[tray].picker:
 			tray.global_transform = previews[tray].pose
@@ -393,6 +396,7 @@ func _serialize_game_state() -> Dictionary:
 		"current_player": 1,  # No turn-order system yet; players track this themselves
 		"table_turn": table_turn_getter.call() if table_turn_getter.is_valid() else [],   # optional key, as rule_state
 		"roll_off": roll_off_getter.call() if roll_off_getter.is_valid() else {},   # optional too
+		"choosing": str(choosing_getter.call()) if choosing_getter.is_valid() else "",   # optional too
 		# The result of a finished battle, so a load does not play it on. Optional key, as rule_state.
 		"match_over": str(match_over_getter.call()) if match_over_getter.is_valid() else "",
 		"token_library": lib,
@@ -422,7 +426,7 @@ const SCENARIO_RESTORE_TMP := "user://_scenario_restore.nml"
 func note_activation_start(unit_name: String, unit_id := "") -> void:
 	if unit_name.is_empty():
 		return
-	activation_start = {"game_units": _serialize_game_units(), "game_state": _serialize_game_state()}
+	activation_start = {"game_units": with_standing_block(_serialize_game_units), "game_state": _serialize_game_state()}
 	if not unit_id.is_empty():
 		activation_start.game_state["core_activation_restart_id"] = unit_id
 	activation_unit = unit_name
@@ -583,7 +587,7 @@ func _load_game(path: String, held: Array, prepare_models: Callable) -> Error:
 	# The host owns the shared table: every peer mirrors the host's state (_rpc_sync_game_state is authority-only)
 	# and only a host re-syncs after a load. A guest load used to broadcast a table clear to everyone and then
 	# rebuild only its own screen, wiping the host's table. Offline and host loads are untouched.
-	if network_manager != null and network_manager.is_multiplayer_active() and not network_manager.is_host:
+	if network_manager != null and network_manager.follows_a_host():
 		load_failed.emit("Only the host can load a saved game during a multiplayer session")
 		return ERR_UNAUTHORIZED
 	var result := read_save(path)
@@ -603,8 +607,14 @@ func _load_game(path: String, held: Array, prepare_models: Callable) -> Error:
 	# before replacing the old table or resolving any of the new models.
 	if prepare_models.is_valid():
 		await prepare_models.call(state)
+	if network_manager != null and network_manager.follows_a_host():
+		load_failed.emit("Only the host can load a saved game during a multiplayer session")
+		return ERR_UNAUTHORIZED
 	if before_table_replaced.is_valid():
 		await before_table_replaced.call()
+	if network_manager != null and network_manager.follows_a_host():
+		load_failed.emit("Only the host can load a saved game during a multiplayer session")
+		return ERR_UNAUTHORIZED
 
 	# Clear current state
 	table_replacing.emit()
@@ -957,6 +967,9 @@ func _deserialize_object(data: Dictionary, generation: int = -1, army_table: int
 			return false
 
 	if spawned_obj:
+		# Shelf placement starts on the floor. A saved or copied cluster already has a height.
+		if spawned_obj is TerrainGroupBase:
+			spawned_obj.global_position.y = position.y
 		spawned_obj.rotation_degrees = rotation
 		# Preserve serialized network_id for all object types (TTS, custom models, etc.)
 		if net_id >= 0:
@@ -1291,6 +1304,7 @@ func _deserialize_game_state(state_data: Dictionary) -> void:
 	core_restart_id = str(state_data.get("core_activation_restart_id", ""))
 	table_turn = state_data.get("table_turn", [])
 	roll_off = state_data["roll_off"] if state_data.get("roll_off") is Dictionary else {}
+	choosing = str(state_data.get("choosing", ""))
 	if army_manager:
 		army_manager.set_current_round(int(state_data.get("current_round", 1)))
 		# Restore the game phase. Older saves without the key predate the phase gate; a loaded battle

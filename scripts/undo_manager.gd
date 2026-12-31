@@ -63,6 +63,13 @@ func can_undo_for(peer_id: int) -> bool:
 	return false
 
 
+## The block whose wounds this player's next Ctrl+Z (`again`: Ctrl+Y) changes; null when it is something else.
+func next_wounds_for(peer_id: int, again := false) -> GameUnit:
+	var own := (_redo_stack if again else _undo_stack).filter(func(a: UndoableAction) -> bool: return a.peer_id == peer_id)
+	var next := own.back() as RegimentWoundAction if not own.is_empty() else null
+	return next._regiment.game_unit if next != null and next._regiment != null else null
+
+
 func can_redo_for(peer_id: int) -> bool:
 	for action in _redo_stack:
 		if action.peer_id == peer_id:
@@ -139,20 +146,40 @@ func redo_for(peer_id: int) -> String:
 	return ""
 
 
+## Takes back each drag of `units` and each turn of theirs or of the figures `asked` made after `since`, the last one first, as Ctrl+Z does.
+## The rest of the history stays.
+func undo_since(units: Array, asked: Dictionary, since: int) -> void:
+	for i in range(_undo_stack.size() - 1, -1, -1):
+		var action := _undo_stack[i]
+		var turn := action as RotateAction
+		if units.any(func(u: GameUnit) -> bool: return action is MoveTakebackAction and action.unit_key == u.unit_id or turn != null and u in turn.blocks) \
+				or turn != null and turn.made_at >= since and turn._objects.any(func(o: Variant) -> bool: return asked.has(o)):
+			_undo_stack.remove_at(i)
+			action.undo()
+			action_undone.emit(action.description)
+	expire_move_takebacks(units[0].unit_id, -1, asked, since)   # a turn that was taken back before is not made again
+	_emit_changed()
+
+
 ## #162 — the take-back window closes: dice hit the tray, the next activation /
 ## round began, or the game took the drag as an answer (`main.answer_stands`).
 ## Remove moves and block turns (optionally only one unit's) from both stacks.
-## plain Move/Rotate/Delete actions (terrain, sandbox bookkeeping) stay.
-func expire_move_takebacks(unit_key: String = "", keep_drop_id := -1) -> void:
+## plain Move/Rotate/Delete actions (terrain, sandbox bookkeeping) stay. Of loose figures only the turns of those `asked` (its keys) go,
+## made after `since` (ticks, microseconds): they belonged to the question that is over.
+func expire_move_takebacks(unit_key: String = "", keep_drop_id := -1, asked := {}, since := 0) -> void:
 	var changed := false
 	for stack: Array[UndoableAction] in [_undo_stack, _redo_stack]:
 		for i in range(stack.size() - 1, -1, -1):
 			var a := stack[i]
 			var turn := a as RotateAction
 			var move := a as MoveTakebackAction
+			# The open last move of an activation keeps its own, whatever is rolled or moved beside it: to stay takes each back.
+			if unit_key.is_empty() and (move != null and CoreActivation.last_move_open(move._moved_unit) or turn != null and turn.blocks.any(CoreActivation.last_move_open)):
+				continue
 			if turn != null and keep_drop_id >= 0 and turn.drop_id == keep_drop_id:
 				continue
-			if (move != null and (unit_key.is_empty() or move.unit_key == unit_key)) or (turn != null and turn.blocks.any(
+			var of_the_question := turn != null and turn.made_at >= since and turn._objects.any(func(o: Variant) -> bool: return asked.has(o))
+			if of_the_question or (move != null and (unit_key.is_empty() or move.unit_key == unit_key)) or (turn != null and turn.blocks.any(
 					func(u: GameUnit) -> bool: return unit_key.is_empty() or (u != null and u.unit_id == unit_key))):
 				stack.remove_at(i)
 				changed = true
@@ -217,6 +244,11 @@ class UndoableAction:
 	func _is_gone(node: Variant) -> bool:
 		return not is_instance_valid(node) or (node is Node and (node as Node).is_queued_for_deletion())
 
+	## A parked figure (`ObjectManager.is_parked`) stays where it lies. Its marks are read here: that script names an autoload, which a
+	## headless tool script does not have, and the scripts of every such tool reach this one.
+	func _keeps_its_pose(node: Variant) -> bool:
+		return _is_gone(node) or node.get_meta("deleted", false) or node.get_meta("embarked", false)
+
 
 ## Moves a set of objects between recorded start and end positions.
 class MoveAction extends UndoableAction:
@@ -260,7 +292,7 @@ class MoveAction extends UndoableAction:
 ## take-back would read as a glitch). NOT redoable — a redone take-back would re-place
 ## the models without their proof, so it never enters the redo stack.
 class MoveTakebackAction extends UndoableAction:
-	const MOVE_MARKS := ["moved_round", "act_moved_round"]
+	const MOVE_MARKS := ["moved_round", "act_moved_round", "speed_debuff"]
 	var unit_key: String = ""
 	var _models: Array[Node3D] = []
 	var _from_pos: Array[Vector3] = []
@@ -311,6 +343,8 @@ class MoveTakebackAction extends UndoableAction:
 		for unit in _previous_marks:
 			var previous := _previous_marks[unit]
 			for key in MOVE_MARKS:
+				if key == "speed_debuff" and not previous.has(key) and not unit.unit_properties.has(key):
+					continue
 				if previous.has(key):
 					unit.unit_properties[key] = previous[key]
 				else:
@@ -320,7 +354,7 @@ class MoveTakebackAction extends UndoableAction:
 					_net.broadcast_unit_property(unit, key, previous.get(key))
 		for i in _models.size():
 			var obj: Node3D = _models[i]
-			if _is_gone(obj):
+			if _keeps_its_pose(obj):
 				continue
 			obj.global_position = _from_pos[i]
 			obj.rotation.y = _from_rot[i]
@@ -351,6 +385,7 @@ class MoveTakebackAction extends UndoableAction:
 class RotateAction extends UndoableAction:
 	var blocks: Array[GameUnit] = []   # the regiments turned, and the drop their turn recorded in an open activation
 	var _turns := {}
+	var made_at := Time.get_ticks_usec()
 	var drop_id: int = -1
 	var _objects: Array[Node3D] = []
 	var _from: Array[float] = []
@@ -386,7 +421,7 @@ class RotateAction extends UndoableAction:
 	func _apply(rotations: Array[float]) -> void:
 		for i in _objects.size():
 			var obj: Node3D = _objects[i]
-			if _is_gone(obj):
+			if _keeps_its_pose(obj):
 				continue
 			obj.rotation.y = rotations[i]
 			if _net != null and _net.is_multiplayer_active() and obj.has_meta("network_id"):

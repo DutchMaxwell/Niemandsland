@@ -14,8 +14,8 @@ extends GdUnitTestSuite
 ## gate applies), replays those exact frames into the REAL receiver on a "second machine" whose copy of the unit
 ## starts without the stamp, and runs the round-end seize there.
 ##
-## NOT here: `mission_reserve` (D8a/D11a roles-mission reserves). The guided deployment that sets it is not offered in
-## a multiplayer room (main.gd hides "Start Deployment" there), so no co-op game reaches that state; see the sweep notes.
+## `mission_reserve` (roles-mission reserve hold) IS on the allow-list: online co-op tables run guided
+## deployment and sync mission reserves from the host, then clear the hold when the owner's unit arrives.
 
 const E2EBoot := preload("res://test/e2e/e2e_boot.gd")
 const ArrivalFacade := preload("res://test/support/arrival_facade.gd")
@@ -305,14 +305,19 @@ func test_a_solo_game_stamps_without_a_frame(timeout := 120000) -> void:
 	assert_array(_frames()).override_failure_message("an offline game broadcast hidden state").is_empty()
 
 
-## The allow-list is still a boundary: the stamp is listed, the reserve flag (it travels with the visibility
-## channel) and ownership are not.
+## The allow-list is still a boundary: the arrival stamp and `mission_reserve` (set true by the host for
+## mission reserves in online co-op and erased on arrival) are listed; `ambush_reserve` (which travels with
+## the visibility channel) and `player_id` (ownership) are still refused.
 func test_the_receiver_takes_the_arrival_stamp_and_still_refuses_other_keys(timeout := 120000) -> void:
 	var alpha := _unit(1, "Alpha", Vector3(0.1, 0, 0))
 	_real_net.sync_unit_property(alpha.unit_id, "ambush_arrived_round", 3)
 	assert_int(int(alpha.unit_properties.get("ambush_arrived_round", 0))).is_equal(3)
 	_real_net.sync_unit_property(alpha.unit_id, "ambush_arrived_round", null)
 	assert_bool(alpha.unit_properties.has("ambush_arrived_round")).is_false()
-	for key in ["player_id", "ambush_reserve", "mission_reserve"]:
+	_real_net.sync_unit_property(alpha.unit_id, "mission_reserve", true)
+	assert_bool(bool(alpha.unit_properties.get("mission_reserve", false))).is_true()
+	_real_net.sync_unit_property(alpha.unit_id, "mission_reserve", null)
+	assert_bool(alpha.unit_properties.has("mission_reserve")).is_false()
+	for key in ["player_id", "ambush_reserve"]:
 		_real_net.sync_unit_property(alpha.unit_id, key, 9)
 		assert_bool(alpha.unit_properties.get(key) == 9).override_failure_message(key).is_false()

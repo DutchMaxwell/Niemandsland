@@ -28,7 +28,7 @@ func after_test() -> void:
 
 ## The enemy stands `foe_in` inches away in the direction `foe_deg` from the block's front, so only a turned block faces it.
 func _table(foe_deg := 120.0, weapon: Dictionary = {}, rules: Array = [], walled := false, foe_in := 12.0,
-		epoch := 222) -> void:
+		epoch := 222, later := false) -> void:
 	_t = await SkirmishTable.boot(self, "H")
 	_t.need_epoch(epoch)
 	_block = _t.unit("aofr", 1, "Brutes", 10, 1, 0.0, 0.0, weapon, rules)
@@ -41,11 +41,17 @@ func _table(foe_deg := 120.0, weapon: Dictionary = {}, rules: Array = [], walled
 	_block.unit_properties["regiment_mode"] = true
 	if rules.has("Bounding"):
 		_block.unit_properties["faction_folder"] = "goblins"   # a faction rule: the harness's own faction has none
+	if rules.has("Ethereal"):
+		_block.unit_properties["faction_folder"] = "shadow_stalkers"   # a faction rule: the harness's own faction has none
 	_tray = _t.main.opr_army_manager.form_regiment(_block).tray as RegimentTray
 	await _t.runner.simulate_frames(4)
 	if walled:
 		_wall()   # before the Start: the core reads the ground there
+	if later:
+		SoloHarness.press_deploy_ui_button.call_deferred(_t.main, "Later")
 	assert_bool(await _t.start(_block)).override_failure_message(_said()).is_true()
+	if later:
+		await _t.runner.simulate_frames(2)
 	_yaw = _tray.rotation.y
 
 
@@ -260,3 +266,45 @@ func test_a_drift_while_turning_ends_on_the_start_centre(models: int, test_param
 		assert_float(Vector3(sent_at[1], sent_at[2], sent_at[3]).distance_to(from.origin)).is_less(0.02 * INCH)
 	for i in _block.models.size():
 		assert_float((_block.models[i] as ModelInstance).node.global_position.distance_to(_tray.global_transform * (local[i] as Vector3))).is_less(0.02 * INCH)
+
+
+## A turn taken back after a refused step and made again speaks once: the first Pivot line already stands.
+func test_a_turn_taken_back_after_a_refused_step_is_logged_once() -> void:
+	await _table()
+	await _cursor_turn(120.0)
+	await _drag(Vector3(0, 0, 2) * INCH)
+	assert_bool(_t.toast_shows("up to 90")).override_failure_message(_said() + _t.toast_text()).is_true()
+	_t.main.undo_manager.undo()
+	await Boot.settle(get_tree(), 3)
+	await _cursor_turn(120.0)
+	await _t.end(_block)
+	await _t.runner.simulate_frames(5)
+	assert_int(_t.count("Pivot: Brutes turns 120 degrees (Hold: up to 180)")) \
+		.override_failure_message(_said()).is_equal(1)
+
+
+## The later Ethereal landing is still offered when a shooting block only turned on the spot: the turn is a Hold, and the
+## landing check has to read the block's pose and ranks like the walk did.
+func test_an_ethereal_block_that_turns_is_offered_its_later_landing() -> void:
+	await _table(120.0, {}, ["Ethereal"], false, 12.0, 222, true)
+	await _cursor_turn(120.0)
+	assert_float(_turned()).override_failure_message(_said()).is_equal_approx(120.0, 0.2)
+	var asked := [false]
+	_land_when_asked(asked)
+	await _t.aim(_block, _foe)
+	await _t.runner.simulate_frames(20)
+	assert_bool(asked[0]).override_failure_message("no Ethereal landing after the pivot\n" + _said()).is_true()
+	assert_int(_t.count("Brutes fires at Foe")).override_failure_message(_said()).is_equal(1)
+
+
+func _land_when_asked(asked: Array) -> void:
+	for i in 600:
+		await get_tree().process_frame
+		if _t == null or not is_instance_valid(_t.main) or asked[0]:
+			return
+		var ghost := _t.main.get_node_or_null("TeleportLanding") as PlacementGhost
+		if ghost == null:
+			continue
+		asked[0] = true
+		ghost._cursor = ghost._cursor + Vector3(3.0 * INCH, 0.0, 0.0)
+		ghost._finish(ghost.is_valid_now())

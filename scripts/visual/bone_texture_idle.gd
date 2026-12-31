@@ -93,6 +93,10 @@ static func material_for(source: Material, poses: Texture2D, entry: Dictionary, 
 	if textures.has("normal"):
 		mat.set_shader_parameter("normal_tex", CtexLoader.load_ctex(textures.normal))
 		mat.set_shader_parameter("has_normal", true)
+	var gloss := CtexLoader.load_gloss(str(textures.get("gloss", "")))
+	if gloss != null:
+		mat.set_shader_parameter("gloss_tex", gloss)
+		mat.set_shader_parameter("has_gloss", true)
 	_materials[key] = weakref(mat)
 	return mat
 

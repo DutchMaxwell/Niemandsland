@@ -31,6 +31,7 @@ pub mod geom2;
 pub mod jump;
 pub mod io;
 pub mod legal;
+pub mod past_bases;
 pub mod plan;
 pub mod plain_memo;
 pub mod pull;
@@ -39,9 +40,12 @@ pub mod replay;
 pub mod step;
 #[cfg(test)]
 pub(crate) mod turned_oval_test;
+#[cfg(test)]
+mod way_test;
 pub mod theta;
 pub mod theta_memo;
 pub mod tier;
+pub mod way_round;
 
 pub use cap::{cap_difficult_polylines, difficult_at_point, trail_crosses_difficult_cells, CapReport};
 pub use charge::{charge_contact_slots, nearest_base_dist};

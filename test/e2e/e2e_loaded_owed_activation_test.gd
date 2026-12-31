@@ -54,12 +54,14 @@ func _save(replies: int) -> void:
 
 
 ## Returns how many lines the log held before the load.
-func _load(fresh := false) -> int:
+func _load(fresh := false, instant := true) -> int:
 	if fresh:
 		_t.teardown()
 		_t = await SkirmishTable.boot(self, "H", false)
 		assert_object(_t.main.solo_controller).is_null()
 	var said := _t.lines.size()
+	if not instant:   # an instant table asks nobody who acts next
+		SoloHarness.instant(_t.main, false)
 	await SoloHarness.load_file(_t.main, SAVE)
 	return said
 
@@ -163,6 +165,43 @@ func test_the_coordinated_unit_acts_first(fresh: bool, test_parameters := [[fals
 	assert_int(_foes_done()).override_failure_message("one reply:\n" + "\n".join(_t.lines.slice(said))).is_equal(1)
 
 
+## The player takes the unit that handed the turn on back before the chosen one begins, also in a loaded game: the hand-off is gone and
+## the computer owes nothing for it. Then both units act as any other, with one reply each.
+func test_a_hand_off_taken_back_is_gone(loaded: bool, test_parameters := [[false], [true]]) -> void:
+	var mine := await _board(false, ["Coordinate"], "gff")
+	mine.unit_properties["faction_folder"] = "human_defense_force"
+	var friend := _t.unit("gff", 1, "Friend", 1, 12, -20.0, 6.0, BLADE)
+	_t.unit("gff", 1, "Other", 1, 12, -20.0, -12.0, BLADE)
+	SoloHarness.instant(_t.main, false)
+	await _t.prepare_pick(friend)
+	assert_bool(await _t.start(mine)).is_true()
+	(func() -> void: await _t.end(mine)).call()
+	assert_bool(await _until(func() -> bool: return SoloHarness.targeting_unit(_t.main) == mine)) \
+		.override_failure_message("no offer: %s" % [_t.lines]).is_true()
+	assert_bool(await SoloHarness.click_target(_t.main, friend)).is_true()
+	SoloHarness.instant(_t.main)
+	if loaded:
+		_save(1)
+		await _load()
+		mine = _unit("Mine")
+		friend = _unit("Friend")
+	assert_bool(friend.was_activated_via_coordinate()).is_true()
+
+	_t.main.radial_menu_controller.card_toggle_activation(mine)
+	await get_tree().create_timer(2.0).timeout
+	assert_bool(mine.is_activated).is_false()
+	assert_bool(friend.was_activated_via_coordinate()).override_failure_message("the mark stays").is_false()
+	assert_int(_foes_done()).override_failure_message("a reply to nothing:\n" + "\n".join(_t.lines)).is_zero()
+	for unit: GameUnit in [friend, mine]:
+		var done := _foes_done()
+		assert_bool(await _t.start(unit)).is_true()
+		(func() -> void: await _t.end(unit)).call()
+		await _until(func() -> bool: return _foes_done() > done)
+		await get_tree().create_timer(2.0).timeout
+		assert_int(_foes_done()).override_failure_message("one reply to %s:\n%s" % [unit.get_name(), "\n".join(_t.lines)]).is_equal(done + 1)
+	assert_int(_t.count("Coordinate: hand-off cancelled")).is_equal(1)
+
+
 ## Players 1 and 2 against the computer. Player 1 is done and player 2 has a unit left: the computer plays what it owes and no more, and
 ## the round stays open. "play": player 1's last unit acts at the table. "spent": the same, with the computer's units all done.
 ## With both players done it plays all it has left, and round 3 begins.
@@ -231,7 +270,9 @@ func test_the_computers_coordinated_unit_acts_again_once(fresh: bool, test_param
 	assert_bool(await _until(func() -> bool: return _foes_done() == 3)).override_failure_message("\n".join(_t.lines.slice(said))).is_true()
 
 
-## Online the host's computer plays what it owes. The guest's table owes nothing: its next activation earns one reply, not two.
+## Online the host's computer plays what it owes. The guest never runs the computer locally (0 replies, 1 End sent to
+## the host); delivering that End to a host table with the same loaded state earns 1 reply and no second one for 2 s.
+## Without host-owned computer replies, half (b) yields 0 host replies because the host ignored a guest's End.
 func test_the_guest_does_not_pay_the_hosts_reply_again() -> void:
 	_t = await SkirmishTable.boot(self, "O")
 	SoloHarness.start(_t.main, [3])
@@ -251,18 +292,201 @@ func test_the_guest_does_not_pay_the_hosts_reply_again() -> void:
 	var sent := _t.net.wire.filter(func(f: Dictionary) -> bool: return f.t == "sync_game_state")
 	assert_int(sent.size()).is_equal(1)
 	var state: Variant = bytes_to_var(var_to_bytes(sent[0].p))   # as the wire carries it
+	# (a) Guest table: receives host's loaded state, ends its own unit -> 0 local replies and 1 End to the host.
 	_t.teardown()
 	_t = await SkirmishTable.boot(self, "O")
 	SoloHarness.start(_t.main, [3])
 	_t.net.is_host = false
+	_t.net.my_slot = 2
+	_t.net.my_peer = 2
 	_t.net.command_received.emit("sync_game_state", state, 1)
 	assert_bool(await _until(func() -> bool: return _t.net.wire.any(func(f: Dictionary) -> bool:
 		return f.t == "rpc" and f.p.m == "sync_peer_busy" and f.p.a == [false]))).is_true()
 	await _t.runner.simulate_frames(6)
 	assert_int(_foes_done()).is_zero()
-	var mine := _unit("Mine0")
-	mine.activate(2)
-	await SoloHarness.human_activation(_t.main, mine)
+	_t.net.wire.clear()
+	var mine := _unit("Mine1")
+	assert_bool(await _t.start(mine)).is_true()
+	await _t.end(mine)
+	await get_tree().create_timer(2.0).timeout
+	assert_int(_foes_done()).override_failure_message("the guest ran the computer locally:\n" + "\n".join(_t.lines)).is_zero()
+	var ends := _t.net.wire.filter(func(f: Dictionary) -> bool:
+		return f.t == "rpc" and f.p.m == "sync_unit_activation" and f.p.a[0] == mine.unit_id and bool(f.p.a[1]))
+	assert_int(ends.size()).override_failure_message("the guest did not send one End to the host").is_equal(1)
+	var end_args: Array = (ends[0].p.a as Array).duplicate(true)
+	# (b) Host table with the same loaded state: plays its owed reply on load (1), then answers the guest's End once (2)
+	# and stays at 2 for 2 s. Without host-owned replies, the host ignores the guest's End and stays at 1.
+	_t.teardown()
+	_t = await SkirmishTable.boot(self, "O")
+	SoloHarness.start(_t.main, [3])
+	_t.seat_guest(20.0)
+	await _load()
 	assert_bool(await _until(func() -> bool: return _foes_done() > 0)).is_true()
 	await get_tree().create_timer(2.0).timeout
-	assert_int(_foes_done()).override_failure_message("two replies to one activation:\n" + "\n".join(_t.lines)).is_equal(1)
+	assert_int(_foes_done()).is_equal(1)
+	_t.net.callv("sync_unit_activation", end_args)
+	assert_bool(await _until(func() -> bool: return _foes_done() >= 2)) \
+		.override_failure_message("the host did not answer the guest's End:\n" + "\n".join(_t.lines)).is_true()
+	await get_tree().create_timer(2.0).timeout
+	assert_int(_foes_done()).override_failure_message("two replies to one activation:\n" + "\n".join(_t.lines)).is_equal(2)
+
+
+## Mine has acted, and its player is asked who acts next: Friend may, Other is too far away.
+func _asked() -> GameUnit:
+	var mine := await _board(false, ["Coordinate"], "gff")
+	mine.unit_properties["faction_folder"] = "human_defense_force"
+	var friend := _t.unit("gff", 1, "Friend", 1, 12, -20.0, 6.0, BLADE)
+	_t.unit("gff", 1, "Other", 1, 12, -20.0, -12.0, BLADE)   # a turn left afterwards: one reply, not the rest of the army
+	SoloHarness.instant(_t.main, false)
+	await _t.prepare_pick(friend)
+	assert_bool(await _t.start(mine)).is_true()
+	(func() -> void: await _t.end(mine)).call()
+	assert_bool(await _until(func() -> bool: return SoloHarness.targeting_unit(_t.main) == mine)) \
+		.override_failure_message("fixture: no offer: %s" % [_t.lines]).is_true()
+	return mine
+
+
+## Coordinate: the file is saved while the player still chooses who acts next. After the load the choice is open again. The computer waits
+## for it and replies once: after the chosen unit, or after a no.
+func test_the_open_choice_stands_again(fresh: bool, picks: bool, test_parameters := [[false, true], [true, true], [false, false], [true, false]]) -> void:
+	var mine := await _asked()
+	_save(0)
+	var said := await _load(fresh, false)
+	mine = _unit("Mine")
+	await get_tree().create_timer(2.0).timeout
+	assert_int(_foes_done()).override_failure_message("the computer acts before the choice:\n" + "\n".join(_t.lines.slice(said))).is_zero()
+	assert_object(SoloHarness.targeting_unit(_t.main)).override_failure_message("the choice is gone:\n" + "\n".join(_t.lines.slice(said))).is_same(mine)
+	if SoloHarness.targeting_unit(_t.main) == null:
+		return
+	if picks:
+		var friend := _unit("Friend")
+		await _t.prepare_pick(friend)
+		assert_bool(await SoloHarness.click_target(_t.main, friend)).is_true()
+		assert_bool(await _t.start(friend)).override_failure_message("\n".join(_t.lines.slice(said))).is_true()
+		assert_int(_foes_done()).is_zero()
+		(func() -> void: await _t.end(friend)).call()
+	else:
+		var esc := InputEventKey.new()
+		esc.keycode = KEY_ESCAPE
+		esc.pressed = true
+		(func() -> void: await SoloHarness.targeting_input(_t.main, esc)).call()
+	assert_bool(await _until(func() -> bool: return _foes_done() > 0)).override_failure_message("no reply:\n" + "\n".join(_t.lines.slice(said))).is_true()
+	await get_tree().create_timer(3.0).timeout
+	assert_int(_foes_done()).override_failure_message("one reply:\n" + "\n".join(_t.lines.slice(said))).is_equal(1)
+	assert_int(_t.main.opr_army_manager.current_round).is_equal(2)
+
+
+## The file was saved under the choice, and the computer owed a reply from before. The player takes the activation back after the load: the
+## choice is over, the reply that was owed comes, and no other.
+func test_an_undo_after_the_load_lets_the_owed_reply_come(fresh: bool, test_parameters := [[false], [true]]) -> void:
+	await _asked()
+	_save(1)
+	var said := await _load(fresh, false)
+	await get_tree().create_timer(2.0).timeout
+	assert_int(_foes_done()).override_failure_message("the computer acts before the choice:\n" + "\n".join(_t.lines.slice(said))).is_zero()
+	assert_object(SoloHarness.targeting_unit(_t.main)).override_failure_message("fixture: the choice is not open again").is_same(_unit("Mine"))
+	await _t.main.radial_menu_controller.card_toggle_activation(_unit("Mine"))
+	assert_bool(await _until(func() -> bool: return _foes_done() > 0)).override_failure_message("no reply:\n" + "\n".join(_t.lines.slice(said))).is_true()
+	await get_tree().create_timer(3.0).timeout
+	assert_int(_foes_done()).override_failure_message("one reply:\n" + "\n".join(_t.lines.slice(said))).is_equal(1)
+	assert_bool(_unit("Mine").is_activated).is_false()
+	assert_object(SoloHarness.targeting_unit(_t.main)).is_null()
+
+
+## A file from before the choice is loaded while the choice is open: nothing of it is left on the loaded table.
+func test_a_file_from_before_the_choice_ends_it() -> void:
+	await _asked()
+	_save(0)
+	var file: Dictionary = JSON.parse_string(FileAccess.get_file_as_string(SAVE))
+	assert_bool(file.game_state.erase("choosing")).is_true()
+	FileAccess.open(SAVE, FileAccess.WRITE).store_string(JSON.stringify(file))
+	var said := await _load(false, false)
+	assert_object(_unit("Friend")).is_not_null()
+	assert_object(SoloHarness.targeting_unit(_t.main)).is_null()
+	var esc := InputEventKey.new()
+	esc.keycode = KEY_ESCAPE
+	esc.pressed = true
+	(func() -> void: await SoloHarness.targeting_input(_t.main, esc)).call()
+	await get_tree().create_timer(2.0).timeout
+	assert_int(_foes_done()).override_failure_message("a reply to a choice that is over:\n" + "\n".join(_t.lines.slice(said))).is_zero()
+
+
+## The unit whose player chose has fallen by the time of the save. After the load its activation has ended, and the computer replies once.
+func test_a_fallen_unit_leaves_no_choice(fresh: bool, test_parameters := [[false], [true]]) -> void:
+	var mine := await _board(false, ["Coordinate"], "gff")
+	mine.unit_properties["faction_folder"] = "human_defense_force"
+	_t.unit("gff", 1, "Friend", 1, 12, -20.0, 6.0, BLADE)
+	SoloHarness.instant(_t.main, false)
+	assert_bool(await _t.start(mine)).is_true()
+	(func() -> void: await _t.end(mine)).call()
+	assert_bool(await _until(func() -> bool: return SoloHarness.targeting_unit(_t.main) == mine)) \
+		.override_failure_message("fixture: no offer: %s" % [_t.lines]).is_true()
+	(mine.models[0] as ModelInstance).apply_damage(12)
+	assert_int(mine.get_alive_count()).is_zero()
+	_save(0)
+	await _one_reply_and_no_choice(await _load(fresh, false))
+
+
+## Players 1 and 2 against the computer at one table, saved while player 2 chooses. The host loads the file with player 2 in the room: it does
+## not choose for them. The log says so, and the computer replies once.
+func test_the_host_does_not_choose_for_the_second_player() -> void:
+	_t = await SkirmishTable.boot(self, "O")
+	_t.net.active = false
+	SoloHarness.start(_t.main, [3])
+	for i in 2:
+		_t.unit("gff", 3, "Foe%d" % i, 1, 12, 20.0, 12.0 * i, BLADE)
+	_t.unit("gff", 1, "First", 1, 12, -20.0, -12.0, BLADE)
+	var second := _t.unit("gff", 2, "Second", 1, 12, -20.0, 0.0, BLADE, ["Coordinate"])
+	second.unit_properties["faction_folder"] = "human_defense_force"
+	_t.unit("gff", 2, "Friend", 1, 12, -20.0, 6.0, BLADE)
+	_t.main.opr_army_manager.current_round = 2
+	SoloHarness.instant(_t.main, false)
+	assert_bool(await _t.start(second)).is_true()
+	(func() -> void: await _t.end(second)).call()
+	assert_bool(await _until(func() -> bool: return SoloHarness.targeting_unit(_t.main) == second)) \
+		.override_failure_message("fixture: no offer: %s" % [_t.lines]).is_true()
+	_save(0)
+	_t.net.active = true
+	_t.seat_guest(20.0)
+	var said := await _load(false, false)
+	await _one_reply_and_no_choice(said)
+	assert_int(_t.lines.slice(said).filter(func(l: String) -> bool: return l.begins_with("Coordinate: Second: who acts next was still open in the save")).size()) \
+		.override_failure_message("\n".join(_t.lines.slice(said))).is_equal(1)
+
+
+## The same file with player 1's choice: it is open again at the host's table, and until it is over player 2 begins nothing.
+func test_the_second_player_waits_for_the_loaded_choice() -> void:
+	_t = await SkirmishTable.boot(self, "O")
+	_t.net.active = false
+	SoloHarness.start(_t.main, [3])
+	for i in 2:
+		_t.unit("gff", 3, "Foe%d" % i, 1, 12, 20.0, 12.0 * i, BLADE)
+	var first := _t.unit("gff", 1, "First", 1, 12, -20.0, 0.0, BLADE, ["Coordinate"])
+	first.unit_properties["faction_folder"] = "human_defense_force"
+	_t.unit("gff", 1, "Friend", 1, 12, -20.0, 6.0, BLADE)
+	_t.unit("gff", 2, "Second", 1, 12, -20.0, -12.0, BLADE)
+	_t.main.opr_army_manager.current_round = 2
+	SoloHarness.instant(_t.main, false)
+	assert_bool(await _t.start(first)).is_true()
+	(func() -> void: await _t.end(first)).call()
+	assert_bool(await _until(func() -> bool: return SoloHarness.targeting_unit(_t.main) == first)) \
+		.override_failure_message("fixture: no offer: %s" % [_t.lines]).is_true()
+	_save(0)
+	_t.net.active = true
+	_t.seat_guest(20.0)
+	await _load(false, false)
+	assert_object(SoloHarness.targeting_unit(_t.main)).override_failure_message("fixture: the choice is gone").is_same(_unit("First"))
+	_t.net.wire.clear()
+	_t.net.command_received.emit("activation_ask", {"nr": 1, "unit": _unit("Second").unit_id, "round": 2, "table": _t.net.table_number.wire()}, 2)
+	var answers := _t.net.wire.filter(func(f: Dictionary) -> bool: return f["t"] == "activation_answer").map(func(f: Dictionary) -> String: return str(f["p"]["no"]))
+	assert_int(answers.size()).is_equal(1)
+	assert_str(str(answers[0])).ends_with("is playing First.")
+	assert_int(_foes_done()).is_zero()
+
+
+func _one_reply_and_no_choice(said: int) -> void:
+	assert_object(SoloHarness.targeting_unit(_t.main)).override_failure_message("somebody chooses:\n" + "\n".join(_t.lines.slice(said))).is_null()
+	await _until(func() -> bool: return _foes_done() > 0)
+	await get_tree().create_timer(3.0).timeout
+	assert_int(_foes_done()).override_failure_message("one reply:\n" + "\n".join(_t.lines.slice(said))).is_equal(1)
+	assert_int(_t.main.opr_army_manager.current_round).is_equal(2)

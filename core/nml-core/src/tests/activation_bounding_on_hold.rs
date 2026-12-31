@@ -68,6 +68,34 @@ fn a_hold_past_its_roll_is_refused() {
     }
 }
 
+/// The child of the test below: one Advance or Rush after a paid start, run where the rules trace is on.
+#[test]
+fn paid_roll_trace_child() {
+    let Ok(case) = std::env::var("NML_PAID_ROLL_CASE") else { return };
+    let (kind, roll) = case.split_once(' ').expect("a move kind and the inches rolled");
+    let end = run(ON, &game(false), kind.parse().expect("kind"), false, roll.parse().expect("inches"), 5.0).0;
+    assert!(matches!(end, ActStep::Done { .. }), "{case}: {end:?}");
+}
+
+/// A start the table paid is rolled there: at an Advance or a Rush the core takes those inches and rolls none of its own.
+/// No inches in a paid start: the player let the roll be.
+#[test]
+fn a_paid_roll_is_not_rolled_again_at_advance_or_rush() {
+    for kind in [ADVANCE, RUSH] {
+        for roll in [2.0, 0.0] {
+            let out = std::process::Command::new(std::env::current_exe().expect("test binary"))
+                .args(["--exact", concat!(module_path!(), "::paid_roll_trace_child").split_once("::").expect("crate").1, "--nocapture"])
+                .env("NML_TRACE_RULES", "1")
+                .env("NML_PAID_ROLL_CASE", format!("{kind} {roll}"))
+                .output()
+                .expect("spawn the trace child");
+            let (said, ran) = (String::from_utf8_lossy(&out.stderr), String::from_utf8_lossy(&out.stdout));
+            assert!(out.status.success() && ran.contains("1 passed"), "kind {kind}, roll {roll}: {ran}{said}");
+            assert!(!said.contains("[bounding]"), "kind {kind}, roll {roll}: the core rolled again: {said}");
+        }
+    }
+}
+
 #[test]
 fn a_rush_inside_the_roll_still_shoots() {
     let g = game(false);
@@ -169,7 +197,7 @@ fn a_blocks_climb_counts_toward_the_roll() {
     let from = crate::regiment::block(&st, 0).unwrap();
     let to = crate::regiment::Block { centre: [from.centre[0] + 2.0 * IN2M, from.centre[1], from.centre[2]], ..from };
     let at = vec![to.to_world(from.to_local(st.positions[0][0]))];
-    let pose = Some(crate::activation::BlockPose { anchor: to.to_world([0.0, to.half_extents[1]]), facing_rad: to.facing_rad });
+    let pose = Some(crate::activation::BlockPose { anchor: to.to_world([0.0, to.half_extents[1]]), facing_rad: to.facing_rad, ranks: None, walk: None });
     for (roll, holds) in [(3.0, false), (6.0, true)] {
         let paid = Input::Paid { start: true, dangerous: false, beats: true, surprise: false, pre_melee: [0, 0], wounds_start: None, bounding_in: roll.into() };
         let placed = Placed { pose, at: at.clone(), trails: vec![], free: false };
@@ -253,7 +281,7 @@ fn a_block_walks_its_two_legs() {
     st.regiment = vec![Some(crate::state::RegimentPose { facing_rad: 0.0, anchor: [0.0; 3], frontage: 5, start_models: 5 }), None, None, None];
     let block = crate::regiment::block(&st, 0).unwrap();
     let centre = [block.centre[0] + 1.3 * IN2M, 0.0, block.centre[2] + 1.3 * IN2M];
-    let pose = crate::activation::BlockPose { anchor: [centre[0] + block.half_extents[1], 0.0, centre[2]], facing_rad: std::f64::consts::FRAC_PI_2 };
+    let pose = crate::activation::BlockPose { anchor: [centre[0] + block.half_extents[1], 0.0, centre[2]], facing_rad: std::f64::consts::FRAC_PI_2, ranks: None, walk: None };
     let drop = crate::activation::Drop { mode: ADVANCE, pose: Some(pose), ..Default::default() };
     let walked = walked_in(&st, 0, &drop, Seams { rules_epoch: ON, ..melee_seams() }, &flat_board());
     assert!((walked - 2.6).abs() < 0.01, "{walked}");
@@ -300,7 +328,7 @@ fn turned_block(ahead: f64, aside: f64, deg: f64) -> (Game, Input) {
     let centre = [from.centre[0] + aside * IN2M, from.centre[1], from.centre[2] + ahead * IN2M];
     let to = crate::regiment::Block { centre, facing_rad: f64::to_radians(deg), ..from };
     let at = st.positions[0].iter().chain(&st.positions[1]).map(|p| to.to_world(from.to_local(*p))).collect();
-    let pose = Some(crate::activation::BlockPose { anchor: to.to_world([0.0, to.half_extents[1]]), facing_rad: to.facing_rad });
+    let pose = Some(crate::activation::BlockPose { anchor: to.to_world([0.0, to.half_extents[1]]), facing_rad: to.facing_rad, ranks: None, walk: None });
     ((st, stats, flat_board()), Placed { pose, at, trails: vec![], free: false })
 }
 

@@ -128,7 +128,7 @@ fn both_ways((start, end): &(State, State), (arcs, step_in): (&[f64], f64), band
     let movers: Vec<Mover> = (0..2).flat_map(|unit| (0..start.positions[unit].len()).map(move |model| Mover { unit, model })).collect();
     let flat = |st: &State| st.positions[..2].concat().iter().map(|p| geom::to_f32(*p)).collect::<Vec<_>>();
     let mut land = Landing { sidestep_spent: false, shorten_covered: true, end: flat(end), budget_in: band.far_in, arc_in: arcs.iter().map(|a| a.abs()).fold(0.0, f64::max),
-        climb_in: 0.0, dangerous: vec![false; movers.len()], movers, call: None, charge_cut: false, pose: None, hit: None,
+        climb_in: 0.0, climbs: vec![], dangerous: vec![false; movers.len()], movers, call: None, charge_cut: false, pose: None, hit: None,
         trails: flat(start).iter().zip(flat(&before)).map(|(a, b)| vec![t.to_inch(*a), t.to_inch(b)]).collect(),
         notes: crate::mv::step::MoveNotes { own: band.own.clone(), ..Default::default() } };
     on.close_charge(start, t, &mut land, 0, 2);
@@ -170,7 +170,7 @@ fn who_only_stands_in_a_wood_holds_nobody() {
                 let of_third = if hero && epoch >= NEW { own } else { squad };
                 let touches = epoch < HELD || walked == 0.0 || of_third.contains(&"Strider");
                 let charge = landed((squad, own), hero, &ends, &arcs, [7.5, 0.5], epoch);
-                let band = if hero { ChargeBand { far_in: 12.0, own: vec![(0, 12.0), (1, walked)] } } else { 12.0.into() };
+                let band = if hero { ChargeBand { far_in: 12.0, own: vec![(0, 12.0), (1, walked)], ..Default::default() } } else { 12.0.into() };
                 for gaps in both_ways(&charge, (&arcs, 0.0), &band, &wood, epoch) {
                     assert_eq!(gaps[1] <= 0.05, touches, "squad {squad:?}, third (Hero: {hero}) {own:?}, {walked} walked, epoch {epoch}: {gaps:?}");
                 }

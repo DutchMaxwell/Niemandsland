@@ -54,6 +54,9 @@ var is_shaken: bool = false
 
 ## Maximum caster points cap (OPR rule)
 const CASTER_POINTS_CAP: int = 6
+## Caster Group table state: the durable bearer sentinel. A bearer is the model's durable `ModelInstance.model_index`,
+## never a live slot; -1 means "no choice stored" (the core's ranked default stands).
+const CASTER_BEARER_UNSET: int = -1
 
 ## Current available caster points
 var casts_current: int = 0
@@ -101,6 +104,20 @@ func get_alive_models_with_attached() -> Array[ModelInstance]:
 		if hero is GameUnit:
 			result.append_array(hero.get_alive_models())
 	return result
+
+
+## A casualty shifts the live slot, never the number printed on the model card.
+func live_speed_marks(numbers: Array) -> Array:
+	var marks: Array = []
+	var raw: Variant = unit_properties.get("speed_debuff")
+	if not raw is Array:
+		return marks
+	for pick in raw:
+		if pick is Array and pick.size() == 2:
+			var slot := numbers.find(int(pick[1]))
+			if slot >= 0:
+				marks.append([slot, int(pick[1])])
+	return marks
 
 
 ## Gets the count of alive models.
@@ -373,6 +390,25 @@ func reset_to_import_state() -> void:
 
 # ===== Caster Points Methods =====
 
+## The stored Caster Group pick `[model_index, locked]`: the owner's choice (a durable model index) and the first cast
+## die's lock; `[-1, false]` when no pick is stored.
+func caster_group_pick() -> Array:
+	var pick: Variant = unit_properties.get("caster_pick")
+	if pick is Array and (pick as Array).size() == 2:
+		return [int(pick[0]), bool(pick[1])]
+	return [CASTER_BEARER_UNSET, false]
+
+
+## The durable bearer model index: >= 0 a model, -1 no choice stored (the core default stands).
+func caster_group_bearer() -> int:
+	return int(caster_group_pick()[0])
+
+
+## Whether this group's first cast attempt has locked its bearer.
+func caster_group_committed() -> bool:
+	return bool(caster_group_pick()[1])
+
+
 ## Checks if this unit has the Caster special rule.
 func is_caster() -> bool:
 	# NML-216 wave B: Caster Group makes the unit a caster too ("pick one model with this
@@ -451,10 +487,28 @@ func spend_caster_points(amount: int) -> bool:
 	return false
 
 
-## Resets caster points to the per-round value (for game reset).
+## Resets caster points to the per-round value (for game reset). From the Caster Group epoch an eligible group
+## is also bounded by the core's income, so an older stored income cannot refill the pool above its cap.
 func reset_caster_points() -> void:
-	casts_current = casts_per_round
+	if caster_group_eligible():
+		casts_current = mini(casts_per_round, get_caster_income())
+	else:
+		casts_current = casts_per_round
 	_open_pool(-1)
+
+
+## Takes over a saved or joined Caster Group at the Caster Group epoch: an old pool above the cap or income
+## above the core's income is cut once, smaller values stay, and only a lost excess is reported.
+func _adopt_caster_points() -> void:
+	if not caster_group_eligible():
+		return
+	var was := casts_current
+	casts_per_round = mini(casts_per_round, get_caster_income())
+	casts_current = mini(casts_current, CASTER_POINTS_CAP)
+	if was > casts_current and BattleLog.live != null:
+		BattleLog.live.log_event(BattleLog.Category.GENERAL,
+			"Caster Group: %s - %d spell token(s) above the cap are lost (%d to %d)" % [
+				get_name(), was - casts_current, was, casts_current])
 
 
 ## Sets caster points to a specific value (for manual adjustment).
@@ -497,6 +551,9 @@ func to_dict() -> Dictionary:
 	# serializable. Store their unit_ids instead so attachment can be rebuilt
 	# after load (see SaveManager._restore_hero_attachments_after_load).
 	var props := unit_properties.duplicate(true)
+	if props.has("speed_debuff"):
+		var numbers := get_alive_models().map(func(m: ModelInstance): return m.model_index + 1)
+		props.speed_debuff = live_speed_marks(numbers)
 	var attached_to = props.get("attached_to")
 	props["attached_to"] = attached_to.unit_id if attached_to is GameUnit else (attached_to if attached_to is String else "")
 	var hero_ids: Array = []
@@ -581,6 +638,7 @@ static func from_dict(data: Dictionary) -> GameUnit:
 	# Initialize caster points for old saves that don't have them
 	if unit.casts_per_round == 0 and unit.casts_current == 0:
 		unit.initialize_caster_points()
+	unit._adopt_caster_points()
 	unit._open_pool(int(data.get("lends", -1)))
 
 	return unit

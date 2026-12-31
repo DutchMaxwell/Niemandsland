@@ -54,6 +54,15 @@ static func validate(intent: Dictionary) -> String:
 	return ""
 
 
+## What the move line prints behind the arrow: the marker the walk steers at, by the number on its
+## token (`goal_marker`); a walk toward a marker that names none "an objective"; else the target.
+static func goal_label(report: Dictionary, target_name: String) -> String:
+	var marker := int(report.get("goal_marker", 0))
+	if marker > 0:
+		return "objective %d" % marker
+	return "an objective" if bool(report.get("to_objective", false)) else target_name
+
+
 ## The empty report both `_act` and `player_intent` start from — identical to the dictionary
 ## `_act` used to build inline (solo_controller.gd:1709-1711) so the split changes no key, no
 ## default, no reader.

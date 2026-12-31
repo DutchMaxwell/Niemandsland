@@ -17,7 +17,7 @@ use crate::activation::BlockPose;
 use crate::geom::V3;
 use crate::io::Seams;
 use crate::regiment::{self, Arc, Block};
-use crate::regiment_move::{charge_end, charge_placed, closing_rects, passage, ChargeEnd, check, stood, BlockMove, Ground, Mode, Pose, MOVE_TURN_RAD};
+use crate::regiment_move::{charge_end, charge_placed, closing_rects, passage, Band, ChargeEnd, check, stood, BlockMove, Ground, Mode, Pose, MOVE_TURN_RAD};
 use crate::regiment_terrain::{block_terrain, may_stand, may_sweep, BlockWalk};
 use crate::state::State;
 use crate::terrain::{self, Obb, Terrain};
@@ -30,9 +30,9 @@ const AT_GOAL_M: f64 = 1e-6;
 /// Float noise of the walked distance (inches).
 const WALK_NOISE_IN: f64 = 1e-3;
 
-/// Did the block walk no further than `band_in` inches, or than the cap where Difficult ground holds it up?
-fn within_band(walk: &BlockWalk, band_in: f64) -> bool {
-    let limit = if walk.difficult { band_in.min(DIFFICULT_MOVE_CAP_IN) } else { band_in };
+/// Did the block walk no further than `band_in` inches, or than `cap_in` where Difficult ground holds it up?
+fn within_band(walk: &BlockWalk, band_in: f64, cap_in: f64) -> bool {
+    let limit = if walk.difficult { band_in.min(cap_in) } else { band_in };
     walk.walked_in.iter().copied().fold(0.0, f64::max) <= limit + WALK_NOISE_IN
 }
 
@@ -55,7 +55,9 @@ pub(crate) fn block_landing(state: &State, t: &Terrain, si: usize, dest: V3, ban
     let reach_m = if ahead_m <= AT_GOAL_M { 0.0 } else { ahead_m.min(band_in.max(0.0) * IN2M) };
     let name = &state.profile(si).name;
     // the even steps from the full leg down to none, and the longest leg the Difficult cap would allow
-    let cap_m = DIFFICULT_MOVE_CAP_IN * IN2M;
+    let first_in = crate::activation::start_step::own_of(state, si, si, rules_epoch);
+    let cap_in = DIFFICULT_MOVE_CAP_IN + first_in;
+    let cap_m = cap_in * IN2M;
     let mut legs: Vec<f64> = (0..=SHORTEN_STEPS).map(|k| reach_m * k as f64 / SHORTEN_STEPS as f64).chain([reach_m.min(cap_m)]).collect();
     legs.sort_by(|a, b| b.total_cmp(a));
     let seams = Seams { rules_epoch, ..Seams::default() };
@@ -63,8 +65,8 @@ pub(crate) fn block_landing(state: &State, t: &Terrain, si: usize, dest: V3, ban
     let step = legs.into_iter().find_map(|d| {
         let to = Pose { centre: [b.centre[0] + s * d, b.centre[1], b.centre[2] + c * d], facing_rad };
         let mv = check(state, si, name, to, Mode::Advance, band_in).ok()?;
-        match block_terrain(state, si, name, seams, t, &mv) {
-            Ok(walk) if within_band(&walk, band_in) => Some(mv),
+        match block_terrain(state, si, name, seams, t, &mv, first_in) {
+            Ok(walk) if within_band(&walk, band_in, cap_in) => Some((mv, !walk.difficult)),
             Ok(walk) => {
                 capped |= walk.difficult;
                 None
@@ -75,8 +77,10 @@ pub(crate) fn block_landing(state: &State, t: &Terrain, si: usize, dest: V3, ban
             }
         }
     });
+    // the way that is walked stays out of Difficult ground; only a longer one, which was given up, came to it
+    let clear = step.as_ref().is_some_and(|s| s.1);
     let mut landing = match step {
-        Some(mv) => land(state, t, si, &b, &mv, (mv.path.to, mv.path.to), band_in, rules_epoch),
+        Some((mv, _)) => land(state, t, si, &b, &mv, (mv.path.to, mv.path.to), band_in, rules_epoch),
         None => {
             let mut held = placed_landing(state, si, t, &[], band_in, true, rules_epoch);
             held.pose = state.regiment[si].map(|p| (si, p));
@@ -84,11 +88,12 @@ pub(crate) fn block_landing(state: &State, t: &Terrain, si: usize, dest: V3, ban
         }
     };
     if capped {
-        landing.notes.lines.push(format!("Difficult Terrain: {name} moves at most {DIFFICULT_MOVE_CAP_IN:.0}\""));
+        let held = format!("moves at most {}", crate::activation::start_step::most(first_in));
+        landing.notes.lines.push(("difficult_terrain", format!("Difficult Terrain: {name} {}", if clear { "stops short of it" } else { &held })));
     }
     if let Some(why) = stopped {
         let why = why.strip_prefix(&format!("{name}: ")).unwrap_or(&why);
-        landing.notes.lines.push(format!("Terrain: {name} stops short - {why}"));
+        landing.notes.lines.push(("terrain", format!("Terrain: {name} stops short - {why}")));
     }
     Some(landing)
 }
@@ -114,9 +119,20 @@ pub(crate) fn block_charge(state: &State, t: &Terrain, si: usize, ci: usize, ban
 /// `None` without a block; `Err` with the player's reason when the place is no end as good as the search's own.
 pub(crate) fn placed_charge(state: &State, t: &Terrain, si: usize, ci: usize, pose: &BlockPose, band_in: f64, rules_epoch: u32) -> Option<Result<Landing, String>> {
     let deep = regiment::block(state, si)?.half_extents[1];
-    let ((s, c), a) = (pose.facing_rad.sin_cos(), pose.anchor);
-    let placed = Pose { centre: [a[0] - s * deep, a[1], a[2] - c * deep], facing_rad: pose.facing_rad };
-    landed(state, t, si, ci, band_in, rules_epoch, |ground, name, holds| charge_placed(state, si, ci, name, band_in, holds, ground, placed))
+    let centred = |a: [f64; 3], facing_rad: f64| {
+        let (s, c) = facing_rad.sin_cos();
+        Pose { centre: [a[0] - s * deep, a[1], a[2] - c * deep], facing_rad }
+    };
+    let placed = centred(pose.anchor, pose.facing_rad);
+    // the way walked by hand: the Charge goes on from it, as the preview shows it, and the ground under it counts
+    let walked = pose.walk.and_then(|(a, facing)| {
+        let to = centred(a, facing);
+        crate::regiment_move::check(state, si, &state.profile(si).name, to, Mode::Charge, Band::Stepping(1e9)).ok()
+    });
+    let walked = walked.map(|mv| mv.path);
+    landed(state, t, si, ci, band_in, rules_epoch, |ground, name, holds| {
+        charge_placed(state, si, ci, name, band_in, holds, &Ground { table: ground.table.clone(), walked, ..*ground }, placed)
+    })
 }
 
 /// The landing of the charge `ask` finds on the ground the plain move reads.
@@ -127,11 +143,11 @@ fn landed(state: &State, t: &Terrain, si: usize, ci: usize, band_in: f64, rules_
         let hit = end.side.map(|side| ChargeHit { side, target: end.target, via: end.via });
         let mut landing = Landing { hit, ..land(state, t, si, &b, &end.approach, (end.via, end.charger), band_in, rules_epoch) };
         if end.held {
-            landing.notes.lines.push(format!("Immobile: {} does not turn to meet the charge", state.profile(ci).name));
+            landing.notes.lines.push(("immobile", format!("Immobile: {} does not turn to meet the charge", state.profile(ci).name)));
         }
         // spec RG-15d: a charge that no way brings into contact is still a charge; the log says no melee follows
         if end.target.is_none() && stood(state, si, end.charger).and_then(|there| block_snap(&there, si, ci, rules_epoch)).is_some_and(|snap| snap < 0.0) {
-            landing.notes.lines.push(format!("{}: no way into contact - the charge ends short of {}, no melee", state.profile(si).name, state.profile(ci).name));
+            landing.notes.lines.push(("charge", format!("{}: no way into contact - the charge ends short of {}, no melee", state.profile(si).name, state.profile(ci).name)));
         }
         landing
     }))
@@ -145,16 +161,19 @@ pub(crate) fn with_charge_ground<R>(state: &State, t: &Terrain, si: usize, ci: u
     let holds = [&printed.special_rules, &printed.item_grants].into_iter().any(|rules| crate::rules::has_special_rule(rules, "Immobile"));
     let (name, seams) = (&state.profile(si).name, Seams { rules_epoch, ..Seams::default() });
     let strides = |u: usize| state.profile(u).special_rules.iter().any(|r| r == "Strider");
+    let first_in = crate::activation::start_step::own_of(state, si, si, rules_epoch);
+    let cap_in = DIFFICULT_MOVE_CAP_IN + first_in;
     let way = |mv: &BlockMove| {
-        let walk = block_terrain(state, si, name, seams, t, mv)?;
-        let far = if walk.difficult { "more than 6\" through Difficult terrain" } else { "beyond the Charge move with its climbs" };
-        within_band(&walk, band_in).then_some(()).ok_or_else(|| format!("{name}: {far}"))?;
+        let walk = block_terrain(state, si, name, seams, t, mv, first_in)?;
+        let far = || if walk.difficult { format!("more than {} through Difficult terrain", crate::activation::start_step::most(first_in)) }
+            else { "beyond the Charge move with its climbs".into() };
+        within_band(&walk, band_in, cap_in).then_some(()).ok_or_else(|| format!("{name}: {}", far()))?;
         // longer than Difficult ground allows: no base held to that cap may enter any on the closing slide
-        Ok(walk.walked_in.iter().copied().fold(0.0, f64::max) > DIFFICULT_MOVE_CAP_IN + WALK_NOISE_IN)
+        Ok(walk.walked_in.iter().copied().fold(0.0, f64::max) > cap_in + WALK_NOISE_IN)
     };
     // each base by its own unit's rules (Flying, ADV p.16; Strider)
     let sweeps = |swept: &[Obb], u: usize, long: bool| may_sweep(t, swept, passage::flies(state, u), long && !strides(u), rules_epoch);
-    let ground = Ground { table, way: &way, stands: &|st, u| may_stand(st, u, seams, t), sweeps: &sweeps };
+    let ground = Ground { table, way: &way, stands: &|st, u| may_stand(st, u, seams, t), sweeps: &sweeps, walked: None };
     ask(ground, name, holds)
 }
 
@@ -168,7 +187,7 @@ pub(crate) fn closing_landing(state: &State, t: &Terrain, u: usize, b: &Block, [
     }).collect();
     let mut land = walked_landing(&stand(state, u, b, end), u, t, &legs, band_in, true, rules_epoch);
     let rects = closing_rects(state, u, [from, via, end]);
-    land.notes.lines.extend(passage::lines(state, t, u, &rects, &passage::owners(state, u), rules_epoch).into_iter().map(|p| p.1));
+    land.notes.lines.extend(passage::lines(state, t, u, &rects, &passage::owners(state, u), rules_epoch));
     land
 }
 
@@ -218,18 +237,18 @@ pub(crate) fn land(state: &State, t: &Terrain, si: usize, b: &Block, mv: &BlockM
     }).collect();
     let placed = stand(state, si, b, end);
     let mut land = walked_landing(&placed, si, t, &walked, band_in, true, rules_epoch);
-    land.notes.lines.extend(passage::lines(state, t, si, &mv.rects, &mv.of, rules_epoch).into_iter().map(|p| p.1));
+    land.notes.lines.extend(passage::lines(state, t, si, &mv.rects, &mv.of, rules_epoch));
     // Dangerous ground touched by a charge's closing slide counts like the way before it; the slide costs no inches
     if end != mv.path.to {
         let slide = closing_landing(state, t, si, b, [to, via, end], band_in, rules_epoch);
         land.dangerous.iter_mut().zip(slide.dangerous).for_each(|(d, s)| *d |= s);
-        let more: Vec<String> = slide.notes.lines.into_iter().filter(|l| !land.notes.lines.contains(l)).collect();
+        let more: Vec<(&'static str, String)> = slide.notes.lines.into_iter().filter(|l| !land.notes.lines.contains(l)).collect();
         land.notes.lines.extend(more);
     }
     land.pose = placed.regiment[si].map(|p| (si, p));
     if mv.path.turn_rad != 0.0 {
         // `check` names the action in its line; `plain_move` does not know whether it runs an Advance or a Rush, so ours does not
-        land.notes.lines.push(format!("Pivot: {} turns {:.0} degrees (up to {:.0})", state.profile(si).name, mv.path.turn_rad.abs().to_degrees(), MOVE_TURN_RAD.to_degrees()));
+        land.notes.lines.push(("pivot", format!("Pivot: {} turns {:.0} degrees (up to {:.0})", state.profile(si).name, mv.path.turn_rad.abs().to_degrees(), MOVE_TURN_RAD.to_degrees())));
     }
     land
 }

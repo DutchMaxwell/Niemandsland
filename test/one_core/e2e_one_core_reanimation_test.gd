@@ -32,12 +32,10 @@ class FakeOnlineNet extends "res://scripts/network_manager.gd":
 		return true
 	func slot_has_human_peer(slot: int) -> bool:
 		return slot == 2
-	func send_command(_type: String, _payload: Variant = {}, _target_peer: int = 0) -> bool:
+	func send_command(_type: String, payload: Variant = {}, _target_peer: int = 0) -> bool:
+		if payload.get("m") in ["sync_unit_property", "sync_model_wounds", "move_object_networked", "sync_reanimation"]:
+			sent.append(payload)
 		return true
-	func broadcast_model_wounds(model: ModelInstance) -> void:
-		sent.append({"kind": "wounds", "index": model.model_index, "alive": model.is_alive, "wounds": model.wounds_current})
-	func broadcast_move(object_id: int, pos: Vector3) -> void:
-		sent.append({"kind": "move", "id": object_id, "pos": [snappedf(pos.x, 0.0001), snappedf(pos.y, 0.0001), snappedf(pos.z, 0.0001)]})
 	func broadcast_log_event(_c: int, _t: String, _ai: bool = false, _d: String = "") -> void:
 		pass
 
@@ -512,8 +510,7 @@ func test_interactive_click_allocation_solo_hotseat_and_online_sync(timeout := 1
 	_main.solo_ai_slots = {2: true}
 	var built_ai := _make_reanim_unit({"player": 2, "unit_name": "AiBots", "models": 4, "dead": 2})
 	assert_array(CoreActivation.pending_choices(_main, built_ai["unit"] as GameUnit, start_t)).is_empty()
-	# 4. One online candidate in batch needs no prompt. Send wounds before position for loose models,
-	# and broadcasts wounds ONLY (no broadcast_move) for AoF:R regiment tray members.
+	# 4. One result, with a place only for a loose model. Regiment members keep their ranks.
 	_clear_board()
 	SoloHarness.instant(_main)
 	var fake: FakeOnlineNet = auto_free(FakeOnlineNet.new())
@@ -526,15 +523,8 @@ func test_interactive_click_allocation_solo_hotseat_and_online_sync(timeout := 1
 	_seed_faces([6])
 	await _main.begin_activation(u3)
 	assert_int(u3.get_alive_count()).is_equal(2)
-	var w_idx := -1
-	var m_idx := -1
-	for i in range(fake.sent.size()):
-		var ev: Dictionary = fake.sent[i]
-		if str(ev["kind"]) == "wounds" and bool(ev["alive"]):
-			w_idx = i
-		elif str(ev["kind"]) == "move" and int(ev["id"]) == 4242:
-			m_idx = i
-	assert_bool(w_idx >= 0 and m_idx > w_idx).override_failure_message("online revive must send wounds before move: %s" % [fake.sent]).is_true()
+	assert_array(fake.sent).is_equal([{"m": "sync_reanimation", "a": [u3.unit_id, 2,
+		[[u3.unit_id, 1, 1, u3.models[1].node.global_position]]]}])
 	fake.sent.clear()
 	var built_reg := _make_reanim_unit({"system": "aofr", "player": 1, "unit_name": "NetBlock", "models": 10, "dead": 1, "regiment": true})
 	var ur: GameUnit = built_reg["unit"]
@@ -542,9 +532,7 @@ func test_interactive_click_allocation_solo_hotseat_and_online_sync(timeout := 1
 	_seed_faces([6])
 	await _main.begin_activation(ur)
 	assert_int(ur.get_alive_count()).is_equal(10)
-	assert_bool(fake.sent.any(func(ev: Dictionary) -> bool: return str(ev["kind"]) == "wounds" and bool(ev["alive"]))).is_true()
-	assert_bool(fake.sent.any(func(ev: Dictionary) -> bool: return str(ev["kind"]) == "move" and int(ev["id"]) == 4343)) \
-		.override_failure_message("AoF:R regiment revive must NOT broadcast_move: %s" % [fake.sent]).is_false()
+	assert_array(fake.sent).is_equal([{"m": "sync_reanimation", "a": [ur.unit_id, 2, [[ur.unit_id, 9, 1, null]]]}])
 	await E2EBoot.settle(get_tree())
 
 

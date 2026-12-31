@@ -136,7 +136,7 @@ func test_targeting_prefers_a_not_yet_activated_human_over_a_nearer_activated_on
 	solo.setup(army, null, null, 1, 2)
 	assert_object(solo.nearest_human_unit(ai)).is_equal(far_fresh)
 	# Community #164 narration flag: this pick walked PAST a nearer already-activated enemy —
-	# exactly the case the battle log must explain ("hits it before it acts").
+	# exactly the case the battle log must explain ("target has not activated yet").
 	assert_bool(solo.last_target_passed_activated).is_true()
 	# If ALL humans are activated, fall back to the nearest.
 	far_fresh.is_activated = true
@@ -2962,6 +2962,33 @@ func test_812_rush_with_no_target_in_range_after_the_move_stays_a_rush() -> void
 	assert_object(moved2).is_equal(ai)
 	assert_int(int(solo.last_report["action"])).is_equal(AiDecision.Action.RUSH)
 	assert_bool(bool(solo.last_report["shoot"])).is_false()
+
+
+## The rolled inches (Bounding, 2" to 4") lengthen the held Rush and the Advance alike, so the Rush still gains nothing: with 6" alone the
+## enemy 31" away would seem out of the rifle's 24", with 6" after the roll he is in range.
+func test_a_capped_rush_after_a_roll_is_demoted_when_the_rolled_inches_bring_the_shot(epoch: int, shoots: bool, test_parameters := [
+	[260, true], [259, false]]) -> void:
+	var was := AiActRecorder.rules_epoch
+	AiActRecorder.rules_epoch = epoch
+	var human := _unit(1, [Vector3(0, 0, 0.787)])
+	var ai := _hybrid_shooter(2, [Vector3(0, 0, 0)])
+	for u: GameUnit in [human, ai]:
+		u.unit_properties.merge({"game_system": "gff", "faction_folder": "human_inquisition"})
+	ai.unit_properties["special_rules"] = ["Bounding"]
+	var army: OPRArmyManager = auto_free(OPRArmyManager.new())
+	army.game_units = {human.unit_id: human, ai.unit_id: ai}
+	army.current_round = 1
+	var solo: SoloController = auto_free(SoloController.new())
+	add_child(solo)
+	solo.setup(army, null, null, 1, 2)
+	_difficult_ring(solo)
+	solo.objectives_provider = func() -> Array: return [Vector3(0, 0, 14.0 * 0.0254)]
+	solo.objective_owner_of = func(_i: int) -> int: return 0
+	solo.activate_next_ai_unit()
+	AiActRecorder.rules_epoch = was
+	assert_bool(solo.last_report.has("bounding_in")).override_failure_message("fixture: the roll").is_true()
+	assert_int(int(solo.last_report["action"])).is_equal(AiDecision.Action.ADVANCE if shoots else AiDecision.Action.RUSH)
+	assert_bool(bool(solo.last_report["shoot"])).is_equal(shoots)
 
 
 ## A joined unit whose Hero alone has Quick Shot is demoted too: after a Rush only the Hero could fire.

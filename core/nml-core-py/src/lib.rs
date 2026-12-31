@@ -1720,7 +1720,7 @@ impl Core {
 
     /// One-core P4.0-11: one step of `unit`'s activation on the table's step seams (marshalling in `stepcall`).
     /// The Godot binding's answer dict; on `done` the new state rides `"state"` where the binding carries a `"handle"`.
-    #[pyo3(signature = (state, unit, transcript, enforce))]
+    #[pyo3(signature = (state, unit, transcript, enforce, human_seats=0))]
     fn step_activation(
         &mut self,
         py: Python<'_>,
@@ -1728,8 +1728,9 @@ impl Core {
         unit: &str,
         transcript: &Bound<'_, PyAny>,
         enforce: bool,
+        human_seats: u32,
     ) -> PyResult<Py<PyAny>> {
-        stepcall::answer(self, py, &state, unit, transcript, enforce)
+        stepcall::answer(self, py, &state, unit, transcript, enforce, human_seats)
     }
 
     /// May the named units' models rest where they stand (`stepcall::rest`)?

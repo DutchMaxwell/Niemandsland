@@ -20,7 +20,7 @@ const TOUCH_IN: f64 = 0.0025 / IN2M;
 /// A model this far above the table stands on something it climbed.
 const RAISED_M: f64 = 0.005;
 
-fn on_table(st: &State, u: usize) -> bool { st.alive[u] > 0 && !st.positions[u].is_empty() }
+pub(crate) fn on_table(st: &State, u: usize) -> bool { st.alive[u] > 0 && !st.positions[u].is_empty() }
 
 fn host_of(st: &State, u: usize) -> usize {
     st.attached_to.get(u).copied().flatten().unwrap_or(u)

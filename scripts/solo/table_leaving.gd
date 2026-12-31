@@ -7,12 +7,14 @@ const WAIT_MS := 5000   # real time; a turn that hangs is left behind and the ta
 
 
 ## A round end or round start counts as running for as long as `step` runs. A table replaced meanwhile starts at zero.
-static func counted(main: Node, step: Callable) -> void:
+## Returns what `step` returns.
+static func counted(main: Node, step: Callable) -> Variant:
 	var table: int = main._table_generation
 	main._solo_round_flow += 1
-	await step.call()
+	var result: Variant = await step.call()
 	if table == main._table_generation:
 		main._solo_round_flow -= 1
+	return result
 
 
 ## A model's glide: over after `seconds`, or at once when the table is leaving.

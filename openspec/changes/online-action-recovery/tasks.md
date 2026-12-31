@@ -9,10 +9,11 @@ on two tables over a real relay unless it says otherwise. Tasks marked *parallel
   merged. Proof: the same save twice gives two numbers; clear, pin a ruler, lose the connection, return: the ruler
   stays; two loads in a row end on the second one; two rooms opened in the same second, and the clock set back, give
   two identities.
-- [ ] 1.2 Clear Table by a guest goes through the host's table, which clears for everybody with one number. Depends on
-  1.1 and is merged directly after it, before any other task that compares numbers. Proof with three tables: one guest
-  clears, everybody pins new rulers, each guest in turn loses the connection and keeps them; both confirm at the same
-  moment, one clear; the request cut off before the host has it clears nothing.
+- [ ] 1.2 Only the host clears the table: a guest's press is refused with a notice and changes nothing, a raw request
+  is ignored, and the host's clear gives everybody the same empty table with one number. Depends on 1.1 and is merged
+  directly after it, before any other task that compares numbers. Proof with three tables: a guest's press clears
+  nothing, the host's clear empties every table once, everybody pins new rulers, each guest in turn loses the
+  connection and keeps them; three presses at the same moment are one clear.
 - [ ] 1.3 The number is added and checked in one place for every message about the table; a full table without a
   number is asked for again. Depends on 1.1. Proof: a planted old message of each kind changes nothing; a whole
   two-table game drops none.

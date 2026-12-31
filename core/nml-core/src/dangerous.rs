@@ -86,6 +86,9 @@ fn owed_dice(statics: &[UnitStatic], state: &State, moved: &mut State, i: usize,
     let count = |after: &State, land: Option<&crate::mv::step::Landing>|
         dangerous_dice(statics, state, after, i, seams, land, Cover::Board(terrain), &mut ShootResult::default(), false);
     let Some((at, trails)) = args.stepped.as_ref().or(args.walked.as_ref()) else { return Ok(count(state, None)) };
+    if args.stepped.is_none() && crate::activation::block_only_turned(state, i, sim::HOLD, at, args.pose, seams.rules_epoch) {
+        return Ok(count(state, None));
+    }
     let chain = at.len() == crate::activation::placed_chain_len(state, i);
     if !chain && at.len() != state.positions[i].len() {
         return Err(format!("the placement has {} models, {} has {}", at.len(), statics[state.roster.profile[i]].name, state.positions[i].len()));
@@ -208,7 +211,7 @@ pub(crate) fn closing_toll(statics: &[UnitStatic], before: &State, next: &mut St
     cover: Cover, seams: Seams, tray: &mut crate::dice::Tray, shot: &mut ShootResult) {
     let (Cover::Board(t), Some(to), Some(b)) = (cover, hit.target, crate::regiment::block(before, ti)) else { return };
     let mut slide = crate::mv::block::closing_landing(before, t, ti, &b, [crate::regiment_move::Pose::from(&b), hit.via, to], 0.0, seams.rules_epoch);
-    sim::say_move_lines(std::mem::take(&mut slide.notes.lines), before.player[ti], tray, shot);
+    sim::say_move_lines(std::mem::take(&mut slide.notes.lines), before.player[ti], tray, shot, seams.rules_epoch);
     if seams.no_dangerous {
         return;
     }

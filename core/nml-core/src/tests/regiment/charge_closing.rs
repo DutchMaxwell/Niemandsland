@@ -149,7 +149,7 @@ fn a_pivot_never_swings_a_corner_over_the_table_edge() {
         st.radii = Rc::new(st.positions.iter().map(|p| vec![BASE_M / 2.0; p.len()]).collect());
         let to = Pose { centre: [x * IN2M, 0.0, 0.0], facing_rad: 90.0_f64.to_radians() };
         let mv = check(&st, 0, "a", to, Mode::Advance, 6.0).unwrap();
-        block_terrain(&st, 0, "a", Seams { rules_epoch: NEW, ..Seams::default() }, &piece_board(0, &[], &[], &[]), &mv).map(|_| ())
+        block_terrain(&st, 0, "a", Seams { rules_epoch: NEW, ..Seams::default() }, &piece_board(0, &[], &[], &[]), &mv, 0.0).map(|_| ())
     };
     assert!(at(21.0).is_ok(), "{:?}", at(21.0));
     let why = at(21.5).unwrap_err();
@@ -177,7 +177,7 @@ fn a_turn_in_place_never_ends_with_a_corner_on_impassable_ground() {
         st.radii = Rc::new(st.positions.iter().map(|p| vec![BASE_M / 2.0; p.len()]).collect());
         let to = Pose { centre: [x * IN2M, 0.0, 4.5 * IN2M], facing_rad: 45.0_f64.to_radians() };
         let mv = check(&st, 0, "a", to, Mode::Advance, 6.0).unwrap();
-        block_terrain(&st, 0, "a", Seams { rules_epoch: NEW, ..Seams::default() }, &piece_board(0, &[], &[], &[153]), &mv).map(|_| ())
+        block_terrain(&st, 0, "a", Seams { rules_epoch: NEW, ..Seams::default() }, &piece_board(0, &[], &[], &[153]), &mv, 0.0).map(|_| ())
     };
     assert!(turn(2.25).is_ok(), "{:?}", turn(2.25));
     assert!(turn(2.4).is_err(), "the corner is 0.1\" inside the building");
@@ -283,7 +283,7 @@ fn every_base_of_the_slide_asks_its_own_unit() {
 }
 
 /// Unit `u` gets Flying, the others do not.
-fn flying(st: &mut State, u: usize) {
+pub(super) fn flying(st: &mut State, u: usize) {
     let (mut list, mut roster) = (st.profiles.list.clone(), (*st.roster).clone());
     let mut flies = list[roster.profile[u]].clone();
     flies.special_rules.push("Flying".into());

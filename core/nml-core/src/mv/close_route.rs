@@ -68,12 +68,14 @@ pub struct Ground<'a> {
     pub t: &'a Terrain,
     /// Flying: walls and terrain do not stop the route (a flier still may not END on a house).
     pub flying: bool,
-    /// The unit's move is already held to the 6" Difficult cap: Difficult ground may be entered.
-    pub difficult_ok: bool,
+    /// So many inches from the start of the way may lead through Difficult ground (`close_in::Passage`).
+    pub difficult_in: f64,
     /// From `EPOCH_199_MARK_GRANTS`: a leg is measured with the whole base (`Terrain::way_crosses`), as every other way is.
     pub whole_base: bool,
     /// The Dangerous test the unit takes on this way (a ruin is read from `whole_base` on).
     pub toll: Toll,
+    /// The ground that is counted later is read with a base so many inches wider than the mover, whose count takes the whole circle.
+    pub wide_in: f64,
 }
 
 impl Ground<'_> {
@@ -85,24 +87,27 @@ impl Ground<'_> {
             && !walls.iter().any(off) && !self.t.solid_at(c[0], c[1]) && !houses.iter().any(off) && (self.flying || self.ground_ok(c))
     }
 
-    /// Not Dangerous ground, not a container, and Difficult ground only while the unit is held to its cap.
+    /// Not Dangerous ground, not a container, and no Difficult ground where none of the way may lead through it; else the leg to `c` tells.
     pub fn ground_ok(&self, c: [f64; 2]) -> bool {
         let ty = self.t.type_at([(c[0] * IN2M) as f32, 0.0, (c[1] * IN2M) as f32]);
-        !(ty == terrain::DANGEROUS && self.toll < Toll::Dangerous || ty == terrain::CONTAINER || (terrain::is_difficult(ty) && !self.difficult_ok))
+        !(ty == terrain::DANGEROUS && self.toll < Toll::Dangerous || ty == terrain::CONTAINER || (terrain::is_difficult(ty) && self.difficult_in <= 0.0))
     }
 
     /// A leg is clear: no wall within the radius, no disc crossed (a disc the start already touches - a packed formation -
     /// does not block leaving it), and a walker's ground allowed along it: the whole base, or its centre every `TERRAIN_STEP_IN`.
-    pub fn leg_clear(&self, a: [f64; 2], b: [f64; 2], r: f64, discs: &[Disc], walls: &[Seg]) -> bool {
+    /// `gone` = the inches of the way before it.
+    pub fn leg_clear(&self, a: [f64; 2], b: [f64; 2], gone: f64, r: f64, discs: &[Disc], walls: &[Seg]) -> bool {
         if walls.iter().any(|w| seg_seg_distance(v2(a), v2(b), v2(w[0]), v2(w[1])) < r + WALL_CLEAR_IN)
             || discs.iter().any(|o| dist(a, o.c) - o.r - r > -OVERLAP_TOL_IN && pseg(o.c, a, b) - o.r - r < -OVERLAP_TOL_IN) {
             return false;
         }
         if self.whole_base {
             let world = |p: [f64; 2]| [(p[0] * IN2M) as f32, 0.0, (p[1] * IN2M) as f32];
-            let shut = |class| self.t.way_crosses(world(a), world(b), r * IN2M, class);
-            return self.flying || !(shut(|k| k == terrain::CONTAINER) || self.toll < Toll::Dangerous && shut(terrain::is_dangerous)
-                || self.toll == Toll::Free && shut(terrain::is_unstable) || !self.difficult_ok && shut(terrain::is_difficult));
+            let wide = r + self.wide_in;
+            let shut = |r: f64, class| self.t.way_crosses(world(a), world(b), r * IN2M, class);
+            let held = crate::activation::start_step::used_up(world(a), world(b), self.difficult_in - gone, dist(a, b));
+            return self.flying || !(shut(r, |k| k == terrain::CONTAINER) || self.toll < Toll::Dangerous && shut(wide, terrain::is_dangerous)
+                || self.toll == Toll::Free && shut(wide, terrain::is_unstable) || held.is_some_and(|a| self.t.way_crosses(a, world(b), wide * IN2M, terrain::is_difficult)));
         }
         let steps = (dist(a, b) / TERRAIN_STEP_IN).ceil().max(1.0) as usize;
         self.flying || (1..=steps).all(|k| {
@@ -130,12 +135,12 @@ impl Ground<'_> {
     fn route_on(&self, router: &mut Option<Router>, p: [f64; 2], c: [f64; 2], r: f64, budget: f64, discs: &[Disc], walls: &[Seg],
         half: [f64; 2]) -> Option<f64> {
         let straight = dist(p, c);
-        if straight <= budget && self.leg_clear(p, c, r, discs, walls) { return Some(straight); }
+        if straight <= budget && self.leg_clear(p, c, 0.0, r, discs, walls) { return Some(straight); }
         let g = router.get_or_insert_with(|| self.router(p, r, budget, discs, walls, half));
         let mut best: Option<f64> = None;
         for (k, w) in g.nodes.iter().enumerate() {
             let len = g.d[k] + dist(*w, c);
-            if len.is_finite() && len <= budget && best.is_none_or(|b| len < b) && self.leg_clear(*w, c, r, discs, walls) {
+            if len.is_finite() && len <= budget && best.is_none_or(|b| len < b) && self.leg_clear(*w, c, g.d[k], r, discs, walls) {
                 best = Some(len);
             }
         }
@@ -163,13 +168,13 @@ impl Ground<'_> {
             && !discs.iter().any(|o| dist(*w, o.c) - o.r - r < -OVERLAP_TOL_IN) && !walls.iter().any(|s| pseg(*w, s[0], s[1]) < r + WALL_CLEAR_IN));
         let n = nodes.len();
         let mut d: Vec<f64> = nodes.iter()
-            .map(|w| if dist(p, *w) <= budget && self.leg_clear(p, *w, r, discs, walls) { dist(p, *w) } else { f64::INFINITY }).collect();
+            .map(|w| if dist(p, *w) <= budget && self.leg_clear(p, *w, 0.0, r, discs, walls) { dist(p, *w) } else { f64::INFINITY }).collect();
         let mut done = vec![false; n];
         while let Some(i) = (0..n).filter(|&k| !done[k] && d[k].is_finite()).min_by(|&a, &b| d[a].total_cmp(&d[b]).then(a.cmp(&b))) {
             done[i] = true;
             for j in 0..n {
                 let l = d[i] + dist(nodes[i], nodes[j]);
-                if !done[j] && l < d[j] && l <= budget && self.leg_clear(nodes[i], nodes[j], r, discs, walls) {
+                if !done[j] && l < d[j] && l <= budget && self.leg_clear(nodes[i], nodes[j], d[i], r, discs, walls) {
                     d[j] = l;
                 }
             }

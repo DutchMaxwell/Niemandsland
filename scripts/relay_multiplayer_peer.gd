@@ -29,6 +29,8 @@ signal peer_left(peer_id: int)
 signal host_paused()
 ## The host is present again: we rejoined as host, or (guest side) our host returned.
 signal host_rejoined()
+## Emitted at the end of `_miss_unnamed`: at the host every present peer has been named and missing peers departed; at a guest only the host is named by the relay.
+signal room_roster_settled()
 ## Guest side: OUR OWN dropped connection was re-established (we rejoined the room with a fresh
 ## peer id). Godot's connected_to_server does NOT re-fire on the reused MultiplayerPeer, so this
 ## is the only signal that the guest reconnected — listeners must re-announce version+token, or
@@ -127,6 +129,7 @@ var _host_paused_seen: bool = false
 ## The players this table expects in the room and the relay has not named yet, see `_expect`.
 var _unnamed: Array = []
 var _unnamed_until_ms: int = 0
+var _roster_pending: bool = false
 ## Transport ids SceneMultiplayer currently believes are connected (so we can detect a
 ## reconnect that REUSES an id and flush the stale RPC path-cache — see _emit_peer_connected).
 var _known_peers: Dictionary = {}  # Dictionary[int, bool]
@@ -522,6 +525,7 @@ func _close() -> void:
 	_tx_last_log_ms = 0
 	_known_peers.clear()
 	_unnamed = []
+	_roster_pending = false
 	_fast_reconnect_ms = 0
 	_room_code = ""
 	_ws_connected = false
@@ -670,11 +674,16 @@ func _player_has_left(peer_id: int) -> void:
 	emit_signal("peer_disconnected", peer_id)
 
 
+func has_unnamed_peers() -> bool:
+	return _roster_pending or not _unnamed.is_empty()
+
+
 ## This table enters a room and expects `ids` there. The relay names everybody who is there right behind its answer, so whoever
 ## is not named when the heartbeat sent here comes back is not there. `wait_s`: how long they may take to come, in a room that
 ## was opened again.
 func _expect(ids: Array, wait_s := 0.0) -> void:
 	_unnamed = ids
+	_roster_pending = true
 	_unnamed_until_ms = Time.get_ticks_msec() + int(wait_s * 1000.0) if wait_s > 0.0 else 0
 	_send_json({"type": "heartbeat"})
 
@@ -688,6 +697,7 @@ func _miss_late(now_ms: int) -> void:
 ## A guest came in while the host was away and nobody had told it: the host's return counts as one. A host came back and one of
 ## its guests had left meanwhile: that counts as leaving now.
 func _miss_unnamed() -> void:
+	var had := has_unnamed_peers()
 	var missing := _unnamed
 	_unnamed = []
 	_unnamed_until_ms = 0
@@ -697,6 +707,9 @@ func _miss_unnamed() -> void:
 		elif not _host_paused_seen:
 			_host_paused_seen = true
 			host_paused.emit()
+	_roster_pending = false
+	if had:
+		room_roster_settled.emit()
 
 
 func _handle_room_created(code: String, peer_id: int) -> void:

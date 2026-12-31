@@ -2,8 +2,12 @@ extends GdUnitTestSuite
 ## Record a confirmed Clear Table with the busy banner up. Play it into the other
 ## seat mid-import, then deliver the return traffic to the seat that cleared.
 
+signal departure_processed
+
 const Boot := preload("res://test/e2e/e2e_boot.gd")
 const Import := preload("res://test/support/army_import_flow.gd")
+const ReplacedTable := preload("res://test/support/replaced_table_facade.gd")
+const PresenceFrames := preload("res://test/support/presence_frames.gd")
 const STOPPED := "The table was cleared. Import the army again."
 
 var _runner: GdUnitSceneRunner
@@ -108,6 +112,8 @@ func _net(host: bool, table: Node = _main) -> Seat:
 	net.table_number.take_over(["column", 1])
 	net.peer_to_slot[1] = 1
 	net.peer_to_slot[2] = 2
+	if host:
+		net.connected_peers.append(2)
 	net.army_manager = table.opr_army_manager
 	var original: Node = table.network_manager
 	net.table_rebuilding = original.table_rebuilding
@@ -115,7 +121,6 @@ func _net(host: bool, table: Node = _main) -> Seat:
 		&"session_busy_changed",
 		&"remote_table_clearing",
 		&"remote_table_cleared",
-		&"clear_table_requested",
 		&"army_cut",
 		&"army_clear_queued",
 		&"command_received",
@@ -142,10 +147,7 @@ func _record_clear(loader: Seat, other: Seat) -> Dictionary:
 	for i in 30:
 		await get_tree().process_frame
 		for frame in other.wire:
-			if (
-				frame.p.get("m")
-				== ("clear_objects_networked" if other.is_host else "request_clear_table")
-			):
+			if frame.p.get("m") == "clear_objects_networked":
 				return frame
 	return {}
 
@@ -164,17 +166,38 @@ func _column() -> OPRApiClient.OPRArmy:
 	return army
 
 
-func test_guest_clear_stops_the_host_import() -> void:
-	await _clear_from_other_seat(true)
-
-
 func test_host_clear_stops_the_guest_import() -> void:
-	await _clear_from_other_seat(false)
+	await _clear_from_other_seat()
 
 
-func _clear_from_other_seat(host_imports: bool) -> void:
-	var loader := _net(host_imports)
-	var other := _net(not host_imports)
+func test_a_guests_clear_does_not_stop_the_host_import() -> void:
+	var loader := _net(true)
+	var other := _net(false)
+	_seat(other)
+	loader.broadcast_peer_busy(true)
+	other.deliver(loader, loader.wire.pop_back())
+	other.wire.clear()
+	_main.clear_all_btn.pressed.emit()
+	await Boot.settle(get_tree())
+	for child in _main.get_children():
+		assert_bool(child is PromptCard and not child.is_queued_for_deletion()).override_failure_message("the guest was asked to confirm").is_false()
+	var stray: Array = PresenceFrames.without_presence(other.wire)
+	assert_array(stray).override_failure_message("the guest's Clear Table sent something other than presence: %s" % str(stray)).is_empty()
+	var toast := _main.get_node_or_null("UI/SoloActionToast") as Label
+	assert_str(toast.text if toast != null and toast.visible else "").override_failure_message("nobody told the player").is_equal("Only the host clears the table.")
+	_seat(loader)
+	var manager: OPRArmyManager = _main.opr_army_manager
+	var army := _column()
+	army.player_id = loader.get_my_player_slot()
+	_accept(army)
+	await _wait_for_return()
+	assert_bool(manager.armies.is_empty()).override_failure_message("the host's import stopped").is_false()
+	assert_bool(manager.game_units.is_empty()).override_failure_message("the host's army did not land").is_false()
+
+
+func _clear_from_other_seat() -> void:
+	var loader := _net(false)
+	var other := _net(true)
 	var clear := await _record_clear(loader, other)
 	assert_bool(clear.is_empty()).is_false()
 	if clear.is_empty():
@@ -244,14 +267,14 @@ func _stream() -> void:
 	_returned = true
 
 
-func _incoming(first: int, detailed := false) -> void:
-	Import.army_header(_main, 2, "Guest", 12)
+func _incoming(first: int, detailed := false, slot := 2) -> void:
+	Import.army_header(_main, slot, "Guest", 12)
 	for i in 12:
 		var id := "unit%d" % (first + i)
 		var data := {
 			"unit_id": id,
-			"unit_properties": {"player_id": 2, "name": id, "game_system": "gf"},
-			"models": [{"properties": {"player_id": 2}}]
+			"unit_properties": {"player_id": slot, "name": id, "game_system": "gf"},
+			"models": [{"properties": {"player_id": slot}}]
 		}
 		if detailed:
 			data.unit_properties.game_system = "aofr"
@@ -265,7 +288,7 @@ func _incoming(first: int, detailed := false) -> void:
 		var objects := [
 			{"type": "opr_unit", "game_unit_id": id, "network_id": first + i, "model_index": 0}
 		]
-		_main.network_manager.remote_army_unit_received.emit(data, objects, 2)
+		_main.network_manager.remote_army_unit_received.emit(data, objects, slot)
 
 
 func _in_progress(detailed := false) -> void:
@@ -307,9 +330,7 @@ func test_clear_between_the_header_and_completion_explains_the_missing_army() ->
 	var host := _net(true)
 	_seat(host)
 	_incoming(2000)
-	var guest := _net(false)
-	guest.ask_host_to_clear(guest.table_number.wire())
-	guest.deliver(host, guest.wire.back())
+	await ReplacedTable.clear_table(_main)
 	await Import.army_complete(_main, 2)
 	_empty_table()
 	assert_str(Import.toast(_main)).is_equal(STOPPED)
@@ -333,6 +354,55 @@ func _check_busy_until_done(net: Seat) -> void:
 	assert_bool(Import.loading(_main)).is_false()
 	assert_bool(Import.army_syncing(_main)).is_false()
 	assert_bool(_last_busy(net)).is_false()
+
+
+func test_next_stream_for_the_same_seat_owns_its_panel_and_busy_banner() -> void:
+	var host := _net(true)
+	_seat(host)
+	host.army_numbers[2] = 1001
+	await _in_progress()
+	await ReplacedTable.clear_table(_main)
+	assert_str(Import.toast(_main)).is_equal(STOPPED)
+	host.army_numbers[2] = 1002
+	host.armies_on_their_way[2] = 2
+	_incoming(3000)
+	Import.army_complete(_main, 2)
+	for i in 10:
+		await get_tree().process_frame
+		if _returned:
+			break
+	assert_bool(_returned).is_true()
+	assert_bool(Import.army_syncing(_main)).is_true()
+	assert_bool(host.armies_on_their_way.has(2)).is_true()
+	await _check_busy_until_done(host)
+	assert_bool(host.armies_on_their_way.has(2)).is_false()
+	assert_int(host.armies_here.get(2, 0)).is_equal(1002)
+	for i in 12:
+		assert_object(_main.object_manager.find_by_network_id(2000 + i)).is_null()
+		assert_object(_main.object_manager.find_by_network_id(3000 + i)).is_not_null()
+
+
+func test_a_local_import_cannot_clear_the_rejoin_banner() -> void:
+	var guest := _net(false)
+	_seat(guest)
+	var army := _column()
+	army.player_id = 2
+	var state := _join_state(guest)
+	_main.opr_army_manager.spawn_progress.connect(
+		func(i, n):
+			if i == 5 and n == 12:
+				Import.link_lost(_main)
+				Import.join(_main, state)
+	)
+	_accept(army)
+	for i in 30:
+		await get_tree().process_frame
+		if _returned:
+			break
+	assert_bool(_returned).is_true()
+	await _check_busy_until_done(guest)
+	assert_object(_main.object_manager.find_by_network_id(5011)).is_not_null()
+	assert_str(Import.toast(_main)).not_contains("table was cleared")
 
 
 func test_the_stopped_player_sees_why_the_list_is_missing() -> void:
@@ -497,7 +567,8 @@ func test_guest_can_retry_only_after_the_held_clear_runs() -> void:
 
 ## The last army frame is in. Reclaim the same human seat while the host places its models.
 func _rejoin(host: Seat, guest: Seat) -> void:
-	host.connected_peers.append(2)
+	if not host.connected_peers.has(2):
+		host.connected_peers.append(2)
 	host.validated_peers[2] = true
 	host.slot_to_peer[2] = 2
 	host.token_to_slot["returning"] = 2
@@ -536,6 +607,28 @@ func _handover(host: Seat) -> Array:
 			messages.append(name)
 	return messages
 
+
+## A guest who came into a room without the host announces its version again when the host returns and can load the table.
+func test_a_guest_who_comes_in_without_the_host_announces_again_and_gets_the_table() -> void:
+	var before: MultiplayerPeer = get_tree().get_multiplayer().multiplayer_peer
+	var client := ENetMultiplayerPeer.new()
+	assert_int(client.create_client("127.0.0.1", 47997)).is_equal(OK)
+	get_tree().get_multiplayer().multiplayer_peer = client
+	var guest := _net(false)
+	_seat(guest)
+	guest.wire.clear()
+	_main.internet_lobby.host_rejoined.emit()
+	await Boot.settle(get_tree(), 3)
+	var announced: Array = []
+	for frame in guest.wire:
+		if frame.t == "rpc" and frame.target == 1:
+			announced.append(frame.p.get("m", ""))
+	assert_array(announced).contains(["_rpc_announce_rules_version", "_rpc_announce_version"])
+	await Import.join(_main, _join_state(guest))
+	await Boot.settle(get_tree(), 10)
+	assert_object(_main.object_manager.find_by_network_id(5011)).is_not_null()
+	client.close()
+	get_tree().get_multiplayer().multiplayer_peer = before
 
 func test_rejoin_during_guest_army_build_sends_the_agreement_after_the_snapshot() -> void:
 	var table := await _host_table()
@@ -620,7 +713,8 @@ func test_complete_guest_army_survives_a_host_disconnect_between_models() -> voi
 	Import.link_lost(_main)
 	# A fast reconnect must receive the whole block, including its parented models.
 	host.validated_peers[2] = true
-	host.connected_peers.append(2)
+	if not host.connected_peers.has(2):
+		host.connected_peers.append(2)
 	host.peer_version_validated.emit(2)
 	assert_bool(_main.save_manager.is_restore_in_flight()).is_true()
 	await _wait_for_return()
@@ -830,6 +924,95 @@ func test_recovery_and_rejoin_share_one_reply(
 	assert_int(messages.rfind("sync_game_state")).is_less(messages.find("restore_rules_automation"))
 
 
+func test_a_returning_player_is_busy_until_the_last_model_stands(
+		host: bool, test_parameters := [[true], [false]]) -> void:
+	var net := _net(host)
+	_seat(net)
+	await _in_progress()
+	Import.link_lost(_main)
+	assert_bool(Import.loading(_main)).is_true()
+	net.wire.clear()
+	if host:
+		_main.internet_lobby.host_rejoined.emit()
+	else:
+		_main.internet_lobby.relay_reconnected.emit()
+	assert_bool(Import.army_syncing(_main)).is_true()
+	await _check_busy_until_done(net)
+	assert_object(_main.object_manager.find_by_network_id(2011)).is_not_null()
+
+
+func test_a_local_import_keeps_the_panel_and_announces_busy_again() -> void:
+	var host := _net(true)
+	_seat(host)
+	_main.opr_army_manager.spawn_progress.connect(
+		func(i, _n):
+			if i == 5:
+				Import.link_lost(_main)
+				host.wire.clear()
+				_main.internet_lobby.host_rejoined.emit()
+				assert_bool(Import.loading(_main)).is_true()
+				assert_bool(_last_busy(host)).is_true()
+	)
+	await Import.accept(_main, _column())
+	assert_bool(Import.loading(_main)).is_false()
+	assert_bool(_last_busy(host)).is_false()
+
+
+func _first_army_received(slot: int, observations: Array) -> void:
+	await Import.army_complete(_main, slot)
+	observations.append([Import.loading(_main), Import.army_syncing(_main), _last_busy(_main.network_manager)])
+
+
+func test_two_arrivals_share_the_banner_until_both_finish(
+		first: int, test_parameters := [[2], [3]]) -> void:
+	var net := _net(true)
+	_seat(net)
+	_incoming(2000, false, 2)
+	_incoming(3000, false, 3)
+	var observations := []
+	_first_army_received(first, observations)
+	await Import.army_complete(_main, 5 - first)
+	assert_array(observations).is_equal([[true, true, true]])
+	assert_object(_main.object_manager.find_by_network_id(2011)).is_not_null()
+	assert_object(_main.object_manager.find_by_network_id(3011)).is_not_null()
+	assert_bool(Import.loading(_main)).is_false()
+	assert_bool(Import.army_syncing(_main)).is_false()
+	assert_bool(_last_busy(net)).is_false()
+
+
+func _first_army_sent(army: OPRApiClient.OPRArmy, models: Array[Node3D], observations: Array) -> void:
+	await Import.publish(_main, army, models)
+	observations.append(Import.army_syncing(_main))
+
+
+func test_presence_waits_for_both_sends_even_when_one_is_replaced(
+		replace: bool, test_parameters := [[false], [true]]) -> void:
+	var net := _net(true)
+	_seat(net)
+	var manager: OPRArmyManager = _main.opr_army_manager
+	var first := _column()
+	first.units.resize(1)
+	manager.armies[1] = first
+	var models := await manager.spawn_army(first)
+	var second := first
+	var others := models
+	if not replace:
+		second = _column()
+		second.player_id = 3
+		second.units.pop_front()
+		second.units.resize(2)
+		manager.armies[3] = second
+		others = await manager.spawn_army(second)
+	var observations := []
+	_first_army_sent(first, models, observations)
+	await Import.publish(_main, second, others)
+	assert_array(observations).is_equal([true])
+	var calls := net.wire.map(func(f): return f.p.get("m"))
+	assert_int(calls.count("sync_army_header")).is_equal(2)
+	assert_int(calls.count("sync_army_complete")).is_equal(1 if replace else 2)
+	assert_bool(Import.army_syncing(_main)).is_false()
+
+
 func test_a_copy_for_a_seated_guest_keeps_the_agreement(
 		newcomer: bool, test_parameters := [[false], [true]]) -> void:
 	var table := await _host_table()
@@ -838,7 +1021,8 @@ func test_a_copy_for_a_seated_guest_keeps_the_agreement(
 	table.object_manager._network_manager = host
 	var guest := _net(false)
 	_seat(guest)
-	host.connected_peers.append(2)
+	if not host.connected_peers.has(2):
+		host.connected_peers.append(2)
 	host.validated_peers[2] = true
 	host.slot_to_peer[2] = 2
 	assert_bool(host.is_rejoin(2)).is_false()
@@ -863,3 +1047,51 @@ func test_a_copy_for_a_seated_guest_keeps_the_agreement(
 		assert_int(side.opr_army_manager.rules_automation).is_equal(
 			RulesAutomation.Level.MANUAL if newcomer else RulesAutomation.Level.AUTOMATIC
 		)
+
+
+func test_the_next_room_hears_only_about_a_build_that_is_still_running(
+		other_build: bool, test_parameters := [[false], [true]]) -> void:
+	var net := _net(false)
+	_seat(net)
+	if other_build:
+		await _in_progress()
+	Import.join(_main, _join_state(net))
+	if not other_build:
+		for i in 40:
+			if _main.object_manager.find_by_network_id(5004) != null:
+				break
+			await get_tree().process_frame
+		assert_object(_main.object_manager.find_by_network_id(5004)).is_not_null()
+		assert_object(_main.object_manager.find_by_network_id(5011)).is_null()
+	assert_bool(_last_busy(net)).is_true()
+	net.command_received.emit("session_ended", {}, 1)
+	# Let the deferred disconnect finish before placement can resume on the next frame.
+	call_deferred("emit_signal", &"departure_processed")
+	await departure_processed
+	var cards := func() -> Array: return _main.get_children().filter(
+		func(c: Node) -> bool: return c is PromptCard and c.title == "Host left"
+	)
+	assert_array(cards.call()).override_failure_message("told before the table stands").is_empty()
+	net.is_host = true
+	net.seed_host_identity()
+	net.wire.clear()
+	net.push_busy_state_to_peer(3)
+	assert_int(_handover(net).count("sync_peer_busy")).is_equal(1 if other_build else 0)
+	if other_build:
+		assert_bool(_last_busy(net)).is_true()
+		await _wait_for_return()
+		assert_object(_main.object_manager.find_by_network_id(2011)).is_not_null()
+		assert_bool(_last_busy(net)).is_false()
+	for i in 600:
+		if not cards.call().is_empty():
+			break
+		await get_tree().process_frame
+	assert_int(cards.call().size()).override_failure_message("told once, when the table stands").is_equal(1)
+	if cards.call().size() == 1:
+		cards.call().front().resolve(false)
+	await Boot.settle(get_tree(), 35)
+	assert_bool(Import.loading(_main)).is_false()
+	assert_bool(_main.save_manager.is_restore_in_flight()).is_false()
+	net.wire.clear()
+	net.push_busy_state_to_peer(3)
+	assert_array(_handover(net)).is_empty()

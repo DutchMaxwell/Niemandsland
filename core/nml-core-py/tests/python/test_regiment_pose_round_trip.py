@@ -91,8 +91,15 @@ def _block_plain(epoch):
     return core, dict(round=1, rounds_total=4, scoring="end", units={"block": unit})
 
 
+BOARD = {"cells": [], "sandbox": [], "walls": [], "cell_params": {
+    "table_size_feet": [6.0, 4.0], "grid_rotation_degrees": 0.0, "grid_size_inches": 3.0, "inches_to_meters": 0.0254}}
+
+
 def _advance_block(epoch):
     core, plain = _block_plain(epoch)
+    # on a bare board with the movement planner the block moves as one block; without it the call slides it straight
+    core.set_header({"profiles": {"block": _profile("block", "aofr", 10)}, "terrain": BOARD,
+                     "knobs": {"rules_epoch": epoch, "movement": True}})
     state = core.state_of(plain)
     nxt = core.resolve(state, {"kind": nml_core.ADVANCE, "unit": "block", "dest": [0.2, 0.0, 0.2]})
     return core, nxt
@@ -103,8 +110,6 @@ def test_a_recorded_regiment_block_move_replays_its_new_pose():
     core, nxt = _advance_block(201)
     old_plain = old.plain()["units"]["block"]
     new_plain = nxt.plain()["units"]["block"]
-    if old_plain == new_plain:
-        pytest.skip("PENDING_EPOCH_AOFR_BLOCK_MOVE (201) is not in this core yet")
     assert new_plain["facing"] == pytest.approx(0.7853981633974483, abs=1e-6)
     assert new_plain["anchor"] != old_plain["anchor"]
     assert new_plain["frontage"] == old_plain["frontage"] == 5
@@ -112,6 +117,28 @@ def test_a_recorded_regiment_block_move_replays_its_new_pose():
     assert new_plain["positions"] != old_plain["positions"]
     round_trip = core.state_of(nxt.plain()).plain()["units"]["block"]
     assert [round_trip.get(k) for k in KEYS] == [new_plain.get(k) for k in KEYS]
+
+
+def test_a_placed_pose_names_the_ranks_its_walk_was_judged_with():
+    """AoF: Regiments: a quarter turn and 6" ahead, then the rear rank dies to the walk's Dangerous test."""
+    core, plain = _block_plain(201)
+    cell, ahead = 0.032, 6 * 0.0254
+    block = plain["units"]["block"]
+    front = block["positions"][:5]
+    block.update(alive=5, wounds=[1] * 5, radii=[0.016] * 5, positions=front)
+    state = core.state_of(plain)
+    # walked two ranks deep: from the centre (0, 0) to (ahead, 0), turned to face +x
+    at = [[ahead + z, 0.0, -x] for x, _, z in front]
+    pose = {"anchor": [ahead + cell, 0.0, 0.0], "facing": 1.5707963267948966}
+
+    def step(extra):
+        transcript = [{"t": "begin"}, {"t": "paid", "start": True, "dangerous": True},
+                      {"t": "placed", "positions": at, "trails": [], "pose": dict(pose, **extra)},
+                      {"t": "intent", "kind": nml_core.ADVANCE}]
+        return core.step_activation(state, "block", transcript, True)
+
+    assert step({})["step"] == "refused"
+    assert step({"ranks": 2})["step"] == "done"
 
 
 def test_placed_block_keeps_the_front_of_both_ranks_on_advance():

@@ -72,8 +72,15 @@ func setup(object_manager: Node) -> void:
 	_refresh_list()
 
 
+func _guest_terrain_editor() -> bool:
+	return _object_manager != null and _object_manager.has_method("guest_terrain_editor") \
+			and _object_manager.guest_terrain_editor()
+
+
 ## Open the shelf (docked left).
 func open() -> void:
+	if _guest_terrain_editor():
+		return
 	show()
 	_fill_biome_options()   # the table's game system may have changed since the last time
 	_refresh_list()
@@ -129,15 +136,21 @@ func placement_ghost() -> SandboxPlacementGhost:
 
 
 func _on_item_selected(index: int) -> void:
+	if _guest_terrain_editor():
+		return
 	var entry: Dictionary = _list.get_item_metadata(index)
 	if _ghost != null and not entry.is_empty():
 		_ghost.arm(entry)
 
 
-func _emit_closed() -> void:
+func close() -> void:
 	if _ghost != null:
 		_ghost.cancel()
 	hide()
+
+
+func _emit_closed() -> void:
+	close()
 	closed.emit()
 
 
@@ -181,7 +194,7 @@ func _on_place_pressed() -> void:
 
 
 func _place(index: int) -> void:
-	if _object_manager == null:
+	if _object_manager == null or _guest_terrain_editor():
 		return
 	var entry: Dictionary = _list.get_item_metadata(index)
 	if entry.is_empty():

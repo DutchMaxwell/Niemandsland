@@ -18,7 +18,7 @@ mod route_checks {
     const HALF: [f64; 2] = [36.0, 24.0];
 
     fn walker(t: &Terrain) -> Ground<'_> {
-        Ground { t, flying: false, difficult_ok: false, whole_base: true, toll: Toll::Free }
+        Ground { t, flying: false, difficult_in: 0.0, whole_base: true, toll: Toll::Free, wide_in: 0.0 }
     }
 
     /// A clear line is the straight distance.
@@ -40,8 +40,23 @@ mod route_checks {
         assert!(len > 6.0 + 1.0 && len < 12.0, "{len:.2}");
         assert!(g.route_len(&mut [None, None], [0.0, 0.0], [6.0, 0.0], 0.5, 6.5, &[], &walls, HALF).is_none());
         // A flier crosses the wall straight (no walls handed in: the caller drops them for a flier).
-        let flier = Ground { t: &t, flying: true, difficult_ok: false, whole_base: true, toll: Toll::Free };
+        let flier = Ground { t: &t, flying: true, difficult_in: 0.0, whole_base: true, toll: Toll::Free, wide_in: 0.0 };
         assert!((flier.route_len(&mut [None, None], [0.0, 0.0], [6.0, 0.0], 0.5, 12.0, &[], &[], HALF).unwrap() - 6.0).abs() < 1e-9);
+    }
+
+    /// The first inches of a way that may lead through Difficult ground are counted from its start, not on each leg anew. The way round the
+    /// wall has 3.9" behind it when it turns to a forest that takes 5.5" more to leave.
+    #[test]
+    fn the_free_inches_are_counted_along_the_whole_way() {
+        let walls: Vec<Seg> = vec![[[1.5, -3.0], [1.5, 3.0]]];
+        let mut plain = PlainTerrain { walls: walls.iter().map(|w| w.map(|p| [p[0] * IN2M, p[1] * IN2M])).collect(), ..Default::default() };
+        plain.cells = (0..30).map(|z| [16.0, f64::from(z), f64::from(crate::terrain::FOREST)]).collect();
+        plain.cell_params = CellParams { table_size_feet: [6.0, 4.0], grid_rotation_degrees: 0.0, grid_size_inches: 3.0, inches_to_meters: IN2M };
+        let t = Terrain::build(&plain);
+        let len = |difficult_in: f64| Ground { difficult_in, ..walker(&t) }.route_len(&mut [None, None], [0.0, 0.0], [9.0, 0.0], 0.5, 14.0, &[], &walls, HALF);
+        assert!(len(f64::INFINITY).is_some_and(|l| l > 9.5 && l < 13.0), "{:?}", len(f64::INFINITY));
+        assert_eq!([len(0.0), len(6.0)], [None, None], "the forest is not left with them");
+        assert_eq!(len(10.5), len(f64::INFINITY), "it is");
     }
 
     /// A row of three touching bases between the model and the far side: the route rounds the row's end over several

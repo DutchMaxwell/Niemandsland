@@ -10,19 +10,32 @@ extends RefCounted
 const USED_LINE := "%s: %s activates a SECOND time this round (once per game — fatigue cleared)"
 
 const CARD_NAME := "SecondWindCard"
+const RING := "ring"   # a card the ring opened, not the round's end
 ## The card was taken away (timeout, new round, cleared table, lost connection): nothing is answered.
 const CLOSED := "closed"
+## A question at a round's end was asked and answered, and nobody acts again for it: the table may have changed under it.
+const ASKED := -2
+
+## The table whose round's end waits for the ring's question or asks in ReinforcementPrompt: a second end of the round stops at it.
+static var round_end: Array = []
 
 
-## Asks each seat of `seats` that has an open pool, before the round closes. Returns the seat that took a second
-## activation, 0 when none did, -1 when the round must not close here (a question is open, or the table moved on).
+## Asks the first seat of `seats` that has an open pool and has not declined yet, before the round closes. Returns the seat that
+## took a second activation, ASKED when it took none, 0 when nobody is to be asked, -1 when the round must not close here (its
+## end is asking already, or the table or the round is gone). An open question of the ring is waited for.
 static func offer(main: Node, seats: Array) -> int:
-	if _is_asking(main):
+	var table: Array = [main.get_instance_id(), main._table_generation]
+	if round_end == table or main._solo_leaving or (_is_asking(main) and not _ring_asks(main)):
 		return -1
+	var round_no: int = main.opr_army_manager.current_round
+	if _ring_asks(main):
+		round_end = table
+		while _ring_asks(main) and stands(main, table, round_no):
+			await main.create_tween().tween_interval(0.1).finished
+		return let_go(main, table, round_no)
 	var sc: SoloController = main.solo_controller
 	if sc == null or not main._turn_is_host():
 		return 0
-	var round_no: int = sc.army_manager.current_round
 	var declined: Dictionary = sc.army_manager.rule_state.get_or_add("second_wind_declined", {})
 	for seat: int in seats:
 		if int(declined.get(str(seat), -1)) == round_no:
@@ -31,7 +44,7 @@ static func offer(main: Node, seats: Array) -> int:
 		if units.is_empty():
 			continue
 		var picked: String = await CoreActivation.followed_up(_ask.bind(main, seat, units, round_no))
-		if picked == CLOSED or sc.army_manager.current_round != round_no:
+		if picked == CLOSED or not stands(main, table, round_no):
 			return -1
 		var unit: GameUnit = sc.army_manager.game_units.get(picked)
 		if units.has(unit) and _spend(main, unit):
@@ -39,13 +52,30 @@ static func offer(main: Node, seats: Array) -> int:
 		declined[str(seat)] = round_no
 		main._log_rule_event(BattleLog.Category.GENERAL,
 			"P%d keeps Second Wind: no second activation this round" % seat, true)
+		return ASKED
 	return 0
+
+
+## Is it still the table and the round the question was asked in? A table that is being left counts as gone.
+static func stands(main: Node, table: Array, round_no: int) -> bool:
+	return not main._solo_leaving and main._table_generation == table[1] and main.opr_army_manager.current_round == round_no
+
+
+## The round's end has its answer. ASKED: it looks at the whole table again. -1: there is nothing left to close.
+static func let_go(main: Node, table: Array, round_no: int) -> int:
+	if round_end == table:
+		round_end = []
+	return ASKED if stands(main, table, round_no) else -1
+
+
+static func _online_room(main: Node) -> bool:
+	return main._online_turn_room() or main._online_ai_room()
 
 
 ## The seat's pick (a unit id, "" = none): the card here, or on the other screen when the seat sits there, bounded
 ## like the online Ambush ask.
 static func _ask(main: Node, seat: int, units: Array[GameUnit], round_no: int) -> String:
-	if not main._online_turn_room() or seat == main._local_slot():
+	if not _online_room(main) or seat == main._local_slot():
 		return await _card(main, seat, units)
 	var peer: int = main._solo_peer_for_slot(seat)
 	if peer == 0:
@@ -61,6 +91,8 @@ static func _ask(main: Node, seat: int, units: Array[GameUnit], round_no: int) -
 		waited += 0.1
 	var reply: Dictionary = main.second_wind_wait
 	main.second_wind_wait = {}
+	if main._solo_leaving:
+		return CLOSED   # the table goes before the answer has come: nobody declined
 	if reply.has("unit_id"):
 		return str(reply.unit_id)
 	main.network_manager.send_command("second_wind_close", {}, peer)
@@ -77,28 +109,11 @@ static func _card(main: Node, seat: int, units: Array[GameUnit]) -> String:
 	return await _answer(main, card, CLOSED)
 
 
-## Only the acting army's current count can increase. A duplicate or late frame is harmless.
-static func _mirror_coop_uses(main: Node, unit: GameUnit, p: Dictionary) -> void:
-	if not p.get("uses") is Dictionary:
-		return
-	var army: OPRArmyManager = main.opr_army_manager
-	var key := "%d:%d" % [army.current_round, int(unit.unit_properties.get("player_id", 0))]
-	var uses: Dictionary = army.rule_state.get_or_add("second_wind_round_uses", {})
-	var count := int(p.uses.get(key, 0))
-	if count > int(uses.get(key, 0)):
-		uses[key] = count
-		unit.is_fatigued = false
-		reopen(main, unit)
-
-
 ## The other machine's messages (`main._on_network_command`).
 static func on_command(main: Node, type: String, p: Dictionary, from_peer: int) -> void:
-	var unit: GameUnit = main.opr_army_manager.game_units.get(str(p.get("unit_id", "")))
-	if not main._online_turn_room():
-		if type == "second_wind_spent" and unit != null and main._solo_alternation_active() \
-				and main.network_manager != null and main.network_manager.is_multiplayer_active():
-			_mirror_coop_uses(main, unit, p)
+	if not _online_room(main):
 		return
+	var unit: GameUnit = main.opr_army_manager.game_units.get(str(p.get("unit_id", "")))
 	if not main._turn_is_host():
 		if from_peer != 1:
 			return
@@ -165,7 +180,7 @@ static func restart(main: Node, unit: GameUnit) -> void:
 	if main.solo_controller == null or unit == null or _is_asking(main) or not main.second_wind_offered(unit):
 		return
 	var host := carrier(main, unit)
-	var guest: bool = main._online_turn_room() and not main._turn_is_host()
+	var guest: bool = _online_room(main) and not main._turn_is_host()
 	var why := _refusal(main, host, not guest)
 	if not why.is_empty():
 		main._log_rule_event(BattleLog.Category.GENERAL, why, true)
@@ -173,6 +188,7 @@ static func restart(main: Node, unit: GameUnit) -> void:
 		return
 	var card := PromptCard.new("Second Wind", "Activate %s again? This is its once-per-game Second Wind: it stops being "
 		% host.get_name() + "Fatigued.", "Activate again", "Cancel")
+	card.set_meta(RING, true)
 	var yes: Variant = await _answer(main, card, false)
 	if not (yes is bool and yes):
 		return
@@ -200,7 +216,15 @@ static func _is_asking(main: Node) -> bool:
 	return (card != null and not card.is_queued_for_deletion()) or not main.second_wind_wait.is_empty()
 
 
+static func _ring_asks(main: Node) -> bool:
+	var card := main.get_node_or_null(CARD_NAME)
+	return card != null and not card.is_queued_for_deletion() and card.has_meta(RING)
+
+
 static func _answer(main: Node, card: PromptCard, unanswered: Variant) -> Variant:
+	var before := main.get_node_or_null(CARD_NAME)
+	if before != null:
+		before.name = CARD_NAME + "Closed"   # answered, and in the tree until this frame ends: the next card needs the name
 	card.name = CARD_NAME
 	main.add_child(card)
 	return await card.answer(unanswered)
@@ -214,15 +238,21 @@ static func _spend(main: Node, unit: GameUnit) -> bool:
 		return false
 	reopen(main, unit)
 	main._log_rule_event(BattleLog.Category.GENERAL, USED_LINE % [rule, unit.get_name()], true)
-	if main._online_turn_room():
+	if _online_room(main):
 		main.network_manager.send_command("second_wind_spent", {"unit_id": unit.unit_id,
 			"uses": main.opr_army_manager.rule_state.get("second_wind_round_uses", {})}, 0)
 	return true
 
 
-## Guest: book what the host booked. Absolute values, so a state push for the same spend stamps nothing twice.
+## Guest: book what the host booked. Only an increase for the current round's acting seat reopens, so a duplicate
+## or late frame is harmless and a single-seat AI update merges without dropping another seat's count.
 static func _mirror(main: Node, unit: GameUnit, p: Dictionary) -> void:
-	main.opr_army_manager.rule_state["second_wind_round_uses"] = (p.get("uses", {}) as Dictionary).duplicate()
+	var incoming: Dictionary = p.get("uses", {}) as Dictionary
+	var key := "%d:%d" % [main.opr_army_manager.current_round, int(unit.unit_properties.get("player_id", 0))]
+	var uses: Dictionary = main.opr_army_manager.rule_state.get_or_add("second_wind_round_uses", {})
+	if int(incoming.get(key, 0)) <= int(uses.get(key, 0)):
+		return
+	uses.merge(incoming, true)
 	unit.unit_properties["second_wind_used"] = true
 	unit.is_fatigued = false
 	reopen(main, unit)

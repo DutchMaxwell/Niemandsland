@@ -11,6 +11,7 @@ const RESULT := preload("res://scenes/aura_picks/result.tscn")
 var _table: Node
 var _choices: Array[Pick]
 var _seats := {}   # human seat -> its pending choices in shared host and aura order
+var _core_picks := {}   # choice -> what the rules core picks when nobody does
 var _mine := 0     # local network slot, 0 for offline
 var _owner := 0
 var _index := 0
@@ -32,6 +33,7 @@ func begin(table: Node, choices: Array[Pick], slot: int) -> void:
 		if table.solo_ai_slots.has(pick.player):
 			pick.choose(pick.picks.duplicate())
 		else:
+			_core_picks[pick] = pick.picks.duplicate()
 			pick.choose([])
 			if not pick.friends.is_empty():
 				_seats.get_or_add(pick.player, []).append(pick)
@@ -47,6 +49,8 @@ func begin(table: Node, choices: Array[Pick], slot: int) -> void:
 	$Shade.resized.connect(_place)
 	_owner = slot if slot else int(_seats.keys().front()) if _seats else 0
 	_peer_locked = not _seats.has(3 - slot)
+	if slot:
+		table.network_manager.ready_state_changed.connect(look_who_is_there.unbind(3))
 	if not slot and _owner == 2 and table.solo_ai_slots.is_empty():
 		_handover()
 	elif _seats.has(_owner):
@@ -64,7 +68,34 @@ func _label(player: int) -> String:
 	return "You" if player == _mine or (not _mine and _table.solo_ai_slots) else "Player %d" % player
 
 
+## While the host is away no pick can reach the other side. Their table comes again, and a new window with it.
+func _host_away() -> bool:
+	var why: String = _table.only_to_look_at()
+	if why != "":
+		%Instructions.text = why
+		%Instructions.show()
+	return why != ""
+
+
+func _send(command: String, data := {}) -> void:
+	if _table.aura_attempt > 0:
+		data["attempt"] = _table.aura_attempt
+	_table.network_manager.send_command(command, data)
+
+
+## At the host: the other player's table stands again, and their window has begun anew. What this side had said is said again.
+func begin_again(resend := true) -> void:
+	if _revealed or not _seats.has(3 - _mine):
+		return
+	_peer_locked = false
+	if resend and _locked:
+		_send("aura_ready")
+		_wait()
+
+
 func _advance() -> void:
+	if _host_away():
+		return
 	var count: int = _seats[_owner].size()
 	if count > 1 and _index < count:
 		if _index + 1 < count:
@@ -75,7 +106,7 @@ func _advance() -> void:
 		return
 	if _mine:
 		_locked = true
-		_table.network_manager.send_command("aura_ready")
+		_send("aura_ready")
 		if _peer_locked:
 			_send_picks()
 		else:
@@ -98,7 +129,28 @@ func _unhandled_key_input(_event: InputEvent) -> void:
 	get_viewport().set_input_as_handled()
 
 
+## A player came, went or stays away, or the room is closed.
+func look_who_is_there() -> void:
+	if is_inside_tree() and _locked and not _revealed:
+		_wait()
+
+
+## The other player is lost and their time to come back is over, or the room is. One who is there is waited for, however long.
+func _peer_is_gone() -> bool:
+	var net: Node = _table.network_manager
+	if not net.is_multiplayer_active():   # a link that is broken for now still knows its room
+		return not net.table_number.known()
+	return net.is_host and 3 - _mine not in net.peer_to_slot.values() and not net.seats_away.has(3 - _mine)
+
+
 func _wait() -> void:
+	if _peer_is_gone():
+		for pick: Pick in _seats[3 - _mine]:
+			pick.choose(_core_picks[pick])
+		_table.battle_log.log_event(BattleLog.Category.GENERAL,
+			"Player %d is away: the rules core picks the units for their auras." % (3 - _mine))
+		_reveal()
+		return
 	_page("Waiting for Player %d" % (3 - _mine),
 		"Your aura picks are locked in.\nBoth armies will reveal their picks when Player %d confirms." % (3 - _mine))
 	%Stage.text = "BEFORE DEPLOYMENT  ·  ONLINE"
@@ -108,7 +160,7 @@ func _wait() -> void:
 func _send_picks() -> void:
 	if _seats.has(_mine):
 		var picks: Array = _seats[_mine].map(func(p: Pick): return p.picks)
-		_table.network_manager.send_command("aura_picks", {"picks": picks})
+		_send("aura_picks", {"picks": picks})
 	if not _seats.has(3 - _mine):
 		_reveal()
 	else:
@@ -116,7 +168,8 @@ func _send_picks() -> void:
 
 
 func receive(sender: int, command: String, data: Dictionary) -> void:
-	if not _mine or sender != 3 - _mine or _revealed or not _seats.has(sender):
+	if not _mine or sender != 3 - _mine or _revealed or not _seats.has(sender) or _table.only_to_look_at() != "" \
+			or int(data.get("attempt", 0)) != _table.aura_attempt:
 		return
 	if command == "aura_ready" and not _peer_locked:
 		_peer_locked = true
@@ -138,6 +191,8 @@ func _reveal() -> void:
 	_table.unit_dock.refresh_aura_picks()
 	for i in lines.size():
 		_table.battle_log.log_event(BattleLog.Category.GENERAL, "%s · %s" % [_label(_choices[i].player), lines[i]])
+	_table._broadcast_coop_room_state()
+	_table._send_aura_grants_to_watchers()
 	_summary(_choices, false)
 
 
@@ -209,7 +264,8 @@ func _edit(index: int) -> void:
 
 
 func _clear() -> void:
-	_current().choose([])
+	if not _host_away():
+		_current().choose([])
 	_refresh()
 
 
@@ -218,6 +274,9 @@ func _remove(index: int) -> void:
 
 
 func _toggle(id: String) -> void:
+	if _host_away():
+		_refresh()   # the row that was pressed shows what is chosen, not the press
+		return
 	var ids := _current().picks.duplicate()
 	if id in ids:
 		ids.erase(id)

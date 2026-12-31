@@ -43,7 +43,7 @@ fn a_declaration_is_judged_member_by_member() {
     let ground = super::lent_moves::open_ground();
     let clauses = |st: &State, band: ChargeBand| crate::gate::charge_clauses(st, &ground, 0, 2, band, 13.0,
         geom::centre(&st.positions[0]), geom::centre(&st.positions[2]), NEW);
-    let own = |squad: f64, hero: f64| ChargeBand { far_in: squad.max(hero), own: vec![(0, squad), (1, hero)] };
+    let own = |squad: f64, hero: f64| ChargeBand { far_in: squad.max(hero), own: vec![(0, squad), (1, hero)], ..Default::default() };
     let (st, _) = facing(&[], &["Fast"], 1, 13.0, NEW);
     assert!(!clauses(&st, own(12.0, 16.0)).out_of_band, "the Hero in front pays with his sixteen");
     assert!(clauses(&st, own(12.0, 12.0)).out_of_band);
@@ -70,7 +70,7 @@ fn the_same_distance_is_judged_member_by_member_too() {
         let (from, to) = (geom::centre(&st.positions[0]), geom::centre(&st.positions[2]));
         let gap = geom::edge_gap_in(&st.positions[1], &st.radii[1], &st.positions[2], &st.radii[2], DEFAULT_BASE_RADIUS_M);
         assert_eq!(crate::gate::charge_illegal(&st, &statics, &wood, 0, 2, gap, None, None), difficult, "the core's gate at {epoch}");
-        let table = ChargeBand { far_in: 16.0, own: vec![(0, 16.0), (1, 16.0)] };
+        let table = ChargeBand { far_in: 16.0, own: vec![(0, 16.0), (1, 16.0)], ..Default::default() };
         for band in [16.0.into(), table].into_iter().take(if epoch < NEW { 1 } else { 2 }) {
             let said = crate::gate::charge_clauses(&st, &wood, 0, 2, &band, gap, from, to, epoch);
             assert_eq!((said.out_of_band, said.difficult), (false, difficult), "{band:?} at {epoch}");

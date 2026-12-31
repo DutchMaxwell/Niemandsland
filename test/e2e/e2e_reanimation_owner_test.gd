@@ -3,6 +3,8 @@ extends GdUnitTestSuite
 ## travel back to the resolver as that model, including on the guest's turn.
 
 const SAVE := "user://reanimation_owner.nml"
+const OwnerResendHarness := preload("res://test/support/owner_resend_harness.gd")
+const ArmyImportFlow := preload("res://test/support/army_import_flow.gd")
 
 var _t: SkirmishTable
 var _host: SkirmishTable
@@ -38,7 +40,7 @@ func _setup(seat: String, owner: int, save_first := false) -> GameUnit:
 
 func _seed_roll(successes: int, interactive := true) -> void:
 	var rng := RandomNumberGenerator.new()
-	for seed_value in 500:
+	for seed_value in range(1, 500):
 		rng.seed = seed_value
 		if rng.randi_range(1, 6) == 6 and (rng.randi_range(1, 6) >= 5) == (successes == 2) and rng.randi_range(1, 6) < 5:
 			_t.main.seed_tray_rng(seed_value)
@@ -74,7 +76,7 @@ func _expect_return(unit: GameUnit, index: int) -> void:
 	mi.wounds_current = 0
 	var peer: Node = _t.main.get_node("%NetworkManager")
 	for frame in _t.net.wire:
-		if frame.t == "rpc" and frame.p.m in ["sync_model_wounds", "move_object_networked"]:
+		if frame.t == "rpc" and frame.p.m == "sync_reanimation":
 			peer.callv(frame.p.m, frame.p.a)
 	for i in [1, 2, 3]:
 		assert_bool(unit.models[i].is_alive).is_equal(i == index)
@@ -242,6 +244,72 @@ func test_host_load_while_guest_chooses(deliver_cancel: bool, test_parameters :=
 	assert_int(unit.get_alive_count()).is_equal(1)
 
 
+## The host survives a short outage while it waits for the guest's Reanimation pick: the same request is sent again,
+## the guest replays its stored answer without a second prompt, and the host uses it once.
+func test_host_survives_a_short_outage_with_the_same_faces_used_once() -> void:
+	var host_unit := await _setup("O", 2)
+	var host := _t
+	_host = host
+	host.main.name = "HostMain"   # the guest's /root/Main paths must clear its own table, not the host
+	host.main._owner_requests_instance().timeout_s = 30.0   # booting the second scene is outside play
+	var guest_unit := await _setup("O", 2)
+	var guest := _t
+	_t = host
+	var question := await _ask_guest(host_unit)
+	_t = guest
+	if question.is_empty():
+		return
+	_t.net.my_slot = 2
+	_t.net.is_host = false
+	SoloHarness.instant(_t.main, false)
+	assert_bool(host_unit.unit_properties.has("reanimated_round")).override_failure_message("Reanimation is stamped while the choice waits").is_false()
+	assert_bool(host_unit.unit_properties.has("activation_started_round")).override_failure_message("the start is stamped while the choice waits").is_false()
+	await _deliver_to_guest(question)
+	assert_int(_t.main._solo_model_pick.get("spots", []).size()).is_equal(3)
+	assert_bool(SoloHarness.click_model_pick(_t.main, guest_unit, 2)).is_true()
+	await _t.runner.simulate_frames(3)
+	var first := _frame("roll_result")
+	assert_dict(first).override_failure_message("the guest did not answer after the click").is_not_empty()
+	if first.is_empty():
+		return
+	var before_second: int = _t.net.wire.filter(func(f: Dictionary) -> bool: return str(f["t"]) == "roll_result").size()
+
+	var back := 3
+	_host.net.slot_to_peer[2] = back
+	_host.net.peer_to_slot.erase(2)
+	_host.net.peer_to_slot[back] = 2
+	_host.net.connected_peers.assign([back])
+	var sent: int = _host.net.wire.size()
+	SoloHarness.resend_owner_requests(_host.main, back)
+	var resent := {}
+	for frame: Dictionary in _host.net.wire.slice(sent):
+		if str(frame["t"]) == "request_roll" and int(frame["p"]["req"]) == int(question["p"]["req"]):
+			resent = frame
+	assert_dict(resent).override_failure_message("the host did not send the same question again").is_not_empty()
+	if resent.is_empty():
+		return
+	assert_int(int(resent["to"])).is_equal(back)
+	await _deliver_to_guest(resent)
+	assert_bool(SoloHarness.model_pick_open(_t.main)).override_failure_message("a replayed question opened the pick again").is_false()
+	var replies: Array = _t.net.wire.filter(func(f: Dictionary) -> bool: return str(f["t"]) == "roll_result")
+	assert_int(replies.size() - before_second).override_failure_message("the guest did not replay its answer").is_equal(1)
+	if replies.size() - before_second != 1:
+		return
+	var replay: Dictionary = replies.back()["p"]
+	assert_array(replay["faces"]).override_failure_message("the replayed answer uses new faces").is_equal(first["p"]["faces"])
+	_host.net.command_received.emit("roll_result",
+		OwnerResendHarness.answer_frame(_host.main, int(question["p"]["req"]), replay["faces"]), back)
+	var until := Time.get_ticks_msec() + 15000
+	while host_unit.get_alive_count() < 2 and Time.get_ticks_msec() < until:
+		await get_tree().process_frame
+	assert_bool(host_unit.models[2].is_alive).override_failure_message("the clicked casualty did not stand up").is_true()
+	assert_bool(host_unit.models[1].is_alive).is_false()
+	assert_bool(host_unit.models[3].is_alive).is_false()
+	assert_int(host_unit.get_alive_count()).override_failure_message("more than one model stood up").is_equal(2)
+	assert_int(int(host_unit.unit_properties.get("reanimated_round", -1))).is_equal(_host.main.opr_army_manager.current_round)
+	assert_int(int(host_unit.unit_properties.get("activation_started_round", -1))).is_equal(_host.main.opr_army_manager.current_round)
+
+
 func test_guest_choice(answer: String, test_parameters := [
 		["pick"], ["right"], ["empty"], ["left"], ["timeout"], ["disconnect"]]) -> void:
 	var unit := await _setup("O", 2)
@@ -259,3 +327,82 @@ func test_guest_choice(answer: String, test_parameters := [
 			break
 		await get_tree().create_timer(0.02).timeout
 	_expect_return(unit, 2 if answer == "pick" else 1)
+
+
+## The guest's Reanimation pick is open when its table is rebuilt from the host's state. The cut start leaves no stamp,
+## the pick closes with the fallen models still down, and the next Activate rolls and offers the pick again.
+func test_a_rebuilt_guest_table_rolls_reanimation_again() -> void:
+	var unit := await _setup("O", 2)
+	var question := await _ask_guest(unit)
+	if question.is_empty():
+		return
+	assert_bool(unit.unit_properties.has("reanimated_round")).override_failure_message("Reanimation is stamped before the guest picks").is_false()
+	assert_bool(unit.unit_properties.has("activation_started_round")).override_failure_message("the start is stamped before the guest picks").is_false()
+	_t.net.my_slot = 2
+	await _deliver_to_guest(question)
+	assert_int(_t.main._solo_model_pick.get("spots", []).size()).is_equal(3)
+	for model: ModelInstance in unit.models:
+		var node: Node3D = model.node
+		if node.get_parent() != _t.main.object_manager:
+			node.reparent(_t.main.object_manager)
+		if not node.is_in_group("selectable"):
+			node.add_to_group("selectable")
+		if not node.is_in_group("opr_unit"):
+			node.add_to_group("opr_unit")
+	_t.net.is_host = true
+	ArmyImportFlow.send_state(_t.main, 2)
+	_t.net.is_host = false
+	var state := {}
+	for frame: Dictionary in _t.net.wire:
+		if str(frame["t"]) == "sync_game_state":
+			state = bytes_to_var(var_to_bytes(frame["p"]["state"]))
+	assert_dict(state).override_failure_message("the host sent no state while the pick was open").is_not_empty()
+	if state.is_empty():
+		return
+	var sent_props := {}
+	for row: Dictionary in state.get("game_units", []):
+		if str(row.get("unit_id", "")) == unit.unit_id:
+			sent_props = row.get("unit_properties", {})
+	assert_dict(sent_props).override_failure_message("the host state does not hold the Reanimation unit").is_not_empty()
+	assert_bool(sent_props.has("reanimated_round")).override_failure_message("the state carries Reanimation before the pick was answered").is_false()
+	assert_bool(sent_props.has("activation_started_round")).override_failure_message("the state carries the start stamp before the pick was answered").is_false()
+	await ArmyImportFlow.join(_t.main, state)
+	await get_tree().create_timer(0.2).timeout
+	assert_bool(_t.main._solo_model_pick.is_empty()).override_failure_message("the rebuilt table kept the old pick open").is_true()
+	var loaded: GameUnit = null
+	var until := Time.get_ticks_msec() + 3000
+	while loaded == null and Time.get_ticks_msec() < until:
+		loaded = _t.main.opr_army_manager.get_game_unit_by_id(unit.unit_id)
+		if loaded == null:
+			await get_tree().process_frame
+	assert_bool(loaded != null).override_failure_message("the rebuilt table lost the unit").is_true()
+	if loaded == null:
+		return
+	assert_bool(loaded.unit_properties.has("reanimated_round")).override_failure_message("the rebuilt unit kept a Reanimation stamp").is_false()
+	assert_bool(loaded.unit_properties.has("activation_started_round")).override_failure_message("the rebuilt unit kept a start stamp").is_false()
+	assert_int(loaded.get_alive_count()).override_failure_message("a fallen model stood before the pick was answered").is_equal(1)
+	_t.net.my_slot = 2
+	_t.net.is_host = false
+	SoloHarness.instant(_t.main, true)
+	_seed_roll(1)
+	var rolls := [0]
+	_t.main.dice_roller_control.roll_started.connect(func() -> void: rolls[0] += 1)
+	var done := [false]
+	(func() -> void:
+		await _t.main.radial_menu_controller.card_start_activation(loaded)
+		done[0] = true).call()
+	until = Time.get_ticks_msec() + 15000
+	while not SoloHarness.model_pick_open(_t.main) and not done[0] and Time.get_ticks_msec() < until:
+		await get_tree().process_frame
+	assert_int(rolls[0]).override_failure_message("the next Activate rolled nothing").is_equal(1)
+	assert_int(_t.main._solo_model_pick.get("spots", []).size()).override_failure_message("the next Activate did not offer the pick: done=%s pick=%s lines=%s" % [done[0], _t.main._solo_model_pick, _t.lines]).is_equal(3)
+	if not SoloHarness.click_model_pick(_t.main, loaded, 2):
+		return
+	until = Time.get_ticks_msec() + 15000
+	while not done[0] and Time.get_ticks_msec() < until:
+		await get_tree().process_frame
+	assert_bool(done[0]).override_failure_message("the rebuilt table did not finish the new start: %s" % [_t.lines]).is_true()
+	assert_bool(loaded.models[2].is_alive).override_failure_message("the picked model did not stand up").is_true()
+	assert_int(loaded.get_alive_count()).override_failure_message("more than one model stood up").is_equal(2)
+	assert_int(int(loaded.unit_properties.get("reanimated_round", -1))).is_equal(1)
+	assert_int(int(loaded.unit_properties.get("activation_started_round", -1))).is_equal(1)

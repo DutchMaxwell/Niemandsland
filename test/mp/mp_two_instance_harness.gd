@@ -58,6 +58,7 @@ const VG_HOST := "mp2_vg_h"
 const VG_GUEST := "mp2_vg_g"
 const ReserveFacade := preload("res://test/support/reserve_facade.gd")
 const RedeployFacade := preload("res://test/support/redeploy_facade.gd")
+const CoopR2Facade := preload("res://test/support/coop_online_r2_facade.gd")
 ## M4b (--include-regiment): the host's 10-model AoF:R regiment, spawned alike on both peers (members 9800.., tray 9799),
 ## formed on its tray at frontage 5; the host moves it through the core move door and the guest must see the same block.
 const REG_UNIT := "mp2_reg_h1"
@@ -323,6 +324,48 @@ func _run_command(seq: int, action: String, payload: Dictionary) -> void:
 		# the checkpoint proves.
 		_main.solo_ai_slots = {3: true}
 		_main._solo_broadcast_ai_slots()
+	elif action == "coop_sabotage_setup":
+		ok = _require_role("host", action)
+		if ok:
+			_main.solo_coop_table = true
+			for pid in [1, 2, 3]:
+				if not _main.opr_army_manager.armies.has(pid):
+					var a := OPRApiClient.OPRArmy.new()
+					a.name = "Army %d" % pid
+					_main.opr_army_manager.armies[pid] = a
+			CoopR2Facade.ensure_solo_controller(_main)
+			CoopR2Facade.set_fast_batch(_main)
+			CoopR2Facade.select_mission_via_dropdown(_main, "sabotage")
+			CoopR2Facade.apply_mission(_main, 7)
+			CoopR2Facade.set_roles(_main, 1, "attacker")
+			var pts: Array = _main.terrain_overlay.get_objectives()
+			if pts.size() >= 2:
+				SoloController.mission_markers[0]["owned_by"] = 2
+				SoloController.mission_markers[1]["owned_by"] = 1
+				var batch: Array = []
+				var u := _unit(SPELL_UNIT)
+				if u != null:
+					for mi in u.models:
+						(mi as ModelInstance).node.global_position = pts[0]
+						batch.append_array([int((mi as ModelInstance).node.get_meta("network_id")), pts[0].x, pts[0].y, pts[0].z])
+				var ai := _unit(AI_STRIKER_UNIT)
+				if ai != null:
+					var to: Vector3 = pts[1] + Vector3(0.4, 0.0, 0.0)
+					for mi in ai.models:
+						(mi as ModelInstance).node.global_position = to
+						batch.append_array([int((mi as ModelInstance).node.get_meta("network_id")), to.x, to.y, to.z])
+				if not batch.is_empty():
+					_main.network_manager.broadcast_move_batch(batch)
+			var gr := _unit(GROWTH_UNIT)
+			if gr != null:
+				gr.unit_properties["ambush_reserve"] = false
+				CoopR2Facade.set_unit_visible(_main, gr, true)
+			CoopR2Facade.broadcast_coop_room_state(_main)
+	elif action == "coop_end_round":
+		ok = _require_role("host", action)
+		if ok:
+			CoopR2Facade.set_fast_batch(_main)
+			await CoopR2Facade.end_round_on_host(_main)
 	elif action == "remote_save_attack":
 		# #673: the host (slot 1) resolves an attack whose saves belong to the guest's unit —
 		# the exact production save-batch entry the melee/shooting resolver funnels into.
@@ -375,11 +418,17 @@ func _run_command(seq: int, action: String, payload: Dictionary) -> void:
 		ReplacedTable.open_clear_question(_main)
 	elif action == "confirm_clear":
 		var question := _find_card("Clear Table")
-		ok = question != null
-		if ok:
-			question.resolve(true)
+		if _main.network_manager.follows_a_host():
+			ok = question == null   # a guest is refused at the press, with no question to confirm
+		else:
+			ok = question != null
+			if ok:
+				question.resolve(true)
 	elif action in CARDS:
 		var card := _find_card(CARDS[action])
+		ok = card != null
+		if ok:
+			card.resolve(bool(payload.get("yes", false)))
 		ok = card != null
 		if ok:
 			card.resolve(bool(payload.get("yes", false)))
@@ -542,6 +591,12 @@ func _run_command(seq: int, action: String, payload: Dictionary) -> void:
 			CoreActivation.announce(_main, _unit("mp2_oc_g1"))
 	elif action == "move_untold":   # on this table alone, nothing goes out
 		(_unit(str(payload["unit"])).models[0] as ModelInstance).node.global_position.z += float(payload["dz_in"]) * IN2M
+	elif action == "computer_seat":   # with one, everybody is on the side against it and may act at any time
+		_main.solo_ai_slots = {int(payload["slot"]): true} if int(payload["slot"]) > 0 else {}
+	elif action == "press_activate":   # not waited for: the state shows what became of it
+		_main.radial_menu_controller.card_start_activation(_unit(str(payload["unit"])))
+	elif action == "press_end":
+		_main.radial_menu_controller.card_end_activation(_unit(str(payload["unit"])))
 	elif action == "end_again":   # the check that follows the End of an activation this table ran
 		CoreActivation._note_resolved(_main, _unit(str(payload["unit"])))
 		CoreActivation.announce(_main, _unit(str(payload["unit"])))
@@ -980,7 +1035,9 @@ func _auto_verb_preview() -> bool:
 	var aim: Vector3 = _main.solo_controller.unit_centre(_unit(P1C_UNIT))
 	_auto_goal = Vector3(aim.x, _main.solo_controller.unit_centre(unit).y, aim.z)
 	await SoloHarness.click_auto_point(_main, _auto_goal)
-	await get_tree().process_frame
+	var shown := Engine.get_process_frames()
+	while Engine.get_process_frames() == shown:   # a landing can be clicked from the frame after it, and the host's word may come early in one
+		await get_tree().process_frame
 	var preview: Dictionary = _main._solo_target_mode.get("auto_previews", {}).get(_auto_goal, {})
 	_auto_preview = preview.get("landing", []).map(func(spot: Dictionary) -> Array: return _rounded(spot["pos"]))
 	return not _auto_preview.is_empty()
@@ -1494,6 +1551,7 @@ func _snapshot() -> Dictionary:
 		"board_line": JSON.stringify(AiActRecorder.tiers_of_board(_main.generated_board())).sha256_text().left(16) \
 			if _main != null else "",
 		"units": {},
+		"open": {},
 		"los": _los_result.duplicate(true),
 		"ai_slots": [],
 		"remote_save_wounds": _remote_save_wounds,
@@ -1533,6 +1591,8 @@ func _snapshot() -> Dictionary:
 	}
 	if _args.has("three-tables") and _main != null:
 		state["table_number"] = nm.table_number.wire() if nm != null and nm.get("table_number") != null else []
+		var notice := SoloHarness.notice_label(_main)
+		state["notice"] = notice.text if notice != null else ""
 		state["marks"] = _main.pinned_rulers.ruler_count() + _main.battlefield_stains.get_children().filter(
 			func(c: Node) -> bool: return not c is HazardsLibrary and not c.is_queued_for_deletion()).size()
 	if _main != null and _main.get("object_manager") != null:
@@ -1567,6 +1627,10 @@ func _snapshot() -> Dictionary:
 			ai_slots.append(int(slot))
 		ai_slots.sort()
 		state.ai_slots = ai_slots
+		var mid: String = CoopR2Facade.mission_id(_main)
+		if not mid.is_empty():
+			state["mission_id"] = mid
+			state["mission_state"] = SoloController.mission_state_to_dict(mid)
 		state.save_prompt_visible = _visible_save_prompt() != null
 		var ids: Array = _main.opr_army_manager.game_units.keys()
 		ids.sort()
@@ -1584,10 +1648,13 @@ func _snapshot() -> Dictionary:
 				markers.append(names)
 			var transport = _main.opr_army_manager.transport_of(unit)
 			var records: Array = _main._solo_spell_mods.get(unit.get_instance_id(), [])
+			# Beside `units`, which both tables must show alike: an open activation is known only to the table that plays it.
+			state.open[str(unit_id)] = CoreActivation.session_open(unit.unit_id)
 			state.units[str(unit_id)] = {
 				"player_id": int(unit.unit_properties.get("player_id", 0)),
 				"activated": unit.is_activated,
 				"activation_round": unit.activation_round,
+				"started": unit.unit_properties.get("activation_started_round", 0),
 				"bounding_roll": unit.unit_properties.get("bounding_roll", null),
 				"fatigued": unit.is_fatigued,
 				"status_markers": {

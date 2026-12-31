@@ -14,9 +14,14 @@ static func open_clear_question(main: Node) -> void:
 	main._on_clear_all()
 
 
-## A guest's Clear Table arriving at the host, confirmed on the table `number`.
-static func guest_asks_to_clear(main: Node, number: Array, peer := 2) -> void:
-	await main._on_clear_table_requested(number, peer)
+## The HUD menu's Sort Table is pressed: the question opens.
+static func open_sort_question(main: Node) -> void:
+	main._on_sort_table()
+
+
+## The HUD menu's Sort Table, confirmed.
+static func sort_table(main: Node) -> void:
+	main._do_sort_table()
 
 
 static func match_is_over(main: Node) -> bool:
@@ -56,6 +61,11 @@ static func lose_the_link(main: Node, how: String) -> void:
 		main._on_relay_reconnect_failed("room gone")
 	else:
 		main._end_online_session(false)
+
+
+## At a guest: the host is lost, or its table has come again since.
+static func set_host_away(main: Node, away: bool) -> void:
+	main._host_lost_after = 0 if away else -1
 
 
 ## The records whose rule grant was revoked (noted beside the spell list, never on the record).
@@ -123,6 +133,27 @@ static func receive_table(main: Node, replaced: bool, count := -1, room := ROOM)
 ## The link closes without a word; the way back starts.
 static func link_drops(main: Node) -> void:
 	main._on_relay_connection_lost()
+
+
+## The host's link closes; the room waits for the host.
+static func host_pauses(main: Node) -> void:
+	main._on_host_paused()
+
+
+## A fresh Join is on its way; the host's first table has not come yet.
+static func join_begins(main: Node) -> void:
+	main.network_manager.is_host = false
+	main._join_a_new_table()
+
+
+## The table's own terrain shelf, as a cleared table has left it.
+static func terrain_shelf(main: Node) -> SandboxTerrainShelf:
+	return main._sandbox_shelf
+
+
+## The connection to the host is over and no way back is tried.
+static func server_gone(main: Node) -> void:
+	main.network_manager._on_server_disconnected()
 
 
 ## A full table of the host as it arrives; `ended` grows when its build is over, finished or not.
@@ -234,3 +265,15 @@ static func interference_while_leaving(main: Node, unit: GameUnit, answers: Arra
 
 static func busy(main: Node) -> bool:
 	return main._solo_ai_busy
+
+
+## A load picked while the computer's turn holds the table, so it has to wait for that turn.
+static func load_while_computer_plays(main: Node, path: String) -> void:
+	main._solo_ai_busy = true
+	main._solo_batch = false
+	await main._on_load_file_selected(path)
+
+
+## Whether a load has begun waiting for the computer to finish its turn.
+static func leaving(main: Node) -> bool:
+	return main._solo_leaving

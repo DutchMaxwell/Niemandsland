@@ -6,7 +6,7 @@
 
 use super::charge_finished_landing_199::{board, declared, played, scene, R_IN};
 use super::*;
-use crate::acts::EPOCH_199_MARK_GRANTS as LIVE;
+use crate::acts::{EPOCH_199_MARK_GRANTS as LIVE, PENDING_EPOCH_DIFFICULT_CHARGE_CONTACT as HELD};
 use crate::mv::step::MoveRules;
 use crate::terrain::{CellParams, Obb, PlainTerrain, Terrain, CONTAINER, DANGEROUS, FOREST, RUINS};
 
@@ -146,4 +146,55 @@ fn the_way_through_is_within_the_band() {
     let t = board(&belt(3, 26, DANGEROUS));
     let reach = |gap: f64| MoveRules { rules_epoch: LIVE }.charge_reach(&scene(&LINE, target(gap)).0, &t, 0, 1, 12.0, true).expect("a board").reaches;
     assert_eq!([11.8, 12.3].map(reach), [true, false]);
+}
+
+/// One charge act per seed: how many models the way cost, whether the target fell (it always does once it is fought, so nobody moves
+/// afterwards), and how far the furthest survivor got from its start. `strider` has the rule Strider.
+fn charges(a: &[[f64; 2]], b: [f64; 2], t: &Terrain, epoch: u32, strider: bool) -> Vec<(usize, bool, f64)> {
+    let (mut st, mut statics) = scene(a, b);
+    if strider {
+        let mut list = st.profiles.list.clone();
+        list[st.roster.profile[0]].special_rules.push("Strider".into());
+        st.profiles = Rc::new(Profiles { list, index: HashMap::new() });
+        st.charge_no_difficult[0] = true;
+    }
+    statics.iter_mut().for_each(|s| s.rules_epoch = epoch);
+    statics[1].melee.clear();
+    statics[0].melee.iter_mut().for_each(|w| w.attacks = 60);
+    let action = Action { kind: CHARGE, unit: "a".into(), dest: None, shoot: None, charge: Some("b".into()), patient: false, split: None, traced: None, teleport: None };
+    let seams = Seams { movement: true, hero_attach: true, rules_epoch: epoch, tray_exact: true, ..Seams::default() };
+    (0..40).map(|seed| {
+        let (after, _) = resolve_stochastic_tray_on_board(&statics, &st, &action, t, seams, &mut crate::rng::GodotRng::new(seed), &mut Tray::seeded(seed)).expect("the act");
+        let lost = a.len() - after.positions[0].len();
+        let far = after.positions[0].iter().zip(&a[lost..]).map(|(p, from)| (p[0] / IN2M - from[0]).hypot(p[2] / IN2M - from[1])).fold(0.0, f64::max);
+        (lost, after.alive[1] == 0, far)
+    }).collect()
+}
+
+/// Difficult ground that one model enters holds every model of the charge to 6" (GF / AoF Core Rules v3.6.1 p. 1, Terrain), the ones that
+/// walk round it too. Strider is held by nothing.
+#[test]
+fn difficult_ground_holds_every_model_of_a_charge() {
+    let t = board(&[[15, 15, DANGEROUS], [15, 17, FOREST]]);
+    for (epoch, strider) in [(HELD - 1, false), (HELD, false), (HELD, true), (254, false), (254, true)] {
+        let whole: Vec<_> = charges(&[[0.0, 0.0], [-1.3, 0.0], [-2.6, 0.0]], [2.2, 6.3], &t, epoch, strider).into_iter().filter(|a| a.0 == 0).collect();
+        assert!(whole.len() > 5 && whole.iter().all(|a| a.1), "the target is reached: {whole:?}");
+        assert!(whole.iter().all(|a| (a.2 <= 6.001) == (epoch >= HELD && !strider)), "{epoch}, Strider {strider}: {whole:?}");
+    }
+}
+
+/// The unit charges past the corner of a wood and is held to 6" by it; the first model falls on the way, then the second. Those who are left
+/// go on from their own starts, held by the same wood: two still reach the target, the last one alone is too far off.
+#[test]
+fn after_a_loss_difficult_ground_still_holds_the_survivors() {
+    let t = board(&[[15, 16, FOREST], [15, 15, DANGEROUS]]);
+    for (epoch, strider) in [(HELD - 1, false), (HELD, false), (HELD, true), (254, false), (254, true)] {
+        let held = epoch >= HELD && !strider;
+        let acts = charges(&[[0.3, 1.0], [-0.35, -0.35], [0.3, -1.7]], [-2.1, 6.2], &t, epoch, strider);
+        for (lost, reached) in [(1, true), (2, !held)] {
+            let left: Vec<_> = acts.iter().filter(|a| a.0 == lost).collect();
+            assert!(!left.is_empty(), "a seed with {lost} lost");
+            assert!(left.iter().all(|a| a.1 == reached && (a.2 <= 6.001) == held), "{epoch}, Strider {strider}, {lost} lost: {left:?}");
+        }
+    }
 }

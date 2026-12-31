@@ -91,7 +91,7 @@ const SIDE_OR_BACK: f64 = 0.5;
 
 // Two poses can each have rounded through a Godot Vector3 (f32) at the table boundary.
 const EPS_M: f64 = 2.0 * f32::EPSILON as f64;
-const EPS_RAD: f64 = 2.0 * f32::EPSILON as f64;
+pub(crate) const EPS_RAD: f64 = 2.0 * f32::EPSILON as f64;
 
 /// Find a legal pair of straight legs with at most one centre pivot. Each leg uses the same
 /// direction relative to the block. The band and total distance are in inches.
@@ -324,6 +324,8 @@ pub struct Ground<'a> {
     pub way: &'a dyn Fn(&BlockMove) -> Result<bool, String>,
     pub stands: &'a dyn Fn(&State, usize) -> bool,
     pub sweeps: &'a dyn Fn(&[Obb], usize, bool) -> bool,
+    /// The way a player already walked by hand: a Charge goes on from it (spec RG-16c). `None` searches from the start.
+    pub walked: Option<BlockPath>,
 }
 
 /// How a block closes up on a side: where it ends, how many models of its front row and how much of its frontage (in
@@ -575,7 +577,7 @@ fn closing_ways(state: &State, charger: usize, target: usize, side: Option<Arc>,
     toward: Option<Pose>, enough: Option<(usize, i64)>, close: &dyn Fn(&State, bool) -> Option<Closing>) -> Result<(BlockMove, Option<(BlockMove, Closing)>), String> {
     let (first, best) = (std::cell::RefCell::new(None), std::cell::RefCell::new(None::<(BlockMove, Closing)>));
     let toward = toward.map(|p| [p.centre[0], p.centre[2]]);
-    let taken = charge_reach(state, charger, target, side, name, band, toward, &|mv| {
+    let taken = reach_from(state, charger, target, side, name, band, toward, ground.walked, &|mv| {
         let long = (ground.way)(mv).map_err(Some)?;
         first.borrow_mut().get_or_insert_with(|| mv.clone());
         let Some(enough) = enough else { return Ok(()) };
@@ -662,6 +664,13 @@ pub fn charge_end(state: &State, charger: usize, target: usize, name: &str, band
 pub fn charge_placed(state: &State, charger: usize, target: usize, name: &str, band: impl Into<Band>, target_holds: bool,
     ground: &Ground, placed: Pose) -> Result<ChargeEnd, String> {
     let band = band.into();
+    // After a walk by hand the free search still says what counts as contact; the way the block went is the walked one.
+    if ground.walked.is_some() {
+        let free = Ground { table: ground.table.clone(), walked: None, ..*ground };
+        let end = charge_placed(state, charger, target, name, band, target_holds, &free, placed)?;
+        let own = charge_end(state, charger, target, name, band, target_holds, ground).ok();
+        return Ok(own.filter(|own| own.models >= end.models && near(state, charger, own.charger, placed)).unwrap_or(end));
+    }
     let answer = charge_end(state, charger, target, name, band, target_holds, ground);
     if answer.as_ref().is_ok_and(|a| near(state, charger, a.charger, placed)) {
         return answer;
@@ -746,6 +755,9 @@ fn lies_on(state: &State, u: usize, wall: &Obb, placed: Pose) -> bool {
     near(state, u, Pose { centre: [flush.centre[0] + along[0] * d, flush.centre[1], flush.centre[2] + along[2] * d], ..flush }, placed)
 }
 
+/// What `too_few` says to a hand that can still move the block along the edge.
+pub(crate) const SLIDE_HINT: &str = "Slide along the edge to reach more models.";
+
 /// Why a placed end is refused when the block can bring more models into contact than it does there.
 fn too_few(state: &State, u: usize, target: usize, placed: Pose, best: usize, name: &str) -> String {
     let reason = format!("{name}: a charge ends in contact.");
@@ -759,7 +771,7 @@ fn too_few(state: &State, u: usize, target: usize, placed: Pose, best: usize, na
     let next = if gap > SNAP_M {
         format!("Move {:.1}\" closer.", (gap / IN2M).max(0.1))
     } else {
-        "Slide along the edge to reach more models.".to_owned()
+        SLIDE_HINT.to_owned()
     };
     format!("{reason} {count} of {best} models in contact. {next}")
 }
@@ -835,6 +847,22 @@ pub(crate) fn standing_rects(state: &State, u: usize) -> Vec<Obb> {
     moved_bases(state, u).into_iter().map(|(p, he)| Obb { c: [p[0], p[2]], he, yaw, kind: crate::terrain::NONE, slabs: Vec::new() }).collect()
 }
 
+/// The gap in inches between the units of `u` and `v`, their joined Heroes too, from the closest real bases (AoF: Regiments Advanced Rules
+/// v3.6.1, Measuring Distances). `None` when neither is a block.
+pub(crate) fn units_gap_in(state: &State, u: usize, v: usize) -> Option<f64> {
+    let [u, v] = [u, v].map(|x| state.attached_to[x].unwrap_or(x));
+    let (own, theirs) = (standing_rects(state, u), standing_rects(state, v));
+    let loose = |rects: &[Obb], x: usize| std::iter::once(x).chain(state.attached[x].iter().copied())
+        .map(|w| crate::regiment::rects_gap_m(rects, state, w)).fold(f64::INFINITY, f64::min);
+    let gap_m = match (own.is_empty(), theirs.is_empty()) {
+        (true, true) => return None,
+        (false, true) => loose(&own, v),
+        (true, false) => loose(&theirs, u),
+        (false, false) => own.iter().flat_map(|a| theirs.iter().map(move |b| crate::regiment::obb_gap_m(a, b))).fold(f64::INFINITY, f64::min),
+    };
+    Some(gap_m / IN2M)
+}
+
 /// Does block `u` at `ends`, within 1" of `v`'s unit (its joined Heroes are part of it), come closer than 1" or closer than
 /// it stands? One that stands that close already may stay, turn or step away (General Movement, as `mv::legal::crowded`).
 fn closer(state: &State, u: usize, v: usize, ends: &[Obb]) -> bool {
@@ -843,6 +871,34 @@ fn closer(state: &State, u: usize, v: usize, ends: &[Obb]) -> bool {
         .map(|w| crate::regiment::rects_gap_m(rects, state, w)).fold(f64::INFINITY, f64::min);
     let (now, stood) = (gap_m(ends), gap_m(&standing_rects(state, u)));
     now < KEEP_OFF_IN * IN2M - SNAP_M && (stood >= KEEP_OFF_IN * IN2M - SNAP_M || now < stood - SNAP_M)
+}
+
+/// Why a block may not end at `ends` beside unit `v`: on one of its models.
+fn ends_on(state: &State, v: usize, ends: &[Obb]) -> Option<String> {
+    crate::regiment::rects_hit(ends, state, v, OVERLAP_M).then(|| format!("the block would end on {}", state.profile(v).name))
+}
+
+/// The same for the inch it keeps from `v` when it does not charge it.
+fn ends_near(state: &State, u: usize, v: usize, ends: &[Obb]) -> Option<String> {
+    let gap_in = crate::regiment::rects_gap_m(ends, state, v) / IN2M;
+    (gap_in < KEEP_OFF_IN - SNAP_M / IN2M && closer(state, u, v, ends))
+        .then(|| format!("ends {gap_in:.2}\" from {} - never within 1\" of another unit unless charging", state.profile(v).name))
+}
+
+/// Why block `u` of `state` may not be set down as `end` stands it (army books v3.6.1: Teleport, Ethereal): what a walk's end is refused for
+/// (`check`, `regiment_terrain::block_terrain`). The unit it has `charged` may be touched, never stood upon. `None` for a unit without a block.
+pub(crate) fn set_down(state: &State, end: &State, u: usize, charged: Option<usize>, board: Option<&crate::terrain::Terrain>, rules_epoch: u32) -> Option<String> {
+    block(state, u)?;
+    let (ends, unit) = (crate::regiment::joined(&standing_rects(end, u)), |v: usize| state.attached_to[v].unwrap_or(v));
+    let foe = charged.map(unit);
+    if let Some(why) = others(state, u).into_iter().find_map(|v| ends_on(state, v, &ends).or_else(|| ends_near(state, u, v, &ends).filter(|_| foe != Some(unit(v))))) {
+        return Some(why);
+    }
+    let t = board.filter(|t| t.is_valid())?;
+    let table = Obb { c: [0.0; 2], he: t.board_in().map(|v| v * t.in2m() / 2.0 + 1e-6), yaw: 0.0, kind: crate::terrain::NONE, slabs: Vec::new() };
+    if !ends.iter().all(|r| crate::regiment::obb_inside(r, &table)) { return Some(crate::placement::OFF_TABLE.into()); }
+    let seams = crate::io::Seams { rules_epoch, ..Default::default() };
+    (!crate::regiment_terrain::may_stand(end, u, seams, t)).then(|| "a model would stand on impassable terrain or on a wall".into())
 }
 
 /// The block move of regiment unit `u` (named `name`) to the end pose `to`, by `mode` within `band`: the path through
@@ -889,16 +945,11 @@ pub fn check(state: &State, u: usize, name: &str, to: Pose, mode: Mode, band: im
     }
     for v in (0..state.units()).filter(|v| !members.contains(v) && state.alive[*v] > 0 && !state.positions[*v].is_empty()) {
         let other = &state.profile(v).name;
-        if crate::regiment::rects_hit(&ends, state, v, OVERLAP_M) {
-            return Err(format!("{name}: the block would end on {other}"));
-        }
+        if let Some(why) = ends_on(state, v, &ends) { return Err(format!("{name}: {why}")); }
         if let Some(m) = passage::stopped_at(state, u, v, &swept, &of) {
             return Err(if m == u { format!("{name}: a block may never move through another unit ({other})") } else { format!("{name}: {} cannot move through {other}", state.profile(m).name) });
         }
-        let gap_in = crate::regiment::rects_gap_m(&ends, state, v) / IN2M;
-        if mode != Mode::Charge && gap_in < KEEP_OFF_IN - SNAP_M / IN2M && closer(state, u, v, &ends) {
-            return Err(format!("{name}: ends {gap_in:.2}\" from {other} - never within 1\" of another unit unless charging"));
-        }
+        if let Some(why) = ends_near(state, u, v, &ends).filter(|_| mode != Mode::Charge) { return Err(format!("{name}: {why}")); }
     }
     let (mode, limit) = if mode == Mode::Hold || matches!(band, Band::Stepping(_)) { (Mode::Hold, 180) } else { (mode, 90) };
     let lines = (path.turn_rad != 0.0).then(|| format!("Pivot: {name} turns {:.0} degrees ({mode:?}: up to {limit})", path.turn_rad.abs().to_degrees()));
@@ -924,6 +975,13 @@ const AIMS: [f64; 7] = [0.0, -0.25, 0.25, -0.5, 0.5, -0.75, 0.75];
 /// `toward`: a place each pivot aims at first (where a player dropped the block).
 #[allow(clippy::too_many_arguments)] // the search's inputs, each its own kind; a struct would only rename them
 pub fn charge_reach(state: &State, charger: usize, target: usize, side: Option<Arc>, name: &str, band: impl Into<Band>, toward: Option<[f64; 2]>, take: &dyn Fn(&BlockMove) -> Result<(), Option<String>>) -> Result<BlockMove, String> {
+    reach_from(state, charger, target, side, name, band, toward, None, take)
+}
+
+/// `charge_reach` after a way walked by hand: with a pivot in it there is one way on, that pivot and then straight ahead;
+/// a straight leg goes on from its end, which is one more place to pivot.
+#[allow(clippy::too_many_arguments)]
+fn reach_from(state: &State, charger: usize, target: usize, side: Option<Arc>, name: &str, band: impl Into<Band>, toward: Option<[f64; 2]>, walked: Option<BlockPath>, take: &dyn Fn(&BlockMove) -> Result<(), Option<String>>) -> Result<BlockMove, String> {
     use crate::regiment::{joined, obb_gap_m, rects_ahead_m, rects_gap_m, shapes};
     let band = band.into();
     let refuse = |r: Refusal| refusal_text(name, Mode::Charge, r);
@@ -968,11 +1026,15 @@ pub fn charge_reach(state: &State, charger: usize, target: usize, side: Option<A
     let (mut turned_in, mut blocked, mut ground_says) = (false, None, None);
     let ahead_of = |rects: &[Obb], met: &[Shapes]| least(&mut met.iter().map(|m| rects_ahead_m(rects, m)));
     let open_m = ahead_of(&stand(&stopped, from), &others).min(ahead_of(&start, &goal)).min(reach_m);
-    for (first_m, pivot) in (0..).map(|k| f64::from(k) * PIVOT_STEP_M).take_while(|&m| m <= open_m).map(|m| (m, ahead(from, m))) {
+    let made = walked.filter(|w| w.turn_rad.abs() > EPS_RAD);
+    let gone_m = walked.map(|w| { let p = made.map_or(w.to.centre, |m| m.pivot_m); (p[0] - from.centre[0]).hypot(p[2] - from.centre[2]) });
+    let grid = (0..).map(|k| f64::from(k) * PIVOT_STEP_M).skip_while(|&m| gone_m.is_some_and(|g| m <= g + EPS_M));
+    for (first_m, pivot) in gone_m.into_iter().chain(grid.take_while(|&m| made.is_none() && m <= open_m)).map(|m| (m, ahead(from, m))) {
         let p = pivot.centre;
         let aims = AIMS.iter().map(|k| k * (aim.he[0] + b.half_extents[0])).map(|m| facing(p, [aim.c[0] + m * c, aim.c[1] - m * s]));
         let past = corners.iter().flat_map(|&(q, r)| [left + r, right - r].map(|x| facing(p, q) - (x / (q[0] - p[0]).hypot(q[1] - p[2])).asin()));
-        for yaw in toward.map(|q| facing(p, q)).into_iter().chain((first_m == 0.0).then_some(from.facing_rad)).chain(aims).chain(past) {
+        let free = toward.map(|q| facing(p, q)).into_iter().chain((first_m <= gone_m.unwrap_or(0.0)).then_some(from.facing_rad)).chain(aims).chain(past);
+        for yaw in made.map(|w| from.facing_rad + w.turn_rad).into_iter().chain(free.take_while(|_| made.is_none())) {
             let turn = (yaw - from.facing_rad).sin().atan2((yaw - from.facing_rad).cos());
             // no such way past the corner (NaN), or more than the one pivot allows
             if turn.is_nan() || turn.abs() > MOVE_TURN_RAD + EPS_RAD { continue; }
@@ -992,8 +1054,12 @@ pub fn charge_reach(state: &State, charger: usize, target: usize, side: Option<A
             blocked.get_or_insert(to);
         }
     }
-    let no_way = if turned_in { format!("{name}: found no way onto the charged side of {} within the Charge move", state.profile(target).name) } else { refuse(Refusal::PivotLimit) };
-    Err(ground_says.or_else(|| blocked.and_then(|to| check(state, charger, name, to, Mode::Charge, band).err())).unwrap_or(no_way))
+    let other = &state.profile(target).name;
+    let no_way = if made.is_some() { format!("{name}: straight on from the turn it does not reach {other} within the Charge move") }
+        else if turned_in { format!("{name}: found no way onto the charged side of {other} within the Charge move") }
+        else { refuse(Refusal::PivotLimit) };
+    let why = ground_says.or_else(|| blocked.and_then(|to| check(state, charger, name, to, Mode::Charge, band).err())).unwrap_or(no_way);
+    Err(if made.is_some() { format!("{why} - take the turn back") } else { why })
 }
 
 #[cfg(test)]

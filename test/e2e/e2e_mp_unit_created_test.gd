@@ -16,6 +16,7 @@ extends GdUnitTestSuite
 const E2EBoot := preload("res://test/e2e/e2e_boot.gd")
 const RecordingNet := preload("res://test/e2e/recording_net.gd")
 const ArmyImportFlow := preload("res://test/support/army_import_flow.gd")
+const PresenceFrames := preload("res://test/support/presence_frames.gd")
 
 var _runner: GdUnitSceneRunner
 var _main: Node
@@ -393,15 +394,15 @@ func test_foreign_army_is_refused_before_local_import_or_send() -> void:
 	await _net.broadcast_army_batched([], [[]], 2, army.name, {})
 	await _net.broadcast_army_batched([], [], 1, army.name, {})
 	await _net.broadcast_army_batched([{"unit_id": "foreign", "unit_properties": {"player_id": 1}}], [[]], 2, army.name, {})
-	assert_array(_net.sent).is_empty()
+	var stray: Array = PresenceFrames.without_presence(_net.sent)
+	assert_array(stray).override_failure_message("a refused foreign army sent something other than presence: %s" % str(stray)).is_empty()
 	var payload := _net.build_unit_created_payload(_make_created_unit(2, "Guest"))
 	await _net.broadcast_army_batched([payload.unit], [payload.objects], 2, army.name, {})
-	# The table also broadcasts presence while the batch timer runs.
-	var frames := []
-	for frame in _net.sent:
-		if frame.m.begins_with("sync_army_"):
-			frames.append(frame.m)
-	assert_array(frames).is_equal(["sync_army_header", "sync_army_unit", "sync_army_complete"])
+	# The table also broadcasts presence while the batch timer runs; every other frame must be the stream.
+	var frames: Array = PresenceFrames.without_presence(_net.sent).map(
+		func(frame: Dictionary) -> String: return str(frame.m))
+	assert_array(frames).override_failure_message("the allowed army stream sent something other than its three frames: %s" % str(_net.sent)) \
+		.is_equal(["sync_army_header", "sync_army_unit", "sync_army_complete"])
 
 
 ## A caster's spell list is read from the army book at import, so only the importing table has it. The stream has to

@@ -19,6 +19,9 @@ class Wire extends Node:
 	func is_multiplayer_active() -> bool:
 		return true
 
+	func follows_a_host() -> bool:
+		return false
+
 	func get_my_player_slot() -> int:
 		return 1
 
@@ -146,6 +149,7 @@ func test_copies_keep_the_scatter_with_fresh_ids_even_after_two_loads() -> void:
 	for kind in [ObjectManager.SandboxPropKind.FOREST, ObjectManager.SandboxPropKind.HAZARD_CLUSTER]:
 		var prop := "forest_small" if kind == ObjectManager.SandboxPropKind.FOREST else "minefield"
 		var group := om.spawn_sandbox_terrain(prop, kind, Vector3.ZERO, false) as TerrainGroupBase
+		group.global_position.y = 0.07
 		var original := _scatter(group)
 		assert_array(original).is_not_empty()
 		om.select_objects([group])
@@ -161,6 +165,7 @@ func test_copies_keep_the_scatter_with_fresh_ids_even_after_two_loads() -> void:
 		room.save_manager = guest
 		await receiver.spawn_object_data_networked(wire.sent.back())
 		var received := guest.object_manager.find_by_network_id(id) as TerrainGroupBase
+		assert_float(received.global_position.y).is_equal_approx(0.07, 0.0001)
 		assert_array(_scatter(received)).is_equal(original)
 		copy.retheme("desert_")
 		assert_array(_scatter(copy)).is_equal(original)
@@ -182,6 +187,7 @@ func test_copies_keep_the_scatter_with_fresh_ids_even_after_two_loads() -> void:
 		await get_tree().process_frame
 		for id in expected:
 			var cluster := guest.object_manager.find_by_network_id(id) as TerrainGroupBase
+			assert_float(cluster.global_position.y).is_equal_approx(0.07, 0.0001)
 			assert_array(_scatter(cluster)).is_equal(expected[id])
 		state = guest.serialize_game_state()
 
@@ -394,3 +400,32 @@ func test_locked_wood_dims_only_new_trees_after_retheme_and_download() -> void:
 	om.set_object_locked(wood, false)
 	assert_object(grown.get_active_material(0)).is_same(bark)
 	assert_object(floor_mesh.material_override).is_same(original)
+
+
+func test_paste_during_pickup_finishes_the_original_move_for_undo() -> void:
+	var om: ObjectManager = _table().object_manager
+	om.undo_manager = auto_free(UndoManager.new())
+	var wood := om.spawn_sandbox_terrain("forest_small", ObjectManager.SandboxPropKind.FOREST, Vector3.ZERO, false)
+	var camera := await _camera_over(wood)
+	om.select_objects([wood])
+	var grab := camera.unproject_position(wood.global_position)
+	om.call("_start_dragging", grab)
+	om.call("_update_drag", grab + Vector2(0, 100))
+	assert_bool(wood.has_meta("drag_lift")).is_true()
+	var moved := wood.global_position.z
+	assert_float(absf(moved)).is_greater(0.001)
+	om.copy_to_clipboard()
+	om.paste_from_clipboard(Vector3.RIGHT)
+	var copy := om.get_selected_objects()[0]
+	assert_bool(om.get("_is_dragging")).is_false()
+	assert_bool(wood.has_meta("drag_lift")).is_false()
+	assert_float(copy.global_position.y).is_equal_approx(0.0, 0.0001)
+	om.call("_update_drag", grab + Vector2(0, 200))
+	om.call("_stop_dragging")
+	assert_float(wood.global_position.z).is_equal_approx(moved, 0.0001)
+	assert_bool(om.undo_manager.can_undo()).is_true()
+	om.undo_manager.undo()
+	assert_vector(wood.global_position).is_equal(Vector3.ZERO)
+	assert_vector(copy.global_position).is_equal(Vector3.RIGHT)
+	om.undo_manager.redo()
+	assert_float(wood.global_position.z).is_equal_approx(moved, 0.0001)

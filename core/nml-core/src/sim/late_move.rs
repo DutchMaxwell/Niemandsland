@@ -5,7 +5,13 @@ use super::*;
 
 /// What a solved move after an attack brings along: its lines, test dice and any block pose after shooting.
 #[derive(Default)]
-pub(crate) struct Walked { pub lines: Vec<String>, pub dice: i64, pub pose: Option<crate::state::RegimentPose> }
+pub(crate) struct Walked {
+    pub lines: Vec<(&'static str, String)>,
+    pub dice: i64,
+    pub pose: Option<crate::state::RegimentPose>,
+    /// The members who stepped while the others of their unit stayed; empty where the whole unit went.
+    pub alone: Vec<step_after::Stepper>,
+}
 
 /// The dice `unit` owes for going from `before` to `next`: only models that moved count. `walk` = the ways a planned move took.
 pub(crate) fn owed(statics: &[UnitStatic], before: &State, next: &State, unit: usize, seams: Seams, walk: Option<&crate::mv::step::Landing>,

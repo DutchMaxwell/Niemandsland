@@ -305,3 +305,18 @@ use super::*;
         ).expect("dash_step immobile");
         assert!(!ans.moved, "dash_step refuses an Immobile carrier");
     }
+
+    /// AoF: Regiments: a dash with no board is a straight step, and it takes the block's front along.
+    #[test]
+    fn a_dash_without_a_board_takes_the_block_front_along() {
+        let epoch = crate::acts::PENDING_EPOCH_AOFR_BLOCK_MOVE;
+        let (mut st, statics) = dash_line(epoch);
+        st.regiment = vec![None; 4];
+        st.regiment[0] = Some(crate::state::RegimentPose { facing_rad: 0.0, anchor: [0.0; 3], frontage: 1, start_models: 1 });
+        let mut next = st.clone();
+        let mut rng = crate::rng::GodotRng::new(0);
+        tray_dash(&statics, &mut next, 0, Seams { rules_epoch: epoch, ..Seams::default() }, Cover::Recorded(None), Some(&mut rng), None);
+        let moved = next.positions[0][0][0] - st.positions[0][0][0];
+        assert!(moved > 0.01, "fixture: the unit dashes");
+        assert!((next.regiment[0].unwrap().anchor[0] - moved).abs() < 1e-9, "{:?}", next.regiment[0]);
+    }

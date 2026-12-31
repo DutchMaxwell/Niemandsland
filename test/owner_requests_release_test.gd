@@ -24,9 +24,10 @@ class OtherScripted3D extends Node3D:
 class StubNet extends Node:
 	var sent: Array = []
 	var connected_peers: Array = [42]   # the asked owner is there
+	var active := true
 
 	func is_multiplayer_active() -> bool:
-		return true
+		return active
 
 	func send_command(type: String, payload: Variant = {}, target_peer: int = 0) -> bool:
 		sent.append([type, payload, target_peer])
@@ -158,5 +159,50 @@ func test_a_resend_skips_a_request_that_is_over(how: String, sends: int, test_pa
 		if bool(out["done"]):
 			break
 		await get_tree().create_timer(0.1).timeout
+	owner.free()
+	net.free()
+
+
+## The 120 s timeout can fall while the link is down: the cancellation must be kept like any other cancel
+## into a lost link and said once when the owner's seat is back (W1), never lost with the drop.
+func test_a_timeout_during_a_lost_link_is_told_when_the_seat_returns() -> void:
+	var net := StubNet.new()
+	var owner := NetOwner.new()
+	owner.network_manager = net
+	var said: Array = []
+	var requests := OwnerRequests.new(func() -> Variant: return net, func(_peer: int) -> int: return 2,
+		func(text: String) -> void: said.append(text))
+	requests.timeout_s = 0.25
+	var out := {"done": false, "reply": {}}
+	_drive_request(requests, 42, out)
+	await get_tree().process_frame
+	net.active = false
+	net.connected_peers.clear()
+	for _i in 20:
+		if bool(out["done"]):
+			break
+		await get_tree().create_timer(0.1).timeout
+	assert_bool(bool(out["done"])).override_failure_message("the request never timed out").is_true()
+	assert_int(requests.unheard.size()).override_failure_message(
+		"the timeout cancellation was not kept for the lost link").is_equal(1)
+	assert_int(net.sent.filter(func(s: Array) -> bool: return s[0] == "request_cancelled").size()) \
+		.override_failure_message("a cancellation was sent into the lost link").is_equal(0)
+	assert_array(said).is_empty()
+	net.active = true
+	net.connected_peers.append(42)
+	requests.resend(43)
+	await get_tree().process_frame
+	var cancels := net.sent.filter(func(s: Array) -> bool: return s[0] == "request_cancelled")
+	assert_int(cancels.size()).override_failure_message(
+		"the returning owner was not told once that the question timed out").is_equal(1)
+	if not cancels.is_empty():
+		assert_int(int((cancels[0][1] as Dictionary).get("req", 0))).is_equal(1)
+	assert_int(said.size()).override_failure_message("the automatic answer was not named in the log").is_equal(1)
+	if not said.is_empty():
+		assert_str(str(said[0])).contains("while the link was down")
+	requests.resend(43)
+	assert_int(net.sent.filter(func(s: Array) -> bool: return s[0] == "request_cancelled").size()) \
+		.override_failure_message("the cancellation is told once, not on every return").is_equal(1)
+	requests.close()
 	owner.free()
 	net.free()

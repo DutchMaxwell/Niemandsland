@@ -470,3 +470,19 @@ fn pending_epoch_climb_ledges_pins_both_legs_and_avoids_double_charging_skirmish
     assert!(ok(&r_ok), "2.5\" flat + 3.0\" slab drop = 5.5\" must not be double-charged: {r_ok:?}");
     assert!(!ok(&r_over), "3.5\" flat + 3.0\" slab drop = 6.5\" must be refused: {r_over:?}");
 }
+
+#[test]
+fn speed_debuff_move_a_fatal_jump_still_records_the_spend() {
+    let (mut st, statics, t) = ledge(4., "gff", &[]);
+    st.command_epoch = 247;
+    st.mark_speed_debuff(0, crate::mods::SpeedDebuff(0, 1));
+    let seams = Seams { rules_epoch: 247, tray_exact: true, ..Seams::default() };
+    let mut tray = Tray::supplied(vec![vec![1, 2, 2, 2], vec![1, 1, 1, 1]]);
+    tray.place(vec![[-INCHES_TO_METERS, 0., 1.5 * INCHES_TO_METERS]], Vec::new());
+    let action = Action { kind: ADVANCE, unit: "a".into(), dest: None, shoot: None, charge: None, patient: false, split: None, traced: None, teleport: None };
+    let (after, _) = crate::sim::resolve_stochastic_tray_on_board(&statics, &st, &action, &t, seams, &mut crate::rng::GodotRng::new(0), &mut tray).unwrap();
+    assert_eq!(after.alive[0], 0);
+    let lines = tray.all_lines();
+    let events: Vec<&str> = lines.iter().map(|l| l.rule).filter(|r| matches!(*r, "speed_debuff" | "jump")).collect();
+    assert_eq!(events, ["speed_debuff", "jump"]);
+}

@@ -58,6 +58,111 @@ func test_wounds_that_arrive_during_a_rebuild_are_applied_after_it_in_order() ->
 	assert_int(model.wounds_current).override_failure_message("the held frame was lost or laid over the newer").is_equal(1)
 
 
+func test_the_return_and_both_marks_arrive_before_the_guest_hears_the_new_round() -> void:
+	var made := _guest_with_unit([false])
+	var nm: Node = made[0]
+	var model: ModelInstance = made[1]
+	var unit := model.unit as GameUnit
+	nm.army_manager.current_round = 1
+	model.is_alive = false
+	model.wounds_current = 0
+	nm._on_raw_command(HOST, _rpc_frame("sync_reanimation", ["u1", 2, [["u1", 0, 2, null]]]))
+	assert_bool(model.is_alive).is_true()
+	assert_int(model.wounds_current).is_equal(2)
+	assert_int(unit.unit_properties.get("reanimated_round", -1)).is_equal(2)
+	assert_int(unit.unit_properties.get("activation_started_round", -1)).is_equal(2)
+	assert_int(nm.army_manager.current_round).is_equal(1)
+
+
+func test_a_held_start_uses_the_senders_seat_when_it_arrived(known: bool, test_parameters := [[true], [false]]) -> void:
+	var rebuilding := [true]
+	var made := _guest_with_unit(rebuilding)
+	var nm: Node = made[0]
+	var model: ModelInstance = made[1]
+	var unit := model.unit as GameUnit
+	nm.army_manager.current_round = 1
+	model.wounds_current = 1
+	if known:
+		nm.peer_to_slot[GUEST] = 3
+	nm._on_raw_command(GUEST, _rpc_frame("sync_reanimation", ["u1", 1, [["u1", 0, 3, null]]]))
+	nm._on_raw_command(GUEST, _rpc_frame("sync_unit_activation", ["u1", true, 1]))
+	var seats := {1: 1, 23: 2}
+	if not known:
+		seats[GUEST] = 3
+	nm._on_raw_command(HOST, _rpc_frame("sync_slot_table", [seats]))
+	assert_bool(nm.peer_to_slot.has(GUEST)).is_equal(not known)
+	assert_int(model.wounds_current).is_equal(1)
+	unit.unit_properties["player_id"] = 3
+	rebuilding[0] = false
+	nm._process(0.0)
+	assert_int(model.wounds_current).is_equal(3 if known else 1)
+	assert_bool(unit.unit_properties.has("reanimated_round")).is_equal(known)
+	assert_bool(unit.unit_properties.has("activation_started_round")).is_equal(known)
+	assert_bool(unit.is_activated).is_equal(known)
+
+
+func test_a_return_for_another_acting_unit_refuses_the_whole_start() -> void:
+	var made := _guest_with_unit([false])
+	var nm: Node = made[0]
+	var model: ModelInstance = made[1]
+	var other := GameUnit.new()
+	other.unit_id = "u2"
+	var target := ModelInstance.new()
+	target.unit = other
+	target.wounds_max = 3
+	target.wounds_current = 1
+	other.models.append(target)
+	nm.army_manager.game_units[other.unit_id] = other
+	model.wounds_current = 1
+	var logger := LineLogger.new()
+	OS.add_logger(logger)
+	nm._on_raw_command(HOST, _rpc_frame("sync_reanimation", ["u1", 1, [["u1", 0, 3, null], ["u2", 0, 3, null]]]))
+	OS.remove_logger(logger)
+	assert_array(logger.warnings).has_size(1)
+	assert_str(str(logger.warnings)).contains("u2 belongs to a different unit")
+	assert_int(model.wounds_current).is_equal(1)
+	assert_int(target.wounds_current).is_equal(1)
+	assert_bool(model.unit.unit_properties.has("activation_started_round")).is_false()
+
+
+func test_a_start_arrives_whole_on_the_right_table_or_leaves_it_untouched() -> void:
+	var rebuilding := [false]
+	var made := _guest_with_unit(rebuilding)
+	var nm: Node = made[0]
+	var model: ModelInstance = made[1]
+	var unit := model.unit as GameUnit
+	unit.unit_properties["player_id"] = 1
+	nm.peer_to_slot[GUEST] = 2
+	nm.army_manager.current_round = 2
+	model.wounds_current = 1
+	var healed := ["u1", 0, 3, null]
+	var frame := _rpc_frame("sync_reanimation", ["u1", 2, [healed]])
+	var logger := LineLogger.new()
+	OS.add_logger(logger)
+	for bad in [["missing", 0, 1, null], ["u1", 9, 1, null], ["u1", 0, 0, null], ["u1", 0, 4, null]]:
+		nm._on_raw_command(HOST, _rpc_frame("sync_reanimation", ["u1", 2, [healed, bad]]))
+	nm._on_raw_command(GUEST, frame)
+	OS.remove_logger(logger)
+	assert_array(logger.warnings).has_size(5)
+	for warning in logger.warnings:
+		assert_str(warning).contains("u1")
+	rebuilding[0] = true
+	nm._on_raw_command(HOST, frame)
+	nm._process(0.0)
+	assert_int(model.wounds_current).is_equal(1)
+	assert_bool(unit.unit_properties.has("reanimated_round")).is_false()
+	assert_bool(unit.unit_properties.has("activation_started_round")).is_false()
+	rebuilding[0] = false
+	nm._process(0.0)
+	assert_int(model.wounds_current).is_equal(3)
+	assert_int(unit.unit_properties.get("reanimated_round", -1)).is_equal(2)
+	assert_int(unit.unit_properties.get("activation_started_round", -1)).is_equal(2)
+	nm.army_manager.current_round = 3
+	nm._on_raw_command(HOST, _rpc_frame("sync_reanimation", ["u1", 3, []]))
+	assert_int(unit.unit_properties.get("reanimated_round", -1)).is_equal(3)
+	assert_int(unit.unit_properties.get("activation_started_round", -1)).is_equal(3)
+
+
 func test_frames_held_for_an_overtaken_rebuild_are_dropped_with_the_next_state() -> void:
 	var rebuilding := [true]
 	var made := _guest_with_unit(rebuilding)
@@ -116,6 +221,17 @@ func test_every_command_that_names_table_state_waits() -> void:
 		rebuilding[0] = false
 		nm._process(0.0)
 		assert_array(seen).override_failure_message("%s was lost" % type).is_equal([type])
+
+
+## RED: a held figure's place was shown after its player had gone, and no release came for it.
+func test_a_preview_that_waits_goes_with_its_sender() -> void:
+	var nm: Node = _guest_with_unit([true])[0]
+	var at := [7, 0.5, 0.0, 0.5]
+	for sent: Array in [[GUEST, [at, true]], [GUEST, [at, false]], [GUEST, [at]], [HOST, [at, true]]]:
+		nm._on_raw_command(sent[0], _rpc_frame("move_objects_batch_networked", sent[1]))
+	nm._on_peer_disconnected(GUEST)
+	assert_array(nm._held_frames.map(func(f: Array) -> Array: return [f[0], f[1]["p"]["a"].size(), f[1]["p"]["a"].size() > 1 and f[1]["p"]["a"][1]])) \
+		.is_equal([[GUEST, 2, false], [GUEST, 1, false], [HOST, 2, true]])
 
 
 func test_a_newer_state_keeps_only_another_guests_army_on_its_way() -> void:
@@ -249,6 +365,8 @@ func test_the_answer_to_a_withdrawal_passes_the_hosts_army() -> void:
 func test_the_same_end_twice_counts_once_at_the_host() -> void:
 	var nm: Node = _guest_with_unit([false])[0]
 	nm.is_host = true
+	nm.peer_to_slot[GUEST] = 2
+	nm.army_manager.get_game_unit_by_id("u1").unit_properties["player_id"] = 2
 	var heard: Array = []
 	nm.remote_activation_updated.connect(func(gu: GameUnit) -> void: heard.append(gu.is_activated))
 	for activated: bool in [true, true, false, true]:
@@ -285,6 +403,38 @@ func test_an_army_that_never_came_takes_its_ready_along() -> void:
 	nm.army_is_over(3, true)
 	nm._process(0.0)
 	assert_bool(bool(nm._ready_by_slot.get(3, false))).is_true()
+
+
+## A request the host had sent before it paused (an Ambush turn question) is not asked again once it is back: its next
+## full table is asked from scratch, and a stale answer would answer the wrong question. So does its word that its aura picks
+## stand: it says it again when this table stands.
+func test_a_held_request_of_the_host_goes_when_it_pauses() -> void:
+	var rebuilding := [true]
+	var made := _guest_with_unit(rebuilding)
+	var nm: Node = made[0]
+	var seen: Array = []
+	nm.command_received.connect(func(kind: String, _p: Variant, _from: int) -> void: seen.append(kind))
+	nm._on_raw_command(HOST, MPCommand.encode("request_ambush_turn", 1, {"round": 2, "slot": 1}))
+	nm._on_raw_command(HOST, MPCommand.encode("aura_ready", 2, {}))
+	nm.drop_held_of_host()
+	rebuilding[0] = false
+	nm._process(0.0)
+	assert_array(seen).is_empty()
+
+
+## The host had refused this guest's Ready and went away before that was handed out: it counts at once, or the way back would
+## tell the refused Ready again. A Ready pressed since then stays.
+func test_a_ready_the_host_refused_is_off_when_it_pauses(pressed_again: bool, test_parameters := [[false], [true]]) -> void:
+	var nm: Node = _guest_with_unit([true])[0]
+	nm._local_ready = true
+	nm._my_vote = 3
+	nm._on_raw_command(HOST, _rpc_frame("_rpc_ready_taken_back", [3]))
+	assert_bool(nm.is_local_ready()).override_failure_message("fixture: it does not wait for the table").is_true()
+	if pressed_again:
+		nm._my_vote = 4
+	nm.drop_held_of_host()
+	assert_bool(nm.is_local_ready()).is_equal(pressed_again)
+	assert_array(nm._held_frames).is_empty()
 
 
 # ===== unlisted methods (inherited engine methods included) never run =====
@@ -354,21 +504,19 @@ func test_sync_game_state_from_host_is_forwarded() -> void:
 
 # ===== Clear Table belongs to the host =====
 
-## Only the host's clear replaces the table; what a guest sends is a request, and only the host hears it.
-func test_only_the_host_clears_and_a_guest_asks() -> void:
+## Only the host's clear replaces the table; a guest's clear and a raw request are ignored, with no answer.
+func test_only_the_host_clears_and_a_guest_cannot_ask() -> void:
 	var nm := _make_manager()
 	var cleared: Array = []
-	var asked: Array = []
 	nm.remote_table_clearing.connect(func() -> void: cleared.append(1))
-	nm.clear_table_requested.connect(func(number: Array, from: int) -> void: asked.append([number, from]))
 	nm._on_raw_command(GUEST, _rpc_frame("clear_objects_networked", [["a room", 4], true]))
 	assert_array(cleared).override_failure_message("a guest's clear emptied this table").is_empty()
 	assert_array(nm.table_number.wire()).override_failure_message("a guest's clear named this table").is_empty()
-	nm._on_raw_command(GUEST, _rpc_frame("request_clear_table", [["a room", 4]]))
-	assert_array(asked).override_failure_message("a guest took another guest's request").is_empty()
 	nm.is_host = true
 	nm._on_raw_command(GUEST, _rpc_frame("request_clear_table", [["a room", 4]]))
-	assert_array(asked).is_equal([[["a room", 4], GUEST]])
+	assert_array(cleared).override_failure_message("a guest's request cleared this table").is_empty()
+	assert_array(nm.table_number.wire()).override_failure_message("a guest's request named this table").is_empty()
+	assert_bool(nm.has_method("request_clear_table")).override_failure_message("the request handler still exists").is_false()
 	nm.is_host = false
 	nm._on_raw_command(HOST, _rpc_frame("clear_objects_networked", [["a room", 5], true]))
 	assert_int(cleared.size()).is_equal(1)
@@ -377,6 +525,12 @@ func test_only_the_host_clears_and_a_guest_asks() -> void:
 
 class LineLogger extends Logger:
 	var lines: Array[String] = []
+	var warnings: Array[String] = []
+
+	func _log_error(_fn: String, _file: String, _line: int, code: String, reason: String, _editor: bool,
+			kind: int, _stack: Array) -> void:
+		if kind == Logger.ERROR_TYPE_WARNING:
+			warnings.append(reason if not reason.is_empty() else code)
 
 	func _log_message(message: String, _error: bool) -> void:
 		lines.append(message)

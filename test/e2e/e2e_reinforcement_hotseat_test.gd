@@ -135,6 +135,31 @@ func test_the_automatic_hotseat_round_start_brings_the_copy_back(timeout := 1200
 	assert_int(SoloController.reinforcement_due_round(u)).override_failure_message("the promise is still open").is_equal(-1)
 
 
+## The owner took the unit off for its copy and brings it back by hand, whole or one model of it: the unit stands itself, so
+## the next round brings no copy beside it. Removed again, it is promised its copy anew.
+func test_a_unit_revived_by_hand_gets_no_copy(action: String, back: int, test_parameters := [["revive_dead", 4], ["revive_selected", 1]]) -> void:
+	_main.opr_army_manager.rules_automation = RulesAutomation.Level.AUTOMATIC
+	var u := _carrier("Clan Rats", 4)
+	u.is_shaken = true
+	await _main.solo_begin_reinforcement(u)
+	assert_int(SoloController.reinforcement_due_round(u)).override_failure_message("fixture: no promise").is_equal(2)
+	assert_int(u.get_alive_count()).is_zero()
+	var first := u.models[0] as ModelInstance
+	_main.radial_menu_controller.radial_menu.action_selected.emit(action, {"revive_unit": u, "revive_model": first, "selection_dead": [first.node]})
+	await _runner.simulate_frames(3)
+	assert_int(u.get_alive_count()).override_failure_message("fixture: not revived").is_equal(back)
+	assert_int(SoloController.reinforcement_due_round(u)).override_failure_message("the copy is still promised").is_equal(-1)
+	assert_str(_log_text()).contains("Reinforcement: Clan Rats is back on the table by hand")
+	u.is_shaken = true
+	await _main.solo_begin_reinforcement(u)
+	assert_int(SoloController.reinforcement_due_round(u)).override_failure_message("it cannot be used again").is_equal(2)
+	_main.radial_menu_controller.radial_menu.action_selected.emit(action, {"revive_unit": u, "revive_model": first, "selection_dead": [first.node]})
+	await _runner.simulate_frames(3)
+	_main.opr_army_manager.current_round = 2
+	await ArrivalFacade.hotseat_start_round(_main, TwoHumanTurn.NONE)
+	assert_object(_copy_of(u)).override_failure_message("the unit stands here twice\n" + _log_text()).is_null()
+
+
 ## Reinforcement has no tray drag. The owner clicks the placement ghost before either side activates.
 func test_a_due_reinforcement_lands_where_the_owner_clicks() -> void:
 	_main.opr_army_manager.rules_automation = RulesAutomation.Level.AUTOMATIC

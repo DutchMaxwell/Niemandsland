@@ -86,7 +86,7 @@ func test_a_big_unit_stops_short_of_a_patch_it_cannot_skirt(fast: bool, test_par
 	assert_int(_line_move("Old", AiActRecorder.EPOCH_93_DANGER_RULES_RIDER - 1, patch, 14.0, 12.0, 10)).is_greater(0)
 	assert_int(_line_move("Big", AiActRecorder.EPOCH_93_DANGER_RULES_RIDER, patch, 14.0, 12.0, 10)).is_equal(0)
 	assert_float(_front).is_less(4.0)
-	assert_str(str(_solo.board_clamp_notes)).contains("Big stops short of Dangerous ground (")
+	assert_str(str(_solo.board_clamp_notes)).contains("Big stops before Dangerous Terrain").not_contains("expected toll")
 
 
 func test_an_advance_that_stops_short_of_the_patch_is_unchanged(fast: bool, test_parameters := [[false], [true]]) -> void:

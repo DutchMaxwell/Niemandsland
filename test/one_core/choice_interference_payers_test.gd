@@ -299,6 +299,19 @@ func test_spent_first_payer_while_card_open_falls_back_to_zero_and_keeps_both(ti
 	assert_array(_fake.cast_updates).override_failure_message("no cast debit should be broadcast:\n%s" % text).is_empty()
 
 
+## Its last model falls while the card is open: the unit stays registered with its tokens, but it gives none.
+func test_fallen_first_payer_while_card_open_falls_back_to_zero_and_keeps_both(timeout := 120000) -> void:
+	var res := await _run_stale_first_payer(func(a: GameUnit) -> void:
+		a.models[0].wounds_current = 0
+		a.models[0].is_alive = false)
+	var text := str(res["text"])
+	assert_bool(bool((res["out"] as Dictionary).get("r", false))).override_failure_message("core rejected:\n%s" % text).is_true()
+	assert_str(text).contains("Caster A no longer has the spell tokens: nobody interferes.")
+	assert_str(text).contains("casting attempt (4+)")
+	assert_array([(res["a"] as GameUnit).casts_current, (res["b"] as GameUnit).casts_current]).override_failure_message(text).is_equal([1, 1])
+	assert_array(_fake.cast_updates).override_failure_message("no cast debit should be broadcast:\n%s" % text).is_empty()
+
+
 func test_payer_gone_short_list_returns_reason_without_error() -> void:
 	var caster_a := _make(1, "Caster A", 8.0, 0.0, ["Caster(1)"], "aof", "dwarves", 1)
 	assert_str(CoreActivation.payer_gone(_main, [[caster_a.unit_id, 1]], 1)).is_empty()

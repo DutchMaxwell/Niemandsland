@@ -33,20 +33,22 @@ merges first as the docs-only step.
   and strike-back) and two follow-up events get distinct `#1` and `#2` ids; replays below 245 keep
   the same dice and battle-log lines, including the pre-75 Impact draw.
 
-- [ ] 1.2 Carry the pick through state, resume and the bindings. Depends on: 1.1. Parallel: no.
-  Extend `sim.rs`, state I/O and the activation call so the core returns the hit groups with their
-  row display facts, remaining counts, blocked-hit total, recommendation and Parry roll faces; accept
-  a count string with one count per group, reject an invalid string, wrong number of group counts,
-  overdraw or wrong total before saves, compare the stored question id with its number, the ordered
-  group counts and the Parry roll faces before accepting a stored answer on resume (a same-shape stale
-  answer from another group order or roll is refused), and store the pending pick with serde defaults
-  only from epoch 245. Expose the same contract through the Godot activation call and the Python step
-  call. Proof: red on main because an automatic or suggested answer cancels different hits than today
-  in the Growth case; a resumed pick with a different Parry roll, or with equal-length reordered
-  groups, is refused before saves; a valid answer draws no extra die; an invalid or overdraw answer
-  fails before saves; the recommendation cancels today's exact hit indices; old saves and epochs read
-  unchanged; Python and Godot return the same groups, counts, blocked total, recommendation and roll
-  facts.
+- [ ] 1.2 Carry the pick through the bindings. Depends on: 1.1. Parallel: no.
+  Extend `parry_choice.rs`, the activation call and `dice.rs` so `Question` carries a `mark`: a short
+  checksum of the Parry roll faces and the ordered groups with their counts and full row keys
+  (striker and printed profile, as `RowKey` holds them), so look-alike rows that differ in Shred have
+  different marks. `Event::validate` takes the faces, splits an answer at `@`, refuses another mark
+  with "this answer belongs to another Parry roll", keeps count-only answers for tests and
+  hand-written tapes, and keeps empty and `auto`. Nothing is stored on the board or in activation
+  state. Both adapters return `mark` beside `faces`; the Python step gains the `human_seats` mask
+  (default 0). Proof: red on main because the choice has no mark; the same question id with other
+  Parry-roll faces, reordered equal-length groups, or a look-alike row differing in Shred refuses the
+  old marked answer before any save; the right answer applies once with no extra die, also when a
+  later wound or other question follows and on the third replay of the same tape; an answer to a
+  question that never opened is refused at its entry index and the tape without it runs through on
+  the same board; the Python public call asks with `human_seats` set and not without it, and its
+  dictionary matches Godot's field by field; below epoch 245 no mark appears and dice and log stay
+  byte-identical.
 
 ## 2. Table
 

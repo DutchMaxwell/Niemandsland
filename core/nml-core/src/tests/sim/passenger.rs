@@ -35,7 +35,7 @@ fn the_casting_pool_follows_the_exit() {
     let (state, units) = passengers();
     assert!(!side_has_caster_tokens(&units, &state, 1));
     let seams = Seams { rules_epoch: 199, ..Seams::default() };
-    let stand = |places: &[[f64; 3]]| crate::activation::stand_after_exit(&state, "b", places, seams, &crate::terrain::Terrain::default());
+    let stand = |places: &[[f64; 3]]| crate::activation::stand_after_exit(&state, "b", places, None, seams, &crate::terrain::Terrain::default());
     let at = [[5.0 * IN2M, 0.0, 0.0], [6.0 * IN2M, 0.0, 0.0], [7.0 * IN2M, 0.0, 0.0]];
     assert!(stand(&at[..2]).is_none() && stand(&[[0.0; 3]; 4]).is_none());
     let after = stand(&at).unwrap();
@@ -67,11 +67,31 @@ fn sight_is_checked_both_ways_from_the_exit() {
     let board = forest_bar_board();
     for (x, expected) in [(-12.0, true), (12.0, false)] {
         let at = [[x * IN2M, 0.0, 0.0]; 3];
-        let outside = crate::activation::stand_after_exit(&state, "b", &at, seams, &board).unwrap();
+        let outside = crate::activation::stand_after_exit(&state, "b", &at, None, seams, &board).unwrap();
         for (i, j) in [(0, 2), (2, 0)] {
             assert!(!state.sees_idx(i, j));
             assert_eq!(outside.sees_idx(i, j), expected);
             assert_eq!(outside.sees(i, state.key(j)), expected);
         }
     }
+}
+
+#[test]
+fn a_block_that_gets_out_brings_its_front() {
+    use crate::activation::BlockPose;
+    let (mut state, _) = passengers();
+    state.regiment = vec![None; state.positions.len()];
+    let block = crate::state::RegimentPose { facing_rad: 0.0, anchor: [0.0; 3], frontage: 5, start_models: 3 };
+    state.regiment[2] = Some(block);
+    let at = [[5.0 * IN2M, 0.0, 0.0], [6.0 * IN2M, 0.0, 0.0], [7.0 * IN2M, 0.0, 0.0]];
+    let tray = BlockPose { anchor: [6.0 * IN2M, 0.0, 0.5 * IN2M], facing_rad: 1.0, ranks: None, walk: None };
+    let out = |epoch, pose| {
+        let seams = Seams { rules_epoch: epoch, ..Seams::default() };
+        crate::activation::stand_after_exit(&state, "b", &at, pose, seams, &crate::terrain::Terrain::default()).unwrap().regiment[2].unwrap()
+    };
+    let new = crate::acts::PENDING_EPOCH_AOFR_BLOCK_MOVE;
+    let stood = out(new, Some(tray));
+    assert_eq!((stood.anchor, stood.facing_rad, stood.frontage, stood.start_models), (tray.anchor, 1.0, 5, 3));
+    assert_eq!(out(new - 1, Some(tray)).anchor, block.anchor);
+    assert_eq!(out(new, None).anchor, block.anchor);
 }

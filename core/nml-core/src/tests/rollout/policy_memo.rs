@@ -47,7 +47,6 @@ fn fresh(pol: &Policy, st: &State, player: i64, rich: bool, sc_epoch: u32) -> St
 }
 
 fn mem<F: FnOnce() -> R, R>(f: F) -> R {
-    let _k = crate::mv::step::tests::KNOB_LOCK.lock().unwrap_or_else(|e| e.into_inner());
     pm::begin_game();
     f()
 }

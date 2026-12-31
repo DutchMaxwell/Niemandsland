@@ -7,6 +7,8 @@ extends Node
 
 var army_numbers: Dictionary = {}
 var armies_here: Dictionary = {}
+var armies_on_their_way: Dictionary = {}
+var peer_to_slot: Dictionary = {}
 var table_number := TableNumber.new()
 
 
@@ -26,8 +28,8 @@ func ask_for_the_table() -> void:
 	pass
 
 
-func ask_host_to_clear(_asked_on: Array) -> bool:
-	return false
+func _retry_ready_start() -> void:
+	pass
 
 
 func clear_waiting() -> bool:

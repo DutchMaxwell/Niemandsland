@@ -113,6 +113,7 @@ fn one_model_has_a_way(state: &State, charger: usize, whole: &[usize], reach_m: 
         Shapes::Bases(r) => r.into_iter().map(|o| (o.c, Shapes::Bases(vec![o]))).collect::<Vec<_>>(),
         Shapes::Discs(d) => d.into_iter().map(|(c, r)| (c, Shapes::Discs(vec![(c, r)]))).collect(),
     }).collect();
+    let cap_in = DIFFICULT_MOVE_CAP_IN + crate::activation::start_step::own_of(state, charger, charger, state.command_epoch);
     // each member (host or joined Hero) by its own base and its own rules on the ground. Straight from base to base is
     // stricter than the book may allow; a way the search does not find is RG-16b's.
     std::iter::once(charger).chain(state.attached[charger].iter().copied()).any(|member| {
@@ -123,7 +124,7 @@ fn one_model_has_a_way(state: &State, charger: usize, whole: &[usize], reach_m: 
             let way_m = rects_ahead_m(std::slice::from_ref(&base), goal);
             let (s, k) = yaw.sin_cos();
             let swept = Obb { c: [p[0] + s * way_m / 2.0, p[2] + k * way_m / 2.0], he: [he[0], he[1] + way_m / 2.0], yaw, kind: crate::terrain::NONE, slabs: Vec::new() };
-            let long = way_m > DIFFICULT_MOVE_CAP_IN * IN2M + EPS_M;
+            let long = way_m > cap_in * IN2M + EPS_M;
             way_m <= reach_m + EPS_M && (super::passage::passes_units(state, member) || others.iter().all(|m| rects_ahead_m(std::slice::from_ref(&base), m) + OVERLAP_M >= way_m))
                 && (ground.sweeps)(&[swept], member, long)
         }))

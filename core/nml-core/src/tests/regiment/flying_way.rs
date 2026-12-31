@@ -58,7 +58,7 @@ fn drop_at(st: &State, t: &Terrain, epoch: u32, [x, z]: [f64; 2], deg: f64, mode
     let c = crate::regiment::block(st, SQUAD).unwrap().centre;
     let to = Pose { centre: [c[0] + x * IN2M, 0.0, c[2] + z * IN2M], facing_rad: deg.to_radians() };
     let mv = check(st, SQUAD, "A", to, mode, band)?;
-    block_terrain(st, SQUAD, "A", Seams { rules_epoch: epoch, ..Default::default() }, t, &mv).map(|_| mv)
+    block_terrain(st, SQUAD, "A", Seams { rules_epoch: epoch, ..Default::default() }, t, &mv, 0.0).map(|_| mv)
 }
 
 /// Advance and Rush straight ahead over one model of another unit, an enemy or a friend, that stands clear of both ends.
@@ -177,7 +177,7 @@ fn the_players_release_names_the_rule() {
         put(&mut met, NEAR, 1, 1, [1.0, 3.0], 0.0);
         let mut reg = crate::rules::Registries::new(&format!("{}/../..", env!("CARGO_MANIFEST_DIR")));
         let stats: Vec<UnitStatic> = st.profiles.list.iter().map(|p| UnitStatic::build_for(&mut reg, p, NEW)).collect();
-        let front = BlockPose { anchor: [0.0, 0.0, (8.0 + BASE_IN / 2.0) * IN2M], facing_rad: 0.0 };
+        let front = BlockPose { anchor: [0.0, 0.0, (8.0 + BASE_IN / 2.0) * IN2M], facing_rad: 0.0, ranks: None, walk: None };
         let drop = Drop { mode: crate::sim::RUSH, pose: Some(front), ..Default::default() };
         for ((st, ground), told) in [(&met, &open()), (&st, &house)].into_iter().zip(told) {
             match check_move(&stats, st, SQUAD, Seams { rules_epoch: NEW, ..Default::default() }, ground, &drop, true) {
@@ -207,7 +207,7 @@ fn the_computer_takes_the_way_over_a_unit() {
     for rule in ["Flying", "Traversal"] {
         let (z, lines) = far(rule, NEW);
         assert!((z - 12.0).abs() < 0.01, "{rule}: {z}");
-        assert!(lines.iter().any(|l| l.starts_with(&format!("{rule}: "))), "{lines:?}");
+        assert!(lines.iter().any(|(_, l)| l.starts_with(&format!("{rule}: "))), "{lines:?}");
     }
 }
 
@@ -225,7 +225,7 @@ fn a_charge_passes_the_unit_that_screens_its_target() {
         assert_eq!(land.is_ok(), passes, "{rule}");
         let Ok(land) = land else { continue };
         assert_eq!(land.hit.map(|h| h.side), Some(crate::regiment::Arc::Front));
-        assert!(land.notes.lines.iter().any(|l| l.starts_with(&format!("{rule}: "))), "{:?}", land.notes.lines);
+        assert!(land.notes.lines.iter().any(|(_, l)| l.starts_with(&format!("{rule}: "))), "{:?}", land.notes.lines);
     }
 }
 
@@ -334,10 +334,10 @@ fn the_closing_slide_passes_a_unit_on_the_same_front() {
     for rule in ["Flying", "Traversal"] {
         let (left, lines) = told(&charge(&start(rule), &open()).unwrap());
         assert!((left - beside).abs() < 0.01, "{rule}: right beside the unit it passed, {left}");
-        assert!(lines.len() == 1 && lines[0].starts_with(&format!("{rule}: ")), "{lines:?}");
+        assert!(lines.len() == 1 && lines[0].1.starts_with(&format!("{rule}: ")), "{lines:?}");
     }
     let (left, lines) = told(&charge(&start("Fast"), &open()).unwrap());
-    assert!(left > beside + 1.0 && lines.iter().all(|l| l.starts_with("Pivot: ")), "on foot it comes round him: {left} {lines:?}");
+    assert!(left > beside + 1.0 && lines.iter().all(|(_, l)| l.starts_with("Pivot: ")), "on foot it comes round him: {left} {lines:?}");
 }
 
 /// A unit stands before the middle of a wide front, with room for the whole charger on either side of it. The computer closes up on the near
@@ -356,13 +356,13 @@ fn a_players_charge_let_go_a_hair_too_far_ends_beside_the_unit_it_passed() {
         assert!(near < -2.9, "{rule}: the computer stays on its side, {near}");
         let far = 3.0 * BASE_IN; // half his base and half the block of five
         let placed = |off: f64| {
-            let pose = crate::activation::BlockPose { anchor: [(far - off) * IN2M, 0.0, BASE_IN * IN2M], facing_rad: std::f64::consts::PI };
+            let pose = crate::activation::BlockPose { anchor: [(far - off) * IN2M, 0.0, BASE_IN * IN2M], facing_rad: std::f64::consts::PI, ranks: None, walk: None };
             crate::mv::block::placed_charge(&st, &open(), SQUAD, 1, &pose, 12.0, ALIGN).expect("a block")
         };
         for off in [0.0, 0.05] {
             let land = placed(off).unwrap_or_else(|why| panic!("{rule}, {off} inches too far: {why}"));
             assert!((middle(&land) - far).abs() < 0.01, "{rule}, {off} inches too far: {}", middle(&land));
-            assert!(land.notes.lines.iter().any(|l| l.starts_with(&format!("{rule}: "))), "{:?}", land.notes.lines);
+            assert!(land.notes.lines.iter().any(|(_, l)| l.starts_with(&format!("{rule}: "))), "{:?}", land.notes.lines);
         }
         assert!(placed(0.15).is_err(), "{rule}: on the unit it passed");
     }

@@ -49,7 +49,7 @@ func _place(m: ModelInstance, x_in: float, z_in: float) -> void:
 ## `seat`: "S" against the computer, "H" two players at one table, "G" online as the guest of a room. The first unit of the
 ## list with a joined Hero stands at x -12" (the Hero at z 0, its models beside him), everybody else far off.
 ## `o`: alone (the unit's own models are gone), limit (Enforce Movement Limit), foe_x (two enemy models there), epoch,
-## forest (Difficult Terrain at x -7"), rules (added to both), start.
+## forest (Difficult Terrain at x -7"), rules (added to both), own ([the Hero's, the squad's] added rules), faction, start.
 func _table(seat: String, o := {}) -> void:
 	_t = await SkirmishTable.boot(self, "O" if seat == "G" else seat)
 	if seat == "G":
@@ -79,6 +79,12 @@ func _table(seat: String, o := {}) -> void:
 			m.node.visible = false
 	for u: GameUnit in [_guard, _seer]:
 		u.unit_properties["special_rules"] = (u.unit_properties.get("special_rules", []) as Array) + (o.get("rules", []) as Array)
+	var own: Array = o.get("own", [[], []])
+	_seer.unit_properties["special_rules"] = (_seer.unit_properties["special_rules"] as Array) + (own[0] as Array)
+	_guard.unit_properties["special_rules"] = (_guard.unit_properties["special_rules"] as Array) + (own[1] as Array)
+	if o.has("faction"):
+		for u: GameUnit in [_guard, _seer]:
+			u.unit_properties["faction_folder"] = o["faction"]
 	if o.get("forest", false):
 		var ov: Node3D = _t.main.terrain_overlay
 		for k in range(-1, 5):
@@ -100,6 +106,8 @@ func _x(gu: GameUnit) -> float:
 func _held(who: String) -> Array:
 	if who == "by_unit":
 		return _guard.get_alive_models() + _seer.models
+	if who == "squad":
+		return _guard.get_alive_models()
 	return _seer.models + (_guard.get_alive_models() if who == "by_hero" else [] as Array[ModelInstance])
 
 
@@ -145,6 +153,8 @@ func _end_closes() -> void:
 func test_a_drop_past_the_allowance_is_shortened(who: String, seat: String, test_parameters := [
 		["hero", "H"], ["hero", "S"], ["hero", "G"], ["by_hero", "H"], ["by_hero", "G"], ["lone", "H"], ["by_unit", "H"]]) -> void:
 	await _table(seat, {"alone": who == "lone", "foe_x": HERO_X + 6.0})
+	if who == "lone":
+		assert_str(_ring(_seer)).contains("Advance 6\"")   # the ring says the inches the drag then allows
 	var moved := await _drag(who, 6.0)
 	assert_float(moved).override_failure_message("%.2f\"\n%s" % [moved, _said()]).is_less(6.05)
 	assert_str(_said()).contains("the Advance allowance is 6.0\". Move shortened.")
@@ -225,3 +235,232 @@ func test_an_older_version_keeps_its_answer() -> void:
 	await _table("H", {"epoch": AiActRecorder.EPOCH_199_MARK_GRANTS - 1, "foe_x": HERO_X + 6.0})
 	assert_float(await _drag("hero", 6.0)).override_failure_message(_said()).is_greater(7.0)
 	assert_str(_said()).not_contains("allowance")
+
+
+## Joined movement by member (openspec joined-model-movement, task 1.3): Fast and Slow swapped between the Hero and his
+## squad. Each model's ring, its own drag and its second pick-up say its own inches; one grab of all stops at the tightest.
+const BY_MEMBER := 248
+const FAST_HERO := [["Fast"], ["Slow"]]
+const SLOW_HERO := [["Slow"], ["Fast"]]
+
+
+func _ring(gu: GameUnit) -> String:
+	return _t.ring(gu.models[0])
+
+
+@warning_ignore("unused_parameter")
+func test_each_ring_says_its_own_distance(own: Array, hero: int, squad: int, seat: String, test_parameters := [
+		[FAST_HERO, 8, 4, "H"], [SLOW_HERO, 4, 8, "H"], [FAST_HERO, 8, 4, "G"]]) -> void:
+	await _table(seat, {"epoch": BY_MEMBER, "own": own})
+	assert_str(_ring(_seer)).contains("Advance %d\"" % hero)
+	assert_str(_ring(_guard)).contains("Advance %d\"" % squad)
+
+
+@warning_ignore("unused_parameter")
+func test_one_model_goes_its_own_distance(own: Array, hero: int, squad: int, seat: String, test_parameters := [
+		[FAST_HERO, 8, 4, "H"], [SLOW_HERO, 4, 8, "H"], [FAST_HERO, 8, 4, "G"]]) -> void:
+	await _table(seat, {"epoch": BY_MEMBER, "own": own})
+	var went := await _drag("hero", 10.0)
+	assert_float(went).override_failure_message("%.2f\"\n%s" % [went, _said()]).is_between(hero - 0.3, hero + 0.05)
+	assert_str(_ring(_seer)).contains("Advance 0\"")
+	assert_str(_ring(_guard)).contains("Advance %d\"" % squad)
+	_t.main._undo()
+	var model: ModelInstance = _guard.models[0]
+	var from := model.node.global_position
+	await _t.walk(_guard, -10.0, 0.0, ADVANCE, [model])
+	var far := model.node.global_position.distance_to(from) / INCH
+	assert_float(far).override_failure_message("%.2f\"\n%s" % [far, _said()]).is_between(squad - 0.3, squad + 0.05)
+
+
+@warning_ignore("unused_parameter")
+func test_a_second_pick_up_has_the_rest(own: Array, seat: String, test_parameters := [[FAST_HERO, "H"], [FAST_HERO, "G"]]) -> void:
+	await _table(seat, {"epoch": BY_MEMBER, "own": own})
+	await _drag("hero", 2.0)
+	await _drag("hero", 1.0)
+	assert_str(_ring(_seer)).override_failure_message("%s at %.2f\"\n%s" % [_ring(_seer), _x(_seer) - HERO_X, _said()]).contains("Advance 5\"")
+	assert_str(_ring(_guard)).contains("Advance 4\"")
+	_t.main._undo()
+	assert_str(_ring(_seer)).contains("Advance 6\"")
+	# a move taken back cannot be made again (its proof is gone), so the rest stays
+	_t.main._redo()
+	await _t.runner.simulate_frames(5)
+	assert_str(_ring(_seer)).contains("Advance 6\"")
+	await _drag("hero", 9.0)
+	assert_float(_x(_seer) - HERO_X).override_failure_message("%.2f\"\n%s" % [_x(_seer) - HERO_X, _said()]).is_between(7.7, 8.05)
+
+
+@warning_ignore("unused_parameter")
+func test_one_grab_of_all_stops_at_the_tightest(own: Array, seat: String, test_parameters := [
+		[FAST_HERO, "H"], [SLOW_HERO, "H"], [FAST_HERO, "G"]]) -> void:
+	await _table(seat, {"epoch": BY_MEMBER, "own": own})
+	var went := await _drag("by_hero", 6.0)
+	assert_float(went).override_failure_message("%.2f\"\n%s" % [went, _said()]).is_between(3.7, 4.05)
+	_t.main._undo()
+	assert_float(await _drag("by_unit", 6.0)).override_failure_message(_said()).is_between(3.7, 4.05)
+	await _end_closes()
+
+
+## Placed after a melee, the Hero's ring says what his unit's says: the move's own inches.
+func test_after_a_melee_both_rings_say_the_moves_inches() -> void:
+	await _table("H", {"epoch": BY_MEMBER, "own": FAST_HERO})
+	CoreActivation.pick_post_melee(_t.main, _guard, [3.0])   # waits for the drag; not awaited
+	await _t.runner.simulate_frames(3)
+	var heros := _ring(_seer)
+	assert_str(heros).contains("Advance 3\"")
+	await _t.runner.simulate_frames(2)   # the ring just cleared still has its labels in this frame
+	assert_str(_ring(_guard)).is_equal(heros)
+	CoreActivation.replace_pick["out"].append("done")
+	await _t.runner.simulate_frames(5)
+
+
+## Before joined movement by member the squad's distance holds for every model, as it did.
+func test_the_version_before_keeps_the_squads_distance() -> void:
+	await _table("H", {"epoch": BY_MEMBER - 1, "own": FAST_HERO})
+	var went := await _drag("hero", 10.0)
+	assert_float(went).override_failure_message("%.2f\"\n%s" % [went, _said()]).is_between(3.7, 4.05)
+
+
+## A roll at the activation start per member (openspec joined-model-movement, task 2.1, the table's half): the rule on the Hero
+## alone lengthens his way and nobody else's.
+const OWN_ROLLS := 249
+const ROLLING_HERO := [["Wolfborn"], []]
+
+
+func _heros_roll() -> float:
+	var kept: Variant = (_guard.unit_properties.get("bounding_roll", {}) as Dictionary).get("in", {})
+	return float((kept as Dictionary).get(_seer.unit_id, 0.0)) if kept is Dictionary else 0.0
+
+
+@warning_ignore("unused_parameter")
+func test_the_heros_own_roll_lengthens_his_way_alone(seat: String, test_parameters := [["H"], ["G"]]) -> void:
+	await _table(seat, {"epoch": OWN_ROLLS, "faction": "wolf_brothers", "own": ROLLING_HERO})
+	var more := _heros_roll()
+	assert_float(more).override_failure_message(_said()).is_between(1.0, 3.0)   # D3
+	assert_str(_ring(_seer)).contains("Advance %d\"" % (6 + more))
+	assert_str(_ring(_guard)).contains("Advance 6\"")
+	var went := await _drag("hero", 11.0)
+	assert_float(went).override_failure_message("%.2f\"\n%s" % [went, _said()]).is_between(5.7 + more, 6.05 + more)
+	_t.main._undo()
+	assert_float(await _drag("by_hero", 10.0)).override_failure_message(_said()).is_between(5.7, 6.05)
+	await _end_closes()
+
+
+func test_the_version_before_rolls_nothing_for_the_hero() -> void:
+	await _table("H", {"epoch": OWN_ROLLS - 1, "faction": "wolf_brothers", "own": ROLLING_HERO})
+	assert_str(_ring(_seer)).contains("Advance 6\"")
+	assert_str(_ring(_guard)).contains("Advance 6\"")
+	var went := await _drag("hero", 11.0)
+	assert_float(went).override_failure_message("%.2f\"\n%s" % [went, _said()]).is_between(5.7, 6.05)
+
+
+## The automatic move asks what the computer's move asks: advance and rush as far as the one who goes least far, a charge each
+## bearer's own band, and the preview ring the furthest of them. Two enemy models stand just past 12" of both.
+@warning_ignore("unused_parameter")
+func test_an_automatic_move_counts_each_bearers_own_roll(hero: bool, test_parameters := [[true], [false]]) -> void:
+	await _table("H", {"epoch": OWN_ROLLS, "faction": "wolf_brothers", "own": ROLLING_HERO if hero else [[], ["Wolfborn"]], "foe_x": 1.7})
+	var bearer := _seer if hero else _guard
+	var other := _guard if hero else _seer
+	var more := float((_guard.unit_properties["bounding_roll"]["in"] as Dictionary).get(bearer.unit_id, 0.0))
+	assert_float(more).override_failure_message(_said()).is_between(1.0, 3.0)
+	var sc: SoloController = _t.main.solo_controller
+	var away: Vector3 = sc.unit_centre(_guard) + Vector3(0.0, 0.0, 30.0 * INCH)
+	assert_float(float(sc.player_intent(_guard, AiDecision.Action.ADVANCE, null, away).get("band_in", 0.0))).is_equal(6.0)
+	var charge: Dictionary = sc.player_intent(_guard, AiDecision.Action.CHARGE, _foe)
+	var own: Dictionary = charge.get("charge_own", {})
+	assert_float(float(own.get(bearer.unit_id, 0.0))).override_failure_message(str(charge.get("refused", own))).is_equal(12.0 + more)
+	assert_float(float(own.get(other.unit_id, 0.0))).override_failure_message(str(charge.get("refused", own))).is_equal(12.0)
+	await _t.main.solo_begin_auto(_guard, AiDecision.Action.CHARGE)
+	var model := _guard.models[0] as ModelInstance
+	var band := model.node.get_node(RangeRingController.SPELL_PREVIEW_NODE_NAME).find_children("*", "MeshInstance3D", true, false)
+	var ring: float = ((band[0] as MeshInstance3D).mesh.get_aabb().size.x * 0.5 - SoloController.model_base_radius_m(model)) / INCH
+	assert_float(ring).override_failure_message(_said()).is_equal_approx(12.0 + more, 0.05)
+	_t.main._solo_end_targeting()
+	await _end_closes()
+
+
+## One question, one owner (`NmlCore.rolled_of`): ring and drag say what the drop check says, also for who is left.
+@warning_ignore("unused_parameter")
+func test_the_roll_stays_with_its_bearer_when_the_squad_falls(own: Array, test_parameters := [[ROLLING_HERO], [[[], ["Wolfborn"]]]]) -> void:
+	await _table("H", {"epoch": OWN_ROLLS, "faction": "wolf_brothers", "own": own})
+	var more := _heros_roll()
+	await _t.main.core_activation_cancel(_guard)
+	for m: ModelInstance in _guard.models:
+		m.is_alive = false
+		m.node.visible = false
+	assert_bool(await _t.start(_guard)).override_failure_message(_said()).is_true()
+	assert_str(_ring(_seer)).contains("Advance %d\"" % (6 + more))
+	var went := await _drag("hero", 11.0)
+	assert_float(went).override_failure_message("%.2f\"\n%s" % [went, _said()]).is_between(5.7 + more, 6.05 + more)
+
+
+func test_a_hero_alone_before_the_roll_reads_a_low_roll_on_his_ring() -> void:
+	await _table("H", {"epoch": OWN_ROLLS, "faction": "wolf_brothers", "own": ROLLING_HERO, "alone": true, "start": false})
+	var die := RandomNumberGenerator.new()
+	die.seed = 1
+	while die.randi_range(1, 3) != 1:
+		die.seed = die.seed + 1
+	_t.main.solo_controller._rng.seed = die.seed
+	assert_bool(await _t.start(_guard)).override_failure_message(_said()).is_true()
+	assert_str(_ring(_seer)).contains("Advance 7\"")
+	var went := await _drag("hero", 11.0)
+	assert_float(went).override_failure_message("%.2f\"\n%s" % [went, _said()]).is_between(6.7, 7.05)
+
+
+## A save from before the version holds one number: it is the squad's, the Hero gets nothing of it.
+func test_a_number_kept_from_before_the_version_is_the_squads() -> void:
+	await _table("H", {"epoch": OWN_ROLLS, "faction": "wolf_brothers", "own": [[], ["Wolfborn"]], "start": false})
+	_guard.unit_properties["bounding_roll"] = {"round": _t.main.opr_army_manager.current_round, "in": 2.0, "rule": "Wolfborn"}
+	assert_bool(await _t.start(_guard)).override_failure_message(_said()).is_true()
+	assert_str(_ring(_guard)).contains("Advance 8\"")
+	assert_str(_ring(_seer)).contains("Advance 6\"")
+	assert_float(await _drag("hero", 11.0)).override_failure_message(_said()).is_between(5.7, 6.05)
+
+
+func test_the_log_credits_the_bearer_alone() -> void:
+	await _table("H", {"epoch": OWN_ROLLS, "faction": "wolf_brothers", "own": ROLLING_HERO})
+	await _drag("squad", 3.0)
+	assert_str(_said()).not_contains("move bands widened by Wolfborn")
+	await _drag("hero", 3.0)
+	assert_str(_said()).contains("move bands widened by Wolfborn")
+
+
+## Below the version of the own rolls the squad's number holds for everybody, the drop allows it: the joined Hero's ring says it too.
+func test_the_joined_heros_ring_shows_the_squads_roll(epoch: int, test_parameters := [[OWN_ROLLS - 1], [0]]) -> void:
+	var o := {"faction": "wolf_brothers", "own": [[], ["Wolfborn"]]}
+	if epoch > 0:
+		o["epoch"] = epoch
+	await _table("H", o)
+	var more := float((_guard.unit_properties.get("bounding_roll", {}) as Dictionary).get("in", 0.0))
+	assert_float(more).override_failure_message(_said()).is_greater(0.0)
+	assert_str(_ring(_seer)).contains("Advance %d\"" % (6 + more))
+	var went := await _drag("hero", 11.0)
+	assert_float(went).override_failure_message("%.2f\"\n%s" % [went, _said()]).is_between(5.7 + more, 6.05 + more)
+
+
+## A cast hands the core the Hero who stood still as well. A flying squad with a plain Hero under an enemy's lent Difficult
+## Terrain: the squad walks 4" out and 4" back while he stands. The whole placement is held to 6", and the cast's is too.
+func test_the_casts_placement_is_held_like_the_whole_one_when_the_hero_stood() -> void:
+	await _table("S", {"own": [[], ["Flying"]], "epoch": 248, "start": false})
+	var effect := CoreActivation.cast_effect_of("Aura of Pestilence", {"kind": "utility"}, 248)
+	_guard.unit_properties["spell_records"] = [CoreActivation.rules_core().spell_record(
+		SpellsRegistry.effect_fields("Aura of Pestilence", effect), false, false, 248)]
+	assert_bool(await _t.start(_guard)).override_failure_message(_said()).is_true()
+	var h := CoreActivation.capture(_t.main)
+	var at: Array = _guard.get_alive_models().map(func(m: ModelInstance) -> Vector3: return _t.main.object_manager.resting_position(m.node))
+	var trails: Array = at.map(func(p: Vector3) -> PackedVector2Array:
+		return PackedVector2Array([Vector2(p.x, p.z), Vector2(p.x + 4.0 * INCH, p.z), Vector2(p.x, p.z)]))
+	var walked := {"t": "placed", "positions": at, "trails": trails}
+	var whole := walked.duplicate(true)
+	for m: ModelInstance in _seer.get_alive_models():
+		whole.positions.append(_t.main.object_manager.resting_position(m.node))
+		whole.trails.append(PackedVector2Array())
+	var core: Object = _t.main.solo_controller._core_node_ready()
+	var cast: Array = CoreActivation._cast_placed(_t.main, _guard, {"transcript": [walked]})
+	for row: Dictionary in [whole] + cast:
+		var r: Dictionary = core.check_move(h, _guard.unit_id, {"mode": AiDecision.Action.RUSH,
+			"positions": PackedVector3Array(row.positions), "trails": row.trails}, true)
+		assert_bool(bool(r.get("ok", false))).override_failure_message("%d models: %s\n%s" % [row.positions.size(), r, _said()]).is_false()
+		assert_str(str(r.get("reason", ""))).contains("Difficult")
+	core.release(h)
+	# who walked nothing sends no placement: the unit keeps its Hold
+	assert_array(CoreActivation._cast_placed(_t.main, _guard, {"transcript": []})).is_empty()

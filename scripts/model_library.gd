@@ -266,6 +266,13 @@ func fit_scale(faction: String, unit_name: String) -> float:
 	return 1.0
 
 
+## The manifest entry's `true_size`: the figure was built in real millimetres (rider, crew and beast in one mesh), so the
+## game draws it 1:1 and no base fit stretches it. Only the boolean `true` counts; old clients do not read the field.
+func true_size(faction: String, unit_name: String) -> bool:
+	var v: Variant = _entry(faction, unit_name).get("true_size", false)
+	return v is bool and v
+
+
 ## Optional per-entry BASE override: the manifest entry's `base_mm` dict, shaped like the Army Forge
 ## base spec ({"round": 80} / {"round": "90x52"} / {"square": ...}) for units without
 ## a usable book recommendation. Returns {} when absent or malformed.

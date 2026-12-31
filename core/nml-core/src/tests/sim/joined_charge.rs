@@ -241,7 +241,7 @@ fn last_step(front: usize, limit: f64, own_way: f64, forest: bool, blocked: bool
     st.positions[2] = vec![at(2.25, 0.0)];
     let end = st.positions[..2].iter().flatten().map(|p| crate::geom::to_f32(*p)).collect();
     let mut land = Landing { sidestep_spent: false, shorten_covered: true, movers: [(0, 0), (0, 1), (1, 0)].map(|(unit, model)| Mover { unit, model }).to_vec(),
-        end, budget_in: 14.0, arc_in: ways.iter().copied().fold(0.0, f64::max), climb_in: 0.0, dangerous: vec![false; 3],
+        end, budget_in: 14.0, arc_in: ways.iter().copied().fold(0.0, f64::max), climb_in: 0.0, climbs: vec![], dangerous: vec![false; 3],
         trails: ways.iter().map(|&w| vec![[0.0, 0.0], [w as f32, 0.0]]).collect(), call: None, charge_cut: false,
         notes: MoveNotes { own: vec![(front, limit), (1 - front, 26.0 - limit)], ..Default::default() }, pose: None, hit: None };
     let before = land.end.clone();

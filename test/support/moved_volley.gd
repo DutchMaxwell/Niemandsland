@@ -5,7 +5,7 @@ extends RefCounted
 
 static func shoot(main: Node, report: Dictionary, move: Callable) -> void:
 	main._solo_core_ai_h = CoreActivation.capture(main, true)
-	move.call()
+	await move.call()
 	await main._run_ai_shooting(report)
 	if int(main._solo_core_ai_h) != 0:
 		main.solo_controller._core_node_ready().release(int(main._solo_core_ai_h))

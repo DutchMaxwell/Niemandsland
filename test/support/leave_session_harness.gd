@@ -18,5 +18,9 @@ static func host_left(main: Node) -> void:
 	main._on_peer_session_ended(1)
 
 
+static func link_lost(main: Node) -> void:
+	main._on_network_disconnected()
+
+
 static func finish_activation(main: Node, unit: GameUnit) -> void:
 	await main._solo_finish_human_activation(unit)

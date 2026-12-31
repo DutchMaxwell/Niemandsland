@@ -57,10 +57,7 @@ recommendation without a card.
 - **THEN** the guest is asked and the chosen cancellations are applied once
 
 ### Requirement: The core sends groups and validates counts by rule
-The core SHALL send the hit groups, remaining counts, blocked-hit total and recommendation, and SHALL
-NOT send a list of every legal answer. It SHALL validate the answer by rule: one count per displayed
-group, no count above that group's remaining hits and a total equal to the blocked hits. Invalid,
-stale or overdraw answers SHALL be rejected before any save.
+The core SHALL send the hit groups with remaining counts, the blocked-hit total, the recommendation, the Parry roll faces and a mark: a checksum of the faces and the ordered groups with their counts and full row keys. It SHALL NOT send every legal answer. It SHALL validate one count per group, no overdraw, the blocked total and, when present, a matching mark, rejecting invalids before any save; without a mark it checks counts alone, and empty or auto select the recommendation.
 
 #### Scenario: An overdraw is rejected
 - **WHEN** an answer cancels more hits from a group than that group has left
@@ -74,13 +71,17 @@ stale or overdraw answers SHALL be rejected before any save.
 - **WHEN** four hit groups face five blocked hits
 - **THEN** the core sends the groups, their counts, the blocked total and the recommendation, not every legal count string
 
-#### Scenario: A resumed pick has a different roll
-- **WHEN** an interrupted activation is resumed with a different Parry roll than the stored question
-- **THEN** the stored answer is revalidated against the current groups and roll, and a stale answer is refused before saves
+#### Scenario: An answer from another Parry roll
+- **WHEN** an answer carries the mark of a different Parry roll for the same question id
+- **THEN** the whole answer is refused with "this answer belongs to another Parry roll" and no save die is drawn
 
-#### Scenario: Reordered groups with the same shape
-- **WHEN** an interrupted pick is resumed with the same group count and blocked total but the groups in a different order or with different Parry roll faces
-- **THEN** the stored answer is refused before any save
+#### Scenario: Reordered groups or look-alike rows
+- **WHEN** equal-length groups are reordered or two look-alike rows differ in a hidden profile field such as Shred and the old marked answer is returned
+- **THEN** the answer is refused before any save
+
+#### Scenario: An answer without a mark
+- **WHEN** an answer has no `@` mark and its counts obey the rule for this event
+- **THEN** it is accepted by its counts alone
 
 ### Requirement: The pick comes after the Parry dice and before saves
 The pick SHALL occur immediately after the Parry dice are rolled and before any save or Protection step
@@ -123,9 +124,7 @@ SHALL keep it.
 ### Requirement: The question id and answer are stable and covered
 The core SHALL build the id `parry_pick:<attacker>:<defender>:melee:<phase>#<n>` with `<phase>` in
 `strike`, `followup` and `<n>` the 1-based ordinal of that Parry event for the pair and
-phase in the activation. An answer SHALL give one cancelled count per displayed group; empty or
-`auto` selects the recommendation. The kind SHALL be default-on with its own purpose sentence and a
-coverage row and scenario for every new id shape and answer token.
+phase in the activation. An answer SHALL give one cancelled count per displayed group, optionally followed by `@<mark>`; empty or `auto` selects the recommendation. The kind SHALL be default-on with its own purpose sentence and a coverage row and scenario for every new id shape and answer token.
 
 #### Scenario: A strike pick id and answer
 - **WHEN** a strike pick is offered to the defender
@@ -175,31 +174,31 @@ when no pick is needed.
 - **WHEN** the defender chooses a cancellation allocation
 - **THEN** one battle-log line names Parry, the defending unit, the groups and the chosen counts
 
-### Requirement: An interrupted pick resumes without extra dice
-From epoch 245 a pending pick SHALL be stored in the activation state with its question id with its
-number, ordered group facts and counts, blocked-hit total, recommendation, Parry roll faces and
-chosen answer. Older saves SHALL parse unchanged with serde defaults. An answer SHALL be accepted
-only after the stored id, ordered groups and roll faces match the current event; a valid answer
-SHALL draw no extra dice.
+### Requirement: An interrupted pick is asked again from the tape
+Nothing SHALL be stored on the board or in activation state for an open pick. The tape has the dice,
+so a replay SHALL ask the same question again; the answer carries the mark of the question it was
+given to. A valid answer SHALL draw no extra dice, and the recommendation stands when no valid answer
+is available.
 
-#### Scenario: Save and resume during the pick
-- **WHEN** the game is saved while a Parry pick is open and loaded again
-- **THEN** the same question with the same groups, blocked total and recommendation is restored and answering it draws no new dice
+#### Scenario: A replay asks the same question
+- **WHEN** an activation with a Parry pick is replayed from its tape
+- **THEN** the same question with the same groups, blocked total, recommendation, faces and mark is asked again and answering it draws no new dice
 
 #### Scenario: A good answer draws nothing extra
 - **WHEN** the defender answers with a legal allocation
-- **THEN** no extra die is drawn and the save batches follow their existing order
+- **THEN** no extra die is drawn, the answer applies once and the save batches follow their existing order
+
+#### Scenario: An answer to a question that never opened
+- **WHEN** a tape contains an answer to a Parry question that no event of the activation opens
+- **THEN** the tape is refused at that entry's index, and the tape without that entry runs through on the same board
 
 ### Requirement: Recordings below epoch 245 stay unchanged
 All new behaviour SHALL be gated by pending rules epoch 245. Below 245 the existing automatic
 cancellation order, every die draw and every battle-log line SHALL remain byte-identical, including
-the pre-75 Impact Parry draw and heavy-first order, and the absence of any pick field in old saves. Live play SHALL remain on
-epoch 199 until the release switch. At epoch 245 the grouped pick and its state SHALL be active.
+the pre-75 Impact Parry draw and heavy-first order, and no mark SHALL be produced. Live play SHALL
+remain on epoch 199 until the release switch. At epoch 245 the grouped pick and its marked answers
+SHALL be active.
 
-#### Scenario: Replay below 245
+#### Scenario: A recording below 245
 - **WHEN** a recorded game below epoch 245 containing Parry is replayed on the new code
-- **THEN** its dice sequence, cancellation result and battle log are byte-identical to the recording
-
-#### Scenario: Save below 245
-- **WHEN** an older save without a pending-pick field is loaded at an epoch below 245
-- **THEN** it reads as before and the old automatic cancellation runs
+- **THEN** its dice sequence, cancellation result, battle log and lack of a mark are byte-identical to the recording

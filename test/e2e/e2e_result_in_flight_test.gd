@@ -173,13 +173,13 @@ func test_activate_during_a_result(seat: String, kind: String, test_parameters :
 	unit.is_activated = true
 	var enforced := GraphicsSettings.enforce_movement_limit
 	if kind == "surprise":
-		# End beyond Rush range without charging. The core leaves this burst to the standalone roll.
 		GraphicsSettings.enforce_movement_limit = true
 		var bearer := _t.unit("gf", 1, "Lurker", 1, 3, 0.0, 0.0, {}, ["Surprise Attack(2)", "Rapid Charge"])
 		bearer.unit_properties["faction_folder"] = "alien_hives"
 		assert_bool(await _t.start(bearer)).is_true()
 		await _t.walk(bearer, 15.0, 0.0, CoreActivation.CAP_CHARGE)
 		assert_float((bearer.models[0] as ModelInstance).node.global_position.x / SkirmishTable.INCH).is_equal_approx(15.0, 0.1)
+		bearer.source_data = null   # An End without an army profile leaves the burst to the standalone roll.
 		_watch()
 		_t.end(bearer)
 	else:

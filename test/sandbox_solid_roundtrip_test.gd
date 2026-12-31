@@ -12,6 +12,9 @@ class StubNet extends Node:
 	func is_multiplayer_active() -> bool:
 		return true
 
+	func follows_a_host() -> bool:
+		return false
+
 	func broadcast_sandbox_terrain_spawn(prop_id: String, kind: int, pos: Vector3, object_id: int) -> void:
 		spawns.append([prop_id, kind, pos, object_id])
 

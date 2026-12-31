@@ -201,11 +201,11 @@ func test_the_escape_hatch_frees_the_drag_of_an_activated_unit_only() -> void:
 	assert_array(_poses()).override_failure_message("the escape hatch did not free the drag").is_not_equal(at)
 	assert_int(_lines(ACTIVATED)).override_failure_message("a freed drag said no").is_equal(1)
 	assert_bool(_main.core_door_refused(_att)).override_failure_message("the hatch freed a door").is_true()
-	_att.deactivate()   # never started and not activated: still "Activate <Unit> first."
+	_att.deactivate()   # never started and not activated: a press alone lifts and says nothing (a carried drag starts it)
 	var moved := _poses()
 	await _drag(4.0)
 	assert_array(_poses()).override_failure_message("a unit that was never started moved").is_equal(moved)
-	assert_int(_lines("Activate Rifles first.")).is_equal(1)
+	assert_int(_lines("Activate Rifles first.")).is_equal(0)
 
 
 func _shoot_item(nodes: Array) -> RadialMenu.RadialMenuItem:

@@ -9,6 +9,7 @@ use nmlcore::io::Seams;
 use nmlcore::landing::Landing;
 use nmlcore::logline::LogLine;
 use nmlcore::mv::legal;
+use nmlcore::start_rolls::StartInches;
 use nmlcore::state::State;
 use nmlcore::terrain::Terrain;
 use nmlcore::unit::UnitStatic;
@@ -19,10 +20,10 @@ use serde_json::{json, Value};
 use crate::{to_py, value_of, Core, PyState, Unsupported};
 
 /// The table's activation step path: the header epoch's seams with the moving shot ON and the table's sight.
-pub fn seams_for_step(knobs: &Knobs) -> Seams {
+pub fn seams_for_step(knobs: &Knobs, human_seats: u32) -> Seams {
     let base = nmlcore::plan::seams_of(knobs);
     let base = Seams { path: knobs.seam_path || base.path, ..base };
-    Seams { moved_shoot: true, sighting: true, shelf_sight: true, ..base }
+    Seams { moved_shoot: true, sighting: true, shelf_sight: true, human_seats, ..base }
 }
 
 fn int(v: &Value) -> Option<i64> {
@@ -128,6 +129,14 @@ pub(crate) fn consolidate_of(o: &serde_json::Map<String, Value>) -> Option<Conso
     })
 }
 
+/// `paid`'s `bounding_in`: one number for the unit, or `{unit key: inches}` where the bearers of a joined unit rolled for themselves.
+fn start_inches_of(v: Option<&Value>) -> StartInches {
+    match v.and_then(Value::as_object) {
+        Some(each) => StartInches { unit: 0.0, own: each.iter().map(|(k, x)| (k.clone(), x.as_f64().unwrap_or(0.0))).collect() },
+        None => v.and_then(Value::as_f64).unwrap_or(0.0).into(),
+    }
+}
+
 fn input_of(v: &Value) -> Option<Input> {
     let o = v.as_object()?;
     Some(match o.get("t")?.as_str()? {
@@ -152,7 +161,9 @@ fn input_of(v: &Value) -> Option<Input> {
                 None => None,
                 Some(p) => {
                     let a = coords(p.get("anchor")?, 3)?;
-                    Some(nmlcore::activation::BlockPose { anchor: [a[0], a[1], a[2]], facing_rad: p.get("facing")?.as_f64()? })
+                    Some(nmlcore::activation::BlockPose { anchor: [a[0], a[1], a[2]], facing_rad: p.get("facing")?.as_f64()?,
+                        ranks: p.get("ranks").and_then(|v| v.as_u64()).and_then(|n| u8::try_from(n).ok()),
+                        walk: p.get("walk").and_then(|w| { let a = coords(w.get("anchor")?, 3)?; Some(([a[0], a[1], a[2]], w.get("facing")?.as_f64()?)) }) })
                 }
             };
             Input::Placed { at, trails, pose, free: o.get("free").and_then(Value::as_bool).unwrap_or(false) }
@@ -167,7 +178,7 @@ fn input_of(v: &Value) -> Option<Input> {
             let surprise = o.get("surprise").and_then(Value::as_bool).unwrap_or(on("start"));
             let pre = |i: usize| o.get("pre_melee").and_then(|v| v.get(i)).and_then(Value::as_i64).unwrap_or(0);
             Input::Paid { start: on("start"), dangerous: on("dangerous"), beats: on("beats"), surprise, pre_melee: [pre(0), pre(1)],
-                wounds_start: o.get("wounds_start").and_then(Value::as_i64), bounding_in: o.get("bounding_in").and_then(Value::as_f64).unwrap_or(0.0).into() }
+                wounds_start: o.get("wounds_start").and_then(Value::as_i64), bounding_in: start_inches_of(o.get("bounding_in")) }
         }
         _ => return None,
     })
@@ -180,6 +191,10 @@ pub fn inputs_of(t: &[Value]) -> Result<Vec<Input>, usize> {
 
 fn lines_of(lines: &[LogLine]) -> Value {
     Value::Array(lines.iter().map(|l| json!({"rule": l.rule, "category": l.category as i64, "side": l.side, "text": l.text, "detail": l.detail.as_deref().unwrap_or("")})).collect())
+}
+
+fn line_casters_of(casters: &[Option<String>]) -> Option<Value> {
+    casters.iter().any(Option::is_some).then(|| Value::Array(casters.iter().map(|c| json!(c.as_deref().unwrap_or(""))).collect()))
 }
 
 fn landings_of(state: &State, landings: &[Landing]) -> Value {
@@ -213,18 +228,33 @@ pub fn refused(index: usize, reason: &str) -> Value {
 pub fn run(statics: &[UnitStatic], state: &State, unit: &str, terrain: &Terrain, seams: Seams, t: &[Input], enforce: bool) -> (Value, Option<State>) {
     let mut next = None;
     let out = match step_activation(statics, state, unit, terrain, seams, t, enforce) {
-        ActStep::NeedRoll { index, faces, kind, count, target, owner, owner_key, lines, landings } => json!({
-            "step": "need_roll", "index": index as i64, "faces": faces as i64, "kind": kind, "count": count,
-            "target": target, "owner": owner, "owner_key": owner_key,
-            "lines": lines_of(&lines), "landings": landings_of(state, &landings),
-        }),
+        ActStep::NeedRoll { index, faces, kind, count, target, owner, owner_key, caster_slot, caster_model, strike, lines, line_casters, landings } => {
+            let mut out = json!({
+                "step": "need_roll", "index": index as i64, "faces": faces as i64, "kind": kind, "count": count,
+                "target": target, "owner": owner, "owner_key": owner_key, "strike": strike.map_or(-1, |n| n as i64),
+                "lines": lines_of(&lines), "landings": landings_of(state, &landings),
+            });
+            if let Some(slot) = caster_slot {
+                out["caster_slot"] = json!(slot);
+            }
+            if let Some(model) = caster_model {
+                out["caster_model"] = json!(model);
+            }
+            if let Some(lc) = line_casters_of(&line_casters) {
+                out["line_casters"] = lc;
+            }
+            out
+        }
         ActStep::Open => json!({"step": "open"}),
         // P4.0-5 / CC-9a: the same answer shape as the Godot seam's `need_choice`, with lines and landings before the choice.
-        ActStep::NeedChoice { id, options, owner, wounds, deadly, lines, landings, parry, payers } => {
+        ActStep::NeedChoice { id, options, owner, wounds, deadly, lines, line_casters, landings, parry, payers } => {
             let mut out = json!({
                 "step": "need_choice", "id": id, "options": options, "owner": owner, "wounds": wounds, "deadly": deadly,
                 "lines": lines_of(&lines), "landings": landings_of(state, &landings),
             });
+            if let Some(lc) = line_casters_of(&line_casters) {
+                out["line_casters"] = lc;
+            }
             if !payers.is_empty() {
                 out["payers"] = json!(payers);
             }
@@ -235,14 +265,18 @@ pub fn run(statics: &[UnitStatic], state: &State, unit: &str, terrain: &Terrain,
                 out["blocked"] = json!(q.blocked);
                 out["recommendation"] = json!(q.recommendation);
                 out["faces"] = json!(q.faces);
+                out["mark"] = json!(q.mark);
             }
             out
         }
         ActStep::Refused { index, reason } => refused(index, &reason),
         ActStep::Cancelled { lines } => json!({"step": "cancelled", "lines": lines_of(&lines)}),
-        ActStep::Done { state: s, lines, landings, revived: ids, .. } => {
+        ActStep::Done { state: s, lines, line_casters, landings, revived: ids, .. } => {
             let mut answer = json!({"step": "done", "lines": lines_of(&lines), "landings": landings_of(state, &landings), "delta": delta_array(state, &s),
                 "illegal": legal::illegal_json(&s, &legal::landing_illegal(state, &s, terrain, seams.rules_epoch))});
+            if let Some(lc) = line_casters_of(&line_casters) {
+                answer["line_casters"] = lc;
+            }
             // The Godot seam's start answer: what it restored, and no delta row.
             if t.get(1) == Some(&Input::Start) {
                 let (revived, healed) = restored_of(state, &s, &ids);
@@ -267,13 +301,13 @@ pub(crate) fn rest(core: &Core, py: Python<'_>, state: &PyState, unit_ids: &[Str
 
 /// `Core.step_activation`'s body: parse, run one step on the table's seams, hand the answer back. On `done`
 /// the new state rides `"state"` (the binding's `"handle"`), keeping the caller's `prof` blocks as `copy` does.
-pub(crate) fn answer(core: &mut Core, py: Python<'_>, state: &PyState, unit: &str, transcript: &Bound<'_, PyAny>, enforce: bool) -> PyResult<Py<PyAny>> {
+pub(crate) fn answer(core: &mut Core, py: Python<'_>, state: &PyState, unit: &str, transcript: &Bound<'_, PyAny>, enforce: bool, human_seats: u32) -> PyResult<Py<PyAny>> {
     let transcript = value_of(transcript)?;
     let Some(t) = transcript.as_array() else { return Err(Unsupported::new_err("transcript must be a list of input dicts")) };
     let statics = core.statics_for(&state.inner)?;
     let (answer, next) = match inputs_of(t) {
         Err(at) => (refused(at, &format!("input {at} is not understood")), None),
-        Ok(inputs) => run(&statics, &state.inner, unit, &core.terrain, seams_for_step(&core.knobs), &inputs, enforce),
+        Ok(inputs) => run(&statics, &state.inner, unit, &core.terrain, seams_for_step(&core.knobs, human_seats), &inputs, enforce),
     };
     let answer = to_py(py, &answer)?;
     if let Some(next) = next {
@@ -311,6 +345,17 @@ mod tests {
             conduit: "u3".into(), conduit_shaken: vec!["u4".into()], pools: vec![(1, vec![pay("f1", 2), pay("f2", 1)]), (0, vec![])], once: true, open: true,
         };
         assert_eq!(input_of(&full_cast()), Some(Input::Cast(want)));
+    }
+
+    /// `paid`'s roll is one number for the unit, or one for each bearer under his key. RED: a keyed object read as a number is zero.
+    #[test]
+    fn a_paid_input_keeps_each_bearers_own_roll() {
+        let roll = |bounding_in: Value| match input_of(&json!({"t": "paid", "start": true, "bounding_in": bounding_in})) {
+            Some(Input::Paid { bounding_in, .. }) => (bounding_in.unit, bounding_in.own),
+            other => panic!("not a paid input: {other:?}"),
+        };
+        assert_eq!(roll(json!({"ah": 2.0})), (0.0, vec![("ah".to_string(), 2.0)]));
+        assert_eq!(roll(json!(3.0)), (3.0, Vec::new()));
     }
 
     /// The optional fields default when absent or null; the required ones do not, and a present field of the wrong shape is

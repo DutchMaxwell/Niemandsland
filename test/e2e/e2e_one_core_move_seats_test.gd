@@ -36,6 +36,8 @@ class Door extends RefCounted:
 	func activation_bands(h: int, unit: String, target: String, bounding_in: float, feat_adv: float, feat_rush: float, vr_in: float,
 			epoch: int) -> Dictionary:
 		return real.activation_bands(h, unit, target, bounding_in, feat_adv, feat_rush, vr_in, epoch)
+	func roll_start_inches(h: int, unit: String, state: int, epoch: int) -> Dictionary:
+		return real.roll_start_inches(h, unit, state, epoch)
 	func reach_board_adopt(h: int) -> bool: return real.reach_board_adopt(h)
 	func shoot_reach_board(s: String, t: String, r: float, b: bool, e: int) -> Dictionary:
 		return real.shoot_reach_board(s, t, r, b, e)

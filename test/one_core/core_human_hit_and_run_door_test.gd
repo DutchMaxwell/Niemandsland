@@ -103,7 +103,7 @@ func _proposal(u: GameUnit, inches: float, refused: bool, spent: int, rule := ""
 	if not rule.is_empty():
 		line = "%s: %s steps up to %.1f\" after shooting" % [rule, u.get_name(), inches]
 	assert_dict(answer).is_equal({"ok": true, "refused": refused, "hit_and_run_round": spent, "rule": rule,
-		"move_in": 3.0 if not rule.is_empty() else 0.0, "log": line, "note": note})
+		"move_in": 3.0 if not rule.is_empty() else 0.0, "log": line, "note": note, "each": false})   # a unit alone is asked as one
 	if spent >= 0:
 		u.unit_properties["hit_and_run_round"] = spent
 

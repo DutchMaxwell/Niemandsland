@@ -87,13 +87,13 @@ func test_the_players_step_after_a_charge_is_tested(seat: String, sys: String, d
 		if str(entry["text"]).begins_with("Melee result:"):
 			SoloHarness.instant(_t.main, false))
 	await _charge()
-	await _until("no move back", func() -> bool: return CoreActivation.replacing(_runner) and _t.toast_shows("Consolidation: drag"))
+	await _until("no move back", func() -> bool: return CoreActivation.replacing(_runner) and _t.card_open("After melee"))
 	_key(KEY_ESCAPE)
-	await _until("no step", func() -> bool: return CoreActivation.replacing(_runner) and _t.toast_shows(rule + ": drag"))
+	await _until("no step", func() -> bool: return CoreActivation.replacing(_runner) and _t.card_says(rule + ": Runner may step out of the melee."))
 	await _t.walk(_runner, 0.0, dz, int(_t.main.object_manager._movement_cap))
 	SoloHarness.instant(_t.main, true)   # its dice fall at once
 	_t.main.seed_tray_rng(1)   # a 1 among them
-	_key(KEY_ENTER)
+	assert_bool(_t.press_button("Confirm place")).override_failure_message(_said()).is_true()
 	await _until("the activation does not end", func() -> bool: return _runner.is_activated)
 	_tested("Runner", dice)
 

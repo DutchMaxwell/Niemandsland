@@ -5,6 +5,7 @@ extends GdUnitTestSuite
 ## stays on the acting machine: it sends nothing. Pins solo_auto_eligible (the hide switch stays).
 
 const E2EBoot := preload("res://test/e2e/e2e_boot.gd")
+const PresenceFrames := preload("res://test/support/presence_frames.gd")
 
 var _runner: GdUnitSceneRunner
 var _main: Node
@@ -123,12 +124,9 @@ func test_preview_stays_local() -> void:
 	await _main.solo_begin_auto(u[0], AiDecision.Action.CHARGE)
 	await _runner.simulate_frames(2)
 	_main._solo_end_targeting()
-	var sent: Array = []
-	for e in _net.sent:   # the live cursor ping is background traffic, not the preview
-		if str((e as Dictionary).get("m", "")) != "sync_cursor_position":
-			sent.append(e)
+	var sent: Array = PresenceFrames.without_presence(_net.sent)
 	assert_int(sent.size()) \
-		.override_failure_message("3.1 - the preview sends nothing: %s" % str(sent)).is_equal(0)
+		.override_failure_message("3.1 - the preview sends something other than presence: %s" % str(sent)).is_equal(0)
 	_end_session()
 
 

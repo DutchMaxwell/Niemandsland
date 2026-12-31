@@ -7,6 +7,17 @@ static func disembark(main: Node, unit: GameUnit) -> void:
 	main.radial_menu_controller._disembark_unit(unit)
 
 
+## The wheel's Delete entry on a whole unit.
+static func remove(main: Node, unit: GameUnit) -> void:
+	main.radial_menu_controller._delete_unit({"game_unit": unit})
+
+
+## The wheel's Kill entry on every model of a loose unit.
+static func destroy(main: Node, unit: GameUnit) -> void:
+	for m: ModelInstance in unit.get_alive_models():
+		main.radial_menu_controller._kill_loose_to_tray(m, unit)
+
+
 static func select(main: Node, unit: GameUnit) -> void:
 	main.object_manager._deselect_all()
 	for m in unit.get_alive_models_with_attached():

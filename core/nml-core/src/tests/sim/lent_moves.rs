@@ -448,7 +448,7 @@ fn a_block_that_only_turned_keeps_its_lent_move_rule() {
     let from = crate::regiment::block(&st, 0).unwrap();
     let to = crate::regiment::Block { facing_rad: std::f64::consts::FRAC_PI_6, ..from };
     let at: Vec<_> = st.positions[0].iter().map(|p| to.to_world(from.to_local(*p))).collect();
-    let pose = BlockPose { anchor: to.to_world([0.0, to.half_extents[1]]), facing_rad: to.facing_rad };
+    let pose = BlockPose { anchor: to.to_world([0.0, to.half_extents[1]]), facing_rad: to.facing_rad, ranks: None, walk: None };
     let t = [Input::Begin, Input::Placed { at, trails: vec![], pose: Some(pose), free: false },
         Input::Intent { kind: ADVANCE, shoot: None, split: None, charge: None, no_step: true, no_defender_step: false, teleport: None }];
     let seams = Seams { rules_epoch: block_epoch, tray_exact: true, movement: true, ..Seams::default() };

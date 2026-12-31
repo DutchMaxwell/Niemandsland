@@ -102,7 +102,7 @@ fn a_charger_that_loses_tests_without_the_modifier() {
 #[test]
 fn a_placed_flank_charge_is_a_flank_charge_for_morale() {
     let end = frame([HALF[0] + HALF[1], 0.0], -90.0);
-    let pose = BlockPose { anchor: end.to_world([0.0, HALF[1]]), facing_rad: end.facing_rad };
+    let pose = BlockPose { anchor: end.to_world([0.0, HALF[1]]), facing_rad: end.facing_rad, ranks: None, walk: None };
     let drop = Input::Placed { at: slots(&end), trails: Vec::new(), pose: Some(pose), free: false };
     let (asked, shaken, log) = charge(one_rank("aofr", (7.0, 0.0, -90.0), 1), NEW, Some(drop), 4);
     assert_eq!((asked, shaken, flanking(&log).len()), (vec![5], [false, true], 1), "{log:#?}");

@@ -147,7 +147,7 @@ func test_illegal_first_leg_returns_start_even_when_the_end_is_legal() -> void:
 	var bad := _path([_pose(1, 0, 1), _pose(2)])
 	assert_bool(bad.ok).is_false()
 	assert_array(bad.accepted).is_empty()
-	assert_that(bad.pose).is_equal(_pose(0))
+	assert_that(bad.pose).is_equal(_pose(0).merged({"ranks": 1}))   # the start, read with the one rank it has there
 	assert_float(bad.left_in).is_equal(6.0)
 	var edge := _spec([_pose(2)])
 	edge.half_m = Vector2(1, 0.06)

@@ -28,7 +28,8 @@ func test_r5_three_vertices_then_undo_leaves_two() -> void:
 	assert_bool(_ed._custom_zone_confirm_btn.disabled).is_true()  # < 3 points again
 	_ed.redo()
 	assert_int(_ed.custom_zone_vertices_p1.size()).is_equal(3)
-	assert_bool(_ed._custom_zone_confirm_btn.disabled).is_false()
+	assert_bool(_ed.custom_zone_editing).override_failure_message("Redo left the drawing open").is_false()
+	assert_bool(_ed._custom_zone_confirm_btn.disabled).override_failure_message("the restored polygon was still taking vertices").is_true()
 
 
 func test_r5_undoing_the_first_new_vertex_brings_the_old_zone_back() -> void:

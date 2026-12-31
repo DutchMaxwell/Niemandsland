@@ -198,6 +198,70 @@ func test_turn_then_escape_then_move() -> void:
 	assert_bool(tray.is_arc_visible()).is_false()
 
 
+## The step a rule gives after a melee: the block moves by the inches of the rule in any direction, and nothing turns it.
+func test_the_step_of_a_rule_moves_the_block_and_does_not_turn_it(rule: String, inches: float, strikes: bool, test_parameters := [
+		["Hit & Run", 3.0, false], ["Enhanced Harassing", 6.0, true]]) -> void:
+	await _setup_block()
+	var stood := tray.global_transform
+	var face := tray.global_rotation.y
+	var anchor: Vector3 = tray.core_pose().anchor
+	var far := str(int(inches))
+	var hints: Array = [far, "step", rule] + (["3"] if strikes else []) + ["block"]
+	var ask := func() -> void: _answers.append(await SoloHarness.owner_choice(_main, guards, "post_melee:%s:step" % guards.unit_id, hints, {}))
+	ask.call_deferred()
+	await Boot.settle(get_tree(), 5)
+	var card := _card()
+	assert_object(card).is_not_null()
+	if card == null:
+		return
+	assert_str(card._text_label.text).is_equal("%s: %s may step out of the melee.%s\nMove up to %s\" in any direction, or stay." % [rule, guards.get_name(),
+		" End within 3\" of an enemy to use Retreating Strike." if strikes else "", far])
+	assert_array([card.ok_button.text, card.cancel_button.text, card._extra.size()]).is_equal(["Move", "Stay", 0])
+	_guide(0.0)
+	await _click(card.ok_button)
+	await _aim(face + PI / 2)
+	assert_float(angle_difference(face, tray.global_rotation.y)).is_equal_approx(0.0, 0.0001)
+	var inch := Vector3(-0.6, 0, -0.8) * 0.0254
+	await _mouse_shift(inch * (inches + 0.05))
+	await _key(KEY_ENTER)
+	assert_array(_answers).is_empty()
+	assert_str(Redeploy.last_toast(_main)).contains('Move up to %s"' % far)
+	await _mouse_shift(-inch * 0.05)
+	await _key(KEY_ENTER)
+	assert_int(_answers.size()).is_equal(1)
+	if _answers.is_empty():
+		return
+	var pose := str(_answers.pop_front()).trim_prefix("pose:").replace(";", ",").split(",")
+	assert_float(angle_difference(face, float(pose[0]))).is_equal_approx(0.0, 0.0001)
+	assert_float((Vector3(float(pose[1]), anchor.y, float(pose[2])) - anchor).distance_to(inch * inches)).is_less(0.00001)
+	assert_bool(tray.global_transform.is_equal_approx(stood)).is_true()
+	# nobody answers before the round ends: the step is voluntary, so the block stays
+	ask.call_deferred()
+	await Boot.settle(get_tree(), 5)
+	assert_object(_card()).is_not_null()
+	_main.opr_army_manager.current_round += 1
+	await Boot.settle(get_tree(), 4)
+	assert_array(_answers).contains_exactly(["stay"])
+
+
+## Up to 0.1 inch without a turn is no move, as at every drop: the answer is the place where the block stood.
+func test_a_block_that_hardly_moves_stays(inches: float, test_parameters := [[0.05], [0.2]]) -> void:
+	await _setup_block()
+	var anchor: Vector3 = tray.core_pose().anchor
+	_ask.call_deferred()
+	await Boot.settle(get_tree(), 5)
+	var card := _card()
+	assert_object(card).is_not_null()
+	if card == null:
+		return
+	await _click(card.ok_button)
+	await _mouse_shift(Vector3(-0.6, 0, -0.8) * inches * 0.0254)
+	await _key(KEY_ENTER)
+	assert_int(_answers.size()).is_equal(1)
+	var pose := str(_answers.pop_front()).trim_prefix("pose:").replace(";", ",").split(",")
+	assert_float((Vector3(float(pose[1]), anchor.y, float(pose[2])) - anchor).length() / 0.0254).is_equal_approx(inches if inches > 0.1 else 0.0, 0.001)
+
+
 func test_half_turn_both_ways() -> void:
 	await _setup_block()
 	var face := tray.global_rotation.y

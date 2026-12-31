@@ -29,6 +29,7 @@ signal slot_table_synced
 
 # Signals for remote state updates (emitted when RPCs arrive)
 signal remote_wounds_updated(model: ModelInstance)
+signal remote_regiment_wounds_updated(game_unit: GameUnit)
 signal remote_activation_updated(game_unit: GameUnit)
 ## Plan 3.3a — the online turn token arrived from the host (the side that now owns the turn).
 signal turn_state_received(slot: int)
@@ -48,7 +49,7 @@ signal remote_casts_updated(game_unit: GameUnit)
 ## NML-929 — a unit's full active spell/buff modifier record list changed on a peer. `records` is
 ## raw wire data: the receiver normalises it before installing anything.
 signal remote_spell_mods_updated(game_unit: GameUnit, records: Array)
-signal remote_sort_table_received
+signal remote_sort_table_received(asked_by: int, sorted: bool, nr: int)
 signal remote_unit_deleted(game_unit: GameUnit)
 signal remote_round_advanced()
 var remote_round_start_state: Dictionary = {}
@@ -97,8 +98,10 @@ const SLOT_RESERVED_PEER: int = 0
 ## ARBITRARY key into it from the wire, so both directions are gated on this list. Adding a key here
 ## is a deliberate act — it says "this number is rules-relevant, invisible, and both tables need it".
 const SYNCABLE_UNIT_PROPERTIES: PackedStringArray = [
+	"speed_debuff",  # Pending live slots and card numbers. Null clears the entire row.
 	"spot_markers",     # Precision Spotter marks (int). The token on the table is a plain boolean.
 	"ambush_arrived_round",  # the round a unit arrived from Ambush / Reinforcement (int): the seize lock and the arrival bonuses read it
+	"mission_reserve",       # D8a mission reserve hold (bool / erased on arrival): cleared on the arriving owner's table too
 	"tag_markers",      # Precision Tag marks (int) — the Spotter pool's once-per-game sister.
 	"piercing_spot_markers",  # Piercing Spotter marks (int), apart from the Tag pool: an attack removes any number of them.
 	"piercing_tag_markers",  # Piercing Tag / Target pool (int) — the AI answers each human on that human's machine (co-op).
@@ -114,13 +117,14 @@ const SYNCABLE_UNIT_PROPERTIES: PackedStringArray = [
 	"reckless_backfire_round",      # Reckless Piercing: the round enemies carry AP(+1) against it (int)
 	"mind_control_moved_round",     # the round Mind Control last moved this unit (int; once per round)
 	"hit_and_run_round", "strafe_round", "shot_round", "fought_round",
+	"fired_round",                  # the round in which this member of a joined unit fired (int): his own step after a shot
 	"activated_via_coordinate", "disembarked_round", "exit_move_round", "reanimated_round", "activation_started_round",
 	"morale_owed",   # [round, models, wounds, seat] before the first wounds of `seat`'s open action (CoreActivation.settle_cut)
 	"spawn_offered_round", "spawn_spent",   # per model and rule
 	"hero_tests_morale", "versatile_pick", "versatile_pick_round",
 	"spotted_round", "vs_mark_round", "piercing_spot_round", "reckless_rolled_round",
 	"dash_round",                   # the round Dash last moved this unit (int; once per round)
-	"bounding_roll",                # {round, in, rule}: the inches a rule rolled at the start of the unit's activation this round
+	"bounding_roll",                # {round, in, rule}: the inches rolled at the unit's activation start this round (in: a number, or {unit id: inches})
 	"dangerous_morale_pending",     # M16: {round, before: [alive, wounds], own} for the deferred Dangerous-wound morale
 	"dangerous_morale_taken",       # M16: the round the activation's final Dangerous-wound morale was taken (int)
 	"vengeance_markers",            # Vengeance markers on the destroyer (int): +1 to hit per marker for whoever attacks it
@@ -156,6 +160,7 @@ const SYNCABLE_UNIT_PROPERTIES: PackedStringArray = [
 	"vanguard_from",        # deployment: each model's [x, z] (metres) where a Vanguard unit was deployed; the host keeps it for a rejoin
 	"mission_arrival_round",  # a roles mission reserve's winning roll (int; 0 = none): the online host rolls, the owner places
 	"hand_wounds",          # [models, wounds] while a computer unit is open for removal by hand: either human may remove
+	"caster_pick",          # Caster Group: [durable bearer model index, first cast attempt locked it]
 ]
 
 ## Latches whose key is BUILT from a rule name (one per rule), so no fixed list can name them all. Only these
@@ -184,21 +189,31 @@ var table_number := TableNumber.new()   # which table this room plays on; the ho
 ## What changes the table, or asks about a unit on it. A guest that is rebuilding its table from the host's state holds
 ## these back, in the order they arrived: they were sent after that state was written, and what they name is not there yet.
 const HELD_WHILE_REBUILDING: Array[String] = [
-	"sync_model_wounds", "sync_regiment_wounds", "sync_unit_casts", "sync_unit_activation", "sync_round_advance",
+	"sync_model_wounds", "sync_reanimation", "sync_regiment_wounds", "sync_unit_casts", "sync_unit_activation", "sync_round_advance",
 	"sync_model_marker", "sync_unit_marker", "sync_model_marker_value", "sync_unit_marker_value", "sync_spell_mods",
 	"sync_token_define", "sync_token_edit", "sync_objective_owner", "_rpc_set_game_phase", "_rpc_ready_withdrawn", "_rpc_ready_taken_back",
-	"sync_turn_state", "objective_edit",
+	"sync_turn_state", "objective_edit", "objective_capture",
 	"sync_table_settings", "sync_unit_property", "sync_unit_visible", "sync_unit_embark", "sync_unit_created",
 	"sync_unit_delete", "clear_objects_networked", "sync_army_header", "sync_army_unit", "sync_army_complete",
 	"move_object_networked", "move_objects_batch_networked", "rotate_object_networked", "rotate_objects_batch_networked",
-	"sync_regiment_pose", "sync_regiment_frontage", "sync_object_visibility", "sync_object_lock", "spawn_object_networked",
+	"sync_regiment_pose", "sync_regiment_frontage", "sync_object_visibility", "sync_object_lock", "spawn_object_networked", "sync_sort_table",
 	"spawn_object_data_networked", "spawn_sandbox_terrain_networked",
 	# Commands of their own, not "rpc": a question waits behind the casualties sent before it.
 	"request_roll", "request_cancelled", "request_ambush_turn", "second_wind_request", "second_wind_close",
 	"second_wind_spent", "activation_check", "activation_mismatch", "correct_unit_activated", "correct_joins", "sync_ai_slots",
-	"redeploy_step", "ambush_placing", "aura_ready", "aura_picks", "attack_finished",
+	"redeploy_step", "ambush_placing", "aura_ready", "aura_picks", "aura_grants", "attack_finished", "attack_open",
+	"coop_room_state",
 	"ask_new_board", "settle_new_board",
 	"_rpc_report_ready", "request_game_state"]   # only a host gets these: they wait until the army that is on its way stands
+## What places a unit or parks a figure of it, and nothing that a Sort Table does not undo as well. Together with the moves and turns, which can
+## also mean terrain (`_overtaken`), and with the places of a Reanimation, whose marks of the round stay (`sync_reanimation`).
+const PLACES_A_UNIT: Array[String] = [
+	"sync_regiment_pose",      # nothing else
+	"sync_regiment_frontage",  # the width: the sort gives the block its width of the import
+	"sync_regiment_wounds",    # wounds and picks: the sort heals
+	"sync_model_wounds",       # wounds: the sort heals; the cargo of a wreck gets out: the sort empties every transport; a stain: only a picture
+	"sync_unit_embark",        # who is aboard: the same
+	"sync_move_trails"]        # nothing else: the sort clears them
 const READY_VOTE := "_rpc_report_ready"
 const HOSTS_CLEAR := "clear_objects_networked"
 const PICKS_READY := "aura_ready"
@@ -213,6 +228,7 @@ const WITHOUT_A_TABLE: PackedStringArray = [
 var table_rebuilding := Callable()   # set by main: true while a restore of this table is in flight
 var seat_held_by_ai := Callable()   # set by main: true when a seat (co-op P3) is reserved for NACHTMAHR
 var seat_is_watcher := Callable()   # set by main: true when a seat watches (co-op seats > 3)
+var guided_running := Callable()    # set by main: true while guided deployment owns the start transition
 var _held_frames: Array = []   # [from_peer, envelope]
 ## Lists on their way to this table: seat -> the peer that sends it, from its first message until the army stands here (main
 ## erases it, however it ends). What that peer sends meanwhile names units nobody has built yet, so it waits, the host's
@@ -260,6 +276,11 @@ var _command_seq: int = 0
 ## instead of multiplayer.get_remote_sender_id() (which only knows about @rpc traffic). 0 = not in
 ## a command dispatch (fall back to the @rpc sender).
 var _command_sender: int = 0
+var _command_slot := 0
+const NO_COMMAND := 1 << 30
+var _command_sorts := NO_COMMAND   # the sorts its sender had seen
+## The lobby's host_paused signal is wired once, as soon as Main has it (Main builds the lobby in _ready).
+var _host_pause_bound := false
 ## Guest side: the slot the host assigned us (0 = not yet assigned).
 var _my_assigned_slot: int = 0
 ## Host-only: token -> canonical slot (1..N). The stable identity.
@@ -277,6 +298,8 @@ var armies_of_people := Callable()   # set by main: the seats whose armies on th
 var _last_connection_status: int = -1
 var _poll_timer: float = 0.0
 var _rpc_error_count: int = 0
+var _peer_connections: Dictionary = {}   # peer_id -> attempt serial; a timer keeps its own
+var _next_connection: int = 0
 
 
 func _ready() -> void:
@@ -291,6 +314,7 @@ func _ready() -> void:
 
 
 func _process(delta: float) -> void:
+	_bind_host_pause()
 	_hand_out_held()
 	var mp = multiplayer.multiplayer_peer
 	if not mp or not mp is MultiplayerPeer or mp is OfflineMultiplayerPeer:
@@ -310,6 +334,7 @@ func _process(delta: float) -> void:
 
 		if status == MultiplayerPeer.CONNECTION_DISCONNECTED:
 			push_warning("[Network] Peer reports DISCONNECTED (rpc_errors=%d, peers=%s)" % [_rpc_error_count, str(connected_peers)])
+			_notify_link_lost()
 
 
 func _connection_status_name(status: int) -> String:
@@ -333,6 +358,7 @@ func disconnect_game() -> void:
 	is_host = false
 	connected_peers.clear()
 	validated_peers.clear()
+	_peer_connections.clear()
 	_clear_all_busy_peers()
 	reset_ready_state()  # deployment-ready flags belong to the session that just ended
 	seats_away.clear()
@@ -354,6 +380,7 @@ func disconnect_game() -> void:
 	print("[Network] === DISCONNECTED ===")
 	if was_guest:
 		left_as_guest.emit()
+	_notify_link_lost()
 
 
 ## Validate that the peer is still connected before sending an RPC.
@@ -493,18 +520,21 @@ func _on_peer_connected(id: int) -> void:
 	print("[Network] Player connected: Peer ID %d (total peers: %d, dup=%s)" % [id, connected_peers.size() + (0 if already else 1), already])
 	if not already:
 		connected_peers.append(id)
+	_peer_connections.erase(id)
+	_next_connection += 1
+	_peer_connections[id] = _next_connection
 	player_connected.emit(id)
 	# State sync is handled by main.gd via the player_connected signal — but only
-	# after the version handshake. Arm the grace-period kick ONLY for a genuinely
-	# new, unvalidated peer: re-arming it for an already-validated guest on a
-	# rehost replay risks a spurious kick (RC6). 29(b): a REUSED transport id is a
-	# returning player whose socket is still mid-rejoin — it gets the long window.
-	if multiplayer.is_server() and not already and not is_peer_validated(id):
+	# after the version handshake. Arm the grace-period kick for a connect of an
+	# unvalidated peer: a validated guest gets no timer, so a rehost replay cannot
+	# kick it (RC6). 29(b): a REUSED transport id is a returning player whose
+	# socket is still mid-rejoin — it gets the long window.
+	if multiplayer.is_server() and not is_peer_validated(id):
 		var mp: MultiplayerPeer = multiplayer.multiplayer_peer
 		var returning: bool = mp != null and mp.has_method("is_known_peer") \
 			and bool(mp.call("is_known_peer", id))
 		get_tree().create_timer(handshake_grace(returning)).timeout.connect(
-			enforce_version_handshake_timeout.bind(id))
+			enforce_version_handshake_timeout.bind(id, _connection_guard(id)))
 
 
 func _on_peer_disconnected(id: int) -> void:
@@ -513,13 +543,10 @@ func _on_peer_disconnected(id: int) -> void:
 	connected_peers.erase(id)   # first: an unknown id once logged "remaining peers: -1"
 	push_warning("[Network] Player disconnected: Peer ID %d (remaining peers: %d, rpc_errors=%d)" % [id, connected_peers.size(), _rpc_error_count])
 	validated_peers.erase(id)
+	_peer_connections.erase(id)
 	table_number.lost(id)
-	# Failsafe: a peer that crashed/dropped mid-load must not freeze the table forever.
-	# Clear its busy flag (fires session_busy_changed if it was the last busy peer).
-	_set_remote_peer_busy(id, false)
-	# Release the live transport binding but KEEP token_to_slot (that reservation is what
-	# lets a rejoin reclaim the slot). Guard against a late stale old-socket close that
-	# arrives AFTER a rebind already moved this slot to a newer peer — then drop nothing.
+	# Release the live transport binding and mark the seat away BEFORE clearing busy, so a
+	# synchronous session_busy_changed(false) listener sees seats_away already populated.
 	if peer_to_slot.has(id):
 		var slot: int = peer_to_slot[id]
 		if int(slot_to_peer.get(slot, SLOT_RESERVED_PEER)) == id:
@@ -531,6 +558,14 @@ func _on_peer_disconnected(id: int) -> void:
 			player_names.erase(id)
 	else:
 		player_names.erase(id)
+	# What they held in the hand goes back, and what still waits here of it is not shown any more: no release follows. Their drops stay.
+	_held_frames = _held_frames.filter(func(f: Array) -> bool: return f[0] != id or not _is_preview(f[1]))
+	# Failsafe: a peer that crashed/dropped mid-load must not freeze the table forever.
+	# Clear its busy flag (fires session_busy_changed if it was the last busy peer).
+	_set_remote_peer_busy(id, false)
+	var om := _object_manager()
+	if om != null and om.has_method("restore_remote_previews"):
+		om.restore_remote_previews(id)
 	player_disconnected.emit(id)
 
 
@@ -547,19 +582,60 @@ func _on_connection_failed() -> void:
 	peer = null
 	multiplayer.multiplayer_peer = null
 	_last_connection_status = -1
+	_peer_connections.clear()
+	_notify_link_lost()
 	connection_failed.emit()
 
 
 func _on_server_disconnected() -> void:
 	cancel_army_replacement()
 	push_warning("[Network] === SERVER DISCONNECTED === (rpc_errors=%d, was_host=%s)" % [_rpc_error_count, is_host])
+	var was_guest: bool = not is_host and table_number.known()
 	peer = null
 	multiplayer.multiplayer_peer = null
 	is_host = false
 	connected_peers.clear()
+	_peer_connections.clear()
 	_clear_all_busy_peers()
 	_last_connection_status = -1
+	table_number.leave_room()
+	if was_guest:
+		left_as_guest.emit()
+	_notify_link_lost()
 	server_disconnected.emit()
+
+
+## The ObjectManager of this table, also when this manager is a bare test instance outside the tree.
+func _object_manager() -> Node:
+	if is_inside_tree():
+		var om := get_node_or_null("/root/Main/ObjectManager")
+		if om != null:
+			return om
+	var tree := Engine.get_main_loop() as SceneTree
+	return tree.root.get_node_or_null("Main/ObjectManager") if tree != null else null
+
+
+## A paused host or a lost link: held figures go back, no drag stays in the air.
+func _notify_link_lost() -> void:
+	var om := _object_manager()
+	if om != null and om.has_method("on_link_lost"):
+		om.on_link_lost()
+
+
+func _bind_host_pause() -> void:
+	if _host_pause_bound or not is_inside_tree():
+		return
+	var main := get_node_or_null("/root/Main")
+	if main == null:
+		return
+	var lobby = main.get("internet_lobby")
+	if lobby != null and lobby.has_signal("host_paused"):
+		lobby.host_paused.connect(_on_host_paused)
+		_host_pause_bound = true
+
+
+func _on_host_paused() -> void:
+	_notify_link_lost()
 
 
 # =============================================================================
@@ -613,7 +689,7 @@ func send_command(type: String, payload: Variant = {}, target_peer: int = 0) -> 
 
 ## The number a command carries: the table it is written for, or [] for what names none.
 func number_for(type: String, payload: Variant) -> Array:
-	return [] if WITHOUT_A_TABLE.has(_name_of({"t": type, "p": payload})) else table_number.wire()
+	return [] if WITHOUT_A_TABLE.has(_name_of({"t": type, "p": payload})) else table_number.stamp()
 
 
 ## Send a former-@rpc call over the command channel: `method` invoked remotely with `args`.
@@ -664,12 +740,12 @@ const HOST_ONLY_HANDLERS: PackedStringArray = [
 	"_rpc_ready_withdrawn",
 	"_rpc_ready_taken_back",
 	"clear_objects_networked",
+	"spawn_sandbox_terrain_networked",
 ]
 const ANY_PEER_HANDLERS: PackedStringArray = [
 	"_rpc_announce_version",
 	"_rpc_announce_rules_version",
 	"spawn_object_networked",
-	"spawn_sandbox_terrain_networked",
 	"pin_ruler_networked",
 	"clear_ruler_networked",
 	"clear_rulers_by_owner_networked",
@@ -680,12 +756,12 @@ const ANY_PEER_HANDLERS: PackedStringArray = [
 	"move_objects_batch_networked",
 	"sync_move_log",
 	"sync_log_event",
-	"request_clear_table",
 	"sync_sort_table",
 	"sync_round_advance",
 	"sync_turn_state",
 	"sync_unit_activation",
 	"sync_model_wounds",
+	"sync_reanimation",
 	"sync_regiment_frontage",
 	"sync_regiment_wounds",
 	"sync_regiment_pose",
@@ -749,12 +825,21 @@ func _table_is_rebuilding() -> bool:
 ## A newer state, or a link drop that frees the restore lock on a half-built table: what was held is not run any more.
 ## `keep_armies`: another guest's army still on its way is in no state of the host yet, so a newer state keeps it, and what
 ## another guest sent from a table that is only now arriving here.
-func drop_held_frames(keep_armies := false) -> void:
+func drop_held_frames(keep_armies := false, drop_armies := false, refused: Dictionary = {}) -> void:
 	cancel_army_replacement()
 	_my_army = 0   # the host's table comes, or has come
 	_set_table_is_owed(false)
-	_held_frames = _held_frames.filter(func(f: Array) -> bool: return keep_armies and f[0] != HOST_PEER_ID \
-			and (_place_of(f[1]) == 1 or _is_army_frame(f[1])))
+	_held_frames = _held_frames.filter(func(f: Array) -> bool: return keep_armies and f[0] != HOST_PEER_ID and (_place_of(f[1]) == 1 or _is_army_frame(f[1])) and not _army_frame_dropped(f[1], drop_armies, refused))
+
+
+func _army_frame_dropped(env: Dictionary, drop_armies: bool, refused: Dictionary) -> bool:
+	if not _is_army_frame(env):
+		return false
+	if drop_armies or refused.is_empty():
+		return drop_armies
+	var a: Array = env.get("p", {}).get("a", [])
+	var seat := int(a[2] if _name_of(env) == "sync_army_unit" else a[0]) if a.size() > 2 else (int(a[0]) if a.size() > 0 else 0)
+	return refused.has(seat) and (int(a[3]) if a.size() > 3 else 0) <= int(refused[seat])
 
 
 func _new_clear(env: Dictionary) -> bool:
@@ -768,6 +853,14 @@ func clear_waiting() -> bool:
 ## Commands of the kind `what` that wait here for the table are not handed out any more.
 func drop_held_commands(what: String) -> void:
 	_held_frames = _held_frames.filter(func(f: Array) -> bool: return _name_of(f[1]) != what)
+
+
+## The host is away. What it sent before and still waits here is not handed out: its next full table holds it, and what it has
+## to ask or to say it asks and says again after that.
+func drop_held_of_host() -> void:
+	for f: Array in _held_frames.filter(func(f: Array) -> bool: return f[0] == HOST_PEER_ID and _name_of(f[1]) == "_rpc_ready_taken_back"):
+		_deliver(f[0], f[1])   # at once: a Ready that is refused must not be told again on the way back
+	_held_frames = _held_frames.filter(func(f: Array) -> bool: return f[0] != HOST_PEER_ID)
 
 
 ## True for a message that does not run now: one for a table that is gone does nothing, one for a table that is still on its
@@ -795,7 +888,7 @@ func _hold(from_peer: int, what: String, env: Dictionary) -> bool:
 	var before := _held_frames.filter(func(f: Array) -> bool: return _is_army_frame(f[1]) if _is_army_frame(env) \
 			else not is_host or f[0] == from_peer)
 	if place == 0 and before.is_empty() and (is_host or not _table_is_rebuilding()) \
-			and (_is_army_frame(env) or not _army_is_coming(from_peer)):
+			and (_is_army_frame(env) or not _army_blocks(from_peer, what)):
 		return false
 	_held_frames.append([from_peer, env])
 	return true
@@ -806,6 +899,11 @@ func _takes_a_vote_back(env: Dictionary) -> bool:
 	return args is Array and not args.is_empty() and is_same(args[0], false)
 
 
+func _is_preview(env: Dictionary) -> bool:
+	var args: Variant = env["p"].get("a") if env["t"] == "rpc" else null
+	return _name_of(env) == "move_objects_batch_networked" and args is Array and args.size() > 1 and is_same(args[1], true)
+
+
 func _is_army_frame(env: Dictionary) -> bool:
 	return _name_of(env).begins_with("sync_army_")
 
@@ -814,10 +912,22 @@ func _army_is_coming(from_peer: int) -> bool:
 	return _table_is_owed or armies_on_their_way.values().has(from_peer)
 
 
+func _army_blocks(from_peer: int, what: String) -> bool:
+	return _army_is_coming(from_peer) or (is_host and what == "request_game_state" and not armies_on_their_way.is_empty())
+
+
+## A guest whose role has just landed and which does not know a table number yet is owed the host's first table.
+func await_first_table() -> void:
+	if not is_host and not table_number.known():
+		_set_table_is_owed(true)
+
+
 ## An army did not come through at this guest, so it plays on another table than the host: it asks for the whole table. Until
 ## that is here, what the others send waits for it and goes with it, the start of the battle included, and input is blocked as
 ## while another player loads.
 func ask_for_the_table() -> void:
+	if _table_is_owed:
+		return
 	_set_table_is_owed(not is_host and send_command("request_game_state", {}, HOST_PEER_ID))
 
 
@@ -846,7 +956,7 @@ func _name_of(env: Dictionary) -> String:
 
 
 func _place_of(env: Dictionary) -> int:
-	return 0 if WITHOUT_A_TABLE.has(_name_of(env)) else table_number.place_of(env.get("n", []))
+	return 0 if WITHOUT_A_TABLE.has(_name_of(env)) else table_number.place_of(env.get("n", []).slice(0, 2))
 
 
 ## Once this table stands: what was held for it runs in its order, one at a time (one of them may start a rebuild), what was
@@ -854,12 +964,18 @@ func _place_of(env: Dictionary) -> int:
 func _hand_out_held() -> void:
 	while not _table_is_rebuilding():
 		var next := _held_frames.find_custom(func(f: Array) -> bool:
-			return _place_of(f[1]) < 1 and (_is_army_frame(f[1]) or not _army_is_coming(f[0])))
+			return _place_of(f[1]) < 1 and (_is_army_frame(f[1]) or not _army_blocks(f[0], _name_of(f[1]))))
 		if next < 0:
 			return
 		var held: Array = _held_frames.pop_at(next)
 		if _place_of(held[1]) == 0:
 			_deliver(held[0], held[1])
+
+
+## The sender of the message that runs now had not seen a Sort Table that this table has. The room has one order, so the sort comes after the
+## message at the sender's table too, and takes `piece` home there: it is not moved past the sort here either.
+func _overtaken(piece: Node3D) -> bool:
+	return _command_sorts < table_number.sorts and UnitUtils.get_game_unit(piece) != null
 
 
 func _deliver(from_peer: int, env: Dictionary) -> void:
@@ -868,8 +984,16 @@ func _deliver(from_peer: int, env: Dictionary) -> void:
 		return
 	var payload: Dictionary = env.get("p", {})
 	_command_sender = from_peer
-	callv(str(payload.get("m", "")), payload.get("a", []))
+	_command_slot = int(env.get("sender_slot", 0))
+	var number: Array = env.get("n", [])
+	_command_sorts = int(number[2]) if number.size() > 2 else 0
+	if _command_sorts < table_number.sorts and PLACES_A_UNIT.has(_name_of(env)):
+		print("[Network] '%s' from peer %d was sent before Sort Table, dropped" % [_name_of(env), from_peer])
+	else:
+		callv(str(payload.get("m", "")), payload.get("a", []))
+	_command_sorts = NO_COMMAND
 	_command_sender = 0
+	_command_slot = 0
 
 
 func _on_raw_command(from_peer: int, data: PackedByteArray) -> void:
@@ -883,6 +1007,8 @@ func _on_raw_command(from_peer: int, data: PackedByteArray) -> void:
 		var method: String = str(payload.get("m", ""))
 		if not _command_allowed(method, from_peer):
 			return
+		# Always stamp locally. The sender may leave while the table is being rebuilt.
+		env["sender_slot"] = int(peer_to_slot.get(from_peer, 0))
 		if method != "" and has_method(method) and not _hold(from_peer, method, env):
 			_deliver(from_peer, env)
 		return
@@ -906,7 +1032,7 @@ func _on_raw_command(from_peer: int, data: PackedByteArray) -> void:
 			send_command("request_game_state", {}, HOST_PEER_ID)
 		if not table_number.arrives(number, int(state.get("attempt", 0))):
 			return
-		drop_held_frames(true)   # held for an overtaken rebuild: older than the state that arrives now
+		drop_held_frames(true, bool(state.get("armies_locked", false)), state.get("army_refused", {}) if state.get("army_refused") is Dictionary else {})
 	if not _hold(from_peer, type, env):
 		_deliver(from_peer, env)
 
@@ -925,7 +1051,9 @@ func announce_version_to_host() -> void:
 
 ## Host: kick a peer that never announced a (matching) version within the grace
 ## period. A pre-handshake client simply never calls _rpc_announce_version.
-func enforce_version_handshake_timeout(peer_id: int) -> void:
+func enforce_version_handshake_timeout(peer_id: int, guard: Array = []) -> void:
+	if not _same_connection(peer_id, guard):
+		return
 	if not multiplayer.is_server():
 		return
 	if is_peer_validated(peer_id):
@@ -939,13 +1067,33 @@ func enforce_version_handshake_timeout(peer_id: int) -> void:
 	if peer_to_slot.has(peer_id) and int(slot_to_peer.get(peer_to_slot[peer_id], peer_id)) != peer_id:
 		return
 	push_warning("[Network] Peer %d failed version handshake (no announce in %.0fs) — kicking" % [peer_id, VERSION_HANDSHAKE_TIMEOUT])
-	_disconnect_peer_safe(peer_id)
+	_disconnect_peer_safe(peer_id, guard)
+
+
+func _connection_guard(peer_id: int) -> Array:
+	if not _peer_connections.has(peer_id):
+		_next_connection += 1
+		_peer_connections[peer_id] = _next_connection
+	return [multiplayer.multiplayer_peer, int(_peer_connections[peer_id])]
+
+
+func _same_connection(peer_id: int, guard: Array) -> bool:
+	if guard.is_empty():
+		return true
+	if multiplayer == null or guard[0] == null or multiplayer.multiplayer_peer != guard[0]:
+		return false
+	var current := int(_peer_connections.get(peer_id, 0))
+	return current != 0 and current == int(guard[1])
 
 
 ## Disconnect a single peer if the active multiplayer peer supports it
 ## (ENet does; a relay peer may not — the client also self-disconnects on reject).
-func _disconnect_peer_safe(id: int) -> void:
-	var mp = multiplayer.multiplayer_peer
+func _disconnect_peer_safe(id: int, guard: Array = []) -> void:
+	if not _same_connection(id, guard):
+		return
+	if is_peer_validated(id):
+		return
+	var mp = guard[0] if not guard.is_empty() else multiplayer.multiplayer_peer
 	if mp and mp.has_method("disconnect_peer"):
 		mp.disconnect_peer(id)
 
@@ -974,10 +1122,11 @@ func _rpc_announce_version(client_version: String, client_token: String = "") ->
 	var host_version := get_game_version()
 	if client_version != host_version:
 		push_warning("[Network] Version mismatch: host=%s, peer %d=%s — rejecting" % [host_version, sender, client_version])
+		var guard := _connection_guard(sender)
 		guest_refused.emit("game", client_version, host_version)
 		_remote_call("_rpc_reject_version", [host_version], sender)
 		# Let the reject RPC flush, then drop the peer host-side.
-		get_tree().create_timer(0.5).timeout.connect(_disconnect_peer_safe.bind(sender))
+		get_tree().create_timer(0.5).timeout.connect(_disconnect_peer_safe.bind(sender, guard))
 		return
 	# Same game version: the rules must match too (major.minor). No rules message = a build from
 	# before 0.3.15 = refused. Only a peer that passed the game check gets here, so it is new enough
@@ -986,9 +1135,10 @@ func _rpc_announce_version(client_version: String, client_token: String = "") ->
 	if OPRApiClient._major_minor(client_rules) != OPRApiClient._major_minor(host_rules):
 		push_warning("[Network] Rules mismatch: host=%s, peer %d=%s — rejecting" % [
 			host_rules, sender, client_rules if not client_rules.is_empty() else "none"])
+		var guard := _connection_guard(sender)
 		guest_refused.emit("rules", client_rules, host_rules)
 		_remote_call("_rpc_reject_rules_version", [host_version, host_rules, client_rules], sender)
-		get_tree().create_timer(0.5).timeout.connect(_disconnect_peer_safe.bind(sender))
+		get_tree().create_timer(0.5).timeout.connect(_disconnect_peer_safe.bind(sender, guard))
 		return
 	# One join = one handshake: a repeat announce from a peer already validated in its unchanged slot
 	# re-ran the whole state sync + biome push. A rejoin clears the validation first, so it re-syncs.
@@ -1118,6 +1268,7 @@ func _rpc_remap_peer(old_peer: int, new_peer: int, slot: int) -> void:
 		validated_peers[new_peer] = true
 		validated_peers.erase(old_peer)
 	connected_peers.erase(old_peer)
+	_set_remote_peer_busy(old_peer, false)
 	# On the RETURNING guest new_peer == self, and connected_peers must exclude self —
 	# only record the new id as a connected peer on observers (host + other guests).
 	if new_peer != get_my_peer_id() and not connected_peers.has(new_peer):
@@ -1128,6 +1279,8 @@ func _rpc_remap_peer(old_peer: int, new_peer: int, slot: int) -> void:
 ## RPC: Spawn object on remote clients only (local already spawned)
 @rpc("any_peer", "call_remote", "reliable")
 func spawn_object_networked(object_type: String, pos_x: float, pos_y: float, pos_z: float, object_id: int) -> void:
+	if object_type in ["terrain", "sandbox_terrain"] and _get_sender() > HOST_PEER_ID:
+		return
 	var pos = Vector3(pos_x, pos_y, pos_z)
 	var object_manager = get_node_or_null("/root/Main/ObjectManager")
 	if object_manager:
@@ -1155,22 +1308,6 @@ signal remote_table_clearing
 signal army_clear_queued   # before the host's clear cuts any streams, even if delivery has to wait
 signal army_cut(say: bool, peer: int)   # what `peer` was still sending will not be finished
 signal remote_table_cleared
-## A guest confirmed Clear Table on the table `number`.
-signal clear_table_requested(number: Array, from_peer: int)
-
-
-## A guest's Clear Table is the host's to run. False when the link is down: then nothing is sent and nothing is cleared.
-func ask_host_to_clear(number: Array) -> bool:
-	if not is_multiplayer_active():
-		return false
-	_remote_call("request_clear_table", [number], HOST_PEER_ID)
-	return true
-
-
-@rpc("any_peer", "call_remote", "reliable")
-func request_clear_table(number: Array) -> void:
-	if is_host:
-		clear_table_requested.emit(number, _get_sender())
 
 
 ## RPC: Clear all objects on remote clients only (local already cleared). `number` is the host's table number after the clear.
@@ -1200,8 +1337,10 @@ func broadcast_spawn(object_type: String, pos: Vector3, object_id: int) -> void:
 ## RPC: Spawn a free-placed sandbox terrain piece on remote clients (local already spawned).
 ## The object_id doubles as the cluster scatter seed, so forests/minefields build identically
 ## on every peer; move/rotate then reuse the generic network-id paths.
-@rpc("any_peer", "call_remote", "reliable")
+@rpc("authority", "call_remote", "reliable")
 func spawn_sandbox_terrain_networked(prop_id: String, kind: int, pos_x: float, pos_y: float, pos_z: float, object_id: int) -> void:
+	if _get_sender() > HOST_PEER_ID:
+		return
 	var object_manager = get_node_or_null("/root/Main/ObjectManager")
 	if object_manager:
 		object_manager.spawn_sandbox_terrain(prop_id, kind, Vector3(pos_x, pos_y, pos_z), false, object_id)
@@ -1358,6 +1497,9 @@ func broadcast_move(object_id: int, pos: Vector3) -> void:
 		return
 	if not _validate_rpc_ready("broadcast_move"):
 		return
+	var om := _object_manager()
+	if om != null and om.has_method("note_local_authoritative_move"):
+		om.note_local_authoritative_move([object_id, pos.x, pos.y, pos.z])
 	_remote_call("move_object_networked", [object_id, pos.x, pos.y, pos.z], 0)
 
 
@@ -1367,7 +1509,19 @@ func broadcast_move_batch(batch: Array) -> void:
 		return
 	if not _validate_rpc_ready("broadcast_move_batch"):
 		return
+	var om := _object_manager()
+	if om != null and om.has_method("note_local_authoritative_move"):
+		om.note_local_authoritative_move(batch)
 	_remote_call("move_objects_batch_networked", [batch], 0)
+
+
+## A held drag's 20 Hz preview: the other table may drop it if the dragger's link goes before the release.
+func broadcast_move_preview_batch(batch: Array) -> void:
+	if not is_multiplayer_active():
+		return
+	if not _validate_rpc_ready("broadcast_move_preview_batch"):
+		return
+	_remote_call("move_objects_batch_networked", [batch, true], 0)
 
 
 ## A finished (dropped) move as per-unit log summaries — RELIABLE, unlike the drag stream above,
@@ -1413,19 +1567,28 @@ func sync_log_event(category: int, text: String, ai: bool = false, detail: Strin
 
 
 ## RPC: Move multiple objects in one message. Format: [id, x, y, z, id, x, y, z, ...]
+## `preview`: the held drag stream (20 Hz), not an accepted move; a later authoritative move decides.
 @rpc("any_peer", "call_remote", "unreliable_ordered")
-func move_objects_batch_networked(batch: Array) -> void:
-	var om := get_node_or_null("/root/Main/ObjectManager")
+func move_objects_batch_networked(batch: Array, preview := false) -> void:
+	var om := _object_manager()
 	if not om:
 		return
 	var id_to_node: Dictionary = om.pieces_by_number()   # once for the whole batch
+	var sender := _get_sender()
+	var from_guest := sender > HOST_PEER_ID
 	# Apply positions: batch = [id, x, y, z, id, x, y, z, ...]
 	var i := 0
 	while i + 3 < batch.size():
 		var obj_id := int(batch[i])
 		var node: Node3D = id_to_node.get(obj_id)
-		if node:
-			node.global_position = Vector3(float(batch[i + 1]), float(batch[i + 2]), float(batch[i + 3]))
+		if node and not (from_guest and UnitUtils.is_terrain(node)) and not _overtaken(node):
+			var at := Vector3(float(batch[i + 1]), float(batch[i + 2]), float(batch[i + 3]))
+			if preview:
+				if om.has_method("note_move_preview"):
+					om.note_move_preview(obj_id, node, sender)
+			elif om.has_method("on_authoritative_move_networked"):
+				om.on_authoritative_move_networked(obj_id, node, at, sender)
+			node.global_position = at
 		i += 4
 
 
@@ -1441,11 +1604,18 @@ func broadcast_clear(stays_empty: bool = false) -> void:
 var army_manager: OPRArmyManager = null
 
 
-## RPC: Sync unit activation state
+func _sender_owns(sender: int, unit: GameUnit) -> bool:
+	var seat := _command_slot if _command_sender != 0 else int(peer_to_slot.get(sender, 0))
+	return seat > 0 and seat == int(unit.unit_properties.get("player_id", 0))
+
+
+## RPC: Sync unit activation state. `told_in`: the round of the table that tells it (-1: it does not say).
 @rpc("any_peer", "call_remote", "reliable")
-func sync_unit_activation(unit_id: String, activated: bool, activation_round: int) -> void:
+func sync_unit_activation(unit_id: String, activated: bool, activation_round: int, told_in: int = -1) -> void:
 	if not army_manager:
 		return
+	if told_in >= 0 and told_in < army_manager.current_round:
+		return   # the next round has begun meanwhile, and with it every unit is fresh, at the table that told it too
 
 	var game_unit = army_manager.get_game_unit_by_id(unit_id)
 	if is_host and game_unit and activated and game_unit.is_activated and game_unit.activation_round == activation_round:
@@ -1456,8 +1626,7 @@ func sync_unit_activation(unit_id: String, activated: bool, activation_round: in
 	if game_unit:
 		var sender := _get_sender()
 		if activated and sender != 0 and sender != HOST_PEER_ID:
-			var owner_slot := int((game_unit as GameUnit).unit_properties.get("player_id", 0))
-			if int(peer_to_slot.get(sender, 0)) != owner_slot:
+			if not _sender_owns(sender, game_unit):
 				return
 		game_unit.take_activation(activated, activation_round)
 		remote_activation_updated.emit(game_unit)
@@ -1503,19 +1672,79 @@ func take_remote_round_start_state() -> Dictionary:
 	return state
 
 
-## RPC: Sync "Sort Table" (reset every unit to its import state + positions). The receiver re-runs
-## the reset LOCALLY — each model's import_position is part of the synced game-unit state, so both
-## peers land identically. A command (not a position batch) so the status/wound/marker reset
-## mirrors too. The handler runs sort_table(broadcast=false) to avoid an echo loop.
+## RPC: "Sort Table" (reset every unit to its import state + positions). It counts for the whole table, so the HOST gives its
+## place in the order: from a guest it is a wish (`ask_for_sort`), and only the host's own word sorts a guest's table. What fell
+## before that word is back at every table, what falls after it is off. The receiver re-runs the reset LOCALLY: each model's
+## import_position is part of the synced game-unit state, and the status/wound/marker reset mirrors too.
+## The host's word says `asked_by` whom (a peer, 0: by nobody), whether it has `sorted` or refused, and the number `nr` that wish came with.
 @rpc("any_peer", "call_remote", "reliable")
-func sync_sort_table() -> void:
-	remote_sort_table_received.emit()
+func sync_sort_table(asked_by: int = 0, sorted: bool = true, nr: int = 0) -> void:
+	if is_host or _get_sender() == HOST_PEER_ID:
+		remote_sort_table_received.emit(asked_by, sorted, nr)   # what the hand gives back in there is from before the sort
+		table_number.sorts += int(sorted and not is_host)   # the host counts in its answer
 
 
-## Broadcast a Sort Table action to all peers.
-func broadcast_sort_table() -> void:
+## A guest's Sort Table. False when it does not go out: the link is down.
+func ask_for_sort(nr: int) -> bool:
+	return send_command("rpc", {"m": "sync_sort_table", "a": [0, true, nr]}, HOST_PEER_ID)
+
+
+## The host's word to all peers: it has sorted its table, or not. While it handles a guest's wish, that guest is the sender.
+func broadcast_sort_table(sorted := true, nr := 0) -> void:
 	if is_multiplayer_active():
-		_remote_call("sync_sort_table", [], 0)
+		_remote_call("sync_sort_table", [_get_sender(), sorted, nr], 0)
+		table_number.sorts += int(sorted)
+
+
+func _reanimation_refusal(unit_id: String, restored: Array) -> String:
+	if not army_manager: return "the table has no army manager"
+	var unit: GameUnit = army_manager.get_game_unit_by_id(unit_id)
+	if unit == null: return "unknown unit"
+	if unit.is_attached(): return "a joined Hero cannot start alone"
+	var sender := _get_sender()
+	if sender > HOST_PEER_ID and not _sender_owns(sender, unit):
+		return "the sender does not own the unit"
+	for row in restored:
+		if not row is Array or row.size() != 4 or not row[0] is String or not row[1] is int or not row[2] is int:
+			return "invalid model row"
+		var owner: GameUnit = army_manager.get_game_unit_by_id(row[0])
+		if owner == null: return "unknown unit %s" % row[0]
+		if CoreActivation.acting(owner) != unit:
+			return "%s belongs to a different unit" % row[0]
+		var model := owner.get_model(row[1])
+		if model == null: return "unknown model %s[%d]" % [row[0], row[1]]
+		if row[2] < 1 or row[2] > model.wounds_max:
+			return "invalid wounds for %s[%d]" % [row[0], row[1]]
+		if row[3] != null and (not row[3] is Vector3 or not row[3].is_finite() or not is_instance_valid(model.node)):
+			return "invalid landing for %s[%d]" % [row[0], row[1]]
+	return ""
+
+
+## Accept the whole start before changing the first model. A row is the owning unit,
+## model index, final wounds and (only for a loose model coming back) landing point.
+@rpc("any_peer", "call_remote", "reliable")
+func sync_reanimation(unit_id: String, round_no: int, restored: Array) -> void:
+	var reason := _reanimation_refusal(unit_id, restored)
+	if not reason.is_empty():
+		push_warning("[Network] Reanimation for %s refused: %s" % [unit_id, reason])
+		return
+	var sender := _get_sender()
+	var om := _object_manager()
+	# A sort its sender had not seen yet has healed and placed everybody; the marks of the round are not the sort's.
+	for row in restored if _command_sorts >= table_number.sorts else []:
+		sync_model_wounds(row[0], row[1], row[2], true)
+		if row[3] != null:
+			# A fallen model may have just rejoined the ranks.
+			var node: Node3D = army_manager.get_game_unit_by_id(row[0]).get_model(row[1]).node
+			if not node.has_meta(RegimentTray.MEMBER_META):
+				if om != null and om.has_method("on_authoritative_move_networked") \
+						and node.has_meta("network_id"):
+					om.on_authoritative_move_networked(
+						int(node.get_meta("network_id")), node, row[3], sender
+					)
+				node.global_position = row[3]
+	sync_unit_property(unit_id, "reanimated_round", round_no)
+	sync_unit_property(unit_id, "activation_started_round", round_no)
 
 
 ## RPC: Sync model wounds
@@ -1591,6 +1820,19 @@ func sync_regiment_pose(unit_id: String, tray_pos: Vector3, tray_yaw: float, mem
 	regiment.tray.rotation.y = tray_yaw
 	regiment.tray.place_members(members)
 	regiment.tray.path_preview = {}
+	var sender := _get_sender()
+	var om := _object_manager()
+	if om != null and om.has_method("on_authoritative_move_networked"):
+		var moved: Array = [regiment.tray]
+		for child in regiment.tray.get_children():
+			if child is Node3D and child.has_meta(RegimentTray.MEMBER_META) \
+					and child.has_meta("network_id"):
+				moved.append(child)
+		for node: Node3D in moved:
+			if node.has_meta("network_id"):
+				om.on_authoritative_move_networked(
+					int(node.get_meta("network_id")), node, node.global_position, sender
+				)
 
 
 ## RPC: Sync a regiment's pooled-wound counter (AoF:R). The peer recomputes each
@@ -1605,6 +1847,7 @@ func sync_regiment_wounds(unit_id: String, wounds_taken: int, picked := {}, said
 	if regiment == null or not is_instance_valid(regiment.tray):
 		return
 	army_manager.apply_regiment_wounds(regiment, wounds_taken, picked, false, said)
+	remote_regiment_wounds_updated.emit(regiment.game_unit)
 
 
 ## RPC: Sync model marker (add or remove). value >= 0 marks a counter and seeds it.
@@ -1777,11 +2020,16 @@ func rotate_objects_batch_networked(batch: Array) -> void:
 	if not om:
 		return
 	var id_to_node: Dictionary = om.pieces_by_number()
+	var from_guest := _get_sender() > HOST_PEER_ID
 	var i := 0
 	while i + 1 < batch.size():
 		var obj_id := int(batch[i])
 		var node: Node3D = id_to_node.get(obj_id)
-		if node:
+		var late := _overtaken(node)
+		# A sort that leaves the facing alone leaves it alone at the sender's table too: there this turn stands.
+		if node and not (from_guest and UnitUtils.is_terrain(node)) and not (late and om.sort_turns(node)):
+			if not late and om.has_method("end_glide"):
+				om.end_glide(node)
 			node.rotation.y = float(batch[i + 1])
 		i += 2
 
@@ -1819,7 +2067,13 @@ func broadcast_turn_state(slot: int, pending_replies: int = -1, ai_took_last_act
 
 func broadcast_unit_activation(game_unit: GameUnit) -> void:
 	if is_multiplayer_active() and game_unit:
-		_remote_call("sync_unit_activation", [game_unit.unit_id, game_unit.is_activated, game_unit.activation_round], 0)
+		_remote_call("sync_unit_activation", [game_unit.unit_id, game_unit.is_activated, game_unit.activation_round,
+			army_manager.current_round if army_manager else -1], 0)
+
+
+func broadcast_reanimation(unit_id: String, round_no: int, restored: Array) -> void:
+	if is_multiplayer_active():
+		_remote_call("sync_reanimation", [unit_id, round_no, restored], 0)
 
 
 ## Broadcast model wounds change
@@ -1848,6 +2102,32 @@ func broadcast_regiment_frontage(unit_id: String, new_frontage: int) -> void:
 ## unreliable move batch names member ids the peer's ObjectManager lookup cannot reach (members are tray children).
 func broadcast_regiment_pose(unit_id: String, tray_pos: Vector3, tray_yaw: float, members: Array) -> void:
 	if is_multiplayer_active() and not unit_id.is_empty():
+		var om := _object_manager()
+		if om != null and om.has_method("note_local_authoritative_move") and army_manager != null:
+			var regiment = army_manager.regiments.get(unit_id)
+			if regiment != null and is_instance_valid(regiment.tray):
+				var tray: RegimentTray = regiment.tray
+				var by_id := {}
+				for child in tray.get_children():
+					if child is Node3D and child.has_meta("network_id"):
+						by_id[int(child.get_meta("network_id"))] = child
+				var place := Transform3D(Basis(Vector3.UP, tray_yaw), tray_pos)
+				var batch: Array = []
+				if tray.has_meta("network_id"):
+					batch.append_array([
+						int(tray.get_meta("network_id")),
+						tray_pos.x, tray_pos.y, tray_pos.z
+					])
+				for i in range(0, members.size() - 2, 3):
+					var id := int(members[i])
+					var child: Node3D = by_id.get(id)
+					if child != null:
+						var at: Vector3 = place * Vector3(
+							float(members[i + 1]), child.position.y, float(members[i + 2])
+						)
+						batch.append_array([id, at.x, at.y, at.z])
+				if not batch.is_empty():
+					om.note_local_authoritative_move(batch)
 		_remote_call("sync_regiment_pose", [unit_id, tray_pos, tray_yaw, members], 0)
 
 
@@ -2129,6 +2409,8 @@ func sync_peer_busy_proxy(busy_id: int, busy: bool) -> void:
 
 ## Update one peer's busy flag and fire session_busy_changed if the aggregate state flipped.
 func _set_remote_peer_busy(peer_id: int, busy: bool) -> void:
+	if busy and is_multiplayer_active() and peer_id != HOST_PEER_ID and not connected_peers.has(peer_id):
+		return
 	var was_busy: bool = is_any_remote_peer_busy()
 	if busy:
 		busy_remote_peers[peer_id] = true
@@ -2319,6 +2601,8 @@ signal ready_state_changed(all_ready: bool, ready_count: int, total: int)
 signal remote_game_phase_changed(phase: int)
 ## This player's Ready does not count any more, although they have not withdrawn it.
 signal ready_taken_back(no_army: bool)   # true: the army they play with never reached the host
+## Host-only: a departed seat's return grace expired (or its table stood again) and seats_away cleared.
+signal seat_settled(slot: int)
 ## This table followed a host and does not any more, whoever ended it.
 signal left_as_guest
 ## Set by main, asked at the host: the seats with a unit that must be on the table and is not.
@@ -2387,8 +2671,28 @@ func _wait_for_seat(slot: int) -> void:
 func seat_is_settled(slot: int) -> void:
 	if seats_away.erase(slot):
 		ready_state_changed.emit(all_players_ready(), ready_count(), seated_slots().size())
-		if all_players_ready():
+		seat_settled.emit(slot)
+		if not (guided_running.is_valid() and bool(guided_running.call())) and all_players_ready():
 			start_game_networked()
+
+
+## Host-only: drop every open Ready vote when guided deployment takes over the start transition.
+func clear_ready_votes() -> void:
+	if not is_host:
+		return
+	var voted := _ready_by_slot.keys().filter(func(s: int) -> bool: return s == host_seat or int(slot_to_peer.get(s, 0)) > 0)
+	if not voted.is_empty():
+		_take_back_ready(voted)
+	_ready_by_slot.clear()
+	forget_local_ready()
+
+
+## Clear this table's local Ready flag when guided deployment takes over (keeps army sync state intact).
+func forget_local_ready() -> void:
+	if not _local_ready:
+		return
+	_local_ready = false
+	ready_state_changed.emit(all_players_ready(), ready_count(), seated_slots().size())
 
 
 ## The host's link stands again, and a start that came due meanwhile is made now. The players who were there when it broke are
@@ -2473,6 +2777,10 @@ func _rpc_report_ready(ready: bool, ticket := 0, army := 0) -> void:
 	if not peer_to_slot.has(sender):
 		return   # they have left
 	var seat := slot_for_peer(sender)
+	if ready and guided_running.is_valid() and bool(guided_running.call()):
+		_votes[seat] = ticket
+		_take_back_ready([seat])
+		return
 	var stands: bool = army == armies_here.get(seat, 0)
 	_votes[seat] = ticket
 	_host_record_ready(seat, ready and stands)
@@ -2496,23 +2804,29 @@ func _host_record_ready(slot: int, ready: bool) -> void:
 
 ## Host-only: broadcast the authoritative deployment->playing transition to all peers and apply it
 ## locally (via remote_game_phase_changed). Clears the ready roster so a later re-deploy re-arms it.
-func start_game_networked() -> void:
-	if not is_host or (on_the_way_back.is_valid() and on_the_way_back.call()):   # the votes wait for the link
-		return
+func start_game_networked(from_guide := false) -> bool:
+	if not is_host or (on_the_way_back.is_valid() and on_the_way_back.call()) or _table_is_rebuilding():   # the votes wait for the link and the build
+		return false
+	if not from_guide and guided_running.is_valid() and bool(guided_running.call()):
+		return false
+	if from_guide and not seats_away.is_empty():
+		return false
 	# Check the host's phase gate before spending any votes or telling the guests to play.
 	if army_manager != null and not army_manager.settle_regiment_drops():
-		if not army_manager.army_spawned.is_connected(_retry_ready_start):
+		if not from_guide and not army_manager.army_spawned.is_connected(_retry_ready_start):
 			army_manager.army_spawned.connect(_retry_ready_start, CONNECT_ONE_SHOT | CONNECT_DEFERRED)
-		return
+		return false
 	var waiting: Array = undeployed_seats.call() if undeployed_seats.is_valid() else []
 	waiting = seated_slots().filter(func(slot: int) -> bool: return waiting.has(slot))
 	if not waiting.is_empty():
-		_take_back_ready(waiting)
-		return
+		if not from_guide:
+			_take_back_ready(waiting)
+		return false
 	_ready_by_slot.clear()
 	_local_ready = false
 	_remote_call("_rpc_set_game_phase", [OPRArmyManager.GamePhase.PLAYING], 0)  # to guests
 	remote_game_phase_changed.emit(OPRArmyManager.GamePhase.PLAYING)  # host applies locally
+	return true
 
 
 ## Host-only: its own table speaks against the votes of `slots`. Their players are asked for Ready again.
@@ -2531,12 +2845,12 @@ func _take_back_ready(slots: Array, no_army := false) -> void:
 func _rpc_ready_taken_back(vote: int, no_army := false) -> void:
 	if vote != _my_vote:
 		return
-	_local_ready = false
+	forget_local_ready()
 	ready_taken_back.emit(no_army)
 
 
-## Recheck the current roster after the importer returns. A player may have withdrawn Ready.
-func _retry_ready_start(_army: OPRApiClient.OPRArmy, _models: Array[Node3D]) -> void:
+## Recheck the current roster after the importer returns, or after a table/army build ends. A player may have withdrawn Ready.
+func _retry_ready_start(_army: OPRApiClient.OPRArmy = null, _models: Array[Node3D] = []) -> void:
 	if is_host and all_players_ready():
 		start_game_networked()
 
@@ -2588,6 +2902,8 @@ func reset_ready_state() -> void:
 ## the same network_id, keeping later move/delete syncs aligned.
 @rpc("any_peer", "call_remote", "reliable")
 func spawn_object_data_networked(obj_data: Dictionary) -> void:
+	if str(obj_data.get("type", "")) in ["terrain", "sandbox_terrain"] and _get_sender() > HOST_PEER_ID:
+		return
 	var main = get_node_or_null("/root/Main")
 	if main == null or main.save_manager == null:
 		return
@@ -2611,9 +2927,11 @@ func sync_object_visibility(object_id: int, is_visible: bool) -> void:
 	var object_manager = get_node_or_null("/root/Main/ObjectManager")
 	if object_manager == null:
 		return
+	var from_guest := _get_sender() > HOST_PEER_ID
 	for child in object_manager.get_children():
 		if child.has_meta("network_id") and int(child.get_meta("network_id")) == object_id:
-			DeletedState.apply(child, not is_visible)
+			if not (from_guest and UnitUtils.is_terrain(child)):
+				DeletedState.apply(child, not is_visible)
 			break
 
 
@@ -2728,10 +3046,12 @@ func sync_army_unit(unit_data: Dictionary, objects_data: Array, player_id: int, 
 ## RPC: Army sync complete — all units sent
 @rpc("any_peer", "call_remote", "reliable")
 func sync_army_complete(player_id: int, rule_descriptions: Dictionary, spells: Array = [], number := 0) -> void:
-	if number != army_numbers.get(player_id, 0):
-		return
 	var sender := _get_sender()
 	if not _accept_army_frame(sender, player_id):
+		return
+	if number != army_numbers.get(player_id, 0):
+		if not is_host and sender != HOST_PEER_ID and not _table_is_owed and number > int(army_numbers.get(player_id, 0)):
+			ask_for_the_table()
 		return
 	print("[Network] Army complete from peer %d (player_id=%d, %d rule descriptions, %d spells)" % [sender, player_id, rule_descriptions.size(), spells.size()])
 	remote_army_complete_received.emit(player_id, rule_descriptions, spells)

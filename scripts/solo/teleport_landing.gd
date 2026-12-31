@@ -17,22 +17,25 @@ static func attach(session: Dictionary, tape: Array) -> bool:
 static func offer(main, unit: GameUnit, tape: Array = [], session: Dictionary = {}, target: GameUnit = null) -> bool:
 	if session.has("landing"): return attach(session, tape)
 	var early := tape.is_empty()
+	if early:   # for every unit that starts: a spell may lend it the rule in this activation, as it did in an earlier one
+		unit.unit_properties.erase("teleport_used_this_activation")
+		CoreActivation.rules_holder(unit).unit_properties.erase("teleport_activation")
 	var rule := CoreActivation.teleport_rule_name(unit)
 	if rule.is_empty() or CoreActivation.whole_unit_shaken(unit) or SoloController.unit_gone(unit) or (main.solo_ai_slots.is_empty() and not main._solo_engine_automatic()):
 		return false
 	if early:
-		unit.unit_properties.erase("teleport_used_this_activation")
-		CoreActivation.rules_holder(unit).unit_properties.erase("teleport_activation")
 		if rule != "Ethereal" or not CoreActivation.is_core_unit(main, unit): return false
 	elif unit.unit_properties.get("teleport_used_this_activation", false): return false
 	var mode := AiDecision.Action.HOLD if early else int(tape[-1].kind)
-	var pick := {"spots": {}}
+	var pick := {"spots": {}, "early": early}
 	session["landing"] = pick
-	if rule == "Teleport" and mode == AiDecision.Action.HOLD: return false
+	var cap_in: float = CoreActivation.rules_core().teleport_reach_in(rule, mode, tape.has({"t": "exited"}), AiActRecorder.rules_epoch)
+	if cap_in <= 0.0: return false
 	if rule == "Ethereal" and tape.any(func(e): return e.t == "placed" and not _fits(main, unit, mode, e)): return false
 	var ghost := TeleportLanding.new()
 	ghost.name = "TeleportLanding"
 	main.add_child(ghost)
+	if early: ghost.add_to_group(&"start_landing")
 	var sc: SoloController = main.solo_controller
 	var centre := sc.unit_centre(unit)
 	var origin := Vector2(centre.x, centre.z)
@@ -40,7 +43,6 @@ static func offer(main, unit: GameUnit, tape: Array = [], session: Dictionary = 
 	var shape := models.map(func(m): return {"off": Vector2(m.node.global_position.x, m.node.global_position.z) - origin, "r": SoloController.model_base_radius_m(m)})
 	ghost._space = {"t": "teleport_space", "from": origin, "radius": sc._deploy_footprint_radius(unit),
 		"walls": sc._rest_walls().duplicate(true), "discs": sc._spacing_zones_world(unit, target)}
-	var cap_in := SoloController.teleport_cap_in(rule, mode == AiDecision.Action.RUSH)
 	pick["space"] = ghost._space
 	# Only a player answer resumes the activation. Losing the table discards the pending action; a start ends there.
 	var abort := ghost._abort.bind(unit.unit_id, early)
@@ -81,8 +83,10 @@ static func _fits(main, unit: GameUnit, mode: int, entry: Dictionary) -> bool:
 	props.erase("teleport_activation")
 	if h == 0: return false
 	var core: Object = main.solo_controller._core_node_ready()
-	var result: Dictionary = core.check_move(h, unit.unit_id,
-		{"mode": mode, "positions": PackedVector3Array(entry.positions), "trails": entry.trails}, true)
+	var drop := {"mode": mode, "positions": PackedVector3Array(entry.positions), "trails": entry.trails}
+	if entry.has("pose"):
+		drop = {"mode": mode, "positions": PackedVector3Array(), "trails": [], "pose": entry.pose}
+	var result: Dictionary = core.check_move(h, unit.unit_id, drop, true)
 	core.release(h)
 	if result.get("ok", false): return true
 	var reason := "Ethereal: %s" % result.reason

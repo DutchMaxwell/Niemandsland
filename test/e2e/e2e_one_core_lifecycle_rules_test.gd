@@ -22,6 +22,8 @@ const FEAT := "speed_feat_used_speed_feat"
 class FakeNet extends "res://scripts/network_manager.gd":
 	var sent: Array = []
 	const PRESENCE := ["sync_cursor_position", "sync_camera_direction", "sync_camera_position"]
+	func _init() -> void:
+		is_host = true
 	func is_multiplayer_active() -> bool:
 		return true
 	func _validate_rpc_ready(_context: String = "") -> bool:

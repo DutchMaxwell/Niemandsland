@@ -91,8 +91,10 @@
             caster_bearer: Vec::new(),
             caster_committed: Vec::new(),
             model_numbers: Vec::new(),
+            speed_debuff: Vec::new(),
             bearers: Vec::new(),
             carried_rules: Vec::new(),
+            outfits: Rc::default(),
             regiment: Vec::new(),
             mods: vec![Mods::default(); 4],
             mods_base: (0..4).map(|_| Rc::new(Mods::default())).collect(),
@@ -132,6 +134,8 @@
             second_wind_start: Default::default(),
             second_wind_round: -1,
             second_wind_uses: Default::default(),
+            walk_ranks: None,
+            walk_start: Default::default(),
             sidestep_budget: Default::default(),
             limited_used: Rc::new(vec![Vec::new(); 4]),
             piercing_tag_used: vec![false; 4],
@@ -1770,6 +1774,7 @@ mod skirmish_books;
 mod skirmish_buff_targets;
 mod closest_base_utility;
 mod carried_rules_199;
+mod returned_gear;
 mod carrier_counts_199;
 mod move_space;
 mod ap_def_record;
@@ -1777,6 +1782,7 @@ mod ap_def_reads;
 mod band_parts;
 mod hero_drop;
 mod joined_allowance;
+mod drag_price;
 mod charge_count;
 mod charge_counts_the_hero;
 mod charge_seeks_contact;
@@ -1784,8 +1790,14 @@ mod joined_charge;
 mod placed_charge_step;
 mod joined_charge_offer;
 mod joined_charge_doors;
+mod speed_debuff_move;
+mod speed_debuff_plan;
+mod speed_debuff_estimate;
 mod joined_passage;
 mod joined_passage_drop;
+mod start_step_charge;
+mod start_step_computer;
+mod start_step_limit;
 mod joined_passage_plan;
 mod breath_attack;
 mod breath_score;
@@ -1805,6 +1817,9 @@ mod charge_step_path;
 mod charge_precision;
 mod close_in_place;
 mod close_route_paths;
+mod past_bases;
+mod past_units_264;
+mod way_round_paths;
 mod courage_buff;
 mod skirmish_b4_chain;
 mod skirmish_e1_hero;
@@ -1962,6 +1977,7 @@ mod joined_placement;
 mod placement_spacing;
 mod joined_start_rolls;
 mod joined_step_after;
+mod steps_are_moves;
 mod retreating_strike;
 mod closest_base_reach;
     mod reply_speed;
@@ -2002,6 +2018,7 @@ mod split_fire;
 mod regiment_split_wound;
 mod strafing;
 mod strafing_joined_target;
+mod strike_step;
 mod terrain_debuff;
 mod traversal;
 mod v36_g4r4_granted_range;

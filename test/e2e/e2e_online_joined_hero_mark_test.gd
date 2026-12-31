@@ -160,7 +160,7 @@ func test_a_refused_activation_leaves_the_joined_hero_free() -> void:
 	assert_bool(_guards.is_activated).is_false()
 	assert_bool(_captain.is_activated).is_false()
 	var facts := _rpcs("sync_unit_activation")
-	assert_array(facts[-1]["p"]["a"] if not facts.is_empty() else []).is_equal([_guards.unit_id, false, 0])
+	assert_array(facts[-1]["p"]["a"] if not facts.is_empty() else []).is_equal([_guards.unit_id, false, 0, _t.main.opr_army_manager.current_round])
 
 
 ## A room without rules automation sends no check, so nothing would correct the mark later.

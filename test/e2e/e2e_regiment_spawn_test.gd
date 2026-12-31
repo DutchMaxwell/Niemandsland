@@ -49,6 +49,14 @@ class Guest:
 	func get_my_peer_id() -> int:
 		return my_slot
 
+	func _object_manager() -> Node:
+		var table := get_parent()
+		if table != null:
+			var om: Node = table.get("object_manager")
+			if om != null:
+				return om
+		return super._object_manager()
+
 	func _is_session_host() -> bool:
 		return is_host
 
@@ -712,4 +720,211 @@ func test_occupied_guest_drops_replacement_when_the_connection_ends(
 	assert_array(_roster(_armies)).is_equal(first)
 	assert_array(_flips).is_empty()
 	assert_int(_published.size()).is_equal(1)
+	_main.network_manager = original
+
+
+func _block_list(slot := 1) -> OPRApiClient.OPRArmy:
+	var army := _armies.api_client.build_army_offline(
+		{
+			"gameSystem": "aofr",
+			"name": "Patrol",
+			"units": [
+				{
+					"id": "guards",
+					"selectionId": "a",
+					"name": "Guards",
+					"size": 10,
+					"bases": {"square": "25"}
+				}
+			]
+		}
+	)
+	army.player_id = slot
+	return army
+
+
+func _single_tray(manager: OPRArmyManager) -> RegimentTray:
+	assert_int(manager.regiments.size()).is_equal(1)
+	if manager.regiments.size() != 1:
+		return null
+	var regiment: Regiment = manager.regiments.values()[0]
+	assert_object(regiment.tray).is_not_null()
+	return regiment.tray
+
+
+func _member_positions(tray: RegimentTray) -> Dictionary:
+	var out := {}
+	for child in tray.get_children():
+		if child is Node3D and child.has_meta("network_id"):
+			out[int(child.get_meta("network_id"))] = (child as Node3D).global_position
+	return out
+
+
+func _same_block(host_tray: RegimentTray, guest_tray: RegimentTray) -> void:
+	assert_object(guest_tray).is_not_null()
+	if host_tray == null or guest_tray == null:
+		return
+	assert_int(guest_tray.get_meta("network_id")).is_equal(host_tray.get_meta("network_id"))
+	assert_vector(guest_tray.global_position).is_equal_approx(
+		host_tray.global_position, Vector3.ONE * 1e-4
+	)
+	assert_float(
+		angle_difference(guest_tray.global_rotation.y, host_tray.global_rotation.y)
+	).is_equal_approx(0.0, 1e-4)
+	var host_members := _member_positions(host_tray)
+	var guest_members := _member_positions(guest_tray)
+	var host_ids: Array = host_members.keys()
+	var guest_ids: Array = guest_members.keys()
+	host_ids.sort()
+	guest_ids.sort()
+	assert_array(guest_ids).is_equal(host_ids)
+	for id in host_ids:
+		assert_vector(guest_members.get(id, Vector3.INF)).is_equal_approx(
+			host_members[id], Vector3.ONE * 1e-4
+		)
+
+
+func _relay_army(sender: Guest, receiver: Guest) -> void:
+	var deadline := Time.get_ticks_msec() + 10000
+	while sender.sent.is_empty() and Time.get_ticks_msec() < deadline:
+		await get_tree().process_frame
+	assert_int(Import.relay_import(sender, receiver)).is_equal(3)
+	sender.sent.clear()
+	var table: Node = receiver.get_parent()
+	while Import.army_syncing(table) and Time.get_ticks_msec() < deadline:
+		await get_tree().process_frame
+	assert_bool(Import.army_syncing(table)).is_false()
+
+
+func _relay_poses(sender: Guest, receiver: Guest) -> int:
+	var sent := 0
+	var frames: Array = sender.wire.duplicate()
+	sender.wire.clear()
+	for frame in frames:
+		if frame.t != "rpc":
+			continue
+		if str(frame.p.m) not in [
+			"move_objects_batch_networked",
+			"rotate_objects_batch_networked",
+			"move_object_networked",
+			"rotate_object_networked",
+			"sync_regiment_pose"
+		]:
+			continue
+		receiver._on_raw_command(sender.my_slot, MPCommand.encode(frame.t, 1, frame.p, frame.n))
+		sent += 1
+	return sent
+
+
+func _tray_down(tray: RegimentTray) -> bool:
+	var drop: Tween = tray.get_meta("drop_tween") if tray.has_meta("drop_tween") else null
+	return not tray.has_meta("drag_lift") and (drop == null or not drop.is_running())
+
+
+func _drag_tray(tray: RegimentTray, target: Vector3) -> void:
+	var camera := Camera3D.new()
+	_main.add_child(camera)
+	camera.physics_interpolation_mode = Node.PHYSICS_INTERPOLATION_MODE_OFF
+	camera.projection = Camera3D.PROJECTION_ORTHOGONAL
+	camera.size = 4.0
+	camera.rotation.x = -PI / 2.0
+	camera.make_current()
+	var middle := (tray.global_position + target) * 0.5
+	camera.global_position = Vector3(middle.x, 1.5, middle.z)
+	var manager: ObjectManager = _main.object_manager
+	var pick: Node3D = UnitUtils.get_game_unit(tray).models[0].node
+	var loading := func(node: Node) -> bool: return node is LoadingOverlay
+	var deadline := Time.get_ticks_msec() + 8000
+	while get_tree().root.get_children().any(loading) and Time.get_ticks_msec() < deadline:
+		await get_tree().process_frame
+	manager.select_objects([])
+	await get_tree().physics_frame
+	await get_tree().physics_frame
+	var viewport := camera.get_viewport()
+	var at := camera.unproject_position(pick.global_position)
+	var origin := camera.project_ray_origin(at)
+	var ray := PhysicsRayQueryParameters3D.create(
+		origin, origin + camera.project_ray_normal(at) * 3.0
+	)
+	var space := camera.get_world_3d().direct_space_state
+	while space.intersect_ray(ray).get("collider") != pick and Time.get_ticks_msec() < deadline:
+		await get_tree().process_frame
+	assert_object(space.intersect_ray(ray).get("collider")).is_same(pick)
+	var drag_m := Vector3(target.x - tray.global_position.x, 0.0, target.z - tray.global_position.z)
+	var to := camera.unproject_position(pick.global_position + drag_m)
+	Boot.motion_canvas(viewport, at)
+	Boot.click_canvas(viewport, at, true)
+	assert_array(manager.get_selected_objects()).is_equal([tray])
+	Boot.motion_canvas(viewport, to, to - at)
+	await Boot.settle(get_tree(), 2)
+	Boot.click_canvas(viewport, to, false)
+	deadline = Time.get_ticks_msec() + 8000
+	while not _tray_down(tray) and Time.get_ticks_msec() < deadline:
+		await get_tree().process_frame
+	assert_bool(_tray_down(tray)).override_failure_message("Tray did not settle after the drag").is_true()
+
+
+func test_tray_only_drag_reaches_the_other_table_and_survives_rejoin() -> void:
+	var original: Node = _main.network_manager
+	await _seat_players(false)
+	_guest.peer_to_slot[1] = 1
+	_guest.slot_to_peer[1] = 1
+	_guest.validated_peers[1] = true
+	_host.table_number.open_room()
+	_guest.table_number.take_over(_host.table_number.wire())
+	_main.object_manager._network_manager = _guest
+	_main.opr_army_manager.network_manager = _guest
+	var host_table: Node = _host.get_parent()
+	host_table.object_manager._network_manager = _host
+	host_table.opr_army_manager.network_manager = _host
+	_guest.full_stream = true
+	Import.wire_army_receivers(host_table, _host)
+	await Import.accept(_main, _block_list(2))
+	await _relay_army(_guest, _host)
+	var guest_tray := _single_tray(_armies)
+	var host_tray := _single_tray(_host.army_manager)
+	_same_block(guest_tray, host_tray)
+	assert_object(guest_tray).is_not_null()
+	if guest_tray == null or host_tray == null:
+		_main.network_manager = original
+		return
+	_guest.wire.clear()
+
+	# Deployment: a real click on a figure selects only the tray, then drag it onto the table.
+	var deployed := Vector3(0.0, 0.0, 0.15)
+	await _drag_tray(guest_tray, deployed)
+	assert_vector(guest_tray.global_position).is_equal_approx(deployed, Vector3.ONE * 0.002)
+	assert_bool(_relay_poses(_guest, _host) > 0).is_true()
+	_same_block(guest_tray, host_tray)
+
+	# Manual game: both ready, then drag the block again on the owning table.
+	_guest.set_local_ready(true)
+	Import.relay_ready(_guest, _host)
+	_host.set_local_ready(true)
+	Import.relay_ready(_host, _guest)
+	await _assert_both_play_once()
+	assert_int(_armies.rules_automation).is_equal(RulesAutomation.Level.MANUAL)
+	var walked := Vector3(-0.05, 0.0, 0.13)
+	await _drag_tray(guest_tray, walked)
+	assert_vector(guest_tray.global_position).is_equal_approx(walked, Vector3.ONE * 0.002)
+	assert_bool(_relay_poses(_guest, _host) > 0).is_true()
+	_same_block(guest_tray, host_tray)
+
+	# Rejoin: the host's state restores the block at the pose the manual drag left.
+	_host.wire.clear()
+	Import.send_state(host_table, 2)
+	var state_frame := {}
+	for frame in _host.wire:
+		if frame.t == "sync_game_state":
+			state_frame = frame
+	assert_bool(state_frame.is_empty()).is_false()
+	if state_frame.is_empty():
+		_main.network_manager = original
+		return
+	await Import.join(_main, state_frame.p.state.duplicate(true))
+	assert_bool(_armies.is_deployment_phase()).is_false()
+	assert_bool(_host.army_manager.is_deployment_phase()).is_false()
+	guest_tray = _single_tray(_armies)
+	host_tray = _single_tray(_host.army_manager)
+	_same_block(guest_tray, host_tray)
 	_main.network_manager = original

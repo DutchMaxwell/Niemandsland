@@ -84,13 +84,13 @@ func test_outside_the_zone_is_refused_then_the_attacker_and_the_defenders_rest_f
 	var h2 := _reg(E2EBoot.make_unit(_main, 1, "Hu2", [TRAY]))
 	await _main._solo_deploy_begin_side(true)
 	_move(h1, Vector3(0.0, 0.0, 0.0))   # the table centre: not in the 12" frame
-	_main._solo_deploy_human_done_one()
+	preload("res://test/support/coop_online_r3_facade.gd").deploy_done_one(_main)
 	assert_int(int(_main._solo_deploy_fsm["phase_left"])).override_failure_message("refused: still owes 2").is_equal(2)
 	_move(h1, Vector3(0.0, 0.0, -20.0 * INCH))   # inside the frame
-	_main._solo_deploy_human_done_one()
+	preload("res://test/support/coop_online_r3_facade.gd").deploy_done_one(_main)
 	assert_int(int(_main._solo_deploy_fsm["phase_left"])).is_equal(1)
 	_move(h2, Vector3(20.0 * INCH, 0.0, -20.0 * INCH))
-	_main._solo_deploy_human_done_one()
+	preload("res://test/support/coop_online_r3_facade.gd").deploy_done_one(_main)
 	var down: Array = ai.filter(func(u: GameUnit) -> bool: return _on_table(u))
 	assert_int(down.size()).override_failure_message("the defender's rest follows: all 5 stand").is_equal(5)
 	assert_bool(_main._solo_deploy_fsm.has("phases")).is_false()
@@ -111,10 +111,10 @@ func test_a_phase_gate_refuses_a_spot_beside_an_enemy_base_for_that_phase_only()
 			base = _main.solo_controller.unit_centre(u)
 			break
 	_move(h1, base + Vector3(4.0 * INCH, 0.0, 0.0))   # 4" from a defender base: inside the zone, inside the gate
-	_main._solo_deploy_human_done_one()
+	preload("res://test/support/coop_online_r3_facade.gd").deploy_done_one(_main)
 	assert_int(int(_main._solo_deploy_fsm["phase_left"])).override_failure_message("refused: still owes 2").is_equal(2)
 	_move(h1, Vector3(33.0 * INCH, 0.0, -20.0 * INCH))   # far from every enemy base
-	_main._solo_deploy_human_done_one()
+	preload("res://test/support/coop_online_r3_facade.gd").deploy_done_one(_main)
 	assert_int(int(_main._solo_deploy_fsm["phase_left"])).is_equal(1)
 
 

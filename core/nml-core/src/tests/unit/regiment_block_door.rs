@@ -27,7 +27,7 @@ fn table_facing(x_in: f64, z_in: f64, deg: f64) -> crate::state::State {
     let mut list = st.profiles.list.clone();
     (list[0].game_system, list[0].base_w_mm, list[0].base_d_mm) = ("aofr".into(), 25.0, 25.0);
     st.profiles = std::rc::Rc::new(crate::state::Profiles { list, index: Default::default() });
-    let BlockPose { anchor, facing_rad } = pose(x_in, z_in, deg);
+    let BlockPose { anchor, facing_rad, .. } = pose(x_in, z_in, deg);
     st.regiment = vec![Some(crate::state::RegimentPose { facing_rad, anchor, frontage: 5, start_models: 10 }), None, None, None];
     st.positions[0] = vec![[0.0; 3]; 10];
     let b = crate::regiment::block(&st, 0).unwrap();
@@ -65,7 +65,7 @@ fn painted(kind: i32, cells: &[[f64; 2]], more: impl Fn(&mut PlainTerrain)) -> T
 /// The block's end pose: its frame centre at `(x, z)` inches facing `deg`, as the table sends it (the front edge).
 fn pose(x_in: f64, z_in: f64, deg: f64) -> BlockPose {
     let (s, c) = deg.to_radians().sin_cos();
-    BlockPose { anchor: [x_in * IN2M + s * BASE, 0.0, z_in * IN2M + c * BASE], facing_rad: deg.to_radians() }
+    BlockPose { anchor: [x_in * IN2M + s * BASE, 0.0, z_in * IN2M + c * BASE], facing_rad: deg.to_radians(), ranks: None, walk: None }
 }
 
 fn go(st: &crate::state::State, t: &Terrain, epoch: u32, mode: i64, placed: Vec<[f64; 3]>, to: BlockPose) -> Check {

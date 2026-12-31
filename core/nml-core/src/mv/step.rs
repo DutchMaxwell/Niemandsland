@@ -21,8 +21,8 @@
 //! empty on such a corpus and the route then bends only around Impassable CELLS
 //! — the caller says so out loud rather than pretending the board is clear.
 
-use std::sync::atomic::{AtomicBool, Ordering};
 
+use crate::activation::start_step;
 use crate::geom::{self, V3};
 use crate::sim::{acting_rules, ignores_difficult};
 use crate::state::State;
@@ -41,6 +41,8 @@ use super::close_route::Toll;
 use super::entry::plan_unit_step_call;
 use super::geom2::{self as g2, V2};
 use super::io::{CallOpts, MoveCall};
+
+mod way;
 
 /// `SoloController.BOUNDS_MARGIN_M` :16 — models stay a hair inside the edge.
 const BOUNDS_MARGIN_M: f64 = 0.02;
@@ -92,14 +94,41 @@ pub const EPOCH_114_REVIVE_COHERENCY: u32 = 114;
 /// The pile-in's allowance (GF / AoF 3.6 Charge Moves), inches.
 pub const PILE_IN_MAX_IN: f64 = 3.0;
 
-/// Test-only knob: forces the S6 gate-collapse ladder below off (RED proof).
-pub static LADDER_DISABLED: AtomicBool = AtomicBool::new(false);
-/// Test-only knob: forces the S7 stall escalation below off (RED proof).
-pub static STALL_DISABLED: AtomicBool = AtomicBool::new(false);
+#[cfg(test)]
+thread_local! {
+    /// Test-only knob: forces the S6 gate-collapse ladder below off (RED proof). Per thread, since tests run beside each other.
+    static LADDER_DISABLED: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+    /// Test-only knob: forces the S7 stall escalation below off (RED proof). Per thread.
+    static STALL_DISABLED: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+}
+
+/// Whether a test on this thread has switched the S6 ladder off; never outside the test build.
+pub(crate) fn ladder_disabled() -> bool {
+    #[cfg(test)]
+    {
+        LADDER_DISABLED.get()
+    }
+    #[cfg(not(test))]
+    {
+        false
+    }
+}
+
+/// Whether a test on this thread has switched the S7 escalation off; never outside the test build.
+pub(crate) fn stall_disabled() -> bool {
+    #[cfg(test)]
+    {
+        STALL_DISABLED.get()
+    }
+    #[cfg(not(test))]
+    {
+        false
+    }
+}
 
 /// One model the charge displaces — `SoloController._moving_models` :5375 is the
 /// unit's own alive models PLUS its attached heroes', one flat list.
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Mover {
     pub unit: usize,
     pub model: usize,
@@ -122,6 +151,8 @@ pub struct Landing {
     pub arc_in: f64,
     /// `last_move_climb_in` — the largest climb any model's route paid over a container edge, 0 when none.
     pub climb_in: f64,
+    /// Climb paid per mover, in trail order. Missing entries cost zero.
+    pub climbs: Vec<f64>,
     /// `Move::crosses_dangerous` for each trail and radius, in `movers` order:
     /// did this model's ROUTE cross a DANGEROUS cell? Read off the trails at the
     /// same point the table reads them — after the distance-truth trim, BEFORE
@@ -150,6 +181,8 @@ pub struct Landing {
 /// metadata for the move door; no recorded act reads it (ADR 0002), so it has no epoch of its own.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct MoveNotes {
+    /// A marker order's granted band before any terrain cap (`way::marker_band`); the caller handed it the whole band.
+    pub marker_band_in: Option<f64>,
     /// `gate::rest_legal_cut`: fliers cut back to their first rest-legal spot (Flying clamp note).
     pub flier_cut: usize,
     /// AIG-L6 `wall_true`: models kept on their own side of a wall (`wall_kept`).
@@ -184,12 +217,15 @@ pub struct MoveNotes {
     pub dangerous_dice: i64,
     /// `last_dangerous_unstable_unit`: every counted model tests only for an Unstable ruin.
     pub unstable: bool,
-    /// AoF: Regiments: the battle-log lines of the rules a block's move applied (`mv::block`: its pivot).
-    pub lines: Vec<String>,
+    /// AoF: Regiments: the battle-log lines of the rules a block's move applied, each with the rule that spoke.
+    pub lines: Vec<(&'static str, String)>,
     /// Models the charge close-in moved to finish this landing (`MoveRules::close_charge`).
     pub closed_in: usize,
     /// A charge whose members go each their own distance (`ChargeBand::own`).
     pub own: Vec<(usize, f64)>,
+    pub models: Vec<(Mover, f64)>,
+    /// Difficult Terrain applies even when the slowest model already had less than six inches.
+    pub difficult_cap: bool,
 }
 
 /// #3090 `Move::danger_detour`'s clamp note.
@@ -236,6 +272,23 @@ pub(crate) fn toll(&self) -> Toll {
         }).then_some(self.notes.dangerous_models)
     }
 
+    /// Judge the computer's walk just like a drop. A pivot keeps the facing and loses the tiny leg with its crossing test.
+    pub fn settle_block_turn(&mut self, state: &State, declared: i64, rules_epoch: u32) -> bool {
+        let Some((u, pose)) = self.pose else { return false };
+        let to = crate::activation::BlockPose { anchor: pose.anchor, facing_rad: pose.facing_rad, ranks: None, walk: None };
+        let placed: Vec<_> = self.end.iter().copied().map(geom::to_f64).collect();
+        let Some((turn, at)) = crate::activation::block_turn::turned(state, u, declared, &placed, Some(to), rules_epoch) else { return false };
+        self.pose = Some((u, crate::state::RegimentPose { anchor: turn.anchor, ..pose }));
+        self.end = at.into_iter().map(geom::to_f32).collect();
+        self.arc_in = 0.0;
+        self.climb_in = 0.0;
+        self.trails.iter_mut().for_each(Vec::clear);
+        self.dangerous.fill(false);
+        self.notes.dangerous_models = 0;
+        self.notes.dangerous_dice = 0;
+        true
+    }
+
     /// Writes this landing into `state`: every mover at its end and, for a regiment block, the pose it ends in.
     pub fn place(&self, state: &mut State) {
         for (m, p) in self.movers.iter().zip(&self.end) {
@@ -254,6 +307,10 @@ pub(crate) fn toll(&self) -> Toll {
         left.iter().map(|m| self.movers.iter().zip(&self.end)
             .find(|(o, e)| o.unit == m.unit && geom::to_f64(**e) == now.positions[m.unit][m.model])
             .map(|(o, _)| start.positions[o.unit][o.model])).collect()
+    }
+
+    pub(crate) fn landed(&self) -> impl Iterator<Item = (Mover, [f64; 3])> + Clone + '_ {
+        self.movers.iter().zip(&self.end).map(|(m, e)| (*m, geom::to_f64(*e)))
     }
 
     pub(crate) fn spend_sidestep(&self, state: &mut State) {
@@ -289,11 +346,16 @@ pub(crate) fn toll(&self) -> Toll {
         Some(snap)
     }
 
-    /// #183: each mover's own published trail length (inches), 0 for a mover without one. A landing the close-in finished has
+    /// #183: each mover's own published trail length plus its climb (inches), 0 for a mover without one. A landing the close-in finished has
     /// spent the whole band: every model stands as close as that allows, and the trails do not know its last way.
     pub fn arcs(&self) -> Vec<f64> {
-        if self.notes.closed_in > 0 { return self.movers.iter().map(|m| self.band().of(m.unit)).collect(); }
-        (0..self.movers.len()).map(|i| self.trails.get(i).map_or(0.0, |t| g2::polyline_length(t))).collect()
+        if self.notes.closed_in > 0 {
+            let band = self.band();
+            return self.movers.iter().map(|m| band.mover(*m)).collect();
+        }
+        (0..self.movers.len()).map(|i| {
+            self.trails.get(i).map_or(0.0, |t| g2::polyline_length(t)) + self.climbs.get(i).copied().unwrap_or_default()
+        }).collect()
     }
 
     /// How far each mover has gone, the last step into contact (`snap_charge_on`) included, inches.
@@ -303,7 +365,7 @@ pub(crate) fn toll(&self) -> Toll {
     }
 
     /// The distance this landing had, member by member.
-    pub fn band(&self) -> ChargeBand { ChargeBand { far_in: self.budget_in, own: self.notes.own.clone() } }
+    pub fn band(&self) -> ChargeBand { ChargeBand { far_in: self.budget_in, own: self.notes.own.clone(), models: self.notes.models.clone() } }
 
     /// `SoloController.last_move_remaining_in` :8659-8667.
     pub fn remaining_in(&self) -> f64 {
@@ -321,17 +383,17 @@ fn pos_of(state: &State, m: Mover) -> V3 {
 
 /// `_moving_models` :5375 — own models first, then each attached hero's.
 pub(crate) fn movers_of(state: &State, u: usize) -> Vec<Mover> {
-    let mut out: Vec<Mover> =
-        (0..state.positions[u].len()).map(|model| Mover { unit: u, model }).collect();
-    for &h in state.attached[u].iter() {
-        out.extend((0..state.positions[h].len()).map(|model| Mover { unit: h, model }));
-    }
-    out
+    movers(state, u).collect()
+}
+
+pub(crate) fn movers(state: &State, u: usize) -> impl Iterator<Item = Mover> + '_ {
+    std::iter::once(u).chain(state.attached[u].iter().copied())
+        .flat_map(move |unit| (0..state.positions[unit].len()).map(move |model| Mover { unit, model }))
 }
 
 /// `SoloController.unit_centre` :8510 — the unit's OWN alive models, falling
 /// back to its attached heroes' when the hero is the sole survivor.
-fn unit_centre(state: &State, u: usize) -> V3 {
+pub(crate) fn unit_centre(state: &State, u: usize) -> V3 {
     if !state.positions[u].is_empty() {
         return geom::centre(&state.positions[u]);
     }
@@ -413,7 +475,7 @@ fn snap_per_model(&self, from: &[Mover], to: &[Mover], arcs: &[f64], band: &Char
     let low = res.iter().copied().fold(f64::INFINITY, f64::min);
     if low > crate::sim::MELEE_ENGAGE_IN { return None; }
     let stay = |snap: f64| Some((snap, [0.0; 3], vec![false; n]));
-    let bands: Vec<f64> = from.iter().map(|m| band.of(m.unit)).collect();
+    let bands: Vec<f64> = from.iter().map(|m| band.mover(*m)).collect();
     let mut open = res.clone();
     tried.into_iter().flatten().for_each(|&i| open[i] = f64::INFINITY);
     let Some(p) = snap_pick(&open, arcs, &bands).filter(|&p| near[p].1 != [0.0, 0.0]) else { return stay(-low); };
@@ -427,13 +489,15 @@ fn snap_per_model(&self, from: &[Mover], to: &[Mover], arcs: &[f64], band: &Char
     let overlap = |a: V3, ma: Mover, b: V3, mb: Mover| geom::pair_gap_m(a, radius_of(state, ma), state.shape_at(ma.unit, ma.model),
         b, radius_of(state, mb), state.shape_at(mb.unit, mb.model)) / IN2M < -SNAP_OVERLAP_TOL_IN;
     let step_in = geom::length(delta) as f64 / IN2M;
+    let gone = |i: usize| arcs.get(i).copied().unwrap_or(0.0);
+    let first: Vec<f64> = from.iter().map(|m| start_step::own_of(state, acting, m.unit, rules_epoch)).collect();
     loop {
         let end = |i: usize, mv: &[bool]| if mv[i] { geom::add(at(i), delta) } else { at(i) };
-        let crosses = |i: usize, mv: &[bool]| mv[i] && t.is_some_and(|t| contact_over_difficult_cap(state, t,
-            MoveRules { rules_epoch }.mover_rules(state, acting, &from[i]), from[i], at(i), geom::add(at(i), delta), rules_epoch));
+        let crosses = |i: usize, mv: &[bool]| mv[i] && t.is_some_and(|t| start_step::used_up(at(i), geom::add(at(i), delta), first[i] - gone(i), step_in)
+            .is_some_and(|from_m| contact_over_difficult_cap(state, t, MoveRules { rules_epoch }.mover_rules(state, acting, &from[i]), from[i], from_m, geom::add(at(i), delta), rules_epoch)));
         let touched = (0..n).any(|i| crosses(i, &moving));
-        let own_over = |i: usize| arcs.get(i).copied().unwrap_or(0.0) + step_in > DIFFICULT_MOVE_CAP_IN + eps;
-        let over = touched && (0..n).any(|j| if moving[j] { own_over(j) } else { arcs.get(j).copied().unwrap_or(0.0) > DIFFICULT_MOVE_CAP_IN + eps });
+        let own_over = |i: usize| gone(i) + step_in > DIFFICULT_MOVE_CAP_IN + first[i] + eps;
+        let over = touched && (0..n).any(|j| if moving[j] { own_over(j) } else { gone(j) > DIFFICULT_MOVE_CAP_IN + first[j] + eps });
         let over_cap = |i: usize| over && crosses(i, &moving);
         let drop = (0..n).find(|&i| i != p && moving[i] && over_cap(i))
             .or_else(|| (0..n).find(|&i| touched && moving[i] && own_over(i)))
@@ -558,7 +622,7 @@ pub fn aircraft_landing(state: &State, u: usize, heading: V2, move_in: f64, half
     };
     let arc_in = starts.iter().zip(&end).map(|(&a, &b)| f64::from(geom::length(geom::sub(b, a))) / IN2M).fold(0.0, f64::max);
     Landing { sidestep_spent: false, shorten_covered: false, dangerous: vec![false; movers.len()], trails: Vec::new(),
-        movers, end, budget_in: move_in, arc_in, climb_in: 0.0, call: None, charge_cut: false, notes: MoveNotes::default(), pose: None, hit: None }
+        movers, end, budget_in: move_in, arc_in, climb_in: 0.0, climbs: vec![], call: None, charge_cut: false, notes: MoveNotes::default(), pose: None, hit: None }
 }
 
 /// `MoveIntent.plan_unit_move` move_intent.gd:49 — anchor, clamp, rigid delta.
@@ -731,6 +795,8 @@ fn spacing_zones(
 /// these too — only `allow_contact` tells `build_call` which move it is.
 #[derive(Clone)]
 struct Move<'a> {
+    /// Individual walk limits in mover order, empty where the common route fits everyone.
+    limits: &'a [f64],
     rules_epoch: u32,
     state: &'a State,
     t: &'a Terrain,
@@ -743,6 +809,8 @@ struct Move<'a> {
     pos: Vec<V3>,
     /// `_charge_move`'s aim, already bounds-clamped.
     goal: V3,
+    /// The way to a marker goal (`way`); `None` everywhere else, and the move aims at `goal` itself.
+    way: Option<way::Way>,
     /// `_move_base_radius_m(_moving_models(unit))` :5195.
     own_r_m: f64,
     avoid_dang: bool,
@@ -976,6 +1044,9 @@ pub(crate) fn walked_landing(state: &State, si: usize, t: &Terrain, legs: &[Vec<
         budget_in,
         arc_in: walks.iter().map(|w| w.0).fold(0.0, f64::max),
         climb_in: walks.iter().map(|w| w.1).fold(0.0, f64::max),
+        climbs: if rule_on(rules_epoch, crate::acts::PENDING_EPOCH_CHARGE_CLIMB) && walks.iter().any(|w| w.1 > 0.0) {
+            walks.iter().map(|w| w.1).collect()
+        } else { vec![] },
         dangerous: inch.iter().enumerate().map(|(i, own)| {
             let r = radius_of(state, movers[i]);
             let crosses = |class: fn(i32) -> bool| own.iter().any(|leg| leg_crosses(leg, r, t, class, rules_epoch));
@@ -1117,8 +1188,8 @@ fn build_call(&self, delta_world: V3, reach_in: f64, avoid_diff: bool, avoid_dan
             difficult_debuff: diff_debuff,
             // rules 3.6: ruin ground is Unstable, but a Flying unit flies over it — no ruin price.
             unstable_danger: rule_on(self.rules_epoch, EPOCH_73_V36) && !self.flying && !self.open[1],
-            // where it holds only some of the members, `any_slowed` reads whose way it is
-            difficult_cap_in: if self.ignores_difficult || self.some_stride() {
+            // where it holds only some of the members, or only a part of the way, `any_slowed` reads whose way it is
+            difficult_cap_in: if self.ignores_difficult || self.some_stride() || (0..self.movers.len()).any(|i| self.first_in(i) > 0.0) {
                 None
             } else {
                 Some(DIFFICULT_MOVE_CAP_IN)
@@ -1152,13 +1223,17 @@ fn plan_once(
 ) -> (Vec<V2>, Vec<Vec<V2>>, Option<MoveCall>) {
     let (state, t) = (self.state, self.t);
     let mpos: Vec<V2> = self.movers.iter().map(|m| t.to_inch(pos_of(state, *m))).collect();
-    let delta =
-        clamp_delta_to_bounds(&self.pos, plan_unit_move(&self.pos, self.goal, reach_in), self.half);
+    let aim = self.aim(reach_in, avoid_diff, avoid_dang);
+    let delta = clamp_delta_to_bounds(&self.pos, plan_unit_move(&self.pos, aim, reach_in), self.half);
     if delta == [0.0, 0.0, 0.0] {
         let trails = mpos.iter().map(|p| vec![*p, *p]).collect();
         return (mpos, trails, None);
     }
-    let call = self.build_call(delta, reach_in, avoid_diff, avoid_dang);
+    let mut call = self.build_call(delta, reach_in, avoid_diff, avoid_dang);
+    if self.way_for(avoid_diff, avoid_dang).is_some() {
+        // the point aimed at may lie round a corner: the route to it has the band, not the straight length
+        call.opts.charge_allowance = Some(reach_in);
+    }
     match plan_unit_step_call(&call, self.fast_planner, self.guard) {
         Ok(p) => {
             // :6288-6296 — the world trail always ends where the model ends, and
@@ -1215,9 +1290,14 @@ fn world_endpoints(&self, planned: &[V2]) -> Vec<V3> {
     }).collect()
 }
 
+fn limit_in(&self, i: usize, reach_in: f64) -> f64 {
+    self.limits.get(i).map_or(reach_in, |&cap| reach_in.min(cap))
+}
+
 /// Trim in the table's world frame and retain both inch and world endpoints.
 /// The historical inch cut remains unchanged before epoch 6.
-fn trim_to_band(&self, leg: &mut Vec<V2>, reach_in: f64) -> Option<(V2, V2)> {
+fn trim_to_band(&self, i: usize, leg: &mut Vec<V2>, reach_in: f64) -> Option<(V2, V2)> {
+    let reach_in = self.limit_in(i, reach_in);
     if rule_on(self.rules_epoch, EPOCH_6_TABLE_RULES) {
         let board = self.t.board_in();
         let world: Vec<V2> = leg.iter()
@@ -1260,8 +1340,33 @@ fn some_stride(&self) -> bool {
     !self.ignores_difficult && (0..self.movers.len()).any(|i| self.himself(i, &["Flying", "Strider"]))
 }
 
+/// The inches mover `i` rolled at the start: a move of its own, so Difficult Terrain limits only what follows (`start_step`).
+fn first_in(&self, i: usize) -> f64 {
+    self.movers.get(i).map_or(0.0, |m| start_step::own_of(self.state, self.si, m.unit, self.rules_epoch))
+}
+
+/// How far the unit goes together where Difficult Terrain holds it: 6" and what each of its models rolled.
+fn cap_in(&self) -> f64 {
+    DIFFICULT_MOVE_CAP_IN + (0..self.movers.len()).map(|i| self.first_in(i)).reduce(f64::min).unwrap_or(0.0)
+}
+
+/// `leg` from where the rolled inches of mover `i` are walked, a climb paid as `gate_caps` pays it.
+fn after_start<'a>(&self, i: usize, leg: &'a [V2]) -> std::borrow::Cow<'a, [V2]> {
+    let first = self.first_in(i);
+    if first <= 0.0 { return leg.into(); }
+    let (ledges, board) = (self.world_ledges(), self.t.board_in());
+    let narrow = |way: &[[f64; 2]]| way.iter().map(|p| p.map(|v| v as f32)).collect::<Vec<V2>>();
+    let paid = |way: &[[f64; 2]]| {
+        let world: Vec<V2> = narrow(way).into_iter().map(|p| super::gate::to_world_f32(p, board)).collect();
+        Self::priced_len_m(&world, &ledges) / IN2M
+    };
+    let wide: Vec<[f64; 2]> = leg.iter().map(|p| p.map(f64::from)).collect();
+    narrow(&start_step::after(&wide, first, paid)).into()
+}
+
 /// Does mover `i` on the way `leg` enter Difficult Terrain that holds him? A joined member who only stands in it has moved through nothing.
 fn slows(&self, i: usize, leg: &[V2], r: f64) -> bool {
+    let leg = &*self.after_start(i, leg);
     !self.ignores_difficult && leg_crosses(leg, r, self.t, terrain::is_difficult, self.rules_epoch) && !self.himself(i, &["Flying", "Strider"])
         && !(g2::polyline_length(leg) <= STANDS_IN && crate::model_allowance::by_member(self.state, self.si, self.rules_epoch))
 }
@@ -1272,7 +1377,7 @@ fn any_slowed(&self, trails: &[Vec<V2>], radii_m: &[f64]) -> bool {
 
 /// #183 `Move::charge_band_in`: the model's band — the granted reach, 6" when its own route entered difficult (p.11).
 fn charge_band_in(&self, i: usize, leg: &[V2], r: f64, reach_in: f64) -> f64 {
-    if self.slows(i, leg, r) { reach_in.min(DIFFICULT_MOVE_CAP_IN) } else { reach_in }
+    if self.slows(i, leg, r) { reach_in.min(DIFFICULT_MOVE_CAP_IN + self.first_in(i)) } else { reach_in }
 }
 
 fn gate_caps(&self, trails: &[Vec<V2>], radii_m: &[f64], reach_in: f64) -> Vec<f64> {
@@ -1282,9 +1387,9 @@ fn gate_caps(&self, trails: &[Vec<V2>], radii_m: &[f64], reach_in: f64) -> Vec<f
         .enumerate()
         .map(|(i, leg)| {
             let r = radii_m.get(i).copied().unwrap_or(0.0);
-            let mut budget = reach_in;
+            let mut budget = self.limit_in(i, reach_in);
             if self.slows(i, leg, r) {
-                budget = budget.min(DIFFICULT_MOVE_CAP_IN);
+                budget = budget.min(DIFFICULT_MOVE_CAP_IN + self.first_in(i));
             }
             // `Move::gate_caps` measures the routed world trail, then
             // converts that length to inches before computing the remainder.
@@ -1334,7 +1439,7 @@ fn end_clear(&self, starts: &[V2], radii_m: &[f64], band_in: f64, trails: &mut [
         let climb: f64 = way.windows(2).map(|w| ledge_cost(w[0], w[1], &ledges)).sum();
         g2::polyline_length(way) + climb <= band_in + OVERLAP_EPS_M / IN2M && round(way, i)
             && !way.windows(2).any(|leg| walls.iter().any(|w| super::cost::wall_blocks(leg[0], leg[1], w[0], w[1], clearance)))
-            && (band_in <= DIFFICULT_MOVE_CAP_IN || slow(&trails[i], i) || !slow(way, i))
+            && (band_in <= self.cap_in() || slow(&trails[i], i) || !slow(way, i))
             && (self.crosses_dangerous(i, &trails[i], radii_m[i]) || !self.crosses_dangerous(i, way, radii_m[i]))
     });
     // May model `i` of the placement `at` end there?
@@ -1475,7 +1580,7 @@ fn execute(&self, band_in: f64, mut avoid_diff: bool, radii_m: &[f64]) -> Landin
     if !self.ignores_difficult
         && (self.any_slowed(&trails, radii_m) || self.difficult_debuff())
     {
-        reach = band_in.min(DIFFICULT_MOVE_CAP_IN);
+        reach = band_in.min(self.cap_in());
         capped = true;
         let re = self.plan_once(reach, false, self.avoid_dang);
         planned = re.0;
@@ -1496,7 +1601,8 @@ fn execute(&self, band_in: f64, mut avoid_diff: bool, radii_m: &[f64]) -> Landin
             return self.goal_notes(land, band_in);
         }
     }
-    let land = self.execute_from(band_in, avoid_diff, radii_m, (reach, planned, trails, call));
+    let mut land = self.execute_from(band_in, avoid_diff, radii_m, (reach, planned, trails, call));
+    land.notes.difficult_cap = capped;
     self.goal_notes(land, band_in)
 }
 
@@ -1571,12 +1677,13 @@ fn rigid_sweep_dangerous(&self, goal: V3, reach_in: f64, radii_m: &[f64]) -> usi
 fn danger_detour(&self, band_in: f64, reach: f64, avoid_diff: bool, check_diff: bool, radii_m: &[f64])
     -> Option<(Self, f64, (Vec<V2>, Vec<Vec<V2>>, Option<MoveCall>), f64)> {
     let clean = |tr: &[Vec<V2>]| !self.any_dangerous(tr, radii_m) && !(check_diff && self.any_slowed(tr, radii_m));
-    let d = clamp_delta_to_bounds(&self.pos, plan_unit_move(&self.pos, self.goal, band_in), self.half);
+    let aim = self.aim(reach, avoid_diff, true);
+    let d = clamp_delta_to_bounds(&self.pos, plan_unit_move(&self.pos, aim, band_in), self.half);
     let (sx, sz) = (-d[2], d[0]); // Vector2(-delta.z, delta.x).normalized(), f32 like the table's
     let lensq = sx * sx + sz * sz;
     let shift = |k: f64| {
         let (s, side) = ((k * IN2M) as f32, [sx / lensq.sqrt(), sz / lensq.sqrt()]);
-        [self.goal[0] + side[0] * s, self.goal[1], self.goal[2] + side[1] * s]
+        [aim[0] + side[0] * s, aim[1], aim[2] + side[1] * s]
     };
     // crossers * 1000 + list index, as the table's `ranked`: fewest crossers first, ties in list order.
     let mut ranked: Vec<usize> = if lensq == 0.0 { Vec::new() } else {
@@ -1586,7 +1693,7 @@ fn danger_detour(&self, band_in: f64, reach: f64, avoid_diff: bool, check_diff: 
     ranked.sort_unstable();
     for key in ranked.into_iter().take(DANGER_SIDESTEP_PLANS) {
         let goal = shift(DANGER_SIDESTEP_IN[key % 1000]);
-        let shifted = Self { goal, ..self.clone() };
+        let shifted = Self { goal, way: None, ..self.clone() };
         let plan = shifted.plan_once(reach, avoid_diff, true);
         if clean(&plan.1) {
             return Some((shifted, reach, plan, DANGER_SIDESTEP_IN[key % 1000]));
@@ -1595,7 +1702,7 @@ fn danger_detour(&self, band_in: f64, reach: f64, avoid_diff: bool, check_diff: 
     let dice = self.wounds_now();
     let mut steps = 1.0f64;
     while reach - steps * DANGER_STOP_STEP_IN >= DANGER_STOP_STEP_IN
-        && self.rigid_sweep_dangerous(self.goal, reach - steps * DANGER_STOP_STEP_IN, radii_m) > 0
+        && self.rigid_sweep_dangerous(aim, reach - steps * DANGER_STOP_STEP_IN, radii_m) > 0
     {
         steps += 1.0;
     }
@@ -1625,7 +1732,7 @@ fn execute_from(&self, band_in: f64, mut avoid_diff: bool, radii_m: &[f64],
     // whenever that branch fired). A route hemmed in by its own avoided cells
     // can collapse to a token step; going THROUGH is always legal (p.11 caps
     // it, p.12 tests it) — try it before conceding to the gate-collapse ladder.
-    if !STALL_DISABLED.load(Ordering::Relaxed)
+    if !stall_disabled()
         && !self.allow_contact
         && (avoid_diff || avoid_dang)
         && achieved_in(&starts, &planned) < reach * 0.25
@@ -1635,7 +1742,7 @@ fn execute_from(&self, band_in: f64, mut avoid_diff: bool, radii_m: &[f64],
         if !self.ignores_difficult
             && (self.any_slowed(&t2, radii_m) || self.difficult_debuff())
         {
-            r2 = band_in.min(DIFFICULT_MOVE_CAP_IN);
+            r2 = band_in.min(self.cap_in());
             (p2, t2, c2) = self.plan_once(r2, false, false);
         }
         if achieved_in(&starts, &p2) > achieved_in(&starts, &planned) + 0.01 / IN2M {
@@ -1652,7 +1759,7 @@ fn execute_from(&self, band_in: f64, mut avoid_diff: bool, radii_m: &[f64],
     let mut dangerous: Vec<bool> = Vec::with_capacity(trails.len());
     let mut planned_world = self.world_endpoints(&planned);
     for (i, leg) in trails.iter_mut().enumerate() {
-        if let Some((fin, world)) = self.trim_to_band(leg, budget_in) {
+        if let Some((fin, world)) = self.trim_to_band(i, leg, budget_in) {
             if i < planned.len() {
                 planned[i] = fin;
                 planned_world[i] = [world[0], self.pos[i][1], world[1]];
@@ -1735,10 +1842,10 @@ fn execute_from(&self, band_in: f64, mut avoid_diff: bool, radii_m: &[f64],
         // EPOCH_133_REGROUP_BEST_EFFORT (GF / AoF 3.6 p.12): a Regroup pull IS the unit's move; the planner never ran
         // on the zero delta, so `trails` held only zero-length start legs. Read each pull segment with the move's own
         // Difficult check and cap the whole regroup band at 6" when any pull enters Difficult terrain.
-        if regroup_133 && !self.ignores_difficult && budget_in > DIFFICULT_MOVE_CAP_IN {
+        if regroup_133 && !self.ignores_difficult && budget_in > self.cap_in() {
             let pulls: Vec<Vec<V2>> = starts.iter().zip(&fixed).map(|(&a, &b)| vec![a, b]).collect();
             if self.any_slowed(&pulls, radii_m) {
-                budget_in = budget_in.min(DIFFICULT_MOVE_CAP_IN);
+                budget_in = budget_in.min(self.cap_in());
                 let caps = self.gate_caps(&trails, radii_m, budget_in);
                 fixed = super::gate::finalize_placement(
                     &planned,
@@ -1758,8 +1865,8 @@ fn execute_from(&self, band_in: f64, mut avoid_diff: bool, radii_m: &[f64],
         let mut best_ach = achieved_in(&starts, &planned);
         let mut best_coherent = super::gate::coherent_placement(&planned, &radii_in, flags);
         let start_coherent = super::gate::coherent_placement(&starts, &radii_in, flags);
-        let goal_gap_in = g2::distance_to(super::centroid(&starts), t.to_inch(self.goal));
-        if !self.allow_contact && !LADDER_DISABLED.load(Ordering::Relaxed)
+        let goal_gap_in = g2::distance_to(super::centroid(&starts), t.to_inch(self.aim(budget_in, avoid_diff, avoid_dang)));
+        if !self.allow_contact && !ladder_disabled()
             && rescue_should_fire(
                 best_ach, planned_in, best_coherent, start_coherent, goal_gap_in, budget_in,
             )
@@ -1771,7 +1878,7 @@ fn execute_from(&self, band_in: f64, mut avoid_diff: bool, radii_m: &[f64],
                 let (mut p3, mut t3, c3) = self.plan_once(r3, avoid_diff, avoid_dang);
                 let mut world3 = self.world_endpoints(&p3);
                 for (i, leg) in t3.iter_mut().enumerate() {
-                    if let Some((fin, world)) = self.trim_to_band(leg, r3) {
+                    if let Some((fin, world)) = self.trim_to_band(i, leg, r3) {
                         if i < p3.len() {
                             p3[i] = fin;
                             world3[i] = [world[0], self.pos[i][1], world[1]];
@@ -1804,7 +1911,7 @@ fn execute_from(&self, band_in: f64, mut avoid_diff: bool, radii_m: &[f64],
             // test for a move it never made.
             if rule_on(self.rules_epoch, EPOCH_6_TABLE_RULES) && !best_coherent && start_coherent {
                 return Landing { sidestep_spent: false, shorten_covered: true, budget_in: 0.0,
-                    movers: self.movers.clone(), end: self.pos.clone(), arc_in: 0.0, climb_in: 0.0,
+                    movers: self.movers.clone(), end: self.pos.clone(), arc_in: 0.0, climb_in: 0.0, climbs: vec![],
                     dangerous: vec![false; self.movers.len()], trails: Vec::new(), call: best_call, charge_cut: false, notes, pose: None, hit: None };
             }
             if best_reach < budget_in && rule_on(self.rules_epoch, crate::acts::EPOCH_199_MARK_GRANTS) { notes.shortened_from = Some(budget_in); }
@@ -1819,7 +1926,8 @@ fn execute_from(&self, band_in: f64, mut avoid_diff: bool, radii_m: &[f64],
         {
             sidestep_spent = !big; // the table spends the attempt even if no candidate wins
             let anchor = geom::div(self.pos.iter().fold([0.0; 3], |a, p| geom::add(a, *p)), self.pos.len() as f64);
-            let to_goal = [self.goal[0] - anchor[0], self.goal[2] - anchor[2]];
+            let aim = self.aim(granted_reach, avoid_diff, avoid_dang);
+            let to_goal = [aim[0] - anchor[0], aim[2] - anchor[2]];
             if g2::length(to_goal) > 0.001 {
                 let compare = flags; // the ladder already carries this unit's chain
                 let mut best_ach = achieved_in(&starts, &planned);
@@ -1832,11 +1940,11 @@ fn execute_from(&self, band_in: f64, mut avoid_diff: bool, radii_m: &[f64],
                         let rotated = [to_goal[0] * cos - to_goal[1] * sin,
                             to_goal[0] * sin + to_goal[1] * cos];
                         let trial = Self { goal: clamp_to_bounds([anchor[0] + rotated[0],
-                            self.goal[1], anchor[2] + rotated[1]], self.half), ..self.clone() };
+                            aim[1], anchor[2] + rotated[1]], self.half), way: None, ..self.clone() };
                         let (mut p4, mut t4, c4) = trial.plan_once(granted_reach, avoid_diff, avoid_dang);
                         let mut world4 = self.world_endpoints(&p4);
                         for (i, leg) in t4.iter_mut().enumerate() {
-                            if let Some((fin, world)) = self.trim_to_band(leg, granted_reach) {
+                            if let Some((fin, world)) = self.trim_to_band(i, leg, granted_reach) {
                                 p4[i] = fin;
                                 world4[i] = [world[0], self.pos[i][1], world[1]];
                             }
@@ -1866,6 +1974,7 @@ fn execute_from(&self, band_in: f64, mut avoid_diff: bool, radii_m: &[f64],
     }
     let (walls, ledges) = self.walls_and_ledges();
     let mut climb_in = 0.0f64;
+    let mut climbs = Vec::new();
     // The retrace and the AIG-L6/L6b wall truth (`wall_true`) as one step, so the #183 cap can
     // re-run it on a shortened end. Returns the published polyline, the end it lands on and whether a container cut it.
     let wall_true = |leg: &[V2], i: usize, gated: V2| -> (Vec<V2>, V2, bool) {
@@ -1957,8 +2066,8 @@ fn execute_from(&self, band_in: f64, mut avoid_diff: bool, radii_m: &[f64],
                 let step = super::cost::StepOpts::new(*clearance, if self.through_units() { &[] } else { zones });
                 if priced(&bounded) <= budget_in
                     && !bounded.windows(2).any(|s| super::cost::step_blocked(s[0], s[1], &walls, &step))
-                    && (self.ignores_difficult || budget_in <= DIFFICULT_MOVE_CAP_IN
-                        || !leg_crosses(&bounded, r, t, terrain::is_difficult, self.rules_epoch)) {
+                    && (self.ignores_difficult || budget_in <= self.cap_in()
+                        || !leg_crosses(&self.after_start(i, &bounded), r, t, terrain::is_difficult, self.rules_epoch)) {
                     tr = bounded;
                 }
             }
@@ -1972,6 +2081,10 @@ fn execute_from(&self, band_in: f64, mut avoid_diff: bool, radii_m: &[f64],
         let climb: f64 = leg.windows(2).map(|w| ledge_cost(w[0], w[1], &ledges)).sum();
         arc_in = arc_in.max(g2::polyline_length(leg) + climb);
         climb_in = climb_in.max(climb);
+        if climb > 0.0 && rule_on(self.rules_epoch, crate::acts::PENDING_EPOCH_CHARGE_CLIMB) {
+            climbs.resize(i + 1, 0.0);
+            climbs[i] = climb;
+        }
     }
     if cap && planned.len() > 1 {
         let shapes: Vec<_> = self.movers.iter().map(|m| state.shape_at(m.unit, m.model)).collect();
@@ -2022,7 +2135,7 @@ fn execute_from(&self, band_in: f64, mut avoid_diff: bool, radii_m: &[f64],
         })
         .collect();
     Landing { sidestep_spent, shorten_covered: !self.allow_contact && rule_on(self.rules_epoch, EPOCH_6_TABLE_RULES),
-        movers: self.movers.clone(), end, budget_in, arc_in, climb_in, dangerous, trails, call, charge_cut, notes, pose: None, hit: None }
+        movers: self.movers.clone(), end, budget_in, arc_in, climb_in, climbs, dangerous, trails, call, charge_cut, notes, pose: None, hit: None }
 }
 }
 
@@ -2165,8 +2278,10 @@ fn way_enters_difficult(state: &State, t: &Terrain, acting: usize, m: Mover, gon
     rules_epoch: u32) -> bool {
     if !rule_on(rules_epoch, crate::acts::PENDING_EPOCH_DIFFICULT_CHARGE_CONTACT) || gone_in <= STANDS_IN
         || ignores_difficult(state, acting, rules_epoch) || !t.is_valid() { return false; }
-    let (from_m, to_m) = (geom::to_f32(from), geom::to_f32(to));
-    let r = radius_of(state, m);
+    let (to_m, r) = (geom::to_f32(to), radius_of(state, m));
+    // the rolled inches are a move of their own: only what follows them is held to the cap
+    let first = start_step::own_of(state, state.attached_to[m.unit].unwrap_or(m.unit), m.unit, rules_epoch);
+    let Some(from_m) = start_step::used_up(geom::to_f32(from), to_m, first, gone_in) else { return false };
     terrain::base_in_terrain(to_m, r, t, terrain::is_difficult)
         || leg_crosses(&[t.to_inch(from_m), t.to_inch(to_m)], r, t, terrain::is_difficult, rules_epoch)
 }
@@ -2234,7 +2349,7 @@ pub(crate) fn charge_close_in_state(self, state: &mut State, start: &State, t: &
         else { from.iter().map(|m| state.positions[m.unit][m.model]).collect() };
     let (mut band, gone) = (band.into(), (0..from.len()).map(|i| arcs.get(i).copied().unwrap_or(f64::INFINITY)).collect::<Vec<_>>());
     if from.iter().enumerate().any(|(i, m)| way_enters_difficult(state, t, self.mover_rules(state, si, m), *m, gone[i], origin[i], state.positions[m.unit][m.model], self.rules_epoch)) {
-        band = band.within(super::close_in::DIFFICULT_CAP_IN);
+        band = band.held(state, si, self.rules_epoch);
     }
     self.close_in_or_held(state, t, (si, ti), (&origin, &gone, lined), &band, hero_attach, toll)
 }
@@ -2246,13 +2361,14 @@ pub(crate) fn charge_close_in_state(self, state: &mut State, start: &State, t: &
 #[allow(clippy::too_many_arguments)]
 fn close_in_or_held(self, state: &mut State, t: &Terrain, (si, ti): (usize, usize), (origin, gone, lined): (&[[f64; 3]], &[f64], bool),
     band: &ChargeBand, hero_attach: bool, toll: Toll) -> usize {
-    let (mut from, mut to, cap) = (movers_of(state, si), movers_of(state, ti), super::close_in::DIFFICULT_CAP_IN);
+    let (mut from, mut to, caps) = (movers_of(state, si), movers_of(state, ti), start_step::caps(state, si, self.rules_epoch));
+    let over = |(m, gone): (&Mover, &f64)| caps.iter().any(|c| c.0 == m.unit && *gone > c.1 + STANDS_IN);
     if !hero_attach { from.retain(|m| m.unit == si); to.retain(|m| m.unit == ti); }
     let run = |end: &mut State, band: &ChargeBand| {
-        let left = |(m, gone): (&Mover, &f64)| if lined { band.of(m.unit) } else { (band.of(m.unit) - gone).max(0.0) };
-        self.charge_close_in_from(end, t, si, ti, origin.to_vec(), from.iter().zip(gone).map(left).collect(), band.far_in, hero_attach, toll)
+        let left = |(m, gone): (&Mover, &f64)| if lined { band.mover(*m) } else { (band.mover(*m) - gone).max(0.0) };
+        self.charge_close_in_from(end, t, si, ti, origin.to_vec(), from.iter().zip(gone).map(left).collect(), band, hero_attach, toll)
     };
-    if !rule_on(self.rules_epoch, crate::acts::PENDING_EPOCH_DIFFICULT_CHARGE_CONTACT) || band.far_in <= cap || gone.iter().any(|g| *g > cap + STANDS_IN) {
+    if !rule_on(self.rules_epoch, crate::acts::PENDING_EPOCH_DIFFICULT_CHARGE_CONTACT) || band.is_held(state, si, self.rules_epoch) || from.iter().zip(gone).any(over) {
         return run(state, band);
     }
     let mut held = state.clone();
@@ -2266,8 +2382,9 @@ fn close_in_or_held(self, state: &mut State, t: &Terrain, (si, ti): (usize, usiz
         .map(|((_, p), _)| geom::to_f32(*p)).collect();
     let foes: Vec<V3> = to.iter().map(|m| pos_of(state, *m)).collect();
     let bases = [&from, &to].map(|u| u.iter().map(|m| radius_of(state, *m)).fold(0.0, f64::max));
+    let cap = caps.iter().map(|c| c.1).fold(0.0, f64::max);
     if missing.is_empty() || !t.within_reach(&missing, &foes, cap * IN2M, bases, terrain::is_difficult) { return n; }
-    let (k, second) = (run(&mut held, &band.within(cap)), gaps(&held));
+    let (k, second) = (run(&mut held, &band.held(state, si, self.rules_epoch)), gaps(&held));
     let touching = |gaps: &[f64]| gaps.iter().filter(|gap| **gap <= reach).count();
     let closer = first.iter().zip(&second).all(|(a, b)| *b <= a + STANDS_IN) && first.iter().zip(&second).any(|(a, b)| *b < a - STANDS_IN);
     if touching(&second) < touching(&first) || touching(&second) == touching(&first) && !closer { return n; }
@@ -2301,23 +2418,24 @@ fn passages(self, state: &State, si: usize, movers: &[Mover], held: bool) -> Vec
         let at = self.mover_rules(state, si, m);
         let has = |rule: &str| acting_rules(state, at, self.rules_epoch).iter().any(|r| r == rule);
         let flying = has("Flying");
-        super::close_in::Passage { flying, units: crosses && (flying || has("Traversal")), difficult_ok: held || ignores_difficult(state, at, self.rules_epoch) }
+        let difficult_in = if held || ignores_difficult(state, at, self.rules_epoch) { f64::INFINITY } else { start_step::own_of(state, si, m.unit, self.rules_epoch) };
+        super::close_in::Passage { flying, units: crosses && (flying || has("Traversal")), difficult_in }
     }).collect()
 }
 
 /// `charge_close_in_state` with the origins (WORLD metres, movers order) and the allowances (inches) given - what the table's
-/// door (`close_in::table_charge_close_in`) hands in from its own move paths; `band_in` = the charge's granted band (6" or
-/// less means the unit is already held to the Difficult cap). Returns the models moved.
+/// door (`close_in::table_charge_close_in`) hands in from its own move paths; `band` = the charge's granted band (one that `is_held`
+/// means the unit is already held to the Difficult cap). Returns the models moved.
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn charge_close_in_from(self, state: &mut State, t: &Terrain, si: usize, ti: usize, origin: Vec<[f64; 3]>,
-    budget: Vec<f64>, band_in: f64, hero_attach: bool, toll: Toll) -> usize {
+    budget: Vec<f64>, band: impl Into<ChargeBand>, hero_attach: bool, toll: Toll) -> usize {
     if !rule_on(self.rules_epoch, EPOCH_113_CHARGE_CLOSE_IN) || !t.is_valid() { return 0; }
     if super::block::closes_as_block(state, si, self.rules_epoch) { return 0; }
     let (mut from, mut to) = (movers_of(state, si), movers_of(state, ti));
     if !hero_attach { from.retain(|m| m.unit == si); to.retain(|m| m.unit == ti); }
     if origin.len() != from.len() || budget.len() != from.len() { return 0; }
     let n = super::close_in::CloseIn {
-        ways: self.passages(state, si, &from, band_in <= super::close_in::DIFFICULT_CAP_IN + 1e-6),
+        ways: self.passages(state, si, &from, band.into().is_held(state, si, self.rules_epoch)),
         t, movers: from.iter().map(|m| (m.unit, m.model)).collect(), foes: to.iter().map(|m| (m.unit, m.model)).collect(),
         origin, budget, chain_in: state.book(si).chain_in_at(self.rules_epoch),
         whole_base: rule_on(self.rules_epoch, crate::acts::EPOCH_199_MARK_GRANTS), toll,
@@ -2428,8 +2546,9 @@ pub fn charge_reaches_contact(self, state: &State, t: &Terrain, si: usize, ci: u
 /// uses (`fast_planner = true`, `FAST_PLANNER_GUARD`). `None` when the board or models are absent.
 pub fn charge_reach(self, state: &State, t: &Terrain, si: usize, ci: usize,
     band: impl Into<ChargeBand>, hero_attach: bool) -> Option<ChargeReach> {
+    let band = band.into();
     let (land, short, closest, failed_clauses) =
-        self.charge_eval(state, t, si, ci, &band.into(), hero_attach, true, crate::mv::FAST_PLANNER_GUARD)?;
+        self.charge_eval(state, t, si, ci, &band, hero_attach, true, crate::mv::FAST_PLANNER_GUARD)?;
     Some(ChargeReach {
         reaches: !short,
         band_in_used: land.budget_in,
@@ -2446,22 +2565,29 @@ pub fn charge_reach(self, state: &State, t: &Terrain, si: usize, ci: usize,
 fn landed_charge(self, state: &State, t: &Terrain, land: &Landing, si: usize, ci: usize) -> Option<Landing> {
     let (mut snapped, mut closed) = (land.clone(), land.clone());
     let paid = snapped.snap_charge_on(state, t, si, ci, self.rules_epoch).is_some_and(|s| s >= 0.0);
-    if paid && self.charge_allowed(state, t, &snapped) { return Some(land.clone()); }
+    if paid && !self.past_the_cap(state, t, &snapped, si) && self.charge_allowed(state, t, &snapped) { return Some(land.clone()); }
     let cap = self.cap_after_snap(state, t, &snapped, si);
     let done = self.close_charge_capped(state, t, &mut closed, si, ci, cap)
-        && closed.snap_charge_on(state, t, si, ci, self.rules_epoch).is_some_and(|s| s >= 0.0);
+        && closed.snap_charge_on(state, t, si, ci, self.rules_epoch).is_some_and(|s| s >= 0.0) && !self.past_the_cap(state, t, &closed, si);
     done.then_some(closed)
 }
 
-    fn cap_after_snap(self, state: &State, t: &Terrain, land: &Landing, si: usize) -> bool {
+/// Does Difficult ground that the way of `land` entered, its last step into contact included, hold the whole unit to 6" from 241?
+pub(crate) fn cap_after_snap(self, state: &State, t: &Terrain, land: &Landing, si: usize) -> bool {
         rule_on(self.rules_epoch, crate::acts::PENDING_EPOCH_DIFFICULT_CHARGE_CONTACT) && land.movers.iter().zip(land.gone_in(state, t)).zip(&land.end).any(|((m, gone_in), to)|
             way_enters_difficult(state, t, self.mover_rules(state, si, m), *m, gone_in, state.positions[m.unit][m.model], geom::to_f64(*to), self.rules_epoch))
     }
 
+/// Has a model of `land` gone further than the 6" such ground holds the whole unit to? The plan within them is asked then (`charge_eval`).
+fn past_the_cap(self, state: &State, t: &Terrain, land: &Landing, si: usize) -> bool {
+    let caps = start_step::caps(state, si, self.rules_epoch);
+    land.arcs().iter().zip(&land.movers).any(|(gone, m)| caps.iter().any(|c| c.0 == m.unit && *gone > c.1 + STANDS_IN)) && self.cap_after_snap(state, t, land, si)
+}
+
 /// Is this charge asked for free contact spots when its plan ends short, and for its coherency? Where the members go each their own
 /// distance, and from `PENDING_EPOCH_CHARGE_SEEKS_CONTACT` everywhere.
 fn seeks_contact(self, land: &Landing) -> bool {
-    !land.notes.own.is_empty() || rule_on(self.rules_epoch, crate::acts::PENDING_EPOCH_CHARGE_SEEKS_CONTACT)
+    !land.notes.models.is_empty() || !land.notes.own.is_empty() || rule_on(self.rules_epoch, crate::acts::PENDING_EPOCH_CHARGE_SEEKS_CONTACT)
 }
 
 /// Does the judge (`legal::move_new_illegal`) accept this charge landing? One that `seeks_contact` must also end together, unless the
@@ -2508,7 +2634,7 @@ fn charge_close_in_at(self, state: &State, t: &Terrain, land: &mut Landing, si: 
     let mut landed = state.clone();
     for (m, p) in land.movers.iter().zip(&land.end) { landed.positions[m.unit][m.model] = geom::to_f64(*p); }
     let origins: Vec<[f64; 3]> = land.movers.iter().map(|m| state.positions[m.unit][m.model]).collect();
-    let band = if capped { land.band().within(super::close_in::DIFFICULT_CAP_IN) } else { land.band() };
+    let band = if capped { land.band().held(state, si, self.rules_epoch) } else { land.band() };
     let n = self.close_in_or_held(&mut landed, t, (si, ti), (&origins, &land.gone_in(state, t), true), &band, true, toll);
     for (m, p) in land.movers.iter().zip(land.end.iter_mut()) { *p = pos_of(&landed, *m); }
     n
@@ -2547,6 +2673,7 @@ fn charge_landing(self, state: &State, t: &Terrain, si: usize, ci: usize,
 #[allow(clippy::too_many_arguments)]
 fn charge_eval(self, state: &State, t: &Terrain, si: usize, ci: usize,
     band: &ChargeBand, hero_attach: bool, fast_planner: bool, guard: i64) -> Option<(Landing, bool, f64, String)> {
+    if band.models.is_empty() && crate::model_allowance::individual(state, si, self.rules_epoch) { return None; }
     let by = |open| self.charge_by(state, t, si, ci, band, hero_attach, fast_planner, guard, open);
     let first = by([false; 2])?;
     if !first.1 || !hero_attach || !rule_on(self.rules_epoch, crate::acts::EPOCH_199_MARK_GRANTS)
@@ -2618,10 +2745,12 @@ fn charge_by(self, state: &State, t: &Terrain, si: usize, ci: usize, band: &Char
         let bases = [&movers, &tgt].map(|u| u.iter().map(|m| radius_of(state, *m)).fold(0.0, f64::max));
         !t.within_reach(&pos, &to, (cap + crate::sim::BASE_CONTACT_EPSILON_IN) * IN2M, bases, class)
     };
-    if open[0] && far(if ignores_difficult { band.far_in } else { DIFFICULT_MOVE_CAP_IN }, terrain::is_difficult)
+    let cap = start_step::caps(state, si, self.rules_epoch).iter().map(|c| c.1).fold(0.0, f64::max);
+    if open[0] && far(if ignores_difficult { band.far_in } else { cap }, terrain::is_difficult)
         || open[1] && far(band.far_in, |k| terrain::is_dangerous(k) || terrain::is_unstable(k)) { return None; }
     let (avoid_diff, avoid_dang) = (avoid_diff && !open[0], avoid_dang && !open[1]);
     let ch = Move {
+        limits: &[],
         rules_epoch: self.rules_epoch,
         state,
         t,
@@ -2630,6 +2759,7 @@ fn charge_by(self, state: &State, t: &Terrain, si: usize, ci: usize, band: &Char
         movers,
         pos,
         goal,
+        way: None,
         own_r_m,
         avoid_dang,
         flying,
@@ -2643,10 +2773,14 @@ fn charge_by(self, state: &State, t: &Terrain, si: usize, ci: usize, band: &Char
         open,
     };
     let mut land = ch.execute(band_in, avoid_diff, &radii_m);
-    // Together they go as far as the slowest member may. What a faster one has left he spends on the last steps, unless Difficult
-    // Terrain holds the whole unit.
-    if !band.own.is_empty() && land.budget_in >= band_in && (ignores_difficult || !self.cap_after_snap(state, t, &land, si)) {
-        (land.budget_in, land.notes.own) = (band.far_in, band.own.clone());
+    // After the shared approach, each base has its own distance left. Difficult ground caps each at six.
+    if !band.models.is_empty() || !band.own.is_empty() {
+        let capped = land.budget_in < band_in || land.notes.difficult_cap
+            || (!ignores_difficult && self.cap_after_snap(state, t, &land, si));
+        if !capped || !band.models.is_empty() || cap > DIFFICULT_MOVE_CAP_IN {
+            let band = if capped { band.held(state, si, self.rules_epoch) } else { band.clone() };
+            (land.budget_in, land.notes.models, land.notes.own) = (band.far_in, band.models, band.own);
+        }
     }
     let ext = if land.charge_cut { ch.external_discs() } else { Vec::new() };
     // #857. The table RE-GATES a charge whose executable corridor cannot reach
@@ -2721,8 +2855,16 @@ pub fn plain_move(
     fast_planner: bool,
     guard: i64,
 ) -> Option<Landing> {
-    super::plain_memo::run(self.rules_epoch, state, t, si, dest, band_in, hero_attach, fast_planner, guard, || {
-        self.plain_move_fresh(state, t, si, dest, band_in, hero_attach, fast_planner, guard, false)
+    self.plain_move_with_limits(state, t, si, dest, band_in, hero_attach, fast_planner, guard, &[])
+}
+
+#[allow(clippy::too_many_arguments)]
+pub(crate) fn plain_move_with_limits(
+    self, state: &State, t: &Terrain, si: usize, dest: V3, band_in: f64, hero_attach: bool,
+    fast_planner: bool, guard: i64, limits: &[f64],
+) -> Option<Landing> {
+    super::plain_memo::run(self.rules_epoch, state, t, si, dest, band_in, hero_attach, fast_planner, guard, limits, || {
+        self.plain_move_fresh(state, t, si, dest, band_in, hero_attach, fast_planner, guard, false, limits)
     })
 }
 
@@ -2740,7 +2882,7 @@ pub fn plain_move_player(
     fast_planner: bool,
     guard: i64,
 ) -> Option<Landing> {
-    self.plain_move_fresh(state, t, si, dest, band_in, hero_attach, fast_planner, guard, true)
+    self.plain_move_fresh(state, t, si, dest, band_in, hero_attach, fast_planner, guard, true, &[])
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -2755,6 +2897,7 @@ fn plain_move_fresh(
     fast_planner: bool,
     guard: i64,
     player: bool,
+    limits: &[f64],
 ) -> Option<Landing> {
     let board = t.board_in();
     if !t.is_valid() || board[0] <= 0.0 || board[1] <= 0.0 {
@@ -2763,7 +2906,10 @@ fn plain_move_fresh(
     let half = [board[0] * 0.5 * IN2M, board[1] * 0.5 * IN2M];
     // AoF: Regiments pp.7-8: a block moves as one block (`mv::block`); every other unit keeps the loose move below.
     if rule_on(self.rules_epoch, crate::acts::PENDING_EPOCH_AOFR_BLOCK_MOVE) && crate::regiment::block(state, si).is_some() {
-        return super::block::block_landing(state, t, si, clamp_to_bounds(dest, half), band_in, self.rules_epoch);
+        let (goal, epoch) = (clamp_to_bounds(dest, half), self.rules_epoch);
+        let marker_in = way::marker_band(state, si, goal, half, band_in, None, epoch);
+        let land = super::block::block_landing(state, t, si, goal, marker_in.unwrap_or(band_in), epoch);
+        return land.map(|mut l| { l.notes.marker_band_in = marker_in; l });
     }
     let mut movers = movers_of(state, si);
     if !hero_attach {
@@ -2793,7 +2939,8 @@ fn plain_move_fresh(
         targets_in(&pos, goal, band_in, own_r_m, t, half, terrain::is_dangerous)
     };
     let avoid_dang = !flying && !goal_in_danger;
-    let mv = Move {
+    let mut mv = Move {
+        limits,
         rules_epoch: self.rules_epoch,
         state,
         t,
@@ -2802,6 +2949,7 @@ fn plain_move_fresh(
         movers,
         pos,
         goal,
+        way: None,
         own_r_m,
         avoid_dang,
         flying,
@@ -2814,7 +2962,11 @@ fn plain_move_fresh(
         player,
         open: [false; 2],
     };
-    let land = mv.execute(band_in, avoid_diff, &radii_m);
+    mv.way = mv.way_to_marker(avoid_diff);
+    let avoid_diff = avoid_diff && !mv.way.as_ref().is_some_and(|w| w.through_difficult);
+    let marker_in = way::marker_band(state, si, goal, half, band_in, mv.way.as_ref(), self.rules_epoch);
+    let mut land = mv.execute(marker_in.unwrap_or(band_in), avoid_diff, &radii_m);
+    land.notes.marker_band_in = marker_in;
     Some(land)
 }
 }
@@ -2927,8 +3079,10 @@ pub(crate) mod tests {
             caster_bearer: Vec::new(),
             caster_committed: Vec::new(),
             model_numbers: Vec::new(),
+            speed_debuff: Vec::new(),
             bearers: Vec::new(),
             carried_rules: Vec::new(),
+            outfits: Rc::default(),
             regiment: Vec::new(),
             mods: vec![Mods::default(); n],
             mods_base: (0..n).map(|_| Rc::new(Mods::default())).collect(),
@@ -2968,6 +3122,8 @@ pub(crate) mod tests {
             second_wind_start: Default::default(),
             second_wind_round: -1,
             second_wind_uses: Default::default(),
+            walk_ranks: None,
+            walk_start: Default::default(),
             sidestep_budget: Default::default(),
             limited_used: Rc::new(vec![Vec::new(); n]),
             piercing_tag_used: vec![false; n],
@@ -3014,8 +3170,8 @@ pub(crate) mod tests {
         let state = units_state(units, vec![vec![0.0125]; count], vec![vec![]; count]);
         let goal = *route.last().unwrap();
         let mv = Move {
-            rules_epoch, state: &state, t, si: 0, ci: None, movers: movers_of(&state, 0),
-            pos: vec![pos], goal: t.from_inch(goal, 0.0), own_r_m: DEFAULT_BASE_RADIUS_M,
+            limits: &[], rules_epoch, state: &state, t, si: 0, ci: None, movers: movers_of(&state, 0),
+            pos: vec![pos], goal: t.from_inch(goal, 0.0), way: None, own_r_m: DEFAULT_BASE_RADIUS_M,
             avoid_dang: false, flying: false, traversal: false, ignores_difficult: false,
             half: t.board_in().map(|side| side * IN2M / 2.0), fast_planner: true,
             guard: crate::mv::FAST_PLANNER_GUARD, allow_contact: false, player: false, open: [false; 2],
@@ -3178,7 +3334,7 @@ pub(crate) mod tests {
             end: vec![away; 3],
             budget_in: 6.0,
             arc_in: 0.0,
-            climb_in: 0.0,
+            climb_in: 0.0, climbs: vec![],
             dangerous: dang,
             trails: Vec::new(),
             call: None,
@@ -3419,7 +3575,6 @@ pub(crate) mod tests {
     /// 0.05" bar every model lands within once the ladder runs.
     #[test]
     fn the_gate_collapse_ladder_lands_the_recorded_rush() {
-        let _k = KNOB_LOCK.lock().unwrap_or_else(|e| e.into_inner());
         use serde_json::Value;
         let raw = std::fs::read_to_string(concat!(
             env!("CARGO_MANIFEST_DIR"),
@@ -3485,10 +3640,10 @@ pub(crate) mod tests {
         });
         assert!(worst < 0.05, "landing {worst}\" off the recorded final positions");
 
-        LADDER_DISABLED.store(true, Ordering::Relaxed);
+        LADDER_DISABLED.set(true);
         let off = plain_move(&state, &t, 0, dest, band, true, true, crate::mv::FAST_PLANNER_GUARD)
             .expect("same inputs, same decline rule");
-        LADDER_DISABLED.store(false, Ordering::Relaxed);
+        LADDER_DISABLED.set(false);
         let worst_off = want.iter().enumerate().fold(0.0f64, |acc, (i, w)| {
             acc.max((geom::length(geom::sub(off.end[i], *w)) as f64) / IN2M)
         });
@@ -3507,7 +3662,6 @@ pub(crate) mod tests {
     /// 0.05" bar the escalated landing matches the recorded position within.
     #[test]
     fn the_stall_escalation_lands_the_recorded_through_plan() {
-        let _k = KNOB_LOCK.lock().unwrap_or_else(|e| e.into_inner());
         let (state, t, dest, band, want) = stall_fixture();
         let land = plain_move(&state, &t, 0, dest, band, true, true, crate::mv::FAST_PLANNER_GUARD)
             .expect("the board is real and the unit has models");
@@ -3516,10 +3670,10 @@ pub(crate) mod tests {
         });
         assert!(worst < 0.05, "landing {worst}\" off the recorded final positions");
 
-        STALL_DISABLED.store(true, Ordering::Relaxed);
+        STALL_DISABLED.set(true);
         let off = plain_move(&state, &t, 0, dest, band, true, true, crate::mv::FAST_PLANNER_GUARD)
             .expect("same inputs, same decline rule");
-        STALL_DISABLED.store(false, Ordering::Relaxed);
+        STALL_DISABLED.set(false);
         let worst_off = want.iter().enumerate().fold(0.0f64, |acc, (i, w)| {
             acc.max((geom::length(geom::sub(off.end[i], *w)) as f64) / IN2M)
         });
@@ -3601,9 +3755,16 @@ pub(crate) mod tests {
 
     // ---- plain_move memo (mv/plain_memo.rs) ----
 
-    /// `LADDER_DISABLED` / `STALL_DISABLED` are process globals that two tests flip; the memo bypasses while either
-    /// is on, so every test that flips them or counts memo hits takes this lock.
-    pub(crate) static KNOB_LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
+    /// RED with process-wide knobs: the two tests that switch one changed the moves of every test beside them.
+    #[test]
+    fn a_knob_switched_here_is_off_on_every_other_thread() {
+        LADDER_DISABLED.set(true);
+        STALL_DISABLED.set(true);
+        let beside = std::thread::spawn(|| (ladder_disabled(), stall_disabled())).join().expect("the thread only reads");
+        assert_eq!((ladder_disabled(), stall_disabled(), beside), (true, true, (false, false)));
+        LADDER_DISABLED.set(false);
+        STALL_DISABLED.set(false);
+    }
 
     /// The recorded cap fixture of `the_p11_cap_replan_lands_the_recorded_plain_move`: state, terrain, dest, band.
     fn memo_fixture() -> (State, Terrain, V3, f64) {
@@ -3662,7 +3823,7 @@ pub(crate) mod tests {
     #[allow(clippy::too_many_arguments)]
     fn memo_probe(s: &State, t: &Terrain, si: usize, dest: V3, band: f64, hero: bool, fast: bool, guard: i64,
         epoch: u32, ran: &std::cell::Cell<u32>) {
-        let _ = crate::mv::plain_memo::run(epoch, s, t, si, dest, band, hero, fast, guard, || {
+        let _ = crate::mv::plain_memo::run(epoch, s, t, si, dest, band, hero, fast, guard, &[], || {
             ran.set(ran.get() + 1);
             None
         });
@@ -3672,7 +3833,6 @@ pub(crate) mod tests {
     /// RED: drop `dest` (or any other field) from `plain_memo::Args` / its `==` and the matching line fails.
     #[test]
     fn plain_memo_every_single_input_change_misses() {
-        let _k = KNOB_LOCK.lock().unwrap_or_else(|e| e.into_inner());
         use crate::mods::LiveMod;
         let (base, t, dest, band) = memo_fixture();
         let ran = std::cell::Cell::new(0u32);
@@ -3779,7 +3939,6 @@ pub(crate) mod tests {
     /// Memo answer == fresh answer, on the recorded fixture and a spread of dests/bands; the repeat is a hit.
     #[test]
     fn plain_memo_answers_equal_fresh_on_recorded_fixture() {
-        let _k = KNOB_LOCK.lock().unwrap_or_else(|e| e.into_inner());
         let (state, t, dest, band) = memo_fixture();
         let rules = MoveRules::default();
         let g = crate::mv::FAST_PLANNER_GUARD;
@@ -3788,7 +3947,7 @@ pub(crate) mod tests {
         for (k, (dx, dz, b)) in [(0.0f32, 0.0f32, 0.0f64), (0.3, 0.0, 0.0), (0.0, -0.4, -2.0), (1.5, 1.5, -6.0)].iter().enumerate() {
             for hero in [true, false] {
                 let d = [dest[0] + dx, dest[1], dest[2] + dz];
-                let fresh = rules.plain_move_fresh(&state, &t, 0, d, band + b, hero, true, g, false);
+                let fresh = rules.plain_move_fresh(&state, &t, 0, d, band + b, hero, true, g, false, &[]);
                 let first = rules.plain_move(&state, &t, 0, d, band + b, hero, true, g);
                 let (c0, h0) = crate::mv::plain_memo::stats();
                 let again = rules.plain_move(&state, &t, 0, d, band + b, hero, true, g);
@@ -3806,7 +3965,6 @@ pub(crate) mod tests {
     /// A disarmed memo (the default, and what every other caller sees) never stores or answers.
     #[test]
     fn plain_memo_disarmed_by_default() {
-        let _k = KNOB_LOCK.lock().unwrap_or_else(|e| e.into_inner());
         let (state, t, dest, band) = memo_fixture();
         let ran = std::cell::Cell::new(0u32);
         crate::mv::plain_memo::disarm();
@@ -3884,6 +4042,26 @@ pub(crate) mod tests {
         MoveRules { rules_epoch: epoch }
             .plain_move(&state, t, 0, [(to[0] * IN2M) as f32, 0.0, (to[1] * IN2M) as f32], band_in, true, true, crate::mv::FAST_PLANNER_GUARD)
             .expect("the port moves the unit")
+    }
+
+    #[test]
+    fn charge_climb_leaves_no_half_inch_for_contact() {
+        let t = terrain::tier_board_for_test(6, 4, (0..24).map(|i| if i % 6 >= 3 { 2.0 } else { 0.0 }).collect(), vec![[8, 9]]);
+        let up = |epoch| advance_on(&t, epoch, [-2.0, -1.5], [6.0, -1.5], 8.0);
+        let landed = up(257);
+        assert!((landed.arc_in - 8.0).abs() < 0.05 && (landed.climb_in - 2.0).abs() < 1e-6);
+        assert_eq!(snap_pick(&[0.5], &up(256).arcs(), &[8.0]), Some(0));
+        assert_eq!(snap_pick(&[0.5], &landed.arcs(), &[8.0]), None);
+    }
+
+    #[test]
+    fn charge_climb_only_costs_the_mover_who_climbed() {
+        let t = laddered();
+        let state = units_state(vec![vec![[0.0; 3]; 2]], vec![vec![0.5 * IN2M; 2]], vec![vec![]]);
+        let leg = |x: f64| vec![vec![[x * IN2M, -1.5 * IN2M], [(x + 4.0) * IN2M, -1.5 * IN2M]]];
+        let land = walked_landing(&state, 0, &t, &[leg(-2.0), leg(-5.0)], 7.0, true, 257);
+        assert_eq!(land.climb_in, 3.0);
+        assert_eq!(snap_pick(&[0.25, 0.5], &land.arcs(), &[7.0; 2]), Some(1));
     }
 
     /// Heightfield plan step 11. Red before: the planner saw no tier edge, so the ladder cost nothing and the end stood
@@ -4429,7 +4607,7 @@ pub(crate) mod tests {
             let movers = movers_of(&st, 0);
             let pos: Vec<V3> = movers.iter().map(|m| pos_of(&st, *m)).collect();
             let starts: Vec<V2> = pos.iter().map(|p| t.to_inch(*p)).collect();
-            let mv = Move { rules_epoch: EPOCH_73_V36, state: &st, t: &t, si: 0, ci: None, movers, pos, goal: [0.0; 3], own_r_m: IN2M,
+            let mv = Move { limits: &[], rules_epoch: EPOCH_73_V36, state: &st, t: &t, si: 0, ci: None, movers, pos, way: None, goal: [0.0; 3], own_r_m: IN2M,
                 avoid_dang: false, flying: false, traversal: false, ignores_difficult: false, half: [1.0, 1.0], fast_planner: true,
                 guard: 0, allow_contact: false, player: false, open: [false; 2] };
             mv.starts_torn(&starts, &[IN2M; 5])
@@ -4445,7 +4623,7 @@ pub(crate) mod tests {
         let radii: Vec<f64> = movers.iter().map(|m| radius_of(st, *m)).collect();
         let (starts, mut ends): (Vec<V2>, Vec<V2>) = trails.iter().map(|way| (way[0], way[way.len() - 1])).unzip();
         let mut ways = trails.to_vec();
-        let mv = Move { rules_epoch: crate::acts::EPOCH_199_MARK_GRANTS, state: st, t, si: 0, ci: None, movers, pos, goal: [0.0; 3],
+        let mv = Move { limits: &[], rules_epoch: crate::acts::EPOCH_199_MARK_GRANTS, state: st, t, si: 0, ci: None, movers, pos, way: None, goal: [0.0; 3],
             own_r_m: radii.iter().copied().fold(0.0, f64::max), avoid_dang: false, flying, traversal: false, ignores_difficult: flying,
             half: [0.9144, 0.6096], fast_planner: true, guard: 0, allow_contact: false, player: false, open: [false; 2] };
         mv.end_clear(&starts, &radii, band_in, &mut ways, &mut ends);

@@ -159,6 +159,8 @@ func _charge(faction: String, rules: Array, gap_in: float, foe_rules: Array = []
 	var out := {"cap": float(CoreActivation.bands(_main, gu)["charge"]), "aside": bool(_drop(gu, gap_in, CoreActivation.CAP_CHARGE, false, Vector3.BACK)["ok"])}
 	var intent: Dictionary = _main.solo_controller.player_intent(gu, AiDecision.Action.CHARGE, foe)
 	out["target"] = str(intent.get("refused", ""))
+	var suggested: GameUnit = _main.solo_controller.suggest_target(gu, AiDecision.Action.CHARGE)
+	assert_bool(suggested == foe).override_failure_message("charge suggestion at %.1f inches" % gap_in).is_equal(out["target"] == "")
 	var r := _drop(gu, gap_in, CoreActivation.CAP_CHARGE, true)
 	out["drop"] = bool(r["ok"]) and bool(_drop(gu, 0.0, CoreActivation.CAP_CHARGE, true)["ok"])   # dropped twice, said once
 	if out["drop"]:

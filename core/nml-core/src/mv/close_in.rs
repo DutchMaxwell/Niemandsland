@@ -16,7 +16,8 @@
 //!   model's current gap, `ANGLES` points per ring starting at the bearing toward the mover. The smallest gap level with a
 //!   legal reachable point wins; on that level the shortest route.
 //! * LEGAL: on the board, no overlap with any base, no wall or house within the base radius, not on a house, not into
-//!   Dangerous ground or a container, and not into Difficult ground unless the unit's move is already capped at 6".
+//!   Dangerous ground or a container, and not into Difficult ground unless the unit's move is already capped at 6"
+//!   or the way is there no longer than the inches rolled at its start.
 //!   From `EPOCH_199_MARK_GRANTS` its whole base stays out of such ground, all the way, and out of a ruin when its whole way
 //!   is over 6"; both open with the unit's one test for this charge (`Toll`, `MoveRules::close_charge`). Without a way into
 //!   contact it ends as close as it can, at worst where it landed.
@@ -59,8 +60,9 @@ pub struct Passage {
     pub flying: bool,
     /// Flying or Traversal: other units do not stop it either.
     pub units: bool,
-    /// Difficult ground may be entered: the mover ignores it, or the unit's move is already held to 6".
-    pub difficult_ok: bool,
+    /// So many inches from its start may lead through Difficult ground: all where the mover ignores it or the unit's move is already held
+    /// to its cap, else those he rolled at the start of the activation.
+    pub difficult_in: f64,
 }
 
 /// What one close-in call moves and against what.
@@ -109,7 +111,7 @@ impl CloseIn<'_> {
         let landing_gap: Vec<f64> = (0..n).map(|i| gap_of(pos[i], radii[i])).collect();
         let mut order: Vec<usize> = (0..n).collect();
         order.sort_by(|&a, &b| landing_gap[a].total_cmp(&landing_gap[b]).then(a.cmp(&b)));
-        let ground = |w: &Passage| Ground { t: self.t, flying: w.flying, difficult_ok: w.difficult_ok, whole_base: self.whole_base, toll: self.toll };
+        let ground = |w: &Passage| Ground { t: self.t, flying: w.flying, difficult_in: w.difficult_in, whole_base: self.whole_base, toll: self.toll, wide_in: 0.0 };
         let grounds: Vec<Ground> = self.ways.iter().map(ground).collect();
         let (landing, mut routers) = (pos.clone(), (0..n).map(|_| [None, None]).collect::<Vec<[Option<Router>; 2]>>());
         // A model already in base contact stays; every other one is LIFTED: it blocks no spot until it is placed again (a
@@ -224,11 +226,12 @@ struct Spot<'a> {
 pub fn table_charge_close_in(state: &State, t: &Terrain, charger: usize, target: usize, origins: &[[f64; 3]],
     band: impl Into<super::charge_band::ChargeBand>, toll: Toll, rules_epoch: u32) -> Option<(usize, State)> {
     let band = band.into();
+    if band.models.is_empty() && crate::model_allowance::individual(state, charger, rules_epoch) { return None; }
     let budget = band.each(state, charger);
     if origins.len() != budget.len() { return None; }
     let mut out = state.clone();
     let n = super::step::MoveRules { rules_epoch }.charge_close_in_from(&mut out, t, charger, target, origins.to_vec(),
-        budget, band.far_in, true, toll);
+        budget, &band, true, toll);
     Some((n, out))
 }
 

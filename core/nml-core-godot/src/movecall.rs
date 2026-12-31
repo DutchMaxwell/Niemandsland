@@ -47,6 +47,11 @@ pub fn given(state: &State, si: usize, rules_epoch: u32, band: &Variant) -> Resu
 
 /// `given` for a move: members with the same distance move as one.
 pub fn band_of(state: &State, si: usize, rules_epoch: u32, band: &Variant) -> Result<ChargeBand, String> {
+    if let Some(v) = band.try_to::<VarDictionary>().ok().and_then(|d| d.get(-1)) {
+        if !nml_core::acts::rule_on(rules_epoch, nml_core::acts::PENDING_EPOCH_SPEED_DEBUFF_MODEL) { return Err(NO_BAND.into()); }
+        let limits = v.try_to::<PackedFloat64Array>().map_err(|_| NO_BAND)?;
+        return ChargeBand::from_models(state, si, limits.as_slice()).ok_or(NO_BAND.into());
+    }
     given(state, si, rules_epoch, band).map(|b| if b.own.is_empty() { b } else { ChargeBand::of_members(b.own) })
 }
 
@@ -72,16 +77,19 @@ pub fn unit_move_of(state: &State, t: &Terrain, ask: &Ask) -> VarDictionary {
     } else {
         rules.plain_move(state, t, si, [ask.dest.x, ask.dest.y, ask.dest.z], band.far_in, true, ask.fast, ask.guard)
     };
-    let Some(land) = land else { return not_ok("the move needs a board and live models") };
+    let Some(mut land) = land else { return not_ok("the move needs a board and live models") };
+    let only_turned = land.settle_block_turn(state, ask.kind, ask.rules_epoch);
     // The door refuses what the landing ADDS (`legal::move_new_illegal`): a rule the board already broke where the unit
     // stood is not the move's - the table's invariant, a move never CREATES a tear (GF p.7).
     let (kept, illegal) = legal::move_new_illegal(state, t, &land, ask.kind == CHARGE, ask.kind == SEPARATION, ask.rules_epoch);
     let mut d = answer(state, t, &land);
-    let end64: Vec<[f64; 3]> = land.end.iter().map(|&p| nml_core::geom::to_f64(p)).collect();
-    let end_pose = land.pose.filter(|&(u, _)| u == si).map(|(_, p)| nml_core::activation::BlockPose { facing_rad: p.facing_rad, anchor: p.anchor });
-    d.set("only_turned", nml_core::activation::block_only_turned(state, si, ask.kind, &end64, end_pose, ask.rules_epoch));
+    d.set("only_turned", only_turned);
     d.set("snap_in", &snap_in.map_or(Variant::nil(), |v| v.to_variant()));
     d.set("close_in", close_in as i64);
+    if !land.notes.models.is_empty() {
+        let limits: PackedFloat64Array = land.notes.models.iter().map(|(_, b)| b.min(land.budget_in)).collect();
+        d.set("model_limits", &limits);
+    }
     if !land.notes.own.is_empty() {
         d.set("budget_own", &crate::actcall::own_of(state, &land.notes.own));
     }
@@ -241,12 +249,14 @@ pub fn charge_gate_of(state: &State, t: &Terrain, unit: &str, target: &str, band
 }
 
 /// The move-to-point difficult cap (`NmlCore.reach_capped`, `gate::reach_capped`): is `unit`'s move of `dist_in` from
-/// `from` to `to` (world metres) held to 6" because every corridor crosses difficult ground?
+/// `from` to `to` (world metres) held to 6" and its rolled inches because every corridor crosses difficult ground? `held_in` = to how many.
 pub fn reach_capped_of(state: &State, t: &Terrain, unit: &str, dist_in: f64, from: Vector3, to: Vector3, rules_epoch: u32) -> VarDictionary {
     let Some(&si) = state.roster.index.get(unit) else { return not_ok(&format!("unknown unit {unit}")) };
     let mut d = VarDictionary::new();
     d.set("ok", true);
-    d.set("capped", gate::reach_capped(state, t, si, dist_in, [from.x, from.y, from.z], [to.x, to.y, to.z], rules_epoch));
+    let held = gate::reach_held_in(state, t, si, dist_in, [from.x, from.y, from.z], [to.x, to.y, to.z], rules_epoch);
+    d.set("capped", held.is_some());
+    d.set("held_in", held.unwrap_or(0.0));
     d
 }
 
@@ -292,7 +302,12 @@ fn answer(state: &State, t: &Terrain, land: &Landing) -> VarDictionary {
     d.set("notes", &notes_of(&land.notes));
     // AoF: Regiments: the block's pose after the move (from the block-move epoch), for the table's tray.
     if let Some((u, pose)) = land.pose {
-        d.set("pose", &pose_dict(state, u, &pose));
+        // A volley may replay this walk after dangerous terrain has taken a whole rank.
+        let mut placed = pose_dict(state, u, &pose);
+        if let Some(n) = nml_core::regiment::ranks(state, u) {
+            placed.set("ranks", i64::from(n));
+        }
+        d.set("pose", &placed);
     }
     d
 }
@@ -314,6 +329,9 @@ fn notes_of(n: &MoveNotes) -> VarDictionary {
     d.set("charge_cut", n.charge_cut as i64);
     d.set("charge_torn", n.charge_torn);
     d.set("stall_through", n.stall_through);
+    if let Some(band) = n.marker_band_in {
+        d.set("marker_band_in", band);
+    }
     if let Some(band) = n.shortened_from {
         d.set("shortened_from", band);
     }
@@ -338,7 +356,7 @@ fn notes_of(n: &MoveNotes) -> VarDictionary {
     d.set("dangerous_dice", n.dangerous_dice);
     d.set("unstable", n.unstable);
     // the mover's own rule lines (a block's Pivot), for the table's battle log
-    d.set("lines", &n.lines.iter().map(GString::from).collect::<PackedStringArray>());
+    d.set("lines", &n.lines.iter().map(|(_, text)| GString::from(text)).collect::<PackedStringArray>());
     d
 }
 

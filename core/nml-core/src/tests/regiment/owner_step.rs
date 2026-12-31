@@ -24,14 +24,14 @@ fn before() -> Block {
 }
 
 /// The table's answer for "a" turned by `deg` about its centre and moved by `x`, `z` inches: single precision, six decimals.
-fn pose(deg: f64, x: f64, z: f64) -> Option<String> {
+pub(super) fn pose(deg: f64, x: f64, z: f64) -> Option<String> {
     let b = Block { facing_rad: before().facing_rad + deg.to_radians(), centre: [x * IN2M, 0.0, before().centre[2] + z * IN2M], ..before() };
     let front = b.to_world([0.0, b.half_extents[1]]);
     Some(format!("pose:{:.6};{:.6},{:.6}", b.facing_rad as f32, front[0] as f32, front[2] as f32))
 }
 
 /// How far block "a" of `st` turned (degrees, clockwise seen from above negative) and moved (inches) from `before`.
-fn went(st: &State) -> [f64; 3] {
+pub(super) fn went(st: &State) -> [f64; 3] {
     let (a, b) = (before(), block(st, 0).unwrap());
     let turn = (b.facing_rad - a.facing_rad + std::f64::consts::PI).rem_euclid(std::f64::consts::TAU) - std::f64::consts::PI;
     for (p, slot) in st.positions[0].iter().zip(crate::regiment::slot_offsets(&[[0.025; 2]; 10], 5)) {
@@ -103,7 +103,7 @@ fn an_answer_for_single_models_is_refused() {
 }
 
 /// `n` living models of "a" in their slots behind the front edge it has in `before`, "b" destroyed, "c" and "d" far away.
-fn standing(n: usize) -> State {
+pub(super) fn standing(n: usize) -> State {
     let mut st = duel("aofr", 0.0, 0.0, 180.0);
     st.regiment[0] = Some(crate::state::RegimentPose { facing_rad: before().facing_rad, anchor: before().to_world([0.0, 0.025]), frontage: 5, start_models: 10 });
     (st.alive[0], st.alive[1], st.positions[1], st.wounds) = (n as i64, 0, Vec::new(), vec![vec![1; n], Vec::new(), vec![1; 10], vec![1; 10]]);

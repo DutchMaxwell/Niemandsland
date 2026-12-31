@@ -339,6 +339,20 @@ fn mend_line() -> (State, Vec<UnitStatic>) {
     (st, statics)
 }
 
+/// The dice before a volley, here to heal and to place a marker, are none of its rolls; those count from 0.
+#[test]
+fn the_dice_before_a_volley_are_none_of_its_rolls() {
+    let (st, mut statics) = mend_line();
+    statics[0].piercing_tags = vec![PiercingTagEntry { name: "Piercing Spotter".into(), markers: 1, range_in: 30.0, needs_los: false, place_roll: 4 }];
+    let (mut t, mut strikes) = (shoot("b"), Vec::new());
+    while let ActStep::NeedRoll { faces, strike, .. } = step_activation(&statics, &st, "a", &Terrain::default(), seams(), &t, true) {
+        t.push(Faces(vec![6; faces]));
+        strikes.push(strike);
+    }
+    assert!(strikes.len() > 3, "fixture: no volley: {strikes:?}");
+    assert_eq!(strikes, (0..strikes.len()).map(|i| i.checked_sub(2)).collect::<Vec<_>>());
+}
+
 #[test]
 fn check_mode_mend_previews_the_volley() {
     let (st, statics) = mend_line();

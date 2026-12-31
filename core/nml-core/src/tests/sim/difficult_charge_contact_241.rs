@@ -93,7 +93,7 @@ fn the_cap_is_the_whole_unit_s_way_241() {
     let (st, _) = scene(&[a_end, b_end], TARGET);
     let end = vec![geom::to_f32([a_end[0] * IN2M, 0.0, a_end[1] * IN2M]), geom::to_f32([b_end[0] * IN2M, 0.0, b_end[1] * IN2M])];
     let land = || Landing { sidestep_spent: false, shorten_covered: true, movers: vec![Mover { unit: 0, model: 0 }, Mover { unit: 0, model: 1 }],
-        end: end.clone(), budget_in: BAND, arc_in: 8.0, climb_in: 0.0, dangerous: vec![false; 2],
+        end: end.clone(), budget_in: BAND, arc_in: 8.0, climb_in: 0.0, climbs: vec![], dangerous: vec![false; 2],
         trails: vec![vec![[0.0, 0.0], [5.0, 0.0]], vec![[0.0, 0.0], [8.0, 0.0]]], call: None, charge_cut: false, notes: Default::default(), pose: None, hit: None };
     let (rules, old) = (MoveRules { rules_epoch: NEW }, MoveRules { rules_epoch: OLD });
     let (mut pc, mut oc, mut l1, mut l2) = (st.clone(), st.clone(), land(), land());
@@ -116,7 +116,7 @@ fn the_mover_over_the_cap_stays_and_the_other_closes_in_241() {
     let (st, _) = scene(&[a_end, [-2.0, 5.0]], TARGET);
     let end = vec![geom::to_f32([a_end[0] * IN2M, 0.0, a_end[1] * IN2M]), geom::to_f32([-2.0 * IN2M, 0.0, 5.0 * IN2M])];
     let land = || Landing { sidestep_spent: false, shorten_covered: true, movers: vec![Mover { unit: 0, model: 0 }, Mover { unit: 0, model: 1 }],
-        end: end.clone(), budget_in: BAND, arc_in: 5.9, climb_in: 0.0, dangerous: vec![false; 2],
+        end: end.clone(), budget_in: BAND, arc_in: 5.9, climb_in: 0.0, climbs: vec![], dangerous: vec![false; 2],
         trails: vec![vec![[0.0, 0.0], [5.0, 0.0]], vec![[0.0, 0.0], [5.9, 0.0]]], call: None, charge_cut: false, notes: Default::default(), pose: None, hit: None };
     let rules = MoveRules { rules_epoch: NEW };
     let (mut pc, l1, mut l2) = (st.clone(), land(), land());
@@ -171,7 +171,7 @@ fn close_charge_caps_the_other_mover_after_a_snap_into_difficult_ground_241() {
     let end = snapped.iter().map(|p| geom::to_f32([p[0] * IN2M, 0.0, p[1] * IN2M])).collect();
     let mut land = Landing { sidestep_spent: false, shorten_covered: true,
         movers: vec![Mover { unit: 0, model: 0 }, Mover { unit: 0, model: 1 }], end,
-        budget_in: BAND, arc_in: 4.5, climb_in: 0.0, dangerous: vec![false; 2],
+        budget_in: BAND, arc_in: 4.5, climb_in: 0.0, climbs: vec![], dangerous: vec![false; 2],
         trails: vec![vec![[0.0, 0.0], [4.5, 0.0]], vec![[0.0, 0.0], [3.0, 0.0]]],
         call: None, charge_cut: false, notes: Default::default(), pose: None, hit: None };
     assert!(in_difficult(&st, &t, geom::to_f64(land.end[0])), "fixture: the snapped A stands in Difficult ground");
@@ -203,7 +203,7 @@ fn a_short_crossing_follower_moves_when_everyone_fits_under_the_cap_241() {
     let end = (0..2).map(|i| geom::to_f32(st.positions[0][i])).collect();
     let mut land = Landing { sidestep_spent: false, shorten_covered: true,
         movers: vec![Mover { unit: 0, model: 0 }, Mover { unit: 0, model: 1 }], end,
-        budget_in: BAND, arc_in: 5.0, climb_in: 0.0, dangerous: vec![false; 2],
+        budget_in: BAND, arc_in: 5.0, climb_in: 0.0, climbs: vec![], dangerous: vec![false; 2],
         trails: vec![vec![[0.0, 0.0], [5.0, 0.0]], vec![[0.0, 0.0], [5.0, 0.0]]],
         call: None, charge_cut: false, notes: Default::default(), pose: None, hit: None };
     let snap_land = land.snap_charge_on(&st, &t, 0, 1, NEW);

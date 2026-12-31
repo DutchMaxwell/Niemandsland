@@ -29,7 +29,7 @@ use nml_core::{
 /// writes, minus the two this port does not model (see `DROPPED`). Bit `i` of a
 /// capture mask says "the plain form carried key `i`", so `plain_of` writes back
 /// exactly the key set that came in — `state_to_plain` is `if su.has(k)` too.
-pub const UNIT_KEYS: [&str; 33] = [
+pub const UNIT_KEYS: [&str; 34] = [
     "alive",
     "wounds",
     "radii",
@@ -77,6 +77,7 @@ pub const UNIT_KEYS: [&str; 33] = [
     "model_numbers",
     // The owner's real seat when player holds a projected side; appended, no bit moves.
     "owner",
+    "speed_debuff",
 ];
 
 /// A unit's capture mask: bit `i` = `UNIT_KEYS[i]` is in the plain form. `kits` below epoch 75 stays out, so
@@ -622,8 +623,10 @@ pub fn build_state(
         caster_bearer: Vec::new(),
         caster_committed: Vec::new(),
         model_numbers: Vec::new(),
+        speed_debuff: Vec::new(),
         bearers: Vec::with_capacity(n),
         carried_rules: Vec::with_capacity(n),
+        outfits: Rc::default(),
         regiment: Vec::new(),
         mods: Vec::with_capacity(n),
         mods_base: Vec::with_capacity(n),
@@ -663,6 +666,8 @@ pub fn build_state(
         second_wind_start: Default::default(),
         second_wind_round: -1,
         second_wind_uses: Default::default(),
+        walk_ranks: None,
+        walk_start: plain.get("walk_start").map_or_else(Default::default, crate::actcall::start_inches),
         sidestep_budget: nml_core::state::SidestepBudget {
             round: dint(&sub_dict(plain, "sidestep_budget"), "round", 0),
             used: dint(&sub_dict(plain, "sidestep_budget"), "used", 0),
@@ -758,6 +763,12 @@ pub fn build_state(
         st.caster_committed.push(dflag(&u, "caster_committed"));
         let numbers: Vec<i64> = darr(&u, "model_numbers").iter_shared().map(|v| int(&v)).collect();
         st.model_numbers.push(if numbers.len() == st.wounds[st.wounds.len() - 1].len() { numbers } else { Vec::new() });
+        for v in darr(&u, "speed_debuff").iter_shared() {
+            let pair = any_array(&v);
+            if let (Some(slot), Some(number)) = (pair.get(0), pair.get(1)) {
+                st.mark_speed_debuff(st.wounds.len() - 1, nml_core::mods::SpeedDebuff(int(&slot) as usize, int(&number)));
+            }
+        }
         st.regiment.push(match (
             u.get("facing").map(|v| num(&v)),
             u.get("anchor").map(|v| vec3(&v)),
@@ -867,6 +878,7 @@ pub fn build_state(
     if st.regiment.iter().all(Option::is_none) {
         st.regiment.clear();
     }
+    st.outfits = nml_core::returned_gear::at_start(&st, rules_epoch);
     st.rebuild_sees();
     Ok(Captured { state: st, extras, mask, has_los, dropped })
 }
@@ -1044,6 +1056,9 @@ pub fn plain_of(cap: &Captured) -> VarDictionary {
                 a.push(*n);
             }
             u.set("model_numbers", &a);
+        }
+        if let Some(picks) = st.speed_debuff.get(i).filter(|p| !p.is_empty()) {
+            u.set("speed_debuff", &variant_of(&serde_json::json!(picks)));
         }
         if let Some(c) = st.carried_rules.get(i).filter(|c| !c.is_empty()) {
             let mut d = VarDictionary::new();

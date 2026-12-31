@@ -34,6 +34,8 @@ const EPOCHS: &[(&str, u32)] = epochs![
     PENDING_EPOCH_AOFR_QUICK_SHOT_RUSH,
     PENDING_EPOCH_AOFR_JOINED_AURA,
 ];
+/// Regiments gates numbered beyond the reserved block.
+const BEYOND: &[(&str, u32)] = epochs![PENDING_EPOCH_REGIMENT_STEP_AFTER_MELEE, PENDING_EPOCH_REGIMENT_STEP_WITHOUT_TURN];
 
 #[test]
 fn every_reserved_gate_is_exercised() {
@@ -122,7 +124,7 @@ fn check(system: &str) {
     let terrain = small_board();
     for seed in [11, 37, 83] {
         let st = board(system, seed);
-        for &(name, epoch) in EPOCHS {
+        for &(name, epoch) in EPOCHS.iter().chain(BEYOND) {
             let [before, after] = [epoch - 1, epoch].map(|e| {
                 st.profiles.list.iter().map(|p| UnitStatic::build_for(&mut reg, p, e)).collect::<Vec<_>>()
             });

@@ -118,7 +118,7 @@ fn the_expected_melee_has_no_strike_back_from_the_side_either() {
 #[test]
 fn a_placed_flank_charge_leaves_a_counter_block_no_strike() {
     for (from, end, side) in [((-7.0, 0.0, 90.0), frame([-HALF[0] - HALF[1], 0.0], 90.0), Arc::FlankRight), ((0.0, 8.0, 180.0), frame([0.0, 2.0 * HALF[1]], 180.0), Arc::Front)] {
-        let pose = BlockPose { anchor: end.to_world([0.0, HALF[1]]), facing_rad: end.facing_rad };
+        let pose = BlockPose { anchor: end.to_world([0.0, HALF[1]]), facing_rad: end.facing_rad, ranks: None, walk: None };
         let drop = Input::Placed { at: slots(&end), trails: Vec::new(), pose: Some(pose), free: false };
         let (after, log) = fight_rolling(duel("aofr", from.0, from.1, from.2), NEW, &["Counter"], Some(drop), |_, _| 1);
         let label = side.label();

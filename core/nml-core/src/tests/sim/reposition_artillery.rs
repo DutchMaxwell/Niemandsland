@@ -24,6 +24,24 @@ use super::*;
         assert_eq!(g_pos[2], 0.0);
     }
 
+    /// AoF: Regiments: the repositioned block takes its front along.
+    #[test]
+    fn repositioned_artillery_takes_its_front_along() {
+        let (mut st, statics) = reposition_line();
+        st.regiment = vec![None; st.positions.len()];
+        st.regiment[1] = Some(crate::state::RegimentPose { facing_rad: 0.0, anchor: [0.0; 3], frontage: 1, start_models: 1 });
+        let mut tray = Tray::seeded(7);
+        let mut rng = crate::rng::GodotRng::new(0);
+        let seams = Seams { rules_epoch: crate::acts::PENDING_EPOCH_AOFR_BLOCK_MOVE, ..Seams::default() };
+        let (next, _) = resolve_stochastic_tray_on_board(
+            &statics, &st, &reposition_action(), &crate::terrain::Terrain::default(), seams, &mut rng, &mut tray,
+        )
+        .unwrap();
+        let moved = next.positions[1][0][0] - st.positions[1][0][0];
+        assert!(moved > IN2M, "no move: {moved}");
+        assert!((next.regiment[1].unwrap().anchor[0] - moved).abs() < 1e-6, "front {:?}, model {moved}", next.regiment[1]);
+    }
+
     /// RED for the pick: a shoot target already in range skips the move
     /// entirely; out of the 6" pick range there is no artillery to move at
     /// all; without the rule the bearer stays mute.

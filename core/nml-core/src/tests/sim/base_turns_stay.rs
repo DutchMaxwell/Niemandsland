@@ -32,7 +32,7 @@ fn casualty_removes_its_turn_with_its_model() {
 fn revived_model_lands_straight_with_a_kept_turn_list() {
     let mut st = oval_line(vec![0.4, -0.9]);
     land_wounds(&mut st, 0, 1);
-    restore_model(&mut st, 0, [0.5, 0.0, 0.5], IN2M, 1);
+    restore_model(&mut st, 0, None, [0.5, 0.0, 0.5], IN2M, 1);
     assert_eq!(st.base_turns[0], vec![0.0, -0.9]);
 }
 
@@ -41,7 +41,7 @@ fn an_empty_turn_list_stays_empty_through_casualty_and_revival() {
     let mut st = oval_line(Vec::new());
     land_wounds(&mut st, 0, 1);
     assert!(st.base_turns[0].is_empty());
-    restore_model(&mut st, 0, [0.5, 0.0, 0.5], IN2M, 1);
+    restore_model(&mut st, 0, None, [0.5, 0.0, 0.5], IN2M, 1);
     assert!(st.base_turns[0].is_empty());
 }
 

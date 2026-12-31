@@ -315,9 +315,11 @@ func test_a_returning_guest_sees_that_nobody_is_on_turn() -> void:
 	assert_int(RoundHarness.hotseat_side_on_turn(_t.main)).is_zero()
 
 
-## Player 2 was handed the turn by Coordinate when the host saved. `computer`: both play against the computer. Then player 1 may act
-## first and the hand-off stands; player 2's unit earns the one reply the pair is owed. Without it player 2's unit is next, on both tables.
-## `rejoin`: no load, player 2's link was lost after the hand-off and the host sends its table again.
+## Player 2 was handed the turn by Coordinate when the host saved. `computer`: both play against the computer — the host
+## holds the pair's reply behind player 2's receiver; at the guest ending that receiver gives 0 local replies and sends 1
+## End, and delivering that End to the host with the same loaded state gives 1 reply (and none for 2 s), after which player
+## 1's own activation earns its reply. Without host-owned replies, half (b) gives 0 host replies. Without a computer player
+## 2's unit is next on both tables. `rejoin`: no load, player 2's link was lost after the hand-off and the host sends its table again.
 func test_the_second_players_hand_off_survives(computer: bool, rejoin: bool, test_parameters := [[true, false], [false, false], [false, true]]) -> void:
 	await _seat(true, AUTOMATIC)
 	if computer:
@@ -332,8 +334,7 @@ func test_the_second_players_hand_off_survives(computer: bool, rejoin: bool, tes
 		await _t.runner.simulate_frames(4)
 	var frames := _frames()
 	if computer:
-		await SoloHarness.human_activation(_t.main, _unit("Mine"))
-		assert_int(_foes_done()).override_failure_message("the reply to player 1: %s" % [_t.lines]).is_equal(1)
+		assert_int(_foes_done()).override_failure_message("the host answered before the hand-off: %s" % [_t.lines]).is_zero()
 		assert_bool(_unit("Theirs").was_activated_via_coordinate()).override_failure_message("the hand-off lapsed: %s" % [_t.lines]).is_true()
 	elif not rejoin:
 		assert_bool(await _t.start(_unit("Mine"))).override_failure_message("player 1 acts before the hand-off: %s" % [_t.lines]).is_false()
@@ -343,8 +344,30 @@ func test_the_second_players_hand_off_survives(computer: bool, rejoin: bool, tes
 	_receive(frames, 1)
 	assert_bool(await _rebuilt()).is_true()
 	if computer:
-		await SoloHarness.human_activation(_t.main, _unit("Theirs"))
+		# (a) Guest table: 0 local replies and 1 End to the host.
+		_t.net.wire.clear()
+		var theirs := _unit("Theirs")
+		assert_bool(await _t.start(theirs)).is_true()
+		await _t.end(theirs)
+		await get_tree().create_timer(2.0).timeout
+		assert_int(_foes_done()).override_failure_message("the guest ran the computer locally: %s" % [_t.lines]).is_zero()
+		var ends := _t.net.wire.filter(func(f: Dictionary) -> bool:
+			return f.t == "rpc" and f.p.m == "sync_unit_activation" and f.p.a[0] == theirs.unit_id and bool(f.p.a[1]))
+		assert_int(ends.size()).override_failure_message("the guest did not send one End to the host").is_equal(1)
+		var end_args: Array = (ends[0].p.a as Array).duplicate(true)
+		# (b) Host table with the same loaded state: delivering the guest's End earns 1 reply for the pair (none for 2 s),
+		# and player 1's own activation afterwards earns 1 more. Without host-owned replies, half (b) gives 0 replies.
+		await _seat(true, AUTOMATIC)
+		await SoloHarness.load_file(_t.main, SAVE)
+		await _t.runner.simulate_frames(4)
+		assert_int(_foes_done()).is_zero()
+		_t.net.callv("sync_unit_activation", end_args)
+		assert_bool(await _until(func() -> bool: return _foes_done() > 0)) \
+			.override_failure_message("the host did not answer the pair: %s" % [_t.lines]).is_true()
+		await get_tree().create_timer(2.0).timeout
 		assert_int(_foes_done()).override_failure_message("the reply to the pair: %s" % [_t.lines]).is_equal(1)
+		await SoloHarness.human_activation(_t.main, _unit("Mine"))
+		assert_int(_foes_done()).override_failure_message("the reply to player 1: %s" % [_t.lines]).is_equal(2)
 	else:
 		if rejoin:
 			_t.net.turn_state_received.emit(2)
@@ -368,6 +391,8 @@ func test_a_returning_guest_waits_for_player_1s_hand_off() -> void:
 
 
 ## Player 2's unit was handed the turn and has acted: its mark is still there, but the computer owes nothing for it.
+## (a) Guest ends Later -> 0 local replies and 1 End to the host. (b) Delivering that End to the host with the same loaded
+## state earns 1 reply (not 2) and none for 2 s. Without host-owned replies, half (b) gives 0 host replies.
 func test_a_receiver_that_has_acted_adds_no_reply() -> void:
 	await _seat(true, AUTOMATIC)
 	_foes_and_later()
@@ -382,7 +407,24 @@ func test_a_receiver_that_has_acted_adds_no_reply() -> void:
 	_receive(frames, 1)
 	assert_bool(await _rebuilt()).is_true()
 	assert_bool(_unit("Theirs").was_activated_via_coordinate()).is_true()
-	await SoloHarness.human_activation(_t.main, _unit("Later"))
+	_t.net.wire.clear()
+	var later := _unit("Later")
+	assert_bool(await _t.start(later)).is_true()
+	await _t.end(later)
+	await get_tree().create_timer(2.0).timeout
+	assert_int(_foes_done()).override_failure_message("the guest ran the computer locally: %s" % [_t.lines]).is_zero()
+	var ends := _t.net.wire.filter(func(f: Dictionary) -> bool:
+		return f.t == "rpc" and f.p.m == "sync_unit_activation" and f.p.a[0] == later.unit_id and bool(f.p.a[1]))
+	assert_int(ends.size()).override_failure_message("the guest did not send one End to the host").is_equal(1)
+	var end_args: Array = (ends[0].p.a as Array).duplicate(true)
+	await _seat(true, AUTOMATIC)
+	await SoloHarness.load_file(_t.main, SAVE)
+	await _t.runner.simulate_frames(4)
+	assert_int(_foes_done()).is_zero()
+	_t.net.callv("sync_unit_activation", end_args)
+	assert_bool(await _until(func() -> bool: return _foes_done() > 0)) \
+		.override_failure_message("the host did not answer: %s" % [_t.lines]).is_true()
+	await get_tree().create_timer(2.0).timeout
 	assert_int(_foes_done()).override_failure_message("the replies to one activation: %s" % [_t.lines]).is_equal(1)
 
 
@@ -439,3 +481,10 @@ func _unit_file_with_hand_off(called: String, computer: bool) -> void:
 func _foes_done() -> int:
 	return _t.main.opr_army_manager.get_all_game_units().filter(func(u: GameUnit) -> bool:
 		return u.get_name().begins_with("Foe") and u.is_activated).size()
+
+
+func _until(ready: Callable, limit_ms := 12000) -> bool:
+	var end := Time.get_ticks_msec() + limit_ms
+	while not ready.call() and Time.get_ticks_msec() < end:
+		await get_tree().process_frame
+	return ready.call()

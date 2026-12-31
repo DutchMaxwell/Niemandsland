@@ -31,6 +31,8 @@ class SpyCore extends RefCounted:
 	func activation_bands(h: int, unit: String, target: String, bounding_in: float, feat_adv: float, feat_rush: float, vr_in: float,
 			epoch: int) -> Dictionary:
 		return real.activation_bands(h, unit, target, bounding_in, feat_adv, feat_rush, vr_in, epoch)
+	func roll_start_inches(h: int, unit: String, state: int, epoch: int) -> Dictionary:
+		return real.roll_start_inches(h, unit, state, epoch)
 	func reach_board_adopt(h: int) -> bool: return real.reach_board_adopt(h)
 	func shoot_reach_board(s: String, t: String, r: float, b: bool, e: int) -> Dictionary:
 		return real.shoot_reach_board(s, t, r, b, e)
@@ -157,7 +159,7 @@ func test_player_auto_advance_across_dangerous_ground_lands_on_door_without_reai
 	assert_bool(_spy.last_player).override_failure_message("execute_intent did not set player = true").is_true()
 	assert_int(int(report.get("dangerous_models", 0))) \
 		.override_failure_message("player Auto Advance detoured instead of crossing Dangerous ground as ordered").is_greater(0)
-	assert_str("\n".join(sc.board_clamp_notes)).not_contains("sidesteps Dangerous ground").not_contains("stops short")
+	assert_str("\n".join(sc.board_clamp_notes)).not_contains("sidesteps Dangerous ground").not_contains("stops before")
 	var exec_landing := _at(unit)
 	var door_landing: Array = _spy.last_units.get(unit.unit_id, [])
 	assert_int(door_landing.size()).is_equal(5)

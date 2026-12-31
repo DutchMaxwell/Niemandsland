@@ -4,6 +4,7 @@ extends GdUnitTestSuite
 const E2EBoot := preload("res://test/e2e/e2e_boot.gd")
 const RollOffFacade := preload("res://test/support/roll_off_facade.gd")
 const ParityTable := preload("res://test/parity/parity_table.gd")
+const ReplacedTable := preload("res://test/support/replaced_table_facade.gd")
 const SIDE := {"quality": 4, "defense": 4, "tough": 1, "models": 1, "z_step_in": 1.2, "game_system": "gff",
 	"faction_folder": "dwarf_guilds", "rules": []}
 const RIFLE := {"name": "Rifle", "range_in": 24, "attacks": 1, "count": 1, "rules": []}
@@ -14,8 +15,15 @@ class WireNet extends "res://scripts/network_manager.gd":
 	var sent := []
 	var tokens := []
 	var slot := 1
+	var active := true
 	func is_multiplayer_active() -> bool:
-		return true
+		return active
+	func disconnect_game() -> void:   # the real one needs a node in the tree
+		active = false
+		is_host = false
+		table_number.leave_room()
+		peer_to_slot.clear()
+		seats_away.clear()
 	func _validate_rpc_ready(_context: String = "") -> bool:
 		return true
 	func send_command(_type: String, _payload: Variant = {}, _target_peer: int = 0) -> bool:
@@ -66,14 +74,16 @@ func _open(seat: String, epoch := 197, second := true, multiple := false) -> voi
 	_main.opr_army_manager.rules_automation = RulesAutomation.Level.MANUAL if seat == "manual" else RulesAutomation.Level.AUTOMATIC
 	if seat == "solo":
 		SoloHarness.start(_main, [2], 1)
+	elif seat == "coop":   # two people and the computer in seat 3
+		SoloHarness.start(_main, [3], 1)
 	else:
 		_main.solo_ai_slots = {}
-	if seat in ["online", "guest"]:
+	if seat in ["online", "guest", "coop"]:
 		var net: WireNet = auto_free(WireNet.new())
 		net.army_manager = _main.opr_army_manager
 		_main.network_manager = net
 		_main.radial_menu_controller.network_manager = net
-		net.is_host = seat == "online"
+		net.is_host = seat != "guest"
 		net.peer_to_slot = {1: 1, 21: 2}
 		net.slot = 2 if seat == "guest" else 1
 	for row in [["Bearer", 1, [] if seat == "second_only" else [RULE], 50, 0.0], ["Veteran", 1, [], 60, 4.0], ["Warrior", 1, [], 35, 8.0],
@@ -208,16 +218,7 @@ func test_save_load_and_rejoin_restore_one_token_per_pick(timeout := 180000) -> 
 	var wire: WireNet = auto_free(WireNet.new())
 	wire.is_host = true
 	_main.radial_menu_controller.network_manager = wire
-	# SaveManager walks selectable objects. Give the fixture nodes the same identity as spawned models.
-	var id := 8000
-	for unit in _units.values():
-		unit.unit_properties.erase("faction_folder")
-		var node: Node3D = unit.models[0].node
-		node.reparent(_main.object_manager)
-		node.add_to_group("selectable")
-		node.add_to_group("opr_unit")
-		node.set_meta("network_id", id)
-		id += 1
+	_make_saveable()
 	var state: Dictionary = _main.save_manager.serialize_game_state()
 	assert_int(await _main.save_manager.restore_state(state)).is_equal(OK)
 	await _check_restored_pair()
@@ -231,6 +232,19 @@ func test_save_load_and_rejoin_restore_one_token_per_pick(timeout := 180000) -> 
 		await get_tree().process_frame
 	await _check_restored_pair()
 	assert_array(wire.tokens).is_empty()
+
+
+# SaveManager walks selectable objects. Give the fixture nodes the same identity as spawned models.
+func _make_saveable() -> void:
+	var id := 8000
+	for unit in _units.values():
+		unit.unit_properties.erase("faction_folder")
+		var node: Node3D = unit.models[0].node
+		node.reparent(_main.object_manager)
+		node.add_to_group("selectable")
+		node.add_to_group("opr_unit")
+		node.set_meta("network_id", id)
+		id += 1
 
 
 func _check_restored_pair() -> void:
@@ -362,6 +376,156 @@ func test_online_reveals_only_after_both_lock_and_validates_the_other_player() -
 	_real_net.command_received.emit("aura_picks", {"picks": [[]]}, 21)
 	_assert_fixed("Captain", ["Foe"])
 	assert_array(_lines).has_size(2)
+
+
+## The guest was lost after both had confirmed, and before their picks came. Their table stands again with a new window: the
+## host says once more that it is ready, and the exchange goes through as if it had just begun.
+func test_the_exchange_begins_again_when_the_guest_is_back(locked: bool, test_parameters := [[true], [false]]) -> void:
+	_open("online")
+	if not _check_draft():
+		return
+	var net := _main.network_manager as WireNet
+	net.table_number.open_room()
+	_pick("Veteran")
+	if locked:
+		_press("Confirm")
+	_real_net.command_received.emit("aura_ready", {}, 21)
+	net.sent.clear()
+	_real_net.command_received.emit("table_stands", {"attempt": net.table_number.sent_to([21])}, 21)
+	assert_array(net.sent).is_equal([["aura_ready", {}]] if locked else [])
+	if not locked:
+		_press("Confirm")
+		assert_array(net.sent).override_failure_message("picks for a window that has not confirmed").is_equal([["aura_ready", {}]])
+	_real_net.command_received.emit("aura_ready", {}, 21)
+	assert_array(net.sent.back()).is_equal(["aura_picks", {"picks": [[_units.Veteran.unit_id]]}])
+	_real_net.command_received.emit("aura_picks", {"picks": [[_units.Foe.unit_id]]}, 21)
+	_assert_fixed("Bearer", ["Veteran"])
+	_assert_fixed("Captain", ["Foe"])
+
+
+## A guest who is lost is waited for until their time or the room is over: the host leaves it, or its own link is lost for good. Then the rules
+## core picks for that seat, and the log says so. The host's own picks stay the host's, also when they come later.
+func test_the_core_picks_for_a_guest_who_is_gone_for_good(locked: bool, room_ends: String, seat: String, test_parameters := [
+		[true, "", "online"], [false, "", "online"], [true, "leaves", "online"], [true, "rejoin fails", "online"],
+		[false, "rejoin fails", "online"], [true, "rejoin fails", "coop"]]) -> void:
+	_open(seat)
+	if not _check_draft():
+		return
+	var net := _main.network_manager as WireNet
+	net.table_number.open_room()
+	_pick("Veteran")
+	if locked:
+		_press("Confirm")
+	net.ready_state_changed.emit(false, 0, 2)   # they are there and take their time
+	await _runner.simulate_frames(3)
+	net.peer_to_slot.erase(21)
+	net.seats_away[2] = Time.get_ticks_msec()
+	net.ready_state_changed.emit(false, 0, 1)   # lost, and may still come back
+	_check_draft()
+	if room_ends != "":
+		ReplacedTable.lose_the_link(_main, room_ends)
+	else:
+		net.seat_is_settled(2)
+	if not locked:
+		_check_draft()
+		_press("Confirm")
+	_assert_fixed("Bearer", ["Veteran"])
+	_assert_fixed("Captain", ["Foe"])
+	var said: Array = _main.battle_log.entries().filter(func(e: Dictionary) -> bool: return str(e["text"]).contains("the rules core picks"))
+	assert_int(said.size()).is_equal(1)
+	_press("Continue")
+
+
+## While the host is away the guest's window takes nothing and says why; what still comes in belongs to the table before.
+func test_the_guests_window_waits_for_the_host() -> void:
+	_open("guest")
+	if not _check_draft():
+		return
+	var net := _main.network_manager as WireNet
+	net.table_number.take_over(["room", 1])
+	ReplacedTable.set_host_away(_main, true)
+	assert_str(_main.only_to_look_at()).override_failure_message("fixture: the host is not away").is_not_empty()
+	_pick("Foe")
+	_press("Confirm")
+	assert_array(net.sent).is_empty()
+	assert_bool(_panel._locked).is_false()
+	assert_array(_panel._current().picks).is_empty()
+	assert_str(_panel.get_node("%Instructions").text).is_equal(_main.only_to_look_at())
+	_real_net.command_received.emit("aura_ready", {}, 1)
+	assert_bool(_panel._peer_locked).is_false()
+	ReplacedTable.set_host_away(_main, false)
+	_pick("Foe")
+	_press("Confirm")
+	assert_array(net.sent).is_equal([["aura_ready", {}]])
+
+
+## The room is over for a guest whose window is open: what stands is a copy, and nothing is picked in it, for nobody. Whoever
+## opens its save as host is asked then.
+func test_the_guests_window_goes_with_the_room(locked: bool, test_parameters := [[true], [false]]) -> void:
+	_open("guest")
+	if not _check_draft():
+		return
+	(_main.network_manager as WireNet).table_number.take_over(["room", 1])
+	_pick("Foe")
+	if locked:
+		_press("Confirm")
+	_real_net.left_as_guest.emit()   # the network says so while the session still ends
+	ReplacedTable.lose_the_link(_main, "leaves")
+	await _runner.simulate_frames(3)
+	assert_object(_main.get_node_or_null("AuraPickPanel")).override_failure_message("the window covers the copy").is_null()
+	SoloHarness.aura_picks_before_deployment(_main)   # what a press on a figure asks for
+	assert_object(_main.get_node_or_null("AuraPickPanel")).override_failure_message("the copy asks for picks").is_null()
+	for key: String in ["Bearer", "Captain"]:
+		assert_array(_units[key].unit_properties.get("aura_picks_fixed", [])).override_failure_message("%s has picked in the copy" % key).is_empty()
+	assert_array(_main.battle_log.entries().filter(func(e: Dictionary) -> bool: return str(e["text"]).contains("the rules core picks"))).is_empty()
+
+
+## The guest's table is built anew, before anybody's picks are known: the old window goes with its units, a new one stands.
+func test_a_rebuilt_table_has_a_new_window(level_first: bool, test_parameters := [[true], [false]]) -> void:
+	_open("guest")
+	if not _check_draft():
+		return
+	_make_saveable()
+	_main.opr_army_manager.model_library = null   # nothing is downloaded for the units' faction
+	for unit: GameUnit in _units.values():
+		unit.unit_properties["faction_folder"] = SIDE.faction_folder   # the rules core finds the aura in this book only
+	_real_net.command_received.emit(DeploymentRollOff.CMD_RESULT, {"p1": 5, "p2": 3, "ties": [], "winner": 1}, 1)
+	assert_dict(_main.roll_off_result()).override_failure_message("fixture: the roll-off is not decided").is_not_empty()
+	_pick("Foe")
+	_press("Confirm")
+	var net := _main.network_manager as WireNet
+	net.is_host = true
+	var state: Dictionary = _main.save_manager.serialize_game_state()
+	net.is_host = false
+	state["_host_version"] = _real_net.get_game_version()
+	state["roll_off"] = _main.roll_off_result()
+	state["game_phase"] = OPRArmyManager.GamePhase.DEPLOYMENT
+	net.sent.clear()
+	_real_net.command_received.emit("sync_game_state", {"state": state}, 1)
+	if level_first:
+		_real_net.command_received.emit("restore_rules_automation", {}, 1)
+	await E2EBoot.settle(get_tree())
+	while _main.save_manager.is_restore_in_flight():
+		await get_tree().process_frame
+	await _runner.simulate_frames(5)
+	if not level_first:
+		_real_net.command_received.emit("restore_rules_automation", {}, 1)
+	var before := _panel
+	_panel = _main.get_node_or_null("AuraPickPanel")
+	assert_object(_panel).override_failure_message("no window at the rebuilt table").is_not_null()
+	assert_bool(is_instance_valid(before) and before == _panel).override_failure_message("the old window is still open").is_false()
+	if _panel == null:
+		return
+	assert_bool(_panel._locked).is_false()
+	for key in _units:
+		_units[key] = _main.opr_army_manager.get_game_unit_by_id(_units[key].unit_id)
+	_real_net.command_received.emit("aura_ready", {}, 1)
+	_pick("Foe")
+	_press("Confirm")
+	assert_array(net.sent).is_equal([["aura_ready", {}], ["aura_picks", {"picks": [[_units.Foe.unit_id]]}]])
+	_real_net.command_received.emit("aura_picks", {"picks": [[_units.Veteran.unit_id]]}, 1)
+	_assert_fixed("Bearer", ["Veteran"])
+	_assert_fixed("Captain", ["Foe"])
 
 
 func test_the_second_player_gets_a_handover_even_if_the_first_has_no_choices() -> void:

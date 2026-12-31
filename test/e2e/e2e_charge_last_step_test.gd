@@ -94,6 +94,43 @@ func test_one_epoch_below_the_last_step_was_free() -> void:
 	_expect(true, 12.0)
 
 
+## Only Rapid Charge lets the walkers cover more than fifteen inches. Only the landing is near the patient.
+func test_a_missed_charge_beyond_rush_mends_once_at_the_landing() -> void:
+	GraphicsSettings.enforce_movement_limit = true
+	await _table("H", "aof", 16.3, ["Rapid Charge Aura", "Mend"], EPOCH, "saurians")
+	var patient: ModelInstance = _t.unit("aof", 1, "Patient", 1, 6, START + 15.5, 3.0).models[0]
+	patient.wounds_current = 1
+	await _start()
+	await _charge(15.5)
+	_expect(false, 15.5)
+	await _t.end(_unit)
+	assert_bool(_unit.is_activated).override_failure_message(_said()).is_true()
+	assert_float(_x(_unit)).is_equal_approx(15.5, 0.05)
+	assert_int(_t.count("Mend: Walkers heals")).override_failure_message(_said()).is_equal(1)
+	assert_int(patient.wounds_current).is_greater(1)
+	assert_bool(CoreActivation.resolved_by_core(_t.main, _unit)).is_true()
+
+
+## Switch limits back on after overspending the rolled inches. Neither a Charge nor a Hold can pay for this move.
+func test_end_leaves_an_illegal_charge_open_for_correction() -> void:
+	await _table("H", "gf", 22.0, ["Bounding"])
+	_unit.unit_properties["bounding_roll"] = {"round": _t.main.opr_army_manager.current_round, "in": 2.0, "rule": "Bounding"}
+	await _start()
+	GraphicsSettings.enforce_movement_limit = false
+	await _t.walk(_unit, 17.0, 0.0, CoreActivation.CAP_CHARGE)
+	assert_float(_x(_unit)).override_failure_message(_said()).is_equal_approx(17.0, 0.05)
+	GraphicsSettings.enforce_movement_limit = true
+	var before := _t.lines.size()
+	await _t.end(_unit)
+	assert_bool(_unit.is_activated).is_false()
+	var reason := 'Walkers: a model moved 17.0" - the Charge allowance is 14.0".'
+	assert_bool(_t.lines.slice(before).has(reason)).override_failure_message(_said()).is_true()
+	assert_bool(_t.main.get_node("UI").get_children().any(func(n: Node) -> bool:
+		return n is Label and n.is_visible_in_tree() and n.text == reason)).is_true()
+	assert_bool(CoreActivation.session_open(_unit.unit_id)).override_failure_message(_said()).is_true()
+	assert_bool(CoreActivation.resolved_by_core(_t.main, _unit)).is_false()
+
+
 ## After the refusal the player ends the move as the Rush it is.
 func test_a_refused_charge_ends_as_a_rush() -> void:
 	await _table("H", "gf", 12.8)

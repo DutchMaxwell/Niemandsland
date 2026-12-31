@@ -19,6 +19,8 @@ pub(super) fn open(state: &State, u: usize, declared: i64, rules_epoch: u32) -> 
 /// whatever the hand drifted. It is a Hold, and every judge and landing takes this pose instead of the drop.
 pub(crate) fn turned(state: &State, u: usize, declared: i64, placed: &[[f64; 3]], pose: Option<BlockPose>, rules_epoch: u32)
     -> Option<(BlockPose, Vec<[f64; 3]>)> {
+    let held = crate::regiment::walked(state, u, pose);   // a rank lost on the way moves no centre of the turn
+    let state = held.as_ref();
     let (from, pose) = open(state, u, declared, rules_epoch).zip(pose)?;
     let to = Block { facing_rad: pose.facing_rad, ..from };
     let near = |a: [f64; 3], b: [f64; 3]| (a[0] - b[0]).hypot(a[2] - b[2]) <= DROP_FLOOR_IN * INCHES_TO_METERS;
@@ -27,5 +29,5 @@ pub(crate) fn turned(state: &State, u: usize, declared: i64, placed: &[[f64; 3]]
     let at: Vec<[f64; 3]> = start.iter().map(|&&p| { let w = to.to_world(from.to_local(p)); [w[0], p[1], w[2]] }).collect();
     let anchor = to.to_world([0.0, from.half_extents[1]]);
     let held = near(pose.anchor, anchor) && at.len() == placed.len() && at.iter().zip(placed).all(|(a, b)| near(*a, *b));
-    held.then_some((BlockPose { anchor, facing_rad: pose.facing_rad }, at))
+    held.then_some((BlockPose { anchor, ..pose }, at))
 }

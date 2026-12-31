@@ -255,6 +255,82 @@ func test_an_old_report_does_not_settle_the_seat() -> void:
 	assert_array(_host.seats_away.keys()).is_empty()
 
 
+## An old connection whose ID equals a real seat, but which no longer holds a seat in peer_to_slot,
+## must not settle that seat or end its grace period — neither on table_stands nor on build timeout.
+func test_unmapped_peer_report_and_timeout_leave_away_seat_untouched(by_timeout: bool, test_parameters := [[false], [true]]) -> void:
+	var old_attempt: int = int(_host.table_number.sent_to([2]))
+	_host.peer_to_slot.erase(2)
+	_host.connected_peers.append(42)
+	_host.validated_peers[42] = true
+	_host.peer_to_slot[42] = 2
+	_host.slot_to_peer[2] = 42
+	if by_timeout:
+		_host.seats_away[2] = Time.get_ticks_msec()
+		_host.table_number.sent_to([42])
+		_press(_main)
+		assert_array(_host.seats_away.keys()).is_equal([2])
+		CoreActivation.wait_for_table(_main, 2, old_attempt)
+		await Import.time_passes(get_tree(), 65.0)
+	else:
+		Import.peer_lost(_host, 42)
+		_press(_main)
+		assert_array(_host.seats_away.keys()).is_equal([2])
+		Import.table_stands(_main, 2, old_attempt)
+	assert_array(_host.seats_away.keys()).override_failure_message(
+		"Unmapped peer matching seat 2 must leave seat 2 away").is_equal([2])
+	assert_array(_starts).override_failure_message(
+		"Unmapped peer must not let the battle start while seat 2 is still away").is_empty()
+
+
+## Unmapped peers sending activation_start or attack_record must not overwrite seat 1 or a remapped seat 2.
+func test_unmapped_peer_cannot_overwrite_activation_start_or_attack_record() -> void:
+	CoreActivation.AttackRecord.forget()
+	var tbl: Array = _host.table_number.wire()
+	_host.peer_to_slot[1] = 1
+	_host.slot_to_peer[1] = 1
+	_host.peer_to_slot.erase(2)
+	_host.connected_peers.append(42)
+	_host.validated_peers[42] = true
+	_host.peer_to_slot[42] = 2
+	_host.slot_to_peer[2] = 42
+	Import.host_command(_main, "activation_start", {"table": tbl, "unit": "real_p1", "round": 1}, 1)
+	Import.host_command(_main, "activation_start", {"table": tbl, "unit": "real_p2", "round": 1}, 42)
+	assert_str(str(CoreActivation.told_start(1).get("unit", ""))).is_equal("real_p1")
+	assert_str(str(CoreActivation.told_start(2).get("unit", ""))).is_equal("real_p2")
+	for bogus_peer in [2, 99]:
+		Import.host_command(_main, "activation_start", {"table": tbl, "unit": "spoof_u", "round": 1}, bogus_peer)
+		Import.host_command(_main, "attack_record", {
+			"table": tbl, "attack": 7, "unit": "spoof_u", "charge": false,
+			"board": PackedByteArray([1]), "models": [],
+		}, bogus_peer)
+		Import.host_command(_main, "attack_record", {
+			"table": tbl, "attack": 7, "tape": [], "hit": {}, "rest": {},
+			"owing": [], "probes": [], "given": {"enforce": false, "spot": {}},
+			"printed": 0, "fallen": 0, "attacked": true,
+		}, bogus_peer)
+	assert_str(str(CoreActivation.told_start(1).get("unit", ""))).override_failure_message(
+		"Unmapped peer must not overwrite host activation_start").is_equal("real_p1")
+	assert_str(str(CoreActivation.told_start(2).get("unit", ""))).override_failure_message(
+		"Unmapped peer matching seat 2 must not overwrite seat 2 activation_start").is_equal("real_p2")
+	assert_int(CoreActivation.AttackRecord.open_attack(_main, 1)).override_failure_message(
+		"Unmapped peer must not record an attack for seat 1").is_equal(0)
+	assert_int(CoreActivation.AttackRecord.open_attack(_main, 2)).override_failure_message(
+		"Unmapped peer matching seat 2 must not record an attack for seat 2").is_equal(0)
+	Import.host_command(_main, "attack_record", {
+		"table": tbl, "attack": 9, "unit": "real_p2", "charge": false,
+		"board": PackedByteArray([1]), "models": [],
+	}, 42)
+	Import.host_command(_main, "attack_record", {
+		"table": tbl, "attack": 9, "tape": [], "hit": {}, "rest": {},
+		"owing": [], "probes": [], "given": {"enforce": false, "spot": {}},
+		"printed": 0, "fallen": 0, "attacked": true,
+	}, 42)
+	assert_int(CoreActivation.AttackRecord.open_attack(_main, 2)).is_equal(9)
+	CoreActivation.AttackRecord.forget()
+	CoreActivation.on_start_told(_main, {"table": tbl}, 1)
+	CoreActivation.on_start_told(_main, {"table": tbl}, 2)
+
+
 ## The link is back within the 25 seconds and the table takes longer to build: the start waits for it, 60 seconds at the most.
 ## Lost once more after the 25: nobody is there and the time is over.
 func test_a_slow_table_is_waited_for(lost_again: bool, test_parameters := [[false], [true]]) -> void:
@@ -346,3 +422,35 @@ func test_a_seat_that_returns_votes_anew() -> void:
 	_host._ready_by_slot[2] = true   # Ready, the link is lost, withdrawn while away
 	_host._resolve_slot_for_token("guest", 7)
 	assert_bool(_host.is_slot_ready(2)).is_false()
+
+
+## Round 7 find 3: with the host's unit back on its tray, the guest's Ready stays when the host's Ready is taken back.
+func test_round7_only_the_hosts_ready_returns_when_a_host_unit_is_on_the_tray() -> void:
+	var host_unit := Boot.make_unit(_main, 1, "HostTray", [Vector3(0.2, 0.0, -0.45)])
+	_main.opr_army_manager.game_units[host_unit.unit_id] = host_unit
+	_press(_main)
+	assert_str(_button(_main)).is_equal("Cancel Ready")
+	Boot.place_unit_at(host_unit, Vector3(3.0, 0.0, 0.0))
+	_press(_second)
+	_carry(_guest, _host)
+	_carry(_host, _guest)
+	assert_array(_starts).override_failure_message("the battle began with a host unit on the tray").is_empty()
+	assert_str(_button(_main)).override_failure_message("the host's Ready stayed").is_equal("Ready")
+	assert_str(_button(_second)).override_failure_message("the guest's Ready was taken back too").is_equal("Cancel Ready")
+
+
+## Round 7 find 4: the host's zone warning is written once when its Ready completes the votes.
+func test_round7_the_zone_warning_is_written_once_for_one_ready() -> void:
+	var host_unit := Boot.make_unit(_main, 1, "HostOut", [Vector3(0.0, 0.0, 0.0)])
+	_main.opr_army_manager.game_units[host_unit.unit_id] = host_unit
+	_press(_second)
+	_carry(_guest, _host)
+	var before: int = _main.battle_log.entries().size()
+	_press(_main)
+	_carry(_host, _guest)
+	var lines := ""
+	for entry in _main.battle_log.entries().slice(before):
+		lines += str((entry as Dictionary)["text"]) + "\n"
+	assert_int(lines.count("⚠ HostOut stands")).override_failure_message(
+		"the warning count was not one: %s" % lines).is_equal(1)
+	assert_array(_starts).override_failure_message("the battle did not begin after the host's Ready").is_equal([[1, PLAYING], [2, PLAYING]])

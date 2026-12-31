@@ -16,10 +16,14 @@ pub(super) const EDGE_IN: f64 = 24.0;
 /// How far a resting base may reach into a wall's line and still only touch it (`mv::legal::TOUCH_IN`, 2.5 mm).
 const REST_TOUCH_IN: f64 = 0.0025 / IN2M;
 
-pub(super) fn charge(st: &State, t: &Terrain) -> Result<Landing, String> {
+pub(super) fn charge(st: &State, t: &Terrain) -> Result<Landing, String> { charge_after(st, t, 0.0, NEW) }
+
+/// The same after `rolled` inches at the start of the activation.
+fn charge_after(st: &State, t: &Terrain, rolled: f64, epoch: u32) -> Result<Landing, String> {
     let mut st = st.clone();
     st.radii = Rc::new(st.positions.iter().map(|p| vec![BASE_M / 2.0; p.len()]).collect());
-    block_charge(&st, t, 0, 1, 12.0, NEW).expect("a block")
+    st.walk_start = rolled.into();
+    block_charge(&st, t, 0, 1, 12.0 + rolled, epoch).expect("a block")
 }
 
 fn wall(z: f64, [from, to]: [f64; 2]) -> Terrain {
@@ -48,7 +52,7 @@ fn a_charge_goes_round_a_wall_when_another_way_is_free() {
     }
     assert_eq!(land.hit.map(|h| h.side), Some(Arc::Front));
     let open = charge(&st, &wall(5.0, [15.0, 18.0])).unwrap();
-    assert!(!open.notes.lines.iter().any(|l| l.starts_with("Pivot")), "without the wall it goes straight: {:?}", open.notes.lines);
+    assert!(!open.notes.lines.iter().any(|(_, l)| l.starts_with("Pivot")), "without the wall it goes straight: {:?}", open.notes.lines);
 }
 
 /// RED: the same. No way round: the charge is refused with the ground's own reason. A Flying charger crosses the wall.
@@ -124,6 +128,20 @@ fn a_charge_through_difficult_ground_reaches_at_most_six_inches() {
     let why = charge(&at(8.0), &forest).unwrap_err();
     assert!(why.contains("Difficult terrain"), "{why}");
     assert!(charge(&at(5.0), &forest).is_ok());
+}
+
+/// RED: 6" in all. The inches rolled at the start of the activation are a move of their own, and 6" come after them.
+#[test]
+fn a_block_that_rolled_charges_six_inches_after_the_roll() {
+    use crate::acts::PENDING_EPOCH_START_STEP_LIMIT as OWN;
+    // from edge to edge: with the roll the block could walk round a smaller one; and a turn on its way is free and wins it an inch
+    let forest = piece_board(FOREST, &(0..24).map(|x| [f64::from(x), 13.0]).collect::<Vec<_>>(), &[], &[]);
+    let st = facing_off(10, 10, 5, [0.0, 8.8 + 2.0 * BASE_IN], 180.0);
+    assert!(charge_after(&st, &forest, 3.0, OWN).is_ok());
+    let why = charge_after(&st, &forest, 1.0, OWN).unwrap_err();
+    assert!(why.contains("more than 7\" (6\" and the 1.0\" rolled) through Difficult terrain"), "{why}");
+    let why = charge_after(&st, &forest, 3.0, OWN - 1).unwrap_err();
+    assert!(why.contains("more than 6\" through Difficult terrain"), "an older game: {why}");
 }
 
 /// RED: the target realigns onto the charger and its end stands in the building beside it. Nor does it shuffle past it: only
