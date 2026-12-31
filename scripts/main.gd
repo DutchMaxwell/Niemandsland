@@ -4983,8 +4983,8 @@ func _hotseat_verb_refused(unit: GameUnit, acting_slot := 0) -> bool:
 
 ## Whether a deployment DROP goes back to where the drag started: one of the dragged `models` cannot physically stand where
 ## it is (`DeployRest`). A drop with no base over the table carries its models back to the tray and stands. Logs the line
-## and toasts; true means the drop commits nothing. `check_only` = only ask: neither moves nor logs.
-func deploy_drop_refused(models: Array, check_only := false) -> bool:
+## and toasts; true means the drop commits nothing.
+func deploy_drop_refused(models: Array) -> bool:
 	if not _human_deployment() and str(_solo_deploy_fsm.get("phase", "done")) == "done":
 		return false
 	var own := models.filter(func(m: ModelInstance) -> bool: return m != null and m.unit != null and not _solo_is_ai_unit(m.unit))
@@ -4992,7 +4992,7 @@ func deploy_drop_refused(models: Array, check_only := false) -> bool:
 		return false
 	var bad := DeployRest.breaks(self)
 	var stuck := own.filter(func(m: ModelInstance) -> bool: return bad.has(m))
-	if not stuck.is_empty() and not check_only:
+	if not stuck.is_empty():
 		_warn_table_rule("⚠ %s %s; the drop goes back" % [(stuck[0].unit as GameUnit).get_name(), bad[stuck[0]][1]])
 	return not stuck.is_empty()
 
@@ -21846,7 +21846,7 @@ func deploy_spot_break(gu: GameUnit) -> String:
 
 
 ## One base as the core's deployment judge reads it: [x_m, z_m, radius_m, oval, semi_x_m, semi_z_m, yaw, square], or []
-## without a live node. A regiment's model stands on a square base turned with its tray.
+## without a live node. A regiment's model stands on a square base turned with its tray, and so does a Hero that has joined it.
 func _judged_base(mi: ModelInstance) -> Array:
 	if mi == null or mi.node == null or not is_instance_valid(mi.node):
 		return []
@@ -21854,7 +21854,7 @@ func _judged_base(mi: ModelInstance) -> Array:
 	var shape := SeparationChecker.shape_for_model(mi)
 	var oval := shape != null and shape.kind == SeparationChecker.BaseShape.Kind.OVAL
 	var gu := mi.unit as GameUnit
-	if gu != null and opr_army_manager.regiments.has(gu.unit_id):   # the tray's own base size (RegimentTray.collect_members)
+	if gu != null and opr_army_manager.regiments.has(_solo_combat_unit(gu).unit_id):   # the tray's own base size (RegimentTray.collect_members)
 		return [p.x, p.z, SoloController.model_base_radius_m(mi), false, float(gu.unit_properties.get("base_width_mm", 25)) * 0.0005,
 			float(gu.unit_properties.get("base_depth_mm", 25)) * 0.0005, mi.node.global_rotation.y, true]
 	return [p.x, p.z, SoloController.model_base_radius_m(mi), oval, shape.semi_x if oval else 0.0,
