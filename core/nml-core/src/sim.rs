@@ -18154,7 +18154,7 @@ fn resolve_with(
                     let moved_to = next.positions[si].clone();
                     tray.land(|| Landing { unit: si, models: Vec::new(), loss_line: false, moved_to, pose: None });
                     tray.owner_next(Some(si));
-                    let n = (h - 1e-6).ceil().max(0.0) as usize;
+                    let n = crate::mv::jump::inches_up(h) as usize;
                     let faces = tray.roll(n);
                     let w = faces.iter().filter(|&&f| f <= 3).count() as i64;
                     let line = format!("Falling: {name} model {} falls {h:.0} in and lands at the foot of the drop ({:.1} in, {:.1} in) - {faces:?}, {w} wound{} on 1-3",

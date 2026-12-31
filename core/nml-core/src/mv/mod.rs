@@ -31,6 +31,7 @@ pub mod geom2;
 pub mod jump;
 pub mod io;
 pub mod legal;
+pub mod past_bases;
 pub mod plan;
 pub mod plain_memo;
 pub mod pull;
