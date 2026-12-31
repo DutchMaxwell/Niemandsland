@@ -163,6 +163,7 @@ var _success_target: int = DiceRules.TARGET_NONE
 var _success_modifier: int = 0
 var _next_roll_owner: String = ""   # attribution for the next tray roll ("AI (…)"); empty = "You" (goal 001)
 var _solo_tray_busy: bool = false   # NML-954: a _solo_tray_roll is in flight — the tray is exclusive
+var _cast_on_faces: Callable = Callable()
 var _solo_leg: String = "main"   # AI-G4 H1a: the activation leg a tray roll belongs to ("spell" inside the cast leg; dice.jsonl `leg`)
 var _solo_act_flags: Dictionary = {}   # H-DANG-CUT: the board's `_solo_unit_flags` taken BEFORE the dangerous test, handed to the cast leg's `pre` diff
 var _next_roll_purpose: String = ""   # what the roll is about — tray label + MP context (community #170)
@@ -264,6 +265,7 @@ var _hovered_model: Node3D = null
 @onready var map_layout_btn: Button = %MapLayoutBtn
 var map_layout_editor: Control = null
 var terrain_overlay: Node3D = null
+var _map_editor_opened_locked := false
 
 # End Battle / Main Menu
 @onready var end_battle_btn: Button = %EndBattleBtn
@@ -755,6 +757,8 @@ func _ready() -> void:
 	network_manager.left_as_guest.connect(_on_left_as_guest)
 	network_manager.on_the_way_back = func() -> bool: return _is_reconnecting
 	network_manager.undeployed_seats = func() -> Array:
+		if _map_pick_open():
+			return [network_manager.host_seat]
 		return _units_still_on_tray().map(func(u: GameUnit) -> int: return int(u.unit_properties.get("player_id", 0)))
 	network_manager.remote_army_header_received.connect(_on_remote_army_header)
 	network_manager.remote_army_unit_received.connect(_on_remote_army_unit)
@@ -1229,7 +1233,7 @@ func _run_solo_ai_turn() -> void:
 	if network_manager != null and network_manager.is_multiplayer_active():
 		if not _turn_is_host():
 			return
-		if opr_army_manager != null and opr_army_manager.is_deployment_phase():
+		if opr_army_manager != null and opr_army_manager.is_deployment_phase() and not _map_pick_open():
 			_solo_show_toast("Finish the current deployment step first.")
 			return
 	# F11 is a FOURTH door into play, and it is player-facing — the import dialog and the Solo panel both
@@ -1307,6 +1311,8 @@ func _solo_activate_one_ai(restart: GameUnit = null, rides := false) -> GameUnit
 	if _solo_core_ai_h != 0:   # one-core P3 step 42: the body's capture, released on every path of the body
 		solo_controller._core_node_ready().release(_solo_core_ai_h)
 		_solo_core_ai_h = 0
+	if done != null:
+		CoreActivation.end_cast_token()
 	CoreShadow.release(self)   # C-3: the shadow board and its tap end with the body too
 	save_manager.note_activation_end()   # P4.0-7 (D5): a save after the AI activation is an ordinary one
 	if done != null and solo_activation_done.is_valid():
@@ -1346,6 +1352,8 @@ func _solo_activate_one_ai_body(restart: GameUnit = null, over := Callable()) ->
 	# One-core P3 step 42 (flag on): a plain unit's board BEFORE its move, for the core's volley (_run_ai_shooting).
 	_solo_core_ai_h = CoreActivation.capture(self, true) \
 		if peek != null and CoreActivation.applies(self) and CoreActivation.is_plain(peek) else 0
+	if peek != null:
+		CoreActivation.end_cast_token()
 	_solo_core_shadow_h = CoreShadow.capture(self, peek)   # C-3: 0 unless NML_CORE_SHADOW=1 (counting only)
 	# P4.0-7 (D5): the AI's activation-start snapshot for a save taken mid-volley (the body's end clears it).
 	if _solo_core_ai_h != 0:
@@ -1366,6 +1374,8 @@ func _solo_activate_one_ai_body(restart: GameUnit = null, over := Callable()) ->
 		if not plain.is_empty():
 			_solo_ai_banner.text = "NACHTMAHR: %s — %s" % [unit.get_name(), plain]
 	if unit == null:
+		if peek != null:
+			CoreActivation.end_cast_token()
 		return null
 	_solo_ai_took_last_activation = true   # the AI just took an activation (finding 7: round-opener tracking)
 	# PRESENTATION ORDER (field-test finding 2): the controller already applied + broadcast the FINAL model
@@ -8838,6 +8848,7 @@ func _solo_tray_roll(count: int, success_target: int, owner: String, roll_kind: 
 	else:
 		dice_roller_control.roll()
 		await dice_roller_control.roll_finnished
+		if _cast_on_faces.is_valid(): _cast_on_faces.call(_faces_in_order(dice_roller_control.per_dice_result()))
 		await _solo_pace_hold(SoloController.Pace.RESOLVE)
 	return _solo_tray_finish(count, success_target, owner, roll_kind, prev)
 
@@ -18351,7 +18362,9 @@ func _solo_drop_open_choices() -> void:
 	_solo_relic_drop_gen += 1   # the running clock answers nothing
 	if _autosave_controller != null:
 		_autosave_controller.forget_held()
-	if map_layout_editor != null and map_layout_editor.drop_pick():
+	if map_layout_editor != null and (map_layout_editor.drop_pick() or map_layout_editor.visible):
+		map_layout_editor.retire_load_question()
+		map_layout_editor.hide()
 		$UI/HUD.visible = true
 		object_manager.selection_enabled = true
 		map_layout_editor.reset_zoom()
@@ -20296,11 +20309,20 @@ func _on_graphics_quality_changed(index: int) -> void:
 ## Map Layout Editor
 ## ============================================================================
 
+func _markers_in_play() -> bool:
+	if opr_army_manager != null and opr_army_manager.game_phase == OPRArmyManager.GamePhase.PLAYING:
+		return true
+	if terrain_overlay != null and terrain_overlay.get_objective_owners().any(func(o: int) -> bool: return o != 0):
+		return true
+	return SoloController.mission_markers.any(func(mk: Variant) -> bool: return mk is Dictionary and (int(mk.get("owned_by", 0)) != 0 or not str(mk.get("carried_by", "")).is_empty() or bool(mk.get("revealed", false)) or bool(mk.get("destroyed", false))))
+
 ## Open Map Layout Editor
 func _on_map_layout_pressed() -> void:
 	if map_layout_editor:
 		map_layout_editor.board_underlay = GeneratedBoard.tiers(generated_board())
 		map_layout_editor.set_table_size(table.table_size)
+		_map_editor_opened_locked = _markers_in_play()
+		map_layout_editor.set_grid_locked(_map_editor_opened_locked)
 		_update_system_chip()   # the editor's "Game system" row shows the table's system and whether it is locked
 		map_layout_editor.visible = true
 		map_layout_editor._update_modular_status()
@@ -20332,11 +20354,6 @@ func _on_map_layout_closed() -> void:
 		call_deferred("_solo_next_relic_drop_prompt")
 		return
 	# Update objectives on 3D terrain when closing (the host owns the table; a guest's close leaves its view alone)
-	if not _is_guest_of_room() and map_layout_editor and map_layout_editor.has_method("get_objectives_for_overlay"):
-		var world_objectives = map_layout_editor.get_objectives_for_overlay()
-		if terrain_overlay and terrain_overlay.has_method("update_objectives_keeping_owners"):
-			terrain_overlay.update_objectives_keeping_owners(world_objectives)   # captured markers stay captured
-
 	# Broadcast terrain layout to remote clients when map editor closes
 	if network_manager.is_multiplayer_active() and network_manager.is_host and map_layout_editor:
 		var cells_serialized = {}
@@ -20377,6 +20394,8 @@ func _on_map_layout_closed() -> void:
 			"wall_segments": walls_serialized,
 			"placed_objects": objects_serialized,
 		})
+	if not _is_guest_of_room() and map_layout_editor != null and map_layout_editor.visible and not _map_editor_opened_locked and map_layout_editor.has_method("get_objectives_for_overlay"):
+		_place_editor_markers_neutral(map_layout_editor.get_objectives_for_overlay())
 
 
 ## The button opens the map for the host and offline; a guest gets a notice and no editor.
@@ -20548,6 +20567,17 @@ func _apply_objective_capture(payload: Dictionary) -> void:
 	terrain_overlay.set_objective_owner(index, owner_id)
 	network_manager.broadcast_objective_owner(index, owner_id)
 
+func _place_editor_markers_neutral(world_objectives: Array, restored_owners: Array = []) -> void:
+	if terrain_overlay == null:
+		return
+	var current: Array = terrain_overlay.get_objectives()
+	var owners: Array = []
+	for i in range(world_objectives.size()):
+		owners.append(0 if terrain_overlay.objective_index_near(current, world_objectives[i] as Vector3) >= 0 else (int(restored_owners[i]) if i < restored_owners.size() else 0))
+	if terrain_overlay.get_objective_owners().any(func(o: int) -> bool: return o != 0):
+		_log_rule_event(BattleLog.Category.GENERAL, "The map was changed: captured markers are neutral again.")
+	terrain_overlay.update_objectives(world_objectives, owners)
+	_broadcast_objectives_list()
 
 ## Handle objectives change from Map Tool
 func _on_objectives_changed(objectives: Array) -> void:
@@ -20557,10 +20587,10 @@ func _on_objectives_changed(objectives: Array) -> void:
 	if map_layout_editor and map_layout_editor.has_method("get_objectives_for_overlay"):
 		world_objectives = map_layout_editor.get_objectives_for_overlay()
 	var restored: Variant = map_layout_editor.take_restored_objective_owners() if map_layout_editor != null and map_layout_editor.has_method("take_restored_objective_owners") else null
-	if restored is Array:
-		terrain_overlay.update_objectives(world_objectives, restored)
-	else:
-		terrain_overlay.update_objectives_keeping_owners(world_objectives)
+	if not _is_guest_of_room() and map_layout_editor != null and map_layout_editor.visible and not _map_editor_opened_locked:
+		_place_editor_markers_neutral(world_objectives, restored if restored is Array else [])
+		return
+	terrain_overlay.update_objectives_keeping_owners(world_objectives)
 	if _is_guest_of_room():
 		_send_objective_edit(old_world, world_objectives)
 		return
@@ -21300,6 +21330,9 @@ func _deployment_gate_refuses_start() -> bool:
 	if _aura_picks_before_deployment() != null:
 		_solo_show_toast("Finish aura picks before starting the game.")
 		return true
+	if _map_pick_open():
+		_solo_show_toast("Finish the %s before starting the game." % ("relic drop" if not _solo_relic_drop_active.is_empty() else "VIP pick" if not _solo_vip_pick.is_empty() else "defender's marker pick" if not _solo_defender_markers_pick.is_empty() else "marker pick"))
+		return true
 	var checks_ai: bool = (slot < 0 or (_online_ai_room() and _turn_is_host())) and not solo_ai_slots.is_empty()
 	var left := _units_still_on_tray(slot)
 	if slot >= 0 and checks_ai:
@@ -21643,6 +21676,8 @@ func _on_start_game_pressed() -> void:
 ## the trail-chalk gate and refresh the button/status.
 func _on_game_phase_changed(phase: int) -> void:
 	answer_stands()
+	if phase == OPRArmyManager.GamePhase.PLAYING and map_layout_editor != null and map_layout_editor.visible:
+		map_layout_editor._on_close_pressed()
 	_deploy_down.clear()   # a new deployment counts its placements afresh
 	if phase != OPRArmyManager.GamePhase.PLAYING:
 		_redeploy_setup.reset(self)

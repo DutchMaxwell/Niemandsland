@@ -14506,7 +14506,7 @@ pub(crate) fn tray_cast(statics: &[UnitStatic], state: &mut State, si: usize, c:
         }
     }
     if let Some(b) = crate::caster_group::bearer(state, ci, seams.rules_epoch) {
-        tray.caster_next(b);
+        tray.caster_next(b, crate::caster_group::supplied_model_number(state, ci, b));
     }
     tray.owner_next(Some(ci));
     let faces = tray.roll(1);
