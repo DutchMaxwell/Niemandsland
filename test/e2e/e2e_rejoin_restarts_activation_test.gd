@@ -1283,8 +1283,9 @@ func _there() -> void:
 	_t.net.connected_peers.append(1)
 
 
-## The same after its attack, whose test the host still takes: the card was open before, or it is opened during the test. Nothing is
-## decided while the card is open or while the player is lost once more. A figure that is back then leaves the End to its player.
+## The same after its attack, whose test the host still takes: the card was open before, or it is opened during the test. Then its press waits
+## for the end of the test. Nothing is decided while the card is open or while the player is lost once more. A figure that is back then
+## leaves the End to its player.
 func test_an_open_wounds_card_after_an_attack(before: bool, order: String, test_parameters := [[true, "plus, close"], [true, "close"],
 		[false, "plus, close"], [false, "close"], [false, "plus, minus, close"], [false, "lost, close, back"], [false, "lost, close, for good"]]) -> void:
 	await _cut_before_the_test()
@@ -1301,7 +1302,11 @@ func test_an_open_wounds_card_after_an_attack(before: bool, order: String, test_
 		assert_bool(CoreActivation.settling.has(1)).override_failure_message("fixture: nothing is settled").is_true()
 		card = _card_on_the_last_figure()
 		card.minus_button.pressed.emit()
+		assert_bool(SoloController.unit_gone(_unit("Mine"))).override_failure_message("a wound by hand under the test").is_false()
 	await get_tree().create_timer(2.0).timeout
+	if not before:
+		card.minus_button.pressed.emit()
+		assert_bool(SoloController.unit_gone(_unit("Mine"))).override_failure_message("still refused after the test\n" + _log()).is_true()
 	for step: String in order.split(", "):
 		assert_array(over + _marks()).override_failure_message("decided before '%s'\n%s" % [step, _log()]).is_empty()
 		assert_dict(CoreActivation.told_start(1)).override_failure_message("its start is forgotten before '%s'" % step).is_not_empty()
@@ -1725,6 +1730,7 @@ func test_a_figure_killed_on_the_hosts_card_stays_off() -> void:
 	var reg: Regiment = _t.main.opr_army_manager.regiments[foe.unit_id]
 	reg.wounds_taken = 0
 	reg.picked = {}
+	_t.net.peer_to_slot.erase(1)   # the shooter's player is away: only then is the card free
 	_t.main.radial_menu_controller.card_open_wounds(foe)
 	var card: WoundsDialog = _t.main.radial_menu_controller.wounds_dialog
 	card.minus_button.pressed.emit()
@@ -1753,6 +1759,7 @@ func _tough_foe() -> Dictionary:
 ## figure back, and the shot goes on: that one figure stands, not the five that shot.
 func test_plus_on_the_shooters_card_gives_back_one_figure() -> void:
 	await _shot_at_a_block_is_cut(_row("b", "Foe", 10), ["Mine", "Foe"])
+	_t.net.peer_to_slot.erase(1)   # their player is away: only then is the card free
 	_t.main.radial_menu_controller.card_open_wounds(_unit("Mine"))
 	var card: WoundsDialog = _t.main.radial_menu_controller.wounds_dialog
 	for i in 5:
@@ -2385,12 +2392,12 @@ func _host_with_a_record() -> void:
 	assert_bool(CoreActivation.AttackRecord.attacked(_t.main, 1)).override_failure_message("fixture: the host has no record").is_true()
 
 
-## The host knows no start any more (the End was faster): it does not say that an attack is open, and a guest who waits is let go.
+## The End was faster than the last word of the attack: the host does not say that an attack is open, and a guest who waits is let go, once.
 func test_a_guest_without_an_open_start_is_let_go() -> void:
 	await _host_with_a_record()
+	_t.net.wire.clear()
 	CoreActivation.on_start_told(_t.main, {"over": CoreActivation.told_start(1)["nr"], "table": _t.net.table_number.wire()}, 1)
 	assert_bool(CoreActivation.AttackRecord.attacked(_t.main, 1)).is_false()
-	_t.net.wire.clear()
 	await CoreActivation.settle_cut(_t.main, 1, false)
 	assert_int(_t.net.wire.filter(func(f: Dictionary) -> bool: return str(f["t"]) == "attack_finished").size()) \
 		.override_failure_message("the guest waits for good").is_equal(1)

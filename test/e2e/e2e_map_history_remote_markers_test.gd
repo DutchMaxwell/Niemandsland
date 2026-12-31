@@ -131,6 +131,8 @@ func test_turn_undo_guest_removal_then_redo_keeps_the_removal(timeout := 120000)
 
 
 func test_clear_by_host_then_undo_keeps_the_owner(timeout := 120000) -> void:
+	MapHost.open_map(_main)
+	await E2EBoot.settle(get_tree())
 	var spot := Vector3(12.0 * 0.0254, 0.0, 0.0)
 	_receive([_entry(spot, 2)])
 	_ed()._on_objectives_clear()

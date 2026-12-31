@@ -228,7 +228,7 @@ pub fn refused(index: usize, reason: &str) -> Value {
 pub fn run(statics: &[UnitStatic], state: &State, unit: &str, terrain: &Terrain, seams: Seams, t: &[Input], enforce: bool) -> (Value, Option<State>) {
     let mut next = None;
     let out = match step_activation(statics, state, unit, terrain, seams, t, enforce) {
-        ActStep::NeedRoll { index, faces, kind, count, target, owner, owner_key, caster_slot, strike, lines, line_casters, landings } => {
+        ActStep::NeedRoll { index, faces, kind, count, target, owner, owner_key, caster_slot, caster_model, strike, lines, line_casters, landings } => {
             let mut out = json!({
                 "step": "need_roll", "index": index as i64, "faces": faces as i64, "kind": kind, "count": count,
                 "target": target, "owner": owner, "owner_key": owner_key, "strike": strike.map_or(-1, |n| n as i64),
@@ -236,6 +236,9 @@ pub fn run(statics: &[UnitStatic], state: &State, unit: &str, terrain: &Terrain,
             });
             if let Some(slot) = caster_slot {
                 out["caster_slot"] = json!(slot);
+            }
+            if let Some(model) = caster_model {
+                out["caster_model"] = json!(model);
             }
             if let Some(lc) = line_casters_of(&line_casters) {
                 out["line_casters"] = lc;

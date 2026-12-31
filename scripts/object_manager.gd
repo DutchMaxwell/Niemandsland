@@ -7,6 +7,7 @@ signal selection_changed(selected_objects: Array[Node3D])
 signal distance_changed(distance_inches: float, from_pos: Vector3, to_pos: Vector3)
 signal measurement_finished(distance_inches: float)
 signal drag_ended()
+signal drag_state_ended()
 ## A drag actually MOVED objects (> 0.1"): one entry per moved object with its exact table positions —
 ## {node: Node3D, from: Vector3, to: Vector3, inches: float}. Battle-Log seam today (main groups the
 ## entries per unit for the log line); deliberately REPLAY-GRADE (from→to coordinates) so a future event
@@ -2255,8 +2256,13 @@ func _drag_moved_at_all() -> bool:
 	return false
 
 
+func is_dragging() -> bool:
+	return _is_dragging
+
+
 ## Clear every per-drag field: the end of an ordinary drop, or right after a snap-back.
 func _reset_drag_state() -> void:
+	var was_dragging := _is_dragging
 	_release_positions.clear()
 	_is_dragging = false
 	_drag_was_networked = false
@@ -2272,6 +2278,8 @@ func _reset_drag_state() -> void:
 	_strict_cap_meters = 0.0
 	_drag_drop_id = -1
 	_destroy_drag_line()
+	if was_dragging:
+		drag_state_ended.emit()
 
 
 ## A legal release can be pushed past the allowance. Walk the formation

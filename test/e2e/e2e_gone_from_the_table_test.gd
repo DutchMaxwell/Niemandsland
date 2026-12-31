@@ -165,6 +165,9 @@ func test_an_activation_ends_with_a_replaced_marker_selected(timeout := 120000) 
 
 
 func _marker_selected_and_laid_anew() -> void:
+	_t.main.opr_army_manager.game_phase = OPRArmyManager.GamePhase.DEPLOYMENT
+	_t.main.map_layout_btn.pressed.emit()
+	_t.main.opr_army_manager.game_phase = OPRArmyManager.GamePhase.PLAYING
 	_t.main.map_layout_editor.point_symmetry_enabled = false
 	_t.main.map_layout_editor._toggle_objective_at_position(Vector2(30.0, 24.0))
 	var marker: Node3D = _t.main.terrain_overlay.objective_meshes[0]
