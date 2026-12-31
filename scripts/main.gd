@@ -7690,7 +7690,7 @@ func _solo_joined_chain(tu: GameUnit) -> Array:
 ## the grant with ZERO per-rule wiring. has_special_rule's begins_with matching sees through the
 ## suffix; base-name scans strip it at the "(". Only units that did NOT already carry the rule are
 ## recorded in rec.granted_to, so revoking never strips a printed rule (re-applying a standing record adds to it).
-const SOLO_SPELL_GRANT_SUFFIX := " (spell)"
+const SOLO_SPELL_GRANT_SUFFIX := GameUnit.SPELL_GRANT
 func _solo_apply_grant(tu: GameUnit, rec: Dictionary) -> void:
 	var members := {}
 	for u: GameUnit in _solo_joined_chain(tu):
@@ -15184,7 +15184,7 @@ func _do_next_round(asked_in := 0) -> void:
 func _on_remote_round_advanced() -> void:
 	_cancel_table_coordinate()
 	SecondWindPrompt.close(self)
-	if not _online_rules_room():   # there the host awards the markers and sends them
+	if not _online_rules_room() and not network_manager.before_the_sort():   # there the host awards the markers and sends them
 		_solo_growth_round_start()   # coverage wave: same tick as the local MP branch — both peers land identical counters
 	_refresh_after_round_advance()
 	CoreActivation.close_all(self)   # one-core P3 step 36: the open one-core activations end with the round

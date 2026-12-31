@@ -977,7 +977,12 @@ func _hand_out_held() -> void:
 ## The sender of the message that runs now had not seen a Sort Table that this table has. The room has one order, so the sort comes after the
 ## message at the sender's table too, and takes `piece` home there: it is not moved past the sort here either.
 func _overtaken(piece: Node3D) -> bool:
-	return _command_sorts < table_number.sorts and UnitUtils.get_game_unit(piece) != null
+	return before_the_sort() and UnitUtils.get_game_unit(piece) != null
+
+
+## The message that runs now was written before a Sort Table that this table has seen.
+func before_the_sort() -> bool:
+	return _command_sorts < table_number.sorts
 
 
 func _deliver(from_peer: int, env: Dictionary) -> void:
@@ -1685,7 +1690,7 @@ func sync_round_advance(ai_took_last_activation: Variant = null) -> void:
 	if ai_took_last_activation != null:
 		remote_round_start_state["ai_took_last_activation"] = bool(ai_took_last_activation)
 	if army_manager:
-		army_manager.advance_round()
+		army_manager.advance_round(not before_the_sort())
 		remote_round_advanced.emit()
 
 
@@ -1927,13 +1932,14 @@ func sync_unit_marker_value(unit_id: String, marker_name: String, value: int) ->
 ## ObjectManager's DIRECT children (a regiment member lives under its tray and is unreachable there)
 ## and stamps the "deleted" meta, which is the delete/undo semantics for terrain and TTS props. A
 ## unit withdrawn into reserve is not deleted, and it is a unit, not a node.
+## Written before a sort: everybody is seen again, and since a guest sets nobody aside itself, whom it newly calls in reserve has left in the battle.
 @rpc("any_peer", "call_remote", "reliable")
 func sync_unit_visible(unit_id: String, is_visible: bool, in_reserve: bool) -> void:
 	if not army_manager:
 		return
 	var game_unit = army_manager.get_game_unit_by_id(unit_id)
 	if game_unit:
-		remote_unit_visibility_updated.emit(game_unit, is_visible or _command_sorts < table_number.sorts, in_reserve)   # a sort shows everybody
+		remote_unit_visibility_updated.emit(game_unit, is_visible or before_the_sort(), in_reserve and (not before_the_sort() or SoloController.unit_in_reserve(game_unit)))
 
 
 ## Host: the player of `peer` says this unit has been deployed where it stands.
@@ -1947,7 +1953,7 @@ signal guest_deployed_unit(game_unit: GameUnit, peer: int)
 ## halves that DO need a refresh (the "Spotted" token) travel on the marker channel already.
 @rpc("any_peer", "call_remote", "reliable")
 func sync_unit_property(unit_id: String, key: String, value: Variant) -> void:
-	if not army_manager or not is_syncable_unit_property(key) or _command_sorts < table_number.sorts and GameUnit.ROUND_MARKS.has(key):
+	if not army_manager or not is_syncable_unit_property(key) or before_the_sort() and not GameUnit.KEPT_BY_A_SORT.has(key):
 		return   # the last: written before a Sort Table that this table has seen and that wiped it
 
 	var game_unit = army_manager.get_game_unit_by_id(unit_id)
@@ -3332,8 +3338,11 @@ func sync_unit_created(payload: Dictionary) -> void:
 	if main == null or army_manager == null or main.save_manager == null:
 		return
 	_units_created_in_flight[unit_id] = true
+	var seen := _command_sorts
 	await _build_created_unit(unit_dict, payload.get("objects", []), str(payload.get("origin", "")), main)
 	_units_created_in_flight.erase(unit_id)
+	if seen < table_number.sorts and army_manager.game_units.has(unit_id):   # asked now: a sort may have come while it was built
+		army_manager.game_units[unit_id].reset_to_import_state()   # it found the unit at its maker's table
 
 
 ## The build itself, split out so the in-flight guard is released on every exit path.
