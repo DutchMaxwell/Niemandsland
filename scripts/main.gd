@@ -1382,6 +1382,7 @@ func _solo_activate_one_ai_body(restart: GameUnit = null, over := Callable()) ->
 	else:
 		save_manager.note_activation_end()
 	var act_t0 := Time.get_ticks_usec()
+	var ordered := opr_army_manager.current_round
 	var unit: GameUnit = solo_controller.activate_next_ai_unit()
 	# S4 wait-time instrument (NML_ACT_WALL=1): the decision call a player waits for, on the
 	# INTERACTIVE path — the 20.09. numbers came from the headless harness, a lower bound.
@@ -1449,7 +1450,7 @@ func _solo_activate_one_ai_body(restart: GameUnit = null, over := Callable()) ->
 			if battle_log != null and not report.get("flight_logged", false):
 				battle_log.log_event(BattleLog.Category.MOVEMENT,
 					"%s makes its mandatory %d\" flight (Aircraft)" % [unit.get_name(), int(solo_controller.last_move_budget_in)], true)
-			await _solo_animate_move(solo_controller.last_move_paths, true, true)
+			await _solo_animate_move(solo_controller.last_move_paths, true, true, ordered)
 			if table != _table_generation: return unit
 		if radial_menu_controller != null:
 			if unit.is_shaken:
@@ -1506,7 +1507,7 @@ func _solo_activate_one_ai_body(restart: GameUnit = null, over := Callable()) ->
 	if table != _table_generation: return unit   # the paths below are the live controller's, not this table's
 	# EXECUTE: replay the models along their REAL planner routes (walls visibly walked around, not through)
 	# — corridors appear, an attention beat, then the models glide; the state was applied + broadcast first.
-	await _solo_animate_move(solo_controller.last_move_paths, true, true)
+	await _solo_animate_move(solo_controller.last_move_paths, true, true, ordered)
 	if table != _table_generation: return unit
 	if has_move and solo_controller.last_move_climb_in > 0.0:
 		_log_rule_event(BattleLog.Category.MOVEMENT, "%s climbs onto terrain (+%.1f\" of its move) — %s" % [
@@ -10156,20 +10157,25 @@ func _solo_present_move_start(move_paths: Array) -> void:
 ## footprint) ends exactly as the executor left it. A regiment tray keeps its facing (an AoF:R pivot rule).
 var solo_glide_faces_travel := true   # false = the old glide (sideways/backwards)
 const SOLO_GLIDE_TURN_M := 0.0254
+signal _walks_over   # the table is replaced: stops what still moves or turns a model of a walking unit
 ## `own_move`: the move of the unit's own activation. Then who moved gets both marks of the round, from this one verdict (GF / AoF army
 ## books v3.6.1: Guarded, Screened, Ranged Shrouding hold until the unit has moved in its own activation).
-func _solo_animate_move(move_paths: Array, allow_snap: bool = true, own_move: bool = false) -> void:
+## `ordered`: the round in which the move was ordered (0 = now). When the table's round has moved on, the figures still walk to their places, but
+## neither a mark nor a route goes into the new round.
+func _solo_animate_move(move_paths: Array, allow_snap: bool = true, own_move: bool = false, ordered := 0) -> void:
 	if move_paths.is_empty():
 		return
 	var table := _table_generation   # the glide's timers outlive a replaced table's models
+	var round_now := func() -> int: return opr_army_manager.current_round if opr_army_manager != null else 0
+	if ordered == 0: ordered = round_now.call()
 	# Stamp before the first frame, even for a snap. Instance IDs stay local to this query.
-	if opr_army_manager != null:
+	if opr_army_manager != null and ordered == round_now.call():
 		var owners := PackedInt64Array()
 		for entry in move_paths:
 			var mi := (entry as Dictionary).get("model") as ModelInstance
 			owners.append(mi.unit.get_instance_id() if mi != null and mi.unit is GameUnit and not CoreActivation.glide_stands(entry) else 0)
 		var stamps: PackedInt64Array = CoreActivation.rules_core().animated_move_stamps(
-				opr_army_manager.current_round, owners)
+				ordered, owners)
 		for i in range(0, stamps.size(), 2):
 			for key: String in (["moved_round", "act_moved_round"] if own_move else ["moved_round"]):
 				_sync_unit_property((move_paths[stamps[i]]["model"] as ModelInstance).unit as GameUnit, key, stamps[i + 1])
@@ -10210,6 +10216,7 @@ func _solo_animate_move(move_paths: Array, allow_snap: bool = true, own_move: bo
 	# next begins; not-yet-moved models wait at their route start (snapped above). Fast-AI compresses `speed`.
 	var end_yaws := {}   # node -> the yaw the executed move left it (restored after the glide)
 	for entry in move_paths:
+		if table != _table_generation: break   # sorted, or gone, in the beat above
 		var model := (entry as Dictionary).get("model") as ModelInstance
 		var path: Array = (entry as Dictionary).get("path", [])
 		if model == null or model.node == null or not is_instance_valid(model.node) or path.size() < 2:
@@ -10226,6 +10233,7 @@ func _solo_animate_move(move_paths: Array, allow_snap: bool = true, own_move: bo
 			end_yaws[node] = yaw
 		if not snap:
 			tw = node.create_tween()
+			_walks_over.connect(tw.kill)
 			for i in range(1, path.size()):
 				var a := path[i - 1] as Vector3
 				var b := path[i] as Vector3
@@ -10252,7 +10260,7 @@ func _solo_animate_move(move_paths: Array, allow_snap: bool = true, own_move: bo
 	# The corridors fade now that the whole unit has flowed through (persisted corridors faded here, not on spawn).
 	for body in corridors:
 		_solo_fade_corridor(body as MeshInstance3D)
-	if table != _table_generation: return   # no chalk of the old move on the new table
+	if table != _table_generation or ordered != round_now.call(): return   # no chalk of the old move on the new table or in the new round
 	# The AI's move leaves the SAME persistent chalk the player's does. selection_dropped never fires
 	# for a choreographed move (nothing is dragged), so the trails are committed here directly — the
 	# maintainer's actual complaint behind "die KI-Pfade zeigen keine Zoll": the corridors and their
@@ -10277,14 +10285,17 @@ func _solo_animate_move(move_paths: Array, allow_snap: bool = true, own_move: bo
 ## yaw float the executed move left it — the state, to the bit.
 func _solo_glide_turn_back(end_yaws: Dictionary, secs: float) -> void:
 	var tweens: Array = []
+	var table := _table_generation
 	for node in end_yaws:
 		if is_instance_valid(node) and not _solo_batch:
 			var n := node as Node3D
 			tweens.append(n.create_tween())
 			(tweens.back() as Tween).tween_property(n, "rotation:y",
 				n.rotation.y + angle_difference(n.rotation.y, float(end_yaws[node])), secs)
+			_walks_over.connect((tweens.back() as Tween).kill)
 	if not tweens.is_empty():
 		await get_tree().create_timer(secs).timeout
+	if table != _table_generation: return
 	for t in tweens:
 		if (t as Tween).is_valid():
 			(t as Tween).kill()
@@ -10839,7 +10850,8 @@ func solo_auto_eligible(unit: GameUnit) -> bool:
 
 ## The pre-attack cast-window ask (decision "Vorfrage"): true → the player casts first. Asked at
 ## most once per unit per round, and only when the unit's caster can actually afford a spell.
-var _solo_cast_asked: Dictionary = {}   # instance_id → round the ask happened
+var _solo_cast_asked: Dictionary = {}   # instance_id → round in which it was answered
+var _solo_cast_open := {}   # instance_id → asks whether the activation in which its question opened is still the open one
 var _solo_caster_choice_running := false
 
 
@@ -10879,7 +10891,6 @@ func _solo_confirm_cast_first(unit: GameUnit) -> bool:
 			break
 	if not affordable:
 		return false
-	_solo_cast_asked[unit.get_instance_id()] = rnd
 	var detail := ""
 	if casters.size() == 1:
 		var member := casters[0]
@@ -10892,13 +10903,32 @@ func _solo_confirm_cast_first(unit: GameUnit) -> bool:
 			names.append(member.get_name())
 			pools.append("%s: %d" % [member.get_name(), member.casts_current])
 		detail = "%s can still cast (tokens left — %s)." % [" and ".join(names), ", ".join(pools)]
+	var acts := CoreActivation.still_acts(self, unit)
 	var cast_first: bool = await _solo_ask("Cast window",
 		"%s\nSpells must be cast BEFORE attacking (%s) — after this attack the window is gone." % [
 		detail, OPRApiClient.rules_cite(RulesRegistry.system_of_unit(unit))],
 		"Cast first", "Attack without casting")
+	if not acts.call():
+		return true   # the question closed with its activation: nobody answered, and the attack goes no further
+	_solo_cast_asked[unit.get_instance_id()] = rnd   # answered
 	if battle_log != null:
 		battle_log.log_event(BattleLog.Category.GENERAL,
 			("%s casts before attacking" if cast_first else "%s attacks — cast window passed") % unit.get_name(), false)
+	return cast_first
+
+
+## Both attack doors ask here. True = the attack goes no further: the list of spells opens, nobody answered, or the question is still open.
+func _solo_cast_first(unit: GameUnit) -> bool:
+	var id := unit.get_instance_id()
+	if _solo_cast_open.has(id) and _solo_cast_open[id].call():
+		return true
+	var acts := CoreActivation.still_acts(self, unit)
+	_solo_cast_open[id] = acts
+	var cast_first := await _solo_confirm_cast_first(unit)
+	if _solo_cast_open.get(id) == acts:
+		_solo_cast_open.erase(id)
+	if cast_first and acts.call():
+		solo_begin_cast(unit)
 	return cast_first
 
 
@@ -11044,8 +11074,7 @@ func solo_begin_targeting(unit: GameUnit, melee: bool) -> void:
 	# activation (X1), so a shoot click would silently burn the cast window. ONE ask per unit per
 	# round, only when a spell is actually affordable; "Cast first" opens the spell flow — the
 	# attack stays available afterwards (click Shoot/Fight again).
-	if await _solo_confirm_cast_first(unit):
-		solo_begin_cast(unit)
+	if await _solo_cast_first(unit):
 		return
 	# one-core-beats DOOR-2b: the Utility Buff family and Precision Tag are the core's (its Fire resolves the pre-attack slot);
 	# no table beat at the attack door.
@@ -11113,8 +11142,7 @@ func solo_begin_auto(unit: GameUnit, verb: int) -> void:
 		return
 	if _refuse_not_started_activation():
 		return
-	if await _solo_confirm_cast_first(unit):
-		solo_begin_cast(unit)
+	if await _solo_cast_first(unit):
 		return
 	_ensure_solo_controller()
 	if _hotseat_verb_refused(unit):
@@ -11217,7 +11245,10 @@ func _run_player_intent(unit: GameUnit, verb: int, target: GameUnit, point: Vari
 	if CoreActivation.attack_pending(self) or _core_door_defect(unit, "_run_player_intent"):
 		return
 	var ghosted: int = solo_controller._moving_models(unit).size()
+	var table := _table_generation
+	var ordered := opr_army_manager.current_round
 	await begin_activation(unit)
+	var acts := CoreActivation.still_acts(self, unit)
 	# Automodus 1.8 (OD 8): models begin_activation brings back (Reanimation) were not in the preview —
 	# the verb still runs, and the log says so.
 	var added: int = solo_controller._moving_models(unit).size() - ghosted
@@ -11289,9 +11320,12 @@ func _run_player_intent(unit: GameUnit, verb: int, target: GameUnit, point: Vari
 	var has_move: bool = not solo_controller.last_move_paths.is_empty()
 	if has_move:
 		await _solo_pace_attention()
-	await _solo_animate_move(solo_controller.last_move_paths)
+	if table == _table_generation:   # the round may have turned in the beat: then it still goes to its place
+		await _solo_animate_move(solo_controller.last_move_paths, true, false, ordered)
 	if has_move:
 		await _solo_pace_attention()
+		if not acts.call():
+			return   # its activation ended while it went: nothing of it follows
 		_solo_spend_once_kind(unit, ["speed"], "", verb)
 	if end_rush:
 		# Await the owner's dice and wound pick before the activation signal books the reply.
@@ -12776,7 +12810,7 @@ func _solo_split_or_attack(attacker: GameUnit, target: GameUnit, melee: bool, pi
 ## a split = the second-target pick, else the one attack.
 func _solo_attack_after_split_choice(attacker: GameUnit, target: GameUnit, melee: bool, choice: Dictionary) -> void:
 	if bool(choice.get("gone", false)):
-		return   # nobody is left to shoot: the Dangerous test said so
+		return   # nobody is left to shoot: the Dangerous test said so, or the activation is over
 	if bool(choice.get("cancel", false)):
 		if battle_log != null:
 			battle_log.log_event(BattleLog.Category.GENERAL, "Shot cancelled — %s has not acted" % attacker.get_name())
@@ -12846,13 +12880,16 @@ func _solo_offer_split_fire(attacker: GameUnit, target_a: GameUnit) -> Dictionar
 	var names: Array = _solo_split_fire_offer_names(attacker, target_a)
 	if names.size() < 2:
 		return {"split": false}
-	return await _solo_split_fire_choice(target_a, names)
+	return await _solo_split_fire_choice(attacker, target_a, names)
 
 
 ## The split-fire answer for `names`: {"cancel": true} when the player backs out (Cancel attack, × or Esc),
-## {"split": false} for one target, else the split with the checked and the staying weapon names.
-func _solo_split_fire_choice(target_a: GameUnit, names: Array) -> Dictionary:
+## {"split": false} for one target, {"gone": true} when it closed with the activation, else the split with the checked and the staying weapon names.
+func _solo_split_fire_choice(attacker: GameUnit, target_a: GameUnit, names: Array) -> Dictionary:
+	var acts := CoreActivation.still_acts(self, attacker)
 	var answer: Variant = await _solo_ask_split_fire(target_a, names)
+	if not acts.call():
+		return {"gone": true}
 	if answer == null:
 		return {"cancel": true}
 	var picked: Array = answer
@@ -18874,8 +18911,10 @@ func _on_load_replacing_table(table_gone := true, sorted := false) -> void:
 	_solo_ended_records.clear()   # revoked grants of the old table's records
 	_solo_replied_ids.clear()   # whoever acts again earns its answer again,
 	_solo_activation_wounds_start.clear()   # and counts the wounds of its new activation
+	if table_gone or sorted: _solo_cast_asked.clear()   # a caster has its spells again: it is asked again
 	if solo_controller != null: solo_controller._peeked_unit = null
 	_table_generation += 1   # a turn or a waiting request that wakes later stops
+	_walks_over.emit()   # and no figure walks on over the new table: a sort sends it home from where it is
 	_solo_round_flow = 0   # its round end or start counts for nothing on the next table
 	if table_gone:   # not after the host's rejoin: there the same table stands and the other one still waits for this one
 		_solo_drop_open_choices()
