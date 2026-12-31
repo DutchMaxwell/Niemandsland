@@ -151,6 +151,39 @@ func test_undo_after_the_sort_leaves_each_block_whole() -> void:
 			.is_equal_approx(was[i + 2] - was[0], Vector3.ONE * 0.002)
 
 
+## A save written while the blocks glide home holds each where its way ends, its tray and its figures, and on the screen the glide goes on.
+func test_a_save_on_the_way_home_holds_the_blocks_at_home() -> void:
+	await _table()
+	_t.main._on_remote_sort_table()
+	await _t.runner.simulate_frames(4)
+	var on_the_way := _units.map(_stand)
+	var saved: Array = _t.main.save_manager.serialize_game_state().game_units
+	assert_array(_units.map(_stand)).override_failure_message("the glide has jumped").is_equal(on_the_way)
+	await _sorted()
+	for unit: Dictionary in saved:
+		var gu: GameUnit = _t.main.opr_army_manager.get_game_unit_by_id(unit.unit_id)
+		for i in gu.models.size():
+			var at: Array = unit.model_positions[i].position
+			assert_vector(Vector3(at[0], at[1], at[2])).override_failure_message("%s, figure %d" % [gu.get_name(), i]) \
+				.is_equal_approx(gu.models[i].node.global_position, Vector3.ONE * 0.002)
+
+
+## The block is taken in hand while it still glides home: it is at home from then on, and it stays where the player puts it down.
+func test_a_block_taken_on_its_way_home_stays_where_it_is_put() -> void:
+	await _table()
+	var gu := _units[1]
+	var home: Vector3 = _home[gu][0]
+	_t.main._on_remote_sort_table()
+	await _t.runner.simulate_frames(4)
+	assert_float(_tray(gu).global_position.distance_to(home)).override_failure_message("fixture: it is home already").is_greater(0.05)
+	_t.main.object_manager.select_objects([_tray(gu)])
+	assert_vector(_tray(gu).global_position).override_failure_message("in hand and still on its way").is_equal_approx(home, Vector3.ONE * 0.002)
+	await _drag(gu, Vector3(0.0, 0.0, 0.15))
+	await _sorted()
+	assert_vector(_tray(gu).global_position).override_failure_message("the rest of the way has moved it").is_equal_approx(
+			home + Vector3(0.0, 0.0, 0.15), Vector3.ONE * 0.01)
+
+
 ## B narrows a block; Sort Table goes back to the width it was imported with, on tray, regiment and unit.
 func test_the_sort_restores_the_imported_width() -> void:
 	await _table()
