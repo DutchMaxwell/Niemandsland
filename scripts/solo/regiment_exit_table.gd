@@ -11,8 +11,8 @@ static func ask(main, unit: GameUnit, transport: GameUnit, yaw: float, at := Vec
 	if q.is_empty():
 		return {}
 	var core: Object = CoreActivation.rules_core()
-	var board: Variant = AiActRecorder.terrain_line_of(main.terrain_overlay) if main.terrain_overlay != null else null
-	var res: Dictionary = core.call("regiment_exit", JSON.stringify(q, "", false, true), board)
+	var res: Dictionary = core.call("regiment_exit", JSON.stringify(q, "", false, true),
+		AiActRecorder.terrain_line_of(main.terrain_overlay) if main.terrain_overlay != null else null)
 	if not res.has("fits"):
 		push_error("NmlCore.regiment_exit refused the query: %s" % str(core.call("last_error")))
 		return {}
@@ -89,10 +89,8 @@ static func query(main, unit: GameUnit, transport: GameUnit, yaw: float, at := V
 	if block == null or not is_instance_valid(block.tray) or _carrier(transport) == null:
 		return {}
 	# The carrier's footprint as it lies: in a forced exit it stays in the way, also when the transport is destroyed.
-	var carrier: Array = main._judged_base(_carrier(transport))
 	var lies := carrier_place(transport)
-	carrier[0] = lies.x
-	carrier[1] = lies.z
+	var carrier: Array = [lies.x, lies.z] + (main._judged_base(_carrier(transport)) as Array).slice(2)
 	var shaped: bool = carrier[4] > 0.0   # an oval or a square base has its own half width and depth
 	var tray := block.tray as RegimentTray
 	var host := RegimentTray.collect_members(unit)
@@ -112,8 +110,7 @@ static func query(main, unit: GameUnit, transport: GameUnit, yaw: float, at := V
 		var alive := other.get_alive_models().filter(func(m: ModelInstance) -> bool: return m.node != null and m != _carrier(transport))
 		if alive.any(DeployRest.over_table.bind(main)):
 			others.append_array(alive.map(func(m: ModelInstance) -> Array: return main._judged_base(m)))
-	var feet: Vector2 = main.table.table_size
 	return {"from": [carrier[0], carrier[1], carrier[4] if shaped else carrier[2], carrier[5] if shaped else carrier[2], carrier[6]],
 		"slots": slots.map(func(s: Vector2) -> Array: return [s.x, s.y]),
 		"half": sizes.map(func(s: Vector2) -> Array: return [s.x * 0.5, s.y * 0.5]),
-		"others": others, "table_ft": [feet.x, feet.y], "yaw": yaw, "at": null if at == Vector2.INF else [at.x, at.y]}
+		"others": others, "table_ft": [main.table.table_size.x, main.table.table_size.y], "yaw": yaw, "at": null if at == Vector2.INF else [at.x, at.y]}

@@ -407,6 +407,42 @@ func test_a_computer_regiment_tray_offers_no_activate_or_remove() -> void:
 		tray.queue_free()
 
 
+## Nobody loads, unloads or holds back the computer's passengers while the battle runs: the wheel greys the entries with the reason and
+## the doors behind it refuse too, before anything of an activation has begun. Before the battle both stay as they are.
+func test_nobody_moves_the_computers_passengers(battle: bool, test_parameters := [[true], [false]]) -> void:
+	var truck := _unit(2, "Truck", [Vector3.ZERO], ["Transport(6)"])
+	var riders := _unit(2, "Riders", [Vector3(0.04, 0, 0)])
+	var walkers := _unit(2, "Walkers", [Vector3(0, 0, 0.04), Vector3(1.2 * INCH, 0, 0.04)])
+	_unit(1, "Wardens", [Vector3(0.6, 0, 0.6)])
+	var army: OPRArmyManager = _main.opr_army_manager
+	assert_bool(army.set_unit_embarked(riders, truck, true)).is_true()
+	SoloHarness.start(_main, [2])
+	army.game_phase = OPRArmyManager.GamePhase.PLAYING if battle else OPRArmyManager.GamePhase.DEPLOYMENT
+	var reason := "NACHTMAHR plays this unit. Getting in and out of a transport is the computer's choice."
+	for row: Array in [[truck, ["unload_cargo_0"]], [riders, ["disembark", "stay_embarked"]], [walkers, ["embark_0"]]]:
+		await _open(row[0])
+		for id: String in row[1]:
+			var item := _item(id)
+			assert_object(item).override_failure_message("no %s on the wheel of %s: %s" % [id, row[0].get_name(), _ids()]).is_not_null()
+			if item != null:
+				assert_bool(item.enabled).override_failure_message("%s of %s" % [id, row[0].get_name()]).is_equal(not battle)
+				assert_bool(item.tooltip == reason).override_failure_message(item.tooltip).is_equal(battle)
+				if battle:
+					assert_bool(await _pick(id)).is_false()
+		_menu().close()
+		await _runner.simulate_frames(2)
+	if not battle:
+		return
+	for door: Array in [["unload_cargo_0", {"cargo_units": [riders]}], ["disembark", {"disembark_unit": riders}],
+			["stay_embarked", {"disembark_unit": riders}], ["embark_0", {"game_unit": walkers, "embark_targets": [truck]}]]:
+		var before := _log_count()
+		await _rmc()._on_action_selected(door[0], door[1])
+		assert_str(_log_since(before).strip_edges()).override_failure_message("%s: %s" % [door[0], _log_since(before)]).is_equal(reason)
+	assert_object(army.transport_of(riders)).is_same(truck)
+	assert_object(army.transport_of(walkers)).is_null()
+	assert_array([riders, walkers].filter(func(u: GameUnit) -> bool: return u.is_activated)).is_empty()
+
+
 func test_auto_offer_requires_an_open_activation_for_the_selected_unit(timeout := 120000) -> void:
 	var squad := _unit(1, "Wardens", [Vector3.ZERO, Vector3(1.2 * INCH, 0, 0)])
 	var other := _unit(1, "Scouts", [Vector3(-0.2, 0, 0)])

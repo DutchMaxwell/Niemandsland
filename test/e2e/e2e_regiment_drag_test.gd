@@ -548,6 +548,27 @@ func test_loose_unit_in_the_selection_can_refuse_a_drop_or_pivot(
 	roll.set_solo_fsm({})
 
 
+## A block that is turned on the spot and cannot stand that way goes back, and the log names who and why.
+func test_a_block_that_cannot_stand_turned_hears_why() -> void:
+	await Import.accept(_main, _list(false, 25))
+	var guards: GameUnit = _armies.get_all_game_units()[0]
+	var tray: RegimentTray = _armies.regiments[guards.unit_id].tray
+	_camera().size = 3.0
+	await _drag(tray, -tray.global_position)
+	var pose := tray.global_transform
+	SoloHarness.start(_main)
+	var roll := RollOff.new(_main)
+	roll.set_solo_fsm({"phase": "main"})
+	var overlay: Node3D = _main.terrain_overlay
+	var cell: Vector2i = overlay.world_to_cell(pose.origin + pose.basis.z * 0.05)
+	overlay.grid_cells[cell] = overlay.TerrainType.CONTAINER
+	_main.object_manager.select_objects([tray])
+	_main.object_manager.rotate_selected_group(90.0)
+	_same(tray, pose)
+	assert_bool(_logged("the drop goes back")).is_true()
+	roll.set_solo_fsm({})
+
+
 func test_a_ruin_first_in_the_selection_still_obeys_the_slower_block() -> void:
 	AiActRecorder.rules_epoch = HERO_FRONT
 	var army := _list(false, 25)
@@ -1901,6 +1922,7 @@ func test_one_grab_one_turn_undo(
 		om._cancel_drag()
 	else:
 		om._stop_dragging()
+	var landed := Transform3D(tray.global_basis, pickup.origin)
 	if delay >= 0:
 		cam.global_position += Vector3(0.1, 0, 0.1)
 		if delay:
@@ -1909,6 +1931,19 @@ func test_one_grab_one_turn_undo(
 		om._unhandled_input(key)
 	await Boot.settle(get_tree(), 3)
 	if cancel:
+		_same(tray, pickup)
+		assert_bool(om.undo_manager.can_undo_for(peer)).is_false()
+		return
+	if deploy and delay > 0:
+		var aimed := om.get_cursor_table_position()
+		var expected_yaw := ObjectManager.facing_rotation_to(
+			tray.global_position.x, tray.global_position.z, aimed.x, aimed.z
+		)
+		assert_float(angle_difference(expected_yaw, tray.rotation.y)).is_equal_approx(0.0, 0.01)
+		assert_str(om.undo_manager.undo_for(peer)).starts_with("Rotate")
+		_same(tray, landed)
+		assert_float(rad_to_deg(angle_difference(yaw, tray.rotation.y))).is_equal_approx(55.0, 0.1)
+		assert_str(om.undo_manager.undo_for(peer)).starts_with("Rotate")
 		_same(tray, pickup)
 		assert_bool(om.undo_manager.can_undo_for(peer)).is_false()
 		return

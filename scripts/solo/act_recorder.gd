@@ -448,11 +448,16 @@ const EPOCH_AOFR_CHARGE_ALIGN := 205
 ## Mirror of the core's `PENDING_EPOCH_DANGEROUS_MORALE_END` (244): from it the table defers its own Dangerous-wound
 ## morale to the activation's end and keeps the pending wounds and final receipt across a rejoin.
 const EPOCH_DANGEROUS_MORALE_END := 244
+## Mirror of the core's `PENDING_EPOCH_CASTER_GROUP` (246): from it a joined Hero's cast measures from the Hero.
+const EPOCH_CASTER_GROUP := 246
 ## Mirror of the core's `PENDING_EPOCH_WAY_TO_MARKER`: from it a marker order hands the move door the whole band.
 const EPOCH_WAY_TO_MARKER := 261
 ## Mirror of the core's `PENDING_EPOCH_JOINED_MOVEMENT`: from it the members of a joined unit (GF / AoF) answer for their
 ## own movement rules.
 const EPOCH_JOINED_MOVEMENT := 248
+## Mirror of the core's `PENDING_EPOCH_JOINED_EXTRA_MOVES`: from it a placement before the attack moves only the members
+## of a joined unit that have the rule.
+const EPOCH_JOINED_EXTRA_MOVES := 249
 ## Mirror of the core's `PENDING_EPOCH_REGIMENT_STEP_WITHOUT_TURN`: from it a block takes the step after a volley without a turn.
 const EPOCH_REGIMENT_STEP_WITHOUT_TURN := 263
 const SPAWN_PROFILES_EPOCH := 8

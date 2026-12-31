@@ -147,17 +147,33 @@ func test_the_successor_after_dangerous_terrain_locks_on_a_failed_cast() -> void
 func test_a_human_dangerous_loss_before_the_cast_locks_the_survivor_and_a_revived_model_stays_free() -> void:
 	_t = await SkirmishTable.boot(self, "H")
 	_t.need_epoch(EPOCH)
-	var group := _t.unit("gf", 1, "Cult", 2, 1, 0.0, 0.0, BLADE, ["Caster Group"])
+	var group := _t.unit("gf", 1, "Cult", 3, 1, 0.0, 0.0, BLADE, ["Caster Group"])
 	_place(group.models[0], 8.0)
 	_place(group.models[1], 5.0)
-	var foe := _t.unit("gf", 2, "Foe", 1, 12, 0.0, 0.0, BLADE)
+	_place(group.models[2], 2.0)
+	var foe := _t.unit("gf", 2, "Foe", 1, 12, 10.0, 0.0, BLADE)
+	var second_foe := _t.unit("gf", 2, "Second foe", 1, 12, -4.0, 0.0, BLADE)
 	group.unit_properties["faction_folder"] = "robot_legions"
-	group.unit_properties["caster_pick"] = [0, false]
+	group.unit_properties["caster_pick"] = [2, false]
 	group.initialize_caster_points()
 	var painted := _paint_dangerous(_t.main, 0.0, 10.0)
 	assert_bool(await _t.start(group)).is_true()
 	await _t.walk(group, -4.0, 0.0, CoreActivation.CAP_ADVANCE)
-	assert_bool(SkirmishTable.next_dice(_t.main, [1, 6, 1])).override_failure_message("no seed gives the dangerous loss and a failed cast").is_true()
+	assert_bool(SkirmishTable.next_dice(_t.main, [1, 6, 6, 1])).override_failure_message("no seed gives the dangerous loss and a failed cast").is_true()
+	assert_bool(await CoreActivation.ground_test(_t.main, group)).override_failure_message(
+		"the Dangerous test leaves a survivor").is_true()
+	assert_int(group.get_alive_count()).override_failure_message(
+		"the Dangerous test killed the designated model: %s" % [str(_t.lines)]).is_equal(2)
+	var alive_indices: Array = group.get_alive_models().map(func(m: ModelInstance) -> int: return int(m.model_index))
+	assert_array(alive_indices).override_failure_message(
+		"the Dangerous test killed the designated bearer, model 3: %s" % [str(_t.lines)]).is_equal([0, 1])
+	assert_array(_t.main._solo_caster_nodes(group)).override_failure_message(
+		"the ring sits on the first survivor after the bearer falls").is_equal([(group.models[0] as ModelInstance).node])
+	var candidates: Array = _t.main.solo_controller.spell_candidates(group, _spell("Gauss Bots"), 1, 2)
+	assert_bool(candidates.has(foe)).override_failure_message(
+		"the first survivor reaches the foe beside him").is_true()
+	assert_bool(candidates.has(second_foe)).override_failure_message(
+		"the second survivor's foe is not a candidate once the first survivor casts").is_false()
 	var done := [false]
 	(func() -> void:
 		await SoloHarness.cast(_t.main, group, _spell("Gauss Bots"), [foe])
@@ -177,13 +193,13 @@ func test_a_human_dangerous_loss_before_the_cast_locks_the_survivor_and_a_revive
 	assert_bool(done[0]).override_failure_message("the cast did not finish: %s" % [str(_t.lines)]).is_true()
 	_unpaint_dangerous(_t.main, painted)
 	assert_int(group.get_alive_count()).override_failure_message(
-		"the Dangerous test killed the designated model: %s" % [str(_t.lines)]).is_equal(1)
+		"the Dangerous test killed the designated model: %s" % [str(_t.lines)]).is_equal(2)
 	assert_array(group.caster_group_pick()).override_failure_message(
-		"the failed cast after the fall locks surviving model 2, not the dead designated model 1").is_equal([1, true])
-	_t.main.radial_menu_controller._revive_single_model(group.models[0], group)
-	assert_bool(group.models[0].is_alive).override_failure_message("model 1 is back on the table").is_true()
+		"the failed cast after the fall locks surviving model 1, not the dead designated model 3").is_equal([0, true])
+	_t.main.radial_menu_controller._revive_single_model(group.models[2], group)
+	assert_bool(group.models[2].is_alive).override_failure_message("model 3 is back on the table").is_true()
 	assert_array(group.caster_group_pick()).override_failure_message(
-		"model 1 brought back after the lock stays free").is_equal([1, true])
+		"model 3 brought back after the lock stays free").is_equal([0, true])
 	await _t.end(group)
 
 
