@@ -16,6 +16,22 @@ func test_sync_sort_table_emits_remote_signal() -> void:
 	assert_int(hits[0]).is_equal(1)
 
 
+## A guest that is still building the host's table is sorted after that, and counts the sort then.
+func test_the_sort_waits_for_the_table_that_is_being_built() -> void:
+	var nm: Node = auto_free(NetworkManagerScript.new())
+	var building := [true]
+	nm.table_rebuilding = func() -> bool: return building[0]
+	nm.table_number.take_over(["a room", 1])
+	var hits := [0]
+	nm.remote_sort_table_received.connect(func() -> void: hits[0] += 1)
+	var word := {"m": "sync_sort_table", "a": []}
+	nm._on_raw_command(1, MPCommand.encode("rpc", 1, word, ["a room", 1]))
+	assert_array([hits[0], nm.table_number.sorts]).is_equal([0, 0])
+	building[0] = false
+	nm._hand_out_held()
+	assert_array([hits[0], nm.table_number.sorts]).is_equal([1, 1])
+
+
 func test_glide_tween_dies_with_the_figure_it_moves() -> void:
 	var om: Node3D = auto_free(ObjectManagerScript.new())
 	add_child(om)
