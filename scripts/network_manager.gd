@@ -107,8 +107,7 @@ const SYNCABLE_UNIT_PROPERTIES: PackedStringArray = [
 	"piercing_tag_source",   # which rule placed it (String): Piercing Target's pool stands, every other tag spends.
 	# Latch sweep F3: stamps a rule on one table writes and an attack resolved on the OTHER table reads (the AI answers each
 	# human on that human's machine, so a unit is attacked and defended on either).
-	"spawn_spent",   # per model and rule
-	"hero_tests_morale",
+	"spawn_spent", "hero_tests_morale",   # the first per model and rule
 	"vengeance_markers",            # Vengeance markers on the destroyer (int): +1 to hit per marker for whoever attacks it
 	"spell_move_mod",   # {advance, rush} — the NET spell movement delta the move bands read.
 	"spell_range_mod",  # int — the NET spell shooting-range delta every volley/plan site reads.

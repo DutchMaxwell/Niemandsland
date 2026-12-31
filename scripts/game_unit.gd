@@ -40,24 +40,19 @@ const ROUND_MARKS: PackedStringArray = [
 	"ambush_arrived_round",         # the round a unit arrived from Ambush / Reinforcement (int): the seize lock and the arrival bonuses read it
 	"moved_round",                  # the round the unit last moved (int): Entrenched / Artillery read the TARGET's stamp
 	"act_moved_round",              # the round the unit last moved in its OWN activation (int): the 3.6.1 not-moved rules read it
-	"ravage_round",                 # the round Ravage last rolled (int; once per round)
-	"regenerative_strength_round",  # the round its token dice last rolled (int; once per round)
-	"reckless_ap_round",            # Reckless Piercing: the round the bearer's weapons carry AP(+1) (int)
+	"ravage_round", "regenerative_strength_round", "mind_control_moved_round", "dash_round", "delayed_action_round",   # the round of its last use (int; once per round)
+	"reckless_ap_round", "reckless_backfire_round",   # Reckless Piercing: the round its weapons carry AP(+1), and the round enemies carry AP(+1) against it (int)
 	"retreating_strike_round",      # The round this unit spent Retreating Strike (int)
-	"reckless_backfire_round",      # Reckless Piercing: the round enemies carry AP(+1) against it (int)
-	"mind_control_moved_round",     # the round Mind Control last moved this unit (int; once per round)
 	"hit_and_run_round", "strafe_round", "shot_round", "fought_round",
 	"fired_round",                  # the round in which this member of a joined unit fired (int): his own step after a shot
 	"activated_via_coordinate", "disembarked_round", "exit_move_round", "reanimated_round", "activation_started_round",
 	"morale_owed",                  # [round, models, wounds, seat] before the first wounds of `seat`'s open action (CoreActivation.settle_cut)
 	"spawn_offered_round", "versatile_pick", "versatile_pick_round",
 	"spotted_round", "vs_mark_round", "piercing_spot_round", "reckless_rolled_round",
-	"dash_round",                   # the round Dash last moved this unit (int; once per round)
 	"start_landing",                # an Ethereal landing as the activation began, {round, from: [x, z], to: [x, z]}: the two ends of its jump, in metres
 	"bounding_roll",                # {round, in, rule}: the inches rolled at the unit's activation start this round (in: a number, or {unit id: inches})
 	"dangerous_morale_pending",     # M16: {round, before: [alive, wounds], own} for the deferred Dangerous-wound morale
 	"dangerous_morale_taken",       # M16: the round the activation's final Dangerous-wound morale was taken (int)
-	"delayed_action_round",         # the round a Delayed Action carrier passed in (int; once per round)
 	"reinforcement_due_round",      # the round a sacrificed unit's copy is due (int; null = kept)
 ]
 ## Those that stay on the table that wrote them: a stamp of the round, and what a landing leaves for its activation.
