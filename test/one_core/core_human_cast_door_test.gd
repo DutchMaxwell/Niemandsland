@@ -1839,3 +1839,150 @@ func test_a_real_file_load_with_the_stage_switched_off_ends_the_paused_cast_card
 		. override_failure_message("the loaded table's cast did not end")
 		.is_true()
 	)
+
+
+## nml-yffw.572 round four (a), the reader's ordinary cast: a Cast card up, Combat Stage switched off, the card advanced and
+## the cast die failed; the stage switched back on during the failure message: the old card goes and collecting stops.
+## RED on 2a41a8c8e8: the inert Cast roll phase returns 0 and overwrites the cast's stage number, so its own end is refused
+## and the card stays on screen.
+func test_a_failed_cast_with_the_stage_switched_off_and_on_again_goes_and_stops_collecting(timeout := 120000) -> void:
+	SoloHarness.instant(_main, false)
+	_main.combat_stage.force_for_tests = true
+	GraphicsSettings.combat_stage_hold_s = 60.0
+	var seer := _unit(SEER, RIFLE)
+	var foe := _unit(FOE)
+	_started(seer)
+	_lay_throws([[1]])   # the cast die fails (Psychic Blast needs 3+)
+	var done := [false]
+	var run := func() -> void:
+		await _cast_in_background(seer, foe, done)
+	run.call()
+	(
+		assert_bool(await _until_toast("Seer casts Psychic Blast at Foe"))
+		. override_failure_message("the cast never showed its announcement")
+		.is_true()
+	)
+	await _until(func() -> bool: return ShowFacade.stage_holding(_main))
+	var was_on := GraphicsSettings.show_combat_stage
+	GraphicsSettings.show_combat_stage = false
+	ShowFacade.stage_skip(_main)
+	(
+		assert_bool(await _until_toast("fails to cast"))
+		. override_failure_message("the failed cast never showed its failure message")
+		.is_true()
+	)
+	GraphicsSettings.show_combat_stage = true
+	GraphicsSettings.combat_stage_hold_s = 0.0
+	await _until(func() -> bool: return done[0], 5.0)
+	(
+		assert_bool(done[0])
+		. override_failure_message("the failed cast did not end")
+		.is_true()
+	)
+	(
+		assert_bool(ShowFacade.stage_collecting(_main))
+		. override_failure_message("the failed cast left the stage collecting lines")
+		.is_false()
+	)
+	await _until(func() -> bool: return not ShowFacade.stage_showing(_main), 3.0)
+	(
+		assert_bool(ShowFacade.stage_showing(_main))
+		. override_failure_message("the Cast card of the failed cast is still on screen")
+		.is_false()
+	)
+	GraphicsSettings.show_combat_stage = was_on
+	GraphicsSettings.combat_stage_hold_s = 2.5
+	_main.combat_stage.force_for_tests = false
+
+
+## nml-yffw.572 round four (b): the old cast's card is held, the table is cleared and a new cast starts in the same frame; the
+## new card is held, then paused and advanced in the SAME frame: the old wait is over too, and the new cast finishes once
+## the pause is lifted.
+## RED on 2a41a8c8e8: the skip writes the new card's number into the one release number, so the old wait (an older number,
+## behind the pause) stays held.
+func test_a_paused_and_advanced_new_card_also_ends_the_cleared_cast(timeout := 120000) -> void:
+	SoloHarness.instant(_main, false)
+	_main.combat_stage.force_for_tests = true
+	GraphicsSettings.combat_stage_hold_s = 60.0
+	var seer := _unit(SEER, RIFLE)
+	var foe := _unit(FOE)
+	_started(seer)
+	_lay_throws([[4], [6, 6, 6, 6, 6, 6]])
+	var done := [false]
+	var run := func() -> void:
+		await _cast_in_background(seer, foe, done)
+	run.call()
+	(
+		assert_bool(await _until_toast("Seer casts Psychic Blast at Foe"))
+		. override_failure_message("the cast never showed its announcement")
+		.is_true()
+	)
+	await _until(func() -> bool: return ShowFacade.stage_holding(_main))
+	await ReplacedTableFacade.clear_table(_main)
+	_main.opr_army_manager.game_phase = OPRArmyManager.GamePhase.PLAYING
+	_main.opr_army_manager.current_round = 1
+	var seer2 := _unit(SEER, RIFLE)
+	var foe2 := _unit(FOE)
+	_started(seer2)
+	var done2 := [false]
+	var run2 := func() -> void:
+		await _cast_in_background(seer2, foe2, done2)
+	run2.call()
+	(
+		assert_bool(await _until_toast("Seer casts Psychic Blast at Foe"))
+		. override_failure_message("the new cast never showed its announcement")
+		.is_true()
+	)
+	await _until(func() -> bool: return ShowFacade.stage_holding(_main) and ShowFacade.stage_collecting(_main))
+	ShowFacade.stage_pause(_main)
+	ShowFacade.stage_skip(_main)
+	await _until(func() -> bool: return done[0], 1.0)
+	(
+		assert_bool(done[0])
+		. override_failure_message("the cleared cast's wait survived the paused and advanced new card")
+		.is_true()
+	)
+	ShowFacade.stage_pause(_main)
+	GraphicsSettings.combat_stage_hold_s = 0.0
+	await _toasts_until_done(done2)
+	await get_tree().process_frame
+	GraphicsSettings.combat_stage_hold_s = 2.5
+	_main.combat_stage.force_for_tests = false
+	(
+		assert_bool(done2[0])
+		. override_failure_message("the new cast did not end")
+		.is_true()
+	)
+
+
+## nml-yffw.572 round four: a cast that never had a phase card (no lines collected) still closes the stage's collection when
+## its own end comes, whatever the setting says by then.
+## RED on a18fd323ff and 2a41a8c8e8: the end is skipped while the stage is switched off, so collecting stays on.
+func test_a_cast_with_no_lines_stops_collecting_at_its_end_with_the_stage_off(timeout := 120000) -> void:
+	SoloHarness.instant(_main, false)
+	_main.combat_stage.force_for_tests = true
+	GraphicsSettings.combat_stage_hold_s = 0.0
+	var was_on := GraphicsSettings.show_combat_stage
+	GraphicsSettings.show_combat_stage = true
+	var run: int = ShowFacade.stage_begin(_main, "Seer casts Psychic Blast at Foe")
+	(
+		assert_bool(ShowFacade.stage_collecting(_main))
+		. override_failure_message("the stage did not open its collection window at the begin")
+		.is_true()
+	)
+	await ShowFacade.stage_phase(_main, "Cast")   # no lines were collected: no card, no wait
+	(
+		assert_bool(ShowFacade.stage_holding(_main))
+		. override_failure_message("an empty phase held the stage")
+		.is_false()
+	)
+	GraphicsSettings.show_combat_stage = false
+	ShowFacade.stage_end(_main, run)
+	(
+		assert_bool(ShowFacade.stage_collecting(_main))
+		. override_failure_message("the cast's own end did not stop collecting while the stage is switched off")
+		.is_false()
+	)
+	GraphicsSettings.show_combat_stage = was_on
+	GraphicsSettings.combat_stage_hold_s = 2.5
+	_main.combat_stage.force_for_tests = false

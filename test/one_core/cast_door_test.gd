@@ -47,11 +47,11 @@ class StageRec extends CombatStage:
 	var hold_title := ""
 	var when_held: Callable
 
-	func activation_begin(headline: String) -> void:
+	func activation_begin(headline: String) -> int:
 		calls.append("begin %s" % headline)
-		super.activation_begin(headline)
+		return super.activation_begin(headline)
 
-	func phase(title: String) -> int:
+	func phase(title: String) -> void:
 		var toast: String = main._solo_toast.text if is_instance_valid(main._solo_toast) else ""
 		if not _pending.is_empty():
 			calls.append("phase %s | announce %d | toast %s | lines %s" % [title, (main._solo_live_announce as Array).size(), toast, " / ".join(_pending)])
@@ -59,11 +59,11 @@ class StageRec extends CombatStage:
 			hold_title = ""
 			_paused = true
 			when_held.call()
-		return await super.phase(title)
+		await super.phase(title)
 
-	func activation_end(no := -1) -> void:
+	func activation_end(run := -1) -> void:
 		calls.append("end")
-		super.activation_end(no)
+		super.activation_end(run)
 
 
 static var _CONSUMED := RegEx.create_from_string(" / \"[^\"]+\" on [^ ]+ is consumed \\(applies once\\)")

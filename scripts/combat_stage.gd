@@ -20,8 +20,9 @@ var _pending: Array = []     # rule lines collected since the last phase boundar
 var _collecting := false
 var _view := -1              # browse index; -1 = live
 var _paused := false
-var _no := 0                 # every phase gets a number of its own; a wait remembers its own
-var _advanced := 0           # the last phase number that was let go (click, skip, abort)
+var _run := 0                # the activation on the stage: every begin gets its own, abort raises it too
+var _no := 0                 # every held phase takes the next number
+var _done := 0               # the highest phase number that was let go (click, skip, abort)
 var _holding := 0            # the phase whose wait is held now (0 = none)
 
 var _panel: PanelContainer = null
@@ -48,14 +49,16 @@ func active() -> bool:
 
 
 ## Opens the collection window for one activation and resets the browse history.
-func activation_begin(headline: String) -> void:
+func activation_begin(headline: String) -> int:
+	_run += 1
 	if not active():
-		return
+		return _run
 	_headline = headline
 	_phases = []
 	_pending = []
 	_view = -1
 	_collecting = true
+	return _run
 
 
 ## One rule line (main taps the battle log's COMBAT stream into this).
@@ -66,11 +69,12 @@ func collect(line: String) -> void:
 
 ## The pacing gate: closes the pending lines into a phase card and HOLDS — the beat elapses,
 ## the player clicks ahead, or the stage is inert. A phase with no lines is no beat at all.
-func phase(title: String) -> int:
+func phase(title: String) -> void:
 	if not active():
 		_pending = []
-	if not active() or _pending.is_empty():
-		return 0
+		return
+	if _pending.is_empty():
+		return
 	_no += 1
 	var no := _no
 	_phases.append({"title": title, "lines": _pending})
@@ -79,18 +83,17 @@ func phase(title: String) -> int:
 	_render()
 	_holding = no
 	var waited := 0.0
-	while _advanced != no and (_paused or _view != -1 or waited < maxf(hold_s, 0.0)) and is_inside_tree():
+	while no > _done and (_paused or _view != -1 or waited < maxf(hold_s, 0.0)) and is_inside_tree():
 		await get_tree().process_frame
 		if not _paused and _view == -1:
 			waited += get_process_delta_time()
 	if _holding == no: _holding = 0
-	return no
 
 
 ## Closes the collection window; the card lingers one beat, then fades (non-blocking).
 ## The history stays browsable until the next activation resets it.
-func activation_end(no := -1) -> void:
-	if no >= 0 and no != _no: return
+func activation_end(run := -1) -> void:
+	if run >= 0 and run != _run: return
 	_collecting = false
 	if _panel == null or not is_instance_valid(_panel):
 		return
@@ -102,9 +105,9 @@ func activation_end(no := -1) -> void:
 
 ## The table was replaced while a phase was held: the wait ends now (paused or not) and the card goes.
 func abort() -> void:
-	_advanced = _holding
+	_done = _no
 	_holding = 0
-	_no += 1
+	_run += 1
 	_paused = false
 	_view = -1
 	_collecting = false
@@ -121,7 +124,7 @@ func skip() -> void:
 		_view = -1
 		_render()
 		return
-	_advanced = _holding
+	_done = maxi(_done, _holding)
 
 
 func toggle_pause() -> void:

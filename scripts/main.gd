@@ -9721,28 +9721,29 @@ func _solo_stage_active() -> bool:
 	return combat_stage.active()
 
 
-func _solo_stage_begin(headline: String) -> void:
+func _solo_stage_begin(headline: String) -> int:
 	if _solo_stage_active():
 		# Lazy tap: battle_log and the stage mount in different setup passes — connect on
 		# first use, idempotent.
 		if battle_log != null and not battle_log.entry_added.is_connected(_solo_stage_collect):
 			battle_log.entry_added.connect(_solo_stage_collect)
-		combat_stage.activation_begin(headline)
+		return combat_stage.activation_begin(headline)
+	return 0 if combat_stage == null or _solo_batch else combat_stage.activation_begin(headline)
 
 
 ## Phase boundary: the stage holds (skippable, pausable); with the stage inert an optional
 ## legacy pace-hold keeps the old fixed rhythm.
-func _solo_stage_phase(title: String, fallback_pace: int = -1) -> int:
+func _solo_stage_phase(title: String, fallback_pace: int = -1) -> void:
 	if _solo_stage_active():
-		return await combat_stage.phase(title)
+		await combat_stage.phase(title)
 	elif fallback_pace >= 0:
 		await _solo_pace_hold(fallback_pace)
-	return 0
 
 
-func _solo_stage_end(no := -1) -> void:
-	if _solo_stage_active():
-		combat_stage.activation_end(no)
+func _solo_stage_end(run := -1) -> void:
+	_solo_stage_active()   # keeps batch, enabled and hold_s in step; the end does not depend on the answer
+	if combat_stage != null:
+		combat_stage.activation_end(run)
 
 
 ## The table was replaced: the stage's wait ends here (a paused card too) and the card goes, whatever the setting says now.

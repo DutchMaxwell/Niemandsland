@@ -2352,7 +2352,7 @@ static func _table_gone(main, table_no: int, cur := {}) -> bool:
 	if not announce.is_empty():
 		main._solo_clear_announce(announce)
 	main._solo_hide_toast_gen(int((cur as Dictionary).get("toast", 0)))   # only this cast's own toast, never a newer notice
-	main._solo_stage_end(int(cur.get("stage", 0)))   # only this cast's own phase: a newer card stays
+	main._solo_stage_end(int(cur.get("stage", 0)))   # only this cast's own activation: a newer one stays
 	return true
 
 
@@ -2386,7 +2386,7 @@ static func _cast_line(main, unit: GameUnit, cx: Dictionary, line: Dictionary, c
 	var cur: Dictionary = cx["cur"]
 	if not cur.is_empty() and bool(cur.get("result", false)) and not bool(cur.get("roll_card", false)):
 		cur["roll_card"] = true
-		cur["stage"] = await main._solo_stage_phase("Cast roll")
+		await main._solo_stage_phase("Cast roll")
 		if _table_gone(main, int(cx.get("table", _tables)), cur):
 			return
 	if rule != "cast" and rule != "spell":
@@ -2430,7 +2430,7 @@ static func _cast_line(main, unit: GameUnit, cx: Dictionary, line: Dictionary, c
 		cx["cur"] = cur
 		_cast_show = cur
 		var c: Dictionary = casts[idx]
-		main._solo_stage_begin("%s casts %s" % [(c["caster"] as GameUnit).get_name(), str(c.get("name", "?"))])
+		cur["stage"] = main._solo_stage_begin("%s casts %s" % [(c["caster"] as GameUnit).get_name(), str(c.get("name", "?"))])
 	if is_result:
 		cur["result"] = true
 	elif text.contains(" fizzles ") and text.contains("no target remains"):
@@ -2478,7 +2478,7 @@ static func _cast_throw(main, cx: Dictionary) -> void:
 	cur["announce"] = main._solo_show_attack_announce(c.get("caster_unit", c["caster"]), targets[0], "casts %s at" % name, false)
 	cur["toast"] = main._solo_toast_gen
 	cur["seal"] = main._vfx_seal_begin(c["caster"], entry, entry.get("effect", {}), name)
-	cur["stage"] = await main._solo_stage_phase("Cast", SoloController.Pace.ANNOUNCE)
+	await main._solo_stage_phase("Cast", SoloController.Pace.ANNOUNCE)
 
 
 ## Exact army-book effect text for `spell_name` cast by `caster` (from `OPRArmyManager.get_spells_for_unit`).
@@ -2636,7 +2636,7 @@ static func _cast_finish_show(main, cx: Dictionary) -> void:
 	var name := str(c.get("name", "?"))
 	var caster: GameUnit = c["caster"]
 	if bool(cur.get("fizzle", false)):
-		cur["stage"] = await main._solo_stage_phase("Cast")
+		await main._solo_stage_phase("Cast")
 		if _table_gone(main, table_no, cur):
 			return
 		main._solo_stage_end(int(cur.get("stage", 0)))
@@ -2644,7 +2644,7 @@ static func _cast_finish_show(main, cx: Dictionary) -> void:
 	var effect: Dictionary = (c.get("spell", {}) as Dictionary).get("effect", {})
 	var success := bool(cur["success"])
 	if not bool(cur.get("roll_card", false)):
-		cur["stage"] = await main._solo_stage_phase("Cast roll")
+		await main._solo_stage_phase("Cast roll")
 		if _table_gone(main, table_no, cur):
 			return
 	if not success:
@@ -2668,7 +2668,7 @@ static func _cast_finish_show(main, cx: Dictionary) -> void:
 				("" if lost == 1 else "s")], cur)
 			if _table_gone(main, table_no, cur):
 				return
-	cur["stage"] = await main._solo_stage_phase("Effect")
+	await main._solo_stage_phase("Effect")
 	if _table_gone(main, table_no, cur):
 		return
 	main._solo_clear_announce(cur["announce"])

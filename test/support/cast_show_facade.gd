@@ -73,3 +73,20 @@ static func stage_paused(main: Node) -> bool:
 ## Advance the stage's hold (a click on the card).
 static func stage_skip(main: Node) -> void:
 	main.combat_stage.skip()
+
+
+## The stage seams a cast uses, called the way the core calls them (the run is 0 on a stage seam that hands none out).
+static func stage_begin(main: Node, headline: String) -> int:
+	var run: Variant = main.call("_solo_stage_begin", headline)
+	return int(run) if run is int else 0
+
+
+static func stage_phase(main: Node, title: String) -> void:
+	await main._solo_stage_phase(title)
+
+
+static func stage_end(main: Node, run := -1) -> void:
+	if run > 0:
+		main.call("_solo_stage_end", run)
+	else:
+		main.call("_solo_stage_end")
