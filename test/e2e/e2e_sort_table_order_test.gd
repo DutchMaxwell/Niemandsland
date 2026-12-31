@@ -38,7 +38,8 @@ func _table(host: bool) -> void:
 	_t.net.wire.clear()
 
 
-func _says(from: int, what: String, args: Array = [], number: Array = ROOM) -> void:
+## `number` when the sender knows more, or another table, than this one.
+func _says(from: int, what: String, args: Array = [], number: Array = _t.net.table_number.stamp()) -> void:
 	_t.net._on_raw_command(from, MPCommand.encode("rpc", 1, {"m": what, "a": args}, number))
 
 
@@ -291,6 +292,7 @@ func test_every_wish_gets_its_answer(at: String, test_parameters := [["units"], 
 	_t.main._solo_ai_busy = false
 	var words: Array = _t.net.wire.filter(func(f: Dictionary) -> bool: return f.t == "rpc" and f.p.m == "sync_sort_table")
 	assert_array(words.map(func(f: Dictionary) -> Array: return [f.to, f.p.a])).is_equal([[0, [2, at != "attack", 7]]])
+	assert_int(_t.net.table_number.sorts).override_failure_message("only a sort counts").is_equal(int(at != "attack"))
 
 
 ## The host sorts when it handles a guest's wish, here behind the army of that guest, and tells everybody. A figure of another guest that
@@ -326,7 +328,7 @@ func test_the_word_waits_while_the_table_is_built() -> void:
 	var id := _foe().unit_id
 	ReplacedTable.build_full_table(_t.main, _full_table([4], ROOM, 1))
 	_says(1, "sync_sort_table")
-	_says(1, "sync_model_wounds", [id, 1, 0, false])
+	_says(1, "sync_model_wounds", [id, 1, 0, false], ROOM + [1])
 	await _the_table_stands()
 	assert_array(_stand()).is_equal([true, false, true, true, true])
 
@@ -342,7 +344,7 @@ func test_a_sort_goes_with_the_table_it_was_meant_for(from: int, test_parameters
 	var turn: int = await _t.main.save_manager.begin_restore()
 	_t.net._on_raw_command(1, MPCommand.encode("sync_game_state", 2, {"state": first}))
 	_says(from, "sync_sort_table", [], next)
-	_says(1, "sync_model_wounds", [id, 1, 0, false], next)
+	_says(1, "sync_model_wounds", [id, 1, 0, false], next + [1])
 	_t.net._on_raw_command(1, MPCommand.encode("sync_game_state", 3, {"state": second}))
 	_t.main.save_manager.end_restore(turn)
 	await _the_table_stands()

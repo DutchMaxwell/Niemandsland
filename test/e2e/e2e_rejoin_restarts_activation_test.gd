@@ -2344,6 +2344,37 @@ func test_an_older_attack_does_not_close_a_newer_record() -> void:
 	assert_int(over.call()).is_equal(1)
 
 
+## The host sends its table to a guest in the middle of the guest's own attack. What that table says of the attack is old when it stands:
+## a first die has come since, or the attack has ended. The host answers the report that the table stands, and the guest waits for the
+## attack exactly as long as it is open.
+func test_a_guest_hears_how_its_attack_stands(since: String, waits: Array, test_parameters := [["a die", [true, false]],
+		["its end", [false]], ["nothing", [false]]]) -> void:
+	await _table()
+	assert_bool(await _t.start(_unit("Mine"))).is_true()
+	if since != "nothing":
+		await _shoot("defense" if since == "a die" else "")
+	var told := _told()
+	var record: Array = _t.net.wire.filter(func(f: Dictionary) -> bool: return str(f["t"]) == "attack_record").duplicate(true)
+	assert_bool(record.any(func(f: Dictionary) -> bool: return f["p"].has("over"))).override_failure_message("fixture").is_equal(since == "its end")
+	await _rejoin(_state().merged({"open_attack": record[0]["p"]["attack"] if since == "its end" else 0}, true))
+	assert_bool(CoreActivation.attack_pending(_t.main)).override_failure_message("fixture: what the table said").is_equal(since == "its end")
+	_as_host(told)
+	for f: Dictionary in record:
+		CoreActivation.AttackRecord.keep(_t.main, bytes_to_var(var_to_bytes(f["p"])), 1)
+	_t.net.peer_to_slot = {1: 1, 2: 2}
+	ArmyImportFlow.send_state(_t.main, 1)
+	var attempt := _attempt()
+	_t.net.wire.clear()
+	await _answered(func() -> void:
+		ArmyImportFlow.table_stands(_t.main, 1, attempt)
+		await _until(func() -> bool: return CoreActivation.AttackRecord._kept.is_empty() and CoreActivation.settling.is_empty()))
+	_t.net.is_host = false
+	var words: Array = _t.net.wire.filter(func(f: Dictionary) -> bool: return str(f["t"]) in ["attack_open", "attack_finished"])
+	assert_array(words.map(func(f: Dictionary) -> bool:
+		_t.net.command_received.emit(f["t"], f["p"], 1)
+		return CoreActivation.attack_pending(_t.main))).override_failure_message("%s\n%s" % [words, _log()]).is_equal(waits)
+
+
 ## The guest's shot is thrown and this table is the host's: it knows the start and the record.
 func _host_with_a_record() -> void:
 	await _table()

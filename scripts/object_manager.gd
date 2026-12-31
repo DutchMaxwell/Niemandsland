@@ -7,6 +7,7 @@ signal selection_changed(selected_objects: Array[Node3D])
 signal distance_changed(distance_inches: float, from_pos: Vector3, to_pos: Vector3)
 signal measurement_finished(distance_inches: float)
 signal drag_ended()
+signal drag_state_ended()
 ## A drag actually MOVED objects (> 0.1"): one entry per moved object with its exact table positions —
 ## {node: Node3D, from: Vector3, to: Vector3, inches: float}. Battle-Log seam today (main groups the
 ## entries per unit for the log line); deliberately REPLAY-GRADE (from→to coordinates) so a future event
@@ -866,6 +867,7 @@ func _add_to_selection(obj: Node3D) -> bool:
 	if obj in _selected_objects:
 		return true
 
+	end_glide(obj)
 	_selected_objects.append(obj)
 	# Clear any gold hover overlay on this object first, then apply the green glow,
 	# so the two material overlays never fight over the same mesh.
@@ -2084,6 +2086,7 @@ func _send_held(delta: float) -> void:
 ## A held drag preview from another table: on its first frame remember where the figure stood, so a lost
 ## dragger can put it back there without undoing a later authoritative move. A block that is held carries it along meanwhile (`read_at_rest`).
 func note_move_preview(id: int, node: Node3D, owner: int) -> void:
+	end_glide(node)
 	if not _remote_preview_starts.has(id) or not is_instance_valid(_remote_preview_starts[id].get("node")):
 		_remote_preview_starts[id] = {"node": node, "pos": rest_of(node), "owner": owner}
 
@@ -2124,6 +2127,8 @@ func rest_of(node: Node3D) -> Vector3:
 ## as its rollback pose, even off turn, so release or Escape leaves it on the moved place instead of
 ## bringing it back to the drag's start.
 func on_authoritative_move_networked(id: int, node: Node3D, at: Vector3, sender: int) -> void:
+	if node != null:
+		end_glide(node)
 	if _remote_preview_starts.has(id):
 		var entry: Dictionary = _remote_preview_starts[id]
 		if int(entry.get("owner", 0)) == sender:
@@ -2255,8 +2260,13 @@ func _drag_moved_at_all() -> bool:
 	return false
 
 
+func is_dragging() -> bool:
+	return _is_dragging
+
+
 ## Clear every per-drag field: the end of an ordinary drop, or right after a snap-back.
 func _reset_drag_state() -> void:
+	var was_dragging := _is_dragging
 	_release_positions.clear()
 	_is_dragging = false
 	_drag_was_networked = false
@@ -2272,6 +2282,8 @@ func _reset_drag_state() -> void:
 	_strict_cap_meters = 0.0
 	_drag_drop_id = -1
 	_destroy_drag_line()
+	if was_dragging:
+		drag_state_ended.emit()
 
 
 ## A legal release can be pushed past the allowance. Walk the formation
@@ -5263,6 +5275,7 @@ func clear_all_objects(broadcast: bool = true) -> void:
 ## Resets all units to their import positions and clears all markers/status
 ## Unlike clear_all_objects(), this preserves the models
 func sort_table(broadcast: bool = true) -> void:
+	put_down(true, true)   # a release after the sort would move nothing here and leave the last held place at the other tables
 	# Sort Table teleports every model back to its import spot — the trails no longer
 	# describe any executed move, so they and the active travel clear (locally and via the synced re-run).
 	if move_trails != null:
@@ -5354,9 +5367,43 @@ func _sort_block_home(army_manager, regiment: Regiment) -> void:
 	tray.global_position = home
 	army_manager.apply_regiment_wounds(regiment, 0, null, false)   # each table sorts for itself
 	tray.global_transform = was
-	var move := create_tween().bind_node(tray).set_parallel(true).set_ease(Tween.EASE_IN_OUT).set_trans(Tween.TRANS_CUBIC)
-	move.tween_property(tray, "global_position", home, SORT_ANIM_DURATION)
-	move.tween_property(tray, "rotation:y", tray.rotation.y - wrapf(tray.rotation.y, -PI, PI), SORT_ANIM_DURATION)
+	_glide_home(tray, home, tray.rotation - Vector3(0.0, wrapf(tray.rotation.y, -PI, PI), 0.0), SORT_ANIM_DURATION)
+
+
+## The glide of Sort Table is only a picture and gives way: it moves the piece only while that stands where the glide itself has put it last, and
+## turns it only while it faces as the glide has left it. Whoever places it ends the glide, its end point included. The height does not count: a
+## figure put down just before the sort is still being lowered.
+func _glide_home(piece: Node3D, home: Vector3, facing: Vector3, duration: float) -> void:
+	if piece.has_meta("glide"):
+		(piece.get_meta("glide") as Tween).kill()   # a second sort goes on from here
+	_remote_preview_starts.erase(int(piece.get_meta("network_id", -1)))   # out of the hand of another table too: it rests at home now
+	var from := piece.global_position
+	var from_facing := piece.rotation
+	var own := [Vector2(from.x, from.z), piece.basis]
+	var step := func(t: float) -> void:
+		if own[0].is_equal_approx(Vector2(piece.global_position.x, piece.global_position.z)):
+			piece.global_position = home if t >= 1.0 else from.lerp(home, t)
+			own[0] = Vector2(piece.global_position.x, piece.global_position.z)
+		if piece.basis.is_equal_approx(own[1]):
+			piece.rotation = from_facing.lerp(facing, t)
+			own[1] = piece.basis
+	var glide := create_tween().bind_node(piece).set_ease(Tween.EASE_IN_OUT).set_trans(Tween.TRANS_CUBIC)
+	glide.tween_method(step, 0.0, 1.0, duration)
+	piece.set_meta("glide", glide)
+
+
+## Who takes a piece in hand, here or at another table, or removes it, finds it at the end of its glide: the drag measures from there, and there a
+## casualty comes back.
+func end_glide(piece: Node3D) -> void:
+	if piece.has_meta("glide") and (piece.get_meta("glide") as Tween).is_valid():
+		(piece.get_meta("glide") as Tween).custom_step(2.0 * SORT_ANIM_DURATION)
+	piece.remove_meta("glide")
+
+
+## Whether Sort Table also turns this piece: a block always, a loose figure only when its import gave it a facing.
+func sort_turns(piece: Node3D) -> bool:
+	var model := UnitUtils.get_model_instance(piece)
+	return model == null or model.import_rotation != Vector3.ZERO
 
 
 ## Animates every model of a unit from its current spot back to its import
@@ -5375,18 +5422,7 @@ func _animate_unit_to_import(game_unit) -> void:
 			-SORT_ANIM_DURATION_JITTER, SORT_ANIM_DURATION_JITTER
 		)
 
-		var move_tween: Tween = create_tween().bind_node(node)
-		move_tween.set_ease(Tween.EASE_IN_OUT)
-		move_tween.set_trans(Tween.TRANS_CUBIC)
-		move_tween.tween_property(node, "global_position", target, duration)
-		# Snap to the exact target to avoid floating-point drift.
-		move_tween.tween_callback(func() -> void: node.global_position = target)
-
-		if model.import_rotation != Vector3.ZERO:
-			var rot_tween: Tween = create_tween().bind_node(node)
-			rot_tween.set_ease(Tween.EASE_IN_OUT)
-			rot_tween.set_trans(Tween.TRANS_CUBIC)
-			rot_tween.tween_property(node, "rotation", model.import_rotation, duration)
+		_glide_home(node, target, model.import_rotation if sort_turns(node) else node.rotation, duration)
 
 
 ## ============================================================================
@@ -5408,7 +5444,7 @@ func _get_table_position_at_screen(screen_pos: Vector2) -> Vector3:
 	var table_plane = Plane(Vector3.UP, 0)
 	var intersection = table_plane.intersects_ray(from, dir)
 
-	if intersection:
+	if intersection != null:   # the exact table centre is Vector3.ZERO, which reads as false
 		return Vector3(intersection.x, 0, intersection.z)
 
 	return Vector3.INF

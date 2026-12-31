@@ -6,6 +6,9 @@ extends RefCounted
 
 const IDENTITY_BYTES := 8
 
+## How many Sort Tables this table has seen in this room, its own included. Every message for a table carries it (`stamp`), so a message says
+## itself whether its sender knew of the last sort. A guest takes over the host's with the full table.
+var sorts := 0
 var _room := ""   # empty outside a room, and at a guest until the host's first number
 var _count := 0
 var _attempts := 0               # the full tables this host has sent
@@ -25,6 +28,7 @@ func open_room() -> void:
 func leave_room() -> void:
 	_room = ""
 	_count = 0
+	sorts = 0
 	_building.clear()
 
 
@@ -40,6 +44,11 @@ func raise() -> void:
 ## The number as it travels: [identity, count], or [] outside a room.
 func wire() -> Array:
 	return [_room, _count] if known() else []
+
+
+## What a message carries: the table it is written for, and behind it the sorts its sender has seen, if there were any.
+func stamp() -> Array:
+	return wire() + [sorts] if known() and sorts > 0 else wire()
 
 
 ## A full table (its `attempt`, from 1) or a clear (0) comes in at a guest. False for one that names no table, for a clear of

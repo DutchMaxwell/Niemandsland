@@ -469,3 +469,34 @@ fn a_flush_drop_beside_a_lone_model_is_taken() {
         assert!((after.regiment[0].expect("a block").anchor[0] - x * IN2M).abs() < 1e-3, "{x}");
     }
 }
+
+/// From the new epoch an accepted player block charge keeps the charge's own rule id, and its pivot keeps "pivot".
+#[test]
+fn an_accepted_player_block_charge_keeps_its_rule_ids_from_265() {
+    let open = crate::mv::step::tests::board(vec![]);
+    let st = walls(1.2);
+    let ActStep::Done { lines: old, .. } = charge_rolled(&st, &open, Some(([0.0, AT_WALLS], 180.0)), 0.0, 264) else {
+        panic!("the old charge lands short");
+    };
+    assert_eq!(old.iter().find(|l| l.text.contains("no way into contact")).map(|l| l.rule), Some("pivot"), "{old:?}");
+    let step = charge_rolled(&st, &open, Some(([0.0, AT_WALLS], 180.0)), 0.0, 265);
+    let ActStep::Done { lines, .. } = step else { panic!("the charge lands short: {step:?}") };
+    let contact = lines.iter().find(|l| l.text.contains("no way into contact")).expect("the charge line");
+    assert_eq!((contact.rule, contact.text.as_str()),
+        ("charge", "Block: no way into contact - the charge ends short of Block, no melee"), "{lines:?}");
+
+    let turning = lone(duel(10, 5, [0.0, 8.0], 180.0), 0.0);
+    let mut turning = turning;
+    turning.positions[1] = vec![[10.0 * IN2M, 0.0, 8.0 * IN2M]];
+    for (u, side) in [(2, -1.0), (3, 1.0)] {
+        put(&mut turning, u, 5, 5, [6.0, 8.0 + side * (1.6 + 5.0 * BASE_IN) / 2.0], 90.0);
+        turning.alive[u] = 5;
+    }
+    let way = |x: f64| check(&turning, 0, "Block", Pose { centre: [x, 0.0, 8.0 * IN2M], facing_rad: std::f64::consts::FRAC_PI_2 }, Mode::Charge, 12.0).is_ok();
+    let far = (1..).map(|k| f64::from(k) * 1e-4).take_while(|&x| way(x)).last().expect("it can come closer");
+    let ActStep::Done { lines, .. } = charge_rolled(&turning, &open, Some(([far, 8.0 * IN2M], 90.0)), 0.0, 265) else {
+        panic!("the charge ends short");
+    };
+    let pivot = lines.iter().find(|l| l.text.starts_with("Pivot:")).expect("the pivot line");
+    assert_eq!(pivot.rule, "pivot", "{lines:?}");
+}
