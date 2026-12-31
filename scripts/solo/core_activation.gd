@@ -2328,6 +2328,21 @@ static func cast_context(main, report: Dictionary, volley: Callable = Callable()
 		"token": token}
 
 
+## The cast whose show runs on the table (rings, line, toast, stage card): a table change sweeps it at once.
+static var _cast_show: Dictionary = {}
+
+
+## The table was replaced (load, Clear Table): the running cast's show leaves with it here - rings, line, toast, card and
+## the wait behind the card - so nothing of it holds or shows on the new table.
+static func sweep_cast_show(main) -> void:
+	var cur: Dictionary = _cast_show
+	_cast_show = {}
+	if not cur.is_empty() and main != null:
+		main._solo_clear_announce(cur.get("announce", []))
+		main._solo_hide_toast_gen(int(cur.get("toast", 0)))
+		main._solo_stage_abort()
+
+
 ## A landing or a show waited while the table was replaced (a load, Clear Table): the cast on the stage (its announce rings, line
 ## and toast) is swept and the stage ends here; the action is cancelled.
 static func _table_gone(main, table_no: int, cur := {}) -> bool:
@@ -2336,7 +2351,7 @@ static func _table_gone(main, table_no: int, cur := {}) -> bool:
 	var announce: Array = (cur as Dictionary).get("announce", [])
 	if not announce.is_empty():
 		main._solo_clear_announce(announce)
-	main._solo_hide_toast(true)   # the old table's show (a sticky toast too) leaves with the table
+	main._solo_hide_toast_gen(int((cur as Dictionary).get("toast", 0)))   # only this cast's own toast, never a newer notice
 	main._solo_stage_end()
 	return true
 
@@ -2407,12 +2422,13 @@ static func _cast_line(main, unit: GameUnit, cx: Dictionary, line: Dictionary, c
 		await _cast_finish(main, cx)
 		cur = {}
 	if cur.is_empty():
-		if idx < 0:
+		if idx < 0 or _tables != int(cx.get("table", _tables)):   # no next caster's stage on a replaced table
 			return
 		taken.append(idx)
 		cx["began"] = true
 		cur = {"idx": idx, "announce": [], "seal": 0, "rolled": false, "success": false, "hits": {}, "wounds": {}, "before": {}}
 		cx["cur"] = cur
+		_cast_show = cur
 		var c: Dictionary = casts[idx]
 		main._solo_stage_begin("%s casts %s" % [(c["caster"] as GameUnit).get_name(), str(c.get("name", "?"))])
 	if is_result:
@@ -2460,6 +2476,7 @@ static func _cast_throw(main, cx: Dictionary) -> void:
 	var name := str(c.get("name", "?"))
 	var entry: Dictionary = c.get("spell", {})
 	cur["announce"] = main._solo_show_attack_announce(c.get("caster_unit", c["caster"]), targets[0], "casts %s at" % name, false)
+	cur["toast"] = main._solo_toast_gen
 	cur["seal"] = main._vfx_seal_begin(c["caster"], entry, entry.get("effect", {}), name)
 	await main._solo_stage_phase("Cast", SoloController.Pace.ANNOUNCE)
 
@@ -2604,6 +2621,12 @@ static func _cast_activation_runs(main, cx: Dictionary, unit: GameUnit) -> bool:
 ## `land_cast_effect`: the table's own lines and token) and its "Effect" card, then the outcome toast and the stage's end.
 ## A fizzle closes after its "Cast" card, as the table's does.
 static func _cast_finish(main, cx: Dictionary) -> void:
+	var shown: Dictionary = cx["cur"]
+	await _cast_finish_show(main, cx)
+	if is_same(_cast_show, shown): _cast_show = {}
+
+
+static func _cast_finish_show(main, cx: Dictionary) -> void:
 	var cur: Dictionary = cx["cur"]
 	if cur.is_empty():
 		return
@@ -2626,8 +2649,8 @@ static func _cast_finish(main, cx: Dictionary) -> void:
 			return
 	if not success:
 		main._solo_clear_announce(cur["announce"])
-		await main._solo_show_outcome("%s fails to cast %s" % [caster.get_name(), name])
-		if _table_gone(main, table_no):
+		await main._solo_show_outcome("%s fails to cast %s" % [caster.get_name(), name], cur)
+		if _table_gone(main, table_no, cur):
 			return
 		main._solo_stage_end()
 		return
@@ -2642,15 +2665,15 @@ static func _cast_finish(main, cx: Dictionary) -> void:
 			var lost: int = int((cur["before"] as Dictionary).get((t as GameUnit).unit_id, 0)) - main._solo_combined_alive(t)
 			await main._solo_show_outcome("%s: %d hit%s → %d wound%s land — %s loses %d model%s" % [
 				name, hits, ("" if hits == 1 else "s"), landed, ("" if landed == 1 else "s"), (t as GameUnit).get_name(), lost,
-				("" if lost == 1 else "s")])
+				("" if lost == 1 else "s")], cur)
 			if _table_gone(main, table_no, cur):
 				return
 	await main._solo_stage_phase("Effect")
 	if _table_gone(main, table_no, cur):
 		return
 	main._solo_clear_announce(cur["announce"])
-	await main._solo_show_outcome("%s resolves %s" % [caster.get_name(), name])
-	if _table_gone(main, table_no):
+	await main._solo_show_outcome("%s resolves %s" % [caster.get_name(), name], cur)
+	if _table_gone(main, table_no, cur):
 		return
 	main._solo_stage_end()
 
@@ -3536,6 +3559,7 @@ static var cast_sub_reasons: Array = []
 static func run_casts(main, unit: GameUnit, report: Dictionary) -> bool:
 	if (report.get("casts", []) as Array).is_empty():
 		return false   # nothing planned: no line, no count
+	var table_no := _tables
 	if unit == null or main._solo_activation_unit_gone(unit):   # the body's own question (a living joined hero goes on): only the cast-leg tail stands
 		_casts_tail(main)
 		return true
@@ -3561,6 +3585,7 @@ static func run_casts(main, unit: GameUnit, report: Dictionary) -> bool:
 	if str(probe["step"]) != "refused":
 		r = await drive(main, h, unit, t, true, Callable(), false, Callable(), cast_context(main, report))
 	core.release(h)
+	if _tables != table_no: return true   # the table was replaced while the casts ran: nothing is held or reported on the new one
 	if str(r["step"]) == "done":
 		cast_sub_taken += 1
 		announce(main, unit, null, cast_touched(report))
@@ -5375,9 +5400,20 @@ static func drag_models(gu: GameUnit) -> Array[ModelInstance]:
 
 ## GF v3.6.1 p.2, Caster: cast before attacking. The cast owns this session from the
 ## boost choice through the roll and effect, until human_cast replaces its board handle.
-static func set_cast_pending(unit: GameUnit, pending: bool) -> void:
-	if _sessions.has(unit.unit_id):
-		_sessions[unit.unit_id]["casting"] = pending
+static func set_cast_pending(unit: GameUnit, pending: bool, token := 0) -> int:
+	if not _sessions.has(unit.unit_id):
+		return 0
+	if pending:
+		_cast_flag_seq += 1
+		token = _cast_flag_seq
+	elif token > 0 and int(_sessions[unit.unit_id].get("casting", 0)) != token:
+		return 0   # the flag now belongs to a newer cast of the same unit id: leave it
+	_sessions[unit.unit_id]["casting"] = token if pending else false
+	return token
+
+
+## The token of the human cast whose flag is up (0 = none).
+static var _cast_flag_seq := 0
 
 
 static func cast_pending(main, unit: GameUnit) -> bool:
@@ -9084,6 +9120,7 @@ static func _say_cut(main, unit: GameUnit) -> void:
 static func reset_all(main) -> void:
 	_release_ring_board()
 	_tables += 1
+	sweep_cast_show(main)
 	_follow_ups = 0
 	_cast_token_live = 0
 	ActionReservation.reset()

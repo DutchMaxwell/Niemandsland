@@ -14,6 +14,7 @@ const E2EBoot := preload("res://test/e2e/e2e_boot.gd")
 const ParityTable := preload("res://test/parity/parity_table.gd")
 const Harness := preload("res://test/one_core/golden_witness_harness.gd")
 const ShowFacade := preload("res://test/support/cast_show_facade.gd")
+const ReplacedTableFacade := preload("res://test/support/replaced_table_facade.gd")
 const SEER := {
 	"key": "seer",
 	"player": 1,
@@ -1544,4 +1545,92 @@ func test_a_table_loaded_during_the_loss_toast_hold_leaves_no_resolves_toast_on_
 		assert_bool(ShowFacade.toast_showing(_main))
 		. override_failure_message("the old spell's toast is still on the new table: %s" % ShowFacade.toast_text(_main))
 		. is_false()
+	)
+
+
+## nml-yffw.572 round two: the human cast's Cast card is paused, the table is cleared through the HUD's own Clear Table, the
+## same unit id casts again on the new table and a new notice is shown; then the old card is advanced. Nothing of the old
+## cast stays at the clear (rings, line, toast, card) and its late return hides neither the new notice nor the new cast's
+## casting flag.
+## RED on 3383811694: the clear leaves the rings, line, toast and paused card; advancing the old card force-hides the new
+## notice and the old cast's return clears the new cast's casting flag.
+func test_a_paused_cast_card_cleared_then_advanced_leaves_a_new_notice_and_the_new_casts_flag(timeout := 120000) -> void:
+	SoloHarness.instant(_main, false)
+	_main.combat_stage.force_for_tests = true
+	GraphicsSettings.combat_stage_hold_s = 60.0
+	var seer := _unit(SEER, RIFLE)
+	var foe := _unit(FOE)
+	_started(seer)
+	_lay_throws([[4], [6, 6, 6, 6, 6, 6], [4], [6, 6, 6, 6, 6, 6]])
+	var done := [false]
+	var run := func() -> void:
+		await _cast_in_background(seer, foe, done)
+	run.call()
+	(
+		assert_bool(await _until_toast("Seer casts Psychic Blast at Foe"))
+		. override_failure_message("the cast never showed its announcement")
+		. is_true()
+	)
+	await _until(func() -> bool: return ShowFacade.stage_holding(_main))
+	(
+		assert_bool(ShowFacade.stage_holding(_main))
+		. override_failure_message("the cast's Cast card never held")
+		. is_true()
+	)
+	ShowFacade.stage_pause(_main)
+	var nodes: Array = ShowFacade.human_announce(_main).duplicate()
+	await ReplacedTableFacade.clear_table(_main)
+	await get_tree().process_frame
+	await get_tree().process_frame
+	for n in nodes:
+		(
+			assert_bool(is_instance_valid(n))
+			. override_failure_message("a ring or the line of the old spell's announcement is still on the cleared table")
+			. is_false()
+		)
+	(
+		assert_bool(ShowFacade.toast_showing(_main))
+		. override_failure_message("the old spell's toast is still on the cleared table: %s" % ShowFacade.toast_text(_main))
+		. is_false()
+	)
+	_main.opr_army_manager.game_phase = OPRArmyManager.GamePhase.PLAYING
+	_main.opr_army_manager.current_round = 1
+	GraphicsSettings.combat_stage_hold_s = 60.0
+	var seer2 := _unit(SEER, RIFLE)
+	var foe2 := _unit(FOE)
+	_started(seer2)
+	var done2 := [false]
+	var seen: Array = []
+	var watch := func() -> void:
+		if seen.is_empty():
+			seen.append([ShowFacade.toast_showing(_main) and ShowFacade.toast_text(_main) == "New table notice",
+				bool(CoreActivation._sessions.get(seer2.unit_id, {}).get("casting", false))])
+	_main.dice_roller_control.roll_started.connect(watch)
+	var run2 := func() -> void:
+		await _cast_in_background(seer2, foe2, done2)
+	run2.call()
+	(
+		assert_bool(await _until_toast("Seer casts Psychic Blast at Foe"))
+		. override_failure_message("the new cast never showed its announcement")
+		. is_true()
+	)
+	await _until(func() -> bool: return ShowFacade.stage_holding(_main))
+	ShowFacade.notice(_main, "New table notice")
+	ShowFacade.stage_skip(_main)   # the old card goes on
+	GraphicsSettings.combat_stage_hold_s = 0.0
+	if ShowFacade.stage_paused(_main):
+		ShowFacade.stage_pause(_main)   # an old pause must not hold the new cast's cards
+	await _toasts_until_done(done2)
+	await get_tree().process_frame
+	GraphicsSettings.combat_stage_hold_s = 2.5
+	_main.combat_stage.force_for_tests = false
+	(
+		assert_bool(done2[0])
+		. override_failure_message("the new cast did not end")
+		. is_true()
+	)
+	(
+		assert_array(seen)
+		. override_failure_message("the old cast's return hid the new notice or cleared the new cast's flag: %s" % str(seen))
+		. is_equal([[true, true]])
 	)

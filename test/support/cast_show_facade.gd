@@ -21,3 +21,28 @@ static func toast_text(main: Node) -> String:
 ## How many dice the tray shows from its last roll (0 = nothing rolled yet).
 static func dice_shown(main: Node) -> int:
 	return main.dice_roller_control.per_dice_result().size()
+
+
+## A plain table notice on the shared action-toast label (as the load's save-model notice shows it).
+static func notice(main: Node, text: String) -> void:
+	main._solo_show_toast(text)
+
+
+## True while the combat stage holds a phase card.
+static func stage_holding(main: Node) -> bool:
+	return main.combat_stage._holding
+
+
+## Pause / resume the stage's hold (SPACE).
+static func stage_pause(main: Node) -> void:
+	main.combat_stage.toggle_pause()
+
+
+## True while the stage's hold is paused.
+static func stage_paused(main: Node) -> bool:
+	return main.combat_stage._paused
+
+
+## Advance the stage's hold (a click on the card).
+static func stage_skip(main: Node) -> void:
+	main.combat_stage.skip()

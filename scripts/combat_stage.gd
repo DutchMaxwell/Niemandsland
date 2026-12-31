@@ -97,6 +97,19 @@ func activation_end() -> void:
 	_fade.tween_callback(_panel.hide)   # A transparent Control still intercepts pointer input.
 
 
+## The table was replaced while a phase was held: the wait ends now (paused or not) and the card goes.
+func abort() -> void:
+	_advance = true
+	_paused = false
+	_view = -1
+	_collecting = false
+	_pending = []
+	if _fade != null and _fade.is_valid():
+		_fade.kill()
+	if _panel != null and is_instance_valid(_panel):
+		_panel.hide()
+
+
 ## Click semantics: browsing → back to live; live hold → advance now.
 func skip() -> void:
 	if _view != -1:
