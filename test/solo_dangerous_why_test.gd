@@ -129,3 +129,11 @@ func test_a_goal_inside_a_ruin_is_named() -> void:
 	_set_strip(8.0, 12.0, TerrainRules.TerrainType.RUINS)
 	_solo._move_toward(_unit("Beast", 1), Vector3(0, 0, 10.0 * IN2M), 12.0, false)
 	assert_str(_why()).contains("goal inside an Unstable ruin")
+
+
+## The core's way to a marker may lead through the field on purpose (note `way_through_danger`); the record says so.
+func test_a_way_to_a_marker_through_the_field_is_named() -> void:
+	var notes := {"goal_in_danger": false, "goal_in_unstable": false, "stall_through": false, "stood": 0,
+		"debuff": false, "way_through_danger": true}
+	assert_str(CoreActivation.dangerous_why(notes)).is_equal("the way to the marker leads through DANGEROUS ground "
+		+ "(the way round is longer than the test is worth)")
