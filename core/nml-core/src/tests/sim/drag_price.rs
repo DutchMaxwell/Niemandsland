@@ -1455,7 +1455,7 @@ fn an_accepted_stroke_names_the_model_in_the_hand_with_the_least_left() {
 
 /// A cliff refusal of B after 1" while A is spent (6 of 6) names B in the hand with B's numbers.
 #[test]
-fn an_other_refusal_names_the_model_in_the_hand() {
+fn a_cliff_refusal_names_the_model_in_the_hand() {
     let (mut st, statics) = loose(&[], E248);
     st.positions[0][0] = [0.0, 0.0, 0.0];
     st.positions[0][1] = [-IN2M, 0.0, -1.5 * IN2M];

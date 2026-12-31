@@ -212,6 +212,7 @@ var _drag_core_priced := false
 var _drag_core_used := 0.0
 var _drag_core_cap := 0.0
 var _drag_core_dry := false
+var _drag_core_cut := false
 var _drag_core_reason := ""
 var _drag_anchor_object: Node3D = null
 var _drag_drop_id: int = -1
@@ -1932,8 +1933,7 @@ func _stop_dragging() -> void:
 			var inches: float = start.distance_to(end) * METERS_TO_INCHES
 			if inches > 0.1:
 				var offset := Vector2(start.x - _drag_anchor_position.x, start.z - _drag_anchor_position.z)
-				var path: PackedVector2Array = _drag_shared_path(
-						MoveLedger.translated(_drag_path_points, offset), Vector2(end.x, end.z))
+				var path: PackedVector2Array = _drag_release_path(_drag_path_points, offset, Vector2(end.x, end.z))
 				var walk := _trim_drag_path(path, 0.0, obj, false)
 				moves.append({"node": obj, "from": start, "to": end, "inches": inches,
 						"path": path, "arc_in": float(walk["total_in"]),
@@ -2262,8 +2262,10 @@ func drag_paths(head := Vector2.INF, committed := PackedVector2Array()) -> Dicti
 		var offset := Vector2(start.x - _drag_anchor_position.x, start.z - _drag_anchor_position.z)
 		var at := head + offset if ahead else Vector2(obj.global_position.x, obj.global_position.z)
 		if at.distance_to(Vector2(start.x, start.z)) * METERS_TO_INCHES > 0.1:
-			var source := committed if ahead else _drag_path_points
-			out[int(obj.get_meta("network_id"))] = _drag_shared_path(MoveLedger.translated(source, offset), at)
+			if ahead:
+				out[int(obj.get_meta("network_id"))] = _drag_shared_path(MoveLedger.translated(committed, offset), at)
+			else:
+				out[int(obj.get_meta("network_id"))] = _drag_release_path(_drag_path_points, offset, at)
 	return out
 
 
@@ -2323,6 +2325,7 @@ func _reset_drag_state() -> void:
 	_drag_core_used = 0.0
 	_drag_core_cap = 0.0
 	_drag_core_dry = false
+	_drag_core_cut = false
 	_drag_core_reason = ""
 	_strict_cap_meters = 0.0
 	_drag_drop_id = -1
@@ -3499,6 +3502,7 @@ func _update_drag(screen_pos: Vector2) -> void:
 		var core_gu: GameUnit = null
 		var core_kept := PackedVector2Array()
 		if have_path:
+			_drag_core_cut = false
 			if _path_cap and not (anchor is RegimentTray):
 				core_gu = _activation_unit_of(_cap_anchor_model_node())
 				var raw_desired := Vector2(_drag_anchor_position.x + delta_xz.x, _drag_anchor_position.z + delta_xz.z)
@@ -3510,6 +3514,7 @@ func _update_drag(screen_pos: Vector2) -> void:
 				if not core_answer.is_empty():
 					var keep := float(core_answer.get("keep", 0.0))
 					var kept_all := keep >= MoveLedger.length_meters(priced_path) - 0.000001
+					_drag_core_cut = not kept_all
 					var next_committed := raw_committed
 					if kept_all:
 						head = raw_desired
@@ -3657,6 +3662,14 @@ func _update_drag(screen_pos: Vector2) -> void:
 ## The sparse polyline both the ruler and the release judge: append the final, then simplify the whole path.
 func _drag_shared_path(committed: PackedVector2Array, final: Vector2) -> PackedVector2Array:
 	return MoveLedger.simplify(MoveLedger.with_final(committed, final))
+
+
+## A release of a partially cut stroke keeps main's order: simplify the committed line, then append the final,
+## so a final leg under the 3 mm near-duplicate threshold does not snap away the corner the core measured.
+func _drag_release_path(source: PackedVector2Array, offset: Vector2, final: Vector2) -> PackedVector2Array:
+	if _drag_core_cut:
+		return MoveLedger.with_final(MoveLedger.translated(MoveLedger.simplify(source), offset), final)
+	return _drag_shared_path(MoveLedger.translated(source, offset), final)
 
 
 ## The core door's ask for one drag of `gu`: selected chain models, the common stroke and the anchor pickup.
