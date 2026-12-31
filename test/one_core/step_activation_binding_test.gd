@@ -344,6 +344,66 @@ func test_a_drop_that_is_not_understood_is_refused_with_a_reason() -> void:
 	assert_str(str(_core.check_move(_h, "a", {"mode": 1, "positions": PackedVector3Array([Vector3.ZERO])}, true).get("reason", ""))).is_equal("placement does not match the unit's models")
 
 
+## drag_price: the read-only price of a drag, with keep in metres and used/band in inches; malformed specs are refused.
+func _drag_spec(dx: float, extra: Dictionary = {}) -> Dictionary:
+	var offsets: Array = []
+	for i in 3:
+		offsets.append(Vector2(i * IN2M, 0))
+	var spec := {"mode": 1, "anchor": Vector2.ZERO, "offsets": offsets,
+		"path": [Vector2.ZERO, Vector2(dx * IN2M, 0)]}
+	spec.merge(extra, true)
+	return spec
+
+
+func test_drag_price_returns_keep_model_used_band_and_why() -> void:
+	var r: Dictionary = _core.drag_price(_h, "a", _drag_spec(7.0))
+	assert_bool(r["ok"]).is_true()
+	assert_float(float(r["keep"])).is_equal_approx(6.01 * IN2M, 0.0001)
+	assert_str(r["why"]).is_equal("over budget")
+	assert_str(str(r["reason"])).contains("the Advance allowance is 6.0")
+	assert_bool(r["dry"]).is_true()
+	assert_float(float(r["used"])).is_equal_approx(6.0, 0.05)
+	assert_float(float(r["band"])).is_equal_approx(6.0, 0.05)
+	assert_str((r["model"] as Dictionary)["unit"]).is_equal("a")
+	assert_int(int((r["model"] as Dictionary)["index"])).is_greater_equal(0)
+	var inside: Dictionary = _core.drag_price(_h, "a", _drag_spec(5.0))
+	assert_bool(inside["ok"]).is_true()
+	assert_float(float(inside["keep"])).is_equal_approx(5.0 * IN2M, 0.0001)
+	assert_str(inside["why"]).is_equal("")
+	assert_str(str(inside["reason"])).is_equal("")
+	assert_bool(inside["dry"]).is_false()
+	var prior := [[], [], []]
+	prior[0] = [PackedVector2Array([Vector2.ZERO, Vector2(2.0 * IN2M, 0)])]
+	var moved := _drag_spec(5.0, {"anchor": Vector2(2.0 * IN2M, 0), "prior": prior})
+	moved["path"] = [Vector2(2.0 * IN2M, 0), Vector2(7.0 * IN2M, 0)]
+	moved["offsets"] = [Vector2.ZERO, Vector2(-1.0 * IN2M, 0), Vector2.ZERO]
+	var earlier: Dictionary = _core.drag_price(_h, "a", moved)
+	assert_bool(earlier["ok"]).is_true()
+	assert_float(float(earlier["keep"])).is_equal_approx(4.01 * IN2M, 0.0001)
+	assert_str(earlier["why"]).is_equal("over budget")
+	assert_str(str(earlier["reason"])).contains("the Advance allowance is 6.0")
+	assert_int(roundi(float(earlier["used"]))).is_equal(6)
+	assert_bool(earlier["dry"]).is_true()
+	var exited_h: int = _headed_handle(_core, 248)
+	var exited: Dictionary = _core.drag_price(exited_h, "a", _drag_spec(1.0, {"exited": true}))
+	assert_bool(exited["ok"]).is_true()
+	assert_float(float(exited["keep"])).is_equal_approx(0.0, 0.0001)
+	assert_str(exited["why"]).is_equal("other")
+	assert_str(str(exited["reason"])).contains("left its transport")
+	assert_bool(exited["dry"]).is_true()
+
+
+func test_drag_price_refuses_unknown_and_malformed_specs() -> void:
+	assert_str(str(_core.drag_price(9999, "a", _drag_spec(1.0)).get("reason", ""))).is_equal("unknown handle")
+	assert_str(str(_core.drag_price(_h, "zzz", _drag_spec(1.0)).get("reason", ""))).is_equal("unknown unit")
+	var good := _drag_spec(1.0)
+	for bad in [{"anchor": null}, {"offsets": "x"}, {"path": [1]}, {"mode": "advance"}, {"models": ["a"]}, {"prior": [1]}]:
+		var spec := good.duplicate(true)
+		spec.merge(bad, true)
+		var r: Dictionary = _core.drag_price(_h, "a", spec)
+		assert_bool(r["ok"]).override_failure_message("spec %s" % [bad]).is_false()
+
+
 ## AoF: Regiments: "a" stands as a three-wide block on 25 mm bases, facing +z, its front edge's centre at `_FRONT`. A drop
 ## that names its end pose is checked as one block from PENDING_EPOCH_AOFR_BLOCK_MOVE (acts.rs).
 const _BLOCK_MOVE := 201
