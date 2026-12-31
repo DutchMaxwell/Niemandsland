@@ -109,3 +109,29 @@ fn a_placed_block_stays_on_the_table_and_on_ground_that_bears_it() {
     assert_eq!((near[0].0, near[1].0), ([2.9, 0.0], [0.0, 0.0]), "{near:?}");
     assert_eq!(near[1].1, ["a: Ethereal keeps its position - a model would stand on impassable terrain or on a wall"]);
 }
+
+/// The computer's deployment can leave a block over the table edge or on another unit. Holding there moves
+/// nothing, so the place is not judged as the end of a move: the activation and its volley go through.
+#[test]
+fn a_block_that_stays_where_it_stands_may_hold_there() {
+    use crate::activation::{check_move, BlockPose, Check, Drop};
+    let board = crate::mv::step::tests::board(vec![]);
+    let seams = Seams { rules_epoch: NEW, tray_exact: true, hero_attach: true, ..Seams::default() };
+    let judge = |(st, statics): &(State, Vec<UnitStatic>), mode: i64, aside_in: f64| {
+        let pose = st.regiment[0].unwrap();
+        let d = [pose.facing_rad.cos() * aside_in * IN2M, -pose.facing_rad.sin() * aside_in * IN2M];
+        let shift = |p: [f64; 3]| [p[0] + d[0], p[1], p[2] + d[1]];
+        let at = Some(BlockPose { anchor: shift(pose.anchor), facing_rad: pose.facing_rad, ranks: None, walk: None });
+        let drop = Drop { mode, placed: st.positions[0].iter().map(|&p| shift(p)).collect(), pose: at, ..Default::default() };
+        check_move(statics, st, 0, seams, &board, &drop, true)
+    };
+    let mut over = table(1.1, 0.0, false, NEW);
+    put(&mut over.0, 0, 10, 5, [-(36.0 - DEEP / 2.0 + 0.03), 0.0], 90.0); // the rear rank 0.03" past the table's edge
+    for (what, on, why) in [("over the edge", over, "leave the table"), ("on another unit", table(-6.3, 0.0, false, NEW), "would end on")] {
+        let held = judge(&on, HOLD, 0.0);
+        assert!(matches!(held, Check::Ok { .. }), "{what}: {held:?}");
+        // a block that does move is judged as ever: half an inch to the side it is still there
+        let moved = judge(&on, ADVANCE, 0.5);
+        assert!(matches!(&moved, Check::Refused { reason } if reason.contains(why)), "{what}: {moved:?}");
+    }
+}

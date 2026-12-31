@@ -1160,6 +1160,8 @@ pub(crate) const PLAYER_DROP_SLACK_IN: f64 = 0.01;
 
 /// How far a placed model may stand from where the block's end pose puts it (our tray-layout slack).
 const PLACED_OFF_POSE_IN: f64 = 0.1;
+/// The rounding of a pose on its way through the table (metres, radians): a block within it has not moved.
+const UNMOVED: f64 = 1e-6;
 
 /// The check of a PLAYER's drop (`NmlCore.check_move`, `CoreActivation.place`): the allowance plus float noise, no more.
 pub fn check_move(statics: &[UnitStatic], state: &State, si: usize, seams: Seams, terrain: &Terrain, drop: &Drop, enforce: bool) -> Check {
@@ -1751,15 +1753,23 @@ fn check_block_move(statics: &[UnitStatic], state: &State, si: usize, seams: Sea
     let stepped = rolled_hold::anybody(state, si, drop.mode, &drop.bounding_in, seams.rules_epoch) && rolled_hold::walked_each(state, si, drop, seams, terrain)
         .is_some_and(|walked| rolled_hold::all_inside(state, si, drop.mode, &walked, &drop.bounding_in, seams.rules_epoch));
     let band = if us.unmovable { Band::Immobile } else if us.cumbersome { Band::Cumbersome(reach) } else if stepped { Band::Stepping(reach) } else if quick { Band::Quick(reach) } else { Band::Normal(reach) };
+    // A block that stays where it stands ends no move, so its place is not judged anew: the computer's deployment can leave one
+    // over the edge or on another unit, and every later Hold was refused there, its volley with it. What the mode itself
+    // forbids stays refused.
+    let turned = pose.facing_rad - b.facing_rad;
+    let left_alone = kind != CHARGE && (to.centre[0] - b.centre[0]).hypot(to.centre[2] - b.centre[2]) <= UNMOVED
+        && turned.sin().abs() <= UNMOVED && turned.cos() > 0.0 && crate::regiment_move::decompose(Pose::from(b), to, mode, band).is_ok()
+        && !stray(&std::iter::once(si).chain(state.attached[si].iter().copied()).flat_map(|u| state.positions[u].clone()).collect::<Vec<_>>());
+    let refused = |reason| if left_alone { Check::Ok { lines: Vec::new() } } else { Check::Refused { reason } };
     let mv = match check(state, si, &us.name, to, mode, band) {
         Ok(mv) => mv,
-        Err(reason) => return Check::Refused { reason },
+        Err(reason) => return refused(reason),
     };
     // half of the rolled inches sideways or back, as of the move they lengthen
     let own = start_step::own_move_in(if mv.path.ahead() { rolled } else { rolled / 2.0 }, seams.rules_epoch);
     let walk = match crate::regiment_terrain::block_terrain(state, si, &us.name, seams, terrain, &mv, own) {
         Ok(walk) => walk,
-        Err(reason) => return Check::Refused { reason },
+        Err(reason) => return refused(reason),
     };
     if stray(&mv.placed) {
         return astray();
