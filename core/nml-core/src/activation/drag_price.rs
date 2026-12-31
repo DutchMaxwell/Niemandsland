@@ -219,7 +219,7 @@ pub fn drag_price(
     }
     let rem = |band: &ChargeBand| {
         let left = movers.iter().enumerate().map(|(i, m)| band.mover(*m) - walk0.used_in.get(i).copied().unwrap_or(0.0)).fold(f64::INFINITY, f64::min);
-        (left.max(0.0) * INCHES_TO_METERS).min(full)
+        left.max(0.0) * INCHES_TO_METERS
     };
     let mut ends = vec![rem(&walk0.bands), rem(&walk0.plain)];
     let mut along = 0.0;
@@ -228,9 +228,9 @@ pub fn drag_price(
         ends.push(along.min(full));
     }
     let step = BACK_IN * INCHES_TO_METERS;
-    ends.retain(|&x| x > 0.0 && x < full - step * 0.5);
+    ends.retain(|&x| x > 0.0 && x <= full);
     ends.sort_by(|a, b| b.total_cmp(a));
-    ends.dedup_by(|a, b| (*a - *b).abs() <= step * 0.5);
+    ends.dedup();
     let mut above = full;
     let mut found = None;
     for &x in &ends {

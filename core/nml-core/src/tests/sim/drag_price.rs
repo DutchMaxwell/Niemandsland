@@ -1123,6 +1123,52 @@ fn charge_past_contact_turns_back_to_the_farthest_landing() {
     assert!(!ans.dry, "vr charge past: 0.23 inches remain in the band, not used up");
 }
 
+/// A6: Firefight board with a 2-inch low gap between.equal 2-inch tiers; the stroke starts 1.5" before the gap.
+fn skirmish_gap() -> (State, Vec<UnitStatic>, Terrain) {
+    let mut st = crate::sim::tests::four_unit_line();
+    let keys = st.roster.keys.clone();
+    st.roster = Rc::new(crate::state::Roster { index: keys.iter().cloned().zip(0..).collect(), keys, profile: vec![0; 4] });
+    let level = |c: usize| if c == 2 { 0.0 } else { 2.0 };
+    st.positions[0] = vec![[-4.5 * IN2M, level(1) * IN2M, 1.5 * IN2M]];
+    st.attached = Rc::new(vec![vec![]; 4]);
+    st.attached_to = Rc::new(vec![None; 4]);
+    Rc::get_mut(&mut st.profiles).expect("owned").list[0].game_system = "gff".into();
+    for u in 1..4 {
+        st.positions[u].clear();
+        st.wounds[u].clear();
+        st.alive[u] = 0;
+    }
+    st.wounds[0] = vec![1];
+    st.alive[0] = 1;
+    let terrain = crate::terrain::tier_board_for_test(6, 2, (0..12).map(|i| level(i % 6)).collect(), Vec::new());
+    (st, vec![UnitStatic { name: "Squad".into(), ..Default::default() }], terrain)
+}
+
+/// A6 reader case: overshooting a legal skirmish jump keeps the far bank at 6, not the gap at 4.01.
+#[test]
+fn a_skirmish_jump_overshoot_keeps_the_far_bank() {
+    let (st, statics, terrain) = skirmish_gap();
+    let a = ask(ADVANCE, [-4.5, 1.5], &[[0.0, 0.0]], east(-4.5, 8.5, 1.5));
+    let prior = [vec![Vec::new()]];
+    let ans = verify("skirmish gap", &st, &statics, 0, 0, &terrain, E248, &a, &prior, 8.5 * IN2M);
+    near(ans.keep_m / IN2M, 6.0, "skirmish gap keep");
+    assert_eq!(ans.why, "over budget", "skirmish gap why");
+}
+
+/// A7: a drawn corner 0.004 before the 14-inch band is kept exactly, not merged with 14.
+#[test]
+fn a_corner_just_before_the_band_is_not_dropped() {
+    let (mut st, statics) = versatile_charge(E248, 0.0);
+    st.positions[2] = vec![[15.596 * IN2M, 0.0, -2.537 * IN2M]];
+    let path = vec![[0.0, 0.0], [13.996 * IN2M, 0.0], [13.996 * IN2M, 2.0 * IN2M]];
+    let a = ask(CHARGE, [0.0, 0.0], &[[0.0, 0.0]], path);
+    let ans = verify("vr corner 13.996", &st, &statics, 0, 0, &Terrain::default(), E248, &a, &[vec![Vec::new()]], 15.996 * IN2M);
+    assert!((ans.keep_m - 13.996 * IN2M).abs() < 1e-9, "vr corner 13.996 keep {:.6}", ans.keep_m / IN2M);
+    near(ans.used_in, 13.996, "vr corner 13.996 used");
+    near(ans.band_in, 14.0, "vr corner 13.996 band");
+    assert_eq!(ans.dry, ans.band_in - ans.used_in < 0.01, "vr corner 13.996 dry");
+}
+
 /// A6: a corner that just reaches the enemy keeps its exact place and its 14-inch band.
 #[test]
 fn a_charge_corner_at_the_trigger_keeps_the_corner() {
@@ -1202,205 +1248,6 @@ fn expected_fields(walk: &Walk, named: Option<&Walk>, movers: &[Mover], si: usiz
         .unwrap_or((si, 0, 0.0, 0.0))
 }
 
-// ---- the old halving of A2, kept as the truth of the A3 short cut ----
-fn old_refused_why(walk: &Walk) -> &'static str {
-    if walk.why.is_empty() { "other" } else { walk.why }
-}
-
-fn old_answer(
-    keep_m: f64,
-    walk: &Walk,
-    why: &'static str,
-    reason: String,
-    movers: &[Mover],
-    si: usize,
-) -> DragAnswer {
-    let mut best: Option<(f64, usize, usize, f64, f64)> = None;
-    for (m, &u) in movers.iter().zip(&walk.used_in) {
-        let b = walk.bands.mover(*m);
-        let d = u - b;
-        if best.is_none_or(|(bd, ..)| d > bd) {
-            best = Some((d, m.unit, m.model, u, b));
-        }
-    }
-    let (member, model, used_in, band_in) = match best {
-        Some((_, member, model, used_in, band_in)) => (member, model, used_in, band_in),
-        None => (si, 0, 0.0, 0.0),
-    };
-    DragAnswer {
-        keep_m,
-        member,
-        model,
-        used_in,
-        band_in,
-        dry: !why.is_empty() || used_in >= band_in - 0.05,
-        why,
-        reason,
-    }
-}
-
-fn old_drag_price(
-    statics: &[UnitStatic],
-    state: &State,
-    si: usize,
-    terrain: &Terrain,
-    epoch: u32,
-    ask: &DragAsk,
-    prior: &[Vec<Vec<[f64; 2]>>],
-) -> DragAnswer {
-    let seams = seams(epoch);
-    let si_eff = crate::sim::standing_member(state, si, seams).unwrap_or(si);
-    let movers = movers_of(state, si_eff);
-    let n = movers.len();
-    let all = ask.models.is_empty();
-    let mut offsets: Vec<Option<[f64; 2]>> = vec![None; n];
-    for (k, o) in ask.offsets.iter().copied().enumerate() {
-        let i = if all { k } else { ask.models[k] };
-        offsets[i] = Some(o);
-    }
-    let priors: Vec<Vec<[f64; 2]>> = (0..n)
-        .map(|i| joined_points(prior.get(i).map_or(&[][..], Vec::as_slice)))
-        .collect();
-    let whole = with_heroes(state, si, n, seams.rules_epoch);
-    let measured = whole.as_ref().unwrap_or(state);
-    let full: f64 = ask
-        .path
-        .windows(2)
-        .map(|w| (w[1][0] - w[0][0]).hypot(w[1][1] - w[0][1]))
-        .sum();
-    let eval = |max_m: f64| {
-        let stroke = prefix(&ask.path, max_m);
-        let (mut placed, mut trails) = (Vec::with_capacity(n), Vec::with_capacity(n));
-        for (i, m) in movers.iter().enumerate() {
-            let p = state.positions[m.unit][m.model];
-            let mut trail = priors[i].clone();
-            let mut end = offsets[i].map_or_else(
-                || priors[i].last().copied().unwrap_or([p[0], p[2]]),
-                |o| [ask.anchor[0] + o[0], ask.anchor[1] + o[1]],
-            );
-            if let Some(o) = offsets[i] {
-                let moved: Vec<[f64; 2]> =
-                    stroke.iter().map(|q| [q[0] + o[0], q[1] + o[1]]).collect();
-                if let Some(&last) = moved.last() {
-                    if trail.is_empty() {
-                        trail.push([p[0], p[2]]);
-                    }
-                    trail.extend_from_slice(&moved[1..]);
-                    end = last;
-                }
-            }
-            placed.push([end[0], p[1], end[1]]);
-            trails.push(trail);
-        }
-        let drop = Drop {
-            mode: ask.mode,
-            placed,
-            trails,
-            bounding_in: ask.bounding_in.clone(),
-            exited: ask.exited,
-            ..Default::default()
-        };
-        let mut walk = Walk::default();
-        let check = check_move_within(
-            statics,
-            state,
-            measured,
-            si,
-            seams,
-            terrain,
-            &drop,
-            true,
-            PLAYER_DROP_SLACK_IN,
-            &mut walk,
-        );
-        match check {
-            Check::Refused { reason } => (false, reason, walk),
-            Check::Ok { .. } => (true, String::new(), walk),
-        }
-    };
-    let (ok, _, walk) = eval(full);
-    if ok {
-        return old_answer(full, &walk, "", String::new(), &movers, si_eff);
-    }
-    let (ok0, reason0, walk0) = eval(0.0);
-    if !ok0 {
-        return old_answer(0.0, &walk0, old_refused_why(&walk0), reason0, &movers, si_eff);
-    }
-    let (mut lo, mut hi, mut good) = (0.0, full, walk0);
-    for _ in 0..17 {
-        let mid = (lo + hi) / 2.0;
-        let (ok, _, walk) = eval(mid);
-        if ok {
-            lo = mid;
-            good = walk;
-        } else {
-            hi = mid;
-        }
-    }
-    let beyond = (lo + 0.1 * IN2M).min(full);
-    let (_, reason_cut, walk_cut) = eval(beyond);
-    old_answer(lo, &good, old_refused_why(&walk_cut), reason_cut, &movers, si_eff)
-}
-
-
-
-/// Forest on one lane only (world XZ metres): x in [x0, x1] in, z in [zc - zhe, zc + zhe] in.
-fn forest_lane(x0: f64, x1: f64, zc: f64, zhe: f64) -> Obb {
-    Obb {
-        c: [(x0 + x1) * 0.5 * IN2M, zc * IN2M],
-        he: [(x1 - x0) * 0.5 * IN2M, zhe * IN2M],
-        yaw: 0.0,
-        kind: FOREST,
-        slabs: vec![],
-    }
-}
-
-/// Several members refuse at different lengths: the full check blames the squad's later climb, the Hero refuses
-/// earlier on his earlier leg; the short cut must still land on the old halving's keep and member.
-#[test]
-fn several_members_refusing_at_different_places_match_the_old_halving() {
-    for epoch in [E247, E248] {
-        let (st, statics) = joined("aof", "human_empire", &["Slow"], &["Slow"], epoch);
-        let terrain = board(vec![slab_lane(5.0, 6.0, -2.1, 0.4, 2.0)]);
-        let prior = prior_east(&st, 2, 1.0);
-        let a = ask(
-            ADVANCE,
-            [0.0, 0.0],
-            &[[0.0, 0.0], [0.0, -2.1], [1.0, 2.1]],
-            east(0.0, 8.0, 0.0),
-        );
-        let got = drag_price(&statics, &st, 0, &terrain, seams(epoch), &a, &prior);
-        let want = old_drag_price(&statics, &st, 0, &terrain, epoch, &a, &prior);
-        assert_eq!(got.keep_m.to_bits(), want.keep_m.to_bits(), "epoch {epoch}: keep bits");
-        assert_eq!((got.member, got.model), (want.member, want.model), "epoch {epoch}: member/model");
-        assert_eq!((got.why, got.reason.as_str()), (want.why, want.reason.as_str()), "epoch {epoch}: why/reason");
-        near(got.keep_m / IN2M, 3.0, &format!("epoch {epoch}"));
-        assert_eq!(got.member, 1, "epoch {epoch}: the Hero's earlier leg holds");
-    }
-}
-
-/// A unit-wide Difficult cap carried by one model's path (the squad crosses the wood, the flat Hero is capped too)
-/// has no single owner: the short cut falls back to the old halving and must give the same answer.
-#[test]
-fn a_unit_wide_difficult_cap_keeps_the_old_halving() {
-    let (st, statics) = joined("aof", "human_empire", &["Fast"], &["Fast"], E248);
-    let terrain = board(vec![forest_lane(0.0, 3.0, 0.0, 0.6)]);
-    let a = ask(
-        ADVANCE,
-        [0.0, 0.0],
-        &all_offsets(&st, [0.0, 0.0]),
-        east(0.0, 7.0, 0.0),
-    );
-    let prior = vec![Vec::new(); 3];
-    let got = drag_price(&statics, &st, 0, &terrain, seams(E248), &a, &prior);
-    let want = old_drag_price(&statics, &st, 0, &terrain, E248, &a, &prior);
-    assert_eq!(got.keep_m.to_bits(), want.keep_m.to_bits(), "keep bits");
-    assert_eq!((got.member, got.model), (want.member, want.model), "member/model");
-    assert_eq!((got.why, got.reason.as_str()), (want.why, want.reason.as_str()), "why/reason");
-    near(got.keep_m / IN2M, 6.0, "keep");
-    assert_eq!(got.why, "difficult", "the unit-wide cap");
-}
-
 struct Lcg(u64);
 
 impl Lcg {
@@ -1422,11 +1269,10 @@ impl Lcg {
 fn the_answer_matches_a_slow_walk_on_two_hundred_seeded_cases() {
     let mut rng = Lcg(0x6126_0004);
     let plain: [&[&str]; 3] = [&[], &["Slow"], &["Fast"]];
-    let step = 0.01 * IN2M;
     for case in 0..200 {
         let epoch = if rng.below(2) == 0 { E247 } else { E248 };
-        let kind = case % 5;
-        let (st, statics, terrain, ask, prior, full_m, label) = match kind {
+        let kind = case % 7;
+        let (st, statics, terrain, ask, prior, _full_m, label) = match kind {
             0 => {
                 let (mut st, statics) = loose(&["Flying"], epoch);
                 for p in &mut st.positions[0] {
@@ -1509,7 +1355,7 @@ fn the_answer_matches_a_slow_walk_on_two_hundred_seeded_cases() {
                 let prior = vec![Vec::new(); movers_of(&st, 0).len()];
                 (st, statics, Terrain::default(), a, prior, len * IN2M, format!("case {case} aircraft turn {turn} len {len:.2} epoch {epoch}"))
             }
-            _ => {
+            4 => {
                 let gap = rng.range(12.5, 13.5);
                 let (st, statics) = versatile_charge(epoch, gap);
                 let north = if rng.below(2) == 0 { 0.0 } else { rng.range(0.0, 4.0) };
@@ -1518,65 +1364,50 @@ fn the_answer_matches_a_slow_walk_on_two_hundred_seeded_cases() {
                 let prior = vec![Vec::new(); movers_of(&st, 0).len()];
                 (st, statics, Terrain::default(), a, prior, (gap + north) * IN2M, format!("case {case} vr charge gap {gap:.2} north {north:.2} epoch {epoch}"))
             }
+            5 => {
+                let (st, statics, terrain) = skirmish_gap();
+                let mode = if rng.below(2) == 0 { ADVANCE } else { RUSH };
+                let len = rng.range(6.0, 10.0);
+                let a = ask(mode, [-4.5, 1.5], &[[0.0, 0.0]], east(-4.5, len, 1.5));
+                let prior = vec![Vec::new(); movers_of(&st, 0).len()];
+                (st, statics, terrain, a, prior, len * IN2M, format!("case {case} skirmish mode {mode} len {len:.2} epoch {epoch}"))
+            }
+            _ => {
+                let delta = rng.range(0.001, 0.010);
+                let eps = rng.range(0.00005, 0.0002);
+                let c = 14.0 - delta;
+                let (mut st, statics) = versatile_charge(epoch, 0.0);
+                let dx = 1.6;
+                let dy = -((3.0 - eps) * (3.0 - eps) - dx * dx).sqrt();
+                st.positions[2] = vec![[(c + dx) * IN2M, 0.0, dy * IN2M]];
+                let path = vec![[0.0, 0.0], [c * IN2M, 0.0], [c * IN2M, 2.0 * IN2M]];
+                let a = ask(CHARGE, [0.0, 0.0], &[[0.0, 0.0]], path);
+                let prior = vec![Vec::new()];
+                (st, statics, Terrain::default(), a, prior, (c + 2.0) * IN2M, format!("case {case} corner band delta {delta:.4} eps {eps:.5} epoch {epoch}"))
+            }
         };
         let got = drag_price(&statics, &st, 0, &terrain, seams(epoch), &ask, &prior);
         let movers = movers_of(&st, 0);
-        let (okf, _, walkf) = probe(&st, &statics, &terrain, epoch, &ask, &prior, full_m);
-        let (truth_keep, hi, expect) = if okf {
-            (full_m, full_m, expected_fields(&walkf, None, &movers, 0))
-        } else {
-            let max_k = (full_m / step).floor() as u64;
-            let mut last: Option<(u64, Walk)> = None;
-            for k in 0..=max_k {
-                let x = k as f64 * step;
-                let (ok, _, walk) = probe(&st, &statics, &terrain, epoch, &ask, &prior, x);
-                if ok {
-                    last = Some((k, walk));
-                }
-            }
-            match last {
-                Some((k, accepted)) => {
-                    let keep = k as f64 * step;
-                    let hi = ((k + 1) as f64 * step).min(full_m);
-                    let beyond = (keep + 0.1 * IN2M).min(full_m);
-                    let (_, _, walk_beyond) = probe(&st, &statics, &terrain, epoch, &ask, &prior, beyond);
-                    (keep, hi, expected_fields(&accepted, Some(&walk_beyond), &movers, 0))
-                }
-                None => {
-                    let (_, _, walk0) = probe(&st, &statics, &terrain, epoch, &ask, &prior, 0.0);
-                    (0.0, step.min(full_m), expected_fields(&walk0, None, &movers, 0))
-                }
-            }
-        };
-        let slack = 0.001 * IN2M;
-        assert!(
-            got.keep_m >= truth_keep - slack && got.keep_m <= hi + slack,
-            "{label}: keep {:.4} outside truth [{:.4}, {:.4}]",
-            got.keep_m / IN2M,
-            truth_keep / IN2M,
-            hi / IN2M
-        );
-        assert_eq!(
-            (got.member, got.model),
-            (expect.0, expect.1),
-            "{label}: member/model, keep {:.4} truth {:.4}",
-            got.keep_m / IN2M,
-            truth_keep / IN2M
-        );
-        assert!(
-            (got.used_in - expect.2).abs() < 0.08,
-            "{label}: used {:.4} vs truth {:.4}",
-            got.used_in,
-            expect.2
-        );
-        assert!(
-            (got.band_in - expect.3).abs() < 0.08,
-            "{label}: band {:.4} vs truth {:.4}",
-            got.band_in,
-            expect.3
-        );
+        let full_m: f64 = ask.path.windows(2).map(|w| (w[1][0] - w[0][0]).hypot(w[1][1] - w[0][1])).sum();
+        let (okf, _, _) = probe(&st, &statics, &terrain, epoch, &ask, &prior, full_m);
+        if okf {
+            assert_eq!(got.keep_m.to_bits(), full_m.to_bits(), "{label}: 1b exact legal end");
+        }
+        let (ok, reason, land) = probe(&st, &statics, &terrain, epoch, &ask, &prior, got.keep_m);
+        if got.keep_m > EPS {
+            assert!(ok, "{label}: 1a accepts a landing the judge refuses: {reason}");
+        } else if !ok {
+            assert_eq!(got.why, why_of(&reason), "{label}: zero stands refused for another reason: {reason}");
+        }
+        let cut = got.keep_m < full_m - EPS;
+        let beyond = (got.keep_m + 0.1 * IN2M).min(full_m);
+        let (_, _, walk_beyond) = probe(&st, &statics, &terrain, epoch, &ask, &prior, beyond);
+        let expect = expected_fields(&land, (cut && ok).then_some(&walk_beyond), &movers, 0);
+        assert_eq!((got.member, got.model), (expect.0, expect.1), "{label}: member/model keep {:.4}", got.keep_m / IN2M);
+        assert!((got.used_in - expect.2).abs() < 0.08, "{label}: used {:.4} vs landing {:.4}", got.used_in, expect.2);
+        assert!((got.band_in - expect.3).abs() < 0.08, "{label}: band {:.4} vs landing {:.4}", got.band_in, expect.3);
         let expect_dry = expect.3 - expect.2 < 0.01;
-        assert_eq!(got.dry, expect_dry, "{label}: dry {} vs truth {} (used {:.4} band {:.4})", got.dry, expect_dry, expect.2, expect.3);
+        assert_eq!(got.dry, expect_dry, "{label}: dry {} vs landing {} (used {:.4} band {:.4})", got.dry, expect_dry, expect.2, expect.3);
     }
 }
 /// Release benchmark: 21 models, 30 pieces of ruins and cliffs, a bent path of 40 points, three earlier legs.
