@@ -785,7 +785,11 @@ func _try_select_at_mouse(screen_pos: Vector2, alt_pressed: bool = false) -> voi
 ## move any model (fully solo / self-refereed games). SESSION state: only the HOST's toggle sets it, the
 ## value syncs to every peer through the table-settings broadcast, so guests may move the host's army
 ## too — they just cannot operate the toggle.
-var host_free_move: bool = false
+var host_free_move: bool = false:
+	set(value):
+		host_free_move = value
+		if not value and (_drag_start_positions.keys() + _rotation_capture.keys()).any(func(o): return is_instance_valid(o) and _foreign_owner_slot(o) > 0):
+			put_down(true)
 
 
 ## Whose unit or model this is; 0 when nobody owns it.
@@ -1820,8 +1824,9 @@ func _stop_dragging() -> void:
 		if _drop_separated:
 			drop_separated.emit(true)
 
-		# Build batch of final positions for network broadcast
+		# Build batch of final positions and facings for network broadcast
 		var drop_batch: Array = []
+		var drop_rot: Array = []
 		_lowering = _lowering.filter(func(drop: Tween) -> bool: return drop.is_valid())
 
 		# Smoothly lower objects back down and re-enable physics for rigid bodies
@@ -1840,12 +1845,11 @@ func _stop_dragging() -> void:
 					# The probe honors the floor the player picked while dragging (D2a).
 					target_y = _surface_y_under(obj.global_position, _dragged_body_rids(), _drag_probe_top_y)
 
-				# Collect final ground-level positions for batched broadcast
+				# Collect final ground-level positions and facings for batched broadcast
 				if obj.has_meta("network_id"):
-					drop_batch.append(obj.get_meta("network_id"))
-					drop_batch.append(obj.global_position.x)
-					drop_batch.append(target_y)
-					drop_batch.append(obj.global_position.z)
+					var nid := int(obj.get_meta("network_id"))
+					drop_batch.append_array([nid, obj.global_position.x, target_y, obj.global_position.z])
+					drop_rot.append_array([nid, obj.rotation.y])
 
 				var tween = create_tween()
 				obj.set_meta("drop_tween", tween)
@@ -1857,9 +1861,10 @@ func _stop_dragging() -> void:
 				if obj is RigidBody3D:
 					tween.tween_callback(func(): obj.freeze = false)
 
-		# Broadcast all final positions in a single RPC
+		# Broadcast all final positions and facings so a landing never relies on mid-drag previews
 		if drop_batch.size() > 0 and _network_manager and _network_manager.is_multiplayer_active():
 			_network_manager.broadcast_move_batch(drop_batch)
+			_network_manager.broadcast_rotation_batch(drop_rot)
 
 		# Turn each moved model to face its own movement direction (playtest feedback, per-model).
 		_auto_face_moved_models()
@@ -2183,13 +2188,10 @@ func _restore_drag_start(restore_facing: bool, told := true) -> void:
 			obj.rotation.y = float(_drag_start_rotations.get(obj, obj.rotation.y))
 			if obj is RegimentTray and not obj.path_preview.is_empty():
 				CoreActivation.preview_block(get_parent(), obj)
-			if obj.has_meta("network_id"):
-				turned_back.append_array([int(obj.get_meta("network_id")), obj.rotation.y])
 		if obj.has_meta("network_id"):
-			restore_batch.append(int(obj.get_meta("network_id")))
-			restore_batch.append(obj.global_position.x)
-			restore_batch.append(obj.global_position.y)
-			restore_batch.append(obj.global_position.z)
+			var nid := int(obj.get_meta("network_id"))
+			turned_back.append_array([nid, obj.rotation.y])
+			restore_batch.append_array([nid, obj.global_position.x, obj.global_position.y, obj.global_position.z])
 		if obj.has_meta("drag_lift"):
 			obj.remove_meta("drag_lift")
 		if obj is RigidBody3D:
@@ -3147,8 +3149,11 @@ func _hide_rotation_label() -> void:
 
 ## Whoever frees a selectable thing calls this first: no freed node may stay selected.
 func deselect_object(obj: Node3D) -> void:
-	if _drag_start_positions.erase(obj):   # the mouse holds it: the drag ends, what was held along goes back
-		_cancel_drag()
+	var held := _drag_start_positions.erase(obj) or _rotation_capture.has(obj)
+	_rotation_capture.erase(obj)
+	_rotation_capture_pos.erase(obj)
+	if held:
+		put_down(true)
 	_remove_from_selection(obj)
 
 
@@ -6221,8 +6226,8 @@ func set_object_locked(obj: Node3D, locked: bool, broadcast := false) -> void:
 		return
 	if obj == _unlock_target:
 		_unlock_target = null
-	if locked and obj in _selected_objects:
-		_cancel_drag()
+	if locked and (obj in _selected_objects or _rotation_capture.has(obj)):
+		put_down(true)
 		_deselect_all()
 	obj.set_meta("locked", locked)
 

@@ -1,0 +1,325 @@
+extends GdUnitTestSuite
+## Accepted landings carry both centre and facing (even when every mid-gesture preview is lost),
+## and locking a held piece or revoking free-move puts back both drags and held turns on this table.
+
+const E2EBoot := preload("res://test/e2e/e2e_boot.gd")
+
+
+class WiredNet extends "res://scripts/network_manager.gd":
+	var peers_by_id: Dictionary = {}
+	var my_peer: int = 1
+	var my_slot: int = 1
+	var _remote_sender: int = 0
+	var connected: bool = true
+	var drop_previews: bool = false
+	var sent_methods: Array[String] = []
+
+	func is_multiplayer_active() -> bool:
+		return connected
+
+	func get_my_peer_id() -> int:
+		return my_peer
+
+	func get_my_player_slot() -> int:
+		return my_slot
+
+	func _get_sender() -> int:
+		return _remote_sender
+
+	func _object_manager() -> Node:
+		return get_parent().get_node_or_null("ObjectManager") if get_parent() != null else null
+
+	func _remote_call(method: String, args: Array = [], target_peer: int = 0) -> void:
+		if not connected:
+			return
+		sent_methods.append(method)
+		if drop_previews and method in ["move_objects_batch_networked", "rotate_objects_batch_networked"]:
+			return
+		var targets: Array = [target_peer] if target_peer > 0 else peers_by_id.keys()
+		for pid in targets:
+			if int(pid) == my_peer:
+				continue
+			var raw: Variant = peers_by_id.get(int(pid))
+			if not is_instance_valid(raw) or not (raw as WiredNet).connected:
+				continue
+			var dst := raw as WiredNet
+			var prev := dst._remote_sender
+			dst._remote_sender = my_peer
+			dst.callv(method, args)
+			dst._remote_sender = prev
+
+	func _remote_call_unreliable(_method: String, _args: Array = [], _target_peer: int = 0) -> void:
+		pass
+
+
+var _tables: Array = []
+var _root_before: Array
+var _next_net_id: int = 7600
+
+
+func before_test() -> void:
+	E2EBoot.arm_harness_mode()
+	_root_before = E2EBoot.root_children(get_tree())
+	ActionReservation.reset()
+	SoloController.mission_reset("end", {})
+
+
+func after_test() -> void:
+	for t in _tables:
+		if is_instance_valid(t["net"]):
+			t["net"].connected = false
+			t["net"].peers_by_id.clear()
+	for t in _tables:
+		if is_instance_valid(t["main"]):
+			CoreActivation.reset_all(t["main"])
+			t["main"].network_manager = t["real_net"]
+			t["main"].radial_menu_controller.network_manager = t["real_net"]
+			t["main"].object_manager._network_manager = t["real_net"]
+	for t in _tables:
+		if is_instance_valid(t["net"]):
+			if t["net"].get_parent() != null:
+				t["net"].get_parent().remove_child(t["net"])
+			t["net"].free()
+	_tables.clear()
+	ActionReservation.reset()
+	SoloController.mission_reset("end", {})
+	await E2EBoot.settle(get_tree())
+	E2EBoot.free_stray_root_nodes(get_tree(), _root_before)
+
+
+func _boot_room() -> Dictionary:
+	var hrun: GdUnitSceneRunner = scene_runner(E2EBoot.MAIN_SCENE)
+	var grun: GdUnitSceneRunner = scene_runner(E2EBoot.MAIN_SCENE)
+	var hmain: Node = hrun.scene()
+	var gmain: Node = grun.scene()
+	var hnet := WiredNet.new()
+	var gnet := WiredNet.new()
+	hnet.is_host = true
+	hnet.host_seat = 1
+	hnet.my_slot = 1
+	hnet.my_peer = 1
+	hnet.army_manager = hmain.opr_army_manager
+	hnet.connected_peers.assign([42])
+	hnet.validated_peers = {42: true}
+	hnet.peer_to_slot = {1: 1, 42: 2}
+	hnet.slot_to_peer = {1: 1, 2: 42}
+	hnet.table_number.open_room()
+	hnet.table_number.raise()
+	gnet.is_host = false
+	gnet.host_seat = 1
+	gnet.my_slot = 2
+	gnet.my_peer = 42
+	gnet.army_manager = gmain.opr_army_manager
+	gnet.peer_to_slot = hnet.peer_to_slot.duplicate()
+	gnet.slot_to_peer = hnet.slot_to_peer.duplicate()
+	gnet.table_number.take_over(hnet.table_number.wire())
+	var peer_map := {1: hnet, 42: gnet}
+	hnet.peers_by_id = peer_map.duplicate()
+	gnet.peers_by_id = peer_map.duplicate()
+	await hrun.simulate_frames(4)
+	for entry in [[hmain, hnet], [gmain, gnet]]:
+		var m: Node = entry[0]
+		var n: WiredNet = entry[1]
+		var real_net: Node = m.network_manager
+		m.add_child(n)
+		m.network_manager = n
+		m.radial_menu_controller.network_manager = n
+		m.object_manager._network_manager = n
+		_tables.append({"main": m, "net": n, "real_net": real_net})
+		m.opr_army_manager.game_phase = OPRArmyManager.GamePhase.DEPLOYMENT
+		m.opr_army_manager.model_library = null
+	return {"hmain": hmain, "hnet": hnet, "gmain": gmain, "gnet": gnet, "hrun": hrun, "grun": grun}
+
+
+func _spawn_regiment(m: Node, slot: int, unit_name: String, block_pos: Vector3, nid: int) -> RegimentTray:
+	var positions: Array = []
+	for i in range(5):
+		positions.append(block_pos + Vector3(-0.05 + i * 0.025, 0.0, 0.0))
+	var gu := E2EBoot.make_unit(m, slot, unit_name, positions)
+	gu.unit_properties["game_system"] = "aofr"
+	gu.unit_properties["regiment_mode"] = true
+	gu.unit_properties["base_width_mm"] = 25
+	gu.unit_properties["base_depth_mm"] = 25
+	for mi in gu.models:
+		(mi as ModelInstance).node.add_to_group("miniature")
+	m.opr_army_manager.game_units[gu.unit_id] = gu
+	var reg: Regiment = m.opr_army_manager.form_regiment(gu)
+	assert_object(reg).is_not_null()
+	var rtray: RegimentTray = reg.tray
+	rtray.set_meta("network_id", nid)
+	if rtray.get_parent() != m.object_manager:
+		rtray.reparent(m.object_manager)
+	rtray.global_position = block_pos
+	rtray.rotation.y = 0.0
+	return rtray
+
+
+func _spawn_loose_pair(hmain: Node, gmain: Node, p1: Vector3, p2: Vector3) -> Dictionary:
+	var nid1 := _next_net_id
+	var nid2 := _next_net_id + 1
+	_next_net_id += 2
+	var hgu := E2EBoot.make_unit(hmain, 2, "LoosePair", [p1, p2])
+	var ggu := E2EBoot.make_unit(gmain, 2, "LoosePair", [p1, p2])
+	var hm1: Node3D = (hgu.models[0] as ModelInstance).node
+	var hm2: Node3D = (hgu.models[1] as ModelInstance).node
+	var gm1: Node3D = (ggu.models[0] as ModelInstance).node
+	var gm2: Node3D = (ggu.models[1] as ModelInstance).node
+	for row in [[hm1, nid1, hmain, p1], [hm2, nid2, hmain, p2], [gm1, nid1, gmain, p1], [gm2, nid2, gmain, p2]]:
+		var nd: Node3D = row[0]
+		nd.set_meta("network_id", int(row[1]))
+		if nd.get_parent() != row[2].object_manager:
+			nd.reparent(row[2].object_manager)
+		nd.global_position = row[3]
+		nd.rotation.y = 0.0
+	return {"hm1": hm1, "hm2": hm2, "gm1": gm1, "gm2": gm2}
+
+
+## 1. Dropping every mid-gesture preview message on the wire: both tables still show the exact same
+##    centre and facing after a moved drop with turn, a click-turn drop, a turn alone, and Shift+R.
+func test_dropping_every_preview_still_lands_identical_tables() -> void:
+	var room := await _boot_room()
+	var hmain: Node = room["hmain"]
+	var gmain: Node = room["gmain"]
+	var gnet: WiredNet = room["gnet"]
+	var grun: GdUnitSceneRunner = room["grun"]
+	var orig_pos := Vector3(0.0, 0.0, 0.15)
+	var tray_nid := _next_net_id
+	_next_net_id += 1
+	var htray := _spawn_regiment(hmain, 2, "DropTurnBlock", orig_pos, tray_nid)
+	var gtray := _spawn_regiment(gmain, 2, "DropTurnBlock", orig_pos, tray_nid)
+	var gcam: Camera3D = gmain.get_viewport().get_camera_3d()
+	gcam.make_current()
+
+	# (a) Moved drop with a turn: drop every mid-gesture frame, deliver only the final landing.
+	gnet.drop_previews = true
+	gmain.object_manager.select_objects([gtray])
+	gmain.object_manager.call("_start_dragging", gcam.unproject_position(gtray.global_position))
+	E2EBoot.motion_canvas(gmain.get_viewport(), gcam.unproject_position(orig_pos + Vector3(0.25, 0.0, 0.0)))
+	var key := InputEventKey.new()
+	key.physical_keycode = KEY_R
+	key.keycode = KEY_R
+	key.pressed = true
+	gmain.object_manager.call("_unhandled_input", key)
+	await grun.simulate_frames(8)
+	key.pressed = false
+	gmain.object_manager.call("_unhandled_input", key)
+	var land_pos := orig_pos + Vector3(0.12, 0.0, -0.05)
+	gtray.global_position = land_pos
+	gnet.drop_previews = false
+	gmain.object_manager.call("_stop_dragging")
+	assert_float(htray.global_position.distance_to(Vector3(land_pos.x, 0.0, land_pos.z))).is_less(0.005)
+	assert_float(absf(angle_difference(htray.rotation.y, gtray.rotation.y))).override_failure_message(
+		"Moved drop with turn must carry its accepted facing even if every preview was dropped").is_less(0.001)
+	assert_float(absf(htray.rotation.y)).is_greater(0.5)
+
+	# (b) Click-drag with a turn in place (unmoved landing).
+	gnet.drop_previews = true
+	gmain.object_manager.select_objects([gtray])
+	gmain.object_manager.call("_start_dragging", gcam.unproject_position(gtray.global_position))
+	E2EBoot.motion_canvas(gmain.get_viewport(), gcam.unproject_position(land_pos + Vector3(0.0, 0.0, -0.25)))
+	key.pressed = true
+	gmain.object_manager.call("_unhandled_input", key)
+	await grun.simulate_frames(8)
+	key.pressed = false
+	gmain.object_manager.call("_unhandled_input", key)
+	gnet.drop_previews = false
+	gmain.object_manager.call("_stop_dragging")
+	assert_float(absf(angle_difference(htray.rotation.y, gtray.rotation.y))).override_failure_message(
+		"Click-turn landing must carry its accepted facing even if every preview was dropped").is_less(0.001)
+
+	# (c) Turn alone (R without drag) on a loose model.
+	var p1 := Vector3(-0.20, 0.0, 0.15)
+	var p2 := Vector3(-0.10, 0.0, 0.15)
+	var pair := _spawn_loose_pair(hmain, gmain, p1, p2)
+	var hm1: Node3D = pair["hm1"]
+	var hm2: Node3D = pair["hm2"]
+	var gm1: Node3D = pair["gm1"]
+	var gm2: Node3D = pair["gm2"]
+	gnet.drop_previews = true
+	E2EBoot.motion_canvas(gmain.get_viewport(), gcam.unproject_position(p1 + Vector3(0.25, 0.0, 0.0)))
+	gmain.object_manager.select_objects([gm1])
+	key.pressed = true
+	gmain.object_manager.call("_unhandled_input", key)
+	await grun.simulate_frames(8)
+	gnet.drop_previews = false
+	key.pressed = false
+	gmain.object_manager.call("_unhandled_input", key)
+	assert_float(absf(angle_difference(hm1.rotation.y, gm1.rotation.y))).override_failure_message(
+		"Standalone R release must carry accepted facing even if every preview was dropped").is_less(0.001)
+	assert_float(absf(hm1.rotation.y)).is_greater(0.5)
+
+	# (d) Shift+R on two loose models.
+	gnet.drop_previews = true
+	gmain.object_manager.select_objects([gm1, gm2])
+	var skey := InputEventKey.new()
+	skey.physical_keycode = KEY_R
+	skey.keycode = KEY_R
+	skey.shift_pressed = true
+	skey.pressed = true
+	gmain.call("_unhandled_key_input", skey)
+	gmain.call("_process", 0.15)
+	gnet.drop_previews = false
+	skey.pressed = false
+	gmain.call("_unhandled_key_input", skey)
+	assert_float(hm2.global_position.distance_to(gm2.global_position)).override_failure_message(
+		"Shift+R release must carry moved model's accepted centre even if every preview was dropped").is_less(0.001)
+	assert_float(absf(angle_difference(hm1.rotation.y, gm1.rotation.y))).is_less(0.001)
+	assert_float(absf(angle_difference(hm2.rotation.y, gm2.rotation.y))).is_less(0.001)
+
+
+## 2. Locking a piece during plain R or Shift+R puts back every held piece to its resting centre
+##    and facing on the local table without sending a turn afterward.
+func test_lock_during_r_and_shift_r_puts_back_rest_pose_on_local_table() -> void:
+	var room := await _boot_room()
+	var hmain: Node = room["hmain"]
+	var gmain: Node = room["gmain"]
+	var gnet: WiredNet = room["gnet"]
+	var grun: GdUnitSceneRunner = room["grun"]
+	var p1 := Vector3(-0.20, 0.0, 0.15)
+	var p2 := Vector3(-0.10, 0.0, 0.15)
+	var pair := _spawn_loose_pair(hmain, gmain, p1, p2)
+	var gm1: Node3D = pair["gm1"]
+	var gm2: Node3D = pair["gm2"]
+	var gcam: Camera3D = gmain.get_viewport().get_camera_3d()
+	gcam.make_current()
+
+	# (a) Plain R on one loose model, then press L before releasing R.
+	E2EBoot.motion_canvas(gmain.get_viewport(), gcam.unproject_position(p1 + Vector3(0.25, 0.0, 0.0)))
+	gmain.object_manager.select_objects([gm1])
+	var key := InputEventKey.new()
+	key.physical_keycode = KEY_R
+	key.keycode = KEY_R
+	key.pressed = true
+	gmain.object_manager.call("_unhandled_input", key)
+	await grun.simulate_frames(8)
+	assert_float(absf(gm1.rotation.y)).is_greater(0.5)
+	gnet.sent_methods.clear()
+	gmain.object_manager.set_object_locked(gm1, true)
+	key.pressed = false
+	gmain.object_manager.call("_unhandled_input", key)
+	assert_float(absf(gm1.rotation.y)).override_failure_message(
+		"Locking during R must restore the model's resting facing on the local table").is_less(0.001)
+	assert_bool(gnet.sent_methods.has("rotate_objects_batch_networked")).is_false()
+	gmain.object_manager.set_object_locked(gm1, false)
+
+	# (b) Shift+R on two loose models, then press L before releasing Shift+R.
+	gmain.object_manager.select_objects([gm1, gm2])
+	var skey := InputEventKey.new()
+	skey.physical_keycode = KEY_R
+	skey.keycode = KEY_R
+	skey.shift_pressed = true
+	skey.pressed = true
+	gmain.call("_unhandled_key_input", skey)
+	gmain.call("_process", 0.15)
+	assert_float(gm2.global_position.distance_to(p2)).is_greater(0.005)
+	gnet.sent_methods.clear()
+	gmain.object_manager.set_object_locked(gm1, true)
+	skey.pressed = false
+	gmain.call("_unhandled_key_input", skey)
+	assert_float(gm2.global_position.distance_to(p2)).override_failure_message(
+		"Locking during Shift+R must restore the second model's resting position locally").is_less(0.001)
+	assert_float(absf(gm1.rotation.y)).override_failure_message(
+		"Locking during Shift+R must restore the first model's resting facing locally").is_less(0.001)
+	assert_float(absf(gm2.rotation.y)).override_failure_message(
+		"Locking during Shift+R must restore the second model's resting facing locally").is_less(0.001)
+	assert_bool(gnet.sent_methods.has("rotate_objects_batch_networked")).is_false()

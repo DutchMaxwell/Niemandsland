@@ -468,7 +468,7 @@ func test_guest_group_turn_stops_when_host_revokes_free_move() -> void:
 	_table.net.wire.clear()
 	_table.main.call("_process", 0.2)
 	_shortcut(KEY_R, true, false)
-	assert_float(pawn.rotation.y).is_equal_approx(allowed, 0.0001)
+	assert_float(pawn.rotation.y).is_equal_approx(0.0, 0.0001)
 	_check_no_turn_sent()
 
 
