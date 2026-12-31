@@ -11587,6 +11587,7 @@ func _run_human_cast_core(unit: GameUnit, member: GameUnit, entry: Dictionary, t
 	if CoreActivation.result_pending(self):
 		return
 	CoreActivation.set_cast_pending(unit, true)
+	var began := CoreActivation.session_of(unit)
 	await begin_activation(unit)   # D23: the cast is the committed action
 	# The table is read before the terrain test: from its dice on the board stands as measured.
 	var stands: bool = not TableWatch.stops_here(self, unit) and await CoreActivation.ground_test(self, unit)
@@ -11620,8 +11621,12 @@ func _run_human_cast_core(unit: GameUnit, member: GameUnit, entry: Dictionary, t
 	if pool > 0:
 		var dlg := InterferenceDialog.new()
 		add_child(dlg)
+		var owner_key := _bind_owner_cancel(dlg.cancel)   # a replaced table and a new round close it like a question card
 		cast["boost"] = await dlg.ask(member.get_name(), spell_name, _solo_cast_target_label(targets), cast_target, 0, pool, "boost",
 			CoreActivation.spell_book_text(self, member, spell_name))
+		_solo_owner_cancel.erase(owner_key)
+		if _cast_called_off(unit, began, spell_name):
+			return
 		cast["boost_sources"] = CoreActivation.draw_aura_tokens(helpers, int(cast["boost"]))
 		var payers := PackedStringArray((cast["boost_sources"] as Array).map(func(d: Dictionary) -> String: return "%s ×%d" % [(d["unit"] as GameUnit).get_name(), int(d["tokens"])]))
 		if int(cast["boost"]) > 0:
@@ -11631,7 +11636,6 @@ func _run_human_cast_core(unit: GameUnit, member: GameUnit, entry: Dictionary, t
 	elif own_has_left:
 		_log_rule_event(BattleLog.Category.COMBAT, "%s: no caster of P%d %s — no boost" % [spell_name, own_slot, _solo_aura_reach_words()], true)
 	if is_coop_table():
-		var table := _table_generation
 		for p_slot: int in _solo_ai_cast_foes():
 			if p_slot == own_slot:
 				continue
@@ -11650,7 +11654,7 @@ func _run_human_cast_core(unit: GameUnit, member: GameUnit, entry: Dictionary, t
 				"boost": 0, "effect_text": CoreActivation.spell_book_text(self, member, spell_name)}
 			var ans: String = await _owner_choice(ask_unit if ask_unit != null else holder,
 				"boost:0:%s:%d" % [member.unit_id, p_slot], opts, spell_name, 0, ctx)
-			if table != _table_generation:
+			if _cast_called_off(unit, began, spell_name):
 				return
 			var add := clampi(int(ans), 0, p_pool) if ans.is_valid_int() else 0
 			if add > 0:
@@ -11715,6 +11719,17 @@ func _run_human_cast_core(unit: GameUnit, member: GameUnit, entry: Dictionary, t
 			solo_controller._broadcast_casts(payer)
 	CoreActivation.set_cast_pending(unit, false)
 	human_cast_resolved.emit(unit)
+
+
+## While the boost of a spell was asked for, the activation `began` that casts it ended (a sorted or replaced table, a new round): the spell ends too.
+## Nothing is paid yet, so nothing is given back. An activation that the unit has begun since stays as it is.
+func _cast_called_off(unit: GameUnit, began: Dictionary, spell_name: String) -> bool:
+	if is_same(began, CoreActivation.session_of(unit)):
+		return false
+	_log_rule_event(BattleLog.Category.COMBAT, "%s: %s is not cast: its activation ended before the boost was answered. No spell token is spent" % [
+		unit.get_name(), spell_name])
+	human_cast_resolved.emit(unit)
+	return true
 
 
 ## Execute the picked human cast (async; fired from the targeting click).
@@ -18841,7 +18856,8 @@ func _on_load_replacing_table(table_gone := true, sorted := false) -> void:
 	_solo_unlock_table()   # an open Ambush arrival held the table for its reserve models
 	CommandPicks.finish(self)   # an armed pick and its rings hold units of the old table
 	_solo_ended_records.clear()   # revoked grants of the old table's records
-	_solo_replied_ids.clear()   # whoever acts again earns its answer again
+	_solo_replied_ids.clear()   # whoever acts again earns its answer again,
+	_solo_activation_wounds_start.clear()   # and counts the wounds of its new activation
 	if solo_controller != null: solo_controller._peeked_unit = null
 	_table_generation += 1   # a turn or a waiting request that wakes later stops
 	_solo_round_flow = 0   # its round end or start counts for nothing on the next table
