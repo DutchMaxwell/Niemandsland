@@ -138,14 +138,19 @@ func test_the_hand_has_the_last_word_at_both_tables(way: String, late: bool, tes
 	assert_array(there).override_failure_message("after %s the tables differ:\nhere  %s\nthere %s" % [way, here, there]).is_equal(here)
 
 
-## Ctrl+Z on the way home takes back the drag before the sort: Foe stands where that drag began, and not at home.
-func test_an_undo_on_the_way_home_counts() -> void:
-	await _table()
+## The seat of the guest, whose Foe stands away from home.
+func _guest_away() -> void:
 	_t.net.my_peer = 2
 	_t.net.my_slot = 2
 	_t.net.is_host = false
 	for i in 5:
 		_node(i).global_position = _homes()[i] + AWAY
+
+
+## Ctrl+Z on the way home takes back the drag before the sort: Foe stands where that drag began, and not at home.
+func test_an_undo_on_the_way_home_counts() -> void:
+	await _table()
+	_guest_away()
 	await _t.walk(_foe(), 2.0, 2.0, CoreActivation.CAP_ADVANCE)
 	_t.main.object_manager.sort_table(false)
 	await _t.runner.simulate_frames(4)
@@ -168,15 +173,17 @@ func test_a_glide_gives_way_to_every_other_place() -> void:
 ## The sort comes while a figure that was just put down is still being lowered onto the table: that is no other hand, and it goes home.
 func test_a_figure_put_down_just_before_the_sort_goes_home() -> void:
 	await _table()
-	for i in 5:
-		_node(i).global_position = _homes()[i] + AWAY
-	_pick()
+	_guest_away()
 	var om: Node3D = _t.main.object_manager
-	var at: Vector2 = _t.main.get_viewport().get_camera_3d().unproject_position(_node(0).global_position)
-	om._start_dragging(at)
-	om._update_drag(at + Vector2(40, 20))
-	await _t.runner.simulate_frames(2)
+	om.set_movement_cap(CoreActivation.CAP_ADVANCE)
+	_pick()
+	var stood := _node(0).global_position
+	var camera: Camera3D = _t.main.get_viewport().get_camera_3d()
+	om._start_dragging(camera.unproject_position(stood))
+	om._update_drag(camera.unproject_position(stood + Vector3(0.05, 0.0, 0.05)))
+	await _t.runner.simulate_frames(1)
 	om._stop_dragging()
+	assert_float(_node(0).global_position.x).override_failure_message("fixture: the drag did not count").is_greater(stood.x + 0.02)
 	assert_float(_node(0).global_position.y).override_failure_message("fixture: it is not being lowered").is_greater(0.0)
 	om.sort_table(false)
 	assert_array((await _at_rest()).map(func(p: Array) -> Vector3: return p[0])).is_equal(_homes())
