@@ -74,6 +74,8 @@ pub struct Ground<'a> {
     pub whole_base: bool,
     /// The Dangerous test the unit takes on this way (a ruin is read from `whole_base` on).
     pub toll: Toll,
+    /// The ground that is counted later is read with a base so many inches wider than the mover, whose count takes the whole circle.
+    pub wide_in: f64,
 }
 
 impl Ground<'_> {
@@ -101,10 +103,11 @@ impl Ground<'_> {
         }
         if self.whole_base {
             let world = |p: [f64; 2]| [(p[0] * IN2M) as f32, 0.0, (p[1] * IN2M) as f32];
-            let shut = |class| self.t.way_crosses(world(a), world(b), r * IN2M, class);
+            let wide = r + self.wide_in;
+            let shut = |r: f64, class| self.t.way_crosses(world(a), world(b), r * IN2M, class);
             let held = crate::activation::start_step::used_up(world(a), world(b), self.difficult_in - gone, dist(a, b));
-            return self.flying || !(shut(|k| k == terrain::CONTAINER) || self.toll < Toll::Dangerous && shut(terrain::is_dangerous)
-                || self.toll == Toll::Free && shut(terrain::is_unstable) || held.is_some_and(|a| self.t.way_crosses(a, world(b), r * IN2M, terrain::is_difficult)));
+            return self.flying || !(shut(r, |k| k == terrain::CONTAINER) || self.toll < Toll::Dangerous && shut(wide, terrain::is_dangerous)
+                || self.toll == Toll::Free && shut(wide, terrain::is_unstable) || held.is_some_and(|a| self.t.way_crosses(a, world(b), wide * IN2M, terrain::is_difficult)));
         }
         let steps = (dist(a, b) / TERRAIN_STEP_IN).ceil().max(1.0) as usize;
         self.flying || (1..=steps).all(|k| {
