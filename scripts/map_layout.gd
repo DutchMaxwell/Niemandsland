@@ -239,7 +239,9 @@ signal system_requested(system_id: String)
 signal deployment_type_changed(type: int)
 
 const GUEST_LOCK_TOOLTIP := "Only the host edits the map."
+const GRID_LOCKED_TEXT := "The grid turns only before the battle."
 var _guest_locked := false
+var _grid_locked := false
 var _guest_lock_saved: Array[Dictionary] = []
 var _system_locked_reason := ""
 
@@ -352,6 +354,7 @@ func set_guest_locked(locked: bool) -> void:
 				c.set(str(entry["key"]), entry["value"])
 				c.tooltip_text = str(entry["tooltip"])
 		_guest_lock_saved.clear()
+		set_grid_locked(_grid_locked)
 		_update_undo_redo_buttons()
 		_sync_symmetry_checks()
 		if _system_option:
@@ -1183,7 +1186,8 @@ func _apply_snapshot(snap: Dictionary) -> void:
 		table_size_feet = snap["table"]
 		if _table_notice:
 			_table_notice.visible = false
-	grid_rotation_degrees = float(snap.get("rotation", grid_rotation_degrees))
+	if not _grid_locked:
+		grid_rotation_degrees = float(snap.get("rotation", grid_rotation_degrees))
 	_sync_rotation_control()
 	var deployment_changed := false
 	if snap.has("deployment"):
@@ -1207,7 +1211,7 @@ func _apply_snapshot(snap: Dictionary) -> void:
 	if snap.has("zone_p1"):
 		_apply_zone_snapshot(snap)
 	_next_piece_id = int(snap.get("next_id", _next_piece_id))
-	if snap.has("objectives"):
+	if snap.has("objectives") and not _grid_locked:
 		mission_objectives.assign(snap["objectives"])
 		_restored_objective_owners = (snap.get("objective_owners", []) as Array).duplicate()
 		_update_objectives_status()
@@ -1231,7 +1235,15 @@ func _sync_rotation_control() -> void:
 	if rotation_slider:
 		rotation_slider.set_value_no_signal(grid_rotation_degrees)
 	if rotation_label:
-		rotation_label.text = "Grid Rotation: %.0f°" % grid_rotation_degrees
+		rotation_label.text = GRID_LOCKED_TEXT if _grid_locked else "Grid Rotation: %.0f°" % grid_rotation_degrees
+
+
+func set_grid_locked(locked: bool) -> void:
+	_grid_locked = locked
+	if rotation_slider:
+		rotation_slider.editable = not locked and not _guest_locked
+		rotation_slider.tooltip_text = GUEST_LOCK_TOOLTIP if _guest_locked else (GRID_LOCKED_TEXT if locked else "")
+	_sync_rotation_control()
 
 
 ## Restore the custom-zone vertices (and the "old zone kept until the first new vertex" flags).
@@ -1269,6 +1281,8 @@ func _end_stroke() -> void:
 
 
 func undo() -> void:
+	if relic_drop_active or vip_pick_active or marker_pick_active or defender_marker_target > 0:
+		return
 	_rotation_gesture_snapshot = {}
 	if _undo_stack.is_empty():
 		return
@@ -1279,6 +1293,8 @@ func undo() -> void:
 
 
 func redo() -> void:
+	if relic_drop_active or vip_pick_active or marker_pick_active or defender_marker_target > 0:
+		return
 	_rotation_gesture_snapshot = {}
 	if _redo_stack.is_empty():
 		return
@@ -1318,6 +1334,9 @@ func _apply_rotation_value(value: float) -> void:
 
 
 func _on_rotation_changed(value: float) -> void:
+	if _grid_locked:
+		_sync_rotation_control()
+		return
 	if _rotation_gesture_active or is_equal_approx(value, grid_rotation_degrees):
 		_apply_rotation_value(value)
 		return
@@ -1383,7 +1402,16 @@ func drop_pick() -> bool:
 	return true
 
 
+func retire_load_question() -> void:
+	var question := get_node_or_null("LoadConfirm")
+	if question == null:
+		return
+	question.name = "LoadConfirmDone"
+	question.queue_free()
+
+
 func _on_close_pressed() -> void:
+	retire_load_question()
 	_end_custom_zone_drawing()
 	if defender_marker_target > 0:
 		_on_defender_markers_confirm_pressed(false); return
@@ -1676,7 +1704,7 @@ func _on_load_file_selected(path: String) -> void:
 	var root: Control = parts["root"]
 	root.name = "LoadConfirm"
 	var body: VBoxContainer = parts["body"]
-	var msg := HouseStyle.label("Loading replaces the map you are editing. Ctrl+Z brings it back.", HouseStyle.BODY)
+	var msg := HouseStyle.label("Loading replaces the map you are editing. The old map does not come back." if _grid_locked else "Loading replaces the map you are editing. Ctrl+Z brings it back.", HouseStyle.BODY)
 	msg.autowrap_mode = TextServer.AUTOWRAP_WORD
 	body.add_child(msg)
 	var row := HouseStyle.button_row(["Load", "Cancel"], HouseStyle.BUTTON, HouseStyle.H_ACTION)
@@ -2866,6 +2894,9 @@ func load_layout(file_path: String) -> bool:
 	if file_feet != table_size_feet:
 		_show_table_notice("This layout is for a %s × %s ft table." % [String.num(file_feet.x).trim_suffix(".0"), String.num(file_feet.y).trim_suffix(".0")])
 		return false
+	if _grid_locked and data.has("grid_rotation") and not is_equal_approx(float(data.grid_rotation), grid_rotation_degrees):
+		_show_table_notice("This map is turned. " + GRID_LOCKED_TEXT)
+		return false
 
 	# The map being replaced becomes one undo step (with the table it sat on)
 	var replaced := _snapshot()
@@ -2938,6 +2969,8 @@ func load_layout(file_path: String) -> bool:
 	# get_objectives_for_overlay() resolves correctly.
 	_update_objectives_status()
 	objectives_changed.emit(mission_objectives)
+	if _grid_locked:
+		clear_history()
 
 	print("Layout loaded from: %s" % file_path)
 	return true

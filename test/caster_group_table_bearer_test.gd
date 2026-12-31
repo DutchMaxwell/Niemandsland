@@ -4,6 +4,7 @@ extends GdUnitTestSuite
 ## the lock rides the cast die only while the activation runs, and the save round-trip keeps the pick and the token
 ## pool. Below epoch 246 and outside GF/AoF Caster Group the keys stay out.
 
+const NetworkManagerScript := preload("res://scripts/network_manager.gd")
 const IN2M := 0.0254
 const EPOCH := 246
 
@@ -17,6 +18,7 @@ func before_test() -> void:
 
 func after_test() -> void:
 	AiActRecorder.rules_epoch = _epoch_before
+	CoreActivation.end_cast_token()
 
 
 func _model(u: GameUnit, x_in: float, index: int, alive := true) -> ModelInstance:
@@ -144,6 +146,134 @@ func test_save_round_trip_keeps_the_pick_and_pool_before_and_after_the_lock() ->
 	assert_int(back_empty.caster_group_bearer()).is_equal(-1)
 
 
+func _cx(fake: FakeMain, caster: GameUnit, durable := -1) -> Dictionary:
+	var cx := CoreActivation.cast_context(fake, {"casts": [{"caster": caster, "name": "Bolt",
+		"spell": {"effect": {"kind": "buff"}}, "targets": []}]})
+	cx["cur"] = {"idx": 0, "seal": 0, "caster": durable}
+	return cx
+
+
+func test_the_first_cast_die_marks_the_group_committed_and_replicates_it() -> void:
+	AiActRecorder.rules_epoch = EPOCH
+	var caster := _unit()
+	caster.unit_properties["caster_pick"] = [2, false]
+	var fake := _fake(caster)
+	fake._solo_core_ai_h = 0
+	var cx := _cx(fake, caster, 2)
+	CoreActivation._cast_thrown(fake, cx, {"target": 4}, [4])
+	assert_array(caster.caster_group_pick()).override_failure_message(
+		"the first cast die locks the Caster Group pick in one value, also without an opening board").is_equal([2, true])
+	assert_bool(fake.synced.any(func(k: String) -> bool: return k == "caster_pick")).is_true()
+
+
+func test_an_empty_throw_or_a_gone_activation_locks_nothing() -> void:
+	AiActRecorder.rules_epoch = EPOCH
+	var caster := _unit()
+	caster.unit_properties["caster_pick"] = [2, false]
+	var fake := _fake(caster)
+	var cx := _cx(fake, caster, 2)
+	CoreActivation._cast_thrown(fake, cx, {"target": 4}, [])
+	assert_array(caster.caster_group_pick()).override_failure_message("an empty throw locks nothing").is_equal([2, false])
+	CoreActivation.end_cast_token()
+	CoreActivation._cast_thrown(fake, cx, {"target": 4}, [4])
+	assert_array(caster.caster_group_pick()).override_failure_message(
+		"a cast whose activation no longer runs locks nothing").is_equal([2, false])
+	assert_bool(fake.synced.is_empty()).is_true()
+	assert_int(fake.logs.size()).is_equal(0)
+
+
+func test_a_previous_cast_context_token_is_stale_after_the_next_one() -> void:
+	AiActRecorder.rules_epoch = EPOCH
+	var caster := _unit()
+	caster.unit_properties["caster_pick"] = [2, false]
+	var fake := _fake(caster)
+	var old := _cx(fake, caster, 2)
+	var next := _cx(fake, caster, 2)
+	CoreActivation._cast_thrown(fake, old, {"target": 4}, [4])
+	assert_array(caster.caster_group_pick()).override_failure_message(
+		"a delayed die from the previous cast context locks nothing").is_equal([2, false])
+	assert_bool(fake.synced.is_empty()).is_true()
+	CoreActivation._cast_thrown(fake, next, {"target": 4}, [4])
+	assert_array(caster.caster_group_pick()).override_failure_message("the current cast context locks").is_equal([2, true])
+
+
+func test_the_cast_row_maps_the_cores_model_number_to_the_durable_model() -> void:
+	AiActRecorder.rules_epoch = EPOCH
+	var caster := _unit()
+	caster.unit_properties["caster_pick"] = [2, false]
+	caster.models[1].model_index = 2
+	caster.models[2].model_index = 4
+	var fake := _fake(caster)
+	fake.solo_controller = FakeController.new()
+	var cx := _cx(fake, caster, -1)
+	CoreActivation._name_cast_caster(cx, {"caster_model": 3})
+	assert_int(int((cx["cur"] as Dictionary).get("caster", -9))).override_failure_message(
+		"the core's model 3 is durable model index 2").is_equal(2)
+
+
+func test_a_cast_after_the_designated_bearer_fell_locks_the_survivor_durable_model() -> void:
+	AiActRecorder.rules_epoch = EPOCH
+	var caster := _unit("gf", ["Caster Group"], [false, true, true])
+	caster.unit_properties["caster_pick"] = [0, false]
+	var fake := _fake(caster)
+	fake.solo_controller = FakeController.new()
+	var cx := _cx(fake, caster, -1)
+	CoreActivation._name_cast_caster(cx, {"caster_model": 2})
+	assert_int(int((cx["cur"] as Dictionary).get("caster", -9))).override_failure_message(
+		"the surviving model 2 is durable model 1 after model 1 fell").is_equal(1)
+	CoreActivation._cast_thrown(fake, cx, {"target": 4}, [4])
+	assert_array(caster.caster_group_pick()).override_failure_message(
+		"the cast locks the survivor after the designated bearer fell").is_equal([1, true])
+	assert_bool(fake.synced.any(func(k: String) -> bool: return k == "caster_pick")).is_true()
+
+
+func test_a_peeked_cast_is_stale_when_another_unit_casts_with_a_reversed_ranking() -> void:
+	AiActRecorder.rules_epoch = EPOCH
+	var a := _unit()
+	var b := _unit()
+	b.unit_id = "B"
+	a.unit_properties["caster_pick"] = [1, false]
+	b.unit_properties["caster_pick"] = [2, false]
+	var fake := _fake(a)
+	fake.opr_army_manager.game_units[b.unit_id] = b
+	var peeked := _cx(fake, a, 1)
+	var played := _cx(fake, b, 2)
+	CoreActivation._cast_thrown(fake, peeked, {"target": 4}, [4])
+	assert_array(a.caster_group_pick()).override_failure_message(
+		"the peeked cast's delayed die locks nothing").is_equal([1, false])
+	assert_bool(fake.synced.is_empty()).is_true()
+	CoreActivation._cast_thrown(fake, played, {"target": 4}, [4])
+	assert_array(b.caster_group_pick()).override_failure_message(
+		"the played cast locks its own reversed-ranking caster").is_equal([2, true])
+	assert_array(a.caster_group_pick()).override_failure_message(
+		"the peeked unit's temporary note is gone").is_equal([1, false])
+
+
+func test_a_cast_without_the_cores_caster_warns_and_stays_unlocked() -> void:
+	AiActRecorder.rules_epoch = EPOCH
+	var caster := _unit()
+	caster.unit_properties["caster_pick"] = [2, false]
+	var fake := _fake(caster)
+	var cx := _cx(fake, caster, -1)
+	CoreActivation._cast_thrown(fake, cx, {"target": 4}, [4], true)
+	assert_array(caster.caster_group_pick()).override_failure_message("the first call locks nothing").is_equal([2, false])
+	assert_bool(fake.synced.is_empty()).override_failure_message("the first call sends nothing").is_true()
+	assert_int(fake.logs.size()).override_failure_message("the first call is silent: %s" % [fake.logs]).is_equal(0)
+	CoreActivation._cast_thrown(fake, cx, {"target": 4}, [4])
+	assert_array(caster.caster_group_pick()).override_failure_message("no caster named: the lock stays open").is_equal([2, false])
+	assert_bool(fake.synced.is_empty()).is_true()
+	assert_int(fake.logs.size()).override_failure_message("the warning is a battle-log line: %s" % [fake.logs]).is_equal(1)
+	if fake.logs.size() == 1:
+		assert_str(str(fake.logs[0])).contains("core named no caster")
+
+
+func test_the_caster_pick_is_one_syncable_unit_property() -> void:
+	var nm: Node = auto_free(NetworkManagerScript.new())
+	assert_bool(nm.is_syncable_unit_property("caster_pick")).is_true()
+	assert_bool(nm.is_syncable_unit_property("caster_bearer")).is_false()
+	assert_bool(nm.is_syncable_unit_property("caster_committed")).is_false()
+
+
 func _fake(unit: GameUnit) -> FakeMain:
 	var fake := FakeMain.new()
 	fake.opr_army_manager = auto_free(OPRArmyManager.new())
@@ -168,13 +298,27 @@ class CountCore:
 		released += 1
 
 
+class FakeController:
+	func move_act_seq() -> int:
+		return 3
+
+
 class FakeMain:
 	var synced: Array = []
+	var logs: Array = []
 	var _solo_core_ai_h := 1
+	var _solo_act_flags: Dictionary = {}
 	var opr_army_manager: OPRArmyManager = null
+	var solo_controller: FakeController = null
 
 	func _solo_is_ai_unit(_u: GameUnit) -> bool:
 		return true
+
+	func _solo_unit_flags() -> Dictionary:
+		return {}
+
+	func _log_rule_event(_category: int, text: String, _ai := false, _detail := "") -> void:
+		logs.append(text)
 
 	func _sync_unit_property(gu: GameUnit, key: String, value: Variant) -> void:
 		synced.append(key)

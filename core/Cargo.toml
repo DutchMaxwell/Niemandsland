@@ -20,3 +20,14 @@ codegen-units = 1
 
 [profile.release.package."*"]
 codegen-units = 16
+
+# Local work only (tests, daily table builds): same optimisation level, lighter debug info, thin LTO and 16 codegen units.
+# Release, CI and exports keep [profile.release]; see docs/DEVELOPMENT.md.
+[profile.daily]
+inherits = "release"
+lto = "thin"
+codegen-units = 16
+debug = 1
+
+[profile.daily.package."*"]
+codegen-units = 16

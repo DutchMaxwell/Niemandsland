@@ -70,3 +70,50 @@ func test_save_dice_line_past_six_shows_six_plus() -> void:
 	assert_str(str(log_node.entries()[3]["text"])).is_equal(
 		"AI (Assault Grunts) defends: 5 1 → 1 block (5+)"
 	)
+
+
+func test_melee_result_names_the_wounds_every_rule_really_ignored() -> void:
+	var show := {"ignored": {}}
+	CoreActivation._melee_ignored_line(show, "Def rolls 2 self-repair dice (6+) — 1 wound ignored")
+	CoreActivation._melee_ignored_line(show, "Def rolls 1 self-repair die (6+) — 0 wounds ignored")
+	CoreActivation._melee_ignored_line(
+		show, "Def rolls 4 regeneration dice (6+) — 2 wounds ignored"
+	)
+	var text := (
+		"Melee result: Att took 0, Def took 3 — Def loses the melee "
+		+ "(3 wounds cancelled by Regeneration do not count)"
+	)
+	assert_str(CoreActivation._melee_result_plain_text(show, text)).is_equal(
+		(
+			"Melee result: Att took 0, Def took 3 — Def loses the melee "
+			+ "(1 wound ignored by Self-Repair and 2 wounds ignored by Regeneration do not count)"
+		)
+	)
+	show["ignored"] = {}
+	CoreActivation._melee_ignored_line(
+		show, "Def: 1 wound ignores Regeneration — no regeneration roll"
+	)
+	CoreActivation._melee_ignored_line(show, "Def rolls 1 Knightborn die (6+) — 1 wound ignored")
+	text = (
+		"Melee result: Att took 0, Def took 1 — Def loses the melee "
+		+ "(1 wound cancelled by Regeneration does not count)"
+	)
+	assert_str(CoreActivation._melee_result_plain_text(show, text)).is_equal(
+		(
+			"Melee result: Att took 0, Def took 1 — Def loses the melee "
+			+ "(1 wound ignored by Knightborn does not count)"
+		)
+	)
+	show["ignored"] = {}
+	CoreActivation._melee_ignored_line(show, "Att rolls 1 regeneration die (6+) — 1 wound ignored")
+	CoreActivation._melee_ignored_line(show, "Def rolls 1 regeneration die (6+) — 1 wound ignored")
+	text = (
+		"Melee result: Att took 0, Def took 1 — Def loses the melee "
+		+ "(2 wounds cancelled by Regeneration do not count)"
+	)
+	assert_str(CoreActivation._melee_result_plain_text(show, text)).is_equal(
+		(
+			"Melee result: Att took 0, Def took 1 — Def loses the melee "
+			+ "(2 wounds ignored by Regeneration do not count)"
+		)
+	)

@@ -181,6 +181,26 @@ func test_the_cut_activation_begins_again_at_its_start(system: String, hero: boo
 	assert_float(_z("Mine")).override_failure_message("more than its Advance:\n" + _log()).is_equal(6.0)
 
 
+## The unit landed by Ethereal as its activation began, 3 in further on. The host knows that from the guest's messages. After the lost link the
+## activation begins again at the landing: no second one, and the first is still paid for.
+func test_a_landing_at_the_start_counts_after_the_link_was_lost() -> void:
+	await _table("aof")
+	var mine := _unit("Mine")
+	mine.unit_properties.merge({"faction_folder": "shadow_stalkers", "special_rules": ["Ethereal"]}, true)
+	var x := _at("Mine").map(func(p: Vector2) -> float: return p.x)
+	assert_bool(await _t.start_and_land(mine, 3.0)).override_failure_message("fixture: no ring:\n" + _log()).is_true()
+	for key: String in ["teleport_used_this_activation", "teleport_activation", "teleport_to"]:
+		mine.unit_properties.erase(key)
+	_t.net.replay_on_host(mine, ["start_landing"])
+	_t.net.is_host = false
+	await _rejoin()
+	assert_int(_said("Mine" + AGAIN)).override_failure_message(_log()).is_equal(1)
+	assert_bool(await _t.start_and_land(_unit("Mine"), 3.0)).override_failure_message("a second landing:\n" + _log()).is_false()
+	for i in x.size():
+		assert_float((_at("Mine")[i].x - x[i]) / INCH).override_failure_message(_log()).is_equal_approx(3.0, 0.02)
+	assert_dict(CoreActivation.bands(_t.main, _unit("Mine"))).is_equal({"advance": 0.0, "rush": 6.0, "charge": 6.0})
+
+
 ## The guest's game was closed and opened again: it remembers nothing, the host does.
 func _closed(starts: Array) -> void:
 	var state := _host_table(starts)
@@ -2471,6 +2491,40 @@ func test_a_file_from_a_guests_walk_opens_at_its_start() -> void:
 		assert_float(_z("Mine")).override_failure_message("opened the %s time:\n%s" % [time, _log()]).is_equal_approx(12.0, 0.05)
 		assert_bool(_unit("Mine").is_activated).is_false()
 	DirAccess.remove_absolute(path)
+
+
+## The guest's unit rolls extra inches when its activation starts. The host hears all of the start in the order in which it was sent and saves.
+## Whoever opens that file starts the unit again: the inches of the round stand in it, nobody rolls a second time.
+func test_the_hosts_file_knows_the_inches_a_guest_has_rolled(joined: bool, test_parameters := [[false], [true]]) -> void:
+	await _table("aof", joined)
+	if joined:
+		_t.need_epoch(249)   # from here on each bearer of a joined unit rolls for himself
+	var mine := _unit("Mine")
+	mine.unit_properties.merge({"faction_folder": "goblins", "special_rules": ["Bounding"]}, true)
+	for m: ModelInstance in mine.models:
+		m.properties["special_rules"] = ["Bounding"]
+	assert_bool(await _t.start(mine)).is_true()
+	var rolled: Variant = CoreActivation.start_inches(mine)
+	assert_int(_said("Bounding: ")).override_failure_message("fixture: nothing rolled:\n" + _log()).is_equal(1)
+	assert_bool(rolled is Dictionary).override_failure_message("fixture: %s" % [rolled]).is_equal(joined)
+	var sent: Array = bytes_to_var(var_to_bytes(_t.net.wire))
+	_t.main.save_manager.note_activation_end()   # this table is the host's from here on: it has no activation of its own
+	mine.unit_properties.erase("bounding_roll")
+	_t.net.is_host = true
+	for f: Dictionary in sent:
+		if str(f["t"]) == "activation_start":
+			CoreActivation.on_start_told(_t.main, f["p"], 1)
+		elif f["p"] is Dictionary and f["p"].get("m") == "sync_unit_property":
+			_t.net.callv("sync_unit_property", f["p"]["a"])
+	assert_dict(CoreActivation.told_start(1)).override_failure_message("fixture: the host knows of no start").is_not_empty()
+	var path := "user://a_guests_roll.nml"
+	assert_int(_t.main.save_manager.save_game(path)).is_equal(OK)
+	assert_int(await _t.main.save_manager.load_game(path)).is_equal(OK)
+	DirAccess.remove_absolute(path)
+	await _t.runner.simulate_frames(5)
+	assert_bool(await _t.start(_unit("Mine"))).is_true()
+	assert_int(_said("Bounding: ")).override_failure_message("rolled again:\n" + _log()).is_equal(1)
+	assert_that(CoreActivation.start_inches(_unit("Mine"))).is_equal(rolled)
 
 
 ## Where the first model of `called` stands in a file that is saved now, in inches.

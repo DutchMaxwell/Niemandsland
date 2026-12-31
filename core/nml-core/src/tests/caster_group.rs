@@ -211,6 +211,7 @@ fn the_first_cast_attempt_locks_the_bearer_even_when_it_fails() {
     assert_eq!(st.casts[0], 3, "the cast was paid from the one pool");
     assert!(tray.all_lines().iter().any(|l| l.rule == "cast" && l.text == "Caster Group: model 3 of Cultists is the caster for the rest of the game."));
     assert_eq!(tray.feed().and_then(|f| f.caster_of(0)), Some(2), "the cast row names the bearer slot it rolled from");
+    assert_eq!(tray.feed().and_then(|f| f.caster_model_of(0)), None, "no model list: no guessed model number");
 }
 
 #[test]
@@ -252,8 +253,31 @@ fn a_failed_cast_after_the_designated_bearer_fell_names_the_survivor() {
     assert_eq!(bearer(&st, 0, E), Some(0), "the surviving bearer stays");
     assert!(committed(&st, 0, E), "the failed cast still locks the surviving bearer");
     assert_eq!(tray.feed().and_then(|f| f.caster_of(0)), Some(0), "the row names the survivor");
+    assert_eq!(tray.feed().and_then(|f| f.caster_model_of(0)), Some(5), "the row carries the survivor's card number");
     assert!(tray.all_lines().iter().any(|l| l.rule == "cast"
         && l.text == "Caster Group: model 5 of Cultists is the caster for the rest of the game."));
+}
+
+#[test]
+fn a_two_model_group_that_lost_its_first_model_answers_model_two() {
+    let mut st = board("aof");
+    st.wounds[0] = vec![1, 1];
+    st.positions[0].truncate(2);
+    st.alive[0] = 2;
+    st.model_numbers = vec![vec![1, 2], vec![], vec![], vec![]];
+    st.caster_bearer[0] = Some(0);
+    crate::sim::land_wounds_with(&mut st, 0, 1, true, E);
+    assert_eq!(st.model_numbers[0], vec![2]);
+    let statics = statics("aof");
+    let c = crate::activation::CastInput {
+        seq: 0, caster: "a".into(), spell: "bolt".into(), targets: vec!["b".into()],
+        base: 4, threshold: 1, ..Default::default()
+    };
+    let seams = Seams { rules_epoch: E, ..Default::default() };
+    let mut tray = crate::dice::Tray::supplied(vec![vec![1]]);
+    let mut shot = crate::dice::ShootResult::default();
+    crate::sim::tray_cast(&statics, &mut st, 0, &c, &[("a".into(), 1)], crate::sim::Cover::Recorded(None), seams, &mut tray, &mut shot);
+    assert_eq!(tray.feed().and_then(|f| f.caster_model_of(0)), Some(2));
 }
 
 #[test]

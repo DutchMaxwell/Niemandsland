@@ -4168,6 +4168,7 @@ func _core_plan(state: Dictionary, me: int) -> Dictionary:
 		_core_refresh_terrain()
 		core_join_units(_core_node, state)
 	var plain: Dictionary = BattleSim.state_to_plain(state, false)
+	CoreActivation.fill_casters_in_plain(_core_node, plain, state)   # the Caster Group caster the card shows, no stored default
 	AiActRecorder._stamp_gate_reads(state, plain)   # M2-0d per-unit charge-gate reads
 	plain["second_wind"] = CoreActivation.second_wind_plain(state, self)
 	var statics := {"opener_seat": AiPlanner.opener_seat,
@@ -9130,7 +9131,7 @@ func spend_second_wind(unit: GameUnit) -> String:
 		return ""
 	var key := "%d:%d" % [_second_wind_round_no(), seat]
 	_second_wind_round_uses[key] = spend.uses
-	for mark in ["shot_round", "fought_round", "activated_via_coordinate", "activation_started_round", "reanimated_round"]:
+	for mark in ["shot_round", "fought_round", "activated_via_coordinate", "activation_started_round", "reanimated_round", "start_landing"]:
 		if unit.unit_properties.has(mark):
 			_sync_unit_latch(unit, mark, null)
 	_sync_unit_latch(unit, "second_wind_used", spend.used)

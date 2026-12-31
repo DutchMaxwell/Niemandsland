@@ -1901,6 +1901,7 @@ func test_one_grab_one_turn_undo(
 		om._cancel_drag()
 	else:
 		om._stop_dragging()
+	var landed := Transform3D(tray.global_basis, pickup.origin)
 	if delay >= 0:
 		cam.global_position += Vector3(0.1, 0, 0.1)
 		if delay:
@@ -1909,6 +1910,19 @@ func test_one_grab_one_turn_undo(
 		om._unhandled_input(key)
 	await Boot.settle(get_tree(), 3)
 	if cancel:
+		_same(tray, pickup)
+		assert_bool(om.undo_manager.can_undo_for(peer)).is_false()
+		return
+	if deploy and delay > 0:
+		var aimed := om.get_cursor_table_position()
+		var expected_yaw := ObjectManager.facing_rotation_to(
+			tray.global_position.x, tray.global_position.z, aimed.x, aimed.z
+		)
+		assert_float(angle_difference(expected_yaw, tray.rotation.y)).is_equal_approx(0.0, 0.01)
+		assert_str(om.undo_manager.undo_for(peer)).starts_with("Rotate")
+		_same(tray, landed)
+		assert_float(rad_to_deg(angle_difference(yaw, tray.rotation.y))).is_equal_approx(55.0, 0.1)
+		assert_str(om.undo_manager.undo_for(peer)).starts_with("Rotate")
 		_same(tray, pickup)
 		assert_bool(om.undo_manager.can_undo_for(peer)).is_false()
 		return
@@ -2254,3 +2268,134 @@ func test_a_loading_partner_ends_a_turn_shift_and_r_hold() -> void:
 	_key(KEY_R, false)
 	_key(KEY_SHIFT, false)
 	_main.network_manager.session_busy_changed.emit(false)
+
+
+## Charge mode with the first enemy `gap_in` inches ahead (its front to the block's front).
+func _charge_table(gap_in: float, scenario := "", epoch := BLOCK_MOVE) -> Array[RegimentTray]:
+	var blocks := await _on_table(gap_in + 1.97, CoreActivation.CAP_CHARGE, epoch, false, false, false, -1, 0.0, false, scenario)
+	var guards := UnitUtils.get_game_unit(blocks[0])
+	CoreActivation.close_session(_main, guards.unit_id)
+	for member: GameUnit in [guards] + guards.get_attached_heroes():
+		member.unit_properties["faction_folder"] = "dark_elves"   # their Rapid Charge is worth 4" against a marked enemy
+	return blocks
+
+
+## `rules` on the enemy `tray` holds, with a Rapid Charge Mark when `marked`; the session reads the table afterwards.
+func _mark(tray: RegimentTray, rules: Array, marked := false) -> void:
+	var enemy := UnitUtils.get_game_unit(tray)
+	enemy.unit_properties["special_rules"] = rules
+	if marked:
+		enemy.unit_properties["spell_records"] = [{"spell": "Rapid Charge Mark", "hit_mod": 0, "def_mod": 0, "casting_mod": 0,
+			"morale_mod": 0, "range_in": 0, "advance_in": 0, "rush_in": 0, "grants_rule": "Rapid Charge", "scope": "",
+			"trigger": "attackers", "beneficiary": "attackers", "consumption": "none", "expires": "round", "duration": "",
+			"value": 1, "rule": "", "source": "test"}]
+
+
+func _open_charge(tray: RegimentTray) -> GameUnit:
+	var guards := UnitUtils.get_game_unit(tray)
+	assert_bool(CoreActivation.open_session(_main, guards)).is_true()
+	_main.object_manager.select_objects([tray])
+	_main.object_manager.set_movement_cap(CoreActivation.CAP_CHARGE)
+	await Boot.settle(get_tree(), 3)
+	return guards
+
+
+func test_the_ring_of_a_block_reads_the_cut_of_its_only_enemy() -> void:
+	var blocks := await _charge_table(11.0)
+	_mark(blocks[1], ["Melee Shrouding"])
+	var guards := await _open_charge(blocks[0])
+	assert_float(CoreActivation.bands(_main, guards)["charge"]).is_equal_approx(9.0, 0.01)
+
+
+func test_a_charge_drag_onto_a_marked_enemy_names_it_at_the_drop() -> void:
+	var blocks := await _charge_table(14.0)
+	_mark(blocks[1], [], true)
+	var guards := await _open_charge(blocks[0])
+	var gap := CoreActivation.melee_gap_in(guards, UnitUtils.get_game_unit(blocks[1]))
+	var from := blocks[0].global_position
+	await _drag(blocks[0], blocks[0].facing_dir() * (gap * INCH_M))
+	assert_float(blocks[0].global_position.distance_to(from) / INCH_M).override_failure_message("the drag did not reach").is_greater(gap - 0.5)
+	assert_bool(_logged("charge reach against")).is_true()
+	assert_bool(_logged("Drop refused")).is_false()
+
+
+func test_a_charge_drag_onto_two_enemies_names_neither() -> void:
+	var blocks := await _charge_table(14.0, "beside")
+	var side := blocks[1].global_basis.x
+	blocks[2].global_transform = blocks[1].global_transform
+	# three 25 mm files to each side, so both are in the charger's way; the flank block is one rank less deep
+	blocks[2].global_position += side * (75.0 / 1000.0) - blocks[0].facing_dir() * (12.5 / 1000.0)
+	blocks[1].global_position -= side * (75.0 / 1000.0)
+	await Boot.settle(get_tree(), 3)
+	_mark(blocks[1], [], true)
+	_mark(blocks[2], [], true)
+	var guards := await _open_charge(blocks[0])
+	var gap := CoreActivation.melee_gap_in(guards, UnitUtils.get_game_unit(blocks[1]))
+	var from := blocks[0].global_position
+	await _drag(blocks[0], blocks[0].facing_dir() * (gap * INCH_M))
+	assert_float(blocks[0].global_position.distance_to(from) / INCH_M).override_failure_message("two names, one taken").is_equal_approx(12.0, 0.2)
+	assert_bool(_logged("Move shortened")).is_true()
+
+
+## Drags `blocks[0]` `short_in` short of base contact with the enemy `blocks[1]` holds, the movement limit on.
+func _drag_at(blocks: Array[RegimentTray], guards: GameUnit, short_in := 0.0) -> float:
+	GraphicsSettings.enforce_movement_limit = true
+	var gap := CoreActivation.melee_gap_in(guards, UnitUtils.get_game_unit(blocks[1]))
+	var from := blocks[0].global_position
+	await _drag(blocks[0], blocks[0].facing_dir() * ((gap - short_in) * INCH_M))
+	return blocks[0].global_position.distance_to(from) / INCH_M
+
+
+func test_end_without_a_fight_takes_the_long_drop_the_release_took(epoch: int, guest: bool,
+		test_parameters := [[BLOCK_MOVE, false], [222, false], [222, true]]) -> void:
+	var blocks := await _charge_table(14.0, "", epoch)
+	_mark(blocks[1], [], true)
+	var guards := await _open_charge(blocks[0])
+	if guest:
+		var net: SkirmishTable.WireNet = auto_free(SkirmishTable.WireNet.new())
+		net.army_manager = _armies
+		_main.network_manager = net
+	assert_float(await _drag_at(blocks, guards)).is_greater(13.5)
+	await _main.radial_menu_controller.card_end_activation(guards)
+	assert_bool(_logged("beyond the Charge move")).is_false()
+	assert_bool(CoreActivation.session_open(guards.unit_id)).override_failure_message("End left the activation open").is_false()
+
+
+func test_a_bystander_beside_the_flank_does_not_cancel_the_charge() -> void:
+	var blocks := await _charge_table(14.0, "beside", 222)
+	var side := blocks[1].global_basis.x.normalized()
+	blocks[2].global_transform = blocks[1].global_transform
+	blocks[2].global_position += side * (5.52 * INCH_M) - blocks[0].facing_dir() * (1.0 * INCH_M)
+	await Boot.settle(get_tree(), 3)
+	_mark(blocks[1], [], true)
+	var guards := await _open_charge(blocks[0])
+	assert_float(await _drag_at(blocks, guards)).is_greater(13.5)
+	assert_float(CoreActivation.melee_gap_in(guards, UnitUtils.get_game_unit(blocks[2]))).is_between(0.3, 0.9)
+	assert_bool(_logged("Move shortened")).is_false()
+
+
+func test_a_flush_drop_on_a_shrouded_enemy_is_held_to_its_band_at_once() -> void:
+	var blocks := await _charge_table(11.0, "beside", 222)
+	blocks[2].global_position = blocks[1].global_position + blocks[0].facing_dir() * (12.0 * INCH_M)
+	await Boot.settle(get_tree(), 3)
+	_mark(blocks[1], ["Melee Shrouding"])
+	var guards := await _open_charge(blocks[0])
+	assert_float(await _drag_at(blocks, guards)).is_equal_approx(9.0, 0.2)
+	assert_bool(_logged("Move shortened")).is_true()
+
+
+## A hand does not set a block down base to base: a little short of the enemy still means that enemy, and Fight closes it.
+func test_a_long_drop_a_fifth_of_an_inch_short_still_fights() -> void:
+	var blocks := await _charge_table(14.0, "", 222)
+	_mark(blocks[1], [], true)
+	var guards := await _open_charge(blocks[0])
+	var enemy := UnitUtils.get_game_unit(blocks[1])
+	assert_float(await _drag_at(blocks, guards, 0.2)).is_greater(13.3)
+	assert_float(CoreActivation.melee_gap_in(guards, enemy)).is_between(0.1, 0.25)
+	var charges := CoreActivation.human_charges
+	assert_bool(await CoreActivation.human_charge(_main, guards, enemy)).is_true()
+	assert_int(CoreActivation.human_charges).is_equal(charges + 1)
+	assert_bool(_logged("no way into contact")).is_false()
+	assert_bool(_logged("Melee result")).is_true()
+
+

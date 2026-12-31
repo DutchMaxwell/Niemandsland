@@ -246,7 +246,7 @@ func test_a_card_asks_for_the_move(seat: String, system: String, hint: String, h
 		_t.runner.simulate_key_pressed(KEY_ENTER)
 		await _t.runner.simulate_frames(5)
 		assert_bool(_t.main._chat_input.has_focus()).override_failure_message("without a question Enter opens the chat").is_true()
-	assert_int(_t.lines.filter(func(l: String) -> bool: return l.ends_with("automatic post-melee move for Squad")).size()).is_equal(1 if how in ["Move for me", "Esc"] and not step else 0)
+	assert_int(_t.lines.filter(func(l: String) -> bool: return l.begins_with("Consolidation: Squad moves automatically (")).size()).is_equal(1 if how in ["Move for me", "Esc"] and not step else 0)
 	if step and how in ["Stay", "Esc"]:
 		assert_str(str(answer[0])).is_equal("stay")
 		assert_float(_moved(squad, from)[1]).override_failure_message("the unit does not stand where it was").is_equal_approx(0.0, 0.01)
