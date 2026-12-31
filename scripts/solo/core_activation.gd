@@ -2341,7 +2341,7 @@ static func _cast_line(main, unit: GameUnit, cx: Dictionary, line: Dictionary, c
 		return
 	if not cur.is_empty() and rule == "cast" and not is_result and (bool(cur.get("rolled", false)) or bool(cur.get("fizzle", false))):
 		var step_landings: Array = cx.get("step_landings", [])
-		var share: int = int(cx.get("step_cast_landings", -1))
+		var share: int = int(cx.get("step_cast_landings", -1))   # no mark (share < 0): the reply stops at the next cast's cast die, so its landings are only those of casts already resolved
 		await land_step(main, unit, step_landings if share < 0 else step_landings.slice(0, share), start_models, landed)
 		await _cast_finish(main, cx)
 		cur = {}
