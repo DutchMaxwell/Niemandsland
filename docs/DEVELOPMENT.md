@@ -22,7 +22,7 @@ bash core/install_gdextension.sh
 godot --headless --editor --quit --path .   # the import below: registers the extension
 ```
 
-`--profile daily` (thin LTO, 16 codegen units, debug info) is for local builds and tests: about half the build time with much less memory, and identical replays. Release, CI and exports keep `--release`.
+`--profile daily` (thin LTO, 16 codegen units, lighter debug info) is for local builds and tests: about half the build time with much less memory, and identical replays. Release, CI and exports keep `--release`.
 
 ## Run
 
