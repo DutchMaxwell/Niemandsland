@@ -409,7 +409,7 @@ func test_guest_takes_the_placing_side_from_the_full_table() -> void:
 	state["turn_state"] = 1
 	state["ambush_placing"] = 2
 	await Host.new(_t.main).adopt_state(JSON.parse_string(JSON.stringify(state)))
-	_t.net.command_received.emit("restore_rules_automation", {}, 1)
+	_t.net.command_received.emit("rules_state", {"level": RulesAutomation.Level.AUTOMATIC, "wants": [1, 2], "line": ""}, 1)
 	await E2EBoot.settle(get_tree())
 	var restored: GameUnit = _t.main.opr_army_manager.get_game_unit_by_id(ready)
 	assert_object(restored).is_not_null()
