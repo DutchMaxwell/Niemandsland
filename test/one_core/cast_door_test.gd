@@ -1111,22 +1111,22 @@ func test_a_mend_heal_after_the_cast_keeps_the_toasts_losses() -> void:
 	assert_array(_twice_landed(door["lines"])).override_failure_message(why).is_empty()
 
 
-## A line after the cast in the same reply (the Foe's morale test below half strength): the cast closes inside the line loop,
-## lands only its own casualties and shows the real loss.
-func test_a_morale_line_after_the_cast_keeps_the_toasts_losses() -> void:
+## A cast that wipes its target: the loss asks no morale die, so the reply that lands it is the one that ends the cast, and
+## the early landing at the mark is what puts the loss in the toast (red with that landing taken out).
+func test_a_cast_that_wipes_its_target_shows_the_losses_in_the_toast() -> void:
 	var seed := _seed_where([func(f: int) -> bool: return f >= 4,
 		func(f: int) -> bool: return f < 6, func(f: int) -> bool: return f < 6, func(f: int) -> bool: return f < 6,
-		func(f: int) -> bool: return f < 6, 6, 6, 6])   # cast passes; four of 6 saves at 6+ fail (Foe 2/6, below half), two are sixes; morale die 6
+		func(f: int) -> bool: return f < 6, func(f: int) -> bool: return f < 6, func(f: int) -> bool: return f < 6])   # cast passes; all six saves at 6+ (AP 2) fail
 	assert_int(seed).override_failure_message("no seed rolls the fixture's dice").is_greater(0)
-	var door := await _run(PSYCHIC_BLAST, seed, "run_ai", {"foe_models": 6})
+	var door := await _run(PSYCHIC_BLAST, seed, "run_ai", {"foe_models": 1})
 	var why := "seed %d: rolls %s\nlines %s\ncards %s" % [seed, str(door["rolls"]), str(door["lines"]), str(door["cards"])]
-	var behind: Array = (door["lines"] as Array).filter(func(l: Variant) -> bool: return str(l).contains("passes morale"))
-	assert_int(behind.size()).override_failure_message("fixture, the Foe's morale line behind the cast:\n" + why).is_equal(1)
-	assert_int(int((door["final"] as Array)[1]["alive"])).override_failure_message("fixture, four models fall:\n" + why).is_equal(2)
+	var morale: Array = (door["lines"] as Array).filter(func(l: Variant) -> bool: return str(l).contains("morale"))
+	assert_array(morale).override_failure_message("fixture, a dead target asks no morale die:\n" + why).is_empty()
+	assert_int(int((door["final"] as Array)[1]["alive"])).override_failure_message("fixture, the last model falls:\n" + why).is_equal(0)
 	var toasts: Array = _effect_toasts(door["cards"], "Psychic Blast")
 	assert_int(toasts.size()).override_failure_message("one Effect card:\n" + why).is_equal(1)
 	if toasts.size() == 1:
-		assert_str(str(toasts[0])).override_failure_message(why).is_equal("Psychic Blast: 6 hits → 4 wounds land — Foe loses 4 models")
+		assert_str(str(toasts[0])).override_failure_message(why).is_equal("Psychic Blast: 6 hits → 1 wound land — Foe loses 1 model")
 	assert_array(_twice_landed(door["lines"])).override_failure_message(why).is_empty()
 
 
@@ -1185,3 +1185,81 @@ func test_two_casters_in_one_activation_each_show_their_own_losses() -> void:
 		assert_str(str(toasts[0])).override_failure_message(why).is_equal("Rot Wave: 4 hits → 1 wound land — Foe loses 1 model")
 		assert_str(str(toasts[1])).override_failure_message(why).is_equal("Rot Wave: 4 hits → 2 wounds land — Foe loses 2 models")
 	assert_array(_twice_landed(lines)).override_failure_message(why).is_empty()
+
+## A profile lookup that waits: the Split placement asks for the new unit's profile while the test swaps the table.
+class SlowProfile extends OPRApiClient:
+	var profile: OPRApiClient.OPRUnit
+	var on_wait: Callable
+
+	func named_unit_profile(_book_id: String, _system: String, _faction: String, _unit_name: String, _count: int) -> OPRApiClient.OPRUnit:
+		await on_wait.call()
+		return profile
+
+
+## The last model of a human Split unit falls to the first of two casts; the table is replaced while the Split placement is
+## asked (the profile lookup waits): the new table gets no loss toast, no "resolves" and no next caster.
+func test_a_split_placement_that_waits_through_a_table_replacement_shows_nothing_on_the_new_table() -> void:
+	var seed := _seed_where([func(f: int) -> bool: return f >= 4, func(f: int) -> bool: return f < 4, 1, 1, 1,
+		func(f: int) -> bool: return f >= 4, 1, 1, 1, 1])   # cast 1 passes and one save at 4+ fails; cast 2 passes, its saves fail
+	assert_int(seed).override_failure_message("no seed rolls the fixture's dice").is_greater(0)
+	var host := ParityTable._make_unit(_main, MYSTIC.merged({"key": "lead", "name": "Elder",
+		"faction_folder": "plague_disciples"}, true), STAFF)
+	var hero := ParityTable._make_unit(_main, MYSTIC.merged({"key": "sh", "name": "Shaman", "x_in": -1.5,
+		"faction_folder": "plague_disciples", "rules": ["Hero", "Caster"]}, true), STAFF)
+	var splitter := ParityTable._make_unit(_main, FOE.merged({"key": "sp", "name": "Carrier", "models": 1,
+		"faction_folder": "daemons_of_change", "rules": ["Split(Hatchlings [3])"]}, true), {})
+	var foe := ParityTable._make_unit(_main, FOE.merged({"models": 10}, true), {})
+	EquipmentDistributor.attach_hero_to_unit(hero, host)
+	host.casts_current = 3
+	hero.casts_current = 3
+	var casts: Array = []
+	for pair in [[host, splitter], [hero, foe]]:
+		casts.append({"caster": pair[0], "caster_unit": host, "name": "Rot Wave", "spell": ROT_WAVE, "targets": [pair[1]],
+			"boost": 0, "interference": 0, "base_target": 4, "threshold": int(ROT_WAVE["threshold"]),
+			"owner_label": "AI (%s)" % (pair[0] as GameUnit).get_name(), "interference_open": false, "boost_sources": [],
+			"interference_sources": [], "conduit": null, "conduit_shaken": [], "pools": []})
+	_main._solo_spell_tokens_active.clear()
+	var h := CoreActivation.capture(_main)
+	host.spend_caster_points(int(ROT_WAVE["threshold"]))
+	hero.spend_caster_points(int(ROT_WAVE["threshold"]))
+	var hatch := OPRApiClient.OPRUnit.new()
+	hatch.name = "Hatchlings"
+	hatch.size = 3
+	hatch.quality = 5
+	hatch.defense = 5
+	hatch.game_system = "gf"
+	hatch.base_size_round = 25
+	hatch.special_rules.assign([])
+	var at_load := [-1]
+	var slow := SlowProfile.new()
+	slow.profile = hatch
+	slow.on_wait = func() -> void:
+		at_load[0] = _rec.calls.size()
+		CoreActivation.reset_all(_main)   # another table is loaded: the core's sessions close and `_tables` goes up
+		_main.opr_army_manager.game_units.erase(splitter.unit_id)   # the old table's carrier is not on the loaded one
+		await _main.get_tree().process_frame
+	var real_api = _main.opr_army_manager.api_client
+	var slots_before: Dictionary = _main.solo_ai_slots.duplicate()
+	_main.solo_ai_slots = {}   # the carrier is a human seat's unit: its Split placement waits for its owner
+	_main.opr_army_manager.api_client = slow
+	_rec.calls.clear()
+	_main.seed_tray_rng(seed)
+	var report := {"action": AiDecision.Action.HOLD, "moved": false, "casts": casts, "cast_door": true}
+	var ok: bool = await CoreActivation.run_ai(_main, host, report, null, h, [], true)
+	_main.opr_army_manager.api_client = real_api
+	slow.free()
+	_main.solo_ai_slots = slots_before
+	var calls: Array = _rec.calls.duplicate()
+	var after: Array = calls.slice(at_load[0]) if at_load[0] >= 0 else []
+	for gu in [host, hero, splitter, foe]:
+		_main._solo_spell_mods.erase((gu as GameUnit).get_instance_id())
+	_main._solo_spell_tokens_active.clear()
+	Harness._free_units(_main, [host, hero, splitter, foe])
+	await _main.get_tree().process_frame
+	var why := "seed %d: ok %s, at_load %d, calls %s" % [seed, ok, at_load[0], str(calls)]
+	assert_bool(ok).override_failure_message("the activation did not run:\n" + why).is_true()
+	assert_int(splitter.get_alive_count()).override_failure_message("fixture, the carrier's last model falls:\n" + why).is_equal(0)
+	assert_int(at_load[0]).override_failure_message("fixture, the Split placement was never asked:\n" + why).is_greater_equal(0)
+	var shown: Array = after.filter(func(c: Variant) -> bool:
+		return str(c).contains("resolves") or str(c).contains("loses") or str(c).begins_with("begin "))
+	assert_array(shown).override_failure_message("the new table got the old table's cast show: %s" % str(after)).is_empty()
