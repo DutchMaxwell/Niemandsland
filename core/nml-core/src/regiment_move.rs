@@ -345,9 +345,11 @@ struct Closing {
 }
 
 impl Closing {
-    /// More models in contact beat fewer, then more frontage, then the shorter way.
-    fn beats(&self, other: &Self) -> bool {
-        (self.models, self.length) > (other.models, other.length) || (self.models, self.length) == (other.models, other.length) && self.slid_m < other.slid_m - EPS_M
+    /// The best closing has the lowest rank: more models in contact beat fewer, then more frontage, then the shorter way. The way counts
+    /// in steps of `EPS_M`. Two ways compared with that slack are no order: of three, each a little longer than the one before, the
+    /// first equals the second and the second the third, but not the first the third, and a sort may stop the program on that.
+    fn rank(&self) -> (std::cmp::Reverse<(usize, i64)>, i64) {
+        (std::cmp::Reverse((self.models, self.length)), (self.slid_m / EPS_M).round() as i64)
     }
 }
 
@@ -522,7 +524,7 @@ fn close_up(state: &State, u: usize, shown: Arc, wall: &Obb, onto: usize, long: 
     reached.retain(|c| c.length > 0);
     match wanted.map(|w| x_of(w.centre)) {
         Some(x) => reached.sort_by(|a, b| b.models.cmp(&a.models).then((x_of(a.pose.centre) - x).abs().total_cmp(&(x_of(b.pose.centre) - x).abs()))),
-        None => reached.sort_by(|a, b| if a.beats(b) { std::cmp::Ordering::Less } else if b.beats(a) { std::cmp::Ordering::Greater } else { std::cmp::Ordering::Equal }),
+        None => reached.sort_by_key(Closing::rank),
     }
     let clear = |st: &State| { let ends = standing_rects(st, u); others.iter().all(|&v| !crate::regiment::rects_hit(&ends, st, v, OVERLAP_M)) };
     reached.into_iter().find(|c| stood(state, u, c.pose).is_some_and(|st| clear(&st) && (ground.stands)(&st, u)))
@@ -588,7 +590,7 @@ fn closing_ways(state: &State, charger: usize, target: usize, side: Option<Arc>,
         let Some(enough) = enough else { return Ok(()) };
         if let Some(found) = stood(state, charger, mv.path.to).and_then(|there| close(&there, long)) {
             let mut best = best.borrow_mut();
-            if best.as_ref().is_none_or(|(_, b)| found.beats(b)) {
+            if best.as_ref().is_none_or(|(_, b)| found.rank() < b.rank()) {
                 *best = Some((mv.clone(), found));
             }
             if (found.models, found.length) >= enough {

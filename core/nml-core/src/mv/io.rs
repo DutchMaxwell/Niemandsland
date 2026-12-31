@@ -210,6 +210,9 @@ pub struct CallOpts {
     /// `opts["exact_ways"]` (`EPOCH_199_MARK_GRANTS`) — the 6" Difficult cap measures the whole way instead of sampling it.
     /// Absent in every earlier corpus, so old calls default false and replay byte-exact.
     pub exact_ways: bool,
+    /// `opts["whole_order"]` (`PENDING_EPOCH_WHOLE_ORDER`) — in the order of the step a chain of near ties is one tie.
+    /// Absent in every earlier corpus, so old calls default false and replay byte-exact.
+    pub whole_order: bool,
 }
 
 #[derive(Deserialize)]
@@ -258,6 +261,8 @@ struct PlainOpts {
     climb_cost: bool,
     #[serde(default)]
     exact_ways: bool,
+    #[serde(default)]
+    whole_order: bool,
 }
 
 /// One `MoveRecorder.trace_model` entry — move_recorder.gd:198. A model's
@@ -496,6 +501,7 @@ fn call_of(pc: PlainCall, header: &MoveHeader, path: &str, ln: usize) -> Result<
         ledges: o.ledges.iter().map(|r| Ledge { a: v2([r[0], r[1]]), b: v2([r[2], r[3]]), dy_in: r[4] }).collect(),
         climb_cost: o.climb_cost,
         exact_ways: o.exact_ways,
+        whole_order: o.whole_order,
     };
     let trace = Trace {
         flow: pc
