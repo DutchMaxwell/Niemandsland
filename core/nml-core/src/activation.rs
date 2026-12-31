@@ -687,8 +687,11 @@ pub fn activation_bands(statics: &[UnitStatic], state: &State, si: usize, ti: im
 /// dropped under army books 3.6.1 (`EPOCH_110_EDITION_361`) for a target that moved in its own activation this round when
 /// every shrouding row it carries says so.
 fn target_shroud(statics: &[UnitStatic], state: &State, ti: usize, rules_epoch: u32) -> Option<[f64; 2]> {
+    // from 266 a granted Enhanced Shadowborn keeps the cut of a moved target, as `gate::melee_shroud_charge_in` reads it
+    let kept = rule_on(rules_epoch, crate::acts::PENDING_EPOCH_SHADOWBORN_MOVED)
+        && crate::buff_grants::enhanced_shadowborn(statics, state, ti, rules_epoch);
     let moved = rule_on(rules_epoch, crate::acts::EPOCH_110_EDITION_361) && statics[state.roster.profile[ti]].melee_shroud_unmoved
-        && state.act_moved_round[ti] == state.round;
+        && state.act_moved_round[ti] == state.round && !kept;
     crate::sim::live_darkborn(statics, state, ti, rules_epoch).map_or(state.shroud[ti], |s| s.melee).filter(|_| !moved)
 }
 
@@ -1899,18 +1902,18 @@ fn cast_break(statics: &[UnitStatic], state: &State, left: &mut [i64], tried: &m
             }
         }
     }
+    let named = |key: &str| crate::sim::payer_of(state, key).map_or_else(|| key.to_string(), |(i, _)| statics[state.roster.profile[i]].name.clone());
     // GF v3.6.1 Spell Accumulator: only one that may lend to this caster pays a part of the price (the reach is `cast_payers`').
     if let Some((k, _)) = c.lent.iter().find(|(k, _)| crate::sim::payer_of(state, k).is_none_or(|(u, lent)|
         lent != crate::sim::own_tokens(statics, state, u) || !crate::sim::lends_price(statics, state, u, ci, rules_epoch))) {
-        return Err(format!("cast {}: {k} may not lend {} spell tokens for {}", c.seq, caster.name, c.spell));
+        return Err(format!("cast {}: {} may not lend {} spell tokens for {}", c.seq, named(k), caster.name, c.spell));
     }
     let purse = |key: &str| crate::sim::payer_of(state, key).map(|(i, lent)| if lent { state.units() + i } else { i });
     // CC-5b: check the threshold at the game's epoch, then pay boost and interference in listed order.
     let debits = match crate::spell::cast_payment(spell.threshold, &c.caster, c.threshold, &c.lent, c.boost,
         &c.boost_sources, c.interference, &c.interference_sources, rules_epoch, |key| purse(key).map(|i| left[i])) {
         Ok(debits) => debits,
-        Err(err) => return Err(format!("cast {}: {}", c.seq, err.message(&c.spell, |key|
-            crate::sim::payer_of(state, key).map_or_else(|| key.to_string(), |(i, _)| statics[state.roster.profile[i]].name.clone())))),
+        Err(err) => return Err(format!("cast {}: {}", c.seq, err.message(&c.spell, named))),
     };
     for (key, n) in &debits {
         if let Some(i) = purse(key) { left[i] -= n; }
@@ -4489,6 +4492,7 @@ mod tests {
     fn an_accumulator_pays_its_part_of_the_price_and_the_line_names_both_payers() {
         let (mut st, mut statics) = caster_line();
         for u in [0, 1] { statics[u].spells[0].threshold = 3; }
+        for u in [1, 3] { statics[u].name = format!("Lender {u}"); }
         (statics[1].is_caster, statics[1].spell_accumulator) = (false, true);
         st.attached = Rc::new(vec![vec![]; st.units()]);
         st.attached_to = Rc::new(vec![None; st.units()]);
@@ -4505,9 +4509,10 @@ mod tests {
         assert_eq!(lines.iter().filter(|l| l.text == said).count(), 1, "{lines:?}");
         let mut shaken = st.clone();
         shaken.shaken[1] = true;
-        for (what, st, lent, epoch) in [("Shaken", &shaken, key(1), 199), ("no accumulator", &st, key(3), 199), ("unknown", &st, "zz".into(), 199), ("below 199", &st, key(1), 198)] {
+        for (what, st, lent, said, epoch) in [("Shaken", &shaken, key(1), "Lender 1", 199), ("no accumulator", &st, key(3), "Lender 3", 199),
+                ("unknown", &st, "zz".into(), "zz", 199), ("below 199", &st, key(1), "Lender 1", 198)] {
             let ActStep::Refused { index: 2, reason } = ask(st, 1, &[(&lent, 2)], epoch, &[]) else { panic!("{what}") };
-            assert_eq!(reason, format!("cast 0: {lent} may not lend {} spell tokens for Bolt", statics[0].name), "{what}");
+            assert_eq!(reason, format!("cast 0: {said} may not lend {} spell tokens for Bolt", statics[0].name), "{what}");
         }
         let ActStep::Refused { reason, .. } = ask(&st, -1, &[(&key(1), 4)], 199, &[]) else { panic!("more lent than the price") };
         assert_eq!(reason, "cast 0: a holds 1 token(s) but Bolt asks -1 of it");
@@ -4520,6 +4525,7 @@ mod tests {
         let (mut st, mut statics) = caster_line();
         for u in [0, 1] { statics[u].spells[0].threshold = 3; }
         (statics[1].spell_accumulator, statics[1].lends_per_round) = (true, 1);
+        statics[1].name = "Lender".into();
         st.attached = Rc::new(vec![vec![]; st.units()]);
         st.attached_to = Rc::new(vec![None; st.units()]);
         (st.casts, st.lends) = (vec![1, 3, 0, 1], vec![0, 3, 0, 0]);
@@ -4538,7 +4544,7 @@ mod tests {
             assert_eq!(lines.iter().filter(|l| l.text == said).count(), 1, "{lines:?}");
         }
         let ActStep::Refused { index: 2, reason } = ask(&own, &own) else { panic!("a caster's own tokens pay no other unit's price") };
-        assert_eq!(reason, format!("cast 0: {own} may not lend {} spell tokens for Bolt", statics[0].name));
+        assert_eq!(reason, format!("cast 0: Lender may not lend {} spell tokens for Bolt", statics[0].name));
         st.lends[1] = 1;
         let c = CastInput { base: 4, threshold: 3, lent: vec![(pool.clone(), 2)], ..bolt(0) };
         let t = [Begin, intent(HOLD, None), Input::Cast(c)];

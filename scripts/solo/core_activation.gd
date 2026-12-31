@@ -8262,6 +8262,8 @@ static func dangerous_why(n: Dictionary) -> String:
 	var parts: Array = []
 	if bool(n["goal_in_danger"]):
 		parts.append("goal inside DANGEROUS ground")
+	if bool(n.get("way_through_danger", false)):
+		parts.append("the way to the marker leads through DANGEROUS ground (the way round is longer than the test is worth)")
 	if bool(n["goal_in_unstable"]):
 		parts.append("goal inside an Unstable ruin")
 	if bool(n["stall_through"]):
