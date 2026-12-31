@@ -9,6 +9,8 @@ const Import := preload("res://test/support/army_import_flow.gd")
 const ReplacedTable := preload("res://test/support/replaced_table_facade.gd")
 const PresenceFrames := preload("res://test/support/presence_frames.gd")
 const STOPPED := "The table was cleared. Import the army again."
+const SAVE := "user://a_save_by_hand_during_a_build.nml"
+const LOADING := "Wait for the table to finish loading."
 
 var _runner: GdUnitSceneRunner
 var _main: Node
@@ -80,6 +82,8 @@ func before_test() -> void:
 
 
 func after_test() -> void:
+	if FileAccess.file_exists(SAVE):
+		DirAccess.remove_absolute(ProjectSettings.globalize_path(SAVE))
 	_seat(_original)
 	Boot.free_stray_root_nodes(get_tree(), _before)
 	_main = null
@@ -167,6 +171,84 @@ func _column() -> OPRApiClient.OPRArmy:
 	)
 	army.player_id = 1
 	return army
+
+
+## `what` stands half built, or its models are still on their way. Returns what ends the build and
+## how many units and figures stand then.
+func _half_built(what: String) -> Array:
+	if what == "an army that arrives":
+		await _in_progress()
+		return [_wait_for_return, 12, 12]
+	if what == "an own list":
+		_accept(_column())
+		for i in 40:
+			if _main.opr_army_manager.model_to_unit.size() > 0:
+				break
+			await get_tree().process_frame
+		assert_int(_main.opr_army_manager.model_to_unit.size()).is_between(1, 11)
+		return [_wait_for_return, 12, 12]
+	var models := PendingModels.new()
+	_main.add_child(models)
+	_main.opr_army_manager.model_library = models
+	var props := {"player_id": 2, "name": "Late", "game_system": "gf", "faction_folder": "patrol"}
+	var figure := {"properties": {"player_id": 2}}
+	var unit := {"unit_id": "late", "unit_properties": props, "models": [figure, figure, figure]}
+	var band := 2 * OPRArmyManager.OPR_NET_ID_SLOT_STRIDE + 900
+	var objects := range(3).map(
+		func(i: int) -> Dictionary: return {
+			"type": "opr_unit", "game_unit_id": "late", "network_id": band + i, "model_index": i
+		}
+	)
+	var net: Node = _main.network_manager
+	net.sync_unit_created({"v": net.UNIT_CREATED_WIRE_VERSION, "unit": unit, "objects": objects})
+	await Boot.settle(get_tree(), 3)
+	assert_bool(models.waiting).override_failure_message("fixture: the unit waits for no model").is_true()
+	var lands := func() -> void:
+		models.downloaded.emit()
+		await _main.save_manager.restore_settled()
+	return [lands, 1, 3]
+
+
+func _toast() -> String:
+	var label := _main.get_node_or_null("UI/SoloActionToast") as Label
+	return label.text if label != null and label.visible else ""
+
+
+func _forget_toast() -> void:
+	var label := _main.get_node_or_null("UI/SoloActionToast") as Label
+	if label != null:
+		label.text = ""
+
+
+## A file written meanwhile would hold half of it. Save Game opens no window, and a name that was typed before the
+## build began is not written either: the older file of that name stays as it was. Once all stands, the save is whole.
+func test_a_save_by_hand_waits_until_the_build_is_done(what: String, test_parameters := [
+		["an own list"], ["an army that arrives"], ["one unit from another table"]]) -> void:
+	var older := FileAccess.open(SAVE, FileAccess.WRITE)
+	older.store_string("older")
+	older.close()
+	var dialog: SaveGameDialog = _main.save_game_dialog
+	var build: Array = await _half_built(what)
+	assert_bool(_main.save_manager.is_restore_in_flight()).is_true()
+
+	_main.save_game_btn.pressed.emit()
+	assert_array([dialog.visible, _toast()]).is_equal([false, LOADING])
+	_forget_toast()
+	dialog.file_selected.emit(SAVE)
+	assert_str(FileAccess.get_file_as_string(SAVE).left(40)).is_equal("older")
+	assert_str(_toast()).is_equal(LOADING)
+
+	await (build[0] as Callable).call()
+	_main.save_game_btn.pressed.emit()
+	assert_bool(dialog.visible).override_failure_message("no save after the build").is_true()
+	dialog.hide()
+	dialog.file_selected.emit(SAVE)
+	var saved: Variant = JSON.parse_string(FileAccess.get_file_as_string(SAVE))
+	var held: Dictionary = saved if saved is Dictionary else {}
+	var figures := (held.get("objects", []) as Array).filter(
+		func(o: Dictionary) -> bool: return o.get("type") == "opr_unit"
+	)
+	assert_array([held.get("game_units", []).size(), figures.size()]).is_equal([build[1], build[2]])
 
 
 func test_host_clear_stops_the_guest_import() -> void:
