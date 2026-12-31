@@ -3691,7 +3691,7 @@ var _sort_wish := SortWish.new()
 ## another seat asks `only_to_look_at` and does not wait for a sort.
 func hand_waits() -> String:
 	var why := only_to_look_at()
-	return SortWish.TEXT if why.is_empty() and _sort_wish.waits(network_manager.table_number.wire()) else why
+	return SortWish.TEXT if why.is_empty() and _sort_wish.waits(network_manager) else why
 
 
 ## The one gate: every way that changes a figure, a counter or the board asks here, and the player hears the same.

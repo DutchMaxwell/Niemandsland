@@ -30,5 +30,6 @@ func over() -> void:
 	_until = 0
 
 
-func waits(table: Array) -> bool:
-	return Time.get_ticks_msec() < _until and table == _table
+## Only a wish asks the network manager: a table may be asked before it has one.
+func waits(net: Node) -> bool:
+	return Time.get_ticks_msec() < _until and net.table_number.wire() == _table
