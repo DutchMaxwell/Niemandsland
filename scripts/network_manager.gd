@@ -893,7 +893,7 @@ func _takes_a_vote_back(env: Dictionary) -> bool:
 
 func _is_preview(env: Dictionary) -> bool:
 	var args: Variant = env["p"].get("a") if env["t"] == "rpc" else null
-	return _name_of(env) == "move_objects_batch_networked" and args is Array and args.size() > 1 and is_same(args[1], true)
+	return _name_of(env) in ["move_objects_batch_networked", "rotate_objects_batch_networked"] and args is Array and args.size() > 1 and is_same(args[1], true)
 
 
 func _is_army_frame(env: Dictionary) -> bool:
@@ -1512,8 +1512,8 @@ func broadcast_move(object_id: int, pos: Vector3) -> void:
 	if not _validate_rpc_ready("broadcast_move"):
 		return
 	var om := _object_manager()
-	if om != null and om.has_method("note_local_authoritative_move"):
-		om.note_local_authoritative_move([object_id, pos.x, pos.y, pos.z])
+	if om != null:
+		om.note_accepted_pose(object_id, null, pos, null, -1)
 	_remote_call("move_object_networked", [object_id, pos.x, pos.y, pos.z], 0)
 
 
@@ -1524,8 +1524,9 @@ func broadcast_move_batch(batch: Array) -> void:
 	if not _validate_rpc_ready("broadcast_move_batch"):
 		return
 	var om := _object_manager()
-	if om != null and om.has_method("note_local_authoritative_move"):
-		om.note_local_authoritative_move(batch)
+	if om != null:
+		for i in range(0, batch.size() - 3, 4):
+			om.note_accepted_pose(int(batch[i]), null, Vector3(float(batch[i + 1]), float(batch[i + 2]), float(batch[i + 3])), null, -1)
 	_remote_call("move_objects_batch_networked", [batch], 0)
 
 
@@ -1598,10 +1599,9 @@ func move_objects_batch_networked(batch: Array, preview := false) -> void:
 		if node and not (from_guest and UnitUtils.is_terrain(node)) and not _overtaken(node):
 			var at := Vector3(float(batch[i + 1]), float(batch[i + 2]), float(batch[i + 3]))
 			if preview:
-				if om.has_method("note_move_preview"):
-					om.note_move_preview(obj_id, node, sender)
-			elif om.has_method("on_authoritative_move_networked"):
-				om.on_authoritative_move_networked(obj_id, node, at, sender)
+				om.note_move_preview(obj_id, node, sender)
+			else:
+				om.note_accepted_pose(obj_id, node, at, null, sender)
 			node.global_position = at
 		i += 4
 
@@ -1750,11 +1750,8 @@ func sync_reanimation(unit_id: String, round_no: int, restored: Array) -> void:
 			# A fallen model may have just rejoined the ranks.
 			var node: Node3D = army_manager.get_game_unit_by_id(row[0]).get_model(row[1]).node
 			if not node.has_meta(RegimentTray.MEMBER_META):
-				if om != null and om.has_method("on_authoritative_move_networked") \
-						and node.has_meta("network_id"):
-					om.on_authoritative_move_networked(
-						int(node.get_meta("network_id")), node, row[3], sender
-					)
+				if om != null and node.has_meta("network_id"):
+					om.note_accepted_pose(int(node.get_meta("network_id")), node, row[3], null, sender)
 				node.global_position = row[3]
 	sync_unit_property(unit_id, "reanimated_round", round_no)
 	sync_unit_property(unit_id, "activation_started_round", round_no)
@@ -1835,17 +1832,12 @@ func sync_regiment_pose(unit_id: String, tray_pos: Vector3, tray_yaw: float, mem
 	regiment.tray.path_preview = {}
 	var sender := _get_sender()
 	var om := _object_manager()
-	if om != null and om.has_method("on_authoritative_move_networked"):
-		var moved: Array = [regiment.tray]
+	if om != null:
+		if regiment.tray.has_meta("network_id"):
+			om.note_accepted_pose(int(regiment.tray.get_meta("network_id")), regiment.tray, tray_pos, tray_yaw, sender)
 		for child in regiment.tray.get_children():
-			if child is Node3D and child.has_meta(RegimentTray.MEMBER_META) \
-					and child.has_meta("network_id"):
-				moved.append(child)
-		for node: Node3D in moved:
-			if node.has_meta("network_id"):
-				om.on_authoritative_move_networked(
-					int(node.get_meta("network_id")), node, node.global_position, sender
-				)
+			if child is Node3D and child.has_meta(RegimentTray.MEMBER_META) and child.has_meta("network_id"):
+				om.note_accepted_pose(int(child.get_meta("network_id")), child, child.global_position, null, sender)
 
 
 ## RPC: Sync a regiment's pooled-wound counter (AoF:R). The peer recomputes each
@@ -2036,23 +2028,30 @@ func rotate_object_networked(object_id: int, rot_y: float) -> void:
 
 
 ## RPC: Rotate multiple objects in one message. Format: [id, rot_y, id, rot_y, ...]
+## `preview`: held turn while R or a drag is still active (default false: older peers send accepted turns).
 @rpc("any_peer", "call_remote", "unreliable_ordered")
-func rotate_objects_batch_networked(batch: Array) -> void:
-	var om := get_node_or_null("/root/Main/ObjectManager")
+func rotate_objects_batch_networked(batch: Array, preview := false) -> void:
+	var om := _object_manager()
 	if not om:
 		return
 	var id_to_node: Dictionary = om.pieces_by_number()
-	var from_guest := _get_sender() > HOST_PEER_ID
+	var sender := _get_sender()
+	var from_guest := sender > HOST_PEER_ID
 	var i := 0
 	while i + 1 < batch.size():
 		var obj_id := int(batch[i])
 		var node: Node3D = id_to_node.get(obj_id)
 		var late := _overtaken(node)
 		# A sort that leaves the facing alone leaves it alone at the sender's table too: there this turn stands.
-		if node and not (from_guest and UnitUtils.is_terrain(node)) and not (late and om.sort_turns(node)):
-			if not late and om.has_method("end_glide"):
-				om.end_glide(node)
-			node.rotation.y = float(batch[i + 1])
+		if node and not (from_guest and UnitUtils.is_terrain(node)) and not (late and (preview or om.sort_turns(node))):
+			var rot := float(batch[i + 1])
+			if preview:
+				om.note_move_preview(obj_id, node, sender)
+			else:
+				if not late and om.has_method("end_glide"):
+					om.end_glide(node)
+				om.note_accepted_pose(obj_id, node, null, rot, sender)
+			node.rotation.y = rot
 		i += 2
 
 
@@ -2125,7 +2124,7 @@ func broadcast_regiment_frontage(unit_id: String, new_frontage: int) -> void:
 func broadcast_regiment_pose(unit_id: String, tray_pos: Vector3, tray_yaw: float, members: Array) -> void:
 	if is_multiplayer_active() and not unit_id.is_empty():
 		var om := _object_manager()
-		if om != null and om.has_method("note_local_authoritative_move") and army_manager != null:
+		if om != null and army_manager != null:
 			var regiment = army_manager.regiments.get(unit_id)
 			if regiment != null and is_instance_valid(regiment.tray):
 				var tray: RegimentTray = regiment.tray
@@ -2134,22 +2133,14 @@ func broadcast_regiment_pose(unit_id: String, tray_pos: Vector3, tray_yaw: float
 					if child is Node3D and child.has_meta("network_id"):
 						by_id[int(child.get_meta("network_id"))] = child
 				var place := Transform3D(Basis(Vector3.UP, tray_yaw), tray_pos)
-				var batch: Array = []
 				if tray.has_meta("network_id"):
-					batch.append_array([
-						int(tray.get_meta("network_id")),
-						tray_pos.x, tray_pos.y, tray_pos.z
-					])
+					om.note_accepted_pose(int(tray.get_meta("network_id")), tray, tray_pos, tray_yaw, -1)
 				for i in range(0, members.size() - 2, 3):
 					var id := int(members[i])
 					var child: Node3D = by_id.get(id)
 					if child != null:
-						var at: Vector3 = place * Vector3(
-							float(members[i + 1]), child.position.y, float(members[i + 2])
-						)
-						batch.append_array([id, at.x, at.y, at.z])
-				if not batch.is_empty():
-					om.note_local_authoritative_move(batch)
+						var at: Vector3 = place * Vector3(float(members[i + 1]), child.position.y, float(members[i + 2]))
+						om.note_accepted_pose(id, child, at, null, -1)
 		_remote_call("sync_regiment_pose", [unit_id, tray_pos, tray_yaw, members], 0)
 
 
@@ -2273,16 +2264,34 @@ func broadcast_rotation(object_id: int, rot_y: float) -> void:
 		return
 	if not _validate_rpc_ready("broadcast_rotation"):
 		return
+	var om := _object_manager()
+	if om != null and om.is_holding_piece(object_id):
+		_remote_call("rotate_objects_batch_networked", [[object_id, rot_y], true], 0)
+		return
+	if om != null:
+		om.note_accepted_pose(object_id, null, null, rot_y, -1)
 	_remote_call("rotate_object_networked", [object_id, rot_y], 0)
 
 
-## Broadcast multiple object rotations in a single RPC
+## Broadcast multiple object rotations in a single RPC. Pieces currently held in a drag or live
+## turn on this table go out as preview turns; all others go out as accepted turns.
 func broadcast_rotation_batch(batch: Array) -> void:
 	if not is_multiplayer_active():
 		return
 	if not _validate_rpc_ready("broadcast_rotation_batch"):
 		return
-	_remote_call("rotate_objects_batch_networked", [batch], 0)
+	var om := _object_manager()
+	var parts: Array = [[], []]   # accepted, preview
+	for i in range(0, batch.size() - 1, 2):
+		var id := int(batch[i])
+		parts[int(om != null and om.is_holding_piece(id))].append_array([id, float(batch[i + 1])])
+	if not (parts[0] as Array).is_empty():
+		if om != null:
+			for i in range(0, (parts[0] as Array).size() - 1, 2):
+				om.note_accepted_pose(int(parts[0][i]), null, null, float(parts[0][i + 1]), -1)
+		_remote_call("rotate_objects_batch_networked", [parts[0]], 0)
+	if not (parts[1] as Array).is_empty():
+		_remote_call("rotate_objects_batch_networked", [parts[1], true], 0)
 
 
 # ===== Player Presence Synchronization =====
