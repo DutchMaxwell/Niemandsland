@@ -702,8 +702,8 @@ func test_the_computers_unit_rests_with_its_hero(timeout := 120000) -> void:
 		.is_equal([[false, false, false, false, 0]])
 
 
-## A new activation starts clean on the unit and on its Hero: the shot, the start, the Reanimation, the rolled inches and the Mark of
-## the first one are forgotten. That they moved stays, for the rules that ask for it (Shrouded, Entrenched) speak of the round.
+## A new activation starts clean on the unit and on its Hero: the shot, the start, the Reanimation, the rolled inches, the landing and the
+## Mark of the first one are forgotten. That they moved stays, for the rules that ask for it (Shrouded, Entrenched) speak of the round.
 @warning_ignore("unused_parameter")
 func test_nothing_of_the_first_activation_stays_on_the_hero(who: String, test_parameters := [["player"], ["computer"], ["guest"]]) -> void:
 	if who == "guest":
@@ -717,7 +717,7 @@ func test_nothing_of_the_first_activation_stays_on_the_hero(who: String, test_pa
 	var hero := _carrier(pid, "Inquisitor", P1_LINE + Vector3(0.0, 0.0, 0.05))
 	EquipmentDistributor.attach_hero_to_unit(hero, unit)
 	_unit(3 - pid, "Grenzer", P2_LINE).is_activated = who == "computer"
-	var gone := ["shot_round", "activation_started_round", "reanimated_round", "bounding_roll"]
+	var gone := ["shot_round", "activation_started_round", "reanimated_round", "bounding_roll", "start_landing_round"]
 	if who != "guest":
 		gone.append("vs_mark_round")   # the host sends this one by itself
 	for u: GameUnit in [unit, hero]:

@@ -376,6 +376,26 @@ func start(gu: GameUnit) -> bool:
 	return await E2EBoot.start_activation(main, gu)
 
 
+## `start`, and the ring for a landing before the move, if one comes up, answered with a landing `dx_in` inches along x. True: one came up.
+func start_and_land(gu: GameUnit, dx_in: float) -> bool:
+	var ring := {"came": false, "over": false}
+	_land_when_asked(ring, dx_in)
+	await start(gu)
+	await runner.simulate_frames(2)
+	ring["over"] = true
+	return ring["came"]
+
+
+func _land_when_asked(ring: Dictionary, dx_in: float) -> void:
+	while not ring["came"] and not ring["over"] and is_instance_valid(main):
+		var ghost := main.get_node_or_null("TeleportLanding") as PlacementGhost
+		if ghost != null:
+			ring["came"] = true
+			ghost._cursor += Vector3(dx_in * 0.0254, 0.0, 0.0)
+			ghost._finish(ghost.is_valid_now())
+		await _tree.process_frame
+
+
 ## The computer's Coordinate offer for `bearer`, as its activation asks it.
 func coordinate_ai(bearer: GameUnit) -> void:
 	await main._solo_try_coordinate_ai(bearer)

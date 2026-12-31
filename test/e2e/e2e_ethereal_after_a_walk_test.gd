@@ -194,3 +194,78 @@ func test_a_start_ends_when_its_landing_is_cut_short() -> void:
 	SoloHarness.press_deploy_ui_button.call_deferred(_t.main, "Later")
 	assert_bool(await _t.start(u)).is_true()
 	assert_bool(CoreActivation.session_open(u.unit_id)).is_true()
+
+
+## Saves this table, opens the file and answers the unit called Phantoms in it.
+func _saved_and_opened() -> GameUnit:
+	var path := "user://a_landing_at_the_start.nml"
+	assert_int(_t.main.save_manager.save_game(path)).is_equal(OK)
+	assert_int(await _t.main.save_manager.load_game(path)).is_equal(OK)
+	DirAccess.remove_absolute(path)
+	await _t.runner.simulate_frames(5)
+	for u: GameUnit in _t.main.opr_army_manager.get_all_game_units():
+		if u.get_name() == "Phantoms":
+			return u
+	return null
+
+
+## Phantoms of an imported list, 20 in left of the middle of the table, and a foe far away.
+func _imported_phantoms(seat: String) -> GameUnit:
+	_t = await SkirmishTable.boot(self, seat)
+	for row: Array in [[1, "Phantoms", -20.0], [2, "Corsairs", 20.0]]:
+		await _t.import_data({"id": "l%d" % row[0], "name": row[1], "gameSystem": "aof", "specialRules": [], "units": [{"id": "u%d" % row[0],
+			"selectionId": "s%d" % row[0], "name": row[1], "size": 1, "cost": 50, "quality": 4, "defense": 4, "rules": [], "items": [], "upgrades": [],
+			"selectedUpgrades": [], "weapons": [], "loadout": []}]}, row[0])
+	_t.main.opr_army_manager.game_phase = OPRArmyManager.GamePhase.PLAYING
+	var mine: GameUnit
+	for u: GameUnit in _t.main.opr_army_manager.get_all_game_units():
+		var left: bool = u.get_name() == "Phantoms"
+		var node: Node3D = u.models[0].node
+		node.global_position = Vector3((-20.0 if left else 20.0) * INCH, node.global_position.y, 0.0)
+		if left:
+			mine = u
+	mine.unit_properties.merge(ETHEREAL.duplicate(true), true)
+	await _t.runner.simulate_frames(3)
+	return mine
+
+
+## The unit has landed 3 in further on: it is not asked again, it still pays with its movement, and the log says so once.
+func _assert_landed_once(u: GameUnit) -> void:
+	assert_bool(await _t.start_and_land(u, 3.0)).override_failure_message("a second landing:\n" + "\n".join(_t.lines)).is_false()
+	assert_bool(CoreActivation.session_open(u.unit_id)).override_failure_message("\n".join(_t.lines)).is_true()
+	assert_float(u.models[0].node.global_position.x / INCH).is_equal_approx(-17.0, 0.01)
+	assert_dict(CoreActivation.bands(_t.main, u)).is_equal({"advance": 0.0, "rush": 6.0, "charge": 6.0})
+	assert_int(_t.count("Ethereal: Phantoms has landed in this activation already")).is_equal(1)
+
+
+## AoF core rules 3.6.1, Ethereal: once per activation. A unit lands as its activation begins and the game is saved: the file holds it where it
+## landed. Whoever opens that file goes on with this activation, in a game that has counted other activations meanwhile. In the next
+## round it is asked again.
+func test_a_landing_at_the_start_counts_after_a_load(seat: String, test_parameters := [["S"], ["H"]]) -> void:
+	var u := await _imported_phantoms(seat)
+	assert_bool(await _t.start_and_land(u, 3.0)).override_failure_message("fixture: no ring:\n" + "\n".join(_t.lines)).is_true()
+	var counted: int = AiActRecorder.activation_serial
+	AiActRecorder.activation_serial += 5
+	u = await _saved_and_opened()
+	await _assert_landed_once(u)
+	CoreActivation.close_session(_t.main, u.unit_id)
+	_t.main.opr_army_manager.current_round += 1
+	assert_bool(await _t.start_and_land(u, 3.0)).override_failure_message("not asked in the next round:\n" + "\n".join(_t.lines)).is_true()
+	AiActRecorder.activation_serial = counted
+
+
+## A guest's unit lands as its activation begins. The host knows it from the guest's messages alone, and saves: the same.
+func test_the_hosts_file_knows_a_guests_landing() -> void:
+	var u := await _imported_phantoms("O")
+	_t.net.is_host = false
+	assert_bool(await _t.start_and_land(u, 3.0)).override_failure_message("fixture: no ring:\n" + "\n".join(_t.lines)).is_true()
+	_t.main.save_manager.note_activation_end()   # this table is the host's from here on: it has no activation of its own
+	for key: String in ["teleport_used_this_activation", "teleport_activation", "teleport_to"]:
+		u.unit_properties.erase(key)
+	var sent: Array = bytes_to_var(var_to_bytes(_t.net.wire))
+	_t.net.replay_on_host(u, ["start_landing_round", "activation_started_round"])
+	for f: Dictionary in sent:
+		if str(f["t"]) == "activation_start":
+			CoreActivation.on_start_told(_t.main, f["p"], 1)
+	assert_dict(CoreActivation.told_start(1)).override_failure_message("fixture: the host knows of no start").is_not_empty()
+	await _assert_landed_once(await _saved_and_opened())

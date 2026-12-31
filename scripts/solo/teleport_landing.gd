@@ -25,6 +25,7 @@ static func offer(main, unit: GameUnit, tape: Array = [], session: Dictionary = 
 		return false
 	if early:
 		if rule != "Ethereal" or not CoreActivation.is_core_unit(main, unit): return false
+		if _has_landed(main, unit): return false
 	elif unit.unit_properties.get("teleport_used_this_activation", false): return false
 	var mode := AiDecision.Action.HOLD if early else int(tape[-1].kind)
 	var pick := {"spots": {}, "early": early}
@@ -67,11 +68,23 @@ static func offer(main, unit: GameUnit, tape: Array = [], session: Dictionary = 
 	if early:   # Open the movement session at the landing, with the reduced bands.
 		sc._apply_model_positions(models, positions)
 		main._solo_stamp_teleport(unit, pick.to)
+		main._sync_unit_property(unit, "start_landing_round", main.opr_army_manager.current_round)
 		main._log_rule_event(BattleLog.Category.MOVEMENT, "%s: %s lands before moving." % [rule, unit.get_name()])
 	else:
 		for i in models.size():
 			pick.spots[int(models[i].node.get_meta("network_id", 0))] = pick.to + shape[i].off
 		attach(session, tape)
+	return true
+
+
+## This activation has begun before (a load, a lost connection, a mark taken back) and stands where it landed: there is no second landing,
+## and the first one is paid for with the movement, as before.
+static func _has_landed(main, unit: GameUnit) -> bool:
+	if unit.unit_properties.get("start_landing_round") != main.opr_army_manager.current_round:
+		return false
+	var at: Vector3 = main.solo_controller.unit_centre(unit)
+	main._solo_stamp_teleport(unit, Vector2(at.x, at.z))
+	main._log_rule_event(BattleLog.Category.MOVEMENT, "Ethereal: %s has landed in this activation already, and moves less for it." % unit.get_name())
 	return true
 
 
