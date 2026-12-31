@@ -81,7 +81,12 @@ func _stand(unit: GameUnit, column: int, z_sign: float) -> void:
 
 ## A guided deployment against the computer, started: the armies on the trays, the side picked.
 func _start_the_guide(winner_is_ai: bool, mission := "", custom_zones := false) -> void:
-	var roll := Facade.new(_main)
+	await _arm_the_table(custom_zones)
+	await _pick_the_side(winner_is_ai, mission)
+
+
+## Both practice armies on the trays, the computer playing the second.
+func _arm_the_table(custom_zones := false) -> void:
 	_main.table.setup_table(Vector2(6, 4))
 	for pid in [1, 2]:
 		await _spawn_practice(pid)
@@ -90,6 +95,10 @@ func _start_the_guide(winner_is_ai: bool, mission := "", custom_zones := false) 
 	SoloHarness.fast(_main)
 	if custom_zones:
 		_draw_triangles()
+
+
+func _pick_the_side(winner_is_ai: bool, mission := "") -> void:
+	var roll := Facade.new(_main)
 	await roll.press_start_deployment()
 	if not mission.is_empty():
 		SoloController.mission_roles = {"attacker": 2, "defender": 1} if winner_is_ai else {"attacker": 1, "defender": 2}

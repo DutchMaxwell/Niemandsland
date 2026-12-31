@@ -13,6 +13,17 @@ func _computer_spots() -> Dictionary:
 	return out
 
 
+## The player's next unit that still waits on its tray.
+func _human_drop_next() -> void:
+	var half: Vector2 = _main.table.table_size * 0.3048 / 2.0
+	var units: Array = _main.opr_army_manager.get_game_units_for_player(1)
+	for i in units.size():
+		var at := (units[i] as GameUnit).models[0].node.global_position as Vector3
+		if (absf(at.x) > half.x or absf(at.z) > half.y) and not (units[i] as GameUnit).is_attached():
+			await _human_drop(i)
+			return
+
+
 ## One drop of the player in the guide: the unit of `column` stands on its side and is handed over.
 func _human_drop(column: int) -> void:
 	var side := 1.0 if SoloController.ai_deploy_edge == "neg_z" else -1.0
@@ -47,18 +58,73 @@ func test_a_deployment_half_done_goes_on_after_a_load(winner_is_ai: bool, test_p
 	assert_dict(_computer_spots()).override_failure_message("the next drop").is_equal(without_the_save)
 
 
-func test_a_queued_unit_that_is_gone_is_skipped_with_a_line() -> void:
+## The queue the file carries, for the ids it names.
+func _saved_queue(path: String) -> Dictionary:
+	return (JSON.parse_string(FileAccess.get_file_as_string(path)) as Dictionary)["setup"]["queue"]
+
+
+func _queued_ids(queue: Dictionary) -> Array:
+	return (queue["main"] as Array).map(func(i: float) -> String: return queue["all"][int(i)])
+
+
+## The file only orders the queue: who is still to be set up is what the loaded table says.
+func test_the_table_decides_who_is_still_to_drop(how: String, test_parameters := [["gone"], ["dead"], ["aboard"], ["twice"]]) -> void:
 	await _start_the_guide(false)
 	await _human_drop(0)
 	var pending := SoloHarness.controller(_main).deploy_pending()
+	_save(SAVE)
+	var queued := _queued_ids(_saved_queue(SAVE))
+	var next: GameUnit = _main.opr_army_manager.get_game_unit_by_id(queued[0])
+	if how == "dead":
+		for model: ModelInstance in next.models:
+			model.is_alive = false
+	elif how == "aboard":
+		next.unit_properties["embarked_in"] = queued[1]
 	_save(SAVE, func(state: Dictionary) -> void:
 		var queue: Dictionary = state["setup"]["queue"]
-		queue["all"][int(queue["main"][0])] = "gone")
+		if how == "gone":
+			queue["all"][int(queue["main"][0])] = "gone"
+		elif how == "twice":
+			queue["main"][1] = queue["main"][0])
 	await Sides.clear_table(_main)
 	await _open(SAVE)
 	await get_tree().create_timer(OPRArmyManager.TRAY_DROP_DURATION + 0.3).timeout
-	assert_int(SoloHarness.controller(_main).deploy_pending()).is_equal(pending - 1)
-	assert_int(_log_count("it is skipped")).is_equal(1)
+	var still := pending if how == "twice" else pending - 1
+	assert_int(SoloHarness.controller(_main).deploy_pending()).is_equal(still)
+	assert_int(_log_count("it is skipped")).is_equal(0 if how == "twice" else 1)
+	_save(NEXT)   # the next save holds the same queue, each unit once
+	var again := _queued_ids(_saved_queue(NEXT))
+	assert_int(again.size()).is_equal(still)
+	for id: String in queued.slice(1):
+		assert_int(again.count(id)).is_equal(1)
+
+
+## Attack and Defend, the computer attacks: its Scout of the Scout stage lands in the zone the running phase left live.
+func test_a_computer_scout_after_the_phases_lands_as_without_the_save() -> void:
+	await _arm_the_table()
+	for pid: int in [1, 2]:
+		var own: Array = _main.opr_army_manager.get_game_units_for_player(pid).filter(func(u: GameUnit) -> bool: return not u.is_attached())
+		for unit: GameUnit in own.slice(own.size() - pid):   # one Scout of the player's, two of the computer's
+			unit.unit_properties["special_rules"] = ["Scout"]
+			for model: ModelInstance in unit.models:
+				model.properties["special_rules"] = ["Scout"]
+	await _pick_the_side(true, "ambush")
+	for i in 8:
+		if Facade.new(_main).solo_phase() != "scout":
+			await _human_drop_next()
+	assert_str(Facade.new(_main).solo_phase()).is_equal("scout")
+	assert_int(SoloHarness.controller(_main).deploy_scouts_pending()).is_greater(0)
+	_save(SAVE)
+	var placed := _computer_spots()
+	await _human_drop_next()
+	var without_the_save := _computer_spots()
+	assert_int(without_the_save.size()).is_greater(placed.size())
+
+	await Sides.clear_table(_main)
+	await _open(SAVE)
+	await get_tree().create_timer(OPRArmyManager.TRAY_DROP_DURATION + 0.3).timeout
+	await _human_drop_next()
+	assert_dict(_computer_spots()).override_failure_message("the Scout's spot").is_equal(without_the_save)
 
 
 ## A computer drop is one call, so the drop's log line is the first moment anything else can run.
