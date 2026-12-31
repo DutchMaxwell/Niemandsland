@@ -8,15 +8,21 @@ extends RefCounted
 ## With `at` that one spot is judged, without it the core looks for the first that fits. {} = `unit` is no block.
 static func ask(main, unit: GameUnit, transport: GameUnit, yaw: float, at := Vector2.INF) -> Dictionary:
 	var q := query(main, unit, transport, yaw, at)
-	if q.is_empty():
-		return {}
+	return {} if q.is_empty() else judge(q, board_of(main))
+
+
+static func board_of(main) -> Variant:
+	return AiActRecorder.terrain_line_of(main.terrain_overlay) if main.terrain_overlay != null else null
+
+
+## The core's answer to `query`, which it carries: the seats and the front belong to the spot.
+static func judge(q: Dictionary, board: Variant) -> Dictionary:
 	var core: Object = CoreActivation.rules_core()
-	var res: Dictionary = core.call("regiment_exit", JSON.stringify(q, "", false, true),
-		AiActRecorder.terrain_line_of(main.terrain_overlay) if main.terrain_overlay != null else null)
+	var res: Dictionary = core.call("regiment_exit", JSON.stringify(q, "", false, true), board)
 	if not res.has("fits"):
 		push_error("NmlCore.regiment_exit refused the query: %s" % str(core.call("last_error")))
 		return {}
-	return res.merged({"slots": q["slots"]})
+	return res.merged({"query": q})
 
 
 ## Does `unit` leave a transport as one ranked block? The Hero of a fallen block has no ranks left and gets out as a loose model.
@@ -53,7 +59,7 @@ static func no_room(main, unit: GameUnit, transport: GameUnit, toward := Vector3
 	return true
 
 
-## Where `unit`'s block could stand beside `transport`: the core's answer with the "yaw" of its front, {} without room. The rules
+## Where `unit`'s block could stand beside `transport`: the core's answer (`judge`), {} without room. The rules
 ## leave the front after an exit open: the computer looks `toward` its enemy first, then comes the front the tray has, then a
 ## quarter turn.
 static func first_spot(main, unit: GameUnit, transport: GameUnit, toward := Vector3.INF) -> Dictionary:
@@ -67,7 +73,7 @@ static func first_spot(main, unit: GameUnit, transport: GameUnit, toward := Vect
 	for front: float in fronts:
 		var reply := ask(main, unit, transport, front)
 		if reply.get("fits", false):
-			return reply.merged({"yaw": front})
+			return reply
 	return {}
 
 
@@ -75,12 +81,15 @@ static func first_spot(main, unit: GameUnit, transport: GameUnit, toward := Vect
 ## room anywhere, nothing moves.
 static func stand(main, unit: GameUnit, transport: GameUnit, toward := Vector3.INF) -> Array:
 	var spot := first_spot(main, unit, transport, toward)
-	if spot.is_empty():
-		return []
+	return [] if spot.is_empty() else put(main, unit, transport, spot)
+
+
+## Stands `unit`'s block at the `spot` the core has judged, and gives the places of its models back.
+static func put(main, unit: GameUnit, transport: GameUnit, spot: Dictionary) -> Array:
 	var tray := main.opr_army_manager.regiments[unit.unit_id].tray as RegimentTray
-	tray.global_rotation.y = spot["yaw"]
+	tray.global_rotation.y = spot["query"]["yaw"]
 	tray.global_position = Vector3(spot["at"].x, carrier_place(transport).y, spot["at"].y)
-	return (spot["slots"] as Array).map(func(s: Array) -> Vector3: return tray.to_global(Vector3(s[0], 0.0, s[1])))
+	return (spot["query"]["slots"] as Array).map(func(s: Array) -> Vector3: return tray.to_global(Vector3(s[0], 0.0, s[1])))
 
 
 static func query(main, unit: GameUnit, transport: GameUnit, yaw: float, at := Vector2.INF) -> Dictionary:
@@ -94,6 +103,8 @@ static func query(main, unit: GameUnit, transport: GameUnit, yaw: float, at := V
 	var shaped: bool = carrier[4] > 0.0   # an oval or a square base has its own half width and depth
 	var tray := block.tray as RegimentTray
 	var host := RegimentTray.collect_members(unit)
+	if host.footprints.is_empty():   # its last living model has gone: no block any more
+		return {}
 	var riders := PackedVector2Array()
 	for hero: GameUnit in unit.get_attached_heroes():
 		riders.append_array(PackedVector2Array(RegimentTray.collect_members(hero).footprints))
