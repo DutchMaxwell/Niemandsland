@@ -6353,10 +6353,12 @@ fn roll_retreating_strike(statics: &[UnitStatic], next: &mut State, (si, ti): (u
     credit_wipe(statics, next, si, ti, target_alive_before, seams, shot, tray);
 }
 /// The battle-log lines a solved move brings along (`MoveNotes::lines`: a regiment block's pivot), in both logs.
-pub(crate) fn say_move_lines(lines: Vec<String>, side: i64, tray: &mut Tray, shot: &mut ShootResult) {
-    for text in lines {
+pub(crate) fn say_move_lines(lines: Vec<(&'static str, String)>, side: i64, tray: &mut Tray, shot: &mut ShootResult, rules_epoch: u32) {
+    let new_ids = rule_on(rules_epoch, crate::acts::PENDING_EPOCH_LOG_LINES);
+    for (rule, text) in lines {
+        let rule = if new_ids { rule } else { "pivot" };
         shot.log.push(text.clone());
-        tray.say(|| LogLine { rule: "pivot", category: Category::Movement, side, detail: None, text });
+        tray.say(|| LogLine { rule, category: Category::Movement, side, detail: None, text });
     }
 }
 /// `tray_hit_and_run_said` for a caller that logs no line of the move itself (`hit_and_run_step`, the table's own door): `None` = no
@@ -6667,7 +6669,7 @@ fn tray_dash(
         }
         tray.say(|| LogLine { rule: "dash", category: Category::Movement, side: next.player[si], detail: None, text: line.clone() });
         shot.log.push(line);
-        say_move_lines(said, next.player[si], tray, shot);
+        say_move_lines(said, next.player[si], tray, shot, seams.rules_epoch);
     }
     Some((spec.name.clone(), reach_in, owes))
 }
@@ -6801,7 +6803,7 @@ fn owner_retreat(statics: &[UnitStatic], next: &mut State, (si, unit): (usize, u
         shot.log.push(text.clone());
         tray.say(|| LogLine { rule: "hit_and_run", category: Category::Movement, side: next.player[ti], detail: None, text });
     }
-    say_move_lines(passed, next.player[ti], tray, shot);
+    say_move_lines(passed, next.player[ti], tray, shot, seams.rules_epoch);
     late_move::take(statics, next, unit, dice, Cover::Board(t), seams, tray, shot);
     if strike && standing_member(next, unit, seams).is_some() { owner_strike(statics, next, unit, seams, tray, shot, moved); }
     true
@@ -6908,7 +6910,7 @@ fn step_after_melee(statics: &[UnitStatic], next: &mut State, (si, ti): (usize, 
     let stepped = tag == "hit_and_run";
     shot.log.push(text.clone());
     tray.say(|| LogLine { rule: tag, category: Category::Movement, side: next.player[ti], detail: None, text });
-    say_move_lines(said.lines, next.player[ti], tray, shot);
+    say_move_lines(said.lines, next.player[ti], tray, shot, seams.rules_epoch);
     late_move::take(statics, next, ti, said.dice, cover, seams, tray, shot);
     if stepped {
         tray_retreating_strike(statics, next, ti, seams, tray, shot);
@@ -12471,33 +12473,78 @@ fn command_lender(state: &State, i: usize, rule: &str, epoch: u32) -> Option<usi
     Some(lenders.find(|&k| !fallen(k)).unwrap_or(first))
 }
 
+/// The climb line: below the new epoch the acting unit's name, from it who actually climbed (both names if both did).
+fn climb_line(statics: &[UnitStatic], state: &State, land: &crate::mv::step::Landing, acting: usize, rules_epoch: u32) -> String {
+    if !rule_on(rules_epoch, crate::acts::PENDING_EPOCH_LOG_LINES) {
+        return format!("Terrain: {} climbs onto terrain (+{:.1}\" of its move)", statics[acting].name, land.climb_in);
+    }
+    let mut names: Vec<&str> = Vec::new();
+    for (m, &climb) in land.movers.iter().zip(land.climbs.iter()) {
+        if climb > 0.0 {
+            let name = statics[state.roster.profile[m.unit]].name.as_str();
+            if !names.contains(&name) { names.push(name); }
+        }
+    }
+    if names.is_empty() { names.push(statics[acting].name.as_str()); }
+    if names.len() == 1 {
+        format!("Terrain: {} climbs onto terrain (+{:.1}\" of its move)", names[0], land.climb_in)
+    } else {
+        format!("Terrain: {} climb onto terrain (+{:.1}\" of its move)", names.join(" and "), land.climb_in)
+    }
+}
+
 /// Ruling D17 for the Musician (AoF: Skirmish p.13, `EPOCH_103_COMMAND_BANNER`): the +1 in on move actions lives with
 /// the bearer. The unit's own Musician inch already rides its recorded bands, so a killed bearer takes it back (-1); a unit
 /// a friendly living bearer's Musician unit picked gets +1. The line says which, or `None` when nothing changes.
-pub(crate) fn command_musician_in(statics: &[UnitStatic], state: &State, i: usize, kind: i64, rules_epoch: u32) -> (f64, Option<String>) {
+enum MusicianIn {
+    None,
+    OwnPlain,
+    OwnOverlap,
+    OwnDead,
+    LenderDead(usize),
+    Lender(usize),
+}
+
+fn musician_in_case(state: &State, i: usize, kind: i64, rules_epoch: u32) -> (f64, MusicianIn) {
     if !rule_on(rules_epoch, crate::acts::EPOCH_103_COMMAND_BANNER) || !matches!(kind, ADVANCE | RUSH | CHARGE) {
-        return (0.0, None);
+        return (0.0, MusicianIn::None);
     }
-    let name = |u: usize| statics.get(state.roster.profile[u]).map_or("", |us| us.name.as_str());
     let own = command_rule(state, i, "Musician", rules_epoch);
     let lender = command_lender(state, i, "Musician", rules_epoch);
     let fallen = |k: usize| musician_dead(state, k, rules_epoch) || state.alive[k] == 0;
     // In Firefight a second Musician can replace the inch already in the bands, never add another.
     let overlap = own && lender.is_some() && !state.book(i).one_command_upgrade_each;
     if overlap && !fallen(i) {
-        return (0.0, Some(format!("Musician: {} moves +1\"", name(i))));
+        return (0.0, MusicianIn::OwnOverlap);
     }
     let replacement = overlap && lender.is_some_and(|k| !fallen(k));
     if own && musician_dead(state, i, rules_epoch) && !replacement {
-        return (-MUSICIAN_MOVE_IN, Some(format!("Musician: {}'s bearer (the last model carries it - no per-model data) is dead - no +1\" move", name(i))));
+        return (-MUSICIAN_MOVE_IN, MusicianIn::OwnDead);
     }
     match lender {
-        Some(k) if fallen(k) =>
-            (0.0, Some(format!("Musician (from {}): its bearer is dead - {} gets no +1\" move", name(k), name(i)))),
-        Some(k) => (if replacement { 0.0 } else { MUSICIAN_MOVE_IN },
-            Some(format!("Musician (from {}, the last model carries it - no per-model data): {} moves +1\"", name(k), name(i)))),
-        None => (0.0, None),
+        Some(k) if fallen(k) => (0.0, MusicianIn::LenderDead(k)),
+        Some(k) => (if replacement { 0.0 } else { MUSICIAN_MOVE_IN }, MusicianIn::Lender(k)),
+        None if own && rule_on(rules_epoch, crate::acts::PENDING_EPOCH_LOG_LINES) => (0.0, MusicianIn::OwnPlain),
+        None => (0.0, MusicianIn::None),
     }
+}
+
+/// The Musician's move inch for a simulated move, without building a battle-log sentence.
+pub(crate) fn command_musician_in_number(state: &State, i: usize, kind: i64, rules_epoch: u32) -> f64 {
+    musician_in_case(state, i, kind, rules_epoch).0
+}
+
+pub(crate) fn command_musician_in(statics: &[UnitStatic], state: &State, i: usize, kind: i64, rules_epoch: u32) -> (f64, Option<String>) {
+    let (number, case) = musician_in_case(state, i, kind, rules_epoch);
+    let name = |u: usize| statics.get(state.roster.profile[u]).map_or("", |us| us.name.as_str());
+    let line = match case {
+        MusicianIn::None => None,
+        MusicianIn::OwnPlain | MusicianIn::OwnOverlap => Some(format!("Musician: {} moves +1\"", name(i))),
+        MusicianIn::OwnDead => Some(format!("Musician: {}'s bearer (the last model carries it - no per-model data) is dead - no +1\" move", name(i))),
+        MusicianIn::LenderDead(k) => Some(format!("Musician (from {}): its bearer is dead - {} gets no +1\" move", name(k), name(i))),
+        MusicianIn::Lender(k) => Some(format!("Musician (from {}, the last model carries it - no per-model data): {} moves +1\"", name(k), name(i))),
+    };
+    (number, line)
 }
 
 /// The AoF: Skirmish Musician's inch on move actions (its rules-map entry's `move_bonus_in`, which the recorded bands carry).
@@ -14459,7 +14506,7 @@ pub(crate) fn tray_cast(statics: &[UnitStatic], state: &mut State, si: usize, c:
         }
     }
     if let Some(b) = crate::caster_group::bearer(state, ci, seams.rules_epoch) {
-        tray.caster_next(b);
+        tray.caster_next(b, crate::caster_group::supplied_model_number(state, ci, b));
     }
     tray.owner_next(Some(ci));
     let faces = tray.roll(1);
@@ -17198,7 +17245,7 @@ fn consolidate_after_melee(next: &mut State, statics: &[UnitStatic], cover: Cove
             }
         }
         if let Some((tray, shot)) = dice {
-            say_move_lines(land.notes.lines, next.player[winner], tray, shot);
+            say_move_lines(land.notes.lines, next.player[winner], tray, shot, seams.rules_epoch);
             late_move::take(statics, next, winner, n, cover, seams, tray, shot);
             if moved { strike(next, tray, shot); }
         }
@@ -17443,7 +17490,7 @@ pub(crate) fn band_parts(
         _ => 0.0,
     };
     let moving = matches!(kind, ADVANCE | RUSH | CHARGE);
-    let cmd = command_musician_in(statics, next, si, kind, seams.rules_epoch).0
+    let cmd = command_musician_in_number(next, si, kind, seams.rules_epoch)
         + if moving { crate::model_allowance::musician_beside_in(next, si, seams.rules_epoch) } else { 0.0 };
     let mut parts = BandParts { base, bounding: bounding_in, vr: 0.0, gs, feat, buff, grant, rapid_mark, cmd };
     parts.vr = versatile_reach_charge_in(statics, next, si, kind, ci, parts, vr_on, seams.rules_epoch);
@@ -17681,12 +17728,14 @@ fn resolve_with(
             limits.push(next.movement_change(m.unit, m.model, seams.rules_epoch).apply(full, kind));
         }
     }
-    let musician = command_musician_in(statics, &next, si, kind, seams.rules_epoch).1
-        .or_else(|| named(|p| p.cmd).first().map(|&(u, _)| format!("Musician: {} moves +1\"", called(u)))); // another member's (AoF)
-    if let (Some(line), Some((tray, shot))) = (musician, dice.as_mut()) {
-        // ruling D17: the Musician's inch, given, taken back or gone with its bearer
-        say_rule(tray, "musician", state.player[si], || line.clone());
-        shot.log.push(line);
+    if let Some((tray, shot)) = dice.as_mut() {
+        let musician = command_musician_in(statics, &next, si, kind, seams.rules_epoch).1
+            .or_else(|| named(|p| p.cmd).first().map(|&(u, _)| format!("Musician: {} moves +1\"", called(u)))); // another member's (AoF)
+        if let Some(line) = musician {
+            // ruling D17: the Musician's inch, given, taken back or gone with its bearer
+            say_rule(tray, "musician", state.player[si], || line.clone());
+            shot.log.push(line);
+        }
     }
     // Rules 3.6 (G4-H7): a charge on a unit with no living model, host and joined heroes, is void - the table logs
     // "the charge falls short" and moves nothing, so there is no move, no Dangerous test and no fight.
@@ -17869,13 +17918,13 @@ fn resolve_with(
         if moved {
             stamp_moved(&mut next, si, seams.hero_attach, seams.rules_epoch);
         } else if let Some((tray, shot)) = dice.as_mut() {
-            say_move_lines(vec![format!("Hold: {} turns on the spot and holds", statics[pi_s].name)], next.player[si], tray, shot);
+            say_move_lines(vec![("hold", format!("Hold: {} turns on the spot and holds", statics[pi_s].name))], next.player[si], tray, shot, seams.rules_epoch);
         }
         land.place(&mut next);
-        if let Some((tray, shot)) = dice.as_mut() { say_move_lines(land.notes.lines.clone(), next.player[si], tray, shot); }
+        if let Some((tray, shot)) = dice.as_mut() { say_move_lines(land.notes.lines.clone(), next.player[si], tray, shot, seams.rules_epoch); }
         // Rules-must-log (main.gd:1210-1212): a climb names the Terrain rule and the inches it cost.
         if let (true, Some((_, shot))) = (land.climb_in > 0.0, dice.as_mut()) {
-            shot.log.push(format!("Terrain: {} climbs onto terrain (+{:.1}\" of its move)", statics[pi_s].name, land.climb_in));
+            shot.log.push(climb_line(statics, &next, land, pi_s, seams.rules_epoch));
         }
         // D5-2 review fix: the table's own arc only feeds the D5-1 budget
         // gate when `charge_landing` asks for it — otherwise `movement=
@@ -18105,7 +18154,7 @@ fn resolve_with(
                     let moved_to = next.positions[si].clone();
                     tray.land(|| Landing { unit: si, models: Vec::new(), loss_line: false, moved_to, pose: None });
                     tray.owner_next(Some(si));
-                    let n = (h - 1e-6).ceil().max(0.0) as usize;
+                    let n = crate::mv::jump::inches_up(h) as usize;
                     let faces = tray.roll(n);
                     let w = faces.iter().filter(|&&f| f <= 3).count() as i64;
                     let line = format!("Falling: {name} model {} falls {h:.0} in and lands at the foot of the drop ({:.1} in, {:.1} in) - {faces:?}, {w} wound{} on 1-3",
@@ -18132,7 +18181,7 @@ fn resolve_with(
         if let (Some(trails), Cover::Board(t)) = (trails, cover) {
             let land = crate::mv::step::placed_landing(&next, si, t, &trails, band_in, seams.hero_attach, seams.rules_epoch);
             if let (true, Some((_, shot))) = (land.climb_in > 0.0, dice.as_mut()) {
-                shot.log.push(format!("Terrain: {} climbs onto terrain (+{:.1}\" of its move)", statics[pi_s].name, land.climb_in));
+                shot.log.push(climb_line(statics, &next, &land, pi_s, seams.rules_epoch));
             }
             landing = Some(land);
         }
@@ -19813,7 +19862,7 @@ fn resolve_with(
                 if !shot_leg || rule_on(seams.rules_epoch, crate::acts::EPOCH_199_MARK_GRANTS) {
                     tray.say(|| LogLine { rule: "hit_and_run", category: Category::Movement, side: next.player[si], detail: None, text });
                 }
-                say_move_lines(said.lines, next.player[si], tray, shot);
+                say_move_lines(said.lines, next.player[si], tray, shot, seams.rules_epoch);
                 // The wounds of the test name the spots after the step. A melee and a block land theirs by the model's number.
                 if said.pose.is_some() { land_standing(&next, si, said.pose, tray); }
                 if shot_leg && said.dice > 0 && crate::regiment::block(&next, si).is_none() { land_melee_positions(&next, si, tray); }

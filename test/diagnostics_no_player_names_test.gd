@@ -38,7 +38,7 @@ func test_a_leavers_name_stays_out_of_the_report() -> void:
 	probe.network_manager = net
 	var logger := LineLogger.new()
 	OS.add_logger(logger)
-	await probe._on_peer_session_ended(2)
+	await probe._on_peer_session_ended(2, who)
 	OS.remove_logger(logger)
 	assert_array(probe.toasts).override_failure_message("the leave toast lost the name").is_equal(["%s left the table" % who])
 	var printed := "\n".join(logger.lines)

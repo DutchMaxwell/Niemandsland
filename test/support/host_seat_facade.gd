@@ -89,3 +89,16 @@ static func load_file(main: Node, path: String) -> void:
 	await main._on_load_file_selected(path)
 	if is_instance_valid(main):
 		main.child_entered_tree.disconnect(takes_the_first)
+
+
+## A third person's army beside the computer at the first or second seat, from the import list `list`. Older files hold such tables; a
+## new game offers the third seat to the computer only, so it does not come through the import.
+static func third_army(t: SkirmishTable, list: Dictionary) -> void:
+	var client := OPRApiClient.new()
+	var army := client.build_army_offline(list)
+	client.free()
+	army.player_id = 3
+	t.main.opr_army_manager.armies[3] = army
+	await t.main.opr_army_manager.spawn_army(army)
+	t.main.opr_army_manager.settle_spawn_drop()
+	await t.runner.simulate_frames(5)

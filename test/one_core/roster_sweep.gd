@@ -537,7 +537,8 @@ static func _charge_half(main: Node, att_spec: Variant, foe_spec: Variant, seed_
 		# What `compare_charge_dpar1` reads besides: whether the dice tap read this half, the names each side's rolls are owned by,
 		# and every name the two units' rules may be named by in a line.
 		"tapped": dump_dir != "", "owners": {"att": _chain_names(att), "foe": _chain_names(foe)},
-		"rule_names": rule_name_universe([att, foe]), "size": size, "start_slot": start_slot(att),
+		"rule_names": rule_name_universe([att, foe]), "rule_families": rule_families([att, foe]),
+		"size": size, "start_slot": start_slot(att),
 		# #4285 review (item-2 gaps): the rest of the rule-determined state a charge writes - activation flags and the step ledger stamps.
 		"activated": [att.is_activated, foe.is_activated],
 		"ledger": [CoreActivation.step_ledger_of(att), CoreActivation.step_ledger_of(foe)]}
@@ -618,8 +619,9 @@ const DPAR1_PENDING_ILLEGAL := ["enemy_within_1in"]
 ##   faces is unequal only when some die's success differs. Which side rolled first is free; the roll kind is a label.
 ## - state: wounds, alive, Shaken, Fatigue; the melee's outcome (no melee / a draw / which side lost) and which sides rolled a morale test.
 ## - rule names: over every name the two units' rules may be named by (`rule_name_universe`), a name a table line carries and no core
-##   line does is LOG-MISSING; one only the core names is wording (free). The units' own names and every longer rule name are cut out of
-##   the lines first (`_named_in`). Wording and line order are not compared.
+##   line does is LOG-MISSING; one only the core names is wording (free). A primitive name the table says counts as named when the
+##   core names the printed rule the unit carries for it (`rule_families`). The units' own names and every longer rule name are cut out
+##   of the lines first (`_named_in`). Wording and line order are not compared.
 ## - legality: an illegal core end is ILLEGAL-CHOICE whatever the table's end, but for DPAR1_PENDING_ILLEGAL shared with the table.
 ## - the tray RNG after: dice equal but the RNG elsewhere is UNKNOWN (a draw no roll record shows), never equal.
 ## Free (reported, never unequal): positions, wording, line order, roll labels and kinds, roll order across the two sides.
@@ -665,9 +667,21 @@ static func compare_charge_dpar1(table: Dictionary, core: Dictionary) -> Diction
 			add.call("RULE-UNEQUAL", "%s: table %s, core %s" % [k, t_out[k], c_out[k]])
 	var universe: Array = _union(table.get("rule_names", []), core.get("rule_names", []))
 	var strip: Array = _union(_union(_unit_names(table), _unit_names(core)), universe)
+	var families := {}
+	for half in [table, core]:
+		var f: Dictionary = half.get("rule_families", {})
+		for p in f:
+			if not families.has(p):
+				families[p] = []
+			for alias in f[p]:
+				if not (families[p] as Array).has(alias):
+					(families[p] as Array).append(alias)
 	for n in universe:
 		var in_t := _named_in(table["lines"], n, strip)
 		var in_c := _named_in(core["lines"], n, strip)
+		if in_t and not in_c and families.has(n):
+			in_c = (families[n] as Array).any(func(alias: Variant) -> bool:
+				return str(alias) != n and _named_in(core["lines"], str(alias), strip))
 		if in_t and not in_c:
 			add.call("LOG-MISSING", n)
 		elif in_c and not in_t:
@@ -807,10 +821,10 @@ static func _chain_names(gu: GameUnit) -> Array:
 	return out
 
 
-## Every name the rules of `units` (and their joined heroes) may be named by in a battle-log line: each carried rule, its primitive and
-## every rule of the unit's book (its faction's rows and the common rows) on the same primitive (a Knightborn unit's 6+ is said as
-## "Warding", Valiant's share as "Banner").
-static func rule_name_universe(units: Array) -> Array:
+## Every name the rules of `units` (and their joined heroes) may be named by in a battle-log line, each mapped to its primitive (from
+## `_primitive_of`, "" when unknown): each carried rule, its primitive and every rule of the unit's book (its faction's rows and the
+## common rows) on the same primitive (a Knightborn unit's 6+ is said as "Warding", Valiant's share as "Banner").
+static func _rule_names_by_primitive(units: Array) -> Dictionary:
 	var seen := {}
 	for u in units:
 		for gu in [u] + (u as GameUnit).get_attached_heroes():
@@ -823,16 +837,40 @@ static func rule_name_universe(units: Array) -> Array:
 			book.append_array((factions.get(key, {}) as Dictionary).keys())
 			book.append_array((m.get("common", {}) as Dictionary).keys())
 			for n in labels_of(gu):
-				seen[n] = true
 				var p := _primitive_of(system, faction, n)
+				seen[n] = p
 				if p == "":
 					continue
-				seen[p] = true
+				seen[p] = p
 				for other in book:
 					if _primitive_of(system, faction, str(other)) == p:
-						seen[str(other)] = true
-	var out: Array = seen.keys()
+						seen[str(other)] = p
+	return seen
+
+
+## Every name the rules of `units` (and their joined heroes) may be named by in a battle-log line (see `_rule_names_by_primitive`).
+static func rule_name_universe(units: Array) -> Array:
+	var out: Array = _rule_names_by_primitive(units).keys()
 	out.sort()
+	return out
+
+
+## The carried rule names of `units` by their primitive: a primitive name the core logs ("Regeneration") is named by any printed
+## rule the unit carries for it ("Knightborn"). An alias only bridges to its own primitive, never to another alias of the family.
+static func rule_families(units: Array) -> Dictionary:
+	var out := {}
+	for u in units:
+		for gu in [u] + (u as GameUnit).get_attached_heroes():
+			var system := RulesRegistry.system_of_unit(gu)
+			var faction := RulesRegistry.faction_of_unit(gu)
+			for n in labels_of(gu):
+				var p := _primitive_of(system, faction, n)
+				if p == "" or p == n:
+					continue
+				if not out.has(p):
+					out[p] = []
+				if not (out[p] as Array).has(n):
+					(out[p] as Array).append(n)
 	return out
 
 

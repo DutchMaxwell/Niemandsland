@@ -82,6 +82,10 @@ const AI_UNIT_REMOVE_REFUSAL := "NACHTMAHR plays this unit. Its casualties come 
 const AI_UNIT_REINFORCE_REFUSAL := "NACHTMAHR plays this unit. Its Reinforcement is the computer's choice."
 ## AoF:R v3.5.1 p.6 Unit Formations: a player re-forms their own unit.
 const AI_UNIT_FRONTAGE_REFUSAL := "NACHTMAHR plays this unit. It sets its own formation."
+const AI_UNIT_TRANSPORT_REFUSAL := "NACHTMAHR plays this unit. Getting in and out of a transport is the computer's choice."
+
+## The menu's verbs that take a figure off or bring one back.
+const WOUND_VERBS: PackedStringArray = ["revive_fallen", "revive_dead", "revive_unit_dead", "revive_selected", "delete_model", "delete_unit"]
 
 ## Current selection context
 var _current_selection: Array = []
@@ -180,6 +184,7 @@ func initialize(p_object_manager: Node, p_army_manager: OPRArmyManager) -> void:
 		wounds_dialog = WoundsDialog.create_simple()
 		ui_parent.add_child(wounds_dialog)
 		wounds_dialog.wounds_changed.connect(_on_wounds_changed)
+		wounds_dialog.refuses = _wounds_card_refuses
 		wounds_dialog.dialog_closed.connect(_on_wounds_dialog_closed)
 
 	# Create casts dialog
@@ -301,6 +306,7 @@ func open_menu(screen_position: Vector2, selected_objects: Array) -> void:
 				context["disembark_unit"] = emb_ride
 				var emb_items: Array = RadialMenu.create_embarked_model_menu(
 					str(emb_tr.unit_properties.get("name", "transport")), RulesRegistry.system_of_unit(emb_ride))
+				_apply_unit_refusals(emb_ride, emb_items)
 				_apply_foreign_unit_refusal(emb_ride, emb_items)
 				radial_menu.open(screen_position, emb_items, context)
 		return
@@ -407,8 +413,8 @@ func _apply_attack_refusal(unit: GameUnit, items: Array) -> void:
 				item.tooltip = reason
 
 
-## Solo (acceptance 0.3.16): NACHTMAHR plays its own units, so its wheel offers no Activate, no Remove and no Frontage. The entries
-## stay in place, greyed, with the reason as their tooltip; the Activated chip on the unit card still corrects the marker.
+## Solo (acceptance 0.3.16): NACHTMAHR plays its own units, so its wheel offers no Activate, no Remove, no Frontage and, once the
+## battle runs, no way into or out of a transport. The entries stay in place, greyed, with the reason as their tooltip; the Activated chip on the unit card still corrects the marker.
 func _apply_unit_refusals(unit: GameUnit, items: Array) -> void:
 	_apply_reinforcement_refusal(unit, items)
 	if unit != null and army_manager != null and army_manager.regiments.has(unit.unit_id) and not _may_retire_regiment(unit):
@@ -429,6 +435,10 @@ func _apply_unit_refusals(unit: GameUnit, items: Array) -> void:
 		elif item.id == "regiment_frontage":
 			item.enabled = false
 			item.tooltip = AI_UNIT_FRONTAGE_REFUSAL
+		elif _computers_passenger(unit) and (item.id in ["disembark", "stay_embarked"] or item.id.begins_with("embark_")
+				or item.id.begins_with("unload_cargo_")):
+			item.enabled = false
+			item.tooltip = AI_UNIT_TRANSPORT_REFUSAL
 
 
 ## Solo, outside a numbered room: the player never withdraws the computer's unit for Reinforcement, and no target leaves
@@ -541,6 +551,8 @@ func is_menu_open() -> bool:
 func _on_action_selected(action_id: String, context: Dictionary) -> void:
 	if match_finished.call():
 		return
+	if _wounded_by(action_id, context).any(_wounds_refused):
+		return
 	# Objective owner actions are dynamic ("set_owner_<player_id>").
 	if action_id.begins_with("set_owner_"):
 		_set_objective_owner(context, action_id)
@@ -563,7 +575,7 @@ func _on_action_selected(action_id: String, context: Dictionary) -> void:
 		var cargo_list: Array = context.get("cargo_units", [])
 		var ci := int(action_id.trim_prefix("unload_cargo_"))
 		if ci >= 0 and ci < cargo_list.size():
-			if await _solo_activation_rules(cargo_list[ci] as GameUnit, "unload"):   # the CARGO's activation (step 62)
+			if not _refuse_computers_passenger(cargo_list[ci]) and await _solo_activation_rules(cargo_list[ci] as GameUnit, "unload"):   # the CARGO's activation (step 62)
 				_begin_disembark_ghost(cargo_list[ci] as GameUnit)
 		return
 
@@ -574,7 +586,8 @@ func _on_action_selected(action_id: String, context: Dictionary) -> void:
 		var ei := int(action_id.trim_prefix("embark_"))
 		if ei >= 0 and ei < embark_list.size():
 			context["embark_target"] = embark_list[ei]
-			if await _solo_activation_rules(CoreActivation.acting(_get_game_unit_from_context(context))):
+			var boarding := CoreActivation.acting(_get_game_unit_from_context(context))
+			if not _refuse_computers_passenger(boarding) and await _solo_activation_rules(boarding):
 				_embark_unit(context)
 		return
 
@@ -630,8 +643,9 @@ func _on_action_selected(action_id: String, context: Dictionary) -> void:
 		"revive_selected":
 			_revive_selected_dead(context)
 		"disembark":
-			if await _solo_activation_rules(context.get("disembark_unit") as GameUnit, "disembark"):
-				_disembark_unit(context.get("disembark_unit") as GameUnit)
+			var leaving := context.get("disembark_unit") as GameUnit
+			if not _refuse_computers_passenger(leaving) and await _solo_activation_rules(leaving, "disembark"):
+				_disembark_unit(leaving)
 		"stay_embarked":
 			_stay_embarked(context.get("disembark_unit") as GameUnit)
 		"delete_unit":
@@ -1084,6 +1098,9 @@ func _get_game_unit_from_context(context: Dictionary) -> GameUnit:
 func delete_objects(objects: Array) -> void:
 	if objects.is_empty():
 		return
+	if objects.any(func(o: Variant) -> bool: return is_instance_valid(o) and UnitUtils.get_game_unit(o as Node3D) != null \
+			and _wounds_refused(UnitUtils.get_game_unit(o as Node3D))):
+		return
 
 	var park_targets: Array = []   # loose OPR unit models → parked on the tray (J1)
 	var nodes: Array[Node3D] = []  # non-unit objects (terrain, props, tokens) → hard delete
@@ -1293,8 +1310,7 @@ func _revive_unit_models(game_unit: GameUnit) -> void:
 			army_manager.set_loose_model_dead(model.node, pid, false)
 		_update_wound_marker(model)
 		_reform_regiment_for_model(model)
-		if network_manager:
-			network_manager.broadcast_model_wounds(model)
+		_tell_hand_wounds(model)
 	if revived > 0:
 		_log_manual_revive(game_unit, "")
 	# Token re-derivation on revive now runs off the set_loose_model_dead choke-point signal (J9).
@@ -1349,8 +1365,8 @@ func _revive_single_model(model: ModelInstance, game_unit: GameUnit, broadcast :
 		army_manager.set_loose_model_dead(model.node, pid, false)
 	_update_wound_marker(model)
 	_reform_regiment_for_model(model)
-	if network_manager and broadcast:
-		network_manager.broadcast_model_wounds(model)
+	if broadcast:
+		_tell_hand_wounds(model)
 
 
 # === Public entry points for the unit-card dock — mirror the radial-menu actions (markers + MP) ===
@@ -1426,7 +1442,7 @@ func card_open_casts(unit: GameUnit) -> void:
 
 
 func card_revive(unit: GameUnit) -> void:
-	if unit != null:
+	if unit != null and not _wounds_refused(unit):
 		var m0 = unit.models[0] if not unit.models.is_empty() else null
 		_revive_dead({"revive_unit": unit, "revive_model": m0})
 
@@ -1492,6 +1508,32 @@ func _return_destroyed_unit(unit_id: String) -> void:
 		_revive_unit_models(game_unit)
 
 
+## Every unit whose figures the menu's `action_id` takes off or brings back: a whole selection may hold several.
+func _wounded_by(action_id: String, context: Dictionary) -> Array:
+	if action_id.begins_with("return_unit_") and army_manager != null:
+		return [army_manager.get_game_unit_by_id(action_id.trim_prefix("return_unit_"))]
+	if action_id not in WOUND_VERBS:
+		return []
+	var picked: Array = _current_selection if action_id == "delete_model" else context.get("selection_dead", []) if action_id == "revive_selected" else []
+	var units: Array = picked.filter(is_instance_valid).map(UnitUtils.get_game_unit) + [context.get("game_unit", context.get("revive_unit"))]
+	return units.filter(func(u: GameUnit) -> bool: return u != null)
+
+
+## No wound changes by hand while an attack is open here (`HandWounds.refused`).
+func _wounds_refused(unit: GameUnit) -> bool:
+	return HandWounds.refused(get_node_or_null("/root/Main"), unit)
+
+
+## The same for a press on the wounds card. A block's card edits a stand-in for its pool: that one takes over what has landed since.
+func _wounds_card_refuses(model: ModelInstance) -> bool:
+	if _regiment_wound_dialog_tray != null and is_instance_valid(_regiment_wound_dialog_tray):
+		model.wounds_current = _regiment_wound_dialog_pool_max - (_regiment_wound_dialog_tray.get_meta("regiment") as Regiment).wounds_taken
+		model.is_alive = model.wounds_current > 0
+	elif model == _wounds_edit_model:
+		_wounds_edit_from = model.wounds_current   # the log names this press, not what an attack took meanwhile
+	return _wounds_refused(model.unit as GameUnit)
+
+
 ## Called when wounds are changed via the wounds dialog.
 func _on_wounds_changed(model: ModelInstance, new_wounds: int) -> void:
 	# Regiment pooled-wound dialog: the proxy model's wounds_current tracks the
@@ -1543,8 +1585,13 @@ func _on_wounds_changed(model: ModelInstance, new_wounds: int) -> void:
 
 	# Regiments (AoF:R): close ranks on a casualty, re-open on revive.
 	_reform_regiment_for_model(model)
+	_tell_hand_wounds(model)
 
-	# Broadcast wounds change to remote peers
+
+## A hand has changed the wounds of one figure: a block is counted anew here, as every table that is told does, and the others are told.
+func _tell_hand_wounds(model: ModelInstance) -> void:
+	if army_manager != null and model.unit is GameUnit:
+		army_manager.refresh_regiment_pool((model.unit as GameUnit).unit_id)
 	if network_manager:
 		network_manager.broadcast_model_wounds(model)
 
@@ -3167,11 +3214,28 @@ func _activation_economy_on() -> bool:
 ## The unit may still spend its activation on a transport move (#209). Refusal is logged —
 ## a silently dead menu entry reads as a bug.
 func _transport_activation_open(unit: GameUnit, verb: String) -> bool:
+	if _refuse_computers_passenger(unit):
+		return false
 	if not _activation_economy_on() or not unit.is_activated:
 		return true
 	_transport_log("%s has already activated this round — %s is a move action (%s)" % [
 		str(unit.unit_properties.get("name", "unit")), verb, OPRApiClient.rules_cite(RulesRegistry.system_of_unit(unit))])
 	return false
+
+
+func _computers_passenger(unit: GameUnit) -> bool:
+	return unit != null and _is_ai_unit(unit) and not army_manager.is_deployment_phase()
+
+
+## The door behind the wheel: said in the log and on the toast, before anything of the activation has begun.
+func _refuse_computers_passenger(unit: GameUnit) -> bool:
+	if not _computers_passenger(unit):
+		return false
+	var main_node := get_node_or_null("/root/Main")
+	if main_node != null:
+		main_node.hotseat_log_refusal(AI_UNIT_TRANSPORT_REFUSAL)
+		main_node._solo_show_toast(AI_UNIT_TRANSPORT_REFUSAL)
+	return true
 
 
 ## #209 — the transport move WAS the unit's activation: mark it, say it, and hand over (the

@@ -151,3 +151,17 @@ func test_dragging_a_second_model_uses_its_own_original_spot_until_battle() -> v
 	_drag(6)
 	assert_object(_ring()).is_null()
 	_main.object_manager._cancel_drag()
+
+
+## Online the host's answer to the last drop may come while the unit is dragged again: the ring stands where the verdict is measured from.
+func test_the_range_follows_the_deployed_spot_during_a_drag() -> void:
+	_start()
+	_drag(5)
+	_unit.unit_properties["vanguard_from"] = [[_home.x + 3 * INCH, _home.z]]
+	_drag(6)
+	var ring := _ring()
+	assert_object(ring).is_not_null()
+	if ring:
+		assert_float(ring.global_position.x).is_equal_approx(_home.x + 3 * INCH, 0.0001)
+		assert_float(ring.global_position.z).is_equal_approx(_home.z, 0.0001)
+	_main.object_manager._cancel_drag()

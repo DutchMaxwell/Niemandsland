@@ -337,8 +337,8 @@ func test_invalid_close_refuses_naming_unit_and_changes_nothing_for_either_seat(
 	assert_bool((Facade.deploy_fsm(hmain).get("out_seats", []) as Array).has(2)).is_false()
 
 
-## 3. R3b-1 playable-alone case: online room with a partner, host presses Done -> both armies are
-##    checked (refused naming partner's unit if still on tray); once partner places, host Done closes stage.
+## 3. Host Done signs for host's own seat while partner is connected (never signs for a connected
+##    partner); once partner places and closes (or departs and settles), the stage closes cleanly.
 func test_host_done_in_online_room_checks_both_armies_and_closes_stage() -> void:
 	var pair := await _boot_pair()
 	var hmain: Node = pair["hmain"]
@@ -350,20 +350,22 @@ func test_host_done_in_online_room_checks_both_armies_and_closes_stage() -> void
 	await _settle_both(pair)
 	Facade.set_human_deploy(hmain)
 
-	# Host places its unit while partner still has PartnerStillOnTray on tray -> host Done refuses naming it!
+	# Host places its unit while partner is connected -> host Done books only seat 1, never seat 2.
 	_move_both(pair, h1, Vector3(-0.3, 0.0, 0.3))
 	Facade.clear_toast(hmain)
 	Facade.deploy_panel_btn2(hmain).pressed.emit()
 	await _settle_both(pair)
-	assert_str(Facade.toast_text(hmain)).contains("PartnerStillOnTray")
+	assert_bool(Facade.seat_has_close(hmain, 1)).is_true()
+	assert_bool(Facade.seat_has_close(hmain, 2)).is_false()
 	assert_str(str(Facade.deploy_fsm(hmain).get("phase", ""))).is_equal("main")
 
-	# Partner places PartnerStillOnTray -> host Done closes stage cleanly!
+	# Partner tries to close with PartnerStillOnTray on tray -> refused naming it; once placed, closes!
+	assert_str(Facade.close_seat(hmain, 2)).contains("PartnerStillOnTray")
 	_move_both(pair, p1, Vector3(0.3, 0.0, 0.3))
-	Facade.deploy_panel_btn2(hmain).pressed.emit()
+	assert_str(Facade.close_seat(hmain, 2)).is_empty()
 	await _settle_both(pair)
 	assert_str(str(Facade.deploy_fsm(hmain).get("phase", ""))).override_failure_message(
-		"Host Done must close the stage once both armies are down in R3b-1").is_equal("done")
+		"Stage must close once both connected seats have closed").is_equal("done")
 
 
 ## 4. Final pre-start defence: on-board Ambush units of either seat are reconciled before Round 1
@@ -418,8 +420,8 @@ func test_the_raid_phase_panel_counts_both_human_units_in_r3b1() -> void:
 		"Second Raid defender must deploy after both humans are credited").is_true()
 
 
-## 6. R3b-1 round 7 point 2: after host seat 1 is booked and seat 2 is refused, if seat 2 then
-##    places legally and leaves for good, a second host Done press must close the stage.
+## 6. After host seat 1 is booked while partner is away & settled with a tray unit (refused naming
+##    it), placing the unit and retrying host Done closes the stage cleanly.
 func test_refusal_followed_by_partner_departure_closes_on_host_retry() -> void:
 	var pair := await _boot_pair()
 	var hmain: Node = pair["hmain"]
@@ -432,21 +434,21 @@ func test_refusal_followed_by_partner_departure_closes_on_host_retry() -> void:
 	await _settle_both(pair)
 	Facade.set_human_deploy(hmain)
 
-	# Host places legally while partner is still on tray -> seat 1 booked, seat 2 refused.
+	# Partner departs and settles while PartnerLeft is still on tray; host places legally and presses Done.
+	hnet.connected_peers.erase(42)
+	hnet.peer_to_slot.erase(42)
+	hnet.slot_to_peer.erase(2)
+	hnet.seats_away.erase(2)
 	_move_both(pair, h1, Vector3(-0.3, 0.0, 0.3))
 	Facade.clear_toast(hmain)
 	Facade.deploy_panel_btn2(hmain).pressed.emit()
 	await _settle_both(pair)
 	assert_str(Facade.toast_text(hmain)).contains("PartnerLeft")
-	assert_bool((Facade.deploy_fsm(hmain).get("out_seats", []) as Array).has(1)).is_true()
+	assert_bool(Facade.seat_has_close(hmain, 1)).is_true()
 	assert_str(str(Facade.deploy_fsm(hmain).get("phase", ""))).is_equal("main")
 
-	# Partner places legally, then disconnects and its grace expires before the host retries Done.
+	# Host places PartnerLeft for the settled unoccupied seat and retries Done -> stage closes.
 	_move_both(pair, p1, Vector3(0.3, 0.0, 0.3))
-	hnet.connected_peers.erase(42)
-	hnet.peer_to_slot.erase(42)
-	hnet.slot_to_peer.erase(2)
-	hnet.seats_away.erase(2)
 	Facade.deploy_panel_btn2(hmain).pressed.emit()
 	await _settle_both(pair)
 	assert_str(str(Facade.deploy_fsm(hmain).get("phase", ""))).override_failure_message(
