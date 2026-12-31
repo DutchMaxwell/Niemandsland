@@ -8,6 +8,12 @@ extends RefCounted
 
 
 
+## The owner's preview state: `picking` is the unit whose caster is being chosen and `preview_model` the durable
+## index under the pointer, -1 before a click.
+static var picking: GameUnit = null
+static var preview_model := -1
+
+
 ## The live slot of the living durable model `durable` in `u`, or -1 when it no longer stands.
 static func slot_of(u: GameUnit, durable: int) -> int:
 	if durable < 0:
@@ -90,6 +96,34 @@ static func bearer_view(unit: GameUnit, chosen := -1) -> GameUnit:
 	view.set_meta(&"sight_source", unit)
 	view.unit_properties = unit.unit_properties.merged({"attached_heroes": []}, true)
 	return view
+
+
+## The zero-based durable index the card shows and the arrow reads: -1 while the owner is choosing and for a unit
+## without a named caster.
+static func shown_model(unit: GameUnit) -> int:
+	if unit == null or not unit.caster_group_eligible():
+		return -1
+	if picking == unit:
+		return -1
+	return caster_model(unit)
+
+
+## The card's caster line: plain after a stored choice, "(suggested)" from an open activation's form, "(locked)"
+## after the first cast die, "(preview)" while the owner is choosing, and empty when nobody is named yet.
+static func card_line(unit: GameUnit) -> String:
+	if unit == null or not unit.caster_group_eligible():
+		return ""
+	if picking == unit and preview_model >= 0 and _model_of(unit, preview_model) != null:
+		return "Caster: model %d (preview)" % (preview_model + 1)
+	var idx := caster_model(unit)
+	if idx < 0:
+		return ""
+	var line := "Caster: model %d" % (idx + 1)
+	if unit.caster_group_committed():
+		line += " (locked)"
+	elif unit.caster_group_bearer() < 0:
+		line += " (suggested)"
+	return line
 
 
 ## Asks the core once for the ranked caster on the board as it stands (a target picker with no open activation),
