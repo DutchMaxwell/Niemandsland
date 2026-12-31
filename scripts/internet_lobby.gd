@@ -25,8 +25,7 @@ signal relay_reconnect_failed(reason: String)
 signal host_paused()
 ## The host is present again (we rejoined as host, or the host returned).
 signal host_rejoined()
-## Emitted once `_miss_unnamed` finishes: at the host every present peer is named;
-## at a guest only the host is named by the relay.
+## Emitted once `_miss_unnamed` finishes: every expected peer was named by the relay or has left.
 signal room_roster_settled()
 ## Guest side: our own dropped connection was re-established (fresh peer id) — re-announce needed.
 signal relay_reconnected()

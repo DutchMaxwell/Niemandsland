@@ -687,8 +687,11 @@ pub fn activation_bands(statics: &[UnitStatic], state: &State, si: usize, ti: im
 /// dropped under army books 3.6.1 (`EPOCH_110_EDITION_361`) for a target that moved in its own activation this round when
 /// every shrouding row it carries says so.
 fn target_shroud(statics: &[UnitStatic], state: &State, ti: usize, rules_epoch: u32) -> Option<[f64; 2]> {
+    // from 266 a granted Enhanced Shadowborn keeps the cut of a moved target, as `gate::melee_shroud_charge_in` reads it
+    let kept = rule_on(rules_epoch, crate::acts::PENDING_EPOCH_SHADOWBORN_MOVED)
+        && crate::buff_grants::enhanced_shadowborn(statics, state, ti, rules_epoch);
     let moved = rule_on(rules_epoch, crate::acts::EPOCH_110_EDITION_361) && statics[state.roster.profile[ti]].melee_shroud_unmoved
-        && state.act_moved_round[ti] == state.round;
+        && state.act_moved_round[ti] == state.round && !kept;
     crate::sim::live_darkborn(statics, state, ti, rules_epoch).map_or(state.shroud[ti], |s| s.melee).filter(|_| !moved)
 }
 
@@ -1646,6 +1649,12 @@ pub(crate) fn block_charge_bands(statics: &[UnitStatic], state: &State, si: usiz
     let bands = |less: f64| [full - vr, full - vr + reach].map(|b| change.apply(b - less, CHARGE));
     let cut = |b: [f64; 2]| b.map(|b| shrouded(statics, state, ti, b, seams));
     BlockCharge { cut: cut(bands(0.0)), uncut: bands(0.0), unmarked: cut(bands(mark)), reach }
+}
+
+/// The inches block `si` may Charge `ti`: the band `check_move` holds a drop at that enemy to, Versatile Reach and the
+/// target's Melee Shrouding in it. `started` = the inches rolled at its activation's start.
+pub fn block_charge_reach(statics: &[UnitStatic], state: &State, si: usize, ti: usize, started: &StartInches, seams: Seams, terrain: &Terrain) -> f64 {
+    block_charge_bands(statics, state, si, ti, started.of(state, si, si, seams.rules_epoch), seams, terrain).cut[1]
 }
 
 /// The log lines of a block Charge at `ti`; `picked` = it needs Versatile Reach, `marked` = it needs the target's Rapid

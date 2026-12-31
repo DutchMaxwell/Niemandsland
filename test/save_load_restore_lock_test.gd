@@ -121,3 +121,23 @@ func test_a_load_waits_for_a_running_restore() -> void:
 	await _await_load()
 	assert_array(_load_results).is_equal([OK])
 	assert_bool(_sm.is_restore_in_flight()).is_false()
+
+
+## Loads can meet: a file that is refused while another one is built ends nothing, and one more load waits for its turn. That no file is
+## loading any more is said once, when the last one is over.
+func test_the_end_is_said_once_after_the_last_load() -> void:
+	var ended: Array = []
+	_sm.load_ended.connect(func() -> void: ended.append(_load_results.size()))
+	_start_load(SAVE_PATH)
+	await get_tree().process_frame
+	_start_load("user://save_load_restore_lock_no_such_file.nml")
+	assert_int(_load_results.size()).override_failure_message("the missing file waited for the lock").is_equal(1)
+	_start_load(SAVE_PATH)
+	assert_int(_sm.loads).is_equal(2)
+	for _i in 240:
+		if _load_results.size() == 3:
+			break
+		await get_tree().process_frame
+	assert_array(_load_results.slice(1)).is_equal([OK, OK])
+	assert_array(ended).is_equal([2])   # said by the last one just before it returns
+	assert_int(_sm.loads).is_equal(0)
