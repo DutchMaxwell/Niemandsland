@@ -7,17 +7,26 @@ const NetworkManagerScript = preload("res://scripts/network_manager.gd")
 const ObjectManagerScript = preload("res://scripts/object_manager.gd")
 
 
+## A guest counts the host's word, and only when the host has sorted; the host counts in its answer.
 func test_only_the_host_hears_a_guests_wish() -> void:
-	for row: Array in [[true, 3, 1], [false, 3, 0], [false, 1, 1]]:  # host here, from, heard
+	# host here, from, whether that table has sorted, heard, counted
+	for row: Array in [
+		[true, 3, true, 1, 0],
+		[false, 3, true, 0, 0],
+		[false, 1, true, 1, 1],
+		[false, 1, false, 1, 0]
+	]:
 		var nm: Node = auto_free(NetworkManagerScript.new())
 		nm.is_host = row[0]
 		var hits := [0]
 		var hear := func(_by: int, _sorted: bool, _nr: int) -> void: hits[0] += 1
 		nm.remote_sort_table_received.connect(hear)
-		var word := {"m": "sync_sort_table", "a": []}
+		var word := {"m": "sync_sort_table", "a": [0, row[2], 0]}
 		var frame := MPCommand.encode("rpc", 1, word, nm.table_number.wire())
 		nm._on_raw_command(row[1], frame)
-		assert_int(hits[0]).override_failure_message(str(row)).is_equal(row[2])
+		assert_array([hits[0], nm.table_number.sorts]).override_failure_message(str(row)).is_equal(
+			row.slice(3)
+		)
 
 
 ## A guest that is still building the host's table is sorted after that, and counts the sort then.
