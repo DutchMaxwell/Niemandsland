@@ -95,9 +95,9 @@ impl Move<'_> {
     pub(super) fn way_to_marker(&self, avoid_diff: bool) -> Option<Way> {
         let own = self.way_found(avoid_diff, self.avoid_dang, false);
         // The computer weighs the way round Dangerous ground against the way through it, over the whole way: round, unless
-        // that costs more than the test is worth (never less than one wound's worth). Both ways of a pair are searched
-        // under the same conditions, and those come from the whole way, never from where this band would land. The price
-        // of difficult ground is not part of the comparison; the move pays it as always.
+        // that costs more than the test is worth (never less than one wound's worth). What the two are asked comes from the
+        // goal of the whole order, never from where this band would land, and both are asked the same. The price of
+        // difficult ground is not part of the comparison; the move pays it as always.
         if self.player || own.is_none() {
             return own;
         }
@@ -107,42 +107,42 @@ impl Move<'_> {
         if danger.is_empty() {
             return own;
         }
+        // the way round: difficult ground avoided, and only where that finds nothing, walked through
+        let avoid = !self.ignores_difficult
+            && !targets_in(&self.pos, self.goal, WHOLE_WAY_IN, self.own_r_m, self.t, self.half, terrain::is_difficult);
+        let wooded = ground.values().any(|k| terrain::is_difficult(*k as i32));
+        let same = self.avoid_dang && (avoid == avoid_diff || !wooded);
+        let Some(mut round) = (if same { own.clone() } else { self.way_found(avoid, true, false) }) else {
+            return own;
+        };
         let at = |p: V3| planner_point(p, self.t, self.rules_epoch);
         let n = self.pos.len() as f32;
         let centre = at(self.pos.iter().fold([0.0f32; 3], |a, p| [a[0] + p[0] / n, p[1], a[2] + p[2] / n]));
         let to = at(self.goal);
         // what a way that stops short still lacks, at least: the straight rest up to the marker
         let left = |w: &Way| w.points.last().map_or(0.0, |&e| (dist(e, to) - crate::OBJECTIVE_CONTROL_IN).max(0.0));
-        let cost = |w: &Way| polyline_length(&w.points) + left(w);
-        let worth = (self.wounds_now() as f64 / 6.0).max(1.0) * DANGER_INCHES_PER_WOUND;
-        let straight = dist(centre, to) - crate::OBJECTIVE_CONTROL_IN;
-        // a cell of a way is within the way's length, plus the marker's reach and the cell's diagonal, of both its ends
-        let slack = crate::OBJECTIVE_CONTROL_IN + std::f64::consts::SQRT_2 * terrain::CELL_IN;
-        // first both ways round the difficult ground; where one of the two finds none like that, both again through it
-        let wooded = !self.ignores_difficult && ground.values().any(|k| terrain::is_difficult(*k as i32));
-        let steps: &[bool] = if wooded { &[true, false] } else { &[false] };
-        for &diff in steps {
-            let last = !diff;
-            // a way of the second step is walked as it was searched: no pass of the move routes round the difficult ground
-            let walked = |w: Way| Way { through_difficult: w.through_difficult || (last && wooded), ..w };
-            let round = if diff == avoid_diff && self.avoid_dang { own.clone() } else { self.way_found(diff, true, false) };
-            let Some(round) = round.filter(|w| last || (left(w) <= 0.0 && !w.through_difficult)) else {
-                continue;
-            };
-            // no way is shorter than the straight one, and only Dangerous ground a shorter way could cross makes one
-            let reach = cost(&round) - worth + slack;
-            if left(&round) <= 0.0 && (cost(&round) <= straight + worth || !danger.iter().any(|&c| dist(centre, c) + dist(c, to) <= reach)) {
-                return Some(walked(round));
-            }
-            match self.way_found(diff, false, true).filter(|w| left(w) <= 0.0) {
-                Some(over) if cost(&round) - polyline_length(&over.points) > worth => {
-                    return Some(walked(Way { through_danger: true, ..over }));
-                }
-                Some(_) => return Some(walked(round)),
-                None => {}
+        // the second try inside a search is a short one: where the way still stops short, the wood is allowed from the start
+        if avoid && wooded && !round.through_difficult && left(&round) > 0.0 {
+            if let Some(w) = self.way_found(false, true, false).filter(|w| left(w) <= 0.0) {
+                round = Way { through_difficult: true, ..w };
             }
         }
-        own
+        let cost = polyline_length(&round.points) + left(&round);
+        let worth = (self.wounds_now() as f64 / 6.0).max(1.0) * DANGER_INCHES_PER_WOUND;
+        // the way through is only looked for where it can win: no way is shorter than the straight one, and a cell of a
+        // shorter way lies within its length, plus the marker's reach and the cell's diagonal, of both its ends
+        let reach = cost - worth + crate::OBJECTIVE_CONTROL_IN + std::f64::consts::SQRT_2 * terrain::CELL_IN;
+        let can_win = cost > dist(centre, to) - crate::OBJECTIVE_CONTROL_IN + worth
+            && danger.iter().any(|&c| dist(centre, c) + dist(c, to) <= reach);
+        let over = can_win.then(|| self.way_found(avoid && !round.through_difficult, false, true)).flatten().filter(|w| left(w) <= 0.0);
+        match over {
+            Some(over) if cost - polyline_length(&over.points) > worth => {
+                Some(Way { through_danger: true, through_difficult: round.through_difficult, ..over })
+            }
+            _ if left(&round) <= 0.0 => Some(round),
+            // no way round arrives and none through pays: the move walks as it did
+            _ => own,
+        }
     }
 
     /// One way with its fallbacks. `dang`: Dangerous ground is routed round; `open`: it is priced like open ground.
