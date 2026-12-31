@@ -625,11 +625,14 @@ static func _ring_capture(main) -> int:
 	return h
 
 
+static var capture_calls := 0   # test seam: display reads must add none
+
 ## A core handle for the board as it stands (BattleSim.capture, plain form, gate reads); 0 on failure. `ai`: the AI activation's board, whose table once-records
 ## the landing compares against later (`land_late_once_records`); with `at_start`, the last way walked is then that unit's own. The first
 ## capture of a game sends the game header, exactly as the AI's `_core_plan` does (one header per game, shared with it),
 ## so every step runs at the game's rules epoch, not at epoch 0.
 static func capture(main, ai := false, at_start: GameUnit = null, viewer := -1) -> int:
+	capture_calls += 1
 	var sc: SoloController = main.solo_controller
 	if sc == null:
 		return 0
@@ -5145,8 +5148,21 @@ static func open_session(main, gu: GameUnit, rean_before: Variant = -999, again 
 	if s.has("block_tray"):
 		preview_block(main, s.block_tray)
 	main._update_movement_cap_display()
-	_refresh_card(main)
+	_refresh_card(main, gu)
 	return true
+
+
+## The durable bearer named by `unit`'s open activation form while he lives, else the first living model, or -1.
+## A pick cannot arrive during an open activation: the cast die's lock is the only writer.
+static func session_caster_model(unit: GameUnit) -> int:
+	var s: Variant = _sessions.get(unit.unit_id)
+	if not (s is Dictionary):
+		return -1
+	var row: Variant = ((s as Dictionary).get("form", {}) as Dictionary).get("units", {}).get(unit.unit_id)
+	if not (row is Dictionary):
+		return -1
+	var bearer := CasterGroupPick.durable_in_row(row as Dictionary)
+	return bearer if bearer >= 0 and CasterGroupPick.slot_of(unit, bearer) >= 0 else CasterGroupPick.model_at(unit, 0)
 
 
 ## Bounding, Wolfborn, Wave-Step, Rapid Blink (army books 3.6.1: "When this unit is activated, you may move all models with this
@@ -5369,7 +5385,7 @@ static func close_session(main, unit_id: String, over := true) -> void:
 		main.save_manager.note_activation_end()   # P4.0-7 (D5): an ended activation saves as the table stands
 	if main != null:
 		main._refresh_movement_cap_row()   # step 31: an ended unit shows Off again
-	_refresh_card(main)
+	_refresh_card(main, gu)
 
 
 ## Step 35 (O9): the first die of a roll THIS table throws commits every open activation: from then on its Cancel is gone.
@@ -5385,10 +5401,12 @@ static func note_die(main) -> void:
 
 
 ## Step 36: the presented unit card follows the sessions (its End / Cancel buttons); a table without a dock (a scene being
-## freed) has nothing to refresh.
-static func _refresh_card(main) -> void:
+## freed) has nothing to refresh. The session's Caster Group disc follows the same door.
+static func _refresh_card(main, unit: GameUnit = null) -> void:
 	if main != null and main.unit_dock != null:
 		main.unit_dock.refresh_presented()
+	if main != null and unit != null and main.radial_menu_controller != null:
+		main.radial_menu_controller._update_caster_marker(unit)
 
 
 ## Step 36: round advance ends every activation, so every open session closes.
@@ -8913,8 +8931,8 @@ static func start_rows(gu: GameUnit) -> Array:
 ## A block's tray goes first: its figures are its children, it would take them along.
 static func back_rows(gu: GameUnit) -> Array:
 	var exit: Dictionary = (_sessions[gu.unit_id] as Dictionary).get("exit_spots", {})
-	return (_sessions[gu.unit_id].get("start_trays", []) as Array).filter(func(row: Array) -> bool: return is_instance_valid(row[0])) \
-		+ start_rows(gu).map(func(row: Array) -> Array: return [row[0]] + exit.get(row[0], [row[1], row[2]]))
+	var trays := (_sessions[gu.unit_id].get("start_trays", []) as Array).filter(func(row: Array) -> bool: return is_instance_valid(row[0]))
+	return (trays + start_rows(gu)).map(func(row: Array) -> Array: return [row[0]] + exit.get(row[0], row.slice(1)))   # a tray's row also holds its front edge
 
 
 ## Has `gu`'s open activation already made its move by leaving its transport?
@@ -8933,12 +8951,15 @@ static func note_exit(main, gu: GameUnit, transport: GameUnit) -> Dictionary:
 	for row in start_rows(gu):
 		var n: Node3D = row[0]
 		spots[n] = [n.global_position, n.rotation.y]
-	s.merge({"exit_spots": spots, "exit_from": transport}, true)
+	var trays := RegimentTray.trays_of(gu.get_alive_models()).map(_tray_row)   # a block's tray goes back to the exit too
+	s.merge({"exit_spots": trays.reduce(func(all: Dictionary, r: Array) -> Dictionary: return all.merged({r[0]: r.slice(1)}), spots),
+		"exit_from": transport}, true)
 	(s["transcript"] as Array).append({"t": "exited"})
 	for e: Dictionary in s["start_models"]:
 		e["at"] = spots.get(e["model"].node, [e["at"]])[0]
 	var core: Object = (main.solo_controller as SoloController)._core_node_ready()
-	var h: int = core.stand_after_exit(int(s["handle"]), gu.unit_id, PackedVector3Array(spots.values().map(func(p: Array) -> Vector3: return p[0])))
+	var h: int = core.stand_after_exit(int(s["handle"]), gu.unit_id, PackedVector3Array(spots.values().map(func(p: Array) -> Vector3: return p[0])),
+			_block_drop_pose(main, gu))
 	if h != 0:
 		core.release(int(s["handle"]))
 		s["handle"] = h

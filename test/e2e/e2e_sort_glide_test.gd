@@ -15,6 +15,7 @@ func after_test() -> void:
 		if is_instance_valid(_t.main):
 			_t.main.object_manager._network_manager = _t.real_net()
 			_t.real_net().table_number = TableNumber.new()
+			_t.real_net().peer_to_slot = {}
 			_t.real_net().is_host = false
 		_t.teardown()
 	_t = null
@@ -39,6 +40,7 @@ func _table(more: Array = []) -> void:
 	_t.net.slot_to_peer = {1: 1, 2: 2}
 	_t.net.table_number.take_over(["room", 1])
 	_t.real_net().table_number = _t.net.table_number   # the frames come in there: turns look for the pieces in the tree, the swapped net stands outside
+	_t.real_net().peer_to_slot = _t.net.peer_to_slot
 	_t.main.opr_army_manager.game_phase = OPRArmyManager.GamePhase.PLAYING
 	_t.main.opr_army_manager.rules_automation = RulesAutomation.Level.MANUAL
 	await _t.runner.simulate_frames(5)

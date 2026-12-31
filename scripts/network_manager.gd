@@ -867,8 +867,13 @@ func _hold(from_peer: int, what: String, env: Dictionary) -> bool:
 	if place == 0 and before.is_empty() and (is_host or not _table_is_rebuilding()) \
 			and (_is_army_frame(env) or not _army_blocks(from_peer, what)):
 		return false
-	_held_frames.append([from_peer, env])
+	_held_frames.append([from_peer, env, _preview_now()])
 	return true
+
+
+func _preview_now() -> float:
+	var om := _object_manager()
+	return float(om.get("preview_clock")) if om != null and om.get("preview_clock") != null else 0.0
 
 
 func _takes_a_vote_back(env: Dictionary) -> bool:
@@ -879,6 +884,15 @@ func _takes_a_vote_back(env: Dictionary) -> bool:
 func _is_preview(env: Dictionary) -> bool:
 	var args: Variant = env["p"].get("a") if env["t"] == "rpc" else null
 	return _name_of(env) in ["move_objects_batch_networked", "rotate_objects_batch_networked"] and args is Array and args.size() > 1 and is_same(args[1], true)
+
+
+## Whether `peer_id` is currently connected in this session (0 = direct local test call).
+func is_peer_here(peer_id: int) -> bool:
+	if peer_id <= 0:
+		return true
+	if is_host:
+		return connected_peers.has(peer_id) or peer_to_slot.has(peer_id)
+	return is_multiplayer_active() and (peer_id == HOST_PEER_ID or peer_to_slot.is_empty() or peer_to_slot.has(peer_id))
 
 
 func _is_army_frame(env: Dictionary) -> bool:
@@ -947,7 +961,7 @@ func _hand_out_held() -> void:
 		if next < 0:
 			return
 		var held: Array = _held_frames.pop_at(next)
-		if _place_of(held[1]) == 0:
+		if _place_of(held[1]) == 0 and not (_is_preview(held[1]) and _preview_now() - float(held[2]) >= 3.0):
 			_deliver(held[0], held[1])
 
 
@@ -1574,6 +1588,8 @@ func move_objects_batch_networked(batch: Array, preview := false) -> void:
 		return
 	var id_to_node: Dictionary = om.pieces_by_number()   # once for the whole batch
 	var sender := _get_sender()
+	if preview and not is_peer_here(sender):
+		return
 	var from_guest := sender > HOST_PEER_ID
 	# Apply positions: batch = [id, x, y, z, id, x, y, z, ...]
 	var i := 0
@@ -1936,6 +1952,8 @@ func sync_unit_property(unit_id: String, key: String, value: Variant) -> void:
 			game_unit.unit_properties.erase(key)
 		else:
 			game_unit.unit_properties[key] = value
+		if key == "caster_pick":
+			remote_casts_updated.emit(game_unit)
 
 
 ## RPC: adopt a unit's full active spell/buff modifier record list (see broadcast_spell_mods).
@@ -2020,6 +2038,8 @@ func rotate_objects_batch_networked(batch: Array, preview := false) -> void:
 		return
 	var id_to_node: Dictionary = om.pieces_by_number()
 	var sender := _get_sender()
+	if preview and not is_peer_here(sender):
+		return
 	var from_guest := sender > HOST_PEER_ID
 	var i := 0
 	while i + 1 < batch.size():

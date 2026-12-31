@@ -131,7 +131,7 @@ func test_spells_and_auras_follow_the_host(slot: bool, test_parameters := [[true
 	var at := PackedVector3Array([Vector3(x - 5, 0, z), Vector3(x - 6, 0, z)])
 	for i in at.size():
 		at[i] *= SkirmishTable.INCH
-	var outside: int = core.stand_after_exit(h, rider.unit_id, at)
+	var outside: int = core.stand_after_exit(h, rider.unit_id, at, null)
 	assert_int(outside).is_not_equal(0)
 	if outside != 0:
 		assert_str(_fire(outside, rider, gunner)).contains("Gunner takes")

@@ -112,9 +112,13 @@ const SORT_ANIM_RESTING_Y: float = 0.0  # Table surface height for all models
 var _drag_start_positions: Dictionary = {}  # Object -> start position mapping
 # True while the drag in flight began on a live link, so losing the link puts it back.
 var _drag_was_networked := false
-# Held previews received from another table: network_id -> {node, pos (drag start), owner peer}.
+# Held previews received from another table: network_id -> {node, pos, rot, owner, seen}.
+const PREVIEW_KEEPALIVE_S: float = 1.0
+const PREVIEW_LEASE_S: float = 3.0
 var _remote_preview_starts: Dictionary = {}
 var _reading_at_rest := false
+var preview_clock: float = 0.0
+var _preview_keepalive: float = 0.0
 var _glides := {}   # instance id of a piece on its way home -> [piece, tween, step, own] (`_glide_home`)
 # #162: pre-drag yaw per object — auto-face rewrites rotation.y on drop; the take-back
 # must restore the ORIGINAL facing.
@@ -399,6 +403,7 @@ func _get_network_manager() -> void:
 
 
 func _process(delta: float) -> void:
+	preview_clock += delta
 	# Rotation while R is held: every selected piece turns to FACE THE MOUSE CURSOR (aim, don't
 	# guess — community feedback). Regiment trays pivot the whole block around the tray centre; loose
 	# models each pivot in place around their OWN base, so a multi-model selection all "looks" the
@@ -415,8 +420,9 @@ func _process(delta: float) -> void:
 			on_link_lost()
 		else:
 			_send_held(delta)
-	elif not _remote_preview_starts.is_empty() and _network_manager != null and not _is_networked():
-		restore_remote_previews(-1)
+	_keep_held_alive(delta)
+	if not _remote_preview_starts.is_empty():
+		restore_remote_previews(-1, _network_manager == null or _is_networked())
 
 
 ## Game-state gate — NOT a UI gate. Mouse OCCLUSION is the engine's job now (see _unhandled_input);
@@ -1762,8 +1768,9 @@ func _start_dragging(screen_pos: Vector2) -> void:
 			finish_lowering(obj)
 			if CoreActivation.replace_pick.has("band"):
 				movement_origin(obj)
-			_drag_start_positions[obj] = rest_of(obj)
-			_drag_start_rotations[obj] = obj.rotation.y
+			var rest: Array = read_at_rest(func() -> Array: return [obj.global_position, obj.rotation.y])
+			_drag_start_positions[obj] = rest[0]
+			_drag_start_rotations[obj] = rest[1]
 			# For rigid bodies, make them kinematic while dragging
 			if obj is RigidBody3D:
 				obj.freeze = true
@@ -2100,7 +2107,7 @@ func _drop_refused(main: Node, obj: Node3D, unit: GameUnit, check_only: bool) ->
 	if main.has_method("attacked_unit_drag_refused"):
 		if main.call("attacked_unit_drag_refused", _activation_unit_of(obj), _drag_distance_in(), check_only):
 			return true
-	return main.has_method("deploy_drop_refused") and main.call("deploy_drop_refused", _drop_models(unit), check_only)
+	return main.has_method("deploy_drop_refused") and main.call("deploy_drop_refused", _drop_models(unit))   # a block that turns on the spot hears why, too
 
 
 ## The held pieces for the other tables, throttled to ~20 Hz because of the relay's rate limit. Asked every frame, not with
@@ -2122,12 +2129,37 @@ func _send_held(delta: float) -> void:
 			_network_manager.broadcast_move_batch(batch)
 
 
-## A held drag preview from another table: on its first frame remember where the figure stood, so a lost
-## dragger can put it back there without undoing a later authoritative move. A block that is held carries it along meanwhile (`read_at_rest`).
+## Re-send held places and angles once a second while this table holds pieces, even when still.
+func _keep_held_alive(delta: float) -> void:
+	if (not _is_dragging and _rotation_capture_pos.is_empty()) or not _is_networked():
+		_preview_keepalive = 0.0
+		return
+	_preview_keepalive += delta
+	if _preview_keepalive < PREVIEW_KEEPALIVE_S:
+		return
+	_preview_keepalive = 0.0
+	var held: Array[Node3D] = []
+	var rot_batch: Array = []
+	for obj in _drag_start_positions.keys() + _rotation_capture_pos.keys():
+		if obj is Node3D and is_instance_valid(obj) and not held.has(obj) and not is_object_locked(obj) and obj.has_meta("network_id"):
+			held.append(obj)
+			rot_batch.append_array([int(obj.get_meta("network_id")), (obj as Node3D).rotation.y])
+	if not held.is_empty():
+		broadcast_places(held)
+		_network_manager.broadcast_rotation_batch(rot_batch)
+
+
+## A held drag or turn preview from another table: on its first sign remember where the piece stood
+## (centre and facing together), and refresh its lease timestamp on every subsequent preview.
 func note_move_preview(id: int, node: Node3D, owner: int) -> void:
+	if owner > 0 and _network_manager != null and _network_manager.has_method("is_peer_here") and not _network_manager.is_peer_here(owner):
+		return
 	end_glide(node)
 	if not _remote_preview_starts.has(id) or not is_instance_valid(_remote_preview_starts[id].get("node")):
-		_remote_preview_starts[id] = {"node": node, "pos": rest_of(node), "owner": owner}
+		var rest: Array = read_at_rest(func() -> Array: return [node.global_position, node.rotation.y])
+		_remote_preview_starts[id] = {"node": node, "pos": rest[0], "rot": rest[1]}
+	_remote_preview_starts[id]["seen"] = preview_clock
+	_remote_preview_starts[id]["owner"] = owner
 
 
 ## Whether `piece` (Node3D or network_id int) is held in a live drag or unfinished turn on this table.
@@ -2143,8 +2175,9 @@ func _held_elsewhere() -> Array:
 	return ids.filter(is_block) + ids.filter(func(id: int) -> bool: return not is_block.call(id))
 
 
-## What `read` finds while every piece another table holds in the hand stands where it rests: what is shown of it meanwhile is no accepted
-## move. What glides home after a sort stands there already. It is shown again before the next frame, the last one set down first.
+## What `read` finds while every piece another table holds in the hand stands where it rests (centre and facing):
+## what is shown of it meanwhile is no accepted move. What glides home after a sort stands there already.
+## It is shown again before the next frame, the last one set down first.
 func read_at_rest(read: Callable) -> Variant:
 	# A read inside a read: they lie down already, and whom the outer one has moved since stays there.
 	if _reading_at_rest: return read.call()
@@ -2156,13 +2189,16 @@ func read_at_rest(read: Callable) -> Variant:
 			_glides[id][2].call(1.0)
 	var shown: Array = []
 	for id: int in _held_elsewhere():
-		var node: Variant = _remote_preview_starts[id]["node"]
+		var entry: Dictionary = _remote_preview_starts[id]
+		var node: Variant = entry["node"]
 		if is_instance_valid(node):
-			shown.push_front([node, node.global_position])
-			node.global_position = _remote_preview_starts[id]["pos"]
+			shown.push_front([node, node.global_position, node.rotation.y])
+			node.global_position = entry["pos"]
+			node.rotation.y = float(entry.get("rot", node.rotation.y))
 	var found: Variant = read.call()
 	for s: Array in shown:
 		s[0].global_position = s[1]
+		s[0].rotation.y = s[2]
 	for id: int in on_the_way:
 		if _glides.has(id) and is_instance_valid(_glides[id][0]):   # else `read` has ended the glide
 			_glides[id][2].call(on_the_way[id])
@@ -2211,15 +2247,18 @@ func note_accepted_pose(id: int, node: Node3D, at: Variant, rot: Variant, sender
 
 ## Put previewed figures back at their recorded starts and forget them. `owner_filter` >= 0 restores only one
 ## peer's drags (0 = unknown direct replay, treated as every peer's). Silent: nothing is broadcast.
-func restore_remote_previews(owner_filter: int = -1) -> void:
+func restore_remote_previews(owner_filter: int = -1, only_expired := false) -> void:
 	for id in _held_elsewhere():
 		var entry: Dictionary = _remote_preview_starts[id]
 		var owner := int(entry.get("owner", 0))
 		if owner_filter >= 0 and owner != owner_filter and owner != 0:
 			continue
+		if only_expired and preview_clock - float(entry.get("seen", preview_clock)) < PREVIEW_LEASE_S:
+			continue
 		var node = entry.get("node")
 		if is_instance_valid(node):
 			(node as Node3D).global_position = entry.get("pos", (node as Node3D).global_position)
+			(node as Node3D).rotation.y = float(entry.get("rot", (node as Node3D).rotation.y))
 		_remote_preview_starts.erase(id)
 
 
@@ -3069,8 +3108,9 @@ func begin_rotation_capture(group := false) -> void:
 	for obj in _movable_selection():
 		if is_instance_valid(obj):
 			finish_lowering(obj)
-			_rotation_capture[obj] = obj.rotation.y
-			_rotation_capture_pos[obj] = rest_of(obj)
+			var rest: Array = read_at_rest(func() -> Array: return [obj.global_position, obj.rotation.y])
+			_rotation_capture[obj] = rest[1]
+			_rotation_capture_pos[obj] = rest[0]
 	# Only while a block turns: a group turn of loose models records its own drop, which this gesture never takes back.
 	_turn_drop_id = Time.get_ticks_usec() if _rotation_capture.keys().any(func(o): return o is RegimentTray) else -1
 	# Reset the cumulative-rotation counter; the label itself is shown only while a

@@ -245,28 +245,9 @@ func test_a_regiment_block_goes_back_as_one(timeout := 120000) -> void:
 	assert_str(str(_refusals()[0]) if not _refusals().is_empty() else "").contains("Spears").contains("table edge")
 
 
-## A block turned in place onto a neighbour goes back. Before block movement the table only asks, so no line.
-func test_a_block_turned_onto_a_neighbour_goes_back(timeout := 120000) -> void:
-	AiActRecorder.rules_epoch = AiActRecorder.EPOCH_AOFR_BLOCK_MOVE - 1
-	var tray := _block(1, "Spears", 10, 25, Vector3.ZERO)
-	var max_z := 0.0
-	for child in tray.get_children():
-		if child is Node3D and child.has_meta("model_instance"):
-			max_z = maxf(max_z, absf(child.global_position.z - tray.global_position.z))
-	var half_depth := 0.0125
-	var neighbour := _unit(1, "Neighbour", [Vector3(0.0, 0.0, max_z + half_depth + R + 0.002)])
-	var om: ObjectManager = _main.object_manager
-	om.select_objects([tray])
-	om.rotate_selected_group(90.0)
-	assert_float(tray.global_position.distance_to(Vector3.ZERO)).is_less(0.0005)
-	assert_float(tray.rotation.y).is_between(-0.0005, 0.0005)
-	assert_array(_refusals()).is_empty()
-	assert_float(_at(neighbour).distance_to(Vector2(0.0, max_z + half_depth + R + 0.002))).is_less(0.0005)
-
-
-## Once a block may turn, the same turn goes back and one line names what it stood on.
-func test_a_block_turned_onto_a_neighbour_names_what_it_stood_on(timeout := 120000) -> void:
-	AiActRecorder.rules_epoch = AiActRecorder.EPOCH_AOFR_BLOCK_MOVE
+## A block turned in place onto a neighbour goes back and one line names what it stood on, `before` the rules version with the block moves and from it on.
+func test_a_block_turned_onto_a_neighbour_names_what_it_stood_on(before: bool, test_parameters := [[true], [false]]) -> void:
+	AiActRecorder.rules_epoch = AiActRecorder.EPOCH_AOFR_BLOCK_MOVE - (1 if before else 0)
 	var tray := _block(1, "Spears", 10, 25, Vector3.ZERO)
 	var max_z := 0.0
 	for child in tray.get_children():
