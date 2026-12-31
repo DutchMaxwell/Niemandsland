@@ -6,8 +6,8 @@ extends RefCounted
 
 const IDENTITY_BYTES := 8
 
-## How many Sort Tables this table has seen in this room, its own included. Every message for a table carries it (`stamp`), so a message says
-## itself whether its sender knew of the last sort. A guest takes over the host's with the full table.
+## How many Sort Tables this table has seen, its own included; the next table of the room starts at 0. Every message for a table carries it
+## (`stamp`), so a message says itself whether its sender knew of the last sort. A guest takes over the host's with the full table.
 var sorts := 0
 var _room := ""   # empty outside a room, and at a guest until the host's first number
 var _count := 0
@@ -39,6 +39,7 @@ func known() -> bool:
 ## The host's table is replaced.
 func raise() -> void:
 	_count += 1
+	sorts = 0
 
 
 ## The number as it travels: [identity, count], or [] outside a room.
@@ -80,6 +81,8 @@ func take_over(number: Array) -> bool:
 		push_warning("[TableNumber] The host's message names no table: %s" % str(number))
 		return false
 	var other := known() and number != wire()
+	if number != wire():
+		sorts = 0
 	_room = number[0]
 	_count = number[1]
 	return other
