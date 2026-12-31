@@ -281,6 +281,41 @@ func test_the_host_writes_where_the_unit_stands_on_its_table(computer: bool, tes
 		assert_str(_t.main._solo_phase_zone_violation(u)).contains("from where it was deployed")
 
 
+## Somebody drags the unit of another person. In a room with a computer seat the zones are the room's, and it counts. Between two people
+## this table knows its own player's edge alone, so it writes no spot and says none.
+@warning_ignore('unused_parameter')
+func test_a_drop_of_another_persons_unit_counts_only_with_common_zones(who: String, computer: bool,
+		test_parameters := [["host", true], ["host", false], ["guest", false]]) -> void:
+	var u := await _room(computer)
+	if who == "guest":
+		_t.net.is_host = false
+		_t.net.my_slot = 2
+		u.unit_properties["player_id"] = 1
+	_drop(u, 0.0, 12.0 if computer or who == "guest" else 36.5 + 2.0 * _radius_in(u))   # the edge its player has on this screen
+	assert_str(_t.main.deploy_spot_break(u)).override_failure_message("fixture: outside its zone on this screen").is_empty()
+	assert_array(_told(u)).is_equal([[_stands(u), 0]] if computer else [])
+	assert_bool(u.unit_properties.has(FROM)).is_equal(computer)
+
+
+## The unit stood in its placement once. It is deployed anew, after the start of the guide or by hand, and an enemy stands near that
+## placement by now: the same spot is a new placement, and too close.
+@warning_ignore('unused_parameter')
+func test_the_placement_after_a_new_deployment_keeps_its_gap(seat: String, test_parameters := [["S"], ["H"]]) -> void:
+	await _boot(seat)
+	var u := _raider(12.0)
+	_drop(u, 0.0, 12.0)
+	_drop(u, 0.0, 19.0)
+	assert_str(_text()).contains("Vanguard: Raiders takes its free")
+	if seat == "S":
+		_t.main._on_solo_deploy_pressed()
+	_drop(u, 0.0, 12.0)
+	var foe := _t.unit("gff", 2, "Guards", 1, 3, 0.0, 0.0)
+	foe.unit_properties["faction_folder"] = "dark_brothers"
+	_put(foe, 0.0, 28.0)
+	_drop(u, 0.0, 19.0)
+	assert_str(_t.toast_text()).contains("Raiders stands ").contains("\" from Guards — Vanguard keeps it over 9\" from enemy units without Vanguard")
+
+
 ## The host's table finds the spot outside the zone. The deployed spot of before stays, or none; everybody hears that, and the
 ## player of the unit reads why.
 func test_a_refused_spot_changes_nothing_and_its_player_reads_why(timeout := 120000) -> void:

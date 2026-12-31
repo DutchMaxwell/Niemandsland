@@ -37,14 +37,15 @@ func preview(anchor: Node3D) -> void:
 			_ring.free()
 			_ring = null
 		return
+	# Trays have no individual model under the cursor. Use their first base.
+	var index := gu.get_alive_models_with_attached().find(UnitUtils.get_model_instance(anchor))
+	var spot: Array = _from(gu)[maxi(index, 0)]
 	if _ring == null:
-		# Trays have no individual model under the cursor. Use their first base.
-		var index := gu.get_alive_models_with_attached().find(UnitUtils.get_model_instance(anchor))
-		var spot: Array = _from(gu)[maxi(index, 0)]
 		var reach_m := float(SoloController.deploy_unit_kind(gu)["place_in_in"]) * SoloController.INCHES_TO_METERS
-		_ring = PlacementGhost.range_ring(Vector3(spot[0], 0, spot[1]), reach_m)
+		_ring = PlacementGhost.range_ring(Vector3.ZERO, reach_m)
 		_ring.name = "VanguardRing"
 		_main.add_child(_ring)
+	_ring.position = Vector3(spot[0], _ring.position.y, spot[1])   # the host's answer may come during the drag
 	var mat := _ring.material_override as StandardMaterial3D
 	mat.albedo_color = PlacementGhost.placement_color(_place_break(gu, false).is_empty())
 
@@ -57,25 +58,32 @@ func close() -> void:
 
 ## The guided deployment starts, or its roll-off has given the sides: a unit that stood somewhere before was not deployed there.
 func forget() -> void:
+	_said.clear()
+	_placed.clear()
 	for gu: GameUnit in _main.opr_army_manager.get_all_game_units():
 		_main._sync_unit_property(gu, FROM, null)
 
 
 ## Host: the player of `peer` says `gu` has been deployed. What counts is where it stands on this table, and every table gets
-## that. A spot that is no deployment changes nothing, and the player reads why. Only a room with a computer seat has one set of
-## zones, the host's. Between two people each one picks an edge on their own screen alone: this table would refuse a right spot
-## of the other's unit. So it judges its own units, and for another's only the word of that unit's player counts, whose table has.
+## that. A spot that is no deployment changes nothing, and the player reads why. Where this table does not judge (`_judges`), only
+## the word of the unit's own player counts, whose table has.
 func deployed_by(gu: GameUnit, peer: int) -> void:
 	if not _main.opr_army_manager.is_deployment_phase():
 		return   # the battle has begun: every table drops the spots
-	var judges: bool = not _main.solo_ai_slots.is_empty() or _main._solo_i_own_unit(gu)
-	var why: String = _main.deploy_spot_break(gu) if judges else ""
-	var counts: bool = judges or _main.network_manager.slot_for_peer(peer) == int(gu.unit_properties.get("player_id", 0))
+	var why: String = _main.deploy_spot_break(gu) if _judges(gu) else ""
+	var counts: bool = _judges(gu) or _main.network_manager.slot_for_peer(peer) == int(gu.unit_properties.get("player_id", 0))
 	if why.is_empty() and counts and _may_place(gu):
 		gu.unit_properties[FROM] = _spots(gu)
+		_placed.erase(gu.unit_id)
 	_main.network_manager.broadcast_unit_property(gu, FROM, gu.unit_properties.get(FROM))
 	if not why.is_empty():
 		_main.network_manager.send_command("deploy_refused", {"why": "%s %s" % [gu.get_name(), why]}, peer)
+
+
+## Only a room with a computer seat has one set of zones, the host's. Between two people each one picks an edge on their own screen
+## alone: this table would name the wrong edge for the other's unit, whoever drags it. So it judges its own units only.
+func _judges(gu: GameUnit) -> bool:
+	return not _main.solo_ai_slots.is_empty() or _main._solo_i_own_unit(gu)
 
 
 ## Every unit a player dropped during deployment.
@@ -83,7 +91,7 @@ func dropped(moves: Array) -> void:
 	var seen := {}
 	for mv in moves:
 		var gu := _dragged_unit((mv as Dictionary).get("node") as Node3D)
-		if gu == null or seen.has(gu.unit_id) or not _may_place(gu):
+		if gu == null or seen.has(gu.unit_id) or not _judges(gu) or not _may_place(gu):
 			continue
 		seen[gu.unit_id] = true
 		_judge(gu)
@@ -105,6 +113,7 @@ func settle(units: Array) -> void:
 
 func _judge(gu: GameUnit) -> void:
 	if _main.deploy_spot_break(gu).is_empty():
+		_placed.erase(gu.unit_id)   # its next placement is a new one, judged against every enemy again
 		if _from(gu).is_empty():
 			_said.erase(gu.unit_id)   # a new deployment: its placement is named again
 		if _from(gu).is_empty() and _offers():
