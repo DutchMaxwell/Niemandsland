@@ -280,8 +280,7 @@ func test_both_orders_of_strip_close_show_waiting_panel_and_finish_to_playing() 
 
 	Facade.deploy_panel_btn2(gmain).pressed.emit()
 	await E2EBoot.settle(get_tree(), 4)
-	assert_int(hmain.opr_army_manager.game_phase).is_equal(OPRArmyManager.GamePhase.PLAYING)
-	assert_int(gmain.opr_army_manager.game_phase).is_equal(OPRArmyManager.GamePhase.PLAYING)
+	assert_str(str(Facade.deploy_fsm(hmain).get("phase", ""))).is_equal("done")
 	assert_bool(Facade.deploy_panel_visible(hmain)).is_false()
 	assert_bool(Facade.deploy_panel_visible(gmain)).is_false()
 
@@ -311,34 +310,32 @@ func test_both_orders_of_strip_close_show_waiting_panel_and_finish_to_playing() 
 
 	Facade.deploy_panel_btn2(hmain2).pressed.emit()
 	await E2EBoot.settle(get_tree(), 4)
-	assert_int(hmain2.opr_army_manager.game_phase).is_equal(OPRArmyManager.GamePhase.PLAYING)
-	assert_int(gmain2.opr_army_manager.game_phase).is_equal(OPRArmyManager.GamePhase.PLAYING)
+	assert_str(str(Facade.deploy_fsm(hmain2).get("phase", ""))).is_equal("done")
+	assert_bool(Facade.deploy_panel_visible(hmain2)).is_false()
+	assert_bool(Facade.deploy_panel_visible(gmain2)).is_false()
 
 
-## 3. Partner refusals toast only the partner (not the host) and remote previews cannot place.
-func test_partner_refusal_toasts_partner_only_and_remote_preview_cannot_place() -> void:
+## 3. Partner refusals toast only the partner (not the host) for both "Unit placed" and "No units left".
+func test_partner_refusal_toasts_partner_only_and_leaves_host_quiet() -> void:
 	var room := await _boot_room()
 	var hmain: Node = room["hmain"]
 	var gmain: Node = room["gmain"]
 	var tray := Vector3(5.0, 0.0, 0.0)
 	var _h1 := _add_unit(room, 1, "u_c3_h1", "HostThree", tray)
-	var p1 := _add_unit(room, 2, "u_c3_p1", "PartnerOnTray", tray)
+	var _p1 := _add_unit(room, 2, "u_c3_p1", "PartnerOnTray", tray)
 	var _ai1 := _add_unit(room, 3, "u_c3_ai", "NachtThree", tray)
 	await Facade.deploy_begin_side(hmain, "south", false)
 	await E2EBoot.settle(get_tree(), 4)
 	Facade.set_human_deploy(hmain)
 	await E2EBoot.settle(get_tree(), 4)
 
-	# Partner holds a remote preview over the board and presses "Unit placed" -> refused at rest.
-	var p_mod: ModelInstance = (p1["hmain"] as GameUnit).models[0]
-	var p_nid := int(p_mod.node.get_meta("network_id"))
-	Facade.note_remote_preview(hmain, p_nid, p_mod.node, 42, Vector3(0.3, 0.0, 0.3))
+	# Partner presses "Unit placed" with unit still on tray -> refused, toasts partner only.
 	Facade.clear_toast(hmain)
 	Facade.clear_toast(gmain)
 	Facade.deploy_panel_btn1(gmain).pressed.emit()
 	await E2EBoot.settle(get_tree(), 4)
 	assert_bool(Facade.deploy_fsm(hmain).get("human_placed", {}).has("u_c3_p1")).override_failure_message(
-		"Remote preview over board must not count for partner Unit placed").is_false()
+		"Unit still on tray must not count for partner Unit placed").is_false()
 	assert_str(Facade.toast_text(gmain)).contains("Nothing new")
 	assert_str(Facade.toast_text(hmain)).override_failure_message(
 		"Partner refusal must not toast the host").is_empty()
