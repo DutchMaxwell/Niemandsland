@@ -52,6 +52,7 @@ func restore(main: Node, saved: Variant) -> void:
 		return
 	var entry: Dictionary = saved if saved is Dictionary and _sound(saved) else {}
 	var guide: Dictionary = (entry.get("deploy_fsm", {}) as Dictionary).duplicate(true)
+	guide.erase("aura_picks")   # an open card is a state of the screen: `aura_picks_fixed` on the units says what is picked
 	if str(guide.get("phase", "")) == "side" and guide.has("winner_is_ai") and guide.has("seed") and guide.has("dice"):
 		_go_on_after_the_roll_off(main, guide)
 		return

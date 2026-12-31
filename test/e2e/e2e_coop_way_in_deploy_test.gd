@@ -489,6 +489,8 @@ func test_a_coop_guide_loaded_at_the_aura_picks_shows_both_the_same_edge_and_mar
 		assert_object(fresh.get_node_or_null("AuraPickPanel")).override_failure_message("the picks are made").is_null()
 		assert_object(DeployFacade.deploy_panel_button(gmain, "Unit placed")).override_failure_message(
 			"the guest's buttons: %s" % RollOff.new(gmain).strip_text()).is_not_null()
+		assert_str(var_to_str(_tables.back()["net"].sent)).override_failure_message("a waiting prompt after the load").not_contains(
+			"Waiting for the aura picks")
 	else:
 		assert_object(fresh.get_node_or_null("AuraPickPanel")).override_failure_message("the host's open picks").is_not_null()
 	DirAccess.remove_absolute(ProjectSettings.globalize_path(SAVE))
