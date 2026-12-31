@@ -21,7 +21,6 @@
 //! empty on such a corpus and the route then bends only around Impassable CELLS
 //! — the caller says so out loud rather than pretending the board is clear.
 
-use std::sync::atomic::{AtomicBool, Ordering};
 
 use crate::activation::start_step;
 use crate::geom::{self, V3};
@@ -95,10 +94,37 @@ pub const EPOCH_114_REVIVE_COHERENCY: u32 = 114;
 /// The pile-in's allowance (GF / AoF 3.6 Charge Moves), inches.
 pub const PILE_IN_MAX_IN: f64 = 3.0;
 
-/// Test-only knob: forces the S6 gate-collapse ladder below off (RED proof).
-pub static LADDER_DISABLED: AtomicBool = AtomicBool::new(false);
-/// Test-only knob: forces the S7 stall escalation below off (RED proof).
-pub static STALL_DISABLED: AtomicBool = AtomicBool::new(false);
+#[cfg(test)]
+thread_local! {
+    /// Test-only knob: forces the S6 gate-collapse ladder below off (RED proof). Per thread, since tests run beside each other.
+    static LADDER_DISABLED: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+    /// Test-only knob: forces the S7 stall escalation below off (RED proof). Per thread.
+    static STALL_DISABLED: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+}
+
+/// Whether a test on this thread has switched the S6 ladder off; never outside the test build.
+pub(crate) fn ladder_disabled() -> bool {
+    #[cfg(test)]
+    {
+        LADDER_DISABLED.get()
+    }
+    #[cfg(not(test))]
+    {
+        false
+    }
+}
+
+/// Whether a test on this thread has switched the S7 escalation off; never outside the test build.
+pub(crate) fn stall_disabled() -> bool {
+    #[cfg(test)]
+    {
+        STALL_DISABLED.get()
+    }
+    #[cfg(not(test))]
+    {
+        false
+    }
+}
 
 /// One model the charge displaces — `SoloController._moving_models` :5375 is the
 /// unit's own alive models PLUS its attached heroes', one flat list.
@@ -191,8 +217,8 @@ pub struct MoveNotes {
     pub dangerous_dice: i64,
     /// `last_dangerous_unstable_unit`: every counted model tests only for an Unstable ruin.
     pub unstable: bool,
-    /// AoF: Regiments: the battle-log lines of the rules a block's move applied (`mv::block`: its pivot).
-    pub lines: Vec<String>,
+    /// AoF: Regiments: the battle-log lines of the rules a block's move applied, each with the rule that spoke.
+    pub lines: Vec<(&'static str, String)>,
     /// Models the charge close-in moved to finish this landing (`MoveRules::close_charge`).
     pub closed_in: usize,
     /// A charge whose members go each their own distance (`ChargeBand::own`).
@@ -1706,7 +1732,7 @@ fn execute_from(&self, band_in: f64, mut avoid_diff: bool, radii_m: &[f64],
     // whenever that branch fired). A route hemmed in by its own avoided cells
     // can collapse to a token step; going THROUGH is always legal (p.11 caps
     // it, p.12 tests it) — try it before conceding to the gate-collapse ladder.
-    if !STALL_DISABLED.load(Ordering::Relaxed)
+    if !stall_disabled()
         && !self.allow_contact
         && (avoid_diff || avoid_dang)
         && achieved_in(&starts, &planned) < reach * 0.25
@@ -1840,7 +1866,7 @@ fn execute_from(&self, band_in: f64, mut avoid_diff: bool, radii_m: &[f64],
         let mut best_coherent = super::gate::coherent_placement(&planned, &radii_in, flags);
         let start_coherent = super::gate::coherent_placement(&starts, &radii_in, flags);
         let goal_gap_in = g2::distance_to(super::centroid(&starts), t.to_inch(self.aim(budget_in, avoid_diff, avoid_dang)));
-        if !self.allow_contact && !LADDER_DISABLED.load(Ordering::Relaxed)
+        if !self.allow_contact && !ladder_disabled()
             && rescue_should_fire(
                 best_ach, planned_in, best_coherent, start_coherent, goal_gap_in, budget_in,
             )
@@ -3549,7 +3575,6 @@ pub(crate) mod tests {
     /// 0.05" bar every model lands within once the ladder runs.
     #[test]
     fn the_gate_collapse_ladder_lands_the_recorded_rush() {
-        let _k = KNOB_LOCK.lock().unwrap_or_else(|e| e.into_inner());
         use serde_json::Value;
         let raw = std::fs::read_to_string(concat!(
             env!("CARGO_MANIFEST_DIR"),
@@ -3615,10 +3640,10 @@ pub(crate) mod tests {
         });
         assert!(worst < 0.05, "landing {worst}\" off the recorded final positions");
 
-        LADDER_DISABLED.store(true, Ordering::Relaxed);
+        LADDER_DISABLED.set(true);
         let off = plain_move(&state, &t, 0, dest, band, true, true, crate::mv::FAST_PLANNER_GUARD)
             .expect("same inputs, same decline rule");
-        LADDER_DISABLED.store(false, Ordering::Relaxed);
+        LADDER_DISABLED.set(false);
         let worst_off = want.iter().enumerate().fold(0.0f64, |acc, (i, w)| {
             acc.max((geom::length(geom::sub(off.end[i], *w)) as f64) / IN2M)
         });
@@ -3637,7 +3662,6 @@ pub(crate) mod tests {
     /// 0.05" bar the escalated landing matches the recorded position within.
     #[test]
     fn the_stall_escalation_lands_the_recorded_through_plan() {
-        let _k = KNOB_LOCK.lock().unwrap_or_else(|e| e.into_inner());
         let (state, t, dest, band, want) = stall_fixture();
         let land = plain_move(&state, &t, 0, dest, band, true, true, crate::mv::FAST_PLANNER_GUARD)
             .expect("the board is real and the unit has models");
@@ -3646,10 +3670,10 @@ pub(crate) mod tests {
         });
         assert!(worst < 0.05, "landing {worst}\" off the recorded final positions");
 
-        STALL_DISABLED.store(true, Ordering::Relaxed);
+        STALL_DISABLED.set(true);
         let off = plain_move(&state, &t, 0, dest, band, true, true, crate::mv::FAST_PLANNER_GUARD)
             .expect("same inputs, same decline rule");
-        STALL_DISABLED.store(false, Ordering::Relaxed);
+        STALL_DISABLED.set(false);
         let worst_off = want.iter().enumerate().fold(0.0f64, |acc, (i, w)| {
             acc.max((geom::length(geom::sub(off.end[i], *w)) as f64) / IN2M)
         });
@@ -3731,9 +3755,16 @@ pub(crate) mod tests {
 
     // ---- plain_move memo (mv/plain_memo.rs) ----
 
-    /// `LADDER_DISABLED` / `STALL_DISABLED` are process globals that two tests flip; the memo bypasses while either
-    /// is on, so every test that flips them or counts memo hits takes this lock.
-    pub(crate) static KNOB_LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
+    /// RED with process-wide knobs: the two tests that switch one changed the moves of every test beside them.
+    #[test]
+    fn a_knob_switched_here_is_off_on_every_other_thread() {
+        LADDER_DISABLED.set(true);
+        STALL_DISABLED.set(true);
+        let beside = std::thread::spawn(|| (ladder_disabled(), stall_disabled())).join().expect("the thread only reads");
+        assert_eq!((ladder_disabled(), stall_disabled(), beside), (true, true, (false, false)));
+        LADDER_DISABLED.set(false);
+        STALL_DISABLED.set(false);
+    }
 
     /// The recorded cap fixture of `the_p11_cap_replan_lands_the_recorded_plain_move`: state, terrain, dest, band.
     fn memo_fixture() -> (State, Terrain, V3, f64) {
@@ -3802,7 +3833,6 @@ pub(crate) mod tests {
     /// RED: drop `dest` (or any other field) from `plain_memo::Args` / its `==` and the matching line fails.
     #[test]
     fn plain_memo_every_single_input_change_misses() {
-        let _k = KNOB_LOCK.lock().unwrap_or_else(|e| e.into_inner());
         use crate::mods::LiveMod;
         let (base, t, dest, band) = memo_fixture();
         let ran = std::cell::Cell::new(0u32);
@@ -3909,7 +3939,6 @@ pub(crate) mod tests {
     /// Memo answer == fresh answer, on the recorded fixture and a spread of dests/bands; the repeat is a hit.
     #[test]
     fn plain_memo_answers_equal_fresh_on_recorded_fixture() {
-        let _k = KNOB_LOCK.lock().unwrap_or_else(|e| e.into_inner());
         let (state, t, dest, band) = memo_fixture();
         let rules = MoveRules::default();
         let g = crate::mv::FAST_PLANNER_GUARD;
@@ -3936,7 +3965,6 @@ pub(crate) mod tests {
     /// A disarmed memo (the default, and what every other caller sees) never stores or answers.
     #[test]
     fn plain_memo_disarmed_by_default() {
-        let _k = KNOB_LOCK.lock().unwrap_or_else(|e| e.into_inner());
         let (state, t, dest, band) = memo_fixture();
         let ran = std::cell::Cell::new(0u32);
         crate::mv::plain_memo::disarm();

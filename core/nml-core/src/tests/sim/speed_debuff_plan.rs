@@ -69,7 +69,6 @@ fn close_in_respects_the_spent_models_own_origin() {
 #[test]
 fn the_cached_path_distinguishes_the_model_and_the_allowance() {
     use crate::mv::plain_memo;
-    let _guard = crate::mv::step::tests::KNOB_LOCK.lock().unwrap_or_else(|e| e.into_inner());
     let (mut st, _) = line(10., 0);
     let board = open_ground();
     plain_memo::begin_game();

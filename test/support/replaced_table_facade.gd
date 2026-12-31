@@ -265,3 +265,15 @@ static func interference_while_leaving(main: Node, unit: GameUnit, answers: Arra
 
 static func busy(main: Node) -> bool:
 	return main._solo_ai_busy
+
+
+## A load picked while the computer's turn holds the table, so it has to wait for that turn.
+static func load_while_computer_plays(main: Node, path: String) -> void:
+	main._solo_ai_busy = true
+	main._solo_batch = false
+	await main._on_load_file_selected(path)
+
+
+## Whether a load has begun waiting for the computer to finish its turn.
+static func leaving(main: Node) -> bool:
+	return main._solo_leaving

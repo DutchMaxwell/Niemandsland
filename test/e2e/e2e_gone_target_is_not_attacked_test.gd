@@ -452,3 +452,92 @@ func test_a_jump_before_a_stopped_shot_is_rolled_once(next: bool, off: bool, tes
 		await _assert_stopped()
 		assert_int(throws[0]).override_failure_message("%s" % [_t.lines]).is_equal(1)
 	assert_int(_t.count("Jump: Mine model")).override_failure_message("%s" % [_t.lines]).is_equal(1)
+
+
+## A block of one rank, by the rules that move it as one body.
+func _block(unit: GameUnit) -> void:
+	_t.need_epoch(201)
+	unit.unit_properties.merge({"regiment_mode": true, "base_width_mm": 25, "base_depth_mm": 25}, true)
+	_t.main.opr_army_manager.form_regiment(unit)
+
+
+## The target is deleted while dice of the attack are out: throw 1 hits, throw 2 is the saves, online asked of its player, 3 and 4 the same for
+## the second target of a split volley. The attack ends, nobody comes back, the wounds go with the unit and `Other` takes its own.
+func test_a_target_deleted_under_the_dice_ends_the_attack(seat: String, door: String, block: bool, throw: int, test_parameters := [
+	["H", "shot", true, 1], ["H", "shot", true, 2], ["O", "shot", true, 1], ["O", "shot", true, 2], ["S", "shot", false, 2],
+	["H", "split", true, 4], ["O", "split", true, 2], ["O", "split", true, 4], ["H", "split", false, 2],
+	["H", "charge", true, 2], ["O", "charge", true, 2], ["H", "charge", false, 2]]) -> void:
+	var sys := "aofr" if block else "gf"
+	await _table(seat, 1.5 if door == "charge" else 10.0, sys, door == "charge")
+	var other: GameUnit = _t.unit(sys, 2, "Other", 1, 3, 10.0, 8.0) if door == "split" else null
+	if door == "split":
+		_second_gun()
+	if block:
+		_block(_mine)
+		_block(_foe)
+	SoloHarness.instant(_t.main, false)
+	await _start()
+	if door == "charge" and not block:
+		await _t.walk(_mine, 0.24, 0.0, CoreActivation.CAP_CHARGE)
+	var throws := _sixes([] if seat == "O" else [2, 4])   # every save fails
+	_attack(door, other)
+	var answered := [0]
+	var play := func() -> void:   # the other player's dice show ones, and Mine steps back by itself after a melee
+		if answered[0] < _asked().size():
+			var ask: Dictionary = _asked()[answered[0]].p
+			answered[0] += 1
+			_t.answer_owner(int(ask.req), range(int(ask.count)).map(func(_i: int) -> int: return 1))
+		CoreActivation.finish_replace_pick(false)
+	await _until("fixture: throw %d is not out" % throw, func() -> bool:
+		if throws[0] + _asked().size() >= throw:
+			return true
+		play.call()
+		return false)
+	assert_bool(_attacking()).override_failure_message("fixture: the attack is over: %s" % [_t.lines]).is_true()
+	if seat == "O":
+		_frame("sync_unit_delete", [_foe.unit_id])
+	else:
+		await _gone("deleted")
+	assert_int(_foe.get_alive_count()).override_failure_message("fixture: the unit is still there").is_equal(0)
+	await _until("the attack hangs", func() -> bool:
+		play.call()
+		return not _attacking())
+	await _t.runner.simulate_frames(5)
+	if door == "split":
+		await _t.end(_mine)
+	assert_int(_t.count("Mine activated")).override_failure_message("%s" % [_t.lines]).is_equal(1)
+	assert_int(_foe.get_alive_count()).override_failure_message("a model came back: %s" % [_t.lines]).is_equal(0)
+	assert_int(_t.count("Foe: a model left the table under the dice")).override_failure_message("%s" % [_t.lines]).is_equal(1)
+	if other != null:
+		assert_int(other.models[0].wounds_current).override_failure_message("%s" % [_t.lines]).is_equal(2)
+
+
+## What the other player was asked to roll so far.
+func _asked() -> Array:
+	return _t.net.wire.filter(func(f: Dictionary) -> bool: return f.t == "request_roll") if _t.net != null else []
+
+
+## The same at the table of the unit's player: the card for its saves stays, its answer goes out, and so does the one to the next question.
+func test_who_deletes_a_unit_still_answers_for_it(block: bool, test_parameters := [[false], [true]]) -> void:
+	await _table("O", 10.0, "aofr" if block else "gf")
+	if block:
+		_block(_mine)
+	SoloHarness.instant(_t.main, false)
+	SoloHarness.auto_saves(_t.main, false)
+	_sixes()
+	var question := {"rs": "guest", "unit": _mine.unit_id, "count": 1, "target": 4}
+	var answers := func() -> int: return _t.net.wire.filter(func(f: Dictionary) -> bool: return f.t == "roll_result").size()
+	SoloHarness.owner_request_roll(_t.main, question.merged({"req": 7, "kind": "save", "purpose": "Mine saves",
+			"ask": {"weapon": "Rifle", "defense": 4, "ap": 0, "striker": "Foe"}}), GUEST)
+	await _until("fixture: no card for the saves", func() -> bool: return _cards().size() == 1)
+	await _gone("deleted", _mine)
+	assert_int(_mine.get_alive_count()).override_failure_message("fixture: the unit is still there").is_equal(0)
+	assert_int(_cards().size()).override_failure_message("the card closed").is_equal(1)
+	_cards()[0].resolve(true)
+	await _until("the saves were not answered", func() -> bool: return answers.call() == 1)
+	SoloHarness.owner_request_roll(_t.main, question.merged({"req": 8, "kind": "morale", "purpose": "Mine tests morale"}), GUEST)
+	await _until("the morale test was not answered", func() -> bool: return answers.call() == 2)
+
+
+func _cards() -> Array:
+	return _t.main.get_children().filter(func(c: Node) -> bool: return c is PromptCard and not c.is_queued_for_deletion())

@@ -5,7 +5,7 @@
 use super::*;
 use crate::acts::{CURRENT_RULES_EPOCH, EPOCH_72_PLAYTEST_RULES, EPOCH_73_V36, EPOCH_92_MELEE_CAUSES};
 use crate::mv::legal::move_illegal;
-use crate::mv::step::tests::{board, container_board, patch_board, stall_fixture, units_state, KNOB_LOCK};
+use crate::mv::step::tests::{board, container_board, patch_board, stall_fixture, units_state};
 use crate::mv::step::{Landing, MoveRules};
 use crate::mv::FAST_PLANNER_GUARD as GUARD;
 
@@ -175,7 +175,6 @@ use crate::mv::FAST_PLANNER_GUARD as GUARD;
     /// started in the field, so `stood` names that cause too.
     #[test]
     fn the_recorded_stall_names_its_through_plan() {
-        let _k = KNOB_LOCK.lock().unwrap_or_else(|e| e.into_inner());
         let (st, t, dest, band, _) = stall_fixture();
         let land = MoveRules::default().plain_move(&st, &t, 0, dest, band, true, true, GUARD).expect("board");
         let n = &land.notes;

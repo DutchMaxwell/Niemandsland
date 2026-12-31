@@ -5288,9 +5288,14 @@ func _debuff_value_on_target_defense(cand: GameUnit, effect: Dictionary) -> floa
 ## the reach alone decides, seen or not. `exclude` drops the casting member itself (the ±1
 ## comes from OTHER models). `priced` maps a member's instance id to the tokens the core's cast price left it
 ## (`NmlCore.spell_cast_price`). Returns [{unit, tokens}] nearest-first (a deterministic draw order).
+## It is asked as the question opens, with every piece in its resting place: who may give tokens then pays, moved by hand meanwhile or not.
 const SPELL_ACCUMULATOR_REACH_IN := 12.0   # wave B: the battery's own lend radius
 
 func _aura_casters(slot: int, caster_unit: GameUnit, exclude: GameUnit, priced := {}) -> Array:
+	return CoreActivation.at_rest(self, _aura_casters_now.bind(slot, caster_unit, exclude, priced))
+
+
+func _aura_casters_now(slot: int, caster_unit: GameUnit, exclude: GameUnit, priced: Dictionary) -> Array:
 	if is_passenger(caster_unit):
 		return []
 	var aura_in := float(RulesRegistry.unit_param(caster_unit, "Caster", "aura_in", AiEv.core.spell_defaults()["aura_in"]))
@@ -5524,12 +5529,15 @@ func _record_standing_dangerous(unit: GameUnit) -> void:
 
 ## GF Core Rules v3.6.1 p.1, Dangerous Terrain. The core samples the standing bases.
 ## A living model without a node adds wounds to the joined total but cannot trigger the test. Each row says whether
-## its own unit flies: the core asks a regiment block member by member (AoF: Regiments v3.6.1 p.16).
+## its own unit flies: the core asks a regiment block member by member (AoF: Regiments v3.6.1 p.16), and from
+## EPOCH_JOINED_MOVEMENT a joined unit of GF / AoF too (Core Rules v3.6.1 p.2, Hero).
 func _dangerous_standing_counts(unit: GameUnit, starts: Dictionary = {}) -> Dictionary:
 	var flies := func(u: GameUnit) -> bool: return u.has_special_rule("Flying")
+	var each := _is_regiment(unit) or (AiActRecorder.rules_epoch >= AiActRecorder.EPOCH_JOINED_MOVEMENT
+			and not unit.get_attached_heroes().is_empty() and str(unit.unit_properties.get("game_system", "")) in ["gf", "aof"])
 	var flags := {"aircraft": is_aircraft(unit), "reserve": off_field(unit),
 		"embarked": army_manager != null and army_manager.transport_of(unit) != null,
-		"flying": flies.call(unit), "block": _is_regiment(unit), "debuff": CoreActivation.chain_has_special_rule(unit, "Dangerous Terrain")}
+		"flying": flies.call(unit), "block": each, "debuff": CoreActivation.chain_has_special_rule(unit, "Dangerous Terrain")}
 	var rows := PackedFloat64Array()
 	for model: ModelInstance in unit.get_alive_models_with_attached():
 		var placed := is_instance_valid(model.node)

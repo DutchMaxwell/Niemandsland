@@ -48,6 +48,13 @@ func _unit(pid: int, unit_name: String, at: Vector3, rules: Array = []) -> GameU
 	return u
 
 
+## A unit of player 1 held in Ambush that its player has placed on the table.
+func _held(unit_name: String, at: Vector3) -> GameUnit:
+	var u := _unit(1, unit_name, at, ["Ambush"])
+	u.unit_properties["ambush_reserve"] = true
+	return u
+
+
 func _press_start() -> void:
 	Setup.press_start(_main)
 	await _runner.simulate_frames(6)
@@ -236,6 +243,55 @@ func test_an_ambush_unit_on_the_table_may_be_redeployed(timeout := 120000) -> vo
 	_answer = false
 	await _press_start()
 	assert_int(_count("Re-Deployment: P1 removes Lurker")).is_equal(1)
+
+
+## A press on Start that ends in the question has started nothing: the log does not say yet that a unit held in Ambush, now on the
+## table, gave it up. It may be redeployed like any other, and the real start says it once.
+func test_the_question_says_nothing_yet_of_an_ambush_unit_on_the_table(timeout := 120000) -> void:
+	_unit(1, "Carrier", Vector3(-0.3, 0, 0), ["Re-Deployment"])
+	_unit(2, "Enemy", Vector3(0.3, 0, 0))
+	var lurker := _held("Lurker", Vector3(-0.3, 0, 0.3))
+	await _press_start()
+	assert_int(_asked.size()).is_equal(1)
+	assert_int(_count("Lurker deploys normally")).override_failure_message("the log speaks of a start that was refused").is_equal(0)
+	E2EBoot.place_unit_at(lurker, Vector3(-0.3, 0, -0.3))
+	_answer = false
+	await _press_start()
+	assert_int(_count("Re-Deployment: P1 removes Lurker")).override_failure_message("it may be redeployed like any other").is_equal(1)
+	assert_int(_count("Lurker deploys normally")).is_equal(0)
+	assert_bool(_playing()).is_false()
+	await _press_start()
+	assert_bool(_playing()).is_true()
+	assert_bool(SoloController.unit_in_reserve(lurker)).is_false()
+	assert_int(_count("Lurker deploys normally")).is_equal(1)
+
+
+## The player passes and puts the unit back on its tray before the start: it is held again, and the log never says otherwise.
+func test_an_ambush_unit_taken_back_to_its_tray_is_held_again(timeout := 120000) -> void:
+	_unit(1, "Carrier", Vector3(-0.3, 0, 0), ["Re-Deployment"])
+	_unit(2, "Enemy", Vector3(0.3, 0, 0))
+	var lurker := _held("Lurker", Vector3(-0.3, 0, 0.3))
+	_answer = false
+	await _press_start()
+	E2EBoot.place_unit_at(lurker, Vector3(5.0, 0, 0))
+	await _press_start()
+	assert_bool(_playing()).is_true()
+	assert_bool(SoloController.unit_in_reserve(lurker)).is_true()
+	assert_int(_count("Lurker deploys normally")).is_equal(0)
+
+
+## The computer deploys a Scout again before the start is through: it keeps 9" from a unit held in Ambush that stands on the table.
+func test_the_computers_scout_keeps_its_distance_from_a_held_unit_on_the_table(timeout := 120000) -> void:
+	SoloHarness.start(_main, [2])
+	Setup.objective_at(_main, Vector2.ZERO)
+	Setup.roll_off(_main, {"winner_is_ai": true, "phase": "done"})
+	var lurker := _held("Lurker", Vector3(0, 0, 5.0 * INCH))
+	var scout := _unit(2, "Skulker", Vector3(0.8, 0, 0.4), ["Scout", "Re-Deployment"])
+	await _press_start()
+	assert_int(_count("Re-Deployment: Skulker is removed and deployed again")).override_failure_message("fixture: it moves").is_equal(1)
+	var solo: SoloController = _main.solo_controller
+	assert_float(solo.unit_centre(scout).distance_to(solo.unit_centre(lurker)) / INCH).is_greater(9.0)
+	assert_int(_count("Lurker deploys normally")).is_equal(1)
 
 
 ## Against the computer the player gets the same card (the books' rule holds for every seat), no line "move them by hand".

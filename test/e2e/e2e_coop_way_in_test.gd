@@ -420,8 +420,14 @@ func test_third_person_join_and_returning_seat_3_skip_coop_ai_seat_during_guide(
 	if done_btn != null:
 		done_btn.pressed.emit()
 		await E2EBoot.settle(get_tree(), 4)
+	# Host Done closes only host's own seat while partner seat 2 is connected; once partner seat 2
+	# also closes, watcher seat 4 does not block finishing the guide and casting host Ready.
 	assert_bool(_fake.is_local_ready()).override_failure_message(
-		"clicking Done after third person joined must still cast host Ready cleanly").is_true()
+		"host Done alone must wait for connected partner seat 2 before finishing").is_false()
+	assert_str(WayIn.close_seat(_main, 2)).is_empty()
+	await E2EBoot.settle(get_tree(), 4)
+	assert_bool(_fake.is_local_ready()).override_failure_message(
+		"closing both human seats after third person joined must cast host Ready cleanly without waiting on watcher").is_true()
 
 	# (b) Returning guest whose old token held seat 3 before co-op seated NACHTMAHR there:
 	# re-homed to a fresh slot (not 3), leaving NACHTMAHR on seat 3.
