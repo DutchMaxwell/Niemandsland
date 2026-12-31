@@ -6665,7 +6665,7 @@ static func forget_activation(main, gu: GameUnit) -> void:
 	_resolved_unit.erase(gu.unit_id)
 	main._solo_replied_ids.erase(gu.unit_id)
 	for u in [gu] + gu.get_attached_heroes():
-		for mark in ["shot_round", "fought_round", "activation_started_round", "reanimated_round", "bounding_roll"]:
+		for mark in ["shot_round", "fought_round", "activation_started_round", "reanimated_round", "bounding_roll", "start_landing"]:
 			u.unit_properties.erase(mark)   # that a model moved stays: the rules that ask for it speak of the round
 		_JOURNAL.clear_dangerous(main, u)
 		main.move_trails.ledger.close_moves(u.unit_id)   # the first activation's moves are no part of the new one
@@ -7560,6 +7560,14 @@ static func charge_band_vs(sc: SoloController, unit: GameUnit, target: GameUnit,
 	if bool(r.get("ok", false)):
 		out.merge(r, true)
 	return out
+
+
+## The inches the block `unit` may Charge `target`: the core's band for a drop at that enemy (`NmlCore.block_charge_reach`).
+static func block_charge_reach(sc: SoloController, unit: GameUnit, target: GameUnit) -> float:
+	var core := _reach_board(sc, true)
+	if core == null:
+		return 0.0
+	return core.block_charge_reach(unit.unit_id, target.unit_id, start_inches(unit), AiActRecorder.rules_epoch)
 
 
 ## Use the final declaration after any planner replacement. Earlier recordings keep their movement read.
@@ -8467,12 +8475,19 @@ static func _start_of(main, gu: GameUnit) -> Dictionary:
 ## have landed): the count shows later whether the host has seen them all. `gu` null: its activation number `over` is over
 ## without an End. The number keeps a late word of one activation away from the next.
 static func _tell_start(main, gu: GameUnit, over := 0) -> void:
-	if main != null and main.network_manager != null and main.network_manager.follows_a_host():
-		var table := {"table": main.network_manager.table_number.wire()}
-		if gu != null:
-			_sessions[gu.unit_id].merge(table.merged({"told": int(_sessions[gu.unit_id].get("told", 0)) + 1}), true)
-		var start := {"over": over} if gu == null else _start_of(main, gu)
-		main.network_manager.send_command("activation_start", start.merged(table), 1)
+	var start := _start_word(main, gu, over)
+	if not start.is_empty():
+		main.network_manager.send_command("activation_start", start, 1)
+
+
+## What `_tell_start` says; {} where no host is told.
+static func _start_word(main, gu: GameUnit, over := 0) -> Dictionary:
+	if main == null or main.network_manager == null or not main.network_manager.follows_a_host():
+		return {}
+	var table := {"table": main.network_manager.table_number.wire()}
+	if gu != null:
+		_sessions[gu.unit_id].merge(table.merged({"told": int(_sessions[gu.unit_id].get("told", 0)) + 1}), true)
+	return ({"over": over} if gu == null else _start_of(main, gu)).merged(table)
 
 
 static func tell_step(main) -> void:
@@ -8838,10 +8853,11 @@ static func exit_spent(gu: GameUnit) -> bool:
 
 
 ## The unit just left its transport: remember where (the way back never ends on the army tray). The session's board still has it on
-## the tray, so the core gets it where it stands: its cast, its shot and its End are measured from there.
-static func note_exit(main, gu: GameUnit, transport: GameUnit) -> void:
+## the tray, so the core gets it where it stands: its cast, its shot and its End are measured from there. Returns the start with the
+## NEW places, for the host to keep: it goes out with the exit (`TransportExit.of`).
+static func note_exit(main, gu: GameUnit, transport: GameUnit) -> Dictionary:
 	if not _sessions.has(gu.unit_id):
-		return
+		return {}
 	var s: Dictionary = _sessions[gu.unit_id]
 	var spots := {}
 	for row in start_rows(gu):
@@ -8850,7 +8866,6 @@ static func note_exit(main, gu: GameUnit, transport: GameUnit) -> void:
 	var trays := RegimentTray.trays_of(gu.get_alive_models()).map(_tray_row)   # a block's tray goes back to the exit too
 	s.merge({"exit_spots": trays.reduce(func(all: Dictionary, r: Array) -> Dictionary: return all.merged({r[0]: r.slice(1)}), spots),
 		"exit_from": transport}, true)
-	_tell_start(main, gu)
 	(s["transcript"] as Array).append({"t": "exited"})
 	for e: Dictionary in s["start_models"]:
 		e["at"] = spots.get(e["model"].node, [e["at"]])[0]
@@ -8862,6 +8877,7 @@ static func note_exit(main, gu: GameUnit, transport: GameUnit) -> void:
 		s["handle"] = h
 	elif AiActRecorder.rules_epoch >= 199:
 		push_error("note_exit: the core does not take the place where %s left %s" % [gu.get_name(), transport.get_name()])
+	return _start_word(main, gu)
 
 
 static func start_mark(gu: GameUnit) -> Array:

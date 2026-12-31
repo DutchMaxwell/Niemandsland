@@ -49,7 +49,7 @@ signal remote_casts_updated(game_unit: GameUnit)
 ## NML-929 — a unit's full active spell/buff modifier record list changed on a peer. `records` is
 ## raw wire data: the receiver normalises it before installing anything.
 signal remote_spell_mods_updated(game_unit: GameUnit, records: Array)
-signal remote_sort_table_received
+signal remote_sort_table_received(asked_by: int, sorted: bool, nr: int)
 signal remote_unit_deleted(game_unit: GameUnit)
 signal remote_round_advanced()
 var remote_round_start_state: Dictionary = {}
@@ -124,6 +124,7 @@ const SYNCABLE_UNIT_PROPERTIES: PackedStringArray = [
 	"hero_tests_morale", "versatile_pick", "versatile_pick_round",
 	"spotted_round", "vs_mark_round", "piercing_spot_round", "reckless_rolled_round",
 	"dash_round",                   # the round Dash last moved this unit (int; once per round)
+	"start_landing",                # an Ethereal landing as the activation began, {round, from: [x, z], to: [x, z]}: the two ends of its jump, in metres
 	"bounding_roll",                # {round, in, rule}: the inches rolled at the unit's activation start this round (in: a number, or {unit id: inches})
 	"dangerous_morale_pending",     # M16: {round, before: [alive, wounds], own} for the deferred Dangerous-wound morale
 	"dangerous_morale_taken",       # M16: the round the activation's final Dangerous-wound morale was taken (int)
@@ -206,13 +207,13 @@ const HELD_WHILE_REBUILDING: Array[String] = [
 	"ask_new_board", "settle_new_board",
 	"_rpc_report_ready", "request_game_state"]   # only a host gets these: they wait until the army that is on its way stands
 ## What places a unit or parks a figure of it, and nothing that a Sort Table does not undo as well. Together with the moves and turns, which can
-## also mean terrain (`_overtaken`), and with the places of a Reanimation, whose marks of the round stay (`sync_reanimation`).
+## also mean terrain (`_overtaken`), and with the places of a Reanimation and of an exit, whose marks of the round stay
+## (`sync_reanimation`, `sync_unit_embark`).
 const PLACES_A_UNIT: Array[String] = [
 	"sync_regiment_pose",      # nothing else
 	"sync_regiment_frontage",  # the width: the sort gives the block its width of the import
 	"sync_regiment_wounds",    # wounds and picks: the sort heals
 	"sync_model_wounds",       # wounds: the sort heals; the cargo of a wreck gets out: the sort empties every transport; a stain: only a picture
-	"sync_unit_embark",        # who is aboard: the same
 	"sync_move_trails"]        # nothing else: the sort clears them
 const READY_VOTE := "_rpc_report_ready"
 const HOSTS_CLEAR := "clear_objects_networked"
@@ -520,6 +521,7 @@ func _on_peer_connected(id: int) -> void:
 	print("[Network] Player connected: Peer ID %d (total peers: %d, dup=%s)" % [id, connected_peers.size() + (0 if already else 1), already])
 	if not already:
 		connected_peers.append(id)
+		player_names.erase(id)
 	_peer_connections.erase(id)
 	_next_connection += 1
 	_peer_connections[id] = _next_connection
@@ -545,6 +547,7 @@ func _on_peer_disconnected(id: int) -> void:
 	validated_peers.erase(id)
 	_peer_connections.erase(id)
 	table_number.lost(id)
+	player_names.erase(id)   # a name belongs to this peer number, and the number is gone
 	# Release the live transport binding and mark the seat away BEFORE clearing busy, so a
 	# synchronous session_busy_changed(false) listener sees seats_away already populated.
 	if peer_to_slot.has(id):
@@ -555,9 +558,6 @@ func _on_peer_disconnected(id: int) -> void:
 			_wait_for_seat(slot)
 			if _is_session_host():
 				_remote_call("sync_slot_table", [peer_to_slot], 0)
-			player_names.erase(id)
-	else:
-		player_names.erase(id)
 	# What they held in the hand goes back, and what still waits here of it is not shown any more: no release follows. Their drops stay.
 	_held_frames = _held_frames.filter(func(f: Array) -> bool: return f[0] != id or not _is_preview(f[1]))
 	# Failsafe: a peer that crashed/dropped mid-load must not freeze the table forever.
@@ -1672,21 +1672,28 @@ func take_remote_round_start_state() -> Dictionary:
 	return state
 
 
-## RPC: Sync "Sort Table" (reset every unit to its import state + positions). The receiver re-runs
-## the reset LOCALLY — each model's import_position is part of the synced game-unit state, so both
-## peers land identically. A command (not a position batch) so the status/wound/marker reset
-## mirrors too. The handler runs sort_table(broadcast=false) to avoid an echo loop.
+## RPC: "Sort Table" (reset every unit to its import state + positions). It counts for the whole table, so the HOST gives its
+## place in the order: from a guest it is a wish (`ask_for_sort`), and only the host's own word sorts a guest's table. What fell
+## before that word is back at every table, what falls after it is off. The receiver re-runs the reset LOCALLY: each model's
+## import_position is part of the synced game-unit state, and the status/wound/marker reset mirrors too.
+## The host's word says `asked_by` whom (a peer, 0: by nobody), whether it has `sorted` or refused, and the number `nr` that wish came with.
 @rpc("any_peer", "call_remote", "reliable")
-func sync_sort_table() -> void:
-	remote_sort_table_received.emit()   # what the hand gives back in there is from before the sort
-	table_number.sorts += 1
+func sync_sort_table(asked_by: int = 0, sorted: bool = true, nr: int = 0) -> void:
+	if is_host or _get_sender() == HOST_PEER_ID:
+		remote_sort_table_received.emit(asked_by, sorted, nr)   # what the hand gives back in there is from before the sort
+		table_number.sorts += int(sorted and not is_host)   # the host counts in its answer
 
 
-## Broadcast a Sort Table action to all peers.
-func broadcast_sort_table() -> void:
+## A guest's Sort Table. False when it does not go out: the link is down.
+func ask_for_sort(nr: int) -> bool:
+	return send_command("rpc", {"m": "sync_sort_table", "a": [0, true, nr]}, HOST_PEER_ID)
+
+
+## The host's word to all peers: it has sorted its table, or not. While it handles a guest's wish, that guest is the sender.
+func broadcast_sort_table(sorted := true, nr := 0) -> void:
 	if is_multiplayer_active():
-		_remote_call("sync_sort_table", [], 0)
-		table_number.sorts += 1
+		_remote_call("sync_sort_table", [_get_sender(), sorted, nr], 0)
+		table_number.sorts += int(sorted)
 
 
 func _reanimation_refusal(unit_id: String, restored: Array) -> String:
@@ -1915,6 +1922,10 @@ func sync_unit_visible(unit_id: String, is_visible: bool, in_reserve: bool) -> v
 		remote_unit_visibility_updated.emit(game_unit, is_visible, in_reserve)
 
 
+## Host: the player of `peer` says this unit has been deployed where it stands.
+signal guest_deployed_unit(game_unit: GameUnit, peer: int)
+
+
 ## RPC: apply a HIDDEN per-unit state delta (see broadcast_unit_property). `value == null` erases
 ## the key. Deliberately emits NO signal: every reader of these keys is a PURE reader that asks
 ## unit_properties at the moment it needs the number (move_bands_for_props, shooting_range_bonus,
@@ -1927,6 +1938,11 @@ func sync_unit_property(unit_id: String, key: String, value: Variant) -> void:
 
 	var game_unit = army_manager.get_game_unit_by_id(unit_id)
 	if game_unit:
+		# Where a unit was deployed comes from the host alone. A guest's message only says that it was: its spots are not read.
+		if key == VanguardPlacement.FROM and _get_sender() > HOST_PEER_ID:
+			if is_host:
+				guest_deployed_unit.emit(game_unit, _get_sender())
+			return
 		if value == null:
 			game_unit.unit_properties.erase(key)
 		else:
@@ -3446,23 +3462,37 @@ func broadcast_camera_position(pos: Vector3) -> void:
 ## cargo SPILL needs no RPC of its own: the killing wound already syncs, and each peer's
 ## dead-parking choke point derives the identical spill deterministically. Tray slot order may
 ## differ per peer (cosmetic only — disembark addresses the UNIT, never a slot).
-func broadcast_unit_embark(unit_id: String, transport_id: String, embarked: bool) -> void:
+## `exit`: all that getting out has changed (`TransportExit.of`), in this one message.
+func broadcast_unit_embark(unit_id: String, transport_id: String, embarked: bool, exit := {}) -> void:
 	if not is_multiplayer_active():
 		return
 	if not _validate_rpc_ready("broadcast_unit_embark"):
 		return
-	_remote_call("sync_unit_embark", [unit_id, transport_id, embarked], 0)
+	_remote_call("sync_unit_embark", [unit_id, transport_id, embarked, exit], 0)
 
 
-func sync_unit_embark(unit_id: String, transport_id: String, embarked: bool) -> void:
+## Who is outside here already only takes the places and the marks: the same message twice changes nothing. A guest's new start belongs
+## to the places: where a sort has overtaken them, the host does not hear of it.
+func sync_unit_embark(unit_id: String, transport_id: String, embarked: bool, exit := {}) -> void:
 	if army_manager == null:
 		return
 	var unit := army_manager.get_game_unit_by_id(unit_id)
 	if unit == null:
 		return
+	var sorted := _command_sorts < table_number.sorts   # a sort its sender had not seen yet has emptied every transport
 	if embarked:
 		var tr := army_manager.get_game_unit_by_id(transport_id)
-		if tr != null:
+		if tr != null and not sorted:
 			army_manager.set_unit_embarked(unit, tr, true)   # gate re-runs peer-side (idempotent)
-	else:
-		army_manager.set_unit_embarked(unit, null, false)
+		return
+	if not sorted:
+		army_manager.set_unit_embarked(unit, null, false, Vector3.INF, [] if exit.is_empty() else TransportExit.boarding_spots(unit))
+		move_objects_batch_networked(exit.get("at", []))
+		for pose: Array in exit.get("poses", []):
+			sync_regiment_pose.callv(pose)
+		if not exit.get("start", {}).is_empty():
+			command_received.emit("activation_start", exit["start"], _get_sender())
+	var marks: Dictionary = exit.get("marks", {})   # the marks of the round are not the sort's
+	for id: String in marks:
+		for key: String in marks[id]:
+			sync_unit_property(id, key, marks[id][key])

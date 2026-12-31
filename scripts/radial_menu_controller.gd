@@ -3153,40 +3153,19 @@ func _disembark_unit(unit: GameUnit, override_spots: Array = []) -> void:
 		if override_spots.is_empty():
 			return
 	if army_manager.set_unit_embarked(unit, null, false, Vector3.INF, override_spots):
-		CoreActivation.note_exit(get_node_or_null("/root/Main"), unit, tr)
-		if network_manager:
-			network_manager.broadcast_unit_embark(unit.unit_id, tr.unit_id, false)
-			if RegimentExitTable.is_block(army_manager, unit):   # its tray's pose carries every model
-				RegimentTray.broadcast_poses(network_manager, unit.get_alive_models())
-			# #210: a ghost-placed exit uses PLAYER spots — the remote side auto-placed on the
-			# embark message, so correct it with the real positions (same path a drag syncs).
-			elif not override_spots.is_empty() and network_manager.is_multiplayer_active():
-				var sync_chain: Array = [unit]
-				if unit.has_method("get_attached_heroes"):
-					sync_chain.append_array(unit.get_attached_heroes())
-				for c in sync_chain:
-					var member := c as GameUnit
-					if member == null:
-						continue
-					for m in member.get_alive_models():
-						var n: Node3D = (m as ModelInstance).node
-						if n != null and is_instance_valid(n) and n.has_meta("network_id"):
-							network_manager.broadcast_move(n.get_meta("network_id"), n.global_position)
+		var economy := _activation_economy_on()
 		# #209 correction (maintainer rules check): exiting is "any move action" (p.15) and an
 		# ADVANCE may shoot after moving (p.7) — so the exit leaves the shot window OPEN. The
 		# activation ends the normal way (the shot, or the player's hand-over); what the round
 		# forbids is embarking again (gate above). Only the exit round is stamped here.
-		if _activation_economy_on():
-			# The exit is a move of this unit: `exit_move_round` holds until its activation ends (GameUnit.activate).
-			var exit_round: int = army_manager.current_round
-			for member: GameUnit in [unit] + unit.get_attached_heroes():   # a joined hero got out and moved with it
-				for key in ["disembarked_round", "exit_move_round", "moved_round", "act_moved_round"]:
-					member.unit_properties[key] = exit_round
-				if network_manager != null and network_manager.has_method("broadcast_unit_property") and network_manager.is_multiplayer_active():
-					network_manager.broadcast_unit_property(member, "disembarked_round", exit_round)
-					network_manager.broadcast_unit_property(member, "exit_move_round", exit_round)
-					network_manager.broadcast_unit_property(member, "moved_round", exit_round)
-					network_manager.broadcast_unit_property(member, "act_moved_round", exit_round)
+		# The exit is a move of this unit: `exit_move_round` holds until its activation ends (GameUnit.activate).
+		for member: GameUnit in [unit] + unit.get_attached_heroes() if economy else []:   # a joined hero got out and moved with it
+			for key in TransportExit.MARKS:
+				member.unit_properties[key] = army_manager.current_round
+		var start := CoreActivation.note_exit(get_node_or_null("/root/Main"), unit, tr)
+		if network_manager:
+			network_manager.broadcast_unit_embark(unit.unit_id, tr.unit_id, false, TransportExit.of(unit, start))
+		if economy:
 			_travel_transport_log("%s disembarks from %s (Advance exit, fully within 6\") — it may still shoot this activation (%s)" % [
 				str(unit.unit_properties.get("name", "unit")), str(tr.unit_properties.get("name", "transport")), OPRApiClient.rules_cite(RulesRegistry.system_of_unit(unit))])
 		else:
