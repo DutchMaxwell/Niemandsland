@@ -8303,6 +8303,8 @@ static func dangerous_why(n: Dictionary) -> String:
 	var parts: Array = []
 	if bool(n["goal_in_danger"]):
 		parts.append("goal inside DANGEROUS ground")
+	if bool(n.get("way_through_danger", false)):
+		parts.append("the way to the marker leads through DANGEROUS ground (the way round is longer than the test is worth)")
 	if bool(n["goal_in_unstable"]):
 		parts.append("goal inside an Unstable ruin")
 	if bool(n["stall_through"]):
@@ -8516,12 +8518,19 @@ static func _start_of(main, gu: GameUnit) -> Dictionary:
 ## have landed): the count shows later whether the host has seen them all. `gu` null: its activation number `over` is over
 ## without an End. The number keeps a late word of one activation away from the next.
 static func _tell_start(main, gu: GameUnit, over := 0) -> void:
-	if main != null and main.network_manager != null and main.network_manager.follows_a_host():
-		var table := {"table": main.network_manager.table_number.wire()}
-		if gu != null:
-			_sessions[gu.unit_id].merge(table.merged({"told": int(_sessions[gu.unit_id].get("told", 0)) + 1}), true)
-		var start := {"over": over} if gu == null else _start_of(main, gu)
-		main.network_manager.send_command("activation_start", start.merged(table), 1)
+	var start := _start_word(main, gu, over)
+	if not start.is_empty():
+		main.network_manager.send_command("activation_start", start, 1)
+
+
+## What `_tell_start` says; {} where no host is told.
+static func _start_word(main, gu: GameUnit, over := 0) -> Dictionary:
+	if main == null or main.network_manager == null or not main.network_manager.follows_a_host():
+		return {}
+	var table := {"table": main.network_manager.table_number.wire()}
+	if gu != null:
+		_sessions[gu.unit_id].merge(table.merged({"told": int(_sessions[gu.unit_id].get("told", 0)) + 1}), true)
+	return ({"over": over} if gu == null else _start_of(main, gu)).merged(table)
 
 
 static func tell_step(main) -> void:
@@ -8887,17 +8896,17 @@ static func exit_spent(gu: GameUnit) -> bool:
 
 
 ## The unit just left its transport: remember where (the way back never ends on the army tray). The session's board still has it on
-## the tray, so the core gets it where it stands: its cast, its shot and its End are measured from there.
-static func note_exit(main, gu: GameUnit, transport: GameUnit) -> void:
+## the tray, so the core gets it where it stands: its cast, its shot and its End are measured from there. Returns the start with the
+## NEW places, for the host to keep: it goes out with the exit (`TransportExit.of`).
+static func note_exit(main, gu: GameUnit, transport: GameUnit) -> Dictionary:
 	if not _sessions.has(gu.unit_id):
-		return
+		return {}
 	var s: Dictionary = _sessions[gu.unit_id]
 	var spots := {}
 	for row in start_rows(gu):
 		var n: Node3D = row[0]
 		spots[n] = [n.global_position, n.rotation.y]
 	s.merge({"exit_spots": spots, "exit_from": transport}, true)
-	_tell_start(main, gu)
 	(s["transcript"] as Array).append({"t": "exited"})
 	for e: Dictionary in s["start_models"]:
 		e["at"] = spots.get(e["model"].node, [e["at"]])[0]
@@ -8908,6 +8917,7 @@ static func note_exit(main, gu: GameUnit, transport: GameUnit) -> void:
 		s["handle"] = h
 	elif AiActRecorder.rules_epoch >= 199:
 		push_error("note_exit: the core does not take the place where %s left %s" % [gu.get_name(), transport.get_name()])
+	return _start_word(main, gu)
 
 
 static func start_mark(gu: GameUnit) -> Array:

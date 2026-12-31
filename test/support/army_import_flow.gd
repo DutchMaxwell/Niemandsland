@@ -5,6 +5,31 @@ static func accept(main: Node, army: OPRApiClient.OPRArmy) -> void:
 	await main._on_opr_army_imported(army, army.player_id, false)
 
 
+## The campaign list text through the same cache the import dialog uses.
+static func list_text(main: Node, file: String) -> String:
+	return await main._ai_lists.list_text(file)
+
+
+## A list imported for a computer seat, as the campaign rows play it.
+static func accept_ai(main: Node, army: OPRApiClient.OPRArmy, slot: int) -> void:
+	await main._on_opr_army_imported(army, slot, true)
+
+
+## The mission's round limit as the table computes it.
+static func mission_rounds(main: Node, mission: String = "") -> int:
+	return main._solo_mission_rounds(mission)
+
+
+## Hide or show a unit on the table (campaign deployment reserves).
+static func set_unit_visible(main: Node, unit: GameUnit, visible: bool) -> void:
+	main._solo_set_unit_visible(unit, visible)
+
+
+## Whether the table has marked the both-AI game finished.
+static func game_finished(main: Node) -> bool:
+	return main._solo_game_finished
+
+
 ## Send the imported models through the paced army transfer.
 static func publish(main: Node, army: OPRApiClient.OPRArmy, models: Array[Node3D]) -> void:
 	await main._broadcast_army_import(army, models)
