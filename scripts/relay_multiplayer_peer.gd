@@ -737,7 +737,14 @@ func _handle_room_joined(peer_id: int) -> void:
 	_is_reconnecting = false
 	_awaiting_recreate = false
 	_end_fast_reconnect("done: peer %d" % peer_id)
-	_expect([1])   # before the announce that follows: one sent to a host who is away is lost, and is made again on their return
+	# Before the announce that follows: one sent to a host who is away is lost, and is made again on their return.
+	# Every peer this guest knew before is expected back too: whoever the relay does not name before the heartbeat
+	# sent here returns has left meanwhile (a stale roster entry would otherwise stay on screen).
+	var expected: Array = _known_peers.keys()
+	if not expected.has(1):
+		expected.append(1)
+	expected.erase(peer_id)
+	_expect(expected)
 	room_joined.emit(peer_id)
 	if was_reconnecting:
 		# A rejoin after our own drop: connected_to_server won't re-fire, so trigger the

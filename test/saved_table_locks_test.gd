@@ -12,9 +12,13 @@ class Wire extends Node:
 
 	var changes := []
 	var moves := []
+	var turns := []
 
 	func broadcast_move_batch(batch: Array) -> void:
 		moves.append(batch)
+
+	func broadcast_rotation_batch(batch: Array) -> void:
+		turns.append(batch)
 
 	func is_multiplayer_active() -> bool:
 		return true
@@ -273,6 +277,8 @@ func test_lock_during_drag_returns_both_pawns_on_both_tables() -> void:
 	host.reparent(get_tree().root)
 	for batch in wire.moves:
 		receiver.move_objects_batch_networked(batch)
+	for batch in wire.turns:
+		receiver.rotate_objects_batch_networked(batch)
 	for table in [guest, host]:
 		for i in 2:
 			var piece: Node3D = table.object_manager.find_by_network_id(41 + i)

@@ -36,17 +36,8 @@ func _table(seat: String, computer := false) -> void:
 	await _t.runner.simulate_frames(5)
 
 
-## A third person's army beside the computer at the first or second seat. Older files hold such tables; a new game offers the
-## third seat to the computer only, so it does not come through the import.
 func _third_army() -> void:
-	var client := OPRApiClient.new()
-	var army := client.build_army_offline(_list("c", "Three"))
-	client.free()
-	army.player_id = 3
-	_t.main.opr_army_manager.armies[3] = army
-	await _t.main.opr_army_manager.spawn_army(army)
-	_t.main.opr_army_manager.settle_spawn_drop()
-	await _t.runner.simulate_frames(5)
+	await HostSeat.third_army(_t, _list("c", "Three"))
 	assert_array(_t.main.opr_army_manager.get_game_units_for_player(3)).override_failure_message("fixture: no third army").is_not_empty()
 
 
@@ -100,9 +91,13 @@ func test_open_the_save_then_the_room(pick_second: bool, test_parameters := [[fa
 
 
 ## The save of a game against the computer, opened before the room: the computer's army is not offered. One person is not
-## asked and is Player 1; with two people the card holds their two armies only.
-func test_open_a_save_with_the_computer_then_the_room(people: int, test_parameters := [[1], [2]]) -> void:
+## asked and is Player 1; with two people the card holds their two armies only. A guest gets the other person's army, or takes the
+## computer's before Deploy; once the battle runs they watch.
+func test_open_a_save_with_the_computer_then_the_room(people: int, phase: int, seat: int, test_parameters := [
+		[1, OPRArmyManager.GamePhase.DEPLOYMENT, 2], [1, OPRArmyManager.GamePhase.PLAYING, 4],
+		[2, OPRArmyManager.GamePhase.PLAYING, 3]]) -> void:
 	await _table("H", true)
+	_t.main.opr_army_manager.game_phase = phase
 	if people == 2:
 		await _third_army()
 	_t.main.save_manager.save_game(SAVE)
@@ -122,8 +117,7 @@ func test_open_a_save_with_the_computer_then_the_room(people: int, test_paramete
 	HostSeat.room_opens(_t.main)
 	var net: Node = _t.main.network_manager
 	assert_int(net.get_my_player_slot()).is_equal(1)
-	assert_int(HostSeat.seat_of_a_new_player(net, 7, "guest")).override_failure_message("the guest does not get the other person's army") \
-		.is_equal(3 if people == 2 else 2)
+	assert_int(HostSeat.seat_of_a_new_player(net, 7, "guest")).override_failure_message("the guest sits in another seat").is_equal(seat)
 
 
 ## Two people and the computer. A guest who is already in the room gets the other person's army, wherever they sat before, and
