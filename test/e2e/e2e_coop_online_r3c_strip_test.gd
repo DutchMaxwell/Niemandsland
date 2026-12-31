@@ -280,7 +280,7 @@ func test_both_orders_of_strip_close_show_waiting_panel_and_finish_to_playing() 
 
 	Facade.deploy_panel_btn2(gmain).pressed.emit()
 	await E2EBoot.settle(get_tree(), 4)
-	assert_str(str(Facade.deploy_fsm(hmain).get("stage", ""))).is_equal("done")
+	assert_str(str(Facade.deploy_fsm(hmain).get("phase", ""))).is_equal("done")
 	assert_bool(Facade.deploy_panel_visible(hmain)).is_false()
 	assert_bool(Facade.deploy_panel_visible(gmain)).is_false()
 
@@ -310,7 +310,7 @@ func test_both_orders_of_strip_close_show_waiting_panel_and_finish_to_playing() 
 
 	Facade.deploy_panel_btn2(hmain2).pressed.emit()
 	await E2EBoot.settle(get_tree(), 4)
-	assert_str(str(Facade.deploy_fsm(hmain2).get("stage", ""))).is_equal("done")
+	assert_str(str(Facade.deploy_fsm(hmain2).get("phase", ""))).is_equal("done")
 	assert_bool(Facade.deploy_panel_visible(hmain2)).is_false()
 	assert_bool(Facade.deploy_panel_visible(gmain2)).is_false()
 
