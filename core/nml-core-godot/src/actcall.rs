@@ -259,6 +259,17 @@ pub(crate) fn lines_of(lines: &[LogLine]) -> VarArray {
     out
 }
 
+fn line_casters_of(casters: &[Option<String>]) -> Option<VarArray> {
+    if !casters.iter().any(Option::is_some) {
+        return None;
+    }
+    let mut out = VarArray::new();
+    for c in casters {
+        out.push(&c.as_deref().unwrap_or("").to_variant());
+    }
+    Some(out)
+}
+
 pub(crate) fn landings_of(state: &State, landings: &[Landing]) -> VarArray {
     let mut out = VarArray::new();
     for l in landings {
@@ -748,7 +759,7 @@ pub fn run(statics: &[UnitStatic], state: &State, unit: &str, terrain: &Terrain,
     let mut out = VarDictionary::new();
     let mut next = None;
     match step_activation(statics, state, unit, terrain, seams, t, enforce) {
-        ActStep::NeedRoll { index, faces, kind, count, target, owner, owner_key, caster_slot, strike, lines, landings } => {
+        ActStep::NeedRoll { index, faces, kind, count, target, owner, owner_key, caster_slot, strike, lines, line_casters, landings } => {
             out.set("step", "need_roll");
             out.set("index", index as i64);
             out.set("faces", faces as i64);
@@ -762,10 +773,13 @@ pub fn run(statics: &[UnitStatic], state: &State, unit: &str, terrain: &Terrain,
             }
             out.set("strike", strike.map_or(-1, |n| n as i64));
             out.set("lines", &lines_of(&lines));
+            if let Some(lc) = line_casters_of(&line_casters) {
+                out.set("line_casters", &lc);
+            }
             out.set("landings", &landings_of(state, &landings));
         }
         ActStep::Open => out.set("step", "open"),
-        ActStep::NeedChoice { id, options, owner, wounds, deadly, lines, landings, parry, payers } => {
+        ActStep::NeedChoice { id, options, owner, wounds, deadly, lines, line_casters, landings, parry, payers } => {
             out.set("step", "need_choice");
             out.set("id", id.as_str());
             out.set("wounds", wounds);
@@ -777,6 +791,9 @@ pub fn run(statics: &[UnitStatic], state: &State, unit: &str, terrain: &Terrain,
             out.set("options", &all);
             out.set("owner", owner.as_str());
             out.set("lines", &lines_of(&lines));
+            if let Some(lc) = line_casters_of(&line_casters) {
+                out.set("line_casters", &lc);
+            }
             out.set("landings", &landings_of(state, &landings));
             if !payers.is_empty() {
                 let mut ps = VarArray::new();
@@ -808,7 +825,7 @@ pub fn run(statics: &[UnitStatic], state: &State, unit: &str, terrain: &Terrain,
             out.set("step", "cancelled");
             out.set("lines", &lines_of(&lines));
         }
-        ActStep::Done { state: s, lines, landings, unported, revived: ids, reanimation_skip, volley_fired, speed_move } => {
+        ActStep::Done { state: s, lines, line_casters, landings, unported, revived: ids, reanimation_skip, volley_fired, speed_move } => {
             out.set("step", "done");
             if let Some(kind) = speed_move {
                 out.set("speed_move", kind);
@@ -817,6 +834,9 @@ pub fn run(statics: &[UnitStatic], state: &State, unit: &str, terrain: &Terrain,
                 out.set("volley_fired", volley_fired);
             }
             out.set("lines", &lines_of(&lines));
+            if let Some(lc) = line_casters_of(&line_casters) {
+                out.set("line_casters", &lc);
+            }
             let mut marks = VarArray::new();
             for m in &unported {
                 marks.push(&m.to_variant());

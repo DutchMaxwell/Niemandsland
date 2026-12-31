@@ -249,12 +249,14 @@ pub fn charge_gate_of(state: &State, t: &Terrain, unit: &str, target: &str, band
 }
 
 /// The move-to-point difficult cap (`NmlCore.reach_capped`, `gate::reach_capped`): is `unit`'s move of `dist_in` from
-/// `from` to `to` (world metres) held to 6" because every corridor crosses difficult ground?
+/// `from` to `to` (world metres) held to 6" and its rolled inches because every corridor crosses difficult ground? `held_in` = to how many.
 pub fn reach_capped_of(state: &State, t: &Terrain, unit: &str, dist_in: f64, from: Vector3, to: Vector3, rules_epoch: u32) -> VarDictionary {
     let Some(&si) = state.roster.index.get(unit) else { return not_ok(&format!("unknown unit {unit}")) };
     let mut d = VarDictionary::new();
     d.set("ok", true);
-    d.set("capped", gate::reach_capped(state, t, si, dist_in, [from.x, from.y, from.z], [to.x, to.y, to.z], rules_epoch));
+    let held = gate::reach_held_in(state, t, si, dist_in, [from.x, from.y, from.z], [to.x, to.y, to.z], rules_epoch);
+    d.set("capped", held.is_some());
+    d.set("held_in", held.unwrap_or(0.0));
     d
 }
 
@@ -354,7 +356,7 @@ fn notes_of(n: &MoveNotes) -> VarDictionary {
     d.set("dangerous_dice", n.dangerous_dice);
     d.set("unstable", n.unstable);
     // the mover's own rule lines (a block's Pivot), for the table's battle log
-    d.set("lines", &n.lines.iter().map(GString::from).collect::<PackedStringArray>());
+    d.set("lines", &n.lines.iter().map(|(_, text)| GString::from(text)).collect::<PackedStringArray>());
     d
 }
 

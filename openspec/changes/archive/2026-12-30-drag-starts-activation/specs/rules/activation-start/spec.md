@@ -18,6 +18,10 @@ move the figures from that place. A drag SHALL start nothing whenever Activate w
 - **WHEN** a player presses on the unit and presses Esc or the right mouse button before the pointer has carried 0.5"
 - **THEN** nothing starts and no figure moves
 
+#### Scenario: The drag ends or waits before the start
+- **WHEN** before the pointer has carried 0.5" the button turns out to be let go, the selection changes (a deselect or a lock), or the press missed the table or took in another player's unit
+- **THEN** nothing starts; while a text field has the keyboard, the drag waits
+
 #### Scenario: A start is not allowed
 - **WHEN** a player drags a unit while another unit's activation is open, or a unit that is off turn, in reserve or already activated
 - **THEN** nothing starts and the table gives the same refusal as before

@@ -166,7 +166,7 @@ fn follow(state: &State, u: usize, us: &UnitStatic, terrain: &Terrain, half_m: [
                 charge_end(state, u, v, name, band(reach), holds, &Ground { way: &way, walked: previous, ..ground })
             }) {
                 // spec RG-15d: with no way into contact the block may stand where the player left it, if the judge ends it there
-                Err(why) => return if judged(out.pose).is_ok_and(|land| land.notes.lines.iter().any(|l| l.contains("no way into contact"))) { Ok(()) } else { Err(why) },
+                Err(why) => return if judged(out.pose).is_ok_and(|land| land.notes.lines.iter().any(|(_, l)| l.contains("no way into contact"))) { Ok(()) } else { Err(why) },
                 Ok(end) => end,
             };
             // A fixed pivot can leave fewer models in contact than the unrestricted drop requires.

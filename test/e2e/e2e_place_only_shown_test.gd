@@ -8,6 +8,7 @@ extends GdUnitTestSuite
 const ReplacedTable := preload("res://test/support/replaced_table_facade.gd")
 const Boot := preload("res://test/e2e/e2e_boot.gd")
 const INCH := 0.0254
+const HandWounds := preload("res://test/support/hand_wounds_facade.gd")
 
 var _t: SkirmishTable
 var _winner: GameUnit
@@ -96,16 +97,29 @@ func _dragged(kind: String, drags := true) -> void:
 	await _t.runner.simulate_frames(3)
 
 
-func _seat_both() -> Array:
+func _seat_both(lone_hero := false) -> Array:
 	_answer = []
 	_t = await SkirmishTable.boot(self, "O")
 	_t.seat_guest(12.0)
 	SoloHarness.instant(_t.main, false)   # a batch table asks no question
 	_t.main.object_manager._network_manager = _t.net   # the drag's own messages
-	_winner = _t.unit("gf", 2, "Winner", 3, 1, 0.0, 0.0)
-	for m: ModelInstance in _winner.models:   # where the other table looks for them by their number
-		m.node.reparent(_t.main.object_manager)
-	await _t.runner.simulate_frames(4)
+	if lone_hero:
+		var squad := _t.unit("gf", 2, "Squad", 1, 3, -8.0, 0.0)
+		_winner = _t.unit("gf", 2, "Winner", 1, 3, 0.0, 0.0,
+			{"name": "Blade", "range_in": 0, "attacks": 3, "count": 1, "rules": []}, ["Hero"])
+		EquipmentDistributor.attach_hero_to_unit(_winner, squad)
+		for m: ModelInstance in squad.models:
+			HandWounds.remove(_t.main, m)
+		for m: ModelInstance in _winner.models:   # where the other table looks for them by their number
+			m.node.reparent(_t.main.object_manager)
+		await _t.runner.simulate_frames(5)
+		assert_int(squad.get_alive_count()).override_failure_message("premise: the squad is dead").is_zero()
+		assert_bool(_winner.is_attached()).override_failure_message("premise: the Hero still belongs to the squad").is_true()
+	else:
+		_winner = _t.unit("gf", 2, "Winner", 3, 1, 0.0, 0.0)
+		for m: ModelInstance in _winner.models:   # where the other table looks for them by their number
+			m.node.reparent(_t.main.object_manager)
+		await _t.runner.simulate_frames(4)
 	_stood = _spots()
 	return _stood
 
@@ -505,17 +519,21 @@ func test_enter_puts_down_what_is_held() -> void:
 	assert_float((float(spot.get_slice(":", 1).get_slice(",", 0)) - stood[0].x) / INCH).is_equal_approx(2.8, 0.1)
 
 
-## Enter after a figure was removed: the others' places are the answer, and the one beside the table has none in it.
-func test_a_removed_figure_has_no_place_in_the_answer() -> void:
+## The other table's word that a figure has fallen: it lies beside the table here too. Returns where.
+func _falls(gone: ModelInstance) -> Vector3:
+	_t.net.sync_model_wounds(_winner.unit_id, gone.model_index, 0, false)
+	await _t.runner.simulate_frames(10)
+	assert_bool(gone.is_alive).is_false()
+	assert_bool(ObjectManager.is_parked(gone.node)).override_failure_message("fixture: it is not beside the table").is_true()
+	return gone.node.global_position
+
+
+## Enter after a figure has fallen: the others' places are the answer, and the one beside the table has none in it.
+func test_a_fallen_figure_has_no_place_in_the_answer() -> void:
 	await _seat_both()
 	await _dragged("consolidate")
 	var gone: ModelInstance = _winner.models[1]
-	_t.main.object_manager._deselect_all()
-	_t.main.object_manager._add_to_selection(gone.node)
-	_t.runner.simulate_key_pressed(KEY_DELETE)
-	await _t.runner.simulate_frames(10)
-	assert_bool(gone.is_alive).is_false()
-	var beside: Vector3 = gone.node.global_position
+	var beside: Vector3 = await _falls(gone)
 	_t.net.wire.clear()
 	_t.runner.simulate_key_pressed(KEY_ENTER)
 	await _t.runner.simulate_frames(10)
@@ -547,31 +565,45 @@ func test_a_push_is_answered_when_a_figure_is_gone(key: Key, test_parameters := 
 	assert_vector(_winner.models[1].node.global_position).is_equal_approx(stood[1], Vector3.ONE * 0.001)
 
 
-## Delete while the mouse still holds the figures: they are let go and removed, and the end of the question brings none back.
-func test_what_is_removed_while_held_stays_beside_the_table() -> void:
+## The attack is open until this question is answered, so Delete takes no figure off yet: every figure stays where the player has put it, a drag
+## that is still held goes back to where it was picked up, and the answer names every place. Right after the answer the figure can go.
+func test_delete_waits_for_the_answer(kind: String, held: bool, test_parameters := [["consolidate", false], ["consolidate", true], ["step", false]]) -> void:
 	await _seat_both()
-	await _dragged("consolidate")
-	await _hold(0.5)
+	await _dragged(kind)
+	var put := _spots()
+	var om: Node3D = _t.main.object_manager
+	var pick := func() -> void:
+		om._deselect_all()
+		om._add_to_selection(_winner.models[1].node)
+	if held:
+		await _hold(0.5)
+	else:
+		pick.call()
 	_t.runner.simulate_key_pressed(KEY_DELETE)
 	await _t.runner.simulate_frames(10)
-	assert_bool(_winner.models.any(func(m: ModelInstance) -> bool: return m.is_alive)).is_false()
-	assert_bool(_t.main.object_manager._is_dragging).override_failure_message("the drag goes on").is_false()
-	var beside := _spots()
-	await _time_is_over("consolidate")
-	assert_float(_off(beside)).override_failure_message("a removed figure is back on the table").is_equal_approx(0.0, 0.01)
+	assert_int(_winner.get_alive_count()).override_failure_message("a figure went under the open question").is_equal(3)
+	assert_bool(_t.toast_shows("Wounds can be changed by hand once this attack is done.")).override_failure_message("nobody says why").is_true()
+	assert_bool(om._is_dragging).override_failure_message("the drag goes on").is_false()
+	assert_float(_off(put)).override_failure_message("the figures do not stand where they were put").is_equal_approx(0.0, 0.01)
+	_t.net.wire.clear()
+	_t.runner.simulate_key_pressed(KEY_ENTER)
+	await _t.runner.simulate_frames(10)
+	var replies := _t.net.wire.filter(func(f: Dictionary) -> bool: return f.t == "roll_result")
+	assert_int(replies.size()).is_equal(1)
+	var slots := Array(str(replies[0].p["faces"][0]).split(";")).map(func(spot: String) -> String: return spot.get_slice(":", 0))
+	assert_array(slots).override_failure_message("the places in the answer: %s" % [slots]).contains_exactly(["0", "1", "2"])
+	pick.call()
+	_t.runner.simulate_key_pressed(KEY_DELETE)
+	await _t.runner.simulate_frames(10)
+	assert_int(_winner.get_alive_count()).override_failure_message("still refused after the answer").is_equal(2)
 
 
-## A figure the player removes while the question is open lies beside the table. No way back brings it onto the table again.
-func test_a_removed_figure_stays_beside_the_table() -> void:
+## A figure that has fallen while the question is open lies beside the table. No way back brings it onto the table again.
+func test_a_fallen_figure_stays_beside_the_table() -> void:
 	await _seat_both()
 	await _dragged("step")
 	var gone: ModelInstance = _winner.models[2]
-	_t.main.object_manager._deselect_all()
-	_t.main.object_manager._add_to_selection(gone.node)
-	_t.runner.simulate_key_pressed(KEY_DELETE)
-	await _t.runner.simulate_frames(10)
-	assert_bool(gone.is_alive).is_false()
-	var beside: Vector3 = gone.node.global_position
+	var beside: Vector3 = await _falls(gone)
 	_t.net.wire.clear()
 	_t.runner.simulate_key_pressed(KEY_ESCAPE)
 	await _t.runner.simulate_frames(10)
@@ -627,3 +659,32 @@ func test_a_place_only_shown_goes_back(how: String, kind: String, test_parameter
 	assert_float(_off(stood)).override_failure_message("a place only shown stays on the host's table").is_equal_approx(0.0, 0.01)
 	var told := _batches()
 	assert_array(told).override_failure_message("a third table is not told").is_not_empty()
+
+## A lone joined Hero after the squad dies is restored the same way when no place is answered.
+func test_a_place_only_shown_goes_back_for_a_lone_joined_hero(how: String, test_parameters := [["lost"], ["escape"]]) -> void:
+	var stood: Array = await _seat_both(true)
+	await _dragged("consolidate")
+	assert_float(_off(stood)).override_failure_message("the guest's drag did not move the lone Hero").is_equal_approx(2.0, 0.1)
+	_t.runner.simulate_key_pressed(KEY_ESCAPE)
+	await _t.runner.simulate_frames(10)
+	var shown := _batches()
+	var replies := _t.net.wire.filter(func(f: Dictionary) -> bool: return f.t == "roll_result")
+	assert_int(replies.size()).is_equal(1)
+	assert_float(_off(stood)).override_failure_message("the guest's own table keeps the place").is_equal_approx(0.0, 0.01)
+	_t.net.wire.clear()
+	_sit(false)
+	assert_array(shown).is_not_empty()
+	for batch: Array in shown:
+		_t.real_net().move_objects_batch_networked(batch)
+	assert_float(_off(stood)).override_failure_message("the host's side never saw the drag").is_equal_approx(2.0, 0.1)
+	if how == "lost":
+		_t.guest_leaves()
+	else:
+		RoundHarness.network_command(_t.main, "roll_result", replies[0].p, 2)
+	for i in 200:
+		if not _answer.is_empty():
+			break
+		await _t.runner.simulate_frames(1)
+	await _t.runner.simulate_frames(20)
+	assert_array(_answer).contains_exactly([""])
+	assert_float(_off(stood)).override_failure_message("a place only shown stays on the host's table").is_equal_approx(0.0, 0.01)

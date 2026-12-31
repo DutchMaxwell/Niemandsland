@@ -88,6 +88,26 @@ func test_a_finished_battle_stays_finished_after_a_load(timeout := 90000) -> voi
 	assert_str(_result_words()).is_equal(words)
 
 
+## A load replaces the table while F11 runs its whole-turn cleanup: the file's finished result stands and no old turn goes on.
+func test_a_finished_battle_stays_finished_when_replaced_during_f11_cleanup(timeout := 90000) -> void:
+	await _battle()
+	assert_int(_main.save_manager.save_game(RUNNING)).is_equal(OK)
+	RoundHarness.finish_match(_main)
+	await Boot.settle(get_tree(), 4)
+	var words := _result_words()
+	assert_int(_main.save_manager.save_game(FINISHED)).is_equal(OK)
+	await SoloHarness.load_file(_main, RUNNING)
+	await Boot.settle(get_tree(), 4)
+	assert_bool(RoundHarness.is_game_finished(_main)).is_false()
+	SoloHarness.instant(_main, false)
+	(func() -> void: await _main._run_solo_ai_turn()).call()
+	await SoloHarness.load_file(_main, FINISHED)
+	await Boot.settle(get_tree(), 6)
+	assert_bool(RoundHarness.is_game_finished(_main)).is_true()
+	assert_str(_main.next_round_btn.text).is_equal("Game over")
+	assert_bool(_main.next_round_btn.disabled).is_true()
+	assert_str(_result_words()).is_equal(words)
+
 ## A finished battle's file, written here, and then a table without a computer controller, as after a restart.
 func _finished_file_on_a_fresh_table() -> String:
 	await _battle()

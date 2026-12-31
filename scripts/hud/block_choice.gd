@@ -168,7 +168,8 @@ func pick(main, retry: Dictionary) -> String:
 			if limit == 90 and _outcome != ["auto"]:
 				answer = "pivot:%.1f" % rad_to_deg(_angle()) if tray.visible else "pivot:0"
 			elif _outcome != ["auto"]:
-				var pose := tray.core_pose() if tray.visible else stay
+				var stands := is_zero_approx(_angle()) and CoreActivation.stands_at(tray.global_position, tray.stood.origin)
+				var pose := tray.core_pose() if tray.visible and not stands else stay   # up to 0.1 inch is no move, as at every drop
 				answer = "pose:%.9f;%.9f,%.9f" % [pose.facing, pose.anchor.x, pose.anchor.z]
 			break
 		var now := Time.get_ticks_msec()

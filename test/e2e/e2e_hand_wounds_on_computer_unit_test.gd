@@ -13,7 +13,6 @@ var _root_before: Array
 class Wire extends "res://test/support/presence_stub_net.gd":
 	var sent: Array = []
 	var is_host := true
-	var peer_to_slot := {}
 	var player_names := {}
 	func is_multiplayer_active() -> bool:
 		return true

@@ -4,6 +4,7 @@ extends GdUnitTestSuite
 
 const SAVE := "user://reanimation_owner.nml"
 const OwnerResendHarness := preload("res://test/support/owner_resend_harness.gd")
+const ArmyImportFlow := preload("res://test/support/army_import_flow.gd")
 
 var _t: SkirmishTable
 var _host: SkirmishTable
@@ -39,7 +40,7 @@ func _setup(seat: String, owner: int, save_first := false) -> GameUnit:
 
 func _seed_roll(successes: int, interactive := true) -> void:
 	var rng := RandomNumberGenerator.new()
-	for seed_value in 500:
+	for seed_value in range(1, 500):
 		rng.seed = seed_value
 		if rng.randi_range(1, 6) == 6 and (rng.randi_range(1, 6) >= 5) == (successes == 2) and rng.randi_range(1, 6) < 5:
 			_t.main.seed_tray_rng(seed_value)
@@ -326,3 +327,82 @@ func test_guest_choice(answer: String, test_parameters := [
 			break
 		await get_tree().create_timer(0.02).timeout
 	_expect_return(unit, 2 if answer == "pick" else 1)
+
+
+## The guest's Reanimation pick is open when its table is rebuilt from the host's state. The cut start leaves no stamp,
+## the pick closes with the fallen models still down, and the next Activate rolls and offers the pick again.
+func test_a_rebuilt_guest_table_rolls_reanimation_again() -> void:
+	var unit := await _setup("O", 2)
+	var question := await _ask_guest(unit)
+	if question.is_empty():
+		return
+	assert_bool(unit.unit_properties.has("reanimated_round")).override_failure_message("Reanimation is stamped before the guest picks").is_false()
+	assert_bool(unit.unit_properties.has("activation_started_round")).override_failure_message("the start is stamped before the guest picks").is_false()
+	_t.net.my_slot = 2
+	await _deliver_to_guest(question)
+	assert_int(_t.main._solo_model_pick.get("spots", []).size()).is_equal(3)
+	for model: ModelInstance in unit.models:
+		var node: Node3D = model.node
+		if node.get_parent() != _t.main.object_manager:
+			node.reparent(_t.main.object_manager)
+		if not node.is_in_group("selectable"):
+			node.add_to_group("selectable")
+		if not node.is_in_group("opr_unit"):
+			node.add_to_group("opr_unit")
+	_t.net.is_host = true
+	ArmyImportFlow.send_state(_t.main, 2)
+	_t.net.is_host = false
+	var state := {}
+	for frame: Dictionary in _t.net.wire:
+		if str(frame["t"]) == "sync_game_state":
+			state = bytes_to_var(var_to_bytes(frame["p"]["state"]))
+	assert_dict(state).override_failure_message("the host sent no state while the pick was open").is_not_empty()
+	if state.is_empty():
+		return
+	var sent_props := {}
+	for row: Dictionary in state.get("game_units", []):
+		if str(row.get("unit_id", "")) == unit.unit_id:
+			sent_props = row.get("unit_properties", {})
+	assert_dict(sent_props).override_failure_message("the host state does not hold the Reanimation unit").is_not_empty()
+	assert_bool(sent_props.has("reanimated_round")).override_failure_message("the state carries Reanimation before the pick was answered").is_false()
+	assert_bool(sent_props.has("activation_started_round")).override_failure_message("the state carries the start stamp before the pick was answered").is_false()
+	await ArmyImportFlow.join(_t.main, state)
+	await get_tree().create_timer(0.2).timeout
+	assert_bool(_t.main._solo_model_pick.is_empty()).override_failure_message("the rebuilt table kept the old pick open").is_true()
+	var loaded: GameUnit = null
+	var until := Time.get_ticks_msec() + 3000
+	while loaded == null and Time.get_ticks_msec() < until:
+		loaded = _t.main.opr_army_manager.get_game_unit_by_id(unit.unit_id)
+		if loaded == null:
+			await get_tree().process_frame
+	assert_bool(loaded != null).override_failure_message("the rebuilt table lost the unit").is_true()
+	if loaded == null:
+		return
+	assert_bool(loaded.unit_properties.has("reanimated_round")).override_failure_message("the rebuilt unit kept a Reanimation stamp").is_false()
+	assert_bool(loaded.unit_properties.has("activation_started_round")).override_failure_message("the rebuilt unit kept a start stamp").is_false()
+	assert_int(loaded.get_alive_count()).override_failure_message("a fallen model stood before the pick was answered").is_equal(1)
+	_t.net.my_slot = 2
+	_t.net.is_host = false
+	SoloHarness.instant(_t.main, true)
+	_seed_roll(1)
+	var rolls := [0]
+	_t.main.dice_roller_control.roll_started.connect(func() -> void: rolls[0] += 1)
+	var done := [false]
+	(func() -> void:
+		await _t.main.radial_menu_controller.card_start_activation(loaded)
+		done[0] = true).call()
+	until = Time.get_ticks_msec() + 15000
+	while not SoloHarness.model_pick_open(_t.main) and not done[0] and Time.get_ticks_msec() < until:
+		await get_tree().process_frame
+	assert_int(rolls[0]).override_failure_message("the next Activate rolled nothing").is_equal(1)
+	assert_int(_t.main._solo_model_pick.get("spots", []).size()).override_failure_message("the next Activate did not offer the pick: done=%s pick=%s lines=%s" % [done[0], _t.main._solo_model_pick, _t.lines]).is_equal(3)
+	if not SoloHarness.click_model_pick(_t.main, loaded, 2):
+		return
+	until = Time.get_ticks_msec() + 15000
+	while not done[0] and Time.get_ticks_msec() < until:
+		await get_tree().process_frame
+	assert_bool(done[0]).override_failure_message("the rebuilt table did not finish the new start: %s" % [_t.lines]).is_true()
+	assert_bool(loaded.models[2].is_alive).override_failure_message("the picked model did not stand up").is_true()
+	assert_int(loaded.get_alive_count()).override_failure_message("more than one model stood up").is_equal(2)
+	assert_int(int(loaded.unit_properties.get("reanimated_round", -1))).is_equal(1)
+	assert_int(int(loaded.unit_properties.get("activation_started_round", -1))).is_equal(1)

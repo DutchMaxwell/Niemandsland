@@ -608,6 +608,28 @@ func _handover(host: Seat) -> Array:
 	return messages
 
 
+## A guest who came into a room without the host announces its version again when the host returns and can load the table.
+func test_a_guest_who_comes_in_without_the_host_announces_again_and_gets_the_table() -> void:
+	var before: MultiplayerPeer = get_tree().get_multiplayer().multiplayer_peer
+	var client := ENetMultiplayerPeer.new()
+	assert_int(client.create_client("127.0.0.1", 47997)).is_equal(OK)
+	get_tree().get_multiplayer().multiplayer_peer = client
+	var guest := _net(false)
+	_seat(guest)
+	guest.wire.clear()
+	_main.internet_lobby.host_rejoined.emit()
+	await Boot.settle(get_tree(), 3)
+	var announced: Array = []
+	for frame in guest.wire:
+		if frame.t == "rpc" and frame.target == 1:
+			announced.append(frame.p.get("m", ""))
+	assert_array(announced).contains(["_rpc_announce_rules_version", "_rpc_announce_version"])
+	await Import.join(_main, _join_state(guest))
+	await Boot.settle(get_tree(), 10)
+	assert_object(_main.object_manager.find_by_network_id(5011)).is_not_null()
+	client.close()
+	get_tree().get_multiplayer().multiplayer_peer = before
+
 func test_rejoin_during_guest_army_build_sends_the_agreement_after_the_snapshot() -> void:
 	var table := await _host_table()
 	var host := _net(true, table)

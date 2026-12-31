@@ -6,6 +6,7 @@ extends GdUnitTestSuite
 
 const ReplacedTable := preload("res://test/support/replaced_table_facade.gd")
 const Reserve := preload("res://test/support/reserve_facade.gd")
+const E2EBoot := preload("res://test/e2e/e2e_boot.gd")
 const INCH := 0.0254
 const BASE_IN := 32.0 / 25.4
 const REFUSED := "trail does not match"
@@ -112,14 +113,44 @@ func test_a_drag_in_deployment_is_no_move_of_the_activation() -> void:
 	assert_bool(CoreActivation.has_moved(_t.main, _runner)).is_true()
 
 
-## A player's unit is held until its activation begins: no drag stands in the ledger before the Start.
+## A player's press on every figure of `u`, the held pointer carried `dx_in` inches over the table, then let go: the drag
+## machine's own door and real pointer events.
+func _carry(u: GameUnit, dx_in: float) -> void:
+	var om: Node3D = _t.main.object_manager
+	var cam: Camera3D = _t.main.get_viewport().get_camera_3d()
+	om._deselect_all()
+	for m in u.get_alive_models():
+		om._add_to_selection((m as ModelInstance).node)
+	var a: Vector3 = (u.models[0] as ModelInstance).node.global_position
+	var px := cam.unproject_position(Vector3(a.x, 0.0, a.z))
+	om._start_dragging(px)
+	for i in 8:
+		px = cam.unproject_position(Vector3(a.x + dx_in * INCH * (i + 1) / 8.0, 0.0, a.z))
+		E2EBoot.motion_canvas(_t.main.get_viewport(), px, Vector2.ZERO, MOUSE_BUTTON_MASK_LEFT)
+		await _t.runner.simulate_frames(2)
+	E2EBoot.click_canvas(_t.main.get_viewport(), px, false)
+	await _t.runner.simulate_frames(4)
+	await get_tree().create_timer(0.4).timeout   # the drop tween
+
+
+## A player's unit is held until its activation begins: a press carried less than half an inch moves and starts nothing and
+## no drag stands in the ledger; a longer drag starts the activation once and only then moves. A unit that lacks more than
+## its start is held and says so.
 func test_no_drag_before_the_start(seat: String, test_parameters := [["H"], ["S"], ["O"]]) -> void:
 	await _table(seat)
-	await _t.walk(_runner, 3.0, 0.0, CoreActivation.CAP_CHARGE)
+	await _carry(_runner, 0.3)
 	assert_float(_x(_runner)).override_failure_message("it moved before its Start").is_equal_approx(-11.0, 0.01)
-	assert_int(_count("Activate Runner first.")).override_failure_message(_log()).is_equal(1)
+	assert_int(_count("Runner begins its activation.")).override_failure_message(_log()).is_zero()
 	assert_array(_t.main.move_trails.ledger.entries_for_unit(_runner.unit_id)).is_empty()
-	assert_bool(await _t.start(_runner)).is_true()
+	await _carry(_runner, 3.0)
+	assert_int(_count("Runner begins its activation.")).override_failure_message(_log()).is_equal(1)
+	assert_float(_x(_runner)).override_failure_message("the drag did not move it:\n" + _log()).is_equal_approx(-8.0, 0.1)
+	assert_int(_count("Activate Runner first.")).override_failure_message(_log()).is_zero()
+	var friend := _named("Friend")
+	var stood := _x(friend)
+	await _carry(friend, 3.0)
+	assert_float(_x(friend)).override_failure_message("a second unit moved:\n" + _log()).is_equal_approx(stood, 0.01)
+	assert_int(_count("Finish Runner's activation first.")).override_failure_message(_log()).is_equal(1)
 	await _charge()
 
 

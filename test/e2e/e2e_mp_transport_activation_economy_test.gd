@@ -18,7 +18,6 @@ class FakeNet extends "res://test/support/presence_stub_net.gd":
 	var is_host := true
 	var active: bool = true
 	var sent: Array = []
-	var peer_to_slot: Dictionary = {}
 	func is_multiplayer_active() -> bool:
 		return active
 	func slot_has_human_peer(_slot: int) -> bool:

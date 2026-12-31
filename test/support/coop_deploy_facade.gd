@@ -38,6 +38,15 @@ static func press_ready(main: Node) -> void:
 	main._on_start_game_pressed()
 
 
+static func start_deploy_pressed(main: Node) -> void:
+	main._on_solo_deploy_pressed()
+
+
+static func wire_command_received(main: Node, net: Node) -> void:
+	if not net.command_received.is_connected(main._on_network_command):
+		net.command_received.connect(main._on_network_command)
+
+
 static func toggle_ai_seat(main: Node, pressed: bool, seat: int) -> void:
 	main._on_solo_ai_toggled(pressed, seat)
 

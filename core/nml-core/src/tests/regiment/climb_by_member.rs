@@ -46,3 +46,52 @@ fn the_climb_is_told_for_the_one_who_climbs() {
     }
     assert!(wrong.is_empty(), "{}", wrong.join("\n"));
 }
+
+/// From the new epoch the climb line names the member that actually climbed, not always the acting unit.
+#[test]
+fn a_climb_names_the_member_that_climbed_from_265() {
+    use crate::dice::Tray;
+    let climb_log = |epoch: u32, host: &[&str], hero: &[&str], with_hero: bool| {
+        let (mut st, mut statics) = joined(host, hero);
+        if !with_hero {
+            st.alive[1] = 0;
+            st.positions[1].clear();
+            Rc::make_mut(&mut st.attached)[0].clear();
+            Rc::make_mut(&mut st.attached_to)[1] = None;
+        }
+        let names = ["Squad", "Hero", "Other", "Far"];
+        let keys = st.roster.keys.clone();
+        st.roster = Rc::new(crate::state::Roster { index: keys.iter().cloned().zip(0..).collect(), keys, profile: vec![0, 1, 2, 3] });
+        let mut list = st.profiles.list.clone();
+        list.iter_mut().zip(names).for_each(|(p, n)| p.name = n.into());
+        st.profiles = Rc::new(Profiles { list, index: Default::default() });
+        statics.iter_mut().zip(names).for_each(|(s, n)| { s.name = n.into(); s.rules_epoch = epoch; });
+        st.bands[0] = crate::state::Bands { advance: 6.0, rush: 12.0, ..Default::default() };
+        let movers = crate::mv::step::movers_of(&st, 0);
+        let dz = 9.0 * IN2M;
+        let placed = movers.iter().map(|m| { let mut p = st.positions[m.unit][m.model]; p[2] += dz; p }).collect();
+        let trails = movers.iter().map(|m| { let p = st.positions[m.unit][m.model]; vec![[p[0], p[2]], [p[0], p[2] + dz]] }).collect();
+        let mut tray = Tray::supplied(vec![]);
+        tray.place(placed, trails);
+        let act = crate::io::Action {
+            kind: crate::sim::ADVANCE,
+            unit: st.roster.keys[0].clone(),
+            dest: Some([0.0, 0.0, 9.0 * IN2M]),
+            shoot: None, charge: None, patient: false, split: None, traced: None, teleport: None,
+        };
+        let mut rng = crate::rng::GodotRng::new(0);
+        let (_, shot) = resolve_stochastic_tray_on_board(
+            &statics, &st, &act, &container(if with_hero { 3.0 } else { 0.0 }, 3.0),
+            Seams { rules_epoch: epoch, movement: true, hero_attach: true, ..Default::default() },
+            &mut rng, &mut tray,
+        ).expect("the walk resolves");
+        let log = shot.log;
+        log.iter().find(|l| l.contains("climb")).cloned().unwrap_or_else(|| panic!("no climb line in {log:?}"))
+    };
+    let old = climb_log(264, &["Flying"], &[], true);
+    assert!(old.starts_with("Terrain: Squad climbs onto terrain"), "{old}");
+    let new = climb_log(265, &["Flying"], &[], true);
+    assert!(new.starts_with("Terrain: Hero climbs onto terrain"), "{new}");
+    let control = climb_log(265, &[], &[], false);
+    assert!(control.starts_with("Terrain: Squad climbs onto terrain"), "{control}");
+}

@@ -1816,6 +1816,7 @@ mod charge_step_path;
 mod charge_precision;
 mod close_in_place;
 mod close_route_paths;
+mod way_round_paths;
 mod courage_buff;
 mod skirmish_b4_chain;
 mod skirmish_e1_hero;

@@ -107,6 +107,35 @@ fn the_whole_limit_is_printed_as_it_is() {
     assert_eq!([most(0.0), most(3.0), most(1.5)], ["6\"", "9\" (6\" and the 3.0\" rolled)", "7.5\" (6\" and the 1.5\" rolled)"]);
 }
 
+/// The reach to a point, which the computer asks before it runs for a marker: 6" after the roll, for the unit as far as its slowest member.
+#[test]
+fn the_reach_to_a_marker_counts_the_roll() {
+    let (st, _) = facing(&[], &[], 0, 20.0, NEW);
+    let (from, to) = ([0.0; 3], [(10.5 * IN2M) as f32, 0.0, 0.0]);
+    for (own, epoch, held) in [([3.0; 2], NEW, Some(9.0)), ([3.0, 0.0], NEW, Some(6.0)), ([5.0; 2], NEW, None), ([3.0; 2], NEW - 1, Some(6.0))] {
+        let mut st = st.clone();
+        st.walk_start = rolled(&st, own);
+        assert_eq!(crate::gate::reach_held_in(&st, &belt(-1..6), 0, 10.5, from, to, epoch), held, "{own:?} rolled at {epoch}");
+    }
+    let mut left = st.clone();
+    left.walk_start = rolled(&st, [3.0; 2]);
+    assert_eq!(crate::gate::reach_held_in(&left, &belt(-1..0), 0, 10.5, from, to, NEW), None, "the wood is left with the roll");
+}
+
+/// A flying Hero is not held by the wood, but he goes with his squad: without a roll of his own the unit gets 6". RED: 9".
+#[test]
+fn the_reach_to_a_marker_counts_a_flying_hero_too() {
+    let (mut st, _) = facing(&[], &["Flying"], 0, 20.0, NEW);
+    st.charge_no_difficult[1] = true;
+    assert_eq!([0, 1].map(|u| crate::sim::ignores_difficult(&st, u, NEW)), [false, true], "fixture");
+    let to = [(10.5 * IN2M) as f32, 0.0, 0.0];
+    for (own, held) in [([3.0, 0.0], Some(6.0)), ([3.0, 3.0], Some(9.0)), ([0.0, 3.0], Some(6.0))] {
+        st.walk_start = rolled(&st, own);
+        assert_eq!(crate::gate::reach_held_in(&st, &belt(-1..6), 0, 10.5, [0.0; 3], to, NEW), held, "{own:?} rolled");
+        assert_eq!(crate::gate::reach_held_in(&st, &crate::terrain::Terrain::default(), 0, 10.5, [0.0; 3], to, NEW), None, "open ground");
+    }
+}
+
 /// The gate before the declaration reads the same limit.
 #[test]
 fn the_gate_offers_the_charge_the_roll_makes() {

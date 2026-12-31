@@ -1637,6 +1637,9 @@ static func pick_post_melee(main, gu: GameUnit, hints: Array, retry := {}) -> St
 		main.battle_log.log_event(BattleLog.Category.MOVEMENT, "%s: automatic post-melee move for %s" % [
 			main._solo_owner_name(gu), gu.get_name()], true)
 	var ok := not out.is_empty() and str(out[0]) == "done"
+	# Up to 0.1 inch is no move, as at every drop: then each model is named where it stood. The way back to 1" from the enemy is owed however short it is.
+	var still := not block and not pullback and not stood.keys().any(func(nd: Variant) -> bool: return is_instance_valid(nd) \
+			and not main.object_manager.is_parked(nd) and not stands_at(nd.global_position, stood[nd][0]))
 	var pose: Dictionary = tray.core_pose() if tray != null else {}
 	if tray != null:
 		tray.global_transform = tray_stood
@@ -1646,7 +1649,7 @@ static func pick_post_melee(main, gu: GameUnit, hints: Array, retry := {}) -> St
 		var nd: Node3D = (alive[k] as ModelInstance).node
 		if nd == null or main.object_manager.is_parked(nd): continue   # removed meanwhile: the core takes a list without it
 		if ok:
-			var p: Vector3 = main.object_manager.resting_position(nd)
+			var p: Vector3 = stood[nd][0] if still and stood.has(nd) else main.object_manager.resting_position(nd)
 			spots.append("%d:%f,%f,%f" % [k, p.x, p.y, p.z])
 	main.object_manager.put_back(stood, not ok)
 	if block:   # the core judges the step: move or turn, never both
@@ -2399,13 +2402,14 @@ static func _interference_context(main, cx: Dictionary) -> Dictionary:
 	return ctx
 
 
-## The first of `payers` (the core's rows: [unit key, most it gives]) who cannot give its part of `n` tokens any more, by name; "The caster" once
-## its unit has left the table. "" = everybody can.
+## The first of `payers` (the core's rows: [unit key, most it gives]) who cannot give its part of `n` tokens any more, by name: they are spent,
+## or its last model has fallen; "The caster" once its unit has left the table. "" = everybody can.
 static func payer_gone(main, payers: Array, n: int) -> String:
 	for pay: Array in payers:
 		var take := mini(int(pay[1]), n)
 		var gu: GameUnit = main.opr_army_manager.get_game_unit_by_id(str(pay[0]))
-		if take > 0 and (gu == null or gu.casts_current < take):
+		if take > 0 and (gu == null or gu.casts_current < take \
+				or main.opr_army_manager.get_game_unit_by_id(str(pay[0]).trim_suffix("+")).get_alive_count() == 0):   # "+": its second pool
 			return "The caster" if gu == null else gu.get_name()
 		n -= take
 	return "" if n == 0 else "The caster"
@@ -2814,6 +2818,10 @@ static func _start_spots(main, gu: GameUnit, walked: bool) -> Dictionary:
 ## `capture_sc` with the models of `start` standing on those spots while it reads the table, so a board of the move's start
 ## carries the SIGHT from there too, not only the positions (Instinctive's closest VALID target). They are back on return.
 static func _capture_standing_on(sc: SoloController, start: Dictionary, stamp := Callable(), viewer := -1) -> int:
+	return at_rest(sc, _standing_on.bind(sc, start, stamp, viewer))
+
+
+static func _standing_on(sc: SoloController, start: Dictionary, stamp: Callable, viewer: int) -> int:
 	var back := {}
 	for m: ModelInstance in start:
 		if m.node != null:
@@ -3431,7 +3439,12 @@ static func _casts_tail(main) -> void:
 ## so a joined hero that walked goes in here after them (the core's `placed_chain_len`), with its own path. GF / AoF / GFF / AoFS
 ## Core Rules v3.6.1, Dangerous Terrain: one model of the unit that moves across it is enough for the unit's test. A Hero who
 ## stood goes in as well, so the core reads the unit whole; while nobody walked there is no input, and the unit stays a Hold.
+## At rest: a joined Hero that another player holds stands where its walk ended.
 static func _cast_placed(main, unit: GameUnit, s: Dictionary) -> Array:
+	return at_rest(main.solo_controller, _placed_now.bind(main, unit, s))
+
+
+static func _placed_now(main, unit: GameUnit, s: Dictionary) -> Array:
 	var own := unit.get_alive_models().size()
 	# The drop measured the joined Heroes too; their rows are read afresh below, so only the unit's own part is kept here.
 	var placed := (s["transcript"] as Array).filter(func(e: Dictionary) -> bool: return str(e["t"]) == "placed" and own > 0).slice(-1)
@@ -3542,6 +3555,8 @@ static func human_cast(main, unit: GameUnit, cast: Dictionary) -> bool:
 	if r.has("handle"):
 		core.release(int(r["handle"]))
 	if str(r["step"]) != "refused":
+		for spent: Array in cast["spends"]:   # [line, the computer's]: who pays is told once nothing refuses the cast any more
+			main._log_rule_event(BattleLog.Category.COMBAT, spent[0], spent[1])
 		var cx := cast_context(main, report)
 		cx["human"] = true
 		r = await drive(main, int(s["handle"]), unit, t, false, Callable(), true, Callable(), cx)
@@ -3922,10 +3937,10 @@ static var target_door_runs := 0
 static func shoot_verdict(main, unit: GameUnit, target: GameUnit) -> Dictionary:
 	var core: Object = (main.solo_controller as SoloController)._core_node_ready() if main.solo_controller != null else null
 	var s: Dictionary = _sessions.get(unit.unit_id, {})
-	if core == null or s.is_empty():
-		return _target_refused(unit, target, "%s has no open activation in the rules core - press Activate first" % unit.get_name())
-	var t := _tape(main, unit, s)
-	t.append({"t": "intent", "kind": human_shot_mode(main, unit), "shoot": target.unit_id, "no_step": true})
+	var why := "%s has no open activation in the rules core - press Activate first" % unit.get_name()
+	why = why if core == null or s.is_empty() else TableWatch.follow(main, unit)
+	if not why.is_empty(): return _target_refused(unit, target, why)
+	var t := _tape(main, unit, s) + [{"t": "intent", "kind": human_shot_mode(main, unit), "shoot": target.unit_id, "no_step": true}]
 	TeleportLanding.attach(s, t)
 	var r: Dictionary = core.volley_shots(int(s["handle"]), unit.unit_id, t, main.object_manager._strict_movement_enforced())
 	target_door_runs += 1
@@ -4195,7 +4210,10 @@ static func _land_regiment(main, gu: GameUnit, reg, entry: Dictionary, key: Stri
 		var off: bool = not by_slot[slot].is_alive and _taken_off(main, by_slot[slot], lm, done)
 		done["%s:%d" % [key, slot]] = by_slot[slot] if off else null
 		if off: continue
-		rows.append({"slot": slot, "dead": bool(lm["dead"]), "wounds_left": int(lm["wounds_left"])})
+		var left := 0 if lm["dead"] else int(lm["wounds_left"])
+		# A cut attack goes on: this landing may have come through before the word of it. Only what is missing of it on the figure lands.
+		if done.has("again"): core_w[slot] = clampi(by_slot[slot].wounds_current, mini(left, core_w[slot]), maxi(left, core_w[slot]))
+		rows.append({"slot": slot, "dead": bool(lm["dead"]), "wounds_left": left})
 	var alive := gu.get_alive_models()
 	var pool_left := 0
 	for m in alive:
@@ -4939,7 +4957,8 @@ static func open_session(main, gu: GameUnit, rean_before: Variant = -999, again 
 		start_t.append({"t": "exited"})   # it left its transport before the Start
 	_begun += 1
 	_settled.erase(0)   # the host's word was about an older start: in a game opened again this one may have its number
-	var s := {"handle": h, "nr": _begun, "transcript": start_t, "start_models": _start_models(main), "start_pos": start_pos,
+	var s := {"handle": h, "form": last_plain, "nr": _begun, "transcript": start_t, "start_models": _start_models(main), "start_pos": start_pos,
+		"others": TableWatch.others(main, gu),
 		"start_trays": at_rest(main.solo_controller, func() -> Array: return RegimentTray.trays_of(start_own).map(_tray_row)),
 		"start_rot": start_rot, "start_own": start_own, "dice": false, "cast": false, "reanimated_round_before": rb,
 		"started_shaken": gu.is_shaken or (host != null and not shaken_refusal(host).is_empty()),
@@ -5501,7 +5520,7 @@ static func _block_path(main, tray: RegimentTray, mode: int, sample := {}, targe
 		reply.left_in = sc._core_node_ready().block_path(int(s["handle"]), spec).get("left_in", reply.left_in)
 	if exit_spent(gu) and main.object_manager._strict_movement_enforced():
 		reply.left_in = 0.0
-	if target_id.is_empty(): tray.path_preview = reply
+	if target_id.is_empty() and board == 0: tray.path_preview = reply   # not for a board that is only tried
 	return reply
 
 
@@ -5557,6 +5576,8 @@ static func place(main, gu: GameUnit, mode: int, now: Dictionary, check_only := 
 		push_error("drop_refused: no core for %s's open activation - the drop is not checked" % gu.get_name())
 		return {}
 	var s: Dictionary = _sessions[gu.unit_id]
+	if not TableWatch.follow(main, gu).is_empty():
+		return _table_changed(gu)
 	var at: Array = drag_models(gu).map(func(m: ModelInstance) -> Vector3: return main.object_manager.resting_position(m.node))   # step 69b: no drag lift
 	var trails := session_trails(main, gu, now)   # step 66 (MOVE_GAPS 5)
 	var drop := {"mode": mode, "positions": PackedVector3Array(at), "trails": trails}
@@ -6092,7 +6113,7 @@ static func human_shoot(main, attacker: GameUnit, target: GameUnit, on_throw: Ca
 	if s.is_empty():
 		push_error("human_shoot: %s has no session after the door let it through" % attacker.get_name())
 		return true
-	if TableWatch.gone(main, attacker, target): return true
+	if TableWatch.stops_attack(main, attacker, target): return true
 	if auto:
 		var p := place(main, attacker, mode, {})
 		if not bool(p.get("ok", false)) or table_struck(attacker):
@@ -6160,7 +6181,7 @@ static func human_shoot_split(main, attacker: GameUnit, target_a: GameUnit, targ
 	if s.is_empty():
 		push_error("human_shoot_split: %s has no session after the door let it through" % attacker.get_name())
 		return true
-	if TableWatch.gone(main, attacker, target_a) or TableWatch.gone(main, attacker, target_b) or not await ground_test(main, attacker):
+	if TableWatch.stops_attack(main, attacker, target_a) or TableWatch.stops_attack(main, attacker, target_b) or not await ground_test(main, attacker):
 		return true
 	var parts: Array = [
 		{"target": target_a, "shots": _human_shots(main, attacker, target_a, 0, []).filter(
@@ -6242,6 +6263,14 @@ static func attack_pending(main) -> bool:
 	var prompt := "Finish the post-melee move (Enter to confirm, Esc for auto)."
 	main._show_toast(prompt if replace_pick.has("band") else "Finish the %s first." % ("shot" if _charging == null else "melee"))
 	return true
+
+
+## An attack is open here: this table's own, the computer's activation, one of a guest who is here, or one that asks this player for
+## dice. A spell and a Dangerous test count too. What it costs lands on the wounds its board has. A cut one that waits does not count.
+static func attack_open(main) -> bool:
+	return _charging != null or _shooting != null or AttackRecord.at_host != 0 or main._solo_ai_busy or not _pending_results.is_empty() \
+		or _sessions.values().any(func(s: Dictionary) -> bool: return bool(s.get("casting", false)) or s.has("ground_rolling")) \
+		or not main._solo_owner_open.is_empty() or AttackRecord.guest_attacks(main)
 
 
 ## A standalone result can outlive the activation that caused it. Track the whole
@@ -6396,8 +6425,8 @@ static func human_charge(main, attacker: GameUnit, target: GameUnit, auto := fal
 	main._ensure_solo_controller()
 	var core: Object = (main.solo_controller as SoloController)._core_node_ready() if main.solo_controller != null else null
 	if core == null: return false
-	if TableWatch.gone(main, attacker, target): return true
 	var s: Dictionary = _sessions.get(attacker.unit_id, {})
+	if TableWatch.stops_attack(main, attacker, target, auto): return true
 	var tu: GameUnit = main._solo_combat_unit(target)
 	var recapture := auto or s.is_empty() or cast_this_activation(attacker) or int(attacker.unit_properties.get("reanimated_round", -1)) == int(main.opr_army_manager.current_round)
 	var before := {}
@@ -6708,6 +6737,7 @@ static func end(main, gu: GameUnit, on_throw: Callable = Callable()) -> bool:
 		return await _end_aside(main, gu)
 	if _defer_dangerous_morale() and not await ground_test(main, gu):
 		return true   # nobody is left, or another door waits for its dice
+	TableWatch.follow(main, gu)   # an End is never held up: a walk that no longer fits ends as it was judged
 	var t := _tape(main, gu, _sessions[gu.unit_id])
 	if missed_charge:
 		var placed := t.filter(func(e: Dictionary) -> bool: return str(e["t"]) == "placed")
@@ -6871,6 +6901,11 @@ static func _open_own_steps(main, gu: GameUnit) -> bool:
 
 ## A model this near its start did not move (inches; the core's DROP_FLOOR_IN).
 const STOOD_IN := 0.1
+
+
+## Is `at` no more than that from `start`, over the table? (metres; our slack: exactly 0.1 inch reads as 0.10000005 here)
+static func stands_at(at: Vector3, start: Vector3) -> bool:
+	return Vector2(at.x - start.x, at.z - start.z).length() * METERS_TO_INCHES <= STOOD_IN + 0.001
 
 
 static func _begin_last_move(main, gu: GameUnit, inches: float, rule: String, what: String, step := false, own := {}) -> void:
@@ -8010,20 +8045,22 @@ static func _rules_profile(unit: GameUnit) -> Dictionary:
 
 
 ## NML-1038, the move-to-point twin of the charge gate's difficult cap (`NmlCore.reach_capped`): for each of `points`
-## (`dists` = its distance in inches from `unit`'s centre), is the move held to 6" because every corridor crosses
-## difficult ground (GF / AoF 3.6 Difficult Terrain; Strider / Flying exempt)? One board capture for the whole list; no
-## board answers false. Pure read.
-static func reach_capped(sc: SoloController, unit: GameUnit, points: Array, dists: Array) -> Array:
+## (`dists` = its distance in inches from `unit`'s centre), to how many inches is the move held because every corridor crosses
+## difficult ground (GF / AoF 3.6 Difficult Terrain; Strider / Flying exempt)? 0 = it is not. `rolled` = the inches `unit` rolled at the
+## start of its activation: 6" come after them. One board capture for the whole list; no board answers 0. Pure read.
+static func reach_capped(sc: SoloController, unit: GameUnit, points: Array, dists: Array, rolled: Variant = 0.0) -> Array:
 	var out: Array = []
 	out.resize(points.size())
-	out.fill(false)
-	var h := capture_sc(sc) if not points.is_empty() else 0
+	out.fill(0.0)
+	var h := 0
+	if not points.is_empty():   # a board without rolled inches also serves the later reach questions
+		h = capture_sc(sc) if rolled is float and rolled == 0.0 else move_board(sc, null, rolled)
 	if h == 0:
 		return out
 	var core: Object = sc._core_node_ready()
 	var from := sc.unit_centre(unit)
 	for i in points.size():
-		out[i] = bool((core.reach_capped(h, unit.unit_id, float(dists[i]), from, points[i] as Vector3) as Dictionary).get("capped", false))
+		out[i] = float((core.reach_capped(h, unit.unit_id, float(dists[i]), from, points[i] as Vector3) as Dictionary).get("held_in", 0.0))
 	core.release(h)
 	return out
 
@@ -8354,6 +8391,8 @@ static func on_start_told(main, start: Dictionary, seat: int) -> void:
 static func _forget_start(main, seat: int) -> void:
 	if not told_start(seat).is_empty():
 		main.save_manager.note_activation_end()
+		if not settling.has(seat):
+			AttackRecord.close(main, seat)   # an attack whose end was never told is over with the activation
 	_told_starts.erase(seat)
 
 
