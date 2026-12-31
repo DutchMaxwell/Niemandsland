@@ -1632,6 +1632,12 @@ pub(crate) fn block_charge_bands(statics: &[UnitStatic], state: &State, si: usiz
     BlockCharge { cut: cut(bands(0.0)), uncut: bands(0.0), unmarked: cut(bands(mark)), reach }
 }
 
+/// The inches block `si` may Charge `ti`: the band `check_move` holds a drop at that enemy to, Versatile Reach and the
+/// target's Melee Shrouding in it. `started` = the inches rolled at its activation's start.
+pub fn block_charge_reach(statics: &[UnitStatic], state: &State, si: usize, ti: usize, started: &StartInches, seams: Seams, terrain: &Terrain) -> f64 {
+    block_charge_bands(statics, state, si, ti, started.of(state, si, si, seams.rules_epoch), seams, terrain).cut[1]
+}
+
 /// The log lines of a block Charge at `ti`; `picked` = it needs Versatile Reach, `marked` = it needs the target's Rapid
 /// Charge grant. Melee Shrouding is named where it cuts.
 fn block_charge_lines(statics: &[UnitStatic], state: &State, (si, ti): (usize, usize), charge: BlockCharge, (picked, marked): (bool, bool), rules_epoch: u32) -> Vec<LogLine> {
