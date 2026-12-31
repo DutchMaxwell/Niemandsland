@@ -244,6 +244,32 @@ func test_two_sorts_at_once(seen: Array, counts: bool, test_parameters := [[["ro
 	assert_vector(stands[0][0]).is_equal((put if counts else _homes()[0] as Vector3).snappedf(0.001))
 
 
+## A guest sorts and the host clears the table, each before hearing of the other. The next table counts from the start at both, so the host's
+## moves on it count at the guest.
+func test_a_new_table_starts_at_no_sort(host: bool, test_parameters := [[false], [true]]) -> void:
+	await _table()
+	_away_at(1 if host else 2)
+	_t.main.object_manager.sort_table()
+	assert_int(_t.net.table_number.sorts).override_failure_message("fixture: the sort does not count").is_equal(1)
+	if host:
+		await _t.main._do_clear_all()
+	else:
+		_arrives(1, {"t": "rpc", "p": {"m": "clear_objects_networked", "a": [["room", 2], true]}, "n": []})
+	assert_array(_t.net.number_for("rpc", {"m": "move_objects_batch_networked", "a": []})).is_equal(["room", 2])
+
+
+## A Reanimation that crosses the sort of another player: the sort has healed and placed everybody, but the marks of the round stay as at the
+## table of its player.
+func test_a_reanimation_keeps_its_marks() -> void:
+	await _table()
+	_t.real_net().peer_to_slot = {1: 1, 2: 2}
+	await _on_its_way(1)
+	_arrives(2, {"t": "rpc", "p": {"m": "sync_reanimation", "a": [_foe().unit_id, 2, [[_foe().unit_id, 0, 1, _homes()[0] + AWAY]]]}, "n": ["room", 1]})
+	assert_array(["reanimated_round", "activation_started_round"].map(func(k: String) -> int: return int(_foe().unit_properties.get(k, 0)))) \
+		.is_equal([2, 2])
+	assert_array((await _at_rest()).map(func(p: Array) -> Vector3: return p[0])).is_equal(_homes())
+
+
 ## Who joins after three sorts takes the host's count over with the full table: the first move counts at the others.
 func test_the_count_comes_with_the_full_table() -> void:
 	await _table()

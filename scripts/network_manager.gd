@@ -206,7 +206,7 @@ const HELD_WHILE_REBUILDING: Array[String] = [
 	"_rpc_report_ready", "request_game_state"]   # only a host gets these: they wait until the army that is on its way stands
 ## What places a unit or parks a figure of it. Together with the moves and turns, which can also mean terrain (`_overtaken`).
 const PLACES_A_UNIT: Array[String] = ["sync_regiment_pose", "sync_regiment_frontage", "sync_regiment_wounds", "sync_model_wounds",
-	"sync_reanimation", "sync_move_trails"]
+	"sync_move_trails"]
 const READY_VOTE := "_rpc_report_ready"
 const HOSTS_CLEAR := "clear_objects_networked"
 const PICKS_READY := "aura_ready"
@@ -1716,7 +1716,8 @@ func sync_reanimation(unit_id: String, round_no: int, restored: Array) -> void:
 		return
 	var sender := _get_sender()
 	var om := _object_manager()
-	for row in restored:
+	# A sort its sender had not seen yet has healed and placed everybody; the marks of the round are not the sort's.
+	for row in restored if _command_sorts >= table_number.sorts else []:
 		sync_model_wounds(row[0], row[1], row[2], true)
 		if row[3] != null:
 			# A fallen model may have just rejoined the ranks.
