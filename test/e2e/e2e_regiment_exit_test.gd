@@ -85,7 +85,7 @@ func test_the_block_that_got_out_stands_ranked_behind_its_front() -> void:
 		assert_float(absf(p.z)).override_failure_message(str(local)).is_less(0.6)
 	var front: Vector3 = tray.core_pose().anchor
 	var session: Dictionary = CoreActivation._sessions[_guards.unit_id]
-	var seen: Dictionary = CoreActivation.rules_core().block_path(int(session.handle),
+	var seen: Dictionary = _t.main.solo_controller._core_node_ready().block_path(int(session.handle),
 		{"unit": _guards.unit_id, "mode": "advance", "trace": [], "half_m": Vector2(0.9, 0.6)})
 	var there: Vector3 = (seen.get("pose", {}) as Dictionary).get("anchor", Vector3.INF)
 	assert_float(Vector2(there.x - front.x, there.z - front.z).length() / INCH).override_failure_message(str(seen)).is_less(0.1)

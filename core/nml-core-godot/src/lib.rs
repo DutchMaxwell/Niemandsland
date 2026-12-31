@@ -392,9 +392,18 @@ impl NmlCore {
         let Some(i) = self.index(copy) else { return 0 };
         let at: Vec<_> = positions.as_slice().iter().map(|p| [p.x as f64, p.y as f64, p.z as f64]).collect();
         let state = &mut self.slab[i].as_mut().unwrap().cap.state;
+        let front = actcall::block_pose(pose.clone());
+        // A unit captured aboard carries no block: its width and start count come with the front at its place.
+        let aboard = state.roster.index.get(&unit.to_string()).copied();
+        if let (Some(u), Some(p), Ok(d)) = (aboard, front, pose.try_to::<VarDictionary>()) {
+            if let (Some(block @ None), Some(width), Some(start)) = (state.regiment.get_mut(u), d.get("frontage"), d.get("start_models")) {
+                let (frontage, start_models) = (crate::plain::int(&width) as u8, crate::plain::int(&start) as u16);
+                *block = Some(nml_core::state::RegimentPose { facing_rad: p.facing_rad, anchor: p.anchor, frontage, start_models });
+            }
+        }
         let absent = Terrain::absent();
         let terrain = self.header.as_ref().map(|hd| &hd.terrain).unwrap_or(&absent);
-        let Some(stood) = nml_core::activation::stand_after_exit(state, &unit.to_string(), &at, actcall::block_pose(pose), seams, terrain) else { self.release(copy); return 0 };
+        let Some(stood) = nml_core::activation::stand_after_exit(state, &unit.to_string(), &at, front, seams, terrain) else { self.release(copy); return 0 };
         *state = stood;
         copy
     }
