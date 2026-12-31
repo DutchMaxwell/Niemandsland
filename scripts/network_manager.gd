@@ -207,13 +207,13 @@ const HELD_WHILE_REBUILDING: Array[String] = [
 	"ask_new_board", "settle_new_board",
 	"_rpc_report_ready", "request_game_state"]   # only a host gets these: they wait until the army that is on its way stands
 ## What places a unit or parks a figure of it, and nothing that a Sort Table does not undo as well. Together with the moves and turns, which can
-## also mean terrain (`_overtaken`), and with the places of a Reanimation, whose marks of the round stay (`sync_reanimation`).
+## also mean terrain (`_overtaken`), and with the places of a Reanimation and of an exit, whose marks of the round stay
+## (`sync_reanimation`, `sync_unit_embark`).
 const PLACES_A_UNIT: Array[String] = [
 	"sync_regiment_pose",      # nothing else
 	"sync_regiment_frontage",  # the width: the sort gives the block its width of the import
 	"sync_regiment_wounds",    # wounds and picks: the sort heals
 	"sync_model_wounds",       # wounds: the sort heals; the cargo of a wreck gets out: the sort empties every transport; a stain: only a picture
-	"sync_unit_embark",        # who is aboard: the same
 	"sync_move_trails"]        # nothing else: the sort clears them
 const READY_VOTE := "_rpc_report_ready"
 const HOSTS_CLEAR := "clear_objects_networked"
@@ -230,6 +230,10 @@ var table_rebuilding := Callable()   # set by main: true while a restore of this
 var seat_held_by_ai := Callable()   # set by main: true when a seat (co-op P3) is reserved for NACHTMAHR
 var seat_is_watcher := Callable()   # set by main: true when a seat watches (co-op seats > 3)
 var guided_running := Callable()    # set by main: true while guided deployment owns the start transition
+var file_is_loading := Callable()   # set by main: true from the start of a file's load to its end
+var _newcomers := {}   # host only: peer -> token of the new players who came while a file was loading, in the order they came
+var newcomer_watches := Callable()   # set by main: true once a game against the computer has begun; who comes new then takes no side
+const FIRST_WATCHER_SEAT := 4
 var _held_frames: Array = []   # [from_peer, envelope]
 ## Lists on their way to this table: seat -> the peer that sends it, from its first message until the army stands here (main
 ## erases it, however it ends). What that peer sends meanwhile names units nobody has built yet, so it waits, the host's
@@ -523,6 +527,7 @@ func _on_peer_connected(id: int) -> void:
 		connected_peers.append(id)
 		player_names.erase(id)
 	_peer_connections.erase(id)
+	_newcomers.erase(id)   # a new connection has announced nothing yet
 	_next_connection += 1
 	_peer_connections[id] = _next_connection
 	player_connected.emit(id)
@@ -545,6 +550,7 @@ func _on_peer_disconnected(id: int) -> void:
 	connected_peers.erase(id)   # first: an unknown id once logged "remaining peers: -1"
 	push_warning("[Network] Player disconnected: Peer ID %d (remaining peers: %d, rpc_errors=%d)" % [id, connected_peers.size(), _rpc_error_count])
 	validated_peers.erase(id)
+	_newcomers.erase(id)
 	_peer_connections.erase(id)
 	table_number.lost(id)
 	player_names.erase(id)   # a name belongs to this peer number, and the number is gone
@@ -824,9 +830,11 @@ func _table_is_rebuilding() -> bool:
 
 ## A newer state, or a link drop that frees the restore lock on a half-built table: what was held is not run any more.
 ## `keep_armies`: another guest's army still on its way is in no state of the host yet, so a newer state keeps it, and what
-## another guest sent from a table that is only now arriving here.
+## another guest sent from a table that is only now arriving here. Who waited for the end of a load announces themselves again when the
+## room stands again.
 func drop_held_frames(keep_armies := false, drop_armies := false, refused: Dictionary = {}) -> void:
 	cancel_army_replacement()
+	_newcomers.clear()
 	_my_army = 0   # the host's table comes, or has come
 	_set_table_is_owed(false)
 	_held_frames = _held_frames.filter(func(f: Array) -> bool: return keep_armies and f[0] != HOST_PEER_ID and (_place_of(f[1]) == 1 or _is_army_frame(f[1])) and not _army_frame_dropped(f[1], drop_armies, refused))
@@ -901,7 +909,7 @@ func _takes_a_vote_back(env: Dictionary) -> bool:
 
 func _is_preview(env: Dictionary) -> bool:
 	var args: Variant = env["p"].get("a") if env["t"] == "rpc" else null
-	return _name_of(env) == "move_objects_batch_networked" and args is Array and args.size() > 1 and is_same(args[1], true)
+	return _name_of(env) in ["move_objects_batch_networked", "rotate_objects_batch_networked"] and args is Array and args.size() > 1 and is_same(args[1], true)
 
 
 func _is_army_frame(env: Dictionary) -> bool:
@@ -1056,7 +1064,7 @@ func enforce_version_handshake_timeout(peer_id: int, guard: Array = []) -> void:
 		return
 	if not multiplayer.is_server():
 		return
-	if is_peer_validated(peer_id):
+	if is_peer_validated(peer_id) or _newcomers.has(peer_id):
 		return
 	if not connected_peers.has(peer_id):
 		return  # already gone
@@ -1145,6 +1153,23 @@ func _rpc_announce_version(client_version: String, client_token: String = "") ->
 	if is_peer_validated(sender) and int(slot_to_peer.get(int(token_to_slot.get(client_token, 0)), -1)) == sender:
 		print("[Network] Peer %d re-announced, already validated in slot %d — ignored" % [sender, slot_for_peer(sender)])
 		return
+	# While a file is loading nobody knows whose armies it holds: a new player has no seat until it is over.
+	if file_is_loading.is_valid() and bool(file_is_loading.call()) and not token_to_slot.has(client_token):
+		_newcomers[sender] = client_token
+		return
+	_let_in(sender, client_token)
+
+
+## Host: the load of a file is over. Who came meanwhile is let in as if they came now, in the order they came.
+func let_newcomers_in() -> void:
+	var came := _newcomers
+	_newcomers = {}
+	for peer: int in came:
+		_let_in(peer, came[peer])
+
+
+## Host: `sender` has passed the version check and gets a seat, then the table.
+func _let_in(sender: int, client_token: String) -> void:
 	validated_peers[sender] = true
 	# Resolve the stable slot SYNCHRONOUSLY (no await) so concurrent rejoins bind
 	# atomically, BEFORE the state-sync that main.gd runs on peer_version_validated.
@@ -1154,7 +1179,7 @@ func _rpc_announce_version(client_version: String, client_token: String = "") ->
 	# Existing guests also need the new sender before the first army frame.
 	_remote_call("sync_slot_table", [peer_to_slot], 0)
 	_remote_call("_rpc_assign_slot", [slot], sender)  # guest caches it for get_my_player_slot()
-	print("[Network] Peer %d passed handshake (%s) -> slot %d" % [sender, host_version, slot])
+	print("[Network] Peer %d passed handshake (%s) -> slot %d" % [sender, get_game_version(), slot])
 	peer_version_validated.emit(sender)
 
 
@@ -1222,9 +1247,12 @@ func _resolve_slot_for_token(token: String, new_peer: int) -> int:
 
 
 ## Host: hand a never-seen (or anonymous) peer the first army of a person that nobody plays yet, else the lowest seat nobody
-## has had. A non-empty token reserves the slot for the whole session; an empty token does not (anonymous).
+## has had, or one to watch from once a game against the computer has begun: that seat's army is placed and played by then.
+## A non-empty token reserves the slot for the whole session; an empty token does not (anonymous).
 func _allocate_fresh_slot(new_peer: int, token: String = "") -> int:
-	var slot := maxi(1, _free_army())
+	var slot := _free_army()
+	if slot == 0:
+		slot = FIRST_WATCHER_SEAT if newcomer_watches.is_valid() and bool(newcomer_watches.call()) else 1
 	while slot == host_seat or slot_to_peer.has(slot) or _seat_is_the_computers(slot):
 		slot += 1
 	if not token.is_empty():
@@ -1431,7 +1459,7 @@ func sync_rulers_to_peer(peer_id: int) -> void:
 
 ## Broadcast ONE unit's committed trails from a single drop, so the OPPONENT sees the
 ## painted proof too. `batch` is flat plain data, per moved model:
-## [model_id, radius_m, n_points, x0, z0, x1, z1, ...] — a handful of floats per move
+## [model_id, radius_m, n_points, x0, z0, x1, z1, ..., climb_in] — a handful of floats per move
 ## (simplified polylines), strictly additive display data: the host-authoritative move
 ## path (broadcast_move/_batch) is untouched. drop_id groups the messages of one drop
 ## so the receiver's per-owner activation fade matches the sender's exactly.
@@ -1465,9 +1493,11 @@ func sync_move_trails(owner_slot: int, unit_id: String, unit_name: String,
 			pts.append(Vector2(float(batch[i]), float(batch[i + 1])))
 			i += 2
 			j += 1
+		var climb_in := float(batch[i]) if i < batch.size() else 0.0
+		i += 1
 		if pts.size() >= 2 and radius > 0.0:
 			trails.commit_trail(owner_slot, unit_id, unit_name, model_id, pts,
-					radius, round_num, drop_id)
+					radius, round_num, drop_id, climb_in)
 
 
 ## #162 — a peer TOOK BACK a move: mirror the take-back so the drop's chalk + inch
@@ -1498,8 +1528,8 @@ func broadcast_move(object_id: int, pos: Vector3) -> void:
 	if not _validate_rpc_ready("broadcast_move"):
 		return
 	var om := _object_manager()
-	if om != null and om.has_method("note_local_authoritative_move"):
-		om.note_local_authoritative_move([object_id, pos.x, pos.y, pos.z])
+	if om != null:
+		om.note_accepted_pose(object_id, null, pos, null, -1)
 	_remote_call("move_object_networked", [object_id, pos.x, pos.y, pos.z], 0)
 
 
@@ -1510,8 +1540,9 @@ func broadcast_move_batch(batch: Array) -> void:
 	if not _validate_rpc_ready("broadcast_move_batch"):
 		return
 	var om := _object_manager()
-	if om != null and om.has_method("note_local_authoritative_move"):
-		om.note_local_authoritative_move(batch)
+	if om != null:
+		for i in range(0, batch.size() - 3, 4):
+			om.note_accepted_pose(int(batch[i]), null, Vector3(float(batch[i + 1]), float(batch[i + 2]), float(batch[i + 3])), null, -1)
 	_remote_call("move_objects_batch_networked", [batch], 0)
 
 
@@ -1584,10 +1615,9 @@ func move_objects_batch_networked(batch: Array, preview := false) -> void:
 		if node and not (from_guest and UnitUtils.is_terrain(node)) and not _overtaken(node):
 			var at := Vector3(float(batch[i + 1]), float(batch[i + 2]), float(batch[i + 3]))
 			if preview:
-				if om.has_method("note_move_preview"):
-					om.note_move_preview(obj_id, node, sender)
-			elif om.has_method("on_authoritative_move_networked"):
-				om.on_authoritative_move_networked(obj_id, node, at, sender)
+				om.note_move_preview(obj_id, node, sender)
+			else:
+				om.note_accepted_pose(obj_id, node, at, null, sender)
 			node.global_position = at
 		i += 4
 
@@ -1737,11 +1767,8 @@ func sync_reanimation(unit_id: String, round_no: int, restored: Array) -> void:
 			# A fallen model may have just rejoined the ranks.
 			var node: Node3D = army_manager.get_game_unit_by_id(row[0]).get_model(row[1]).node
 			if not node.has_meta(RegimentTray.MEMBER_META):
-				if om != null and om.has_method("on_authoritative_move_networked") \
-						and node.has_meta("network_id"):
-					om.on_authoritative_move_networked(
-						int(node.get_meta("network_id")), node, row[3], sender
-					)
+				if om != null and node.has_meta("network_id"):
+					om.note_accepted_pose(int(node.get_meta("network_id")), node, row[3], null, sender)
 				node.global_position = row[3]
 	sync_unit_property(unit_id, "reanimated_round", round_no)
 	sync_unit_property(unit_id, "activation_started_round", round_no)
@@ -1822,17 +1849,12 @@ func sync_regiment_pose(unit_id: String, tray_pos: Vector3, tray_yaw: float, mem
 	regiment.tray.path_preview = {}
 	var sender := _get_sender()
 	var om := _object_manager()
-	if om != null and om.has_method("on_authoritative_move_networked"):
-		var moved: Array = [regiment.tray]
+	if om != null:
+		if regiment.tray.has_meta("network_id"):
+			om.note_accepted_pose(int(regiment.tray.get_meta("network_id")), regiment.tray, tray_pos, tray_yaw, sender)
 		for child in regiment.tray.get_children():
-			if child is Node3D and child.has_meta(RegimentTray.MEMBER_META) \
-					and child.has_meta("network_id"):
-				moved.append(child)
-		for node: Node3D in moved:
-			if node.has_meta("network_id"):
-				om.on_authoritative_move_networked(
-					int(node.get_meta("network_id")), node, node.global_position, sender
-				)
+			if child is Node3D and child.has_meta(RegimentTray.MEMBER_META) and child.has_meta("network_id"):
+				om.note_accepted_pose(int(child.get_meta("network_id")), child, child.global_position, null, sender)
 
 
 ## RPC: Sync a regiment's pooled-wound counter (AoF:R). The peer recomputes each
@@ -2023,23 +2045,30 @@ func rotate_object_networked(object_id: int, rot_y: float) -> void:
 
 
 ## RPC: Rotate multiple objects in one message. Format: [id, rot_y, id, rot_y, ...]
+## `preview`: held turn while R or a drag is still active (default false: older peers send accepted turns).
 @rpc("any_peer", "call_remote", "unreliable_ordered")
-func rotate_objects_batch_networked(batch: Array) -> void:
-	var om := get_node_or_null("/root/Main/ObjectManager")
+func rotate_objects_batch_networked(batch: Array, preview := false) -> void:
+	var om := _object_manager()
 	if not om:
 		return
 	var id_to_node: Dictionary = om.pieces_by_number()
-	var from_guest := _get_sender() > HOST_PEER_ID
+	var sender := _get_sender()
+	var from_guest := sender > HOST_PEER_ID
 	var i := 0
 	while i + 1 < batch.size():
 		var obj_id := int(batch[i])
 		var node: Node3D = id_to_node.get(obj_id)
 		var late := _overtaken(node)
 		# A sort that leaves the facing alone leaves it alone at the sender's table too: there this turn stands.
-		if node and not (from_guest and UnitUtils.is_terrain(node)) and not (late and om.sort_turns(node)):
-			if not late and om.has_method("end_glide"):
-				om.end_glide(node)
-			node.rotation.y = float(batch[i + 1])
+		if node and not (from_guest and UnitUtils.is_terrain(node)) and not (late and (preview or om.sort_turns(node))):
+			var rot := float(batch[i + 1])
+			if preview:
+				om.note_move_preview(obj_id, node, sender)
+			else:
+				if not late and om.has_method("end_glide"):
+					om.end_glide(node)
+				om.note_accepted_pose(obj_id, node, null, rot, sender)
+			node.rotation.y = rot
 		i += 2
 
 
@@ -2112,7 +2141,7 @@ func broadcast_regiment_frontage(unit_id: String, new_frontage: int) -> void:
 func broadcast_regiment_pose(unit_id: String, tray_pos: Vector3, tray_yaw: float, members: Array) -> void:
 	if is_multiplayer_active() and not unit_id.is_empty():
 		var om := _object_manager()
-		if om != null and om.has_method("note_local_authoritative_move") and army_manager != null:
+		if om != null and army_manager != null:
 			var regiment = army_manager.regiments.get(unit_id)
 			if regiment != null and is_instance_valid(regiment.tray):
 				var tray: RegimentTray = regiment.tray
@@ -2121,22 +2150,14 @@ func broadcast_regiment_pose(unit_id: String, tray_pos: Vector3, tray_yaw: float
 					if child is Node3D and child.has_meta("network_id"):
 						by_id[int(child.get_meta("network_id"))] = child
 				var place := Transform3D(Basis(Vector3.UP, tray_yaw), tray_pos)
-				var batch: Array = []
 				if tray.has_meta("network_id"):
-					batch.append_array([
-						int(tray.get_meta("network_id")),
-						tray_pos.x, tray_pos.y, tray_pos.z
-					])
+					om.note_accepted_pose(int(tray.get_meta("network_id")), tray, tray_pos, tray_yaw, -1)
 				for i in range(0, members.size() - 2, 3):
 					var id := int(members[i])
 					var child: Node3D = by_id.get(id)
 					if child != null:
-						var at: Vector3 = place * Vector3(
-							float(members[i + 1]), child.position.y, float(members[i + 2])
-						)
-						batch.append_array([id, at.x, at.y, at.z])
-				if not batch.is_empty():
-					om.note_local_authoritative_move(batch)
+						var at: Vector3 = place * Vector3(float(members[i + 1]), child.position.y, float(members[i + 2]))
+						om.note_accepted_pose(id, child, at, null, -1)
 		_remote_call("sync_regiment_pose", [unit_id, tray_pos, tray_yaw, members], 0)
 
 
@@ -2260,16 +2281,34 @@ func broadcast_rotation(object_id: int, rot_y: float) -> void:
 		return
 	if not _validate_rpc_ready("broadcast_rotation"):
 		return
+	var om := _object_manager()
+	if om != null and om.is_holding_piece(object_id):
+		_remote_call("rotate_objects_batch_networked", [[object_id, rot_y], true], 0)
+		return
+	if om != null:
+		om.note_accepted_pose(object_id, null, null, rot_y, -1)
 	_remote_call("rotate_object_networked", [object_id, rot_y], 0)
 
 
-## Broadcast multiple object rotations in a single RPC
+## Broadcast multiple object rotations in a single RPC. Pieces currently held in a drag or live
+## turn on this table go out as preview turns; all others go out as accepted turns.
 func broadcast_rotation_batch(batch: Array) -> void:
 	if not is_multiplayer_active():
 		return
 	if not _validate_rpc_ready("broadcast_rotation_batch"):
 		return
-	_remote_call("rotate_objects_batch_networked", [batch], 0)
+	var om := _object_manager()
+	var parts: Array = [[], []]   # accepted, preview
+	for i in range(0, batch.size() - 1, 2):
+		var id := int(batch[i])
+		parts[int(om != null and om.is_holding_piece(id))].append_array([id, float(batch[i + 1])])
+	if not (parts[0] as Array).is_empty():
+		if om != null:
+			for i in range(0, (parts[0] as Array).size() - 1, 2):
+				om.note_accepted_pose(int(parts[0][i]), null, null, float(parts[0][i + 1]), -1)
+		_remote_call("rotate_objects_batch_networked", [parts[0]], 0)
+	if not (parts[1] as Array).is_empty():
+		_remote_call("rotate_objects_batch_networked", [parts[1], true], 0)
 
 
 # ===== Player Presence Synchronization =====
@@ -2625,6 +2664,11 @@ func is_local_ready() -> bool:
 	return _local_ready
 
 
+## Whoever sits in this seat only watches: the game neither waits for them nor asks them.
+func watches(seat: int) -> bool:
+	return seat_is_watcher.is_valid() and bool(seat_is_watcher.call(seat))
+
+
 ## The player slots currently seated at the table: the host plus every VALIDATED
 ## connected guest's canonical slot. This is the set that must all be ready before play begins.
 ## Host-side (a guest has no roster) — deterministic (sorted).
@@ -2633,7 +2677,7 @@ func seated_slots() -> Array:
 	for p in connected_peers:
 		if validated_peers.get(p, false):
 			var s: int = slot_for_peer(p)
-			if seat_is_watcher.is_valid() and bool(seat_is_watcher.call(s)):
+			if watches(s):
 				continue
 			if not slots.has(s):
 				slots.append(s)
@@ -2665,9 +2709,9 @@ func all_players_ready() -> bool:
 
 
 ## The battle does not start without a player whose connection is lost until their table stands again (`seat_is_settled`) or
-## the time is over and nobody is there. Lost once more before that: the time counts on.
+## the time is over and nobody is there. Lost once more before that: the time counts on. Who only watches is no absence.
 func _wait_for_seat(slot: int) -> void:
-	if not is_host or not is_inside_tree():
+	if not is_host or not is_inside_tree() or watches(slot):
 		return
 	var since: int = seats_away.get_or_add(slot, Time.get_ticks_msec())
 	ready_state_changed.emit(false, ready_count(), seated_slots().size())
@@ -3462,23 +3506,37 @@ func broadcast_camera_position(pos: Vector3) -> void:
 ## cargo SPILL needs no RPC of its own: the killing wound already syncs, and each peer's
 ## dead-parking choke point derives the identical spill deterministically. Tray slot order may
 ## differ per peer (cosmetic only — disembark addresses the UNIT, never a slot).
-func broadcast_unit_embark(unit_id: String, transport_id: String, embarked: bool) -> void:
+## `exit`: all that getting out has changed (`TransportExit.of`), in this one message.
+func broadcast_unit_embark(unit_id: String, transport_id: String, embarked: bool, exit := {}) -> void:
 	if not is_multiplayer_active():
 		return
 	if not _validate_rpc_ready("broadcast_unit_embark"):
 		return
-	_remote_call("sync_unit_embark", [unit_id, transport_id, embarked], 0)
+	_remote_call("sync_unit_embark", [unit_id, transport_id, embarked, exit], 0)
 
 
-func sync_unit_embark(unit_id: String, transport_id: String, embarked: bool) -> void:
+## Who is outside here already only takes the places and the marks: the same message twice changes nothing. A guest's new start belongs
+## to the places: where a sort has overtaken them, the host does not hear of it.
+func sync_unit_embark(unit_id: String, transport_id: String, embarked: bool, exit := {}) -> void:
 	if army_manager == null:
 		return
 	var unit := army_manager.get_game_unit_by_id(unit_id)
 	if unit == null:
 		return
+	var sorted := _command_sorts < table_number.sorts   # a sort its sender had not seen yet has emptied every transport
 	if embarked:
 		var tr := army_manager.get_game_unit_by_id(transport_id)
-		if tr != null:
+		if tr != null and not sorted:
 			army_manager.set_unit_embarked(unit, tr, true)   # gate re-runs peer-side (idempotent)
-	else:
-		army_manager.set_unit_embarked(unit, null, false)
+		return
+	if not sorted:
+		army_manager.set_unit_embarked(unit, null, false, Vector3.INF, [] if exit.is_empty() else TransportExit.boarding_spots(unit))
+		move_objects_batch_networked(exit.get("at", []))
+		for pose: Array in exit.get("poses", []):
+			sync_regiment_pose.callv(pose)
+		if not exit.get("start", {}).is_empty():
+			command_received.emit("activation_start", exit["start"], _get_sender())
+	var marks: Dictionary = exit.get("marks", {})   # the marks of the round are not the sort's
+	for id: String in marks:
+		for key: String in marks[id]:
+			sync_unit_property(id, key, marks[id][key])

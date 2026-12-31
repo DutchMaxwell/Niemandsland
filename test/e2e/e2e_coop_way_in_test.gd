@@ -382,6 +382,7 @@ func test_coop_offer_hidden_and_refused_when_ai_already_holds_seat_1_or_2() -> v
 func test_third_person_join_and_returning_seat_3_skip_coop_ai_seat_during_guide() -> void:
 	if "seat_held_by_ai" in _real_net:
 		_fake.seat_held_by_ai = _real_net.seat_held_by_ai
+		_fake.newcomer_watches = _real_net.newcomer_watches
 	_fake.active = true
 	_fake.is_host = true
 	_fake.my_slot = 1
@@ -438,7 +439,8 @@ func test_third_person_join_and_returning_seat_3_skip_coop_ai_seat_during_guide(
 	assert_int(_fake.token_to_slot.get("old-p3", 0)).is_equal(rejoin_slot)
 	assert_bool(_main.solo_ai_slots.has(3)).is_true()
 
-	# (c) Control: ordinary non-co-op room with AI on seat 2 STILL hands seat 2 to a joining human.
+	# (c) Control: ordinary non-co-op room with AI on seat 2 STILL hands seat 2 to a joining human before the deployment.
+	WayIn.set_deploy_fsm(_main, {})
 	_main.solo_coop_table = false
 	_main.solo_ai_slots = {2: true}
 	_fake.peer_to_slot = {1: 1}
@@ -606,7 +608,7 @@ func test_coop_watcher_excluded_from_ready_and_refused_import_and_remote_header(
 	assert_bool(WayIn.has_incoming_army(_main, 4)).override_failure_message(
 		"host must refuse remote army header from a co-op watcher seat").is_false()
 	assert_str(WayIn.last_toast(_main)).is_equal(
-		"This game is two players against NACHTMAHR. You are watching.")
+		"This game against NACHTMAHR has no free seat. You are watching.")
 
 	# Watcher clicks "Import OPR Army": gets the same toast and NO import window opens.
 	_fake.is_host = false
@@ -617,7 +619,7 @@ func test_coop_watcher_excluded_from_ready_and_refused_import_and_remote_header(
 	assert_bool(_main.opr_import_dialog.visible).override_failure_message(
 		"Import window must not open for a co-op watcher").is_false()
 	assert_str(WayIn.last_toast(_main)).is_equal(
-		"This game is two players against NACHTMAHR. You are watching.")
+		"This game against NACHTMAHR has no free seat. You are watching.")
 
 
 func test_watcher_cannot_toggle_ai_seat_ui_or_raw_command() -> void:
@@ -657,7 +659,7 @@ func test_watcher_cannot_toggle_ai_seat_ui_or_raw_command() -> void:
 	assert_int(refused.size()).override_failure_message(
 		"host must answer watcher ask_ai_seat with a refusal command").is_equal(1)
 	assert_str(str((refused[0]["p"] as Dictionary).get("refused", ""))).is_equal(
-		"This game is two players against NACHTMAHR. You are watching.")
+		"This game against NACHTMAHR has no free seat. You are watching.")
 
 	# On the watcher's own table, the AI plays P3 box is locked with the watching tooltip.
 	_fake.is_host = false
@@ -670,7 +672,7 @@ func test_watcher_cannot_toggle_ai_seat_ui_or_raw_command() -> void:
 	assert_bool(cb.disabled).override_failure_message(
 		"co-op watcher must have AI plays P3 checkbox disabled").is_true()
 	assert_str(cb.tooltip_text).is_equal(
-		"This game is two players against NACHTMAHR. You are watching.")
+		"This game against NACHTMAHR has no free seat. You are watching.")
 
 
 func test_host_busy_guard_and_refused_watcher_header_unblocks_later_ready() -> void:
