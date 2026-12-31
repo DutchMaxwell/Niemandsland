@@ -25,6 +25,7 @@ static func offer(main, unit: GameUnit, tape: Array = [], session: Dictionary = 
 		return false
 	if early:
 		if rule != "Ethereal" or not CoreActivation.is_core_unit(main, unit): return false
+		if _has_landed(main, unit): return false
 	elif unit.unit_properties.get("teleport_used_this_activation", false): return false
 	var mode := AiDecision.Action.HOLD if early else int(tape[-1].kind)
 	var pick := {"spots": {}, "early": early}
@@ -65,6 +66,8 @@ static func offer(main, unit: GameUnit, tape: Array = [], session: Dictionary = 
 		return false
 	pick["to"] = Vector2(ghost._cursor.x, ghost._cursor.z)
 	if early:   # Open the movement session at the landing, with the reduced bands.
+		# The mark goes out before the place, so a link that breaks between the two never leaves a jump without its price.
+		main._sync_unit_property(unit, "start_landing", {"round": main.opr_army_manager.current_round, "from": [origin.x, origin.y], "to": [pick.to.x, pick.to.y]})
 		sc._apply_model_positions(models, positions)
 		main._solo_stamp_teleport(unit, pick.to)
 		main._log_rule_event(BattleLog.Category.MOVEMENT, "%s: %s lands before moving." % [rule, unit.get_name()])
@@ -72,6 +75,25 @@ static func offer(main, unit: GameUnit, tape: Array = [], session: Dictionary = 
 		for i in models.size():
 			pick.spots[int(models[i].node.get_meta("network_id", 0))] = pick.to + shape[i].off
 		attach(session, tape)
+	return true
+
+
+## This activation has begun before (a load, a lost connection, a mark taken back) and stands where it landed: there is no second landing,
+## and the first one is paid for with the movement, as before. A unit that still stands where it jumped from never landed on this
+## table: the link broke before its place came. It is asked as at a first start. "Where it jumped from" is within 0.1 in, and for a jump
+## shorter than 0.2 in within half of it. Not "nearer to that end than to the other": a unit may land and then walk back.
+static func _has_landed(main, unit: GameUnit) -> bool:
+	var mark: Dictionary = unit.unit_properties.get("start_landing", {})
+	if int(mark.get("round", 0)) != main.opr_army_manager.current_round:
+		return false
+	var at: Vector3 = main.solo_controller.unit_centre(unit)
+	var from := Vector2(mark["from"][0], mark["from"][1])
+	var near := minf(0.1 * SoloController.INCHES_TO_METERS, from.distance_to(Vector2(mark["to"][0], mark["to"][1])) / 2.0)
+	if Vector2(at.x, at.z).distance_to(from) <= near:
+		main._sync_unit_property(unit, "start_landing", null)
+		return false
+	main._solo_stamp_teleport(unit, Vector2(at.x, at.z))
+	main._log_rule_event(BattleLog.Category.MOVEMENT, "Ethereal: %s has landed in this activation already, and moves less for it." % unit.get_name())
 	return true
 
 
