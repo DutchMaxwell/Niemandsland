@@ -15,7 +15,7 @@ static func end_session(main: Node) -> void:
 
 
 static func host_left(main: Node) -> void:
-	main._on_peer_session_ended(1)
+	main._on_peer_session_ended(1, main._peer_display_name(1))
 
 
 static func link_lost(main: Node) -> void:

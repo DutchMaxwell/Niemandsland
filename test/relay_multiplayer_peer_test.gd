@@ -263,6 +263,92 @@ func test_a_guest_who_came_in_without_the_host_hears_of_their_return(here: bool,
 		_hears(peer, "peer_connected", 1)
 		assert_array(heard).is_equal(["paused", "back"])
 
+## A returning guest knew the host and other guests before the drop. Whoever the relay does not name before the
+## heartbeat behind the join returns has left meanwhile: the guest drops them before the roster settles.
+func test_a_returning_guest_misses_who_has_left() -> void:
+	var peer := RelayMultiplayerPeer.new()
+	peer._pending_code = "ABC123"
+	peer._known_peers = {1: true, 3: true}
+	var heard: Array = []
+	peer.peer_left.connect(func(id: int) -> void: heard.append("left:%d" % id))
+	peer.peer_disconnected.connect(func(id: int) -> void: heard.append("gone:%d" % id))
+	peer.room_roster_settled.connect(func() -> void: heard.append("settled"))
+	_hears(peer, "room_joined", 2)
+	_hears(peer, "peer_connected", 1)
+	_hears(peer, "heartbeat_ack")
+	assert_array(heard).override_failure_message(
+		"a known guest not named after the rejoin must leave before the roster settles").is_equal(["left:3", "gone:3", "settled"])
+	assert_bool(peer.is_known_peer(3)).is_false()
+	assert_bool(peer.is_known_peer(1)).is_true()
+	assert_bool(peer.has_unnamed_peers()).is_false()
+
+
+## Guards for that expectation: a known peer the relay names stays, a new peer named during the rejoin is added,
+## and a missing host still pauses as before.
+func test_a_returning_guest_keeps_named_known_peers_and_adds_new_ones() -> void:
+	var peer := RelayMultiplayerPeer.new()
+	peer._pending_code = "ABC123"
+	peer._known_peers = {1: true, 3: true}
+	var left: Array = []
+	var joined: Array = []
+	var settled := [0]
+	peer.peer_left.connect(func(id: int) -> void: left.append(id))
+	peer.peer_connected.connect(func(id: int) -> void: joined.append(id))
+	peer.room_roster_settled.connect(func() -> void: settled[0] += 1)
+	_hears(peer, "room_joined", 2)
+	_hears(peer, "peer_connected", 1)
+	_hears(peer, "peer_connected", 3)
+	_hears(peer, "peer_connected", 4)
+	_hears(peer, "heartbeat_ack")
+	assert_array(left).override_failure_message("a named known peer must not be reported as left").is_empty()
+	assert_array(joined).is_equal([1, 3, 4])
+	assert_int(settled[0]).is_equal(1)
+	assert_bool(peer.has_unnamed_peers()).is_false()
+	assert_bool(peer.is_known_peer(3)).is_true()
+	assert_bool(peer.is_known_peer(4)).is_true()
+
+
+func test_a_returning_guest_still_pauses_when_the_host_is_missing() -> void:
+	var peer := RelayMultiplayerPeer.new()
+	peer._pending_code = "ABC123"
+	peer._known_peers = {1: true, 3: true}
+	var heard: Array = []
+	peer.host_paused.connect(func() -> void: heard.append("paused"))
+	peer.peer_left.connect(func(id: int) -> void: heard.append("left:%d" % id))
+	_hears(peer, "room_joined", 2)
+	_hears(peer, "peer_connected", 3)
+	_hears(peer, "heartbeat_ack")
+	assert_array(heard).is_equal(["paused"])
+	assert_bool(peer.is_known_peer(3)).is_true()
+	assert_bool(peer.has_unnamed_peers()).is_false()
+
+
+## After a relay restart guest 2 is back before guest 3: 3 leaves the roster at the rejoin, and when the
+## relay names the guest again it is a new peer number, added like any new peer.
+func test_a_guest_missed_on_the_return_is_added_normally_when_named_later() -> void:
+	var peer := RelayMultiplayerPeer.new()
+	peer._pending_code = "ABC123"
+	peer._known_peers = {1: true, 3: true}
+	var heard: Array = []
+	peer.peer_left.connect(func(id: int) -> void: heard.append("left:%d" % id))
+	peer.peer_disconnected.connect(func(id: int) -> void: heard.append("gone:%d" % id))
+	peer.peer_connected.connect(func(id: int) -> void: heard.append("here:%d" % id))
+	peer.room_roster_settled.connect(func() -> void: heard.append("settled"))
+	_hears(peer, "room_joined", 2)
+	_hears(peer, "peer_connected", 1)
+	_hears(peer, "heartbeat_ack")
+	assert_array(heard).override_failure_message(
+		"the departed guest must leave before the roster settles").is_equal(["here:1", "left:3", "gone:3", "settled"])
+	assert_bool(peer.is_known_peer(3)).is_false()
+	heard.clear()
+	_hears(peer, "peer_connected", 4)
+	_hears(peer, "heartbeat_ack")
+	assert_array(heard).override_failure_message(
+		"a guest named again with a new number after leaving the stale roster must be added like any new peer").is_equal(["here:4"])
+	assert_bool(peer.is_known_peer(4)).is_true()
+	assert_bool(peer.is_known_peer(3)).is_false()
+	assert_bool(peer.has_unnamed_peers()).is_false()
+
 
 ## The host comes back into the room that has been kept: a guest who is not named has left meanwhile, and that counts as
 ## leaving now. In a room that had to be opened again everybody has their own way back first, as long as a lost link has.
