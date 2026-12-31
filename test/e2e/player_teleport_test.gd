@@ -7,6 +7,7 @@ var _main: Node
 var _before: Array
 var _asked := false
 var _old_limit: bool
+var _old_epoch: int
 
 
 class WireNet extends "res://scripts/network_manager.gd":
@@ -30,6 +31,7 @@ func before_test() -> void:
 	_main.opr_army_manager.rules_automation = RulesAutomation.Level.AUTOMATIC
 	_main.opr_army_manager.game_phase = OPRArmyManager.GamePhase.PLAYING
 	_main.opr_army_manager.current_round = 1
+	_old_epoch = AiActRecorder.rules_epoch
 	_old_limit = GraphicsSettings.enforce_movement_limit
 	GraphicsSettings.enforce_movement_limit = true
 	SoloHarness.instant(_main)
@@ -40,6 +42,7 @@ func before_test() -> void:
 
 
 func after_test() -> void:
+	AiActRecorder.rules_epoch = _old_epoch
 	GraphicsSettings.enforce_movement_limit = _old_limit
 	CoreActivation.reset_all(_main)
 	E2EBoot.free_stray_root_nodes(get_tree(), _before)
@@ -340,3 +343,103 @@ func test_interrupt_landing_when_removing_loading_or_disconnecting(interruption:
 	assert_bool(CoreActivation.session_open(u.unit_id)).is_false()
 	assert_array(resumed).is_empty()
 	assert_bool(u.unit_properties.has("teleport_to")).is_false()
+
+
+# === A joined unit: each member by his own rule (rules epoch 249) ===
+
+## Two squad models at 0 and -2 inches, the Hero at 2 inches: one unit, and only `bearer` has Ethereal.
+func _joined(bearer: String) -> Array:
+	AiActRecorder.rules_epoch = AiActRecorder.EPOCH_JOINED_EXTRA_MOVES
+	var squad := E2EBoot.make_unit(_main.object_manager, 1, "Squad", [Vector3.ZERO, Vector3(0, 0, -2 * INCH)])
+	var hero := E2EBoot.make_unit(_main.object_manager, 1, "Captain", [Vector3(2 * INCH, 0, 0)])
+	var n := 7200
+	for u: GameUnit in [squad, hero]:
+		for m: ModelInstance in u.models:
+			n += 1
+			m.node.set_meta("network_id", n)
+		u.source_type = "opr"
+		u.source_data = OPRApiClient.OPRUnit.new()
+		var named := u.get_name() == bearer
+		u.unit_properties.merge({"game_system": "aof", "faction_folder": "shadow_stalkers", "special_rules": ["Ethereal"] if named else []}, true)
+		_main.opr_army_manager.game_units[u.unit_id] = u
+	EquipmentDistributor.attach_hero_to_unit(hero, squad)
+	var foe := _unit(2, "Guard", Vector3(-9 * INCH, 0, 0), "aofs")
+	assert_object(foe).is_not_null()
+	SoloHarness.controller(_main)
+	return [squad, hero]
+
+
+func _spots(u: GameUnit) -> Array:
+	return u.models.map(func(m): return Vector2(m.node.global_position.x, m.node.global_position.z) / INCH)
+
+
+func _said(part: String) -> int:
+	return _main.battle_log.entries().filter(func(e: Dictionary) -> bool: return str(e.text).contains(part)).size()
+
+
+## The player's two clicks on the ring that shows up: `apart` first (refused, if given), then `to`.
+func _land(shown: int, to: Vector2, apart: Variant = null) -> void:
+	var ghost := _main.get_node_or_null("TeleportLanding") as PlacementGhost
+	if ghost == null:
+		return
+	_asked = true
+	assert_int(ghost._shape.size()).override_failure_message("models in the ghost").is_equal(shown)
+	if apart != null:
+		_click(Vector3(apart.x, 0, apart.y) * INCH)
+		assert_bool(ghost.is_queued_for_deletion()).override_failure_message("a landing that leaves the unit apart went through").is_false()
+	_click(Vector3(to.x, 0, to.y) * INCH)
+	if not ghost.is_queued_for_deletion():
+		ghost._finish(false)
+
+
+func test_only_the_hero_who_has_ethereal_is_set_down_and_not_away_from_his_squad() -> void:
+	var pair := _joined("Captain")
+	var squad: GameUnit = pair[0]
+	var hero: GameUnit = pair[1]
+	var stood := _spots(squad)
+	_land.call_deferred(1, Vector2(0, 1.9), Vector2(6, 0))
+	await _main.radial_menu_controller.card_start_activation(squad)
+	await _runner.simulate_frames(2)
+	assert_bool(_asked).override_failure_message("the Hero's own Ethereal was not offered").is_true()
+	assert_array(_spots(squad)).override_failure_message("the squad went along").is_equal(stood)
+	assert_float((_spots(hero)[0] as Vector2).distance_to(Vector2(0, 1.9))).is_less(0.05)
+	assert_int(_said("would not stand together there")).is_equal(1)
+	assert_int(_said("Captain is set down, Squad stays")).is_equal(1)
+	assert_bool(hero.unit_properties.has("teleport_used_this_activation")).is_true()
+	assert_bool(squad.unit_properties.has("teleport_used_this_activation")).is_false()
+	CoreActivation.cancel(_main, squad)
+	await _runner.simulate_frames(2)
+	assert_float((_spots(hero)[0] as Vector2).distance_to(Vector2(2, 0))).override_failure_message("Cancel left the Hero there").is_less(0.05)
+	for key in ["teleport_used_this_activation", "teleport_to"]:
+		assert_bool(hero.unit_properties.has(key)).override_failure_message("Cancel left the mark %s" % key).is_false()
+
+
+func test_the_squads_ethereal_leaves_the_hero_where_he_stands_at_the_end() -> void:
+	var pair := _joined("Squad")
+	var squad: GameUnit = pair[0]
+	var hero: GameUnit = pair[1]
+	_answer.call_deferred("Ethereal", 6, true, true)
+	await _main.radial_menu_controller.card_start_activation(squad)
+	await _runner.simulate_frames(2)
+	_asked = false
+	_main.object_manager.set_movement_cap(ObjectManager.MovementCap.ADVANCE)
+	_land.call_deferred(2, Vector2(4, -1))
+	await _main.radial_menu_controller.card_end_activation(squad)
+	await _runner.simulate_frames(2)
+	assert_bool(_asked).is_true()
+	assert_float((_spots(squad)[0] as Vector2).distance_to(Vector2(4, 0))).is_less(0.05)
+	assert_float((_spots(squad)[1] as Vector2).distance_to(Vector2(4, -2))).is_less(0.05)
+	assert_float((_spots(hero)[0] as Vector2).distance_to(Vector2(2, 0))).override_failure_message("the Hero went along").is_less(0.05)
+	assert_int(_said("Squad is set down, Captain stays")).is_equal(1)
+
+
+func test_an_online_guest_and_a_computer_unit_get_no_half_offer() -> void:
+	var squad: GameUnit = _joined("Captain")[0]
+	assert_bool(TeleportLanding.may_offer(_main, squad)).is_true()
+	var kept: Node = _main.network_manager
+	var guest: WireNet = auto_free(WireNet.new())
+	_main.network_manager = guest
+	assert_bool(TeleportLanding.may_offer(_main, squad)).override_failure_message("guest").is_false()
+	_main.network_manager = kept
+	_main.solo_ai_slots = {1: true}
+	assert_bool(TeleportLanding.may_offer(_main, squad)).override_failure_message("computer unit").is_false()
