@@ -484,6 +484,7 @@ func test_a_coop_guide_loaded_at_the_aura_picks_shows_both_the_same_edge_and_mar
 	assert_object(fresh.get_node_or_null("AuraPickPanel")).override_failure_message("the host's open picks").is_not_null()
 	DirAccess.remove_absolute(ProjectSettings.globalize_path(SAVE))
 
+
 func test_changing_ai_seat_during_deployment_resets_stale_ready_votes() -> void:
 	var pair := await _boot_pair()
 	var hmain: Node = pair["hmain"]
