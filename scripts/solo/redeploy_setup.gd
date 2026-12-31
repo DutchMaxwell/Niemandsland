@@ -13,16 +13,22 @@ var _before: Dictionary = {}   # unit_id -> centre while the side on turn moves 
 var _round := 0   # bumped by reset: a card answered for an older deployment is ignored
 
 
-## A new deployment or a loaded table: the open card closes and nothing stays pending.
-func reset(main: Node) -> void:
+## The table is sorted: the open card closes without an answer and a pending move is dropped; the answers
+## already given and the turns stay.
+func put_off(main: Node) -> void:
 	_round += 1
 	_asking = false
-	_turns.clear()
-	_answers.clear()
 	_before.clear()
 	for card in main.get_children():
 		if card is PromptCard and (card as PromptCard).title == CARD:
 			(card as PromptCard).resolve(false)
+
+
+## A new deployment or a loaded table: the open card closes and nothing stays pending.
+func reset(main: Node) -> void:
+	put_off(main)
+	_turns.clear()
+	_answers.clear()
 
 
 ## True = the start stays closed. `slot` is this machine's player online (-1 = both at one screen): the core lists the same
