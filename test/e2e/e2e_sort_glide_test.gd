@@ -268,11 +268,12 @@ func test_a_table_written_on_the_way_holds_the_end_of_it() -> void:
 	assert_array(sent).override_failure_message("fixture: no full table went out").is_not_empty()
 	var home: Array = await _at_rest()
 	assert_array(home.map(func(p: Array) -> Vector3: return p[0])).override_failure_message("the glide has stopped").is_equal(_homes())
-	for table: Dictionary in [state, sent[-1].p.state]:
-		_away_at(2)
-		await ReplacedTable.build_full_table(_t.main, table)
-		await _t.main.save_manager.restore_settled()
-		assert_array(_places()).is_equal(home)
+	assert_array(state.game_units[0].model_positions).override_failure_message("the save differs from the full table") \
+		.is_equal(sent[-1].p.state.game_units[0].model_positions)
+	_away_at(2)
+	await ReplacedTable.build_full_table(_t.main, sent[-1].p.state)
+	await _t.main.save_manager.restore_settled()
+	assert_array(_places()).is_equal(home)
 
 
 ## The guest holds Foe when the host sorts, and then leaves without another word: the figures were in that hand, and they are home all the same.
