@@ -180,3 +180,57 @@ fn an_exhausted_deployment_zone_reports_the_stack_before_play() {
         assert!(v.reasons().contains(&"overlaps another unit"));
     }
 }
+
+/// Two games between computer seats ended a deployment with a block the judge calls illegal. These are their placements,
+/// as the table asked for them (millimetres): the side's occupied circles and, for the second, the bases already down.
+fn seed_board(cells: Vec<[f64; 3]>, walls: Vec<[[f64; 2]; 2]>) -> Terrain {
+    let cell_params = crate::terrain::CellParams { table_size_feet: [6.0, 4.0], grid_rotation_degrees: 0.0, grid_size_inches: 3.0, inches_to_meters: INCH_M };
+    Terrain::build(&crate::terrain::PlainTerrain { cells, walls, cell_params, ..Default::default() })
+}
+
+const SEED_ZONE: Rect = Rect { pos: (-0.9144, -0.6096), size: (1.8288, 0.3048) };
+const SEED_MARKS: [(f64, f64); 3] = [(-0.4064, 0.0), (0.0, 0.0), (0.4064, 0.0)];
+
+fn discs(rows: &[[f64; 3]]) -> Vec<Occupied> {
+    rows.iter().map(|r| Occupied { pos: (r[0] / 1000.0, r[1] / 1000.0), radius: r[2] / 1000.0 }).collect()
+}
+
+/// The first: a Vanguard block, free to be moved 9" after it is placed, was moved until its rear rank hung over the table.
+#[test]
+fn a_vanguard_block_is_moved_no_further_than_the_table() {
+    const TAKEN: [[f64; 3]; 8] = [[-12.0, -392.0, 114.0], [185.0, -567.0, 143.0], [397.0, -367.0, 99.0], [597.0, -354.0, 95.0], [-246.0, -376.0, 84.0], [822.0, -392.0, 114.0], [-431.0, -376.0, 84.0], [-642.0, -412.0, 123.0]];
+    let host = [0.025, 0.050];
+    let mut s = wide(10, 5, &[], &SEED_ZONE);
+    (s.vanguard, s.place_in_m, s.block) = (true, Some(9.0 * INCH_M), Some(block_spec(host, 10, &[], 5, 0.0)));
+    s.model_shapes = vec![ModelShape { is_oval: false, w_mm: 25, d_mm: 50, tough: 1, n: 10 }];
+    s.base_r_m = deploy_base_radius_of(&s);
+    let mut occupied = discs(&TAKEN);
+    let (p, _) = deploy_turn(&s, 2, &SEED_ZONE, None, None, &mut occupied, &[], &[], &SEED_MARKS, &seed_board(Vec::new(), Vec::new()), NOW);
+    for m in &p.models {
+        assert!(m.0.abs() + host[0] / 2.0 <= 36.0 * INCH_M + 1e-6 && m.1.abs() + host[1] / 2.0 <= 24.0 * INCH_M + 1e-6, "{:?} at {:?}", m, p.spot);
+    }
+}
+
+/// The second: the units' circles filled the zone, so the block was put where it overlapped the fewest bases - on another
+/// unit's Hero - although the rectangles left room for it.
+#[test]
+fn a_block_takes_a_legal_spot_when_only_the_circles_are_full() {
+    const TAKEN: [[f64; 3]; 10] = [[623.0, -361.0, 98.0], [173.0, -382.0, 66.0], [-2.0, -457.0, 66.0], [198.0, -557.0, 109.0], [-581.0, -376.0, 84.0], [442.0, -533.0, 114.0], [659.0, -511.0, 157.0], [-296.0, -536.0, 98.0], [-621.0, -561.0, 98.0], [292.0, -379.0, 81.0]];
+    const DOWN: [[f64; 3]; 62] = [[583.0, -341.0, 20.0], [623.0, -341.0, 20.0], [663.0, -341.0, 20.0], [583.0, -381.0, 20.0], [623.0, -381.0, 20.0], [663.0, -381.0, 20.0], [148.0, -532.0, 25.0], [173.0, -532.0, 25.0], [198.0, -532.0, 25.0], [223.0, -532.0, 25.0], [248.0, -532.0, 25.0], [148.0, -582.0, 25.0], [173.0, -582.0, 25.0], [198.0, -582.0, 25.0], [223.0, -582.0, 25.0], [248.0, -582.0, 25.0], [-581.0, -376.0, 50.0], [412.0, -503.0, 15.0], [442.0, -503.0, 15.0], [472.0, -503.0, 15.0], [502.0, -503.0, 15.0], [382.0, -533.0, 15.0], [412.0, -533.0, 15.0], [442.0, -533.0, 15.0], [472.0, -533.0, 15.0], [502.0, -533.0, 15.0], [442.0, -563.0, 15.0], [382.0, -503.0, 15.0], [599.0, -466.0, 15.0], [629.0, -466.0, 15.0], [659.0, -466.0, 15.0], [689.0, -466.0, 15.0], [719.0, -466.0, 15.0], [599.0, -496.0, 15.0], [629.0, -496.0, 15.0], [659.0, -496.0, 15.0], [689.0, -496.0, 15.0], [719.0, -496.0, 15.0], [599.0, -526.0, 15.0], [629.0, -526.0, 15.0], [659.0, -526.0, 15.0], [689.0, -526.0, 15.0], [719.0, -526.0, 15.0], [599.0, -556.0, 15.0], [629.0, -556.0, 15.0], [659.0, -556.0, 15.0], [689.0, -556.0, 15.0], [719.0, -556.0, 15.0], [754.0, -471.0, 20.0], [-336.0, -516.0, 20.0], [-296.0, -516.0, 20.0], [-256.0, -516.0, 20.0], [-336.0, -556.0, 20.0], [-296.0, -556.0, 20.0], [-256.0, -556.0, 20.0], [-661.0, -541.0, 20.0], [-621.0, -541.0, 20.0], [-581.0, -541.0, 20.0], [-661.0, -581.0, 20.0], [-621.0, -581.0, 20.0], [-581.0, -581.0, 20.0], [292.0, -379.0, 50.0]];
+    let host = [0.100, 0.150];
+    let mut s = wide(1, 1, &[], &SEED_ZONE);
+    s.block = Some(block_spec(host, 1, &[], 1, 0.0));
+    s.model_shapes = vec![ModelShape { is_oval: false, w_mm: 100, d_mm: 150, tough: 1, n: 1 }];
+    s.base_r_m = deploy_base_radius_of(&s);
+    let (mut occupied, down) = (discs(&TAKEN), discs(&DOWN));
+    // the game's ground that matters: without it a circle is still free somewhere and the case does not arise
+    let cells = vec![[14.0, 7.0, 3.0], [12.0, 9.0, 3.0], [4.0, 9.0, 4.0], [8.0, 9.0, 4.0]];
+    let walls = vec![[[0.0, -0.381], [0.0762, -0.381]]];
+    let (p, _) = deploy_turn(&s, 2, &SEED_ZONE, None, None, &mut occupied, &down, &[], &SEED_MARKS, &seed_board(cells, walls), NOW);
+    let block = Obb { c: [p.spot.0, p.spot.1], he: host.map(|v| v / 2.0), yaw: 0.0, kind: crate::terrain::NONE, slabs: Vec::new() };
+    assert!(inside(&block, &SEED_ZONE), "{:?}", p.spot);
+    for b in &down {
+        let base = Obb { c: [b.pos.0, b.pos.1], he: [b.radius; 2], yaw: 0.0, kind: crate::terrain::NONE, slabs: Vec::new() };
+        assert!(obb_gap_m(&block, &base) >= INCH_M - 1e-6, "{:?} beside {:?}", p.spot, b.pos);
+    }
+}
