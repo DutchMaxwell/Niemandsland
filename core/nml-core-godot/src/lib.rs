@@ -385,16 +385,16 @@ impl NmlCore {
     }
 
     /// The board of `h` once `unit` left its transport and stands at `positions` (`activation::stand_after_exit`), on a new handle;
-    /// 0 when the core does not take them.
+    /// 0 when the core does not take them. `pose` = a Regiments block's front there, as a drop names it; null otherwise.
     #[func]
-    fn stand_after_exit(&mut self, h: i64, unit: GString, positions: PackedVector3Array) -> i64 {
+    fn stand_after_exit(&mut self, h: i64, unit: GString, positions: PackedVector3Array, pose: Variant) -> i64 {
         let (seams, copy) = (self.seams_for_step(), self.clone(h));
         let Some(i) = self.index(copy) else { return 0 };
         let at: Vec<_> = positions.as_slice().iter().map(|p| [p.x as f64, p.y as f64, p.z as f64]).collect();
         let state = &mut self.slab[i].as_mut().unwrap().cap.state;
         let absent = Terrain::absent();
         let terrain = self.header.as_ref().map(|hd| &hd.terrain).unwrap_or(&absent);
-        let Some(stood) = nml_core::activation::stand_after_exit(state, &unit.to_string(), &at, None, seams, terrain) else { self.release(copy); return 0 };
+        let Some(stood) = nml_core::activation::stand_after_exit(state, &unit.to_string(), &at, actcall::block_pose(pose), seams, terrain) else { self.release(copy); return 0 };
         *state = stood;
         copy
     }

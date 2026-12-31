@@ -67,6 +67,30 @@ func test_a_container_takes_the_spot_away() -> void:
 	assert_vector(other["at"]).is_not_equal(spot)
 
 
+## Getting out without a drag: the block stands where the core found room, two ranks of five behind the front it had,
+## and the board the activation goes on with carries that front.
+func test_the_block_that_got_out_stands_ranked_behind_its_front() -> void:
+	await _aboard()
+	var tray: RegimentTray = _t.main.opr_army_manager.regiments[_guards.unit_id].tray
+	var yaw := tray.global_rotation.y
+	assert_bool(await _t.start(_guards)).override_failure_message("\n".join(_t.lines)).is_true()
+	_t.disembark(_guards)
+	await Boot.settle(get_tree(), 4)
+	var from := _carrier_at()
+	assert_float(Vector2(tray.global_position.x, tray.global_position.z).distance_to(from) / INCH).is_less(10.0)
+	assert_float(tray.global_rotation.y).is_equal_approx(yaw, 0.01)
+	var local := _guards.get_alive_models().map(func(m: ModelInstance) -> Vector3: return tray.to_local(m.node.global_position) / INCH)
+	for p: Vector3 in local:
+		assert_float(absf(p.x)).override_failure_message(str(local)).is_less(2.1)
+		assert_float(absf(p.z)).override_failure_message(str(local)).is_less(0.6)
+	var front: Vector3 = tray.core_pose().anchor
+	var session: Dictionary = CoreActivation._sessions[_guards.unit_id]
+	var seen: Dictionary = CoreActivation.rules_core().block_path(int(session.handle),
+		{"unit": _guards.unit_id, "mode": "advance", "trace": [], "half_m": Vector2(0.9, 0.6)})
+	var there: Vector3 = (seen.get("pose", {}) as Dictionary).get("anchor", Vector3.INF)
+	assert_float(Vector2(there.x - front.x, there.z - front.z).length() / INCH).override_failure_message(str(seen)).is_less(0.1)
+
+
 ## The carrier's footprint stays in the way, also when the last wound has destroyed it (the forced exit).
 func test_the_block_never_stands_on_its_carrier() -> void:
 	await _aboard()

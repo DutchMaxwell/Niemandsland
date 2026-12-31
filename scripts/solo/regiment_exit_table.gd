@@ -18,7 +18,23 @@ static func ask(main, unit: GameUnit, transport: GameUnit, yaw: float, at := Vec
 	if not res.has("fits"):
 		push_error("NmlCore.regiment_exit refused the query: %s" % str(core.call("last_error")))
 		return {}
+	res["slots"] = q["slots"]
 	return res
+
+
+## Stands `unit`'s block beside `transport` with the front its tray has: the tray moves there, and the spots of its models
+## come back in the chain's order. [] = no block, or no spot: nothing moves then.
+static func stand(main, unit: GameUnit, transport: GameUnit) -> Array:
+	var block: Regiment = main.opr_army_manager.regiments.get(unit.unit_id)
+	if AiActRecorder.rules_epoch < AiActRecorder.EPOCH_AOFR_BLOCK_MOVE or block == null or not is_instance_valid(block.tray):
+		return []
+	var tray := block.tray as RegimentTray
+	var reply := ask(main, unit, transport, tray.global_rotation.y)
+	if not reply.get("fits", false):
+		return []
+	var at: Vector2 = reply["at"]
+	tray.global_position = Vector3(at.x, tray.global_position.y, at.y)
+	return (reply["slots"] as Array).map(func(s: Array) -> Vector3: return tray.to_global(Vector3(s[0], 0.0, s[1])))
 
 
 static func query(main, unit: GameUnit, transport: GameUnit, yaw: float, at := Vector2.INF) -> Dictionary:

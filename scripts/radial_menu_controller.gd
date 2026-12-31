@@ -3150,6 +3150,8 @@ func _disembark_unit(unit: GameUnit, override_spots: Array = []) -> void:
 		CoreActivation.note_exit(get_node_or_null("/root/Main"), unit, tr)
 		if network_manager:
 			network_manager.broadcast_unit_embark(unit.unit_id, tr.unit_id, false)
+			if network_manager.is_multiplayer_active():   # a block's tray goes by its pose
+				RegimentTray.broadcast_poses(network_manager, unit.get_alive_models())
 			# #210: a ghost-placed exit uses PLAYER spots — the remote side auto-placed on the
 			# embark message, so correct it with the real positions (same path a drag syncs).
 			if not override_spots.is_empty() and network_manager.is_multiplayer_active():

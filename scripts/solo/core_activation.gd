@@ -8853,7 +8853,8 @@ static func note_exit(main, gu: GameUnit, transport: GameUnit) -> void:
 	for e: Dictionary in s["start_models"]:
 		e["at"] = spots.get(e["model"].node, [e["at"]])[0]
 	var core: Object = (main.solo_controller as SoloController)._core_node_ready()
-	var h: int = core.stand_after_exit(int(s["handle"]), gu.unit_id, PackedVector3Array(spots.values().map(func(p: Array) -> Vector3: return p[0])))
+	var h: int = core.stand_after_exit(int(s["handle"]), gu.unit_id, PackedVector3Array(spots.values().map(func(p: Array) -> Vector3: return p[0])),
+			_block_drop_pose(main, gu))
 	if h != 0:
 		core.release(int(s["handle"]))
 		s["handle"] = h
