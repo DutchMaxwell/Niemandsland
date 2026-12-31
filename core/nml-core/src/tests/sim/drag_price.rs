@@ -335,7 +335,7 @@ fn near(a: f64, b: f64, label: &str) {
     assert!((a - b).abs() < 0.08, "{label}: {a:.4} vs {b:.4}");
 }
 
-/// R1-1: legal Advance cut short. Slow squad (4") and Fast Hero (8") over a 2" step 3" ahead on the Hero's lane:
+/// legal Advance cut short. Slow squad (4") and Fast Hero (8") over a 2" step 3" ahead on the Hero's lane:
 /// at 248 both fit 4" (squad 4/4, Hero 4 flat + 2 climb = 6/8), so neither is priced against the other's stub.
 #[test]
 fn shape_01_legal_advance_is_not_shortened_by_the_other_members_allowance() {
@@ -372,7 +372,7 @@ fn shape_01_legal_advance_is_not_shortened_by_the_other_members_allowance() {
     }
 }
 
-/// R1-2: free play adds one model's earlier walk to another's climb. Flying squad spent 2" first; the walking Hero
+/// free play adds one model's earlier walk to another's climb. Flying squad spent 2" first; the walking Hero
 /// is fresh on the 2" step. Both move another 3": each has spent 5 of 6.
 #[test]
 fn shape_02_free_play_pairs_each_earlier_walk_with_its_own_new_stroke() {
@@ -406,7 +406,7 @@ fn shape_02_free_play_pairs_each_earlier_walk_with_its_own_new_stroke() {
     }
 }
 
-/// R1-3: below 248 the living squad's Flying holds for the walking Hero too (5" costs 5", allowed); from 248 the Hero
+/// below 248 the living squad's Flying holds for the walking Hero too (5" costs 5", allowed); from 248 the Hero
 /// pays his own 2" climb and is cut at 4" flat (6" priced).
 #[test]
 fn shape_03_epoch_247_uses_the_squads_flying_for_the_hero_climb() {
@@ -445,7 +445,7 @@ fn shape_03_epoch_247_uses_the_squads_flying_for_the_hero_climb() {
     near(keeps[1].3, 6.0, "shape 3 epoch 248 band");
 }
 
-/// R1-4: the non-anchor Hero carries one extra leg (his settled separation) beyond the common stroke. The price and
+/// the non-anchor Hero carries one extra leg (his settled separation) beyond the common stroke. The price and
 /// the reported model come from each member's own path, not from the anchor's endpoint alone.
 #[test]
 fn shape_04_the_settled_extra_leg_of_the_non_anchor_model_is_priced() {
@@ -478,7 +478,7 @@ fn shape_04_the_settled_extra_leg_of_the_non_anchor_model_is_priced() {
     }
 }
 
-/// R1-5: selection order changes the blamed obstacle. One member meets a cliff 2.1" ahead, the other an obstacle
+/// selection order changes the blamed obstacle. One member meets a cliff 2.1" ahead, the other an obstacle
 /// 5.1" ahead; the nearer cliff stops the group and supplies the reason whichever member is listed first.
 #[test]
 fn shape_05_blamed_obstacle_does_not_depend_on_member_order() {
@@ -533,7 +533,7 @@ fn shape_05_blamed_obstacle_does_not_depend_on_member_order() {
     }
 }
 
-/// R2-1: an exhausted allowance does not reopen a fresh radius: 7" already spent on a 6" Advance leaves keep = 0.
+/// an exhausted allowance does not reopen a fresh radius: 7" already spent on a 6" Advance leaves keep = 0.
 #[test]
 fn shape_06_exhausted_prior_keeps_zero_and_reopens_nothing() {
     for epoch in [E247, E248] {
@@ -565,7 +565,7 @@ fn shape_06_exhausted_prior_keeps_zero_and_reopens_nothing() {
     }
 }
 
-/// R2-2: a lone Hero uses his own Flying at 248 even though the fallen squad was walking; he crosses the 2" step
+/// a lone Hero uses his own Flying at 248 even though the fallen squad was walking; he crosses the 2" step
 /// uncharged and reaches 5".
 #[test]
 fn shape_07_lone_hero_is_priced_on_his_own_chain_and_rules() {
@@ -598,7 +598,7 @@ fn shape_07_lone_hero_is_priced_on_his_own_chain_and_rules() {
     }
 }
 
-/// R2-3: the earlier 3.5" trail across a 2" step is priced by the squad's Flying at 247 (3.5", ring shows 5.5") and
+/// the earlier 3.5" trail across a 2" step is priced by the squad's Flying at 247 (3.5", ring shows 5.5") and
 /// by the Hero's own walking rules at 248 (5.5", ring shows 5.5"); the next pickup keeps 2.5" or 0.5" respectively.
 #[test]
 fn shape_08_earlier_trail_is_priced_by_the_epochs_rules() {
@@ -650,7 +650,7 @@ fn the_earlier_trail_is_the_recorded_legs_not_a_chord() {
     }
 }
 
-/// R2-4: Difficult terrain counts total travel, not remaining inches: 2" already walked and 3" more into the forest
+/// Difficult terrain counts total travel, not remaining inches: 2" already walked and 3" more into the forest
 /// are legal (5 of the 6" cap) and 2" more are cut at 4" of this drag, in Difficult terrain.
 #[test]
 fn shape_09_difficult_cap_counts_total_travel_with_the_prior_legs() {
@@ -698,7 +698,7 @@ fn shape_09_difficult_cap_counts_total_travel_with_the_prior_legs() {
     }
 }
 
-/// R2-5: a farther obstacle does not take the blame from a shorter Difficult cut: a 2" step 8" ahead is never
+/// a farther obstacle does not take the blame from a shorter Difficult cut: a 2" step 8" ahead is never
 /// reached; a 10" Rush stops at 6" in Difficult terrain.
 #[test]
 fn shape_10_shorter_difficult_cut_is_not_blamed_on_the_farther_obstacle() {
@@ -937,7 +937,7 @@ fn solid_board(solid: Vec<u16>) -> Terrain {
     solid_board_n(4, solid)
 }
 
-/// A1: a Flying model crosses the house at x -3..0 and still lands at its 6" walk limit when 8" is asked.
+/// a Flying model crosses the house at x -3..0 and still lands at its 6" walk limit when 8" is asked.
 #[test]
 fn flight_over_a_house_reaches_the_walked_limit() {
     for epoch in [E247, E248] {
@@ -968,7 +968,7 @@ fn flight_over_a_house_reaches_the_walked_limit() {
     }
 }
 
-/// A2: the second model's speed mark (4") is its own limit in an Advance too, not only in a Charge.
+/// the second model's speed mark (4") is its own limit in an Advance too, not only in a Charge.
 #[test]
 fn a_speed_mark_limits_its_own_model_in_an_advance() {
     let (mut st, statics) = loose(&[], E248);
@@ -1015,7 +1015,7 @@ fn a_speed_mark_limits_its_own_model_in_an_advance() {
     assert!(cut.dry, "speed mark five: the slowed model is spent");
 }
 
-/// A3: in swapped cliff lanes model 1 refuses at 2.1" and model 0 at 5.1"; the stop names model 1.
+/// in swapped cliff lanes model 1 refuses at 2.1" and model 0 at 5.1"; the stop names model 1.
 #[test]
 fn cliff_reason_names_the_model_that_refused_in_swapped_lanes() {
     for epoch in [E247, E248] {
@@ -1051,7 +1051,7 @@ fn cliff_reason_names_the_model_that_refused_in_swapped_lanes() {
     }
 }
 
-/// A4: an Aircraft Advance of 4" reports 4 of its 36", not 0 of 0 and dry.
+/// an Aircraft Advance of 4" reports 4 of its 36", not 0 of 0 and dry.
 #[test]
 fn aircraft_reports_the_inches_it_flew_and_its_allowance() {
     let (mut st, statics) = loose(&[], E248);
@@ -1078,7 +1078,7 @@ fn aircraft_reports_the_inches_it_flew_and_its_allowance() {
     assert!(!ans.dry, "aircraft four: 32 inches left");
 }
 
-/// A5-3: an ask that cannot be priced is refused with `why` other and is never reported dry.
+/// an ask that cannot be priced is refused with `why` other and is never reported dry.
 #[test]
 fn an_invalid_ask_is_refused_without_being_dry() {
     let (st, statics) = loose(&[], E248);
@@ -1088,7 +1088,7 @@ fn an_invalid_ask_is_refused_without_being_dry() {
 }
 
 
-/// A5-1: Versatile Reach lets the Charge walk to its contact beyond the plain band instead of stopping at 12.01.
+/// Versatile Reach lets the Charge walk to its contact beyond the plain band instead of stopping at 12.01.
 #[test]
 fn charge_with_versatile_reach_keeps_the_contact_past_plain() {
     for epoch in [E247, E248] {
@@ -1106,7 +1106,7 @@ fn charge_with_versatile_reach_keeps_the_contact_past_plain() {
     }
 }
 
-/// A5-2: a stroke that turns away after the contact keeps the farthest landing the judge still accepts.
+/// a stroke that turns away after the contact keeps the farthest landing the judge still accepts.
 #[test]
 fn charge_past_contact_turns_back_to_the_farthest_landing() {
     let (st, statics) = versatile_charge(E248, 13.9);
@@ -1123,7 +1123,7 @@ fn charge_past_contact_turns_back_to_the_farthest_landing() {
     assert!(!ans.dry, "vr charge past: 0.23 inches remain in the band, not used up");
 }
 
-/// A6: Firefight board with a 2-inch low gap between.equal 2-inch tiers; the stroke starts 1.5" before the gap.
+/// Firefight board with a 2-inch low gap between.equal 2-inch tiers; the stroke starts 1.5" before the gap.
 fn skirmish_gap() -> (State, Vec<UnitStatic>, Terrain) {
     let mut st = crate::sim::tests::four_unit_line();
     let keys = st.roster.keys.clone();
@@ -1144,7 +1144,7 @@ fn skirmish_gap() -> (State, Vec<UnitStatic>, Terrain) {
     (st, vec![UnitStatic { name: "Squad".into(), ..Default::default() }], terrain)
 }
 
-/// A6 reader case: overshooting a legal skirmish jump keeps the far bank at 6, not the gap at 4.01.
+/// overshooting a legal skirmish jump keeps the far bank at 6, not the gap at 4.01.
 #[test]
 fn a_skirmish_jump_overshoot_keeps_the_far_bank() {
     let (st, statics, terrain) = skirmish_gap();
@@ -1155,7 +1155,7 @@ fn a_skirmish_jump_overshoot_keeps_the_far_bank() {
     assert_eq!(ans.why, "over budget", "skirmish gap why");
 }
 
-/// A7: a drawn corner 0.004 before the 14-inch band is kept exactly, not merged with 14.
+/// a drawn corner 0.004 before the 14-inch band is kept exactly, not merged with 14.
 #[test]
 fn a_corner_just_before_the_band_is_not_dropped() {
     let (mut st, statics) = versatile_charge(E248, 0.0);
@@ -1169,7 +1169,7 @@ fn a_corner_just_before_the_band_is_not_dropped() {
     assert_eq!(ans.dry, ans.band_in - ans.used_in < 0.01, "vr corner 13.996 dry");
 }
 
-/// A6: a corner that just reaches the enemy keeps its exact place and its 14-inch band.
+/// a corner that just reaches the enemy keeps its exact place and its 14-inch band.
 #[test]
 fn a_charge_corner_at_the_trigger_keeps_the_corner() {
     let (mut st, statics) = versatile_charge(E248, 0.0);
@@ -1185,7 +1185,7 @@ fn a_charge_corner_at_the_trigger_keeps_the_corner() {
     assert!(!ans.dry, "vr corner leaves more than an inch");
 }
 
-/// A5-3: an Aircraft that turned is refused for the turn, not reported dry with 32 inches left.
+/// an Aircraft that turned is refused for the turn, not reported dry with 32 inches left.
 #[test]
 fn aircraft_that_turns_is_not_dry() {
     let (mut st, statics) = loose(&[], E248);
