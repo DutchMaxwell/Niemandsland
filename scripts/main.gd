@@ -1917,7 +1917,7 @@ func _solo_try_coordinate_ai(bearer: GameUnit) -> void:
 		return
 	var offered := solo_controller.coordinate_candidates(bearer)
 	var receiver: GameUnit = solo_controller.coordinate_candidate(bearer, offered)
-	if receiver == null or solo_controller.coordinate_hand_off(offered, receiver, true).is_empty():
+	if receiver == null or solo_controller.coordinate_hand_off(bearer, offered, receiver, true).is_empty():
 		return
 	var gap: float = CoreActivation.melee_gap_in(bearer, receiver)
 	if battle_log != null:
@@ -2054,7 +2054,6 @@ func _receive_coordinate(payload: Dictionary, peer: int) -> void:
 		return
 	_table_coordinate_bearer_id = bearer.get_instance_id()
 	_solo_coordinate_hold_id = reservation.hold
-	CoreActivation.acting(receiver).unit_properties["coordinate_bearer"] = bearer.unit_id
 	bearer.activate(1)
 	CoreActivation.forget_end(self, bearer)
 	radial_menu_controller._update_activated_markers(bearer)
@@ -2075,7 +2074,7 @@ func _coordinate_reservation(bearer: GameUnit, receiver: GameUnit, round_no: int
 	_ensure_solo_controller()
 	if _hotseat_verb_refused(bearer, slot) or _solo_coordinate_gate(bearer) != "":
 		return {}
-	return solo_controller.coordinate_hand_off(solo_controller.coordinate_candidates(bearer), receiver, false)
+	return solo_controller.coordinate_hand_off(bearer, solo_controller.coordinate_candidates(bearer), receiver, false)
 
 
 ## The host's word on this guest's open pick. After a no the player chooses anew from what stands now, or the activation ends.
@@ -2135,7 +2134,7 @@ func _solo_coordinate_pick(bearer: GameUnit, receiver: GameUnit, agreed := false
 			_solo_target_mode.erase("asked")
 			_show_toast(ActionReservation.UNREACHED)
 		return
-	var reservation := solo_controller.coordinate_hand_off([receiver] if agreed else offered, receiver, false)
+	var reservation := solo_controller.coordinate_hand_off(bearer, [receiver] if agreed else offered, receiver, false)
 	if reservation.is_empty():
 		if battle_log != null:
 			battle_log.log_event(BattleLog.Category.GENERAL,
@@ -2145,7 +2144,6 @@ func _solo_coordinate_pick(bearer: GameUnit, receiver: GameUnit, agreed := false
 	if clicking:
 		_solo_end_targeting()
 	_solo_coordinate_hold_id = reservation.hold
-	CoreActivation.acting(receiver).unit_properties["coordinate_bearer"] = bearer.unit_id   # read with the mark: whose undo takes it back after a load or a rejoin
 	if battle_log != null:
 		var gap: float = CoreActivation.melee_gap_in(bearer, receiver)
 		_log_rule_event(BattleLog.Category.GENERAL,
