@@ -30,8 +30,8 @@ static func is_block(army: OPRArmyManager, unit: GameUnit) -> bool:
 
 ## Where the transport's base lies. A destroyed one is already parked beside the table and remembers its last place on it.
 static func carrier_place(transport: GameUnit) -> Vector3:
-	var node := _carrier(transport).node
-	return (node.get_meta("revive_transform", node.global_transform) as Transform3D).origin
+	var model := _carrier(transport)
+	return model.node.global_position if model.is_alive else (model.node.get_meta("revive_transform", model.node.global_transform) as Transform3D).origin
 
 
 static func _carrier(transport: GameUnit) -> ModelInstance:

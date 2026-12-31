@@ -147,7 +147,9 @@ func test_a_shot_after_the_exit_goes_by_the_new_front(ahead: bool, test_paramete
 	await _get_out()
 	var tray := _tray()
 	var target := _t.unit("aofr", 2, "Target", 1, 18, 0.0, 0.0, {"name": "Blade", "range_in": 0, "attacks": 1, "count": 1, "rules": []})
-	target.models[0].node.global_position = tray.global_position + tray.facing_dir() * (10.0 if ahead else -10.0) * INCH
+	var stand := _guards.get_alive_models().map(func(m: ModelInstance) -> Vector3: return m.node.global_position)
+	var middle: Vector3 = stand.reduce(func(sum: Vector3, p: Vector3) -> Vector3: return sum + p) / stand.size()
+	target.models[0].node.global_position = middle + tray.facing_dir() * (10.0 if ahead else -10.0) * INCH
 	await get_tree().physics_frame
 	var before := _t.lines.size()
 	await _t.aim(_guards, target)
