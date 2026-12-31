@@ -18709,8 +18709,18 @@ func _update_network_ui(connected: bool, is_host: bool) -> void:
 ## Save / Load Functions
 ## ============================================================================
 
+## A file written while the table, an army or a unit is still being built would hold half of it: no save by hand until it stands, as the autosave waits.
+func _save_waits_for_a_build() -> bool:
+	if save_manager.is_restore_in_flight():
+		_solo_show_toast("Wait for the table to finish loading.")
+		return true
+	return false
+
+
 ## Open save dialog
 func _on_save_game() -> void:
+	if _save_waits_for_a_build():
+		return
 	# Match the file writer’s snapshot condition, including computer turns.
 	save_game_dialog.open(not save_manager.activation_start.is_empty())
 
@@ -18729,6 +18739,8 @@ func _on_load_game() -> void:
 func _on_save_file_selected(path: String) -> void:
 	if _map_pick_open():
 		_solo_show_toast("Finish the current deployment step first.")
+		return
+	if _save_waits_for_a_build():   # it may have begun while the name was typed
 		return
 	var error = save_manager.save_game(path)
 	if error != OK:
