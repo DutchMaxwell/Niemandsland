@@ -5383,9 +5383,9 @@ func _on_solo_deploy_pressed() -> void:
 		if not _deploy_human_units().any(func(u: GameUnit) -> bool: return u != null and not u.is_destroyed() and u.get_alive_count() > 0):
 			_solo_show_toast("Load at least one human army before deploying.")
 			return
-	# A new roll-off: no side is picked until the winner picks one (`_solo_deploy_begin_side`).
-	SoloController.ai_deploy_edge = ""
-	SoloController.deploy_sides = {}
+	# A new roll-off: no side is picked until the winner picks one (`_solo_deploy_begin_side`), and no unit stands deployed.
+	_solo_no_side_picked()
+	_vanguard.forget()
 	if terrain_overlay != null:
 		terrain_overlay.set_deployment_axis("z")
 	var w: float = table.table_size.x * 0.3048
@@ -5408,7 +5408,6 @@ func _on_solo_deploy_pressed() -> void:
 	_solo_deploy_fsm = {"phase": "rolloff", "human_turn": false,
 		"human_out": false, "objectives": objectives, "seed": seed_value, "w": w, "d": d,
 		"human_placed": {}, "outcome": []}
-	_vanguard.forget()
 	_solo_deploy_ui_show("Deployment roll-off: you and NACHTMAHR each roll one die. Roll higher to choose a table edge. %s" %
 		_solo_deploy_first_hint(),
 		"Roll off", _solo_deploy_roll_off)
@@ -5841,7 +5840,6 @@ func _solo_deploy_pick_edge(edge: String) -> void:
 ## reserves aside on BOTH sides, and start the MAIN phase with the roll-off winner's placement.
 func _solo_deploy_begin_side(ai_edge: Variant) -> void:
 	_solo_note_drawn_sides()   # every pick ends here, the player's and NACHTMAHR's
-	_vanguard.forget()
 	var edge := ("neg_z" if bool(ai_edge) else "pos_z") if ai_edge is bool else str(ai_edge)
 	var ai_neg_z := edge == "neg_z"
 	var legal := false
@@ -21054,15 +21052,19 @@ func _init_deployment_zones_ui() -> void:
 
 ## The sides now drawn are the picked ones: the save and the state push carry them.
 func _solo_note_drawn_sides() -> void:
+	_vanguard.forget()   # a unit set down before the sides were given was not deployed there
 	if terrain_overlay != null:
-		SoloController.deploy_sides = {"axis": str(terrain_overlay.deployment_axis),
-			"flipped": bool(terrain_overlay.deployment_colors_flipped)}
+		SoloController.deploy_sides = {"axis": str(terrain_overlay.deployment_axis), "flipped": bool(terrain_overlay.deployment_colors_flipped)}
+
+
+func _solo_no_side_picked() -> void:
+	SoloController.ai_deploy_edge = ""
+	SoloController.deploy_sides = {}
 
 
 ## A new or replaced table: the last game's edge and sides do not stay on it.
 func _solo_forget_drawn_sides() -> void:
-	SoloController.ai_deploy_edge = ""
-	SoloController.deploy_sides = {}
+	_solo_no_side_picked()
 	if terrain_overlay != null:
 		terrain_overlay.set_deployment_axis("z")
 		terrain_overlay.set_deployment_colors_flipped(false)
