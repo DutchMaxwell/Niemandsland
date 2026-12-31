@@ -304,7 +304,7 @@ func test_unmapped_peer_cannot_overwrite_activation_start_or_attack_record() -> 
 			"board": PackedByteArray([1]), "models": [],
 		}, bogus_peer)
 		Import.host_command(_main, "attack_record", {
-			"table": tbl, "attack": 7, "tape": [], "hit": {}, "rest": {}, "pools": {},
+			"table": tbl, "attack": 7, "tape": [], "hit": {}, "rest": {},
 			"owing": [], "probes": [], "given": {"enforce": false, "spot": {}},
 			"printed": 0, "fallen": 0, "attacked": true,
 		}, bogus_peer)
@@ -321,7 +321,7 @@ func test_unmapped_peer_cannot_overwrite_activation_start_or_attack_record() -> 
 		"board": PackedByteArray([1]), "models": [],
 	}, 42)
 	Import.host_command(_main, "attack_record", {
-		"table": tbl, "attack": 9, "tape": [], "hit": {}, "rest": {}, "pools": {},
+		"table": tbl, "attack": 9, "tape": [], "hit": {}, "rest": {},
 		"owing": [], "probes": [], "given": {"enforce": false, "spot": {}},
 		"printed": 0, "fallen": 0, "attacked": true,
 	}, 42)
@@ -422,3 +422,35 @@ func test_a_seat_that_returns_votes_anew() -> void:
 	_host._ready_by_slot[2] = true   # Ready, the link is lost, withdrawn while away
 	_host._resolve_slot_for_token("guest", 7)
 	assert_bool(_host.is_slot_ready(2)).is_false()
+
+
+## Round 7 find 3: with the host's unit back on its tray, the guest's Ready stays when the host's Ready is taken back.
+func test_round7_only_the_hosts_ready_returns_when_a_host_unit_is_on_the_tray() -> void:
+	var host_unit := Boot.make_unit(_main, 1, "HostTray", [Vector3(0.2, 0.0, -0.45)])
+	_main.opr_army_manager.game_units[host_unit.unit_id] = host_unit
+	_press(_main)
+	assert_str(_button(_main)).is_equal("Cancel Ready")
+	Boot.place_unit_at(host_unit, Vector3(3.0, 0.0, 0.0))
+	_press(_second)
+	_carry(_guest, _host)
+	_carry(_host, _guest)
+	assert_array(_starts).override_failure_message("the battle began with a host unit on the tray").is_empty()
+	assert_str(_button(_main)).override_failure_message("the host's Ready stayed").is_equal("Ready")
+	assert_str(_button(_second)).override_failure_message("the guest's Ready was taken back too").is_equal("Cancel Ready")
+
+
+## Round 7 find 4: the host's zone warning is written once when its Ready completes the votes.
+func test_round7_the_zone_warning_is_written_once_for_one_ready() -> void:
+	var host_unit := Boot.make_unit(_main, 1, "HostOut", [Vector3(0.0, 0.0, 0.0)])
+	_main.opr_army_manager.game_units[host_unit.unit_id] = host_unit
+	_press(_second)
+	_carry(_guest, _host)
+	var before: int = _main.battle_log.entries().size()
+	_press(_main)
+	_carry(_host, _guest)
+	var lines := ""
+	for entry in _main.battle_log.entries().slice(before):
+		lines += str((entry as Dictionary)["text"]) + "\n"
+	assert_int(lines.count("⚠ HostOut stands")).override_failure_message(
+		"the warning count was not one: %s" % lines).is_equal(1)
+	assert_array(_starts).override_failure_message("the battle did not begin after the host's Ready").is_equal([[1, PLAYING], [2, PLAYING]])

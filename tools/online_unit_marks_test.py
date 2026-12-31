@@ -27,7 +27,6 @@ LOCAL = {
     "reanimation_aura_ended",  # deduplicates a log line
     "teleport_to", "teleport_used_this_activation",  # local activation in progress
     "aura_picks_fixed",  # pre-deployment prompt state, separate from the picks
-    "caster_pick",  # Caster Group pick: kept in saves; its online sender is a later piece
 }
 
 
