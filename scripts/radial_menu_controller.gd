@@ -3361,6 +3361,7 @@ func _on_transport_cargo_spilled(transport: GameUnit, spilled: Array) -> void:
 		_update_shaken_markers(unit)
 		if network_manager:
 			network_manager.broadcast_unit_marker(unit, "ShakenMarker", true)
+			_tell_spill.call_deferred(transport, unit, network_manager.table_number.sorts)   # behind the wounds: ahead of them the others would unload a whole transport
 		var cite_unit := OPRApiClient.rules_cite(RulesRegistry.system_of_unit(unit))
 		var cite_transport := OPRApiClient.rules_cite(RulesRegistry.system_of_unit(transport))
 		var dice_duty := ("NACHTMAHR rolls its test now (one die per model, Tough(X) rolls X — %s)" % cite_unit) \
@@ -3383,6 +3384,14 @@ func _on_transport_cargo_spilled(transport: GameUnit, spilled: Array) -> void:
 				and int(unit.unit_properties.get("player_id", 1)) != network_manager.get_my_player_slot()):
 			continue
 		await _offer_spill_ghost(transport, unit)
+
+
+## Each table has looked for a place beside the wreck by itself, and a base that lies elsewhere there finds another one. Where `unit`
+## stands at its own seat's table (the computer's: the host's) holds at all of them. A Sort Table since then (`sorts`) has the last word.
+func _tell_spill(transport: GameUnit, unit: GameUnit, sorts: int) -> void:
+	if network_manager.table_number.sorts == sorts and network_manager.is_multiplayer_active() and army_manager.transport_of(unit) == null and (network_manager.is_host if _is_ai_unit(unit) \
+			else int(unit.unit_properties.get("player_id", 1)) == network_manager.get_my_player_slot()):
+		network_manager.broadcast_unit_embark(unit.unit_id, transport.unit_id, false, TransportExit.of(unit))
 
 
 ## #210 — the wreck-spill reposition pass: the standard formation-at-cursor ghost after the auto
