@@ -367,6 +367,8 @@ func _ready() -> void:
 	# Rebuild selection spill lights when the graphics preset changes (a drop to a
 	# tier without the lights removes them; a raise adds/recaps them).
 	GraphicsSettings.settings_applied.connect(_on_graphics_settings_applied)
+	child_exiting_tree.connect(func(piece: Node) -> void:   # who is removed takes its glide along; who only joins a block glides on
+		if piece.is_queued_for_deletion(): _glides.erase(piece.get_instance_id()))
 	call_deferred("_follow_table_biome_changes")
 
 
