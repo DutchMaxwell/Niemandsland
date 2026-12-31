@@ -18,7 +18,7 @@ mod route_checks {
     const HALF: [f64; 2] = [36.0, 24.0];
 
     fn walker(t: &Terrain) -> Ground<'_> {
-        Ground { t, flying: false, difficult_in: 0.0, whole_base: true, toll: Toll::Free }
+        Ground { t, flying: false, difficult_in: 0.0, whole_base: true, toll: Toll::Free, wide_in: 0.0 }
     }
 
     /// A clear line is the straight distance.
@@ -40,7 +40,7 @@ mod route_checks {
         assert!(len > 6.0 + 1.0 && len < 12.0, "{len:.2}");
         assert!(g.route_len(&mut [None, None], [0.0, 0.0], [6.0, 0.0], 0.5, 6.5, &[], &walls, HALF).is_none());
         // A flier crosses the wall straight (no walls handed in: the caller drops them for a flier).
-        let flier = Ground { t: &t, flying: true, difficult_in: 0.0, whole_base: true, toll: Toll::Free };
+        let flier = Ground { t: &t, flying: true, difficult_in: 0.0, whole_base: true, toll: Toll::Free, wide_in: 0.0 };
         assert!((flier.route_len(&mut [None, None], [0.0, 0.0], [6.0, 0.0], 0.5, 12.0, &[], &[], HALF).unwrap() - 6.0).abs() < 1e-9);
     }
 

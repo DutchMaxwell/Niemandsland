@@ -111,7 +111,7 @@ impl CloseIn<'_> {
         let landing_gap: Vec<f64> = (0..n).map(|i| gap_of(pos[i], radii[i])).collect();
         let mut order: Vec<usize> = (0..n).collect();
         order.sort_by(|&a, &b| landing_gap[a].total_cmp(&landing_gap[b]).then(a.cmp(&b)));
-        let ground = |w: &Passage| Ground { t: self.t, flying: w.flying, difficult_in: w.difficult_in, whole_base: self.whole_base, toll: self.toll };
+        let ground = |w: &Passage| Ground { t: self.t, flying: w.flying, difficult_in: w.difficult_in, whole_base: self.whole_base, toll: self.toll, wide_in: 0.0 };
         let grounds: Vec<Ground> = self.ways.iter().map(ground).collect();
         let (landing, mut routers) = (pos.clone(), (0..n).map(|_| [None, None]).collect::<Vec<[Option<Router>; 2]>>());
         // A model already in base contact stays; every other one is LIFTED: it blocks no spot until it is placed again (a

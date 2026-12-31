@@ -35,6 +35,12 @@ pub fn model_number(state: &State, unit: usize, slot: usize) -> Option<i64> {
     }
 }
 
+/// The card's model number from the board's own slot-aligned list; `None` when no list was supplied, so a
+/// caller that locks a model never guesses `slot + 1` after a model may have fallen.
+pub fn supplied_model_number(state: &State, unit: usize, slot: usize) -> Option<i64> {
+    state.model_numbers.get(unit).and_then(|n| n.get(slot)).copied().filter(|&n| n > 0)
+}
+
 pub fn model_label(state: &State, unit: usize, slot: usize) -> String {
     match model_number(state, unit, slot) {
         Some(n) => format!("model {n}"),

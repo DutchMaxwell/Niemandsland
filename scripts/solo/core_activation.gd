@@ -740,12 +740,6 @@ static func _capture_board(sc: SoloController, stamp: Callable, viewer: int, gat
 	return h
 
 
-## The Caster Group bearer slot each unit's capture handed the core (durable model read back with `CasterGroupPick.model_at`).
-## Read only directly after the capture that wrote it; the activation's own caster is `_running_caster`.
-static var last_caster_slot: Dictionary = {}
-
-
-
 ## Fills the Caster Group bearer into `plain` for every eligible unit that stores none, so the core reads the caster the
 ## card shows: the open activation's caster, slot 0 for a locked old row without a number, else the core's ranked default
 ## on the board as it is (`NmlCore.caster_group_default`). Nothing is stored on the unit. `h` = an open handle on `plain`
@@ -777,7 +771,6 @@ static func fill_casters(core: Object, plain: Dictionary, state: Dictionary, h: 
 			continue
 		pending.append(uid)
 	if pending.is_empty() and writes.is_empty():
-		last_caster_slot = slots
 		return (int(core.capture_plain(plain)) if keep else 0) if h == 0 else h
 	var cap_units := {}
 	for uid in units:
@@ -795,7 +788,6 @@ static func fill_casters(core: Object, plain: Dictionary, state: Dictionary, h: 
 	if h == 0:
 		h = int(core.capture_plain(cap_plain))
 		if h == 0:
-			last_caster_slot = slots
 			for uid in slots:
 				(units[uid] as Dictionary)["caster_bearer"] = int(cap_units[uid]["caster_bearer"])
 			return 0
@@ -806,7 +798,6 @@ static func fill_casters(core: Object, plain: Dictionary, state: Dictionary, h: 
 			(cap_units[uid] as Dictionary)["caster_bearer"] = slot
 			slots[uid] = slot
 			changed = true
-	last_caster_slot = slots
 	if changed:
 		core.release(h)
 		h = int(core.capture_plain(cap_plain))
@@ -1977,11 +1968,12 @@ static func drive(main, h: int, unit: GameUnit, transcript: Array, ai: bool,
 		if str(r.get("waits", "")) not in ["", str(_sessions.get(unit.unit_id, {}).get("late_speed", ""))]:
 			main._solo_spend_once_kind(unit, ["speed"], "", move_kind)   # cast after the move: the move used what the unit carried
 		var lines: Array = r.get("lines", [])
+		var casters: Array = r.get("line_casters", [])
 		for i in range(printed, lines.size()):
 			var line: Dictionary = lines[i]
 			landed["drained"] = landed.get("drained", false) or str(line.get("rule", "")) == "drain"   # tokens taken by the core
 			if not cx.is_empty():
-				await _cast_line(main, unit, cx, line)
+				await _cast_line(main, unit, cx, line, str(casters[i]) if i < casters.size() else "")
 			if on_line.is_valid():
 				await on_line.call(line)   # the melee show cuts its phase card before the line that opens the next one
 			# P4.D-48: a melee line carries "{cite}" where the table cites its rules book (the core holds no book version).
@@ -2157,6 +2149,7 @@ static func drive(main, h: int, unit: GameUnit, transcript: Array, ai: bool,
 		if beat.is_valid() and mapped.is_empty():
 			await beat.call("throw", r, [])
 		if kind == "cast" and not cx.is_empty():
+			_name_cast_caster(cx, r)
 			await _cast_throw(main, cx)
 		if known == null and kind == "defense" and roller != unit and not main._solo_is_ai_unit(roller) \
 				and main._solo_i_own_unit(roller):   # step 42 (O21): a local defender sees its saves coming, as on the table
@@ -2184,8 +2177,11 @@ static func drive(main, h: int, unit: GameUnit, transcript: Array, ai: bool,
 		var leg_before: String = main._solo_leg
 		if not mapped.is_empty():
 			main._solo_leg = str(mapped[1])   # AI-G4 H1a: dice.jsonl's `leg` of the roll
+		if kind == "cast" and not cx.is_empty():
+			main._cast_on_faces = func(f: Array) -> void: _cast_thrown(main, cx, r, f, true)
 		var faces: Array = known if known != null else await main._owner_roll(roller, int(r["faces"]), int(r["target"]), tray_kind, purpose,
 			{"label": label, "what": purpose if not purpose.is_empty() else "%s dice" % kind}, AttackRecord.seat_of(resume, roller, kind))
+		main._cast_on_faces = Callable()
 		replies.append([asked, faces])
 		stood = replies.size()
 		main._solo_leg = leg_before
@@ -2248,22 +2244,43 @@ static func _cast_spell_of(transcript: Array, owner_key: String) -> String:
 	return "?"
 
 
-## CC-12: the cast side of one core-driven activation: the planned casts (`report["casts"]`, plan order), the presentation's
-## cursor (`next` planned cast, `cur` the cast on the stage), which casts landed their effect on the table, the board's flags
-## from before the activation's Dangerous test (the `pre` diff's start) and `volley`, called once the casts are over (the
-## volley's stage opens then: the table's casts run in their own stages before it).
+static var _cast_token_seq := 0
+static var _cast_token_live := 0
+
+static func _new_cast_token() -> int:
+	_cast_token_live = _cast_token_seq + 1
+	_cast_token_seq = _cast_token_live
+	return _cast_token_live
+
+static func _end_cast_token(token: int) -> void:
+	if token > 0 and _cast_token_live == token:
+		_cast_token_live = 0
+
+static func end_cast_token() -> void:
+	_cast_token_live = 0
+
+## CC-12: the cast side of one core-driven activation: the planned casts (`report["casts"]`, plan order), the indices already
+## taken (`taken`, `cur` the cast on the stage), which casts landed their effect on the table, the board's flags from before the
+## activation's Dangerous test (the `pre` diff's start) and `volley`, called once the casts are over (the volley's stage opens
+## then: the table's casts run in their own stages before it).
 static func cast_context(main, report: Dictionary, volley: Callable = Callable()) -> Dictionary:
 	var before: Dictionary = main._solo_act_flags if not main._solo_act_flags.is_empty() else main._solo_unit_flags()
-	return {"report": report, "casts": report.get("casts", []), "next": 0, "cur": {}, "began": false, "ended": false, "landed": {},
-		"before": before, "volley": volley, "volley_open": false, "pre_due": false}
+	var casts: Array = report.get("casts", [])
+	var caster: Variant = (casts[0] as Dictionary).get("caster") if not casts.is_empty() else null
+	var session: Variant = _sessions.get((caster as GameUnit).unit_id) if caster is GameUnit else null
+	var token := _new_cast_token() if not casts.is_empty() else 0
+	return {"report": report, "casts": casts, "taken": [], "cur": {}, "began": false, "ended": false, "landed": {},
+		"before": before, "volley": volley, "volley_open": false, "pre_due": false, "table": _tables, "session": session,
+		"token": token}
 
 
 ## CC-12b: the cast presentation, driven by the core's lines, each looked at before it is printed. The first line tagged `cast` /
-## `spell` opens the cast's stage (the table: `_solo_stage_begin` first); the next cast's first `cast` line closes the one on the
-## stage; the volley's own announce ("<unit> fires at ...") ends the cast leg (the spell's saves, wounds and morale lines carry the
-## shared machinery's tags - `save`, `shoot`, `morale` - so the tag alone cannot say where the leg ends). The cards close where
-## the table's do: the cast die's line closes "Cast roll", the spell's own lines "Effect".
-static func _cast_line(main, unit: GameUnit, cx: Dictionary, line: Dictionary) -> void:
+## `spell` of a caster opens that caster's first planned cast not yet taken (the core names the caster on the line,
+## `line_casters`); the next cast's first `cast` line closes the one on the stage; the volley's own announce ("<unit> fires at
+## ...") ends the cast leg (the spell's saves, wounds and morale lines carry the shared machinery's tags - `save`, `shoot`,
+## `morale` - so the tag alone cannot say where the leg ends). The cards close where the table's do: the cast die's line closes
+## "Cast roll", the spell's own lines "Effect".
+static func _cast_line(main, unit: GameUnit, cx: Dictionary, line: Dictionary, caster_key := "") -> void:
 	if bool(cx["ended"]):
 		return
 	var rule := str(line["rule"])
@@ -2288,18 +2305,31 @@ static func _cast_line(main, unit: GameUnit, cx: Dictionary, line: Dictionary) -
 			if wound != null:
 				(cur["wounds"] as Dictionary)[wound.get_string(1)] = int(wound.get_string(2))
 		return   # an effect line of the cast on the stage: it joins that card
+	var casts: Array = cx["casts"]
+	var taken: Array = cx["taken"]
+	var known := false
+	var idx := -1
+	for i in casts.size():
+		var caster: Variant = (casts[i] as Dictionary).get("caster")
+		if caster_key.is_empty() or not (caster is GameUnit) or (caster as GameUnit).unit_id != caster_key:
+			continue
+		known = true
+		if idx < 0 and not taken.has(i):
+			idx = i
+	if not known:
+		var why := ("Cast line names a caster outside the plan (%s): %s" % [caster_key, text]) if not caster_key.is_empty() \
+			else ("Cast line has no caster: %s" % text)
+		push_warning(why)
+		if main.has_method("_log_rule_event"):
+			main._log_rule_event(BattleLog.Category.GENERAL, why, main._solo_is_ai_unit(unit))
+		return
 	if not cur.is_empty() and rule == "cast" and not is_result and (bool(cur.get("rolled", false)) or bool(cur.get("fizzle", false))):
 		await _cast_finish(main, cx)
 		cur = {}
 	if cur.is_empty():
-		var casts: Array = cx["casts"]
-		var idx := int(cx["next"])
-		while idx < casts.size() and ((casts[idx] as Dictionary).get("caster") == null \
-				or ((casts[idx] as Dictionary)["caster"] as GameUnit).get_alive_count() == 0):
-			idx += 1   # a caster that is gone before its turn casts silently nothing (the table skips it)
-		if idx >= casts.size():
+		if idx < 0:
 			return
-		cx["next"] = idx + 1
+		taken.append(idx)
 		cx["began"] = true
 		cur = {"idx": idx, "announce": [], "seal": 0, "rolled": false, "success": false, "hits": {}, "wounds": {}, "before": {}}
 		cx["cur"] = cur
@@ -2323,6 +2353,17 @@ static func _cast_of(cx: Dictionary) -> Dictionary:
 
 static func _cast_targets(c: Dictionary) -> Array:
 	return (c.get("targets", []) as Array).filter(func(t: Variant) -> bool: return t is GameUnit and not SoloController.unit_gone(t as GameUnit))
+
+
+static func _name_cast_caster(cx: Dictionary, r: Dictionary) -> void:
+	var cur: Dictionary = cx.get("cur", {})
+	var caster: Variant = _cast_of(cx).get("caster")
+	if cur.is_empty() or not (caster is GameUnit):
+		return
+	if not (caster as GameUnit).caster_group_eligible():
+		return
+	var model := int(r.get("caster_model", -1))
+	cur["caster"] = model - 1 if model > 0 else -1
 
 
 ## CC-12b: before the cast die is thrown (the table: announce markers, the seal, the "needs" line, then the "Cast" card).
@@ -2434,7 +2475,7 @@ static func _land_interference(main, cx: Dictionary, payers: Array, n: int) -> v
 
 
 ## CC-12b: after the cast die: the core's own target number reads the face as the table does; the seal ends with the outcome.
-static func _cast_thrown(main, cx: Dictionary, r: Dictionary, faces: Array) -> void:
+static func _cast_thrown(main, cx: Dictionary, r: Dictionary, faces: Array, lock_only := false) -> void:
 	var cur: Dictionary = cx["cur"]
 	if cur.is_empty():
 		return
@@ -2442,10 +2483,41 @@ static func _cast_thrown(main, cx: Dictionary, r: Dictionary, faces: Array) -> v
 	var success := not faces.is_empty() and DiceRules.is_success(int(faces[0]), int(r["target"]), 0)
 	cur["success"] = success
 	var c := _cast_of(cx)
+	var caster: Variant = c.get("caster")
+	# The lock is written only when a cast die lies on the table and the activation that threw it still runs; an empty
+	# throw locks nothing, and a table replaced while the die rolled leaves no lock on the new one.
+	if caster is GameUnit and (caster as GameUnit).caster_group_eligible() and not faces.is_empty() \
+			and _cast_activation_runs(main, cx, caster as GameUnit):
+		var unit := caster as GameUnit
+		var bearer := int(cur.get("caster", -1))
+		if bearer < 0:
+			if not lock_only:
+				var why := "Caster Group: %s cast and the core named no caster; the lock stays open" % unit.get_name()
+				push_warning(why)
+				if main.has_method("_log_rule_event"):
+					main._log_rule_event(BattleLog.Category.GENERAL, why, main._solo_is_ai_unit(unit))
+		else:
+			var pick := unit.caster_group_pick()
+			if bearer != int(pick[0]) or not bool(pick[1]):
+				main._sync_unit_property(unit, "caster_pick", [bearer, true])
+	if lock_only: return
 	if int(cur["seal"]) > 0:
 		main._vfx_emit({"k": "seal_end", "sid": int(cur["seal"]), "o": int(SpellSeal.Outcome.SUCCESS if success else SpellSeal.Outcome.FAIL),
 			"tg": _cast_targets(c).map(main._vfx_unit_eye).filter(func(e: Vector3) -> bool: return e != Vector3.INF) if success else [],
 			"dmg": str(((c.get("spell", {}) as Dictionary).get("effect", {}) as Dictionary).get("kind", "")) == "damage"})
+
+
+## Whether the activation that threw this cast still runs: the same table, the unit still on it, the cast token
+## still live (not ended by the next cast context, close_session, reset_all or AI body end / activation start),
+## and the same player session for a person's unit.
+static func _cast_activation_runs(main, cx: Dictionary, unit: GameUnit) -> bool:
+	if bool(cx.get("ended", false)) or int(cx.get("token", 0)) <= 0:
+		return false
+	if _tables != int(cx.get("table", -1)) or main.opr_army_manager.get_game_unit_by_id(unit.unit_id) != unit:
+		return false
+	if int(cx["token"]) != _cast_token_live:
+		return false
+	return main._solo_is_ai_unit(unit) or is_same(_sessions.get(unit.unit_id), cx.get("session"))
 
 
 ## CC-12b: the cast on the stage is over: its "Cast roll" card, the effect (a hit buff / debuff lands on the table now,
@@ -2551,6 +2623,7 @@ static func _cast_leg_end(main, cx: Dictionary) -> void:
 	if bool(cx["ended"]):
 		return
 	cx["ended"] = true
+	_end_cast_token(int(cx.get("token", 0)))
 	cx["pre_due"] = false
 	main._solo_refresh_caster_markers()
 	var before: Dictionary = main._solo_act_flags if not main._solo_act_flags.is_empty() else cx["before"]
@@ -4186,8 +4259,6 @@ static func land_step(main, active: GameUnit, landings: Array, start_models: Arr
 			main._core_said_losses = bool(entry.get("loss_line", false))   # step 27: the core said this loss line
 			await main._solo_remove_dead_models(lgu, died, int(lgu.unit_properties.get("player_id", 1)))
 			main._core_said_losses = false
-
-
 ## AoF: Regiments p.9 ("remove one model as a casualty from the back row"): a landing on a regiment goes on its wound pool
 ## (`apply_regiment_wounds`), as the table's own pool always did, so the counter, the rearmost models and the tray
 ## stay one and a later pooled wound revives nobody. `NmlCore.regiment_split_wound` answers the landing's unique slots,
@@ -4935,6 +5006,7 @@ static func open_session(main, gu: GameUnit, rean_before: Variant = -999, again 
 	var h := capture(main)
 	if h == 0:
 		return false
+	end_cast_token()
 	var round_no: int = main.opr_army_manager.current_round
 	var starts: Dictionary = {}
 	if int(gu.unit_properties.get("moved_round", -1)) == round_no and main.move_trails != null:
@@ -4985,8 +5057,8 @@ static func open_session(main, gu: GameUnit, rean_before: Variant = -999, again 
 	if _defer_dangerous_morale() and (s.has("ground_before") or s.has("late_before") or s.has("morale_taken")):
 		table_paid_dangerous(gu)   # the reopened activation already paid its Dangerous test
 	_ended.erase(gu.unit_id)
-	_tell_start(main, gu)
 	_roll_start_inches(main, gu, s)
+	_tell_start(main, gu)   # after the roll: the host takes its picture of this start as it hears of it
 	if main.save_manager != null:
 		main.save_manager.note_activation_start(gu.get_name(), gu.unit_id)   # P4.0-7 (D5): what a mid-step save stores
 	last_target = null   # step 50: a new activation never inherits the target of a cancelled one
@@ -5115,8 +5187,9 @@ static func bands(main, gu: GameUnit, member: GameUnit = null, model: ModelInsta
 		part = host
 		a = core.move_allowance(h, part.unit_id)
 	var more := rolled_inches(part)
-	return {"advance": a["advance"] + more, "rush": a["rush"] + more,
-		"charge": maxf(a["charge"] + more, core.charge_most(h, part.unit_id, start_inches(host)))}
+	var most: float = core.charge_most(h, part.unit_id, start_inches(host))
+	var at_enemies := most > 0.0 and _regiment_of(host) != null   # a block's ring is its longest Charge, cuts and all
+	return {"advance": a["advance"] + more, "rush": a["rush"] + more, "charge": most if at_enemies else maxf(a["charge"] + more, most)}
 
 
 ## Ticket 12 (DRAG-BAND-DIFFICULT): how far does the core's drop check let `gu` go through Difficult terrain, for the walked
@@ -5216,6 +5289,7 @@ static func close_session(main, unit_id: String, over := true) -> void:
 	_free_fall_ring(_sessions[unit_id])
 	_sessions.erase(unit_id)
 	_ending.erase(unit_id)
+	end_cast_token()
 	if main != null and str(main.get("_movement_cap_picked_for")) == unit_id:
 		main.set("_movement_cap_picked_for", "")   # a mode pressed in this activation is not the next one's declaration
 	if main != null and main.save_manager != null:
@@ -5347,13 +5421,14 @@ static func drop_refused(main, gu: GameUnit, check_only := false) -> bool:
 	var mode := declared_mode(main, gu)
 	if mode == 0:
 		return false   # declared_mode reported the defect
-	var r := place(main, gu, mode, main.object_manager.drag_paths(), check_only)
+	var touched := _touched_by_block(main, gu) if mode == AiDecision.Action.CHARGE else ""
+	var r := place(main, gu, mode, main.object_manager.drag_paths(), check_only, "", touched)
 	if r.get("past_limit", false):
 		var legal := func() -> bool:
-			return bool(place(main, gu, mode, main.object_manager.drag_paths(), true).get("ok", false))
-		if main.object_manager.shorter_landing(legal):
+			return bool(place(main, gu, mode, main.object_manager.drag_paths(), true, "", touched).get("ok", false))
+		if main.object_manager.shorter_landing(legal, _regiment_of(gu) == null):
 			var reason := str(r.get("reason", ""))
-			r = place(main, gu, mode, main.object_manager.drag_paths())
+			r = place(main, gu, mode, main.object_manager.drag_paths(), false, "", touched)
 			if r.get("ok", false):
 				main._log_rule_event(BattleLog.Category.MOVEMENT, reason + " Move shortened.")
 	if r.is_empty() or bool(r.get("ok", false)):
@@ -5363,6 +5438,28 @@ static func drop_refused(main, gu: GameUnit, check_only := false) -> bool:
 	main._log_rule_event(BattleLog.Category.MOVEMENT, str(r.get("reason", "")) + " Drop refused.")
 	main._show_toast(str(r.get("reason", "")))
 	return true
+
+
+## A drop by hand ends this close to an enemy when it means to touch it (inches): a block has no contact snap.
+const DROP_REACH_IN := 0.25
+
+
+## AoF: Regiments: the enemy a block's Charge drop means. One it touches (the core's contact slack) before one within
+## `DROP_REACH_IN`; of several the one under a Rapid Charge Mark. "" = none or no single one: the drop keeps the block's
+## plain band. Asked once, at the release: the placed row keeps the answer for End; a new drop, Undo or Cancel drop it
+## with the row.
+static func _touched_by_block(main, gu: GameUnit) -> String:
+	if _regiment_of(gu) == null:
+		return ""
+	var near: Array = main.opr_army_manager.get_all_game_units().filter(func(e: GameUnit) -> bool:
+		return main._engine_enemy(gu, e) and not e.is_attached() and not SoloController.unit_gone(e) and not SoloController.off_field(e) \
+			and melee_gap_in(gu, e) <= DROP_REACH_IN)
+	var touched := near.filter(func(e: GameUnit) -> bool: return melee_gap_in(gu, e) <= SeparationChecker.BASE_CONTACT_EPSILON_INCHES)
+	if touched.is_empty():
+		touched = near
+	if touched.size() > 1:
+		touched = touched.filter(func(e: GameUnit) -> bool: return float(charge_band_vs(main.solo_controller, gu, e, 12).rapid_mark_in) > 0.0)
+	return (touched[0] as GameUnit).unit_id if touched.size() == 1 else ""
 
 
 ## Measure every member of a tray at its centre and each loose model at its own base.
@@ -5545,7 +5642,7 @@ static func _hand_on_ranks(s: Dictionary, pose: Dictionary) -> void:
 ## The core's drop check of `gu`'s placement (an open session): every alive model where it stands now, at `mode`, with the walked
 ## trails (`now`: the drag in flight, ObjectManager.drag_paths()). The core's answer: ok = the placement replaces the
 ## session's one and its lines are written; not ok = nothing changes (the caller says why). {} = no core: reported, unchecked.
-static func place(main, gu: GameUnit, mode: int, now: Dictionary, check_only := false, target_id := "") -> Dictionary:
+static func place(main, gu: GameUnit, mode: int, now: Dictionary, check_only := false, target_id := "", reach_at := "") -> Dictionary:
 	var sc: SoloController = main.solo_controller
 	var core: Object = sc._core_node_ready() if sc != null else null
 	if core == null:
@@ -5562,6 +5659,7 @@ static func place(main, gu: GameUnit, mode: int, now: Dictionary, check_only := 
 		_hand_on_ranks(s, pose)
 		drop["pose"] = pose
 	if not target_id.is_empty(): drop.target = target_id
+	if not reach_at.is_empty(): drop.reach_at = reach_at
 	var r := _check_drop(main, gu, drop)
 	if check_only or r.has("accepted"):
 		return r
@@ -5570,8 +5668,9 @@ static func place(main, gu: GameUnit, mode: int, now: Dictionary, check_only := 
 		# an impassable landing or a broken trail, and never log a trial.
 		if main.object_manager.has_method("shorter_landing"):
 			var soft := _check_drop(main, gu, drop, false)
-			r["past_limit"] = (soft.get("lines", []) as Array).any(
-				func(line: Dictionary) -> bool: return line["rule"] == "move_overrun" and line["text"] == r["reason"])
+			for line: Dictionary in soft.get("lines", []):   # a block's check words the refusal otherwise: the overrun line says why
+				if line["rule"] == "move_overrun" and (line["text"] == r["reason"] or _regiment_of(gu) != null):
+					r.merge({"past_limit": true, "reason": line["text"]}, true)
 		return r
 	var drop_id: int = int(main.object_manager.drag_drop_id()) if main.object_manager.has_method("drag_drop_id") else -1
 	# Keep one start for all frames of a turn.
@@ -5581,6 +5680,8 @@ static func place(main, gu: GameUnit, mode: int, now: Dictionary, check_only := 
 		return r
 	s["transcript"] = (s["transcript"] as Array).filter(func(e: Dictionary) -> bool: return str(e["t"]) != "placed") \
 		+ [{"t": "placed", "positions": at, "trails": session_trails(main, gu, now, false, at)}]
+	if not reach_at.is_empty():
+		s["transcript"][-1]["reach_at"] = reach_at
 	if not pose.is_empty():
 		for k in ["ranks", "turned"]:   # what the walk was judged with stays with it
 			if r.has(k): pose[k] = r[k]
@@ -6712,7 +6813,8 @@ static func end(main, gu: GameUnit, on_throw: Callable = Callable()) -> bool:
 	TableWatch.follow(main, gu)   # an End is never held up: a walk that no longer fits ends as it was judged
 	var t := _tape(main, gu, _sessions[gu.unit_id])
 	if missed_charge:
-		t.append({"t": "missed_charge"})
+		var placed := t.filter(func(e: Dictionary) -> bool: return str(e["t"]) == "placed")
+		t.append({"t": "missed_charge", "reach_at": "" if placed.is_empty() else str(placed[-1].get("reach_at", ""))})
 	t.append({"t": "intent", "kind": mode, "shoot": "", "no_step": true})
 	_ending[gu.unit_id] = true
 	await TeleportLanding.offer(main, gu, t)
@@ -8780,6 +8882,7 @@ static func reset_all(main) -> void:
 	_release_ring_board()
 	_tables += 1
 	_follow_ups = 0
+	_cast_token_live = 0
 	ActionReservation.reset()
 	for id in _sessions.keys():
 		close_session(main, id, false)   # the host keeps where it began: this game may be closed before it goes back there
@@ -8839,6 +8942,7 @@ const TRIPWIRE_SKIP := {
 	"display_suffix": "UI only: the ' (2)' disambiguator of the card and the node names",
 	"dangerous_morale_pending": "M16: pending Dangerous-wound morale, cleared at the activation's end",
 	"dangerous_morale_taken": "M16: final Dangerous-wound morale receipt for the round",
+	"caster_pick": "the Caster Group pick is the owner's own choice and lock, no part of another unit's activation",
 }
 ## Step 67: how many unit properties a Cancel found changed by a door the journal misses (tests and gates read it).
 static var tripwire_hits := 0
