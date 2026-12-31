@@ -145,12 +145,22 @@ func _find_unit(unit_name: String) -> GameUnit:
 	return null
 
 
+func _save() -> void:
+	for unit: GameUnit in _t.main.opr_army_manager.get_all_game_units():
+		for model: ModelInstance in unit.models:
+			if model.node.get_parent() != _t.main.object_manager:
+				model.node.reparent(_t.main.object_manager)
+			model.node.add_to_group("selectable")
+			model.node.add_to_group("opr_unit")
+	assert_int(_t.main.save_manager.save_game(SAVE)).is_equal(OK)
+
+
 ## Loading a deployment save replaces the table: a Scout placed before the load is a first placement on the new table too.
 func test_a_deployment_load_forgets_the_placed_scout(timeout := 120000) -> void:
 	var us := await _deploy("gff")
 	var sc := _t.unit("gff", 1, "Pathfinders", 1, 1, 0.0, 0.0, {}, ["Scout"])
 	(sc.models[0] as ModelInstance).node.global_position = TRAY + Vector3(0, 0, 0.5)
-	assert_int(_t.main.save_manager.save_game(SAVE)).is_equal(OK)
+	_save()
 	await _drop(sc, 0.0, -14.0)
 	assert_int(_scout_warning_count()).override_failure_message("the first early placement warns: %s" % [_t.lines]).is_equal(1)
 	await SoloHarness.load_file(_t.main, SAVE)
@@ -168,7 +178,7 @@ func test_a_second_deployment_load_forgets_the_placed_scout_again(timeout := 120
 	var us := await _deploy("gff")
 	var sc := _t.unit("gff", 1, "Pathfinders", 1, 1, 0.0, 0.0, {}, ["Scout"])
 	(sc.models[0] as ModelInstance).node.global_position = TRAY + Vector3(0, 0, 0.5)
-	assert_int(_t.main.save_manager.save_game(SAVE)).is_equal(OK)
+	_save()
 	await _drop(sc, 0.0, -14.0)
 	for round_trip in 2:
 		await SoloHarness.load_file(_t.main, SAVE)
