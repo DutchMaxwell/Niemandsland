@@ -2248,9 +2248,9 @@ static var _cast_token_seq := 0
 static var _cast_token_live := 0
 
 static func _new_cast_token() -> int:
-	_cast_token_seq += 1
-	_cast_token_live = _cast_token_seq
-	return _cast_token_seq
+	_cast_token_live = _cast_token_seq + 1
+	_cast_token_seq = _cast_token_live
+	return _cast_token_live
 
 static func _end_cast_token(token: int) -> void:
 	if token > 0 and _cast_token_live == token:
@@ -2360,8 +2360,7 @@ static func _name_cast_caster(cx: Dictionary, r: Dictionary) -> void:
 	var caster: Variant = _cast_of(cx).get("caster")
 	if cur.is_empty() or not (caster is GameUnit):
 		return
-	var unit := caster as GameUnit
-	if not unit.caster_group_eligible():
+	if not (caster as GameUnit).caster_group_eligible():
 		return
 	var model := int(r.get("caster_model", -1))
 	cur["caster"] = model - 1 if model > 0 else -1
@@ -2518,9 +2517,7 @@ static func _cast_activation_runs(main, cx: Dictionary, unit: GameUnit) -> bool:
 		return false
 	if int(cx["token"]) != _cast_token_live:
 		return false
-	if main._solo_is_ai_unit(unit):
-		return true
-	return is_same(_sessions.get(unit.unit_id), cx.get("session"))
+	return main._solo_is_ai_unit(unit) or is_same(_sessions.get(unit.unit_id), cx.get("session"))
 
 
 ## CC-12b: the cast on the stage is over: its "Cast roll" card, the effect (a hit buff / debuff lands on the table now,
