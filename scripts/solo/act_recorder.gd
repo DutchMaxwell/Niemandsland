@@ -596,9 +596,8 @@ static func _rows_fit(act: int, rows: int, what: String) -> bool:
 ## The members of a joined unit (`keys`) that were set down before the attack, a row each, all or none as above. Without them a replay sets
 ## down everybody who may go (the core's `placement::CHOSEN`).
 static func placed_members(act: int, keys: Array) -> void:
-	if _rows_fit(act, keys.size(), "placed members"):
-		for key in keys:
-			traced(act, "placed", [], 0, 0.0, str(key))
+	for key in keys if _rows_fit(act, keys.size(), "placed members") else []:
+		traced(act, "placed", [], 0, 0.0, str(key))
 
 
 ## AI-G4 H1a (rules 3.6, EPOCH_73_V36): the units the activation's CAST LEG changed (and, from the activation's start,

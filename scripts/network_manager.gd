@@ -1960,15 +1960,15 @@ func sync_unit_property(unit_id: String, key: String, value: Variant, told_in :=
 		return   # the last: written before a Sort Table that this table has seen and that wiped it
 
 	var game_unit = army_manager.get_game_unit_by_id(unit_id)
+	if game_unit and key == "start_landing" and _get_sender() > HOST_PEER_ID \
+			and not (_sender_owns(_get_sender(), game_unit) and (value == null or TeleportLanding.mark_fits(game_unit, value))):
+		push_warning("[Network] the landing told for %s is not taken: not its player, not its members or no spots" % unit_id)
+		return   # before `takes_mark`: a refused one must not close the round for the right one
 	if game_unit and game_unit.takes_mark(key, told_in):
 		# Where a unit was deployed comes from the host alone. A guest's message only says that it was: its spots are not read.
 		if key == VanguardPlacement.FROM and _get_sender() > HOST_PEER_ID:
 			if is_host:
 				guest_deployed_unit.emit(game_unit, _get_sender())
-			return
-		if key == "start_landing" and _get_sender() > HOST_PEER_ID \
-				and not (_sender_owns(_get_sender(), game_unit) and (value == null or TeleportLanding.mark_fits(game_unit, value))):
-			push_warning("[Network] the landing told for %s is not taken: not its player, not its members or no spots" % unit_id)
 			return
 		if value == null:
 			game_unit.unit_properties.erase(key)

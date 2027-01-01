@@ -1926,7 +1926,7 @@ static func drive(main, h: int, unit: GameUnit, transcript: Array, ai: bool,
 		landed["cx"] = cx   # `_land_spell_buffs` reads the planned casts from here
 	for e in transcript:
 		if str((e as Dictionary).get("t", "")) == "teleport_space":
-			landed["middles"] = e.get("middles", {})
+			landed.merge({"who": e.get("who", []), "ends": {}}, true)
 		if str((e as Dictionary).get("t", "")) != "intent":
 			continue
 		landed["move_kind"] = int(e.get("kind", -1))
@@ -4314,6 +4314,17 @@ static func _taken_off(main, m: ModelInstance, lm: Dictionary, done: Dictionary)
 	return not m.is_alive
 
 
+## Members who are set down each for himself (`who`, `TeleportLanding.space`): the middle of each where the core has stood it, for his mark and
+## the record. Not reckoned from the plan: whoever fell to Dangerous ground before the landing has moved the middle of his unit since.
+static func _note_ends(rows: Array, done: Dictionary) -> void:
+	var ends := {}
+	for row: Dictionary in rows:
+		var at := MoveIntent.anchor_of(row.get("moved_to", []))
+		ends[row["unit"]] = Vector2(at.x, at.z)
+	if not ends.is_empty() and ends.keys() == done["who"] and ends.values()[0].distance_to(done.get("teleport_to", Vector2.INF)) < 0.001:
+		done["ends"] = ends
+
+
 ## Lands one step's landings on the table (O4 b): a wound shows at once on the wound marker, the dead leave right
 ## after the saves. Every need_roll repeats the earlier landings; `done` skips what this activation already landed. The list grows
 ## at its end, but for a move after the melee left to the core: the spot shown for the question is gone, and the spot after the
@@ -4335,6 +4346,7 @@ static func land_step(main, active: GameUnit, landings: Array, start_models: Arr
 			var key := "%d:%s:move:%s" % [event, entry["unit"], entry["moved_to"]]
 			if lgu == active and not done.has(key):   # 27c: the active unit's own move is a fall's - the model the core moved
 				done["moved_self"] = _moved_model(start_models, lgu, entry["moved_to"])
+			_note_ends(landings.slice(event, event + done.get("who", []).size()), done)
 			_land_push(main, lgu, entry["moved_to"], start_models, done, key, entry.get("pose", {}), fallen)
 			continue
 		var reg = main.opr_army_manager.regiments.get(lgu.unit_id) if lgu != null else null
@@ -4525,10 +4537,6 @@ static func land_delta(main, delta: Array, start_models: Array, done: Dictionary
 		_land_marks_left(main, gu, d)
 		_land_beat_buffs(main, gu, d)
 		_land_teleport(main, gu, d, done)
-	var set_down: Array = done.get("middles", {}).keys()
-	if not set_down.is_empty() and delta.any(func(d: Dictionary) -> bool: return d.get("teleport_used", false)) \
-			and main._solo_is_ai_unit(main.opr_army_manager.get_game_unit_by_id(set_down[0])):   # only the computer's activations are recorded
-		AiActRecorder.placed_members(main.solo_controller.move_act_seq(), set_down)
 
 
 ## HR-POS: the unit's surviving model positions after the activation (the delta's `positions`, capture slot order with the
@@ -4830,11 +4838,13 @@ static func _land_beat_buffs(main, gu: GameUnit, d: Dictionary) -> void:
 static func _land_teleport(main, gu: GameUnit, d: Dictionary, done: Dictionary) -> void:
 	if not bool(d.get("teleport_used", false)):
 		return
-	var to: Vector2 = done.get("teleport_to", Vector2.ZERO) + done.get("middles", {}).get(gu.unit_id, Vector2.ZERO)
+	var to: Vector2 = done.get("ends", {}).get(gu.unit_id, done.get("teleport_to", Vector2.ZERO))
 	if not done.has("teleport_to"):
 		var c: Vector3 = main.solo_controller.unit_centre(gu)
 		to = Vector2(c.x, c.z)
 	main._solo_stamp_teleport(gu, to)
+	if done.get("who", []).find(gu.unit_id) == 0 and main._solo_is_ai_unit(gu):   # once, and only the computer's activations
+		AiActRecorder.placed_members(main.solo_controller.move_act_seq(), done["who"])
 
 
 ## CC-12a (CC-8c's `buffs_gained`): the buff / debuff effects this activation's casts landed on the unit and left standing

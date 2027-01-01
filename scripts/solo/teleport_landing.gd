@@ -47,9 +47,8 @@ static func party(unit: GameUnit, mode: int, exited := false, early := false) ->
 	out.cap_in = out.reaches.min()
 	out.rule = CoreActivation.member_teleport_rule(goes[out.reaches.find(out.cap_in)])
 	out.priced = goes.filter(func(m: GameUnit) -> bool: return CoreActivation.member_teleport_rule(m) == "Ethereal")
-	if not own.is_empty():
-		out.goes = goes
-		out.stays = own.filter(func(m: GameUnit) -> bool: return not goes.has(m))
+	out.goes = [] if own.is_empty() else goes
+	out.stays = own.filter(func(m: GameUnit) -> bool: return not goes.has(m))
 	return out
 
 
