@@ -180,14 +180,14 @@ func test_a_released_save_roll_is_silent(how: String, test_parameters := BOTH) -
 	await _table("O")
 	_t.seat_guest(30.0)
 	var owner := OwnerResend.new(_t.main)
-	var faces := [null]
+	var faces := ["not answered"]
 	(func() -> void: faces[0] = await owner.owner_roll(_unit("Foe"), 3, 4, "defense", "defense", {"what": "3 saves"})).call()
 	await get_tree().process_frame
 	var said := _t.lines.size()
 	await _drop(how)
 	for _i in 60:
 		await get_tree().process_frame
-	assert_array(faces[0]).override_failure_message("the old roll answered: %s\n%s" % [faces, _said()]).is_empty()
+	assert_that(faces[0]).override_failure_message("the old roll answered: %s\n%s" % [faces, _said()]).is_null()
 	assert_array(_t.lines.slice(said).filter(func(l: String) -> bool: return l.contains("Foe") or l.contains("no answer"))) \
 		.override_failure_message("the old rule speaks:\n" + _said()).is_empty()
 
@@ -433,9 +433,9 @@ func _ask_the_guest(asks: String, result: Array) -> void:
 		result[0] = await SoloHarness.owner_choice(_t.main, _unit("Foe"), "wound_alloc:a:b:0", ["x", "y"], {})
 
 
-## Nothing of the old rule follows: no answer for it, no throw in the guest's name, no line.
+## Nothing of the old rule follows: no answer for it (dice: null, they are called off), no throw in the guest's name, no line.
 func _assert_silent(result: Array, said: int) -> void:
-	assert_bool(str(result[0]) in ["", "[]"]).override_failure_message("the old rule got: %s\n%s" % [result, _said()]).is_true()
+	assert_bool(result[0] == null or str(result[0]) in ["", "[]"]).override_failure_message("the old rule got: %s\n%s" % [result, _said()]).is_true()
 	assert_array(_t.lines.slice(said).filter(func(l: String) -> bool: return l.contains("rolled their") or l.contains("no answer") \
 		or l.contains("AI (Foe)") or l.contains("Waiting for"))).override_failure_message("the old rule speaks:\n" + _said()).is_empty()
 
@@ -445,7 +445,7 @@ func test_what_happens_just_before_a_clear_starts_nothing(asks: String, before: 
 		["roll", "link lost"], ["roll", "answers"], ["choice", "leaves"], ["choice", "link lost"], ["choice", "answers"]]) -> void:
 	await _table("O")
 	_t.seat_guest(30.0)
-	var result := [null]
+	var result := ["not answered"]
 	_ask_the_guest(asks, result)
 	await get_tree().process_frame
 	assert_int(_asked().size()).override_failure_message("the guest is asked").is_equal(1)
@@ -471,7 +471,7 @@ func test_a_request_that_waits_for_a_seat_ends_with_its_table(asks: String, seat
 	await _table("O")
 	_t.seat_guest(30.0)
 	_t.net.peer_to_slot.erase(2)
-	var result := [null]
+	var result := ["not answered"]
 	_ask_the_guest(asks, result)
 	await get_tree().process_frame
 	assert_int(_asked().size()).override_failure_message("nobody is seated to ask").is_equal(0)
@@ -490,7 +490,7 @@ func test_a_request_that_waits_for_a_seat_ends_with_its_table(asks: String, seat
 func test_a_rejoin_ends_what_this_table_asked(asks: String, test_parameters := [["roll"], ["choice"], ["place"]]) -> void:
 	await _table("O")
 	_t.seat_guest(30.0)
-	var result := [null]
+	var result := ["not answered"]
 	_ask_the_guest(asks, result)
 	await get_tree().process_frame
 	assert_int(_asked().size()).override_failure_message("the other table is asked").is_equal(1)

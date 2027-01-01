@@ -16,6 +16,7 @@ extends GdUnitTestSuite
 
 const E2EBoot := preload("res://test/e2e/e2e_boot.gd")
 const ParityTable := preload("res://test/parity/parity_table.gd")
+const RollLog := preload("res://test/support/roll_log_facade.gd")
 const CORE_SRC := "res://core/nml-core/src"
 const SIDE := {"quality": 4, "defense": 4, "tough": 1, "z_step_in": 1.5, "game_system": "gf",
 	"faction_folder": "battle_brothers", "rules": []}
@@ -948,7 +949,7 @@ func test_dangerous_protection_asks_once_and_lands_the_spend(accept: bool, test_
 	SoloHarness.instant(_main, false)
 	# The human terrain die is physical. Only the save after answering uses the seeded tray.
 	var tray = _main.dice_roller_control
-	tray.roll_started.connect(func(): tray.show_faces.call_deferred([1]), CONNECT_ONE_SHOT)
+	tray.roll_started.connect(func(): RollLog.lay.call_deferred(_main, [1]), CONNECT_ONE_SHOT)
 	assert_bool(SkirmishTable.next_dice(_main, [5])).is_true()
 	var done := {}
 	var run := func() -> void:

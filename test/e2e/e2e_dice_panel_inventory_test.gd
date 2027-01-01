@@ -11,6 +11,8 @@ extends GdUnitTestSuite
 ## test_inventory_check_reports_a_removed_control proves the presence check can fail.
 
 const E2EBoot := preload("res://test/e2e/e2e_boot.gd")
+const TrayProbe := preload("res://test/support/tray_hints_probe.gd")
+const RollLog := preload("res://test/support/roll_log_facade.gd")
 
 ## Today's controls: [row it lives in now, the text a player reads on it, what it is]. The step
 ## minus is typographic in the house style ("−10", "−") and reads as "-10" / "-" here.
@@ -160,7 +162,7 @@ func _tally() -> PackedStringArray:
 
 ## A local, known roll through the tray's own result seam (the Quick/remote path).
 func _show(faces: Array[int]) -> void:
-	_main.dice_roller_control.show_faces(faces)
+	RollLog.lay(_main, faces)
 	await _runner.simulate_frames(2)
 
 
@@ -294,7 +296,7 @@ func test_rolls_tally_result_log_and_rerolls(timeout := 180000) -> void:
 		var chip := _find("RerollRow", text)
 		assert_bool(chip.disabled).override_failure_message(text + " disabled on a fresh roll").is_false()
 		await _click(chip)
-		assert_int(_main._pending_reroll_count).override_failure_message("re-roll " + text).is_equal(modes[text])
+		assert_int(TrayProbe.thrown_again(_main)).override_failure_message("re-roll " + text).is_equal(modes[text])
 		var done := await _wait_until(func() -> bool: return _main.roll_button.text == "Roll", 20000)
 		assert_bool(done).override_failure_message("re-roll %s never landed" % text).is_true()
 		assert_str(_last_log_text()).contains("↻%d %s" % [modes[text], DiceRules.reroll_mode_label(
@@ -304,7 +306,7 @@ func test_rolls_tally_result_log_and_rerolls(timeout := 180000) -> void:
 	# The log follows new rolls: after a mixed-colour roll (the tallest entry) the newest line is in
 	# view, as it was before the restyle — its wrapped rows settle their height a few frames late.
 	var mixed: Array[int] = [6, 2, 4]
-	_main.dice_roller_control.show_faces(mixed, [1, 0, 2])
+	RollLog.lay(_main, mixed, [1, 0, 2])
 	await _runner.simulate_frames(10)
 	var bar: VScrollBar = _main._dice_log_scroll.get_v_scroll_bar()
 	assert_float(bar.max_value).override_failure_message("log never overflowed — the check proves nothing") \
@@ -326,7 +328,7 @@ func test_rolls_tally_result_log_and_rerolls(timeout := 180000) -> void:
 	# uses all four colour tags (five tally columns beside the tray).
 	assert_float(_panel().size.x).is_less_equal(TODAY_W + 0.5)
 	var all_tags: Array[int] = [6, 5, 4, 3, 2, 1]
-	_main.dice_roller_control.show_faces(all_tags, [1, 1, 2, 3, 4, 0])
+	RollLog.lay(_main, all_tags, [1, 1, 2, 3, 4, 0])
 	await _runner.simulate_frames(10)
 	assert_float(_panel().size.x).override_failure_message("five colour groups widened the window to %d" % _panel().size.x) \
 		.is_less_equal(TODAY_W + 0.5)
