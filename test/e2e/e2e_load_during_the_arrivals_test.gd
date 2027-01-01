@@ -332,13 +332,28 @@ func test_closed_arrivals_stay_closed() -> void:
 	assert_bool(await _asked()).is_true()
 	Reserve.keep_waiting(_t.main)
 	assert_bool(await _until(func() -> bool: return not Reserve.computer_busy(_t.main) and not Reserve.prompt_open(_t.main))).is_true()
-	assert_int(_since(0, "stay in reserve")).is_equal(1)
+	assert_int(_since(0, "stays in reserve")).is_equal(1)
 	var said := await _save_and_load(true)
 	await _t.runner.simulate_frames(30)
 	assert_bool(Reserve.prompt_open(_t.main)).override_failure_message("asked again: %s" % [_t.lines]).is_false()
-	assert_int(_since(said, "stay in reserve")).override_failure_message("the round starts again: %s" % [_t.lines]).is_equal(0)
+	assert_int(_since(said, "stays in reserve")).override_failure_message("the round starts again: %s" % [_t.lines]).is_equal(0)
 	assert_int(_done()).is_equal(0)
 	assert_bool(await _t.start(_unit("Mine"))).is_true()
+
+
+## A unit that its player keeps back gets one line when the arrivals are over, and it promises a next round only when there is one.
+func test_a_unit_kept_back_gets_one_true_line(round_number: int, word: String, test_parameters := [
+		[2, "stays in reserve, P1 is asked again next round."], [4, "is lost, this is the last round."]]) -> void:
+	await _table(round_number)
+	_t.unit("gf", 1, "Mine", 1, 12, -20.0, 20.0, BLADE)
+	_stand()
+	RoundHarness.set_ai_took_last(_t.main, true)
+	Reserve.solo_round_and_opener(_t.main)
+	assert_bool(await _asked()).is_true()
+	Reserve.keep_waiting(_t.main)
+	assert_bool(await _until(func() -> bool: return not Reserve.computer_busy(_t.main) and not Reserve.prompt_open(_t.main))).is_true()
+	assert_int(_since(0, "Reserve " + word)).override_failure_message("\n".join(_t.lines)).is_equal(1)
+	assert_int(_since(0, "is lost") + _since(0, "next round")).override_failure_message("\n".join(_t.lines)).is_equal(1)
 
 
 # --- Two players, no computer ---------------------------------------------------------------------
@@ -644,17 +659,40 @@ func test_a_guest_is_asked_on_after_the_hosts_load(seat: String, test_parameters
 	assert_bool(await _until(func() -> bool: return not _asks().is_empty())).override_failure_message("nobody asks the guest: %s" % [_t.lines]).is_true()
 	if _asks().is_empty():
 		return
-	assert_array([_asks()[0].to, _asks()[0].p]).is_equal([42, {"round": 2, "slot": 2}])
+	assert_array([_asks()[0].to, _asks()[0].p]).is_equal([42, {"round": 2, "slot": 2, "ask": Reserve.newest_ask(_t.main)}])
 	var order: Array = _t.net.wire.map(func(f: Dictionary) -> String: return f.t)
 	assert_int(order.find("sync_game_state")).override_failure_message("the table goes first: %s" % [order]).is_between(0, order.find("request_ambush_turn"))
 	assert_int(_turns().back()).override_failure_message("nobody is on turn yet").is_equal(0)
-	RoundHarness.network_command(_t.main, "ambush_turn_done", {"slot": 2}, 42)   # the guest keeps waiting
+	RoundHarness.network_command(_t.main, "ambush_turn_done", {"slot": 2, "ask": Reserve.newest_ask(_t.main)}, 42)   # the guest keeps waiting
 	assert_bool(await _asked("Reserve")).override_failure_message("the host is next: %s" % [_t.lines]).is_true()
 	Reserve.keep_waiting(_t.main)
 	assert_bool(await _until(func() -> bool: return _turns().back() == 2)).override_failure_message("player 2 opens: %s" % [_turns()]).is_true()
 	var grown: Array = _t.net.wire.filter(func(f: Dictionary) -> bool:
 		return f.t == "rpc" and f.p.m == "sync_unit_property" and f.p.a[1] == "growth_piercing_growth")
 	assert_array(grown.map(func(f: Dictionary) -> int: return int(f.p.a[2]))).override_failure_message("the guest's Growth marker").is_equal([1])
+
+
+## The guest's time ran out, the host places next, and the file is saved there. The guest is not asked again in this round after the load, but
+## its unit that returns from Ambush Re-Deployment has not lost its chance.
+func test_a_clock_that_ran_out_before_the_save_costs_no_unit() -> void:
+	await _two_players(1, 2, [], "O")
+	_unit("Theirs").unit_properties["ambush_return_round"] = 2
+	_stand()
+	_guest_joins()
+	_t.main.set("_ambush_turn_timeout_s", 0.3)
+	Reserve.start_round(_t.main, 2)
+	assert_bool(await _asked("Reserve")).override_failure_message("fixture: the host is next: %s" % [_t.lines]).is_true()
+	assert_int(_t.main.save_manager.save_game(SAVE)).is_equal(OK)
+	_t.teardown()
+	_t = await SkirmishTable.boot(self, "O")
+	_guest_joins()
+	await _load()
+	assert_bool(await _asked("Reserve")).override_failure_message("the host is next: %s" % [_t.lines]).is_true()
+	Reserve.keep_waiting(_t.main)
+	assert_bool(await _until(func() -> bool: return _since(0, "Theirs does not arrive: P2's answer did not come in time.") == 1)) \
+		.override_failure_message("\n".join(_t.lines)).is_true()
+	assert_array(_asks()).is_empty()
+	assert_int(int(_unit("Theirs").unit_properties.get("ambush_return_round", 0))).is_equal(3)
 
 
 ## The same in a room: the guest won the roll-off, is asked first again after each load, and opens round 1.
@@ -668,7 +706,7 @@ func test_a_guest_who_won_the_roll_off_opens_after_loads_too() -> void:
 		assert_bool(await _until(func() -> bool: return not _asks().is_empty())).override_failure_message("nobody asks: %s" % [_t.lines]).is_true()
 		if _asks().is_empty():
 			return
-		assert_dict(_asks()[0].p).override_failure_message("after %d loads" % load_no).is_equal({"round": 1, "slot": 2})
+		assert_dict(_asks()[0].p).override_failure_message("after %d loads" % load_no).is_equal({"round": 1, "slot": 2, "ask": Reserve.newest_ask(_t.main)})
 		if load_no == 2:
 			break
 		assert_int(_t.main.save_manager.save_game(SAVE)).is_equal(OK)
@@ -680,7 +718,7 @@ func test_a_guest_who_won_the_roll_off_opens_after_loads_too() -> void:
 		var order: Array = _t.net.wire.map(func(f: Dictionary) -> String: return str(f.p.m) if f.t == "rpc" else str(f.t))
 		assert_int(order.find("sync_turn_state")).override_failure_message("the table names the turn, nothing before it: %s" % [order]) \
 			.is_greater(order.find("sync_game_state"))
-	RoundHarness.network_command(_t.main, "ambush_turn_done", {"slot": 2}, 42)
+	RoundHarness.network_command(_t.main, "ambush_turn_done", {"slot": 2, "ask": Reserve.newest_ask(_t.main)}, 42)
 	assert_bool(await _asked("Reserve")).override_failure_message("the host is next: %s" % [_t.lines]).is_true()
 	Reserve.keep_waiting(_t.main)
 	assert_bool(await _until(func() -> bool: return _turns().back() == 2)).override_failure_message("player 2 opens: %s" % [_turns()]).is_true()

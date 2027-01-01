@@ -127,7 +127,7 @@ func test_the_host_asks_only_a_side_with_a_reserve_and_skips_the_empty_one() -> 
 
 
 func _guest_done() -> void:
-	_main._on_network_command("ambush_turn_done", {"slot": 2}, GUEST_PEER)
+	_main._on_network_command("ambush_turn_done", {"slot": 2, "ask": Reserve.newest_ask(_main)}, GUEST_PEER)
 
 
 func _held(pid: int, title: String) -> GameUnit:
@@ -203,7 +203,9 @@ func test_guest_answer_alone_or_a_missing_peer_cannot_repeat_an_offer() -> void:
 func test_a_done_message_marks_the_side_answered() -> void:
 	_fake_session()
 	_agreed_automatic_room()
-	_main.set("_ambush_turn_waiters", {2: false})
+	_held(2, "Guest")
+	Reserve.online_ambush_arrivals(_main, 2, 2)
+	assert_bool(Reserve.awaiting_answer(_main)).is_true()
 	_guest_done()
 	var waiters = _main.get("_ambush_turn_waiters")
 	assert_bool(waiters != null and bool((waiters as Dictionary).get(2, false))) \
