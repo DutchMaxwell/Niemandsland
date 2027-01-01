@@ -61,6 +61,7 @@ const ReserveFacade := preload("res://test/support/reserve_facade.gd")
 const RedeployFacade := preload("res://test/support/redeploy_facade.gd")
 const CoopR2Facade := preload("res://test/support/coop_online_r2_facade.gd")
 const CoopRulesFacade := preload("res://test/support/coop_rules_facade.gd")
+const CoopRegimentsFacade := preload("res://test/support/coop_regiments_facade.gd")
 ## M4b (--include-regiment): the host's 10-model AoF:R regiment, spawned alike on both peers (members 9800.., tray 9799),
 ## formed on its tray at frontage 5; the host moves it through the core move door and the guest must see the same block.
 const REG_UNIT := "mp2_reg_h1"
@@ -626,10 +627,10 @@ func _run_command(seq: int, action: String, payload: Dictionary) -> void:
 	elif action == "coop_ask_choice":
 		ok = await _coop_ask_choice(str(payload.get("unit", "")))
 	elif action == "coop_score":
-		_coop_handle = _main._solo_core_round_end()
+		_coop_handle = CoopRegimentsFacade.core_round_end(_main)
 		ok = _coop_handle > 0
 	elif action == "coop_verdict":
-		_main._solo_show_game_summary()
+		CoopRegimentsFacade.show_game_summary(_main)
 		_coop_verdict = _coop_summary_text()
 		ok = not _coop_verdict.is_empty()
 	elif action == "coop_plant_swap":
@@ -821,7 +822,7 @@ func _setup_fixture() -> bool:
 		_main.opr_army_manager.rules_automation = RulesAutomation.Level.AUTOMATIC
 		_main.solo_coop_table = true
 		_main.solo_ai_slots = {3: true}
-		_main._solo_game_finished = false
+		CoopRegimentsFacade.set_game_finished(_main, false)
 		var cnid := CR_NET0
 		var ctray := CR_TRAY_NET
 		for cspec in [
@@ -860,7 +861,7 @@ func _setup_fixture() -> bool:
 		CoopR2Facade.ensure_solo_controller(_main)
 		CoopR2Facade.set_fast_batch(_main)
 		SoloHarness.lesson_paused(_main)
-		_main._solo_pending_replies = 0
+		CoopRegimentsFacade.clear_pending_replies(_main)
 	elif not _args.has("rules-online"):
 		for spec in specs:
 			var unit := _spawn_unit(str(spec[0]), int(spec[1]), str(spec[2]), spec[3], net_id)
@@ -954,7 +955,7 @@ func _coop_plain() -> Dictionary:
 	var st := BattleSim.capture(_main.opr_army_manager,
 		func() -> Array: return _main.terrain_overlay.get_objectives(),
 		func(i: int) -> int: return _main.terrain_overlay.get_objective_owner(i),
-		_main.opr_army_manager.current_round, _main._solo_total_rounds(), Callable(), Callable(), Callable(), 0, null,
+		_main.opr_army_manager.current_round, CoopRegimentsFacade.total_rounds(_main), Callable(), Callable(), Callable(), 0, null,
 		_main.is_coop_table(), _main.solo_ai_slots.keys())
 	return BattleSim.state_to_plain(st)
 
@@ -1040,7 +1041,7 @@ func _coop_attack(attacker_id: String, target_id: String) -> bool:
 	var target := _unit(target_id)
 	if attacker == null or target == null:
 		return false
-	await _main._run_human_attack(attacker, target, false)
+	await CoopRegimentsFacade.run_human_attack(_main, attacker, target)
 	return true
 
 
@@ -1048,7 +1049,7 @@ func _coop_ask_choice(unit_id: String) -> bool:
 	var gu := _unit(unit_id)
 	if gu == null:
 		return false
-	_coop_choice = await _main._owner_choice(gu, "post_melee:%s" % gu.unit_id,
+	_coop_choice = await CoopRegimentsFacade.owner_choice(_main, gu, "post_melee:%s" % gu.unit_id,
 		["3", "consolidate", "block"], "choice", 0, {})
 	return true
 
@@ -1823,7 +1824,7 @@ func _snapshot() -> Dictionary:
 		state["coop_choice"] = _coop_choice
 		state["coop_handle"] = _coop_handle
 		state["coop_verdict"] = _coop_verdict
-		state["coop_owner_answers"] = _main._solo_owner_answers.size()
+		state["coop_owner_answers"] = CoopRegimentsFacade.owner_answers(_main)
 		state["objective_owners"] = _main.terrain_overlay.get_objective_owners() if _main.terrain_overlay != null else []
 		state["coop_table"] = _main.is_coop_table()
 	if _args.has("regiment-wounds") or _args.has("regiment"):

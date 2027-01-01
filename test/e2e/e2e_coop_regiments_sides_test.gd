@@ -10,6 +10,7 @@ const Import := preload("res://test/support/army_import_flow.gd")
 const Facade := preload("res://test/support/coop_online_r3_facade.gd")
 const RulesFacade := preload("res://test/support/coop_rules_facade.gd")
 const SoloHarness := preload("res://test/support/solo_harness.gd")
+const CoopRegimentsFacade := preload("res://test/support/coop_regiments_facade.gd")
 const Boot := preload("res://test/e2e/e2e_boot.gd")
 const INCH := 0.0254
 
@@ -216,13 +217,13 @@ func _boot_pair() -> Dictionary:
 	var gmain: Node = grun.scene()
 	await Boot.settle(get_tree(), 4)
 	for m in [hmain, gmain]:
-		m._set_table_size(Vector2(6, 4))
+		CoopRegimentsFacade.set_table_size(m, Vector2(6, 4))
 		m.set_table_system("aofr", "co-op regiments")
 		AiActRecorder.rules_epoch = 265
 		m.opr_army_manager.game_phase = OPRArmyManager.GamePhase.DEPLOYMENT
 		m.opr_army_manager.current_round = 1
 		m.opr_army_manager.rules_automation = RulesAutomation.Level.AUTOMATIC
-		m._solo_game_finished = false
+		CoopRegimentsFacade.set_game_finished(m, false)
 		m.solo_coop_table = true
 		m.solo_ai_slots = {3: true}
 	await Boot.settle(get_tree(), 2)
@@ -257,7 +258,7 @@ func _boot_pair() -> Dictionary:
 		SoloHarness.start(m, [3], 1)
 		Facade.set_fast_batch(m)
 		SoloHarness.lesson_paused(m)
-		m._solo_pending_replies = 0
+		CoopRegimentsFacade.clear_pending_replies(m)
 	var lists := {
 		1: ["regiments_p1", "Regiments P1", _unit_rows("res://test/fixtures/regiment_reavers.json", ["Reaver Cavalry"])],
 		2: ["regiments_p2", "Regiments P2", _unit_rows("res://test/fixtures/regiment_geckos.json", ["Gecko Champion", "Geckos"]) + _unit_rows("res://test/fixtures/regiment_base_text.json", ["Saurian Veteran"])],
@@ -336,7 +337,7 @@ func _plain(main: Node) -> Dictionary:
 	var st := BattleSim.capture(main.opr_army_manager,
 		func() -> Array: return main.terrain_overlay.get_objectives(),
 		func(i: int) -> int: return main.terrain_overlay.get_objective_owner(i),
-		main.opr_army_manager.current_round, main._solo_total_rounds(), Callable(), Callable(), Callable(), 0, null,
+		main.opr_army_manager.current_round, CoopRegimentsFacade.total_rounds(main), Callable(), Callable(), Callable(), 0, null,
 		main.is_coop_table(), main.solo_ai_slots.keys())
 	return BattleSim.state_to_plain(st)
 
@@ -408,27 +409,27 @@ func _press(main: Node, other: Node, unit: GameUnit, label: String) -> void:
 
 func _attack(main: Node, other: Node, attacker: GameUnit, target: GameUnit) -> void:
 	var names := _enter(main, other)
-	await main._run_human_attack(attacker, target, false)
+	await CoopRegimentsFacade.run_human_attack(main, attacker, target)
 	_leave(main, other, names)
 
 
 func _ask_choice(main: Node, other: Node, unit: GameUnit) -> String:
 	var names := _enter(main, other)
-	var answer: String = await main._owner_choice(unit, "post_melee:%s" % unit.unit_id, ["3", "consolidate", "block"], "choice", 0, {})
+	var answer: String = await CoopRegimentsFacade.owner_choice(main, unit, "post_melee:%s" % unit.unit_id, ["3", "consolidate", "block"], "choice", 0, {})
 	_leave(main, other, names)
 	return answer
 
 
 func _round_end(main: Node, other: Node) -> int:
 	var names := _enter(main, other)
-	var h: int = main._solo_core_round_end()
+	var h: int = CoopRegimentsFacade.core_round_end(main)
 	_leave(main, other, names)
 	return h
 
 
 func _show_summary(main: Node, other: Node) -> void:
 	var names := _enter(main, other)
-	main._solo_show_game_summary()
+	CoopRegimentsFacade.show_game_summary(main)
 	_leave(main, other, names)
 
 
@@ -542,7 +543,7 @@ func test_coop_regiments_moves_shots_choice_cancel_and_audit_before_verdict(time
 	SoloHarness.set_owner_timeout(hmain, 5.0)
 	SoloHarness.set_owner_timeout(gmain, 5.0)
 	var choice: String = await _ask_choice(hmain, gmain, guest_unit)
-	assert_bool(gmain._solo_owner_answers.size() > 0 or choice == "auto").override_failure_message("guest owner was not asked for the choice").is_true()
+	assert_bool(CoopRegimentsFacade.owner_answers(gmain) > 0 or choice == "auto").override_failure_message("guest owner was not asked for the choice").is_true()
 
 	# Objective score: two markers held by the people side (host and guest), one by the computer.
 	SoloController.mission_reset("end", {})
