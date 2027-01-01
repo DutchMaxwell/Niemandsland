@@ -166,6 +166,8 @@ func test_the_online_host_rolls_the_mission_reserves_and_asks_the_owner_of_a_win
 	assert_int(_ambush_requests_for(2)) \
 		.override_failure_message("the host asks the guest to place its winner (wire: %s)" % str(_net.wire)).is_equal(1)
 	assert_int(_ambush_requests_for(1)).override_failure_message("the host side holds no reserve").is_equal(0)
+	assert_str(text).override_failure_message("a question is promised that the die may refuse:\n" + text).contains(
+		"%s does not arrive: P2's answer did not come in time. It stays in reserve and rolls again next round.\n" % winners[0].get_name())
 	var stamps := {}
 	for c in _calls("sync_unit_property"):
 		if str((c as Array)[1]) == "mission_arrival_round":

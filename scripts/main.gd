@@ -4802,8 +4802,7 @@ func _hotseat_end_round() -> void:
 
 ## `ended_round`: the arrivals of that round are over, nobody is asked again in it.
 func _set_ambush_placing(slot: int, ended_round := 0) -> void:
-	if ended_round > 0:
-		_end_ambush_arrivals(ended_round)
+	if ended_round > 0: _end_ambush_arrivals(ended_round)
 	if _ambush_placing == slot:
 		return
 	_ambush_placing = slot
@@ -5077,7 +5076,8 @@ func _end_ambush_arrivals(round_number: int) -> void:
 		if dated and not last and not why.is_empty():
 			_sync_unit_property(gu, "ambush_return_round", round_number + 1)
 		var text := gu.get_name() + (" " if why.is_empty() else " does not arrive: %s. It " % why) + ("is lost, this is the last round." if last
-			else "is lost, it could return in this round only." if dated and why.is_empty() else "stays in reserve, P%d is asked again next round." % slot)
+			else "stays in reserve, P%d is asked again next round." % slot if SoloController.may_arrive_this_round(gu, round_number + 1)
+			else "is lost, it could return in this round only." if dated else "stays in reserve and rolls again next round.")
 		_log_rule_event(BattleLog.Category.GENERAL, text)
 		if _solo_peer_for_slot(slot) != 0 and not why.is_empty():
 			network_manager.send_command("ambush_placing", {"slot": _ambush_placing, "refused": text}, _solo_peer_for_slot(slot))
