@@ -163,10 +163,20 @@ def test_lab2_probe_finishes_a_pitched_battle_at_269_with_the_header_epoch(monke
                  objectives=[{"pos": [0, 0, 0], "owner": 2}, {"pos": [10, 0, 10], "owner": 0}],
                  markers_meta=[], destroy_seq=[0])
     monkeypatch.setattr(sp, "_pick_for", lambda *a, **k: None)
+    real_round_end = sp._round_end
+    seen = {}
+
+    def spy(core, state, owners, led, round_no, *args, **kwargs):
+        out = real_round_end(core, state, owners, led, round_no, *args, **kwargs)
+        seen["vp"] = list(led["vp"])
+        return out
+
+    monkeypatch.setattr(sp, "_round_end", spy)
     pos = {"mover": 1, "state": plain, "owners_before_round": [2, 0]}
     _, owners, verdict = lab.finish_ending(
         nml_core, sp, {"inc": core, "cand": core}, pos, nml_core.Rng(27), None)
     assert owners == [1, 0]
+    assert seen["vp"] == [4, 3], "no end bonus: P1 takes 4 for the marker, [4,3]"
     assert verdict == "p1", "the table books 4 for P1 and P1 wins [4,3]"
 
 
