@@ -613,6 +613,7 @@ func _exit_tree() -> void:
 
 
 func _ready() -> void:
+	CasterGroupPick.reset()   # a static outlives its table: every new table starts with no open pick
 	# NML-1076 (M0-0c): normal play randomizes the tray's own RNG once at startup; the arena
 	# overrides this via seed_tray_rng() after deployment for a reproducible dice stream.
 	_tray_rng.randomize()
