@@ -86,7 +86,7 @@ func _deliver(from_guest := false) -> Array:
 	for frame: Dictionary in _t.net.wire:
 		var method := str(frame["p"].get("m", "")) if frame["t"] == "rpc" else ""
 		if from_guest and frame["t"] == "activation_start" or method in ["sync_unit_embark", "move_object_networked", "move_objects_batch_networked", "sync_regiment_pose", "sync_unit_property",
-				"sync_unit_activation", "sync_model_wounds"]:
+				"sync_unit_activation", "sync_model_wounds", "sync_regiment_wounds"]:
 			said.append(method)
 			_other_net._on_raw_command(2 if from_guest else 1, MPCommand.encode(frame["t"], 1, frame["p"], frame.get("n", [])))
 	_t.net.wire.clear()
@@ -217,12 +217,14 @@ func test_an_exit_told_twice_changes_nothing() -> void:
 
 
 ## A Sort Table that the exit's table had not seen yet has sent everybody home: the places are dropped, and with them the new start the
-## host would keep. The marks of the round stay.
-func test_an_exit_behind_a_sort_brings_only_its_marks() -> void:
+## host would keep and the marks of the round.
+func test_an_exit_behind_a_sort_brings_nothing() -> void:
 	var sides: Array = (await _aboard("gf", false))[0]
 	_guest_and_host()
 	assert_bool(await _t.start(sides[0]["squad"])).is_true()
 	_deliver(true)
+	for net: Node in [_t.net, _other_net]:
+		net.table_number.take_over(["a room", 1])   # now, for in a room the start would wait for the host: the exit says which table it is for
 	_t.disembark(sides[0]["squad"])
 	var there: GameUnit = sides[1]["squad"]
 	var kept := _kept_start(there)
@@ -232,9 +234,9 @@ func test_an_exit_behind_a_sort_brings_only_its_marks() -> void:
 	_other_net.table_number.sorts += 1
 	_deliver(true)
 	assert_array(_stand(there)).is_equal(home)
-	assert_array(_kept_start(there)).override_failure_message("the host keeps a place the sort has taken back").is_equal(kept)
+	assert_array(_kept_start(there)).override_failure_message("the host keeps %s, not %s" % [_kept_start(there), kept]).is_equal(kept)
 	for key: String in TransportExit.MARKS:
-		assert_int(int(there.unit_properties.get(key, -1))).override_failure_message(key).is_equal(1)
+		assert_bool(there.unit_properties.has(key)).override_failure_message(key).is_false()
 
 
 ## No table searches a place for an exit that came by message: whoever has no place in it stands where the unit had got in.
@@ -321,3 +323,74 @@ func test_a_destroyed_transport_still_spills_at_both_tables() -> void:
 	_deliver()
 	assert_array(set_up[1]).is_equal([sides[1]["squad"]])
 	assert_bool(sides[0]["squad"].is_shaken and sides[1]["squad"].is_shaken).is_true()
+
+
+## Each table puts the passengers of a destroyed truck down by itself, and a base in the way at one of them sends them elsewhere there.
+## Where they stand at their own player's table holds at both, whoever has destroyed the truck.
+func test_a_wrecks_passengers_stand_in_one_place(sys: String, joined: bool, by_host: bool, test_parameters := [
+		["gf", false, false], ["gf", true, true], ["aofr", true, false]]) -> void:
+	var set_up: Array = await _aboard(sys, joined)
+	var sides: Array = set_up[0]
+	if sys == "aofr":   # a transport of a real list stands on a tray of its own
+		for i in 2:
+			sides[i]["truck"].unit_properties.merge({"regiment_mode": true, "base_width_mm": 60, "base_depth_mm": 100}, true)
+			[_t, _other][i].main.opr_army_manager.form_regiment(sides[i]["truck"]).tray.set_meta("network_id", 901)
+		_t.main.opr_army_manager.network_manager = _t.net
+	var first := 0
+	if by_host:   # the passengers are a guest's, their host has destroyed the truck
+		first = 1
+		_guest_and_host()
+		_t.net.validated_peers[1] = true
+	Transports.destroy([_t, _other][first].main, sides[first]["truck"])
+	var taken := _stand(sides[first]["squad"])
+	for i in taken.size():   # there a base already stands where they would go
+		sides[1 - first]["foe"].models[i % 3].node.global_position = taken[i]
+	if by_host:
+		_other_net.broadcast_model_wounds(sides[1]["truck"].models[0])
+		for frame: Dictionary in _other_net.wire.filter(func(f: Dictionary) -> bool: return f["p"].get("m") == "sync_model_wounds"):
+			_t.net._on_raw_command(1, MPCommand.encode(frame["t"], 1, frame["p"], frame.get("n", [])))
+	await get_tree().process_frame
+	var said := _deliver(by_host)
+	assert_array(set_up[1]).override_failure_message("not taken for a wreck at the other table: %s" % [said]).is_equal([sides[1]["squad"]])
+	assert_bool(sides[0]["squad"].is_shaken and sides[1]["squad"].is_shaken).is_true()
+	_same_places(sides, said)
+
+
+## The host destroys a guest's truck and sorts the table at once: both words reach the guest together. Everybody is at home then, and the
+## guest does not send its passengers back to the wreck.
+func test_a_sort_right_behind_a_wreck_is_the_last_word(sorted: bool, test_parameters := [[true], [false]]) -> void:
+	var sides: Array = (await _aboard("gf", false))[0]
+	_guest_and_host()
+	_t.net.validated_peers[1] = true
+	Transports.destroy(_other.main, sides[1]["truck"])
+	_other_net.broadcast_model_wounds(sides[1]["truck"].models[0])
+	if sorted:
+		_other_net.wire.append({"t": "rpc", "p": {"m": "sync_sort_table", "a": [0, true, 0]}, "n": _other_net.table_number.stamp()})
+	for frame: Dictionary in _other_net.wire.filter(func(f: Dictionary) -> bool: return f["p"].get("m") in ["sync_model_wounds", "sync_sort_table"]):
+		_t.net._on_raw_command(1, MPCommand.encode(frame["t"], 1, frame["p"], frame.get("n", [])))
+	assert_bool(sides[0]["squad"].is_shaken).override_failure_message("fixture: no spill at the guest's").is_true()
+	assert_int(_t.net.table_number.sorts).is_equal(int(sorted))
+	await get_tree().process_frame
+	var told: Array = _t.net.wire.filter(func(f: Dictionary) -> bool: return f["p"].get("m") == "sync_unit_embark")
+	assert_int(told.size()).is_equal(int(not sorted))
+
+
+## A passenger falls at the other table while the word of their places is on its way: it stays on the army tray, the rest take their places.
+func test_a_passenger_that_has_fallen_meanwhile_stays_off_the_table() -> void:
+	var sides: Array = (await _aboard("gf", false))[0]
+	Transports.destroy(_t.main, sides[0]["truck"])
+	await get_tree().process_frame
+	var words: Array = _t.net.wire.duplicate()
+	var places := func(f: Dictionary) -> bool: return f["p"].get("m") == "sync_unit_embark"
+	assert_array(words.filter(places)).has_size(1)
+	_t.net.wire = words.filter(func(f: Dictionary) -> bool: return not places.call(f))
+	_deliver()
+	var there: GameUnit = sides[1]["squad"]
+	var fallen: ModelInstance = there.models[1]
+	_other.main.radial_menu_controller._kill_loose_to_tray(fallen, there)
+	var parked := fallen.node.global_position
+	_t.net.wire = words.filter(places)
+	_deliver()
+	assert_vector(fallen.node.global_position).is_equal(parked)
+	var here := _stand(sides[0]["squad"])
+	assert_array(_stand(there)).is_equal([here[0], here[2]])

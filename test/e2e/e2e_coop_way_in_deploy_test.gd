@@ -5,10 +5,13 @@ extends GdUnitTestSuite
 const E2EBoot := preload("res://test/e2e/e2e_boot.gd")
 const ParityTable := preload("res://test/parity/parity_table.gd")
 const DeployFacade := preload("res://test/support/coop_deploy_facade.gd")
+const WayIn := preload("res://test/support/coop_wayin_facade.gd")
 const RollOff := preload("res://test/support/roll_off_facade.gd")
+const Sides := preload("res://test/support/deployment_sides_facade.gd")
 const PRACTICE := "res://assets/tutorial/tutorial_army_p%d.json"
 const SAVE := "user://resumed_coop_guide_test.nml"
 const INCH := 0.0254
+const RULE := "Infiltrate Aura"
 
 
 class WiredNet extends "res://scripts/network_manager.gd":
@@ -76,6 +79,15 @@ class WiredNet extends "res://scripts/network_manager.gd":
 		return _sender_override if _sender_override > 0 else super._get_sender()
 
 	func send_game_meta(_system: String, _factions: Array) -> void:
+		pass
+
+	func push_roster_to_peer(_peer_id: int) -> void:
+		pass
+
+	func push_busy_state_to_peer(_peer_id: int) -> void:
+		pass
+
+	func sync_rulers_to_peer(_peer_id: int) -> void:
 		pass
 
 
@@ -150,11 +162,12 @@ func _boot_pair() -> Dictionary:
 	return {"hmain": hmain, "gmain": gmain, "hnet": hnet, "gnet": gnet, "hrun": hrun, "grun": grun}
 
 
-func _make(main: Node, pid: int, uname: String, x_in: float, rules: Array = [], weapon: Dictionary = {}) -> GameUnit:
+func _make(main: Node, pid: int, uname: String, x_in: float, rules: Array = [], weapon: Dictionary = {},
+		system := "gf", faction := "battle_brothers") -> GameUnit:
 	var u := ParityTable._make_unit(main, {
 		"player": pid, "name": uname, "models": 1, "x_in": x_in, "z_step_in": 1.2,
-		"tough": 1, "quality": 4, "defense": 4, "game_system": "gf",
-		"faction_folder": "battle_brothers", "rules": rules,
+		"tough": 1, "quality": 4, "defense": 4, "game_system": system,
+		"faction_folder": faction, "rules": rules,
 	}, weapon)
 	return u
 
@@ -229,7 +242,7 @@ func test_online_guide_done_casts_host_ready_and_waits_for_partner() -> void:
 	gmain.solo_coop_table = true
 	_make(hmain, 1, "Host Squad", 0.0)
 	var g_p2 := _make(gmain, 2, "Guest Squad", -48.0)   # guest still on tray!
-	_make(hmain, 2, "Guest Squad", -48.0)
+	var h_p2 := _make(hmain, 2, "Guest Squad", -48.0)
 	_make(hmain, 3, "AI Trooper", 4.0)
 	SoloHarness.start(hmain, [3], 1)
 	SoloHarness.instant(hmain)
@@ -248,28 +261,29 @@ func test_online_guide_done_casts_host_ready_and_waits_for_partner() -> void:
 		"human_scouts": PackedStringArray(),
 	})
 
-	# Host finishes guide while partner P2 is still deploying: broadcasts real room state (phase "done"),
-	# casts the host's Ready vote, and waits for partner P2 (does NOT start play).
+	# Partner P2 is still on its tray: finishing the guide refuses and keeps both tables in DEPLOYMENT.
 	DeployFacade.deploy_done_tail(hmain)
 	await E2EBoot.settle(get_tree(), 4)
-	assert_str(str(DeployFacade.deploy_fsm(gmain).get("phase", ""))).override_failure_message(
-		"real coop_room_state after done tail must leave guest holding phase done").is_equal("done")
-	assert_bool(hnet.is_local_ready()).override_failure_message(
-		"online guide Done must cast the host's Ready vote").is_true()
+	assert_str(str(DeployFacade.deploy_fsm(hmain).get("phase", ""))).override_failure_message(
+		"guide must stay open while partner P2 still has a unit on its tray").is_equal("main")
+	assert_str(str(DeployFacade.deploy_fsm(gmain).get("phase", ""))).is_equal("main")
+	assert_bool(hnet.is_local_ready()).is_false()
 	assert_bool(hmain.opr_army_manager.is_deployment_phase()).override_failure_message(
-		"host must stay in DEPLOYMENT until partner P2 votes Ready").is_true()
+		"host must stay in DEPLOYMENT while partner P2 is on tray").is_true()
 	assert_bool(gmain.opr_army_manager.is_deployment_phase()).is_true()
 	assert_int(DeployFacade.pending_replies(hmain)).override_failure_message(
 		"NACHTMAHR must not start its opening turn before the shared start").is_equal(0)
 
-	# Partner P2 places its unit and presses Ready: shared transition starts both tables once.
+	# Partner P2 places its unit and the guide finishes: direct shared start moves both tables to PLAYING.
+	(h_p2.models[0] as ModelInstance).node.global_position = Vector3(0.0, 0.0, 0.25)
 	(g_p2.models[0] as ModelInstance).node.global_position = Vector3(0.0, 0.0, 0.25)
-	DeployFacade.press_ready(gmain)
+	DeployFacade.deploy_done_tail(hmain)
 	await E2EBoot.settle(get_tree(), 4)
+	assert_str(str(DeployFacade.deploy_fsm(gmain).get("phase", ""))).is_equal("done")
 	assert_bool(hmain.opr_army_manager.is_deployment_phase()).override_failure_message(
-		"shared start must move host to PLAYING once both players are ready").is_false()
+		"shared start must move host to PLAYING once the guide finishes").is_false()
 	assert_bool(gmain.opr_army_manager.is_deployment_phase()).override_failure_message(
-		"shared start must move guest to PLAYING once both players are ready").is_false()
+		"shared start must move guest to PLAYING once the guide finishes").is_false()
 	var logs := "\n".join(hmain.battle_log.entries().map(func(e: Dictionary) -> String: return str(e["text"])))
 	assert_str(logs).contains("NACHTMAHR won the roll-off — it takes the first turn")
 
@@ -346,10 +360,9 @@ func test_a_guide_saved_on_a_coop_host_resumes_on_a_fresh_table(winner_is_ai: bo
 	_stand(hmain, 2, 4, side)
 	DeployFacade.deploy_fsm(hmain).merge({"human_turn": true, "human_out": false}, true)
 	if after_done:
-		DeployFacade.press_ready(hmain)   # Start Game: the host's own seat is done
-		DeployFacade.close_seat(hmain, 2)
+		DeployFacade.press_ready(hmain)   # Start Game: the host's own seat is closed; partner seat 2 is still open
 		await E2EBoot.settle(get_tree(), 6)
-		assert_str(str(DeployFacade.deploy_fsm(hmain).get("phase", ""))).is_equal("done")
+		assert_bool(hmain.opr_army_manager.is_deployment_phase()).is_true()
 	else:
 		DeployFacade.deploy_fsm(hmain)["wait_reason"] = "Waiting for Player 2 to return…"
 	assert_int(hmain.save_manager.save_game(SAVE)).is_equal(OK)
@@ -361,16 +374,125 @@ func test_a_guide_saved_on_a_coop_host_resumes_on_a_fresh_table(winner_is_ai: bo
 	SoloHarness.instant(fresh)
 	SoloHarness.fast(fresh)
 	assert_bool(DeployFacade.deploy_fsm(fresh).has("wait_reason")).override_failure_message("a stale wait").is_false()
-	DeployFacade.press_ready(fresh)   # Start Game (saved while placing), or Ready again (saved while waiting)
-	if not after_done:
-		DeployFacade.close_seat(fresh, 2)
-	await E2EBoot.settle(get_tree(), 6)
-	DeployFacade.press_ready(gmain)
+	DeployFacade.press_ready(fresh)   # load clears prior closes; host closes its own seat again
+	DeployFacade.close_seat(fresh, 2)
 	await E2EBoot.settle(get_tree(), 30)
 	assert_bool(fresh.opr_army_manager.is_deployment_phase()).override_failure_message("the battle did not open").is_false()
 	var logs := "\n".join(fresh.battle_log.entries().map(func(e: Dictionary) -> String: return str(e["text"])))
 	assert_bool(logs.contains("NACHTMAHR won the roll-off — it takes the first turn")) \
 		.override_failure_message("who opens").is_equal(winner_is_ai)
+	DirAccess.remove_absolute(ProjectSettings.globalize_path(SAVE))
+
+
+## Saved with computer units still to drop: the fresh host and the returning guest stand at the same step, and the
+## computer's order stays in the file.
+func test_a_coop_guide_saved_between_two_drops_goes_on() -> void:
+	var pair := await _boot_pair()
+	var hmain: Node = pair["hmain"]
+	var gmain: Node = pair["gmain"]
+	for main: Node in [hmain, gmain]:
+		main.solo_ai_slots = {3: true}
+		main.solo_coop_table = true
+	hmain.table.setup_table(Vector2(6, 4))
+	for seat: Array in [[1, 1], [2, 1], [3, 2]]:
+		await _army(hmain, seat[0], seat[1])
+	await get_tree().create_timer(OPRArmyManager.TRAY_DROP_DURATION + 0.3).timeout
+	SoloHarness.start(hmain, [3], 1)
+	SoloHarness.instant(hmain)
+	SoloHarness.fast(hmain)
+	DeployFacade.start_deploy_pressed(hmain)
+	await E2EBoot.settle(get_tree(), 4)
+	DeployFacade.deploy_fsm(hmain).merge({"phase": "side", "winner_is_ai": true}, true)
+	await RollOff.new(hmain).begin_side(true)   # the computer drops first, then it is the players' turn
+	await E2EBoot.settle(get_tree(), 6)
+	var pending := SoloHarness.controller(hmain).deploy_pending()
+	assert_int(pending).is_greater(0)
+	var strip := RollOff.new(gmain).strip_text()
+	assert_int(hmain.save_manager.save_game(SAVE)).is_equal(OK)
+
+	DeployFacade.set_deploy_fsm(gmain, {})   # the guest was away
+	var fresh := await _fresh_host(pair["gnet"])
+	SoloController.ai_deploy_edge = ""
+	await SoloHarness.load_file(fresh, SAVE)
+	await get_tree().create_timer(OPRArmyManager.TRAY_DROP_DURATION + 0.3).timeout
+	SoloHarness.instant(fresh)
+	SoloHarness.fast(fresh)
+	Sides.push_state_to(fresh, 42)
+	await E2EBoot.settle(get_tree(), 6)
+	assert_str(str(DeployFacade.deploy_fsm(gmain).get("phase", ""))).is_equal("main")
+	assert_int(int(DeployFacade.deploy_fsm(gmain).get("step", -1))).is_equal(int(DeployFacade.deploy_fsm(fresh)["step"]))
+	assert_str(RollOff.new(gmain).strip_text()).override_failure_message("the guest's strip").is_equal(strip)
+	var side := 1.0 if SoloController.ai_deploy_edge == "neg_z" else -1.0
+	var mine: GameUnit = fresh.opr_army_manager.get_game_units_for_player(1)[0]
+	for i in mine.models.size():
+		(mine.models[i] as ModelInstance).node.global_position = Vector3(-0.6 + (i % 5) * 0.045, 0.0, side * (0.42 + (i / 5) * 0.045))
+	RollOff.new(fresh).human_done_one()
+	await E2EBoot.settle(get_tree(), 6)
+	assert_int(SoloHarness.controller(fresh).deploy_pending()).is_equal(pending - 1)
+	var wire := var_to_str(_tables.back()["net"].sent)
+	assert_str(wire).contains("coop_room_state")
+	for word: String in ['"queue"', '"setup"', "scout_queue", '"occupied"']:
+		assert_str(wire).override_failure_message("%s went over the wire" % word).not_contains(word)
+	DirAccess.remove_absolute(ProjectSettings.globalize_path(SAVE))
+
+
+## The host saves with the edge taken and the aura picks open, or confirmed and not yet closed: after the load both tables show
+## that edge and the edited markers, and the guest is never left waiting for picks that are made.
+func test_a_coop_guide_loaded_at_the_aura_picks_shows_both_the_same_edge_and_markers(confirmed: bool, test_parameters := [[false], [true]]) -> void:
+	var pair := await _boot_pair()
+	var hmain: Node = pair["hmain"]
+	var gmain: Node = pair["gmain"]
+	for main: Node in [hmain, gmain]:
+		main.solo_ai_slots = {3: true}
+		main.solo_coop_table = true
+	hmain.table.setup_table(Vector2(6, 4))
+	for seat: Array in [[1, 1], [2, 1], [3, 2]]:
+		await _army(hmain, seat[0], seat[1])
+	await get_tree().create_timer(OPRArmyManager.TRAY_DROP_DURATION + 0.3).timeout
+	(hmain.opr_army_manager.get_game_units_for_player(1)[0] as GameUnit).unit_properties.merge(
+		{"special_rules": [RULE], "faction_folder": "dwarf_guilds", "game_system": "gff"}, true)
+	SoloHarness.start(hmain, [3], 1)
+	SoloHarness.fast(hmain)
+	DeployFacade.start_deploy_pressed(hmain)
+	await E2EBoot.settle(get_tree(), 4)
+	DeployFacade.deploy_fsm(hmain).merge({"phase": "side", "winner_is_ai": false, "dice": [5, 2]}, true)
+	Sides.flip_zone_colours(hmain, true)   # the players took the other zone
+	RollOff.new(hmain).begin_side(true)
+	await E2EBoot.settle(get_tree(), 4)
+	assert_object(hmain.get_node_or_null("AuraPickPanel")).override_failure_message("fixture: no aura panel").is_not_null()
+	var editor: Control = hmain.map_layout_editor
+	hmain.map_layout_btn.pressed.emit()
+	editor.clear_objectives_and_history()
+	editor._add_objective(Vector2(20, 20))
+	editor._on_close_pressed()
+	await E2EBoot.settle(get_tree(), 4)
+	var markers: Array = hmain.terrain_overlay.get_objectives()
+	var flipped: bool = hmain.terrain_overlay.deployment_colors_flipped
+	var edge := SoloController.ai_deploy_edge
+	if confirmed:
+		_aura_press(hmain, "Confirm")
+		await E2EBoot.settle(get_tree(), 4)
+	assert_int(hmain.save_manager.save_game(SAVE)).is_equal(OK)
+
+	DeployFacade.set_deploy_fsm(gmain, {})   # the guest was away
+	var fresh := await _fresh_host(pair["gnet"])
+	SoloController.ai_deploy_edge = ""
+	await SoloHarness.load_file(fresh, SAVE)
+	await get_tree().create_timer(OPRArmyManager.TRAY_DROP_DURATION + 0.3).timeout
+	Sides.push_state_to(fresh, 42)
+	await E2EBoot.settle(get_tree(), 6)
+	assert_str(SoloController.ai_deploy_edge).is_equal(edge)
+	for main: Node in [fresh, gmain]:
+		assert_array(main.terrain_overlay.get_objectives()).is_equal(markers)
+		assert_bool(main.terrain_overlay.deployment_colors_flipped).is_equal(flipped)
+	if confirmed:
+		assert_object(fresh.get_node_or_null("AuraPickPanel")).override_failure_message("the picks are made").is_null()
+		assert_object(DeployFacade.deploy_panel_button(gmain, "Unit placed")).override_failure_message(
+			"the guest's buttons: %s" % RollOff.new(gmain).strip_text()).is_not_null()
+		assert_str(var_to_str(_tables.back()["net"].sent)).override_failure_message("a waiting prompt after the load").not_contains(
+			"Waiting for the aura picks")
+	else:
+		assert_object(fresh.get_node_or_null("AuraPickPanel")).override_failure_message("the host's open picks").is_not_null()
 	DirAccess.remove_absolute(ProjectSettings.globalize_path(SAVE))
 
 
@@ -430,7 +552,25 @@ func test_changing_ai_seat_during_deployment_resets_stale_ready_votes() -> void:
 	assert_bool(hnet.is_local_ready()).is_false()
 	assert_bool(hmain.opr_army_manager.is_deployment_phase()).is_true()
 
-	# Host runs guided deployment through to done (real coop_room_state delivers phase "done" to guest).
+	# Unticking the AI seat keeps army numbers intact so guest Ready matches host's armies_here without re-importing.
+	hnet.sent.clear()
+	DeployFacade.toggle_ai_seat(hmain, false, 3)
+	var untick_msgs := hnet.sent.filter(func(e: Dictionary) -> bool: return str(e["t"]) == "sync_ai_slots")
+	if not untick_msgs.is_empty():
+		await DeployFacade.deliver_command(gmain, "sync_ai_slots", untick_msgs[0]["p"], 1)
+	DeployFacade.press_ready(gmain)
+	assert_bool(hnet.is_slot_ready(2)).override_failure_message(
+		"guest's new Ready after seat switch must match host's armies_here without re-importing").is_true()
+	assert_bool(hmain.opr_army_manager.is_deployment_phase()).override_failure_message(
+		"battle must stay in DEPLOYMENT until host also votes Ready").is_true()
+
+	# Re-tick AI seat 3 (clears guest's Ready again), then run guided deployment through to direct battle start.
+	hnet.sent.clear()
+	DeployFacade.toggle_ai_seat(hmain, true, 3)
+	assert_bool(hnet.is_slot_ready(2)).is_false()
+	var retick_msgs := hnet.sent.filter(func(e: Dictionary) -> bool: return str(e["t"]) == "sync_ai_slots")
+	if not retick_msgs.is_empty():
+		await DeployFacade.deliver_command(gmain, "sync_ai_slots", retick_msgs[0]["p"], 1)
 	SoloHarness.start(hmain, [3], 1)
 	SoloHarness.instant(hmain)
 	SoloHarness.fast(hmain)
@@ -440,23 +580,10 @@ func test_changing_ai_seat_during_deployment_resets_stale_ready_votes() -> void:
 	DeployFacade.deploy_done_tail(hmain)
 	await E2EBoot.settle(get_tree(), 4)
 	assert_str(str(DeployFacade.deploy_fsm(gmain).get("phase", ""))).is_equal("done")
-	assert_bool(hnet.is_local_ready()).is_true()
-	# Withdraw host's auto-Ready so guest votes first with its kept army number, then host Ready starts play.
-	DeployFacade.press_ready(hmain)
-	assert_bool(hnet.is_local_ready()).is_false()
-
-	# Both players vote Ready again with their kept army numbers: battle starts cleanly!
-	DeployFacade.press_ready(gmain)
-	assert_bool(hnet.is_slot_ready(2)).override_failure_message(
-		"guest's new Ready after seat switch must match host's armies_here without re-importing").is_true()
 	assert_bool(hmain.opr_army_manager.is_deployment_phase()).override_failure_message(
-		"battle must stay in DEPLOYMENT until host also votes Ready").is_true()
-	DeployFacade.press_ready(hmain)
-	await E2EBoot.settle(get_tree(), 4)
-	assert_bool(hmain.opr_army_manager.is_deployment_phase()).override_failure_message(
-		"battle must start on host once both peers vote Ready again").is_false()
+		"battle must start on host once the guided deployment finishes").is_false()
 	assert_bool(gmain.opr_army_manager.is_deployment_phase()).override_failure_message(
-		"battle must start on guest once both peers vote Ready again").is_false()
+		"battle must start on guest once the guided deployment finishes").is_false()
 	assert_object(p3_u).is_not_null()
 
 
@@ -554,6 +681,80 @@ func test_online_host_f11_in_deployment_keeps_phase_and_guide_unchanged() -> voi
 	assert_bool(bool(DeployFacade.deploy_fsm(hmain).get("human_turn", false))).is_true()
 	assert_bool(ai_u.is_activated).is_false()
 	assert_vector((ai_u.models[0] as ModelInstance).node.global_position).is_equal(pos_before)
+
+
+func _aura_pick(main: Node, unit: GameUnit) -> void:
+	var panel := main.get_node_or_null("AuraPickPanel")
+	assert_object(panel).override_failure_message("no aura panel").is_not_null()
+	if panel == null:
+		return
+	for row in panel.get_node("%Rows").get_children():
+		if row.get_meta("unit_id", "") == unit.unit_id:
+			row.pressed.emit()
+			return
+	fail("no aura row for %s" % unit.get_name())
+
+
+func _aura_press(main: Node, button: String) -> void:
+	var panel := main.get_node_or_null("AuraPickPanel")
+	assert_object(panel).override_failure_message("no aura panel").is_not_null()
+	if panel == null:
+		return
+	var b: Button = panel.get_node("%" + button)
+	b.pressed.emit()
+
+
+## Guided co-op in stored Manual: the computer wins the roll-off, the host's aura card must stay
+## open when P2 reconnects (repeating Manual), and Continue then lets the waiting guided deployment
+## leave the side phase for main.
+func test_reconnect_keeps_the_open_aura_card_and_guided_coop_deploy_goes_on(timeout := 180000) -> void:
+	var pair := await _boot_pair()
+	var hmain: Node = pair["hmain"]
+	var gmain: Node = pair["gmain"]
+	var hnet: WiredNet = pair["hnet"]
+	hmain.solo_ai_slots = {3: true}
+	hmain.solo_coop_table = true
+	gmain.solo_ai_slots = {3: true}
+	gmain.solo_coop_table = true
+	var bearer := _make(hmain, 1, "P1 Bearer", 0.0, [RULE], {}, "gff", "dwarf_guilds")
+	var veteran := _make(hmain, 1, "P1 Veteran", 8.0, [], {}, "gff", "dwarf_guilds")
+	_make(hmain, 2, "P2 Squad", -48.0)
+	_make(hmain, 3, "AI Trooper", 48.0)
+	SoloHarness.start(hmain, [3], 1)
+	SoloHarness.fast(hmain)
+	assert_int(hmain.opr_army_manager.rules_automation).is_equal(RulesAutomation.Level.MANUAL)
+	var epoch_before := AiActRecorder.rules_epoch
+	AiActRecorder.rules_epoch = 197
+
+	DeployFacade.start_deploy_side(hmain, "neg_z")
+	await E2EBoot.settle(get_tree(), 4)
+	assert_str(str(DeployFacade.deploy_fsm(hmain).get("phase", ""))).override_failure_message(
+		"the computer did not win the guided roll-off into the side phase").is_equal("side")
+	var card := hmain.get_node_or_null("AuraPickPanel")
+	assert_object(card).override_failure_message("the P1 aura card did not open").is_not_null()
+	if card == null:
+		AiActRecorder.rules_epoch = epoch_before
+		return
+
+	hnet._rejoined_peers[42] = true
+	hnet.validated_peers[42] = true
+	WayIn.peer_version_validated(hmain, 42)
+	await E2EBoot.settle(get_tree(), 4)
+	assert_int(hmain.opr_army_manager.rules_automation).override_failure_message(
+		"the reconnect did not repeat the stored Manual level").is_equal(RulesAutomation.Level.MANUAL)
+	assert_object(hmain.get_node_or_null("AuraPickPanel")).override_failure_message(
+		"the card closed under the repeated Manual state").is_same(card)
+
+	SoloHarness.instant(hmain)
+	_aura_pick(hmain, veteran)
+	_aura_press(hmain, "Confirm")
+	_aura_press(hmain, "Continue")
+	await E2EBoot.settle(get_tree(), 4)
+	assert_str(str(DeployFacade.deploy_fsm(hmain).get("phase", ""))).override_failure_message(
+		"guided deployment did not go on after Continue").is_equal("main")
+	assert_bool(hmain.opr_army_manager.is_deployment_phase()).is_true()
+	assert_object(hmain.opr_army_manager.get_game_unit_by_id(bearer.unit_id)).is_not_null()
+	AiActRecorder.rules_epoch = epoch_before
 
 
 func test_online_guest_f11_in_play_does_nothing() -> void:

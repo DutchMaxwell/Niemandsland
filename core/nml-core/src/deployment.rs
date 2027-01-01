@@ -118,6 +118,8 @@ pub struct BlockSpec {
     pub models: Vec<(f64, f64)>,
     /// From the centre of the largest base to its corner.
     pub corner_m: f64,
+    /// Half the largest base's width and depth along the table's x and z (`yaw` is a quarter turn's multiple).
+    pub half: (f64, f64),
 }
 
 impl BlockSpec {
@@ -136,7 +138,9 @@ pub fn block_spec(host: [f64; 2], hosts: usize, heroes: &[[f64; 2]], frontage: u
     let mut cells = crate::regiment::block_cells(host, hosts, heroes, frontage);
     cells.extend(slots.iter().skip(hosts));
     let corner_m = heroes.iter().chain([&host]).map(|b| b[0].hypot(b[1]) / 2.0).fold(0.0, f64::max);
-    BlockSpec { yaw, cells: world(&cells), models: world(&slots), corner_m }
+    let (w, d) = heroes.iter().chain([&host]).fold((0.0_f64, 0.0_f64), |(w, d), b| (w.max(b[0] / 2.0), d.max(b[1] / 2.0)));
+    let half = if c.abs() >= s.abs() { (w, d) } else { (d, w) };
+    BlockSpec { yaw, cells: world(&cells), models: world(&slots), corner_m, half }
 }
 
 /// The yaw (Godot's `rotation.y`, front = local +Z) of a block that deploys in `zone` and faces straight across the table:
@@ -153,7 +157,7 @@ pub fn across_yaw(zone: &Rect) -> f64 {
 }
 
 /// AoF: Regiments Advanced Rules v3.6.1, General Movement: never within 1" of another unit's models.
-const BLOCK_KEEP_OFF_M: f64 = 0.0254;
+pub(crate) const BLOCK_KEEP_OFF_M: f64 = 0.0254;
 
 /// One unit's deployed result (slice 5/6 fill this; the gate compares it).
 /// Serde = the binding's plain-dict schema (step 7): `spot`/`models` as
@@ -800,7 +804,7 @@ pub fn main_stage_units(units: &[SideUnit]) -> Vec<usize> {
 /// `DEPLOY_WALL_CLEARANCE_M` (ai_deployment.gd:268).
 pub const DEPLOY_WALL_CLEARANCE_M: f64 = 0.02;
 /// `TERRAIN_SAMPLE_STEP_M` — half a 3" terrain cell (ai_deployment.gd:211).
-const TERRAIN_SAMPLE_STEP_M: f64 = 0.0381;
+pub(crate) const TERRAIN_SAMPLE_STEP_M: f64 = 0.0381;
 
 // ---- the PROP layer (NML-1155): the banked stand-in for `hits_prop`
 // (ai_deployment.gd:300-309), the Godot physics probe that is NOT directly
@@ -1021,7 +1025,7 @@ pub fn spot_blocked(
 
 /// Heightfield plan step 14 (R10): a base never stands partly over a tier edge - one of its rim samples reads another tier
 /// level than its centre. A board with no tiers reads level 0 everywhere: never.
-fn straddles_tiers(board: &Terrain, c: (f64, f64), ring: &[[f32; 2]]) -> bool {
+pub(crate) fn straddles_tiers(board: &Terrain, c: (f64, f64), ring: &[[f32; 2]]) -> bool {
     let m = board.in2m();
     let level = |x: f64, z: f64| board.tier_in_at(x / m, z / m);
     let here = level(c.0, c.1);
@@ -1879,7 +1883,71 @@ pub fn deploy_place_id_reach(
     friend_bases: &[Occupied],
 ) -> PlaceOutcome {
     deploy_place_id_placed(zone, sec, forward_y, objectives, occupied, board, walls, radius, footprint, base_r, flying,
-        vanguard, push_m, rules_epoch, zones, gates, enemy, friend_bases, &[])
+        vanguard, push_m, rules_epoch, zones, gates, enemy, friend_bases, &[], None)
+}
+
+/// Does a square base of half extents `half` at `m` lie wholly in the union of the drawn zones? It does when its corners
+/// do and no border of the union runs through it. A disc is convex, so four corners in one settle it; otherwise the
+/// polygons answer alone: a disc takes a base only whole. Asked a micrometre inside, where a rounded position of a flush
+/// base cannot turn it; a gap between two borders that is narrower still is not seen. `yaw` is the base's turn.
+pub(crate) fn base_in_zones(zones: &[Zone], m: (f64, f64), (hw, hd): (f64, f64), yaw: f64) -> bool {
+    const IN: f64 = 1e-6;
+    let (cw, cd) = (hw - IN, hd - IN);
+    let corners = [(-cw, -cd), (cw, -cd), (-cw, cd), (cw, cd)];
+    // the base's own frame, where it is a straight rectangle at the origin: polygon points go in, asked points come out
+    let (sin, cos) = yaw.sin_cos();
+    let local = |x: f64, z: f64| ((x - m.0) * cos - (z - m.1) * sin, (x - m.0) * sin + (z - m.1) * cos);
+    let in_one = |z: &Zone, q: (f64, f64)| zones_contain(std::slice::from_ref(z), (m.0 + q.0 * cos + q.1 * sin, m.1 - q.0 * sin + q.1 * cos));
+    if zones.iter().any(|z| matches!(z, Zone::Disc { .. }) && corners.iter().all(|&c| in_one(z, c))) { return true }
+    let covered = |q: (f64, f64)| zones.iter().any(|z| matches!(z, Zone::Poly(_)) && in_one(z, q));
+    // every polygon edge, in metres from the base's centre
+    let edges = || zones.iter().filter_map(|z| if let Zone::Poly(p) = z { Some(p) } else { None }).flat_map(|p| {
+        (0..p.len()).map(move |i| [p[i], p[(i + 1) % p.len()]].map(|v| local(v[0] as f64 * crate::IN2M, v[1] as f64 * crate::IN2M)))
+    });
+    let cross = |a: (f64, f64), b: (f64, f64)| a.0 * b.1 - a.1 * b.0;
+    corners.iter().all(|&c| covered(c)) && !edges().any(|[a, b]| {
+        // the part of this edge inside the base, cut where another edge crosses or runs along it
+        let d = (b.0 - a.0, b.1 - a.1);
+        let len = d.0.hypot(d.1);
+        let (mut t0, mut t1) = (0.0f64, 1.0f64);
+        for (p, q) in [(-d.0, a.0 + cw), (d.0, cw - a.0), (-d.1, a.1 + cd), (d.1, cd - a.1)] {
+            if p < 0.0 { t0 = t0.max(q / p) } else if p > 0.0 { t1 = t1.min(q / p) } else if q <= 0.0 { return false }
+        }
+        if len <= 0.0 || t1 <= t0 { return false }
+        let mut cuts = vec![t0, t1];
+        for [c, e] in edges() {
+            let (f, ac) = ((e.0 - c.0, e.1 - c.1), (c.0 - a.0, c.1 - a.1));
+            let at = |v: (f64, f64)| ((v.0 - a.0) * d.0 + (v.1 - a.1) * d.1) / (len * len);
+            let turn = cross(d, f);
+            if turn != 0.0 && (-1e-9..=1.0 + 1e-9).contains(&(cross(ac, d) / turn)) {
+                cuts.push(cross(ac, f) / turn);
+            } else if turn == 0.0 && cross(ac, d) == 0.0 {
+                cuts.extend([at(c), at(e)]);
+            }
+        }
+        cuts.retain(|t| (t0..=t1).contains(t));
+        cuts.sort_by(f64::total_cmp);
+        // a piece is a border of the union when one side of its middle lies in no zone; a piece of no length is none
+        cuts.windows(2).filter(|w| (w[1] - w[0]) * len > 1e-9).any(|w| {
+            let t = (w[0] + w[1]) / 2.0;
+            let (mid, side) = ((a.0 + d.0 * t, a.1 + d.1 * t), (-d.1 / len * IN, d.0 / len * IN));
+            !covered((mid.0 + side.0, mid.1 + side.1)) || !covered((mid.0 - side.0, mid.1 - side.1))
+        })
+    })
+}
+
+/// Does a square base of half extents `half` at `m` lie wholly in the zone, on ground it may stand on and through no
+/// wall? The ground's part of the deployment's judge (`impossible_rest_on`), with the dangerous ground the search avoids.
+fn base_fits(board: &Terrain, walls: &[WallSeg], m: (f64, f64), (hw, hd): (f64, f64), zone: &Rect, zones: Option<&[Zone]>, flying: bool) -> bool {
+    let end = zone.end();
+    let corners = [(-hw, -hd), (hw, -hd), (-hw, hd), (hw, hd)].map(|(x, z)| (m.0 + x, m.1 + z));
+    let inside = corners.iter().all(|&c| c.0 >= zone.pos.0 - 1e-6 && c.0 <= end.0 + 1e-6 && c.1 >= zone.pos.1 - 1e-6
+        && c.1 <= end.1 + 1e-6);
+    let rect = crate::terrain::Obb { c: [m.0, m.1], he: [hw + 0.002, hd + 0.002], yaw: 0.0, kind: crate::terrain::NONE, slabs: Vec::new() };
+    let wall = |&[a, b]: &WallSeg| crate::regiment_terrain::crosses_rect(&rect, [a[0] as f64, a[1] as f64], [b[0] as f64, b[1] as f64]);
+    inside && !walls.iter().any(wall) && !crate::regiment_terrain::any_point(&rect, |q| cell_blocked(board, (q[0], q[1]), flying) || prop_blocked(board, (q[0], q[1])))
+        // the placement's half extents already lie along the table, so it asks them unturned
+        && zones.is_none_or(|z| base_in_zones(z, m, (hw, hd), 0.0))
 }
 
 /// `deploy_place_id_reach` that knows the side's PLACED model bases (`placed`, `[x, z, base radius]`). From
@@ -1887,7 +1955,11 @@ pub fn deploy_place_id_reach(
 /// footprint discs, the search goes on against the real bases instead of dropping every placed unit (the old rung 2,
 /// which put every such unit on the same objective-near spot, stacked); with no spot clear of every base either, the
 /// unit takes the zone spot whose bases overlap the fewest placed bases (rung 3, logged by the caller). Below the
-/// epoch, and with `placed` empty, byte-identical to `deploy_place_id_reach`.
+/// epoch, and with `placed` empty and no block, byte-identical to `deploy_place_id_reach`.
+///
+/// `block_half` names a Regiments block (`BlockSpec::half`): no base of it may end over the table's edge (the Vanguard
+/// move is not held to the zone), and against the placed bases it is judged as the rectangles it is, 1" apart, not as
+/// the circles that fill a zone long before its ground is full.
 #[allow(clippy::too_many_arguments)]
 pub fn deploy_place_id_placed(
     zone: &Rect,
@@ -1909,9 +1981,13 @@ pub fn deploy_place_id_placed(
     enemy: &[Occupied],
     friend_bases: &[Occupied],
     placed: &[Occupied],
+    block_half: Option<(f64, f64)>,
 ) -> PlaceOutcome {
+    let [bw, bd] = board.board_in().map(|v| v * board.in2m() / 2.0 + 1e-6);
+    // asked of the spot and of every footprint point moved onto it, so a block's every base stays on a table with edges
+    let over_edge = |p: (f64, f64)| bw > 1e-3 && block_half.is_some_and(|(hw, hd)| p.0.abs() + hw > bw || p.1.abs() + hd > bd);
     let terrain_only =
-        |p: (f64, f64)| spot_blocked(board, p, flying, radius, footprint, base_r);
+        |p: (f64, f64)| over_edge(p) || spot_blocked(board, p, flying, radius, footprint, base_r);
     // discs the search may not enter: gate + radius around every enemy base, the marker gate around
     // each marker (constant for this placement; the retry marks live in `occupied`)
     let mut gate_occ: Vec<Occupied> = Vec::new();
@@ -1935,18 +2011,18 @@ pub fn deploy_place_id_placed(
     };
     // wholly within the zone: EVERY footprint base counts, not just the unit's centre - and from step 8b's epoch each
     // whole base, not its centre
-    let outside = |z: &[Zone], p: (f64, f64)| {
-        if footprint.is_empty() {
-            !zone_admits_base(z, p, base_r, rules_epoch)
-        } else {
-            footprint.iter().any(|o| !zone_admits_base(z, (p.0 + o.0, p.1 + o.1), base_r, rules_epoch))
-        }
+    let outside = |z: &[Zone], p: (f64, f64)| match block_half {
+        // a block's bases are the squares its deployment is judged by, so every scan asks them whole
+        Some(half) => footprint.iter().any(|o| !base_in_zones(z, (p.0 + o.0, p.1 + o.1), half, 0.0)),
+        None if footprint.is_empty() => !zone_admits_base(z, p, base_r, rules_epoch),
+        None => footprint.iter().any(|o| !zone_admits_base(z, (p.0 + o.0, p.1 + o.1), base_r, rules_epoch)),
     };
-    let zone_blocked = |p: (f64, f64)| zones.is_some_and(|z| outside(z, p)) || terrain_only(p);
+    // the ground first: a zone is sampled only where the ground is free
+    let zone_blocked = |p: (f64, f64)| terrain_only(p) || zones.is_some_and(|z| outside(z, p));
     // the friend reach: not near any friend placed so far = blocked (the side's first unit is free)
-    let blocked = |p: (f64, f64)| {
+    let near_a_friend = |p: (f64, f64)| {
         if friends.is_empty() || reach <= 0.0 {
-            return zone_blocked(p);
+            return true;
         }
         let near = if friend_bases.is_empty() {
             friends.iter().any(|f| ((p.0 - f.pos.0).powi(2) + (p.1 - f.pos.1).powi(2)).sqrt() <= radius + f.radius + reach)
@@ -1958,8 +2034,9 @@ pub fn deploy_place_id_placed(
                 })
             })
         };
-        if near { zone_blocked(p) } else { true }
+        near
     };
+    let blocked = |p: (f64, f64)| !near_a_friend(p) || zone_blocked(p);
     let mut spot = best_spot(
         sec, objectives, &with_gates(occupied), radius, &blocked, DEPLOY_SPOT_STEP_M, footprint, base_r, forward_y,
     );
@@ -2012,19 +2089,43 @@ pub fn deploy_place_id_placed(
             zone, objectives, &with_gates(occupied), radius, &blocked, DEPLOY_SPOT_STEP_M, footprint, base_r, forward_y,
         );
     }
-    if spot.0.is_infinite() && rule_on(rules_epoch, EPOCH_123_PLACE_NO_STACK) && !placed.is_empty() {
+    // a block's last scans start flush: the first row and column stand its own half extent of each axis inside the zone
+    let flush = block_half.map(|(hw, hd)| {
+        let (x, y) = footprint.iter().fold((0.0f64, 0.0f64), |m, o| (m.0.max(o.0.abs()), m.1.max(o.1.abs())));
+        [(x + hw, y + hd)]
+    });
+    let stacks = rule_on(rules_epoch, EPOCH_123_PLACE_NO_STACK) && !placed.is_empty();
+    if spot.0.is_infinite() && (stacks || block_half.is_some()) {
         let own: Vec<(f64, f64)> = if footprint.is_empty() { vec![(0.0, 0.0)] } else { footprint.to_vec() };
+        let touches = |m: (f64, f64), b: &Occupied| match block_half {
+            None => v2_dist(m, b.pos) < base_r + b.radius + BASE_CLEAR_M,
+            Some((hw, hd)) => {
+                let gap = |d: f64, half: f64| (d.abs() - half - b.radius).max(0.0); // a placed base read as a square
+                gap(m.0 - b.pos.0, hw).hypot(gap(m.1 - b.pos.1, hd)) < BLOCK_KEEP_OFF_M
+            }
+        };
         let clashes = |p: (f64, f64)| -> usize {
-            own.iter()
-                .map(|o| placed.iter().filter(|b| v2_dist((p.0 + o.0, p.1 + o.1), b.pos) < base_r + b.radius + BASE_CLEAR_M).count())
-                .sum()
+            own.iter().map(|o| placed.iter().filter(|b| touches((p.0 + o.0, p.1 + o.1), b)).count()).sum()
         };
         rung = 2;
         let clear = |p: (f64, f64)| blocked(p) || clashes(p) > 0;
-        spot = best_spot(zone, objectives, &gate_occ, radius, &clear, DEPLOY_SPOT_STEP_M, footprint, base_r, forward_y);
+        // as a footprint of no radius, the flush corner is exactly the margin the scans start at
+        let (scan, scan_r) = flush.as_ref().map_or((footprint, base_r), |f| (&f[..], 0.0));
+        spot = match block_half {
+            None => best_spot(zone, objectives, &gate_occ, radius, &clear, DEPLOY_SPOT_STEP_M, footprint, base_r, forward_y),
+            // a block is asked base by base, rectangle by rectangle, as its deployment is judged: the corner circles of
+            // the scan above close ground a block fits on
+            Some(half) => {
+                let free = |p: (f64, f64)| near_a_friend(p) && footprint.iter().all(|o| {
+                    let m = (p.0 + o.0, p.1 + o.1);
+                    !over_edge(m) && base_fits(board, walls, m, half, zone, zones, flying) && !placed.iter().any(|b| touches(m, b))
+                });
+                best_spot(zone, objectives, &gate_occ, radius, &|p| !free(p), DEPLOY_SPOT_STEP_M, scan, scan_r, forward_y)
+            }
+        };
         if spot.0.is_infinite() {
             rung = 3;
-            spot = least_overlap_spot(zone, objectives, radius, footprint, base_r, &blocked, &clashes);
+            spot = least_overlap_spot(zone, objectives, radius, scan, scan_r, &blocked, &clashes);
         }
     }
     if spot.0.is_infinite() && rung < 2 {
@@ -2443,12 +2544,8 @@ fn deploy_place_next(
     } else {
         deploy_footprint_radius(s.model_count.max(0) as usize, base_r)
     };
-    // a placed base's radius is its half width; a block keeps its inch from that base's corners
-    let placed: Vec<Occupied> = if s.block.is_some() {
-        q.placed_bases.iter().map(|o| Occupied { radius: o.radius * std::f64::consts::SQRT_2 + BLOCK_KEEP_OFF_M, ..*o }).collect()
-    } else {
-        q.placed_bases.clone()
-    };
+    let placed = q.placed_bases.clone(); // a placed base's radius is its half width
+    let block_half = s.block.as_ref().map(|b| b.half);
     let s_footprint = &footprint;
     // B9 Scout (:9098-9102): a scout searches its zone EXTENDED forward by the
     // epoch's band (whole-width, `scout_extended_zone_at`), forward_y recomputed
@@ -2473,15 +2570,15 @@ fn deploy_place_next(
         radius, s_footprint, base_r, s.ignores_terrain, s.vanguard, push_m, rules_epoch,
         if s.scout { None } else { q.zones.as_deref() },
         if s.scout { scout_gate.as_ref() } else { q.gates.as_ref() },
-        enemy, &q.friend_bases, &placed,
+        enemy, &q.friend_bases, &placed, block_half,
     );
     // No band spot clears the gap: fall back to the non-Scout path in its own zone.
     if scout_gap_m > 0.0 && scout_enemy_gap_in(o.spot, s_footprint, base_r, enemy) <= SCOUT_GAP_IN {
         q.occupied.truncate(occ_len);
-        o = deploy_place_id_gated(
+        o = deploy_place_id_placed(
             &zone, &section_rect(&zone, section), forward_y, objectives, &mut q.occupied, board, walls,
             radius, s_footprint, base_r, s.ignores_terrain, s.vanguard, push_m, rules_epoch,
-            None, None, enemy,
+            None, None, enemy, &[], &[], block_half,
         );
         q.out.events.push(DeployEvent {
             kind: "deploy".into(), unit: s.key.clone(), rule: SCOUT_GAP_FALLBACK_RULE_TEXT.into(),
@@ -4885,7 +4982,7 @@ pub struct ArrivalBeacon {
 /// (solo_controller.gd:10065): the beacon circle's bounding box. The Vector2
 /// ctor narrows `brad` once, the subtraction runs at f32, and the size is the
 /// f64 doubling narrowed at its own ctor — three separate real_t boundaries.
-fn beacon_box(b: &ArrivalBeacon) -> Rect {
+pub(crate) fn beacon_box(b: &ArrivalBeacon) -> Rect {
     let r32 = b.radius_m as f32;
     Rect::new(
         (b.pos.0 as f32 - r32) as f64,
@@ -4899,7 +4996,7 @@ fn beacon_box(b: &ArrivalBeacon) -> Rect {
 /// do not intersect. Godot's `intersects` excludes the borders, so a
 /// zero-width touch is NOT an intersection; the caller's `size <= 0` guard
 /// (:10063) then reads the same either way.
-fn rect_intersection(a: &Rect, b: &Rect) -> Rect {
+pub(crate) fn rect_intersection(a: &Rect, b: &Rect) -> Rect {
     let (ae, be) = (a.end(), b.end());
     if a.pos.0 >= be.0 || ae.0 <= b.pos.0 || a.pos.1 >= be.1 || ae.1 <= b.pos.1 {
         return Rect::new(0.0, 0.0, 0.0, 0.0);
@@ -5201,6 +5298,8 @@ pub struct ArrivalPlan {
     pub positions: Vec<(f64, f64)>,
     pub radius: f64,
     pub beacon_index: Option<usize>,
+    /// The tray yaw of a regiment that arrives as one block (`regiment_arrival`); then `radius` is 0. `None` = a loose unit.
+    pub yaw: Option<f64>,
 }
 
 /// Mission-reserve arrival configuration from the deployment catalog (`SoloController._mission_arrival`):
@@ -5320,7 +5419,7 @@ pub fn arrive_one_plan(
     );
     if !spot.0.is_finite() || !spot.1.is_finite() { return None; }
     let positions = if regiment { Vec::new() } else { place_arrived_models(spot, model_count, &footprint, rules_epoch) };
-    Some(ArrivalPlan { spot, positions, radius, beacon_index })
+    Some(ArrivalPlan { spot, positions, radius, beacon_index, yaw: None })
 }
 
 /// `_finish_reserve_arrival`'s state half (solo_controller.gd:10118-10123) plus
@@ -6563,10 +6662,13 @@ pub fn settle_verdicts(
             let (p, r) = ((s.center[0] as f64, s.center[1] as f64), s.bounding_radius());
             let loose = blocks[offsets[ui] + i] < 0;
             let outside_zone = if s.square {
+                // a block under the block deployment is asked of the drawn zones as its placement asked it
+                let block = !loose && rule_on(rules_epoch, crate::acts::PENDING_EPOCH_AOFR_BLOCK_DEPLOY);
+                let o = s.as_judged().rect();
                 s.as_judged().outline().iter().any(|c| {
                     c.pos.0 < zx - t || c.pos.0 > ex + t || c.pos.1 < zy - t || c.pos.1 > ey + t
-                        || (!u.shapes.is_empty() && !zones_contain(&u.shapes, c.pos))
-                })
+                        || (!block && !u.shapes.is_empty() && !zones_contain(&u.shapes, c.pos))
+                }) || (block && !u.shapes.is_empty() && !base_in_zones(&u.shapes, p, (o.he[0], o.he[1]), o.yaw))
             } else {
                 p.0 - r < zx - t || p.0 + r > ex + t || p.1 - r < zy - t || p.1 + r > ey + t
                     || (!u.shapes.is_empty() && !zones_contain_base(&u.shapes, p, (r - t).max(0.0)))

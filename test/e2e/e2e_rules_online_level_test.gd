@@ -1,126 +1,354 @@
 extends GdUnitTestSuite
-## Plan 1.4: the rules-automation level travels, rooms stay Manual. Manual is unilateral (any peer
-## may switch back, at once); Automatic online needs the later two-player agreement, so a room
-## clamps to Manual and ignores an Automatic value on the wire.
+## Online rules are one host-owned standing wish: a guest only sends a wish, the host decides and
+## sends the whole room state. Nothing is applied at a guest before the host's state says so.
 
-const E2EBoot := preload("res://test/e2e/e2e_boot.gd")
 const MANUAL := RulesAutomation.Level.MANUAL
 const AUTOMATIC := RulesAutomation.Level.AUTOMATIC
+const GUEST := 2
+const RulesStateFrame := preload("res://test/support/rules_state_frame.gd")
 
-
-## Real NetworkManager, transport swapped out: records the commands this client sends.
-class FakeNet extends "res://scripts/network_manager.gd":
-	var active: bool = true
-	var cmds: Array = []
-	func is_multiplayer_active() -> bool:
-		return active
-	func send_command(type: String, payload: Variant = {}, target_peer: int = 0) -> bool:
-		cmds.append({"t": type, "p": payload, "to": target_peer})
-		return true
-
-var _runner: GdUnitSceneRunner
-var _main: Node
-var _root_before: Array
-var _fake: FakeNet
-
-
-func before_test() -> void:
-	E2EBoot.arm_harness_mode()
-	_root_before = E2EBoot.root_children(get_tree())
-	_runner = scene_runner(E2EBoot.MAIN_SCENE)
-	_main = _runner.scene()
-	await _runner.simulate_frames(4)
-	_fake = auto_free(FakeNet.new())
-	_fake.army_manager = _main.opr_army_manager
-	_fake.player_names[2] = "Bea"
-	_main.network_manager = _fake
+var _t: SkirmishTable
 
 
 func after_test() -> void:
-	E2EBoot.free_stray_root_nodes(get_tree(), _root_before)
-	_main = null
-	_runner = null
-	_fake = null
+	if _t != null:
+		_t.teardown()
+	_t = null
 
 
-func _lines(needle: String) -> int:
-	var n := 0
-	for e in _main.battle_log.entries():
-		if str((e as Dictionary)["text"]).contains(needle):
-			n += 1
-	return n
+func _host(level := MANUAL) -> void:
+	_t = await SkirmishTable.boot(self, "O")
+	_t.net.is_host = true
+	_t.net.my_slot = 1
+	_t.net.peer_to_slot = {1: 1, GUEST: 2}
+	_t.net.slot_to_peer = {1: 1, 2: GUEST}
+	_t.net.token_to_slot = {"tok-1": 1, "tok-2": 2}
+	_t.net.validated_peers[GUEST] = true
+	_t.net.human_slots = [GUEST]
+	_t.net.connected_peers.assign([GUEST])
+	_t.main.opr_army_manager.rules_automation = level
+	_t.main._rules_room.open_room("tok-1", level == AUTOMATIC)
+	_t.main._rules_start_asked = true
 
 
-func _sync_cmds() -> int:
-	var n := 0
-	for c in _fake.cmds:
-		if str((c as Dictionary)["t"]) == "sync_rules_automation":
-			n += 1
-	return n
+func _guest(level := MANUAL) -> void:
+	_t = await SkirmishTable.boot(self, "O")
+	_t.net.is_host = false
+	_t.net.my_slot = 2
+	_t.net.peer_to_slot = {1: 1, GUEST: 2}
+	_t.net.slot_to_peer = {1: 1, 2: GUEST}
+	_t.net.token_to_slot = {"tok-1": 1, "tok-2": 2}
+	_t.net.human_slots = [GUEST]
+	_t.net.connected_peers.assign([1])
+	_t.main.opr_army_manager.rules_automation = level
+	_t.main._rules_start_asked = true
+	_t.net.command_received.emit("rules_state", _state(level), 1)
 
 
-func test_accept_predicate_manual_from_any_peer_automatic_never() -> void:
-	assert_bool(RulesAutomation.accepts_online(MANUAL)).is_true()
-	assert_bool(RulesAutomation.accepts_online(float(MANUAL))).is_true()
-	assert_bool(RulesAutomation.accepts_online(AUTOMATIC)).is_false()
-	assert_bool(RulesAutomation.accepts_online("0")).is_false()
-	assert_bool(RulesAutomation.accepts_online(null)).is_false()
+func _state(level: int, wants: Array = [], line := "", line_number := 0) -> Dictionary:
+	return {"level": level, "wants": wants, "line": line, "line_number": line_number}
 
 
-func test_manual_command_from_any_peer_applies_and_logs_once() -> void:
-	_main.opr_army_manager.rules_automation = AUTOMATIC
-	_fake.active = false   # applying a received value must not need the clamp
-	_main._on_network_command("sync_rules_automation", {"level": MANUAL}, 2)
-	assert_int(_main.opr_army_manager.rules_automation).is_equal(MANUAL)
-	assert_int(_lines("Rules automation: Manual (changed by Bea)")).is_equal(1)
-	_main._on_network_command("sync_rules_automation", {"level": MANUAL}, 2)
-	assert_int(_lines("Rules automation: Manual")).is_equal(1)   # no change, no second line
+func _wire(type: String) -> Array:
+	return _t.net.wire.filter(func(f: Dictionary) -> bool: return str(f.get("t", "")) == type)
 
 
-func test_automatic_command_is_ignored_in_a_room() -> void:
-	_main.opr_army_manager.rules_automation = MANUAL
-	_main._on_network_command("sync_rules_automation", {"level": AUTOMATIC}, 2)
-	_main._on_network_command("sync_rules_automation", {"level": "x"}, 2)
-	assert_int(_main.opr_army_manager.rules_automation).is_equal(MANUAL)
-	assert_int(_lines("Rules automation")).is_equal(0)
+func _lines(part: String) -> int:
+	return _t.lines.filter(func(l: String) -> bool: return l.contains(part)).size()
 
 
-func test_room_from_an_automatic_local_game_ends_manual_with_one_line_and_one_sync() -> void:
-	_main.opr_army_manager.rules_automation = AUTOMATIC
-	_main._clamp_rules_online("the room")
-	_main._clamp_rules_online("the room")   # idempotent
-	assert_int(_main.opr_army_manager.rules_automation).is_equal(MANUAL)
-	assert_int(_lines("Rules automation: Manual")).is_equal(1)
-	assert_int(_sync_cmds()).is_equal(1)
-	var c: Dictionary = _fake.cmds[0]
-	assert_int(int((c["p"] as Dictionary)["level"])).is_equal(MANUAL)
+func _cards() -> Array:
+	return _t.main.get_children().filter(func(n: Node) -> bool:
+		var card := n as PromptCard
+		return card != null and card.title == "Turn on automatic rules?" \
+			and not n.is_queued_for_deletion())
 
 
-func test_no_clamp_without_a_live_session() -> void:
-	_fake.active = false
-	_main.opr_army_manager.rules_automation = AUTOMATIC
-	_main._clamp_rules_online("the room")
-	assert_int(_main.opr_army_manager.rules_automation).is_equal(AUTOMATIC)
-	assert_int(_sync_cmds()).is_equal(0)
+func _wait_cards(count: int) -> void:
+	var until := Time.get_ticks_msec() + 5000
+	while _cards().size() != count and Time.get_ticks_msec() < until:
+		await get_tree().process_frame
+	await _t.runner.simulate_frames(2)
 
 
-func test_full_state_push_carries_and_clamps_the_level() -> void:
-	# Host side: the serializer carries the level (late joiners read it from the push).
-	_main.opr_army_manager.rules_automation = AUTOMATIC
-	var st: Dictionary = _main.save_manager.serialize_game_state()
-	assert_int(RulesAutomation.from_game_state(st["game_state"])).is_equal(AUTOMATIC)
-	# Guest side: after adopting a pushed state the room is Manual again.
-	_main.opr_army_manager.rules_automation = RulesAutomation.from_game_state(st["game_state"])
-	_main._clamp_rules_online("the host")
-	assert_int(_main.opr_army_manager.rules_automation).is_equal(MANUAL)
+func test_guest_manual_is_only_a_wish_until_the_host_answers() -> void:
+	await _guest(AUTOMATIC)
+	assert_bool(_t.main.set_rules_automation(MANUAL, "P1")).is_true()
+	assert_int(int(_t.main.opr_army_manager.rules_automation)).override_failure_message(
+		"the guest applied Manual itself").is_equal(AUTOMATIC)
+	var wishes := _wire("rules_wish")
+	assert_int(wishes.size()).is_equal(1)
+	assert_dict(wishes[0]["p"]).is_equal({"on": false})
+	assert_int(int(wishes[0]["to"])).is_equal(1)
+	_t.net.command_received.emit("rules_state",
+		_state(MANUAL, [], "Rules automation: Manual (changed by P2)", 1), 1)
+	await _t.runner.simulate_frames(2)
+	assert_int(int(_t.main.opr_army_manager.rules_automation)).is_equal(MANUAL)
+	assert_int(_lines("Manual (changed by P2)")).is_equal(1)
+	_t.net.command_received.emit("rules_state", _state(MANUAL), 1)
+	await _t.runner.simulate_frames(2)
+	assert_int(_lines("Manual (changed by P2)")).is_equal(1)
 
 
-func test_clamp_refreshes_the_rules_chip_to_show_manual() -> void:
-	# Simulate the real flow: the chip is created while the level is still AUTOMATIC,
-	# then clamping changes the internal level. The chip must reflect MANUAL afterwards.
-	_main.opr_army_manager.rules_automation = AUTOMATIC
-	_main.solo_ai_slots = {}
-	_main._update_rules_chip()                       # chip created with AUTOMATIC text
-	assert_str(_main._rules_chip.text).contains("AUTOMATIC")
-	_main._clamp_rules_online("the room")            # level → MANUAL, chip must update too
-	assert_str(_main._rules_chip.text).contains("MANUAL")
+func test_a_wish_lost_with_the_link_is_pressed_again() -> void:
+	await _guest(AUTOMATIC)
+	assert_bool(_t.main.set_rules_automation(MANUAL, "P1")).is_true()
+	assert_int(_wire("rules_wish").size()).is_equal(1)
+	_t.net.wire.clear()
+	_t.net.command_received.emit("rules_state", _state(AUTOMATIC, [1, 2]), 1)
+	await _t.runner.simulate_frames(2)
+	assert_int(int(_t.main.opr_army_manager.rules_automation)).is_equal(AUTOMATIC)
+	assert_bool(_t.main.set_rules_automation(MANUAL, "P1")).is_true()
+	assert_int(_wire("rules_wish").size()).is_equal(1)
+	_t.net.command_received.emit("rules_state",
+		_state(MANUAL, [], "Rules automation: Manual (changed by P2)", 1), 1)
+	await _t.runner.simulate_frames(2)
+	assert_int(int(_t.main.opr_army_manager.rules_automation)).is_equal(MANUAL)
+
+
+## The guest's own link breaks, the host breaks while it is away, and the guest returns to the
+## preserved room. The poll stops right after room_joined, before the heartbeat reply can infer
+## the missing host:
+## the guest has not heard the host on this link, so the switch stays closed and no wish goes out;
+## the host's state later opens it and the wish reaches the host.
+func test_a_guest_back_before_the_host_is_confirmed_stays_closed_until_a_state_arrives() -> void:
+	var state: Dictionary = await RulesStateFrame.record_host_state(self, AUTOMATIC, [1, 2])
+	await _guest(AUTOMATIC)
+	_t.main._add_rules_toggle()
+	RulesStateFrame.deliver(_t.net, state)
+	await _t.runner.simulate_frames(2)
+	assert_bool(_t.main._rules_switch.disabled).is_false()
+	_t.main._on_relay_connection_lost()
+	_t.main.internet_lobby.room_code = "ROOM-ONE"
+	_t.main.internet_lobby.internet_connected.emit(GUEST)
+	_t.net.is_host = false
+	_t.net.wire.clear()
+	await _t.runner.simulate_frames(2)
+	assert_bool(_t.main._rules_switch.disabled).override_failure_message(
+		"the switch opened before the host was heard on this link").is_true()
+	assert_bool(_t.main.set_rules_automation(MANUAL, "P2")).override_failure_message(
+		"a wish went to a host not heard yet").is_false()
+	assert_array(_wire("rules_wish")).is_empty()
+	RulesStateFrame.deliver(_t.net, state)
+	await _t.runner.simulate_frames(2)
+	assert_bool(_t.main._rules_switch.disabled).override_failure_message(
+		"the switch stayed closed after the host's state arrived").is_false()
+	_t.net.wire.clear()
+	assert_bool(_t.main.set_rules_automation(MANUAL, "P2")).is_true()
+	var wishes := _wire("rules_wish")
+	assert_int(wishes.size()).is_equal(1)
+	assert_dict(wishes[0]["p"]).is_equal({"on": false})
+	assert_int(int(wishes[0]["to"])).is_equal(1)
+
+
+func test_a_guest_wish_frame_changes_the_hosts_yes_list() -> void:
+	await _guest(MANUAL)
+	assert_bool(_t.main.set_rules_automation(AUTOMATIC, "P2")).is_true()
+	var wishes := _wire("rules_wish")
+	assert_int(wishes.size()).is_equal(1)
+	var wish: Dictionary = wishes[0].duplicate(true)
+	_t.teardown()
+	_t = null
+	await _host(MANUAL)
+	assert_dict(_t.main._rules_room.yes).is_empty()
+	_t.net.wire.clear()
+	_t.net._on_raw_command(GUEST, MPCommand.encode("rules_wish", 1, wish["p"], wish.get("n", [])))
+	await _t.runner.simulate_frames(2)
+	assert_dict(_t.main._rules_room.yes).is_equal({"tok-2": true})
+	assert_bool(_t.main._rules_room.wants("tok-2")).is_true()
+	var states := _wire("rules_state")
+	assert_int(states.size()).is_equal(1)
+	assert_array(states[0]["p"]["wants"]).is_equal([2])
+	assert_int(int(states[0]["p"]["level"])).is_equal(MANUAL)
+
+
+func test_host_manual_empties_the_yes_and_sends_one_state() -> void:
+	await _host(AUTOMATIC)
+	_t.main._rules_room.yes = {"tok-1": true, "tok-2": true}
+	_t.net.command_received.emit("rules_wish", {"on": false}, GUEST)
+	await _t.runner.simulate_frames(2)
+	assert_int(int(_t.main.opr_army_manager.rules_automation)).is_equal(MANUAL)
+	assert_dict(_t.main._rules_room.yes).is_empty()
+	var states := _wire("rules_state")
+	assert_int(states.size()).is_equal(1)
+	var p: Dictionary = states[0]["p"]
+	assert_int(int(p["level"])).is_equal(MANUAL)
+	assert_array(p["wants"]).is_empty()
+	assert_str(str(p["line"])).contains("Manual (changed by P2)")
+	assert_int(_lines("Manual (changed by P2)")).is_equal(1)
+
+
+func test_host_automatic_adds_only_the_host_and_the_guest_yes_agrees() -> void:
+	await _host(MANUAL)
+	assert_bool(_t.main.set_rules_automation(AUTOMATIC, "P1")).is_true()
+	var states := _wire("rules_state")
+	assert_int(states.size()).is_equal(1)
+	assert_int(int(_t.main.opr_army_manager.rules_automation)).is_equal(MANUAL)
+	assert_array(states[0]["p"]["wants"]).is_equal([1])
+	_t.net.command_received.emit("rules_wish", {"on": true}, GUEST)
+	await _t.runner.simulate_frames(2)
+	assert_int(int(_t.main.opr_army_manager.rules_automation)).is_equal(AUTOMATIC)
+	states = _wire("rules_state")
+	assert_int(states.size()).is_equal(2)
+	var done: Dictionary = states[1]["p"]
+	assert_int(int(done["level"])).is_equal(AUTOMATIC)
+	assert_array(done["wants"]).is_equal([1, 2])
+	assert_str(str(done["line"])).is_equal("Rules automation: Automatic (agreed by P1 and P2)")
+	assert_int(_lines("Automatic (agreed by P1 and P2)")).is_equal(1)
+
+
+func test_a_host_alone_who_wants_it_plays_automatic() -> void:
+	await _host(MANUAL)
+	_t.net.connected_peers.clear()
+	_t.main._rules_room.open_room("tok-1", false)
+	assert_bool(_t.main.set_rules_automation(AUTOMATIC, "P1")).is_true()
+	assert_int(int(_t.main.opr_army_manager.rules_automation)).is_equal(AUTOMATIC)
+	assert_str(str(_wire("rules_state").back()["p"]["line"])).is_equal(
+		"Rules automation: Automatic (agreed by P1)")
+
+
+func test_guest_card_follows_wants_and_each_answer_is_only_a_wish() -> void:
+	await _guest(MANUAL)
+	_t.net.command_received.emit("rules_state", _state(MANUAL, [1]), 1)
+	await _wait_cards(1)
+	assert_int(_cards().size()).is_equal(1)
+	_t.net.wire.clear()
+	(_cards()[0] as PromptCard).ok_button.pressed.emit()
+	await _t.runner.simulate_frames(2)
+	assert_array(_wire("rules_wish").map(
+		func(f: Dictionary) -> Dictionary: return f["p"])).is_equal([{"on": true}])
+	assert_int(int(_t.main.opr_army_manager.rules_automation)).is_equal(MANUAL)
+	_t.net.command_received.emit("rules_state", _state(MANUAL, [1]), 1)
+	await _wait_cards(1)
+	_t.net.wire.clear()
+	(_cards()[0] as PromptCard).cancel_button.pressed.emit()
+	await _t.runner.simulate_frames(2)
+	assert_array(_wire("rules_wish").map(
+		func(f: Dictionary) -> Dictionary: return f["p"])).is_equal([{"on": false}])
+	_t.net.command_received.emit("rules_state",
+		_state(MANUAL, [], "P2 did not agree — rules stay manual", 1), 1)
+	await _wait_cards(0)
+	assert_array(_cards()).is_empty()
+	assert_int(_lines("rules stay manual")).is_equal(1)
+
+
+func test_guest_switch_and_chip_are_drawn_from_the_hosts_state() -> void:
+	await _guest(MANUAL)
+	_t.main._add_rules_toggle()
+	_t.net.command_received.emit("rules_state", _state(MANUAL, [1]), 1)
+	await _t.runner.simulate_frames(2)
+	assert_bool(_t.main._rules_switch.button_pressed).is_false()
+	assert_str(_t.main._rules_chip.text).is_equal("Asking the other player…")
+	_t.net.command_received.emit("rules_state", _state(AUTOMATIC, [1, 2]), 1)
+	await _t.runner.simulate_frames(2)
+	assert_bool(_t.main._rules_switch.button_pressed).is_true()
+	assert_str(_t.main._rules_chip.text).contains("AUTOMATIC")
+	_t.net.command_received.emit("rules_state", _state(MANUAL, []), 1)
+	await _t.runner.simulate_frames(2)
+	assert_bool(_t.main._rules_switch.button_pressed).is_false()
+	assert_str(_t.main._rules_chip.text).contains("MANUAL")
+
+
+## Two actual numbered host pushes with a guest's wish between them: each table logs the change
+## once, also when the state repeats.
+func test_numbered_pushes_with_a_wish_between_write_one_line_per_table() -> void:
+	await _host(AUTOMATIC)
+	_t.main._rules_room.yes = {"tok-1": true, "tok-2": true}
+	_t.net.wire.clear()
+	_t.main._settle_rules_room()
+	var first: Dictionary = _wire("rules_state")[0]["p"].duplicate(true)
+	_t.net._on_raw_command(GUEST, MPCommand.encode("rules_wish", 1, {"on": false}))
+	await _t.runner.simulate_frames(2)
+	var states := _wire("rules_state")
+	assert_int(states.size()).is_greater_equal(2)
+	var second: Dictionary = states.back()["p"].duplicate(true)
+	_t.main._settle_rules_room()
+	_t.main._settle_rules_room()
+	await _t.runner.simulate_frames(2)
+	assert_int(_lines("Rules automation: Manual (changed by P2)")).override_failure_message(
+		"the host wrote the numbered line twice: %s" % [_t.lines]).is_equal(1)
+	assert_int(int(second["line_number"])).is_greater(int(first["line_number"]))
+	_t.teardown()
+	await _guest(AUTOMATIC)
+	_t.net.command_received.emit("rules_state", first, 1)
+	await _t.runner.simulate_frames(2)
+	assert_bool(_t.main.set_rules_automation(MANUAL, "P1")).is_true()
+	_t.net.wire.clear()
+	_t.net._on_raw_command(1, MPCommand.encode("rules_state", 1, second))
+	_t.net._on_raw_command(1, MPCommand.encode("rules_state", 1, second))
+	await _t.runner.simulate_frames(2)
+	assert_int(int(_t.main.opr_army_manager.rules_automation)).is_equal(MANUAL)
+	assert_array(_t.main._room_wants).is_empty()
+	assert_int(_lines("Rules automation: Manual (changed by P2)")).override_failure_message(
+		"the guest wrote the numbered line twice: %s" % [_t.lines]).is_equal(1)
+
+
+## A guest loses its own link and comes back to the SAME room: the host repeats the last numbered
+## state and the line stands once. Another room has its own number, so line 1 there is written.
+func test_a_guest_returning_to_the_same_room_writes_the_last_line_once() -> void:
+	await _guest(MANUAL)
+	_t.main.internet_lobby.room_code = "ROOM-ONE"
+	_t.main.internet_lobby.internet_connected.emit(GUEST)
+	_t.net.is_host = false
+	var state := _state(MANUAL, [], "Rules automation: Manual (changed by P2)", 2)
+	_t.net._on_raw_command(1, MPCommand.encode("rules_state", 1, state))
+	await _t.runner.simulate_frames(2)
+	assert_int(_lines("Manual (changed by P2)")).is_equal(1)
+	_t.main._on_relay_reconnecting()
+	_t.main.internet_lobby.internet_connected.emit(GUEST)
+	_t.net.is_host = false
+	_t.main.internet_lobby.relay_reconnected.emit()
+	_t.net.is_host = false
+	_t.net._on_raw_command(1, MPCommand.encode("rules_state", 1, state))
+	await _t.runner.simulate_frames(2)
+	assert_int(_lines("Manual (changed by P2)")).override_failure_message(
+		"the returning guest wrote the numbered line twice: %s" % [_t.lines]).is_equal(1)
+	_t.main.internet_lobby.room_code = "ROOM-TWO"
+	_t.main.internet_lobby.internet_connected.emit(GUEST)
+	_t.net.is_host = false
+	_t.main.internet_lobby.relay_reconnected.emit()
+	_t.net.is_host = false
+	state = _state(MANUAL, [], "Rules automation: Manual (changed by P1)", 1)
+	_t.net._on_raw_command(1, MPCommand.encode("rules_state", 1, state))
+	await _t.runner.simulate_frames(2)
+	assert_int(_lines("Manual (changed by P1)")).override_failure_message(
+		"line 1 of another room was not written: %s" % [_t.lines]).is_equal(1)
+
+
+func test_a_wish_from_an_unvalidated_or_unbound_peer_is_dropped() -> void:
+	await _host(MANUAL)
+	_t.net.validated_peers.clear()
+	_t.main._on_rules_wish(GUEST, {"on": true})
+	_t.net.validated_peers[GUEST] = true
+	_t.net.token_to_slot.clear()
+	_t.main._on_rules_wish(GUEST, {"on": true})
+	_t.main._on_rules_wish(GUEST, {"on": "yes"})
+	assert_int(int(_t.main.opr_army_manager.rules_automation)).is_equal(MANUAL)
+	assert_dict(_t.main._rules_room.yes).is_empty()
+	assert_array(_wire("rules_state")).is_empty()
+
+
+func test_malformed_and_non_host_states_are_ignored() -> void:
+	await _guest(MANUAL)
+	_t.net.command_received.emit("rules_state", _state(AUTOMATIC, [1, 2]), 2)
+	_t.net.command_received.emit("rules_state", {"level": "Automatic", "wants": []}, 1)
+	_t.net.command_received.emit("rules_state", {"level": AUTOMATIC, "wants": "2"}, 1)
+	await _t.runner.simulate_frames(2)
+	assert_int(int(_t.main.opr_army_manager.rules_automation)).is_equal(MANUAL)
+	assert_array(_cards()).is_empty()
+
+
+func test_a_full_state_follows_the_whole_table_on_a_join_push() -> void:
+	await _host(AUTOMATIC)
+	_t.main._rules_room.yes = {"tok-1": true, "tok-2": true}
+	_t.main._on_peer_version_validated(GUEST)
+	await _t.runner.simulate_frames(2)
+	var types: Array = _t.net.wire.map(func(f: Dictionary) -> String: return str(f.get("t", "")))
+	var table_at := types.find("sync_game_state")
+	assert_int(table_at).is_greater(-1)
+	assert_int(types.filter(
+		func(t: String) -> bool: return t == "rules_state").size()).is_greater_equal(2)
+	var states := _wire("rules_state")
+	assert_int(types.rfind("rules_state")).is_greater(types.rfind("sync_game_state"))
+	assert_int(int(states.back()["p"]["level"])).is_equal(AUTOMATIC)
+	assert_array(states.back()["p"]["wants"]).is_equal([1, 2])

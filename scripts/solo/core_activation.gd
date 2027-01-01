@@ -71,10 +71,10 @@ static func drop_point(carrier: GameUnit, opponent_units: Array, drop_in := 1.0)
 
 ## One owner's live roster in army order. No board capture. A missing ID, reserve or cargo link
 ## makes the whole set unsuitable for the core's on-table activation query.
-static func activation_pool(army: OPRArmyManager, units: Array[GameUnit]) -> Dictionary:
+static func activation_pool(army: OPRArmyManager, units: Array) -> Dictionary:
 	var ids := PackedStringArray()
 	var rows := PackedInt64Array()
-	for u in units:
+	for u: GameUnit in units:
 		if u.unit_id.is_empty() or army.get_game_unit_by_id(u.unit_id) != u:
 			return {"ok": false, "reason": "unit_id"}
 		var host := u.get_attached_to() as GameUnit
@@ -625,11 +625,14 @@ static func _ring_capture(main) -> int:
 	return h
 
 
+static var capture_calls := 0   # test seam: display reads must add none
+
 ## A core handle for the board as it stands (BattleSim.capture, plain form, gate reads); 0 on failure. `ai`: the AI activation's board, whose table once-records
 ## the landing compares against later (`land_late_once_records`); with `at_start`, the last way walked is then that unit's own. The first
 ## capture of a game sends the game header, exactly as the AI's `_core_plan` does (one header per game, shared with it),
 ## so every step runs at the game's rules epoch, not at epoch 0.
 static func capture(main, ai := false, at_start: GameUnit = null, viewer := -1) -> int:
+	capture_calls += 1
 	var sc: SoloController = main.solo_controller
 	if sc == null:
 		return 0
@@ -1347,7 +1350,7 @@ static func run_effect_hits(main, victim: GameUnit, opts := {}) -> int:
 			var kind := str(r.get("kind", ""))
 			var count := int(r.get("faces", 0))
 			var target := int(r.get("target", 1))
-			var faces: Array = []
+			var faces: Variant
 			if kind == "effect_hits":
 				var dice := "2D3" if count == 2 else "D6+1"
 				faces = await main._solo_tray_roll(count, target, label, "attack",
@@ -1355,7 +1358,8 @@ static func run_effect_hits(main, victim: GameUnit, opts := {}) -> int:
 			else:
 				var purpose := ("Defense save vs %s" if kind == "defense" else "Regeneration vs %s") % name
 				faces = await main._owner_roll(victim, count, target, kind, purpose, {"label": label, "what": purpose})
-			if faces.is_empty() and _tables == table_no:   # a gone table: the loop's head says the cut line
+			if faces == null: continue   # a gone table: the loop's head says the cut line
+			if faces.is_empty():
 				main._log_rule_event(BattleLog.Category.COMBAT, "%s: %s roll cancelled — no wounds landed" % [name, victim.get_name()], ai)
 				break
 			supplied.append(faces)
@@ -2233,9 +2237,13 @@ static func drive(main, h: int, unit: GameUnit, transcript: Array, ai: bool,
 			main._solo_leg = str(mapped[1])   # AI-G4 H1a: dice.jsonl's `leg` of the roll
 		if kind == "cast" and not cx.is_empty():
 			main._cast_on_faces = func(f: Array) -> void: _cast_thrown(main, cx, r, f, true)
-		var faces: Array = known if known != null else await main._owner_roll(roller, int(r["faces"]), int(r["target"]), tray_kind, purpose,
+		var faces: Variant = known if known != null else await main._owner_roll(roller, int(r["faces"]), int(r["target"]), tray_kind, purpose,
 			{"label": label, "what": purpose if not purpose.is_empty() else "%s dice" % kind}, AttackRecord.seat_of(resume, roller, kind))
 		main._cast_on_faces = Callable()
+		if faces == null:   # its table is gone: no failure, no seal, and the stage may hold another card by now
+			main._solo_leg = leg_before
+			_say_cut(main, unit)
+			return {"step": "cancelled"}
 		replies.append([asked, faces])
 		stood = replies.size()
 		main._solo_leg = leg_before
@@ -2818,8 +2826,9 @@ static func run_start(main, unit: GameUnit) -> Dictionary:
 			var target := int(r.get("target", 5))
 			var label: String = "AI (%s)" % unit.get_name() if ai else main._roller_label(unit)
 			var purpose := "Reanimation: %d+ restores models/wounds" % target
-			var faces: Array = await main._owner_roll(unit, int(r.get("faces", 0)), target, "attack", purpose,
+			var faces: Variant = await main._owner_roll(unit, int(r.get("faces", 0)), target, "attack", purpose,
 				{"label": label, "what": purpose})
+			if faces == null: continue   # a gone table: the loop's head ends it
 			successes = faces.filter(func(f: Variant) -> bool: return DiceRules.is_success(int(f), target, 0)).size()
 			t.append({"t": "faces", "faces": faces})
 			continue
@@ -5238,8 +5247,21 @@ static func open_session(main, gu: GameUnit, rean_before: Variant = -999, again 
 	if s.has("block_tray"):
 		preview_block(main, s.block_tray)
 	main._update_movement_cap_display()
-	_refresh_card(main)
+	_refresh_card(main, gu)
 	return true
+
+
+## The durable bearer named by `unit`'s open activation form while he lives, else the first living model, or -1.
+## A pick cannot arrive during an open activation: the cast die's lock is the only writer.
+static func session_caster_model(unit: GameUnit) -> int:
+	var s: Variant = _sessions.get(unit.unit_id)
+	if not (s is Dictionary):
+		return -1
+	var row: Variant = ((s as Dictionary).get("form", {}) as Dictionary).get("units", {}).get(unit.unit_id)
+	if not (row is Dictionary):
+		return -1
+	var bearer := CasterGroupPick.durable_in_row(row as Dictionary)
+	return bearer if bearer >= 0 and CasterGroupPick.slot_of(unit, bearer) >= 0 else CasterGroupPick.model_at(unit, 0)
 
 
 ## Bounding, Wolfborn, Wave-Step, Rapid Blink (army books 3.6.1: "When this unit is activated, you may move all models with this
@@ -5386,6 +5408,20 @@ static func session_open(unit_id: String) -> bool:
 	return _sessions.has(unit_id)
 
 
+## The open activation of `unit` itself, to ask with `is_same` whether it is still the one: a unit that has begun again has another.
+static func session_of(unit: GameUnit) -> Dictionary:
+	return _sessions.get(unit.unit_id, {})
+
+
+## To ask after a wait: whether the activation that `unit` is in now is still the open one. Without one (a table played by hand) its table and its
+## round are asked.
+static func still_acts(main, unit: GameUnit) -> Callable:
+	var began := session_of(unit)
+	var now := func() -> Array: return [main._table_generation, main.opr_army_manager.current_round]
+	var then: Array = now.call()
+	return func() -> bool: return now.call() == then if began.is_empty() else is_same(began, session_of(unit))
+
+
 ## The unit that acts when `unit` does: a joined Hero has no activation of its own (GF / AoF Core Rules v3.6.1 p. 2, Hero), so its
 ## card and its wheel work on the unit's, and that is the only way there once the unit's own models have fallen.
 static func acting(unit: GameUnit) -> GameUnit:
@@ -5473,7 +5509,7 @@ static func close_session(main, unit_id: String, over := true) -> void:
 		main.save_manager.note_activation_end()   # P4.0-7 (D5): an ended activation saves as the table stands
 	if main != null:
 		main._refresh_movement_cap_row()   # step 31: an ended unit shows Off again
-	_refresh_card(main)
+	_refresh_card(main, gu)
 
 
 ## Step 35 (O9): the first die of a roll THIS table throws commits every open activation: from then on its Cancel is gone.
@@ -5489,10 +5525,12 @@ static func note_die(main) -> void:
 
 
 ## Step 36: the presented unit card follows the sessions (its End / Cancel buttons); a table without a dock (a scene being
-## freed) has nothing to refresh.
-static func _refresh_card(main) -> void:
+## freed) has nothing to refresh. The session's Caster Group disc follows the same door.
+static func _refresh_card(main, unit: GameUnit = null) -> void:
 	if main != null and main.unit_dock != null:
 		main.unit_dock.refresh_presented()
+	if main != null and unit != null and main.radial_menu_controller != null:
+		main.radial_menu_controller._update_caster_marker(unit)
 
 
 ## Step 36: round advance ends every activation, so every open session closes.
@@ -8658,7 +8696,7 @@ static func _tell_start(main, gu: GameUnit, over := 0) -> void:
 static func _start_word(main, gu: GameUnit, over := 0) -> Dictionary:
 	if main == null or main.network_manager == null or not main.network_manager.follows_a_host():
 		return {}
-	var table := {"table": main.network_manager.table_number.wire()}
+	var table := {"table": main.network_manager.table_number.stamp()}
 	if gu != null:
 		_sessions[gu.unit_id].merge(table.merged({"told": int(_sessions[gu.unit_id].get("told", 0)) + 1}), true)
 	return ({"over": over} if gu == null else _start_of(main, gu)).merged(table)
@@ -8685,7 +8723,7 @@ static func forget_end(main, gu: GameUnit) -> void:
 static func on_start_told(main, start: Dictionary, seat: int) -> void:
 	if start.has("settled") and not main.network_manager.is_host and main.save_manager.is_restore_in_flight():
 		_settled[0] = start   # a table that stands has put its unit back itself: the word is too late
-	if seat <= 0 or not main.network_manager.is_host or start.get("table") != main.network_manager.table_number.wire():
+	if seat <= 0 or not main.network_manager.is_host or start.get("table") != main.network_manager.table_number.stamp():
 		return
 	if start.has("unit"):
 		if start["unit"] != told_start(seat).get("unit"):
@@ -8884,7 +8922,7 @@ static func _owe_morale(main, gu: GameUnit) -> GameUnit:
 ## start: the walk is taken back at every table, before anybody can move onto that place. What it caused stays.
 ## `level_comes`: this room is Automatic, and the host's word on it is still on its way to this table.
 static func restart_cut(main, level_comes := false) -> void:
-	var own := _cut if _cut.get("table") == main.network_manager.table_number.wire() else {}   # joined anew, it may be another table
+	var own := _cut if _cut.get("table") == main.network_manager.table_number.stamp() else {}   # joined anew, it may be another table
 	var hosts := _host_cut
 	var chose := choosing
 	_cut = {}
@@ -8893,7 +8931,7 @@ static func restart_cut(main, level_comes := false) -> void:
 	if main.network_manager.follows_a_host():
 		var word: Dictionary = _settled.get(0, {})
 		_settled.erase(0)
-		if word.get("table") == main.network_manager.table_number.wire():
+		if word.get("table") == main.network_manager.table_number.stamp():
 			var over := [word["settled"], word["nr"]]
 			own = {} if [own.get("unit"), own.get("nr")] == over else own
 			hosts = {} if [hosts.get("unit"), hosts.get("nr")] == over else hosts
@@ -8909,7 +8947,7 @@ static func _restart(main, s: Dictionary, chose := "", level_comes := false) -> 
 			or int(gu.unit_properties.get("activation_started_round", -1)) != round_no:
 		return   # nobody of it is left, or a Start the host never heard of: the unit has not begun
 	# Only the End was lost: the host has seen every step, and it is still that table.
-	if _ended.get(gu.unit_id) == [round_no, s.get("told"), main.network_manager.table_number.wire()]:
+	if _ended.get(gu.unit_id) == [round_no, s.get("told"), main.network_manager.table_number.stamp()]:
 		gu.activate(1)
 		main.radial_menu_controller._update_activated_markers(gu)
 		choosing = chose if chose == gu.unit_id else ""
@@ -9017,8 +9055,8 @@ static func start_rows(gu: GameUnit) -> Array:
 ## A block's tray goes first: its figures are its children, it would take them along.
 static func back_rows(gu: GameUnit) -> Array:
 	var exit: Dictionary = (_sessions[gu.unit_id] as Dictionary).get("exit_spots", {})
-	return (_sessions[gu.unit_id].get("start_trays", []) as Array).filter(func(row: Array) -> bool: return is_instance_valid(row[0])) \
-		+ start_rows(gu).map(func(row: Array) -> Array: return [row[0]] + exit.get(row[0], [row[1], row[2]]))
+	var trays := (_sessions[gu.unit_id].get("start_trays", []) as Array).filter(func(row: Array) -> bool: return is_instance_valid(row[0]))
+	return (trays + start_rows(gu)).map(func(row: Array) -> Array: return [row[0]] + exit.get(row[0], row.slice(1)))   # a tray's row also holds its front edge
 
 
 ## Has `gu`'s open activation already made its move by leaving its transport?
@@ -9037,12 +9075,15 @@ static func note_exit(main, gu: GameUnit, transport: GameUnit) -> Dictionary:
 	for row in start_rows(gu):
 		var n: Node3D = row[0]
 		spots[n] = [n.global_position, n.rotation.y]
-	s.merge({"exit_spots": spots, "exit_from": transport}, true)
+	var trays := RegimentTray.trays_of(gu.get_alive_models()).map(_tray_row)   # a block's tray goes back to the exit too
+	s.merge({"exit_spots": trays.reduce(func(all: Dictionary, r: Array) -> Dictionary: return all.merged({r[0]: r.slice(1)}), spots),
+		"exit_from": transport}, true)
 	(s["transcript"] as Array).append({"t": "exited"})
 	for e: Dictionary in s["start_models"]:
 		e["at"] = spots.get(e["model"].node, [e["at"]])[0]
 	var core: Object = (main.solo_controller as SoloController)._core_node_ready()
-	var h: int = core.stand_after_exit(int(s["handle"]), gu.unit_id, PackedVector3Array(spots.values().map(func(p: Array) -> Vector3: return p[0])))
+	var h: int = core.stand_after_exit(int(s["handle"]), gu.unit_id, PackedVector3Array(spots.values().map(func(p: Array) -> Vector3: return p[0])),
+			_block_drop_pose(main, gu))
 	if h != 0:
 		core.release(int(s["handle"]))
 		s["handle"] = h
@@ -9242,7 +9283,7 @@ static func undo_journal(main, gu: GameUnit) -> void:
 			var had := was.has(k)
 			if had == u.unit_properties.has(k) and (not had or u.unit_properties[k] == was[k]):
 				continue
-			if _NET.SYNCABLE_UNIT_PROPERTIES.has(k):
+			if _NET.is_syncable_unit_property(k):
 				main._sync_unit_property(u, k, _copy(was[k]) if had else null)
 			elif had:
 				u.unit_properties[k] = _copy(was[k])
@@ -9774,9 +9815,10 @@ static func _step_effect(main, unit: GameUnit, is_dangerous: bool, core_opts: Di
 			"fearless": ["Morale recovery die — Fearless (%d+)" % tgt, "Fearless recovery die"],
 			"no_retreat": ["No Retreat self-wounds (1-%d = wound)" % (tgt - 1), "No Retreat self-wound dice"]}.get(kind,
 			["Morale test: %s (%d+)" % [unit.get_name(), tgt], "morale test"])
-		var faces: Array = await main._owner_roll(unit, int(r["faces"]), tgt, kind, str(meta[0]), {"label": owner_label, "what": str(meta[1])})
+		var faces: Variant = await main._owner_roll(unit, int(r["faces"]), tgt, kind, str(meta[0]), {"label": owner_label, "what": str(meta[1])})
+		if faces == null: continue   # a gone table: the loop's head says the cut line
 		main._solo_spend_once_kind(unit, r.get("spend_roles", []), str(r.get("keep_spell", "")))
-		if faces.is_empty() and _tables == table_no:   # a gone table: the loop's head says the cut line
+		if faces.is_empty():
 			if session.is_empty(): core.release(h)
 			_hold_effect(main, unit, is_dangerous, "empty_roll", "the roll came back empty"); return r
 		supplied.append(faces)
@@ -9913,9 +9955,10 @@ static func _run_surprise(main, unit: GameUnit, pending: Dictionary) -> Dictiona
 		var tgt := int(r["target"])
 		var roller: GameUnit = main.opr_army_manager.game_units.get(str(r.get("owner_key", "")), unit)
 		var what := "Surprise Attack hits: %d+" % tgt if kind == "surprise" else "%s (%d+) vs Surprise Attack" % [kind.capitalize(), tgt]
-		var faces: Array = await main._owner_roll(roller, int(r["faces"]), tgt, "attack" if kind == "surprise" else kind, what,
+		var faces: Variant = await main._owner_roll(roller, int(r["faces"]), tgt, "attack" if kind == "surprise" else kind, what,
 			{"label": main._roller_label(roller), "what": what})
-		if faces.is_empty() and _tables == table_no:
+		if faces == null: continue   # a gone table: the loop's head ends it
+		if faces.is_empty():
 			core.release(h); hold.call("empty_roll", "the roll came back empty"); return r
 		supplied.append(faces)
 	if str(r.get("step", "")) != "done":

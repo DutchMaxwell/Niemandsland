@@ -21,3 +21,19 @@ static func split_offer_names(main: Node, attacker: GameUnit, target: GameUnit) 
 
 static func ask_split_names(main: Node, target: GameUnit, names: Array) -> Variant:
 	return await main._solo_ask_split_fire(target, names)
+
+
+## The "Split fire?" question for `names` and what follows its answer, as a shot at `target` runs them.
+static func split_question(main: Node, attacker: GameUnit, target: GameUnit, names: Array) -> void:
+	var choice: Dictionary = await main._solo_split_fire_choice(attacker, target, names)
+	await main._solo_attack_after_split_choice(attacker, target, false, choice)
+
+
+## A player's Auto verb to a point of the table, as the second click on that point runs it.
+static func auto_point(main: Node, unit: GameUnit, verb: int, goal: Vector3) -> void:
+	await main._run_player_intent(unit, verb, null, goal)
+
+
+## Whether the player is asked to pick something on the table.
+static func picking(main: Node) -> bool:
+	return not main._solo_target_mode.is_empty()

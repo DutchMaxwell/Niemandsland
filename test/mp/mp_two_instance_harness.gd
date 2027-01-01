@@ -3,6 +3,7 @@ extends Node
 ## Test control travels through files; game state travels through the real relay.
 
 const ReplacedTable := preload("res://test/support/replaced_table_facade.gd")
+const RulesRoomFacade := preload("res://test/support/rules_room_facade.gd")
 const STATE_WRITE_INTERVAL_S := 0.10
 const SPELL_UNIT := "mp2_spell"
 const FATIGUE_UNIT := "mp2_fatigue"
@@ -516,8 +517,8 @@ func _run_command(seq: int, action: String, payload: Dictionary) -> void:
 	elif action == "press_start":
 		ReserveFacade.press_start(_main)
 	elif action == "set_automatic":
-		_main.opr_army_manager.rules_automation = RulesAutomation.Level.AUTOMATIC
 		_main._hotseat_turn = null
+		RulesRoomFacade.send_wish(_main, true)
 	elif action == "activate":
 		await _activate(str(payload.get("unit", "")), int(payload.get("slot", 0)))
 	elif action == "setup_second_wind":
@@ -1070,9 +1071,10 @@ func _run_remote_save_attack() -> void:
 	_remote_save_wounds = -1
 	_remote_save_faces = -1
 	# The owner-roll seam the core doors use for another human's saves (the table save batch is gone).
-	var faces: Array = await OwnerResendHarness.new(_main).owner_roll(defender, 3, 4, "defense", "Defense save vs %s" % SAVE_WEAPON,
+	var answer: Variant = await OwnerResendHarness.new(_main).owner_roll(defender, 3, 4, "defense", "Defense save vs %s" % SAVE_WEAPON,
 		{"what": "defense saves vs %s" % SAVE_WEAPON, "striker": attacker.get_name(), "weapon": SAVE_WEAPON,
 		"defense": 4, "ap": 0})
+	var faces: Array = [] if answer == null else answer   # null: called off with its table, no dice
 	var wounds := 0
 	for f in faces:
 		if int(f) < 4:

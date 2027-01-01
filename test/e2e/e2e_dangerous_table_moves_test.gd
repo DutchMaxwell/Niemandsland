@@ -11,6 +11,7 @@ const SAVE := "user://test_dangerous_table_moves.json"
 const GROUND := "%s takes one Dangerous terrain test for the whole unit"
 const FALL_LOCK := "Place the other models within 1 in of Runner's model that fell"
 const JOURNAL := preload("res://scripts/activation_journal.gd")
+const RollLog := preload("res://test/support/roll_log_facade.gd")
 
 var _t: SkirmishTable
 var _runner: GameUnit
@@ -294,7 +295,7 @@ func test_a_second_end_waits_for_the_morale_test(own: bool, test_parameters := [
 	_t.main.dice_roller_control.roll_started.connect(func() -> void:
 		rolls[0] += 1
 		if not own and rolls[0] == 1:
-			_t.main.dice_roller_control.show_faces.call_deferred([1, 1, 6]))   # two of three models fall; counts as a roll too
+			RollLog.lay.call_deferred(_t.main, [1, 1, 6]))   # two of three models fall; counts as a roll too
 	_t.press(_runner, "End activation")
 	await _until("no Morale Test", func() -> bool: return rolls[0] == (1 if own else 3))
 	assert_int(_t.count("Runner takes 2 wounds from dangerous terrain")).override_failure_message(_said()).is_equal(0 if own else 1)

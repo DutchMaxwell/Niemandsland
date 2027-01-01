@@ -69,7 +69,7 @@ class FakeNet extends "res://scripts/network_manager.gd":
 	func broadcast_biome(_biome: String) -> void:
 		pass
 
-	func broadcast_table_settings(_settings: Dictionary) -> void:
+	func broadcast_table_settings(_settings: Dictionary, _target_peer: int = 0) -> void:
 		pass
 
 	func broadcast_peer_busy(busy: bool) -> void:
@@ -422,13 +422,19 @@ func test_third_person_join_and_returning_seat_3_skip_coop_ai_seat_during_guide(
 		done_btn.pressed.emit()
 		await E2EBoot.settle(get_tree(), 4)
 	# Host Done closes only host's own seat while partner seat 2 is connected; once partner seat 2
-	# also closes, watcher seat 4 does not block finishing the guide and casting host Ready.
-	assert_bool(_fake.is_local_ready()).override_failure_message(
-		"host Done alone must wait for connected partner seat 2 before finishing").is_false()
+	# also closes, watcher seat 4 does not block finishing the guide and starting the battle.
+	var phase_rpcs := func() -> Array:
+		return _fake.sent.filter(func(e: Dictionary) -> bool:
+			return str(e.get("m", "")) == "_rpc_set_game_phase" and e.get("a", []) == [OPRArmyManager.GamePhase.PLAYING])
+	assert_str(str(WayIn.deploy_fsm(_main).get("phase", ""))).override_failure_message(
+		"host Done alone must wait for connected partner seat 2 before finishing").is_equal("main")
+	assert_array(phase_rpcs.call()).is_empty()
 	assert_str(WayIn.close_seat(_main, 2)).is_empty()
 	await E2EBoot.settle(get_tree(), 4)
-	assert_bool(_fake.is_local_ready()).override_failure_message(
-		"closing both human seats after third person joined must cast host Ready cleanly without waiting on watcher").is_true()
+	assert_str(str(WayIn.deploy_fsm(_main).get("phase", ""))).override_failure_message(
+		"closing both human seats after third person joined must finish the guide cleanly without waiting on watcher").is_equal("done")
+	assert_array(phase_rpcs.call()).override_failure_message(
+		"closing both human seats after third person joined must start the battle cleanly without waiting on watcher").has_size(1)
 
 	# (b) Returning guest whose old token held seat 3 before co-op seated NACHTMAHR there:
 	# re-homed to a fresh slot (not 3), leaving NACHTMAHR on seat 3.
@@ -440,6 +446,7 @@ func test_third_person_join_and_returning_seat_3_skip_coop_ai_seat_during_guide(
 	assert_bool(_main.solo_ai_slots.has(3)).is_true()
 
 	# (c) Control: ordinary non-co-op room with AI on seat 2 STILL hands seat 2 to a joining human before the deployment.
+	_main.opr_army_manager.game_phase = OPRArmyManager.GamePhase.DEPLOYMENT
 	WayIn.set_deploy_fsm(_main, {})
 	_main.solo_coop_table = false
 	_main.solo_ai_slots = {2: true}

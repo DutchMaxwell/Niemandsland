@@ -7,6 +7,7 @@ const DropLanding := preload("res://test/support/drop_landing.gd")
 const SlicePin := preload("res://test/one_core/slice_pin.gd")
 const ParityTable := preload("res://test/parity/parity_table.gd")
 const E2EBoot := preload("res://test/e2e/e2e_boot.gd")
+const RulesRoomFacade := preload("res://test/support/rules_room_facade.gd")
 
 
 ## The REAL NetworkManager with its transport swapped out: `send_command` records instead of sending, so a
@@ -112,7 +113,7 @@ func _start_and_end(u: GameUnit) -> void:
 
 ## ---- Step 29 fix: an agreed online room has no solo controller before its first Activate ----
 
-## The room as the agreement leaves it (`_apply_rules_automatic_agreed`: Automatic, no AI seat) - and nobody builds the
+## The room as the agreement leaves it (`_apply_rules_state`: Automatic, no AI seat) - and nobody builds the
 ## solo controller (the other cases' `_room` does, as an attack or a round end would). The first Activate must still
 ## open a live session, and the unit's drag must lift.
 func test_the_first_activate_in_an_agreed_room_opens_a_session_and_the_drag_lifts() -> void:
@@ -120,7 +121,7 @@ func test_the_first_activate_in_an_agreed_room_opens_a_session_and_the_drag_lift
 	_net.army_manager = _main.opr_army_manager
 	_main.network_manager = _net
 	_main.radial_menu_controller.network_manager = _net
-	_main._apply_rules_automatic_agreed()
+	RulesRoomFacade.apply_state(_main, RulesAutomation.Level.AUTOMATIC, [1])
 	_main._apply_turn_token(1)
 	var u := _plain(1, "Rifles", 0.0)
 	_plain(2, "Guards", 18.0)

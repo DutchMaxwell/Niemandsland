@@ -9,6 +9,7 @@ extends RefCounted
 
 const E2EBoot := preload("res://test/e2e/e2e_boot.gd")
 const ParityTable := preload("res://test/parity/parity_table.gd")
+const RollLog := preload("res://test/support/roll_log_facade.gd")
 const INCH := 0.0254
 
 ## The receive doors main connects in _ready ([signal of the manager, main's handler]) that the O seat rewires.
@@ -18,6 +19,7 @@ const RECEIVE_DOORS := [["remote_activation_updated", "_on_remote_activation_upd
 	["remote_regiment_wounds_updated", "_on_remote_regiment_wounds_updated"],
 	["player_disconnected", "_on_player_left"], ["remote_spell_mods_updated", "_on_remote_spell_mods_updated"],
 	["remote_objective_owner_updated", "_on_remote_objective_owner_updated"], ["left_as_guest", "_on_left_as_guest"],
+	["seat_settled", "_on_room_seat_settled"],
 	["guest_deployed_unit", "_on_guest_deployed_unit"], ["remote_sort_table_received", "_on_remote_sort_table"]]
 
 ## Every epoch a feature test pinned through `need_epoch` (the shipped-epoch gate reads it).
@@ -53,6 +55,8 @@ class WireNet extends "res://scripts/network_manager.gd":
 	func get_my_player_slot() -> int:
 		return host_seat if is_host and my_slot == 1 else my_slot   # a case that sets it plays that seat's table
 	func seed_host_identity() -> void:
+		pass
+	func announce_version_to_host() -> void:   # asks the tree's multiplayer API, and this net stands outside the tree
 		pass
 	func push_roster_to_peer(_peer_id: int) -> void:   # all three ask the tree's multiplayer API, and this net stands outside the tree
 		pass
@@ -145,6 +149,8 @@ static func boot(suite: Node, seat: String, build_controller := true) -> Skirmis
 			# until the next suite overflows the stack.
 			t.net = suite.auto_free(WireNet.new())
 			t.net.is_host = true   # this table is the host, slot 1: it owns the turn token
+			t.net.token_to_slot = {"tok-1": 1}
+			t.net.peer_to_slot = {1: 1}
 			t.net.army_manager = t.main.opr_army_manager
 			t.main.network_manager = t.net
 			t.main.radial_menu_controller.network_manager = t.net
@@ -153,6 +159,7 @@ static func boot(suite: Node, seat: String, build_controller := true) -> Skirmis
 					t.net.connect(pair[0], Callable(t.main, pair[1]))
 			if build_controller:
 				SoloHarness.controller(t.main)
+			t.seed_room([1], RulesAutomation.Level.AUTOMATIC)
 			t.main._apply_turn_token(1)
 	SoloHarness.instant(t.main)
 	SoloHarness.fast(t.main)
@@ -312,7 +319,7 @@ static func seed_every_throw(main_node: Node) -> void:
 	var tray: DiceTray = main_node.dice_roller_control
 	tray.roll_started.connect(func() -> void:
 		if tray._rolling:
-			tray.show_faces.call_deferred(range(tray.dice_count).map(func(_i: int) -> int: return main_node._tray_rng.randi_range(1, 6))))
+			RollLog.lay.call_deferred(main_node, range(tray.dice_count).map(func(_i: int) -> int: return main_node._tray_rng.randi_range(1, 6))))
 
 
 ## The table size the setup screen hands `main` (feet), for suites that boot the main scene without a SkirmishTable.
@@ -578,11 +585,22 @@ func record_spell(gu: GameUnit, spell_name: String, effect: Dictionary) -> void:
 ## O seat: a human guest (peer 2) holds slot 2 - its units' owner choices go over the wire; `timeout_s` bounds the wait.
 func seat_guest(timeout_s: float) -> void:
 	net.human_slots = [2]
+	net.token_to_slot = {"tok-1": 1, "tok-2": 2}
 	net.peer_to_slot = {1: 1, 2: 2}
 	net.slot_to_peer = {1: 1, 2: 2}
 	net.connected_peers.assign([2])
 	net.table_number.open_room()
 	main._owner_requests_instance().timeout_s = timeout_s
+
+
+## This host's room holds the wishes of `seats` (their tokens), and the level is `level`.
+func seed_room(seats: Array, level := RulesAutomation.Level.AUTOMATIC) -> void:
+	main._rules_room.yes.clear()
+	for seat: int in seats:
+		var token := net.token_for_slot(seat)
+		if not token.is_empty():
+			main._rules_room.yes[token] = true
+	main.opr_army_manager.rules_automation = level
 
 
 ## The guest's link closes: the manager's own handler frees the seat and tells the table.
@@ -609,6 +627,11 @@ func real_net() -> Node:
 	return _real_net if _real_net != null else main.network_manager
 
 
+func use_wire_net_on_objects() -> void:
+	if is_instance_valid(main) and net != null:
+		main.object_manager._network_manager = net
+
+
 ## Restore a saved rules version after teardown(), never before: teardown writes back the version boot saw.
 func teardown() -> void:
 	# gdUnit frees a scene booted inside a test body before after_test: restore the static stores and
@@ -626,6 +649,7 @@ func teardown() -> void:
 	if alive and net != null:
 		main.network_manager = _real_net
 		main.radial_menu_controller.network_manager = _real_net
+		main.object_manager._network_manager = _real_net
 	net = null   # auto_free releases it
 	E2EBoot.free_stray_root_nodes(_tree, _root_before)
 	main = null

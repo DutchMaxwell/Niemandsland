@@ -9,6 +9,8 @@ const Import := preload("res://test/support/army_import_flow.gd")
 const ReplacedTable := preload("res://test/support/replaced_table_facade.gd")
 const PresenceFrames := preload("res://test/support/presence_frames.gd")
 const STOPPED := "The table was cleared. Import the army again."
+const SAVE := "user://a_save_by_hand_during_a_build.nml"
+const LOADING := "Wait for the table to finish loading."
 
 var _runner: GdUnitSceneRunner
 var _main: Node
@@ -80,6 +82,8 @@ func before_test() -> void:
 
 
 func after_test() -> void:
+	if FileAccess.file_exists(SAVE):
+		DirAccess.remove_absolute(ProjectSettings.globalize_path(SAVE))
 	_seat(_original)
 	Boot.free_stray_root_nodes(get_tree(), _before)
 	_main = null
@@ -112,6 +116,9 @@ func _net(host: bool, table: Node = _main) -> Seat:
 	net.table_number.take_over(["column", 1])
 	net.peer_to_slot[1] = 1
 	net.peer_to_slot[2] = 2
+	net.slot_to_peer[1] = 1
+	net.slot_to_peer[2] = 2
+	net.token_to_slot = {"tok-1": 1, "tok-2": 2}
 	if host:
 		net.connected_peers.append(2)
 	net.army_manager = table.opr_army_manager
@@ -164,6 +171,84 @@ func _column() -> OPRApiClient.OPRArmy:
 	)
 	army.player_id = 1
 	return army
+
+
+## `what` stands half built, or its models are still on their way. Returns what ends the build and
+## how many units and figures stand then.
+func _half_built(what: String) -> Array:
+	if what == "an army that arrives":
+		await _in_progress()
+		return [_wait_for_return, 12, 12]
+	if what == "an own list":
+		_accept(_column())
+		for i in 40:
+			if _main.opr_army_manager.model_to_unit.size() > 0:
+				break
+			await get_tree().process_frame
+		assert_int(_main.opr_army_manager.model_to_unit.size()).is_between(1, 11)
+		return [_wait_for_return, 12, 12]
+	var models := PendingModels.new()
+	_main.add_child(models)
+	_main.opr_army_manager.model_library = models
+	var props := {"player_id": 2, "name": "Late", "game_system": "gf", "faction_folder": "patrol"}
+	var figure := {"properties": {"player_id": 2}}
+	var unit := {"unit_id": "late", "unit_properties": props, "models": [figure, figure, figure]}
+	var band := 2 * OPRArmyManager.OPR_NET_ID_SLOT_STRIDE + 900
+	var objects := range(3).map(
+		func(i: int) -> Dictionary: return {
+			"type": "opr_unit", "game_unit_id": "late", "network_id": band + i, "model_index": i
+		}
+	)
+	var net: Node = _main.network_manager
+	net.sync_unit_created({"v": net.UNIT_CREATED_WIRE_VERSION, "unit": unit, "objects": objects})
+	await Boot.settle(get_tree(), 3)
+	assert_bool(models.waiting).override_failure_message("fixture: the unit waits for no model").is_true()
+	var lands := func() -> void:
+		models.downloaded.emit()
+		await _main.save_manager.restore_settled()
+	return [lands, 1, 3]
+
+
+func _toast() -> String:
+	var label := _main.get_node_or_null("UI/SoloActionToast") as Label
+	return label.text if label != null and label.visible else ""
+
+
+func _forget_toast() -> void:
+	var label := _main.get_node_or_null("UI/SoloActionToast") as Label
+	if label != null:
+		label.text = ""
+
+
+## A file written meanwhile would hold half of it. Save Game opens no window, and a name that was typed before the
+## build began is not written either: the older file of that name stays as it was. Once all stands, the save is whole.
+func test_a_save_by_hand_waits_until_the_build_is_done(what: String, test_parameters := [
+		["an own list"], ["an army that arrives"], ["one unit from another table"]]) -> void:
+	var older := FileAccess.open(SAVE, FileAccess.WRITE)
+	older.store_string("older")
+	older.close()
+	var dialog: SaveGameDialog = _main.save_game_dialog
+	var build: Array = await _half_built(what)
+	assert_bool(_main.save_manager.is_restore_in_flight()).is_true()
+
+	_main.save_game_btn.pressed.emit()
+	assert_array([dialog.visible, _toast()]).is_equal([false, LOADING])
+	_forget_toast()
+	dialog.file_selected.emit(SAVE)
+	assert_str(FileAccess.get_file_as_string(SAVE).left(40)).is_equal("older")
+	assert_str(_toast()).is_equal(LOADING)
+
+	await (build[0] as Callable).call()
+	_main.save_game_btn.pressed.emit()
+	assert_bool(dialog.visible).override_failure_message("no save after the build").is_true()
+	dialog.hide()
+	dialog.file_selected.emit(SAVE)
+	var saved: Variant = JSON.parse_string(FileAccess.get_file_as_string(SAVE))
+	var held: Dictionary = saved if saved is Dictionary else {}
+	var figures := (held.get("objects", []) as Array).filter(
+		func(o: Dictionary) -> bool: return o.get("type") == "opr_unit"
+	)
+	assert_array([held.get("game_units", []).size(), figures.size()]).is_equal([build[1], build[2]])
 
 
 func test_host_clear_stops_the_guest_import() -> void:
@@ -571,7 +656,6 @@ func _rejoin(host: Seat, guest: Seat) -> void:
 		host.connected_peers.append(2)
 	host.validated_peers[2] = true
 	host.slot_to_peer[2] = 2
-	host.token_to_slot["returning"] = 2
 	host.disconnect_guest(2)
 	_announce_return(host, guest)
 
@@ -588,7 +672,7 @@ func _announce_return(host: Seat, guest: Seat) -> void:
 		host,
 		{
 			"t": "rpc",
-			"p": {"m": "_rpc_announce_version", "a": [guest.get_game_version(), "returning"]}
+			"p": {"m": "_rpc_announce_version", "a": [guest.get_game_version(), "tok-2"]}
 		}
 	)
 	assert_bool(host.is_peer_validated(3)).is_true()
@@ -606,6 +690,19 @@ func _handover(host: Seat) -> Array:
 		if frame.target == 3 or name == "sync_table_settings":
 			messages.append(name)
 	return messages
+
+
+## The host's room is Automatic with both seats in its yes.
+func _agree(table_node: Node) -> void:
+	table_node._rules_room.yes.clear()
+	table_node._rules_room.yes["tok-1"] = true
+	table_node._rules_room.yes["tok-2"] = true
+	table_node._room_wants = [1, 2]
+	table_node.opr_army_manager.rules_automation = RulesAutomation.Level.AUTOMATIC
+
+
+func _rule_states(host: Seat) -> Array:
+	return host.wire.filter(func(f: Dictionary) -> bool: return f.t == "rules_state")
 
 
 ## A guest who came into a room without the host announces its version again when the host returns and can load the table.
@@ -637,7 +734,7 @@ func test_rejoin_during_guest_army_build_sends_the_agreement_after_the_snapshot(
 	table.object_manager._network_manager = host
 	var guest := _net(false)
 	_seat(guest)
-	table.opr_army_manager.rules_automation = RulesAutomation.Level.AUTOMATIC
+	_agree(table)
 	_main.opr_army_manager.rules_automation = RulesAutomation.Level.AUTOMATIC
 	var army := _column()
 	army.player_id = 2
@@ -663,12 +760,13 @@ func test_rejoin_during_guest_army_build_sends_the_agreement_after_the_snapshot(
 	assert_int(messages.find("sync_game_state")).is_zero()
 	assert_int(messages.find("sync_player_roster")).is_greater(0)
 	assert_int(messages.find("sync_table_settings")).is_greater(0)
-	assert_int(messages.count("restore_rules_automation")).is_equal(1)
-	assert_int(messages.find("restore_rules_automation")).is_greater(
-		messages.find("sync_table_settings")
-	)
+	var states := _rule_states(host)
+	assert_int(states.size()).is_greater(0)
+	assert_int(states.back().target).is_zero()
+	var names: Array = host.wire.map(func(f: Dictionary) -> String: return str(f.p.get("m", f.t)))
+	assert_int(names.rfind("rules_state")).is_greater(names.rfind("sync_table_settings"))
 	for frame in host.wire:
-		if frame.t in ["sync_game_state", "restore_rules_automation"]:
+		if frame.t in ["sync_game_state", "rules_state"]:
 			host.deliver(guest, frame)
 	await Boot.settle(get_tree(), 40)
 	for side in [table, _main]:
@@ -682,7 +780,7 @@ func test_guest_who_left_again_during_the_build_gets_no_handover() -> void:
 	var host := _net(true)
 	var guest := _net(false)
 	_seat(host)
-	_main.opr_army_manager.rules_automation = RulesAutomation.Level.AUTOMATIC
+	_agree(_main)
 	await _in_progress()
 	_rejoin(host, guest)
 	host.disconnect_guest(3)
@@ -691,19 +789,21 @@ func test_guest_who_left_again_during_the_build_gets_no_handover() -> void:
 	assert_array(_handover(host)).is_empty()
 
 
-func test_agreement_ended_during_the_build_is_not_restored() -> void:
+func test_manual_during_the_build_is_not_overwritten_by_the_rejoin() -> void:
 	var host := _net(true)
 	var guest := _net(false)
 	_seat(host)
-	_main.opr_army_manager.rules_automation = RulesAutomation.Level.AUTOMATIC
+	_agree(_main)
 	await _in_progress()
 	_rejoin(host, guest)
-	_main.opr_army_manager.rules_automation = RulesAutomation.Level.MANUAL
+	host.command_received.emit("rules_wish", {"on": false}, 3)
 	await _wait_for_return()
 	await Boot.settle(get_tree(), 2)
 	var messages := _handover(host)
 	assert_int(messages.count("sync_game_state")).is_equal(1)
 	assert_int(messages.count("restore_rules_automation")).is_zero()
+	assert_int(_main.opr_army_manager.rules_automation).is_equal(RulesAutomation.Level.MANUAL)
+	assert_int(_rule_states(host).back().p.level).is_equal(RulesAutomation.Level.MANUAL)
 
 
 func test_complete_guest_army_survives_a_host_disconnect_between_models() -> void:
@@ -883,7 +983,7 @@ func test_two_rejoins_on_the_same_peer_during_the_build_get_one_handover() -> vo
 	var host := _net(true)
 	var guest := _net(false)
 	_seat(host)
-	_main.opr_army_manager.rules_automation = RulesAutomation.Level.AUTOMATIC
+	_agree(_main)
 	await _in_progress()
 	_rejoin(host, guest)
 	host.disconnect_guest(3)
@@ -892,7 +992,8 @@ func test_two_rejoins_on_the_same_peer_during_the_build_get_one_handover() -> vo
 	await Boot.settle(get_tree(), 2)
 	var messages := _handover(host)
 	assert_int(messages.count("sync_game_state")).is_equal(1)
-	assert_int(messages.count("restore_rules_automation")).is_equal(1)
+	assert_int(messages.count("restore_rules_automation")).is_zero()
+	assert_int(_rule_states(host).back().p.level).is_equal(RulesAutomation.Level.AUTOMATIC)
 
 
 func test_recovery_and_rejoin_share_one_reply(
@@ -900,7 +1001,7 @@ func test_recovery_and_rejoin_share_one_reply(
 	var host := _net(true)
 	var guest := _net(false)
 	_seat(host)
-	_main.opr_army_manager.rules_automation = RulesAutomation.Level.AUTOMATIC
+	_agree(_main)
 	await _in_progress()
 	if first == "recovery":
 		host.validated_peers[3] = true
@@ -920,8 +1021,8 @@ func test_recovery_and_rejoin_share_one_reply(
 		assert_array(messages).is_empty()
 		return
 	assert_int(messages.count("sync_game_state")).is_equal(1)
-	assert_int(messages.count("restore_rules_automation")).is_equal(1)
-	assert_int(messages.rfind("sync_game_state")).is_less(messages.find("restore_rules_automation"))
+	assert_int(messages.count("restore_rules_automation")).is_zero()
+	assert_int(_rule_states(host).size()).is_greater(0)
 
 
 func test_a_returning_player_is_busy_until_the_last_model_stands(
@@ -1029,18 +1130,22 @@ func test_a_copy_for_a_seated_guest_keeps_the_agreement(
 	for side in [table, _main]:
 		side.opr_army_manager.rules_automation = RulesAutomation.Level.AUTOMATIC
 	if newcomer:
+		table._rules_room.yes.clear()
+		table._rules_room.yes["tok-1"] = true
+		table._room_wants = [1]
 		host.peer_version_validated.emit(2)
 	else:
+		_agree(table)
 		guest.deliver(host, {"t": "request_game_state", "p": {}})
+	await Boot.settle(get_tree(), 10)
 	var reply := []
 	for frame in host.wire:
-		if frame.t in ["sync_game_state", "restore_rules_automation"]:
+		if frame.t in ["sync_game_state", "rules_state"]:
 			reply.append(frame.t)
 			host.deliver(guest, frame)
-	var expected := ["sync_game_state"]
-	if not newcomer:
-		expected.append("restore_rules_automation")
-	assert_array(reply).is_equal(expected)
+	assert_int(reply.count("sync_game_state")).is_equal(1)
+	assert_int(reply.count("rules_state")).is_greater(0)
+	assert_array(host.wire.filter(func(f: Dictionary) -> bool: return f.t == "restore_rules_automation")).is_empty()
 	await Boot.settle(get_tree(), 10)
 	for side in [table, _main]:
 		assert_bool(side.save_manager.is_restore_in_flight()).is_false()

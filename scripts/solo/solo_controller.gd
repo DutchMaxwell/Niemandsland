@@ -832,12 +832,12 @@ func eligible_ai_units() -> Array:
 	return eligible_units_for(ai_slot)
 
 
-## Eligible (alive, not-yet-activated) units of any player slot — the round-over check reads both sides.
-func eligible_units_for(slot: int) -> Array:
+## Eligible (alive, not-yet-activated) units of any player slot — the round-over check reads both sides. `allies`: of its whole side.
+func eligible_units_for(slot: int, allies := false) -> Array:
 	var out: Array = []
 	if army_manager == null:
 		return out
-	var units := army_manager.get_game_units_for_player(slot)
+	var units: Array = _side_units(slot) if allies else army_manager.get_game_units_for_player(slot)
 	var batch := CoreActivation.activation_pool(army_manager, units)
 	if batch.ok:
 		return Array(batch.ids).map(army_manager.get_game_unit_by_id)
@@ -1066,7 +1066,7 @@ func coordinate_candidates(bearer: GameUnit) -> Array:
 	if bearer == null or army_manager == null:
 		return []
 	var slot := int(bearer.unit_properties.get("player_id", 0))
-	var pool := eligible_units_for(slot).filter(func(u: GameUnit) -> bool:
+	var pool := eligible_units_for(slot, true).filter(func(u: GameUnit) -> bool:   # the turn is the side's: an ally's unit is a friend too
 		var host := u.get_attached_to() as GameUnit
 		return not off_field(u) and (host == null or not unit_in_reserve(host)))
 	var gaps := PackedFloat64Array()
@@ -1109,7 +1109,7 @@ func coordinate_candidate(bearer: GameUnit, cands: Array = coordinate_candidates
 
 ## Reserve the chosen receiver from the original offer. A forced AI pick bypasses the
 ## section draw and consumes no RNG. A human holds the reply until the receiver acts.
-func coordinate_hand_off(offered: Array, unit: GameUnit, ai: bool) -> Dictionary:
+func coordinate_hand_off(bearer: GameUnit, offered: Array, unit: GameUnit, ai: bool) -> Dictionary:
 	var ids := PackedInt64Array()
 	for candidate: GameUnit in offered:
 		ids.append(candidate.get_instance_id())
@@ -1120,10 +1120,14 @@ func coordinate_hand_off(offered: Array, unit: GameUnit, ai: bool) -> Dictionary
 	if reservation.hold != 0:
 		reservation.hold = taker.get_instance_id()
 	if reservation.via_coordinate:
-		if ai or (is_ai_seat.is_valid() and is_ai_seat.call(ai_slot)):
+		# Two human opponents send the pick to the host for validation. Against the computer the host alone tells the others: a guest's
+		# word on the pick the host has just agreed to could come after Next Round, and nobody would take that mark away.
+		var guest: bool = network_manager != null and network_manager.follows_a_host()
+		if not guest and (ai or (is_ai_seat.is_valid() and is_ai_seat.call(ai_slot))):
+			_sync_unit_latch(taker, "coordinate_bearer", bearer.unit_id)   # ahead of the mark: no save holds a mark without it
 			_sync_unit_latch(taker, "activated_via_coordinate", true)
 		else:
-			# Two human opponents send the pick to the host for validation.
+			taker.unit_properties["coordinate_bearer"] = bearer.unit_id
 			taker.mark_activated_via_coordinate()
 	if reservation.forced != 0:
 		_peeked_unit = instance_from_id(reservation.forced) as GameUnit
@@ -5012,9 +5016,10 @@ func _plan_member_cast(unit: GameUnit, member: GameUnit, hold_out: Array = []) -
 ## ALL legal target units of a spell from an arbitrary caster side (spell wave F2: the human
 ## cast flow highlights these and lets the PLAYER choose; the AI path ranks them by EV below).
 ## own_slot/other_slot define the perspective — side "friendly" draws from own_slot.
-func spell_candidates(unit: GameUnit, entry: Dictionary, own_slot: int, other_slot: int) -> Array:
+func spell_candidates(unit: GameUnit, entry: Dictionary, own_slot: int, other_slot: int, member: GameUnit = null, chosen := -1) -> Array:
 	if is_passenger(unit):
 		return []
+	var casting := member if member != null else unit
 	var friendly := str(entry.get("target", {}).get("side", "enemy")) == "friendly"
 	# Roster order: the caster's side, then the pool. Every friendly Spell Conduit bearer (army book)
 	# carries its own reach as conduit_in; the core picks the origins and walks the targets.
@@ -5032,6 +5037,16 @@ func spell_candidates(unit: GameUnit, entry: Dictionary, own_slot: int, other_sl
 			"bases": CoreActivation._contact_rows(u, {}), "alive": not u.is_destroyed(),
 			"reserve": off_field(u), "attached": u.is_attached(), "shaken": u.is_shaken,
 			"of": (u.get_attached_to() if u.is_attached() else u).get_instance_id()}
+		if u == unit and casting.caster_group_eligible():
+			var bearer := CasterGroupPick.bearer_view(u, chosen)
+			if bearer != null:
+				row.source = bearer
+				row.origin = CoreActivation._contact_rows(bearer, {})
+		elif u == unit and AiActRecorder.rules_epoch >= AiActRecorder.EPOCH_CASTER_GROUP \
+				and casting != unit and casting.get_attached_to() == unit:
+			# Old table fault: the joined Hero's target list used the squad's bases; the core measures from him.
+			row.source = casting
+			row.origin = CoreActivation._contact_rows(casting, {})
 		if AuraPicks.has_rule(u, "Spell Conduit") or not RulesRegistry.unit_rules_of_primitive(u, "Spell Conduit").is_empty():
 			var origin := AuraPicks.origin(u, "Spell Conduit")
 			if u != unit and origin != u:
@@ -5064,7 +5079,7 @@ func _spell_targets(unit: GameUnit, member: GameUnit, entry: Dictionary, graded:
 		fields = SpellsRegistry.effect_fields(entry["name"], effect)
 		if not fields.is_empty():
 			fields["duration"] = spell_duration(army_manager, member, entry["name"], effect)["duration"]
-	for cu in spell_candidates(unit, entry, ai_slot, human_slot):
+	for cu in spell_candidates(unit, entry, ai_slot, human_slot, member):
 		if not fields.is_empty() and _already_active(cu, fields):
 			if not unchanged.has(entry["name"]):
 				unchanged.append(entry["name"])
@@ -7835,20 +7850,20 @@ func _deploy_block_of(unit: GameUnit) -> Variant:
 
 
 ## Land a placed unit on the core's model rows (host first, then joined heroes); a regiment reforms as its tray, turned
-## to the core's `yaw` when it deploys as one block.
-func _land_core_models(unit: GameUnit, spot: Vector2, models: PackedVector2Array, yaw := NAN) -> void:
+## to the core's `yaw` when it deploys as one block. `leg`: "arrival" from reserve.
+func _land_core_models(unit: GameUnit, spot: Vector2, models: PackedVector2Array, yaw := NAN, leg := "deploy") -> void:
 	var alive: Array = _deploy_models(unit)
 	if _is_regiment(unit) or models.size() != alive.size():
 		if _is_regiment(unit) and not is_nan(yaw):
 			(army_manager.regiments[unit.unit_id] as Regiment).tray.global_rotation.y = yaw
-		_place_unit_at(unit, spot, "deploy")
+		_place_unit_at(unit, spot, leg)
 		return
 	for i in range(alive.size()):
 		var node: Node3D = (alive[i] as ModelInstance).node
 		if node != null and is_instance_valid(node):
 			node.global_position = Vector3(models[i].x, node.global_position.y, models[i].y)
 	_broadcast_positions(unit)
-	face_nearest_enemy(unit, null, true)
+	face_nearest_enemy(unit, null, leg != "arrival")
 
 
 var deploy_settle_held := 0   # units the finish held this game (none since the core settles every form), left as placed
@@ -8705,9 +8720,9 @@ func _try_place_reserve_unit(unit: GameUnit, arrival_zone: Rect2, occupied: Arra
 		"mission_arrival": _mission_arrival,
 		"arrival_rings": rings,
 		"special_rules": unit.get_special_rules(),
-		"model_count": models.size(),
+		"model_count": models.size(), "models": _deploy_base_rows(models),
 		"base_r": _deploy_base_radius(models),
-		"regiment": _is_regiment(unit),
+		"regiment": _is_regiment(unit), "block": _deploy_block_of(unit),
 		"system": RulesRegistry.system_of_unit(unit),
 		"rules_epoch": AiActRecorder.rules_epoch,
 		"terrain": AiActRecorder._terrain_line(terrain_type_at),
@@ -8719,7 +8734,7 @@ func _try_place_reserve_unit(unit: GameUnit, arrival_zone: Rect2, occupied: Arra
 	var radius: float = float(res["radius"])
 	var positions: PackedVector2Array = res["positions"]
 	var beacon_idx: int = int(res.get("beacon_index", -1))
-	_finish_reserve_arrival(unit, spot, occupied, radius, round_no, positions)
+	_finish_reserve_arrival(unit, spot, occupied, radius, round_no, positions, float(res.get("yaw", NAN)))
 	if beacon_idx >= 0 and beacon_idx < beacons.size():
 		var bd := beacons[beacon_idx] as Dictionary
 		var brad := float(bd["radius_m"])
@@ -8774,18 +8789,13 @@ func _repel_ambush_note(unit: GameUnit, enemy_positions: Array) -> String:
 ## (activatable this round — arriving from Ambush is DEPLOYMENT, not an activation) and stamp the
 ## arrival round (no seizing/contesting this round). Re-Deployment's return date is spent here.
 func _finish_reserve_arrival(unit: GameUnit, spot: Vector2, occupied: Array, radius: float, round_no: int,
-		positions: PackedVector2Array = PackedVector2Array()) -> void:
-	if not positions.is_empty() and not _is_regiment(unit):
-		var alive: Array = _deploy_models(unit)
-		for i in range(mini(alive.size(), positions.size())):
-			var node: Node3D = (alive[i] as ModelInstance).node
-			if node != null and is_instance_valid(node):
-				node.global_position = Vector3(positions[i].x, node.global_position.y, positions[i].y)
-		_broadcast_positions(unit)
-		face_nearest_enemy(unit)
-	else:
-		_place_unit_at(unit, spot, "arrival")
-	occupied.append({"pos": spot, "radius": radius})
+		positions: PackedVector2Array = PackedVector2Array(), yaw := NAN) -> void:
+	_land_core_models(unit, spot, positions, yaw, "arrival")
+	var ranked: Array = [] if is_nan(yaw) else _deploy_models(unit)
+	for i in ranked.size():   # a block: base by base, each at its own size, as the board is read anew (`occupied_from_live_bases`)
+		occupied.append({"pos": positions[i], "radius": model_base_radius_m(ranked[i]) + 0.005})
+	if ranked.is_empty():
+		occupied.append({"pos": spot, "radius": radius})
 	AuraPicks.settle()   # a fallen aura's picks are decided while this one is still off the table
 	unit.unit_properties["ambush_reserve"] = false
 	# MP (online co-op): the table that ends the round, or runs the unit's next attack, is not always the one that closed the

@@ -1207,6 +1207,7 @@ fn build_call(&self, delta_world: V3, reach_in: f64, avoid_diff: bool, avoid_dan
             ledges,
             climb_cost: rule_on(self.rules_epoch, EPOCH_74_CLIMB_COST),
             exact_ways: rule_on(self.rules_epoch, crate::acts::EPOCH_199_MARK_GRANTS),
+            whole_order: rule_on(self.rules_epoch, crate::acts::PENDING_EPOCH_WHOLE_ORDER),
         },
         planned: Vec::new(),
         trails: Vec::new(),

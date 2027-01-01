@@ -22,6 +22,9 @@ var _commit: Callable
 var _cancel: Callable
 var _rot := 0.0
 var _cursor := Vector3.ZERO
+static var begun := 0   # how many placements this table has opened: a newer one ends an older one that asks for it
+## Does the table still stand as it stood when this placement was opened? Asked in every frame and at the click; "no" ends it like Esc.
+var still_stands := func() -> bool: return true
 var _discs: Array = []
 var _zone_visuals: Array = []   # ring/strip meshes — visual only, not touched by _refresh()
 
@@ -94,12 +97,15 @@ static func validate(shape: Array, at: Vector3, rot: float, zone: Dictionary,
 
 func begin(shape: Array, zone: Dictionary, blockers: Array, bounds: Rect2,
 		commit: Callable, cancel: Callable) -> void:
+	child_entered_tree.connect(PhotoView.mark)
+	add_to_group(&"placement")   # it ends with the table it belongs to
 	_shape = shape
 	_zone = zone
 	_blockers = blockers
 	_bounds = bounds
 	_commit = commit
 	_cancel = cancel
+	begun += 1
 	match String(_zone.get("kind", "")):
 		"circle":
 			_cursor = _zone["c"] as Vector3
@@ -184,16 +190,24 @@ func placement_positions() -> Array:
 	return out
 
 
+func _process(_delta: float) -> void:
+	if not still_stands.call():
+		cancel()
+
+
+## Goes to the point of the table under `at` on the screen, as the view is now. False when there is none: the sky.
+func _aim(at: Vector2) -> bool:
+	var cam := get_viewport().get_camera_3d()
+	var hit: Variant = null if cam == null else Plane(Vector3.UP, 0.0).intersects_ray(cam.project_ray_origin(at), cam.project_ray_normal(at))
+	if hit != null:
+		_cursor = hit
+		_refresh()
+	return hit != null
+
+
 func _unhandled_input(event: InputEvent) -> void:
 	if event is InputEventMouseMotion:
-		var cam := get_viewport().get_camera_3d()
-		if cam != null:
-			var hit = Plane(Vector3.UP, 0.0).intersects_ray(
-				cam.project_ray_origin((event as InputEventMouseMotion).position),
-				cam.project_ray_normal((event as InputEventMouseMotion).position))
-			if hit != null:
-				_cursor = hit
-				_refresh()
+		_aim((event as InputEventMouseMotion).position)
 		return
 	if event is InputEventKey and (event as InputEventKey).pressed:
 		var key := event as InputEventKey
@@ -207,9 +221,12 @@ func _unhandled_input(event: InputEvent) -> void:
 		return
 	if event is InputEventMouseButton and (event as InputEventMouseButton).pressed:
 		var mb := event as InputEventMouseButton
-		if mb.button_index == MOUSE_BUTTON_LEFT and is_valid_now():
-			_finish(true)
-			get_viewport().set_input_as_handled()
+		if mb.button_index == MOUSE_BUTTON_LEFT:
+			var aimed := _aim(mb.position)   # the view may have moved under a resting mouse
+			var stands: bool = still_stands.call()
+			if not stands or aimed and is_valid_now():
+				_finish(stands)
+			get_viewport().set_input_as_handled()   # a click on red or into the sky picks nothing behind it
 		elif mb.button_index == MOUSE_BUTTON_RIGHT:
 			_finish(false)
 			get_viewport().set_input_as_handled()

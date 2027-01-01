@@ -15,6 +15,7 @@ const ParityTable := preload("res://test/parity/parity_table.gd")
 const Harness := preload("res://test/one_core/golden_witness_harness.gd")
 const ShowFacade := preload("res://test/support/cast_show_facade.gd")
 const ReplacedTableFacade := preload("res://test/support/replaced_table_facade.gd")
+const RollLog := preload("res://test/support/roll_log_facade.gd")
 const SEER := {
 	"key": "seer",
 	"player": 1,
@@ -1432,7 +1433,7 @@ func _lay_throws(throws_faces: Array) -> void:
 		if is_instance_valid(tray):
 			var faces: Array = throws_faces[mini(throws[0], throws_faces.size()) - 1]
 			laying[0] = true
-			tray.show_faces(faces)
+			RollLog.lay(_main, faces)
 			laying[0] = false)
 
 

@@ -269,6 +269,7 @@ func _build_avatar() -> void:
 	_mesh_instances.clear()
 	for node in find_children("*", "MeshInstance3D", true, false):
 		_mesh_instances.append(node)
+	PhotoView.mark_tree(self)
 
 	# Randomize first blink interval
 	_next_blink_at = randf_range(BLINK_MIN_INTERVAL, BLINK_MAX_INTERVAL)

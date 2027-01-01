@@ -5,6 +5,22 @@ extends RefCounted
 ## The host sends the number with every full table and every clear, a guest keeps the last one it took over.
 
 const IDENTITY_BYTES := 8
+## What a Sort Table leaves as it is: only this still counts when a player wrote it before they saw the sort. All else is dropped (`overtaken`), a
+## name nobody has listed too. A sort is the host's word, so what the host sends is never late.
+const PASSES_A_SORT: PackedStringArray = [
+	"sync_sort_table", "request_cancelled", "sync_log_event", "sync_move_log", "sync_dice_roll", "sync_dice_composition", "sync_dice_color_tag",
+	"pin_ruler_networked", "clear_ruler_networked", "clear_rulers_by_owner_networked", "clear_all_rulers_networked",
+	# Terrain and other pieces; one that belongs to a unit stays at home (`NetworkManager._overtaken`).
+	"move_object_networked", "move_objects_batch_networked", "rotate_object_networked", "rotate_objects_batch_networked",
+	"spawn_object_networked", "spawn_object_data_networked", "sync_object_visibility", "sync_object_lock", "sync_table_settings",
+	"sync_objective_owner", "objective_edit", "objective_capture", "sync_token_define", "sync_token_edit",
+	# Who plays: an army on its way, a unit that is new or gone for good, in reserve or not, and what a sort leaves on it. Their
+	# handlers drop the rest of such a word (`NetworkManager.before_the_sort`).
+	"sync_army_header", "sync_army_unit", "sync_army_complete", "sync_unit_created", "sync_unit_delete", "sync_unit_visible",
+	"sync_unit_property",
+	# The round, the side on turn, the deployment and what the players vote on.
+	"sync_round_advance", "sync_turn_state", "_rpc_report_ready", "request_roll_off", "redeploy_step", "aura_ready", "aura_picks", "ask_ai_seat",
+	"propose_new_board", "answer_new_board"]
 
 ## How many Sort Tables this table has seen, its own included; the next table of the room starts at 0. Every message for a table carries it
 ## (`stamp`), so a message says itself whether its sender knew of the last sort. A guest takes over the host's with the full table.
@@ -72,6 +88,11 @@ func place_of(number: Array) -> int:
 	if number.size() != 2 or (known() and number[0] != _room):
 		return -1
 	return 1 if not known() or number[1] > _count else -1
+
+
+## Whether `what`, written with this number for this table, is lost to a Sort Table that its sender had not seen.
+func overtaken(number: Array, what: String) -> bool:
+	return (int(number[2]) if number.size() > 2 else 0) < sorts and not PASSES_A_SORT.has(what)
 
 
 ## A guest takes over the number that came with the host's table or clear. True when it names another table than the one

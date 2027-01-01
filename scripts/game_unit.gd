@@ -34,6 +34,40 @@ var models: Array[ModelInstance] = []
 ## }
 var unit_properties: Dictionary = {}
 
+## The marks of the round among them: what the unit has done, or what has been rolled or picked for it, in the round they name. They cross
+## the wire (`NetworkManager.is_syncable_unit_property`), and Sort Table wipes them.
+const ROUND_MARKS: PackedStringArray = [
+	"ambush_arrived_round",         # the round a unit arrived from Ambush / Reinforcement (int): the seize lock and the arrival bonuses read it
+	"moved_round",                  # the round the unit last moved (int): Entrenched / Artillery read the TARGET's stamp
+	"act_moved_round",              # the round the unit last moved in its OWN activation (int): the 3.6.1 not-moved rules read it
+	"ravage_round", "regenerative_strength_round", "mind_control_moved_round", "dash_round", "delayed_action_round",   # the round of its last use (int; once per round)
+	"reckless_ap_round", "reckless_backfire_round",   # Reckless Piercing: the round its weapons carry AP(+1), and the round enemies carry AP(+1) against it (int)
+	"retreating_strike_round",      # The round this unit spent Retreating Strike (int)
+	"hit_and_run_round", "strafe_round", "shot_round", "fought_round",
+	"fired_round",                  # the round in which this member of a joined unit fired (int): his own step after a shot
+	"coordinate_bearer",            # the unit_id of the unit that handed on: its undo takes the mark back, after a load or a rejoin too
+	"activated_via_coordinate", "disembarked_round", "exit_move_round", "reanimated_round", "activation_started_round",
+	"morale_owed",                  # [round, models, wounds, seat] before the first wounds of `seat`'s open action (CoreActivation.settle_cut)
+	"spawn_offered_round", "versatile_pick", "versatile_pick_round",
+	"spotted_round", "vs_mark_round", "piercing_spot_round", "reckless_rolled_round",
+	"start_landing",                # an Ethereal landing as the activation began, {round, from: [x, z], to: [x, z], who: [unit id]}: the two ends of its jump, in metres; who = which of a joined unit
+	"bounding_roll",                # {round, in, rule}: the inches rolled at the unit's activation start this round (in: a number, or {unit id: inches})
+	"dangerous_morale_pending",     # M16: {round, before: [alive, wounds], own} for the deferred Dangerous-wound morale
+	"dangerous_morale_taken",       # M16: the round the activation's final Dangerous-wound morale was taken (int)
+	"reinforcement_due_round",      # the round a sacrificed unit's copy is due (int; null = kept)
+]
+## What Sort Table leaves on a unit: its army list, and what its player chose in the deployment, for nobody asks for that again. Every other mark
+## belongs to the battle and goes (`reset_to_import_state`), also one that is new and that nobody has listed.
+const KEPT_BY_A_SORT: PackedStringArray = [
+	"name", "custom_name", "display_suffix", "lesson_tag", "size", "quality", "defense", "cost", "special_rules", "rule_descriptions", "item_grants",
+	"mount_name", "game_system", "faction_folder", "regiment_mode", "frontage", "player_id", "attached_heroes", "attached_to",
+	"base_size_round", "base_size_square", "base_is_oval", "base_is_square", "base_width_mm", "base_depth_mm", "base_from_tough", "base_stock_tough",
+	"origin", "origin_round", "recycled",   # a unit that a rule has made
+	"command_picks", "aura_picks", "aura_picks_fixed", "aura_granted",
+	"ambush_reserve", "mission_reserve", "vanguard_from",
+]
+const SPELL_GRANT := " (spell)"   # behind a rule that a spell lends the unit, among its `special_rules`
+
 # ===== Activation State =====
 
 ## Whether this unit has activated this round
@@ -359,6 +393,11 @@ func reset_activation() -> void:
 	unit_properties.erase("activated_via_coordinate")
 
 
+## Whether a rule put this unit on the table during the battle (Reinforcement, Split, Spawn, the copy of a mission): it stands in no army list.
+func made_by_a_rule() -> bool:
+	return str(unit_properties.get("origin", "")) != ""
+
+
 ## Resets unit status, wounds, markers and model visibility to import state.
 ## Used by Sort Table. Note: model positions/rotations are NOT changed here -
 ## the caller animates models back to their import positions (see
@@ -369,10 +408,14 @@ func reset_to_import_state() -> void:
 	is_fatigued = false
 	is_shaken = false
 	activation_round = 0
-	unit_properties.erase("activated_via_coordinate")
-
-	# Reset caster points
-	reset_caster_points()
+	if unit_properties.get("ambush_redeploy_used", false):
+		unit_properties.erase("ambush_reserve")   # the rule took it off the table in the battle, its player did not in the deployment
+	for mark: String in unit_properties.keys():
+		if not KEPT_BY_A_SORT.has(mark):
+			unit_properties.erase(mark)
+	for mark: StringName in get_meta_list():
+		remove_meta(mark)   # what the battle wrote on the object itself; no save keeps it either
+	unit_properties["special_rules"] = get_special_rules().filter(func(rule: Variant) -> bool: return not str(rule).ends_with(SPELL_GRANT))
 
 	# Reset each model
 	for model in models:
@@ -386,6 +429,7 @@ func reset_to_import_state() -> void:
 		if model.node and is_instance_valid(model.node):
 			model.node.visible = true
 			model.node.set_meta("deleted", false)
+	initialize_caster_points()   # last, and as at the import: a Caster Group's income counts its living models
 
 
 # ===== Caster Points Methods =====

@@ -29,6 +29,7 @@ var _tilt_pending := false
 var _is_rotating: bool = false
 var _is_panning: bool = false
 var _last_mouse_pos: Vector2 = Vector2.ZERO
+var _photo := false
 
 ## Cinematic depth of field ("tilt-shift"): production counterpart of the reference
 ## scene's zoom-driven DOF. On every preset the whole table is sharp while zoomed out;
@@ -190,6 +191,7 @@ func end_away() -> void:
 ## PRESS half is consumed, the release still arrives here. Since the branches below zoom on both
 ## halves, dropping this guard would zoom the camera half a notch per tick while scrolling a menu.
 func _is_mouse_over_scrollable_ui() -> bool:
+	if _photo: return false
 	var mouse_pos = get_viewport().get_mouse_position()
 
 	# Find the UI layer and check for visible scroll containers
@@ -277,6 +279,11 @@ func _input(event: InputEvent) -> void:
 		_rotate_camera(motion_event.relative)
 	else:
 		_pan_camera(motion_event.relative)
+
+
+func release_held_buttons() -> void:
+	_is_rotating = false
+	_is_panning = false
 
 
 func _rotate_camera(delta: Vector2) -> void:

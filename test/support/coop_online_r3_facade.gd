@@ -29,10 +29,11 @@ static func wire_net_signals(main: Node, net: Node) -> void:
 	net.player_disconnected.connect(main._on_player_left)
 	net.command_received.connect(main._on_network_command)
 	net.session_busy_changed.connect(main._on_session_busy_changed)
+	net.remote_sort_table_received.connect(main._on_remote_sort_table)
 	net.remote_army_header_received.connect(main._on_remote_army_header)
 	net.remote_army_unit_received.connect(main._on_remote_army_unit)
 	net.remote_army_complete_received.connect(main._on_remote_army_complete)
-	for sig in [&"remote_table_clearing", &"remote_table_cleared"]:
+	for sig in [&"remote_table_clearing", &"remote_table_cleared", &"remote_table_settings_changed"]:
 		for conn in main.network_manager.get_signal_connection_list(sig):
 			if not net.is_connected(sig, conn.callable):
 				net.connect(sig, conn.callable)
@@ -323,6 +324,10 @@ static func try_close_stage(main: Node) -> void:
 		main.call("_coop_try_close_stage")
 
 
+static func close_all_seats(main: Node) -> String:
+	return str(main.call("_coop_close_all_seats")) if main.has_method("_coop_close_all_seats") else ""
+
+
 static func attach_relay_peer(main: Node, net: Node, known_peers: Dictionary) -> RelayMultiplayerPeer:
 	var relay := RelayMultiplayerPeer.new()
 	relay._known_peers = known_peers.duplicate()
@@ -357,3 +362,87 @@ static func cancel_local_drag(main: Node) -> void:
 		if is_instance_valid(obj):
 			(obj as Node3D).global_position = main.object_manager._drag_start_positions[obj]
 	main.object_manager._reset_drag_state()
+
+
+static func deploy_done_tail(main: Node) -> void:
+	main.call("_solo_deploy_done_tail")
+
+
+static func press_deploy(main: Node) -> void:
+	main.call("_on_solo_deploy_pressed")
+
+
+static func start_roll_off(main: Node) -> void:
+	main.call("_solo_deploy_roll_off")
+
+
+static func set_paced_fast(main: Node) -> void:
+	main.set("_solo_batch", false)
+	main.set("_solo_fast", true)
+
+
+static func delete_unit(main: Node, gu: GameUnit) -> void:
+	for m in gu.models:
+		(m as ModelInstance).is_alive = false
+	main.call("_on_unit_deleted", gu)
+
+
+static func set_pending_advance(main: Node, kind: String) -> void:
+	main._solo_deploy_fsm["pending_advance"] = kind
+
+
+static func set_host_seat_away(net: Node, seat: int) -> void:
+	net.seats_away[seat] = Time.get_ticks_msec()
+
+
+static func restore_remote_previews(main: Node, owner_peer: int = -1) -> void:
+	main.object_manager.restore_remote_previews(owner_peer)
+
+
+static func apply_room_state(main: Node, state: Dictionary) -> void:
+	main.call("_apply_coop_room_state", state)
+
+
+static func build_room_state(main: Node) -> Dictionary:
+	return main.call("_build_coop_room_state")
+
+
+static func disembark_unit(main: Node, gu: GameUnit) -> void:
+	main.radial_menu_controller.call("_disembark_unit", gu)
+
+
+static func swap_net(main: Node, net: Node) -> void:
+	net.army_manager = main.opr_army_manager
+	wire_net_signals(main, net)
+	main.network_manager = net
+	main.radial_menu_controller.network_manager = net
+	main.object_manager._network_manager = net
+
+
+static func restore_net(main: Node, real_net: Node) -> void:
+	main.network_manager = real_net
+	main.radial_menu_controller.network_manager = real_net
+	main.object_manager._network_manager = real_net
+
+
+static func start_drag_and_preview(main: Node, node: Node3D, lifted_pos: Vector3) -> void:
+	var om: Node = main.object_manager
+	om._selected_objects.assign([node])
+	om._is_dragging = true
+	om._drag_start_positions = {node: node.global_position}
+	om._drag_start_rotations = {node: node.rotation.y}
+	om._drag_anchor_object = node
+	om._drag_anchor_position = node.global_position
+	om._drag_was_networked = true
+	node.global_position = lifted_pos
+	main.network_manager.broadcast_move_preview_batch([int(node.get_meta("network_id")), lifted_pos.x, lifted_pos.y, lifted_pos.z])
+
+
+static func end_drag(main: Node, cancel: bool, drop_pos := Vector3.ZERO) -> void:
+	var om: Node = main.object_manager
+	if cancel:
+		om.call("_cancel_drag")
+		return
+	var node: Node3D = om._drag_anchor_object
+	node.global_position = drop_pos
+	om.call("_stop_dragging")

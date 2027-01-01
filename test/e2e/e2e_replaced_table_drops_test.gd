@@ -26,6 +26,8 @@ func after_test() -> void:
 ## A table of Mine (player 1) and Foe (player 2) 8 in apart, saved to SAVE.
 func _table(seat: String) -> void:
 	_t = await SkirmishTable.boot(self, seat)
+	if seat == "O":
+		_t.seed_room([], RulesAutomation.Level.AUTOMATIC)
 	_t.unit("gf", 2, "Foe", 1, 12, 8.0, 0.0, BLADE)
 	_t.unit("gf", 1, "Mine", 1, 12, 0.0, 0.0, BLADE)
 	for unit: GameUnit in _t.main.opr_army_manager.get_all_game_units():
@@ -82,11 +84,14 @@ func test_a_new_board_question_ends_with_its_table(how: String, test_parameters 
 	assert_dict(ReplacedTable.new_board_asked(_t.main)).override_failure_message("a late yes would lay the old board").is_empty()
 
 
-func test_a_rules_proposal_ends_with_its_table(how: String, test_parameters := BOTH) -> void:
+func test_a_room_rules_card_belongs_to_the_room_not_the_table(how: String, test_parameters := BOTH) -> void:
 	await _table("O")
-	assert_bool(_t.main.propose_rules_automation()).is_true()
+	ReplacedTable.receive_rules_proposal(_t.main, 2)
+	await get_tree().process_frame
+	assert_bool(ReplacedTable.rules_proposal_pending(_t.main)).is_true()
 	await _drop(how)
-	assert_bool(ReplacedTable.rules_proposal_pending(_t.main)).override_failure_message("a late yes would switch this table").is_false()
+	assert_bool(ReplacedTable.rules_proposal_pending(_t.main)).override_failure_message("the room card went with the table").is_true()
+	assert_int(int(_t.main.opr_army_manager.rules_automation)).is_equal(RulesAutomation.Level.MANUAL)
 
 
 ## The records whose rule grant was revoked are noted beside the spell list; they belong to the table they were played on.
@@ -122,9 +127,13 @@ func test_the_other_tables_question_closes_with_its_table(question: String, how:
 	var sent: int = _t.net.wire.size()
 	var said := _t.lines.size()
 	await _drop(how)
-	assert_array(cards.call()).override_failure_message("the old question is still open").is_empty()
-	assert_array(_t.net.wire.slice(sent).filter(func(f: Dictionary) -> bool: return str(f["t"]).contains("rules") or str(f["t"]).contains("new_board"))) \
-		.override_failure_message("closing it answered the other table").is_empty()
+	if question == "rules":
+		assert_int((cards.call() as Array).size()).override_failure_message("the room card went with the table").is_equal(1)
+	else:
+		assert_array(cards.call()).override_failure_message("the old question is still open").is_empty()
+	var answered: Array = _t.net.wire.slice(sent).filter(func(f: Dictionary) -> bool:
+		return str(f["t"]) == "rules_wish" or str(f["t"]).contains("new_board"))
+	assert_array(answered).override_failure_message("closing it answered the other table").is_empty()
 	assert_array(_t.lines.slice(said).filter(func(l: String) -> bool: return l.contains("board stays") or l.contains("stay manual"))) \
 		.override_failure_message("closing it wrote a line").is_empty()
 
@@ -171,14 +180,14 @@ func test_a_released_save_roll_is_silent(how: String, test_parameters := BOTH) -
 	await _table("O")
 	_t.seat_guest(30.0)
 	var owner := OwnerResend.new(_t.main)
-	var faces := [null]
+	var faces := ["not answered"]
 	(func() -> void: faces[0] = await owner.owner_roll(_unit("Foe"), 3, 4, "defense", "defense", {"what": "3 saves"})).call()
 	await get_tree().process_frame
 	var said := _t.lines.size()
 	await _drop(how)
 	for _i in 60:
 		await get_tree().process_frame
-	assert_array(faces[0]).override_failure_message("the old roll answered: %s\n%s" % [faces, _said()]).is_empty()
+	assert_that(faces[0]).override_failure_message("the old roll answered: %s\n%s" % [faces, _said()]).is_null()
 	assert_array(_t.lines.slice(said).filter(func(l: String) -> bool: return l.contains("Foe") or l.contains("no answer"))) \
 		.override_failure_message("the old rule speaks:\n" + _said()).is_empty()
 
@@ -224,7 +233,7 @@ func test_a_question_left_open_by_the_cut_closes_when_the_hosts_table_changed() 
 	assert_int((cards.call() as Array).size()).override_failure_message("the same table dropped the question").is_equal(1)
 	await ReplacedTable.receive_table(_t.main, false, 2)   # the host replaced its table while the guest was cut off
 	await E2EBoot.settle(get_tree())
-	assert_array(cards.call()).override_failure_message("the old question stands on the new table").is_empty()
+	assert_int((cards.call() as Array).size()).override_failure_message("the room card went with the table").is_equal(1)
 
 
 ## An incoming save has no model rings. A rejoin keeps it open, but even a replacement
@@ -424,9 +433,9 @@ func _ask_the_guest(asks: String, result: Array) -> void:
 		result[0] = await SoloHarness.owner_choice(_t.main, _unit("Foe"), "wound_alloc:a:b:0", ["x", "y"], {})
 
 
-## Nothing of the old rule follows: no answer for it, no throw in the guest's name, no line.
+## Nothing of the old rule follows: no answer for it (dice: null, they are called off), no throw in the guest's name, no line.
 func _assert_silent(result: Array, said: int) -> void:
-	assert_bool(str(result[0]) in ["", "[]"]).override_failure_message("the old rule got: %s\n%s" % [result, _said()]).is_true()
+	assert_bool(result[0] == null or str(result[0]) in ["", "[]"]).override_failure_message("the old rule got: %s\n%s" % [result, _said()]).is_true()
 	assert_array(_t.lines.slice(said).filter(func(l: String) -> bool: return l.contains("rolled their") or l.contains("no answer") \
 		or l.contains("AI (Foe)") or l.contains("Waiting for"))).override_failure_message("the old rule speaks:\n" + _said()).is_empty()
 
@@ -436,7 +445,7 @@ func test_what_happens_just_before_a_clear_starts_nothing(asks: String, before: 
 		["roll", "link lost"], ["roll", "answers"], ["choice", "leaves"], ["choice", "link lost"], ["choice", "answers"]]) -> void:
 	await _table("O")
 	_t.seat_guest(30.0)
-	var result := [null]
+	var result := ["not answered"]
 	_ask_the_guest(asks, result)
 	await get_tree().process_frame
 	assert_int(_asked().size()).override_failure_message("the guest is asked").is_equal(1)
@@ -462,7 +471,7 @@ func test_a_request_that_waits_for_a_seat_ends_with_its_table(asks: String, seat
 	await _table("O")
 	_t.seat_guest(30.0)
 	_t.net.peer_to_slot.erase(2)
-	var result := [null]
+	var result := ["not answered"]
 	_ask_the_guest(asks, result)
 	await get_tree().process_frame
 	assert_int(_asked().size()).override_failure_message("nobody is seated to ask").is_equal(0)
@@ -481,7 +490,7 @@ func test_a_request_that_waits_for_a_seat_ends_with_its_table(asks: String, seat
 func test_a_rejoin_ends_what_this_table_asked(asks: String, test_parameters := [["roll"], ["choice"], ["place"]]) -> void:
 	await _table("O")
 	_t.seat_guest(30.0)
-	var result := [null]
+	var result := ["not answered"]
 	_ask_the_guest(asks, result)
 	await get_tree().process_frame
 	assert_int(_asked().size()).override_failure_message("the other table is asked").is_equal(1)

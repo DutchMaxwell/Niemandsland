@@ -3,6 +3,7 @@ extends GdUnitTestSuite
 ## reach a synced unit, a battle log or another seat.
 const E2EBoot := preload("res://test/e2e/e2e_boot.gd")
 const RollOffFacade := preload("res://test/support/roll_off_facade.gd")
+const RulesRoomFacade := preload("res://test/support/rules_room_facade.gd")
 const ParityTable := preload("res://test/parity/parity_table.gd")
 const ReplacedTable := preload("res://test/support/replaced_table_facade.gd")
 const SIDE := {"quality": 4, "defense": 4, "tough": 1, "models": 1, "z_step_in": 1.2, "game_system": "gff",
@@ -596,6 +597,43 @@ func test_multiple_auras_review_and_independent_source_loss_on_the_card() -> voi
 	_units.Warrior.unit_properties["ambush_reserve"] = false
 	await get_tree().create_timer(0.6).timeout
 	assert_str(_sources()).contains("From Elite").not_contains("Lost if")
+
+
+## An open card outlives the room's level: Manual keeps the same card, the start gate refuses with
+## its aura sentence, and a lost partner is still answered by _peer_is_gone.
+func test_manual_keeps_the_open_card_and_answers_a_lost_partner() -> void:
+	_open("online")
+	if not _check_draft():
+		return
+	var net := _main.network_manager as WireNet
+	net.table_number.open_room()
+	net.is_host = false
+	RulesRoomFacade.receive_state(_main, RulesAutomation.Level.MANUAL, [1],
+		"Rules automation: Manual (P3 joined)", 1)
+	net.is_host = true
+	assert_int(_main.opr_army_manager.rules_automation).is_equal(RulesAutomation.Level.MANUAL)
+	assert_object(_main.get_node_or_null("AuraPickPanel")).override_failure_message(
+		"the host closes its card in Manual").is_same(_panel)
+	var gate := RollOffFacade.new(_main)
+	assert_bool(gate.start_gate_refuses()).override_failure_message(
+		"the start gate admits a start with an open card in Manual").is_true()
+	assert_str(gate.toast_text()).contains("Finish aura picks before starting the game.")
+	_pick("Veteran")
+	_press("Confirm")
+	net.ready_state_changed.emit(false, 0, 2)
+	await _runner.simulate_frames(3)
+	net.peer_to_slot.erase(21)
+	net.seats_away[2] = Time.get_ticks_msec()
+	net.ready_state_changed.emit(false, 0, 1)
+	assert_bool(bool(_panel.get("_revealed"))).is_false()
+	net.seat_is_settled(2)
+	_assert_fixed("Bearer", ["Veteran"])
+	_assert_fixed("Captain", ["Foe"])
+	assert_bool(bool(_panel.get("_revealed"))).is_true()
+	_press("Continue")
+	assert_object(_main.get_node_or_null("AuraPickPanel")).is_null()
+	assert_bool(gate.start_gate_refuses()).override_failure_message(
+		"the start gate still refuses after both confirmed and closed").is_false()
 
 
 func test_a_manual_room_keeps_battle_start_picks() -> void:
