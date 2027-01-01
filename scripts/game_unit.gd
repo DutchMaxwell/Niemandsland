@@ -64,7 +64,7 @@ const KEPT_BY_A_SORT: PackedStringArray = [
 	"base_size_round", "base_size_square", "base_is_oval", "base_is_square", "base_width_mm", "base_depth_mm", "base_from_tough", "base_stock_tough",
 	"origin", "origin_round", "recycled",   # a unit that a rule has made
 	"command_picks", "aura_picks", "aura_picks_fixed", "aura_granted",
-	"ambush_reserve", "mission_reserve", "vanguard_from",
+	"ambush_reserve", "waits_off_table", "mission_reserve", "vanguard_from",
 ]
 const SPELL_GRANT := " (spell)"   # behind a rule that a spell lends the unit, among its `special_rules`
 
@@ -423,6 +423,7 @@ func reset_to_import_state() -> void:
 	activation_round = 0
 	if unit_properties.get("ambush_redeploy_used", false):
 		unit_properties.erase("ambush_reserve")   # the rule took it off the table in the battle, its player did not in the deployment
+		unit_properties.erase("waits_off_table")
 	for mark: String in unit_properties.keys():
 		if not KEPT_BY_A_SORT.has(mark):
 			unit_properties.erase(mark)

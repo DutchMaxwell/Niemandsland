@@ -15,6 +15,7 @@ var _t: SkirmishTable
 
 func after_test() -> void:
 	CommandPicks.picking = null
+	CasterGroupPick.finish(null)
 	CoreActivation.skip_push_pick()
 	if _t != null:
 		_t.teardown()
@@ -66,6 +67,18 @@ func test_a_command_pick_ends_with_its_table(how: String, test_parameters := [["
 	CommandPicks.picking = _unit("Mine")
 	await _drop(how)
 	assert_bool(CommandPicks.picking == null).override_failure_message("the pick holds a unit of the old table").is_true()
+
+
+func test_a_caster_pick_ends_with_its_table(how: String, test_parameters := [["load"], ["clear"], ["remote"], ["host load"], ["rejoin"]]) -> void:
+	await _table("H")
+	var group := _t.unit("gf", 1, "Cult", 2, 1, 0.0, 0.0, {}, ["Caster Group"])
+	_t.main.object_manager.select_objects([group.models[0].node])
+	CasterGroupPick.picking = group
+	CasterGroupPick.preview_model = 0
+	await _drop(how)
+	assert_bool(CasterGroupPick.picking == null).override_failure_message("the caster pick holds a unit of the old table").is_true()
+	assert_int(CasterGroupPick.preview_model).override_failure_message("the old preview says nothing on the new table").is_equal(-1)
+	assert_bool(CasterGroupPick._rings.is_empty()).override_failure_message("the old rings stand on the new table").is_true()
 
 
 func test_an_open_target_pick_ends_with_its_table(how: String, test_parameters := BOTH) -> void:

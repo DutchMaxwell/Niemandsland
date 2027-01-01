@@ -9330,7 +9330,7 @@ static func cast_touched(report: Dictionary) -> Array:
 
 
 ## Step 49 (N6 b): the RESULT of an activation on `units`, equal on both tables when they agree. Per unit (sorted by
-## unit_id): id, Activated, Shaken, and per model (sorted by model_index): wounds, alive and - for a LIVING model only -
+## unit_id): id, Activated, [Shaken, Fatigued], and per model (sorted by model_index): wounds, alive and - for a LIVING model only -
 ## its X and Z in whole millimetres (positions travel as exact floats). A regiment unit's row carries two more elements
 ## after the models: its tray's yaw wrapped into one turn (0 <= yaw < 360000) in whole milli-degrees and the regiment's
 ## frontage; loose units keep the four-element row. Not in it: the height (each table probes its own surface) and a dead
@@ -9348,7 +9348,7 @@ static func rows(units: Array) -> Array:
 			if m.is_alive and m.node != null and is_instance_valid(m.node):
 				at = [roundi(m.node.global_position.x * 1000.0), roundi(m.node.global_position.z * 1000.0)]
 			ms.append([m.model_index, m.wounds_current, m.is_alive, at])
-		var row: Array = [gu.unit_id, gu.is_activated, gu.is_shaken, ms]
+		var row: Array = [gu.unit_id, gu.is_activated, [gu.is_shaken, gu.is_fatigued], ms]
 		var reg := _regiment_of(gu)
 		if reg != null and is_instance_valid(reg.tray):
 			row.append(_yaw_mdeg(reg.tray.rotation.y))
@@ -9544,7 +9544,7 @@ static func wins(_main, unit_id: String, round_no: int) -> bool:
 ## Step 52 (O10, O13 (b)): another table reported a mismatch on an activation THIS table ran, with its rows. Push exactly
 ## what differs through today's paths - a wound frame per model whose wounds or life differ, one move and one rotation
 ## batch of the living models more than 1 mm off, a regiment's width when its frontage differs and its tray pose when
-## the yaw or frontage differs (or a member moved), the Shaken marker when it differs, and the activation flag as a
+## the yaw or frontage differs (or a member moved or was lost), the Shaken or Fatigued marker that differs, and the activation flag as a
 ## correction (never the activation fact, which the room's turn gate would take for a new activation), the joins first - then the
 ## O15 (5) line and ONE re-check (retry 1), all to the reporter alone. A table that does not win does nothing: it waits for the push.
 static func on_mismatch(main, payload: Dictionary, from_peer: int) -> void:
@@ -9590,12 +9590,16 @@ static func _correct_activation(main, actor: GameUnit, payload: Dictionary, from
 			var tr := _model_row(their[3], int(mr[0]))
 			if tr.is_empty() or mr.slice(1, 3) != tr.slice(1, 3):
 				nm.broadcast_model_wounds(m)
+				poses = true   # who hears of a loss closes the ranks of the block: the places as they stand here follow
 			if mr[3] != null and not near(mr[3], null if tr.is_empty() else tr[3]) and m.node.has_meta("network_id"):
 				moves.append_array([int(m.node.get_meta("network_id")), m.node.global_position.x,
 					m.node.global_position.y, m.node.global_position.z])
 				turns.append_array([int(m.node.get_meta("network_id")), m.node.rotation.y])
-		if their[2] != gu.is_shaken:
+		var marks: Array = their[2] if their[2] is Array and their[2].size() == 2 else [null, null]   # a unit unknown there has none
+		if marks[0] != gu.is_shaken:
 			nm.broadcast_unit_marker(gu, "ShakenMarker", gu.is_shaken)
+		if marks[1] != gu.is_fatigued:
+			nm.broadcast_unit_marker(gu, "FatiguedMarker", gu.is_fatigued)
 		if their[1] != gu.is_activated:
 			nm.send_command("correct_unit_activated", {"unit": gu.unit_id, "activated": gu.is_activated,
 				"activation_round": gu.activation_round, "round": int(payload["round"])}, from_peer)

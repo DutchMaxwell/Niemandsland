@@ -61,7 +61,7 @@ static func breaks(main, dropping: Array = []) -> Dictionary:
 ## Whether any part of the model's base is over the table: a drop without one carries its models
 ## back to the tray.
 static func over_table(m: ModelInstance, main, include_local := true) -> bool:
-	if not _has_node(m):
+	if not _has_node(m) or SoloController.waits_off_table(m.unit):
 		return false
 	var at: Vector3 = (
 		main.object_manager.rest_of(m.node, include_local)
