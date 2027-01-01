@@ -1606,7 +1606,7 @@ func test_a_paused_cast_card_cleared_then_advanced_leaves_a_new_notice_and_the_n
 	var watch := func() -> void:
 		if seen.is_empty():
 			seen.append([ShowFacade.toast_showing(_main) and ShowFacade.toast_text(_main) == "New table notice",
-				CoreActivation._sessions.get(seer2.unit_id, {}).get("casting", false) is Dictionary])
+				not (CoreActivation._sessions.get(seer2.unit_id, {}).get("casting", {}) as Dictionary).is_empty()])
 	_main.dice_roller_control.roll_started.connect(watch)
 	var run2 := func() -> void:
 		await _cast_in_background(seer2, foe2, done2)
@@ -2962,3 +2962,107 @@ func test_a_sync_of_the_same_table_while_the_terrain_die_rolls_says_one_line(tim
 	assert_int(log.count("host is gone")).override_failure_message("not one host-gone line: " + where).is_equal(1)
 	assert_str(log).override_failure_message("the cut was reported as a replaced table: " + where).not_contains("table was replaced")
 	assert_int(resolved[0]).override_failure_message("human_cast_resolved not emitted once: " + where).is_equal(1)
+
+
+func _session_marker(unit: GameUnit) -> WeakRef:
+	var mark := RefCounted.new()
+	CoreActivation._sessions[unit.unit_id]["marker"] = mark
+	return weakref(mark)
+
+
+## An interrupted cast's old session is gone after a reset: a weak reference to an object only the old session owns must
+## be free. RED: reset erases the session from the index but cast.began and session.casting keep the pair alive.
+func test_an_interrupted_cast_leaves_no_old_session_behind(timeout := 120000) -> void:
+	SoloHarness.instant(_main, false)
+	_main.combat_stage.force_for_tests = true
+	GraphicsSettings.combat_stage_hold_s = 60.0
+	var seer := _unit(SEER, RIFLE)
+	var foe := _unit(FOE)
+	_started(seer)
+	var done := [false]
+	var run := func() -> void:
+		await _cast_in_background(seer, foe, done)
+	run.call()
+	(
+		assert_bool(await _until_toast("Seer casts Psychic Blast at Foe"))
+		. override_failure_message("the cast never showed its announcement")
+		. is_true()
+	)
+	await _until(func() -> bool: return ShowFacade.stage_holding(_main))
+	(
+		assert_bool(
+			not (CoreActivation._sessions.get(seer.unit_id, {}).get("casting", {}) as Dictionary).is_empty()
+		)
+		. override_failure_message("fixture: the cast record is not up")
+		. is_true()
+	)
+	var marker: WeakRef = _session_marker(seer)
+	_load_replacement_table([seer, foe])
+	await _until(func() -> bool: return done[0], 8.0)
+	await get_tree().process_frame
+	await get_tree().process_frame
+	GraphicsSettings.combat_stage_hold_s = 2.5
+	_main.combat_stage.force_for_tests = false
+	assert_bool(done[0]).override_failure_message("the interrupted cast did not end").is_true()
+	(
+		assert_object(marker.get_ref())
+		. override_failure_message("the old session still holds the board and its journal")
+		. is_null()
+	)
+
+
+## A guest's Sort Table wish at the host while the host chooses a boost: refused with its one line, no script error.
+## RED: attack_open calls bool() on the cast record dictionary.
+func test_sort_table_while_the_host_chooses_a_boost_is_refused(timeout := 120000) -> void:
+	SoloHarness.instant(_main, false)
+	_real_net.is_host = true
+	var seer := _unit(SEER, RIFLE)
+	var foe := _unit(FOE)
+	_started(seer, ObjectManager.MovementCap.ADVANCE, 4)
+	var done := [false]
+	var run := func() -> void:
+		await SoloHarness.cast(_main, seer, BLOODTHIRST, [foe])
+		done[0] = true
+	run.call()
+	await _until(func() -> bool: return _card("Boost your cast?") != null or done[0], 20.0)
+	var card := _card("Boost your cast?")
+	assert_object(card).override_failure_message("the boost card never opened").is_not_null()
+	var since: int = _main.battle_log.entries().size()
+	_main.network_manager.remote_sort_table_received.emit(2, true, 7)
+	await get_tree().process_frame
+	var log := _log_since(since)
+	assert_str(log).override_failure_message("the guest's Sort Table was not refused: " + log).contains("Sort Table: not now.")
+	if card != null:
+		card.resolve(0)
+	await _until(func() -> bool: return done[0], 10.0)
+
+
+## An unstarted unit is dragged while a spell waits: the drag is refused, no script error.
+## RED: result_open calls bool() on the cast record dictionary.
+func test_an_unstarted_unit_drag_while_a_spell_waits_is_refused(timeout := 120000) -> void:
+	SoloHarness.instant(_main, false)
+	var seer := _unit(SEER, RIFLE)
+	var idle := _unit(SEER.merged({"key": "idle", "name": "Idle", "x_in": -6.0, "rules": []}, true), RIFLE)
+	var foe := _unit(FOE)
+	_started(seer, ObjectManager.MovementCap.ADVANCE, 4)
+	var done := [false]
+	var run := func() -> void:
+		await SoloHarness.cast(_main, seer, BLOODTHIRST, [foe])
+		done[0] = true
+	run.call()
+	await _until(func() -> bool: return _card("Boost your cast?") != null or done[0], 20.0)
+	var card := _card("Boost your cast?")
+	assert_object(card).override_failure_message("the boost card never opened").is_not_null()
+	var om: Node3D = _main.object_manager
+	om._deselect_all()
+	for m in idle.get_alive_models():
+		om._add_to_selection((m as ModelInstance).node)
+	var cam: Camera3D = _main.get_viewport().get_camera_3d()
+	var at: Vector3 = (idle.models[0] as ModelInstance).node.global_position
+	om._start_dragging(cam.unproject_position(Vector3(at.x, 0.0, at.z)))
+	await get_tree().process_frame
+	assert_bool(om._is_dragging).override_failure_message("an unstarted unit was lifted while a spell waited").is_false()
+	assert_bool(CoreActivation.session_open(idle.unit_id)).override_failure_message("the drag started the unit while a spell waited").is_false()
+	if card != null:
+		card.resolve(0)
+	await _until(func() -> bool: return done[0], 10.0)
