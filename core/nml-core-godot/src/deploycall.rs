@@ -562,6 +562,7 @@ pub fn redeploy(query_json: &str, terrain: &Variant) -> Result<VarDictionary, St
         row.set("rule", e.rule.as_str());
         row.set("chosen", e.chosen.as_str());
         row.set("why", e.why.as_str());
+        row.set("stays", e.chosen == deployment::STAYS_CHOSEN);
         ev.push(&row.to_variant());
     }
     let mut d = VarDictionary::new();
