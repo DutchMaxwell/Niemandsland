@@ -6901,7 +6901,6 @@ func _solo_deploy_newly_placed_human(units: Array) -> Array:
 			# sit outside the table rect). The AI's always-ambush stays mandatory per the
 			# official solo AI rules; human scouts are held by advice only, not this flag.
 			gu.unit_properties["ambush_reserve"] = false
-			gu.unit_properties.erase("waits_off_table")
 			if _online_ai_room() and _turn_is_host():
 				network_manager.broadcast_unit_visible(gu, true)
 			if battle_log != null:
@@ -22140,7 +22139,6 @@ func _set_aside_offtable_ambush(release := false, started := true) -> void:
 			continue
 		if SoloController.unit_in_reserve(gu):
 			gu.unit_properties["ambush_reserve"] = false
-			gu.unit_properties.erase("waits_off_table")
 			gu.set_meta("ambush_not_used", true)
 			if online:
 				network_manager.broadcast_unit_visible(gu, true)

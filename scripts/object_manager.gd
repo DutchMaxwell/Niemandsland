@@ -2119,7 +2119,7 @@ func group_turn_is_held() -> bool:
 ## A selection may include scenery, whole blocks and several loose models of one
 ## unit. Each unit gets one decision, even if the player picked it up last.
 func _selection_refused(pieces: Array, moved: bool, before := {}) -> bool:
-	var main := get_parent() if get_parent() != null and get_parent().has_method("core_drag_blocked") else get_node_or_null("/root/Main")
+	var main := get_node_or_null("/root/Main")
 	var checked := {}
 	var refused := false
 	if _is_dragging or pieces.size() > 1:
