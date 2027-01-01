@@ -2600,7 +2600,7 @@ def _round_end(core, state, owners: list[int], led: dict[str, Any], round_no: in
             led["markers_meta"], owners, led["destroy_seq"])
     if led["scoring"] == "round_vp":
         led["vp"], led["vp_memo"] = core.vp_score_round(
-            owners, led["vp"], led["vp_flavour"], led["vp_memo"], led["markers_meta"])
+            owners, led["vp"], led["vp_flavour"], led["vp_memo"], led["markers_meta"], round_no=round_no)
         if round_no == led.get("rounds", ROUNDS):
             led["vp"] = core.vp_score_end(owners, led["vp"], led["vp_flavour"])
     elif led["scoring"] == "end":

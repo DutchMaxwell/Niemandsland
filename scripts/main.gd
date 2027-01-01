@@ -1137,11 +1137,13 @@ func _ready() -> void:
 		# A silent-but-correct tutorial entry reads as broken: a tester needs to be able to
 		# answer "which tutorial did I just get?" from inside the game, not from the source.
 		if battle_log != null:
-			var lesson_part := "lesson %s" % _tutorial_start_lesson if not _tutorial_start_lesson.is_empty() else "resume"
+			var track := TutorialFlow.build_tool_track()
+			var lesson_title := TutorialFlow.title_of(track, _tutorial_start_lesson)
+			var lesson_part := lesson_title if not lesson_title.is_empty() else "resume"
 			var board_part := TutorialDirector.BOARD_PATH.get_file() if _tutorial_board_pending else "none"
 			battle_log.log_event(BattleLog.Category.GENERAL,
-				"Tutorial started: T1 tool track, %d chapters (%s) — board %s" % [
-					TutorialFlow.build_tool_track().size(), lesson_part, board_part])
+				"Tutorial started: tool track, %d chapters (%s) — board %s" % [
+					track.size(), lesson_part, board_part])
 
 	# Game School (startup menu -> GAME SCHOOL -> chapter): read-and-clear the runtime-only flags
 	# (never persisted to project.godot, exactly like tutorial_mode / harness_mode), then feed the
@@ -15330,7 +15332,10 @@ func _on_clear_all() -> void:
 		return
 	_show_action_confirm(
 		"Clear Table",
-		"Remove ALL objects from the table?\nThis clears every model, army and terrain piece and cannot be undone.",
+		"Remove all models, armies, markers, loose table pieces and mission objectives?\n"
+		+ "The map editor's terrain, deployment zones and a generated board stay. "
+		+ "Use Clear terrain in the map editor to remove the map terrain.\n"
+		+ "This cannot be undone.",
 		"Clear Table", _do_clear_all)
 
 
@@ -15390,11 +15395,11 @@ func _after_clear_table() -> void:
 	_update_round_button()  # clear_all_objects() resets the round to 1
 	_clear_map_objectives()
 	if _table_biome_presenter != null:
-		_table_biome_presenter.request_rebuild("layout")   # terrain pieces are gone: re-dress the empty table
+		_table_biome_presenter.request_rebuild("layout")   # loose terrain pieces are gone: re-dress the empty table
 
 
-## Clear Table removes the Map Layout objectives and who holds them with the rest of the table (terrain,
-## models and armies are gone too), on this screen: every table of the room does it for itself.
+## Clear Table removes the Map Layout objectives and who holds them with the rest of the table (models,
+## armies and loose terrain pieces are gone too), on this screen: every table of the room does it for itself.
 func _clear_map_objectives() -> void:
 	if map_layout_editor == null or terrain_overlay == null:
 		return
@@ -21152,7 +21157,8 @@ func _on_lesson_action(fixture: String) -> void:
 
 ## A lesson finished (played through or skipped) — quick, non-blocking confirmation.
 func _on_tutorial_lesson_completed(lesson_id: String) -> void:
-	_show_toast("✓ Lesson %s complete" % lesson_id)
+	var title := TutorialFlow.title_of(_tutorial_director.flow.lessons, lesson_id)
+	_show_toast("✓ Lesson complete" if title.is_empty() else "✓ Lesson complete: " + title)
 
 
 ## The tutorial ended (track completed, or the player ended it). Celebrate on a clean
