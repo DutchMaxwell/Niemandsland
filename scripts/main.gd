@@ -22280,20 +22280,20 @@ func sync_scout_phase_overlay() -> void:
 ## the band past that line and over the gap from enemy units that are not Scouts. A player-drawn zone (Custom Zones) is
 ## judged like a catalogue style's: the zone drawn in the unit's colour (`DeploymentCatalog.drawn_zone_of`).
 ## The rules core judges it (`NmlCore.deploy_break`, a style zone base edge to base edge); this asks and words the answer.
-func table_deploy_break(gu: GameUnit, observe: Callable = Callable()) -> String:
+func table_deploy_break(gu: GameUnit, observe: Callable = Callable(), zone_only := false) -> String:
 	var slot := int(gu.unit_properties.get("player_id", 1))
 	var flipped := terrain_overlay != null and bool(terrain_overlay.deployment_colors_flipped)
 	var axis := str(terrain_overlay.deployment_axis) if terrain_overlay != null else "z"
 	var first := (slot == 1) != flipped
 	var neg_z := first and axis == "z"
 	var scout := SoloController.unit_has_scout(gu)
-	var foes := deploy_foes(gu, SoloController.unit_has_scout)
+	var foes := {"bases": [], "facts": [], "units": []} if zone_only else deploy_foes(gu, SoloController.unit_has_scout)
 	var unit_bases: Array = []
 	for m in gu.get_alive_models_with_attached():
 		var base := _judged_base(m as ModelInstance)
 		if not base.is_empty():
 			unit_bases.append(base)
-	var others := deploy_others(gu)
+	var others := [] if zone_only else deploy_others(gu)
 	var kind: int = terrain_overlay.current_deployment_type if terrain_overlay != null else 0
 	var drawn := DeploymentCatalog.drawn_zone_of(terrain_overlay, slot)   # {} unless Custom Zones with a drawn zone
 	var q := {"unit": unit_bases, "others": others.map(func(o: Array) -> Array: return o[0]),

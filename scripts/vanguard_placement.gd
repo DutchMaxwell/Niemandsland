@@ -41,7 +41,7 @@ func preview(anchor: Node3D) -> void:
 	var index := gu.get_alive_models_with_attached().find(UnitUtils.get_model_instance(anchor))
 	var spot: Array = _from(gu)[maxi(index, 0)]
 	var may := movers(gu)
-	var back := not drag_break(_main.object_manager.get_selected_objects().map(UnitUtils.get_model_instance)).is_empty()
+	var back := not drag_break(_main.object_manager.lifted().map(UnitUtils.get_model_instance)).is_empty()
 	if not back and not may.is_empty() and not may[maxi(index, 0)]:   # no ring round a base that may not move
 		if _ring != null:
 			_ring.free()
@@ -58,7 +58,7 @@ func preview(anchor: Node3D) -> void:
 
 
 ## Why this drag goes back whole: past the zone it carries a model whose member has no rule, off the spot that model was
-## deployed on ("" = it may stand). The release and the preview both ask this first. `held`: the models the drag holds.
+## deployed on ("" = it may stand). The release and the preview both ask this first. `held`: the models the drag has lifted.
 func drag_break(held: Array) -> String:
 	for m: ModelInstance in held.filter(func(h: Variant) -> bool: return h != null and h.node != null):
 		var gu := _dragged_unit(m.node)
@@ -74,13 +74,11 @@ func drag_break(held: Array) -> String:
 	return ""
 
 
-## Whether `gu` stands past its deployment zone where it is now; a fault of order or spacing is none of the zone's.
+## Whether `gu` stands past its deployment zone where it is now: the zone is asked alone, so no fault of spacing hides it.
 func _past_zone(gu: GameUnit) -> bool:
-	if _main._solo_deploy_fsm.has("phases"):
-		return not _main._solo_phase_zone_violation(gu, false, false).is_empty()
-	var kind: Array = [""]
-	_main.table_deploy_break(gu, func(why: Dictionary) -> void: kind[0] = str(why.get("kind", "")))
-	return kind[0] in ["outside_zone", "past_edge"]
+	var why: String = _main._solo_phase_zone_violation(gu, false, false) if _main._solo_deploy_fsm.has("phases") \
+		else _main.table_deploy_break(gu, Callable(), true)
+	return not why.is_empty()
 
 
 ## The battle begins: no unit is placed any more.
