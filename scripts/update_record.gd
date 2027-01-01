@@ -10,8 +10,10 @@ const OPEN := "open"
 const STARTED := "started"
 ## The game that waited has given up: the old files go back.
 const BACK := "back"
+## Nobody can tell what stands there. It is out of the way of the next update, and goes when one has succeeded.
+const KEPT := "kept"
 
-const STATES: Array[String] = [OPEN, STARTED, BACK]
+const STATES: Array[String] = [OPEN, STARTED, BACK, KEPT]
 
 ## Held on this computer only by the one copy that installs or removes. The system frees it when that copy ends, however it ends.
 static var lock_port := 28461
@@ -23,11 +25,16 @@ var id := ""
 var home: String   # the program, or on a Mac the app, the update is for
 
 
-func _init(place: String) -> void:
+func _init(place: String, number := "") -> void:
 	home = place
-	for file in DirAccess.get_files_at("user://"):
-		if file.begins_with(_name("")):
-			id = file.get_basename().trim_prefix(_name(""))
+	id = number if not number.is_empty() else str((numbers(false) + [""])[0])
+
+
+## The tries on record at this place: the ones put `aside`, or the one that is not.
+func numbers(aside: bool) -> Array:
+	return Array(DirAccess.get_files_at("user://")) \
+		.filter(func(file: String) -> bool: return file.begins_with(_name("")) and (file.get_extension() == KEPT) == aside) \
+		.map(func(file: String) -> String: return file.get_basename().trim_prefix(_name("")))
 
 
 static func take_lock() -> bool:
@@ -46,9 +53,9 @@ func state() -> String:
 	return ""
 
 
-## Who renames the open record decides. False: it is no longer open.
-func change(to: String) -> bool:
-	return DirAccess.rename_absolute(_path(OPEN), _path(to)) == OK
+## Who renames the record decides. False: it is no longer in the state `from`.
+func change(to: String, from := OPEN) -> bool:
+	return DirAccess.rename_absolute(_path(from), _path(to)) == OK
 
 
 ## Begins a new try. `version`: the one installed now. `places`: what will be exchanged, as `InstallSwap` reads it. False when the disk does not take it.

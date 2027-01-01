@@ -1236,7 +1236,7 @@ func test_a_regiment_rows_carry_its_facing_and_frontage_and_loose_rows_stay_unch
 		.is_not_equal(CoreActivation.digest([straight.game_unit]))
 	var loose := _unit(1, "Loose")
 	var m: ModelInstance = loose.models[0]
-	var want: Array = [[loose.unit_id, false, false, [[m.model_index, m.wounds_current, true,
+	var want: Array = [[loose.unit_id, false, [false, false], [[m.model_index, m.wounds_current, true,
 		[roundi(m.node.global_position.x * 1000.0), roundi(m.node.global_position.z * 1000.0)]]]]]
 	assert_array(CoreActivation.rows([loose])).override_failure_message("a loose unit's row changed shape") \
 		.is_equal(want)

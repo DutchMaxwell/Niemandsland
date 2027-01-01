@@ -286,3 +286,50 @@ func test_long_axis_override_reads_valid_values_only() -> void:
 	assert_str(lib.long_axis_override("mummified_undead", "Odd")).is_equal("")
 	assert_str(lib.long_axis_override("mummified_undead", "Plain")).is_equal("")
 	assert_str(lib.long_axis_override("mummified_undead", "Nope")).is_equal("")
+
+
+## A library that counts how often it builds an index from a parsed list.
+class CountingLibrary extends ModelLibrary:
+	var built := 0
+
+	func _index_list(data: Variant) -> void:
+		built += 1
+		super(data)
+
+
+## What the next table gets: the bundled list, without a second build.
+func _next_library() -> CountingLibrary:
+	var lib: CountingLibrary = auto_free(CountingLibrary.new())
+	lib._load_bundled_manifest()
+	return lib
+
+
+func test_the_next_table_does_not_build_the_bundled_list_again() -> void:
+	var first := _next_library()
+	var next := _next_library()
+	assert_int(next.built).is_equal(0)
+	assert_str(next._resolve_url(next._entry("battle_brothers", "Battle Brothers"))).is_not_empty() \
+		.is_equal(first._resolve_url(first._entry("battle_brothers", "Battle Brothers")))
+
+
+## Every table has a list of its own: what one does with it, the whole list or a single entry, does not reach the next.
+func test_a_table_that_changes_its_list_leaves_the_next_one_alone() -> void:
+	var first := _next_library()
+	var url: String = first._entry("battle_brothers", "Battle Brothers").url
+	first._entry("battle_brothers", "Battle Brothers").url = "changed"
+	assert_str(_next_library()._entry("battle_brothers", "Battle Brothers").url).is_equal(url)
+	first.apply_manifest_text('{"models":{}}')
+	assert_bool(first.has_model("battle_brothers", "Battle Brother")).is_false()
+	assert_bool(_next_library().has_model("battle_brothers", "Battle Brother")) \
+		.override_failure_message("the next table does not find a unit by its singular").is_true()
+
+
+## The bundled list is there with the army manager, before the first frame and before any download answers.
+func test_the_army_manager_stands_with_the_bundled_list() -> void:
+	var skip := OS.get_environment("NML_SKIP_REMOTE_MANIFEST")
+	OS.set_environment("NML_SKIP_REMOTE_MANIFEST", "1")
+	var manager: OPRArmyManager = auto_free(OPRArmyManager.new())
+	add_child(manager)
+	OS.set_environment("NML_SKIP_REMOTE_MANIFEST", skip)
+	assert_bool(manager.model_library.has_model("battle_brothers", "Battle Brothers")).is_true()
+	assert_bool(manager.model_library.live_catalogue).is_false()

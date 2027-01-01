@@ -158,7 +158,8 @@ func _show_whats_new() -> void:
 func _on_first_frame_rendered() -> void:
 	if get_tree().current_scene == self:
 		view.play_arrival()
-		SelfUpdater.menu_is_there(OS.get_executable_path(), UpdateChecker.get_current_version())
+		if not SelfUpdater.menu_is_there(OS.get_executable_path(), UpdateChecker.get_current_version()):
+			get_tree().quit()   # its files were a mix, and the whole game runs already
 
 
 ## The boot splash is the house sheet colour: a full-screen cover of that colour stands between the backdrop and

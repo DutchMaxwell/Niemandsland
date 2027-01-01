@@ -180,6 +180,47 @@ func test_live_manifest_arrives_while_the_main_loop_is_slow() -> void:
 	assert_bool(lib.live_catalogue).override_failure_message("the fetched catalogue was not marked as live").is_true()
 
 
+class CountingLibrary extends ModelLibrary:
+	var built := 0
+
+	func _index_list(data: Variant) -> void:
+		built += 1
+		super(data)
+
+
+## The next table of a session, once the list the server holds now has reached it.
+func _table_with_the_served_list(unit: String) -> CountingLibrary:
+	var f := FileAccess.open(SERVE_DIR.path_join("model_manifest.json"), FileAccess.WRITE)
+	f.store_string(JSON.stringify({"base_url": "{cdn}/", "models": {"dlfix_probe/" + unit: {"url": unit + ".glb"}}}))
+	f.close()
+	var lib: CountingLibrary = auto_free(CountingLibrary.new())
+	var got := {}
+	lib.manifest_refreshed.connect(func(n: int) -> void: got["n"] = n)
+	add_child(lib)
+	await _wait_for(got, "n", 15000)
+	assert_bool(lib.live_catalogue).override_failure_message("the list with %s did not arrive" % unit).is_true()
+	return lib
+
+
+## The same downloaded list is not built again for the next table, a newer one replaces it, and no third list is kept.
+func test_the_next_table_builds_only_a_newer_downloaded_list() -> void:
+	DirAccess.make_dir_recursive_absolute(SERVE_DIR)
+	var base := _start_server()
+	assert_str(base).override_failure_message("python3 http.server did not start").is_not_empty()
+	OS.set_environment("NML_MANIFEST_URL", base + "/model_manifest.json")
+	await _table_with_the_served_list("old_unit")
+	var same := await _table_with_the_served_list("old_unit")
+	assert_int(same.built).is_equal(0)
+	assert_bool(same.has_model("dlfix_probe", "Old Unit")).is_true()
+	assert_bool(same.has_model("battle_brothers", "Battle Brothers")) \
+		.override_failure_message("the bundled list stayed beside the downloaded one").is_false()
+	var newer := await _table_with_the_served_list("new_unit")
+	assert_int(newer.built).is_equal(1)
+	assert_bool(newer.has_model("dlfix_probe", "New Unit")).is_true()
+	assert_bool(newer.has_model("dlfix_probe", "Old Unit")).is_false()
+	assert_array(ModelLibrary._kept_lists.keys()).contains_exactly_in_any_order(["bundled", "downloaded"])
+
+
 ## Without a total timeout, the stall guard is all that stands between a dead link and a loading
 ## overlay that hangs forever: a server that accepts and never answers must FAIL both paths.
 func test_stalled_download_fails_instead_of_hanging() -> void:
