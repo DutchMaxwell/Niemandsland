@@ -209,7 +209,8 @@ func test_an_answer_in_time_lets_the_unit_arrive_whole_and_once() -> void:
 
 
 ## The limit ran out while the answer was on its way: no part of the arrival counts at any table, the guest is told, no table
-## is sent again, and the unit is offered in the next round. So is one that had to come back in this round (Ambush Re-Deployment).
+## is sent again, the unit waits on its tray again and is offered in the next round. So is one that had to come back in this
+## round (Ambush Re-Deployment).
 func test_an_answer_after_the_limit_changes_nothing(returns: bool, test_parameters := [[false], [true]]) -> void:
 	var hero := await _asked_with_a_hero(0.3)
 	if not returns:
@@ -227,14 +228,31 @@ func test_an_answer_after_the_limit_changes_nothing(returns: bool, test_paramete
 	assert_int(t.count("P2 Ambush: the answer came after the time limit, nothing of it counts")).is_equal(1)
 	assert_array(_words_about(reserve)).is_equal([TOO_LATE + "stays in reserve, P2 is asked again next round."])
 	assert_int(_sent("sync_game_state") + _sent("request_ambush_turn")).is_zero()
+	assert_float(absf(reserve.models[0].node.global_position.x)).override_failure_message(
+		"the late unit still stands on the table").is_greater(t.main.table.table_size.x * 0.3048 * 0.5)
 
 	t.main.opr_army_manager.current_round = ROUND + 1
 	Reserve.online_ambush_arrivals(t.main, ROUND + 1, 2)
 	await t.runner.simulate_frames(4)
 	assert_int(_sent("request_ambush_turn")).override_failure_message("the reserve is not offered again").is_equal(1)
-	_guest_places([], [reserve])
+	_guest_places([reserve, hero], [reserve])
 	assert_int(int(reserve.unit_properties.get("ambush_arrived_round", 0))).override_failure_message(
 		"the unit that stands on the table cannot arrive in the next round").is_equal(ROUND + 1)
+
+
+## The drop was still on its way when the clock ran out and no word followed it: the host parks the unit as the move
+## lands, so a guest who comes back gets it on its tray.
+func test_a_drop_that_lands_after_the_limit_is_not_handed_to_the_returning_guest() -> void:
+	var hero := await _asked_with_a_hero(0.3)
+	t.net._rejoined_peers[GUEST] = true
+	t.net.peer_version_validated.connect(Callable(t.main, "_on_peer_version_validated"))
+	await get_tree().create_timer(0.8).timeout
+	t.net.wire.clear()
+	_guest_moves([reserve, hero])
+	await _guest_returns()
+	assert_int(_sent("sync_game_state")).override_failure_message("fixture: the guest got no table").is_equal(1)
+	assert_float(absf(reserve.models[0].node.global_position.x)).override_failure_message(
+		"the late drop stays on the host's table").is_greater(t.main.table.table_size.x * 0.3048 * 0.5)
 
 
 ## There is no round after the last one: the one line does not promise one, and no date is moved.
