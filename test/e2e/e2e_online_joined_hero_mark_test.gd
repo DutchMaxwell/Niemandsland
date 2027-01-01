@@ -228,13 +228,13 @@ func test_a_forged_landing_mark_is_not_taken() -> void:
 	await _room("aof", true)
 	var right := {"round": 1, "from": [0.0, 0.0], "to": [0.1, 0.0], "who": [_captain.unit_id]}
 	var stranger := _t.unit("aof", 1, "Scouts", 1, 1, 0.0, -12.0)
-	var taken := func(mark: Variant, slot := 1, kept: Variant = null) -> Variant:
+	var taken := func(mark: Variant, slot := 1, kept: Variant = null, told_in := 1) -> Variant:
 		_guards.unit_properties.erase("start_landing")
 		if kept != null:
 			_guards.unit_properties["start_landing"] = kept
 		_t.net._command_sender = PEER
 		_t.net._command_slot = slot
-		_t.net.sync_unit_property(_guards.unit_id, "start_landing", mark, 1)
+		_t.net.sync_unit_property(_guards.unit_id, "start_landing", mark, told_in)
 		_t.net._command_sender = 0
 		return _guards.unit_properties.get("start_landing")
 	assert_dict(taken.call(right)).is_equal(right)
@@ -245,3 +245,5 @@ func test_a_forged_landing_mark_is_not_taken() -> void:
 	for wrong: Variant in [right.merged({"who": [stranger.unit_id]}, true), right.merged({"who": "Captain"}, true), right.merged({"to": [NAN, 0.0]}, true),
 			right.merged({"from": [0.0]}, true), right.merged({"from": null}, true), right.merged({"round": "1"}, true), "landed", {}]:
 		assert_that(taken.call(wrong)).override_failure_message(str(wrong)).is_null()
+	assert_that(taken.call(right, 2, null, 2)).is_null()   # a refused mark of a later round
+	assert_that(taken.call(right)).override_failure_message("the refused one stands in the way of the right one").is_equal(right)

@@ -214,6 +214,10 @@ func _run_joined(rules: Dictionary, plan: Vector2, opts := {}) -> Dictionary:
 	else:
 		sc.terrain_type_at = func(p: Vector3) -> int:
 			return TerrainRules.TerrainType.RUINS if p.x >= -1.0 * IN2M and p.x <= 2.0 * IN2M else TerrainRules.TerrainType.NONE
+	if opts.has("lost_by"):   # Dangerous ground under the last one of the Squad, who has one wound left
+		made.Squad.models[1].wounds_current = 1
+		sc.terrain_type_at = func(p: Vector3) -> int:
+			return TerrainRules.TerrainType.DANGEROUS if p.z > 0.9 * IN2M and p.x < -9.0 * IN2M else TerrainRules.TerrainType.NONE
 	var dump := ProjectSettings.globalize_path(DUMP)
 	DirAccess.make_dir_recursive_absolute(dump)
 	AiActRecorder.close()
@@ -221,7 +225,7 @@ func _run_joined(rules: Dictionary, plan: Vector2, opts := {}) -> Dictionary:
 	AiActRecorder._checked = false
 	assert_bool(AiActRecorder.active()).is_true()
 	AiActRecorder._header_written = true   # the plan is given, so no search opens the file
-	_main.seed_tray_rng(0)
+	_main.seed_tray_rng(opts.get("lost_by", 0))
 	var before := [CoreActivation.ai_runs, CoreActivation.ai_refusals, _held_beats()]
 	var lines: Array = []
 	var tap: Callable = Harness._line_tap(lines)
@@ -234,7 +238,7 @@ func _run_joined(rules: Dictionary, plan: Vector2, opts := {}) -> Dictionary:
 		_held_beats() - before[2]]}
 	for title: String in ["Squad", "Captain"]:
 		var u: GameUnit = made[title]
-		out.at[title] = u.models.map(func(m: ModelInstance) -> Vector2: return Vector2(m.node.global_position.x, m.node.global_position.z) / IN2M)
+		out.at[title] = u.models.filter(func(m: ModelInstance) -> bool: return m.is_alive).map(func(m: ModelInstance) -> Vector2: return Vector2(m.node.global_position.x, m.node.global_position.z) / IN2M)
 		if u.unit_properties.get("teleport_used_this_activation", false):
 			out.marks[title] = u.unit_properties.get("teleport_to", Vector2.INF) / IN2M
 	for line in FileAccess.get_file_as_string(DUMP.path_join("acts.jsonl")).split("\n", false):
@@ -275,6 +279,18 @@ func test_a_joined_unit_sets_down_marks_and_records_who_has_the_rule() -> void:
 		assert_array(got.marks.keys()).override_failure_message(tag).is_equal(row[5].keys())
 		_stands(got.marks.values(), row[5].values(), "marks " + tag)
 		assert_array(got.rows).override_failure_message(tag).is_equal(row[6])
+
+
+## The Squad loses a model to Dangerous ground before it is set down: the middle of who is left goes to the planned spot, and the Captain's mark
+## names the place where he really stands.
+func test_a_loss_before_the_landing_moves_the_captains_mark_too() -> void:
+	var got := await _run_joined({"Squad": "Ethereal", "Captain": "Ethereal"}, Vector2(-8, 0.6), {"lost_by": 0})
+	assert_array(got.runs).override_failure_message(str(got.lines)).is_equal([1, 0, 0])
+	assert_array(got.at.Squad).override_failure_message("one of the Squad fell: %s" % [got.lines]).has_size(1)
+	_stands(got.at.Squad, [Vector2(-8, 0.6)], str(got.lines))
+	_stands(got.at.Captain, [Vector2(-8, -0.6)], str(got.lines))
+	assert_array(got.marks.keys()).is_equal(["Squad", "Captain"])
+	_stands(got.marks.values(), got.at.Squad + got.at.Captain, "marks")
 
 
 ## The Squad has fallen: the Captain acts as a unit of his own, with his own mark. A record names members only where somebody could stay.
