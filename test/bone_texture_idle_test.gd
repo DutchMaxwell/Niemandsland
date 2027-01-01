@@ -243,8 +243,12 @@ func test_only_nearest_standing_figures_move() -> void:
 	table._is_dragging = false
 	table._drag_start_positions.clear()
 	table.end_glides()
-	await _check_standing(figures, 0, 13)
-	for size in [60, 13, 10, 0]:
+	# Both return to the front. Rank 14 can keep moving after the return.
+	await _check_standing(figures, 0, 14)
+	camera.position.z = 2.0
+	await _check_standing(figures, 0, 0)
+	camera.position.z = 0.2
+	for size in [60, 15, 10, 0]:
 		while figures.size() > size:
 			figures.pop_back().get_parent().get_parent().queue_free()
 		await _check_standing(figures, 0, mini(size, 12))
@@ -252,7 +256,7 @@ func test_only_nearest_standing_figures_move() -> void:
 			camera.position.x = 0.6
 			await _check_standing(figures, 48, 12)
 			camera.position.x = 0.0
-		if size == 13:
+		if size == 15:
 			_check_border(figures, camera)
 		if size == 10:
 			# Remove the coordinator, then make the successor sample a zoom.
@@ -268,20 +272,26 @@ func test_only_nearest_standing_figures_move() -> void:
 
 func _check_border(figures: Array[BoneTextureIdle], camera: Camera3D) -> void:
 	var first := figures[0]
-	var last := figures[12]
-	# Either side of the midpoint, just one figure challenges for the last place.
-	for x in [0.061, 0.059, 0.061]:
+	var challenger := figures[12]
+	var last := figures[14]
+	# At the midpoint the challenger starts once and both remain selected.
+	for x in [0.061, 0.059, 0.061, 0.066]:
 		camera.position.x = x
 		first._choose()
 		assert_bool(first._selected).is_true()
+		assert_bool(challenger._selected).is_true()
 		assert_bool(last._visual.visible).is_false()
+	# The first figure stays through rank 14, then stops at rank 15.
+	camera.position.x = 0.071
 	first._choose()
 	assert_bool(first._selected).is_false()
+	assert_bool(last._selected).is_false()
+	camera.position.x = 0.081
+	first._choose()
 	assert_bool(last._selected).is_true()
 	last._process(0.125)
 	assert_float(last._weight).is_equal_approx(0.5, 0.001)
 	camera.position.x = 0.0
-	first._choose()
 	first._choose()
 	last._process(0.0625)
 	assert_float(last._weight).is_equal_approx(0.25, 0.001)
@@ -295,7 +305,7 @@ func _check_border(figures: Array[BoneTextureIdle], camera: Camera3D) -> void:
 	body.rotate_y(0.1)
 	first._choose()
 	assert_bool(first._selected).is_false()
-	assert_bool(last._selected).is_true()
+	assert_bool(challenger._selected).is_true()
 	GraphicsSettings.reduce_motion = true
 	for figure in figures:
 		assert_bool(figure._visual.visible).is_false()
