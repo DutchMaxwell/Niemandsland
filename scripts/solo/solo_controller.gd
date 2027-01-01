@@ -8114,6 +8114,7 @@ func redeployment_pass(first_side: int = 1, limit: int = -1, done: Dictionary = 
 	var ai_slots: Array = difficulty_by_slot.keys() if not difficulty_by_slot.is_empty() else [ai_slot]
 	var zones := [[-half.x, -half.y, half.x * 2.0, half.y * 2.0], [-half.x, -half.y, half.x * 2.0, half.y * 2.0]]
 	var by_key := {}
+	var own := {}   # the asking side's units
 	var rows: Array = []
 	var core: Object = ClassDB.instantiate("NmlCore")
 	for u in army_manager.get_all_game_units():
@@ -8140,6 +8141,7 @@ func redeployment_pass(first_side: int = 1, limit: int = -1, done: Dictionary = 
 			row["zone"] = [z.position.x, z.position.y, z.size.x, z.size.y]
 		rows.append(row)
 		by_key[unit.unit_id] = unit
+		if side == first_side: own[unit.unit_id] = true
 	var marks: Array = []
 	for o in _deploy_objectives:
 		marks.append([(o as Vector2).x, (o as Vector2).y])
@@ -8157,10 +8159,10 @@ func redeployment_pass(first_side: int = 1, limit: int = -1, done: Dictionary = 
 		var ev_unit := by_key.get(str(ev["unit"])) as GameUnit
 		var rec := {"kind": "deploy", "unit": ev_unit.get_name() if ev_unit != null else str(ev["unit"]),
 			"rule": str(ev["rule"]), "candidates": [], "chosen": str(ev["chosen"]), "why": str(ev["why"]), "data": {}}
-		if limit >= 0 and bool(ev["stays"]):
-			redeploy_stays.append(rec)
-		else:
+		if limit < 0 or not bool(ev["stays"]):
 			record_decision(rec)
+		elif own.has(str(ev["unit"])):   # a side says this of its own units only; the other side's turn brings its own
+			redeploy_stays.append(rec)
 	for r in res["re_placed"]:
 		var rp := r as Dictionary
 		var unit := by_key[str(rp["key"])] as GameUnit

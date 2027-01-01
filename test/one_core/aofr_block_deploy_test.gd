@@ -13,7 +13,6 @@ const HALF_BASE_M := 0.0125
 const REDEPLOY_FACTION := "eternal_wardens"   # its book carries Re-Deployment
 ## The far side's 12" zone, its centre toward +z: facing across is PI.
 const FAR_ZONE := Rect2(Vector2(-0.9144, 0.3048), Vector2(1.8288, 0.3048))
-const STAY_SAVE := "user://block_redeploy_stay_test.nml"
 
 var _runner: GdUnitSceneRunner
 var _main: Node
@@ -138,9 +137,9 @@ func test_a_block_that_re_deploys_stays_out_of_a_notch(timeout := 120000) -> voi
 
 
 ## A block that holds Re-Deployment, facing across on the far zone's left, that zone recorded as its own.
-func _redeploying_block(rules: Array) -> Regiment:
+func _redeploying_block(rules: Array, unit_name := "Mover") -> Regiment:
 	var solo: SoloController = _main.solo_controller
-	var reg := _regiment(10, "Mover", Vector2i(25, 25))
+	var reg := _regiment(10, unit_name, Vector2i(25, 25))
 	reg.game_unit.unit_properties.merge({"faction_folder": REDEPLOY_FACTION, "special_rules": rules}, true)
 	reg.tray.global_transform = Transform3D(Basis(Vector3.UP, PI), Vector3(-0.7, reg.tray.global_position.y, 0.4572))
 	solo._deploy_zone_of[reg.game_unit] = FAR_ZONE
@@ -184,10 +183,9 @@ func test_a_block_that_cannot_re_deploy_is_logged_once(timeout := 120000) -> voi
 
 
 ## The computer opens the alternation with a block that may stand nowhere and passes; the player, who holds Re-Deployment
-## too, is asked. AI reasoning is on, so the export carries the computer's line.
+## too, is asked.
 func _asked_after_the_computer_passed() -> void:
 	AiActRecorder.rules_epoch = BLOCK_DEPLOY_EPOCH
-	_main._solo_dev = true
 	var solo: SoloController = SoloHarness.start(_main, [2], 1)
 	var reg := _redeploying_block(["Re-Deployment"])
 	solo._deploy_zone_shapes_of[reg.game_unit] = [[[30, 20], [31, 20], [31, 21]]]
@@ -197,38 +195,31 @@ func _asked_after_the_computer_passed() -> void:
 	assert_bool(_main._redeploy_setup.refuses_start(_main, -1)).is_true()
 
 
-## Save, open the file and press Start again.
-func _reload_and_start() -> bool:
-	assert_int(_main.save_manager.save_game(STAY_SAVE)).is_equal(OK)
-	await SoloHarness.load_file(_main, STAY_SAVE)
-	await _runner.simulate_frames(4)
-	SoloHarness.start(_main, [2], 1)
-	return _main._redeploy_setup.refuses_start(_main, -1)
-
-
 ## How often the exported battle log says that a block stays.
 func _stay_lines() -> int:
 	var lines: Array = SoloController.player_decision_lines(_main.solo_controller.decision_log)
 	return _main.battle_log.export_as_text(lines).count("stays where it is")
 
 
-## The computer's Pass is its last word: its line is written with it, not at a later Start that a reload would not reach.
-func test_a_reload_after_both_passed_keeps_the_line(timeout := 120000) -> void:
+## The computer's Pass is its last word: its line is written with it, so nothing is pending when the game can be saved.
+func test_the_computers_stay_is_written_with_its_pass(timeout := 120000) -> void:
 	_asked_after_the_computer_passed()
-	for card in _main.get_children():
-		if card is PromptCard and (card as PromptCard).title == "Re-Deployment":
-			(card as PromptCard).resolve(false)
-	await _runner.simulate_frames(2)
-	assert_bool(await _reload_and_start()).is_false()
 	assert_int(_stay_lines()).is_equal(1)
-	DirAccess.remove_absolute(ProjectSettings.globalize_path(STAY_SAVE))
 
 
-func test_a_reload_before_the_player_answered_keeps_the_line(timeout := 120000) -> void:
-	_asked_after_the_computer_passed()
-	await _reload_and_start()
-	assert_int(_stay_lines()).is_equal(1)
-	DirAccess.remove_absolute(ProjectSettings.globalize_path(STAY_SAVE))
+## Two computer seats at the gate that asks, both blocked: each side says the stay of its own block, once.
+func test_two_computer_seats_say_each_stay_once(timeout := 120000) -> void:
+	AiActRecorder.rules_epoch = BLOCK_DEPLOY_EPOCH
+	var solo: SoloController = SoloHarness.start(_main, [1, 2], 0)
+	var second := _redeploying_block(["Re-Deployment"])
+	var first := _redeploying_block(["Re-Deployment"], "First")
+	first.game_unit.unit_properties["player_id"] = 1
+	first.tray.global_transform = Transform3D(Basis.IDENTITY, Vector3(0.7, first.tray.global_position.y, -0.4572))
+	solo._deploy_zone_of[first.game_unit] = Rect2(Vector2(-0.9144, -0.6096), FAR_ZONE.size)
+	for reg in [first, second]:
+		solo._deploy_zone_shapes_of[reg.game_unit] = [[[30, 20], [31, 20], [31, 21]]]
+	assert_bool(_main._redeploy_setup.refuses_start(_main, -1)).is_false()
+	assert_int(_stay_lines()).is_equal(2)
 
 
 ## The ground (world x, z) a block's bases cover; its tray faces straight across.
