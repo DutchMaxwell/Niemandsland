@@ -68,7 +68,7 @@ state = core.state_of(plain)               # one plain state -> an opaque State
 | `Core.reply_threat(state, player) -> list[float]` | expected reply wounds, in CAPTURE order |
 | `Core.imagined_profiles(state, unit, melee=False, target=None, d_in=0.0)` | the weapon set the EV half of `resolve` fires with (`sim::member_profiles_of`) — folded over the attached heroes when the header's `hero_attach` is on; `hero_ev_gate.py`'s instrument |
 | `Core.playout_seize(state, owners) -> (State, owners)` | the 3" ring |
-| `Core.vp_round_add / vp_end_bonus / vp_score_round / vp_score_end` | the VP ledger |
+| `Core.vp_round_add / vp_end_bonus / vp_score_round / vp_score_end` | the VP ledger; `vp_score_round(..., round_no, rules_epoch=None)` and `vp_score_end(..., rules_epoch=None)` take the header's epoch when omitted and score the printed progressive points from epoch 269 |
 | `Core.apply_destroy_step(markers, owners, seq)` | a destructible marker falls |
 | `Core.mission_winner(scoring, owners, vp, markers, alive1, alive2) -> str` | the referee |
 | `board(terrain) -> Board` | the header's `"terrain"` object as a lookup (`None` = no board) |
