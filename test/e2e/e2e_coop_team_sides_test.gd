@@ -35,7 +35,7 @@ class FakeNet extends "res://scripts/network_manager.gd":
 	func sync_rulers_to_peer(_peer_id: int) -> void:
 		pass
 
-	func broadcast_table_settings(_settings: Dictionary) -> void:
+	func broadcast_table_settings(_settings: Dictionary, _target_peer: int = 0) -> void:
 		pass
 
 	func slot_has_human_peer(slot: int) -> bool:
