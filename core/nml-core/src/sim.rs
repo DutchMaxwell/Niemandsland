@@ -9976,6 +9976,12 @@ fn refusal_reach(sc: &Scratch, p: &ShootProfile, pi: usize) -> f64 {
     sc.reach.get(pi).copied().unwrap_or_else(|| printed_reach_in(p, 0.0, 0.0, 0.0, false))
 }
 
+fn sight_only_visible(state: &State, mi: usize, ti: usize, zones: &[sight::Zone], epoch: u32) -> bool {
+    let blockers = sight::blockers_of(state, mi, ti, epoch);
+    sight::sighted_count(state, zones, &blockers, mi, ti, sight::UNBOUNDED_RANGE_IN, false,
+        rule_on(epoch, crate::acts::EPOCH_66_DISTANCE_TRUTH), None, epoch) > 0
+}
+
 #[allow(clippy::too_many_arguments)] // one row's fields, filled at the drop place
 fn refusal_gun(state: &State, mi: usize, target: &str, pi: usize, p: &ShootProfile, why: &str,
     range_in: Option<f64>, distance_in: Option<f64>, cut: String, hold_lost: bool) -> crate::shot_refusal::RefusalGun {
@@ -18939,8 +18945,18 @@ fn resolve_with(
                                     for &mi in std::iter::once(&si).chain(next.attached[si].iter()) {
                                         if next.alive[mi] <= 0 { continue; }
                                         let um = &statics[next.roster.profile[mi]];
+                                        let dm = member_gap(mi);
+                                        let mut sc = Scratch { rules_epoch: seams.rules_epoch, bearers_last: seams.casualties_bearers_last,
+                                            say_sight: true, ..Default::default() };
+                                        if seams.sighting {
+                                            sighted_profiles_of(um, &next, statics, mi, g.ti, &zones, dm, indirect_held, &mut sc);
+                                        } else {
+                                            profiles_of(um, next.alive[mi], dm, &mut sc);
+                                            shoot_bearers_rescale(um, &next, mi, seams.rules_epoch, &mut sc);
+                                        }
                                         for (pi, p) in um.shoot.iter().enumerate().filter(|(pi, _)| g.aims(mi, *pi)) {
-                                            rows.push(refusal_gun(&next, mi, &g.key, pi, p, "out of range", None, None, String::new(), false));
+                                            rows.push(refusal_gun(&next, mi, &g.key, pi, p, "out of range",
+                                                Some(refusal_reach(&sc, p, pi)), Some(dm), refusal_cut(&sc, pi), false));
                                         }
                                     }
                                 }
@@ -19098,7 +19114,9 @@ fn resolve_with(
                                         let p = &um.shoot[pi];
                                         let silent = msc.silent.get(pi).copied().unwrap_or("no attacks");
                                         let reach = refusal_reach(&msc, p, pi);
-                                        let why = if reach < dm { "out of range" } else if msc.sighted.get(pi).is_some_and(|&n| n == 0) && silent != "no living bearers" { "no model has line of sight" } else { silent };
+                                        let why = if reach < dm { "out of range" } else if msc.sighted.get(pi).is_some_and(|&n| n == 0) && silent != "no living bearers" {
+                                            if sight_only_visible(&next, mi, g.ti, &zones, seams.rules_epoch) { "no target model in range, arc and sight" } else { "no model has line of sight" }
+                                        } else { silent };
                                         rows.push(refusal_gun(&next, mi, &g.key, pi, p, why, Some(reach), Some(dm), refusal_cut(&msc, pi), msc.hold_lost.get(pi).copied().unwrap_or(false)));
                                     }
                                 }
