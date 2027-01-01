@@ -31,6 +31,7 @@ use crate::rng::GodotRng;
 use crate::terrain::{Terrain, CELL_IN, CONTAINER};
 
 pub mod ground;
+pub mod spots;
 
 /// Book: "over 9 inches away from other markers".
 pub const MARKER_GAP_IN: i64 = 9;
@@ -96,7 +97,7 @@ pub fn generate(
     table_w_in: f64,
     table_d_in: f64,
 ) -> Layout {
-    layout(layout_seed, count, zones, cells, table_w_in, table_d_in, &HashMap::new(), None)
+    layout(layout_seed, count, zones, cells, table_w_in, table_d_in, &HashMap::new(), None, None)
 }
 
 /// `generate`'s draw loop. `ai_cells`: the six cell centres of each slot that places by the Solo & Co-op procedure
@@ -104,11 +105,11 @@ pub fn generate(
 /// `single_placer`: when `Some(p)`, slot `p` places every marker instead of alternating after a roll-off.
 #[allow(clippy::too_many_arguments)]
 fn layout(layout_seed: i64, count: &Value, zones: &[Zone], cells: &Cells, table_w_in: f64, table_d_in: f64,
-    ai_cells: &HashMap<i64, [(i64, i64); 6]>, single_placer: Option<i64>) -> Layout {
+    ai_cells: &HashMap<i64, [(i64, i64); 6]>, single_placer: Option<i64>, forced_first: Option<i64>) -> Layout {
     let mut rng = GodotRng::new(layout_seed);
     // Draw order, pinned: count, then the roll-off (skipped for a single-placer mission), then the placements.
     let count_roll = count_of(count, &mut rng);
-    let first_placer = single_placer.unwrap_or_else(|| roll_off(&mut rng));
+    let first_placer = single_placer.or(forced_first).unwrap_or_else(|| roll_off(&mut rng));
     let hx = (table_w_in / 2.0) as i64 - EDGE_MARGIN_IN;
     let hz = (table_d_in / 2.0) as i64 - EDGE_MARGIN_IN;
     let mut positions: Vec<(i64, i64)> = Vec::new();
@@ -195,7 +196,7 @@ pub fn generate_solo_for(layout_seed: i64, count: &Value, style: &Value, cells: 
             }
         }
     }
-    layout(layout_seed, count, &zones, cells, table_w_in, table_d_in, &ai_cells, active_placer)
+    layout(layout_seed, count, &zones, cells, table_w_in, table_d_in, &ai_cells, active_placer, None)
 }
 
 /// The one marker of The Raid, The Rescue and Last Stand (GF / AoF Advanced Rulebook v3.6.0 p.26, GF: Firefight / AoF:
