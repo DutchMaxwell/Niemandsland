@@ -1,6 +1,3 @@
-#[path = "../tmp_root.rs"]
-pub(crate) mod tmp_root;
-
     use super::*;
 
     /// THE TRAP. Two trays on one seed: burning a zero-die roll must cost
@@ -386,8 +383,8 @@ pub(crate) mod tmp_root;
     // carrier on the same seed never shreds. The firing names itself in
     // ShootResult.log (rules-must-log) at 6, stays silent at 5.
 
-    fn shred_param_registry(tag: &str, system: &str, faction: &str, name: &str) -> tmp_root::TempRoot {
-        let dir = tmp_root::TempRoot::new(
+    fn shred_param_registry(tag: &str, system: &str, faction: &str, name: &str) -> crate::tests::tmp_root::TempRoot {
+        let dir = crate::tests::tmp_root::TempRoot::new(
             std::env::temp_dir().join(format!("nml_shred3_{}_{}", tag, std::process::id())),
         );
         let map_dir = dir.join("assets/solo");

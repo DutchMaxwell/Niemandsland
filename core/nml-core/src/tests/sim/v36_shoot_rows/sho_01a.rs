@@ -57,8 +57,8 @@ use super::super::*;
 
     /// The temp mechanics map for the lift: "Indirect" asks for Hold, and a faction rule of the
     /// Indirect family prints the key false (the shape SHO-03's Quick Throw entry will take).
-    fn sho01_lift_root() -> tmp_root::TempRoot {
-        let dir = tmp_root::TempRoot::new(
+    fn sho01_lift_root() -> crate::tests::tmp_root::TempRoot {
+        let dir = crate::tests::tmp_root::TempRoot::new(
             std::env::temp_dir().join(format!("nml_sho01_lift_{}", std::process::id())),
         );
         let map_dir = dir.join("assets/solo");

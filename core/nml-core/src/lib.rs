@@ -73,6 +73,8 @@ pub mod state;
 mod strike_back_pick;
 pub mod terrain;
 pub mod tokens;
+#[cfg(test)]
+mod tests;
 pub mod unit;
 
 /// `BattleSim.IN2M` — battle_sim.gd:11. Table units are metres, the book is inches.

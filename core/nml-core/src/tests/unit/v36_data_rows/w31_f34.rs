@@ -75,7 +75,7 @@ fn a_versatile_warrior_aura_carrier_gets_the_pick_on_its_weapons_at_73() {
 fn the_human_empire_versatile_warrior_aura_row_is_replay_neutral() {
     let root = repo_root();
     let solo = std::path::Path::new(&root).join("assets/solo");
-    let bare = tmp_root::TempRoot::new(
+    let bare = crate::tests::tmp_root::TempRoot::new(
         std::env::temp_dir().join(format!("nml_he_vwa_{}", std::process::id())),
     );
     std::fs::create_dir_all(bare.join("assets/solo")).expect("temp map dir");
@@ -101,7 +101,7 @@ fn the_human_empire_versatile_warrior_aura_row_is_replay_neutral() {
     };
     for carry in [printed, joined] {
         let differ: Vec<u32> = (0..=crate::acts::CURRENT_RULES_EPOCH)
-            .filter(|&e| format!("{:?}", build(&root, carry, e)) != format!("{:?}", build(&bare, carry, e)))
+            .filter(|&e| format!("{:?}", build(&root, carry, e)) != format!("{:?}", build(bare, carry, e)))
             .collect();
         assert!(differ.is_empty(), "{}: the row changed the unit at epochs {differ:?}", carry.1);
     }

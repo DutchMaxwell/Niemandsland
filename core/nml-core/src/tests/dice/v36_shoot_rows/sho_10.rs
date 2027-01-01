@@ -27,8 +27,8 @@ const PROBE_HEADER: &str = r#"{"kind":"header","knobs":{},"profiles":{
     "attached_hero_rules":[],"move_bands":{"advance":6.0,"rush":12.0},
     "weapons":[{"name":"Rifle","range":24,"attacks":8,"count":1,"ap":0,"rules":[]}]}}}"#;
 
-fn probe_root(tag: &str) -> tmp_root::TempRoot {
-    let dir = tmp_root::TempRoot::new(
+fn probe_root(tag: &str) -> crate::tests::tmp_root::TempRoot {
+    let dir = crate::tests::tmp_root::TempRoot::new(
         std::env::temp_dir().join(format!("nml_sho10_{}_{}", tag, std::process::id())),
     );
     let map_dir = dir.join("assets/solo");

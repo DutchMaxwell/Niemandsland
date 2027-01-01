@@ -1,6 +1,3 @@
-#[path = "../tmp_root.rs"]
-pub(crate) mod tmp_root;
-
     use super::*;
     // Tests exercise "the current epoch" generically (bumped forward each
     // wave); production reads the FROZEN `EPOCH_3_TABLE_RULES` instead — see

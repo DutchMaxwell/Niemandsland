@@ -152,8 +152,8 @@ use super::*;
 
     /// The same fixture-registry shape as the dice-side counter wave: one
     /// temp repo root, one "Indirect" entry under the fixture faction.
-    fn counterfam_registry(tag: &str, name: &str, params: &str) -> tmp_root::TempRoot {
-        let dir = tmp_root::TempRoot::new(
+    fn counterfam_registry(tag: &str, name: &str, params: &str) -> crate::tests::tmp_root::TempRoot {
+        let dir = crate::tests::tmp_root::TempRoot::new(
             std::env::temp_dir().join(format!("nml_counterfam_{}_{}", tag, std::process::id())),
         );
         let map_dir = dir.join("assets/solo");

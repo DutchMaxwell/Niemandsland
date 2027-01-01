@@ -84,7 +84,7 @@ use super::*;
     /// every shipped book prints 1 / true.
     #[test]
     fn the_entry_params_scale_the_cut_and_switch_the_strike_first_slot() {
-        let dir = tmp_root::TempRoot::new(
+        let dir = crate::tests::tmp_root::TempRoot::new(
             std::env::temp_dir().join(format!("nml_counter_facts_{}", std::process::id())),
         );
         std::fs::create_dir_all(dir.join("assets/solo")).expect("temp map dir");

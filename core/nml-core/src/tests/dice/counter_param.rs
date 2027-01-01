@@ -19,8 +19,8 @@ use super::*;
     /// temp-repo shape — a whole temp repo root, not a cache override).
     fn counter_registry(
         tag: &str, system: &str, faction: &str, name: &str, primitive: &str, params: &str,
-    ) -> tmp_root::TempRoot {
-        let dir = tmp_root::TempRoot::new(
+    ) -> crate::tests::tmp_root::TempRoot {
+        let dir = crate::tests::tmp_root::TempRoot::new(
             std::env::temp_dir().join(format!("nml_counterfam_{}_{}", tag, std::process::id())),
         );
         let map_dir = dir.join("assets/solo");

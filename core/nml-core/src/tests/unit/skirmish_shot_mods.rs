@@ -83,7 +83,7 @@ fn every_since_epoch_in_the_catalogues_is_a_named_gate() {
 #[test]
 fn a_skirmish_aura_reaches_picked_units_only_from_its_epoch() {
     use crate::acts::EPOCH_111_SKIRMISH_CATALOGUE as E;
-    let dir = tmp_root::TempRoot::new(
+    let dir = crate::tests::tmp_root::TempRoot::new(
         std::env::temp_dir().join(format!("nml_aura_picks_{}", std::process::id())),
     );
     std::fs::create_dir_all(dir.join("assets/solo")).unwrap();
