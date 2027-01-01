@@ -1069,6 +1069,134 @@ mod tests {
         assert!((third - (0.5 + 0.5 / 7.0)).abs() < 1e-12, "open round 3: {third}");
     }
 
+    /// One held marker (yield +1) and one unreachable neutral marker (yield 0)
+    /// in round 2 of 4, with 1 VP banked for me.
+    fn weighted_fixture(flavour: &str) -> crate::state::State {
+        let units = [U("p1_0_a", 1, 0.0, 6, false, false), U("p2_0_a", 2, -5.0, 6, false, false)];
+        vp_state(&units, &[0.0, 5.0], 2, "round_vp", flavour, [1, 0])
+    }
+
+    fn set_epoch(st: &mut crate::state::State, epoch: u32) {
+        st.command_epoch = epoch;
+    }
+
+    fn set_memo(st: &mut crate::state::State, memo: serde_json::Value) {
+        st.vp_memo = Some(std::rc::Rc::new(serde_json::Value::Object(memo.as_object().cloned().unwrap_or_default())));
+    }
+
+    /// M2 (epoch 269): every round still to come weighs its own number. Open
+    /// round 2 of 4 leaves rounds 2, 3, 4 = 9, not 3 x 1; below 269 the old
+    /// count stays byte-identical.
+    #[test]
+    fn variant_3_weights_remaining_rounds_by_their_number_at_269() {
+        let mut st = weighted_fixture(r#"{"majority":"end"}"#);
+        set_epoch(&mut st, 268);
+        let old = score_hand_variant(&st, &[], 1, NO_INCOMING, 3);
+        assert!((old - 23.0 / 28.0).abs() < 1e-12, "below 269: {old}");
+        set_epoch(&mut st, 269);
+        let new = score_hand_variant(&st, &[], 1, NO_INCOMING, 3);
+        assert!((new - 7.0 / 9.0).abs() < 1e-12, "round 2 open: {new}");
+    }
+
+    /// M2: no majority term at all from 269 — the same board scores the same
+    /// whatever the flavour defers, while below 269 the bonus still moves it.
+    #[test]
+    fn variant_3_drops_the_majority_term_at_269() {
+        let mut st = weighted_fixture(r#"{"majority":"none"}"#);
+        set_epoch(&mut st, 269);
+        let none = score_hand_variant(&st, &[], 1, NO_INCOMING, 3);
+        assert!((none - 7.0 / 9.0).abs() < 1e-12, "no majority: {none}");
+        for fl in [r#"{"majority":"end"}"#, r#"{"majority":"round"}"#] {
+            let mut other = weighted_fixture(fl);
+            set_epoch(&mut other, 269);
+            assert_eq!(
+                score_hand_variant(&other, &[], 1, NO_INCOMING, 3), none,
+                "{fl}: no majority term at 269"
+            );
+            set_epoch(&mut other, 268);
+            let old = score_hand_variant(&other, &[], 1, NO_INCOMING, 3);
+            assert!((old - none).abs() > 1e-6, "{fl}: below 269 the bonus still counts");
+        }
+    }
+
+    /// M2: first seizing is worth the number of the coming round, once, and
+    /// only while nobody has seized yet; booked rounds put the bounty on the
+    /// next round. Below 269 the old 1-VP bounty stays.
+    #[test]
+    fn variant_3_first_seize_is_the_coming_round_once_at_269() {
+        let fl = r#"{"majority":"none","first_seize":true}"#;
+        let mut unclaimed = weighted_fixture(fl);
+        set_epoch(&mut unclaimed, 269);
+        let got = score_hand_variant(&unclaimed, &[], 1, NO_INCOMING, 3);
+        assert!((got - 0.775).abs() < 1e-12, "open round 2, coming 2: {got}");
+        set_memo(&mut unclaimed, serde_json::json!({"first_seizer": 2}));
+        let claimed = score_hand_variant(&unclaimed, &[], 1, NO_INCOMING, 3);
+        assert!((claimed - 7.0 / 9.0).abs() < 1e-12, "already claimed: {claimed}");
+        set_memo(&mut unclaimed, serde_json::json!({}));
+        set_epoch(&mut unclaimed, 268);
+        let old = score_hand_variant(&unclaimed, &[], 1, NO_INCOMING, 3);
+        assert!((old - 23.0 / 28.0).abs() < 1e-12, "below 269: {old}");
+
+        let booked_units = [U("p1_0_a", 1, 0.0, 6, false, true), U("p2_0_a", 2, -5.0, 6, false, true)];
+        let mut booked = vp_state(&booked_units, &[0.0, 5.0], 2, "round_vp", fl, [1, 0]);
+        set_epoch(&mut booked, 269);
+        let got = score_hand_variant(&booked, &[], 1, NO_INCOMING, 3);
+        assert!((got - 53.0 / 68.0).abs() < 1e-12, "booked round 2, coming 3: {got}");
+    }
+
+    fn demolition_fixture(destroyed: [bool; 2], memo: serde_json::Value, epoch: u32) -> crate::state::State {
+        let mut st = weighted_fixture(r#"{"mode":"demolition"}"#);
+        set_epoch(&mut st, epoch);
+        set_memo(&mut st, memo);
+        st.markers_meta = vec![
+            crate::state::Marker { owned_by: 1, destructible: true, destroyed: destroyed[0], ..Default::default() },
+            crate::state::Marker { owned_by: 2, destructible: true, destroyed: destroyed[1], ..Default::default() },
+        ];
+        st
+    }
+
+    /// M2: Demolition's standing marker is priced like a held marker from 269
+    /// (weighted rounds, no majority), and the enemy-destroyed bounty is worth
+    /// the coming round once; below 269 the state still falls back to variant 0.
+    #[test]
+    fn variant_3_prices_demolitions_standing_marker_at_269() {
+        let standing = demolition_fixture([false, false], serde_json::json!({}), 269);
+        let v3 = score_hand_variant(&standing, &[], 1, NO_INCOMING, 3);
+        assert!((v3 - 19.0 / 36.0).abs() < 1e-12, "both standing: {v3}");
+        assert_ne!(v3, score_hand_variant(&standing, &[], 1, NO_INCOMING, 0));
+
+        let destroyed = demolition_fixture([false, true], serde_json::json!({}), 269);
+        let v3 = score_hand_variant(&destroyed, &[], 1, NO_INCOMING, 3);
+        assert!((v3 - 0.8).abs() < 1e-12, "enemy destroyed, coming 2: {v3}");
+        let paid = demolition_fixture([false, true], serde_json::json!({"demolition_enemy_paid_1": true}), 269);
+        let v3 = score_hand_variant(&paid, &[], 1, NO_INCOMING, 3);
+        assert!((v3 - 7.0 / 9.0).abs() < 1e-12, "enemy bounty already paid: {v3}");
+
+        let lost = demolition_fixture([true, false], serde_json::json!({}), 269);
+        let v3 = score_hand_variant(&lost, &[], 1, NO_INCOMING, 3);
+        assert!((v3 - 0.25).abs() < 1e-12, "own destroyed, enemy bounty pending: {v3}");
+
+        let old = demolition_fixture([false, false], serde_json::json!({}), 268);
+        assert_eq!(
+            score_hand_variant(&old, &[], 1, NO_INCOMING, 3),
+            score_hand_variant(&old, &[], 1, NO_INCOMING, 0),
+            "below 269 demolition still falls back to variant 0 to the bit"
+        );
+    }
+
+    /// M2: variant 4 keeps variant 3's demolition pricing from 269.
+    #[test]
+    fn variant_4_prices_demolition_at_269() {
+        let st = demolition_fixture([false, true], serde_json::json!({}), 269);
+        let v4 = score_hand_variant(&st, &[], 1, NO_INCOMING, 4);
+        assert!((v4 - 0.8).abs() < 1e-12, "variant 4 prices demolition: {v4}");
+        assert_eq!(
+            v4,
+            score_hand_variant(&st, &[], 1, NO_INCOMING, 3),
+            "variant 4 is variant 3 for demolition from 269"
+        );
+    }
+
     /// One one-model unit for the ledger-row-7 fixtures: id, player, x in
     /// METRES (the state's own unit), remaining wounds, shaken, activated.
     struct U(&'static str, i64, f64, i64, bool, bool);
