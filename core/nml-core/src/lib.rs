@@ -63,6 +63,7 @@ pub mod rows;
 pub mod rules;
 pub mod safe_memo;
 pub mod score;
+pub mod shot_refusal;
 pub mod sight;
 pub mod sim;
 pub mod spell;
