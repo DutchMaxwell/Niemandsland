@@ -313,6 +313,14 @@ func _release_mouse(acting: Node, target_world: Vector3) -> void:
 	await E2EBoot.settle(get_tree(), 3)
 
 
+func _wait_node_near(node: Node3D, target_world: Vector3, max_ms := 1500) -> void:
+	var deadline := Time.get_ticks_msec() + max_ms
+	while Time.get_ticks_msec() < deadline:
+		if Vector2(node.global_position.x - target_world.x, node.global_position.z - target_world.z).length() < 0.04:
+			return
+		await get_tree().process_frame
+
+
 func _drag_model_to(room: Dictionary, acting: Node, node: Node3D, target_world: Vector3) -> bool:
 	var mid := (node.global_position + target_world) * 0.5
 	var cam := Facade.focus_table_for_input(acting, room["mains"], mid)
@@ -327,7 +335,8 @@ func _drag_model_to(room: Dictionary, acting: Node, node: Node3D, target_world: 
 		await E2EBoot.settle(get_tree(), 2)
 		return false
 	E2EBoot.motion_canvas(vp, p1, p1 - p0, MOUSE_BUTTON_MASK_LEFT)
-	await E2EBoot.settle(get_tree(), 3)
+	await _wait_node_near(node, target_world)
+	await E2EBoot.settle(get_tree(), 2)
 	E2EBoot.click_canvas(vp, p1, false)
 	await E2EBoot.settle(get_tree(), 3)
 	return true
@@ -534,6 +543,7 @@ func test_token_rejoin_mid_host_drag_cancels_drag_and_partner_drop_plus_press_fi
 	var partner_drop := Vector3(0.20, 0.0, 0.45)
 	assert_bool(await _drag_model_to(room, gmain, g_rejoined_node, partner_drop)).override_failure_message(
 		"returned partner must be able to drag and release their own model").is_true()
+	await _wait_node_near(h_node, partner_drop)
 	await E2EBoot.settle(get_tree(), 4)
 	assert_float(Vector2(h_node.global_position.x - partner_drop.x, h_node.global_position.z - partner_drop.z).length()).is_less(0.05)
 
@@ -696,6 +706,7 @@ func test_partial_ambush_squad_returns_to_tray_when_partner_is_gone_and_done_fin
 	var w_m0: Node3D = u_ambush["w"].models[0].node
 	assert_bool(await _drag_model_to(room, gmain, g_m0, drop_spot)).override_failure_message(
 		"guest must be able to drag one model of their Ambush squad onto the table").is_true()
+	await _wait_node_near(h_m0, drop_spot)
 	await E2EBoot.settle(get_tree(), 4)
 	assert_float(Vector2(h_m0.global_position.x - drop_spot.x, h_m0.global_position.z - drop_spot.z).length()).override_failure_message(
 		"fixture: host must see the guest's committed single-model drop on the table").is_less(0.05)
@@ -779,6 +790,9 @@ func test_ambush_phase_one_returns_absent_partners_refused_reserve_squad_and_kee
 	var wb1: Node3D = u_bad["w"].models[1].node
 	var ho0: Node3D = u_ok["h"].models[0].node
 	var ho1: Node3D = u_ok["h"].models[1].node
+	await _wait_node_near(hb0, bad_in)
+	await _wait_node_near(hb1, bad_out)
+	await _wait_node_near(ho0, ok_p0)
 	assert_float(Vector2(hb0.global_position.x - bad_in.x, hb0.global_position.z - bad_in.z).length()).is_less(0.05)
 	assert_float(Vector2(hb1.global_position.x - bad_out.x, hb1.global_position.z - bad_out.z).length()).is_less(0.05)
 	assert_float(Vector2(ho0.global_position.x - ok_p0.x, ho0.global_position.z - ok_p0.z).length()).is_less(0.05)
@@ -859,6 +873,8 @@ func test_vip_escort_scout_step_keeps_absent_partners_whole_ambush_squad_where_i
 	var h0: Node3D = u_g_amb["h"].models[0].node
 	var h1: Node3D = u_g_amb["h"].models[1].node
 	var w0: Node3D = u_g_amb["w"].models[0].node
+	await _wait_node_near(h0, drop0)
+	await _wait_node_near(h1, drop1)
 	assert_float(Vector2(h0.global_position.x - drop0.x, h0.global_position.z - drop0.z).length()).is_less(0.05)
 	assert_bool(absf(h0.global_position.x) < 0.85 and absf(h0.global_position.z) < 0.55).override_failure_message(
 		"fixture: Ambush squad must stand on the table, got %s" % str(h0.global_position)).is_true()
