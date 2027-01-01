@@ -582,10 +582,16 @@ func test_a_flat_release_is_looked_for_as_the_system_needs_it() -> void:
 # The program is running while its name changes, and it may be a new version that crashes: real processes here.
 func test_a_flat_game_gets_its_files_back_while_it_runs(new_game: String, test_parameters := [["false"], ["true"]]) -> void:
 	var exe := _install_flat("Linux", "Niemandsland.x86_64", "Niemandsland.pck")
-	OS.execute("cp", ["-L", "/usr/bin/sleep", exe])
+	OS.execute("cp", ["-L", "/usr/bin/bash", exe])   # a shell runs under any name, `sleep` does not on every system
 	OS.execute("chmod", ["+x", exe])
 	var before := FileAccess.get_sha256(exe)
-	var pid := OS.create_process(exe, ["60"])
+	var up := ProjectSettings.globalize_path(TMP.path_join("the old game runs"))
+	var pid := OS.create_process(exe, ["-c", "touch '%s'; for i in {1..60}; do sleep 1; done" % up])
+	for i in 100:
+		if FileAccess.file_exists(up):
+			break
+		await get_tree().create_timer(0.05).timeout
+	assert_bool(FileAccess.file_exists(up) and OS.is_process_running(pid)).override_failure_message("fixture: the old game does not run").is_true()
 	var u := _updater()
 	u.new_game = _stands_there_and_runs.bind(exe, new_game)
 	await _update_flat(u, "Linux", exe)
