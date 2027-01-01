@@ -4017,7 +4017,7 @@ func _build_coop_room_state() -> Dictionary:
 			var p: Vector3 = pts[i]
 			objs.append([p.x, p.y, p.z, int(owners[i]) if i < owners.size() else 0])
 	var fsm := {}
-	for k: String in ["phase", "human_turn", "winner_is_ai", "phase_i", "phase_left", "human_out", "ai_edge", "aura_picks", "step", "closes", "wait_reason", "human_scout_ids", "keep_closes"]:
+	for k: String in ["phase", "human_turn", "winner_is_ai", "phases", "phase_i", "phase_left", "phase_gates", "human_out", "ai_edge", "aura_picks", "step", "closes", "wait_reason", "human_scout_ids", "keep_closes"]:
 		if _solo_deploy_fsm.has(k): fsm[k] = _solo_deploy_fsm[k]
 	var link_wait := _coop_is_link_waiting()
 	if link_wait: _solo_deploy_fsm["link_waiting"] = true
@@ -4028,6 +4028,9 @@ func _build_coop_room_state() -> Dictionary:
 		"deploy_axis": terrain_overlay.deployment_axis if terrain_overlay != null else "z",
 		"deploy_flipped": terrain_overlay.deployment_colors_flipped if terrain_overlay != null else false,
 		"deploy_sides_drawn": not SoloController.deploy_sides.is_empty(),
+		"deploy_type": int(terrain_overlay.current_deployment_type) if terrain_overlay != null else 0,
+		"deploy_style": terrain_overlay.style_zones().duplicate(true) if terrain_overlay != null and terrain_overlay.current_deployment_type == terrain_overlay.DeploymentType.STYLE else {},
+		"deploy_style_player": terrain_overlay.style_only_player() if terrain_overlay != null and terrain_overlay.current_deployment_type == terrain_overlay.DeploymentType.STYLE else 0,
 		"deploy_fsm": fsm, "deploy_prompt": _coop_deploy_prompt(), "link_waiting": link_wait, "aura_done": _coop_aura_done(),
 		"redeploy": _redeploy_setup.snapshot(),
 		"redeploy_done": solo_controller._redeploy_done if solo_controller != null else false,
@@ -4563,6 +4566,16 @@ func _apply_coop_room_state(s: Dictionary) -> void:
 	if s.has("pending_replies"): _solo_pending_replies = int(s["pending_replies"])
 	if s.has("ai_took_last_activation"): _solo_ai_took_last_activation = bool(s["ai_took_last_activation"])
 	_solo_restore_drawn_sides()
+	if terrain_overlay != null and s.has("deploy_type"):
+		var dtype := int(s["deploy_type"])
+		var style: Dictionary = s.get("deploy_style", {}) if s.get("deploy_style") is Dictionary else {}
+		var splayer := int(s.get("deploy_style_player", 0))
+		if dtype == terrain_overlay.DeploymentType.STYLE and not style.is_empty():
+			if terrain_overlay.current_deployment_type != terrain_overlay.DeploymentType.STYLE \
+					or terrain_overlay.style_zones() != style or terrain_overlay.style_only_player() != splayer:
+				terrain_overlay.set_style_zones(style.duplicate(true), splayer)
+		elif terrain_overlay.current_deployment_type != dtype:
+			terrain_overlay.set_deployment_zones(dtype)
 	_solo_rebind_carried_after_load()
 	sync_scout_phase_overlay()
 	_coop_guest_link_waiting = bool(s.get("link_waiting", false))
@@ -5720,13 +5733,25 @@ func _solo_deploy_roll_off() -> void:
 	var winner_is_ai := int(p["winner"]) == 2   # "b" is NACHTMAHR's die
 	_solo_deploy_fsm["phase"] = "side"
 	_solo_deploy_fsm["winner_is_ai"] = winner_is_ai
+	_solo_deploy_fsm["dice"] = [you_roll, ai_roll]
 	_log_rule_event(BattleLog.Category.GENERAL, "Deployment roll-off: %s %s %d to %d. The winner chooses a table edge. %s (%s) [seed %d]" % ["NACHTMAHR" if winner_is_ai else "you", "wins" if winner_is_ai else "win", ai_roll if winner_is_ai else you_roll, you_roll if winner_is_ai else ai_roll, _solo_deploy_first_hint("NACHTMAHR deploys first." if winner_is_ai else "You deploy first."), OPRApiClient.rules_cite(_solo_rules_system()), seed_value], winner_is_ai)
+	await _solo_after_roll_off()
+
+## The roll-off winner's choice: the computer makes it, the player is asked. A loaded guide goes on from what was answered.
+func _solo_after_roll_off() -> void:
+	if _solo_deploy_fsm.has("ai_edge"):   # a loaded guide whose side is taken: the aura picks and on
+		await _solo_deploy_begin_side(str(_solo_deploy_fsm["ai_edge"]), true)
+		return
+	var winner_is_ai := bool(_solo_deploy_fsm["winner_is_ai"])
+	var you_roll := int(_solo_deploy_fsm["dice"][0])
+	var ai_roll := int(_solo_deploy_fsm["dice"][1])
+	var asks_role := _solo_mission_has_roles() and SoloController.mission_roles.is_empty()
 	if winner_is_ai:
-		if _solo_mission_has_roles():
+		if asks_role:
 			await _solo_roles_chosen(SoloController.roles_ai_pick(MissionCatalog.get_mission(_solo_mission_id)), you_roll, ai_roll, true)
 			return
 		await _solo_deploy_begin_side(SoloController.opposite_edge(_solo_human_edge()))
-	elif _solo_mission_has_roles():
+	elif asks_role:
 		_solo_deploy_ui_show("Roll-off %d:%d — YOU win.\nDo you attack or defend?" % [you_roll, ai_roll], "Attack", func() -> void: _solo_roles_chosen("attacker", you_roll, ai_roll), "Defend", func() -> void: _solo_roles_chosen("defender", you_roll, ai_roll))
 	else:
 		_solo_deploy_side_prompt(you_roll, ai_roll)
@@ -6119,7 +6144,7 @@ func _solo_deploy_pick_edge(edge: String) -> void:
 
 ## Build the zones from the chosen AI edge, queue the AI army (main + scout queues), set the
 ## reserves aside on BOTH sides, and start the MAIN phase with the roll-off winner's placement.
-func _solo_deploy_begin_side(ai_edge: Variant) -> void:
+func _solo_deploy_begin_side(ai_edge: Variant, loaded := false) -> void:   # loaded: the file holds the markers as they stand
 	_solo_note_drawn_sides()   # every pick ends here, the player's and NACHTMAHR's
 	var edge := ("neg_z" if bool(ai_edge) else "pos_z") if ai_edge is bool else str(ai_edge)
 	var ai_neg_z := edge == "neg_z"
@@ -6128,7 +6153,7 @@ func _solo_deploy_begin_side(ai_edge: Variant) -> void:
 		if str((choice as Dictionary).get("edge", "")) == edge:
 			legal = true
 			break
-	if legal and SoloController.edge_axis(edge) == "x":
+	if legal and SoloController.edge_axis(edge) == "x" and not loaded:
 		_solo_rotate_mission_markers_for_axis("x")
 	# The core sets the side up (P-4): the AI's strip at its edge, and on Sabotage/Demolition who owns the first /
 	# second edge marker (the side chosen at the roll-off, not slot order), written into the markers by the adapter.
@@ -6138,7 +6163,7 @@ func _solo_deploy_begin_side(ai_edge: Variant) -> void:
 	if setup.is_empty():
 		return   # fail closed (pushed): without the core's strip the AI queues nothing
 	var owners: PackedInt64Array = setup["marker_owners"]
-	if owners.size() == 2 and SoloController.mission_markers.size() >= 2 and battle_log != null:
+	if owners.size() == 2 and SoloController.mission_markers.size() >= 2 and battle_log != null and not loaded:
 		_log_rule_event(BattleLog.Category.GENERAL, "%s: %s owns the first-edge marker; %s owns the second-edge marker" % [
 			MissionCatalog.display_name(_solo_mission_id), ("NACHTMAHR" if owners[0] == 2 else "your side") if is_coop_table() else ("P%d" % owners[0]), ("NACHTMAHR" if owners[1] == 2 else "your side") if is_coop_table() else ("P%d" % owners[1])], true)
 	_solo_rapid_round_one_done = false   # a fresh game owes its round-1 Rapid Ambush beat again
@@ -6152,7 +6177,7 @@ func _solo_deploy_begin_side(ai_edge: Variant) -> void:
 		_solo_deploy_fsm["aura_picks"] = true
 		_broadcast_coop_room_state()
 		await panel.finished   # grants must precede the AI's reserve partition
-		_solo_deploy_fsm.erase("aura_picks")
+	_solo_deploy_fsm.erase("aura_picks")   # also when a loaded guide brings it and the picks are made already
 	var queued: int = solo_controller.deploy_begin(zone, _solo_deploy_fsm.get("objectives", []),
 		Callable(), Callable(), int(_solo_deploy_fsm.get("seed", 0)), _solo_deploy_gates_for(solo_controller.ai_slot))
 	var drawn := DeploymentCatalog.drawn_zone_of(terrain_overlay, solo_controller.ai_slot)   # Custom Zones: the drawn zone
@@ -6251,7 +6276,7 @@ func _solo_phase_start(i: int, owed: int) -> void:
 		terrain_overlay.set_style_zones(style, int(zone["player"]) if str((phases[i] as Array)[2]) == "own" else 0)
 	if slot == solo_controller.ai_slot:
 		solo_controller.deploy_set_zone(_solo_style_rect(style, int(zone["player"])),
-			DeploymentCatalog.zone_shapes(str(zone["id"]), int(zone["player"]), _deploy_board_in()))
+			DeploymentCatalog.zone_shapes(style, int(zone["player"])))
 		solo_controller.deploy_set_gates(phase_gates)
 		var done: Array = solo_controller.deploy_place_n(owed)
 		placed[slot] = int(placed.get(slot, 0)) + done.size()
@@ -6490,17 +6515,20 @@ func _solo_phase_zone_violation(gu: GameUnit, judged := true) -> String:
 	# _table_warn_deployment names it, and the placement stands.
 	if not _solo_deploy_fsm.has("phases"):
 		return ""
-	var phases: Array = _solo_deploy_fsm["phases"]
-	var zone := _solo_phase_zone(phases[int(_solo_deploy_fsm["phase_i"])] as Array, solo_controller.human_slot)
+	var drawn: bool = terrain_overlay != null and terrain_overlay.current_deployment_type == terrain_overlay.DeploymentType.STYLE \
+		and not terrain_overlay.style_zones().is_empty()
+	var zone: Dictionary = {} if drawn else _solo_phase_zone(_solo_deploy_fsm["phases"][int(_solo_deploy_fsm["phase_i"])] as Array, solo_controller.human_slot)
+	var shapes: Array = DeploymentCatalog.zone_shapes(terrain_overlay.style_zones(), maxi(1, terrain_overlay.style_only_player())) if drawn \
+		else DeploymentCatalog.zone_shapes(zone["style"], int(zone["player"]))
 	# The phase zone is judged like every deployment zone, by the core (`NmlCore.deploy_break`, area "style"): every
 	# base fully within it, so no base hangs out of the zone ("placing one unit each within 12\" of their table edge").
 	var bases: Array = []
 	for m in gu.get_alive_models_with_attached():
-		var base := _judged_base(m as ModelInstance)
+		var base := _judged_base(m as ModelInstance, true)
 		if not base.is_empty():
 			bases.append(base)
 	var q := {"unit": bases, "scout": false, "enemies": [], "epoch": AiActRecorder.rules_epoch, "area": "style",
-		"zones": DeploymentCatalog.zone_shapes(str(zone["id"]), int(zone["player"]), _deploy_board_in())}
+		"zones": shapes}
 	var why: Dictionary = (ClassDB.instantiate("NmlCore") as Object).call("deploy_break", JSON.stringify(q))
 	if str(why.get("kind", "")) != "outside_zone":
 		return ""
@@ -17678,19 +17706,23 @@ func _send_join_state(peer_id: int) -> void:
 	# Hand the joining peer the current biome (host-authoritative table state — the biome
 	# is not part of the serialized .nml game state, so it must be pushed separately).
 	if table != null:
-		network_manager.broadcast_table_settings({"biome": table.biome})
+		network_manager.broadcast_table_settings({"biome": table.biome}, peer_id)
 	# The game system is host-owned table state and must reach the joiner before its first list does.
 	if opr_army_manager != null and not str(opr_army_manager.table_system).is_empty():
-		network_manager.broadcast_table_settings({"game_system": opr_army_manager.table_system})
-	# #194 belt-and-braces: re-push the deployment-zone type so the joiner builds the zone
-	# GEOMETRY even if the state-sync race loses — without meshes, its "Show Deployment
-	# Zones" tick was a silent no-op (visibility only flips existing meshes).
-	if map_layout_editor != null and int(map_layout_editor.deployment_type) > 0:
-		network_manager.broadcast_table_settings({"deployment_type": int(map_layout_editor.deployment_type)})
+		network_manager.broadcast_table_settings({"game_system": opr_army_manager.table_system}, peer_id)
+	# #194 belt-and-braces: re-push the deployment-zone type in force to the joiner only (never
+	# overwrite a phased mission's STYLE zone with the map tool's choice or disturb other peers).
+	var join_deploy_type: int = int(terrain_overlay.current_deployment_type) if terrain_overlay != null \
+		else (int(map_layout_editor.deployment_type) if map_layout_editor != null else 0)
+	if join_deploy_type == 0 and map_layout_editor != null and terrain_overlay != null \
+			and terrain_overlay.current_deployment_type != terrain_overlay.DeploymentType.STYLE:
+		join_deploy_type = int(map_layout_editor.deployment_type)
+	if join_deploy_type > 0 and (terrain_overlay == null or join_deploy_type != terrain_overlay.DeploymentType.STYLE):
+		network_manager.broadcast_table_settings({"deployment_type": join_deploy_type}, peer_id)
 	# Late joiners also need the session's free-move state (host-operated, applies to everyone): off as well, a guest who was
 	# away has not heard that it ended.
 	if object_manager != null:
-		network_manager.broadcast_table_settings({"free_move": object_manager.host_free_move})
+		network_manager.broadcast_table_settings({"free_move": object_manager.host_free_move}, peer_id)
 	# Replay the current pinned rulers so the late-joiner sees existing measurements
 	# (session-only state, not part of the .nml save).
 	network_manager.sync_rulers_to_peer(peer_id)

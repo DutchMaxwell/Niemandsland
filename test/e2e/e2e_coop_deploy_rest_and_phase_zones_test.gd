@@ -1,6 +1,6 @@
 extends GdUnitTestSuite
-## Resting-place deployment legality, VIP/gate checks, and Vanguard origin recording while local
-## drags, held turns, and remote drag previews are in flight.
+## Resting-place deployment legality (ignoring held local drags and remote previews) and
+## phased-mission deployment zone style/mask sync to guest, watcher, and returning guest.
 
 const E2EBoot := preload("res://test/e2e/e2e_boot.gd")
 const Facade := preload("res://test/support/coop_online_r3_facade.gd")
@@ -234,7 +234,66 @@ func test_deploy_rest_reads_resting_places_for_local_drag_and_remote_preview_but
 	Facade.restore_remote_previews(hmain, 42)
 
 
-## 2. Measure one DeployRest.breaks check with 150 models on the table while a block of 20 models
+## 2. Phased mission (The Raid) carries zone style and player mask in coop_room_state so guest,
+##    watcher, and a returning guest all draw the same marked zone as the host.
+func test_phased_mission_room_state_syncs_style_zones_and_player_mask_to_guest_watcher_and_rejoin() -> void:
+	var room := await _boot_room(true)
+	var hmain: Node = room["hmain"]
+	var gmain: Node = room["gmain"]
+	var wmain: Node = room["wmain"]
+	var tray := Vector3(5.0, 0.0, 0.0)
+	_add_unit(room, 1, "u_pr2_h1", "RaidH", tray)
+	_add_unit(room, 2, "u_pr2_p1", "RaidP", tray)
+	_add_unit(room, 3, "u_pr2_ai1", "RaidD1", tray)
+	_add_unit(room, 3, "u_pr2_ai2", "RaidD2", tray)
+
+	await Facade.start_mission_deploy(hmain, "the_raid", {"attacker": 1, "defender": 3}, "neg_z")
+	await E2EBoot.settle(get_tree(), 4)
+
+	var host_style: Dictionary = hmain.terrain_overlay.style_zones()
+	assert_int(hmain.terrain_overlay.current_deployment_type).is_equal(TerrainOverlay.DeploymentType.STYLE)
+	assert_bool(host_style.is_empty()).is_false()
+	assert_int(gmain.terrain_overlay.current_deployment_type).override_failure_message(
+		"Guest must draw STYLE deployment zones during a phased mission").is_equal(TerrainOverlay.DeploymentType.STYLE)
+	assert_dict(gmain.terrain_overlay.style_zones()).override_failure_message(
+		"Guest must draw the same zone style as host").is_equal(host_style)
+	assert_int(wmain.terrain_overlay.current_deployment_type).override_failure_message(
+		"Watcher must draw STYLE deployment zones during a phased mission").is_equal(TerrainOverlay.DeploymentType.STYLE)
+	assert_dict(wmain.terrain_overlay.style_zones()).is_equal(host_style)
+	assert_int(int(gmain.terrain_overlay.call("style_only_player"))).override_failure_message(
+		"Guest must draw the same player mask as host").is_equal(int(hmain.terrain_overlay.call("style_only_player")))
+	assert_int(int(wmain.terrain_overlay.call("style_only_player"))).is_equal(
+		int(hmain.terrain_overlay.call("style_only_player")))
+
+	# Returning guest whose overlay was reset redraws the same style zone from the join room state.
+	gmain.terrain_overlay.set_deployment_zones(TerrainOverlay.DeploymentType.FRONT_LINE)
+	assert_int(gmain.terrain_overlay.current_deployment_type).is_equal(TerrainOverlay.DeploymentType.FRONT_LINE)
+	Facade.apply_room_state(gmain, Facade.build_room_state(hmain))
+	await E2EBoot.settle(get_tree(), 2)
+	assert_int(gmain.terrain_overlay.current_deployment_type).override_failure_message(
+		"Returning guest must redraw STYLE deployment zones from room state").is_equal(TerrainOverlay.DeploymentType.STYLE)
+	assert_dict(gmain.terrain_overlay.style_zones()).is_equal(host_style)
+	assert_int(int(gmain.terrain_overlay.call("style_only_player"))).is_equal(
+		int(hmain.terrain_overlay.call("style_only_player")))
+
+	# Unchanged room state must not rebuild the deployment zone meshes.
+	assert_bool(gmain.terrain_overlay.deployment_zone_meshes.is_empty()).is_false()
+	var drawn_mesh: Node = gmain.terrain_overlay.deployment_zone_meshes[0]
+	Facade.apply_room_state(gmain, Facade.build_room_state(hmain))
+	await E2EBoot.settle(get_tree(), 2)
+	assert_bool(is_same(gmain.terrain_overlay.deployment_zone_meshes[0], drawn_mesh)).override_failure_message(
+		"Identical room state must not redraw deployment zone meshes").is_true()
+
+	# When the host's table uses another deployment type (NONE, not FRONT_LINE) after the phased
+	# stage ends, the guest must adopt the host's exact type instead of guessing FRONT_LINE.
+	hmain.terrain_overlay.set_deployment_zones(TerrainOverlay.DeploymentType.NONE)
+	Facade.apply_room_state(gmain, Facade.build_room_state(hmain))
+	await E2EBoot.settle(get_tree(), 2)
+	assert_int(gmain.terrain_overlay.current_deployment_type).override_failure_message(
+		"Guest must adopt the host's exact deployment type (NONE), not guess FRONT_LINE").is_equal(TerrainOverlay.DeploymentType.NONE)
+
+
+## 3. Measure one DeployRest.breaks check with 150 models on the table while a block of 20 models
 ##    is held in preview over another unit: returns no false refusal and stays well under 4 ms.
 func test_deploy_rest_check_with_150_models_and_20_held_stays_fast() -> void:
 	var room := await _boot_room(false, false)
@@ -484,9 +543,136 @@ func test_turn_before_move_near_edge_still_passes_deploy_rest_on_host() -> void:
 	gmain.object_manager.call("_cancel_drag")
 
 
-## 7. With Move all models enabled, if the partner holds model B of a host Vanguard unit far from
-##    its legal spot while the host drops model A in the zone, vanguard_from records B's resting
-##    place so cancelling B and picking it up later shows VanguardRing at B's resting spot.
+## 8. When Front Line is selected in the map tool while The Raid draws the attacker's phase zone,
+##    a partner rejoining sends table settings only to that returning peer and never overwrites the
+##    connected watcher's phase zone strips.
+func test_partner_rejoin_during_the_raid_keeps_watchers_phase_zone_intact() -> void:
+	var room := await _boot_room(true)
+	var hmain: Node = room["hmain"]
+	var gmain: Node = room["gmain"]
+	var wmain: Node = room["wmain"]
+	var tray := Vector3(5.0, 0.0, 0.0)
+	_add_unit(room, 1, "u_pr8_h1", "RaidJoinH", tray)
+	_add_unit(room, 2, "u_pr8_p1", "RaidJoinP", tray)
+	_add_unit(room, 3, "u_pr8_ai1", "RaidJoinD1", tray)
+	_add_unit(room, 3, "u_pr8_ai2", "RaidJoinD2", tray)
+
+	hmain.map_layout_editor.deployment_type = TerrainOverlay.DeploymentType.FRONT_LINE
+	await Facade.start_mission_deploy(hmain, "the_raid", {"attacker": 1, "defender": 3}, "neg_z")
+	await E2EBoot.settle(get_tree(), 4)
+	var host_style: Dictionary = hmain.terrain_overlay.style_zones()
+	var host_mask := int(hmain.terrain_overlay.call("style_only_player"))
+	assert_int(wmain.terrain_overlay.current_deployment_type).is_equal(TerrainOverlay.DeploymentType.STYLE)
+	assert_bool(wmain.terrain_overlay.deployment_zone_meshes.is_empty()).is_false()
+	var watcher_mesh: Node = wmain.terrain_overlay.deployment_zone_meshes[0]
+
+	# Partner rejoins via _send_join_state(42): watcher's phase strips must remain completely untouched,
+	# and partner must end with the phase zone in force rather than the map tool's Front Line.
+	gmain.terrain_overlay.set_deployment_zones(TerrainOverlay.DeploymentType.NONE)
+	await hmain.call("_send_join_state", 42)
+	await E2EBoot.settle(get_tree(), 4)
+	assert_int(wmain.terrain_overlay.current_deployment_type).override_failure_message(
+		"Partner rejoin must not replace the watcher's phase STYLE zone with the map tool's Front Line").is_equal(TerrainOverlay.DeploymentType.STYLE)
+	assert_dict(wmain.terrain_overlay.style_zones()).is_equal(host_style)
+	assert_int(int(wmain.terrain_overlay.call("style_only_player"))).is_equal(host_mask)
+	assert_bool(is_same(wmain.terrain_overlay.deployment_zone_meshes[0], watcher_mesh)).override_failure_message(
+		"Partner rejoin must not rebuild the connected watcher's deployment zone meshes").is_true()
+	assert_int(gmain.terrain_overlay.current_deployment_type).override_failure_message(
+		"Returning partner must receive the phase STYLE zone in force").is_equal(TerrainOverlay.DeploymentType.STYLE)
+	assert_dict(gmain.terrain_overlay.style_zones()).is_equal(host_style)
+	assert_int(int(gmain.terrain_overlay.call("style_only_player"))).is_equal(host_mask)
+
+
+## 9. On The Raid with an empty local DeploymentCatalog on the guest (as in a fresh guest process),
+##    dropping a Vanguard 5" from centre inside the drawn disc is judged against the drawn style
+##    zone (never falling back to Front Line), so it is legal and earns its Vanguard ring.
+func test_the_raid_guest_with_empty_catalog_judges_drawn_disc_and_offers_vanguard_ring() -> void:
+	var room := await _boot_room(false, true)
+	var hmain: Node = room["hmain"]
+	var gmain: Node = room["gmain"]
+	var inch := 0.0254
+	var tray := Vector3(5.0, 0.0, 0.0)
+	_add_unit(room, 1, "u_pr9_h1", "RaidDefH", tray)
+	var vg := _add_unit(room, 2, "u_pr9_vg", "RaidGuestVg", tray)
+	_add_unit(room, 3, "u_pr9_ai1", "RaidAtk1", tray)
+	for key in ["hmain", "gmain"]:
+		var gu: GameUnit = vg[key]
+		gu.unit_properties["special_rules"] = ["Vanguard"]
+
+	hmain.set("_solo_mission_id", "the_raid")
+	SoloController.mission_roles = {"attacker": 3, "defender": 1}
+	hmain.call("_solo_defender_disc_marker")
+	await Facade.start_mission_deploy(hmain, "the_raid", {"attacker": 3, "defender": 1}, "pos_z")
+	await E2EBoot.settle(get_tree(), 4)
+	assert_int(gmain.terrain_overlay.current_deployment_type).is_equal(TerrainOverlay.DeploymentType.STYLE)
+
+	# Simulate a fresh guest process whose DeploymentCatalog has not registered the runtime disc.
+	DeploymentCatalog.reset_cache()
+	var spot := Vector3(5.0 * inch, 0.0, 0.0)
+	var g_gu: GameUnit = vg["gmain"]
+	var g_node: Node3D = (g_gu.models[0] as ModelInstance).node
+	g_node.global_position = spot
+	assert_str(gmain.deploy_spot_break(g_gu)).override_failure_message(
+		"Guest with empty catalog must judge against the drawn disc (5\" from centre is inside)").is_empty()
+	gmain.get("_vanguard").dropped([{"node": g_node}])
+	await E2EBoot.settle(get_tree(), 2)
+	assert_bool(g_gu.unit_properties.has("vanguard_from")).override_failure_message(
+		"Legal drop 5\" from centre inside The Raid disc must record vanguard_from on guest").is_true()
+	gmain.get("_vanguard").preview(g_node)
+	var ring: MeshInstance3D = gmain.get_node_or_null("VanguardRing") as MeshInstance3D
+	assert_object(ring).override_failure_message(
+		"Legal drop inside The Raid disc must show VanguardRing on guest").is_not_null()
+	gmain.get("_vanguard").preview(null)
+
+
+## 10. On AoFS Ambush with a 48"x48" table and the left X-edge picked (x = -18", z = 0), both host
+##     and guest judge against the drawn X-axis strip (even after resetting the catalog), so a
+##     legal drop there passes and earns its Vanguard ring.
+func test_ambush_left_edge_on_48_square_judges_drawn_x_strip_and_offers_vanguard_ring() -> void:
+	var room := await _boot_room(false, true)
+	var hmain: Node = room["hmain"]
+	var gmain: Node = room["gmain"]
+	var inch := 0.0254
+	for m in [hmain, gmain]:
+		m.table.setup_table(Vector2(4, 4))
+	var tray := Vector3(5.0, 0.0, 0.0)
+	_add_unit(room, 1, "u_pr10_h1", "AmbushXDefH", tray)
+	var vg := _add_unit(room, 2, "u_pr10_vg", "AmbushXGuestVg", tray)
+	_add_unit(room, 3, "u_pr10_ai1", "AmbushXAtk1", tray)
+	for key in ["hmain", "gmain"]:
+		var gu: GameUnit = vg[key]
+		gu.unit_properties["game_system"] = "aofs"
+		gu.unit_properties["faction_folder"] = "change_disciples"
+		gu.unit_properties["special_rules"] = ["Vanguard"]
+
+	await Facade.start_mission_deploy(hmain, "ambush", {"attacker": 3, "defender": 1}, "pos_x")
+	await E2EBoot.settle(get_tree(), 4)
+	DeploymentCatalog.reset_cache()
+
+	var spot := Vector3(-18.0 * inch, 0.0, 0.0)
+	for key in ["hmain", "gmain"]:
+		var m: Node = room[key]
+		var gu: GameUnit = vg[key]
+		var nd: Node3D = (gu.models[0] as ModelInstance).node
+		nd.global_position = spot
+		assert_str(m.deploy_spot_break(gu)).override_failure_message(
+			"Ambush left-edge drop at (-18\", 0) on 48\" square must be judged inside the drawn X strip on %s" % key).is_empty()
+	var g_gu: GameUnit = vg["gmain"]
+	var g_node: Node3D = (g_gu.models[0] as ModelInstance).node
+	gmain.get("_vanguard").dropped([{"node": g_node}])
+	await E2EBoot.settle(get_tree(), 2)
+	assert_bool(g_gu.unit_properties.has("vanguard_from")).override_failure_message(
+		"Legal left-edge Ambush drop must record vanguard_from").is_true()
+	gmain.get("_vanguard").preview(g_node)
+	var ring: MeshInstance3D = gmain.get_node_or_null("VanguardRing") as MeshInstance3D
+	assert_object(ring).override_failure_message(
+		"Legal left-edge Ambush drop must show VanguardRing").is_not_null()
+	gmain.get("_vanguard").preview(null)
+
+
+## 11. With Move all models enabled, if the partner holds model B of a host Vanguard unit far from
+##     its legal spot while the host drops model A in the zone, vanguard_from records B's resting
+##     place so cancelling B and picking it up later shows VanguardRing at B's resting spot.
 func test_move_all_partner_preview_cannot_poison_vanguard_origin() -> void:
 	var room := await _boot_room(false, false)
 	var hmain: Node = room["hmain"]
