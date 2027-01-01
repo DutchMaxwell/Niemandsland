@@ -5,6 +5,7 @@ extends GdUnitTestSuite
 
 const E2EBoot := preload("res://test/e2e/e2e_boot.gd")
 const FLOW := preload("res://test/support/army_import_flow.gd")
+const Facade := preload("res://test/support/coop_online_r3_facade.gd")
 const PresenceFrames := preload("res://test/support/presence_frames.gd")
 const GUEST := 2
 const ROOM := "a room"
@@ -216,7 +217,7 @@ func test_a_sender_told_its_army_failed_asks_for_the_hosts_table() -> void:
 	var nm := _guest(main)
 	nm.table_number.take_over([ROOM, 3])
 	nm._on_raw_command(HOST, MPCommand.encode("army_transfer_failed", 1,
-		{"slot": 2, "why": "timeout"}, [ROOM, 3]))
+		{"slot": 2, "why": "It did not arrive in time."}, [ROOM, 3]))
 	await _runner.simulate_frames(2)
 	var asked: Array = nm.wire.filter(func(f: Array) -> bool: return f[0] == "request_game_state")
 	assert_array(asked).override_failure_message("the sender did not ask for the host's table").has_size(1)
@@ -224,7 +225,7 @@ func test_a_sender_told_its_army_failed_asks_for_the_hosts_table() -> void:
 		return
 	assert_int(int(asked[0][2])).override_failure_message("the request went to the wrong peer").is_equal(HOST)
 	assert_bool(nm.is_any_remote_peer_busy()).override_failure_message("the sender played on without the host's table").is_true()
-	assert_str(FLOW.toast(main)).override_failure_message("the sender was not told").contains("host's table")
+	assert_str(Facade.toast_text(main)).override_failure_message("the sender was not told").contains("host's table")
 
 
 ## The guest's side: a network manager that writes down what it sends, wired to the table as the real one.
