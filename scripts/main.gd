@@ -15192,7 +15192,10 @@ func _on_clear_all() -> void:
 		return
 	_show_action_confirm(
 		"Clear Table",
-		"Remove ALL objects from the table?\nThis clears every model, army and terrain piece and cannot be undone.",
+		"Remove all models, armies, markers, loose table pieces and mission objectives?\n"
+		+ "The map editor's terrain, deployment zones and a generated board stay. "
+		+ "Use Clear terrain in the map editor to remove the map terrain.\n"
+		+ "This cannot be undone.",
 		"Clear Table", _do_clear_all)
 
 
@@ -15252,11 +15255,11 @@ func _after_clear_table() -> void:
 	_update_round_button()  # clear_all_objects() resets the round to 1
 	_clear_map_objectives()
 	if _table_biome_presenter != null:
-		_table_biome_presenter.request_rebuild("layout")   # terrain pieces are gone: re-dress the empty table
+		_table_biome_presenter.request_rebuild("layout")   # loose terrain pieces are gone: re-dress the empty table
 
 
-## Clear Table removes the Map Layout objectives and who holds them with the rest of the table (terrain,
-## models and armies are gone too), on this screen: every table of the room does it for itself.
+## Clear Table removes the Map Layout objectives and who holds them with the rest of the table (models,
+## armies and loose terrain pieces are gone too), on this screen: every table of the room does it for itself.
 func _clear_map_objectives() -> void:
 	if map_layout_editor == null or terrain_overlay == null:
 		return

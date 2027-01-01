@@ -79,7 +79,6 @@ Throughout this section, including **Online play**, a **0.3.18** mark means we p
 
 ### Online play
 
-- **Editing the map together.** “Clear Table” leaves the editor’s terrain in place, just as it did in 0.3.16. To remove it, use “Clear terrain” in the editor. **0.3.18**
 - **Leaving a room.** Leaving deliberately keeps your seat and army. The table waits for you.
 - **Disconnecting during a drag.** The two screens can show the model in different places
   until the next move or until you rejoin.
