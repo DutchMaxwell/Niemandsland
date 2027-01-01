@@ -2569,6 +2569,7 @@ const STATUS_LANE_TOAST := 124
 const SOLO_TOAST_HIDE_S := 6.0
 ## A refused save or online join leaves the player on an empty table while the table intro may still run: 6 s is easy to miss.
 const REFUSAL_TOAST_HIDE_S := 15.0
+const ARMY_NOT_TAKEN := "⚠ Your army was not taken."   # the head of a refusal at its sender
 const STATUS_LANE_PEER := 156
 
 
@@ -7060,6 +7061,10 @@ func _run_ai_shooting(report: Dictionary) -> void:
 	var barred: Dictionary = CoreActivation.instinctive_check(solo_controller, unit, AiDecision.Action.HOLD, PackedStringArray(
 		_side_units_for_slot(solo_controller.human_slot).map(func(h) -> String: return h.unit_id)),
 		0 if report.get("table_paid", false) else _solo_core_ai_h).get("refused", {})   # the board the core judges on; paid: rebuilt
+	if int(report.get("action", -1)) == AiDecision.Action.RUSH:   # after a Rush a weapon may only aim where the unit has Quick Shot
+		for h: GameUnit in _side_units_for_slot(solo_controller.human_slot):
+			if not CoreActivation.quick_shot(unit, h):
+				barred[h.unit_id] = true
 	for shot in shots:
 		var overlay: int = AiTargeting.weapon_overlay((shot["profile"] as Dictionary).get("rules", []))
 		var tgt: GameUnit = _solo_pick_overlay_target(shot["member"], overlay, float(shot["reach"]), shot["profile"] as Dictionary,
@@ -19265,8 +19270,9 @@ func _on_network_command(type: String, payload: Variant, _from_peer: int) -> voi
 	elif type == "army_transfer_failed" and payload is Dictionary and _from_peer == 1 \
 			and not network_manager.is_host \
 			and int((payload as Dictionary).get("slot", 0)) == network_manager.get_my_player_slot():
-		network_manager.ask_for_the_table()
-		_show_toast("⚠ Your army did not reach the host — the host's table is loaded again")
+		if not bool((payload as Dictionary).get("table_comes", false)):
+			network_manager.ask_for_the_table()
+		_solo_show_toast("%s %s The host's table is loaded again." % [ARMY_NOT_TAKEN, str((payload as Dictionary).get("why", ""))], REFUSAL_TOAST_HIDE_S)
 	elif type == "table_stands" and payload is Dictionary:
 		var attempt := int(payload.get("attempt", 0))
 		if network_manager.table_number.stands(_from_peer, attempt):
@@ -19992,6 +19998,15 @@ func _load_ai_opponent_list(file: String, slot: int, list_label: String) -> void
 		_solo_show_toast("NACHTMAHR: %s ready (player %d)" % [army.name, slot])
 
 
+## An import that waited for the host's yes is over, `before`: the newest table of the host when it began to wait. One that came in
+## meanwhile has cancelled it; then a refusal on the screen stays there as the reason.
+func _tell_import_ended(before: Array) -> void:
+	if network_manager.table_number.newest() == before:
+		_show_toast("The battle has started with your previous army." if not opr_army_manager.is_deployment_phase() else "Army unchanged. The host did not confirm the replacement.")
+	elif not (is_instance_valid(_solo_toast) and _solo_toast.visible and _solo_toast.text.begins_with(ARMY_NOT_TAKEN)):   # else the reason stays
+		_show_toast("The host's table has changed meanwhile. Import your army again.")
+
+
 ## Synced seats have a null army entry. A restored seat can have just a tray and live units.
 func _army_seat_taken(slot: int) -> bool:
 	return opr_army_manager.armies.has(slot) or opr_army_manager.army_trays.has(slot) \
@@ -20075,6 +20090,7 @@ func _on_opr_army_imported(army: OPRApiClient.OPRArmy, player_id: int, ai_contro
 	# Withdraw before the first loading frame. Keep an occupied seat until the
 	# host confirms that it has not already spent the vote on the old army.
 	var accepted := true
+	var newest: Array = network_manager.table_number.newest()
 	if network_manager.is_multiplayer_active():
 		if not network_manager.is_host and _army_seat_taken(player_id):
 			accepted = await network_manager.withdraw_before_replacing_army()
@@ -20088,7 +20104,7 @@ func _on_opr_army_imported(army: OPRApiClient.OPRArmy, player_id: int, ai_contro
 
 	if not accepted:
 		_end_army_panel(panel_holder)
-		_show_toast("The battle has started with your previous army." if not opr_army_manager.is_deployment_phase() else "Army unchanged. The host did not confirm the replacement.")
+		_tell_import_ended(newest)
 		return false
 
 	# Spawn the army on tray (position determined by player ID).
@@ -20251,15 +20267,10 @@ func _broadcast_army_import(army: OPRApiClient.OPRArmy, spawned_models: Array[No
 ## Receive an army header from a remote peer — keep the old tray, open the same loading overlay
 ## as a self-import, and start buffering the incoming units (built all at once on complete).
 func _on_remote_army_header(player_id: int, army_name: String, unit_count: int) -> void:
-	if is_coop_table() and player_id > 3:
-		_solo_show_toast(COOP_WATCHER_MSG)
+	var reason := COOP_WATCHER_MSG if is_coop_table() and player_id > 3 else ARMY_LOCK_REASON if _coop_armies_locked() else ""
+	if not reason.is_empty():
 		network_manager.army_is_over(player_id, false)
-		return
-	if _coop_armies_locked():
-		_show_toast(ARMY_LOCK_REASON)
-		_log_rule_event(BattleLog.Category.GENERAL, ARMY_LOCK_REASON)
-		network_manager.army_is_over(player_id, false)
-		_coop_resync_peers(player_id, int(network_manager.army_numbers.get(player_id, 0)))
+		_refuse_army(player_id, {"peer": network_manager._get_sender()}, reason)
 		return
 	print("[ArmySync] Header: '%s' — expecting %d units (player_id=%d)" % [army_name, unit_count, player_id])
 	_incoming_armies[player_id] = {"army_name": army_name, "expected": unit_count, "units": [], "objects": [],
@@ -20329,7 +20340,7 @@ func _on_remote_army_complete(player_id: int, rule_descriptions: Dictionary, spe
 
 	var reason := ""
 	if not _army_stream_complete(buf) or (units.is_empty() and _army_seat_taken(player_id)):
-		reason = "Incomplete army import. Ask the other player to import again."
+		reason = "The army arrived incomplete. It has to be imported again."
 	elif is_coop_table() and player_id > 3:
 		reason = COOP_WATCHER_MSG
 	elif _army_replace_locked(player_id):
@@ -20424,25 +20435,29 @@ func _stop_stale_army_stream(restore_gen: int, slot: int, buf: Dictionary) -> bo
 
 
 func _refuse_army_stream(restore_gen: int, buf: Dictionary, slot: int, reason: String) -> void:
+	_finish_army_stream(restore_gen, slot, buf, false)
+	_refuse_army(slot, buf, reason)
+
+
+## Every refusal of an army, at its header or once it is complete: the sender hears the same reason as this table.
+func _refuse_army(slot: int, buf: Dictionary, reason: String) -> void:
 	push_warning("[ArmySync] Refused army from peer %d for seat %d: %s" % [buf.peer, slot, reason])
 	_show_toast(reason)
-	_log_rule_event(BattleLog.Category.GENERAL, reason)
-	_finish_army_stream(restore_gen, slot, buf, false)
-	if network_manager.is_host:
+	if network_manager.is_host:   # its log line goes to every table
+		_log_rule_event(BattleLog.Category.GENERAL, reason)
 		_tell_sender_army_failed(slot, buf, reason)
 	else:
 		network_manager.ask_for_the_table()
 
 
 ## The host tells the sender of an army that never stood, so the sender does not keep an army the host does not have.
+## The sender reads why. Against the computer every guest gets the host's table at once, elsewhere the sender asks for it.
 func _tell_sender_army_failed(slot: int, buf: Dictionary, why: String) -> void:
+	var peer := int(buf.get("peer", 0))
+	if peer > 0:
+		network_manager.send_command("army_transfer_failed", {"slot": slot, "why": why, "table_comes": _online_ai_room()}, peer)
 	if _online_ai_room():
 		_coop_resync_peers(slot, int(buf.get("number", network_manager.army_numbers.get(slot, 0))))
-		return
-	var peer := int(buf.get("peer", 0))
-	if peer <= 0:
-		return
-	network_manager.send_command("army_transfer_failed", {"slot": slot, "why": why}, peer)
 
 
 func _finish_army_stream(restore_gen: int, slot: int, buf: Dictionary, came: bool) -> void:
@@ -20507,7 +20522,7 @@ func _abort_import_await(player_id: int) -> void:
 	_incoming_armies.erase(player_id)
 	_stream_panel_done(player_id, false)   # the panel stays for whatever else still loads
 	if network_manager.is_host:
-		_tell_sender_army_failed(player_id, buf, "timeout")
+		_tell_sender_army_failed(player_id, buf, "It did not arrive in time. It has to be imported again.")
 	else:
 		network_manager.ask_for_the_table()
 	_show_toast("⚠ Army import from another player timed out — %s" % ("ask them to import again" if network_manager.is_host
