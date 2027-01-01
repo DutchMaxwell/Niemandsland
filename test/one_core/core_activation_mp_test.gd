@@ -377,6 +377,7 @@ func _one_model_regiment(am: OPRArmyManager, uname: String, yaw_deg: float, mode
 		"tough": 1, "z_step_in": 1.0, "player": 1, "name": uname, "quality": 5, "models": models, "x_in": 0.0, "rules": []}, {})
 	gu.unit_properties.merge({"regiment_mode": true, "base_width_mm": 25, "base_depth_mm": 25}, true)
 	for i in gu.models.size():
+		(gu.models[i] as ModelInstance).model_index = i
 		(gu.models[i] as ModelInstance).node.set_meta("network_id", 9100 + i)
 	var reg: Regiment = am.form_regiment(gu)
 	reg.tray.rotation.y = deg_to_rad(yaw_deg)
