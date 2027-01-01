@@ -7872,6 +7872,12 @@ static func quick_shot(unit: GameUnit, target: GameUnit) -> bool:
 	return bool(_boardless_core().quick_shot_allows(profile, own, vs, AiActRecorder.rules_epoch))
 
 
+## [method quick_shot] for one enemy among many in a search: of the target the core gets only its records, so an enemy without any is the very
+## question asked with no target. `bare` is that answer, asked once by the caller.
+static func quick_shot_among(unit: GameUnit, target: GameUnit, bare: bool) -> bool:
+	return bare if _unit_records(target).is_empty() else quick_shot(unit, target)
+
+
 ## The Counter facts of `unit` with its attached heroes, the rules core's (`NmlCore.counter_facts`; GF / AoF 3.6.1 p.2
 ## Counter, p.1 Shaken counts as Fatigued): `{"has_counter", "strikes_back", "strikes_first", "counter_models"}`
 ## (`counter_models` is the pre-3.6 Impact cut, 0 from `EPOCH_73_V36`). No board. Reads the unit; decides nothing.

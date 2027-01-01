@@ -4572,6 +4572,7 @@ func _solve_position(unit: GameUnit, primary_target: GameUnit, weapons: Array, a
 
 	# Target + threat lists — every LIVE enemy of THIS unit's side (side-agnostic: both-AI arena defenders
 	# target their own enemies). Aircraft are unshootable-for-free targets but valid firing targets.
+	var bare := CoreActivation.quick_shot(unit, null)   # every enemy without a record of its own answers like this
 	var targets: Array = []
 	var threats: Array = []
 	if army_manager != null:
@@ -4588,7 +4589,7 @@ func _solve_position(unit: GameUnit, primary_target: GameUnit, weapons: Array, a
 			var pen: float = CoreActivation.aircraft_cut_in(self, gu, unit, float(AiArchetype.max_range_inches(_unit_weapons(unit)))) if is_aircraft(gu) else 0.0
 			targets.append({"centre": g2,
 				"def_ctx": AiEv.ctx_for(gu, CoreActivation.unit_in_cover(gu, self), CoreActivation.counter_models(gu)),
-				"range_penalty_in": pen, "quick": CoreActivation.quick_shot(unit, gu)})
+				"range_penalty_in": pen, "quick": CoreActivation.quick_shot_among(unit, gu, bare)})
 			threats.append({"centre": g2, "range_in": float(AiArchetype.max_range_inches(_unit_weapons(gu)))})
 	if is_shooter and targets.is_empty():
 		return {}
