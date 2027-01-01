@@ -415,14 +415,15 @@ func test_a_tray_yaw_mismatch_is_reported_and_the_pose_resend_heals_the_other_ta
 	assert_array(CoreActivation.rows([twin.game_unit])).is_equal(CoreActivation.rows([host.game_unit]))
 
 
-## The other table never heard of two losses. At the table of the loss the survivors keep their places; the one that is told closes
+## The other table never heard of the losses. At the table of the loss the survivors keep their places; the one that is told closes
 ## the ranks, so the repair has to bring the places too. Without them the last rank stood half a file apart, and it said so.
-func test_a_block_that_lost_models_stands_the_same_after_the_repair() -> void:
+## Two of ten thin the last rank, seven take a whole rank away: the front edge and the turn agree as well.
+func test_a_block_that_lost_models_stands_the_same_after_the_repair(lost: int, test_parameters := [[2], [7]]) -> void:
 	_room()
-	var host := _one_model_regiment(_main.opr_army_manager, "Host Block", 0.0, 10)
+	var host := _one_model_regiment(_main.opr_army_manager, "Host Block", 20.0, 10)
 	var peer: OPRArmyManager = auto_free(OPRArmyManager.new())
 	peer.object_manager = _main.opr_army_manager.object_manager
-	var twin := _one_model_regiment(peer, "Guest Block", 0.0, 10)
+	var twin := _one_model_regiment(peer, "Guest Block", 20.0, 10)
 	var id: String = host.game_unit.unit_id
 	_main.opr_army_manager.game_units.erase(twin.game_unit.unit_id)
 	peer.regiments.erase(twin.game_unit.unit_id)
@@ -430,8 +431,8 @@ func test_a_block_that_lost_models_stands_the_same_after_the_repair() -> void:
 	peer.regiments[id] = twin
 	peer.game_units[id] = twin.game_unit
 	assert_array(CoreActivation.rows([twin.game_unit])).is_equal(CoreActivation.rows([host.game_unit]))
-	_main.opr_army_manager.apply_regiment_wounds(host, 2, null, false, true, true)
-	assert_int(host.game_unit.get_alive_count()).is_equal(8)
+	_main.opr_army_manager.apply_regiment_wounds(host, lost, null, false, true, true)
+	assert_int(host.game_unit.get_alive_count()).is_equal(10 - lost)
 	CoreActivation._announced[id] = 1
 	_net.wire.clear()
 	CoreActivation.on_mismatch(_main, {"unit": id, "units": [id], "round": 1, "theirs": "x", "ours": "y",
@@ -441,9 +442,13 @@ func test_a_block_that_lost_models_stands_the_same_after_the_repair() -> void:
 	for f: Dictionary in _net.wire:
 		if str(f["t"]) == "rpc" and str(f["p"]["m"]) in ["sync_model_wounds", "sync_regiment_pose"]:
 			peer_net.callv(str(f["p"]["m"]), f["p"]["a"])
-	assert_int(twin.game_unit.get_alive_count()).override_failure_message("the losses did not arrive").is_equal(8)
+	assert_int(twin.game_unit.get_alive_count()).override_failure_message("the losses did not arrive").is_equal(10 - lost)
 	assert_array(CoreActivation.rows([twin.game_unit])).override_failure_message("the tables still disagree\nhere  %s\nthere %s" % [
 		CoreActivation.rows([host.game_unit]), CoreActivation.rows([twin.game_unit])]).is_equal(CoreActivation.rows([host.game_unit]))
+	var here: Dictionary = host.tray.core_pose()
+	var there: Dictionary = twin.tray.core_pose()
+	assert_vector(there["anchor"]).is_equal_approx(here["anchor"], Vector3.ONE * 0.001)
+	assert_float(there["facing"]).is_equal_approx(here["facing"], 0.0001)
 
 
 ## The lead's rounding case: X at 100.4999 mm on one table and 100.5001 mm on the other rounds to 100 and 101, so the
