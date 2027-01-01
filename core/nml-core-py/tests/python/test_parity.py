@@ -301,7 +301,7 @@ def test_p6_the_harness_surface_answers():
     vp = core.vp_round_add(owners, [0, 0])
     assert sum(vp) == sum(1 for o in owners if o in (1, 2))
     assert core.vp_end_bonus([1, 1, 2], [0, 0]) == [1, 0]
-    vp, memo = core.vp_score_round(owners, [0, 0], {}, {}, [])
+    vp, memo = core.vp_score_round(owners, [0, 0], {}, {}, [], round_no=1)
     assert core.vp_score_end([1, 1, 2], [0, 0], {}) == [1, 0]
     vp269, _ = core.vp_score_round([1, 1, 2], [0, 0], {"majority": "end"}, {}, [], round_no=2, rules_epoch=269)
     assert vp269 == [4, 2]

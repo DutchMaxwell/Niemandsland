@@ -278,7 +278,8 @@ pub fn adjudicate_end(
 ) -> PlayoutResult {
     // Face-Off is END-scored per book: the ledger is always closed out, but
     // WHICH currency decides is the mission's business (:1394-1399).
-    vp_score_end(owners, &mut vp, flavour, rules_epoch);
+    // Only `round_vp` missions take the printed progressive points.
+    vp_score_end(owners, &mut vp, flavour, if scoring == "round_vp" { rules_epoch } else { 0 });
 
     let (mut p1, mut p2) = (0i64, 0i64);
     for &o in owners {
@@ -350,7 +351,8 @@ fn book_round_end(
     }
     // The GDScript's `vp`/`vp_memo` are LOCAL to `full_playout` and never written
     // back into the state, so nothing is stored on `state` here either.
-    vp_score_round(owners, vp, flavour, memo, &state.markers_meta, state.round, rules_epoch);
+    // Only `round_vp` missions take the printed progressive points.
+    vp_score_round(owners, vp, flavour, memo, &state.markers_meta, state.round, if &*state.scoring == "round_vp" { rules_epoch } else { 0 });
 }
 
 /// The escalation loop — ai_planner.gd:236-260. Three playouts per branch, then

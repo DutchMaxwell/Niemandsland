@@ -139,6 +139,37 @@ def test_play_from_state_scores_progressive_points_by_round_at_269(monkeypatch):
     assert res["winner"] == "p1"
 
 
+def test_lab2_probe_finishes_a_pitched_battle_at_269_with_the_header_epoch(monkeypatch):
+    """Finding 1: the probe's last-round replay must read the header's epoch. P2
+    took one marker in round 3 ([0,3]); P1 takes it back in round 4, so the table
+    books 4 for P1 and P1 wins [4,3]. With the epoch lost it books the old 1 + end
+    bonus and reports [2,3], a P2 win."""
+    sys.path.insert(0, str(REPO / "tools"))
+    import lab2_tree_probe as lab
+    lines = (FIXTURES / "acts_25.jsonl").read_text().splitlines()
+    header, plain = json.loads(lines[0]), json.loads(lines[1])["state"]
+    header.setdefault("knobs", {})["rules_epoch"] = 269
+    core = nml_core.load(str(REPO))
+    core.set_header(header)
+    first = {}
+    for i, (key, unit) in enumerate(plain["units"].items()):
+        first.setdefault(unit["player"], key)
+        unit.update(alive=1, positions=[[50.0 + i, 0.0, 50.0 + i]], radii=[0.02], wounds=[1],
+                    shaken=False, aircraft=False, ambush_arrived_round=0)
+    plain["units"][first[1]]["positions"] = [[0.04, 0.0, 0.0]]
+    plain["units"][first[2]]["positions"] = [[0.3, 0.0, 0.0]]
+    plain.update(round=4, rounds_total=4, scoring="round_vp", vp=[0, 3],
+                 vp_flavour={"majority": "end"}, vp_memo={},
+                 objectives=[{"pos": [0, 0, 0], "owner": 2}, {"pos": [10, 0, 10], "owner": 0}],
+                 markers_meta=[], destroy_seq=[0])
+    monkeypatch.setattr(sp, "_pick_for", lambda *a, **k: None)
+    pos = {"mover": 1, "state": plain, "owners_before_round": [2, 0]}
+    _, owners, verdict = lab.finish_ending(
+        nml_core, sp, {"inc": core, "cand": core}, pos, nml_core.Rng(27), None)
+    assert owners == [1, 0]
+    assert verdict == "p1", "the table books 4 for P1 and P1 wins [4,3]"
+
+
 def test_play_from_state_carries_a_recorded_relic_in_the_tables_spelling(monkeypatch):
     """The table writes the carrier as its unit KEY, "" for none (C9.3 reads it). The
     replay's round-end referee picks the relic up onto p1's unit standing on it."""

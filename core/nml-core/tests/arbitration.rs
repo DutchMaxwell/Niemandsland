@@ -27,7 +27,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use nml_core::acts::PickRec;
-use nml_core::arbitration::{adjudicate_end, ArbBend};
+use nml_core::arbitration::{adjudicate_end, full_playout, ArbBend};
 use nml_core::Marker;
 use nml_core::menu::Candidate;
 use nml_core::plan::{PlanBend, Search};
@@ -438,4 +438,46 @@ fn adjudicate_end_reads_every_verdict() {
     assert_eq!((r.winner, r.survivors, r.rounds_played), ("p2", [5, 9], 3));
     alive.alive[k2] = 5;
     assert_eq!(adjudicate_end("markers", &[], [0, 0], &null, &alive, 3, 0).winner, "draw");
+}
+
+/// Finding 3: the printed points belong to `round_vp` missions only. Duel's
+/// last round at epoch 269, started at [0,0] with P1 alone on one marker,
+/// keeps today's count: 1 VP for the marker plus the end majority bonus = [2,0]
+/// (the playout used to return the progressive 4 and drop the bonus).
+#[test]
+fn duel_last_round_keeps_its_count_at_269() {
+    let c = corpus();
+    let statics = build_act_statics(&c, &common::pinned_spells_root(REPO));
+    let mut knobs = c.knobs;
+    knobs.rules_epoch = 269;
+    let roll = Rollout::new(Policy::new(&statics, &c.terrain, nml_core::plan::seams_of(&knobs)), knobs);
+    let mut st = c.acts[0].state.clone();
+    st.scoring = std::rc::Rc::from("end");
+    st.round = 4;
+    st.rounds_total = 4;
+    st.vp = Some(std::rc::Rc::new(serde_json::json!([0, 0])));
+    st.vp_flavour = Some(std::rc::Rc::new(serde_json::json!({"majority": "end"})));
+    st.vp_memo = Some(std::rc::Rc::new(serde_json::json!({})));
+    st.objectives = vec![nml_core::Objective { pos: [0.0, 0.0, 0.0], owner: 0 }];
+    let mut actor = None;
+    for i in 0..st.units() {
+        st.activated[i] = true;
+        let far = if st.player[i] == 1 {
+            [50.0 + i as f64, 0.0, 50.0]
+        } else {
+            [-50.0 - i as f64, 0.0, -50.0]
+        };
+        st.positions[i] = vec![far];
+        if actor.is_none() && st.player[i] == 1 && st.alive[i] > 0 {
+            actor = Some(i);
+        }
+    }
+    let actor = actor.expect("a p1 unit");
+    st.activated[actor] = false;
+    st.positions[actor] = vec![[0.0, 0.0, 0.0]];
+    let action = Candidate::new(st.key(actor), nml_core::sim::HOLD);
+    let mut rng = nml_core::rng::GodotRng::new(1);
+    let mut sc = Scratch::default();
+    let res = full_playout(&roll, &st, &action, 1, &mut rng, &mut sc).expect("the hold resolves");
+    assert_eq!(res.vp, [2, 0], "Duel keeps today's count at epoch 269: {res:?}");
 }
