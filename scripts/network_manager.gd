@@ -2628,9 +2628,9 @@ func sync_table_settings(settings: Dictionary) -> void:
 
 ## Broadcast table settings to all peers. Any participant may push table changes
 ## (matches the plain-broadcast pattern used by every other object sync).
-func broadcast_table_settings(settings: Dictionary) -> void:
+func broadcast_table_settings(settings: Dictionary, target_peer: int = 0) -> void:
 	if is_multiplayer_active():
-		_remote_call("sync_table_settings", [settings], 0)
+		_remote_call("sync_table_settings", [settings], target_peer)
 
 
 # ===== Deployment Ready-Sync (host-authoritative game-phase gate) =====

@@ -69,7 +69,7 @@ class FakeNet extends "res://scripts/network_manager.gd":
 	func broadcast_biome(_biome: String) -> void:
 		pass
 
-	func broadcast_table_settings(_settings: Dictionary) -> void:
+	func broadcast_table_settings(_settings: Dictionary, _target_peer: int = 0) -> void:
 		pass
 
 	func broadcast_peer_busy(busy: bool) -> void:

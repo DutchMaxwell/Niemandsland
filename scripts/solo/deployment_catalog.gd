@@ -149,9 +149,11 @@ static func drawn_zone_of(overlay: Node, slot: int) -> Dictionary:
 	return drawn_zone(overlay.get("custom_zone_player1") if key == 1 else overlay.get("custom_zone_player2"))
 
 
-## One player's catalog zone elements (polygons and/or disc objects in table inches) for the rules core.
-static func zone_shapes(id: String, player: int, board_in: Vector2 = DEFAULT_BOARD_IN) -> Array:
-	var polys: Variant = (get_style(id, board_in).get("zones", {}) as Dictionary).get(str(player))
+## One player's zone elements (polygons and/or disc objects in table inches) for the rules core;
+## `id` may be a catalog id String or an already-resolved style Dictionary (e.g. terrain_overlay.style_zones()).
+static func zone_shapes(id: Variant, player: int, board_in: Vector2 = DEFAULT_BOARD_IN) -> Array:
+	var style: Dictionary = id if id is Dictionary else get_style(str(id), board_in)
+	var polys: Variant = (style.get("zones", {}) as Dictionary).get(str(player))
 	return polys if polys is Array else []
 
 
