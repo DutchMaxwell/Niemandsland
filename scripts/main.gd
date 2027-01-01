@@ -3246,7 +3246,7 @@ func _solo_core_round_end() -> int:
 		var origin := str(u.unit_properties.get("origin", ""))
 		if origin in ["spawn", "split"]:
 			placed_by[u.unit_id] = origin.capitalize()
-	var words := {"labels": {1: _solo_player_label(1), 2: _solo_player_label(2)}, "placed_by": placed_by,
+	var words := {"labels": {1: _solo_side_label(1), 2: _solo_side_label(2)}, "placed_by": placed_by,
 		"cite": OPRApiClient.rules_cite(_solo_rules_system())}
 	var core: Object = null
 	var h := 0
@@ -3314,7 +3314,7 @@ func _solo_core_round_end() -> int:
 		if not hidden.has(i) and solo_controller != null:
 			solo_controller.record_decision({"kind": "seize", "unit": "objective %d" % (i + 1),
 				"rule": "Solo & Co-Op: a marker is held by the ONE side with non-Shaken models within 3\"",
-				"candidates": [], "chosen": ("neutral (contested)" if owner == 0 else _solo_player_label(owner)),
+				"candidates": [], "chosen": ("neutral (contested)" if owner == 0 else _solo_side_label(owner)),
 				"why": "round-end seize", "data": {"index": i, "owner": owner, "round": opr_army_manager.current_round}})
 		if network_manager != null:
 			network_manager.broadcast_objective_owner(i, owner)
@@ -3322,10 +3322,12 @@ func _solo_core_round_end() -> int:
 		SoloController.mission_vp.assign(r["vp"])
 		SoloController.mission_vp_memo = r["vp_memo"]
 	for line in r["lines"]:
+		var text := str(line["text"])
 		if str(line["rule"]) in ["mission_vp", "mission_destroy"]:
-			printerr("[MISSION] " + str(line["text"]))
+			text = TeamSides.in_words(text) if is_coop_table() else text   # the core writes these two with bare side numbers
+			printerr("[MISSION] " + text)
 		if battle_log != null:
-			battle_log.log_event(int(line["category"]), str(line["text"]), true)
+			battle_log.log_event(int(line["category"]), text, true)
 	for victim in trap_victims:
 		_solo_secret_trap_hits(victim)
 	_broadcast_coop_room_state()
@@ -3624,6 +3626,11 @@ func _solo_army_name(pid: int) -> String:
 func _solo_player_label(pid: int) -> String:
 	var army_name := _solo_army_name(pid)
 	return "P%d (%s)" % [pid, army_name] if not army_name.is_empty() else "P%d" % pid
+
+
+## The name of side 1 or 2 as the rules core counts them: on a co-op table a side is no seat, else it is the player of that seat.
+func _solo_side_label(side: int) -> String:
+	return TeamSides.word(side) if is_coop_table() else _solo_player_label(side)
 
 
 ## The plain human verdict for the finished mission — "Victory", "Defeat" or "Draw" — decided by the
@@ -6293,7 +6300,7 @@ func _solo_deploy_begin_side(ai_edge: Variant, loaded := false) -> void:   # loa
 	var owners: PackedInt64Array = setup["marker_owners"]
 	if owners.size() == 2 and SoloController.mission_markers.size() >= 2 and battle_log != null and not loaded:
 		_log_rule_event(BattleLog.Category.GENERAL, "%s: %s owns the first-edge marker; %s owns the second-edge marker" % [
-			MissionCatalog.display_name(_solo_mission_id), ("NACHTMAHR" if owners[0] == 2 else "your side") if is_coop_table() else ("P%d" % owners[0]), ("NACHTMAHR" if owners[1] == 2 else "your side") if is_coop_table() else ("P%d" % owners[1])], true)
+			MissionCatalog.display_name(_solo_mission_id), TeamSides.word(owners[0]) if is_coop_table() else ("P%d" % owners[0]), TeamSides.word(owners[1]) if is_coop_table() else ("P%d" % owners[1])], true)
 	_solo_rapid_round_one_done = false   # a fresh game owes its round-1 Rapid Ambush beat again
 	_solo_deploy_fsm["ai_neg_z"] = ai_neg_z   # D14.2: the phases' "own" zone follows the side actually chosen
 	_solo_deploy_fsm["ai_edge"] = edge

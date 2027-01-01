@@ -106,6 +106,7 @@ func after_test() -> void:
 		if is_instance_valid(t["main"]):
 			CoreActivation.reset_all(t["main"])
 			t["main"].network_manager = t["real_net"]
+			t["main"].opr_army_manager.network_manager = t["real_net"]
 			t["main"].radial_menu_controller.network_manager = t["real_net"]
 			t["main"].object_manager._network_manager = t["real_net"]
 			if t["main"].solo_controller != null:
@@ -203,6 +204,7 @@ func _attach_net(m: Node, n: WiredNet) -> Node:
 	n.seat_is_watcher = func(s: int) -> bool: return m.is_coop_table() and s > 3
 	Facade.wire_net_signals(m, n)
 	m.network_manager = n
+	m.opr_army_manager.network_manager = n
 	m.radial_menu_controller.network_manager = n
 	m.object_manager._network_manager = n
 	if m.solo_controller != null:
@@ -473,6 +475,7 @@ func _summary_text(main: Node) -> String:
 
 func test_coop_regiments_moves_shots_choice_cancel_and_audit_before_verdict(timeout := 120000) -> void:
 	var pair := await _boot_pair()
+	var agreed_before := CoreActivation.checks_ok
 	var hmain: Node = pair["hmain"]
 	var gmain: Node = pair["gmain"]
 	var hrun: GdUnitSceneRunner = pair["hrun"]
@@ -556,6 +559,12 @@ func test_coop_regiments_moves_shots_choice_cancel_and_audit_before_verdict(time
 	assert_array(_audit(hmain, _plain(hmain), _expected_owner)).override_failure_message("host audit red after round end").is_empty()
 	assert_array(_audit(gmain, _plain(gmain), _expected_owner)).override_failure_message("guest audit red after round end").is_empty()
 	assert_array(owners).override_failure_message("objective owners not by side: %s" % str(owners)).is_equal([1, 1, 2])
+	# Every activation was compared between the tables and found equal, the losses and places of the blocks with it.
+	assert_int(CoreActivation.checks_ok - agreed_before).override_failure_message("the tables compared nothing").is_greater_equal(3)
+	for m in [hmain, gmain]:
+		var apart: Array = m.battle_log.entries().filter(
+			func(e: Dictionary) -> bool: return str(e["text"]).contains("the tables disagreed") or str(e["text"]).contains("the tables still disagree"))
+		assert_array(apart).override_failure_message("the tables disagreed: %s" % str(apart)).is_empty()
 
 	# Planted fault 1: swap the owners of the two human blocks in the snapshot and on the table.
 	var swapped := _plain(hmain).duplicate(true)
