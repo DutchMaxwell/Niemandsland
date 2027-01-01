@@ -29,7 +29,11 @@ rule to a single picked model of the unit.
   books every unit with Caster Group has the rule on all its models, so every living model of the unit is a
   carrier; a joined Hero is his own unit and never a slot. The skirmish books' Caster Group reading
   (Caster(1) with an accumulating pool) stays unchanged.
-- R2: At deployment the default bearer is visible to both seats on the unit card, before any cast.
+- R2: The core ranks a default bearer on the board as it is whenever it resolves the rules without a
+  stored choice; no default is stored, sent or logged. The card names a caster only when the table has
+  one (a stored choice, an open activation's caster as "(suggested)", a computer's cast as "(locked)");
+  at deployment with nothing chosen it names nobody, and a Manual table without a pick or a guest who
+  only watches sees no suggestion.
 - R3: Before starting the unit's activation, the owner may change the bearer through the preview
   until this group's first committed attempt. Cancelling before the first roll leaves the bearer unlocked.
 - R4: This group's first committed cast attempt locks the bearer when its cast die is rolled, even if the
@@ -78,8 +82,11 @@ rule to a single picked model of the unit.
   absent. The table's save and wire carry the same fields as one value `caster_pick: [model_index, locked]`
   through `game_unit.gd`, `battle_sim.gd`, `core_activation.gd`, `network_manager.gd` and `save_manager.gd`.
   Only the owner's choice and the first cast die's lock are stored; with nothing stored the core ranks the
-  living models on the board as it is each time it is asked (start of the activation, card, computer's plan),
-  so the card shows a suggested caster and no default is ever written, sent or logged.
+  living models on the board as it is each time it is asked (start of the activation, target picker,
+  computer's plan), and no default is ever written, sent or logged. The card names a caster only when the
+  table has one: a stored choice, an open activation's caster ("(suggested)"), or a computer's cast
+  ("(locked)"); at deployment with nothing chosen it names nobody, and a Manual table without a pick or a
+  guest who only watches sees no suggestion.
 - Readers: the cast query, payment (`cast_payers`, `lends_price`), planning (`plan_caster_boost`,
   `cast_ev_of`, `pick_cast`) and the battle log read `caster_group::origin`. Each call is gated by
   `rule_on(rules_epoch, PENDING_EPOCH_CASTER_GROUP)` and the unit being an eligible Caster Group unit.

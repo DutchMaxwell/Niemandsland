@@ -44,9 +44,9 @@ static func model_at(u: GameUnit, slot: int) -> int:
 	return -1
 
 
-## The core's live slot for `u`'s stored Caster Group bearer, or -1 when no choice is stored or the model no longer stands.
+## The core's live slot of the caster `u` names now, or -1 when none is named.
 static func bearer_slot(u: GameUnit) -> int:
-	return slot_of(u, u.caster_group_bearer())
+	return slot_of(u, caster_model(u))
 
 
 ## The durable model index named by a captured plain row `row` (`caster_bearer` live slot -> card number), or -1.
@@ -70,8 +70,10 @@ static func _carriers(unit: GameUnit) -> Array:
 	return unit.get_alive_models().filter(func(m: ModelInstance) -> bool: return m.node != null and is_instance_valid(m.node))
 
 
-## The durable index of the caster the table shows for `unit`, without asking the core: the stored or locked bearer
-## while it stands, else the bearer of an open activation's start form, else `chosen` (the target picker's answer).
+## The one answer to "which model is the caster of this group now", without asking the core: the stored or locked
+## bearer while it stands, else the bearer of an open activation's start form, else the first living model once the
+## first cast die locked the group (the same slot 0 core_activation.gd fills for the core), else `chosen` (the
+## target picker's answer). -1 when nobody is named yet.
 static func caster_model(unit: GameUnit, chosen := -1) -> int:
 	if unit == null or not unit.caster_group_eligible():
 		return -1
@@ -81,6 +83,8 @@ static func caster_model(unit: GameUnit, chosen := -1) -> int:
 	var session := CoreActivation.session_caster_model(unit)
 	if session >= 0 and _model_of(unit, session) != null:
 		return session
+	if unit.caster_group_committed():
+		return model_at(unit, 0)
 	if chosen >= 0 and _model_of(unit, chosen) != null:
 		return chosen
 	return -1

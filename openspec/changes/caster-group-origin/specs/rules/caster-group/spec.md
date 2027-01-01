@@ -36,14 +36,18 @@ Unspent tokens SHALL expire at the end of the round. When no carrier lives the p
 - **WHEN** the last living model carrying Caster Group dies and only models without the rule remain
 - **THEN** the unit has no bearer and its token pool is gone
 
-### Requirement: The default bearer is visible at deployment
-At deployment the rules core SHALL choose a default bearer among the living models of the unit, and both
-seats SHALL see it on the unit card before any cast. The default SHALL be the model that offers the most
-legal spell-and-target pairs, ties by roster order; no Hero or other model SHALL be substituted for it.
+### Requirement: The default bearer is ranked when the core resolves the rules
+The rules core SHALL rank a default bearer among the living models of the unit when it resolves the rules
+without a stored choice: the model that offers the most legal spell-and-target pairs, ties by roster
+order; no Hero or other model SHALL be substituted for it. The default SHALL NOT be stored, sent or
+logged; only the owner's choice and the first cast die's lock are stored. The unit card SHALL name a
+caster only when the table has one: a stored choice, an open activation's caster ("suggested"), or a
+computer's cast ("locked"). At deployment with nothing chosen and no activation open the card names
+nobody, and a Manual table without a pick or a guest who only watches sees no suggestion.
 
-#### Scenario: Opponent sees the aimable model
-- **WHEN** a Caster Group unit is set up and no cast has been made
-- **THEN** both seats see the same bearer on the unit card and the aim preview uses that model
+#### Scenario: The aim preview uses the ranked model
+- **WHEN** a Caster Group unit is set up, no choice is stored and no cast has been made
+- **THEN** the target picker's aim preview asks the core and uses its ranked model, and no default is written on the unit
 
 ### Requirement: The owner may change the bearer until this group's first committed attempt
 Until this group's first committed attempt, the owner SHALL be able to choose another living model

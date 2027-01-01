@@ -261,3 +261,37 @@ func test_the_aura_reach_starts_at_the_bearers_on_both_ends() -> void:
 
 func _aura_units(solo: SoloController, slot: int, caster: GameUnit) -> Array:
 	return solo._aura_casters(slot, caster, null).map(func(r: Dictionary) -> GameUnit: return r["unit"])
+
+
+## A helper whose locked caster fell answers with the first living model, the same model the core's capture fills:
+## its three models at 60 / 30 / 40 inches, the casting model at 40, so the helper is out of reach and lends nothing.
+func test_a_helper_whose_locked_caster_fell_boosts_from_the_first_living_model() -> void:
+	_t = await SkirmishTable.boot(self, "H")
+	_t.need_epoch(EPOCH)
+	var group := _t.unit("gf", 1, "Cult", 2, 1, 0.0, 0.0, BLADE, ["Caster Group"])
+	_place(group.models[0], 0.0)
+	_place(group.models[1], 40.0)
+	group.unit_properties["caster_pick"] = [1, false]
+	group.initialize_caster_points()
+	var helper := _t.unit("gf", 1, "Helper", 3, 1, 0.0, 0.0, BLADE, ["Caster Group"])
+	_place(helper.models[0], 60.0)
+	_place(helper.models[1], 30.0)
+	_place(helper.models[2], 40.0)
+	helper.unit_properties["faction_folder"] = "robot_legions"
+	helper.initialize_caster_points()
+	helper.casts_current = 2
+	helper.unit_properties["caster_pick"] = [2, true]
+	(helper.models[2] as ModelInstance).is_alive = false
+	var solo: SoloController = _t.main.solo_controller
+	assert_bool(helper.caster_group_committed()).is_true()
+	assert_object(CasterGroupPick.bearer_model(helper)).override_failure_message(
+		"the one place names the first living model (model 1 at 60), not the fallen locked model 3").is_equal(helper.models[0])
+	assert_int(CasterGroupPick.bearer_slot(helper)).override_failure_message(
+		"the captured row hands the core slot 0, the same answer core_activation fills").is_equal(0)
+	assert_bool(_aura_units(solo, 1, group).has(helper)).override_failure_message(
+		"20 inches from the first living model: the helper is refused on the table and in the core").is_false()
+	(helper.models[0] as ModelInstance).is_alive = false
+	assert_object(CasterGroupPick.bearer_model(helper)).override_failure_message(
+		"model 1 dead too: the one place names model 2 at 30").is_equal(helper.models[1])
+	assert_bool(_aura_units(solo, 1, group).has(helper)).override_failure_message(
+		"10 inches from the next living model: the helper answers").is_true()

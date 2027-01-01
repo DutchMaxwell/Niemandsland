@@ -6,6 +6,7 @@ extends GdUnitTestSuite
 ## core's target revalidation.
 
 const EPOCH := 246
+const E2EBoot := preload("res://test/e2e/e2e_boot.gd")
 const SAVE := "user://caster_group_choice_midcast_test.save"
 const INCH := 0.0254
 const BLADE := {"name": "Blade", "range_in": 0, "attacks": 1, "count": 1, "rules": []}
@@ -1049,25 +1050,81 @@ func test_a_lower_numbered_carrier_dying_on_the_way_keeps_the_computers_caster_d
 	assert_bool(group.caster_group_committed()).is_true()
 
 
-func _press_caster_button(group: GameUnit, text: String) -> bool:
-	_t.main.unit_dock.present_unit(group)
-	for b in _t.main.unit_dock.find_children("*", "Button", true, false):
-		if (b as Button).text == text and (b as Button).is_visible_in_tree() and not b.is_queued_for_deletion():
-			(b as Button).pressed.emit()
-			return true
+func _pick_body(node: Node3D) -> void:
+	if node.get_node_or_null("FtPick") != null:
+		return
+	var body := StaticBody3D.new()
+	body.name = "FtPick"
+	body.add_to_group("selectable")
+	for k in ["game_unit", "model_instance", "model_index", "opr_player_id"]:
+		if node.has_meta(k):
+			body.set_meta(k, node.get_meta(k))
+	var shape := CollisionShape3D.new()
+	var ball := SphereShape3D.new()
+	ball.radius = 0.016
+	shape.shape = ball
+	body.add_child(shape)
+	node.add_child(body)
+	body.position = Vector3(0, 0.03, 0)
+
+
+func _click_table_node(node: Node3D) -> bool:
+	_pick_body(node)
+	await _t.runner.simulate_frames(3)
+	var vp := _t.main.get_viewport()
+	var cam := vp.get_camera_3d()
+	var mi: ModelInstance = node.get_meta("model_instance") as ModelInstance
+	for dy in [0.016, 0.03, 0.01, 0.0]:
+		var pt := cam.unproject_position(node.global_position + Vector3(0.0, dy, 0.0))
+		var hit: Node3D = _t.main.object_manager._get_object_at_position(pt)
+		if hit == null or hit.get_meta("model_instance", null) != mi:
+			continue
+		E2EBoot.motion_canvas(vp, pt)
+		await _t.runner.simulate_frames(1)
+		E2EBoot.click_canvas(vp, pt, true)
+		E2EBoot.click_canvas(vp, pt, false)
+		await _t.runner.simulate_frames(2)
+		return true
 	return false
 
 
-## The card carries the caster line and its buttons: Change caster opens the pick, Set caster writes it, the shown
-## index and the card's ring nodes name the chosen model alone, and the table's input hook owns Esc while choosing.
+func _click_caster_button(_group: GameUnit, text: String) -> bool:
+	await _t.runner.simulate_frames(1)
+	var btn: Button = null
+	for b in _t.main.unit_dock.find_children("*", "Button", true, false):
+		if (b as Button).text == text and (b as Button).is_visible_in_tree() and not b.is_queued_for_deletion():
+			btn = b as Button
+			break
+	if btn == null:
+		return false
+	var vp := _t.main.get_viewport()
+	var at := btn.get_global_rect().get_center()
+	var w := btn.get_window()
+	if w != null and w != vp:
+		at += Vector2(w.position)
+	E2EBoot.motion_canvas(vp, at)
+	await _t.runner.simulate_frames(1)
+	E2EBoot.click_canvas(vp, at, true)
+	E2EBoot.click_canvas(vp, at, false)
+	await _t.runner.simulate_frames(2)
+	return true
+
+
+## The card carries the caster line and its buttons: a real click on the table selects the group, the real Change
+## caster button opens the pick, a real click on a model previews it, the real Set caster button writes it, the
+## shown index and the card's ring nodes name the chosen model alone, and the table's input hook owns Esc.
 func test_the_card_carries_the_caster_line_and_its_buttons() -> void:
 	_t = await SkirmishTable.boot(self, "H")
 	_t.need_epoch(EPOCH)
 	var group := _cult()
 	await _deploy()
+	assert_bool(await _click_table_node(group.models[2].node)).override_failure_message(
+		"a real click on the table hits the group's model").is_true()
+	assert_bool(UnitUtils.get_unique_units(_t.main.object_manager.get_selected_objects()).has(group)).override_failure_message(
+		"the real click selected the group").is_true()
 	assert_int(_t.main.unit_dock.caster_shown_index()).override_failure_message(
 		"no caster named yet: shown index -1").is_equal(-1)
-	assert_bool(await _press_caster_button(group, "Change caster")).override_failure_message(
+	assert_bool(await _click_caster_button(group, "Change caster")).override_failure_message(
 		"the card offers Change caster").is_true()
 	assert_bool(CasterGroupPick.picking == group).override_failure_message(
 		"the card button opens the pick").is_true()
@@ -1076,11 +1133,14 @@ func test_the_card_carries_the_caster_line_and_its_buttons() -> void:
 	assert_int(_t.main.unit_dock.caster_shown_index()).override_failure_message(
 		"shown index is -1 while the owner chooses").is_equal(-1)
 	assert_bool(_t.card_shows(group, "Cancel")).is_true()
-	CasterGroupPick.preview_model = 2
+	assert_bool(await _click_table_node(group.models[2].node)).override_failure_message(
+		"a real click on the model reaches the pick").is_true()
+	assert_int(CasterGroupPick.preview_model).override_failure_message(
+		"the real click previewed model 3").is_equal(2)
 	_t.main.unit_dock.present_unit(group)
 	assert_bool(_t.card_shows(group, "Caster: model 3 (preview)")).override_failure_message(
 		"the card names the preview").is_true()
-	assert_bool(await _press_caster_button(group, "Set caster")).override_failure_message(
+	assert_bool(await _click_caster_button(group, "Set caster")).override_failure_message(
 		"the card offers Set caster after a preview").is_true()
 	assert_array(group.caster_group_pick()).override_failure_message(
 		"the card button stores the durable choice").is_equal([2, false])
@@ -1091,7 +1151,7 @@ func test_the_card_carries_the_caster_line_and_its_buttons() -> void:
 		"the shown index names the stored caster").is_equal(2)
 	assert_array(_t.main.unit_dock._presented_model_nodes()).override_failure_message(
 		"the presented card's ring nodes are the caster's alone").is_equal([group.models[2].node])
-	assert_bool(await _press_caster_button(group, "Change caster")).is_true()
+	assert_bool(await _click_caster_button(group, "Change caster")).is_true()
 	var esc := InputEventKey.new()
 	esc.keycode = KEY_ESCAPE
 	esc.pressed = true
