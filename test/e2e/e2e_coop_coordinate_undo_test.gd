@@ -1,6 +1,9 @@
 extends GdUnitTestSuite
+## Coordinate with two players against the computer: who may be named, who plays the named unit, and what an undo takes back at every table.
+## Real: main.tscn, the card's Activate, End and undo, the rings, and the frames of the other player as they arrive.
 
 const GUEST := 2
+const SAVE := "user://coop_coordinate.nml"
 
 var _t: SkirmishTable
 
@@ -9,6 +12,8 @@ func after_test() -> void:
 	if _t != null:
 		_t.teardown()
 	_t = null
+	if FileAccess.file_exists(SAVE):
+		DirAccess.remove_absolute(ProjectSettings.globalize_path(SAVE))
 
 
 func _table(guest: bool) -> void:
@@ -74,3 +79,183 @@ func test_host_undo_after_offer_removes_rings() -> void:
 
 func test_guest_undo_after_offer_removes_rings() -> void:
 	await _undo_after_offer("Theirs", true)
+
+
+func _side_of_two(guest: bool) -> void:
+	await _table(guest)
+	_t.main.solo_coop_table = true
+	_t.main.object_manager._network_manager = _t.net   # who owns a unit is asked there
+
+
+## A real click on the ring of `unit`.
+func _name_next(unit: GameUnit) -> bool:
+	await _t.prepare_pick(unit)
+	var clicked: bool = await SoloHarness.click_target(_t.main, unit)
+	await _t.runner.simulate_frames(5)
+	return clicked
+
+
+func _sent_marks(unit: GameUnit) -> Array:
+	return _t.net.wire.filter(func(f: Dictionary) -> bool: return str(f).contains("activated_via_coordinate") and str(f).contains(unit.unit_id))
+
+
+## The turn belongs to the team (AoF: Skirmish Advanced Rules v3.6.1 p.50, Team Games): a unit of the partner is a friend as well. The host names it, the host
+## cannot play it, its own player can, and the computer answers the pair once.
+func test_the_host_hands_on_to_the_partners_unit() -> void:
+	await _side_of_two(false)
+	var bearer := await _open_offer("Mine")
+	var partners := _unit("Theirs")
+	assert_bool(await _name_next(partners)).override_failure_message("the click finds nobody").is_true()
+	assert_array([bearer.is_activated, partners.was_activated_via_coordinate(), SoloHarness.coordinate_hold(_t.main)]) \
+		.is_equal([true, true, partners.get_instance_id()])
+	assert_array(_sent_marks(partners)).override_failure_message("the partner's table does not hear of it").is_not_empty()
+	assert_bool(await _t.start(partners)).override_failure_message("the host plays a unit of the partner").is_false()
+	assert_int(_t.main._solo_pending_replies).is_equal(1)
+	SoloHarness.hold_ai_reply(_t.main)   # its answer is only counted
+	_t.net.sync_unit_activation(partners.unit_id, true, 1)
+	await _t.runner.simulate_frames(5)
+	assert_array([SoloHarness.coordinate_hold(_t.main), _t.main._solo_pending_replies]).is_equal([0, 1])   # held, answers owed
+
+
+## A guest names a unit of the host: its own table asks the host, and the host says yes.
+func test_a_guest_hands_on_to_the_hosts_unit() -> void:
+	await _side_of_two(true)
+	await _open_offer("Theirs")
+	var hosts := _unit("Mine")
+	assert_bool(await _name_next(hosts)).override_failure_message("the click finds nobody").is_true()
+	var asks := _t.net.wire.filter(func(f: Dictionary) -> bool: return f["t"] == "coordinate_activation")
+	assert_int(asks.size()).override_failure_message("the host is not asked").is_equal(1)
+	if asks.is_empty():
+		return
+	var ask: Dictionary = asks[0]["p"]
+	_t.teardown()
+	await _side_of_two(false)
+	var theirs := _unit("Theirs")
+	theirs.unit_properties.merge({"faction_folder": "human_defense_force", "special_rules": ["Coordinate"]}, true)
+	_t.net.command_received.emit("coordinate_activation", ask.merged({"unit": theirs.unit_id, "receiver": _unit("Mine").unit_id}, true), GUEST)
+	await _t.runner.simulate_frames(5)
+	assert_array([theirs.is_activated, _unit("Mine").was_activated_via_coordinate(), SoloHarness.coordinate_hold(_t.main)]) \
+		.override_failure_message("the host says no").is_equal([true, true, _unit("Mine").get_instance_id()])
+	assert_bool(await _t.start(_unit("Mine"))).override_failure_message("the host cannot play its own unit").is_true()
+
+
+## The bearer's activation is taken back before the partner has begun: the partner's table hears that its unit is not next any more. `by`: the host
+## takes back its own bearer, or a guest its own.
+func test_an_undo_takes_the_mark_from_the_partners_unit(by: String, test_parameters := [["host"], ["guest"]]) -> void:
+	await _side_of_two(false)
+	var bearer: GameUnit
+	var named := _unit("Theirs" if by == "host" else "Mine")
+	if by == "host":
+		bearer = await _open_offer("Mine")
+		await _name_next(named)
+	else:
+		bearer = _unit("Theirs")
+		bearer.unit_properties.merge({"faction_folder": "human_defense_force", "special_rules": ["Coordinate"]}, true)
+		_t.net.command_received.emit("coordinate_activation", {"nr": 1, "unit": bearer.unit_id, "receiver": named.unit_id, "round": 1}, GUEST)
+	await _t.runner.simulate_frames(5)
+	assert_bool(named.was_activated_via_coordinate()).override_failure_message("fixture: nothing was handed on").is_true()
+	_t.net.wire.clear()
+	if by == "host":
+		await _t.main.radial_menu_controller.card_toggle_activation(bearer)
+	else:
+		_t.net.sync_unit_activation(bearer.unit_id, false, 0)
+	await _t.runner.simulate_frames(5)
+	assert_array([named.was_activated_via_coordinate(), SoloHarness.coordinate_hold(_t.main), _t.main._solo_pending_replies]) \
+		.override_failure_message("mark, held, answers owed").is_equal([false, 0, 0])
+	assert_array(_sent_marks(named)).override_failure_message("the other tables keep the mark").is_not_empty()
+
+
+## The partner has left before its unit began: nobody is stuck, the host goes on with a unit of its own and the hand-off lapses.
+func test_the_side_goes_on_when_the_partner_has_left() -> void:
+	await _side_of_two(false)
+	await _open_offer("Mine")
+	await _name_next(_unit("Theirs"))
+	assert_bool(_unit("Theirs").was_activated_via_coordinate()).override_failure_message("fixture: nothing was handed on").is_true()
+	_t.guest_leaves()
+	assert_bool(await _t.start(_unit("Other"))).is_true()
+	RoundHarness.hold_ai_reply_from(_t.main, _t.main.radial_menu_controller.activation_committed)   # held earlier it would refuse the End
+	await _t.end(_unit("Other"))
+	assert_array([_unit("Other").is_activated, _unit("Theirs").was_activated_via_coordinate(), SoloHarness.coordinate_hold(_t.main)]).is_equal([true, false, 0])
+	assert_int(_t.count("Coordinate: the hand-off to Theirs lapses")).is_equal(1)
+
+
+## What this table has told the others of units and turns.
+func _heard() -> Array:
+	return _t.net.wire.filter(func(f: Dictionary) -> bool:
+		return f["t"] == "rpc" and str(f["p"]["m"]) in ["sync_unit_property", "sync_unit_activation", "sync_turn_state"]).map(func(f: Dictionary) -> Dictionary: return f["p"])
+
+
+## The same words arrive at the table that stands here now. After each of them a save would be sound: no mark without the unit that gave it.
+func _hear(told: Array) -> void:
+	for call: Dictionary in told:
+		_t.net.callv(call["m"], call["a"])
+		for unit: GameUnit in _t.main.opr_army_manager.get_all_game_units():
+			assert_bool(unit.was_activated_via_coordinate() and not unit.unit_properties.has("coordinate_bearer")) \
+				.override_failure_message("after %s: %s is marked and nobody has marked it" % [call, unit.get_name()]).is_false()
+
+
+## Saves this table and opens the file at a new host's.
+func _the_host_opens_this_tables_file() -> void:
+	for unit: GameUnit in _t.main.opr_army_manager.get_all_game_units():
+		for model: ModelInstance in unit.models:   # a file holds what stands on the table
+			model.node.reparent(_t.main.object_manager)
+			model.node.add_to_group("selectable")
+			model.node.add_to_group("opr_unit")
+	assert_int(_t.main.save_manager.save_game(SAVE)).is_equal(OK)
+	_t.teardown()
+	await _side_of_two(false)
+	await SoloHarness.load_file(_t.main, SAVE)
+	await _t.runner.simulate_frames(4)
+
+
+## The host hands on to the guest's unit, and the game goes on from the file the guest has saved: the host takes its bearer back, and the
+## hand-off, its mark and the computer's answer go with it.
+func test_the_guests_file_knows_who_handed_on() -> void:
+	await _side_of_two(false)
+	await _open_offer("Mine")
+	await _name_next(_unit("Theirs"))
+	var told := _heard()
+	_t.teardown()
+	await _side_of_two(true)
+	_t.net.sync_unit_activation(_unit("Mine").unit_id, true, 1)   # the host tells the End before it asks who is next
+	_hear(told)
+	var guest := _hand_off_state()
+	await _the_host_opens_this_tables_file()
+	assert_object(_unit("Mine")).override_failure_message("fixture: the file is empty").is_not_null()
+	var loaded := _hand_off_state()
+	assert_array(loaded).override_failure_message("fixture: loaded %s, at the guest %s, told %s\n%s" % [loaded, guest, told, "\n".join(_t.lines)]).is_equal([true, true, true, 1])
+	await _t.main.radial_menu_controller.card_toggle_activation(_unit("Mine"))
+	await _t.runner.simulate_frames(5)
+	var after := _hand_off_state()
+	assert_array(after).override_failure_message("bearer spent, mark, held, answers owed: %s" % [after]).is_equal([false, false, false, 0])
+	assert_bool(await _t.start(_unit("Other"))).override_failure_message("the host can start nothing else").is_true()
+
+
+## Mine spent, Theirs marked, somebody held, answers owed.
+func _hand_off_state() -> Array:
+	return [_unit("Mine").is_activated, _unit("Theirs").was_activated_via_coordinate(), SoloHarness.coordinate_hold(_t.main) != 0, _t.main._solo_pending_replies]
+
+
+## A guest's pick, agreed by the host. What the guest's table sends while it carries out the yes reaches the host only after Next Round: the
+## host's unit begins that round without a mark.
+func test_a_guests_late_word_marks_nobody_in_the_next_round() -> void:
+	await _side_of_two(true)
+	await _open_offer("Theirs")
+	await _name_next(_unit("Mine"))
+	var asks := _t.net.wire.filter(func(f: Dictionary) -> bool: return f["t"] == "coordinate_activation")
+	assert_int(asks.size()).override_failure_message("fixture: the host is not asked").is_equal(1)   # and the net has answered yes
+	assert_array([_unit("Mine").was_activated_via_coordinate(), _unit("Mine").unit_properties.get("coordinate_bearer")]) \
+		.override_failure_message("the guest's own table: marked, by whom").is_equal([true, _unit("Theirs").unit_id])
+	var late := _heard()
+	_t.teardown()
+	await _side_of_two(false)
+	var theirs := _unit("Theirs")
+	theirs.unit_properties.merge({"faction_folder": "human_defense_force", "special_rules": ["Coordinate"]}, true)
+	_t.net.command_received.emit("coordinate_activation", {"nr": 1, "unit": theirs.unit_id, "receiver": _unit("Mine").unit_id, "round": 1}, GUEST)
+	await _t.runner.simulate_frames(5)
+	assert_bool(_unit("Mine").was_activated_via_coordinate()).override_failure_message("fixture: the host says no").is_true()
+	RoundHarness.hold_ai_reply_from(_t.main, _t.main.opr_army_manager.round_advanced)
+	assert_bool(await _t.confirm_next_round()).override_failure_message("fixture: Next Round is refused").is_true()
+	assert_array([_t.main.opr_army_manager.current_round, _unit("Mine").was_activated_via_coordinate()]).override_failure_message("fixture: round, mark").is_equal([2, false])
+	_hear(late)
+	assert_bool(_unit("Mine").was_activated_via_coordinate()).override_failure_message("marked in the next round, and nobody takes it away").is_false()

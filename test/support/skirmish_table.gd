@@ -9,6 +9,7 @@ extends RefCounted
 
 const E2EBoot := preload("res://test/e2e/e2e_boot.gd")
 const ParityTable := preload("res://test/parity/parity_table.gd")
+const RollLog := preload("res://test/support/roll_log_facade.gd")
 const INCH := 0.0254
 
 ## The receive doors main connects in _ready ([signal of the manager, main's handler]) that the O seat rewires.
@@ -318,7 +319,7 @@ static func seed_every_throw(main_node: Node) -> void:
 	var tray: DiceTray = main_node.dice_roller_control
 	tray.roll_started.connect(func() -> void:
 		if tray._rolling:
-			tray.show_faces.call_deferred(range(tray.dice_count).map(func(_i: int) -> int: return main_node._tray_rng.randi_range(1, 6))))
+			RollLog.lay.call_deferred(main_node, range(tray.dice_count).map(func(_i: int) -> int: return main_node._tray_rng.randi_range(1, 6))))
 
 
 ## The table size the setup screen hands `main` (feet), for suites that boot the main scene without a SkirmishTable.
@@ -626,6 +627,11 @@ func real_net() -> Node:
 	return _real_net if _real_net != null else main.network_manager
 
 
+func use_wire_net_on_objects() -> void:
+	if is_instance_valid(main) and net != null:
+		main.object_manager._network_manager = net
+
+
 ## Restore a saved rules version after teardown(), never before: teardown writes back the version boot saw.
 func teardown() -> void:
 	# gdUnit frees a scene booted inside a test body before after_test: restore the static stores and
@@ -643,6 +649,7 @@ func teardown() -> void:
 	if alive and net != null:
 		main.network_manager = _real_net
 		main.radial_menu_controller.network_manager = _real_net
+		main.object_manager._network_manager = _real_net
 	net = null   # auto_free releases it
 	E2EBoot.free_stray_root_nodes(_tree, _root_before)
 	main = null

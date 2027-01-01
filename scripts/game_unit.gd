@@ -45,6 +45,7 @@ const ROUND_MARKS: PackedStringArray = [
 	"retreating_strike_round",      # The round this unit spent Retreating Strike (int)
 	"hit_and_run_round", "strafe_round", "shot_round", "fought_round",
 	"fired_round",                  # the round in which this member of a joined unit fired (int): his own step after a shot
+	"coordinate_bearer",            # the unit_id of the unit that handed on: its undo takes the mark back, after a load or a rejoin too
 	"activated_via_coordinate", "disembarked_round", "exit_move_round", "reanimated_round", "activation_started_round",
 	"morale_owed",                  # [round, models, wounds, seat] before the first wounds of `seat`'s open action (CoreActivation.settle_cut)
 	"spawn_offered_round", "versatile_pick", "versatile_pick_round",
@@ -395,6 +396,19 @@ func reset_activation() -> void:
 ## Whether a rule put this unit on the table during the battle (Reinforcement, Split, Spawn, the copy of a mission): it stands in no army list.
 func made_by_a_rule() -> bool:
 	return str(unit_properties.get("origin", "")) != ""
+
+
+## Whether a mark of the round (`ROUND_MARKS`) that was written or wiped in round `told_in` counts here: not after a later round has written or
+## wiped it. Asked at every table where the mark goes out or comes in, so the unit knows the round of each; a Sort Table forgets them with the rest.
+func takes_mark(key: String, told_in: int) -> bool:
+	if told_in < 0 or not ROUND_MARKS.has(key):
+		return true
+	var since: Dictionary = get_meta("marks_since", {})
+	if told_in < since.get(key, told_in):
+		return false
+	since[key] = told_in
+	set_meta("marks_since", since)
+	return true
 
 
 ## Resets unit status, wounds, markers and model visibility to import state.
