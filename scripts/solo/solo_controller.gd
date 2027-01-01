@@ -2217,8 +2217,7 @@ func _act(unit: GameUnit, start: Dictionary = {}) -> Dictionary:
 	_move_extra = {"enemy_gap_in": charge_gap, "to_objective": to_obj, "flank": to_flank,
 		"large": _move_base_radius_m(_moving_models(unit)) >= LARGE_BASE_RADIUS_IN * INCHES_TO_METERS}
 	action = _ai_kite_guard(unit, action, to_obj, to_flank, shoot_range, enemy_dist)
-	quick_shot = CoreActivation.quick_shot(unit, target_unit)   # the plan or the solver may have changed the target
-	var demote := _ai_demote_capped_rush(unit, target_unit, action, do_shoot, action_why, quick_shot,
+	var demote := _ai_demote_capped_rush(unit, target_unit, action, do_shoot, action_why,
 		shoot_range, goal, goal_dist, advance, enemy_dist)
 	action = int(demote["action"])
 	do_shoot = bool(demote["shoot"])
@@ -2241,7 +2240,7 @@ func _act(unit: GameUnit, start: Dictionary = {}) -> Dictionary:
 	var charge_own: Dictionary = CoreActivation.charge_band_vs(self, unit, target_unit, bands["reach_own"]).get("charge_own", {}) \
 		if action == AiDecision.Action.CHARGE and bands.has("reach_own") else {}
 	var intent := ActIntent.make(unit, action, target_unit, goal, band_in, do_shoot, {
-		"charge_band_in": charge_band, "charge_own": charge_own, "shoot_range_in": shoot_range, "quick_shot": quick_shot,
+		"charge_band_in": charge_band, "charge_own": charge_own, "shoot_range_in": shoot_range, "quick_shot": demote["quick_shot"],
 		"enemy_dist_in": enemy_dist, "to_objective": to_obj, "to_flank": to_flank,
 		"source": "ai", "why": action_why})
 	var result := execute_intent(intent, report)
@@ -2618,7 +2617,7 @@ func _ai_kite_guard(unit: GameUnit, action: int, to_obj: bool, to_flank: bool,
 ## The AI's dominated-action check: a Rush capped to the Advance distance gains nothing, so a shooter with a
 ## target in range and sight after the capped move advances and shoots instead. {action, shoot, why}.
 func _ai_demote_capped_rush(unit: GameUnit, target_unit: GameUnit, action: int,
-		do_shoot: bool, action_why: String, quick_shot: bool, shoot_range: int, goal: Vector3, goal_dist: float,
+		do_shoot: bool, action_why: String, shoot_range: int, goal: Vector3, goal_dist: float,
 		advance: float, enemy_dist: float) -> Dictionary:
 	# #812 TABLE HALF (GF v3.5.1 p.7): a RUSH whose executable budget is capped to the unit's Advance
 	# distance (p.11 difficult cap on the corridor toward the goal) forfeits the shot for ZERO extra
@@ -2626,6 +2625,7 @@ func _ai_demote_capped_rush(unit: GameUnit, target_unit: GameUnit, action: int,
 	# capped move, demote to ADVANCE and take the volley. Quick Shot units keep the Rush (they may
 	# shoot after it), a joined one does not (maybe only one model may); a Slow unit's Advance is shorter than the cap.
 	# To how many inches the corridor holds the Rush, 0 = not at all or no matter.
+	var quick_shot := CoreActivation.quick_shot(unit, target_unit)   # asked of the FINAL target: a plan or the solver may have changed it
 	var held_in: float = CoreActivation.reach_capped(self, unit, [goal], [goal_dist], _walk_start)[0] \
 			if action == AiDecision.Action.RUSH and (not quick_shot or not unit.get_attached_heroes().is_empty()) \
 			and shoot_range > 0 and goal_dist > DIFFICULT_MOVE_CAP_IN else 0.0
@@ -2640,7 +2640,7 @@ func _ai_demote_capped_rush(unit: GameUnit, target_unit: GameUnit, action: int,
 			"why": "rush capped to advance distance",
 			"data": {"budget_in": held_in, "advance_in": advance,
 				"target": target_unit.get_name()}})
-	return {"action": action, "shoot": do_shoot, "why": action_why}
+	return {"action": action, "shoot": do_shoot, "why": action_why, "quick_shot": quick_shot}
 
 
 ## A0 (NML-202) — the ONE executor both feeders call: `_act` (source "ai") and the player's
