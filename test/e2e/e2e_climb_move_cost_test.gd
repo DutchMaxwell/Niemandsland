@@ -441,7 +441,31 @@ func test_aircraft_second_and_third_drags_keep_their_own_price() -> void:
 	assert_str(str(c[0]["hud"])).override_failure_message("third leg HUD: %s" % [c]).starts_with('1.0/30.0"')
 
 
-## A 2" cliff drop is paid once (2" flat + 2" fall = 4"); the next 1" on level ground is 1 of the 2" left.
+## A drop inside a gap and the climb out in the same Advance: the ruler shows 0" moved of the 0.75" left,
+## not the clipped 0 of 0.5.
+func test_gap_split_shows_what_is_left_after_the_refund() -> void:
+	AiActRecorder.rules_epoch = 248
+	var u := _unit(1, "GapSplitter", Vector2(-4.5, 1.5), [], "gff")
+	u.unit_properties["base_size_round"] = 25
+	var node: Node3D = (u.models[0] as ModelInstance).node
+	assert_bool(CoreActivation.open_session(_main, u)).is_true()
+	# The core's T1137-1165 board: a 2" low gap between 2" tiers, 6 x 2 cells of 3".
+	var tiers := {"nx": 6, "nz": 2, "cell_in": 3.0, "ladders": [], "stairs": [],
+		"level_in": [2.0, 2.0, 0.0, 2.0, 2.0, 2.0, 2.0, 2.0, 0.0, 2.0, 2.0, 2.0]}
+	var line := {"cells": [], "sandbox": [], "walls": [], "tiers": tiers,
+		"cell_params": {"table_size_feet": [6.0, 4.0], "grid_rotation_degrees": 0.0,
+			"grid_size_inches": 3.0, "inches_to_meters": INCH}}
+	assert_bool(_main.solo_controller._core_node_ready().set_terrain(line)).is_true()
+	var a := await _drag_steps(node, [Vector2(-1.0, 1.5)], ObjectManager.MovementCap.ADVANCE, true)
+	assert_float((a[0]["pos_in"] as Vector2).x).override_failure_message("drop in gap: %s" % [a]).is_equal_approx(-1.0, 0.08)
+	var b := await _drag_steps(node, [Vector2(0.75, 1.5)], ObjectManager.MovementCap.ADVANCE, false)
+	assert_float((b[0]["pos_in"] as Vector2).x).override_failure_message("climb out: %s" % [b]).is_equal_approx(0.75, 0.08)
+	assert_str(str(b[0]["hud"])).override_failure_message("ruler after the gap: %s" % [b]).starts_with('0.0/0.8"')
+	assert_str(str(b[0]["label"])).override_failure_message("ruler step: %s" % [b]).starts_with('0.0"')
+
+
+## A 2" GF ruin slab drop is paid once (2" flat + 2" fall = 4"); the next 1" on level ground is 1 of the 2" left.
+## The old ledge sum already prices this slab at epoch 164; only core T1722-1742 exercises the ladderless tier fault.
 func test_cliff_drop_prior_is_not_charged_again_on_the_next_drag() -> void:
 	AiActRecorder.rules_epoch = 164
 	_spawn_2in_step(3.0)

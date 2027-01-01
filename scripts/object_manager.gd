@@ -3786,7 +3786,7 @@ func _update_drag(screen_pos: Vector2) -> void:
 				var prior := float(core_answer.get("prior_in", 0.0))
 				consumed_inches = maxf(0.0, used - prior)
 				climb_in = maxf(0.0, climb - float(core_answer.get("prior_climb_in", 0.0)))
-				cap_in = maxf(0.0, limit - prior)
+				cap_in = maxf(0.0, limit - minf(prior, used))
 				_movement_cap_meters = cap_in / METERS_TO_INCHES
 				if _strict_cap_meters > 0.0:
 					_strict_cap_meters = _movement_cap_meters
