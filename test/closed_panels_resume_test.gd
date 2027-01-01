@@ -4,6 +4,7 @@ extends GdUnitTestSuite
 ## writes "Resumed function ... after await, but class instance is gone" to the run log;
 ## the proof is a grep for that line, not only the case colour.
 
+const RollLog := preload("res://test/support/roll_log_facade.gd")
 const DIALOG_SCRIPT := "res://scripts/whats_new_dialog.gd"
 const STATE := "user://closed_panels_resume_test.cfg"
 
@@ -141,5 +142,67 @@ func test_prompt_card_freed_without_an_answer_ends_the_caller_silently() -> void
 	_answer_into(card, answers)
 	await _frames(1)
 	_close_on_next_frame(card)
+	await _frames(10)
+	assert_array(answers).is_empty()
+
+
+func test_close_during_combat_card_hold() -> void:
+	var stage := CombatStage.new()
+	stage.force_for_tests = true
+	stage.hold_s = 1.0
+	add_child(stage)
+	stage.activation_begin("Fight")
+	stage.collect("One hit")
+	await assert_error(func() -> void:
+		_close_on_next_frame(stage)
+		stage.phase("Attack")
+		await _frames(2)
+	).is_success()
+
+
+func test_close_during_unit_tooltip_layout() -> void:
+	var tip: OPRStatsTooltip = preload("res://scenes/opr_stats_tooltip.tscn").instantiate()
+	add_child(tip)
+	await assert_error(func() -> void:
+		_close_on_next_frame(tip)
+		tip.show_unit(OPRApiClient.OPRUnit.new(), null, true)
+		await _frames(3)
+	).is_success()
+
+
+func test_close_table_with_log_scrolls_and_push_pending() -> void:
+	const Boot := preload("res://test/e2e/e2e_boot.gd")
+	var harness: Variant = ProjectSettings.get_setting("niemandsland/harness_mode")
+	Boot.arm_harness_mode()
+	var before := Boot.root_children(get_tree())
+	var main: Node = load(Boot.MAIN_SCENE).instantiate()
+	get_tree().root.add_child(main)
+	await _frames(5)
+	var unit := _unit("target", [])
+	unit.models[0].node = Node3D.new()
+	main.add_child(unit.models[0].node)
+	await assert_error(func() -> void:
+		_close_on_next_frame(main)
+		RollLog.add_line(main, "P1", [6], 4)
+		main.network_manager.remote_chat_message.emit(2, "Hello")
+		CoreActivation.pick_push_spot(main, unit)
+		await _frames(3)
+	).is_success()
+	ProjectSettings.set_setting("niemandsland/harness_mode", harness)
+	Boot.free_stray_root_nodes(get_tree(), before)
+	assert_bool(CoreActivation.push_pick.is_empty()).is_true()
+
+
+func test_close_menu_during_answer_fade_discards_the_reply() -> void:
+	var menu := Node.new()
+	add_child(menu)
+	var card := PromptCard.new("Quit?", "", "Yes", "No")
+	card.animate = true
+	menu.add_child(card)
+	var answers: Array = []
+	_answer_into(card, answers)
+	await _frames(1)
+	card.ok_button.pressed.emit()
+	_close_on_next_frame(menu)
 	await _frames(10)
 	assert_array(answers).is_empty()

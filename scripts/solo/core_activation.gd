@@ -1488,7 +1488,7 @@ static func pick_push_spot(main, target: GameUnit, range_in := 2.0, label := "Pu
 	main._log_rule_event(BattleLog.Category.MOVEMENT, "%s: drag one of %s's models up to %.0f in - Esc skips" % [label, target.get_name(), range_in])
 	var out: Array = push_pick["out"]
 	while out.is_empty() and is_instance_valid(main) and main.is_inside_tree() and not push_pick.is_empty():
-		await main.get_tree().process_frame
+		await PromptCard.next_frame(main)
 	for ring in push_pick.get("rings", []):
 		if is_instance_valid(ring):
 			(ring as Node).queue_free()
@@ -1600,7 +1600,7 @@ static func _placed(main, out: Array, stood: Dictionary) -> bool:
 			main.answer_stands(stood, since)
 			replace_pick = {})
 	while out.is_empty() and is_instance_valid(main) and main.is_inside_tree() and is_same(replace_pick.get("out"), out):
-		await main.get_tree().process_frame
+		await PromptCard.next_frame(main)
 	if not is_instance_valid(main) or not main.is_inside_tree():   # the table is gone, and the drag with it
 		return false
 	main._solo_owner_cancel.erase(key)
@@ -9134,7 +9134,10 @@ static func reset_all(main) -> void:
 	if main != null and not replace_pick.is_empty() and main.object_manager.is_inside_tree():   # not when the whole table leaves
 		main.object_manager.put_down(true)
 	replace_pick.clear()
-	skip_push_pick()   # answered, not cleared: its own end takes the rings off the table
+	if main != null and main.get("_leaving_tree") == true:
+		push_pick = {}   # the rings leave with the table, no answer to deliver
+	else:
+		skip_push_pick()   # a live reset lets the waiter remove its rings
 	last_target = null
 	_fixes_due.clear()
 	_put_right.clear()

@@ -33,7 +33,7 @@ static func ask(main: Node, attacker: String, parry: Dictionary, live: Dictionar
 		if not is_instance_valid(main) or not main.is_inside_tree():
 			return ""
 		live["card"] = null
-		await main.get_tree().process_frame
+		await PromptCard.next_frame(main)
 		if bool(live.get("over", false)):
 			return ""
 	return "%s@%s" % [",".join(counts.map(func(n: Variant) -> String: return str(int(n)))), mark]

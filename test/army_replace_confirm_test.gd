@@ -37,7 +37,8 @@ func before_test() -> void:
 
 
 func after_test() -> void:
-	_dlg.queue_free()
+	if is_instance_valid(_dlg):
+		_dlg.queue_free()
 	for card: Node in get_tree().root.get_children():
 		if card is PromptCard:
 			card.queue_free()
@@ -90,10 +91,25 @@ func test_keep_leaves_the_seat_and_the_window_as_they_are() -> void:
 	assert_bool(_dlg.visible).is_true()
 
 
-func test_replace_imports_into_the_held_seat() -> void:
+func _offer_replace() -> void:
 	_dlg._preview_army = _army("Orc Marauders", 1500)
 	_dlg.set_player(2)
 	_dlg.import_btn.pressed.emit()
+
+
+func test_close_import_while_replace_is_open() -> void:
+	_offer_replace()
+	var card := await _card()
+	assert_object(card).is_not_null()
+	_dlg.queue_free()
+	await get_tree().process_frame
+	await get_tree().process_frame
+	assert_bool(is_instance_valid(card)).is_false()
+	assert_array(_imported).is_empty()
+
+
+func test_replace_imports_into_the_held_seat() -> void:
+	_offer_replace()
 	var card := await _card()
 	assert_object(card).is_not_null()
 	if card == null:

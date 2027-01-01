@@ -586,7 +586,7 @@ func _show_notice(title: String, text: String) -> PromptCard:
 func _on_update_available(latest_version: String, release_url: String, release_notes: String) -> void:
 	if is_instance_valid(_whats_new) and _whats_new.visible:
 		await _whats_new.visibility_changed
-		await get_tree().process_frame  # Native modal ownership clears after the hide signal.
+		await PromptCard.next_frame(self)  # Native modal ownership clears after the hide signal.
 	var prompt := UpdatePrompt.new()
 	prompt.setup(UpdateChecker.get_current_version(), latest_version, release_url, release_notes)
 	prompt.confirmed.connect(_on_update_prompt_closed.bind(prompt, true))

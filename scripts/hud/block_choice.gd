@@ -80,7 +80,7 @@ func ask_last_move(main, last: Dictionary) -> void:
 			if stays:
 				main.undo_manager.undo_since(units, asked, since)
 			main.radial_menu_controller.card_end_activation(unit)
-		await get_tree().process_frame
+		await PromptCard.next_frame(self)
 	if not is_queued_for_deletion():
 		main.answer_stands(asked, since)   # the last move is over, and with it the turns of its loose figures
 	queue_free()
@@ -178,7 +178,7 @@ func pick(main, retry: Dictionary) -> String:
 			sent_at = now
 			sent_pose = tray.global_transform
 			main.network_manager.send_command("block_preview", {"unit": unit.unit_id, "at": sent_pose})
-		await main.get_tree().process_frame
+		await PromptCard.next_frame(self)
 	main._solo_owner_cancel.erase(key)
 	if is_same(CoreActivation.replace_pick, lock):
 		CoreActivation.replace_pick = {}

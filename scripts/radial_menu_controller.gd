@@ -3473,7 +3473,7 @@ func _offer_spill_ghost(transport: GameUnit, unit: GameUnit) -> void:
 			state["done"] = true,
 		func() -> void: state["done"] = true)
 	while not state["done"] and is_inside_tree():
-		await get_tree().process_frame
+		await PromptCard.next_frame(self)
 	if not is_inside_tree() or (main_node != null and main_node.get("_table_generation") != table):
 		return   # left the tree (End Battle), or the table is sorted or replaced: nobody stands beside a wreck — keep the automatic formation
 	if (state["pos"] as Array).is_empty():

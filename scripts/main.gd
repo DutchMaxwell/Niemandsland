@@ -6325,7 +6325,7 @@ func _solo_board_prompt(text: String, b1: String, b2: String = "") -> int:
 	_solo_deploy_ui_show(text, b1, func() -> void: picked.append(0), b2,
 		(func() -> void: picked.append(1)) if not b2.is_empty() else Callable())
 	while picked.is_empty() and is_inside_tree():
-		await get_tree().process_frame
+		await PromptCard.next_frame(self)
 	_solo_deploy_ui_hide()
 	if picked.is_empty():
 		return 0   # left the tree (End Battle) — nobody answered; the caller unwinds
@@ -8761,7 +8761,7 @@ func _solo_prompt_core_reanimation(unit: GameUnit, successes: int, options: Arra
 		while outcome.is_empty() and skipped.is_empty() and not _solo_model_pick.is_empty():
 			if not is_inside_tree():
 				break
-			await get_tree().process_frame
+			await PromptCard.next_frame(self)
 			if cut.call(): skipped.append(true)
 		if not is_inside_tree() and outcome.is_empty() and skipped.is_empty() and not _solo_model_pick.is_empty():
 			break
@@ -9176,7 +9176,7 @@ func _solo_prompt_takedown_model(target: GameUnit, weapon_name: String, recommen
 			"Take the recommended %s" % rec_label,
 			func() -> void: skipped.append(true))
 	while outcome.is_empty() and skipped.is_empty() and not _solo_model_pick.is_empty() and is_inside_tree():
-		await get_tree().process_frame
+		await PromptCard.next_frame(self)
 	if not _solo_batch:
 		_solo_deploy_ui_hide()
 	if not skipped.is_empty():
@@ -9938,7 +9938,7 @@ func _rpc_request_roll(rq: Dictionary, from_peer: int) -> void:
 			battle_log.log_event(BattleLog.Category.COMBAT, "Answer sent again after the host's rejoin", true)
 		return
 	while _solo_owner_cancelled.has(key):   # asked again before the card a rebuild dropped has ended
-		await get_tree().process_frame
+		await PromptCard.next_frame(self)
 	var withdrawn: bool = _solo_owner_withdrawn.has(key) or _solo_owner_withdrawn.has(ActivationJournal.request_key(str(rq.get("rs", "")), req))
 	if req > 0 and (_solo_owner_open.has(key) or withdrawn):
 		return   # a duplicate must not open a second card, nor a late copy one that was cancelled
@@ -13271,7 +13271,7 @@ func _solo_pick_speed_model(options: Array) -> String:
 	var owner_key := _bind_owner_cancel(skip)
 	_solo_deploy_ui_show(strip, "Automatic", skip)
 	while outcome.is_empty() and not _solo_model_pick.is_empty() and is_inside_tree() and not _solo_leaving:
-		await get_tree().process_frame
+		await PromptCard.next_frame(self)
 	_solo_owner_cancel.erase(owner_key)
 	_solo_deploy_ui_hide()
 	_solo_clear_announce(rings)
@@ -14021,7 +14021,7 @@ func _reinforcement_human_ghost(original: GameUnit, radii: Array, trect: Rect2, 
 			"Reinforcement: place %s %s — R rotates, Esc declines (the copy does not return)" % [
 				original.get_name(), SoloController.reinforcement_zone_text(SoloController.reinforcement_zone_of(original))], false)
 	while not state["done"] and is_inside_tree():
-		await get_tree().process_frame
+		await PromptCard.next_frame(self)
 	return chosen   # empty = declined: "you MAY place a new copy" (RULING 08.12.b)
 
 
@@ -14367,7 +14367,7 @@ func _solo_await_resolution_idle(what: String) -> void:
 		return
 	var deadline: int = Time.get_ticks_msec() + SOLO_RESOLUTION_WAIT_MS
 	while _solo_resolution_pending() and Time.get_ticks_msec() < deadline:
-		await get_tree().process_frame
+		await PromptCard.next_frame(self)
 	if _solo_resolution_pending() and battle_log != null:
 		battle_log.log_event(BattleLog.Category.GENERAL,
 			"%s: the open resolution did not finish within %ds — asking now" % [
@@ -14407,7 +14407,7 @@ func _solo_ambush_human_turn(round_number: int, pool: Array) -> Array:
 		"✓ Unit placed", func() -> void: outcome.append("placed"),
 		"None this round — keep waiting", func() -> void: outcome.append("wait"))
 	while outcome.is_empty() and is_inside_tree() and is_instance_valid(_solo_deploy_ui) and _solo_deploy_ui.visible:
-		await get_tree().process_frame
+		await PromptCard.next_frame(self)
 		if generation != _ambush_generation:
 			return []
 	_solo_unlock_table()
@@ -14701,7 +14701,7 @@ func _solo_prompt_wound_allocation(target: GameUnit, wounds: int, collect: Array
 	while left > 0 and skipped.is_empty() and not (opts["legal"] as PackedInt64Array).is_empty():
 		while outcome.is_empty() and skipped.is_empty() and not _solo_model_pick.is_empty():
 			if not is_inside_tree(): break
-			await get_tree().process_frame
+			await PromptCard.next_frame(self)
 		if (not is_inside_tree() and outcome.is_empty() and skipped.is_empty() and not _solo_model_pick.is_empty()) \
 				or not skipped.is_empty() or _solo_model_pick.is_empty():
 			break
@@ -16057,7 +16057,7 @@ func _sync_room_rules_card() -> void:
 	_room_rules_card = null
 	_room_rules_card_gen += 1
 	var gen := _room_rules_card_gen
-	await PromptCard.uncovered(get_tree())
+	await PromptCard.uncovered(self)
 	if gen != _room_rules_card_gen or not _room_rules_card_should_stand():
 		return
 	if _room_rules_card != null and is_instance_valid(_room_rules_card) and not _room_rules_card.is_queued_for_deletion():
@@ -17452,8 +17452,8 @@ func _add_dice_log_entry(player_name: String, faces: Array[int], context: Dictio
 	# Auto-scroll to the newest entry. Wait TWO frames: a multi-line (multi-colour) entry needs a
 	# second layout pass before the scroll container's max_value reflects its full height, otherwise
 	# the newest roll sometimes lands just below the fold (the reported "not live-scrolled" case).
-	await get_tree().process_frame
-	await get_tree().process_frame
+	await PromptCard.next_frame(self)
+	await PromptCard.next_frame(self)
 	if is_instance_valid(_dice_log_scroll):
 		_dice_log_scroll.scroll_vertical = int(_dice_log_scroll.get_v_scroll_bar().max_value)
 
@@ -18064,7 +18064,7 @@ func _ask_rules_start_question() -> void:
 	_rules_start_asked = true
 	_rules_start_gen += 1
 	var gen := _rules_start_gen
-	await PromptCard.uncovered(get_tree())
+	await PromptCard.uncovered(self)
 	if gen != _rules_start_gen:
 		return   # a newer question or a load has overtaken this waiter
 	if not _rules_start_can_be_agreed():   # the room changed while it waited
@@ -18349,8 +18349,9 @@ func _add_chat_entry(peer_id: int, text: String) -> void:
 	row.add_child(text_lbl)
 
 	_chat_log_vbox.add_child(row)
-	await get_tree().process_frame
-	_chat_log_scroll.scroll_vertical = int(_chat_log_scroll.get_v_scroll_bar().max_value)
+	await PromptCard.next_frame(self)
+	if is_instance_valid(_chat_log_scroll):
+		_chat_log_scroll.scroll_vertical = int(_chat_log_scroll.get_v_scroll_bar().max_value)
 
 
 ## Rebuilds the connected-player roster: one colored dot + name per peer, the
@@ -20283,7 +20284,7 @@ func _load_ai_opponent_list(file: String, slot: int, list_label: String) -> void
 		_solo_show_toast(ARMY_LOCK_REASON)
 		return
 	if opr_army_manager != null and ArmyReplaceConfirm.occupied(opr_army_manager.armies, slot) \
-			and not await ArmyReplaceConfirm.ask(opr_army_manager.armies, slot):
+			and not await ArmyReplaceConfirm.ask(opr_army_manager.armies, slot, self):
 		return   # Keep (maintainer 27.11.: replacing an army asks first)
 	var text: String = await _ai_lists.list_text(file)
 	var army = null if text.is_empty() else await opr_army_manager.api_client._parse_tts_api_response(text)
@@ -20368,7 +20369,7 @@ func _on_opr_army_imported(army: OPRApiClient.OPRArmy, player_id: int, ai_contro
 		var count := 0
 		for unit in held:
 			count += unit.models.size()
-		if not await ArmyReplaceConfirm.ask_models(player_id, count):
+		if not await ArmyReplaceConfirm.ask_models(player_id, count, self):
 			return false
 		if not _army_import_allowed(player_id) or held != opr_army_manager.get_game_units_for_player(player_id):
 			return false
@@ -24463,7 +24464,7 @@ func _solo_rule_unit_ghost(shape: Array, zone: Dictionary, blockers: Array, boun
 	while not answer["done"]:
 		if not is_inside_tree():
 			return []   # left the tree (End Battle) — no placement
-		await get_tree().process_frame
+		await PromptCard.next_frame(self)
 		if not answer.done and is_instance_valid(ghost) and cut.is_valid() and cut.call(): ghost.cancel()
 	return chosen
 
