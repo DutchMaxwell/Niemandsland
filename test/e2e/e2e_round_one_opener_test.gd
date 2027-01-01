@@ -518,7 +518,7 @@ func test_next_round_waits_for_the_first_arrivals(online: bool, leave: bool, tes
 	if leave:
 		assert_bool(_frames("request_ambush_turn").is_empty()).is_true()
 	elif online:
-		RoundHarness.network_command(_main, "ambush_turn_done", {"round": 1, "slot": 2, "placed": []}, 42)
+		RoundHarness.network_command(_main, "ambush_turn_done", {"slot": 2, "ask": Reserve.newest_ask(_main), "units": []}, 42)
 	else:
 		Reserve.keep_waiting(_main)
 	await _runner.simulate_frames(20)

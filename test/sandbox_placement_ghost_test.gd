@@ -45,7 +45,7 @@ func test_r12_armed_ghost_follows_the_cursor_and_a_click_drops_the_piece_there()
 	assert_bool(g.commit()).is_true()
 	assert_int(_om.spawned.size()).override_failure_message("R12 — the click did not spawn the piece").is_equal(1)
 	assert_vector(_om.spawned[0]["pos"]).is_equal(Vector3(0.2, 0, -0.1))
-	assert_bool(g.is_armed()).override_failure_message("R12 — the ghost should stay armed for the next piece").is_true()
+	assert_bool(g.is_armed()).override_failure_message("one pick puts down one piece: the hand is empty").is_false()
 
 
 func test_r12_cancel_disarms_and_a_click_then_does_nothing() -> void:
@@ -63,6 +63,7 @@ func test_r12_picking_a_shelf_entry_arms_the_ghost_and_closing_disarms_it() -> v
 	add_child(shelf)
 	auto_free(shelf)
 	shelf.setup(_om)
+	shelf.open()
 	await get_tree().process_frame
 	shelf._list.item_selected.emit(0)
 	assert_bool(shelf.placement_ghost() != null and shelf.placement_ghost().is_armed()) \
@@ -72,5 +73,6 @@ func test_r12_picking_a_shelf_entry_arms_the_ghost_and_closing_disarms_it() -> v
 	_om.cursor = Vector3(1, 0, 1)
 	shelf.placement_ghost().commit()
 	assert_array(placed).contains_exactly(["stub_ruin"])
+	shelf._list.item_selected.emit(0)
 	shelf._emit_closed()
 	assert_bool(shelf.placement_ghost().is_armed()).is_false()

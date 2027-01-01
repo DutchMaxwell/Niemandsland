@@ -135,3 +135,11 @@ func test_rebuild_without_ui_does_not_touch_missing_labels() -> void:
 	ml.free_cells[Vector2i(4, 4)] = ml.TerrainType.RUINS
 	ml._rebuild_derived()  # used to assign .text on the Nil stats label (460x in terrain_bank_dump)
 	assert_int(ml.grid_cells.size()).is_equal(1)
+
+
+func test_loaded_object_cells_names_both_cells_in_both_orientations() -> void:
+	var ml := _layout()
+	var across := {"cell": Vector2i(11, 15), "offset": Vector2(1.0, 0.5)}
+	assert_array(ml._loaded_object_cells(across)).is_equal([Vector2i(11, 15), Vector2i(12, 15)])
+	var down := {"cell": Vector2i(11, 15), "offset": Vector2(0.5, 1.0)}
+	assert_array(ml._loaded_object_cells(down)).is_equal([Vector2i(11, 15), Vector2i(11, 16)])

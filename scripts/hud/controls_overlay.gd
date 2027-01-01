@@ -13,7 +13,7 @@ const GROUPS := [
 	["Actions", ["Right Click (unit)", "Dice > Movement"]],
 	["Unit", ["R (hold)", "Shift+R", "1-9", "+ / -", "B", "Shift+A", "Ctrl+C/V/D", "L", "Del", "Ctrl+Z / Ctrl+Y"]],
 	["Measure & view", ["Shift + Click", "P", "K / Shift+K", "G / Shift+G", "F / Shift+F", "M / Shift+M", "T / Shift+T"]],
-	["Game", ["F7", "F8"]],
+	["Game", ["F7", "F8", "F9"]],
 ]
 const LEFT_COLUMN := ["Camera", "Selection", "Actions", "Game", "More"]
 const SHEET_W := 820
