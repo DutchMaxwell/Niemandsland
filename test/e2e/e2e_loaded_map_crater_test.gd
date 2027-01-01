@@ -6,6 +6,7 @@ extends GdUnitTestSuite
 ## Real: the main scene, the save file, the editor's buttons and mouse, the 3D overlay.
 
 const Boot := preload("res://test/e2e/e2e_boot.gd")
+const MapPieceData := preload("res://scripts/map_piece_data.gd")
 const BOARD := "res://assets/tutorial/tutorial_board.nml"
 const PLAIN := "user://test_loaded_map_crater.nml"
 const RUINS := 1
@@ -163,3 +164,31 @@ func test_a_distant_stroke_keeps_the_lava_crater_after_two_loads() -> void:
 		"a distant stroke moved the lava crater (before A=%s B=%s, after A=%s B=%s)" % [
 			crater_on_a_before, crater_on_b_before, _crater_at(MINE_A), _crater_at(MINE_B)]) \
 		.is_equal(before)
+
+
+func test_an_old_battle_keeps_a_saved_object_a_piece_does_not_derive_when_a_piece_is_placed_elsewhere() -> void:
+	var pieces := [{"id": 1, "prefab_key": "wald_9x9", "origin": Vector2i(2, 2), "rotation": 0,
+		"flip": false, "seed": 1}]
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 1
+	var saved_objects: Array = []
+	for o: Dictionary in TerrainPrefabs.decoration_for("wald_9x9", Vector2i(2, 2), rng, 0, false):
+		saved_objects.append({"object_key": str(o["object_key"]), "cell_x": o["cell"].x, "cell_y": o["cell"].y,
+			"offset_x": o["offset"].x, "offset_y": o["offset"].y, "object_type": str(o["object_type"]), "angle_deg": 0.0})
+	saved_objects.append({"object_key": "mine", "cell_x": 10, "cell_y": 10, "offset_x": 0.5, "offset_y": 0.5,
+		"object_type": "mine", "angle_deg": 0.0})
+	var table := {"size_feet": [6, 4], "grid_rotation": 0.0, "deployment_type": 0, "grid_cells": {},
+		"wall_segments": [], "placed_objects": saved_objects,
+		"map_model": MapPieceData.encode(pieces, {}, [], {})}
+	_main.save_manager._deserialize_map_layout(table, Vector2(6, 4))
+	await Boot.settle(get_tree())
+	var before: Array = _ed.placed_objects.duplicate(true)
+	assert_int(before.size()).override_failure_message("fixture: the old saved objects did not load").is_equal(saved_objects.size())
+	await _open()
+	_ed.point_symmetry_enabled = false
+	_press("ModePlaceButton")
+	_ed.selected_prefab_key = "ruine_9x9"
+	await _click(Vector2i(12, 13))
+	assert_int(_ed.placed_pieces.size()).override_failure_message("fixture: the distant piece did not stand").is_equal(2)
+	assert_array(_ed.placed_objects).override_failure_message(
+		"a distant piece dropped or moved an object of the old battle").is_equal(before)
