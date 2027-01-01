@@ -61,6 +61,9 @@ func test_drag_from_tray_then_confirm(seat: String, owner: int, rule: String, te
 	assert_float(pos.z).is_equal_approx(-12.0 * SkirmishTable.INCH, 0.001)
 	Reserve.confirm_placed(_t.main)
 	await _t.runner.simulate_frames(6)
+	if seat == "G":   # the guest names its unit, the host makes it arrive
+		assert_array(Reserve.guest_named(_t)).is_equal([_held.unit_id])
+		Reserve.host_takes(_t, _held)
 	assert_bool(SoloController.unit_in_reserve(_held)).is_false()
 	assert_bool(Reserve.in_arrival_pool(_t.main, _held)).is_false()
 	if Reserve.prompt_open(_t.main):

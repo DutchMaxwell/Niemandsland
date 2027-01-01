@@ -198,3 +198,17 @@ static func ready_in_round(main: Node, round_number: int, slot: int, mode: Strin
 	var held: Array = main._arrival_held_of(slot)
 	var step: Dictionary = main._arrival_ask(round_number, slot, 0, {slot: held}, {}, 0, null, mode)
 	return main._arrival_ready_units(step, held)
+
+
+## A guest has answered the host's question: the units it named, [] before its answer.
+static func guest_named(t: SkirmishTable) -> Array:
+	var answers: Array = t.net.wire.filter(func(f: Dictionary) -> bool: return f.t == "ambush_turn_done")
+	return [] if answers.is_empty() else answers.back().p.get("units", [])
+
+
+## The host's word when it takes that arrival: `unit` is there at every table, at the guest's too.
+static func host_takes(t: SkirmishTable, unit: GameUnit) -> void:
+	var heard := Callable(t.main, "_on_remote_unit_visibility_updated")
+	if not t.net.remote_unit_visibility_updated.is_connected(heard):
+		t.net.remote_unit_visibility_updated.connect(heard)
+	t.net._on_raw_command(1, MPCommand.encode("rpc", 1, {"m": "sync_unit_visible", "a": [unit.unit_id, true, false]}, t.net.table_number.wire()))

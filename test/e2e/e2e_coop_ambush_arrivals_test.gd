@@ -6,6 +6,7 @@ extends GdUnitTestSuite
 ## newly landed partner units.
 
 const E2EBoot := preload("res://test/e2e/e2e_boot.gd")
+const WayIn := preload("res://test/support/coop_wayin_facade.gd")
 const ParityTable := preload("res://test/parity/parity_table.gd")
 const AmbushFacade := preload("res://test/support/coop_ambush_facade.gd")
 const INCH := 0.0254
@@ -19,6 +20,7 @@ class WiredAmbushNet extends "res://scripts/network_manager.gd":
 	var peers_by_id: Dictionary = {}   # peer_id -> WiredAmbushNet
 	var main_by_peer: Dictionary = {}  # peer_id -> Main
 	var on_command_sent: Callable = Callable()
+	var under_way := ""   # messages of this type leave here and have not arrived yet
 
 	func is_multiplayer_active() -> bool:
 		return active
@@ -34,6 +36,8 @@ class WiredAmbushNet extends "res://scripts/network_manager.gd":
 
 	func send_command(type: String, payload: Variant = {}, target_peer: int = 0) -> bool:
 		sent.append({"t": type, "p": payload, "to": target_peer})
+		if type == under_way:
+			return true
 		if on_command_sent.is_valid():
 			on_command_sent.call(my_peer, type, payload, target_peer)
 		for pid in peers_by_id:
@@ -840,3 +844,33 @@ func test_round_one_missed_rapid_ambush_with_round_two_ai_reserve_ends_without_l
 	assert_bool(SoloController.unit_in_reserve(p1_rapid["h"])).is_true()
 	assert_bool(SoloController.unit_in_reserve(p2_rapid["h"])).is_true()
 	assert_bool(SoloController.unit_in_reserve(ai_r2["h"])).is_true()
+
+
+## The partner answers in time, the message reaches the host after the limit: the unit stays in reserve at both tables and the
+## partner reads why.
+func test_partner_answer_after_the_limit_leaves_the_unit_in_reserve_at_both_tables() -> void:
+	var pair := await _boot_pair()
+	var hmain: Node = pair["hmain"]
+	var gmain: Node = pair["gmain"]
+	var gnet: WiredAmbushNet = pair["gnet"]
+	_make_both(hmain, gmain, 1, "Host Live", -20.0, 0.0)
+	_make_both(hmain, gmain, 3, "AI Live", 20.0, 0.0)
+	var late := _make_both(hmain, gmain, 2, "Partner Drop", -48.0, 0.0, ["Ambush"], true)
+	for main: Node in [hmain, gmain]:
+		SoloHarness.start(main, [3], 1)
+		SoloHarness.instant(main)
+		SoloHarness.fast(main)
+	AmbushFacade.set_ambush_timeout(hmain, 1.0)
+	gnet.under_way = "ambush_turn_done"
+	_drive_panel_once(gmain, late["g"], Vector3(-12.0 * INCH, 0.0, 0.0), late["h"])
+	await AmbushFacade.run_arrivals(hmain, 2)
+	var answers := gnet.sent.filter(func(e: Dictionary) -> bool: return e["t"] == "ambush_turn_done")
+	assert_int(answers.size()).override_failure_message("fixture: the partner did not answer").is_equal(1)
+	if answers.is_empty():
+		return
+	AmbushFacade.deliver_command(hmain, "ambush_turn_done", answers[0]["p"], 42)
+	await E2EBoot.settle(get_tree(), 4)
+	for unit: GameUnit in [late["h"], late["g"]]:
+		assert_bool(SoloController.unit_in_reserve(unit)).override_failure_message("the late arrival counts at one table").is_true()
+		assert_bool(unit.unit_properties.has("ambush_arrived_round")).is_false()
+	assert_str(WayIn.last_toast(gmain)).contains("Partner Drop does not arrive").contains("may arrive next round")
