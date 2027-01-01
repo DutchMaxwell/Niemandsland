@@ -46,6 +46,11 @@ static func set_ambush_timeout(main: Node, seconds: float) -> void:
 	main._ambush_turn_timeout_s = seconds
 
 
+## How much of the guest's waiting time the host has counted on the open question.
+static func ambush_waited(main: Node) -> float:
+	return main._ambush_turn_waited_s
+
+
 static func cancel_ambush(main: Node) -> void:
 	main._cancel_ambush()
 

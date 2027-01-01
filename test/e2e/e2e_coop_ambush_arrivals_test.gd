@@ -566,10 +566,11 @@ func test_timeout_on_partner_closes_stale_prompt_on_handover() -> void:
 
 ## 2c: one unit arrives per turn. Whatever else of P2 stands on the table when the turn moves on waits on its tray again,
 ## on BOTH tables: its drop came too late (with and without its confirmation on the way), the link was lost after the
-## drop, P2 still holds it when the time runs out, the drop is still on its way then, or it already stood there when the question opened (a save loaded in
-## between) and P2 keeps it waiting. P1's unit, standing there meanwhile, is not touched.
+## drop, P2 still holds it when the time runs out, the drop is still on its way then (also with the link gone right after,
+## when no further word of P2 arrives), or it already stood there when the question opened (a save loaded in between) and
+## P2 keeps it waiting. P1's unit, standing there meanwhile, is not touched.
 func test_of_two_drops_only_one_arrives_and_the_other_waits_on_the_tray_again(how: String,
-		test_parameters := [["late"], ["late, confirmed"], ["link lost"], ["still held"], ["in flight"], ["stood there before"]]) -> void:
+		test_parameters := [["late"], ["late, confirmed"], ["link lost"], ["still held"], ["in flight"], ["in flight, link lost"], ["stood there before"]]) -> void:
 	var pair := await _boot_pair()
 	var hmain: Node = pair["hmain"]
 	var gmain: Node = pair["gmain"]
@@ -582,6 +583,7 @@ func test_of_two_drops_only_one_arrives_and_the_other_waits_on_the_tray_again(ho
 	var his: Node3D = (p2_c["g"] as GameUnit).models[0].node
 	hers.set_meta("network_id", 9001)
 	his.set_meta("network_id", 9001)
+	hers.reparent(hmain.object_manager)   # where the host's receiver looks for a moved piece
 	var on_table := Vector3(-14.0 * INCH, 0.0, 6.0 * INCH)
 	if how == "stood there before":
 		hers.global_position = on_table
@@ -597,10 +599,21 @@ func test_of_two_drops_only_one_arrives_and_the_other_waits_on_the_tray_again(ho
 
 	var half: float = hmain.table.table_size.x * 0.3048 * 0.5
 	var flight := {"dropped": false, "landed": false, "gone_at_p1": false}
+	var in_flight := how.begins_with("in flight")
+	var unlink := func() -> void:
+		hnet.slot_to_peer.erase(2)
+		hnet.peer_to_slot.erase(42)
+		hnet.connected_peers = []
 	hnet.on_command_sent = func(_peer: int, type: String, payload: Variant, _to: int) -> void:
 		if flight["dropped"] and not flight["landed"] and type == "ambush_placing" and int((payload as Dictionary)["slot"]) != 2:
 			flight["landed"] = true
-			hers.global_position = on_table   # dropped in time at P2's table, landing after the host has moved on
+			if how == "in flight, link lost":
+				hnet.peers_by_id.erase(42)   # nothing reaches P2 any more, so no word of P2 follows the move
+			# Dropped in time at P2's table, landing after the host has moved on: through the host's own receiver.
+			hnet._on_raw_command(42, MPCommand.encode("rpc", 1, {"m": "move_objects_batch_networked",
+				"a": [[9001, on_table.x, on_table.y, on_table.z]]}, hnet.table_number.wire()))
+			if how == "in flight, link lost":
+				unlink.call()
 
 	var running := [true]
 	var watcher := func() -> void:
@@ -621,15 +634,13 @@ func test_of_two_drops_only_one_arrives_and_the_other_waits_on_the_tray_again(ho
 						"fixture: P2 does not hold the unit over the table: dragging=%s at %s" % [AmbushFacade.is_dragging(gmain), his.global_position]).is_true()
 				else:
 					his.global_position = on_table
-				if how != "in flight":
+				if not in_flight:
 					hers.global_position = on_table   # the drag reaches the host
-				flight["dropped"] = how == "in flight"
+				flight["dropped"] = in_flight
 				if how == "late, confirmed":
 					AmbushFacade.deploy_panel_button(gmain, "Unit placed").pressed.emit()
 				if how == "link lost":
-					hnet.slot_to_peer.erase(2)
-					hnet.peer_to_slot.erase(42)
-					hnet.connected_peers = []
+					unlink.call()
 			if AmbushFacade.deploy_panel_visible(hmain):
 				flight["gone_at_p1"] = absf(hers.global_position.x) > half   # P2 may be asked again later in the round
 				AmbushFacade.deploy_panel_button(hmain, "Unit placed").pressed.emit()
@@ -639,7 +650,7 @@ func test_of_two_drops_only_one_arrives_and_the_other_waits_on_the_tray_again(ho
 	await AmbushFacade.run_arrivals(hmain, 2, {"last": 2, "passed": {}, "last_human_placer": 1})
 	running[0] = false
 	await E2EBoot.settle(get_tree(), 6)
-	assert_bool(flight["landed"]).override_failure_message("fixture: the late landing").is_equal(how == "in flight")
+	assert_bool(flight["landed"]).override_failure_message("fixture: the late landing").is_equal(in_flight)
 	if how == "still held":
 		assert_bool(AmbushFacade.is_dragging(gmain)).override_failure_message("P2 still holds the unit").is_false()
 		AmbushFacade.release_drag(gmain)
@@ -649,7 +660,7 @@ func test_of_two_drops_only_one_arrives_and_the_other_waits_on_the_tray_again(ho
 	assert_bool(flight["gone_at_p1"]).override_failure_message("P2's unit still stands when P1's turn starts").is_true()
 	assert_float(absf(hers.global_position.x)).override_failure_message(
 		"host's table: P2's unit still stands on the table").is_greater(half)
-	if how != "link lost":
+	if not how.ends_with("link lost"):
 		assert_vector(his.global_position).override_failure_message(
 			"the two tables do not show the same place").is_equal_approx(hers.global_position, Vector3.ONE * 0.002)
 	assert_str(str(hmain.battle_log.entries())).contains("Partner Drop C did not arrive").not_contains("after the time limit")
@@ -700,7 +711,8 @@ func test_one_confirmation_admits_one_unit() -> void:
 	assert_bool(SoloController.unit_in_reserve(first)).is_false()
 	assert_str(str(hmain.battle_log.entries())).contains("only one unit arrives per turn")
 
-## The host judges a guest's answer: one that names two units takes neither, and the question goes out again.
+## The host judges a guest's answer: one that names two units takes neither, and the question goes out again. It keeps the
+## deadline of its first sending: a refused answer buys no time.
 func test_the_host_takes_one_of_two_units_an_answer_names() -> void:
 	var pair := await _boot_pair()
 	var hmain: Node = pair["hmain"]
@@ -716,7 +728,7 @@ func test_the_host_takes_one_of_two_units_an_answer_names() -> void:
 	AmbushFacade.set_ai_took_last(hmain, true)
 	AmbushFacade.set_ambush_timeout(hmain, 5.0)
 
-	var seen := {"cards": 0, "both_waited": false}
+	var seen := {"cards": 0, "both_waited": false, "waited": -1.0}
 	var running := [true]
 	var watcher := func() -> void:
 		while running[0]:
@@ -725,10 +737,13 @@ func test_the_host_takes_one_of_two_units_an_answer_names() -> void:
 				continue
 			seen["cards"] += 1
 			if seen["cards"] == 1:
+				while AmbushFacade.ambush_waited(hmain) < 1.0:
+					await get_tree().process_frame
 				for side: String in ["h", "g"]:
 					(c[side] as GameUnit).models[0].node.global_position = Vector3(-14.0 * INCH, 0.0, 0.0)
 					(d[side] as GameUnit).models[0].node.global_position = Vector3(-14.0 * INCH, 0.0, 6.0 * INCH)
 			elif seen["cards"] == 2:
+				seen["waited"] = AmbushFacade.ambush_waited(hmain)
 				seen["both_waited"] = SoloController.unit_in_reserve(c["h"]) and SoloController.unit_in_reserve(d["h"])
 				(d["g"] as GameUnit).models[0].node.global_position = Vector3(-48.0 * INCH, 0.0, 4.0 * INCH)   # the host still shows it
 			AmbushFacade.deploy_panel_button(gmain, "Unit placed" if seen["cards"] < 3 else "None this round").pressed.emit()
@@ -740,6 +755,7 @@ func test_the_host_takes_one_of_two_units_an_answer_names() -> void:
 	await E2EBoot.settle(get_tree(), 6)
 	assert_bool(seen["both_waited"]).override_failure_message("the host took an answer that named two units").is_true()
 	assert_str(str(hmain.battle_log.entries())).contains("only one unit arrives per turn")
+	assert_float(seen["waited"]).override_failure_message("the refused answer started the clock anew").is_greater_equal(1.0)
 	assert_bool(SoloController.unit_in_reserve(c["h"])).is_false()
 	assert_bool(SoloController.unit_in_reserve(d["h"])).is_true()
 	assert_float(absf((d["h"] as GameUnit).models[0].node.global_position.x)).override_failure_message(

@@ -662,6 +662,7 @@ func _ready() -> void:
 		_show_toast("Terrain can't overlap painted grid terrain — moved back"))
 	object_manager.measurement_finished.connect(_on_measurement_finished)
 	object_manager.drag_ended.connect(_on_drag_ended)
+	object_manager.guest_moved.connect(_park_closed_offers)
 	object_manager.drag_updated.connect(_check_coherency_for_selected_units)
 	object_manager.drag_preview.connect(func(anchor: Node3D) -> void: _vanguard.preview(anchor))
 	# Proactive during drag: nearby foreign units fade their wall in (~3"); violations pulse.
@@ -5106,11 +5107,12 @@ func _ambush_unanswered(slot: int, offered: Array) -> void:
 	_park_unarrived(slot, offered)
 
 
-## Host: a word of `slot` arrived after its offer ended, so a drop it had still on the way has landed now too.
-func _park_closed_offer(slot: int) -> void:
-	var asked: Dictionary = _ambush_asked.get(slot, {})
-	if not asked.is_empty() and not _ambush_turn_waiters.has(slot):   # a question that is open keeps its pieces
-		_park_unarrived(slot, _arrival_held_of(slot).filter((asked["units"] as Array).has))
+## Host: a guest's move has landed. A unit it set down after its offer had ended goes back to its tray at once: nothing
+## stays on the field that nobody is asked about, also when no further word of that guest arrives.
+func _park_closed_offers() -> void:
+	for slot: int in _ambush_asked:
+		if not _ambush_turn_waiters.has(slot):   # a question that is open keeps its pieces
+			_park_unarrived(slot, _arrival_held_of(slot).filter((_ambush_asked[slot]["units"] as Array).has))
 
 
 ## Host: a guest's offer ended. What of it is still in reserve but stands on the table waits on its tray again, on every
@@ -5129,9 +5131,11 @@ func _park_unarrived(slot: int, offered: Array) -> void:
 
 
 ## GFF Advanced Rules v3.6.1 p.13, Ambush: the players alternate in placing their units, one per turn.
-func _refuse_second_arrival(units: Array) -> void:
+func _refuse_second_arrival(units: Array, on_card := false) -> void:
 	var standing := ", ".join(units.map(func(u: GameUnit) -> String: return u.get_name()))
 	_log_rule_event(BattleLog.Category.GENERAL, "Ambush: %s stand on the table, only one unit arrives per turn" % standing)
+	if on_card:   # the player at this screen has the card open and can put all but one back
+		_solo_show_toast("Only one unit arrives per turn — put all but one back on the tray, then ✓")
 
 
 ## Host: a guest's one answer names what it has placed; it has written nothing. It only takes units, and only while the question it belongs to is
@@ -5142,15 +5146,14 @@ func _take_ambush_answer(slot: int, ask: int, named: Array, peer: int) -> void:
 		return
 	if ask != asked["ask"] or _ambush_turn_waiters.get(slot, true):
 		_log_rule_event(BattleLog.Category.GENERAL, "P%d Ambush: the answer came after the time limit, nothing of it counts" % slot, true)
-		_park_closed_offer(slot)
 		return
 	var offered: Array = _arrival_held_of(slot).filter((asked["units"] as Array).has)
 	var whole: Array = offered.filter(func(u: GameUnit) -> bool:
 		var stands := _unit_presence_on_table(u, _table_rect())
 		return named.has(u.unit_id) and int(stands["total"]) > 0 and stands["on"] == stands["total"])
-	if whole.size() > 1:   # the question stays open and goes out again
+	if whole.size() > 1:   # the question stays open and goes out again, its time runs on
 		_refuse_second_arrival(whole)
-		_ask_ambush_owner(slot)
+		network_manager.send_command("request_ambush_turn", {"round": asked["round"], "slot": slot, "ask": asked["ask"]}, peer)
 		return
 	for gu: GameUnit in offered:
 		_ambush_why[gu.unit_id] = "it does not stand whole on the host's table" if named.has(gu.unit_id) else ""
@@ -14283,19 +14286,15 @@ func _solo_ambush_human_turn(round_number: int, pool: Array) -> Array:
 		var presence := _solo_reserve_table_presence()
 		placed = (presence["placed"] as Array).filter(pool.has)   # only what was offered: another reserve may stand there for a later round
 		var partial: Array = presence["partial"] as Array
-		if placed.is_empty():
-			# #190 — the silent middle: the player DID move models, but not the whole unit.
-			# Name the unit and the missing count instead of the generic "place it first".
-			if not partial.is_empty():
+		if placed.is_empty() or (placed.size() > 1 and _turn_is_host()):   # a guest's two are judged by the host
+			if not placed.is_empty():
+				_refuse_second_arrival(placed, true)
+			elif not partial.is_empty():   # #190: models moved, but not the whole unit: name it and the missing count
 				var pe := partial[0] as Dictionary
 				_solo_show_toast("%s: %d of %d models stand on the table — place the WHOLE unit (attached leader included), then ✓" % [
 					(pe["unit"] as GameUnit).get_name(), int(pe["on"]), int(pe["total"])])
 			else:
 				_solo_show_toast("No new reserve unit detected on the table — place it first, then ✓")
-			return await _solo_ambush_human_turn(round_number, pool)
-		if placed.size() > 1 and _turn_is_host():   # a guest's answer is judged by the host (_take_ambush_answer)
-			_refuse_second_arrival(placed)
-			_solo_show_toast("Only one unit arrives per turn — put all but one back on the tray, then ✓")
 			return await _solo_ambush_human_turn(round_number, pool)
 		for g in placed:   # D8a: a mission reserve's own zone and gates - warned, the placement stands (ruling 29.11.)
 			var broken := _solo_reserve_arrival_violation([g])
@@ -19556,8 +19555,6 @@ func _on_network_command(type: String, payload: Variant, _from_peer: int) -> voi
 		if over:
 			_cancel_ambush()
 			_ambush_placing = slot
-			if asked_slot != 0:   # closed without an answer: a drop sent before this word reaches the host before it does
-				network_manager.send_command("ambush_closed", {"slot": asked_slot}, 0)
 		if payload.has("refused"):
 			_solo_show_toast(str(payload["refused"]), REFUSAL_TOAST_HIDE_S)
 	elif type == "request_ambush_turn" and _from_peer == 1 and not _turn_is_host() and payload is Dictionary:
@@ -19567,9 +19564,6 @@ func _on_network_command(type: String, payload: Variant, _from_peer: int) -> voi
 			_online_ambush_owner_turn(payload)
 	elif type.begins_with("second_wind_") and payload is Dictionary:
 		SecondWindPrompt.on_command(self, type, payload, _from_peer)
-	elif type == "ambush_closed" and payload is Dictionary and _turn_is_host():
-		if _slot_for_peer(_from_peer) == int(payload.get("slot", 0)):
-			_park_closed_offer(int(payload.get("slot", 0)))
 	elif type == "ambush_turn_done" and payload is Dictionary and _turn_is_host():
 		_take_ambush_answer(int(payload.get("slot", 0)), int(payload.get("ask", 0)), payload["units"] if payload.get("units") is Array else [], _from_peer)
 
