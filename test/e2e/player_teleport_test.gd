@@ -625,35 +625,65 @@ func _marks(u: GameUnit) -> Array:
 	return ["teleport_used_this_activation", "teleport_activation", "teleport_to"].map(func(k): return u.unit_properties.get(k))
 
 
-func test_an_online_guest_and_a_computer_unit_get_no_half_offer() -> void:
+## The guest's own table asks as the host's does: the same members, the same tape, the same marks. Before epoch 249 the whole unit goes.
+func test_an_online_guest_is_asked_member_by_member_as_the_host_is() -> void:
 	var pair := _joined("Squad")
 	var squad: GameUnit = pair[0]
 	var hero: GameUnit = pair[1]
 	var kept: Node = _main.network_manager
 	var guest: WireNet = auto_free(WireNet.new())
-	var home := (squad.models + hero.models).map(func(m): return m.node.global_position)
-	for seat: String in ["guest", "computer"]:
-		_main.network_manager = guest if seat == "guest" else kept
-		_main.solo_ai_slots = {} if seat == "guest" else {1: true}
-		var seen := []
-		for epoch: int in [AiActRecorder.EPOCH_JOINED_EXTRA_MOVES - 1, AiActRecorder.EPOCH_JOINED_EXTRA_MOVES]:
-			AiActRecorder.rules_epoch = epoch
-			for tape: Array in [[], [{"t": "intent", "kind": AiDecision.Action.ADVANCE}]]:
-				var all: Array = squad.models + hero.models
+	var all: Array = squad.models + hero.models
+	var home := all.map(func(m): return m.node.global_position)
+	for epoch: int in [AiActRecorder.EPOCH_JOINED_EXTRA_MOVES - 1, AiActRecorder.EPOCH_JOINED_EXTRA_MOVES]:
+		AiActRecorder.rules_epoch = epoch
+		var alone := epoch == AiActRecorder.EPOCH_JOINED_EXTRA_MOVES
+		for tape: Array in [[], [{"t": "intent", "kind": AiDecision.Action.ADVANCE}]]:
+			var seen := []
+			for net: Node in [kept, guest]:
+				_main.network_manager = net
 				for i in all.size():
 					all[i].node.global_position = home[i]
 				for u: GameUnit in pair:
 					for key in ["teleport_used_this_activation", "teleport_activation", "teleport_to", "start_landing"]:
 						u.unit_properties.erase(key)
-				if tape.is_empty():   # a mark from an earlier activation: the start clears it on these seats too
+				if tape.is_empty():   # a mark from an earlier activation: the start clears it at every seat
 					hero.unit_properties["teleport_used_this_activation"] = true
 				var session := {}
-				_land.call_deferred(3, Vector2(0, 3))
-				await TeleportLanding.offer(_main, squad, tape, session)
+				var played := tape.duplicate(true)
+				_land.call_deferred(2 if alone else 3, Vector2(0, 1))
+				assert_bool(await TeleportLanding.offer(_main, squad, played, session)).is_true()
 				await _runner.simulate_frames(2)
-				assert_bool(tape.size() != 1).override_failure_message("%s: no landing at the end" % seat).is_true()
-				seen.append(var_to_bytes([tape, _spots(squad), _spots(hero), _marks(squad), _marks(hero), session.get("landing", {}).get("spots", {})]))
-				assert_bool(hero.unit_properties.get("teleport_used_this_activation", false)).override_failure_message(seat).is_false()
-		assert_bool(seen[0] == seen[2]).override_failure_message("%s: the start landing differs" % seat).is_true()
-		assert_bool(seen[1] == seen[3]).override_failure_message("%s: the tape differs" % seat).is_true()
+				if not tape.is_empty():
+					assert_array(played[0].get("who", [])).is_equal([squad.unit_id] if alone else [])
+				assert_bool(_spots(hero) == [Vector2(2, 0)] or tape.is_empty() and not alone).override_failure_message("the Hero went along").is_true()
+				seen.append(var_to_bytes([played, _spots(squad), _spots(hero), _marks(squad), _marks(hero), session.get("landing", {}).get("spots", {}), _texts_seen]))
+			assert_bool(seen[0] == seen[1]).override_failure_message("the guest's landing differs, epoch %d, %s" % [epoch, tape]).is_true()
 	_main.network_manager = kept
+
+
+## The table goes while the ring of a joined unit's start is open: nobody landed, no mark is spent or told, and the next start asks again.
+func test_a_ring_that_ends_with_its_table_leaves_no_half_landing(interruption: String,
+		test_parameters := [["load"], ["peer"], ["server"], ["round"]]) -> void:
+	var pair := _joined("Captain")
+	var squad: GameUnit = pair[0]
+	var stood := [_spots(pair[0]), _spots(pair[1])]
+	_main.radial_menu_controller.card_start_activation(squad)
+	await _runner.simulate_frames(3)
+	assert_bool(_main.has_node("TeleportLanding")).is_true()
+	match interruption:
+		"load": _main.save_manager.load_completed.emit(1)
+		"peer": _main.network_manager.player_disconnected.emit(2)
+		"server": _main.network_manager.server_disconnected.emit()
+		"round": _main.opr_army_manager.round_advanced.emit(2)
+	await _runner.simulate_frames(3)
+	assert_bool(_main.has_node("TeleportLanding")).is_false()
+	assert_array([_spots(pair[0]), _spots(pair[1])]).is_equal(stood)
+	for u: GameUnit in pair:
+		assert_array(_marks(u) + [u.unit_properties.get("start_landing")]).is_equal([null, null, null, null])
+	assert_bool(CoreActivation.session_open(squad.unit_id)).is_false()
+	_asked = false
+	_land.call_deferred(1, Vector2(0, 1.9))
+	await _main.radial_menu_controller.card_start_activation(squad)
+	await _runner.simulate_frames(2)
+	assert_bool(_asked).override_failure_message("the next start does not ask").is_true()
+	assert_bool(pair[1].unit_properties.has("teleport_used_this_activation")).is_true()

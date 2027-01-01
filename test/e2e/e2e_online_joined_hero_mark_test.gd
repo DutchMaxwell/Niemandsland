@@ -170,3 +170,73 @@ func test_a_manual_room_marks_the_joined_hero() -> void:
 	_t.net.sync_unit_activation(_guards.unit_id, true, 1)
 	assert_bool(_captain.is_activated).is_true()
 	assert_array(_commands("activation_mismatch")).is_empty()
+
+
+## A guest's joined unit lands before it moves. At the guest's table only who has the rule is set down. The host's table hears it from the real
+## messages, and the check behind the activation finds nothing to report.
+func test_a_guests_landing_moves_the_same_members_at_both_tables(bearer: String, test_parameters := [["Captain"], ["Guards"]]) -> void:
+	await _room("aof", false)
+	_t.need_epoch(AiActRecorder.EPOCH_JOINED_EXTRA_MOVES)
+	var members := [_guards, _captain]
+	var models: Array = _guards.models + _captain.models
+	_captain.models[0].node.global_position = Vector3(-13.5, 0.0, 0.0) * INCH
+	for u: GameUnit in members:
+		u.unit_properties.merge({"faction_folder": "shadow_stalkers", "special_rules": ["Ethereal"] if u.get_name() == bearer else []}, true)
+	var places := func() -> Array: return models.map(func(m: ModelInstance) -> Vector3: return m.node.global_position)
+	var home: Array = places.call()
+	assert_bool(await _t.start_and_land(_guards, 0.2 if bearer == "Captain" else 0.4)).override_failure_message("no ring:\n%s" % [_t.lines]).is_true()
+	await _t.end(_guards)
+	var there: Array = places.call()
+	assert_array(models.filter(func(m: ModelInstance) -> bool: return there[models.find(m)] != home[models.find(m)]).map(
+		func(m: ModelInstance) -> GameUnit: return m.unit)).is_equal([_captain] if bearer == "Captain" else [_guards, _guards])
+	var frames := _t.net.wire.duplicate(true)
+	# this table is the host's now, as it stood before the guest's unit began
+	for i in models.size():
+		models[i].node.global_position = home[i]
+	for u: GameUnit in members:
+		u.deactivate()
+		for key in ["teleport_used_this_activation", "teleport_activation", "teleport_to", "start_landing", "activation_started_round"]:
+			u.unit_properties.erase(key)
+	CoreActivation.reset_all(_t.main)
+	_t.net.is_host = true
+	_t.main._apply_turn_token(1)
+	_t.net.wire.clear()
+	_t.net._command_sender = PEER
+	_t.net._command_slot = 1
+	var agreed := CoreActivation.checks_ok
+	for f: Dictionary in frames:
+		if str(f["t"]) == "rpc" and str(f["p"]["m"]) in ["sync_unit_property", "sync_unit_activation"]:
+			_t.net.callv(f["p"]["m"], f["p"]["a"])
+		elif str(f["t"]) == "rpc" and str(f["p"]["m"]) == "move_objects_batch_networked":
+			_t.real_net().move_objects_batch_networked(f["p"]["a"][0])
+		elif str(f["t"]) == "activation_check":
+			_t.net.command_received.emit("activation_check", f["p"], PEER)
+	_t.net._command_sender = 0
+	assert_array(_guards.unit_properties.get("start_landing", {}).get("who", [])).is_equal([_captain.unit_id if bearer == "Captain" else _guards.unit_id])
+	assert_array(places.call()).is_equal(there)
+	assert_array(_commands("activation_mismatch")).is_empty()
+	assert_int(CoreActivation.checks_ok).is_equal(agreed + 1)
+
+
+## The mark of a landing is taken from the unit's own player alone, with members of this unit and two spots.
+func test_a_forged_landing_mark_is_not_taken() -> void:
+	await _room("aof", true)
+	var right := {"round": 1, "from": [0.0, 0.0], "to": [0.1, 0.0], "who": [_captain.unit_id]}
+	var stranger := _t.unit("aof", 1, "Scouts", 1, 1, 0.0, -12.0)
+	var taken := func(mark: Variant, slot := 1, kept: Variant = null) -> Variant:
+		_guards.unit_properties.erase("start_landing")
+		if kept != null:
+			_guards.unit_properties["start_landing"] = kept
+		_t.net._command_sender = PEER
+		_t.net._command_slot = slot
+		_t.net.sync_unit_property(_guards.unit_id, "start_landing", mark, 1)
+		_t.net._command_sender = 0
+		return _guards.unit_properties.get("start_landing")
+	assert_dict(taken.call(right)).is_equal(right)
+	assert_dict(taken.call({"round": 1, "from": [0.0, 0.0], "to": [0.1, 0.0]})).is_not_empty()   # the unit as a whole
+	assert_that(taken.call(null, 1, right)).is_null()
+	assert_that(taken.call(right, 2)).override_failure_message("told by the other player").is_null()
+	assert_that(taken.call(null, 2, right)).override_failure_message("wiped by the other player").is_equal(right)
+	for wrong: Variant in [right.merged({"who": [stranger.unit_id]}, true), right.merged({"who": "Captain"}, true), right.merged({"to": [NAN, 0.0]}, true),
+			right.merged({"from": [0.0]}, true), right.merged({"from": null}, true), right.merged({"round": "1"}, true), "landed", {}]:
+		assert_that(taken.call(wrong)).override_failure_message(str(wrong)).is_null()

@@ -1966,6 +1966,10 @@ func sync_unit_property(unit_id: String, key: String, value: Variant, told_in :=
 			if is_host:
 				guest_deployed_unit.emit(game_unit, _get_sender())
 			return
+		if key == "start_landing" and _get_sender() > HOST_PEER_ID \
+				and not (_sender_owns(_get_sender(), game_unit) and (value == null or TeleportLanding.mark_fits(game_unit, value))):
+			push_warning("[Network] the landing told for %s is not taken: not its player, not its members or no spots" % unit_id)
+			return
 		if value == null:
 			game_unit.unit_properties.erase(key)
 		else:

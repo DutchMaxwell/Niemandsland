@@ -1925,6 +1925,8 @@ static func drive(main, h: int, unit: GameUnit, transcript: Array, ai: bool,
 	if not cx.is_empty():
 		landed["cx"] = cx   # `_land_spell_buffs` reads the planned casts from here
 	for e in transcript:
+		if str((e as Dictionary).get("t", "")) == "teleport_space":
+			landed["middles"] = e.get("middles", {})
 		if str((e as Dictionary).get("t", "")) != "intent":
 			continue
 		landed["move_kind"] = int(e.get("kind", -1))
@@ -4116,7 +4118,7 @@ static func attack_refusal(main, unit: GameUnit, melee: bool) -> String:
 ## Pick before range checks. A cancelled attack moves nothing. A new declaration starts fresh.
 static func aim_landing(main, unit: GameUnit, target: GameUnit = null) -> void:
 	var s: Dictionary = _sessions.get(unit.unit_id, {})
-	if s.is_empty() or not TeleportLanding.may_offer(main, unit): return
+	if s.is_empty() or not TeleportLanding.may_offer(unit): return
 	s.erase("landing")
 	var mode := AiDecision.Action.CHARGE if target else human_shot_mode(main, unit)
 	await TeleportLanding.offer(main, unit, s.transcript + [{"t": "intent", "kind": mode}], s, target)
@@ -4523,6 +4525,10 @@ static func land_delta(main, delta: Array, start_models: Array, done: Dictionary
 		_land_marks_left(main, gu, d)
 		_land_beat_buffs(main, gu, d)
 		_land_teleport(main, gu, d, done)
+	var set_down: Array = done.get("middles", {}).keys()
+	if not set_down.is_empty() and delta.any(func(d: Dictionary) -> bool: return d.get("teleport_used", false)) \
+			and main._solo_is_ai_unit(main.opr_army_manager.get_game_unit_by_id(set_down[0])):   # only the computer's activations are recorded
+		AiActRecorder.placed_members(main.solo_controller.move_act_seq(), set_down)
 
 
 ## HR-POS: the unit's surviving model positions after the activation (the delta's `positions`, capture slot order with the
@@ -4824,7 +4830,7 @@ static func _land_beat_buffs(main, gu: GameUnit, d: Dictionary) -> void:
 static func _land_teleport(main, gu: GameUnit, d: Dictionary, done: Dictionary) -> void:
 	if not bool(d.get("teleport_used", false)):
 		return
-	var to: Vector2 = done.get("teleport_to", Vector2.ZERO)
+	var to: Vector2 = done.get("teleport_to", Vector2.ZERO) + done.get("middles", {}).get(gu.unit_id, Vector2.ZERO)
 	if not done.has("teleport_to"):
 		var c: Vector3 = main.solo_controller.unit_centre(gu)
 		to = Vector2(c.x, c.z)
