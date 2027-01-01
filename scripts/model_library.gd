@@ -57,6 +57,8 @@ var _ctex_tex: AssetDownloadManager = null
 var _idle_assets: AssetDownloadManager = null
 var _models: Dictionary = {}   # key -> { url, sha256, size, ctex? }
 var _unit_stems: Dictionary[String, String] = {}  # singular key -> manifest stem, "" if ambiguous
+## The finished index of the bundled list and of the newest downloaded one, for the next table: building one takes ~125 ms.
+static var _kept_lists := {}   # "bundled" / "downloaded" -> { sha, base_url, models, stems }
 var _label_slug: Dictionary = {}   # lowercased AF option label -> part-slug (I2)
 ## Faction-scoped vocabulary (`"_faction_<folder>": {label: slug}` in the map): consulted only for
 ## that faction's models, so one faction's gain names can never re-slug another faction's models.
@@ -881,7 +883,23 @@ func _resolve_url(entry: Dictionary) -> String:
 func _load_bundled_manifest() -> void:
 	if not FileAccess.file_exists(BUNDLED_MANIFEST_PATH):
 		return
-	apply_manifest_text(FileAccess.get_file_as_string(BUNDLED_MANIFEST_PATH))
+	_wear_list("bundled", FileAccess.get_file_as_string(BUNDLED_MANIFEST_PATH))
+
+
+func _is_kept(place: String, text: String) -> bool:
+	return _kept_lists.has(place) and _kept_lists[place].sha == text.sha256_text()
+
+
+## Gives this library its own copy of the list, built (and kept under `place`) only when the kept one has another text.
+## `data` is the parsed text, for a caller that has it.
+func _wear_list(place: String, text: String, data: Variant = null) -> void:
+	if not _is_kept(place, text):
+		_index_list(JSON.parse_string(text) if data == null else data)
+		_kept_lists[place] = {"sha": text.sha256_text(), "base_url": _base_url, "models": _models, "stems": _unit_stems}
+	var kept: Dictionary = _kept_lists[place]
+	_base_url = kept.base_url
+	_models = kept.models.duplicate(true)
+	_unit_stems = kept.stems.duplicate()
 
 
 ## Fetches the live manifest from the CDN and overlays it on the bundled fallback, so asset
@@ -934,12 +952,14 @@ func _refresh_remote_manifest() -> void:
 		print("[ModelLibrary] live manifest fetch failed (result %d, http %d) — keeping the bundled manifest" % [int(res[0]), int(res[1])])
 		return
 	var text: String = (res[3] as PackedByteArray).get_string_from_utf8()
-	var data: Variant = JSON.parse_string(text)
-	if typeof(data) != TYPE_DICTIONARY or typeof((data as Dictionary).get("models")) != TYPE_DICTIONARY:
-		return  # malformed -> keep the bundled manifest
+	var data: Variant = null
+	if not _is_kept("downloaded", text):
+		data = JSON.parse_string(text)
+		if typeof(data) != TYPE_DICTIONARY or typeof((data as Dictionary).get("models")) != TYPE_DICTIONARY:
+			return  # malformed -> keep the bundled manifest
 	if not defer_refresh_until.is_null():
 		await defer_refresh_until
-	apply_manifest_text(text)
+	_wear_list("downloaded", text, data)
 	live_catalogue = true
 	print("[ModelLibrary] live manifest applied: %d models" % _models.size())
 	manifest_refreshed.emit(_models.size())
@@ -1002,7 +1022,10 @@ const SKIRMISH_PARENT_FOLDERS: Dictionary = {
 
 ## Parses a manifest JSON string into the in-memory index (also used by tests).
 func apply_manifest_text(text: String) -> void:
-	var data: Variant = JSON.parse_string(text)
+	_index_list(JSON.parse_string(text))
+
+
+func _index_list(data: Variant) -> void:
 	if typeof(data) != TYPE_DICTIONARY:
 		return
 	_base_url = AssetCDN.expand(data.get("base_url", ""))
