@@ -201,7 +201,8 @@ func _run_joined(rules: Dictionary, plan: Vector2, opts := {}) -> Dictionary:
 			m.wounds_current = 0
 			m.is_alive = false
 		squad = made.Captain
-	made.Captain.unit_properties["teleport_used_this_activation"] = true   # from his last activation: it does not count in this one
+	if not rules.is_empty():   # a mark from his last activation: it does not count in this one
+		made.Captain.unit_properties["teleport_used_this_activation"] = true
 	var sc: SoloController = _main.solo_controller
 	sc._core_header_done = false   # the core hears the epoch with the header
 	var terrain: Callable = sc.terrain_type_at

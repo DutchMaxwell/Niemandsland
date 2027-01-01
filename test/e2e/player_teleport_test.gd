@@ -14,6 +14,8 @@ class WireNet extends "res://scripts/network_manager.gd":
 	var batches: Array = []
 	func is_multiplayer_active() -> bool:
 		return true
+	func get_my_player_slot() -> int:   # asks the tree's multiplayer API, and this net stands outside the tree
+		return 1
 	func _validate_rpc_ready(_context: String = "") -> bool:
 		return true
 	func send_command(_type: String, payload: Variant = {}, _target_peer: int = 0) -> bool:
