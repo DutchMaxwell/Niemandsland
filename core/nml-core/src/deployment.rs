@@ -3609,6 +3609,8 @@ fn redeployment_pass_limited(
         let mut turn = first_side.min(1);
         let mut stays: Vec<DeployEvent> = Vec::new();
         while (left[0] > 0 || left[1] > 0) && out.re_placed.len() < limit {
+            // a limited call is one side's turn of the table's alternation: the other side is not asked in it
+            if limit < usize::MAX && turn != first_side.min(1) { break; }
             if left[turn] > 0 {
                 let mut best: Option<(usize, (f64, f64), f64)> = None;
                 for &ci in &pool[turn] {
