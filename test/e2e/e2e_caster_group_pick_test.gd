@@ -9,6 +9,7 @@ const EPOCH := 246
 const SAVE := "user://caster_group_choice_midcast_test.save"
 const INCH := 0.0254
 const BLADE := {"name": "Blade", "range_in": 0, "attacks": 1, "count": 1, "rules": []}
+const ReplacedTable := preload("res://test/support/replaced_table_facade.gd")
 
 var _t: SkirmishTable
 var _seen_titles: Array = []
@@ -21,10 +22,19 @@ func after_test() -> void:
 	if _t != null:
 		_t.teardown()
 	_t = null
+	CasterGroupPick.finish(null)
 
 
 func _place(model: ModelInstance, x_in: float, z_in := 0.0) -> void:
 	model.node.global_position = Vector3(x_in * INCH, 0.0, z_in * INCH)
+
+
+func _select(group: GameUnit) -> void:
+	_t.main.object_manager.select_objects([group.models[0].node])
+
+
+func _look() -> void:
+	await _t.runner.simulate_frames(1)
 
 
 func _spell(name: String) -> Dictionary:
@@ -34,6 +44,101 @@ func _spell(name: String) -> Dictionary:
 func _deploy() -> void:
 	_t.main.opr_army_manager.set_game_phase(OPRArmyManager.GamePhase.DEPLOYMENT)
 	await _t.main.get_tree().process_frame
+
+
+func _cult(three := true) -> GameUnit:
+	var group := _t.unit("gf", 1, "Cult", 3 if three else 2, 1, 0.0, 0.0, {}, ["Caster Group"])
+	_place(group.models[0], 0.0)
+	_place(group.models[1], 10.0)
+	if three:
+		_place(group.models[2], 4.0, 2.0)
+	_t.unit("gf", 2, "Foe", 1, 12, 20.0, 0.0, BLADE)
+	group.unit_properties["faction_folder"] = "robot_legions"
+	group.initialize_caster_points()
+	return group
+
+
+## J: any open or starting activation refuses a caster change with the exact words the card shows.
+func test_an_open_or_starting_activation_refuses_a_caster_change_with_the_exact_words() -> void:
+	_t = await SkirmishTable.boot(self, "H")
+	_t.need_epoch(EPOCH)
+	var group := _cult()
+	var other := _t.unit("gf", 1, "Other", 2, 1, 40.0, 0.0, {}, ["Caster Group"])
+	_place(other.models[0], 40.0)
+	_place(other.models[1], 50.0)
+	other.unit_properties["faction_folder"] = "robot_legions"
+	other.initialize_caster_points()
+	await _deploy()
+	assert_bool(group.unit_properties.has("caster_pick")).override_failure_message(
+		"no caster is stored before the activation").is_false()
+	_t.main.opr_army_manager.game_phase = OPRArmyManager.GamePhase.PLAYING
+	assert_bool(await _t.start(group)).override_failure_message(
+		"the activation starts").is_true()
+	assert_bool(CoreActivation.session_open(group.unit_id)).override_failure_message(
+		"the core session is open").is_true()
+	assert_str(CasterGroupPick.refusal(_t.main, other)).override_failure_message(
+		"another unit's open activation refuses the change with the exact words").is_equal(
+			"Finish the open activation first.")
+	assert_str(CasterGroupPick.refusal(_t.main, group)).override_failure_message(
+		"the acting unit's open activation refuses the change too").is_equal(
+			"Finish the open activation first.")
+	var mark: Array = CoreActivation.begin_start_mark(_t.main, other)
+	assert_bool(mark.is_empty()).override_failure_message("the start mark is taken").is_false()
+	assert_str(CasterGroupPick.refusal(_t.main, other)).override_failure_message(
+		"a starting activation refuses the change with the exact words").is_equal(
+			"Finish the open activation first.")
+	assert_bool(CoreActivation.finish_start_mark(_t.main, other, mark)).is_true()
+
+
+## The open pick is only a preview: the card line, actions, refusal, rings and Esc work without the dock card, and
+## only Set caster writes the durable choice and logs it.
+func test_the_open_pick_previews_and_writes_only_on_confirm() -> void:
+	_t = await SkirmishTable.boot(self, "H")
+	_t.need_epoch(EPOCH)
+	var group := _cult()
+	await _deploy()
+	assert_str(CasterGroupPick.refusal(_t.main, group)).override_failure_message(
+		"an idle owned group may change its caster").is_equal("")
+	assert_array(CasterGroupPick.actions(_t.main, group)).is_equal([["Change caster", "caster_pick"]])
+	_select(group)
+	CasterGroupPick.begin(_t.main, group)
+	assert_bool(CasterGroupPick.picking == group).override_failure_message(
+		"begin opens the pick").is_true()
+	assert_int(CasterGroupPick._rings.size()).override_failure_message(
+		"one ring per living model").is_equal(3)
+	assert_array(CasterGroupPick.actions(_t.main, group)).override_failure_message(
+		"no Set caster before a model is picked").is_equal([["Cancel", "caster_cancel"]])
+	CasterGroupPick.preview_model = 2
+	assert_str(CasterGroupPick.card_line(group)).override_failure_message(
+		"the preview names the model, not the suggestion").is_equal("Caster: model 3 (preview)")
+	assert_array(CasterGroupPick.actions(_t.main, group)).override_failure_message(
+		"a preview offers Set caster and Cancel").is_equal([["Set caster", "caster_confirm"], ["Cancel", "caster_cancel"]])
+	assert_bool(group.unit_properties.has("caster_pick")).override_failure_message(
+		"a preview writes nothing").is_false()
+	var esc := InputEventKey.new()
+	esc.keycode = KEY_ESCAPE
+	esc.pressed = true
+	assert_bool(CasterGroupPick.input(_t.main, esc)).override_failure_message("Esc cancels the open pick").is_true()
+	assert_bool(CasterGroupPick.picking == null).override_failure_message(
+		"Esc closes the pick").is_true()
+	assert_int(CasterGroupPick._rings.size()).override_failure_message("Esc clears the rings").is_equal(0)
+	assert_bool(group.unit_properties.has("caster_pick")).is_false()
+	CasterGroupPick.begin(_t.main, group)
+	CasterGroupPick.preview_model = 2
+	CasterGroupPick.confirm(_t.main)
+	assert_array(group.caster_group_pick()).override_failure_message(
+		"confirm stores the durable choice").is_equal([2, false])
+	assert_bool(CasterGroupPick.picking == null).override_failure_message("confirm closes the pick").is_true()
+	assert_int(CasterGroupPick._rings.size()).override_failure_message("confirm clears the rings").is_equal(0)
+	assert_bool(_t.lines.any(func(l: String) -> bool:
+		return l.contains("Caster Group") and l.contains("model 3") and l.contains("is the caster"))).override_failure_message(
+			"confirm logs the chosen bearer: %s" % [_t.lines]).is_true()
+	CasterGroupPick.begin(_t.main, group)
+	CasterGroupPick.preview_model = 1
+	CasterGroupPick.finish(null)
+	assert_bool(CasterGroupPick.picking == null).override_failure_message("reset clears the open pick").is_true()
+	assert_int(CasterGroupPick.preview_model).override_failure_message("reset clears the preview").is_equal(-1)
+	assert_bool(CasterGroupPick._rings.is_empty()).override_failure_message("reset clears any rings").is_true()
 
 
 ## A computer group's walk and cast through the AI body's seams: the board is captured before the move (main.gd's
@@ -532,3 +637,346 @@ func test_the_foes_interference_question_opens_before_the_hero_cast() -> void:
 	var joined := " | ".join((cards[0] as Array).map(func(x: Variant) -> String: return str(x)))
 	assert_bool(joined.contains("Seer is casting Terror Seeker at Ally.")).override_failure_message(
 		"the question names the Hero and its target: %s" % [joined]).is_true()
+
+
+## A locked caster cannot enter the preview at all.
+func test_a_locked_caster_cannot_be_put_into_the_preview() -> void:
+	_t = await SkirmishTable.boot(self, "H")
+	_t.need_epoch(EPOCH)
+	var group := _cult()
+	await _deploy()
+	group.unit_properties["caster_pick"] = [1, true]
+	_select(group)
+	CasterGroupPick.begin(_t.main, group)
+	assert_bool(CasterGroupPick.picking == null).override_failure_message(
+		"a locked group never opens the pick").is_true()
+	assert_bool(_t.toast_shows("Cult's caster is locked by its first cast")).override_failure_message(
+		"the lock refusal names the exact words: %s" % _t.toast_text()).is_true()
+
+
+## Deselecting or selecting another unit closes the pick.
+func test_a_selection_change_closes_the_pick() -> void:
+	_t = await SkirmishTable.boot(self, "H")
+	_t.need_epoch(EPOCH)
+	var group := _cult()
+	var other := _t.unit("gf", 1, "Other", 2, 1, 40.0, 0.0, {}, ["Caster Group"])
+	_place(other.models[0], 40.0)
+	_place(other.models[1], 50.0)
+	other.unit_properties["faction_folder"] = "robot_legions"
+	other.initialize_caster_points()
+	await _deploy()
+	_select(group)
+	CasterGroupPick.begin(_t.main, group)
+	assert_bool(CasterGroupPick.picking == group).is_true()
+	_t.main.object_manager.deselect_all()
+	await _look()
+	assert_bool(CasterGroupPick.picking == null).override_failure_message(
+		"deselecting closes the pick").is_true()
+	_select(group)
+	CasterGroupPick.begin(_t.main, group)
+	assert_bool(CasterGroupPick.picking == group).is_true()
+	_t.main.object_manager.select_objects([other.models[0].node])
+	await _look()
+	assert_bool(CasterGroupPick.picking == null).override_failure_message(
+		"selecting another unit closes the pick").is_true()
+
+
+## A table that stops naming a caster closes the pick.
+func test_a_rule_change_closes_the_pick() -> void:
+	_t = await SkirmishTable.boot(self, "H")
+	_t.need_epoch(EPOCH)
+	var group := _cult()
+	await _deploy()
+	_select(group)
+	CasterGroupPick.begin(_t.main, group)
+	assert_bool(CasterGroupPick.picking == group).is_true()
+	_t.main._apply_rules_state(RulesAutomation.Level.MANUAL, [], "")
+	await _look()
+	assert_bool(CasterGroupPick.picking == null).override_failure_message(
+		"a Manual table closes the pick").is_true()
+
+
+## A seat that stops owning the unit closes the pick.
+func test_a_seat_change_closes_the_pick() -> void:
+	_t = await SkirmishTable.boot(self, "O")
+	_t.need_epoch(EPOCH)
+	var group := _cult()
+	await _deploy()
+	_select(group)
+	CasterGroupPick.begin(_t.main, group)
+	assert_bool(CasterGroupPick.picking == group).is_true()
+	_t.net.take_seat(2)
+	_t.main._on_slot_table_synced()
+	await _look()
+	assert_bool(CasterGroupPick.picking == null).override_failure_message(
+		"a unit no longer mine closes the pick").is_true()
+
+
+## The first cast die locks the bearer and closes an open pick without writing a preview.
+func test_the_first_cast_lock_closes_the_pick() -> void:
+	_t = await SkirmishTable.boot(self, "H")
+	_t.need_epoch(EPOCH)
+	var group := _cult()
+	await _deploy()
+	_select(group)
+	CasterGroupPick.begin(_t.main, group)
+	CasterGroupPick.preview_model = 2
+	assert_bool(CasterGroupPick.picking == group).is_true()
+	var cx := CoreActivation.cast_context(_t.main, {"casts": [{"caster": group, "name": "Bolt",
+		"spell": {"effect": {"kind": "buff"}}, "targets": []}]})
+	cx["cur"] = {"idx": 0, "seal": 0, "caster": 1}
+	CoreActivation._cast_thrown(_t.main, cx, {"target": 4}, [4], true)
+	await _look()
+	assert_bool(CasterGroupPick.picking == null).override_failure_message(
+		"the first cast lock closes the pick").is_true()
+	assert_int(CasterGroupPick.preview_model).override_failure_message(
+		"the preview is cleared").is_equal(-1)
+	assert_bool(CasterGroupPick._rings.is_empty()).override_failure_message(
+		"the rings are freed").is_true()
+	assert_array(group.caster_group_pick()).override_failure_message(
+		"the preview was not written over the lock").is_equal([1, true])
+
+
+## Removing the picked unit closes the pick.
+func test_deleting_the_picked_unit_closes_the_pick() -> void:
+	_t = await SkirmishTable.boot(self, "H")
+	_t.need_epoch(EPOCH)
+	var group := _cult()
+	await _deploy()
+	_select(group)
+	CasterGroupPick.begin(_t.main, group)
+	assert_bool(CasterGroupPick.picking == group).is_true()
+	_t.main.radial_menu_controller._delete_unit({"game_unit": group})
+	await _look()
+	assert_bool(CasterGroupPick.picking == null).override_failure_message(
+		"deleting the picked unit closes the pick").is_true()
+	assert_int(CasterGroupPick.preview_model).is_equal(-1)
+
+
+## Sort Table closes the pick.
+func test_sort_table_closes_the_pick() -> void:
+	_t = await SkirmishTable.boot(self, "H")
+	_t.need_epoch(EPOCH)
+	var group := _cult()
+	await _deploy()
+	_select(group)
+	CasterGroupPick.begin(_t.main, group)
+	assert_bool(CasterGroupPick.picking == group).is_true()
+	_t.main._do_sort_table()
+	await _look()
+	assert_bool(CasterGroupPick.picking == null).override_failure_message(
+		"Sort Table closes the pick").is_true()
+
+
+## Sort Table before the next look: an immediate confirm writes nothing on the reset unit.
+func test_confirm_right_after_sort_table_writes_nothing() -> void:
+	_t = await SkirmishTable.boot(self, "H")
+	_t.need_epoch(EPOCH)
+	var group := _cult()
+	await _deploy()
+	_select(group)
+	CasterGroupPick.begin(_t.main, group)
+	CasterGroupPick.preview_model = 2
+	assert_bool(CasterGroupPick.picking == group).is_true()
+	_t.main._do_sort_table()
+	CasterGroupPick.confirm(_t.main)
+	assert_bool(group.unit_properties.has("caster_pick")).override_failure_message(
+		"Sort Table drops the open answer before the next look").is_false()
+	assert_bool(CasterGroupPick.picking == null).override_failure_message(
+		"the confirmation ends the preview").is_true()
+	assert_bool(_t.lines.any(func(l: String) -> bool: return l.contains("is the caster"))).override_failure_message(
+		"no caster line is logged: %s" % [_t.lines]).is_false()
+
+
+## A guest table whose host paused or whose room ended takes no confirmation, even before the next look.
+func test_confirm_is_refused_when_the_host_is_gone(how: String, test_parameters := [["host_pauses"], ["server_gone"]]) -> void:
+	_t = await SkirmishTable.boot(self, "H")
+	_t.need_epoch(EPOCH)
+	var group := _cult()
+	await _deploy()
+	_t.main.network_manager.is_host = false
+	_t.main.network_manager.table_number.take_over(["room", 1])
+	_select(group)
+	CasterGroupPick.begin(_t.main, group)
+	assert_bool(CasterGroupPick.picking == group).override_failure_message("the pick opens on the guest table").is_true()
+	CasterGroupPick.preview_model = 2
+	if how == "host_pauses":
+		ReplacedTable.host_pauses(_t.main)
+	else:
+		ReplacedTable.server_gone(_t.main)
+	CasterGroupPick.confirm(_t.main)
+	assert_bool(group.unit_properties.has("caster_pick")).override_failure_message(
+		"no caster is written on a table that is only to look at").is_false()
+	assert_bool(CasterGroupPick.picking == null).override_failure_message(
+		"the confirmation ends the preview on a closed table").is_true()
+	assert_bool(_t.lines.any(func(l: String) -> bool: return l.contains("is the caster"))).override_failure_message(
+		"no caster line is logged: %s" % [_t.lines]).is_false()
+
+
+## A fallen model under the preview clears only the mark; the choice stays open while two models live.
+func test_a_fallen_preview_model_clears_only_the_mark() -> void:
+	_t = await SkirmishTable.boot(self, "H")
+	_t.need_epoch(EPOCH)
+	var group := _cult()
+	await _deploy()
+	_select(group)
+	CasterGroupPick.begin(_t.main, group)
+	CasterGroupPick.preview_model = 2
+	var fallen := group.models[2] as ModelInstance
+	fallen.is_alive = false
+	_t.main._on_model_removed_stain(fallen)
+	await _look()
+	assert_bool(CasterGroupPick.picking == group).override_failure_message(
+		"two living models keep the pick open").is_true()
+	assert_int(CasterGroupPick.preview_model).override_failure_message(
+		"the fallen preview is cleared").is_equal(-1)
+	assert_int(CasterGroupPick._rings.size()).override_failure_message(
+		"the rings are drawn again for the living models").is_equal(2)
+	assert_str(CasterGroupPick.card_line(group)).override_failure_message(
+		"the card no longer shows a preview").is_equal("")
+
+
+## A fallen preview model with only one model left closes the pick.
+func test_a_fallen_preview_model_with_one_model_left_closes_the_pick() -> void:
+	_t = await SkirmishTable.boot(self, "H")
+	_t.need_epoch(EPOCH)
+	var group := _cult(false)
+	await _deploy()
+	_select(group)
+	CasterGroupPick.begin(_t.main, group)
+	CasterGroupPick.preview_model = 1
+	var fallen := group.models[1] as ModelInstance
+	fallen.is_alive = false
+	_t.main._on_model_removed_stain(fallen)
+	await _look()
+	assert_bool(CasterGroupPick.picking == null).override_failure_message(
+		"one living model closes the pick").is_true()
+	assert_int(CasterGroupPick.preview_model).is_equal(-1)
+	assert_bool(CasterGroupPick._rings.is_empty()).override_failure_message(
+		"the rings are freed").is_true()
+
+
+## The rings follow a moved model and redraw only when a position changed.
+func test_the_rings_follow_a_moved_model_and_redraw_only_on_a_change() -> void:
+	_t = await SkirmishTable.boot(self, "H")
+	_t.need_epoch(EPOCH)
+	var group := _cult()
+	await _deploy()
+	_select(group)
+	CasterGroupPick.begin(_t.main, group)
+	var first_ring: MeshInstance3D = CasterGroupPick._rings[0]
+	await _look()
+	assert_bool(CasterGroupPick._rings[0] == first_ring).override_failure_message(
+		"no redraw while no model moved").is_true()
+	var moved := group.models[0] as ModelInstance
+	moved.node.global_position += Vector3(3.0 * INCH, 0.0, 0.0)
+	await _look()
+	assert_bool(CasterGroupPick._rings[0] != first_ring).override_failure_message(
+		"a moved model redraws the rings").is_true()
+	assert_bool((CasterGroupPick._rings[0] as Node3D).global_position.is_equal_approx(
+		moved.node.global_position + Vector3(0.0, 0.01, 0.0))).override_failure_message(
+			"the ring follows the model").is_true()
+
+
+## End Battle asks first; leaving the scene closes the pick.
+func test_end_battle_asks_and_the_scene_exit_closes_the_pick() -> void:
+	_t = await SkirmishTable.boot(self, "H")
+	_t.need_epoch(EPOCH)
+	var group := _cult()
+	await _deploy()
+	_select(group)
+	CasterGroupPick.begin(_t.main, group)
+	assert_bool(CasterGroupPick.picking == group).is_true()
+	_t.main._on_end_battle_pressed()
+	await _look()
+	assert_bool(CasterGroupPick.picking == group).override_failure_message(
+		"the End Battle question leaves the pick open until the table leaves").is_true()
+	_t.main._exit_tree()
+	assert_bool(CasterGroupPick.picking == null).override_failure_message(
+		"leaving the scene closes the pick").is_true()
+
+
+## A Start pressed while choosing uses the suggested caster, never the unfinished preview.
+func test_a_start_pressed_while_choosing_uses_the_suggested_caster_not_the_preview() -> void:
+	_t = await SkirmishTable.boot(self, "H")
+	_t.need_epoch(EPOCH)
+	var group := _cult()
+	await _deploy()
+	_t.main.opr_army_manager.game_phase = OPRArmyManager.GamePhase.PLAYING
+	var suggested := CasterGroupPick.ask_caster(_t.main, group)
+	assert_int(suggested).override_failure_message("the core suggests a caster").is_greater(-1)
+	var preview := (suggested + 1) % 3
+	_select(group)
+	CasterGroupPick.begin(_t.main, group)
+	CasterGroupPick.preview_model = preview
+	assert_bool(await _t.start(group)).override_failure_message(
+		"the activation starts while the pick is open").is_true()
+	assert_int(CoreActivation.session_caster_model(group)).override_failure_message(
+		"the open activation keeps the suggested caster, not the preview").is_equal(suggested)
+	assert_bool(group.unit_properties.has("caster_pick")).override_failure_message(
+		"the unfinished preview writes nothing").is_false()
+	await _look()
+	assert_bool(CasterGroupPick.picking == null).override_failure_message(
+		"the next look closes the pick on the open activation").is_true()
+
+
+## A Start pressed while choosing uses the stored caster, never the unfinished preview.
+func test_a_start_pressed_while_choosing_uses_the_stored_caster_not_the_preview() -> void:
+	_t = await SkirmishTable.boot(self, "H")
+	_t.need_epoch(EPOCH)
+	var group := _cult()
+	await _deploy()
+	_t.main.opr_army_manager.game_phase = OPRArmyManager.GamePhase.PLAYING
+	group.unit_properties["caster_pick"] = [1, false]
+	_select(group)
+	CasterGroupPick.begin(_t.main, group)
+	CasterGroupPick.preview_model = 2
+	assert_bool(await _t.start(group)).override_failure_message(
+		"the activation starts while the pick is open").is_true()
+	assert_int(CoreActivation.session_caster_model(group)).override_failure_message(
+		"the open activation keeps the stored caster, not the preview").is_equal(1)
+	assert_array(group.caster_group_pick()).override_failure_message(
+		"the unfinished preview does not replace the stored caster").is_equal([1, false])
+	await _look()
+	assert_bool(CasterGroupPick.picking == null).override_failure_message(
+		"the next look closes the pick on the open activation").is_true()
+
+
+## A new table starts with no open pick: the pick state is a static and outlives its table.
+func test_a_new_table_empties_the_open_pick() -> void:
+	_t = await SkirmishTable.boot(self, "H")
+	_t.need_epoch(EPOCH)
+	var group := _cult()
+	await _deploy()
+	_t.teardown()
+	_t = null
+	CasterGroupPick.picking = group
+	CasterGroupPick.preview_model = 1
+	_t = await SkirmishTable.boot(self, "H")
+	assert_bool(CasterGroupPick.picking == null).override_failure_message(
+		"a new table starts with no open pick").is_true()
+	assert_int(CasterGroupPick.preview_model).override_failure_message(
+		"a new table starts with no preview model").is_equal(-1)
+
+
+## A second live table in the same process neither clears nor finishes the first table's open pick.
+func test_a_second_live_table_leaves_the_first_tables_pick_alone() -> void:
+	_t = await SkirmishTable.boot(self, "H")
+	_t.need_epoch(EPOCH)
+	var group := _cult()
+	await _deploy()
+	_select(group)
+	CasterGroupPick.begin(_t.main, group)
+	CasterGroupPick.preview_model = 1
+	var second := await SkirmishTable.boot(self, "H")
+	await second.runner.simulate_frames(2)
+	assert_bool(CasterGroupPick.picking == group).override_failure_message(
+		"the second table's startup and frame check leave the first pick open").is_true()
+	assert_int(CasterGroupPick.preview_model).override_failure_message(
+		"the second table leaves the first preview model").is_equal(1)
+	second.teardown()
+	assert_bool(CasterGroupPick.picking == group).override_failure_message(
+		"the second table's exit leaves the first pick open").is_true()
+	CasterGroupPick.finish(_t.main)
+	assert_bool(CasterGroupPick.picking == null).override_failure_message(
+		"the first table's own finish closes its pick").is_true()

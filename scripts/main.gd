@@ -607,6 +607,7 @@ var _import_await_guard := ImportAwaitGuard.new()
 ## One-core P3 R4: the open activations live in CoreActivation's static store, which outlives this scene; the table
 ## that leaves the tree (quit to menu, before any new game) closes them.
 func _exit_tree() -> void:
+	CasterGroupPick.finish(self)
 	if _owner_requests != null:
 		_owner_requests.close()
 	_army_panel.drop()
@@ -617,6 +618,7 @@ func _exit_tree() -> void:
 
 
 func _ready() -> void:
+	CasterGroupPick.reset(self)   # a static outlives its table: only this table clears its own open pick
 	# NML-1076 (M0-0c): normal play randomizes the tray's own RNG once at startup; the arena
 	# overrides this via seed_tray_rng() after deployment for a reproducible dice stream.
 	_tray_rng.randomize()
@@ -15134,6 +15136,7 @@ func _apply_version_to_info_label() -> void:
 
 
 func _process(delta: float) -> void:
+	if CasterGroupPick.picking != null: CasterGroupPick.recheck(self)
 	if not _block_guide.is_empty() and (Time.get_ticks_msec() >= _block_guide.until_ms
 			or _block_guide.unit.get_alive_count() == 0):
 		_clear_block_preview()
