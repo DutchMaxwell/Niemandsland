@@ -5,6 +5,7 @@ extends GdUnitTestSuite
 const E2EBoot := preload("res://test/e2e/e2e_boot.gd")
 const TerrainHost := preload("res://test/support/terrain_host_facade.gd")
 const MapHost := preload("res://test/support/map_host_facade.gd")
+const Peers := preload("res://test/support/coop_online_r3_facade.gd")
 const SoloHarness := preload("res://test/support/solo_harness.gd")
 
 const SPOT := Vector3(0.2, 0.0, 0.1)
@@ -151,6 +152,14 @@ func test_the_map_editor_empties_the_hand(timeout := 120000) -> void:
 	await _click(_screen(SPOT))
 	assert_bool(_armed()).override_failure_message("the map editor kept the piece in the hand").is_false()
 	assert_int(_pieces().size()).is_equal(0)
+
+
+func test_a_player_still_loading_empties_the_hand(timeout := 120000) -> void:
+	await _pick()
+	Peers.set_remote_peer_busy(_main.network_manager, 2, true)
+	await _runner.simulate_frames(2)
+	assert_bool(_armed()).override_failure_message("the piece stayed in the hand while the table was frozen").is_false()
+	Peers.set_remote_peer_busy(_main.network_manager, 2, false)
 
 
 func test_scenery_only_lands_on_the_table(timeout := 120000) -> void:
