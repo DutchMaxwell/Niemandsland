@@ -1213,7 +1213,7 @@ mod tests {
         0.5 + 0.5 * ((banked + left * sum + bonus + bounty) / denom).clamp(-1.0, 1.0)
     }
 
-    /// M2 (epoch 269): the current and every round still to come weigh their own
+    /// From 269 the current and every round still to come weigh their own
     /// number: round 2 of 4 is 2 + 3 + 4 = 9; below 269 the old count stays.
     #[test]
     fn variant_3_weights_remaining_rounds_by_their_number_at_269() {
@@ -1226,7 +1226,7 @@ mod tests {
         assert!((new - 29.0 / 38.0).abs() < 1e-12, "round 2: {new}");
     }
 
-    /// M2: no majority term at all from 269 — the same board scores the same
+    /// No majority term at all from 269 — the same board scores the same
     /// whatever the flavour defers, while below 269 the bonus still moves it.
     #[test]
     fn variant_3_drops_the_majority_term_at_269() {
@@ -1247,7 +1247,7 @@ mod tests {
         }
     }
 
-    /// M2: first seizing is worth the current round's number, once, and only
+    /// First seizing is worth the current round's number, once, and only
     /// while nobody has seized yet; the current round counts even when every
     /// unit is activated (the shipped rollout books nothing before the leaf).
     /// Below 269 the old 1-VP bounty stays, booked rows included.
@@ -1302,7 +1302,7 @@ mod tests {
         st
     }
 
-    /// M2: Demolition from 269 prices its standing markers (each side has one
+    /// Demolition from 269 prices its standing markers (each side has one
     /// marker that pays; the divisor is weight_sum + coming + |banked|), and the
     /// enemy-destroyed bounty is worth the current round once; below 269 the
     /// state still falls back to variant 0.
@@ -1332,7 +1332,7 @@ mod tests {
         );
     }
 
-    /// M2 cure (a): my unit in reach of the enemy's standing marker must score
+    /// My unit in reach of the enemy's standing marker must score
     /// higher than out of reach, because taking it at the coming round end is
     /// worth the bounty and denies his yield.
     #[test]
@@ -1345,7 +1345,7 @@ mod tests {
         assert!(v(&in_reach) > v(&out_of_reach), "in reach must beat out of reach");
     }
 
-    /// M2 round three: the seizure chance is the attacker's presence alone,
+    /// The seizure chance is the attacker's presence alone,
     /// A * (1 - B), regardless of the marker's current owner; a held marker
     /// with nobody near and my unit half in reach gives p = 0.5, not 0.
     #[test]
@@ -1356,7 +1356,7 @@ mod tests {
         assert!((v - 0.75).abs() < 1e-12, "held by its owner's side, attacker half in reach: {v}");
     }
 
-    /// M2 cure (b): my own standing marker under threat scores lower, because
+    /// My own standing marker under threat scores lower, because
     /// the enemy's chance to take it costs me my yield and pays him the bounty.
     #[test]
     fn demolition_269_lowers_my_standing_marker_when_the_enemy_can_take_it() {
@@ -1368,7 +1368,7 @@ mod tests {
         assert!(v(&threatened) < v(&safe), "threat must lower my score");
     }
 
-    /// M2 cure (c): Demolition is zero-sum in every row — the two sides' values
+    /// Demolition is zero-sum in every row — the two sides' values
     /// add up to 1.
     #[test]
     fn demolition_269_mirrors_to_one_in_every_row() {
@@ -1395,7 +1395,7 @@ mod tests {
         }
     }
 
-    /// M2 round three: a banked lead widens the divisor instead of clamping;
+    /// A banked lead widens the divisor instead of clamping;
     /// banked +6 in round 4 still separates losing, neutral and holding, and
     /// the mirror sums to 1.
     #[test]
@@ -1422,7 +1422,7 @@ mod tests {
         }
     }
 
-    /// M2 round four: take and stay run from the SAME root through the real
+    /// Take and stay run from the SAME root through the real
     /// rollout (opener + hand-off, no round-end booking), in round 2 and 4.
     /// The leaf must leave VP and vp_memo alone; with a one-point deficit, no
     /// threat, no bonus and sole control, taking scores 9/10 (round 2) and
@@ -1475,7 +1475,7 @@ mod tests {
         }
     }
 
-    /// M2 cure (d): below 269 the demolition flavour and the progressive
+    /// Below 269 the demolition flavour and the progressive
     /// flavours keep the main bits exactly (assert_eq against the old formula).
     #[test]
     fn below_269_keeps_the_main_bits_for_demolition_and_progressive() {
@@ -1505,7 +1505,7 @@ mod tests {
         assert_eq!(v0, 0.75, "main demolition value bit for bit");
     }
 
-    /// M2: variant 4 keeps variant 3's demolition pricing from 269.
+    /// Variant 4 keeps variant 3's demolition pricing from 269.
     #[test]
     fn variant_4_prices_demolition_at_269() {
         let st = demolition_fixture([false, true], serde_json::json!({}), 269);
