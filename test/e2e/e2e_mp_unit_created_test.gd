@@ -17,6 +17,14 @@ const E2EBoot := preload("res://test/e2e/e2e_boot.gd")
 const RecordingNet := preload("res://test/e2e/recording_net.gd")
 const ArmyImportFlow := preload("res://test/support/army_import_flow.gd")
 const PresenceFrames := preload("res://test/support/presence_frames.gd")
+const ReplacedTable := preload("res://test/support/replaced_table_facade.gd")
+
+## Models that are on their way until the test lets them arrive.
+class WaitingModels extends ModelLibrary:
+	signal arrived
+	func ensure_models(_specs: Array) -> void:
+		await arrived
+
 
 var _runner: GdUnitSceneRunner
 var _main: Node
@@ -34,6 +42,7 @@ func before_test() -> void:
 	_net = auto_free(RecordingNet.new())
 	_main.add_child(_net)
 	_net.army_manager = _main.opr_army_manager
+	_main.opr_army_manager.network_manager = _net
 	_main.network_manager = _net
 
 
@@ -92,7 +101,7 @@ func _forget_unit(u: GameUnit) -> void:
 func _models_on_table(net_ids: Array) -> int:
 	var count := 0
 	for child in _main.object_manager.get_children():
-		if child.has_meta("network_id") and net_ids.has(child.get_meta("network_id")):
+		if not child.is_queued_for_deletion() and child.has_meta("network_id") and net_ids.has(child.get_meta("network_id")):
 			count += 1
 	return count
 
@@ -438,27 +447,142 @@ func test_a_streamed_armys_spells_reach_the_other_table() -> void:
 	assert_array(_main.save_manager.serialize_game_state().get("player_spells", {}).get(2, [])).is_equal(army.spells)
 
 
-## A unit that a rule made at another table, and a Sort Table that came before its message or while it is built here. At its maker's table the sort
-## found it, so here too it has not acted, not moved and not arrived in this round.
-func test_a_unit_that_a_sort_has_overtaken_is_as_new(sort: String, test_parameters := [["before"], ["while it is built"], ["none"]]) -> void:
-	_net.remote_unit_created.connect(_main.get_node("NetworkManager").remote_unit_created.emit)   # main listens there
-	_make_created_unit(2, "Bystanders")
-	var u := _make_created_unit(1, "Split Squad")
+## How often this table has said that the sort took the unit off, and how often it has told the others.
+func _named_as_gone() -> Array:
+	const LINE := "Sort Table: Split Squad leaves the table, made by a rule during the battle"
+	return [_main.battle_log.entries().filter(func(e: Dictionary) -> bool: return str(e.text) == LINE).size(),
+		_net.sent.filter(func(w: Dictionary) -> bool: return w.m == "sync_log_event" and w.a[1] == LINE).size()]
+
+
+## The unit of another table on its way to this one: [its creation message, the ids of its figures].
+func _on_its_way(unit_name := "Split Squad") -> Array:
+	var u := _make_created_unit(1, unit_name)
 	u.is_activated = true
 	u.unit_properties.merge({"moved_round": 1, "origin": "split", "origin_round": 1})
 	var payload := _net.build_unit_created_payload(u, "split")
+	var figures: Array = u.models.map(func(m: ModelInstance) -> int: return m.node.get_meta("network_id"))
 	_forget_unit(u)
+	return [payload, figures]
+
+
+func _leave_the_room() -> void:
+	_net.disconnect_game()
+	_net.active = false
+
+
+## A unit that a rule made at another table, and a Sort Table that came before its message or while it is built here. At its maker's table the sort
+## took it off again, so it does not stand here either, not even in a save that is made meanwhile. The table that sorts names it, once for the room.
+## Whoever leaves the room keeps the board, and with it what is still being built and what a sort has taken off.
+@warning_ignore("unused_parameter")
+func test_a_unit_that_a_sort_has_overtaken_is_not_here(sort: String, sorts_here: bool, test_parameters := [
+		["before", true], ["before", false], ["while it waits for an army", true], ["while its models are on their way", true], ["twice while its models are on their way", true],
+		["while they are on their way and the line is down", true], ["after its first figure", true], ["none", true],
+		["while they are on their way, then the room is left", true], ["once the room is left, while they are on their way", true],
+		["none, but the room is left while they are on their way", true]]) -> void:
+	_net.remote_unit_created.connect(_main.get_node("NetworkManager").remote_unit_created.emit)   # main listens there
+	_make_created_unit(2, "Bystanders")
+	var way := _on_its_way()
+	var payload: Dictionary = way[0]
+	var id: String = payload["unit"]["unit_id"]
+	_net.is_host = sorts_here
 	_net.table_number.take_over(["room", 1])
 	var written: Array = _net.table_number.stamp()
 	if sort == "before":
-		_net.broadcast_sort_table()
+		_net.table_number.sorts += 1
+	var army: OPRArmyManager = _main.opr_army_manager
+	var library: ModelLibrary = army.model_library
+	var models: WaitingModels = auto_free(WaitingModels.new())
+	var saver: SaveManager = _main.save_manager
+	var army_is_built: int = await saver.begin_restore(saver.Restore.IMPORT) if sort.contains("waits for an army") else -1
+	if sort.contains("on their way") or army_is_built >= 0:
+		army.model_library = models
+		payload["unit"]["unit_properties"]["faction_folder"] = "human_inquisition"
 	_net._on_raw_command(1, MPCommand.encode("rpc", 1, {"m": "sync_unit_created", "a": [payload]}, written))
-	if sort == "while it is built":
-		assert_object(_main.opr_army_manager.get_game_unit_by_id(payload["unit"]["unit_id"])).override_failure_message("fixture: built at once").is_null()
-		_main.object_manager.sort_table(false)
-		_net.broadcast_sort_table()
+	assert_bool(saver.is_restore_in_flight()).override_failure_message("is it being built").is_equal(sort != "before")
+	if sort == "after its first figure":
+		for i in 20:
+			if _models_on_table(way[1]) > 0:
+				break
+			await _runner.simulate_frames(1)
+		assert_int(_models_on_table(way[1])).override_failure_message("fixture: not half built").is_equal(1)
+	elif sort != "before":
+		assert_object(army.get_game_unit_by_id(id)).override_failure_message("fixture: built at once").is_null()
+	_net.active = not sort.contains("the line is down")
+	if sort.begins_with("once the room is left") or sort.begins_with("none, but"):
+		_leave_the_room()
+	if sort != "before" and not sort.begins_with("none"):
+		_main.object_manager._network_manager = _net
+		for i in (2 if sort.begins_with("twice") else 1):
+			_main.object_manager.sort_table()
+	if sort.ends_with("then the room is left"):
+		_leave_the_room()
+	models.arrived.emit()
+	if army_is_built >= 0:
+		saver.end_restore(army_is_built)   # nothing is fetched for a unit that is gone: these models never arrive
+	army.model_library = library
+	var told := _net.active or sort.ends_with("then the room is left")   # was somebody there to be told
+	var saved := false
+	for i in 20:
+		saved = saved or saver.serialize_game_state()["game_units"].any(func(u: Dictionary) -> bool: return u["unit_id"] == id)
+		await _runner.simulate_frames(1)
+	assert_bool(saver.is_restore_in_flight()).override_failure_message("still being built").is_false()
+	var built: GameUnit = army.get_game_unit_by_id(id)
+	assert_array([_models_on_table(way[1]), saved, built != null]).is_equal([2, true, true] if sort.begins_with("none") else [0, false, false])
+	assert_array(_named_as_gone()).override_failure_message("the line at this table, and its word to the others: %s" % str(_named_as_gone())).is_equal(
+		[int(sorts_here and not sort.begins_with("none")), int(sorts_here and not sort.begins_with("none") and told)])
+	if sort.begins_with("none"):
+		assert_array([built.is_activated, built.unit_properties.has("moved_round"), built.unit_properties.has("ambush_arrived_round")]).is_equal([true, true, true])
+
+
+## The line breaks, or Clear Table is pressed, while the unit is built. At the host the table goes out with the whole unit; at a guest nothing of it
+## stands on the table that is sent anew, nor on a cleared one.
+func test_a_unit_that_is_being_built_belongs_to_its_table(what: String, figures_after: int,
+		test_parameters := [["the line of the host breaks", 2], ["the line of a guest breaks", 0], ["Clear Table", 0]]) -> void:
+	var u := _make_created_unit(1, "Split Squad")
+	var payload := _net.build_unit_created_payload(u, "split")
+	var figures: Array = u.models.map(func(m: ModelInstance) -> int: return m.node.get_meta("network_id"))
+	_forget_unit(u)
+	var saver: SaveManager = _main.save_manager
+	var told := []
+	_net.remote_unit_created.connect(func(unit: GameUnit, _origin: String) -> void:
+		told.append(_main.opr_army_manager.game_units.has(unit.unit_id)))
+	_net.sync_unit_created(payload)   # not awaited: it is being built
+	assert_bool(saver.is_restore_in_flight()).override_failure_message("fixture: built at once").is_true()
+	if what == "Clear Table":
+		_net.is_host = true   # a guest may not clear
+		var table: int = _main.opr_army_manager.table_generation
+		await ReplacedTable.clear_table(_main)
+		assert_int(_main.opr_army_manager.table_generation).override_failure_message("fixture: nothing was cleared").is_greater(table)
+	else:
+		saver.reset_restore_lock()   # what the loss of the line does
+	if what == "the line of a guest breaks":
+		var again: int = await saver.begin_restore()   # and what the table does that comes after it
+		_main.object_manager.clear_all_objects(false)
+		saver.end_restore(again)
+	await saver.restore_settled()
+	assert_int(_models_on_table(figures)).override_failure_message("when the next table may go out").is_equal(figures_after)
 	await _runner.simulate_frames(20)
-	var built: GameUnit = _main.opr_army_manager.get_game_unit_by_id(payload["unit"]["unit_id"])
-	assert_object(built).override_failure_message("the unit is not here").is_not_null()
-	assert_array([built.is_activated, built.unit_properties.has("moved_round"), built.unit_properties.has("ambush_arrived_round")]) \
-		.is_equal([true, true, true] if sort == "none" else [false, false, false])
+	assert_array([_models_on_table(figures), _main.opr_army_manager.game_units.has(payload["unit"]["unit_id"])]).is_equal([figures_after, figures_after > 0])
+	assert_array(told).override_failure_message("did it stand here when it joined the battle: %s" % str(told)).is_equal([] if what == "Clear Table" else [true])
+
+## The same while its models are still on their way: the host's table waits for the unit.
+func test_the_table_waits_for_a_unit_whose_models_are_on_their_way() -> void:
+	var u := _make_created_unit(1, "Split Squad")
+	u.unit_properties["faction_folder"] = "human_inquisition"
+	var payload := _net.build_unit_created_payload(u, "split")
+	var figures: Array = u.models.map(func(m: ModelInstance) -> int: return m.node.get_meta("network_id"))
+	_forget_unit(u)
+	var army: OPRArmyManager = _main.opr_army_manager
+	var library: ModelLibrary = army.model_library
+	var models: WaitingModels = auto_free(WaitingModels.new())
+	army.model_library = models
+	var saver: SaveManager = _main.save_manager
+	_net.sync_unit_created(payload)
+	await _runner.simulate_frames(2)
+	assert_bool(saver.is_restore_in_flight()).override_failure_message("fixture: not waiting").is_true()
+	saver.reset_restore_lock()   # what the loss of the line does
+	assert_bool(saver.is_restore_in_flight()).override_failure_message("the next table goes out without the unit").is_true()
+	models.arrived.emit()
+	await saver.restore_settled()
+	army.model_library = library
+	assert_array([_models_on_table(figures), army.game_units.has(payload["unit"]["unit_id"])]).is_equal([2, true])
