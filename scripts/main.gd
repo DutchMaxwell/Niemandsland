@@ -12873,7 +12873,10 @@ func _solo_target_refusal(attacker: GameUnit, target: GameUnit, v: Dictionary) -
 	if not str(v.get("refused", "")).is_empty():
 		return str(v["refused"])
 	var guns: Array = (v["refusal"] as Dictionary).get("guns", []) if v.get("refusal") is Dictionary else []
-	if not guns.is_empty():
+	# A sight-gate row carries no reach or distance; the legacy shots still hold the table's measure.
+	var unmeasured_sight: bool = not guns.is_empty() and not (v.get("shots", []) as Array).is_empty() and guns.all(
+		func(g: Dictionary) -> bool: return (str(g.get("why", "")) == "no line of sight" or str(g.get("why", "")) == "no model has line of sight") and g.get("range_in") == null and g.get("distance_in") == null)
+	if not guns.is_empty() and not unmeasured_sight:
 		var whys := {}
 		for g in guns:
 			whys[str((g as Dictionary).get("why", ""))] = true
