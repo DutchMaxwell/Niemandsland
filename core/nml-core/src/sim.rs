@@ -5886,22 +5886,50 @@ fn indirect_waives_gate(statics: &[UnitStatic], state: &State, si: usize, ti: us
 /// chain member a weapon whose cut reach (plus a live +6" Mark) covers the gap its weapons are gated by (`gap`, the volley's own `dm`);
 /// the Mark adds after the cut (the larger of the two reads), so a volley the dice would fire is never dropped. The Aircraft cut counts
 /// only where the volley reads it (the sighting seam); a Strafing run is its own volley (`tray_strafing`) and never reaches this.
+struct CutReach {
+    member: usize,
+    profile: usize,
+    reach: f64,
+    distance: f64,
+    cut: String,
+}
+
+fn cut_reach_of(p: &ShootProfile, granted: f64, unstoppable: bool, air: bool, def: &Ctx, mark: f64, epoch: u32) -> (f64, String) {
+    let base = p.range as f64 + p.reach_bonus_in.max(granted);
+    let after_aircraft = sight_reach_for(base, air, &Ctx { ranged_shrouding: false, ..*def }, unstoppable, epoch);
+    let before_mark = sight_reach_for(base, air, def, unstoppable, epoch);
+    let cut = cut_label(after_aircraft < base.trunc(), if before_mark < after_aircraft { def.ranged_shroud_name } else { "" });
+    (before_mark + mark, cut)
+}
+
 fn cut_out_of_reach(statics: &[UnitStatic], state: &State, si: usize, ti: usize, seams: Seams, gap: impl Fn(usize) -> f64) -> bool {
+    cut_out_of_reach_detail(statics, state, si, ti, seams, gap).is_some()
+}
+
+fn cut_out_of_reach_detail(statics: &[UnitStatic], state: &State, si: usize, ti: usize, seams: Seams, gap: impl Fn(usize) -> f64) -> Option<Vec<CutReach>> {
     let def = &sight_def(statics, state, ti, seams.rules_epoch);
     let air = state.aircraft[ti] && seams.sighting;
     if !(air || def.ranged_shrouding) {
-        return false;
+        return None;
     }
     let mark = if mods::granted_vs(state, ti, mods::RANGE_MARK_GRANT) { INCREASED_SHOOTING_RANGE_MARK_IN } else { 0.0 };
     let mark = mark + spell_reach_vs(state, ti, seams.rules_epoch).0;
     let chain = std::iter::once(si).chain(state.attached[si].iter().copied().filter(|_| seams.hero_attach));
-    !chain.filter(|&m| state.alive[m] > 0).any(|m| {
+    let mut reaches = Vec::new();
+    let mut any_in_reach = false;
+    for m in chain.filter(|&m| state.alive[m] > 0) {
         let um = &statics[state.roster.profile[m]];
         let granted = shooting_unstoppable_granted(statics, state, m, Some(ti), seams.rules_epoch);
-        let gap = gap(m);
-        um.shoot.iter().any(|p| p.range > 0
-            && sight_reach_for(p.range as f64 + p.reach_bonus_in.max(granted_reach(um, state, m, seams.rules_epoch).0), air, def, p.unstoppable || granted, seams.rules_epoch) + mark >= gap)
-    })
+        let gr = granted_reach(um, state, m, seams.rules_epoch).0;
+        let distance = gap(m);
+        for (pi, p) in um.shoot.iter().enumerate() {
+            if p.range <= 0 { continue; }
+            let (reach, cut) = cut_reach_of(p, gr, p.unstoppable || granted, air, def, mark, seams.rules_epoch);
+            if reach >= distance { any_in_reach = true; }
+            reaches.push(CutReach { member: m, profile: pi, reach, distance, cut });
+        }
+    }
+    (!any_in_reach).then_some(reaches)
 }
 
 /// Shoot-target door, record only: what `cut_out_of_reach` measured when it leaves no weapon in reach - the chain's best
@@ -9974,6 +10002,12 @@ fn refusal_cut(sc: &Scratch, pi: usize) -> String {
 
 fn refusal_reach(sc: &Scratch, p: &ShootProfile, pi: usize) -> f64 {
     sc.reach.get(pi).copied().unwrap_or_else(|| printed_reach_in(p, 0.0, 0.0, 0.0, false))
+}
+
+fn sight_only_visible(state: &State, mi: usize, ti: usize, zones: &[sight::Zone], epoch: u32) -> bool {
+    let blockers = sight::blockers_of(state, mi, ti, epoch);
+    sight::sighted_count(state, zones, &blockers, mi, ti, sight::UNBOUNDED_RANGE_IN, false,
+        rule_on(epoch, crate::acts::EPOCH_66_DISTANCE_TRUTH), None, epoch) > 0
 }
 
 #[allow(clippy::too_many_arguments)] // one row's fields, filled at the drop place
@@ -18932,15 +18966,21 @@ fn resolve_with(
                             // (the table's "no target in range or sight"): nothing is marked, spent or announced.
                             // Each member's gap is the one its weapons are gated by below (`dm`): the host's `g.d`, a joined hero's own.
                             let member_gap = |m: usize| split_ask::member_gap(&next, si, m, g, seams.range_by_base_edge || plan.is_some(), seams);
-                            if rule_on(seams.rules_epoch, crate::acts::EPOCH_96_PARITY_BATCH)
-                                && cut_out_of_reach(statics, &next, si, g.ti, seams, member_gap)
-                            {
+                            let cut_reaches = if rule_on(seams.rules_epoch, crate::acts::EPOCH_96_PARITY_BATCH) {
+                                cut_out_of_reach_detail(statics, &next, si, g.ti, seams, member_gap)
+                            } else {
+                                None
+                            };
+                            if let Some(cut_reaches) = cut_reaches {
                                 if let Some(rows) = refusal_rows.as_mut() {
                                     for &mi in std::iter::once(&si).chain(next.attached[si].iter()) {
                                         if next.alive[mi] <= 0 { continue; }
                                         let um = &statics[next.roster.profile[mi]];
                                         for (pi, p) in um.shoot.iter().enumerate().filter(|(pi, _)| g.aims(mi, *pi)) {
-                                            rows.push(refusal_gun(&next, mi, &g.key, pi, p, "out of range", None, None, String::new(), false));
+                                            let found = cut_reaches.iter().find(|r| r.member == mi && r.profile == pi);
+                                            let (range_in, distance_in, cut) = found.map_or((None, None, String::new()),
+                                                |r| (Some(r.reach), Some(r.distance), r.cut.clone()));
+                                            rows.push(refusal_gun(&next, mi, &g.key, pi, p, "out of range", range_in, distance_in, cut, false));
                                         }
                                     }
                                 }
@@ -19098,7 +19138,9 @@ fn resolve_with(
                                         let p = &um.shoot[pi];
                                         let silent = msc.silent.get(pi).copied().unwrap_or("no attacks");
                                         let reach = refusal_reach(&msc, p, pi);
-                                        let why = if reach < dm { "out of range" } else if msc.sighted.get(pi).is_some_and(|&n| n == 0) && silent != "no living bearers" { "no model has line of sight" } else { silent };
+                                        let why = if reach < dm { "out of range" } else if msc.sighted.get(pi).is_some_and(|&n| n == 0) && silent != "no living bearers" {
+                                            if sight_only_visible(&next, mi, g.ti, &zones, seams.rules_epoch) { "no target model in range, arc and sight" } else { "no model has line of sight" }
+                                        } else { silent };
                                         rows.push(refusal_gun(&next, mi, &g.key, pi, p, why, Some(reach), Some(dm), refusal_cut(&msc, pi), msc.hold_lost.get(pi).copied().unwrap_or(false)));
                                     }
                                 }

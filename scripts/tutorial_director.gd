@@ -407,6 +407,8 @@ func _on_selection_dropped(moves: Array) -> void:
 
 func _on_rotation_committed(_objects: Array[Node3D]) -> void:
 	_on_event(TutorialFlow.Event.ROTATED)
+	_on_event({ObjectManager.Turn.GROUP: TutorialFlow.Event.GROUP_TURNED, ObjectManager.Turn.SNAP: TutorialFlow.Event.FACING_SNAPPED}
+		.get(_object_manager.last_turn, TutorialFlow.Event.AIMED))
 
 
 func _on_measurement_finished(_distance_inches: float) -> void:
@@ -421,8 +423,8 @@ func _on_roll_finnished(_total: int) -> void:
 	_on_event(TutorialFlow.Event.DICE_ROLLED)
 
 
-func _on_arrangement_applied(_kind: String) -> void:
-	_on_event(TutorialFlow.Event.ARRANGED)
+func _on_arrangement_applied(kind: String) -> void:
+	_on_event(TutorialFlow.Event.ARROW_ARRANGED if kind == "arrow" else TutorialFlow.Event.ROWS_ARRANGED)
 
 
 func _on_objects_pasted(_nodes: Array) -> void:

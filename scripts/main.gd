@@ -4108,7 +4108,7 @@ func _coop_reconcile_on_board_ambush() -> void:
 	var trect := _table_rect()
 	for gu in _deploy_human_units():
 		if gu != null and not gu.is_destroyed() and SoloController.unit_in_reserve(gu) \
-				and not bool(gu.unit_properties.get("mission_reserve", false)):
+				and not bool(gu.unit_properties.get("mission_reserve", false)) and not SoloController.waits_off_table(gu):
 			var cnt := _unit_presence_on_table(gu, trect)
 			if int(cnt["total"]) > 0 and int(cnt["on"]) == int(cnt["total"]):
 				_solo_deploy_newly_placed_human([gu])
@@ -4222,6 +4222,87 @@ func _coop_note_absent_takeover(seat: int) -> void:
 	_log_rule_event(BattleLog.Category.GENERAL, "Player %d is gone: the host places the army of the absent player." % seat)
 
 
+## One pass at the start of the host's handover over every reserve squad of every seat that is gone
+## for good (ignoring which step is open): wholly on the table and accepted by the core = deployed
+## as today; everything else gets the `waits_off_table` stamp, returns to its import places, and
+## logs once if any model moved.
+func _coop_stamp_absent_reserves() -> void:
+	if opr_army_manager == null or table == null or not _coop_guided_running() or not _turn_is_host():
+		return
+	var own := _deploy_local_press_seat()
+	var absent: Array[GameUnit] = []
+	for s in _coop_human_seats():
+		if s == own or not _coop_seat_covered_locally(s):
+			continue
+		for u in opr_army_manager.get_game_units_for_player(s):
+			var gu := u as GameUnit
+			if gu == null or gu.is_destroyed() or (gu.has_method("is_attached") and gu.is_attached()) \
+					or opr_army_manager.transport_of(gu) != null or not SoloController.unit_in_reserve(gu) \
+					or SoloController.waits_off_table(gu):
+				continue
+			absent.append(gu)
+	if absent.is_empty():
+		return
+	var decide := func() -> Array[GameUnit]:
+		var trect := _table_rect()
+		var stamped: Array[GameUnit] = []
+		var whole: Array[GameUnit] = []
+		for gu in absent:
+			var c := _unit_presence_on_table(gu, trect)
+			if int(c["total"]) <= 0 or int(c["on"]) < int(c["total"]):
+				gu.unit_properties["waits_off_table"] = true
+				stamped.append(gu)
+			else:
+				whole.append(gu)
+		if not whole.is_empty():
+			var bad := DeployRest.breaks(self)
+			for gu in whole:
+				var rest_bad := gu.get_alive_models_with_attached().any(func(m: ModelInstance) -> bool: return bad.has(m))
+				var gate_bad := not _vanguard.verdict(gu, _solo_human_gate_violation(gu)).is_empty()
+				var zone_bad := _solo_deploy_fsm.has("phases") and not _vanguard.verdict(gu, _solo_phase_zone_violation(gu, false)).is_empty()
+				if rest_bad or gate_bad or zone_bad:
+					gu.unit_properties["waits_off_table"] = true
+					stamped.append(gu)
+		return stamped
+	var to_park: Array = object_manager.read_at_rest(decide) if object_manager != null and object_manager.has_method("read_at_rest") else decide.call()
+	for gu: GameUnit in to_park:
+		if network_manager != null:
+			network_manager.broadcast_unit_visible(gu, true)
+		_coop_park_stamped_reserve(gu)
+
+
+func _coop_park_stamped_reserve(target: GameUnit) -> void:
+	var batch: Array = []
+	var moved: Array = []
+	var place := func(nd: Node3D, dest: Vector3) -> void:
+		if nd.global_position.distance_to(dest) <= 0.001:
+			return
+		nd.global_position = dest
+		moved.append(nd)
+		if nd.has_meta("network_id"):
+			var nid := int(nd.get_meta("network_id"))
+			if object_manager != null:
+				object_manager.note_accepted_pose(nid, nd, dest, null, -1)
+			batch.append_array([nid, dest.x, dest.y, dest.z])
+	var reg: Regiment = opr_army_manager.regiments.get(target.unit_id) as Regiment
+	if reg != null and is_instance_valid(reg.tray) and not target.models.is_empty():
+		var home := Vector3.ZERO
+		for m in target.models:
+			home += (m as ModelInstance).import_position
+		home = home / float(target.models.size())
+		place.call(reg.tray, Vector3(home.x, reg.tray.global_position.y, home.z))
+	else:
+		for mi: ModelInstance in target.get_alive_models_with_attached():
+			if mi != null and mi.node != null and is_instance_valid(mi.node):
+				place.call(mi.node, mi.import_position)
+	if moved.is_empty():
+		return
+	if not batch.is_empty() and network_manager != null:
+		network_manager.broadcast_move_batch(batch)
+	_log_rule_event(BattleLog.Category.GENERAL, "Player %d left %s unable to deploy — returned to the tray in reserve." % [
+		unit_owner_slot(target.unit_properties), target.get_name()])
+
+
 ## Co-op deployment only: host may drag a departed partner's units offered by the core for that
 ## seat in the open step (`main_stage_units` in main/phased steps, `scouts_set_aside` in Scout)
 ## once return grace has ended, minus units already confirmed in `human_placed` or aboard a transport.
@@ -4248,6 +4329,13 @@ func _coop_on_seats_changed() -> void:
 		for s: int in _coop_absent_logged.keys():
 			if network_manager.slot_has_human_peer(s):
 				_coop_absent_logged.erase(s)
+	if opr_army_manager != null and opr_army_manager.is_deployment_phase():
+		for gu: GameUnit in opr_army_manager.get_all_game_units():
+			if gu != null and bool(gu.unit_properties.get("waits_off_table", false)) \
+					and (not _online_ai_room() or network_manager.slot_has_human_peer(unit_owner_slot(gu.unit_properties))):
+				gu.unit_properties.erase("waits_off_table")
+				if _online_ai_room() and _turn_is_host():
+					network_manager.broadcast_unit_visible(gu, true)
 	if object_manager != null:
 		object_manager.drop_foreign_hand(true)
 
@@ -4291,6 +4379,8 @@ func _coop_sync_host_strip() -> void:
 func _coop_deploy_placed(ask_seat: int, ask_peer: int = 0) -> void:
 	if not bool(_solo_deploy_fsm.get("human_turn", false)):
 		return
+	if ask_peer == 0:
+		_coop_stamp_absent_reserves()
 	var seats: Array = _coop_local_press_seats() if ask_peer == 0 else [ask_seat]
 	var placed: Array = []
 	var partial_seat := DEPLOY_ALL_SEATS
@@ -4350,6 +4440,7 @@ func _coop_try_close_stage() -> void:
 		_coop_hold_deploy("start" if pending == "start" else "close", wait)
 		return
 	_solo_deploy_fsm.erase("wait_reason")
+	_coop_stamp_absent_reserves()
 	if pending == "start":
 		_coop_finish_deploy()
 		return
@@ -4496,6 +4587,7 @@ func _coop_close_all_seats() -> String:
 		return "Wait until the connection is back."
 	if _coop_end_guide_no_humans():
 		return ""
+	_coop_stamp_absent_reserves()
 	var step := int(_solo_deploy_fsm.get("step", 0))
 	var own := _deploy_local_press_seat()
 	var seats: Array = _coop_local_press_seats() if _online_ai_room() else _coop_human_seats()
@@ -5096,6 +5188,7 @@ func _ambush_arrives(units: Array) -> void:
 	AuraPicks.settle()   # a fallen aura's picks are decided while these are still off the table
 	for gu: GameUnit in units:
 		gu.unit_properties["ambush_reserve"] = false
+		gu.unit_properties.erase("waits_off_table")
 		_sync_unit_property(gu, "mission_reserve", null)   # D8a: on the table now, an ordinary unit (as _finish_reserve_arrival)
 		_sync_unit_property(gu, "ambush_arrived_round", opr_army_manager.current_round)   # MP: the table that ends the round reads the seize lock
 		_sync_unit_property(gu, "ambush_return_round", null)   # a Re-Deployment return date is spent
@@ -6555,6 +6648,7 @@ func _solo_recycle_reserves_lost(round_number: int) -> void:
 		for gu in held:
 			names.append((gu as GameUnit).get_name())
 			(gu as GameUnit).unit_properties["ambush_reserve"] = false
+			(gu as GameUnit).unit_properties.erase("waits_off_table")
 			_sync_unit_property(gu as GameUnit, "mission_reserve", null)
 			solo_controller.ambush_reserve.erase(gu)
 			for m in (gu as GameUnit).models:
@@ -6803,7 +6897,7 @@ func _solo_deploy_presence(seat: int, include_seen := false) -> Dictionary:
 	for u in (_deploy_human_units() if seat == DEPLOY_ALL_SEATS else opr_army_manager.get_game_units_for_player(seat)):
 		var gu := u as GameUnit
 		if gu == null or gu.is_destroyed() or (not include_seen and seen.has(gu.unit_id)) or (gu.has_method("is_attached") and gu.is_attached()) \
-				or opr_army_manager.transport_of(gu) != null \
+				or opr_army_manager.transport_of(gu) != null or SoloController.waits_off_table(gu) \
 				or (scout_ids.has(gu.unit_id) != scout_only if _solo_deploy_fsm.has("human_scout_ids") else (scout_only and not SoloController.unit_has_scout(gu))):
 			continue
 		var cnt := _unit_presence_on_table(gu, trect)
@@ -19195,6 +19289,8 @@ func _on_load_completed(object_count: int) -> void:
 	_solo_rebind_ai_reserves_after_load(reply != null or playing)
 	_refresh_solo_panel()   # step 17: a fresh-process load leaves armies[] empty; the trays carry the seats
 	_checkpoint.restore(self, save_manager.setup)   # before the host's re-sync: a partner gets the resumed guide
+	if opr_army_manager.is_deployment_phase():
+		_coop_on_seats_changed()
 	save_manager.setup = null
 	if not save_manager.match_over.is_empty():   # the file of a finished battle: over again, after the seats and their controller stand
 		if not solo_ai_slots.is_empty():
@@ -22074,7 +22170,7 @@ func _set_aside_offtable_ambush(release := false, started := true) -> void:
 	var humans: Array = opr_army_manager.get_all_game_units().filter(func(u: Variant) -> bool:
 		return u is GameUnit and not _solo_is_ai_unit(u as GameUnit))   # the AI's own set-aside is deploy_begin's
 	for gu: GameUnit in (humans if release else []):
-		if SoloController.unit_gone(gu) or bool(gu.unit_properties.get("mission_reserve", false)) or _unit_is_off_table(gu, trect):
+		if SoloController.unit_gone(gu) or bool(gu.unit_properties.get("mission_reserve", false)) or _unit_is_off_table(gu, trect) or SoloController.waits_off_table(gu):
 			continue
 		if SoloController.unit_in_reserve(gu):
 			gu.unit_properties["ambush_reserve"] = false
@@ -22431,7 +22527,7 @@ func _table_warn_deployment(units: Array) -> void:
 	for u in units:
 		var gu := u as GameUnit
 		if gu == null or gu.get_alive_count() <= 0 or _solo_is_ai_unit(gu) or (gu.has_method("is_attached") and gu.is_attached()) \
-				or bool(gu.unit_properties.get("mission_reserve", false)) or _unit_is_off_table(gu, _table_rect()):
+				or bool(gu.unit_properties.get("mission_reserve", false)) or SoloController.waits_off_table(gu) or _unit_is_off_table(gu, _table_rect()):
 			continue
 		var why := _vanguard.verdict(gu, table_deploy_break(gu))
 		if not why.is_empty():
@@ -23878,6 +23974,8 @@ func _on_remote_unit_visibility_updated(game_unit: GameUnit, is_visible: bool, i
 	if game_unit == null:
 		return
 	game_unit.unit_properties["ambush_reserve"] = in_reserve
+	if not in_reserve:
+		game_unit.unit_properties.erase("waits_off_table")
 	_apply_unit_visible(game_unit, is_visible)
 	if not in_reserve and _ambush_named.has(game_unit.unit_id):   # the host has taken it
 		_ambush_named.erase(game_unit.unit_id)
