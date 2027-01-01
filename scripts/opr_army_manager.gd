@@ -3586,7 +3586,7 @@ func set_unit_embarked(unit: GameUnit, transport: GameUnit, embarked: bool,
 		# against the fully-within-6" zone + overlap); without them the auto-placer decides.
 		exit_spots = override_spots
 		if exit_spots.is_empty() and RegimentExitTable.is_block(self, unit):   # without room it takes `return_spots`, where its tray still is
-			exit_spots = RegimentExitTable.stand(get_node_or_null("/root/Main"), unit, transport, exit_toward)
+			exit_spots = RegimentExitTable.stand(_exit_main(), unit, transport, exit_toward)
 		elif exit_spots.is_empty():
 			exit_spots = disembark_positions(transport, unit, exit_toward)
 		unit.unit_properties.erase("embarked_in")
@@ -3654,10 +3654,14 @@ func disembark_positions(transport: GameUnit, unit: GameUnit, exit_toward: Vecto
 	return _exit_positions(transport, unit, exit_toward, false)
 
 
+func _exit_main() -> Node:
+	return get_parent() if get_parent() != null and "object_manager" in get_parent() else get_node_or_null("/root/Main")
+
+
 ## Solo uses the complete core formation or stays aboard. Manual exits and spills keep their placer.
 func solo_disembark_positions(transport: GameUnit, unit: GameUnit, exit_toward: Vector3) -> Array:
 	if transport != null and unit != null and RegimentExitTable.is_block(self, unit):
-		return RegimentExitTable.leave(get_node_or_null("/root/Main"), unit, transport, exit_toward)
+		return RegimentExitTable.leave(_exit_main(), unit, transport, exit_toward)
 	return _exit_positions(transport, unit, exit_toward, true)
 
 
@@ -3675,13 +3679,13 @@ func _exit_positions(transport: GameUnit, unit: GameUnit, exit_toward: Vector3, 
 		return []
 	var t_shape := SeparationChecker.shape_for_model(t_model)
 	var t_r: float = t_shape.bounding_radius() if t_shape != null else SeparationChecker.DEFAULT_BASE_RADIUS_M
-	# Destroyed transport (cargo spill): its model is already PARKED on the tray — the rule places
-	# the cargo "within 6\" of the transport BEFORE it's removed", i.e. at its last TABLE spot,
-	# which dead-parking stashed as revive_transform.
+	var main_node := _exit_main()
+	var om: Node = main_node.object_manager if main_node != null else null
+	var rest: Array = om.enter_rest(true) if om != null else []
+	var t_pos := RegimentExitTable.carrier_place(transport, main_node)
 	var t_xf: Transform3D = t_model.node.global_transform
 	if not t_model.is_alive and t_model.node.has_meta("revive_transform"):
 		t_xf = t_model.node.get_meta("revive_transform")
-	var t_pos: Vector3 = t_xf.origin
 	var dir: Vector3 = exit_toward - t_pos if exit_toward != Vector3.INF else -t_xf.basis.z
 	dir.y = 0.0
 	if dir.length_squared() < 0.000001:
@@ -3703,20 +3707,24 @@ func _exit_positions(transport: GameUnit, unit: GameUnit, exit_toward: Vector3, 
 			var sh := SeparationChecker.shape_for_model(mi)
 			radii.append(sh.bounding_radius() if sh != null else SeparationChecker.DEFAULT_BASE_RADIUS_M)
 	if radii.is_empty():
+		if om != null:
+			om.leave_rest(rest)
 		return []
 	var blockers: Array = []   # [{p: Vector3, r: float}] — every live base not in the moving chain
 	for g in game_units.values():
 		var gu := g as GameUnit
 		if gu == null or chain.has(gu):
 			continue
-		for om in gu.get_alive_models():
-			var oi := om as ModelInstance
+		for om_m in gu.get_alive_models():
+			var oi := om_m as ModelInstance
 			if oi.node == null or not is_instance_valid(oi.node) or bool(oi.node.get_meta("embarked", false)) \
 					or bool(oi.node.get_meta("deleted", false)):
 				continue
 			var osh := SeparationChecker.shape_for_model(oi)
 			blockers.append({"p": oi.node.global_position,
 				"r": (osh.bounding_radius() if osh != null else SeparationChecker.DEFAULT_BASE_RADIUS_M)})
+	if om != null:
+		om.leave_rest(rest)
 	if solo:
 		var discs := PackedFloat64Array()
 		for blocker in blockers:

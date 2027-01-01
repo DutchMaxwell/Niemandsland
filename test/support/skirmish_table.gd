@@ -626,6 +626,11 @@ func real_net() -> Node:
 	return _real_net if _real_net != null else main.network_manager
 
 
+func use_wire_net_on_objects() -> void:
+	if is_instance_valid(main) and net != null:
+		main.object_manager._network_manager = net
+
+
 ## Restore a saved rules version after teardown(), never before: teardown writes back the version boot saw.
 func teardown() -> void:
 	# gdUnit frees a scene booted inside a test body before after_test: restore the static stores and
@@ -643,6 +648,7 @@ func teardown() -> void:
 	if alive and net != null:
 		main.network_manager = _real_net
 		main.radial_menu_controller.network_manager = _real_net
+		main.object_manager._network_manager = _real_net
 	net = null   # auto_free releases it
 	E2EBoot.free_stray_root_nodes(_tree, _root_before)
 	main = null
