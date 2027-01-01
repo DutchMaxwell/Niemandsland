@@ -455,6 +455,18 @@ func test_a_joined_unit_whose_members_all_have_the_rule_must_hang_together(timeo
 	AiActRecorder.rules_epoch = t[4]
 
 
+## With the whole host dead the joined Hero still gets the last warning.
+func test_a_hero_left_alone_gets_the_last_warning(timeout := 120000) -> void:
+	var t := await _joined(["Vanguard"], [])
+	for m: ModelInstance in (t[0] as GameUnit).models:
+		m.is_alive = false
+	_in_row((t[2] as Array)[0], 0.0, 25.0)
+	_t.lines.clear()
+	_t.main._table_warn_deployment([t[0]])
+	assert_str(_text()).override_failure_message(_text()).contains("⚠ Raiders ")
+	AiActRecorder.rules_epoch = t[4]
+
+
 ## A Captain joined to three Raiders of seat 1, deployed in a row 2" from centre to centre with their far rims on 12":
 ## [host, Hero, the models Captain first, the drop of all of them, the epoch to put back].
 func _joined(captain: Array, raiders: Array) -> Array:
