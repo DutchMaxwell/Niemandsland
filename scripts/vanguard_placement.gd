@@ -103,7 +103,7 @@ func dropped(moves: Array) -> void:
 		if gu == null or seen.has(gu.unit_id) or not _judges(gu) or not _may_place(gu):
 			continue
 		seen[gu.unit_id] = true
-		_judge(gu)
+		_judge(gu, moves)
 
 
 ## `why` a unit's spot breaks deployment, or for a unit that was deployed before what breaks its Vanguard placement there
@@ -123,7 +123,7 @@ func settle(units: Array) -> void:
 		_main.object_manager.leave_rest(rest)
 
 
-func _judge(gu: GameUnit) -> void:
+func _judge(gu: GameUnit, moves: Array) -> void:
 	var rest: Array = _main.object_manager.enter_rest(true) if _main.object_manager != null else []
 	var spot_why: String = _main.deploy_spot_break(gu)
 	var spots: Array = _spots(gu) if spot_why.is_empty() else []
@@ -141,6 +141,10 @@ func _judge(gu: GameUnit) -> void:
 		return
 	if _from(gu).is_empty():
 		return   # never stood in its zone: the deployment's own check speaks
+	if _send_back(gu, moves) and _from(gu) == _spots(gu):
+		if _offers():   # nobody with the rule has moved: it is the deployment as it was
+			_main._solo_show_toast("%s: %s goes back to where it was deployed (no %s)" % [_rule(gu), lacking(gu), _rule(gu)])
+		return
 	var why := _place_break(gu, true, true)
 	if not why.is_empty():
 		if _offers():
@@ -171,11 +175,38 @@ func _place_break(gu: GameUnit, remember := true, at_rest := false) -> String:
 				float(why["gap_in"]), (foes["units"][int(why["enemy"])] as GameUnit).get_name(), _rule(gu), int(why["limit_in"]), _rule(gu)]
 		"too_close":
 			return "stands %.1f\" from %s — units keep 1\" from other units" % [float(why["gap_in"]), (others[int(why["other"])][1] as GameUnit).get_name()]
-	if movers(gu).has(false) and _from(gu) != _spots(gu) and not CoherencyChecker.check_unit_coherency(gu).valid:
-		return "would fall out of coherency — %s moves only the models with the rule, and the unit must hang together" % _rule(gu)
+	if not movers(gu).is_empty() and _from(gu) != _spots(gu) and not CoherencyChecker.check_unit_coherency(gu).valid:
+		return "would fall out of coherency — a joined unit must hang together after %s" % _rule(gu)
 	if remember:
 		_placed[gu.unit_id] = _spots(gu)
 	return ""
+
+
+## A member without the rule does not move at all: past the zone its models go back exactly to where they were deployed, with
+## the height and facing the drag took them from. True when one was sent back.
+func _send_back(gu: GameUnit, moves: Array) -> bool:
+	var may := movers(gu)
+	var models := gu.get_alive_models_with_attached()
+	var from := _from(gu)
+	var back: Array[Node3D] = []
+	var turns: Array = []
+	for i in may.size():
+		var node: Node3D = models[i].node
+		if may[i] or (node.global_position.x == from[i][0] and node.global_position.z == from[i][1]):
+			continue
+		_main.object_manager.finish_lowering(node)   # the drop still lowers it
+		var took := moves.filter(func(mv: Dictionary) -> bool: return mv.get("node") == node and mv.has("from_raw"))
+		var y: float = node.global_position.y if took.is_empty() else took[0]["from_raw"].y
+		node.global_position = Vector3(from[i][0], y, from[i][1])
+		if not took.is_empty():
+			node.rotation.y = took[0]["from_rot"]
+		back.append(node)
+		if node.has_meta("network_id"):
+			turns.append_array([int(node.get_meta("network_id")), node.rotation.y])
+	_main.object_manager.broadcast_places(back)
+	if not turns.is_empty():
+		_main.network_manager.broadcast_rotation_batch(turns)
+	return not back.is_empty()
 
 
 ## The table offers the rule against the computer and between players on an Automatic table. On a manual one it asks nothing, and

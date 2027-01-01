@@ -22418,7 +22418,7 @@ func _deployed_count(slot: int, trect: Rect2) -> int:
 func _table_warn_deployment(units: Array) -> void:
 	for u in units:
 		var gu := u as GameUnit
-		if gu == null or gu.get_alive_count() <= 0 or _solo_is_ai_unit(gu) or (gu.has_method("is_attached") and gu.is_attached()) \
+		if gu == null or gu.get_alive_models_with_attached().is_empty() or _solo_is_ai_unit(gu) or (gu.has_method("is_attached") and gu.is_attached()) \
 				or bool(gu.unit_properties.get("mission_reserve", false)) or _unit_is_off_table(gu, _table_rect()):
 			continue
 		var why := _vanguard.verdict(gu, table_deploy_break(gu))
