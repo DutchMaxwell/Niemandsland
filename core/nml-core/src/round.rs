@@ -129,9 +129,9 @@ pub fn end_round_full(statics: &[UnitStatic], state: &mut State, words: &RoundWo
         let mut vp = vp_of(state.vp.as_deref());
         let mut memo = state.vp_memo.as_deref().and_then(Value::as_object).cloned().unwrap_or_default();
         let flavour = state.vp_flavour.as_deref().cloned().unwrap_or(Value::Null);
-        vp_score_round(&owners, &mut vp, &flavour, &mut memo, &state.markers_meta);
+        vp_score_round(&owners, &mut vp, &flavour, &mut memo, &state.markers_meta, state.round, state.command_epoch);
         if final_round(state.round, state.rounds_total) {
-            vp_score_end(&owners, &mut vp, &flavour);
+            vp_score_end(&owners, &mut vp, &flavour, state.command_epoch);
         }
         state.vp = Some(Rc::new(json!([vp[0], vp[1]])));
         state.vp_memo = Some(Rc::new(Value::Object(memo)));

@@ -81,6 +81,11 @@ func stands(what: String) -> bool:
 	return not _places.is_empty() and _places.keys().all(func(place: String) -> bool: return _fits(place, _places[place][what]))
 
 
+## A whole version stands there, as far as anybody knows: no try is open or aside, or the old files are there, or the new ones and their game has answered.
+func is_whole() -> bool:
+	return (_record.state().is_empty() and _record.numbers(true).is_empty()) or stands(OLD) or (_record.state() == UpdateRecord.STARTED and stands(NEW))
+
+
 ## A later start of the game looks at every file of a try that nobody waits for any more; `version`: the one that starts. What the try has laid down
 ## goes only when a whole version stands. True: new and old files were mixed and the old ones have their names back, so this game has to start again.
 func look(version: String) -> bool:

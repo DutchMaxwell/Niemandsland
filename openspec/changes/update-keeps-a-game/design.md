@@ -37,6 +37,9 @@
 - *Looked at before every way back.* The updating game waits up to two minutes, and a player may unzip another version over it in that time. So it
   looks as a later start does: without our mark, with something in the way in our folder, or with a file that is not ours, nothing moves. A file
   that is only missing does not stop the way back: a virus scanner may have taken it, and the whole old version is there.
+- *A promise needs a look.* The notice says "still works" only when this copy holds the lock and has found a whole version. While another copy is at
+  work, or while nobody could note that the new version is given up, it says that the version may not be complete, and the backdrop of the menu
+  stays a still picture: what lies there is not read again.
 - *One folder with a mark.* Only what the record names in our folder is removed, and only when the mark has the number of the record. What a
   player puts there stays, and no other name is touched. A folder that has lost its mark stays as well, but its record is closed once a whole
   version stands: an open one would refuse every later update.
@@ -71,6 +74,10 @@
   that app into our folder and is removed with it.
 - A system that refuses for good to change a name or to remove the note leaves the try open, and every later update is then refused with a sentence.
   Nobody can install anything in such a folder.
+- When the system refuses to note the giving up, the old game stops waiting and the new one may still answer. Two games are open then until the
+  player closes one. No file has moved.
+- A data file that somebody deletes by hand while the game runs is not noticed: the notice of a failed download still says that the version works.
+- A release with a newer tag but the version number of the installed one can be offered again.
 - A package with an empty file counts as damaged, because the unpacking cannot tell the two apart. Today's releases have none.
 - The record lies in the game's folder for user data. A version that moved this folder could not be installed this way: every update to it
   would be taken back.
