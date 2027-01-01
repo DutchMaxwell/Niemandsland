@@ -1505,13 +1505,15 @@ fn first_standing(mut spots: Vec<(f64, (f64, f64))>, stands: &dyn Fn((f64, f64))
     spots.into_iter().take(LATE_MOVE_TRIES).map(|s| s.1).find(|&p| stands(p))
 }
 
-/// A unit's bases at `models` as the finish judges them: a block's are squares in its facing.
+/// A unit's bases at `models` as the finish judges them: a block's are squares in the yaw it deploys with, which is not
+/// its facing before that move.
 fn judged_at(spec: &UnitSpec, models: &[(f64, f64)], rules_epoch: u32) -> Vec<JudgedBase> {
     let blocks = if spec.block.is_some() { vec![0; models.len()] } else { Vec::new() };
     settle_shape_geoms_blocks(spec, rules_epoch, &blocks)
         .iter()
         .zip(models)
         .map(|(g, m)| g.settle_shape([m.0 as f32, m.1 as f32]).as_judged())
+        .map(|b| JudgedBase { yaw: spec.block.as_ref().map_or(b.yaw, |k| k.yaw as f32), ..b })
         .collect()
 }
 

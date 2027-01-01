@@ -515,3 +515,24 @@ fn a_vanguard_block_whose_better_spots_are_taken_says_it_stays() {
     assert!(!held.vanguard_pushed, "{:?}", held.spot);
     assert_eq!(events.iter().filter(|e| e.chosen == "stays where it is").count(), 1, "{events:?}");
 }
+
+/// The judge reads the block as its tray lands: in the yaw it deploys with, not the facing it had before. RED: 25 x 50 mm
+/// bases turned a quarter were judged 12.5 mm too narrow towards the neighbour.
+#[test]
+fn a_turned_vanguard_block_keeps_its_inch_with_its_bases_as_they_land() {
+    use crate::deployment::{deploy_turn_for_enemies, DeployEnemyBase};
+    let mut s = vanguard_block();
+    s.block = Some(block_spec([0.025, 0.050], 10, &[], 5, std::f64::consts::FRAC_PI_2));
+    let turn = |enemies: &[DeployEnemyBase]| {
+        deploy_turn_for_enemies(&s, 2, &SEED_ZONE, None, None, &mut Vec::new(), &[], enemies, &[(0.0, -0.2)], &seed_board(Vec::new(), Vec::new()), NOW).0
+    };
+    let free = turn(&[]);
+    let right = free.models.iter().copied().fold(free.models[0], |a, b| if b.0 > a.0 { b } else { a });
+    let enemy = DeployEnemyBase { base: Occupied { pos: (right.0 + 0.06, right.1), radius: 0.0125 }, scout: false, vanguard: true };
+    let moved = turn(&[enemy]);
+    let o = Obb { c: [enemy.base.pos.0, enemy.base.pos.1], he: [enemy.base.radius; 2], yaw: 0.0, kind: crate::terrain::NONE, slabs: Vec::new() };
+    for m in &moved.models {
+        let b = Obb { c: [m.0, m.1], he: [0.0125, 0.025], yaw: std::f64::consts::FRAC_PI_2, kind: crate::terrain::NONE, slabs: Vec::new() };
+        assert!(obb_gap_m(&b, &o) >= INCH_M - 1e-6, "{:?} is {:.2}\" from an opposing base", moved.spot, obb_gap_m(&b, &o) / INCH_M);
+    }
+}
