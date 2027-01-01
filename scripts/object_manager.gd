@@ -3640,13 +3640,6 @@ func _update_drag(screen_pos: Vector2) -> void:
 					core_answer = {}
 				if not core_answer.is_empty():
 					var keep := float(core_answer.get("keep", 0.0))
-					# The core accepts a drop up to its 0.01" slack past the band; the ruler keeps this drag to what
-					# the named hand model has left, so a second drag never walks past its remaining inches.
-					var named := _drag_price_named_model(core_gu, core_answer)
-					if named != null and _drag_start_positions.has(named.node):
-						var left_m := (float(core_answer.get("limit", 0.0)) - float(core_answer.get("prior_in", 0.0))) / METERS_TO_INCHES
-						if left_m > 0.0 and keep > left_m:
-							keep = left_m
 					var kept_all := keep >= MoveLedger.length_meters(priced_path) - 0.000001
 					_drag_core_cut = not kept_all
 					var next_committed := raw_committed
@@ -3871,7 +3864,7 @@ func _drag_price_reason(gu: GameUnit, answer: Dictionary) -> String:
 	var why := str(answer.get("why", ""))
 	var model := _drag_price_named_model(gu, answer)
 	var used := float(answer.get("used", 0.0))
-	var limit := float(answer.get("limit", 0.0))
+	var limit := float(answer.get("reason_limit_in", answer.get("limit", 0.0)))
 	var who := ""
 	if model != null and model.unit is GameUnit:
 		who = (model.unit as GameUnit).get_name()

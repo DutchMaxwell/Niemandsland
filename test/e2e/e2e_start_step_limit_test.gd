@@ -64,6 +64,35 @@ func test_the_rolled_inches_come_on_top_of_the_six(seat: String, sys: String, fa
 	assert_str(_said).is_equal("Difficult terrain: 0.0\" left")
 
 
+## Rush towards a wood: the clear approach is legal under Rush (limit 12), in one motion and in two drags; the core keeps
+## the clear beginning and the table neither clamps it nor reports the refused probe's 6.
+func test_rush_towards_a_wood_keeps_the_clear_approach() -> void:
+	for two_drags: bool in [false, true]:
+		_t = await SkirmishTable.boot(self, "H")
+		_t.need_epoch(NEW)
+		var u := _t.unit("gff", 1, "Runner", 1, 3, START, 0.0, {})
+		_t.unit("gff", 2, "Foe", 1, 3, 0.0, 20.0)
+		(u.models[0] as ModelInstance).node.add_to_group("miniature")
+		_forest([1.5, 4.5])
+		assert_bool(await _t.start(u)).override_failure_message("fixture: %s" % [_t.lines]).is_true()
+		var model: ModelInstance = u.models[0]
+		if two_drags:
+			await _t.walk(u, 2.0, 0.0, CoreActivation.CAP_RUSH)
+			assert_float(_x(model)).override_failure_message("first drag: %s" % [_t.lines]).is_equal_approx(2.0, 0.06)
+			await _t.walk(u, 9.0, 0.0, CoreActivation.CAP_RUSH)
+			assert_float(_x(model)).override_failure_message("second drag: %s" % [_t.lines]).is_equal_approx(9.37, 0.06)
+			assert_str(_t.main.distance_label.text).override_failure_message("second drag shows: %s" % [_t.main.distance_label.text]).starts_with('7.4"')
+		else:
+			await _t.walk(u, 11.0, 0.0, CoreActivation.CAP_RUSH)
+			assert_float(_x(model)).override_failure_message("one motion: %s" % [_t.lines]).is_equal_approx(9.37, 0.06)
+			assert_str(_t.main.distance_label.text).override_failure_message("one motion shows: %s" % [_t.main.distance_label.text]).starts_with('9.4"')
+		assert_float(_cap).override_failure_message("cap: %s" % [_t.lines]).is_equal_approx(12.0 if not two_drags else 10.0, 0.01)
+		var recorded: float = _t.main.move_trails.ledger.travel_inches(1, u.unit_id, int(model.node.get_meta("network_id")))
+		assert_float(recorded).override_failure_message("ledger records: %s" % [_t.lines]).is_equal_approx(9.37, 0.08)
+		_t.teardown()
+		_t = null
+
+
 ## The core's 0.01" trail tolerance: an answer whose used is 1e-7" over its limit still reads as nothing left.
 func test_a_used_a_hair_over_the_limit_reads_nothing_left() -> void:
 	_t = await SkirmishTable.boot(self, "H")

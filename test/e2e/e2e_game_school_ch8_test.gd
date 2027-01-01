@@ -151,8 +151,9 @@ func _drag_unit(unit: GameUnit, points_in: Array) -> void:
 			om._selected_objects.size(), om._movable_selection().size(),
 			int(_main.opr_army_manager.game_phase)]) \
 		.is_true()
+	# `_path_cap` proves the lesson drag is priced along its painted path by the core; it says nothing about the free ring.
 	assert_bool(om._path_cap) \
-		.override_failure_message("fixture: no strict cap governs the lesson drag (phase=%d)" % int(_main.opr_army_manager.game_phase)) \
+		.override_failure_message("fixture: the lesson drag is not path-priced by the core (phase=%d)" % int(_main.opr_army_manager.game_phase)) \
 		.is_true()
 	for p in points_in:
 		var off: Vector2 = p

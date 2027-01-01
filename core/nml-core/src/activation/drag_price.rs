@@ -5,7 +5,7 @@ use super::{
 };
 use crate::gate::INCHES_TO_METERS;
 use crate::mv::charge_band::ChargeBand;
-use crate::mv::step::{aircraft_bases_at, aircraft_on_board, movers_of, trail_walk_in_epoch, Mover};
+use crate::mv::step::{aircraft_bases_at, aircraft_on_board, movers_of, Mover};
 use crate::start_rolls::StartInches;
 use crate::unit::UnitStatic;
 
@@ -13,6 +13,8 @@ use crate::unit::UnitStatic;
 const BEYOND_IN: f64 = 0.1;
 /// Halving floor along the stroke (inches).
 const BACK_IN: f64 = 0.01;
+/// Float noise of a drag's path (f32 points), inches: far below the player's 0.01" drop slack.
+const DRAG_PRICE_NOISE_IN: f64 = 1e-5;
 
 #[derive(Debug, Clone, Default)]
 pub struct DragAsk {
@@ -33,9 +35,12 @@ pub struct DragAnswer {
     pub member: usize,
     pub model: usize,
     pub used_in: f64,
+    /// The allowance of the kept beginning for the named model (inches).
     pub band_in: f64,
-    /// The allowance that held the named model in this refusal: 6 in Difficult terrain, else its band.
+    /// The allowance of the kept beginning for the named model (inches); the hand's cap.
     pub limit_in: f64,
+    /// The allowance the refused probe's sentence names (inches), for the ruler's words only.
+    pub reason_limit_in: f64,
     /// The part of `used_in` that is a climb.
     pub climb_in: f64,
     /// The named model's own walk before this drag (inches), and its climb part: `used_in`/`climb_in` include it.
@@ -111,16 +116,17 @@ fn answer(
     } else {
         in_hand_least_left(walk, named_walk, movers, in_hand)
     };
-    let (member, model, used_in, band_in, limit_in, climb_in, prior_in, prior_climb_in) = picked
+    let (member, model, used_in, band_in, limit_in, reason_limit_in, climb_in, prior_in, prior_climb_in) = picked
         .and_then(|i| {
             let m = *movers.get(i)?;
-            // A walk refused before the limits were worked out has none; the accepted walk's band holds it.
-            let limit = if named_walk.bands.has_limits() { named_walk.bands.mover(m) } else { walk.bands.mover(m) };
+            // Every number belongs to the kept beginning: the refused probe only gives the reason.
+            let band = walk.bands.mover(m);
+            let reason_limit = if named_walk.bands.has_limits() { named_walk.bands.mover(m) } else { band };
             let (prior_in, prior_climb_in) = prior.get(i).copied().unwrap_or((0.0, 0.0));
-            Some((m.unit, m.model, *walk.used_in.get(i)?, walk.bands.mover(m), limit, *walk.climb_in.get(i)?, prior_in, prior_climb_in))
+            Some((m.unit, m.model, *walk.used_in.get(i)?, band, band, reason_limit, *walk.climb_in.get(i)?, prior_in, prior_climb_in))
         })
-        .unwrap_or((si, 0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0));
-    DragAnswer { keep_m, member, model, used_in, band_in, limit_in, climb_in, prior_in, prior_climb_in,
+        .unwrap_or((si, 0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0));
+    DragAnswer { keep_m, member, model, used_in, band_in, limit_in, reason_limit_in, climb_in, prior_in, prior_climb_in,
         invalid: false, dry: band_in - used_in < 0.01, why, reason }
 }
 
@@ -211,19 +217,40 @@ pub fn drag_price(
         .sum();
     let flies: Vec<bool> = movers.iter().map(|m| state.aircraft[si_eff] || state.profile(m.unit).special_rules.iter().any(|r| r == "Flying")).collect();
     let ledges = crate::mv::step::ledges_by_flight(terrain, &flies, seams.rules_epoch);
-    let airborne = crate::activation::aircraft_passage(state.aircraft[si], seams.rules_epoch);
-    // The walk's own flight owners: at some epochs a joined member is held to the host's rules, so the ledges are
-    // those of `who`, not of the mover's own profile (walk_models picks them the same way).
-    let who = crate::model_allowance::owners(state, si, n, seams.rules_epoch);
-    let has_flying = |i: usize| {
-        let u = who.get(i).copied().unwrap_or(si);
-        state.profile(u).special_rules.iter().any(|r| r == "Flying")
+    // The accepted earlier legs are priced by the same walk as the whole: aircraft, a cliff drop, ladder tiers and
+    // Difficult ground all read the same way, so this drag is exactly the whole minus what was spent before.
+    let prior_walk: Vec<(f64, f64)> = {
+        let mut prior_state = state.clone();
+        let mut placed = Vec::with_capacity(n);
+        let mut trails = Vec::with_capacity(n);
+        for (i, m) in movers.iter().enumerate() {
+            let p = state.positions[m.unit][m.model];
+            let start = priors[i].first().copied().unwrap_or([p[0], p[2]]);
+            if let Some(pos) = prior_state.positions[m.unit].get_mut(m.model) {
+                pos[0] = start[0];
+                pos[2] = start[1];
+            }
+            let end = priors[i].last().copied().unwrap_or([p[0], p[2]]);
+            placed.push([end[0], p[1], end[1]]);
+            trails.push(priors[i].clone());
+        }
+        let drop = Drop {
+            mode: ask.mode,
+            placed,
+            trails,
+            bounding_in: ask.bounding_in.clone(),
+            exited: ask.exited,
+            ..Default::default()
+        };
+        let prior_measured = with_heroes(&prior_state, si, n, seams.rules_epoch);
+        let prior_moved = prior_measured.as_ref().unwrap_or(&prior_state);
+        let mut walk = Walk { ledges: Some(ledges.clone()), passing: true, ..Default::default() };
+        let _ = check_move_within(statics, &prior_state, prior_moved, si, seams, terrain, &drop, false, 0.0, &mut walk);
+        (0..n).map(|i| (
+            walk.used_in.get(i).copied().unwrap_or(0.0),
+            walk.climb_in.get(i).copied().unwrap_or(0.0),
+        )).collect()
     };
-    let prior_walk: Vec<(f64, f64)> = (0..n).map(|i| if airborne {
-        (0.0, 0.0)
-    } else {
-        trail_walk_in_epoch(&priors[i], &ledges[usize::from(has_flying(i))], seams.rules_epoch)
-    }).collect();
     let eval = |max_m: f64, only: Option<usize>, landing: bool| {
         let stroke = prefix(&ask.path, max_m);
         let mut placed = Vec::with_capacity(n);
@@ -276,7 +303,7 @@ pub fn drag_price(
             terrain,
             &drop,
             true,
-            PLAYER_DROP_SLACK_IN,
+            DRAG_PRICE_NOISE_IN,
             &mut walk,
         );
         match check {
