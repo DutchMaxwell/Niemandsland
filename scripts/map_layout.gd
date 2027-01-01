@@ -1227,9 +1227,9 @@ func _loaded_object_stands(obj: Dictionary) -> bool:
 	return _loaded_object_cells(obj).all(func(cell: Vector2i) -> bool: return free_cells.get(cell) == loaded_map.cells.get(cell) and _piece_index_at_cell(cell) < 0)
 
 
-## Whether a saved object is touched by a change on `cells`: its anchor cell, or any cell it stands on when loaded.
+## Whether a saved object is touched by a change on `cells`: its anchor cell or any cell it stands on.
 func _object_touched(obj: Dictionary, cells: Variant) -> bool:
-	return cells.has(obj.get("cell", Vector2i.ZERO)) or (loaded_map.get("objects", []).has(obj) and _loaded_object_cells(obj).any(func(c: Vector2i) -> bool: return cells.has(c)))
+	return _loaded_object_cells(obj).any(func(c: Vector2i) -> bool: return cells.has(c))
 
 
 ## Drops the painted cells, the free walls and what a load brought.
@@ -2530,10 +2530,8 @@ func _paint_cell(cell: Vector2i) -> void:
 			free_cells[c] = selected_terrain_type
 			changed = true
 	if not changed: return
-	var touched: Array = loaded_map.get("objects", []).filter(func(o: Dictionary) -> bool: return _object_touched(o, cells))
-	placed_objects.assign(placed_objects.filter(func(o: Dictionary) -> bool: return not touched.has(o) or _loaded_object_stands(o)))
-	for o: Dictionary in touched:
-		if _loaded_object_stands(o) and not placed_objects.has(o): placed_objects.append(o)
+	var kept: Array = placed_objects.filter(func(o: Dictionary) -> bool: return _piece_index_at_cell(o.cell) >= 0)
+	placed_objects.assign(kept + loaded_map.get("objects", []).filter(_loaded_object_stands))
 	for c: Vector2i in cells:
 		var owner := _piece_index_at_cell(c)
 		grid_cells[c] = TerrainPrefabs.terrain_type(placed_pieces[owner]["prefab_key"]) if owner >= 0 else int(free_cells.get(c, -1))

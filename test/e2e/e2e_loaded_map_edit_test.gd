@@ -304,6 +304,28 @@ func test_a_container_goes_with_its_second_cell() -> void:
 	assert_int(_objects("container").size()).is_equal(3)
 
 
+## S32 round four reader blocker: after save and reload, a visible piece object equal to the loaded
+## container it replaced must not be taken for it; painting under the piece keeps its box.
+func test_a_piece_object_equal_to_a_loaded_container_survives_a_stroke() -> void:
+	await _load(BOARD)
+	await _open()
+	_ed.point_symmetry_enabled = false
+	_press("ModePlaceButton")
+	_ed.selected_prefab_key = "blocker_6x3"
+	await _click(Vector2i(11, 15))
+	_press("Close")
+	assert_int(_main.save_manager.save_game(PLAIN)).is_equal(OK)
+	await _load(BOARD)
+	await _load(PLAIN)
+	await _open()
+	var before := _map()
+	assert_int(_objects_at(Vector2i(11, 15)).size()).override_failure_message(
+		"the blocker's own container is gone after the load").is_equal(1)
+	await _paint("Ruins", Vector2i(12, 15))
+	assert_str(_map()).override_failure_message(
+		"painting under the piece took its container").is_equal(before)
+
+
 ## S32 round four: a loaded container stands on its anchor and its second cell. A piece covering the
 ## second cell takes it at once; a stroke elsewhere leaves it gone; Undo restores each step.
 func test_a_piece_on_a_loaded_containers_second_cell_takes_it() -> void:
@@ -321,9 +343,12 @@ func test_a_piece_on_a_loaded_containers_second_cell_takes_it() -> void:
 		"the loaded container stayed under the forest's second cell").is_false()
 	assert_int(_objects("container").size()).is_equal(3)
 	var after_piece := _map()
-	var objects_after_piece := str(_objects())
+	var objects_after_piece: Array = _objects().map(func(o: Dictionary) -> String: return str(o))
+	objects_after_piece.sort()
 	await _paint("Ruins", Vector2i(20, 16))
-	assert_str(str(_objects())).override_failure_message(
+	var objects_now: Array = _objects().map(func(o: Dictionary) -> String: return str(o))
+	objects_now.sort()
+	assert_array(objects_now).override_failure_message(
 		"a stroke on another empty cell changed the loaded objects").is_equal(objects_after_piece)
 	assert_bool(_ed.placed_objects.has(container)).is_false()
 	_press("↶ Undo")
