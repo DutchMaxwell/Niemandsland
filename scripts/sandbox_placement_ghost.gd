@@ -1,8 +1,9 @@
 class_name SandboxPlacementGhost
 extends Node3D
 ## Click-to-place for the terrain shelf: once armed with a catalog entry, a flat translucent footprint follows
-## the cursor on the table; a click on the table drops the piece there, Esc cancels. It lives under the
-## ObjectManager (so it is in the 3D world) and asks it for the cursor point and for the spawn.
+## the cursor on the table; a click on the table drops that one piece there, Esc cancels. It lives under the
+## ObjectManager (so it is in the 3D world) and asks it for the cursor point and for the spawn. It puts itself
+## away once its shelf is gone or the table takes no input.
 
 ## Emitted after a piece was dropped (the shelf turns it into its piece_placed seam).
 signal dropped(prop_id: String)
@@ -15,10 +16,13 @@ const GHOST_TINT := Color(HouseStyle.ACCENT, 0.35)
 var _object_manager: Node = null
 var _entry: Dictionary = {}
 var _mesh: MeshInstance3D = null
+## The panel the piece was picked from (null = none to watch).
+var _shelf: Control = null
 
 
-func setup(object_manager: Node) -> void:
+func setup(object_manager: Node, shelf: Control = null) -> void:
 	_object_manager = object_manager
+	_shelf = shelf
 	visible = false
 	set_process(false)
 	var inch := 0.0254
@@ -50,25 +54,60 @@ func arm(entry: Dictionary) -> void:
 
 func cancel() -> void:
 	var was_armed := is_armed()
-	_entry = {}
-	visible = false
-	set_process(false)
+	_empty_hand()
 	if was_armed:
 		cancelled.emit()
 
 
-## Drop the armed piece at the cursor's table point. False when nothing is armed.
+## Drop the armed piece at the cursor's table point. False when nothing is armed or nothing was put down.
 func commit() -> bool:
 	if not is_armed() or _object_manager == null:
 		return false
-	var pos: Vector3 = _object_manager.get_cursor_table_position()
-	_object_manager.spawn_sandbox_terrain(_entry.get("prop_id", ""), int(_entry.get("kind", 0)), pos)
-	dropped.emit(str(_entry.get("prop_id", "")))
+	if not _may_hold():
+		cancel()
+		return false
+	return drop(_entry, _object_manager.get_cursor_table_position())
+
+
+## The one way a piece from the shelf reaches the table, by a press or by Place: on the table only, one piece, and
+## the hand is empty after it.
+func drop(entry: Dictionary, pos: Vector3) -> bool:
+	if _object_manager == null or entry.is_empty() or not on_table(pos):
+		return false
+	var prop_id := str(entry.get("prop_id", ""))
+	_object_manager.spawn_sandbox_terrain(prop_id, int(entry.get("kind", 0)), pos)
+	_empty_hand()
+	dropped.emit(prop_id)
 	return true
 
 
+## Whether `pos` lies on the table (true where there is no table to ask).
+func on_table(pos: Vector3) -> bool:
+	var table: Node = get_tree().get_first_node_in_group("table") if is_inside_tree() else null
+	if table == null:
+		return true
+	var half: Vector2 = table.table_size * 0.3048 * 0.5   # table_size is in feet
+	return absf(pos.x) <= half.x and absf(pos.z) <= half.y
+
+
+## Asked every frame and at a drop, so no panel or mode has to remember to put the piece down.
+func _may_hold() -> bool:
+	if _shelf != null and not _shelf.is_visible_in_tree():
+		return false
+	return not _object_manager.has_method("takes_table_input") or _object_manager.takes_table_input()
+
+
+func _empty_hand() -> void:
+	_entry = {}
+	visible = false
+	set_process(false)
+
+
 func _process(_delta: float) -> void:
-	_follow_cursor()
+	if _may_hold():
+		_follow_cursor()
+	else:
+		cancel()
 
 
 func _follow_cursor() -> void:

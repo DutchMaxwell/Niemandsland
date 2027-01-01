@@ -67,7 +67,7 @@ func setup(object_manager: Node) -> void:
 	_object_manager = object_manager
 	_ghost = SandboxPlacementGhost.new()
 	object_manager.add_child(_ghost)
-	_ghost.setup(object_manager)
+	_ghost.setup(object_manager, self)
 	_ghost.dropped.connect(func(prop_id: String) -> void: piece_placed.emit(prop_id))
 	_refresh_list()
 
@@ -96,7 +96,9 @@ func _process(_delta: float) -> void:
 ## Remember where the player last aimed on the table (not while the cursor is over the shelf).
 func _track_cursor() -> void:
 	if _object_manager != null and not _mouse_over_shelf:
-		_last_table_point = _object_manager.get_cursor_table_position()
+		var at: Vector3 = _object_manager.get_cursor_table_position()
+		if _ghost.on_table(at):
+			_last_table_point = at
 
 
 func _build_ui() -> void:
@@ -119,6 +121,7 @@ func _build_ui() -> void:
 	_list.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	_list.item_activated.connect(_on_item_activated)
 	_list.item_selected.connect(_on_item_selected)
+	_list.allow_reselect = true   # one pick puts down one piece: the same entry can be picked again at once
 	vbox.add_child(_list)
 
 	var button_row := HouseStyle.button_row(["Place", "Close"], HouseStyle.BUTTON, HouseStyle.H_ACTION)
@@ -199,7 +202,5 @@ func _place(index: int) -> void:
 	var entry: Dictionary = _list.get_item_metadata(index)
 	if entry.is_empty():
 		return
-	var cursor_pos: Vector3 = _last_table_point if _mouse_over_shelf else _object_manager.get_cursor_table_position()
-	_object_manager.spawn_sandbox_terrain(entry.get("prop_id", ""), int(entry.get("kind", 0)), cursor_pos)
-	piece_placed.emit(str(entry.get("prop_id", "")))
-	# Keep the shelf open for placing multiple pieces.
+	# The last spot aimed at on the table, else its centre (also after the table got smaller). The shelf stays open.
+	_ghost.drop(entry, _last_table_point if _ghost.on_table(_last_table_point) else Vector3.ZERO)

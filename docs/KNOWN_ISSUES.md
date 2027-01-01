@@ -71,7 +71,6 @@ Throughout this section, including **Online play**, a **0.3.18** mark means we p
   Select one of your units, click “Activated” on its card, then click “End activation”.
   Wait for NACHTMAHR to finish its turn, then click “Activated” again on the same unit so you can still use it.
   This won’t bring back the skipped markers, arrivals or Re-Deployment move. **0.3.18**
-- **Scenery shelf.** Clicking the table won’t place a piece. “Place” uses the last spot the mouse pointed to before you moved it over the shelf. If the mouse never crossed the table, the piece can land beside it, out of view. Move the mouse over the spot you want on the table first, then move it to the shelf and click “Place”. **0.3.18**
 - **Setting up again.** If you place a unit twice and undo the second placement with Ctrl+Z, the game still measures Vanguard’s 9″ from the second spot.
   **Workaround.** Set the unit down once more by hand.
 - **Protection Feat on the way back.** If you use Protection Feat while charging across Dangerous terrain, it can also count for the Dangerous Terrain test on the 1″ move back. **0.3.18**
