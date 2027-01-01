@@ -152,10 +152,10 @@ use super::*;
 
     /// The same fixture-registry shape as the dice-side counter wave: one
     /// temp repo root, one "Indirect" entry under the fixture faction.
-    fn counterfam_registry(tag: &str, name: &str, params: &str) -> String {
-        let dir = std::env::temp_dir()
-            .join(format!("nml_counterfam_{}_{}", tag, std::process::id()));
-        let _ = std::fs::remove_dir_all(&dir);
+    fn counterfam_registry(tag: &str, name: &str, params: &str) -> crate::tests::tmp_root::TempRoot {
+        let dir = crate::tests::tmp_root::TempRoot::new(
+            std::env::temp_dir().join(format!("nml_counterfam_{}_{}", tag, std::process::id())),
+        );
         let map_dir = dir.join("assets/solo");
         std::fs::create_dir_all(&map_dir).expect("temp map dir");
         let body = format!(
@@ -163,7 +163,7 @@ use super::*;
         );
         std::fs::write(map_dir.join("rules_mechanics_gf.json"), body)
             .expect("write temp mechanics map");
-        dir.to_string_lossy().into_owned()
+        dir
     }
 
     /// One 24" Indirect MORTAR: the WEAPON's own rule, not the wave-3 mark,

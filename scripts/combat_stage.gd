@@ -20,8 +20,10 @@ var _pending: Array = []     # rule lines collected since the last phase boundar
 var _collecting := false
 var _view := -1              # browse index; -1 = live
 var _paused := false
-var _advance := false
-var _holding := false
+var _run := 0                # the activation on the stage: every begin gets its own, abort raises it too
+var _no := 0                 # every held phase takes the next number
+var _done := 0               # the highest phase number that was let go (click, skip, abort)
+var _holding := 0            # the phase whose wait is held now (0 = none)
 
 var _panel: PanelContainer = null
 var _head_label: Label = null
@@ -47,14 +49,16 @@ func active() -> bool:
 
 
 ## Opens the collection window for one activation and resets the browse history.
-func activation_begin(headline: String) -> void:
+func activation_begin(headline: String) -> int:
+	_run += 1
 	if not active():
-		return
+		return _run
 	_headline = headline
 	_phases = []
 	_pending = []
 	_view = -1
 	_collecting = true
+	return _run
 
 
 ## One rule line (main taps the battle log's COMBAT stream into this).
@@ -71,30 +75,53 @@ func phase(title: String) -> void:
 		return
 	if _pending.is_empty():
 		return
+	_no += 1
+	var no := _no
 	_phases.append({"title": title, "lines": _pending})
 	_pending = []
 	_view = -1
 	_render()
-	_advance = false
-	_holding = true
+	_holding = no
 	var waited := 0.0
-	while not _advance and (_paused or _view != -1 or waited < maxf(hold_s, 0.0)) and is_inside_tree():
+	while no > _done and (_paused or _view != -1 or waited < maxf(hold_s, 0.0)) and is_inside_tree():
 		await get_tree().process_frame
 		if not _paused and _view == -1:
 			waited += get_process_delta_time()
-	_holding = false
+	if _holding == no: _holding = 0
 
 
 ## Closes the collection window; the card lingers one beat, then fades (non-blocking).
 ## The history stays browsable until the next activation resets it.
-func activation_end() -> void:
+func activation_end(run := -1) -> void:
+	if run >= 0 and run != _run: return
 	_collecting = false
 	if _panel == null or not is_instance_valid(_panel):
 		return
+	_stop_fade()
 	_fade = create_tween()
 	_fade.tween_interval(maxf(hold_s, 1.0))
 	_fade.tween_property(_panel, "modulate:a", 0.0, 0.5)
 	_fade.tween_callback(_panel.hide)   # A transparent Control still intercepts pointer input.
+
+
+## Stops the running fade, so a second one never runs beside the first.
+func _stop_fade() -> void:
+	if _fade != null and _fade.is_valid():
+		_fade.kill()
+
+
+## The table was replaced while a phase was held: the wait ends now (paused or not) and the card goes.
+func abort() -> void:
+	_done = _no
+	_holding = 0
+	_run += 1
+	_paused = false
+	_view = -1
+	_collecting = false
+	_pending = []
+	_stop_fade()
+	if _panel != null and is_instance_valid(_panel):
+		_panel.hide()
 
 
 ## Click semantics: browsing → back to live; live hold → advance now.
@@ -103,7 +130,7 @@ func skip() -> void:
 		_view = -1
 		_render()
 		return
-	_advance = true
+	_done = maxi(_done, _holding)
 
 
 func toggle_pause() -> void:
@@ -127,15 +154,14 @@ func _unhandled_key_input(event: InputEvent) -> void:
 	var k := event as InputEventKey
 	if k == null or not k.pressed or k.keycode != KEY_SPACE:
 		return
-	if _holding and _panel != null and is_instance_valid(_panel) and _panel.visible:
+	if _holding != 0 and _panel != null and is_instance_valid(_panel) and _panel.visible:
 		toggle_pause()
 		get_viewport().set_input_as_handled()
 
 
 func _render() -> void:
 	_ensure_panel()
-	if _fade != null and _fade.is_valid():
-		_fade.kill()
+	_stop_fade()
 	_panel.modulate.a = 1.0
 	_panel.visible = true
 	var idx := (_phases.size() - 1) if _view == -1 else _view

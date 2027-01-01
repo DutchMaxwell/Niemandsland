@@ -106,6 +106,7 @@ func after_test() -> void:
 		if is_instance_valid(t["main"]):
 			CoreActivation.reset_all(t["main"])
 			t["main"].network_manager = t["real_net"]
+			t["main"].opr_army_manager.network_manager = t["real_net"]
 			t["main"].radial_menu_controller.network_manager = t["real_net"]
 			t["main"].object_manager._network_manager = t["real_net"]
 			if t["main"].solo_controller != null:
@@ -203,6 +204,7 @@ func _attach_net(m: Node, n: WiredNet) -> Node:
 	n.seat_is_watcher = func(s: int) -> bool: return m.is_coop_table() and s > 3
 	Facade.wire_net_signals(m, n)
 	m.network_manager = n
+	m.opr_army_manager.network_manager = n
 	m.radial_menu_controller.network_manager = n
 	m.object_manager._network_manager = n
 	if m.solo_controller != null:
@@ -473,6 +475,7 @@ func _summary_text(main: Node) -> String:
 
 func test_coop_regiments_moves_shots_choice_cancel_and_audit_before_verdict(timeout := 120000) -> void:
 	var pair := await _boot_pair()
+	var agreed_before := CoreActivation.checks_ok
 	var hmain: Node = pair["hmain"]
 	var gmain: Node = pair["gmain"]
 	var hrun: GdUnitSceneRunner = pair["hrun"]
@@ -484,6 +487,9 @@ func test_coop_regiments_moves_shots_choice_cancel_and_audit_before_verdict(time
 	var g_ai := _unit_for(gmain, 3)
 	var host_tray := _tray(hmain, 1)
 	var guest_tray := _tray(gmain, 2)
+	# The same dice on every run: free ones destroy the computer's whole block now and then, and nobody holds its marker.
+	hmain.seed_tray_rng(7)
+	gmain.seed_tray_rng(8)
 
 	# Sides audit is clean on the real game before any action.
 	assert_array(_audit(hmain, _plain(hmain), _expected_owner)).override_failure_message("host audit red on real game").is_empty()
@@ -545,6 +551,7 @@ func test_coop_regiments_moves_shots_choice_cancel_and_audit_before_verdict(time
 	var choice: String = await _ask_choice(hmain, gmain, guest_unit)
 	assert_bool(CoopRegimentsFacade.owner_answers(gmain) > 0 or choice == "auto").override_failure_message("guest owner was not asked for the choice").is_true()
 
+	assert_int(ai_unit.get_alive_count()).override_failure_message("fixture: the shots destroyed the computer's block").is_greater(0)
 	# Objective score: two markers held by the people side (host and guest), one by the computer.
 	SoloController.mission_reset("end", {})
 	hmain.terrain_overlay.update_objectives([Vector3(-0.38, 0.0, 0.06), Vector3(0.38, 0.0, 0.06), Vector3(0.0, 0.0, 0.0)], [0, 0, 0])
@@ -556,6 +563,12 @@ func test_coop_regiments_moves_shots_choice_cancel_and_audit_before_verdict(time
 	assert_array(_audit(hmain, _plain(hmain), _expected_owner)).override_failure_message("host audit red after round end").is_empty()
 	assert_array(_audit(gmain, _plain(gmain), _expected_owner)).override_failure_message("guest audit red after round end").is_empty()
 	assert_array(owners).override_failure_message("objective owners not by side: %s" % str(owners)).is_equal([1, 1, 2])
+	# Every activation was compared between the tables and found equal, the losses and places of the blocks with it.
+	assert_int(CoreActivation.checks_ok - agreed_before).override_failure_message("the tables compared nothing").is_greater_equal(3)
+	for m in [hmain, gmain]:
+		var apart: Array = m.battle_log.entries().filter(
+			func(e: Dictionary) -> bool: return str(e["text"]).contains("the tables disagreed") or str(e["text"]).contains("the tables still disagree"))
+		assert_array(apart).override_failure_message("the tables disagreed: %s" % str(apart)).is_empty()
 
 	# Planted fault 1: swap the owners of the two human blocks in the snapshot and on the table.
 	var swapped := _plain(hmain).duplicate(true)

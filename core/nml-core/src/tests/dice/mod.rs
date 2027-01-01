@@ -383,9 +383,10 @@
     // carrier on the same seed never shreds. The firing names itself in
     // ShootResult.log (rules-must-log) at 6, stays silent at 5.
 
-    fn shred_param_registry(tag: &str, system: &str, faction: &str, name: &str) -> String {
-        let dir = std::env::temp_dir().join(format!("nml_shred3_{}_{}", tag, std::process::id()));
-        let _ = std::fs::remove_dir_all(&dir);
+    fn shred_param_registry(tag: &str, system: &str, faction: &str, name: &str) -> crate::tests::tmp_root::TempRoot {
+        let dir = crate::tests::tmp_root::TempRoot::new(
+            std::env::temp_dir().join(format!("nml_shred3_{}_{}", tag, std::process::id())),
+        );
         let map_dir = dir.join("assets/solo");
         std::fs::create_dir_all(&map_dir).expect("temp map dir");
         let body = format!(
@@ -393,7 +394,7 @@
         );
         std::fs::write(map_dir.join(format!("rules_mechanics_{system}.json")), body)
             .expect("write temp mechanics map");
-        dir.to_string_lossy().into_owned()
+        dir
     }
 
     fn shred_param_built(root: &str, id: &str, epoch: u32) -> UnitStatic {

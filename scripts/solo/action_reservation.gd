@@ -161,6 +161,11 @@ static func _judge(main, start: Dictionary, seat: int, peer: int) -> String:
 	return no
 
 
+## Who keeps the host's computer from beginning now, for the player to read; "" = nobody.
+static func who_plays(main) -> String:
+	return _who_plays(main, COMPUTER, 1)
+
+
 ## A seat's own older entry does not hold it: its table refuses a second start itself.
 static func _who_plays(main, seat: int, peer: int) -> String:
 	for other: int in CoreActivation._told_starts:

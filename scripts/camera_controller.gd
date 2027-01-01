@@ -281,6 +281,10 @@ func _input(event: InputEvent) -> void:
 		_pan_camera(motion_event.relative)
 
 
+func is_held() -> bool:
+	return _is_rotating or _is_panning or _move_direction != Vector2.ZERO
+
+
 func release_held_buttons() -> void:
 	_is_rotating = false
 	_is_panning = false
