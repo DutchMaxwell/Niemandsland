@@ -3060,6 +3060,7 @@ func test_an_unstarted_unit_drag_while_a_spell_waits_is_refused(timeout := 12000
 	var cam: Camera3D = _main.get_viewport().get_camera_3d()
 	var at: Vector3 = (idle.models[0] as ModelInstance).node.global_position
 	om._start_dragging(cam.unproject_position(Vector3(at.x, 0.0, at.z)))
+	E2EBoot.motion_canvas(_main.get_viewport(), cam.unproject_position(Vector3(at.x + 3.0 * 0.0254, 0.0, at.z)), Vector2.ZERO, MOUSE_BUTTON_MASK_LEFT)
 	await get_tree().process_frame
 	assert_bool(om._is_dragging).override_failure_message("an unstarted unit was lifted while a spell waited").is_false()
 	assert_bool(CoreActivation.session_open(idle.unit_id)).override_failure_message("the drag started the unit while a spell waited").is_false()

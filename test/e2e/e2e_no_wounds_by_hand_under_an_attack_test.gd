@@ -281,11 +281,16 @@ func test_other_open_dice_refuse_too(mark: String, test_parameters := [["casting
 	var key := RefCounted.new()
 	if mark == "result":
 		CoreActivation._pending_results[key] = "morale test"
+	elif mark == "casting":
+		CoreActivation._sessions[shooter.unit_id][mark] = {"token": 1}
 	else:
 		CoreActivation._sessions[shooter.unit_id][mark] = true
 	_assert_refused(mark, minus)
 	CoreActivation._pending_results.erase(key)
-	CoreActivation._sessions[shooter.unit_id].erase(mark)
+	if mark == "casting":
+		CoreActivation._sessions[shooter.unit_id][mark] = {}
+	else:
+		CoreActivation._sessions[shooter.unit_id].erase(mark)
 	_assert_open("after it", minus)
 
 
