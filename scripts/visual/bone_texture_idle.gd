@@ -11,6 +11,8 @@ var _static_meshes: Array[MeshInstance3D] = []
 var _original_visibility: Array[bool] = []
 var _visual: MeshInstance3D
 var _dead := false
+var _roster: Array
+var _slot: int
 var _elapsed := 0.0
 
 
@@ -148,11 +150,35 @@ func _preset_changed(_preset: String) -> void:
 		(_visual.get_surface_override_material(s) as ShaderMaterial).set_shader_parameter("rim_amount", rim)
 
 
+# The first member owns the clock. Swap the last into any vacated slot on exit.
+func _enter_tree() -> void:
+	var viewport := get_viewport()
+	_roster = viewport.get_meta(&"_bone_idles", [])
+	if _roster.is_empty():
+		viewport.set_meta(&"_bone_idles", _roster)
+	_slot = _roster.size()
+	_roster.append(self)
+	set_process(_slot == 0)
+
+
+func _exit_tree() -> void:
+	var last: BoneTextureIdle = _roster.back()
+	_roster[_slot] = last
+	last._slot = _slot
+	_roster.pop_back()
+	if _roster.is_empty():
+		get_viewport().remove_meta(&"_bone_idles")
+	else:
+		_roster[0].set_process(true)
+	_roster = []
+
+
 func _process(delta: float) -> void:
 	_elapsed += delta
-	if _elapsed >= 0.2:
-		_elapsed = 0.0
-		refresh()
+	if _elapsed >= 0.1:
+		_elapsed = fmod(_elapsed, 0.1)
+		for idle: BoneTextureIdle in _roster:
+			idle.refresh()
 
 
 func refresh() -> void:
