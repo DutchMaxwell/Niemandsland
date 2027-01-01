@@ -5069,7 +5069,7 @@ func _take_ambush_answer(slot: int, ask: int, named: Array, peer: int) -> void:
 ## gets its one sentence here. The clock, the line and a table out of step cost nobody a unit: a return round (Ambush Re-Deployment) moves one on.
 func _end_ambush_arrivals(round_number: int) -> void:
 	var last := _solo_final_round_active()
-	for gu: GameUnit in solo_controller.human_reserve_ready(round_number, _solo_is_ai_unit):
+	for gu: GameUnit in (solo_controller.human_reserve_ready(round_number, _solo_is_ai_unit) if _solo_alternation_active() or _solo_engine_automatic() else []):   # Manual: nobody asks
 		var slot := unit_owner_slot(gu.unit_properties)
 		var why: String = _ambush_why.get(gu.unit_id, "")
 		var dated := gu.unit_properties.has("ambush_return_round")
