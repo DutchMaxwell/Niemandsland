@@ -2613,6 +2613,7 @@ func advance_round(gives := true) -> void:
 	for game_unit in game_units.values():
 		if game_unit and gives:
 			game_unit.reset_activation()
+			game_unit.takes_mark("activated_via_coordinate", current_round)   # wiped with it: a hand-off of the round before that arrives late counts no more
 			game_unit.add_round_caster_points()
 	round_advanced.emit(current_round)
 

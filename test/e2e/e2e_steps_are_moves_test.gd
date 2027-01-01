@@ -109,7 +109,7 @@ func test_the_marks_go_over_the_wire_once(rule: String, test_parameters := [["Hi
 	var sent := []
 	for frame: Dictionary in _t.net.wire:
 		if frame["p"] is Dictionary and str(frame["p"].get("m", "")) == "sync_unit_property" and str(frame["p"]["a"][1]) in ["moved_round", "act_moved_round"]:
-			sent.append("%s %s %s" % frame["p"]["a"])
+			sent.append("%s %s %s" % frame["p"]["a"].slice(0, 3))
 	var wanted := []
 	for u: GameUnit in [_squad, _hero]:
 		wanted.append_array(["%s act_moved_round 1" % u.unit_id, "%s moved_round 1" % u.unit_id])
