@@ -192,7 +192,7 @@ func test_a_cancel_restores_on_the_other_table_and_announces_nothing() -> void:
 	assert_array(_sent_lines()).is_equal(["Rifles cancelled its activation - back at its start.",
 		"Rifles: Speed Feat is unspent again."])
 	var latch: Array = _args("sync_unit_property").filter(func(a: Array) -> bool: return a[1] == FEAT)
-	assert_array(latch).override_failure_message("the latch frame").is_equal([[u.unit_id, FEAT, null]])
+	assert_array(latch).override_failure_message("the latch frame").is_equal([[u.unit_id, FEAT, null, _main.opr_army_manager.current_round]])
 	assert_int(_count("sync_unit_activation")).override_failure_message("a cancel sent an activation").is_equal(0)
 	assert_int(_count("activation_check")).override_failure_message("a cancelled activation was announced").is_equal(0)
 
