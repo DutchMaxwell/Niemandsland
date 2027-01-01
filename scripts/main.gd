@@ -1281,10 +1281,6 @@ func _run_solo_ai_turn() -> void:
 	_ensure_solo_controller()
 	if solo_controller == null or CoreActivation.result_pending(self) or _solo_activation_open():
 		return
-	var plays := ActionReservation.who_plays(self) if _online_ai_room() else ""
-	if plays != "":   # waiting for that unit, the side would begin under its hand-off (Coordinate)
-		_solo_show_toast(plays)
-		return
 	_solo_ai_busy = true
 	# Community #163: F11 gets the same "NACHTMAHR dreams…" indicator the alternation pump
 	# already shows — and the round plan is primed on its OWN frame so the round-start
@@ -2023,11 +2019,12 @@ func _coordinate_blocks(unit: GameUnit) -> bool:
 func _coordinate_first() -> String:
 	if _solo_target_mode.has("coordinate"):
 		return "Coordinate: choose a friendly unit or decline first"
-	if not _solo_coordinate_hold_active():
+	var named := instance_from_id(_solo_coordinate_hold_id) as GameUnit if CoreActivation.applies(self) and _solo_coordinate_hold_active() else null
+	if named == null or _solo_is_ai_unit(named):   # Manual rules hold nobody, and the computer may have taken that seat since
 		return ""
 	var bearer := instance_from_id(_table_coordinate_bearer_id) as GameUnit   # nobody: an older file does not say who handed on
-	return "Coordinate: %s activates next (or %send the round)" % [(instance_from_id(_solo_coordinate_hold_id) as GameUnit).get_name(),
-			"\"Undo activation\" on %s, or " % bearer.get_name() if bearer != null else ""]
+	return "Coordinate: %s activates next%s" % [named.get_name(),
+			" (or \"Undo activation\" on %s)" % bearer.get_name() if bearer != null and _solo_i_own_unit(bearer) else ""]
 
 
 ## A guest sends one decision instead of a separate activation that would advance the turn.
@@ -2375,12 +2372,15 @@ func solo_begin_second_wind(unit: GameUnit) -> void:
 	await SecondWindPrompt.restart(self, unit)
 
 
-## Is an activation of the player open? Then the turn cannot go over: the core's sentence names the unit.
+## Is an activation open, the player's or a partner's? Then the turn cannot go over: the player reads whose. The computer would wait for the
+## partner's unit and begin under its hand-off (Coordinate), before the unit it names.
 func _solo_activation_open() -> bool:
 	var busy := CoreActivation.open_unit_name(self, null) if CoreActivation.applies(self) else ""
-	if busy == "":
+	var why := ActionReservation.who_plays(self) if _online_ai_room() and _turn_is_host() and not _solo_ai_busy else ""
+	if busy != "":
+		why = str(solo_controller._core_node_ready().check_begin(busy).get("reason", ""))
+	if why == "":
 		return false
-	var why := str(solo_controller._core_node_ready().check_begin(busy).get("reason", ""))
 	_log_rule_event(BattleLog.Category.GENERAL, why)
 	_show_toast(why)
 	return true
