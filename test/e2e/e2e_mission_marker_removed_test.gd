@@ -4,6 +4,8 @@ extends GdUnitTestSuite
 ## Real: the main scene, the mission apply seam, the map editor's own marker list and its button.
 
 const E2EBoot := preload("res://test/e2e/e2e_boot.gd")
+const MarkerFacade := preload("res://test/support/coop_marker_readers_facade.gd")
+const OnlineFacade := preload("res://test/support/coop_online_r2_facade.gd")
 
 var _runner: GdUnitSceneRunner
 var _main: Node
@@ -26,8 +28,8 @@ func after_test() -> void:
 
 
 func test_removing_a_mission_marker_in_the_battle_editor_keeps_the_markers_in_step() -> void:
-	_main._solo_mission_id = "sabotage"
-	_main._solo_apply_mission_if_chosen()
+	MarkerFacade.set_mission_id(_main, "sabotage")
+	OnlineFacade.apply_mission(_main)
 	await E2EBoot.settle(get_tree())
 	var before: Array = SoloController.mission_markers.duplicate(true)
 	assert_int(before.size()).override_failure_message("fixture: the mission placed no metadata").is_greater(1)
@@ -37,7 +39,7 @@ func test_removing_a_mission_marker_in_the_battle_editor_keeps_the_markers_in_st
 	await E2EBoot.settle(get_tree())
 	var ed: Control = _main.map_layout_editor
 	assert_bool(ed.visible).override_failure_message("fixture: the host cannot open the map editor during the battle").is_true()
-	assert_bool(_main._map_editor_opened_locked).override_failure_message("fixture: the editor did not open locked").is_true()
+	assert_bool(ed._grid_locked).override_failure_message("fixture: the editor did not open locked").is_true()
 	assert_bool(ed._objectives_clear_btn.disabled).override_failure_message("fixture: the objectives controls are not reachable").is_false()
 	ed.point_symmetry_enabled = false
 	ed._toggle_objective_at_position(ed.mission_objectives[1])
