@@ -10,7 +10,7 @@ const OPPONENT_KEY := "niemandsland/pending_table_opponent"
 const HARNESS_KEY := "niemandsland/harness_mode"
 const FIXTURE := "res://test/fixtures/setup_opponent/probe_list.json"
 const FILE := "_e2e_setup_opponent_probe.json"
-const CACHE := "user://ai_lists_cache_v36"
+const CACHE := AiLists.CACHE_DIR
 const MAX_FRAMES := 900
 
 var _roots: Array
