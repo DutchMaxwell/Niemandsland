@@ -851,12 +851,12 @@ func _deserialize_map_layout(table_data: Dictionary, table_size: Vector2) -> voi
 	])
 
 
-## Deserialize all objects (async for TTS downloads)
-func _deserialize_objects(objects_data: Array, generation: int = -1, army_table: int = -1) -> int:
+## Deserialize all objects (async for TTS downloads). `wanted` is for an army or a unit that finishes over a broken line: it stops when this says no.
+func _deserialize_objects(objects_data: Array, generation: int = -1, wanted := Callable()) -> int:
 	if not object_manager:
 		return 0
 
-	if army_table >= 0:
+	if wanted.is_valid():
 		_finishing_army = generation
 	var loaded_count = 0
 	var since_yield := 0
@@ -867,9 +867,9 @@ func _deserialize_objects(objects_data: Array, generation: int = -1, army_table:
 		if not obj_data is Dictionary:
 			continue
 
-		if army_table >= 0 and army_table != army_manager.table_generation:
+		if wanted.is_valid() and not wanted.call():
 			break
-		var success = await _deserialize_object(obj_data, generation, army_table)
+		var success = await _deserialize_object(obj_data, generation, wanted)
 		if success:
 			loaded_count += 1
 
@@ -884,7 +884,7 @@ func _deserialize_objects(objects_data: Array, generation: int = -1, army_table:
 
 
 ## Deserialize and spawn a single object (async for TTS downloads)
-func _deserialize_object(data: Dictionary, generation: int = -1, army_table: int = -1) -> bool:
+func _deserialize_object(data: Dictionary, generation: int = -1, wanted := Callable()) -> bool:
 	var obj_type = data.get("type", "")
 	var position = _array_to_vector3(data.get("position", [0, 0, 0]))
 	var rotation = _array_to_vector3(data.get("rotation", [0, 0, 0]))
@@ -930,7 +930,7 @@ func _deserialize_object(data: Dictionary, generation: int = -1, army_table: int
 					await get_tree().process_frame
 				if generation >= 0 and restore_superseded(generation):
 					return false   # overtaken in this very frame: the figure belongs to the table that is gone
-				if army_table >= 0 and army_table != army_manager.table_generation:
+				if wanted.is_valid() and not wanted.call():
 					return false
 				spawned_obj = army_manager.create_model_from_properties(props, model_tough, str(data.get("glb_name", "")))
 				if spawned_obj:

@@ -209,3 +209,28 @@ func test_a_late_round_gives_nothing(late: bool, test_parameters := [[true], [fa
 	await _late(2, "sync_round_advance", [], before if late else _t.net.table_number.stamp())
 	assert_array([_t.main.opr_army_manager.current_round - round_no, foe.casts_current, foe.unit_properties.get("growth_piercing_growth", 0)]) \
 		.is_equal([1, 2, 0] if late else [1, 4, 1])
+
+
+## A unit that a rule made during the battle stands in no army list: it goes with its figures, and the computer does not wait for it. The table whose
+## word sorts names it once, for the others too.
+func test_a_unit_that_a_rule_made_leaves_with_a_sort(seat: String, test_parameters := [["S"], ["O"], ["G"]]) -> void:
+	await _table(seat)
+	var army: OPRArmyManager = _t.main.opr_army_manager
+	var profile: OPRApiClient.OPRUnit = _called("Foe").source_data.duplicate_unit()
+	profile.name = "Mites"
+	var spots: Array = range(profile.size).map(func(i: int) -> Vector3: return Vector3(0.05 * i, 0.0, 0.3))
+	var made: GameUnit = army.create_runtime_unit({"opr_unit": profile}, 2, spots, "spawn")
+	var figures: Array = made.models.map(func(m: ModelInstance) -> Node3D: return m.node)
+	var ruler: SoloController = SoloHarness.controller(_t.main)
+	ruler.mission_reserve_set([made])
+	assert_int(_units().size()).override_failure_message("fixture").is_equal(7)
+	await _press_sort(seat)
+	assert_array(_units().map(func(u: GameUnit) -> String: return u.get_name())).contains_exactly_in_any_order(
+		["Guards", "Captain", "Box", "Riders", "Foe", "Lurker"])
+	assert_array([figures.any(func(n: Variant) -> bool: return is_instance_valid(n)), ruler.ambush_reserve.size(),
+		army.armies[2].units.has(profile) if army.armies.get(2) != null else false]).is_equal([false, 0, false])
+	const LINE := "Sort Table: Mites leaves the table"
+	assert_int(_t.count(LINE)).is_equal(0 if seat == "G" else 1)
+	if seat == "O":
+		assert_int(_t.net.wire.filter(func(f: Dictionary) -> bool: return f.t == "rpc" and f.p.m == "sync_log_event" and f.p.a[1].begins_with(LINE)).size()) \
+			.override_failure_message("the guest does not read it").is_equal(1)
