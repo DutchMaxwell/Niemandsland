@@ -278,7 +278,7 @@ func test_a_load_leaves_the_edited_markers_alone(mission: String, spots: Array, 
 	editor._on_close_pressed()
 	await _runner.simulate_frames(4)
 	var edited: Array = _main.terrain_overlay.get_objectives()
-	assert_int(edited.size()).override_failure_message("fixture: the edit %s" % str(edited)).is_greater_equal(spots.size())
+	assert_int(edited.size()).override_failure_message("fixture: the edit %s" % str(edited)).is_equal(spots.size())
 	_save(SAVE)
 	await _load_again()
 	assert_array(_main.terrain_overlay.get_objectives()).override_failure_message("the saved markers").is_equal(edited)

@@ -5349,6 +5349,20 @@ static func session_open(unit_id: String) -> bool:
 	return _sessions.has(unit_id)
 
 
+## The open activation of `unit` itself, to ask with `is_same` whether it is still the one: a unit that has begun again has another.
+static func session_of(unit: GameUnit) -> Dictionary:
+	return _sessions.get(unit.unit_id, {})
+
+
+## To ask after a wait: whether the activation that `unit` is in now is still the open one. Without one (a table played by hand) its table and its
+## round are asked.
+static func still_acts(main, unit: GameUnit) -> Callable:
+	var began := session_of(unit)
+	var now := func() -> Array: return [main._table_generation, main.opr_army_manager.current_round]
+	var then: Array = now.call()
+	return func() -> bool: return now.call() == then if began.is_empty() else is_same(began, session_of(unit))
+
+
 ## The unit that acts when `unit` does: a joined Hero has no activation of its own (GF / AoF Core Rules v3.6.1 p. 2, Hero), so its
 ## card and its wheel work on the unit's, and that is the only way there once the unit's own models have fallen.
 static func acting(unit: GameUnit) -> GameUnit:

@@ -436,3 +436,29 @@ func test_a_streamed_armys_spells_reach_the_other_table() -> void:
 	assert_object(landed).is_not_null()
 	assert_array(_main.opr_army_manager.get_spells_for_unit(landed)).is_equal(army.spells)
 	assert_array(_main.save_manager.serialize_game_state().get("player_spells", {}).get(2, [])).is_equal(army.spells)
+
+
+## A unit that a rule made at another table, and a Sort Table that came before its message or while it is built here. At its maker's table the sort
+## found it, so here too it has not acted, not moved and not arrived in this round.
+func test_a_unit_that_a_sort_has_overtaken_is_as_new(sort: String, test_parameters := [["before"], ["while it is built"], ["none"]]) -> void:
+	_net.remote_unit_created.connect(_main.get_node("NetworkManager").remote_unit_created.emit)   # main listens there
+	_make_created_unit(2, "Bystanders")
+	var u := _make_created_unit(1, "Split Squad")
+	u.is_activated = true
+	u.unit_properties.merge({"moved_round": 1, "origin": "split", "origin_round": 1})
+	var payload := _net.build_unit_created_payload(u, "split")
+	_forget_unit(u)
+	_net.table_number.take_over(["room", 1])
+	var written: Array = _net.table_number.stamp()
+	if sort == "before":
+		_net.broadcast_sort_table()
+	_net._on_raw_command(1, MPCommand.encode("rpc", 1, {"m": "sync_unit_created", "a": [payload]}, written))
+	if sort == "while it is built":
+		assert_object(_main.opr_army_manager.get_game_unit_by_id(payload["unit"]["unit_id"])).override_failure_message("fixture: built at once").is_null()
+		_main.object_manager.sort_table(false)
+		_net.broadcast_sort_table()
+	await _runner.simulate_frames(20)
+	var built: GameUnit = _main.opr_army_manager.get_game_unit_by_id(payload["unit"]["unit_id"])
+	assert_object(built).override_failure_message("the unit is not here").is_not_null()
+	assert_array([built.is_activated, built.unit_properties.has("moved_round"), built.unit_properties.has("ambush_arrived_round")]) \
+		.is_equal([true, true, true] if sort == "none" else [false, false, false])
