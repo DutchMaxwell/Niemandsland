@@ -420,10 +420,10 @@ func test_a_target_click_during_the_cast_roll_cannot_start_a_volley(timeout := 1
 	var stage: CombatStage = _main.combat_stage
 	stage.force_for_tests = true
 	SoloHarness.cast(_main, seer, BLOODTHIRST, [foe])
-	var on_roll := func() -> bool: return stage._holding and stage._phases.back().title == "Cast roll"
+	var on_roll := func() -> bool: return int(stage._holding) != 0 and stage._phases.back().title == "Cast roll"
 	await _until(func() -> bool: return on_roll.call() or not events.is_empty())
-	assert_bool(stage._holding).is_true()
-	if not stage._holding:
+	assert_bool(int(stage._holding) != 0).is_true()
+	if int(stage._holding) == 0:
 		return
 	assert_str(stage._phases.back().title).is_equal("Cast roll")
 	SoloHarness.fire(_main, seer, foe)

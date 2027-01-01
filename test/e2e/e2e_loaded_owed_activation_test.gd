@@ -239,6 +239,39 @@ func test_the_computer_waits_for_the_second_player(how: String, second_done: boo
 	assert_str(text).override_failure_message("player 2 has a unit on the table:\n" + text).not_contains("Only embarked passengers")
 
 
+## Co-op: the host said yes to the other player's Coordinate, and the file is saved and loaded before that player's next unit acts. The
+## computer waits for that unit and then replies once.
+func test_the_other_players_coordinated_unit_acts_first(fresh: bool, test_parameters := [[false], [true]]) -> void:
+	_t = await SkirmishTable.boot(self, "O")
+	SoloHarness.start(_t.main, [3])
+	_t.seat_guest(20.0)
+	for i in 3:
+		_t.unit("gff", 3, "Foe%d" % i, 1, 12, 20.0, 12.0 * i, BLADE)
+	for i in 2:   # each player has a turn left afterwards: one reply, not the rest of the army
+		_t.unit("gff", 1 + i, "Other%d" % i, 1, 12, -20.0, -12.0 * (i + 1), BLADE)
+	var bearer := _t.unit("gff", 2, "Bearer", 1, 12, -20.0, 0.0, BLADE, ["Coordinate"])
+	bearer.unit_properties["faction_folder"] = "human_defense_force"
+	var friend := _t.unit("gff", 2, "Friend", 1, 12, -20.0, 6.0, BLADE)
+	_t.main.opr_army_manager.current_round = 2
+	_t.net.command_received.emit("coordinate_activation", {"unit": bearer.unit_id, "receiver": friend.unit_id, "round": 2}, 2)
+	await _t.runner.simulate_frames(10)
+	assert_bool(friend.was_activated_via_coordinate()).override_failure_message("fixture: the host says no: %s" % [_t.lines]).is_true()
+	assert_int(_foes_done()).override_failure_message("fixture: %s" % [_t.lines]).is_zero()
+	_stand()
+	assert_int(_t.main.save_manager.save_game(SAVE)).is_equal(OK)
+	if fresh:
+		_t.teardown()
+		_t = await SkirmishTable.boot(self, "O", false)
+		_t.seat_guest(20.0)
+	var said := await _load()
+	await get_tree().create_timer(3.0).timeout
+	assert_int(_foes_done()).override_failure_message("the computer acts first:\n" + "\n".join(_t.lines.slice(said))).is_zero()
+	_t.net._on_raw_command(2, MPCommand.encode("rpc", 1, {"m": "sync_unit_activation", "a": [_unit("Friend").unit_id, true, 2]}, _t.net.table_number.wire()))
+	assert_bool(await _until(func() -> bool: return _foes_done() > 0)).override_failure_message("no reply:\n" + "\n".join(_t.lines.slice(said))).is_true()
+	await get_tree().create_timer(2.0).timeout
+	assert_int(_foes_done()).override_failure_message("one reply:\n" + "\n".join(_t.lines.slice(said))).is_equal(1)
+
+
 ## Coordinate on the computer's side: the file is saved while the unit that was handed the turn acts. After the load that unit acts, once,
 ## and the player's next unit gets its reply.
 func test_the_computers_coordinated_unit_acts_again_once(fresh: bool, test_parameters := [[false], [true]]) -> void:
@@ -490,3 +523,84 @@ func _one_reply_and_no_choice(said: int) -> void:
 	await get_tree().create_timer(3.0).timeout
 	assert_int(_foes_done()).override_failure_message("one reply:\n" + "\n".join(_t.lines.slice(said))).is_equal(1)
 	assert_int(_t.main.opr_army_manager.current_round).is_equal(2)
+
+
+## The rest of round 2 after Mine hands the turn on to Friend: Friend walks, Other acts, the computer answers each and ends the round. `cut`:
+## what comes in between while the player is asked ("asked") or Friend is named ("named"): a save and its load, in this table or in a
+## program started again, or Mine taken back and played again. Returns what the table and the log say at the end.
+func _round_with_a_break(cut: String) -> Dictionary:
+	var mine := await _board(false, ["Coordinate"], "gff")
+	mine.unit_properties["faction_folder"] = "human_defense_force"
+	_t.unit("gff", 1, "Friend", 1, 12, -20.0, 6.0, BLADE)
+	_t.unit("gff", 1, "Other", 1, 12, -20.0, -12.0, BLADE)
+	_t.unit("gff", 2, "Foe2", 1, 12, 20.0, -12.0, BLADE)
+	_stand()
+	await _hands_on()
+	if cut.ends_with("asked"):
+		await _break(cut)
+	assert_bool(await _until(func() -> bool: return SoloHarness.targeting_unit(_t.main) == _unit("Mine"))) \
+		.override_failure_message("%s: nobody is asked: %s" % [cut, _t.lines]).is_true()
+	await _t.prepare_pick(_unit("Friend"))
+	assert_bool(await SoloHarness.click_target(_t.main, _unit("Friend"))).is_true()
+	if cut.ends_with("named"):
+		await _break(cut)
+		if cut.begins_with("taken back"):
+			await _until(func() -> bool: return SoloHarness.targeting_unit(_t.main) == _unit("Mine"))
+			await _t.prepare_pick(_unit("Friend"))
+			assert_bool(await SoloHarness.click_target(_t.main, _unit("Friend"))).is_true()
+	assert_bool(_unit("Friend").was_activated_via_coordinate()).is_true()
+	assert_int(_foes_done()).override_failure_message("%s: the computer acts first: %s" % [cut, _t.lines]).is_zero()
+	_t.main.seed_tray_rng(23)   # a file holds no dice: from here on the same ones fall
+	SoloHarness.instant(_t.main)
+	var said := _t.lines.size()
+	assert_bool(await _t.start(_unit("Friend"))).override_failure_message("%s: %s" % [cut, _t.lines]).is_true()
+	await _t.walk(_unit("Friend"), 4.0, 0.0, CoreActivation.CAP_ADVANCE)
+	(func() -> void: await _t.end(_unit("Friend"))).call()
+	assert_bool(await _until(func() -> bool: return _foes_done() == 1)).override_failure_message("%s: no reply: %s" % [cut, _t.lines]).is_true()
+	await get_tree().create_timer(1.0).timeout
+	assert_int(_foes_done()).override_failure_message("%s: one reply: %s" % [cut, _t.lines]).is_equal(1)
+	assert_bool(await _t.start(_unit("Other"))).override_failure_message("%s: %s" % [cut, _t.lines]).is_true()
+	(func() -> void: await _t.end(_unit("Other"))).call()
+	assert_bool(await _until(func() -> bool: return _t.main.opr_army_manager.current_round == 3)) \
+		.override_failure_message("%s: the round never ends: %s" % [cut, _t.lines]).is_true()
+	await get_tree().create_timer(1.5).timeout
+	var units: Array = _t.main.opr_army_manager.get_all_game_units()
+	units.sort_custom(func(a: GameUnit, b: GameUnit) -> bool: return a.get_name() < b.get_name())
+	var end := {"units": units.map(func(u: GameUnit) -> Array: return [u.get_name(), CoreActivation.rows([u])[0].slice(1),
+			u.was_activated_via_coordinate()]), "owed": int(_t.main.opr_army_manager.rule_state["pending_replies"]),
+			"hold": SoloHarness.coordinate_hold(_t.main), "log": _t.lines.slice(said)}
+	_t.teardown()
+	_t = null
+	return end
+
+
+func _hands_on() -> void:
+	SoloHarness.instant(_t.main, false)   # an instant table lets the hand-off go unused
+	assert_bool(await _t.start(_unit("Mine"))).override_failure_message(str(_t.lines)).is_true()
+	(func() -> void: await _t.end(_unit("Mine"))).call()
+	assert_bool(await _until(func() -> bool: return SoloHarness.targeting_unit(_t.main) == _unit("Mine"))) \
+		.override_failure_message("no offer: %s" % [_t.lines]).is_true()
+
+
+func _break(cut: String) -> void:
+	if cut.begins_with("taken back"):
+		_t.main.radial_menu_controller.card_toggle_activation(_unit("Mine"))
+		await _t.runner.simulate_frames(5)
+		assert_bool(_unit("Mine").is_activated).is_false()
+		await _hands_on()
+		return
+	assert_int(_t.main.save_manager.save_game(SAVE)).is_equal(OK)
+	await _load(cut.begins_with("started again"), false)
+	await _t.runner.simulate_frames(4)
+
+
+## A break between the hand-off and the chosen unit changes nothing: every unit, what the computer owes and every line of the log are at the
+## end of the round what they are without it. "": the same round played twice without a break, so that a difference is the break's.
+func test_a_hand_off_with_a_break_ends_the_same(cut: String, test_parameters := [[""], ["loaded asked"], ["loaded named"],
+		["started again asked"], ["started again named"], ["taken back asked"], ["taken back named"]]) -> void:
+	var whole := await _round_with_a_break("")
+	var broken := await _round_with_a_break(cut)
+	assert_int(whole.log.size()).override_failure_message("fixture: nothing happened").is_greater(4)
+	for part: String in whole:
+		assert_array([broken[part]]).override_failure_message("%s, %s:\n%s\nwithout a break:\n%s" % [cut, part, broken[part], whole[part]]) \
+			.is_equal([whole[part]])

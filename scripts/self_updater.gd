@@ -31,6 +31,7 @@ const USER_AGENT: String = "Niemandsland-SelfUpdater"
 
 var _http: HTTPRequest = null
 var _zip_path: String = ""
+static var _menu_was_there := false
 
 # ===== Public API =====
 
@@ -211,6 +212,26 @@ static func windows_helper_script(extracted_abs: String, exe: String) -> String:
 ## cmd.exe's native separator: Godot hands out forward-slash paths on Windows too.
 static func _win_path(path: String) -> String:
 	return path.replace("/", "\\")
+
+
+# ===== What an update has left =====
+
+## What the record of an update is kept for: on a Mac the app around the program.
+static func place_of(exe: String) -> String:
+	var app := exe.get_base_dir().get_base_dir().get_base_dir()
+	return app if app.ends_with(".app") else exe
+
+
+## Once in a game's life, when its menu is there: looks at what an earlier update has left, unless the copy that installs it is still there.
+static func menu_is_there(exe: String, version: String) -> void:
+	if _menu_was_there:
+		return
+	_menu_was_there = true
+	var record := UpdateRecord.new(place_of(exe))
+	if record.state().is_empty() or not UpdateRecord.take_lock():   # without an update no port is opened
+		return
+	InstallSwap.new(record).look(version)
+	UpdateRecord.free_lock()
 
 
 # ===== Helpers =====

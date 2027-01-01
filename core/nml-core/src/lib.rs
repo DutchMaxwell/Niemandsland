@@ -63,6 +63,7 @@ pub mod rows;
 pub mod rules;
 pub mod safe_memo;
 pub mod score;
+pub mod shot_refusal;
 pub mod sight;
 pub mod sim;
 pub mod spell;
@@ -73,6 +74,8 @@ pub mod state;
 mod strike_back_pick;
 pub mod terrain;
 pub mod tokens;
+#[cfg(test)]
+mod tests;
 pub mod unit;
 
 /// `BattleSim.IN2M` — battle_sim.gd:11. Table units are metres, the book is inches.

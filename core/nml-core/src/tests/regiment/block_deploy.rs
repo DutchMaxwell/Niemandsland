@@ -366,3 +366,173 @@ fn the_finish_asks_a_turned_block_base_as_it_stands() {
     assert_eq!(out_of_zone(0.050), 0, "flush on the edge");
     assert_eq!(out_of_zone(0.048), 1, "2 mm over it");
 }
+
+/// A drawn zone with a notch in its front edge, 6" wide and 3" deep, as catalogue polygons are written (inches).
+const NOTCHED: [[i64; 2]; 7] = [[-36, -24], [36, -24], [36, -12], [3, -12], [0, -15], [-3, -12], [-36, -12]];
+
+/// Re-Deployment asks the drawn zone as the finish does: toward the marker in the middle the block and its Hero stay out of
+/// the notch. RED: only the zone's rectangle was scanned, and the block was set across the notch.
+#[test]
+fn a_block_that_re_deploys_asks_the_drawn_zone() {
+    use crate::deployment::{redeployment_pass_from, SideDeploy};
+    let hero = [0.050, 0.050];
+    let mut s = regiment(5, &[hero], &SEED_ZONE);
+    let base = |mm: i64, n: usize| ModelShape { is_oval: false, w_mm: mm, d_mm: mm, tough: 1, n };
+    s.model_shapes = vec![base(25, 5), base(50, 1)];
+    (s.re_deploy, s.shapes) = (true, vec![Zone::Poly(NOTCHED.to_vec())]);
+    let start = (-0.750, -0.4572);
+    let put = Placement { key: s.key.clone(), spot: start, models: s.block.as_ref().unwrap().models.iter().map(|m| (start.0 + m.0, start.1 + m.1)).collect(), ..Placement::default() };
+    let mut side = SideDeploy { placements: vec![put], ..SideDeploy::default() };
+    let shapes = s.shapes.clone();
+    let out = redeployment_pass_from(&[s], &[], &mut side, &mut SideDeploy::default(), &SEED_ZONE, &SEED_ZONE, &[(0.0, 0.0)], &Terrain::default(), 0, NOW);
+    assert!(!out.re_placed.is_empty(), "the block moves toward the marker: {out:?}");
+    for b in bases(&side.placements[0], 5, &[hero], across_yaw(&SEED_ZONE)) {
+        assert!(base_in_zones(&shapes, (b.c[0], b.c[1]), (b.he[0], b.he[1]), b.yaw), "a base stands over the notch: {:?}", b.c);
+    }
+}
+
+/// When no spot the search finds is one the block may stand on, it stays, and the log says so.
+#[test]
+fn a_block_with_no_spot_to_re_deploy_to_stays_and_says_so() {
+    use crate::deployment::{redeployment_pass_from, SideDeploy};
+    let mut s = wide(1, 1, &[], &SEED_ZONE);
+    (s.re_deploy, s.shapes) = (true, vec![Zone::Poly(vec![[30, -24], [31, -24], [31, -23]])]);
+    let start = (-0.750, -0.4572);
+    let put = Placement { key: s.key.clone(), spot: start, models: vec![start], ..Placement::default() };
+    let mut side = SideDeploy { placements: vec![put], ..SideDeploy::default() };
+    let out = redeployment_pass_from(&[s], &[], &mut side, &mut SideDeploy::default(), &SEED_ZONE, &SEED_ZONE, &[(0.0, 0.0)], &Terrain::default(), 0, NOW);
+    assert!(out.re_placed.is_empty() && side.placements[0].spot == start, "{out:?}");
+    assert_eq!(out.events.iter().filter(|e| e.chosen == "stays where it is").count(), 1, "{:?}", out.events);
+}
+
+/// A block of ten 25 x 50 mm bases with Vanguard, deployed on a free table.
+fn vanguard_block() -> UnitSpec {
+    let mut s = wide(10, 5, &[], &SEED_ZONE);
+    (s.vanguard, s.place_in_m, s.block) = (true, Some(9.0 * INCH_M), Some(block_spec([0.025, 0.050], 10, &[], 5, 0.0)));
+    s.model_shapes = vec![ModelShape { is_oval: false, w_mm: 25, d_mm: 50, tough: 1, n: 10 }];
+    s.base_r_m = deploy_base_radius_of(&s);
+    s
+}
+
+/// An opposing Vanguard unit counts for no 9" gap, but the moved block still stands an inch off it. RED: it was on nobody's
+/// list, and the block moved onto it on the marker.
+#[test]
+fn a_vanguard_block_is_not_moved_onto_an_opposing_vanguard_unit() {
+    use crate::deployment::{deploy_turn_for_enemies, DeployEnemyBase};
+    let s = vanguard_block();
+    let turn = |enemies: &[DeployEnemyBase]| {
+        deploy_turn_for_enemies(&s, 2, &SEED_ZONE, None, None, &mut Vec::new(), &[], enemies, &[(0.0, -0.2)], &seed_board(Vec::new(), Vec::new()), NOW).0
+    };
+    let free = turn(&[]);
+    assert!(free.vanguard_pushed, "on a free table the block moves: {:?}", free.spot);
+    let enemy: Vec<DeployEnemyBase> = free.models.iter().map(|&pos| DeployEnemyBase { base: Occupied { pos, radius: 0.0125 }, scout: false, vanguard: true }).collect();
+    let moved = turn(&enemy);
+    for b in moved.models.iter().map(|m| Obb { c: [m.0, m.1], he: [0.0125, 0.025], yaw: 0.0, kind: crate::terrain::NONE, slabs: Vec::new() }) {
+        for e in &enemy {
+            let o = Obb { c: [e.base.pos.0, e.base.pos.1], he: [e.base.radius; 2], yaw: 0.0, kind: crate::terrain::NONE, slabs: Vec::new() };
+            assert!(obb_gap_m(&b, &o) >= INCH_M - 1e-6, "{:?} is {:.2}\" from an opposing Vanguard base", moved.spot, obb_gap_m(&b, &o) / INCH_M);
+        }
+    }
+}
+
+/// A wall a millimetre long lies between two of the search's samples: the moved block does not stand on it. RED: the samples
+/// missed it.
+#[test]
+fn a_vanguard_block_is_not_moved_onto_a_wall_shorter_than_the_samples() {
+    let mut s = vanguard_block();
+    (s.model_count, s.block) = (1, Some(block_spec([0.100, 0.150], 1, &[], 1, 0.0)));
+    s.model_shapes = vec![ModelShape { is_oval: false, w_mm: 100, d_mm: 150, tough: 1, n: 1 }];
+    s.base_r_m = deploy_base_radius_of(&s);
+    let turn = |board: &Terrain| {
+        let mut occupied = Vec::new();
+        deploy_turn(&s, 2, &SEED_ZONE, None, None, &mut occupied, &[], &[], &[(0.0, -0.2)], board, NOW).0
+    };
+    let free = turn(&seed_board(Vec::new(), Vec::new()));
+    assert!(free.vanguard_pushed, "on a free table the block moves: {:?}", free.spot);
+    let m = free.models[0];
+    let wall = [[m.0 + 0.015, m.1 + 0.015], [m.0 + 0.016, m.1 + 0.015]];
+    let moved = turn(&seed_board(Vec::new(), vec![wall]));
+    let hit = moved.models.iter().any(|m| {
+        let p = (wall[0][0] + 0.0005 - m.0, wall[0][1] - m.1);
+        p.0.abs() < 0.050 && p.1.abs() < 0.075
+    });
+    assert!(!hit, "the block at {:?} stands on the wall", moved.spot);
+}
+
+/// An all-Scout side has no side zone but the whole table: each block is asked of the rectangle it was deployed under, its
+/// band. RED: it was set beside the marker, past its band, where the finish leaves it out of zone.
+#[test]
+fn a_scout_block_re_deploys_inside_its_own_band() {
+    use crate::deployment::{redeployment_pass_from, SideDeploy};
+    let band = Rect { pos: (-0.9144, -0.6096), size: (1.8288, 0.5334) };
+    let mut s = regiment(5, &[], &SEED_ZONE);
+    (s.re_deploy, s.scout, s.zone) = (true, true, Some(band));
+    let start = (-0.750, -0.4572);
+    let put = Placement { key: s.key.clone(), spot: start, models: vec![start; 5], ..Placement::default() };
+    let mut side = SideDeploy { placements: vec![put], ..SideDeploy::default() };
+    let table = Rect { pos: (-0.9144, -0.6096), size: (1.8288, 1.2192) };
+    let out = redeployment_pass_from(&[s], &[], &mut side, &mut SideDeploy::default(), &table, &table, &[(0.0, 0.0)], &Terrain::default(), 0, NOW);
+    assert!(!out.re_placed.is_empty(), "the block moves toward the marker: {out:?}");
+    for b in bases(&side.placements[0], 5, &[], across_yaw(&SEED_ZONE)) {
+        assert!(inside(&b, &band), "a base stands outside the band: {:?}", b.c);
+    }
+}
+
+/// Spots worth the move that are all taken never reach the judge: the log still says the block stays. A unit with nothing to
+/// gain anywhere gets no line.
+#[test]
+fn a_block_whose_spots_are_all_taken_stays_and_says_so() {
+    use crate::deployment::{redeployment_pass_from, SideDeploy};
+    let mut s = wide(1, 1, &[], &SEED_ZONE);
+    s.re_deploy = true;
+    let crowd = UnitSpec { key: "Crowd".into(), model_count: 100_000, ..UnitSpec::default() };
+    let pass = |start: (f64, f64)| {
+        let put = Placement { key: s.key.clone(), spot: start, models: vec![start], ..Placement::default() };
+        let mut side = SideDeploy { placements: vec![put], ..SideDeploy::default() };
+        let all_over = Placement { key: "Crowd".into(), spot: (0.0, -0.4572), ..Placement::default() };
+        let mut far = SideDeploy { placements: vec![all_over], ..SideDeploy::default() };
+        redeployment_pass_from(std::slice::from_ref(&s), std::slice::from_ref(&crowd), &mut side, &mut far, &SEED_ZONE, &SEED_ZONE, &[(0.0, -0.4572)], &Terrain::default(), 0, NOW)
+    };
+    let out = pass((-0.750, -0.4572));
+    assert!(out.re_placed.is_empty(), "{out:?}");
+    assert_eq!(out.events.iter().filter(|e| e.chosen == "stays where it is").count(), 1, "{:?}", out.events);
+    assert!(pass((0.0, -0.4572)).events.is_empty(), "a unit on the marker has nothing to gain");
+}
+
+/// Better spots that are all taken by its own side never reach the judge: the log still says the Vanguard block stays. RED:
+/// no line.
+#[test]
+fn a_vanguard_block_whose_better_spots_are_taken_says_it_stays() {
+    let s = vanguard_block();
+    let turn = |friends: &[Occupied]| {
+        let mut occupied = friends.to_vec();
+        deploy_turn(&s, 2, &SEED_ZONE, None, None, &mut occupied, &[], &[], &[(0.0, 0.0)], &seed_board(Vec::new(), Vec::new()), NOW)
+    };
+    let (free, _) = turn(&[]);
+    assert!(free.vanguard_pushed, "on a free table the block moves: {:?}", free.spot);
+    // one disc over the whole table: no spot is free, so none reaches the judge
+    let (held, events) = turn(&[Occupied { pos: (0.0, 0.0), radius: 5.0 }]);
+    assert!(!held.vanguard_pushed, "{:?}", held.spot);
+    assert_eq!(events.iter().filter(|e| e.chosen == "stays where it is").count(), 1, "{events:?}");
+}
+
+/// The judge reads the block as its tray lands: in the yaw it deploys with, not the facing it had before. RED: 25 x 50 mm
+/// bases turned a quarter were judged 12.5 mm too narrow towards the neighbour.
+#[test]
+fn a_turned_vanguard_block_keeps_its_inch_with_its_bases_as_they_land() {
+    use crate::deployment::{deploy_turn_for_enemies, DeployEnemyBase};
+    let mut s = vanguard_block();
+    s.block = Some(block_spec([0.025, 0.050], 10, &[], 5, std::f64::consts::FRAC_PI_2));
+    let turn = |enemies: &[DeployEnemyBase]| {
+        deploy_turn_for_enemies(&s, 2, &SEED_ZONE, None, None, &mut Vec::new(), &[], enemies, &[(0.0, -0.2)], &seed_board(Vec::new(), Vec::new()), NOW).0
+    };
+    let free = turn(&[]);
+    let right = free.models.iter().copied().fold(free.models[0], |a, b| if b.0 > a.0 { b } else { a });
+    let enemy = DeployEnemyBase { base: Occupied { pos: (right.0 + 0.06, right.1), radius: 0.0125 }, scout: false, vanguard: true };
+    let moved = turn(&[enemy]);
+    let o = Obb { c: [enemy.base.pos.0, enemy.base.pos.1], he: [enemy.base.radius; 2], yaw: 0.0, kind: crate::terrain::NONE, slabs: Vec::new() };
+    for m in &moved.models {
+        let b = Obb { c: [m.0, m.1], he: [0.0125, 0.025], yaw: std::f64::consts::FRAC_PI_2, kind: crate::terrain::NONE, slabs: Vec::new() };
+        assert!(obb_gap_m(&b, &o) >= INCH_M - 1e-6, "{:?} is {:.2}\" from an opposing base", moved.spot, obb_gap_m(&b, &o) / INCH_M);
+    }
+}

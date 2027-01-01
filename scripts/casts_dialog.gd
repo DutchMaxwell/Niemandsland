@@ -82,7 +82,7 @@ func _populate_spells() -> void:
 		_spells_label.minimum_size_changed.connect(_fit_spells)
 		_spells_scroll = ScrollContainer.new()
 		_spells_scroll.name = "Spells"
-		_spells_scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+		HouseStyle.scroll_down(_spells_scroll)
 		_spells_scroll.add_child(_spells_label)
 		vbox.add_child(_spells_scroll)
 		vbox.move_child(_spells_scroll, per_round_label.get_index() + 1)

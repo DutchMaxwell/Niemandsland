@@ -83,7 +83,7 @@ func test_the_host_waits_for_the_guest_who_places() -> void:
 	Reserve.start_round(_t.main, 1)
 	await _t.runner.simulate_frames(4)
 	await _refused(_mine, 2)
-	_t.net.command_received.emit("ambush_turn_done", {"slot": 2}, GUEST)
+	_t.net.command_received.emit("ambush_turn_done", {"slot": 2, "ask": Reserve.newest_ask(_t.main)}, GUEST)
 	await get_tree().create_timer(0.3).timeout
 	assert_bool(await _t.start(_mine)).is_true()
 
@@ -286,7 +286,7 @@ func test_ambush_hands_the_round_to_its_opener(
 			await get_tree().create_timer(0.5).timeout
 		"reply":
 			if owner == 2:
-				_t.net.command_received.emit("ambush_turn_done", {"slot": 2}, GUEST)
+				_t.net.command_received.emit("ambush_turn_done", {"slot": 2, "ask": Reserve.newest_ask(_t.main)}, GUEST)
 	if owner == 1:
 		await _t.runner.simulate_frames(4)
 		assert_bool(Reserve.prompt_open(_t.main)).is_true()
@@ -330,7 +330,7 @@ func test_host_loses_the_link_while_waiting_for_the_opener(
 		return frame.t == "request_ambush_turn" and frame.to == GUEST)).is_true()
 	assert_bool(CoreActivation.result_pending(_t.main)).is_true()
 	if answered:   # A reply just before the disconnect must still count.
-		_t.net.command_received.emit("ambush_turn_done", {"slot": 2}, GUEST)
+		_t.net.command_received.emit("ambush_turn_done", {"slot": 2, "ask": Reserve.newest_ask(_t.main)}, GUEST)
 	_t.net.active = false
 	_t.net.is_host = false
 	RoundHarness.network_disconnected(_t.main)
@@ -437,7 +437,7 @@ func test_cast_waits_for_the_guest_to_place() -> void:
 	await _t.runner.simulate_frames(4)
 	assert_bool(_cast(seer)).is_false()
 	assert_bool(_t.toast_shows("P2 is still placing") or _t.toast_text().contains("P2 is still placing")).is_true()
-	_t.net.command_received.emit("ambush_turn_done", {"slot": 2}, GUEST)
+	_t.net.command_received.emit("ambush_turn_done", {"slot": 2, "ask": Reserve.newest_ask(_t.main)}, GUEST)
 	await get_tree().create_timer(0.3).timeout
 	assert_bool(await _t.start(seer)).is_true()
 	assert_bool(_cast(seer)).override_failure_message("\n".join(_t.lines) + _t.toast_text()).is_true()

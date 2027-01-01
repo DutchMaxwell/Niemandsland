@@ -409,7 +409,7 @@ static func _caption(box: Container, text: String) -> Label:
 static func _list(box: VBoxContainer) -> VBoxContainer:
 	var scroll = ScrollContainer.new()
 	scroll.custom_minimum_size = Vector2(0, 90)
-	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	HouseStyle.scroll_down(scroll)
 	box.add_child(scroll)
 	var list = VBoxContainer.new()
 	list.size_flags_horizontal = Control.SIZE_EXPAND_FILL

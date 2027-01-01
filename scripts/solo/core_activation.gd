@@ -7608,6 +7608,11 @@ static func land_move(sc: SoloController, unit: GameUnit, r: Dictionary, band_in
 			sc.last_move_block = {"unit": unit, "starts": starts, "before": (reg.tray as RegimentTray).core_pose(), "pose": r.pose}
 	sc.last_core_snap_in = 0.0
 	sc.last_charge_close_in = int(r.get("close_in", 0))
+	sc.last_move_budget_in = 0.0
+	sc.last_move_climb_in = 0.0
+	sc.last_dangerous_dice = 0
+	sc.last_dangerous_unstable_unit = null
+	sc.last_move_toll_note = ""
 	var n: Dictionary = r["notes"]
 	if not bool(r["moved"]):   # no placement or crossing test; a block may still have turned on the spot
 		if r.has("pose") and sc._preview_depth == 0:
@@ -9539,7 +9544,7 @@ static func wins(_main, unit_id: String, round_no: int) -> bool:
 ## Step 52 (O10, O13 (b)): another table reported a mismatch on an activation THIS table ran, with its rows. Push exactly
 ## what differs through today's paths - a wound frame per model whose wounds or life differ, one move and one rotation
 ## batch of the living models more than 1 mm off, a regiment's width when its frontage differs and its tray pose when
-## the yaw or frontage differs (or a member moved), the Shaken marker when it differs, and the activation flag as a
+## the yaw or frontage differs (or a member moved or was lost), the Shaken marker when it differs, and the activation flag as a
 ## correction (never the activation fact, which the room's turn gate would take for a new activation), the joins first - then the
 ## O15 (5) line and ONE re-check (retry 1), all to the reporter alone. A table that does not win does nothing: it waits for the push.
 static func on_mismatch(main, payload: Dictionary, from_peer: int) -> void:
@@ -9585,6 +9590,7 @@ static func _correct_activation(main, actor: GameUnit, payload: Dictionary, from
 			var tr := _model_row(their[3], int(mr[0]))
 			if tr.is_empty() or mr.slice(1, 3) != tr.slice(1, 3):
 				nm.broadcast_model_wounds(m)
+				poses = true   # who hears of a loss closes the ranks of the block: the places as they stand here follow
 			if mr[3] != null and not near(mr[3], null if tr.is_empty() else tr[3]) and m.node.has_meta("network_id"):
 				moves.append_array([int(m.node.get_meta("network_id")), m.node.global_position.x,
 					m.node.global_position.y, m.node.global_position.z])

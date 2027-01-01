@@ -126,6 +126,45 @@ func test_destructible_markers_and_demolition_vp_resolve_through_core(timeout :=
 	await E2EBoot.settle(get_tree())
 
 
+## The core counts two sides. On a co-op table side 2 is the computer and seat 2 a person: every line of the round end names the
+## side that holds or scores. On a table without co-op the sides are the two players, letter for letter as before.
+func test_the_round_end_names_the_side_and_not_a_seat(
+	coop: bool, person: int, computer: int, ours: String, theirs: String,
+	test_parameters := [
+		[true, 2, 3, "your side", "NACHTMAHR"],
+		[false, 1, 2, "P1", "P2"],
+	]
+) -> void:
+	_main.solo_coop_table = coop
+	_main.solo_ai_slots = {computer: true}
+	_main.solo_controller.ai_slot = computer
+	assert_bool(_main.is_coop_table()).is_equal(coop)
+	SoloController.mission_reset("round_vp", {"mode": "demolition"}, [
+		{"owned_by": 1, "destructible": true, "destroyed": false},
+		{"owned_by": 2, "destructible": true, "destroyed": false},
+	])
+	_main.terrain_overlay.update_objectives([Vector3(-20.0 * IN2M, 0, 0), Vector3(0, 0, 0)], [1, 2])
+	ParityTable._make_unit(_main, SIDE.merged({"player": person, "name": "Sapper", "x_in": 0.0}, true), RIFLE)
+	ParityTable._make_unit(_main, SIDE.merged({"player": computer, "name": "Raider", "x_in": -20.0}, true), RIFLE)
+	var lines: Array = []
+	var on_entry := func(e: Dictionary) -> void: lines.append(str(e["text"]))
+	_main.battle_log.entry_added.connect(on_entry)
+	var h: int = RoundHarness.core_round_end(_main)
+	_main.battle_log.entry_added.disconnect(on_entry)
+	assert_int(h).override_failure_message("the core refused the round end").is_not_equal(0)
+	RoundHarness.release_core_handle(_main, h)
+	_main.solo_coop_table = false
+	assert_array(_main.terrain_overlay.get_objective_owners()).is_equal([2, 1])
+	assert_array(lines).is_equal([
+		"Objective 1 seized by %s" % theirs,
+		"Objective 2 seized by %s" % ours,
+		"Mission marker of %s DESTROYED by %s (round 1)" % [ours, theirs],
+		"Mission marker of %s DESTROYED by %s (round 1)" % [theirs, ours],
+		"Mission VP after round 1: %s %d — %s %d" % [ours, SoloController.mission_vp[0], theirs, SoloController.mission_vp[1]],
+	])
+	await E2EBoot.settle(get_tree())
+
+
 func test_end_verdict_and_winner_side_route_through_core_for_all_modes(timeout := 120000) -> void:
 	# Role mission `extract`: attacker P1 carries relic within 6" of edge -> core header initializes & returns p1.
 	SoloController.mission_reset("extract", {}, [{"carry": true, "carried_by": ""}])

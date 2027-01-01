@@ -308,7 +308,7 @@ func _stack_if_a_label_does_not_fit() -> void:
 		return
 	var scroll := ScrollContainer.new()
 	scroll.name = "Choices"
-	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	HouseStyle.scroll_down(scroll)
 	scroll.follow_focus = true
 	_list = VBoxContainer.new()
 	_list.size_flags_horizontal = Control.SIZE_EXPAND_FILL

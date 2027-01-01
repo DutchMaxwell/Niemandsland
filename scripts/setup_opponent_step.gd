@@ -50,7 +50,7 @@ func setup(opponent: SetupOpponent, values: Array) -> void:
 	_opponent = opponent
 	theme = HouseStyle.menu_theme()
 	_body_scroll = ScrollContainer.new()   # menu/ui-scale-fit: a window too short for the page scrolls it (as the layout page)
-	_body_scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	HouseStyle.scroll_down(_body_scroll)
 	_body_scroll.follow_focus = true
 	add_child(_body_scroll)
 	_body = Control.new()
