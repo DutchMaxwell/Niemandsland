@@ -323,8 +323,12 @@ func _wait_node_near(node: Node3D, target_world: Vector3, max_ms := 1500) -> voi
 
 func _drag_model_to(room: Dictionary, acting: Node, node: Node3D, target_world: Vector3) -> bool:
 	var mid := (node.global_position + target_world) * 0.5
+	var pivot: Node = acting.get_node_or_null("CameraPivot")
+	if pivot != null:
+		pivot.set_process(false)
 	var cam := Facade.focus_table_for_input(acting, room["mains"], mid)
 	await E2EBoot.settle(get_tree(), 2)
+	cam = Facade.focus_table_for_input(acting, room["mains"], mid)
 	var vp := acting.get_viewport()
 	var p0 := cam.unproject_position(node.global_position + Vector3(0.0, 0.04, 0.0))
 	var p1 := cam.unproject_position(target_world)
@@ -333,12 +337,16 @@ func _drag_model_to(room: Dictionary, acting: Node, node: Node3D, target_world: 
 	if not Facade.is_dragging(acting):
 		E2EBoot.click_canvas(vp, p0, false)
 		await E2EBoot.settle(get_tree(), 2)
+		if pivot != null:
+			pivot.set_process(true)
 		return false
 	E2EBoot.motion_canvas(vp, p1, p1 - p0, MOUSE_BUTTON_MASK_LEFT)
 	await _wait_node_near(node, target_world)
 	await E2EBoot.settle(get_tree(), 2)
 	E2EBoot.click_canvas(vp, p1, false)
 	await E2EBoot.settle(get_tree(), 3)
+	if pivot != null:
+		pivot.set_process(true)
 	return true
 
 
@@ -545,7 +553,9 @@ func test_token_rejoin_mid_host_drag_cancels_drag_and_partner_drop_plus_press_fi
 		"returned partner must be able to drag and release their own model").is_true()
 	await _wait_node_near(h_node, partner_drop)
 	await E2EBoot.settle(get_tree(), 4)
-	assert_float(Vector2(h_node.global_position.x - partner_drop.x, h_node.global_position.z - partner_drop.z).length()).is_less(0.05)
+	var gcam := gmain.get_viewport().get_camera_3d()
+	assert_float(Vector2(h_node.global_position.x - partner_drop.x, h_node.global_position.z - partner_drop.z).length()).override_failure_message(
+		"h=%s g=%s cam=%s rot=%s" % [str(h_node.global_position), str(g_rejoined_node.global_position), str(gcam.global_position if gcam else Vector3.ZERO), str(gcam.global_rotation_degrees if gcam else Vector3.ZERO)]).is_less(0.05)
 
 	# Returned partner presses their deployment panel button (Done / Unit placed) and host finishes too -> PLAYING.
 	var gbtn := Facade.deploy_panel_btn2(gmain) if Facade.deploy_panel_btn2(gmain) != null and Facade.deploy_panel_btn2(gmain).visible else Facade.deploy_panel_btn1(gmain)
