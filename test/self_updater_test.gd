@@ -6,6 +6,27 @@ extends GdUnitTestSuite
 const TMP := "user://_selfupdater_test"
 
 
+## Keeps what lies on the disk before the first change of a name and after every one.
+class Watched extends InstallSwap:
+	var stops: Array[Dictionary] = []
+
+	func _rename(from: String, to: String) -> Error:
+		if stops.is_empty():
+			_keep()
+		var error := super(from, to)
+		_keep()
+		return error
+
+	func _keep() -> void:
+		var stop := {_record._path(_record.state()): FileAccess.get_file_as_string(_record._path(_record.state()))}
+		for folder: String in ["", "new", "old"]:
+			var at := _folder().path_join(folder) if not folder.is_empty() else _folder()
+			for path: String in [at] if not folder.is_empty() else [at, _record.home.get_base_dir()]:
+				for file in DirAccess.get_files_at(path):
+					stop[path.path_join(file)] = FileAccess.get_file_as_string(path.path_join(file))
+		stops.append(stop)
+
+
 func before_test() -> void:
 	var server := TCPServer.new()
 	server.listen(0, "127.0.0.1")
@@ -15,7 +36,8 @@ func before_test() -> void:
 
 func after_test() -> void:
 	UpdateRecord.free_lock()
-	UpdateRecord.new("/nowhere/table").close()
+	for exe: String in ["/nowhere/table", ProjectSettings.globalize_path(TMP.path_join("game/table"))]:
+		UpdateRecord.new(exe).close()
 	var u := SelfUpdater.new()
 	u._rmrf(ProjectSettings.globalize_path(TMP))
 	u.free()
@@ -110,6 +132,7 @@ func _make_linux_zip() -> String:
 
 
 func _write(path: String, text: String) -> void:
+	DirAccess.make_dir_recursive_absolute(path.get_base_dir())
 	var fa := FileAccess.open(path, FileAccess.WRITE)
 	fa.store_string(text)
 	fa.close()
@@ -121,32 +144,119 @@ func test_a_start_looks_once_and_not_while_another_copy_installs() -> void:
 	var record := UpdateRecord.new(exe)
 	assert_bool(record.begin("1.0", {exe: {"new": {"": "1"}, "old": {}}})).is_true()   # its folder is gone, so a look closes it
 	var other := _lock_of_another_program()
-	_comes_up(exe, "1.1")
+	assert_bool(_comes_up(exe, "1.1")).is_true()
 	other.stop()
 	assert_str(record.state()).is_equal(UpdateRecord.OPEN)
-	SelfUpdater.menu_is_there(exe, "1.1")   # the same game comes back to its menu
+	assert_bool(SelfUpdater.menu_is_there(exe, "1.1")).is_true()   # the same game comes back to its menu
 	assert_str(record.state()).is_equal(UpdateRecord.OPEN)
-	UpdateRecord.free_lock()
-	_comes_up(exe, "1.1")
-	assert_bool(UpdateRecord._lock.is_listening()).is_false()
+	assert_bool(_starts_later(exe, "1.1")).is_true()
 	assert_str(record.state()).is_empty()
+
+
+# The game that waited is killed at any moment while names change, on the way there or on the way back. Then the player starts the game: every file is
+# one version, and after a mix the whole game is started once more, but only once. Without its program or its data nothing starts.
+func test_a_game_closed_between_two_names_is_whole_after_the_next_start(given_up: bool, test_parameters := [[false], [true]]) -> void:
+	var exe := _small_game()
+	var old := FileAccess.get_file_as_string(exe)
+	var ran := ProjectSettings.globalize_path(TMP.path_join("ran"))
+	var ends := []
+	for stop: Dictionary in _all_stops(exe, given_up):
+		_go_back_to(stop, exe)
+		DirAccess.remove_absolute(ran)
+		if not stop.has(exe) or not stop.has(exe + ".pck"):
+			ends.append("does not start")
+			continue
+		var goes_on := _starts_later(exe, "1.0" if stop[exe + ".pck"] == old else "1.1")
+		assert_dict(_flat_folder(true)).is_equal({"table": stop[exe + ".pck"] if goes_on else old, "core.so": stop[exe + ".pck"] if goes_on else old,
+			"table.pck": stop[exe + ".pck"] if goes_on else old})
+		assert_str(UpdateRecord.new(exe).state()).is_empty()
+		var until := Time.get_ticks_msec() + 5000
+		while not goes_on and not (FileAccess.file_exists(ran) and FileAccess.get_size(ran) > 0) and Time.get_ticks_msec() < until:
+			OS.delay_msec(20)
+		ends.append("goes on" if goes_on else "starts again: " + FileAccess.get_file_as_string(ran).strip_edges())
+		if not goes_on:
+			_write(exe, "a mix again")   # no update is open any more, so nothing starts a second time
+			assert_bool(_starts_later(exe, "1.0")).is_true()
+	assert_array(ends).is_equal(["goes on", "does not start", "starts again: old", "starts again: old", "starts again: old", "does not start", "goes on",
+		"does not start", "starts again: old", "starts again: old", "starts again: old", "does not start", "goes on"])
 
 
 # The lock is a port, and a port may bring up the question of a firewall: a game without an update opens none.
 func test_an_ordinary_start_does_not_ask_for_the_lock() -> void:
 	var exe := "/nowhere/table"
 	UpdateRecord.take_lock()
-	_comes_up(exe, "1.0")
+	assert_bool(_comes_up(exe, "1.0")).is_true()
 	assert_bool(UpdateRecord._lock.is_listening()).is_true()
 
 
+# On a Mac the system starts an app, and without `-n` it only shows the one that runs already: the whole game would never start after a mix.
+func test_a_game_starts_a_second_time_beside_itself(exe: String, command: Array, test_parameters := [
+		["/games/table", ["/games/table", ["--"]]],
+		["/Applications/My table.app/Contents/MacOS/Niemandsland", ["/usr/bin/open", ["-n", "/Applications/My table.app", "--args", "--"]]]]) -> void:
+	assert_array(SelfUpdater._command(exe, ["--"])).is_equal(command)
+
+
 ## The first menu of another game from this place.
-func _comes_up(exe: String, version: String) -> void:
+func _comes_up(exe: String, version: String) -> bool:
 	(load("res://scripts/self_updater.gd") as GDScript).set("_menu_was_there", false)
-	SelfUpdater.menu_is_there(exe, version)
+	return SelfUpdater.menu_is_there(exe, version)
+
+
+## A start by hand after every other game has ended, so the lock is free; afterwards it is free again.
+func _starts_later(exe: String, version: String) -> bool:
+	UpdateRecord.free_lock()
+	var goes_on := _comes_up(exe, version)
+	assert_bool(UpdateRecord._lock.is_listening()).is_false()
+	return goes_on
+
+
+## A game of three files, each a program that writes down that it ran, and a release for it.
+func _small_game() -> String:
+	var ran := ProjectSettings.globalize_path(TMP.path_join("ran"))
+	for file: String in ["table", "core.so", "table.pck"]:
+		_write(ProjectSettings.globalize_path(TMP.path_join("game/" + file)), "#!/bin/sh\necho old >> '%s'\n" % ran)
+		_write(ProjectSettings.globalize_path(TMP.path_join("new/" + file)), "#!/bin/sh\necho new >> '%s'\n" % ran)
+	return ProjectSettings.globalize_path(TMP.path_join("game/table"))
+
+
+## What lies on the disk after every change of a name, when an update puts its files there and back again.
+func _all_stops(exe: String, given_up: bool) -> Array[Dictionary]:
+	var release := {}
+	for file: String in ["table", "core.so", "table.pck"]:
+		var from := ProjectSettings.globalize_path(TMP.path_join("new/" + file))
+		release[exe.get_base_dir().path_join(file)] = {"from": from, "files": {"": FileAccess.get_sha256(from)}}
+	var swap := Watched.new(UpdateRecord.new(exe))
+	assert_bool(swap.lay_beside("1.0", release) and swap.swap()).is_true()
+	if given_up:
+		swap._record.change(UpdateRecord.BACK)
+	swap.put_back()
+	assert_int(swap.stops.size()).is_equal(13)
+	return swap.stops
+
+
+## The disk as it was at that moment; the game that waited is gone, and its lock is free.
+func _go_back_to(stop: Dictionary, exe: String) -> void:
+	InstallSwap.remove(exe.get_base_dir())
+	for number: String in UpdateRecord.new(exe).numbers(false):
+		UpdateRecord.new(exe, number).close()
+	UpdateRecord.free_lock()
+	for path: String in stop:
+		_write(path, stop[path])
+		OS.execute("chmod", ["+x", path])
 
 
 func _lock_of_another_program() -> TCPServer:
 	var server := TCPServer.new()
 	assert_int(server.listen(UpdateRecord.lock_port, "127.0.0.1")).is_equal(OK)
 	return server
+
+
+## `deep`: with everything below it, also what an update has laid down.
+func _flat_folder(deep := false, rel := "") -> Dictionary:
+	var home := TMP.path_join("game").path_join(rel).trim_suffix("/")
+	var out := {}
+	for file in DirAccess.get_files_at(home):
+		out[rel + file] = FileAccess.get_file_as_string(home.path_join(file))
+	for sub in DirAccess.get_directories_at(home) if deep else PackedStringArray():
+		out.merge(_flat_folder(true, rel + sub + "/"))
+	return out
