@@ -28,6 +28,7 @@ var _cards: Dictionary = {}
 var _head: HBoxContainer
 var _solo: PanelContainer
 var _off: Label
+var _retry: Button
 var _faction: OptionButton
 var _points: OptionButton
 var _seat: OptionButton
@@ -85,8 +86,17 @@ func setup(opponent: SetupOpponent, values: Array) -> void:
 	_solo.visibility_changed.connect(func() -> void: air.visible = _solo.visible)
 	left.add_child(air)
 	left.add_child(_solo)
+	var off_row := HBoxContainer.new()
+	off_row.add_theme_constant_override(&"separation", 12)
+	left.add_child(off_row)
 	_off = SetupLayoutStep._text("", 15, HouseStyle.font(400), HouseStyle.MUTED)
-	left.add_child(_off)
+	_off.size_flags_horizontal = SIZE_EXPAND_FILL
+	off_row.add_child(_off)
+	_retry = HouseStyle.button("Retry", HouseStyle.BUTTON, 36)
+	_retry.name = "RetryLists"
+	_retry.size_flags_horizontal = SIZE_SHRINK_END
+	_retry.pressed.connect(func() -> void: _opponent.retry())
+	off_row.add_child(_retry)
 	left.add_child(_layout_link(str(values[3]) if values.size() > 3 else "", steps.size() + 2))
 	_build_rail(values)
 	if table_mode:
@@ -298,6 +308,7 @@ func _refresh_solo() -> void:
 	_solo.visible = _opponent.who == "solo"
 	_off.text = _opponent.off_line()
 	_off.visible = not _off.text.is_empty()
+	_retry.visible = _opponent.can_retry()
 	_faction.clear()
 	for f: Array in _opponent.factions():
 		_faction.add_item(f[1])
