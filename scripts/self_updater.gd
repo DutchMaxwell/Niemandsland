@@ -5,14 +5,12 @@ class_name SelfUpdater
 ## Defensive by design: ANY failure (download, extract, write, unsupported layout) emits
 ## `update_failed` so the caller can fall back to simply opening the download page — the self-update
 ## is therefore never WORSE than the manual flow. The update is fully staged under user:// before a
-## single install file is touched, so a half-finished download can't corrupt the install. On macOS it is then
-## laid beside the installed app and compared, and the old app waits until a later start has found a whole new one (`InstallSwap`).
+## single install file is touched, so a half-finished download can't corrupt the install. It is then laid beside
+## the installed game and compared, and the old files wait until a later start has found a whole new version (`InstallSwap`).
 ##
 ## Per platform (the running binary's directory is the install dir):
-##   Linux  — overwrite Niemandsland.x86_64 + .pck (the running process keeps its old inodes), relaunch.
-##   macOS  — replace the .app bundle, relaunch via `open`.
-##   Windows— the running .exe and .dll are LOCKED, so a tiny helper .bat waits for us to exit, swaps
-##            every file of the release (.bak copies it restores on failure), and relaunches.
+##   Linux, Windows — every file of the release, program and data under the names they have here, then the program.
+##   macOS          — the whole .app, then the system's `open`.
 
 # ===== Signals =====
 
@@ -29,6 +27,11 @@ const STAGING_DIR: String = "user://_update"
 const USER_AGENT: String = "Niemandsland-SelfUpdater"
 ## The name of the program and its data in every release.
 const PROGRAM: String = "Niemandsland"
+## What a release for these systems has in its folder; `head`: the first bytes of every program there.
+const FLAT: Dictionary = {
+	"Linux": {"program": "Niemandsland.x86_64", "library": "libnml_core_godot.so", "head": "\u007fELF"},
+	"Windows": {"program": "Niemandsland.exe", "library": "nml_core_godot.dll", "head": "MZ"},
+}
 ## The new version is started with it and the number of the try. It answers that it has reached its menu; when that is too late, it ends again.
 const AFTER_UPDATE: String = "--after-update="
 
@@ -123,29 +126,47 @@ func _extract(zip_path: String, dest: String) -> bool:
 
 
 func _apply(extracted_abs: String) -> void:
-	var exe := OS.get_executable_path()
 	match OS.get_name():
 		"Linux", "FreeBSD", "NetBSD", "OpenBSD", "BSD":
-			_apply_unix(extracted_abs, exe.get_base_dir(), exe)
+			_apply_flat(extracted_abs, "Linux")
 		"macOS":
 			_apply_macos(extracted_abs)
 		"Windows", "UWP":
-			_apply_windows(extracted_abs, exe.get_base_dir(), exe)
+			_apply_flat(extracted_abs, "Windows")
 		_:
 			_fail("self-update is not supported on this platform")
 
 
-## Linux: overwrite the install-dir files in place. The running process keeps its old open inodes, so
-## the swap is safe and the new files take effect on the relaunch below.
-func _apply_unix(extracted_abs: String, install_dir: String, exe: String) -> void:
-	if not _copy_tree(extracted_abs, install_dir):
-		old_version_works = false   # some files may be new already
-		_fail("the new files could not be written completely")
+## Linux and Windows: the files lie in the folder of the program. A running program and its core file can get another name on both, and
+## where the system refuses it, every file gets its name back. Windows lets nobody remove them while they run: that is for the next start.
+func _apply_flat(extracted_abs: String, system: String) -> void:
+	var program: String = FLAT[system].program
+	var release := _flat_release(extracted_abs, program, FLAT[system].library)
+	if release.is_empty():
 		return
-	OS.execute("chmod", ["+x", exe])
-	restarting.emit()
-	OS.create_process(exe, [])
-	get_tree().quit()
+	var head: String = FLAT[system].head
+	if FileAccess.open(extracted_abs.path_join(program), FileAccess.READ).get_buffer(head.length()) != head.to_ascii_buffer():
+		_fail("the download holds no program that can start on %s" % system)
+	else:
+		await _exchange(release)
+
+
+## Where each file of a flat release goes: program and data under the names they have here. Empty: refused, and said.
+func _flat_release(extracted_abs: String, program: String, library: String) -> Dictionary:
+	var data := _exe.get_basename() + ".pck"
+	if not FileAccess.file_exists(data):
+		data = _exe + ".pck"   # the engine looks for both
+	var release := {}
+	if not _unpacked.has_all([program, PROGRAM + ".pck", library]):
+		_fail("the download is incomplete")
+	elif not FileAccess.file_exists(data):
+		_fail("the data file of the game is not beside its program")
+	else:
+		var others := _unpacked.keys().filter(func(entry: String) -> bool: return entry != PROGRAM + ".pck")
+		for entry: String in others + [PROGRAM + ".pck"]:   # the data file tells the version, so it comes last
+			var place := _exe if entry == program else data if entry == PROGRAM + ".pck" else _exe.get_base_dir().path_join(entry)
+			release[place] = {"from": extracted_abs.path_join(entry), "files": {"": _unpacked[entry]}}
+	return release
 
 
 ## macOS: the whole .app bundle (the program is …/Niemandsland.app/Contents/MacOS/Niemandsland), under the name it has here. The extracted
@@ -221,8 +242,8 @@ func _exchange(release: Dictionary) -> void:
 	_fail(reason)
 
 
-## Once in a game's life, when its menu is there. The game an update has started answers, if it is the one that is waited for; every other looks at
-## what an earlier update has left, unless the copy that installs it is still there. False: this game has to end, because it is not waited for any
+## Once in a game's life, when its menu is there. The game an update has started answers, if it is the one that is waited for, and so does the new
+## version when the player has started it; every other looks at what an earlier update has left, unless the copy that installs it is still there. False: this game has to end, because it is not waited for any
 ## more, or because its files were a mix of two versions and the whole old one has just been started.
 static func menu_is_there(exe: String, version: String, arguments: PackedStringArray) -> bool:
 	if _menu_was_there:
@@ -232,7 +253,11 @@ static func menu_is_there(exe: String, version: String, arguments: PackedStringA
 	for argument in arguments:
 		if argument.begins_with(AFTER_UPDATE):
 			return argument == AFTER_UPDATE + record.id and record.change(UpdateRecord.STARTED)
-	if record.state().is_empty() or not UpdateRecord.take_lock():   # without an update no port is opened
+	if record.state().is_empty():   # without an update no port is opened
+		return true
+	if not UpdateRecord.take_lock():   # another game waits: a new version the player has started by hand has reached its menu too
+		if InstallSwap.new(record).stands(InstallSwap.NEW) and version != record.read().get("version"):   # also not while the record is being written
+			record.change(UpdateRecord.STARTED)
 		return true
 	var again := InstallSwap.new(record).look(version)
 	UpdateRecord.free_lock()
@@ -262,68 +287,6 @@ func _quit() -> void:
 	get_tree().quit()
 
 
-## Windows: the running .exe and .dll are locked, so a helper .bat waits for us to exit, swaps every
-## file of the release (see windows_helper_script), and relaunches.
-func _apply_windows(extracted_abs: String, install_dir: String, exe: String) -> void:
-	var new_exe := extracted_abs.path_join(exe.get_file())
-	if not FileAccess.file_exists(new_exe):
-		_fail("the Windows update contained no %s" % exe.get_file())
-		return
-	var bat := ProjectSettings.globalize_path(STAGING_DIR).path_join("apply_update.bat")
-	var fa := FileAccess.open(bat, FileAccess.WRITE)
-	if fa == null:
-		_fail("could not write the Windows update helper")
-		return
-	fa.store_string(windows_helper_script(extracted_abs, exe))
-	fa.close()
-	restarting.emit()
-	OS.create_process("cmd.exe", ["/c", "start", "", "/min", bat])
-	get_tree().quit()
-
-
-## The helper .bat that swaps the install once this process has exited. Static and side-effect free,
-## so the swap the player cannot see (no Windows machine in CI) is pinned by a unit test.
-## It installs EVERY top-level file of the release — the .exe (embedded PCK) AND nml_core_godot.dll;
-## swapping only the .exe left the old DLL and the updated game silently ran the decision-tree AI.
-## Both files stay locked until the game has exited, so it waits for THIS pid (at most ~30 s), backs
-## every target up, and on any failed copy restores every backup: never a half-swapped install.
-static func windows_helper_script(extracted_abs: String, exe: String) -> String:
-	var pid := OS.get_process_id()
-	var install := exe.get_base_dir()
-	var files := DirAccess.get_files_at(extracted_abs)
-	var script := "@echo off\r\n"
-	script += "set tries=0\r\n"
-	script += ":wait\r\n"
-	script += "tasklist /FI \"PID eq %d\" 2>nul | find \" %d \" >nul\r\n" % [pid, pid]
-	script += "if errorlevel 1 goto install\r\n"
-	script += "set /a tries+=1\r\n"
-	script += "if %tries% geq 30 goto install\r\n"
-	script += "ping 127.0.0.1 -n 2 >nul\r\n"
-	script += "goto wait\r\n"
-	script += ":install\r\n"
-	for f in files:
-		var dst := _win_path(install.path_join(f))
-		script += "if exist \"%s\" copy /Y \"%s\" \"%s.bak\" >nul\r\n" % [dst, dst, dst]
-	for f in files:
-		script += "copy /Y \"%s\" \"%s\" >nul\r\n" % [_win_path(extracted_abs.path_join(f)), _win_path(install.path_join(f))]
-		script += "if errorlevel 1 goto rollback\r\n"
-	script += "goto done\r\n"
-	script += ":rollback\r\n"
-	for f in files:
-		var dst := _win_path(install.path_join(f))
-		script += "if exist \"%s.bak\" copy /Y \"%s.bak\" \"%s\" >nul\r\n" % [dst, dst, dst]
-	script += ":done\r\n"
-	for f in files:
-		script += "del \"%s.bak\" >nul 2>&1\r\n" % _win_path(install.path_join(f))
-	script += "start \"\" \"%s\"\r\n" % _win_path(exe)
-	return script
-
-
-## cmd.exe's native separator: Godot hands out forward-slash paths on Windows too.
-static func _win_path(path: String) -> String:
-	return path.replace("/", "\\")
-
-
 # ===== Helpers =====
 
 func _first_app_bundle(dir: String) -> String:
@@ -331,29 +294,6 @@ func _first_app_bundle(dir: String) -> String:
 		if d.ends_with(".app"):
 			return dir.path_join(d)
 	return ""
-
-
-## Recursively copy everything in `src` into `dst` (created if missing), replacing files — each
-## existing target is unlinked first so an in-use file (the running binary, the mapped .pck) swaps cleanly.
-func _copy_tree(src: String, dst: String) -> bool:
-	if DirAccess.make_dir_recursive_absolute(dst) != OK:
-		return false
-	var da := DirAccess.open(src)
-	if da == null:
-		return false
-	for f in da.get_files():
-		var target := dst.path_join(f)
-		# A running executable / mapped .pck cannot be overwritten in place on Linux (ETXTBSY), but it
-		# CAN be unlinked first — the running process keeps its open inode and the fresh file appears at
-		# the freed path. (macOS already _rmrf's its bundle first; Windows swaps the locked exe post-exit.)
-		if FileAccess.file_exists(target):
-			DirAccess.remove_absolute(target)
-		if da.copy(src.path_join(f), target) != OK:
-			return false
-	for sub in da.get_directories():
-		if not _copy_tree(src.path_join(sub), dst.path_join(sub)):
-			return false
-	return true
 
 
 func _rmrf(abs_path: String) -> void:
@@ -369,7 +309,7 @@ func _rmrf(abs_path: String) -> void:
 
 ## What the player reads when an update failed. `page`: where the newest version lies.
 static func notice(reason: String, old_works: bool, page: String) -> String:
-	var old := "The installed version still works." if old_works else "The installed version may not be complete, so do this before you start the game again."
+	var old := "The installed version still works." if old_works else "The installed version may not be complete. This game ends when you close the notice; do this before you start it again."
 	return "The update could not be installed: %s.\n%s\nYour browser opens the download now: unzip it over your Niemandsland folder (on a Mac: replace the app). If it does not open, you find the newest version at %s" % [reason, old, page]
 
 

@@ -204,6 +204,30 @@ func test_a_landing_at_the_start_counts_after_the_link_was_lost() -> void:
 	assert_dict(CoreActivation.bands(_t.main, _unit("Mine"))).is_equal({"advance": 0.0, "rush": 6.0, "charge": 6.0})
 
 
+## The same for a joined unit of which only the Captain was set down: after the lost link he stays where he landed, has no second landing
+## and alone moves less for it.
+func test_a_heros_own_landing_counts_after_the_link_was_lost() -> void:
+	await _table("aof", true)
+	_t.need_epoch(AiActRecorder.EPOCH_JOINED_EXTRA_MOVES)
+	_unit("Captain").unit_properties.merge({"faction_folder": "shadow_stalkers", "special_rules": ["Ethereal"]}, true)
+	var stood := [_at("Mine"), _at("Captain")]
+	assert_bool(await _t.start_and_land(_unit("Mine"), 1.5)).override_failure_message("fixture: no ring:\n" + _log()).is_true()
+	var landed := [_at("Mine"), _at("Captain")]
+	assert_array(landed[0]).is_equal(stood[0])
+	assert_float((landed[1][0].x - stood[1][0].x) / INCH).is_equal_approx(1.5, 0.02)
+	for called: String in ["Mine", "Captain"]:
+		for key: String in ["teleport_used_this_activation", "teleport_activation", "teleport_to"]:
+			_unit(called).unit_properties.erase(key)
+	_t.net.replay_on_host(_unit("Mine"), ["start_landing"])
+	_t.net.is_host = false
+	await _rejoin()
+	assert_bool(await _t.start_and_land(_unit("Mine"), 1.5)).override_failure_message("a second landing:\n" + _log()).is_false()
+	assert_array([_at("Mine"), _at("Captain")]).is_equal(landed)
+	assert_int(_said("Ethereal: Captain has landed in this activation already")).override_failure_message(_log()).is_equal(1)
+	assert_bool(_unit("Captain").unit_properties.has("teleport_activation")).is_true()
+	assert_bool(_unit("Mine").unit_properties.has("teleport_activation")).is_false()
+
+
 ## Mine has begun and walked when Sort Table sends everybody home, at the table of `who`.
 func _sorted_under_mine(who: String) -> Array:
 	await _table()
