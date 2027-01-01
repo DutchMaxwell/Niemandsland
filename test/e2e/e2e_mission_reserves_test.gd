@@ -103,6 +103,23 @@ func test_the_reserve_dice_are_one_roll_per_side_and_only_a_winner_may_arrive() 
 			assert_bool(tail.contains("arrives this round")).is_equal(wins)
 
 
+## The table is cleared while the dice of the first side still lie on the tray. The next table says nothing of them.
+func test_the_reserve_dice_of_a_cleared_table_decide_nothing() -> void:
+	await _deploy()
+	SoloHarness.instant(_main, false)
+	var over := [false]
+	(func() -> void:
+		await ReserveFacade.mission_reserve_rolls(_main, 2)
+		over[0] = true).call()
+	assert_bool(over[0]).override_failure_message("fixture: the dice do not wait").is_false()
+	await preload("res://test/support/replaced_table_facade.gd").clear_table(_main)
+	var end := Time.get_ticks_msec() + 20000
+	while not over[0] and Time.get_ticks_msec() < end:
+		await get_tree().process_frame
+	assert_bool(over[0]).is_true()
+	assert_str(_log_text()).not_contains("Reserve roll")
+
+
 ## D7-M witness: the table's mission reserve judge as it stood before the door (main.gd _solo_reserve_arrival_violation,
 ## frozen verbatim but for the facade seams), the twin the door replaced. Q3 (RULING A1, GF v3.6.0 Advanced p.6 "fully
 ## within"): the zone reads every model base - its centre and eight rim points - instead of the unit's centre.

@@ -1071,9 +1071,10 @@ func _run_remote_save_attack() -> void:
 	_remote_save_wounds = -1
 	_remote_save_faces = -1
 	# The owner-roll seam the core doors use for another human's saves (the table save batch is gone).
-	var faces: Array = await OwnerResendHarness.new(_main).owner_roll(defender, 3, 4, "defense", "Defense save vs %s" % SAVE_WEAPON,
+	var answer: Variant = await OwnerResendHarness.new(_main).owner_roll(defender, 3, 4, "defense", "Defense save vs %s" % SAVE_WEAPON,
 		{"what": "defense saves vs %s" % SAVE_WEAPON, "striker": attacker.get_name(), "weapon": SAVE_WEAPON,
 		"defense": 4, "ap": 0})
+	var faces: Array = [] if answer == null else answer   # null: called off with its table, no dice
 	var wounds := 0
 	for f in faces:
 		if int(f) < 4:
