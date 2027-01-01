@@ -166,6 +166,8 @@ func test_the_online_host_rolls_the_mission_reserves_and_asks_the_owner_of_a_win
 	assert_int(_ambush_requests_for(2)) \
 		.override_failure_message("the host asks the guest to place its winner (wire: %s)" % str(_net.wire)).is_equal(1)
 	assert_int(_ambush_requests_for(1)).override_failure_message("the host side holds no reserve").is_equal(0)
+	assert_str(text).override_failure_message("a question is promised that the die may refuse:\n" + text).contains(
+		"%s does not arrive: P2's answer did not come in time. It stays in reserve and rolls again next round.\n" % winners[0].get_name())
 	var stamps := {}
 	for c in _calls("sync_unit_property"):
 		if str((c as Array)[1]) == "mission_arrival_round":
@@ -190,6 +192,7 @@ func test_the_guest_places_exactly_the_reserve_the_hosts_die_let_in(timeout := 1
 		(u as GameUnit).unit_properties.erase("mission_arrival_round")
 	_replay(frames, "sync_unit_property")
 	_net.wire.clear()
+	_net.is_host = false   # from here on this table plays the guest
 	Reserve.online_owner_turn(_main, 2, 2)
 	await _runner.simulate_frames(4)
 	var prompt := Reserve.prompt_text(_main)
@@ -199,11 +202,11 @@ func test_the_guest_places_exactly_the_reserve_the_hosts_die_let_in(timeout := 1
 	E2EBoot.place_unit_at(winner, Vector3(0.75, 0, 0))   # within 12" of the right edge, far from the host's unit
 	Reserve.unit_placed(_main)
 	await _runner.simulate_frames(6)
-	assert_bool(SoloController.unit_in_reserve(winner)) \
-		.override_failure_message("the winner lands on the guest's table:\n%s" % _log_text()).is_false()
 	assert_bool(SoloController.unit_in_reserve(loser)).override_failure_message("the miss stays off the table").is_true()
-	assert_int(_calls("sync_unit_visible").filter(func(c: Array) -> bool: return str(c[0]) == winner.unit_id and bool(c[1])).size()) \
-		.override_failure_message("the landing reaches the host (wire: %s)" % str(_net.wire)).is_equal(1)
+	var named: Array = _net.wire.filter(func(f: Dictionary) -> bool: return f["t"] == "ambush_turn_done").map(
+		func(f: Dictionary) -> Array: return f["p"]["units"])
+	assert_array(named).override_failure_message("the answer names the winner to the host (wire: %s)" % str(_net.wire)).is_equal([[winner.unit_id]])
+	assert_array(_calls("sync_unit_visible")).override_failure_message("the guest writes the arrival itself").is_empty()
 	await E2EBoot.settle(get_tree())
 
 

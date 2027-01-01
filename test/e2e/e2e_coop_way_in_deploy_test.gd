@@ -8,6 +8,7 @@ const DeployFacade := preload("res://test/support/coop_deploy_facade.gd")
 const WayIn := preload("res://test/support/coop_wayin_facade.gd")
 const RollOff := preload("res://test/support/roll_off_facade.gd")
 const Sides := preload("res://test/support/deployment_sides_facade.gd")
+const Redeploy := preload("res://test/support/redeploy_facade.gd")
 const PRACTICE := "res://assets/tutorial/tutorial_army_p%d.json"
 const SAVE := "user://resumed_coop_guide_test.nml"
 const INCH := 0.0254
@@ -493,6 +494,43 @@ func test_a_coop_guide_loaded_at_the_aura_picks_shows_both_the_same_edge_and_mar
 			"Waiting for the aura picks")
 	else:
 		assert_object(fresh.get_node_or_null("AuraPickPanel")).override_failure_message("the host's open picks").is_not_null()
+	DirAccess.remove_absolute(ProjectSettings.globalize_path(SAVE))
+
+
+## A co-op guide counts the answers by side. With a person on the computer's seat the loaded table is no co-op any more and
+## the same numbers would mean seats: the answers are not taken over, the questions are asked again.
+func test_a_coop_guides_answers_are_not_taken_over_with_a_person_on_the_computers_seat() -> void:
+	var pair := await _boot_pair()
+	var hmain: Node = pair["hmain"]
+	var gmain: Node = pair["gmain"]
+	for main: Node in [hmain, gmain]:
+		main.solo_ai_slots = {3: true}
+		main.solo_coop_table = true
+	hmain.table.setup_table(Vector2(6, 4))
+	for seat: Array in [[1, 1], [2, 1], [3, 2]]:
+		await _army(hmain, seat[0], seat[1])
+	await get_tree().create_timer(OPRArmyManager.TRAY_DROP_DURATION + 0.3).timeout
+	SoloHarness.start(hmain, [3], 1)
+	SoloHarness.instant(hmain)
+	SoloHarness.fast(hmain)
+	DeployFacade.start_deploy_pressed(hmain)
+	await E2EBoot.settle(get_tree(), 4)
+	DeployFacade.deploy_fsm(hmain).merge({"phase": "side", "winner_is_ai": true}, true)
+	await RollOff.new(hmain).begin_side(true)
+	await E2EBoot.settle(get_tree(), 6)
+	var moved: GameUnit = hmain.opr_army_manager.get_game_units_for_player(2)[0]
+	Redeploy.set_answers(hmain, [[1, moved.unit_id]])   # the players' side has used one
+	assert_int(hmain.save_manager.save_game(SAVE)).is_equal(OK)
+
+	var fresh := await _fresh_host(pair["gnet"])
+	var net: WiredNet = _tables.back()["net"]
+	net.connected_peers = [42, 43]
+	net.peer_to_slot[43] = 3
+	net.slot_to_peer[3] = 43
+	await SoloHarness.load_file(fresh, SAVE)
+	await get_tree().create_timer(OPRArmyManager.TRAY_DROP_DURATION + 0.3).timeout
+	assert_dict(fresh.solo_ai_slots).override_failure_message("fixture: a person holds seat 3").is_empty()
+	assert_array(Redeploy.answers(fresh)).is_empty()
 	DirAccess.remove_absolute(ProjectSettings.globalize_path(SAVE))
 
 

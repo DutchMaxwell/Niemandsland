@@ -23,7 +23,7 @@ func _ready() -> void:
 	add_child(column)
 	_header_title = MenuDialog.add_header(self, column)
 	var scroll := ScrollContainer.new()
-	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	HouseStyle.scroll_down(scroll)
 	scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	scroll.follow_focus = true
 	column.add_child(scroll)
