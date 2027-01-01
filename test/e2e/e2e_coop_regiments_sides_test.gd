@@ -601,3 +601,65 @@ func test_coop_regiments_moves_shots_choice_cancel_and_audit_before_verdict(time
 	assert_str(words).override_failure_message("summary does not count human side: %s" % words).contains("You: %d" % human_held)
 	assert_str(words).override_failure_message("summary does not count computer side: %s" % words).contains("NACHTMAHR: %d" % ai_held)
 	assert_str(words).override_failure_message("verdict disagrees with audited owners: %s" % words).contains("You win — NACHTMAHR yields.")
+
+
+## The comparisons a table sent since `from`, as [the round, how many of the units named in it are Fatigued].
+func _compared(net: WiredNet, from: int) -> Array:
+	return net.sent.slice(from).filter(func(f: Dictionary) -> bool: return f["t"] == "activation_check").map(func(f: Dictionary) -> Array:
+		return [int(f["p"]["round"]), f["p"]["rows"].filter(func(r: Array) -> bool: return r[2] is Array and r[2][1]).size()])
+
+
+func _charge(main: Node, other: Node, attacker: GameUnit, target: GameUnit) -> void:
+	await _press(main, other, attacker, "Activate")
+	main.object_manager.set_movement_cap(ObjectManager.MovementCap.CHARGE)
+	var names := _enter(main, other)
+	await CoopRegimentsFacade.run_human_attack(main, attacker, target, true)
+	_leave(main, other, names)
+	await Boot.settle(get_tree(), 8)
+
+
+## Fatigued stands in the comparison of every activation, and a played melee never makes the tables differ: a charge with the blow
+## back, a charge whose comparison comes when the host has ended the round and cleared the markers, and an activation of the next round.
+func test_a_melee_leaves_both_tables_agreeing_about_fatigued(timeout := 120000) -> void:
+	var pair := await _boot_pair()
+	var hmain: Node = pair["hmain"]
+	var gmain: Node = pair["gmain"]
+	var hnet: WiredNet = pair["hnet"]
+	var gnet: WiredNet = pair["gnet"]
+	for m: Node in [hmain, gmain]:
+		_place(_tray(m, 1), Vector3(0.0, 0.0, 0.26), PI)   # before the front of the computer's block, which may strike back
+		_place(_tray_of(m, _unit_named(m, 2, "Saurian Veteran")), Vector3(0.28, 0.0, 0.0), -PI * 0.5)
+		_place(_tray_of(m, _unit_named(m, 2, "Geckos")), Vector3(0.6, 0.0, -0.45), 0.0)
+	await Boot.settle(get_tree(), 4)
+	var agreed := CoreActivation.checks_ok
+	var dropped := CoreActivation.checks_dropped
+	var h_from := hnet.sent.size()
+	var g_from := gnet.sent.size()
+	await _charge(hmain, gmain, _unit_for(hmain, 1), _unit_for(hmain, 3))
+	for m: Node in [hmain, gmain]:
+		for slot: int in [1, 3]:
+			assert_bool(_unit_for(m, slot).is_fatigued).override_failure_message("seat %d did not fight at %s" % [slot, m.name]).is_true()
+	# The guest's activation is the last of the round: the host ends it at the news, before the comparison comes.
+	hnet.remote_activation_updated.connect(func(_unit: GameUnit) -> void:
+		var names := _enter(hmain, gmain)
+		hmain.opr_army_manager.advance_round()
+		hnet.broadcast_round_advance()
+		_leave(hmain, gmain, names), CONNECT_ONE_SHOT)
+	await _charge(gmain, hmain, _unit_named(gmain, 2, "Saurian Veteran"), _unit_for(gmain, 3))
+	for m: Node in [hmain, gmain]:
+		assert_int(m.opr_army_manager.current_round).is_equal(2)
+		for u: GameUnit in m.opr_army_manager.get_all_game_units():
+			assert_bool(u.is_fatigued).override_failure_message("%s is still Fatigued" % u.get_name()).is_false()
+	await _press(hmain, gmain, _unit_for(hmain, 1), "Activate")
+	await _press(hmain, gmain, _unit_for(hmain, 1), "End activation")
+	await Boot.settle(get_tree(), 8)
+	var by_host := _compared(hnet, h_from)
+	var by_guest := _compared(gnet, g_from)
+	assert_bool(by_host.has([1, 2])).override_failure_message("no comparison with both fighters: %s" % [by_host]).is_true()
+	assert_bool(by_guest.has([1, 2])).override_failure_message("no late comparison: %s" % [by_guest]).is_true()
+	assert_bool(by_host.has([2, 0])).override_failure_message("no comparison in round 2: %s" % [by_host]).is_true()
+	assert_int(CoreActivation.checks_ok - agreed).is_equal(by_host.size() + by_guest.size())
+	assert_int(CoreActivation.checks_dropped).is_equal(dropped)
+	for m: Node in [hmain, gmain]:
+		for e: Dictionary in m.battle_log.entries():
+			assert_str(str(e["text"])).not_contains("disagree")
