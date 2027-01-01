@@ -28,6 +28,8 @@ var _battlemap_jobs: Array[Dictionary] = []  # battlemap image work on the worke
 ## The battlemap of the last table, by its cached file: the next table on the same ground (a new game, a load) wears it
 ## without the ~2.3 s of image work. One is kept (about 60 MB); a table that stands shares it.
 static var _kept_battlemap := {}   # file path -> Texture2D
+## Holds the bundled surface between two tables (about 17 MB): with nobody holding it, each new table loaded it again in ~105 ms.
+static var _kept_surface: Texture2D = null
 
 ## Detail noise is biome-independent — generated ONCE and reused. NoiseTexture2D
 ## fills in on a background thread; regenerating it per material rebuild (twice per
@@ -198,7 +200,8 @@ func _build_ground_material() -> Material:
 ## Load the bundled fallback surface into _default_texture (used until/unless a biome
 ## battlemap is cached from R2).
 func _load_fallback_texture() -> void:
-	_default_texture = load(default_texture_path) if ResourceLoader.exists(default_texture_path) else null
+	_kept_surface = load(default_texture_path) if ResourceLoader.exists(default_texture_path) else null
+	_default_texture = _kept_surface
 
 
 ## Switch the play-surface biome and resolve its battlemap (async, from R2 + cache).

@@ -536,3 +536,24 @@ fn a_turned_vanguard_block_keeps_its_inch_with_its_bases_as_they_land() {
         assert!(obb_gap_m(&b, &o) >= INCH_M - 1e-6, "{:?} is {:.2}\" from an opposing base", moved.spot, obb_gap_m(&b, &o) / INCH_M);
     }
 }
+
+/// A limited call is one side's turn of the table's alternation: the other side's unit is not moved in it. RED: with nothing
+/// to gain for the side asked, the other side's unit went, and the table booked it as the asking side's answer.
+#[test]
+fn a_limited_pass_moves_only_the_side_it_asks() {
+    use crate::deployment::{redeployment_pass_from_row_zones, SideDeploy};
+    let mut s = wide(1, 1, &[], &SEED_ZONE);
+    s.re_deploy = true;
+    let other = UnitSpec { key: "Other".into(), ..s.clone() };
+    let at = |spec: &UnitSpec, spot: (f64, f64)| {
+        let put = Placement { key: spec.key.clone(), spot, models: vec![spot], ..Placement::default() };
+        SideDeploy { placements: vec![put], ..SideDeploy::default() }
+    };
+    let pass = |first: usize| {
+        let (mut on_marker, mut far_off) = (at(&s, (0.0, -0.4572)), at(&other, (-0.750, -0.4572)));
+        redeployment_pass_from_row_zones(std::slice::from_ref(&s), std::slice::from_ref(&other), &mut on_marker, &mut far_off, &[], &[],
+            SEED_ZONE, SEED_ZONE, &[(0.0, -0.4572)], &Terrain::default(), first, NOW, 1)
+    };
+    assert!(pass(0).re_placed.is_empty(), "side 1 was asked and has nothing to gain: {:?}", pass(0).re_placed);
+    assert_eq!(pass(1).re_placed.len(), 1, "side 2, asked itself, moves its unit");
+}

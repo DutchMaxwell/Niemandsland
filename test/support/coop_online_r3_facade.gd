@@ -188,6 +188,7 @@ static func start_mission_deploy(main: Node, mission_id: String, roles: Dictiona
 	}
 	main.terrain_overlay.set_deployment_axis(SoloController.edge_axis(edge))
 	main.terrain_overlay.set_deployment_colors_flipped(false)
+	main._solo_vip_setup()
 	await main._solo_deploy_begin_side(edge)
 
 
@@ -528,3 +529,11 @@ static func clear_push_pick() -> void:
 
 static func set_human_placed(main: Node, unit_id: String) -> void:
 	(main._solo_deploy_fsm.get_or_add("human_placed", {}) as Dictionary)[unit_id] = true
+
+
+static func open_ambush_arrival(main: Node, slot: int, round_number: int, pool: Array) -> void:
+	main._place_ambush_for(slot, round_number, pool)
+
+
+static func sort_table(main: Node) -> void:
+	main._do_sort_table()

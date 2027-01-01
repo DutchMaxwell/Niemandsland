@@ -34,6 +34,9 @@ signal box_selection_finished(added: Array)
 ## commit_rotation_capture, so this is the single seam (tutorial / future replay),
 ## mirroring what selection_dropped is for moves.
 signal rotation_committed(objects: Array[Node3D])
+## How the last turn was made.
+enum Turn { AIM, GROUP, SNAP }
+var last_turn := Turn.AIM
 ## Emitted (throttled) during a STRICT movement-budget-capped model drag: the consumed arc,
 ## the model's max legal band (both inches), and whether the brush has run dry (at the cap).
 ## The HUD shows "X.X/Y.Y″" and a dry colour; not emitted for free (Casual) or non-model drags.
@@ -2035,7 +2038,7 @@ func _finish_drop(moves: Array) -> void:
 ## first blocked unit (toast and log line); nothing was lifted, so nothing is restored or broadcast. Step 65 reuses it.
 ## `from_click`: the gate of a press on a model (every plain click is a drag attempt) - its log line comes once a round.
 func _drag_gate(objs: Array[Node3D], from_click := false) -> Array[Node3D]:
-	var main := get_node_or_null("/root/Main")
+	var main := get_parent() if get_parent() != null and get_parent().has_method("core_drag_blocked") else get_node_or_null("/root/Main")
 	if main == null or not main.has_method("core_drag_blocked"):
 		return objs
 	if main.has_method("hand_waits") and not main.hand_waits().is_empty():   # terrain and markers too; no word, for every plain click comes here
@@ -2124,7 +2127,7 @@ func group_turn_is_held() -> bool:
 ## A selection may include scenery, whole blocks and several loose models of one
 ## unit. Each unit gets one decision, even if the player picked it up last.
 func _selection_refused(pieces: Array, moved: bool, before := {}) -> bool:
-	var main := get_node_or_null("/root/Main")
+	var main := get_parent() if get_parent() != null and get_parent().has_method("core_drag_blocked") else get_node_or_null("/root/Main")
 	var checked := {}
 	var refused := false
 	if _is_dragging or pieces.size() > 1:
@@ -3083,6 +3086,7 @@ func snap_selected_rotation() -> bool:
 		return false
 	if not _is_dragging: land_held_turn()
 	begin_rotation_capture()
+	last_turn = Turn.SNAP
 	var before := _turn_snapshot(movable)
 	for obj in movable:
 		if not _is_dragging or _drag_start_positions.has(obj):
@@ -3202,6 +3206,7 @@ func rotation_objects() -> Array[Node3D]:
 ## Snapshots rotation.y of the current selection at the start of a rotate gesture, `group`: of Shift+R.
 func begin_rotation_capture(group := false) -> void:
 	_group_capture = group
+	last_turn = Turn.GROUP if group else Turn.AIM
 	_rotation_capture.clear()
 	_rotation_capture_pos.clear()
 	_group_turn_refused = false

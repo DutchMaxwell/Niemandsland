@@ -70,8 +70,11 @@ def pinned_spells_root():
     re-records the fixtures on 3.6 data and drops this pin."""
     global _PINNED_ROOT
     if _PINNED_ROOT is None:
+        import atexit
+        import shutil
         import tempfile
         root = Path(tempfile.mkdtemp(prefix="nml_pinned_spells_root_"))
+        atexit.register(shutil.rmtree, root, ignore_errors=True)
         (root / "assets" / "solo").mkdir(parents=True)
         for e in REPO.iterdir():
             if e.name != "assets":
@@ -298,8 +301,11 @@ def test_p6_the_harness_surface_answers():
     vp = core.vp_round_add(owners, [0, 0])
     assert sum(vp) == sum(1 for o in owners if o in (1, 2))
     assert core.vp_end_bonus([1, 1, 2], [0, 0]) == [1, 0]
-    vp, memo = core.vp_score_round(owners, [0, 0], {}, {}, [])
+    vp, memo = core.vp_score_round(owners, [0, 0], {}, {}, [], round_no=1)
     assert core.vp_score_end([1, 1, 2], [0, 0], {}) == [1, 0]
+    vp269, _ = core.vp_score_round([1, 1, 2], [0, 0], {"majority": "end"}, {}, [], round_no=2, rules_epoch=269)
+    assert vp269 == [4, 2]
+    assert core.vp_score_end([1, 1, 2], [0, 0], {}, rules_epoch=269) == [0, 0]
     markers, owners2, seq = core.apply_destroy_step(
         [{"owned_by": 1, "destructible": True, "destroyed": False, "destroyed_seq": 0}], [2], []
     )

@@ -114,6 +114,19 @@ func test_tutorial_entry_routes_to_the_bundled_board_and_logs_it(timeout := 6000
 	await _finish_board_load()
 
 
+func test_chapter_picker_logs_the_lesson_name(timeout := 60000) -> void:
+	ProjectSettings.set_setting("niemandsland/tutorial_mode", true)
+	ProjectSettings.set_setting("niemandsland/tutorial_lesson", "T-09a")
+	_runner = scene_runner(Boot.MAIN_SCENE)
+	_main = _runner.scene()
+	SoloHarness.tutorial_mode(_main, false)
+	var log_text := ""
+	for entry in _main.battle_log.entries():
+		log_text += str(entry.text) + "\n"
+	assert_str(log_text).contains("Casual terrain").not_contains("T-09a")
+	await _finish_board_load()
+
+
 ## Records what the autosave gate would write instead of writing it. The gate itself runs for real,
 ## but nothing ever reaches the save directory, not even on a red run against an unfixed main.gd
 ## (that run would otherwise overwrite the oldest of the machine's real autosave slots).

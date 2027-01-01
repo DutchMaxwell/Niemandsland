@@ -4,8 +4,10 @@ import json
 import os
 from pathlib import Path
 import re
+import shutil
 import subprocess
 import sys
+import time
 
 SCRIPT = Path(__file__).with_name("table_census.py")
 PROD = """class_name Fixture
@@ -1595,3 +1597,46 @@ def test_rule_marks_travel():
     """Run on every table change, including script-only pull requests."""
     from online_unit_marks_test import assert_rule_marks_travel
     assert_rule_marks_travel()
+
+
+def test_base_report_removes_its_archive_when_the_tool_is_stopped(tmp_path):
+    """SIGTERM skips a context manager's finally: the archive tmp????????/base.tar must not be left behind."""
+    root = repo(tmp_path / "repo")
+    git = shutil.which("git")
+    subprocess.run([git, "init", "-q", str(root)], check=True)
+    subprocess.run([git, "-C", str(root), "config", "user.email", "test@example.invalid"], check=True)
+    subprocess.run([git, "-C", str(root), "config", "user.name", "test"], check=True)
+    subprocess.run([git, "-C", str(root), "add", "-A"], check=True)
+    subprocess.run([git, "-C", str(root), "commit", "-qm", "fixture"], check=True)
+    ref = subprocess.run([git, "-C", str(root), "rev-parse", "HEAD"],
+                         capture_output=True, text=True, check=True).stdout.strip()
+    stop = tmp_path / "stop"
+    shim = tmp_path / "bin/git"
+    shim.parent.mkdir()
+    shim.write_text("#!/bin/sh\n"
+                    'for a in "$@"; do\n'
+                    '  if [ "$a" = archive ]; then\n'
+                    f'    while [ ! -f "{stop}" ]; do sleep 0.05; done\n'
+                    '  fi\n'
+                    'done\n'
+                    f'exec "{git}" "$@"\n')
+    shim.chmod(0o755)
+    tmp = tmp_path / "tmp"
+    tmp.mkdir()
+    env = {k: v for k, v in os.environ.items() if not k.startswith("GITHUB_")}
+    env.update(PATH=f"{shim.parent}:{env.get('PATH', '')}", TMPDIR=str(tmp))
+    proc = subprocess.Popen([sys.executable, str(SCRIPT), "--root", str(root), "--check", "--base", ref],
+                            stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, env=env)
+    try:
+        deadline = time.time() + 10
+        while time.time() < deadline and not any(tmp.iterdir()):
+            time.sleep(0.05)
+        assert any(tmp.iterdir()), "the archive folder never appeared"
+        proc.terminate()
+        proc.wait(timeout=10)
+    finally:
+        stop.write_text("stop")
+        if proc.poll() is None:
+            proc.kill()
+            proc.wait(timeout=10)
+    assert list(tmp.iterdir()) == [], f"the stopped tool left its archive folder behind: {list(tmp.iterdir())}"

@@ -158,6 +158,8 @@ func _show_whats_new() -> void:
 func _on_first_frame_rendered() -> void:
 	if get_tree().current_scene == self:
 		view.play_arrival()
+		if not SelfUpdater.menu_is_there(OS.get_executable_path(), UpdateChecker.get_current_version(), OS.get_cmdline_user_args()):
+			get_tree().quit()   # its files are not there any more, or were a mix; the whole game runs already
 
 
 ## The boot splash is the house sheet colour: a full-screen cover of that colour stands between the backdrop and
@@ -309,8 +311,9 @@ func _load_setup_lists(opponent: SetupOpponent) -> void:
 	if _ai_lists == null:
 		_ai_lists = AiLists.new()
 		add_child(_ai_lists)
+	opponent.lists = _ai_lists
 	opponent.loading = true
-	opponent.set_manifest(await _ai_lists.manifest())
+	opponent.set_manifest(await _ai_lists.manifest(), _ai_lists.manifest_cached)
 
 
 func _on_table_setup_cancelled() -> void:
@@ -621,6 +624,8 @@ func _start_self_update(url: String) -> void:
 
 
 func _on_update_progress(stage: String, ratio: float, dialog: AcceptDialog) -> void:
+	if stage == "Installing":
+		diorama.rest(true)
 	if is_instance_valid(dialog):
 		(dialog as UpdateProgressDialog).show_progress(stage, ratio)
 
@@ -638,11 +643,13 @@ func _on_update_restarting(dialog: AcceptDialog, updater: SelfUpdater) -> void:
 
 
 func _on_update_failed(reason: String, dialog: AcceptDialog, updater: SelfUpdater, url: String) -> void:
+	var old_works := not is_instance_valid(updater) or updater.old_version_works
 	if is_instance_valid(updater):
 		updater.queue_free()
 	if is_instance_valid(dialog):
 		dialog.queue_free()
-	_show_notice("Auto-update unavailable", "Couldn't auto-update (%s).\nThe download page has opened — unzip it over your Niemandsland folder." % reason)
+	diorama.rest(not old_works)   # files that may not be whole are not read again
+	_show_notice("Update not installed", SelfUpdater.notice(reason, old_works, UpdateChecker.RELEASES_PAGE_URL))
 	# Open the browser only AFTER the message is up: shell_open raises the browser over the
 	# game window, so a dialog shown afterwards is hidden behind it and never read.
 	OS.shell_open(url)  # fallback: the player downloads + unzips manually

@@ -617,7 +617,7 @@ static func is_passenger(u: GameUnit) -> bool:
 
 ## Not on the table: held in reserve, inside a transport, or still standing on an army tray while in play.
 static func off_field(u: GameUnit) -> bool:
-	return is_passenger(u) or (waits_in_reserve(u) if AiActRecorder.rules_epoch >= AiActRecorder.EPOCH_199_MARK_GRANTS else unit_in_reserve(u)) or on_army_tray(u)
+	return is_passenger(u) or waits_off_table(u) or (waits_in_reserve(u) if AiActRecorder.rules_epoch >= AiActRecorder.EPOCH_199_MARK_GRANTS else unit_in_reserve(u)) or on_army_tray(u)
 
 
 ## True while the battle is in PLAYING phase and every living model of `u` stands on an army tray.
@@ -651,6 +651,13 @@ static func waits_in_reserve(u: GameUnit) -> bool:
 
 static func unit_in_reserve(u: GameUnit) -> bool:
 	return u != null and bool(u.unit_properties.get("ambush_reserve", false))
+
+
+static func waits_off_table(u: GameUnit) -> bool:
+	if u == null:
+		return false
+	var host: GameUnit = u.get_attached_to() if u.is_attached() else u
+	return host != null and bool(host.unit_properties.get("waits_off_table", false))
 
 
 ## Surprise Attack, the first-activation latch (STANDALONE_SWEEP_D 2026-09-14 — the human seat):
@@ -7586,6 +7593,7 @@ func deploy_begin(zone: Rect2, objectives: Array, _blocked_normal: Callable, _bl
 			kept_reserve.append(gu0)
 		elif gu0 != null:
 			gu0.unit_properties["ambush_reserve"] = false
+			gu0.unit_properties.erase("waits_off_table")
 	ambush_reserve = kept_reserve
 	for rid in drawn.get("reserved", PackedInt64Array()):
 		var ru: GameUnit = all_units[int(rid)]
@@ -7908,7 +7916,7 @@ func deploy_finish(dry_run: bool = false) -> Array:
 	for u in army_manager.get_all_game_units():
 		var unit := u as GameUnit
 		var ms: Array = _moving_models(unit) if unit != null and unit.get_alive_count() > 0 else []
-		if ms.is_empty() or (unit.has_method("is_attached") and unit.is_attached()):
+		if ms.is_empty() or waits_off_table(unit) or (unit.has_method("is_attached") and unit.is_attached()):
 			continue   # an attached hero's models ride in its host's rows
 		var c := unit_centre(unit)
 		if unit_in_reserve(unit) or absf(c.x) > half.x or absf(c.z) > half.y:
@@ -8825,6 +8833,7 @@ func _finish_reserve_arrival(unit: GameUnit, spot: Vector2, occupied: Array, rad
 		occupied.append({"pos": spot, "radius": radius})
 	AuraPicks.settle()   # a fallen aura's picks are decided while this one is still off the table
 	unit.unit_properties["ambush_reserve"] = false
+	unit.unit_properties.erase("waits_off_table")
 	# MP (online co-op): the table that ends the round, or runs the unit's next attack, is not always the one that closed the
 	# last round, so the arrival stamp (the seize lock, Infiltrating / Ambushing bonuses) and the spent return date ride the wire.
 	_sync_unit_latch(unit, "ambush_arrived_round", round_no)

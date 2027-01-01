@@ -16,7 +16,7 @@ similar clients.
 |---|---|---|
 | `UpdateChecker` (autoload) | `scripts/update_checker.gd` | Fetches releases, compares versions, emits `update_available`. Holds the pure, unit-tested SemVer logic. |
 | `UpdatePrompt` (dialog) | `scripts/update_prompt.gd` | Non-blocking "Update & Restart / Later / Skip this version" popup. |
-| `SelfUpdater` | `scripts/self_updater.gd` | Downloads the release `.zip` and installs it over the running install, then relaunches. On Windows a helper script swaps every file of the release (see [Windows updates and the rules core](#windows-updates-and-the-rules-core)). |
+| `SelfUpdater` | `scripts/self_updater.gd` | Downloads the release `.zip` and installs it over the running install, then relaunches (on a Mac see [The old game stays until the new one runs](#the-old-game-stays-until-the-new-one-runs)). On Windows a helper script swaps every file of the release (see [Windows updates and the rules core](#windows-updates-and-the-rules-core)). |
 | `CoreSelfHeal` | `scripts/core_self_heal.gd` | Windows export only, at boot: restores a missing `nml_core_godot.dll` once after an in-game update from `0.3.12.0`. |
 | Startup wiring | `scripts/startup_menu.gd` | Starts the check and shows the prompt on a hit. |
 
@@ -31,8 +31,9 @@ Flow on launch:
 4. If it is strictly newer and not skipped, `update_available` fires and the menu pops
    the `UpdatePrompt` over itself.
 5. **Update & Restart** downloads this platform's release `.zip`, installs it over the running
-   install and relaunches; with no matching `.zip` asset, or when the self-update fails, it opens
-   the release page instead (`OS.shell_open`). **Later** dismisses it;
+   install and relaunches. With no matching `.zip` asset it opens the release page instead. When the
+   self-update fails, a notice says why, whether the installed version still works and where the newest
+   one lies, and the `.zip` opens in the browser (`OS.shell_open`). **Later** dismisses it;
    **Skip this version** persists so that exact version is never offered again.
 
 Everything is best-effort and the menu simply carries on. A check that fails (no answer, or
@@ -41,6 +42,34 @@ tried once more ten seconds later, which logs `update check: second try`. There 
 try, and leaving the startup menu drops the pending one. A 404 (no releases yet) or a response
 that is not a release list ends the check quietly.
 
+## The old game stays until the new one runs
+
+So far this is the way of the app on a Mac; Linux and Windows still overwrite their files. No installed file is
+overwritten. `InstallSwap` lays the new files into a folder of its own beside the game (`niemandsland-
+update-<number>`), compares every file with the package and only then changes names; the old files wait in the same
+folder under `old`. The running game starts the new one and waits up to two minutes for its answer that it has reached
+its menu. Then the old game ends. Without an answer the old files get their names back,
+unless another version was put over the game in the meantime: then no file moves. No file moves either when the system refuses
+to note that the old game gives up: the new one may still answer then, and both are open until one is closed.
+
+The game that updates removes nothing. A later start compares every installed file with the sums noted for the new and the
+old version: one whole version that runs, and the folder goes; a mix, and the old files go back and the game starts once more; anything
+else, and everything stays, with one line in the log that starts with `[Update]`. Until then the old version takes its
+space, about 300 MB. A folder that stayed goes after the next update that came out whole; it may also be deleted by hand.
+
+What an update has begun stands in `user://update_<hash of the place>_<number>.<state>` (`UpdateRecord`), so a second copy
+of the game and every later start know it. Only what is named there is ever removed, and only from a folder with our mark and
+this number in it. One copy at a time installs or removes: it holds port 28461 on `127.0.0.1` while it does. A start without
+an open update opens no port.
+
+**Putting the files back by hand.** If the power goes in the instant between two names, the program, its data file or the app
+of a Mac can be missing under its name, and then nothing starts. The files are in `niemandsland-update-<number>/old` beside
+the game: move everything in that folder back to where the game was, over what lies there, and start the game.
+
+**Known limits.** The notice of a failed update says that the installed version works after looking at the program and at an open
+update, not at a data file that was deleted by hand while the game ran. A release whose tag is newer than the version number in it
+can be offered again after the update.
+
 ## Windows updates and the rules core
 
 The Windows exports carry the Rust rules core (`nml_core_godot.dll`) next to `Niemandsland.exe`,
@@ -48,7 +77,7 @@ and since `0.3.15.0` the game data as `Niemandsland.pck` beside them. The execut
 file are locked while the game runs, so `SelfUpdater` writes a small helper script that waits
 for the game to exit (at most about 30 s), backs up and replaces **every** top-level file of the
 release, and restores all backups if any copy fails — never a half-swapped install
-(`SelfUpdater.windows_helper_script`, `scripts/self_updater.gd:173-208`).
+(`SelfUpdater.windows_helper_script`).
 
 The `0.3.12.0` helper replaced only the `.exe`, so an in-game update from `0.3.12.0` leaves the new
 build without its core file and NACHTMAHR and Automatic rules would be switched off (Manual play only). On its first start a

@@ -109,7 +109,7 @@ func test_late_shaken_correction_during_a_guest_preview() -> void:
 	var other := announced.duplicate(true)
 	for row in other.rows:
 		if row[0] == _block.unit_id:
-			row[2] = not _block.is_shaken
+			row[2] = [not _block.is_shaken, _block.is_fatigued]
 	other.digest = JSON.stringify(other.rows).sha256_text()
 	_tray.preview = {"stood": _stood, "picker": self}
 	_tray.global_position.x += 0.0508
