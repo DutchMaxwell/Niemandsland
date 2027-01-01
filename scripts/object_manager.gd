@@ -2030,7 +2030,7 @@ func _finish_drop(moves: Array) -> void:
 ## first blocked unit (toast and log line); nothing was lifted, so nothing is restored or broadcast. Step 65 reuses it.
 ## `from_click`: the gate of a press on a model (every plain click is a drag attempt) - its log line comes once a round.
 func _drag_gate(objs: Array[Node3D], from_click := false) -> Array[Node3D]:
-	var main := get_node_or_null("/root/Main")
+	var main := get_parent() if get_parent() != null and get_parent().has_method("core_drag_blocked") else get_node_or_null("/root/Main")
 	if main == null or not main.has_method("core_drag_blocked"):
 		return objs
 	if main.has_method("hand_waits") and not main.hand_waits().is_empty():   # terrain and markers too; no word, for every plain click comes here
@@ -2119,7 +2119,7 @@ func group_turn_is_held() -> bool:
 ## A selection may include scenery, whole blocks and several loose models of one
 ## unit. Each unit gets one decision, even if the player picked it up last.
 func _selection_refused(pieces: Array, moved: bool, before := {}) -> bool:
-	var main := get_node_or_null("/root/Main")
+	var main := get_parent() if get_parent() != null and get_parent().has_method("core_drag_blocked") else get_node_or_null("/root/Main")
 	var checked := {}
 	var refused := false
 	if _is_dragging or pieces.size() > 1:
