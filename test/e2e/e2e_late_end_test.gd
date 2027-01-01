@@ -1,5 +1,6 @@
 extends GdUnitTestSuite
 ## A guest ends an activation, or walks, while the host already begins the next round: that End, and that way, belong to the round before.
+## So do the marks of the round that a message brings along (GameUnit.ROUND_MARKS): what a later round has written or wiped here stays.
 ## Real: the main scene, Next Round through its button, the message as the table that acts sends it, the receive door.
 ## Constructed: both tables are this one. It sends the End or the walk as the guest, then goes on as the host.
 
@@ -143,3 +144,123 @@ func test_a_walk_counts_in_its_own_round_only(how: String, walked_in: int, arriv
 		_t.net.my_slot = GUEST
 		assert_bool(CoreActivation.open_session(_t.main, theirs)).is_true()
 		assert_vector(CoreActivation.session_of(theirs).start_pos[0]).is_equal_approx(stands, Vector3.ONE * 0.001)
+
+
+## The messages that `tell` sends from the guest's table in round `told_in`. Afterwards this is the host's table again.
+func _sent_by_the_guest(told_in: int, tell: Callable) -> Array:
+	_t.net.is_host = false
+	_t.net.wire.clear()
+	_t.main.opr_army_manager.current_round = told_in
+	tell.call()
+	_t.net.is_host = true
+	return _t.net.wire.duplicate(true)
+
+
+func _marks(gu: GameUnit) -> Dictionary:
+	var marks := {}
+	for key: String in GameUnit.ROUND_MARKS:
+		if gu.unit_properties.has(key):
+			marks[key] = gu.unit_properties[key]
+	return marks
+
+
+## The unit walks in round 1 at its own table. The host has moved it in round 2 (a rule that pushes it) when that message arrives: it has moved in
+## round 2 all the same, and its activation begins where it stood before the push.
+func test_a_late_walk_leaves_the_mark_of_a_newer_one() -> void:
+	var theirs := await _table("computer")
+	_t.main.add_child(_t.net)
+	var node := (theirs.models[0] as ModelInstance).node as Node3D
+	var told: Array = await _walked_by_the_guest(theirs, 1)
+	assert_bool(await _t.confirm_next_round()).override_failure_message("fixture: Next Round is refused").is_true()
+	var until := Time.get_ticks_msec() + 15000
+	while _t.main.opr_army_manager.current_round == 1 and Time.get_ticks_msec() < until:
+		await get_tree().process_frame
+	await RoundHarness.ai_reply_played(_t.main)
+	assert_int(_t.main.opr_army_manager.current_round).is_equal(2)
+	var stood := node.global_position
+	var pushed := stood + Vector3(3.0 * SkirmishTable.INCH, 0.0, 0.0)
+	await SoloHarness.glide(_t.main, [{"model": theirs.models[0], "path": [stood, pushed], "end": pushed, "radius_m": 0.0125}])
+	assert_int(int(theirs.unit_properties.get("moved_round", -1))).is_equal(2)
+	for message: Dictionary in told:
+		_arrives(message)
+	assert_int(int(theirs.unit_properties.get("moved_round", -1))).is_equal(2)
+	assert_bool(CoreActivation.unit_held(theirs, 2)).is_false()
+	_t.net.is_host = false   # its player begins with it
+	_t.net.my_slot = GUEST
+	assert_bool(CoreActivation.open_session(_t.main, theirs)).is_true()
+	assert_vector(CoreActivation.session_of(theirs).start_pos[0]).is_equal_approx(stood, Vector3.ONE * 0.001)
+
+
+## Every mark there is. The guest writes (or takes back: `late` null) all of them in round `told_in`, the host writes all of them in round 2 and, `wiped`,
+## takes them back. Only what was told in round 1 does nothing here. Without a word of its own the host takes the older ones too.
+func test_a_mark_counts_after_the_ones_of_its_round_and_before(told_in: int, late: Variant, held: String, counts: bool, test_parameters := [
+		[1, 1, "written", false], [1, null, "written", false], [1, 1, "wiped", false],
+		[2, 7, "written", true], [2, null, "written", true], [2, 7, "wiped", true], [3, 7, "written", true], [1, 1, "nothing", true]]) -> void:
+	var theirs := await _table("by hand")
+	var told := _sent_by_the_guest(told_in, func() -> void:
+		for key: String in GameUnit.ROUND_MARKS:
+			_t.net.broadcast_unit_property(theirs, key, late))
+	assert_int(told.size()).is_equal(GameUnit.ROUND_MARKS.size())
+	theirs.remove_meta("marks_since")   # what the host's own unit knows of it: nothing yet
+	_t.main.opr_army_manager.current_round = 2
+	for key: String in GameUnit.ROUND_MARKS if held != "nothing" else PackedStringArray():
+		_t.main._sync_unit_property(theirs, key, 2)
+		if held == "wiped":
+			_t.main._sync_unit_property(theirs, key, null)
+	var before := _marks(theirs)
+	assert_int(before.size()).is_equal(GameUnit.ROUND_MARKS.size() if held == "written" else 0)
+	for message: Dictionary in told:
+		_arrives(message)
+	var expected := before
+	if counts:
+		expected = {}
+		for key: String in GameUnit.ROUND_MARKS if late != null else PackedStringArray():
+			expected[key] = late
+	assert_dict(_marks(theirs)).is_equal(expected)
+
+
+## A hand-off names no round. Next Round wipes it at every table, so one of round 1 that arrives late hands nobody the turn in round 2.
+func test_a_late_hand_off_ends_with_its_round() -> void:
+	var theirs := await _table("by hand")
+	var told := _sent_by_the_guest(1, func() -> void: _t.net.broadcast_unit_property(theirs, "activated_via_coordinate", true))
+	_arrives(told[0])
+	assert_bool(theirs.was_activated_via_coordinate()).override_failure_message("fixture: the message does nothing").is_true()
+	_t.main.opr_army_manager.advance_round()
+	assert_bool(theirs.was_activated_via_coordinate()).is_false()
+	_arrives(told[0])
+	assert_bool(theirs.was_activated_via_coordinate()).is_false()
+
+
+## The same marks travel with an exit from a transport and with a start that brings models back. Here both tables have told theirs that way.
+func test_a_late_exit_or_revival_leaves_the_newer_marks(how: String, test_parameters := [["exit"], ["revival"]]) -> void:
+	var theirs := await _table("by hand")
+	var keys: Array = TransportExit.MARKS if how == "exit" else ["reanimated_round", "activation_started_round"]
+	var tell := func() -> void:
+		var round_now: int = _t.main.opr_army_manager.current_round
+		for key: String in keys:
+			theirs.unit_properties[key] = round_now
+		if how == "exit":
+			_t.net.broadcast_unit_embark(theirs.unit_id, "", false, TransportExit.of(theirs))
+		else:
+			_t.net.broadcast_reanimation(theirs.unit_id, round_now, [])
+	var told := _sent_by_the_guest(1, tell)
+	assert_int(told.size()).is_equal(1)
+	theirs.unit_properties.erase(keys[0])
+	_arrives(told[0])
+	assert_int(int(theirs.unit_properties.get(keys[0], -1))).override_failure_message("fixture: the message does nothing").is_equal(1)
+	_t.main.opr_army_manager.current_round = 2
+	tell.call()
+	var newer := _marks(theirs)
+	_arrives(told[0])
+	assert_dict(_marks(theirs)).is_equal(newer)
+
+
+## A Sort Table wipes the marks of the battle, and the unit no longer knows of which round they were: the next word counts, whatever its round.
+func test_after_a_sort_no_round_of_a_mark_is_left() -> void:
+	var theirs := await _table("by hand")
+	_t.main.opr_army_manager.current_round = 3
+	_t.main._sync_unit_property(theirs, "moved_round", 3)
+	theirs.reset_to_import_state()
+	var told := _sent_by_the_guest(1, func() -> void: _t.net.broadcast_unit_property(theirs, "moved_round", 1))
+	_arrives(told[0])
+	assert_int(int(theirs.unit_properties.get("moved_round", -1))).is_equal(1)

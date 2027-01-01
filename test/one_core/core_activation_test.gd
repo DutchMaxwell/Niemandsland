@@ -722,7 +722,7 @@ func test_the_journal_unspends_the_one_time_spends_on_every_unit() -> void:
 		"Rifles: Speed Feat is unspent again.", "Rifles: Utility Buff is unspent again."])
 	var props: Array = net.sent.filter(func(f: Dictionary) -> bool: return f["m"] == "sync_unit_property") \
 		.map(func(f: Dictionary) -> Array: return f["a"])
-	var got: Array = props.duplicate()
+	var got: Array = props.map(func(a: Array) -> Array: return a.slice(0, 3))   # behind them the round it was told in
 	got.sort_custom(func(a: Variant, b: Variant) -> bool: return JSON.stringify(a) < JSON.stringify(b))
 	var want: Array = [[u.unit_id, "speed_feat_used_speed_feat", null], [enemy.unit_id, "tag_markers", null]]
 	want.sort_custom(func(a: Variant, b: Variant) -> bool: return JSON.stringify(a) < JSON.stringify(b))
