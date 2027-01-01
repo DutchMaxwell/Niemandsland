@@ -2351,6 +2351,40 @@ static func sweep_cast_show(main) -> void:
 		main._solo_stage_abort()
 
 
+## Units whose cast this table ended because the host is gone (unit instance id): one end per cast, a second call at the same break
+## changes nothing.
+static var _abandoned: Dictionary = {}
+
+
+## The host is gone while this machine's own cast runs (its table is only to look at now): the cast ends here, once. Its show
+## leaves at once (rings, line, toast, the card and the wait behind it), the table number goes up so no roll it asks stands any
+## more, and one line says why. Nothing of it lands in the copy. Harmless with no cast open and a second time at one break.
+static func abandon_cast(main) -> void:
+	if main == null:
+		return
+	var caster: GameUnit = null
+	for id in _sessions:
+		if bool((_sessions[id] as Dictionary).get("casting", false)):
+			caster = main.opr_army_manager.get_game_unit_by_id(str(id)) if main.opr_army_manager != null else null
+			break
+	if caster == null and _cast_show.is_empty():
+		return
+	if caster != null:
+		if _abandoned.has(caster.get_instance_id()):
+			return
+		_abandoned[caster.get_instance_id()] = true
+	_tables += 1
+	main._table_generation += 1
+	end_cast_token()
+	sweep_cast_show(main)
+	if caster == null or _cut_said.has(caster.get_instance_id()):
+		return
+	_cut_said[caster.get_instance_id()] = true
+	if main.battle_log != null:
+		main.battle_log.log_event(BattleLog.Category.GENERAL,
+			"%s's cast ends here: the host is gone and this table is only to look at" % caster.get_name())
+
+
 ## A landing or a show waited while the table was replaced (a load, Clear Table): the cast on the stage (its announce rings, line
 ## and toast) is swept and the stage ends here; the action is cancelled.
 static func _table_gone(main, table_no: int, cur := {}) -> bool:
@@ -5442,6 +5476,8 @@ static func set_cast_pending(unit: GameUnit, pending: bool, token := 0) -> int:
 	if pending:
 		_cast_flag_seq += 1
 		token = _cast_flag_seq
+		_abandoned.erase(unit.get_instance_id())
+		_cut_said.erase(unit.get_instance_id())   # a line about an earlier cut does not keep this cast's own line quiet
 	elif token > 0 and int(_sessions[unit.unit_id].get("casting", 0)) != token:
 		return 0   # the flag now belongs to a newer cast of the same unit id: leave it
 	_sessions[unit.unit_id]["casting"] = token if pending else false
@@ -9180,6 +9216,7 @@ static func reset_all(main) -> void:
 	_pending_results.clear()
 	_starts_running.clear()
 	_cut_said.clear()
+	_abandoned.clear()
 	_ending.clear()   # step 69
 	_charging = null
 	_charge_landing = false   # a computer charge the old table was left in, and its actor

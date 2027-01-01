@@ -3688,6 +3688,8 @@ func _on_left_as_guest() -> void:
 		return
 	if not _solo_game_finished: _match_words = ""   # the copy carries no result of an earlier battle
 	_copy_only = true
+	if not only_to_look_at().is_empty():
+		CoreActivation.abandon_cast(self)
 	_stop_play()
 	save_manager.activation_start = start
 	save_manager.activation_unit = unit
@@ -3731,6 +3733,8 @@ func _host_goes_away() -> void:
 	if network_manager.is_host:
 		return
 	_host_lost_after = _states_arrived
+	if not only_to_look_at().is_empty():
+		CoreActivation.abandon_cast(self)
 	_let_go()
 
 
