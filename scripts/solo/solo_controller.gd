@@ -407,6 +407,7 @@ var _marker_runners: Dictionary = {}
 ## Ring-buffered at DECISION_LOG_CAP (drop-oldest) so an undrained log never grows unbounded.
 var decision_log: Array = []
 const DECISION_LOG_CAP := 200
+var redeploy_stays: Array = []   # Re-Deployment: what the last answer left where it stands, written when the alternation ends
 
 # === COMMANDER LAYER (AI plausibility Stage 3, Part B) ===============================================
 ## A thin per-round commander (research §3 SCHICHT 1; Killzone full-assignment): EVERY graded AI unit gets
@@ -7587,6 +7588,7 @@ func deploy_begin(zone: Rect2, objectives: Array, _blocked_normal: Callable, _bl
 			kept_shapes[zk] = _deploy_zone_shapes_of[zk]
 	_deploy_zone_shapes_of = kept_shapes
 	_redeploy_done = false    # Re-Deployment (wave 7) fires once, at the game-start transition
+	redeploy_stays.clear()
 	var section_of := {}
 	var sections: PackedInt64Array = drawn["section_of"]
 	for i in range(sections.size()):
@@ -8149,12 +8151,16 @@ func redeployment_pass(first_side: int = 1, limit: int = -1, done: Dictionary = 
 	if res.is_empty():
 		push_error("NmlCore.deploy_redeploy refused Re-Deployment: %s" % str(core.call("last_error")))
 		return out
+	redeploy_stays.clear()   # "stays" is a word about the end: a later call of the alternation may still move that unit
 	for e in res["events"]:
 		var ev := e as Dictionary
 		var ev_unit := by_key.get(str(ev["unit"])) as GameUnit
-		var rec := {"kind": "deploy", "unit": ev_unit.get_name() if ev_unit != null else str(ev["unit"]), "data": {"unit_id": str(ev["unit"])},
-			"rule": str(ev["rule"]), "candidates": [], "chosen": str(ev["chosen"]), "why": str(ev["why"])}
-		if not decision_log.has(rec): record_decision(rec)   # once per unit, however often the alternation asks
+		var rec := {"kind": "deploy", "unit": ev_unit.get_name() if ev_unit != null else str(ev["unit"]),
+			"rule": str(ev["rule"]), "candidates": [], "chosen": str(ev["chosen"]), "why": str(ev["why"]), "data": {}}
+		if limit >= 0 and bool(ev["stays"]):
+			redeploy_stays.append(rec)
+		else:
+			record_decision(rec)
 	for r in res["re_placed"]:
 		var rp := r as Dictionary
 		var unit := by_key[str(rp["key"])] as GameUnit

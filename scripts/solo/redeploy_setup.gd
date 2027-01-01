@@ -29,6 +29,7 @@ func reset(main: Node) -> void:
 	put_off(main)
 	_turns.clear()
 	_answers.clear()
+	if main.solo_controller != null: main.solo_controller.redeploy_stays.clear()
 
 
 ## True = the start stays closed. `slot` is this machine's player online (-1 = both at one screen): the core lists the same
@@ -41,6 +42,7 @@ func refuses_start(main: Node, slot: int = -1) -> bool:
 	skip_gone(main)
 	if _turns.is_empty():
 		main.solo_controller._redeploy_done = true   # answered at this gate: no second pass at the start
+		while not main.solo_controller.redeploy_stays.is_empty(): main.solo_controller.record_decision(main.solo_controller.redeploy_stays.pop_front())
 		return false
 	var my_side: int = main.side_for_slot(slot) if slot > 0 else slot
 	if my_side > 0 and (int(_turns[0]) != my_side or not _all_down(main)):   # the books: after all units are deployed
