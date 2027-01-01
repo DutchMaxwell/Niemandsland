@@ -99,6 +99,7 @@ func test_a_new_table_waits_for_its_size_and_its_battlemap() -> void:
 		return
 	_main.table.battlemap_settled.emit("arid_desert", true)  # another biome's map: not this table's
 	_main.table.table_resized.emit(Vector2(6, 4))
+	await get_tree().process_frame
 	assert_array(_stages).is_equal(["Battlemap", "Battlemap", "Battlemap"])  # Table, Terrain, Miniatures done
 	assert_array(_reveals).is_empty()
 	_main.table.battlemap_settled.emit("urban_ruins", false)  # none comes: the bundled surface is final
@@ -123,12 +124,20 @@ func test_a_load_waits_for_the_save_and_its_models() -> void:
 	assert_array(_reveals).is_equal([false])
 
 
-## The ground the table starts with is settled at once when the last table wore it. The save or the host names another one a moment later:
+## The ground the table starts with is settled at once when the last table wore it. The save, the host or the setup (right after the size,
+## in the same call) names another one a moment later:
 ## the table stays covered until that one is settled too, and what is seen then is never the last table's ground.
 func test_the_ground_of_the_save_or_the_host_is_waited_for(
 	mode: String,
 	comes: bool,
-	test_parameters := [["load", true], ["join", true], ["load", false], ["join", false]]
+	test_parameters := [
+		["load", true],
+		["join", true],
+		["new", true],
+		["load", false],
+		["join", false],
+		["new", false]
+	]
 ) -> void:
 	var files := {
 		"temperate_grassland": _picture(Color.GREEN), "arid_desert": _picture(Color.YELLOW)
@@ -150,10 +159,12 @@ func test_the_ground_of_the_save_or_the_host_is_waited_for(
 	assert_bool(_main.table.ground_settled()).is_true()
 	var library: HeldLibrary = _main.table._biome_library
 	library.held = true
+	if mode == "new":
+		_main.table.table_resized.emit(Vector2(6, 4))
 	_main.table.set_biome("arid_desert")
 	if mode == "load":
 		_main.save_manager.load_completed.emit(0)
-	else:
+	elif mode == "join":
 		_main.save_manager._restore_unlocked.emit()
 	await get_tree().create_timer(0.5).timeout
 	assert_array(_reveals).override_failure_message("open on the last table's ground").is_empty()
@@ -360,6 +371,7 @@ func test_a_refused_load_opens_the_setup_not_a_bare_table() -> void:
 		. is_empty()
 	)
 	_main.table.table_resized.emit(Vector2(6, 4))  # the setup applied its size
+	await get_tree().process_frame
 	assert_array(_reveals).is_equal([false])
 
 

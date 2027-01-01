@@ -90,7 +90,7 @@ func _watch_new_table() -> void:
 				_lay_out()
 			else:
 				PendingOpponent.apply(_main)
-				_arrived(),
+				_arrived.call_deferred(),  # the ground is chosen right after the size, in the same call
 		CONNECT_ONE_SHOT
 	)
 
