@@ -91,6 +91,25 @@ use super::*;
         shot.rolls.iter().filter(|r| r.kind == "attack").collect()
     }
 
+
+    /// Round-four reader case 3: a spent Takedown Shot (feats_used) reports its once-per-game reason, not "no attacks".
+    #[test]
+    fn a_spent_takedown_shot_reports_its_own_reason() {
+        use crate::activation::{volley_shots_detail, Input};
+        let (mut st, statics) = ts_line(199);
+        Rc::make_mut(&mut st.feats_used)[0].push("Takedown Shot".to_string());
+        let seams = Seams { rules_epoch: 199, tray_exact: true, sighting: true, hero_attach: true, ..Seams::default() };
+        let t = vec![Input::Begin, Input::Intent { kind: HOLD, shoot: Some("b".into()), split: None, charge: None,
+            no_step: true, no_defender_step: false, teleport: None }];
+        let (_, shots, refusal) = volley_shots_detail(&statics, &st, "a", &crate::terrain::Terrain::default(), seams, &t, true);
+        assert!(shots.iter().all(|s| s.attacks == 0), "{shots:?}");
+        let r = refusal.expect("refusal rows");
+        assert_eq!(r.guns.len(), 1, "{:?}", r.guns);
+        assert_eq!(r.guns[0].weapon, "Takedown Shot", "{:?}", r.guns);
+        assert_ne!(r.guns[0].why, "no attacks", "{:?}", r.guns);
+        assert!(r.guns[0].why.contains("used up") || r.guns[0].why.contains("spent"), "{:?}", r.guns);
+    }
+
     /// (a) — the first volley while unspent: exactly ONE extra attack at
     /// Quality 2+ (ap 2, Deadly 3, Takedown — the entry's own params), the
     /// latch gains the DISPLAY name, and the rules-must-log line names the
