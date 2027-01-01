@@ -255,7 +255,7 @@ static func _evaluate(pt: Vector2, from: Vector2, toward: Vector2, in_per_m: flo
 			var t := targets[i] as Dictionary
 			var tc: Vector2 = t["centre"]
 			var d_in := pt.distance_to(tc) * in_per_m + float(t.get("range_penalty_in", 0.0))
-			if d_in > shoot_range_in:
+			if d_in > shoot_range_in or (bool(t.get("advance_only", false)) and travel_in > advance_m * in_per_m + 0.01):   # no shot there after a Rush
 				continue
 			if not bool(los.call(pt, tc)):
 				continue

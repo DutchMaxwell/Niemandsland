@@ -4,6 +4,7 @@ extends GdUnitTestSuite
 ## the chapter, and an idle boot stays on step 0 and uncompleted.
 
 const Boot := preload("res://test/e2e/e2e_boot.gd")
+const RollLog := preload("res://test/support/roll_log_facade.gd")
 const TEST_CFG := "user://test_game_school_ch3.cfg"
 const FLAGS := ["niemandsland/scenario_mode", "niemandsland/scenario_path",
 	"niemandsland/scenario_chapter", "niemandsland/pending_load_path"]
@@ -132,7 +133,7 @@ func test_deployment_starts_clear_and_dice_remain_reachable(timeout := 60000) ->
 		Boot.click_canvas(dice.get_viewport(), at, false)
 		await Boot.settle(get_tree())
 		assert_bool(rail.panel(&"dice").visible).is_equal(opening)
-	_main.dice_roller_control.show_faces([2, 5])
+	RollLog.lay(_main, [2, 5])
 	await Boot.settle(get_tree())
 	assert_bool(rail.panel(&"dice").is_visible_in_tree()).is_true()
 	assert_int(_lesson.current_index()).is_equal(0)

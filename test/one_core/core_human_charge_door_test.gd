@@ -1589,7 +1589,7 @@ func _player_retreat(mode: String, pick_other := false, decline := false, rule :
 	if mode == "online":
 		assert_array(remote).is_equal(["step", "target", "dice"] if pick_other else ["step", "dice"])
 		var markers := _net.sent.filter(func(frame: Dictionary) -> bool:
-			return frame.t == "rpc" and frame.p.m == "sync_unit_property" and frame.p.a == [def.unit_id, "retreating_strike_round", 1])
+			return frame.t == "rpc" and frame.p.m == "sync_unit_property" and frame.p.a == [def.unit_id, "retreating_strike_round", 1, 1])
 		assert_int(markers.size()).override_failure_message("Send the spent Retreating Strike to the peer once").is_equal(1)
 	var struck := (other.models[0] as ModelInstance) if pick_other else charger
 	var w := _strike_wounds(text, "Other" if pick_other else "Att")

@@ -20,7 +20,7 @@ class FakeNet extends "res://test/support/presence_stub_net.gd":
 	var sent: Array = []
 	func is_multiplayer_active() -> bool:
 		return true
-	func broadcast_table_settings(s: Dictionary) -> void:
+	func broadcast_table_settings(s: Dictionary, _target_peer: int = 0) -> void:
 		sent.append(s)
 	func slot_has_human_peer(_slot: int) -> bool:
 		return false

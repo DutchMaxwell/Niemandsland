@@ -8,6 +8,7 @@ const DropLanding := preload("res://test/support/drop_landing.gd")
 const SlicePin := preload("res://test/one_core/slice_pin.gd")
 const E2EBoot := preload("res://test/e2e/e2e_boot.gd")
 const ParityTable := preload("res://test/parity/parity_table.gd")
+const RollLog := preload("res://test/support/roll_log_facade.gd")
 
 var _runner: GdUnitSceneRunner
 var _main: Node
@@ -721,7 +722,7 @@ func test_the_journal_unspends_the_one_time_spends_on_every_unit() -> void:
 		"Rifles: Speed Feat is unspent again.", "Rifles: Utility Buff is unspent again."])
 	var props: Array = net.sent.filter(func(f: Dictionary) -> bool: return f["m"] == "sync_unit_property") \
 		.map(func(f: Dictionary) -> Array: return f["a"])
-	var got: Array = props.duplicate()
+	var got: Array = props.map(func(a: Array) -> Array: return a.slice(0, 3))   # behind them the round it was told in
 	got.sort_custom(func(a: Variant, b: Variant) -> bool: return JSON.stringify(a) < JSON.stringify(b))
 	var want: Array = [[u.unit_id, "speed_feat_used_speed_feat", null], [enemy.unit_id, "tag_markers", null]]
 	want.sort_custom(func(a: Variant, b: Variant) -> bool: return JSON.stringify(a) < JSON.stringify(b))
@@ -1763,17 +1764,14 @@ func test_a_cancel_gives_back_a_spent_one_time_effect() -> void:
 
 ## Step 35 (O9): the first die of a roll this table throws takes the Cancel away - a real roll_started, and a scripted tray
 ## roll even while the other table's dice are still showing (roll_started then reads as remote) - but a roll the OTHER table
-## threw (_is_showing_remote_roll) does not; a Cancel after the latch changes nothing.
+## threw (kind "shown") does not; a Cancel after the latch changes nothing.
 func test_the_first_die_takes_the_cancel_away_but_a_remote_roll_does_not() -> void:
 	var u := _human("Rifles")
 	assert_bool(CoreActivation.open_session(_main, u)).is_true()
 	assert_bool(CoreActivation.can_cancel(u.unit_id)).is_true()
-	_main._is_showing_remote_roll = true   # show_faces sets it before roll_started fires
-	_main.dice_roller_control.roll_started.emit()
-	_main._is_showing_remote_roll = false
+	RollLog.starts(_main, "shown")
 	assert_bool(CoreActivation.can_cancel(u.unit_id)).override_failure_message("a remote roll took the Cancel away").is_true()
 	SoloHarness.instant(_main)
-	_main._is_showing_remote_roll = true   # the other table's dice are still on the tray: the hook in roll_started skips
 	await _main._solo_tray_roll(1, 4, "You")
 	assert_bool(CoreActivation.can_cancel(u.unit_id)).override_failure_message("a tray roll left the Cancel").is_false()
 	await _drag_unit(u, 2.0)
@@ -1785,7 +1783,7 @@ func test_the_first_die_takes_the_cancel_away_but_a_remote_roll_does_not() -> vo
 	assert_int(_main.battle_log.entries().size()).override_failure_message("a late cancel wrote a line").is_equal(lines)
 	var v := _human("Bravo")
 	assert_bool(CoreActivation.open_session(_main, v)).is_true()
-	_main.dice_roller_control.roll_started.emit()
+	RollLog.starts(_main, "attack")
 	assert_bool(CoreActivation.can_cancel(v.unit_id)).override_failure_message("roll_started left the Cancel").is_false()
 
 
