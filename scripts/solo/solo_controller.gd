@@ -407,6 +407,7 @@ var _marker_runners: Dictionary = {}
 ## Ring-buffered at DECISION_LOG_CAP (drop-oldest) so an undrained log never grows unbounded.
 var decision_log: Array = []
 const DECISION_LOG_CAP := 200
+var redeploy_stays: Array = []   # Re-Deployment: what the last answer left where it stands, written when the alternation ends
 
 # === COMMANDER LAYER (AI plausibility Stage 3, Part B) ===============================================
 ## A thin per-round commander (research §3 SCHICHT 1; Killzone full-assignment): EVERY graded AI unit gets
@@ -2668,6 +2669,12 @@ func execute_intent(intent: Dictionary, report: Dictionary) -> Dictionary:
 	_walk_start = CoreActivation.start_inches(unit) if _player_move else report.get("bounding_in", 0.0)
 	last_move_budget_own = {}
 	last_charge_close_in = 0
+	var log_from := decision_log.size()
+	last_move_budget_in = 0.0
+	last_move_climb_in = 0.0
+	last_dangerous_dice = 0
+	last_dangerous_unstable_unit = null
+	last_move_toll_note = ""
 	var dang := 0
 	var move_inches := 0.0   # A4: what THIS move actually requested — not the raw band (the kite/
 			# arrival branches deliberately ask for less; only a further, gate-driven shortfall is a cap)
@@ -2713,23 +2720,6 @@ func execute_intent(intent: Dictionary, report: Dictionary) -> Dictionary:
 	_charge_own = {}
 	_walk_start = 0.0
 	_move_extra = {}
-	# A4 (NML-202): capped-move honesty — a player who watched their unit stop short of the
-	# reach they were shown deserves the reason, not silence. AI intents never source this note
-	# (its own narration already carries these reasons through record_decision).
-	if source == "player" and move_inches > 0.05:
-		var mv: Dictionary = decision_log.back() if not decision_log.is_empty() else {}
-		if str(mv.get("kind", "")) == "move":
-			var mv_data: Dictionary = mv.get("data", {})
-			var why := str(mv.get("why", ""))
-			var achieved_in := float(mv_data.get("achieved_in", last_move_budget_in))
-			var asked_in := float(mv_data.get("marker_band_in", move_inches))   # the core's grant for a marker order
-			var capped: bool = last_move_budget_in < asked_in - 0.05 \
-				or (why in ["difficult cap", "gate-legal shorten", "boxed reposition"] \
-					and achieved_in < last_move_budget_in - 0.05)
-			if capped:
-				_rule_note(report, "Auto: moved %.1f\" of %.1f\" — %s" % [achieved_in, asked_in, why], true)
-	if last_move_toll_note != "":
-		_rule_note(report, last_move_toll_note, true)
 	report["dangerous_models"] = dang
 	report["dangerous_dice"] = last_dangerous_dice   # Bug 23: Tough-weighted (p.12 "as many dice as Tough")
 	report["close_in"] = last_charge_close_in
@@ -2756,6 +2746,31 @@ func execute_intent(intent: Dictionary, report: Dictionary) -> Dictionary:
 	# its chain shifted, every other action moved. It is a movement fact; Regroup and Aircraft write their own reports.
 	report["moved"] = bool(CoreActivation.rules_core().intent_moved(action, PackedVector3Array(chain_before),
 		PackedVector3Array(chain_positions(unit))))
+	# A4 (NML-202): capped-move honesty — a player who watched their unit stop short of the
+	# reach they were shown deserves the reason, not silence. AI intents never source this note
+	# (its own narration already carries these reasons through record_decision). A move that
+	# stayed put says so; its numbers never come from another action's record.
+	if source == "player" and not bool(report["moved"]) \
+			and (move_inches > 0.05 or action in [AiDecision.Action.ADVANCE, AiDecision.Action.RUSH]):
+		_rule_note(report, "Auto: %s stays put" % unit.get_name(), true)
+	elif source == "player" and move_inches > 0.05 and decision_log.size() > log_from:
+		var mv: Dictionary = {}
+		for i in range(decision_log.size() - 1, log_from - 1, -1):
+			if str((decision_log[i] as Dictionary).get("kind", "")) == "move":
+				mv = decision_log[i]
+				break
+		if not mv.is_empty():
+			var mv_data: Dictionary = mv.get("data", {})
+			var why := str(mv.get("why", ""))
+			var achieved_in := float(mv_data.get("achieved_in", last_move_budget_in))
+			var asked_in := float(mv_data.get("marker_band_in", move_inches))   # the core's grant for a marker order
+			var capped: bool = last_move_budget_in < asked_in - 0.05 \
+				or (why in ["difficult cap", "gate-legal shorten", "boxed reposition"] \
+					and achieved_in < last_move_budget_in - 0.05)
+			if capped:
+				_rule_note(report, "Auto: moved %.1f\" of %.1f\" — %s" % [achieved_in, asked_in, why], true)
+	if last_move_toll_note != "":
+		_rule_note(report, last_move_toll_note, true)
 	# Rules-must-log (DAT-16a): the AI's committed move names the move-band rules that widened it.
 	var holder := CoreActivation.rules_holder(unit)   # the squad fallen, the move is the Hero's: his rules are named
 	if bool(report["moved"]):
@@ -7507,6 +7522,7 @@ var _deploy_zone_shapes: Array = []
 
 
 func deploy_begin(zone: Rect2, objectives: Array, _blocked_normal: Callable, _blocked_flying: Callable, seed_value: int, gates: Dictionary = {}, zone_shapes: Array = []) -> int:
+	redeploy_stays.clear()   # before the early return: a new deployment never inherits a pending line
 	_deploy_zone_shapes = zone_shapes
 	_deploy_gates = gates
 	# Stash the context so the round-2 ambush arrival reuses the same objectives.
@@ -8112,6 +8128,7 @@ func redeployment_pass(first_side: int = 1, limit: int = -1, done: Dictionary = 
 	var ai_slots: Array = difficulty_by_slot.keys() if not difficulty_by_slot.is_empty() else [ai_slot]
 	var zones := [[-half.x, -half.y, half.x * 2.0, half.y * 2.0], [-half.x, -half.y, half.x * 2.0, half.y * 2.0]]
 	var by_key := {}
+	var own := {}   # the asking side's units
 	var rows: Array = []
 	var core: Object = ClassDB.instantiate("NmlCore")
 	for u in army_manager.get_all_game_units():
@@ -8126,10 +8143,10 @@ func redeployment_pass(first_side: int = 1, limit: int = -1, done: Dictionary = 
 		var base_rows: Array = _deploy_base_rows(ms)
 		var facts: Dictionary = core.call("redeploy_unit_facts", BattleSim._unit_profile(unit), AiActRecorder.rules_epoch)
 		var c := unit_centre(unit)
-		var row := {"key": unit.unit_id, "models": base_rows, "side": side, "pos": [c.x, c.z],
+		var row := {"key": unit.unit_id, "models": base_rows, "side": side, "pos": [c.x, c.z], "at": ms.map(func(m: ModelInstance) -> Array: return [m.node.global_position.x, m.node.global_position.z]),
 			"scout": bool(facts["scout"]), "ignores_terrain": bool(facts["ignores_terrain"]),
 			"regiment": _is_regiment(unit), "skirmish": bool(facts["skirmish"]),
-			"facing_rad": _deploy_facing_rad(unit, (ms[0] as ModelInstance).node), "block": _deploy_block_of(unit),
+			"facing_rad": _deploy_facing_rad(unit, (ms[0] as ModelInstance).node), "block": _deploy_block_of(unit), "shapes": _deploy_zone_shapes_of.get(unit, []) if _deploy_zone_of.has(unit) else [],
 			"re_deploy": int(facts["hero_index"]) >= 0 and ai_slots.has(pid),
 			"max_units": int(facts["max_units"]) if int(facts["hero_index"]) >= 0 else 2,
 			"re_deployed": done.has(unit.unit_id)}
@@ -8138,6 +8155,7 @@ func redeployment_pass(first_side: int = 1, limit: int = -1, done: Dictionary = 
 			row["zone"] = [z.position.x, z.position.y, z.size.x, z.size.y]
 		rows.append(row)
 		by_key[unit.unit_id] = unit
+		if side == first_side: own[unit.unit_id] = true
 	var marks: Array = []
 	for o in _deploy_objectives:
 		marks.append([(o as Vector2).x, (o as Vector2).y])
@@ -8149,12 +8167,16 @@ func redeployment_pass(first_side: int = 1, limit: int = -1, done: Dictionary = 
 	if res.is_empty():
 		push_error("NmlCore.deploy_redeploy refused Re-Deployment: %s" % str(core.call("last_error")))
 		return out
+	redeploy_stays.clear()   # "stays" is a word about the end: a later call of the alternation may still move that unit
 	for e in res["events"]:
 		var ev := e as Dictionary
 		var ev_unit := by_key.get(str(ev["unit"])) as GameUnit
-		record_decision({"kind": "deploy", "unit": ev_unit.get_name() if ev_unit != null else str(ev["unit"]),
-			"rule": str(ev["rule"]), "candidates": [],
-			"chosen": str(ev["chosen"]), "why": str(ev["why"]), "data": {}})
+		var rec := {"kind": "deploy", "unit": ev_unit.get_name() if ev_unit != null else str(ev["unit"]),
+			"rule": str(ev["rule"]), "candidates": [], "chosen": str(ev["chosen"]), "why": str(ev["why"]), "data": {}}
+		if limit < 0 or not bool(ev["stays"]):
+			record_decision(rec)
+		elif own.has(str(ev["unit"])):   # a side says this of its own units only; the other side's turn brings its own
+			redeploy_stays.append(rec)
 	for r in res["re_placed"]:
 		var rp := r as Dictionary
 		var unit := by_key[str(rp["key"])] as GameUnit
@@ -8575,13 +8597,10 @@ func ambush_reserve_ready(round_number: int) -> int:
 	return n
 
 
-## How many of the HUMAN's held reserves could arrive in `round_number` (same gate, other side).
-func human_reserve_ready(round_number: int) -> int:
-	var n := 0
-	for u in human_reserve_units():
-		if may_arrive_this_round(u as GameUnit, round_number):
-			n += 1
-	return n
+## The players' held units that could arrive in `round_number` (same gate, every seat that `is_ai` does not name).
+func human_reserve_ready(round_number: int, is_ai: Callable) -> Array:
+	return army_manager.get_all_game_units().filter(func(gu: GameUnit) -> bool:
+		return not is_ai.call(gu) and not unit_gone(gu) and unit_in_reserve(gu) and may_arrive_this_round(gu, round_number))
 
 
 # --- Ambush Re-Deployment --------------------------------------------------------------------

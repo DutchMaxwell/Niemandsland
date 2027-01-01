@@ -11,6 +11,12 @@ var _static_meshes: Array[MeshInstance3D] = []
 var _original_visibility: Array[bool] = []
 var _visual: MeshInstance3D
 var _dead := false
+var _weight := 0.0
+var _selected := false
+var _distance: float
+var _last_pose: Transform3D
+var _roster: Array
+var _slot: int
 var _elapsed := 0.0
 
 
@@ -148,24 +154,120 @@ func _preset_changed(_preset: String) -> void:
 		(_visual.get_surface_override_material(s) as ShaderMaterial).set_shader_parameter("rim_amount", rim)
 
 
+# The first member owns the clock. Swap the last into any vacated slot on exit.
+func _enter_tree() -> void:
+	_last_pose = global_transform
+	var viewport := get_viewport()
+	_roster = viewport.get_meta(&"_bone_idles", [])
+	if _roster.is_empty():
+		viewport.set_meta(&"_bone_idles", _roster)
+	_slot = _roster.size()
+	_roster.append(self)
+	_target(false, true)
+	set_process(_slot == 0)
+
+
+func _exit_tree() -> void:
+	var last: BoneTextureIdle = _roster.back()
+	_roster[_slot] = last
+	last._slot = _slot
+	_roster.pop_back()
+	if _roster.is_empty():
+		get_viewport().remove_meta(&"_bone_idles")
+	else:
+		_roster[0].set_process(true)
+	_roster = []
+
+
 func _process(delta: float) -> void:
+	if _weight != float(_selected):
+		_weight = move_toward(_weight, float(_selected), delta / 0.25)
+		_visual.set_instance_shader_parameter("idle_weight", _weight)
+		if _weight == 0.0:
+			_show_idle(false)
+	if _slot != 0:
+		if _weight == float(_selected):
+			set_process(false)
+		return
 	_elapsed += delta
-	if _elapsed >= 0.2:
-		_elapsed = 0.0
-		refresh()
+	if _elapsed >= 0.1:
+		_elapsed = fmod(_elapsed, 0.1)
+		_choose()
+
+
+func _standing() -> bool:
+	# Solo walks and turns also change the world transform without a drag.
+	var moved := not global_transform.is_equal_approx(_last_pose)
+	_last_pose = global_transform
+	if moved or _dead or not is_visible_in_tree() or _visual == null:
+		return false
+	var table := get_parent()
+	# Standalone captures load this script before the table's autoloads exist.
+	while table != null and not table.has_method("piece_in_motion"):
+		table = table.get_parent()
+	if table != null:
+		var piece := get_parent()
+		while piece != table:
+			if table.piece_in_motion(piece):
+				return false
+			piece = piece.get_parent()
+	return true
+
+
+func _enabled() -> bool:
+	var graphics := get_node_or_null("/root/GraphicsSettings")
+	return graphics != null and motion_allowed(
+		int(graphics.get("current_preset")), bool(graphics.get("idle_motion")), bool(graphics.get("reduce_motion")))
 
 
 func refresh() -> void:
 	if not is_inside_tree() or _visual == null:
 		return
+	if _roster.size() == 1:
+		_choose(true)
+	elif _dead or not _enabled():
+		_target(false, true)
+
+
+func _choose(force_static := false) -> void:
 	var camera := get_viewport().get_camera_3d()
-	var graphics := get_node_or_null("/root/GraphicsSettings")
-	if graphics == null:
+	var enabled := camera != null and _enabled()
+	var eye := camera.global_position if enabled else Vector3.ZERO
+	var ranked: Array[BoneTextureIdle] = []
+	for idle: BoneTextureIdle in _roster:
+		if enabled and idle._standing():
+			idle._distance = eye.distance_squared_to(idle.global_position)
+			if idle._distance <= MAX_DISTANCE * MAX_DISTANCE:
+				ranked.append(idle)
+				continue
+		idle._target(false, not enabled or idle._dead or force_static)
+	ranked.sort_custom(func(a: BoneTextureIdle, b: BoneTextureIdle) -> bool:
+		if a._distance == b._distance:
+			return a.get_instance_id() < b.get_instance_id()
+		return a._distance < b._distance)
+	var limit := mini(ranked.size(), maxi(12, floori(ranked.size() * 0.2)))
+	# Both rank and limit can fluctuate. Only moving figures keep the next two places.
+	for i in ranked.size():
+		var idle := ranked[i]
+		idle._target(i < limit or (idle._selected and i < limit + 2))
+
+
+func _target(active: bool, immediate := false) -> void:
+	if _visual == null:
 		return
-	var active := not _dead and camera != null and motion_allowed(
-		int(graphics.get("current_preset")), bool(graphics.get("idle_motion")), bool(graphics.get("reduce_motion")))
-	if active:
-		active = camera.global_position.distance_squared_to(global_position) <= MAX_DISTANCE * MAX_DISTANCE
+	_selected = active
+	if immediate:
+		if _weight != 0.0:
+			_weight = 0.0
+			_visual.set_instance_shader_parameter("idle_weight", _weight)
+	if _weight != float(active):
+		set_process(true)
+	_show_idle(active or _weight > 0.0)
+
+
+func _show_idle(active: bool) -> void:
+	if _visual.visible == active:
+		return
 	_visual.visible = active
 	for i in _static_meshes.size():
 		_static_meshes[i].visible = _original_visibility[i] and not active

@@ -699,6 +699,11 @@ static func scroll_down(scroll: ScrollContainer) -> void:
 	scroll.vertical_scroll_mode = ScrollContainer.SCROLL_MODE_RESERVE
 
 
+## The width that stays free beside the lines of such a window, in px: where the content has an edge to keep, it comes out of the padding.
+static func bar_space(scroll: ScrollContainer) -> int:
+	return int(scroll.get_v_scroll_bar().get_minimum_size().x) + scroll.get_theme_constant(&"scrollbar_h_separation")
+
+
 ## A label in one of the text roles (BODY, CAPTION, EYEBROW, VALUE, NOTE, SMALL, HIT).
 static func label(text: String, variant: StringName = CAPTION) -> Label:
 	var l := Label.new()

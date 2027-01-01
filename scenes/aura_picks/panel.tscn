@@ -111,6 +111,7 @@ unique_name_in_owner = true
 custom_minimum_size = Vector2(0, 295)
 layout_mode = 2
 horizontal_scroll_mode = 0
+vertical_scroll_mode = 4
 follow_focus = true
 
 [node name="Rows" type="VBoxContainer" parent="Shade/Panel/Stack/Roster/Scroll"]
@@ -133,6 +134,7 @@ unique_name_in_owner = true
 visible = false
 layout_mode = 2
 horizontal_scroll_mode = 0
+vertical_scroll_mode = 4
 follow_focus = true
 
 [node name="Report" type="VBoxContainer" parent="Shade/Panel/Stack/Results"]
