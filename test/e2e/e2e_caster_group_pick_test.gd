@@ -1176,3 +1176,28 @@ func test_a_new_table_empties_the_open_pick() -> void:
 		"a new table starts with no open pick").is_true()
 	assert_int(CasterGroupPick.preview_model).override_failure_message(
 		"a new table starts with no preview model").is_equal(-1)
+
+
+## A second live table in the same process neither clears nor finishes the first table's open pick.
+func test_a_second_live_table_leaves_the_first_tables_pick_alone() -> void:
+	_t = await SkirmishTable.boot(self, "H")
+	_t.need_epoch(EPOCH)
+	var group := _cult()
+	await _deploy()
+	_select(group)
+	CasterGroupPick.begin(_t.main, group)
+	CasterGroupPick.preview_model = 1
+	var second := await SkirmishTable.boot(self, "H")
+	await second.runner.simulate_frames(2)
+	assert_bool(CasterGroupPick.picking == group).override_failure_message(
+		"the second table's startup and frame check leave the first pick open").is_true()
+	assert_int(CasterGroupPick.preview_model).override_failure_message(
+		"the second table leaves the first preview model").is_equal(1)
+	assert_bool(second.main.solo_owns_mouse()).override_failure_message(
+		"the second table does not take the mouse for the first table's pick").is_false()
+	second.teardown()
+	assert_bool(CasterGroupPick.picking == group).override_failure_message(
+		"the second table's exit leaves the first pick open").is_true()
+	CasterGroupPick.finish(_t.main)
+	assert_bool(CasterGroupPick.picking == null).override_failure_message(
+		"the first table's own finish closes its pick").is_true()

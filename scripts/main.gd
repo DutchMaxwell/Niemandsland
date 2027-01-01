@@ -613,7 +613,7 @@ func _exit_tree() -> void:
 
 
 func _ready() -> void:
-	CasterGroupPick.reset()   # a static outlives its table: every new table starts with no open pick
+	CasterGroupPick.reset(self)   # a static outlives its table: only this table clears its own open pick
 	# NML-1076 (M0-0c): normal play randomizes the tray's own RNG once at startup; the arena
 	# overrides this via seed_tray_rng() after deployment for a reproducible dice stream.
 	_tray_rng.randomize()
@@ -12316,7 +12316,7 @@ func _solo_split_abort() -> void:
 ## (the group is walked in reverse tree order and Main is the scene root), so without it ObjectManager
 ## would open a selection/box-select on the very click main is waiting for.
 func solo_owns_mouse() -> bool:
-	return not _solo_target_mode.is_empty() or not _solo_model_pick.is_empty() or CasterGroupPick.picking != null
+	return not _solo_target_mode.is_empty() or not _solo_model_pick.is_empty() or CasterGroupPick.open_on(self)
 
 
 ## Solo P8 targeting owns the MOUSE while active. This hook must receive MOUSE events, which
@@ -12328,7 +12328,7 @@ func solo_owns_mouse() -> bool:
 ## Keys (ESC) keep flowing through _unhandled_key_input; here only the mouse, and last of all an Esc nobody took.
 func _unhandled_input(event: InputEvent) -> void:
 	# A Caster Group caster pick owns the mouse and Esc until Set caster or Cancel.
-	if CasterGroupPick.picking != null:
+	if CasterGroupPick.open_on(self):
 		if CasterGroupPick.input(self, event):
 			get_viewport().set_input_as_handled()
 		return
@@ -14983,7 +14983,7 @@ func _apply_version_to_info_label() -> void:
 
 
 func _process(delta: float) -> void:
-	if CasterGroupPick.picking != null: CasterGroupPick.recheck(self)
+	if CasterGroupPick.open_on(self): CasterGroupPick.recheck(self)
 	if not _block_guide.is_empty() and (Time.get_ticks_msec() >= _block_guide.until_ms
 			or _block_guide.unit.get_alive_count() == 0):
 		_clear_block_preview()

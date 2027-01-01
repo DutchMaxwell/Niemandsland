@@ -14,6 +14,8 @@ static var picking: GameUnit = null
 static var preview_model := -1
 static var _rings: Array = []
 static var _at: Dictionary = {}
+## The table whose pick is open: a pick belongs to one table, and only that table clears or finishes it.
+static var _table: Node = null
 
 
 ## The live slot of the living durable model `durable` in `u`, or -1 when it no longer stands.
@@ -150,7 +152,7 @@ static func refusal(main, unit: GameUnit) -> String:
 
 static func actions(main, unit: GameUnit) -> Array:
 	if unit == null or not unit.caster_group_eligible(): return []
-	if picking == unit:
+	if picking == unit and not _other_table(main):
 		return [["Set caster", "caster_confirm"], ["Cancel", "caster_cancel"]] if preview_model >= 0 and _model_of(unit, preview_model) != null else [["Cancel", "caster_cancel"]]
 	return [["Change caster", "caster_pick"]] if refusal(main, unit).is_empty() else []
 
@@ -179,30 +181,45 @@ static func _refresh(main) -> void:
 	else: main.unit_dock.refresh_presented()
 
 
+## Whether the open pick belongs to a table other than `main`: another table neither clears nor finishes it.
+static func _other_table(main) -> bool:
+	return main != null and _table != null and _table != main
+
+
+## Whether `main`'s table owns the open pick (a test that set the state directly names no table).
+static func open_on(main) -> bool:
+	return picking != null and not _other_table(main)
+
+
 static func begin(main, unit: GameUnit) -> void:
 	var why := refusal(main, unit)
 	if not why.is_empty():
 		main._show_toast(why)
 		return
 	finish(main)
+	_table = main
 	picking = unit
 	_draw(main)
 	_refresh(main)
 
 
 static func finish(main) -> void:
+	if _other_table(main): return
 	_clear_rings()
 	picking = null
 	preview_model = -1
+	_table = null
 	_refresh(main)
 
 
-## Empties the open pick and its preview rings without touching any card: the static outlives its table, so every
-## new table starts with no pick.
-static func reset() -> void:
+## Empties the open pick and its preview rings without touching any card: a new table starts with no pick of its
+## own, while a pick of another live table stays.
+static func reset(main) -> void:
+	if _other_table(main): return
 	_clear_rings()
 	picking = null
 	preview_model = -1
+	_table = null
 
 
 ## Whether `unit` may still be confirmed as the open pick on this table: the unit is the one in game_units under
@@ -220,7 +237,7 @@ static func _still_valid(main, unit: GameUnit) -> bool:
 
 
 static func recheck(main) -> void:
-	if picking == null: return
+	if picking == null or _other_table(main): return
 	if not _still_valid(main, picking):
 		finish(main)
 		return
@@ -234,6 +251,7 @@ static func recheck(main) -> void:
 
 
 static func confirm(main) -> void:
+	if _other_table(main): return
 	if picking == null or preview_model < 0 or _model_of(picking, preview_model) == null: return
 	if not _still_valid(main, picking):
 		var why := refusal(main, picking)
@@ -255,7 +273,7 @@ static func _model_at(main, screen_pos: Vector2) -> ModelInstance:
 
 
 static func input(main, event: InputEvent) -> bool:
-	if picking == null: return false
+	if picking == null or _other_table(main): return false
 	var key := event as InputEventKey
 	var mb := event as InputEventMouseButton
 	if (key != null and key.pressed and not key.echo and key.keycode == KEY_ESCAPE) \
