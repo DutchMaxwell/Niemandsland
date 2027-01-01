@@ -887,6 +887,13 @@ func guest_terrain_editor() -> bool:
 	return _network_manager != null and _network_manager.follows_a_host()
 
 
+## Whether a press on the table acts on the table now: not in the map editor, not in photo view, not while another
+## player is still joining.
+func takes_table_input() -> bool:
+	return selection_enabled and not _photo \
+			and not (_network_manager != null and _network_manager.is_any_remote_peer_busy())
+
+
 func _guest_terrain(obj: Node3D) -> bool:
 	return obj != null and UnitUtils.is_terrain(obj) and guest_terrain_editor()
 
