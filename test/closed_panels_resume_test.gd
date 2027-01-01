@@ -206,3 +206,69 @@ func test_close_menu_during_answer_fade_discards_the_reply() -> void:
 	_close_on_next_frame(menu)
 	await _frames(10)
 	assert_array(answers).is_empty()
+
+
+func _pick_into(card, main: Node, answers: Array) -> void:
+	answers.append(await card.pick(main, {}))
+
+
+func test_block_card_returns_after_one_frame(click_away: bool, test_parameters := [[true], [false]]) -> void:
+	const Boot := preload("res://test/e2e/e2e_boot.gd")
+	const Block := preload("res://scripts/hud/block_choice.gd")
+	var harness: Variant = ProjectSettings.get_setting("niemandsland/harness_mode")
+	Boot.arm_harness_mode()
+	var before := Boot.root_children(get_tree())
+	var main: Node = load(Boot.MAIN_SCENE).instantiate()
+	get_tree().root.add_child(main)
+	await _frames(5)
+	var tray := RegimentTray.new()
+	main.add_child(tray)
+	var card := Block.new(_unit("turn", []), tray, true)
+	var answers: Array = []
+	main._solo_owner_active_key = "turn"
+	_pick_into(card, main, answers)
+	main.remove_child(card)
+	if click_away:
+		card.cancel_button.pressed.emit()
+	await _frames(1)
+	assert_array(answers).is_empty()
+	main.add_child(card)
+	if not click_away:
+		await _frames(1)
+		card.cancel_button.pressed.emit()
+	await _frames(3)
+	assert_array(answers).contains_exactly(["pivot:0.0"])
+	assert_bool(main._solo_owner_cancel.has("turn")).is_false()
+	assert_bool(CoreActivation.replace_pick.is_empty()).is_true()
+	assert_bool(tray.preview.is_empty()).is_true()
+	main.free()
+	ProjectSettings.set_setting("niemandsland/harness_mode", harness)
+	Boot.free_stray_root_nodes(get_tree(), before)
+
+
+func test_menu_gets_yes_only_after_it_returns() -> void:
+	var menu := Node.new()
+	add_child(menu)
+	var card := PromptCard.new("Quit?", "", "Yes", "No")
+	menu.add_child(card)
+	var answers: Array = []
+	_answer_into(card, answers)
+	card.ok_button.pressed.emit()
+	remove_child(menu)
+	await _frames(1)
+	assert_array(answers).is_empty()
+	add_child(menu)
+	await _frames(3)
+	assert_array(answers).contains_exactly([true])
+	menu.free()
+
+
+func test_reply_survives_card_freed_before_first_frame() -> void:
+	var card := PromptCard.new("Quit?", "", "Yes", "No")
+	add_child(card)
+	var answers: Array = []
+	_answer_into(card, answers)
+	card.ok_button.pressed.emit()
+	card.free()
+	await _frames(2)
+	assert_array(answers).contains_exactly([true])

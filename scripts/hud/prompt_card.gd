@@ -22,6 +22,7 @@ const LIST_SHARE := 0.5   # the tallest the list of answers gets, as a share of 
 
 class AnswerWait extends RefCounted:
 	signal done(value: Variant)
+	var outcome: Array
 
 var title := ""
 var close_accepts := false      # Both buttons are options when closing takes a recommendation.
@@ -46,22 +47,20 @@ var _title_label: Label
 var _text_label: Label
 
 
-class FrameWait extends RefCounted:
-	signal done
-
-
-## The tree can outlive a table or a single card. Only the static watcher wakes on a
-## dead host. Dropping the signal ends the caller without returning a player answer.
+## A detached host can return. Only destruction ends the wait.
 static func next_frame(host: Node) -> Signal:
-	var tick := FrameWait.new()
-	_watch_frame(host, tick)
-	return tick.done
+	var wait := AnswerWait.new()
+	_deliver(host, wait, null, true)
+	return wait.done
 
 
-static func _watch_frame(host: Node, tick: FrameWait) -> void:
-	await host.get_tree().process_frame
-	if is_instance_valid(host) and host.is_inside_tree() and not host.is_queued_for_deletion():
-		tick.done.emit()
+static func _deliver(host, wait: AnswerWait, value: Variant, next_tick := false) -> void:
+	while is_instance_valid(host) and (next_tick or not host.is_queued_for_deletion()):
+		if not next_tick and host.is_inside_tree():
+			wait.done.emit(value)
+			return
+		await (Engine.get_main_loop() as SceneTree).process_frame
+		next_tick = false
 
 
 ## Returns once no window of the group `COVERING` is up: at once when none is.
@@ -234,6 +233,7 @@ func set_text(text: String) -> void:
 ## A root-level card follows the dialog that asked it. Other cards belong to their parent.
 func answer(unanswered: Variant = false, cut := Callable(), host: Node = null) -> Signal:
 	var wait := AnswerWait.new()
+	wait.outcome = _outcome   # Keep the first click even if the card is freed before the next frame.
 	_watch_answer(self, wait, unanswered, cut, host if host != null else get_parent())
 	return wait.done
 
@@ -242,20 +242,21 @@ static func _watch_answer(card: PromptCard, wait: AnswerWait, unanswered: Varian
 		cut: Callable, host: Node) -> void:
 	var tree := Engine.get_main_loop() as SceneTree
 	await tree.process_frame
-	while is_instance_valid(host) and is_instance_valid(card) and card._outcome.is_empty() and card.is_inside_tree() \
-			and not (cut.is_valid() and cut.call()):
+	while is_instance_valid(host) and is_instance_valid(card) and wait.outcome.is_empty() \
+			and (not host.is_inside_tree() or (card.is_inside_tree() and not (cut.is_valid() and cut.call()))):
 		await tree.process_frame
 	if not is_instance_valid(card):
+		if not wait.outcome.is_empty():
+			_deliver(host, wait, wait.outcome[0])
 		return   # freed without an answer: the caller ends silently, as on main
 	var result: Variant = unanswered if card._outcome.is_empty() else card._outcome[0]
-	if is_instance_valid(host) and card.animate and card.is_inside_tree() and not UiMotion.reduced():
+	if is_instance_valid(card) and card.animate and card.is_inside_tree() and not UiMotion.reduced():
 		var tween := card._fade(false)
 		while is_instance_valid(host) and is_instance_valid(card) and tween != null and tween.is_valid() and tween.is_running():
 			await tree.process_frame
 	if is_instance_valid(card):
 		card.queue_free()
-	if is_instance_valid(host) and not host.is_queued_for_deletion():
-		wait.done.emit(result)
+	_deliver(host, wait, result)
 
 
 ## The scrim and the card come in (`opening`) or go out: alpha and a 0.98 -> 1 scale, cubic.

@@ -611,6 +611,8 @@ func _exit_tree() -> void:
 	if _owner_requests != null:
 		_owner_requests.close()
 	_army_panel.drop()
+	if is_instance_valid(opr_import_dialog):
+		opr_import_dialog.queue_free()
 	_leaving_tree = true
 	CoreActivation.note_cut(self, true)   # what the guests of this room had open is not told to those of the next
 	CoreActivation.reset_all(self)

@@ -141,3 +141,29 @@ func test_bring_nachtmahr_into_a_held_seat_asks_and_keep_fetches_nothing() -> vo
 		await get_tree().process_frame
 	assert_bool(done[0]).is_true()
 	assert_array(lists.asked).is_empty()
+
+
+func test_close_table_takes_its_import_and_replacement_card() -> void:
+	const Boot := preload("res://test/e2e/e2e_boot.gd")
+	var harness: Variant = ProjectSettings.get_setting("niemandsland/harness_mode")
+	Boot.arm_harness_mode()
+	var before := Boot.root_children(get_tree())
+	var main: Node = load(Boot.MAIN_SCENE).instantiate()
+	get_tree().root.add_child(main)
+	for i in 5:
+		await get_tree().process_frame
+	var dialog: OPRImportDialog = main.opr_import_dialog
+	main.opr_army_manager.armies[2] = _army("Battle Brothers", 2000)
+	dialog.show()
+	dialog._preview_army = _army("Orc Marauders", 1500)
+	dialog.set_player(2)
+	dialog.import_btn.pressed.emit()
+	var card := await _card()
+	assert_object(card).is_not_null()
+	main.free()
+	for i in 3:
+		await get_tree().process_frame
+	assert_bool(is_instance_valid(dialog)).is_false()
+	assert_bool(is_instance_valid(card)).is_false()
+	ProjectSettings.set_setting("niemandsland/harness_mode", harness)
+	Boot.free_stray_root_nodes(get_tree(), before)
