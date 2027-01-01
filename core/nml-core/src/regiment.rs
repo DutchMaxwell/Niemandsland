@@ -23,7 +23,7 @@
 //! `rotation.y`) are measured by their closest points: the book measures between two models from the closest point of
 //! their bases (AoF: Regiments Advanced Rules v3.6.1, Measuring Distances). Touching edges are 0 apart.
 
-use crate::acts::{rule_on, PENDING_EPOCH_AOFR_FRONT_ARC_SHOOTING};
+use crate::acts::{rule_on, PENDING_EPOCH_AOFR_FRONT_ARC_SHOOTING, PENDING_EPOCH_HERO_OWN_BASE};
 use crate::state::State;
 use std::borrow::Cow;
 use crate::terrain::{obb_edges_m, obb_holds_m, Obb};
@@ -536,14 +536,16 @@ fn model_bases(state: &State, u: usize, b: &Block) -> Vec<Obb> {
         .collect()
 }
 
-/// A unit's models as the rules measure them: the real square bases of a block, else round bases.
+/// A unit's models as the rules measure them: the real square bases of a block and of a Hero in one, else round bases.
 pub(crate) enum Shapes {
     Bases(Vec<Obb>),
     Discs(Vec<([f64; 2], f64)>),
 }
 
 pub(crate) fn shapes(state: &State, u: usize) -> Shapes {
-    match block(state, u) {
+    // a Hero in a block has no tray of his own: his base is turned with the block's
+    let host = || state.attached_to.get(u).copied().flatten().filter(|_| rule_on(state.command_epoch, PENDING_EPOCH_HERO_OWN_BASE));
+    match block(state, u).or_else(|| block(state, host()?)) {
         Some(b) => Shapes::Bases(model_bases(state, u, &b)),
         None => {
             let r = |i: usize| state.radii.get(u).and_then(|r| r.get(i).or(r.first())).copied().unwrap_or(state.profile(u).base_radius);
@@ -553,7 +555,7 @@ pub(crate) fn shapes(state: &State, u: usize) -> Shapes {
 }
 
 /// The closest-point gap in inches between units `u` and `v`, from the closest model in each (AoF: Regiments Advanced
-/// Rules v3.6.1, Measuring Distances). `None` when neither is a regiment block: loose units keep their disc measure.
+/// Rules v3.6.1, Measuring Distances). `None` when neither stands in a regiment block: loose units keep their disc measure.
 pub fn gap_in(state: &State, u: usize, v: usize) -> Option<f64> {
     let m = match (shapes(state, u), shapes(state, v)) {
         (Shapes::Discs(_), Shapes::Discs(_)) => return None,
