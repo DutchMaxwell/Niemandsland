@@ -566,10 +566,10 @@ func test_timeout_on_partner_closes_stale_prompt_on_handover() -> void:
 
 ## 2c: one unit arrives per turn. Whatever else of P2 stands on the table when the turn moves on waits on its tray again,
 ## on BOTH tables: its drop came too late (with and without its confirmation on the way), the link was lost after the
-## drop, P2 still holds it when the time runs out, or it already stood there when the question opened (a save loaded in
+## drop, P2 still holds it when the time runs out, the drop is still on its way then, or it already stood there when the question opened (a save loaded in
 ## between) and P2 keeps it waiting. P1's unit, standing there meanwhile, is not touched.
 func test_of_two_drops_only_one_arrives_and_the_other_waits_on_the_tray_again(how: String,
-		test_parameters := [["late"], ["late, confirmed"], ["link lost"], ["still held"], ["stood there before"]]) -> void:
+		test_parameters := [["late"], ["late, confirmed"], ["link lost"], ["still held"], ["in flight"], ["stood there before"]]) -> void:
 	var pair := await _boot_pair()
 	var hmain: Node = pair["hmain"]
 	var gmain: Node = pair["gmain"]
@@ -595,6 +595,12 @@ func test_of_two_drops_only_one_arrives_and_the_other_waits_on_the_tray_again(ho
 	if how == "late, confirmed":
 		pair["gnet"].under_way = "ambush_turn_done"
 
+	var under_way := [how == "in flight"]
+	hnet.on_command_sent = func(_peer: int, type: String, payload: Variant, _to: int) -> void:
+		if under_way[0] and type == "ambush_placing" and int((payload as Dictionary)["slot"]) != 2:
+			under_way[0] = false
+			hers.global_position = on_table   # dropped in time at P2's table, landing after the host has moved on
+
 	var running := [true]
 	var watcher := func() -> void:
 		var acted := false
@@ -614,7 +620,8 @@ func test_of_two_drops_only_one_arrives_and_the_other_waits_on_the_tray_again(ho
 						"fixture: P2 does not hold the unit over the table: dragging=%s at %s" % [AmbushFacade.is_dragging(gmain), his.global_position]).is_true()
 				else:
 					his.global_position = on_table
-				hers.global_position = on_table   # the drag reaches the host
+				if how != "in flight":
+					hers.global_position = on_table   # the drag reaches the host
 				if how == "late, confirmed":
 					AmbushFacade.deploy_panel_button(gmain, "Unit placed").pressed.emit()
 				if how == "link lost":
@@ -641,7 +648,7 @@ func test_of_two_drops_only_one_arrives_and_the_other_waits_on_the_tray_again(ho
 	if how != "link lost":
 		assert_vector(his.global_position).override_failure_message(
 			"the two tables do not show the same place").is_equal_approx(hers.global_position, Vector3.ONE * 0.002)
-	assert_str(str(hmain.battle_log.entries())).contains("Partner Drop C did not arrive")
+	assert_str(str(hmain.battle_log.entries())).contains("Partner Drop C did not arrive").not_contains("after the time limit")
 
 
 func test_one_confirmation_admits_one_unit() -> void:
