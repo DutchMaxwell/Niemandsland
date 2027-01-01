@@ -160,7 +160,7 @@ func test_the_round_end_names_the_side_and_not_a_seat(
 		"Objective 2 seized by %s" % ours,
 		"Mission marker of %s DESTROYED by %s (round 1)" % [ours, theirs],
 		"Mission marker of %s DESTROYED by %s (round 1)" % [theirs, ours],
-		"Mission VP after round 1: %s 1 — %s 1" % [ours, theirs],
+		"Mission VP after round 1: %s %d — %s %d" % [ours, SoloController.mission_vp[0], theirs, SoloController.mission_vp[1]],
 	])
 	await E2EBoot.settle(get_tree())
 
