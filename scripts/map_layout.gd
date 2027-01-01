@@ -1146,12 +1146,16 @@ func _rebuild_derived() -> void:
 	_emit_layout_update()
 
 
-## Whether the terrain under an object of the loaded map is still the loaded one, with no piece on it. A container is stored
-## at its first cell with its middle on the edge to the second one: both count.
+## The grid cells a loaded object stands on: a container is stored at its first cell with its middle on the edge to the second.
+func _loaded_object_cells(obj: Dictionary) -> Array[Vector2i]:
+	var cells: Array[Vector2i] = []
+	for side: float in [-0.01, 0.01]: cells.append(obj.cell + Vector2i((obj.offset + Vector2(side, side)).floor()))
+	return cells
+
+
+## Whether the terrain under an object of the loaded map is still the loaded one, with no piece on it.
 func _loaded_object_stands(obj: Dictionary) -> bool:
-	return [-0.01, 0.01].all(func(side: float) -> bool:
-		var cell: Vector2i = obj.cell + Vector2i((obj.offset + Vector2(side, side)).floor())
-		return free_cells.get(cell) == loaded_map.cells.get(cell) and _piece_index_at_cell(cell) < 0)
+	return _loaded_object_cells(obj).all(func(cell: Vector2i) -> bool: return free_cells.get(cell) == loaded_map.cells.get(cell) and _piece_index_at_cell(cell) < 0)
 
 
 ## Drops the painted cells, the free walls and what a load brought.
