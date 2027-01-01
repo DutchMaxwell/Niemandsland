@@ -11,6 +11,7 @@ var _static_meshes: Array[MeshInstance3D] = []
 var _original_visibility: Array[bool] = []
 var _visual: MeshInstance3D
 var _dead := false
+var _distance: float
 var _last_pose: Transform3D
 var _roster: Array
 var _slot: int
@@ -160,6 +161,7 @@ func _enter_tree() -> void:
 		viewport.set_meta(&"_bone_idles", _roster)
 	_slot = _roster.size()
 	_roster.append(self)
+	_target(false)
 	set_process(_slot == 0)
 
 
@@ -179,8 +181,7 @@ func _process(delta: float) -> void:
 	_elapsed += delta
 	if _elapsed >= 0.1:
 		_elapsed = fmod(_elapsed, 0.1)
-		for idle: BoneTextureIdle in _roster:
-			idle.refresh()
+		_choose()
 
 
 func _standing() -> bool:
@@ -201,15 +202,44 @@ func _standing() -> bool:
 	return true
 
 
+func _enabled() -> bool:
+	var graphics := get_node_or_null("/root/GraphicsSettings")
+	return graphics != null and motion_allowed(
+		int(graphics.get("current_preset")), bool(graphics.get("idle_motion")), bool(graphics.get("reduce_motion")))
+
+
 func refresh() -> void:
 	if not is_inside_tree() or _visual == null:
 		return
+	if _roster.size() == 1:
+		_choose()
+	elif _dead or not _enabled():
+		_target(false)
+
+
+func _choose() -> void:
 	var camera := get_viewport().get_camera_3d()
-	var graphics := get_node_or_null("/root/GraphicsSettings")
-	var active := _standing() and graphics != null and camera != null and motion_allowed(
-		int(graphics.get("current_preset")), bool(graphics.get("idle_motion")), bool(graphics.get("reduce_motion")))
-	if active:
-		active = camera.global_position.distance_squared_to(global_position) <= MAX_DISTANCE * MAX_DISTANCE
+	var enabled := camera != null and _enabled()
+	var ranked: Array[BoneTextureIdle] = []
+	for idle: BoneTextureIdle in _roster:
+		if enabled and idle._standing():
+			idle._distance = camera.global_position.distance_squared_to(idle.global_position)
+			if idle._distance <= MAX_DISTANCE * MAX_DISTANCE:
+				ranked.append(idle)
+				continue
+		idle._target(false)
+	ranked.sort_custom(func(a: BoneTextureIdle, b: BoneTextureIdle) -> bool:
+		if a._distance == b._distance:
+			return a.get_instance_id() < b.get_instance_id()
+		return a._distance < b._distance)
+	var limit := mini(ranked.size(), maxi(12, floori(ranked.size() * 0.2)))
+	for i in ranked.size():
+		ranked[i]._target(i < limit)
+
+
+func _target(active: bool) -> void:
+	if _visual == null:
+		return
 	_visual.visible = active
 	for i in _static_meshes.size():
 		_static_meshes[i].visible = _original_visibility[i] and not active
