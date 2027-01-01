@@ -595,10 +595,11 @@ func test_of_two_drops_only_one_arrives_and_the_other_waits_on_the_tray_again(ho
 	if how == "late, confirmed":
 		pair["gnet"].under_way = "ambush_turn_done"
 
-	var under_way := [how == "in flight"]
+	var half: float = hmain.table.table_size.x * 0.3048 * 0.5
+	var flight := {"dropped": false, "landed": false, "gone_at_p1": false}
 	hnet.on_command_sent = func(_peer: int, type: String, payload: Variant, _to: int) -> void:
-		if under_way[0] and type == "ambush_placing" and int((payload as Dictionary)["slot"]) != 2:
-			under_way[0] = false
+		if flight["dropped"] and not flight["landed"] and type == "ambush_placing" and int((payload as Dictionary)["slot"]) != 2:
+			flight["landed"] = true
 			hers.global_position = on_table   # dropped in time at P2's table, landing after the host has moved on
 
 	var running := [true]
@@ -622,6 +623,7 @@ func test_of_two_drops_only_one_arrives_and_the_other_waits_on_the_tray_again(ho
 					his.global_position = on_table
 				if how != "in flight":
 					hers.global_position = on_table   # the drag reaches the host
+				flight["dropped"] = how == "in flight"
 				if how == "late, confirmed":
 					AmbushFacade.deploy_panel_button(gmain, "Unit placed").pressed.emit()
 				if how == "link lost":
@@ -629,6 +631,7 @@ func test_of_two_drops_only_one_arrives_and_the_other_waits_on_the_tray_again(ho
 					hnet.peer_to_slot.erase(42)
 					hnet.connected_peers = []
 			if AmbushFacade.deploy_panel_visible(hmain):
+				flight["gone_at_p1"] = absf(hers.global_position.x) > half   # P2 may be asked again later in the round
 				AmbushFacade.deploy_panel_button(hmain, "Unit placed").pressed.emit()
 				running[0] = false
 	watcher.call()
@@ -636,13 +639,14 @@ func test_of_two_drops_only_one_arrives_and_the_other_waits_on_the_tray_again(ho
 	await AmbushFacade.run_arrivals(hmain, 2, {"last": 2, "passed": {}, "last_human_placer": 1})
 	running[0] = false
 	await E2EBoot.settle(get_tree(), 6)
+	assert_bool(flight["landed"]).override_failure_message("fixture: the late landing").is_equal(how == "in flight")
 	if how == "still held":
 		assert_bool(AmbushFacade.is_dragging(gmain)).override_failure_message("P2 still holds the unit").is_false()
 		AmbushFacade.release_drag(gmain)
 		await E2EBoot.settle(get_tree(), 6)
 	assert_bool(SoloController.unit_in_reserve(p1_b["h"])).override_failure_message("fixture: P1's unit did not arrive").is_false()
 	assert_bool(SoloController.unit_in_reserve(p2_c["h"])).is_true()
-	var half: float = hmain.table.table_size.x * 0.3048 * 0.5
+	assert_bool(flight["gone_at_p1"]).override_failure_message("P2's unit still stands when P1's turn starts").is_true()
 	assert_float(absf(hers.global_position.x)).override_failure_message(
 		"host's table: P2's unit still stands on the table").is_greater(half)
 	if how != "link lost":
