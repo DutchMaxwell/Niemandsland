@@ -2842,3 +2842,123 @@ func _picker() -> SpellPickerDialog:
 		if n is SpellPickerDialog and not n.is_queued_for_deletion():
 			return n as SpellPickerDialog
 	return null
+
+
+## A guest's movement spell (Deep Hypnosis) with its rings up and the host gone: the rings go, the wait ends, one line,
+## one resolved, without Esc. RED: pick_push_spot's wait is on a static note and answers no owner cancellation.
+func test_a_guests_movement_spell_rings_go_when_the_host_is_gone(timeout := 120000) -> void:
+	SoloHarness.instant(_main, false)
+	var net := FakeNet.new()
+	auto_free(net)
+	net.army_manager = _main.opr_army_manager
+	net.is_host = false
+	net.table_number.take_over(["guest room", 0])
+	net.peer_to_slot = {7: 2}
+	_main.network_manager = net
+	_main.radial_menu_controller.network_manager = net
+	var seer := _unit(SEER.merged({"faction_folder": "soul_snatcher_cults"}, true))
+	var foe := _unit(FOE.merged({"quality": 6}, true))
+	var spell: Dictionary = SpellsRegistry.spells_for_unit(seer).filter(
+		func(s: Dictionary) -> bool: return s["name"] == "Deep Hypnosis")[0]
+	_started(seer)
+	seer.casts_current = int(spell["threshold"])
+	_lay_throws([[6]])
+	var resolved := [0]
+	_main.human_cast_resolved.connect(func(_u: GameUnit) -> void: resolved[0] += 1)
+	var since: int = _main.battle_log.entries().size()
+	var done := [false]
+	var run := func() -> void:
+		await SoloHarness.cast(_main, seer, spell, [foe])
+		done[0] = true
+	run.call()
+	var answered := {}
+	var waited := 0.0
+	while CoreActivation.push_pick.is_empty() and waited < 20.0:
+		for f in net.sent:
+			if not (f is Dictionary) or str(f.get("t", "")) != "request_roll":
+				continue
+			var p: Dictionary = f.get("p", {})
+			var req := int(p.get("req", 0))
+			if answered.has(req):
+				continue
+			var ask: Dictionary = p.get("ask", {})
+			if ask.has("choice"):
+				var cid := str((ask["choice"] as Dictionary)["id"])
+				if cid.begins_with("interference:"):
+					answered[req] = true
+					SoloHarness.owner_roll_result(_main, req, ["0"])
+			else:
+				answered[req] = true
+				SoloHarness.owner_roll_result(_main, req, range(int(p.get("count", 1))).map(func(_i: int) -> int: return 1))
+		await get_tree().process_frame
+		waited += get_process_delta_time()
+	(
+		assert_bool(not CoreActivation.push_pick.is_empty())
+		. override_failure_message("fixture: no rings up: %s" % _log_since(since))
+		.is_true()
+	)
+	var rings: Array = (CoreActivation.push_pick.get("rings", []) as Array).duplicate()
+	ReplacedTableFacade.host_pauses(_main)
+	await get_tree().process_frame
+	await get_tree().process_frame
+	await get_tree().process_frame
+	var live := func() -> int:
+		return rings.filter(func(r: Variant) -> bool: return is_instance_valid(r) and not (r as Node).is_queued_for_deletion()).size()
+	var where := "rings %d, pick %s, done %s, resolved %d, log %s" % [live.call(), str(CoreActivation.push_pick.is_empty()),
+		str(done[0]), resolved[0], _log_since(since)]
+	(
+		assert_bool(CoreActivation.push_pick.is_empty())
+		. override_failure_message("the push pick stayed open at the host's break: " + where)
+		.is_true()
+	)
+	assert_bool(done[0]).override_failure_message("the cast did not end: " + where).is_true()
+	(
+		assert_int(live.call())
+		. override_failure_message("rings stayed on the copy: " + where)
+		.is_equal(0)
+	)
+	var log := _log_since(since)
+	assert_int(log.count("host is gone")).override_failure_message("not one host-gone line: " + where).is_equal(1)
+	assert_str(log).override_failure_message("the cut was reported as a replaced table: " + where).not_contains("table was replaced")
+	assert_int(resolved[0]).override_failure_message("human_cast_resolved not emitted once: " + where).is_equal(1)
+	if not CoreActivation.push_pick.is_empty():
+		CoreActivation.skip_push_pick()   # red: the wait survived the break, let it go for the teardown
+		await get_tree().process_frame
+		await get_tree().process_frame
+
+
+## A guest casts from Dangerous ground; the host pauses while the terrain die rolls and the same table syncs before the
+## tray answers: exactly one end line (host is gone) and one human_cast_resolved. RED: the reset clears _cut_said and
+## _say_cut reports a replaced table after the host-gone line.
+func test_a_sync_of_the_same_table_while_the_terrain_die_rolls_says_one_line(timeout := 120000) -> void:
+	SoloHarness.instant(_main, false)
+	_real_net.is_host = false
+	_real_net.table_number.take_over(["guest room", 0])
+	var seer := _unit(SEER, RIFLE)
+	var foe := _unit(FOE)
+	Harness._paint_cover(_main, seer, _main.terrain_overlay.TerrainType.DANGEROUS)
+	_started(seer)
+	_lay_throws([[6], [4], [1, 1, 1, 1, 1, 1]])
+	var rolls := [0]
+	_main.dice_roller_control.roll_started.connect(func() -> void: rolls[0] += 1)
+	var resolved := [0]
+	_main.human_cast_resolved.connect(func(_u: GameUnit) -> void: resolved[0] += 1)
+	var since: int = _main.battle_log.entries().size()
+	var done := [false]
+	var run := func() -> void:
+		await _cast_in_background(seer, foe, done)
+	run.call()
+	await _until(func() -> bool: return rolls[0] == 1, 10.0)
+	assert_int(rolls[0]).override_failure_message("fixture: the terrain die was not thrown").is_equal(1)
+	ReplacedTableFacade.host_pauses(_main)
+	await get_tree().process_frame
+	await ReplacedTableFacade.receive_table(_main, false, 0)
+	await _until(func() -> bool: return done[0], 8.0)
+	await get_tree().process_frame
+	await get_tree().process_frame
+	var log := _log_since(since)
+	var where := "rolls %d, resolved %d, done %s, log %s" % [rolls[0], resolved[0], str(done[0]), log]
+	assert_bool(done[0]).override_failure_message("the guest's cast did not end: " + where).is_true()
+	assert_int(log.count("host is gone")).override_failure_message("not one host-gone line: " + where).is_equal(1)
+	assert_str(log).override_failure_message("the cut was reported as a replaced table: " + where).not_contains("table was replaced")
+	assert_int(resolved[0]).override_failure_message("human_cast_resolved not emitted once: " + where).is_equal(1)
