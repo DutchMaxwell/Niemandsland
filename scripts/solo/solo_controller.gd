@@ -7508,6 +7508,7 @@ var _deploy_zone_shapes: Array = []
 
 
 func deploy_begin(zone: Rect2, objectives: Array, _blocked_normal: Callable, _blocked_flying: Callable, seed_value: int, gates: Dictionary = {}, zone_shapes: Array = []) -> int:
+	redeploy_stays.clear()   # before the early return: a new deployment never inherits a pending line
 	_deploy_zone_shapes = zone_shapes
 	_deploy_gates = gates
 	# Stash the context so the round-2 ambush arrival reuses the same objectives.
@@ -7588,7 +7589,6 @@ func deploy_begin(zone: Rect2, objectives: Array, _blocked_normal: Callable, _bl
 			kept_shapes[zk] = _deploy_zone_shapes_of[zk]
 	_deploy_zone_shapes_of = kept_shapes
 	_redeploy_done = false    # Re-Deployment (wave 7) fires once, at the game-start transition
-	redeploy_stays.clear()
 	var section_of := {}
 	var sections: PackedInt64Array = drawn["section_of"]
 	for i in range(sections.size()):

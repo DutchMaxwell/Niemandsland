@@ -13,6 +13,7 @@ const HALF_BASE_M := 0.0125
 const REDEPLOY_FACTION := "eternal_wardens"   # its book carries Re-Deployment
 ## The far side's 12" zone, its centre toward +z: facing across is PI.
 const FAR_ZONE := Rect2(Vector2(-0.9144, 0.3048), Vector2(1.8288, 0.3048))
+const STAY_SAVE := "user://block_redeploy_stay_test.nml"
 
 var _runner: GdUnitSceneRunner
 var _main: Node
@@ -180,6 +181,54 @@ func test_a_block_that_moves_on_the_second_turn_is_not_logged_as_staying(timeout
 ## A block with nowhere to go over both turns is logged once.
 func test_a_block_that_cannot_re_deploy_is_logged_once(timeout := 120000) -> void:
 	assert_array(_two_turns([[[30, 20], [31, 20], [31, 21]]])).is_equal(["stays"])
+
+
+## The computer opens the alternation with a block that may stand nowhere and passes; the player, who holds Re-Deployment
+## too, is asked. AI reasoning is on, so the export carries the computer's line.
+func _asked_after_the_computer_passed() -> void:
+	AiActRecorder.rules_epoch = BLOCK_DEPLOY_EPOCH
+	_main._solo_dev = true
+	var solo: SoloController = SoloHarness.start(_main, [2], 1)
+	var reg := _redeploying_block(["Re-Deployment"])
+	solo._deploy_zone_shapes_of[reg.game_unit] = [[[30, 20], [31, 20], [31, 21]]]
+	var mine := ParityTable._make_unit(_main, {"player": 1, "name": "Guards", "models": 1, "x_in": 0.0, "z_step_in": 1.0,
+		"quality": 4, "defense": 4, "tough": 1, "game_system": "aofr", "faction_folder": REDEPLOY_FACTION, "rules": ["Re-Deployment"]}, {})
+	mine.models[0].node.global_position = Vector3(0.0, 0.0, -0.45)
+	assert_bool(_main._redeploy_setup.refuses_start(_main, -1)).is_true()
+
+
+## Save, open the file and press Start again.
+func _reload_and_start() -> bool:
+	assert_int(_main.save_manager.save_game(STAY_SAVE)).is_equal(OK)
+	await SoloHarness.load_file(_main, STAY_SAVE)
+	await _runner.simulate_frames(4)
+	SoloHarness.start(_main, [2], 1)
+	return _main._redeploy_setup.refuses_start(_main, -1)
+
+
+## How often the exported battle log says that a block stays.
+func _stay_lines() -> int:
+	var lines: Array = SoloController.player_decision_lines(_main.solo_controller.decision_log)
+	return _main.battle_log.export_as_text(lines).count("stays where it is")
+
+
+## The computer's Pass is its last word: its line is written with it, not at a later Start that a reload would not reach.
+func test_a_reload_after_both_passed_keeps_the_line(timeout := 120000) -> void:
+	_asked_after_the_computer_passed()
+	for card in _main.get_children():
+		if card is PromptCard and (card as PromptCard).title == "Re-Deployment":
+			(card as PromptCard).resolve(false)
+	await _runner.simulate_frames(2)
+	assert_bool(await _reload_and_start()).is_false()
+	assert_int(_stay_lines()).is_equal(1)
+	DirAccess.remove_absolute(ProjectSettings.globalize_path(STAY_SAVE))
+
+
+func test_a_reload_before_the_player_answered_keeps_the_line(timeout := 120000) -> void:
+	_asked_after_the_computer_passed()
+	await _reload_and_start()
+	assert_int(_stay_lines()).is_equal(1)
+	DirAccess.remove_absolute(ProjectSettings.globalize_path(STAY_SAVE))
 
 
 ## The ground (world x, z) a block's bases cover; its tray faces straight across.

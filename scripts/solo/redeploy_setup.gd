@@ -42,7 +42,6 @@ func refuses_start(main: Node, slot: int = -1) -> bool:
 	skip_gone(main)
 	if _turns.is_empty():
 		main.solo_controller._redeploy_done = true   # answered at this gate: no second pass at the start
-		while not main.solo_controller.redeploy_stays.is_empty(): main.solo_controller.record_decision(main.solo_controller.redeploy_stays.pop_front())
 		return false
 	var my_side: int = main.side_for_slot(slot) if slot > 0 else slot
 	if my_side > 0 and (int(_turns[0]) != my_side or not _all_down(main)):   # the books: after all units are deployed
@@ -178,11 +177,13 @@ func _computer_turns(main: Node) -> void:
 		var moved: Array = main.solo_controller.redeployment_pass(pid, 1, _done())
 		if moved.is_empty():
 			_take(main, pid, "")
-			continue
-		var unit := moved[0]["unit"] as GameUnit
-		_take(main, pid, unit.unit_id)
-		main._log_rule_event(BattleLog.Category.MOVEMENT, "%s: %s is removed and deployed again (%.1f\" nearer a marker) — %s" % [CARD,
-			unit.get_name(), float(moved[0]["gain_in"]), OPRApiClient.rules_cite(RulesRegistry.system_of_unit(unit))], true)
+		else:
+			var unit := moved[0]["unit"] as GameUnit
+			_take(main, pid, unit.unit_id)
+			main._log_rule_event(BattleLog.Category.MOVEMENT, "%s: %s is removed and deployed again (%.1f\" nearer a marker) — %s" % [CARD,
+				unit.get_name(), float(moved[0]["gain_in"]), OPRApiClient.rules_cite(RulesRegistry.system_of_unit(unit))], true)
+		if not _turns.has(pid):   # its last word (a Pass, or its turns used up): nothing stays pending for a save to lose
+			while not main.solo_controller.redeploy_stays.is_empty(): main.solo_controller.record_decision(main.solo_controller.redeploy_stays.pop_front())
 
 
 ## The button that goes on: "Ready" in a room, "Start" (Start Game) at one screen or against the computer.
