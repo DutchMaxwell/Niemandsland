@@ -9940,6 +9940,18 @@ fn mark_spent_limited(profiles: &[ShootProfile], keep: &[usize], ledger: &mut Rc
     }
 }
 
+fn cut_label(air: bool, shroud: &str) -> String {
+    let mut c: Vec<&str> = Vec::new();
+    if air { c.push("Aircraft -12\""); }
+    if !shroud.is_empty() { c.push(shroud); }
+    c.join(", ")
+}
+
+fn refusal_cut(sc: &Scratch, pi: usize) -> String {
+    let (air, shroud) = sc.cut.get(pi).copied().unwrap_or((false, ""));
+    cut_label(air, shroud)
+}
+
 /// The volley's per-member weapon selection, the ONE seam both the resolver's parts loop and the read-only
 /// `volley_shots` query use (so the tray and the table's display cannot drift): the member's gap to the group
 /// (`g.d`, or from `EPOCH_73_V36` a joined hero's own nearest gap to the target chain), the range + sight set
@@ -9993,7 +10005,7 @@ fn volley_member_shots(
     }
     // FEAT PR 2 — the latch's volley seam, AFTER the split aims: the extra attack joins this group exactly
     // like the table's per-volley append (main.gd:3097), spent once per game.
-    takedown_shot_gate(statics, next, mi, msc, seams.rules_epoch, feat_spends);
+    let _ = takedown_shot_gate(statics, next, mi, msc, seams.rules_epoch, feat_spends);
     Some((dm, hero_own_gap))
 }
 
@@ -10001,9 +10013,9 @@ fn volley_member_shots(
 fn keep_takedown(
     statics: &[UnitStatic], st: &State, (si, mi): (usize, usize), sc: &mut Scratch,
     melee: bool, epoch: u32, tray: &mut Tray,
-) -> bool {
+) -> Option<usize> {
     if !rule_on(epoch, crate::acts::EPOCH_199_MARK_GRANTS) || tray.feed().is_none() {
-        return false;
+        return None;
     }
     let member = &statics[st.roster.profile[mi]];
     let (profiles, feat, attack) = if melee {
@@ -10011,18 +10023,17 @@ fn keep_takedown(
     } else {
         (&member.shoot, Feat::TakedownShot, "shoot")
     };
-    let Some(k) = sc.keep.iter().position(|&i| profiles[i].extra_attack_q > 0 && profiles[i].name == feat.name()) else {
-        return false;
-    };
+    let k = sc.keep.iter().position(|&i| profiles[i].extra_attack_q > 0 && profiles[i].name == feat.name())?;
     let name = &statics[st.roster.profile[si]].name;
     if sc.attacks[k] > 0
         && tray.feat_choice_hinted(feat, attack, st.key(si), name, st.player[si], Some(sc.attacks[k])) == Some(false)
     {
+        let pi = sc.keep[k];
         sc.keep.remove(k);
         sc.attacks.remove(k);
-        return true;
+        return Some(pi);
     }
-    false
+    None
 }
 
 /// FEAT PR 2 — the Takedown Shot latch at the volley's parts seam, the
@@ -10042,29 +10053,24 @@ fn takedown_shot_gate(
     msc: &mut Scratch,
     rules_epoch: u32,
     spent: &mut Vec<usize>,
-) {
+) -> Option<usize> {
     if !rule_on(rules_epoch, EPOCH_7_TABLE_RULES) {
-        return;
+        return None;
     }
     let shoot = &statics[state.roster.profile[mi]].shoot;
-    let Some(pi) = shoot
-        .iter()
-        .position(|p| p.extra_attack_q > 0 && p.name == "Takedown Shot")
-    else {
-        return;
-    };
-    let Some(k) = msc.keep.iter().position(|&i| i == pi) else {
-        return;
-    };
+    let pi = shoot.iter().position(|p| p.extra_attack_q > 0 && p.name == "Takedown Shot")?;
+    let k = msc.keep.iter().position(|&i| i == pi)?;
     if state.feats_used[mi].iter().any(|n| n == "Takedown Shot") {
         msc.keep.remove(k);
         msc.attacks.remove(k);
+        Some(pi)
     } else {
         // EPOCH_96_PARITY_BATCH: each living model of the bearer makes its own extra attack.
         if rule_on(rules_epoch, crate::acts::EPOCH_96_PARITY_BATCH) {
             msc.attacks[k] = shoot[pi].attacks * state.alive[mi].max(1);
         }
         spent.push(mi);
+        None
     }
 }
 
@@ -11313,7 +11319,7 @@ fn strike_phase_closest(
         }
     }
     for (mi, sc, _) in &mut parts {
-        keep_takedown(statics, next, (si, *mi), sc, true, seams.rules_epoch, tray);
+        let _ = keep_takedown(statics, next, (si, *mi), sc, true, seams.rules_epoch, tray);
     }
     let marks = melee_markers(statics, next, si, ti, &parts, set, seams.rules_epoch, shot, tray);
     for (_, _, att) in parts.iter_mut() {
@@ -18992,7 +18998,7 @@ fn resolve_with(
                                         }
                                     }
                                 }) else { continue };
-                                if feat_spends.last() == Some(&mi) && keep_takedown(statics, &next, (si, mi), &mut msc, false, seams.rules_epoch, tray) {
+                                if feat_spends.last() == Some(&mi) && keep_takedown(statics, &next, (si, mi), &mut msc, false, seams.rules_epoch, tray).is_some() {
                                     feat_spends.pop();
                                 }
                                 if marks.is_none() && msc.attacks.iter().any(|&n| n > 0) {
@@ -19006,12 +19012,7 @@ fn resolve_with(
                                         index: pi, attacks: msc.attacks[k], models: msc.sighted.get(pi).copied().unwrap_or(-1),
                                         why: if msc.attacks[k] > 0 { "" } else { msc.silent.get(pi).copied().unwrap_or("no attacks") }, exact,
                                         reach: msc.reach.get(pi).copied().unwrap_or(-1.0),
-                                        cut: msc.cut.get(pi).map_or(String::new(), |&(air, shroud)| {
-                                            let mut c: Vec<&str> = Vec::new();
-                                            if air { c.push("Aircraft -12\""); }
-                                            if !shroud.is_empty() { c.push(shroud); }
-                                            c.join(", ")
-                                        }),
+                                        cut: refusal_cut(&msc, pi),
                                         hold_lost: msc.hold_lost.get(pi).copied().unwrap_or(false),
                                     });
                                 }
