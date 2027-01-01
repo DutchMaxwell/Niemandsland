@@ -5240,6 +5240,10 @@ func deploy_drop_refused(models: Array) -> bool:
 	var own := models.filter(func(m: ModelInstance) -> bool: return m != null and m.unit != null and not _solo_is_ai_unit(m.unit))
 	if not own.any(DeployRest.over_table.bind(self, false)):
 		return false
+	var vanguard := _vanguard.drag_break(own)
+	if not vanguard.is_empty():
+		_warn_table_rule("⚠ %s" % vanguard)
+		return true
 	var bad := DeployRest.breaks(self, own)
 	var stuck := own.filter(func(m: ModelInstance) -> bool: return bad.has(m))
 	if not stuck.is_empty():
@@ -6661,7 +6665,7 @@ func _solo_human_main_units() -> Array:
 
 
 ## D7a: a human placement outside the phase's zone ("" = fine); `judged` = its Vanguard placement counts, and a refusal is logged.
-func _solo_phase_zone_violation(gu: GameUnit, judged := true) -> String:
+func _solo_phase_zone_violation(gu: GameUnit, judged := true, at_rest := true) -> String:
 	# The Scout phase's 9" gap to non-Scout enemies is warned, not refused (maintainer ruling 29.11.): the hand-over's
 	# _table_warn_deployment names it, and the placement stands.
 	if not _solo_deploy_fsm.has("phases"):
@@ -6675,7 +6679,7 @@ func _solo_phase_zone_violation(gu: GameUnit, judged := true) -> String:
 	# base fully within it, so no base hangs out of the zone ("placing one unit each within 12\" of their table edge").
 	var bases: Array = []
 	for m in gu.get_alive_models_with_attached():
-		var base := _judged_base(m as ModelInstance, true)
+		var base := _judged_base(m as ModelInstance, at_rest)
 		if not base.is_empty():
 			bases.append(base)
 	var q := {"unit": bases, "scout": false, "enemies": [], "epoch": AiActRecorder.rules_epoch, "area": "style",

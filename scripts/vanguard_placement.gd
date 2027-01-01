@@ -41,7 +41,8 @@ func preview(anchor: Node3D) -> void:
 	var index := gu.get_alive_models_with_attached().find(UnitUtils.get_model_instance(anchor))
 	var spot: Array = _from(gu)[maxi(index, 0)]
 	var may := movers(gu)
-	if not may.is_empty() and not may[maxi(index, 0)]:   # no ring round a base that may not move
+	var back := not drag_break(_main.object_manager.get_selected_objects().map(UnitUtils.get_model_instance)).is_empty()
+	if not back and not may.is_empty() and not may[maxi(index, 0)]:   # no ring round a base that may not move
 		if _ring != null:
 			_ring.free()
 			_ring = null
@@ -53,7 +54,33 @@ func preview(anchor: Node3D) -> void:
 		_main.add_child(_ring)
 	_ring.position = Vector3(spot[0], _ring.position.y, spot[1])   # the host's answer may come during the drag
 	var mat := _ring.material_override as StandardMaterial3D
-	mat.albedo_color = PlacementGhost.placement_color(_place_break(gu, false).is_empty())
+	mat.albedo_color = PlacementGhost.placement_color(not back and _place_break(gu, false).is_empty())
+
+
+## Why this drag goes back whole: past the zone it carries a model whose member has no rule, off the spot that model was
+## deployed on ("" = it may stand). The release and the preview both ask this first. `held`: the models the drag holds.
+func drag_break(held: Array) -> String:
+	for m: ModelInstance in held.filter(func(h: Variant) -> bool: return h != null and h.node != null):
+		var gu := _dragged_unit(m.node)
+		var may := movers(gu) if gu != null and _offers() and not _from(gu).is_empty() else []
+		var i: int = gu.get_alive_models_with_attached().find(m) if may.has(true) else -1
+		if i < 0 or may[i] or [m.node.global_position.x, m.node.global_position.z] == _from(gu)[i] \
+				or not DeployRest.over_table(m, _main, false) or not _past_zone(gu):
+			continue
+		var names := ([gu] + gu.get_attached_heroes()).filter(func(u: GameUnit) -> bool: return u.get_alive_count() > 0 \
+				and bool(SoloController.deploy_unit_kind(u)["vanguard"])).map(func(u: GameUnit) -> String: return "the " + u.get_name())
+		return "%s: only %s %s it. Drag them on their own." % [_rule(gu), " and ".join(names),
+			"has" if names.size() == 1 and _bearer(gu) != gu else "have"]
+	return ""
+
+
+## Whether `gu` stands past its deployment zone where it is now; a fault of order or spacing is none of the zone's.
+func _past_zone(gu: GameUnit) -> bool:
+	if _main._solo_deploy_fsm.has("phases"):
+		return not _main._solo_phase_zone_violation(gu, false, false).is_empty()
+	var kind: Array = [""]
+	_main.table_deploy_break(gu, func(why: Dictionary) -> void: kind[0] = str(why.get("kind", "")))
+	return kind[0] in ["outside_zone", "past_edge"]
 
 
 ## The battle begins: no unit is placed any more.
@@ -103,7 +130,7 @@ func dropped(moves: Array) -> void:
 		if gu == null or seen.has(gu.unit_id) or not _judges(gu) or not _may_place(gu):
 			continue
 		seen[gu.unit_id] = true
-		_judge(gu, moves)
+		_judge(gu)
 
 
 ## `why` a unit's spot breaks deployment, or for a unit that was deployed before what breaks its Vanguard placement there
@@ -123,7 +150,7 @@ func settle(units: Array) -> void:
 		_main.object_manager.leave_rest(rest)
 
 
-func _judge(gu: GameUnit, moves: Array) -> void:
+func _judge(gu: GameUnit) -> void:
 	var rest: Array = _main.object_manager.enter_rest(true) if _main.object_manager != null else []
 	var spot_why: String = _main.deploy_spot_break(gu)
 	var spots: Array = _spots(gu) if spot_why.is_empty() else []
@@ -141,10 +168,6 @@ func _judge(gu: GameUnit, moves: Array) -> void:
 		return
 	if _from(gu).is_empty():
 		return   # never stood in its zone: the deployment's own check speaks
-	if _send_back(gu, moves) and _from(gu) == _spots(gu):
-		if _offers():   # nobody with the rule has moved: it is the deployment as it was
-			_main._solo_show_toast("%s: %s goes back to where it was deployed (no %s)" % [_rule(gu), lacking(gu), _rule(gu)])
-		return
 	var why := _place_break(gu, true, true)
 	if not why.is_empty():
 		if _offers():
@@ -180,33 +203,6 @@ func _place_break(gu: GameUnit, remember := true, at_rest := false) -> String:
 	if remember:
 		_placed[gu.unit_id] = _spots(gu)
 	return ""
-
-
-## A member without the rule does not move at all: past the zone its models go back exactly to where they were deployed, with
-## the height and facing the drag took them from. True when one was sent back.
-func _send_back(gu: GameUnit, moves: Array) -> bool:
-	var may := movers(gu)
-	var models := gu.get_alive_models_with_attached()
-	var from := _from(gu)
-	var back: Array[Node3D] = []
-	var turns: Array = []
-	for i in may.size():
-		var node: Node3D = models[i].node
-		if may[i] or (node.global_position.x == from[i][0] and node.global_position.z == from[i][1]):
-			continue
-		_main.object_manager.finish_lowering(node)   # the drop still lowers it
-		var took := moves.filter(func(mv: Dictionary) -> bool: return mv.get("node") == node and mv.has("from_raw"))
-		var y: float = node.global_position.y if took.is_empty() else took[0]["from_raw"].y
-		node.global_position = Vector3(from[i][0], y, from[i][1])
-		if not took.is_empty():
-			node.rotation.y = took[0]["from_rot"]
-		back.append(node)
-		if node.has_meta("network_id"):
-			turns.append_array([int(node.get_meta("network_id")), node.rotation.y])
-	_main.object_manager.broadcast_places(back)
-	if not turns.is_empty():
-		_main.network_manager.broadcast_rotation_batch(turns)
-	return not back.is_empty()
 
 
 ## The table offers the rule against the computer and between players on an Automatic table. On a manual one it asks nothing, and
