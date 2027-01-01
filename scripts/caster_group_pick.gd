@@ -154,6 +154,7 @@ static func actions(main, unit: GameUnit) -> Array:
 	if unit == null or not unit.caster_group_eligible(): return []
 	if picking == unit and not _other_table(main):
 		return [["Set caster", "caster_confirm"], ["Cancel", "caster_cancel"]] if preview_model >= 0 and _model_of(unit, preview_model) != null else [["Cancel", "caster_cancel"]]
+	if main == null or not main.only_to_look_at().is_empty(): return []
 	return [["Change caster", "caster_pick"]] if refusal(main, unit).is_empty() else []
 
 
@@ -196,7 +197,7 @@ static func begin(main, unit: GameUnit) -> void:
 	if not why.is_empty():
 		main._show_toast(why)
 		return
-	finish(main)
+	finish(_table)
 	_table = main
 	picking = unit
 	_draw(main)

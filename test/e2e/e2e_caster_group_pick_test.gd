@@ -1201,3 +1201,54 @@ func test_a_second_live_table_leaves_the_first_tables_pick_alone() -> void:
 	CasterGroupPick.finish(_t.main)
 	assert_bool(CasterGroupPick.picking == null).override_failure_message(
 		"the first table's own finish closes its pick").is_true()
+
+
+## A begin on another table ends the open pick first through its own finish: no preview or ring of the first table stays.
+func test_a_begin_on_another_table_ends_the_first_pick_through_its_own_finish() -> void:
+	_t = await SkirmishTable.boot(self, "H")
+	_t.need_epoch(EPOCH)
+	var group := _cult()
+	await _deploy()
+	_select(group)
+	CasterGroupPick.begin(_t.main, group)
+	CasterGroupPick.preview_model = 1
+	var second := await SkirmishTable.boot(self, "H")
+	var other := second.unit("gf", 1, "Cult", 2, 1, 0.0, 0.0, {}, ["Caster Group"])
+	_place(other.models[0], 0.0)
+	_place(other.models[1], 10.0)
+	other.unit_properties["faction_folder"] = "robot_legions"
+	other.initialize_caster_points()
+	second.main.opr_army_manager.set_game_phase(OPRArmyManager.GamePhase.DEPLOYMENT)
+	await second.main.get_tree().process_frame
+	CasterGroupPick.begin(second.main, other)
+	assert_bool(CasterGroupPick.picking == other).override_failure_message(
+		"the new pick is the second table's group").is_true()
+	assert_int(CasterGroupPick.preview_model).override_failure_message(
+		"the first table's preview is ended through its own finish").is_equal(-1)
+	assert_int(CasterGroupPick._rings.size()).override_failure_message(
+		"the rings are the second table's models alone").is_equal(2)
+	second.teardown()
+	CasterGroupPick.finish(null)
+
+
+## A guest whose host is away is not offered Change caster; once the host is back the card offers it again.
+func test_a_guest_whose_host_is_away_is_not_offered_change_caster() -> void:
+	_t = await SkirmishTable.boot(self, "H")
+	_t.need_epoch(EPOCH)
+	var group := _cult()
+	await _deploy()
+	_t.main.network_manager.is_host = false
+	_t.main.network_manager.table_number.take_over(["room", 1])
+	_select(group)
+	assert_bool(_t.card_shows(group, "Change caster")).override_failure_message(
+		"the guest card offers Change caster while the host stands").is_true()
+	ReplacedTable.set_host_away(_t.main, true)
+	_t.main.unit_dock.present_unit(group)
+	await _look()
+	assert_bool(_t.card_shows(group, "Change caster")).override_failure_message(
+		"the card offers no Change caster while the host is away").is_false()
+	ReplacedTable.set_host_away(_t.main, false)
+	_t.main.unit_dock.present_unit(group)
+	await _look()
+	assert_bool(_t.card_shows(group, "Change caster")).override_failure_message(
+		"the card offers Change caster again once the host is back").is_true()
