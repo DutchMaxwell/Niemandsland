@@ -96,13 +96,15 @@ def test_inline_carry_marker_spec_arms_unowned_relics_only_when_requested():
 FIXTURES = REPO / "core" / "nml-core" / "tests" / "fixtures"
 
 
-def _replay_held(monkeypatch, **mission):
+def _replay_held(monkeypatch, epoch: int | None = None, **mission):
     """`play_from_state` on acts_25's first recorded board with every activation stubbed
     out, so the board stands still and only the round-end referee moves the ledger. Every
     unit is parked apart; p1's first unit sits on the one marker, p2's first stands 0.3 m
     off (outside the 3" ring). `mission` = the keys a table capture writes."""
     lines = (FIXTURES / "acts_25.jsonl").read_text().splitlines()
     header, plain = json.loads(lines[0]), json.loads(lines[1])["state"]
+    if epoch is not None:
+        header.setdefault("knobs", {})["rules_epoch"] = epoch
     core = nml_core.load(str(REPO))
     core.set_header(header)
     first = {}
@@ -127,6 +129,55 @@ def test_play_from_state_scores_a_recorded_round_vp_mission_by_its_flavour(monke
     assert [e["vp"] for e in res["rounds_log"]] == [[2, 0], [4, 0], [6, 0], [8, 0]]
     assert res["vp"] == {"p1": 8, "p2": 0}
     assert res["winner"] == "p1"
+
+
+def test_play_from_state_scores_progressive_points_by_round_at_269(monkeypatch):
+    res, _ = _replay_held(monkeypatch, epoch=269, scoring="round_vp", vp=[0, 0],
+                          vp_flavour={"majority": "round"}, vp_memo={})
+    assert [e["vp"] for e in res["rounds_log"]] == [[1, 0], [3, 0], [6, 0], [10, 0]]
+    assert res["vp"] == {"p1": 10, "p2": 0}
+    assert res["winner"] == "p1"
+
+
+def test_lab2_probe_finishes_a_pitched_battle_at_269_with_the_header_epoch(monkeypatch):
+    """Finding 1: the probe's last-round replay must read the header's epoch. P2
+    took one marker in round 3 ([0,3]); P1 takes it back in round 4, so the table
+    books 4 for P1 and P1 wins [4,3]. With the epoch lost it books the old 1 + end
+    bonus and reports [2,3], a P2 win."""
+    sys.path.insert(0, str(REPO / "tools"))
+    import lab2_tree_probe as lab
+    lines = (FIXTURES / "acts_25.jsonl").read_text().splitlines()
+    header, plain = json.loads(lines[0]), json.loads(lines[1])["state"]
+    header.setdefault("knobs", {})["rules_epoch"] = 269
+    core = nml_core.load(str(REPO))
+    core.set_header(header)
+    first = {}
+    for i, (key, unit) in enumerate(plain["units"].items()):
+        first.setdefault(unit["player"], key)
+        unit.update(alive=1, positions=[[50.0 + i, 0.0, 50.0 + i]], radii=[0.02], wounds=[1],
+                    shaken=False, aircraft=False, ambush_arrived_round=0)
+    plain["units"][first[1]]["positions"] = [[0.04, 0.0, 0.0]]
+    plain["units"][first[2]]["positions"] = [[0.3, 0.0, 0.0]]
+    plain.update(round=4, rounds_total=4, scoring="round_vp", vp=[0, 3],
+                 vp_flavour={"majority": "end"}, vp_memo={},
+                 objectives=[{"pos": [0, 0, 0], "owner": 2}, {"pos": [10, 0, 10], "owner": 0}],
+                 markers_meta=[], destroy_seq=[0])
+    monkeypatch.setattr(sp, "_pick_for", lambda *a, **k: None)
+    real_round_end = sp._round_end
+    seen = {}
+
+    def spy(core, state, owners, led, round_no, *args, **kwargs):
+        out = real_round_end(core, state, owners, led, round_no, *args, **kwargs)
+        seen["vp"] = list(led["vp"])
+        return out
+
+    monkeypatch.setattr(sp, "_round_end", spy)
+    pos = {"mover": 1, "state": plain, "owners_before_round": [2, 0]}
+    _, owners, verdict = lab.finish_ending(
+        nml_core, sp, {"inc": core, "cand": core}, pos, nml_core.Rng(27), None)
+    assert owners == [1, 0]
+    assert seen["vp"] == [4, 3], "no end bonus: P1 takes 4 for the marker, [4,3]"
+    assert verdict == "p1", "the table books 4 for P1 and P1 wins [4,3]"
 
 
 def test_play_from_state_carries_a_recorded_relic_in_the_tables_spelling(monkeypatch):

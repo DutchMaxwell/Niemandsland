@@ -35,6 +35,11 @@ static func publish(main: Node, army: OPRApiClient.OPRArmy, models: Array[Node3D
 	await main._broadcast_army_import(army, models)
 
 
+static func start_tutorial(main: Node) -> TutorialDirector:
+	await main._start_tutorial()
+	return main._tutorial_director
+
+
 ## Whether the table still belongs to the lessons' own bundled board.
 static func tutorial_table(main: Node) -> bool:
 	return main._tutorial_table
