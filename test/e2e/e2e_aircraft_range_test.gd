@@ -212,8 +212,8 @@ class Pilot extends SoloController:
 	func _aircraft_heading(_unit: GameUnit, _centre: Vector3, _move_in: float, _weapons: Array) -> Dictionary:
 		return {"dir": Vector2.RIGHT}
 
-	func best_shoot_target_now(unit: GameUnit, held: bool = true) -> GameUnit:
-		var pick := super.best_shoot_target_now(unit, held)
+	func best_shoot_target_now(unit: GameUnit, held: bool = true, rushed: bool = false) -> GameUnit:
+		var pick := super.best_shoot_target_now(unit, held, rushed)
 		retries.append([held, pick])
 		return pick
 

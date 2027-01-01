@@ -11,6 +11,7 @@ const StrafeFacade := preload("res://test/support/strafe_facade.gd")
 const OwnerResendHarness := preload("res://test/support/owner_resend_harness.gd")
 const AutosaveRecorder := preload("res://test/support/autosave_recorder.gd")
 const PresenceFrames := preload("res://test/support/presence_frames.gd")
+const RollLog := preload("res://test/support/roll_log_facade.gd")
 const INCH := 0.0254
 const AGAIN := ": the activation restarts from its start."
 const HERO := {"id": "h", "selectionId": "hs", "joinToUnit": "as", "name": "Captain", "size": 1, "cost": 50, "quality": 3, "defense": 3,
@@ -1109,7 +1110,7 @@ func test_a_fall_on_the_way_into_combat_is_no_attack() -> void:
 	var tray: DiceTray = _t.main.dice_roller_control
 	tray.roll_started.connect(func() -> void:   # the jump and the fall lie at once, the Morale die rolls on
 		if tray.dice_count == 6 and tray._rolling:   # faces that are shown say `roll_started` too
-			tray.show_faces.call_deferred(range(6).map(func(_i: int) -> int: return _t.main._tray_rng.randi_range(1, 6))))
+			RollLog.lay.call_deferred(_t.main, range(6).map(func(_i: int) -> int: return _t.main._tray_rng.randi_range(1, 6))))
 	assert_bool(SkirmishTable.next_dice(_t.main, [1, 0, 0, 0, 0, 0, 1, 1, 1, 4, 0, 0])).is_true()   # six for the jump, six for the fall
 	StrafeFacade.human_attack(_t.main, _unit("Mine"), _unit("Foe"), true)
 	await _until(func() -> bool: return _unit("Mine").models[0].wounds_current < 6)

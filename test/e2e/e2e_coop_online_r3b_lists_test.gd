@@ -7,6 +7,8 @@ extends GdUnitTestSuite
 const E2EBoot := preload("res://test/e2e/e2e_boot.gd")
 const SoloHarness := preload("res://test/support/solo_harness.gd")
 const Facade := preload("res://test/support/coop_online_r3_facade.gd")
+const WayIn := preload("res://test/support/coop_wayin_facade.gd")
+const Flow := preload("res://test/support/army_import_flow.gd")
 const NetworkManager := preload("res://scripts/network_manager.gd")
 
 
@@ -755,3 +757,141 @@ func test_two_seats_refused_while_one_push_waits_both_dropped_on_watcher() -> vo
 		"Watcher must drop refused seat 2 stream from combined refusal dictionary").is_equal(["u_p2_old"])
 	assert_array(_unit_ids_for(wmain, 3)).override_failure_message(
 		"Watcher must drop refused seat 3 stream from combined refusal dictionary").is_equal(["u_p3_old"])
+
+
+## 15. A refused army, against the computer and between people: its sender reads why, gets the host's table exactly once,
+##     and both tables hold the same armies again.
+func test_the_sender_of_a_refused_army_reads_why(way: String, word: String, computer: bool, test_parameters := [
+		["incomplete", "arrived incomplete", true], ["incomplete", "arrived incomplete", false],
+		["timeout", "did not arrive in time", true], ["timeout", "did not arrive in time", false],
+		["locked", "Armies are locked once deployment starts", true]]) -> void:
+	var room := await _boot_room({42: 2})
+	var hmain: Node = room["mains"][1]
+	var gmain: Node = room["mains"][42]
+	var hnet: WiredNet = room["nets"][1]
+	var gnet: WiredNet = room["nets"][42]
+	if not computer:
+		_without_computer(room)
+	_add_unit(room, 1, "u_h1", "HostUnit", Vector3(-0.3, 0.0, 0.4))
+	_add_unit(room, 2, "u_p2_old", "OldPartner", Vector3(0.3, 0.0, 0.4))
+	if way == "locked":
+		_add_unit(room, 3, "u_ai1", "Nacht1", Vector3(0.0, 0.0, -0.4))
+		Facade.start_deploy_pressed(hmain)
+		await _settle(room, 6)
+	hnet.sent.clear()
+	Facade.clear_toast(gmain)
+
+	var rep := _build_p2_replacement(gmain, "u_refused")
+	gnet.send_command("rpc", {"m": "sync_army_header", "a": [2, "Refused", 2, 1]}, 0)
+	gnet.send_command("rpc", {"m": "sync_army_unit", "a": [rep["units"][0], rep["objects"][0], 2, 1]}, 0)
+	await _settle(room, 4)
+	if way == "timeout":
+		Facade.abort_import_await(hmain, 2)
+	else:
+		gnet.send_command("rpc", {"m": "sync_army_complete", "a": [2, {}, [], 1]}, 0)
+	await _settle(room, 12)
+
+	assert_str(Facade.toast_text(gmain)).override_failure_message(
+		"The sender does not read why, it reads: " + Facade.toast_text(gmain)).contains(word)
+	assert_str(Facade.toast_text(gmain)).contains("The host's table is loaded again.")
+	assert_int(_count_full_states_to(hnet, 42)).override_failure_message("The sender got the table more or less than once").is_equal(1)
+	assert_array(_unit_ids_for(hmain, 2)).is_equal(["u_p2_old"])
+	assert_array(_unit_ids_for(gmain, 2)).is_equal(["u_p2_old"])
+
+
+## 16. The host gives seat 3 to the computer while the list of seat 4 is under way, so that seat only watches by now: it reads
+##     so and gets the host's table. Its Ready for the refused list counts for nothing, a new one counts once it plays again.
+func test_a_list_of_a_seat_that_only_watches_by_now_is_refused_with_a_word() -> void:
+	var room := await _boot_room({42: 2, 44: 4})
+	var hmain: Node = room["mains"][1]
+	var wmain: Node = room["mains"][44]
+	var hnet: WiredNet = room["nets"][1]
+	var wnet: WiredNet = room["nets"][44]
+	_without_computer(room)
+	_add_unit(room, 1, "u_h1", "HostUnit", Vector3(-0.3, 0.0, 0.45))
+	_add_unit(room, 2, "u_p2", "Partner", Vector3(0.3, 0.0, 0.4))
+	_add_unit({"mains": {44: wmain}}, 4, "u_late", "LateUnit", Vector3(0.0, 0.0, 0.3))
+	hnet.sent.clear()
+
+	Facade.toggle_ai_seat(hmain, 3, true)
+	assert_bool(hmain.is_coop_table()).is_true()
+	wnet.set("_my_army", 7)
+	wnet.send_command("rpc", {"m": "sync_army_header", "a": [4, "Late", 1, 7]}, 0)
+	wnet.set_local_ready(true)
+	await _settle(room, 12)
+
+	assert_str(Facade.toast_text(wmain)).override_failure_message(
+		"The sender does not read why, it reads: " + Facade.toast_text(wmain)).contains("You are watching.")
+	assert_int(_count_full_states_to(hnet, 44)).override_failure_message("The sender got the table more or less than once").is_equal(1)
+	for main: Node in (room["mains"] as Dictionary).values():   # the partner's table refuses the list too, only the host writes it down
+		assert_int(Facade.log_text(main).count("You are watching.")).override_failure_message(Facade.log_text(main)).is_equal(1)
+	assert_array(_unit_ids_for(wmain, 4)).override_failure_message("The sender keeps an army the host does not have").is_empty()
+	assert_array(_unit_ids_for(wmain, 2)).is_equal(["u_p2"])
+	assert_bool(WayIn.ready_for_slot(hnet, 4)).is_false()
+
+	Facade.toggle_ai_seat(hmain, 3, false)
+	await _settle(room, 4)
+	assert_bool(wmain.is_coop_table()).is_false()
+	wnet.set_local_ready(true)
+	await _settle(room, 4)
+	assert_bool(WayIn.ready_for_slot(hnet, 4)).override_failure_message(
+		"The new Ready of the sender does not count: it still names the refused army").is_true()
+
+
+## 17. The next import of the sender waits for the host's yes when the host's table comes in: the table ends that wait. A reason on the
+##     screen stays there; without one the player reads what has become of the import. `held`: an army still builds at the sender, so
+##     the host's table waits there for its turn.
+func test_the_hosts_table_ends_a_waiting_import_and_the_reason_stays(refused: bool, held: bool, test_parameters := [
+		[true, false], [false, false], [true, true], [false, true]]) -> void:
+	var room := await _boot_room({42: 2})
+	var hmain: Node = room["mains"][1]
+	var gmain: Node = room["mains"][42]
+	var gnet: WiredNet = room["nets"][42]
+	_add_unit(room, 1, "u_h1", "HostUnit", Vector3(-0.3, 0.0, 0.4))
+	_add_unit(room, 2, "u_p2_old", "OldPartner", Vector3(0.3, 0.0, 0.4))
+	if refused:
+		var rep := _build_p2_replacement(gmain, "u_refused")
+		gnet.send_command("rpc", {"m": "sync_army_header", "a": [2, "Refused", 2, 1]}, 0)
+		gnet.send_command("rpc", {"m": "sync_army_unit", "a": [rep["units"][0], rep["objects"][0], 2, 1]}, 0)
+	await _settle(room, 4)
+	Facade.clear_toast(gmain)
+
+	var host: WiredNet = gnet.peers_by_id[1]
+	gnet.peers_by_id.erase(1)   # the question of the next import is still on a slow line
+	var army := OPRApiClient.OPRArmy.new()
+	army.name = "Next"
+	army.player_id = 2
+	army.game_system_abbrev = "gf"
+	var done := [false]
+	(func() -> void:
+		await WayIn.import_army(gmain, army, 2, false)
+		done[0] = true).call()
+	assert_bool(gnet.awaiting_army_withdrawal()).override_failure_message("fixture: the next import does not wait").is_true()
+	gnet.peers_by_id[1] = host
+	var build := -1
+	if held:
+		build = await gmain.save_manager.begin_restore()
+	if refused:
+		gnet.send_command("rpc", {"m": "sync_army_complete", "a": [2, {}, [], 1]}, 0)
+	else:
+		gnet.ask_for_the_table()
+	await _settle(room, 12)
+	if held:
+		gmain.save_manager.end_restore(build)
+		await _settle(room, 12)
+
+	assert_bool(done[0]).override_failure_message("the import still waits").is_true()
+	assert_str(Flow.toast(gmain)).override_failure_message("the player reads a wrong reason").not_contains("Army unchanged")
+	assert_bool(Facade.toast_shown(gmain)).override_failure_message("the reason is gone from the screen").is_equal(refused)
+	if refused:
+		assert_str(Facade.toast_text(gmain)).contains("arrived incomplete")
+	else:
+		assert_str(Flow.toast(gmain)).is_equal("The host's table has changed meanwhile. Import your army again.")
+	assert_array(_unit_ids_for(hmain, 2)).is_equal(["u_p2_old"])
+	assert_array(_unit_ids_for(gmain, 2)).is_equal(["u_p2_old"])
+
+
+func _without_computer(room: Dictionary) -> void:
+	for main: Node in (room["mains"] as Dictionary).values():
+		main.solo_ai_slots.clear()
+		main.solo_coop_table = false

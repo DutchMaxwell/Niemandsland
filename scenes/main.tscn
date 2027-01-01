@@ -465,6 +465,7 @@ custom_minimum_size = Vector2(0, 60)
 layout_mode = 2
 size_flags_vertical = 3
 horizontal_scroll_mode = 0
+vertical_scroll_mode = 4
 
 [node name="DiceLogVBox" type="VBoxContainer" parent="UI/HUD/DiceRollerPanel/VBox/DiceResults/LogCard/DiceLogScroll"]
 unique_name_in_owner = true

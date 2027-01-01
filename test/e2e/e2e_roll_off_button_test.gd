@@ -9,6 +9,7 @@ extends GdUnitTestSuite
 
 const E2EBoot := preload("res://test/e2e/e2e_boot.gd")
 const RollOffFacade := preload("res://test/support/roll_off_facade.gd")
+const RollLog := preload("res://test/support/roll_log_facade.gd")
 const TRAY_P2 := Vector3(5.0, 0.0, 0.0)
 
 
@@ -213,7 +214,7 @@ func test_online_the_host_rolls_once_and_both_tables_see_the_same_dice(timeout :
 	btn.pressed.emit()
 	assert_array(guest.wire.map(func(w: Dictionary) -> Array: return [w["t"], w["to"]])) \
 		.is_equal([[DeploymentRollOff.CMD_REQUEST, 1]])
-	_main.dice_roller_control.show_faces([1, 1, 1])   # the guest's tray showed something else before
+	RollLog.lay(_main, [1, 1, 1])   # the guest's tray showed something else before
 	_f.deliver(die_frames[1]["t"], die_frames[1]["p"], 1)
 	_f.deliver(DeploymentRollOff.CMD_RESULT, results[0]["p"], 1)
 	await E2EBoot.settle(get_tree())
@@ -260,7 +261,7 @@ func test_a_rejoining_guest_gets_the_roll_off_from_the_state_push(timeout := 120
 	guest.me = 2
 	_main.network_manager = guest
 	_f.forget_roll_off()
-	_main.dice_roller_control.show_faces([1, 1, 1])
+	RollLog.lay(_main, [1, 1, 1])
 	await _f.adopt_state(state)
 	await E2EBoot.settle(get_tree())
 	assert_int(int(_f.online_result().get("winner", 0))).override_failure_message("the guest has no roll-off after the push") \

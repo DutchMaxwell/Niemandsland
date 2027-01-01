@@ -1765,8 +1765,8 @@ func sync_reanimation(unit_id: String, round_no: int, restored: Array) -> void:
 				if om != null and node.has_meta("network_id"):
 					om.note_accepted_pose(int(node.get_meta("network_id")), node, row[3], null, sender)
 				node.global_position = row[3]
-	sync_unit_property(unit_id, "reanimated_round", round_no)
-	sync_unit_property(unit_id, "activation_started_round", round_no)
+	for mark: String in REANIMATION_MARKS:
+		sync_unit_property(unit_id, mark, round_no, round_no)
 
 
 ## RPC: Sync model wounds
@@ -1950,12 +1950,12 @@ signal guest_deployed_unit(game_unit: GameUnit, peer: int)
 ## the spotter's to-hit seam), so there is nothing to refresh when one arrives — and the visible
 ## halves that DO need a refresh (the "Spotted" token) travel on the marker channel already.
 @rpc("any_peer", "call_remote", "reliable")
-func sync_unit_property(unit_id: String, key: String, value: Variant) -> void:
+func sync_unit_property(unit_id: String, key: String, value: Variant, told_in := -1) -> void:
 	if not army_manager or not is_syncable_unit_property(key) or before_the_sort() and not GameUnit.KEPT_BY_A_SORT.has(key):
 		return   # the last: written before a Sort Table that this table has seen and that wiped it
 
 	var game_unit = army_manager.get_game_unit_by_id(unit_id)
-	if game_unit:
+	if game_unit and game_unit.takes_mark(key, told_in):
 		# Where a unit was deployed comes from the host alone. A guest's message only says that it was: its spots are not read.
 		if key == VanguardPlacement.FROM and _get_sender() > HOST_PEER_ID:
 			if is_host:
@@ -2111,6 +2111,7 @@ func broadcast_unit_activation(game_unit: GameUnit) -> void:
 
 func broadcast_reanimation(unit_id: String, round_no: int, restored: Array) -> void:
 	if is_multiplayer_active():
+		_told_in({unit_id: REANIMATION_MARKS})
 		_remote_call("sync_reanimation", [unit_id, round_no, restored], 0)
 
 
@@ -2228,7 +2229,21 @@ func broadcast_unit_property(game_unit: GameUnit, key: String, value: Variant) -
 	if not is_syncable_unit_property(key):
 		push_warning("[Net] refusing to broadcast unlisted unit property '%s'" % key)
 		return
-	_remote_call("sync_unit_property", [game_unit.unit_id, key, value], 0)
+	_remote_call("sync_unit_property", [game_unit.unit_id, key, value, _told_in({game_unit.unit_id: [key]})], 0)
+
+
+const REANIMATION_MARKS := ["reanimated_round", "activation_started_round"]
+
+
+## The round of this table, for a message that carries `marks` (unit id -> their keys). They count from it on here too (`GameUnit.takes_mark`).
+func _told_in(marks: Dictionary) -> int:
+	if army_manager == null:
+		return -1
+	for unit_id: String in marks:
+		var unit := army_manager.get_game_unit_by_id(unit_id)
+		for key: String in marks[unit_id] if unit != null else []:
+			unit.takes_mark(key, army_manager.current_round)
+	return army_manager.current_round
 
 
 ## NML-929 — broadcast a unit's FULL list of active spell/buff modifier records (the F4/NML-006
@@ -2613,9 +2628,9 @@ func sync_table_settings(settings: Dictionary) -> void:
 
 ## Broadcast table settings to all peers. Any participant may push table changes
 ## (matches the plain-broadcast pattern used by every other object sync).
-func broadcast_table_settings(settings: Dictionary) -> void:
+func broadcast_table_settings(settings: Dictionary, target_peer: int = 0) -> void:
 	if is_multiplayer_active():
-		_remote_call("sync_table_settings", [settings], 0)
+		_remote_call("sync_table_settings", [settings], target_peer)
 
 
 # ===== Deployment Ready-Sync (host-authoritative game-phase gate) =====
@@ -3526,11 +3541,11 @@ func broadcast_unit_embark(unit_id: String, transport_id: String, embarked: bool
 		return
 	if not _validate_rpc_ready("broadcast_unit_embark"):
 		return
-	_remote_call("sync_unit_embark", [unit_id, transport_id, embarked, exit], 0)
+	_remote_call("sync_unit_embark", [unit_id, transport_id, embarked, exit, _told_in(exit.get("marks", {}))], 0)
 
 
 ## Who is outside here already only takes the places and the marks: the same message twice changes nothing.
-func sync_unit_embark(unit_id: String, transport_id: String, embarked: bool, exit := {}) -> void:
+func sync_unit_embark(unit_id: String, transport_id: String, embarked: bool, exit := {}, told_in := -1) -> void:
 	if army_manager == null:
 		return
 	var unit := army_manager.get_game_unit_by_id(unit_id)
@@ -3550,4 +3565,4 @@ func sync_unit_embark(unit_id: String, transport_id: String, embarked: bool, exi
 	var marks: Dictionary = exit.get("marks", {})
 	for id: String in marks:
 		for key: String in marks[id]:
-			sync_unit_property(id, key, marks[id][key])
+			sync_unit_property(id, key, marks[id][key], told_in)
