@@ -14,6 +14,7 @@ const E2EBoot := preload("res://test/e2e/e2e_boot.gd")
 const ParityTable := preload("res://test/parity/parity_table.gd")
 const Harness := preload("res://test/one_core/golden_witness_harness.gd")
 const ShowFacade := preload("res://test/support/cast_show_facade.gd")
+const ShotFacade := preload("res://test/support/shot_facade.gd")
 const ReplacedTableFacade := preload("res://test/support/replaced_table_facade.gd")
 const RollLog := preload("res://test/support/roll_log_facade.gd")
 const SEER := {
@@ -2315,3 +2316,529 @@ func test_a_host_pause_then_the_server_gone_ends_the_cast_once_and_a_second_call
 		. override_failure_message("the copy is not only to look at")
 		.is_true()
 	)
+
+
+## A guest's own boost card that is open when the host link breaks: the card closes at the break (declined), the cast
+## ends with nothing paid and no die rolled, and one line says the host is gone. RED: the card stays open and the
+## answered decline goes on into the payment and the cast die on the copy.
+func test_a_guest_losing_the_host_at_its_boost_card_declines_and_pays_nothing(timeout := 120000) -> void:
+	SoloHarness.instant(_main, false)
+	_main.combat_stage.force_for_tests = true
+	GraphicsSettings.combat_stage_hold_s = 0.0
+	var net := FakeNet.new()
+	auto_free(net)
+	net.army_manager = _main.opr_army_manager
+	net.is_host = false
+	net.table_number.take_over(["guest room", 0])
+	_main.network_manager = net
+	_main.radial_menu_controller.network_manager = net
+	var seer := _unit(SEER, RIFLE)
+	var foe := _unit(FOE)
+	_started(seer, ObjectManager.MovementCap.ADVANCE, 4)
+	var rolls := [0]
+	_main.dice_roller_control.roll_started.connect(func() -> void: rolls[0] += 1)
+	var resolved := [0]
+	_main.human_cast_resolved.connect(func(_u: GameUnit) -> void: resolved[0] += 1)
+	var since: int = _main.battle_log.entries().size()
+	var done := [false]
+	var run := func() -> void:
+		await SoloHarness.cast(_main, seer, BLOODTHIRST, [foe])
+		done[0] = true
+	run.call()
+	await _until(func() -> bool: return _card("Boost your cast?") != null, 20.0)
+	(
+		assert_object(_card("Boost your cast?"))
+		. override_failure_message("the guest's boost card never opened: " + _log_since(since))
+		.is_not_null()
+	)
+	await get_tree().process_frame
+	ReplacedTableFacade.host_pauses(_main)
+	await get_tree().process_frame
+	await get_tree().process_frame
+	await get_tree().process_frame
+	var card := _card("Boost your cast?")
+	if card != null:
+		card.resolve(0)
+	await _until(func() -> bool: return done[0], 8.0)
+	await get_tree().process_frame
+	GraphicsSettings.combat_stage_hold_s = 2.5
+	_main.combat_stage.force_for_tests = false
+	var log := _log_since(since)
+	var where := "card open %s, tokens %d, rolls %d, resolved %d, log %s" % [
+		str(card != null), seer.casts_current, rolls[0], resolved[0], log]
+	(
+		assert_object(card)
+		. override_failure_message("the boost card stayed open at the host's break: " + where)
+		.is_null()
+	)
+	(
+		assert_bool(done[0])
+		. override_failure_message("the guest's cast did not end after the link broke: " + where)
+		.is_true()
+	)
+	assert_int(seer.casts_current).override_failure_message("a token was paid on the copy: " + where).is_equal(4)
+	assert_int(rolls[0]).override_failure_message("a die was rolled on the copy: " + where).is_equal(0)
+	assert_int(foe.get_alive_count()).override_failure_message("the cast landed on the copy: " + where).is_equal(6)
+	assert_str(log).override_failure_message("no line says the host is gone: " + where).contains("host is gone")
+	assert_str(log).override_failure_message("the boost was named on the copy: " + where).not_contains("Boost:")
+	(
+		assert_str(log)
+		. override_failure_message("the cut was reported as a replaced table: " + where)
+		.not_contains("table was replaced")
+	)
+	assert_int(resolved[0]).override_failure_message("human_cast_resolved not emitted once: " + where).is_equal(1)
+
+
+## The partner's request_roll index of a co-op boost choice in `net.sent`, -1 when none is out yet.
+func _boost_request(net: FakeNet) -> int:
+	for f in net.sent:
+		if not (f is Dictionary) or str(f.get("t", "")) != "request_roll":
+			continue
+		var p: Dictionary = f.get("p", {})
+		var choice: Dictionary = (p.get("ask", {}) as Dictionary).get("choice", {}) as Dictionary
+		if str(choice.get("id", "")).begins_with("boost:"):
+			return int(p.get("req", 0))
+	return -1
+
+
+## The partner's boost reply index of a remote save roll for `unit_id` in `net.sent`, -1 when none is out yet.
+func _save_request(net: FakeNet, unit_id: String) -> int:
+	for f in net.sent:
+		if not (f is Dictionary) or str(f.get("t", "")) != "request_roll":
+			continue
+		var p: Dictionary = f.get("p", {})
+		if str(p.get("unit", "")) == unit_id and not (p.get("ask", {}) as Dictionary).has("choice"):
+			return int(p.get("req", 0))
+	return -1
+
+
+## A guest at a co-op cast whose partner boost reply arrives after the host link broke: the late answer is no cast.
+## Nothing is paid, no die is rolled and one line says the host is gone. RED: the late "" reply is taken as 0 and
+## the cast goes on to pay and roll on the copy.
+func test_a_guest_losing_the_host_while_the_partners_boost_is_asked_ends_its_cast(timeout := 120000) -> void:
+	SoloHarness.instant(_main, false)
+	_main.combat_stage.force_for_tests = true
+	GraphicsSettings.combat_stage_hold_s = 0.0
+	SoloHarness.start(_main, [3], 1)
+	_main.solo_coop_table = true
+	var net := FakeNet.new()
+	auto_free(net)
+	net.army_manager = _main.opr_army_manager
+	net.is_host = false
+	net.table_number.take_over(["guest room", 0])
+	net.peer_to_slot = {1: 2}
+	_main.network_manager = net
+	_main.radial_menu_controller.network_manager = net
+	var seer := _unit(SEER, RIFLE)
+	var partner := _unit(SEER.merged({"key": "partner", "name": "Partner", "player": 2,
+		"x_in": -4.0}, true), RIFLE)
+	var foe := _unit(FOE.merged({"key": "foe3", "player": 3}, true))
+	partner.casts_current = 1
+	_started(seer, ObjectManager.MovementCap.ADVANCE, 4)
+	var rolls := [0]
+	_main.dice_roller_control.roll_started.connect(func() -> void: rolls[0] += 1)
+	var since: int = _main.battle_log.entries().size()
+	var done := [false]
+	var run := func() -> void:
+		await SoloHarness.cast(_main, seer, BLOODTHIRST, [foe])
+		done[0] = true
+	run.call()
+	await _until(func() -> bool: return _card("Boost your cast?") != null, 20.0)
+	(
+		assert_object(_card("Boost your cast?"))
+		. override_failure_message("the guest's own boost card never opened: " + _log_since(since))
+		.is_not_null()
+	)
+	var own := _card("Boost your cast?")
+	if own != null:
+		own.resolve(0)
+	await _until(func() -> bool: return _boost_request(net) >= 0, 10.0)
+	(
+		assert_bool(_boost_request(net) >= 0)
+		. override_failure_message("fixture: the partner boost was never asked")
+		.is_true()
+	)
+	var req := _boost_request(net)
+	ReplacedTableFacade.host_pauses(_main)
+	await get_tree().process_frame
+	await get_tree().process_frame
+	SoloHarness.owner_roll_result(_main, req, ["1"])   # the partner's late answer: one token
+	await _until(func() -> bool: return done[0], 8.0)
+	await get_tree().process_frame
+	GraphicsSettings.combat_stage_hold_s = 2.5
+	_main.combat_stage.force_for_tests = false
+	var log := _log_since(since)
+	var where := "tokens %d/%d, rolls %d, alive %d, log %s" % [seer.casts_current, partner.casts_current,
+		rolls[0], foe.get_alive_count(), log]
+	(
+		assert_bool(done[0])
+		. override_failure_message("the guest's cast did not end after the link broke: " + where)
+		.is_true()
+	)
+	assert_int(seer.casts_current).override_failure_message("a token was paid on the copy: " + where).is_equal(4)
+	assert_int(partner.casts_current).override_failure_message("the partner's token moved: " + where).is_equal(1)
+	assert_int(rolls[0]).override_failure_message("a die was rolled on the copy: " + where).is_equal(0)
+	assert_int(foe.get_alive_count()).override_failure_message("the cast landed on the copy: " + where).is_equal(6)
+	assert_int(log.count("host is gone")).override_failure_message("not one host-gone line: " + where).is_equal(1)
+	(
+		assert_str(log)
+		. override_failure_message("the cut was reported as a replaced table: " + where)
+		.not_contains("table was replaced")
+	)
+	assert_str(log).override_failure_message("a boost was named on the copy: " + where).not_contains("Boost:")
+
+
+## A guest whose host pauses and then the same table syncs again while the cast die is in the air: exactly one end
+## line (the host is gone), never also "table was replaced". RED: the sync clears the said-mark and the cut reports
+## a replaced table after the host-gone line.
+func test_a_sync_of_the_same_table_while_the_cast_die_rolls_says_one_line(timeout := 120000) -> void:
+	SoloHarness.instant(_main, false)
+	_main.combat_stage.force_for_tests = true
+	GraphicsSettings.combat_stage_hold_s = 60.0
+	_real_net.is_host = false
+	_real_net.table_number.take_over(["guest room", 0])
+	var seer := _unit(SEER, RIFLE)
+	var foe := _unit(FOE)
+	_started(seer)
+	_lay_throws([[4], [1, 1, 1, 1, 1, 1]])
+	var rolls := [0]
+	_main.dice_roller_control.roll_started.connect(func() -> void: rolls[0] += 1)
+	var resolved := [0]
+	_main.human_cast_resolved.connect(func(_u: GameUnit) -> void: resolved[0] += 1)
+	var since: int = _main.battle_log.entries().size()
+	var done := [false]
+	var run := func() -> void:
+		await _cast_in_background(seer, foe, done)
+	run.call()
+	(
+		assert_bool(await _until_toast("Seer casts Psychic Blast at Foe"))
+		. override_failure_message("the cast never showed its announcement")
+		.is_true()
+	)
+	await _until(func() -> bool: return ShowFacade.stage_holding(_main))
+	ShowFacade.stage_skip(_main)
+	await _until(func() -> bool: return rolls[0] == 1, 5.0)
+	assert_int(rolls[0]).override_failure_message("fixture: the cast die was not thrown").is_equal(1)
+	ReplacedTableFacade.host_pauses(_main)   # the host pauses while the cast die is in the air
+	await get_tree().process_frame
+	await ReplacedTableFacade.receive_table(_main, false, 0)   # and the same table syncs before the die lands
+	await _until(func() -> bool: return done[0], 8.0)
+	await get_tree().process_frame
+	await get_tree().process_frame
+	GraphicsSettings.combat_stage_hold_s = 2.5
+	_main.combat_stage.force_for_tests = false
+	var log := _log_since(since)
+	var where := "rolls %d, resolved %d, done %s, log %s" % [rolls[0], resolved[0], str(done[0]), log]
+	assert_bool(done[0]).override_failure_message("the guest's cast did not end: " + where).is_true()
+	assert_int(log.count("host is gone")).override_failure_message("not one host-gone line: " + where).is_equal(1)
+	(
+		assert_str(log)
+		. override_failure_message("the cut was reported as a replaced table: " + where)
+		.not_contains("table was replaced")
+	)
+	assert_int(resolved[0]).override_failure_message("human_cast_resolved not emitted once: " + where).is_equal(1)
+
+
+## A guest whose host pauses and then the same table syncs again while the foe's save reply is out: one line only.
+func test_a_sync_of_the_same_table_while_a_save_reply_is_out_says_one_line(timeout := 120000) -> void:
+	SoloHarness.instant(_main, false)
+	_main.combat_stage.force_for_tests = true
+	GraphicsSettings.combat_stage_hold_s = 60.0
+	var net := FakeNet.new()
+	auto_free(net)
+	net.army_manager = _main.opr_army_manager
+	net.is_host = false
+	net.table_number.take_over(["guest room", 0])
+	net.peer_to_slot = {7: 2}
+	_main.network_manager = net
+	_main.radial_menu_controller.network_manager = net
+	var seer := _unit(SEER, RIFLE)
+	var foe := _unit(FOE)
+	_started(seer)
+	_lay_throws([[4], [1, 1, 1, 1, 1, 1]])
+	var rolls := [0]
+	_main.dice_roller_control.roll_started.connect(func() -> void: rolls[0] += 1)
+	var since: int = _main.battle_log.entries().size()
+	var done := [false]
+	var run := func() -> void:
+		await _cast_in_background(seer, foe, done)
+	run.call()
+	(
+		assert_bool(await _until_toast("Seer casts Psychic Blast at Foe"))
+		. override_failure_message("the cast never showed its announcement")
+		.is_true()
+	)
+	await _until(func() -> bool: return ShowFacade.stage_holding(_main))
+	ShowFacade.stage_skip(_main)
+	var waited := 0.0
+	var answered := {}
+	while _save_request(net, foe.unit_id) < 0 and waited < 15.0:
+		if ShowFacade.stage_holding(_main):
+			ShowFacade.stage_skip(_main)
+		for f in net.sent:
+			if not (f is Dictionary) or str(f.get("t", "")) != "request_roll":
+				continue
+			var p: Dictionary = f.get("p", {})
+			var req := int(p.get("req", 0))
+			var choice: Dictionary = (p.get("ask", {}) as Dictionary).get("choice", {}) as Dictionary
+			if answered.has(req) or not str(choice.get("id", "")).begins_with("interference:"):
+				continue
+			answered[req] = true
+			SoloHarness.owner_roll_result(_main, req, ["0"])
+		await get_tree().process_frame
+		waited += get_process_delta_time()
+	(
+		assert_bool(_save_request(net, foe.unit_id) >= 0)
+		. override_failure_message(
+			"fixture: the foe's save reply was never asked for (rolls %d): %s" % [rolls[0], _log_since(since)]
+		)
+		.is_true()
+	)
+	ReplacedTableFacade.host_pauses(_main)
+	await get_tree().process_frame
+	await get_tree().process_frame
+	await ReplacedTableFacade.receive_table(_main, false, 0)
+	await _until(func() -> bool: return done[0], 8.0)
+	await get_tree().process_frame
+	await get_tree().process_frame
+	GraphicsSettings.combat_stage_hold_s = 2.5
+	_main.combat_stage.force_for_tests = false
+	var log := _log_since(since)
+	var where := "rolls %d, done %s, log %s" % [rolls[0], str(done[0]), log]
+	assert_bool(done[0]).override_failure_message("the guest's cast did not end: " + where).is_true()
+	assert_int(log.count("host is gone")).override_failure_message("not one host-gone line: " + where).is_equal(1)
+	(
+		assert_str(log)
+		. override_failure_message("the cut was reported as a replaced table: " + where)
+		.not_contains("table was replaced")
+	)
+
+
+## A guest's held Cast card carries the spell's seal; when the host link breaks the seal leaves the copy too.
+func test_a_guests_cast_losing_the_host_leaves_no_spell_seal_on_the_copy(timeout := 120000) -> void:
+	SoloHarness.instant(_main, false)
+	_main.combat_stage.force_for_tests = true
+	GraphicsSettings.combat_stage_hold_s = 60.0
+	var net := FakeNet.new()
+	auto_free(net)
+	net.army_manager = _main.opr_army_manager
+	net.is_host = false
+	net.table_number.take_over(["guest room", 0])
+	_main.network_manager = net
+	_main.radial_menu_controller.network_manager = net
+	_main.spell_seal.force_for_tests = true
+	_main.spell_seal.enabled = true
+	var rings: Array = []
+	_main.spell_seal.child_entered_tree.connect(func(ring: Node) -> void: rings.append(ring))
+	var seer := _unit(SEER, RIFLE)
+	var foe := _unit(FOE)
+	_started(seer)
+	var since: int = _main.battle_log.entries().size()
+	var done := [false]
+	var run := func() -> void:
+		await _cast_in_background(seer, foe, done)
+	run.call()
+	(
+		assert_bool(await _until_toast("Seer casts Psychic Blast at Foe"))
+		. override_failure_message("the cast never showed its announcement")
+		.is_true()
+	)
+	await _until(func() -> bool: return ShowFacade.stage_holding(_main))
+	assert_array(rings).override_failure_message("fixture: the cast shows no seal").has_size(1)
+	ReplacedTableFacade.host_pauses(_main)
+	await _until(func() -> bool: return done[0], 8.0)
+	await _until(func() -> bool: return _main.spell_seal.get_child_count() == 0, 3.0)
+	GraphicsSettings.combat_stage_hold_s = 2.5
+	_main.combat_stage.force_for_tests = false
+	var where := "seal children %d, done %s, log %s" % [
+		_main.spell_seal.get_child_count(), str(done[0]), _log_since(since)]
+	(
+		assert_int(_main.spell_seal.get_child_count())
+		.override_failure_message("the cast's seal stayed on the copy: " + where)
+		.is_equal(0)
+	)
+
+
+## The "Who casts?" card open when the host link breaks closes at the break; no spell list and no targeting open after.
+func test_who_casts_open_at_the_host_break_closes_and_begins_no_cast(timeout := 120000) -> void:
+	SoloHarness.instant(_main, false)
+	_main.combat_stage.force_for_tests = true
+	GraphicsSettings.combat_stage_hold_s = 0.0
+	var net := FakeNet.new()
+	auto_free(net)
+	net.army_manager = _main.opr_army_manager
+	net.is_host = false
+	net.table_number.take_over(["guest room", 0])
+	_main.network_manager = net
+	_main.radial_menu_controller.network_manager = net
+	var guard := _unit(SEER.merged({"key": "guard", "name": "Guard",
+		"rules": ["Caster Group"]}, true), RIFLE)
+	var seer := _unit(SEER.merged({"key": "seer", "name": "Seer", "x_in": -1.5,
+		"rules": ["Hero", "Caster(3)"]}, true), RIFLE)
+	var foe := _unit(FOE)
+	seer.casts_current = 3
+	EquipmentDistributor.attach_hero_to_unit(seer, guard)
+	_started(guard, ObjectManager.MovementCap.ADVANCE, 1)
+	var since: int = _main.battle_log.entries().size()
+	var casts_before := CoreActivation.human_casts
+	var run := func() -> void:
+		_main.solo_begin_cast(guard)
+	run.call()
+	await _until(func() -> bool: return _who_casts() != null, 10.0)
+	(
+		assert_object(_who_casts())
+		. override_failure_message("fixture: the Who casts? card never opened")
+		.is_not_null()
+	)
+	ReplacedTableFacade.host_pauses(_main)
+	await get_tree().process_frame
+	await get_tree().process_frame
+	await get_tree().process_frame
+	var after := _who_casts()
+	if after != null:
+		after.resolve(null)
+	await _until(func() -> bool: return _picker() == null, 1.0)
+	var pick := _picker()
+	if pick != null:
+		pick.dismiss()
+	await get_tree().process_frame
+	await get_tree().process_frame
+	GraphicsSettings.combat_stage_hold_s = 2.5
+	_main.combat_stage.force_for_tests = false
+	var where := "card open %s, picker %s, log %s" % [
+		str(after != null), str(_picker() != null), _log_since(since)]
+	(
+		assert_object(after)
+		. override_failure_message("the Who casts? card stayed open at the host's break: " + where)
+		.is_null()
+	)
+	(
+		assert_object(_picker())
+		. override_failure_message("a spell list opened after the host's break: " + where)
+		.is_null()
+	)
+	(
+		assert_bool(not ShotFacade.picking(_main))
+		.override_failure_message("a targeting mode opened on the copy: " + where)
+		.is_true()
+	)
+	(
+		assert_int(CoreActivation.human_casts)
+		.override_failure_message("a cast was resolved on the copy: " + where)
+		.is_equal(casts_before)
+	)
+
+
+## The spell list open when the host link breaks closes at the break and draws no targeting rings on the copy.
+func test_the_spell_list_open_at_the_host_break_closes_and_draws_no_ring(timeout := 120000) -> void:
+	SoloHarness.instant(_main, false)
+	_main.combat_stage.force_for_tests = true
+	GraphicsSettings.combat_stage_hold_s = 0.0
+	var net := FakeNet.new()
+	auto_free(net)
+	net.army_manager = _main.opr_army_manager
+	net.is_host = false
+	net.table_number.take_over(["guest room", 0])
+	_main.network_manager = net
+	_main.radial_menu_controller.network_manager = net
+	var seer := _unit(SEER, RIFLE)
+	var foe := _unit(FOE)
+	_started(seer)
+	var since: int = _main.battle_log.entries().size()
+	var casts_before := CoreActivation.human_casts
+	var run := func() -> void:
+		_main.solo_begin_cast(seer)
+	run.call()
+	await _until(func() -> bool: return _picker() != null, 10.0)
+	(
+		assert_object(_picker())
+		. override_failure_message("fixture: the spell list never opened")
+		.is_not_null()
+	)
+	ReplacedTableFacade.host_pauses(_main)
+	await get_tree().process_frame
+	await get_tree().process_frame
+	await get_tree().process_frame
+	var after := _picker()
+	if after != null:
+		after.dismiss()
+	await get_tree().process_frame
+	await get_tree().process_frame
+	GraphicsSettings.combat_stage_hold_s = 2.5
+	_main.combat_stage.force_for_tests = false
+	var where := "picker open %s, target mode %s, log %s" % [
+		str(after != null), str(ShotFacade.picking(_main)), _log_since(since)]
+	(
+		assert_object(after)
+		. override_failure_message("the spell list stayed open at the host's break: " + where)
+		.is_null()
+	)
+	(
+		assert_bool(not ShotFacade.picking(_main))
+		.override_failure_message("a targeting mode opened on the copy: " + where)
+		.is_true()
+	)
+	(
+		assert_int(CoreActivation.human_casts)
+		.override_failure_message("a cast was resolved on the copy: " + where)
+		.is_equal(casts_before)
+	)
+
+
+## Control: on the host, its computer's cast goes on when a guest leaves the table.
+func test_a_hosts_computer_cast_goes_on_when_a_guest_leaves(timeout := 120000) -> void:
+	SoloHarness.instant(_main, false)
+	_main.combat_stage.force_for_tests = true
+	GraphicsSettings.combat_stage_hold_s = 0.0
+	_real_net.is_host = true
+	_real_net.table_number.open_room()
+	_real_net.peer_to_slot = {1: 1, 2: 42}
+	SoloHarness.start(_main, [2], 1)
+	var warden := _unit(WARDEN, RIFLE)
+	var seer := _unit(SEER, RIFLE)
+	warden.casts_current = 3
+	warden.spend_caster_points(3)
+	var cast := {"caster": warden, "caster_unit": warden, "name": "Psychic Blast",
+		"spell": PSYCHIC_BLAST, "targets": [seer], "boost": 0, "interference": 0, "base_target": 4,
+		"threshold": 3, "owner_label": "AI (Warden)", "interference_open": false, "boost_sources": [],
+		"interference_sources": [], "conduit": null, "conduit_shaken": [], "pools": []}
+	_main.seed_tray_rng(1)
+	var since: int = _main.battle_log.entries().size()
+	var ok := [false]
+	var run := func() -> void:
+		ok[0] = await CoreActivation.run_casts(_main, warden, {"casts": [cast]})
+	run.call()
+	await get_tree().process_frame
+	RoundHarness.peer_session_ended(_main, 42)
+	await _until(func() -> bool: return ok[0], 20.0)
+	GraphicsSettings.combat_stage_hold_s = 2.5
+	_main.combat_stage.force_for_tests = false
+	var log := _log_since(since)
+	var where := "ok %s, log %s" % [str(ok[0]), log]
+	(
+		assert_bool(ok[0])
+		.override_failure_message("the host's computer cast did not finish: " + where)
+		.is_true()
+	)
+	(
+		assert_str(log).override_failure_message("the computer's cast was not resolved: " + where)
+		.contains("Psychic Blast")
+	)
+	(
+		assert_str(log).override_failure_message("the guest leaving ended the host's cast: " + where)
+		.not_contains("host is gone")
+	)
+
+
+func _who_casts() -> PromptCard:
+	for n in _main.get_children():
+		if n is PromptCard and not n.is_queued_for_deletion() and str(n.title) == "Who casts?":
+			return n as PromptCard
+	return null
+
+
+func _picker() -> SpellPickerDialog:
+	for n in _main.get_children():
+		if n is SpellPickerDialog and not n.is_queued_for_deletion():
+			return n as SpellPickerDialog
+	return null
