@@ -74,6 +74,16 @@ func after_test() -> void:
 	_runner = null
 
 
+func test_lesson_completion_toast_names_each_lesson_and_omits_unknown_ids() -> void:
+	var director := await ArmyImportFlow.start_tutorial(main)
+	assert_array(director.flow.lessons).is_not_empty()
+	for lesson in director.flow.lessons:
+		director.lesson_completed.emit(lesson.id)
+		assert_str(ArmyImportFlow.toast(main)).is_equal("✓ Lesson complete: " + lesson.title)
+	director.lesson_completed.emit("unknown")
+	assert_str(ArmyImportFlow.toast(main)).is_equal("✓ Lesson complete")
+
+
 func _director_refs() -> Dictionary:
 	var start := main.get_node("UI/HUD/LeftPanelScroll").find_child("StartGameButton", true, false) as Button
 	var terrain_btn: Button = null
@@ -1512,9 +1522,9 @@ func _t06_state_card_chip(chip: String) -> void:
 	assert_object(button).override_failure_message("the unit card has no '%s' chip" % chip).is_not_null()
 	if button == null:
 		return
-	# The card slides in: the click counts once the mouse really stands on the chip.
+	# Press in the same frame as the hit test. The sliding card can move the chip out from under the pointer in one frame.
 	assert_bool(await _wait_until(_mouse_reaches.bind(button), 3000)).override_failure_message("fixture: the '%s' chip is not under the mouse" % chip).is_true()
-	await _click_control_wait(button)
+	await _click_control_settle(button)
 	await Boot.settle(get_tree())
 	assert_bool(unit.is_fatigued if chip == "Fatigued" else unit.is_shaken) \
 		.override_failure_message("clicking '%s' on the card did not toggle the unit's state" % chip).is_true()
