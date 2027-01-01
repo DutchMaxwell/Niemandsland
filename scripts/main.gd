@@ -4166,12 +4166,58 @@ func _coop_recheck_closed_seats(all_seats := false) -> bool:
 	return ok
 
 
+var _coop_absent_logged: Dictionary = {}   # seat -> true once the log named host deployment takeover
+
+
+func _coop_seat_covered_locally(seat: int) -> bool:
+	if not _online_ai_room() or not _coop_human_seats().has(seat):
+		return false
+	var own := _deploy_local_press_seat()
+	return seat == own or (_turn_is_host() and not network_manager.slot_has_human_peer(seat) and not network_manager.seats_away.has(seat))
+
+
 func _coop_local_press_seats() -> Array[int]:
 	var own := _deploy_local_press_seat()
 	if own == DEPLOY_ALL_SEATS or not _online_ai_room():
 		return [DEPLOY_ALL_SEATS]
-	return _coop_human_seats().filter(func(s: int) -> bool:
-		return s == own or (_turn_is_host() and not network_manager.slot_has_human_peer(s) and not network_manager.seats_away.has(s)))
+	return _coop_human_seats().filter(_coop_seat_covered_locally)
+
+
+func _coop_note_absent_takeover(seat: int) -> void:
+	if _coop_absent_logged.has(seat) or seat == _deploy_local_press_seat() or not _coop_seat_covered_locally(seat):
+		return
+	_coop_absent_logged[seat] = true
+	_log_rule_event(BattleLog.Category.GENERAL, "Player %d is gone: the host places the army of the absent player." % seat)
+
+
+## Co-op deployment only: host may drag a departed partner's units offered by the core for that
+## seat in the open step (`main_stage_units` in main/phased steps, `scouts_set_aside` in Scout)
+## once return grace has ended, minus units already confirmed in `human_placed` or aboard a transport.
+func coop_may_drag_foreign_unit(seat: int, unit: GameUnit) -> bool:
+	var phase := str(_solo_deploy_fsm.get("phase", ""))
+	if opr_army_manager == null or unit == null or solo_controller == null or seat == _deploy_local_press_seat() \
+			or not _coop_seat_covered_locally(seat) or not _coop_guided_running() \
+			or not bool(_solo_deploy_fsm.get("human_turn", false)) or phase not in ["main", "scout"]:
+		return false
+	var top := _solo_combat_unit(unit)
+	var candidate: GameUnit = top if top != null else unit
+	if (_solo_deploy_fsm.get("human_placed", {}) as Dictionary).has(candidate.unit_id) or opr_army_manager.transport_of(candidate) != null:
+		return false
+	var side: Array = opr_army_manager.get_game_units_for_player(seat)
+	var offered: Array = solo_controller.scouts_set_aside(side) if phase == "scout" else SoloController.main_stage_units(opr_army_manager, side)
+	if offered.has(candidate):
+		_coop_note_absent_takeover(seat)
+		return true
+	return false
+
+
+func _coop_on_seats_changed() -> void:
+	if network_manager != null:
+		for s: int in _coop_absent_logged.keys():
+			if network_manager.slot_has_human_peer(s):
+				_coop_absent_logged.erase(s)
+	if object_manager != null:
+		object_manager.drop_foreign_hand(true)
 
 
 func _coop_waiting_text(own_seat: int) -> String:
@@ -6649,7 +6695,7 @@ func _solo_deploy_presence(seat: int, include_seen := false) -> Dictionary:
 		var gu := u as GameUnit
 		if gu == null or gu.is_destroyed() or (not include_seen and seen.has(gu.unit_id)) or (gu.has_method("is_attached") and gu.is_attached()) \
 				or opr_army_manager.transport_of(gu) != null \
-				or (scout_only and not (scout_ids.has(gu.unit_id) if _solo_deploy_fsm.has("human_scout_ids") else SoloController.unit_has_scout(gu))):
+				or (scout_ids.has(gu.unit_id) != scout_only if _solo_deploy_fsm.has("human_scout_ids") else (scout_only and not SoloController.unit_has_scout(gu))):
 			continue
 		var cnt := _unit_presence_on_table(gu, trect)
 		var on := int(cnt["on"])
@@ -17689,6 +17735,7 @@ func _on_peer_version_validated(peer_id: int) -> void:
 			and opr_army_manager.rules_automation == RulesAutomation.Level.AUTOMATIC:
 		joined_line = "Rules automation: Manual (P%d is back)" % seat
 	_settle_rules_room(joined_line)
+	_coop_on_seats_changed()
 	await _send_join_state(peer_id)
 
 
@@ -18553,12 +18600,14 @@ func _on_peer_remapped(old_peer: int, new_peer: int, _slot: int) -> void:
 	ActionReservation.player_lost(self)
 	_spawn_player_avatar(new_peer)
 	_rebuild_roster()
+	_coop_on_seats_changed()
 
 
 ## A guest just adopted the host's full peer→slot table (bus 036): recolour every existing avatar +
 ## cursor, since some may have been spawned with a stale slot (their raw peer_id) before the table
 ## arrived, giving the wrong colour in a 3+-player game.
 func _on_slot_table_synced() -> void:
+	_coop_on_seats_changed()
 	for pid in _player_avatars:
 		var av = _player_avatars[pid]
 		if is_instance_valid(av) and av.has_method("set_player_color"):
@@ -19398,8 +19447,10 @@ func _on_network_command(type: String, payload: Variant, _from_peer: int) -> voi
 
 
 ## Host: a lost player's time is over and nobody sits there. The room lost a seat.
-func _on_room_seat_settled(_slot: int) -> void:
+func _on_room_seat_settled(slot: int) -> void:
 	_settle_rules_room()
+	if _coop_guided_running():
+		_coop_note_absent_takeover(slot)
 
 
 ## A game the host loads into a room: a seat that a player holds is no computer seat, whatever the file says.
@@ -19626,6 +19677,7 @@ func _end_play_on_replaced_table(table_gone := true, clear_marks := true, told_s
 				reinforcement_taken_back(unit)
 	if undo_manager != null: undo_manager.clear()
 	if table_gone and network_manager != null:
+		_coop_absent_logged.clear()
 		_army_refused.clear()
 		if not network_manager.follows_a_host():
 			network_manager.table_number.raise()
