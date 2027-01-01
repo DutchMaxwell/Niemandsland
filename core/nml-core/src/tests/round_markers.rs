@@ -5,6 +5,8 @@ use std::rc::Rc;
 
 use serde_json::json;
 
+use crate::acts::PENDING_EPOCH_MISSION_POINTS;
+use crate::rollout::imagined_round_end;
 use crate::round::{end_round_full, RoundWords};
 use crate::state::{Marker, Objective, State};
 use crate::IN2M;
@@ -73,6 +75,29 @@ fn end_round_reveals_secret_markers_and_picks_up_revealed_relic() {
     assert_eq!(res.carried[0].index, 1);
     // Removed trap must not emit an Objective 1 seized line.
     assert!(!res.lines.iter().any(|l| l.text.starts_with("Objective 1 seized")));
+}
+
+#[test]
+fn end_round_scores_progressive_points_by_round_number_from_269() {
+    let mut st = two_obj_board(2, "round_vp");
+    st.command_epoch = PENDING_EPOCH_MISSION_POINTS;
+    st.vp_flavour = Some(Rc::new(json!({"majority": "end"})));
+    st.markers_meta = vec![marker(json!({})), marker(json!({}))];
+    let res = end_round_full(&[], &mut st, &RoundWords::default());
+    assert_eq!(res.owners, [1, 2]);
+    assert_eq!(st.vp.as_deref(), Some(&json!([2, 2])), "round 2 pays 2 per held marker");
+    st.round = 4;
+    end_round_full(&[], &mut st, &RoundWords::default());
+    assert_eq!(st.vp.as_deref(), Some(&json!([6, 6])), "round 4 pays 4 each, no end majority");
+}
+
+#[test]
+fn imagined_round_end_in_round_four_is_worth_four() {
+    let mut st = two_obj_board(4, "round_vp");
+    st.command_epoch = PENDING_EPOCH_MISSION_POINTS;
+    st.vp_flavour = Some(Rc::new(json!({"majority": "end"})));
+    imagined_round_end(&mut st);
+    assert_eq!(st.vp.as_deref(), Some(&json!([4, 4])), "round 4 imagined end pays 4 per marker");
 }
 
 #[test]
