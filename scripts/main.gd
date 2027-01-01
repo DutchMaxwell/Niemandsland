@@ -4301,12 +4301,13 @@ func _coop_on_seats_changed() -> void:
 		for s: int in _coop_absent_logged.keys():
 			if network_manager.slot_has_human_peer(s):
 				_coop_absent_logged.erase(s)
-		if opr_army_manager != null and opr_army_manager.is_deployment_phase():
-			for gu: GameUnit in opr_army_manager.get_all_game_units():
-				if gu != null and bool(gu.unit_properties.get("waits_off_table", false)) and network_manager.slot_has_human_peer(unit_owner_slot(gu.unit_properties)):
-					gu.unit_properties.erase("waits_off_table")
-					if _turn_is_host():
-						network_manager.broadcast_unit_visible(gu, true)
+	if opr_army_manager != null and opr_army_manager.is_deployment_phase():
+		for gu: GameUnit in opr_army_manager.get_all_game_units():
+			if gu != null and bool(gu.unit_properties.get("waits_off_table", false)) \
+					and (not _online_ai_room() or network_manager.slot_has_human_peer(unit_owner_slot(gu.unit_properties))):
+				gu.unit_properties.erase("waits_off_table")
+				if _online_ai_room() and _turn_is_host():
+					network_manager.broadcast_unit_visible(gu, true)
 	if object_manager != null:
 		object_manager.drop_foreign_hand(true)
 
@@ -19250,6 +19251,8 @@ func _on_load_completed(object_count: int) -> void:
 	_solo_rebind_ai_reserves_after_load(reply != null or playing)
 	_refresh_solo_panel()   # step 17: a fresh-process load leaves armies[] empty; the trays carry the seats
 	_checkpoint.restore(self, save_manager.setup)   # before the host's re-sync: a partner gets the resumed guide
+	if opr_army_manager.is_deployment_phase():
+		_coop_on_seats_changed()
 	save_manager.setup = null
 	if not save_manager.match_over.is_empty():   # the file of a finished battle: over again, after the seats and their controller stand
 		if not solo_ai_slots.is_empty():

@@ -1487,3 +1487,103 @@ func test_arriving_marked_reserve_second_model_dropped_on_first_is_pushed_off() 
 	assert_bool(SoloController.unit_in_reserve(u_arr["h"])).is_false()
 	assert_bool(SoloController.waits_off_table(u_arr["h"])).is_false()
 	assert_int(int(u_arr["h"].unit_properties.get("ambush_arrived_round", 0))).is_equal(2)
+
+
+func test_offline_load_of_open_deployment_clears_waits_off_table_and_online_keeps_it() -> void:
+	# 1. Online co-op deployment: partner leaves past grace; host presses Done while ordinary units
+	# still sit on trays, so partner's non-Scout Ambush squad gets waits_off_table while deployment
+	# stays open. Save the real file.
+	var room := await _boot_room(true)
+	var hmain: Node = room["hmain"]
+	var hnet: WiredNet = room["hnet"]
+	var gnet: WiredNet = room["gnet"]
+	_mirror_unit(room, 1, "u_r14_h_ord", "HostOrdR14", Vector3(-0.20, 0.0, 0.90))
+	var u_h_amb := _mirror_unit(room, 1, "u_r14_h_amb", "HostOwnAmbushR14", Vector3(-0.40, 0.0, 0.90), ["Ambush"])
+	_mirror_unit(room, 2, "u_r14_p_ord", "PartnerOrdR14", Vector3(0.05, 0.0, 0.90))
+	var u_p_amb := _mirror_unit(room, 2, "u_r14_p_amb", "PartnerAmbushR14", Vector3(0.30, 0.0, 0.90), ["Ambush"], [Vector3(0.40, 0.0, 0.90)])
+	_mirror_unit(room, 3, "u_r14_ai1", "NachtOneR14", Vector3(-0.15, 0.0, -0.90))
+	_mirror_unit(room, 3, "u_r14_ai2", "NachtTwoR14", Vector3(0.15, 0.0, -0.90))
+
+	await Facade.deploy_begin_side(hmain, "neg_z", false)
+	Facade.set_human_deploy(hmain)
+	assert_int(SoloHarness.controller(hmain).deploy_pending()).is_greater_equal(1)
+
+	gnet.connected = false
+	Facade.disconnect_with_short_grace(hnet, 42, 2, 0.50)
+	await _wait_grace_timeout(hnet, 2, 3000)
+
+	Facade.deploy_panel_btn2(hmain).pressed.emit()
+	await E2EBoot.settle(get_tree(), 6)
+	assert_int(hmain.opr_army_manager.game_phase).is_equal(OPRArmyManager.GamePhase.DEPLOYMENT)
+	assert_str(str(Facade.deploy_fsm(hmain).get("phase", ""))).is_equal("main")
+	assert_bool(SoloController.waits_off_table(u_p_amb["h"])).is_true()
+	assert_bool(SoloController.unit_in_reserve(u_p_amb["h"])).is_true()
+	assert_bool(SoloController.unit_in_reserve(u_h_amb["h"])).is_true()
+	assert_bool(SoloController.waits_off_table(u_h_amb["h"])).is_false()
+
+	var save_path := "user://coop_510_r14_open_deploy.nml"
+	assert_int(hmain.save_manager.save_game(save_path)).is_equal(OK)
+
+	# 2. Same file opened as an online host with the partner still missing: the mark stays.
+	assert_int(await hmain.save_manager.load_game(save_path)).is_equal(OK)
+	await E2EBoot.settle(get_tree(), 6)
+	assert_str(str(Facade.deploy_fsm(hmain).get("phase", ""))).is_equal("main")
+	var online_p_amb: GameUnit = hmain.opr_army_manager.get_game_unit_by_id("u_r14_p_amb")
+	var online_h_amb: GameUnit = hmain.opr_army_manager.get_game_unit_by_id("u_r14_h_amb")
+	assert_object(online_p_amb).is_not_null()
+	assert_bool(SoloController.waits_off_table(online_p_amb)).override_failure_message(
+		"online host reload with partner still missing must keep waits_off_table").is_true()
+	assert_bool(SoloController.unit_in_reserve(online_p_amb)).is_true()
+	assert_bool(SoloController.waits_off_table(online_h_amb)).is_false()
+
+	# 3. Same file reopened OFFLINE with the same computer army: mark clears, moving ONLY the
+	# partner's Ambush squad onto the table and pressing Unit placed counts it and puts it in play,
+	# while the host's own Ambush squad left on the tray stays in reserve.
+	var orun: GdUnitSceneRunner = scene_runner(E2EBoot.MAIN_SCENE)
+	var omain: Node = orun.scene()
+	await orun.simulate_frames(4)
+	SoloHarness.fast(omain)
+	SoloHarness.auto_saves(omain)
+	SoloHarness.lesson_paused(omain)
+	assert_int(await omain.save_manager.load_game(save_path)).is_equal(OK)
+	await E2EBoot.settle(get_tree(), 6)
+	Facade.set_human_deploy(omain)
+	assert_str(str(Facade.deploy_fsm(omain).get("phase", ""))).is_equal("main")
+	assert_int(SoloHarness.controller(omain).deploy_pending()).is_greater_equal(1)
+
+	var off_p_amb: GameUnit = omain.opr_army_manager.get_game_unit_by_id("u_r14_p_amb")
+	var off_h_amb: GameUnit = omain.opr_army_manager.get_game_unit_by_id("u_r14_h_amb")
+	var off_h_ord: GameUnit = omain.opr_army_manager.get_game_unit_by_id("u_r14_h_ord")
+	var off_p_ord: GameUnit = omain.opr_army_manager.get_game_unit_by_id("u_r14_p_ord")
+	assert_object(off_p_amb).is_not_null()
+	assert_bool(SoloController.waits_off_table(off_p_amb)).override_failure_message(
+		"offline load of open deployment must clear waits_off_table").is_false()
+
+	# Move just the whole partner Ambush squad into a legal spot and press real "Unit placed".
+	off_p_amb.models[0].node.global_position = Vector3(-0.30, 0.0, 0.45)
+	off_p_amb.models[1].node.global_position = Vector3(-0.24, 0.0, 0.45)
+	Facade.clear_toast(omain)
+	Facade.deploy_panel_btn1(omain).pressed.emit()
+	await E2EBoot.settle(get_tree(), 6)
+	assert_str(Facade.toast_text(omain)).override_failure_message(
+		"Unit placed offline must accept the partner's Ambush squad, got toast '%s'" % Facade.toast_text(omain)).is_empty()
+	assert_bool((Facade.deploy_fsm(omain).get("human_placed", {}) as Dictionary).has("u_r14_p_amb")).override_failure_message(
+		"Unit placed offline must record partner's Ambush squad in human_placed").is_true()
+	assert_bool(SoloController.unit_in_reserve(off_p_amb)).override_failure_message(
+		"deployed partner Ambush squad must leave reserve on Unit placed").is_false()
+
+	# Place the remaining ordinary units, leave HostOwnAmbushR14 on its tray, and finish deployment.
+	off_h_ord.models[0].node.global_position = Vector3(-0.05, 0.0, 0.45)
+	off_p_ord.models[0].node.global_position = Vector3(0.15, 0.0, 0.45)
+	Facade.deploy_panel_btn2(omain).pressed.emit()
+	await E2EBoot.settle(get_tree(), 8)
+	assert_int(omain.opr_army_manager.game_phase).override_failure_message(
+		"offline deployment must finish into PLAYING").is_equal(OPRArmyManager.GamePhase.PLAYING)
+	assert_bool(SoloController.unit_in_reserve(off_p_amb)).is_false()
+	assert_bool(SoloController.waits_off_table(off_p_amb)).is_false()
+	assert_bool(SoloController.off_field(off_p_amb)).override_failure_message(
+		"deployed partner Ambush squad must be in play at battle start").is_false()
+	assert_bool(SoloController.unit_in_reserve(off_h_amb)).override_failure_message(
+		"own player's Ambush unit left on the tray must stay in reserve after offline load").is_true()
+	assert_bool(SoloController.waits_off_table(off_h_amb)).is_false()
+	CoreActivation.reset_all(omain)
