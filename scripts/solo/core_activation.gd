@@ -2367,6 +2367,74 @@ static func sweep_cast_show(main) -> void:
 		main._vfx_emit({"k": "seal_end", "sid": int(cur["seal"]), "o": int(SpellSeal.Outcome.CANCEL), "tg": [], "dmg": false})
 
 
+## True when `cast` is over: the host is gone (`ended`), or its session is no longer `cast.began`. Says the one line (when
+## `spell_name` names a closed session's wait) and emits `human_cast_resolved` once. Every wait of the cast asks it.
+static func cast_ended(main, unit: GameUnit, cast: Dictionary, spell_name := "") -> bool:
+	if unit == null:
+		return true
+	if cast.is_empty():
+		return false
+	var closed := not is_same(cast.get("began"), _sessions.get(unit.unit_id))
+	if not bool(cast.get("ended", false)) and not closed:
+		return false
+	cast["ended"] = true
+	if not bool(cast.get("said", false)) and spell_name != "":
+		cast["said"] = true
+		if main != null and main.has_method("_log_rule_event"):
+			main._log_rule_event(BattleLog.Category.COMBAT, "%s: %s is not cast: its activation ended before the boost was answered. No spell token is spent" % [
+				unit.get_name(), spell_name])
+	if not bool(cast.get("resolved", false)):
+		cast["resolved"] = true
+		if main != null and main.has_signal("human_cast_resolved"):
+			main.human_cast_resolved.emit(unit)
+	return true
+
+
+## True when the human cast of `cx` has ended (the host is gone, or an earlier wait closed it): nothing more of it is asked,
+## thrown or landed. Asked before every throw and after every reply of the cast.
+static func _human_cast_ended(main, unit: GameUnit, cx: Dictionary) -> bool:
+	if cx.is_empty() or not bool(cx.get("human", false)):
+		return false
+	var cast: Variant = cx.get("human_cast")
+	if not (cast is Dictionary) or (cast as Dictionary).is_empty():
+		return false
+	return cast_ended(main, unit, cast, "")
+
+
+## The host is gone while this machine's own cast runs (its table is only to look at now): the cast ends here, once. Its show
+## leaves at once (rings, line, toast, the card and the wait behind it), its token is marked ended, the table number goes up so
+## no roll it asks stands any more, and one line says why. Nothing of it lands in the copy. Harmless with no cast open and a
+## second time at one break.
+static func abandon_cast(main) -> void:
+	if main == null:
+		return
+	var caster: GameUnit = null
+	var cast: Dictionary = {}
+	for id in _sessions:
+		var c: Variant = (_sessions[id] as Dictionary).get("casting", {})
+		if c is Dictionary and not (c as Dictionary).is_empty():
+			cast = c
+			caster = main.opr_army_manager.get_game_unit_by_id(str(id)) if main.opr_army_manager != null else null
+			break
+	if caster == null and _cast_show.is_empty():
+		return
+	if not cast.is_empty() and bool(cast.get("ended", false)):
+		return   # this cast has ended (its line is said): a second break changes nothing
+	_tables += 1
+	main._table_generation += 1
+	end_cast_token()
+	sweep_cast_show(main)
+	if caster == null:
+		return
+	if not cast.is_empty():
+		cast["ended"] = true
+		cast["said"] = true
+	_cut_said[caster.get_instance_id()] = true   # no later cut line for this cast either
+	if main.battle_log != null:
+		main.battle_log.log_event(BattleLog.Category.GENERAL,
+			"%s's cast ends here: the host is gone and this table is only to look at" % caster.get_name())
+
+
 ## A landing or a show waited while the table was replaced (a load, Clear Table): the cast on the stage (its announce rings, line
 ## and toast) is swept and the stage ends here; the action is cancelled.
 static func _table_gone(main, table_no: int, cur := {}) -> bool:
