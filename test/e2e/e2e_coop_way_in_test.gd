@@ -6,6 +6,7 @@ extends GdUnitTestSuite
 const E2EBoot := preload("res://test/e2e/e2e_boot.gd")
 const ParityTable := preload("res://test/parity/parity_table.gd")
 const WayIn := preload("res://test/support/coop_wayin_facade.gd")
+const FLOW := preload("res://test/support/army_import_flow.gd")
 
 
 class FakeNet extends "res://scripts/network_manager.gd":
@@ -614,7 +615,7 @@ func test_coop_watcher_excluded_from_ready_and_refused_import_and_remote_header(
 	WayIn.remote_army_header(_main, 4, "Watcher Army", 1)
 	assert_bool(WayIn.has_incoming_army(_main, 4)).override_failure_message(
 		"host must refuse remote army header from a co-op watcher seat").is_false()
-	assert_str(WayIn.last_toast(_main)).is_equal(
+	assert_str(FLOW.toast(_main)).is_equal(
 		"This game against NACHTMAHR has no free seat. You are watching.")
 
 	# Watcher clicks "Import OPR Army": gets the same toast and NO import window opens.
@@ -811,3 +812,59 @@ func test_importer_stays_busy_until_broadcast_finishes_blocking_host_tick() -> v
 	WayIn.toggle_ai_seat(_main, true, 3)
 	assert_bool(_main.solo_ai_slots.has(3)).override_failure_message(
 		"host tick on P3 must succeed once the sender's army transfer has finished").is_true()
+
+
+## Two imports of one seat back to back: the transfer of the first one ends while the second one still loads. The seat stays
+## busy until the second one is on its way.
+func test_the_end_of_an_older_transfer_does_not_end_the_busy_of_the_next_import() -> void:
+	_main.add_child(_fake)   # the wait for the host's answer needs the tree's clock
+	_fake.active = true
+	_fake.is_host = false
+	_fake.my_slot = 4
+	_fake.my_peer = 77
+	_fake.human_slots = [1, 2, 4]
+	_fake.hold_army_broadcast = true
+	_main.opr_army_manager.game_phase = OPRArmyManager.GamePhase.DEPLOYMENT
+	_main.solo_ai_slots = {}
+	_main.solo_coop_table = false
+	await WayIn.import_army(_main, _one_unit_list("First"), 4, false)
+	assert_bool(WayIn.army_syncing(_main)).override_failure_message("fixture: the first list is not under way").is_true()
+	assert_bool(_fake.busy_history.back()).is_false()
+
+	var second_done := [false]
+	(func() -> void:
+		await WayIn.import_army(_main, _one_unit_list("Second"), 4, false)
+		second_done[0] = true).call()
+	await _runner.simulate_frames(3)
+	assert_bool(_fake.awaiting_army_withdrawal()).override_failure_message("fixture: the second list does not wait").is_true()
+	assert_bool(_fake.busy_history.back()).is_true()
+	_fake.hold_army_broadcast = false
+	_fake.resume_army_broadcast.emit()
+	await _runner.simulate_frames(3)
+	assert_bool(WayIn.army_syncing(_main)).is_false()
+	assert_bool(_fake.busy_history.back()).override_failure_message(
+		"the first transfer ended the busy of the second import").is_true()
+
+	var asked: Array = _fake.sent.filter(func(f: Dictionary) -> bool: return str(f.get("m", "")) == "_rpc_report_ready")
+	WayIn.deliver_raw_command(_fake, 1, "rpc", {"m": "_rpc_ready_withdrawn", "a": [asked.back()["a"][1]]})
+	for _i in 120:
+		if second_done[0]:
+			break
+		await _runner.simulate_frames(1)
+	assert_bool(second_done[0]).is_true()
+	assert_str(_main.opr_army_manager.armies[4].name).is_equal("Second")
+	assert_bool(_fake.busy_history.back()).override_failure_message("the last import did not end the busy").is_false()
+
+
+func _one_unit_list(title: String) -> OPRApiClient.OPRArmy:
+	var army := OPRApiClient.OPRArmy.new()
+	army.name = title
+	army.player_id = 4
+	army.game_system_abbrev = "gf"
+	var unit := OPRApiClient.OPRUnit.new()
+	unit.name = "Infantry"
+	unit.size = 1
+	unit.quality = 4
+	unit.defense = 4
+	army.units = [unit]
+	return army
