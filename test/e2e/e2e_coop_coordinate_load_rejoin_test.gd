@@ -32,6 +32,7 @@ class WiredNet extends "res://scripts/network_manager.gd":
 	var my_peer := 1
 	var active := true
 	var peers_by_id: Dictionary = {}
+	var pieces: Node = null   # the ObjectManager of this net's table: only one of two tables stands under /root/Main
 	var _sender_override := 0
 
 	func is_multiplayer_active() -> bool:
@@ -42,6 +43,9 @@ class WiredNet extends "res://scripts/network_manager.gd":
 
 	func _validate_rpc_ready(_context: String = "") -> bool:
 		return active
+
+	func _object_manager() -> Node:
+		return pieces
 
 	func get_my_peer_id() -> int:
 		return my_peer
@@ -188,6 +192,8 @@ func _boot_pair(coop := true) -> Dictionary:
 
 	Facade.wire_net(hmain, hnet)
 	Facade.wire_net(gmain, gnet)
+	hnet.pieces = hmain.object_manager
+	gnet.pieces = gmain.object_manager
 
 	_tables.append({"main": hmain, "net": hnet, "real_net": hreal})
 	_tables.append({"main": gmain, "net": gnet, "real_net": greal})
@@ -540,6 +546,7 @@ func test_a_table_that_joins_during_a_hand_off_ends_the_same(named: bool, test_p
 	_unit(hmain, 2, "u_g_last", "GuestLast", -20.0, -16.0)
 	for i in 3:
 		_unit(hmain, 3, "u_ai_%d" % i, "Nacht%d" % i, 20.0, 8.0 * i)
+	hmain.terrain_overlay.update_objectives([Vector3(0.0, 0.0, 0.2)], [0])   # the computer walks there: its moves have to arrive too
 	assert_array(gmain.opr_army_manager.get_all_game_units()).is_empty()
 	Facade.set_interactive(hmain)
 	await Facade.end_activation_via_radial(hmain, gmain, h_bearer)
@@ -568,6 +575,9 @@ func test_a_table_that_joins_during_a_hand_off_ends_the_same(named: bool, test_p
 	await Facade.end_activation_via_radial(gmain, hmain, guests)
 	assert_bool(await _until(func() -> bool: return _computer_done(hmain) == 2 and not Facade.ai_busy(hmain))) \
 		.override_failure_message("the newcomer's turn earns no reply:\n" + Facade.log_text(hmain)).is_true()
+	assert_int([0, 1, 2].filter(func(i: int) -> bool:
+		return absf(_find_unit(hmain, "u_ai_%d" % i, "").models[0].node.global_position.x - 0.508) > 0.02).size()) \
+		.override_failure_message("fixture: the computer moved nobody").is_greater(0)
 	var rows := func(main: Node) -> Array: return CoreActivation.rows(main.opr_army_manager.get_all_game_units())
 	await _until(func() -> bool: return CoreActivation.rows_match(rows.call(hmain), rows.call(gmain)), 6000)
 	assert_bool(CoreActivation.rows_match(rows.call(hmain), rows.call(gmain))) \
