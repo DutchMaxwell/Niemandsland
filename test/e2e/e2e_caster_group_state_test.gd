@@ -17,6 +17,7 @@ func after_test() -> void:
 	if _t != null:
 		_t.teardown()
 	_t = null
+	CasterGroupPick.finish(null)
 
 
 func _place(m: ModelInstance, x_in: float, z_in := 0.0) -> void:

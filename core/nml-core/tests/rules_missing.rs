@@ -6,21 +6,23 @@
 
 use nml_core::Registries;
 
+#[path = "../src/tests/tmp_root.rs"]
+mod tmp_root;
+
 /// (a) An EMPTY root: the read fails, the empty map stands, and the failed
 /// path is recorded ONCE per path — a cached second `rules_for` must not
 /// push it again, and `spells_for` appends its own path after the rules one.
 #[test]
 fn an_empty_root_names_the_missing_rules_then_spells_path() {
-    let root = std::env::temp_dir().join(format!(
+    let root = tmp_root::TempRoot::new(std::env::temp_dir().join(format!(
         "nml_rules_missing_{}_{}",
         std::process::id(),
         std::time::SystemTime::now()
             .duration_since(std::time::UNIX_EPOCH)
             .unwrap()
             .as_nanos()
-    ));
-    std::fs::create_dir_all(&root).expect("unique temp root");
-    let root_s = root.display().to_string();
+    )));
+    let root_s = root.as_str().to_string();
     let rules_path = root.join("assets/solo").join("rules_mechanics_gf.json");
     let spells_path = root.join("assets/solo").join("spells_mechanics_gf.json");
 
@@ -48,8 +50,6 @@ fn an_empty_root_names_the_missing_rules_then_spells_path() {
         ],
         "rules first, spells second"
     );
-
-    std::fs::remove_dir_all(&root).expect("temp root removed");
 }
 
 /// (b) The real repo root — the test binary runs with cwd = `core/nml-core`,

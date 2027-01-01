@@ -70,10 +70,13 @@ deletes its id in the same diff) and on an id that a group, ai_layer or adapter 
 """
 import argparse
 import bisect
+import contextlib
 import difflib
 import json
 import os
 import re
+import shutil
+import signal
 import subprocess
 import sys
 import tarfile
@@ -760,11 +763,36 @@ def default_base(root):
     return _git(root, "merge-base", "HEAD", "origin/main")
 
 
+@contextlib.contextmanager
+def _temp_dir():
+    """A temporary directory that is also removed when the tool is stopped by SIGTERM/SIGHUP: those signals
+    end Python without running the context manager's finally, leaving the archive tmp????????/base.tar behind."""
+    path = tempfile.mkdtemp()
+    def _stop(signum, _frame):
+        shutil.rmtree(path, ignore_errors=True)
+        signal.signal(signum, signal.SIG_DFL)
+        os.kill(os.getpid(), signum)
+    previous = {}
+    for sig in (signal.SIGTERM, getattr(signal, "SIGHUP", None)):
+        if sig is None:
+            continue
+        try:
+            previous[sig] = signal.signal(sig, _stop)
+        except ValueError:   # not the main thread: no signal handler here
+            pass
+    try:
+        yield Path(path)
+    finally:
+        for sig, handler in previous.items():
+            signal.signal(sig, handler)
+        shutil.rmtree(path, ignore_errors=True)
+
+
 def base_report(root, ref):
     """The prod_only report of commit `ref`: its tree unpacked into a temporary directory and its OWN tool run there
     (the base's tool, manifest and code, so a PR that changes the tool is compared with what main printed). A base
     without the tool has no report ("")."""
-    with tempfile.TemporaryDirectory() as tmp:
+    with _temp_dir() as tmp:
         tar = Path(tmp) / "base.tar"
         subprocess.run(["git", "-C", str(root), "archive", "-o", str(tar), ref], check=True)
         tree = Path(tmp) / "tree"

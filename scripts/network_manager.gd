@@ -1936,12 +1936,17 @@ func sync_unit_marker_value(unit_id: String, marker_name: String, value: int) ->
 ## unit withdrawn into reserve is not deleted, and it is a unit, not a node.
 ## Written before a sort: everybody is seen again, and since a guest sets nobody aside itself, whom it newly calls in reserve has left in the battle.
 @rpc("any_peer", "call_remote", "reliable")
-func sync_unit_visible(unit_id: String, is_visible: bool, in_reserve: bool) -> void:
+func sync_unit_visible(unit_id: String, is_visible: bool, in_reserve: bool, waits_off_table: bool = false) -> void:
 	if not army_manager:
 		return
 	var game_unit = army_manager.get_game_unit_by_id(unit_id)
 	if game_unit:
-		remote_unit_visibility_updated.emit(game_unit, is_visible or before_the_sort(), in_reserve and (not before_the_sort() or SoloController.unit_in_reserve(game_unit)))
+		var keep := in_reserve and (not before_the_sort() or SoloController.unit_in_reserve(game_unit))
+		if waits_off_table and keep and not before_the_sort():
+			game_unit.unit_properties["waits_off_table"] = true
+		else:
+			game_unit.unit_properties.erase("waits_off_table")
+		remote_unit_visibility_updated.emit(game_unit, is_visible or before_the_sort(), keep)
 
 
 ## Host: the player of `peer` says this unit has been deployed where it stands.
@@ -2210,8 +2215,10 @@ func broadcast_unit_visible(game_unit: GameUnit, is_visible: bool) -> void:
 		return
 	if not _validate_rpc_ready("broadcast_unit_visible"):
 		return
-	var in_reserve: bool = bool(game_unit.unit_properties.get("ambush_reserve", false))
-	_remote_call("sync_unit_visible", [game_unit.unit_id, is_visible, in_reserve], 0)
+	var args: Array = [game_unit.unit_id, is_visible, bool(game_unit.unit_properties.get("ambush_reserve", false))]
+	if bool(game_unit.unit_properties.get("waits_off_table", false)):
+		args.append(true)
+	_remote_call("sync_unit_visible", args, 0)
 
 
 ## NML-927 — broadcast a HIDDEN per-unit state delta: a unit_properties key that carries a NUMBER
