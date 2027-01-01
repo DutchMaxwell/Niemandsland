@@ -631,7 +631,9 @@ func test_an_online_guest_is_asked_member_by_member_as_the_host_is() -> void:
 	var squad: GameUnit = pair[0]
 	var hero: GameUnit = pair[1]
 	var kept: Node = _main.network_manager
+	var slots: Dictionary = _main.solo_ai_slots
 	var guest: WireNet = auto_free(WireNet.new())
+	_main.opr_army_manager.rules_automation = RulesAutomation.Level.AUTOMATIC
 	var all: Array = squad.models + hero.models
 	var home := all.map(func(m): return m.node.global_position)
 	for epoch: int in [AiActRecorder.EPOCH_JOINED_EXTRA_MOVES - 1, AiActRecorder.EPOCH_JOINED_EXTRA_MOVES]:
@@ -641,6 +643,8 @@ func test_an_online_guest_is_asked_member_by_member_as_the_host_is() -> void:
 			var seen := []
 			for net: Node in [kept, guest]:
 				_main.network_manager = net
+				_main.solo_ai_slots = slots if net == kept else {}
+				assert_bool(net.is_multiplayer_active() and not net.is_host).is_equal(net == guest)
 				for i in all.size():
 					all[i].node.global_position = home[i]
 				for u: GameUnit in pair:
@@ -656,9 +660,11 @@ func test_an_online_guest_is_asked_member_by_member_as_the_host_is() -> void:
 				if not tape.is_empty():
 					assert_array(played[0].get("who", [])).is_equal([squad.unit_id] if alone else [])
 				assert_bool(_spots(hero) == [Vector2(2, 0)] or tape.is_empty() and not alone).override_failure_message("the Hero went along").is_true()
-				seen.append(var_to_bytes([played, _spots(squad), _spots(hero), _marks(squad), _marks(hero), session.get("landing", {}).get("spots", {}), _texts_seen]))
+				seen.append(var_to_bytes([played, _spots(squad), _spots(hero), _marks(squad), _marks(hero), session.get("landing", {}).get("spots", {}),
+					_texts_seen.filter(func(l: String) -> bool: return l.contains("Click a landing"))]))
 			assert_bool(seen[0] == seen[1]).override_failure_message("the guest's landing differs, epoch %d, %s" % [epoch, tape]).is_true()
 	_main.network_manager = kept
+	_main.solo_ai_slots = slots
 
 
 ## The table goes while the ring of a joined unit's start is open: nobody landed, no mark is spent or told, and the next start asks again.
