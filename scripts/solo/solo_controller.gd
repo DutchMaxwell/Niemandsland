@@ -8570,13 +8570,10 @@ func ambush_reserve_ready(round_number: int) -> int:
 	return n
 
 
-## How many of the HUMAN's held reserves could arrive in `round_number` (same gate, other side).
-func human_reserve_ready(round_number: int) -> int:
-	var n := 0
-	for u in human_reserve_units():
-		if may_arrive_this_round(u as GameUnit, round_number):
-			n += 1
-	return n
+## The players' held units that could arrive in `round_number` (same gate, every seat that `is_ai` does not name).
+func human_reserve_ready(round_number: int, is_ai: Callable) -> Array:
+	return army_manager.get_all_game_units().filter(func(gu: GameUnit) -> bool:
+		return not is_ai.call(gu) and not unit_gone(gu) and unit_in_reserve(gu) and may_arrive_this_round(gu, round_number))
 
 
 # --- Ambush Re-Deployment --------------------------------------------------------------------

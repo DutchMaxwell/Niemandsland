@@ -164,6 +164,14 @@ func _told_of(unit: GameUnit) -> Array:
 			and f.p.a[0] == unit.unit_id).map(func(f: Dictionary) -> Array: return f.p.a.slice(1, 3))
 
 
+const TOO_LATE := "Reserve does not arrive: P2's answer did not come in time. It "
+
+
+## What the log says about the future of `unit`: that it is lost, or that it may come later.
+func _words_about(unit: GameUnit) -> Array:
+	return t.lines.filter(func(l: String) -> bool: return l.begins_with(unit.get_name() + " ") and (l.contains("is lost") or l.contains("next round")))
+
+
 ## A Hero joined to the reserve, and the return date of a unit that was taken off the table: both belong to its arrival.
 func _asked_with_a_hero(timeout_s := 20.0) -> GameUnit:
 	await _setup(true)
@@ -208,15 +216,16 @@ func test_an_answer_after_the_limit_changes_nothing(returns: bool, test_paramete
 		reserve.unit_properties.erase("ambush_return_round")
 	await get_tree().create_timer(0.8).timeout
 	assert_int(t.count("P2 Ambush (round 2): no answer")).override_failure_message("fixture: the question is still open").is_equal(1)
+	assert_array(_told_of(reserve)).is_equal([["ambush_return_round", ROUND + 1]] if returns else [])
+	var refused: Array = t.net.wire.filter(func(f: Dictionary) -> bool: return f.t == "ambush_placing" and f.p.has("refused"))
+	assert_array(refused.map(func(f: Dictionary) -> int: return f.to)).override_failure_message("the guest is not told").is_equal([GUEST])
 	t.net.wire.clear()
 	_guest_places([reserve, hero], [reserve])
 	assert_bool(SoloController.unit_in_reserve(reserve)).override_failure_message("the late arrival counts").is_true()
 	assert_bool(reserve.unit_properties.has("ambush_arrived_round")).is_false()
-	assert_array(_told_of(reserve)).is_equal([["ambush_return_round", ROUND + 1]] if returns else [])
-	assert_int(t.count("Reserve does not arrive: P2's answer did not come in time. It stays in reserve where it stands and may arrive next round.")) \
-		.override_failure_message("\n".join(t.lines)).is_equal(1)
-	var refused: Array = t.net.wire.filter(func(f: Dictionary) -> bool: return f.t == "ambush_placing" and f.p.has("refused"))
-	assert_array(refused.map(func(f: Dictionary) -> int: return f.to)).override_failure_message("the guest is not told").is_equal([GUEST])
+	assert_array(_told_of(reserve)).is_empty()
+	assert_int(t.count("P2 Ambush: the answer came after the time limit, nothing of it counts")).is_equal(1)
+	assert_array(_words_about(reserve)).is_equal([TOO_LATE + "stays in reserve, P2 is asked again next round."])
 	assert_int(_sent("sync_game_state") + _sent("request_ambush_turn")).is_zero()
 
 	t.main.opr_army_manager.current_round = ROUND + 1
@@ -228,49 +237,53 @@ func test_an_answer_after_the_limit_changes_nothing(returns: bool, test_paramete
 		"the unit that stands on the table cannot arrive in the next round").is_equal(ROUND + 1)
 
 
-## There is no round after the last one: the line does not promise one, and no date is moved.
-func test_a_late_answer_in_the_last_round_says_that_the_unit_is_lost() -> void:
+## There is no round after the last one: the one line does not promise one, and no date is moved.
+func test_the_clock_in_the_last_round_says_once_that_the_unit_is_lost() -> void:
 	var hero := await _asked_with_a_hero(0.3)
-	await get_tree().create_timer(0.8).timeout
 	t.main.opr_army_manager.current_round = 4
-	t.net.wire.clear()
+	await get_tree().create_timer(0.8).timeout
 	_guest_places([reserve, hero], [reserve])
 	assert_array(_told_of(reserve)).is_empty()
-	assert_int(t.count("Reserve does not arrive: P2's answer did not come in time. This is the last round: it is lost.")) \
-		.override_failure_message("\n".join(t.lines)).is_equal(1)
+	assert_array(_words_about(reserve)).override_failure_message("\n".join(t.lines)).is_equal([TOO_LATE + "is lost, this is the last round."])
 
 
-## Who places nothing says so: no line, and the date of a return is not moved, not even for a unit that stands on the table.
-func test_an_answer_that_names_nothing_moves_no_date(late: bool, test_parameters := [[true], [false]]) -> void:
-	var hero := await _asked_with_a_hero(0.3 if late else 20.0)
-	await get_tree().create_timer(0.8 if late else 0.1).timeout
-	t.net.wire.clear()
+## Who places nothing says so, and it is the player's own word, even for a unit that stands on the table: no date is moved.
+func test_an_answer_that_names_nothing_moves_no_date(returns: bool, word: String, test_parameters := [
+		[true, "is lost, it could return in this round only."], [false, "stays in reserve, P2 is asked again next round."]]) -> void:
+	var hero := await _asked_with_a_hero()
+	if not returns:
+		reserve.unit_properties.erase("ambush_return_round")
 	_guest_places([reserve, hero], [])
+	assert_array(_words_about(reserve)).override_failure_message("told while the arrivals still run").is_empty()
 	await get_tree().create_timer(0.3).timeout
 	assert_bool(Reserve.awaiting_answer(t.main)).is_false()
-	assert_int(t.count("Reserve does not arrive")).override_failure_message("\n".join(t.lines)).is_zero()
-	assert_int(int(reserve.unit_properties.get("ambush_return_round", 0))).is_equal(ROUND)
+	assert_array(_words_about(reserve)).override_failure_message("\n".join(t.lines)).is_equal(["Reserve " + word])
+	assert_array(_told_of(reserve)).is_empty()
+	assert_bool(t.net.wire.any(func(f: Dictionary) -> bool: return f.t == "ambush_placing" and f.p.has("refused"))) \
+		.override_failure_message("the player decided it, nobody refused").is_false()
 
 
-## The unit stands on the host's table and the answer never comes, or the guest is gone before it could place: the clock and the line cost
-## nobody a unit. It is told once, also when the answer comes in later.
-func test_a_question_without_an_answer_keeps_the_chance(way: String, test_parameters := [["the clock"], ["the line"]]) -> void:
-	var hero := await _asked_with_a_hero(0.8 if way == "the clock" else 20.0)
-	if way == "the clock":
-		_guest_moves([reserve, hero])
-		await get_tree().create_timer(1.2).timeout
-	else:
+## The answer never comes, or the guest is gone before it could place: the clock and the line cost nobody a unit. It is told once, also when
+## the answer comes in later.
+func test_a_question_without_an_answer_keeps_the_chance(way: String, test_parameters := [["the clock"], ["the line"], ["nobody to ask"]]) -> void:
+	if way == "nobody to ask":
+		await _setup(true)
+		reserve.unit_properties["ambush_return_round"] = ROUND
 		t.net.peer_to_slot.erase(GUEST)
-		await get_tree().create_timer(0.4).timeout
-		t.net.peer_to_slot[GUEST] = 2
+		Reserve.online_ambush_arrivals(t.main, ROUND, 2)
+	else:
+		await _asked_with_a_hero(0.3 if way == "the clock" else 20.0)
+		if way == "the line":
+			t.net.peer_to_slot.erase(GUEST)
+	await get_tree().create_timer(0.8).timeout
+	t.net.peer_to_slot[GUEST] = 2
 	assert_bool(Reserve.awaiting_answer(t.main)).is_false()
 	assert_array(_told_of(reserve)).is_equal([["ambush_return_round", ROUND + 1]])
-	var why := "P2's answer did not come in time" if way == "the clock" else "the connection to P2 was lost"
-	assert_int(t.count("Reserve does not arrive: %s. It stays in reserve where it stands and may arrive next round." % why)) \
-		.override_failure_message("\n".join(t.lines)).is_equal(1)
-	_guest_places([reserve, hero], [reserve])
+	var line: String = (TOO_LATE if way == "the clock" else "Reserve does not arrive: the connection to P2 was lost. It ") + "stays in reserve, P2 is asked again next round."
+	assert_array(_words_about(reserve)).override_failure_message("\n".join(t.lines)).is_equal([line])
+	_guest_places([], [reserve])
 	assert_bool(SoloController.unit_in_reserve(reserve)).is_true()
-	assert_int(t.count("Reserve does not arrive")).override_failure_message("told twice").is_equal(1)
+	assert_array(_words_about(reserve)).override_failure_message("told twice").is_equal([line])
 	assert_int(_told_of(reserve).size()).is_equal(1)
 
 
@@ -292,7 +305,7 @@ func test_the_host_takes_only_a_reserve_that_stands_here(way: String, told: bool
 		["on its tray", true], ["without its hero", true], ["a unit of another seat", false], ["another player answers", false]]) -> void:
 	var hero := await _asked_with_a_hero()
 	var leader: GameUnit = t.main.opr_army_manager.get_game_units_for_player(1)[0]
-	leader.unit_properties["ambush_reserve"] = true
+	leader.unit_properties["ambush_reserve"] = way == "a unit of another seat"
 	match way:
 		"on its tray":
 			_guest_places([], [reserve])
@@ -304,11 +317,12 @@ func test_the_host_takes_only_a_reserve_that_stands_here(way: String, told: bool
 			t.net.peer_to_slot[3] = 3
 			_guest_places([reserve, hero], [reserve], 3)
 	assert_bool(SoloController.unit_in_reserve(reserve)).override_failure_message("\n".join(t.lines)).is_true()
-	assert_bool(SoloController.unit_in_reserve(leader)).is_true()
-	assert_array(_told_of(reserve) + _told_of(leader)).is_equal([["ambush_return_round", ROUND + 1]] if told else [])
-	assert_int(t.count("Reserve does not arrive") + t.count("%s does not arrive" % leader.get_name())).is_equal(int(told))
-	assert_int(t.count("Reserve does not arrive: it does not stand whole on the host's table")).is_equal(int(told))
+	assert_bool(SoloController.unit_in_reserve(leader)).is_equal(way == "a unit of another seat")
+	assert_array(_words_about(reserve)).override_failure_message("told while the arrivals still run").is_empty()
 	await get_tree().create_timer(0.3).timeout
+	assert_array(_told_of(reserve) + _told_of(leader)).is_equal([["ambush_return_round", ROUND + 1]] if told else [])
+	assert_array(_words_about(reserve) + _words_about(leader)).override_failure_message("\n".join(t.lines)).is_equal(
+		["Reserve does not arrive: it does not stand whole on the host's table. It stays in reserve, P2 is asked again next round."] if told else [])
 	assert_bool(Reserve.awaiting_answer(t.main)).override_failure_message("the answer of another player ended the question") \
 		.is_equal(way == "another player answers")
 
