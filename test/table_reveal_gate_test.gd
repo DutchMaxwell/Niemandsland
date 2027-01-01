@@ -159,6 +159,8 @@ func test_the_ground_of_the_save_or_the_host_is_waited_for(
 	assert_array(_reveals).override_failure_message("open on the last table's ground").is_empty()
 	assert_str(str(_stages.back())).is_equal("Battlemap")
 	assert_that(_worn().get_image().get_pixel(4, 4)).is_equal(Color.GREEN)  # under the loading picture
+	_main.table.battlemap_settled.emit("arid_desert", true)
+	assert_array(_reveals).override_failure_message("a signal opens it, unasked").is_empty()
 	if not comes:
 		files.erase("arid_desert")
 	library.arrived.emit()
@@ -173,6 +175,21 @@ func test_the_ground_of_the_save_or_the_host_is_waited_for(
 func _worn() -> Texture2D:
 	var ground := _main.table.mesh_instance.material_override as ShaderMaterial
 	return ground.get_shader_parameter("albedo_tex") as Texture2D
+
+
+## No battlemap is to be had for the table's first ground, and that is known before the gate stands. A save that names no other
+## ground opens at once and does not wait for the limit.
+func test_a_ground_settled_before_the_gate_stands_is_not_waited_for() -> void:
+	_main.table.free()
+	_main.table = _real_table({})
+	_main.add_child(_main.table)
+	_main.table.set_biome("temperate_grassland")
+	assert_bool(_main.table.ground_settled()).is_true()
+	if _start("load") == null:
+		return
+	assert_array(_reveals).is_empty()
+	_main.save_manager.load_completed.emit(0)
+	assert_array(_reveals).is_equal([false])
 
 
 ## The battlemaps of `files`; while `held`, a delivery waits for `arrived`.

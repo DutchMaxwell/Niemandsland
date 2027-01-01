@@ -137,12 +137,16 @@ func _arrived() -> void:
 
 
 ## Marks `stage` done; the overlay names the next one. Every stage done reveals the table.
+## The ground is asked for each time and never counted: it may be settled before the gate stands, and the save
+## or the host may choose another one after that.
 func tick(stage: String) -> void:
-	if not _table.ground_settled():  # asked each time: the save or the host may have chosen another ground since
-		done.erase("Battlemap")
-	if _revealed or done.has(stage):
+	if _revealed:
 		return
-	done.append(stage)
+	if not done.has(stage):
+		done.append(stage)
+	done.erase("Battlemap")
+	if _table.ground_settled():
+		done.append("Battlemap")
 	var next := STAGES.filter(func(s: String) -> bool: return not done.has(s))
 	_show(str(next[0]) if not next.is_empty() else "")
 	if next.is_empty():

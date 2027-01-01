@@ -22,6 +22,7 @@ signal ground_lift_changed(lift_m: float)
 var _default_texture: Texture2D = null
 var _battlemap_biome := ""    # the biome whose battlemap is on the table ("" = the fallback surface)
 var _battlemap_loading := ""  # the biome whose battlemap is being fetched right now
+var _battlemap_asks := 0      # only the newest request may say that no battlemap comes
 var _settled := false         # what the chosen biome gets is on the table: its battlemap, or the bundled surface for good
 var _battlemap_jobs: Array[Dictionary] = []  # battlemap image work on the worker pool (see _start_battlemap_job)
 ## The battlemap of the last table, by its cached file: the next table on the same ground (a new game, a load) wears it
@@ -240,7 +241,11 @@ func _apply_biome(biome_name: String) -> void:
 		_settle(false)
 		return
 	_battlemap_loading = biome_name
+	_battlemap_asks += 1
+	var ask := _battlemap_asks
 	var path: String = await _biome_library.ensure_biome(biome_name)
+	if path.is_empty() and ask != _battlemap_asks:
+		return
 	if biome != biome_name or path.is_empty():
 		if _battlemap_loading == biome_name:
 			_battlemap_loading = ""

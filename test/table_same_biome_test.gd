@@ -220,3 +220,45 @@ func test_a_ground_without_a_map_wears_the_bundled_surface() -> void:
 	_gone(path)
 	assert_array(heard.slice(2)).is_equal([["arid_desert", true], ["arid_desert", false]])
 	assert_that(_ground(table)).is_equal(Color.BLUE)
+
+
+## Every request waits for its own answer.
+class AskedLibrary extends BiomeLibrary:
+	signal answered(nr: int, path: String)
+	var asked := 0
+
+	func ensure_biome(_biome_key: String) -> String:
+		asked += 1
+		var mine := asked
+		while true:
+			var answer: Array = await answered
+			if answer[0] == mine:
+				return answer[1]
+		return ""
+
+
+## The ground is chosen, another one, and the first one again. That the first request failed says nothing about the last one: the ground is
+## settled when the last one is answered.
+func test_an_old_failure_does_not_settle_the_ground_chosen_again() -> void:
+	var path := _delivered("again", Color.RED)
+	var heard: Array = []
+	var table := _standing("", heard)
+	var library := AskedLibrary.new()
+	table.add_child(library)
+	table._biome_library = library
+	for ground: String in ["temperate_grassland", "arid_desert", "temperate_grassland"]:
+		table.set_biome(ground)
+	assert_int(library.asked).is_equal(3)
+	library.answered.emit(1, "")
+	library.answered.emit(2, "")
+	await get_tree().process_frame
+	assert_array(heard).is_empty()
+	assert_bool(table.ground_settled()).is_false()
+	table.set_biome("temperate_grassland")   # what each sync pushes: it is being fetched already
+	assert_int(library.asked).is_equal(3)
+	library.answered.emit(3, path)
+	await _until_told(heard, 1)
+	_gone(path)
+	assert_array(heard).is_equal([["temperate_grassland", true]])
+	assert_bool(table.ground_settled()).is_true()
+	assert_that(_ground(table)).is_equal(Color.RED)
