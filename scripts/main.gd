@@ -13719,7 +13719,7 @@ func _solo_battleborn_recovery() -> void:
 		else:
 			# The owner rolls locally or online, with the visible fallback for an empty seat.
 			faces = await _owner_roll(gu, 1, target, "battleborn", "%s recovery" % rule)
-		if faces == null or CoreActivation.left_behind(self, gu): return   # loaded over or cleared while its owner was asked
+		if CoreActivation.left_behind(self, gu) or faces == null: return   # loaded over or cleared (this says so), or sorted, while the die was out
 		_solo_spend_once_kind(gu, ["rule:" + rule])   # lent once: its die uses it up
 		var recovered: bool = CoreActivation.rules_core().battleborn_recovered(PackedInt64Array(faces), target)
 		if recovered and radial_menu_controller != null:
