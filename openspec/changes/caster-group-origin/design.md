@@ -10,10 +10,10 @@ rule to a single picked model of the unit.
 
 ## Terms
 
-- **caster bearer** (new glossary term): the one living model of a Caster Group unit that carries Caster
-  Group itself and is its Caster.
-- **default bearer**: the bearer the rules choose when none is designated: the living carrier of Caster
-  Group with the most legal spell-and-target pairs, ties by roster order.
+- **caster bearer** (new glossary term): the one living model of a Caster Group unit that is its Caster
+  (the printed books print Caster Group on all models of such a unit; a joined Hero is his own unit).
+- **default bearer**: the bearer the rules choose when none is designated: the living model with the most
+  legal spell-and-target pairs, ties by roster order.
 - **designation**: the owner's change of the bearer before this group's first committed attempt.
 - **cast commitment**: this group's first cast attempt, taken when its cast die is rolled; it locks the
   bearer even when the attempt fails. Another caster's roll never locks this group.
@@ -25,8 +25,10 @@ rule to a single picked model of the unit.
 
 ### Rulings
 
-- R1: In `gf`, `aof` and `aofr` only, one living model of a Caster Group unit that carries the rule itself is its
-  caster. The skirmish books' Caster Group reading (Caster(1) with an accumulating pool) stays unchanged.
+- R1: In `gf`, `aof` and `aofr` only, one living model of a Caster Group unit is its caster. In the printed
+  books every unit with Caster Group has the rule on all its models, so every living model of the unit is a
+  carrier; a joined Hero is his own unit and never a slot. The skirmish books' Caster Group reading
+  (Caster(1) with an accumulating pool) stays unchanged.
 - R2: At deployment the default bearer is visible to both seats on the unit card, before any cast.
 - R3: Before starting the unit's activation, the owner may change the bearer through the preview
   until this group's first committed attempt. Cancelling before the first roll leaves the bearer unlocked.
@@ -44,9 +46,8 @@ rule to a single picked model of the unit.
 - R8: A direct cast measures range and line of sight from the bearer's own base; never one end from one
   model and the other from another. The scenario of a near blind model and a far seeing model is about a
   direct cast with no usable conduit.
-- R9: The default bearer is ranked among living models that carry Caster Group themselves by the number
-  of legal spell-and-target pairs the model offers, then roster order. A joined Hero or any other model
-  without the rule can never take over, also not as the last one alive.
+- R9: The default bearer is ranked among the unit's living models by the number of legal spell-and-target
+  pairs the model offers, then roster order. A joined Hero is his own unit and never takes over.
 
 ### Rulebook readings
 
@@ -74,8 +75,11 @@ rule to a single picked model of the unit.
 - State: per-unit bearer (durable member identity plus live slot) and commitment flag, `#[serde(default)]`,
   omitted when absent so older records parse and replay unchanged. A missing field gets the default bearer
   only in a game at epoch 246 or higher; an explicit clear stays cleared; below 246 the fields read as
-  absent. The table's save and wire carry the same fields through `game_unit.gd`, `battle_sim.gd`,
-  `core_activation.gd`, `network_manager.gd` and `save_manager.gd`.
+  absent. The table's save and wire carry the same fields as one value `caster_pick: [model_index, locked]`
+  through `game_unit.gd`, `battle_sim.gd`, `core_activation.gd`, `network_manager.gd` and `save_manager.gd`.
+  Only the owner's choice and the first cast die's lock are stored; with nothing stored the core ranks the
+  living models on the board as it is each time it is asked (start of the activation, card, computer's plan),
+  so the card shows a suggested caster and no default is ever written, sent or logged.
 - Readers: the cast query, payment (`cast_payers`, `lends_price`), planning (`plan_caster_boost`,
   `cast_ev_of`, `pick_cast`) and the battle log read `caster_group::origin`. Each call is gated by
   `rule_on(rules_epoch, PENDING_EPOCH_CASTER_GROUP)` and the unit being an eligible Caster Group unit.

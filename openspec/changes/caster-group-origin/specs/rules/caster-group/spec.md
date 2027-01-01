@@ -5,10 +5,11 @@ rule names, numbers and our own encoding here, never rule text. Every requiremen
 epoch 246 and by the unit being a `gf`, `aof` or `aofr` Caster Group unit. -->
 
 ### Requirement: A Caster Group unit has one living caster bearer
-A `gf`, `aof` or `aofr` unit whose models carry Caster Group SHALL name one living model that carries Caster Group
-itself as its caster bearer. A model without the rule, including a joined Hero, SHALL never be the bearer,
-also not as the last model alive. A Hero with its own Caster(X) SHALL keep its own spells and token pool
-apart from the group's pool. The skirmish books' Caster Group reading SHALL stay unchanged.
+A `gf`, `aof` or `aofr` unit with Caster Group SHALL name one living model of the unit as its caster bearer.
+In the printed books every unit with Caster Group has the rule on all its models, so every living model of the
+unit is a carrier; a joined Hero is his own unit and SHALL never be a slot. A Hero with its own Caster(X) SHALL
+keep its own spells and token pool apart from the group's pool. The skirmish books' Caster Group reading SHALL
+stay unchanged.
 
 #### Scenario: Two models, one bearer
 - **WHEN** a five-model Caster Group unit has three models left and one bearer
@@ -23,7 +24,7 @@ apart from the group's pool. The skirmish books' Caster Group reading SHALL stay
 - **THEN** the Hero keeps its own spells and tokens apart from the group's pool and is not the group's bearer
 
 ### Requirement: The caster's rating and token pool
-The bearer's rating X SHALL equal the number of living carriers of Caster Group in the unit.
+The bearer's rating X SHALL equal the number of living models in the unit.
 Like every caster under the core rules, the group SHALL hold at most six spell tokens in its one pool.
 Unspent tokens SHALL expire at the end of the round. When no carrier lives the pool SHALL retire.
 
@@ -36,17 +37,16 @@ Unspent tokens SHALL expire at the end of the round. When no carrier lives the p
 - **THEN** the unit has no bearer and its token pool is gone
 
 ### Requirement: The default bearer is visible at deployment
-At deployment the rules core SHALL choose a default bearer among the living models of the unit that carry
-Caster Group themselves, and both seats SHALL see it on the unit card before any cast. The default SHALL be
-the carrier of the rule that offers the most legal spell-and-target pairs, ties by roster order; no Hero or
-other model SHALL be substituted for it.
+At deployment the rules core SHALL choose a default bearer among the living models of the unit, and both
+seats SHALL see it on the unit card before any cast. The default SHALL be the model that offers the most
+legal spell-and-target pairs, ties by roster order; no Hero or other model SHALL be substituted for it.
 
 #### Scenario: Opponent sees the aimable model
 - **WHEN** a Caster Group unit is set up and no cast has been made
 - **THEN** both seats see the same bearer on the unit card and the aim preview uses that model
 
 ### Requirement: The owner may change the bearer until this group's first committed attempt
-Until this group's first committed attempt, the owner SHALL be able to choose another living carrier
+Until this group's first committed attempt, the owner SHALL be able to choose another living model
 through the preview only before starting the unit's activation. The unit's pool SHALL move with the
 designation, and legal targets SHALL be revalidated for the new bearer. Cancelling before this group's
 first die SHALL leave the current bearer unlocked.
@@ -60,9 +60,11 @@ first die SHALL leave the current bearer unlocked.
 - **THEN** the swap is refused with the lock named
 
 ### Requirement: This group's first committed cast locks the bearer
-This group's first cast attempt SHALL lock the bearer when its cast die is rolled, even when the attempt
-fails; another caster's roll SHALL NOT lock this group. The lock SHALL last for the game and a replacement
-after the bearer's death SHALL inherit it. The battle log SHALL name the bearer and the lock.
+This group's first cast attempt SHALL lock the bearer when its cast die lies on the table and the activation
+that threw it still runs, even when the attempt fails; an empty throw SHALL lock nothing, and a table
+replaced while the die rolls SHALL keep no lock. Another caster's roll SHALL NOT lock this group. The lock
+SHALL last for the game and a replacement after the bearer's death SHALL inherit it. The battle log SHALL
+name the bearer and the lock.
 
 #### Scenario: A failed first cast
 - **WHEN** this group's bearer casts and the cast roll fails
@@ -109,11 +111,13 @@ SHALL still pay.
   still pays
 
 ### Requirement: Caster Group state survives save, load and online play
-The bearer, the assignment, the token pool, the commitment flag and an explicit clear SHALL round-trip
-through save, load, undo and the online wire by durable member identity and live slot. A save from an older
-epoch without the fields SHALL recover the default bearer only in a game whose rules epoch knows the choice
-(246 and up); a choice cleared on purpose SHALL stay cleared; games below 246 SHALL read as they did. An
-older recorded epoch SHALL replay byte-identically.
+The choice and the lock SHALL travel and be stored as one value (`caster_pick: [model_index, locked]`),
+by durable member identity, through save, load, undo and the online wire; the core's plain keys stay
+`caster_bearer` and `caster_committed`. A file saved during an activation holds its start, lock and tokens
+together: loading it restarts the activation from its start with the lock and the tokens as they were. A
+save from an older epoch without the field SHALL recover the default bearer only in a game whose rules epoch
+knows the choice (246 and up); games below 246 SHALL read as they did. An older recorded epoch SHALL replay
+byte-identically.
 
 #### Scenario: Save before and after the lock
 - **WHEN** a game is saved before the lock and after it

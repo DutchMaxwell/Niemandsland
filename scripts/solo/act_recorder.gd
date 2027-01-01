@@ -464,6 +464,9 @@ const SPAWN_PROFILES_EPOCH := 8
 
 static var _max := 5000
 static var _count := 0
+## The Caster Group caster the core's board of this activation carries (`_core_plan`'s filled plain): unit id -> live
+## slot, written into the recorded act state so a replay casts from the same model, also when nobody chose.
+static var _casters: Dictionary = {}
 
 
 static func _dump_stream() -> FileAccess:
@@ -493,6 +496,7 @@ static func active() -> bool:
 ## a terrain fallback when `terrain_cb` is invalid.
 static func begin(state: Dictionary, me: int, pool: Array, terrain_cb: Callable,
 		school_world: Dictionary = {}, owner: int = 0) -> Dictionary:
+	_casters.clear()
 	var f := _dump_stream()
 	if f == null or _count >= _max:
 		return {}
@@ -519,11 +523,27 @@ static func begin(state: Dictionary, me: int, pool: Array, terrain_cb: Callable,
 	return out
 
 
+## The caster slots the core's board of this activation carries (`_core_plan`'s filled plain, `fill_casters_in_plain`):
+## the recorded act state takes them, so a replay casts from the same model, also when nobody chose.
+static func note_casters(plain: Dictionary) -> void:
+	_casters.clear()
+	for uid in plain.get("units", {}):
+		var row: Dictionary = plain["units"][uid]
+		if row.has("caster_bearer"):
+			_casters[str(uid)] = int(row["caster_bearer"])
+
+
 ## Post-pick write (OUTPUT): call once the final core pick is settled.
 ## `pending` is begin()'s return value — {} (env off / cap hit) is a silent no-op.
 static func finish(pending: Dictionary, pick: Dictionary) -> void:
 	if pending.is_empty() or _stream == null or _count >= _max:
 		return
+	var recorded: Dictionary = (pending.get("state", {}) as Dictionary).get("units", {})
+	for uid in _casters:
+		var su: Variant = recorded.get(uid)
+		if su is Dictionary and not (su as Dictionary).has("caster_bearer"):
+			(su as Dictionary)["caster_bearer"] = int(_casters[uid])
+	_casters.clear()
 	pending["pick"] = _flatten_vec3(pick)
 	# Search-trace bookkeeping: read once, then reset so the next activation
 	# never carries this one's stale trace forward.
@@ -702,6 +722,7 @@ static func close() -> void:
 	_checked = false
 	_header_written = false
 	_count = 0
+	_casters.clear()
 	# The resolver closure binds its owner (main / the test suite). Leaving it in
 	# this static past that owner's death is the exit-134 heap-corruption class
 	# documented at the top of ai_planner_act_recorder_test.gd — release it HERE,

@@ -199,3 +199,65 @@ func test_an_older_recorded_epoch_names_no_caster_on_the_card() -> void:
 		"below epoch 246 the card names no caster").is_equal("")
 	assert_int(CasterGroupPick.shown_model(group)).override_failure_message(
 		"below epoch 246 no caster is shown").is_equal(-1)
+
+
+## The second Spell Conduit question (which friendly conduit extends the cast) measures its gap from the bearer.
+func test_the_conduit_question_measures_from_the_bearer() -> void:
+	_t = await SkirmishTable.boot(self, "H")
+	_t.need_epoch(EPOCH)
+	var group := _t.unit("gf", 1, "Cult", 2, 1, 0.0, 0.0, BLADE, ["Caster Group"])
+	_place(group.models[0], 0.0)
+	_place(group.models[1], 20.0)
+	var relay := _t.unit("gf", 1, "Relay", 1, 12, 22.0, 0.0, BLADE, ["Spell Conduit"])
+	relay.unit_properties["faction_folder"] = "blessed_sisters"
+	var solo: SoloController = _t.main.solo_controller
+	group.unit_properties["caster_pick"] = [0, false]
+	assert_bool(solo.caster_conduit(group).has("unit")).override_failure_message(
+		"20 inches from the bearer: the conduit at 22 does not answer").is_false()
+	group.unit_properties["caster_pick"] = [1, false]
+	var answer := solo.caster_conduit(group)
+	assert_int(int(answer.get("mod", 0))).override_failure_message(
+		"2 inches from the bearer: the conduit answers with +1 (%s)" % str(answer)).is_equal(1)
+	assert_object(answer.get("unit")).is_not_null()
+
+
+## Boost partners and interference both ends: the aura reach starts at the bearer of the casting group and at the
+## bearer of a partner group, never at a unit centre.
+func test_the_aura_reach_starts_at_the_bearers_on_both_ends() -> void:
+	_t = await SkirmishTable.boot(self, "H")
+	_t.need_epoch(EPOCH)
+	var group := _t.unit("gf", 1, "Cult", 2, 1, 0.0, 0.0, BLADE, ["Caster Group"])
+	_place(group.models[0], 0.0)
+	_place(group.models[1], 40.0)
+	var partner := _t.unit("gf", 1, "Partner", 1, 12, 30.0, 0.0, BLADE, ["Caster(2)"])
+	partner.initialize_caster_points()
+	var solo: SoloController = _t.main.solo_controller
+	group.unit_properties["caster_pick"] = [0, false]
+	assert_bool(_aura_units(solo, 1, group).has(partner)).override_failure_message(
+		"30 inches from the bearer: the partner does not boost").is_false()
+	group.unit_properties["caster_pick"] = [1, false]
+	assert_bool(_aura_units(solo, 1, group).has(partner)).override_failure_message(
+		"10 inches from the bearer: the partner boosts").is_true()
+	var other := _t.unit("gf", 2, "Other", 2, 1, 0.0, 20.0, BLADE, ["Caster Group"])
+	_place(other.models[0], 0.0, 20.0)
+	_place(other.models[1], 40.0, 20.0)
+	var helper := _t.unit("gf", 2, "Helper", 2, 1, 30.0, 20.0, BLADE, ["Caster Group"])
+	_place(helper.models[0], 30.0, 20.0)
+	_place(helper.models[1], 60.0, 20.0)
+	other.initialize_caster_points()
+	helper.initialize_caster_points()
+	other.unit_properties["caster_pick"] = [1, false]
+	helper.unit_properties["caster_pick"] = [0, false]
+	assert_bool(_aura_units(solo, 2, other).has(helper)).override_failure_message(
+		"10 inches bearer to bearer: the interfering helper answers").is_true()
+	helper.unit_properties["caster_pick"] = [1, false]
+	assert_bool(_aura_units(solo, 2, other).has(helper)).override_failure_message(
+		"20 inches from the helper's bearer (5 from its centre): the helper does not answer").is_false()
+	other.unit_properties["caster_pick"] = [0, false]
+	helper.unit_properties["caster_pick"] = [0, false]
+	assert_bool(_aura_units(solo, 2, other).has(helper)).override_failure_message(
+		"30 inches from the interfering bearer (10 from its centre): the helper does not answer").is_false()
+
+
+func _aura_units(solo: SoloController, slot: int, caster: GameUnit) -> Array:
+	return solo._aura_casters(slot, caster, null).map(func(r: Dictionary) -> GameUnit: return r["unit"])
