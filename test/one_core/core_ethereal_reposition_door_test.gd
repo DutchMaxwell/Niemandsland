@@ -186,11 +186,11 @@ func _run_joined(rules: Dictionary, plan: Vector2, opts := {}) -> Dictionary:
 	var epoch := AiActRecorder.rules_epoch
 	AiActRecorder.rules_epoch = opts.get("epoch", AiActRecorder.EPOCH_JOINED_EXTRA_MOVES)
 	var gun := {"name": "Rifle", "range_in": 24, "attacks": 1, "count": 1, "rules": []}
-	var side := {"quality": 4, "defense": 4, "tough": 3, "z_step_in": 1.2, "game_system": "aof", "faction_folder": "ghostly_undead"}
+	var side := {"quality": 4, "defense": 4, "tough": 3, "z_step_in": 1.2, "game_system": "aof", "faction_folder": opts.get("faction", "ghostly_undead")}
 	var made := {}
 	for row: Array in [["Squad", 2, 2, -10.0, 0.0], ["Captain", 2, 1, -10.0, -1.2], ["Def", 1, 1, opts.get("foe", 12.0), 0.0]]:
 		var u := ParityTable._make_unit(_main, side.merged({"player": row[1], "name": row[0], "models": row[2], "x_in": row[3],
-			"rules": [rules[row[0]]] if rules.has(row[0]) else []}, true), gun)
+			"rules": Array(str(rules.get(row[0], "")).split(", ", false))}, true), gun)
 		for i in u.models.size():
 			u.models[i].node.global_position = Vector3(row[3], 0.0, row[4] + 1.2 * i) * IN2M
 		made[row[0]] = u
@@ -214,10 +214,10 @@ func _run_joined(rules: Dictionary, plan: Vector2, opts := {}) -> Dictionary:
 	else:
 		sc.terrain_type_at = func(p: Vector3) -> int:
 			return TerrainRules.TerrainType.RUINS if p.x >= -1.0 * IN2M and p.x <= 2.0 * IN2M else TerrainRules.TerrainType.NONE
-	if opts.has("lost_by"):   # Dangerous ground under the last one of the Squad, who has one wound left
+	if opts.has("ground"):   # func(place in inches) -> type
+		sc.terrain_type_at = func(p: Vector3) -> int: return opts.ground.call(Vector2(p.x, p.z) / IN2M)
+	if opts.get("hurt", false):   # the last one of the Squad has one wound left
 		made.Squad.models[1].wounds_current = 1
-		sc.terrain_type_at = func(p: Vector3) -> int:
-			return TerrainRules.TerrainType.DANGEROUS if p.z > 0.9 * IN2M and p.x < -9.0 * IN2M else TerrainRules.TerrainType.NONE
 	var dump := ProjectSettings.globalize_path(DUMP)
 	DirAccess.make_dir_recursive_absolute(dump)
 	AiActRecorder.close()
@@ -225,7 +225,7 @@ func _run_joined(rules: Dictionary, plan: Vector2, opts := {}) -> Dictionary:
 	AiActRecorder._checked = false
 	assert_bool(AiActRecorder.active()).is_true()
 	AiActRecorder._header_written = true   # the plan is given, so no search opens the file
-	_main.seed_tray_rng(opts.get("lost_by", 0))
+	_main.seed_tray_rng(0)
 	var before := [CoreActivation.ai_runs, CoreActivation.ai_refusals, _held_beats()]
 	var lines: Array = []
 	var tap: Callable = Harness._line_tap(lines)
@@ -284,13 +284,34 @@ func test_a_joined_unit_sets_down_marks_and_records_who_has_the_rule() -> void:
 ## The Squad loses a model to Dangerous ground before it is set down: the middle of who is left goes to the planned spot, and the Captain's mark
 ## names the place where he really stands.
 func test_a_loss_before_the_landing_moves_the_captains_mark_too() -> void:
-	var got := await _run_joined({"Squad": "Ethereal", "Captain": "Ethereal"}, Vector2(-8, 0.6), {"lost_by": 0})
+	var ground := func(p: Vector2) -> int: return TerrainRules.TerrainType.DANGEROUS if p.y > 0.9 and p.x < -9.0 else TerrainRules.TerrainType.NONE
+	var got := await _run_joined({"Squad": "Ethereal", "Captain": "Ethereal"}, Vector2(-8, 0.6), {"hurt": true, "ground": ground})
 	assert_array(got.runs).override_failure_message(str(got.lines)).is_equal([1, 0, 0])
 	assert_array(got.at.Squad).override_failure_message("one of the Squad fell: %s" % [got.lines]).has_size(1)
 	_stands(got.at.Squad, [Vector2(-8, 0.6)], str(got.lines))
 	_stands(got.at.Captain, [Vector2(-8, -0.6)], str(got.lines))
 	assert_array(got.marks.keys()).is_equal(["Squad", "Captain"])
-	_stands(got.marks.values(), got.at.Squad + got.at.Captain, "marks")
+	_stands(got.marks.values(), [Vector2(-8, 0.6), Vector2(-8, -0.6)], "marks")
+
+
+## The unit walks, is set down together and shoots; then the Captain alone steps away (Hit & Run Shooter) from Dangerous ground that asks for a
+## test, and the core tells where both stand once more. The marks name the jump, as its two log lines do, not the step.
+func test_a_later_step_of_the_captain_leaves_the_marks_of_the_jump_alone() -> void:
+	var ground := func(p: Vector2) -> int:
+		if p.y < -0.8 and p.x > -5.0: return TerrainRules.TerrainType.DANGEROUS
+		return TerrainRules.TerrainType.RUINS if p.x >= -2.0 and p.x <= 2.0 else TerrainRules.TerrainType.NONE
+	var got := await _run_joined({"Squad": "Teleport", "Captain": "Teleport, Hit & Run Shooter"}, Vector2.INF,
+		{"foe": 16.0, "faction": "wood_elves", "ground": ground})
+	assert_array(got.runs).override_failure_message(str(got.lines)).is_equal([1, 0, 0])
+	assert_array(got.marks.keys()).override_failure_message(str(got.lines)).is_equal(["Squad", "Captain"])
+	var spot := RegEx.create_from_string("landing centroid \\((-?[0-9.]+), (-?[0-9.]+)\\) m")   # the log rounds to a centimetre
+	for title: String in got.marks:
+		var said := spot.search("".join(got.lines.filter(func(l: String) -> bool: return l.contains("%s: Teleport repositions" % title))))
+		assert_object(said).override_failure_message("%s was not set down: %s" % [title, got.lines]).is_not_null()
+		var landed := Vector2(float(said.get_string(1)), float(said.get_string(2))) / IN2M if said != null else Vector2.INF
+		assert_float(got.marks[title].distance_to(landed)).override_failure_message("%s: mark %s, landing %s" % [title, got.marks[title], landed]).is_less(0.3)
+		if title == "Captain":
+			assert_float(got.at.Captain[0].distance_to(landed)).override_failure_message("he steps away: %s" % [got.lines]).is_greater(0.8)
 
 
 ## The Squad has fallen: the Captain acts as a unit of his own, with his own mark. A record names members only where somebody could stay.
