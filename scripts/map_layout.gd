@@ -3,6 +3,8 @@ extends Control
 ## OPR terrain recommendations are displayed in real-time
 
 signal layout_closed
+## The Auto-Generate button has laid out the table.
+signal layout_generated
 ## Wave-3 tutorial seam: the editor became visible (main sets .visible — this names the edge).
 signal editor_opened
 signal layout_updated(grid_cells: Dictionary, table_size: Vector2, rotation: float,
@@ -1492,6 +1494,7 @@ func _on_autogen_pressed() -> void:
 	_generate_terrain_layout()
 	_rebuild_derived()
 	_update_modular_status()
+	layout_generated.emit()
 
 
 func _on_save_pressed() -> void:

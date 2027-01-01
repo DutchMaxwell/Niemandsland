@@ -323,7 +323,7 @@ fn morale_line_name<'a>(statics: &'a [UnitStatic], state: &State, i: usize, seam
 /// G4R4 C-GRANTED-RANGE (`EPOCH_73_V36`, empty `reach_grants` below it) + CC-8b (`LiveMod.range_in`): the shooting reach
 /// bonus a LIVE grant ("Lust Boon" hands out Enhanced Lustbound, +8") or range spell ("Battle Rune" +6") adds on member
 /// `mi`, with the rule/spell name. A `range_in` spell stacks on top of the Royal Legion bonus (table: `spell_in + alias_in`).
-fn granted_reach<'a>(us: &'a UnitStatic, state: &'a State, mi: usize, rules_epoch: u32) -> (f64, &'a str) {
+pub(crate) fn granted_reach<'a>(us: &'a UnitStatic, state: &'a State, mi: usize, rules_epoch: u32) -> (f64, &'a str) {
     let picked_only = rule_on(rules_epoch, crate::acts::EPOCH_199_MARK_GRANTS);
     let live = us.reach_grants.iter().filter(|(n, _)| mods::granted(state, mi, n));
     let (grant, grant_name) = live.fold((0.0, ""), |best, (n, b)| if *b > best.0 { (*b, n.as_str()) } else { best });
@@ -3405,8 +3405,28 @@ pub const REPOSITION_PICK_RANGE_IN: f64 = 6.0;
 pub const INCREASED_SHOOTING_RANGE_MARK_IN: f64 = 6.0;
 
 /// Extra reach for whoever shoots `ti`: the spells' attackers records (`mods::attackers_range`), nothing below 199.
-fn spell_reach_vs(state: &State, ti: usize, rules_epoch: u32) -> (f64, &str) {
+pub(crate) fn spell_reach_vs(state: &State, ti: usize, rules_epoch: u32) -> (f64, &str) {
     if rule_on(rules_epoch, crate::acts::EPOCH_199_MARK_GRANTS) { mods::attackers_range(state, ti) } else { (0.0, "") }
+}
+
+/// The reach extras on a sighted member's weapons against `ti`: the granted reach, the
+/// Increased Shooting Range Mark (+6") and the spell reach (zero below their gates).
+pub(crate) fn reach_extras_in(um: &UnitStatic, state: &State, mi: usize, ti: usize, rules_epoch: u32) -> (f64, f64, f64) {
+    let granted = granted_reach(um, state, mi, rules_epoch).0;
+    let mark = if rule_on(rules_epoch, EPOCH_6_TABLE_RULES) && mods::granted_vs(state, ti, mods::RANGE_MARK_GRANT) {
+        INCREASED_SHOOTING_RANGE_MARK_IN
+    } else {
+        0.0
+    };
+    let spell = spell_reach_vs(state, ti, rules_epoch).0;
+    (granted, mark, spell)
+}
+
+/// The printed reach in inches of `p`: range + the best of its reach bonus and the granted reach,
+/// plus the range mark and spell reach when sighting; otherwise range + reach bonus.
+#[inline]
+pub(crate) fn printed_reach_in(p: &ShootProfile, granted: f64, mark: f64, spell: f64, sighting: bool) -> f64 {
+    if sighting { p.range as f64 + p.reach_bonus_in.max(granted) + mark + spell } else { p.range as f64 + p.reach_bonus_in }
 }
 /// "...which may immediately move by up to 9\"" (mechanics param
 /// `reposition_in: 9.0`).
@@ -9517,7 +9537,7 @@ pub fn profiles_of(us: &UnitStatic, alive: i64, d: f64, sc: &mut Scratch) {
     sc.fold.clear();
     sc.fold_set = false;
     for (i, p) in us.shoot.iter().enumerate() {
-        if (p.range as f64) + p.reach_bonus_in < d {
+        if printed_reach_in(p, 0.0, 0.0, 0.0, false) < d {
             continue;
         }
         sc.keep.push(i);
@@ -9940,6 +9960,31 @@ fn mark_spent_limited(profiles: &[ShootProfile], keep: &[usize], ledger: &mut Rc
     }
 }
 
+fn cut_label(air: bool, shroud: &str) -> String {
+    let mut c: Vec<&str> = Vec::new();
+    if air { c.push("Aircraft -12\""); }
+    if !shroud.is_empty() { c.push(shroud); }
+    c.join(", ")
+}
+
+fn refusal_cut(sc: &Scratch, pi: usize) -> String {
+    let (air, shroud) = sc.cut.get(pi).copied().unwrap_or((false, ""));
+    cut_label(air, shroud)
+}
+
+fn refusal_reach(sc: &Scratch, p: &ShootProfile, pi: usize) -> f64 {
+    sc.reach.get(pi).copied().unwrap_or_else(|| printed_reach_in(p, 0.0, 0.0, 0.0, false))
+}
+
+#[allow(clippy::too_many_arguments)] // one row's fields, filled at the drop place
+fn refusal_gun(state: &State, mi: usize, target: &str, pi: usize, p: &ShootProfile, why: &str,
+    range_in: Option<f64>, distance_in: Option<f64>, cut: String, hold_lost: bool) -> crate::shot_refusal::RefusalGun {
+    crate::shot_refusal::RefusalGun { target: target.to_string(), member: state.roster.keys[mi].clone(),
+        weapon: p.name.clone(), index: pi, why: why.to_string(), range_in, distance_in,
+        shortfall_in: if why == "out of range" { range_in.zip(distance_in).map(|(r, d)| (d - r).max(0.0)) } else { None },
+        cut, hold_lost }
+}
+
 /// The volley's per-member weapon selection, the ONE seam both the resolver's parts loop and the read-only
 /// `volley_shots` query use (so the tray and the table's display cannot drift): the member's gap to the group
 /// (`g.d`, or from `EPOCH_73_V36` a joined hero's own nearest gap to the target chain), the range + sight set
@@ -9960,6 +10005,7 @@ fn volley_member_shots(
     base_edge: bool,
     msc: &mut Scratch,
     feat_spends: &mut Vec<usize>,
+    mut refusals: Option<&mut Vec<crate::shot_refusal::RefusalGun>>,
     between: impl FnOnce(&Scratch, f64, bool, f64),
 ) -> Option<(f64, bool)> {
     let um = &statics[next.roster.profile[mi]];
@@ -9981,6 +10027,22 @@ fn volley_member_shots(
     }
     let host_gap = if rule_on(seams.rules_epoch, EPOCH_73_V36) { gap_to(g.ti) } else { dm };
     between(msc, dm, hero_own_gap, host_gap);
+    let aimed = |pi: usize| g.aims(mi, pi);
+    if let Some(rows) = refusals.as_mut() {
+        for (pi, p) in um.shoot.iter().enumerate() {
+            if aimed(pi) && !msc.keep.contains(&pi) {
+                rows.push(refusal_gun(next, mi, &g.key, pi, p, "out of range", Some(refusal_reach(msc, p, pi)), Some(dm), refusal_cut(msc, pi), msc.hold_lost.get(pi).copied().unwrap_or(false)));
+            }
+        }
+    }
+    if let Some(rows) = refusals.as_mut() {
+        for &pi in &msc.keep {
+            let p = &um.shoot[pi];
+            if aimed(pi) && crate::limited::is_spent(p.limited, &next.limited_used[mi], &p.name) {
+                rows.push(refusal_gun(next, mi, &g.key, pi, p, "Limited: used up", Some(refusal_reach(msc, p, pi)), Some(dm), refusal_cut(msc, pi), false));
+            }
+        }
+    }
     drop_spent_limited(&um.shoot, &next.limited_used[mi], msc);
     if let Some(aims) = &g.weapons {
         // The table gates and scales per TARGET (main.gd:3088-3095); a member the group does not aim brings
@@ -9993,7 +10055,12 @@ fn volley_member_shots(
     }
     // FEAT PR 2 — the latch's volley seam, AFTER the split aims: the extra attack joins this group exactly
     // like the table's per-volley append (main.gd:3097), spent once per game.
-    takedown_shot_gate(statics, next, mi, msc, seams.rules_epoch, feat_spends);
+    if let Some(pi) = takedown_shot_gate(statics, next, mi, msc, seams.rules_epoch, feat_spends) {
+        if let Some(rows) = refusals.as_mut() {
+            let p = &um.shoot[pi];
+            rows.push(refusal_gun(next, mi, &g.key, pi, p, "Takedown Shot: used up", Some(refusal_reach(msc, p, pi)), Some(dm), refusal_cut(msc, pi), false));
+        }
+    }
     Some((dm, hero_own_gap))
 }
 
@@ -10001,9 +10068,9 @@ fn volley_member_shots(
 fn keep_takedown(
     statics: &[UnitStatic], st: &State, (si, mi): (usize, usize), sc: &mut Scratch,
     melee: bool, epoch: u32, tray: &mut Tray,
-) -> bool {
+) -> Option<usize> {
     if !rule_on(epoch, crate::acts::EPOCH_199_MARK_GRANTS) || tray.feed().is_none() {
-        return false;
+        return None;
     }
     let member = &statics[st.roster.profile[mi]];
     let (profiles, feat, attack) = if melee {
@@ -10011,18 +10078,17 @@ fn keep_takedown(
     } else {
         (&member.shoot, Feat::TakedownShot, "shoot")
     };
-    let Some(k) = sc.keep.iter().position(|&i| profiles[i].extra_attack_q > 0 && profiles[i].name == feat.name()) else {
-        return false;
-    };
+    let k = sc.keep.iter().position(|&i| profiles[i].extra_attack_q > 0 && profiles[i].name == feat.name())?;
     let name = &statics[st.roster.profile[si]].name;
     if sc.attacks[k] > 0
         && tray.feat_choice_hinted(feat, attack, st.key(si), name, st.player[si], Some(sc.attacks[k])) == Some(false)
     {
+        let pi = sc.keep[k];
         sc.keep.remove(k);
         sc.attacks.remove(k);
-        return true;
+        return Some(pi);
     }
-    false
+    None
 }
 
 /// FEAT PR 2 — the Takedown Shot latch at the volley's parts seam, the
@@ -10042,29 +10108,24 @@ fn takedown_shot_gate(
     msc: &mut Scratch,
     rules_epoch: u32,
     spent: &mut Vec<usize>,
-) {
+) -> Option<usize> {
     if !rule_on(rules_epoch, EPOCH_7_TABLE_RULES) {
-        return;
+        return None;
     }
     let shoot = &statics[state.roster.profile[mi]].shoot;
-    let Some(pi) = shoot
-        .iter()
-        .position(|p| p.extra_attack_q > 0 && p.name == "Takedown Shot")
-    else {
-        return;
-    };
-    let Some(k) = msc.keep.iter().position(|&i| i == pi) else {
-        return;
-    };
+    let pi = shoot.iter().position(|p| p.extra_attack_q > 0 && p.name == "Takedown Shot")?;
+    let k = msc.keep.iter().position(|&i| i == pi)?;
     if state.feats_used[mi].iter().any(|n| n == "Takedown Shot") {
         msc.keep.remove(k);
         msc.attacks.remove(k);
+        Some(pi)
     } else {
         // EPOCH_96_PARITY_BATCH: each living model of the bearer makes its own extra attack.
         if rule_on(rules_epoch, crate::acts::EPOCH_96_PARITY_BATCH) {
             msc.attacks[k] = shoot[pi].attacks * state.alive[mi].max(1);
         }
         spent.push(mi);
+        None
     }
 }
 
@@ -10737,17 +10798,11 @@ fn sighted_profiles_of(
     let own_indirect = rule_on(sc.rules_epoch, crate::acts::EPOCH_94_PARITY_BATCH) && mods::granted_own_indirect(state, mi);
     // Ancestral Guidance's mark (and from 173 an Indirect mark): every weapon of the volley is an Indirect weapon.
     let guided = !indirect_weapons_source(state, ti, sc.rules_epoch).is_empty();
-    let mark_range = if epoch6 && mods::granted_vs(state, ti, mods::RANGE_MARK_GRANT) {
-        INCREASED_SHOOTING_RANGE_MARK_IN
-    } else {
-        0.0
-    };
-    let spell_vs = spell_reach_vs(state, ti, sc.rules_epoch).0;
-    let granted = granted_reach(us, state, mi, sc.rules_epoch).0;
+    let (granted, mark_range, spell_vs) = reach_extras_in(us, state, mi, ti, sc.rules_epoch);
     let mut share = None;
     if rule_on(sc.rules_epoch, EPOCH_89_SHARED_BEARERS) {
         let keep_pre: Vec<usize> = us.shoot.iter().enumerate()
-            .filter(|(_, p)| (p.range as f64) + p.reach_bonus_in.max(granted) + mark_range + spell_vs >= d)
+            .filter(|(_, p)| printed_reach_in(p, granted, mark_range, spell_vs, true) >= d)
             .map(|(i, _)| i).collect();
         share = BearerShare::new(&us.shoot, &keep_pre, sc.rules_epoch);
     }
@@ -10755,14 +10810,16 @@ fn sighted_profiles_of(
     let granted_unstop = shooting_unstoppable_granted(statics, state, mi, Some(ti), sc.rules_epoch);
     let arc = crate::regiment::shooting_arc(state, mi, sc.rules_epoch);
     for (i, p) in guided_shoot.as_deref().unwrap_or(&us.shoot).iter().enumerate() {
-        let bonus = p.reach_bonus_in.max(granted);
-        if (p.range as f64) + bonus + mark_range + spell_vs < d {
+        let printed = printed_reach_in(p, granted, mark_range, spell_vs, true);
+        let unstop = p.unstoppable || granted_unstop;
+        let reach = sight_reach_for(printed, state.aircraft[ti], def, unstop, sc.rules_epoch);
+        let after_aircraft = sight_reach_for(printed, state.aircraft[ti], &Ctx { ranged_shrouding: false, ..*def }, unstop, sc.rules_epoch);
+        let cut_pair = (after_aircraft < printed.trunc(), if reach < after_aircraft { def.ranged_shroud_name } else { "" });
+        if printed < d {
+            if sc.say_sight { sc.reach[i] = reach; sc.cut[i] = cut_pair; sc.sighted[i] = 0; sc.silent[i] = "out of range"; }
             continue;
         }
         sc.keep.push(i);
-        let unstop = p.unstoppable || granted_unstop;
-        let printed = p.range as f64 + bonus + mark_range + spell_vs;
-        let reach = sight_reach_for(printed, state.aircraft[ti], def, unstop, sc.rules_epoch);
         // Indirect (GF v3.5.1) "may target enemies that are not in line of
         // sight as if in line of sight": the range gate stays, the sight test
         // goes (main.gd:4136-4138).
@@ -10772,9 +10829,8 @@ fn sighted_profiles_of(
             rule_on(sc.rules_epoch, EPOCH_66_DISTANCE_TRUTH), arc, sc.rules_epoch);
         if let Some(n) = sc.sighted.get_mut(i) {
             *n = seen;
-            let after_aircraft = sight_reach_for(printed, state.aircraft[ti], &Ctx { ranged_shrouding: false, ..*def }, unstop, sc.rules_epoch);
             sc.reach[i] = reach;
-            sc.cut[i] = (after_aircraft < printed.trunc(), if reach < after_aircraft { def.ranged_shroud_name } else { "" });
+            sc.cut[i] = cut_pair;
             sc.hold_lost[i] = lost && !mark_indirect && !own_indirect;
         }
         if lost && !mark_indirect && !own_indirect {
@@ -11313,7 +11369,7 @@ fn strike_phase_closest(
         }
     }
     for (mi, sc, _) in &mut parts {
-        keep_takedown(statics, next, (si, *mi), sc, true, seams.rules_epoch, tray);
+        let _ = keep_takedown(statics, next, (si, *mi), sc, true, seams.rules_epoch, tray);
     }
     let marks = melee_markers(statics, next, si, ti, &parts, set, seams.rules_epoch, shot, tray);
     for (_, _, att) in parts.iter_mut() {
@@ -18656,10 +18712,16 @@ fn resolve_with(
             // without a weapon says so, with the chain's reach (so a target also out of reach reads as such).
             if !(plan.is_some() || sighted) {
                 if let Some((tray, shot)) = dice.as_mut() {
+                    let why = if crate::regiment::front_arc_open(&next, si, ti, seams.rules_epoch) { "no line of sight" } else { "outside the front arc" };
                     for m in std::iter::once(si).chain(next.attached[si].iter().copied()).filter(|&m| next.alive[m] > 0) {
                         say_front_arc(statics, &next, m, ti, seams, tray, shot);
+                        if let Some(rows) = tray.refusals.as_mut() {
+                            for (pi, p) in statics[next.roster.profile[m]].shoot.iter().enumerate() {
+                                rows.push(refusal_gun(&next, m, &shoot_key, pi, p, why, None, None, String::new(),
+                                    !indirect_held && p.indirect && p.indirect_los_needs_hold));
+                            }
+                        }
                     }
-                    let why = if crate::regiment::front_arc_open(&next, si, ti, seams.rules_epoch) { "no line of sight" } else { "outside the front arc" };
                     tray.note_shot(|exact| {
                         let (reach, cut) = cut_reach_record(statics, &next, si, ti, seams);
                         let hold_lost = !indirect_held && statics[pi_r].shoot.iter().any(|p| p.indirect && p.indirect_los_needs_hold);
@@ -18833,6 +18895,18 @@ fn resolve_with(
                         let defer_att = rule_on(seams.rules_epoch, crate::acts::EPOCH_199_MARK_GRANTS);
                         let (mut volley, mut any_fired) = (Blow::default(), false);
                         let mut fired_heroes: Vec<usize> = Vec::new();
+                        let mut refusal_rows = tray.refusals.take();
+                        if let (true, Some(rows)) = (plan.is_some(), refusal_rows.as_mut()) {
+                            for &mi in std::iter::once(&si).chain(next.attached[si].iter()) {
+                                if next.alive[mi] <= 0 { continue; }
+                                let um = &statics[next.roster.profile[mi]];
+                                for (pi, p) in um.shoot.iter().enumerate() {
+                                    if !gs.iter().any(|g| g.aims(mi, pi)) {
+                                        rows.push(refusal_gun(&next, mi, "", pi, p, "no target chosen", None, None, String::new(), false));
+                                    }
+                                }
+                            }
+                        }
                         for (gi, g) in gs.iter().enumerate() {
                             let redirected = next.roster.index.get(g.key.as_str()).copied().filter(|&k| k != g.ti);
                             let lone_host = redirected.filter(|&k| lone_hero_of(&next, k, seams) == Some(g.ti));
@@ -18861,6 +18935,15 @@ fn resolve_with(
                             if rule_on(seams.rules_epoch, crate::acts::EPOCH_96_PARITY_BATCH)
                                 && cut_out_of_reach(statics, &next, si, g.ti, seams, member_gap)
                             {
+                                if let Some(rows) = refusal_rows.as_mut() {
+                                    for &mi in std::iter::once(&si).chain(next.attached[si].iter()) {
+                                        if next.alive[mi] <= 0 { continue; }
+                                        let um = &statics[next.roster.profile[mi]];
+                                        for (pi, p) in um.shoot.iter().enumerate().filter(|(pi, _)| g.aims(mi, *pi)) {
+                                            rows.push(refusal_gun(&next, mi, &g.key, pi, p, "out of range", None, None, String::new(), false));
+                                        }
+                                    }
+                                }
                                 let said = format!("{}: no volley — no target in range or sight — the unit holds", statics[pi_s].name);
                                 shot.log.push(said.clone());
                                 // The volley_shots record: one row with no weapon that says the cut and the reach it left.
@@ -18924,10 +19007,18 @@ fn resolve_with(
                             let mut parts: Vec<(usize, Scratch, Ctx)> = Vec::new();
                             let attached = Rc::clone(&next.attached);
                             for &mi in std::iter::once(&si).chain(attached[si].iter()) {
-                                if next.alive[mi] <= 0 || rush_silent.contains(&mi) {
+                                if next.alive[mi] <= 0 {
                                     continue;
                                 }
                                 let um = &statics[next.roster.profile[mi]];
+                                if rush_silent.contains(&mi) {
+                                    if let Some(rows) = refusal_rows.as_mut() {
+                                        for (pi, p) in um.shoot.iter().enumerate().filter(|(pi, _)| g.aims(mi, *pi)) {
+                                            rows.push(refusal_gun(&next, mi, &g.key, pi, p, "Rush: no Quick Shot", None, None, String::new(), false));
+                                        }
+                                    }
+                                    continue;
+                                }
                                 let mut msc = Scratch {
                                     rules_epoch: seams.rules_epoch,
                                     bearers_last: seams.casualties_bearers_last,
@@ -18937,7 +19028,7 @@ fn resolve_with(
                                 // The weapon selection is `volley_member_shots`, the one seam the volley_shots query reads too; the
                                 // rules-must-log lines below see the set before Limited drops its spent weapons.
                                 let Some((dm, hero_own_gap)) = volley_member_shots(statics, &next, si, mi, g, seams, &zones, indirect_held,
-                                    seams.range_by_base_edge || plan.is_some(), &mut msc, &mut feat_spends,
+                                    seams.range_by_base_edge || plan.is_some(), &mut msc, &mut feat_spends, refusal_rows.as_mut(),
                                     |msc: &Scratch, dm: f64, hero_own_gap: bool, host_gap: f64| {
                                     if hero_own_gap && dm < g.d {
                                         // Rules-must-log: the hero's own gap kept a weapon the host's gap would have dropped.
@@ -18992,8 +19083,24 @@ fn resolve_with(
                                         }
                                     }
                                 }) else { continue };
-                                if feat_spends.last() == Some(&mi) && keep_takedown(statics, &next, (si, mi), &mut msc, false, seams.rules_epoch, tray) {
-                                    feat_spends.pop();
+                                if feat_spends.last() == Some(&mi) {
+                                    if let Some(pi) = keep_takedown(statics, &next, (si, mi), &mut msc, false, seams.rules_epoch, tray) {
+                                        feat_spends.pop();
+                                        if let Some(rows) = refusal_rows.as_mut() {
+                                            let p = &um.shoot[pi];
+                                            rows.push(refusal_gun(&next, mi, &g.key, pi, p, "Takedown Shot: declined", Some(refusal_reach(&msc, p, pi)), Some(dm), refusal_cut(&msc, pi), false));
+                                        }
+                                    }
+                                }
+                                if let Some(rows) = refusal_rows.as_mut() {
+                                    for (k, &pi) in msc.keep.iter().enumerate() {
+                                        if msc.attacks[k] > 0 || !g.aims(mi, pi) { continue; }
+                                        let p = &um.shoot[pi];
+                                        let silent = msc.silent.get(pi).copied().unwrap_or("no attacks");
+                                        let reach = refusal_reach(&msc, p, pi);
+                                        let why = if reach < dm { "out of range" } else if msc.sighted.get(pi).is_some_and(|&n| n == 0) && silent != "no living bearers" { "no model has line of sight" } else { silent };
+                                        rows.push(refusal_gun(&next, mi, &g.key, pi, p, why, Some(reach), Some(dm), refusal_cut(&msc, pi), msc.hold_lost.get(pi).copied().unwrap_or(false)));
+                                    }
                                 }
                                 if marks.is_none() && msc.attacks.iter().any(|&n| n > 0) {
                                     marks = Some(attack_markers_spend(statics, &mut next, si, g.ti, true, "volley", seams.rules_epoch, &mut shot.log, tray));
@@ -19006,12 +19113,7 @@ fn resolve_with(
                                         index: pi, attacks: msc.attacks[k], models: msc.sighted.get(pi).copied().unwrap_or(-1),
                                         why: if msc.attacks[k] > 0 { "" } else { msc.silent.get(pi).copied().unwrap_or("no attacks") }, exact,
                                         reach: msc.reach.get(pi).copied().unwrap_or(-1.0),
-                                        cut: msc.cut.get(pi).map_or(String::new(), |&(air, shroud)| {
-                                            let mut c: Vec<&str> = Vec::new();
-                                            if air { c.push("Aircraft -12\""); }
-                                            if !shroud.is_empty() { c.push(shroud); }
-                                            c.join(", ")
-                                        }),
+                                        cut: refusal_cut(&msc, pi),
                                         hold_lost: msc.hold_lost.get(pi).copied().unwrap_or(false),
                                     });
                                 }
@@ -19408,6 +19510,7 @@ fn resolve_with(
                             // the table says the Mark's consumption after the volley's morale test (state spent above, ahead of it)
                             say_marks_consumed(statics, &next, tray, shot);
                         }
+                        tray.refusals = refusal_rows;
                         if defer_att && any_fired {
                             spend_att_wounded(statics, &mut next, si, volley, seams.rules_epoch);
                             for h in fired_heroes {

@@ -415,3 +415,20 @@ func test_at_epoch_191_a_human_defender_never_runs_the_solo_ai_procedure() -> vo
 		.override_failure_message("human defender must not run the AI Solo & Co-op procedure").is_empty()
 	assert_int(_secret_kinds().count("relic")).is_equal(1)
 	assert_int(_secret_kinds().count("trap")).is_equal(1)
+
+
+## On a co-op table the computer defends from seat 3. The core knows two sides and no zone of a third: it counted the six
+## cells from the edge of the partners. The same seed gives the spots of a table with the computer in seat 2, and its name.
+func test_on_a_co_op_table_the_computer_counts_the_cells_from_its_own_edge() -> void:
+	AiActRecorder.rules_epoch = 191
+	var spots: Array = []
+	for coop: bool in [false, true]:
+		_main.solo_coop_table = coop
+		SoloHarness.start(_main, [3 if coop else 2], 1)
+		assert_bool(_main.is_coop_table()).is_equal(coop)
+		_main.battle_log.clear()
+		_roll.set_solo_fsm({"phase": "side", "seed": 42, "objectives": []})
+		_roll.set_solo_roles(1, "attacker")
+		spots.append(_main.terrain_overlay.get_objectives().duplicate())
+		assert_int(_solo_setup_lines("Objectives Set Up: %s rolls" % ("NACHTMAHR" if coop else "player 2")).size()).is_equal(spots[-1].size())
+	assert_array(spots[1]).is_equal(spots[0])
