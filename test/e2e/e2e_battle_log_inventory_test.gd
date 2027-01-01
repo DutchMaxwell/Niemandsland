@@ -199,7 +199,8 @@ func test_the_list_follows_the_newest_line_and_keeps_two_hundred(timeout := 1200
 	for i in 230:
 		_log().log_event(BattleLog.Category.GENERAL, "Entry %03d" % i)
 	await _runner.simulate_frames(4)
-	var scroll := _panel().find_children("*", "ScrollContainer", true, false)[0] as ScrollContainer
+	var scroll := _line("Entry 229").get_parent().get_parent() as ScrollContainer   # the filter's drop-down has one of its own
+	assert_float(scroll.get_v_scroll_bar().max_value).override_failure_message("fixture: nothing to scroll").is_greater(scroll.size.y)
 	assert_int(scroll.scroll_vertical).override_failure_message("the list does not follow the newest line") \
 		.is_greater_equal(int(scroll.get_v_scroll_bar().max_value - scroll.get_v_scroll_bar().page) - 2)
 	var shown := 0

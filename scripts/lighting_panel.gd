@@ -243,7 +243,7 @@ func _build_ui() -> void:
 	var scroll := ScrollContainer.new()
 	_scroll = scroll
 	UiMotion.give_lift_room(scroll, true)   # the table's pages start with a switch; the menu re-applies its own
-	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	HouseStyle.scroll_down(scroll)
 	scroll.custom_minimum_size = Vector2(0, SCROLL_H)
 	scroll.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	columns.add_child(scroll)

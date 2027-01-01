@@ -2668,6 +2668,12 @@ func execute_intent(intent: Dictionary, report: Dictionary) -> Dictionary:
 	_walk_start = CoreActivation.start_inches(unit) if _player_move else report.get("bounding_in", 0.0)
 	last_move_budget_own = {}
 	last_charge_close_in = 0
+	var log_from := decision_log.size()
+	last_move_budget_in = 0.0
+	last_move_climb_in = 0.0
+	last_dangerous_dice = 0
+	last_dangerous_unstable_unit = null
+	last_move_toll_note = ""
 	var dang := 0
 	var move_inches := 0.0   # A4: what THIS move actually requested — not the raw band (the kite/
 			# arrival branches deliberately ask for less; only a further, gate-driven shortfall is a cap)
@@ -2713,23 +2719,6 @@ func execute_intent(intent: Dictionary, report: Dictionary) -> Dictionary:
 	_charge_own = {}
 	_walk_start = 0.0
 	_move_extra = {}
-	# A4 (NML-202): capped-move honesty — a player who watched their unit stop short of the
-	# reach they were shown deserves the reason, not silence. AI intents never source this note
-	# (its own narration already carries these reasons through record_decision).
-	if source == "player" and move_inches > 0.05:
-		var mv: Dictionary = decision_log.back() if not decision_log.is_empty() else {}
-		if str(mv.get("kind", "")) == "move":
-			var mv_data: Dictionary = mv.get("data", {})
-			var why := str(mv.get("why", ""))
-			var achieved_in := float(mv_data.get("achieved_in", last_move_budget_in))
-			var asked_in := float(mv_data.get("marker_band_in", move_inches))   # the core's grant for a marker order
-			var capped: bool = last_move_budget_in < asked_in - 0.05 \
-				or (why in ["difficult cap", "gate-legal shorten", "boxed reposition"] \
-					and achieved_in < last_move_budget_in - 0.05)
-			if capped:
-				_rule_note(report, "Auto: moved %.1f\" of %.1f\" — %s" % [achieved_in, asked_in, why], true)
-	if last_move_toll_note != "":
-		_rule_note(report, last_move_toll_note, true)
 	report["dangerous_models"] = dang
 	report["dangerous_dice"] = last_dangerous_dice   # Bug 23: Tough-weighted (p.12 "as many dice as Tough")
 	report["close_in"] = last_charge_close_in
@@ -2756,6 +2745,31 @@ func execute_intent(intent: Dictionary, report: Dictionary) -> Dictionary:
 	# its chain shifted, every other action moved. It is a movement fact; Regroup and Aircraft write their own reports.
 	report["moved"] = bool(CoreActivation.rules_core().intent_moved(action, PackedVector3Array(chain_before),
 		PackedVector3Array(chain_positions(unit))))
+	# A4 (NML-202): capped-move honesty — a player who watched their unit stop short of the
+	# reach they were shown deserves the reason, not silence. AI intents never source this note
+	# (its own narration already carries these reasons through record_decision). A move that
+	# stayed put says so; its numbers never come from another action's record.
+	if source == "player" and not bool(report["moved"]) \
+			and (move_inches > 0.05 or action in [AiDecision.Action.ADVANCE, AiDecision.Action.RUSH]):
+		_rule_note(report, "Auto: %s stays put" % unit.get_name(), true)
+	elif source == "player" and move_inches > 0.05 and decision_log.size() > log_from:
+		var mv: Dictionary = {}
+		for i in range(decision_log.size() - 1, log_from - 1, -1):
+			if str((decision_log[i] as Dictionary).get("kind", "")) == "move":
+				mv = decision_log[i]
+				break
+		if not mv.is_empty():
+			var mv_data: Dictionary = mv.get("data", {})
+			var why := str(mv.get("why", ""))
+			var achieved_in := float(mv_data.get("achieved_in", last_move_budget_in))
+			var asked_in := float(mv_data.get("marker_band_in", move_inches))   # the core's grant for a marker order
+			var capped: bool = last_move_budget_in < asked_in - 0.05 \
+				or (why in ["difficult cap", "gate-legal shorten", "boxed reposition"] \
+					and achieved_in < last_move_budget_in - 0.05)
+			if capped:
+				_rule_note(report, "Auto: moved %.1f\" of %.1f\" — %s" % [achieved_in, asked_in, why], true)
+	if last_move_toll_note != "":
+		_rule_note(report, last_move_toll_note, true)
 	# Rules-must-log (DAT-16a): the AI's committed move names the move-band rules that widened it.
 	var holder := CoreActivation.rules_holder(unit)   # the squad fallen, the move is the Hero's: his rules are named
 	if bool(report["moved"]):
@@ -8575,13 +8589,10 @@ func ambush_reserve_ready(round_number: int) -> int:
 	return n
 
 
-## How many of the HUMAN's held reserves could arrive in `round_number` (same gate, other side).
-func human_reserve_ready(round_number: int) -> int:
-	var n := 0
-	for u in human_reserve_units():
-		if may_arrive_this_round(u as GameUnit, round_number):
-			n += 1
-	return n
+## The players' held units that could arrive in `round_number` (same gate, every seat that `is_ai` does not name).
+func human_reserve_ready(round_number: int, is_ai: Callable) -> Array:
+	return army_manager.get_all_game_units().filter(func(gu: GameUnit) -> bool:
+		return not is_ai.call(gu) and not unit_gone(gu) and unit_in_reserve(gu) and may_arrive_this_round(gu, round_number))
 
 
 # --- Ambush Re-Deployment --------------------------------------------------------------------

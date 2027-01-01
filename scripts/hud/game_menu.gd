@@ -22,21 +22,19 @@ static func style(column: ScrollContainer, sections: Array, danger: Array) -> vo
 
 
 ## Centres the column's drawn scrollbar in the gap between the menu lines and the panel's outer edge.
-## The engine puts the bar flush against the content, inside the panel's right padding (px, canvas
-## units). Half of that padding moves into the bar: its track grows by `half` on the left and the grabber
-## is drawn `half` inside its rect (a negative expand margin), so the lines keep their width and the space
-## left of the inset counts as bar to grab. A menu that fits shows no bar and keeps its full padding.
+## The bar's space is always kept free (HouseStyle.scroll_down), so it comes out of the panel's right padding (px, canvas units) for good:
+## the lines keep the same padding on both sides and the same width, whether the bar shows or not. The rest of that padding is split
+## to the two sides of the bar; the left share moves into its track and counts as bar to grab, and the grabber is drawn inside by as
+## much (a negative expand margin).
 static func _centre_scrollbar(column: ScrollContainer) -> void:
 	var panel := column.get_theme_stylebox(&"panel").duplicate() as StyleBox
-	var pad := panel.content_margin_right
-	var half := roundf(pad / 2.0)
+	var bar := column.get_v_scroll_bar()
+	var spare := panel.content_margin_right - HouseStyle.bar_space(column)
+	var half := roundf(spare / 2.0)
 	if half <= 0.0:
 		push_warning("GameMenu: the column's panel has no right padding to centre the scrollbar in")
 		return
-	var bar := column.get_v_scroll_bar()
-	var lend := func() -> void: panel.content_margin_right = pad - half if bar.visible else pad
-	lend.call()
-	bar.visibility_changed.connect(lend)
+	panel.content_margin_right = spare - half
 	column.add_theme_stylebox_override(&"panel", panel)
 	var track := bar.get_theme_stylebox(&"scroll").duplicate() as StyleBox
 	track.content_margin_left = maxf(track.content_margin_left, 0.0) + half

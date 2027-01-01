@@ -330,3 +330,81 @@ func test_a_save_at_the_aura_picks_keeps_the_chosen_edge() -> void:
 	for spot: Vector2 in theirs.values():
 		assert_float(spot.y).override_failure_message("the computer's band").is_less(0.0)
 
+
+## Two players at one screen: no computer, Automatic rules, every unit set down by hand.
+func _set_up_by_two_players() -> void:
+	_main.table.setup_table(Vector2(6, 4))
+	for pid in [1, 2]:
+		await _spawn_practice(pid)
+	await get_tree().create_timer(OPRArmyManager.TRAY_DROP_DURATION + 0.3).timeout
+	_main.opr_army_manager.rules_automation = RulesAutomation.Level.AUTOMATIC
+	for pid in [1, 2]:
+		for unit: GameUnit in _main.opr_army_manager.get_game_units_for_player(pid):
+			for spot in 21:   # the first free spot of the player's half
+				for i in unit.models.size():
+					(unit.models[i] as ModelInstance).node.global_position = Vector3(-0.85 + (spot % 7) * 0.24 + (i % 5) * 0.045,
+						0.0, (-1.0 if pid == 1 else 1.0) * (0.4 - (spot / 7) * 0.14 + (i / 5) * 0.045))
+				if _clear_of_others(unit):
+					break
+
+
+## Notes every Re-Deployment card in `asked` and presses the next of `answers` on it; without one the card stays open.
+func _card_listener(asked: Array, answers: Array) -> Callable:
+	return func(node: Node) -> void:
+		if node is PromptCard and (node as PromptCard).title == "Re-Deployment":
+			asked.append(node)
+			if not answers.is_empty():
+				node.call_deferred("resolve", answers.pop_front())
+
+
+## One of the carrier's Re-Deployments used, the next question open, then the save.
+func _save_with_one_answer_used(computer: bool, edit: Callable = Callable()) -> GameUnit:
+	if computer:
+		await _start_the_guide(false)
+	else:
+		await _set_up_by_two_players()
+	var carrier: GameUnit = _main.opr_army_manager.get_game_units_for_player(1)[0]
+	carrier.unit_properties["special_rules"] = ["Re-Deployment"]
+	for model: ModelInstance in carrier.models:
+		model.properties["special_rules"] = ["Re-Deployment"]
+	for i in 8 if computer else 0:
+		await _human_drop_next()
+	var answers := [true]   # "Redeploy a unit" once, the next card stays open
+	var asked: Array = []
+	var on_card := _card_listener(asked, answers)
+	_main.child_entered_tree.connect(on_card)
+	var roll := Facade.new(_main)
+	roll.press_start_game()
+	await _runner.simulate_frames(10)
+	assert_int(asked.size()).override_failure_message("fixture: no Re-Deployment card; %s" % roll.toast_text()).is_equal(1)
+	carrier.models.map(func(m: ModelInstance) -> void: m.node.global_position += Vector3(0.1, 0, 0))
+	roll.press_start_game()
+	await _runner.simulate_frames(10)
+	assert_int(asked.size()).override_failure_message("fixture: the second question; %s" % roll.toast_text()).is_equal(2)
+	_save(SAVE, edit)
+	_main.child_entered_tree.disconnect(on_card)
+	return carrier
+
+
+## Re-Deployment, against the computer and between two players: an answer given before the save is not asked again.
+func test_only_the_open_re_deployment_questions_are_asked_after_a_load(computer: bool, test_parameters := [[true], [false]]) -> void:
+	var carrier: GameUnit = await _save_with_one_answer_used(computer)
+	await Sides.clear_table(_main)
+	await _open(SAVE)
+	await get_tree().create_timer(OPRArmyManager.TRAY_DROP_DURATION + 0.3).timeout
+	var answers := [true]   # the one unit that is left
+	var asked: Array = []
+	var on_card := _card_listener(asked, answers)
+	_main.child_entered_tree.connect(on_card)
+	var second: GameUnit = _main.opr_army_manager.get_game_units_for_player(1).filter(func(u: GameUnit) -> bool:
+		return u.unit_id != carrier.unit_id and not u.is_attached() and not SoloController.unit_in_reserve(u))[0]
+	Facade.new(_main).press_start_game()
+	await _runner.simulate_frames(10)
+	assert_int(asked.size()).override_failure_message("the open question").is_equal(1)
+	second = _main.opr_army_manager.game_units[second.unit_id]
+	second.models.map(func(m: ModelInstance) -> void: m.node.global_position += Vector3(0.1, 0, 0))
+	var removed_before := _log_count("removes")   # the log comes back with the file
+	Facade.new(_main).press_start_game()
+	await _runner.simulate_frames(10)
+	assert_int(_log_count("removes")).override_failure_message("fixture: the second unit").is_equal(removed_before + 1)
+	assert_int(asked.size()).override_failure_message("both answers are used, no further question").is_equal(1)
