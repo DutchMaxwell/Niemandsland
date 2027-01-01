@@ -135,8 +135,13 @@ its own only when the mark in it has the number of the record.
 
 ### Requirement: A failed update says what happened
 After a failed update the menu SHALL show one notice that names the reason in plain words, says whether the installed version still works, and
-says what to do and where the newest version lies, and SHALL then open the download in the browser.
+says what to do and where the newest version lies, and SHALL then open the download in the browser. It SHALL say that the version works only when
+this copy of the game could look at it and found it whole. Otherwise the menu SHALL NOT read the files of the game again for its backdrop.
 
 #### Scenario: The old version still works
 - **WHEN** an update fails and the old files are in place
-- **THEN** the notice says that the version is unchanged and still works, and tells the player to unzip the download over the game's folder
+- **THEN** the notice says that the installed version still works, and tells the player to unzip the download over the game's folder
+
+#### Scenario: Another copy of the game is at work
+- **WHEN** an update fails while another copy of the game changes names
+- **THEN** the notice does not say that the installed version works, also when its app stands there at that moment

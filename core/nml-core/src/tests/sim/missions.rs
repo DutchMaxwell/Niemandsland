@@ -79,7 +79,7 @@ fn book_round_end(
     if &*st.scoring != "round_vp" {
         return;
     }
-    vp_score_round(owners, vp, flavour, memo, &st.markers_meta);
+    vp_score_round(owners, vp, flavour, memo, &st.markers_meta, st.round, st.command_epoch);
 }
 
 #[test]
@@ -202,7 +202,7 @@ fn pitched_battle_round_ledger_end_majority() {
     book_round_end(&mut st, &mut owners, &mut vp, &flavour, &mut memo);
     book_round_end(&mut st, &mut owners, &mut vp, &flavour, &mut memo);
     assert_eq!(owners, [1, 1, 2], "R2-R4: P1 holds two markers, P2 one");
-    vp_score_end(&owners, &mut vp, &flavour);
+    vp_score_end(&owners, &mut vp, &flavour, 0);
     assert_eq!(vp, [8, 4], "end: the 2-1 majority pays +1 on top of the 7-4 ledger");
     assert_eq!(mission_winner("round_vp", &owners, vp, &[], 4, 4), "p1");
 }
@@ -230,7 +230,7 @@ fn domination_round_majority_pays_every_round() {
     assert_eq!(owners, [1, 1, 0, 1], "R3: P1's second unit takes marker 3");
     book_round_end(&mut st, &mut owners, &mut vp, &flavour, &mut memo);
     assert_eq!(vp, [14, 2], "R4: 3 markers + majority, and no end bonus is due");
-    vp_score_end(&owners, &mut vp, &flavour);
+    vp_score_end(&owners, &mut vp, &flavour, 0);
     assert_eq!(vp, [14, 2], "majority 'round' pays nothing at the end");
     assert_eq!(mission_winner("round_vp", &owners, vp, &[], 4, 4), "p1");
 }
@@ -255,7 +255,7 @@ fn headquarters_hold_both_front_markers() {
     book_round_end(&mut st, &mut owners, &mut vp, &flavour, &mut memo);
     book_round_end(&mut st, &mut owners, &mut vp, &flavour, &mut memo);
     assert_eq!(owners, [1, 1], "R2-R4: P1 holds both markers");
-    vp_score_end(&owners, &mut vp, &flavour);
+    vp_score_end(&owners, &mut vp, &flavour, 0);
     assert_eq!(vp, [8, 1], "ledger 7-1 plus the end majority bonus");
     assert_eq!(mission_winner("round_vp", &owners, vp, &[], 4, 4), "p1");
 }
@@ -283,7 +283,7 @@ fn mosh_pit_first_seize_bounty_paid_once() {
     book_round_end(&mut st, &mut owners, &mut vp, &flavour, &mut memo);
     book_round_end(&mut st, &mut owners, &mut vp, &flavour, &mut memo);
     assert_eq!(vp, [4, 1], "R3-R4: P1 holds on; majority 'none' pays nothing at the end");
-    vp_score_end(&owners, &mut vp, &flavour);
+    vp_score_end(&owners, &mut vp, &flavour, 0);
     assert_eq!(vp, [4, 1]);
     assert_eq!(mission_winner("round_vp", &owners, vp, &[], 4, 4), "p1");
 }
@@ -336,7 +336,7 @@ fn demolition_own_marker_stands_and_first_fallen_collects() {
     book_round_end(&mut st, &mut owners, &mut vp, &flavour, &mut memo);
     book_round_end(&mut st, &mut owners, &mut vp, &flavour, &mut memo);
     assert_eq!(vp, [4, 1], "R3-R4: P1 keeps scoring, P2 collects nothing yet");
-    vp_score_end(&owners, &mut vp, &flavour);
+    vp_score_end(&owners, &mut vp, &flavour, 0);
     assert_eq!(vp, [4, 1], "majority 'none' pays nothing at the end");
     assert_eq!(mission_winner("round_vp", &owners, vp, &st.markers_meta, 4, 4), "p1");
     let revenge = [
@@ -344,7 +344,7 @@ fn demolition_own_marker_stands_and_first_fallen_collects() {
         Marker { owned_by: 2, destructible: true, destroyed: true, destroyed_seq: 1, ..Default::default() },
     ];
     let mut rvp = [0i64; 2];
-    vp_score_round(&owners, &mut rvp, &flavour, &mut memo, &revenge);
+    vp_score_round(&owners, &mut rvp, &flavour, &mut memo, &revenge, st.round, st.command_epoch);
     assert_eq!(rvp, [0, 1], "once both fell, the FIRST-fallen side (seq 1 = P2) collects");
 }
 

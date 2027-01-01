@@ -7,6 +7,7 @@ signal selection_changed(selected_objects: Array[Node3D])
 signal distance_changed(distance_inches: float, from_pos: Vector3, to_pos: Vector3)
 signal measurement_finished(distance_inches: float)
 signal drag_ended()
+signal guest_moved()   # a guest's move has been applied to this table (NetworkManager, after the whole message)
 signal drag_state_ended()
 ## A drag actually MOVED objects (> 0.1"): one entry per moved object with its exact table positions —
 ## {node: Node3D, from: Vector3, to: Vector3, inches: float}. Battle-Log seam today (main groups the
