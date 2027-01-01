@@ -474,6 +474,12 @@ struct RedeployUnit {
     /// A regiment's tray (`PlaceUnit::block`): it is re-placed as one block and keeps the facing it stands in.
     #[serde(default)]
     block: Option<PlaceBlock>,
+    /// Each base's `[x_m, z_m]` as it stands, in `models` order: what a block may not be set on.
+    #[serde(default)]
+    at: Vec<[f64; 2]>,
+    /// The drawn zone this unit was deployed under (`PlaceQuery::zones`); absent = the rectangle alone.
+    #[serde(default)]
+    shapes: serde_json::Value,
 }
 
 #[derive(Deserialize)]
@@ -520,12 +526,13 @@ pub fn redeploy(query_json: &str, terrain: &Variant) -> Result<VarDictionary, St
             facing_rad: u.facing_rad,
             model_shapes,
             block: block_of(&u.models, u.block.as_ref(), u.facing_rad, q.rules_epoch),
+            shapes: zones_of_list(&u.shapes),
             ..UnitSpec::default()
         };
         spec.base_r_m = deploy_base_radius_of(&spec);
         spec.footprint = if u.regiment { Vec::new() } else { deploy_footprint_offsets(u.models.len(), spec.base_r_m, u.skirmish) };
         let spot = (u.pos[0], u.pos[1]);
-        sides[s].placements.push(Placement { key: u.key.clone(), section: 0, scout: u.scout, spot, vanguard_pushed: false, models: Vec::new() });
+        sides[s].placements.push(Placement { key: u.key.clone(), section: 0, scout: u.scout, spot, vanguard_pushed: false, models: u.at.iter().map(|m| (m[0], m[1])).collect() });
         row_zones[s].push(u.zone.map(|r| Rect::new(r[0], r[1], r[2], r[3])));
         specs[s].push(spec);
     }

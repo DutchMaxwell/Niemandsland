@@ -1551,6 +1551,7 @@ fn deploy_side_pipeline_replays_every_fixture_side() {
                             .collect()
                     };
                     UnitSpec {
+                        shapes: Vec::new(),
                         key: key.to_string(),
                         model_count: if g.is_null() { 0 } else { g["n_models"].as_i64().unwrap() },
                         // the dump's snapped value stays ONLY as the shape gate's

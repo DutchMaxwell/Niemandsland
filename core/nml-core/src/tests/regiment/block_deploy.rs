@@ -366,3 +366,41 @@ fn the_finish_asks_a_turned_block_base_as_it_stands() {
     assert_eq!(out_of_zone(0.050), 0, "flush on the edge");
     assert_eq!(out_of_zone(0.048), 1, "2 mm over it");
 }
+
+/// A drawn zone with a notch in its front edge, 6" wide and 3" deep, as catalogue polygons are written (inches).
+const NOTCHED: [[i64; 2]; 7] = [[-36, -24], [36, -24], [36, -12], [3, -12], [0, -15], [-3, -12], [-36, -12]];
+
+/// Re-Deployment asks the drawn zone as the finish does: toward the marker in the middle the block and its Hero stay out of
+/// the notch. RED: only the zone's rectangle was scanned, and the block was set across the notch.
+#[test]
+fn a_block_that_re_deploys_asks_the_drawn_zone() {
+    use crate::deployment::{redeployment_pass_from, SideDeploy};
+    let hero = [0.050, 0.050];
+    let mut s = regiment(5, &[hero], &SEED_ZONE);
+    let base = |mm: i64, n: usize| ModelShape { is_oval: false, w_mm: mm, d_mm: mm, tough: 1, n };
+    s.model_shapes = vec![base(25, 5), base(50, 1)];
+    (s.re_deploy, s.shapes) = (true, vec![Zone::Poly(NOTCHED.to_vec())]);
+    let start = (-0.750, -0.4572);
+    let put = Placement { key: s.key.clone(), spot: start, models: s.block.as_ref().unwrap().models.iter().map(|m| (start.0 + m.0, start.1 + m.1)).collect(), ..Placement::default() };
+    let mut side = SideDeploy { placements: vec![put], ..SideDeploy::default() };
+    let shapes = s.shapes.clone();
+    let out = redeployment_pass_from(&[s], &[], &mut side, &mut SideDeploy::default(), &SEED_ZONE, &SEED_ZONE, &[(0.0, 0.0)], &Terrain::default(), 0, NOW);
+    assert!(!out.re_placed.is_empty(), "the block moves toward the marker: {out:?}");
+    for b in bases(&side.placements[0], 5, &[hero], across_yaw(&SEED_ZONE)) {
+        assert!(base_in_zones(&shapes, (b.c[0], b.c[1]), (b.he[0], b.he[1]), b.yaw), "a base stands over the notch: {:?}", b.c);
+    }
+}
+
+/// When no spot the search finds is one the block may stand on, it stays, and the log says so.
+#[test]
+fn a_block_with_no_spot_to_re_deploy_to_stays_and_says_so() {
+    use crate::deployment::{redeployment_pass_from, SideDeploy};
+    let mut s = wide(1, 1, &[], &SEED_ZONE);
+    (s.re_deploy, s.shapes) = (true, vec![Zone::Poly(vec![[30, -24], [31, -24], [31, -23]])]);
+    let start = (-0.750, -0.4572);
+    let put = Placement { key: s.key.clone(), spot: start, models: vec![start], ..Placement::default() };
+    let mut side = SideDeploy { placements: vec![put], ..SideDeploy::default() };
+    let out = redeployment_pass_from(&[s], &[], &mut side, &mut SideDeploy::default(), &SEED_ZONE, &SEED_ZONE, &[(0.0, 0.0)], &Terrain::default(), 0, NOW);
+    assert!(out.re_placed.is_empty() && side.placements[0].spot == start, "{out:?}");
+    assert_eq!(out.events.iter().filter(|e| e.chosen == "stays where it is").count(), 1, "{:?}", out.events);
+}

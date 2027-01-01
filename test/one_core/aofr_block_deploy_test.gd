@@ -115,6 +115,27 @@ func test_a_block_that_re_deploys_keeps_its_inch(timeout := 120000) -> void:
 			_main.opr_army_manager.game_units.erase(reg.game_unit.unit_id)
 
 
+## A drawn zone with a notch in its front edge round the marker (table inches): the block asks it as the finish does.
+func test_a_block_that_re_deploys_stays_out_of_a_notch(timeout := 120000) -> void:
+	AiActRecorder.rules_epoch = BLOCK_DEPLOY_EPOCH
+	var solo: SoloController = SoloHarness.start(_main, [2], 1)
+	var reg := _regiment(10, "Mover", Vector2i(50, 50))
+	reg.game_unit.unit_properties.merge({"faction_folder": REDEPLOY_FACTION, "special_rules": ["Re-Deployment"]}, true)
+	reg.tray.global_transform = Transform3D(Basis(Vector3.UP, PI), Vector3(-0.7, reg.tray.global_position.y, 0.4572))
+	solo._deploy_zone_of[reg.game_unit] = FAR_ZONE
+	var notched := [[-36, 24], [36, 24], [36, 12], [29, 12], [29, 20], [19, 20], [19, 12], [-36, 12]]
+	solo._deploy_zone_shapes_of[reg.game_unit] = [notched]
+	solo._deploy_objectives = [Vector2(0.60, 0.40)]
+	solo._redeploy_done = false
+	assert_int(solo.redeployment_pass(2).size()).is_equal(1)
+	var polygon := PackedVector2Array(notched.map(func(p: Array) -> Vector2: return Vector2(p[0], p[1]) * 0.0254))
+	for m: ModelInstance in reg.game_unit.get_alive_models():
+		var at := m.node.global_position
+		for corner in [Vector2(1, 1), Vector2(1, -1), Vector2(-1, 1), Vector2(-1, -1)]:
+			var p: Vector2 = Vector2(at.x, at.z) + corner * 0.0249
+			assert_bool(Geometry2D.is_point_in_polygon(p, polygon)).override_failure_message("outside the drawn zone: %s" % p).is_true()
+
+
 ## The ground (world x, z) a block's bases cover; its tray faces straight across.
 func _ground(reg: Regiment) -> Rect2:
 	var p: Dictionary = reg.game_unit.unit_properties

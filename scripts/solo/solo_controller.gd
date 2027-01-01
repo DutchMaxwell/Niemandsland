@@ -8121,10 +8121,10 @@ func redeployment_pass(first_side: int = 1, limit: int = -1, done: Dictionary = 
 		var base_rows: Array = _deploy_base_rows(ms)
 		var facts: Dictionary = core.call("redeploy_unit_facts", BattleSim._unit_profile(unit), AiActRecorder.rules_epoch)
 		var c := unit_centre(unit)
-		var row := {"key": unit.unit_id, "models": base_rows, "side": side, "pos": [c.x, c.z],
+		var row := {"key": unit.unit_id, "models": base_rows, "side": side, "pos": [c.x, c.z], "at": ms.map(func(m: ModelInstance) -> Array: return [m.node.global_position.x, m.node.global_position.z]),
 			"scout": bool(facts["scout"]), "ignores_terrain": bool(facts["ignores_terrain"]),
 			"regiment": _is_regiment(unit), "skirmish": bool(facts["skirmish"]),
-			"facing_rad": _deploy_facing_rad(unit, (ms[0] as ModelInstance).node), "block": _deploy_block_of(unit),
+			"facing_rad": _deploy_facing_rad(unit, (ms[0] as ModelInstance).node), "block": _deploy_block_of(unit), "shapes": _deploy_zone_shapes_of.get(unit, []) if _deploy_zone_of.has(unit) else [],
 			"re_deploy": int(facts["hero_index"]) >= 0 and ai_slots.has(pid),
 			"max_units": int(facts["max_units"]) if int(facts["hero_index"]) >= 0 else 2,
 			"re_deployed": done.has(unit.unit_id)}
