@@ -62,7 +62,13 @@ fn block_illegal(st: &State, t: &Terrain, u: usize, rules_epoch: u32) -> Vec<Ill
     let own = crate::regiment::joined(&crate::regiment_move::standing_rects(st, u));
     let broken = |kind, other: Option<usize>, by_in| Illegal { unit: u, model: 0, kind, other: other.map(|v| (v, 0)), by_in };
     let airborne = |v: usize| crate::activation::aircraft_passage(st.aircraft[v], rules_epoch);
-    let others: Vec<(usize, f64)> = (0..st.units()).filter(|&v| on_table(st, v) && host_of(st, v) != u && !airborne(u) && !airborne(v))
+    // the exact gap is dear: who stands clear of an inch even by the circles round the bases is not asked for it
+    let near = |v: usize| {
+        let (w, d) = crate::regiment::base_m(st, v);
+        let out = st.radii[v].iter().fold(w.hypot(d) / 2.0, |a, &r| a.max(r)) + IN2M;
+        own.iter().map(|o| (o.c, o.he[0].hypot(o.he[1]) + out)).any(|(c, reach)| st.positions[v].iter().any(|p| (p[0] - c[0]).powi(2) + (p[2] - c[1]).powi(2) <= reach * reach))
+    };
+    let others: Vec<(usize, f64)> = (0..st.units()).filter(|&v| on_table(st, v) && host_of(st, v) != u && !airborne(u) && !airborne(v) && near(v))
         .map(|v| (v, rects_gap_m(&own, st, v) / IN2M)).collect();
     let mut out: Vec<Illegal> = others.iter().filter(|o| o.1 <= 0.0).map(|&(v, _)| (v, rects_depth_m(&own, st, v) / IN2M))
         .filter(|o| o.1 > OVERLAP_EPS_IN).map(|(v, deep_in)| broken("overlap", Some(v), deep_in)).collect();
@@ -223,6 +229,8 @@ pub fn move_new_illegal(state: &State, t: &Terrain, land: &super::step::Landing,
     let mut units: Vec<usize> = land.movers.iter().map(|m| m.unit).collect();
     units.sort_unstable();
     units.dedup();
+    let broken = move_illegal(state, t, land, rules_epoch);
+    if broken.is_empty() { return (broken, Vec::new()); }   // nothing to excuse: where the unit stood is not asked
     let before = rest_illegal(state, t, &units, rules_epoch);
     let host_of = |u: usize| state.attached_to.get(u).copied().flatten().unwrap_or(u);
     let block = land.pose.is_some(); // a charging block may end within the inch of any unit, another one comes no closer than it stood
@@ -235,7 +243,7 @@ pub fn move_new_illegal(state: &State, t: &Terrain, land: &super::step::Landing,
         }
     };
     let fought = |v: usize| land.movers.iter().any(|m| (0..state.positions[v].len()).any(|j| gap_in(state, m.unit, m.model, v, j) <= CONTACT_IN));
-    move_illegal(state, t, land, rules_epoch).into_iter().partition(|i| before.iter().any(|b| same_pre(b, i))
+    broken.into_iter().partition(|i| before.iter().any(|b| same_pre(b, i))
         || (charge && (i.kind == "coherency" || block && i.kind == "enemy_within_1in"))
         || (separation && i.kind == "enemy_within_1in" && i.other.is_some_and(|(v, _)| fought(v))))
 }
