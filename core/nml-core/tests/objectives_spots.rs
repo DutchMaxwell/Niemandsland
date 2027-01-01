@@ -21,8 +21,12 @@ fn solid_at(x: i64, z: i64) -> Cells {
     Cells::from_pairs(&[((cell(x), cell(z)), 3)], 30)
 }
 #[allow(clippy::too_many_arguments)]
+fn layout_on(seed: i64, id: &str, m: &Value, s: &Value, cells: &Cells, w: f64, d: f64, ai: &[i64], defender: Option<i64>, epoch: u32) -> objectives::Layout {
+    mission_layout(seed, id, m, s, cells, w, d, ai, defender, epoch)
+}
+#[allow(clippy::too_many_arguments)]
 fn layout(seed: i64, id: &str, m: &Value, s: &Value, cells: &Cells, ai: &[i64], defender: Option<i64>, epoch: u32) -> objectives::Layout {
-    mission_layout(seed, id, m, s, cells, 72.0, 48.0, ai, defender, epoch)
+    layout_on(seed, id, m, s, cells, 72.0, 48.0, ai, defender, epoch)
 }
 
 #[test]
@@ -104,7 +108,7 @@ fn sabotage_and_demolition_place_one_own_marker_on_each_front_line() {
 }
 
 #[test]
-fn layout_stops_at_the_legal_prefix_and_logs_the_missing_marker() {
+fn layout_continues_to_the_other_player_and_logs_each_missing_marker() {
     let cat = missions();
     let narrow = json!({ "zones": {
         "1": [[[-4, -24], [4, -24], [4, -12], [-4, -12]]],
@@ -113,10 +117,73 @@ fn layout_stops_at_the_legal_prefix_and_logs_the_missing_marker() {
     let m = mission(&cat, "breakthrough");
     let lay = layout(5, "breakthrough", &m, &narrow, &open(), &[], None, SPOTS);
     assert_eq!(lay.count_roll, 4);
-    assert_eq!(lay.positions.len(), 1, "the first marker is placed, the second has no legal spot");
-    assert_eq!(lay.placed_by, vec![1]);
-    assert_eq!(mission_spot_refusal("breakthrough", 1, lay.positions[0].0, lay.positions[0].1, &[], &narrow, &open(), 72.0, 48.0, SPOTS), None);
-    assert!(lay.log.last().unwrap().starts_with(MISSION_SPOTS_RULE) && lay.log.last().unwrap().contains("cannot place marker 2 of 2"), "{lay:?}");
+    assert_eq!(lay.positions.len(), 2, "one marker per player, the second marker of each has no legal spot");
+    assert_eq!(lay.placed_by, vec![1, 2]);
+    assert_eq!(lay.log.len(), 4);
+    assert_eq!(lay.log.iter().filter(|line| line.contains("cannot place marker 2 of 2")).count(), 2, "{lay:?}");
+    assert!(lay.log.iter().all(|line| line.starts_with(MISSION_SPOTS_RULE)), "{lay:?}");
+    for (i, &(x, z)) in lay.positions.iter().enumerate() {
+        assert_eq!(mission_spot_refusal("breakthrough", lay.placed_by[i], x, z, &lay.positions[..i], &narrow, &open(), 72.0, 48.0, SPOTS), None);
+    }
+}
+
+#[test]
+fn a_player_with_no_legal_spot_does_not_take_the_others_markers_away() {
+    let cat = missions();
+    let shallow = json!({ "zones": {
+        "1": [[[-36, -20], [36, -20], [36, -12], [-36, -12]]],
+        "2": [[[-36, 12], [36, 12], [36, 24], [-36, 24]]],
+    }});
+    let m = mission(&cat, "breakthrough");
+    let lay = layout(5, "breakthrough", &m, &shallow, &open(), &[], None, SPOTS);
+    assert_eq!(lay.count_roll, 4);
+    assert_eq!(lay.positions.len(), 2, "player 1 has no legal spot; player 2 still places both markers");
+    assert_eq!(lay.placed_by, vec![2, 2]);
+    assert_eq!(lay.log.len(), 4);
+    assert_eq!(lay.log.iter().filter(|line| line.contains("player 1 cannot place")).count(), 2, "{lay:?}");
+    assert_eq!(lay.log.iter().filter(|line| line.contains("player 2 places marker")).count(), 2, "{lay:?}");
+    for (i, &(x, z)) in lay.positions.iter().enumerate() {
+        assert_eq!(mission_spot_refusal("breakthrough", 2, x, z, &lay.positions[..i], &shallow, &open(), 72.0, 48.0, SPOTS), None);
+    }
+}
+
+#[test]
+fn automatic_breakthrough_keeps_one_inch_from_the_table_edge_but_a_person_may_use_the_edge() {
+    let cat = missions();
+    let s = style("front_line");
+    let cells = open();
+    assert_eq!(mission_spot_refusal("breakthrough", 1, 0, -24, &[], &s, &cells, 72.0, 48.0, SPOTS), None, "the printed judge lets a person place on the zone corner at the edge");
+    let m = mission(&cat, "breakthrough");
+    for seed in 0..50 {
+        let lay = layout(seed, "breakthrough", &m, &s, &cells, &[], None, SPOTS);
+        assert_eq!(lay.positions.len(), 4, "seed {seed}");
+        for &(x, z) in &lay.positions {
+            let gap = (36.0 - x as f64).min(36.0 + x as f64).min(24.0 - z as f64).min(24.0 + z as f64);
+            assert!(gap >= 1.0, "seed {seed}: automatic marker ({x},{z}) is less than one inch from the table edge");
+        }
+    }
+}
+
+#[test]
+fn slanted_front_lines_allow_a_whole_inch_spot_within_half_an_inch() {
+    let s = style("front_line");
+    let cells = open();
+    assert_eq!(mission_spot_refusal("sabotage", 1, 0, -12, &[], &s, &cells, 72.0, 48.0, SPOTS), None);
+    assert!(mission_spot_refusal("sabotage", 1, 0, -13, &[], &s, &cells, 72.0, 48.0, SPOTS).unwrap().contains("front line"));
+    for (style_id, want) in [("side_battle", 34), ("disordered", 24)] {
+        let slanted = style(style_id);
+        for side in [1i64, 2] {
+            let mut count = 0;
+            for x in -36..=36 {
+                for z in -24..=24 {
+                    if mission_spot_refusal("sabotage", side, x, z, &[], &slanted, &cells, 72.0, 48.0, SPOTS).is_none() {
+                        count += 1;
+                    }
+                }
+            }
+            assert_eq!(count, want, "{style_id} side {side}: spots along its whole front line");
+        }
+    }
 }
 
 #[test]
@@ -166,19 +233,52 @@ fn ambush_defender_places_first_from_270() {
 }
 
 #[test]
-fn every_catalog_style_keeps_automatic_spots_legal() {
+fn six_standard_deployment_styles_place_every_marker_on_both_table_sizes() {
+    // centre_disc_12, edge_band_12 and anywhere belong to other (attack & defend) missions, not to these six.
     let cat = missions();
     let deployments: Value = serde_json::from_str(include_str!("../../../assets/solo/deployments.json")).unwrap();
     let cells = open();
-    for (style_id, s) in deployments["styles"].as_object().unwrap() {
-        for id in ["breakthrough", "headquarters", "king_of_the_hill", "mosh_pit", "sabotage", "demolition"] {
-            let lay = layout(13, id, &mission(&cat, id), s, &cells, &[], None, SPOTS);
-            assert_eq!(lay.positions.len(), lay.placed_by.len(), "{style_id} {id}");
-            for (i, &(x, z)) in lay.positions.iter().enumerate() {
-                assert_eq!(mission_spot_refusal(id, lay.placed_by[i], x, z, &lay.positions[..i], s, &cells, 72.0, 48.0, SPOTS), None, "{style_id} {id} marker {i} at ({x},{z})");
-            }
-            if (id == "breakthrough" || id == "headquarters") && lay.positions.len() < 4 {
-                assert!(!lay.log.is_empty(), "{style_id} {id}: a short layout must say why");
+    let boards: [(&str, f64, f64, &Value); 2] = [
+        ("72x48", 72.0, 48.0, &deployments["styles"]),
+        ("48x48", 48.0, 48.0, &deployments["boards"]["48x48"]),
+    ];
+    for (board, w, d, styles) in boards {
+        for style_id in ["front_line", "ground_war", "side_battle", "disordered", "spearhead", "opposing_forces"] {
+            let Some(s) = styles.get(style_id) else {
+                panic!("{board}: missing standard deployment style {style_id}");
+            };
+            for (id, want) in [
+                ("breakthrough", 4),
+                ("headquarters", 4),
+                ("king_of_the_hill", 1),
+                ("mosh_pit", 1),
+                ("sabotage", 2),
+                ("demolition", 2),
+            ] {
+                // On 48x48 spearhead the triangular zone is only 12" deep. More than 9" behind both front
+                // lines leaves a strip under 8" wide, so the printed text allows one marker per player
+                // (1 + 1 = 2 total), not two each.
+                let short_spearhead = board == "48x48"
+                    && style_id == "spearhead"
+                    && matches!(id, "breakthrough" | "headquarters");
+                let want = if short_spearhead { 2 } else { want };
+                for seed in [1, 7, 42] {
+                    let lay = layout_on(seed, id, &mission(&cat, id), s, &cells, w, d, &[], None, SPOTS);
+                    assert_eq!(lay.positions.len(), want, "{board} {style_id} {id} seed {seed}: {lay:?}");
+                    assert_eq!(lay.placed_by.len(), want, "{board} {style_id} {id} seed {seed}");
+                    if short_spearhead {
+                        assert_eq!(lay.placed_by.iter().filter(|&&p| p == 1).count(), 1, "{board} {style_id} {id} seed {seed}");
+                        assert_eq!(lay.placed_by.iter().filter(|&&p| p == 2).count(), 1, "{board} {style_id} {id} seed {seed}");
+                        for side in [1i64, 2] {
+                            assert!(lay.log.iter().any(|line| line.contains(&format!("player {side} cannot place marker 2 of 2"))), "{board} {style_id} {id} seed {seed}: {lay:?}");
+                        }
+                    }
+                    for (i, &(x, z)) in lay.positions.iter().enumerate() {
+                        assert_eq!(mission_spot_refusal(id, lay.placed_by[i], x, z, &lay.positions[..i], s, &cells, w, d, SPOTS), None, "{board} {style_id} {id} seed {seed} marker {i} at ({x},{z})");
+                        let gap = (w / 2.0 - x as f64).min(w / 2.0 + x as f64).min(d / 2.0 - z as f64).min(d / 2.0 + z as f64);
+                        assert!(gap >= 1.0, "{board} {style_id} {id} seed {seed}: automatic marker ({x},{z}) is on the table edge");
+                    }
+                }
             }
         }
     }
