@@ -193,11 +193,23 @@ static func finish(main) -> void:
 	_refresh(main)
 
 
+## Whether `unit` may still be confirmed as the open pick on this table: the unit is the one in game_units under
+## its id, still selected, the table is not read-only or paused, and `refusal` names no reason.
+static func _still_valid(main, unit: GameUnit) -> bool:
+	if main == null or unit == null:
+		return false
+	if not main.only_to_look_at().is_empty():
+		return false
+	if main.opr_army_manager.game_units.get(unit.unit_id) != unit:
+		return false
+	if not UnitUtils.get_unique_units(main.object_manager.get_selected_objects()).has(unit):
+		return false
+	return refusal(main, unit).is_empty()
+
+
 static func recheck(main) -> void:
 	if picking == null: return
-	if main.opr_army_manager.game_units.get(picking.unit_id) != picking \
-			or not UnitUtils.get_unique_units(main.object_manager.get_selected_objects()).has(picking) \
-			or not refusal(main, picking).is_empty():
+	if not _still_valid(main, picking):
 		finish(main)
 		return
 	var fell := preview_model >= 0 and _model_of(picking, preview_model) == null
@@ -211,9 +223,9 @@ static func recheck(main) -> void:
 
 static func confirm(main) -> void:
 	if picking == null or preview_model < 0 or _model_of(picking, preview_model) == null: return
-	var why := refusal(main, picking)
-	if not why.is_empty():
-		main._show_toast(why)
+	if not _still_valid(main, picking):
+		var why := refusal(main, picking)
+		if not why.is_empty(): main._show_toast(why)
 		finish(main)
 		return
 	main._sync_unit_property(picking, "caster_pick", [preview_model, false])
