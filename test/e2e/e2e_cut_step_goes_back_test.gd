@@ -9,6 +9,7 @@ const StrafeFacade := preload("res://test/support/strafe_facade.gd")
 const Boot := preload("res://test/e2e/e2e_boot.gd")
 const HandWoundsFacade := preload("res://test/support/hand_wounds_facade.gd")
 const ReplacedTable := preload("res://test/support/replaced_table_facade.gd")
+const RollLog := preload("res://test/support/roll_log_facade.gd")
 const INCH := 0.0254
 const BOOK := {"gf": "ewbra8nv3nq3k27p", "aof": "qtuyeoRfXKlNflK0", "aofr": "qtuyeoRfXKlNflK0"}   # Custodian Brothers, Wood Elves
 const AGAIN := "Mine: the activation restarts from its start."
@@ -539,7 +540,7 @@ func test_the_card_goes_with_its_last_move(how: String, test_parameters := [["tw
 			await _t.runner.simulate_frames(5)
 			assert_bool(mine.is_activated).override_failure_message("ended before its dice lie:\n" + _log()).is_false()
 			dice.set_physics_process(true)
-			dice.show_faces(range(dice.dice_count).map(func(_i: int) -> int: return 6))   # no wound, no morale test
+			RollLog.lay(_t.main, range(dice.dice_count).map(func(_i: int) -> int: return 6))   # no wound, no morale test
 			SoloHarness.instant(_t.main)
 		"removed":
 			for model: ModelInstance in mine.models:
@@ -636,7 +637,7 @@ func test_a_step_whose_ground_is_tested_stays(how: String, test_parameters := [[
 	assert_array(_marks()).override_failure_message(_log()).is_equal(marks)
 	assert_int(_said(BACK)).override_failure_message(_log()).is_equal(0)
 	dice.set_physics_process(true)
-	dice.show_faces(range(dice.dice_count).map(func(_i: int) -> int: return 6))
+	RollLog.lay(_t.main, range(dice.dice_count).map(func(_i: int) -> int: return 6))
 	await _t.runner.simulate_frames(30)
 
 

@@ -195,7 +195,7 @@ func _setup_ui() -> void:
 	well.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	stack.add_child(well)
 	army_preview = ScrollContainer.new()
-	army_preview.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	HouseStyle.scroll_down(army_preview)
 	# Small minimum so a long army list never pushes the buttons off: the rows fill the well and scroll.
 	army_preview.custom_minimum_size = Vector2(0, 180)
 	army_preview.size_flags_vertical = Control.SIZE_EXPAND_FILL

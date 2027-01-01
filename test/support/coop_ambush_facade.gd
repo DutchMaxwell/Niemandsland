@@ -48,3 +48,7 @@ static func set_ambush_timeout(main: Node, seconds: float) -> void:
 
 static func cancel_ambush(main: Node) -> void:
 	main._cancel_ambush()
+
+
+static func log_text(main: Node) -> String:
+	return main.battle_log.export_as_text() if main.battle_log != null else ""

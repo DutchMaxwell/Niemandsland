@@ -181,7 +181,7 @@ func _build_shell() -> void:
 	var parts := HouseStyle.overlay_sheet(_t("title"), SHEET_W)
 	(parts["close"] as Button).pressed.connect(hide)
 	var scroll := ScrollContainer.new()
-	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	HouseStyle.scroll_down(scroll)
 	scroll.custom_minimum_size = Vector2(0, SCROLL_H)
 	(parts["body"] as VBoxContainer).add_child(scroll)
 	_content = VBoxContainer.new()

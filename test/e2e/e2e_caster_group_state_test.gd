@@ -183,3 +183,18 @@ func test_a_guest_disconnect_after_the_die_keeps_the_lock_on_both_tables() -> vo
 	group.unit_properties = GameUnit.from_dict(row).unit_properties
 	assert_array(group.caster_group_pick()).override_failure_message(
 		"the returning guest keeps the host's bearer").is_equal([0, true])
+
+
+func test_an_older_recorded_epoch_names_no_caster_on_the_card() -> void:
+	_t = await SkirmishTable.boot(self, "H")
+	_t.need_epoch(EPOCH - 1)
+	var group := _t.unit("gf", 1, "Cult", 3, 1, 0.0, 0.0, BLADE, ["Caster Group"])
+	group.unit_properties.erase("caster_pick")
+	_t.main.save_manager._deserialize_game_state({"current_round": 1, "game_phase": OPRArmyManager.GamePhase.PLAYING,
+		"rules_automation": RulesAutomation.Level.AUTOMATIC})
+	assert_bool(group.unit_properties.has("caster_pick")).override_failure_message(
+		"below epoch 246 the old recorded reading stays").is_false()
+	assert_str(CasterGroupPick.card_line(group)).override_failure_message(
+		"below epoch 246 the card names no caster").is_equal("")
+	assert_int(CasterGroupPick.shown_model(group)).override_failure_message(
+		"below epoch 246 no caster is shown").is_equal(-1)

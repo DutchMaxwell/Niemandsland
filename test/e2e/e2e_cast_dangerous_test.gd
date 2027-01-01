@@ -1,4 +1,6 @@
 extends GdUnitTestSuite
+
+const RollLog := preload("res://test/support/roll_log_facade.gd")
 ## A player's caster moves through Dangerous terrain and casts (GF / AoF / GFF / AoFS Core Rules v3.6.1, Dangerous Terrain and
 ## Caster(X)). The terrain test is due as the models cross the ground, so it is rolled before the spell: once for the whole
 ## activation, with its own dice, and a caster it kills casts nothing.
@@ -100,7 +102,7 @@ func test_every_door_waits_while_the_test_rolls() -> void:
 	await _t.walk(_seer, 6.0, 0.0, CoreActivation.CAP_ADVANCE)
 	SoloHarness.instant(_t.main, false)
 	_t.main.dice_roller_control.roll_started.connect(
-		func() -> void: _t.main.dice_roller_control.show_faces.call_deferred([6, 6, 6]), CONNECT_ONE_SHOT)
+		func() -> void: RollLog.lay.call_deferred(_t.main, [6, 6, 6]), CONNECT_ONE_SHOT)
 	var answers := []
 	(func() -> void: answers.append(await CoreActivation.ground_test(_t.main, _seer))).call()
 	assert_bool(await CoreActivation.ground_test(_t.main, _seer)).is_false()

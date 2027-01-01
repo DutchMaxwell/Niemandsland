@@ -196,6 +196,9 @@ func test_the_rounds_last_unit_returns_by_a_drag(seat: String, joined: bool, tes
 		.is_equal_approx(12.0 * SkirmishTable.INCH, 0.001)
 	Reserve.unit_placed(t.main)
 	await t.runner.simulate_frames(20)
+	if seat == "G":   # the guest names its unit, the host makes it arrive
+		assert_array(Reserve.guest_named(t)).is_equal([second.unit_id])
+		Reserve.host_takes(t, second)
 	assert_bool(SoloController.unit_in_reserve(second)).override_failure_message("still in reserve").is_false()
 
 
