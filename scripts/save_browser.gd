@@ -61,7 +61,7 @@ func open(host: Node, dir := "") -> void:
 	header.get_child(1).reparent(head)   # the eyebrow
 	body.get_child(1).reparent(head)   # the title
 	var scroll := ScrollContainer.new()
-	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	HouseStyle.scroll_down(scroll)
 	scroll.size_flags_vertical = SIZE_EXPAND_FILL
 	scroll.follow_focus = true
 	body.add_child(scroll)

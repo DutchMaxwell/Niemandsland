@@ -24,6 +24,11 @@ static func sort_table(main: Node) -> void:
 	main._do_sort_table()
 
 
+## The throws the dice window lists.
+static func dice_log_lines(main: Node) -> int:
+	return main._dice_log_vbox.get_children().filter(func(line: Node) -> bool: return not line.is_queued_for_deletion()).size()
+
+
 static func match_is_over(main: Node) -> bool:
 	return main._solo_game_finished
 
@@ -136,9 +141,11 @@ static func remote_clear_on(main: Node, count := -1, net: Node = null) -> void:
 
 
 ## The host's table arriving at a guest: `replaced` as after the host's load, else as on its join or rejoin.
-## `count` is the host's; negative sends no number. `room` is the identity of the room it is sent from.
-static func receive_table(main: Node, replaced: bool, count := -1, room := ROOM) -> void:
+## `count` is the host's; negative sends no number. `room` is the identity of the room it is sent from. `roll_off` = its finished roll-off.
+static func receive_table(main: Node, replaced: bool, count := -1, room := ROOM, roll_off := {}) -> void:
 	var state := {"_host_version": main.network_manager.get_game_version(), "table": {}}
+	if not roll_off.is_empty():
+		state["roll_off"] = roll_off
 	if replaced:
 		state["table_replaced"] = true
 	if count >= 0:
