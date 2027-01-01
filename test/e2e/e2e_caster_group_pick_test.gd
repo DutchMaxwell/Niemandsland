@@ -9,6 +9,7 @@ const EPOCH := 246
 const SAVE := "user://caster_group_choice_midcast_test.save"
 const INCH := 0.0254
 const BLADE := {"name": "Blade", "range_in": 0, "attacks": 1, "count": 1, "rules": []}
+const ReplacedTable := preload("res://test/support/replaced_table_facade.gd")
 
 var _t: SkirmishTable
 var _seen_titles: Array = []
@@ -765,6 +766,51 @@ func test_sort_table_closes_the_pick() -> void:
 	await _look()
 	assert_bool(CasterGroupPick.picking == null).override_failure_message(
 		"Sort Table closes the pick").is_true()
+
+
+## Sort Table before the next look: an immediate confirm writes nothing on the reset unit.
+func test_confirm_right_after_sort_table_writes_nothing() -> void:
+	_t = await SkirmishTable.boot(self, "H")
+	_t.need_epoch(EPOCH)
+	var group := _cult()
+	await _deploy()
+	_select(group)
+	CasterGroupPick.begin(_t.main, group)
+	CasterGroupPick.preview_model = 2
+	assert_bool(CasterGroupPick.picking == group).is_true()
+	_t.main._do_sort_table()
+	CasterGroupPick.confirm(_t.main)
+	assert_bool(group.unit_properties.has("caster_pick")).override_failure_message(
+		"Sort Table drops the open answer before the next look").is_false()
+	assert_bool(CasterGroupPick.picking == null).override_failure_message(
+		"the confirmation ends the preview").is_true()
+	assert_bool(_t.lines.any(func(l: String) -> bool: return l.contains("is the caster"))).override_failure_message(
+		"no caster line is logged: %s" % [_t.lines]).is_false()
+
+
+## A guest table whose host paused or whose room ended takes no confirmation, even before the next look.
+func test_confirm_is_refused_when_the_host_is_gone(how: String, test_parameters := [["host_pauses"], ["server_gone"]]) -> void:
+	_t = await SkirmishTable.boot(self, "H")
+	_t.need_epoch(EPOCH)
+	var group := _cult()
+	await _deploy()
+	_t.main.network_manager.is_host = false
+	_t.main.network_manager.table_number.take_over(["room", 1])
+	_select(group)
+	CasterGroupPick.begin(_t.main, group)
+	assert_bool(CasterGroupPick.picking == group).override_failure_message("the pick opens on the guest table").is_true()
+	CasterGroupPick.preview_model = 2
+	if how == "host_pauses":
+		ReplacedTable.host_pauses(_t.main)
+	else:
+		ReplacedTable.server_gone(_t.main)
+	CasterGroupPick.confirm(_t.main)
+	assert_bool(group.unit_properties.has("caster_pick")).override_failure_message(
+		"no caster is written on a table that is only to look at").is_false()
+	assert_bool(CasterGroupPick.picking == null).override_failure_message(
+		"the confirmation ends the preview on a closed table").is_true()
+	assert_bool(_t.lines.any(func(l: String) -> bool: return l.contains("is the caster"))).override_failure_message(
+		"no caster line is logged: %s" % [_t.lines]).is_false()
 
 
 ## A fallen model under the preview clears only the mark; the choice stays open while two models live.
