@@ -94,11 +94,13 @@ var _next_net_id: int = 7400
 func before_test() -> void:
 	E2EBoot.arm_harness_mode()
 	_root_before = E2EBoot.root_children(get_tree())
+	_reset_cursor()
 	ActionReservation.reset()
 	SoloController.mission_reset("end", {})
 
 
 func after_test() -> void:
+	_reset_cursor()
 	for t in _tables:
 		if is_instance_valid(t["net"]):
 			t["net"].connected = false
@@ -218,11 +220,41 @@ func _is_previewed(om: Node, piece: Node3D) -> bool:
 	return (rest[0] as Vector3).distance_to(live_pos) > 0.0005 or absf(angle_difference(float(rest[1]), live_rot)) > 0.0005
 
 
-func _wait_until(runner: GdUnitSceneRunner, done: Callable, max_frames: int = 120) -> void:
-	for _i in range(max_frames):
+func _reset_cursor() -> void:
+	var move := InputEventMouseMotion.new()
+	move.position = Vector2.ZERO
+	move.global_position = Vector2.ZERO
+	Input.parse_input_event(move)
+	Input.flush_buffered_events()
+
+
+func _guest_camera(main: Node) -> Camera3D:
+	var cam: Camera3D = main.get_node_or_null("CameraPivot/Camera3D") as Camera3D
+	if cam == null:
+		cam = main.get_viewport().get_camera_3d()
+	cam.make_current()
+	return cam
+
+
+func _aim_cursor(main: Node, world_pos: Vector3) -> Camera3D:
+	var cam := _guest_camera(main)
+	var vp: Viewport = main.get_viewport()
+	var at: Vector2 = cam.unproject_position(world_pos)
+	var move := InputEventMouseMotion.new()
+	move.position = vp.get_screen_transform() * at
+	move.global_position = move.position
+	Input.parse_input_event(move)
+	Input.flush_buffered_events()
+	E2EBoot.motion_canvas(vp, at)
+	return cam
+
+
+func _wait_until(runner: GdUnitSceneRunner, done: Callable, timeout_s: float = 5.0) -> void:
+	var deadline := Time.get_ticks_msec() + int(timeout_s * 1000.0)
+	while Time.get_ticks_msec() < deadline:
 		if done.call():
 			return
-		await runner.simulate_frames(1, 16)
+		await runner.simulate_frames(1)
 
 
 ## 1. read_at_rest reads both resting position and resting facing for remotely previewed pieces,
@@ -263,9 +295,7 @@ func test_turn_before_move_notes_original_facing_and_restores_on_link_loss() -> 
 	var htray := _spawn_regiment(hmain, 2, "TurnFirstBlock", block_pos, tray_nid)
 	var gtray := _spawn_regiment(gmain, 2, "TurnFirstBlock", block_pos, tray_nid)
 
-	var gcam: Camera3D = gmain.get_viewport().get_camera_3d()
-	gcam.make_current()
-	E2EBoot.motion_canvas(gmain.get_viewport(), gcam.unproject_position(block_pos + Vector3(0.25, 0.0, 0.0)))
+	var gcam := _aim_cursor(gmain, block_pos + Vector3(0.25, 0.0, 0.0))
 	gmain.object_manager.select_objects([gtray])
 	gmain.object_manager.call("_start_dragging", gcam.unproject_position(gtray.global_position))
 	var key := InputEventKey.new()
@@ -308,12 +338,10 @@ func test_standalone_turn_preview_clears_on_release_and_restores_on_link_loss() 
 	_next_net_id += 1
 	var htray := _spawn_regiment(hmain, 2, "StandaloneTurn", block_pos, tray_nid)
 	var gtray := _spawn_regiment(gmain, 2, "StandaloneTurn", block_pos, tray_nid)
-	var gcam: Camera3D = gmain.get_viewport().get_camera_3d()
-	gcam.make_current()
+	var gcam := _aim_cursor(gmain, block_pos + Vector3(0.25, 0.0, 0.0))
 	gmain.object_manager.select_objects([gtray])
 
 	# (a) Hold R -> preview noted -> release R -> accepted turn clears preview and keeps new angle.
-	E2EBoot.motion_canvas(gmain.get_viewport(), gcam.unproject_position(block_pos + Vector3(0.25, 0.0, 0.0)))
 	var key := InputEventKey.new()
 	key.physical_keycode = KEY_R
 	key.keycode = KEY_R
@@ -381,8 +409,7 @@ func test_host_accepted_move_and_turn_survives_guest_disconnect() -> void:
 	#     Place-only move must NOT confirm the guest's preview angle.
 	var grun: GdUnitSceneRunner = room["grun"]
 	var gtray: RegimentTray = gmain.object_manager.find_by_network_id(tray_nid)
-	var gcam: Camera3D = gmain.get_viewport().get_camera_3d()
-	gcam.make_current()
+	_aim_cursor(gmain, host_pos + Vector3(-0.35, 0.0, -0.25))
 	gmain.object_manager.select_objects([gtray])
 	var rkey := InputEventKey.new()
 	rkey.physical_keycode = KEY_R
@@ -463,17 +490,15 @@ func test_shift_r_during_drag_keeps_preview_until_release_and_restores_on_discon
 	var htray := _spawn_regiment(hmain, 2, "ShiftRBlock", orig_pos, tray_nid)
 	var gtray := _spawn_regiment(gmain, 2, "ShiftRBlock", orig_pos, tray_nid)
 
-	var gcam: Camera3D = gmain.get_viewport().get_camera_3d()
-	gcam.make_current()
+	var moved_pos := orig_pos + Vector3(0.14, 0.0, -0.06)
+	var gcam := _aim_cursor(gmain, moved_pos + Vector3(0.25, 0.0, 0.0))
 	gmain.object_manager.select_objects([gtray])
 	gmain.object_manager.call("_start_dragging", gcam.unproject_position(gtray.global_position))
-	var moved_pos := orig_pos + Vector3(0.14, 0.0, -0.06)
 	gtray.global_position = moved_pos
 	gnet.broadcast_move_preview_batch([tray_nid, moved_pos.x, moved_pos.y, moved_pos.z])
 	assert_bool(_is_previewed(hmain.object_manager, htray)).is_true()
 
 	# Hold Shift+R and aim sideways until the 100 ms group broadcast fires.
-	E2EBoot.motion_canvas(gmain.get_viewport(), gcam.unproject_position(moved_pos + Vector3(0.25, 0.0, 0.0)))
 	var key := InputEventKey.new()
 	key.physical_keycode = KEY_R
 	key.keycode = KEY_R
@@ -572,9 +597,7 @@ func test_lock_while_r_held_expires_remote_preview_after_lease() -> void:
 	hnode.rotation.y = 0.0
 	gnode.rotation.y = 0.0
 
-	var gcam: Camera3D = gmain.get_viewport().get_camera_3d()
-	gcam.make_current()
-	E2EBoot.motion_canvas(gmain.get_viewport(), gcam.unproject_position(spot + Vector3(0.25, 0.0, 0.0)))
+	_aim_cursor(gmain, spot + Vector3(0.25, 0.0, 0.0))
 	gmain.object_manager.select_objects([gnode])
 	var key := InputEventKey.new()
 	key.physical_keycode = KEY_R
@@ -652,9 +675,7 @@ func test_rejoin_under_new_peer_before_old_disconnect_expires_old_preview() -> v
 	var htray := _spawn_regiment(hmain, 2, "RejoinTurn", orig_pos, tray_nid)
 	var gtray := _spawn_regiment(gmain, 2, "RejoinTurn", orig_pos, tray_nid)
 
-	var gcam: Camera3D = gmain.get_viewport().get_camera_3d()
-	gcam.make_current()
-	E2EBoot.motion_canvas(gmain.get_viewport(), gcam.unproject_position(orig_pos + Vector3(0.25, 0.0, 0.0)))
+	_aim_cursor(gmain, orig_pos + Vector3(0.25, 0.0, 0.0))
 	gmain.object_manager.select_objects([gtray])
 	var key := InputEventKey.new()
 	key.physical_keycode = KEY_R
@@ -693,8 +714,7 @@ func test_piece_held_completely_still_for_ten_seconds_stays_held() -> void:
 	var htray := _spawn_regiment(hmain, 2, "StillHoldBlock", orig_pos, tray_nid)
 	var gtray := _spawn_regiment(gmain, 2, "StillHoldBlock", orig_pos, tray_nid)
 
-	var gcam: Camera3D = gmain.get_viewport().get_camera_3d()
-	gcam.make_current()
+	var gcam := _guest_camera(gmain)
 	gmain.object_manager.select_objects([gtray])
 	gmain.object_manager.call("_start_dragging", gcam.unproject_position(gtray.global_position))
 	var held_pos := orig_pos + Vector3(0.12, 0.0, -0.05)
@@ -750,8 +770,7 @@ func test_guest_behind_five_second_table_build_drops_stale_and_keeps_live_hold()
 	htray.rotation.y = 0.0
 
 	# (b) Guest holds the piece continuously across a 5 s build -> fresh 1 s keepalives survive.
-	var gcam: Camera3D = gmain.get_viewport().get_camera_3d()
-	gcam.make_current()
+	var gcam := _guest_camera(gmain)
 	gmain.object_manager.select_objects([gtray])
 	gmain.object_manager.call("_start_dragging", gcam.unproject_position(gtray.global_position))
 	var held_pos := orig_pos + Vector3(-0.10, 0.0, 0.05)
@@ -788,11 +807,9 @@ func test_completed_regiment_drop_with_turn_behind_five_second_build_keeps_facin
 	var gtray := _spawn_regiment(gmain, 2, "DropBehindBuild", orig_pos, tray_nid)
 
 	hnet.armies_on_their_way[2] = 42
-	var gcam: Camera3D = gmain.get_viewport().get_camera_3d()
-	gcam.make_current()
+	var gcam := _aim_cursor(gmain, orig_pos + Vector3(0.25, 0.0, 0.0))
 	gmain.object_manager.select_objects([gtray])
 	gmain.object_manager.call("_start_dragging", gcam.unproject_position(gtray.global_position))
-	E2EBoot.motion_canvas(gmain.get_viewport(), gcam.unproject_position(orig_pos + Vector3(0.25, 0.0, 0.0)))
 	var key := InputEventKey.new()
 	key.physical_keycode = KEY_R
 	key.keycode = KEY_R
@@ -832,13 +849,11 @@ func test_dropping_every_preview_still_lands_identical_tables() -> void:
 	_next_net_id += 1
 	var htray := _spawn_regiment(hmain, 2, "NoPreviewBlock", orig_pos, tray_nid)
 	var gtray := _spawn_regiment(gmain, 2, "NoPreviewBlock", orig_pos, tray_nid)
-	var gcam: Camera3D = gmain.get_viewport().get_camera_3d()
-	gcam.make_current()
+	var gcam := _aim_cursor(gmain, orig_pos + Vector3(0.25, 0.0, 0.0))
 
 	# (a) Drop with a turn (moved).
 	gmain.object_manager.select_objects([gtray])
 	gmain.object_manager.call("_start_dragging", gcam.unproject_position(gtray.global_position))
-	E2EBoot.motion_canvas(gmain.get_viewport(), gcam.unproject_position(orig_pos + Vector3(0.25, 0.0, 0.0)))
 	var key := InputEventKey.new()
 	key.physical_keycode = KEY_R
 	key.keycode = KEY_R
@@ -856,10 +871,10 @@ func test_dropping_every_preview_still_lands_identical_tables() -> void:
 	assert_float(absf(htray.rotation.y)).is_greater(0.5)
 
 	# (b) Click-drag with a turn in place (unmoved drop).
+	_aim_cursor(gmain, land_pos + Vector3(0.0, 0.0, -0.25))
 	gmain.object_manager.select_objects([gtray])
 	gmain.object_manager.call("_start_dragging", gcam.unproject_position(gtray.global_position))
 	var prev_rot := gtray.rotation.y
-	E2EBoot.motion_canvas(gmain.get_viewport(), gcam.unproject_position(land_pos + Vector3(0.0, 0.0, -0.25)))
 	key.pressed = true
 	gmain.object_manager.call("_unhandled_input", key)
 	await _wait_until(grun, func() -> bool: return absf(angle_difference(gtray.rotation.y, prev_rot)) > 0.3)
@@ -888,7 +903,7 @@ func test_dropping_every_preview_still_lands_identical_tables() -> void:
 			nd.reparent(pair_node[2].object_manager)
 		nd.global_position = pair_node[3]
 		nd.rotation.y = 0.0
-	E2EBoot.motion_canvas(gmain.get_viewport(), gcam.unproject_position(p1 + Vector3(0.25, 0.0, 0.0)))
+	_aim_cursor(gmain, p1 + Vector3(0.25, 0.0, 0.0))
 	gmain.object_manager.select_objects([gm1])
 	key.pressed = true
 	gmain.object_manager.call("_unhandled_input", key)
@@ -1019,8 +1034,7 @@ func test_row_arrange_never_confirms_guest_preview_angle_on_host_or_watcher() ->
 		nd.rotation.y = 0.0
 
 	# Guest holds R on hm1 until both host and watcher see the live preview angle.
-	var gcam: Camera3D = gmain.get_viewport().get_camera_3d()
-	gcam.make_current()
+	_aim_cursor(gmain, p1 + Vector3(0.25, 0.0, 0.0))
 	gmain.object_manager.select_objects([gm1])
 	var rkey := InputEventKey.new()
 	rkey.physical_keycode = KEY_R
@@ -1076,8 +1090,7 @@ func test_row_arrange_while_r_held_ends_turn_so_lock_keeps_both_tables_aligned()
 		nd.global_position = entry[3]
 		nd.rotation.y = 0.0
 
-	var gcam: Camera3D = gmain.get_viewport().get_camera_3d()
-	gcam.make_current()
+	_aim_cursor(gmain, p1 + Vector3(0.25, 0.0, 0.0))
 	gmain.object_manager.select_objects([gm1, gm2])
 	var rkey := InputEventKey.new()
 	rkey.physical_keycode = KEY_R
@@ -1130,8 +1143,7 @@ func test_two_hands_on_one_block_host_lock_restores_resting_facing_not_guest_pre
 	var gtray := _spawn_regiment(gmain, 1, "TwoHandsBlock", orig_pos, tray_nid)
 
 	# Guest aims with R until host sees the preview angle.
-	var gcam: Camera3D = gmain.get_viewport().get_camera_3d()
-	gcam.make_current()
+	_aim_cursor(gmain, orig_pos + Vector3(0.25, 0.0, 0.0))
 	gmain.object_manager.select_objects([gtray])
 	var rkey := InputEventKey.new()
 	rkey.physical_keycode = KEY_R
@@ -1184,8 +1196,7 @@ func test_ordinary_drop_and_undo_while_aiming_keep_host_and_guest_agreed() -> vo
 		nd.rotation.y = 0.0
 
 	# Ordinary drag from A to B lands both place and facing on both tables.
-	var gcam: Camera3D = gmain.get_viewport().get_camera_3d()
-	gcam.make_current()
+	var gcam := _aim_cursor(gmain, pos_b + Vector3(0.0, 0.0, -0.35))
 	gmain.object_manager.select_objects([gm1])
 	gmain.object_manager.call("_start_dragging", gcam.unproject_position(pos_a))
 	gmain.object_manager.call("_update_drag", gcam.unproject_position(pos_b))
@@ -1260,8 +1271,7 @@ func test_revoking_free_move_after_host_row_arrange_keeps_guest_on_new_row() -> 
 		nd.global_position = entry[3]
 		nd.rotation.y = 0.0
 
-	var gcam: Camera3D = gmain.get_viewport().get_camera_3d()
-	gcam.make_current()
+	_aim_cursor(gmain, p1 + Vector3(0.25, 0.0, 0.0))
 	gmain.object_manager.select_objects([gm1])
 	var rkey := InputEventKey.new()
 	rkey.physical_keycode = KEY_R
@@ -1323,8 +1333,7 @@ func test_sync_regiment_pose_records_accepted_facing_on_third_table_across_guest
 		m.opr_army_manager.game_units[uid] = gu
 		m.opr_army_manager.regiments[uid] = reg
 
-	var gcam: Camera3D = gmain.get_viewport().get_camera_3d()
-	gcam.make_current()
+	_aim_cursor(gmain, orig_pos + Vector3(0.25, 0.0, 0.0))
 	gmain.object_manager.select_objects([gtray])
 	var rkey := InputEventKey.new()
 	rkey.physical_keycode = KEY_R
@@ -1391,8 +1400,7 @@ func test_held_turn_continuing_after_host_move_ends_at_new_place_on_all_three_ta
 		nd.global_position = entry[3]
 		nd.rotation.y = 0.0
 
-	var gcam: Camera3D = gmain.get_viewport().get_camera_3d()
-	gcam.make_current()
+	var gcam := _aim_cursor(gmain, p1 + Vector3(-0.35, 0.0, -0.25))
 	gmain.object_manager.select_objects([gm1])
 	var rkey := InputEventKey.new()
 	rkey.physical_keycode = KEY_R
@@ -1460,8 +1468,7 @@ func test_plain_r_release_after_late_keepalive_preview_restores_host_to_arranged
 		nd.global_position = entry[3]
 		nd.rotation.y = 0.0
 
-	var gcam: Camera3D = gmain.get_viewport().get_camera_3d()
-	gcam.make_current()
+	var gcam := _aim_cursor(gmain, p1 + Vector3(-0.35, 0.0, -0.25))
 	gmain.object_manager.select_objects([gm1])
 	var rkey := InputEventKey.new()
 	rkey.physical_keycode = KEY_R
@@ -1537,8 +1544,7 @@ func test_accepted_centre_with_null_angle_restores_remembered_facing_on_preview_
 		nd.global_position = orig_pos
 		nd.rotation.y = orig_rot
 
-	var gcam: Camera3D = gmain.get_viewport().get_camera_3d()
-	gcam.make_current()
+	_aim_cursor(gmain, orig_pos + Vector3(-0.35, 0.0, -0.25))
 	gmain.object_manager.select_objects([gm1])
 	var rkey := InputEventKey.new()
 	rkey.physical_keycode = KEY_R
@@ -1584,8 +1590,7 @@ func test_mid_drag_turn_preview_does_not_erase_pickup_rest_pose_on_disconnect() 
 		nd.global_position = pickup
 		nd.rotation.y = 0.0
 
-	var gcam: Camera3D = gmain.get_viewport().get_camera_3d()
-	gcam.make_current()
+	var gcam := _aim_cursor(gmain, Vector3(0.24, 0.0, -0.10) + Vector3(-0.35, 0.0, -0.25))
 	gmain.object_manager.select_objects([gm1])
 	var start_px := gcam.unproject_position(pickup)
 	gmain.object_manager.call("_start_dragging", start_px)

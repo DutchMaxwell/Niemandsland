@@ -11,6 +11,7 @@ var _t: SkirmishTable
 
 
 func after_test() -> void:
+	CasterGroupPick.finish(null)
 	if _t != null:
 		_t.teardown()
 	_t = null
@@ -111,6 +112,40 @@ func test_an_unlocked_group_without_an_activation_names_nobody_and_draws_every_l
 		"the card's range is drawn around every living model").is_equal([first, second])
 	assert_bool(_t.main.solo_controller.spell_candidates(group, _spell(), 1, 2).has(foe)).override_failure_message(
 		"any living model may still become the caster, so model 2 reaches the foe").is_true()
+
+
+func test_the_card_line_follows_the_session_caster_and_names_nobody_before_start() -> void:
+	_t = await SkirmishTable.boot(self, "H")
+	_t.need_epoch(EPOCH)
+	_t.unit("gf", 2, "Foe", 1, 1, 28.0, 0.0, BLADE)
+	var group := _group()
+	assert_str(CasterGroupPick.card_line(group)).override_failure_message(
+		"without a stored choice or open activation the card names nobody").is_equal("")
+	assert_int(CasterGroupPick.shown_model(group)).override_failure_message(
+		"without a named caster the shown index is empty").is_equal(-1)
+	assert_bool(await _t.start(group)).override_failure_message("the group's activation opens").is_true()
+	assert_str(CasterGroupPick.card_line(group)).override_failure_message(
+		"the open activation's caster is shown as suggested").is_equal("Caster: model 2 (suggested)")
+	assert_int(CasterGroupPick.shown_model(group)).override_failure_message(
+		"the shown index is the session caster's durable index").is_equal(1)
+	assert_bool(group.unit_properties.has("caster_pick")).override_failure_message(
+		"showing the caster stores nothing").is_false()
+	group.unit_properties["caster_pick"] = [0, false]
+	assert_str(CasterGroupPick.card_line(group)).override_failure_message(
+		"a stored choice drops the suggested suffix").is_equal("Caster: model 1")
+	assert_int(CasterGroupPick.shown_model(group)).override_failure_message(
+		"the shown index follows the stored choice").is_equal(0)
+	group.unit_properties["caster_pick"] = [0, true]
+	assert_str(CasterGroupPick.card_line(group)).override_failure_message(
+		"a locked caster says so").is_equal("Caster: model 1 (locked)")
+	CasterGroupPick.picking = group
+	CasterGroupPick.preview_model = 1
+	assert_str(CasterGroupPick.card_line(group)).override_failure_message(
+		"a preview names the model under the pointer").is_equal("Caster: model 2 (preview)")
+	assert_int(CasterGroupPick.shown_model(group)).override_failure_message(
+		"the arrow reads no model while the owner is choosing").is_equal(-1)
+	CasterGroupPick.finish(null)
+	await _t.end(group)
 
 
 func test_the_marker_moves_when_the_locked_model_falls_and_returns_when_it_stands() -> void:

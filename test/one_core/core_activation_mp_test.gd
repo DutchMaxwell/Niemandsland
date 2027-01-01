@@ -8,6 +8,7 @@ const SlicePin := preload("res://test/one_core/slice_pin.gd")
 const ParityTable := preload("res://test/parity/parity_table.gd")
 const E2EBoot := preload("res://test/e2e/e2e_boot.gd")
 const RulesRoomFacade := preload("res://test/support/rules_room_facade.gd")
+const OnlineFacade := preload("res://test/support/coop_online_r1_facade.gd")
 
 
 ## The REAL NetworkManager with its transport swapped out: `send_command` records instead of sending, so a
@@ -370,13 +371,14 @@ func test_a_planted_wound_sends_one_mismatch_to_the_sender() -> void:
 	assert_int(m.wounds_current).override_failure_message("the receiver touched its own state").is_equal(0)
 
 
-## A one-model AoF:R regiment on `am` at `yaw_deg`: its model sits on the tray origin, so a yaw change leaves its
+## An AoF:R regiment on `am` at `yaw_deg`. With one model it sits on the tray origin, so a yaw change leaves its
 ## position where it was and only the row's facing field separates the two tables.
-func _one_model_regiment(am: OPRArmyManager, uname: String, yaw_deg: float) -> Regiment:
+func _one_model_regiment(am: OPRArmyManager, uname: String, yaw_deg: float, models := 1) -> Regiment:
 	var gu := ParityTable._make_unit(_main, {"game_system": "aofr", "faction_folder": "vampiric_undead", "defense": 5,
-		"tough": 1, "z_step_in": 1.0, "player": 1, "name": uname, "quality": 5, "models": 1, "x_in": 0.0, "rules": []}, {})
+		"tough": 1, "z_step_in": 1.0, "player": 1, "name": uname, "quality": 5, "models": models, "x_in": 0.0, "rules": []}, {})
 	gu.unit_properties.merge({"regiment_mode": true, "base_width_mm": 25, "base_depth_mm": 25}, true)
 	for i in gu.models.size():
+		(gu.models[i] as ModelInstance).model_index = i
 		(gu.models[i] as ModelInstance).node.set_meta("network_id", 9100 + i)
 	var reg: Regiment = am.form_regiment(gu)
 	reg.tray.rotation.y = deg_to_rad(yaw_deg)
@@ -413,6 +415,42 @@ func test_a_tray_yaw_mismatch_is_reported_and_the_pose_resend_heals_the_other_ta
 	assert_str(CoreActivation.digest([twin.game_unit])).override_failure_message("the pose resend did not heal the table") \
 		.is_equal(host_digest)
 	assert_array(CoreActivation.rows([twin.game_unit])).is_equal(CoreActivation.rows([host.game_unit]))
+
+
+## The other table never heard of the losses. At the table of the loss the survivors keep their places; the one that is told closes
+## the ranks, so the repair has to bring the places too. Without them the last rank stood half a file apart, and it said so.
+## Two of ten thin the last rank, seven take a whole rank away: the front edge and the turn agree as well.
+func test_a_block_that_lost_models_stands_the_same_after_the_repair(lost: int, test_parameters := [[2], [7]]) -> void:
+	_room()
+	var host := _one_model_regiment(_main.opr_army_manager, "Host Block", 20.0, 10)
+	var peer: OPRArmyManager = auto_free(OPRArmyManager.new())
+	peer.object_manager = _main.opr_army_manager.object_manager
+	var twin := _one_model_regiment(peer, "Guest Block", 20.0, 10)
+	var id: String = host.game_unit.unit_id
+	_main.opr_army_manager.game_units.erase(twin.game_unit.unit_id)
+	peer.regiments.erase(twin.game_unit.unit_id)
+	twin.game_unit.unit_id = id
+	peer.regiments[id] = twin
+	peer.game_units[id] = twin.game_unit
+	assert_array(CoreActivation.rows([twin.game_unit])).is_equal(CoreActivation.rows([host.game_unit]))
+	_main.opr_army_manager.apply_regiment_wounds(host, lost, null, false, true, true)
+	assert_int(host.game_unit.get_alive_count()).is_equal(10 - lost)
+	CoreActivation._announced[id] = 1
+	_net.wire.clear()
+	CoreActivation.on_mismatch(_main, {"unit": id, "units": [id], "round": 1, "theirs": "x", "ours": "y",
+		"rows": CoreActivation.rows([twin.game_unit]), "retry": 0}, SENDER_PEER)
+	var peer_net: WireNet = auto_free(WireNet.new())
+	peer_net.army_manager = peer
+	for f: Dictionary in _net.wire:
+		if str(f["t"]) == "rpc" and str(f["p"]["m"]) in ["sync_model_wounds", "sync_regiment_pose"]:
+			peer_net.callv(str(f["p"]["m"]), f["p"]["a"])
+	assert_int(twin.game_unit.get_alive_count()).override_failure_message("the losses did not arrive").is_equal(10 - lost)
+	assert_array(CoreActivation.rows([twin.game_unit])).override_failure_message("the tables still disagree\nhere  %s\nthere %s" % [
+		CoreActivation.rows([host.game_unit]), CoreActivation.rows([twin.game_unit])]).is_equal(CoreActivation.rows([host.game_unit]))
+	var here: Dictionary = host.tray.core_pose()
+	var there: Dictionary = twin.tray.core_pose()
+	assert_vector(there["anchor"]).is_equal_approx(here["anchor"], Vector3.ONE * 0.001)
+	assert_float(there["facing"]).is_equal_approx(here["facing"], 0.0001)
 
 
 ## The lead's rounding case: X at 100.4999 mm on one table and 100.5001 mm on the other rounds to 100 and 101, so the
@@ -514,6 +552,38 @@ func test_the_winner_pushes_a_moved_model_shaken_and_the_activation_flag_as_a_co
 		"p": {"unit": u.unit_id, "activated": true, "activation_round": u.activation_round, "round": 1}})
 	var p := n.global_position
 	assert_array(_net.wire[2]["p"]["a"][0]).is_equal([n.get_meta("network_id"), p.x, p.y, p.z])
+
+
+## The marker of a fight got lost on the way, or the one that took it away: the other table says so, the marker alone is sent again,
+## and with it the tables agree. Until now no table compared Fatigued, and the unit struck with other numbers at each of them.
+func test_a_lost_fatigued_marker_is_seen_and_sent_again(fatigued: bool, test_parameters := [[true], [false]]) -> void:
+	var u: GameUnit = await _announced_activation()
+	u.is_fatigued = fatigued
+	var check := _check_of([u])
+	u.is_fatigued = not fatigued   # as the other table has it
+	_receive(check)
+	var notes := _frames("activation_mismatch")
+	assert_int(notes.size()).override_failure_message("the other table did not notice").is_equal(1)
+	if notes.is_empty():
+		return
+	var notice: Dictionary = notes[0]["p"].duplicate(true)
+	u.is_fatigued = fatigued
+	_net.wire.clear()
+	RoundHarness.network_command(_main, "activation_mismatch", notice, SENDER_PEER)
+	assert_array(_names()).contains_exactly(["sync_unit_marker", "sync_log_event", "activation_check"])
+	if _names().size() != 3:
+		return
+	var marker: Array = _net.wire[0]["p"]["a"]
+	assert_array(marker.slice(0, 3)).is_equal([u.unit_id, "FatiguedMarker", fatigued])
+	var again: Dictionary = _net.wire[2]["p"].duplicate(true)
+	u.is_fatigued = not fatigued
+	_net.army_manager = _main.opr_army_manager
+	OnlineFacade.wire_net_signals(_main, _net)
+	_net.callv("sync_unit_marker", marker)
+	var ok_before := CoreActivation.checks_ok
+	_receive(again)
+	assert_int(CoreActivation.checks_ok).override_failure_message("the tables still disagree").is_equal(ok_before + 1)
+	assert_bool(u.is_fatigued).is_equal(fatigued)
 
 
 ## The lines of a repair in this table's log.

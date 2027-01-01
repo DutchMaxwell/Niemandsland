@@ -34,6 +34,9 @@ signal box_selection_finished(added: Array)
 ## commit_rotation_capture, so this is the single seam (tutorial / future replay),
 ## mirroring what selection_dropped is for moves.
 signal rotation_committed(objects: Array[Node3D])
+## How the last turn was made.
+enum Turn { AIM, GROUP, SNAP }
+var last_turn := Turn.AIM
 ## Emitted (throttled) during a STRICT movement-budget-capped model drag: the consumed arc,
 ## the model's max legal band (both inches), and whether the brush has run dry (at the cap).
 ## The HUD shows "X.X/Y.Y″" and a dry colour; not emitted for free (Casual) or non-model drags.
@@ -802,8 +805,18 @@ func _try_select_at_mouse(screen_pos: Vector2, alt_pressed: bool = false) -> voi
 var host_free_move: bool = false:
 	set(value):
 		host_free_move = value
-		if not value and (_drag_start_positions.keys() + _rotation_capture.keys()).any(func(o): return is_instance_valid(o) and _foreign_owner_slot(o) > 0):
-			put_down(true)
+		if not value:
+			drop_foreign_hand()
+
+
+## Put back any held drag or turn that now includes a piece this table may no longer move.
+func drop_foreign_hand(told := false) -> void:
+	var bad_drag := _drag_start_positions.keys().any(func(o):
+		return is_instance_valid(o) and _foreign_owner_slot(o) > 0 and not CoreActivation.push_handle(_drag_unit_of(o)))
+	var bad_turn := _rotation_capture.keys().any(func(o):
+		return is_instance_valid(o) and _foreign_owner_slot(o) > 0)
+	if bad_drag or bad_turn:
+		put_down(true, told)
 
 
 ## Whose unit or model this is; 0 when nobody owns it.
@@ -838,7 +851,7 @@ func _foreign_owner_slot(obj: Object) -> int:
 	# may always adjust the AI's models (this is also the future co-op path: the AI army has no peer).
 	# #196: unless a connected human actually SITS on that slot — then the designation is void
 	# and the ownership lock protects the human like any other player.
-	var main_node := get_node_or_null("/root/Main")
+	var main_node := get_parent() if get_parent() != null and get_parent().has_method("coop_may_drag_foreign_unit") else get_node_or_null("/root/Main")
 	if main_node != null and main_node.get("solo_ai_slots") is Dictionary \
 			and (main_node.get("solo_ai_slots") as Dictionary).has(owner) \
 			and not _network_manager.slot_has_human_peer(owner):
@@ -848,6 +861,10 @@ func _foreign_owner_slot(obj: Object) -> int:
 	# (re)connect): NEVER lock a player out of their own army because the slot hasn't landed.
 	if my_slot <= 0:
 		return 0
+	if owner != my_slot and main_node != null and main_node.has_method("coop_may_drag_foreign_unit"):
+		var unit: GameUnit = obj as GameUnit if obj is GameUnit else _drag_unit_of(obj as Node3D)
+		if bool(main_node.coop_may_drag_foreign_unit(owner, unit)):
+			return 0
 	return owner if owner != my_slot else 0
 
 
@@ -871,6 +888,13 @@ func _activation_owner_refused(obj: Object) -> bool:
 
 func guest_terrain_editor() -> bool:
 	return _network_manager != null and _network_manager.follows_a_host()
+
+
+## Whether a press on the table acts on the table now: not in the map editor, not in photo view, not while another
+## player is still joining.
+func takes_table_input() -> bool:
+	return selection_enabled and not _photo \
+			and not (_network_manager != null and _network_manager.is_any_remote_peer_busy())
 
 
 func _guest_terrain(obj: Node3D) -> bool:
@@ -1064,17 +1088,28 @@ func land_held_turn() -> void:
 ## Afterwards no frame and no released key moves a figure.
 func put_down(back := false, told := false) -> void:
 	if back:
+		var turned_back: Array = []
+		var moved_back: Array = []
 		for obj in _rotation_capture:
 			if is_instance_valid(obj):
 				obj.rotation.y = _rotation_capture[obj]
 				obj.global_position = _rotation_capture_pos.get(obj, obj.global_position)
 				if obj is RegimentTray and not obj.path_preview.is_empty():
 					CoreActivation.preview_block(get_parent(), obj)
+				if told and obj.has_meta("network_id"):
+					var nid := int(obj.get_meta("network_id"))
+					turned_back.append_array([nid, obj.rotation.y])
+					if _turned_around.has(obj):
+						moved_back.append_array([nid, obj.global_position.x, obj.global_position.y, obj.global_position.z])
 		_rotation_capture_pos.clear()
-		if told:
-			_send_turned()
+		_turned_around.clear()
 		_forget_held_turn()
 		_cancel_drag(told, true)
+		if told and _is_networked():
+			if not moved_back.is_empty():
+				_network_manager.broadcast_move_batch(moved_back)
+			if not turned_back.is_empty():
+				_network_manager.broadcast_rotation_batch(turned_back)
 		end_held_input()
 	elif turn_is_held():
 		commit_rotation_capture()
@@ -1998,7 +2033,7 @@ func _finish_drop(moves: Array) -> void:
 ## first blocked unit (toast and log line); nothing was lifted, so nothing is restored or broadcast. Step 65 reuses it.
 ## `from_click`: the gate of a press on a model (every plain click is a drag attempt) - its log line comes once a round.
 func _drag_gate(objs: Array[Node3D], from_click := false) -> Array[Node3D]:
-	var main := get_node_or_null("/root/Main")
+	var main := get_parent() if get_parent() != null and get_parent().has_method("core_drag_blocked") else get_node_or_null("/root/Main")
 	if main == null or not main.has_method("core_drag_blocked"):
 		return objs
 	if main.has_method("hand_waits") and not main.hand_waits().is_empty():   # terrain and markers too; no word, for every plain click comes here
@@ -2087,7 +2122,7 @@ func group_turn_is_held() -> bool:
 ## A selection may include scenery, whole blocks and several loose models of one
 ## unit. Each unit gets one decision, even if the player picked it up last.
 func _selection_refused(pieces: Array, moved: bool, before := {}) -> bool:
-	var main := get_node_or_null("/root/Main")
+	var main := get_parent() if get_parent() != null and get_parent().has_method("core_drag_blocked") else get_node_or_null("/root/Main")
 	var checked := {}
 	var refused := false
 	if _is_dragging or pieces.size() > 1:
@@ -2185,6 +2220,13 @@ func note_move_preview(id: int, node: Node3D, owner: int) -> void:
 func is_holding_piece(piece: Variant) -> bool:
 	var node: Variant = pieces_by_number().get(int(piece)) if piece is int else piece
 	return is_instance_valid(node) and ((_is_dragging and not _drag_releasing and _drag_start_positions.has(node)) or _rotation_capture_pos.has(node))
+
+
+func piece_in_motion(piece: Node) -> bool:
+	var drop: Tween = piece.get_meta("drop_tween") if piece.has_meta("drop_tween") else null
+	return is_holding_piece(piece) or _glides.has(piece.get_instance_id()) \
+		or _remote_preview_starts.has(int(piece.get_meta("network_id", -1))) \
+		or (drop != null and drop.is_running())
 
 
 ## The numbers of the pieces other tables hold, blocks first: a block carries the figures that stand in it, so it is set down before them.
@@ -3039,6 +3081,7 @@ func snap_selected_rotation() -> bool:
 		return false
 	if not _is_dragging: land_held_turn()
 	begin_rotation_capture()
+	last_turn = Turn.SNAP
 	var before := _turn_snapshot(movable)
 	for obj in movable:
 		if not _is_dragging or _drag_start_positions.has(obj):
@@ -3158,6 +3201,7 @@ func rotation_objects() -> Array[Node3D]:
 ## Snapshots rotation.y of the current selection at the start of a rotate gesture, `group`: of Shift+R.
 func begin_rotation_capture(group := false) -> void:
 	_group_capture = group
+	last_turn = Turn.GROUP if group else Turn.AIM
 	_rotation_capture.clear()
 	_rotation_capture_pos.clear()
 	_group_turn_refused = false

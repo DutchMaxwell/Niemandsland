@@ -55,11 +55,11 @@ pub(super) fn ask_attacker(statics: &[UnitStatic], board: &State, si: usize, gro
         for mi in std::iter::once(si).chain(board.attached[si].iter().copied()).filter(|&m| board.alive[m] > 0) {
             let um = &statics[board.roster.profile[mi]];
             let (mut sc, mut spends) = (Scratch { rules_epoch: epoch, bearers_last: seams.casualties_bearers_last, ..Default::default() }, Vec::new());
-            if volley_member_shots(statics, board, si, mi, g, seams, aim.zones, aim.held, aim.base_edge, &mut sc, &mut spends, |_, _, _, _| ()).is_none() {
+            if volley_member_shots(statics, board, si, mi, g, seams, aim.zones, aim.held, aim.base_edge, &mut sc, &mut spends, None, |_, _, _, _| ()).is_none() {
                 continue;
             }
             if spends.last() == Some(&mi) {
-                keep_takedown(statics, board, (si, mi), &mut sc, false, epoch, tray);
+                let _ = keep_takedown(statics, board, (si, mi), &mut sc, false, epoch, tray);
             }
             if !fires && sc.attacks.iter().any(|&n| n > 0) {
                 fires = true; // the tokens on the target are only up for a group that has a shot

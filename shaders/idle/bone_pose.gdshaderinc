@@ -3,6 +3,7 @@ uniform int frames = 216;
 uniform float fps = 24.0;
 global uniform float idle_freeze_time;
 instance uniform float idle_phase : instance_index(0) = 0.0;
+instance uniform float idle_weight : instance_index(3) = 0.0;
 
 mat4 idle_bone(int b, int f) {
 	vec4 r0 = texelFetch(pose_tex, ivec2(b * 3, f), 0);
@@ -17,6 +18,7 @@ mat4 idle_skin(vec4 joints, vec4 weights, float clock) {
 	int f = int(mod(time * fps + idle_phase * float(frames), float(frames)));
 	ivec4 bi = ivec4(joints * 255.0 + 0.5);
 	vec4 bw = weights / max(dot(weights, vec4(1.0)), 0.00001);
-	return idle_bone(bi.x, f) * bw.x + idle_bone(bi.y, f) * bw.y
+	mat4 pose = idle_bone(bi.x, f) * bw.x + idle_bone(bi.y, f) * bw.y
 		+ idle_bone(bi.z, f) * bw.z + idle_bone(bi.w, f) * bw.w;
+	return mat4(1.0) * (1.0 - idle_weight) + pose * idle_weight;
 }

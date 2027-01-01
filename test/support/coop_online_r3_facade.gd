@@ -24,8 +24,16 @@ static func wire_net_signals(main: Node, net: Node) -> void:
 		net.seat_is_watcher = main.network_manager.seat_is_watcher
 	if main.has_method("_coop_guided_running") and "guided_running" in net:
 		net.set("guided_running", Callable(main, "_coop_guided_running"))
+	if net.has_signal("seat_settled") and main.has_method("_on_room_seat_settled"):
+		net.seat_settled.connect(main._on_room_seat_settled)
 	if net.has_signal("seat_settled") and main.has_method("_coop_try_close_stage"):
 		net.seat_settled.connect(func(_slot: int) -> void: main.call("_coop_try_close_stage"))
+	if net.has_signal("peer_remapped") and main.has_method("_on_peer_remapped"):
+		net.peer_remapped.connect(main._on_peer_remapped)
+	if net.has_signal("slot_table_synced") and main.has_method("_on_slot_table_synced"):
+		net.slot_table_synced.connect(main._on_slot_table_synced)
+	if net.has_signal("peer_version_validated") and main.has_method("_on_peer_version_validated"):
+		net.peer_version_validated.connect(main._on_peer_version_validated)
 	net.player_disconnected.connect(main._on_player_left)
 	net.command_received.connect(main._on_network_command)
 	net.session_busy_changed.connect(main._on_session_busy_changed)
@@ -180,6 +188,7 @@ static func start_mission_deploy(main: Node, mission_id: String, roles: Dictiona
 	}
 	main.terrain_overlay.set_deployment_axis(SoloController.edge_axis(edge))
 	main.terrain_overlay.set_deployment_colors_flipped(false)
+	main._solo_vip_setup()
 	await main._solo_deploy_begin_side(edge)
 
 
@@ -450,3 +459,81 @@ static func end_drag(main: Node, cancel: bool, drop_pos := Vector3.ZERO) -> void
 	var node: Node3D = om._drag_anchor_object
 	node.global_position = drop_pos
 	om.call("_stop_dragging")
+
+
+static func activation_owner_refused(main: Node, obj: Object) -> bool:
+	return bool(main.object_manager.call("_activation_owner_refused", obj))
+
+
+static func is_dragging(main: Node) -> bool:
+	return bool(main.object_manager.is_dragging())
+
+
+static func remote_preview_peers(main: Node) -> Array:
+	return main.object_manager.remote_preview_peers()
+
+
+static func aim_camera_over(main: Node, focus_world: Vector3) -> Camera3D:
+	var cam: Camera3D = main.get_node_or_null("CameraPivot/Camera3D") as Camera3D
+	if cam == null:
+		cam = main.get_viewport().get_camera_3d()
+	if cam != null:
+		cam.make_current()
+		cam.global_position = Vector3(focus_world.x, 1.8, focus_world.z + 0.01)
+		cam.look_at(Vector3(focus_world.x, 0.0, focus_world.z), Vector3.FORWARD)
+	return cam
+
+
+static func focus_table_for_input(acting: Node, all_mains: Array, focus_world: Vector3) -> Camera3D:
+	for m in all_mains:
+		if not is_instance_valid(m):
+			continue
+		var active: bool = (m == acting)
+		m.object_manager.set_process_input(active)
+		m.object_manager.set_process_unhandled_input(active)
+		for ch in m.object_manager.get_children():
+			if ch is CollisionObject3D:
+				(ch as CollisionObject3D).collision_layer = 1 if active else 0
+	return aim_camera_over(acting, focus_world)
+
+
+static func aim_headless_pointer_at(main: Node, aim_world: Vector3) -> void:
+	var cam := main.get_viewport().get_camera_3d()
+	if cam == null:
+		return
+	var pointer: Vector3 = main.object_manager.get_cursor_table_position()
+	cam.global_position += Vector3(aim_world.x - pointer.x, 0.0, aim_world.z - pointer.z)
+
+
+static func turn_is_held(main: Node) -> bool:
+	return bool(main.object_manager.turn_is_held())
+
+
+static func disconnect_with_short_grace(net: Node, peer_id: int, seat: int, grace_s: float) -> void:
+	net.seats_away[seat] = Time.get_ticks_msec() - int(maxf(0.0, CoreActivation.CUT_WAIT_S - grace_s) * 1000.0)
+	net.call("_on_peer_disconnected", peer_id)
+
+
+static func token_rejoin(host_net: Node, new_peer: int, token: String) -> void:
+	host_net.connected_peers.append(new_peer)
+	host_net.call("_let_in", new_peer, token)
+
+
+static func open_push_pick(target: GameUnit) -> void:
+	CoreActivation.push_pick = {"target": target, "whole": true}
+
+
+static func clear_push_pick() -> void:
+	CoreActivation.push_pick = {}
+
+
+static func set_human_placed(main: Node, unit_id: String) -> void:
+	(main._solo_deploy_fsm.get_or_add("human_placed", {}) as Dictionary)[unit_id] = true
+
+
+static func open_ambush_arrival(main: Node, slot: int, round_number: int, pool: Array) -> void:
+	main._place_ambush_for(slot, round_number, pool)
+
+
+static func sort_table(main: Node) -> void:
+	main._do_sort_table()
