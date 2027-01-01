@@ -85,8 +85,11 @@ func _armed(pid: int, uname: String, x_in: float, guns: Array, z_in := 0.0) -> G
 
 
 ## The target: one REAL spawned miniature (StaticBody3D + collider) so the real pick ray can hit it (e2e_stale_targeting_test).
-func _target(pid: int, x_in: float) -> GameUnit:
+func _target(pid: int, x_in: float, rules: Array = []) -> GameUnit:
 	var u := E2EBoot.make_unit(_main, pid, "Foe", [Vector3(x_in * INCH, 0, 0)])
+	if not rules.is_empty():
+		u.unit_properties.merge({"special_rules": rules, "game_system": "gf",
+			"faction_folder": "goblin_reclaimers"}, true)
 	var m := u.models[0] as ModelInstance
 	m.model_index = 0
 	var body: Node3D = (_main.object_manager as Object).call("spawn_miniature", m.node.global_position, false)
@@ -187,6 +190,44 @@ func test_online_host_seat_the_pick_is_the_cores(timeout := 120000) -> void:
 
 func test_online_guest_seat_the_pick_is_the_cores(timeout := 120000) -> void:
 	await _online(2)
+
+
+## The seat's refused sentence: the same row wording on host and guest.
+func _online_refusal_sentence(slot: int) -> String:
+	_main.opr_army_manager.rules_automation = RulesAutomation.Level.AUTOMATIC
+	_main.solo_ai_slots = {}
+	var net: SeatNet = auto_free(SeatNet.new())
+	net.slot = slot
+	net.army_manager = _main.opr_army_manager
+	net.peer_to_slot = {1: 1, GUEST_PEER: 2}
+	net.player_names = {GUEST_PEER: "Guest"}
+	_main.network_manager = net
+	_main.radial_menu_controller.network_manager = net
+	SoloHarness.controller(_main)
+	SoloHarness.turn_to(_main, slot)
+	var other := 3 - slot
+	var sign := 1.0 if slot == 1 else -1.0
+	var att := _armed(slot, "Gunners", 0.0, [{"name": "Rifle", "range": 20},
+		{"name": "Missile", "range": 24, "limited": true}])
+	var foe := _target(other, 12.0 * sign, ["Aircraft"])
+	_main.solo_controller.mark_limited_used(att, {"name": "Missile"})
+	var lines: int = _main.battle_log.entries().size()
+	assert_int(await _pick(att, foe)).override_failure_message("the refused pick never asked the core").is_greater(0)
+	var prefix := "%s: " % foe.get_name()
+	for e in _main.battle_log.entries().slice(lines):
+		var t := str((e as Dictionary)["text"])
+		if t.begins_with(prefix): return t.substr(prefix.length())
+	return ""
+
+
+func test_online_host_reads_the_refusal_rows(timeout := 120000) -> void:
+	assert_str(await _online_refusal_sentence(1)).is_equal(
+		"no weapon can fire: Rifle is out of range (10.7\" > 8\" — Aircraft -12\"); Missile is used up")
+
+
+func test_online_guest_reads_the_same_refusal_rows(timeout := 120000) -> void:
+	assert_str(await _online_refusal_sentence(2)).is_equal(
+		"no weapon can fire: Rifle is out of range (10.7\" > 8\" — Aircraft -12\"); Missile is used up")
 
 
 ## Piercing Spotter (army book, GF High Elf Fleets 3.5.3, no page): once per activation the core rolls
