@@ -17,9 +17,10 @@ use super::*;
     /// shape — a whole temp repo root, not a cache override).
     fn param_registry(
         tag: &str, system: &str, faction: &str, name: &str, primitive: &str, params: &str,
-    ) -> String {
-        let dir = std::env::temp_dir().join(format!("nml_sixbonus_{}_{}", tag, std::process::id()));
-        let _ = std::fs::remove_dir_all(&dir);
+    ) -> crate::tests::tmp_root::TempRoot {
+        let dir = crate::tests::tmp_root::TempRoot::new(
+            std::env::temp_dir().join(format!("nml_sixbonus_{}_{}", tag, std::process::id())),
+        );
         let map_dir = dir.join("assets/solo");
         std::fs::create_dir_all(&map_dir).expect("temp map dir");
         let body = format!(
@@ -27,7 +28,7 @@ use super::*;
         );
         std::fs::write(map_dir.join(format!("rules_mechanics_{system}.json")), body)
             .expect("write temp mechanics map");
-        dir.to_string_lossy().into_owned()
+        dir
     }
 
     /// One Rifle (24", 8 attacks) + one Blade — the volley leg reads the

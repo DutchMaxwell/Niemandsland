@@ -2,6 +2,49 @@ use super::*;
 
     // ------------------------------------------------- BLOCK B11: Quick Shot ---
 
+    /// Round-four reader case 1: a Rush drops the host at the Rush filter, before reach. The host's 9" gun is 1" short
+    /// and the Hero's 6" gun 4" short; the refusal rows must follow the real volley's filter, not rank the host first.
+    #[test]
+    fn refusal_rows_follow_the_rush_filter_not_the_hosts_shortfall() {
+        use crate::activation::{volley_shots_detail, Input};
+        let (mut st, mut statics) = buff_line();
+        let mut list = st.profiles.list.clone();
+        list.iter_mut().for_each(|p| p.game_system = "gf".into());
+        st.profiles = Rc::new(Profiles { list, index: HashMap::new() });
+        st.attached = Rc::new(vec![vec![1], vec![], vec![], vec![]]);
+        st.attached_to = Rc::new(vec![None, Some(0), None, None]);
+        st.positions[0] = vec![[-2.0 * IN2M, 0.0, 0.0]];
+        st.positions[1] = vec![[-2.0 * IN2M, 0.0, 0.0]];
+        st.positions[2] = vec![[12.0 * IN2M, 0.0, 0.0]];
+        st.radii = Rc::new(vec![vec![IN2M], vec![IN2M], vec![IN2M], vec![]]);
+        st.wounds = vec![vec![1], vec![1], vec![1], vec![]];
+        st.alive = vec![1, 1, 1, 0];
+        statics[0].model_count = 1;
+        statics[0].wounds_max = vec![1];
+        statics[0].shoot = vec![gun("host9", 2, 9)];
+        statics[1].model_count = 1;
+        statics[1].wounds_max = vec![1];
+        statics[1].shoot = vec![gun("hero6", 2, 6)];
+        statics[2].model_count = 1;
+        statics[2].wounds_max = vec![1];
+        (statics[0].quick_shot_active, statics[1].quick_shot_active) = (false, true);
+        let seams = Seams { rules_epoch: crate::acts::EPOCH_199_MARK_GRANTS, hero_attach: true, sighting: true,
+            range_by_base_edge: true, tray_exact: true, moved_shoot: true, ..Seams::default() };
+        let t = vec![Input::Begin,
+            Input::Placed { pose: None, free: false, at: vec![[0.0; 3], [0.0; 3]], trails: Vec::new() },
+            Input::Intent { kind: RUSH, shoot: Some("b".into()), split: None, charge: None,
+                no_step: true, no_defender_step: false, teleport: None }];
+        let (_, shots, refusal) = volley_shots_detail(&statics, &st, "a", &crate::terrain::Terrain::default(), seams, &t, true);
+        assert!(shots.iter().all(|s| s.attacks == 0), "{shots:?}");
+        let r = refusal.expect("refusal rows");
+        let host = r.guns.iter().find(|g| g.member == "a").expect("host row");
+        assert_ne!(host.why, "out of range", "host was dropped by the Rush filter, not by reach: {:?}", r.guns);
+        assert!(host.why.contains("Rush") || host.why.contains("Quick Shot"), "{:?}", host);
+        let hero = r.guns.iter().find(|g| g.member == "ah").expect("hero row");
+        assert_eq!((hero.weapon.as_str(), hero.why.as_str()), ("hero6", "out of range"), "{:?}", r.guns);
+        assert!((hero.shortfall_in.unwrap() - 4.0).abs() < 1e-6, "{:?}", hero);
+    }
+
     /// A Quick Shot carrier's RUSH still rolls its volley, and the activation
     /// names the rule (rules-must-log).
     #[test]

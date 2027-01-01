@@ -11,8 +11,7 @@ var _t: SkirmishTable
 
 
 func after_test() -> void:
-	CasterGroupPick.picking = null
-	CasterGroupPick.preview_model = -1
+	CasterGroupPick.finish(null)
 	if _t != null:
 		_t.teardown()
 	_t = null
@@ -145,8 +144,7 @@ func test_the_card_line_follows_the_session_caster_and_names_nobody_before_start
 		"a preview names the model under the pointer").is_equal("Caster: model 2 (preview)")
 	assert_int(CasterGroupPick.shown_model(group)).override_failure_message(
 		"the arrow reads no model while the owner is choosing").is_equal(-1)
-	CasterGroupPick.picking = null
-	CasterGroupPick.preview_model = -1
+	CasterGroupPick.finish(null)
 	await _t.end(group)
 
 

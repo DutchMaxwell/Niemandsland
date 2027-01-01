@@ -607,6 +607,7 @@ var _import_await_guard := ImportAwaitGuard.new()
 ## One-core P3 R4: the open activations live in CoreActivation's static store, which outlives this scene; the table
 ## that leaves the tree (quit to menu, before any new game) closes them.
 func _exit_tree() -> void:
+	CasterGroupPick.finish(self)
 	if _owner_requests != null:
 		_owner_requests.close()
 	_army_panel.drop()
@@ -617,6 +618,7 @@ func _exit_tree() -> void:
 
 
 func _ready() -> void:
+	CasterGroupPick.reset(self)   # a static outlives its table: only this table clears its own open pick
 	# NML-1076 (M0-0c): normal play randomizes the tray's own RNG once at startup; the arena
 	# overrides this via seed_tray_rng() after deployment for a reproducible dice stream.
 	_tray_rng.randomize()
@@ -3340,7 +3342,7 @@ func _solo_core_round_end() -> int:
 	for line in r["lines"]:
 		var text := str(line["text"])
 		if str(line["rule"]) in ["mission_vp", "mission_destroy"]:
-			text = TeamSides.in_words(text) if is_coop_table() else text   # the core writes these two with bare side numbers
+			text = TeamSides.in_words(text, is_coop_table())   # the core writes these two with bare side numbers
 			printerr("[MISSION] " + text)
 		if battle_log != null:
 			battle_log.log_event(int(line["category"]), text, true)
@@ -3437,14 +3439,15 @@ func _solo_defender_places_markers() -> void:
 
 ## Draw the core layout once and give both the overlay and the editor the same positions.
 ## `ai_slots`: the slots whose markers follow the Solo & Co-op procedure; `placer`: single-placer slot (0 = alternating).
+## The core lays markers for two sides: a seat of a co-op table becomes its side here.
 func _solo_place_core_layout(mission: Dictionary, layout_seed: int, ai_slots: Array = [], placer: int = 0) -> Dictionary:
 	var board := _deploy_board_in()
 	var style := DeploymentCatalog.get_style(str(mission.get("deployment", "front_line")), board)
 	var stamp := core_objectives_generate(solo_controller._core_node_ready(), layout_seed, mission, style,
-		terrain_overlay.grid_cells, map_layout_editor._calculate_grid_dimensions().x, board.x, board.y, ai_slots,
-		AiActRecorder.rules_epoch, placer, GeneratedBoard.tiers(generated_board()))
+		terrain_overlay.grid_cells, map_layout_editor._calculate_grid_dimensions().x, board.x, board.y, ai_slots.map(side_for_slot),
+		AiActRecorder.rules_epoch, side_for_slot(placer), GeneratedBoard.tiers(generated_board()))
 	for line in stamp.get("log", PackedStringArray()):
-		_log_rule_event(BattleLog.Category.GENERAL, str(line), true)
+		_log_rule_event(BattleLog.Category.GENERAL, TeamSides.in_words(str(line), is_coop_table()), true)
 	var world: Array = []
 	for pos in stamp["positions"]:
 		world.append(Vector3(float(pos[0]), 0.0, float(pos[1])) * SoloController.INCHES_TO_METERS)
@@ -3490,10 +3493,10 @@ func _solo_vip_setup() -> void:
 	var spot: Dictionary = solo_controller._core_node_ready().objectives_band_spot(JSON.stringify({
 		"seed": int(_solo_deploy_fsm.get("seed", 0)), "band_in": int(map_layout_editor.VIP_BAND_IN),
 		"cells": GeneratedBoard.marker_grid(terrain_overlay.grid_cells), "n": map_layout_editor._calculate_grid_dimensions().x,
-		"table_in": [board.x, board.y], "side": start.deploy_edge, "placer": defender,
+		"table_in": [board.x, board.y], "side": start.deploy_edge, "placer": side_for_slot(defender),
 		"rules_epoch": AiActRecorder.rules_epoch})) if solo_controller != null and map_layout_editor != null else {}
 	if spot.has("pos"):
-		_log_rule_event(BattleLog.Category.GENERAL, str(spot["log"]), true)
+		_log_rule_event(BattleLog.Category.GENERAL, TeamSides.in_words(str(spot["log"]), is_coop_table()), true)
 	_solo_vip_apply(start, Vector2(float(spot["pos"][0]), float(spot["pos"][1])) if spot.has("pos") else null)
 
 
@@ -3513,12 +3516,12 @@ func _solo_defender_disc_marker() -> void:
 		var spot: Dictionary = solo_controller._core_node_ready().objectives_disc_spot(JSON.stringify({
 			"seed": int(_solo_deploy_fsm.get("seed", 0)), "radius_in": radius,
 			"cells": GeneratedBoard.marker_grid(terrain_overlay.grid_cells),
-			"n": map_layout_editor._calculate_grid_dimensions().x, "table_in": [board.x, board.y], "placer": defender,
+			"n": map_layout_editor._calculate_grid_dimensions().x, "table_in": [board.x, board.y], "placer": side_for_slot(defender),
 			"style": style, "rules_epoch": AiActRecorder.rules_epoch}))
 		if spot.has("pos"):
 			pos = Vector2(float(spot["pos"][0]), float(spot["pos"][1]))
 			_solo_set_mission_markers([pos])
-			_log_rule_event(BattleLog.Category.GENERAL, str(spot["log"]), true)
+			_log_rule_event(BattleLog.Category.GENERAL, TeamSides.in_words(str(spot["log"]), is_coop_table()), true)
 	DeploymentCatalog.register_style("marker_disc_12", DeploymentCatalog.disc_style(pos, radius))
 
 
@@ -5731,7 +5734,7 @@ func _solo_apply_mission_if_chosen(layout_seed: int = 0) -> void:
 			var rolled := " %s rolled %d." % [count.to_upper(), int(stamp["count_roll"])] if count.contains("d") else ""
 			_log_rule_event(BattleLog.Category.GENERAL, "%s:%s Placed %d objectives automatically, alternating from %s." % [
 				MissionCatalog.display_name(_solo_mission_id), rolled, stamp["positions"].size(),
-				_solo_player_label(int(stamp["first_placer"]))], true)
+				_solo_side_label(int(stamp["first_placer"]))], true)
 		else:
 			var style := DeploymentCatalog.get_style(str(mission.get("deployment", "front_line")), _deploy_board_in())
 			var resolved: Array = mission_markers(mission, style)
@@ -10001,13 +10004,14 @@ func _solo_stage_active() -> bool:
 	return combat_stage.active()
 
 
-func _solo_stage_begin(headline: String) -> void:
+func _solo_stage_begin(headline: String) -> int:
 	if _solo_stage_active():
 		# Lazy tap: battle_log and the stage mount in different setup passes — connect on
 		# first use, idempotent.
 		if battle_log != null and not battle_log.entry_added.is_connected(_solo_stage_collect):
 			battle_log.entry_added.connect(_solo_stage_collect)
-		combat_stage.activation_begin(headline)
+		return combat_stage.activation_begin(headline)
+	return 0 if combat_stage == null or _solo_batch else combat_stage.activation_begin(headline)
 
 
 ## Phase boundary: the stage holds (skippable, pausable); with the stage inert an optional
@@ -10019,9 +10023,16 @@ func _solo_stage_phase(title: String, fallback_pace: int = -1) -> void:
 		await _solo_pace_hold(fallback_pace)
 
 
-func _solo_stage_end() -> void:
-	if _solo_stage_active():
-		combat_stage.activation_end()
+func _solo_stage_end(run := -1) -> void:
+	_solo_stage_active()   # keeps batch, enabled and hold_s in step; the end does not depend on the answer
+	if combat_stage != null:
+		combat_stage.activation_end(run)
+
+
+## The table was replaced: the stage's wait ends here (a paused card too) and the card goes, whatever the setting says now.
+func _solo_stage_abort() -> void:
+	if combat_stage != null:
+		combat_stage.abort()
 
 
 ## The battle-log tap: every COMBAT line is a stage rule line (same stream as the floats).
@@ -15126,6 +15137,7 @@ func _apply_version_to_info_label() -> void:
 
 
 func _process(delta: float) -> void:
+	if CasterGroupPick.picking != null: CasterGroupPick.recheck(self)
 	if not _block_guide.is_empty() and (Time.get_ticks_msec() >= _block_guide.until_ms
 			or _block_guide.unit.get_alive_count() == 0):
 		_clear_block_preview()
