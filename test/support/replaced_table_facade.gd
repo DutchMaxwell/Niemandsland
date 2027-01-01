@@ -14,6 +14,14 @@ static func open_clear_question(main: Node) -> void:
 	main._on_clear_all()
 
 
+## The open Clear Table question, or null when none stands.
+static func clear_question(main: Node) -> PromptCard:
+	var card: Variant = main._action_confirm_card
+	if card is PromptCard and is_instance_valid(card) and not card.is_queued_for_deletion():
+		return card as PromptCard
+	return null
+
+
 ## The HUD menu's Sort Table is pressed: the question opens.
 static func open_sort_question(main: Node) -> void:
 	main._on_sort_table()
