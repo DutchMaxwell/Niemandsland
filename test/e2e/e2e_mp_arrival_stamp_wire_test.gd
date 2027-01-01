@@ -166,6 +166,7 @@ func test_the_ais_arrival_stamp_rides_the_wire_and_holds_on_the_other_table(time
 # === 2. The human's placement ======================================================================
 
 func test_a_humans_arrival_stamp_rides_the_wire_and_holds_on_the_other_table(timeout := 120000) -> void:
+	_fake.is_host = true   # the host's own player places; a guest answers and the host writes
 	var holder := _unit(2, "AiHolder", Vector3(0.03, 0, 0))
 	var arrival := _unit(1, "HumanAmbush", Vector3(5.0, 0, 0))   # on the reserve tray, off the table
 	arrival.unit_properties["ambush_reserve"] = true

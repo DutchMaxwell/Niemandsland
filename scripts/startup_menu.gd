@@ -444,7 +444,7 @@ func _on_credits_pressed() -> void:
 	var room := get_viewport().get_visible_rect().size - Vector2(160, 220)
 	scroll.custom_minimum_size = Vector2(minf(520.0, room.x), minf(420.0, room.y))
 	scroll.follow_focus = true
-	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	HouseStyle.scroll_down(scroll)
 	var head := Label.new()
 	head.autowrap_mode = TextServer.AUTOWRAP_WORD
 	head.text = "Niemandsland — © the Niemandsland project."

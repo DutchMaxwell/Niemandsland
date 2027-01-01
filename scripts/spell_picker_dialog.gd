@@ -25,7 +25,7 @@ func pick(caster_name: String, tokens: int, entries: Array, keep_centre_clear :=
 	_card = card
 	var scroll := ScrollContainer.new()
 	scroll.custom_minimum_size = Vector2(0, mini(84 * entries.size(), 340))
-	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	HouseStyle.scroll_down(scroll)
 	card.rows.add_child(scroll)
 	var list := VBoxContainer.new()
 	list.size_flags_horizontal = Control.SIZE_EXPAND_FILL

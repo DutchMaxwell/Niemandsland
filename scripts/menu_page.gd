@@ -49,7 +49,7 @@ func _init() -> void:
 	add_child(_wordmark)
 	var scroll := ScrollContainer.new()   # a window too small for the page scrolls it (menu/ui-scale-fit)
 	scroll.name = "PageScroll"
-	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	HouseStyle.scroll_down(scroll)
 	scroll.follow_focus = true   # keys and pad walk the page's controls into view
 	scroll.mouse_filter = MOUSE_FILTER_PASS
 	add_child(scroll)
@@ -128,7 +128,7 @@ func _layout() -> void:
 	var fill := stacked or right_width == 0
 	(right.get_parent() as Control).size_flags_horizontal = SIZE_EXPAND_FILL if fill else SIZE_SHRINK_BEGIN
 	for side: Array in [[&"margin_left", margin], [&"margin_top", MenuFit.MARGIN],
-			[&"margin_right", margin if stacked else EDGE], [&"margin_bottom", UiMotion.LIFT_ROOM_Y]]:
+			[&"margin_right", (margin if stacked else EDGE) - HouseStyle.bar_space(scroll)], [&"margin_bottom", UiMotion.LIFT_ROOM_Y]]:
 		_frame.add_theme_constant_override(side[0], int(side[1]))
 
 
