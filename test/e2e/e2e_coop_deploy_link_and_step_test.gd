@@ -528,7 +528,6 @@ func test_ambush_prompt_in_play_after_unsettled_rejoin_keeps_buttons_and_places_
 	var pair := await _boot_pair()
 	var hmain: Node = pair["hmain"]
 	var gmain: Node = pair["gmain"]
-	var hnet: WiredNet = pair["hnet"]
 	var tray := Vector3(5.0, 0.0, 0.0)
 	_add_unit(pair, 1, "u_ls8_h1", "HostPlay", Vector3(-0.35, 0.0, 0.35))
 	var p_units := _add_unit(pair, 2, "u_ls8_pa", "PartnerAmbush", tray)
@@ -559,7 +558,8 @@ func test_ambush_prompt_in_play_after_unsettled_rejoin_keeps_buttons_and_places_
 	await E2EBoot.settle(get_tree(), 4)
 
 	# Host asks the guest for its round-2 Ambush arrival.
-	hnet.send_command("request_ambush_turn", {"round": 2, "slot": 2}, 42)
+	hmain.call("_coop_ambush_human_turn", 2, [p_units["hmain"]], hmain.get("_ambush_generation"),
+		{"human_passed": {}, "last_placer": 0, "last": 0, "passed": {}})
 	await E2EBoot.settle(get_tree(), 4)
 	assert_str(Facade.deploy_panel_text(gmain)).override_failure_message(
 		"Ambush prompt in play must show Ambush instructions, never the deployment link warning").contains("Ambush")
@@ -568,16 +568,15 @@ func test_ambush_prompt_in_play_after_unsettled_rejoin_keeps_buttons_and_places_
 	assert_bool(Facade.deploy_panel_btn2(gmain).is_visible_in_tree()).override_failure_message(
 		"Ambush keep-waiting button must be visible during play").is_true()
 
-	# Place the Ambush unit on the table far from the AI enemy and press Unit placed.
+	# Place the Ambush unit on the table far from the AI enemy and press Unit placed: the host takes the answer and writes it at both.
 	var g_pa: GameUnit = p_units["gmain"]
-	for m in g_pa.models:
-		if is_instance_valid(m.node):
-			m.node.global_position = Vector3(0.0, 0.0, 0.45)
+	_move_both(pair, p_units, Vector3(0.0, 0.0, 0.45))
 	Facade.deploy_panel_btn1(gmain).pressed.emit()
 	await E2EBoot.settle(get_tree(), 6)
 	assert_bool(SoloController.unit_in_reserve(g_pa)).override_failure_message(
 		"Ambush placement must go through when Unit placed is pressed").is_false()
 	assert_int(int(g_pa.unit_properties.get("ambush_arrived_round", 0))).is_equal(2)
+	assert_bool(SoloController.unit_in_reserve(p_units["hmain"])).is_false()
 
 	hmain.internet_lobby = old_lobby
 	lobby.queue_free()

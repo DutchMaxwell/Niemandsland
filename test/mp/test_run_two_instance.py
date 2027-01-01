@@ -132,6 +132,20 @@ class RegimentLandingTest(unittest.TestCase):
                 self.landing(case)
 
 
+class CoopRegimentsFlagTest(unittest.TestCase):
+    def test_coop_regiments_only_parses(self):
+        with mock.patch.object(sys, "argv", ["run_two_instance.py", "--run-dir", "/tmp/mp2", "--coop-regiments-only"]):
+            args = driver.parse_args()
+        self.assertTrue(args.coop_regiments_only)
+        self.assertFalse(args.include_coop_regiments)
+
+    def test_coop_regiments_flag_defaults_off(self):
+        with mock.patch.object(sys, "argv", ["run_two_instance.py", "--run-dir", "/tmp/mp2"]):
+            args = driver.parse_args()
+        self.assertFalse(args.coop_regiments_only)
+        self.assertFalse(args.include_coop_regiments)
+
+
 class DriverHelpersTest(unittest.TestCase):
     def test_first_difference_names_nested_property(self):
         left = {"units": {"u1": {"fatigued": False}}}

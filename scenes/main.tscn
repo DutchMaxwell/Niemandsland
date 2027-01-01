@@ -171,7 +171,8 @@ Controls:
 - K / Shift+K: Clear Rulers mine/all
 - T / Shift+T: Move Trails hide/clear
 - F7: Settings
-- F8: Export Battle Log"
+- F8: Export Battle Log
+- F9: Photo view (hide interface)"
 
 [node name="PerformanceLabel" type="Label" parent="UI/HUD"]
 unique_name_in_owner = true

@@ -343,6 +343,7 @@ class Run:
         self.redeploy_setup = False  # Re-Deployment before the start online: the sides take turns across machines
         self.regiment = False  # M4b: a core landing of the host's regiment reaches the guest's tray and members
         self.regiment_wounds = ""
+        self.coop_regiments = False  # co-op Regiments sides proof: two humans and a computer seat on two tables
         self.three_tables = False  # Clear Table with two guests: one number for everybody, kept through a lost link
         self.generated_board = ""  # GEN-12: "match" / "plant" - a host's generated board reaches a joining guest (or is refused)
         self.proxy: StallProxy | None = None
@@ -449,6 +450,8 @@ class Run:
             cmd += ["--expect-link-cut"]
         if self.regiment:
             cmd += ["--regiment"]
+        if self.coop_regiments:
+            cmd += ["--coop-regiments"]
         if self.regiment_wounds:
             cmd += ["--regiment-wounds", self.regiment_wounds]
         if self.three_tables:
@@ -678,6 +681,9 @@ class Run:
             return
         if self.regiment:
             self._regiment_landing_scenario()
+            return
+        if self.coop_regiments:
+            self._coop_regiments_scenario()
             return
         if self.generated_board:
             self.generated_board_scenario()
@@ -1765,6 +1771,129 @@ class Run:
             raise HarnessFailure(f"auto verb: models vs the guest's preview {preview}: offsets {offsets} (limit 1 mm)")
         print(f"[mp2] auto verb: every model within {max(offsets) * 1000:.3f} mm of the guest's preview")
 
+    def _coop_regiments_scenario(self) -> None:
+        """Co-op Regiments sides proof on two tables through the local relay: host and guest move, shoot, choose
+        and cancel, objective owners are stored by side, and planted swapped owners or a seat-3 side in a
+        two-side field are caught by the audit before the verdict."""
+        self.command_both("setup")
+        states = self.wait_condition(
+            "co-op regiments fixture on both peers",
+            lambda s: all(v.get("fixture_ready") for v in s.values()),
+        )
+        self.checkpoint("coop-fixture", states)
+        states = self.wait_condition(
+            "clean sides audit on both peers",
+            lambda s: all(v.get("coop_audit") == [] for v in s.values()),
+            diagnostic=lambda s: "audit: " + repr({r: s[r].get("coop_audit") for r in s}),
+        )
+        self.checkpoint("coop-audit-clean", states)
+        host_start = self._unit(states, "host", "mp2_cr_h1").get("tray")
+        self.command("host", "press_activate", {"unit": "mp2_cr_h1"})
+        self.wait_condition(
+            "host activation open",
+            lambda s: s["host"].get("open", {}).get("mp2_cr_h1") is True,
+        )
+        self.command("host", "coop_move", {"unit": "mp2_cr_h1", "dz_in": 2.0})
+        states = self.wait_condition(
+            "host block moved",
+            lambda s: self._unit(s, "host", "mp2_cr_h1").get("tray") != host_start,
+        )
+        self.command("host", "coop_press_cancel", {"unit": "mp2_cr_h1"})
+        states = self.wait_condition(
+            "host cancel restored the block",
+            lambda s: s["host"].get("open", {}).get("mp2_cr_h1") is False
+            and self._unit(s, "host", "mp2_cr_h1").get("tray") == host_start,
+            diagnostic=lambda s: "open=%r tray=%r start=%r" % (
+                s["host"].get("open", {}).get("mp2_cr_h1"),
+                self._unit(s, "host", "mp2_cr_h1").get("tray"), host_start),
+        )
+        self.checkpoint("coop-host-cancel", states)
+        self.command("host", "press_activate", {"unit": "mp2_cr_h1"})
+        self.wait_condition(
+            "host activation open again",
+            lambda s: s["host"].get("open", {}).get("mp2_cr_h1") is True,
+        )
+        self.command("host", "coop_attack", {"attacker": "mp2_cr_h1", "target": "mp2_cr_a1"})
+        states = self.wait_condition(
+            "host shot logged",
+            lambda s: any("Computer Block" in line for line in s["host"].get("battle_log_tail", [])),
+            diagnostic=lambda s: "host log: %r" % s["host"].get("battle_log_tail", []),
+        )
+        self.checkpoint("coop-host-shot", states)
+        guest_start = self._unit(states, "guest", "mp2_cr_g1").get("tray")
+        self.command("guest", "press_activate", {"unit": "mp2_cr_g1"})
+        self.wait_condition(
+            "guest activation open",
+            lambda s: s["guest"].get("open", {}).get("mp2_cr_g1") is True,
+        )
+        self.command("guest", "coop_move", {"unit": "mp2_cr_g1", "dz_in": 2.0})
+        self.wait_condition(
+            "guest block moved",
+            lambda s: self._unit(s, "guest", "mp2_cr_g1").get("tray") != guest_start,
+        )
+        self.command("guest", "press_end", {"unit": "mp2_cr_g1"})
+        states = self.wait_condition(
+            "guest move reached host and the round advanced on both peers",
+            lambda s: s["guest"].get("open", {}).get("mp2_cr_g1") is False
+            and self._unit(s, "host", "mp2_cr_g1").get("tray") == self._unit(s, "guest", "mp2_cr_g1").get("tray")
+            and all(int(v.get("round", 0)) >= 2 for v in s.values()),
+            diagnostic=lambda s: "host=%r guest=%r open=%r rounds=%r" % (
+                self._unit(s, "host", "mp2_cr_g1").get("tray"),
+                self._unit(s, "guest", "mp2_cr_g1").get("tray"),
+                s["guest"].get("open", {}).get("mp2_cr_g1"),
+                {r: s[r].get("round") for r in s}),
+        )
+        self.checkpoint("coop-guest-move", states)
+        self.command("host", "coop_ask_choice", {"unit": "mp2_cr_g1"})
+        states = self.wait_condition(
+            "guest owner answered the choice",
+            lambda s: bool(s["host"].get("coop_choice")) and s["guest"].get("coop_owner_answers", 0) > 0,
+            diagnostic=lambda s: "choice=%r guest_answers=%r" % (
+                s["host"].get("coop_choice"), s["guest"].get("coop_owner_answers")),
+        )
+        self.checkpoint("coop-owner-choice", states)
+        self.command("host", "coop_score")
+        states = self.wait_condition(
+            "objective owners by side on both tables",
+            lambda s: all(v.get("objective_owners") == [1, 1, 2] for v in s.values()),
+            diagnostic=lambda s: "owners: " + repr({r: s[r].get("objective_owners") for r in s}),
+        )
+        self.checkpoint("coop-score", states)
+        self.command("host", "coop_plant_swap")
+        states = self.wait_condition(
+            "swapped owners caught by the audit",
+            lambda s: len(s["host"].get("coop_audit", [])) > 0,
+            diagnostic=lambda s: "audit: " + repr(s["host"].get("coop_audit")),
+        )
+        self.checkpoint("coop-plant-swap", states, compare_units=False)
+        self.command("host", "coop_restore_owners")
+        self.wait_condition(
+            "owners restored",
+            lambda s: s["host"].get("coop_audit") == [],
+            diagnostic=lambda s: "audit: " + repr(s["host"].get("coop_audit")),
+        )
+        self.command("host", "coop_plant_slot3")
+        states = self.wait_condition(
+            "seat 3 in a two-side field caught by the audit",
+            lambda s: len(s["host"].get("coop_audit", [])) > 0,
+            diagnostic=lambda s: "audit: " + repr(s["host"].get("coop_audit")),
+        )
+        self.checkpoint("coop-plant-slot3", states, compare_units=False)
+        self.command("host", "coop_restore_table")
+        self.wait_condition(
+            "two-side field restored",
+            lambda s: s["host"].get("coop_audit") == [],
+            diagnostic=lambda s: "audit: " + repr(s["host"].get("coop_audit")),
+        )
+        self.command("host", "coop_verdict")
+        states = self.wait_condition(
+            "verdict after clean audit",
+            lambda s: "You win — NACHTMAHR yields." in s["host"].get("coop_verdict", ""),
+            diagnostic=lambda s: "verdict=%r" % s["host"].get("coop_verdict"),
+        )
+        self.checkpoint("coop-verdict", states, compare_units=False)
+        print("[mp2] PASS co-op regiments sides audit and verdict")
+
     @staticmethod
     def _regiment_gap(states: dict[str, dict], unit: str = "mp2_reg_h1") -> float | None:
         """M4b: the largest host-guest distance in metres over the tray and every member (None: a peer lacks the block)."""
@@ -2317,6 +2446,16 @@ def parse_args() -> argparse.Namespace:
         help="Run only a regiment casualty after a late join or rejoin, checking both tables and traffic for 15s.",
     )
     parser.add_argument(
+        "--include-coop-regiments",
+        action="store_true",
+        help="Also run the co-op Regiments sides proof: two humans and a computer seat on two tables.",
+    )
+    parser.add_argument(
+        "--coop-regiments-only",
+        action="store_true",
+        help="Run only the co-op Regiments sides proof through the local relay.",
+    )
+    parser.add_argument(
         "--include-one-core",
         action="store_true",
         help="Also run the one-core P3 step 54 scenario (agreed Automatic room).",
@@ -2406,7 +2545,8 @@ def main() -> int:
                  guest_answers_during_cut: bool = False, feat_marks: bool = False,
                  one_core: bool = False, game_system: bool = False, generated_board: str = "",
                  roll_off: bool = False, dangerous_alloc: bool = False, mission_reserves: bool = False,
-                 regiment: bool = False, regiment_wounds: str = "", vanguard: bool = False, ambush_redeploy: bool = False,
+                 regiment: bool = False, regiment_wounds: str = "", coop_regiments: bool = False,
+                 vanguard: bool = False, ambush_redeploy: bool = False,
                  redeploy_setup: bool = False, redeploy_guest_only: bool = False,
                  clear_three: bool = False) -> list[dict]:
         run_dir.mkdir(parents=True, exist_ok=False)
@@ -2433,6 +2573,7 @@ def main() -> int:
         run.generated_board = generated_board
         run.regiment = regiment
         run.regiment_wounds = regiment_wounds
+        run.coop_regiments = coop_regiments
         try:
             print(f"[mp2] run {run_dir.name}: {run_dir}")
             run.start()
@@ -2516,6 +2657,11 @@ def main() -> int:
                 run_once(root / f"regiment-{number:02d}", False, None, regiment=True)
             print(f"[mp2] RESULT PASS: regiment ({args.repeat} run(s))")
             return 0
+        if args.coop_regiments_only:
+            for number in range(1, args.repeat + 1):
+                run_once(root / f"coop-regiments-{number:02d}", False, None, coop_regiments=True)
+            print(f"[mp2] RESULT PASS: co-op regiments ({args.repeat} run(s))")
+            return 0
         if args.generated_board_only:
             run_once(root / f"generated-board-{args.generated_board_only}", False, None, generated_board=args.generated_board_only)
             print("[mp2] RESULT PASS: generated board")
@@ -2568,6 +2714,8 @@ def main() -> int:
             run_once(root / "one-core-01", False, None, one_core=True)
         if args.include_regiment:
             run_once(root / "regiment-01", False, None, regiment=True)
+        if args.include_coop_regiments:
+            run_once(root / "coop-regiments-01", False, None, coop_regiments=True)
         if args.include_link_cut or args.include_regiment:
             for join in ("late", "rejoin"):
                 run_once(root / f"regiment-{join}-01", False, None, regiment_wounds=join)

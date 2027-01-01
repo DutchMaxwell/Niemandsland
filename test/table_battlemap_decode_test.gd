@@ -4,7 +4,8 @@ extends GdUnitTestSuite
 ## main thread (measured on the acceptance run: a 2.3-2.8 s gap after every table load, solo too). The
 ## image work now runs on the worker pool; only the texture upload stays on the main thread.
 
-const MAP := "user://table_battlemap_decode_test.webp"
+## A file of its own each time: the table keeps the last battlemap by its file, and this case times a real decode.
+var _map := "user://table_battlemap_decode_%d.webp" % Time.get_ticks_usec()
 ## The size the R2 battlemaps are delivered at (urban_ruins, temperate_grassland: 7584 x 5088).
 const DELIVERED := Vector2i(7584, 5088)
 
@@ -28,11 +29,11 @@ class QuietTable extends "res://scripts/table.gd":
 func before() -> void:
 	var img := Image.create(DELIVERED.x, DELIVERED.y, false, Image.FORMAT_RGB8)
 	img.fill(Color(0.42, 0.38, 0.3))
-	img.save_webp(MAP)
+	img.save_webp(_map)
 
 
 func after() -> void:
-	DirAccess.remove_absolute(ProjectSettings.globalize_path(MAP))
+	DirAccess.remove_absolute(ProjectSettings.globalize_path(_map))
 
 
 func _table(library: FakeLibrary) -> Node:
@@ -50,7 +51,7 @@ func _table(library: FakeLibrary) -> Node:
 
 func test_a_battlemap_never_stalls_the_main_loop_for_a_second() -> void:
 	var library: FakeLibrary = auto_free(FakeLibrary.new())
-	library.path = MAP
+	library.path = _map
 	var table := _table(library)
 	var start := Time.get_ticks_msec()
 	var last := start
