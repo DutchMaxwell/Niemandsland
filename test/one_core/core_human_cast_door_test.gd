@@ -1606,7 +1606,7 @@ func test_a_paused_cast_card_cleared_then_advanced_leaves_a_new_notice_and_the_n
 	var watch := func() -> void:
 		if seen.is_empty():
 			seen.append([ShowFacade.toast_showing(_main) and ShowFacade.toast_text(_main) == "New table notice",
-				bool(CoreActivation._sessions.get(seer2.unit_id, {}).get("casting", false))])
+				CoreActivation._sessions.get(seer2.unit_id, {}).get("casting", false) is Dictionary])
 	_main.dice_roller_control.roll_started.connect(watch)
 	var run2 := func() -> void:
 		await _cast_in_background(seer2, foe2, done2)
