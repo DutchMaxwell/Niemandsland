@@ -34,6 +34,9 @@ signal box_selection_finished(added: Array)
 ## commit_rotation_capture, so this is the single seam (tutorial / future replay),
 ## mirroring what selection_dropped is for moves.
 signal rotation_committed(objects: Array[Node3D])
+## How the last turn was made.
+enum Turn { AIM, GROUP, SNAP }
+var last_turn := Turn.AIM
 ## Emitted (throttled) during a STRICT movement-budget-capped model drag: the consumed arc,
 ## the model's max legal band (both inches), and whether the brush has run dry (at the cap).
 ## The HUD shows "X.X/Y.Y″" and a dry colour; not emitted for free (Casual) or non-model drags.
@@ -3078,6 +3081,7 @@ func snap_selected_rotation() -> bool:
 		return false
 	if not _is_dragging: land_held_turn()
 	begin_rotation_capture()
+	last_turn = Turn.SNAP
 	var before := _turn_snapshot(movable)
 	for obj in movable:
 		if not _is_dragging or _drag_start_positions.has(obj):
@@ -3197,6 +3201,7 @@ func rotation_objects() -> Array[Node3D]:
 ## Snapshots rotation.y of the current selection at the start of a rotate gesture, `group`: of Shift+R.
 func begin_rotation_capture(group := false) -> void:
 	_group_capture = group
+	last_turn = Turn.GROUP if group else Turn.AIM
 	_rotation_capture.clear()
 	_rotation_capture_pos.clear()
 	_group_turn_refused = false
