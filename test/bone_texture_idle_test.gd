@@ -223,6 +223,16 @@ func test_only_nearest_standing_figures_move() -> void:
 	for i in 65:
 		figures.append(_standing_figure(table, i))
 	await _check_standing(figures, 0, 13)
+	# Only rank 65 crosses the range limit. The same 13 figures must keep moving.
+	for sample in 20:
+		camera.position.z = 0.560 if sample % 2 == 0 else 0.558
+		figures[0]._choose()
+		var moving := []
+		for i in figures.size():
+			if figures[i]._selected:
+				moving.append(i)
+		assert_array(moving).is_equal(range(13))
+	camera.position.z = 0.2
 	# Holding one still and sliding another leaves 63 candidates, so only 12 qualify.
 	var held := figures[0].get_parent().get_parent() as Node3D
 	var gliding := figures[1].get_parent().get_parent() as Node3D
