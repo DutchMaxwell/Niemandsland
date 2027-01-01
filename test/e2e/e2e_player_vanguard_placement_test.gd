@@ -418,7 +418,7 @@ func test_only_the_joined_member_with_the_rule_moves(who: String, test_parameter
 	_t.main._table_warn_deployment([squad])
 	assert_str(_text()).override_failure_message(_text()).contains("Vanguard: Raiders takes its free 9\" placement after deploying; %s stays where it was deployed (no Vanguard)" % stays).not_contains("⚠")
 	var at: Vector3 = stayer.node.global_position
-	stayer.node.global_position += Vector3(0.0, 0.0, 1.5 * INCH)
+	stayer.node.global_position += Vector3(0.0, 0.0, 1.5 * INCH)   # no drop: what stands off its spot at the hand-over is named
 	_t.main._table_warn_deployment([squad])
 	assert_str(_text()).contains("has no Vanguard on %s — that model stays where it was deployed" % stays)
 	stayer.node.global_position = at
@@ -427,6 +427,52 @@ func test_only_the_joined_member_with_the_rule_moves(who: String, test_parameter
 	_t.main._table_warn_deployment([squad])
 	assert_str(_text()).contains("would fall out of coherency")
 	AiActRecorder.rules_epoch = epoch0
+
+
+## Dragged as a whole, 0.30" past the zone: the members without the rule go back exactly to where they were deployed.
+func test_a_joined_member_without_the_rule_goes_back_where_it_was_deployed(timeout := 120000) -> void:
+	var t := await _joined(["Vanguard"], [])
+	var models: Array = t[2]
+	var at := models.map(func(m: ModelInstance) -> Vector3: return m.node.global_position)
+	for m: ModelInstance in models:
+		m.node.global_position += Vector3(0.0, 0.0, 0.3 * INCH)
+	(t[3] as Callable).call()
+	for i in range(1, models.size()):   # the three Raiders; the Captain at 0 has the rule
+		assert_vector((models[i] as ModelInstance).node.global_position).override_failure_message("Raider %d" % i).is_equal(at[i])
+	assert_vector((models[0] as ModelInstance).node.global_position).is_not_equal(at[0])
+	_t.main._table_warn_deployment([t[0]])
+	assert_str(_text()).override_failure_message(_text()).contains("placement after deploying; Raiders stays where it was deployed (no Vanguard)").not_contains("⚠")
+	AiActRecorder.rules_epoch = t[4]
+
+
+## Both members have the rule: the joined unit still has to hang together.
+func test_a_joined_unit_whose_members_all_have_the_rule_must_hang_together(timeout := 120000) -> void:
+	var t := await _joined(["Vanguard"], ["Vanguard"])
+	_in_row((t[2] as Array)[0], -4.0, 17.0)   # the Captain alone, away from the row
+	(t[3] as Callable).call()
+	_t.main._table_warn_deployment([t[0]])
+	assert_str(_text()).override_failure_message(_text()).contains("would fall out of coherency")
+	AiActRecorder.rules_epoch = t[4]
+
+
+## A Captain joined to three Raiders of seat 1, deployed in a row 2" from centre to centre with their far rims on 12":
+## [host, Hero, the models Captain first, the drop of all of them, the epoch to put back].
+func _joined(captain: Array, raiders: Array) -> Array:
+	await _boot("H")
+	var epoch0 := AiActRecorder.rules_epoch
+	AiActRecorder.rules_epoch = AiActRecorder.EPOCH_JOINED_EXTRA_MOVES
+	var squad := _t.unit("gf", 1, "Raiders", 3, 1, 0.0, 0.0, {}, raiders)
+	var hero := _t.unit("gf", 1, "Captain", 1, 3, 0.0, 0.0, {}, captain)
+	for u: GameUnit in [squad, hero]:
+		u.unit_properties["faction_folder"] = "dark_brothers"
+	EquipmentDistributor.attach_hero_to_unit(hero, squad)
+	var models: Array = hero.models + squad.models
+	for i in models.size():
+		_in_row(models[i], i * 2.0, 12.0)
+	var drop := func() -> void:
+		_t.main._on_units_dropped(models.map(func(m: ModelInstance) -> Dictionary: return {"node": m.node}))
+	drop.call()
+	return [squad, hero, models, drop, epoch0]
 
 
 ## The computer moves a joined unit only as one: with a member without the rule the unit stays, and the log says why.

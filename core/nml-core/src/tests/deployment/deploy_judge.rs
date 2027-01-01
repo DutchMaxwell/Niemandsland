@@ -202,6 +202,12 @@ fn a_joined_model_without_vanguard_stays_while_the_other_moves() {
     assert_eq!(vanguard_place_break_by(&[base(0.0, -18.0), base(2.0, -14.0)], &from, &may, &[], 9.0, NOW), Some(VanguardBreak::Fixed { model: 1 }));
     assert!(matches!(vanguard_place_break_by(&[base(0.0, -8.0), base(2.0, -18.0)], &from, &may, &[], 9.0, NOW), Some(VanguardBreak::TooFar { .. })));
     assert!(matches!(vanguard_place_break_by(&moved, &from, &may, &[base(0.0, -2.0)], 9.0, NOW), Some(VanguardBreak::EnemyGap { .. })));
+    // 0.30" is a move: no settling allowance for a model without the rule
+    assert_eq!(vanguard_place_break_by(&[base(0.0, -18.0), base(2.0, -17.7)], &from, &may, &[], 9.0, NOW), Some(VanguardBreak::Fixed { model: 1 }));
+    // below the epoch the flags say nothing, and a missing spot drops no base from the enemy gap
+    let before = crate::acts::PENDING_EPOCH_JOINED_EXTRA_MOVES - 1;
+    assert_eq!(vanguard_place_break_by(&[base(0.0, -18.0), base(2.0, -14.0)], &from, &may, &[], 9.0, before), None);
+    assert!(matches!(vanguard_place_break_by(&[base(0.0, -12.0)], &[], &[true], &[base(0.0, -6.0)], 9.0, before), Some(VanguardBreak::EnemyGap { .. })));
 }
 
 /// Over 9" from the enemy bases that count, base edge to base edge: exactly 9" is too close, and the nearest one is named.
