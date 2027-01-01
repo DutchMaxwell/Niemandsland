@@ -1704,3 +1704,86 @@ func test_w7_trail_dragged_to_the_screen_edge_does_not_move_the_camera() -> void
 	Boot.click_canvas(vp, end, false)
 	await _runner.simulate_frames(4)
 	assert_bool(off_screen).override_failure_message("the drag never carried the lit unit's centre off screen").is_true()
+
+
+func _key(code: Key, pressed: bool, shift := false, ctrl := false) -> void:
+	var event := InputEventKey.new()
+	event.keycode = code
+	event.physical_keycode = code
+	event.pressed = pressed
+	event.shift_pressed = shift
+	event.ctrl_pressed = ctrl
+	Input.parse_input_event(event)
+	await _runner.simulate_frames(2)
+
+
+## The turn reads where the cursor is, not the event that reaches the window.
+func _cursor_to(at: Vector2) -> void:
+	var move := InputEventMouseMotion.new()
+	move.position = main.get_viewport().get_screen_transform() * at
+	move.global_position = move.position
+	Input.parse_input_event(move)
+	await _runner.simulate_frames(1)
+
+
+var _aims_to := -5.0   # the cursor goes to the other side each time, else the unit looks there already
+
+
+## Turns or arranges the selected unit as the player does.
+func _by_hand(action: String) -> void:
+	var at := main.get_viewport().get_visible_rect().get_center()
+	match action:
+		"aim":
+			await _cursor_to(at + Vector2(-300.0, 190.0))
+			await _key(KEY_R, true)
+			for i in 20:
+				await _cursor_to(at + Vector2(-300.0 + _aims_to * i, 190.0))
+			await _key(KEY_R, false)
+			_aims_to = -_aims_to
+		"group_rotate":
+			await _key(KEY_SHIFT, true, true)
+			await _key(KEY_R, true, true)
+			await _runner.simulate_frames(20)
+			await _key(KEY_R, false, true)
+			await _key(KEY_SHIFT, false)
+		"snap":
+			await _key(KEY_CTRL, true, false, true)
+			await _key(KEY_R, true, false, true)
+			await _key(KEY_R, false, false, true)
+			await _key(KEY_CTRL, false)
+		"arrange":
+			await _key(KEY_2, true)
+			await _key(KEY_2, false)
+		"arrow":
+			await _key(KEY_SHIFT, true, true)
+			await _key(KEY_A, true, true)
+			await _key(KEY_A, false, true)
+			await _key(KEY_SHIFT, false)
+	await Boot.settle(get_tree())
+
+
+## T-03: each turning step and each arranging step is done by its own action and by no other.
+func test_t03_every_step_waits_for_the_action_it_names(timeout := 120000) -> void:
+	await _load_board()
+	main.opr_army_manager.start_game()
+	await Boot.settle(get_tree())
+	var director := _new_director()
+	director.begin(null, "T-03")
+	await Boot.settle(get_tree())
+	await _center_director_target(director)
+	director._force_complete_current_step()
+	var unit: Array[Node3D] = director._target_nodes
+	var done := []
+	main.object_manager.rotation_committed.connect(func(_nodes: Array[Node3D]) -> void: done.append("turn"))
+	main.object_manager.arrangement_applied.connect(func(kind: String) -> void: done.append(kind))
+	for row: Array in [["aim", "group_rotate"], ["group_rotate", "aim"], ["snap", "aim"], ["arrange", "arrow"], ["arrow", "arrange"]]:
+		assert_str(_step_id(director)).is_equal(row[0])
+		main.object_manager.select_objects(unit)
+		for action: String in [row[1], row[0]]:
+			done.clear()
+			await _by_hand(action)
+			assert_array(done).override_failure_message("fixture: '%s' did nothing in the step '%s'" % [action, row[0]]).is_not_empty()
+			if action == row[1]:
+				assert_str(_step_id(director)).override_failure_message("the step '%s' was done by '%s'" % [row[0], action]).is_equal(row[0])
+	assert_str(_step_id(director)).is_equal("duplicate")
+	await _cursor_to(Vector2.ZERO)

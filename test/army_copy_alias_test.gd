@@ -150,8 +150,8 @@ func test_tutorial_delete_step_completes_when_the_duplicate_is_deleted() -> void
 	director._radial_controller = rc
 	director._connect_seams()
 	# Walk T-03 up to the "delete" step with the real event names of the earlier steps.
-	for event in [Flow.Event.UNIT_MOVED, Flow.Event.ROTATED, Flow.Event.ROTATED, Flow.Event.ROTATED,
-			Flow.Event.ARRANGED, Flow.Event.ARRANGED, Flow.Event.PASTED, Flow.Event.LOCK_TOGGLED]:
+	for event in [Flow.Event.UNIT_MOVED, Flow.Event.AIMED, Flow.Event.GROUP_TURNED, Flow.Event.FACING_SNAPPED,
+			Flow.Event.ROWS_ARRANGED, Flow.Event.ARROW_ARRANGED, Flow.Event.PASTED, Flow.Event.LOCK_TOGGLED]:
 		director._on_event(event)
 	assert_str(String(director.flow.current_step().get("id", ""))).is_equal("delete")
 
