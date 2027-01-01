@@ -348,10 +348,6 @@ func disconnect_game() -> void:
 	_my_assigned_slot = 0
 	table_number.leave_room()
 	_last_connection_status = -1
-	# A mid-game creation whose build was abandoned by the drop would otherwise keep its unit_id
-	# flagged forever and refuse the same unit after a re-sync (same reason save_manager has
-	# reset_restore_lock).
-	_units_created_in_flight.clear()
 	print("[Network] === DISCONNECTED ===")
 	if was_guest:
 		left_as_guest.emit()
@@ -1477,6 +1473,8 @@ func sync_move_trails(owner_slot: int, unit_id: String, unit_name: String,
 	var trails := get_node_or_null("/root/Main/MoveTrails")
 	if trails == null or not trails.has_method("commit_trail"):
 		return
+	if army_manager and round_num >= 0 and round_num < army_manager.current_round:
+		return   # walked in a round that is over here: the figure stands where it went, but its way counts no more and leaves no chalk
 	var i := 0
 	while i + 2 < batch.size():
 		var model_id := int(batch[i])
@@ -3209,7 +3207,7 @@ const UNIT_CREATED_WIRE_VERSION: int = 1
 ## of a build; a duplicate delivery arriving inside that window would sail past a plain
 ## game_units.has() check and build the unit twice. This is the guard for that window; the
 ## game_units check covers everything after it.
-var _units_created_in_flight: Dictionary = {}   # Dictionary[String, bool]
+var _units_created_in_flight: Dictionary = {}   # unit id -> [the unit, whether it is still wanted], until its build has ended
 
 
 ## Are we the session host? A seam over multiplayer.is_server() so the band rule below can be
@@ -3337,23 +3335,37 @@ func sync_unit_created(payload: Dictionary) -> void:
 	var main := get_node_or_null("/root/Main")
 	if main == null or army_manager == null or main.save_manager == null:
 		return
-	_units_created_in_flight[unit_id] = true
-	var seen := _command_sorts
-	await _build_created_unit(unit_dict, payload.get("objects", []), str(payload.get("origin", "")), main)
+	var unit := GameUnit.from_dict(unit_dict)
+	if before_the_sort():
+		main.log_made_units_gone([unit])   # who sorts names what the sort took, also when the word of it comes late
+		return
+	var build := [unit, true]
+	_units_created_in_flight[unit_id] = build
+	var wanted := func() -> bool: return build[1]   # asked again after every wait of the build
+	# Serialize against a concurrent army build / join state-sync — same mutex, same reason. Like an
+	# army it goes on after a connection drop and keeps the lock: the host's table is sent with the whole
+	# unit, and a guest builds the table that is sent anew when this one is through.
+	var restore_gen: int = await main.save_manager.begin_restore(main.save_manager.Restore.IMPORT)
+	if wanted.call():
+		await _build_created_unit(unit, unit_dict, payload.get("objects", []), str(payload.get("origin", "")), main, restore_gen, wanted)
+	main.save_manager.end_restore(restore_gen)
 	_units_created_in_flight.erase(unit_id)
-	if seen < table_number.sorts and army_manager.game_units.has(unit_id):   # asked now: a sort may have come while it was built
-		army_manager.game_units[unit_id].reset_to_import_state()   # it found the unit at its maker's table
 
 
-## The build itself, split out so the in-flight guard is released on every exit path.
-func _build_created_unit(unit_dict: Dictionary, objects: Array, origin: String, main: Node) -> void:
+## The board loses what is being built here (a sort, a clear, another table): every such build stops at its next step. Returns the units this call
+## has ended. The first figure of a unit brings it into `game_units`.
+func call_off_builds() -> Array:
+	var ended: Array = _units_created_in_flight.values().filter(func(b: Array) -> bool: return b[1])
+	for build: Array in ended:
+		build[1] = false
+	return ended.map(func(b: Array) -> GameUnit: return b[0])
+
+
+## The build itself, split out so the in-flight guard and the lock are released on every exit path, after the unit was announced.
+func _build_created_unit(game_unit: GameUnit, unit_dict: Dictionary, objects: Array, origin: String, main: Node, restore_gen: int, wanted: Callable) -> void:
 	var sm = main.save_manager
 	var om = main.object_manager
 	var unit_id: String = str(unit_dict.get("unit_id", ""))
-
-	# Serialize against a concurrent army build / join state-sync — same mutex, same reason. The
-	# generation keeps a build superseded by a connection drop from freeing the re-sync's lock.
-	var restore_gen: int = await sm.begin_restore()
 
 	# Water-mark the BARE low counter (strip the slot band) before anything allocates, so an id we
 	# mint later can never land on one this payload already carries.
@@ -3381,10 +3393,6 @@ func _build_created_unit(unit_dict: Dictionary, objects: Array, origin: String, 
 		# object deserializer builds every model through create_model_from_properties, stamps the
 		# transmitted network_id and wires node <-> model <-> unit (restore_game_unit_state also
 		# registers the unit in army_manager.game_units).
-		var game_unit := GameUnit.from_dict(unit_dict)
-		if game_unit == null:
-			sm.end_restore(restore_gen)
-			return
 		# ADDITIVE on purpose: _deserialize_game_units() clears the staging dict, which would drop an
 		# army build that is queued behind us.
 		sm._loaded_game_units[unit_id] = {
@@ -3395,7 +3403,9 @@ func _build_created_unit(unit_dict: Dictionary, objects: Array, origin: String, 
 		# The models of a mid-game unit are usually already cached (a reinforcement is the same
 		# profile as its source), but a spawned creature may be a first sighting.
 		await _ensure_models_for_created_unit(unit_dict, objects)
-		await sm._deserialize_objects(objects)
+		await sm._deserialize_objects(objects, restore_gen, wanted)
+		if not wanted.call():   # Clear Table and Sort Table do not wait for it, and have taken away what stood of it
+			return
 		built = army_manager.get_game_unit_by_id(unit_id)
 		# A unit whose models all failed to build must not linger half-registered.
 		if built == null:
@@ -3413,7 +3423,6 @@ func _build_created_unit(unit_dict: Dictionary, objects: Array, origin: String, 
 				reg_data.get("picked", {})
 			)
 
-	sm.end_restore(restore_gen)
 	if built == null:
 		return
 	print("[Network] Built mid-game unit '%s' (%d models, origin='%s')" % [

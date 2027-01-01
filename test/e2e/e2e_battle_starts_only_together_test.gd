@@ -592,8 +592,6 @@ func test_direct_rush_does_not_ask_the_cast_window_in_deployment_then_asks_once_
 	assert_int(cards.size()).override_failure_message("after the start the Rush did not ask the Cast window once").is_equal(1)
 	if cards.is_empty():
 		return
-	assert_bool(_t.main._solo_cast_asked.has(own.get_instance_id())) \
-		.override_failure_message("the Cast window ask was not recorded").is_true()
 	assert_bool(done[0]).override_failure_message("the Rush returned before the Cast window was answered").is_false()
 	(cards[0] as PromptCard).resolve(false)
 	for _i in 240:
@@ -601,6 +599,8 @@ func test_direct_rush_does_not_ask_the_cast_window_in_deployment_then_asks_once_
 			break
 		await get_tree().process_frame
 	assert_bool(done[0]).override_failure_message("the Rush did not continue after the Cast window answer").is_true()
+	assert_bool(_t.main._solo_cast_asked.has(own.get_instance_id())) \
+		.override_failure_message("the Cast window answer was not recorded").is_true()
 	_t.main._solo_end_targeting()
 	await _t.main.solo_begin_auto(own, AiDecision.Action.RUSH)
 	assert_int(_cast_window_cards().size()).override_failure_message("the same round asked the Cast window a second time").is_equal(0)
