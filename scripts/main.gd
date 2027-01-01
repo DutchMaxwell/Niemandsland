@@ -10437,6 +10437,11 @@ func _solo_hide_toast(force: bool = false) -> void:
 	_solo_toast.mouse_filter = Control.MOUSE_FILTER_IGNORE
 
 
+## Take the toast down only when the label still shows `gen`'s toast: a newer notice stays.
+func _solo_hide_toast_gen(gen: int, force := true) -> void:
+	if gen > 0 and gen == _solo_toast_gen: _solo_hide_toast(force)
+
+
 ## Hide the toast after `secs` — but only if no NEWER toast has replaced it meanwhile (generation
 ## token), so a fast sequence of notices never blanks the latest one early.
 func _solo_toast_autohide(gen: int, secs: float) -> void:
@@ -10448,11 +10453,15 @@ func _solo_toast_autohide(gen: int, secs: float) -> void:
 ## OUTCOME phase: show the result summary as a toast + hold it readable. NML-955: the summary IS the
 ## explanation ("X: 4 hits → 2 wounds land — Y loses 1 model"), so it now stays after the hold and is
 ## replaced by the next event instead of blanking the screen the player was reading.
-func _solo_show_outcome(text: String) -> void:
+## `mark` (the cast's record, when a cast shows it): remembers this toast's generation, so only it is hidden at the end.
+func _solo_show_outcome(text: String, mark := {}) -> void:
 	_solo_show_explain(text)
+	var gen := _solo_toast_gen
+	if not mark.is_empty():
+		mark["toast"] = gen
 	if not _solo_stage_active():   # pacing grill: the stage's Result phase carries this hold
 		await _solo_pace_hold(SoloController.Pace.OUTCOME)
-	_solo_hide_toast()
+	_solo_hide_toast_gen(gen, false)
 
 
 ## EXECUTE phase for movement: the models GLIDE along their REAL planner routes (never teleport — the
@@ -11962,7 +11971,7 @@ func _run_human_cast_core(unit: GameUnit, member: GameUnit, entry: Dictionary, t
 		return
 	if CoreActivation.result_pending(self):
 		return
-	CoreActivation.set_cast_pending(unit, true)
+	var cast_token := CoreActivation.set_cast_pending(unit, true)
 	var began := CoreActivation.session_of(unit)
 	await begin_activation(unit)   # D23: the cast is the committed action
 	# The table is read before the terrain test: from its dice on the board stands as measured.
@@ -11970,7 +11979,7 @@ func _run_human_cast_core(unit: GameUnit, member: GameUnit, entry: Dictionary, t
 	if stands and member.get_alive_count() == 0:
 		_log_rule_event(BattleLog.Category.COMBAT, "%s fell in Dangerous terrain before the cast: no spell, no token spent" % member.get_name())
 	if not stands or member.get_alive_count() == 0:
-		CoreActivation.set_cast_pending(unit, false)
+		CoreActivation.set_cast_pending(unit, false, cast_token)
 		human_cast_resolved.emit(unit)
 		return
 	if targets.size() > 1:
@@ -12085,7 +12094,7 @@ func _run_human_cast_core(unit: GameUnit, member: GameUnit, entry: Dictionary, t
 			int(cast["boost"]), cast["boost_sources"], int(cast["interference"]), cast["interference_sources"], cast["lent"])
 	if not refusal.is_empty():
 		_log_rule_event(BattleLog.Category.COMBAT, "%s cannot cast %s: %s" % [unit.get_name(), spell_name, refusal])
-		CoreActivation.set_cast_pending(unit, false)
+		CoreActivation.set_cast_pending(unit, false, cast_token)
 		human_cast_resolved.emit(unit)
 		return
 	var resolved: bool = await CoreActivation.human_cast(self, unit, cast)
@@ -12093,7 +12102,7 @@ func _run_human_cast_core(unit: GameUnit, member: GameUnit, entry: Dictionary, t
 		for payer in payers:
 			payer.set_caster_points(int(paid_before[payer.unit_id]))
 			solo_controller._broadcast_casts(payer)
-	CoreActivation.set_cast_pending(unit, false)
+	CoreActivation.set_cast_pending(unit, false, cast_token)
 	human_cast_resolved.emit(unit)
 
 
@@ -19253,7 +19262,6 @@ func _on_load_replacing_table(table_gone := true, sorted := false) -> void:
 	if solo_controller != null: solo_controller._peeked_unit = null
 	_table_generation += 1   # a turn or a waiting request that wakes later stops
 	_walks_over.emit()   # and no figure walks on over the new table: a sort sends it home from where it is
-	_solo_stage_end()   # here, not when a throw of the old table lands: by then another card may stand
 	for key: String in _vfx_seals.keys():   # and the ring of our own cast fades, at every table: no die ends it any more
 		if key.begins_with("0:"):
 			_vfx_emit({"k": "seal_end", "sid": int(key.get_slice(":", 2)), "o": int(SpellSeal.Outcome.CANCEL), "tg": [], "dmg": false})
