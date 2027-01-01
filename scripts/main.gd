@@ -19545,13 +19545,14 @@ func _on_network_command(type: String, payload: Variant, _from_peer: int) -> voi
 	elif type == "ambush_placing" and _from_peer == 1 and not _turn_is_host() and payload is Dictionary:
 		var slot := int(payload.get("slot", 0))
 		var over := slot >= 0 and slot != _ambush_placing
-		if (over or payload.has("back")) and not _arrival_pool_ids.is_empty():
+		var asked_slot := _ambush_placing if not _arrival_pool_ids.is_empty() else 0   # my question is still open
+		if (over or payload.has("back")) and asked_slot != 0:
 			object_manager.put_down(true)   # held while the offer ended: it does not land any more
-			if over:   # closed without an answer: a drop sent before this word reaches the host before it does
-				network_manager.send_command("ambush_turn_done", {"slot": _ambush_placing, "ask": 0, "units": []}, 0)
 		if over:
 			_cancel_ambush()
 			_ambush_placing = slot
+			if asked_slot != 0:   # closed without an answer: a drop sent before this word reaches the host before it does
+				network_manager.send_command("ambush_turn_done", {"slot": asked_slot, "ask": 0, "units": []}, 0)
 		if payload.has("refused"):
 			_solo_show_toast(str(payload["refused"]), REFUSAL_TOAST_HIDE_S)
 	elif type == "request_ambush_turn" and _from_peer == 1 and not _turn_is_host() and payload is Dictionary:
