@@ -17,8 +17,11 @@ var lost := false   # the loaded file cannot say where the guide stood: Start Ga
 func capture(main: Node) -> Variant:
 	if lost:
 		return null   # a save made from that table says no more than the file did
-	if not main.opr_army_manager.is_deployment_phase() or main._solo_deploy_fsm.is_empty():
+	if not main.opr_army_manager.is_deployment_phase():
 		return {}
+	if main._solo_deploy_fsm.is_empty():   # no guide: two players without a computer still answer Re-Deployment
+		var answers: Array = main._redeploy_setup.snapshot()
+		return {"redeploy": answers} if main.solo_ai_slots.is_empty() and not answers.is_empty() else {}
 	if main.solo_controller == null:
 		return null
 	var room: Dictionary = main._build_coop_room_state()
@@ -46,7 +49,12 @@ func capture(main: Node) -> Variant:
 ## `saved` = the loaded file's entry: null = the file is older than the entry, {} = no guide was running.
 func restore(main: Node, saved: Variant) -> void:
 	lost = false
-	if main.solo_ai_slots.is_empty() or not main.opr_army_manager.is_deployment_phase() or not main._turn_is_host():
+	if not main.opr_army_manager.is_deployment_phase() or not main._turn_is_host():
+		return
+	if main.solo_ai_slots.is_empty():   # no computer: the entry holds their Re-Deployment answers and nothing else
+		var answers: Variant = saved.get("redeploy") if saved is Dictionary else null
+		if answers is Array and _sound_answers(answers):
+			main._redeploy_setup.restore(answers)
 		return
 	if saved is Dictionary and (saved as Dictionary).is_empty():
 		return
@@ -158,10 +166,15 @@ func _sound(entry: Dictionary) -> bool:
 	if guide.has("phases") and not (guide.get("phase_i") is float and int(guide["phase_i"]) >= 0 \
 			and int(guide["phase_i"]) < phases.size() and phases.all(_phase_row)):
 		return false
-	return (entry["redeploy"] as Array).all(func(a: Variant) -> bool: return a is Array and a.size() == 2 and a[0] is float) \
+	return _sound_answers(entry["redeploy"]) \
 		and (guide.get("phase_placed", {}) as Dictionary).values().all(func(n: Variant) -> bool: return n is float) \
 		and (entry["zones"] as Dictionary).values().all(func(z: Variant) -> bool: return _numbers(z, 0) or _numbers(z, 4)) \
 		and (entry["shapes"] as Dictionary).values().all(_shape)
+
+
+## Re-Deployment answers: [player, unit] pairs.
+func _sound_answers(answers: Array) -> bool:
+	return answers.all(func(a: Variant) -> bool: return a is Array and a.size() == 2 and a[0] is float)
 
 
 ## A phase row as the mission data writes it: role, share, zone style, and gates where the phase has its own.

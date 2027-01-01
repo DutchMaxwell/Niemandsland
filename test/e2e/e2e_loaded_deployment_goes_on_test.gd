@@ -331,14 +331,34 @@ func test_a_save_at_the_aura_picks_keeps_the_chosen_edge() -> void:
 		assert_float(spot.y).override_failure_message("the computer's band").is_less(0.0)
 
 
-## Re-Deployment against the computer: an answer given before the save is not asked again.
-func test_only_the_open_re_deployment_questions_are_asked_after_a_load() -> void:
-	await _start_the_guide(false)
+## Two players at one screen: no computer, Automatic rules, every unit set down by hand.
+func _set_up_by_two_players() -> void:
+	_main.table.setup_table(Vector2(6, 4))
+	for pid in [1, 2]:
+		await _spawn_practice(pid)
+	await get_tree().create_timer(OPRArmyManager.TRAY_DROP_DURATION + 0.3).timeout
+	_main.opr_army_manager.rules_automation = RulesAutomation.Level.AUTOMATIC
+	for pid in [1, 2]:
+		for unit: GameUnit in _main.opr_army_manager.get_game_units_for_player(pid):
+			for spot in 21:   # the first free spot of the player's half
+				for i in unit.models.size():
+					(unit.models[i] as ModelInstance).node.global_position = Vector3(-0.85 + (spot % 7) * 0.24 + (i % 5) * 0.045,
+						0.0, (-1.0 if pid == 1 else 1.0) * (0.4 - (spot / 7) * 0.14 + (i / 5) * 0.045))
+				if _clear_of_others(unit):
+					break
+
+
+## Re-Deployment, against the computer and between two players: an answer given before the save is not asked again.
+func test_only_the_open_re_deployment_questions_are_asked_after_a_load(computer: bool, test_parameters := [[true], [false]]) -> void:
+	if computer:
+		await _start_the_guide(false)
+	else:
+		await _set_up_by_two_players()
 	var carrier: GameUnit = _main.opr_army_manager.get_game_units_for_player(1)[0]
 	carrier.unit_properties["special_rules"] = ["Re-Deployment"]
 	for model: ModelInstance in carrier.models:
 		model.properties["special_rules"] = ["Re-Deployment"]
-	for i in 8:
+	for i in 8 if computer else 0:
 		await _human_drop_next()
 	var answers := [true]   # "Redeploy a unit" once, the next card stays open
 	var asked: Array = []
@@ -366,7 +386,7 @@ func test_only_the_open_re_deployment_questions_are_asked_after_a_load() -> void
 	answers.assign([true])   # the one unit that is left
 	_main.child_entered_tree.connect(on_card)
 	var second: GameUnit = _main.opr_army_manager.get_game_units_for_player(1).filter(func(u: GameUnit) -> bool:
-		return u.unit_id != carrier.unit_id and not u.is_attached() and not _main.solo_controller.unit_in_reserve(u))[0]
+		return u.unit_id != carrier.unit_id and not u.is_attached() and not SoloController.unit_in_reserve(u))[0]
 	Facade.new(_main).press_start_game()
 	await _runner.simulate_frames(10)
 	assert_int(asked.size()).override_failure_message("the open question").is_equal(1)
