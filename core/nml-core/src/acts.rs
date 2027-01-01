@@ -1518,9 +1518,6 @@ pub const PENDING_EPOCH_AOFR_FRONT_ARC_SHOOTING: u32 = 202;
 /// Pending (AoF: Regiments): a regiment deploys as one block (`deployment::BlockSpec`), and one placed by hand is judged as one
 /// (`deployment::block_too_close`).
 pub const PENDING_EPOCH_AOFR_BLOCK_DEPLOY: u32 = 203;
-/// Pending: a loose unit's Vanguard move asks the finish's judge, as a block's does (`deployment::unit_may_stand`): no base on
-/// a wall or on an opposing Vanguard unit.
-pub const PENDING_EPOCH_LOOSE_VANGUARD_JUDGE: u32 = 268;
 /// Reserved (AoF: Regiments): a regiment arriving from ambush is placed at the table edge. Nothing reads it yet.
 pub const PENDING_EPOCH_AOFR_AMBUSH_EDGE: u32 = 204;
 /// Pending (AoF: Regiments): a block charges as one block, as `regiment_move::charge_end` answers it: into base contact by a
