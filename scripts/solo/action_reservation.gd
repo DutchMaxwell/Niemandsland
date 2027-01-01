@@ -152,7 +152,8 @@ static func _judge(main, start: Dictionary, seat: int, peer: int) -> String:
 		open_grant = {"peer": peer, "nr": start.get("nr"), "why": _wait_for(main, seat, gu.get_name())}
 		return no
 	if gu == null or gu.is_activated or main.unit_owner_slot(gu.unit_properties) != seat or main._reserve_refusal_text(gu) != "" \
-			or main._solo_coordinate_hold_active() and main._solo_coordinate_hold_id != gu.get_instance_id():
+			or main._solo_coordinate_hold_active() and main._solo_coordinate_hold_id != gu.get_instance_id() \
+			and main._solo_peer_for_slot(main.unit_owner_slot(instance_from_id(main._solo_coordinate_hold_id).unit_properties)) != 0:   # its player is there
 		return NOT_NOW
 	no = main.hotseat_turn_refusal(seat)
 	if no == "":
