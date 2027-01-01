@@ -11,11 +11,14 @@ const ONLINE_LABEL := "Online room"
 const LOADING_LINE := "Loading NACHTMAHR's lists ..."
 const NO_MANIFEST_LINE := "NACHTMAHR's lists need a connection the first time."
 const NO_LISTS_LINE := "No NACHTMAHR lists for %s yet."
+const STALE_LINE := "NACHTMAHR's lists are from the last connection."
 const MENU_CFG := "user://menu.cfg"
 const WHO_IDS := ["solo", "local", "online"]
 
 var who := "solo"           # "solo" | "local" | "online"
+var lists: AiLists = null   # where Retry reloads the manifest
 var manifest: Dictionary = {}
+var manifest_cached := false   # the manifest came from the user cache after a failed fetch
 var loading := false:
 	set(value):
 		loading = value
@@ -63,8 +66,9 @@ func apply_pick(remembered: Dictionary) -> void:
 	choose_who(str(remembered.get("who", "solo")))
 
 
-func set_manifest(m: Dictionary) -> void:
+func set_manifest(m: Dictionary, cached := false) -> void:
 	manifest = m
+	manifest_cached = cached
 	loading = false
 
 
@@ -116,9 +120,25 @@ func off_line() -> String:
 		return LOADING_LINE
 	if manifest.is_empty():
 		return NO_MANIFEST_LINE
+	if manifest_cached:
+		return STALE_LINE
 	if factions().is_empty():
 		return NO_LISTS_LINE % GameSystem.label(_system)
 	return ""
+
+
+## True while the page offers Retry: the index is missing, from the cache after a failed fetch, or empty.
+func can_retry() -> bool:
+	return not loading and lists != null and (manifest.is_empty() or manifest_cached or factions().is_empty())
+
+
+## Reload the index without leaving the page; the chosen pick stays when the new index still offers it.
+func retry() -> void:
+	if loading or lists == null:
+		return
+	loading = true
+	var m: Dictionary = await lists.manifest()
+	set_manifest(m, lists.manifest_cached)
 
 
 ## Only the implicit fallback is temporary. Create still works with two players while Solo loads.
