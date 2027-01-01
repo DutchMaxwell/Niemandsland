@@ -48,7 +48,7 @@ func refuses_start(main: Node, slot: int = -1) -> bool:
 			main._solo_show_toast("%s: every unit must be on the table first." % CARD)
 		else:
 			var wait_side: int = int(_turns[0]) if int(_turns[0]) != my_side else 3 - my_side
-			var who: String = ("NACHTMAHR" if wait_side == 2 else "your side") if main.is_coop_table() else ("P%d" % wait_side)
+			var who: String = TeamSides.word(wait_side) if main.is_coop_table() else ("P%d" % wait_side)
 			main._solo_show_toast("%s: waiting for %s." % [CARD, who])
 		return true
 	_ask(main)
@@ -155,7 +155,7 @@ func apply_remote(main: Node, payload: Dictionary, from_peer: int) -> void:
 func _apply(main: Node, pid: int, unit_id: String) -> void:
 	_take(main, pid, unit_id)
 	var unit := main.opr_army_manager.game_units.get(unit_id) as GameUnit
-	var who: String = ("NACHTMAHR" if pid == 2 else "your side") if main.is_coop_table() else ("P%d" % pid)
+	var who: String = TeamSides.word(pid) if main.is_coop_table() else ("P%d" % pid)
 	var seat: int = int(unit.unit_properties.get("player_id", pid)) if unit != null else pid
 	var line := "%s: %s passes" % [CARD, who] if unit == null else "%s: P%d removes %s and deploys it again — %s" % [CARD, seat,
 		unit.get_name(), OPRApiClient.rules_cite(RulesRegistry.system_of_unit(unit))]
