@@ -5,7 +5,7 @@ use serde_json::json;
 /// AI-08a: rules 3.6 prints Ignores Cover as Anti-Cover and Ignores Regeneration as Anti-Regen. Row
 /// DAT-04 adds their map entries; this fixture is a temp repo root whose gf map is the real one plus
 /// (with `with_entries`) the same entries, so the reads can be shown before those land.
-fn ai_08a_root(tag: &str, with_entries: bool) -> String {
+fn ai_08a_root(tag: &str, with_entries: bool) -> tmp_root::TempRoot {
     let real = std::fs::read_to_string(format!("{}/assets/solo/rules_mechanics_gf.json", repo_root()))
         .expect("the gf map");
     let mut map: serde_json::Value = serde_json::from_str(&real).expect("the gf map parses");
@@ -20,11 +20,13 @@ fn ai_08a_root(tag: &str, with_entries: bool) -> String {
         common.insert("Anti-Cover when Shooting".into(), json!({"primitive": "Indirect", "params": shooting}));
         common.insert("Anti-Regen".into(), json!({"primitive": "Lacerate", "params": {"bypass_regen": true}}));
     }
-    let dir = std::env::temp_dir().join(format!("nml_ai_08a_{tag}_{}", std::process::id()));
+    let dir = tmp_root::TempRoot::new(
+        std::env::temp_dir().join(format!("nml_ai_08a_{tag}_{}", std::process::id())),
+    );
     let maps = dir.join("assets/solo");
     std::fs::create_dir_all(&maps).expect("temp map dir");
     std::fs::write(maps.join("rules_mechanics_gf.json"), map.to_string()).expect("write the temp gf map");
-    dir.to_string_lossy().into_owned()
+    dir
 }
 
 /// One gf carrier with a 24in rifle and claws, both printing `weapon_rule` ("" = none), carrying

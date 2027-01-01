@@ -27,9 +27,10 @@ const PROBE_HEADER: &str = r#"{"kind":"header","knobs":{},"profiles":{
     "attached_hero_rules":[],"move_bands":{"advance":6.0,"rush":12.0},
     "weapons":[{"name":"Rifle","range":24,"attacks":8,"count":1,"ap":0,"rules":[]}]}}}"#;
 
-fn probe_root(tag: &str) -> String {
-    let dir = std::env::temp_dir().join(format!("nml_sho10_{}_{}", tag, std::process::id()));
-    let _ = std::fs::remove_dir_all(&dir);
+fn probe_root(tag: &str) -> tmp_root::TempRoot {
+    let dir = tmp_root::TempRoot::new(
+        std::env::temp_dir().join(format!("nml_sho10_{}_{}", tag, std::process::id())),
+    );
     let map_dir = dir.join("assets/solo");
     std::fs::create_dir_all(&map_dir).expect("temp map dir");
     let body = r#"{"common":{},"factions":{
@@ -40,7 +41,7 @@ fn probe_root(tag: &str) -> String {
       "undead":{"Mischievous":{"primitive":"Bane","rated":false,"book_version":"3.6.0","params":{"reroll_save_sixes":true}},
         "Enhanced Mischievous":{"primitive":"Bane","rated":false,"book_version":"3.6.0","params":{"condition":"above_half_strength","over_in":9.0,"reroll_save_low":5,"upgrades":"Mischievous"}}}}}"#;
     std::fs::write(map_dir.join("rules_mechanics_aof.json"), body).expect("write temp map");
-    dir.to_string_lossy().into_owned()
+    dir
 }
 
 fn probe_unit(root: &str, id: &str, epoch: u32) -> crate::unit::UnitStatic {

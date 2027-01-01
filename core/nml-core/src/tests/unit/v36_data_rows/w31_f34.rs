@@ -75,8 +75,9 @@ fn a_versatile_warrior_aura_carrier_gets_the_pick_on_its_weapons_at_73() {
 fn the_human_empire_versatile_warrior_aura_row_is_replay_neutral() {
     let root = repo_root();
     let solo = std::path::Path::new(&root).join("assets/solo");
-    let bare = std::env::temp_dir().join(format!("nml_he_vwa_{}", std::process::id()));
-    let _ = std::fs::remove_dir_all(&bare);
+    let bare = tmp_root::TempRoot::new(
+        std::env::temp_dir().join(format!("nml_he_vwa_{}", std::process::id())),
+    );
     std::fs::create_dir_all(bare.join("assets/solo")).expect("temp map dir");
     for f in std::fs::read_dir(&solo).expect("assets/solo").flatten().filter(|f| f.path().is_file()) {
         std::fs::copy(f.path(), bare.join("assets/solo").join(f.file_name())).expect("copy a map");
@@ -88,7 +89,7 @@ fn the_human_empire_versatile_warrior_aura_row_is_replay_neutral() {
     let gate = crate::acts::EPOCH_138_GENERIC_AURA;
     assert_eq!(row.get("since_epoch").and_then(|e| e.as_u64()), Some(u64::from(gate)), "the row reads from the frozen gate");
     std::fs::write(&aof, serde_json::to_string(&map).expect("json")).expect("write the bare map");
-    let bare = bare.to_string_lossy().into_owned();
+    let bare = bare.as_str();
     let printed = ("\"special_rules\":[]", "\"special_rules\":[\"Versatile Warrior Aura\"]");
     let joined = ("\"attached_hero_rules\":[]", "\"attached_hero_rules\":[[\"Versatile Warrior Aura\"]]");
     let build = |root: &str, (from, to): (&str, &str), epoch: u32| {
@@ -106,7 +107,6 @@ fn the_human_empire_versatile_warrior_aura_row_is_replay_neutral() {
     }
     let live = build(&root, printed, gate);
     assert!(live.shoot[0].versatile_attack && live.melee[0].versatile_attack, "the pick at {gate}");
-    let _ = std::fs::remove_dir_all(&bare);
 }
 
 /// Versatile Warrior Buff stamps a once-per-activation friendly pick, like its Versatile Attack sibling.

@@ -1,3 +1,6 @@
+#[path = "../tmp_root.rs"]
+pub(crate) mod tmp_root;
+
     use super::*;
     use crate::state::{Bands, Mods, MoveBands, Profile, Profiles, Roster};
     use std::collections::HashMap;
