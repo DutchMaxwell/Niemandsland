@@ -165,7 +165,7 @@ func _enter_tree() -> void:
 	_slot = _roster.size()
 	_roster.append(self)
 	_target(false, true)
-	set_process(true)
+	set_process(_slot == 0)
 
 
 func _exit_tree() -> void:
@@ -188,6 +188,8 @@ func _process(delta: float) -> void:
 		if _weight == 0.0:
 			_show_idle(false)
 	if _slot != 0:
+		if _weight == float(_selected):
+			set_process(false)
 		return
 	_elapsed += delta
 	if _elapsed >= 0.1:
@@ -223,23 +225,24 @@ func refresh() -> void:
 	if not is_inside_tree() or _visual == null:
 		return
 	if _roster.size() == 1:
-		_choose()
+		_choose(true)
 	elif _dead or not _enabled():
 		_target(false, true)
 
 
-func _choose() -> void:
+func _choose(force_static := false) -> void:
 	var camera := get_viewport().get_camera_3d()
 	var enabled := camera != null and _enabled()
+	var eye := camera.global_position if enabled else Vector3.ZERO
 	var ranked: Array[BoneTextureIdle] = []
 	for idle: BoneTextureIdle in _roster:
 		if enabled and idle._standing():
-			idle._distance = camera.global_position.distance_squared_to(idle.global_position)
+			idle._distance = eye.distance_squared_to(idle.global_position)
 			if idle._distance <= MAX_DISTANCE * MAX_DISTANCE:
 				ranked.append(idle)
 				continue
 		idle._pending = false
-		idle._target(false, not enabled or idle._dead or _roster.size() == 1)
+		idle._target(false, not enabled or idle._dead or force_static)
 	ranked.sort_custom(func(a: BoneTextureIdle, b: BoneTextureIdle) -> bool:
 		if a._distance == b._distance:
 			return a.get_instance_id() < b.get_instance_id()
@@ -269,12 +272,17 @@ func _target(active: bool, immediate := false) -> void:
 	_selected = active
 	if immediate:
 		_pending = false
-		_weight = 0.0
-		_visual.set_instance_shader_parameter("idle_weight", _weight)
+		if _weight != 0.0:
+			_weight = 0.0
+			_visual.set_instance_shader_parameter("idle_weight", _weight)
+	if _weight != float(active):
+		set_process(true)
 	_show_idle(active or _weight > 0.0)
 
 
 func _show_idle(active: bool) -> void:
+	if _visual.visible == active:
+		return
 	_visual.visible = active
 	for i in _static_meshes.size():
 		_static_meshes[i].visible = _original_visibility[i] and not active
