@@ -69,6 +69,8 @@ var undo_manager: UndoManager = null
 # Hover highlight: glows the selectable currently under the cursor so it is
 # unambiguous which object a click will select.
 var _hover_glow: HoverGlow = HoverGlow.new()
+# Photo view is on: no selection/hover glow on the table, no mouse handling on objects.
+var _photo := false
 
 # Persistent green glow for selected objects (replaces the old base ring).
 var _selection_glow_material: StandardMaterial3D = null
@@ -476,6 +478,7 @@ func _is_game_blocking_input() -> bool:
 ## Only LIVE gestures are claimed here; plain hover stays in _unhandled_input where the UI can win, and
 ## the button that STARTS a gesture is still gated by the UI, so a drag can never begin on a panel.
 func _input(event: InputEvent) -> void:
+	if _photo: return
 	_drag_start.input(event)
 	# A pending tray right-click watches motion here too (stage 1), for the same reason: the gesture is
 	# live, and the camera orbit it drives must not lose track of how far the pointer went.
@@ -497,7 +500,7 @@ func _input(event: InputEvent) -> void:
 
 
 func _unhandled_input(event: InputEvent) -> void:
-	if _is_game_blocking_input():
+	if _photo or _is_game_blocking_input():
 		return
 
 	if event is InputEventMouseButton:
@@ -1430,14 +1433,28 @@ static func _arc_label_color(quadrant: RegimentFacingVisualizer.ArcQuadrant) -> 
 			return MEASURE_FLANK_COLOR
 
 
+## Photo view (F9): put the selection glow and spill light away while the view is on, and bring them back from
+## the selection that stands at the exit — the selection itself is never touched.
+func photo_view(on: bool) -> void:
+	_photo = on
+	_hover_glow.set_target(null)
+	for obj in _selected_objects:
+		if not is_instance_valid(obj):
+			continue
+		if on:
+			_unhighlight_object(obj)
+		else:
+			_highlight_object(obj)
+
+
 ## Public wrapper so external UI (the unit-card dock) can drive the hover glow from a card hover.
 func set_hover_target(node: Node3D) -> void:
-	_hover_glow.set_target(node)
+	if not _photo: _hover_glow.set_target(node)
 
 
 ## Updates the hover glow to the selectable currently under the cursor (or none).
 func _update_hover(screen_pos: Vector2) -> void:
-	if not selection_enabled:
+	if not selection_enabled or _photo:
 		_hover_glow.set_target(null)
 		return
 	if GraphicsSettings.calm_mode:
@@ -1457,6 +1474,7 @@ func _update_hover(screen_pos: Vector2) -> void:
 ## any previous overlay per mesh so it can be restored on deselect, and cast a real
 ## green spill light from it onto the surrounding ground / minis / mist.
 func _highlight_object(obj: Node3D) -> void:
+	if _photo: return
 	var mat := _get_selection_glow_material()
 	for mesh: MeshInstance3D in _collect_glow_meshes(obj):
 		if not mesh.has_meta("_sel_prev_overlay"):
@@ -1485,7 +1503,7 @@ func _collect_glow_meshes(obj: Node3D) -> Array[MeshInstance3D]:
 ## Spawn the green spill light under a selected object. No-op if already present, if
 ## spill lights are disabled for the current preset, or if the per-preset cap is hit.
 func _add_spill_light(obj: Node3D) -> void:
-	if not _spill_lights_enabled():
+	if _photo or not _spill_lights_enabled():
 		return
 	if GraphicsSettings.calm_mode:
 		return   # Calm: no glowing green light spraying onto the table from the selection
@@ -5467,6 +5485,9 @@ func sort_table(broadcast: bool = true) -> void:
 	var resettable: Array = all_units.filter(func(u) -> bool: return u != null and u.has_method("reset_to_import_state"))
 	for game_unit in resettable:
 		army_manager.set_unit_embarked(game_unit, null, false)   # nobody is aboard at import
+	for made: GameUnit in resettable.filter(func(u: GameUnit) -> bool: return u.made_by_a_rule()):
+		resettable.erase(made)
+		army_manager.retire_made_unit(made)
 	for game_unit in resettable:
 		game_unit.reset_to_import_state()
 		for model: ModelInstance in game_unit.models:
@@ -5475,7 +5496,10 @@ func sort_table(broadcast: bool = true) -> void:
 				army_manager.set_loose_model_dead(model.node, int(game_unit.unit_properties.get("player_id", 1)), false)
 	main.solo_rehydrate_spell_state()   # no unit carries a spell any more
 	if main.solo_controller != null:   # and the computer waits only for those that are still in reserve
-		main.solo_controller.ambush_reserve = main.solo_controller.ambush_reserve.filter(SoloController.unit_in_reserve)
+		main.solo_controller.ambush_reserve = resettable.filter(func(u: GameUnit) -> bool:
+			return main.solo_controller.ambush_reserve.has(u) and SoloController.unit_in_reserve(u))
+	if main.unit_dock != null:
+		main.unit_dock.rebuild()
 	var in_blocks := {}
 	for regiment: Regiment in army_manager.regiments.values():
 		var host := regiment.game_unit as GameUnit
