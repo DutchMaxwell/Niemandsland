@@ -18936,6 +18936,8 @@ func _on_load_replacing_table(table_gone := true, sorted := false) -> void:
 	_cancel_ambush()
 	if not sorted:   # the same armies are still being set up
 		_drop_deployment()
+	else:
+		_redeploy_setup.put_off(self)   # the sort closes the open card without an answer
 	_solo_unlock_table()   # an open Ambush arrival held the table for its reserve models
 	CommandPicks.finish(self)   # an armed pick and its rings hold units of the old table
 	_solo_ended_records.clear()   # revoked grants of the old table's records
