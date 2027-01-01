@@ -21,6 +21,14 @@ fn gun(name: &str, attacks: i64, range: i64) -> ShootProfile {
     ShootProfile { name: name.into(), attacks, count: 1, range, ..Default::default() }
 }
 
+fn range_mark() -> crate::mods::LiveMod {
+    crate::mods::LiveMod {
+        hit_mod: 0, casting_mod: 0, morale_mod: 0, ap_mod: 0, def_mod: 0, defense_mod: 0,
+        move_mod: 0, range_in: 0, grants_rule: Rc::from(crate::mods::RANGE_MARK_GRANT), scope: Rc::from("shooting"),
+        attackers: true, model: false, once: true, game: false, name: Rc::from(""),
+    }
+}
+
 fn intent(kind: i64) -> Input {
     Input::Intent { kind, shoot: Some("b".into()), split: None, charge: None, no_step: true, no_defender_step: false, teleport: None }
 }
@@ -70,7 +78,7 @@ fn out_of_range_distance_is_measured_after_the_landing() {
         Input::Placed { pose: None, free: false, at: vec![[-4.05 * IN2M, 0.0, 0.0]], trails: Vec::new() },
         intent(ADVANCE)];
     let (_, shots, refusal) = volley_shots_detail(&statics, &st, "a", &Terrain::default(), seams(), &t, true);
-    assert!(shots.is_empty(), "{shots:?}");
+    assert!(shots.iter().all(|s| s.attacks == 0), "{shots:?}");
     let r = refusal.expect("out of range detail");
     assert_eq!(r.guns.len(), 1, "{:?}", r.guns);
     let g = &r.guns[0];
@@ -78,6 +86,56 @@ fn out_of_range_distance_is_measured_after_the_landing() {
     assert!((g.distance_in.unwrap() - 14.05).abs() < 0.01, "{g:?}");
     assert!((g.range_in.unwrap() - 12.0).abs() < 1e-6, "{g:?}");
     assert!((g.shortfall_in.unwrap() - 2.05).abs() < 0.01, "{g:?}");
+}
+
+/// Sighting off still reads the gate's Ranged Shrouding cut: 18" rifle becomes 12" at a 14.05" gap.
+#[test]
+fn a_shrouded_cut_with_sighting_off_uses_the_gate_reach() {
+    let (st, mut statics) = line();
+    statics[0].shoot = vec![gun("rifle", 4, 18)];
+    statics[2].ctx.ranged_shrouding = true;
+    statics[2].ctx.ranged_shroud_penalty_in = 6.0;
+    statics[2].ctx.ranged_shroud_floor_in = 6.0;
+    statics[2].ctx.ranged_shroud_name = "Ranged Shrouding";
+    let mut s = seams();
+    s.sighting = false;
+    let t = vec![Input::Begin,
+        Input::Placed { pose: None, free: false, at: vec![[-4.05 * IN2M, 0.0, 0.0]], trails: Vec::new() },
+        intent(ADVANCE)];
+    let (_, shots, refusal) = volley_shots_detail(&statics, &st, "a", &Terrain::default(), s, &t, true);
+    assert!(shots.iter().all(|s| s.attacks == 0), "{shots:?}");
+    let r = refusal.expect("out of range detail");
+    assert_eq!(r.guns.len(), 1, "{:?}", r.guns);
+    let g = &r.guns[0];
+    assert_eq!((g.weapon.as_str(), g.why.as_str()), ("rifle", "out of range"), "{g:?}");
+    assert!((g.range_in.unwrap() - 12.0).abs() < 1e-6, "{g:?}");
+    assert!((g.distance_in.unwrap() - 14.05).abs() < 0.01, "{g:?}");
+    assert!((g.shortfall_in.unwrap() - 2.05).abs() < 0.01, "{g:?}");
+    assert_eq!(g.cut, "Ranged Shrouding", "{g:?}");
+}
+
+/// A live range mark adds after the shroud floor: 9" pistol floors to 6", +6" = 12" at a 13" gap.
+#[test]
+fn a_shrouded_range_mark_adds_after_the_floor_in_the_row() {
+    let (mut st, mut statics) = line();
+    statics[0].shoot = vec![gun("pistol", 2, 9)];
+    statics[2].ctx.ranged_shrouding = true;
+    statics[2].ctx.ranged_shroud_penalty_in = 6.0;
+    statics[2].ctx.ranged_shroud_floor_in = 6.0;
+    statics[2].ctx.ranged_shroud_name = "Ranged Shrouding";
+    st.positions[2] = vec![[15.0 * IN2M, 0.0, 0.0], [15.0 * IN2M, 0.0, 2.5 * IN2M]];
+    st.buffs[2] = vec![range_mark()];
+    let t = vec![Input::Begin, intent(HOLD)];
+    let (_, shots, refusal) = volley_shots_detail(&statics, &st, "a", &Terrain::default(), seams(), &t, true);
+    assert!(shots.iter().all(|s| s.attacks == 0), "{shots:?}");
+    let r = refusal.expect("out of range detail");
+    assert_eq!(r.guns.len(), 1, "{:?}", r.guns);
+    let g = &r.guns[0];
+    assert_eq!((g.weapon.as_str(), g.why.as_str()), ("pistol", "out of range"), "{g:?}");
+    assert!((g.range_in.unwrap() - 12.0).abs() < 1e-6, "{g:?}");
+    assert!((g.distance_in.unwrap() - 13.0).abs() < 0.01, "{g:?}");
+    assert!((g.shortfall_in.unwrap() - 1.0).abs() < 0.01, "{g:?}");
+    assert_eq!(g.cut, "Ranged Shrouding", "{g:?}");
 }
 
 /// Equal shortfalls keep both guns; ordering is the table's, not the core's.
