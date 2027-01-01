@@ -176,7 +176,9 @@ func test_a_manual_room_marks_the_joined_hero() -> void:
 ## host's table hears it from the real frames, and the check behind the activation finds nothing to report.
 func test_a_guests_landing_moves_the_same_members_at_both_tables(bearer: String, rule: String, book: String, test_parameters := [
 		["Captain", "Ethereal", "shadow_stalkers"], ["Guards", "Ethereal", "shadow_stalkers"], ["Guards", "Teleport", "halflings"]]) -> void:
-	await _room("aof", false)
+	await _room("aof", false, PEER)
+	_t.net.my_slot = PEER   # this table is the guest's, the Guards are his
+	_t.main._apply_turn_token(PEER)
 	_t.need_epoch(AiActRecorder.EPOCH_JOINED_EXTRA_MOVES)
 	_t.use_wire_net_on_objects()
 	var early := rule == "Ethereal"
@@ -208,11 +210,12 @@ func test_a_guests_landing_moves_the_same_members_at_both_tables(bearer: String,
 			u.unit_properties.erase(key)
 	CoreActivation.reset_all(_t.main)
 	_t.net.is_host = true
-	_t.main._apply_turn_token(1)
+	_t.net.my_slot = 1
+	_t.main._apply_turn_token(PEER)
 	_t.net.wire.clear()
 	var agreed := CoreActivation.checks_ok
 	for f: Dictionary in frames:
-		_t.net._on_raw_command(PEER, MPCommand.encode(str(f["t"]), 1, f["p"], _t.net.table_number.wire()))
+		_t.net._on_raw_command(PEER, MPCommand.encode(str(f["t"]), 0, f["p"], _t.net.table_number.wire()))
 	assert_array(_guards.unit_properties.get("start_landing", {}).get("who", [])).is_equal(
 		[] if not early else [_captain.unit_id if bearer == "Captain" else _guards.unit_id])
 	assert_array(places.call()).is_equal(there)
