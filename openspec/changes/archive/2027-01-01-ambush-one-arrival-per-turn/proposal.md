@@ -20,4 +20,4 @@ yet the unit stays on the table on both screens while it is still in reserve. On
 - No recorded game outcome changes; no rules epoch.
 
 ## Impact
-Online games with rules automation. No save change; the existing ordered command channel carries one more flag.
+Online games with rules automation. No save change; the existing ordered command channel carries one more flag and one more message.

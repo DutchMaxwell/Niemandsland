@@ -5106,6 +5106,13 @@ func _ambush_unanswered(slot: int, offered: Array) -> void:
 	_park_unarrived(slot, offered)
 
 
+## Host: a word of `slot` arrived after its offer ended, so a drop it had still on the way has landed now too.
+func _park_closed_offer(slot: int) -> void:
+	var asked: Dictionary = _ambush_asked.get(slot, {})
+	if not asked.is_empty() and not _ambush_turn_waiters.has(slot):   # a question that is open keeps its pieces
+		_park_unarrived(slot, _arrival_held_of(slot).filter((asked["units"] as Array).has))
+
+
 ## Host: a guest's offer ended. What of it is still in reserve but stands on the table waits on its tray again, on every
 ## table. A drag the guest still holds is put down there first, on the same ordered channel as the move.
 func _park_unarrived(slot: int, offered: Array) -> void:
@@ -5134,10 +5141,8 @@ func _take_ambush_answer(slot: int, ask: int, named: Array, peer: int) -> void:
 	if _slot_for_peer(peer) != slot or asked.is_empty():   # another player's, or the same answer again
 		return
 	if ask != asked["ask"] or _ambush_turn_waiters.get(slot, true):
-		if ask > 0:   # 0: the guest only says that its offer closed without an answer
-			_log_rule_event(BattleLog.Category.GENERAL, "P%d Ambush: the answer came after the time limit, nothing of it counts" % slot, true)
-		if not _ambush_turn_waiters.has(slot):   # no question of this seat is open: a drop that was still on its way has landed now
-			_park_unarrived(slot, _arrival_held_of(slot).filter((asked["units"] as Array).has))
+		_log_rule_event(BattleLog.Category.GENERAL, "P%d Ambush: the answer came after the time limit, nothing of it counts" % slot, true)
+		_park_closed_offer(slot)
 		return
 	var offered: Array = _arrival_held_of(slot).filter((asked["units"] as Array).has)
 	var whole: Array = offered.filter(func(u: GameUnit) -> bool:
@@ -19552,7 +19557,7 @@ func _on_network_command(type: String, payload: Variant, _from_peer: int) -> voi
 			_cancel_ambush()
 			_ambush_placing = slot
 			if asked_slot != 0:   # closed without an answer: a drop sent before this word reaches the host before it does
-				network_manager.send_command("ambush_turn_done", {"slot": asked_slot, "ask": 0, "units": []}, 0)
+				network_manager.send_command("ambush_closed", {"slot": asked_slot}, 0)
 		if payload.has("refused"):
 			_solo_show_toast(str(payload["refused"]), REFUSAL_TOAST_HIDE_S)
 	elif type == "request_ambush_turn" and _from_peer == 1 and not _turn_is_host() and payload is Dictionary:
@@ -19562,6 +19567,9 @@ func _on_network_command(type: String, payload: Variant, _from_peer: int) -> voi
 			_online_ambush_owner_turn(payload)
 	elif type.begins_with("second_wind_") and payload is Dictionary:
 		SecondWindPrompt.on_command(self, type, payload, _from_peer)
+	elif type == "ambush_closed" and payload is Dictionary and _turn_is_host():
+		if _slot_for_peer(_from_peer) == int(payload.get("slot", 0)):
+			_park_closed_offer(int(payload.get("slot", 0)))
 	elif type == "ambush_turn_done" and payload is Dictionary and _turn_is_host():
 		_take_ambush_answer(int(payload.get("slot", 0)), int(payload.get("ask", 0)), payload["units"] if payload.get("units") is Array else [], _from_peer)
 
