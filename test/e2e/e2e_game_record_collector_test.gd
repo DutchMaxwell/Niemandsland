@@ -8,6 +8,7 @@ extends GdUnitTestSuite
 ## and their model nodes (importing a real Army Forge list needs the network) at genuine table spots.
 
 const E2EBoot := preload("res://test/e2e/e2e_boot.gd")
+const RollLog := preload("res://test/support/roll_log_facade.gd")
 
 var _runner: GdUnitSceneRunner
 var _main: Node
@@ -101,7 +102,7 @@ func test_record_actions_match_battle_log_activations(timeout := 120000) -> void
 ## roll_finnished, which logs the roll); the collector must reproduce exactly those faces.
 func test_recorded_dice_faces_equal_the_tray(timeout := 120000) -> void:
 	var faces: Array[int] = [2, 5, 6]
-	_main.dice_roller_control.show_faces(faces)
+	RollLog.lay(_main, faces)
 	var recorded: Array = []
 	for a in _recorded_actions("roll"):
 		recorded.append_array((a as Dictionary).get("dice_faces", []))
@@ -132,9 +133,7 @@ func test_second_game_starts_with_an_empty_record(timeout := 120000) -> void:
 
 func test_payload_built_from_the_record_has_no_display_names(timeout := 120000) -> void:
 	_main._log_battle_activation(_register(1, "unit-secret", "Very Secret Warband", Vector3(-0.30, 0.0, 0.20)), false)
-	_main._next_roll_owner = "Very Secret Player"   # the real roll seam stamps the roller's name
-	var faces: Array[int] = [1, 2]
-	_main.dice_roller_control.show_faces(faces)
+	await RollLog.show_faces_of_kind(_main, [1, 2], DiceRules.TARGET_NONE, "Very Secret Player", "attack")   # the tray stamps the roller's name
 	var payload := SharedRecordBuilder.build(_main.game_record_collector.build_record()).get_string_from_utf8()
 	assert_str(payload).not_contains("Very Secret Warband")
 	assert_str(payload).not_contains("Very Secret Player")
