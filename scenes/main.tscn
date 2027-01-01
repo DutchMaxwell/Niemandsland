@@ -199,6 +199,7 @@ offset_bottom = -10.0
 grow_vertical = 2
 mouse_filter = 0
 horizontal_scroll_mode = 0
+vertical_scroll_mode = 4
 clip_contents = false
 
 [node name="LeftPanelVBox" type="VBoxContainer" parent="UI/HUD/LeftPanelScroll"]

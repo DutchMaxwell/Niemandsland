@@ -715,7 +715,7 @@ func _fill_presented(unit: GameUnit) -> void:
 	var content := CardFace.build_presented(data, _card_action, false, PCARD_W)
 	var scroll := ScrollContainer.new()
 	scroll.name = "PresentedScroll"
-	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	HouseStyle.scroll_down(scroll)
 	scroll.follow_focus = true
 	content.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	content.mouse_filter = Control.MOUSE_FILTER_PASS
