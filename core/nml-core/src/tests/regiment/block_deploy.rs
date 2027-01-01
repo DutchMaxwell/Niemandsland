@@ -587,21 +587,21 @@ fn a_loose_vanguard_unit_is_not_moved_onto_an_opposing_vanguard_unit() {
     }
 }
 
-/// A wall a millimetre long lies between two of the search's samples under one base: the unit does not stand on it. RED: the
-/// samples missed it.
+/// A wall a millimetre long lies between the search's samples under one 150 mm base (they stand 38 mm apart and see 20 mm):
+/// the unit does not stand on it. RED: the samples missed it.
 #[test]
 fn a_loose_vanguard_unit_is_not_moved_onto_a_wall_shorter_than_the_samples() {
     use crate::acts::PENDING_EPOCH_LOOSE_VANGUARD_JUDGE as LOOSE;
     let mut s = vanguard_loose();
     (s.model_count, s.footprint) = (1, vec![(0.0, 0.0)]);
-    s.model_shapes = vec![ModelShape { is_oval: false, w_mm: 100, d_mm: 100, tough: 1, n: 1 }];
+    s.model_shapes = vec![ModelShape { is_oval: false, w_mm: 150, d_mm: 150, tough: 1, n: 1 }];
     s.base_r_m = deploy_base_radius_of(&s);
     let turn = |board: &Terrain| deploy_turn(&s, 2, &SEED_ZONE, None, None, &mut Vec::new(), &[], &[], &[(0.0, -0.2)], board, LOOSE).0;
     let free = turn(&seed_board(Vec::new(), Vec::new()));
     assert!(free.vanguard_pushed, "on a free table the unit moves: {:?}", free.spot);
     let m = free.models[0];
-    let wall = [[m.0 + 0.015, m.1 + 0.015], [m.0 + 0.016, m.1 + 0.015]];
+    let wall = [[m.0 + 0.0185, m.1 + 0.019], [m.0 + 0.0195, m.1 + 0.019]];
     let moved = turn(&seed_board(Vec::new(), vec![wall]));
     let at = moved.models[0];
-    assert!((wall[0][0] + 0.0005 - at.0).hypot(wall[0][1] - at.1) >= 0.050, "the unit at {at:?} stands on the wall");
+    assert!((wall[0][0] + 0.0005 - at.0).hypot(wall[0][1] - at.1) >= 0.075, "the unit at {at:?} stands on the wall");
 }
