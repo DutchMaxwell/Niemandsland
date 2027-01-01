@@ -6,7 +6,16 @@ extends GdUnitTestSuite
 const TMP := "user://_selfupdater_test"
 
 
+func before_test() -> void:
+	var server := TCPServer.new()
+	server.listen(0, "127.0.0.1")
+	UpdateRecord.lock_port = server.get_local_port()
+	server.stop()
+
+
 func after_test() -> void:
+	UpdateRecord.free_lock()
+	UpdateRecord.new("/nowhere/table").close()
 	var u := SelfUpdater.new()
 	u._rmrf(ProjectSettings.globalize_path(TMP))
 	u.free()
@@ -104,3 +113,40 @@ func _write(path: String, text: String) -> void:
 	var fa := FileAccess.open(path, FileAccess.WRITE)
 	fa.store_string(text)
 	fa.close()
+
+
+# A try is looked at once in a game's life, and never while the copy that installs it is still there.
+func test_a_start_looks_once_and_not_while_another_copy_installs() -> void:
+	var exe := "/nowhere/table"
+	var record := UpdateRecord.new(exe)
+	assert_bool(record.begin("1.0", {exe: {"new": {"": "1"}, "old": {}}})).is_true()   # its folder is gone, so a look closes it
+	var other := _lock_of_another_program()
+	_comes_up(exe, "1.1")
+	other.stop()
+	assert_str(record.state()).is_equal(UpdateRecord.OPEN)
+	SelfUpdater.menu_is_there(exe, "1.1")   # the same game comes back to its menu
+	assert_str(record.state()).is_equal(UpdateRecord.OPEN)
+	UpdateRecord.free_lock()
+	_comes_up(exe, "1.1")
+	assert_bool(UpdateRecord._lock.is_listening()).is_false()
+	assert_str(record.state()).is_empty()
+
+
+# The lock is a port, and a port may bring up the question of a firewall: a game without an update opens none.
+func test_an_ordinary_start_does_not_ask_for_the_lock() -> void:
+	var exe := "/nowhere/table"
+	UpdateRecord.take_lock()
+	_comes_up(exe, "1.0")
+	assert_bool(UpdateRecord._lock.is_listening()).is_true()
+
+
+## The first menu of another game from this place.
+func _comes_up(exe: String, version: String) -> void:
+	(load("res://scripts/self_updater.gd") as GDScript).set("_menu_was_there", false)
+	SelfUpdater.menu_is_there(exe, version)
+
+
+func _lock_of_another_program() -> TCPServer:
+	var server := TCPServer.new()
+	assert_int(server.listen(UpdateRecord.lock_port, "127.0.0.1")).is_equal(OK)
+	return server
