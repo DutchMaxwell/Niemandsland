@@ -259,3 +259,42 @@ func test_a_guests_late_word_marks_nobody_in_the_next_round() -> void:
 	assert_array([_t.main.opr_army_manager.current_round, _unit("Mine").was_activated_via_coordinate()]).override_failure_message("fixture: round, mark").is_equal([2, false])
 	_hear(late)
 	assert_bool(_unit("Mine").was_activated_via_coordinate()).override_failure_message("marked in the next round, and nobody takes it away").is_false()
+
+
+func _foes_done() -> int:
+	return _t.main.opr_army_manager.get_all_game_units().filter(func(u: GameUnit) -> bool:
+		return u.get_name().begins_with("Foe") and u.is_activated).size()
+
+
+func _until(ready: Callable, limit_ms := 20000) -> bool:
+	var end := Time.get_ticks_msec() + limit_ms
+	while not ready.call() and Time.get_ticks_msec() < end:
+		await get_tree().process_frame
+	return ready.call()
+
+
+## The host lets the computer play its whole side (F11) while the partner's unit is open. The partner ends it and names Friend: the computer
+## stops after the unit it is moving, and answers the pair once when Friend has acted.
+func test_the_computers_whole_side_stops_for_a_partners_hand_off() -> void:
+	await _side_of_two(false)
+	for i in 3:
+		_t.unit("gf", 3, "Foe%d" % i, 1, 1, 8.0 * i - 20.0, -12.0, {}, [])
+	var bearer := _unit("Theirs")
+	var friend := _unit("Friend")
+	bearer.unit_properties.merge({"faction_folder": "human_defense_force", "special_rules": ["Coordinate"]}, true)
+	_t.net.command_received.emit("activation_start", {"unit": bearer.unit_id, "nr": 1, "round": 1, "table": _t.net.table_number.wire()}, GUEST)
+	_t.main.solo_activation_done = func(_unit: Variant) -> void:   # the computer's side waits for this between two units
+		if not bearer.is_activated:
+			_t.net.command_received.emit("coordinate_activation", {"nr": 1, "unit": bearer.unit_id, "receiver": friend.unit_id, "round": 1}, GUEST)
+			await _t.runner.simulate_frames(3)
+	var key := InputEventKey.new()
+	key.keycode = KEY_F11
+	key.pressed = true
+	_t.main.get_viewport().push_input(key)
+	assert_bool(await _until(func() -> bool: return friend.was_activated_via_coordinate())).override_failure_message("fixture: no hand-off: %s" % [_t.lines]).is_true()
+	await get_tree().create_timer(3.0).timeout
+	assert_int(_foes_done()).override_failure_message("the computer plays on under the hand-off:\n" + "\n".join(_t.lines)).is_equal(1)
+	_t.net.sync_unit_activation(friend.unit_id, true, 1)
+	assert_bool(await _until(func() -> bool: return _foes_done() == 2)).override_failure_message("no reply:\n" + "\n".join(_t.lines)).is_true()
+	await get_tree().create_timer(2.0).timeout
+	assert_int(_foes_done()).override_failure_message("one reply to the pair:\n" + "\n".join(_t.lines)).is_equal(2)

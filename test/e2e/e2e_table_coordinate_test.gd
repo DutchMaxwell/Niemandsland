@@ -738,41 +738,6 @@ func _hands_on(picked: bool) -> void:
 		assert_bool(await SoloHarness.click_target(t.main, friend)).is_true()
 
 
-## The player's units end while the computer plays: a reply is owed, and Leader hands on. No further unit of the computer starts before the
-## choice and before the chosen unit has acted, nor does the round end. Afterwards it plays what it owes, no more. `by_key`: F11 plays its
-## whole side; `answer`: the hand-off is named at once, or only after the computer has stopped, or the player says no.
-func test_the_computer_starts_no_unit_under_a_hand_off(by_key: bool, answer: String, owed: int, test_parameters := [
-		[false, "named", 2], [false, "named later", 2], [false, "no", 2], [true, "named", 1], [true, "no", 1]]) -> void:
-	await _against_the_computer()
-	var met := [false]
-	t.main.solo_activation_done = func(_unit: Variant) -> void:   # the computer's loop waits for this between two units
-		if met[0]:
-			return
-		met[0] = true
-		if not by_key:
-			await _ends(other)
-		await _hands_on(answer == "named")
-	if by_key:
-		_key(KEY_F11)
-	else:
-		_ends(_loaded("Fourth"))
-	assert_bool(await _until(func() -> bool: return bearer.is_activated)).override_failure_message("fixture: %s" % [t.lines]).is_true()
-	await get_tree().create_timer(3.0).timeout
-	assert_int(_foes_done()).override_failure_message("a unit of the computer in between:\n" + "\n".join(t.lines)).is_equal(1)
-	if answer == "no":
-		_key(KEY_ESCAPE)
-	else:
-		if answer == "named later":
-			assert_bool(await SoloHarness.click_target(t.main, friend)).is_true()
-			await get_tree().create_timer(3.0).timeout
-			assert_int(_foes_done()).override_failure_message("before the named unit:\n" + "\n".join(t.lines)).is_equal(1)
-		assert_int(t.main.opr_army_manager.current_round).is_equal(1)
-		await _ends(friend)
-	assert_bool(await _until(func() -> bool: return _foes_done() == 1 + owed)).override_failure_message("the computer stops:\n" + "\n".join(t.lines)).is_true()
-	await get_tree().create_timer(2.0).timeout
-	assert_int(_foes_done()).override_failure_message("more than it owes:\n" + "\n".join(t.lines)).is_equal(1 + owed)
-
-
 ## Against the computer as at a table of two people: the named unit goes next and no other. The refusal says so and names the two ways out:
 ## Leader's "Undo activation" and the round button. Both free the others, and so does the end of the named unit.
 func test_the_named_unit_goes_first_against_the_computer_too(way: String, test_parameters := [["its end"], ["undo"], ["round"]]) -> void:

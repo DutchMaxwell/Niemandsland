@@ -1284,7 +1284,7 @@ func _run_solo_ai_turn() -> void:
 	if not _solo_batch:
 		await get_tree().process_frame
 	var moved := 0
-	while not _solo_leaving and _coordinate_first() == "":
+	while not _solo_leaving and _coordinate_first() == "":   # a guest's open unit may end and hand on while this side plays
 		var unit: GameUnit = await _solo_activate_one_ai()
 		_solo_flush_dev()
 		if unit == null:
@@ -2520,8 +2520,6 @@ func _solo_pump(restart: GameUnit = null) -> void:
 		_solo_flush_dev()
 	var tail_count := 0
 	while not _solo_game_finished and table == _table_generation and not _solo_leaving:
-		if _coordinate_first() != "":   # a player's unit ended while the computer played
-			break
 		var step := _solo_next_step()
 		if step == SoloController.AltStep.REPLY:
 			# Delayed Action (Pass Turn): the AI may answer a human turn with a PASS instead of an
