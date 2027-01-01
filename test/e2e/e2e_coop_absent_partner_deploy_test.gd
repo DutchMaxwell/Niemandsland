@@ -513,7 +513,14 @@ func test_token_rejoin_mid_host_drag_cancels_drag_and_partner_drop_plus_press_fi
 	await _release_mouse(hmain, h_node.global_position)
 
 	# Returned partner picks up and drops their own model via real mouse events, then presses Unit placed / Done.
-	var g_rejoined_unit: GameUnit = gmain.opr_army_manager.get_game_unit_by_id("u_partner")
+	var sync_deadline := Time.get_ticks_msec() + 5000
+	var g_rejoined_unit: GameUnit = null
+	while Time.get_ticks_msec() < sync_deadline:
+		g_rejoined_unit = gmain.opr_army_manager.get_game_unit_by_id("u_partner")
+		if g_rejoined_unit != null and not g_rejoined_unit.models.is_empty() and g_rejoined_unit.models[0].node != null and not gmain.save_manager.is_restore_in_flight():
+			break
+		await get_tree().process_frame
+	await E2EBoot.settle(get_tree(), 4)
 	assert_object(g_rejoined_unit).is_not_null()
 	var g_rejoined_node: Node3D = g_rejoined_unit.models[0].node
 	if g_rejoined_node.get_child_count() == 0:
