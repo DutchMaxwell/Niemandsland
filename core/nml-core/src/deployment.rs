@@ -49,6 +49,13 @@ pub struct ModelShape {
 /// Serde = the binding's plain-dict schema, keys verbatim (step 7).
 #[derive(Debug, Clone, PartialEq, Default, serde::Deserialize, serde::Serialize)]
 pub struct UnitSpec {
+    /// The drawn zone the unit was deployed under (catalogue polygons and discs), as the finish asks it; empty = the
+    /// rectangle alone. A later move of a block asks it too.
+    #[serde(skip)]
+    pub shapes: Vec<Zone>,
+    /// The rectangle the unit was deployed under, its own (a Scout's is its band); the finish holds it to it.
+    #[serde(skip)]
+    pub zone: Option<Rect>,
     pub key: String,
     pub model_count: i64,
     /// After 6c this is NO production input (the ladder reads
@@ -1453,6 +1460,25 @@ pub fn best_spot(
     forward_y: f64,
 ) -> (f64, f64) {
     let (mut best, mut best_score) = ((f64::INFINITY, f64::INFINITY), f64::INFINITY);
+    each_spot(section, occupied, radius, blocked, step, footprint, base_r, &mut |p| {
+        let mut score = nearest_objective_distance(p, objectives, section);
+        if forward_y != f64::INFINITY {
+            score += FORWARD_EDGE_W * (p.1 - forward_y).abs();
+        }
+        if score < best_score {
+            best_score = score;
+            best = p;
+        }
+    });
+    best
+}
+
+/// Every free spot of `section` in [`best_spot`]'s scan order.
+#[allow(clippy::too_many_arguments)]
+fn each_spot(
+    section: &Rect, occupied: &[Occupied], radius: f64, blocked: &dyn Fn((f64, f64)) -> bool, step: f64,
+    footprint: &[(f64, f64)], base_r: f64, visit: &mut dyn FnMut((f64, f64)),
+) {
     let (mx, my) = footprint_margins(radius, footprint, base_r);
     let (mx, my) = (mx as f32 as f64, my as f32 as f64);
     let end = section.end();
@@ -1462,20 +1488,50 @@ pub fn best_spot(
         while x <= end.0 - mx + SCAN_EPS {
             let p = (x as f32 as f64, y as f32 as f64);
             if spot_free(p, radius, occupied) && !blocked(p) {
-                let mut score = nearest_objective_distance(p, objectives, section);
-                if forward_y != f64::INFINITY {
-                    score += FORWARD_EDGE_W * (p.1 - forward_y).abs();
-                }
-                if score < best_score {
-                    best_score = score;
-                    best = p;
-                }
+                visit(p);
             }
             x += step;
         }
         y += step;
     }
-    best
+}
+
+/// How many of a late move's best spots the judge is asked before the block stays where it is.
+const LATE_MOVE_TRIES: usize = 256;
+
+/// The first of `spots` `(score, spot)`, lowest score first (ties keep the scan's order), that `stands`.
+fn first_standing(mut spots: Vec<(f64, (f64, f64))>, stands: &dyn Fn((f64, f64)) -> bool) -> Option<(f64, f64)> {
+    spots.sort_by(|a, b| a.0.total_cmp(&b.0));
+    spots.into_iter().take(LATE_MOVE_TRIES).map(|s| s.1).find(|&p| stands(p))
+}
+
+/// A unit's bases at `models` as the finish judges them: a block's are squares in its facing.
+fn judged_at(spec: &UnitSpec, models: &[(f64, f64)], rules_epoch: u32) -> Vec<JudgedBase> {
+    let blocks = if spec.block.is_some() { vec![0; models.len()] } else { Vec::new() };
+    settle_shape_geoms_blocks(spec, rules_epoch, &blocks)
+        .iter()
+        .zip(models)
+        .map(|(g, m)| g.settle_shape([m.0 as f32, m.1 as f32]).as_judged())
+        .collect()
+}
+
+/// A move after the deployment sets a block down only where the finish would let it stand: every base of it, its joined
+/// Hero's too, on the table, off walls and forbidden ground and on no base of `others` (`impossible_rest_on`), and wholly
+/// on its `ground` rectangle and wholly in the drawn `zones` (`base_in_zones`; neither for a move that may leave them).
+#[allow(clippy::too_many_arguments)]
+fn block_may_stand(spec: &UnitSpec, spot: (f64, f64), others: &[JudgedBase], board: &Terrain, ground: Option<Rect>, zones: &[Zone], rules_epoch: u32) -> bool {
+    let cells = &spec.block.as_ref().expect("a block").models;
+    let mut all = judged_at(spec, &place_deployed_models(spot, cells.len(), cells, rules_epoch), rules_epoch);
+    let n = all.len();
+    all.extend_from_slice(others);
+    let ids: Vec<i64> = (0..all.len()).map(|i| if i < n { 0 } else { -1 }).collect();
+    let t = SETTLE_EDGE_TOL_M;
+    let on_ground = |c: &JudgedBase| ground.is_none_or(|g| {
+        c.pos.0 >= g.pos.0 - t && c.pos.0 <= g.end().0 + t && c.pos.1 >= g.pos.1 - t && c.pos.1 <= g.end().1 + t
+    });
+    all[..n].iter().all(|b| b.outline().iter().all(on_ground))
+        && (zones.is_empty() || all[..n].iter().all(|b| base_in_zones(zones, b.pos, (b.semi_x, b.semi_z), f64::from(b.yaw))))
+        && impossible_rest_on(&all, &ids, board, board.walls_world_tiered_m(), n, 1).is_empty()
 }
 
 // ---- the veto, the push, the ladder (NML-1152 step 5b). Wall geometry runs in
@@ -3484,12 +3540,22 @@ fn redeployment_pass_limited(
             redeploy_cap(specs[side]).saturating_sub(specs[side].iter().filter(|s| s.re_deployed).count())
         });
         let mut turn = first_side.min(1);
+        let mut stays: Vec<DeployEvent> = Vec::new();
         while (left[0] > 0 || left[1] > 0) && out.re_placed.len() < limit {
             if left[turn] > 0 {
                 let mut best: Option<(usize, (f64, f64), f64)> = None;
                 for &ci in &pool[turn] {
                     let Some(p) = sides[turn].placements.iter().find(|p| p.key == specs[turn][ci].key) else { continue };
-                    let scan = redeploy_scan(&specs[turn][ci], turn, p.spot, &zones[turn], specs[1 - turn], &occ, objectives, board, rules_epoch);
+                    let (s, mut stayed) = (&specs[turn][ci], false);
+                    // every other unit's own bases, as it stands now: the mover is not among them
+                    let others: Vec<JudgedBase> = (0..2).filter(|_| s.block.is_some()).flat_map(|k| {
+                        sides[k].placements.iter().filter(move |o| k != turn || o.key != s.key)
+                            .filter_map(move |o| specs[k].iter().find(|x| x.key == o.key).map(|x| judged_at(x, &o.models, rules_epoch)))
+                    }).flatten().collect();
+                    let scan = redeploy_scan(s, turn, p.spot, &zones[turn], specs[1 - turn], &occ, objectives, board, rules_epoch, &others, &mut stayed);
+                    if stayed && !stays.iter().any(|e| e.unit == s.key) {
+                        stays.push(stays_event(&s.key, REDEPLOY_BOOK_RULE_TEXT, p.spot));
+                    }
                     if let Some((spot, gain_in)) = scan {
                         if best.is_none_or(|b| gain_in > b.2) { best = Some((ci, spot, gain_in)); }
                     }
@@ -3505,6 +3571,9 @@ fn redeployment_pass_limited(
             }
             turn = 1 - turn;
         }
+        // a later turn may still have found the unit a spot: only those that never moved are logged as staying
+        stays.retain(|e| !out.re_placed.iter().any(|r| r.key == e.unit));
+        out.events.extend(stays);
         return out;
     }
     for side in 0..2 {
@@ -3520,7 +3589,7 @@ fn redeployment_pass_limited(
             if moved >= max_units { break; } // (:9780-9782)
             let s = &specs[side][ci];
             let Some(cur) = sides[side].placements.iter().find(|p| p.key == s.key).map(|p| p.spot) else { continue };
-            let Some((spot, gain_in)) = redeploy_scan(s, side, cur, &zones[side], specs[1 - side], &occ, objectives, board, rules_epoch) else { continue };
+            let Some((spot, gain_in)) = redeploy_scan(s, side, cur, &zones[side], specs[1 - side], &occ, objectives, board, rules_epoch, &[], &mut false) else { continue };
             redeploy_apply(s, side, spot, gain_in, sides[side], &mut occ, &mut out, REDEPLOY_RULE_TEXT, rules_epoch);
             moved += 1;
         }
@@ -3530,16 +3599,30 @@ fn redeployment_pass_limited(
 
 /// One unit's re-deployment scan: the best spot in its zone of record and the gain in inches toward the nearest
 /// objective, `None` when no spot exists or the gain is below `REDEPLOY_MIN_GAIN_IN`.
+/// `chosen` of a move that has nowhere to set its block down.
+pub const STAYS_CHOSEN: &str = "stays where it is";
+
+/// The log line of a late move that has nowhere to set its block down.
+fn stays_event(key: &str, rule: &str, at: (f64, f64)) -> DeployEvent {
+    DeployEvent {
+        kind: "deploy".into(), unit: key.into(), rule: rule.into(), chosen: STAYS_CHOSEN.into(),
+        why: "no spot worth the move is one the block may stand on".into(),
+        data: DeployEventData { x_m: at.0, z_m: at.1, gain_in: 0.0 },
+    }
+}
+
 #[allow(clippy::too_many_arguments)]
 fn redeploy_scan(
     s: &UnitSpec, side: usize, cur: (f64, f64), zone: &Rect, other_specs: &[UnitSpec], occ: &[(usize, String, Occupied)],
-    objectives: &[(f64, f64)], board: &Terrain, rules_epoch: u32,
+    objectives: &[(f64, f64)], board: &Terrain, rules_epoch: u32, others: &[JudgedBase], stayed: &mut bool,
 ) -> Option<((f64, f64), f64)> {
     // The zone of record (:9784): the side zone; a scout's the epoch's
     // extended band (:9432-9435 rebinds it before :9496 stores it).
     let end = zone.end();
     let forward_y = if zone.pos.1.abs() < end.1.abs() { zone.pos.1 } else { end.1 };
-    let zone_of = if s.scout { scout_extended_zone_at(zone, forward_y, rules_epoch) } else { *zone };
+    // a block is asked of the rectangle recorded as its own, a Scout's band included; else of the side's zone
+    let side_zone = || if s.scout { scout_extended_zone_at(zone, forward_y, rules_epoch) } else { *zone };
+    let zone_of = s.block.as_ref().and(s.zone).unwrap_or_else(side_zone);
     let base_r = deploy_base_radius_of(s);
     let n = s.model_count.max(0) as usize;
     // a regiment is re-placed as the block it deployed as (`BlockSpec`), any other unit as its loose grid
@@ -3565,12 +3648,26 @@ fn redeploy_scan(
     // deploy_place_id), no forward bias — #930's `vanguard_free_place`
     // scan law with its own deterministic tie-break (strict `<`, first
     // minimum in scan order).
-    let spot = best_spot(&zone_of, objectives, &occ_view, radius, &blocked, DEPLOY_SPOT_STEP_M, footprint, base_r, f64::INFINITY);
-    if spot.0.is_infinite() { return None; }
-    // `v2_dist` in `nd`: f32 distance at the
-    // Vector2 boundary followed by the AI's 3" gain gate.
+    // `v2_dist` in `nd`: f32 distance at the Vector2 boundary followed by the AI's 3" gain gate.
     let nd = |p: (f64, f64)| objectives.iter().map(|o| v2_dist(p, *o)).fold(f64::INFINITY, f64::min);
-    let gain_in = (nd(cur) - nd(spot)) / 0.0254;
+    let gain = |p: (f64, f64)| (nd(cur) - nd(p)) / 0.0254;
+    let spot = if s.block.is_some() {
+        let mut spots = Vec::new();
+        each_spot(&zone_of, &occ_view, radius, &blocked, DEPLOY_SPOT_STEP_M, footprint, base_r, &mut |p| {
+            if gain(p) >= REDEPLOY_MIN_GAIN_IN {
+                spots.push((nearest_objective_distance(p, objectives, &zone_of), p));
+            }
+        });
+        let mut gainful = false;   // a spot worth the move exists, free or not: then staying is worth a line
+        each_spot(&zone_of, &[], radius, &|_| false, DEPLOY_SPOT_STEP_M, footprint, base_r, &mut |p| gainful |= gain(p) >= REDEPLOY_MIN_GAIN_IN);
+        let found = first_standing(spots, &|p| block_may_stand(s, p, others, board, s.zone, &s.shapes, rules_epoch));
+        *stayed = gainful && found.is_none();
+        found?
+    } else {
+        best_spot(&zone_of, objectives, &occ_view, radius, &blocked, DEPLOY_SPOT_STEP_M, footprint, base_r, f64::INFINITY)
+    };
+    if spot.0.is_infinite() { return None; }
+    let gain_in = gain(spot);
     (gain_in >= REDEPLOY_MIN_GAIN_IN).then_some((spot, gain_in))
 }
 
