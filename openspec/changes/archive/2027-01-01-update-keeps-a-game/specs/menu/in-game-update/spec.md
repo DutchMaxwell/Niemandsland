@@ -46,16 +46,25 @@ notice SHALL NOT say that the version still works.
 - **WHEN** a virus scanner has taken a file of the new version, and the new version does not answer
 - **THEN** the whole old version has its place back
 
-### Requirement: Only the game of this try answers
+### Requirement: Only the new version of this try answers
 Every try SHALL have a number of its own, which the new version gets when it is started. Only a game with the number of the open try SHALL be
-heard as its answer.
+heard as its answer. While the updating game waits, a game without any number SHALL be heard only when it can read the whole record, the new files
+stand in their places, and its version is not the one from before the try.
 
 #### Scenario: A game of an earlier try
 - **WHEN** a game started by an earlier try reaches its menu while a later try waits
 - **THEN** it ends, the later try goes on waiting, and no file is changed
 
 #### Scenario: A start by hand
-- **WHEN** the player starts the game while a try waits for its answer
+- **WHEN** the game the update has started hangs, and the player starts the new version by hand
+- **THEN** the old game ends, and no file is moved under the one that is played
+
+#### Scenario: An old copy comes to its menu while the record is being written
+- **WHEN** another copy of the old version reads the record before it is whole
+- **THEN** it does not answer, and the try goes on waiting
+
+#### Scenario: A start by hand with the same version number
+- **WHEN** the player starts a game by hand that has the version number from before the try
 - **THEN** the try goes on waiting
 
 ### Requirement: Old files are removed only after every file was compared
@@ -136,7 +145,7 @@ its own only when the mark in it has the number of the record.
 ### Requirement: A failed update says what happened
 After a failed update the menu SHALL show one notice that names the reason in plain words, says whether the installed version still works, and
 says what to do and where the newest version lies, and SHALL then open the download in the browser. It SHALL say that the version works only when
-this copy of the game could look at it and found it whole. Otherwise the menu SHALL NOT read the files of the game again for its backdrop.
+this copy of the game could look at it and found it whole. Otherwise the menu SHALL NOT read the files of the game again, and the game SHALL end when the player closes the notice.
 
 #### Scenario: The old version still works
 - **WHEN** an update fails and the old files are in place
@@ -144,4 +153,8 @@ this copy of the game could look at it and found it whole. Otherwise the menu SH
 
 #### Scenario: Another copy of the game is at work
 - **WHEN** an update fails while another copy of the game changes names
-- **THEN** the notice does not say that the installed version works, also when its app stands there at that moment
+- **THEN** the notice does not say that the installed version works, also when its app stands there at that moment, and closing it ends this game
+
+#### Scenario: An update nobody has answered for was put aside
+- **WHEN** an update fails, and the files in place are those of an earlier try that was put aside without an answer
+- **THEN** the notice does not say that the installed version works, also when this update has put exactly these files back

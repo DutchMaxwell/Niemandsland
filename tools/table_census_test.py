@@ -1610,13 +1610,16 @@ def test_base_report_removes_its_archive_when_the_tool_is_stopped(tmp_path):
     subprocess.run([git, "-C", str(root), "commit", "-qm", "fixture"], check=True)
     ref = subprocess.run([git, "-C", str(root), "rev-parse", "HEAD"],
                          capture_output=True, text=True, check=True).stdout.strip()
+    ready = tmp_path / "archiving"
     stop = tmp_path / "stop"
     shim = tmp_path / "bin/git"
     shim.parent.mkdir()
     shim.write_text("#!/bin/sh\n"
                     'for a in "$@"; do\n'
                     '  if [ "$a" = archive ]; then\n'
+                    f'    : > "{ready}"\n'
                     f'    while [ ! -f "{stop}" ]; do sleep 0.05; done\n'
+                    '    exit 0\n'
                     '  fi\n'
                     'done\n'
                     f'exec "{git}" "$@"\n')
@@ -1625,13 +1628,20 @@ def test_base_report_removes_its_archive_when_the_tool_is_stopped(tmp_path):
     tmp.mkdir()
     env = {k: v for k, v in os.environ.items() if not k.startswith("GITHUB_")}
     env.update(PATH=f"{shim.parent}:{env.get('PATH', '')}", TMPDIR=str(tmp))
-    proc = subprocess.Popen([sys.executable, str(SCRIPT), "--root", str(root), "--check", "--base", ref],
-                            stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, env=env)
+    output = tmp_path / "census.log"
+    with output.open("wb") as stream:
+        proc = subprocess.Popen([sys.executable, "-u", str(SCRIPT), "--root", str(root), "--check", "--base", ref],
+                                stdout=stream, stderr=subprocess.STDOUT, env=env)
     try:
-        deadline = time.time() + 10
-        while time.time() < deadline and not any(tmp.iterdir()):
+        # tempfile briefly creates a probe file. Only git archive runs with the cleanup handler installed.
+        deadline = time.monotonic() + 30
+        while not ready.is_file():
+            status = proc.poll()
+            if status is not None or time.monotonic() >= deadline:
+                reason = f"exited with {status}" if status is not None else "timed out after 30s"
+                raise AssertionError(f"census {reason} before git archive\n{output.read_text(errors='replace')}")
             time.sleep(0.05)
-        assert any(tmp.iterdir()), "the archive folder never appeared"
+        assert any(path.is_dir() for path in tmp.iterdir()), "git archive started without its temporary folder"
         proc.terminate()
         proc.wait(timeout=10)
     finally:

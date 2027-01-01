@@ -1616,6 +1616,8 @@ func move_objects_batch_networked(batch: Array, preview := false) -> void:
 				om.note_accepted_pose(obj_id, node, at, null, sender)
 			node.global_position = at
 		i += 4
+	if from_guest and not preview:
+		om.guest_moved.emit()
 
 
 ## Helper to broadcast the host's clear to all peers. `stays_empty`: Clear Table; before a load's table it is false.
@@ -1850,6 +1852,8 @@ func sync_regiment_pose(unit_id: String, tray_pos: Vector3, tray_yaw: float, mem
 		for child in regiment.tray.get_children():
 			if child is Node3D and child.has_meta(RegimentTray.MEMBER_META) and child.has_meta("network_id"):
 				om.note_accepted_pose(int(child.get_meta("network_id")), child, child.global_position, null, sender)
+		if sender > HOST_PEER_ID:
+			om.guest_moved.emit()
 
 
 ## RPC: Sync a regiment's pooled-wound counter (AoF:R). The peer recomputes each
@@ -1960,6 +1964,10 @@ func sync_unit_property(unit_id: String, key: String, value: Variant, told_in :=
 		return   # the last: written before a Sort Table that this table has seen and that wiped it
 
 	var game_unit = army_manager.get_game_unit_by_id(unit_id)
+	if game_unit and key == "start_landing" and _get_sender() > HOST_PEER_ID \
+			and not (_sender_owns(_get_sender(), game_unit) and (value == null or TeleportLanding.mark_fits(game_unit, value))):
+		push_warning("[Network] the landing told for %s is not taken: not its player, not its members or no spots" % unit_id)
+		return   # before `takes_mark`: a refused one must not close the round for the right one
 	if game_unit and game_unit.takes_mark(key, told_in):
 		# Where a unit was deployed comes from the host alone. A guest's message only says that it was: its spots are not read.
 		if key == VanguardPlacement.FROM and _get_sender() > HOST_PEER_ID:
