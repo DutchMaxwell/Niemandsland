@@ -487,6 +487,9 @@ func test_coop_regiments_moves_shots_choice_cancel_and_audit_before_verdict(time
 	var g_ai := _unit_for(gmain, 3)
 	var host_tray := _tray(hmain, 1)
 	var guest_tray := _tray(gmain, 2)
+	# The same dice on every run: free ones destroy the computer's whole block now and then, and nobody holds its marker.
+	hmain.seed_tray_rng(7)
+	gmain.seed_tray_rng(8)
 
 	# Sides audit is clean on the real game before any action.
 	assert_array(_audit(hmain, _plain(hmain), _expected_owner)).override_failure_message("host audit red on real game").is_empty()
@@ -548,6 +551,7 @@ func test_coop_regiments_moves_shots_choice_cancel_and_audit_before_verdict(time
 	var choice: String = await _ask_choice(hmain, gmain, guest_unit)
 	assert_bool(CoopRegimentsFacade.owner_answers(gmain) > 0 or choice == "auto").override_failure_message("guest owner was not asked for the choice").is_true()
 
+	assert_int(ai_unit.get_alive_count()).override_failure_message("fixture: the shots destroyed the computer's block").is_greater(0)
 	# Objective score: two markers held by the people side (host and guest), one by the computer.
 	SoloController.mission_reset("end", {})
 	hmain.terrain_overlay.update_objectives([Vector3(-0.38, 0.0, 0.06), Vector3(0.38, 0.0, 0.06), Vector3(0.0, 0.0, 0.0)], [0, 0, 0])

@@ -23,6 +23,8 @@ const BOARD_PATH := "res://assets/tutorial/tutorial_board.nml"
 const ORBIT_THRESHOLD_RAD := 0.35    # ~20 degrees of accumulated orbit
 const ZOOM_THRESHOLD_RATIO := 0.18   # 18 % zoom distance change
 const PAN_THRESHOLD_M := 0.15        # 15 cm of pivot travel
+## Their texts speak of "the lone model with the purple token".
+const LONE_CASTER_STEPS := [TutorialFlow.Event.SPELL_RANGE_SHOWN, TutorialFlow.Event.WOUNDS_SET, TutorialFlow.Event.CASTS_SET]
 const SPOTLIGHT_MIN_PX := 90.0       # never let a projected 3D spotlight get too small
 
 # ===== Signals =====
@@ -70,6 +72,9 @@ var _coach: TutorialCoachMark = null
 var _target_unit: GameUnit = null
 var _target_nodes: Array[Node3D] = []
 var _target_visuals: Array[VisualInstance3D] = []
+var _lights_lone_caster := false
+# The unit has to be on screen when its step starts; afterwards the camera is the player's.
+var _unit_comes_on_screen := false
 var _parked_node: Node3D = null
 var _parked_visuals: Array[VisualInstance3D] = []
 # Camera delta accumulators (reset on entering a camera step).
@@ -108,6 +113,7 @@ func _process(delta: float) -> void:
 		return
 	_poll_camera(delta)
 	_poll_ui_edges()
+	_bring_target_unit_on_screen()
 	_track_spotlight()
 
 
@@ -230,6 +236,8 @@ func _connect_seams() -> void:
 		_radial_controller.unit_deleted.connect(_on_unit_deleted)
 	if _radial_controller != null and _radial_controller.has_signal("objects_deleted"):
 		_radial_controller.objects_deleted.connect(_on_objects_deleted)
+	if _radial_controller != null and _radial_controller.has_signal("state_marked_by_hand"):
+		_radial_controller.state_marked_by_hand.connect(_on_state_marked_by_hand)
 	if _army_manager != null and _army_manager.has_signal("loose_model_dead_changed"):
 		_army_manager.loose_model_dead_changed.connect(_on_loose_model_dead_changed)
 	if _army_manager != null and _army_manager.has_signal("game_phase_changed"):
@@ -271,6 +279,8 @@ func _connect_seams() -> void:
 			_map_layout.deployment_type_changed.connect(_on_deploy_type_changed)
 		if _map_layout.has_signal("layout_closed"):
 			_map_layout.layout_closed.connect(_on_layout_closed)
+		if _map_layout.has_signal("layout_generated"):
+			_map_layout.layout_generated.connect(_on_layout_generated)
 
 
 func _disconnect_seams() -> void:
@@ -294,6 +304,7 @@ func _disconnect_seams() -> void:
 		_disconnect_if(_radial_controller, "model_deleted", _on_model_deleted)
 		_disconnect_if(_radial_controller, "unit_deleted", _on_unit_deleted)
 		_disconnect_if(_radial_controller, "objects_deleted", _on_objects_deleted)
+		_disconnect_if(_radial_controller, "state_marked_by_hand", _on_state_marked_by_hand)
 	if _army_manager != null:
 		_disconnect_if(_army_manager, "loose_model_dead_changed", _on_loose_model_dead_changed)
 		_disconnect_if(_army_manager, "game_phase_changed", _on_game_phase_changed)
@@ -327,6 +338,7 @@ func _disconnect_seams() -> void:
 		_disconnect_if(_map_layout, "layout_updated", _on_layout_updated)
 		_disconnect_if(_map_layout, "deployment_type_changed", _on_deploy_type_changed)
 		_disconnect_if(_map_layout, "layout_closed", _on_layout_closed)
+		_disconnect_if(_map_layout, "layout_generated", _on_layout_generated)
 
 
 func _disconnect_if(source: Object, signal_name: String, callable: Callable) -> void:
@@ -456,15 +468,19 @@ func _on_context_menu_requested(_pos: Vector2, _selected: Array) -> void:
 	_on_event(TutorialFlow.Event.RADIAL_OPENED)
 
 
-## The radial's single action pipe: state toggles, objective owners and unit returns all
+## The radial's single action pipe: squad revives, objective owners and unit returns all
 ## arrive here (T-06/T-07); ids per the toolstrack spec's verified list.
 func _on_radial_action_selected(id: String, _ctx: Dictionary) -> void:
-	if id == "toggle_fatigued" or id == "toggle_shaken":
-		_on_event(TutorialFlow.Event.STATE_TOGGLED)
+	if id in ["revive_unit_dead", "revive_selected"]:
+		_on_event(TutorialFlow.Event.SQUAD_REVIVED)
 	elif id.begins_with("set_owner_"):
 		_on_event(TutorialFlow.Event.OBJECTIVE_SET)
 	elif id.begins_with("return_unit"):
 		_on_event(TutorialFlow.Event.UNIT_RETURNED)
+
+
+func _on_state_marked_by_hand() -> void:
+	_on_event(TutorialFlow.Event.STATE_TOGGLED)
 
 
 func _on_wounds_changed(_model: Variant, _wounds: int) -> void:
@@ -527,6 +543,10 @@ func _on_layout_closed() -> void:
 	_on_event(TutorialFlow.Event.LAYOUT_CLOSED)
 
 
+func _on_layout_generated() -> void:
+	_on_event(TutorialFlow.Event.LAYOUT_GENERATED)
+
+
 func _on_unit_activated(_game_unit) -> void:
 	_on_event(TutorialFlow.Event.UNIT_ACTIVATED)
 
@@ -557,6 +577,11 @@ func _on_game_phase_changed(_phase: int) -> void:
 func _on_skip_lesson() -> void:
 	if flow == null or flow.finished:
 		return
+	# What the skipped lesson had the player open would cover the next one.
+	if _import_open() and _import_dialog.has_method("_on_cancel"):
+		_import_dialog.call("_on_cancel")
+	if _menu_open() and _hamburger is BaseButton:
+		(_hamburger as BaseButton).pressed.emit()
 	_apply_result(flow.skip_current_lesson())
 
 
@@ -631,6 +656,12 @@ func _enter_step() -> void:
 	var target := String(step.get("target", TutorialFlow.TARGET_NONE))
 	var mask := bool(step.get("mask", false))
 	_step_aside = false
+	_unit_comes_on_screen = false
+	# UI-state events may already be satisfied when the step starts (e.g. the menu is already open) - no fresh
+	# edge would ever come, so such a step is done without showing its card.
+	if _state_already_satisfied(event):
+		_on_event(event)
+		return
 
 	# Timed banner step (spec T-06 "read": no gate seam by design) — the step's event fires
 	# after its dwell, unless the flow moved on. One timer per entry; superseded timers noop.
@@ -651,7 +682,12 @@ func _enter_step() -> void:
 	if _is_camera_event(event):
 		_reset_camera_baselines()
 	if target == TutorialFlow.TARGET_UNIT:
+		var lone_caster: bool = event in LONE_CASTER_STEPS
+		if lone_caster != _lights_lone_caster:
+			_lights_lone_caster = lone_caster
+			_target_unit = null
 		_resolve_target_unit()
+		_unit_comes_on_screen = event == TutorialFlow.Event.UNIT_SELECTED or String(step.get("id", "")) == "trail"
 		if event == TutorialFlow.Event.UNIT_SELECTED:
 			_focus_camera_on_nodes(_target_nodes)
 	elif target == TutorialFlow.TARGET_PARKED_MODEL and is_instance_valid(_parked_node):
@@ -673,10 +709,6 @@ func _enter_step() -> void:
 				_coach.show_step(String(step.get("text", "")), rect, mask)
 
 	step_changed.emit(String(flow.current_lesson().get("id", "")), String(step.get("id", "")))
-	# UI-state events may already be satisfied when the step starts (e.g. the menu is
-	# already open) — no fresh edge would ever come, so complete such steps directly.
-	if _state_already_satisfied(event):
-		call_deferred("_on_event", event)
 
 
 ## Opening the menu changes the hint without advancing the lesson.
@@ -944,7 +976,8 @@ func _state_already_satisfied(event: TutorialFlow.Event) -> bool:
 # ===== Target resolution / spotlight =====
 
 ## Pick the tutorial's highlighted unit: the local player's (player 1) unit with the
-## most alive models, so the spotlight always has something real to point at.
+## most alive models, so the spotlight always has something real to point at. Steps about
+## "the lone model with the purple token" light that one.
 func _resolve_target_unit() -> void:
 	if _target_unit != null and _target_unit.get_alive_count() > 0 and _has_valid_node(_target_nodes):
 		return
@@ -957,6 +990,7 @@ func _resolve_target_unit() -> void:
 	if not units is Dictionary:
 		return
 	var best: GameUnit = null
+	var best_rank := Vector2i.ZERO
 	for unit in units.values():
 		if not unit is GameUnit:
 			continue
@@ -964,8 +998,10 @@ func _resolve_target_unit() -> void:
 			continue
 		if unit.get_alive_count() == 0:
 			continue
-		if best == null or unit.get_alive_count() > best.get_alive_count():
+		var rank := Vector2i(int(_lights_lone_caster and unit.models.size() == 1 and unit.is_caster()), unit.get_alive_count())
+		if rank > best_rank:
 			best = unit
+			best_rank = rank
 	if best == null:
 		return
 	_target_unit = best
@@ -1067,6 +1103,17 @@ func _dock_rect(method: String) -> Rect2:
 	if _unit_dock == null or not _unit_dock.has_method(method):
 		return Rect2()
 	return _unit_dock.call(method)
+
+
+func _bring_target_unit_on_screen() -> void:
+	if not _unit_comes_on_screen or _target_nodes.is_empty():
+		return
+	if _camera_pivot != null and _camera_pivot.has_method("is_held") and _camera_pivot.is_held():
+		return
+	_unit_comes_on_screen = false
+	var rect := _resolve_target_rect(TutorialFlow.TARGET_UNIT)
+	if rect == Rect2() or not get_viewport().get_visible_rect().has_point(rect.get_center()):
+		_focus_camera_on_nodes(_target_nodes)
 
 
 ## Keep the spotlight glued to a moving/animating target (dragged unit, tweening dock).

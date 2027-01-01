@@ -11,6 +11,8 @@ signal model_deleted(model_instance: ModelInstance)
 signal unit_deleted(game_unit: GameUnit)
 ## Plain (non-unit) objects hard-deleted by delete_objects — no model_deleted / unit_deleted fires for those.
 signal objects_deleted(nodes: Array)
+## The player has set or taken back a Fatigued or Shaken mark, in the radial menu or on the card.
+signal state_marked_by_hand
 
 ## Reference to the radial menu UI
 var radial_menu: RadialMenu = null
@@ -907,6 +909,7 @@ func _toggle_fatigued(context: Dictionary, manual: bool = false) -> void:
 			network_manager.broadcast_unit_marker(member, "FatiguedMarker", on)
 	if manual:
 		_log_manual_toggle(CoreActivation.acting(game_unit), "Fatigued", on)
+		state_marked_by_hand.emit()
 
 
 func _toggle_shaken(context: Dictionary, manual: bool = false) -> void:
@@ -925,6 +928,7 @@ func _toggle_shaken(context: Dictionary, manual: bool = false) -> void:
 			network_manager.broadcast_unit_marker(member, "ShakenMarker", on)
 	if manual:
 		_log_manual_toggle(CoreActivation.acting(game_unit), "Shaken", on)
+		state_marked_by_hand.emit()
 
 
 ## A mark set by hand is the whole unit's, a joined Hero with it (it is Shaken and Fatigued with its unit); the rules mark each member.
