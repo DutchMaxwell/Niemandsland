@@ -29,6 +29,23 @@ other: the second one changes nothing. The updating game SHALL NOT remove an old
 - **WHEN** the new version reaches its menu after the updating game has given up
 - **THEN** the new one ends and no file is changed by it
 
+### Requirement: Nothing but the files of this update is moved back
+The old files SHALL get their names back only when the folder of the try has our mark, every old file is there as it was noted, and every noted
+file that stands in a place now is of this update. This SHALL hold for the updating game and for a later start alike. Otherwise nothing SHALL be moved, and the
+notice SHALL NOT say that the version still works.
+
+#### Scenario: Another version was unzipped while the game waited
+- **WHEN** the player replaces a file of the game while the new version is waited for, and the new version does not answer
+- **THEN** the player's file stays where it is, also after the next start
+
+#### Scenario: The giving up cannot be noted
+- **WHEN** two minutes have passed and the updating game cannot note that it gives up
+- **THEN** no file is moved, and the new version can still answer
+
+#### Scenario: A file of the new version is gone
+- **WHEN** a virus scanner has taken a file of the new version, and the new version does not answer
+- **THEN** the whole old version has its place back
+
 ### Requirement: Only the game of this try answers
 Every try SHALL have a number of its own, which the new version gets when it is started. Only a game with the number of the open try SHALL be
 heard as its answer.
@@ -68,7 +85,7 @@ nothing SHALL be moved or removed.
 
 #### Scenario: Nobody has answered yet
 - **WHEN** every file is new, no answer was given, and the version from before starts
-- **THEN** everything stays until the next start
+- **THEN** no file is changed, the try is put aside, and the next update can begin
 
 ### Requirement: One update at a time
 Only one copy of the game on a computer SHALL install or remove files of an update at a time. Another copy SHALL refuse an update and say so,
