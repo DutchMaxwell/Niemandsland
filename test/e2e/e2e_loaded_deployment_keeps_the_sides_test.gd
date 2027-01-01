@@ -406,6 +406,17 @@ func test_every_missions_guide_survives_the_round_trip(half: int, test_parameter
 		assert_int(int(Sides.fsm(_main).get("phase_i", -1))).override_failure_message("%s: the phase" % mission).is_equal(phase_i)
 
 
+## Wait until Done changed the guide's phase or the turns left in it; false after 120 frames.
+func _phase_changed(from: Dictionary) -> bool:
+	for i in 120:
+		var now: Dictionary = Sides.fsm(_main)
+		if int(now.get("phase_left", -1)) != int(from.get("phase_left", -1)) \
+				or int(now.get("phase_i", -1)) != int(from.get("phase_i", -1)):
+			return true
+		await _runner.simulate_frames(1)
+	return false
+
+
 ## Ambush with the data file's rows, saved in the defender's last phase: the player is the defender.
 func test_an_ambush_saved_in_the_defenders_last_phase_keeps_winner_zone_and_gates() -> void:
 	await _start_the_guide(true, "ambush")
@@ -415,8 +426,10 @@ func test_an_ambush_saved_in_the_defenders_last_phase_keeps_winner_zone_and_gate
 	while int(Sides.fsm(_main)["phase_i"]) < 2 and column < mine.size():
 		_stand(mine[column], column, side)
 		column += 1
+		var before_step: Dictionary = Sides.fsm(_main).duplicate(true)
 		Facade.new(_main).human_done_one()
-		await _runner.simulate_frames(2)
+		assert_bool(await _phase_changed(before_step)).override_failure_message(
+			"Done did not change the deployment guide within 120 frames (%s)" % str(Sides.fsm(_main))).is_true()
 	var before: Dictionary = Sides.fsm(_main).duplicate(true)
 	assert_int(int(before["phase_i"])).override_failure_message("the last phase is not open").is_equal(2)
 	var drawn: Dictionary = _main.terrain_overlay.style_zones().duplicate(true)
@@ -431,6 +444,8 @@ func test_an_ambush_saved_in_the_defenders_last_phase_keeps_winner_zone_and_gate
 	assert_dict(_main.terrain_overlay.style_zones()).is_equal(drawn)
 	mine = _main.opr_army_manager.get_game_units_for_player(1)
 	_stand(mine[column], column, side)
+	var after_load: Dictionary = Sides.fsm(_main).duplicate(true)
 	Facade.new(_main).human_done_one()
-	await _runner.simulate_frames(2)
+	assert_bool(await _phase_changed(after_load)).override_failure_message(
+		"Done did not change the deployment guide within 120 frames (%s)" % str(Sides.fsm(_main))).is_true()
 	assert_int(int(Sides.fsm(_main)["phase_left"])).is_equal(int(before["phase_left"]) - 1)
