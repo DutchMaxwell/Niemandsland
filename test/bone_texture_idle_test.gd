@@ -169,6 +169,84 @@ func test_zoom_death_and_reduce_motion_restore_original_visibility_and_transform
 	GraphicsSettings.reduce_motion = old_reduce
 
 
+## Headless attach skips rendering resources. Use the same node hierarchy and visibility
+## switch as an imported figure, with a box in place of each mesh.
+func _standing_figure(table: ObjectManager, index: int) -> BoneTextureIdle:
+	var piece := StaticBody3D.new()
+	piece.position.x = index * 0.01
+	table.add_child(piece)
+	piece.add_to_group("miniature")
+	var model := Node3D.new()
+	piece.add_child(model)
+	var original := MeshInstance3D.new()
+	original.mesh = BoxMesh.new()
+	model.add_child(original)
+	var idle := Idle.new()
+	idle.name = "BoneTextureIdle"
+	idle._static_meshes.append(original)
+	idle._original_visibility.append(true)
+	idle._visual = MeshInstance3D.new()
+	idle._visual.mesh = BoxMesh.new()
+	var material := ShaderMaterial.new()
+	material.shader = Idle.SHADER
+	idle._visual.set_surface_override_material(0, material)
+	idle.add_child(idle._visual)
+	model.add_child(idle)
+	return idle
+
+
+func _check_standing(figures: Array[BoneTextureIdle], first: int, count: int) -> void:
+	await get_tree().create_timer(0.65).timeout
+	var moving := []
+	for i in figures.size():
+		var idle := figures[i]
+		if idle._visual.is_visible_in_tree():
+			moving.append(i)
+		assert_bool(idle._static_meshes[0].visible).is_not_equal(idle._visual.visible)
+	assert_array(moving).is_equal(range(first, first + count))
+
+
+func test_only_nearest_standing_figures_move() -> void:
+	var preset := GraphicsSettings.current_preset
+	var enabled := GraphicsSettings.idle_motion
+	var reduced := GraphicsSettings.reduce_motion
+	GraphicsSettings.current_preset = GraphicsSettings.QualityPreset.MEDIUM
+	GraphicsSettings.idle_motion = true
+	GraphicsSettings.reduce_motion = false
+	var table: ObjectManager = auto_free(ObjectManager.new())
+	add_child(table)
+	var camera := Camera3D.new()
+	camera.position.z = 0.2
+	table.add_child(camera)
+	camera.make_current()
+	var figures: Array[BoneTextureIdle] = []
+	for i in 65:
+		figures.append(_standing_figure(table, i))
+	await _check_standing(figures, 0, 13)
+	# Holding one still and sliding another leaves 63 candidates, so only 12 qualify.
+	var held := figures[0].get_parent().get_parent() as Node3D
+	var gliding := figures[1].get_parent().get_parent() as Node3D
+	table._drag_start_positions[held] = held.global_position
+	table._is_dragging = true
+	table._glide_home(gliding, Vector3(0.015, 0, 0), Vector3.ZERO, 2.0)
+	await _check_standing(figures, 2, 12)
+	table._is_dragging = false
+	table._drag_start_positions.clear()
+	table.end_glides()
+	await _check_standing(figures, 0, 13)
+	for size in [60, 13, 10, 0]:
+		while figures.size() > size:
+			figures.pop_back().get_parent().get_parent().queue_free()
+		await _check_standing(figures, 0, mini(size, 12))
+		if size == 60:
+			camera.position.x = 0.6
+			await _check_standing(figures, 48, 12)
+			camera.position.x = 0.0
+	GraphicsSettings.current_preset = preset
+	GraphicsSettings.idle_motion = enabled
+	GraphicsSettings.reduce_motion = reduced
+
+
 # One joint in the rest pose. Both materials see exactly the same surface and light.
 func _idle_panel(source: StandardMaterial3D) -> ArrayMesh:
 	var quad := QuadMesh.new()
