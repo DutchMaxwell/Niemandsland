@@ -6,6 +6,7 @@ extends GdUnitTestSuite
 ## Constructed: a 4 x 4 ft table, one unit a side, base rims at round inches from player 1's edge (z = -24").
 ## RED before: the phase refused the spot, the Start named it a unit outside its zone, and no line named the rule.
 
+const SoloHarness := preload("res://test/support/solo_harness.gd")
 const INCH := 0.0254
 const FROM := "vanguard_from"
 const RULES := [["gff", "Vanguard"], ["gff", "Union Assault"], ["gff", "Fanatic"], ["aofs", "Drakesworn"]]
@@ -522,6 +523,7 @@ func test_a_hero_left_alone_gets_the_last_warning(timeout := 120000) -> void:
 ## [host, Hero, the models Captain first, the drop of all of them, the epoch to put back].
 func _joined(captain: Array, raiders: Array) -> Array:
 	await _boot("H")
+	SoloHarness.instant(_t.main, false)   # a player sits at it: the release asks whether the drop may stand
 	var epoch0 := AiActRecorder.rules_epoch
 	AiActRecorder.rules_epoch = AiActRecorder.EPOCH_JOINED_EXTRA_MOVES
 	var squad := _t.unit("gf", 1, "Raiders", 3, 1, 0.0, 0.0, {}, raiders)
