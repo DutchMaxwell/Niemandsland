@@ -70,8 +70,11 @@ def pinned_spells_root():
     re-records the fixtures on 3.6 data and drops this pin."""
     global _PINNED_ROOT
     if _PINNED_ROOT is None:
+        import atexit
+        import shutil
         import tempfile
         root = Path(tempfile.mkdtemp(prefix="nml_pinned_spells_root_"))
+        atexit.register(shutil.rmtree, root, ignore_errors=True)
         (root / "assets" / "solo").mkdir(parents=True)
         for e in REPO.iterdir():
             if e.name != "assets":

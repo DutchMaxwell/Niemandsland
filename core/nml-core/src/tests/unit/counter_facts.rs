@@ -84,16 +84,16 @@ use super::*;
     /// every shipped book prints 1 / true.
     #[test]
     fn the_entry_params_scale_the_cut_and_switch_the_strike_first_slot() {
-        let dir = std::env::temp_dir().join(format!("nml_counter_facts_{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&dir);
+        let dir = crate::tests::tmp_root::TempRoot::new(
+            std::env::temp_dir().join(format!("nml_counter_facts_{}", std::process::id())),
+        );
         std::fs::create_dir_all(dir.join("assets/solo")).expect("temp map dir");
         std::fs::write(dir.join("assets/solo/rules_mechanics_gf.json"), r#"{"common":{},"factions":{"testfac":{"Counter":
             {"primitive":"Counter","rated":false,"book_version":"3.5.3","params":{"strikes_first":false,"impact_reduction_per_model":2}}}}}"#)
             .expect("write temp mechanics map");
-        let mut reg = Registries::new(&dir.to_string_lossy());
+        let mut reg = Registries::new(&dir);
         let mut unit = member(&["Counter"], &[], 3);
         unit.member.p.faction_folder = "testfac".into();
         let f = table_counter_facts(&mut reg, &[unit], false, false, crate::acts::EPOCH_72_PLAYTEST_RULES);
         assert_eq!((f.counter_models, f.strikes_first), (6, false), "3 living models at 2 each; the entry opts out");
-        let _ = std::fs::remove_dir_all(&dir);
     }
