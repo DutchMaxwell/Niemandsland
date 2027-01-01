@@ -3664,10 +3664,13 @@ fn redeployment_pass_limited(
 
 /// One unit's re-deployment scan: the best spot in its zone of record and the gain in inches toward the nearest
 /// objective, `None` when no spot exists or the gain is below `REDEPLOY_MIN_GAIN_IN`.
+/// `chosen` of a move that has nowhere to set its block down.
+pub const STAYS_CHOSEN: &str = "stays where it is";
+
 /// The log line of a late move that has nowhere to set its block down.
 fn stays_event(key: &str, rule: &str, at: (f64, f64)) -> DeployEvent {
     DeployEvent {
-        kind: "deploy".into(), unit: key.into(), rule: rule.into(), chosen: "stays where it is".into(),
+        kind: "deploy".into(), unit: key.into(), rule: rule.into(), chosen: STAYS_CHOSEN.into(),
         why: "no spot worth the move is one the block may stand on".into(),
         data: DeployEventData { x_m: at.0, z_m: at.1, gain_in: 0.0 },
     }

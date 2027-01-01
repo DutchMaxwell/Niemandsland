@@ -157,16 +157,29 @@ func test_a_scout_block_re_deploys_inside_its_own_zone(timeout := 120000) -> voi
 	assert_bool(FAR_ZONE.grow(0.0001).encloses(_ground(reg))).override_failure_message("%s" % _ground(reg)).is_true()
 
 
-## The table asks for one unit at a time (the player's turns in between): a block with nowhere to go is logged once.
-func test_a_block_that_cannot_re_deploy_is_logged_once(timeout := 120000) -> void:
+## The computer's two turns through the gate that asks them (the player holds no Re-Deployment): "Mover" may only stand in
+## `shapes`, and "Other" stands in the middle with a zone that reaches nearer the marker. Returns what was logged of "Mover".
+func _two_turns(shapes: Array) -> Array:
 	AiActRecorder.rules_epoch = BLOCK_DEPLOY_EPOCH
 	var solo: SoloController = SoloHarness.start(_main, [2], 1)
 	var reg := _redeploying_block(["Re-Deployment"])
-	solo._deploy_zone_shapes_of[reg.game_unit] = [[[30, 20], [31, 20], [31, 21]]]
-	for turn in 2:
-		assert_array(solo.redeployment_pass(2, 1)).is_empty()
-	var stays: Array = solo.decision_log.filter(func(r: Dictionary) -> bool: return str(r.get("chosen", "")) == "stays where it is")
-	assert_int(stays.size()).override_failure_message("%s" % [stays]).is_equal(1)
+	solo._deploy_zone_shapes_of[reg.game_unit] = shapes
+	var other := _regiment(5, "Other", Vector2i(25, 25))
+	other.tray.global_transform = Transform3D(Basis(Vector3.UP, PI), Vector3(0.0, other.tray.global_position.y, 0.345))
+	solo._deploy_zone_of[other.game_unit] = Rect2(Vector2(-0.9144, 0.10), Vector2(1.8288, 0.5096))
+	assert_bool(_main._redeploy_setup.refuses_start(_main, -1)).is_false()
+	return solo.decision_log.filter(func(r: Dictionary) -> bool: return str(r.get("unit", "")) == "Mover") \
+		.map(func(r: Dictionary) -> String: return str(r.get("chosen", "")).get_slice(" ", 0))
+
+
+## "Stays" is a word about the end: the only pocket the block may use is free after the other unit's turn, and it moves in.
+func test_a_block_that_moves_on_the_second_turn_is_not_logged_as_staying(timeout := 120000) -> void:
+	assert_array(_two_turns([[[-4, 12], [4, 12], [4, 17], [-4, 17]]])).is_equal(["re-placed"])
+
+
+## A block with nowhere to go over both turns is logged once.
+func test_a_block_that_cannot_re_deploy_is_logged_once(timeout := 120000) -> void:
+	assert_array(_two_turns([[[30, 20], [31, 20], [31, 21]]])).is_equal(["stays"])
 
 
 ## The ground (world x, z) a block's bases cover; its tray faces straight across.

@@ -1,4 +1,6 @@
 extends GdUnitTestSuite
+
+const RollLog := preload("res://test/support/roll_log_facade.gd")
 ## A player's spell waits for its dice (GF / AoF / GFF / AoFS Core Rules v3.6.1, Caster(X)). An End or a Next Round pressed
 ## meanwhile waits for it, as it waits for an attack: it took the spell's dice from the tray, or closed the activation under it,
 ## and the paid spell was lost. When the rules core stops inside an action, the battle log says so.
@@ -42,7 +44,7 @@ func _cast(seat: String, across := false, counter := false) -> void:
 		await _t.walk(_seer, 6.0, 0.0, CoreActivation.CAP_ADVANCE)
 		# The Dangerous die is physical: fix its faces so three 1s cannot kill the Tough(3) caster.
 		_t.main.dice_roller_control.roll_started.connect(
-			func() -> void: _t.main.dice_roller_control.show_faces.call_deferred([6, 6, 6]), CONNECT_ONE_SHOT)
+			func() -> void: RollLog.lay.call_deferred(_t.main, [6, 6, 6]), CONNECT_ONE_SHOT)
 	SoloHarness.instant(_t.main, false)
 	_t.main.dice_roller_control.roll_started.connect(func() -> void: _rolling = true)
 	_rolling = false
@@ -121,7 +123,7 @@ func test_a_spell_the_core_stops_is_said_in_the_log() -> void:
 	await _cast("H")
 	await _wait_until(func() -> bool: return _rolling)
 	await get_tree().process_frame
-	_t.main.dice_roller_control.show_faces([2, 3, 4])
+	RollLog.lay(_t.main, [2, 3, 4])
 	_t.main.dice_roller_control.roll_finnished.emit(9)
 	await _spell_over()
 	assert_int(_count("Seer: resolve this spell by hand (the rules core stopped: ")).override_failure_message(_log()).is_equal(1)

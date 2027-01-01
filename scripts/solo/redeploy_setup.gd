@@ -13,16 +13,23 @@ var _before: Dictionary = {}   # unit_id -> centre while the side on turn moves 
 var _round := 0   # bumped by reset: a card answered for an older deployment is ignored
 
 
-## A new deployment or a loaded table: the open card closes and nothing stays pending.
-func reset(main: Node) -> void:
+## The table is sorted: the open card closes without an answer and a pending move is dropped; the answers
+## already given and the turns stay.
+func put_off(main: Node) -> void:
 	_round += 1
 	_asking = false
-	_turns.clear()
-	_answers.clear()
 	_before.clear()
 	for card in main.get_children():
 		if card is PromptCard and (card as PromptCard).title == CARD:
 			(card as PromptCard).resolve(false)
+
+
+## A new deployment or a loaded table: the open card closes and nothing stays pending.
+func reset(main: Node) -> void:
+	put_off(main)
+	_turns.clear()
+	_answers.clear()
+	if main.solo_controller != null: main.solo_controller.redeploy_stays.clear()
 
 
 ## True = the start stays closed. `slot` is this machine's player online (-1 = both at one screen): the core lists the same
@@ -35,6 +42,7 @@ func refuses_start(main: Node, slot: int = -1) -> bool:
 	skip_gone(main)
 	if _turns.is_empty():
 		main.solo_controller._redeploy_done = true   # answered at this gate: no second pass at the start
+		while not main.solo_controller.redeploy_stays.is_empty(): main.solo_controller.record_decision(main.solo_controller.redeploy_stays.pop_front())
 		return false
 	var my_side: int = main.side_for_slot(slot) if slot > 0 else slot
 	if my_side > 0 and (int(_turns[0]) != my_side or not _all_down(main)):   # the books: after all units are deployed
@@ -182,12 +190,14 @@ func _button(main: Node) -> String:
 	return "Ready" if main.network_manager != null and main.network_manager.is_multiplayer_active() else "Start"
 
 
-## unit_id -> [unit, centre] of the side's units on the table (a joined Hero rides its unit).
+## unit_id -> [unit, centre] of the side's units on the table (a joined Hero rides its unit). A unit
+## standing on the table counts even while a guest's copy still carries the host's Ambush mark; a mission
+## reserve keeps its mark and is no candidate.
 func _units(main: Node, pid: int) -> Dictionary:
 	var out := {}
 	for gu: GameUnit in main.opr_army_manager.get_all_game_units():
 		if gu != null and main.side_for_slot(int(gu.unit_properties.get("player_id", 0))) == pid \
-				and gu.get_alive_count() > 0 and not SoloController.unit_in_reserve(gu) \
+				and gu.get_alive_count() > 0 and not bool(gu.unit_properties.get("mission_reserve", false)) \
 				and not (gu.has_method("is_attached") and gu.is_attached()) and not main._unit_is_off_table(gu, main._table_rect()):
 			out[gu.unit_id] = [gu, main.solo_controller.unit_centre(gu)]
 	return out
