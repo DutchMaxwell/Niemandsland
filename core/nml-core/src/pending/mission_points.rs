@@ -1,0 +1,2 @@
+/// Pending (all systems): the six progressive missions score as printed in 3.6.1. At the end of each round a side scores X VP per marker it holds (X = round number), with no majority bonus; Mosh Pit pays X once to the side that seizes its marker first; Demolition pays X while the side's own marker stands and X in the round the enemy marker is destroyed. Below 269 the old count stays byte-identical.
+pub const PENDING_EPOCH_MISSION_POINTS: u32 = 269;
