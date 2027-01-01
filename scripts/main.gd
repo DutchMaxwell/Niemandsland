@@ -666,6 +666,7 @@ func _ready() -> void:
 		_show_toast("Terrain can't overlap painted grid terrain — moved back"))
 	object_manager.measurement_finished.connect(_on_measurement_finished)
 	object_manager.drag_ended.connect(_on_drag_ended)
+	object_manager.guest_moved.connect(_park_closed_offers)
 	object_manager.drag_updated.connect(_check_coherency_for_selected_units)
 	object_manager.drag_preview.connect(func(anchor: Node3D) -> void: _vanguard.preview(anchor))
 	# Proactive during drag: nearby foreign units fade their wall in (~3"); violations pulse.
@@ -5226,6 +5227,38 @@ func _ask_ambush_owner(slot: int, round_number := 0, offered := []) -> bool:
 func _ambush_unanswered(slot: int, offered: Array) -> void:
 	for gu: GameUnit in offered:
 		_ambush_why[gu.unit_id] = ("the connection to P%d was lost" if _solo_peer_for_slot(slot) == 0 else "P%d's answer did not come in time") % slot
+	_park_unarrived(slot, offered)
+
+
+## Host: a guest's move has landed. A unit it set down after its offer had ended goes back to its tray at once: nothing
+## stays on the field that nobody is asked about, also when no further word of that guest arrives.
+func _park_closed_offers() -> void:
+	for slot: int in _ambush_asked:
+		if not _ambush_turn_waiters.has(slot):   # a question that is open keeps its pieces
+			_park_unarrived(slot, _arrival_held_of(slot).filter((_ambush_asked[slot]["units"] as Array).has))
+
+
+## Host: a guest's offer ended. What of it is still in reserve but stands on the table waits on its tray again, on every
+## table. A drag the guest still holds is put down there first, on the same ordered channel as the move.
+func _park_unarrived(slot: int, offered: Array) -> void:
+	var rect := _table_rect()
+	var left := offered.filter(func(u: GameUnit) -> bool:
+		return is_instance_valid(u) and SoloController.unit_in_reserve(u) and int(_unit_presence_on_table(u, rect)["on"]) > 0)
+	if left.is_empty():
+		return
+	if _solo_peer_for_slot(slot) != 0:
+		network_manager.send_command("ambush_placing", {"slot": _ambush_placing, "back": true}, _solo_peer_for_slot(slot))
+	for gu: GameUnit in left:
+		ReserveTray.park(solo_controller, gu)
+		_log_rule_event(BattleLog.Category.GENERAL, "%s did not arrive in this Ambush turn and is back on the tray" % gu.get_name(), true)
+
+
+## GFF Advanced Rules v3.6.1 p.13, Ambush: the players alternate in placing their units, one per turn.
+func _refuse_second_arrival(units: Array, on_card := false) -> void:
+	var standing := ", ".join(units.map(func(u: GameUnit) -> String: return u.get_name()))
+	_log_rule_event(BattleLog.Category.GENERAL, "Ambush: %s stand on the table, only one unit arrives per turn" % standing)
+	if on_card:   # the player at this screen has the card open and can put all but one back
+		_solo_show_toast("Only one unit arrives per turn — put all but one back on the tray, then ✓")
 
 
 ## Host: a guest's one answer names what it has placed; it has written nothing. It only takes units, and only while the question it belongs to is
@@ -5237,13 +5270,21 @@ func _take_ambush_answer(slot: int, ask: int, named: Array, peer: int) -> void:
 	if ask != asked["ask"] or _ambush_turn_waiters.get(slot, true):
 		_log_rule_event(BattleLog.Category.GENERAL, "P%d Ambush: the answer came after the time limit, nothing of it counts" % slot, true)
 		return
-	for gu: GameUnit in _arrival_held_of(slot).filter((asked["units"] as Array).has):
-		var stands := _unit_presence_on_table(gu, _table_rect())
+	var offered: Array = _arrival_held_of(slot).filter((asked["units"] as Array).has)
+	var whole: Array = offered.filter(func(u: GameUnit) -> bool:
+		var stands := _unit_presence_on_table(u, _table_rect())
+		return named.has(u.unit_id) and int(stands["total"]) > 0 and stands["on"] == stands["total"])
+	if whole.size() > 1:   # the question stays open and goes out again, its time runs on
+		_refuse_second_arrival(whole)
+		network_manager.send_command("request_ambush_turn", {"round": asked["round"], "slot": slot, "ask": asked["ask"]}, peer)
+		return
+	for gu: GameUnit in offered:
 		_ambush_why[gu.unit_id] = "it does not stand whole on the host's table" if named.has(gu.unit_id) else ""
-		if named.has(gu.unit_id) and int(stands["total"]) > 0 and stands["on"] == stands["total"]:
-			_ambush_arrives([gu])
+	for gu: GameUnit in whole:
+		_ambush_arrives([gu])
 	_ambush_asked.erase(slot)
 	_ambush_turn_waiters[slot] = true
+	_park_unarrived(slot, offered)
 
 
 ## Host: the true end of a round's arrivals, after the last question. Each unit of a player that could have come in this round and is still in reserve
@@ -14452,10 +14493,10 @@ func _solo_ambush_human_turn(round_number: int, pool: Array) -> Array:
 		var presence := _solo_reserve_table_presence()
 		placed = (presence["placed"] as Array).filter(pool.has)   # only what was offered: another reserve may stand there for a later round
 		var partial: Array = presence["partial"] as Array
-		if placed.is_empty():
-			# #190 — the silent middle: the player DID move models, but not the whole unit.
-			# Name the unit and the missing count instead of the generic "place it first".
-			if not partial.is_empty():
+		if placed.is_empty() or (placed.size() > 1 and _turn_is_host()):   # a guest's two are judged by the host
+			if not placed.is_empty():
+				_refuse_second_arrival(placed, true)
+			elif not partial.is_empty():   # #190: models moved, but not the whole unit: name it and the missing count
 				var pe := partial[0] as Dictionary
 				_solo_show_toast("%s: %d of %d models stand on the table — place the WHOLE unit (attached leader included), then ✓" % [
 					(pe["unit"] as GameUnit).get_name(), int(pe["on"]), int(pe["total"])])
@@ -19721,7 +19762,11 @@ func _on_network_command(type: String, payload: Variant, _from_peer: int) -> voi
 			_do_next_round(int((payload as Dictionary).get("round", 0)))
 	elif type == "ambush_placing" and _from_peer == 1 and not _turn_is_host() and payload is Dictionary:
 		var slot := int(payload.get("slot", 0))
-		if slot >= 0 and slot != _ambush_placing:
+		var over := slot >= 0 and slot != _ambush_placing
+		var asked_slot := _ambush_placing if not _arrival_pool_ids.is_empty() else 0   # my question is still open
+		if (over or payload.has("back")) and asked_slot != 0:
+			object_manager.put_down(true)   # held while the offer ended: it does not land any more
+		if over:
 			_cancel_ambush()
 			_ambush_placing = slot
 		if payload.has("refused"):

@@ -1616,6 +1616,8 @@ func move_objects_batch_networked(batch: Array, preview := false) -> void:
 				om.note_accepted_pose(obj_id, node, at, null, sender)
 			node.global_position = at
 		i += 4
+	if from_guest and not preview:
+		om.guest_moved.emit()
 
 
 ## Helper to broadcast the host's clear to all peers. `stays_empty`: Clear Table; before a load's table it is false.
@@ -1850,6 +1852,8 @@ func sync_regiment_pose(unit_id: String, tray_pos: Vector3, tray_yaw: float, mem
 		for child in regiment.tray.get_children():
 			if child is Node3D and child.has_meta(RegimentTray.MEMBER_META) and child.has_meta("network_id"):
 				om.note_accepted_pose(int(child.get_meta("network_id")), child, child.global_position, null, sender)
+		if sender > HOST_PEER_ID:
+			om.guest_moved.emit()
 
 
 ## RPC: Sync a regiment's pooled-wound counter (AoF:R). The peer recomputes each
