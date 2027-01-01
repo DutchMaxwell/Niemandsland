@@ -990,6 +990,9 @@ func test_a_partner_whose_time_ran_out_gets_no_further_offer_in_that_round() -> 
 	assert_bool(SoloController.unit_in_reserve(ai_e["h"])).override_failure_message("NACHTMAHR does not place").is_false()
 	assert_bool(SoloController.unit_in_reserve(p2_c["h"])).is_true()
 	assert_bool(SoloController.unit_in_reserve(p1_a["h"])).is_true()
+	var log_text: String = AmbushFacade.log_text(hmain)
+	assert_int(log_text.count("Partner Drop C does not arrive: P2's answer did not come in time. It stays in reserve, P2 is asked again next round.")) \
+		.override_failure_message(log_text).is_equal(1)
 
 
 func test_round_one_missed_rapid_ambush_with_round_two_ai_reserve_ends_without_looping() -> void:
