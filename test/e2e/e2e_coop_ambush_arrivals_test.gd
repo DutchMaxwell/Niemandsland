@@ -81,6 +81,16 @@ class WiredAmbushNet extends "res://scripts/network_manager.gd":
 				if ogu != null:
 					ogu.unit_properties[key] = value
 
+	func broadcast_move_batch(batch: Array) -> void:
+		for pid in peers_by_id:
+			if int(pid) == my_peer:
+				continue
+			for gu: GameUnit in (peers_by_id[pid] as WiredAmbushNet).army_manager.game_units.values():
+				for m: ModelInstance in gu.models:
+					for i in range(0, batch.size() - 3, 4):
+						if m.node != null and m.node.get_meta("network_id", -1) == int(batch[i]):
+							m.node.global_position = Vector3(batch[i + 1], batch[i + 2], batch[i + 3])
+
 	func broadcast_log_event(_category: int, _text: String, _ai: bool = false, _detail: String = "") -> void:
 		pass
 
@@ -552,6 +562,62 @@ func test_timeout_on_partner_closes_stale_prompt_on_handover() -> void:
 	assert_bool(guest_closed_when_host_opened[0]).override_failure_message(
 		"handover after P2 timeout must broadcast ambush_placing and close P2's stale prompt").is_true()
 	assert_bool(SoloController.unit_in_reserve(p2_c["h"])).is_true()
+
+
+## 2c: two partners drop at once — P2's clock runs out with the unit already on the table (with and without its
+## confirmation on the way). One unit arrives; the other is back on its tray spot on BOTH tables, and the log says so.
+func test_of_two_drops_at_once_one_arrives_and_the_other_goes_back_to_the_tray(confirmed: bool,
+		test_parameters := [[false], [true]]) -> void:
+	var pair := await _boot_pair()
+	var hmain: Node = pair["hmain"]
+	var gmain: Node = pair["gmain"]
+	_make_both(hmain, gmain, 1, "Host Live", -20.0, 0.0)
+	_make_both(hmain, gmain, 3, "AI Live", 20.0, 0.0)
+	var p1_b := _make_both(hmain, gmain, 1, "Host Drop B", -48.0, 4.0, ["Ambush"], true)
+	var p2_c := _make_both(hmain, gmain, 2, "Partner Drop C", -48.0, 0.0, ["Ambush"], true)
+	var hers: Node3D = (p2_c["h"] as GameUnit).models[0].node
+	var his: Node3D = (p2_c["g"] as GameUnit).models[0].node
+	hers.set_meta("network_id", 9001)
+	his.set_meta("network_id", 9001)
+	var tray := his.global_position
+	for main: Node in [hmain, gmain]:
+		SoloHarness.start(main, [3], 1)
+		SoloHarness.instant(main)
+		SoloHarness.fast(main)
+	AmbushFacade.set_ai_took_last(hmain, true)
+	AmbushFacade.set_ambush_timeout(hmain, 1.0)
+	if confirmed:
+		pair["gnet"].under_way = "ambush_turn_done"
+
+	var running := [true]
+	var watcher := func() -> void:
+		var dropped := false
+		while running[0]:
+			await get_tree().process_frame
+			if not is_instance_valid(hmain) or not is_instance_valid(gmain):
+				return
+			if not dropped and AmbushFacade.deploy_panel_visible(gmain):
+				dropped = true
+				his.global_position = Vector3(-14.0 * INCH, 0.0, 6.0 * INCH)
+				hers.global_position = his.global_position   # the drag reaches the host
+				if confirmed:
+					AmbushFacade.deploy_panel_button(gmain, "Unit placed").pressed.emit()
+			if AmbushFacade.deploy_panel_visible(hmain):
+				(p1_b["h"] as GameUnit).models[0].node.global_position = Vector3(-14.0 * INCH, 0.0, 0.0)
+				AmbushFacade.deploy_panel_button(hmain, "Unit placed").pressed.emit()
+				running[0] = false
+	watcher.call()
+
+	await AmbushFacade.run_arrivals(hmain, 2, {"last": 2, "passed": {}, "last_human_placer": 1})
+	running[0] = false
+	await E2EBoot.settle(get_tree(), 6)
+	assert_bool(SoloController.unit_in_reserve(p1_b["h"])).override_failure_message("fixture: P1's unit did not arrive").is_false()
+	assert_bool(SoloController.unit_in_reserve(p2_c["h"])).is_true()
+	assert_vector(his.global_position).override_failure_message(
+		"P2's table: the late unit still stands on the table").is_equal_approx(tray, Vector3.ONE * 0.002)
+	assert_vector(hers.global_position).override_failure_message(
+		"host's table: the late unit still stands on the table").is_equal_approx(tray, Vector3.ONE * 0.002)
+	assert_str(str(gmain.battle_log.entries())).contains("Partner Drop C did not arrive")
 
 
 func test_offline_solo_with_ai_on_seat_3_still_asks_human_reserves() -> void:
