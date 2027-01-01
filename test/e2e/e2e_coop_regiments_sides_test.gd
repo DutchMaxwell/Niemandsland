@@ -630,6 +630,8 @@ func test_a_melee_leaves_both_tables_agreeing_about_fatigued(timeout := 120000) 
 	var gmain: Node = pair["gmain"]
 	var hnet: WiredNet = pair["hnet"]
 	var gnet: WiredNet = pair["gnet"]
+	hmain.seed_tray_rng(7)   # the same dice on every run: free ones may destroy the computer's block before it strikes back
+	gmain.seed_tray_rng(8)
 	for m: Node in [hmain, gmain]:
 		_place(_tray(m, 1), Vector3(0.0, 0.0, 0.26), PI)   # before the front of the computer's block, which may strike back
 		_place(_tray_of(m, _unit_named(m, 2, "Saurian Veteran")), Vector3(0.28, 0.0, 0.0), -PI * 0.5)
@@ -649,6 +651,7 @@ func test_a_melee_leaves_both_tables_agreeing_about_fatigued(timeout := 120000) 
 		hmain.opr_army_manager.advance_round()
 		hnet.broadcast_round_advance()
 		_leave(hmain, gmain, names), CONNECT_ONE_SHOT)
+	assert_int(_unit_for(gmain, 3).get_alive_count()).override_failure_message("fixture: nobody is left to charge").is_greater(0)
 	await _charge(gmain, hmain, _unit_named(gmain, 2, "Saurian Veteran"), _unit_for(gmain, 3))
 	for m: Node in [hmain, gmain]:
 		assert_int(m.opr_army_manager.current_round).is_equal(2)
