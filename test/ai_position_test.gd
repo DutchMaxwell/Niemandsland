@@ -63,7 +63,7 @@ func test_quick_shot_keeps_the_volley_on_a_rush_distance_spot() -> void:
 	var plain := AiPosition.solve(p)
 	if bool(plain.get("used", false)):
 		assert_bool(bool(plain.get("shoot", false))).is_false()   # beyond Advance = dry rush for a plain unit
-	p["targets"] = [(p["targets"][0] as Dictionary).merged({"quick": true})]   # the core's answer for this enemy
+	p["quick_shot"] = true
 	var qs := AiPosition.solve(p)
 	assert_bool(bool(qs.get("used", false))).is_true()
 	assert_bool(bool(qs.get("shoot", false))).is_true()
@@ -78,8 +78,9 @@ func test_a_quick_shot_mark_counts_only_against_the_marked_enemy() -> void:
 	var p := _base_params()
 	p["advance_m"] = 2.0 * IN
 	p["toward"] = soft
-	p["targets"] = [{"centre": soft, "def_ctx": {"defense": 6, "tough": 1, "models": 10}, "range_penalty_in": 0.0},
-		{"centre": marked, "def_ctx": {"defense": 2, "tough": 1, "models": 5}, "range_penalty_in": 0.0, "quick": true}]
+	p["quick_shot"] = true
+	p["targets"] = [{"centre": soft, "def_ctx": {"defense": 6, "tough": 1, "models": 10}, "range_penalty_in": 0.0, "advance_only": true},
+		{"centre": marked, "def_ctx": {"defense": 2, "tough": 1, "models": 5}, "range_penalty_in": 0.0}]
 	p["los"] = func(a: Vector2, _b: Vector2) -> bool: return a.x > 3.0 * IN
 	var sol := AiPosition.solve(p)
 	assert_bool(bool(sol.get("shoot", false))).is_true()

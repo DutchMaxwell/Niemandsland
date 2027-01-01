@@ -4619,7 +4619,11 @@ func _solve_position(unit: GameUnit, primary_target: GameUnit, weapons: Array, a
 		return false
 
 	var naive_goal := obj_pos if to_obj else unit_centre(primary_target)
+	var rush_shot := targets.any(func(t: Dictionary) -> bool: return t["quick"])
+	for t: Dictionary in targets:
+		t["advance_only"] = rush_shot and not bool(t["quick"])
 	var params := {
+		"quick_shot": rush_shot,   # a spot beyond the Advance band may be a shot at all
 		"from": Vector2(centre.x, centre.z),
 		"toward": Vector2(naive_goal.x, naive_goal.z),
 		"advance_m": advance * INCHES_TO_METERS,
