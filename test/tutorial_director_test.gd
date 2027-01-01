@@ -130,9 +130,11 @@ func test_t03_walk_via_real_signal_handlers() -> void:
 	director._target_nodes = _nodes_of(unit)
 	director._on_selection_dropped([{"node": director._target_nodes[0], "inches": 3.0}])
 	var rotated: Array[Node3D] = []
-	director._on_rotation_committed(rotated)   # aim
-	director._on_rotation_committed(rotated)   # group_rotate
-	director._on_rotation_committed(rotated)   # snap
+	var objects := auto_free(ObjectManager.new()) as ObjectManager
+	director._object_manager = objects
+	for turn in [ObjectManager.Turn.AIM, ObjectManager.Turn.GROUP, ObjectManager.Turn.SNAP]:
+		objects.last_turn = turn
+		director._on_rotation_committed(rotated)
 	assert_str(String(director.flow.current_step().get("id", ""))).is_equal("arrange")
 	director._on_arrangement_applied("rows")
 	director._on_arrangement_applied("arrow")
@@ -153,6 +155,7 @@ func test_events_out_of_step_are_ignored() -> void:
 	director._on_roll_finnished(6)
 	director._on_action_undone("whatever")
 	var rotated: Array[Node3D] = []
+	director._object_manager = auto_free(ObjectManager.new())
 	director._on_rotation_committed(rotated)
 	assert_str(String(director.flow.current_step().get("id", ""))).is_equal("single")
 

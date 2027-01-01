@@ -22,17 +22,21 @@
 - *Compare with the package, twice.* While the package is unpacked the sum of every file is noted. The copy has to match it after copying,
   and again under its final name: the engine can report a copy as written although its end is missing, and a virus scanner may take a file.
 - *Who started the new version removes nothing.* The game that updates decides only between "leave it" and "put it back", so there is no moment in
-  which a wrong decision costs the last copy.
+  which a wrong decision costs the last copy. It puts back only after it has noted that it gives up. When that cannot be noted, the new game may
+  still answer: no file moves then, and the notice does not promise that the old version works.
 - *Looked at, not remembered.* A later start compares every file with both lists of sums. A note, an answer or a version number alone never
   makes it remove anything.
 - *The state is the name of the note.* Changing it is one renaming, which succeeds for one copy of the game only. So the old game giving up
   and the new game answering cannot both happen; who is second does nothing.
 - *The number comes with the start.* The new game gets it as its argument. A game of an earlier try, or one started by hand, answers for nobody.
-- *All new, but nobody has answered.* When the game that starts is still the one from before, it cannot know whether the new one starts. It leaves
-  everything as it is, and the next start, which is the new version, decides.
+- *All new, but nobody has answered.* When the game that starts has the number from before, it cannot know whether the new one starts. It changes no
+  file and puts the try aside. Waiting for a start with another number would refuse every later update when the release has the same number.
 - *A mix is turned back, once.* The game closes the record and then starts itself again, so a second mix cannot make it go round in circles.
 - *What nobody can decide is put aside.* A file is neither the new nor the old one, or an old file is damaged: nothing moves, one line in the log
   names our folder, and the next update may begin. The folder goes after an update that came out whole.
+- *Looked at before every way back.* The updating game waits up to two minutes, and a player may unzip another version over it in that time. So it
+  looks as a later start does: without our mark, with something in the way in our folder, or with a file that is not ours, nothing moves. A file
+  that is only missing does not stop the way back: a virus scanner may have taken it, and the whole old version is there.
 - *One folder with a mark.* Only what the record names in our folder is removed, and only when the mark has the number of the record. What a
   player puts there stays, and no other name is touched. A folder that has lost its mark stays as well, but its record is closed once a whole
   version stands: an open one would refuse every later update.
@@ -63,6 +67,10 @@
   in our folder.
 - A power cut seconds after the exchange, before the system has written the new files to the disk: a file can then be damaged although it was
   compared. That is no mix, so a later start leaves everything, and the old files wait in our folder.
+- On a Mac the look before a way back knows only the files that were noted. A file that somebody has laid into the new app in the meantime goes with
+  that app into our folder and is removed with it.
+- A system that refuses for good to change a name or to remove the note leaves the try open, and every later update is then refused with a sentence.
+  Nobody can install anything in such a folder.
 - A package with an empty file counts as damaged, because the unpacking cannot tell the two apart. Today's releases have none.
 - The record lies in the game's folder for user data. A version that moved this folder could not be installed this way: every update to it
   would be taken back.

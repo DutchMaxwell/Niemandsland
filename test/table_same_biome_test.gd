@@ -163,6 +163,16 @@ func test_the_next_table_wears_the_map_the_last_one_left(ended: String, test_par
 	assert_that(_ground(next)).is_equal(Color.RED)
 
 
+## Once the last table is gone nobody else holds the bundled surface: the next one finds it loaded all the same.
+func test_the_next_table_finds_the_bundled_surface_loaded() -> void:
+	var last := _table(auto_free(FakeLibrary.new()))
+	last._load_fallback_texture()
+	var surface: String = last.default_texture_path
+	last.free()
+	await get_tree().process_frame
+	assert_bool(ResourceLoader.has_cached(surface)).is_true()
+
+
 ## Another ground gets its own map, and a map that came too late (the player chose again) takes no place from the one on
 ## the table.
 func test_another_ground_gets_its_own_map() -> void:
