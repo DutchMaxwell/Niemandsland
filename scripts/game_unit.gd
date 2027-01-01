@@ -45,6 +45,7 @@ const ROUND_MARKS: PackedStringArray = [
 	"retreating_strike_round",      # The round this unit spent Retreating Strike (int)
 	"hit_and_run_round", "strafe_round", "shot_round", "fought_round",
 	"fired_round",                  # the round in which this member of a joined unit fired (int): his own step after a shot
+	"coordinate_bearer",            # the unit_id of the unit that handed on: its undo takes the mark back, after a load or a rejoin too
 	"activated_via_coordinate", "disembarked_round", "exit_move_round", "reanimated_round", "activation_started_round",
 	"morale_owed",                  # [round, models, wounds, seat] before the first wounds of `seat`'s open action (CoreActivation.settle_cut)
 	"spawn_offered_round", "versatile_pick", "versatile_pick_round",

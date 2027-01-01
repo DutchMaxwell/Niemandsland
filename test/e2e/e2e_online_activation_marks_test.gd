@@ -152,12 +152,12 @@ func test_coordinate_pick_reaches_the_other_player(coop: bool, test_parameters :
 	assert_object(SoloHarness.targeting_unit(t.main)).is_same(leader)
 	assert_bool(await SoloHarness.click_target(t.main, friend)).is_true()
 	assert_bool(friend.was_activated_via_coordinate()).is_true()
+	# The host validates this request before it grants the extra activation, and marks the unit itself: a guest's own word could come after Next Round.
+	assert_bool(t.net.wire.any(func(f): return f.t == "coordinate_activation" and f.to == 1)).is_true()
+	assert_array(_replay(friend, ["activated_via_coordinate"])).is_empty()
 	if not coop:
-		# The host validates this request before it grants the extra activation.
-		assert_bool(t.net.wire.any(func(f): return f.t == "coordinate_activation" and f.to == 1)).is_true()
-		assert_array(_replay(friend, ["activated_via_coordinate"])).is_empty()
 		return
-	assert_array(_replay(friend, ["activated_via_coordinate"])).is_equal(["activated_via_coordinate"])
+	friend.mark_activated_via_coordinate()   # the host's
 	_rejoin(friend)
 	assert_bool(friend.was_activated_via_coordinate()).is_true()
 	assert_str(SoloController.coordinate_refusal(true, friend.was_activated_via_coordinate(), 1)).is_equal("chain")

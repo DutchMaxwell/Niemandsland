@@ -1857,8 +1857,8 @@ func _solo_update_coordinate_hold(actor: Variant = null) -> GameUnit:
 	var recv := instance_from_id(_solo_coordinate_hold_id) as GameUnit
 	var present := is_instance_valid(recv)
 	var result: Dictionary = CoreActivation.rules_core().coordinate_hold(_solo_coordinate_hold_id,
-		present and not SoloController.unit_gone(recv), present and recv.is_activated,
-		present and SoloController.off_field(recv), actor)
+		present and not SoloController.unit_gone(recv) and (not _online_ai_room() or _turn_is_host() or recv.was_activated_via_coordinate()),
+		present and recv.is_activated, present and SoloController.off_field(recv), actor)
 	_solo_coordinate_hold_id = result.hold
 	if result.hold == 0:
 		_table_coordinate_bearer_id = 0
@@ -1917,7 +1917,7 @@ func _solo_try_coordinate_ai(bearer: GameUnit) -> void:
 		return
 	var offered := solo_controller.coordinate_candidates(bearer)
 	var receiver: GameUnit = solo_controller.coordinate_candidate(bearer, offered)
-	if receiver == null or solo_controller.coordinate_hand_off(offered, receiver, true).is_empty():
+	if receiver == null or solo_controller.coordinate_hand_off(bearer, offered, receiver, true).is_empty():
 		return
 	var gap: float = CoreActivation.melee_gap_in(bearer, receiver)
 	if battle_log != null:
@@ -2054,7 +2054,6 @@ func _receive_coordinate(payload: Dictionary, peer: int) -> void:
 		return
 	_table_coordinate_bearer_id = bearer.get_instance_id()
 	_solo_coordinate_hold_id = reservation.hold
-	CoreActivation.acting(receiver).unit_properties["coordinate_bearer"] = bearer.unit_id
 	bearer.activate(1)
 	CoreActivation.forget_end(self, bearer)
 	radial_menu_controller._update_activated_markers(bearer)
@@ -2075,7 +2074,7 @@ func _coordinate_reservation(bearer: GameUnit, receiver: GameUnit, round_no: int
 	_ensure_solo_controller()
 	if _hotseat_verb_refused(bearer, slot) or _solo_coordinate_gate(bearer) != "":
 		return {}
-	return solo_controller.coordinate_hand_off(solo_controller.coordinate_candidates(bearer), receiver, false)
+	return solo_controller.coordinate_hand_off(bearer, solo_controller.coordinate_candidates(bearer), receiver, false)
 
 
 ## The host's word on this guest's open pick. After a no the player chooses anew from what stands now, or the activation ends.
@@ -2135,7 +2134,7 @@ func _solo_coordinate_pick(bearer: GameUnit, receiver: GameUnit, agreed := false
 			_solo_target_mode.erase("asked")
 			_show_toast(ActionReservation.UNREACHED)
 		return
-	var reservation := solo_controller.coordinate_hand_off([receiver] if agreed else offered, receiver, false)
+	var reservation := solo_controller.coordinate_hand_off(bearer, [receiver] if agreed else offered, receiver, false)
 	if reservation.is_empty():
 		if battle_log != null:
 			battle_log.log_event(BattleLog.Category.GENERAL,
@@ -2145,7 +2144,6 @@ func _solo_coordinate_pick(bearer: GameUnit, receiver: GameUnit, agreed := false
 	if clicking:
 		_solo_end_targeting()
 	_solo_coordinate_hold_id = reservation.hold
-	CoreActivation.acting(receiver).unit_properties["coordinate_bearer"] = bearer.unit_id   # read with the mark: whose undo takes it back after a load or a rejoin
 	if battle_log != null:
 		var gap: float = CoreActivation.melee_gap_in(bearer, receiver)
 		_log_rule_event(BattleLog.Category.GENERAL,
@@ -19132,14 +19130,14 @@ func _solo_rebind_ai_reserves_after_load(restarting := false) -> void:
 		solo_controller.ambush_reserve = held
 
 
-## Coordinate: a player's unit that was handed the turn still activates next, before the computer's reply or the other player. In an
-## online game with a computer the host tracks the hand-off for every human seat; a guest only tracks its own.
+## Coordinate: a player's unit that was handed the turn still activates next, before the computer's reply or the other player.
+## Every table restores the active human hand-off so a rejoined co-op partner mirrors the hold locally too.
 func _solo_restore_coordinate_hold() -> void:
 	_solo_coordinate_hold_id = 0
 	_table_coordinate_bearer_id = 0
 	for unit in opr_army_manager.get_all_game_units():
 		var slot := unit_owner_slot(unit.unit_properties)
-		if not unit.was_activated_via_coordinate() or _solo_is_ai_unit(unit) or _online_ai_room() and not _turn_is_host() and slot != _local_slot():
+		if not unit.was_activated_via_coordinate() or _solo_is_ai_unit(unit):
 			continue
 		_solo_coordinate_hold_id = unit.get_instance_id()
 		if not _solo_coordinate_hold_active():
@@ -19778,7 +19776,8 @@ func _rpc_sync_game_state(state: Dictionary) -> void:
 	if state.get("solo_ai_slots") is Array:
 		_rpc_sync_ai_slots(state["solo_ai_slots"], state.get("coop_table"))
 	_solo_restore_coordinate_hold()
-	_solo_pending_replies = 0   # the host drives the computer and owes every reply
+	if not _online_ai_room():
+		_solo_pending_replies = 0   # outside co-op the host drives the computer and owes every reply
 	# What the state alone does not put on screen, as a load does it (_on_load_completed): the log's round, the carried
 	# relic at its bearer and the unit strip.
 	if battle_log != null and opr_army_manager != null:
@@ -23570,6 +23569,9 @@ func _on_remote_activation_updated(game_unit: GameUnit) -> void:
 	if game_unit != null and not game_unit.is_activated:
 		_cancel_table_coordinate(game_unit)
 		_on_mark_taken_back(game_unit)
+	elif game_unit != null and game_unit.is_activated and not _turn_is_host() \
+			and _solo_coordinate_hold_id == CoreActivation.acting(game_unit).get_instance_id():
+		_solo_update_coordinate_hold()
 	if radial_menu_controller:
 		radial_menu_controller._update_activated_markers(game_unit)
 	# Marked Activated remotely = that unit's activation is done — its trails fade
