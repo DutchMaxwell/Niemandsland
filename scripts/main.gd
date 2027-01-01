@@ -1267,6 +1267,9 @@ func _run_solo_ai_turn() -> void:
 	# may still be standing on its tray.
 	if _deployment_gate_refuses_start():
 		return
+	if _coordinate_first() != "":
+		_solo_show_toast(_coordinate_first())
+		return
 	_solo_ensure_playing_phase()
 	if opr_army_manager == null or movement_range_controller == null:
 		push_warning("[Solo/AI] not ready — import armies first")
@@ -2004,14 +2007,24 @@ func _cancel_table_coordinate(undone: GameUnit = null, otherwise := "round ended
 func _coordinate_blocks(unit: GameUnit) -> bool:
 	if unit == null:
 		return false
-	if _solo_target_mode.has("coordinate"):   # against the computer too: its reply comes after the choice
-		hotseat_log_refusal("Coordinate: choose a friendly unit or decline first")
-		return true
-	if _solo_engine_automatic() and _solo_coordinate_hold_active() and _solo_coordinate_hold_id != CoreActivation.acting(unit).get_instance_id():
-		var receiver := instance_from_id(_solo_coordinate_hold_id) as GameUnit
-		hotseat_log_refusal("Coordinate: %s activates next" % receiver.get_name())
-		return true
-	return false
+	var first := _coordinate_first()
+	if first == "" or not _solo_target_mode.has("coordinate") and (_solo_coordinate_hold_id == CoreActivation.acting(unit).get_instance_id() \
+			or _online_ai_room()):   # there the host judges the named unit: its player may have left
+		return false
+	hotseat_log_refusal(first)
+	return true
+
+
+## What comes before anything else that acts, the computer too: the player says who goes next, or that unit acts. "" = nothing.
+func _coordinate_first() -> String:
+	if _solo_target_mode.has("coordinate"):
+		return "Coordinate: choose a friendly unit or decline first"
+	var named := instance_from_id(_solo_coordinate_hold_id) as GameUnit if CoreActivation.applies(self) and _solo_coordinate_hold_active() else null
+	if named == null or _solo_is_ai_unit(named):   # Manual rules hold nobody, and the computer may have taken that seat since
+		return ""
+	var bearer := instance_from_id(_table_coordinate_bearer_id) as GameUnit   # nobody: an older file does not say who handed on
+	return "Coordinate: %s activates next%s" % [named.get_name(),
+			" (or \"Undo activation\" on %s)" % bearer.get_name() if bearer != null and _solo_i_own_unit(bearer) else ""]
 
 
 ## A guest sends one decision instead of a separate activation that would advance the turn.
@@ -2359,12 +2372,15 @@ func solo_begin_second_wind(unit: GameUnit) -> void:
 	await SecondWindPrompt.restart(self, unit)
 
 
-## Is an activation of the player open? Then the turn cannot go over: the core's sentence names the unit.
+## Is an activation open, the player's or a partner's? Then the turn cannot go over: the player reads whose. The computer would wait for the
+## partner's unit and begin under its hand-off (Coordinate), before the unit it names.
 func _solo_activation_open() -> bool:
 	var busy := CoreActivation.open_unit_name(self, null) if CoreActivation.applies(self) else ""
-	if busy == "":
+	var why := ActionReservation.who_plays(self) if _online_ai_room() and _turn_is_host() and not _solo_ai_busy else ""
+	if busy != "":
+		why = str(solo_controller._core_node_ready().check_begin(busy).get("reason", ""))
+	if why == "":
 		return false
-	var why := str(solo_controller._core_node_ready().check_begin(busy).get("reason", ""))
 	_log_rule_event(BattleLog.Category.GENERAL, why)
 	_show_toast(why)
 	return true
@@ -2488,7 +2504,7 @@ func _solo_pump(restart: GameUnit = null) -> void:
 	# Coordinate: the receiver activates IMMEDIATELY — the AI's owed reply waits behind it. The
 	# hold releases itself the moment the receiver has acted (or died / left the table), so an
 	# abandoned hand-off can never strand the alternation.
-	if _solo_coordinate_hold_active() or _solo_target_mode.has("coordinate"):   # its pick or its no comes back here
+	if _coordinate_first() != "":   # its pick, its no or its receiver's End comes back here
 		return
 	# #196 belt-and-braces at the ONE place AI turns run: a controller whose ai_slot a
 	# human peer occupies (survivor of a solo session that rolled into hosting) never acts.
