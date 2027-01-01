@@ -236,7 +236,7 @@ func _run_joined(rules: Dictionary, plan: Vector2, opts := {}) -> Dictionary:
 		var u: GameUnit = made[title]
 		out.at[title] = u.models.map(func(m: ModelInstance) -> Vector2: return Vector2(m.node.global_position.x, m.node.global_position.z) / IN2M)
 		if u.unit_properties.get("teleport_used_this_activation", false):
-			out.marks[title] = u.unit_properties["teleport_to"] / IN2M
+			out.marks[title] = u.unit_properties.get("teleport_to", Vector2.INF) / IN2M
 	for line in FileAccess.get_file_as_string(DUMP.path_join("acts.jsonl")).split("\n", false):
 		var row: Dictionary = JSON.parse_string(line)
 		if row.get("tag") == "placed":

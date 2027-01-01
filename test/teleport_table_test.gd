@@ -150,7 +150,7 @@ func _joined_decision(rules: Dictionary, mode: int, cover_z: float, epoch := AiA
 	add_child(ctl)
 	ctl.terrain_type_at = func(at: Vector3) -> int:
 		return TerrainRules.TerrainType.FOREST if at.z > cover_z * IN2M else TerrainRules.TerrainType.NONE
-	var out := ctl.teleport_decision(squad, mode)
+	var out := ctl.teleport_decision(squad, mode).merged({"space": {"from": Vector2.INF}, "jump_in": 0.0, "together": false, "cover": false})
 	if out.used:
 		var by: Vector2 = out.to - out.space.from
 		var ends := {}
@@ -169,12 +169,12 @@ func test_the_computer_sets_down_only_the_member_who_has_the_rule() -> void:
 	var hero := _joined_decision({"Captain": "Ethereal"}, AiDecision.Action.ADVANCE, 1.0)
 	assert_bool(hero.used).override_failure_message(str(hero.why)).is_true()
 	assert_str(hero.rule).is_equal("Ethereal")
-	assert_array(hero.space.who).is_equal(["Captain"])
+	assert_array(hero.space.get("who")).is_equal(["Captain"])
 	assert_vector(hero.space.from).is_equal_approx(Vector2(1.4, 0) * IN2M, Vector2.ONE * 0.00001)
 	assert_array([hero.together, hero.cover, hero.jump_in < 6.0]).override_failure_message(str(hero)).is_equal([true, true, true])
 	var squad := _joined_decision({"Squad": "Ethereal"}, AiDecision.Action.ADVANCE, 0.7)
 	assert_bool(squad.used).override_failure_message(str(squad.why)).is_true()
-	assert_array(squad.space.who).is_equal(["Squad"])
+	assert_array(squad.space.get("who")).is_equal(["Squad"])
 	assert_vector(squad.space.from).is_equal_approx(Vector2(0, -0.7) * IN2M, Vector2.ONE * 0.00001)
 	assert_array([squad.together, squad.cover, squad.jump_in < 6.0]).override_failure_message(str(squad)).is_equal([true, true, true])
 
@@ -185,13 +185,14 @@ func test_the_computers_members_go_together_by_the_shorter_reach() -> void:
 	var both := _joined_decision(rules, AiDecision.Action.ADVANCE, 1.0)
 	assert_bool(both.used).override_failure_message(str(both.why)).is_true()
 	assert_str(both.rule).is_equal("Teleport")
-	assert_array(both.space.who).is_equal(["Squad", "Captain"])
+	assert_array(both.space.get("who")).is_equal(["Squad", "Captain"])
 	assert_array([both.together, both.cover]).is_equal([true, true])
 	assert_float(both.jump_in).is_equal_approx(3.0, 0.001)
-	assert_dict(both.space.middles).contains_key_value("Squad", Vector2.ZERO)
-	assert_vector(both.space.middles["Captain"]).is_equal_approx(Vector2(1.4, 0.7) * IN2M, Vector2.ONE * 0.00001)
+	var middles: Dictionary = both.space.get("middles", {})
+	assert_dict(middles).contains_key_value("Squad", Vector2.ZERO)
+	assert_vector(middles.get("Captain", Vector2.INF)).is_equal_approx(Vector2(1.4, 0.7) * IN2M, Vector2.ONE * 0.00001)
 	var held := _joined_decision(rules, AiDecision.Action.HOLD, 1.0)
-	assert_array(held.space.who).is_equal(["Captain"])
+	assert_array(held.space.get("who")).is_equal(["Captain"])
 	assert_str(held.rule).is_equal("Ethereal")
 
 
