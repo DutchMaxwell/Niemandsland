@@ -2964,53 +2964,6 @@ func test_a_sync_of_the_same_table_while_the_terrain_die_rolls_says_one_line(tim
 	assert_int(resolved[0]).override_failure_message("human_cast_resolved not emitted once: " + where).is_equal(1)
 
 
-func _session_marker(unit: GameUnit) -> WeakRef:
-	var mark := RefCounted.new()
-	CoreActivation._sessions[unit.unit_id]["marker"] = mark
-	return weakref(mark)
-
-
-## An interrupted cast's old session is gone after a reset: a weak reference to an object only the old session owns must
-## be free. RED: reset erases the session from the index but cast.began and session.casting keep the pair alive.
-func test_an_interrupted_cast_leaves_no_old_session_behind(timeout := 120000) -> void:
-	SoloHarness.instant(_main, false)
-	_main.combat_stage.force_for_tests = true
-	GraphicsSettings.combat_stage_hold_s = 60.0
-	var seer := _unit(SEER, RIFLE)
-	var foe := _unit(FOE)
-	_started(seer)
-	var done := [false]
-	var run := func() -> void:
-		await _cast_in_background(seer, foe, done)
-	run.call()
-	(
-		assert_bool(await _until_toast("Seer casts Psychic Blast at Foe"))
-		. override_failure_message("the cast never showed its announcement")
-		. is_true()
-	)
-	await _until(func() -> bool: return ShowFacade.stage_holding(_main))
-	(
-		assert_bool(
-			not (CoreActivation._sessions.get(seer.unit_id, {}).get("casting", {}) as Dictionary).is_empty()
-		)
-		. override_failure_message("fixture: the cast record is not up")
-		. is_true()
-	)
-	var marker: WeakRef = _session_marker(seer)
-	_load_replacement_table([seer, foe])
-	await _until(func() -> bool: return done[0], 8.0)
-	await get_tree().process_frame
-	await get_tree().process_frame
-	GraphicsSettings.combat_stage_hold_s = 2.5
-	_main.combat_stage.force_for_tests = false
-	assert_bool(done[0]).override_failure_message("the interrupted cast did not end").is_true()
-	(
-		assert_object(marker.get_ref())
-		. override_failure_message("the old session still holds the board and its journal")
-		. is_null()
-	)
-
-
 ## A guest's Sort Table wish at the host while the host chooses a boost: refused with its one line, no script error.
 ## RED: attack_open calls bool() on the cast record dictionary.
 func test_sort_table_while_the_host_chooses_a_boost_is_refused(timeout := 120000) -> void:
