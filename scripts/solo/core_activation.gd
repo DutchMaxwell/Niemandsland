@@ -71,10 +71,10 @@ static func drop_point(carrier: GameUnit, opponent_units: Array, drop_in := 1.0)
 
 ## One owner's live roster in army order. No board capture. A missing ID, reserve or cargo link
 ## makes the whole set unsuitable for the core's on-table activation query.
-static func activation_pool(army: OPRArmyManager, units: Array[GameUnit]) -> Dictionary:
+static func activation_pool(army: OPRArmyManager, units: Array) -> Dictionary:
 	var ids := PackedStringArray()
 	var rows := PackedInt64Array()
-	for u in units:
+	for u: GameUnit in units:
 		if u.unit_id.is_empty() or army.get_game_unit_by_id(u.unit_id) != u:
 			return {"ok": false, "reason": "unit_id"}
 		var host := u.get_attached_to() as GameUnit
