@@ -1422,12 +1422,15 @@ mod tests {
         }
     }
 
-    /// M2: the shipped rollout prices the leaf right after the opener (no
-    /// round-end booking), so the current round always counts from 269 — the
-    /// last activation of round 2 and of round 4 must prefer taking one
-    /// neutral marker to staying away.
+    /// M2 round four: take and stay run from the SAME root through the real
+    /// rollout (opener + hand-off, no round-end booking), in round 2 and 4.
+    /// The leaf must leave VP and vp_memo alone; with a one-point deficit, no
+    /// threat, no bonus and sole control, taking scores 9/10 (round 2) and
+    /// 4/5 (round 4). The exact numbers turn a weight of 7 instead of 9 red.
     #[test]
     fn rollout_leaf_counts_the_current_round_for_the_last_activation_at_269() {
+        use crate::menu::Candidate;
+        use crate::sim::{Scratch, ADVANCE};
         let knobs = crate::acts::Knobs::default();
         let terrain = crate::terrain::Terrain::absent();
         let seams = crate::plan::seams_of(&knobs);
@@ -1436,22 +1439,39 @@ mod tests {
             crate::playout::Policy::new(&statics, &terrain, seams),
             knobs,
         );
+        let mut sc = Scratch::default();
         for round in [2, 4] {
-            let taken = {
-                let units = [U("p1_0_a", 1, 0.0, 6, false, true), U("p2_0_a", 2, -5.0, 6, false, true)];
-                let mut st = vp_state(&units, &[0.0], round, "round_vp", r#"{"majority":"none"}"#, [0, 0]);
+            let root = {
+                let units = [U("p1_0_a", 1, 5.0 * crate::IN2M, 6, false, false), U("p2_0_a", 2, -5.0, 6, false, true)];
+                let mut st = vp_state(&units, &[0.0], round, "round_vp", r#"{"majority":"none"}"#, [0, 1]);
                 set_epoch(&mut st, 269);
+                set_memo(&mut st, serde_json::json!({"probe": 1}));
                 st
             };
-            let away = {
-                let units = [U("p1_0_a", 1, 5.0, 6, false, true), U("p2_0_a", 2, -5.0, 6, false, true)];
-                let mut st = vp_state(&units, &[0.0], round, "round_vp", r#"{"majority":"none"}"#, [0, 0]);
-                set_epoch(&mut st, 269);
-                st
+            let take = Candidate {
+                unit: "p1_0_a".to_string(),
+                kind: ADVANCE,
+                dest: Some([0.0, 0.0, 0.0]),
+                ..Default::default()
             };
-            let vt = roll.blend_score(std::slice::from_ref(&taken), 1);
-            let va = roll.blend_score(std::slice::from_ref(&away), 1);
-            assert!(vt > va, "round {round}: taking the marker {vt} must beat staying away {va}");
+            let stay = Candidate::hold("p1_0_a");
+            let taken = roll.rollout_boundaries(&root, &take, 1, &mut sc).expect("take rollout");
+            let away = roll.rollout_boundaries(&root, &stay, 1, &mut sc).expect("stay rollout");
+            assert_eq!(taken.len(), 1, "round {round}: one leaf");
+            assert_eq!(away.len(), 1, "round {round}: one leaf");
+            for (name, leaf) in [("taking", &taken[0]), ("staying", &away[0])] {
+                assert_eq!(leaf.vp, root.vp, "round {round}: {name} changed VP at the leaf");
+                assert_eq!(leaf.vp_memo, root.vp_memo, "round {round}: {name} changed vp_memo at the leaf");
+            }
+            assert!(taken[0].activated.iter().all(|&a| a), "round {round}: both activations spent");
+            let vt = roll.blend_score(&taken, 1);
+            let va = roll.blend_score(&away, 1);
+            let want = if round == 2 { 0.9 } else { 0.8 };
+            assert!(
+                (vt - want).abs() < 1e-12,
+                "round {round}: taking with sole control scores {want} (9/10 in round 2, 4/5 in round 4), got {vt}"
+            );
+            assert!(vt >= va, "round {round}: taking {vt} must not score below staying {va}");
         }
     }
 
