@@ -184,7 +184,7 @@ func _build_ui() -> void:
 	_margin.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	background.add_child(_margin)
 	_scroll = ScrollContainer.new()
-	_scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	HouseStyle.scroll_down(_scroll)
 	UiMotion.give_lift_room(_scroll, true)   # the cards and buttons start and end on the scroll's edge
 	_margin.add_child(_scroll)
 	_page = VBoxContainer.new()
@@ -954,8 +954,9 @@ func _layout(refill := true) -> void:
 	_header.vertical = area.x < 560 or MenuFit.stacks(_header,room)
 	_title_row.vertical = area.x < 760 or MenuFit.stacks(_title_row,room)
 	_footer.vertical = narrow or MenuFit.stacks(_footer,room)
-	for side in ["left","right"]:   # the scroll's lift room (UiMotion.give_lift_room) is part of the padding
-		_margin.add_theme_constant_override("margin_"+side,padding-UiMotion.LIFT_ROOM_X)
+	# the scroll's lift room (UiMotion.give_lift_room) is part of the padding, and so is the space of its bar
+	_margin.add_theme_constant_override("margin_left",padding-UiMotion.LIFT_ROOM_X)
+	_margin.add_theme_constant_override("margin_right",padding-UiMotion.LIFT_ROOM_X-HouseStyle.bar_space(_scroll))
 	for side in ["top","bottom"]:   # here too the lift room is part of the margin
 		_margin.add_theme_constant_override("margin_"+side,(20 if compact else 36)-UiMotion.LIFT_ROOM_Y)
 	_page.add_theme_constant_override("separation",8 if compact else 24)
