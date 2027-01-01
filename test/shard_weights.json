@@ -42,6 +42,7 @@
 "test/autosave_controller_test.gd": 0.1,
 "test/base_decor_test.gd": 0.2,
 "test/base_terrain_projection_test.gd": 0.1,
+"test/battle_log_rest_test.gd": 8.5,
 "test/battle_log_test.gd": 0.3,
 "test/battle_sim_capture_test.gd": 0.2,
 "test/battle_sim_carry_test.gd": 0.2,
