@@ -412,8 +412,8 @@ func test_only_the_joined_member_with_the_rule_moves(who: String, test_parameter
 	var mover: Array = hero.models if who == "Captain" else squad.models
 	var stayer: ModelInstance = (squad if who == "Captain" else hero).models[0]
 	var stays := "Captain" if who == "Raiders" else "Raiders"
-	for i in mover.size():   # round the fixed end of the row, so the unit still hangs together
-		_in_row(mover[i], 8.0 if who == "Captain" else -6.0 + i * 2.0, 12.0)
+	for i in mover.size():   # past the zone and round the fixed end of the row, so the unit still hangs together
+		_in_row(mover[i], 7.5 if who == "Captain" else -5.5 + i * 2.0, 13.2)
 	drop.call()
 	_t.main._table_warn_deployment([squad])
 	assert_str(_text()).override_failure_message(_text()).contains("Vanguard: Raiders takes its free 9\" placement after deploying; %s stays where it was deployed (no Vanguard)" % stays).not_contains("⚠")
@@ -422,8 +422,8 @@ func test_only_the_joined_member_with_the_rule_moves(who: String, test_parameter
 	_t.main._table_warn_deployment([squad])
 	assert_str(_text()).contains("has no Vanguard on %s — that model stays where it was deployed" % stays)
 	stayer.node.global_position = at
-	for m: ModelInstance in mover:
-		m.node.global_position += Vector3(0.0, 0.0, 6.0 * INCH)
+	for i in mover.size():   # within reach of its own spot, but away from the fixed part
+		_in_row(mover[i], 3.0 if who == "Captain" else -1.0 + i * 2.0, 17.0)
 	_t.main._table_warn_deployment([squad])
 	assert_str(_text()).contains("would fall out of coherency")
 	AiActRecorder.rules_epoch = epoch0
