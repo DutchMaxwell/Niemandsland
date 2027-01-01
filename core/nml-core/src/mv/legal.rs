@@ -49,9 +49,10 @@ fn gap_in(st: &State, u: usize, k: usize, v: usize, j: usize) -> f64 {
         [q[0] as f32, q[1] as f32, q[2] as f32], st.radii[v][j], st.shape_at(v, j)) / IN2M
 }
 
-/// Is `u` an AoF: Regiments block or a Hero in one, from the epoch a block moves as one?
+/// Is `u` an AoF: Regiments block or a Hero in one, from the epoch its every move is rigid? Below it the models of a block may still be set
+/// down one by one after a melee, so they are read one by one, against each other too.
 fn in_block(st: &State, u: usize, rules_epoch: u32) -> bool {
-    crate::acts::rule_on(rules_epoch, crate::acts::PENDING_EPOCH_AOFR_BLOCK_MOVE) && crate::regiment::block(st, host_of(st, u)).is_some()
+    crate::acts::rule_on(rules_epoch, crate::acts::PENDING_EPOCH_AOFR_RIGID_SEPARATION) && crate::regiment::block(st, host_of(st, u)).is_some()
 }
 
 /// Every rule block `u` breaks where it stands with its joined Heroes, measured from their square and rectangular bases (AoF: Regiments
