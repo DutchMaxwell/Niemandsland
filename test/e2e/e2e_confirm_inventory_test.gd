@@ -62,7 +62,7 @@ func test_clear_table_asks_first_and_clears_only_on_ok() -> void:
 	_main._on_clear_all()
 	await _runner.simulate_frames(2)
 	var q := _asked("action")
-	assert_array(_missing(q, "Clear Table", "Remove ALL objects from the table?", "Clear Table")).is_empty()
+	assert_array(_missing(q, "Clear Table", "Remove all models, armies, markers, loose table pieces and mission objectives?", "Clear Table")).is_empty()
 	assert_bool(str(q["text"]).contains("cannot be undone")).is_true()
 	q["press_cancel"].call()
 	await _runner.simulate_frames(2)
