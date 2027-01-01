@@ -7781,8 +7781,9 @@ func _deploy_place_id(id: int) -> GameUnit:
 	else:
 		_deploy_zone_of[unit] = Rect2(contain[0], contain[1], contain[2], contain[3])
 		_deploy_zone_shapes_of[unit] = _deploy_zone_shapes if bool(res["contain_shaped"]) else []
-	if not VanguardPlacement.stays_note(unit).is_empty():   # the computer moves a joined unit only as one
-		vanguard_notes.append("%s: %s stays where it was deployed%s" % [VanguardPlacement._rule(unit), unit.get_name(), VanguardPlacement.stays_note(unit)])
+	var lacking := VanguardPlacement.lacking(unit)
+	if not lacking.is_empty():   # the computer moves a joined unit only as one
+		vanguard_notes.append("%s: %s stays where it was deployed (no %s on %s)" % [VanguardPlacement._rule(unit), unit.get_name(), VanguardPlacement._rule(unit), lacking])
 	if bool(res["vanguard_note"]):
 		vanguard_notes.append(_vanguard_note(unit))
 	for e in res["events"]:

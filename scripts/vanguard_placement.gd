@@ -136,7 +136,7 @@ func _judge(gu: GameUnit) -> void:
 		if _from(gu).is_empty() and _offers():
 			var kind := SoloController.deploy_unit_kind(_bearer(gu))
 			_main._solo_show_toast("%s: %s may now be dragged anywhere fully within %d\" of this spot, over %d\" from enemy units without %s%s" % [
-				_rule(gu), gu.get_name(), int(kind["place_in_in"]), int(kind["place_gap_in"]), _rule(gu), stays_note(gu)])
+				_rule(gu), gu.get_name(), int(kind["place_in_in"]), int(kind["place_gap_in"]), _rule(gu), _stays_part(gu)])
 		_main._sync_unit_property(gu, FROM, spots)
 		return
 	if _from(gu).is_empty():
@@ -147,7 +147,7 @@ func _judge(gu: GameUnit) -> void:
 			_main._solo_show_toast("%s %s" % [gu.get_name(), why])
 	elif _said.get(gu.unit_id) != "placed":
 		_said[gu.unit_id] = "placed"
-		_main._log_rule_event(BattleLog.Category.GENERAL, SoloController._vanguard_note(_bearer(gu), gu) + stays_note(gu))
+		_main._log_rule_event(BattleLog.Category.GENERAL, SoloController._vanguard_note(_bearer(gu), gu) + _stays_part(gu))
 
 
 func _place_break(gu: GameUnit, remember := true, at_rest := false) -> String:
@@ -228,14 +228,18 @@ static func _member_name(gu: GameUnit, model: int) -> String:
 	return gu.get_name() if model < gu.get_alive_models().size() else UnitUtils.get_game_unit(models[model].node).get_name()
 
 
-## "; Captain stays (no Vanguard)" for the members of a joined unit without the rule, "" otherwise.
-static func stays_note(gu: GameUnit) -> String:
+static func _stays_part(gu: GameUnit) -> String:
+	var names := lacking(gu)
+	return "" if names.is_empty() else "; %s stays where it was deployed (no %s)" % [names, _rule(gu)]
+
+
+## The joined unit's living members without the rule, by name; "" unless some of it may move and some may not.
+static func lacking(gu: GameUnit) -> String:
 	var may := movers(gu)
 	if not may.has(true) or not may.has(false):
 		return ""
-	var names: Array = ([gu] + gu.get_attached_heroes()).filter(func(m: GameUnit) -> bool: return m.get_alive_count() > 0 \
-			and not bool(SoloController.deploy_unit_kind(m)["vanguard"])).map(func(m: GameUnit) -> String: return m.get_name())
-	return "; %s stays where it was deployed (no %s)" % [", ".join(names), _rule(gu)]
+	return ", ".join(([gu] + gu.get_attached_heroes()).filter(func(m: GameUnit) -> bool: return m.get_alive_count() > 0 \
+			and not bool(SoloController.deploy_unit_kind(m)["vanguard"])).map(func(m: GameUnit) -> String: return m.get_name()))
 
 
 static func _spots(gu: GameUnit) -> Array:

@@ -398,8 +398,8 @@ func test_only_the_joined_member_with_the_rule_moves(who: String, test_parameter
 	await _boot("H")
 	var epoch0 := AiActRecorder.rules_epoch
 	AiActRecorder.rules_epoch = AiActRecorder.EPOCH_JOINED_EXTRA_MOVES
-	var squad := _t.unit("gff", 1, "Raiders", 3, 1, 0.0, 0.0, {}, ["Vanguard"] if who == "Raiders" else [])
-	var hero := _t.unit("gff", 1, "Captain", 1, 3, 0.0, 0.0, {}, ["Vanguard"] if who == "Captain" else [])
+	var squad := _t.unit("gf", 1, "Raiders", 3, 1, 0.0, 0.0, {}, ["Vanguard"] if who == "Raiders" else [])
+	var hero := _t.unit("gf", 1, "Captain", 1, 3, 0.0, 0.0, {}, ["Vanguard"] if who == "Captain" else [])
 	for u: GameUnit in [squad, hero]:
 		u.unit_properties["faction_folder"] = "dark_brothers"
 	EquipmentDistributor.attach_hero_to_unit(hero, squad)
@@ -426,6 +426,26 @@ func test_only_the_joined_member_with_the_rule_moves(who: String, test_parameter
 		_in_row(mover[i], 3.0 if who == "Captain" else -1.0 + i * 2.0, 17.0)
 	_t.main._table_warn_deployment([squad])
 	assert_str(_text()).contains("would fall out of coherency")
+	AiActRecorder.rules_epoch = epoch0
+
+
+## The computer moves a joined unit only as one: with a member without the rule the unit stays, and the log says why.
+func test_the_computer_leaves_a_mixed_joined_unit_where_it_was_deployed(timeout := 120000) -> void:
+	await _boot("H")
+	var epoch0 := AiActRecorder.rules_epoch
+	AiActRecorder.rules_epoch = AiActRecorder.EPOCH_JOINED_EXTRA_MOVES
+	var squad := _t.unit("gf", 2, "Raiders", 3, 1, 0.0, 0.0, {}, ["Vanguard"])
+	var hero := _t.unit("gf", 2, "Captain", 1, 3, 0.0, 0.0, {}, [])
+	for u: GameUnit in [squad, hero]:
+		u.unit_properties["faction_folder"] = "dark_brothers"
+	EquipmentDistributor.attach_hero_to_unit(hero, squad)
+	var solo: SoloController = auto_free(SoloController.new())
+	_t.main.add_child(solo)
+	solo.setup(_t.main.opr_army_manager, null, null, 1, 2)
+	var no_block := func(_p: Vector2) -> bool: return false
+	solo.deploy_begin(Rect2(Vector2(-0.4, 0.3), Vector2(0.8, 0.3)), [Vector2(0.0, 0.0)], no_block, no_block, 7)
+	assert_object(solo.deploy_next_one()).is_same(squad)
+	assert_array(solo.vanguard_notes).contains_exactly(["Vanguard: Raiders stays where it was deployed (no Vanguard on Captain)"])
 	AiActRecorder.rules_epoch = epoch0
 
 
