@@ -795,7 +795,7 @@ func _deserialize_map_layout(table_data: Dictionary, table_size: Vector2) -> voi
 		if not model.is_empty() and map_layout_editor.has_method("apply_map_model"):
 			var derived := {}
 			# A battle saved before the winner rule keeps the flattened walls/objects it was saved with;
-			# the source model stays editable, and the next piece edit derives anew.
+			# the source model stays editable, and those saved walls and objects are kept as they were.
 			if table_data.has("wall_segments"):
 				derived["wall_segments"] = wall_segments
 			if table_data.has("placed_objects"):

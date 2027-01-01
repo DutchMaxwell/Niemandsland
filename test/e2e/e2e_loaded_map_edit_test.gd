@@ -362,6 +362,14 @@ func test_undo_after_a_zone_change_sends_the_old_battles_eight_walls() -> void:
 	_ed._on_deployment_type_selected(1)
 	_press("↶ Undo")
 	assert_int(_ed.wall_segments.size()).override_failure_message("Undo after a zone change dropped the old battle's walls").is_equal(8)
+	var sent_updates: Array = []
+	_ed.layout_updated.connect(func(_cells: Dictionary, _size: Vector2, _rot: float, _walls: Array, _objects: Array) -> void:
+		sent_updates.append(true))
+	await _paint("Erase", _free_cell())
+	assert_int(_ed.wall_segments.size()).override_failure_message("erasing an empty cell dropped the old battle's walls").is_equal(8)
+	assert_int(_ed._redo_stack.size()).override_failure_message("erasing an empty cell discarded Redo").is_equal(1)
+	assert_bool((_ed._redo_btn as Button).disabled).override_failure_message("erasing an empty cell disabled Redo").is_false()
+	assert_int(sent_updates.size()).override_failure_message("erasing an empty cell sent an update").is_equal(0)
 	var net: Node = _main.network_manager
 	var room: Room = auto_free(Room.new())
 	room.army_manager = _main.opr_army_manager

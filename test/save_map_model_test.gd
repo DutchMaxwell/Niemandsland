@@ -300,7 +300,7 @@ func test_undo_after_a_zone_change_keeps_the_old_battles_walls() -> void:
 	assert_int((saved["placed_objects"] as Array).size()).is_equal(old_objects.size())
 
 
-## Undo of an unrelated piece restores the map as it stood, including the old battle's saved walls.
+## An unrelated piece changes only its own cells; the old battle keeps its walls through Undo and Redo.
 func test_undo_after_placing_an_unrelated_piece_keeps_the_old_battles_walls() -> void:
 	var ed := await _editor()
 	var sm := _save_manager(ed)
@@ -309,8 +309,61 @@ func test_undo_after_placing_an_unrelated_piece_keeps_the_old_battles_walls() ->
 	sm._deserialize_map_layout(JSON.parse_string(JSON.stringify(fixture["table_data"])), Vector2(6, 4))
 	ed.place_prefab("blocker_6x3", Vector2i(20, 20), 0, false, false)
 	assert_int(ed.wall_segments.size()).override_failure_message(
-		"placing an unrelated piece should derive anew").is_equal(5)
+		"placing an unrelated piece changed the old battle's walls").is_equal(old_walls.size())
 	ed.undo()
 	assert_int(ed.wall_segments.size()).override_failure_message(
 		"Undo of an unrelated piece dropped the old battle's walls").is_equal(old_walls.size())
+	ed.redo()
+	assert_int(ed.wall_segments.size()).override_failure_message(
+		"Redo of an unrelated piece dropped the old battle's walls").is_equal(old_walls.size())
 	assert_int((sm._serialize_table()["wall_segments"] as Array).size()).is_equal(old_walls.size())
+
+
+## A free wall elsewhere is added to the state; the old battle's saved walls stay through Undo and Redo.
+func test_a_free_wall_elsewhere_keeps_the_old_battles_walls() -> void:
+	var ed := await _editor()
+	var sm := _save_manager(ed)
+	var fixture := _old_overlap_save()
+	var old_walls: Array = fixture["old_walls"]
+	sm._deserialize_map_layout(JSON.parse_string(JSON.stringify(fixture["table_data"])), Vector2(6, 4))
+	ed.add_wall_segment(Vector2i(20, 20), 0, TerrainPrefabs.PROC_WALL_KEY)
+	assert_int(ed.wall_segments.size()).override_failure_message(
+		"adding a free wall dropped the old battle's walls").is_equal(old_walls.size() + 1)
+	assert_bool(ed.wall_segments.any(func(w: Dictionary) -> bool:
+		return w["edge_cell"] == Vector2i(20, 20) and int(w["edge_side"]) == 0)).is_true()
+	ed.undo()
+	assert_int(ed.wall_segments.size()).override_failure_message(
+		"Undo of the free wall did not restore the old battle's walls").is_equal(old_walls.size())
+	ed.redo()
+	assert_int(ed.wall_segments.size()).override_failure_message(
+		"Redo of the free wall dropped the old battle's walls").is_equal(old_walls.size() + 1)
+	assert_int((sm._serialize_table()["wall_segments"] as Array).size()).is_equal(old_walls.size() + 1)
+
+
+## Removing one overlapping piece changes only the cells it covered; an old saved wall elsewhere stays.
+func test_removing_an_overlapping_piece_changes_only_its_cells() -> void:
+	var ed := await _editor()
+	var sm := _save_manager(ed)
+	var fixture := _old_overlap_save()
+	var old_walls: Array = fixture["old_walls"]
+	var old_objects: Array = fixture["old_objects"]
+	old_walls.append({"edge_cell_x": 20, "edge_cell_y": 20, "edge_side": 0,
+		"wall_key": "__proc__", "length_inches": 3.0, "sub_position": 0})
+	sm._deserialize_map_layout(JSON.parse_string(JSON.stringify(fixture["table_data"])), Vector2(6, 4))
+	assert_int(ed.wall_segments.size()).is_equal(old_walls.size())
+	ed.editor_mode = ed.EditorMode.MOVE_PIECES
+	ed._selected_piece_id = 2
+	ed._delete_selected_piece()
+	assert_int(ed.placed_pieces.size()).is_equal(1)
+	assert_int(ed.wall_segments.size()).override_failure_message(
+		"removing the forest dropped a wall on a cell it did not cover").is_equal(old_walls.size())
+	assert_bool(ed.wall_segments.any(func(w: Dictionary) -> bool:
+		return w["edge_cell"] == Vector2i(20, 20) and int(w["edge_side"]) == 0)).is_true()
+	assert_int(ed.placed_objects.size()).is_equal(0)
+	ed.undo()
+	assert_int(ed.wall_segments.size()).is_equal(old_walls.size())
+	assert_int(ed.placed_objects.size()).is_equal(old_objects.size())
+	ed.redo()
+	assert_int(ed.wall_segments.size()).override_failure_message(
+		"Redo of the forest removal dropped a wall on a cell it did not cover").is_equal(old_walls.size())
+	assert_int(ed.placed_objects.size()).is_equal(0)
