@@ -480,6 +480,29 @@ func test_two_bearers_of_three_members_are_both_named(timeout := 120000) -> void
 	await _t.walk(t[0], 2.0, 0.3, CoreActivation.CAP_ADVANCE, models)
 	assert_array(_places(models)).is_equal(at)
 	assert_str(_text()).override_failure_message(_text()).contains("only the Captain and the Seer have it")
+	var bearers: Array = [models.filter(func(m: ModelInstance) -> bool: return m.unit.get_name() == "Captain")[0], seer.models[0]]
+	var before := _places(bearers)
+	await _t.walk(t[0], 0.0, 4.0, CoreActivation.CAP_ADVANCE, bearers)   # the two of them alone may go
+	for i in bearers.size():
+		assert_float((bearers[i] as ModelInstance).node.global_position.z - (before[i] as Vector3).z).is_equal_approx(4.0 * INCH, 0.1 * INCH)
+	AiActRecorder.rules_epoch = t[4]
+
+
+## Two faults at once: the row ends past the Scout band of 21" and 8" from an enemy. The distance to the enemy must not hide
+## the edge: it goes back whole.
+func test_a_spacing_fault_does_not_hide_that_the_zone_was_crossed(timeout := 120000) -> void:
+	var t := await _joined(["Vanguard"], ["Scout"])
+	var models: Array = t[2]
+	var foe := _t.unit("gf", 2, "Foe", 1, 1, 0.0, 0.0)
+	var m := foe.models[0] as ModelInstance
+	m.node.global_position = Vector3(2.0 * INCH, m.node.global_position.y, (36.0 - 24.0) * INCH + SoloController.model_base_radius_m(m))
+	var at := _places(models)
+	var drops: Array = []
+	_t.main.object_manager.selection_dropped.connect(func(moves: Array) -> void: drops.append(moves))
+	await _t.walk(t[0], 0.0, 16.0, CoreActivation.CAP_ADVANCE, models)
+	assert_array(_places(models)).is_equal(at)
+	assert_array(drops).is_empty()
+	assert_str(_text()).override_failure_message(_text()).contains("only the Captain has it")
 	AiActRecorder.rules_epoch = t[4]
 
 
