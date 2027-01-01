@@ -1102,8 +1102,15 @@ func _click_caster_button(_group: GameUnit, text: String) -> bool:
 	var w := btn.get_window()
 	if w != null and w != vp:
 		at += Vector2(w.position)
-	E2EBoot.motion_canvas(vp, at)
-	await _t.runner.simulate_frames(1)
+	for _i in 6:   # the card's layout settles after it is built: move to where the button stands now
+		E2EBoot.motion_canvas(vp, at)
+		await _t.runner.simulate_frames(1)
+		at = btn.get_global_rect().get_center()
+		if w != null and w != vp:
+			at += Vector2(w.position)
+		var under := vp.gui_get_hovered_control()
+		if under == btn or (under != null and btn.is_ancestor_of(under)):
+			break
 	E2EBoot.click_canvas(vp, at, true)
 	E2EBoot.click_canvas(vp, at, false)
 	await _t.runner.simulate_frames(2)
