@@ -1124,7 +1124,9 @@ func _rebuild_derived() -> void:
 	for w: Dictionary in free_walls:
 		wall_segments.append(w.duplicate())
 
-	for piece: Dictionary in placed_pieces:
+	var cell_piece := {}
+	for piece_idx in range(placed_pieces.size()):
+		var piece: Dictionary = placed_pieces[piece_idx]
 		var key: String = piece["prefab_key"]
 		var origin: Vector2i = piece["origin"]
 		var rot: int = piece.get("rotation", 0)
@@ -1132,18 +1134,60 @@ func _rebuild_derived() -> void:
 		var ttype: int = TerrainPrefabs.terrain_type(key)
 		for cell: Vector2i in TerrainPrefabs.footprint_cells(key, origin, rot, flip):
 			grid_cells[cell] = ttype
+			cell_piece[cell] = piece_idx
+
+	var derived_walls := {}
+	for piece_idx in range(placed_pieces.size()):
+		var piece: Dictionary = placed_pieces[piece_idx]
+		var key: String = piece["prefab_key"]
+		var origin: Vector2i = piece["origin"]
+		var rot: int = piece.get("rotation", 0)
+		var flip: bool = piece.get("flip", false)
 		for seg: Dictionary in TerrainPrefabs.wall_segments_for(key, origin, rot, flip):
+			if int(cell_piece.get(seg["edge_cell"], -1)) != piece_idx:
+				continue
+			var place: String = _wall_place_key(seg)
+			if derived_walls.has(place):
+				continue
+			derived_walls[place] = true
 			wall_segments.append(seg)
 		var rng := RandomNumberGenerator.new()
 		rng.seed = piece.get("seed", piece["id"])
 		for obj: Dictionary in TerrainPrefabs.decoration_for(key, origin, rng, rot, flip):
-			placed_objects.append(obj)
+			if int(cell_piece.get(obj["cell"], -1)) == piece_idx:
+				placed_objects.append(obj)
 	placed_objects.append_array(loaded_map.get("objects", []).filter(_loaded_object_stands))
 
 	_update_stats()
 	if grid_container:
 		grid_container.queue_redraw()
 	_emit_layout_update()
+
+
+## Canonical grid place of a wall segment: the two corner points of its cell edge sorted, plus length and
+## sub-position, so the two cells on either side of one edge share a key (cell A east == cell B west).
+func _wall_place_key(seg: Dictionary) -> String:
+	var cell: Vector2i = seg.get("edge_cell", Vector2i.ZERO)
+	var side: int = int(seg.get("edge_side", 0))
+	var a := cell
+	var b := cell
+	match side:
+		0:
+			b = cell + Vector2i(1, 0)
+		1:
+			a = cell + Vector2i(1, 0)
+			b = cell + Vector2i(1, 1)
+		2:
+			a = cell + Vector2i(0, 1)
+			b = cell + Vector2i(1, 1)
+		3:
+			b = cell + Vector2i(0, 1)
+	if a.x > b.x or (a.x == b.x and a.y > b.y):
+		var swap := a
+		a = b
+		b = swap
+	return "%d,%d|%d,%d|%d|%d" % [a.x, a.y, b.x, b.y,
+		roundi(float(seg.get("length_inches", 3.0)) * 1000.0), int(seg.get("sub_position", 0))]
 
 
 ## Whether the terrain under an object of the loaded map is still the loaded one, with no piece on it. A container is stored

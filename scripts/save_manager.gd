@@ -794,6 +794,12 @@ func _deserialize_map_layout(table_data: Dictionary, table_size: Vector2) -> voi
 	if map_layout_editor:
 		if not model.is_empty() and map_layout_editor.has_method("apply_map_model"):
 			map_layout_editor.apply_map_model(model, grid_rotation, table_size)
+			# A battle saved before the winner rule keeps the flattened walls/objects it was saved with;
+			# the source model stays editable, and the next map edit derives anew.
+			if table_data.has("wall_segments"):
+				map_layout_editor.wall_segments.assign(wall_segments.duplicate(true))
+			if table_data.has("placed_objects"):
+				map_layout_editor.placed_objects.assign(placed_objects.duplicate(true))
 		else:
 			map_layout_editor.apply_synced_layout(
 				grid_cells, wall_segments, placed_objects, grid_rotation, table_size)
