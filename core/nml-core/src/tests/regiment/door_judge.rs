@@ -172,7 +172,7 @@ fn a_break_from_before_excuses_no_closer_one() {
 /// Set-up `k` of 240: two blocks from many places and at many angles, every third charge with a unit before the charged front, so that the
 /// charger cannot close up and its target turns. Also where the charger stands.
 fn pair(k: u32) -> (State, [f64; 2]) {
-    let (turn, blocked) = (f64::from(k) * 37.0, k % 3 == 0);
+    let (turn, blocked) = (f64::from(k) * 37.0, k.is_multiple_of(3));
     let at = if blocked { [4.5 + f64::from(k % 5) * 0.5, 8.0] } else { [-9.0 + f64::from(k % 7) * 3.0, 6.0 + f64::from(k % 5) * 1.3] };
     let deg = if blocked { 200.0 + f64::from(k % 4) * 4.0 } else { 120.0 + turn % 120.0 };
     let mut st = enemies(facing_off(10, [5, 8, 10][k as usize / 3 % 3], 4 + (k % 2) as u8, at, deg));
