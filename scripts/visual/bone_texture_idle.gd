@@ -11,6 +11,8 @@ var _static_meshes: Array[MeshInstance3D] = []
 var _original_visibility: Array[bool] = []
 var _visual: MeshInstance3D
 var _dead := false
+var _selected := false
+var _pending := false
 var _distance: float
 var _last_pose: Transform3D
 var _roster: Array
@@ -174,6 +176,7 @@ func _exit_tree() -> void:
 		get_viewport().remove_meta(&"_bone_idles")
 	else:
 		_roster[0].set_process(true)
+	_pending = false
 	_roster = []
 
 
@@ -227,19 +230,35 @@ func _choose() -> void:
 			if idle._distance <= MAX_DISTANCE * MAX_DISTANCE:
 				ranked.append(idle)
 				continue
+		idle._pending = false
 		idle._target(false)
 	ranked.sort_custom(func(a: BoneTextureIdle, b: BoneTextureIdle) -> bool:
 		if a._distance == b._distance:
 			return a.get_instance_id() < b.get_instance_id()
 		return a._distance < b._distance)
 	var limit := mini(ranked.size(), maxi(12, floori(ranked.size() * 0.2)))
+	# Keep incumbents until a challenger qualifies twice. Fill vacancies on the first sample.
+	var chosen := {}
+	var waiting: Array[BoneTextureIdle] = []
 	for i in ranked.size():
-		ranked[i]._target(i < limit)
+		var idle := ranked[i]
+		var near := i < limit
+		if idle._selected or (near and idle._pending):
+			if chosen.size() < limit:
+				chosen[idle] = true
+		elif near:
+			waiting.append(idle)
+		idle._pending = near
+	for i in limit - chosen.size():
+		chosen[waiting[i]] = true
+	for idle in ranked:
+		idle._target(chosen.has(idle))
 
 
 func _target(active: bool) -> void:
 	if _visual == null:
 		return
+	_selected = active
 	_visual.visible = active
 	for i in _static_meshes.size():
 		_static_meshes[i].visible = _original_visibility[i] and not active
