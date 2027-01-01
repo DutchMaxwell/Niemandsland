@@ -11479,8 +11479,9 @@ func _run_player_intent(unit: GameUnit, verb: int, target: GameUnit, point: Vari
 	_print_rule_notes(report)
 	if battle_log != null:
 		CoreActivation.log_move_notes(self)
-		battle_log.log_event(BattleLog.Category.MOVEMENT, "Auto: %s %s (→ %s)" % [
-			unit.get_name(), AiDecision.action_name(verb), target.get_name() if target != null else "the marked point"], true)
+		if bool(report.get("moved", true)):
+			battle_log.log_event(BattleLog.Category.MOVEMENT, "Auto: %s %s (→ %s)" % [
+				unit.get_name(), AiDecision.action_name(verb), target.get_name() if target != null else "the marked point"], true)
 	var has_move: bool = not solo_controller.last_move_paths.is_empty()
 	if has_move:
 		await _solo_pace_attention()
