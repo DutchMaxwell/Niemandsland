@@ -7061,6 +7061,10 @@ func _run_ai_shooting(report: Dictionary) -> void:
 	var barred: Dictionary = CoreActivation.instinctive_check(solo_controller, unit, AiDecision.Action.HOLD, PackedStringArray(
 		_side_units_for_slot(solo_controller.human_slot).map(func(h) -> String: return h.unit_id)),
 		0 if report.get("table_paid", false) else _solo_core_ai_h).get("refused", {})   # the board the core judges on; paid: rebuilt
+	if int(report.get("action", -1)) == AiDecision.Action.RUSH:   # after a Rush a weapon may only aim where the unit has Quick Shot
+		for h: GameUnit in _side_units_for_slot(solo_controller.human_slot):
+			if not CoreActivation.quick_shot(unit, h):
+				barred[h.unit_id] = true
 	for shot in shots:
 		var overlay: int = AiTargeting.weapon_overlay((shot["profile"] as Dictionary).get("rules", []))
 		var tgt: GameUnit = _solo_pick_overlay_target(shot["member"], overlay, float(shot["reach"]), shot["profile"] as Dictionary,

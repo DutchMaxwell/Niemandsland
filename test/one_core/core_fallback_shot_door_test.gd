@@ -10,8 +10,8 @@ var _epoch_before: int
 var _reads: Array = []
 class Probe extends SoloController:
 	var picks: Array = []
-	func best_shoot_target_now(unit: GameUnit, held: bool = true) -> GameUnit:
-		var pick := super.best_shoot_target_now(unit, held)
+	func best_shoot_target_now(unit: GameUnit, held: bool = true, rushed: bool = false) -> GameUnit:
+		var pick := super.best_shoot_target_now(unit, held, rushed)
 		picks.append([held, pick])
 		return pick
 	func _aircraft_heading(_u: GameUnit, _c: Vector3, _m: float, _w: Array) -> Dictionary: return {"dir": Vector2.RIGHT}
