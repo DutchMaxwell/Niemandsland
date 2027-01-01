@@ -404,3 +404,45 @@ func test_a_retry_keeps_the_chosen_faction_and_points_while_they_still_exist() -
 	assert_str(opponent.faction).is_equal("aof_goblins")
 	assert_int(opponent.bracket).is_equal(0)
 	assert_str(_rail_value(step, "OPPONENT")).is_equal("NACHTMAHR · Goblins · 1000")
+
+
+## The servers of two games side by side: what `files` holds is answered, everything asked for is noted.
+class Served extends AiLists:
+	var files := {}
+	var asked: Array = []
+
+	func fetch_text(rel_path: String) -> String:
+		asked.append(rel_path)
+		await get_tree().process_frame
+		return str(files.get(rel_path, ""))
+
+
+## The folder and the cache of 0.3.15 to 0.3.17 lie beside the ones of this game. Until its own folder answers, the page says so and offers
+## Retry, with nothing of the old lists on it; then Retry brings the Regiments opponent without leaving the page.
+func test_the_page_never_shows_the_lists_of_an_older_game_and_retry_brings_its_own() -> void:
+	if FileAccess.file_exists("%s/_manifest.json" % AiLists.DIR):
+		return   # a dev bundle answers first; proven on machines without it (CI)
+	var goblins := '{"aofr_goblins": {"name": "Old Goblins", "system": "aofr", "lists": [{"points": 1000, "file": "aofr_goblins_1000.json"}]}}'
+	var old_cache := "user://ai_lists_cache_v36/_manifest.json"
+	DirAccess.make_dir_recursive_absolute(old_cache.get_base_dir())
+	FileAccess.open(old_cache, FileAccess.WRITE).store_string(goblins)
+	DirAccess.remove_absolute("%s/_manifest.json" % AiLists.CACHE_DIR)
+	var lists: Served = auto_free(Served.new())
+	add_child(lists)
+	lists.files = {"ai_lists_v36/_manifest.json": goblins, "ai_lists/_manifest.json": goblins}
+	var opponent := SetupOpponent.new()
+	opponent.set_system("aofr")
+	var step := _with_lists(opponent, lists)
+	await opponent.retry()
+	DirAccess.remove_absolute(old_cache)
+	assert_array(opponent.factions()).is_empty()
+	assert_array(_texts(step)).contains(["NACHTMAHR's lists need a connection the first time."])
+	var retry := step.find_child("RetryLists", true, false) as Button
+	assert_bool(retry.is_visible_in_tree()).is_true()
+	lists.files["ai_lists_v361/_manifest.json"] = goblins.replace("Old Goblins", "Goblins")
+	retry.pressed.emit()
+	assert_bool(await _wait_frames(func() -> bool: return opponent.faction == "aofr_goblins")).is_true()
+	DirAccess.remove_absolute("%s/_manifest.json" % AiLists.CACHE_DIR)
+	assert_str(_rail_value(step, "OPPONENT")).is_equal("NACHTMAHR · Goblins · 1000")
+	assert_bool(retry.is_visible_in_tree()).is_false()
+	assert_array(lists.asked).is_equal(["ai_lists_v361/_manifest.json", "ai_lists_v361/_manifest.json"])

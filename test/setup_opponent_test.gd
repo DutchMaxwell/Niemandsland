@@ -191,7 +191,7 @@ func test_a_stale_cached_manifest_says_so_and_retries_to_the_new_index() -> void
 	assert_bool(m.solo_available()).is_false()
 	assert_str(m.off_line()).is_equal("NACHTMAHR's lists are from the last connection.")
 	assert_bool(m.can_retry()).is_true()
-	lists.cdn = {"ai_lists_v36/_manifest.json": "{\"aofr_beastmen\": {\"name\": \"Beastmen\", \"system\": \"aofr\", \"lists\": [{\"points\": 1000, \"file\": \"aofr_beastmen_1000.json\"}, {\"points\": 2000, \"file\": \"aofr_beastmen_2000.json\"}]}}"}
+	lists.cdn = {AiLists.CDN_PATH + "/_manifest.json": "{\"aofr_beastmen\": {\"name\": \"Beastmen\", \"system\": \"aofr\", \"lists\": [{\"points\": 1000, \"file\": \"aofr_beastmen_1000.json\"}, {\"points\": 2000, \"file\": \"aofr_beastmen_2000.json\"}]}}"}
 	await m.retry()
 	assert_bool(m.solo_available()).is_true()
 	assert_str(m.label()).is_equal("NACHTMAHR · Beastmen · 2000")
@@ -212,7 +212,7 @@ func test_a_retry_keeps_the_pick_while_it_is_still_offered() -> void:
 	m.set_manifest(await lists.manifest(), lists.manifest_cached)
 	m.choose_faction("aof_goblins")
 	m.choose_bracket(0)
-	lists.cdn = {"ai_lists_v36/_manifest.json": "{\"aof_goblins\": {\"name\": \"Goblins\", \"system\": \"aof\", \"lists\": [{\"points\": 1000, \"file\": \"aof_goblins_1000.json\"}]}, \"aof_orcs\": {\"name\": \"Orcs\", \"system\": \"aof\", \"lists\": [{\"points\": 2000, \"file\": \"aof_orcs_2000.json\"}]}}"}
+	lists.cdn = {AiLists.CDN_PATH + "/_manifest.json": "{\"aof_goblins\": {\"name\": \"Goblins\", \"system\": \"aof\", \"lists\": [{\"points\": 1000, \"file\": \"aof_goblins_1000.json\"}]}, \"aof_orcs\": {\"name\": \"Orcs\", \"system\": \"aof\", \"lists\": [{\"points\": 2000, \"file\": \"aof_orcs_2000.json\"}]}}"}
 	await m.retry()
 	assert_str(m.faction).is_equal("aof_goblins")
 	assert_int(m.bracket).is_equal(0)
@@ -226,7 +226,7 @@ func test_a_fresh_index_offers_the_systems_factions_and_points() -> void:
 		return
 	_cache("_manifest.json", "{}")
 	var lists: Node = _lists()
-	lists.cdn = {"ai_lists_v36/_manifest.json": "{\"aofr_beastmen\": {\"name\": \"Beastmen\", \"system\": \"aofr\", \"lists\": [{\"points\": 1000, \"file\": \"aofr_beastmen_1000.json\"}, {\"points\": 2000, \"file\": \"aofr_beastmen_2000.json\"}, {\"points\": 3000, \"file\": \"aofr_beastmen_3000.json\"}]}}"}
+	lists.cdn = {AiLists.CDN_PATH + "/_manifest.json": "{\"aofr_beastmen\": {\"name\": \"Beastmen\", \"system\": \"aofr\", \"lists\": [{\"points\": 1000, \"file\": \"aofr_beastmen_1000.json\"}, {\"points\": 2000, \"file\": \"aofr_beastmen_2000.json\"}, {\"points\": 3000, \"file\": \"aofr_beastmen_3000.json\"}]}}"}
 	var m: Variant = SetupOpponent.new()
 	if not m.has_method("retry"):
 		return
