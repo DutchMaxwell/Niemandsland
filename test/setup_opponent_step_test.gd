@@ -424,9 +424,9 @@ func test_the_page_never_shows_the_lists_of_an_older_game_and_retry_brings_its_o
 		return   # a dev bundle answers first; proven on machines without it (CI)
 	var goblins := '{"aofr_goblins": {"name": "Old Goblins", "system": "aofr", "lists": [{"points": 1000, "file": "aofr_goblins_1000.json"}]}}'
 	var old_cache := "user://ai_lists_cache_v36/_manifest.json"
+	DirAccess.remove_absolute("%s/_manifest.json" % AiLists.CACHE_DIR)
 	DirAccess.make_dir_recursive_absolute(old_cache.get_base_dir())
 	FileAccess.open(old_cache, FileAccess.WRITE).store_string(goblins)
-	DirAccess.remove_absolute("%s/_manifest.json" % AiLists.CACHE_DIR)
 	var lists: Served = auto_free(Served.new())
 	add_child(lists)
 	lists.files = {"ai_lists_v36/_manifest.json": goblins, "ai_lists/_manifest.json": goblins}
