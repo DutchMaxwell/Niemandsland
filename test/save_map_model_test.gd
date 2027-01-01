@@ -232,6 +232,30 @@ func test_a_loaded_maps_objects_survive_a_save_and_load_with_the_model() -> void
 	assert_bool(second.placed_objects.size() > 1).is_true()
 
 
+## S32 round four: a loaded container whose two cells lie on both sides of a piece edge follows the
+## piece: placing over its second cell takes it, Undo brings it back, Redo takes it again, and
+## deleting the piece brings it back.
+func test_a_loaded_container_across_a_piece_edge_goes_and_returns() -> void:
+	var ed := await _editor()
+	var container := {"object_key": "container", "object_type": "container", "cell": Vector2i(20, 20),
+		"offset": Vector2(1.0, 0.5), "angle_deg": 0.0}
+	ed.apply_synced_layout({Vector2i(20, 20): FOREST, Vector2i(21, 20): FOREST}, [], [container], 0.0, Vector2(6, 4))
+	ed.place_prefab("ruine_9x9", Vector2i(21, 20), 0, false, false)
+	assert_int(ed.placed_objects.size()).override_failure_message(
+		"a loaded container across the piece edge stayed").is_equal(0)
+	ed.undo()
+	assert_int(ed.placed_objects.size()).override_failure_message(
+		"Undo of the piece did not bring the loaded container back").is_equal(1)
+	ed.redo()
+	assert_int(ed.placed_objects.size()).override_failure_message(
+		"Redo of the piece did not take the loaded container again").is_equal(0)
+	ed.editor_mode = ed.EditorMode.MOVE_PIECES
+	ed._selected_piece_id = int(ed.placed_pieces[0]["id"])
+	ed._delete_selected_piece()
+	assert_int(ed.placed_objects.size()).override_failure_message(
+		"removing the piece did not bring the loaded container back").is_equal(1)
+
+
 ## S32: a battle saved before the winner rule keeps the walls and objects it was saved with, not the
 ## newly derived ones. The old save has both the source model and the flattened arrays; the model is
 ## restored editable, but the running battle keeps the flattened walls (including those of a piece

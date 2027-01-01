@@ -304,6 +304,36 @@ func test_a_container_goes_with_its_second_cell() -> void:
 	assert_int(_objects("container").size()).is_equal(3)
 
 
+## S32 round four: a loaded container stands on its anchor and its second cell. A piece covering the
+## second cell takes it at once; a stroke elsewhere leaves it gone; Undo restores each step.
+func test_a_piece_on_a_loaded_containers_second_cell_takes_it() -> void:
+	await _load(BOARD)
+	await _open()
+	_ed.point_symmetry_enabled = false
+	var container: Dictionary = _objects("container").filter(func(o: Dictionary) -> bool:
+		return o.cell == Vector2i(11, 15))[0]
+	assert_int(_objects("container").size()).is_equal(4)
+	var before := _map()
+	_press("ModePlaceButton")
+	_ed.selected_prefab_key = "wald_9x9"
+	await _click(Vector2i(12, 15))
+	assert_bool(_ed.placed_objects.has(container)).override_failure_message(
+		"the loaded container stayed under the forest's second cell").is_false()
+	assert_int(_objects("container").size()).is_equal(3)
+	var after_piece := _map()
+	var objects_after_piece := str(_objects())
+	await _paint("Ruins", Vector2i(20, 16))
+	assert_str(str(_objects())).override_failure_message(
+		"a stroke on another empty cell changed the loaded objects").is_equal(objects_after_piece)
+	assert_bool(_ed.placed_objects.has(container)).is_false()
+	_press("↶ Undo")
+	assert_str(_map()).override_failure_message(
+		"Undo of the distant stroke did not restore the state before it").is_equal(after_piece)
+	_press("↶ Undo")
+	assert_str(_map()).override_failure_message(
+		"Undo of the forest did not restore the loaded map").is_equal(before)
+
+
 ## Painting the terrain that is already there changes nothing.
 func test_painting_the_same_terrain_keeps_its_trees() -> void:
 	await _load(BOARD)
