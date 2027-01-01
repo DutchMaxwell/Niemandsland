@@ -860,20 +860,28 @@ func test_effect_hits_log_one_use_across_two_attacks(seat: String, test_paramete
 	var run := func() -> void:
 		done["r"] = await CoreActivation.run_effect_hits(_main, guard, hit)
 	run.call()
-	var asked := 0
-	var deadline := Time.get_ticks_msec() + 5000
-	while not done.has("r") and Time.get_ticks_msec() < deadline:
-		for card in _main.get_children():
-			if card is PromptCard and not card.is_queued_for_deletion() and card.title.ends_with("Protection Feat"):
-				asked += 1
-				card.animate = false
-				SoloHarness.instant(_main, true)
-				card.resolve(true)
-		await get_tree().process_frame
+	# Answers every card until the attack is through; both attacks go through it, so a card nobody expects fails instead of waiting.
+	var answer := func() -> int:
+		var cards := 0
+		var deadline := Time.get_ticks_msec() + 5000
+		while not done.has("r") and Time.get_ticks_msec() < deadline:
+			for card in _main.get_children():
+				if card is PromptCard and not card.is_queued_for_deletion() and card.title.ends_with("Protection Feat"):
+					cards += 1
+					card.animate = false
+					SoloHarness.instant(_main, true)
+					card.resolve(true)
+			await get_tree().process_frame
+		return cards
+	var asked: int = await answer.call()
 	assert_bool(done.has("r")).is_true()
 	assert_int(asked).is_equal(1 if seat == "player" else 0)
 	assert_bool(bool(guard.unit_properties.get("ignore_feat_used_protection_feat", false))).is_true()
-	await CoreActivation.run_effect_hits(_main, guard, hit)
+	done.clear()
+	run.call()
+	var asked_again: int = await answer.call()
+	assert_bool(done.has("r")).is_true()
+	assert_int(asked_again).is_zero()   # the feat is spent: no second card
 	await _runner.simulate_frames(2)  # Let the dice log finish scrolling before the table closes.
 	var lines: Array = _main.battle_log.entries()
 	assert_int(lines.filter(func(line): return str(line.text).contains("uses Protection Feat")).size()).is_equal(1)
