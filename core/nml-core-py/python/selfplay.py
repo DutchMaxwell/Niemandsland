@@ -2582,7 +2582,7 @@ def _ledger_of(state) -> dict[str, Any]:
 
 
 def _round_end(core, state, owners: list[int], led: dict[str, Any], round_no: int,
-               skip_carry: bool = False, tray=None):
+               skip_carry: bool = False, tray=None, rules_epoch: int = 0):
     """THE ROUND-END REFEREE, once for `play_game`, `play_from_state` and the wave-C
     parity gate (tools/mission_referee_gate.py), in the table's order (main.gd
     `_solo_auto_seize`, then `_solo_book_mission_vp`): seize, carry pickup, an
@@ -2600,9 +2600,10 @@ def _round_end(core, state, owners: list[int], led: dict[str, Any], round_no: in
             led["markers_meta"], owners, led["destroy_seq"])
     if led["scoring"] == "round_vp":
         led["vp"], led["vp_memo"] = core.vp_score_round(
-            owners, led["vp"], led["vp_flavour"], led["vp_memo"], led["markers_meta"])
+            owners, led["vp"], led["vp_flavour"], led["vp_memo"], led["markers_meta"],
+            round_no=round_no, rules_epoch=rules_epoch)
         if round_no == led.get("rounds", ROUNDS):
-            led["vp"] = core.vp_score_end(owners, led["vp"], led["vp_flavour"])
+            led["vp"] = core.vp_score_end(owners, led["vp"], led["vp_flavour"], rules_epoch=rules_epoch)
     elif led["scoring"] == "end":
         led["vp"] = core.vp_round_add(owners, led["vp"])
     return state, owners
@@ -2712,6 +2713,7 @@ def play_from_state(
         raise ValueError("the recorded state carries no objectives to play for")
     owners = [int(m.get("owner", 0)) for m in markers]
     led = _ledger_of(state)
+    rules_epoch = int(core.knobs().get("rules_epoch", 0))
     log: list[dict[str, Any]] = []
     passes: list[dict[str, Any]] = []
     rounds_log: list[dict[str, Any]] = []
@@ -2725,7 +2727,7 @@ def play_from_state(
             tray=tray, dice_tally=dice_tally, roll_log=roll_log,
             net_player=net_player, pass_log=passes,
         )
-        state, owners = _round_end(core, state, owners, led, round_no)
+        state, owners = _round_end(core, state, owners, led, round_no, rules_epoch=rules_epoch)
         rounds_played = round_no
         rounds_log.append({"round": round_no, "owners": list(owners), "vp": list(led["vp"])})
     winner = _verdict(core, owners, led, state)
@@ -3837,7 +3839,7 @@ def _play_game(
                 "rules_epoch": rules_epoch} if aura_picks else {}),
             pass_log=passes,
         )
-        state, owners = _round_end(core, state, owners, led, round_no, tray=tray)
+        state, owners = _round_end(core, state, owners, led, round_no, tray=tray, rules_epoch=rules_epoch)
         rounds_played = round_no
         entry = {"round": round_no, "owners": list(owners), "vp": list(led["vp"])}
         if record_aux:

@@ -16,6 +16,7 @@
 
 use serde_json::Value;
 
+use crate::acts::{rule_on, PENDING_EPOCH_MISSION_POINTS};
 use crate::score::{can_hold_marker, control_gap_in};
 use crate::state::{Marker, State};
 use crate::{CONTROL_EPS, IN2M, OBJECTIVE_CONTROL_IN};
@@ -240,16 +241,82 @@ pub fn vp_end_bonus(owners: &[i64], vp: &mut [i64; 2]) {
     }
 }
 
+/// The printed 3.6.1 progressive points (epoch 269): X VP per marker held,
+/// X = round number; no majority bonus; Mosh Pit pays X once to the first
+/// seizer; Demolition pays X while the own marker stands and X once in the
+/// round the enemy marker is destroyed.
+fn vp_score_round_361(
+    owners: &[i64],
+    vp: &mut [i64; 2],
+    flavour: &Value,
+    memo: &mut serde_json::Map<String, Value>,
+    markers: &[Marker],
+    round_no: i64,
+) {
+    if str_of(flavour, "mode", "") == "demolition" {
+        for side in [1i64, 2] {
+            let mut own_alive = false;
+            let mut enemy_destroyed = false;
+            for mk in markers {
+                if mk.owned_by == side {
+                    own_alive = !mk.destroyed;
+                } else if mk.owned_by == 3 - side {
+                    enemy_destroyed = mk.destroyed;
+                }
+            }
+            if own_alive {
+                vp[(side - 1) as usize] += round_no;
+            }
+            let key = format!("demolition_enemy_paid_{side}");
+            let paid = memo.get(&key).and_then(|v| v.as_bool()).unwrap_or(false);
+            if enemy_destroyed && !paid {
+                vp[(side - 1) as usize] += round_no;
+                memo.insert(key, Value::from(true));
+            }
+        }
+        return;
+    }
+    for &o in owners {
+        if o == 1 || o == 2 {
+            vp[(o - 1) as usize] += round_no;
+        }
+    }
+    let first_seize = flavour.get("first_seize").and_then(|v| v.as_bool()).unwrap_or(false);
+    let claimed = memo.get("first_seizer").map(gd_int).unwrap_or(0);
+    if first_seize && claimed == 0 {
+        for &o in owners {
+            if o == 1 || o == 2 {
+                memo.insert("first_seizer".to_string(), Value::from(o));
+                vp[(o - 1) as usize] += round_no;
+                break;
+            }
+        }
+    }
+}
+
 /// `BattleSim.vp_score_round` battle_sim.gd:358-395 — one entry point for every
 /// `round_vp` mission flavour. An ABSENT flavour is the v1 rule: 1 VP per
 /// marker, the majority bonus deferred to game end, no first-seize bounty.
+///
+/// From `PENDING_EPOCH_MISSION_POINTS` (269) the printed 3.6.1 progressive
+/// points apply: `round_no` VP per marker held, no majority bonus, Mosh Pit's
+/// first seize worth `round_no` once, and Demolition paying `round_no` while
+/// the own marker stands plus `round_no` in the round the enemy marker is
+/// destroyed. Below 269 the old count stays byte-identical.
+#[allow(clippy::too_many_arguments)] // the table's five ledger inputs plus the round and the rules epoch
 pub fn vp_score_round(
     owners: &[i64],
     vp: &mut [i64; 2],
     flavour: &Value,
     memo: &mut serde_json::Map<String, Value>,
     markers: &[Marker],
+    round_no: i64,
+    rules_epoch: u32,
 ) {
+    if rule_on(rules_epoch, PENDING_EPOCH_MISSION_POINTS) {
+        vp_score_round_361(owners, vp, flavour, memo, markers, round_no);
+        return;
+    }
     if str_of(flavour, "mode", "") == "demolition" {
         // Demolition: 1 VP per round while the OWN marker stands; once both are
         // gone, the side whose marker fell FIRST collects from that round on.
@@ -302,7 +369,11 @@ pub fn vp_of(v: Option<&Value>) -> [i64; 2] {
 
 /// `BattleSim.vp_score_end` battle_sim.gd:395-397 — the book's game-end bonus,
 /// paid only when the flavour defers the majority to the END (the default).
-pub fn vp_score_end(owners: &[i64], vp: &mut [i64; 2], flavour: &Value) {
+/// From `PENDING_EPOCH_MISSION_POINTS` (269) no majority bonus is paid at all.
+pub fn vp_score_end(owners: &[i64], vp: &mut [i64; 2], flavour: &Value, rules_epoch: u32) {
+    if rule_on(rules_epoch, PENDING_EPOCH_MISSION_POINTS) {
+        return;
+    }
     if str_of(flavour, "majority", "end") == "end" {
         vp_end_bonus(owners, vp);
     }

@@ -96,13 +96,15 @@ def test_inline_carry_marker_spec_arms_unowned_relics_only_when_requested():
 FIXTURES = REPO / "core" / "nml-core" / "tests" / "fixtures"
 
 
-def _replay_held(monkeypatch, **mission):
+def _replay_held(monkeypatch, epoch: int | None = None, **mission):
     """`play_from_state` on acts_25's first recorded board with every activation stubbed
     out, so the board stands still and only the round-end referee moves the ledger. Every
     unit is parked apart; p1's first unit sits on the one marker, p2's first stands 0.3 m
     off (outside the 3" ring). `mission` = the keys a table capture writes."""
     lines = (FIXTURES / "acts_25.jsonl").read_text().splitlines()
     header, plain = json.loads(lines[0]), json.loads(lines[1])["state"]
+    if epoch is not None:
+        header.setdefault("knobs", {})["rules_epoch"] = epoch
     core = nml_core.load(str(REPO))
     core.set_header(header)
     first = {}
@@ -126,6 +128,14 @@ def test_play_from_state_scores_a_recorded_round_vp_mission_by_its_flavour(monke
                           vp_flavour={"majority": "round"}, vp_memo={})
     assert [e["vp"] for e in res["rounds_log"]] == [[2, 0], [4, 0], [6, 0], [8, 0]]
     assert res["vp"] == {"p1": 8, "p2": 0}
+    assert res["winner"] == "p1"
+
+
+def test_play_from_state_scores_progressive_points_by_round_at_269(monkeypatch):
+    res, _ = _replay_held(monkeypatch, epoch=269, scoring="round_vp", vp=[0, 0],
+                          vp_flavour={"majority": "round"}, vp_memo={})
+    assert [e["vp"] for e in res["rounds_log"]] == [[1, 0], [3, 0], [6, 0], [10, 0]]
+    assert res["vp"] == {"p1": 10, "p2": 0}
     assert res["winner"] == "p1"
 
 

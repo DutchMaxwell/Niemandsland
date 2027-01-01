@@ -409,19 +409,19 @@ fn adjudicate_end_reads_every_verdict() {
     let c = corpus();
     let base = c.acts[0].state.clone();
     let null = serde_json::Value::Null;
-    let who = |owners: &[i64]| adjudicate_end("markers", owners, [0, 0], &null, &base, 3).winner;
+    let who = |owners: &[i64]| adjudicate_end("markers", owners, [0, 0], &null, &base, 3, 0).winner;
     assert_eq!(who(&[1, 1, 2]), "p1");
     assert_eq!(who(&[2, 2, 1]), "p2");
     assert_eq!(who(&[1, 2]), "draw");
-    assert_eq!(adjudicate_end("markers", &[1, 2, 0], [0, 0], &null, &base, 3).objectives, (1, 1, 1));
-    assert_eq!(adjudicate_end("round_vp", &[1, 2], [3, 1], &null, &base, 3).winner, "p1");
+    assert_eq!(adjudicate_end("markers", &[1, 2, 0], [0, 0], &null, &base, 3, 0).objectives, (1, 1, 1));
+    assert_eq!(adjudicate_end("round_vp", &[1, 2], [3, 1], &null, &base, 3, 0).winner, "p1");
 
     let mut sab = base.clone();
     sab.markers_meta = vec![
         Marker { owned_by: 1, ..Marker::default() },
         Marker { owned_by: 2, destroyed: true, ..Marker::default() },
     ];
-    assert_eq!(adjudicate_end("sabotage", &[], [0, 0], &null, &sab, 3).winner, "p1");
+    assert_eq!(adjudicate_end("sabotage", &[], [0, 0], &null, &sab, 3, 0).winner, "p1");
 
     // No markers: the alive tiebreak.
     let mut alive = base.clone();
@@ -432,10 +432,10 @@ fn adjudicate_end_reads_every_verdict() {
     }
     alive.alive[k1] = 5;
     alive.alive[k2] = 2;
-    assert_eq!(adjudicate_end("markers", &[], [0, 0], &null, &alive, 3).winner, "p1");
+    assert_eq!(adjudicate_end("markers", &[], [0, 0], &null, &alive, 3, 0).winner, "p1");
     alive.alive[k2] = 9;
-    let r = adjudicate_end("markers", &[], [0, 0], &null, &alive, 3);
+    let r = adjudicate_end("markers", &[], [0, 0], &null, &alive, 3, 0);
     assert_eq!((r.winner, r.survivors, r.rounds_played), ("p2", [5, 9], 3));
     alive.alive[k2] = 5;
-    assert_eq!(adjudicate_end("markers", &[], [0, 0], &null, &alive, 3).winner, "draw");
+    assert_eq!(adjudicate_end("markers", &[], [0, 0], &null, &alive, 3, 0).winner, "draw");
 }

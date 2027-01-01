@@ -2226,7 +2226,8 @@ impl Core {
 
     /// `BattleSim.vp_score_round` battle_sim.gd:361 — every `round_vp` flavour.
     /// Returns `(vp, memo)`: the GDScript writes into both.
-    #[pyo3(signature = (owners, vp, flavour, memo, markers))]
+    #[allow(clippy::too_many_arguments)] // pyo3 method: self, py, the five ledger inputs, round and epoch
+    #[pyo3(signature = (owners, vp, flavour, memo, markers, round_no=0, rules_epoch=0))]
     fn vp_score_round(
         &self,
         py: Python<'_>,
@@ -2235,6 +2236,8 @@ impl Core {
         flavour: &Bound<'_, PyAny>,
         memo: &Bound<'_, PyAny>,
         markers: &Bound<'_, PyAny>,
+        round_no: i64,
+        rules_epoch: u32,
     ) -> PyResult<(Vec<i64>, Py<PyAny>)> {
         let flavour = value_of(flavour)?;
         let mut memo_map = match value_of(memo)? {
@@ -2244,21 +2247,23 @@ impl Core {
         let markers: Vec<Marker> = serde_json::from_value(value_of(markers)?)
             .map_err(|e| Unsupported::new_err(format!("markers: {e}")))?;
         let mut out = pair(&vp)?;
-        mission::vp_score_round(&owners, &mut out, &flavour, &mut memo_map, &markers);
+        mission::vp_score_round(&owners, &mut out, &flavour, &mut memo_map, &markers, round_no, rules_epoch);
         Ok((out.to_vec(), to_py(py, &Value::Object(memo_map))?))
     }
 
     /// `BattleSim.vp_score_end` battle_sim.gd:397 — the game-end majority bonus,
     /// paid only when the flavour defers it to the END.
+    #[pyo3(signature = (owners, vp, flavour, rules_epoch=0))]
     fn vp_score_end(
         &self,
         owners: Vec<i64>,
         vp: Vec<i64>,
         flavour: &Bound<'_, PyAny>,
+        rules_epoch: u32,
     ) -> PyResult<Vec<i64>> {
         let flavour = value_of(flavour)?;
         let mut out = pair(&vp)?;
-        mission::vp_score_end(&owners, &mut out, &flavour);
+        mission::vp_score_end(&owners, &mut out, &flavour, rules_epoch);
         Ok(out.to_vec())
     }
 

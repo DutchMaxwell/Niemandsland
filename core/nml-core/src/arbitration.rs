@@ -238,7 +238,7 @@ pub fn full_playout_bent(
     let (s, last) = playout_round_tail(roll, state, turn, rng, bend, sc)?;
     state = s;
     let mut opener = if last != 0 { other(last) } else { turn };
-    book_round_end(&mut state, &mut owners, &mut vp, &flavour, &mut memo);
+    book_round_end(&mut state, &mut owners, &mut vp, &flavour, &mut memo, roll.policy.seams.rules_epoch);
 
     let round0 = state0.round;
     let rounds_total = state.rounds_total.min(round0 + PLAYOUT_MAX_ROUNDS - 1);
@@ -257,15 +257,16 @@ pub fn full_playout_bent(
         if last != 0 {
             opener = other(last);
         }
-        book_round_end(&mut state, &mut owners, &mut vp, &flavour, &mut memo);
+        book_round_end(&mut state, &mut owners, &mut vp, &flavour, &mut memo, roll.policy.seams.rules_epoch);
     }
-    Ok(adjudicate_end(&state0.scoring, &owners, vp, &flavour, &state, rounds_total.max(round0)))
+    Ok(adjudicate_end(&state0.scoring, &owners, vp, &flavour, &state, rounds_total.max(round0), roll.policy.seams.rules_epoch))
 }
 
 /// The referee at a reached game end, factored out of `full_playout_bent`:
 /// closes the VP ledger, counts markers and living models, and names the
 /// winner (incl. the alive-model tiebreak when no marker is on the board).
 /// `scoring` is the mission's scoring id (`state0.scoring`).
+#[allow(clippy::too_many_arguments)] // the referee's six end inputs plus the rules epoch
 pub fn adjudicate_end(
     scoring: &str,
     owners: &[i64],
@@ -273,10 +274,11 @@ pub fn adjudicate_end(
     flavour: &Value,
     state: &State,
     rounds_played: i64,
+    rules_epoch: u32,
 ) -> PlayoutResult {
     // Face-Off is END-scored per book: the ledger is always closed out, but
     // WHICH currency decides is the mission's business (:1394-1399).
-    vp_score_end(owners, &mut vp, flavour);
+    vp_score_end(owners, &mut vp, flavour, rules_epoch);
 
     let (mut p1, mut p2) = (0i64, 0i64);
     for &o in owners {
@@ -336,6 +338,7 @@ fn book_round_end(
     vp: &mut [i64; 2],
     flavour: &Value,
     memo: &mut serde_json::Map<String, Value>,
+    rules_epoch: u32,
 ) {
     playout_seize(state, owners);
     if !state.markers_meta.is_empty() {
@@ -347,7 +350,7 @@ fn book_round_end(
     }
     // The GDScript's `vp`/`vp_memo` are LOCAL to `full_playout` and never written
     // back into the state, so nothing is stored on `state` here either.
-    vp_score_round(owners, vp, flavour, memo, &state.markers_meta);
+    vp_score_round(owners, vp, flavour, memo, &state.markers_meta, state.round, rules_epoch);
 }
 
 /// The escalation loop — ai_planner.gd:236-260. Three playouts per branch, then

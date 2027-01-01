@@ -263,7 +263,7 @@ pub fn imagined_round_end(cur: &mut State) {
         .cloned()
         .unwrap_or_default();
     let flavour: Value = cur.vp_flavour.as_deref().cloned().unwrap_or(Value::Null);
-    vp_score_round(&owners, &mut vp, &flavour, &mut memo, &cur.markers_meta);
+    vp_score_round(&owners, &mut vp, &flavour, &mut memo, &cur.markers_meta, cur.round, cur.command_epoch);
     cur.vp = Some(Rc::new(json!([vp[0], vp[1]])));
     cur.vp_memo = Some(Rc::new(Value::Object(memo)));
 }

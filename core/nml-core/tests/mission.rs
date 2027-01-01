@@ -15,12 +15,12 @@ fn mk(owned_by: i64, destroyed: bool, destroyed_seq: i64) -> Marker {
 #[test]
 fn round_vp_flavours_pitched_battle_and_domination() {
     let (mut vp, mut memo) = ([0i64, 0], Map::new());
-    vp_score_round(&[1, 1, 2], &mut vp, &json!({}), &mut memo, &[]);
+    vp_score_round(&[1, 1, 2], &mut vp, &json!({}), &mut memo, &[], 1, 0);
     assert_eq!(vp, [2, 1], "1 VP/controlled marker, this round");
-    vp_score_end(&[1, 1, 2], &mut vp, &json!({}));
+    vp_score_end(&[1, 1, 2], &mut vp, &json!({}), 0);
     assert_eq!(vp, [3, 1], "pitched_battle: majority bonus deferred to game end");
     let (mut vp2, mut memo2) = ([0i64, 0], Map::new());
-    vp_score_round(&[1, 1, 2], &mut vp2, &json!({"majority": "round"}), &mut memo2, &[]);
+    vp_score_round(&[1, 1, 2], &mut vp2, &json!({"majority": "round"}), &mut memo2, &[], 1, 0);
     assert_eq!(vp2, [3, 1], "domination: majority bonus paid every round");
 }
 
@@ -28,9 +28,9 @@ fn round_vp_flavours_pitched_battle_and_domination() {
 fn mosh_pit_pays_the_first_seizer_once() {
     let (mut vp, mut memo) = ([0i64, 0], Map::new());
     let f = json!({"first_seize": true});
-    vp_score_round(&[2], &mut vp, &f, &mut memo, &[]);
+    vp_score_round(&[2], &mut vp, &f, &mut memo, &[], 1, 0);
     assert_eq!(vp, [0, 2], "marker VP + the bounty");
-    vp_score_round(&[1], &mut vp, &f, &mut memo, &[]);
+    vp_score_round(&[1], &mut vp, &f, &mut memo, &[], 2, 0);
     assert_eq!(vp, [1, 2], "already claimed: round 2 pays only the marker");
 }
 
@@ -38,11 +38,58 @@ fn mosh_pit_pays_the_first_seizer_once() {
 fn demolition_pays_a_standing_marker_then_the_revenge_vp() {
     let (mut vp, mut memo) = ([0i64, 0], Map::new());
     let f = json!({"mode": "demolition"});
-    vp_score_round(&[], &mut vp, &f, &mut memo, &[mk(1, false, 0), mk(2, true, 2)]);
+    vp_score_round(&[], &mut vp, &f, &mut memo, &[mk(1, false, 0), mk(2, true, 2)], 1, 0);
     assert_eq!(vp, [1, 0], "p1's marker stands; p2's fell but p1's is still up");
     let mut vp2 = [0i64, 0];
-    vp_score_round(&[], &mut vp2, &f, &mut memo, &[mk(1, true, 2), mk(2, true, 1)]);
+    vp_score_round(&[], &mut vp2, &f, &mut memo, &[mk(1, true, 2), mk(2, true, 1)], 1, 0);
     assert_eq!(vp2, [0, 1], "p2's marker fell FIRST: p2 collects revenge");
+}
+
+#[test]
+fn progressive_missions_361_pay_the_round_number() {
+    let f = json!({"majority": "end"});
+    let (mut vp, mut memo) = ([0i64, 0], Map::new());
+    vp_score_round(&[1, 1, 2], &mut vp, &f, &mut memo, &[], 2, 269);
+    assert_eq!(vp, [4, 2], "Pitched Battle: 2 VP per marker in round 2, no majority");
+    vp_score_round(&[1, 2], &mut vp, &f, &mut memo, &[], 3, 269);
+    assert_eq!(vp, [7, 5], "round 3: one marker each pays 3");
+    vp_score_end(&[1, 1, 2], &mut vp, &f, 269);
+    assert_eq!(vp, [7, 5], "no end majority from 269");
+    let g = json!({"majority": "round"});
+    let (mut vpd, mut memo_d) = ([0i64, 0], Map::new());
+    vp_score_round(&[1, 1, 2], &mut vpd, &g, &mut memo_d, &[], 2, 269);
+    assert_eq!(vpd, [4, 2], "Domination: same count, no majority bonus");
+    let (mut vpo, mut memo_o) = ([0i64, 0], Map::new());
+    vp_score_round(&[1, 1, 2], &mut vpo, &f, &mut memo_o, &[], 2, 268);
+    assert_eq!(vpo, [2, 1], "below 269 the old count stays");
+}
+
+#[test]
+fn mosh_pit_361_first_seize_is_worth_the_round_number() {
+    let f = json!({"majority": "none", "first_seize": true});
+    let (mut vp, mut memo) = ([0i64, 0], Map::new());
+    vp_score_round(&[2], &mut vp, &f, &mut memo, &[], 3, 269);
+    assert_eq!(vp, [0, 6], "round 3: 3 for the marker + 3 for the first seize");
+    vp_score_round(&[1], &mut vp, &f, &mut memo, &[], 4, 269);
+    assert_eq!(vp, [4, 6], "round 4: 4 for the marker, no second bounty");
+    assert_eq!(memo["first_seizer"], 2);
+}
+
+#[test]
+fn demolition_361_pays_x_while_standing_and_x_for_the_destroy() {
+    let f = json!({"mode": "demolition", "majority": "none"});
+    let (mut vp, mut memo) = ([0i64, 0], Map::new());
+    vp_score_round(&[], &mut vp, &f, &mut memo, &[mk(1, false, 0), mk(2, false, 0)], 1, 269);
+    assert_eq!(vp, [1, 1], "round 1: both stand, 1 each");
+    vp_score_round(&[], &mut vp, &f, &mut memo, &[mk(1, false, 0), mk(2, true, 1)], 2, 269);
+    assert_eq!(vp, [5, 1], "round 2: P1 stands (2) and destroyed P2's marker (2)");
+    vp_score_round(&[], &mut vp, &f, &mut memo, &[mk(1, false, 0), mk(2, true, 1)], 3, 269);
+    assert_eq!(vp, [8, 1], "round 3: P1's standing marker pays 3, no second destroy bonus");
+    let (mut vpb, mut memo_b) = ([0i64, 0], Map::new());
+    vp_score_round(&[], &mut vpb, &f, &mut memo_b, &[mk(1, true, 2), mk(2, true, 1)], 2, 269);
+    assert_eq!(vpb, [2, 2], "both fell in round 2: each side gets its destroy bonus, no revenge");
+    vp_score_round(&[], &mut vpb, &f, &mut memo_b, &[mk(1, true, 2), mk(2, true, 1)], 3, 269);
+    assert_eq!(vpb, [2, 2], "round 3: nothing after both are gone");
 }
 
 #[test]
