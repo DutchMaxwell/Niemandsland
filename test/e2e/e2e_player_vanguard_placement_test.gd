@@ -429,20 +429,71 @@ func test_only_the_joined_member_with_the_rule_moves(who: String, test_parameter
 	AiActRecorder.rules_epoch = epoch0
 
 
-## Dragged as a whole, 0.30" past the zone: the members without the rule go back exactly to where they were deployed.
-func test_a_joined_member_without_the_rule_goes_back_where_it_was_deployed(timeout := 120000) -> void:
+## The real drag. The whole row 2" right and 0.30" past the zone carries the Raiders, who lack the rule: every model goes
+## back to where it was picked up, the preview said so, and no drop is recorded.
+func test_a_drag_that_takes_a_member_without_the_rule_past_the_zone_goes_back_whole(timeout := 120000) -> void:
 	var t := await _joined(["Vanguard"], [])
 	var models: Array = t[2]
-	var at := models.map(func(m: ModelInstance) -> Vector3: return m.node.global_position)
-	for m: ModelInstance in models:
-		m.node.global_position += Vector3(0.0, 0.0, 0.3 * INCH)
-	(t[3] as Callable).call()
-	for i in range(1, models.size()):   # the three Raiders; the Captain at 0 has the rule
-		assert_vector((models[i] as ModelInstance).node.global_position).override_failure_message("Raider %d" % i).is_equal(at[i])
-	assert_vector((models[0] as ModelInstance).node.global_position).is_not_equal(at[0])
-	_t.main._table_warn_deployment([t[0]])
-	assert_str(_text()).override_failure_message(_text()).contains("placement after deploying; Raiders stays where it was deployed (no Vanguard)").not_contains("⚠")
+	var at := _places(models)
+	var drops: Array = []
+	_t.main.object_manager.selection_dropped.connect(func(moves: Array) -> void: drops.append(moves))
+	var om: Node3D = _t.main.object_manager
+	var from: Vector3 = (models[0] as ModelInstance).node.global_position
+	_grab(models)
+	om._update_drag(_t.main.get_viewport().get_camera_3d().unproject_position(Vector3(from.x + 2.0 * INCH, 0.0, from.z + 0.3 * INCH)))
+	await _t.runner.simulate_frames(1)
+	var ring := _t.main.get_node_or_null("VanguardRing") as MeshInstance3D
+	assert_object(ring).is_not_null()
+	assert_that((ring.material_override as StandardMaterial3D).albedo_color).is_equal(PlacementGhost.placement_color(false))
+	om._stop_dragging()
+	await _t.runner.simulate_frames(3)
+	assert_array(_places(models)).is_equal(at)
+	assert_array(drops).is_empty()
+	assert_str(_text()).override_failure_message(_text()).contains("Vanguard: only the Captain has it. Drag them on their own.").not_contains("placement after deploying")
 	AiActRecorder.rules_epoch = t[4]
+
+
+## The Captain alone goes 4" forward and stays there; the row dragged afterwards goes back whole and the Captain keeps his
+## place.
+func test_the_bearer_keeps_his_place_when_the_row_goes_back(timeout := 120000) -> void:
+	var t := await _joined(["Vanguard"], [])
+	var models: Array = t[2]
+	await _t.walk(t[0], 0.0, 4.0, CoreActivation.CAP_ADVANCE, [models[0]])
+	var at := _places(models)
+	assert_float((at[0] as Vector3).z - (at[1] as Vector3).z).is_equal_approx(4.0 * INCH, 0.1 * INCH)
+	await _t.walk(t[0], 2.0, 0.3, CoreActivation.CAP_ADVANCE, models)
+	assert_array(_places(models)).is_equal(at)
+	AiActRecorder.rules_epoch = t[4]
+
+
+## Two of three members have the rule: both are named, and together they may be dragged.
+func test_two_bearers_of_three_members_are_both_named(timeout := 120000) -> void:
+	var t := await _joined(["Vanguard"], [])
+	var seer := _t.unit("gf", 1, "Seer", 1, 3, 0.0, 0.0, {}, ["Vanguard"])
+	seer.unit_properties["faction_folder"] = "dark_brothers"
+	EquipmentDistributor.attach_hero_to_unit(seer, t[0])
+	var models: Array = (t[0] as GameUnit).get_alive_models_with_attached()
+	_in_row(seer.models[0], 8.0, 12.0)
+	_t.main._on_units_dropped(models.map(func(m: ModelInstance) -> Dictionary: return {"node": m.node}))
+	var at := _places(models)
+	await _t.walk(t[0], 2.0, 0.3, CoreActivation.CAP_ADVANCE, models)
+	assert_array(_places(models)).is_equal(at)
+	assert_str(_text()).override_failure_message(_text()).contains("only the Captain and the Seer have it")
+	AiActRecorder.rules_epoch = t[4]
+
+
+func _places(models: Array) -> Array:
+	return models.map(func(m: ModelInstance) -> Vector3: return m.node.global_position)
+
+
+## The mouse takes these models up.
+func _grab(models: Array) -> void:
+	var om: Node3D = _t.main.object_manager
+	om._deselect_all()
+	for m: ModelInstance in models:
+		om._add_to_selection(m.node)
+	var a: Vector3 = (models[0] as ModelInstance).node.global_position
+	om._start_dragging(_t.main.get_viewport().get_camera_3d().unproject_position(Vector3(a.x, 0.0, a.z)))
 
 
 ## Both members have the rule: the joined unit still has to hang together.
