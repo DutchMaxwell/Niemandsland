@@ -22,7 +22,7 @@ signal ground_lift_changed(lift_m: float)
 var _default_texture: Texture2D = null
 var _battlemap_biome := ""    # the biome whose battlemap is on the table ("" = the fallback surface)
 var _battlemap_loading := ""  # the biome whose battlemap is being fetched right now
-var _battlemap_asks := 0      # only the newest request may say that no battlemap comes
+var _ground_nr := 0           # counts the applied grounds: an answer to an older one settles and clears nothing
 var _settled := false         # what the chosen biome gets is on the table: its battlemap, or the bundled surface for good
 var _battlemap_jobs: Array[Dictionary] = []  # battlemap image work on the worker pool (see _start_battlemap_job)
 ## The battlemap of the last table, by its cached file: the next table on the same ground (a new game, a load) wears it
@@ -236,28 +236,26 @@ func get_biomes() -> Array:
 ## biome is unavailable (e.g. before the first R2 publish).
 func _apply_biome(biome_name: String) -> void:
 	_settled = false
+	_ground_nr += 1
+	var nr := _ground_nr
 	mesh_instance.material_override = _build_ground_material()  # show fallback immediately
 	if not is_instance_valid(_biome_library):
 		_settle(false)
 		return
 	_battlemap_loading = biome_name
-	_battlemap_asks += 1
-	var ask := _battlemap_asks
 	var path: String = await _biome_library.ensure_biome(biome_name)
-	if path.is_empty() and ask != _battlemap_asks:
+	if nr != _ground_nr:
+		return  # a ground was applied again during the download: that one's answer counts
+	if path.is_empty():
+		_settle(false)   # not available (yet)
 		return
-	if biome != biome_name or path.is_empty():
-		if _battlemap_loading == biome_name:
-			_battlemap_loading = ""
-		if biome == biome_name:
-			_settle(false)   # not available: the bundled surface stays
-		return  # selection changed during the download / not available yet — keep the current surface
-	_start_battlemap_job(biome_name, path)
+	_start_battlemap_job(nr, biome_name, path)
 
 
 ## What the chosen biome gets is there. The last ground stays until then; with no battlemap to come it gives way to the bundled surface.
 func _settle(applied: bool) -> void:
 	_settled = true
+	_battlemap_loading = ""
 	if not applied and _battlemap_biome != "" and _battlemap_biome != biome:
 		_battlemap_biome = ""
 		_load_fallback_texture()
@@ -276,8 +274,8 @@ func ground_settled() -> bool:
 ## freed mid-decode leaks nothing. Outside the tree (unit tests) the result is collected at once.
 ## The battlemap the last table wore needs no task. It is collected by _process all the same: whoever listens for
 ## battlemap_settled connects after the table's _ready.
-func _start_battlemap_job(biome_name: String, path: String) -> void:
-	var job := {"biome": biome_name, "path": path, "map": _kept_battlemap.get(path), "out": [null], "started": Time.get_ticks_msec()}
+func _start_battlemap_job(nr: int, biome_name: String, path: String) -> void:
+	var job := {"nr": nr, "biome": biome_name, "path": path, "map": _kept_battlemap.get(path), "out": [null], "started": Time.get_ticks_msec()}
 	if job.map == null:
 		job.task = WorkerThreadPool.add_task(_battlemap_image_into.bind(path, job.out), false, "battlemap " + biome_name)
 	_battlemap_jobs.append(job)
@@ -297,10 +295,8 @@ func _collect_battlemaps(wait: bool) -> void:
 			continue
 		_battlemap_jobs.erase(job)
 		_end_battlemap_job(job)
-		if _battlemap_loading == job.biome:
-			_battlemap_loading = ""
-		if biome != job.biome:
-			continue  # selection changed meanwhile (stale)
+		if job.nr != _ground_nr:
+			continue  # a ground was applied again meanwhile (stale)
 		if job.map == null:
 			_settle(false)   # the file was unreadable
 			continue
@@ -311,13 +307,13 @@ func _collect_battlemaps(wait: bool) -> void:
 	set_process(not _battlemap_jobs.is_empty())
 
 
-## Waits for the job's worker task, if it has one. The map of the biome that is still chosen is kept for the next table.
+## Waits for the job's worker task, if it has one. The map of the ground applied last is kept for the next table.
 func _end_battlemap_job(job: Dictionary) -> void:
 	if not job.has("task"):
 		return
 	WorkerThreadPool.wait_for_task_completion(job.task)
 	print("TABLE battlemap %s prepared off the main thread in %d ms" % [job.biome, Time.get_ticks_msec() - job.started])
-	if biome == job.biome and job.out[0] != null:
+	if job.nr == _ground_nr and job.out[0] != null:
 		job.map = ImageTexture.create_from_image(job.out[0])   # the upload stays on the main thread
 		_kept_battlemap = {job.path: job.map}
 

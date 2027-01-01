@@ -185,8 +185,12 @@ func test_a_ground_settled_before_the_gate_stands_is_not_waited_for() -> void:
 	_main.add_child(_main.table)
 	_main.table.set_biome("temperate_grassland")
 	assert_bool(_main.table.ground_settled()).is_true()
+	var overlay: LoadingOverlay = auto_free(LoadingOverlay.new())
+	overlay.add_to_group("transition_overlay")
+	add_child(overlay)
 	if _start("load") == null:
 		return
+	assert_float(overlay._target).is_equal_approx(0.4, 0.001)  # the scene and the ground
 	assert_array(_reveals).is_empty()
 	_main.save_manager.load_completed.emit(0)
 	assert_array(_reveals).is_equal([false])

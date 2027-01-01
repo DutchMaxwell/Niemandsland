@@ -52,8 +52,9 @@ func _watch(main: Node, mode: String) -> void:
 	_table.battlemap_settled.connect(
 		func(biome: String, _applied: bool) -> void:
 			if biome == _table.biome:
-				tick("Battlemap")
+				_look()
 	)
+	_look()
 	var models: Object = (
 		main.opr_army_manager.model_library if main.get("opr_army_manager") != null else null
 	)
@@ -136,30 +137,39 @@ func _arrived() -> void:
 		tick("Miniatures")
 
 
-## Marks `stage` done; the overlay names the next one. Every stage done reveals the table.
-## The ground is asked for each time and never counted: it may be settled before the gate stands, and the save
-## or the host may choose another one after that.
+## Marks `stage` done and looks what is left.
 func tick(stage: String) -> void:
-	if _revealed:
-		return
 	if not done.has(stage):
 		done.append(stage)
-	done.erase("Battlemap")
-	if _table.ground_settled():
-		done.append("Battlemap")
-	var next := STAGES.filter(func(s: String) -> bool: return not done.has(s))
-	_show(str(next[0]) if not next.is_empty() else "")
-	if next.is_empty():
+	_look()
+
+
+## The overlay names the next stage; nothing left reveals the table.
+func _look() -> void:
+	if _revealed:
+		return
+	var left := _left()
+	_show(str(left[0]) if not left.is_empty() else "")
+	if left.is_empty():
 		_reveal(false)
 
 
+## The stages still open. The ground is never collected, the table is asked each time: it may have settled before
+## the gate stood, and the save or the host may choose another one after that.
+func _left() -> Array[String]:
+	return STAGES.filter(
+		func(s: String) -> bool:
+			return not (_table.ground_settled() if s == "Battlemap" else done.has(s))
+	)
+
+
 func _show(stage: String) -> void:
-	var ratio := float(done.size()) / float(STAGES.size())
-	stage_changed.emit(stage, ratio)
+	var ready := STAGES.size() - _left().size()
+	stage_changed.emit(stage, float(ready) / float(STAGES.size()))
 	for overlay: Node in get_tree().get_nodes_in_group("transition_overlay"):
 		if overlay.has_method("set_stage"):
 			overlay.set_stage(stage)
-			overlay.set_progress(loading_progress(1.0, done.size()))
+			overlay.set_progress(loading_progress(1.0, ready))
 
 
 func _reveal(by_cap: bool) -> void:

@@ -237,20 +237,31 @@ class AskedLibrary extends BiomeLibrary:
 		return ""
 
 
-## The ground is chosen, another one, and the first one again. That the first request failed says nothing about the last one: the ground is
-## settled when the last one is answered.
-func test_an_old_failure_does_not_settle_the_ground_chosen_again() -> void:
+## The ground is chosen, another one, and the first one again. Whatever the first request answers, before or after the new choice, says
+## nothing about the last one: the ground is settled when the last one is answered, and wears that one's map.
+func test_an_old_answer_does_not_settle_the_ground_chosen_again(
+	old: String, in_time: bool, test_parameters := [["", false], ["unreadable", false], ["unreadable", true], ["map", false], ["map", true]]
+) -> void:
 	var path := _delivered("again", Color.RED)
+	var first := _delivered("first_answer_%s" % in_time, Color.GREEN) if old == "map" else old
+	if old == "unreadable":
+		first = "user://table_same_biome_unreadable.png"
+		FileAccess.open(first, FileAccess.WRITE).store_string("no picture")
 	var heard: Array = []
 	var table := _standing("", heard)
 	var library := AskedLibrary.new()
 	table.add_child(library)
 	table._biome_library = library
-	for ground: String in ["temperate_grassland", "arid_desert", "temperate_grassland"]:
-		table.set_biome(ground)
+	table.set_biome("temperate_grassland")
+	if in_time:   # its picture is being prepared when the player chooses again
+		library.answered.emit(1, first)
+	table.set_biome("arid_desert")
+	table.set_biome("temperate_grassland")
 	assert_int(library.asked).is_equal(3)
-	library.answered.emit(1, "")
+	library.answered.emit(1, first)
 	library.answered.emit(2, "")
+	while not table._battlemap_jobs.is_empty():
+		await get_tree().process_frame
 	await get_tree().process_frame
 	assert_array(heard).is_empty()
 	assert_bool(table.ground_settled()).is_false()
@@ -259,6 +270,8 @@ func test_an_old_failure_does_not_settle_the_ground_chosen_again() -> void:
 	library.answered.emit(3, path)
 	await _until_told(heard, 1)
 	_gone(path)
+	if first != "":
+		_gone(first)
 	assert_array(heard).is_equal([["temperate_grassland", true]])
 	assert_bool(table.ground_settled()).is_true()
 	assert_that(_ground(table)).is_equal(Color.RED)
