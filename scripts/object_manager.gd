@@ -2219,6 +2219,13 @@ func is_holding_piece(piece: Variant) -> bool:
 	return is_instance_valid(node) and ((_is_dragging and not _drag_releasing and _drag_start_positions.has(node)) or _rotation_capture_pos.has(node))
 
 
+func piece_in_motion(piece: Node) -> bool:
+	var drop: Tween = piece.get_meta("drop_tween") if piece.has_meta("drop_tween") else null
+	return is_holding_piece(piece) or _glides.has(piece.get_instance_id()) \
+		or _remote_preview_starts.has(int(piece.get_meta("network_id", -1))) \
+		or (drop != null and drop.is_running())
+
+
 ## The numbers of the pieces other tables hold, blocks first: a block carries the figures that stand in it, so it is set down before them.
 func _held_elsewhere() -> Array:
 	var is_block := func(id: int) -> bool: return is_instance_valid(_remote_preview_starts[id]["node"]) and _remote_preview_starts[id]["node"] is RegimentTray

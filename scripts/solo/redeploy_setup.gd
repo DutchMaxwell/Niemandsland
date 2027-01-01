@@ -29,6 +29,7 @@ func reset(main: Node) -> void:
 	put_off(main)
 	_turns.clear()
 	_answers.clear()
+	if main.solo_controller != null: main.solo_controller.redeploy_stays.clear()
 
 
 ## True = the start stays closed. `slot` is this machine's player online (-1 = both at one screen): the core lists the same
@@ -176,11 +177,13 @@ func _computer_turns(main: Node) -> void:
 		var moved: Array = main.solo_controller.redeployment_pass(pid, 1, _done())
 		if moved.is_empty():
 			_take(main, pid, "")
-			continue
-		var unit := moved[0]["unit"] as GameUnit
-		_take(main, pid, unit.unit_id)
-		main._log_rule_event(BattleLog.Category.MOVEMENT, "%s: %s is removed and deployed again (%.1f\" nearer a marker) — %s" % [CARD,
-			unit.get_name(), float(moved[0]["gain_in"]), OPRApiClient.rules_cite(RulesRegistry.system_of_unit(unit))], true)
+		else:
+			var unit := moved[0]["unit"] as GameUnit
+			_take(main, pid, unit.unit_id)
+			main._log_rule_event(BattleLog.Category.MOVEMENT, "%s: %s is removed and deployed again (%.1f\" nearer a marker) — %s" % [CARD,
+				unit.get_name(), float(moved[0]["gain_in"]), OPRApiClient.rules_cite(RulesRegistry.system_of_unit(unit))], true)
+		if not _turns.has(pid):   # its last word (a Pass, or its turns used up): nothing stays pending for a save to lose
+			while not main.solo_controller.redeploy_stays.is_empty(): main.solo_controller.record_decision(main.solo_controller.redeploy_stays.pop_front())
 
 
 ## The button that goes on: "Ready" in a room, "Start" (Start Game) at one screen or against the computer.
