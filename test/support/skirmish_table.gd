@@ -9,6 +9,7 @@ extends RefCounted
 
 const E2EBoot := preload("res://test/e2e/e2e_boot.gd")
 const ParityTable := preload("res://test/parity/parity_table.gd")
+const RollLog := preload("res://test/support/roll_log_facade.gd")
 const INCH := 0.0254
 
 ## The receive doors main connects in _ready ([signal of the manager, main's handler]) that the O seat rewires.
@@ -318,7 +319,7 @@ static func seed_every_throw(main_node: Node) -> void:
 	var tray: DiceTray = main_node.dice_roller_control
 	tray.roll_started.connect(func() -> void:
 		if tray._rolling:
-			tray.show_faces.call_deferred(range(tray.dice_count).map(func(_i: int) -> int: return main_node._tray_rng.randi_range(1, 6))))
+			RollLog.lay.call_deferred(main_node, range(tray.dice_count).map(func(_i: int) -> int: return main_node._tray_rng.randi_range(1, 6))))
 
 
 ## The table size the setup screen hands `main` (feet), for suites that boot the main scene without a SkirmishTable.

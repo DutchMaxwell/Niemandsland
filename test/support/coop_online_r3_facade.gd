@@ -89,6 +89,10 @@ static func toast_text(main: Node) -> String:
 	return str(main._solo_toast.text) if is_instance_valid(main._solo_toast) else ""
 
 
+static func toast_shown(main: Node) -> bool:
+	return is_instance_valid(main._solo_toast) and main._solo_toast.visible
+
+
 static func clear_toast(main: Node) -> void:
 	if is_instance_valid(main._solo_toast):
 		main._solo_toast.text = ""

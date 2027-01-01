@@ -465,6 +465,6 @@ func test_manual_rules_leave_the_hand_free() -> void:
 	await _table("H")
 	t.main.opr_army_manager.rules_automation = RulesAutomation.Level.MANUAL
 	SoloHarness.instant(t.main, false)
-	(t.main.dice_roller_control as DiceTray).roll()
+	t.main.roll_button.pressed.emit()
 	await t.runner.simulate_frames(2)
 	_assert_open("Manual", _press.bind("minus_button"))

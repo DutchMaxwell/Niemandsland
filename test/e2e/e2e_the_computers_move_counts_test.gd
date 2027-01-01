@@ -92,7 +92,7 @@ func test_the_marks_go_over_the_wire_once(aboard: bool, gap: float, does: String
 	var sent := []
 	for frame: Dictionary in _t.net.wire:
 		if frame["p"] is Dictionary and str(frame["p"].get("m", "")) == "sync_unit_property" and str(frame["p"]["a"][1]) in ["moved_round", "act_moved_round"]:
-			sent.append("%s %s %s" % frame["p"]["a"])
+			sent.append("%s %s %s" % frame["p"]["a"].slice(0, 3))
 		if frame["p"] is Dictionary and str(frame["p"].get("m", "")) == "sync_unit_embark":   # who got out tells them with the exit
 			var marks: Dictionary = frame["p"]["a"][3]["marks"]
 			for id: String in marks:

@@ -19,6 +19,11 @@ func tray_hints() -> Array[String]:
 	]
 
 
+## How many dice of the throw on the tray are thrown again.
+static func thrown_again(main: Node) -> int:
+	return main._throw.get("count", 0)
+
+
 func import_list(army: OPRApiClient.OPRArmy, slot: int, quiet: bool) -> void:
 	await _main._on_opr_army_imported(army, slot, quiet)
 
