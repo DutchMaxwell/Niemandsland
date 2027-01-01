@@ -1383,7 +1383,7 @@ func test_a_guests_wound_in_the_closing_reply_owes_the_morale_before_the_wound(t
 		assert_bool(owe_i < wound_i).override_failure_message("the debt is sent before the wound:\n" + why).is_true()
 
 
-## nml-yffw.572: starts the human cast without awaiting it here; `done[0]` turns true when the cast has ended.
+## Starts the human cast without awaiting it here; `done[0]` turns true when the cast has ended.
 func _cast_in_background(seer: GameUnit, foe: GameUnit, done: Array) -> void:
 	await SoloHarness.cast(_main, seer, PSYCHIC_BLAST, [foe])
 	done[0] = true
@@ -1443,9 +1443,9 @@ func _load_replacement_table(units: Array) -> void:
 		_main.opr_army_manager.game_units.erase((u as GameUnit).unit_id)
 
 
-## nml-yffw.572: a table loaded while the human spell's announcement is being shown (stage off, fast pace). Nothing of that
+## A table loaded while the human spell's announcement is being shown (stage off, fast pace). Nothing of that
 ## spell may reach the new table: no cast die asked, no spell toast, and its rings and line leave with the load.
-## RED on f37a421c4f: the hold ends on the new table, the cast die is rolled there, the announce toast stays up to 6 s and the
+## Without the cure the hold ends on the new table, the cast die is rolled there, the announce toast stays up to 6 s and the
 ## rings + line stay in `_solo_live_announce_human` until the next human announce.
 func test_a_table_loaded_during_the_cast_announce_hold_leaves_no_die_no_toast_and_no_rings(timeout := 120000) -> void:
 	SoloHarness.instant(_main, false)   # the pace holds run (fast scale): the stage is off, as on the table
@@ -1508,9 +1508,9 @@ func test_a_table_loaded_during_the_cast_announce_hold_leaves_no_die_no_toast_an
 	)
 
 
-## nml-yffw.572: a table loaded while the human damage spell's loss toast is being held (stage off, fast pace). The old spell
+## A table loaded while the human damage spell's loss toast is being held (stage off, fast pace). The old spell
 ## must not show its next toast ("resolves") on the new table and its rings + line leave with the load.
-## RED on f37a421c4f: after the hold `_cast_finish` still shows "Seer resolves Psychic Blast" on the replacement table.
+## Without the cure, after the hold `_cast_finish` still shows "Seer resolves Psychic Blast" on the replacement table.
 func test_a_table_loaded_during_the_loss_toast_hold_leaves_no_resolves_toast_on_the_new_table(timeout := 120000) -> void:
 	SoloHarness.instant(_main, false)
 	var seer := _unit(SEER, RIFLE)
@@ -1548,11 +1548,11 @@ func test_a_table_loaded_during_the_loss_toast_hold_leaves_no_resolves_toast_on_
 	)
 
 
-## nml-yffw.572 round two: the human cast's Cast card is paused, the table is cleared through the HUD's own Clear Table, the
+## The human cast's Cast card is paused, the table is cleared through the HUD's own Clear Table, the
 ## same unit id casts again on the new table and a new notice is shown; then the old card is advanced. Nothing of the old
 ## cast stays at the clear (rings, line, toast, card) and its late return hides neither the new notice nor the new cast's
 ## casting flag.
-## RED on 3383811694: the clear leaves the rings, line, toast and paused card; advancing the old card force-hides the new
+## Without the cure the clear leaves the rings, line, toast and paused card; advancing the old card force-hides the new
 ## notice and the old cast's return clears the new cast's casting flag.
 func test_a_paused_cast_card_cleared_then_advanced_leaves_a_new_notice_and_the_new_casts_flag(timeout := 120000) -> void:
 	SoloHarness.instant(_main, false)
@@ -1636,9 +1636,9 @@ func test_a_paused_cast_card_cleared_then_advanced_leaves_a_new_notice_and_the_n
 	)
 
 
-## nml-yffw.572 round three (a): a paused Cast card, Combat Stage switched off, Clear Table: the old card goes and its wait
+## A paused Cast card, Combat Stage switched off, Clear Table: the old card goes and its wait
 ## ends, whatever the setting says now.
-## RED on a18fd323ff: `_solo_stage_abort` only aborts while the stage is active, so the paused card stays and its wait survives.
+## Without the cure `_solo_stage_abort` only aborts while the stage is active, so the paused card stays and its wait survives.
 func test_a_paused_cast_card_goes_at_the_clear_even_with_the_stage_switched_off(timeout := 120000) -> void:
 	SoloHarness.instant(_main, false)
 	_main.combat_stage.force_for_tests = true
@@ -1682,9 +1682,9 @@ func test_a_paused_cast_card_goes_at_the_clear_even_with_the_stage_switched_off(
 	await get_tree().process_frame
 
 
-## nml-yffw.572 round three (b): the old cast's wait is ended by the clear, a new cast starts in the same frame and its Cast
+## The old cast's wait is ended by the clear, a new cast starts in the same frame and its Cast
 ## card is held; the old return comes late: the new card stays, still collects its lines and is not faded.
-## RED on a18fd323ff: the new phase overwrites the abort's advance bit, so the old wait survives the clear and its late return
+## Without the cure the new phase overwrites the abort's advance bit, so the old wait survives the clear and its late return
 ## ends the new card.
 func test_a_late_return_of_the_cleared_cast_leaves_the_new_card_and_its_lines(timeout := 120000) -> void:
 	SoloHarness.instant(_main, false)
@@ -1756,9 +1756,9 @@ func test_a_late_return_of_the_cleared_cast_leaves_the_new_card_and_its_lines(ti
 	)
 
 
-## nml-yffw.572 round three (b) through a real file load: a paused Cast card, Combat Stage switched off, the table loaded
+## Through a real file load: a paused Cast card, Combat Stage switched off, the table loaded
 ## from a save: the old card goes and its wait ends; the loaded table's cast holds its own card and collects its lines.
-## RED on a18fd323ff: the abort is skipped while the stage is off, so the paused card stays through the load and its wait
+## Without the cure the abort is skipped while the stage is off, so the paused card stays through the load and its wait
 ## survives.
 func test_a_real_file_load_with_the_stage_switched_off_ends_the_paused_cast_card(timeout := 120000) -> void:
 	SoloHarness.instant(_main, false)
@@ -1841,9 +1841,9 @@ func test_a_real_file_load_with_the_stage_switched_off_ends_the_paused_cast_card
 	)
 
 
-## nml-yffw.572 round four (a), the reader's ordinary cast: a Cast card up, Combat Stage switched off, the card advanced and
+## An ordinary cast: a Cast card up, Combat Stage switched off, the card advanced and
 ## the cast die failed; the stage switched back on during the failure message: the old card goes and collecting stops.
-## RED on 2a41a8c8e8: the inert Cast roll phase returns 0 and overwrites the cast's stage number, so its own end is refused
+## Without the cure the inert Cast roll phase returns 0 and overwrites the cast's stage number, so its own end is refused
 ## and the card stays on screen.
 func test_a_failed_cast_with_the_stage_switched_off_and_on_again_goes_and_stops_collecting(timeout := 120000) -> void:
 	SoloHarness.instant(_main, false)
@@ -1895,10 +1895,10 @@ func test_a_failed_cast_with_the_stage_switched_off_and_on_again_goes_and_stops_
 	_main.combat_stage.force_for_tests = false
 
 
-## nml-yffw.572 round four (b): the old cast's card is held, the table is cleared and a new cast starts in the same frame; the
+## The old cast's card is held, the table is cleared and a new cast starts in the same frame; the
 ## new card is held, then paused and advanced in the SAME frame: the old wait is over too, and the new cast finishes once
 ## the pause is lifted.
-## RED on 2a41a8c8e8: the skip writes the new card's number into the one release number, so the old wait (an older number,
+## Without the cure the skip writes the new card's number into the one release number, so the old wait (an older number,
 ## behind the pause) stays held.
 func test_a_paused_and_advanced_new_card_also_ends_the_cleared_cast(timeout := 120000) -> void:
 	SoloHarness.instant(_main, false)
@@ -1955,9 +1955,9 @@ func test_a_paused_and_advanced_new_card_also_ends_the_cleared_cast(timeout := 1
 	)
 
 
-## nml-yffw.572 round four: a cast that never had a phase card (no lines collected) still closes the stage's collection when
+## A cast that never had a phase card (no lines collected) still closes the stage's collection when
 ## its own end comes, whatever the setting says by then.
-## RED on a18fd323ff and 2a41a8c8e8: the end is skipped while the stage is switched off, so collecting stays on.
+## Without the cure the end is skipped while the stage is switched off, so collecting stays on.
 func test_a_cast_with_no_lines_stops_collecting_at_its_end_with_the_stage_off(timeout := 120000) -> void:
 	SoloHarness.instant(_main, false)
 	_main.combat_stage.force_for_tests = true

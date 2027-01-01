@@ -164,9 +164,9 @@ func test_lesson_results_keep_a_moved_position_until_return_to_regular_play() ->
 		get_viewport().get_visible_rect().get_center().x, 1.0)
 
 
-## nml-yffw.572 round four: a second fade must stop the first. A fades, B ends while the stage is
+## A second fade must stop the first. A fades, B ends while the stage is
 ## switched off, C begins and is paused: C's card stays (visible, opaque) where A's old fade would
-## hide it. RED on 768ac424e6: activation_end starts a second tween without killing the first and
+## hide it. Without the cure activation_end starts a second tween without killing the first and
 ## _render kills only the tracked one, so A's old fade hides C's paused card.
 func test_a_second_fade_stops_the_first_and_a_paused_card_stays() -> void:
 	var st := _stage(0.0)   # fade: 1.0 s beat, then 0.5 s out

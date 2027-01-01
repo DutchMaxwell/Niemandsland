@@ -1,5 +1,5 @@
 extends RefCounted
-## Test facade for the cast show on the table (nml-yffw.572): the human cast's live announce nodes, the action toast and the
+## Test facade for the cast show on the table: the human cast's live announce nodes, the action toast and the
 ## dice tray's last result, read without direct accesses to main.gd privates from the suites.
 
 

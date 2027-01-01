@@ -1279,9 +1279,9 @@ func _until(cond: Callable, seconds := 20.0) -> void:
 		waited += 0.01
 
 
-## nml-yffw.572 round two: two casters in one cast-only call; the table is replaced while the first caster's Effect card is
+## Two casters in one cast-only call; the table is replaced while the first caster's Effect card is
 ## paused. The hand-over opens no next caster's stage on the new table and writes no "held" line there.
-## RED on 3383811694: the hand-over opens "begin Shaman casts Rot Wave" on the replaced table.
+## Without the cure the hand-over opens "begin Shaman casts Rot Wave" on the replaced table.
 func test_a_table_replaced_during_the_first_casters_finish_opens_no_next_stage(timeout := 300000) -> void:
 	var seed := _seed_where([func(f: int) -> bool: return f >= 4,
 		func(f: int) -> bool: return f < 4, func(f: int) -> bool: return f >= 4, func(f: int) -> bool: return f >= 4,
@@ -1344,7 +1344,7 @@ func test_a_table_replaced_during_the_first_casters_finish_opens_no_next_stage(t
 	assert_array(held).override_failure_message("the cast-only call wrote a 'held' line on the replaced table: %s" % str(after)).is_empty()
 
 
-## nml-yffw.572 round three (c): the first die has not fallen yet when the table is replaced (the first caster's "Cast" card
+## The first die has not fallen yet when the table is replaced (the first caster's "Cast" card
 ## is paused): the cast-only call ends, no die is rolled and the battle log gets no "held" line on the new table.
 func test_a_table_replaced_before_the_first_die_writes_no_held_line(timeout := 300000) -> void:
 	var seed := _seed_where([func(f: int) -> bool: return f >= 4,
