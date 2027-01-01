@@ -60,7 +60,7 @@ func test_the_loading_picture_holds_until_the_table_is_ready() -> void:
 	if gate != null:   # not revealed yet (the battlemap may already be cached on this machine)
 		assert_bool(is_instance_valid(overlay) and overlay._content.modulate.a >= 0.99) \
 			.override_failure_message("the loading picture left before the table was ready").is_true()
-		main.table.battlemap_settled.emit(main.table.biome, true)
+		main.table._settle(true)   # the gate asks the table, a signal alone opens nothing
 	await runner.simulate_frames(10, 100)
 	assert_bool(is_instance_valid(overlay)).override_failure_message("the loading picture never left").is_false()
 
