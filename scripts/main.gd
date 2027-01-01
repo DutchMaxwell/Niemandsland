@@ -12812,6 +12812,15 @@ func _solo_validate_target(attacker: GameUnit, target: GameUnit, melee: bool, pi
 	return _solo_target_refusal(attacker, target, CoreActivation.shoot_verdict(self, attacker, target))
 
 
+## `distance > range` print text with one decimal, or two when one decimal would print the same number as the range.
+static func _solo_reach_over_text(distance_in: float, range_in: float, edge_to_edge: bool = false) -> String:
+	var range_int := int(round(range_in))
+	var dist := "%.1f" % distance_in
+	if is_equal_approx(float(dist), float(range_int)):
+		dist = "%.2f" % distance_in
+	return "%s\"%s> %d\"" % [dist, " edge to edge " if edge_to_edge else " ", range_int]
+
+
 ## Shoot-target DOOR, refusal text only: "" when the core's verdict lets a weapon roll; else WHY, from the core's record
 ## (the reach after the target's cuts and their names, a lost Indirect waiver) plus the table's own measure (B11: the
 ## base-edge gap the ruler shows) and the LOS blocker (#205). A verdict without a record (no session) says its reason.
@@ -12835,8 +12844,8 @@ func _solo_target_refusal(attacker: GameUnit, target: GameUnit, v: Dictionary) -
 						near = gd
 				var cut := str(near.get("cut", ""))
 				if near.get("distance_in") != null and near.get("range_in") != null:
-					return "out of range (%.1f\" edge to edge > %d\"%s)" % [
-						float(near["distance_in"]), int(round(float(near["range_in"]))), (", " + cut) if cut != "" else ""]
+					return "out of range (%s%s)" % [
+						_solo_reach_over_text(float(near["distance_in"]), float(near["range_in"]), true), (", " + cut) if cut != "" else ""]
 				return "out of range (%s)" % cut if cut != "" else "out of range"
 			if why == "Limited: used up":
 				var spent: Array = guns.map(func(g: Dictionary) -> String: return str(g.get("weapon", "")))
@@ -12867,7 +12876,7 @@ func _solo_target_refusal(attacker: GameUnit, target: GameUnit, v: Dictionary) -
 			if why == "out of range":
 				var details: Array = []
 				if g.get("distance_in") != null and g.get("range_in") != null:
-					details.append("%.1f\" > %d\"" % [float(g["distance_in"]), int(round(float(g["range_in"])))])
+					details.append(_solo_reach_over_text(float(g["distance_in"]), float(g["range_in"])))
 				var cut := str(g.get("cut", ""))
 				if cut != "": details.append(cut)
 				return "%s is out of range%s" % [w, (" (" + ", ".join(PackedStringArray(details)) + ")") if not details.is_empty() else ""]
