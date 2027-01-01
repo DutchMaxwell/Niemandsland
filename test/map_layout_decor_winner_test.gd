@@ -1,5 +1,5 @@
 extends GdUnitTestSuite
-## S32: decoration derived from a map piece comes only from the piece that wins the cell for the rules
+## Decoration derived from a map piece comes only from the piece that wins the cell for the rules
 ## (the last placed_pieces entry covering it; a piece beats a painted free_cells cell). Two derived
 ## wall segments at the same geometric place become one. Source pieces stay untouched, so Undo brings
 ## the earlier piece's decoration and walls back.

@@ -232,7 +232,7 @@ func test_a_loaded_maps_objects_survive_a_save_and_load_with_the_model() -> void
 	assert_bool(second.placed_objects.size() > 1).is_true()
 
 
-## S32 round four: a loaded container whose two cells lie on both sides of a piece edge follows the
+## A loaded container whose two cells lie on both sides of a piece edge follows the
 ## piece: placing over its second cell takes it, Undo brings it back, Redo takes it again, and
 ## deleting the piece brings it back.
 func test_a_loaded_container_across_a_piece_edge_goes_and_returns() -> void:
@@ -256,7 +256,7 @@ func test_a_loaded_container_across_a_piece_edge_goes_and_returns() -> void:
 		"removing the piece did not bring the loaded container back").is_equal(1)
 
 
-## S32: a battle saved before the winner rule keeps the walls and objects it was saved with, not the
+## A battle saved before the winner rule keeps the walls and objects it was saved with, not the
 ## newly derived ones. The old save has both the source model and the flattened arrays; the model is
 ## restored editable, but the running battle keeps the flattened walls (including those of a piece
 ## whose cell a later piece won) on the editor and on the 3D overlay the rules read.

@@ -304,7 +304,7 @@ func test_a_container_goes_with_its_second_cell() -> void:
 	assert_int(_objects("container").size()).is_equal(3)
 
 
-## S32 round four reader blocker: after save and reload, a visible piece object equal to the loaded
+## After save and reload, a visible piece object equal to the loaded
 ## container it replaced must not be taken for it; painting under the piece keeps its box.
 func test_a_piece_object_equal_to_a_loaded_container_survives_a_stroke() -> void:
 	await _load(BOARD)
@@ -326,7 +326,7 @@ func test_a_piece_object_equal_to_a_loaded_container_survives_a_stroke() -> void
 		"painting under the piece took its container").is_equal(before)
 
 
-## S32 round four: a loaded container stands on its anchor and its second cell. A piece covering the
+## A loaded container stands on its anchor and its second cell. A piece covering the
 ## second cell takes it at once; a stroke elsewhere leaves it gone; Undo restores each step.
 func test_a_piece_on_a_loaded_containers_second_cell_takes_it() -> void:
 	await _load(BOARD)
