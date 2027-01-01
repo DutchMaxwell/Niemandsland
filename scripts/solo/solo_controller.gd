@@ -832,12 +832,12 @@ func eligible_ai_units() -> Array:
 	return eligible_units_for(ai_slot)
 
 
-## Eligible (alive, not-yet-activated) units of any player slot — the round-over check reads both sides.
-func eligible_units_for(slot: int) -> Array:
+## Eligible (alive, not-yet-activated) units of any player slot — the round-over check reads both sides. `allies`: of its whole side.
+func eligible_units_for(slot: int, allies := false) -> Array:
 	var out: Array = []
 	if army_manager == null:
 		return out
-	var units := army_manager.get_game_units_for_player(slot)
+	var units: Array = _side_units(slot) if allies else army_manager.get_game_units_for_player(slot)
 	var batch := CoreActivation.activation_pool(army_manager, units)
 	if batch.ok:
 		return Array(batch.ids).map(army_manager.get_game_unit_by_id)
@@ -1066,7 +1066,7 @@ func coordinate_candidates(bearer: GameUnit) -> Array:
 	if bearer == null or army_manager == null:
 		return []
 	var slot := int(bearer.unit_properties.get("player_id", 0))
-	var pool := eligible_units_for(slot).filter(func(u: GameUnit) -> bool:
+	var pool := eligible_units_for(slot, true).filter(func(u: GameUnit) -> bool:   # the turn is the side's: an ally's unit is a friend too
 		var host := u.get_attached_to() as GameUnit
 		return not off_field(u) and (host == null or not unit_in_reserve(host)))
 	var gaps := PackedFloat64Array()
@@ -1109,7 +1109,7 @@ func coordinate_candidate(bearer: GameUnit, cands: Array = coordinate_candidates
 
 ## Reserve the chosen receiver from the original offer. A forced AI pick bypasses the
 ## section draw and consumes no RNG. A human holds the reply until the receiver acts.
-func coordinate_hand_off(offered: Array, unit: GameUnit, ai: bool) -> Dictionary:
+func coordinate_hand_off(bearer: GameUnit, offered: Array, unit: GameUnit, ai: bool) -> Dictionary:
 	var ids := PackedInt64Array()
 	for candidate: GameUnit in offered:
 		ids.append(candidate.get_instance_id())
@@ -1120,10 +1120,14 @@ func coordinate_hand_off(offered: Array, unit: GameUnit, ai: bool) -> Dictionary
 	if reservation.hold != 0:
 		reservation.hold = taker.get_instance_id()
 	if reservation.via_coordinate:
-		if ai or (is_ai_seat.is_valid() and is_ai_seat.call(ai_slot)):
+		# Two human opponents send the pick to the host for validation. Against the computer the host alone tells the others: a guest's
+		# word on the pick the host has just agreed to could come after Next Round, and nobody would take that mark away.
+		var guest: bool = network_manager != null and network_manager.follows_a_host()
+		if not guest and (ai or (is_ai_seat.is_valid() and is_ai_seat.call(ai_slot))):
+			_sync_unit_latch(taker, "coordinate_bearer", bearer.unit_id)   # ahead of the mark: no save holds a mark without it
 			_sync_unit_latch(taker, "activated_via_coordinate", true)
 		else:
-			# Two human opponents send the pick to the host for validation.
+			taker.unit_properties["coordinate_bearer"] = bearer.unit_id
 			taker.mark_activated_via_coordinate()
 	if reservation.forced != 0:
 		_peeked_unit = instance_from_id(reservation.forced) as GameUnit
