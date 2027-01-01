@@ -11,6 +11,7 @@ var _static_meshes: Array[MeshInstance3D] = []
 var _original_visibility: Array[bool] = []
 var _visual: MeshInstance3D
 var _dead := false
+var _last_pose: Transform3D
 var _roster: Array
 var _slot: int
 var _elapsed := 0.0
@@ -152,6 +153,7 @@ func _preset_changed(_preset: String) -> void:
 
 # The first member owns the clock. Swap the last into any vacated slot on exit.
 func _enter_tree() -> void:
+	_last_pose = global_transform
 	var viewport := get_viewport()
 	_roster = viewport.get_meta(&"_bone_idles", [])
 	if _roster.is_empty():
@@ -181,14 +183,30 @@ func _process(delta: float) -> void:
 			idle.refresh()
 
 
+func _standing() -> bool:
+	# Solo walks and turns also change the world transform without a drag.
+	var moved := not global_transform.is_equal_approx(_last_pose)
+	_last_pose = global_transform
+	if moved or _dead or not is_visible_in_tree() or _visual == null:
+		return false
+	var table := get_parent()
+	while table != null and not table is ObjectManager:
+		table = table.get_parent()
+	if table != null:
+		var piece := get_parent()
+		while piece != table:
+			if (table as ObjectManager).piece_in_motion(piece):
+				return false
+			piece = piece.get_parent()
+	return true
+
+
 func refresh() -> void:
 	if not is_inside_tree() or _visual == null:
 		return
 	var camera := get_viewport().get_camera_3d()
 	var graphics := get_node_or_null("/root/GraphicsSettings")
-	if graphics == null:
-		return
-	var active := not _dead and camera != null and motion_allowed(
+	var active := _standing() and graphics != null and camera != null and motion_allowed(
 		int(graphics.get("current_preset")), bool(graphics.get("idle_motion")), bool(graphics.get("reduce_motion")))
 	if active:
 		active = camera.global_position.distance_squared_to(global_position) <= MAX_DISTANCE * MAX_DISTANCE
