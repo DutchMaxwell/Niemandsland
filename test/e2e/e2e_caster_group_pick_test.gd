@@ -1159,3 +1159,20 @@ func test_the_card_carries_the_caster_line_and_its_buttons() -> void:
 	assert_bool(CasterGroupPick.picking == null).override_failure_message(
 		"the table's input hook lets Esc cancel the pick").is_true()
 	assert_bool(_t.main.solo_owns_mouse()).is_false()
+
+
+## A new table starts with no open pick: the pick state is a static and outlives its table.
+func test_a_new_table_empties_the_open_pick() -> void:
+	_t = await SkirmishTable.boot(self, "H")
+	_t.need_epoch(EPOCH)
+	var group := _cult()
+	await _deploy()
+	_t.teardown()
+	_t = null
+	CasterGroupPick.picking = group
+	CasterGroupPick.preview_model = 1
+	_t = await SkirmishTable.boot(self, "H")
+	assert_bool(CasterGroupPick.picking == null).override_failure_message(
+		"a new table starts with no open pick").is_true()
+	assert_int(CasterGroupPick.preview_model).override_failure_message(
+		"a new table starts with no preview model").is_equal(-1)

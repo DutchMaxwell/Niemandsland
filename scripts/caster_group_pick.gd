@@ -197,6 +197,14 @@ static func finish(main) -> void:
 	_refresh(main)
 
 
+## Empties the open pick and its preview rings without touching any card: the static outlives its table, so every
+## new table starts with no pick.
+static func reset() -> void:
+	_clear_rings()
+	picking = null
+	preview_model = -1
+
+
 ## Whether `unit` may still be confirmed as the open pick on this table: the unit is the one in game_units under
 ## its id, still selected, the table is not read-only or paused, and `refusal` names no reason.
 static func _still_valid(main, unit: GameUnit) -> bool:
