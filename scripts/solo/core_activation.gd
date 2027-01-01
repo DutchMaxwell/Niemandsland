@@ -4315,13 +4315,14 @@ static func _taken_off(main, m: ModelInstance, lm: Dictionary, done: Dictionary)
 
 
 ## Members who are set down each for himself (`who`, `TeleportLanding.space`): the middle of each where the core has stood it, for his mark and
-## the record. Not reckoned from the plan: whoever fell to Dangerous ground before the landing has moved the middle of his unit since.
+## the record. Not reckoned from the plan: whoever fell to Dangerous ground before the landing has moved the middle of his unit since. Read once:
+## the rows carry no step, and every other move of an activation that could stand the first member on the chosen spot comes after the jump.
 static func _note_ends(rows: Array, done: Dictionary) -> void:
 	var ends := {}
 	for row: Dictionary in rows:
 		var at := MoveIntent.anchor_of(row.get("moved_to", []))
 		ends[row["unit"]] = Vector2(at.x, at.z)
-	if not ends.is_empty() and ends.keys() == done["who"] and ends.values()[0].distance_to(done.get("teleport_to", Vector2.INF)) < 0.001:
+	if not ends.is_empty() and done["ends"].is_empty() and ends.keys() == done["who"] and ends.values()[0].distance_to(done.get("teleport_to", Vector2.INF)) < 0.001:
 		done["ends"] = ends
 
 
