@@ -1197,10 +1197,8 @@ func _update_derived_for_cells(affected: Dictionary) -> void:
 		for side in range(4):
 			places[_wall_place_key({"edge_cell": cell, "edge_side": side})] = true
 	var kept_walls: Array = wall_segments.filter(func(w: Dictionary) -> bool: return not places.has(_wall_place_key(w)))
-	var kept_objects: Array = placed_objects.filter(func(o: Dictionary) -> bool: return not _object_touched(o, affected))
 	_rebuild_derived(false)
 	wall_segments.assign(kept_walls + wall_segments.filter(func(w: Dictionary) -> bool: return places.has(_wall_place_key(w))))
-	placed_objects.assign(kept_objects + placed_objects.filter(func(o: Dictionary) -> bool: return _object_touched(o, affected)))
 	_refresh_derived_view()
 
 
@@ -1227,11 +1225,6 @@ func _loaded_object_cells(obj: Dictionary) -> Array[Vector2i]:
 ## Whether the terrain under an object of the loaded map is still the loaded one, with no piece on it.
 func _loaded_object_stands(obj: Dictionary) -> bool:
 	return _loaded_object_cells(obj).all(func(cell: Vector2i) -> bool: return free_cells.get(cell) == loaded_map.cells.get(cell) and _piece_index_at_cell(cell) < 0)
-
-
-## Whether a saved object is touched by a change on `cells`: its anchor cell or any cell it stands on.
-func _object_touched(obj: Dictionary, cells: Variant) -> bool:
-	return _loaded_object_cells(obj).any(func(c: Vector2i) -> bool: return cells.has(c))
 
 
 ## Drops the painted cells, the free walls and what a load brought.

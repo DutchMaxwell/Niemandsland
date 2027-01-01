@@ -21462,6 +21462,18 @@ func _place_editor_markers_neutral(world_objectives: Array, restored_owners: Arr
 	terrain_overlay.update_objectives(world_objectives, owners)
 	_broadcast_objectives_list()
 
+## Keep the mission's per-marker metadata with the markers the map editor left, by position.
+func _sync_mission_markers_to_objectives(old_world: Array, new_world: Array) -> void:
+	if SoloController.mission_markers.is_empty():
+		return
+	var old_markers: Array = SoloController.mission_markers
+	var kept: Array = []
+	for pos: Variant in new_world:
+		var idx: int = terrain_overlay.objective_index_near(old_world, pos as Vector3)
+		kept.append(old_markers[idx] if idx >= 0 and idx < old_markers.size() else {})
+	if kept != old_markers:
+		SoloController.mission_markers = kept
+
 ## Handle objectives change from Map Tool
 func _on_objectives_changed(objectives: Array) -> void:
 	if not terrain_overlay or not terrain_overlay.has_method("update_objectives"): return
@@ -21469,6 +21481,7 @@ func _on_objectives_changed(objectives: Array) -> void:
 	var world_objectives: Array[Vector3] = []
 	if map_layout_editor and map_layout_editor.has_method("get_objectives_for_overlay"):
 		world_objectives = map_layout_editor.get_objectives_for_overlay()
+	_sync_mission_markers_to_objectives(old_world, world_objectives)
 	var restored: Variant = map_layout_editor.take_restored_objective_owners() if map_layout_editor != null and map_layout_editor.has_method("take_restored_objective_owners") else null
 	if not _is_guest_of_room() and map_layout_editor != null and map_layout_editor.visible and not _map_editor_opened_locked:
 		_place_editor_markers_neutral(world_objectives, restored if restored is Array else [])
