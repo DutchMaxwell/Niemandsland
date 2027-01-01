@@ -242,9 +242,54 @@ func test_only_nearest_standing_figures_move() -> void:
 			camera.position.x = 0.6
 			await _check_standing(figures, 48, 12)
 			camera.position.x = 0.0
+		if size == 13:
+			_check_border(figures, camera)
+		if size == 10:
+			# Remove the coordinator, then make the successor sample a zoom.
+			figures.pop_front().get_parent().get_parent().free()
+			camera.position.z = 2.0
+			await _check_standing(figures, 0, 0)
+			camera.position.z = 0.2
+			await _check_standing(figures, 0, 9)
 	GraphicsSettings.current_preset = preset
 	GraphicsSettings.idle_motion = enabled
 	GraphicsSettings.reduce_motion = reduced
+
+
+func _check_border(figures: Array[BoneTextureIdle], camera: Camera3D) -> void:
+	var first := figures[0]
+	var last := figures[12]
+	# Either side of the midpoint, just one figure challenges for the last place.
+	for x in [0.061, 0.059, 0.061]:
+		camera.position.x = x
+		first._choose()
+		assert_bool(first._selected).is_true()
+		assert_bool(last._visual.visible).is_false()
+	first._choose()
+	assert_bool(first._selected).is_false()
+	assert_bool(last._selected).is_true()
+	last._process(0.125)
+	assert_float(last._weight).is_equal_approx(0.5, 0.001)
+	camera.position.x = 0.0
+	first._choose()
+	first._choose()
+	last._process(0.0625)
+	assert_float(last._weight).is_equal_approx(0.25, 0.001)
+	assert_bool(last._visual.visible).is_true()
+	last._process(0.0625)
+	assert_bool(last._visual.visible).is_false()
+	assert_bool(last._static_meshes[0].visible).is_true()
+
+	# A turn outside the drag system still leaves the standing pool for this sample.
+	var body := first.get_parent().get_parent() as Node3D
+	body.rotate_y(0.1)
+	first._choose()
+	assert_bool(first._selected).is_false()
+	assert_bool(last._selected).is_true()
+	GraphicsSettings.reduce_motion = true
+	for figure in figures:
+		assert_bool(figure._visual.visible).is_false()
+	GraphicsSettings.reduce_motion = false
 
 
 # One joint in the rest pose. Both materials see exactly the same surface and light.

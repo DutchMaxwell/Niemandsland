@@ -204,12 +204,13 @@ func _standing() -> bool:
 	if moved or _dead or not is_visible_in_tree() or _visual == null:
 		return false
 	var table := get_parent()
-	while table != null and not table is ObjectManager:
+	# Standalone captures load this script before the table's autoloads exist.
+	while table != null and not table.has_method("piece_in_motion"):
 		table = table.get_parent()
 	if table != null:
 		var piece := get_parent()
 		while piece != table:
-			if (table as ObjectManager).piece_in_motion(piece):
+			if table.piece_in_motion(piece):
 				return false
 			piece = piece.get_parent()
 	return true
