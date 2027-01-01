@@ -10,6 +10,9 @@ const OLD := "old"
 const MARK := "made by an update of Niemandsland.txt"
 const SPARE_BYTES := 50 * 1024 * 1024
 
+## The try this game's start has looked at. When it is still open, another start would not help.
+static var _looked_at := ""
+
 ## Why nothing was exchanged, in words for the player.
 var why := ""
 
@@ -46,7 +49,8 @@ func _refusal(release: Dictionary) -> String:
 	if not UpdateRecord.take_lock():
 		return "another copy of the game is installing an update, or another program uses port %d" % UpdateRecord.lock_port
 	if not _record.state().is_empty():
-		return "an earlier update is not finished, close the game and start it once more first"
+		return "an earlier update is not finished, " + ("close the game and start it once more first" if _record.id != _looked_at else
+			"the game could not change or remove its folder %s" % _folder().get_file())
 	var need := SPARE_BYTES
 	for place: String in release:
 		if not _kind(place) in [0, _kind(release[place].from)]:
@@ -81,14 +85,17 @@ func stands(what: String) -> bool:
 	return not _places.is_empty() and _places.keys().all(func(place: String) -> bool: return _fits(place, _places[place][what]))
 
 
-## A whole version stands there, as far as anybody knows: no try is open or aside, or the old files are there, or the new ones and their game has answered.
+## A whole version stands there, as far as anybody knows: the new files and their game has answered; or no try is open or the old files are there, and
+## whatever was put aside has its old files there too.
 func is_whole() -> bool:
-	return (_record.state().is_empty() and _record.numbers(true).is_empty()) or stands(OLD) or (_record.state() == UpdateRecord.STARTED and stands(NEW))
+	return (_record.state() == UpdateRecord.STARTED and stands(NEW)) or ((_record.state().is_empty() or stands(OLD)) and _record.numbers(true).all(
+		func(number: String) -> bool: return InstallSwap.new(UpdateRecord.new(_record.home, number)).stands(OLD)))
 
 
 ## A later start of the game looks at every file of a try that nobody waits for any more; `version`: the one that starts. What the try has laid down
 ## goes only when a whole version stands. True: new and old files were mixed and the old ones have their names back, so this game has to start again.
 func look(version: String) -> bool:
+	_looked_at = _record.id
 	if stands(OLD) or not _kind(_folder()):
 		clean()
 	elif stands(NEW) and (_record.state() == UpdateRecord.STARTED or version != _record.read().get("version")):

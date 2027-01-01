@@ -84,7 +84,7 @@ func after_test() -> void:
 
 func test_extract_writes_every_entry() -> void:
 	var u: SelfUpdater = auto_free(SelfUpdater.new())
-	var zip_path := _make_linux_zip()
+	var zip_path := _make_flat_zip("Linux")
 	var dest := TMP.path_join("extracted")
 	assert_bool(u._extract(zip_path, dest)).is_true()
 	assert_bool(FileAccess.file_exists(dest.path_join("Niemandsland.x86_64"))).is_true()
@@ -104,7 +104,7 @@ func test_extract_rejects_a_corrupt_zip() -> void:
 
 # A damaged entry was written as an empty file and installed.
 func test_extract_rejects_a_damaged_entry(entry: String, test_parameters := [["Niemandsland.x86_64"], ["Niemandsland.pck"]]) -> void:
-	var zip_path := _make_linux_zip()
+	var zip_path := _make_flat_zip("Linux")
 	var bytes := FileAccess.get_file_as_bytes(zip_path)
 	var at := _find(bytes, entry.to_utf8_buffer()) + entry.length()
 	bytes[at + 1] ^= 0xFF
@@ -226,7 +226,7 @@ func test_the_first_of_answer_and_giving_up_decides(answers_first: bool, test_pa
 
 
 # A new game of an earlier try was held up before its menu. The old files went back, a second try has laid its own, and that one is broken. Only
-# the game of the second try may answer for it. The same goes for a start by hand while the second try is waited for.
+# the game of the second try may answer for it. A game with the number from before that was started by hand does not answer either.
 func test_a_game_of_an_earlier_try_answers_for_nobody() -> void:
 	var exe := _install_mac("Niemandsland.app")
 	var first := _laid(exe)
@@ -239,7 +239,7 @@ func test_a_game_of_an_earlier_try_answers_for_nobody() -> void:
 	assert_bool(_comes_up(exe, "1.1", late)).is_false()
 	assert_str(second._record.state()).is_equal(UpdateRecord.OPEN)
 	var waits := _lock_of_another_program()
-	assert_bool(_comes_up(exe, "1.1", "")).is_true()
+	assert_bool(_comes_up(exe, "1.0", "")).is_true()
 	waits.stop()
 	assert_str(second._record.state()).is_equal(UpdateRecord.OPEN)
 	assert_dict(_mac_folder()).is_equal(laid)
@@ -251,13 +251,46 @@ func test_a_start_looks_once_and_not_while_another_copy_installs() -> void:
 	var record := UpdateRecord.new(exe)
 	assert_bool(record.begin("1.0", {exe: {"new": {"": "1"}, "old": {}}})).is_true()   # its folder is gone, so a look closes it
 	var other := _lock_of_another_program()
-	assert_bool(_comes_up(exe, "1.1", "")).is_true()
+	assert_bool(_comes_up(exe, "1.0", "")).is_true()
 	other.stop()
 	assert_str(record.state()).is_equal(UpdateRecord.OPEN)
-	assert_bool(SelfUpdater.menu_is_there(exe, "1.1", [])).is_true()   # the same game comes back to its menu
+	assert_bool(SelfUpdater.menu_is_there(exe, "1.0", [])).is_true()   # the same game comes back to its menu
 	assert_str(record.state()).is_equal(UpdateRecord.OPEN)
 	assert_bool(_starts_later(exe, "1.1")).is_true()
 	assert_str(record.state()).is_empty()
+
+
+# The game the update has started has answered, and the old one is about to end: a second one that was started by hand goes on beside it.
+func test_a_new_version_started_by_hand_goes_on_when_the_other_has_answered() -> void:
+	var exe := _install_mac("Niemandsland.app")
+	var swap := _laid(exe)
+	assert_bool(swap._record.change(UpdateRecord.STARTED)).is_true()
+	var other := _lock_of_another_program()
+	assert_bool(_comes_up(exe, "1.1", "")).is_true()
+	other.stop()
+	assert_str(swap._record.state()).is_equal(UpdateRecord.STARTED)
+
+
+# While the old game waits, only the new version over its own files answers by hand: not a copy that reads the record while it is being written, not one
+# that comes up before the names have changed, and not an old version that was started before.
+func test_a_start_by_hand_that_is_not_surely_the_new_version_does_not_answer(what: String, version: String, test_parameters := [
+		["nothing is written yet", "1.0"], ["half of it is written", "1.0"], ["the old files are still there", "1.1"], ["an old version", "1.0"]]) -> void:
+	var exe := _install_mac("Niemandsland.app")
+	var swap := _laid(exe)
+	var record: String = swap._record._path(UpdateRecord.OPEN)
+	var written := FileAccess.get_file_as_string(record)
+	if what == "nothing is written yet":
+		_write(record, "")
+	elif what == "half of it is written":
+		_write(record, written.left(60))
+	elif what == "the old files are still there":
+		assert_bool(swap.put_back()).is_true()
+	var before := _mac_folder()
+	var other := _lock_of_another_program()
+	assert_bool(_comes_up(exe, version, "")).is_true()
+	other.stop()
+	assert_str(swap._record.state()).is_equal(UpdateRecord.OPEN)
+	assert_dict(_mac_folder()).is_equal(before)
 
 
 # The game that waited is killed at any moment while names change, on the way there or on the way back. Then the player starts the game: every file is
@@ -303,6 +336,14 @@ func test_a_new_game_that_was_held_up_makes_no_mix_final(given_up: bool, test_pa
 			var texts := _flat_folder(true).values()
 			assert_array(texts).has_size(3)
 			assert_bool(texts.all(func(text: String) -> bool: return text == texts[0])).is_true()
+
+
+# The published packages hold the data file first. It tells the version, so it has to change last.
+func test_the_data_file_of_a_flat_release_comes_last() -> void:
+	var u: SelfUpdater = auto_free(SelfUpdater.new())
+	u._exe = _install_flat("Linux", "table", "table.pck")
+	u._unpacked = {"Niemandsland.pck": "", "libnml_core_godot.so": "", "LICENSE": "", "Niemandsland.x86_64": ""}
+	assert_str(u._flat_release("", "Niemandsland.x86_64", "libnml_core_godot.so").keys().back()).is_equal(u._exe.get_basename() + ".pck")
 
 
 # The lock is a port, and a port may bring up the question of a firewall: a game without an update opens none.
@@ -408,6 +449,34 @@ func test_after_a_try_was_put_aside_nothing_is_promised() -> void:
 	assert_bool(u.old_version_works).is_false()
 
 
+# The same, and the next update starts from these files: its way back leads to them, not to a version that is known to work.
+func test_the_way_back_to_files_nobody_has_answered_for_promises_nothing() -> void:
+	var exe := _install_mac("Niemandsland.app")
+	var swap := _laid(exe)
+	swap._record.change(UpdateRecord.BACK)
+	assert_bool(_starts_later(exe, "1.0")).is_true()
+	var before := _mac_folder("", false)
+	var u := _updater()
+	u.new_game = _starts_badly.bind("nothing started")
+	await _update(u, exe)
+	assert_str(str(u.reasons)).contains("could not be started")
+	assert_dict(_mac_folder("", false)).is_equal(before)
+	assert_bool(u.old_version_works).is_false()
+
+
+# A start has put the old files back, only the folder of the try could not be removed.
+func test_old_files_that_went_back_work_also_when_their_folder_stays() -> void:
+	var exe := _install_mac("Niemandsland.app")
+	var swap := _laid(exe)
+	swap._record.change(UpdateRecord.BACK)
+	assert_bool(swap.put_back()).is_true()
+	assert_bool(swap._record.change(UpdateRecord.KEPT, UpdateRecord.BACK)).is_true()
+	var u := _updater()
+	await _update(u, exe, {"Info.plist": null})
+	assert_array(u.reasons).has_size(1)
+	assert_bool(u.old_version_works).is_true()
+
+
 # The program is there, but is the version whole? New files nobody has answered for, or with one missing, are not said to work.
 func test_only_a_whole_mac_app_is_said_to_work(state: String, whole: bool, works: bool, test_parameters := [["started", true, true],
 		["started", false, false], ["open", true, false], ["open", false, false]]) -> void:
@@ -436,12 +505,158 @@ func test_the_notice_says_what_happened_and_what_to_do(old_works: bool, says: St
 
 # ===== helpers =====
 
+func _make_flat_zip(system: String, changed := {}) -> String:
+	var files := _new_game(system, SelfUpdater.FLAT[system].program, "Niemandsland.pck")
+	files.erase("mine.txt")
+	files.merge(changed, true)
+	DirAccess.make_dir_recursive_absolute(ProjectSettings.globalize_path(TMP))
+	var zip_path := TMP.path_join("rel.zip")
+	var packer := ZIPPacker.new()
+	packer.open(ProjectSettings.globalize_path(zip_path))
+	for file: String in files:
+		if files[file] != null:
+			packer.start_file(file); packer.write_file(files[file].to_utf8_buffer()); packer.close_file()
+	packer.close()
+	return zip_path
+
+
 ## Where `part` begins in `bytes`, -1 if nowhere.
 func _find(bytes: PackedByteArray, part: PackedByteArray) -> int:
 	for at in bytes.size() - part.size() + 1:
 		if bytes.slice(at, at + part.size()) == part:
 			return at
 	return -1
+
+
+# A file that was overwritten in place left a mix of two versions when the next one failed.
+func test_a_flat_game_that_cannot_be_copied_stays_whole(system: String, test_parameters := [["Linux"], ["Windows"]]) -> void:
+	var exe := _install_flat(system, SelfUpdater.FLAT[system].program, "Niemandsland.pck")
+	var before := _flat_folder()
+	var u := _updater()
+	u._exe = exe
+	assert_bool(u._extract(_make_flat_zip(system), TMP.path_join("extracted"))).is_true()
+	OS.execute("chmod", ["000", ProjectSettings.globalize_path(TMP.path_join("extracted/THIRD_PARTY.md"))])
+	await u._apply_flat(ProjectSettings.globalize_path(TMP.path_join("extracted")), system)
+	assert_dict(_flat_folder()).is_equal(before)
+	assert_array(u.reasons).has_size(1)
+	assert_array(u.started).is_empty()
+	assert_bool(u.old_version_works).is_true()
+
+
+func test_a_flat_release_takes_the_names_it_finds(system: String, program: String, data: String, test_parameters := [
+		["Linux", "Niemandsland.x86_64", "Niemandsland.pck"], ["Linux", "table", "table.pck"], ["Linux", "My table.bin", "My table.bin.pck"],
+		["Windows", "Niemandsland.exe", "Niemandsland.pck"], ["Windows", "My table.exe", "My table.pck"]]) -> void:
+	var exe := _install_flat(system, program, data)
+	var u := _updater()
+	u.start_limit_ms = 60_000
+	u.new_game = _answers.bind(exe)
+	await _update_flat(u, system, exe)
+	assert_array(u.reasons).is_empty()
+	assert_array(u.started).is_equal([[exe, ["--", "--after-update=" + UpdateRecord.new(exe).id]]])
+	assert_bool(u.ended).is_true()
+	assert_dict(_flat_folder()).is_equal(_new_game(system, program, data))
+	assert_bool(_starts_later(exe, "the new one")).is_true()
+	assert_dict(_flat_folder(true)).is_equal(_new_game(system, program, data))
+	assert_bool(FileAccess.get_unix_permissions(exe) & FileAccess.UNIX_EXECUTE_OWNER != 0).is_true()
+	assert_str(UpdateRecord.new(exe).state()).is_empty()
+
+
+# The suite runs on Linux, so the updater has to look for the Linux package by itself.
+func test_a_flat_release_is_looked_for_as_the_system_needs_it() -> void:
+	var exe := _install_flat("Linux", "table", "table.pck")
+	var u := _updater()
+	u.start_limit_ms = 60_000
+	u.new_game = _answers.bind(exe)
+	u._exe = exe
+	assert_bool(u._extract(_make_flat_zip("Linux"), TMP.path_join("extracted"))).is_true()
+	u._apply(ProjectSettings.globalize_path(TMP.path_join("extracted")))
+	for i in 600:
+		if u.ended or not u.reasons.is_empty():
+			break
+		await get_tree().create_timer(0.05).timeout
+	assert_array(u.reasons).is_empty()
+	assert_bool(u.ended).is_true()
+	assert_dict(_flat_folder()).is_equal(_new_game("Linux", "table", "table.pck"))
+
+
+# The program is running while its name changes, and it may be a new version that crashes: real processes here.
+func test_a_flat_game_gets_its_files_back_while_it_runs(new_game: String, test_parameters := [["false"], ["true"]]) -> void:
+	var exe := _install_flat("Linux", "Niemandsland.x86_64", "Niemandsland.pck")
+	OS.execute("cp", ["-L", "/usr/bin/bash", exe])   # a shell runs under any name, `sleep` does not on every system
+	OS.execute("chmod", ["+x", exe])
+	var before := FileAccess.get_sha256(exe)
+	var up := ProjectSettings.globalize_path(TMP.path_join("the old game runs"))
+	var pid := OS.create_process(exe, ["-c", "touch '%s'; for i in {1..60}; do sleep 1; done" % up])
+	for i in 100:
+		if FileAccess.file_exists(up):
+			break
+		await get_tree().create_timer(0.05).timeout
+	assert_bool(FileAccess.file_exists(up) and OS.is_process_running(pid)).override_failure_message("fixture: the old game does not run").is_true()
+	var u := _updater()
+	u.new_game = _stands_there_and_runs.bind(exe, new_game)
+	await _update_flat(u, "Linux", exe)
+	assert_bool(OS.is_process_running(pid)).is_true()
+	OS.kill(pid)
+	assert_array(u.reasons).has_size(1)
+	assert_str(FileAccess.get_sha256(exe)).is_equal(before)
+	assert_bool(u.old_version_works).is_true()
+
+
+# The game the update has started hangs, and the player starts the new version by hand. It has reached its menu: the old game ends, and no file goes
+# away under the game that is played.
+func test_a_new_version_started_by_hand_answers_over_flat_files_too(app: bool, test_parameters := [[true], [false]]) -> void:
+	var exe := _install_mac("Niemandsland.app") if app else _install_flat("Linux", "table", "table.pck")
+	var u := _updater()
+	u.start_limit_ms = 60_000
+	u.new_game = _hangs_and_another_is_started.bind(exe)
+	if app:
+		await _update(u, exe)
+	else:
+		await _update_flat(u, "Linux", exe)
+	assert_array(u.reasons).is_empty()
+	assert_bool(u.ended).is_true()
+	assert_str(UpdateRecord.new(SelfUpdater.place_of(exe)).state()).is_equal(UpdateRecord.STARTED)
+	assert_str(FileAccess.get_file_as_string(exe)).is_not_equal("old")
+
+
+# As on a Mac: what the player has unzipped over the waiting game is theirs.
+func test_a_flat_game_that_was_replaced_while_it_waited_stays(system: String, test_parameters := [["Linux"], ["Windows"]]) -> void:
+	var exe := _install_flat(system, SelfUpdater.FLAT[system].program, "Niemandsland.pck")
+	var u := _updater()
+	u.new_game = _is_replaced.bind(exe.get_base_dir().path_join("Niemandsland.pck"))
+	await _update_flat(u, system, exe)
+	assert_array(u.reasons).has_size(1)
+	assert_bool(u.old_version_works).is_false()
+	for later in 2:
+		assert_str(_flat_folder()["Niemandsland.pck"]).is_equal("third")
+		assert_str(_flat_folder()[exe.get_file()]).is_equal(SelfUpdater.FLAT[system].head + "new program")
+		assert_bool(_starts_later(exe, "another one")).is_true()
+
+
+# Nobody has seen yet whether Windows changes the name of a running program here. When it refuses one, no file may have moved.
+func test_a_refused_name_keeps_the_old_game(number: int, test_parameters := [[1], [2], [3], [4], [5], [6], [7]]) -> void:
+	var exe := _install_flat("Windows", "Niemandsland.exe", "Niemandsland.pck")
+	var before := _flat_folder()
+	var u := _updater()
+	u.refused_rename = number
+	await _update_flat(u, "Windows", exe)
+	assert_dict(_flat_folder()).is_equal(before)
+	assert_array(u.reasons).is_equal(["the new files could not take the place of the old ones"])
+	assert_array(u.started).is_empty()
+	assert_bool(u.ended).is_false()
+	assert_bool(u.old_version_works).is_true()
+
+
+func test_a_flat_release_that_is_not_whole_is_refused(system: String, file: String, text: Variant, says: String, test_parameters := [
+		["Linux", "Niemandsland.x86_64", null, "incomplete"], ["Linux", "Niemandsland.pck", null, "incomplete"],
+		["Linux", "libnml_core_godot.so", null, "incomplete"], ["Linux", "Niemandsland.pck", "", "damaged"],
+		["Linux", "Niemandsland.x86_64", "MZ and a text", "start on Linux"], ["Windows", "Niemandsland.exe", null, "incomplete"],
+		["Windows", "nml_core_godot.dll", null, "incomplete"], ["Windows", "Niemandsland.exe", "a text", "start on Windows"]]) -> void:
+	await _refused_flat(system, _install_flat(system, SelfUpdater.FLAT[system].program, "Niemandsland.pck"), {file: text}, says)
+
+
+func test_a_flat_game_without_its_data_file_is_refused(system: String, test_parameters := [["Linux"], ["Windows"]]) -> void:
+	await _refused_flat(system, _install_flat(system, SelfUpdater.FLAT[system].program, "Other.pck"), {}, "data file")
 
 
 # A program that Windows ends for a fault has an exit code below zero here.
@@ -469,6 +684,11 @@ func _is_replaced(data: String) -> int:
 	return OS.create_process("true", [])
 
 
+func _stands_there_and_runs(exe: String, program: String) -> int:
+	assert_str(FileAccess.get_file_as_string(exe)).is_equal(SelfUpdater.FLAT.Linux.head + "new program")
+	return OS.create_process(program, [])
+
+
 func _updater() -> Quiet:
 	var u: Quiet = auto_free(Quiet.new())
 	add_child(u)
@@ -482,6 +702,38 @@ func _update(u: Quiet, exe: String, changed := {}) -> void:
 		await u._apply_macos(ProjectSettings.globalize_path(TMP.path_join("extracted")))
 	else:
 		u._fail("the download is damaged")
+
+
+func _update_flat(u: Quiet, system: String, exe: String, changed := {}) -> void:
+	u._exe = exe
+	if u._extract(_make_flat_zip(system, changed), TMP.path_join("extracted")):
+		await u._apply_flat(ProjectSettings.globalize_path(TMP.path_join("extracted")), system)
+	else:
+		u._fail("the download is damaged")
+
+
+func _refused_flat(system: String, exe: String, changed: Dictionary, says: String) -> void:
+	var before := _flat_folder()
+	var u := _updater()
+	await _update_flat(u, system, exe, changed)
+	assert_dict(_flat_folder()).is_equal(before)
+	assert_array(u.reasons).has_size(1)
+	assert_str(str(u.reasons)).contains(says)
+	assert_array(u.started).is_empty()
+	assert_bool(u.old_version_works).is_true()
+
+
+func _install_flat(system: String, program: String, data: String) -> String:
+	var home := ProjectSettings.globalize_path(TMP.path_join("game"))
+	_write(home.path_join("mine.txt"), "mine")
+	for file: String in [program, data, SelfUpdater.FLAT[system].library]:
+		_write(home.path_join(file), "old")
+	return home.path_join(program)
+
+
+func _new_game(system: String, program: String, data: String) -> Dictionary:
+	return {program: SelfUpdater.FLAT[system].head + "new program", data: "new data", SelfUpdater.FLAT[system].library: "new core",
+		"THIRD_PARTY.md": "new text", "mine.txt": "mine"}
 
 
 ## `deep`: with everything below it, also what an update has laid down.
@@ -500,6 +752,13 @@ func _answers(exe: String) -> int:
 	return OS.create_process(OS.get_executable_path(), ["--headless", "--path", ProjectSettings.globalize_path("res://"), "-s",
 		"res://test/support/update_word_program.gd", "--", exe, "the new one", str(UpdateRecord.lock_port),
 		SelfUpdater.AFTER_UPDATE + UpdateRecord.new(SelfUpdater.place_of(exe)).id])
+
+
+## The one the update has started never gets to its menu, and another process comes up without any argument.
+func _hangs_and_another_is_started(exe: String) -> int:
+	OS.create_process(OS.get_executable_path(), ["--headless", "--path", ProjectSettings.globalize_path("res://"), "-s",
+		"res://test/support/update_word_program.gd", "--", exe, "the new one", str(UpdateRecord.lock_port)])
+	return OS.create_process("true", [])
 
 
 ## The first menu of another game from this place. `number`: of the try that has started it, empty for a start by hand.
@@ -645,82 +904,3 @@ func _write(path: String, text: String) -> void:
 	var fa := FileAccess.open(path, FileAccess.WRITE)
 	fa.store_string(text)
 	fa.close()
-
-
-func _make_linux_zip() -> String:
-	DirAccess.make_dir_recursive_absolute(ProjectSettings.globalize_path(TMP))
-	var zip_path := TMP.path_join("rel.zip")
-	var packer := ZIPPacker.new()
-	packer.open(ProjectSettings.globalize_path(zip_path))
-	packer.start_file("Niemandsland.x86_64"); packer.write_file("BINARY".to_utf8_buffer()); packer.close_file()
-	packer.start_file("Niemandsland.pck"); packer.write_file("new data".to_utf8_buffer()); packer.close_file()
-	packer.close()
-	return zip_path
-
-
-func test_copy_tree_replaces_install_files_including_the_binary() -> void:
-	var u: SelfUpdater = auto_free(SelfUpdater.new())
-	var src := ProjectSettings.globalize_path(TMP.path_join("src"))
-	var install := ProjectSettings.globalize_path(TMP.path_join("install"))
-	DirAccess.make_dir_recursive_absolute(src)
-	DirAccess.make_dir_recursive_absolute(install)
-	# Existing (old) install files — INCLUDING the binary — must be unlinked + replaced. In-place
-	# overwrite of a running binary fails with ETXTBSY on Linux; unlink-first is what makes the swap work.
-	_write(install.path_join("Niemandsland.pck"), "OLD")
-	_write(install.path_join("Niemandsland.x86_64"), "OLDBIN")
-	_write(src.path_join("Niemandsland.pck"), "NEW")
-	_write(src.path_join("Niemandsland.x86_64"), "BINARY")
-	assert_bool(u._copy_tree(src, install)).is_true()
-	assert_str(FileAccess.get_file_as_string(install.path_join("Niemandsland.pck"))).is_equal("NEW")
-	assert_str(FileAccess.get_file_as_string(install.path_join("Niemandsland.x86_64"))).is_equal("BINARY")
-
-
-# On a Mac the whole app was deleted before the new one was copied: a copy that failed left the player without a game.
-func test_a_failed_linux_copy_does_not_promise_the_old_version() -> void:
-	var release := ProjectSettings.globalize_path(TMP.path_join("release"))
-	_write(release.path_join("Niemandsland.pck"), "new")
-	OS.execute("chmod", ["000", release.path_join("Niemandsland.pck")])
-	var install := ProjectSettings.globalize_path(TMP.path_join("install"))
-	_write(install.path_join("Niemandsland.pck"), "old")
-	var u: Quiet = auto_free(Quiet.new())
-	u._apply_unix(release, install, install.path_join("Niemandsland.x86_64"))
-	assert_array(u.reasons).has_size(1)
-	assert_bool(u.old_version_works).is_false()
-
-
-# Release 0925: the Windows zip ships nml_core_godot.dll next to the .exe (the ONNX evaluator). A
-# helper that swaps only the .exe leaves the old DLL (or none) and the updated game silently falls
-# back to the decision-tree AI. The helper must install EVERY file of the release zip.
-func test_windows_helper_installs_every_file_including_the_extension_dll() -> void:
-	var script := SelfUpdater.windows_helper_script(_make_windows_extract(), WIN_EXE)
-	var dll_src := ProjectSettings.globalize_path(TMP.path_join("win/nml_core_godot.dll")).replace("/", "\\")
-	assert_str(script).contains("copy /Y \"%s\" \"C:\\Games\\Niemandsland\\nml_core_godot.dll\"" % dll_src)
-	assert_str(script).contains("\"C:\\Games\\Niemandsland\\Niemandsland.exe\"")
-
-
-# The .exe AND the .dll stay locked until the game process has really exited — a fixed ~2 s pause
-# races a slow shutdown. The helper waits for THIS process id to disappear.
-func test_windows_helper_waits_for_this_process_to_exit() -> void:
-	var script := SelfUpdater.windows_helper_script(_make_windows_extract(), WIN_EXE)
-	assert_str(script).contains("tasklist /FI \"PID eq %d\"" % OS.get_process_id())
-
-
-# A half-swapped install (new .exe, old .dll) is worse than no update: any failed copy restores
-# every file from its .bak, so the player relaunches the version they had.
-func test_windows_helper_rolls_back_every_file_on_a_failed_copy() -> void:
-	var script := SelfUpdater.windows_helper_script(_make_windows_extract(), WIN_EXE)
-	assert_str(script).contains("goto rollback")
-	assert_str(script).contains("copy /Y \"C:\\Games\\Niemandsland\\nml_core_godot.dll.bak\" \"C:\\Games\\Niemandsland\\nml_core_godot.dll\"")
-	assert_str(script).contains("copy /Y \"C:\\Games\\Niemandsland\\Niemandsland.exe.bak\" \"C:\\Games\\Niemandsland\\Niemandsland.exe\"")
-
-
-const WIN_EXE := "C:/Games/Niemandsland/Niemandsland.exe"
-
-
-## A staged Windows release as the updater extracts it: the .exe (embedded PCK) + the extension DLL.
-func _make_windows_extract() -> String:
-	var dir := ProjectSettings.globalize_path(TMP.path_join("win"))
-	DirAccess.make_dir_recursive_absolute(dir)
-	_write(dir.path_join("Niemandsland.exe"), "EXE")
-	_write(dir.path_join("nml_core_godot.dll"), "DLL")
-	return dir
