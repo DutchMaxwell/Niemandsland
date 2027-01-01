@@ -78,6 +78,7 @@ var _table_biome_presenter: TableBiomePresenter = null   # display only: the ref
 ## Set on NOTIFICATION_WM_CLOSE_REQUEST: pending startup/table work must not extend the
 ## closing frame.
 var _closing := false
+var _scene_leaving := false
 
 # Guard while applying a peer's mirrored cup composition, so mirroring it doesn't re-broadcast.
 var _is_mirroring_dice: bool = false
@@ -635,6 +636,7 @@ func _ready() -> void:
 	# Stamp the running version onto the HUD shortcuts label so it can never go stale — the version
 	# lives ONLY in application/config/version (single source of truth; see also startup_menu).
 	_apply_version_to_info_label()
+	add_child(PhotoView.new())
 
 	# Connect hamburger menu toggle
 	hamburger_button.pressed.connect(_on_hamburger_pressed)
@@ -1265,6 +1267,9 @@ func _run_solo_ai_turn() -> void:
 	# remainder and flips to PLAYING, and then the whole AI side runs at once against a human army that
 	# may still be standing on its tray.
 	if _deployment_gate_refuses_start():
+		return
+	if _coordinate_first() != "":
+		_solo_show_toast(_coordinate_first())
 		return
 	_solo_ensure_playing_phase()
 	if opr_army_manager == null or movement_range_controller == null:
@@ -2003,14 +2008,24 @@ func _cancel_table_coordinate(undone: GameUnit = null, otherwise := "round ended
 func _coordinate_blocks(unit: GameUnit) -> bool:
 	if unit == null:
 		return false
-	if _solo_target_mode.has("coordinate"):   # against the computer too: its reply comes after the choice
-		hotseat_log_refusal("Coordinate: choose a friendly unit or decline first")
-		return true
-	if _solo_engine_automatic() and _solo_coordinate_hold_active() and _solo_coordinate_hold_id != CoreActivation.acting(unit).get_instance_id():
-		var receiver := instance_from_id(_solo_coordinate_hold_id) as GameUnit
-		hotseat_log_refusal("Coordinate: %s activates next" % receiver.get_name())
-		return true
-	return false
+	var first := _coordinate_first()
+	if first == "" or not _solo_target_mode.has("coordinate") and (_solo_coordinate_hold_id == CoreActivation.acting(unit).get_instance_id() \
+			or _online_ai_room()):   # there the host judges the named unit: its player may have left
+		return false
+	hotseat_log_refusal(first)
+	return true
+
+
+## What comes before anything else that acts, the computer too: the player says who goes next, or that unit acts. "" = nothing.
+func _coordinate_first() -> String:
+	if _solo_target_mode.has("coordinate"):
+		return "Coordinate: choose a friendly unit or decline first"
+	var named := instance_from_id(_solo_coordinate_hold_id) as GameUnit if CoreActivation.applies(self) and _solo_coordinate_hold_active() else null
+	if named == null or _solo_is_ai_unit(named):   # Manual rules hold nobody, and the computer may have taken that seat since
+		return ""
+	var bearer := instance_from_id(_table_coordinate_bearer_id) as GameUnit   # nobody: an older file does not say who handed on
+	return "Coordinate: %s activates next%s" % [named.get_name(),
+			" (or \"Undo activation\" on %s)" % bearer.get_name() if bearer != null and _solo_i_own_unit(bearer) else ""]
 
 
 ## A guest sends one decision instead of a separate activation that would advance the turn.
@@ -2358,12 +2373,15 @@ func solo_begin_second_wind(unit: GameUnit) -> void:
 	await SecondWindPrompt.restart(self, unit)
 
 
-## Is an activation of the player open? Then the turn cannot go over: the core's sentence names the unit.
+## Is an activation open, the player's or a partner's? Then the turn cannot go over: the player reads whose. The computer would wait for the
+## partner's unit and begin under its hand-off (Coordinate), before the unit it names.
 func _solo_activation_open() -> bool:
 	var busy := CoreActivation.open_unit_name(self, null) if CoreActivation.applies(self) else ""
-	if busy == "":
+	var why := ActionReservation.who_plays(self) if _online_ai_room() and _turn_is_host() and not _solo_ai_busy else ""
+	if busy != "":
+		why = str(solo_controller._core_node_ready().check_begin(busy).get("reason", ""))
+	if why == "":
 		return false
-	var why := str(solo_controller._core_node_ready().check_begin(busy).get("reason", ""))
 	_log_rule_event(BattleLog.Category.GENERAL, why)
 	_show_toast(why)
 	return true
@@ -2487,7 +2505,7 @@ func _solo_pump(restart: GameUnit = null) -> void:
 	# Coordinate: the receiver activates IMMEDIATELY — the AI's owed reply waits behind it. The
 	# hold releases itself the moment the receiver has acted (or died / left the table), so an
 	# abandoned hand-off can never strand the alternation.
-	if _solo_coordinate_hold_active() or _solo_target_mode.has("coordinate"):   # its pick or its no comes back here
+	if _coordinate_first() != "":   # its pick, its no or its receiver's End comes back here
 		return
 	# #196 belt-and-braces at the ONE place AI turns run: a controller whose ai_slot a
 	# human peer occupies (survivor of a solo session that rolled into hosting) never acts.
@@ -3245,7 +3263,7 @@ func _solo_core_round_end() -> int:
 		var origin := str(u.unit_properties.get("origin", ""))
 		if origin in ["spawn", "split"]:
 			placed_by[u.unit_id] = origin.capitalize()
-	var words := {"labels": {1: _solo_player_label(1), 2: _solo_player_label(2)}, "placed_by": placed_by,
+	var words := {"labels": {1: _solo_side_label(1), 2: _solo_side_label(2)}, "placed_by": placed_by,
 		"cite": OPRApiClient.rules_cite(_solo_rules_system())}
 	var core: Object = null
 	var h := 0
@@ -3313,7 +3331,7 @@ func _solo_core_round_end() -> int:
 		if not hidden.has(i) and solo_controller != null:
 			solo_controller.record_decision({"kind": "seize", "unit": "objective %d" % (i + 1),
 				"rule": "Solo & Co-Op: a marker is held by the ONE side with non-Shaken models within 3\"",
-				"candidates": [], "chosen": ("neutral (contested)" if owner == 0 else _solo_player_label(owner)),
+				"candidates": [], "chosen": ("neutral (contested)" if owner == 0 else _solo_side_label(owner)),
 				"why": "round-end seize", "data": {"index": i, "owner": owner, "round": opr_army_manager.current_round}})
 		if network_manager != null:
 			network_manager.broadcast_objective_owner(i, owner)
@@ -3321,10 +3339,12 @@ func _solo_core_round_end() -> int:
 		SoloController.mission_vp.assign(r["vp"])
 		SoloController.mission_vp_memo = r["vp_memo"]
 	for line in r["lines"]:
+		var text := str(line["text"])
 		if str(line["rule"]) in ["mission_vp", "mission_destroy"]:
-			printerr("[MISSION] " + str(line["text"]))
+			text = TeamSides.in_words(text) if is_coop_table() else text   # the core writes these two with bare side numbers
+			printerr("[MISSION] " + text)
 		if battle_log != null:
-			battle_log.log_event(int(line["category"]), str(line["text"]), true)
+			battle_log.log_event(int(line["category"]), text, true)
 	for victim in trap_victims:
 		_solo_secret_trap_hits(victim)
 	_broadcast_coop_room_state()
@@ -3623,6 +3643,11 @@ func _solo_army_name(pid: int) -> String:
 func _solo_player_label(pid: int) -> String:
 	var army_name := _solo_army_name(pid)
 	return "P%d (%s)" % [pid, army_name] if not army_name.is_empty() else "P%d" % pid
+
+
+## The name of side 1 or 2 as the rules core counts them: on a co-op table a side is no seat, else it is the player of that seat.
+func _solo_side_label(side: int) -> String:
+	return TeamSides.word(side) if is_coop_table() else _solo_player_label(side)
 
 
 ## The plain human verdict for the finished mission — "Victory", "Defeat" or "Draw" — decided by the
@@ -6332,7 +6357,7 @@ func _solo_deploy_begin_side(ai_edge: Variant, loaded := false) -> void:   # loa
 	var owners: PackedInt64Array = setup["marker_owners"]
 	if owners.size() == 2 and SoloController.mission_markers.size() >= 2 and battle_log != null and not loaded:
 		_log_rule_event(BattleLog.Category.GENERAL, "%s: %s owns the first-edge marker; %s owns the second-edge marker" % [
-			MissionCatalog.display_name(_solo_mission_id), ("NACHTMAHR" if owners[0] == 2 else "your side") if is_coop_table() else ("P%d" % owners[0]), ("NACHTMAHR" if owners[1] == 2 else "your side") if is_coop_table() else ("P%d" % owners[1])], true)
+			MissionCatalog.display_name(_solo_mission_id), TeamSides.word(owners[0]) if is_coop_table() else ("P%d" % owners[0]), TeamSides.word(owners[1]) if is_coop_table() else ("P%d" % owners[1])], true)
 	_solo_rapid_round_one_done = false   # a fresh game owes its round-1 Rapid Ambush beat again
 	_solo_deploy_fsm["ai_neg_z"] = ai_neg_z   # D14.2: the phases' "own" zone follows the side actually chosen
 	_solo_deploy_fsm["ai_edge"] = edge
@@ -10017,13 +10042,14 @@ func _solo_stage_active() -> bool:
 	return combat_stage.active()
 
 
-func _solo_stage_begin(headline: String) -> void:
+func _solo_stage_begin(headline: String) -> int:
 	if _solo_stage_active():
 		# Lazy tap: battle_log and the stage mount in different setup passes — connect on
 		# first use, idempotent.
 		if battle_log != null and not battle_log.entry_added.is_connected(_solo_stage_collect):
 			battle_log.entry_added.connect(_solo_stage_collect)
-		combat_stage.activation_begin(headline)
+		return combat_stage.activation_begin(headline)
+	return 0 if combat_stage == null or _solo_batch else combat_stage.activation_begin(headline)
 
 
 ## Phase boundary: the stage holds (skippable, pausable); with the stage inert an optional
@@ -10035,9 +10061,16 @@ func _solo_stage_phase(title: String, fallback_pace: int = -1) -> void:
 		await _solo_pace_hold(fallback_pace)
 
 
-func _solo_stage_end() -> void:
-	if _solo_stage_active():
-		combat_stage.activation_end()
+func _solo_stage_end(run := -1) -> void:
+	_solo_stage_active()   # keeps batch, enabled and hold_s in step; the end does not depend on the answer
+	if combat_stage != null:
+		combat_stage.activation_end(run)
+
+
+## The table was replaced: the stage's wait ends here (a paused card too) and the card goes, whatever the setting says now.
+func _solo_stage_abort() -> void:
+	if combat_stage != null:
+		combat_stage.abort()
 
 
 ## The battle-log tap: every COMBAT line is a stage rule line (same stream as the floats).
@@ -11520,8 +11553,9 @@ func _run_player_intent(unit: GameUnit, verb: int, target: GameUnit, point: Vari
 	_print_rule_notes(report)
 	if battle_log != null:
 		CoreActivation.log_move_notes(self)
-		battle_log.log_event(BattleLog.Category.MOVEMENT, "Auto: %s %s (→ %s)" % [
-			unit.get_name(), AiDecision.action_name(verb), target.get_name() if target != null else "the marked point"], true)
+		if bool(report.get("moved", true)):
+			battle_log.log_event(BattleLog.Category.MOVEMENT, "Auto: %s %s (→ %s)" % [
+				unit.get_name(), AiDecision.action_name(verb), target.get_name() if target != null else "the marked point"], true)
 	var has_move: bool = not solo_controller.last_move_paths.is_empty()
 	if has_move:
 		await _solo_pace_attention()
@@ -16044,6 +16078,7 @@ func _on_end_battle_confirmed() -> void:
 ## before the next; queued twice, it also runs after the calls they defer. Until then no autosave:
 ## a guest who leaves is no guest any more, and the host's table would go into their own slots.
 func _change_to_main_menu(scene := "res://scenes/startup_menu.tscn") -> void:
+	_scene_leaving = true
 	if _autosave_controller != null:
 		_autosave_controller.set_lesson_paused(true)
 	await get_tree().process_frame
