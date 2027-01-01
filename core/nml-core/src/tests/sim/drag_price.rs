@@ -624,6 +624,13 @@ fn shape_08_earlier_trail_is_priced_by_the_epochs_rules() {
             &prior,
             5.0 * IN2M,
         );
+        if epoch == E247 {
+            near(ans.prior_in, 3.5, "shape 8 epoch 247 prior");
+            near(ans.prior_climb_in, 0.0, "shape 8 epoch 247 prior climb");
+        } else {
+            near(ans.prior_in, 5.5, "shape 8 epoch 248 prior");
+            near(ans.prior_climb_in, 2.0, "shape 8 epoch 248 prior climb");
+        }
         keeps.push((ans.keep_m / IN2M, ans.why, ans.used_in, ans.band_in));
     }
     near(keeps[0].0, 2.5, "shape 8 epoch 247 keep");
@@ -676,6 +683,8 @@ fn shape_09_difficult_cap_counts_total_travel_with_the_prior_legs() {
         near(ok.keep_m / IN2M, 3.0, &format!("shape 9 epoch {epoch} 3\" keep"));
         assert_eq!(ok.why, "", "shape 9 epoch {epoch}: 5 of 6 is legal");
         near(ok.used_in, 5.0, &format!("shape 9 used epoch {epoch}"));
+        near(ok.prior_in, 2.0, &format!("shape 9 prior epoch {epoch}"));
+        near(ok.prior_climb_in, 0.0, &format!("shape 9 prior climb epoch {epoch}"));
         near(ok.band_in, 6.0, &format!("shape 9 band epoch {epoch}"));
         assert!(!ok.dry, "shape 9 epoch {epoch}: one inch left");
         let cuts = ask(RUSH, [2.0, 0.0], &offsets, east(2.0, 5.0, 0.0));
@@ -1085,7 +1094,7 @@ fn an_invalid_ask_is_refused_without_being_dry() {
     let (st, statics) = loose(&[], E248);
     let a = DragAsk { mode: ADVANCE, path: east(0.0, 4.0, 0.0), ..Default::default() };
     let ans = drag_price(&statics, &st, 0, &Terrain::default(), seams(E248), &a, &[]);
-    assert_eq!((ans.why, ans.dry), ("other", false));
+    assert_eq!((ans.why, ans.dry, ans.invalid), ("other", false, true));
 }
 
 

@@ -381,8 +381,9 @@ func test_the_figure_that_climbs_holds_the_whole_hand(held: String, walked_in: f
 			"the climber" if node == climber else "the other", node.global_position.x / INCH, snaps]).is_equal_approx(4.0, 0.06)
 	assert_float(climber.global_position.y / INCH).is_equal_approx(2.0, 0.05)
 	assert_str(str(snaps[1]["label"])).override_failure_message("%s" % [snaps]).contains("incl. 2.0\" climb")
+	assert_str(str(snaps[1]["hud"])).override_failure_message("%s" % [snaps]).starts_with('6.0/6.0"')
 	assert_str(str(_main.distance_label.text)).override_failure_message("release readout was '%s', held by %s: %s" % [
-		_main.distance_label.text, held, snaps]).starts_with('6.0/6.0"')
+		_main.distance_label.text, held, snaps]).is_equal('6.0"')
 
 
 ## The ruler and the release judge the same sparse path: an Aircraft drawn through a 0.05" bend (simplified away)
@@ -496,8 +497,9 @@ func test_a_pushed_anchor_does_not_bend_the_others_trail_or_price() -> void:
 	assert_float(float(b_entry["inches"])).override_failure_message("B trail inches: %s" % [b_entry]).is_equal_approx(3.0, 0.05)
 	for p: Vector2 in b_entry["points"]:
 		assert_float(p.y / INCH).override_failure_message("B trail bent: %s" % [b_entry]).is_equal_approx(0.0, 0.05)
-	await _drag_steps(b, [Vector2(2.2, 0.0)], ObjectManager.MovementCap.ADVANCE, true)
-	assert_str(_main.distance_label.text).override_failure_message("B next price: %s" % [_main.distance_label.text]).starts_with('4.0/6.0"')
+	var b_snaps := await _drag_steps(b, [Vector2(2.2, 0.0)], ObjectManager.MovementCap.ADVANCE, true)
+	assert_str(str(b_snaps[0]["hud"])).override_failure_message("B drag price: %s" % [b_snaps]).starts_with('1.0/3.0"')
+	assert_str(_main.distance_label.text).override_failure_message("B release price: %s" % [_main.distance_label.text]).is_equal('1.0"')
 
 
 func test_hand_built_slab_door_is_unchanged_below_epoch_164(timeout := 120000) -> void:

@@ -790,6 +790,9 @@ pub fn drag_price_of(statics: &[UnitStatic], state: &State, unit: &str, terrain:
     d.set("band", a.band_in);
     d.set("limit", a.limit_in);
     d.set("climb", a.climb_in);
+    d.set("prior_in", a.prior_in);
+    d.set("prior_climb_in", a.prior_climb_in);
+    d.set("invalid", a.invalid);
     d.set("dry", a.dry);
     d.set("why", a.why);
     d.set("reason", a.reason.as_str());

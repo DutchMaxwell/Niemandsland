@@ -5,7 +5,7 @@ use super::{
 };
 use crate::gate::INCHES_TO_METERS;
 use crate::mv::charge_band::ChargeBand;
-use crate::mv::step::{aircraft_bases_at, aircraft_on_board, movers_of, Mover};
+use crate::mv::step::{aircraft_bases_at, aircraft_on_board, movers_of, trail_walk_in_epoch, Mover};
 use crate::start_rolls::StartInches;
 use crate::unit::UnitStatic;
 
@@ -38,6 +38,11 @@ pub struct DragAnswer {
     pub limit_in: f64,
     /// The part of `used_in` that is a climb.
     pub climb_in: f64,
+    /// The named model's own walk before this drag (inches), and its climb part: `used_in`/`climb_in` include it.
+    pub prior_in: f64,
+    pub prior_climb_in: f64,
+    /// The ask could not be priced (its model set did not fit the chain); the table falls back to its own path.
+    pub invalid: bool,
     pub dry: bool,
     pub why: &'static str,
     pub reason: String,
@@ -85,7 +90,7 @@ fn refused_why(walk: &Walk) -> &'static str {
     if walk.why.is_empty() { "other" } else { walk.why }
 }
 
-fn bad(si_eff: usize) -> DragAnswer { DragAnswer { member: si_eff, dry: false, why: "other", ..Default::default() } }
+fn bad(si_eff: usize) -> DragAnswer { DragAnswer { member: si_eff, invalid: true, dry: false, why: "other", ..Default::default() } }
 
 // The answer spans the accepted walk, the refused probe, the hand flags and the fallback member; a bundle would only move the argument list.
 #[allow(clippy::too_many_arguments)]
@@ -97,6 +102,7 @@ fn answer(
     reason: String,
     movers: &[Mover],
     in_hand: &[bool],
+    prior: &[(f64, f64)],
     si: usize,
 ) -> DragAnswer {
     let named_walk = named.unwrap_or(walk);
@@ -105,15 +111,17 @@ fn answer(
     } else {
         in_hand_least_left(walk, named_walk, movers, in_hand)
     };
-    let (member, model, used_in, band_in, limit_in, climb_in) = picked
+    let (member, model, used_in, band_in, limit_in, climb_in, prior_in, prior_climb_in) = picked
         .and_then(|i| {
             let m = *movers.get(i)?;
             // A walk refused before the limits were worked out has none; the accepted walk's band holds it.
             let limit = if named_walk.bands.has_limits() { named_walk.bands.mover(m) } else { walk.bands.mover(m) };
-            Some((m.unit, m.model, *walk.used_in.get(i)?, walk.bands.mover(m), limit, *walk.climb_in.get(i)?))
+            let (prior_in, prior_climb_in) = prior.get(i).copied().unwrap_or((0.0, 0.0));
+            Some((m.unit, m.model, *walk.used_in.get(i)?, walk.bands.mover(m), limit, *walk.climb_in.get(i)?, prior_in, prior_climb_in))
         })
-        .unwrap_or((si, 0, 0.0, 0.0, 0.0, 0.0));
-    DragAnswer { keep_m, member, model, used_in, band_in, limit_in, climb_in, dry: band_in - used_in < 0.01, why, reason }
+        .unwrap_or((si, 0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0));
+    DragAnswer { keep_m, member, model, used_in, band_in, limit_in, climb_in, prior_in, prior_climb_in,
+        invalid: false, dry: band_in - used_in < 0.01, why, reason }
 }
 
 /// Everything that is not a budget or Difficult refusal names the model in the hand with the least left; a walk that
@@ -203,6 +211,19 @@ pub fn drag_price(
         .sum();
     let flies: Vec<bool> = movers.iter().map(|m| state.aircraft[si_eff] || state.profile(m.unit).special_rules.iter().any(|r| r == "Flying")).collect();
     let ledges = crate::mv::step::ledges_by_flight(terrain, &flies, seams.rules_epoch);
+    let airborne = crate::activation::aircraft_passage(state.aircraft[si], seams.rules_epoch);
+    // The walk's own flight owners: at some epochs a joined member is held to the host's rules, so the ledges are
+    // those of `who`, not of the mover's own profile (walk_models picks them the same way).
+    let who = crate::model_allowance::owners(state, si, n, seams.rules_epoch);
+    let has_flying = |i: usize| {
+        let u = who.get(i).copied().unwrap_or(si);
+        state.profile(u).special_rules.iter().any(|r| r == "Flying")
+    };
+    let prior_walk: Vec<(f64, f64)> = (0..n).map(|i| if airborne {
+        (0.0, 0.0)
+    } else {
+        trail_walk_in_epoch(&priors[i], &ledges[usize::from(has_flying(i))], seams.rules_epoch)
+    }).collect();
     let eval = |max_m: f64, only: Option<usize>, landing: bool| {
         let stroke = prefix(&ask.path, max_m);
         let mut placed = Vec::with_capacity(n);
@@ -268,11 +289,11 @@ pub fn drag_price(
     };
     let (ok, _, walk) = eval(full, None, true);
     if ok {
-        return answer(full, &walk, None, "", String::new(), &movers, &in_hand, si_eff);
+        return answer(full, &walk, None, "", String::new(), &movers, &in_hand, &prior_walk, si_eff);
     }
     let (ok0, reason0, walk0) = eval(0.0, None, false);
     if !ok0 {
-        return answer(0.0, &walk0, None, refused_why(&walk0), reason0, &movers, &in_hand, si_eff);
+        return answer(0.0, &walk0, None, refused_why(&walk0), reason0, &movers, &in_hand, &prior_walk, si_eff);
     }
     let rem = |band: &ChargeBand| {
         let left = movers.iter().enumerate().map(|(i, m)| band.mover(*m) - walk0.used_in.get(i).copied().unwrap_or(0.0)).fold(f64::INFINITY, f64::min);
@@ -303,7 +324,7 @@ pub fn drag_price(
     } else {
         let (ok, reason, walk) = eval(0.0, None, true);
         if !ok {
-            return answer(0.0, &walk, None, refused_why(&walk), reason, &movers, &in_hand, si_eff);
+            return answer(0.0, &walk, None, refused_why(&walk), reason, &movers, &in_hand, &prior_walk, si_eff);
         }
         (0.0, above, walk)
     };
@@ -320,5 +341,5 @@ pub fn drag_price(
     }
     let beyond = (lo + BEYOND_IN * INCHES_TO_METERS).min(full);
     let (_, reason, walk_beyond) = eval(beyond, None, true);
-    answer(lo, &good, Some(&walk_beyond), refused_why(&walk_beyond), reason, &movers, &in_hand, si_eff)
+    answer(lo, &good, Some(&walk_beyond), refused_why(&walk_beyond), reason, &movers, &in_hand, &prior_walk, si_eff)
 }

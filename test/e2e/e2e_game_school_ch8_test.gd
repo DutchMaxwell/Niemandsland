@@ -151,9 +151,9 @@ func _drag_unit(unit: GameUnit, points_in: Array) -> void:
 			om._selected_objects.size(), om._movable_selection().size(),
 			int(_main.opr_army_manager.game_phase)]) \
 		.is_true()
-	assert_float(om._strict_cap_meters) \
+	assert_bool(om._path_cap) \
 		.override_failure_message("fixture: no strict cap governs the lesson drag (phase=%d)" % int(_main.opr_army_manager.game_phase)) \
-		.is_greater(0.0)
+		.is_true()
 	for p in points_in:
 		var off: Vector2 = p
 		om._update_drag(_screen(centre.x + off.x * INCH, centre.z + off.y * INCH))

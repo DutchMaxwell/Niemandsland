@@ -215,10 +215,7 @@ var _lines: Array = []
 var _drag_path_points: PackedVector2Array = PackedVector2Array()
 var _drag_core_priced := false
 var _drag_core_used := 0.0
-var _drag_core_cap := 0.0
-var _drag_core_dry := false
 var _drag_core_cut := false
-var _drag_core_reason := ""
 var _drag_anchor_object: Node3D = null
 var _drag_drop_id: int = -1
 var _ways_taken := {}   # network id -> the way the core gave a model of this drag round other units, in the place of the drawn one
@@ -1922,7 +1919,6 @@ func _stop_dragging() -> void:
 			if _drag_core_priced:
 				if _drag_core_used > 0.1:
 					distance_changed.emit(_drag_core_used, _drag_anchor_position, final_pos)
-					movement_capped.emit(_drag_core_used, _drag_core_cap, _drag_core_dry, _drag_core_reason)
 			else:
 				var final_path: PackedVector2Array = _way_taken(_drag_anchor_object, MoveLedger.with_final(_drag_path_points, Vector2(final_pos.x, final_pos.z)))
 				var arc_inches := priced_walk_inches(final_path, _drag_anchor_object)
@@ -2408,10 +2404,7 @@ func _reset_drag_state() -> void:
 	_drag_path_points = PackedVector2Array()
 	_drag_core_priced = false
 	_drag_core_used = 0.0
-	_drag_core_cap = 0.0
-	_drag_core_dry = false
 	_drag_core_cut = false
-	_drag_core_reason = ""
 	_strict_cap_meters = 0.0
 	_drag_drop_id = -1
 	_ways_taken = {}
@@ -3608,8 +3601,17 @@ func _update_drag(screen_pos: Vector2) -> void:
 				var spec := _drag_price_spec(core_gu, priced_path)
 				if not spec.is_empty():
 					core_answer = CoreActivation.drag_price(get_parent(), core_gu, spec)
+				if bool(core_answer.get("invalid", false)):
+					core_answer = {}
 				if not core_answer.is_empty():
 					var keep := float(core_answer.get("keep", 0.0))
+					# The core accepts a drop up to its 0.01" slack past the band; the ruler keeps this drag to what
+					# the named hand model has left, so a second drag never walks past its remaining inches.
+					var named := _drag_price_named_model(core_gu, core_answer)
+					if named != null and _drag_start_positions.has(named.node):
+						var left_m := (float(core_answer.get("limit", 0.0)) - float(core_answer.get("prior_in", 0.0))) / METERS_TO_INCHES
+						if left_m > 0.0 and keep > left_m:
+							keep = left_m
 					var kept_all := keep >= MoveLedger.length_meters(priced_path) - 0.000001
 					_drag_core_cut = not kept_all
 					var next_committed := raw_committed
@@ -3703,15 +3705,28 @@ func _update_drag(screen_pos: Vector2) -> void:
 		var reason := ""
 		var core_path := not core_answer.is_empty()
 		if core_path:
-			consumed_inches = float(core_answer.get("used", 0.0))
-			climb_in = float(core_answer.get("climb", 0.0))
-			cap_in = float(core_answer.get("limit", 0.0))
+			var used := float(core_answer.get("used", 0.0))
+			var limit := float(core_answer.get("limit", 0.0))
+			var climb := float(core_answer.get("climb", 0.0))
+			var named := _drag_price_named_model(core_gu, core_answer)
+			if named != null and _drag_start_positions.has(named.node):
+				# This drag's own price and what it has left: the core's use and limit include the model's earlier walk.
+				var prior := float(core_answer.get("prior_in", 0.0))
+				consumed_inches = maxf(0.0, used - prior)
+				climb_in = maxf(0.0, climb - float(core_answer.get("prior_climb_in", 0.0)))
+				cap_in = maxf(0.0, limit - prior)
+				_movement_cap_meters = cap_in / METERS_TO_INCHES
+				if _strict_cap_meters > 0.0:
+					_strict_cap_meters = _movement_cap_meters
+				if str(core_answer.get("why", "")) == "difficult":
+					_drag_hit_difficult = true
+			else:
+				consumed_inches = used
+				climb_in = climb
+				cap_in = limit
 			reason = _drag_price_reason(core_gu, core_answer)
 			_drag_core_priced = true
 			_drag_core_used = consumed_inches
-			_drag_core_cap = cap_in
-			_drag_core_dry = bool(core_answer.get("dry", false))
-			_drag_core_reason = reason
 		else:
 			_drag_core_priced = false
 			# CONSUMED inches = the net traveled ARC plus climbed height (GF p.11) — the movement-travel
