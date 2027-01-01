@@ -32,6 +32,17 @@ func _stand(gu: GameUnit) -> Array:
 	return out
 
 
+## The longest way between two readings of `_stand`, in metres. A save stands the figures at home and back: that rounds the last digit of a place.
+func _farthest(was: Array, now: Array) -> float:
+	var out := 0.0
+	for i in was.size():
+		if was[i].size() != now[i].size():
+			return INF
+		for k: int in was[i].size():
+			out = maxf(out, was[i][k].distance_to(now[i][k]))
+	return out
+
+
 ## Two blocks imported as a list, ten Guards with a joined Hero on a 50 mm base and ten Spears; then both are somewhere
 ## else and turned, and the Spears have lost three.
 func _table(epoch := 0) -> void:
@@ -159,7 +170,8 @@ func test_a_save_on_the_way_home_holds_the_blocks_at_home() -> void:
 	await _t.runner.simulate_frames(4)
 	var on_the_way := _units.map(_stand)
 	var saved: Array = _t.main.save_manager.serialize_game_state().game_units
-	assert_array(_units.map(_stand)).override_failure_message("the glide has jumped").is_equal(on_the_way)
+	var jumped := _farthest(on_the_way, _units.map(_stand))
+	assert_float(jumped).override_failure_message("the glide has jumped by %s m" % jumped).is_less(0.00001)
 	await _sorted()
 	for unit: Dictionary in saved:
 		var gu: GameUnit = _t.main.opr_army_manager.get_game_unit_by_id(unit.unit_id)
