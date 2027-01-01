@@ -648,7 +648,7 @@ func test_a_guest_is_asked_on_after_the_hosts_load(seat: String, test_parameters
 	var order: Array = _t.net.wire.map(func(f: Dictionary) -> String: return f.t)
 	assert_int(order.find("sync_game_state")).override_failure_message("the table goes first: %s" % [order]).is_between(0, order.find("request_ambush_turn"))
 	assert_int(_turns().back()).override_failure_message("nobody is on turn yet").is_equal(0)
-	RoundHarness.network_command(_t.main, "ambush_turn_done", {"slot": 2}, 42)   # the guest keeps waiting
+	RoundHarness.network_command(_t.main, "ambush_turn_done", {"slot": 2, "ask": Reserve.newest_ask(_t.main)}, 42)   # the guest keeps waiting
 	assert_bool(await _asked("Reserve")).override_failure_message("the host is next: %s" % [_t.lines]).is_true()
 	Reserve.keep_waiting(_t.main)
 	assert_bool(await _until(func() -> bool: return _turns().back() == 2)).override_failure_message("player 2 opens: %s" % [_turns()]).is_true()
@@ -680,7 +680,7 @@ func test_a_guest_who_won_the_roll_off_opens_after_loads_too() -> void:
 		var order: Array = _t.net.wire.map(func(f: Dictionary) -> String: return str(f.p.m) if f.t == "rpc" else str(f.t))
 		assert_int(order.find("sync_turn_state")).override_failure_message("the table names the turn, nothing before it: %s" % [order]) \
 			.is_greater(order.find("sync_game_state"))
-	RoundHarness.network_command(_t.main, "ambush_turn_done", {"slot": 2}, 42)
+	RoundHarness.network_command(_t.main, "ambush_turn_done", {"slot": 2, "ask": Reserve.newest_ask(_t.main)}, 42)
 	assert_bool(await _asked("Reserve")).override_failure_message("the host is next: %s" % [_t.lines]).is_true()
 	Reserve.keep_waiting(_t.main)
 	assert_bool(await _until(func() -> bool: return _turns().back() == 2)).override_failure_message("player 2 opens: %s" % [_turns()]).is_true()

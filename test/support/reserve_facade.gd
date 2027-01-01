@@ -156,6 +156,12 @@ static func awaiting_answer(main: Node) -> bool:
 	return not main._ambush_turn_waiters.is_empty()
 
 
+## The number of the host's newest arrival question: an answer carries it back.
+static func newest_ask(main: Node) -> int:
+	var asks: Variant = main.get("_ambush_asks")
+	return asks if asks is int else 0
+
+
 ## Read the actual token. The table displays P1 by default even if start_round never ran.
 static func round_opener(main: Node) -> int:
 	return main._hotseat_turn.side_on_turn

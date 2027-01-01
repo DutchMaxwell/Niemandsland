@@ -349,6 +349,9 @@ var _load_found_agreed_level := false        # the players had agreed to Automat
 const RULES_AGREEMENT_TIMEOUT := 30.0
 var _hotseat_turn: TwoHumanTurn = null       # enforced alternation on a hotseat Automatic table (plan 2.T2a)
 var _ambush_turn_waiters: Dictionary = {}   # 3.4b: slot -> the owner answered its Ambush turn
+var _ambush_asks := 0   # the number of the newest arrival question
+var _ambush_named: Array = []   # at a guest: the units it has placed last, until the host takes them
+var _ambush_asked := {}   # at the host: slot -> that question, {"ask", "round", "units"}; units: offered and not decided yet
 var _ambush_placing := 0   # Side named by the current arrival step, or zero between questions.
 var _ambush_hosting := false   # The transport clears is_host before it announces a disconnect.
 var _solo_round_generation := -1   # Only the current table can hold a round open.
@@ -4804,6 +4807,9 @@ func _set_ambush_placing(slot: int) -> void:
 	if (_hosts_two_people() and (slot == 0 or _solo_engine_automatic())) \
 			or (_online_ai_room() and _turn_is_host()):
 		network_manager.send_command("ambush_placing", {"slot": slot}, 0)
+	if slot == 0:   # the arrivals of this round are over, nobody is asked again
+		for asked: int in _ambush_asked:
+			_end_ambush_question(asked)
 
 
 func _cancel_ambush() -> void:
@@ -4816,6 +4822,8 @@ func _cancel_ambush() -> void:
 func _close_ambush_question() -> void:
 	_ambush_generation += 1
 	_ambush_turn_waiters.clear()
+	_ambush_asked.clear()
+	_ambush_named = []
 	if not _arrival_pool_ids.is_empty():
 		_solo_deploy_ui_hide()
 		_solo_unlock_table()
@@ -4961,20 +4969,12 @@ func _online_ambush_arrivals(round_number: int, opener: int, open := {}) -> void
 		elif peer == 0 or not _online_turn_room():
 			continue
 		else:
-			_ambush_turn_waiters[slot] = false
-			network_manager.send_command("request_ambush_turn", {"round": round_number, "slot": slot}, peer)
 			if battle_log != null:
 				battle_log.log_event(BattleLog.Category.GENERAL, "Waiting for P%d — Ambush (round %d)" % [slot, round_number], true)
-			_ambush_turn_waited_s = 0.0
-			while not _ambush_turn_waiters.get(slot, true) and _ambush_turn_waited_s < _ambush_turn_timeout_s and _solo_peer_for_slot(slot) != 0:
-				await get_tree().create_timer(0.1).timeout
-				if generation != _ambush_generation:
-					return
-				_ambush_turn_waited_s += 0.1
-			var answered := bool(_ambush_turn_waiters.get(slot, false))
-			_ambush_turn_waiters.erase(slot)
+			var answered := await _ask_ambush_owner(slot, round_number, offered)
+			if generation != _ambush_generation:
+				return
 			if not answered:
-				_log_rule_event(BattleLog.Category.GENERAL, "P%d Ambush (round %d): no answer — skipped" % [slot, round_number], true)
 				continue
 		# A reply alone says nothing about a placement: what the host took of it stands in the arrival stamp and the reserve flag.
 		passed[slot] = not offered.any(func(u: GameUnit) -> bool:
@@ -5000,7 +5000,7 @@ func _online_ambush_owner_turn(payload: Dictionary) -> void:
 		_set_ambush_placing(slot)
 		pool = await _place_ambush_for(slot, round_number, pool)   # what of it stands on the table now
 	if generation == _ambush_generation and network_manager != null:
-		network_manager.send_command("ambush_turn_done", {"slot": slot, "units": pool.map(func(u: GameUnit) -> String: return u.unit_id)}, 0)
+		network_manager.send_command("ambush_turn_done", {"slot": slot, "ask": payload.get("ask", 0), "units": pool.map(func(u: GameUnit) -> String: return u.unit_id)}, 0)
 
 
 ## Units that stand on the table now and were in reserve: the host (or a table without one) writes the arrival for every table.
@@ -5014,27 +5014,77 @@ func _ambush_arrives(units: Array) -> void:
 		_solo_set_unit_visible(gu, true)
 
 
-## Host: the one answer of a guest who was asked for an Ambush arrival. The guest has written nothing, so its arrival counts
-## whole while the question is open, and not at all once the time is over. A unit that has arrived is no longer held: told twice, it is written once.
-func _take_ambush_answer(slot: int, named: Array, peer: int) -> void:
-	if solo_controller == null or _slot_for_peer(peer) != slot:
+## Host: asks the guest of `slot` for its arrival and waits; true: it answered in time. Only the answer with this number counts. Without an
+## offer it sends the open question again, to a guest who is back; its time starts anew.
+func _ask_ambush_owner(slot: int, round_number := 0, offered := []) -> bool:
+	var generation := _ambush_generation
+	if not offered.is_empty():
+		_ambush_asks += 1
+		_ambush_asked[slot] = {"ask": _ambush_asks, "round": round_number, "units": offered.duplicate()}
+		_ambush_turn_waiters[slot] = false
+	network_manager.send_command("request_ambush_turn", {"round": _ambush_asked[slot]["round"], "slot": slot, "ask": _ambush_asked[slot]["ask"]},
+		_solo_peer_for_slot(slot))
+	_ambush_turn_waited_s = 0.0
+	if offered.is_empty():
+		return false
+	while not _ambush_turn_waiters.get(slot, true) and _ambush_turn_waited_s < _ambush_turn_timeout_s and _solo_peer_for_slot(slot) != 0:
+		await get_tree().create_timer(0.1).timeout
+		if generation != _ambush_generation:
+			return false
+		_ambush_turn_waited_s += 0.1
+	var answered := bool(_ambush_turn_waiters.get(slot, false))
+	_ambush_turn_waiters.erase(slot)
+	if not answered:
+		_ambush_asked[slot]["gone"] = _solo_peer_for_slot(slot) == 0
+		_log_rule_event(BattleLog.Category.GENERAL, "P%d Ambush (round %d): no answer — skipped" % [slot, round_number], true)
+		if not is_coop_table():   # against the computer the seat may be asked once more in this round
+			_end_ambush_question(slot)
+	return answered
+
+
+## Host: a guest's one answer names what it has placed; it has written nothing. It counts for the question it belongs to while that is open.
+func _take_ambush_answer(slot: int, ask: int, named: Array, peer: int) -> void:
+	var asked: Dictionary = _ambush_asked.get(slot, {})
+	if _slot_for_peer(peer) != slot or (asked.get("units", []) as Array).is_empty():   # another player's, or all of it is decided
 		return
+	var open: bool = ask == asked["ask"] and not _ambush_turn_waiters.get(slot, true)
+	if not open and (ask != asked["ask"] or (is_coop_table() and _ambush_placing != 0)):   # the arrivals go on without it
+		_log_rule_event(BattleLog.Category.GENERAL, "P%d Ambush: the answer came after the time limit, nothing of it counts" % slot, true)
+		return
+	_end_ambush_question(slot, named)
+	if open:
+		asked["units"] = []   # what it did not name stays in reserve by the player's own word
+		_ambush_turn_waiters[slot] = true
+
+
+## Host: the one end of a question, answered or not. An offered unit that the guest has placed arrives while the question is open. One that is not
+## taken keeps its chance, for the clock and the line are no rule: a return round (Ambush Re-Deployment) moves one on. After the last round there is none.
+func _end_ambush_question(slot: int, named: Variant = null) -> void:
+	if solo_controller == null:
+		return
+	var offered: Array = _ambush_asked[slot]["units"]
+	var gone: bool = _ambush_asked[slot].get("gone", false)
 	var open: bool = not _ambush_turn_waiters.get(slot, true)
-	for gu: GameUnit in _arrival_held_of(slot).filter(func(u: GameUnit) -> bool: return named.has(u.unit_id)):
+	var peer := _solo_peer_for_slot(slot)
+	for gu: GameUnit in _arrival_held_of(slot).filter(offered.has):
 		var stands := _unit_presence_on_table(gu, _table_rect())
-		if open and int(stands["total"]) > 0 and stands["on"] == stands["total"]:
+		var whole: bool = int(stands["total"]) > 0 and stands["on"] == stands["total"]
+		var dated := gu.unit_properties.has("ambush_return_round")
+		if not (named.has(gu.unit_id) if named is Array else whole or (gone and dated)):
+			continue
+		offered.erase(gu)
+		if open and whole:
 			_ambush_arrives([gu])
 			continue
 		var last := _solo_final_round_active()
-		if not last and gu.unit_properties.has("ambush_return_round"):   # Ambush Re-Deployment: a late word costs it a round, not the game
+		if dated and not last:
 			_sync_unit_property(gu, "ambush_return_round", opr_army_manager.current_round + 1)
-		var text := "%s does not arrive: %s. %s" % [gu.get_name(),
-			"it does not stand whole on the host's table" if open else "P%d's answer came after the time limit" % slot,
+		var text := "%s does not arrive: %s. %s" % [gu.get_name(), "it does not stand whole on the host's table" if open
+			else "the connection to P%d was lost" % slot if gone else "P%d's answer did not come in time" % slot,
 			"This is the last round: it is lost." if last else "It stays in reserve where it stands and may arrive next round."]
 		_log_rule_event(BattleLog.Category.GENERAL, text)
-		network_manager.send_command("ambush_placing", {"slot": _ambush_placing, "refused": text}, peer)
-	if open:
-		_ambush_turn_waiters[slot] = true
+		if peer != 0:
+			network_manager.send_command("ambush_placing", {"slot": _ambush_placing, "refused": text}, peer)
 
 
 ## Log an off-turn refusal (shared by the radial Activate door and the combat verbs).
@@ -13830,20 +13880,11 @@ func _coop_ambush_human_turn(round_number: int, ready: Array, generation: int, c
 			if generation != _ambush_generation:
 				return []
 		else:
-			_ambush_turn_waiters[owner] = false
-			network_manager.send_command("request_ambush_turn", {"round": round_number, "slot": owner}, _solo_peer_for_slot(owner))
-			_ambush_turn_waited_s = 0.0
-			while not _ambush_turn_waiters.get(owner, true) and _ambush_turn_waited_s < _ambush_turn_timeout_s \
-					and _solo_peer_for_slot(owner) != 0:
-				await get_tree().create_timer(0.1).timeout
-				if generation != _ambush_generation:
-					return []
-				_ambush_turn_waited_s += 0.1
-			var answered := bool(_ambush_turn_waiters.get(owner, false))
-			_ambush_turn_waiters.erase(owner)
+			var answered := await _ask_ambush_owner(owner, round_number, by_owner[owner])
+			if generation != _ambush_generation:
+				return []
 			if not answered:
 				ctx["missed"] = true
-				_log_rule_event(BattleLog.Category.GENERAL, "P%d Ambush (round %d): no answer — skipped" % [owner, round_number], true)
 				continue
 			placed = (by_owner[owner] as Array).filter(func(u: GameUnit) -> bool:
 				return not SoloController.unit_in_reserve(u) and int(u.unit_properties.get("ambush_arrived_round", 0)) == round_number)
@@ -14119,7 +14160,7 @@ func _solo_ambush_human_turn(round_number: int, pool: Array) -> Array:
 	var placed: Array = []
 	if str(outcome[0]) == "placed":
 		var presence := _solo_reserve_table_presence()
-		placed = presence["placed"] as Array
+		placed = (presence["placed"] as Array).filter(pool.has)   # only what was offered: another reserve may stand there for a later round
 		var partial: Array = presence["partial"] as Array
 		if placed.is_empty():
 			# #190 — the silent middle: the player DID move models, but not the whole unit.
@@ -14144,20 +14185,27 @@ func _solo_ambush_human_turn(round_number: int, pool: Array) -> Array:
 		var of_mission := placed.filter(func(u: GameUnit) -> bool: return bool(u.unit_properties.get("mission_reserve", false)))
 		if _turn_is_host():
 			_ambush_arrives(placed)
+		else:
+			_ambush_named = placed.map(func(u: GameUnit) -> String: return u.unit_id)
 		for g in placed:
 			var gu := g as GameUnit
 			gu.unit_properties["ambush_reserve"] = false   # the lines below read a unit that stands on the table
-			if battle_log != null:
-				_log_rule_event(BattleLog.Category.GENERAL,
-					"You deploy %s from Ambush reserve (default distance: %s from enemies) — it may act this round, no seizing (%s)" % [
-						gu.get_name(), distance.call(gu), OPRApiClient.rules_cite(RulesRegistry.system_of_unit(gu))], false)
-			solo_controller.last_arrival_note = ""   # the human placed by hand — only the checks below speak
-			_solo_log_ambush_variant_lines(gu, round_number, false)
+			if _turn_is_host():
+				_tell_own_arrival(gu, round_number)
 			_solo_warn_ambush_proximity(gu, of_mission.has(gu))
 			gu.unit_properties["ambush_reserve"] = not _turn_is_host()   # a guest names it in its answer, the host's word is still to come
 	elif battle_log != null:
 		_log_rule_event(BattleLog.Category.GENERAL, "Your Ambush reserve keeps waiting this round", false)
 	return placed
+
+
+## The lines a player's own arrival owes. A guest writes them when the host has taken the unit.
+func _tell_own_arrival(gu: GameUnit, round_number: int) -> void:
+	_log_rule_event(BattleLog.Category.GENERAL,
+		"You deploy %s from Ambush reserve (default distance: >%d\" from enemies) — it may act this round, no seizing (%s)" % [gu.get_name(),
+			roundi(float(SoloController.arrival_rings_of(gu)["ring_m"]) / SoloController.INCHES_TO_METERS), OPRApiClient.rules_cite(RulesRegistry.system_of_unit(gu))], false)
+	solo_controller.last_arrival_note = ""   # the human placed by hand — only the checks below speak
+	_solo_log_ambush_variant_lines(gu, round_number, false)
 
 
 ## Restrict the table to the models of `units` (attached heroes included) while a placement prompt is
@@ -17731,8 +17779,7 @@ func _send_join_state(peer_id: int) -> void:
 	if keep_agreed or _online_ai_room():
 		for slot: int in _ambush_turn_waiters:   # its open arrival question went with the table this push replaced
 			if not _ambush_turn_waiters[slot] and _solo_peer_for_slot(slot) == peer_id:
-				network_manager.send_command("request_ambush_turn", {"round": opr_army_manager.current_round, "slot": slot}, peer_id)
-				_ambush_turn_waited_s = 0.0
+				_ask_ambush_owner(slot)
 	if _rules_start_question_due():
 		_ask_rules_start_question()
 	_broadcast_coop_room_state(peer_id)
@@ -19387,7 +19434,7 @@ func _on_network_command(type: String, payload: Variant, _from_peer: int) -> voi
 	elif type.begins_with("second_wind_") and payload is Dictionary:
 		SecondWindPrompt.on_command(self, type, payload, _from_peer)
 	elif type == "ambush_turn_done" and payload is Dictionary and _turn_is_host():
-		_take_ambush_answer(int(payload.get("slot", 0)), payload["units"] if payload.get("units") is Array else [], _from_peer)
+		_take_ambush_answer(int(payload.get("slot", 0)), int(payload.get("ask", 0)), payload["units"] if payload.get("units") is Array else [], _from_peer)
 
 
 ## Host: a lost player's time is over and nobody sits there. The room lost a seat.
@@ -23693,6 +23740,9 @@ func _on_remote_unit_visibility_updated(game_unit: GameUnit, is_visible: bool, i
 		return
 	game_unit.unit_properties["ambush_reserve"] = in_reserve
 	_apply_unit_visible(game_unit, is_visible)
+	if not in_reserve and _ambush_named.has(game_unit.unit_id):   # the host has taken it
+		_ambush_named.erase(game_unit.unit_id)
+		_tell_own_arrival(game_unit, opr_army_manager.current_round)
 
 
 ## Called when a remote peer captures/recolors a mission objective.

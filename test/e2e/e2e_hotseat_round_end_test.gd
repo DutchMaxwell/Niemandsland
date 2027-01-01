@@ -344,7 +344,7 @@ func test_an_arrived_unit_counts_again(online: bool, test_parameters := [[false]
 	if online:   # the guest places it and says so
 		_net.sync_unit_visible(held.unit_id, true, false)
 		_net.sync_unit_property(held.unit_id, "ambush_arrived_round", 2)
-		RoundHarness.network_command(_main, "ambush_turn_done", {"slot": 2}, 42)
+		RoundHarness.network_command(_main, "ambush_turn_done", {"slot": 2, "ask": Reserve.newest_ask(_main)}, 42)
 		await get_tree().create_timer(0.3).timeout   # the host looks for the answer ten times a second
 	else:
 		await _place(held)

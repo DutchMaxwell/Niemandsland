@@ -54,7 +54,7 @@ func test_the_host_asks_the_returning_guest_again() -> void:
 	var types: Array = t.net.wire.map(func(f: Dictionary) -> String: return f.t)
 	assert_int(types.rfind("request_ambush_turn")).override_failure_message("asked before the room is automatic again") \
 		.is_greater(types.rfind("rules_state"))
-	t.net.command_received.emit("ambush_turn_done", {"slot": 2}, GUEST)
+	t.net.command_received.emit("ambush_turn_done", {"slot": 2, "ask": Reserve.newest_ask(t.main)}, GUEST)
 	await get_tree().create_timer(0.3).timeout
 	await _guest_returns()
 	assert_int(_sent("request_ambush_turn")).override_failure_message("an answered question is asked again").is_equal(2)
@@ -145,12 +145,17 @@ func _from_guest(type: String, payload: Dictionary, peer := GUEST) -> void:
 
 ## The end of the guest's drag, then its one answer, as they follow each other on the wire.
 func _guest_places(moved: Array, named: Array, peer := GUEST) -> void:
+	_guest_moves(moved, peer)
+	_from_guest("ambush_turn_done", {"slot": 2, "ask": Reserve.newest_ask(t.main),
+		"units": named.map(func(u: GameUnit) -> String: return u.unit_id)}, peer)
+
+
+func _guest_moves(moved: Array, peer := GUEST) -> void:
 	var batch: Array = []
 	for unit: GameUnit in moved:
 		for m: ModelInstance in unit.models:
 			batch.append_array([m.node.get_meta("network_id"), -24.0 * SkirmishTable.INCH, 0.0, (12.0 + 2.0 * batch.size()) * SkirmishTable.INCH])
 	_from_guest("rpc", {"m": "move_objects_batch_networked", "a": [batch]}, peer)
-	_from_guest("ambush_turn_done", {"slot": 2, "units": named.map(func(u: GameUnit) -> String: return u.unit_id)}, peer)
 
 
 ## What the host told everybody about `unit`: its marks and whether it is there.
@@ -208,7 +213,7 @@ func test_an_answer_after_the_limit_changes_nothing(returns: bool, test_paramete
 	assert_bool(SoloController.unit_in_reserve(reserve)).override_failure_message("the late arrival counts").is_true()
 	assert_bool(reserve.unit_properties.has("ambush_arrived_round")).is_false()
 	assert_array(_told_of(reserve)).is_equal([["ambush_return_round", ROUND + 1]] if returns else [])
-	assert_int(t.count("Reserve does not arrive: P2's answer came after the time limit. It stays in reserve where it stands and may arrive next round.")) \
+	assert_int(t.count("Reserve does not arrive: P2's answer did not come in time. It stays in reserve where it stands and may arrive next round.")) \
 		.override_failure_message("\n".join(t.lines)).is_equal(1)
 	var refused: Array = t.net.wire.filter(func(f: Dictionary) -> bool: return f.t == "ambush_placing" and f.p.has("refused"))
 	assert_array(refused.map(func(f: Dictionary) -> int: return f.to)).override_failure_message("the guest is not told").is_equal([GUEST])
@@ -231,18 +236,55 @@ func test_a_late_answer_in_the_last_round_says_that_the_unit_is_lost() -> void:
 	t.net.wire.clear()
 	_guest_places([reserve, hero], [reserve])
 	assert_array(_told_of(reserve)).is_empty()
-	assert_int(t.count("Reserve does not arrive: P2's answer came after the time limit. This is the last round: it is lost.")) \
+	assert_int(t.count("Reserve does not arrive: P2's answer did not come in time. This is the last round: it is lost.")) \
 		.override_failure_message("\n".join(t.lines)).is_equal(1)
 
 
-## Who places nothing says so: no line, and the date of a return is not moved.
-func test_a_late_answer_that_names_nothing_moves_no_date() -> void:
-	await _asked_with_a_hero(0.3)
-	await get_tree().create_timer(0.8).timeout
+## Who places nothing says so: no line, and the date of a return is not moved, not even for a unit that stands on the table.
+func test_an_answer_that_names_nothing_moves_no_date(late: bool, test_parameters := [[true], [false]]) -> void:
+	var hero := await _asked_with_a_hero(0.3 if late else 20.0)
+	await get_tree().create_timer(0.8 if late else 0.1).timeout
 	t.net.wire.clear()
-	_guest_places([], [])
-	assert_int(t.count("Reserve does not arrive")).is_zero()
+	_guest_places([reserve, hero], [])
+	await get_tree().create_timer(0.3).timeout
+	assert_bool(Reserve.awaiting_answer(t.main)).is_false()
+	assert_int(t.count("Reserve does not arrive")).override_failure_message("\n".join(t.lines)).is_zero()
 	assert_int(int(reserve.unit_properties.get("ambush_return_round", 0))).is_equal(ROUND)
+
+
+## The unit stands on the host's table and the answer never comes, or the guest is gone before it could place: the clock and the line cost
+## nobody a unit. It is told once, also when the answer comes in later.
+func test_a_question_without_an_answer_keeps_the_chance(way: String, test_parameters := [["the clock"], ["the line"]]) -> void:
+	var hero := await _asked_with_a_hero(0.8 if way == "the clock" else 20.0)
+	if way == "the clock":
+		_guest_moves([reserve, hero])
+		await get_tree().create_timer(1.2).timeout
+	else:
+		t.net.peer_to_slot.erase(GUEST)
+		await get_tree().create_timer(0.4).timeout
+		t.net.peer_to_slot[GUEST] = 2
+	assert_bool(Reserve.awaiting_answer(t.main)).is_false()
+	assert_array(_told_of(reserve)).is_equal([["ambush_return_round", ROUND + 1]])
+	var why := "P2's answer did not come in time" if way == "the clock" else "the connection to P2 was lost"
+	assert_int(t.count("Reserve does not arrive: %s. It stays in reserve where it stands and may arrive next round." % why)) \
+		.override_failure_message("\n".join(t.lines)).is_equal(1)
+	_guest_places([reserve, hero], [reserve])
+	assert_bool(SoloController.unit_in_reserve(reserve)).is_true()
+	assert_int(t.count("Reserve does not arrive")).override_failure_message("told twice").is_equal(1)
+	assert_int(_told_of(reserve).size()).is_equal(1)
+
+
+## The guest's answer names a unit that stands on the table but was not offered, for it may only come in the next round.
+func test_only_what_was_offered_arrives() -> void:
+	var hero := await _asked_with_a_hero()
+	var later := t.unit("gff", 2, "Later", 1, 1, 0, 14)
+	later.unit_properties["ambush_reserve"] = true
+	later.unit_properties["ambush_return_round"] = ROUND + 1
+	_guest_places([reserve, hero], [reserve, later])
+	assert_bool(SoloController.unit_in_reserve(reserve)).is_false()
+	assert_bool(SoloController.unit_in_reserve(later)).override_failure_message("a unit arrived a round early").is_true()
+	assert_int(int(later.unit_properties.get("ambush_return_round", 0))).is_equal(ROUND + 1)
+	assert_array(_told_of(later)).is_empty()
 
 
 ## The host looks at its own table: a unit of the guest, in reserve here, and it stands whole where the guest has put it.
@@ -276,6 +318,9 @@ func test_the_guest_names_its_unit_and_waits_for_the_host() -> void:
 	await _setup(false)
 	t.net.remote_unit_visibility_updated.connect(Callable(t.main, "_on_remote_unit_visibility_updated"))
 	reserve.unit_properties["ambush_return_round"] = ROUND
+	var later := t.unit("gff", 1, "Later", 1, 1, -24, 16)   # stands there for the next round and is not offered
+	later.unit_properties["ambush_reserve"] = true
+	later.unit_properties["ambush_return_round"] = ROUND + 1
 	Reserve.online_owner_turn(t.main, ROUND, 1)
 	await t.runner.simulate_frames(4)
 	assert_bool(Reserve.prompt_open(t.main)).is_true()
@@ -286,13 +331,14 @@ func test_the_guest_names_its_unit_and_waits_for_the_host() -> void:
 	assert_array(_told_of(reserve)).override_failure_message("the guest wrote a part of the arrival itself").is_empty()
 	assert_bool(SoloController.unit_in_reserve(reserve)).is_true()
 	assert_bool(reserve.unit_properties.has("ambush_arrived_round")).is_false()
-	assert_int(t.count("You deploy Reserve from Ambush reserve")).is_equal(1)
+	assert_int(t.count("You deploy Reserve from Ambush reserve")).override_failure_message("told before the host has taken it").is_zero()
 	for word: Array in [["sync_unit_property", ["ambush_arrived_round", ROUND]], ["sync_unit_property", ["ambush_return_round", null]],
 			["sync_unit_visible", [true, false]]]:
 		t.net._on_raw_command(1, MPCommand.encode("rpc", 1, {"m": word[0], "a": [reserve.unit_id] + word[1]}, t.net.table_number.wire()))
 	assert_bool(SoloController.unit_in_reserve(reserve)).is_false()
 	assert_int(int(reserve.unit_properties.get("ambush_arrived_round", 0))).is_equal(ROUND)
 	assert_bool(reserve.unit_properties.has("ambush_return_round")).is_false()
+	assert_int(t.count("You deploy Reserve from Ambush reserve")).is_equal(1)
 
 
 func test_a_refused_arrival_is_on_the_guests_screen() -> void:

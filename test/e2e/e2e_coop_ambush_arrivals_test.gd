@@ -874,3 +874,61 @@ func test_partner_answer_after_the_limit_leaves_the_unit_in_reserve_at_both_tabl
 		assert_bool(SoloController.unit_in_reserve(unit)).override_failure_message("the late arrival counts at one table").is_true()
 		assert_bool(unit.unit_properties.has("ambush_arrived_round")).is_false()
 	assert_str(WayIn.last_toast(gmain)).contains("Partner Drop does not arrive").contains("may arrive next round")
+
+
+## The last round, and the partner's answer to the first question comes in late: during the computer's placement, or when the second question is
+## already open. It counts for neither. The second question decides, and nothing is called lost before the arrivals of the round are over.
+func test_the_second_question_of_a_round_decides(comes_in: String, confirms: bool, test_parameters := [
+		["in the pause", true], ["in the pause", false], ["at the second question", true], ["at the second question", false]]) -> void:
+	var pair := await _boot_pair()
+	var hmain: Node = pair["hmain"]
+	var gmain: Node = pair["gmain"]
+	var hnet: WiredAmbushNet = pair["hnet"]
+	var gnet: WiredAmbushNet = pair["gnet"]
+	_make_both(hmain, gmain, 1, "Host Live", -20.0, 0.0)
+	_make_both(hmain, gmain, 3, "AI Live", 20.0, 0.0)
+	var drop := _make_both(hmain, gmain, 2, "Partner Drop", -48.0, 0.0, ["Ambush"], true)
+	var ai_e := _make_both(hmain, gmain, 3, "AI Drop E", 48.0, 0.0, ["Ambush"], true)
+	for main: Node in [hmain, gmain]:
+		main.opr_army_manager.current_round = 4
+		SoloHarness.start(main, [3], 1)
+		SoloHarness.instant(main)
+		SoloHarness.fast(main)
+	hmain.solo_controller.ambush_reserve = [ai_e["h"]]
+	AmbushFacade.set_ai_took_last(hmain, true)
+	AmbushFacade.set_ambush_timeout(hmain, 0.6)
+	gnet.under_way = "ambush_turn_done"
+	var late := func() -> void:
+		gnet.under_way = ""
+		AmbushFacade.deliver_command(hmain, "ambush_turn_done", gnet.sent.filter(
+			func(e: Dictionary) -> bool: return e["t"] == "ambush_turn_done")[0]["p"], 42)
+	hnet.on_command_sent = func(_peer: int, type: String, payload: Variant, _to: int) -> void:
+		if comes_in == "in the pause" and not gnet.under_way.is_empty() and type == "ambush_placing" and payload["slot"] == 3:
+			late.call()
+	var asked := func() -> int:
+		return hnet.sent.filter(func(e: Dictionary) -> bool: return e["t"] == "request_ambush_turn").size()
+	_drive_panel_once(gmain, drop["g"], Vector3(-12.0 * INCH, 0.0, 0.0), drop["h"])
+	var over := [false]
+	(func() -> void:
+		await AmbushFacade.run_arrivals(hmain, 4)
+		over[0] = true).call()
+	for _i in 600:
+		if over[0] or asked.call() == 2:
+			break
+		await get_tree().process_frame
+	assert_int(asked.call()).override_failure_message("fixture: the partner is not asked again").is_equal(2)
+	if comes_in == "at the second question":
+		late.call()
+	assert_bool(SoloController.unit_in_reserve(drop["h"])).override_failure_message("the late answer counts").is_true()
+	assert_bool(over[0]).override_failure_message("the late answer ended the second question").is_false()
+	assert_str(AmbushFacade.log_text(hmain)).contains("the answer came after the time limit").not_contains("it is lost")
+	if confirms:
+		await _drive_panel_once(gmain, drop["g"], Vector3(-12.0 * INCH, 0.0, 0.0), drop["h"])
+	for _i in 600:
+		if over[0]:
+			break
+		await get_tree().process_frame
+	assert_bool(over[0]).is_true()
+	assert_bool(SoloController.unit_in_reserve(drop["h"])).is_equal(not confirms)
+	assert_int(AmbushFacade.log_text(hmain).count("Partner Drop does not arrive: P2's answer did not come in time. This is the last round: it is lost.")) \
+		.override_failure_message(AmbushFacade.log_text(hmain)).is_equal(int(not confirms))
