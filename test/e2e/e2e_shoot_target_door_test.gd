@@ -222,12 +222,12 @@ func _online_refusal_sentence(slot: int) -> String:
 
 func test_online_host_reads_the_refusal_rows(timeout := 120000) -> void:
 	assert_str(await _online_refusal_sentence(1)).is_equal(
-		"no weapon can fire: Rifle is out of range (10.7\" > 8\" — Aircraft -12\"); Missile is used up")
+		"no weapon can fire: Rifle is out of range (10.7\" > 8\", Aircraft -12\"); Missile is used up")
 
 
 func test_online_guest_reads_the_same_refusal_rows(timeout := 120000) -> void:
 	assert_str(await _online_refusal_sentence(2)).is_equal(
-		"no weapon can fire: Rifle is out of range (10.7\" > 8\" — Aircraft -12\"); Missile is used up")
+		"no weapon can fire: Rifle is out of range (10.7\" > 8\", Aircraft -12\"); Missile is used up")
 
 
 ## Piercing Spotter (army book, GF High Elf Fleets 3.5.3, no page): once per activation the core rolls

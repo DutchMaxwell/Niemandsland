@@ -78,7 +78,7 @@ func test_aircraft_20_with_a_spent_24_gun_names_the_near_gun_first() -> void:
 	assert_int(guns.size()).override_failure_message("refusal rows: %s" % [v]).is_equal(2)
 	var rifle_row: Dictionary = guns.filter(func(g: Dictionary) -> bool: return str(g["weapon"]) == "Rifle")[0]
 	assert_str(_main._solo_target_refusal(att, foe, v)).override_failure_message("sentence").is_equal(
-		"no weapon can fire: Rifle is out of range (%.1f\" > %d\" — Aircraft -12\"); Missile is used up"
+		"no weapon can fire: Rifle is out of range (%.1f\" > %d\", Aircraft -12\"); Missile is used up"
 		% [float(rifle_row["distance_in"]), int(float(rifle_row["range_in"]))])
 	Harness._free_units(_main, [att, foe])
 
@@ -108,7 +108,7 @@ func test_joined_hero_against_aircraft_uses_the_nearest_row() -> void:
 	for g in guns:
 		if float(g["shortfall_in"]) < float(near["shortfall_in"]): near = g
 	assert_str(_main._solo_target_refusal(host, foe, v)).override_failure_message("sentence").is_equal(
-		"out of range (%.1f\" edge to edge > %d\" — Aircraft -12\")" % [float(near["distance_in"]), int(float(near["range_in"]))])
+		"out of range (%.1f\" edge to edge > %d\", Aircraft -12\")" % [float(near["distance_in"]), int(float(near["range_in"]))])
 	Harness._free_units(_main, [host, hero, foe])
 
 
