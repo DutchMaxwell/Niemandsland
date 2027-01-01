@@ -70,6 +70,8 @@ enum Event {
 	LAYOUT_EDITED,       # map_layout.layout_updated (paint / prefab / auto-generate)
 	DEPLOY_TYPE_SET,     # map_layout.deployment_type_changed
 	LAYOUT_CLOSED,       # map_layout.layout_closed
+	LAYOUT_GENERATED,    # map_layout.layout_generated (Auto-Generate, not a paint stroke)
+	SQUAD_REVIVED,       # the radial menu's "Revive unit dead" / "Revive selected"
 }
 
 # ===== Spotlight target keys (resolved to rects by the director) =====
@@ -157,7 +159,7 @@ static func build_tool_track() -> Array:
 			{"id": "rings", "text": "Press G to cycle a range ring (3 / 6 / 9 / 12 / 18 / 24\") — press G again to step through, Shift+G to clear.",
 				"event": Event.RANGE_RING_SHOWN, "target": TARGET_UNIT, "mask": false},
 			{"id": "spell", "text": "Click the lone model with the purple token to open the caster's card. Hover over a spell name to see its range as a purple ring.",
-				"event": Event.SPELL_RANGE_SHOWN, "target": TARGET_PRESENTED_CARD, "mask": false},
+				"event": Event.SPELL_RANGE_SHOWN, "target": TARGET_UNIT, "mask": false},
 			{"id": "coherency", "text": "As you drag a selected unit, watch the green chain lines. Green = every model in 1\" coherency; red = the chain is broken. Move a model until you see them.",
 				"event": Event.UNIT_MOVED, "target": TARGET_UNIT, "mask": false},
 		]},
@@ -207,7 +209,7 @@ static func build_tool_track() -> Array:
 			{"id": "revive", "text": "Right-click the parked model and revive it back onto the table.",
 				"event": Event.MODEL_REVIVED, "target": TARGET_PARKED_MODEL, "mask": false},
 			{"id": "multi_revive", "text": "Right-click two models in the same squad one at a time and choose Remove for each. On your army tray, right-click either fallen model and choose Revive unit dead (2).",
-				"event": Event.MODEL_REVIVED, "target": TARGET_PARKED_MODEL, "mask": false},
+				"event": Event.SQUAD_REVIVED, "target": TARGET_PARKED_MODEL, "mask": false},
 			{"id": "return_unit", "text": "Right-click the lone model with the purple token and choose Remove to wipe out its unit. Right-click an empty spot on your army tray and choose Master Brother.",
 				"event": Event.UNIT_RETURNED, "target": TARGET_NONE, "mask": false},
 		]},
@@ -233,7 +235,7 @@ static func build_tool_track() -> Array:
 			{"id": "paint", "text": "Choose Paint and paint a Ruins or Forest region.",
 				"event": Event.LAYOUT_EDITED, "target": TARGET_NONE, "mask": false},
 			{"id": "auto", "text": "Short on time? Press Auto-Generate for an OPR-compliant layout.",
-				"event": Event.LAYOUT_EDITED, "target": TARGET_NONE, "mask": false},
+				"event": Event.LAYOUT_GENERATED, "target": TARGET_NONE, "mask": false},
 			{"id": "deploy", "text": "Open the Deployment tab and set a deployment-zone type.",
 				"event": Event.DEPLOY_TYPE_SET, "target": TARGET_NONE, "mask": false},
 			{"id": "save", "text": "Close the editor — your table is ready underneath.",
