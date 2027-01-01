@@ -137,9 +137,9 @@ func test_a_block_that_re_deploys_stays_out_of_a_notch(timeout := 120000) -> voi
 
 
 ## A block that holds Re-Deployment, facing across on the far zone's left, that zone recorded as its own.
-func _redeploying_block(rules: Array) -> Regiment:
+func _redeploying_block(rules: Array, unit_name := "Mover") -> Regiment:
 	var solo: SoloController = _main.solo_controller
-	var reg := _regiment(10, "Mover", Vector2i(25, 25))
+	var reg := _regiment(10, unit_name, Vector2i(25, 25))
 	reg.game_unit.unit_properties.merge({"faction_folder": REDEPLOY_FACTION, "special_rules": rules}, true)
 	reg.tray.global_transform = Transform3D(Basis(Vector3.UP, PI), Vector3(-0.7, reg.tray.global_position.y, 0.4572))
 	solo._deploy_zone_of[reg.game_unit] = FAR_ZONE
@@ -180,6 +180,46 @@ func test_a_block_that_moves_on_the_second_turn_is_not_logged_as_staying(timeout
 ## A block with nowhere to go over both turns is logged once.
 func test_a_block_that_cannot_re_deploy_is_logged_once(timeout := 120000) -> void:
 	assert_array(_two_turns([[[30, 20], [31, 20], [31, 21]]])).is_equal(["stays"])
+
+
+## The computer opens the alternation with a block that may stand nowhere and passes; the player, who holds Re-Deployment
+## too, is asked.
+func _asked_after_the_computer_passed() -> void:
+	AiActRecorder.rules_epoch = BLOCK_DEPLOY_EPOCH
+	var solo: SoloController = SoloHarness.start(_main, [2], 1)
+	var reg := _redeploying_block(["Re-Deployment"])
+	solo._deploy_zone_shapes_of[reg.game_unit] = [[[30, 20], [31, 20], [31, 21]]]
+	var mine := ParityTable._make_unit(_main, {"player": 1, "name": "Guards", "models": 1, "x_in": 0.0, "z_step_in": 1.0,
+		"quality": 4, "defense": 4, "tough": 1, "game_system": "aofr", "faction_folder": REDEPLOY_FACTION, "rules": ["Re-Deployment"]}, {})
+	mine.models[0].node.global_position = Vector3(0.0, 0.0, -0.45)
+	assert_bool(_main._redeploy_setup.refuses_start(_main, -1)).is_true()
+
+
+## How often the exported battle log says that a block stays.
+func _stay_lines() -> int:
+	var lines: Array = SoloController.player_decision_lines(_main.solo_controller.decision_log)
+	return _main.battle_log.export_as_text(lines).count("stays where it is")
+
+
+## The computer's Pass is its last word: its line is written with it, so nothing is pending when the game can be saved.
+func test_the_computers_stay_is_written_with_its_pass(timeout := 120000) -> void:
+	_asked_after_the_computer_passed()
+	assert_int(_stay_lines()).is_equal(1)
+
+
+## Two computer seats at the gate that asks, both blocked: each side says the stay of its own block, once.
+func test_two_computer_seats_say_each_stay_once(timeout := 120000) -> void:
+	AiActRecorder.rules_epoch = BLOCK_DEPLOY_EPOCH
+	var solo: SoloController = SoloHarness.start(_main, [1, 2], 0)
+	var second := _redeploying_block(["Re-Deployment"])
+	var first := _redeploying_block(["Re-Deployment"], "First")
+	first.game_unit.unit_properties["player_id"] = 1
+	first.tray.global_transform = Transform3D(Basis.IDENTITY, Vector3(0.7, first.tray.global_position.y, -0.4572))
+	solo._deploy_zone_of[first.game_unit] = Rect2(Vector2(-0.9144, -0.6096), FAR_ZONE.size)
+	for reg in [first, second]:
+		solo._deploy_zone_shapes_of[reg.game_unit] = [[[30, 20], [31, 20], [31, 21]]]
+	assert_bool(_main._redeploy_setup.refuses_start(_main, -1)).is_false()
+	assert_int(_stay_lines()).is_equal(2)
 
 
 ## The ground (world x, z) a block's bases cover; its tray faces straight across.

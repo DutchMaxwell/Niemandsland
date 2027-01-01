@@ -18,3 +18,14 @@ static func lay(main: Node, faces: Array, tags: Array = []) -> void:
 static func starts(main: Node, kind: String) -> void:
 	main._next_throw = {"kind": kind}
 	main.dice_roller_control.roll_started.emit()
+
+
+## A throw of this player's enters the dice log.
+static func add_line(main: Node, who: String, faces: Array[int], target: int) -> void:
+	main._add_dice_log_entry(who, faces, {DiceRules.CTX_TARGET: target}, [] as Array[int])
+
+
+## A replaced table empties the dice window.
+static func empty(main: Node) -> void:
+	main._clear_dice_log()
+	main._rest_dice_display()
