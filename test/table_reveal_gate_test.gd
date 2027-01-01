@@ -158,21 +158,21 @@ func test_the_ground_of_the_save_or_the_host_is_waited_for(
 	await get_tree().create_timer(0.5).timeout
 	assert_array(_reveals).override_failure_message("open on the last table's ground").is_empty()
 	assert_str(str(_stages.back())).is_equal("Battlemap")
+	assert_that(_worn().get_image().get_pixel(4, 4)).is_equal(Color.GREEN)  # under the loading picture
 	if not comes:
 		files.erase("arid_desert")
 	library.arrived.emit()
 	assert_bool(await _until(func() -> bool: return not _reveals.is_empty())).is_true()
 	assert_array(_reveals).is_equal([false])
-	var worn := (
-		(_main.table.mesh_instance.material_override as ShaderMaterial).get_shader_parameter(
-			"albedo_tex"
-		)
-		as Texture2D
-	)
 	if comes:
-		assert_that(worn.get_image().get_pixel(4, 4)).is_equal(Color.YELLOW)
+		assert_that(_worn().get_image().get_pixel(4, 4)).is_equal(Color.YELLOW)
 	else:
-		assert_str(worn.resource_path).is_equal(_main.table.default_texture_path)
+		assert_str(_worn().resource_path).is_equal(_main.table.default_texture_path)
+
+
+func _worn() -> Texture2D:
+	var ground := _main.table.mesh_instance.material_override as ShaderMaterial
+	return ground.get_shader_parameter("albedo_tex") as Texture2D
 
 
 ## The battlemaps of `files`; while `held`, a delivery waits for `arrived`.

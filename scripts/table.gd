@@ -235,9 +235,6 @@ func get_biomes() -> Array:
 ## biome is unavailable (e.g. before the first R2 publish).
 func _apply_biome(biome_name: String) -> void:
 	_settled = false
-	if _battlemap_biome != "" and _battlemap_biome != biome_name:   # not the last ground's map: none may come for this one
-		_battlemap_biome = ""
-		_load_fallback_texture()
 	mesh_instance.material_override = _build_ground_material()  # show fallback immediately
 	if not is_instance_valid(_biome_library):
 		_settle(false)
@@ -253,8 +250,13 @@ func _apply_biome(biome_name: String) -> void:
 	_start_battlemap_job(biome_name, path)
 
 
+## What the chosen biome gets is there. The last ground stays until then; with no battlemap to come it gives way to the bundled surface.
 func _settle(applied: bool) -> void:
 	_settled = true
+	if not applied and _battlemap_biome != "" and _battlemap_biome != biome:
+		_battlemap_biome = ""
+		_load_fallback_texture()
+		mesh_instance.material_override = _build_ground_material()
 	battlemap_settled.emit(biome, applied)
 
 
