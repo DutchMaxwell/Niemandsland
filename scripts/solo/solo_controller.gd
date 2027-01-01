@@ -8147,9 +8147,9 @@ func redeployment_pass(first_side: int = 1, limit: int = -1, done: Dictionary = 
 	for e in res["events"]:
 		var ev := e as Dictionary
 		var ev_unit := by_key.get(str(ev["unit"])) as GameUnit
-		record_decision({"kind": "deploy", "unit": ev_unit.get_name() if ev_unit != null else str(ev["unit"]),
-			"rule": str(ev["rule"]), "candidates": [],
-			"chosen": str(ev["chosen"]), "why": str(ev["why"]), "data": {}})
+		var rec := {"kind": "deploy", "unit": ev_unit.get_name() if ev_unit != null else str(ev["unit"]), "data": {"unit_id": str(ev["unit"])},
+			"rule": str(ev["rule"]), "candidates": [], "chosen": str(ev["chosen"]), "why": str(ev["why"])}
+		if not decision_log.has(rec): record_decision(rec)   # once per unit, however often the alternation asks
 	for r in res["re_placed"]:
 		var rp := r as Dictionary
 		var unit := by_key[str(rp["key"])] as GameUnit

@@ -404,3 +404,43 @@ fn a_block_with_no_spot_to_re_deploy_to_stays_and_says_so() {
     assert!(out.re_placed.is_empty() && side.placements[0].spot == start, "{out:?}");
     assert_eq!(out.events.iter().filter(|e| e.chosen == "stays where it is").count(), 1, "{:?}", out.events);
 }
+
+/// An all-Scout side has no side zone but the whole table: each block is asked of the rectangle it was deployed under, its
+/// band. RED: it was set beside the marker, past its band, where the finish leaves it out of zone.
+#[test]
+fn a_scout_block_re_deploys_inside_its_own_band() {
+    use crate::deployment::{redeployment_pass_from, SideDeploy};
+    let band = Rect { pos: (-0.9144, -0.6096), size: (1.8288, 0.5334) };
+    let mut s = regiment(5, &[], &SEED_ZONE);
+    (s.re_deploy, s.scout, s.zone) = (true, true, Some(band));
+    let start = (-0.750, -0.4572);
+    let put = Placement { key: s.key.clone(), spot: start, models: vec![start; 5], ..Placement::default() };
+    let mut side = SideDeploy { placements: vec![put], ..SideDeploy::default() };
+    let table = Rect { pos: (-0.9144, -0.6096), size: (1.8288, 1.2192) };
+    let out = redeployment_pass_from(&[s], &[], &mut side, &mut SideDeploy::default(), &table, &table, &[(0.0, 0.0)], &Terrain::default(), 0, NOW);
+    assert!(!out.re_placed.is_empty(), "the block moves toward the marker: {out:?}");
+    for b in bases(&side.placements[0], 5, &[], across_yaw(&SEED_ZONE)) {
+        assert!(inside(&b, &band), "a base stands outside the band: {:?}", b.c);
+    }
+}
+
+/// Spots worth the move that are all taken never reach the judge: the log still says the block stays. A unit with nothing to
+/// gain anywhere gets no line.
+#[test]
+fn a_block_whose_spots_are_all_taken_stays_and_says_so() {
+    use crate::deployment::{redeployment_pass_from, SideDeploy};
+    let mut s = wide(1, 1, &[], &SEED_ZONE);
+    s.re_deploy = true;
+    let crowd = UnitSpec { key: "Crowd".into(), model_count: 100_000, ..UnitSpec::default() };
+    let pass = |start: (f64, f64)| {
+        let put = Placement { key: s.key.clone(), spot: start, models: vec![start], ..Placement::default() };
+        let mut side = SideDeploy { placements: vec![put], ..SideDeploy::default() };
+        let all_over = Placement { key: "Crowd".into(), spot: (0.0, -0.4572), ..Placement::default() };
+        let mut far = SideDeploy { placements: vec![all_over], ..SideDeploy::default() };
+        redeployment_pass_from(&[s.clone()], &[crowd.clone()], &mut side, &mut far, &SEED_ZONE, &SEED_ZONE, &[(0.0, -0.4572)], &Terrain::default(), 0, NOW)
+    };
+    let out = pass((-0.750, -0.4572));
+    assert!(out.re_placed.is_empty(), "{out:?}");
+    assert_eq!(out.events.iter().filter(|e| e.chosen == "stays where it is").count(), 1, "{:?}", out.events);
+    assert!(pass((0.0, -0.4572)).events.is_empty(), "a unit on the marker has nothing to gain");
+}

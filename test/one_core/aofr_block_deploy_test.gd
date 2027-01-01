@@ -136,6 +136,39 @@ func test_a_block_that_re_deploys_stays_out_of_a_notch(timeout := 120000) -> voi
 			assert_bool(Geometry2D.is_point_in_polygon(p, polygon)).override_failure_message("outside the drawn zone: %s" % p).is_true()
 
 
+## A block that holds Re-Deployment, facing across on the far zone's left, that zone recorded as its own.
+func _redeploying_block(rules: Array) -> Regiment:
+	var solo: SoloController = _main.solo_controller
+	var reg := _regiment(10, "Mover", Vector2i(25, 25))
+	reg.game_unit.unit_properties.merge({"faction_folder": REDEPLOY_FACTION, "special_rules": rules}, true)
+	reg.tray.global_transform = Transform3D(Basis(Vector3.UP, PI), Vector3(-0.7, reg.tray.global_position.y, 0.4572))
+	solo._deploy_zone_of[reg.game_unit] = FAR_ZONE
+	solo._deploy_objectives = [Vector2(0.0, 0.0)]
+	solo._redeploy_done = false
+	return reg
+
+
+## With no other unit there is no side zone but the whole table: a Scout block is held to the zone recorded as its own.
+func test_a_scout_block_re_deploys_inside_its_own_zone(timeout := 120000) -> void:
+	AiActRecorder.rules_epoch = BLOCK_DEPLOY_EPOCH
+	var solo: SoloController = SoloHarness.start(_main, [2], 1)
+	var reg := _redeploying_block(["Re-Deployment", "Scout"])
+	assert_int(solo.redeployment_pass(2).size()).is_equal(1)
+	assert_bool(FAR_ZONE.grow(0.0001).encloses(_ground(reg))).override_failure_message("%s" % _ground(reg)).is_true()
+
+
+## The table asks for one unit at a time (the player's turns in between): a block with nowhere to go is logged once.
+func test_a_block_that_cannot_re_deploy_is_logged_once(timeout := 120000) -> void:
+	AiActRecorder.rules_epoch = BLOCK_DEPLOY_EPOCH
+	var solo: SoloController = SoloHarness.start(_main, [2], 1)
+	var reg := _redeploying_block(["Re-Deployment"])
+	solo._deploy_zone_shapes_of[reg.game_unit] = [[[30, 20], [31, 20], [31, 21]]]
+	for turn in 2:
+		assert_array(solo.redeployment_pass(2, 1)).is_empty()
+	var stays: Array = solo.decision_log.filter(func(r: Dictionary) -> bool: return str(r.get("chosen", "")) == "stays where it is")
+	assert_int(stays.size()).override_failure_message("%s" % [stays]).is_equal(1)
+
+
 ## The ground (world x, z) a block's bases cover; its tray faces straight across.
 func _ground(reg: Regiment) -> Rect2:
 	var p: Dictionary = reg.game_unit.unit_properties

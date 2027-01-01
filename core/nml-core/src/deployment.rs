@@ -53,6 +53,9 @@ pub struct UnitSpec {
     /// rectangle alone. A later move of a block asks it too.
     #[serde(skip)]
     pub shapes: Vec<Zone>,
+    /// The rectangle the unit was deployed under, its own (a Scout's is its band); the finish holds it to it.
+    #[serde(skip)]
+    pub zone: Option<Rect>,
     pub key: String,
     pub model_count: i64,
     /// After 6c this is NO production input (the ladder reads
@@ -1514,14 +1517,20 @@ fn judged_at(spec: &UnitSpec, models: &[(f64, f64)], rules_epoch: u32) -> Vec<Ju
 
 /// A move after the deployment sets a block down only where the finish would let it stand: every base of it, its joined
 /// Hero's too, on the table, off walls and forbidden ground and on no base of `others` (`impossible_rest_on`), and wholly
-/// in the drawn `zones` (`base_in_zones`; none for a move that may leave the zone).
-fn block_may_stand(spec: &UnitSpec, spot: (f64, f64), others: &[JudgedBase], board: &Terrain, zones: &[Zone], rules_epoch: u32) -> bool {
+/// on its `ground` rectangle and wholly in the drawn `zones` (`base_in_zones`; neither for a move that may leave them).
+#[allow(clippy::too_many_arguments)]
+fn block_may_stand(spec: &UnitSpec, spot: (f64, f64), others: &[JudgedBase], board: &Terrain, ground: Option<Rect>, zones: &[Zone], rules_epoch: u32) -> bool {
     let cells = &spec.block.as_ref().expect("a block").models;
     let mut all = judged_at(spec, &place_deployed_models(spot, cells.len(), cells, rules_epoch), rules_epoch);
     let n = all.len();
     all.extend_from_slice(others);
     let ids: Vec<i64> = (0..all.len()).map(|i| if i < n { 0 } else { -1 }).collect();
-    (zones.is_empty() || all[..n].iter().all(|b| base_in_zones(zones, b.pos, (b.semi_x, b.semi_z), f64::from(b.yaw))))
+    let t = SETTLE_EDGE_TOL_M;
+    let on_ground = |c: &JudgedBase| ground.is_none_or(|g| {
+        c.pos.0 >= g.pos.0 - t && c.pos.0 <= g.end().0 + t && c.pos.1 >= g.pos.1 - t && c.pos.1 <= g.end().1 + t
+    });
+    all[..n].iter().all(|b| b.outline().iter().all(on_ground))
+        && (zones.is_empty() || all[..n].iter().all(|b| base_in_zones(zones, b.pos, (b.semi_x, b.semi_z), f64::from(b.yaw))))
         && impossible_rest_on(&all, &ids, board, board.walls_world_tiered_m(), n, 1).is_empty()
 }
 
@@ -3608,7 +3617,9 @@ fn redeploy_scan(
     // extended band (:9432-9435 rebinds it before :9496 stores it).
     let end = zone.end();
     let forward_y = if zone.pos.1.abs() < end.1.abs() { zone.pos.1 } else { end.1 };
-    let zone_of = if s.scout { scout_extended_zone_at(zone, forward_y, rules_epoch) } else { *zone };
+    // a block is asked of the rectangle recorded as its own, a Scout's band included; else of the side's zone
+    let side_zone = || if s.scout { scout_extended_zone_at(zone, forward_y, rules_epoch) } else { *zone };
+    let zone_of = s.block.as_ref().and(s.zone).unwrap_or_else(side_zone);
     let base_r = deploy_base_radius_of(s);
     let n = s.model_count.max(0) as usize;
     // a regiment is re-placed as the block it deployed as (`BlockSpec`), any other unit as its loose grid
@@ -3644,8 +3655,9 @@ fn redeploy_scan(
                 spots.push((nearest_objective_distance(p, objectives, &zone_of), p));
             }
         });
-        let gainful = !spots.is_empty();
-        let found = first_standing(spots, &|p| block_may_stand(s, p, others, board, &s.shapes, rules_epoch));
+        let mut gainful = false;   // a spot worth the move exists, free or not: then staying is worth a line
+        each_spot(&zone_of, &[], radius, &|_| false, DEPLOY_SPOT_STEP_M, footprint, base_r, &mut |p| gainful |= gain(p) >= REDEPLOY_MIN_GAIN_IN);
+        let found = first_standing(spots, &|p| block_may_stand(s, p, others, board, s.zone, &s.shapes, rules_epoch));
         *stayed = gainful && found.is_none();
         found?
     } else {

@@ -527,13 +527,14 @@ pub fn redeploy(query_json: &str, terrain: &Variant) -> Result<VarDictionary, St
             model_shapes,
             block: block_of(&u.models, u.block.as_ref(), u.facing_rad, q.rules_epoch),
             shapes: zones_of_list(&u.shapes),
+            zone: u.zone.map(|r| Rect::new(r[0], r[1], r[2], r[3])),
             ..UnitSpec::default()
         };
         spec.base_r_m = deploy_base_radius_of(&spec);
         spec.footprint = if u.regiment { Vec::new() } else { deploy_footprint_offsets(u.models.len(), spec.base_r_m, u.skirmish) };
         let spot = (u.pos[0], u.pos[1]);
         sides[s].placements.push(Placement { key: u.key.clone(), section: 0, scout: u.scout, spot, vanguard_pushed: false, models: u.at.iter().map(|m| (m[0], m[1])).collect() });
-        row_zones[s].push(u.zone.map(|r| Rect::new(r[0], r[1], r[2], r[3])));
+        row_zones[s].push(spec.zone);
         specs[s].push(spec);
     }
     let first = match q.first_side { 1 => 0, 2 => 1, _ => return Err("first_side must be 1 or 2".into()) };
