@@ -437,7 +437,7 @@ fn a_block_whose_spots_are_all_taken_stays_and_says_so() {
         let mut side = SideDeploy { placements: vec![put], ..SideDeploy::default() };
         let all_over = Placement { key: "Crowd".into(), spot: (0.0, -0.4572), ..Placement::default() };
         let mut far = SideDeploy { placements: vec![all_over], ..SideDeploy::default() };
-        redeployment_pass_from(&[s.clone()], &[crowd.clone()], &mut side, &mut far, &SEED_ZONE, &SEED_ZONE, &[(0.0, -0.4572)], &Terrain::default(), 0, NOW)
+        redeployment_pass_from(std::slice::from_ref(&s), std::slice::from_ref(&crowd), &mut side, &mut far, &SEED_ZONE, &SEED_ZONE, &[(0.0, -0.4572)], &Terrain::default(), 0, NOW)
     };
     let out = pass((-0.750, -0.4572));
     assert!(out.re_placed.is_empty(), "{out:?}");
