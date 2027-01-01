@@ -33,7 +33,7 @@ static func wire_net_signals(main: Node, net: Node) -> void:
 	net.remote_army_header_received.connect(main._on_remote_army_header)
 	net.remote_army_unit_received.connect(main._on_remote_army_unit)
 	net.remote_army_complete_received.connect(main._on_remote_army_complete)
-	for sig in [&"remote_table_clearing", &"remote_table_cleared"]:
+	for sig in [&"remote_table_clearing", &"remote_table_cleared", &"remote_table_settings_changed"]:
 		for conn in main.network_manager.get_signal_connection_list(sig):
 			if not net.is_connected(sig, conn.callable):
 				net.connect(sig, conn.callable)
@@ -405,3 +405,44 @@ static func apply_room_state(main: Node, state: Dictionary) -> void:
 
 static func build_room_state(main: Node) -> Dictionary:
 	return main.call("_build_coop_room_state")
+
+
+static func disembark_unit(main: Node, gu: GameUnit) -> void:
+	main.radial_menu_controller.call("_disembark_unit", gu)
+
+
+static func swap_net(main: Node, net: Node) -> void:
+	net.army_manager = main.opr_army_manager
+	wire_net_signals(main, net)
+	main.network_manager = net
+	main.radial_menu_controller.network_manager = net
+	main.object_manager._network_manager = net
+
+
+static func restore_net(main: Node, real_net: Node) -> void:
+	main.network_manager = real_net
+	main.radial_menu_controller.network_manager = real_net
+	main.object_manager._network_manager = real_net
+
+
+static func start_drag_and_preview(main: Node, node: Node3D, lifted_pos: Vector3) -> void:
+	var om: Node = main.object_manager
+	om._selected_objects.assign([node])
+	om._is_dragging = true
+	om._drag_start_positions = {node: node.global_position}
+	om._drag_start_rotations = {node: node.rotation.y}
+	om._drag_anchor_object = node
+	om._drag_anchor_position = node.global_position
+	om._drag_was_networked = true
+	node.global_position = lifted_pos
+	main.network_manager.broadcast_move_preview_batch([int(node.get_meta("network_id")), lifted_pos.x, lifted_pos.y, lifted_pos.z])
+
+
+static func end_drag(main: Node, cancel: bool, drop_pos := Vector3.ZERO) -> void:
+	var om: Node = main.object_manager
+	if cancel:
+		om.call("_cancel_drag")
+		return
+	var node: Node3D = om._drag_anchor_object
+	node.global_position = drop_pos
+	om.call("_stop_dragging")
