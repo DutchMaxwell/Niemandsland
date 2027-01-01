@@ -1415,7 +1415,7 @@ func _fallback_shot_verdicts(rows: Array, sight: Callable, granted: Callable) ->
 	return CoreActivation.rules_core().fallback_shot_eligible(rows, AiActRecorder.rules_epoch, sight, granted)
 
 
-func best_shoot_target_now(ai_unit: GameUnit, held: bool = true) -> GameUnit:
+func best_shoot_target_now(ai_unit: GameUnit, held: bool = true, rushed: bool = false) -> GameUnit:
 	if army_manager == null or is_passenger(ai_unit):
 		return null
 	var weapons := _unit_weapons(ai_unit)
@@ -1456,7 +1456,7 @@ func best_shoot_target_now(ai_unit: GameUnit, held: bool = true) -> GameUnit:
 		if not bool(ok[i]):
 			continue
 		var hu := pool[i]
-		if inst_refused.has(hu.unit_id):
+		if inst_refused.has(hu.unit_id) or (rushed and not CoreActivation.quick_shot(ai_unit, hu)):
 			continue
 		var d: float = rows[i]["gap_in"]
 		var them := AiEv.ctx_for(hu, CoreActivation.unit_in_cover(hu, self), CoreActivation.counter_models(hu), _held_now(hu))
@@ -2217,7 +2217,7 @@ func _act(unit: GameUnit, start: Dictionary = {}) -> Dictionary:
 	_move_extra = {"enemy_gap_in": charge_gap, "to_objective": to_obj, "flank": to_flank,
 		"large": _move_base_radius_m(_moving_models(unit)) >= LARGE_BASE_RADIUS_IN * INCHES_TO_METERS}
 	action = _ai_kite_guard(unit, action, to_obj, to_flank, shoot_range, enemy_dist)
-	var demote := _ai_demote_capped_rush(unit, target_unit, action, do_shoot, action_why, quick_shot,
+	var demote := _ai_demote_capped_rush(unit, target_unit, action, do_shoot, action_why,
 		shoot_range, goal, goal_dist, advance, enemy_dist)
 	action = int(demote["action"])
 	do_shoot = bool(demote["shoot"])
@@ -2240,7 +2240,7 @@ func _act(unit: GameUnit, start: Dictionary = {}) -> Dictionary:
 	var charge_own: Dictionary = CoreActivation.charge_band_vs(self, unit, target_unit, bands["reach_own"]).get("charge_own", {}) \
 		if action == AiDecision.Action.CHARGE and bands.has("reach_own") else {}
 	var intent := ActIntent.make(unit, action, target_unit, goal, band_in, do_shoot, {
-		"charge_band_in": charge_band, "charge_own": charge_own, "shoot_range_in": shoot_range, "quick_shot": quick_shot,
+		"charge_band_in": charge_band, "charge_own": charge_own, "shoot_range_in": shoot_range, "quick_shot": demote["quick_shot"],
 		"enemy_dist_in": enemy_dist, "to_objective": to_obj, "to_flank": to_flank,
 		"source": "ai", "why": action_why})
 	var result := execute_intent(intent, report)
@@ -2617,7 +2617,7 @@ func _ai_kite_guard(unit: GameUnit, action: int, to_obj: bool, to_flank: bool,
 ## The AI's dominated-action check: a Rush capped to the Advance distance gains nothing, so a shooter with a
 ## target in range and sight after the capped move advances and shoots instead. {action, shoot, why}.
 func _ai_demote_capped_rush(unit: GameUnit, target_unit: GameUnit, action: int,
-		do_shoot: bool, action_why: String, quick_shot: bool, shoot_range: int, goal: Vector3, goal_dist: float,
+		do_shoot: bool, action_why: String, shoot_range: int, goal: Vector3, goal_dist: float,
 		advance: float, enemy_dist: float) -> Dictionary:
 	# #812 TABLE HALF (GF v3.5.1 p.7): a RUSH whose executable budget is capped to the unit's Advance
 	# distance (p.11 difficult cap on the corridor toward the goal) forfeits the shot for ZERO extra
@@ -2625,6 +2625,7 @@ func _ai_demote_capped_rush(unit: GameUnit, target_unit: GameUnit, action: int,
 	# capped move, demote to ADVANCE and take the volley. Quick Shot units keep the Rush (they may
 	# shoot after it), a joined one does not (maybe only one model may); a Slow unit's Advance is shorter than the cap.
 	# To how many inches the corridor holds the Rush, 0 = not at all or no matter.
+	var quick_shot := CoreActivation.quick_shot(unit, target_unit)   # asked of the FINAL target: a plan or the solver may have changed it
 	var held_in: float = CoreActivation.reach_capped(self, unit, [goal], [goal_dist], _walk_start)[0] \
 			if action == AiDecision.Action.RUSH and (not quick_shot or not unit.get_attached_heroes().is_empty()) \
 			and shoot_range > 0 and goal_dist > DIFFICULT_MOVE_CAP_IN else 0.0
@@ -2639,7 +2640,7 @@ func _ai_demote_capped_rush(unit: GameUnit, target_unit: GameUnit, action: int,
 			"why": "rush capped to advance distance",
 			"data": {"budget_in": held_in, "advance_in": advance,
 				"target": target_unit.get_name()}})
-	return {"action": action, "shoot": do_shoot, "why": action_why}
+	return {"action": action, "shoot": do_shoot, "why": action_why, "quick_shot": quick_shot}
 
 
 ## A0 (NML-202) — the ONE executor both feeders call: `_act` (source "ai") and the player's
@@ -2667,6 +2668,12 @@ func execute_intent(intent: Dictionary, report: Dictionary) -> Dictionary:
 	_walk_start = CoreActivation.start_inches(unit) if _player_move else report.get("bounding_in", 0.0)
 	last_move_budget_own = {}
 	last_charge_close_in = 0
+	var log_from := decision_log.size()
+	last_move_budget_in = 0.0
+	last_move_climb_in = 0.0
+	last_dangerous_dice = 0
+	last_dangerous_unstable_unit = null
+	last_move_toll_note = ""
 	var dang := 0
 	var move_inches := 0.0   # A4: what THIS move actually requested — not the raw band (the kite/
 			# arrival branches deliberately ask for less; only a further, gate-driven shortfall is a cap)
@@ -2712,23 +2719,6 @@ func execute_intent(intent: Dictionary, report: Dictionary) -> Dictionary:
 	_charge_own = {}
 	_walk_start = 0.0
 	_move_extra = {}
-	# A4 (NML-202): capped-move honesty — a player who watched their unit stop short of the
-	# reach they were shown deserves the reason, not silence. AI intents never source this note
-	# (its own narration already carries these reasons through record_decision).
-	if source == "player" and move_inches > 0.05:
-		var mv: Dictionary = decision_log.back() if not decision_log.is_empty() else {}
-		if str(mv.get("kind", "")) == "move":
-			var mv_data: Dictionary = mv.get("data", {})
-			var why := str(mv.get("why", ""))
-			var achieved_in := float(mv_data.get("achieved_in", last_move_budget_in))
-			var asked_in := float(mv_data.get("marker_band_in", move_inches))   # the core's grant for a marker order
-			var capped: bool = last_move_budget_in < asked_in - 0.05 \
-				or (why in ["difficult cap", "gate-legal shorten", "boxed reposition"] \
-					and achieved_in < last_move_budget_in - 0.05)
-			if capped:
-				_rule_note(report, "Auto: moved %.1f\" of %.1f\" — %s" % [achieved_in, asked_in, why], true)
-	if last_move_toll_note != "":
-		_rule_note(report, last_move_toll_note, true)
 	report["dangerous_models"] = dang
 	report["dangerous_dice"] = last_dangerous_dice   # Bug 23: Tough-weighted (p.12 "as many dice as Tough")
 	report["close_in"] = last_charge_close_in
@@ -2755,6 +2745,31 @@ func execute_intent(intent: Dictionary, report: Dictionary) -> Dictionary:
 	# its chain shifted, every other action moved. It is a movement fact; Regroup and Aircraft write their own reports.
 	report["moved"] = bool(CoreActivation.rules_core().intent_moved(action, PackedVector3Array(chain_before),
 		PackedVector3Array(chain_positions(unit))))
+	# A4 (NML-202): capped-move honesty — a player who watched their unit stop short of the
+	# reach they were shown deserves the reason, not silence. AI intents never source this note
+	# (its own narration already carries these reasons through record_decision). A move that
+	# stayed put says so; its numbers never come from another action's record.
+	if source == "player" and not bool(report["moved"]) \
+			and (move_inches > 0.05 or action in [AiDecision.Action.ADVANCE, AiDecision.Action.RUSH]):
+		_rule_note(report, "Auto: %s stays put" % unit.get_name(), true)
+	elif source == "player" and move_inches > 0.05 and decision_log.size() > log_from:
+		var mv: Dictionary = {}
+		for i in range(decision_log.size() - 1, log_from - 1, -1):
+			if str((decision_log[i] as Dictionary).get("kind", "")) == "move":
+				mv = decision_log[i]
+				break
+		if not mv.is_empty():
+			var mv_data: Dictionary = mv.get("data", {})
+			var why := str(mv.get("why", ""))
+			var achieved_in := float(mv_data.get("achieved_in", last_move_budget_in))
+			var asked_in := float(mv_data.get("marker_band_in", move_inches))   # the core's grant for a marker order
+			var capped: bool = last_move_budget_in < asked_in - 0.05 \
+				or (why in ["difficult cap", "gate-legal shorten", "boxed reposition"] \
+					and achieved_in < last_move_budget_in - 0.05)
+			if capped:
+				_rule_note(report, "Auto: moved %.1f\" of %.1f\" — %s" % [achieved_in, asked_in, why], true)
+	if last_move_toll_note != "":
+		_rule_note(report, last_move_toll_note, true)
 	# Rules-must-log (DAT-16a): the AI's committed move names the move-band rules that widened it.
 	var holder := CoreActivation.rules_holder(unit)   # the squad fallen, the move is the Hero's: his rules are named
 	if bool(report["moved"]):
@@ -2800,7 +2815,7 @@ func execute_intent(intent: Dictionary, report: Dictionary) -> Dictionary:
 	if fire.retry:
 		# _run_ai_shooting split-fires — each weapon picks its OWN in-range+LOS target — so opening the
 		# can_shoot gate is enough; no need to thread a specific target through.
-		var retgt: GameUnit = best_shoot_target_now(unit, action == AiDecision.Action.HOLD) if fire.pick else null
+		var retgt: GameUnit = best_shoot_target_now(unit, action == AiDecision.Action.HOLD, action == AiDecision.Action.RUSH) if fire.pick else null
 		if retgt != null:
 			report["can_shoot"] = true
 			_note_nearest_model_reach(report, unit, retgt, CoreActivation.reach_vs(self, float(shoot_range_in), retgt, unit))
@@ -4571,6 +4586,7 @@ func _solve_position(unit: GameUnit, primary_target: GameUnit, weapons: Array, a
 
 	# Target + threat lists — every LIVE enemy of THIS unit's side (side-agnostic: both-AI arena defenders
 	# target their own enemies). Aircraft are unshootable-for-free targets but valid firing targets.
+	var bare := CoreActivation.quick_shot(unit, null)   # every enemy without a record of its own answers like this
 	var targets: Array = []
 	var threats: Array = []
 	if army_manager != null:
@@ -4587,7 +4603,7 @@ func _solve_position(unit: GameUnit, primary_target: GameUnit, weapons: Array, a
 			var pen: float = CoreActivation.aircraft_cut_in(self, gu, unit, float(AiArchetype.max_range_inches(_unit_weapons(unit)))) if is_aircraft(gu) else 0.0
 			targets.append({"centre": g2,
 				"def_ctx": AiEv.ctx_for(gu, CoreActivation.unit_in_cover(gu, self), CoreActivation.counter_models(gu)),
-				"range_penalty_in": pen})
+				"range_penalty_in": pen, "quick": CoreActivation.quick_shot_among(unit, gu, bare)})
 			threats.append({"centre": g2, "range_in": float(AiArchetype.max_range_inches(_unit_weapons(gu)))})
 	if is_shooter and targets.is_empty():
 		return {}
@@ -4617,12 +4633,15 @@ func _solve_position(unit: GameUnit, primary_target: GameUnit, weapons: Array, a
 		return false
 
 	var naive_goal := obj_pos if to_obj else unit_centre(primary_target)
+	var rush_shot := targets.any(func(t: Dictionary) -> bool: return t["quick"])
+	for t: Dictionary in targets:
+		t["advance_only"] = rush_shot and not bool(t["quick"])
 	var params := {
+		"quick_shot": rush_shot,   # a spot beyond the Advance band may be a shot at all
 		"from": Vector2(centre.x, centre.z),
 		"toward": Vector2(naive_goal.x, naive_goal.z),
 		"advance_m": advance * INCHES_TO_METERS,
 		"rush_m": rush * INCHES_TO_METERS,
-		"quick_shot": CoreActivation.quick_shot(unit, primary_target),   # GH #325 spell grant included
 		"our_profiles": our_profiles, "our_ctx": our_ctx, "shoot_range_in": base_range_in,
 		"targets": targets, "threats": threats, "in_per_m": in_per_m, "is_shooter": is_shooter,
 		"objective": ({"pos": Vector2(obj_pos.x, obj_pos.z),
@@ -8570,13 +8589,10 @@ func ambush_reserve_ready(round_number: int) -> int:
 	return n
 
 
-## How many of the HUMAN's held reserves could arrive in `round_number` (same gate, other side).
-func human_reserve_ready(round_number: int) -> int:
-	var n := 0
-	for u in human_reserve_units():
-		if may_arrive_this_round(u as GameUnit, round_number):
-			n += 1
-	return n
+## The players' held units that could arrive in `round_number` (same gate, every seat that `is_ai` does not name).
+func human_reserve_ready(round_number: int, is_ai: Callable) -> Array:
+	return army_manager.get_all_game_units().filter(func(gu: GameUnit) -> bool:
+		return not is_ai.call(gu) and not unit_gone(gu) and unit_in_reserve(gu) and may_arrive_this_round(gu, round_number))
 
 
 # --- Ambush Re-Deployment --------------------------------------------------------------------

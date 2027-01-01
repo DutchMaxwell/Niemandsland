@@ -7608,6 +7608,11 @@ static func land_move(sc: SoloController, unit: GameUnit, r: Dictionary, band_in
 			sc.last_move_block = {"unit": unit, "starts": starts, "before": (reg.tray as RegimentTray).core_pose(), "pose": r.pose}
 	sc.last_core_snap_in = 0.0
 	sc.last_charge_close_in = int(r.get("close_in", 0))
+	sc.last_move_budget_in = 0.0
+	sc.last_move_climb_in = 0.0
+	sc.last_dangerous_dice = 0
+	sc.last_dangerous_unstable_unit = null
+	sc.last_move_toll_note = ""
 	var n: Dictionary = r["notes"]
 	if not bool(r["moved"]):   # no placement or crossing test; a block may still have turned on the spot
 		if r.has("pose") and sc._preview_depth == 0:
@@ -7876,6 +7881,12 @@ static func quick_shot(unit: GameUnit, target: GameUnit) -> bool:
 	var heroes := unit.get_attached_heroes().filter(func(h: GameUnit) -> bool: return h.get_alive_count() > 0)
 	var profile := _boardless_profile(unit).merged({"own_dead": not unit.models.is_empty() and unit.is_destroyed(), "attached_hero_rules": heroes.map(func(h: GameUnit) -> Array: return _boardless_profile(h)["special_rules"])})
 	return bool(_boardless_core().quick_shot_allows(profile, own, vs, AiActRecorder.rules_epoch))
+
+
+## [method quick_shot] for one enemy among many in a search: of the target the core gets only its records, so an enemy without any is the very
+## question asked with no target. `bare` is that answer, asked once by the caller.
+static func quick_shot_among(unit: GameUnit, target: GameUnit, bare: bool) -> bool:
+	return bare if _unit_records(target).is_empty() else quick_shot(unit, target)
 
 
 ## The Counter facts of `unit` with its attached heroes, the rules core's (`NmlCore.counter_facts`; GF / AoF 3.6.1 p.2

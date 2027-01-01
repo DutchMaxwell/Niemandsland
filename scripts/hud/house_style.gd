@@ -691,6 +691,19 @@ static func is_selected(b: Button) -> bool:
 	return String(b.theme_type_variation).ends_with(SELECTED_SUFFIX)
 
 
+## A window that scrolls down only. The bar's space is always kept free, so the width of its lines never hangs on the bar. Where a bar takes
+## its space only while it shows, a line wraps beside it, the lines no longer fit, without the bar they fit again, and so on: within one
+## frame without end, until the engine's message queue is full and the game ends. A scene writes it as `vertical_scroll_mode = 4`.
+static func scroll_down(scroll: ScrollContainer) -> void:
+	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	scroll.vertical_scroll_mode = ScrollContainer.SCROLL_MODE_RESERVE
+
+
+## The width that stays free beside the lines of such a window, in px: where the content has an edge to keep, it comes out of the padding.
+static func bar_space(scroll: ScrollContainer) -> int:
+	return int(scroll.get_v_scroll_bar().get_minimum_size().x) + scroll.get_theme_constant(&"scrollbar_h_separation")
+
+
 ## A label in one of the text roles (BODY, CAPTION, EYEBROW, VALUE, NOTE, SMALL, HIT).
 static func label(text: String, variant: StringName = CAPTION) -> Label:
 	var l := Label.new()

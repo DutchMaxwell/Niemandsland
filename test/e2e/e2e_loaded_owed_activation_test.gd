@@ -239,6 +239,39 @@ func test_the_computer_waits_for_the_second_player(how: String, second_done: boo
 	assert_str(text).override_failure_message("player 2 has a unit on the table:\n" + text).not_contains("Only embarked passengers")
 
 
+## Co-op: the host said yes to the other player's Coordinate, and the file is saved and loaded before that player's next unit acts. The
+## computer waits for that unit and then replies once.
+func test_the_other_players_coordinated_unit_acts_first(fresh: bool, test_parameters := [[false], [true]]) -> void:
+	_t = await SkirmishTable.boot(self, "O")
+	SoloHarness.start(_t.main, [3])
+	_t.seat_guest(20.0)
+	for i in 3:
+		_t.unit("gff", 3, "Foe%d" % i, 1, 12, 20.0, 12.0 * i, BLADE)
+	for i in 2:   # each player has a turn left afterwards: one reply, not the rest of the army
+		_t.unit("gff", 1 + i, "Other%d" % i, 1, 12, -20.0, -12.0 * (i + 1), BLADE)
+	var bearer := _t.unit("gff", 2, "Bearer", 1, 12, -20.0, 0.0, BLADE, ["Coordinate"])
+	bearer.unit_properties["faction_folder"] = "human_defense_force"
+	var friend := _t.unit("gff", 2, "Friend", 1, 12, -20.0, 6.0, BLADE)
+	_t.main.opr_army_manager.current_round = 2
+	_t.net.command_received.emit("coordinate_activation", {"unit": bearer.unit_id, "receiver": friend.unit_id, "round": 2}, 2)
+	await _t.runner.simulate_frames(10)
+	assert_bool(friend.was_activated_via_coordinate()).override_failure_message("fixture: the host says no: %s" % [_t.lines]).is_true()
+	assert_int(_foes_done()).override_failure_message("fixture: %s" % [_t.lines]).is_zero()
+	_stand()
+	assert_int(_t.main.save_manager.save_game(SAVE)).is_equal(OK)
+	if fresh:
+		_t.teardown()
+		_t = await SkirmishTable.boot(self, "O", false)
+		_t.seat_guest(20.0)
+	var said := await _load()
+	await get_tree().create_timer(3.0).timeout
+	assert_int(_foes_done()).override_failure_message("the computer acts first:\n" + "\n".join(_t.lines.slice(said))).is_zero()
+	_t.net._on_raw_command(2, MPCommand.encode("rpc", 1, {"m": "sync_unit_activation", "a": [_unit("Friend").unit_id, true, 2]}, _t.net.table_number.wire()))
+	assert_bool(await _until(func() -> bool: return _foes_done() > 0)).override_failure_message("no reply:\n" + "\n".join(_t.lines.slice(said))).is_true()
+	await get_tree().create_timer(2.0).timeout
+	assert_int(_foes_done()).override_failure_message("one reply:\n" + "\n".join(_t.lines.slice(said))).is_equal(1)
+
+
 ## Coordinate on the computer's side: the file is saved while the unit that was handed the turn acts. After the load that unit acts, once,
 ## and the player's next unit gets its reply.
 func test_the_computers_coordinated_unit_acts_again_once(fresh: bool, test_parameters := [[false], [true]]) -> void:

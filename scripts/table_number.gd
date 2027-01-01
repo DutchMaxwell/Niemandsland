@@ -80,6 +80,11 @@ func arrives(number: Array, attempt := 0) -> bool:
 	return true
 
 
+## At a guest: the newest table or clear that came in, [room, count, attempt].
+func newest() -> Array:
+	return _newest
+
+
 ## Which table a message was written for, seen from this one: 0 this one, 1 one that is still on its way to this guest,
 ## -1 one that is gone, one of another room, or none at all.
 func place_of(number: Array) -> int:
