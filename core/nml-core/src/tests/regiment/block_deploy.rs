@@ -557,3 +557,51 @@ fn a_limited_pass_moves_only_the_side_it_asks() {
     assert!(pass(0).re_placed.is_empty(), "side 1 was asked and has nothing to gain: {:?}", pass(0).re_placed);
     assert_eq!(pass(1).re_placed.len(), 1, "side 2, asked itself, moves its unit");
 }
+
+/// Ten 25 mm round bases with Vanguard in loose order.
+fn vanguard_loose() -> UnitSpec {
+    let mut s = UnitSpec { key: "Loose".into(), model_count: 10, vanguard: true, place_in_m: Some(9.0 * INCH_M), ..UnitSpec::default() };
+    s.model_shapes = vec![ModelShape { is_oval: false, w_mm: 25, d_mm: 25, tough: 1, n: 10 }];
+    s.base_r_m = deploy_base_radius_of(&s);
+    s.footprint = crate::deployment::deploy_footprint_offsets(10, s.base_r_m, false);
+    s
+}
+
+/// The loose unit's Vanguard move does not end on an opposing Vanguard unit. RED: that unit was on nobody's list.
+#[test]
+fn a_loose_vanguard_unit_is_not_moved_onto_an_opposing_vanguard_unit() {
+    use crate::acts::PENDING_EPOCH_LOOSE_VANGUARD_JUDGE as LOOSE;
+    use crate::deployment::{deploy_turn_for_enemies, DeployEnemyBase};
+    let s = vanguard_loose();
+    let turn = |enemies: &[DeployEnemyBase]| {
+        deploy_turn_for_enemies(&s, 2, &SEED_ZONE, None, None, &mut Vec::new(), &[], enemies, &[(0.0, -0.2)], &seed_board(Vec::new(), Vec::new()), LOOSE).0
+    };
+    let free = turn(&[]);
+    assert!(free.vanguard_pushed, "on a free table the unit moves: {:?}", free.spot);
+    let enemy: Vec<DeployEnemyBase> = free.models.iter().map(|&pos| DeployEnemyBase { base: Occupied { pos, radius: 0.0125 }, scout: false, vanguard: true }).collect();
+    for m in turn(&enemy).models {
+        for e in &enemy {
+            let gap = (m.0 - e.base.pos.0).hypot(m.1 - e.base.pos.1) - 2.0 * 0.0125;
+            assert!(gap >= INCH_M - 1e-6, "a base at {m:?} is {:.2}\" from an opposing Vanguard base", gap / INCH_M);
+        }
+    }
+}
+
+/// A wall a millimetre long lies between two of the search's samples under one base: the unit does not stand on it. RED: the
+/// samples missed it.
+#[test]
+fn a_loose_vanguard_unit_is_not_moved_onto_a_wall_shorter_than_the_samples() {
+    use crate::acts::PENDING_EPOCH_LOOSE_VANGUARD_JUDGE as LOOSE;
+    let mut s = vanguard_loose();
+    (s.model_count, s.footprint) = (1, vec![(0.0, 0.0)]);
+    s.model_shapes = vec![ModelShape { is_oval: false, w_mm: 100, d_mm: 100, tough: 1, n: 1 }];
+    s.base_r_m = deploy_base_radius_of(&s);
+    let turn = |board: &Terrain| deploy_turn(&s, 2, &SEED_ZONE, None, None, &mut Vec::new(), &[], &[], &[(0.0, -0.2)], board, LOOSE).0;
+    let free = turn(&seed_board(Vec::new(), Vec::new()));
+    assert!(free.vanguard_pushed, "on a free table the unit moves: {:?}", free.spot);
+    let m = free.models[0];
+    let wall = [[m.0 + 0.015, m.1 + 0.015], [m.0 + 0.016, m.1 + 0.015]];
+    let moved = turn(&seed_board(Vec::new(), vec![wall]));
+    let at = moved.models[0];
+    assert!((wall[0][0] + 0.0005 - at.0).hypot(wall[0][1] - at.1) >= 0.050, "the unit at {at:?} stands on the wall");
+}
