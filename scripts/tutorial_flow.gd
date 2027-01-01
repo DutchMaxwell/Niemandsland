@@ -18,7 +18,7 @@ enum Event {
 	IMPORT_CLOSED,    # OPR import dialog closed again
 	UNIT_SELECTED,    # selection includes a model of the highlighted unit
 	UNIT_MOVED,       # selection_dropped moved a model of the highlighted unit
-	ROTATED,          # rotation_committed (R-hold aim / Shift+R / Ctrl+R)
+	ROTATED,          # rotation_committed, however it was turned
 	UNDONE,           # undo_manager.action_undone
 	MEASURED,         # measurement_finished (Shift+drag ruler)
 	BANDS_SHOWN,      # movement bands became active (M on a selection)
@@ -36,7 +36,6 @@ enum Event {
 	MULTI_SELECTED,      # selection spans >=2 distinct units (Alt+click)
 	BOX_SELECTED,        # selection grew via a rubber-band drag over empty table
 	SELECTION_CLEARED,   # selection became empty (Esc)
-	ARRANGED,            # object_manager.arrangement_applied (1-9 rows / Shift+A arrow)
 	PASTED,              # object_manager.objects_pasted (Ctrl+V / Ctrl+D)
 	LOCK_TOGGLED,        # object_manager.lock_state_changed (L)
 	OBJECT_DELETED,      # radial_menu_controller.model_deleted / unit_deleted (Delete key)
@@ -70,6 +69,13 @@ enum Event {
 	LAYOUT_EDITED,       # map_layout.layout_updated (paint / prefab / auto-generate)
 	DEPLOY_TYPE_SET,     # map_layout.deployment_type_changed
 	LAYOUT_CLOSED,       # map_layout.layout_closed
+	LAYOUT_GENERATED,    # map_layout.layout_generated (Auto-Generate, not a paint stroke)
+	AIMED,               # rotation_committed after R was held
+	GROUP_TURNED,        # rotation_committed after Shift+R
+	FACING_SNAPPED,      # rotation_committed after Ctrl+R
+	ROWS_ARRANGED,       # arrangement_applied "rows" (1-9)
+	ARROW_ARRANGED,      # arrangement_applied "arrow" (Shift+A)
+	SQUAD_REVIVED,       # the radial menu's "Revive unit dead" / "Revive selected"
 }
 
 # ===== Spotlight target keys (resolved to rects by the director) =====
@@ -127,15 +133,15 @@ static func build_tool_track() -> Array:
 			{"id": "move", "text": "Drag the selected models to a new spot, then release.",
 				"event": Event.UNIT_MOVED, "target": TARGET_UNIT, "mask": false},
 			{"id": "aim", "text": "Hold R and move the cursor — the models turn to face it. Release R to confirm.",
-				"event": Event.ROTATED, "target": TARGET_UNIT, "mask": false},
+				"event": Event.AIMED, "target": TARGET_UNIT, "mask": false},
 			{"id": "group_rotate", "text": "Select the whole unit, hold Shift and press R to rotate the group around its centre.",
-				"event": Event.ROTATED, "target": TARGET_UNIT, "mask": false},
+				"event": Event.GROUP_TURNED, "target": TARGET_UNIT, "mask": false},
 			{"id": "snap", "text": "Press Ctrl+R to snap the unit's facing to the nearest 90 degrees.",
-				"event": Event.ROTATED, "target": TARGET_UNIT, "mask": false},
+				"event": Event.FACING_SNAPPED, "target": TARGET_UNIT, "mask": false},
 			{"id": "arrange", "text": "Press a number key 1-9 to arrange the selected models into that many rows.",
-				"event": Event.ARRANGED, "target": TARGET_UNIT, "mask": false},
+				"event": Event.ROWS_ARRANGED, "target": TARGET_UNIT, "mask": false},
 			{"id": "arrow", "text": "Press Shift+A to fan the unit into an arrow formation.",
-				"event": Event.ARRANGED, "target": TARGET_UNIT, "mask": false},
+				"event": Event.ARROW_ARRANGED, "target": TARGET_UNIT, "mask": false},
 			{"id": "duplicate", "text": "Press Ctrl+D to duplicate the selected unit right where the cursor is.",
 				"event": Event.PASTED, "target": TARGET_UNIT, "mask": false},
 			{"id": "lock", "text": "Press L to lock the unit so it can't be moved by accident. Press L again to unlock.",
@@ -157,7 +163,7 @@ static func build_tool_track() -> Array:
 			{"id": "rings", "text": "Press G to cycle a range ring (3 / 6 / 9 / 12 / 18 / 24\") — press G again to step through, Shift+G to clear.",
 				"event": Event.RANGE_RING_SHOWN, "target": TARGET_UNIT, "mask": false},
 			{"id": "spell", "text": "Click the lone model with the purple token to open the caster's card. Hover over a spell name to see its range as a purple ring.",
-				"event": Event.SPELL_RANGE_SHOWN, "target": TARGET_PRESENTED_CARD, "mask": false},
+				"event": Event.SPELL_RANGE_SHOWN, "target": TARGET_UNIT, "mask": false},
 			{"id": "coherency", "text": "As you drag a selected unit, watch the green chain lines. Green = every model in 1\" coherency; red = the chain is broken. Move a model until you see them.",
 				"event": Event.UNIT_MOVED, "target": TARGET_UNIT, "mask": false},
 		]},
@@ -207,7 +213,7 @@ static func build_tool_track() -> Array:
 			{"id": "revive", "text": "Right-click the parked model and revive it back onto the table.",
 				"event": Event.MODEL_REVIVED, "target": TARGET_PARKED_MODEL, "mask": false},
 			{"id": "multi_revive", "text": "Right-click two models in the same squad one at a time and choose Remove for each. On your army tray, right-click either fallen model and choose Revive unit dead (2).",
-				"event": Event.MODEL_REVIVED, "target": TARGET_PARKED_MODEL, "mask": false},
+				"event": Event.SQUAD_REVIVED, "target": TARGET_PARKED_MODEL, "mask": false},
 			{"id": "return_unit", "text": "Right-click the lone model with the purple token and choose Remove to wipe out its unit. Right-click an empty spot on your army tray and choose Master Brother.",
 				"event": Event.UNIT_RETURNED, "target": TARGET_NONE, "mask": false},
 		]},
@@ -233,7 +239,7 @@ static func build_tool_track() -> Array:
 			{"id": "paint", "text": "Choose Paint and paint a Ruins or Forest region.",
 				"event": Event.LAYOUT_EDITED, "target": TARGET_NONE, "mask": false},
 			{"id": "auto", "text": "Short on time? Press Auto-Generate for an OPR-compliant layout.",
-				"event": Event.LAYOUT_EDITED, "target": TARGET_NONE, "mask": false},
+				"event": Event.LAYOUT_GENERATED, "target": TARGET_NONE, "mask": false},
 			{"id": "deploy", "text": "Open the Deployment tab and set a deployment-zone type.",
 				"event": Event.DEPLOY_TYPE_SET, "target": TARGET_NONE, "mask": false},
 			{"id": "save", "text": "Close the editor — your table is ready underneath.",

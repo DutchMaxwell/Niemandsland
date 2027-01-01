@@ -31,6 +31,7 @@ const USER_AGENT: String = "Niemandsland-SelfUpdater"
 
 var _http: HTTPRequest = null
 var _zip_path: String = ""
+static var _menu_was_there := false
 
 # ===== Public API =====
 
@@ -211,6 +212,34 @@ static func windows_helper_script(extracted_abs: String, exe: String) -> String:
 ## cmd.exe's native separator: Godot hands out forward-slash paths on Windows too.
 static func _win_path(path: String) -> String:
 	return path.replace("/", "\\")
+
+
+# ===== What an update has left =====
+
+## What the record of an update is kept for: on a Mac the app around the program.
+static func place_of(exe: String) -> String:
+	var app := exe.get_base_dir().get_base_dir().get_base_dir()
+	return app if app.ends_with(".app") else exe
+
+
+## Once in a game's life, when its menu is there: looks at what an earlier update has left, unless the copy that installs it is still there.
+## False: this game has to end, because its files were a mix of two versions and the whole old one has just been started.
+static func menu_is_there(exe: String, version: String) -> bool:
+	if _menu_was_there:
+		return true
+	_menu_was_there = true
+	var record := UpdateRecord.new(place_of(exe))
+	if record.state().is_empty() or not UpdateRecord.take_lock():   # without an update no port is opened
+		return true
+	var again := InstallSwap.new(record).look(version)
+	UpdateRecord.free_lock()
+	var command := _command(exe, [])
+	return not again or OS.create_process(command[0], command[1]) <= 0
+
+
+## How a game is started: on a Mac by the system. Without `-n` that would only bring a running one to the front.
+static func _command(exe: String, arguments: Array) -> Array:
+	return [exe, arguments] if place_of(exe) == exe else ["/usr/bin/open", ["-n", place_of(exe), "--args"] + arguments]
 
 
 # ===== Helpers =====

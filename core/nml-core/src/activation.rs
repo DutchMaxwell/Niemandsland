@@ -2047,7 +2047,7 @@ const RECKLESS_PIERCING: &str = "reckless_piercing:";
 /// A new entry: the AI's resolver path is untouched. `NeedRoll.index` is the
 /// roll's, not the transcript's; a refusal of the whole transcript is at `t.len()`.
 pub fn step_activation(statics: &[UnitStatic], state: &State, unit: &str, terrain: &Terrain, seams: Seams, t: &[Input], enforce: bool) -> ActStep {
-    step_recorded(statics, state, unit, terrain, seams, t, enforce, false, &std::cell::RefCell::default())
+    step_recorded(statics, state, unit, terrain, seams, t, enforce, false, &std::cell::RefCell::default(), false, &std::cell::RefCell::default())
 }
 
 /// The read-only volley_shots query: `step_activation` over `t` (the session's transcript plus the shoot intent) on a
@@ -2057,8 +2057,17 @@ pub fn step_activation(statics: &[UnitStatic], state: &State, unit: &str, terrai
 /// target alone; no split is sent here.
 pub fn volley_shots(statics: &[UnitStatic], state: &State, unit: &str, terrain: &Terrain, seams: Seams, t: &[Input], enforce: bool) -> (ActStep, Vec<crate::dice::VolleyShot>) {
     let shots = std::cell::RefCell::default();
-    let step = step_recorded(statics, state, unit, terrain, seams, t, enforce, true, &shots);
+    let step = step_recorded(statics, state, unit, terrain, seams, t, enforce, true, &shots, false, &std::cell::RefCell::default());
     (step, shots.take())
+}
+
+/// [`volley_shots`] with the read-only refusal detail (`shot_refusal::ShotRefusal`), asked only when the volley
+/// answered "nothing fires": every living member's guns and their first stop.
+pub fn volley_shots_detail(statics: &[UnitStatic], state: &State, unit: &str, terrain: &Terrain, seams: Seams, t: &[Input], enforce: bool) -> (ActStep, Vec<crate::dice::VolleyShot>, Option<crate::shot_refusal::ShotRefusal>) {
+    let (shots, refusals) = (std::cell::RefCell::default(), std::cell::RefCell::default());
+    let step = step_recorded(statics, state, unit, terrain, seams, t, enforce, true, &shots, true, &refusals);
+    let refusal = if matches!(step, ActStep::Refused { .. }) { None } else { refusals.take().map(|guns| crate::shot_refusal::ShotRefusal { guns }) };
+    (step, shots.take(), refusal)
 }
 
 /// GF/AoF Advanced Rulebook v3.6.0 p.10, Melee Morale: "the number of wounds each unit took during this activation", the part the
@@ -2075,7 +2084,8 @@ pub fn taken_before_capture(state: &State, at: Option<usize>, start: Option<i64>
 
 #[allow(clippy::too_many_arguments)]
 fn step_recorded(statics: &[UnitStatic], state: &State, unit: &str, terrain: &Terrain, seams: Seams, t: &[Input], enforce: bool,
-    check: bool, shots: &std::cell::RefCell<Vec<crate::dice::VolleyShot>>) -> ActStep {
+    check: bool, shots: &std::cell::RefCell<Vec<crate::dice::VolleyShot>>, detail: bool,
+    refusals: &std::cell::RefCell<Option<Vec<crate::shot_refusal::RefusalGun>>>) -> ActStep {
     let at = state.roster.index.get(unit).copied();
     let name = at.map_or(unit, |i| statics[state.roster.profile[i]].name.as_str());
     if let Err((index, reason)) = order_check(name, t) {
@@ -2101,7 +2111,7 @@ fn step_recorded(statics: &[UnitStatic], state: &State, unit: &str, terrain: &Te
         let used = late_speed_spell(statics, state, unit, t, seams.rules_epoch)
             .and_then(|(u, spell, _)| moved.buffs[u].iter().position(|b| *b.name == *spell).map(|i| (u, i, moved.buffs[u].remove(i))));
         let rest: Vec<Input> = std::iter::once(Input::Begin).chain(t[casts..].iter().cloned()).collect();
-        return match step_recorded(statics, &moved, unit, terrain, seams, &rest, enforce, check, shots) {
+        return match step_recorded(statics, &moved, unit, terrain, seams, &rest, enforce, check, shots, detail, refusals) {
             ActStep::Done { state: mut s, mut lines, mut line_casters, landings, unported, revived, reanimation_skip, volley_fired, speed_move, cast_over, cast_landings } => {
                 let said = s.lent_late.len() > state.lent_late.len(); // a rule for the start of the activation: its line is there
                 if left_start(state, si, &t[..casts]) {
@@ -2548,9 +2558,11 @@ fn step_recorded(statics: &[UnitStatic], state: &State, unit: &str, terrain: &Te
     let reached_casters = std::cell::RefCell::new(Vec::new());
     let cast_refused = std::cell::RefCell::new(None);
     let reached_shots = std::cell::RefCell::new(Vec::new());
+    let reached_refusals = std::cell::RefCell::new(None);
     let reached_cast_over = std::cell::Cell::new(None::<CastMark>);
     let run = |statics: &[UnitStatic]| {
         let resolve = |tray: &mut Tray| {
+            if detail { tray.refusals = Some(Vec::new()); }
             tray.committed_move = Some(if exited { ADVANCE }
                 else if hop_only || recovering || stepped.is_some() { HOLD } else { stood });
             tray.indirect_held = crate::unit::indirect_hold(if stepped.is_some() { HOLD } else { stood }, seams.rules_epoch);
@@ -2594,6 +2606,7 @@ fn step_recorded(statics: &[UnitStatic], state: &State, unit: &str, terrain: &Te
             }
             tray.offer_consolidation(consolidate.clone());
             let out = resolve_stochastic_tray_on_board(statics, state, &action, terrain, seams, &mut GodotRng::new(0), tray);
+            *reached_refusals.borrow_mut() = tray.refusals.take();
             if let Ok((end, _)) = &out {
                 crate::caster_group::emit_logs(state, end, tray);
             }
@@ -2614,6 +2627,7 @@ fn step_recorded(statics: &[UnitStatic], state: &State, unit: &str, terrain: &Te
     let first = run(statics);
     let first_over = reached_cast_over.take();
     *shots.borrow_mut() = reached_shots.take();
+    *refusals.borrow_mut() = reached_refusals.take();
     let first_casters = reached_casters.take();
     // Every reached choice (interference and wound_alloc) in (draw, reach) order, before the first
     // starved roll and before any cast refusal that came after it: a bad option is refused, an unanswered ask is NeedChoice
