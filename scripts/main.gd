@@ -1275,6 +1275,10 @@ func _run_solo_ai_turn() -> void:
 	_ensure_solo_controller()
 	if solo_controller == null or CoreActivation.result_pending(self) or _solo_activation_open():
 		return
+	var plays := ActionReservation.who_plays(self) if _online_ai_room() else ""
+	if plays != "":   # waiting for that unit, the side would begin under its hand-off (Coordinate)
+		_solo_show_toast(plays)
+		return
 	_solo_ai_busy = true
 	# Community #163: F11 gets the same "NACHTMAHR dreams…" indicator the alternation pump
 	# already shows — and the round plan is primed on its OWN frame so the round-start
@@ -1284,7 +1288,7 @@ func _run_solo_ai_turn() -> void:
 	if not _solo_batch:
 		await get_tree().process_frame
 	var moved := 0
-	while not _solo_leaving and _coordinate_first() == "":   # a guest's open unit may end and hand on while this side plays
+	while not _solo_leaving:
 		var unit: GameUnit = await _solo_activate_one_ai()
 		_solo_flush_dev()
 		if unit == null:
