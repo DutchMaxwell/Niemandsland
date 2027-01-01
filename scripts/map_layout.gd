@@ -1114,15 +1114,13 @@ func _drag_selected_piece(screen_pos: Vector2) -> void:
 
 ## Rebuild the derived grid_cells / wall_segments / placed_objects from the
 ## source-of-truth (free edits + placed pieces), then refresh UI + 3D + network.
-func _rebuild_derived() -> void:
+func _rebuild_derived(derived: Dictionary = {}) -> void:
 	grid_cells.clear()
 	wall_segments.clear()
 	placed_objects.clear()
 
 	for cell: Vector2i in free_cells:
 		grid_cells[cell] = free_cells[cell]
-	for w: Dictionary in free_walls:
-		wall_segments.append(w.duplicate())
 
 	var cell_piece := {}
 	for piece_idx in range(placed_pieces.size()):
@@ -1136,27 +1134,41 @@ func _rebuild_derived() -> void:
 			grid_cells[cell] = ttype
 			cell_piece[cell] = piece_idx
 
+	var derive_walls := not derived.has("wall_segments")
+	var derive_objects := not derived.has("placed_objects")
+	if derive_walls:
+		for w: Dictionary in free_walls:
+			wall_segments.append(w.duplicate())
+	else:
+		wall_segments.assign((derived["wall_segments"] as Array).duplicate(true))
+	if not derive_objects:
+		placed_objects.assign((derived["placed_objects"] as Array).duplicate(true))
+
 	var derived_walls := {}
-	for piece_idx in range(placed_pieces.size()):
-		var piece: Dictionary = placed_pieces[piece_idx]
-		var key: String = piece["prefab_key"]
-		var origin: Vector2i = piece["origin"]
-		var rot: int = piece.get("rotation", 0)
-		var flip: bool = piece.get("flip", false)
-		for seg: Dictionary in TerrainPrefabs.wall_segments_for(key, origin, rot, flip):
-			if int(cell_piece.get(seg["edge_cell"], -1)) != piece_idx:
-				continue
-			var place: String = _wall_place_key(seg)
-			if derived_walls.has(place):
-				continue
-			derived_walls[place] = true
-			wall_segments.append(seg)
-		var rng := RandomNumberGenerator.new()
-		rng.seed = piece.get("seed", piece["id"])
-		for obj: Dictionary in TerrainPrefabs.decoration_for(key, origin, rng, rot, flip):
-			if int(cell_piece.get(obj["cell"], -1)) == piece_idx:
-				placed_objects.append(obj)
-	placed_objects.append_array(loaded_map.get("objects", []).filter(_loaded_object_stands))
+	if derive_walls or derive_objects:
+		for piece_idx in range(placed_pieces.size()):
+			var piece: Dictionary = placed_pieces[piece_idx]
+			var key: String = piece["prefab_key"]
+			var origin: Vector2i = piece["origin"]
+			var rot: int = piece.get("rotation", 0)
+			var flip: bool = piece.get("flip", false)
+			if derive_walls:
+				for seg: Dictionary in TerrainPrefabs.wall_segments_for(key, origin, rot, flip):
+					if int(cell_piece.get(seg["edge_cell"], -1)) != piece_idx:
+						continue
+					var place: String = _wall_place_key(seg)
+					if derived_walls.has(place):
+						continue
+					derived_walls[place] = true
+					wall_segments.append(seg)
+			if derive_objects:
+				var rng := RandomNumberGenerator.new()
+				rng.seed = piece.get("seed", piece["id"])
+				for obj: Dictionary in TerrainPrefabs.decoration_for(key, origin, rng, rot, flip):
+					if int(cell_piece.get(obj["cell"], -1)) == piece_idx:
+						placed_objects.append(obj)
+	if derive_objects:
+		placed_objects.append_array(loaded_map.get("objects", []).filter(_loaded_object_stands))
 
 	_update_stats()
 	if grid_container:
@@ -1219,6 +1231,8 @@ func _snapshot() -> Dictionary:
 		"free_cells": free_cells.duplicate(true),
 		"free_walls": free_walls.duplicate(true),
 		"loaded_map": loaded_map,
+		"wall_segments": wall_segments.duplicate(true),
+		"placed_objects": placed_objects.duplicate(true),
 		"next_id": _next_piece_id,
 		"objectives": mission_objectives.duplicate(),
 		"objective_owners": objective_owners_provider.call() if objective_owners_provider.is_valid() else [],
@@ -1261,7 +1275,7 @@ func _apply_snapshot(snap: Dictionary) -> void:
 		_restored_objective_owners = (snap.get("objective_owners", []) as Array).duplicate()
 		_update_objectives_status()
 		objectives_changed.emit(mission_objectives)
-	_rebuild_derived()
+	_rebuild_derived(snap)
 	_update_modular_status()
 	if deployment_changed and (snap.has("deployment") or deployment_type == DeploymentType.CUSTOM):
 		deployment_type_changed.emit(deployment_type)
@@ -2549,16 +2563,21 @@ func apply_synced_layout(cells: Dictionary, walls: Array, objects: Array, rotati
 
 
 ## Adopt the decoded source model of a saved game: pieces, cells, free walls and loaded map.
-func apply_map_model(model: Dictionary, rotation_degrees: float, size_feet: Vector2) -> void:
+func apply_map_model(model: Dictionary, rotation_degrees: float, size_feet: Vector2, derived: Dictionary = {}) -> void:
 	table_size_feet = size_feet
 	is_painting = false
 	_selected_piece_id = -1
 	grid_rotation_degrees = rotation_degrees
 	_undo_stack.clear()
 	_redo_stack.clear()
-	_apply_snapshot({"pieces": model["pieces"], "free_cells": model["free_cells"],
+	var snap := {"pieces": model["pieces"], "free_cells": model["free_cells"],
 		"free_walls": model["free_walls"], "loaded_map": model.get("loaded_map", {}),
-		"next_id": model["next_id"]})
+		"next_id": model["next_id"]}
+	if derived.has("wall_segments"):
+		snap["wall_segments"] = derived["wall_segments"]
+	if derived.has("placed_objects"):
+		snap["placed_objects"] = derived["placed_objects"]
+	_apply_snapshot(snap)
 	_update_undo_redo_buttons()
 
 

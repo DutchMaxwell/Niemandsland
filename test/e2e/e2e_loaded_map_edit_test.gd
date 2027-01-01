@@ -6,6 +6,7 @@ extends GdUnitTestSuite
 ## Real: the main scene, the save file, the editor's buttons and mouse, the 3D overlay that shows the map.
 
 const Boot := preload("res://test/e2e/e2e_boot.gd")
+const MapPieceData := preload("res://scripts/map_piece_data.gd")
 const BOARD := "res://assets/tutorial/tutorial_board.nml"   # 107 cells, 32 walls, 80 trees, containers, mines and signs
 const PLAIN := "user://test_loaded_map_plain.nml"
 const MAP_FILE := "user://test_loaded_map.json"
@@ -310,6 +311,69 @@ func test_painting_the_same_terrain_keeps_its_trees() -> void:
 	var loaded := _map()
 	await _paint("Forest", _objects("tree")[0].cell)
 	assert_str(_map()).is_equal(loaded)
+
+
+## A battle saved before the winner rule: a ruin at (12,12) whose last cell column a forest covers,
+## with the eight flattened walls and trees it was saved with.
+func _old_overlap_table() -> Dictionary:
+	var pieces := [
+		{"id": 1, "prefab_key": "ruine_9x9", "origin": Vector2i(12, 12), "rotation": 0,
+			"flip": false, "seed": 1},
+		{"id": 2, "prefab_key": "wald_9x9", "origin": Vector2i(14, 12), "rotation": 0,
+			"flip": false, "seed": 2},
+	]
+	var old_walls: Array = []
+	for w: Dictionary in TerrainPrefabs.wall_segments_for("ruine_9x9", Vector2i(12, 12), 0, false):
+		old_walls.append({
+			"edge_cell_x": w["edge_cell"].x, "edge_cell_y": w["edge_cell"].y,
+			"edge_side": int(w["edge_side"]), "wall_key": str(w["wall_key"]),
+			"length_inches": float(w["length_inches"]), "sub_position": int(w["sub_position"]),
+			"role": str(w.get("role", "full")), "taper_dir": int(w.get("taper_dir", -1)),
+		})
+	var tree_rng := RandomNumberGenerator.new()
+	tree_rng.seed = 2
+	var old_objects: Array = []
+	for o: Dictionary in TerrainPrefabs.decoration_for("wald_9x9", Vector2i(14, 12), tree_rng, 0, false):
+		var cell: Vector2i = o["cell"]
+		var offset: Vector2 = o["offset"]
+		old_objects.append({
+			"object_key": str(o["object_key"]), "cell_x": cell.x, "cell_y": cell.y,
+			"offset_x": offset.x, "offset_y": offset.y,
+			"object_type": str(o["object_type"]), "angle_deg": float(o.get("angle_deg", 0.0)),
+		})
+	return {
+		"size_feet": [6, 4],
+		"grid_rotation": 0.0,
+		"deployment_type": 0,
+		"grid_cells": {},
+		"wall_segments": old_walls,
+		"placed_objects": old_objects,
+		"map_model": MapPieceData.encode(pieces, {}, [], {}),
+	}
+
+
+## A battle saved before the winner rule keeps its eight flattened walls through a deployment-zone
+## change and Undo; closing the editor sends all eight to the guest.
+func test_undo_after_a_zone_change_sends_the_old_battles_eight_walls() -> void:
+	_main.save_manager._deserialize_map_layout(_old_overlap_table(), Vector2(6, 4))
+	await Boot.settle(get_tree())
+	await _open()
+	assert_int(_ed.wall_segments.size()).override_failure_message("the old save lost its eight walls at load").is_equal(8)
+	_ed._on_deployment_type_selected(1)
+	_press("↶ Undo")
+	assert_int(_ed.wall_segments.size()).override_failure_message("Undo after a zone change dropped the old battle's walls").is_equal(8)
+	var net: Node = _main.network_manager
+	var room: Room = auto_free(Room.new())
+	room.army_manager = _main.opr_army_manager
+	room.is_host = true
+	_main.network_manager = room
+	_press("Close")
+	_main.network_manager = net
+	var maps := room.sent.filter(func(s: Array) -> bool:
+		return s[0] == "sync_table_settings" and s[1][0].has("terrain_layout"))
+	assert_int(maps.size()).is_equal(1)
+	assert_int((maps[0][1][0]["terrain_layout"]["wall_segments"] as Array).size()).override_failure_message(
+		"the guest was sent fewer than the old battle's eight walls").is_equal(8)
 
 
 ## A piece set on the loaded map brings its own trees; nothing else changes, and Undo takes only the piece.

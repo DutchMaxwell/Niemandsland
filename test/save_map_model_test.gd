@@ -54,6 +54,54 @@ func _save_manager(ed: Control) -> SaveManager:
 	return sm
 
 
+## An old battle saved before the winner rule: a ruin whose last cell column a forest covers, with
+## the flattened walls and trees it was saved with (three walls and the trees on the covered cells
+## no longer derive from the source model).
+func _old_overlap_save() -> Dictionary:
+	var pieces := [
+		{"id": 1, "prefab_key": "ruine_9x9", "origin": Vector2i(2, 2), "rotation": 0,
+			"flip": false, "seed": 1},
+		{"id": 2, "prefab_key": "wald_9x9", "origin": Vector2i(4, 2), "rotation": 0,
+			"flip": false, "seed": 2},
+	]
+	var old_walls: Array = []
+	for w: Dictionary in TerrainPrefabs.wall_segments_for("ruine_9x9", Vector2i(2, 2), 0, false):
+		old_walls.append({
+			"edge_cell_x": w["edge_cell"].x, "edge_cell_y": w["edge_cell"].y,
+			"edge_side": int(w["edge_side"]), "wall_key": str(w["wall_key"]),
+			"length_inches": float(w["length_inches"]), "sub_position": int(w["sub_position"]),
+			"role": str(w.get("role", "full")), "taper_dir": int(w.get("taper_dir", -1)),
+		})
+	var tree_rng := RandomNumberGenerator.new()
+	tree_rng.seed = 2
+	var old_objects: Array = []
+	for o: Dictionary in TerrainPrefabs.decoration_for("wald_9x9", Vector2i(4, 2), tree_rng, 0, false):
+		var cell: Vector2i = o["cell"]
+		var offset: Vector2 = o["offset"]
+		old_objects.append({
+			"object_key": str(o["object_key"]), "cell_x": cell.x, "cell_y": cell.y,
+			"offset_x": offset.x, "offset_y": offset.y,
+			"object_type": str(o["object_type"]), "angle_deg": float(o.get("angle_deg", 0.0)),
+		})
+	var cells := {}
+	for x in range(2, 7):
+		for y in range(2, 5):
+			cells["%d,%d" % [x, y]] = FOREST if x >= 4 else 1
+	return {
+		"old_walls": old_walls,
+		"old_objects": old_objects,
+		"table_data": {
+			"size_feet": [6, 4],
+			"grid_rotation": 0.0,
+			"deployment_type": 0,
+			"grid_cells": cells,
+			"wall_segments": old_walls,
+			"placed_objects": old_objects,
+			"map_model": MapPieceData.encode(pieces, {}, [], {}),
+		},
+	}
+
+
 func test_a_saved_game_keeps_a_piece_editable_after_load() -> void:
 	var ed := await _editor()
 	ed.free_cells[Vector2i(4, 4)] = FOREST
@@ -195,45 +243,10 @@ func test_an_old_battle_save_keeps_the_walls_it_was_saved_with() -> void:
 	add_child(overlay)
 	auto_free(overlay)
 	sm.terrain_overlay = overlay
-	var pieces := [
-		{"id": 1, "prefab_key": "ruine_9x9", "origin": Vector2i(2, 2), "rotation": 0,
-			"flip": false, "seed": 1},
-		{"id": 2, "prefab_key": "wald_9x9", "origin": Vector2i(4, 2), "rotation": 0,
-			"flip": false, "seed": 2},
-	]
-	var old_walls: Array = []
-	for w: Dictionary in TerrainPrefabs.wall_segments_for("ruine_9x9", Vector2i(2, 2), 0, false):
-		old_walls.append({
-			"edge_cell_x": w["edge_cell"].x, "edge_cell_y": w["edge_cell"].y,
-			"edge_side": int(w["edge_side"]), "wall_key": str(w["wall_key"]),
-			"length_inches": float(w["length_inches"]), "sub_position": int(w["sub_position"]),
-			"role": str(w.get("role", "full")), "taper_dir": int(w.get("taper_dir", -1)),
-		})
-	var tree_rng := RandomNumberGenerator.new()
-	tree_rng.seed = 2
-	var old_objects: Array = []
-	for o: Dictionary in TerrainPrefabs.decoration_for("wald_9x9", Vector2i(4, 2), tree_rng, 0, false):
-		var cell: Vector2i = o["cell"]
-		var offset: Vector2 = o["offset"]
-		old_objects.append({
-			"object_key": str(o["object_key"]), "cell_x": cell.x, "cell_y": cell.y,
-			"offset_x": offset.x, "offset_y": offset.y,
-			"object_type": str(o["object_type"]), "angle_deg": float(o.get("angle_deg", 0.0)),
-		})
-	var cells := {}
-	for x in range(2, 7):
-		for y in range(2, 5):
-			cells["%d,%d" % [x, y]] = FOREST if x >= 4 else 1
-	var table_data := {
-		"size_feet": [6, 4],
-		"grid_rotation": 0.0,
-		"deployment_type": 0,
-		"grid_cells": cells,
-		"wall_segments": old_walls,
-		"placed_objects": old_objects,
-		"map_model": MapPieceData.encode(pieces, {}, [], {}),
-	}
-	var restored: Dictionary = JSON.parse_string(JSON.stringify(table_data))
+	var fixture := _old_overlap_save()
+	var old_walls: Array = fixture["old_walls"]
+	var old_objects: Array = fixture["old_objects"]
+	var restored: Dictionary = JSON.parse_string(JSON.stringify(fixture["table_data"]))
 	sm._deserialize_map_layout(restored, Vector2(6, 4))
 	var wall_sig := func(items: Array) -> Array:
 		return items.map(func(w: Dictionary) -> String:
@@ -254,3 +267,50 @@ func test_an_old_battle_save_keeps_the_walls_it_was_saved_with() -> void:
 	assert_int(ed.placed_objects.size()).is_equal(old_objects.size())
 	assert_bool(ed.placed_objects.any(func(o: Dictionary) -> bool:
 		return o["cell"] == Vector2i(4, 3))).is_true()
+
+
+## Undo after a change that is not a piece change must put back the walls and objects exactly as
+## they stood, also when the loaded battle predates the winner rule and kept flattened arrays.
+func test_undo_after_a_zone_change_keeps_the_old_battles_walls() -> void:
+	var ed := await _editor()
+	var sm := _save_manager(ed)
+	var overlay := FakeOverlay.new()
+	add_child(overlay)
+	auto_free(overlay)
+	sm.terrain_overlay = overlay
+	var fixture := _old_overlap_save()
+	var old_walls: Array = fixture["old_walls"]
+	var old_objects: Array = fixture["old_objects"]
+	sm._deserialize_map_layout(JSON.parse_string(JSON.stringify(fixture["table_data"])), Vector2(6, 4))
+	var emitted_walls: Array = []
+	ed.layout_updated.connect(func(_cells: Dictionary, _size: Vector2, _rot: float, walls: Array, _objects: Array) -> void:
+		emitted_walls.clear()
+		emitted_walls.append_array(walls))
+	ed._on_deployment_type_selected(1)
+	ed.undo()
+	assert_int(ed.deployment_type).is_equal(0)
+	assert_int(ed.wall_segments.size()).override_failure_message(
+		"Undo after a zone change dropped the old battle's walls").is_equal(old_walls.size())
+	assert_int(ed.placed_objects.size()).is_equal(old_objects.size())
+	assert_int(emitted_walls.size()).override_failure_message(
+		"the guest was sent fewer walls after Undo").is_equal(old_walls.size())
+	var saved: Dictionary = sm._serialize_table()
+	assert_int((saved["wall_segments"] as Array).size()).override_failure_message(
+		"the save recorded fewer walls after Undo").is_equal(old_walls.size())
+	assert_int((saved["placed_objects"] as Array).size()).is_equal(old_objects.size())
+
+
+## Undo of an unrelated piece restores the map as it stood, including the old battle's saved walls.
+func test_undo_after_placing_an_unrelated_piece_keeps_the_old_battles_walls() -> void:
+	var ed := await _editor()
+	var sm := _save_manager(ed)
+	var fixture := _old_overlap_save()
+	var old_walls: Array = fixture["old_walls"]
+	sm._deserialize_map_layout(JSON.parse_string(JSON.stringify(fixture["table_data"])), Vector2(6, 4))
+	ed.place_prefab("blocker_6x3", Vector2i(20, 20), 0, false, false)
+	assert_int(ed.wall_segments.size()).override_failure_message(
+		"placing an unrelated piece should derive anew").is_equal(5)
+	ed.undo()
+	assert_int(ed.wall_segments.size()).override_failure_message(
+		"Undo of an unrelated piece dropped the old battle's walls").is_equal(old_walls.size())
+	assert_int((sm._serialize_table()["wall_segments"] as Array).size()).is_equal(old_walls.size())

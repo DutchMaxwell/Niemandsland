@@ -5,6 +5,7 @@ extends GdUnitTestSuite
 ## the earlier piece's decoration and walls back.
 
 const SCENE := preload("res://scenes/map_layout.tscn")
+const OverlayScript := preload("res://scripts/terrain_overlay.gd")
 const RUINS := 1
 const FOREST := 2
 
@@ -32,6 +33,26 @@ func _object_sig(obj: Dictionary) -> String:
 	var offset: Vector2 = obj.get("offset", Vector2.ZERO)
 	return "%s|%d,%d|%.4f,%.4f" % [str(obj.get("object_type", "")), cell.x, cell.y,
 		offset.x, offset.y]
+
+
+## Ruin walls are MOVEMENT blockers, never sight blockers (test/overlay_sight_test.gd:77); a ray
+## across an edge still proves whether the wall segment is there.
+func _overlay(walls: Array) -> Node3D:
+	var o: Node3D = auto_free(OverlayScript.new())
+	o.table_size_feet = Vector2(6, 4)
+	o.update_wall_models(walls, Vector2(6, 4), 0.0)
+	return o
+
+
+func _ray_hits_wall(walls: Array, world_segment: Array) -> bool:
+	var a: Vector2 = world_segment[0]
+	var b: Vector2 = world_segment[1]
+	var mid := (a + b) * 0.5
+	var along := (b - a).normalized()
+	var normal := Vector2(-along.y, along.x)
+	var o := _overlay(walls)
+	return (o.get_wall_segments_world() as Array).any(func(w: Array) -> bool:
+		return Geom2D.segments_cross(mid - normal * 0.1, mid + normal * 0.1, w[0], w[1]))
 
 
 func _wall_place(wall: Dictionary) -> String:
@@ -162,3 +183,44 @@ func test_free_wall_and_loaded_map_object_stay_as_they_are() -> void:
 		return o.get("cell") == Vector2i(20, 20) and o.get("object_type") == "tree").size()).is_equal(1)
 	assert_int(int(_ed.grid_cells.get(Vector2i(20, 20), -1))).is_equal(FOREST)
 	assert_int(int(_ed.grid_cells.get(Vector2i(4, 3), -1))).is_equal(FOREST)
+
+
+## The old ruin+forest overlap loses three walls on the forest-covered cells. A ray across one lost
+## edge hit the old wall and no longer hits a wall after the filter; the shared edge of two ruins
+## keeps its one wall and the ray still hits it.
+func test_a_ray_across_a_lost_edge_no_longer_hits_a_wall() -> void:
+	var old_walls: Array = TerrainPrefabs.wall_segments_for("ruine_9x9", Vector2i(12, 12), 0, false)
+	assert_int(old_walls.size()).is_equal(8)
+	var lost_idx := -1
+	for i in range(old_walls.size()):
+		if old_walls[i]["edge_cell"] in [Vector2i(14, 13), Vector2i(14, 14)]:
+			lost_idx = i
+			break
+	assert_int(lost_idx).override_failure_message("no ruin wall sits on a covered cell").is_greater(-1)
+	var lost_world: Array = _overlay(old_walls).get_wall_segments_world()[lost_idx]
+	_ed.place_prefab("ruine_9x9", Vector2i(12, 12), 0, false, false)
+	_ed.place_prefab("wald_9x9", Vector2i(14, 12), 0, false, false)
+	assert_int(_ed.wall_segments.size()).is_equal(5)
+	assert_bool(_ray_hits_wall(old_walls, lost_world)).override_failure_message(
+		"fixture: the lost edge was no wall to begin with").is_true()
+	assert_bool(_ray_hits_wall(_ed.wall_segments, lost_world)).override_failure_message(
+		"a ray still hits the lost edge's wall").is_false()
+
+
+func test_a_ray_across_a_shared_edge_still_hits_the_one_wall() -> void:
+	_ed.place_prefab("ruine_9x9", Vector2i(12, 12), 0, false, false)
+	_ed.place_prefab("ruine_9x9", Vector2i(15, 12), 0, false, false)
+	assert_int(_ed.wall_segments.size()).is_equal(15)
+	var shared: Array = _ed.wall_segments.filter(func(w: Dictionary) -> bool:
+		return w["edge_cell"] == Vector2i(14, 13) and int(w["edge_side"]) == 1)
+	assert_int(shared.size()).is_equal(1)
+	var world: Array = _overlay(_ed.wall_segments).get_wall_segments_world()
+	assert_int(world.size()).is_equal(15)
+	var shared_world: Array = []
+	for i in range(_ed.wall_segments.size()):
+		if _wall_place(_ed.wall_segments[i]) == _wall_place(shared[0]):
+			shared_world = world[i]
+			break
+	assert_array(shared_world).is_not_empty()
+	assert_bool(_ray_hits_wall(_ed.wall_segments, shared_world)).override_failure_message(
+		"a ray across the shared edge passes through the remaining wall").is_true()
