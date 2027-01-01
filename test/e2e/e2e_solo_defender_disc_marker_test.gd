@@ -113,3 +113,24 @@ func test_a_human_defender_keeps_the_centre() -> void:
 	assert_bool(spot.is_equal_approx(Vector2.ZERO)).override_failure_message("moved to %s" % spot) \
 		.is_true()
 	assert_array(_rule_lines()).is_empty()
+
+
+## On a co-op table the computer defends from seat 3, which has no zone in the core: the same seed
+## gives the spot of a table with the computer in seat 2, and the log calls it by its name.
+func test_on_a_co_op_table_the_computer_counts_from_its_own_edge() -> void:
+	AiActRecorder.rules_epoch = MARKER_SPOTS_EPOCH
+	for id: String in ["the_raid", "the_rescue", "last_stand"]:
+		var spots: Array = []
+		for coop: bool in [false, true]:
+			var computer := 3 if coop else AI
+			_main.solo_coop_table = coop
+			_main.solo_ai_slots = {computer: true}
+			_main.solo_controller.ai_slot = computer
+			_main.battle_log.clear()
+			_main.terrain_overlay.update_objectives([])
+			spots.append(_play(id, computer))
+			assert_bool(_main.is_coop_table()).is_equal(coop)
+			assert_str(str(_rule_lines())).contains(
+				"%s: %s rolls cell" % [RULE, "NACHTMAHR" if coop else "player 2"]
+			)
+		assert_vector(spots[1]).override_failure_message("%s: %s" % [id, spots]).is_equal(spots[0])
