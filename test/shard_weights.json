@@ -785,7 +785,7 @@
 "test/e2e/e2e_tutorial_dialogs_inventory_test.gd": 0.2,
 "test/e2e/e2e_tutorial_entry_test.gd": 31.6,
 "test/e2e/e2e_tutorial_hotseat_optout_test.gd": 13.6,
-"test/e2e/e2e_tutorial_lesson_cures_test.gd": 102.0,
+"test/e2e/e2e_tutorial_lesson_cures_test.gd": 150.0,
 "test/e2e/e2e_two_human_match_end_test.gd": 109.3,
 "test/e2e/e2e_undo_history_ends_with_table_test.gd": 17.2,
 "test/e2e/e2e_unit_card_info_test.gd": 18.9,
