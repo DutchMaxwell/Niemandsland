@@ -199,7 +199,7 @@ func test_a_mark_counts_after_the_ones_of_its_round_and_before(told_in: int, lat
 	var theirs := await _table("by hand")
 	var told := _sent_by_the_guest(told_in, func() -> void:
 		for key: String in GameUnit.ROUND_MARKS:
-			_t.net.broadcast_unit_property(theirs, key, late))
+			_t.net.broadcast_unit_property(theirs, key, _told(theirs, key, late)))
 	assert_int(told.size()).is_equal(GameUnit.ROUND_MARKS.size())
 	theirs.remove_meta("marks_since")   # what the host's own unit knows of it: nothing yet
 	_t.main.opr_army_manager.current_round = 2
@@ -215,8 +215,25 @@ func test_a_mark_counts_after_the_ones_of_its_round_and_before(told_in: int, lat
 	if counts:
 		expected = {}
 		for key: String in GameUnit.ROUND_MARKS if late != null else PackedStringArray():
-			expected[key] = late
+			expected[key] = _told(theirs, key, late)
 	assert_dict(_marks(theirs)).is_equal(expected)
+
+
+## What a guest tells as the mark `key`: the landing at the start of an activation is a record, every other mark is taken as it comes.
+func _told(theirs: GameUnit, key: String, late: Variant) -> Variant:
+	return {"round": late, "who": [theirs.unit_id], "from": [0.0, 0.0], "to": [0.1, 0.0]} if key == "start_landing" and late != null else late
+
+
+## A plain number is no landing. Refused, it does not stand in the way of the right record of the same round.
+func test_a_plain_number_is_not_taken_as_a_landing() -> void:
+	var theirs := await _table("by hand")
+	var right: Dictionary = _told(theirs, "start_landing", 1)
+	for value: Variant in [7, right]:
+		var told := _sent_by_the_guest(1, func() -> void: _t.net.broadcast_unit_property(theirs, "start_landing", value))
+		assert_int(told.size()).is_equal(1)
+		theirs.remove_meta("marks_since")   # the host's own unit has heard nothing of it
+		_arrives(told[0])
+		assert_that(theirs.unit_properties.get("start_landing")).is_equal(right if value is Dictionary else null)
 
 
 ## A hand-off names no round. Next Round wipes it at every table, so one of round 1 that arrives late hands nobody the turn in round 2.

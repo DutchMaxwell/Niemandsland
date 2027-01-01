@@ -24192,16 +24192,17 @@ func _solo_stamp_teleport(unit: GameUnit, to: Vector2) -> void:
 func _solo_plan_teleport(unit: GameUnit, report: Dictionary) -> bool:
 	if unit == null or solo_controller == null or not _solo_is_ai_unit(unit) or SoloController.unit_gone(unit):
 		return false
-	unit.unit_properties.erase("teleport_used_this_activation")
-	if int(report.get("action", AiDecision.Action.HOLD)) == AiDecision.Action.HOLD \
-			and CoreActivation.teleport_rule_name(unit) == "Teleport":
-		return false
+	for member: GameUnit in [unit] + unit.get_attached_heroes():
+		member.unit_properties.erase("teleport_used_this_activation")
+	var mode := int(report.get("action", AiDecision.Action.HOLD))
+	var who_goes := TeleportLanding.party(unit, mode)
+	if who_goes.cap_in <= 0.0 and not who_goes.rule.is_empty():
+		return false   # Teleport belongs to a move
 	if report.has("teleport_to") and report["teleport_to"] is Vector2:
-		if not report.has("teleport_space"):
-			report["teleport_space"] = solo_controller.teleport_space_for(unit)
+		if not report.has("teleport_space") or not who_goes.goes.is_empty():   # planned while the marks of the last activation stood
+			report["teleport_space"] = solo_controller.teleport_space_for(unit, mode)
 		return true
-	var rush: bool = int(report.get("action", 0)) == AiDecision.Action.RUSH
-	var dec: Dictionary = solo_controller.teleport_decision(unit, rush)
+	var dec: Dictionary = solo_controller.teleport_decision(unit, mode)
 	var rule := str(dec.get("rule", ""))
 	if not bool(dec.get("used", false)):
 		if not rule.is_empty():
