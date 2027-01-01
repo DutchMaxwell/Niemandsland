@@ -24,7 +24,7 @@
 //! their bases (AoF: Regiments Advanced Rules v3.6.1, Measuring Distances). Touching edges are 0 apart.
 
 use crate::acts::{rule_on, PENDING_EPOCH_AOFR_FRONT_ARC_SHOOTING, PENDING_EPOCH_HERO_OWN_BASE};
-use crate::state::State;
+use crate::state::{RegimentPose, State};
 use std::borrow::Cow;
 use crate::terrain::{obb_edges_m, obb_holds_m, Obb};
 
@@ -64,14 +64,17 @@ pub struct Block {
 /// The AoF: Regiments game system key (`Profile::game_system`).
 pub(crate) const REGIMENTS: &str = "aofr";
 
+/// The pose of `u`'s tray, `None` where `block` is `None`.
+fn tray(state: &State, u: usize) -> Option<RegimentPose> {
+    let pose = state.regiment.get(u).copied().flatten()?;
+    (state.positions.get(u).is_some_and(|p| !p.is_empty()) && pose.frontage != 0 && state.profile(u).game_system == REGIMENTS).then_some(pose)
+}
+
 /// Unit `u`'s block, the only way a rule reaches block logic: `Some` for an AoF: Regiments unit with a pose and a model
 /// on the table, `None` for every other unit (AoF: Regiments Advanced Rules v3.6.1, Unit Facing and Formation, pp.5-6).
 pub fn block(state: &State, u: usize) -> Option<Block> {
-    let pose = state.regiment.get(u).copied().flatten()?;
-    let alive = state.positions.get(u).map_or(0, Vec::len);
-    if alive == 0 || pose.frontage == 0 || state.profile(u).game_system != REGIMENTS {
-        return None;
-    }
+    let pose = tray(state, u)?;
+    let alive = state.positions[u].len();
     let files = usize::from(pose.frontage);
     let start_files = files.min(usize::from(pose.start_models).max(1));
     // a Hero in the front row pushes models back, so the last occupied rank is the one of all of them together
@@ -529,10 +532,10 @@ pub fn footprint(b: &Block) -> Obb {
 
 /// Every model base of block unit `u` at its real position, turned with the tray: distances and collisions read the real
 /// bases, so a short last row's empty slots are not part of the unit.
-fn model_bases(state: &State, u: usize, b: &Block) -> Vec<Obb> {
+fn model_bases(state: &State, u: usize, yaw: f64) -> Vec<Obb> {
     let (w, d) = base_m(state, u);
     state.positions[u].iter()
-        .map(|p| Obb { c: [p[0], p[2]], he: [w / 2.0, d / 2.0], yaw: b.facing_rad, kind: crate::terrain::NONE, slabs: Vec::new() })
+        .map(|p| Obb { c: [p[0], p[2]], he: [w / 2.0, d / 2.0], yaw, kind: crate::terrain::NONE, slabs: Vec::new() })
         .collect()
 }
 
@@ -545,8 +548,8 @@ pub(crate) enum Shapes {
 pub(crate) fn shapes(state: &State, u: usize) -> Shapes {
     // a Hero in a block has no tray of his own: his base is turned with the block's
     let host = || state.attached_to.get(u).copied().flatten().filter(|_| rule_on(state.command_epoch, PENDING_EPOCH_HERO_OWN_BASE));
-    match block(state, u).or_else(|| block(state, host()?)) {
-        Some(b) => Shapes::Bases(model_bases(state, u, &b)),
+    match tray(state, u).or_else(|| tray(state, host()?)) {
+        Some(t) => Shapes::Bases(model_bases(state, u, t.facing_rad)),
         None => {
             let r = |i: usize| state.radii.get(u).and_then(|r| r.get(i).or(r.first())).copied().unwrap_or(state.profile(u).base_radius);
             Shapes::Discs(state.positions[u].iter().enumerate().map(|(i, p)| ([p[0], p[2]], r(i))).collect())
@@ -647,7 +650,7 @@ pub(crate) fn rects_ahead_m(rects: &[Obb], models: &Shapes) -> f64 {
 /// Whether every base of block unit `u` stands within the rectangle `zone`; `None` when `u` is no regiment block.
 pub fn inside_rect(state: &State, u: usize, zone: &Obb) -> Option<bool> {
     let b = block(state, u)?;
-    Some(model_bases(state, u, &b).iter().all(|x| obb_inside(x, zone)))
+    Some(model_bases(state, u, b.facing_rad).iter().all(|x| obb_inside(x, zone)))
 }
 
 /// The distance (metres) from `p` to the segment `a`-`b`.
