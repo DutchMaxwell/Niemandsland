@@ -91,3 +91,103 @@ func test_battlemap_settled_tells_when_the_surface_is_final() -> void:
 	table.set_biome("frozen_tundra")
 	await get_tree().process_frame
 	assert_array(heard).is_equal([["arid_desert", true], ["arid_desert", true], ["frozen_tundra", false]])
+
+
+## The real table script inside the tree, without its _ready: no BiomeLibrary of its own, no download.
+class QuietTable extends "res://scripts/table.gd":
+	func _ready() -> void:
+		pass
+
+
+## A table of a running game whose library delivers `path` for every biome, with what it says about its ground in `heard`.
+func _standing(path: String, heard: Array) -> Node:
+	var table := QuietTable.new()
+	var mesh := MeshInstance3D.new()
+	mesh.name = "TableMesh"
+	table.add_child(mesh)
+	var collision := CollisionShape3D.new()
+	collision.name = "TableCollision"
+	table.add_child(collision)
+	var library := FakeLibrary.new()
+	library.path = path
+	table._biome_library = library
+	table.add_child(library)
+	add_child(table)
+	table.battlemap_settled.connect(func(b: String, applied: bool) -> void: heard.append([b, applied]))
+	return auto_free(table)
+
+
+## A delivered battlemap under a name of its own, so that no earlier case has left it with the table.
+func _delivered(called: String, colour := Color(0.4, 0.5, 0.3)) -> String:
+	var path := "user://table_same_biome_%s.png" % called
+	var img := Image.create(8, 8, false, Image.FORMAT_RGBA8)
+	img.fill(colour)
+	img.save_png(path)
+	return path
+
+
+func _gone(path: String) -> void:
+	DirAccess.remove_absolute(ProjectSettings.globalize_path(path))
+
+
+func _until_told(heard: Array, answers: int) -> void:
+	var end := Time.get_ticks_msec() + 10000
+	while heard.size() < answers and Time.get_ticks_msec() < end:
+		await get_tree().process_frame
+
+
+## The colour of the ground the table wears; null while it has none.
+func _ground(table: Node) -> Variant:
+	var worn := table.mesh_instance.material_override as ShaderMaterial
+	return null if worn == null else (worn.get_shader_parameter("albedo_tex") as Texture2D).get_image().get_pixel(4, 4)
+
+
+## The next table on the same ground wears the battlemap the last one left, and prepares nothing: the file is gone here, a
+## second decode would find none. The last table ended with the map on it, or before its map was ready.
+func test_the_next_table_wears_the_map_the_last_one_left(ended: String, test_parameters := [["standing"], ["preparing"]]) -> void:
+	var path := _delivered("left_" + ended, Color.RED)
+	var heard: Array = []
+	var last := _standing(path, heard)
+	last.set_biome("arid_desert")
+	if ended == "standing":
+		await _until_told(heard, 1)
+	last.free()
+	_gone(path)
+	heard.clear()
+	var next := _standing(path, heard)
+	next.set_biome("arid_desert")
+	# Whoever listens connects after the table's _ready (the reveal gate): the answer comes with the next frame.
+	assert_array(heard).is_empty()
+	await _until_told(heard, 1)
+	assert_array(heard).is_equal([["arid_desert", true]])
+	assert_that(_ground(next)).is_equal(Color.RED)
+
+
+## Another ground gets its own map, and a map that came too late (the player chose again) takes no place from the one on
+## the table.
+func test_another_ground_gets_its_own_map() -> void:
+	var sand := _delivered("sand", Color.YELLOW)
+	var snow := _delivered("snow", Color.BLUE)
+	var heard: Array = []
+	var table := _standing(sand, heard)
+	table.set_biome("arid_desert")
+	await _until_told(heard, 1)
+	table._biome_library.path = snow
+	table.set_biome("frozen_tundra")
+	table._biome_library.path = sand
+	table.set_biome("arid_desert")   # chosen again before the snow is ready
+	await _until_told(heard, 2)
+	while not table._battlemap_jobs.is_empty():
+		await get_tree().process_frame
+	assert_array(heard).is_equal([["arid_desert", true], ["arid_desert", true]])
+	assert_that(_ground(table)).is_equal(Color.YELLOW)
+	_gone(sand)
+	var next := _standing(sand, heard)
+	next.set_biome("arid_desert")
+	await _until_told(heard, 3)
+	assert_array(heard.slice(2)).is_equal([["arid_desert", true]])
+	next._biome_library.path = snow
+	next.set_biome("frozen_tundra")
+	await _until_told(heard, 4)
+	assert_that(_ground(next)).is_equal(Color.BLUE)
+	_gone(snow)

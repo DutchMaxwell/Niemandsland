@@ -23,6 +23,9 @@ var _default_texture: Texture2D = null
 var _battlemap_biome := ""    # the biome whose battlemap is on the table ("" = the fallback surface)
 var _battlemap_loading := ""  # the biome whose battlemap is being fetched right now
 var _battlemap_jobs: Array[Dictionary] = []  # battlemap image work on the worker pool (see _start_battlemap_job)
+## The battlemap of the last table, by its cached file: the next table on the same ground (a new game, a load) wears it
+## without the ~2.3 s of image work. One is kept (about 60 MB); a table that stands shares it.
+static var _kept_battlemap := {}   # file path -> Texture2D
 
 ## Detail noise is biome-independent — generated ONCE and reused. NoiseTexture2D
 ## fills in on a background thread; regenerating it per material rebuild (twice per
@@ -249,11 +252,17 @@ func _apply_biome(biome_name: String) -> void:
 ## main-thread frame: a 2.3-2.8 s freeze after every table load. It runs on the worker pool; _process
 ## collects it and only the texture upload stays on the main thread. No await holds the job, so a table
 ## freed mid-decode leaks nothing. Outside the tree (unit tests) the result is collected at once.
+## The battlemap the last table wore needs no task. It is collected by _process all the same: whoever listens for
+## battlemap_settled connects after the table's _ready.
 func _start_battlemap_job(biome_name: String, path: String) -> void:
-	var job := {"biome": biome_name, "out": [null], "started": Time.get_ticks_msec()}
-	job.task = WorkerThreadPool.add_task(_battlemap_image_into.bind(path, job.out), false, "battlemap " + biome_name)
+	var job := {"biome": biome_name, "path": path, "map": _kept_battlemap.get(path), "out": [null], "started": Time.get_ticks_msec()}
+	if job.map == null:
+		job.task = WorkerThreadPool.add_task(_battlemap_image_into.bind(path, job.out), false, "battlemap " + biome_name)
 	_battlemap_jobs.append(job)
-	_collect_battlemaps(not is_inside_tree())
+	if is_inside_tree():
+		set_process(true)
+	else:
+		_collect_battlemaps(true)
 
 
 func _process(_delta: float) -> void:
@@ -262,29 +271,39 @@ func _process(_delta: float) -> void:
 
 func _collect_battlemaps(wait: bool) -> void:
 	for job in _battlemap_jobs.duplicate():
-		if not wait and not WorkerThreadPool.is_task_completed(job.task):
+		if job.has("task") and not wait and not WorkerThreadPool.is_task_completed(job.task):
 			continue
-		WorkerThreadPool.wait_for_task_completion(job.task)
 		_battlemap_jobs.erase(job)
-		print("TABLE battlemap %s prepared off the main thread in %d ms" % [job.biome, Time.get_ticks_msec() - job.started])
+		_end_battlemap_job(job)
 		if _battlemap_loading == job.biome:
 			_battlemap_loading = ""
 		if biome != job.biome:
 			continue  # selection changed meanwhile (stale)
-		if job.out[0] == null:
+		if job.map == null:
 			battlemap_settled.emit(job.biome, false)   # the file was unreadable
 			continue
-		_default_texture = ImageTexture.create_from_image(job.out[0])   # the upload stays on the main thread
+		_default_texture = job.map
 		_battlemap_biome = job.biome
 		mesh_instance.material_override = _build_ground_material()
 		battlemap_settled.emit(job.biome, true)
 	set_process(not _battlemap_jobs.is_empty())
 
 
+## Waits for the job's worker task, if it has one. The map of the biome that is still chosen is kept for the next table.
+func _end_battlemap_job(job: Dictionary) -> void:
+	if not job.has("task"):
+		return
+	WorkerThreadPool.wait_for_task_completion(job.task)
+	print("TABLE battlemap %s prepared off the main thread in %d ms" % [job.biome, Time.get_ticks_msec() - job.started])
+	if biome == job.biome and job.out[0] != null:
+		job.map = ImageTexture.create_from_image(job.out[0])   # the upload stays on the main thread
+		_kept_battlemap = {job.path: job.map}
+
+
 func _notification(what: int) -> void:
 	if what == NOTIFICATION_PREDELETE:
 		for job in _battlemap_jobs:   # every worker task is waited for, even when the table goes mid-decode
-			WorkerThreadPool.wait_for_task_completion(job.task)
+			_end_battlemap_job(job)
 
 
 ## Battlemaps are delivered very large (up to ~7.5k px); cap the GPU texture at this
