@@ -8,6 +8,7 @@ const SlicePin := preload("res://test/one_core/slice_pin.gd")
 const ParityTable := preload("res://test/parity/parity_table.gd")
 const E2EBoot := preload("res://test/e2e/e2e_boot.gd")
 const RulesRoomFacade := preload("res://test/support/rules_room_facade.gd")
+const OnlineFacade := preload("res://test/support/coop_online_r1_facade.gd")
 
 
 ## The REAL NetworkManager with its transport swapped out: `send_command` records instead of sending, so a
@@ -551,6 +552,38 @@ func test_the_winner_pushes_a_moved_model_shaken_and_the_activation_flag_as_a_co
 		"p": {"unit": u.unit_id, "activated": true, "activation_round": u.activation_round, "round": 1}})
 	var p := n.global_position
 	assert_array(_net.wire[2]["p"]["a"][0]).is_equal([n.get_meta("network_id"), p.x, p.y, p.z])
+
+
+## The marker of a fight got lost on the way, or the one that took it away: the other table says so, the marker alone is sent again,
+## and with it the tables agree. Until now no table compared Fatigued, and the unit struck with other numbers at each of them.
+func test_a_lost_fatigued_marker_is_seen_and_sent_again(fatigued: bool, test_parameters := [[true], [false]]) -> void:
+	var u: GameUnit = await _announced_activation()
+	u.is_fatigued = fatigued
+	var check := _check_of([u])
+	u.is_fatigued = not fatigued   # as the other table has it
+	_receive(check)
+	var notes := _frames("activation_mismatch")
+	assert_int(notes.size()).override_failure_message("the other table did not notice").is_equal(1)
+	if notes.is_empty():
+		return
+	var notice: Dictionary = notes[0]["p"].duplicate(true)
+	u.is_fatigued = fatigued
+	_net.wire.clear()
+	RoundHarness.network_command(_main, "activation_mismatch", notice, SENDER_PEER)
+	assert_array(_names()).contains_exactly(["sync_unit_marker", "sync_log_event", "activation_check"])
+	if _names().size() != 3:
+		return
+	var marker: Array = _net.wire[0]["p"]["a"]
+	assert_array(marker.slice(0, 3)).is_equal([u.unit_id, "FatiguedMarker", fatigued])
+	var again: Dictionary = _net.wire[2]["p"].duplicate(true)
+	u.is_fatigued = not fatigued
+	_net.army_manager = _main.opr_army_manager
+	OnlineFacade.wire_net_signals(_main, _net)
+	_net.callv("sync_unit_marker", marker)
+	var ok_before := CoreActivation.checks_ok
+	_receive(again)
+	assert_int(CoreActivation.checks_ok).override_failure_message("the tables still disagree").is_equal(ok_before + 1)
+	assert_bool(u.is_fatigued).is_equal(fatigued)
 
 
 ## The lines of a repair in this table's log.

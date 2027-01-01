@@ -18,8 +18,8 @@ static func total_rounds(main: Node) -> int:
 	return int(main._solo_total_rounds())
 
 
-static func run_human_attack(main: Node, attacker: GameUnit, target: GameUnit) -> void:
-	await main._run_human_attack(attacker, target, false)
+static func run_human_attack(main: Node, attacker: GameUnit, target: GameUnit, charge := false) -> void:
+	await main._run_human_attack(attacker, target, charge, charge)
 
 
 static func owner_choice(main: Node, unit: GameUnit, id: String, options: Array, purpose: String,
