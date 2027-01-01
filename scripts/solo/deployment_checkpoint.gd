@@ -51,8 +51,8 @@ func restore(main: Node, saved: Variant) -> void:
 	lost = false
 	if not main.opr_army_manager.is_deployment_phase() or not main._turn_is_host():
 		return
-	if main.solo_ai_slots.is_empty():   # no computer: the entry holds their Re-Deployment answers and nothing else
-		var answers: Variant = saved.get("redeploy") if saved is Dictionary else null
+	if main.solo_ai_slots.is_empty():   # no computer: only answers saved without a guide. A guide counts them by side, not by player
+		var answers: Variant = saved.get("redeploy") if saved is Dictionary and not saved.has("deploy_fsm") else null
 		if answers is Array and _sound_answers(answers):
 			main._redeploy_setup.restore(answers)
 		return

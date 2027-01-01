@@ -66,3 +66,12 @@ static func run_start_redeployment(main: Node, opener: int = 0) -> void:
 ## Ask the Re-Deployment setup gate directly for a given online slot.
 static func refuses_start(main: Node, slot: int) -> bool:
 	return main._redeploy_setup.refuses_start(main, slot)
+
+
+## The Re-Deployment answers this table counts, [side, unit_id] each.
+static func set_answers(main: Node, answers_given: Array) -> void:
+	main._redeploy_setup.restore(answers_given)
+
+
+static func answers(main: Node) -> Array:
+	return main._redeploy_setup.snapshot()

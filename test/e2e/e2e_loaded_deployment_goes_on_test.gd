@@ -348,8 +348,17 @@ func _set_up_by_two_players() -> void:
 					break
 
 
-## Re-Deployment, against the computer and between two players: an answer given before the save is not asked again.
-func test_only_the_open_re_deployment_questions_are_asked_after_a_load(computer: bool, test_parameters := [[true], [false]]) -> void:
+## Notes every Re-Deployment card in `asked` and presses the next of `answers` on it; without one the card stays open.
+func _card_listener(asked: Array, answers: Array) -> Callable:
+	return func(node: Node) -> void:
+		if node is PromptCard and (node as PromptCard).title == "Re-Deployment":
+			asked.append(node)
+			if not answers.is_empty():
+				node.call_deferred("resolve", answers.pop_front())
+
+
+## One of the carrier's Re-Deployments used, the next question open, then the save.
+func _save_with_one_answer_used(computer: bool, edit: Callable = Callable()) -> GameUnit:
 	if computer:
 		await _start_the_guide(false)
 	else:
@@ -362,11 +371,7 @@ func test_only_the_open_re_deployment_questions_are_asked_after_a_load(computer:
 		await _human_drop_next()
 	var answers := [true]   # "Redeploy a unit" once, the next card stays open
 	var asked: Array = []
-	var on_card := func(node: Node) -> void:
-		if node is PromptCard and (node as PromptCard).title == "Re-Deployment":
-			asked.append(node)
-			if not answers.is_empty():
-				node.call_deferred("resolve", answers.pop_front())
+	var on_card := _card_listener(asked, answers)
 	_main.child_entered_tree.connect(on_card)
 	var roll := Facade.new(_main)
 	roll.press_start_game()
@@ -376,14 +381,20 @@ func test_only_the_open_re_deployment_questions_are_asked_after_a_load(computer:
 	roll.press_start_game()
 	await _runner.simulate_frames(10)
 	assert_int(asked.size()).override_failure_message("fixture: the second question; %s" % roll.toast_text()).is_equal(2)
-	_save(SAVE)
-
+	_save(SAVE, edit)
 	_main.child_entered_tree.disconnect(on_card)
+	return carrier
+
+
+## Re-Deployment, against the computer and between two players: an answer given before the save is not asked again.
+func test_only_the_open_re_deployment_questions_are_asked_after_a_load(computer: bool, test_parameters := [[true], [false]]) -> void:
+	var carrier: GameUnit = await _save_with_one_answer_used(computer)
 	await Sides.clear_table(_main)
 	await _open(SAVE)
 	await get_tree().create_timer(OPRArmyManager.TRAY_DROP_DURATION + 0.3).timeout
-	asked.clear()
-	answers.assign([true])   # the one unit that is left
+	var answers := [true]   # the one unit that is left
+	var asked: Array = []
+	var on_card := _card_listener(asked, answers)
 	_main.child_entered_tree.connect(on_card)
 	var second: GameUnit = _main.opr_army_manager.get_game_units_for_player(1).filter(func(u: GameUnit) -> bool:
 		return u.unit_id != carrier.unit_id and not u.is_attached() and not SoloController.unit_in_reserve(u))[0]
