@@ -1987,3 +1987,38 @@ func test_a_cast_with_no_lines_stops_collecting_at_its_end_with_the_stage_off(ti
 	GraphicsSettings.show_combat_stage = was_on
 	GraphicsSettings.combat_stage_hold_s = 2.5
 	_main.combat_stage.force_for_tests = false
+
+
+## A melee card on the stage stands when the table is replaced: every stage card goes, not only a cast's show.
+func test_a_melee_card_on_the_stage_goes_when_the_table_is_replaced(timeout := 120000) -> void:
+	SoloHarness.instant(_main, false)
+	_main.combat_stage.force_for_tests = true
+	GraphicsSettings.combat_stage_hold_s = 60.0
+	ShowFacade.stage_begin(_main, "Foe strikes back")
+	ShowFacade.line(_main, "Foe strikes back: no melee weapons")
+	ShowFacade.stage_phase(_main, "Melee result")
+	await get_tree().process_frame
+	await get_tree().process_frame
+	(
+		assert_bool(ShowFacade.stage_holding(_main))
+		. override_failure_message("fixture: the melee card is not held")
+		.is_true()
+	)
+	await ReplacedTableFacade.clear_table(_main)
+	(
+		assert_bool(ShowFacade.stage_holding(_main))
+		. override_failure_message("the melee card still holds after the table was replaced")
+		.is_false()
+	)
+	(
+		assert_bool(ShowFacade.stage_showing(_main))
+		. override_failure_message("the melee card still shows after the table was replaced")
+		.is_false()
+	)
+	(
+		assert_bool(ShowFacade.stage_collecting(_main))
+		. override_failure_message("the stage still collects lines after the table was replaced")
+		.is_false()
+	)
+	GraphicsSettings.combat_stage_hold_s = 2.5
+	_main.combat_stage.force_for_tests = false

@@ -2345,10 +2345,12 @@ static var _cast_show: Dictionary = {}
 static func sweep_cast_show(main) -> void:
 	var cur: Dictionary = _cast_show
 	_cast_show = {}
-	if not cur.is_empty() and main != null:
+	if main == null:
+		return
+	if not cur.is_empty():
 		main._solo_clear_announce(cur.get("announce", []))
 		main._solo_hide_toast_gen(int(cur.get("toast", 0)))
-		main._solo_stage_abort()
+	main._solo_stage_abort()
 
 
 ## A landing or a show waited while the table was replaced (a load, Clear Table): the cast on the stage (its announce rings, line
