@@ -14123,17 +14123,16 @@ func _coop_ambush_human_turn(round_number: int, ready: Array, generation: int, c
 		var owner := unit_owner_slot((u as GameUnit).unit_properties)
 		if owner > 0 and not human_passed.has(owner):
 			(by_owner.get_or_add(owner, []) as Array).append(u)
-	var seats: Array = by_owner.keys().filter(func(o: Variant) -> bool:
-		return int(o) == _local_slot() or _solo_peer_for_slot(int(o)) != 0)
-	for owner: int in by_owner:
-		if not seats.has(owner):   # away: no further offer this round, as for a partner whose time runs out
-			_ambush_unanswered(owner, by_owner[owner])
-			human_passed[owner] = true
+	var seats: Array = by_owner.keys()
 	seats.sort()
 	if seats.size() > 1 and seats.has(ctx["last_placer"]):
 		seats.erase(ctx["last_placer"])
 		seats.append(ctx["last_placer"])
 	for owner: int in seats:
+		if owner != _local_slot() and _solo_peer_for_slot(owner) == 0:   # away when their offer comes: none further this round
+			_ambush_unanswered(owner, by_owner[owner])
+			human_passed[owner] = true
+			continue
 		_note_arrivals(round_number, int(ctx["last"]), ctx["passed"], 1, int(ctx["last_placer"]), human_passed)
 		_set_ambush_placing(owner)
 		var placed: Array = []
