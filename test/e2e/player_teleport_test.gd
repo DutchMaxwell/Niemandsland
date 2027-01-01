@@ -539,7 +539,7 @@ func test_a_fallen_squad_is_asked_by_its_first_survivor_alone() -> void:
 	EquipmentDistributor.attach_hero_to_unit(second, squad)
 	for m in squad.models:
 		m.is_alive = false
-	assert_bool(TeleportLanding.may_offer(_main, squad)).is_false()
+	assert_bool(TeleportLanding.may_offer(squad)).is_false()
 	_land.call_deferred(1, Vector2(0, 3))
 	assert_bool(await TeleportLanding.offer(_main, squad, [], {})).is_false()
 

@@ -150,23 +150,33 @@ func _joined_decision(rules: Dictionary, mode: int, cover_z: float, epoch := AiA
 	add_child(ctl)
 	ctl.terrain_type_at = func(at: Vector3) -> int:
 		return TerrainRules.TerrainType.FOREST if at.z > cover_z * IN2M else TerrainRules.TerrainType.NONE
-	return ctl.teleport_decision(squad, mode)
+	var out := ctl.teleport_decision(squad, mode)
+	if out.used:
+		var by: Vector2 = out.to - out.space.from
+		var ends := {}
+		for m: ModelInstance in squad.get_alive_models_with_attached():
+			if not out.space.has("who") or out.space.who.has(m.unit.unit_id):
+				ends[m] = m.node.global_position + Vector3(by.x, 0.0, by.y)
+		out["jump_in"] = by.length() / IN2M
+		out["together"] = CoreActivation.unit_together_at(ctl, squad, ends)
+		out["cover"] = out.to.y > cover_z * IN2M
+	return out
 
 
-## The computer asks each member for his own rule: who goes, from his own middle, no further than the unit stands together. At 1.5 in along
-## z the Captain is in cover and still beside the Squad; at his full 6 in he would be alone.
+## The computer asks each member for his own rule: who goes, from his own middle, and only where the unit still stands together. At his
+## full 6 in the Captain would be alone.
 func test_the_computer_sets_down_only_the_member_who_has_the_rule() -> void:
 	var hero := _joined_decision({"Captain": "Ethereal"}, AiDecision.Action.ADVANCE, 1.0)
 	assert_bool(hero.used).override_failure_message(str(hero.why)).is_true()
 	assert_str(hero.rule).is_equal("Ethereal")
 	assert_array(hero.space.who).is_equal(["Captain"])
 	assert_vector(hero.space.from).is_equal_approx(Vector2(1.4, 0) * IN2M, Vector2.ONE * 0.00001)
-	assert_vector(hero.to).is_equal_approx(Vector2(1.4, 1.5) * IN2M, Vector2.ONE * 0.00001)
+	assert_array([hero.together, hero.cover, hero.jump_in < 6.0]).override_failure_message(str(hero)).is_equal([true, true, true])
 	var squad := _joined_decision({"Squad": "Ethereal"}, AiDecision.Action.ADVANCE, 0.7)
 	assert_bool(squad.used).override_failure_message(str(squad.why)).is_true()
 	assert_array(squad.space.who).is_equal(["Squad"])
 	assert_vector(squad.space.from).is_equal_approx(Vector2(0, -0.7) * IN2M, Vector2.ONE * 0.00001)
-	assert_vector(squad.to).is_equal_approx(Vector2(0, 0.8) * IN2M, Vector2.ONE * 0.00001)
+	assert_array([squad.together, squad.cover, squad.jump_in < 6.0]).override_failure_message(str(squad)).is_equal([true, true, true])
 
 
 ## Both have a rule: they go together, as far as the shorter reach. A unit that holds has no Teleport: then the Captain goes alone.
@@ -176,7 +186,8 @@ func test_the_computers_members_go_together_by_the_shorter_reach() -> void:
 	assert_bool(both.used).override_failure_message(str(both.why)).is_true()
 	assert_str(both.rule).is_equal("Teleport")
 	assert_array(both.space.who).is_equal(["Squad", "Captain"])
-	assert_vector(both.to).is_equal_approx(Vector2(0, -0.7 + 3.0) * IN2M, Vector2.ONE * 0.00001)
+	assert_array([both.together, both.cover]).is_equal([true, true])
+	assert_float(both.jump_in).is_equal_approx(3.0, 0.001)
 	assert_dict(both.space.middles).contains_key_value("Squad", Vector2.ZERO)
 	assert_vector(both.space.middles["Captain"]).is_equal_approx(Vector2(1.4, 0.7) * IN2M, Vector2.ONE * 0.00001)
 	var held := _joined_decision(rules, AiDecision.Action.HOLD, 1.0)
@@ -193,7 +204,7 @@ func test_the_computer_leaves_nobody_alone_and_an_older_game_asks_the_unit() -> 
 	var before := AiActRecorder.EPOCH_JOINED_EXTRA_MOVES - 1
 	assert_str(_joined_decision({"Captain": "Ethereal"}, AiDecision.Action.ADVANCE, 1.0, before).rule).is_empty()
 	var old := _joined_decision({"Squad": "Ethereal"}, AiDecision.Action.ADVANCE, 1.0, before)
-	assert_vector(old.to).is_equal_approx(Vector2(0, -0.7 + 6.0) * IN2M, Vector2.ONE * 0.00001)
+	assert_float(old.jump_in).is_equal_approx(6.0, 0.001)
 	assert_array(old.space.keys()).contains_exactly_in_any_order(["t", "from", "radius", "walls", "discs"])
 
 

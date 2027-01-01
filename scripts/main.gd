@@ -24140,7 +24140,7 @@ func _solo_plan_teleport(unit: GameUnit, report: Dictionary) -> bool:
 	if who_goes.cap_in <= 0.0 and not who_goes.rule.is_empty():
 		return false   # Teleport belongs to a move
 	if report.has("teleport_to") and report["teleport_to"] is Vector2:
-		if not report.has("teleport_space") or TeleportLanding.joined(unit):   # planned while the marks of the last activation stood
+		if not report.has("teleport_space") or not who_goes.goes.is_empty():   # planned while the marks of the last activation stood
 			report["teleport_space"] = solo_controller.teleport_space_for(unit, mode)
 		return true
 	var dec: Dictionary = solo_controller.teleport_decision(unit, mode)

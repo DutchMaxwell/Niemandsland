@@ -172,23 +172,32 @@ func test_a_manual_room_marks_the_joined_hero() -> void:
 	assert_array(_commands("activation_mismatch")).is_empty()
 
 
-## A guest's joined unit lands before it moves. At the guest's table only who has the rule is set down. The host's table hears it from the real
-## messages, and the check behind the activation finds nothing to report.
-func test_a_guests_landing_moves_the_same_members_at_both_tables(bearer: String, test_parameters := [["Captain"], ["Guards"]]) -> void:
+## A guest's joined unit is set down, before it moves (Ethereal) or at its End (Teleport). At the guest's table only who has the rule goes. The
+## host's table hears it from the real frames, and the check behind the activation finds nothing to report.
+func test_a_guests_landing_moves_the_same_members_at_both_tables(bearer: String, rule: String, book: String, test_parameters := [
+		["Captain", "Ethereal", "shadow_stalkers"], ["Guards", "Ethereal", "shadow_stalkers"], ["Guards", "Teleport", "halflings"]]) -> void:
 	await _room("aof", false)
 	_t.need_epoch(AiActRecorder.EPOCH_JOINED_EXTRA_MOVES)
+	_t.use_wire_net_on_objects()
+	var early := rule == "Ethereal"
 	var members := [_guards, _captain]
 	var models: Array = _guards.models + _captain.models
+	for m: ModelInstance in models:
+		m.node.reparent(_t.main.object_manager)
 	_captain.models[0].node.global_position = Vector3(-13.5, 0.0, 0.0) * INCH
 	for u: GameUnit in members:
-		u.unit_properties.merge({"faction_folder": "shadow_stalkers", "special_rules": ["Ethereal"] if u.get_name() == bearer else []}, true)
+		u.unit_properties.merge({"faction_folder": book, "special_rules": [rule] if u.get_name() == bearer else []}, true)
 	var places := func() -> Array: return models.map(func(m: ModelInstance) -> Vector3: return m.node.global_position)
 	var home: Array = places.call()
-	assert_bool(await _t.start_and_land(_guards, 0.2 if bearer == "Captain" else 0.4)).override_failure_message("no ring:\n%s" % [_t.lines]).is_true()
+	var dx := 0.2 if bearer == "Captain" else 0.4
+	assert_bool(await _t.start_and_land(_guards, dx)).override_failure_message("the ring at the start:\n%s" % [_t.lines]).is_equal(early)
+	if not early:
+		_t.main.object_manager.set_movement_cap(CoreActivation.CAP_RUSH)
+		_t._land_when_asked.call_deferred({"came": false, "over": false}, dx)
 	await _t.end(_guards)
 	var there: Array = places.call()
 	assert_array(models.filter(func(m: ModelInstance) -> bool: return there[models.find(m)] != home[models.find(m)]).map(
-		func(m: ModelInstance) -> GameUnit: return m.unit)).is_equal([_captain] if bearer == "Captain" else [_guards, _guards])
+		func(m: ModelInstance) -> String: return m.unit.get_name())).is_equal(["Captain"] if bearer == "Captain" else ["Guards", "Guards"])
 	var frames := _t.net.wire.duplicate(true)
 	# this table is the host's now, as it stood before the guest's unit began
 	for i in models.size():
@@ -201,18 +210,11 @@ func test_a_guests_landing_moves_the_same_members_at_both_tables(bearer: String,
 	_t.net.is_host = true
 	_t.main._apply_turn_token(1)
 	_t.net.wire.clear()
-	_t.net._command_sender = PEER
-	_t.net._command_slot = 1
 	var agreed := CoreActivation.checks_ok
 	for f: Dictionary in frames:
-		if str(f["t"]) == "rpc" and str(f["p"]["m"]) in ["sync_unit_property", "sync_unit_activation"]:
-			_t.net.callv(f["p"]["m"], f["p"]["a"])
-		elif str(f["t"]) == "rpc" and str(f["p"]["m"]) == "move_objects_batch_networked":
-			_t.real_net().move_objects_batch_networked(f["p"]["a"][0])
-		elif str(f["t"]) == "activation_check":
-			_t.net.command_received.emit("activation_check", f["p"], PEER)
-	_t.net._command_sender = 0
-	assert_array(_guards.unit_properties.get("start_landing", {}).get("who", [])).is_equal([_captain.unit_id if bearer == "Captain" else _guards.unit_id])
+		_t.net._on_raw_command(PEER, MPCommand.encode(str(f["t"]), 1, f["p"], _t.net.table_number.wire()))
+	assert_array(_guards.unit_properties.get("start_landing", {}).get("who", [])).is_equal(
+		[] if not early else [_captain.unit_id if bearer == "Captain" else _guards.unit_id])
 	assert_array(places.call()).is_equal(there)
 	assert_array(_commands("activation_mismatch")).is_empty()
 	assert_int(CoreActivation.checks_ok).is_equal(agreed + 1)

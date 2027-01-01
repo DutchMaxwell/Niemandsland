@@ -15,16 +15,12 @@ static func attach(session: Dictionary, tape: Array) -> bool:
 	return true
 
 
-## Whether the members of `unit` act each by his own rule (GF / AoF Core Rules v3.6.1 p.2, Hero): from EPOCH_JOINED_EXTRA_MOVES, at every seat.
-static func joined(unit: GameUnit) -> bool:
-	return AiActRecorder.rules_epoch >= AiActRecorder.EPOCH_JOINED_EXTRA_MOVES and not unit.get_attached_heroes().is_empty() \
-		and str(unit.unit_properties.get("game_system", "")) in ["gf", "aof"]
-
-
-## Those members (the core's `placement::bearers`). Empty = the unit is placed as a whole, as before: it is not `joined`, or its squad has
-## fallen (the core then acts by the first survivor for everybody).
+## The members of a joined unit that act each by his own rule (GF / AoF Core Rules v3.6.1 p.2, Hero; the core's
+## `placement::bearers`), from EPOCH_JOINED_EXTRA_MOVES, at every seat. Empty = the unit is placed as a whole, as before: no joined Hero,
+## an older game, or a fallen squad (the core then acts by its first survivor for everybody).
 static func _own_members(unit: GameUnit) -> Array:
-	if not joined(unit) or unit.get_alive_models().is_empty():
+	if AiActRecorder.rules_epoch < AiActRecorder.EPOCH_JOINED_EXTRA_MOVES or unit.get_attached_heroes().is_empty() \
+			or not str(unit.unit_properties.get("game_system", "")) in ["gf", "aof"] or unit.get_alive_models().is_empty():
 		return []
 	return ([unit] + unit.get_attached_heroes()).filter(func(m: GameUnit): return not m.get_alive_models().is_empty())
 
@@ -62,18 +58,17 @@ static func movers(sc: SoloController, unit: GameUnit, goes: Array) -> Array:
 	return sc._moving_models(unit).filter(func(m: ModelInstance) -> bool: return goes.is_empty() or goes.any(func(u: GameUnit): return u.models.has(m)))
 
 
-## The ground round a landing for the core (`Input::TeleportSpace`), measured from the middle of `first`. A joined unit names who goes, and
-## where the middle of each stands from that one ("middles"): for the marks and the record of the landing.
+## The ground round a landing for the core (`Input::TeleportSpace`), measured from the middle of `first`. Members that go each for
+## himself are named, with the middle of each as seen from that one ("middles"): for the marks and the record of the landing.
 static func space(sc: SoloController, unit: GameUnit, goes: Array, first: GameUnit, target: GameUnit = null) -> Dictionary:
 	var middle := func(m: GameUnit) -> Vector2: return Vector2(sc.unit_centre(m).x, sc.unit_centre(m).z)
 	var radii := movers(sc, unit, goes).map(func(m): return SoloController.model_base_radius_m(m))
 	var out := {"t": "teleport_space", "from": middle.call(first), "radius": sc._deploy_footprint_radius(unit) if goes.is_empty()
 			else CoreActivation.rules_core().deploy_footprint_radius(radii.size(), radii.max()),
 		"walls": sc._rest_walls().duplicate(true), "discs": sc._spacing_zones_world(unit, target)}
-	if not goes.is_empty(): out["who"] = goes.map(func(m: GameUnit): return m.unit_id)   # the core sets down only these
-	if joined(unit):
-		out["middles"] = {}
-		for m: GameUnit in (goes if not goes.is_empty() else [first]): out.middles[m.unit_id] = middle.call(m) - out.from
+	if not goes.is_empty():
+		out.merge({"who": goes.map(func(m: GameUnit): return m.unit_id), "middles": {}})   # the core sets down only these
+		for m: GameUnit in goes: out.middles[m.unit_id] = middle.call(m) - out.from
 	return out
 
 

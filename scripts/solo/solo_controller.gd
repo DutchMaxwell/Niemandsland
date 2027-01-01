@@ -8300,8 +8300,7 @@ static func teleport_candidates(from: Vector2, cap_m: float, objective: Vector2,
 ## Live clearance geometry for `Input::TeleportSpace` around the middle of who goes in an activation of `mode`.
 func teleport_space_for(unit: GameUnit, mode := AiDecision.Action.HOLD) -> Dictionary:
 	var goes: Array = TeleportLanding.party(unit, mode).goes
-	return TeleportLanding.space(self, unit, goes, goes[0] if not goes.is_empty() else
-		CoreActivation.rules_holder(unit) if TeleportLanding.joined(unit) else unit)
+	return TeleportLanding.space(self, unit, goes, unit if goes.is_empty() else goes[0])
 
 
 ## The policy probe (design §3, decisions 1-3): EV-score the candidate set with the SAME
@@ -8345,11 +8344,12 @@ func teleport_decision(unit: GameUnit, mode: int) -> Dictionary:
 	var stay: Dictionary = ev_at.call(from)
 	var best_score := float(stay["ev"]) + float(stay["loc"]) + TELEPORT_EV_MARGIN
 	var best := {}
+	# Where somebody stays the unit has to stand together afterwards. At full reach it mostly does not, so shorter steps are asked too.
+	var together := func(pt: Vector2) -> bool: return who_goes.stays.is_empty() or _together_after(unit, who_goes.goes, pt - from)
 	var points := PackedVector2Array()
-	# Where somebody stays the unit has to stand together afterwards: at full reach it mostly does not, so shorter steps are asked too.
 	for part: float in ([1.0] if who_goes.stays.is_empty() else [1.0, 0.75, 0.5, 0.25]):
 		points.append_array(PackedVector2Array(teleport_candidates(from, cap_m * part, obj2, obj2 != Vector2.INF,
-			thr, thr != Vector2.INF, cover_at)))
+			thr, thr != Vector2.INF, func(pt: Vector2) -> bool: return cover_at.call(pt) and together.call(pt))))
 	var clear: Array = CoreActivation.rules_core().rest_spots_legal(points, yy, space.radius, space.walls, space.discs, _table_half_extents(),
 		terrain_type_at)
 	for i in points.size():
@@ -8359,7 +8359,7 @@ func teleport_decision(unit: GameUnit, mode: int) -> Dictionary:
 		if i >= clear.size() or not clear[i]:
 			continue
 		var e: Dictionary = ev_at.call(pt)
-		if float(e["ev"]) + float(e["loc"]) > best_score and (who_goes.stays.is_empty() or _together_after(unit, who_goes.goes, pt - from)):
+		if float(e["ev"]) + float(e["loc"]) > best_score and together.call(pt):
 			best_score = float(e["ev"]) + float(e["loc"])
 			best = e
 	if best.is_empty():

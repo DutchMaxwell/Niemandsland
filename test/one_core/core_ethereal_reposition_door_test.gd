@@ -180,7 +180,7 @@ func test_planner_reposition_does_not_count_as_moved() -> void:
 const DUMP := "user://joined_landing_acts"
 
 ## The computer's whole activation of a joined unit: two models of the Squad at -10 in (z 0 and 1.2), the Captain at z -1.2, `rules` by
-## member. `plan` = the planner's landing (inches), Vector2.INF = no plan: the unit walks and cover lies between -6 and 0 in.
+## member. `plan` = the planner's landing (inches), Vector2.INF = no plan: the unit walks and cover lies between -1 and 2 in.
 ## Returns {"at": {member: [end of each model, inches]}, "marks": {member: end noted for him, inches}, "rows": who is on record as placed, ...}.
 func _run_joined(rules: Dictionary, plan: Vector2, opts := {}) -> Dictionary:
 	var epoch := AiActRecorder.rules_epoch
@@ -196,11 +196,13 @@ func _run_joined(rules: Dictionary, plan: Vector2, opts := {}) -> Dictionary:
 		made[row[0]] = u
 	var squad: GameUnit = made.Squad
 	EquipmentDistributor.attach_hero_to_unit(made.Captain, squad)
-	if opts.get("fallen", false):
+	if opts.get("fallen", false):   # then the Captain acts himself
 		for m: ModelInstance in squad.models:
 			m.wounds_current = 0
 			m.is_alive = false
+		squad = made.Captain
 	var sc: SoloController = _main.solo_controller
+	sc._core_header_done = false   # the core hears the epoch with the header
 	var terrain: Callable = sc.terrain_type_at
 	sc._peeked_unit = squad
 	if plan != Vector2.INF:
@@ -209,7 +211,7 @@ func _run_joined(rules: Dictionary, plan: Vector2, opts := {}) -> Dictionary:
 			"action": {"kind": CORE_REPOSITION_KIND, "unit": squad.unit_id, "dest": Vector3(plan.x, 0.0, plan.y) * IN2M}}
 	else:
 		sc.terrain_type_at = func(p: Vector3) -> int:
-			return TerrainRules.TerrainType.RUINS if p.x >= -6.0 * IN2M and p.x <= 0.0 else TerrainRules.TerrainType.NONE
+			return TerrainRules.TerrainType.RUINS if p.x >= -1.0 * IN2M and p.x <= 2.0 * IN2M else TerrainRules.TerrainType.NONE
 	var dump := ProjectSettings.globalize_path(DUMP)
 	DirAccess.make_dir_recursive_absolute(dump)
 	AiActRecorder.close()
@@ -237,7 +239,7 @@ func _run_joined(rules: Dictionary, plan: Vector2, opts := {}) -> Dictionary:
 		var row: Dictionary = JSON.parse_string(line)
 		if row.get("tag") == "placed":
 			assert_int(int(row.act)).is_equal(sc.move_act_seq())
-			out.rows.append("Squad" if row.unit == squad.unit_id else "Captain" if row.unit == made.Captain.unit_id else "?")
+			out.rows.append("Squad" if row.unit == made.Squad.unit_id else "Captain" if row.unit == made.Captain.unit_id else "?")
 	DirAccess.remove_absolute(dump.path_join("acts.jsonl"))
 	sc.terrain_type_at = terrain
 	sc._peeked_unit = null
@@ -273,13 +275,13 @@ func test_a_joined_unit_sets_down_marks_and_records_who_has_the_rule() -> void:
 		assert_array(got.rows).override_failure_message(tag).is_equal(row[6])
 
 
-## The Squad has fallen: the Captain is the unit. He lands, the unit keeps the mark, and he is the one on record.
-func test_the_captain_of_a_fallen_squad_lands_and_is_on_record() -> void:
+## The Squad has fallen: the Captain acts as a unit of his own, with his own mark. A record names members only where somebody could stay.
+func test_the_captain_of_a_fallen_squad_lands_as_a_unit_of_his_own() -> void:
 	var got := await _run_joined({"Captain": "Ethereal"}, Vector2(-5, -1.2), {"fallen": true})
 	assert_array(got.runs).override_failure_message(str(got.lines)).is_equal([1, 0, 0])
 	_stands(got.at.Captain, [Vector2(-5, -1.2)], str(got.lines))
-	assert_array(got.rows).is_equal(["Captain"])
-	assert_array(got.marks.keys()).is_equal(["Squad"])
+	assert_array(got.rows).is_empty()
+	assert_array(got.marks.keys()).is_equal(["Captain"])
 	_stands(got.marks.values(), [Vector2(-5, -1.2)], "mark")
 
 
@@ -296,8 +298,8 @@ func test_a_refused_spot_costs_a_joined_unit_neither_its_activation_nor_a_mark()
 
 ## No spot leaves the unit together and better off: it walks where it walks without the rule.
 func test_without_a_spot_the_joined_unit_walks_as_without_the_rule() -> void:
-	var plain := await _run_joined({}, Vector2.INF)
-	var got := await _run_joined({"Captain": "Ethereal"}, Vector2.INF)
+	var plain := await _run_joined({}, Vector2.INF, {"foe": 16.0})
+	var got := await _run_joined({"Captain": "Ethereal"}, Vector2.INF, {"foe": 16.0})
 	assert_array(got.runs).override_failure_message(str(got.lines)).is_equal([1, 0, 0])
 	assert_bool(got.at.Squad[0].x > -9.0).override_failure_message("fixture: the unit did not walk: %s" % [got.at]).is_true()
 	assert_bool(got.lines.any(func(l: String) -> bool: return l.contains("Ethereal"))).override_failure_message("the rule was not asked: %s" % [got.lines]).is_true()
