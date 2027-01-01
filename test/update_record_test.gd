@@ -37,6 +37,9 @@ func test_every_try_has_a_number_of_its_own() -> void:
 	_record.close()
 	_record.begin("1.0", PLACES)
 	assert_str(_record.id).is_not_equal(first)
+	# Who knows only the first number changes nothing.
+	assert_bool(UpdateRecord.new(HOME, first).change(UpdateRecord.STARTED)).is_false()
+	assert_str(_record.state()).is_equal(UpdateRecord.OPEN)
 
 
 func test_of_two_games_only_one_decides(first: String, second: String, test_parameters := [["started", "back"], ["back", "started"]]) -> void:
@@ -47,6 +50,21 @@ func test_of_two_games_only_one_decides(first: String, second: String, test_para
 	assert_str(_record.state()).is_equal(first)
 	assert_str(other.state()).is_equal(first)
 	assert_dict(_record.read().places).is_equal(PLACES)
+
+
+# A try that nobody could decide is out of the way of the next one, and still known.
+func test_a_try_put_aside_does_not_count_as_open() -> void:
+	_record.begin("1.0", PLACES)
+	var aside := _record.id
+	assert_bool(_record.change(UpdateRecord.STARTED)).is_true()
+	assert_bool(_record.change(UpdateRecord.KEPT, UpdateRecord.STARTED)).is_true()
+	var next := UpdateRecord.new(HOME)
+	assert_str(next.id).is_empty()
+	assert_array(next.numbers(true)).is_equal([aside])
+	next.begin("1.0", PLACES)
+	assert_str(UpdateRecord.new(HOME).id).is_equal(next.id)
+	assert_array(next.numbers(true)).is_equal([aside])
+	assert_dict(UpdateRecord.new(HOME, aside).read().places).is_equal(PLACES)
 
 
 func test_a_record_that_cannot_be_read_names_nothing(text: String, test_parameters := [[""], ["{"], ["[1]"], ["{}"]]) -> void:
@@ -78,8 +96,9 @@ func test_the_lock_is_open_to_this_computer_only() -> void:
 
 
 func _close_all() -> void:
-	for left in 9:
-		UpdateRecord.new(HOME).close()
+	for aside: bool in [false, true]:
+		for number: String in UpdateRecord.new(HOME).numbers(aside):
+			UpdateRecord.new(HOME, number).close()
 
 
 func _free_port() -> int:

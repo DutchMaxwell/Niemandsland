@@ -223,15 +223,23 @@ static func place_of(exe: String) -> String:
 
 
 ## Once in a game's life, when its menu is there: looks at what an earlier update has left, unless the copy that installs it is still there.
-static func menu_is_there(exe: String, version: String) -> void:
+## False: this game has to end, because its files were a mix of two versions and the whole old one has just been started.
+static func menu_is_there(exe: String, version: String) -> bool:
 	if _menu_was_there:
-		return
+		return true
 	_menu_was_there = true
 	var record := UpdateRecord.new(place_of(exe))
 	if record.state().is_empty() or not UpdateRecord.take_lock():   # without an update no port is opened
-		return
-	InstallSwap.new(record).look(version)
+		return true
+	var again := InstallSwap.new(record).look(version)
 	UpdateRecord.free_lock()
+	var command := _command(exe, [])
+	return not again or OS.create_process(command[0], command[1]) <= 0
+
+
+## How a game is started: on a Mac by the system. Without `-n` that would only bring a running one to the front.
+static func _command(exe: String, arguments: Array) -> Array:
+	return [exe, arguments] if place_of(exe) == exe else ["/usr/bin/open", ["-n", place_of(exe), "--args"] + arguments]
 
 
 # ===== Helpers =====
