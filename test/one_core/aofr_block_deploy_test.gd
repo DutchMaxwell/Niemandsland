@@ -5,6 +5,7 @@ extends GdUnitTestSuite
 ## Real: the main scene, SoloController's deployment queue, NmlCore.deploy_place and arrive_one, the tray.
 ## Constructed: the unit and its zone.
 
+const RedeployFacade := preload("res://test/support/redeploy_facade.gd")
 const E2EBoot := preload("res://test/e2e/e2e_boot.gd")
 const ParityTable := preload("res://test/parity/parity_table.gd")
 const ArrivalFacade := preload("res://test/support/arrival_facade.gd")
@@ -167,7 +168,7 @@ func _two_turns(shapes: Array) -> Array:
 	var other := _regiment(5, "Other", Vector2i(25, 25))
 	other.tray.global_transform = Transform3D(Basis(Vector3.UP, PI), Vector3(0.0, other.tray.global_position.y, 0.345))
 	solo._deploy_zone_of[other.game_unit] = Rect2(Vector2(-0.9144, 0.10), Vector2(1.8288, 0.5096))
-	assert_bool(_main._redeploy_setup.refuses_start(_main, -1)).is_false()
+	assert_bool(RedeployFacade.refuses_start(_main, -1)).is_false()
 	return solo.decision_log.filter(func(r: Dictionary) -> bool: return str(r.get("unit", "")) == "Mover") \
 		.map(func(r: Dictionary) -> String: return str(r.get("chosen", "")).get_slice(" ", 0))
 
@@ -192,7 +193,7 @@ func _asked_after_the_computer_passed() -> void:
 	var mine := ParityTable._make_unit(_main, {"player": 1, "name": "Guards", "models": 1, "x_in": 0.0, "z_step_in": 1.0,
 		"quality": 4, "defense": 4, "tough": 1, "game_system": "aofr", "faction_folder": REDEPLOY_FACTION, "rules": ["Re-Deployment"]}, {})
 	mine.models[0].node.global_position = Vector3(0.0, 0.0, -0.45)
-	assert_bool(_main._redeploy_setup.refuses_start(_main, -1)).is_true()
+	assert_bool(RedeployFacade.refuses_start(_main, -1)).is_true()
 
 
 ## How often the exported battle log says that a block stays.
@@ -218,7 +219,7 @@ func test_two_computer_seats_say_each_stay_once(timeout := 120000) -> void:
 	solo._deploy_zone_of[first.game_unit] = Rect2(Vector2(-0.9144, -0.6096), FAR_ZONE.size)
 	for reg in [first, second]:
 		solo._deploy_zone_shapes_of[reg.game_unit] = [[[30, 20], [31, 20], [31, 21]]]
-	assert_bool(_main._redeploy_setup.refuses_start(_main, -1)).is_false()
+	assert_bool(RedeployFacade.refuses_start(_main, -1)).is_false()
 	assert_int(_stay_lines()).is_equal(2)
 
 

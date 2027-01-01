@@ -103,7 +103,8 @@ func _pick_the_side(winner_is_ai: bool, mission := "") -> void:
 	if not mission.is_empty():
 		SoloController.mission_roles = {"attacker": 2, "defender": 1} if winner_is_ai else {"attacker": 1, "defender": 2}
 		roll.arm_mission(mission)
-	Sides.fsm(_main).merge({"phase": "side", "winner_is_ai": winner_is_ai}, true)
+	# a fixed seed: Start Deployment takes it from the clock, and the computer's placement must not meet the fixed spots
+	Sides.fsm(_main).merge({"phase": "side", "winner_is_ai": winner_is_ai, "seed": 7}, true)
 	await roll.begin_side(winner_is_ai)
 
 
