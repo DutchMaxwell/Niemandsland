@@ -74,7 +74,7 @@ func _ready() -> void:
 	_scroll = ScrollContainer.new()
 	_scroll.custom_minimum_size = Vector2(0, 220)   # log height when expanded
 	_scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	_scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	HouseStyle.scroll_down(_scroll)
 	_body.add_child(_scroll)
 	_list = VBoxContainer.new()
 	_list.add_theme_constant_override("separation", 2)

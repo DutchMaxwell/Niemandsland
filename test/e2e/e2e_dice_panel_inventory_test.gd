@@ -63,6 +63,9 @@ const GLYPHS := "−×–±✓↻·›…"
 const TODAY_W := 420.0
 const TODAY_H := 702.0
 
+## So many layout passes of the dice log within one step are no settling any more: emptying a list that rests takes three.
+const SWINGS := 300
+
 var _runner: GdUnitSceneRunner
 var _main: Node
 var _root_before: Array
@@ -416,3 +419,40 @@ func test_loading_another_table_clears_the_previous_roll() -> void:
 	await _show([4, 4, 6, 5, 2, 3])
 	assert_str(_last_log_text()).is_not_empty()
 	assert_bool(reroll.disabled).is_false()
+
+
+## The lines of the dice log wrap, and the log must come to rest whatever its lines. A load right behind a throw empties it in the frame in
+## which its newest line came. Three short lines fit the log unwrapped and not wrapped: there a bar that takes its space only while it shows
+## came and went within one frame without end, until the engine's message queue was full and the game ended. The case holds the bar fast
+## before that, so that it fails and does not end the test run.
+func test_the_dice_log_comes_to_rest_whatever_its_lines() -> void:
+	var list := _main.get_node("%DiceLogScroll") as ScrollContainer
+	var sorts := [0]
+	list.sort_children.connect(func() -> void:
+		sorts[0] += 1
+		if sorts[0] >= SWINGS:
+			list.vertical_scroll_mode = ScrollContainer.SCROLL_MODE_SHOW_ALWAYS)
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 5
+	for fill in 40:
+		var said := ""
+		for line in 3:
+			var who := "P%d" % rng.randi_range(1, 2) + "i".repeat(rng.randi_range(0, 4))
+			var faces: Array[int] = []
+			for die in rng.randi_range(1, 12):
+				faces.append(rng.randi_range(1, 6))
+			_main.roll_purpose_label.text = "%s rolls (4+)" % who
+			_main.roll_purpose_label.show()
+			RollLog.add_line(_main, who, faces, 4)
+			var head := list.get_child(0).get_child(-1).get_child(0) as Label
+			head.text = "10:00" + head.text.substr(5)   # the clock's digits are not equally wide
+			said += head.text + " | "
+			if line < 2:
+				await _runner.simulate_frames(rng.randi_range(1, 3))
+		sorts[0] = 0
+		RollLog.empty(_main)
+		await _runner.simulate_frames(2)
+		if sorts[0] >= SWINGS:
+			fail("fill %d: the dice log never comes to rest: %s" % [fill, said])
+			break
+	await E2EBoot.settle(get_tree())
