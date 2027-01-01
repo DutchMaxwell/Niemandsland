@@ -689,3 +689,128 @@ func test_a_lone_heros_hand_off_survives_a_load() -> void:
 	await t.runner.simulate_frames(4)
 	assert_bool(await t.start(_loaded("Third"))).override_failure_message("another unit of the side: %s" % [t.lines]).is_false()
 	assert_bool(await t.start(_loaded("Captain"))).override_failure_message("nobody may act: %s" % [t.lines]).is_true()
+
+
+## Alone against the computer: its four units stand far off, the player has Leader, Scout, Third and Fourth.
+func _against_the_computer() -> void:
+	t = await SkirmishTable.boot(self, "S")
+	SoloHarness.instant(t.main, false)
+	for i in 4:
+		t.unit("gff", 2, "Foe%d" % i, 1, 12, 20.0, 9.0 * i - 14.0)
+	bearer = t.unit("gff", 1, "Leader", 1, 1, -20, 0, {}, ["Coordinate"])
+	bearer.unit_properties["faction_folder"] = "human_defense_force"
+	friend = t.unit("gff", 1, "Scout", 1, 1, -16, 0)
+	other = t.unit("gff", 1, "Third", 1, 1, -20, 8)
+	t.unit("gff", 1, "Fourth", 1, 1, -20, -8)
+	await t.prepare_pick(friend)
+
+
+func _foes_done() -> int:
+	return t.main.opr_army_manager.get_all_game_units().filter(func(u: GameUnit) -> bool:
+		return u.get_name().begins_with("Foe") and u.is_activated).size()
+
+
+func _until(ready: Callable, limit_ms := 20000) -> bool:
+	var end := Time.get_ticks_msec() + limit_ms
+	while not ready.call() and Time.get_ticks_msec() < end:
+		await get_tree().process_frame
+	return ready.call()
+
+
+func _key(code: Key) -> void:
+	var key := InputEventKey.new()
+	key.keycode = code
+	key.pressed = true
+	t.main.get_viewport().push_input(key)
+
+
+func _ends(unit: GameUnit) -> void:
+	assert_bool(await t.start(unit)).override_failure_message("fixture: %s cannot start: %s" % [unit.get_name(), t.lines]).is_true()
+	(func() -> void: await t.end(unit)).call()
+	await t.runner.simulate_frames(3)
+
+
+## Leader ends, and the player is asked who goes next; with `picked` they have named Scout.
+func _hands_on(picked: bool) -> void:
+	await _ends(bearer)
+	assert_object(SoloHarness.targeting_unit(t.main)).override_failure_message("fixture: no offer: %s" % [t.lines]).is_same(bearer)
+	if picked:
+		assert_bool(await SoloHarness.click_target(t.main, friend)).is_true()
+
+
+## The player's units end while the computer plays: a reply is owed, and Leader hands on. No further unit of the computer starts before the
+## choice and before the chosen unit has acted, nor does the round end. Afterwards it plays what it owes, no more. `by_key`: F11 plays its
+## whole side; `answer`: the hand-off is named at once, or only after the computer has stopped, or the player says no.
+func test_the_computer_starts_no_unit_under_a_hand_off(by_key: bool, answer: String, owed: int, test_parameters := [
+		[false, "named", 2], [false, "named later", 2], [false, "no", 2], [true, "named", 1], [true, "no", 1]]) -> void:
+	await _against_the_computer()
+	var met := [false]
+	t.main.solo_activation_done = func(_unit: Variant) -> void:   # the computer's loop waits for this between two units
+		if met[0]:
+			return
+		met[0] = true
+		if not by_key:
+			await _ends(other)
+		await _hands_on(answer == "named")
+	if by_key:
+		_key(KEY_F11)
+	else:
+		_ends(_loaded("Fourth"))
+	assert_bool(await _until(func() -> bool: return bearer.is_activated)).override_failure_message("fixture: %s" % [t.lines]).is_true()
+	await get_tree().create_timer(3.0).timeout
+	assert_int(_foes_done()).override_failure_message("a unit of the computer in between:\n" + "\n".join(t.lines)).is_equal(1)
+	if answer == "no":
+		_key(KEY_ESCAPE)
+	else:
+		if answer == "named later":
+			assert_bool(await SoloHarness.click_target(t.main, friend)).is_true()
+			await get_tree().create_timer(3.0).timeout
+			assert_int(_foes_done()).override_failure_message("before the named unit:\n" + "\n".join(t.lines)).is_equal(1)
+		assert_int(t.main.opr_army_manager.current_round).is_equal(1)
+		await _ends(friend)
+	assert_bool(await _until(func() -> bool: return _foes_done() == 1 + owed)).override_failure_message("the computer stops:\n" + "\n".join(t.lines)).is_true()
+	await get_tree().create_timer(2.0).timeout
+	assert_int(_foes_done()).override_failure_message("more than it owes:\n" + "\n".join(t.lines)).is_equal(1 + owed)
+
+
+## Against the computer as at a table of two people: the named unit goes next and no other. The refusal says so and names the two ways out:
+## Leader's "Undo activation" and the round button. Both free the others, and so does the end of the named unit.
+func test_the_named_unit_goes_first_against_the_computer_too(way: String, test_parameters := [["its end"], ["undo"], ["round"]]) -> void:
+	await _against_the_computer()
+	await _hands_on(true)
+	assert_bool(await t.start(other)).override_failure_message("a third unit: %s" % [t.lines]).is_false()
+	assert_int(t.count("Coordinate: Scout activates next (or \"Undo activation\" on Leader, or end the round)")).is_equal(1)
+	assert_array(RadialMenu.create_model_menu(bearer.models[0]).map(func(i: Variant) -> String: return i.label)).contains(["Undo activation"])
+	assert_bool(friend.was_activated_via_coordinate()).is_true()
+	assert_int(_foes_done()).is_zero()
+	if way == "undo":
+		t.main.radial_menu_controller.card_toggle_activation(bearer)
+	elif way == "round":
+		assert_bool(await t.confirm_next_round()).override_failure_message("no round button: %s" % [t.lines]).is_true()
+		assert_bool(await _until(func() -> bool: return t.main.opr_army_manager.current_round == 2)).override_failure_message("the round stays: %s" % [t.lines]).is_true()
+		await _until(func() -> bool: return _foes_done() == 1, 4000)   # the computer may open the new round
+	else:
+		await _ends(friend)
+		assert_bool(await _until(func() -> bool: return _foes_done() == 1)).override_failure_message("no reply: %s" % [t.lines]).is_true()
+	assert_bool(await t.start(other)).override_failure_message("nobody may act: %s" % [t.lines]).is_true()
+	assert_int(t.count("Coordinate: the hand-off to")).is_zero()
+
+
+## F11 plays the computer's whole side: not between the question or the hand-off and the unit that goes next, and the player reads why.
+func test_f11_waits_for_the_hand_off(picked: bool, says: String, test_parameters := [
+		[false, "Coordinate: choose a friendly unit or decline first"], [true, "Coordinate: Scout activates next (or \"Undo activation\" on Leader, or end the round)"]]) -> void:
+	await _against_the_computer()
+	await _hands_on(picked)
+	_key(KEY_F11)
+	await t.runner.simulate_frames(10)
+	assert_bool(t.toast_shows(says)).override_failure_message("nothing says why: %s" % t.toast_text()).is_true()
+	await get_tree().create_timer(2.0).timeout
+	assert_int(_foes_done()).override_failure_message("the computer's side began:\n" + "\n".join(t.lines)).is_zero()
+	if picked:
+		await _ends(friend)
+	else:
+		_key(KEY_ESCAPE)
+	assert_bool(await _until(func() -> bool: return _foes_done() == 1)).override_failure_message("no reply: %s" % [t.lines]).is_true()
+	await get_tree().create_timer(1.0).timeout
+	_key(KEY_F11)
+	assert_bool(await _until(func() -> bool: return _foes_done() == 4)).override_failure_message("F11 is dead: %s" % [t.lines]).is_true()

@@ -1261,6 +1261,9 @@ func _run_solo_ai_turn() -> void:
 	# may still be standing on its tray.
 	if _deployment_gate_refuses_start():
 		return
+	if _coordinate_first() != "":
+		_solo_show_toast(_coordinate_first())
+		return
 	_solo_ensure_playing_phase()
 	if opr_army_manager == null or movement_range_controller == null:
 		push_warning("[Solo/AI] not ready — import armies first")
@@ -1281,7 +1284,7 @@ func _run_solo_ai_turn() -> void:
 	if not _solo_batch:
 		await get_tree().process_frame
 	var moved := 0
-	while not _solo_leaving:
+	while not _solo_leaving and _coordinate_first() == "":
 		var unit: GameUnit = await _solo_activate_one_ai()
 		_solo_flush_dev()
 		if unit == null:
@@ -1998,14 +2001,23 @@ func _cancel_table_coordinate(undone: GameUnit = null, otherwise := "round ended
 func _coordinate_blocks(unit: GameUnit) -> bool:
 	if unit == null:
 		return false
-	if _solo_target_mode.has("coordinate"):   # against the computer too: its reply comes after the choice
-		hotseat_log_refusal("Coordinate: choose a friendly unit or decline first")
-		return true
-	if _solo_engine_automatic() and _solo_coordinate_hold_active() and _solo_coordinate_hold_id != CoreActivation.acting(unit).get_instance_id():
-		var receiver := instance_from_id(_solo_coordinate_hold_id) as GameUnit
-		hotseat_log_refusal("Coordinate: %s activates next" % receiver.get_name())
-		return true
-	return false
+	var first := _coordinate_first()
+	if first == "" or not _solo_target_mode.has("coordinate") and (_solo_coordinate_hold_id == CoreActivation.acting(unit).get_instance_id() \
+			or _online_ai_room()):   # there the host judges the named unit: its player may have left
+		return false
+	hotseat_log_refusal(first)
+	return true
+
+
+## What comes before anything else that acts, the computer too: the player says who goes next, or that unit acts. "" = nothing.
+func _coordinate_first() -> String:
+	if _solo_target_mode.has("coordinate"):
+		return "Coordinate: choose a friendly unit or decline first"
+	if not _solo_coordinate_hold_active():
+		return ""
+	var bearer := instance_from_id(_table_coordinate_bearer_id) as GameUnit   # nobody: an older file does not say who handed on
+	return "Coordinate: %s activates next (or %send the round)" % [(instance_from_id(_solo_coordinate_hold_id) as GameUnit).get_name(),
+			"\"Undo activation\" on %s, or " % bearer.get_name() if bearer != null else ""]
 
 
 ## A guest sends one decision instead of a separate activation that would advance the turn.
@@ -2482,7 +2494,7 @@ func _solo_pump(restart: GameUnit = null) -> void:
 	# Coordinate: the receiver activates IMMEDIATELY — the AI's owed reply waits behind it. The
 	# hold releases itself the moment the receiver has acted (or died / left the table), so an
 	# abandoned hand-off can never strand the alternation.
-	if _solo_coordinate_hold_active() or _solo_target_mode.has("coordinate"):   # its pick or its no comes back here
+	if _coordinate_first() != "":   # its pick, its no or its receiver's End comes back here
 		return
 	# #196 belt-and-braces at the ONE place AI turns run: a controller whose ai_slot a
 	# human peer occupies (survivor of a solo session that rolled into hosting) never acts.
@@ -2508,6 +2520,8 @@ func _solo_pump(restart: GameUnit = null) -> void:
 		_solo_flush_dev()
 	var tail_count := 0
 	while not _solo_game_finished and table == _table_generation and not _solo_leaving:
+		if _coordinate_first() != "":   # a player's unit ended while the computer played
+			break
 		var step := _solo_next_step()
 		if step == SoloController.AltStep.REPLY:
 			# Delayed Action (Pass Turn): the AI may answer a human turn with a PASS instead of an
