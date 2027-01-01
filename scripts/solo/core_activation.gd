@@ -2372,7 +2372,7 @@ static func cast_ended(main, unit: GameUnit, cast: Dictionary, spell_name := "")
 		return true
 	if cast.is_empty():
 		return false
-	var closed := not is_same(cast.get("began"), _sessions.get(unit.unit_id))
+	var closed := not cast.has("began") or not is_same(cast.get("began"), _sessions.get(unit.unit_id))
 	if not bool(cast.get("ended", false)) and not closed:
 		return false
 	cast["ended"] = true
@@ -5522,17 +5522,19 @@ static func drag_models(gu: GameUnit) -> Array[ModelInstance]:
 ## GF v3.6.1 p.2, Caster: cast before attacking. The cast owns this session from the
 ## boost choice through the roll and effect, until human_cast replaces its board handle.
 static func set_cast_pending(unit: GameUnit, pending: bool, cast: Dictionary = {}) -> Dictionary:
-	if not _sessions.has(unit.unit_id):
-		return {}
-	if pending:
+	if pending and _sessions.has(unit.unit_id):
 		_cast_flag_seq += 1
 		var made := {"token": _cast_flag_seq, "began": _sessions[unit.unit_id], "ended": false, "said": false, "resolved": false}
 		_cut_said.erase(unit.get_instance_id())   # a line about an earlier cut does not keep this cast's own line quiet
 		_sessions[unit.unit_id]["casting"] = made
 		return made
+	cast.erase("began")
+	if not _sessions.has(unit.unit_id):
+		return {}
 	if not cast.is_empty() and not is_same(_sessions[unit.unit_id].get("casting"), cast):
 		return {}   # the flag now belongs to a newer cast of the same unit id: leave it
-	_sessions[unit.unit_id]["casting"] = {}
+	if _sessions[unit.unit_id].get("casting", false) is Dictionary: _sessions[unit.unit_id]["casting"].erase("began")
+	_sessions[unit.unit_id].erase("casting")
 	return cast
 
 
@@ -5588,6 +5590,8 @@ static func close_session(main, unit_id: String, over := true) -> void:
 	if not _sessions[unit_id].get("start_trays", []).is_empty() and main != null and main.undo_manager != null:
 		main.undo_manager.expire_move_takebacks(unit_id)
 	_free_fall_ring(_sessions[unit_id])
+	if _sessions[unit_id].get("casting", false) is Dictionary: _sessions[unit_id]["casting"].erase("began")
+	_sessions[unit_id].erase("casting")
 	_sessions.erase(unit_id)
 	_ending.erase(unit_id)
 	end_cast_token()
@@ -9886,9 +9890,10 @@ static func _step_effect(main, unit: GameUnit, is_dangerous: bool, core_opts: Di
 	var start_models: Array = _start_models(main) if session.is_empty() \
 		else (session["start_models"] as Array).filter(func(e: Dictionary) -> bool: return (e["model"] as ModelInstance).is_alive)   # its board holds the start
 	var landed := {}; var supplied: Array = []; var choice := ""; var printed := 0; var r: Dictionary = {}; var table_no := _tables
+	var cast_left: Variant = session.get("casting", {})
 	for _step in 10:
 		if _tables != table_no:
-			_say_cut(main, unit, session.get("casting", {}))
+			_say_cut(main, unit, cast_left)
 			if session.is_empty(): core.release(h)
 			return {}
 		r = core.step_dangerous(h, unit.unit_id, core_opts, supplied, choice) if is_dangerous else core.step_wound_morale(h, unit.unit_id, core_opts, supplied)
