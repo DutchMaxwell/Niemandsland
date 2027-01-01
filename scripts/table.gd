@@ -22,6 +22,7 @@ signal ground_lift_changed(lift_m: float)
 var _default_texture: Texture2D = null
 var _battlemap_biome := ""    # the biome whose battlemap is on the table ("" = the fallback surface)
 var _battlemap_loading := ""  # the biome whose battlemap is being fetched right now
+var _settled := false         # what the chosen biome gets is on the table: its battlemap, or the bundled surface for good
 var _battlemap_jobs: Array[Dictionary] = []  # battlemap image work on the worker pool (see _start_battlemap_job)
 ## The battlemap of the last table, by its cached file: the next table on the same ground (a new game, a load) wears it
 ## without the ~2.3 s of image work. One is kept (about 60 MB); a table that stands shares it.
@@ -233,9 +234,13 @@ func get_biomes() -> Array:
 ## The bundled fallback stays visible while the download and the image work run / if the
 ## biome is unavailable (e.g. before the first R2 publish).
 func _apply_biome(biome_name: String) -> void:
+	_settled = false
+	if _battlemap_biome != "" and _battlemap_biome != biome_name:   # not the last ground's map: none may come for this one
+		_battlemap_biome = ""
+		_load_fallback_texture()
 	mesh_instance.material_override = _build_ground_material()  # show fallback immediately
 	if not is_instance_valid(_biome_library):
-		battlemap_settled.emit(biome_name, false)
+		_settle(false)
 		return
 	_battlemap_loading = biome_name
 	var path: String = await _biome_library.ensure_biome(biome_name)
@@ -243,9 +248,19 @@ func _apply_biome(biome_name: String) -> void:
 		if _battlemap_loading == biome_name:
 			_battlemap_loading = ""
 		if biome == biome_name:
-			battlemap_settled.emit(biome_name, false)   # not available: the bundled surface stays
+			_settle(false)   # not available: the bundled surface stays
 		return  # selection changed during the download / not available yet — keep the current surface
 	_start_battlemap_job(biome_name, path)
+
+
+func _settle(applied: bool) -> void:
+	_settled = true
+	battlemap_settled.emit(biome, applied)
+
+
+## Whether the ground of the biome chosen now is final: its battlemap is worn, or none will come.
+func ground_settled() -> bool:
+	return _settled
 
 
 ## The image work of a delivered battlemap (decode + scale + convert + mipmaps) took ~2.3 s in ONE
@@ -280,12 +295,12 @@ func _collect_battlemaps(wait: bool) -> void:
 		if biome != job.biome:
 			continue  # selection changed meanwhile (stale)
 		if job.map == null:
-			battlemap_settled.emit(job.biome, false)   # the file was unreadable
+			_settle(false)   # the file was unreadable
 			continue
 		_default_texture = job.map
 		_battlemap_biome = job.biome
 		mesh_instance.material_override = _build_ground_material()
-		battlemap_settled.emit(job.biome, true)
+		_settle(true)
 	set_process(not _battlemap_jobs.is_empty())
 
 

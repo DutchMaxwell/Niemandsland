@@ -138,6 +138,8 @@ func _arrived() -> void:
 
 ## Marks `stage` done; the overlay names the next one. Every stage done reveals the table.
 func tick(stage: String) -> void:
+	if not _table.ground_settled():  # asked each time: the save or the host may have chosen another ground since
+		done.erase("Battlemap")
 	if _revealed or done.has(stage):
 		return
 	done.append(stage)

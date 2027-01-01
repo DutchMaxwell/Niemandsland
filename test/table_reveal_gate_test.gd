@@ -11,6 +11,13 @@ class StubTable:
 	signal table_resized(size_feet: Vector2)
 	signal battlemap_settled(biome_name: String, applied: bool)
 	var biome := "urban_ruins"
+	var settled := ""
+
+	func _init() -> void:
+		battlemap_settled.connect(func(of: String, _applied: bool) -> void: settled = of)
+
+	func ground_settled() -> bool:
+		return settled == biome
 
 
 class StubSaves:
@@ -33,7 +40,7 @@ class StubArmies:
 
 class StubMain:
 	extends Node
-	var table := StubTable.new()
+	var table: Node = StubTable.new()
 	var save_manager := StubSaves.new()
 	var opr_army_manager := StubArmies.new()
 	var toasts: Array[String] = []
@@ -53,6 +60,7 @@ class StubMain:
 var _main: StubMain
 var _reveals: Array = []
 var _stages: Array = []
+var _pictures: Array[String] = []
 
 
 func before_test() -> void:
@@ -66,6 +74,9 @@ func before_test() -> void:
 
 func after_test() -> void:
 	_main.queue_free()
+	for path: String in _pictures:
+		DirAccess.remove_absolute(ProjectSettings.globalize_path(path))
+	_pictures.clear()
 
 
 func _start(mode: String) -> Node:
@@ -110,6 +121,110 @@ func test_a_load_waits_for_the_save_and_its_models() -> void:
 	assert_str(str(_stages.back())).is_equal("Miniatures")
 	_main.opr_army_manager.model_library.caching_finished.emit()
 	assert_array(_reveals).is_equal([false])
+
+
+## The ground the table starts with is settled at once when the last table wore it. The save or the host names another one a moment later:
+## the table stays covered until that one is settled too, and what is seen then is never the last table's ground.
+func test_the_ground_of_the_save_or_the_host_is_waited_for(
+	mode: String,
+	comes: bool,
+	test_parameters := [["load", true], ["join", true], ["load", false], ["join", false]]
+) -> void:
+	var files := {
+		"temperate_grassland": _picture(Color.GREEN), "arid_desert": _picture(Color.YELLOW)
+	}
+	var last := _real_table(files)
+	add_child(last)
+	last.set_biome("temperate_grassland")
+	assert_bool(await _until(last.ground_settled)).is_true()
+	last.free()
+
+	_main.table.free()
+	_main.table = _real_table(files)
+	_main.add_child(_main.table)
+	if _start(mode) == null:
+		return
+	_main.table.set_biome("temperate_grassland")
+	await get_tree().process_frame
+	await get_tree().process_frame
+	assert_bool(_main.table.ground_settled()).is_true()
+	var library: HeldLibrary = _main.table._biome_library
+	library.held = true
+	_main.table.set_biome("arid_desert")
+	if mode == "load":
+		_main.save_manager.load_completed.emit(0)
+	else:
+		_main.save_manager._restore_unlocked.emit()
+	await get_tree().create_timer(0.5).timeout
+	assert_array(_reveals).override_failure_message("open on the last table's ground").is_empty()
+	assert_str(str(_stages.back())).is_equal("Battlemap")
+	if not comes:
+		files.erase("arid_desert")
+	library.arrived.emit()
+	assert_bool(await _until(func() -> bool: return not _reveals.is_empty())).is_true()
+	assert_array(_reveals).is_equal([false])
+	var worn := (
+		(_main.table.mesh_instance.material_override as ShaderMaterial).get_shader_parameter(
+			"albedo_tex"
+		)
+		as Texture2D
+	)
+	if comes:
+		assert_that(worn.get_image().get_pixel(4, 4)).is_equal(Color.YELLOW)
+	else:
+		assert_str(worn.resource_path).is_equal(_main.table.default_texture_path)
+
+
+## The battlemaps of `files`; while `held`, a delivery waits for `arrived`.
+class HeldLibrary:
+	extends BiomeLibrary
+	signal arrived
+	var files := {}
+	var held := false
+
+	func ensure_biome(biome_key: String) -> String:
+		if held:
+			await arrived
+		return str(files.get(biome_key, ""))
+
+
+## The real table without its _ready: no library of its own, no download.
+class RealTable:
+	extends "res://scripts/table.gd"
+
+	func _ready() -> void:
+		pass
+
+
+func _real_table(files: Dictionary) -> Node:
+	var table := RealTable.new()
+	var mesh := MeshInstance3D.new()
+	mesh.name = "TableMesh"
+	table.add_child(mesh)
+	var collision := CollisionShape3D.new()
+	collision.name = "TableCollision"
+	table.add_child(collision)
+	var library := HeldLibrary.new()
+	library.files = files
+	table._biome_library = library
+	table.add_child(library)
+	return table
+
+
+func _picture(colour: Color) -> String:
+	var path := "user://table_reveal_%s_%d.png" % [colour.to_html(), Time.get_ticks_usec()]
+	var img := Image.create(8, 8, false, Image.FORMAT_RGBA8)
+	img.fill(colour)
+	img.save_png(path)
+	_pictures.append(path)
+	return path
+
+
+func _until(ready: Callable) -> bool:
+	var end := Time.get_ticks_msec() + 10000
+	while not ready.call() and Time.get_ticks_msec() < end:
+		await get_tree().process_frame
+	return ready.call()
 
 
 func test_a_join_waits_for_the_host_and_names_that_wait() -> void:

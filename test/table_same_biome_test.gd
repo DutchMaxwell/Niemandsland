@@ -191,3 +191,20 @@ func test_another_ground_gets_its_own_map() -> void:
 	await _until_told(heard, 4)
 	assert_that(_ground(next)).is_equal(Color.BLUE)
 	_gone(snow)
+
+
+## A ground whose battlemap does not come shows the bundled surface, while it is waited for and afterwards: never the last ground's map.
+func test_a_ground_without_a_map_wears_the_bundled_surface() -> void:
+	var path := _delivered("worn", Color.RED)
+	var heard: Array = []
+	var table := _standing(path, heard)
+	table.set_biome("arid_desert")
+	await _until_told(heard, 1)
+	assert_that(_ground(table)).is_equal(Color.RED)
+	table._biome_library.path = ""
+	table.set_biome("frozen_tundra")
+	await _until_told(heard, 2)
+	_gone(path)
+	assert_array(heard).is_equal([["arid_desert", true], ["frozen_tundra", false]])
+	var worn: Texture2D = (table.mesh_instance.material_override as ShaderMaterial).get_shader_parameter("albedo_tex")
+	assert_str(worn.resource_path).is_equal(table.default_texture_path)
