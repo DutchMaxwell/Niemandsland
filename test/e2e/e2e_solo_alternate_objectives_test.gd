@@ -7,6 +7,8 @@ extends GdUnitTestSuite
 
 const E2EBoot := preload("res://test/e2e/e2e_boot.gd")
 const RollOffFacade := preload("res://test/support/roll_off_facade.gd")
+const ArmyImportFlow := preload("res://test/support/army_import_flow.gd")
+const SAVE := "user://e2e_solo_alternate_objectives.nml"
 const RULE := "Solo & Co-op: Objectives Set Up"
 ## The pending epoch of the procedure (acts.rs `EPOCH_187_SOLO_OBJECTIVE_SQUARES`).
 const SOLO_SQUARES_EPOCH := 187
@@ -36,6 +38,8 @@ func before_test() -> void:
 func after_test() -> void:
 	AiActRecorder.rules_epoch = _epoch_before
 	SoloController.mission_reset("end", {})  # statics: never leak this mission into the next suite
+	if FileAccess.file_exists(SAVE):
+		DirAccess.remove_absolute(ProjectSettings.globalize_path(SAVE))
 	if _main != null:
 		_main.solo_controller = null
 	E2EBoot.free_stray_root_nodes(get_tree(), _root_before)
@@ -95,3 +99,69 @@ func test_below_the_procedure_epoch_the_layout_is_drawn_as_recorded() -> void:
 	assert_int(_main.terrain_overlay.get_objectives().size()).is_greater(0)
 	assert_array(_lines_with(RULE)) \
 		.override_failure_message("the procedure ran below its epoch").is_empty()
+
+
+## Seat `computer` is NACHTMAHR's, on a co-op table beside two partners.
+func _seat_computer(computer: int, coop: bool) -> void:
+	_main.solo_coop_table = coop
+	_main.solo_ai_slots = {computer: true}
+	_main.solo_controller.ai_slot = computer
+
+
+## The mission laid on an empty table: [the spots, the lines that name the rule, the line of the whole layout].
+func _laid(mission_id: String, layout_seed: int) -> Array:
+	_main.battle_log.clear()
+	_main.terrain_overlay.update_objectives([])
+	_facade.arm_mission(mission_id)
+	_facade.apply_mission(layout_seed)
+	return [
+		_main.terrain_overlay.get_objectives().duplicate(),
+		_lines_with(RULE),
+		_lines_with("objectives automatically"),
+	]
+
+
+## The rules core lays the markers for two sides. On a co-op table the computer sits in seat 3: it
+## never laid one by the procedure, and the log named a partner. Now both tables get the same spots.
+func test_on_a_co_op_table_the_computer_lays_its_own_markers() -> void:
+	AiActRecorder.rules_epoch = SOLO_SQUARES_EPOCH
+	for id: String in ["pitched_battle", "capture_and_hold", "relic_hunt", "ambush"]:
+		for layout_seed: int in [LAYOUT_SEED, LAYOUT_SEED + 1, LAYOUT_SEED + 2]:
+			var at := "%s, seed %d" % [id, layout_seed]
+			_seat_computer(2, false)
+			var plain := _laid(id, layout_seed)
+			assert_bool(_main.is_coop_table()).is_false()
+			_seat_computer(3, true)
+			var coop := _laid(id, layout_seed)
+			assert_bool(_main.is_coop_table()).is_true()
+			assert_int(plain[1].size()).override_failure_message("fixture, %s" % at).is_greater(0)
+			assert_array(coop[0]).override_failure_message("%s: other spots" % at).is_equal(plain[0])
+			assert_array(coop[1]).override_failure_message("%s: %s" % [at, coop[1]]).is_equal(
+				plain[1].map(func(t: String) -> String: return t.replace("player 2", "NACHTMAHR"))
+			)
+			var first: String = "NACHTMAHR" if plain[2][0].contains("from P2") else "your side"
+			assert_str(coop[2][0]).contains("alternating from %s." % first)
+
+
+## A co-op game saved after its markers were laid: the load brings them back, and the start of the
+## deployment draws nothing over them, whatever its seed.
+func test_a_loaded_co_op_table_gets_no_new_markers() -> void:
+	AiActRecorder.rules_epoch = SOLO_SQUARES_EPOCH
+	_seat_computer(3, true)
+	var spots: Array = _laid("pitched_battle", LAYOUT_SEED)[0]
+	assert_int(spots.size()).is_greater(0)
+	assert_int(_main.save_manager.save_game(SAVE)).is_equal(OK)
+	_main.terrain_overlay.update_objectives([])
+	_main.solo_coop_table = false
+	_main.solo_ai_slots = {}
+	assert_int(await ArmyImportFlow.load_save(_main, SAVE)).is_equal(OK)
+	assert_bool(_main.is_coop_table()).override_failure_message("fixture: no co-op table").is_true()
+	_main.battle_log.clear()
+	await _facade.press_start_deployment()
+	assert_str(_facade.solo_phase()).override_failure_message("fixture: no start").is_equal("rolloff")
+	var after: Array = _main.terrain_overlay.get_objectives()
+	assert_int(after.size()).is_equal(spots.size())
+	for i in mini(after.size(), spots.size()):
+		assert_vector(after[i]).is_equal_approx(spots[i], Vector3.ONE * 0.001)
+	assert_array(_lines_with("objectives automatically")).is_empty()
+	assert_array(_lines_with(RULE)).is_empty()

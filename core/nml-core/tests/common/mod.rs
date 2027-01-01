@@ -2,6 +2,9 @@
 // Each replay binary uses only some of these helpers (the 3.5 spell pin, the no-cond-AP pin).
 #![allow(dead_code)]
 
+#[path = "../../src/tests/tmp_root.rs"]
+pub mod tmp_root;
+
 use std::sync::atomic::Ordering;
 
 /// LEGACY REPLAY ONLY — pin `nml_core::unit::LEGACY_NO_COND_AP` for this test
@@ -36,18 +39,16 @@ pub fn pin_legacy_no_cond_ap() {
 /// loader never see it (no env lookup, no loader argument). Phase R re-records the fixtures on 3.6 data and drops
 /// this pin.
 #[cfg(unix)]
-pub fn pinned_spells_root(repo: &str) -> String {
-    static ROOT: std::sync::OnceLock<String> = std::sync::OnceLock::new();
-    ROOT.get_or_init(|| build_pinned_spells_root(repo)).clone()
+pub fn pinned_spells_root(repo: &str) -> tmp_root::TempRoot {
+    build_pinned_spells_root(repo)
 }
 
 #[cfg(unix)]
-fn build_pinned_spells_root(repo: &str) -> String {
+fn build_pinned_spells_root(repo: &str) -> tmp_root::TempRoot {
     use std::os::unix::fs::symlink;
     use std::path::Path;
     let repo = Path::new(repo).canonicalize().expect("repo root");
-    let root = std::env::temp_dir().join(format!("nml_pinned_spells_root_{}", std::process::id()));
-    let _ = std::fs::remove_dir_all(&root);
+    let root = tmp_root::TempRoot::named("nml_pinned_spells_root");
     std::fs::create_dir_all(root.join("assets/solo")).expect("pinned root");
     for e in std::fs::read_dir(&repo).expect("repo entries") {
         let e = e.expect("entry");
@@ -73,5 +74,5 @@ fn build_pinned_spells_root(repo: &str) -> String {
             symlink(e.path(), target).expect("link");
         }
     }
-    root.to_string_lossy().into_owned()
+    root
 }

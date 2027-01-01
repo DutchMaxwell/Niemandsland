@@ -1188,3 +1188,519 @@ func _assert_lesson_clear(coach: TutorialCoachMark, panel: Rect2) -> void:
 		var rect := item.get_global_rect()
 		assert_bool(rect.intersects(panel)).override_failure_message("Lesson %s covers %s" % [rect, panel]).is_false()
 		assert_bool(item.get_viewport_rect().encloses(rect)).is_true()
+
+
+## ===== The controls lessons show the player the right thing =====
+
+func _click_control_wait(control: Control) -> void:
+	var vp := main.get_viewport()
+	var at := control.get_global_rect().get_center()
+	Boot.motion_canvas(vp, at)
+	await _runner.simulate_frames(1)
+	Boot.click_canvas(vp, at, true)
+	Boot.click_canvas(vp, at, false)
+	await _runner.simulate_frames(2)
+
+
+func _coach_button(director: TutorialDirector, text: String) -> Button:
+	var coach := director.get_node_or_null("TutorialCoachMark")
+	if coach == null:
+		return null
+	for node in coach.find_children("*", "Button", true, false):
+		var button := node as Button
+		if button != null and button.text == text and button.is_visible_in_tree():
+			return button
+	return null
+
+
+func _step_id(director: TutorialDirector) -> String:
+	return String(director.flow.current_step().get("id", ""))
+
+
+func test_t08_skip_lesson_with_the_import_dialog_open_closes_the_dialog_and_the_menu() -> void:
+	await _load_board()
+	var director := _new_director()
+	director.begin(null, "T-08")
+	await Boot.settle(get_tree())
+	assert_str(_step_id(director)).is_equal("menu")
+	await _click_control_wait(main.hamburger_button)
+	assert_bool(await _wait_until(func() -> bool:
+		return main.left_panel_scroll.visible and _step_id(director) == "import_open", 3000)) \
+		.override_failure_message("fixture: menu click did not reach the import step").is_true()
+	main.left_panel_scroll.ensure_control_visible(main.import_opr_btn)
+	await _runner.simulate_frames(2)
+	await _click_control_wait(main.import_opr_btn)
+	var dialog := main.opr_import_dialog as OPRImportDialog
+	assert_bool(await _wait_until(func() -> bool:
+		return dialog.visible and _step_id(director) == "import", 3000)) \
+		.override_failure_message("fixture: import click did not open the dialog and its step").is_true()
+	var skip := _coach_button(director, "SKIP LESSON")
+	assert_object(skip).override_failure_message("fixture: no SKIP LESSON button").is_not_null()
+	if skip == null:
+		return
+	await _click_control_wait(skip)
+	await _wait_until(func() -> bool:
+		return not dialog.visible and not main.left_panel_scroll.visible, 3000)
+	assert_bool(dialog.visible).override_failure_message("Skip lesson left the import dialog open").is_false()
+	assert_bool(main.left_panel_scroll.visible).override_failure_message("Skip lesson left the game menu open").is_false()
+	assert_str(String(director.flow.current_lesson().get("id", ""))).is_not_equal("T-08")
+
+
+func _menu_button(label: String) -> Button:
+	for node in main.left_panel_scroll.find_children("*", "Button", true, false):
+		var button := node as Button
+		if button != null and button.text == label:
+			return button
+	return null
+
+
+func _open_map_layout() -> Control:
+	await _click_control_wait(main.hamburger_button)
+	await _wait_until(func() -> bool: return main.left_panel_scroll.visible, 3000)
+	var button := _menu_button("Map Layout...")
+	assert_object(button).override_failure_message("fixture: no Map Layout... button in the menu").is_not_null()
+	if button == null:
+		return null
+	main.left_panel_scroll.ensure_control_visible(button)
+	await _runner.simulate_frames(2)
+	await _click_control_wait(button)
+	var editor := main.map_layout_editor as Control
+	await _wait_until(func() -> bool: return editor.visible, 3000)
+	await _runner.simulate_frames(2)
+	return editor
+
+
+func _paint_stroke(editor: Control) -> void:
+	var paint := editor.find_child("ModePaintButton", true, false) as Button
+	assert_object(paint).override_failure_message("fixture: no Paint mode button").is_not_null()
+	if paint == null:
+		return
+	await _click_control_wait(paint)
+	var original: Vector2 = editor.global_position
+	var mouse: Vector2 = editor.get_global_mouse_position()
+	var grid_center: Vector2 = editor.grid_container.get_global_rect().get_center()
+	editor.global_position += mouse - grid_center
+	var vp := main.get_viewport()
+	Boot.click_canvas(vp, mouse, true)
+	await _runner.simulate_frames(1)
+	Boot.motion_canvas(vp, mouse + Vector2(0.5, 0.0))
+	await _runner.simulate_frames(1)
+	Boot.click_canvas(vp, mouse, false)
+	await _runner.simulate_frames(1)
+	editor.global_position = original
+	await _runner.simulate_frames(1)
+
+func _master_brother() -> GameUnit:
+	for unit in main.opr_army_manager.get_all_game_units():
+		if unit is GameUnit and String(unit.unit_properties.get("name", "")) == "Master Brother":
+			return unit
+	return null
+
+
+func _unit_name(unit: GameUnit) -> String:
+	return String(unit.unit_properties.get("name", "?")) if unit != null else "no unit"
+
+
+func _assert_lit_target_is_master_brother(director: TutorialDirector, where: String) -> GameUnit:
+	var caster := _master_brother()
+	assert_object(caster).override_failure_message("fixture: the tutorial board has no Master Brother caster").is_not_null()
+	if caster == null:
+		return null
+	assert_object(director._target_unit) \
+		.override_failure_message("%s: the lit frame is on %s, not on the caster Master Brother" % [where, _unit_name(director._target_unit)]) \
+		.is_same(caster)
+	assert_int(director._target_nodes.size()) \
+		.override_failure_message("%s: the lit frame covers %d models, not the single caster model" % [where, director._target_nodes.size()]) \
+		.is_equal(1)
+	if director._target_nodes.size() == 1:
+		assert_object(director._target_nodes[0]) \
+			.override_failure_message("%s: the lit frame is not on the caster model" % where) \
+			.is_same(caster.models[0].node)
+	return caster
+
+
+func test_w7_starts_on_its_trail_step_with_the_lit_unit_on_screen_when_playing() -> void:
+	await _load_board()
+	main.opr_army_manager.start_game()
+	await Boot.settle(get_tree())
+	main.camera_pivot.focus_on(Vector3(200.0, 0.0, 200.0))
+	await Boot.settle(get_tree())
+	var director := _new_director()
+	var shown: Array[String] = []
+	director.step_changed.connect(func(_lesson: String, step: String) -> void: shown.append(step))
+	director.begin(null, "W7")
+	await Boot.settle(get_tree())
+	assert_str(_step_id(director)) \
+		.override_failure_message("W7 did not move on to its trail step when the game was already running (step=%s)" % _step_id(director)) \
+		.is_equal("trail")
+	assert_array(shown) \
+		.override_failure_message("the W7 start_game card was shown before being skipped: %s" % str(shown)) \
+		.not_contains(["start_game"])
+	assert_object(director._target_unit) \
+		.override_failure_message("W7 trail step lit no unit").is_not_null()
+	var vp := main.get_viewport()
+	var on_screen := func() -> bool:
+		if director._target_nodes.is_empty():
+			return false
+		var rect := director._resolve_target_rect(TutorialFlow.TARGET_UNIT)
+		return rect != Rect2() and vp.get_visible_rect().has_point(rect.get_center())
+	assert_bool(await _wait_until(on_screen, 3000)) \
+		.override_failure_message("the lit unit is off screen when W7 step 2 starts (rect=%s viewport=%s)" % [
+			str(director._resolve_target_rect(TutorialFlow.TARGET_UNIT)), str(vp.get_visible_rect())]) \
+		.is_true()
+
+
+func test_t02_single_step_starts_with_the_lit_unit_on_screen() -> void:
+	await _load_board()
+	var director := _new_director()
+	director.begin(null, "T-01")
+	await Boot.settle(get_tree())
+	director._force_complete_current_step()
+	director._force_complete_current_step()
+	assert_str(_step_id(director)).override_failure_message("fixture: T-01 did not reach its pan step").is_equal("pan")
+	var vp := main.get_viewport()
+	var at := vp.get_visible_rect().get_center()
+	Boot.motion_canvas(vp, at)
+	await _runner.simulate_frames(1)
+	var press := InputEventMouseButton.new()
+	press.button_index = MOUSE_BUTTON_MIDDLE
+	press.pressed = true
+	press.position = vp.get_screen_transform() * at
+	press.global_position = press.position
+	vp.push_input(press)
+	for i in 12:
+		Boot.motion_canvas(vp, at, Vector2(120.0, 0.0))
+		await _runner.simulate_frames(1)
+	var release := InputEventMouseButton.new()
+	release.button_index = MOUSE_BUTTON_MIDDLE
+	release.pressed = false
+	release.position = press.position
+	release.global_position = press.position
+	vp.push_input(release)
+	await Boot.settle(get_tree())
+	assert_str(_step_id(director)).override_failure_message("fixture: T-02 did not start on its single step").is_equal("single")
+	var rect := director._resolve_target_rect(TutorialFlow.TARGET_UNIT)
+	var vp_rect := vp.get_visible_rect()
+	assert_bool(rect != Rect2()).override_failure_message("the lit unit has no screen rect when T-02 step 1 starts").is_true()
+	assert_bool(vp_rect.intersects(rect)) \
+		.override_failure_message("the lit unit is off screen when T-02 step 1 starts (rect=%s viewport=%s)" % [str(rect), str(vp_rect)]) \
+		.is_true()
+	assert_bool(vp_rect.has_point(rect.get_center())) \
+		.override_failure_message("the lit unit's centre is off screen when T-02 step 1 starts (rect=%s)" % str(rect)) \
+		.is_true()
+	if director._target_nodes.is_empty():
+		return
+	var pt := _hit_point(director._target_nodes[0])
+	assert_bool(pt != Vector2.INF).override_failure_message("the lit model is not under a camera pick ray").is_true()
+	if pt == Vector2.INF:
+		return
+	Boot.motion_canvas(vp, pt)
+	await _runner.simulate_frames(1)
+	Boot.click_canvas(vp, pt, true)
+	Boot.click_canvas(vp, pt, false)
+	await Boot.settle(get_tree())
+	assert_str(_step_id(director)) \
+		.override_failure_message("clicking the lit model did not end the T-02 single step (step=%s)" % _step_id(director)) \
+		.is_equal("unit")
+
+
+func test_t04_spell_step_lights_the_caster_and_completes_from_its_card() -> void:
+	await _load_board()
+	var director := _new_director()
+	director.begin(null, "T-04")
+	await Boot.settle(get_tree())
+	var guard := 0
+	while _step_id(director) != "spell" and guard < 20:
+		director._force_complete_current_step()
+		guard += 1
+	assert_str(_step_id(director)).override_failure_message("fixture: T-04 did not reach its spell step").is_equal("spell")
+	var caster := _assert_lit_target_is_master_brother(director, "T-04 spell")
+	if caster == null:
+		return
+	var pt := _hit_point(caster.models[0].node)
+	assert_bool(pt != Vector2.INF).override_failure_message("fixture: the caster model is not under a camera pick ray").is_true()
+	if pt == Vector2.INF:
+		return
+	var vp := main.get_viewport()
+	Boot.motion_canvas(vp, pt)
+	await _runner.simulate_frames(1)
+	Boot.click_canvas(vp, pt, true)
+	Boot.click_canvas(vp, pt, false)
+	await Boot.settle(get_tree())
+	var link: Button = null
+	for node in main.unit_dock.find_children("*", "Button", true, false):
+		var b := node as Button
+		if b != null and b.has_meta("rule_meta") and str(b.get_meta("rule_meta")).begins_with("spell:") and b.is_visible_in_tree():
+			link = b
+			break
+	assert_object(link).override_failure_message("clicking the caster did not present a card with a spell link").is_not_null()
+	if link == null:
+		return
+	link.mouse_entered.emit()
+	assert_bool(await _wait_until(func() -> bool: return _step_id(director) == "coherency", 3000)) \
+		.override_failure_message("hovering the caster's spell did not end the spell step (step=%s)" % _step_id(director)).is_true()
+
+
+func test_t06_wounds_step_lights_the_tough_single_model_and_completes_from_its_menu() -> void:
+	await _load_board()
+	var director := _new_director()
+	director.begin(null, "T-06")
+	await Boot.settle(get_tree())
+	var guard := 0
+	while _step_id(director) != "wounds" and guard < 20:
+		director._force_complete_current_step()
+		guard += 1
+	assert_str(_step_id(director)).override_failure_message("fixture: T-06 did not reach its wounds step").is_equal("wounds")
+	var caster := _assert_lit_target_is_master_brother(director, "T-06 wounds")
+	if caster == null:
+		return
+	var target_node: Node3D = caster.models[0].node
+	if not director._target_nodes.is_empty():
+		target_node = director._target_nodes[0]
+	assert_bool(await _right_click_node(target_node)) \
+		.override_failure_message("right-clicking the lit model opened no radial menu").is_true()
+	var menu: RadialMenu = main.radial_menu_controller.radial_menu
+	if not menu.is_open():
+		return
+	assert_bool(await _pick(menu, "wounds")) \
+		.override_failure_message("the lit model's menu has no Wounds entry: %s" % str(_menu_ids(menu))).is_true()
+	await Boot.settle(get_tree())
+	var dialog: WoundsDialog = main.radial_menu_controller.wounds_dialog
+	assert_bool(dialog.visible).override_failure_message("the Wounds entry opened no wounds dialog").is_true()
+	if not dialog.visible:
+		return
+	var model := caster.models[0] as ModelInstance
+	var before := model.wounds_current
+	await _click_control_wait(dialog.minus_button)
+	await Boot.settle(get_tree())
+	assert_int(model.wounds_current) \
+		.override_failure_message("pressing minus in the wounds dialog did not reduce the model's wounds") \
+		.is_equal(before - 1)
+	assert_str(_step_id(director)) \
+		.override_failure_message("setting wounds did not end the wounds step (step=%s)" % _step_id(director)) \
+		.is_equal("casts")
+
+
+func _mouse_reaches(control: Control) -> bool:
+	var vp := main.get_viewport()
+	Boot.motion_canvas(vp, control.get_global_rect().get_center())
+	return vp.gui_get_hovered_control() == control
+
+
+func _t06_state_card_chip(chip: String) -> void:
+	await _load_board()
+	var director := _new_director()
+	director.begin(null, "T-06")
+	await Boot.settle(get_tree())
+	var guard := 0
+	while _step_id(director) != "state" and guard < 20:
+		director._force_complete_current_step()
+		guard += 1
+	assert_str(_step_id(director)).override_failure_message("fixture: T-06 did not reach its state step").is_equal("state")
+	var unit: GameUnit = director._target_unit
+	assert_object(unit).override_failure_message("fixture: T-06 state step resolved no unit").is_not_null()
+	if unit == null:
+		return
+	main.unit_dock.present_unit(unit)
+	await Boot.settle(get_tree())
+	var button: Button = null
+	for node in main.unit_dock.find_children("*", "Button", true, false):
+		var b := node as Button
+		if b != null and b.text == chip and b.is_visible_in_tree() and not b.is_queued_for_deletion():
+			button = b
+			break
+	assert_object(button).override_failure_message("the unit card has no '%s' chip" % chip).is_not_null()
+	if button == null:
+		return
+	# The card slides in: the click counts once the mouse really stands on the chip.
+	assert_bool(await _wait_until(_mouse_reaches.bind(button), 3000)).override_failure_message("fixture: the '%s' chip is not under the mouse" % chip).is_true()
+	await _click_control_wait(button)
+	await Boot.settle(get_tree())
+	assert_bool(unit.is_fatigued if chip == "Fatigued" else unit.is_shaken) \
+		.override_failure_message("clicking '%s' on the card did not toggle the unit's state" % chip).is_true()
+	assert_str(_step_id(director)) \
+		.override_failure_message("the T-06 state step stayed after pressing '%s' on the unit card" % chip) \
+		.is_equal("token")
+
+
+func test_t06_state_step_counts_a_state_pressed_on_the_unit_card(chip: String, test_parameters := [["Fatigued"], ["Shaken"]]) -> void:
+	await _t06_state_card_chip(chip)
+
+
+func _lit_squad_alive(director: TutorialDirector) -> int:
+	return director._target_unit.get_alive_count() if director._target_unit != null else -1
+
+
+## Bringing back one of two fallen models is not yet "Revive unit dead (2)".
+func test_t07_squad_revive_step_waits_for_the_whole_squad(timeout := 120000) -> void:
+	await _load_board()
+	var director := _new_director()
+	director.begin(null, "T-07")
+	await Boot.settle(get_tree())
+	director._force_complete_current_step()
+	director._force_complete_current_step()
+	assert_str(_step_id(director)).override_failure_message("fixture: T-07 did not reach its squad step").is_equal("multi_revive")
+	var menu: RadialMenu = main.radial_menu_controller.radial_menu
+	var squad := _lit_squad_alive(director)
+	var fallen: Array[Node3D] = [director._target_nodes[0], director._target_nodes[1]]
+	for node in fallen:
+		assert_bool(await _right_click_model_node(node)).override_failure_message("fixture: no menu on a squad model").is_true()
+		assert_bool(await _pick(menu, "delete_model")).override_failure_message("fixture: the menu has no Remove").is_true()
+		await Boot.settle(get_tree())
+	assert_int(_lit_squad_alive(director)).is_equal(squad - 2)
+	assert_bool(await _right_click_model_node(fallen[0])).override_failure_message("fixture: no menu on the fallen model").is_true()
+	assert_bool(await _pick(menu, "revive_dead")).override_failure_message("fixture: the menu has no Revive").is_true()
+	await Boot.settle(get_tree())
+	assert_int(_lit_squad_alive(director)).is_equal(squad - 1)
+	assert_str(_step_id(director)).override_failure_message("one Revive already ended the squad step").is_equal("multi_revive")
+	assert_bool(await _right_click_model_node(fallen[0])).override_failure_message("fixture: no menu on the revived model").is_true()
+	assert_bool(await _pick(menu, "delete_model")).is_true()
+	await Boot.settle(get_tree())
+	assert_bool(await _right_click_model_node(fallen[1])).override_failure_message("fixture: no menu on the second fallen model").is_true()
+	assert_bool(await _pick(menu, "revive_unit_dead")).override_failure_message("the menu has no Revive unit dead: %s" % str(_menu_ids(menu))).is_true()
+	await Boot.settle(get_tree())
+	assert_int(_lit_squad_alive(director)).is_equal(squad)
+	assert_str(_step_id(director)).override_failure_message("Revive unit dead did not end the squad step").is_equal("return_unit")
+
+
+func test_t09b_auto_step_waits_for_auto_generate_not_the_paint_stroke() -> void:
+	await _load_board()
+	var director := _new_director()
+	director.begin(null, "T-09b")
+	await Boot.settle(get_tree())
+	assert_str(_step_id(director)).is_equal("open")
+	var editor: Control = await _open_map_layout()
+	assert_object(editor).override_failure_message("fixture: Map Layout did not open").is_not_null()
+	if editor == null:
+		return
+	assert_bool(await _wait_until(func() -> bool: return _step_id(director) == "paint", 3000)) \
+		.override_failure_message("fixture: opening the editor did not reach the paint step (%s)" % _step_id(director)).is_true()
+	await _paint_stroke(editor)
+	assert_str(_step_id(director)).override_failure_message("the paint stroke also ended the Auto-Generate step (step=%s)" % _step_id(director)).is_equal("auto")
+	var auto_button: Button = null
+	for node in editor.find_children("*", "Button", true, false):
+		var button := node as Button
+		if button != null and button.text == "Auto-Generate Layout":
+			auto_button = button
+			break
+	assert_object(auto_button).override_failure_message("fixture: no Auto-Generate Layout button").is_not_null()
+	if auto_button == null:
+		return
+	await _click_control_wait(auto_button)
+	assert_bool(await _wait_until(func() -> bool: return _step_id(director) == "deploy", 3000)) \
+		.override_failure_message("pressing Auto-Generate Layout did not end the auto step (%s)" % _step_id(director)).is_true()
+
+
+## The camera helps once, when the step starts and the player does not hold it. After that a middle-button pan belongs to the player: the
+## camera stays where the pan left it.
+func test_t02_pan_after_the_lit_unit_was_seen_leaves_the_camera_alone() -> void:
+	await _load_board()
+	var director := _new_director()
+	director.begin(null, "T-02")
+	await Boot.settle(get_tree())
+	assert_str(_step_id(director)).override_failure_message("fixture: T-02 did not start on its single step").is_equal("single")
+	var vp := main.get_viewport()
+	var vp_rect := vp.get_visible_rect()
+	var rect := director._resolve_target_rect(TutorialFlow.TARGET_UNIT)
+	assert_bool(rect != Rect2() and vp_rect.has_point(rect.get_center())) \
+		.override_failure_message("the lit unit is off screen when T-02 step 1 starts (rect=%s viewport=%s)" % [str(rect), str(vp_rect)]) \
+		.is_true()
+	await _runner.simulate_frames(2)   # the camera has done its one move
+	var at := vp_rect.get_center()
+	Boot.motion_canvas(vp, at)
+	await _runner.simulate_frames(1)
+	var before: Vector3 = main.camera_pivot.global_position
+	var press := InputEventMouseButton.new()
+	press.button_index = MOUSE_BUTTON_MIDDLE
+	press.pressed = true
+	press.position = vp.get_screen_transform() * at
+	press.global_position = press.position
+	vp.push_input(press)
+	for i in 12:
+		Boot.motion_canvas(vp, at, Vector2(120.0, 0.0))
+		await _runner.simulate_frames(1)
+	var held: Vector3 = main.camera_pivot.global_position
+	var release := InputEventMouseButton.new()
+	release.button_index = MOUSE_BUTTON_MIDDLE
+	release.pressed = false
+	release.position = press.position
+	release.global_position = press.position
+	vp.push_input(release)
+	await Boot.settle(get_tree())
+	var after: Vector3 = main.camera_pivot.global_position
+	assert_float(held.distance_to(before)).override_failure_message("the middle-button pan did not move the camera").is_greater(0.5)
+	assert_float(after.distance_to(held)).override_failure_message("the camera jumped back when the pan ended").is_less(0.01)
+	var now := director._resolve_target_rect(TutorialFlow.TARGET_UNIT)
+	assert_bool(now != Rect2() and vp_rect.has_point(now.get_center())) \
+		.override_failure_message("the camera was pulled back to the lit unit after the player panned (rect=%s viewport=%s)" % [str(now), str(vp_rect)]) \
+		.is_false()
+
+
+## A W7 trail drag to the screen edge does not move the camera.
+func test_w7_trail_dragged_to_the_screen_edge_does_not_move_the_camera() -> void:
+	await _load_board()
+	main.opr_army_manager.start_game()
+	await Boot.settle(get_tree())
+	main.camera_pivot.focus_on(Vector3(0.0, 0.0, 0.0))
+	main.camera_pivot.set_zoom(0.06)
+	await Boot.settle(get_tree())
+	var director := _new_director()
+	director.begin(null, "W7")
+	await Boot.settle(get_tree())
+	assert_str(_step_id(director)) \
+		.override_failure_message("fixture: W7 did not start on its trail step (step=%s)" % _step_id(director)) \
+		.is_equal("trail")
+	assert_object(director._target_unit).override_failure_message("W7 trail step lit no unit").is_not_null()
+	if director._target_unit == null or director._target_nodes.is_empty():
+		return
+	var vp := main.get_viewport()
+	var vp_rect := vp.get_visible_rect()
+	var on_screen := func() -> bool:
+		var rect := director._resolve_target_rect(TutorialFlow.TARGET_UNIT)
+		return rect != Rect2() and vp_rect.has_point(rect.get_center())
+	assert_bool(await _wait_until(on_screen, 3000)) \
+		.override_failure_message("the lit unit is off screen when W7 step 2 starts (rect=%s viewport=%s)" % [
+			str(director._resolve_target_rect(TutorialFlow.TARGET_UNIT)), str(vp_rect)]) \
+		.is_true()
+	await _runner.simulate_frames(2)   # the camera has done its one move
+	var target_model: ModelInstance = null
+	for raw in director._target_unit.get_alive_models():
+		var model := raw as ModelInstance
+		if model == null or not is_instance_valid(model.node):
+			continue
+		if _model_point(model.node) != Vector2.INF:
+			target_model = model
+			break
+	assert_object(target_model).override_failure_message("no model of the lit unit is under the mouse").is_not_null()
+	if target_model == null:
+		return
+	var node: Node3D = target_model.node
+	assert_bool(await _right_click_model_node(node)).override_failure_message("right-clicking the lit model opened no radial menu").is_true()
+	var menu: RadialMenu = main.radial_menu_controller.radial_menu
+	assert_bool(await _pick(menu, "toggle_activate")).override_failure_message("the lit model's radial menu has no toggle_activate entry").is_true()
+	await Boot.settle(get_tree())
+	var from_px := _model_point(node)
+	assert_bool(from_px != Vector2.INF and vp_rect.has_point(from_px)).override_failure_message("the lit model is not on screen before the drag").is_true()
+	if from_px == Vector2.INF:
+		return
+	var before: Vector3 = main.camera_pivot.global_position
+	Boot.motion_canvas(vp, from_px)
+	await _runner.simulate_frames(1)
+	Boot.click_canvas(vp, from_px, true)
+	await _runner.simulate_frames(1)
+	var end := Vector2(vp_rect.end.x + 80.0, from_px.y)
+	var step := (end - from_px) / 12.0
+	var off_screen := false
+	for i in 12:
+		Boot.motion_canvas(vp, from_px + step * (i + 1), step)
+		await _runner.simulate_frames(2)
+		var rect := director._resolve_target_rect(TutorialFlow.TARGET_UNIT)
+		if rect == Rect2() or not vp_rect.has_point(rect.get_center()):
+			off_screen = true
+		assert_float(main.camera_pivot.global_position.distance_to(before)) \
+			.override_failure_message("the camera moved during the W7 trail drag at step %d (unit rect=%s, move=%.3f m)" % [
+				i + 1, str(rect), main.camera_pivot.global_position.distance_to(before)]) \
+			.is_less(0.01)
+	Boot.click_canvas(vp, end, false)
+	await _runner.simulate_frames(4)
+	assert_bool(off_screen).override_failure_message("the drag never carried the lit unit's centre off screen").is_true()

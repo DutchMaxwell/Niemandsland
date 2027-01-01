@@ -166,7 +166,9 @@ func test_t07_casualty_loop_advances_to_w2() -> void:
 	director._target_nodes = _nodes_of(unit)
 	director._on_loose_model_dead_changed(director._target_nodes[0], true)    # kill
 	director._on_loose_model_dead_changed(director._target_nodes[0], false)   # revive
-	director._on_loose_model_dead_changed(director._target_nodes[0], false)   # multi_revive (same signal)
+	director._on_loose_model_dead_changed(director._target_nodes[0], false)   # one more single revive is not the squad's
+	assert_str(String(director.flow.current_step().get("id", ""))).is_equal("multi_revive")
+	director._on_radial_action_selected("revive_unit_dead", {})
 	assert_str(String(director.flow.current_step().get("id", ""))).is_equal("return_unit")
 	var completions: Array = []
 	director.lesson_completed.connect(func(id: String) -> void: completions.append(id))
