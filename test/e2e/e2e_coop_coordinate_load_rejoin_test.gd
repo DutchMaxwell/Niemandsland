@@ -514,3 +514,65 @@ func test_non_coop_room_still_zeroes_pending_replies_on_sync_game_state() -> voi
 	await Facade.receive_game_state(gmain, await _pull_state(hmain, hnet))
 	await E2EBoot.settle(get_tree(), 4)
 	assert_int(Facade.pending_replies(gmain)).is_equal(0)
+
+
+func _until(ready: Callable, limit_ms := 20000) -> bool:
+	var end := Time.get_ticks_msec() + limit_ms
+	while not ready.call() and Time.get_ticks_msec() < end:
+		await get_tree().process_frame
+	return ready.call()
+
+
+func _computer_done(main: Node) -> int:
+	return main.opr_army_manager.get_all_game_units().filter(func(u: GameUnit) -> bool:
+		return u.get_name().begins_with("Nacht") and u.is_activated).size()
+
+
+## A table that was never there before joins while the host is asked who goes next, or has named HostRecv. Its player may not begin before
+## that unit has acted, the computer answers once, then the newcomer plays; at the end both tables hold the same units in the same places.
+func test_a_table_that_joins_during_a_hand_off_ends_the_same(named: bool, test_parameters := [[false], [true]]) -> void:
+	var pair := await _boot_pair(true)
+	var hmain: Node = pair["hmain"]
+	var gmain: Node = pair["gmain"]
+	var h_bearer := _unit(hmain, 1, "u_h_bearer", "HostBearer", -20.0, 0.0, ["Coordinate"])
+	var h_recv := _unit(hmain, 1, "u_h_recv", "HostRecv", -20.0, 6.0)
+	_unit(hmain, 2, "u_g_other", "GuestSquad", -20.0, -10.0)
+	_unit(hmain, 2, "u_g_last", "GuestLast", -20.0, -16.0)
+	for i in 3:
+		_unit(hmain, 3, "u_ai_%d" % i, "Nacht%d" % i, 20.0, 8.0 * i)
+	assert_array(gmain.opr_army_manager.get_all_game_units()).is_empty()
+	Facade.set_interactive(hmain)
+	await Facade.end_activation_via_radial(hmain, gmain, h_bearer)
+	assert_bool(await _until(func() -> bool: return SoloHarness.targeting_unit(hmain) == h_bearer)) \
+		.override_failure_message("fixture: nobody is asked:\n" + Facade.log_text(hmain)).is_true()
+	if named:
+		await Facade.click_coordinate_receiver(hmain, h_recv)
+		assert_bool(h_recv.was_activated_via_coordinate()).is_true()
+
+	await Facade.receive_game_state(gmain, await _pull_state(hmain, pair["hnet"]))
+	await E2EBoot.settle(get_tree(), 8)
+	var guests := _find_unit(gmain, "u_g_other", "GuestSquad")
+	assert_object(guests).override_failure_message("the newcomer sees no units").is_not_null()
+	await Facade.start_activation_via_radial(gmain, hmain, guests)
+	await E2EBoot.settle(get_tree(), 8)
+	assert_bool(CoreActivation.session_open(guests.unit_id)).override_failure_message("the newcomer begins under the hand-off").is_false()
+	assert_int(_computer_done(hmain)).override_failure_message("the computer plays under the hand-off:\n" + Facade.log_text(hmain)).is_zero()
+
+	if not named:
+		await Facade.click_coordinate_receiver(hmain, h_recv)
+	await Facade.end_activation_via_radial(hmain, gmain, h_recv)
+	assert_bool(await _until(func() -> bool: return _computer_done(hmain) == 1 and not Facade.ai_busy(hmain))) \
+		.override_failure_message("no reply:\n" + Facade.log_text(hmain)).is_true()
+	await get_tree().create_timer(1.0).timeout
+	assert_int(_computer_done(hmain)).override_failure_message("one reply:\n" + Facade.log_text(hmain)).is_equal(1)
+	await Facade.end_activation_via_radial(gmain, hmain, guests)
+	assert_bool(await _until(func() -> bool: return _computer_done(hmain) == 2 and not Facade.ai_busy(hmain))) \
+		.override_failure_message("the newcomer's turn earns no reply:\n" + Facade.log_text(hmain)).is_true()
+	var rows := func(main: Node) -> Array: return CoreActivation.rows(main.opr_army_manager.get_all_game_units())
+	await _until(func() -> bool: return CoreActivation.rows_match(rows.call(hmain), rows.call(gmain)), 6000)
+	assert_bool(CoreActivation.rows_match(rows.call(hmain), rows.call(gmain))) \
+		.override_failure_message("two tables:\n%s\n%s" % [rows.call(hmain), rows.call(gmain)]).is_true()
+	for main: Node in [hmain, gmain]:
+		assert_int(main.opr_army_manager.current_round).is_equal(1)
+		assert_int(Facade.pending_replies(main)).is_zero()
+		assert_int(Facade.coordinate_hold_id(main)).is_zero()
