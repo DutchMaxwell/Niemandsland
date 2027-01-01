@@ -1144,6 +1144,8 @@ func settle_spawn_drop() -> void:
 ## Abort both building and dropping before clearing or reloading.
 func cancel_spawn_drop() -> void:
 	table_generation += 1
+	if network_manager != null:
+		network_manager.call_off_builds()
 	for player_id in _regiment_drops.keys():
 		_cancel_regiment_drop(player_id)
 	for t in _spawn_drop_tweens:
@@ -2676,17 +2678,7 @@ func retire_army(player_id: int) -> void:
 	_cancel_regiment_drop(player_id)
 	# Loaded and remote models are registered by GameUnit, without import mappings.
 	for gu in get_game_units_for_player(player_id):
-		game_units.erase(gu.unit_id)
-		var regiment: Regiment = regiments.get(gu.unit_id)
-		if regiment != null and is_instance_valid(regiment.tray):
-			object_manager.deselect_object(regiment.tray)
-			regiment.tray.queue_free()
-		regiments.erase(gu.unit_id)
-		for model in gu.models:
-			if is_instance_valid(model.node):
-				model_to_unit.erase(model.node)
-				object_manager.deselect_object(model.node)
-				model.node.queue_free()
+		_retire_unit(gu)
 	var army: OPRApiClient.OPRArmy = armies.get(player_id)
 	if army != null:
 		for unit in army.units:
@@ -2694,6 +2686,30 @@ func retire_army(player_id: int) -> void:
 			unit_to_game_unit.erase(unit)
 	_session_spells.erase(player_id)
 	if undo_manager != null: undo_manager.drop_gone_actions()
+
+
+func _retire_unit(gu: GameUnit) -> void:
+	game_units.erase(gu.unit_id)
+	var regiment: Regiment = regiments.get(gu.unit_id)
+	if regiment != null and is_instance_valid(regiment.tray):
+		object_manager.deselect_object(regiment.tray)
+		regiment.tray.queue_free()
+	regiments.erase(gu.unit_id)
+	for model in gu.models:
+		if is_instance_valid(model.node):
+			model_to_unit.erase(model.node)
+			object_manager.deselect_object(model.node)
+			model.node.queue_free()
+
+
+## Sort Table brings the imported armies back: a unit that a rule made during the battle goes for good, out of its army's roster too.
+func retire_made_unit(gu: GameUnit) -> void:
+	_retire_unit(gu)
+	unit_to_models.erase(gu.source_data)
+	unit_to_game_unit.erase(gu.source_data)
+	var army: OPRApiClient.OPRArmy = armies.get(int(gu.unit_properties.get("player_id", 0)))
+	if army != null:
+		army.units.erase(gu.source_data)
 
 
 ## Clear all armies and spawned models

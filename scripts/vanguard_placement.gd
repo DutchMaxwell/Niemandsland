@@ -70,11 +70,14 @@ func forget() -> void:
 func deployed_by(gu: GameUnit, peer: int) -> void:
 	if not _main.opr_army_manager.is_deployment_phase():
 		return   # the battle has begun: every table drops the spots
+	var rest: Array = _main.object_manager.enter_rest(true) if _main.object_manager != null else []
 	var why: String = _main.deploy_spot_break(gu) if _judges(gu) else ""
 	var counts: bool = _judges(gu) or _main.network_manager.slot_for_peer(peer) == int(gu.unit_properties.get("player_id", 0))
 	if why.is_empty() and counts and _may_place(gu):
 		gu.unit_properties[FROM] = _spots(gu)
 		_placed.erase(gu.unit_id)
+	if _main.object_manager != null:
+		_main.object_manager.leave_rest(rest)
 	_main.network_manager.broadcast_unit_property(gu, FROM, gu.unit_properties.get(FROM))
 	if not why.is_empty():
 		_main.network_manager.send_command("deploy_refused", {"why": "%s %s" % [gu.get_name(), why]}, peer)
@@ -100,19 +103,27 @@ func dropped(moves: Array) -> void:
 ## `why` a unit's spot breaks deployment, or for a unit that was deployed before what breaks its Vanguard placement there
 ## ("" = nothing).
 func verdict(gu: GameUnit, why: String) -> String:
-	return why if why.is_empty() or _from(gu).is_empty() else _place_break(gu)
+	return why if why.is_empty() or _from(gu).is_empty() else _place_break(gu, true, true)
 
 
 ## The deployment of `units` is handed over: one line for each that could have used the rule and stayed.
 func settle(units: Array) -> void:
+	var rest: Array = _main.object_manager.enter_rest(true) if _main.object_manager != null else []
 	for gu: GameUnit in units:
 		if _offers() and _said.get(gu.unit_id) != "stayed" and not _from(gu).is_empty() and _main.deploy_spot_break(gu).is_empty():
 			_said[gu.unit_id] = "stayed"
 			_main._log_rule_event(BattleLog.Category.GENERAL, "%s: %s stays where it was deployed" % [_rule(gu), gu.get_name()])
+	if _main.object_manager != null:
+		_main.object_manager.leave_rest(rest)
 
 
 func _judge(gu: GameUnit) -> void:
-	if _main.deploy_spot_break(gu).is_empty():
+	var rest: Array = _main.object_manager.enter_rest(true) if _main.object_manager != null else []
+	var spot_why: String = _main.deploy_spot_break(gu)
+	var spots: Array = _spots(gu) if spot_why.is_empty() else []
+	if _main.object_manager != null:
+		_main.object_manager.leave_rest(rest)
+	if spot_why.is_empty():
 		_placed.erase(gu.unit_id)   # its next placement is a new one, judged against every enemy again
 		if _from(gu).is_empty():
 			_said.erase(gu.unit_id)   # a new deployment: its placement is named again
@@ -120,11 +131,11 @@ func _judge(gu: GameUnit) -> void:
 			var kind := SoloController.deploy_unit_kind(gu)
 			_main._solo_show_toast("%s: %s may now be dragged anywhere fully within %d\" of this spot, over %d\" from enemy units without %s" % [
 				_rule(gu), gu.get_name(), int(kind["place_in_in"]), int(kind["place_gap_in"]), _rule(gu)])
-		_main._sync_unit_property(gu, FROM, _spots(gu))
+		_main._sync_unit_property(gu, FROM, spots)
 		return
 	if _from(gu).is_empty():
 		return   # never stood in its zone: the deployment's own check speaks
-	var why := _place_break(gu)
+	var why := _place_break(gu, true, true)
 	if not why.is_empty():
 		if _offers():
 			_main._solo_show_toast("%s %s" % [gu.get_name(), why])
@@ -133,7 +144,9 @@ func _judge(gu: GameUnit) -> void:
 		_main._log_rule_event(BattleLog.Category.GENERAL, SoloController._vanguard_note(gu))
 
 
-func _place_break(gu: GameUnit, remember := true) -> String:
+func _place_break(gu: GameUnit, remember := true, at_rest := false) -> String:
+	if at_rest and _main.object_manager != null:
+		return str(_main.object_manager.read_at_rest(func() -> String: return _place_break(gu, remember, false), true))
 	var stands: bool = _placed.get(gu.unit_id, []) == _spots(gu)
 	var foes: Dictionary = _main.deploy_foes(gu, func(u: GameUnit) -> bool: return stands or bool(SoloController.deploy_unit_kind(u)["vanguard"]))
 	var others: Array = _main.deploy_others(gu)

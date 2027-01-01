@@ -223,6 +223,24 @@ func test_a_runtime_unit_gets_a_card_in_the_unit_dock() -> void:
 	await E2EBoot.settle(get_tree())
 
 
+## Sort Table brings the imported armies back: the unit goes, its card too, also when it came out of a saved game.
+func test_a_runtime_unit_leaves_with_a_sort(loaded: bool, test_parameters := [[false], [true]]) -> void:
+	var mgr = _main.opr_army_manager
+	var gu: GameUnit = mgr.create_runtime_unit({"opr_unit": _profile("Clan Rats", 2, [])}, 1, _row(2, Vector3(0.4, 0.0, 0.4)), "reinforcement")
+	await _runner.simulate_frames(2)
+	if loaded:
+		var path := "user://e2e_reinforcement_%d.nml" % Time.get_ticks_usec()
+		_tmp_saves.append(path)
+		assert_int(_main.save_manager.save_game(path)).is_equal(OK)
+		await _main.save_manager.load_game(path)
+		await _runner.simulate_frames(4)
+	assert_array([mgr.game_units.has(gu.unit_id), _main.unit_dock._cards.has(gu.unit_id)]).override_failure_message("fixture").is_equal([true, true])
+	_main.object_manager.sort_table()
+	await _runner.simulate_frames(2)
+	assert_array([mgr.game_units.has(gu.unit_id), _main.unit_dock._cards.has(gu.unit_id)]).is_equal([false, false])
+	await E2EBoot.settle(get_tree())
+
+
 # === 3. SAVE + LOAD — was RED: a half-built unit is silently dropped ========================
 
 func test_a_runtime_unit_survives_save_and_load_with_its_model_positions() -> void:

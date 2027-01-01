@@ -116,7 +116,7 @@ var _drag_was_networked := false
 const PREVIEW_KEEPALIVE_S: float = 1.0
 const PREVIEW_LEASE_S: float = 3.0
 var _remote_preview_starts: Dictionary = {}
-var _reading_at_rest := false
+var _reading_at_rest := 0
 var preview_clock: float = 0.0
 var _preview_keepalive: float = 0.0
 var _glides := {}   # instance id of a piece on its way home -> [piece, tween, step, own] (`_glide_home`)
@@ -2176,40 +2176,68 @@ func _held_elsewhere() -> Array:
 	return ids.filter(is_block) + ids.filter(func(id: int) -> bool: return not is_block.call(id))
 
 
-## What `read` finds while every piece another table holds in the hand stands where it rests (centre and facing):
-## what is shown of it meanwhile is no accepted move. What glides home after a sort stands there already.
-## It is shown again before the next frame, the last one set down first.
-func read_at_rest(read: Callable) -> Variant:
-	# A read inside a read: they lie down already, and whom the outer one has moved since stays there.
-	if _reading_at_rest: return read.call()
-	_reading_at_rest = true
+## Put held pieces back at their resting place and angle (and finish Sort Table glides) until
+## `leave_rest` restores the display. Re-entrant: nested calls move only pieces not yet set down.
+func enter_rest(include_local := false) -> Array:
+	var need := 2 if include_local else 1
+	if _reading_at_rest >= need:
+		return []
+	var prev := _reading_at_rest
+	_reading_at_rest = need
 	var on_the_way := {}
-	for id: int in _glides:
+	for id: int in (_glides if prev == 0 else {}):
 		if is_instance_valid(_glides[id][0]):
 			on_the_way[id] = _glides[id][3][2]
 			_glides[id][2].call(1.0)
 	var shown: Array = []
-	for id: int in _held_elsewhere():
+	var seen := {}
+	for id: int in (_held_elsewhere() if prev == 0 else []):
 		var entry: Dictionary = _remote_preview_starts[id]
 		var node: Variant = entry["node"]
 		if is_instance_valid(node):
+			seen[node] = true
 			shown.push_front([node, node.global_position, node.rotation.y])
 			node.global_position = entry["pos"]
 			node.rotation.y = float(entry.get("rot", node.rotation.y))
-	var found: Variant = read.call()
-	for s: Array in shown:
+	if include_local:
+		var holding_drag := _is_dragging and not _drag_releasing
+		var local_nodes: Array = (_drag_start_positions.keys() if holding_drag else []) + _rotation_capture.keys()
+		var is_block := func(n: Variant) -> bool: return is_instance_valid(n) and n is RegimentTray
+		for node in local_nodes.filter(is_block) + local_nodes.filter(func(n: Variant) -> bool: return not is_block.call(n)):
+			if not is_instance_valid(node) or seen.has(node):
+				continue
+			seen[node] = true
+			shown.push_front([node, node.global_position, node.rotation.y])
+			var has_drag := holding_drag and _drag_start_positions.has(node)
+			node.global_position = _drag_start_positions[node] if has_drag else _rotation_capture_pos.get(node, node.global_position)
+			node.rotation.y = float(_drag_start_rotations.get(node, node.rotation.y) if has_drag else _rotation_capture.get(node, node.rotation.y))
+	return [prev, shown, on_the_way]
+
+
+func leave_rest(token: Array) -> void:
+	if token.is_empty():
+		return
+	for s: Array in (token[1] as Array):
 		s[0].global_position = s[1]
 		s[0].rotation.y = s[2]
-	for id: int in on_the_way:
-		if _glides.has(id) and is_instance_valid(_glides[id][0]):   # else `read` has ended the glide
-			_glides[id][2].call(on_the_way[id])
-	_reading_at_rest = false
+	for id: int in (token[2] as Dictionary):
+		if _glides.has(id) and is_instance_valid(_glides[id][0]):   # else the read has ended the glide
+			_glides[id][2].call(token[2][id])
+	_reading_at_rest = int(token[0])
+
+
+## What `read` finds while held pieces stand where they rest (centre and facing); glides stand home.
+## The read must not free a node.
+func read_at_rest(read: Callable, include_local := false) -> Variant:
+	var token := enter_rest(include_local)
+	var found: Variant = read.call()
+	leave_rest(token)
 	return found
 
 
 ## Where `node` rests. Whoever writes a place down for later writes this one.
-func rest_of(node: Node3D) -> Vector3:
-	return read_at_rest(func() -> Vector3: return node.global_position)
+func rest_of(node: Node3D, include_local := false) -> Vector3:
+	return read_at_rest(func() -> Vector3: return node.global_position, include_local)
 
 
 ## Peers that currently hold a live remote drag preview on this table (valid nodes only).
@@ -5439,6 +5467,9 @@ func sort_table(broadcast: bool = true) -> void:
 	var resettable: Array = all_units.filter(func(u) -> bool: return u != null and u.has_method("reset_to_import_state"))
 	for game_unit in resettable:
 		army_manager.set_unit_embarked(game_unit, null, false)   # nobody is aboard at import
+	for made: GameUnit in resettable.filter(func(u: GameUnit) -> bool: return u.made_by_a_rule()):
+		resettable.erase(made)
+		army_manager.retire_made_unit(made)
 	for game_unit in resettable:
 		game_unit.reset_to_import_state()
 		for model: ModelInstance in game_unit.models:
@@ -5447,7 +5478,10 @@ func sort_table(broadcast: bool = true) -> void:
 				army_manager.set_loose_model_dead(model.node, int(game_unit.unit_properties.get("player_id", 1)), false)
 	main.solo_rehydrate_spell_state()   # no unit carries a spell any more
 	if main.solo_controller != null:   # and the computer waits only for those that are still in reserve
-		main.solo_controller.ambush_reserve = main.solo_controller.ambush_reserve.filter(SoloController.unit_in_reserve)
+		main.solo_controller.ambush_reserve = resettable.filter(func(u: GameUnit) -> bool:
+			return main.solo_controller.ambush_reserve.has(u) and SoloController.unit_in_reserve(u))
+	if main.unit_dock != null:
+		main.unit_dock.rebuild()
 	var in_blocks := {}
 	for regiment: Regiment in army_manager.regiments.values():
 		var host := regiment.game_unit as GameUnit
