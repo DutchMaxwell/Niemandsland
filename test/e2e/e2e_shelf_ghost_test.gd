@@ -136,6 +136,32 @@ func test_a_double_click_puts_down_one_piece(timeout := 120000) -> void:
 	assert_bool(_armed()).override_failure_message("the double click left the piece in the hand").is_false()
 
 
+func test_one_pick_feeds_place_only_once(timeout := 120000) -> void:
+	await _pick()
+	await _click(_place_button())
+	await _click(_place_button())
+	assert_int(_pieces().size()).override_failure_message("a second Place put down a second piece").is_equal(1)
+	await _pick()
+	await _click(_screen(SPOT))
+	await _click(_place_button())
+	assert_int(_pieces().size()).override_failure_message("Place after the drop put down another piece").is_equal(2)
+
+
+func test_esc_uses_up_the_pick(timeout := 120000) -> void:
+	await _pick()
+	for down: bool in [true, false]:
+		var key := InputEventKey.new()
+		key.keycode = KEY_ESCAPE
+		key.physical_keycode = KEY_ESCAPE
+		key.pressed = down
+		Input.parse_input_event(key)
+		Input.flush_buffered_events()
+		await _runner.simulate_frames(2)
+	assert_bool(_armed()).is_false()
+	await _click(_place_button())
+	assert_int(_pieces().size()).override_failure_message("Place after Esc put down a piece").is_equal(0)
+
+
 func test_terrain_mode_off_empties_the_hand(timeout := 120000) -> void:
 	await _pick()
 	TerrainHost.terrain_button(_main).button_pressed = false
@@ -154,12 +180,20 @@ func test_the_map_editor_empties_the_hand(timeout := 120000) -> void:
 	assert_int(_pieces().size()).is_equal(0)
 
 
-func test_a_player_still_loading_empties_the_hand(timeout := 120000) -> void:
+func test_nothing_is_put_down_while_a_player_is_still_loading(timeout := 120000) -> void:
 	await _pick()
 	Peers.set_remote_peer_busy(_main.network_manager, 2, true)
 	await _runner.simulate_frames(2)
 	assert_bool(_armed()).override_failure_message("the piece stayed in the hand while the table was frozen").is_false()
+	await _click(_place_button())
+	await _click(_entry())
+	await _button(_entry(), true, true)
+	await _button(_entry(), false)
+	assert_int(_pieces().size()).override_failure_message("a piece was put down on the frozen table").is_equal(0)
 	Peers.set_remote_peer_busy(_main.network_manager, 2, false)
+	await _pick()
+	await _click(_screen(SPOT))
+	assert_int(_pieces().size()).is_equal(1)
 
 
 func test_scenery_only_lands_on_the_table(timeout := 120000) -> void:

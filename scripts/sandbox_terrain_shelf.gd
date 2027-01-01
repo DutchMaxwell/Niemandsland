@@ -68,7 +68,11 @@ func setup(object_manager: Node) -> void:
 	_ghost = SandboxPlacementGhost.new()
 	object_manager.add_child(_ghost)
 	_ghost.setup(object_manager, self)
-	_ghost.dropped.connect(func(prop_id: String) -> void: piece_placed.emit(prop_id))
+	# A drop, Esc and everything else that empties the hand use up the pick: no row stays selected for Place.
+	_ghost.cancelled.connect(_list.deselect_all)
+	_ghost.dropped.connect(func(prop_id: String) -> void:
+		_list.deselect_all()
+		piece_placed.emit(prop_id))
 	_refresh_list()
 
 

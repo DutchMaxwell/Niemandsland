@@ -7,7 +7,7 @@ extends Node3D
 
 ## Emitted after a piece was dropped (the shelf turns it into its piece_placed seam).
 signal dropped(prop_id: String)
-## Emitted when the player cancelled with Esc.
+## Emitted when a held piece was put away without a drop (Esc, Clear Table, its shelf gone, no table input).
 signal cancelled
 
 const GHOST_TINT := Color(HouseStyle.ACCENT, 0.35)
@@ -69,10 +69,10 @@ func commit() -> bool:
 	return drop(_entry, _object_manager.get_cursor_table_position())
 
 
-## The one way a piece from the shelf reaches the table, by a press or by Place: on the table only, one piece, and
-## the hand is empty after it.
+## The one way a piece from the shelf reaches the table, by a press or by Place: only while the table takes input, on
+## the table only, one piece, and the hand is empty after it. A refusal changes nothing.
 func drop(entry: Dictionary, pos: Vector3) -> bool:
-	if _object_manager == null or entry.is_empty() or not on_table(pos):
+	if _object_manager == null or entry.is_empty() or not _table_takes_input() or not on_table(pos):
 		return false
 	var prop_id := str(entry.get("prop_id", ""))
 	_object_manager.spawn_sandbox_terrain(prop_id, int(entry.get("kind", 0)), pos)
@@ -94,6 +94,10 @@ func on_table(pos: Vector3) -> bool:
 func _may_hold() -> bool:
 	if _shelf != null and not _shelf.is_visible_in_tree():
 		return false
+	return _table_takes_input()
+
+
+func _table_takes_input() -> bool:
 	return not _object_manager.has_method("takes_table_input") or _object_manager.takes_table_input()
 
 
