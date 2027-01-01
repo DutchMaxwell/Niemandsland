@@ -40,8 +40,14 @@ func preview(anchor: Node3D) -> void:
 	# Trays have no individual model under the cursor. Use their first base.
 	var index := gu.get_alive_models_with_attached().find(UnitUtils.get_model_instance(anchor))
 	var spot: Array = _from(gu)[maxi(index, 0)]
+	var may := movers(gu)
+	if not may.is_empty() and not may[maxi(index, 0)]:   # no ring round a base that may not move
+		if _ring != null:
+			_ring.free()
+			_ring = null
+		return
 	if _ring == null:
-		var reach_m := float(SoloController.deploy_unit_kind(gu)["place_in_in"]) * SoloController.INCHES_TO_METERS
+		var reach_m := float(SoloController.deploy_unit_kind(_bearer(gu))["place_in_in"]) * SoloController.INCHES_TO_METERS
 		_ring = PlacementGhost.range_ring(Vector3.ZERO, reach_m)
 		_ring.name = "VanguardRing"
 		_main.add_child(_ring)
@@ -128,9 +134,9 @@ func _judge(gu: GameUnit) -> void:
 		if _from(gu).is_empty():
 			_said.erase(gu.unit_id)   # a new deployment: its placement is named again
 		if _from(gu).is_empty() and _offers():
-			var kind := SoloController.deploy_unit_kind(gu)
-			_main._solo_show_toast("%s: %s may now be dragged anywhere fully within %d\" of this spot, over %d\" from enemy units without %s" % [
-				_rule(gu), gu.get_name(), int(kind["place_in_in"]), int(kind["place_gap_in"]), _rule(gu)])
+			var kind := SoloController.deploy_unit_kind(_bearer(gu))
+			_main._solo_show_toast("%s: %s may now be dragged anywhere fully within %d\" of this spot, over %d\" from enemy units without %s%s" % [
+				_rule(gu), gu.get_name(), int(kind["place_in_in"]), int(kind["place_gap_in"]), _rule(gu), stays_note(gu)])
 		_main._sync_unit_property(gu, FROM, spots)
 		return
 	if _from(gu).is_empty():
@@ -141,7 +147,7 @@ func _judge(gu: GameUnit) -> void:
 			_main._solo_show_toast("%s %s" % [gu.get_name(), why])
 	elif _said.get(gu.unit_id) != "placed":
 		_said[gu.unit_id] = "placed"
-		_main._log_rule_event(BattleLog.Category.GENERAL, SoloController._vanguard_note(gu))
+		_main._log_rule_event(BattleLog.Category.GENERAL, SoloController._vanguard_note(_bearer(gu), gu) + stays_note(gu))
 
 
 func _place_break(gu: GameUnit, remember := true, at_rest := false) -> String:
@@ -153,9 +159,11 @@ func _place_break(gu: GameUnit, remember := true, at_rest := false) -> String:
 	var q := {"unit": gu.get_alive_models_with_attached().map(func(m: ModelInstance) -> Array: return _main._judged_base(m)),
 		"from": _from(gu), "enemies": foes["bases"], "enemy_facts": foes["facts"],
 		"others": others.map(func(o: Array) -> Array: return o[0]),
-		"reach_in": float(SoloController.deploy_unit_kind(gu)["place_in_in"]), "epoch": AiActRecorder.rules_epoch}
+		"reach_in": float(SoloController.deploy_unit_kind(_bearer(gu))["place_in_in"]), "moves": movers(gu), "epoch": AiActRecorder.rules_epoch}
 	var why: Dictionary = (ClassDB.instantiate("NmlCore") as Object).call("vanguard_place_break", JSON.stringify(q))
 	match str(why.get("kind", "")):
+		"fixed":
+			return "has no %s on %s — that model stays where it was deployed" % [_rule(gu), _member_name(gu, int(why["model"]))]
 		"too_far":
 			return "reaches %.1f\" from where it was deployed — %s places it fully within %d\"" % [float(why["far_in"]), _rule(gu), int(why["limit_in"])]
 		"enemy_gap":
@@ -163,6 +171,8 @@ func _place_break(gu: GameUnit, remember := true, at_rest := false) -> String:
 				float(why["gap_in"]), (foes["units"][int(why["enemy"])] as GameUnit).get_name(), _rule(gu), int(why["limit_in"]), _rule(gu)]
 		"too_close":
 			return "stands %.1f\" from %s — units keep 1\" from other units" % [float(why["gap_in"]), (others[int(why["other"])][1] as GameUnit).get_name()]
+	if movers(gu).has(false) and _from(gu) != _spots(gu) and not CoherencyChecker.check_unit_coherency(gu).valid:
+		return "would fall out of coherency — %s moves only the models with the rule, and the unit must hang together" % _rule(gu)
 	if remember:
 		_placed[gu.unit_id] = _spots(gu)
 	return ""
@@ -178,7 +188,7 @@ func _offers() -> bool:
 func _may_place(gu: GameUnit) -> bool:
 	var on: Dictionary = _main._unit_presence_on_table(gu, _main._table_rect())
 	return int(on["total"]) > 0 and int(on["on"]) == int(on["total"]) and not _main._solo_is_ai_unit(gu) \
-		and not SoloController.unit_in_reserve(gu) and bool(SoloController.deploy_unit_kind(gu)["vanguard"])
+		and not SoloController.unit_in_reserve(gu) and bool(SoloController.deploy_unit_kind(_bearer(gu))["vanguard"])
 
 
 ## The spots the unit was deployed on, or none when they are not this unit's models (a Hero joined it since).
@@ -188,7 +198,44 @@ static func _from(gu: GameUnit) -> Array:
 
 
 static func _rule(gu: GameUnit) -> String:
-	return RulesRegistry.primitive_book_name(gu, "Vanguard")
+	return RulesRegistry.primitive_book_name(_bearer(gu), "Vanguard")
+
+
+## Model by model (the order of `get_alive_models_with_attached`), who of a joined unit may use the rule: from
+## `EPOCH_JOINED_EXTRA_MOVES` each member answers by its own rules (GF / AoF). [] = the unit is judged as a whole.
+static func movers(gu: GameUnit) -> Array:
+	if AiActRecorder.rules_epoch < AiActRecorder.EPOCH_JOINED_EXTRA_MOVES or gu.get_attached_heroes().is_empty() \
+			or not str(gu.unit_properties.get("game_system", "")) in ["gf", "aof"]:
+		return []
+	var out: Array = []
+	for member: GameUnit in [gu] + gu.get_attached_heroes():
+		var may := bool(SoloController.deploy_unit_kind(member)["vanguard"])
+		out.append_array(member.get_alive_models().map(func(_m: ModelInstance) -> bool: return may))
+	return out
+
+
+## The member whose rule speaks for the unit: the unit itself, unless only a joined member has it.
+static func _bearer(gu: GameUnit) -> GameUnit:
+	if movers(gu).has(true):
+		for member: GameUnit in [gu] + gu.get_attached_heroes():
+			if member.get_alive_count() > 0 and bool(SoloController.deploy_unit_kind(member)["vanguard"]):
+				return member
+	return gu
+
+
+static func _member_name(gu: GameUnit, model: int) -> String:
+	var models := gu.get_alive_models_with_attached()
+	return gu.get_name() if model < gu.get_alive_models().size() else UnitUtils.get_game_unit(models[model].node).get_name()
+
+
+## "; Captain stays (no Vanguard)" for the members of a joined unit without the rule, "" otherwise.
+static func stays_note(gu: GameUnit) -> String:
+	var may := movers(gu)
+	if not may.has(true) or not may.has(false):
+		return ""
+	var names: Array = ([gu] + gu.get_attached_heroes()).filter(func(m: GameUnit) -> bool: return m.get_alive_count() > 0 \
+			and not bool(SoloController.deploy_unit_kind(m)["vanguard"])).map(func(m: GameUnit) -> String: return m.get_name())
+	return "; %s stays where it was deployed (no %s)" % [", ".join(names), _rule(gu)]
 
 
 static func _spots(gu: GameUnit) -> Array:

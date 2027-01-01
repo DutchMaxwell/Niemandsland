@@ -5978,6 +5978,23 @@ pub enum VanguardBreak {
     TooFar { far_in: f64, limit_in: f64 },
     /// A base stands `gap_in` from base `enemy`; the rule asks for more than `limit_in`.
     EnemyGap { gap_in: f64, enemy: usize, limit_in: f64 },
+    /// Model `model` has no such rule and stands off the spot it was deployed on.
+    Fixed { model: usize },
+}
+
+/// How far a model without the rule may stand from its deployed spot and still have stayed: a click or a settle is no move.
+const VANGUARD_STAYED_M: f64 = 0.01;
+
+/// `vanguard_place_break` for a joined unit whose members answer for themselves (GF / AoF Core Rules v3.6.1 p. 2, Hero):
+/// `may_move` holds one answer per model of `unit` (a missing one = yes). A model without the rule stays where it was
+/// deployed; the reach and the enemy gap are asked of the models that may move.
+pub fn vanguard_place_break_by(unit: &[JudgedBase], from: &[(f64, f64)], may_move: &[bool], enemies: &[JudgedBase], reach_in: f64, rules_epoch: u32) -> Option<VanguardBreak> {
+    let may = |i: usize| may_move.get(i).copied().unwrap_or(true);
+    if let Some(model) = (0..unit.len().min(from.len())).find(|&i| !may(i) && v2_dist(unit[i].pos, from[i]) > VANGUARD_STAYED_M) {
+        return Some(VanguardBreak::Fixed { model });
+    }
+    let (moved, spots): (Vec<JudgedBase>, Vec<(f64, f64)>) = unit.iter().zip(from).enumerate().filter(|(i, _)| may(*i)).map(|(_, (m, f))| (*m, *f)).unzip();
+    vanguard_place_break(&moved, &spots, enemies, reach_in, rules_epoch)
 }
 
 /// GF / AoF army books v3.6.1, Vanguard (Union Assault, Fanatic, Drakesworn read the same): a deployed unit may be placed

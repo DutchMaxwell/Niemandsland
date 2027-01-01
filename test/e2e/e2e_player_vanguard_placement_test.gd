@@ -389,3 +389,45 @@ func test_a_spot_from_before_the_sides_does_not_count(seat: String, test_paramet
 	assert_str(_text()).override_failure_message(_text()).contains("⚠ Raiders stands ").contains("from P1's table edge")
 	if seat == "O":
 		assert_array(_told(u).filter(func(row: Array) -> bool: return row[0] == null)).is_equal([[null, 0], [null, 0]])
+
+
+## A joined unit from the epoch where each member answers for itself: only the member with the rule moves. The other one
+## stays where it was deployed, the unit hangs together, and the log says who stays and by which missing rule.
+@warning_ignore('unused_parameter')
+func test_only_the_joined_member_with_the_rule_moves(who: String, test_parameters := [["Captain"], ["Raiders"]]) -> void:
+	await _boot("H")
+	var epoch0 := AiActRecorder.rules_epoch
+	AiActRecorder.rules_epoch = AiActRecorder.EPOCH_JOINED_EXTRA_MOVES
+	var squad := _t.unit("gff", 1, "Raiders", 3, 1, 0.0, 0.0, {}, ["Vanguard"] if who == "Raiders" else [])
+	var hero := _t.unit("gff", 1, "Captain", 1, 3, 0.0, 0.0, {}, ["Vanguard"] if who == "Captain" else [])
+	for u: GameUnit in [squad, hero]:
+		u.unit_properties["faction_folder"] = "dark_brothers"
+	EquipmentDistributor.attach_hero_to_unit(hero, squad)
+	var models: Array = hero.models + squad.models   # a row, 2" from centre to centre: Captain, then the three Raiders
+	for i in models.size():
+		_in_row(models[i], i * 2.0, 12.0)
+	var drop := func() -> void:
+		_t.main._on_units_dropped(models.map(func(m: ModelInstance) -> Dictionary: return {"node": m.node}))
+	drop.call()
+	var mover: Array = hero.models if who == "Captain" else squad.models
+	var stayer: ModelInstance = (squad if who == "Captain" else hero).models[0]
+	var stays := "Captain" if who == "Raiders" else "Raiders"
+	for i in mover.size():   # round the fixed end of the row, so the unit still hangs together
+		_in_row(mover[i], 8.0 if who == "Captain" else -6.0 + i * 2.0, 12.0)
+	drop.call()
+	_t.main._table_warn_deployment([squad])
+	assert_str(_text()).override_failure_message(_text()).contains("Vanguard: Raiders takes its free 9\" placement after deploying; %s stays where it was deployed (no Vanguard)" % stays).not_contains("⚠")
+	var at: Vector3 = stayer.node.global_position
+	stayer.node.global_position += Vector3(0.0, 0.0, 1.5 * INCH)
+	_t.main._table_warn_deployment([squad])
+	assert_str(_text()).contains("has no Vanguard on %s — that model stays where it was deployed" % stays)
+	stayer.node.global_position = at
+	for m: ModelInstance in mover:
+		m.node.global_position += Vector3(0.0, 0.0, 6.0 * INCH)
+	_t.main._table_warn_deployment([squad])
+	assert_str(_text()).contains("would fall out of coherency")
+	AiActRecorder.rules_epoch = epoch0
+
+
+func _in_row(m: ModelInstance, x_in: float, far_in: float) -> void:
+	m.node.global_position = Vector3(x_in * INCH, m.node.global_position.y, (far_in - 24.0) * INCH - SoloController.model_base_radius_m(m))
