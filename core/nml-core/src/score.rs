@@ -523,9 +523,10 @@ fn hold_p(
 /// COUNT difference. `A(1-B) - B(1-A)` collapses to `A - B`, which is why mass
 /// cancels here exactly the way `mission_winner` (mission.rs:247-257) cancels
 /// it. Same [0, 1] scale as `objective_p`, 0.5 = level.
-fn objective_own(
+/// The absence product of `player` and of the other side at one marker.
+fn absence_products(
     state: &State, statics: &[UnitStatic], obj_index: usize, player: i64, incoming: Incoming, rc: &RushCache,
-) -> f64 {
+) -> (f64, f64) {
     let obj = state.objectives[obj_index];
     let mut mine_absent = 1.0f64;
     let mut theirs_absent = 1.0f64;
@@ -537,6 +538,14 @@ fn objective_own(
             theirs_absent *= 1.0 - q;
         }
     }
+    (mine_absent, theirs_absent)
+}
+
+fn objective_own(
+    state: &State, statics: &[UnitStatic], obj_index: usize, player: i64, incoming: Incoming, rc: &RushCache,
+) -> f64 {
+    let obj = state.objectives[obj_index];
+    let (mine_absent, theirs_absent) = absence_products(state, statics, obj_index, player, incoming, rc);
     let a = 1.0 - mine_absent;
     let b = 1.0 - theirs_absent;
     let keep = if obj.owner == 0 {
@@ -630,26 +639,9 @@ fn score_hand_majority(
     total / state.objectives.len() as f64
 }
 
-/// `eval_variant = 3` (mission-play lane, step 2; DESIGN_missions §8) — the
-/// currency the `round_vp` referee books, in EXPECTATION: the VP already
-/// banked (`state.vp`, the ledger the table's round end `round::end_round`
-/// books; the rollout no longer writes it) plus the rounds still to be scored
-/// times each marker's expected
-/// yield (`2 * objective_own - 1`, the referee's three-way seize), plus the
-/// majority bonus the flavour pays (every round, at the end, or never) and an
-/// unclaimed first-seize bounty. `left` counts the rounds the referee has NOT
-/// booked yet: a booked round end arrives with every unit activated and its
-/// round already in the ledger, a mid-round leaf (opener leaf, live pick) still
-/// has this round to score. Below `PENDING_EPOCH_MISSION_POINTS` everything
-/// that is not a plain `round_vp` mission — END scoring, sabotage, the
-/// demolition flavour, no markers — is handed back to variant 0 whole; from
-/// that epoch the printed 3.6.1 pricing weighs every remaining round by its
-/// number, drops the majority term, pays first seize the coming round's number
-/// once, and prices Demolition's standing markers by the chance the other side
-/// takes them.
-/// The sum of the round numbers still to score and the first of them (0 when none).
-fn remaining_round_weight(state: &State, open: bool) -> (f64, f64) {
-    let first = if open { state.round } else { state.round + 1 };
+/// The sum of the round numbers still to come and the current round's number (0 past the last round).
+fn remaining_round_weight(state: &State) -> (f64, f64) {
+    let first = state.round;
     let last = state.rounds_total;
     if first > last {
         return (0.0, 0.0);
@@ -666,8 +658,7 @@ fn score_hand_vp_demolition_269(
 ) -> f64 {
     let vp = vp_of(state.vp.as_deref());
     let banked = (if player == 1 { vp[0] - vp[1] } else { vp[1] - vp[0] }) as f64;
-    let open = (0..state.units()).any(|i| state.alive[i] > 0 && !state.activated[i]);
-    let (weight_sum, coming) = remaining_round_weight(state, open);
+    let (weight_sum, coming) = remaining_round_weight(state);
     let rc = &RushCache::new(state.units());
     let memo = state.vp_memo.as_deref();
     let paid = |side: i64| {
@@ -676,6 +667,7 @@ fn score_hand_vp_demolition_269(
     };
     let mut yield_sum = 0.0f64;
     let mut bounty_sum = 0.0f64;
+    // Demolition has one marker per side by the book; two markers of one side are not a rules case.
     for i in 0..state.objectives.len().min(state.markers_meta.len()) {
         let meta = &state.markers_meta[i];
         let owner = meta.owned_by;
@@ -693,7 +685,8 @@ fn score_hand_vp_demolition_269(
             }
             continue;
         }
-        let p = (2.0 * objective_own(state, statics, i, enemy_side, incoming, rc) - 1.0).max(0.0);
+        let (att_absent, def_absent) = absence_products(state, statics, i, enemy_side, incoming, rc);
+        let p = (1.0 - att_absent) * def_absent;
         if owner == player {
             yield_sum += (1.0 - p) * weight_sum;
             bounty_sum -= p * coming;
@@ -702,10 +695,28 @@ fn score_hand_vp_demolition_269(
             bounty_sum += p * coming;
         }
     }
-    let denom = (weight_sum + coming).max(1.0);
+    let denom = (weight_sum + coming + banked.abs()).max(1.0);
     0.5 + 0.5 * ((banked + yield_sum + bounty_sum) / denom).clamp(-1.0, 1.0)
 }
 
+/// `eval_variant = 3` (mission-play lane, step 2; DESIGN_missions §8) — the
+/// currency the `round_vp` referee books, in EXPECTATION: the VP already
+/// banked (`state.vp`, the ledger the table's round end `round::end_round`
+/// books; the rollout no longer writes it) plus the rounds still to be scored
+/// times each marker's expected
+/// yield (`2 * objective_own - 1`, the referee's three-way seize). Below
+/// `PENDING_EPOCH_MISSION_POINTS` the old count stays: `left` counts the
+/// rounds the referee has NOT booked yet (a booked round end arrives with every
+/// unit activated and its round already in the ledger, a mid-round leaf still
+/// has this round to score), the majority bonus the flavour pays is added, and
+/// everything that is not a plain `round_vp` mission — END scoring, sabotage,
+/// the demolition flavour, no markers — is handed back to variant 0 whole.
+/// From that epoch the printed 3.6.1 pricing weighs the current and every
+/// remaining round by its own number (no booking inference: the shipped
+/// rollout books nothing before the leaf), drops the majority term, pays first
+/// seize the current round's number once, prices Demolition's standing markers
+/// by the chance the other side takes them, and adds |banked| to the divisor so
+/// the clamp never flattens a leaf.
 fn score_hand_vp(
     state: &State, statics: &[UnitStatic], player: i64, incoming: Incoming, by_points: bool,
 ) -> f64 {
@@ -722,7 +733,6 @@ fn score_hand_vp(
     let n = state.objectives.len() as f64;
     let vp = vp_of(state.vp.as_deref());
     let banked = (if player == 1 { vp[0] - vp[1] } else { vp[1] - vp[0] }) as f64;
-    let open = (0..state.units()).any(|i| state.alive[i] > 0 && !state.activated[i]);
     let rc = &RushCache::new(state.units());
     let mut sum = 0.0f64;
     for i in 0..state.objectives.len() {
@@ -739,15 +749,16 @@ fn score_hand_vp(
         .and_then(|v| v.as_f64())
         .unwrap_or(0.0);
     if modern {
-        let (weight_sum, coming) = remaining_round_weight(state, open);
+        let (weight_sum, coming) = remaining_round_weight(state);
         let (bounty, bounty_max) = if first_seize && claimed == 0.0 {
             (lead * coming, coming)
         } else {
             (0.0, 0.0)
         };
-        let denom = (n * weight_sum + bounty_max).max(1.0);
+        let denom = (n * weight_sum + bounty_max + banked.abs()).max(1.0);
         return 0.5 + 0.5 * ((banked + weight_sum * sum + bounty) / denom).clamp(-1.0, 1.0);
     }
+    let open = (0..state.units()).any(|i| state.alive[i] > 0 && !state.activated[i]);
     let left = ((state.rounds_total - state.round).max(0) + i64::from(open)) as f64;
     let majority = flavour.and_then(|v| v.get("majority")).and_then(|v| v.as_str()).unwrap_or("end");
     let (bonus, bonus_max) = match majority {
@@ -1169,9 +1180,41 @@ mod tests {
         st.vp_memo = Some(std::rc::Rc::new(serde_json::Value::Object(memo.as_object().cloned().unwrap_or_default())));
     }
 
-    /// M2 (epoch 269): every round still to come weighs its own number. Open
-    /// round 2 of 4 leaves rounds 2, 3, 4 = 9, not 3 x 1; below 269 the old
-    /// count stays byte-identical.
+    /// Exact copy of the pre-269 `score_hand_vp` arithmetic on the test fixtures.
+    fn old_vp_formula(st: &crate::state::State, player: i64) -> f64 {
+        let n = st.objectives.len() as f64;
+        let vp = crate::mission::vp_of(st.vp.as_deref());
+        let banked = (if player == 1 { vp[0] - vp[1] } else { vp[1] - vp[0] }) as f64;
+        let open = (0..st.units()).any(|i| st.alive[i] > 0 && !st.activated[i]);
+        let left = ((st.rounds_total - st.round).max(0) + i64::from(open)) as f64;
+        let rc = &super::RushCache::new(st.units());
+        let mut sum = 0.0f64;
+        for i in 0..st.objectives.len() {
+            sum += 2.0 * super::objective_own(st, &[], i, player, NO_INCOMING, rc) - 1.0;
+        }
+        let lead = (sum / n).clamp(-1.0, 1.0);
+        let flavour = st.vp_flavour.as_deref();
+        let majority = flavour.and_then(|v| v.get("majority")).and_then(|v| v.as_str()).unwrap_or("end");
+        let (bonus, bonus_max) = match majority {
+            "round" => (left * lead, left),
+            "end" => (lead, 1.0),
+            _ => (0.0, 0.0),
+        };
+        let first_seize =
+            flavour.and_then(|v| v.get("first_seize")).and_then(|v| v.as_bool()).unwrap_or(false);
+        let claimed = st
+            .vp_memo
+            .as_deref()
+            .and_then(|m| m.get("first_seizer"))
+            .and_then(|v| v.as_f64())
+            .unwrap_or(0.0);
+        let (bounty, bounty_max) = if first_seize && claimed == 0.0 { (lead, 1.0) } else { (0.0, 0.0) };
+        let denom = (n * left + bonus_max + bounty_max).max(1.0);
+        0.5 + 0.5 * ((banked + left * sum + bonus + bounty) / denom).clamp(-1.0, 1.0)
+    }
+
+    /// M2 (epoch 269): the current and every round still to come weigh their own
+    /// number: round 2 of 4 is 2 + 3 + 4 = 9; below 269 the old count stays.
     #[test]
     fn variant_3_weights_remaining_rounds_by_their_number_at_269() {
         let mut st = weighted_fixture(r#"{"majority":"end"}"#);
@@ -1180,7 +1223,7 @@ mod tests {
         assert!((old - 23.0 / 28.0).abs() < 1e-12, "below 269: {old}");
         set_epoch(&mut st, 269);
         let new = score_hand_variant(&st, &[], 1, NO_INCOMING, 3);
-        assert!((new - 7.0 / 9.0).abs() < 1e-12, "round 2 open: {new}");
+        assert!((new - 29.0 / 38.0).abs() < 1e-12, "round 2: {new}");
     }
 
     /// M2: no majority term at all from 269 — the same board scores the same
@@ -1190,7 +1233,7 @@ mod tests {
         let mut st = weighted_fixture(r#"{"majority":"none"}"#);
         set_epoch(&mut st, 269);
         let none = score_hand_variant(&st, &[], 1, NO_INCOMING, 3);
-        assert!((none - 7.0 / 9.0).abs() < 1e-12, "no majority: {none}");
+        assert!((none - 29.0 / 38.0).abs() < 1e-12, "no majority: {none}");
         for fl in [r#"{"majority":"end"}"#, r#"{"majority":"round"}"#] {
             let mut other = weighted_fixture(fl);
             set_epoch(&mut other, 269);
@@ -1204,19 +1247,20 @@ mod tests {
         }
     }
 
-    /// M2: first seizing is worth the number of the coming round, once, and
-    /// only while nobody has seized yet; booked rounds put the bounty on the
-    /// next round. Below 269 the old 1-VP bounty stays.
+    /// M2: first seizing is worth the current round's number, once, and only
+    /// while nobody has seized yet; the current round counts even when every
+    /// unit is activated (the shipped rollout books nothing before the leaf).
+    /// Below 269 the old 1-VP bounty stays, booked rows included.
     #[test]
     fn variant_3_first_seize_is_the_coming_round_once_at_269() {
         let fl = r#"{"majority":"none","first_seize":true}"#;
         let mut unclaimed = weighted_fixture(fl);
         set_epoch(&mut unclaimed, 269);
         let got = score_hand_variant(&unclaimed, &[], 1, NO_INCOMING, 3);
-        assert!((got - 0.775).abs() < 1e-12, "open round 2, coming 2: {got}");
+        assert!((got - 16.0 / 21.0).abs() < 1e-12, "round 2, coming 2: {got}");
         set_memo(&mut unclaimed, serde_json::json!({"first_seizer": 2}));
         let claimed = score_hand_variant(&unclaimed, &[], 1, NO_INCOMING, 3);
-        assert!((claimed - 7.0 / 9.0).abs() < 1e-12, "already claimed: {claimed}");
+        assert!((claimed - 29.0 / 38.0).abs() < 1e-12, "already claimed: {claimed}");
         set_memo(&mut unclaimed, serde_json::json!({}));
         set_epoch(&mut unclaimed, 268);
         let old = score_hand_variant(&unclaimed, &[], 1, NO_INCOMING, 3);
@@ -1226,7 +1270,10 @@ mod tests {
         let mut booked = vp_state(&booked_units, &[0.0, 5.0], 2, "round_vp", fl, [1, 0]);
         set_epoch(&mut booked, 269);
         let got = score_hand_variant(&booked, &[], 1, NO_INCOMING, 3);
-        assert!((got - 53.0 / 68.0).abs() < 1e-12, "booked round 2, coming 3: {got}");
+        assert!((got - 16.0 / 21.0).abs() < 1e-12, "all activated round 2 still counts: {got}");
+        set_epoch(&mut booked, 268);
+        let old = score_hand_variant(&booked, &[], 1, NO_INCOMING, 3);
+        assert!((old - 0.85).abs() < 1e-12, "booked first seize below 269: {old}");
     }
 
     fn demolition_fixture(destroyed: [bool; 2], memo: serde_json::Value, epoch: u32) -> crate::state::State {
@@ -1256,14 +1303,14 @@ mod tests {
     }
 
     /// M2: Demolition from 269 prices its standing markers (each side has one
-    /// marker that pays; the divisor is weight_sum + coming), and the
-    /// enemy-destroyed bounty is worth the coming round once; below 269 the
+    /// marker that pays; the divisor is weight_sum + coming + |banked|), and the
+    /// enemy-destroyed bounty is worth the current round once; below 269 the
     /// state still falls back to variant 0.
     #[test]
     fn variant_3_prices_demolitions_standing_marker_at_269() {
         let standing = demolition_fixture([false, false], serde_json::json!({}), 269);
         let v3 = score_hand_variant(&standing, &[], 1, NO_INCOMING, 3);
-        assert!((v3 - 6.0 / 11.0).abs() < 1e-12, "both standing: {v3}");
+        assert!((v3 - 13.0 / 24.0).abs() < 1e-12, "both standing: {v3}");
         assert_ne!(v3, score_hand_variant(&standing, &[], 1, NO_INCOMING, 0));
 
         let destroyed = demolition_fixture([false, true], serde_json::json!({}), 269);
@@ -1271,11 +1318,11 @@ mod tests {
         assert!((v3 - 1.0).abs() < 1e-12, "enemy destroyed, coming 2: {v3}");
         let paid = demolition_fixture([false, true], serde_json::json!({"demolition_enemy_paid_1": true}), 269);
         let v3 = score_hand_variant(&paid, &[], 1, NO_INCOMING, 3);
-        assert!((v3 - 21.0 / 22.0).abs() < 1e-12, "enemy bounty already paid: {v3}");
+        assert!((v3 - 11.0 / 12.0).abs() < 1e-12, "enemy bounty already paid: {v3}");
 
         let lost = demolition_fixture([true, false], serde_json::json!({}), 269);
         let v3 = score_hand_variant(&lost, &[], 1, NO_INCOMING, 3);
-        assert!((v3 - 1.0 / 22.0).abs() < 1e-12, "own destroyed, enemy bounty pending: {v3}");
+        assert!((v3 - 1.0 / 12.0).abs() < 1e-12, "own destroyed, enemy bounty pending: {v3}");
 
         let old = demolition_fixture([false, false], serde_json::json!({}), 268);
         assert_eq!(
@@ -1298,6 +1345,17 @@ mod tests {
         assert!(v(&in_reach) > v(&out_of_reach), "in reach must beat out of reach");
     }
 
+    /// M2 round three: the seizure chance is the attacker's presence alone,
+    /// A * (1 - B), regardless of the marker's current owner; a held marker
+    /// with nobody near and my unit half in reach gives p = 0.5, not 0.
+    #[test]
+    fn demolition_269_uses_attacker_alone_presence_for_a_held_marker() {
+        let mut held = demolition_positions(0.1, -20.0, 20.0, 0.0);
+        held.objectives[1].owner = 2;
+        let v = score_hand_variant(&held, &[], 1, NO_INCOMING, 3);
+        assert!((v - 0.75).abs() < 1e-12, "held by its owner's side, attacker half in reach: {v}");
+    }
+
     /// M2 cure (b): my own standing marker under threat scores lower, because
     /// the enemy's chance to take it costs me my yield and pays him the bounty.
     #[test]
@@ -1314,6 +1372,11 @@ mod tests {
     /// add up to 1.
     #[test]
     fn demolition_269_mirrors_to_one_in_every_row() {
+        let held = {
+            let mut st = demolition_positions(0.1, -20.0, 20.0, 0.0);
+            st.objectives[1].owner = 2;
+            st
+        };
         let rows = [
             demolition_fixture([false, false], serde_json::json!({}), 269),
             demolition_fixture([false, true], serde_json::json!({}), 269),
@@ -1323,6 +1386,7 @@ mod tests {
             demolition_positions(-20.0, -20.0, 20.0, 0.0),
             demolition_positions(-20.0, 0.1, 0.0, 20.0),
             demolition_positions(-20.0, -20.0, 0.0, 20.0),
+            held,
         ];
         for (i, st) in rows.iter().enumerate() {
             let v1 = score_hand_variant(st, &[], 1, NO_INCOMING, 3);
@@ -1331,20 +1395,81 @@ mod tests {
         }
     }
 
+    /// M2 round three: a banked lead widens the divisor instead of clamping;
+    /// banked +6 in round 4 still separates losing, neutral and holding, and
+    /// the mirror sums to 1.
+    #[test]
+    fn epoch_269_keeps_a_banked_lead_from_flattening_the_leaf() {
+        let units = [U("p1_0_a", 1, 20.0, 6, false, false), U("p2_0_a", 2, -20.0, 6, false, false)];
+        let leaf = |owner: i64| {
+            let mut st = vp_state(&units, &[0.0], 4, "round_vp", r#"{"majority":"none"}"#, [6, 0]);
+            set_epoch(&mut st, 269);
+            st.objectives[0].owner = owner;
+            st
+        };
+        let losing = leaf(2);
+        let neutral = leaf(0);
+        let holding = leaf(1);
+        let v = |st: &crate::state::State, p| score_hand_variant(st, &[], p, NO_INCOMING, 3);
+        let (l, n, h) = (v(&losing, 1), v(&neutral, 1), v(&holding, 1));
+        assert!((l - 0.6).abs() < 1e-12, "losing: {l}");
+        assert!((n - 0.8).abs() < 1e-12, "neutral: {n}");
+        assert!((h - 1.0).abs() < 1e-12, "holding: {h}");
+        assert!(l < n && n < h, "losing < neutral < holding: {l} < {n} < {h}");
+        for (name, st) in [("losing", &losing), ("neutral", &neutral), ("holding", &holding)] {
+            let (v1, v2) = (v(st, 1), v(st, 2));
+            assert!((v1 + v2 - 1.0).abs() < 1e-12, "{name}: mirror {v1} + {v2}");
+        }
+    }
+
+    /// M2: the shipped rollout prices the leaf right after the opener (no
+    /// round-end booking), so the current round always counts from 269 — the
+    /// last activation of round 2 and of round 4 must prefer taking one
+    /// neutral marker to staying away.
+    #[test]
+    fn rollout_leaf_counts_the_current_round_for_the_last_activation_at_269() {
+        let knobs = crate::acts::Knobs::default();
+        let terrain = crate::terrain::Terrain::absent();
+        let seams = crate::plan::seams_of(&knobs);
+        let statics = [crate::unit::UnitStatic::default(), crate::unit::UnitStatic::default()];
+        let roll = crate::rollout::Rollout::new(
+            crate::playout::Policy::new(&statics, &terrain, seams),
+            knobs,
+        );
+        for round in [2, 4] {
+            let taken = {
+                let units = [U("p1_0_a", 1, 0.0, 6, false, true), U("p2_0_a", 2, -5.0, 6, false, true)];
+                let mut st = vp_state(&units, &[0.0], round, "round_vp", r#"{"majority":"none"}"#, [0, 0]);
+                set_epoch(&mut st, 269);
+                st
+            };
+            let away = {
+                let units = [U("p1_0_a", 1, 5.0, 6, false, true), U("p2_0_a", 2, -5.0, 6, false, true)];
+                let mut st = vp_state(&units, &[0.0], round, "round_vp", r#"{"majority":"none"}"#, [0, 0]);
+                set_epoch(&mut st, 269);
+                st
+            };
+            let vt = roll.blend_score(std::slice::from_ref(&taken), 1);
+            let va = roll.blend_score(std::slice::from_ref(&away), 1);
+            assert!(vt > va, "round {round}: taking the marker {vt} must beat staying away {va}");
+        }
+    }
+
     /// M2 cure (d): below 269 the demolition flavour and the progressive
-    /// flavours keep the main bits exactly.
+    /// flavours keep the main bits exactly (assert_eq against the old formula).
     #[test]
     fn below_269_keeps_the_main_bits_for_demolition_and_progressive() {
-        for (fl, want) in [
-            (r#"{"majority":"none"}"#, 5.0 / 6.0),
-            (r#"{"majority":"end"}"#, 23.0 / 28.0),
-            (r#"{"majority":"round"}"#, 29.0 / 36.0),
-            (r#"{"majority":"none","first_seize":true}"#, 23.0 / 28.0),
+        for fl in [
+            r#"{"majority":"none"}"#,
+            r#"{"majority":"end"}"#,
+            r#"{"majority":"round"}"#,
+            r#"{"majority":"none","first_seize":true}"#,
         ] {
             let mut st = weighted_fixture(fl);
             set_epoch(&mut st, 268);
             let got = score_hand_variant(&st, &[], 1, NO_INCOMING, 3);
-            assert!((got - want).abs() < 1e-12, "{fl}: below 269 expected {want}, got {got}");
+            let main = old_vp_formula(&st, 1);
+            assert_eq!(got, main, "{fl}: below 269 must equal the main arithmetic to the bit");
         }
         let booked_units = [U("p1_0_a", 1, 0.0, 6, false, true), U("p2_0_a", 2, -5.0, 6, false, true)];
         let mut booked = vp_state(
@@ -1352,12 +1477,12 @@ mod tests {
         );
         set_epoch(&mut booked, 268);
         let got = score_hand_variant(&booked, &[], 1, NO_INCOMING, 3);
-        assert!((got - 0.85).abs() < 1e-12, "booked first seize below 269: {got}");
+        assert_eq!(got, old_vp_formula(&booked, 1), "booked first seize below 269 must stay bit-identical");
         let demo = demolition_fixture([false, false], serde_json::json!({}), 268);
         let v0 = score_hand_variant(&demo, &[], 1, NO_INCOMING, 0);
-        assert!((v0 - 0.75).abs() < 1e-12, "main demolition value: {v0}");
         assert_eq!(score_hand_variant(&demo, &[], 1, NO_INCOMING, 3), v0);
         assert_eq!(score_hand_variant(&demo, &[], 1, NO_INCOMING, 4), v0);
+        assert_eq!(v0, 0.75, "main demolition value bit for bit");
     }
 
     /// M2: variant 4 keeps variant 3's demolition pricing from 269.
