@@ -171,7 +171,7 @@ func test_a_reset_puts_the_unit_back_and_erases_every_drop() -> void:
 		.override_failure_message("trails undo: %s" % [net.sent]).is_equal(_sorted(drops))
 	assert_array(_sent(net, "sync_log_event").filter(func(a: Array) -> bool: return a[1] == LINE)).has_size(1)
 	assert_array(_sent(net, "sync_unit_property").filter(func(a: Array) -> bool: return a[1] == "moved_round")) \
-		.override_failure_message("moved_round not sent: %s" % [net.sent]).is_equal([[u.unit_id, "moved_round", 0]])
+		.override_failure_message("moved_round not sent: %s" % [net.sent]).is_equal([[u.unit_id, "moved_round", 0, _main.opr_army_manager.current_round]])
 	_end_net()
 	assert_str(_main.undo_manager.undo_for(peer)).override_failure_message("Ctrl+Z after a reset").is_equal("")
 

@@ -71,10 +71,10 @@ static func drop_point(carrier: GameUnit, opponent_units: Array, drop_in := 1.0)
 
 ## One owner's live roster in army order. No board capture. A missing ID, reserve or cargo link
 ## makes the whole set unsuitable for the core's on-table activation query.
-static func activation_pool(army: OPRArmyManager, units: Array[GameUnit]) -> Dictionary:
+static func activation_pool(army: OPRArmyManager, units: Array) -> Dictionary:
 	var ids := PackedStringArray()
 	var rows := PackedInt64Array()
-	for u in units:
+	for u: GameUnit in units:
 		if u.unit_id.is_empty() or army.get_game_unit_by_id(u.unit_id) != u:
 			return {"ok": false, "reason": "unit_id"}
 		var host := u.get_attached_to() as GameUnit
@@ -1352,7 +1352,7 @@ static func run_effect_hits(main, victim: GameUnit, opts := {}) -> int:
 			var kind := str(r.get("kind", ""))
 			var count := int(r.get("faces", 0))
 			var target := int(r.get("target", 1))
-			var faces: Array = []
+			var faces: Variant
 			if kind == "effect_hits":
 				var dice := "2D3" if count == 2 else "D6+1"
 				faces = await main._solo_tray_roll(count, target, label, "attack",
@@ -1360,7 +1360,8 @@ static func run_effect_hits(main, victim: GameUnit, opts := {}) -> int:
 			else:
 				var purpose := ("Defense save vs %s" if kind == "defense" else "Regeneration vs %s") % name
 				faces = await main._owner_roll(victim, count, target, kind, purpose, {"label": label, "what": purpose})
-			if faces.is_empty() and _tables == table_no:   # a gone table: the loop's head says the cut line
+			if faces == null: continue   # a gone table: the loop's head says the cut line
+			if faces.is_empty():
 				main._log_rule_event(BattleLog.Category.COMBAT, "%s: %s roll cancelled — no wounds landed" % [name, victim.get_name()], ai)
 				break
 			supplied.append(faces)
@@ -2230,9 +2231,13 @@ static func drive(main, h: int, unit: GameUnit, transcript: Array, ai: bool,
 			main._solo_leg = str(mapped[1])   # AI-G4 H1a: dice.jsonl's `leg` of the roll
 		if kind == "cast" and not cx.is_empty():
 			main._cast_on_faces = func(f: Array) -> void: _cast_thrown(main, cx, r, f, true)
-		var faces: Array = known if known != null else await main._owner_roll(roller, int(r["faces"]), int(r["target"]), tray_kind, purpose,
+		var faces: Variant = known if known != null else await main._owner_roll(roller, int(r["faces"]), int(r["target"]), tray_kind, purpose,
 			{"label": label, "what": purpose if not purpose.is_empty() else "%s dice" % kind}, AttackRecord.seat_of(resume, roller, kind))
 		main._cast_on_faces = Callable()
+		if faces == null:   # its table is gone: no failure, no seal, and the stage may hold another card by now
+			main._solo_leg = leg_before
+			_say_cut(main, unit)
+			return {"step": "cancelled"}
 		replies.append([asked, faces])
 		stood = replies.size()
 		main._solo_leg = leg_before
@@ -2772,8 +2777,9 @@ static func run_start(main, unit: GameUnit) -> Dictionary:
 			var target := int(r.get("target", 5))
 			var label: String = "AI (%s)" % unit.get_name() if ai else main._roller_label(unit)
 			var purpose := "Reanimation: %d+ restores models/wounds" % target
-			var faces: Array = await main._owner_roll(unit, int(r.get("faces", 0)), target, "attack", purpose,
+			var faces: Variant = await main._owner_roll(unit, int(r.get("faces", 0)), target, "attack", purpose,
 				{"label": label, "what": purpose})
+			if faces == null: continue   # a gone table: the loop's head ends it
 			successes = faces.filter(func(f: Variant) -> bool: return DiceRules.is_success(int(f), target, 0)).size()
 			t.append({"t": "faces", "faces": faces})
 			continue
@@ -5393,6 +5399,20 @@ static func session_open(unit_id: String) -> bool:
 	return _sessions.has(unit_id)
 
 
+## The open activation of `unit` itself, to ask with `is_same` whether it is still the one: a unit that has begun again has another.
+static func session_of(unit: GameUnit) -> Dictionary:
+	return _sessions.get(unit.unit_id, {})
+
+
+## To ask after a wait: whether the activation that `unit` is in now is still the open one. Without one (a table played by hand) its table and its
+## round are asked.
+static func still_acts(main, unit: GameUnit) -> Callable:
+	var began := session_of(unit)
+	var now := func() -> Array: return [main._table_generation, main.opr_army_manager.current_round]
+	var then: Array = now.call()
+	return func() -> bool: return now.call() == then if began.is_empty() else is_same(began, session_of(unit))
+
+
 ## The unit that acts when `unit` does: a joined Hero has no activation of its own (GF / AoF Core Rules v3.6.1 p. 2, Hero), so its
 ## card and its wheel work on the unit's, and that is the only way there once the unit's own models have fallen.
 static func acting(unit: GameUnit) -> GameUnit:
@@ -7902,6 +7922,12 @@ static func quick_shot(unit: GameUnit, target: GameUnit) -> bool:
 	return bool(_boardless_core().quick_shot_allows(profile, own, vs, AiActRecorder.rules_epoch))
 
 
+## [method quick_shot] for one enemy among many in a search: of the target the core gets only its records, so an enemy without any is the very
+## question asked with no target. `bare` is that answer, asked once by the caller.
+static func quick_shot_among(unit: GameUnit, target: GameUnit, bare: bool) -> bool:
+	return bare if _unit_records(target).is_empty() else quick_shot(unit, target)
+
+
 ## The Counter facts of `unit` with its attached heroes, the rules core's (`NmlCore.counter_facts`; GF / AoF 3.6.1 p.2
 ## Counter, p.1 Shaken counts as Fatigued): `{"has_counter", "strikes_back", "strikes_first", "counter_models"}`
 ## (`counter_models` is the pre-3.6 Impact cut, 0 from `EPOCH_73_V36`). No board. Reads the unit; decides nothing.
@@ -9774,9 +9800,10 @@ static func _step_effect(main, unit: GameUnit, is_dangerous: bool, core_opts: Di
 			"fearless": ["Morale recovery die — Fearless (%d+)" % tgt, "Fearless recovery die"],
 			"no_retreat": ["No Retreat self-wounds (1-%d = wound)" % (tgt - 1), "No Retreat self-wound dice"]}.get(kind,
 			["Morale test: %s (%d+)" % [unit.get_name(), tgt], "morale test"])
-		var faces: Array = await main._owner_roll(unit, int(r["faces"]), tgt, kind, str(meta[0]), {"label": owner_label, "what": str(meta[1])})
+		var faces: Variant = await main._owner_roll(unit, int(r["faces"]), tgt, kind, str(meta[0]), {"label": owner_label, "what": str(meta[1])})
+		if faces == null: continue   # a gone table: the loop's head says the cut line
 		main._solo_spend_once_kind(unit, r.get("spend_roles", []), str(r.get("keep_spell", "")))
-		if faces.is_empty() and _tables == table_no:   # a gone table: the loop's head says the cut line
+		if faces.is_empty():
 			if session.is_empty(): core.release(h)
 			_hold_effect(main, unit, is_dangerous, "empty_roll", "the roll came back empty"); return r
 		supplied.append(faces)
@@ -9913,9 +9940,10 @@ static func _run_surprise(main, unit: GameUnit, pending: Dictionary) -> Dictiona
 		var tgt := int(r["target"])
 		var roller: GameUnit = main.opr_army_manager.game_units.get(str(r.get("owner_key", "")), unit)
 		var what := "Surprise Attack hits: %d+" % tgt if kind == "surprise" else "%s (%d+) vs Surprise Attack" % [kind.capitalize(), tgt]
-		var faces: Array = await main._owner_roll(roller, int(r["faces"]), tgt, "attack" if kind == "surprise" else kind, what,
+		var faces: Variant = await main._owner_roll(roller, int(r["faces"]), tgt, "attack" if kind == "surprise" else kind, what,
 			{"label": main._roller_label(roller), "what": what})
-		if faces.is_empty() and _tables == table_no:
+		if faces == null: continue   # a gone table: the loop's head ends it
+		if faces.is_empty():
 			core.release(h); hold.call("empty_roll", "the roll came back empty"); return r
 		supplied.append(faces)
 	if str(r.get("step", "")) != "done":

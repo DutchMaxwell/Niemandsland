@@ -1,7 +1,9 @@
 //! The opponent deploys a regiment as one block. Book: AoF: Regiments Advanced Rules v3.6.1, Deploying Armies, General
 //! Movement (1" from other units); spec RG-13. Metres, 25 mm bases, a 6 ft x 4 ft table.
 use crate::acts::PENDING_EPOCH_AOFR_BLOCK_DEPLOY as NOW;
-use crate::deployment::{across_yaw, block_spec, deploy_base_radius_of, deploy_turn, ModelShape, Occupied, Placement, Rect, UnitSpec};
+use crate::deployment::{across_yaw, base_in_zones, block_spec, deploy_base_radius_of, deploy_turn, settle_shape_geoms_blocks, settle_verdicts, zones_contain,
+    ModelShape, Occupied, Placement, Rect, SettleUnit, UnitSpec};
+use crate::objectives::Zone;
 use crate::regiment::obb_gap_m;
 use crate::terrain::{obb_edges_m, Obb, Terrain};
 
@@ -179,4 +181,188 @@ fn an_exhausted_deployment_zone_reports_the_stack_before_play() {
         assert!(v.overlap_other > 0);
         assert!(v.reasons().contains(&"overlaps another unit"));
     }
+}
+
+/// Two games between computer seats ended a deployment with a block the judge calls illegal. These are their placements,
+/// as the table asked for them (millimetres): the side's occupied circles and, for the second, the bases already down.
+fn seed_board(cells: Vec<[f64; 3]>, walls: Vec<[[f64; 2]; 2]>) -> Terrain {
+    let cell_params = crate::terrain::CellParams { table_size_feet: [6.0, 4.0], grid_rotation_degrees: 0.0, grid_size_inches: 3.0, inches_to_meters: INCH_M };
+    Terrain::build(&crate::terrain::PlainTerrain { cells, walls, cell_params, ..Default::default() })
+}
+
+const SEED_ZONE: Rect = Rect { pos: (-0.9144, -0.6096), size: (1.8288, 0.3048) };
+const SEED_MARKS: [(f64, f64); 3] = [(-0.4064, 0.0), (0.0, 0.0), (0.4064, 0.0)];
+
+fn discs(rows: &[[f64; 3]]) -> Vec<Occupied> {
+    rows.iter().map(|r| Occupied { pos: (r[0] / 1000.0, r[1] / 1000.0), radius: r[2] / 1000.0 }).collect()
+}
+
+/// The first: a Vanguard block, free to be moved 9" after it is placed, was moved until its rear rank hung over the table.
+#[test]
+fn a_vanguard_block_is_moved_no_further_than_the_table() {
+    const TAKEN: [[f64; 3]; 8] = [[-12.0, -392.0, 114.0], [185.0, -567.0, 143.0], [397.0, -367.0, 99.0], [597.0, -354.0, 95.0], [-246.0, -376.0, 84.0], [822.0, -392.0, 114.0], [-431.0, -376.0, 84.0], [-642.0, -412.0, 123.0]];
+    let host = [0.025, 0.050];
+    let mut s = wide(10, 5, &[], &SEED_ZONE);
+    (s.vanguard, s.place_in_m, s.block) = (true, Some(9.0 * INCH_M), Some(block_spec(host, 10, &[], 5, 0.0)));
+    s.model_shapes = vec![ModelShape { is_oval: false, w_mm: 25, d_mm: 50, tough: 1, n: 10 }];
+    s.base_r_m = deploy_base_radius_of(&s);
+    let mut occupied = discs(&TAKEN);
+    let (p, _) = deploy_turn(&s, 2, &SEED_ZONE, None, None, &mut occupied, &[], &[], &SEED_MARKS, &seed_board(Vec::new(), Vec::new()), NOW);
+    for m in &p.models {
+        assert!(m.0.abs() + host[0] / 2.0 <= 36.0 * INCH_M + 1e-6 && m.1.abs() + host[1] / 2.0 <= 24.0 * INCH_M + 1e-6, "{:?} at {:?}", m, p.spot);
+    }
+}
+
+/// The second: the units' circles filled the zone, so the block was put where it overlapped the fewest bases - on another
+/// unit's Hero - although the rectangles left room for it.
+#[test]
+fn a_block_takes_a_legal_spot_when_only_the_circles_are_full() {
+    const TAKEN: [[f64; 3]; 10] = [[623.0, -361.0, 98.0], [173.0, -382.0, 66.0], [-2.0, -457.0, 66.0], [198.0, -557.0, 109.0], [-581.0, -376.0, 84.0], [442.0, -533.0, 114.0], [659.0, -511.0, 157.0], [-296.0, -536.0, 98.0], [-621.0, -561.0, 98.0], [292.0, -379.0, 81.0]];
+    const DOWN: [[f64; 3]; 62] = [[583.0, -341.0, 20.0], [623.0, -341.0, 20.0], [663.0, -341.0, 20.0], [583.0, -381.0, 20.0], [623.0, -381.0, 20.0], [663.0, -381.0, 20.0], [148.0, -532.0, 25.0], [173.0, -532.0, 25.0], [198.0, -532.0, 25.0], [223.0, -532.0, 25.0], [248.0, -532.0, 25.0], [148.0, -582.0, 25.0], [173.0, -582.0, 25.0], [198.0, -582.0, 25.0], [223.0, -582.0, 25.0], [248.0, -582.0, 25.0], [-581.0, -376.0, 50.0], [412.0, -503.0, 15.0], [442.0, -503.0, 15.0], [472.0, -503.0, 15.0], [502.0, -503.0, 15.0], [382.0, -533.0, 15.0], [412.0, -533.0, 15.0], [442.0, -533.0, 15.0], [472.0, -533.0, 15.0], [502.0, -533.0, 15.0], [442.0, -563.0, 15.0], [382.0, -503.0, 15.0], [599.0, -466.0, 15.0], [629.0, -466.0, 15.0], [659.0, -466.0, 15.0], [689.0, -466.0, 15.0], [719.0, -466.0, 15.0], [599.0, -496.0, 15.0], [629.0, -496.0, 15.0], [659.0, -496.0, 15.0], [689.0, -496.0, 15.0], [719.0, -496.0, 15.0], [599.0, -526.0, 15.0], [629.0, -526.0, 15.0], [659.0, -526.0, 15.0], [689.0, -526.0, 15.0], [719.0, -526.0, 15.0], [599.0, -556.0, 15.0], [629.0, -556.0, 15.0], [659.0, -556.0, 15.0], [689.0, -556.0, 15.0], [719.0, -556.0, 15.0], [754.0, -471.0, 20.0], [-336.0, -516.0, 20.0], [-296.0, -516.0, 20.0], [-256.0, -516.0, 20.0], [-336.0, -556.0, 20.0], [-296.0, -556.0, 20.0], [-256.0, -556.0, 20.0], [-661.0, -541.0, 20.0], [-621.0, -541.0, 20.0], [-581.0, -541.0, 20.0], [-661.0, -581.0, 20.0], [-621.0, -581.0, 20.0], [-581.0, -581.0, 20.0], [292.0, -379.0, 50.0]];
+    let host = [0.100, 0.150];
+    let mut s = wide(1, 1, &[], &SEED_ZONE);
+    s.block = Some(block_spec(host, 1, &[], 1, 0.0));
+    s.model_shapes = vec![ModelShape { is_oval: false, w_mm: 100, d_mm: 150, tough: 1, n: 1 }];
+    s.base_r_m = deploy_base_radius_of(&s);
+    let (mut occupied, down) = (discs(&TAKEN), discs(&DOWN));
+    // the game's ground that matters: without it a circle is still free somewhere and the case does not arise
+    let cells = vec![[14.0, 7.0, 3.0], [12.0, 9.0, 3.0], [4.0, 9.0, 4.0], [8.0, 9.0, 4.0]];
+    let walls = vec![[[0.0, -0.381], [0.0762, -0.381]]];
+    let (p, _) = deploy_turn(&s, 2, &SEED_ZONE, None, None, &mut occupied, &down, &[], &SEED_MARKS, &seed_board(cells, walls), NOW);
+    let block = Obb { c: [p.spot.0, p.spot.1], he: host.map(|v| v / 2.0), yaw: 0.0, kind: crate::terrain::NONE, slabs: Vec::new() };
+    assert!(inside(&block, &SEED_ZONE), "{:?}", p.spot);
+    for b in &down {
+        let base = Obb { c: [b.pos.0, b.pos.1], he: [b.radius; 2], yaw: 0.0, kind: crate::terrain::NONE, slabs: Vec::new() };
+        assert!(obb_gap_m(&block, &base) >= INCH_M - 1e-6, "{:?} beside {:?}", p.spot, b.pos);
+    }
+}
+
+/// Six ranks of 50 mm bases leave a 12" zone 5 mm of play, less than the grid's step: the scan has to start flush with the
+/// zone's edge on both axes, or it has no row and hands out its centre, here on another unit.
+#[test]
+fn a_block_as_deep_as_the_zone_is_still_scanned() {
+    let host = [0.025, 0.050];
+    let mut s = wide(30, 5, &[], &SEED_ZONE);
+    s.block = Some(block_spec(host, 30, &[], 5, across_yaw(&SEED_ZONE)));
+    s.model_shapes = vec![ModelShape { is_oval: false, w_mm: 25, d_mm: 50, tough: 1, n: 30 }];
+    s.base_r_m = deploy_base_radius_of(&s);
+    let friend = [Occupied { pos: SEED_ZONE.centre(), radius: BASE_M / 2.0 }];
+    let (p, _) = deploy_turn(&s, 2, &SEED_ZONE, None, None, &mut friend.to_vec(), &friend, &[], &SEED_MARKS, &Terrain::default(), NOW);
+    let other = Obb { c: [friend[0].pos.0, friend[0].pos.1], he: [BASE_M / 2.0; 2], yaw: 0.0, kind: crate::terrain::NONE, slabs: Vec::new() };
+    for m in &p.models {
+        let base = Obb { c: [m.0, m.1], he: host.map(|v| v / 2.0), yaw: 0.0, kind: crate::terrain::NONE, slabs: Vec::new() };
+        assert!(inside(&base, &SEED_ZONE) && obb_gap_m(&base, &other) >= INCH_M - 1e-6, "{:?} at {:?}", m, p.spot);
+    }
+}
+
+/// A drawn zone with a narrow notch between a base's corners: the corners are inside, the base is not.
+#[test]
+fn a_block_base_is_not_set_over_a_notch_of_a_drawn_zone() {
+    let zone = [Zone::Poly(vec![[-36, -24], [36, -24], [36, -12], [1, -12], [0, -22], [0, -12], [-36, -12]])];
+    let side = 0.050;
+    let mut s = wide(1, 1, &[], &SEED_ZONE);
+    s.block = Some(block_spec([side; 2], 1, &[], 1, 0.0));
+    s.model_shapes = vec![ModelShape { is_oval: false, w_mm: 50, d_mm: 50, tough: 1, n: 1 }];
+    s.base_r_m = deploy_base_radius_of(&s);
+    // the scan's spot whose centre the notch runs through, with the objective on it
+    let wanted = (SEED_ZONE.pos.0 + 37.0 * side / 2.0, SEED_ZONE.pos.1 + 10.0 * side / 2.0);
+    let mut full = vec![Occupied { pos: SEED_ZONE.centre(), radius: 2.0 }];
+    let down = [Occupied { pos: (0.8, -0.55), radius: BASE_M / 2.0 }];
+    let (p, _) = deploy_turn(&s, 2, &SEED_ZONE, Some(&zone), None, &mut full, &down, &[], &[wanted], &Terrain::default(), NOW);
+    assert_eq!(points_outside(&zone, p.spot, side), 0, "{:?}", p.spot);
+}
+
+/// How many points of a dense grid under a square base of `side` at `at` stand outside the drawn zone.
+fn points_outside(zone: &[Zone], at: (f64, f64), side: f64) -> usize {
+    let off = |i: i32| side * (f64::from(i) / 100.0 - 0.5) * 0.98;
+    (0..=100).flat_map(|i| (0..=100).map(move |k| (off(i), off(k)))).filter(|o| !zones_contain(zone, (at.0 + o.0, at.1 + o.1))).count()
+}
+
+/// The same question on the first scan, over an empty zone: the circle round the base keeps its nine points inside while
+/// the notch cuts in between them.
+#[test]
+fn the_first_scan_asks_a_drawn_zone_under_the_whole_base_too() {
+    let zone = [Zone::Poly(vec![[-36, -24], [36, -24], [36, -12], [1, -12], [0, -17], [0, -12], [-36, -12]])];
+    let side = 0.100;
+    let mut s = wide(1, 1, &[], &SEED_ZONE);
+    s.block = Some(block_spec([side; 2], 1, &[], 1, 0.0));
+    s.model_shapes = vec![ModelShape { is_oval: false, w_mm: 100, d_mm: 100, tough: 1, n: 1 }];
+    s.base_r_m = deploy_base_radius_of(&s);
+    let wanted = (-0.03408932, -0.41388932);
+    let (p, _) = deploy_turn(&s, 2, &SEED_ZONE, Some(&zone), None, &mut Vec::new(), &[], &[], &[wanted], &Terrain::default(), NOW);
+    assert_eq!(points_outside(&zone, p.spot, side), 0, "{:?}", p.spot);
+}
+
+/// The same zone drawn: the flush row lies on its edge, where the rounding of a position must not put a corner outside.
+#[test]
+fn a_block_as_deep_as_a_drawn_zone_stands_in_it_without_a_warning() {
+    let zone = [Zone::Poly(vec![[-36, -24], [36, -24], [36, -12], [-36, -12]])];
+    let host = [0.025, 0.050];
+    let mut s = wide(30, 5, &[], &SEED_ZONE);
+    s.block = Some(block_spec(host, 30, &[], 5, across_yaw(&SEED_ZONE)));
+    s.model_shapes = vec![ModelShape { is_oval: false, w_mm: 25, d_mm: 50, tough: 1, n: 30 }];
+    s.base_r_m = deploy_base_radius_of(&s);
+    let (p, events) = deploy_turn(&s, 2, &SEED_ZONE, Some(&zone), None, &mut Vec::new(), &[], &[], &SEED_MARKS, &Terrain::default(), NOW);
+    assert!(events.is_empty(), "{:?}: {:?}", p.spot, events.iter().map(|e| e.rule.as_str()).collect::<Vec<_>>());
+}
+
+/// Twelve ranks of 25 mm squares fill a drawn 12" zone flush: what the placement sets down, the finish must not call out of
+/// the zone, though the rear row's rounded position puts its corners a thousandth of a millimetre past the edge.
+#[test]
+fn the_finish_judges_a_flush_block_as_the_placement_did() {
+    let zone = [Zone::Poly(vec![[-36, -24], [36, -24], [36, -12], [-36, -12]])];
+    let s = wide(60, 5, &[], &SEED_ZONE);
+    let (p, _) = deploy_turn(&s, 2, &SEED_ZONE, Some(&zone), None, &mut Vec::new(), &[], &[], &SEED_MARKS, &Terrain::default(), NOW);
+    let unit = SettleUnit { models: p.models.iter().map(|m| [m.0 as f32, m.1 as f32]).collect(), geoms: settle_shape_geoms_blocks(&s, NOW, &[0; 60]),
+        zone: SEED_ZONE, flying: false, footprint: Vec::new(), shapes: zone.to_vec(), chain_in: 9.0, blocks: vec![0; 60] };
+    let v = settle_verdicts(&[unit], &[1], &[9.0], &Terrain::default(), &[], &[], NOW);
+    assert_eq!(v[0].out_of_zone, 0, "{:?}", p.spot);
+}
+
+/// A 5.54 mm cut lies under the base's side of the spot by the objective.
+#[test]
+fn a_block_base_is_not_set_over_a_cut_narrower_than_any_grid() {
+    let zone = [Zone::Poly(vec![[-36, -24], [36, -24], [36, -12], [-6, -12], [-7, -15], [-7, -12], [-36, -12]])];
+    let side = 0.100;
+    let mut s = wide(1, 1, &[], &SEED_ZONE);
+    s.block = Some(block_spec([side; 2], 1, &[], 1, 0.0));
+    s.model_shapes = vec![ModelShape { is_oval: false, w_mm: 100, d_mm: 100, tough: 1, n: 1 }];
+    s.base_r_m = deploy_base_radius_of(&s);
+    let (p, _) = deploy_turn(&s, 2, &SEED_ZONE, Some(&zone), None, &mut Vec::new(), &[], &[], &[(-0.18408932, -0.41388932)], &Terrain::default(), NOW);
+    assert_eq!(points_outside(&zone, p.spot, side), 0, "{:?}", p.spot);
+}
+
+/// The one question, asked directly: a notch's tip 0.4 mm into the base, two zones meeting under it, and a slit between them.
+#[test]
+fn a_base_is_in_the_zones_only_when_no_border_runs_through_it() {
+    let half = (0.050, 0.050);
+    let notch = [Zone::Poly(vec![[-36, -24], [36, -24], [36, -12], [1, -12], [0, -17], [-1, -12], [-36, -12]])];
+    let tip = -17.0 * INCH_M;
+    assert!(!base_in_zones(&notch, (0.0, tip + 0.0004 - 0.050), half, 0.0), "a bite of 0.4 mm");
+    assert!(base_in_zones(&notch, (0.0, tip - 0.0004 - 0.050), half, 0.0), "below the tip");
+    let left = Zone::Poly(vec![[-36, -24], [0, -24], [0, -12], [-36, -12]]);
+    let meeting = [left.clone(), Zone::Poly(vec![[0, -24], [36, -24], [36, -12], [0, -12]])];
+    let slit = [left, Zone::Poly(vec![[0, -24], [36, -24], [36, -12], [1, -12]])];
+    let middle = (0.0, -18.0 * INCH_M);
+    assert!(base_in_zones(&meeting, middle, half, 0.0), "zones that touch along an edge");
+    assert!(!base_in_zones(&slit, middle, half, 0.0), "zones with a slit between them");
+}
+
+/// A block turned by 45 degrees, as a player may set it, flush along a slanted zone edge: its own corners are inside. The
+/// straight box round it is not.
+#[test]
+fn the_finish_asks_a_turned_block_base_as_it_stands() {
+    let zone = [Zone::Poly(vec![[-24, -24], [24, -24], [-24, 24]])];
+    let table = Rect { pos: (-0.6096, -0.6096), size: (1.2192, 1.2192) };
+    let mut s = wide(1, 1, &[], &table);
+    s.model_shapes = vec![ModelShape { is_oval: false, w_mm: 100, d_mm: 100, tough: 1, n: 1 }];
+    s.facing_rad = std::f64::consts::FRAC_PI_4;
+    let out_of_zone = |from_edge: f64| {
+        let at = (-from_edge * std::f64::consts::FRAC_1_SQRT_2) as f32;
+        let unit = SettleUnit { models: vec![[at, at]], geoms: settle_shape_geoms_blocks(&s, NOW, &[0]), zone: table,
+            flying: false, footprint: Vec::new(), shapes: zone.to_vec(), chain_in: 9.0, blocks: vec![0] };
+        settle_verdicts(&[unit], &[1], &[9.0], &Terrain::default(), &[], &[], NOW)[0].out_of_zone
+    };
+    assert_eq!(out_of_zone(0.050), 0, "flush on the edge");
+    assert_eq!(out_of_zone(0.048), 1, "2 mm over it");
 }

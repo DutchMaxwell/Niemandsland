@@ -13,7 +13,7 @@ class FakeNet extends "res://test/support/presence_stub_net.gd":
 	var sent: Array = []
 	func is_multiplayer_active() -> bool:
 		return active
-	func broadcast_table_settings(settings: Dictionary) -> void:
+	func broadcast_table_settings(settings: Dictionary, _target_peer: int = 0) -> void:
 		sent.append(settings.duplicate(true))
 	func _validate_rpc_ready(_context: String = "") -> bool:
 		return true

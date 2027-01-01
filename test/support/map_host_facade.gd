@@ -147,6 +147,10 @@ static func resize_table(main: Node, size_feet: Vector2) -> void:
 	main._set_table_size(size_feet)
 
 
+static func drop_open_choices(main: Node) -> void:
+	main._solo_drop_open_choices()
+
+
 static func clear_picks(main: Node) -> void:
 	main._solo_vip_pick = {}
 	main._solo_secret_pick = {}

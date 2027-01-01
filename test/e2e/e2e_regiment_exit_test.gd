@@ -4,6 +4,7 @@ extends GdUnitTestSuite
 ## Real: the main scene, the list import, the embark and the core.
 
 const Boot := preload("res://test/e2e/e2e_boot.gd")
+const RemotePreviewHold := preload("res://test/support/remote_preview_hold.gd")
 const Transport := preload("res://test/support/transport_facade.gd")
 const INCH := 0.0254
 
@@ -422,17 +423,27 @@ func test_a_block_without_room_stays_aboard(seat: String, test_parameters := [["
 	assert_float(_tray().global_rotation.y).is_equal_approx(before.basis.get_euler().y, 0.001)
 
 
-## The other table gets the block with its front inside the one message of the exit: no pose and no model on its own.
-func test_the_partners_table_shows_the_same_block() -> void:
-	await _aboard("O")
+## The other table gets the block with its front inside the one message of the exit: no pose and no model on its own. Beside a wreck it
+## has put the block down already when that message comes, behind the wounds.
+func test_the_partners_table_shows_the_same_block(wreck: bool, test_parameters := [[false], [true]]) -> void:
+	await _aboard("O", false, true)
+	_t.main.opr_army_manager.network_manager = _t.net   # tells the wounds of a unit on a tray
 	_t.net.wire.clear()
-	await _get_out()
+	if wreck:
+		Transport.destroy(_t.main, _wagon)
+		await Boot.settle(get_tree(), 4)
+	else:
+		await _get_out()
 	var calls: Array = _t.net.wire.filter(func(f: Dictionary) -> bool: return f.p is Dictionary and f.p.has("m")).map(func(f: Dictionary) -> Array: return [f.p.m, f.p.a])
 	var exits := calls.filter(func(c: Array) -> bool: return c[0] == "sync_unit_embark")
 	assert_array(exits).override_failure_message(str(calls)).has_size(1)
 	assert_array(calls.filter(func(c: Array) -> bool: return str(c[0]).begins_with("sync_move") or c[0] == "sync_regiment_pose")).is_empty()
+	if wreck:
+		var order := calls.map(func(c: Array) -> String: return c[0])
+		assert_int(order.find("sync_regiment_wounds")).override_failure_message(str(order)).is_between(0, order.find("sync_unit_embark"))
 	var here := _tray().global_transform
-	_t.main.opr_army_manager.set_unit_embarked(_guards, _wagon, true)   # as the other table stands before it hears of the exit
+	if not wreck:   # as the other table stands before it hears of the exit
+		_t.main.opr_army_manager.set_unit_embarked(_guards, _wagon, true)
 	_tray().global_transform = Transform3D(Basis(Vector3.UP, 1.0), Vector3.ZERO)
 	for exit: Array in exits:
 		_t.net.callv("sync_unit_embark", exit[1])
@@ -551,3 +562,41 @@ func test_the_block_never_stands_on_its_carrier() -> void:
 	assert_bool(_ask(_carrier_at()).get("fits", true)).is_false()
 	(_wagon.models[0] as ModelInstance).is_alive = false
 	assert_bool(_ask(_carrier_at()).get("fits", true)).override_failure_message("on the wreck").is_false()
+
+
+## A model another player holds in a drag preview is judged at its resting place when the block looks for an exit:
+## a held carrier stays measured at rest, and an enemy resting on the first exit spot still blocks it while held away.
+func test_a_held_preview_is_judged_at_its_resting_place() -> void:
+	await _aboard("O")
+	_t.use_wire_net_on_objects()
+	_t.seat_guest(5.0)
+	var om: Node3D = _t.main.object_manager
+	var first: Vector2 = _ask()["at"]
+	var wagon_node: Node3D = _wagon.models[0].node
+	var wagon_rest := wagon_node.global_position
+	var wagon_away := wagon_rest + Vector3(20.0 * INCH, 0.0, 0.0)
+	om.note_move_preview(int(wagon_node.get_meta("network_id")), wagon_node, 2)
+	wagon_node.global_position = wagon_away
+	assert_bool(_ask(first).get("fits", false)).override_failure_message("previewed carrier must stay judged at rest").is_true()
+	assert_vector(wagon_node.global_position).is_equal_approx(wagon_away, Vector3.ONE * 0.001)
+	wagon_node.global_position = wagon_rest
+	om.note_accepted_pose(int(wagon_node.get_meta("network_id")), wagon_node, wagon_rest, wagon_node.rotation.y, 2)
+	var foe := _t.unit("aofr", 2, "Blocker", 1, 1, 0.0, 0.0)
+	var foe_node: Node3D = foe.models[0].node
+	foe_node.global_position = Vector3(first.x, foe_node.global_position.y, first.y)
+	assert_bool(_ask(first).get("fits", true)).override_failure_message("fixture: resting foe must block first spot").is_false()
+	var away := Vector3(first.x + 12.0 * INCH, foe_node.global_position.y, first.y)
+	om.note_move_preview(int(foe_node.get_meta("network_id")), foe_node, 2)
+	foe_node.global_position = away
+	assert_bool(_ask(first).get("fits", true)).override_failure_message("previewed foe must still block resting spot").is_false()
+	var alt := _ask()
+	assert_bool(alt.get("fits", false)).is_true()
+	assert_vector(alt["at"]).is_not_equal(first)
+	assert_vector(foe_node.global_position).is_equal_approx(away, Vector3.ONE * 0.001)
+	var hold := RemotePreviewHold.start(om, [foe_node], 2)
+	await _get_out()
+	hold.stop()
+	assert_bool(_is_out()).is_true()
+	assert_vector(foe_node.global_position).is_equal_approx(away, Vector3.ONE * 0.001)
+	for m: ModelInstance in _guards.get_alive_models():
+		assert_float(_flat(m.node.global_position).distance_to(first)).override_failure_message("exited guard overlaps resting foe").is_greater(0.024)
