@@ -1741,6 +1741,8 @@ fn a_prior_cliff_drop_is_priced_by_the_same_walk() {
     assert!(!b.dry, "level inch leaves one inch");
 }
 
+// The invariant check takes the case at once: label, board, rules, ask, prior, this drag and the landing.
+#[allow(clippy::too_many_arguments)]
 fn assert_prior_split(label: &str, st: &State, statics: &[UnitStatic], terrain: &Terrain, ask: &DragAsk, prior: &[Vec<Vec<[f64; 2]>>], this_drag: f64, keep_in: f64) {
     let whole = drag_price(statics, st, 0, terrain, seams(E248), ask, prior);
     let mut zero = ask.clone();
