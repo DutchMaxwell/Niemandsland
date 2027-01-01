@@ -311,8 +311,9 @@ func _load_setup_lists(opponent: SetupOpponent) -> void:
 	if _ai_lists == null:
 		_ai_lists = AiLists.new()
 		add_child(_ai_lists)
+	opponent.lists = _ai_lists
 	opponent.loading = true
-	opponent.set_manifest(await _ai_lists.manifest())
+	opponent.set_manifest(await _ai_lists.manifest(), _ai_lists.manifest_cached)
 
 
 func _on_table_setup_cancelled() -> void:
