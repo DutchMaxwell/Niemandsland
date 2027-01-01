@@ -1350,7 +1350,7 @@ static func run_effect_hits(main, victim: GameUnit, opts := {}) -> int:
 			var kind := str(r.get("kind", ""))
 			var count := int(r.get("faces", 0))
 			var target := int(r.get("target", 1))
-			var faces: Array = []
+			var faces: Variant
 			if kind == "effect_hits":
 				var dice := "2D3" if count == 2 else "D6+1"
 				faces = await main._solo_tray_roll(count, target, label, "attack",
@@ -1358,7 +1358,8 @@ static func run_effect_hits(main, victim: GameUnit, opts := {}) -> int:
 			else:
 				var purpose := ("Defense save vs %s" if kind == "defense" else "Regeneration vs %s") % name
 				faces = await main._owner_roll(victim, count, target, kind, purpose, {"label": label, "what": purpose})
-			if faces.is_empty() and _tables == table_no:   # a gone table: the loop's head says the cut line
+			if faces == null: continue   # a gone table: the loop's head says the cut line
+			if faces.is_empty():
 				main._log_rule_event(BattleLog.Category.COMBAT, "%s: %s roll cancelled — no wounds landed" % [name, victim.get_name()], ai)
 				break
 			supplied.append(faces)
@@ -2228,9 +2229,13 @@ static func drive(main, h: int, unit: GameUnit, transcript: Array, ai: bool,
 			main._solo_leg = str(mapped[1])   # AI-G4 H1a: dice.jsonl's `leg` of the roll
 		if kind == "cast" and not cx.is_empty():
 			main._cast_on_faces = func(f: Array) -> void: _cast_thrown(main, cx, r, f, true)
-		var faces: Array = known if known != null else await main._owner_roll(roller, int(r["faces"]), int(r["target"]), tray_kind, purpose,
+		var faces: Variant = known if known != null else await main._owner_roll(roller, int(r["faces"]), int(r["target"]), tray_kind, purpose,
 			{"label": label, "what": purpose if not purpose.is_empty() else "%s dice" % kind}, AttackRecord.seat_of(resume, roller, kind))
 		main._cast_on_faces = Callable()
+		if faces == null:   # its table is gone: no failure, no seal, and the stage may hold another card by now
+			main._solo_leg = leg_before
+			_say_cut(main, unit)
+			return {"step": "cancelled"}
 		replies.append([asked, faces])
 		stood = replies.size()
 		main._solo_leg = leg_before
@@ -2770,8 +2775,9 @@ static func run_start(main, unit: GameUnit) -> Dictionary:
 			var target := int(r.get("target", 5))
 			var label: String = "AI (%s)" % unit.get_name() if ai else main._roller_label(unit)
 			var purpose := "Reanimation: %d+ restores models/wounds" % target
-			var faces: Array = await main._owner_roll(unit, int(r.get("faces", 0)), target, "attack", purpose,
+			var faces: Variant = await main._owner_roll(unit, int(r.get("faces", 0)), target, "attack", purpose,
 				{"label": label, "what": purpose})
+			if faces == null: continue   # a gone table: the loop's head ends it
 			successes = faces.filter(func(f: Variant) -> bool: return DiceRules.is_success(int(f), target, 0)).size()
 			t.append({"t": "faces", "faces": faces})
 			continue
@@ -9749,9 +9755,10 @@ static func _step_effect(main, unit: GameUnit, is_dangerous: bool, core_opts: Di
 			"fearless": ["Morale recovery die — Fearless (%d+)" % tgt, "Fearless recovery die"],
 			"no_retreat": ["No Retreat self-wounds (1-%d = wound)" % (tgt - 1), "No Retreat self-wound dice"]}.get(kind,
 			["Morale test: %s (%d+)" % [unit.get_name(), tgt], "morale test"])
-		var faces: Array = await main._owner_roll(unit, int(r["faces"]), tgt, kind, str(meta[0]), {"label": owner_label, "what": str(meta[1])})
+		var faces: Variant = await main._owner_roll(unit, int(r["faces"]), tgt, kind, str(meta[0]), {"label": owner_label, "what": str(meta[1])})
+		if faces == null: continue   # a gone table: the loop's head says the cut line
 		main._solo_spend_once_kind(unit, r.get("spend_roles", []), str(r.get("keep_spell", "")))
-		if faces.is_empty() and _tables == table_no:   # a gone table: the loop's head says the cut line
+		if faces.is_empty():
 			if session.is_empty(): core.release(h)
 			_hold_effect(main, unit, is_dangerous, "empty_roll", "the roll came back empty"); return r
 		supplied.append(faces)
@@ -9888,9 +9895,10 @@ static func _run_surprise(main, unit: GameUnit, pending: Dictionary) -> Dictiona
 		var tgt := int(r["target"])
 		var roller: GameUnit = main.opr_army_manager.game_units.get(str(r.get("owner_key", "")), unit)
 		var what := "Surprise Attack hits: %d+" % tgt if kind == "surprise" else "%s (%d+) vs Surprise Attack" % [kind.capitalize(), tgt]
-		var faces: Array = await main._owner_roll(roller, int(r["faces"]), tgt, "attack" if kind == "surprise" else kind, what,
+		var faces: Variant = await main._owner_roll(roller, int(r["faces"]), tgt, "attack" if kind == "surprise" else kind, what,
 			{"label": main._roller_label(roller), "what": what})
-		if faces.is_empty() and _tables == table_no:
+		if faces == null: continue   # a gone table: the loop's head ends it
+		if faces.is_empty():
 			core.release(h); hold.call("empty_roll", "the roll came back empty"); return r
 		supplied.append(faces)
 	if str(r.get("step", "")) != "done":
