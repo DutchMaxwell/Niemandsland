@@ -11,6 +11,7 @@ var _answers: Array = []   # [player id, unit_id] per answer in order; unit_id "
 var _asking := false
 var _before: Dictionary = {}   # unit_id -> centre while the side on turn moves a unit
 var _round := 0   # bumped by reset: a card answered for an older deployment is ignored
+var _coop := {}   # online co-op question: {seat, ask, unit, start, passed, last}
 
 
 ## The table is sorted: the open card closes without an answer and a pending move is dropped; the answers
@@ -29,6 +30,7 @@ func reset(main: Node) -> void:
 	put_off(main)
 	_turns.clear()
 	_answers.clear()
+	_coop.clear()
 	if main.solo_controller != null: main.solo_controller.redeploy_stays.clear()
 
 
@@ -194,10 +196,11 @@ func _button(main: Node) -> String:
 ## unit_id -> [unit, centre] of the side's units on the table (a joined Hero rides its unit). A unit
 ## standing on the table counts even while a guest's copy still carries the host's Ambush mark; a mission
 ## reserve keeps its mark and is no candidate.
-func _units(main: Node, pid: int) -> Dictionary:
+func _units(main: Node, pid: int, seat := 0) -> Dictionary:
 	var out := {}
 	for gu: GameUnit in main.opr_army_manager.get_all_game_units():
 		if gu != null and main.side_for_slot(int(gu.unit_properties.get("player_id", 0))) == pid \
+				and (seat <= 0 or int(gu.unit_properties.get("player_id", 0)) == seat) \
 				and gu.get_alive_count() > 0 and not bool(gu.unit_properties.get("mission_reserve", false)) \
 				and not (gu.has_method("is_attached") and gu.is_attached()) and not main._unit_is_off_table(gu, main._table_rect()):
 			out[gu.unit_id] = [gu, main.solo_controller.unit_centre(gu)]
@@ -243,3 +246,90 @@ func _settle(main: Node) -> bool:
 	var unit := now[str(verdict["unit"])][0] as GameUnit
 	_answer(main, pid, unit.unit_id)
 	return true
+
+
+## The host's question as the room hears it ({} = none).
+func coop_state() -> Dictionary:
+	return _coop.duplicate(true)
+
+
+## The question as the host's room state carries it. A start that does not fit the unit's pieces is no start.
+func restore_coop(main: Node, state: Dictionary) -> void:
+	var prev := [int(_coop.get("seat", 0)), int(_coop.get("ask", 0)), str(_coop.get("unit", ""))]
+	_coop = state.duplicate(true)
+	_coop_sound(main)
+	if prev != [int(_coop.get("seat", 0)), int(_coop.get("ask", 0)), str(_coop.get("unit", ""))]:
+		_coop_expire_undo(main, str(prev[2]))
+
+
+## Online co-op with a question open: only the seat asked moves, and only the unit in its hand ("" = nothing against it).
+func coop_refusal(main: Node, objs: Array, need_chosen := false) -> String:
+	var seat := int(_coop.get("seat", 0))
+	if seat <= 0 or not main._online_ai_room():
+		return ""
+	var units := _coop_units_in(main, objs)
+	if units.is_empty():
+		return ""
+	if int(main._deploy_local_press_seat()) != seat:
+		return "%s: waiting for P%d." % [CARD, seat]
+	if units.size() > 1:
+		return "%s: move only one unit at a time." % CARD
+	var gu: GameUnit = units[0]
+	if int(gu.unit_properties.get("player_id", 0)) != seat:
+		return "%s: move only P%d's own unit." % [CARD, seat]
+	var in_hand := gu.unit_id == str(_coop.get("unit", ""))   # it stays in the hand wherever it was put down
+	if not in_hand and (_done().has(gu.unit_id) or not _units(main, 1, seat).has(gu.unit_id)):
+		return "%s: %s cannot be redeployed." % [CARD, gu.get_name()]
+	if need_chosen and not in_hand:
+		return "%s: drag one unit first." % CARD
+	return ""
+
+
+func _coop_units_in(main: Node, objs: Array) -> Array:
+	var out: Array = []
+	for o in objs:
+		var gu := UnitUtils.get_game_unit(o) if o is Node3D else (o as GameUnit)
+		var host: GameUnit = main._solo_combat_unit(gu) if gu != null else null
+		if host != null and not out.has(host):
+			out.append(host)
+	return out
+
+
+## The pieces a start place is kept for: the block's tray, else each model by its network id.
+func _coop_pieces(gu: GameUnit) -> Dictionary:
+	var out := {}
+	if gu == null or gu.get_alive_count() <= 0:
+		return out
+	var ms := gu.get_alive_models_with_attached()
+	for t in RegimentTray.trays_of(ms):
+		out["tray"] = t
+	for m: ModelInstance in ms:
+		if is_instance_valid(m.node) and not m.node.get_parent() is RegimentTray and m.node.has_meta("network_id"):
+			out[str(int(m.node.get_meta("network_id")))] = m.node
+	return out
+
+
+## True = the stored start fits every piece of the unit in hand; else the hand is empty and nothing is put back.
+func _coop_sound(main: Node) -> bool:
+	if _coop.is_empty():
+		return false
+	var uid := str(_coop.get("unit", ""))
+	var ps := _coop_pieces(main.opr_army_manager.game_units.get(uid) as GameUnit)
+	var st: Variant = _coop.get("start")
+	var ok: bool = not uid.is_empty() and st is Dictionary and not ps.is_empty() and (st as Dictionary).size() == ps.size() \
+		and ps.keys().all(func(k: String) -> bool:
+			var r: Variant = (st as Dictionary).get(k)
+			return r is Array and (r as Array).size() == 4 and (r as Array).all(func(v: Variant) -> bool: return v is float or v is int))
+	if not ok:
+		_coop["unit"] = ""
+		_coop["start"] = {}
+	return ok
+
+
+func _coop_expire_undo(main: Node, uid1 := "", uid2 := "") -> void:
+	var asked := {}
+	for uid: String in [uid1, uid2]:
+		if not uid.is_empty():
+			for n in _coop_pieces(main.opr_army_manager.game_units.get(uid) as GameUnit).values():
+				asked[n] = true
+	main.answer_stands(asked, 0)
