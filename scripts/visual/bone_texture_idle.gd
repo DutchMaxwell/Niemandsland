@@ -11,6 +11,7 @@ var _static_meshes: Array[MeshInstance3D] = []
 var _original_visibility: Array[bool] = []
 var _visual: MeshInstance3D
 var _dead := false
+var _weight := 0.0
 var _selected := false
 var _pending := false
 var _distance: float
@@ -163,8 +164,8 @@ func _enter_tree() -> void:
 		viewport.set_meta(&"_bone_idles", _roster)
 	_slot = _roster.size()
 	_roster.append(self)
-	_target(false)
-	set_process(_slot == 0)
+	_target(false, true)
+	set_process(true)
 
 
 func _exit_tree() -> void:
@@ -181,6 +182,13 @@ func _exit_tree() -> void:
 
 
 func _process(delta: float) -> void:
+	if _weight != float(_selected):
+		_weight = move_toward(_weight, float(_selected), delta / 0.25)
+		_visual.set_instance_shader_parameter("idle_weight", _weight)
+		if _weight == 0.0:
+			_show_idle(false)
+	if _slot != 0:
+		return
 	_elapsed += delta
 	if _elapsed >= 0.1:
 		_elapsed = fmod(_elapsed, 0.1)
@@ -217,7 +225,7 @@ func refresh() -> void:
 	if _roster.size() == 1:
 		_choose()
 	elif _dead or not _enabled():
-		_target(false)
+		_target(false, true)
 
 
 func _choose() -> void:
@@ -231,7 +239,7 @@ func _choose() -> void:
 				ranked.append(idle)
 				continue
 		idle._pending = false
-		idle._target(false)
+		idle._target(false, not enabled or idle._dead or _roster.size() == 1)
 	ranked.sort_custom(func(a: BoneTextureIdle, b: BoneTextureIdle) -> bool:
 		if a._distance == b._distance:
 			return a.get_instance_id() < b.get_instance_id()
@@ -255,10 +263,18 @@ func _choose() -> void:
 		idle._target(chosen.has(idle))
 
 
-func _target(active: bool) -> void:
+func _target(active: bool, immediate := false) -> void:
 	if _visual == null:
 		return
 	_selected = active
+	if immediate:
+		_pending = false
+		_weight = 0.0
+		_visual.set_instance_shader_parameter("idle_weight", _weight)
+	_show_idle(active or _weight > 0.0)
+
+
+func _show_idle(active: bool) -> void:
 	_visual.visible = active
 	for i in _static_meshes.size():
 		_static_meshes[i].visible = _original_visibility[i] and not active
