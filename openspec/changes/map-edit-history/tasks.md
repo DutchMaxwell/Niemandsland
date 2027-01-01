@@ -10,11 +10,11 @@ It needs no code task here.
 
 ## 1. History
 
-- [ ] 1.1 Load and turn are one history step each; Undo and Redo carry table size, grid angle, deployment type and
+- [x] 1.1 Load and turn are one history step each; Undo and Redo carry table size, grid angle, deployment type and
   zones with the rest of the map. No dependency beyond this change. Proof: red on main first — load B at 30° over
   A at 0°, undo, redo, rotate and undo again; check label, slider, walls and overlay together. Neighbours:
   `map_layout*`, Disk.
-- [ ] 1.2 A completed rotation gesture adds one step; a gesture ending at its starting angle adds none. No
+- [x] 1.2 A completed rotation gesture adds one step; a gesture ending at its starting angle adds none. No
   dependency. Proof: drag the slider through several values to 30°, undo, redo; red on main first. Neighbour:
   `map_layout*`.
 
@@ -29,7 +29,7 @@ It needs no code task here.
 
 ## 3. Overlap
 
-- [ ] 3.1 Overlapping pieces draw decoration and walls from the winning piece per cell only; identical wall
+- [x] 3.1 Overlapping pieces draw decoration and walls from the winning piece per cell only; identical wall
   segments collapse to one while role, taper and sub-position stay distinct; sources stay for Undo and loaded-map
   objects return when uncovered. No dependency beyond this change. Proof: red on main first — repeat a saved ruin
   in place, put a ruin over a forest, save, reopen and paint elsewhere; count walls and trees, then move the top
@@ -37,7 +37,7 @@ It needs no code task here.
 
 ## 4. Clear Table
 
-- [ ] 4.1 Clear Table's confirmation names what is removed and what stays (map editor terrain, deployment zones,
+- [x] 4.1 Clear Table's confirmation names what is removed and what stays (map editor terrain, deployment zones,
   generated board), points to Clear terrain, and leaves generated boards standing; cancel changes nothing.
   Depends on this change. Proof: red on main first — confirm and cancel on a loaded map with units, shelf terrain,
   objectives and a generated board; check the words against every surviving object and a still. Neighbours:

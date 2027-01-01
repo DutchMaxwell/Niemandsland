@@ -1,5 +1,5 @@
 extends GdUnitTestSuite
-## The main menu as the game shows it looks at what an earlier update has left.
+## The main menu as the game shows it answers the game that waits for an update, and looks at what an earlier one has left.
 
 const E2EBoot := preload("res://test/e2e/e2e_boot.gd")
 
@@ -21,8 +21,9 @@ func before_test() -> void:
 
 
 func after_test() -> void:
-	_menu.queue_free()
-	await get_tree().process_frame
+	if _menu != null:
+		_menu.queue_free()
+		await get_tree().process_frame
 	get_tree().current_scene = _scene_before
 	_menu = null
 	UpdateRecord.free_lock()
@@ -40,6 +41,20 @@ func test_the_menu_looks_at_what_an_update_has_left() -> void:
 	assert_bool(DirAccess.dir_exists_absolute(record.home.get_base_dir().path_join("niemandsland-update-" + record.id))).is_false()
 	await _open_menu()
 	assert_str(record.state()).is_empty()
+
+
+# The whole game as a second program, started as an update starts it: its menu answers the game that waits for this try.
+func test_the_menu_answers_the_game_that_waits() -> void:
+	var record := UpdateRecord.new(SelfUpdater.place_of(OS.get_executable_path()))
+	assert_bool(record.begin("the version before", {})).is_true()
+	var game := OS.create_process(OS.get_executable_path(), ["--headless", "--path", ProjectSettings.globalize_path("res://"), "--",
+		SelfUpdater.AFTER_UPDATE + record.id])
+	var until := Time.get_ticks_msec() + 60_000
+	while record.state() == UpdateRecord.OPEN and Time.get_ticks_msec() < until:
+		await get_tree().create_timer(0.25).timeout
+	assert_str(record.state()).is_equal(UpdateRecord.STARTED)
+	assert_bool(OS.is_process_running(game)).is_true()
+	OS.kill(game)
 
 
 func _open_menu() -> void:
