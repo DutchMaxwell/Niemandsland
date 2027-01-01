@@ -233,16 +233,31 @@ func _place_camera() -> void:
 
 func _rebuild() -> void:
 	rebuild_started.emit()
+	_take_down()
+	_setup()
+
+
+## `on`: the finished still in place of the live scene, and nothing is loaded any more, because an update changes the data file under this game.
+func rest(on: bool) -> void:
+	if on:
+		_take_down()
+		_reveal_frame = -1
+		_cover_alpha = 1.0
+		queue_redraw()
+	elif _camera == null:
+		_rebuild()
+
+
+func _take_down() -> void:
 	_generation += 1
 	_diorama_built = false
 	_battlefield = null
 	_camera = null
 	_lighting = null
 	_war = null
-	if is_instance_valid(_viewport):
+	if is_instance_valid(_viewport) and not _viewport.is_queued_for_deletion():
 		remove_child(_viewport)
 		_viewport.queue_free()
-	_setup()
 
 
 func _on_graphics_settings_applied(_preset_name: String) -> void:

@@ -74,6 +74,16 @@ func after_test() -> void:
 	_runner = null
 
 
+func test_lesson_completion_toast_names_each_lesson_and_omits_unknown_ids() -> void:
+	var director := await ArmyImportFlow.start_tutorial(main)
+	assert_array(director.flow.lessons).is_not_empty()
+	for lesson in director.flow.lessons:
+		director.lesson_completed.emit(lesson.id)
+		assert_str(ArmyImportFlow.toast(main)).is_equal("✓ Lesson complete: " + lesson.title)
+	director.lesson_completed.emit("unknown")
+	assert_str(ArmyImportFlow.toast(main)).is_equal("✓ Lesson complete")
+
+
 func _director_refs() -> Dictionary:
 	var start := main.get_node("UI/HUD/LeftPanelScroll").find_child("StartGameButton", true, false) as Button
 	var terrain_btn: Button = null
