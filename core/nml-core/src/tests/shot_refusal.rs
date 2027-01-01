@@ -21,6 +21,14 @@ fn gun(name: &str, attacks: i64, range: i64) -> ShootProfile {
     ShootProfile { name: name.into(), attacks, count: 1, range, ..Default::default() }
 }
 
+fn range_mark() -> crate::mods::LiveMod {
+    crate::mods::LiveMod {
+        hit_mod: 0, casting_mod: 0, morale_mod: 0, ap_mod: 0, def_mod: 0, defense_mod: 0,
+        move_mod: 0, range_in: 0, grants_rule: Rc::from(crate::mods::RANGE_MARK_GRANT), scope: Rc::from("shooting"),
+        attackers: true, model: false, once: true, game: false, name: Rc::from(""),
+    }
+}
+
 fn intent(kind: i64) -> Input {
     Input::Intent { kind, shoot: Some("b".into()), split: None, charge: None, no_step: true, no_defender_step: false, teleport: None }
 }
@@ -70,7 +78,7 @@ fn out_of_range_distance_is_measured_after_the_landing() {
         Input::Placed { pose: None, free: false, at: vec![[-4.05 * IN2M, 0.0, 0.0]], trails: Vec::new() },
         intent(ADVANCE)];
     let (_, shots, refusal) = volley_shots_detail(&statics, &st, "a", &Terrain::default(), seams(), &t, true);
-    assert!(shots.is_empty(), "{shots:?}");
+    assert!(shots.iter().all(|s| s.attacks == 0), "{shots:?}");
     let r = refusal.expect("out of range detail");
     assert_eq!(r.guns.len(), 1, "{:?}", r.guns);
     let g = &r.guns[0];
@@ -78,6 +86,56 @@ fn out_of_range_distance_is_measured_after_the_landing() {
     assert!((g.distance_in.unwrap() - 14.05).abs() < 0.01, "{g:?}");
     assert!((g.range_in.unwrap() - 12.0).abs() < 1e-6, "{g:?}");
     assert!((g.shortfall_in.unwrap() - 2.05).abs() < 0.01, "{g:?}");
+}
+
+/// Sighting off still reads the gate's Ranged Shrouding cut: 18" rifle becomes 12" at a 14.05" gap.
+#[test]
+fn a_shrouded_cut_with_sighting_off_uses_the_gate_reach() {
+    let (st, mut statics) = line();
+    statics[0].shoot = vec![gun("rifle", 4, 18)];
+    statics[2].ctx.ranged_shrouding = true;
+    statics[2].ctx.ranged_shroud_penalty_in = 6.0;
+    statics[2].ctx.ranged_shroud_floor_in = 6.0;
+    statics[2].ctx.ranged_shroud_name = "Ranged Shrouding";
+    let mut s = seams();
+    s.sighting = false;
+    let t = vec![Input::Begin,
+        Input::Placed { pose: None, free: false, at: vec![[-4.05 * IN2M, 0.0, 0.0]], trails: Vec::new() },
+        intent(ADVANCE)];
+    let (_, shots, refusal) = volley_shots_detail(&statics, &st, "a", &Terrain::default(), s, &t, true);
+    assert!(shots.iter().all(|s| s.attacks == 0), "{shots:?}");
+    let r = refusal.expect("out of range detail");
+    assert_eq!(r.guns.len(), 1, "{:?}", r.guns);
+    let g = &r.guns[0];
+    assert_eq!((g.weapon.as_str(), g.why.as_str()), ("rifle", "out of range"), "{g:?}");
+    assert!((g.range_in.unwrap() - 12.0).abs() < 1e-6, "{g:?}");
+    assert!((g.distance_in.unwrap() - 14.05).abs() < 0.01, "{g:?}");
+    assert!((g.shortfall_in.unwrap() - 2.05).abs() < 0.01, "{g:?}");
+    assert_eq!(g.cut, "Ranged Shrouding", "{g:?}");
+}
+
+/// A live range mark adds after the shroud floor: 9" pistol floors to 6", +6" = 12" at a 13" gap.
+#[test]
+fn a_shrouded_range_mark_adds_after_the_floor_in_the_row() {
+    let (mut st, mut statics) = line();
+    statics[0].shoot = vec![gun("pistol", 2, 9)];
+    statics[2].ctx.ranged_shrouding = true;
+    statics[2].ctx.ranged_shroud_penalty_in = 6.0;
+    statics[2].ctx.ranged_shroud_floor_in = 6.0;
+    statics[2].ctx.ranged_shroud_name = "Ranged Shrouding";
+    st.positions[2] = vec![[15.0 * IN2M, 0.0, 0.0], [15.0 * IN2M, 0.0, 2.5 * IN2M]];
+    st.buffs[2] = vec![range_mark()];
+    let t = vec![Input::Begin, intent(HOLD)];
+    let (_, shots, refusal) = volley_shots_detail(&statics, &st, "a", &Terrain::default(), seams(), &t, true);
+    assert!(shots.iter().all(|s| s.attacks == 0), "{shots:?}");
+    let r = refusal.expect("out of range detail");
+    assert_eq!(r.guns.len(), 1, "{:?}", r.guns);
+    let g = &r.guns[0];
+    assert_eq!((g.weapon.as_str(), g.why.as_str()), ("pistol", "out of range"), "{g:?}");
+    assert!((g.range_in.unwrap() - 12.0).abs() < 1e-6, "{g:?}");
+    assert!((g.distance_in.unwrap() - 13.0).abs() < 0.01, "{g:?}");
+    assert!((g.shortfall_in.unwrap() - 1.0).abs() < 0.01, "{g:?}");
+    assert_eq!(g.cut, "Ranged Shrouding", "{g:?}");
 }
 
 /// Equal shortfalls keep both guns; ordering is the table's, not the core's.
@@ -144,7 +202,7 @@ fn a_firing_volley_still_records_the_dropped_gun() {
 }
 
 /// A joined hero 13" away with a 24" gun and its host 11" away with an 18" gun, against an Aircraft: both
-/// are out of reach after the cut; 1a names the general reason without inventing numbers, 1a-2 measures them.
+/// are out of reach after the -12" cut; each row measures its own model's reach, gap, shortfall and cut.
 #[test]
 fn a_joined_hero_aircraft_case_is_measured_from_each_model() {
     let (mut st, mut statics) = volley_line();
@@ -169,9 +227,11 @@ fn a_joined_hero_aircraft_case_is_measured_from_each_model() {
     let hero = r.guns.iter().find(|g| g.weapon == "herogun").expect("hero row");
     let host = r.guns.iter().find(|g| g.weapon == "hostgun").expect("host row");
     assert_eq!((hero.why.as_str(), host.why.as_str()), ("out of range", "out of range"), "{:?}", r.guns);
-    assert!(hero.range_in.is_none() && hero.distance_in.is_none() && hero.shortfall_in.is_none(), "{hero:?}");
-    assert!(host.range_in.is_none() && host.distance_in.is_none() && host.shortfall_in.is_none(), "{host:?}");
-    assert!(hero.cut.is_empty() && host.cut.is_empty(), "{:?}", r.guns);
+    assert!((hero.range_in.unwrap() - 12.0).abs() < 1e-6 && (hero.distance_in.unwrap() - 13.0).abs() < 0.01
+        && (hero.shortfall_in.unwrap() - 1.0).abs() < 0.01, "{hero:?}");
+    assert!((host.range_in.unwrap() - 6.0).abs() < 1e-6 && (host.distance_in.unwrap() - 11.0).abs() < 0.01
+        && (host.shortfall_in.unwrap() - 5.0).abs() < 0.01, "{host:?}");
+    assert_eq!((hero.cut.as_str(), host.cut.as_str()), ("Aircraft -12\"", "Aircraft -12\""), "{:?}", r.guns);
 }
 
 /// A spent 24" missile and a ready 6" flamer 10" away: the flamer is 4" short and comes first; the spent
@@ -248,6 +308,33 @@ fn a_blocked_whole_volley_records_every_living_gun() {
     }
 }
 
+/// A visible model outside the reach is not reported as unseen: near target hidden, far target visible.
+#[test]
+fn a_visible_model_out_of_range_is_not_reported_as_unseen() {
+    let (mut st, mut statics) = line();
+    statics[0].shoot = vec![gun("rifle", 2, 12)];
+    st.positions[2] = vec![[13.0 * IN2M, 0.0, 0.0], [15.0 * IN2M, 0.0, 2.5 * IN2M]];
+    st.alive[2] = 2;
+    st.wounds[2] = vec![1, 1];
+    Rc::make_mut(&mut st.radii)[2] = vec![IN2M, IN2M];
+    statics[2].model_count = 2;
+    statics[2].wounds_max = vec![1, 1];
+    st.alive[3] = 1;
+    st.positions[3] = vec![[6.5 * IN2M, 0.0, 0.0]];
+    st.wounds[3] = vec![1];
+    Rc::make_mut(&mut st.radii)[3] = vec![IN2M];
+    statics[3].model_count = 1;
+    statics[3].wounds_max = vec![1];
+    let t = vec![Input::Begin, intent(HOLD)];
+    let (_, shots, refusal) = volley_shots_detail(&statics, &st, "a", &Terrain::default(), seams(), &t, true);
+    assert!(shots.iter().all(|s| s.attacks == 0), "{shots:?}");
+    let r = refusal.expect("refusal detail");
+    assert_eq!(r.guns.len(), 1, "{:?}", r.guns);
+    let g = &r.guns[0];
+    assert_eq!((g.weapon.as_str(), g.why.as_str()), ("rifle", "no target model in range, arc and sight"), "{g:?}");
+    assert!(g.range_in.is_some() && g.distance_in.is_some() && g.shortfall_in.is_none(), "{g:?}");
+}
+
 /// A step the core refuses returns no gun rows: the refusal is the step's own reason.
 #[test]
 fn a_refused_step_has_no_gun_rows() {
@@ -313,10 +400,10 @@ fn random_guns(next: &mut impl FnMut() -> usize, n: usize, prefix: &str) -> Vec<
 fn random_boards_cover_the_feature_shapes() {
     let mut seed = 0xfeed_face_1234_5678u64;
     let mut next = || { seed = seed.wrapping_mul(6364136223846793005).wrapping_add(1442695040888963407); (seed >> 33) as usize };
-    let (mut blocked, mut unassigned) = (0, 0);
+    let (mut blocked, mut unassigned, mut combined) = (0, 0, 0);
     for i in 0..200 {
         let (mut st, mut statics) = line();
-        let shape = i % 7;
+        let shape = i % 8;
         let mut t = vec![Input::Begin, intent(HOLD)];
         match shape {
             0 => {
@@ -423,6 +510,21 @@ fn random_boards_cover_the_feature_shapes() {
                 los[0] = Some(Rc::new(HashMap::from([("b".to_string(), false)])));
                 st.los = los;
             }
+            7 => {
+                statics[0].shoot = vec![gun("v", 2, 12)];
+                st.positions[2] = vec![[13.0 * IN2M, 0.0, 0.0], [15.0 * IN2M, 0.0, 2.5 * IN2M]];
+                st.alive[2] = 2;
+                st.wounds[2] = vec![1, 1];
+                Rc::make_mut(&mut st.radii)[2] = vec![IN2M, IN2M];
+                statics[2].model_count = 2;
+                statics[2].wounds_max = vec![1, 1];
+                st.alive[3] = 1;
+                st.positions[3] = vec![[6.5 * IN2M, 0.0, 0.0]];
+                st.wounds[3] = vec![1];
+                Rc::make_mut(&mut st.radii)[3] = vec![IN2M];
+                statics[3].model_count = 1;
+                statics[3].wounds_max = vec![1];
+            }
             _ => unreachable!(),
         }
         let (step, shots, refusal) = volley_shots_detail(&statics, &st, "a", &Terrain::default(), seams(), &t, true);
@@ -442,9 +544,11 @@ fn random_boards_cover_the_feature_shapes() {
             }
         }
         if shape == 6 && !rows.is_empty() && rows.iter().all(|g| g.why == "no line of sight") { blocked += 1; }
+        if shape == 7 && rows.iter().any(|g| g.why == "no target model in range, arc and sight") { combined += 1; }
     }
     assert!(blocked >= 5, "blocked whole-volley boards: {blocked}");
     assert!(unassigned >= 5, "unassigned split rows: {unassigned}");
+    assert!(combined >= 5, "visible-out-of-reach boards: {combined}");
 }
 
 /// Parity proof: about 200 random boards agree with the volley's own answer. Fired guns plus refusal rows
