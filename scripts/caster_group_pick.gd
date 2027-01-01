@@ -182,10 +182,6 @@ static func _other_table(main) -> bool:
 	return main != null and _table != null and _table != main
 
 
-## Whether `main`'s table owns the open pick (a test that set the state directly names no table).
-static func open_on(main) -> bool:
-	return picking != null and not _other_table(main)
-
 
 static func begin(main, unit: GameUnit) -> void:
 	var why := refusal(main, unit)
