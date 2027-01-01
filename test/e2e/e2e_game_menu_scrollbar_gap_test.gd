@@ -1,7 +1,7 @@
 extends GdUnitTestSuite
 ## The slide-out game menu's scrollbar sits centred in the gap between the menu lines' right edge and the
 ## panel's outer edge: the same space on both sides of the drawn bar, at UI scale 1.0 and 2.0, and the
-## menu lines keep the width they had when the bar sat against them.
+## menu lines are as wide as in a menu that fits and shows no bar.
 
 const E2EBoot := preload("res://test/e2e/e2e_boot.gd")
 
@@ -54,10 +54,10 @@ func test_the_scrollbar_is_centred_between_the_lines_and_the_panel_edge() -> voi
 		assert_float(absf(gap_lines - gap_edge)).override_failure_message(
 			"UI scale %s: gap to the lines %.1f px, gap to the panel edge %.1f px" % [ui_scale, gap_lines, gap_edge]
 		).is_less_equal(TOLERANCE_PX)
-		# The lines keep their width: the panel's left padding on both sides plus the drawn bar.
+		# The lines keep the width they have in a menu that fits: the bar stands in the right padding.
 		var pad := panel.get_margin(SIDE_LEFT)
 		assert_float(line.size.x).override_failure_message("UI scale %s: the menu lines changed width" % ui_scale) \
-			.is_equal_approx(column.size.x - 2.0 * pad - drawn.size.x, 0.5)
+			.is_equal_approx(column.size.x - 2.0 * pad, 0.5)
 
 
 ## The part of the vertical scrollbar the grabber is drawn on, in canvas units: the bar's rect grown by the
@@ -79,7 +79,7 @@ func test_a_menu_that_fits_keeps_the_same_padding_on_both_sides() -> void:
 	var column: ScrollContainer = main.left_panel_scroll
 	column.visible = true
 	column.modulate.a = 1.0
-	# A window taller than the menu: the column shows no scrollbar, so no padding is lent to one.
+	# A window taller than the menu: the column shows no scrollbar.
 	column.anchor_bottom = 0.0
 	column.offset_bottom = column.offset_top + TALL_COLUMN_HEIGHT
 	await runner.simulate_frames(4)

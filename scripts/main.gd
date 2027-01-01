@@ -17971,7 +17971,7 @@ func _build_chat_panel() -> void:
 	_chat_log_scroll = ScrollContainer.new()
 	_chat_log_scroll.custom_minimum_size = Vector2(0, 160)
 	_chat_log_scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	_chat_log_scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	HouseStyle.scroll_down(_chat_log_scroll)
 	vbox.add_child(_chat_log_scroll)
 	_chat_log_vbox = VBoxContainer.new()
 	_chat_log_vbox.size_flags_horizontal = Control.SIZE_EXPAND_FILL

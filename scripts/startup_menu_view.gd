@@ -192,7 +192,7 @@ func _ready() -> void:
 	_main = VBoxContainer.new()
 	_main.add_theme_constant_override("separation",5)
 	_scroll = ScrollContainer.new()
-	_scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	HouseStyle.scroll_down(_scroll)
 	add_child(_scroll)
 	_scroll.add_child(_main)
 	_main.size_flags_horizontal = Control.SIZE_EXPAND_FILL
@@ -389,7 +389,7 @@ func _build_routes() -> void:
 	route_panel.add_theme_stylebox_override("panel",panel_box)
 	add_child(route_panel)
 	_route_scroll = ScrollContainer.new()   # a window too short for the route scrolls it (menu/ui-scale-fit)
-	_route_scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	HouseStyle.scroll_down(_route_scroll)
 	_route_scroll.follow_focus = true   # keys and pad walk the route's rows into view
 	UiMotion.give_lift_room(_route_scroll, true)
 	route_panel.add_child(_route_scroll)

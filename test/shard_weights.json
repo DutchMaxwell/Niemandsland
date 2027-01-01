@@ -1369,6 +1369,7 @@
 "test/scenario_catalogue_test.gd": 31.0,
 "test/scenario_loader_test.gd": 0.2,
 "test/school_terrain_test.gd": 0.4,
+"test/scroll_windows_test.gd": 0.5,
 "test/self_updater_test.gd": 0.1,
 "test/separation_checker_test.gd": 0.4,
 "test/separation_resolver_test.gd": 0.2,
