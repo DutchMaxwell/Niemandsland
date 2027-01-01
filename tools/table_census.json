@@ -435,8 +435,6 @@
         "scripts/main.gd:_solo_open_for_nobody": "round 1 against the computer when the player has nobody to open it: reads the core's count of the player's units (units_left_for) and its alternation step, writes the line; its caller starts the pump; decides nothing",
         "scripts/solo/solo_controller.gd:reinforcement_shape": "lays a unit's model base radii out as one row of cursor-relative offsets with the given gap, the footprint the human's placement ghost draws (main.gd _reinforcement_human_ghost); geometry only, decides nothing",
         "scripts/main.gd:_place_ambush_for": "Shows the Ambush tray to the side named by the core and restores the controller seats after the prompt",
-        "scripts/solo/arrival_spots.gd:remember": "notes where the offered units' figures stand when a guest is asked for its arrival; decides nothing",
-        "scripts/solo/arrival_spots.gd:send_back": "puts an offered unit still in reserve back on its noted spots and tells the other tables; whether it arrived is the host's word; decides nothing",
         "scripts/main.gd:_hotseat_ambush_arrivals": "Refreshes held units for NmlCore.arrival_turn and runs the named hotseat owner's placement prompt, decides nothing",
         "scripts/main.gd:_online_ambush_arrivals": "Refreshes the room for NmlCore.arrival_turn and routes each offer to its local or remote owner with a bounded wait, decides nothing",
         "scripts/solo/redeploy_setup.gd:reset": "closes the open card and forgets the pending answer for a new deployment or a loaded table; decides nothing",
