@@ -562,6 +562,74 @@ func test_a_pushed_anchor_does_not_bend_the_others_trail_or_price() -> void:
 	assert_str(_main.distance_label.text).override_failure_message("B release price: %s" % [_main.distance_label.text]).is_equal('1.0"')
 
 
+## A partial cut keeps the corner and the exact cut tip: the committed core line is not simplified again at
+## release, so a 6" Advance around a 2.7 mm last leg reads spent instead of leaving about 0.10" on the next pickup.
+func test_a_partially_cut_stroke_keeps_its_corner_and_exact_tip() -> void:
+	AiActRecorder.rules_epoch = 248
+	var u := _unit(1, "Walker", Vector2(0.0, 0.0))
+	var node: Node3D = (u.models[0] as ModelInstance).node
+	assert_bool(CoreActivation.open_session(_main, u)).is_true()
+	await _drag_steps(node, [Vector2(5.90, 0.0), Vector2(5.90, 1.0)], ObjectManager.MovementCap.ADVANCE, true)
+	assert_float(node.global_position.x / INCH).override_failure_message("cut tip x: %s" % [node.global_position]).is_equal_approx(5.90, 0.02)
+	assert_float(node.global_position.z / INCH).override_failure_message("cut tip z: %s" % [node.global_position]).is_equal_approx(0.107, 0.02)
+	var nid := int(node.get_meta("network_id"))
+	var entry: Dictionary = {}
+	for e: Dictionary in _main.move_trails.ledger.entries:
+		if int(e["model"]) == nid:
+			entry = e
+	assert_bool(entry.is_empty()).override_failure_message("no ledger entry for the walker").is_false()
+	assert_float(float(entry["inches"])).override_failure_message("cut trail inches: %s" % [entry]).is_equal_approx(6.007, 0.02)
+	var pts: PackedVector2Array = entry["points"]
+	assert_int(pts.size()).override_failure_message("cut trail points: %s" % [entry]).is_greater_equal(3)
+	var snaps := await _drag_steps(node, [Vector2(5.91, 0.107)], ObjectManager.MovementCap.ADVANCE, false)
+	assert_str(str(snaps[0]["hud"])).override_failure_message("next price after cut: %s" % [snaps]).starts_with('0.0/0.0"')
+
+
+## The pushed follower keeps the anchor's exact tip before the push-out, even when the anchor's last motion was
+## shorter than the 5 mm sample step: its trail and next pickup read the full 3.30", not a diagonal 3.185".
+func test_a_pushed_follower_keeps_the_anchor_tip_before_the_push() -> void:
+	AiActRecorder.rules_epoch = 164
+	var u := _unit(1, "Pair", Vector2(0.0, 0.0), [], "gf", 2)
+	var a: Node3D = u.models[0].node
+	var b: Node3D = u.models[1].node
+	b.global_position = Vector3(-1.8 * INCH, 0.0, 0.0)
+	var stand := _unit(1, "Stand", Vector2(3.0, 0.96))
+	assert_bool(CoreActivation.open_session(_main, u)).is_true()
+	await _drag_steps(b, [Vector2(1.05, 0.0), Vector2(1.20, 0.0)], ObjectManager.MovementCap.ADVANCE, true, [a, b])
+	assert_float(absf(a.global_position.z / INCH)).override_failure_message("A was pushed sideways: %s (stand at %s)" % [a.global_position, stand.models[0].node.global_position]).is_equal_approx(0.3, 0.05)
+	assert_float(b.global_position.x / INCH).override_failure_message("B straight x: %s" % [b.global_position]).is_equal_approx(1.2, 0.03)
+	var a_id := int(a.get_meta("network_id"))
+	var a_entry: Dictionary = {}
+	for e: Dictionary in _main.move_trails.ledger.entries:
+		if int(e["model"]) == a_id:
+			a_entry = e
+	assert_bool(a_entry.is_empty()).override_failure_message("no ledger entry for A").is_false()
+	assert_float(float(a_entry["inches"])).override_failure_message("A trail inches: %s" % [a_entry]).is_equal_approx(3.30, 0.02)
+	var snaps := await _drag_steps(a, [Vector2(3.01, -0.3)], ObjectManager.MovementCap.ADVANCE, false)
+	assert_str(str(snaps[0]["hud"])).override_failure_message("A next price: %s" % [snaps]).starts_with('0.0/2.7"')
+
+
+## The pushed anchor itself keeps its own exact tip before the push-out when its last motion was shorter than the
+## 5 mm sample step: its trail and next pickup read 3.30", not a diagonal 3.185".
+func test_a_pushed_anchor_keeps_its_last_tip_before_the_push() -> void:
+	AiActRecorder.rules_epoch = 164
+	var u := _unit(1, "Walker", Vector2(0.0, 0.0))
+	var a: Node3D = (u.models[0] as ModelInstance).node
+	var stand := _unit(1, "Stand", Vector2(3.0, 0.96))
+	assert_bool(CoreActivation.open_session(_main, u)).is_true()
+	await _drag_steps(a, [Vector2(2.85, 0.0), Vector2(3.0, 0.0)], ObjectManager.MovementCap.ADVANCE, true)
+	assert_float(absf(a.global_position.z / INCH)).override_failure_message("A was pushed sideways: %s (stand at %s)" % [a.global_position, stand.models[0].node.global_position]).is_equal_approx(0.3, 0.05)
+	var a_id := int(a.get_meta("network_id"))
+	var a_entry: Dictionary = {}
+	for e: Dictionary in _main.move_trails.ledger.entries:
+		if int(e["model"]) == a_id:
+			a_entry = e
+	assert_bool(a_entry.is_empty()).override_failure_message("no ledger entry for A").is_false()
+	assert_float(float(a_entry["inches"])).override_failure_message("A trail inches: %s" % [a_entry]).is_equal_approx(3.30, 0.02)
+	var snaps := await _drag_steps(a, [Vector2(3.01, -0.3)], ObjectManager.MovementCap.ADVANCE, false)
+	assert_str(str(snaps[0]["hud"])).override_failure_message("A next price: %s" % [snaps]).starts_with('0.0/2.7"')
+
+
 func test_hand_built_slab_door_is_unchanged_below_epoch_164(timeout := 120000) -> void:
 	AiActRecorder.rules_epoch = 163
 	_spawn_2in_step(3.0)
