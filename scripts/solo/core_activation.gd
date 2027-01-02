@@ -653,8 +653,20 @@ static func capture(main, ai := false, at_start: GameUnit = null, viewer := -1) 
 				row.anchor = BattleSim._plain_vec3(block.before.anchor)
 	var h := _capture_standing_on(sc, start if has_instinctive(at_start) else {}, stamp, viewer)
 	if ai and h != 0:   # the AI activation's own board (main's activation start): the shadow's capture of the same moment must not replace it
-		_once_seen = {"h": h, "mods": _once_sigs(main)}   # what the core's board holds of the table's once-records (`land_late_once_records`)
+		_once_seen = {"h": h, "mods": _once_sigs(main), "figures": _living_figures(main)}   # what the core's board holds of the table's once-records (`land_late_once_records`)
 	return h
+
+
+## Slots count living figures in order. A drag leaves the slots and wounds alone.
+static func _living_figures(main) -> Dictionary:
+	var figures := {}
+	for gu: GameUnit in main.opr_army_manager.game_units.values():
+		var row := PackedInt64Array()
+		for m: ModelInstance in gu.get_alive_models():
+			row.append(m.get_instance_id())
+			row.append(m.wounds_current)
+		figures[gu.unit_id] = row
+	return figures
 
 
 ## The seats people play (every army seat the AI does not hold, `main._solo_is_ai_unit`), for table checks.
@@ -3203,6 +3215,20 @@ static func run_ai(main, unit: GameUnit, report: Dictionary, target: GameUnit, h
 		owns_dangerous := false, rest: Array = []) -> bool:
 	if bool(report.get("through_refused", false)):
 		return false   # P4.D-37c: the body left the strike to the table (a crossed enemy is not a plain target)
+	# A player can remove a figure while the computer walks. Replay the walk from its start with the survivors
+	# before resolving any crossing strike or volley, including all split targets. The caller owns the old board.
+	var board := h
+	if h != 0 and h == _once_seen.h and _once_seen.figures != _living_figures(main):
+		board = capture(main, true, unit)
+	var core := _board_core
+	var took := await _run_ai_on_board(main, unit, report, target, board, shots, owns_dangerous, rest)
+	if board != h and board != 0:
+		core.release(board)
+	return took
+
+
+static func _run_ai_on_board(main, unit: GameUnit, report: Dictionary, target: GameUnit, h: int, shots: Array,
+		owns_dangerous: bool, rest: Array) -> bool:
 	var kind := int(report.get("action", -1))
 	var reported := int(report.get("dangerous_dice", report.get("dangerous_models", 0)))
 	var paid := bool(report.get("core_paid", false))   # D-PAR3 15b: recaptured after the table's start, test, casts and beats
@@ -4799,7 +4825,7 @@ static func _land_buffs(main, gu: GameUnit, d: Dictionary, move_kind: int = -1) 
 ## wire message). Test seam: false = the old behaviour.
 static var land_late_once := true
 ## The once-records the table held when handle `h` was captured: {"h": h, "mods": {unit instance id: [record signature, ...]}}.
-static var _once_seen := {"h": 0, "mods": {}}
+static var _once_seen := {"h": 0, "mods": {}, "figures": {}}
 
 
 ## A spell/beat record's rule identity (without instance-dependent `granted_to` or Regeneration's `used` flag).
