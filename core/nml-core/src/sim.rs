@@ -19941,7 +19941,9 @@ fn resolve_with(
             } else if let Some((tray, _)) = dice.as_mut() {
                 // The table's falls-short lines (`say_melee`): out of the engage reach, or the snap's budget spent.
                 let sname = &statics[pi_s].name;
-                say_melee(tray, next.player[si], if engage_gap_in > MELEE_ENGAGE_IN {
+                say_melee(tray, next.player[si], if charge_void {
+                    format!("{sname}'s charge falls short: the target was destroyed before the fight")
+                } else if engage_gap_in > MELEE_ENGAGE_IN {
                     format!("{sname}'s charge falls short ({engage_gap_in:.1}\")")
                 } else {
                     let gap = per_model.as_ref().map_or(engage_gap_in, |t| -t.1);
