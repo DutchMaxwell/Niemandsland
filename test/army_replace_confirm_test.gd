@@ -12,6 +12,13 @@ var _imported: Array = []
 class Probe extends "res://scripts/main.gd":
 	var toasts: Array = []
 
+	# Give the question a live host without starting or tearing down a battle.
+	func _ready() -> void:
+		pass
+
+	func _exit_tree() -> void:
+		pass
+
 	func _solo_show_toast(text: String, _auto_hide_s: float = 0.0, _explain: bool = false) -> void:
 		toasts.append(text)
 
@@ -124,6 +131,8 @@ func test_replace_imports_into_the_held_seat() -> void:
 
 func test_bring_nachtmahr_into_a_held_seat_asks_and_keep_fetches_nothing() -> void:
 	var probe: Node = auto_free(Probe.new())
+	probe.process_mode = Node.PROCESS_MODE_DISABLED
+	add_child(probe)
 	var lists: Lists = auto_free(Lists.new())
 	probe.set("_ai_lists", lists)
 	probe.set("opr_army_manager", _manager)
@@ -137,6 +146,10 @@ func test_bring_nachtmahr_into_a_held_seat_asks_and_keep_fetches_nothing() -> vo
 	if card == null:
 		return
 	card.cancel_button.pressed.emit()
+	remove_child(probe)
+	await get_tree().process_frame
+	assert_bool(done[0]).is_false()
+	add_child(probe)
 	for _i in 5:
 		await get_tree().process_frame
 	assert_bool(done[0]).is_true()
