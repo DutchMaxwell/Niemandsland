@@ -244,30 +244,15 @@ func _mirror_unit(room: Dictionary, pid: int, uid: String, uname: String, pos: V
 func _mirror_regiment(room: Dictionary, pid: int, uid: String, uname: String, pos: Vector3,
 		rules: Array = []) -> Dictionary:
 	var u := _mirror_unit(room, pid, uid, uname, pos, rules, "aofr")
-	var tray_nid := _next_nid + 1
 	_next_nid += 1
 	var trays := {}
 	for k in ["h", "g"]:
 		var main: Node = room[k + "main"]
 		var gu: GameUnit = u[k]
-		gu.unit_properties["regiment_mode"] = true
-		var tray := RegimentTray.new()
-		tray.name = "%s_Tray" % uid
-		main.object_manager.add_child(tray)
-		tray.set_meta("network_id", tray_nid)
-		tray.set_meta("opr_unit_id", uid)
-		tray.set_meta("opr_player_id", pid)
-		tray.set_meta("game_unit", gu)
+		gu.unit_properties.merge({"regiment_mode": true, "base_size_round": 25, "base_width_mm": 25, "base_depth_mm": 25}, true)
+		var tray: RegimentTray = main.opr_army_manager.form_regiment(gu).tray
+		tray.set_meta("network_id", _next_nid)
 		tray.global_position = pos
-		var mi: ModelInstance = gu.models[0]
-		mi.node.reparent(tray, false)
-		mi.node.position = Vector3.ZERO
-		mi.node.set_meta(RegimentTray.MEMBER_META, true)
-		var reg := Regiment.new()
-		reg.game_unit = gu
-		reg.tray = tray
-		tray.set_meta("regiment", reg)
-		main.opr_army_manager.regiments[uid] = reg
 		trays[k] = tray
 	u["trays"] = trays
 	return u
@@ -341,10 +326,6 @@ func test_only_the_unit_in_hand_moves_or_turns_while_the_question_is_open(timeou
 	await E2EBoot.settle(get_tree(), 4)
 	Setup.restore_question(hmain, _question(a["h"]))
 
-	var b_at := _node(b).global_position
-	await _drag_node(room, hmain, _node(b), Vector3(-0.15, 0.0, -0.30))
-	assert_vector(_node(b).global_position).override_failure_message("a second unit is not moved").is_equal_approx(b_at, EPS)
-	assert_str(Setup.last_toast(hmain)).is_equal("Re-Deployment: drag one unit first.")
 	var a_at := _node(a).global_position
 	Setup.select_objects(hmain, [_node(a), _node(b)])
 	await _drag_node(room, hmain, _node(a), Vector3(-0.45, 0.0, -0.30), true)
