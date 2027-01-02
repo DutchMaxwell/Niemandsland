@@ -34,8 +34,10 @@ use crate::unit::{Ctx, ShootProfile, UnitStatic};
 use crate::{CONTACT_IN, IN2M};
 
 /// `AiPlanner.RETREAT_GOAL_IN` ai_planner.gd:11 — a far marker; the band clamp
-/// in `resolve` turns it into one move away, so the MENU never clamps it.
+/// in `resolve` turns it into one move away. From epoch 277 see `fall_back_goal`.
 pub const RETREAT_GOAL_IN: f64 = 100.0;
+/// Ours: a fall back shorter than this (inches) is a Hold and is not offered.
+const FALL_BACK_MIN_IN: f64 = 0.5;
 /// `AiPlanner.SAFE_LINE_COVER_BONUS_IN` ai_planner.gd:12 (D22).
 pub const SAFE_LINE_COVER_BONUS_IN: f64 = 6.0;
 /// `AiPlanner.SAFE_LINE_OPEN_LINE_PENALTY_IN` ai_planner.gd:13 (D22).
@@ -1227,6 +1229,30 @@ pub(crate) fn regroup_menu(state: &State, unit: usize, shoot: Option<usize>) -> 
     vec![c]
 }
 
+/// The goal of "fall back": straight away from the nearest enemy, activated or not. In range: where the gun still reaches him, so the
+/// volley after the move stays. Out of range: where the first model meets the table edge. In range is read as the search always did,
+/// centre to centre, by the longest reach among the unit's OWN guns: of two guns the longer one counts, a joined Hero's gun does not.
+/// `None`: nobody to fall back from, or no way to go. Below `PENDING_EPOCH_FALL_BACK_GOAL` a far marker; `resolve` owns the band.
+pub(crate) fn fall_back_goal(state: &State, terrain: &Terrain, statics: &[UnitStatic], unit: usize, rules_epoch: u32) -> Option<[f64; 3]> {
+    let centre = geom::centre(&state.positions[unit]);
+    let away = geom::sub(centre, geom::centre(&state.positions[nearest_enemy(state, unit)?]));
+    let (gap_in, board) = (geom::length(away) as f64 / IN2M, terrain.board_in());
+    if geom::length(away) as f64 <= 0.001 { return None; }
+    let mut step_in = RETREAT_GOAL_IN;
+    if rule_on(rules_epoch, crate::acts::PENDING_EPOCH_FALL_BACK_GOAL) {
+        let reach_in = statics[state.roster.profile[unit]].shoot.iter().map(|w| w.range as f64 + w.reach_bonus_in).fold(0.0, f64::max);
+        if gap_in <= reach_in { step_in = (reach_in - gap_in - crate::sim::KITE_RANGE_MARGIN_IN).max(0.0); }
+        if board.iter().all(|&b| b > 0.0) {
+            let models: Vec<V3> = state.positions[unit].iter().map(|&p| geom::to_f32(p)).collect();
+            let way = geom::mul(geom::normalized(away), step_in * IN2M);
+            step_in = geom::length(crate::mv::step::clamp_delta_to_bounds(&models, way, board.map(|b| b * 0.5 * IN2M))) as f64 / IN2M;
+        }
+        if step_in < FALL_BACK_MIN_IN { return None; }
+    }
+    // `away.normalized() * step_in * IN2M`: two f32 scalar multiplies.
+    Some(geom::to_f64(geom::add(centre, geom::mul(geom::mul(geom::normalized(away), step_in), IN2M))))
+}
+
 /// One CHARGE candidate aimed at `e`, built the way both menu sites build it:
 /// the destination is the TARGET UNIT'S CENTRE (`ai_planner.gd:1035`), which is
 /// what `resolve`'s rigid arm then walks toward.
@@ -1316,17 +1342,10 @@ pub fn candidates_tuned(
     if let Some(e) = scored {
         out.push(charge_at(state, key, e));
     }
-    if let Some(t) = nearest_enemy(state, unit) {
-        let centre = geom::centre(&state.positions[unit]);
-        let away = geom::sub(centre, geom::centre(&state.positions[t]));
-        if geom::length(away) as f64 > 0.001 {
-            // `away.normalized() * RETREAT_GOAL_IN * IN2M` — two f32 scalar
-            // multiplies. The goal is NOT clamped here: `resolve` owns the band.
-            let step = geom::mul(geom::mul(geom::normalized(away), RETREAT_GOAL_IN), IN2M);
-            let mut c = Candidate::new(key, ADVANCE);
-            c.dest = Some(geom::to_f64(geom::add(centre, step)));
-            out.push(c);
-        }
+    if let Some(goal) = fall_back_goal(state, terrain, statics, unit, rules_epoch) {
+        let mut c = Candidate::new(key, ADVANCE);
+        c.dest = Some(goal);
+        out.push(c);
     }
     for c in safe_advances_at(state, terrain, unit, tuning, rules_epoch) {
         out.push(c);

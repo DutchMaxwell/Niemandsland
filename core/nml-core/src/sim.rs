@@ -16489,7 +16489,7 @@ pub(crate) fn terrain_debuff_folds(
 const RETREAT_GOAL_IN: f64 = 100.0;
 /// S10-a — `SoloController.KITE_RANGE_MARGIN_IN` :61 — the kite holds a
 /// measuring hair INSIDE range so the post-move shot never flips on floats.
-const KITE_RANGE_MARGIN_IN: f64 = 0.25;
+pub(crate) const KITE_RANGE_MARGIN_IN: f64 = 0.25;
 
 /// Rules-must-log: each S10 arm names its rule on stderr when NML_TRACE_RULES=1.
 /// Off by default — the fast core stays silent in gates and rollouts.
@@ -16563,7 +16563,8 @@ pub(crate) fn aircraft_delta(statics: &[UnitStatic], state: &State, si: usize, t
 /// table's own body: (a) the in-range shooter's KITE step
 /// (solo_controller.gd:2218-2222 via `_move_away` :4761), (b) the goal stop —
 /// objective moves are granted min(band, goal_dist) (:2207/:2216) and so end
-/// AT the marker instead of spending the band past it. `*hold` = the table
+/// AT the marker instead of spending the band past it. From epoch 277 (a) is
+/// off: the menu names the real goal. `*hold` = the table
 /// moves nothing at all (the kite's zero step).
 #[allow(clippy::too_many_arguments)] // the eighth is the epoch that decides the goal stop
 fn s10_dest_arms(
@@ -16579,7 +16580,9 @@ fn s10_dest_arms(
     let centre = geom::centre(&next.positions[si]);
     // The retreat candidate's dest is exactly 100" out (ai_planner.gd:1077) —
     // no other dest on a 6x4' board (86.7" diagonal) can match that distance.
+    // From the fall-back-goal epoch the menu names the real goal, and no goal is rewritten.
     let retreat = kind == ADVANCE
+        && !rule_on(rules_epoch, crate::acts::PENDING_EPOCH_FALL_BACK_GOAL)
         && (geom::length(geom::sub(geom::to_f32(dest), centre)) as f64 - RETREAT_GOAL_IN * IN2M)
             .abs()
             < 1e-3;
@@ -17960,8 +17963,14 @@ fn resolve_with(
     // translation still stands.
     if placed.is_none() && seams.movement && !seams.move_rigid && kind != CHARGE && band_in > 0.0 && !flew {
         if let (Cover::Board(t), Some(dest)) = (cover, action.dest) {
-            let (dest, band) =
+            let (dest, mut band) =
                 s10_dest_arms(statics, &next, si, kind, dest, band_in, &mut hold, seams.rules_epoch);
+            // A fall back is handed the way to its goal at most, as the table does (`execute_intent`). With inches left over the
+            // walk steps past Dangerous ground at the goal, and a unit with a joined Hero ends a little off it.
+            if kind == ADVANCE && rule_on(seams.rules_epoch, crate::acts::PENDING_EPOCH_FALL_BACK_GOAL) {
+                let way_in = f64::from(geom::length(geom::sub(geom::to_f32(dest), geom::centre(&next.positions[si])))) / IN2M;
+                if way_in < band && crate::menu::fall_back_goal(&next, t, statics, si, seams.rules_epoch) == Some(dest) { band = way_in; }
+            }
             if !hold {
                 let rules = crate::mv::step::MoveRules { rules_epoch: seams.rules_epoch };
                 let goal = geom::to_f32(dest);

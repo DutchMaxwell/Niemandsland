@@ -557,7 +557,7 @@ fn axis_scale(start: f64, d: f64, limit: f64) -> f64 {
 }
 
 /// `SoloController._clamp_delta_to_bounds` :8886.
-fn clamp_delta_to_bounds(pos: &[V3], delta: V3, half: [f64; 2]) -> V3 {
+pub(crate) fn clamp_delta_to_bounds(pos: &[V3], delta: V3, half: [f64; 2]) -> V3 {
     let mut scale = 1.0f64;
     for p in pos {
         scale = scale.min(axis_scale(p[0] as f64, delta[0] as f64, half[0] - BOUNDS_MARGIN_M));
