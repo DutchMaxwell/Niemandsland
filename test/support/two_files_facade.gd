@@ -9,6 +9,11 @@ static func pick_file(main: Node, path: String) -> void:
 	main._on_load_file_selected(path)
 
 
+## What a lost relay link does to everything that is being built.
+static func lose_the_link(main: Node) -> void:
+	main.save_manager.reset_restore_lock()
+
+
 ## The table as the player and the next save find it, by name.
 static func picture(main: Node) -> Dictionary:
 	var sc: SoloController = main.solo_controller
