@@ -174,7 +174,7 @@ fn smash_and_grab_ai_defender_places_every_marker_by_solo_procedure_from_191() {
         let who = format!("Solo & Co-op: Objectives Set Up: player {defender}");
         for seed in 1..=200 {
             let lay = objectives::generate_solo_for(
-                seed, &json!("d3+2"), &table, &open, 72.0, 48.0, &[defender], Some(defender), SMASH_GRAB,
+                seed, &json!("d3+2"), &table, &open, 72.0, 48.0, &[defender], Some(defender), None, SMASH_GRAB,
             );
             let plan = mission::defender_marker_plan(seed, &json!("d3+2"), 0, true);
             assert_eq!(lay.count_roll, plan.required, "defender {defender} seed {seed}: D3+2 parity");
@@ -200,7 +200,7 @@ fn smash_and_grab_human_defender_never_runs_ai_procedure_at_191() {
     let open = Cells::from_pairs(&[], 30);
     for seed in 1..=50 {
         let lay = objectives::generate_solo_for(
-            seed, &json!("d3+2"), &table, &open, 72.0, 48.0, &[2], Some(1), SMASH_GRAB,
+            seed, &json!("d3+2"), &table, &open, 72.0, 48.0, &[2], Some(1), None, SMASH_GRAB,
         );
         let plan = mission::defender_marker_plan(seed, &json!("d3+2"), 0, true);
         assert_eq!(lay.count_roll, plan.required, "seed {seed}");
@@ -227,7 +227,7 @@ fn smash_and_grab_stays_byte_identical_below_191() {
         let seed = c["layout_seed"].as_i64().unwrap();
         let old = objectives::generate(seed, &c["count_spec"], &zones, &cells, w, d);
         for epoch in [0, SQUARES, SMASH_GRAB - 1] {
-            let got = objectives::generate_solo_for(seed, &c["count_spec"], &style, &cells, w, d, &[1, 2], Some(2), epoch);
+            let got = objectives::generate_solo_for(seed, &c["count_spec"], &style, &cells, w, d, &[1, 2], Some(2), None, epoch);
             assert_eq!(got, old, "fixture seed {seed} epoch {epoch}");
         }
     }
@@ -237,10 +237,10 @@ fn smash_and_grab_stays_byte_identical_below_191() {
     for seed in 1..=200 {
         let old = objectives::generate(seed, &json!("d3+2"), &table_zones, &open, 72.0, 48.0);
         for epoch in [0, SQUARES, SMASH_GRAB - 1] {
-            let got = objectives::generate_solo_for(seed, &json!("d3+2"), &table, &open, 72.0, 48.0, &[2], Some(2), epoch);
+            let got = objectives::generate_solo_for(seed, &json!("d3+2"), &table, &open, 72.0, 48.0, &[2], Some(2), None, epoch);
             assert_eq!(got, old, "seed {seed} epoch {epoch}");
             assert_eq!(
-                objectives::generate_solo_for(seed, &json!("d3+2"), &table, &open, 72.0, 48.0, &[2], None, epoch),
+                objectives::generate_solo_for(seed, &json!("d3+2"), &table, &open, 72.0, 48.0, &[2], None, None, epoch),
                 objectives::generate_solo(seed, &json!("d3+2"), &table, &open, 72.0, 48.0, &[2], epoch),
                 "alternating parity seed {seed} epoch {epoch}"
             );

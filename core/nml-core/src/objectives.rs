@@ -31,6 +31,7 @@ use crate::rng::GodotRng;
 use crate::terrain::{Terrain, CELL_IN, CONTAINER};
 
 pub mod ground;
+pub mod spots;
 
 /// Book: "over 9 inches away from other markers".
 pub const MARKER_GAP_IN: i64 = 9;
@@ -55,6 +56,8 @@ pub struct Layout {
     pub swept: i64,
     /// Battle-log lines of the AI's own placements (`generate_solo`); empty for the seeded draw.
     pub log: Vec<String>,
+    /// Ambush's defender line from epoch 270 (the defender places first); empty otherwise.
+    pub defender_line: String,
 }
 
 /// One polygon of a deployment zone, integer table-centred inches.
@@ -85,6 +88,30 @@ impl Cells {
     }
 }
 
+/// Answers the first placer among the two zone owners: `[1, 2]` keeps the rolled slot; any other pair
+/// maps the rolled zone to the owner that deploys it.
+pub(super) fn first_owner(owners: [i64; 2], rolled: i64) -> i64 {
+    if owners.contains(&1) && owners.contains(&2) {
+        return rolled;
+    }
+    owners[(rolled - 1).clamp(0, 1) as usize]
+}
+
+/// Answers the other owner of the pair.
+pub(super) fn other_owner(owners: [i64; 2], owner: i64) -> i64 {
+    if owners[0] == owner { owners[1] } else { owners[0] }
+}
+
+/// Answers which zone (1 = negative edge, 2 = positive edge) an owner deploys.
+pub(super) fn zone_of_owner(owners: [i64; 2], owner: i64) -> i64 {
+    if owners[0] == owner { 1 } else { 2 }
+}
+
+/// Ambush's defender battle-log line from epoch 270.
+pub(super) fn defender_places_first(defender: i64) -> String {
+    format!("{}: player {defender} (defender) places first", spots::MISSION_SPOTS_RULE)
+}
+
 /// `ObjectiveLayout.generate`. `count` is the mission's raw catalog value, taken as
 /// the JSON `Value` so the GDScript type test (`spec is float or spec is int` FIRST,
 /// only then the "d3+N" string) is mirrored exactly — a number never draws.
@@ -96,7 +123,7 @@ pub fn generate(
     table_w_in: f64,
     table_d_in: f64,
 ) -> Layout {
-    layout(layout_seed, count, zones, cells, table_w_in, table_d_in, &HashMap::new(), None)
+    layout(layout_seed, count, zones, cells, table_w_in, table_d_in, &HashMap::new(), None, None, [1, 2])
 }
 
 /// `generate`'s draw loop. `ai_cells`: the six cell centres of each slot that places by the Solo & Co-op procedure
@@ -104,18 +131,19 @@ pub fn generate(
 /// `single_placer`: when `Some(p)`, slot `p` places every marker instead of alternating after a roll-off.
 #[allow(clippy::too_many_arguments)]
 fn layout(layout_seed: i64, count: &Value, zones: &[Zone], cells: &Cells, table_w_in: f64, table_d_in: f64,
-    ai_cells: &HashMap<i64, [(i64, i64); 6]>, single_placer: Option<i64>) -> Layout {
+    ai_cells: &HashMap<i64, [(i64, i64); 6]>, single_placer: Option<i64>, forced_first: Option<i64>,
+    owners: [i64; 2]) -> Layout {
     let mut rng = GodotRng::new(layout_seed);
     // Draw order, pinned: count, then the roll-off (skipped for a single-placer mission), then the placements.
     let count_roll = count_of(count, &mut rng);
-    let first_placer = single_placer.unwrap_or_else(|| roll_off(&mut rng));
+    let first_placer = single_placer.or(forced_first).unwrap_or_else(|| first_owner(owners, roll_off(&mut rng)));
     let hx = (table_w_in / 2.0) as i64 - EDGE_MARGIN_IN;
     let hz = (table_d_in / 2.0) as i64 - EDGE_MARGIN_IN;
     let mut positions: Vec<(i64, i64)> = Vec::new();
     let mut swept = 0i64;
     let mut log: Vec<String> = Vec::new();
     for i in 0..count_roll {
-        let placer = single_placer.unwrap_or_else(|| if i % 2 == 0 { first_placer } else { 3 - first_placer });
+        let placer = single_placer.unwrap_or_else(|| if i % 2 == 0 { first_placer } else { other_owner(owners, first_placer) });
         let mut line = None;
         let spot = match ai_cells.get(&placer) {
             Some(centres) => {
@@ -133,11 +161,19 @@ fn layout(layout_seed: i64, count: &Value, zones: &[Zone], cells: &Cells, table_
                 positions.push(p);
             }
             // No legal cell left at all: fewer markers, stamped honestly.
-            None => break,
+            None => {
+                if forced_first.is_some() {
+                    log.push(format!(
+                        "{SOLO_OBJECTIVES_RULE}: player {placer} cannot place marker {} of {count_roll}: no legal spot left",
+                        positions.len() + 1
+                    ));
+                }
+                break;
+            }
         }
     }
     let placed_by = (0..positions.len() as i64)
-        .map(|i| single_placer.unwrap_or_else(|| if i % 2 == 0 { first_placer } else { 3 - first_placer }))
+        .map(|i| single_placer.unwrap_or_else(|| if i % 2 == 0 { first_placer } else { other_owner(owners, first_placer) }))
         .collect();
     Layout {
         count_roll,
@@ -148,6 +184,7 @@ fn layout(layout_seed: i64, count: &Value, zones: &[Zone], cells: &Cells, table_
         placed_by,
         swept,
         log,
+        defender_line: forced_first.map(defender_places_first).unwrap_or_default(),
     }
 }
 
@@ -170,17 +207,29 @@ pub const SOLO_CELL_TRIES: usize = 6;
 #[allow(clippy::too_many_arguments)]
 pub fn generate_solo(layout_seed: i64, count: &Value, style: &Value, cells: &Cells, table_w_in: f64, table_d_in: f64,
     ai_slots: &[i64], rules_epoch: u32) -> Layout {
-    generate_solo_for(layout_seed, count, style, cells, table_w_in, table_d_in, ai_slots, None, rules_epoch)
+    generate_solo_for(layout_seed, count, style, cells, table_w_in, table_d_in, ai_slots, None, None, rules_epoch)
 }
 
 /// `generate_solo` with an optional single placer (`Some(defender)` for Smash & Grab, where the defender sets up
 /// every D3+2 marker instead of alternating). Gated by `EPOCH_191_SMASH_GRAB_DEFENDER_PLACES`: below 191 a
 /// `Some(_)` call keeps the legacy alternating draw so recorded layouts stay byte-identical; from 191 every
 /// marker belongs to `single_placer`, and when that slot is in `ai_slots` every marker follows the Solo & Co-op
-/// procedure with one battle-log line each.
+/// procedure with one battle-log line each. `forced_first`: Ambush's defending player from epoch 270 on, the
+/// slot that places before the other without a roll-off (ignored below 270 for the old dice).
 #[allow(clippy::too_many_arguments)]
 pub fn generate_solo_for(layout_seed: i64, count: &Value, style: &Value, cells: &Cells, table_w_in: f64,
-    table_d_in: f64, ai_slots: &[i64], single_placer: Option<i64>, rules_epoch: u32) -> Layout {
+    table_d_in: f64, ai_slots: &[i64], single_placer: Option<i64>, forced_first: Option<i64>, rules_epoch: u32) -> Layout {
+    generate_solo_owned(layout_seed, count, style, cells, table_w_in, table_d_in, ai_slots, single_placer, forced_first,
+        [1, 2], rules_epoch)
+}
+
+/// `generate_solo_for` with the owners of the two deployment zones: `owners[0]` deploys zone 1 (the negative edge),
+/// `owners[1]` zone 2. `placed_by` and the log name these owners, so a marker's owner is the player who placed it,
+/// never the zone number. `[1, 2]` keeps the old two-slot answer; `forced_first` is Ambush's defender from 270.
+#[allow(clippy::too_many_arguments)]
+pub(super) fn generate_solo_owned(layout_seed: i64, count: &Value, style: &Value, cells: &Cells, table_w_in: f64,
+    table_d_in: f64, ai_slots: &[i64], single_placer: Option<i64>, forced_first: Option<i64>, owners: [i64; 2],
+    rules_epoch: u32) -> Layout {
     let zones = zones_of_style(style);
     let (gate, active_placer) = match single_placer {
         Some(p) if crate::acts::rule_on(rules_epoch, crate::acts::EPOCH_191_SMASH_GRAB_DEFENDER_PLACES) => (true, Some(p)),
@@ -190,12 +239,17 @@ pub fn generate_solo_for(layout_seed: i64, count: &Value, style: &Value, cells: 
     let mut ai_cells = HashMap::new();
     if gate {
         for &slot in ai_slots {
-            if let Some(c) = solo_square_centres(&zones, table_w_in, table_d_in, solo_side_of(style, slot)) {
+            if let Some(c) = solo_square_centres(&zones, table_w_in, table_d_in, solo_side_of(style, zone_of_owner(owners, slot))) {
                 ai_cells.insert(slot, c);
             }
         }
     }
-    layout(layout_seed, count, &zones, cells, table_w_in, table_d_in, &ai_cells, active_placer)
+    let forced = if crate::acts::rule_on(rules_epoch, crate::acts::PENDING_EPOCH_MARKER_SPOTS) {
+        forced_first
+    } else {
+        None
+    };
+    layout(layout_seed, count, &zones, cells, table_w_in, table_d_in, &ai_cells, active_placer, forced, owners)
 }
 
 /// The one marker of The Raid, The Rescue and Last Stand (GF / AoF Advanced Rulebook v3.6.0 p.26, GF: Firefight / AoF:
