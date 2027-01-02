@@ -1619,8 +1619,8 @@ static func stayer_dragged(main, gu: GameUnit, check_only := false) -> bool:
 	if stays.is_empty() or not replacing(gu):
 		return false
 	var stood: Dictionary = replace_pick["stood"]
-	for nd: Variant in stood:
-		var u := UnitUtils.get_game_unit(nd) if is_instance_valid(nd) else null
+	for nd: Variant in main.object_manager.lifted():   # only the figures of this drag: one a turn has shifted refuses nothing
+		var u := UnitUtils.get_game_unit(nd) if stood.has(nd) else null
 		if u != null and stays.has(u.unit_id) and not main.object_manager.is_parked(nd) and not stands_at(nd.global_position, stood[nd][0]):
 			if not check_only:
 				main._log_rule_event(BattleLog.Category.MOVEMENT, str(replace_pick["refusal"]))
@@ -1684,6 +1684,13 @@ static func pick_post_melee(main, gu: GameUnit, hints: Array, retry := {}) -> St
 		main.battle_log.log_event(BattleLog.Category.MOVEMENT, "Consolidation: %s moves automatically (%s)" % [
 			gu.get_name(), main._solo_owner_name(gu)], true)
 	var ok := not out.is_empty() and str(out[0]) == "done"
+	if not stays.is_empty():   # who stays put stands where he stood, whatever shifted him (a group turn, a nudge)
+		var held := {}
+		for nd: Variant in stood:
+			if is_instance_valid(nd) and stays.has(UnitUtils.get_game_unit(nd).unit_id):
+				main.object_manager.finish_lowering(nd)
+				held[nd] = stood[nd]
+		main.object_manager.put_back(held, true, true)
 	# Up to 0.1 inch is no move, as at every drop: then each model is named where it stood. The way back to 1" from the enemy is owed however short it is.
 	var still := not block and not pullback and not stood.keys().any(func(nd: Variant) -> bool: return is_instance_valid(nd) \
 			and not main.object_manager.is_parked(nd) and not stands_at(nd.global_position, stood[nd][0]))
