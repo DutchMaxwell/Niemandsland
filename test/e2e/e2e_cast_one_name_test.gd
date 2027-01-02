@@ -63,6 +63,7 @@ func _cast_surfaces(unit: GameUnit, member: GameUnit, targets: Array) -> Diction
 	var over := []
 	(func() -> void:
 		await _t.start(unit)
+		_t.main.seed_tray_rng(1)
 		await SoloHarness.cast(_t.main, unit, _spell(), targets, member)
 		over.append(true)).call()
 	var toasts: Array = []
@@ -119,6 +120,7 @@ func test_the_actor_helper_matches_the_core_declaration(mode: String,
 		_book(cult)
 		cult.casts_current = 1
 		assert_bool(await _t.start(cult)).override_failure_message(_log()).is_true()
+		_t.main.seed_tray_rng(1)
 		await SoloHarness.cast(_t.main, cult, _spell(), [foe], cult)
 		d = _declaration("Cult", "Foe")
 		helper = CoreActivation.cast_actor_name(cult, cult)
@@ -170,6 +172,7 @@ func test_the_target_helper_matches_the_core_declaration(alone: bool, test_param
 		for m: ModelInstance in guard.models:
 			m.is_alive = false
 	assert_bool(await _t.start(witch)).override_failure_message(_log()).is_true()
+	_t.main.seed_tray_rng(1)
 	await SoloHarness.cast(_t.main, witch, _spell(), [guard], witch)
 	var d := _declaration("Witch", "Seer" if alone else "Guard")
 	assert_dict(d).override_failure_message(_log()).is_not_empty()
