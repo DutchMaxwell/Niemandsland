@@ -541,14 +541,15 @@ func _setup_deployment_type_option() -> void:
 
 
 ## Handle deployment zone type selection
-func _on_deployment_type_selected(index: int, from_user := true) -> void:
+func _on_deployment_type_selected(index: int, from_user := true, silent := false) -> void:
 	if from_user and index != deployment_type:
 		_push_undo()
 	# Setup also changes the deployment without a click in this dropdown.
 	if deployment_type_option:
 		deployment_type_option.select(index)
 	deployment_type = index
-	deployment_type_changed.emit(index)
+	if not silent:
+		deployment_type_changed.emit(index)
 
 	# Auto-show deployment zones when a type is selected
 	if index > 0:
@@ -1176,7 +1177,9 @@ func _rebuild_derived(refresh := true) -> void:
 		var rng := RandomNumberGenerator.new()
 		rng.seed = piece.get("seed", piece["id"])
 		for obj: Dictionary in TerrainPrefabs.decoration_for(key, origin, rng, rot, flip):
-			if int(cell_piece.get(obj["cell"], -1)) == piece_idx:
+			if _loaded_object_cells(obj).all(
+				func(cell: Vector2i) -> bool: return int(cell_piece.get(cell, -1)) == piece_idx
+			):
 				placed_objects.append(obj)
 	placed_objects.append_array(loaded_map.get("objects", []).filter(_loaded_object_stands))
 
@@ -1859,14 +1862,13 @@ func _on_load_file_selected(path: String) -> void:
 func set_table_size(size_feet: Vector2) -> void:
 	# Check if table size actually changed
 	var size_changed = table_size_feet != size_feet
-	var old_size := table_size_feet
 
 	# CRITICAL: If table size changed and we have terrain/objective data, clear it
 	# Grid cell coordinates are ABSOLUTE and become invalid when grid dimensions change
 	if size_changed:
 		var had_map := not (placed_pieces.is_empty() and free_cells.is_empty() and free_walls.is_empty() and mission_objectives.is_empty())
-		if had_map:
-			_remember_map_before_table_change(old_size)
+		var pieces := placed_pieces.size()
+		var objs := mission_objectives.size()
 		table_size_feet = size_feet
 		if not placed_pieces.is_empty() or not free_cells.is_empty() or not free_walls.is_empty():
 			push_warning("Table size changed - clearing terrain data (grid coordinates are now invalid)")
@@ -1880,6 +1882,15 @@ func set_table_size(size_feet: Vector2) -> void:
 			push_warning("Table size changed - clearing mission objectives (coordinates are now invalid)")
 			mission_objectives.clear()
 			_update_objectives_status()
+		_cancel_map_input()
+		_undo_stack.clear()
+		_redo_stack.clear()
+		_update_undo_redo_buttons()
+		if had_map:
+			_show_table_notice("Table size changed - cleared %d piece%s, %d objective%s." % [
+				pieces, "" if pieces == 1 else "s", objs, "" if objs == 1 else "s"])
+		elif _table_notice:
+			_table_notice.visible = false
 
 	grid_container.queue_redraw()
 	_update_stats()
@@ -1887,16 +1898,16 @@ func set_table_size(size_feet: Vector2) -> void:
 	# before terrain_overlay exists. Updates are sent when user closes editor.
 
 
-## The map a table-size change is about to wipe becomes one undo step (with its table size, restored by the
-## snapshot), and a one-line notice says what was cleared.
-func _remember_map_before_table_change(old_size: Vector2) -> void:
-	var replaced := _snapshot()
-	replaced["table"] = old_size
-	_record_undo(replaced)
-	var pieces := placed_pieces.size()
-	var objs := mission_objectives.size()
-	_show_table_notice("Table size changed - cleared %d piece%s, %d objective%s. Ctrl+Z brings the map back." % [
-		pieces, "" if pieces == 1 else "s", objs, "" if objs == 1 else "s"])
+## Ends a held paint stroke, drag or partial custom zone without adding a history step.
+func _cancel_map_input() -> void:
+	_stroke_snapshot = {}
+	_rotation_gesture_snapshot = {}
+	_rotation_gesture_active = false
+	is_painting = false
+	_is_panning = false
+	_dragging_piece = false
+	_drag_pushed = false
+	_end_custom_zone_drawing()
 
 
 func _show_table_notice(text: String) -> void:
@@ -2622,7 +2633,8 @@ func _paint_at_position(screen_pos: Vector2) -> void:
 ## loaded_map) as well as the derived one, so the next _rebuild_derived() keeps it. `size_feet` = the table it was made for.
 func apply_synced_layout(cells: Dictionary, walls: Array, objects: Array, rotation_degrees: float, size_feet := table_size_feet) -> void:
 	table_size_feet = size_feet
-	is_painting = false   # a stroke still held belongs to the map that goes: it ends here, without an undo step
+	_cancel_map_input()
+	_selected_piece_id = -1
 	placed_pieces.clear()
 	loaded_map = {} if cells.is_empty() and walls.is_empty() else {"cells": cells.duplicate(true), "objects": objects.duplicate(true)}
 	free_cells = cells.duplicate(true)
@@ -2633,6 +2645,7 @@ func apply_synced_layout(cells: Dictionary, walls: Array, objects: Array, rotati
 	wall_segments.assign(walls.duplicate(true))
 	placed_objects.assign(objects.duplicate(true))
 	grid_rotation_degrees = rotation_degrees
+	_sync_rotation_control()
 	_update_undo_redo_buttons()
 	if grid_container:
 		grid_container.queue_redraw()
@@ -2641,7 +2654,7 @@ func apply_synced_layout(cells: Dictionary, walls: Array, objects: Array, rotati
 ## Adopt the decoded source model of a saved game: pieces, cells, free walls and loaded map.
 func apply_map_model(model: Dictionary, rotation_degrees: float, size_feet: Vector2, derived: Dictionary = {}) -> void:
 	table_size_feet = size_feet
-	is_painting = false
+	_cancel_map_input()
 	_selected_piece_id = -1
 	grid_rotation_degrees = rotation_degrees
 	_undo_stack.clear()
@@ -3045,9 +3058,9 @@ func load_layout(file_path: String) -> bool:
 		return false
 
 	# The map being replaced becomes one undo step (with the table it sat on)
+	_cancel_map_input()
 	var replaced := _snapshot()
 	replaced["table"] = table_size_feet
-	_rotation_gesture_snapshot = {}
 
 	# Load table size
 	if data.has("table_size"):
@@ -3159,6 +3172,28 @@ func _check_extended_guidelines() -> Dictionary:
 	results.max_gap_text = "–" if is_inf(max_gap) else "%.1f\"" % max_gap
 
 	return results
+
+
+## Derive the editor's polygons from the overlay world points in the current table frame.
+func sync_custom_zones_from_overlay(zones: Dictionary) -> void:
+	var valid := _get_valid_cell_range()
+	var center := Vector2(
+		(valid.position.x + valid.size.x / 2.0) * GRID_SIZE_INCHES,
+		(valid.position.y + valid.size.y / 2.0) * GRID_SIZE_INCHES
+	)
+	var turn := -deg_to_rad(grid_rotation_degrees)
+	for side in ["player1", "player2"]:
+		var cells: Array[Vector2] = []
+		for p: Vector3 in zones.get(side, []):
+			cells.append((Vector2(p.x, p.z) / 0.0254).rotated(turn) + center)
+		if side == "player1":
+			custom_zone_vertices_p1.assign(cells)
+		else:
+			custom_zone_vertices_p2.assign(cells)
+	_custom_zone_stale_p1 = false
+	_custom_zone_stale_p2 = false
+	if grid_container:
+		grid_container.queue_redraw()
 
 
 func get_custom_zone_data() -> Dictionary:
