@@ -491,6 +491,7 @@ func test_the_owners_table_names_the_same_members() -> void:
 	var t := await _one_part_has_the_step("O", true)
 	var who: GameUnit = t[0]
 	var other: GameUnit = t[1]
+	SoloHarness.instant(_t.main, false)   # a player sits at it: a table that runs unattended asks nobody
 	_t.seat_guest(12.0)
 	_t.net.my_slot = 2   # the host; the unit is the guest's
 	_t.net.is_host = true
