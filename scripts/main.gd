@@ -3726,8 +3726,7 @@ func _on_left_as_guest() -> void:
 	if not _solo_game_finished: _match_words = ""   # the copy carries no result of an earlier battle
 	_copy_only = true
 	if not only_to_look_at().is_empty():
-		CoreActivation.abandon_cast(self)
-		_close_own_questions()
+		_close_cast_cards(CoreActivation.abandon_cast(self))
 	_stop_play()
 	save_manager.activation_start = start
 	save_manager.activation_unit = unit
@@ -3772,8 +3771,7 @@ func _host_goes_away() -> void:
 		return
 	_host_lost_after = _states_arrived
 	if not only_to_look_at().is_empty():
-		CoreActivation.abandon_cast(self)
-		_close_own_questions()
+		_close_cast_cards(CoreActivation.abandon_cast(self))
 	_let_go()
 
 
@@ -10021,6 +10019,15 @@ func _close_own_questions() -> void:
 	for key: String in _solo_owner_cancel.keys():
 		if key.begins_with("own:"):
 			(_solo_owner_cancel[key] as Callable).call()
+
+
+## The card of the broken cast leaves (its boost or interference dialog); the spell list and "Who casts?" before it too.
+func _close_cast_cards(cast_open: bool) -> void:
+	for n in get_children():
+		if n is InterferenceDialog:
+			if cast_open: n.cancel()
+		elif n is SpellPickerDialog: n.dismiss()
+		elif n is PromptCard and (n as PromptCard).title == "Who casts?": n.resolve(null)
 
 
 ## #1886: resolver abandoned an owner request — close any open prompt for that id and keep any

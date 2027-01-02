@@ -17,6 +17,7 @@ const ShowFacade := preload("res://test/support/cast_show_facade.gd")
 const ShotFacade := preload("res://test/support/shot_facade.gd")
 const ReplacedTableFacade := preload("res://test/support/replaced_table_facade.gd")
 const RollLog := preload("res://test/support/roll_log_facade.gd")
+const OwnerResendHarness := preload("res://test/support/owner_resend_harness.gd")
 const SEER := {
 	"key": "seer",
 	"player": 1,
@@ -1310,6 +1311,13 @@ func _card(title := "Enemy spell!") -> PromptCard:
 					return c
 	return null
 
+
+func _prompt_card(title: String) -> PromptCard:
+	for n in _main.get_children():
+		if n is PromptCard and not n.is_queued_for_deletion() and (n as PromptCard).title == title:
+			return n
+	return null
+
 const POW := {"name": "Pow!", "threshold": 3, "range_in": 18, "needs_los": true,
 	"target": {"side": "enemy", "count": 1, "kind": "unit"},
 	"effect": {"kind": "damage", "hits": 6, "weapon_rules": ["Hazardous"]}}
@@ -2387,6 +2395,84 @@ func test_a_guest_losing_the_host_at_its_boost_card_declines_and_pays_nothing(ti
 		.not_contains("table was replaced")
 	)
 	assert_int(resolved[0]).override_failure_message("human_cast_resolved not emitted once: " + where).is_equal(1)
+
+
+## Own "Strike back?" card AND a running cast when the host link breaks: the cast's boost card goes, the Strike back?
+## card (nothing to do with the cast) stays open as on main and still answers when resolved.
+func test_a_strike_back_card_stays_when_the_broken_casts_boost_card_goes(timeout := 120000) -> void:
+	SoloHarness.instant(_main, false)
+	_main.combat_stage.force_for_tests = true
+	GraphicsSettings.combat_stage_hold_s = 0.0
+	var net := FakeNet.new()
+	auto_free(net)
+	net.army_manager = _main.opr_army_manager
+	net.is_host = false
+	net.table_number.take_over(["guest room", 0])
+	_main.network_manager = net
+	_main.radial_menu_controller.network_manager = net
+	var seer := _unit(SEER, RIFLE)
+	var foe := _unit(FOE)
+	var mine := _unit(SEER.merged({"key": "mine", "name": "Mine", "x_in": -6.0}, true), RIFLE)
+	_started(seer, ObjectManager.MovementCap.ADVANCE, 4)
+	var owner := OwnerResendHarness.new(_main)
+	var answer := [""]
+	var strike_done := [false]
+	var run_strike := func() -> void:
+		answer[0] = await owner.owner_choice(mine, "strike_back:%s:%s" % [foe.unit_id, mine.unit_id], ["strike", "hold"], "Strike back?")
+		strike_done[0] = true
+	run_strike.call()
+	await _until(func() -> bool: return _prompt_card("Strike back?") != null, 10.0)
+	(
+		assert_object(_prompt_card("Strike back?"))
+		. override_failure_message("fixture: the own Strike back? card never opened")
+		.is_not_null()
+	)
+	var since: int = _main.battle_log.entries().size()
+	var done := [false]
+	var run := func() -> void:
+		await SoloHarness.cast(_main, seer, BLOODTHIRST, [foe])
+		done[0] = true
+	run.call()
+	await _until(func() -> bool: return _card("Boost your cast?") != null, 20.0)
+	(
+		assert_object(_card("Boost your cast?"))
+		. override_failure_message("fixture: the cast's boost card never opened: " + _log_since(since))
+		.is_not_null()
+	)
+	await get_tree().process_frame
+	ReplacedTableFacade.host_pauses(_main)
+	await get_tree().process_frame
+	await get_tree().process_frame
+	await get_tree().process_frame
+	await _until(func() -> bool: return done[0], 8.0)
+	await get_tree().process_frame
+	GraphicsSettings.combat_stage_hold_s = 2.5
+	_main.combat_stage.force_for_tests = false
+	var cast_card := _card("Boost your cast?")
+	var strike_card := _prompt_card("Strike back?")
+	var where := "cast card open %s, strike back open %s, done %s, log %s" % [
+		str(cast_card != null), str(strike_card != null), str(done[0]), _log_since(since)]
+	(
+		assert_object(cast_card)
+		. override_failure_message("the cast's boost card stayed open at the host's break: " + where)
+		.is_null()
+	)
+	(
+		assert_object(strike_card)
+		. override_failure_message("the Strike back? card closed at the break though it is not the cast's: " + where)
+		.is_not_null()
+	)
+	(
+		assert_bool(done[0])
+		. override_failure_message("the guest's cast did not end after the link broke: " + where)
+		.is_true()
+	)
+	if strike_card != null:
+		strike_card.resolve(false)
+	await _until(func() -> bool: return strike_done[0], 5.0)
+	assert_bool(strike_done[0]).override_failure_message("fixture: the kept Strike back? card did not answer: " + where).is_true()
+	assert_str(answer[0]).override_failure_message("the kept Strike back? card answered wrongly: " + where).is_equal("hold")
+
 
 
 ## The partner's request_roll index of a co-op boost choice in `net.sent`, -1 when none is out yet.

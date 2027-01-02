@@ -2407,9 +2407,9 @@ static func _human_cast_ended(main, unit: GameUnit, cx: Dictionary) -> bool:
 ## leaves at once (rings, line, toast, the card and the wait behind it), its token is marked ended, the table number goes up so
 ## no roll it asks stands any more, and one line says why. Nothing of it lands in the copy. Harmless with no cast open and a
 ## second time at one break.
-static func abandon_cast(main) -> void:
+static func abandon_cast(main) -> bool:
 	if main == null:
-		return
+		return false
 	var caster: GameUnit = null
 	var cast: Dictionary = {}
 	for id in _sessions:
@@ -2419,15 +2419,13 @@ static func abandon_cast(main) -> void:
 			caster = main.opr_army_manager.get_game_unit_by_id(str(id)) if main.opr_army_manager != null else null
 			break
 	if caster == null and _cast_show.is_empty():
-		return
-	if not cast.is_empty() and bool(cast.get("ended", false)):
-		return   # this cast has ended (its line is said): a second break changes nothing
+		return false
+	if not cast.is_empty() and bool(cast.get("ended", false)): return false   # this cast has ended (its line is said): a second break changes nothing
 	_tables += 1
 	main._table_generation += 1
 	end_cast_token()
 	sweep_cast_show(main)
-	if caster == null:
-		return
+	if caster == null: return true
 	if not cast.is_empty():
 		cast["ended"] = true
 		cast["said"] = true
@@ -2435,6 +2433,7 @@ static func abandon_cast(main) -> void:
 	if main.battle_log != null:
 		main.battle_log.log_event(BattleLog.Category.GENERAL,
 			"%s's cast ends here: the host is gone and this table is only to look at" % caster.get_name())
+	return true
 
 
 ## A landing or a show waited while the table was replaced (a load, Clear Table): the cast on the stage (its announce rings, line
