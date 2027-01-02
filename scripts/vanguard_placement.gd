@@ -82,7 +82,7 @@ func _past_zone(gu: GameUnit) -> bool:
 	return not why.is_empty()
 
 
-## Every origin this host told the room for this unit, including an empty one.
+## Every origin this host knows for this unit during setup, including an empty one.
 static func remember_origin(gu: GameUnit, spots: Variant) -> void:
 	var issued: Array = gu.get_meta(_ISSUED, [])
 	if not issued.has(spots):
@@ -106,14 +106,15 @@ func forget() -> void:
 		gu.remove_meta(_ISSUED)
 
 
-## Taking back a deployment can return a figure to its advance. Only an origin the host already gave out can be restored.
+## Only the unit's player can take back a deployment to a known origin, even in a room with common zones.
 ## For a new deployment the host measures where the unit stands. With separate zones only its own player can report it.
 func deployed_by(gu: GameUnit, peer: int, reported: Variant) -> void:
 	if not _main.opr_army_manager.is_deployment_phase():
 		return   # the battle has begun: every table drops the spots
-	var counts: bool = _judges(gu) or _main.network_manager.slot_for_peer(peer) == int(gu.unit_properties.get("player_id", 0))
+	remember_origin(gu, gu.unit_properties.get(FROM))   # also the initial empty spot or the one loaded from a save
+	var owns: bool = _main.network_manager.slot_for_peer(peer) == int(gu.unit_properties.get("player_id", 0))
 	var issued: Array = gu.get_meta(_ISSUED, [])
-	var previous := issued.find(reported) if counts else -1
+	var previous := issued.find(reported) if owns else -1
 	if previous >= 0:
 		if issued[previous] == null:
 			gu.unit_properties.erase(FROM)
@@ -131,7 +132,7 @@ func deployed_by(gu: GameUnit, peer: int, reported: Variant) -> void:
 	if not on_table:
 		gu.unit_properties.erase(FROM)
 		_placed.erase(gu.unit_id)
-	elif why.is_empty() and counts and _may_place(gu):
+	elif why.is_empty() and (owns or _judges(gu)) and _may_place(gu):
 		gu.unit_properties[FROM] = _spots(gu)
 		_placed.erase(gu.unit_id)
 	if _main.object_manager != null:

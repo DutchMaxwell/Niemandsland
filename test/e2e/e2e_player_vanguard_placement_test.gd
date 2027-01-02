@@ -286,8 +286,8 @@ func test_the_host_writes_where_the_unit_stands_on_its_table(computer: bool, tes
 func test_a_guest_takes_back_the_first_deployment_to_the_tray(
 		computer: bool, test_parameters := [[true], [false]]) -> void:
 	var u := await _room(computer)
-	_says(2, u, _stands(u))
-	_says(2, u, null)   # the message alone cannot clear a unit still on the host's table
+	u.unit_properties[FROM] = _stands(u)   # a loaded deployment with no record of an empty origin
+	_says(2, u, null)   # an unknown origin is measured on the host's table
 	assert_array(u.unit_properties.get(FROM, [])).is_equal(_stands(u))
 	_t.net.wire.clear()
 	_put(u, 32.0, 12.0)
@@ -300,12 +300,20 @@ func test_a_guest_takes_back_the_first_deployment_to_the_tray(
 ## After advancing 6" from A, deploy again at B. Taking back B returns the figure to its advance, still measured from A.
 @warning_ignore('unused_parameter')
 func test_a_guest_takes_back_a_second_deployment_after_advancing(
-		computer: bool, test_parameters := [[true], [false]]) -> void:
+		computer: bool, reload: bool, test_parameters := [[true, false], [false, false], [true, true], [false, true]]) -> void:
 	var u := await _room(computer)
 	_says(2, u, _stands(u))
 	var a: Array = _told(u).back()[0]
 	_put(u, 0.0, 18.0)
 	var advanced := _stands(u)
+	if reload:   # load a new unit at the same figure, with the saved origin and no previous messages
+		var figure: Node3D = u.models[0].node
+		u = GameUnit.from_dict(JSON.parse_string(JSON.stringify(u.to_dict())))
+		_t.main.opr_army_manager.game_units[u.unit_id] = u
+		u.models[0].node = figure
+		figure.set_meta("game_unit", u)
+		figure.set_meta("model_instance", u.models[0])
+		a = u.unit_properties[FROM]
 	_put(u, 8.0, 12.0)
 	_says(2, u, _stands(u))
 	assert_array(u.unit_properties[FROM]).is_equal(_stands(u))
@@ -348,13 +356,12 @@ func test_a_guest_takes_back_two_deployments_then_deploys_at_the_same_spot(
 	assert_array(_told(u)).is_equal([[a, 0]])
 
 
-## An empty origin counts only once issued. Sort Table, a fresh guide and battle start all end that history.
+## Even the initial empty origin counts. Sort Table, a fresh guide and battle start all end that history.
 @warning_ignore('unused_parameter')
 func test_a_guest_can_only_restore_origins_from_this_deployment(
 		reset: String, test_parameters := [["sort"], ["forget"], ["battle"]]) -> void:
 	var u := await _room(true)
 	var a := _stands(u)
-	_t.net.broadcast_unit_property(u, FROM, null)
 	_says(2, u, a)
 	_says(2, u, null)
 	assert_bool(u.unit_properties.has(FROM)).is_false()
@@ -364,11 +371,31 @@ func test_a_guest_can_only_restore_origins_from_this_deployment(
 		"sort": u.reset_to_import_state()
 		"forget": VanguardPlacement.new(_t.main).forget()
 		"battle": VanguardPlacement.new(_t.main).close()
-	_put(u, 8.0, 12.0)
+	_drop(u, 8.0, 12.0)   # the host establishes a fresh origin
+	assert_array(u.unit_properties[FROM]).is_equal(_stands(u))
 	_says(2, u, a)
 	assert_array(u.unit_properties.get(FROM, [])).is_equal(_stands(u))
 	_says(2, u, null)
 	assert_array(u.unit_properties.get(FROM, [])).is_equal(_stands(u))
+
+
+## Even in shared zones a guest cannot name an earlier origin for the host's unit.
+@warning_ignore('unused_parameter')
+func test_a_guest_cannot_take_back_the_hosts_deployment(computer: bool, test_parameters := [[true], [false]]) -> void:
+	var u := await _room(computer)
+	u.unit_properties["player_id"] = 1
+	_t.net.broadcast_unit_property(u, FROM, null)
+	_drop(u, 0.0, 12.0)
+	var a: Array = _told(u).back()[0]
+	_drop(u, 8.0, 12.0)
+	var b: Array = _told(u).back()[0]
+	assert_array(b).is_not_equal(a)
+	_t.net.wire.clear()
+	_says(2, u, a)
+	assert_array(u.unit_properties.get(FROM, [])).is_equal(b)
+	_says(2, u, null)
+	assert_array(u.unit_properties.get(FROM, [])).is_equal(b)
+	assert_array(_told(u)).is_equal([[b, 0], [b, 0]])
 
 
 ## Somebody drags the unit of another person. In a room with a computer seat the zones are the room's, and it counts. Between two people
