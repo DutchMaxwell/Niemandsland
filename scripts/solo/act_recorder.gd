@@ -439,8 +439,6 @@ const EPOCH_161_FATIGUED_IMPACT_EV := 161
 const EPOCH_175_AOFS_DEPLOY_ANY_EDGE := 175
 ## Second Wind uses are recorded separately for each army from this epoch.
 const EPOCH_199_MARK_GRANTS := 199
-## Mirror of the core's `PENDING_EPOCH_MARKER_SPOTS` (270): printed mission marker spots and Ambush's defender first.
-const PENDING_EPOCH_MARKER_SPOTS := 270
 ## Mirror of the core's `PENDING_EPOCH_AOFR_BLOCK_MOVE`: from it an AoF: Regiments square or rectangular base carries
 ## its own width and depth to the core (`BattleSim._unit_profile`, `SoloController._deploy_base_rows`).
 const EPOCH_AOFR_BLOCK_MOVE := 201

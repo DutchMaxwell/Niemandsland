@@ -30,6 +30,7 @@ fn solid_at(x: i64, z: i64) -> Cells {
 fn empty_board() -> Value {
     json!({})
 }
+#[allow(clippy::too_many_arguments)] // test helper mirrors the core's signatures
 fn refuse(
     id: &str,
     side: i64,
@@ -55,6 +56,7 @@ fn layout(
 ) -> Option<objectives::Layout> {
     layout_for(seed, id, style, cells, w, d, [1, 2], None, &[], epoch)
 }
+#[allow(clippy::too_many_arguments)] // test helper mirrors the core's signatures
 fn layout_for(
     seed: i64,
     id: &str,

@@ -5077,27 +5077,6 @@ impl NmlCore {
         let data: serde_json::Value = serde_json::from_str(&board_json.to_string()).unwrap_or_default();
         let placement = placement.to_string();
         let epoch = data["rules_epoch"].as_f64().unwrap_or_default() as u32;
-        let mission = data["mission"].as_str().unwrap_or("");
-        let seed = data["seed"].as_i64().unwrap_or(0);
-        let cells = objective_cells(&data);
-        let int = |v: &serde_json::Value| v.as_i64().or_else(|| v.as_f64().map(|f| f as i64)).unwrap_or(0);
-        let owners = match data["owners"].as_array() {
-            Some(a) if a.len() == 2 => [int(&a[0]), int(&a[1])],
-            _ => [1, 2],
-        };
-        let defender = match int(&data["defender"]) { d if d > 0 => Some(d), _ => None };
-        let ai_slots: Vec<i64> = data["ai_slots"].as_array().map(|a| a.iter().map(int).collect()).unwrap_or_default();
-        if let Some(lay) = objectives::spots::mission_layout(seed, mission, &style, &cells, &data, w, d, owners, defender,
-            &ai_slots, epoch) {
-            let points: Vec<(f64, f64)> = lay.positions.iter().map(|&(x, z)| (x as f64, z as f64)).collect();
-            let mut out = marker_result(points, lay.log);
-            out.set("placed_by", &lay.placed_by.iter().copied().collect::<PackedInt64Array>());
-            out.set("first_placer", lay.first_placer);
-            out.set("edge_margin_in", lay.edge_margin_in);
-            out.set("layout_seed", lay.layout_seed);
-            out.set("defender_line", &GString::from(lay.defender_line.as_str()));
-            return out;
-        }
         let mut log = Vec::new();
         let points = if nml_core::acts::rule_on(epoch, nml_core::acts::EPOCH_190_MISSION_MARKER_SPOTS) {
             let raw = objectives::marker_positions(&placement, edge_in, &style, w, d);

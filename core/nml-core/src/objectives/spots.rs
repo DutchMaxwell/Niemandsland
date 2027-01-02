@@ -72,12 +72,11 @@ fn canon(mut s: Seg) -> Seg {
 fn merge(segs: Vec<Seg>) -> Vec<Seg> {
     let mut out: Vec<Seg> = Vec::new();
     for mut s in segs.into_iter().map(canon) {
-        loop {
-            let Some(i) = out.iter().position(|o| {
-                let (u, v) = ((o.1[0] - o.0[0], o.1[1] - o.0[1]), (s.1[0] - s.0[0], s.1[1] - s.0[1]));
-                (u.0 * v.1 - u.1 * v.0).abs() < EPS
-                    && [s.0, s.1].iter().any(|p| [o.0, o.1].iter().any(|q| (p[0] - q[0]).abs() < EPS && (p[1] - q[1]).abs() < EPS))
-            }) else { break; };
+        while let Some(i) = out.iter().position(|o| {
+            let (u, v) = ((o.1[0] - o.0[0], o.1[1] - o.0[1]), (s.1[0] - s.0[0], s.1[1] - s.0[1]));
+            (u.0 * v.1 - u.1 * v.0).abs() < EPS
+                && [s.0, s.1].iter().any(|p| [o.0, o.1].iter().any(|q| (p[0] - q[0]).abs() < EPS && (p[1] - q[1]).abs() < EPS))
+        }) {
             let o = out.swap_remove(i);
             s = canon((
                 if (o.0[0], o.0[1]) > (s.0[0], s.0[1]) { s.0 } else { o.0 },

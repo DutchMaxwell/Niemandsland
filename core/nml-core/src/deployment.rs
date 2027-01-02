@@ -401,9 +401,6 @@ pub fn side_zone(q: &SideSetupQuery) -> [f64; 4] {
 /// Who owns the `[-Z, +Z]` markers of an owned-marker mission: the player who deploys at that edge,
 /// as chosen at the roll-off (not the slot order). `None` for every other mission.
 pub fn side_marker_owners(q: &SideSetupQuery) -> Option<[i64; 2]> {
-    if rule_on(q.rules_epoch, crate::acts::PENDING_EPOCH_MARKER_SPOTS) {
-        return None;
-    }
     if !OWNED_MARKER_MISSIONS.contains(&q.mission.as_str()) {
         return None;
     }

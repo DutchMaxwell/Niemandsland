@@ -401,7 +401,6 @@ var _solo_los_label: Label3D = null          # floating "7/10 sight" count on th
 var _solo_los_cache: Dictionary = {}         # {target_id, count, at} — throttles the per-model LOS recompute
 # Solo P2 auto-game state (goal 003 P2): alternation queue + match end.
 const SOLO_GAME_ROUNDS := 4                  # OPR standard match length (rounds)
-const PRINTED_MARKER_MISSIONS := ["breakthrough", "headquarters", "king_of_the_hill", "mosh_pit", "sabotage", "demolition"]
 var _solo_leaving := false   # TableLeaving: a load or Clear Table waits for the computer
 var _solo_round_flow := 0   # a round end or round start is running
 const SOLO_AI_TAIL_DELAY_S := 1.2            # readable pause between the AI's unprompted tail activations
@@ -5866,12 +5865,6 @@ func _solo_total_rounds() -> int:
 	return _solo_mission_rounds(_solo_mission_id)
 
 
-## True for the seven missions whose markers are laid once at the begin-side moment from epoch 270.
-func _solo_markers_laid_at_begin_side() -> bool:
-	return AiActRecorder.rules_epoch >= AiActRecorder.PENDING_EPOCH_MARKER_SPOTS \
-		and (_solo_mission_id == "ambush" or _solo_mission_id in PRINTED_MARKER_MISSIONS)
-
-
 func _solo_apply_mission_if_chosen(layout_seed: int = 0) -> void:
 	# D-MISSIONS: the recorder learns the table's choice BEFORE the early
 	# return — an empty choice RESETS the stamp (the fresh-file contract
@@ -5884,12 +5877,8 @@ func _solo_apply_mission_if_chosen(layout_seed: int = 0) -> void:
 		solo_controller.game_rounds = _solo_mission_rounds(_solo_mission_id)
 	var mk: Dictionary = mission.get("markers", {})
 	var mmeta: Array = SoloController.marker_metadata(mk)
-	var laid_later := _solo_markers_laid_at_begin_side()
-	SoloController.mission_reset(str(mission.get("scoring", "end")), (mission.get("vp", {}) as Dictionary),
-		[] if laid_later else mmeta)
-	# From epoch 270 the seven printed-marker missions lay their markers at the begin-side moment, so readers
-	# between the mission choice and that moment see an empty objectives list on purpose.
-	if terrain_overlay != null and table != null and not laid_later:
+	SoloController.mission_reset(str(mission.get("scoring", "end")), (mission.get("vp", {}) as Dictionary), mmeta)
+	if terrain_overlay != null and table != null:
 		# Every alternating mission (not Smash & Grab, whose defender places them all) gets the core layout, but only on
 		# an untouched table: markers a human already placed stay, and nothing is drawn over them.
 		if str(mk.get("placement", "")) == "alternate" and str(mk.get("placer", "")) != "defender" \
@@ -5947,8 +5936,7 @@ func mission_markers(mission: Dictionary, style: Dictionary) -> Array:
 
 ## AoFS Advanced 3.6.1 p.6: a short-edge deployment moves the markers that depend on the deployment zones.
 func _solo_rotate_mission_markers_for_axis(axis: String) -> void:
-	if axis != "x" or _solo_mission_id.is_empty() or terrain_overlay == null or table == null \
-			or _solo_markers_laid_at_begin_side():
+	if axis != "x" or _solo_mission_id.is_empty() or terrain_overlay == null or table == null:
 		return
 	var mission := MissionCatalog.get_mission(_solo_mission_id)
 	var placement := str((mission.get("markers", {}) as Dictionary).get("placement", "alternate"))
@@ -5960,64 +5948,6 @@ func _solo_rotate_mission_markers_for_axis(axis: String) -> void:
 		return
 	_solo_set_mission_markers(resolved)
 	_solo_sync_relic_map()
-
-
-## Lays the printed markers of the seven epoch-270 missions once, for the chosen deployment edge. The core names
-## the owner of every marker: the slot that deploys that zone, never the zone number.
-func _solo_lay_mission_markers_for_edge(edge: String) -> void:
-	var mission := MissionCatalog.get_mission(_solo_mission_id)
-	var mk: Dictionary = mission.get("markers", {})
-	var board := _deploy_board_in()
-	var style := DeploymentCatalog.front_line_style_for_axis(SoloController.edge_axis(edge), board)
-	var ai_neg := edge.begins_with("neg_")
-	var ai_side := side_for_slot(solo_controller.ai_slot)
-	var human_side := side_for_slot(solo_controller.human_slot)
-	var owners: Array = [ai_side, human_side] if ai_neg else [human_side, ai_side]
-	var defender := 0
-	if _solo_mission_id == "ambush":
-		defender = side_for_slot(int(SoloController.mission_roles.get("defender", 0)))
-	var ai_slots: Array = solo_ai_slots.keys() if not solo_ai_slots.is_empty() else [solo_controller.ai_slot]
-	ai_slots = ai_slots.map(side_for_slot)
-	var seed_val := int(_solo_deploy_fsm.get("seed", 0))
-	var layout := _solo_core_mission_layout(_solo_mission_id, style, seed_val, owners, defender, ai_slots,
-		board.x, board.y)
-	var defender_line := str(layout.get("defender_line", ""))
-	if not defender_line.is_empty():
-		_log_rule_event(BattleLog.Category.GENERAL, TeamSides.in_words(defender_line, is_coop_table()), true)
-	for line in layout.get("log", PackedStringArray()):
-		_log_rule_event(BattleLog.Category.GENERAL, TeamSides.in_words(str(line), is_coop_table()), true)
-	var resolved: Array = []
-	for pos in layout.get("positions", PackedVector2Array()):
-		resolved.append(pos as Vector2)
-	_solo_set_mission_markers(resolved)
-	var rows: Array = SoloController.marker_metadata(mk)
-	if not rows.is_empty():
-		rows.resize(resolved.size())
-		var placed_by: PackedInt64Array = layout.get("placed_by", PackedInt64Array())
-		for i in mini(placed_by.size(), rows.size()):
-			var row: Dictionary = rows[i]
-			row["owned_by"] = int(placed_by[i])
-			rows[i] = row
-	SoloController.mission_markers = rows
-	_solo_sync_relic_map()
-
-
-## The core's printed mission layout at epoch 270 for one deployment edge (`NmlCore.mission_marker_layout`).
-func _solo_core_mission_layout(mission_id: String, style: Dictionary, layout_seed: int, owners: Array,
-		defender: int, ai_slots: Array, table_w_in: float, table_d_in: float) -> Dictionary:
-	var mk: Dictionary = MissionCatalog.get_mission(mission_id).get("markers", {})
-	var board := GeneratedBoard.tiers(generated_board())
-	board["rules_epoch"] = AiActRecorder.rules_epoch
-	board["mission"] = mission_id
-	board["seed"] = layout_seed
-	board["owners"] = owners
-	board["defender"] = defender
-	board["ai_slots"] = ai_slots
-	board["grid"] = GeneratedBoard.marker_grid(terrain_overlay.grid_cells)
-	board["n"] = map_layout_editor._calculate_grid_dimensions().x
-	return (ClassDB.instantiate("NmlCore") as Object).call("mission_marker_layout",
-		str(mk.get("placement", "alternate")), float(mk.get("edge_in", 12.0)), JSON.stringify(style),
-		table_w_in, table_d_in, JSON.stringify(board))
 
 
 ## "Deploy AI army" (goal 001 P2b): run the official OPR AI deployment for the designated army — the
@@ -6542,9 +6472,6 @@ func _solo_deploy_begin_side(ai_edge: Variant, loaded := false) -> void:   # loa
 		edge, _solo_rules_system(), AiActRecorder.rules_epoch)
 	if setup.is_empty():
 		return   # fail closed (pushed): without the core's strip the AI queues nothing
-	if not loaded and _solo_markers_laid_at_begin_side() and terrain_overlay != null and table != null \
-			and map_layout_editor != null and solo_controller != null and terrain_overlay.get_objectives().is_empty():
-		_solo_lay_mission_markers_for_edge(edge)
 	var owners: PackedInt64Array = setup["marker_owners"]
 	if owners.size() == 2 and SoloController.mission_markers.size() >= 2 and battle_log != null and not loaded:
 		_log_rule_event(BattleLog.Category.GENERAL, "%s: %s owns the first-edge marker; %s owns the second-edge marker" % [

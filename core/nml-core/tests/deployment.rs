@@ -3040,11 +3040,9 @@ fn side_marker_owners_follow_the_chosen_edge_on_owned_marker_missions_only() {
     for mission in ["", "duel", "seize_ground", "ambush"] {
         assert_eq!(deployment::side_marker_owners(&side_q(mission, true, 2)), None, "{mission}");
     }
-    let mut q = side_q("sabotage", true, 1);
+    let mut q = side_q("sabotage", true, 2);
     q.rules_epoch = SPOTS;
-    assert_eq!(deployment::side_marker_owners(&q), None, "the layout names the owners from 270");
-    q.rules_epoch = SPOTS - 1;
-    assert_eq!(deployment::side_marker_owners(&q), Some([1, 2]));
+    assert_eq!(deployment::side_marker_owners(&q), Some([2, 1]), "owners stay on main until the table half reads placed_by");
     assert!(serde_json::from_str::<deployment::SideSetupQuery>(r#"{"mission": "sabotage"}"#).is_err(), "fail closed");
 }
 
