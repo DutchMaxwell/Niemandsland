@@ -6,6 +6,7 @@ extends GdUnitTestSuite
 ## core's target revalidation.
 
 const EPOCH := 246
+const E2EBoot := preload("res://test/e2e/e2e_boot.gd")
 const SAVE := "user://caster_group_choice_midcast_test.save"
 const INCH := 0.0254
 const BLADE := {"name": "Blade", "range_in": 0, "attacks": 1, "count": 1, "rules": []}
@@ -942,6 +943,231 @@ func test_a_start_pressed_while_choosing_uses_the_stored_caster_not_the_preview(
 		"the next look closes the pick on the open activation").is_true()
 
 
+func _capture_state(sc: SoloController) -> Dictionary:
+	return BattleSim.capture(sc.army_manager, sc.objectives_provider, sc.objective_owner_of,
+		int(sc.army_manager.current_round), maxi(sc.game_rounds, int(sc.army_manager.current_round)),
+		CoreActivation.unit_in_cover.bind(sc), sc._has_los, sc.terrain_type_at, int(sc.ai_slot), sc.los_env_key())
+
+
+## Record, replay, same transcript: the recorded act state carries the caster the core used (the core's ranked default
+## when nobody chose), so a replay of the activation casts from the same model and writes the same line.
+func test_a_recorded_activation_carries_the_caster_the_core_used_and_the_replay_says_the_same() -> void:
+	_t = await SkirmishTable.boot(self, "S")
+	_t.need_epoch(EPOCH)
+	var group := _t.unit("gf", 2, "Computer Cult", 2, 1, 0.0, 0.0, {}, ["Caster Group"])
+	_place(group.models[0], 8.0)
+	_place(group.models[1], 5.0)
+	var foe := _t.unit("gf", 1, "Foe", 1, 12, 0.0, 0.0, BLADE)
+	group.unit_properties["faction_folder"] = "robot_legions"
+	group.initialize_caster_points()
+	var dir := OS.get_temp_dir().path_join("nml_caster_record_%d" % Time.get_ticks_usec())
+	DirAccess.make_dir_recursive_absolute(dir)
+	AiActRecorder.close()
+	OS.set_environment("NML_ACT_DUMP", dir)
+	var sc: SoloController = _t.main.solo_controller
+	var state := _capture_state(sc)
+	var pending := AiActRecorder.begin(state, 2, [group], sc.terrain_type_at)
+	var pick := sc._core_plan(state, 2)
+	AiActRecorder.finish(pending, pick)
+	AiActRecorder.close()
+	OS.set_environment("NML_ACT_DUMP", "")
+	var raw := FileAccess.get_file_as_string(dir.path_join("acts.jsonl")).split("\n", false)
+	var d := DirAccess.open(dir)
+	if d != null:
+		for f in d.get_files():
+			d.remove(f)
+	DirAccess.remove_absolute(dir)
+	assert_bool(raw.size() >= 2).override_failure_message("the act line is recorded: %s" % [str(raw)]).is_true()
+	if raw.size() < 2:
+		return
+	var header: Dictionary = JSON.parse_string(raw[0])
+	var act: Dictionary = JSON.parse_string(raw[1])
+	var live_line := await _ai_walk_and_cast(group, foe, 4.0, 0, 0, "")
+	var unit_row: Dictionary = (act["state"]["units"] as Dictionary)[group.unit_id]
+	assert_bool(unit_row.has("caster_bearer")).override_failure_message(
+		"the recorded act state carries the caster the core used").is_true()
+	var core: Object = ClassDB.instantiate("NmlCore")
+	assert_bool(core.set_game_header(header)).override_failure_message(str(core.last_error())).is_true()
+	var replay_state: Dictionary = (act["state"] as Dictionary).duplicate(true)
+	var profiles: Dictionary = header.get("profiles", {})
+	for uid in replay_state.get("units", {}):
+		if profiles.has(uid):
+			(replay_state["units"][uid] as Dictionary)["profile"] = (profiles[uid] as Dictionary).duplicate(true)
+	var h := int(core.capture_plain(replay_state))
+	assert_int(h).override_failure_message("capture_plain: " + str(core.last_error())).is_not_equal(0)
+	var transcript: Array = [{"t": "begin"}, {"t": "intent", "kind": AiDecision.Action.HOLD},
+		{"t": "cast", "seq": 0, "caster": group.unit_id, "spell": "Triangulation Bots", "targets": [foe.unit_id],
+			"base": 4, "threshold": 1, "boost": 0, "interference": 0, "open": false, "pools": [],
+			"boost_sources": [], "interference_sources": [], "conduit": "", "conduit_shaken": [], "once": false}]
+	var r: Dictionary = core.step_activation(h, group.unit_id, transcript, true)
+	core.release(h)
+	var lines: Array = (r.get("lines", []) as Array).filter(func(l: Dictionary) -> bool:
+		return str(l.get("text", "")).begins_with("Caster Group: model "))
+	assert_int(lines.size()).override_failure_message("the replay's cast line: %s" % str(r)).is_equal(1)
+	if lines.size() == 1:
+		assert_str(str((lines[0] as Dictionary)["text"])).override_failure_message(
+			"the replay casts from the same model as the live activation (%s)" % live_line).is_equal(live_line)
+
+
+## The computer's group walks and casts; after the walk the locked model must be the one the core cast from (its own
+## cast line), not a suggestion from the card.
+func test_a_computer_group_locks_the_caster_the_core_cast_from_not_the_card_after_the_walk() -> void:
+	_t = await SkirmishTable.boot(self, "S")
+	_t.need_epoch(EPOCH)
+	var group := _t.unit("gf", 2, "Computer Cult", 2, 1, 0.0, 0.0, {}, ["Caster Group"])
+	_place(group.models[0], 8.0)
+	_place(group.models[1], 5.0)
+	var foe := _t.unit("gf", 1, "Foe", 1, 1, 0.0, 0.0, BLADE)
+	group.unit_properties["faction_folder"] = "robot_legions"
+	group.initialize_caster_points()
+	var line := await _ai_walk_and_cast(group, foe, 4.0, 0, 0)
+	var n := int(line.get_slice(" ", 3))
+	assert_int(group.caster_group_bearer()).override_failure_message(
+		"the locked model is the one the core cast from (%s)" % line).is_equal(n - 1)
+	assert_bool(group.caster_group_committed()).is_true()
+
+
+## A carrier with a lower number dies on the way (the move's Dangerous test, rolled by the core) before the cast: the
+## running activation's caster is durable, so the lock names the model the core cast from even after the slot shift.
+func test_a_lower_numbered_carrier_dying_on_the_way_keeps_the_computers_caster_durable() -> void:
+	_t = await SkirmishTable.boot(self, "S")
+	_t.need_epoch(EPOCH)
+	var group := _t.unit("gf", 2, "Computer Cult", 3, 1, 0.0, 0.0, {}, ["Caster Group"])
+	_place(group.models[0], 30.0)
+	_place(group.models[1], 12.0)
+	_place(group.models[2], 15.0)
+	var foe := _t.unit("gf", 1, "Foe", 1, 1, 0.0, 0.0, BLADE)
+	group.unit_properties["faction_folder"] = "robot_legions"
+	group.initialize_caster_points()
+	var saved := _paint_dangerous(_t.main, 5.0, 30.0)
+	var line := await _ai_walk_and_cast(group, foe, 5.0, 3, 1)
+	_unpaint_dangerous(_t.main, saved)
+	assert_bool((group.models[0] as ModelInstance).is_alive).override_failure_message(
+		"the Dangerous test killed the lower-numbered carrier").is_false()
+	var n := int(line.get_slice(" ", 3))
+	assert_int(group.caster_group_bearer()).override_failure_message(
+		"the lock is the durable caster the core cast from (%s), not the shifted slot" % line).is_equal(n - 1)
+	assert_bool(group.caster_group_committed()).is_true()
+
+
+func _pick_body(node: Node3D) -> void:
+	if node.get_node_or_null("FtPick") != null:
+		return
+	var body := StaticBody3D.new()
+	body.name = "FtPick"
+	body.add_to_group("selectable")
+	for k in ["game_unit", "model_instance", "model_index", "opr_player_id"]:
+		if node.has_meta(k):
+			body.set_meta(k, node.get_meta(k))
+	var shape := CollisionShape3D.new()
+	var ball := SphereShape3D.new()
+	ball.radius = 0.016
+	shape.shape = ball
+	body.add_child(shape)
+	node.add_child(body)
+	body.position = Vector3(0, 0.03, 0)
+
+
+func _click_table_node(node: Node3D) -> bool:
+	_pick_body(node)
+	await _t.runner.simulate_frames(3)
+	var vp := _t.main.get_viewport()
+	var cam := vp.get_camera_3d()
+	var mi: ModelInstance = node.get_meta("model_instance") as ModelInstance
+	for dy in [0.016, 0.03, 0.01, 0.0]:
+		var pt := cam.unproject_position(node.global_position + Vector3(0.0, dy, 0.0))
+		var hit: Node3D = _t.main.object_manager._get_object_at_position(pt)
+		if hit == null or hit.get_meta("model_instance", null) != mi:
+			continue
+		E2EBoot.motion_canvas(vp, pt)
+		await _t.runner.simulate_frames(1)
+		E2EBoot.click_canvas(vp, pt, true)
+		E2EBoot.click_canvas(vp, pt, false)
+		await _t.runner.simulate_frames(2)
+		return true
+	return false
+
+
+func _click_caster_button(_group: GameUnit, text: String) -> bool:
+	await _t.runner.simulate_frames(1)
+	var btn: Button = null
+	for b in _t.main.unit_dock.find_children("*", "Button", true, false):
+		if (b as Button).text == text and (b as Button).is_visible_in_tree() and not b.is_queued_for_deletion():
+			btn = b as Button
+			break
+	if btn == null:
+		return false
+	var vp := _t.main.get_viewport()
+	var at := btn.get_global_rect().get_center()
+	var w := btn.get_window()
+	if w != null and w != vp:
+		at += Vector2(w.position)
+	for _i in 6:   # the card's layout settles after it is built: move to where the button stands now
+		E2EBoot.motion_canvas(vp, at)
+		await _t.runner.simulate_frames(1)
+		at = btn.get_global_rect().get_center()
+		if w != null and w != vp:
+			at += Vector2(w.position)
+		var under := vp.gui_get_hovered_control()
+		if under == btn or (under != null and btn.is_ancestor_of(under)):
+			break
+	E2EBoot.click_canvas(vp, at, true)
+	E2EBoot.click_canvas(vp, at, false)
+	await _t.runner.simulate_frames(2)
+	return true
+
+
+## The card carries the caster line and its buttons: a real click on the table selects the group, the real Change
+## caster button opens the pick, a real click on a model previews it, the real Set caster button writes it, the
+## shown index and the card's ring nodes name the chosen model alone, and the table's input hook owns Esc.
+func test_the_card_carries_the_caster_line_and_its_buttons() -> void:
+	_t = await SkirmishTable.boot(self, "H")
+	_t.need_epoch(EPOCH)
+	var group := _cult()
+	await _deploy()
+	assert_bool(await _click_table_node(group.models[2].node)).override_failure_message(
+		"a real click on the table hits the group's model").is_true()
+	assert_bool(UnitUtils.get_unique_units(_t.main.object_manager.get_selected_objects()).has(group)).override_failure_message(
+		"the real click selected the group").is_true()
+	assert_int(_t.main.unit_dock.caster_shown_index()).override_failure_message(
+		"no caster named yet: shown index -1").is_equal(-1)
+	assert_bool(await _click_caster_button(group, "Change caster")).override_failure_message(
+		"the card offers Change caster").is_true()
+	assert_bool(CasterGroupPick.picking == group).override_failure_message(
+		"the card button opens the pick").is_true()
+	assert_bool(_t.main.solo_owns_mouse()).override_failure_message(
+		"the table's mouse belongs to the pick").is_true()
+	assert_int(_t.main.unit_dock.caster_shown_index()).override_failure_message(
+		"shown index is -1 while the owner chooses").is_equal(-1)
+	assert_bool(_t.card_shows(group, "Cancel")).is_true()
+	assert_bool(await _click_table_node(group.models[2].node)).override_failure_message(
+		"a real click on the model reaches the pick").is_true()
+	assert_int(CasterGroupPick.preview_model).override_failure_message(
+		"the real click previewed model 3").is_equal(2)
+	_t.main.unit_dock.present_unit(group)
+	assert_bool(_t.card_shows(group, "Caster: model 3 (preview)")).override_failure_message(
+		"the card names the preview").is_true()
+	assert_bool(await _click_caster_button(group, "Set caster")).override_failure_message(
+		"the card offers Set caster after a preview").is_true()
+	assert_array(group.caster_group_pick()).override_failure_message(
+		"the card button stores the durable choice").is_equal([2, false])
+	assert_bool(CasterGroupPick.picking == null).is_true()
+	assert_bool(_t.card_shows(group, "Caster: model 3")).override_failure_message(
+		"the card names the stored caster").is_true()
+	assert_int(_t.main.unit_dock.caster_shown_index()).override_failure_message(
+		"the shown index names the stored caster").is_equal(2)
+	assert_array(_t.main.unit_dock._presented_model_nodes()).override_failure_message(
+		"the presented card's ring nodes are the caster's alone").is_equal([group.models[2].node])
+	assert_bool(await _click_caster_button(group, "Change caster")).is_true()
+	var esc := InputEventKey.new()
+	esc.keycode = KEY_ESCAPE
+	esc.pressed = true
+	_t.main._unhandled_input(esc)
+	assert_bool(CasterGroupPick.picking == null).override_failure_message(
+		"the table's input hook lets Esc cancel the pick").is_true()
+	assert_bool(_t.main.solo_owns_mouse()).is_false()
+
+
 ## A new table starts with no open pick: the pick state is a static and outlives its table.
 func test_a_new_table_empties_the_open_pick() -> void:
 	_t = await SkirmishTable.boot(self, "H")
@@ -974,9 +1200,62 @@ func test_a_second_live_table_leaves_the_first_tables_pick_alone() -> void:
 		"the second table's startup and frame check leave the first pick open").is_true()
 	assert_int(CasterGroupPick.preview_model).override_failure_message(
 		"the second table leaves the first preview model").is_equal(1)
+	assert_bool(second.main.solo_owns_mouse()).override_failure_message(
+		"the second table does not take the mouse for the first table's pick").is_false()
 	second.teardown()
 	assert_bool(CasterGroupPick.picking == group).override_failure_message(
 		"the second table's exit leaves the first pick open").is_true()
 	CasterGroupPick.finish(_t.main)
 	assert_bool(CasterGroupPick.picking == null).override_failure_message(
 		"the first table's own finish closes its pick").is_true()
+
+
+## A begin on another table ends the open pick first through its own finish: no preview or ring of the first table stays.
+func test_a_begin_on_another_table_ends_the_first_pick_through_its_own_finish() -> void:
+	_t = await SkirmishTable.boot(self, "H")
+	_t.need_epoch(EPOCH)
+	var group := _cult()
+	await _deploy()
+	_select(group)
+	CasterGroupPick.begin(_t.main, group)
+	CasterGroupPick.preview_model = 1
+	var second := await SkirmishTable.boot(self, "H")
+	var other := second.unit("gf", 1, "Cult", 2, 1, 0.0, 0.0, {}, ["Caster Group"])
+	_place(other.models[0], 0.0)
+	_place(other.models[1], 10.0)
+	other.unit_properties["faction_folder"] = "robot_legions"
+	other.initialize_caster_points()
+	second.main.opr_army_manager.set_game_phase(OPRArmyManager.GamePhase.DEPLOYMENT)
+	await second.main.get_tree().process_frame
+	CasterGroupPick.begin(second.main, other)
+	assert_bool(CasterGroupPick.picking == other).override_failure_message(
+		"the new pick is the second table's group").is_true()
+	assert_int(CasterGroupPick.preview_model).override_failure_message(
+		"the first table's preview is ended through its own finish").is_equal(-1)
+	assert_int(CasterGroupPick._rings.size()).override_failure_message(
+		"the rings are the second table's models alone").is_equal(2)
+	second.teardown()
+	CasterGroupPick.finish(null)
+
+
+## A guest whose host is away is not offered Change caster; once the host is back the card offers it again.
+func test_a_guest_whose_host_is_away_is_not_offered_change_caster() -> void:
+	_t = await SkirmishTable.boot(self, "H")
+	_t.need_epoch(EPOCH)
+	var group := _cult()
+	await _deploy()
+	_t.main.network_manager.is_host = false
+	_t.main.network_manager.table_number.take_over(["room", 1])
+	_select(group)
+	assert_bool(_t.card_shows(group, "Change caster")).override_failure_message(
+		"the guest card offers Change caster while the host stands").is_true()
+	ReplacedTable.set_host_away(_t.main, true)
+	_t.main.unit_dock.present_unit(group)
+	await _look()
+	assert_bool(_t.card_shows(group, "Change caster")).override_failure_message(
+		"the card offers no Change caster while the host is away").is_false()
+	ReplacedTable.set_host_away(_t.main, false)
+	_t.main.unit_dock.present_unit(group)
+	await _look()
+	assert_bool(_t.card_shows(group, "Change caster")).override_failure_message(
+		"the card offers Change caster again once the host is back").is_true()
