@@ -7791,6 +7791,9 @@ func _deploy_place_id(id: int) -> GameUnit:
 	else:
 		_deploy_zone_of[unit] = Rect2(contain[0], contain[1], contain[2], contain[3])
 		_deploy_zone_shapes_of[unit] = _deploy_zone_shapes if bool(res["contain_shaped"]) else []
+	var lacking := VanguardPlacement.lacking(unit)
+	if not lacking.is_empty():   # the computer moves a joined unit only as one
+		vanguard_notes.append("%s: %s stays where it was deployed (no %s on %s)" % [VanguardPlacement._rule(unit), unit.get_name(), VanguardPlacement._rule(unit), lacking])
 	if bool(res["vanguard_note"]):
 		vanguard_notes.append(_vanguard_note(unit))
 	for e in res["events"]:
@@ -7846,7 +7849,7 @@ func deploy_spot(unit: GameUnit, section: int, is_scout: bool) -> Dictionary:
 	var kind := deploy_unit_kind(unit)
 	var enemy_bases := bases_of_slot(human_slot)
 	var query := {"unit": {"key": unit.get_name(), "models": rows, "scout": is_scout,
-			"ignores_terrain": kind["ignores_terrain"], "vanguard": kind["vanguard"], "place_in_in": kind["place_in_in"],
+			"ignores_terrain": kind["ignores_terrain"], "vanguard": kind["vanguard"] and not VanguardPlacement.movers(unit).has(false), "place_in_in": kind["place_in_in"],
 			"regiment": _is_regiment(unit), "skirmish": kind["skirmish"],
 			"facing_rad": _deploy_facing_rad(unit, first), "block": _deploy_block_of(unit)},
 		"section": section, "zone": [zone.position.x, zone.position.y, zone.size.x, zone.size.y],
@@ -8213,8 +8216,8 @@ static func deploy_unit_kind(gu: GameUnit) -> Dictionary:
 
 
 ## The battle-log line for one free placement, naming the BOOK entry that granted it.
-static func _vanguard_note(unit: GameUnit) -> String:
-	return "%s: %s takes its free 9\" placement after deploying" % [RulesRegistry.primitive_book_name(unit, "Vanguard"), unit.get_name()]
+static func _vanguard_note(bearer: GameUnit, unit: GameUnit = null) -> String:
+	return "%s: %s takes its free 9\" placement after deploying" % [RulesRegistry.primitive_book_name(bearer, "Vanguard"), (unit if unit != null else bearer).get_name()]
 
 
 ## Hit & Run (army-book, grill round 2 cut C — 3.6.1: once per round a model may move up to 3" after

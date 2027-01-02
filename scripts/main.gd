@@ -5385,6 +5385,10 @@ func deploy_drop_refused(models: Array) -> bool:
 	var own := models.filter(func(m: ModelInstance) -> bool: return m != null and m.unit != null and not _solo_is_ai_unit(m.unit))
 	if not own.any(DeployRest.over_table.bind(self, false)):
 		return false
+	var vanguard := _vanguard.drag_break(own)
+	if not vanguard.is_empty():
+		_warn_table_rule("⚠ %s" % vanguard)
+		return true
 	var bad := DeployRest.breaks(self, own)
 	var stuck := own.filter(func(m: ModelInstance) -> bool: return bad.has(m))
 	if not stuck.is_empty():
@@ -6807,7 +6811,7 @@ func _solo_human_main_units() -> Array:
 
 
 ## D7a: a human placement outside the phase's zone ("" = fine); `judged` = its Vanguard placement counts, and a refusal is logged.
-func _solo_phase_zone_violation(gu: GameUnit, judged := true) -> String:
+func _solo_phase_zone_violation(gu: GameUnit, judged := true, at_rest := true) -> String:
 	# The Scout phase's 9" gap to non-Scout enemies is warned, not refused (maintainer ruling 29.11.): the hand-over's
 	# _table_warn_deployment names it, and the placement stands.
 	if not _solo_deploy_fsm.has("phases"):
@@ -6821,7 +6825,7 @@ func _solo_phase_zone_violation(gu: GameUnit, judged := true) -> String:
 	# base fully within it, so no base hangs out of the zone ("placing one unit each within 12\" of their table edge").
 	var bases: Array = []
 	for m in gu.get_alive_models_with_attached():
-		var base := _judged_base(m as ModelInstance, true)
+		var base := _judged_base(m as ModelInstance, at_rest)
 		if not base.is_empty():
 			bases.append(base)
 	var q := {"unit": bases, "scout": false, "enemies": [], "epoch": AiActRecorder.rules_epoch, "area": "style",
@@ -22544,20 +22548,20 @@ func sync_scout_phase_overlay() -> void:
 ## the band past that line and over the gap from enemy units that are not Scouts. A player-drawn zone (Custom Zones) is
 ## judged like a catalogue style's: the zone drawn in the unit's colour (`DeploymentCatalog.drawn_zone_of`).
 ## The rules core judges it (`NmlCore.deploy_break`, a style zone base edge to base edge); this asks and words the answer.
-func table_deploy_break(gu: GameUnit, observe: Callable = Callable()) -> String:
+func table_deploy_break(gu: GameUnit, observe: Callable = Callable(), zone_only := false) -> String:
 	var slot := int(gu.unit_properties.get("player_id", 1))
 	var flipped := terrain_overlay != null and bool(terrain_overlay.deployment_colors_flipped)
 	var axis := str(terrain_overlay.deployment_axis) if terrain_overlay != null else "z"
 	var first := (slot == 1) != flipped
 	var neg_z := first and axis == "z"
 	var scout := SoloController.unit_has_scout(gu)
-	var foes := deploy_foes(gu, SoloController.unit_has_scout)
+	var foes := {"bases": [], "facts": [], "units": []} if zone_only else deploy_foes(gu, SoloController.unit_has_scout)
 	var unit_bases: Array = []
 	for m in gu.get_alive_models_with_attached():
 		var base := _judged_base(m as ModelInstance)
 		if not base.is_empty():
 			unit_bases.append(base)
-	var others := deploy_others(gu)
+	var others := [] if zone_only else deploy_others(gu)
 	var kind: int = terrain_overlay.current_deployment_type if terrain_overlay != null else 0
 	var drawn := DeploymentCatalog.drawn_zone_of(terrain_overlay, slot)   # {} unless Custom Zones with a drawn zone
 	var q := {"unit": unit_bases, "others": others.map(func(o: Array) -> Array: return o[0]),
@@ -22686,7 +22690,7 @@ func _deployed_count(slot: int, trect: Rect2) -> int:
 func _table_warn_deployment(units: Array) -> void:
 	for u in units:
 		var gu := u as GameUnit
-		if gu == null or gu.get_alive_count() <= 0 or _solo_is_ai_unit(gu) or (gu.has_method("is_attached") and gu.is_attached()) \
+		if gu == null or gu.get_alive_models_with_attached().is_empty() or _solo_is_ai_unit(gu) or (gu.has_method("is_attached") and gu.is_attached()) \
 				or bool(gu.unit_properties.get("mission_reserve", false)) or SoloController.waits_off_table(gu) or _unit_is_off_table(gu, _table_rect()):
 			continue
 		var why := _vanguard.verdict(gu, table_deploy_break(gu))
