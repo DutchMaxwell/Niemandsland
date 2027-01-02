@@ -141,6 +141,19 @@ fn a_drop_short_of_every_end_is_refused_with_its_reason() {
         "Block: a charge ends in contact. 0 of 5 models in contact. Move 0.5\" closer.");
 }
 
+/// A Hero on the near flank stands one base width nearer than the block he joined.
+#[test]
+fn a_short_charge_measures_to_the_target_s_joined_hero() {
+    let mut st = duel(10, 5, [10.0, 0.0], 270.0);
+    std::rc::Rc::make_mut(&mut st.attached)[1].push(2);
+    std::rc::Rc::make_mut(&mut st.attached_to)[2] = Some(1);
+    super::own_base(&mut st, &[2], BASE_M);
+    (st.positions[2], st.alive[2], st.wounds[2]) = (vec![[3.0 * BASE_M, 0.0, 0.0]], 1, vec![1]);
+    let x = 4.5 * BASE_M + 0.5 * IN2M;
+    let why = refused(charge(&st, Some(([x, 0.0], 270.0))));
+    assert!(why.ends_with("Move 0.5\" closer."), "{why}");
+}
+
 /// Flush on the front but with fewer models than the block can bring there: not as good, refused.
 #[test]
 fn a_drop_with_fewer_models_in_contact_is_refused() {
