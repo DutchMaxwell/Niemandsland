@@ -358,6 +358,16 @@ static func hit_and_run_proposal(main: Node, unit: GameUnit, inches: float) -> D
 	return answer
 
 
+## Play the planned casts and the volley on the AI body's board. Did the probe keep them together?
+static func ai_cast_and_shoot(main: Node, unit: GameUnit, report: Dictionary, h: int) -> bool:
+	main._solo_core_ai_h = h
+	var takes := CoreActivation.takes_ai_activation(main, unit, report)
+	var took: bool = await main._solo_ai_casts(unit, report, takes)
+	await main._run_ai_shooting(report)
+	release_ai_board(main, main._solo_core_ai_h)
+	return took
+
+
 ## one-core-cast K1: releases the AI body's board `h` and, when the volley recaptured it
 ## (`table_paid`), the board that replaced it.
 static func release_ai_board(main: Node, h: int) -> void:

@@ -1445,7 +1445,7 @@ func test_a_joined_cast_and_an_earned_advance_leave_the_surviving_rifle_its_shot
 		"boost_sources": [], "interference_sources": [], "conduit": null, "conduit_shaken": [], "pools": []}
 	var report := {"unit": host, "action": AiDecision.Action.ADVANCE, "moved": true, "target": foe, "casts": [cast]}
 	SoloHarness.record_spell_mod(_main, host, "Great Musician", {"modifier": {"advance_in": 2, "rush_in": 2}, "duration": "once"})
-	_main._solo_core_ai_h = CoreActivation.capture(_main, true)
+	var h := CoreActivation.capture(_main, true)
 	hero.spend_caster_points(1)
 	for model: ModelInstance in host.models + hero.models:
 		var start: Vector3 = model.node.global_position
@@ -1457,12 +1457,9 @@ func test_a_joined_cast_and_an_earned_advance_leave_the_surviving_rifle_its_shot
 	SoloHarness.spend_once_kind(_main, host, ["speed"])
 	_main.seed_tray_rng(5)
 	var runs_before := CoreActivation.ai_runs
-	var takes := CoreActivation.takes_ai_activation(_main, host, report)
-	await _main._solo_ai_casts(host, report, takes)
-	await _main._run_ai_shooting(report)
-	SoloHarness.release_ai_board(_main, _main._solo_core_ai_h)
+	var took := await SoloHarness.ai_cast_and_shoot(_main, host, report, h)
 	GraphicsSettings.enforce_movement_limit = strict
-	assert_bool(takes).is_true()
+	assert_bool(took).is_true()
 	assert_int(CoreActivation.cast_probe_refusals).override_failure_message(str(CoreActivation.cast_probe_reasons)).is_zero()
 	assert_int(CoreActivation.ai_runs - runs_before).is_equal(1)
 	assert_bool(bool(report.get("volley_fired", false))).is_true()
