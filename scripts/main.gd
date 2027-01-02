@@ -6490,7 +6490,7 @@ func _solo_deploy_begin_side(ai_edge: Variant, loaded := false) -> void:   # loa
 	_solo_deploy_fsm.erase("aura_picks")   # also when a loaded guide brings it and the picks are made already
 	var queued: int = solo_controller.deploy_begin(zone, _solo_deploy_fsm.get("objectives", []),
 		Callable(), Callable(), int(_solo_deploy_fsm.get("seed", 0)), _solo_deploy_gates_for(solo_controller.ai_slot))
-	var drawn := DeploymentCatalog.drawn_zone_of(terrain_overlay, solo_controller.ai_slot)   # Custom Zones: the drawn zone
+	var drawn := DeploymentCatalog.drawn_zone_of(terrain_overlay, side_for_slot(solo_controller.ai_slot))   # Custom Zones: the drawn zone
 	if not drawn.is_empty():   # through the zone door a phase uses: the core places and judges under the drawn polygon
 		solo_controller.deploy_set_zone(drawn["rect"], drawn["shapes"])
 	print("[Solo/AI] deployment queued: %d AI unit(s) (%d scouts held for the scout phase)" % [
@@ -22549,7 +22549,7 @@ func sync_scout_phase_overlay() -> void:
 		return
 	var band_in := float(sb["band_in"])
 	var gap_in := float(sb["gap_in"])
-	var own_neg_z := (slot == 1) != bool(terrain_overlay.deployment_colors_flipped)
+	var own_neg_z := (side_for_slot(slot) == 1) != bool(terrain_overlay.deployment_colors_flipped)
 	var axis := str(terrain_overlay.deployment_axis)
 	var trect := _table_rect()
 	var enemy_shapes: Array = []
@@ -22578,8 +22578,8 @@ func table_deploy_break(gu: GameUnit, observe: Callable = Callable(), zone_only 
 	var slot := int(gu.unit_properties.get("player_id", 1))
 	var flipped := terrain_overlay != null and bool(terrain_overlay.deployment_colors_flipped)
 	var axis := str(terrain_overlay.deployment_axis) if terrain_overlay != null else "z"
-	var first := (side_for_slot(slot) == 1) != flipped
-	var neg_z := first and axis == "z"
+	var side := side_for_slot(slot)
+	var first := (side == 1) != flipped
 	var scout := SoloController.unit_has_scout(gu)
 	var foes := {"bases": [], "facts": [], "units": []} if zone_only else deploy_foes(gu, SoloController.unit_has_scout)
 	var unit_bases: Array = []
@@ -22589,11 +22589,11 @@ func table_deploy_break(gu: GameUnit, observe: Callable = Callable(), zone_only 
 			unit_bases.append(base)
 	var others := [] if zone_only else deploy_others(gu)
 	var kind: int = terrain_overlay.current_deployment_type if terrain_overlay != null else 0
-	var drawn := DeploymentCatalog.drawn_zone_of(terrain_overlay, slot)   # {} unless Custom Zones with a drawn zone
+	var drawn := DeploymentCatalog.drawn_zone_of(terrain_overlay, side)   # {} unless Custom Zones with a drawn zone
 	var q := {"unit": unit_bases, "others": others.map(func(o: Array) -> Array: return o[0]),
 		"scout": scout, "enemies": foes["bases"], "enemy_facts": foes["facts"], "epoch": AiActRecorder.rules_epoch,
 		"area": "style" if kind == 3 or not drawn.is_empty() else ("custom" if kind == 2 else ("edge_x" if axis == "x" else "edge")),
-		"board_d_in": _deploy_board_in().y, "neg_z": neg_z, "board_w_in": _deploy_board_in().x, "neg_x": first and axis == "x",
+		"board_d_in": _deploy_board_in().y, "neg_z": first and axis == "z", "board_w_in": _deploy_board_in().x, "neg_x": first and axis == "x",
 		"zones": (terrain_overlay.style_zones().get("zones", {}) as Dictionary).get(str(1 if first else 2), []) if kind == 3 \
 			else drawn.get("shapes", [])}
 	var why: Dictionary = (ClassDB.instantiate("NmlCore") as Object).call("deploy_break", JSON.stringify(q))
