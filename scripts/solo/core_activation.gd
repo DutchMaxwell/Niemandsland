@@ -631,7 +631,7 @@ static var capture_calls := 0   # test seam: display reads must add none
 ## the landing compares against later (`land_late_once_records`); with `at_start`, the last way walked is then that unit's own. The first
 ## capture of a game sends the game header, exactly as the AI's `_core_plan` does (one header per game, shared with it),
 ## so every step runs at the game's rules epoch, not at epoch 0.
-static func capture(main, ai := false, at_start: GameUnit = null, viewer := -1) -> int:
+static func capture(main, ai := false, at_start: GameUnit = null, viewer := -1, replay := {}) -> int:
 	capture_calls += 1
 	var sc: SoloController = main.solo_controller
 	if sc == null:
@@ -641,6 +641,7 @@ static func capture(main, ai := false, at_start: GameUnit = null, viewer := -1) 
 	if core != null:   # EPOCH_130_SPEED_FEAT_FAMILY: a person's seat gets no endgame Speed Feat auto-spend on the step doors
 		core.set_human_seats(_human_sides(main))
 	var stamp := Callable()
+	var stamped := {}
 	var start := {}
 	if at_start != null:
 		var block := _ai_block(sc, at_start) if ai else {}
@@ -651,10 +652,38 @@ static func capture(main, ai := false, at_start: GameUnit = null, viewer := -1) 
 				var row: Dictionary = plain.units[at_start.unit_id]
 				row.facing = block.before.facing
 				row.anchor = BattleSim._plain_vec3(block.before.anchor)
+			if not replay.is_empty():
+				_refresh_figures(plain, replay.form)
+			stamped["form"] = plain
 	var h := _capture_standing_on(sc, start if has_instinctive(at_start) else {}, stamp, viewer)
 	if ai and h != 0:   # the AI activation's own board (main's activation start): the shadow's capture of the same moment must not replace it
-		_once_seen = {"h": h, "mods": _once_sigs(main), "figures": _living_figures(main)}   # what the core's board holds of the table's once-records (`land_late_once_records`)
+		_once_seen = {"h": h, "mods": _once_sigs(main) if replay.is_empty() else replay.mods,
+			"figures": _living_figures(main), "form": stamped.get("form", last_plain)}
 	return h
+
+
+## The walk replays from the original form, including tokens and one-use speed already spent on the table.
+## Only the compact model slots, their places and sight come from the table with the walker back at the start.
+static func _refresh_figures(plain: Dictionary, original: Dictionary) -> void:
+	var live := plain.duplicate()
+	plain.clear()
+	plain.merge(original)
+	for key in ["units", "unit_order", "los_pairs"]:
+		if live.has(key):
+			plain[key] = live[key]
+	for id in plain.units:
+		if not original.units.has(id):
+			continue
+		var figures: Dictionary = plain.units[id]
+		var row: Dictionary = original.units[id].duplicate()
+		for key in ["positions", "alive", "wounds", "radii", "base_turns", "kits", "model_numbers", "speed_debuff",
+				"cmd_bearer", "cmd_musician", "caster_bearer", "carried_rules", "dormant_models", "dormant_wounds",
+				"anchor", "facing", "frontage", "charge_probe_r", "los", "in_cover"]:
+			if figures.has(key):
+				row[key] = figures[key]
+			else:
+				row.erase(key)
+		plain.units[id] = row
 
 
 ## Slots count living figures in order. A drag leaves the slots and wounds alone.
@@ -767,11 +796,11 @@ static func _capture_board(sc: SoloController, stamp: Callable, viewer: int, gat
 				sc._core_terrain_sig = sig
 		SoloController.core_join_units(core, state)
 	var plain := BattleSim.state_to_plain(state, true, gather, sc.movement_range)
-	if stamp.is_valid():
-		stamp.call(plain)
 	AiActRecorder._stamp_gate_reads(state, plain)
 	_stamp_spent_ignore_feats(state, plain)
 	_stamp_step_ledger(state, plain, sc)
+	if stamp.is_valid():
+		stamp.call(plain)
 	var h := fill_casters(core, plain, state, 0)
 	if h != 0 and not stamp.is_valid():   # a stamp may have put a unit back on its start
 		_reach_adopt(sc, core, h)
@@ -3217,14 +3246,22 @@ static func run_ai(main, unit: GameUnit, report: Dictionary, target: GameUnit, h
 		return false   # P4.D-37c: the body left the strike to the table (a crossed enemy is not a plain target)
 	# A player can remove a figure while the computer walks. Replay the walk from its start with the survivors
 	# before resolving any crossing strike or volley, including all split targets. The caller owns the old board.
-	var board := h
-	if h != 0 and h == _once_seen.h and _once_seen.figures != _living_figures(main):
-		board = capture(main, true, unit)
+	var original := _once_seen
+	var board := ai_board_for(main, unit, h)
 	var core := _board_core
 	var took := await _run_ai_on_board(main, unit, report, target, board, shots, owns_dangerous, rest)
 	if board != h and board != 0:
 		core.release(board)
+		if _once_seen.h == board:
+			_once_seen = original   # the caller may retry on its original handle
 	return took
+
+
+## The caller owns both handles when the answer differs. Instinctive needs this same board before aiming.
+static func ai_board_for(main, unit: GameUnit, h: int) -> int:
+	if h == 0 or h != _once_seen.h or _once_seen.figures == _living_figures(main):
+		return h
+	return capture(main, true, unit, -1, _once_seen)
 
 
 static func _run_ai_on_board(main, unit: GameUnit, report: Dictionary, target: GameUnit, h: int, shots: Array,
@@ -4825,7 +4862,7 @@ static func _land_buffs(main, gu: GameUnit, d: Dictionary, move_kind: int = -1) 
 ## wire message). Test seam: false = the old behaviour.
 static var land_late_once := true
 ## The once-records the table held when handle `h` was captured: {"h": h, "mods": {unit instance id: [record signature, ...]}}.
-static var _once_seen := {"h": 0, "mods": {}, "figures": {}}
+static var _once_seen := {"h": 0, "mods": {}, "figures": {}, "form": {}}
 
 
 ## A spell/beat record's rule identity (without instance-dependent `granted_to` or Regeneration's `used` flag).

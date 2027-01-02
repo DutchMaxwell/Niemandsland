@@ -506,9 +506,7 @@ static func press_deploy_ui_button(main: Node, label: String) -> bool:
 	return false
 
 
-## Models that died through the seam every landing ends in (`_solo_remove_dead_models`:
-## parking, Split before the last model leaves, MP sync), as `CoreActivation.land_step`
-## parks the core's dead.
+## Park the dead, offer Split on the last loss and sync, as in CoreActivation.land_step.
 static func remove_dead(main: Node, unit: GameUnit, died: Array[ModelInstance], pid: int) -> void:
 	await main._solo_remove_dead_models(unit, died, pid)
 
@@ -518,8 +516,7 @@ static func split_from_last(main: Node, unit: GameUnit, anchor: ModelInstance, d
 	await main._solo_split_from_last_model(unit, anchor, damage >= main._solo_unit_wounds_now(unit))
 
 
-## The door's morale snapshot of a unit: its alive models with the joined heroes, and its
-## wounds left.
+## Living models (including joined Heroes) and remaining wounds for morale.
 static func morale_snapshot(main: Node, unit: GameUnit) -> Array:
 	return [main._solo_combined_alive(unit), main._solo_unit_wounds_now(unit)]
 
@@ -531,10 +528,13 @@ static func pooled_wounds(main: Node, unit: GameUnit, wounds: int) -> void:
 	main.opr_army_manager.apply_regiment_wounds(reg, int(reg.wounds_taken) + wounds)
 
 
-## One AI volley through the core, as the solo loop runs it: capture the AI activation's core
-## handle, run the AI shooting body for `report`, then release the handle.
-static func ai_shoot_through_core(main: Node, report: Dictionary, capture_board := true) -> void:
+## Run one volley with an optional table edit between capture and target selection.
+static func ai_shoot_through_core(
+	main: Node, report: Dictionary, capture_board := true, after_capture := Callable()
+) -> void:
 	main._solo_core_ai_h = CoreActivation.capture(main, true) if capture_board else 0
+	if after_capture.is_valid():
+		after_capture.call(main._solo_core_ai_h)
 	await main._run_ai_shooting(report)
 	if int(main._solo_core_ai_h) != 0:
 		main.solo_controller._core_node_ready().release(int(main._solo_core_ai_h))

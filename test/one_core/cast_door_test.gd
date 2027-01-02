@@ -169,8 +169,10 @@ func _run(spell: Dictionary, seed: int, mode: String, opts := {}) -> Dictionary:
 				"max": caster.models.size(), "reach": float(RIFLE["range_in"]), "profile": pr})
 	_main._solo_spell_tokens_active.clear()
 	caster.casts_current = maxi(1 if shoot else 3, int(spell["threshold"]))   # a spare token would feed the core's modelled spell rider on the volley (#3110, pending epoch 93)
-	var h := CoreActivation.capture(_main)   # the tokens BEFORE the plan's spend: the core pays them itself
+	var h := CoreActivation.capture(_main, bool(opts.get("remove_first", false)))   # the tokens BEFORE the plan's spend: the core pays them itself
 	caster.spend_caster_points(int(spell["threshold"]))   # the planner pays the attempt at plan time
+	if bool(opts.get("remove_first", false)):
+		(foe.models[0] as ModelInstance).is_alive = false
 	if bool(opts.get("rush", false)):
 		for m in caster.models:
 			(m as ModelInstance).node.global_position += Vector3(-8.0 * 0.0254, 0.0, 0.0)
@@ -1417,3 +1419,11 @@ func test_a_table_replaced_before_the_first_die_writes_no_held_line(timeout := 3
 	var opened: Array = (calls.slice(at_load[0]) if at_load[0] >= 0 else []).filter(func(c: Variant) -> bool:
 		return str(c).begins_with("begin ") or str(c).begins_with("phase "))
 	assert_array(opened).override_failure_message("the replaced table got another stage card: %s" % str(calls)).is_empty()
+
+
+func test_a_loss_keeps_one_token_for_the_planned_cast_before_shooting() -> void:
+	var door := await _run(TERRIFYING_FURY, 5, "run_ai", {"faction": "daemons_of_war", "shoot": true, "remove_first": true})
+	assert_int(int(door["tokens"])).is_zero()
+	assert_int(int(door["core_ran"])).is_equal(1)
+	assert_bool((door["rolls"] as Array).any(func(r: String) -> bool:
+		return r.contains("|attack|") and not r.begins_with("cast|"))).is_true()

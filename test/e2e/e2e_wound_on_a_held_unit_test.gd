@@ -430,3 +430,43 @@ func test_a_heal_lands_on_a_patient_moved_after_the_start(moved: bool, test_para
 	await _t.runner.simulate_frames(20)
 	assert_bool(_t.lines.any(func(l: String) -> bool: return l.contains("Mend"))).override_failure_message(str(_t.lines)).is_true()
 	assert_int(hurt.wounds_current).override_failure_message("nothing healed: %s" % [_t.lines]).is_greater(1)
+
+
+func test_a_loss_keeps_the_speed_grant_spent_on_the_walk() -> void:
+	GraphicsSettings.enforce_movement_limit = true
+	await _table("S")
+	var units := _shooter_and_line(2)
+	var gunner: GameUnit = units[0]
+	var line: GameUnit = units[1]
+	SoloHarness.record_spell_mod(_t.main, gunner, "Great Musician", {"modifier": {"advance_in": 2, "rush_in": 2}, "duration": "once"})
+	var h := CoreActivation.capture(_t.main, true)
+	var m: ModelInstance = gunner.models[0]
+	var from: Vector3 = m.node.global_position
+	m.node.global_position += Vector3(8.0 * INCH, 0, 0)
+	_t.main.solo_controller.last_move_paths = [{"model": m, "path": [from, m.node.global_position]}]
+	gunner.unit_properties["moved_round"] = _t.main.opr_army_manager.current_round
+	SoloHarness.spend_once_kind(_t.main, gunner, ["speed"])
+	(line.models[0] as ModelInstance).is_alive = false
+	_t.main.seed_tray_rng(5)
+	var ran := await CoreActivation.run_ai(_t.main, gunner, {"unit": gunner, "moved": true, "action": AiDecision.Action.ADVANCE}, line, h)
+	_t.main.solo_controller._core_node_ready().release(h)
+	assert_bool(ran).override_failure_message(str(_t.lines)).is_true()
+	_assert_losses_after_removal(line)
+
+
+func test_instinctive_uses_the_nearest_survivor_for_aim_and_volley() -> void:
+	await _table("S")
+	var gunner := _t.unit("gf", 2, "Gunner", 1, 6, -12.0, 0.0, GUNS, ["Instinctive"])
+	gunner.unit_properties["faction_folder"] = "goblin_reclaimers"
+	var far := _t.unit("gf", 1, "Far", 2, 1, -7.0, 0.0)
+	var line := _t.unit("gf", 1, "Line", FIGURES, 1, -1.0, 3.0)
+	_spawned([gunner, far, line])
+	(far.models[1] as ModelInstance).node.global_position.x = 6.0 * INCH
+	_t.main.seed_tray_rng(5)
+	var report := {"unit": gunner, "action": AiDecision.Action.HOLD, "moved": false}
+	await SoloHarness.ai_shoot_through_core(_t.main, report, true, func(board: int) -> void:
+		var before := CoreActivation.instinctive_check(_t.main.solo_controller, gunner, AiDecision.Action.HOLD,
+			PackedStringArray([far.unit_id, line.unit_id]), board)
+		assert_array(before.get("refused", {}).keys()).override_failure_message(str(before)).contains_exactly([line.unit_id])
+		(far.models[0] as ModelInstance).is_alive = false)
+	assert_int(_t.count("Line takes")).override_failure_message(str(_t.lines)).is_greater(0)
