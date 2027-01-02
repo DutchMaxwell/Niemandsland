@@ -165,7 +165,7 @@ fn fight_on(st: State, epoch: u32, rules: &[&str], t: &Terrain) -> (State, Vec<S
 
 /// As `fight_on`; with `hero` unit 3 stands in the fight too, joined to the target.
 fn fight_as(st: State, epoch: u32, rules: &[&str], t: &Terrain, hero: bool) -> (State, Vec<String>) {
-    let (after, log, _) = fight_out(st, epoch, rules, t, hero, [None, None], |_, _, faces| {
+    let (after, log, _) = fight_out(st, epoch, rules, t, hero.then_some(1), [None, None], |_, _, faces| {
         let mut rolled = vec![1; faces];
         if hero && faces == 11 {
             rolled[10] = 6; // the test of the joined Hero passes, so he is left standing
@@ -182,15 +182,16 @@ pub(super) fn fight_rolling(st: State, epoch: u32, rules: &[&str], placed: Optio
 
 /// `fight_rolling` where the table also names a question of the melee (`ask`), after the declaration.
 pub(super) fn fight_asking(st: State, epoch: u32, rules: &[&str], placed: Option<Input>, ask: Option<Input>, mut face: impl FnMut(&str, i64) -> u8) -> (State, Vec<String>) {
-    let (after, log, _) = fight_out(st, epoch, rules, &board(), false, [placed, ask], |kind, target, faces| vec![face(kind, target); faces]);
+    let (after, log, _) = fight_out(st, epoch, rules, &board(), None, [placed, ask], |kind, target, faces| vec![face(kind, target); faces]);
     (after, log)
 }
 
 /// The fight behind all of these: `around` holds the inputs before and after the declaration, `roll(kind, target, faces)`
-/// the dice of one roll. Returns the state after it, its log and what the table is told to stand anew.
-fn fight_out(mut st: State, epoch: u32, rules: &[&str], t: &Terrain, hero: bool, around: [Option<Input>; 2], mut roll: impl FnMut(&str, i64, usize) -> Vec<u8>) -> (State, Vec<String>, Vec<crate::sim::Landing>) {
+/// the dice of one roll; `hero` is the unit that unit "d" (3) is joined to. Returns the state after it, its log and what the table is told to
+/// stand anew.
+pub(super) fn fight_out(mut st: State, epoch: u32, rules: &[&str], t: &Terrain, hero: Option<usize>, around: [Option<Input>; 2], mut roll: impl FnMut(&str, i64, usize) -> Vec<u8>) -> (State, Vec<String>, Vec<crate::sim::Landing>) {
     const NAMES: [&str; 4] = ["a", "b", "c", "d"];
-    let n = if hero { 4 } else { 3 };
+    let n = if hero.is_some() { 4 } else { 3 };
     let system = st.profiles.list[0].game_system.clone();
     let models: Vec<usize> = st.positions[..n].iter().map(Vec::len).collect();
     let list: Vec<Profile> = NAMES[..n].iter().zip(&models).map(|(name, n)| serde_json::from_value(serde_json::json!({
@@ -205,10 +206,12 @@ fn fight_out(mut st: State, epoch: u32, rules: &[&str], t: &Terrain, hero: bool,
     st.roster = Rc::new(Roster { keys: NAMES[..n].iter().map(|k| k.to_string()).collect(), index: NAMES[..n].iter().enumerate().map(|(i, k)| (k.to_string(), i)).collect(), profile: (0..n).collect() });
     st.profiles = Rc::new(Profiles { list: list.clone(), index: st.roster.index.clone() });
     (st.player, st.attached, st.attached_to) = (vec![0, 1, 1, 1][..n].to_vec(), Rc::new(vec![vec![]; n]), Rc::new(vec![None; n]));
-    if hero {
-        Rc::make_mut(&mut st.attached)[1] = vec![3];
-        Rc::make_mut(&mut st.attached_to)[3] = Some(1);
+    if let Some(host) = hero {
+        Rc::make_mut(&mut st.attached)[host] = vec![3];
+        Rc::make_mut(&mut st.attached_to)[3] = Some(host);
+        st.player[3] = st.player[host];
     }
+    st.command_epoch = epoch;
     (st.positions, st.regiment, st.alive) = (positions, regiment, models.iter().map(|&n| n as _).collect());
     (st.wounds, st.radii) = (models.iter().map(|&n| vec![1; n]).collect(), Rc::new(models.iter().map(|&n| vec![BASE / 2.0; n]).collect()));
     let mut reg = Registries::new(&format!("{}/../..", env!("CARGO_MANIFEST_DIR")));
@@ -323,7 +326,7 @@ pub(super) fn no_room_in_front() -> State {
 #[test]
 fn a_target_that_turned_lands_with_its_pose() {
     let start = no_room_in_front();
-    let (after, _, landings) = fight_out(start.clone(), NEW, &[], &board(), false, [None, None], |_, _, faces| vec![1; faces]);
+    let (after, _, landings) = fight_out(start.clone(), NEW, &[], &board(), None, [None, None], |_, _, faces| vec![1; faces]);
     let turned: Vec<_> = landings.iter().filter(|l| l.unit == 1).map(|l| (l.pose, l.moved_to.clone())).collect();
     assert_eq!(turned.first(), Some(&(after.regiment[1], after.positions[1].clone())), "{turned:?}");
     assert_ne!(after.regiment[1], start.regiment[1]);

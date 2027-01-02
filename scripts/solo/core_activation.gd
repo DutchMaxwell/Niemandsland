@@ -1489,7 +1489,7 @@ static func pick_push_spot(main, target: GameUnit, range_in := 2.0, label := "Pu
 	var out: Array = push_pick["out"]
 	var owner_key: String = main._bind_owner_cancel(func() -> void: skip_push_pick())
 	while out.is_empty() and is_instance_valid(main) and main.is_inside_tree() and not push_pick.is_empty():
-		await main.get_tree().process_frame
+		await PromptCard.next_frame(main)
 	main._solo_owner_cancel.erase(owner_key)
 	for ring in push_pick.get("rings", []):
 		if is_instance_valid(ring):
@@ -1602,7 +1602,7 @@ static func _placed(main, out: Array, stood: Dictionary) -> bool:
 			main.answer_stands(stood, since)
 			replace_pick = {})
 	while out.is_empty() and is_instance_valid(main) and main.is_inside_tree() and is_same(replace_pick.get("out"), out):
-		await main.get_tree().process_frame
+		await PromptCard.next_frame(main)
 	if not is_instance_valid(main) or not main.is_inside_tree():   # the table is gone, and the drag with it
 		return false
 	main._solo_owner_cancel.erase(key)
@@ -1927,6 +1927,8 @@ static func drive(main, h: int, unit: GameUnit, transcript: Array, ai: bool,
 	if not cx.is_empty():
 		landed["cx"] = cx   # `_land_spell_buffs` reads the planned casts from here
 	for e in transcript:
+		if str((e as Dictionary).get("t", "")) == "teleport_space":
+			landed.merge({"who": e.get("who", []), "ends": {}}, true)
 		if str((e as Dictionary).get("t", "")) != "intent":
 			continue
 		landed["move_kind"] = int(e.get("kind", -1))
@@ -4256,7 +4258,7 @@ static func attack_refusal(main, unit: GameUnit, melee: bool) -> String:
 ## Pick before range checks. A cancelled attack moves nothing. A new declaration starts fresh.
 static func aim_landing(main, unit: GameUnit, target: GameUnit = null) -> void:
 	var s: Dictionary = _sessions.get(unit.unit_id, {})
-	if s.is_empty() or not TeleportLanding.may_offer(main, unit): return
+	if s.is_empty() or not TeleportLanding.may_offer(unit): return
 	s.erase("landing")
 	var mode := AiDecision.Action.CHARGE if target else human_shot_mode(main, unit)
 	await TeleportLanding.offer(main, unit, s.transcript + [{"t": "intent", "kind": mode}], s, target)
@@ -4279,10 +4281,18 @@ static func shoot_verdict(main, unit: GameUnit, target: GameUnit) -> Dictionary:
 	TeleportLanding.attach(s, t)
 	var r: Dictionary = core.volley_shots(int(s["handle"]), unit.unit_id, t, main.object_manager._strict_movement_enforced())
 	target_door_runs += 1
+	return shoot_answer(r)
+
+
+## Shoot-target DOOR answer mapping: `ok`, `shots` and the core's read-only `refusal` detail handed on unchanged;
+## a missing exact replay is the only engine-failure text.
+static func shoot_answer(r: Dictionary) -> Dictionary:
 	if not bool(r.get("exact", false)):
-		return _target_refused(unit, target, "the rules core could not check this target (%s)" % str(r.get("reason", r.get("step", "?"))))
+		return {"ok": false, "refused": "the rules core could not check this target (%s)" % str(r.get("reason", r.get("step", "?")))}
 	var shots: Array = r.get("shots", [])
-	return {"ok": shots.any(func(x: Dictionary) -> bool: return int(x["attacks"]) > 0), "shots": shots}
+	var out := {"ok": shots.any(func(x: Dictionary) -> bool: return int(x["attacks"]) > 0), "shots": shots}
+	if r.has("refusal"): out["refusal"] = r["refusal"]
+	return out
 
 
 static func _target_refused(unit: GameUnit, target: GameUnit, why: String) -> Dictionary:
@@ -4452,6 +4462,18 @@ static func _taken_off(main, m: ModelInstance, lm: Dictionary, done: Dictionary)
 	return not m.is_alive
 
 
+## Members who are set down each for himself (`who`, `TeleportLanding.space`): the middle of each where the core has stood it, for his mark and
+## the record. Not reckoned from the plan: whoever fell to Dangerous ground before the landing has moved the middle of his unit since. Read once:
+## the rows carry no step, and every other move of an activation that could stand the first member on the chosen spot comes after the jump.
+static func _note_ends(rows: Array, done: Dictionary) -> void:
+	var ends := {}
+	for row: Dictionary in rows:
+		var at := MoveIntent.anchor_of(row.get("moved_to", []))
+		ends[row["unit"]] = Vector2(at.x, at.z)
+	if not ends.is_empty() and done["ends"].is_empty() and ends.keys() == done["who"] and ends.values()[0].distance_to(done.get("teleport_to", Vector2.INF)) < 0.001:
+		done["ends"] = ends
+
+
 ## Lands one step's landings on the table (O4 b): a wound shows at once on the wound marker, the dead leave right
 ## after the saves. Every need_roll repeats the earlier landings; `done` skips what this activation already landed. The list grows
 ## at its end, but for a move after the melee left to the core: the spot shown for the question is gone, and the spot after the
@@ -4473,6 +4495,7 @@ static func land_step(main, active: GameUnit, landings: Array, start_models: Arr
 			var key := "%d:%s:move:%s" % [event, entry["unit"], entry["moved_to"]]
 			if lgu == active and not done.has(key):   # 27c: the active unit's own move is a fall's - the model the core moved
 				done["moved_self"] = _moved_model(start_models, lgu, entry["moved_to"])
+			_note_ends(landings.slice(event, event + done.get("who", []).size()), done)
 			_land_push(main, lgu, entry["moved_to"], start_models, done, key, entry.get("pose", {}), fallen)
 			continue
 		var reg = main.opr_army_manager.regiments.get(lgu.unit_id) if lgu != null else null
@@ -4964,11 +4987,13 @@ static func _land_beat_buffs(main, gu: GameUnit, d: Dictionary) -> void:
 static func _land_teleport(main, gu: GameUnit, d: Dictionary, done: Dictionary) -> void:
 	if not bool(d.get("teleport_used", false)):
 		return
-	var to: Vector2 = done.get("teleport_to", Vector2.ZERO)
+	var to: Vector2 = done.get("ends", {}).get(gu.unit_id, done.get("teleport_to", Vector2.ZERO))
 	if not done.has("teleport_to"):
 		var c: Vector3 = main.solo_controller.unit_centre(gu)
 		to = Vector2(c.x, c.z)
 	main._solo_stamp_teleport(gu, to)
+	if done.get("who", []).find(gu.unit_id) == 0 and main._solo_is_ai_unit(gu):   # once, and only the computer's activations
+		AiActRecorder.placed_members(main.solo_controller.move_act_seq(), done["who"])
 
 
 ## CC-12a (CC-8c's `buffs_gained`): the buff / debuff effects this activation's casts landed on the unit and left standing
@@ -9297,7 +9322,10 @@ static func reset_all(main) -> void:
 	if main != null and not replace_pick.is_empty() and main.object_manager.is_inside_tree():   # not when the whole table leaves
 		main.object_manager.put_down(true)
 	replace_pick.clear()
-	skip_push_pick()   # answered, not cleared: its own end takes the rings off the table
+	if main != null and main.get("_leaving_tree") == true:
+		push_pick = {}   # the rings leave with the table, no answer to deliver
+	else:
+		skip_push_pick()   # a live reset lets the waiter remove its rings
 	last_target = null
 	_fixes_due.clear()
 	_put_right.clear()

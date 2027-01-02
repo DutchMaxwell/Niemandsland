@@ -754,3 +754,36 @@ func test_the_backdrop_is_taken_down_once(comes_back: bool, test_parameters := [
 func _rests_and(diorama: MenuDiorama, comes_back: bool) -> void:
 	diorama.rest(true)
 	diorama.rest(not comes_back)
+
+
+class MenuThatEnds extends "res://scripts/startup_menu.gd":
+	var ended := false
+
+	func _end_game() -> void:
+		ended = true
+
+
+## Nobody plays on over files that may have changed underneath: when the player has read the notice, the game ends. Over a whole version it goes on.
+func test_closing_the_notice_ends_a_game_that_may_not_be_whole(whole: bool, test_parameters := [[true], [false]]) -> void:
+	var menu: Control = auto_free(load("res://scenes/startup_menu.tscn").instantiate())
+	menu.set_script(MenuThatEnds)
+	add_child(menu)
+	menu.setup_lists = false
+	var updater := SelfUpdater.new()
+	menu.add_child(updater)
+	updater.old_version_works = whole
+	var path := OS.get_environment("PATH")
+	OS.set_environment("PATH", "/nowhere")   # no browser is found, so none comes up
+	menu._on_update_failed("the disk is full", null, updater, "")
+	OS.set_environment("PATH", path)
+	await _runner.simulate_frames(5)
+	var cards := menu.get_children().filter(func(child: Node) -> bool: return child is PromptCard)
+	assert_array(cards).has_size(1)
+	assert_bool(menu.ended).is_false()
+	cards[0].ok_button.pressed.emit()
+	for i in 240:
+		if menu.ended or not is_instance_valid(cards[0]):
+			break
+		await get_tree().process_frame
+	await _runner.simulate_frames(5)
+	assert_bool(menu.ended).is_equal(not whole)

@@ -28,7 +28,10 @@
   makes it remove anything.
 - *The state is the name of the note.* Changing it is one renaming, which succeeds for one copy of the game only. So the old game giving up
   and the new game answering cannot both happen; who is second does nothing.
-- *The number comes with the start.* The new game gets it as its argument. A game of an earlier try, or one started by hand, answers for nobody.
+- *The number comes with the start.* The new game gets it as its argument. A game of an earlier try answers for nobody.
+- *The new version started by hand answers too.* When the game the update has started hangs, a player starts the new one. It has reached its menu,
+  which is the proof the old game waits for, and without an answer its files would go away under it after two minutes. It answers only while the old
+  game holds the lock, over the new files of this try, and when its version is not the one from before. A record it cannot read whole says nothing.
 - *All new, but nobody has answered.* When the game that starts has the number from before, it cannot know whether the new one starts. It changes no
   file and puts the try aside. Waiting for a start with another number would refuse every later update when the release has the same number.
 - *A mix is turned back, once.* The game closes the record and then starts itself again, so a second mix cannot make it go round in circles.
@@ -39,7 +42,8 @@
   that is only missing does not stop the way back: a virus scanner may have taken it, and the whole old version is there.
 - *A promise needs a look.* The notice says "still works" only when this copy holds the lock and has found a whole version. While another copy is at
   work, or while nobody could note that the new version is given up, it says that the version may not be complete, and the backdrop of the menu
-  stays a still picture: what lies there is not read again.
+  stays a still picture: what lies there is not read again. Closing that notice ends the game: nobody
+  plays on over files that may have changed underneath.
 - *One folder with a mark.* Only what the record names in our folder is removed, and only when the mark has the number of the record. What a
   player puts there stays, and no other name is touched. A folder that has lost its mark stays as well, but its record is closed once a whole
   version stands: an open one would refuse every later update.
@@ -75,7 +79,7 @@
 - A system that refuses for good to change a name or to remove the note leaves the try open, and every later update is then refused with a sentence.
   Nobody can install anything in such a folder.
 - When the system refuses to note the giving up, the old game stops waiting and the new one may still answer. Two games are open then until the
-  player closes one. No file has moved.
+  player closes the notice, which ends the old one. No file has moved.
 - A data file that somebody deletes by hand while the game runs is not noticed: the notice of a failed download still says that the version works.
 - A release with a newer tag but the version number of the installed one can be offered again.
 - A package with an empty file counts as damaged, because the unpacking cannot tell the two apart. Today's releases have none.
