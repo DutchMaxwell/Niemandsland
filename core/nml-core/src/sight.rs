@@ -848,22 +848,24 @@ pub(crate) fn block_reach(
     state: &State, member: usize, target: usize, reach_in: f64, epoch: u32,
     arc: Option<ModelArc>, board: Option<(&[Zone], &[Blocker])>, chain: bool,
 ) -> (i64, f64) {
+    let size = |u| (unit_radius_m(state, u), unit_height_m(state, u, epoch));
+    let shooter = size(member);
     let targets: Vec<_> = std::iter::once(target)
         .chain(state.attached[target].iter().copied().filter(|_| chain))
         .filter(|&t| state.alive[t] > 0)
-        .filter_map(|t| crate::regiment::RangePair::new(state, member, t, epoch).map(|p| (t, p)))
+        .filter_map(|t| crate::regiment::RangePair::new(state, member, t, epoch).map(|p| (t, p, size(t))))
         .collect();
-    let cyl = |u, p: [f64; 3]| Cyl {
-        c: [p[0], p[2]], r: unit_radius_m(state, u), y0: p[1], y1: p[1] + unit_height_m(state, u, epoch),
+    let cyl = |(r, h), p: [f64; 3]| Cyl {
+        c: [p[0], p[2]], r, y0: p[1], y1: p[1] + h,
     };
     let (mut count, mut best) = (0, f64::INFINITY);
     for (i, &sp) in state.positions[member].iter().enumerate() {
         let mut gap = f64::INFINITY;
-        for &(t, ref pair) in &targets {
+        for &(t, ref pair, size) in &targets {
             gap = gap.min(pair.from_in(i, gap.min(reach_in), |j| {
                 let tp = state.positions[t][j];
-                arc.is_none_or(|a| a.holds(sp, tp, unit_radius_m(state, t)))
-                    && board.is_none_or(|(zones, blockers)| has_los(&cyl(member, sp), &cyl(t, tp), state.aircraft[t], zones, blockers))
+                arc.is_none_or(|a| a.holds(sp, tp, size.0))
+                    && board.is_none_or(|(zones, blockers)| has_los(&cyl(shooter, sp), &cyl(size, tp), state.aircraft[t], zones, blockers))
             }));
         }
         if gap.is_finite() && gap <= reach_in {

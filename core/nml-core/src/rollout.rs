@@ -102,7 +102,7 @@ fn coordinate_receiver(
         if best.is_some_and(|(_, v)| state.alive[i] <= v) {
             continue; // cheaper than the gap, so it goes first
         }
-        let gap = geom::edge_gap_by_model_in(
+        let gap = crate::sim::block_target_gap(state, bearer, None, i, seams.rules_epoch).unwrap_or_else(|| geom::edge_gap_by_model_in(
             &state.positions[bearer],
             &state.radii[bearer],
             |k| state.shape_at(bearer, k),
@@ -110,7 +110,7 @@ fn coordinate_receiver(
             &state.radii[i],
             |k| state.shape_at(i, k),
             DEFAULT_BASE_RADIUS_M,
-        );
+        ));
         if gap <= reach {
             best = Some((i, state.alive[i]));
         }

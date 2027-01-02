@@ -1591,6 +1591,7 @@ fn mend_reach_in(state: &State, bearers: &[usize], bearer_pos: &[[f64; 3]], (pu,
     let radius: Vec<f64> = state.radii[pu].get(pm).copied().into_iter().collect();
     bearers.iter().map(|&b| {
         let source = rule_origin(state, b, "Mend", rules_epoch);
+        if let Some(pair) = RangePair::new(&source, b, pu, rules_epoch) { return pair.gap_in(|_, j| j == pm); }
         geom::edge_gap_by_model_in(&source.positions[b], &source.radii[b], shapes(&source, b), &at, &radius, |_| patient, DEFAULT_BASE_RADIUS_M)
     }).fold(f64::INFINITY, f64::min)
 }
@@ -2040,7 +2041,10 @@ pub fn blast_neighbours(state: &State, ti: usize, spread_in: f64) -> Vec<(usize,
     };
     (0..state.units())
         .filter(|&v| v != ti && state.player[v] == state.player[ti] && state.alive[v] > 0 && !state.positions[v].is_empty())
-        .filter(|&v| (0..state.positions[ti].len()).any(|k| (0..state.positions[v].len()).any(|j| gap_in(ti, k, v, j) <= spread_in)))
+        .filter(|&v| match RangePair::new(state, ti, v, state.command_epoch) {
+            Some(pair) => pair.gap_in(|_, _| true) <= spread_in,
+            None => (0..state.positions[ti].len()).any(|k| (0..state.positions[v].len()).any(|j| gap_in(ti, k, v, j) <= spread_in)),
+        })
         .map(|v| (v, state.alive[v]))
         .collect()
 }
@@ -2109,7 +2113,7 @@ pub(crate) fn tray_breath_attack(
         if seams.hero_attach && next.joined(ti) {
             continue;
         }
-        let gap = unit_gap_in(next, at, ti, seams.rules_epoch);
+        let gap = block_pick_gap(next, at, ti, true, true, seams, board).unwrap_or_else(|| unit_gap_in(next, at, ti, seams.rules_epoch));
         if gap > BREATH_RANGE_IN || !rule_sight(next, board, at, ti, seams) {
             continue;
         }
@@ -2702,7 +2706,7 @@ fn surprise_strike(
 ) {
     let targets: Vec<usize> = (0..next.units())
         .filter(|&ti| next.player[ti] != pid && next.alive[ti] > 0 && combined_alive(next, ti, seams) > 0 && !next.dormant[ti] && !(seams.hero_attach && next.joined(ti)))
-        .filter(|&ti| unit_gap_in(next, b, ti, seams.rules_epoch) <= spec.range_in)
+        .filter(|&ti| block_pick_gap(next, b, ti, spec.needs_los, true, seams, board).unwrap_or_else(|| unit_gap_in(next, b, ti, seams.rules_epoch)) <= spec.range_in)
         .filter(|&ti| !spec.needs_los || rule_sight(state, board, b, ti, seams))
         .collect();
     if targets.is_empty() { return; }
@@ -3316,7 +3320,7 @@ pub(crate) fn tray_storm_attack(
             // enemy within the rule's own range of the ACTING unit's models.
             let mut targets: Vec<usize> = (0..next.units())
                 .filter(|&ti| next.player[ti] != pid && next.alive[ti] > 0 && combined_alive(next, ti, seams) > 0 && !next.dormant[ti] && !(seams.hero_attach && next.joined(ti)))
-                .filter(|&ti| unit_gap_in(next, at, ti, seams.rules_epoch) <= spec.range_in)
+                .filter(|&ti| block_target_gap(next, at, None, ti, seams.rules_epoch).unwrap_or_else(|| unit_gap_in(next, at, ti, seams.rules_epoch)) <= spec.range_in)
                 .collect();
             // no enemy in reach — the once-per-game is NOT spent
             if targets.is_empty() { continue; }
@@ -3532,7 +3536,7 @@ pub(crate) fn tray_utility_buff(statics: &[UnitStatic], next: &mut State, si: us
                 let relayed = rule_on(seams.rules_epoch, crate::acts::EPOCH_199_MARK_GRANTS) && {
                     let next = &*rule_origin(next, bearer, &b.name, seams.rules_epoch);
                     let at = pick_measured(next, bearer, ti, b, seams, board_of(cover));
-                    utility_reach_in(next, bearer, at, seams.rules_epoch) > b.range_in
+                    pick_gap(next, bearer, at, b.needs_los, seams, board_of(cover)) > b.range_in
                 };
                 // Firefight / Skirmish: the relay is a unit of its own, so the line names it.
                 let via = if relayed && statics[next.roster.profile[ti]].ebr.as_ref().is_some_and(|e| e.hero_link_in > 0.0) {
@@ -3802,7 +3806,7 @@ fn utility_targets(
             continue;
         }
         let at = pick_measured(origin, bearer, u, b, seams, board);
-        if utility_reach_in(origin, bearer, at, seams.rules_epoch) > b.range_in {
+        if pick_gap(origin, bearer, at, b.needs_los, seams, board) > b.range_in {
             // Extended Buff Range: the only way past the printed range is the
             // relay clause (:16474-16484) — the relay itself is never its own
             // extended target.
@@ -5680,7 +5684,7 @@ fn precision_candidates(
             continue;
         }
         let at = reach_member(next, bearer, u, b.range_in, b.needs_los, seams, board);
-        let d = utility_reach_in(next, bearer, at, seams.rules_epoch);
+        let d = pick_gap(next, bearer, at, b.needs_los, seams, board);
         if d > b.range_in {
             continue;
         }
@@ -5776,7 +5780,7 @@ fn reposition_artillery_for(
         if !uc.artillery {
             continue;
         }
-        if utility_reach_in(next, bearer, u, seams.rules_epoch) > REPOSITION_PICK_RANGE_IN {
+        if block_target_gap(next, bearer, None, u, seams.rules_epoch).unwrap_or_else(|| utility_reach_in(next, bearer, u, seams.rules_epoch)) > REPOSITION_PICK_RANGE_IN {
             continue;
         }
         let v = next.alive[u] as f64 + uc.tough as f64;
@@ -6142,10 +6146,10 @@ fn nearest_enemy_by_gap(state: &State, si: usize) -> Option<(usize, f64)> {
 /// centres below.
 pub(crate) fn closest_valid_target(state: &State, from: usize, ti: usize, rules_epoch: u32, valid: impl Fn(usize) -> bool) -> bool {
     if rule_on(rules_epoch, crate::acts::EPOCH_159_CLOSEST_BASE_MEASURING) {
-        let d = range_gap_in(state, &state.positions[from], from, ti);
+        let d = target_gap(state, from, ti, rules_epoch);
         return !(0..state.units()).any(|e| {
             e != ti && state.player[e] != state.player[from] && state.alive[e] > 0 && !state.joined(e)
-                && !state.dormant[e] && valid(e) && range_gap_in(state, &state.positions[from], from, e) < d - CLOSEST_TIE_BAND_IN
+                && !state.dormant[e] && valid(e) && target_gap(state, from, e, rules_epoch) < d - CLOSEST_TIE_BAND_IN
         });
     }
     let centre = |u: usize| geom::centre(&state.positions[u]);
@@ -6219,7 +6223,7 @@ fn nearest_valid_for(
             && !state.joined(e) && !state.dormant[e]
             && if charge { valid_charge_target_on(state, board, statics, si, e, seams) }
                else { valid_shot_target_on(state, board, si, e, r, seams) })
-        .map(|e| (e, range_gap_in(state, &state.positions[si], si, e)))
+        .map(|e| (e, target_gap(state, si, e, seams.rules_epoch)))
         .min_by(|a, b| a.1.partial_cmp(&b.1).unwrap_or(std::cmp::Ordering::Equal))
 }
 
@@ -6239,7 +6243,7 @@ pub fn instinctive_target_refusal(
     let at = rules_member(state, si, seams.rules_epoch); // a Hero left alone is bound by his own rule, under his unit's name
     if !instinctive_active(statics, state, at, seams.rules_epoch) { return None; }
     let (near, nd) = nearest_valid_for(statics, state, board, at, kind == CHARGE, seams)?;
-    if near == ti || nd >= range_gap_in(state, &state.positions[at], at, ti) - CLOSEST_TIE_BAND_IN {
+    if near == ti || nd >= target_gap(state, at, ti, seams.rules_epoch) - CLOSEST_TIE_BAND_IN {
         return None;
     }
     let verb = if kind == CHARGE { "charge" } else { "shoot" };
@@ -6285,10 +6289,10 @@ const CLOSEST_TIE_BAND_IN: f64 = 0.5;
 /// centres below.
 fn instinctive_applies(state: &State, from: usize, ti: usize, rules_epoch: u32) -> bool {
     if rule_on(rules_epoch, crate::acts::EPOCH_159_CLOSEST_BASE_MEASURING) {
-        let d = range_gap_in(state, &state.positions[from], from, ti);
+        let d = target_gap(state, from, ti, rules_epoch);
         return !(0..state.units()).any(|e| {
             e != ti && state.player[e] != state.player[from] && state.alive[e] > 0 && !state.joined(e)
-                && !state.dormant[e] && range_gap_in(state, &state.positions[from], from, e) < d - CLOSEST_TIE_BAND_IN
+                && !state.dormant[e] && target_gap(state, from, e, rules_epoch) < d - CLOSEST_TIE_BAND_IN
         });
     }
     let d = geom::length(geom::sub(
@@ -7394,9 +7398,27 @@ fn range_gap_at(state: &State, a_pos: &[[f64; 3]], si: usize, ti: usize, epoch: 
     )
 }
 
+/// Measure from the specified member (optionally just one model) to a whole living target.
+pub(crate) fn block_target_gap(state: &State, from: usize, model: Option<usize>, to: usize, epoch: u32) -> Option<f64> {
+    if !base_ranges(state, from, to, epoch) { return None; }
+    Some(std::iter::once(to).chain(state.attached[to].iter().copied())
+        .filter(|&t| state.alive[t] > 0)
+        .filter_map(|t| RangePair::new(state, from, t, epoch))
+        .map(|pair| match model {
+            Some(i) => pair.from_in(i, f64::INFINITY, |_| true),
+            None => pair.gap_in(|_, _| true),
+        }).fold(f64::INFINITY, f64::min))
+}
+
+fn target_gap(state: &State, from: usize, to: usize, epoch: u32) -> f64 {
+    block_target_gap(state, from, None, to, epoch)
+        .unwrap_or_else(|| range_gap_at(state, &state.positions[from], from, to, epoch))
+}
+
 /// A single model's edge gap, retaining its own base and facing. Individual limits start after turned bases.
-pub(crate) fn mover_gap_in(state: &State, m: crate::mv::step::Mover, to: usize) -> f64 {
+pub(crate) fn mover_gap_in(state: &State, m: crate::mv::step::Mover, to: usize, epoch: u32) -> f64 {
     let (u, k) = (m.unit, m.model);
+    if let Some(gap) = block_target_gap(state, u, Some(k), to, epoch) { return gap; }
     geom::edge_gap_by_model_in(
         &state.positions[u][k..=k], state.radii[u].get(k..=k).unwrap_or_default(), |_| shapes(state, u)(k),
         &state.positions[to], &state.radii[to], shapes(state, to), DEFAULT_BASE_RADIUS_M,
@@ -7434,6 +7456,23 @@ fn utility_reach_in(state: &State, from: usize, to: usize, rules_epoch: u32) -> 
     (geom::length(d) / IN2M as f32) as f64
 }
 
+/// For a block, only a pair that passes sight can supply the distance of a sighted pick.
+fn block_pick_gap(state: &State, from: usize, to: usize, sight: bool, chain: bool, seams: Seams, board: Option<&Terrain>) -> Option<f64> {
+    let epoch = seams.rules_epoch;
+    if !base_ranges(state, from, to, epoch) { return None; }
+    let chain = chain && seams.hero_attach;
+    if let Some(t) = board.filter(|_| sight) {
+        let zones = board_zones(t, seams.shelf_sight, epoch);
+        let blockers = sight::blockers_of(state, from, to, epoch);
+        return Some(sight::block_reach(state, from, to, f64::INFINITY, epoch, None, Some((&zones, &blockers)), chain).1);
+    }
+    if chain { block_target_gap(state, from, None, to, epoch) } else { Some(unit_gap_in(state, from, to, epoch)) }
+}
+
+fn pick_gap(state: &State, from: usize, to: usize, sight: bool, seams: Seams, board: Option<&Terrain>) -> f64 {
+    block_pick_gap(state, from, to, sight, false, seams, board).unwrap_or_else(|| utility_reach_in(state, from, to, seams.rules_epoch))
+}
+
 /// The member of unit `u` a UNIT pick measures to. From 199: its nearest living model, itself or a joined Hero, that is within
 /// `range` and, where the rule needs it, in sight; else `u`. Older records measure the unit alone.
 #[allow(clippy::too_many_arguments)] // the seam's range, sight and board arguments, as `utility_targets` holds them
@@ -7441,7 +7480,7 @@ fn reach_member(state: &State, bearer: usize, u: usize, range: f64, sight: bool,
     if !(seams.hero_attach && rule_on(seams.rules_epoch, crate::acts::EPOCH_199_MARK_GRANTS)) {
         return u;
     }
-    let gap = |m: usize| utility_reach_in(state, bearer, m, seams.rules_epoch);
+    let gap = |m: usize| pick_gap(state, bearer, m, sight, seams, board);
     std::iter::once(u)
         .chain(state.attached[u].iter().copied().filter(|&h| state.alive[h] > 0))
         .filter(|&m| gap(m) <= range && (!sight || rule_sight(state, board, bearer, m, seams)))
@@ -13716,7 +13755,7 @@ fn best_spell_target(
             if !seen {
                 continue;
             }
-            let d = spell_reach_in(source, ou, ti, rules_epoch);
+            let d = block_pick_gap(source, ou, ti, sight_required, true, seams, board).unwrap_or_else(|| spell_reach_in(source, ou, ti, rules_epoch));
             if d > entry.range_in + CONTROL_EPS {
                 continue;
             }
