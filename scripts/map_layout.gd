@@ -1197,8 +1197,33 @@ func _update_derived_for_cells(affected: Dictionary) -> void:
 		for side in range(4):
 			places[_wall_place_key({"edge_cell": cell, "edge_side": side})] = true
 	var kept_walls: Array = wall_segments.filter(func(w: Dictionary) -> bool: return not places.has(_wall_place_key(w)))
+	var old_objects: Array = placed_objects.duplicate()
 	_rebuild_derived(false)
 	wall_segments.assign(kept_walls + wall_segments.filter(func(w: Dictionary) -> bool: return places.has(_wall_place_key(w))))
+	var merged: Array = placed_objects.duplicate()
+	var kept_pos := {}
+	for i in range(merged.size()):
+		for j in range(old_objects.size()):
+			if kept_pos.has(j) or _object_touched(old_objects[j], affected):
+				continue
+			if _same_object(old_objects[j], merged[i]):
+				merged[i] = old_objects[j]
+				kept_pos[j] = i
+				break
+	for j in range(old_objects.size()):
+		if kept_pos.has(j) or _object_touched(old_objects[j], affected):
+			continue
+		var at := 0
+		for p in range(j - 1, -1, -1):
+			if kept_pos.has(p):
+				at = int(kept_pos[p]) + 1
+				break
+		merged.insert(at, old_objects[j])
+		for k in kept_pos:
+			if int(kept_pos[k]) >= at:
+				kept_pos[k] = int(kept_pos[k]) + 1
+		kept_pos[j] = at
+	placed_objects.assign(merged)
 	_refresh_derived_view()
 
 
@@ -1225,6 +1250,20 @@ func _loaded_object_cells(obj: Dictionary) -> Array[Vector2i]:
 ## Whether the terrain under an object of the loaded map is still the loaded one, with no piece on it.
 func _loaded_object_stands(obj: Dictionary) -> bool:
 	return _loaded_object_cells(obj).all(func(cell: Vector2i) -> bool: return free_cells.get(cell) == loaded_map.cells.get(cell) and _piece_index_at_cell(cell) < 0)
+
+
+## Whether a saved object is touched by a change on `cells`: its anchor cell or any cell it stands on.
+func _object_touched(obj: Dictionary, cells: Variant) -> bool:
+	return _loaded_object_cells(obj).any(func(c: Vector2i) -> bool: return cells.has(c))
+
+
+## Whether two objects are the same decoration, ignoring fields a rebuilt decoration omits.
+func _same_object(a: Dictionary, b: Dictionary) -> bool:
+	return str(a.get("object_key", "")) == str(b.get("object_key", "")) \
+		and str(a.get("object_type", "")) == str(b.get("object_type", "")) \
+		and a.get("cell", Vector2i.ZERO) == b.get("cell", Vector2i.ZERO) \
+		and (a.get("offset", Vector2.ZERO) as Vector2).is_equal_approx(b.get("offset", Vector2.ZERO) as Vector2) \
+		and is_equal_approx(float(a.get("angle_deg", 0.0)), float(b.get("angle_deg", 0.0)))
 
 
 ## Drops the painted cells, the free walls and what a load brought.

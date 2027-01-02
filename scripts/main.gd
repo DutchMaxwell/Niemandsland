@@ -21515,13 +21515,21 @@ func _place_editor_markers_neutral(world_objectives: Array, restored_owners: Arr
 
 ## Keep the mission's per-marker metadata with the markers the map editor left, by position.
 func _sync_mission_markers_to_objectives(old_world: Array, new_world: Array) -> void:
+	if opr_army_manager == null or opr_army_manager.game_phase != OPRArmyManager.GamePhase.PLAYING:
+		return
 	if SoloController.mission_markers.is_empty():
+		return
+	var spec: Dictionary = (MissionCatalog.get_mission(_solo_mission_id).get("markers", {}) as Dictionary).duplicate() \
+		if not _solo_mission_id.is_empty() else {}
+	spec["count"] = 1
+	var fresh: Array = SoloController.marker_metadata(spec)
+	if fresh.is_empty():
 		return
 	var old_markers: Array = SoloController.mission_markers
 	var kept: Array = []
 	for pos: Variant in new_world:
 		var idx: int = terrain_overlay.objective_index_near(old_world, pos as Vector3)
-		kept.append(old_markers[idx] if idx >= 0 and idx < old_markers.size() else {})
+		kept.append(old_markers[idx] if idx >= 0 and idx < old_markers.size() else (fresh[0] as Dictionary).duplicate(true))
 	if kept != old_markers:
 		SoloController.mission_markers = kept
 
