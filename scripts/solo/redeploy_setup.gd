@@ -403,7 +403,7 @@ func _coop_place_taken(main: Node, gu: GameUnit, stood: Dictionary) -> bool:
 	main.object_manager.put_back(stood)   # this table only: nothing is sent, and nothing is drawn in between
 	var bad := DeployRest.breaks(main, gu.get_alive_models_with_attached())
 	main.object_manager.put_back(now)
-	return gu.get_alive_models_with_attached().any(bad.has)
+	return gu.get_alive_models_with_attached().any(func(m: ModelInstance) -> bool: return bad.has(m))
 
 
 ## True = the stored start fits every piece of the unit in hand; else the hand is empty and nothing is put back.
