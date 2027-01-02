@@ -376,6 +376,7 @@ func test_a_refused_call_measures_the_burst_from_the_route_start(timeout := 3000
 		assert_int((r["rolls"] as Array).count("2@2")).override_failure_message(why).is_equal(int(c["bursts"]))
 		assert_int(_burst_lines(r["lines"]).size()).override_failure_message(why).is_equal(int(c["bursts"]))
 		assert_bool(bool(r["used"])).override_failure_message("the first activation burns the latch").is_true()
+		assert_array(_main.object_manager.walks.get("_legs")).override_failure_message("the walk is never over").is_empty()
 		for i in ends.size():
 			assert_float(float(at[i])).override_failure_message("model %d is not back on its route end" % i).is_equal_approx(float(ends[i]), 0.0001)
 

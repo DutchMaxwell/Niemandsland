@@ -1933,7 +1933,7 @@ func _solo_try_coordinate_ai(bearer: GameUnit) -> void:
 	var receiver: GameUnit = solo_controller.coordinate_candidate(bearer, offered)
 	if receiver == null or solo_controller.coordinate_hand_off(bearer, offered, receiver, true).is_empty():
 		return
-	var gap: float = CoreActivation.melee_gap_in(bearer, receiver)
+	var gap: float = solo_controller.coordinate_distance_in(bearer, receiver)
 	if battle_log != null:
 		_log_rule_event(BattleLog.Category.GENERAL,
 			"Coordinate: %s hands off to %s (%.1f\") — %s activates immediately" % [
@@ -2169,7 +2169,7 @@ func _solo_coordinate_pick(bearer: GameUnit, receiver: GameUnit, agreed := false
 		_solo_end_targeting()
 	_solo_coordinate_hold_id = reservation.hold
 	if battle_log != null:
-		var gap: float = CoreActivation.melee_gap_in(bearer, receiver)
+		var gap: float = solo_controller.coordinate_distance_in(bearer, receiver)
 		_log_rule_event(BattleLog.Category.GENERAL,
 			"Coordinate: %s hands off to %s (%.1f\") — %s activates immediately" % [
 				bearer.get_name(), receiver.get_name(), gap, receiver.get_name()])
@@ -5811,6 +5811,7 @@ func _ensure_solo_controller(geometry := false) -> void:
 		# unbounded range makes this a pure LOS test; the decision gates range separately. It rides the
 		# volumetric migration for free: _solo_sighted_count is the migrated per-model query, so the AI
 		# already judges real heights here — and keeps the per-model reading NML-967 insisted on.
+		solo_controller.range_view = _solo_los_blockers
 		solo_controller.unit_los_checker = func(s: GameUnit, t: GameUnit) -> bool:
 			return _solo_sighted_count(s, t, SOLO_LOS_UNBOUNDED_RANGE_IN) > 0
 		solo_controller.sight_revision = func() -> Array:   # the AI's snapshots reuse sight answers until this moves
@@ -7553,7 +7554,7 @@ func _solo_ai_cast_pools(report: Dictionary) -> void:
 		var pools: Array = []
 		var has_tokens := false
 		for slot in foes:
-			var raw: Array = solo_controller._aura_casters(int(slot), cast.get("caster_unit", cast["caster"]), null)
+			var raw: Array = solo_controller._aura_casters(int(slot), cast.get("caster_unit", cast["caster"]), null, {}, cast["caster"])
 			var capped: Array = CoreActivation.cap_interference_helpers(spell_name, kind, targets, raw)
 			pools.append([int(slot), capped])
 			if not raw.is_empty():
@@ -7643,16 +7644,10 @@ func _solo_pay_dangerous(unit: GameUnit, report: Dictionary, pre_cast_only := fa
 ## move left them again.
 func _solo_surprise_from_route_start(unit: GameUnit) -> void:
 	var paths: Array = solo_controller.last_move_paths if solo_controller != null else []
-	var at := {}
-	for entry in paths:
-		var model := (entry as Dictionary).get("model") as ModelInstance
-		if model != null and model.node != null and is_instance_valid(model.node):
-			at[model.node] = model.node.global_position
 	_solo_present_move_start(paths)
 	await CoreActivation.run_surprise(self, unit)
-	for node in at:
-		if is_instance_valid(node):
-			(node as Node3D).global_position = at[node]
+	paths.map(object_manager.walks.arrive)
+	object_manager.walks.over(paths)
 
 
 ## Limited (once per game): a volley leaves out a weapon that already fired — the log names the book rule.
@@ -8489,17 +8484,7 @@ func _solo_sighted_count(shooter: GameUnit, target: GameUnit, range_in: int, ign
 ## A unit and its joined heroes as `NmlSight.sighted`'s snapshot rows: per standing model its `sight_row`, its facing and
 ## its place in the chain (0 = the unit, k = its k-th joined hero).
 func _solo_sight_rows(unit: GameUnit) -> PackedFloat64Array:
-	var rows := PackedFloat64Array()
-	var chain: Array = [unit] + unit.get_attached_heroes()
-	for k in chain.size():
-		if chain[k] == null:
-			continue
-		for m in (chain[k] as GameUnit).get_alive_models():
-			var node: Node3D = (m as ModelInstance).node
-			if node != null and is_instance_valid(node):
-				rows.append_array(SoloController.sight_row(m))
-				rows.append_array(PackedFloat64Array([node.global_rotation.y, float(k)]))
-	return rows
+	return SoloController.range_rows(unit)
 
 
 ## G4R6 F-SIGHT-OWN-GAP (EPOCH_73_V36): true when `member`'s own models cannot reach the target but the old host+hero
@@ -10520,6 +10505,7 @@ func _solo_show_outcome(text: String, mark := {}) -> void:
 func _solo_present_move_start(move_paths: Array) -> void:
 	if move_paths.is_empty():
 		return
+	object_manager.walks.start(move_paths)
 	var starts: Array = SoloController.presentation_start_positions(move_paths)
 	var si := 0
 	for entry in move_paths:
@@ -10529,9 +10515,9 @@ func _solo_present_move_start(move_paths: Array) -> void:
 			continue
 		var start: Vector3 = starts[si]
 		si += 1
-		if model == null or model.node == null or not is_instance_valid(model.node):
+		if not object_manager.walks.holds(entry):
 			continue
-		model.node.global_position = Vector3(start.x, model.node.global_position.y, start.z)
+		object_manager.walks.place(start, entry)
 
 
 ## Visual replay of an executed AI move. `allow_snap=false` (pile-in / consolidation,
@@ -10571,6 +10557,7 @@ func _solo_animate_move(move_paths: Array, allow_snap: bool = true, own_move: bo
 	# (c) Draw every model's corridor (persistent — they stay lit through the beat + the glide) and snap
 	# each model back to its route START, so the attention beat shows the plotted paths with the models
 	# still at their staging positions before they move.
+	object_manager.walks.start(move_paths)
 	var corridors: Array = []
 	var longest_path: Array = []
 	var longest_len := 0.0
@@ -10588,7 +10575,7 @@ func _solo_animate_move(move_paths: Array, allow_snap: bool = true, own_move: bo
 		if arc > longest_len:
 			longest_len = arc
 			longest_path = path
-		node.global_position = Vector3((path[0] as Vector3).x, y, (path[0] as Vector3).z)
+		object_manager.walks.place(path[0], entry)
 	# Distance-truth label: longest actual arc vs the granted budget, at that corridor's midpoint.
 	if not longest_path.is_empty() and solo_controller != null:
 		_solo_spawn_move_label(longest_path, longest_len, solo_controller.last_move_budget_in)
@@ -10602,12 +10589,12 @@ func _solo_animate_move(move_paths: Array, allow_snap: bool = true, own_move: bo
 	# move_paths is already ordered nearest-to-destination first, so the lead models visibly vacate the choke
 	# and the rest FLOW after them (the maintainer's explicit staging). Each model's glide completes before the
 	# next begins; not-yet-moved models wait at their route start (snapped above). Fast-AI compresses `speed`.
-	var end_yaws := {}   # node -> the yaw the executed move left it (restored after the glide)
+	var turned: Array = []   # the legs whose figure turns on its way (back again after the glide)
 	for entry in move_paths:
 		if table != _table_generation: break   # sorted, or gone, in the beat above
 		var model := (entry as Dictionary).get("model") as ModelInstance
 		var path: Array = (entry as Dictionary).get("path", [])
-		if model == null or model.node == null or not is_instance_valid(model.node) or path.size() < 2:
+		if not object_manager.walks.holds(entry):   # a walk that has lost its figures is over at once
 			continue
 		var node := model.node
 		var y := node.global_position.y
@@ -10618,7 +10605,7 @@ func _solo_animate_move(move_paths: Array, allow_snap: bool = true, own_move: bo
 		var turn: bool = solo_glide_faces_travel and not snap and not (solo_controller != null
 			and model.unit is GameUnit and solo_controller._is_regiment(model.unit as GameUnit))
 		if turn:
-			end_yaws[node] = yaw
+			turned.append(entry)
 		if not snap:
 			tw = node.create_tween()
 			_walks_over.connect(tw.kill)
@@ -10629,10 +10616,11 @@ func _solo_animate_move(move_paths: Array, allow_snap: bool = true, own_move: bo
 				if leg <= 0.0001:
 					continue
 				var dur := leg / speed
-				tw.tween_property(node, "global_position", Vector3(b.x, y, b.z), dur)
+				tw.tween_method(object_manager.walks.place.bind(entry), a, b, dur)
 				if turn:   # shortest way round to the leg's heading, in parallel with the leg's start
+					var before := yaw
 					yaw += angle_difference(yaw, ObjectManager.facing_rotation_to(a.x, a.z, b.x, b.z))
-					tw.parallel().tween_property(node, "rotation:y", yaw, minf(dur, SOLO_GLIDE_TURN_M / speed))
+					tw.parallel().tween_method(object_manager.walks.turn.bind(entry), before, yaw, minf(dur, SOLO_GLIDE_TURN_M / speed))
 				total += dur
 		if total > 0.0:
 			await TableLeaving.glide(self, total)
@@ -10643,8 +10631,9 @@ func _solo_animate_move(move_paths: Array, allow_snap: bool = true, own_move: bo
 		# and what `_apply_model_positions` wrote and broadcast), else the route's last point. The retraced route may end up to 0.0005 m short of the
 		# gated placement, which left a model 0.01 to 0.02 in off its own state after every glide.
 		var fin := (entry as Dictionary).get("end", path.back()) as Vector3
-		node.global_position = Vector3(fin.x, node.global_position.y, fin.z)
-	if table == _table_generation: await _solo_glide_turn_back(end_yaws, SOLO_GLIDE_TURN_M / speed)
+		object_manager.walks.place(fin, entry)
+	if table == _table_generation: await _solo_glide_turn_back(turned, SOLO_GLIDE_TURN_M / speed)
+	object_manager.walks.over(move_paths)
 	# The corridors fade now that the whole unit has flowed through (persisted corridors faded here, not on spawn).
 	for body in corridors:
 		_solo_fade_corridor(body as MeshInstance3D)
@@ -10671,15 +10660,15 @@ func _solo_animate_move(move_paths: Array, allow_snap: bool = true, own_move: bo
 
 ## The glide's closing turn: every turned model swings back (headless batch: at once), then gets the exact
 ## yaw float the executed move left it — the state, to the bit.
-func _solo_glide_turn_back(end_yaws: Dictionary, secs: float) -> void:
+func _solo_glide_turn_back(legs: Array, secs: float) -> void:
 	var tweens: Array = []
 	var table := _table_generation
-	for node in end_yaws:
-		if is_instance_valid(node) and not _solo_batch:
-			var n := node as Node3D
+	for leg: Dictionary in legs:
+		if object_manager.walks.holds(leg) and not _solo_batch:
+			var n: Node3D = leg["model"].node
 			tweens.append(n.create_tween())
-			(tweens.back() as Tween).tween_property(n, "rotation:y",
-				n.rotation.y + angle_difference(n.rotation.y, float(end_yaws[node])), secs)
+			(tweens.back() as Tween).tween_method(object_manager.walks.turn.bind(leg), n.rotation.y,
+				n.rotation.y + angle_difference(n.rotation.y, float(leg["goal"][1])), secs)
 			_walks_over.connect((tweens.back() as Tween).kill)
 	if not tweens.is_empty():
 		await get_tree().create_timer(secs).timeout
@@ -10687,9 +10676,7 @@ func _solo_glide_turn_back(end_yaws: Dictionary, secs: float) -> void:
 	for t in tweens:
 		if (t as Tween).is_valid():
 			(t as Tween).kill()
-	for node in end_yaws:
-		if is_instance_valid(node):
-			(node as Node3D).rotation.y = float(end_yaws[node])
+	legs.map(object_manager.walks.arrive)
 
 
 ## Height offsets keeping the corridor visuals just above the table without z-fighting (metres).
@@ -11698,7 +11685,9 @@ func _run_player_intent(unit: GameUnit, verb: int, target: GameUnit, point: Vari
 		end_rush = not CoreActivation.table_struck(unit)
 	if undo_manager != null:
 		undo_manager.expire_move_takebacks()
-	_solo_present_move_start(solo_controller.last_move_paths)
+	var route: Array = solo_controller.last_move_paths   # its own: another unit may move in the beat below
+	var taken_back := func() -> bool: return route.any(func(leg: Dictionary) -> bool: return (leg["path"] as Array).is_empty())
+	_solo_present_move_start(route)
 	_solo_focus_on_unit(unit)
 	_print_rule_notes(report)
 	if battle_log != null:
@@ -11706,14 +11695,15 @@ func _run_player_intent(unit: GameUnit, verb: int, target: GameUnit, point: Vari
 		if bool(report.get("moved", true)):
 			battle_log.log_event(BattleLog.Category.MOVEMENT, "Auto: %s %s (→ %s)" % [
 				unit.get_name(), AiDecision.action_name(verb), target.get_name() if target != null else "the marked point"], true)
-	var has_move: bool = not solo_controller.last_move_paths.is_empty()
+	var has_move: bool = not route.is_empty()
 	if has_move:
 		await _solo_pace_attention()
-	if table == _table_generation:   # the round may have turned in the beat: then it still goes to its place
-		await _solo_animate_move(solo_controller.last_move_paths, true, false, ordered)
+	if table == _table_generation and not taken_back.call():   # the round may have turned in the beat: then it still goes to its place
+		await _solo_animate_move(route, true, false, ordered)
+	object_manager.walks.over(route)   # one that was taken back is not shown, and over all the same
 	if has_move:
 		await _solo_pace_attention()
-		if not acts.call():
+		if not acts.call() or taken_back.call():
 			return   # its activation ended while it went: nothing of it follows
 		_solo_spend_once_kind(unit, ["speed"], "", verb)
 	if end_rush:
@@ -12046,7 +12036,7 @@ func _run_human_cast_core(unit: GameUnit, member: GameUnit, entry: Dictionary, t
 	var price: Array = CoreActivation.cast_payers(solo_controller, member, [threshold])[threshold]
 	cast["lent"] = price.slice(1)
 	var priced := CoreActivation.left_after(price)
-	var helpers: Array = solo_controller._aura_casters(own_slot, unit, null, priced)
+	var helpers: Array = solo_controller._aura_casters(own_slot, unit, null, priced, member)
 	var own_has_left := _solo_side_has_caster_tokens(own_slot, priced)
 	var pool := 0
 	for h in helpers:
@@ -12073,7 +12063,7 @@ func _run_human_cast_core(unit: GameUnit, member: GameUnit, entry: Dictionary, t
 			if p_slot == own_slot:
 				continue
 			_solo_log_shaken_lenders(p_slot)
-			var p_helpers: Array = solo_controller._aura_casters(p_slot, unit, null, priced)
+			var p_helpers: Array = solo_controller._aura_casters(p_slot, unit, null, priced, member)
 			var p_pool := 0
 			for h in p_helpers:
 				p_pool += int((h as Dictionary)["tokens"])
@@ -12107,7 +12097,7 @@ func _run_human_cast_core(unit: GameUnit, member: GameUnit, entry: Dictionary, t
 	if not solo_ai_slots.is_empty():   # the AI's counter, shown after the player committed (rules-sequential, no leak)
 		_solo_log_shaken_lenders(solo_controller.ai_slot)
 		var ai_helpers: Array = CoreActivation.cap_interference_helpers(spell_name, effect_kind, targets,
-			solo_controller._aura_casters(solo_controller.ai_slot, unit, null))
+			solo_controller._aura_casters(solo_controller.ai_slot, unit, null, {}, member))
 		var ai_pool := 0
 		for h in ai_helpers:
 			ai_pool += int((h as Dictionary)["tokens"])
@@ -12120,7 +12110,7 @@ func _run_human_cast_core(unit: GameUnit, member: GameUnit, entry: Dictionary, t
 					int(cast["interference"]), solo_controller.caster_cast_target(member)), _solo_aura_pool_note()], true])
 	else:   # no AI seat: each opposing player is asked by the core, at the machine that owns its tokens
 		cast["pools"] = (sides["foes"] as Array).map(func(slot: Variant) -> Array: return [int(slot),
-			CoreActivation.cap_interference_helpers(spell_name, effect_kind, targets, solo_controller._aura_casters(int(slot), unit, null))])
+			CoreActivation.cap_interference_helpers(spell_name, effect_kind, targets, solo_controller._aura_casters(int(slot), unit, null, {}, member))])
 		cast["interference_open"] = not (cast["pools"] as Array).is_empty()
 	# GF 3.6.1 pp. 1-2 Caster(X): the rules core rules on the payment and names the debits; this caller applies them to the
 	# units and broadcasts each payer. The session board was captured before this payment, so the core pays it once there too.
@@ -19410,6 +19400,7 @@ func _on_load_replacing_table(table_gone := true, sorted := false) -> void:
 	if solo_controller != null: solo_controller._peeked_unit = null
 	_table_generation += 1   # a turn or a waiting request that wakes later stops
 	_walks_over.emit()   # and no figure walks on over the new table: a sort sends it home from where it is
+	object_manager.walks = ShownWalk.new()
 	for key: String in _vfx_seals.keys():   # and the ring of our own cast fades, at every table: no die ends it any more
 		if key.begins_with("0:"):
 			_vfx_emit({"k": "seal_end", "sid": int(key.get_slice(":", 2)), "o": int(SpellSeal.Outcome.CANCEL), "tg": [], "dmg": false})
