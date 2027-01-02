@@ -172,9 +172,14 @@ func test_an_old_battle_keeps_a_saved_object_a_piece_does_not_derive_when_a_piec
 	var rng := RandomNumberGenerator.new()
 	rng.seed = 1
 	var saved_objects: Array = []
-	for o: Dictionary in TerrainPrefabs.decoration_for("wald_9x9", Vector2i(2, 2), rng, 0, false):
+	var derived: Array = TerrainPrefabs.decoration_for("wald_9x9", Vector2i(2, 2), rng, 0, false)
+	for i in range(derived.size()):
+		if i == 1:
+			continue
+		var o: Dictionary = derived[i]
+		var offset: Vector2 = o["offset"] + (Vector2(0.03, 0.03) if i == 2 else Vector2.ZERO)
 		saved_objects.append({"object_key": str(o["object_key"]), "cell_x": o["cell"].x, "cell_y": o["cell"].y,
-			"offset_x": o["offset"].x, "offset_y": o["offset"].y, "object_type": str(o["object_type"]), "angle_deg": 0.0})
+			"offset_x": offset.x, "offset_y": offset.y, "object_type": str(o["object_type"]), "angle_deg": 0.0})
 	saved_objects.append({"object_key": "mine", "cell_x": 10, "cell_y": 10, "offset_x": 0.5, "offset_y": 0.5,
 		"object_type": "mine", "angle_deg": 0.0})
 	var table := {"size_feet": [6, 4], "grid_rotation": 0.0, "deployment_type": 0, "grid_cells": {},
