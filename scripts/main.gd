@@ -12936,6 +12936,8 @@ func _solo_target_refusal(attacker: GameUnit, target: GameUnit, v: Dictionary) -
 			whys[str((g as Dictionary).get("why", ""))] = true
 		if whys.size() == 1:
 			var why := str(whys.keys()[0])
+			if why.begins_with("Cumbersome: "):
+				return why
 			if why == "out of range":
 				var near: Dictionary = guns[0]
 				for g in guns:
@@ -12973,6 +12975,8 @@ func _solo_target_refusal(attacker: GameUnit, target: GameUnit, v: Dictionary) -
 		var clause := func(g: Dictionary) -> String:
 			var w := str(g.get("weapon", ""))
 			var why := str(g.get("why", ""))
+			if why.begins_with("Cumbersome: "):
+				return why
 			if why == "out of range":
 				var details: Array = []
 				if g.get("distance_in") != null and g.get("range_in") != null:
@@ -12991,8 +12995,13 @@ func _solo_target_refusal(attacker: GameUnit, target: GameUnit, v: Dictionary) -
 			if why == "outside the front arc": return "%s is outside the front arc" % w
 			return "%s is not fired (%s)" % [w, why]
 		var parts: Array = []
+		var cumber_why := ""
 		for row in rows:
-			parts.append(clause.call(row[2]))
+			var text: String = clause.call(row[2])
+			if text.begins_with("Cumbersome: "):
+				if text == cumber_why: continue
+				cumber_why = text
+			parts.append(text)
 		return "no weapon can fire: " + "; ".join(PackedStringArray(parts))
 	var dist := CoreActivation.melee_gap_in(attacker, target)
 	if dist == INF:
