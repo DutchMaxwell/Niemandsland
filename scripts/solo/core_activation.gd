@@ -1522,7 +1522,8 @@ static var push_pick: Dictionary = {}
 static func pick_push_spot(main, target: GameUnit, range_in := 2.0, label := "Push", whole := false) -> String:
 	if target == null:
 		return "skip"
-	push_pick = {"target": target, "out": [], "rings": [], "whole": whole}
+	var mine := {"target": target, "out": [], "rings": [], "whole": whole}
+	push_pick = mine
 	for m in target.get_alive_models_with_attached() if whole else target.get_alive_models():
 		var ring: MeshInstance3D = main._solo_spawn_picked_ring((m as ModelInstance).node.global_position)
 		var r := SoloController.model_base_radius_m(m) + range_in * 0.0254
@@ -1530,13 +1531,16 @@ static func pick_push_spot(main, target: GameUnit, range_in := 2.0, label := "Pu
 		(ring.mesh as TorusMesh).outer_radius = r + 0.003
 		(push_pick["rings"] as Array).append(ring)
 	main._log_rule_event(BattleLog.Category.MOVEMENT, "%s: drag one of %s's models up to %.0f in - Esc skips" % [label, target.get_name(), range_in])
-	var out: Array = push_pick["out"]
-	while out.is_empty() and is_instance_valid(main) and main.is_inside_tree() and not push_pick.is_empty():
+	var out: Array = mine["out"]
+	var owner_key: String = main._bind_owner_cancel(func() -> void: (mine["out"] as Array).append("skip"))
+	while out.is_empty() and is_instance_valid(main) and main.is_inside_tree() and is_same(push_pick, mine):
 		await PromptCard.next_frame(main)
-	for ring in push_pick.get("rings", []):
+	main._solo_owner_cancel.erase(owner_key)
+	for ring in mine.get("rings", []):
 		if is_instance_valid(ring):
 			(ring as Node).queue_free()
-	push_pick = {}
+	if is_same(push_pick, mine):
+		push_pick = {}
 	if not out.is_empty():
 		main.answer_stands()
 	return str(out[0]) if not out.is_empty() else "skip"
@@ -2407,14 +2411,18 @@ static func sweep_cast_show(main) -> void:
 		main._solo_clear_announce(cur.get("announce", []))
 		main._solo_hide_toast_gen(int(cur.get("toast", 0)))
 	main._solo_stage_abort()
+	if not cur.is_empty() and int(cur.get("seal", 0)) > 0:
+		main._vfx_emit({"k": "seal_end", "sid": int(cur["seal"]), "o": int(SpellSeal.Outcome.CANCEL), "tg": [], "dmg": false})
 
 
 ## True when `cast` is over: the host is gone (`ended`), or its session is no longer `cast.began`. Says the one line (when
 ## `spell_name` names a closed session's wait) and emits `human_cast_resolved` once. Every wait of the cast asks it.
 static func cast_ended(main, unit: GameUnit, cast: Dictionary, spell_name := "") -> bool:
-	if unit == null: return true
-	if cast.is_empty(): return false
-	var closed := not is_same(cast.get("began"), _sessions.get(unit.unit_id))
+	if unit == null:
+		return true
+	if cast.is_empty():
+		return false
+	var closed := not cast.has("began") or not is_same(cast.get("began"), _sessions.get(unit.unit_id))
 	if not bool(cast.get("ended", false)) and not closed:
 		return false
 	cast["ended"] = true
@@ -2433,7 +2441,8 @@ static func cast_ended(main, unit: GameUnit, cast: Dictionary, spell_name := "")
 ## True when the human cast of `cx` has ended (the host is gone, or an earlier wait closed it): nothing more of it is asked,
 ## thrown or landed. Asked before every throw and after every reply of the cast.
 static func _human_cast_ended(main, unit: GameUnit, cx: Dictionary) -> bool:
-	if cx.is_empty() or not bool(cx.get("human", false)): return false
+	if cx.is_empty() or not bool(cx.get("human", false)):
+		return false
 	var cast: Variant = cx.get("human_cast")
 	if not (cast is Dictionary) or (cast as Dictionary).is_empty():
 		return false
@@ -2462,6 +2471,8 @@ static func abandon_cast(main) -> bool:
 	main._table_generation += 1
 	end_cast_token()
 	sweep_cast_show(main)
+	if not push_pick.is_empty():
+		skip_push_pick()   # the cast's own push-spot wait answers skip; its rings leave with the waiter
 	if caster == null: return true
 	if not cast.is_empty():
 		cast["ended"] = true
@@ -5627,17 +5638,19 @@ static func drag_models(gu: GameUnit) -> Array[ModelInstance]:
 ## GF v3.6.1 p.2, Caster: cast before attacking. The cast owns this session from the
 ## boost choice through the roll and effect, until human_cast replaces its board handle.
 static func set_cast_pending(unit: GameUnit, pending: bool, cast: Dictionary = {}) -> Dictionary:
-	if not _sessions.has(unit.unit_id):
-		return {}
-	if pending:
+	if pending and _sessions.has(unit.unit_id):
 		_cast_flag_seq += 1
 		var made := {"token": _cast_flag_seq, "began": _sessions[unit.unit_id], "ended": false, "said": false, "resolved": false}
 		_cut_said.erase(unit.get_instance_id())   # a line about an earlier cut does not keep this cast's own line quiet
 		_sessions[unit.unit_id]["casting"] = made
 		return made
+	cast.erase("began")
+	if not _sessions.has(unit.unit_id):
+		return {}
 	if not cast.is_empty() and not is_same(_sessions[unit.unit_id].get("casting"), cast):
 		return {}   # the flag now belongs to a newer cast of the same unit id: leave it
-	_sessions[unit.unit_id]["casting"] = {}
+	if _sessions[unit.unit_id].get("casting", false) is Dictionary: _sessions[unit.unit_id]["casting"].erase("began")
+	_sessions[unit.unit_id].erase("casting")
 	return cast
 
 
@@ -5693,6 +5706,8 @@ static func close_session(main, unit_id: String, over := true) -> void:
 	if not _sessions[unit_id].get("start_trays", []).is_empty() and main != null and main.undo_manager != null:
 		main.undo_manager.expire_move_takebacks(unit_id)
 	_free_fall_ring(_sessions[unit_id])
+	if _sessions[unit_id].get("casting", false) is Dictionary: _sessions[unit_id]["casting"].erase("began")
+	_sessions[unit_id].erase("casting")
 	_sessions.erase(unit_id)
 	_ending.erase(unit_id)
 	end_cast_token()
@@ -9995,9 +10010,10 @@ static func _step_effect(main, unit: GameUnit, is_dangerous: bool, core_opts: Di
 	var start_models: Array = _start_models(main) if session.is_empty() \
 		else (session["start_models"] as Array).filter(func(e: Dictionary) -> bool: return (e["model"] as ModelInstance).is_alive)   # its board holds the start
 	var landed := {}; var supplied: Array = []; var choice := ""; var printed := 0; var r: Dictionary = {}; var table_no := _tables
+	var cast_left: Variant = session.get("casting", {})
 	for _step in 10:
 		if _tables != table_no:
-			_say_cut(main, unit, session.get("casting", {}))
+			_say_cut(main, unit, cast_left)
 			if session.is_empty(): core.release(h)
 			return {}
 		r = core.step_dangerous(h, unit.unit_id, core_opts, supplied, choice) if is_dangerous else core.step_wound_morale(h, unit.unit_id, core_opts, supplied)
