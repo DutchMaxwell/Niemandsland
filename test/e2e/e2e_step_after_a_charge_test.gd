@@ -512,3 +512,80 @@ func test_the_owners_table_names_the_same_members() -> void:
 	_all_went(before, 0.0, "the whole unit in the hand at the owner's table")
 	_key(KEY_ESCAPE)
 	await _t.runner.simulate_frames(6)
+
+
+## Where every model of the joined unit was last told to the other table, by network id (inches).
+func _told_spots() -> Dictionary:
+	var told := {}
+	for frame: Dictionary in _t.net.wire:
+		if frame.p is Dictionary and frame.p.get("m") == "move_objects_batch_networked":
+			var batch: Array = frame.p.a[0]
+			for i in range(0, batch.size() - 3, 4):
+				told[int(batch[i])] = Vector2(float(batch[i + 1]), float(batch[i + 3])) / INCH
+	return told
+
+
+## Who stays put stands where he stood: `stayer` is back on the spots `stood` at both tables.
+func _stayed(stayer: GameUnit, stood: Array) -> void:
+	var told := _told_spots()
+	for i in stood.size():
+		var m := stayer.get_alive_models()[i] as ModelInstance
+		assert_float((_places(stayer)[i] as Vector2).distance_to(stood[i])).override_failure_message(_said()).is_equal_approx(0.0, 0.001)
+		var id := int(m.node.get_meta("network_id"))
+		assert_float((told.get(id, Vector2.INF) as Vector2).distance_to(stood[i])).override_failure_message(
+			"the other table: %s" % _said()).is_equal_approx(0.0, 0.001)
+
+
+## The one who may step is dragged alone to 0.9" from where he stood, and confirms. The first answer stands.
+func _steps_and_confirms(who: GameUnit, stood: Array) -> void:
+	var to: Vector2 = (stood[0] as Vector2) + Vector2(-0.9, 0.0)
+	var from: Vector2 = _places(who)[0]
+	await _t.walk(_runner, to.x - from.x, to.y - from.y, int(_t.main.object_manager._movement_cap), who.get_alive_models())
+	assert_int(_t.count("Drag them on their own")).override_failure_message(_said()).is_equal(0)
+	_key(KEY_ENTER)
+	await _over("O")
+	assert_float((_places(who)[0] as Vector2).distance_to(to)).override_failure_message(_said()).is_equal_approx(0.0, 0.05)
+	assert_int(_t.count("it may step 0.0")).override_failure_message(_said()).is_equal(0)
+
+
+## A turn of the whole group (Shift+R) shifts the figures that stay. It neither refuses the other's own drag nor the answer.
+func test_a_turned_group_does_not_move_who_stays() -> void:
+	var t := await _one_part_has_the_step("O", true)
+	var who: GameUnit = t[0]
+	var other: GameUnit = t[1]
+	await _charge()
+	await _until("the step is not asked", func() -> bool: return CoreActivation.replacing(_runner) and not _step_card().is_empty())
+	var stood := _places(other)
+	var mine := _places(who)
+	_t.main.object_manager._deselect_all()
+	for u: GameUnit in [who, other]:
+		for m: ModelInstance in u.get_alive_models():
+			_t.main.object_manager._add_to_selection(m.node)
+	_t.runner.simulate_key_press(KEY_SHIFT)
+	_t.runner.simulate_key_press(KEY_R)
+	await _t.runner.simulate_frames(3)
+	E2EBoot.motion_canvas(_t.main.get_viewport(), Vector2(900, 300))
+	await get_tree().create_timer(0.2).timeout
+	_t.runner.simulate_key_release(KEY_R)
+	_t.runner.simulate_key_release(KEY_SHIFT)
+	_t.runner._last_input_event = null   # the runner gives every later key the Shift of the last one
+	await _t.runner.simulate_frames(5)
+	var shifted := range(stood.size()).map(func(i: int) -> float: return (_places(other)[i] as Vector2).distance_to(stood[i]))
+	assert_float(shifted.max()).override_failure_message("fixture: Shift+R shifted nobody").is_greater(0.2)
+	await _steps_and_confirms(who, mine)
+	_stayed(other, stood)
+
+
+## A figure that stays and was nudged a little over 0.1" goes back by itself when the step is confirmed.
+func test_a_nudged_stayer_goes_back_at_the_confirm(hero_has_it: bool, test_parameters := [[true], [false]]) -> void:
+	var t := await _one_part_has_the_step("O", hero_has_it)
+	var who: GameUnit = t[0]
+	var other: GameUnit = t[1]
+	await _charge()
+	await _until("the step is not asked", func() -> bool: return CoreActivation.replacing(_runner) and not _step_card().is_empty())
+	var stood := _places(other)
+	var mine := _places(who)
+	var nudged := (other.get_alive_models()[0] as ModelInstance).node
+	nudged.global_position.x -= 0.1005 * INCH
+	await _steps_and_confirms(who, mine)
+	_stayed(other, stood)
