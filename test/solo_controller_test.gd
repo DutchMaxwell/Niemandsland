@@ -3179,7 +3179,7 @@ func test_teleport_only_scores_a_clear_landing_once() -> void:
 				reads.append(at)
 				return TerrainRules.TerrainType.FOREST
 			return TerrainRules.TerrainType.NONE
-		var decision := ctl.teleport_decision(mover, false)
+		var decision := ctl.teleport_decision(mover, AiDecision.Action.ADVANCE)
 		var clear: bool = obstacle in ["clear", "aircraft"]
 		assert_bool(decision.used).override_failure_message(obstacle).is_equal(clear)
 		assert_bool(decision.has("space")).is_equal(clear)

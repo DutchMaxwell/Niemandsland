@@ -166,6 +166,20 @@ func test_the_bearers_start_rolls_are_recorded_all_or_not_at_all(room: int, rows
 	assert_int(_dump_lines().size()).is_equal(2 + rows)   # header + act + the rolls
 
 
+## The members set down by Teleport or Ethereal go in all or not at all, for the same reason.
+func test_the_placed_members_are_recorded_all_or_not_at_all(room: int, keys: Array, test_parameters := [[2, ["A", "H"]], [1, []]]) -> void:
+	AiActRecorder.active()
+	AiActRecorder._header_written = true
+	var limit := AiActRecorder._max
+	AiActRecorder._max = AiActRecorder._count + room
+	AiActRecorder.placed_members(7, ["A", "H"])
+	AiActRecorder._max = limit
+	var rows := _dump_lines().map(func(l: String) -> Dictionary: return JSON.parse_string(l))
+	assert_array(rows.map(func(r: Dictionary) -> String: return r.unit)).is_equal(keys)
+	for r: Dictionary in rows:
+		assert_array([r.kind, int(r.act), r.tag]).is_equal(["traced", 7, "placed"])
+
+
 ## No-op under the same guards as auto(): unset seam, cap hit, or no header yet.
 func test_traced_no_ops_before_the_header_exists() -> void:
 	AiActRecorder.traced(1, "bounding_d3", [2], 1, 3.0)

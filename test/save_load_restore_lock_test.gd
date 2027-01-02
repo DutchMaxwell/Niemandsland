@@ -141,3 +141,84 @@ func test_the_end_is_said_once_after_the_last_load() -> void:
 	assert_array(_load_results.slice(1)).is_equal([OK, OK])
 	assert_array(ended).is_equal([2])   # said by the last one just before it returns
 	assert_int(_sm.loads).is_equal(0)
+
+
+## The table of a host who may lose the role.
+class Role extends Node:
+	var guest := false
+	var goes := true
+	func follows_a_host() -> bool:
+		return guest
+	func is_multiplayer_active() -> bool:
+		return false
+
+
+func _await_loads(count: int) -> void:
+	for _i in 240:
+		if _load_results.size() == count:
+			break
+		await get_tree().process_frame
+	await get_tree().process_frame
+
+
+## The handlers of load_completed put back what their file brought: they find this file's table, and the next load starts after them.
+func test_a_waiting_load_starts_after_the_first_one_was_heard() -> void:
+	var heard: Array = []
+	_sm.load_completed.connect(func(_count: int) -> void: heard.append(_selectables()))
+	_start_load(SAVE_PATH)
+	await get_tree().process_frame
+	_start_load(SAVE_PATH)
+	await _await_loads(2)
+	assert_array(_load_results).is_equal([OK, OK])
+	assert_array(heard).override_failure_message("models on the table at each load_completed: %s" % [heard]).is_equal([MODELS, MODELS])
+
+
+func _takes_the_table(_count: int, got: Array) -> void:
+	var generation: int = await _sm.begin_restore()
+	got.append(_sm.is_restore_in_flight())
+	_sm.end_restore(generation)
+
+
+## A handler of load_completed that itself waits for the table gets it, also while another file waits.
+func test_a_handler_that_waits_for_the_table_gets_it(files: int, test_parameters := [[1], [2]]) -> void:
+	var got: Array = []
+	_sm.load_completed.connect(_takes_the_table.bind(got))
+	for file in files:
+		_start_load(SAVE_PATH)
+	await _await_loads(files)
+	assert_int(_load_results.size()).override_failure_message("a load never finished").is_equal(files)
+	assert_int(got.size()).override_failure_message("a handler still waits").is_equal(files)
+	assert_bool(_sm.is_restore_in_flight()).is_false()
+
+
+func _sets(_heard: Variant, role: Role, guest: bool) -> void:
+	role.guest = guest
+
+
+func _the_role_goes_once(role: Role) -> void:
+	if role.goes:
+		role.goes = false
+		await get_tree().process_frame
+		role.guest = true
+
+
+## A load that breaks off, the first one or the one that waited, leaves nothing locked for those behind it.
+func test_a_load_that_breaks_off_lets_the_next_one_in(first: bool, test_parameters := [[true], [false]]) -> void:
+	var role: Role = auto_free(Role.new())
+	_sm.network_manager = role
+	if first:   # it stops while it holds the lock
+		_sm.load_failed.connect(_sets.bind(role, false))
+		_sm.before_table_replaced = _the_role_goes_once.bind(role)
+	else:   # the role is lost when the first one is done
+		_sm.load_completed.connect(_sets.bind(role, true))
+	_start_load(SAVE_PATH)
+	_start_load(SAVE_PATH)
+	assert_int(_sm.loads).is_equal(2)
+	await _await_loads(2)
+	assert_array(_load_results).contains_exactly_in_any_order([OK, ERR_UNAUTHORIZED])   # the first one returns after it has let the next one in
+	assert_bool(_sm.is_restore_in_flight()).is_false()
+	role.guest = false
+	_start_load(SAVE_PATH)
+	await _await_loads(3)
+	assert_int(_load_results.size()).override_failure_message("the next load never got the table").is_equal(3)
+	assert_int(_load_results[2]).is_equal(OK)
