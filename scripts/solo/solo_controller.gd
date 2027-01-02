@@ -4188,6 +4188,7 @@ func _core_plan(state: Dictionary, me: int) -> Dictionary:
 		core_join_units(_core_node, state)
 	var plain: Dictionary = BattleSim.state_to_plain(state, false)
 	CoreActivation.fill_casters_in_plain(_core_node, plain, state)   # the Caster Group caster the card shows, no stored default
+	AiActRecorder.note_casters(plain)   # the recorded act carries the caster the core uses, also when nobody chose
 	AiActRecorder._stamp_gate_reads(state, plain)   # M2-0d per-unit charge-gate reads
 	plain["second_wind"] = CoreActivation.second_wind_plain(state, self)
 	var statics := {"opener_seat": AiPlanner.opener_seat,
@@ -4772,11 +4773,14 @@ func caster_conduit(unit: GameUnit) -> Dictionary:
 	var sources: Array[Dictionary] = []
 	var pid := int(unit.unit_properties.get("player_id", 0))
 	var own: GameUnit = unit.get_attached_to() if unit.is_attached() else unit
+	var caster_at: GameUnit = _caster_group_bearer_view(unit)
+	if caster_at == null:
+		caster_at = unit
 	for cu: GameUnit in _side_units(pid):
 		for rule: Dictionary in RulesRegistry.unit_rules_of_primitive(cu, "Spell Conduit"):
 			sources.append({"rule": rule, "unit": cu})
 			rows.append({"caster": cu == unit, "alive": cu.get_alive_count(), "reserve": off_field(cu),
-				"gap_in": CoreActivation.melee_gap_in(AuraPicks.origin(cu, "Spell Conduit"), unit), "shaken": cu.is_shaken, "params": rule.get("params", {}),
+				"gap_in": CoreActivation.melee_gap_in(AuraPicks.origin(cu, "Spell Conduit"), caster_at), "shaken": cu.is_shaken, "params": rule.get("params", {}),
 				"same": (cu.get_attached_to() if cu.is_attached() else cu) == own})
 	var answer: Dictionary = CoreActivation.rules_core().table_conduit(rows, AiActRecorder.rules_epoch)
 	var shaken := Array(answer.shaken).map(func(i: int): return sources[i])
@@ -5333,7 +5337,10 @@ func _aura_casters_now(slot: int, caster_unit: GameUnit, exclude: GameUnit, pric
 	if is_passenger(caster_unit):
 		return []
 	var aura_in := float(RulesRegistry.unit_param(caster_unit, "Caster", "aura_in", AiEv.core.spell_defaults()["aura_in"]))
-	var from := unit_centre(caster_unit)
+	var caster_at: GameUnit = _caster_group_bearer_view(caster_unit)
+	if caster_at == null:
+		caster_at = caster_unit
+	var from := unit_centre(caster_at)
 	# A Shaken battery cannot lend. The core distinguishes it from a real caster's own tokens.
 	var blocked := {}
 	for e in CoreActivation.shaken_spell_lenders(self, slot):
@@ -5355,11 +5362,16 @@ func _aura_casters_now(slot: int, caster_unit: GameUnit, exclude: GameUnit, pric
 			var id := member.get_instance_id()
 			var at: GameUnit = member if member.models.size() > 0 else host
 			var battery := AuraPicks.origin(at, "Spell Accumulator") if is_battery else at
+			var partner_at: GameUnit = at
+			if member.is_caster():
+				var at_bearer: GameUnit = _caster_group_bearer_view(at)
+				if at_bearer != null:
+					partner_at = at_bearer
 			rows.append({"host": host, "unit": member, "id": id,
 				"tokens": int(priced.get(id, member.casts_current)) if owned else 0,
-				"d": MoveIntent.distance_inches(from, unit_centre(at)), "same": host == caster_unit, "at": at, "source": battery,
+				"d": MoveIntent.distance_inches(from, unit_centre(partner_at)), "same": host == caster_unit, "at": partner_at, "source": battery,
 				"of": (member.get_attached_to() if member.is_attached() else member).get_instance_id(),
-				"gap": CoreActivation.own_base_gap_in(caster_unit, at if member.is_caster() else battery),
+				"gap": CoreActivation.own_base_gap_in(caster_at, partner_at if member.is_caster() else battery),
 				"host_live": host_live, "held": held, "live": member.get_alive_count() > 0,
 				"caster": member.is_caster(), "battery": is_battery and (member.pool == null or member.is_caster()), "blocked": blocked.has(id)})
 			if member.pool != null:
@@ -5370,10 +5382,15 @@ func _aura_casters_now(slot: int, caster_unit: GameUnit, exclude: GameUnit, pric
 		if row.battery:
 			row.near = PackedFloat64Array(rows.map(func(o: Dictionary) -> float:
 				return CoreActivation.own_base_gap_in(row.source, o.at) if o.caster else INF))
-	var visible := func(i: int) -> bool: return _has_los(caster_unit, rows[i].host)
+	var visible := func(i: int) -> bool: return _has_los(caster_at, rows[i].host)
 	var indices: PackedInt64Array = AiEv.core.spell_lenders(rows,
 		exclude.get_instance_id() if exclude != null else 0, aura_in, AiActRecorder.rules_epoch, visible)
 	return Array(indices).map(func(i: int): return {"unit": rows[i].unit, "tokens": rows[i].tokens, "d": rows[i].d})
+
+
+## The Caster Group's chosen caster alone as a unit view (spell range and reach), or null when none is named.
+func _caster_group_bearer_view(u: GameUnit) -> GameUnit:
+	return CasterGroupPick.bearer_view(u)
 
 
 ## Sum of the ranked targets' EVs (multi-target spells add up — each picked unit takes the effect).

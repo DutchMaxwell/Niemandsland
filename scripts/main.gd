@@ -12634,7 +12634,7 @@ func _solo_split_abort() -> void:
 ## (the group is walked in reverse tree order and Main is the scene root), so without it ObjectManager
 ## would open a selection/box-select on the very click main is waiting for.
 func solo_owns_mouse() -> bool:
-	return not _solo_target_mode.is_empty() or not _solo_model_pick.is_empty()
+	return not _solo_target_mode.is_empty() or not _solo_model_pick.is_empty() or CasterGroupPick.open_on(self)
 
 
 ## Solo P8 targeting owns the MOUSE while active. This hook must receive MOUSE events, which
@@ -12645,6 +12645,11 @@ func solo_owns_mouse() -> bool:
 ## check needed (that heuristic, _solo_over_blocking_ui, is deleted).
 ## Keys (ESC) keep flowing through _unhandled_key_input; here only the mouse, and last of all an Esc nobody took.
 func _unhandled_input(event: InputEvent) -> void:
+	# A Caster Group caster pick owns the mouse and Esc until Set caster or Cancel.
+	if CasterGroupPick.open_on(self):
+		if CasterGroupPick.input(self, event):
+			get_viewport().set_input_as_handled()
+		return
 	# B5: an active Takedown model pick owns the mouse first — one click chooses the sniped model.
 	if not _solo_model_pick.is_empty():
 		if _solo_model_pick_input(event):
@@ -15358,7 +15363,7 @@ func _apply_version_to_info_label() -> void:
 
 
 func _process(delta: float) -> void:
-	if CasterGroupPick.picking != null: CasterGroupPick.recheck(self)
+	if CasterGroupPick.open_on(self): CasterGroupPick.recheck(self)
 	if not _block_guide.is_empty() and (Time.get_ticks_msec() >= _block_guide.until_ms
 			or _block_guide.unit.get_alive_count() == 0):
 		_clear_block_preview()
