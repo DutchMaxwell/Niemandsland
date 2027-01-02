@@ -538,13 +538,16 @@ func restore_state(state: Dictionary) -> Error:
 ## Load game state from file. The clear-and-rebuild runs under the restore lock like every other restore path, so
 ## the periodic autosave never snapshots a half-rebuilt table. _load_game releases the lock before load_completed;
 ## when it stops on a runtime error mid-restore this wrapper releases it instead, because a stranded lock would
-## keep every later restore (and the autosave) waiting for good.
+## keep every later restore (and the autosave) waiting for good. Here, in one place for every way a load ends, whoever
+## waits for the table is let in: after load_completed, whose handlers put back what this file brought.
 func load_game(path: String, prepare_models: Callable = Callable()) -> Error:
 	loads += 1
 	var held: Array = []   # the lock generation while _load_game holds it
 	var err: Error = await _load_game(path, held, prepare_models)
 	if not held.is_empty():
 		end_restore(held.pop_back())
+	_putting_back = false
+	_restore_unlocked.emit()
 	loads -= 1
 	if loads == 0:
 		load_ended.emit()
@@ -691,6 +694,7 @@ func _load_game(path: String, held: Array, prepare_models: Callable) -> Error:
 
 	# Restore token/marker visualizations for all loaded game units
 	_restore_markers_after_load()
+	_putting_back = true
 	end_restore(held.pop_back())   # before load_completed: its handlers (the host's re-sync) may save or restore
 
 	print("Game loaded from: %s (%d objects, %d game units)" % [path, loaded_count, game_units_loaded])
@@ -1175,6 +1179,7 @@ var _loaded_game_units: Dictionary = {}  # unit_id -> GameUnit
 signal _restore_unlocked
 var _restore_in_flight: bool = false
 var _restore_generation: int = 0   # bumped by reset_restore_lock; an older holder is superseded
+var _putting_back := false   # the lock is free, but load_completed is still being heard: the next restore waits for its end
 
 enum Restore { TABLE, IMPORT, RECEIVE }
 var _restore_kind := Restore.TABLE
@@ -1191,7 +1196,7 @@ func building_army() -> bool:
 ## Returns the lock GENERATION the caller now holds (see restore_superseded).
 func begin_restore(kind := Restore.TABLE) -> int:
 	var connection := _restore_generation
-	while _restore_in_flight:
+	while _restore_in_flight or _putting_back:
 		await _restore_unlocked
 		if kind == Restore.RECEIVE and connection != _restore_generation:
 			return connection   # a stale receive cannot claim the new connection

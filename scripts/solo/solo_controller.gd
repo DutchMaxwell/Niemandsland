@@ -8278,9 +8278,6 @@ var last_hit_and_run_note: String = ""
 const TELEPORT_EV_MARGIN := 0.5   # the fixed "may" margin: take the reposition only when the
 #                                   best scored landing beats staying by at least this much
 
-static func teleport_cap_in(rule: String, rush: bool) -> float:
-	return CoreActivation.rules_core().teleport_cap_in(rule, rush)
-
 ## PURE: the fixed probe set (design §3) around the post-move centre, every probe clamped to the
 ## cap circle: toward the nearest objective, away from the nearest threat, and (into cover) the
 ## first cap-circle bearing whose terrain gives cover. Probe 0 is "stay" — the margin scores
@@ -8300,31 +8297,29 @@ static func teleport_candidates(from: Vector2, cap_m: float, objective: Vector2,
 				break
 	return out
 
-## Live clearance geometry for `Input::TeleportSpace` around `unit`'s current centre.
-func teleport_space_for(unit: GameUnit) -> Dictionary:
-	var centre := unit_centre(unit)
-	return {"t": "teleport_space", "from": Vector2(centre.x, centre.z),
-		"radius": _deploy_footprint_radius(unit), "walls": _rest_walls().duplicate(true),
-		"discs": _spacing_zones_world(unit, null)}
+## Live clearance geometry for `Input::TeleportSpace` around the middle of who goes in an activation of `mode`.
+func teleport_space_for(unit: GameUnit, mode := AiDecision.Action.HOLD) -> Dictionary:
+	var goes: Array = TeleportLanding.party(unit, mode).goes
+	return TeleportLanding.space(self, unit, goes, unit if goes.is_empty() else goes[0])
 
 
 ## The policy probe (design §3, decisions 1-3): EV-score the candidate set with the SAME
 ## move-EV terms the position solver ranks by (AiPosition._evaluate — shot EV, cover, exposure,
 ## objective pull) and take the best only when it beats STAYING by TELEPORT_EV_MARGIN.
 ## Refusals are NAMED (rules-must-log). Returns {rule, used, why} (+ "to": Vector2 metres).
-func teleport_decision(unit: GameUnit, rush: bool) -> Dictionary:
-	var rule := CoreActivation.teleport_rule_name(unit)
+func teleport_decision(unit: GameUnit, mode: int) -> Dictionary:
+	var who_goes := TeleportLanding.party(unit, mode)
+	var rule: String = who_goes.rule
 	if rule.is_empty():
 		return {"rule": "", "used": false, "why": "no Teleport/Ethereal name on the unit"}
-	if bool(unit.unit_properties.get("teleport_used_this_activation", false)):
+	if who_goes.spent:
 		return {"rule": rule, "used": false, "why": "latch set — once per activation"}
-	var cap_in := teleport_cap_in(rule, rush)
+	var cap_in: float = who_goes.cap_in
 	var cap_m := cap_in * INCHES_TO_METERS
-	var centre := unit_centre(unit)
-	var from := Vector2(centre.x, centre.z)
+	var centre := unit_centre(unit if who_goes.goes.is_empty() else who_goes.goes[0])
+	var space := teleport_space_for(unit, mode)
+	var from: Vector2 = space.from
 	var yy := centre.y
-	var own_r := _deploy_footprint_radius(unit)
-	var discs := _spacing_zones_world(unit, null)
 	var cover_at := func(pt: Vector2) -> bool:
 		return terrain_type_at.is_valid() \
 			and TerrainRules.gives_cover(int(terrain_type_at.call(Vector3(pt.x, yy, pt.y))))
@@ -8349,10 +8344,13 @@ func teleport_decision(unit: GameUnit, rush: bool) -> Dictionary:
 	var stay: Dictionary = ev_at.call(from)
 	var best_score := float(stay["ev"]) + float(stay["loc"]) + TELEPORT_EV_MARGIN
 	var best := {}
-	var points := PackedVector2Array(teleport_candidates(from, cap_m, obj2, obj2 != Vector2.INF,
-			thr, thr != Vector2.INF, cover_at))
-	var walls := _rest_walls()
-	var clear: Array = CoreActivation.rules_core().rest_spots_legal(points, yy, own_r, walls, discs, _table_half_extents(),
+	# Where somebody stays the unit has to stand together afterwards. At full reach it mostly does not, so shorter steps are asked too.
+	var together := func(pt: Vector2) -> bool: return who_goes.stays.is_empty() or _together_after(unit, who_goes.goes, pt - from)
+	var points := PackedVector2Array()
+	for part: float in ([1.0] if who_goes.stays.is_empty() else [1.0, 0.75, 0.5, 0.25]):
+		points.append_array(PackedVector2Array(teleport_candidates(from, cap_m * part, obj2, obj2 != Vector2.INF,
+			thr, thr != Vector2.INF, func(pt: Vector2) -> bool: return cover_at.call(pt) and together.call(pt))))
+	var clear: Array = CoreActivation.rules_core().rest_spots_legal(points, yy, space.radius, space.walls, space.discs, _table_half_extents(),
 		terrain_type_at)
 	for i in points.size():
 		var pt := points[i]
@@ -8361,13 +8359,20 @@ func teleport_decision(unit: GameUnit, rush: bool) -> Dictionary:
 		if i >= clear.size() or not clear[i]:
 			continue
 		var e: Dictionary = ev_at.call(pt)
-		if float(e["ev"]) + float(e["loc"]) > best_score:
+		if float(e["ev"]) + float(e["loc"]) > best_score and together.call(pt):
 			best_score = float(e["ev"]) + float(e["loc"])
 			best = e
 	if best.is_empty():
 		return {"rule": rule, "used": false, "why": "no legal landing beats staying by the fixed margin"}
-	return {"rule": rule, "used": true, "to": best["pos"], "why": "EV margin met",
-		"space": {"t": "teleport_space", "from": from, "radius": own_r, "walls": walls.duplicate(true), "discs": discs}}
+	return {"rule": rule, "used": true, "to": best["pos"], "why": "EV margin met", "space": space}
+
+
+## Whether `unit` stands together once `goes` are set down `by` (world metres) further.
+func _together_after(unit: GameUnit, goes: Array, by: Vector2) -> bool:
+	var at := {}
+	for m: ModelInstance in TeleportLanding.movers(self, unit, goes):
+		at[m] = m.node.global_position + Vector3(by.x, 0.0, by.y)
+	return CoreActivation.unit_together_at(self, unit, at)
 
 
 # === Ambush variants, wave 1 (army-book rules, GF 3.5.2 / registry-tuned) ======================
