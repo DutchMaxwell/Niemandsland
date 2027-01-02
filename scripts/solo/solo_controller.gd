@@ -1393,6 +1393,8 @@ func _no_shot_reason(unit: GameUnit, base_range: int) -> String:
 		var row := {"reach_in": 0, "gap_in": 0.0}
 		if not destroyed and not reserve and not attached:
 			row = _shot_row(unit, hu, _held_now(unit), from, base_range)
+			if row.has("fires") and not is_finite(row.gap_in):
+				return "no weapon left that can fire"
 			if row.get("shortfall", INF) < best.get("shortfall", INF):
 				best = row
 		rows.append(row.merged({"destroyed": destroyed, "reserve": reserve, "attached": attached}))

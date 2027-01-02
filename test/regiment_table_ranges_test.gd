@@ -301,3 +301,27 @@ func test_coordinate_measures_from_its_joined_giver() -> void:
 		var receiver := _block("Receiver", SoloController.coordinate_range_of(host) * INCH + 0.025, 0)
 		var solo := _solo([host, hero, receiver])
 		assert_bool(solo.coordinate_candidates(host).has(receiver)).is_equal(sign_ < 0)
+
+
+func test_limited_spend_invalidates_the_preview_without_a_move() -> void:
+	var a := _block("Shooter", 0, PI/2)
+	var b := _block("Target", 6 * INCH + 0.025, 0)
+	_gun(a, 12)
+	(a.source_data as OPRApiClient.OPRUnit).weapons[0].special_rules.append("Limited")
+	var solo := _solo([a, b])
+	assert_bool(CoreActivation.preview_fire(solo, a, b, true).fires).is_true()
+	a.unit_properties.limited_used = ["Rifle"]
+	assert_bool(CoreActivation.preview_fire(solo, a, b, true).fires).is_false()
+	assert_bool(_fires(solo, a, b)).is_false()
+
+
+func test_no_weapon_left_wording() -> void:
+	for armed in [false, true]:
+		var a := _block("Shooter", 0, PI/2)
+		var b := _block("Target", 6 * INCH + 0.025, 0)
+		if armed:
+			_gun(a, 12)
+			(a.source_data as OPRApiClient.OPRUnit).weapons[0].special_rules.append("Limited")
+			a.unit_properties.limited_used = ["Rifle"]
+		var solo := _solo([a, b])
+		assert_str(solo._no_shot_reason(a, 12)).is_equal("no weapon left that can fire")
