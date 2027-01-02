@@ -525,15 +525,35 @@ func _told_spots() -> Dictionary:
 	return told
 
 
-## Who stays put stands where he stood: `stayer` is back on the spots `stood` at both tables.
-func _stayed(stayer: GameUnit, stood: Array) -> void:
+## Where every model of `gu` faces (radians).
+func _facings(gu: GameUnit) -> Array:
+	return gu.get_alive_models().map(func(m: ModelInstance) -> float: return m.node.rotation.y)
+
+
+## The facing of every model of the joined unit as last told to the other table, by network id (radians).
+func _told_facings() -> Dictionary:
+	var told := {}
+	for frame: Dictionary in _t.net.wire:
+		if frame.p is Dictionary and frame.p.get("m") == "rotate_objects_batch_networked":
+			var batch: Array = frame.p.a[0]
+			for i in range(0, batch.size() - 1, 2):
+				told[int(batch[i])] = float(batch[i + 1])
+	return told
+
+
+## Who stays put stands where he stood: `stayer` is back on the spots `stood`, facing as `faced`, at both tables.
+func _stayed(stayer: GameUnit, stood: Array, faced: Array) -> void:
 	var told := _told_spots()
+	var turns := _told_facings()
 	for i in stood.size():
 		var m := stayer.get_alive_models()[i] as ModelInstance
 		assert_float((_places(stayer)[i] as Vector2).distance_to(stood[i])).override_failure_message(_said()).is_equal_approx(0.0, 0.001)
 		var id := int(m.node.get_meta("network_id"))
 		assert_float((told.get(id, Vector2.INF) as Vector2).distance_to(stood[i])).override_failure_message(
 			"the other table: %s" % _said()).is_equal_approx(0.0, 0.001)
+		assert_float(absf(angle_difference(m.node.rotation.y, faced[i]))).override_failure_message(_said()).is_equal_approx(0.0, 0.001)
+		assert_float(absf(angle_difference(float(turns.get(id, INF)), faced[i]))).override_failure_message(
+			"the facing told to the other table: %s" % _said()).is_equal_approx(0.0, 0.001)
 
 
 ## The one who may step is dragged alone to 0.9" from where he stood, and confirms. The first answer stands.
@@ -556,6 +576,7 @@ func test_a_turned_group_does_not_move_who_stays() -> void:
 	await _charge()
 	await _until("the step is not asked", func() -> bool: return CoreActivation.replacing(_runner) and not _step_card().is_empty())
 	var stood := _places(other)
+	var faced := _facings(other)
 	var mine := _places(who)
 	_t.main.object_manager._deselect_all()
 	for u: GameUnit in [who, other]:
@@ -572,8 +593,9 @@ func test_a_turned_group_does_not_move_who_stays() -> void:
 	await _t.runner.simulate_frames(5)
 	var shifted := range(stood.size()).map(func(i: int) -> float: return (_places(other)[i] as Vector2).distance_to(stood[i]))
 	assert_float(shifted.max()).override_failure_message("fixture: Shift+R shifted nobody").is_greater(0.2)
+	assert_float(absf(angle_difference(_facings(other)[0], faced[0]))).override_failure_message("fixture: Shift+R turned nobody").is_greater(0.1)
 	await _steps_and_confirms(who, mine)
-	_stayed(other, stood)
+	_stayed(other, stood, faced)
 
 
 ## A figure that stays and was nudged a little over 0.1" goes back by itself when the step is confirmed.
@@ -584,8 +606,9 @@ func test_a_nudged_stayer_goes_back_at_the_confirm(hero_has_it: bool, test_param
 	await _charge()
 	await _until("the step is not asked", func() -> bool: return CoreActivation.replacing(_runner) and not _step_card().is_empty())
 	var stood := _places(other)
+	var faced := _facings(other)
 	var mine := _places(who)
 	var nudged := (other.get_alive_models()[0] as ModelInstance).node
 	nudged.global_position.x -= 0.1005 * INCH
 	await _steps_and_confirms(who, mine)
-	_stayed(other, stood)
+	_stayed(other, stood, faced)
