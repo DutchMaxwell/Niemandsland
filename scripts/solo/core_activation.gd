@@ -391,7 +391,7 @@ const REGIMENT_BASE_RANGE := 273
 ## Shared by the contact and sight snapshots. A joined Hero on the tray turns with it.
 ## Reads at rest already restore the tray's transform. A local preview owns its live turn.
 static func block_base(m: ModelInstance, start_xz := {}) -> Dictionary:
-	if AiActRecorder.rules_epoch < REGIMENT_BASE_RANGE or m.unit == null:
+	if AiActRecorder.rules_epoch < REGIMENT_BASE_RANGE or m.unit == null or RulesRegistry.system_of_unit(m.unit) != "aofr":
 		return {}
 	var tray := m.node.get_parent() as RegimentTray
 	if tray == null:
@@ -409,15 +409,19 @@ static func block_base(m: ModelInstance, start_xz := {}) -> Dictionary:
 
 
 static func block_unit(u: GameUnit) -> bool:
-	if AiActRecorder.rules_epoch >= REGIMENT_BASE_RANGE and u != null:
-		for m in u.get_alive_models_with_attached():
-			if is_instance_valid(m.node) and m.node.get_parent() is RegimentTray:
-				return true
-	return false
+	return AiActRecorder.rules_epoch >= REGIMENT_BASE_RANGE and u != null and RulesRegistry.system_of_unit(u) == "aofr"
 
 
-static func coordinate_distance_in(a: GameUnit, b: GameUnit) -> float:
-	return melee_gap(a, b, not (block_unit(a) or block_unit(b))).gap_in
+static func preview_fire(sc: SoloController, u: GameUnit, target: GameUnit, held: bool) -> Dictionary:
+	if not block_unit(u) or target == null:
+		return {}
+	var core := _reach_board(sc, true)
+	if core != null:
+		var row: Dictionary = core.shot_preview(u.unit_id, target.unit_id, held)
+		if not row.is_empty():
+			return row
+	return {"fires": false, "gap_in": INF, "reach_in": 0, "shortfall": INF}
+
 
 
 ## Living models as [x, y, z, kind (round, oval, block), radius, semi_x, semi_z, yaw] in metres.

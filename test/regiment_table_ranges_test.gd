@@ -19,7 +19,7 @@ func after_test() -> void:
 func _block(id: String, x: float, yaw := PI / 4, depth := 25) -> GameUnit:
 	var u := GameUnit.new()
 	u.unit_id = id
-	u.unit_properties = {"player_id": 1 if id != "Target" else 2, "name": id, "quality": 5, "defense": 4,
+	u.unit_properties = {"player_id": 1 if id != "Target" else 2, "name": id, "game_system":"aofr", "quality": 5, "defense": 4,
 		"special_rules": [], "base_size_round": depth, "base_width_mm": 25, "base_depth_mm": depth}
 	var tray: RegimentTray = auto_free(RegimentTray.new())
 	add_child(tray)
@@ -157,6 +157,10 @@ func _solo(units: Array) -> SoloController:
 	var army: OPRArmyManager = auto_free(OPRArmyManager.new())
 	for u in units:
 		army.game_units[u.unit_id] = u
+		var tray := u.models[0].node.get_parent() as RegimentTray
+		var regiment := Regiment.new(u, tray, 1)
+		tray.set_meta("regiment", regiment)
+		army.regiments[u.unit_id] = regiment
 	var solo: SoloController = auto_free(SoloController.new())
 	add_child(solo)
 	solo.setup(army, null, null, 1, 2)
@@ -167,7 +171,7 @@ func test_a_high_relay_can_coordinate_and_lend_a_spell() -> void:
 	var a := _block("Source", 0.0)
 	var relay := _block("Relay", _corner(6))
 	relay.models[0].node.position.y = 4 * INCH
-	relay.unit_properties.merge({"game_system": "gf", "faction_folder": "blessed_sisters", "special_rules": ["Spell Conduit"]}, true)
+	relay.unit_properties.merge({"faction_folder": "high_elves", "special_rules": ["Spell Conduit"]}, true)
 	var solo := _solo([a, relay])
 	assert_array(solo.coordinate_candidates(a)).contains([relay])
 	assert_bool(solo.caster_conduit(a).has("unit")).is_true()
@@ -178,12 +182,14 @@ func test_a_high_relay_can_coordinate_and_lend_a_spell() -> void:
 
 
 func test_a_visible_distant_model_cannot_supply_a_hidden_near_spell_target() -> void:
-	var a := _block("Source", 0.0, 0.0)
+	var a := _block("Source", 0.0, PI/2)
 	var b := _block("Target", 11.9 * INCH + 0.025, 0.0)
 	var far := _block("Far", 12.1 * INCH + 0.025, 0.0)
 	far.models[0].node.position.z = 0.1
 	b.models.append(far.models[0])
-	var solo := _solo([a, b])
+	_gun(a, 12)
+	var wall := _block("Wall", 0.16, 0, 40)
+	var solo := _solo([a, b, wall])
 	var view: Object = ClassDB.instantiate("NmlSight").with_blockers(
 		PackedFloat64Array([0.16, 0, 0, 0.025, 0, 0]), PackedInt64Array([3]), PackedByteArray([0]))
 	solo.unit_los_checker = func(_s, _t): return true
@@ -195,16 +201,103 @@ func test_a_visible_distant_model_cannot_supply_a_hidden_near_spell_target() -> 
 	ask.range_in = 12
 	ask.needs_los = false
 	assert_array(solo.spell_candidates(a, ask, 1, 2)).contains([b])
+	assert_str(solo._no_shot_reason(a, 12)).contains("none in line of sight")
+	assert_object(solo.best_shoot_target_now(a)).is_null()
+	assert_bool(_fires(solo, a, b)).is_false()
+	wall.models[0].node.position.z = 0.12
+	assert_object(solo.best_shoot_target_now(a)).is_equal(b)
+	assert_bool(_fires(solo, a, b)).is_true()
+
+
+func _join(host: GameUnit, hero: GameUnit) -> void:
+	host.unit_properties.attached_heroes = [hero]
+	hero.unit_properties.attached_to = host
+
+
+func _gun(u: GameUnit, reach: int) -> void:
 	var opr := OPRApiClient.OPRUnit.new()
 	var gun := OPRApiClient.OPRWeapon.new()
 	gun.name = "Rifle"
-	gun.range_value = 12
+	gun.range_value = reach
 	gun.attacks = 2
 	gun.count = 1
 	opr.weapons.append(gun)
-	a.source_type = "opr"
-	a.source_data = opr
-	assert_str(solo._no_shot_reason(a, 12)).contains("none in line of sight")
-	assert_object(solo.best_shoot_target_now(a)).is_null()
-	gun.range_value = 14
-	assert_object(solo.best_shoot_target_now(a)).is_equal(b)
+	u.source_type = "opr"
+	u.source_data = opr
+
+
+func _fires(solo: SoloController, u: GameUnit, t: GameUnit) -> bool:
+	var h := CoreActivation.capture_sc(solo)
+	var core := solo._core_node_ready()
+	var result: Dictionary = core.volley_shots(h, u.unit_id, [{"t":"begin"},
+		{"t":"intent", "kind":AiDecision.Action.HOLD, "shoot":t.unit_id, "no_step":true}], true)
+	core.release(h)
+	assert_bool(result.get("exact", false)).override_failure_message(str(result)).is_true()
+	return CoreActivation.shoot_answer(result).ok
+
+
+func test_lending_uses_the_caster() -> void:
+	for sign_ in [1.0, -1.0]:
+		var host := _block("Host", sign_ * INCH * 0.1, PI/2)
+		var hero := _block("Caster", -sign_ * INCH * 0.1, PI/2)
+		hero.models[0].node.position.x = 0.025
+		_join(host, hero)
+		var helper := _block("Helper", 18 * INCH + 0.025, 0)
+		for u in [hero, helper]:
+			u.unit_properties.special_rules = ["Caster(2)"]
+			u.initialize_caster_points()
+		var solo := _solo([host, hero, helper])
+		var offers := solo._aura_casters(1, host, hero, {}, hero)
+		var lends := offers.any(func(row): return row.unit == helper)
+		assert_bool(lends).is_equal(sign_ < 0)
+
+
+func test_target_changes_its_own_cut() -> void:
+	var a := _block("Source", 0, PI/2)
+	_gun(a, 24)
+	var b := _block("Target", 21 * INCH + 0.025, 0)
+	b.unit_properties.merge({"faction_folder":"deep_sea_elves", "special_rules":["Ranged Shrouding"]}, true)
+	var solo := _solo([a, b])
+	solo.unit_los_checker = func(_s,_t): return true
+	var intent := {"action":AiDecision.Action.HOLD, "shoot":true, "shoot_range_in":24}
+	var result := solo._post_move_fire(intent, a, b, 22.)
+	assert_str(solo._no_shot_reason(a, 20)).contains("weapon reach 20")
+	var shot := _fires(solo, a, b)
+	assert_bool(result.direct).is_equal(shot)
+	assert_bool(shot).is_false()
+
+
+func test_tray_alone_does_not_change_system() -> void:
+	var a := _block("Source", 0)
+	a.unit_properties.game_system = "gf"
+	assert_bool(CoreActivation.block_unit(a)).is_false()
+	assert_bool(CoreActivation.block_base(a.models[0]).is_empty()).is_true()
+
+
+func test_shooter_is_not_the_host() -> void:
+	for sign_ in [1.0, -1.0]:
+		var host := _block("Host", sign_ * INCH * 0.1, PI/2)
+		var hero := _block("Hero", -sign_ * INCH * 0.1, PI/2)
+		hero.models[0].node.position.x = 0.025
+		_join(host, hero)
+		_gun(hero, 12)
+		var target := _block("Target", 12 * INCH + 0.025, 0)
+		var solo := _solo([host, hero, target])
+		var preview := solo.best_shoot_target_now(host) == target
+		if sign_ > 0:
+			assert_str(solo._no_shot_reason(host, 12)).contains("12.1")
+		var shot := _fires(solo, host, target)
+		assert_bool(preview).is_equal(shot)
+		assert_bool(shot).is_equal(sign_ < 0)
+
+
+func test_coordinate_measures_from_its_joined_giver() -> void:
+	for sign_ in [1.0, -1.0]:
+		var host := _block("Host", sign_ * INCH * 0.1, PI/2)
+		var hero := _block("Giver", -sign_ * INCH * 0.1, PI/2)
+		hero.models[0].node.position.x = 0.025
+		hero.unit_properties.merge({"faction_folder": "human_empire", "special_rules": ["Coordinate"]}, true)
+		_join(host, hero)
+		var receiver := _block("Receiver", SoloController.coordinate_range_of(host) * INCH + 0.025, 0)
+		var solo := _solo([host, hero, receiver])
+		assert_bool(solo.coordinate_candidates(host).has(receiver)).is_equal(sign_ < 0)
