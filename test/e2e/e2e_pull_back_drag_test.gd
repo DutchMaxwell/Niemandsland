@@ -520,8 +520,7 @@ func test_the_lone_charger_drags_its_own_way_back_after_the_pile_in(seat: String
 		for b in _t.main.find_children("*", "Button", true, false):
 			if (b as Button).is_visible_in_tree() and (b as Button).text == "Strike back":
 				(b as Button).pressed.emit()
-		if SoloHarness.model_pick_open(_t.main):   # a save failed: the wound needs its model
-			SoloHarness.click_model_pick(_t.main, foe, 0)
+		SoloHarness.wound_pick(_t.main)   # a save failed: the wound needs its model
 		await get_tree().process_frame
 	assert_bool(CoreActivation.replace_pick.is_empty()).override_failure_message("no pull-back asked: %s" % [_t.lines.slice(-8)]).is_false()
 	var band := float(CoreActivation.replace_pick.get("band", 0.0))

@@ -61,8 +61,7 @@ func test_a_refused_pull_back_shows_two_decimals_and_the_excess() -> void:
 		for b in _t.main.find_children("*", "Button", true, false):
 			if (b as Button).is_visible_in_tree() and (b as Button).text == "Strike back":
 				(b as Button).pressed.emit()
-		if SoloHarness.model_pick_open(_t.main):   # a save failed: the wound needs its model
-			SoloHarness.click_model_pick(_t.main, foe, 0)
+		SoloHarness.wound_pick(_t.main)   # a save failed: the wound needs its model
 		await get_tree().process_frame
 	assert_bool(CoreActivation.replace_pick.is_empty()).override_failure_message("no pull-back asked: %s" % [_t.lines.slice(-8)]).is_false()
 	var band := float(CoreActivation.replace_pick.get("band", 0.0))

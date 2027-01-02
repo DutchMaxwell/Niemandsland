@@ -7,6 +7,7 @@ extends GdUnitTestSuite
 const E2EBoot := preload("res://test/e2e/e2e_boot.gd")
 const ReplacedTable := preload("res://test/support/replaced_table_facade.gd")
 const AutosaveRecorder := preload("res://test/support/autosave_recorder.gd")
+const RollLog := preload("res://test/support/roll_log_facade.gd")
 const SAVE := "user://computer_turn.nml"
 const RESUMED := "user://computer_turn_arrivals.nml"
 const OWED := "user://computer_turn_owed.nml"
@@ -379,16 +380,22 @@ func test_a_load_does_not_wait_for_the_players_consolidation() -> void:
 	SoloHarness.instant(_t.main, false)
 	SoloHarness.fast(_t.main)
 	SoloHarness.auto_saves(_t.main)
+	var rolls := [[6, 6, 6, 6, 6, 6, 6, 2], [3, 3, 2, 1, 1, 1, 1], "sixes", "ones"]
+	_t.main.dice_roller_control.roll_started.connect(func() -> void:
+		var tray: DiceTray = _t.main.dice_roller_control
+		if not tray._rolling:
+			return
+		var next: Variant = rolls.pop_front() if not rolls.is_empty() else "sixes"
+		var faces: Array = range(tray.dice_count).map(func(_i: int) -> int: return 1 if next == "ones" else 6) \
+			if next is String else next
+		RollLog.lay.call_deferred(_t.main, faces))
 	assert_bool(await _t.start(mine)).is_true()
 	(func() -> void: await _t.end(mine)).call()
 	var asked := func() -> bool:
 		for card in _t.main.find_children("*", "PromptCard", false, false):
 			if (card as PromptCard).title.begins_with("Strike back") and not card.is_queued_for_deletion():
 				(card as PromptCard).resolve(true)
-		if SoloHarness.model_pick_open(_t.main):   # a die got through: the player's own wound
-			var alive := mine.get_alive_models()
-			if not alive.is_empty():
-				SoloHarness.click_model_pick(_t.main, mine, mine.models.find(alive[0]))
+		SoloHarness.wound_pick(_t.main)   # a die got through: the player's own wound
 		return not CoreActivation.replace_pick.is_empty()
 	var came := await _until(asked, 30000)
 	assert_bool(came).override_failure_message("no consolidation is asked for: %s / %s / pick %s" % [_t.lines, _open_questions(),
