@@ -31,30 +31,36 @@ pub(super) fn walks(st: &State, statics: &[UnitStatic], board: &Terrain, epoch: 
     st.command_epoch = epoch;
     statics.iter_mut().for_each(|s| s.rules_epoch = epoch);
     let pick = crate::menu::candidates(&st, board, &statics, 0).into_iter().find(|c| c.kind == ADVANCE && c.shoot.is_none() && !c.patient)?;
-    let (dest, from) = (pick.dest.unwrap(), geom::centre(&st.positions[0]));
-    let action = Action { kind: ADVANCE, unit: st.key(0).into(), dest: Some(dest), shoot: None, charge: None, patient: false, split: None,
+    Some(both(&st, &statics, board, ADVANCE, pick.dest.unwrap(), epoch))
+}
+
+/// A move of `kind` to `dest` in the search's first move and on the table.
+pub(super) fn both(st: &State, statics: &[UnitStatic], board: &Terrain, kind: i64, dest: [f64; 3], epoch: u32) -> Ends {
+    let from = geom::centre(&st.positions[0]);
+    let action = Action { kind, unit: st.key(0).into(), dest: Some(dest), shoot: None, charge: None, patient: false, split: None,
         traced: None, teleport: None };
     let knobs = Seams { rules_epoch: epoch, hero_attach: true, ..Seams::default() };
-    let search = resolve_on_board(&statics, &st, &action, board, crate::plan::route_root_seams(knobs).1.unwrap()).unwrap();
+    let search = resolve_on_board(statics, st, &action, board, crate::plan::route_root_seams(knobs).1.unwrap()).unwrap();
     // the table hands the goal over with the Advance, cut to the way across the table, a marker uncut (`execute_intent`)
     let marker = st.objectives.iter().any(|o| (o.pos[0] - dest[0]).hypot(o.pos[2] - dest[2]) < 0.001);
     let way_in = (dest[0] - f64::from(from[0])).hypot(dest[2] - f64::from(from[2])) / IN2M;
-    let band = if marker { st.bands[0].advance } else { st.bands[0].advance.min(way_in) };
+    let whole = if kind == RUSH { st.bands[0].rush } else { st.bands[0].advance };
+    let band = if marker { whole } else { whole.min(way_in) };
     let mut walk = crate::mv::step::MoveRules { rules_epoch: epoch }
-        .plain_move(&st, board, 0, geom::to_f32(dest), band, true, true, crate::mv::FAST_PLANNER_GUARD).unwrap();
-    let held = [search.act_moved_round[0] != st.round, walk.settle_block_turn(&st, ADVANCE, epoch)];
+        .plain_move(st, board, 0, geom::to_f32(dest), band, true, true, crate::mv::FAST_PLANNER_GUARD).unwrap();
+    let held = [search.act_moved_round[0] != st.round, walk.settle_block_turn(st, kind, epoch)];
     let mut walked = st.clone();
     walk.place(&mut walked);
     let went = |s: &State| { let c = geom::centre(&s.positions[0]); [0, 2].map(|k| f64::from(c[k] - from[k]) / IN2M) };
     let apart = std::iter::once(0).chain(st.attached[0].iter().copied()).flat_map(|u| search.positions[u].iter().zip(&walked.positions[u]))
         .map(|(a, b)| (a[0] - b[0]).hypot(a[2] - b[2]) / IN2M).fold(0.0, f64::max);
     let facing = [&search, &walked].map(|s| s.regiment.first().copied().flatten().map(|p| p.facing_rad.to_degrees()));
-    Some(Ends { search: went(&search), table: went(&walked), apart, held, facing })
+    Ends { search: went(&search), table: went(&walked), apart, held, facing }
 }
 
 /// One model at `at` with `guns`, the nearest enemy towards `near`, as far away base to base as that place (it has activated when
 /// `acted`), another at `other`.
-fn line(guns: &[i64], at: [f64; 2], near: [f64; 2], other: [f64; 2], acted: bool) -> (State, Vec<UnitStatic>) {
+pub(super) fn line(guns: &[i64], at: [f64; 2], near: [f64; 2], other: [f64; 2], acted: bool) -> (State, Vec<UnitStatic>) {
     let (mut st, mut statics) = s10_line();
     statics[0].shoot = guns.iter().map(|&range| ShootProfile { name: format!("gun {range}"), range, ..Default::default() }).collect();
     (st.attached, st.attached_to) = (Rc::new(vec![Vec::new(); 4]), Rc::new(vec![None; 4]));
@@ -67,9 +73,9 @@ fn line(guns: &[i64], at: [f64; 2], near: [f64; 2], other: [f64; 2], acted: bool
     (st, statics)
 }
 
-const FAR: [f64; 2] = [-34.0, -22.0];
+pub(super) const FAR: [f64; 2] = [-34.0, -22.0];
 
-fn same(got: [f64; 2], want: [f64; 2]) -> bool { (got[0] - want[0]).hypot(got[1] - want[1]) < 0.05 }
+pub(super) fn same(got: [f64; 2], want: [f64; 2]) -> bool { (got[0] - want[0]).hypot(got[1] - want[1]) < 0.05 }
 
 /// Search and table both end at `want`, model by model.
 fn both_at(what: &str, ends: Option<Ends>, want: [f64; 2]) {
