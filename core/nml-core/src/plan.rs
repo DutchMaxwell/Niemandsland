@@ -627,6 +627,7 @@ impl<'a> Search<'a> {
             // different dictionary. The caller routes, this function does not lie.
             return Err(Unsupported::OnePlyDegrade);
         }
+        let _walks = crate::mv::plain_memo::one_decision();
         let (base, mut scored) = self.prefilter(state, player, sc)?;
         if scored.is_empty() {
             return Err(Unsupported::NoCandidate); // `{"used": false}`
