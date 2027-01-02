@@ -557,3 +557,128 @@ func test_a_table_without_a_question_survives_two_loads(timeout := 120000) -> vo
 		Setup.restore_checkpoint(hmain, saved)
 		await E2EBoot.settle(get_tree(), 4)
 		assert_bool(Setup.checkpoint_lost(hmain)).is_false()
+
+
+func _count_log(main: Node, needle: String) -> int:
+	return main.battle_log.entries().filter(func(e: Dictionary) -> bool: return str(e["text"]).contains(needle)).size()
+
+
+func _playing(main: Node) -> bool:
+	return int(main.opr_army_manager.game_phase) == int(OPRArmyManager.GamePhase.PLAYING)
+
+
+## A unit with Vanguard on both tables, its origin as its deployment wrote it.
+func _vanguard_unit(room: Dictionary, uid: String, uname: String, pos: Vector3) -> Dictionary:
+	var u := _mirror_unit(room, 1, uid, uname, pos, ["Re-Deployment", "Vanguard"])
+	for side: String in ["h", "g"]:
+		(u[side] as GameUnit).unit_properties["faction_folder"] = "dark_brothers"
+		(u[side] as GameUnit).unit_properties["vanguard_from"] = [[pos.x, pos.z]]
+	return u
+
+
+func _assert_origin(u: Dictionary, at: Vector3, why: String) -> void:
+	for side: String in ["h", "g"]:
+		var from: Array = (u[side] as GameUnit).unit_properties.get("vanguard_from", [])
+		assert_int(from.size()).override_failure_message("%s %s" % [why, side]).is_equal(1)
+		if from.size() == 1:
+			assert_vector(Vector2(from[0][0], from[0][1])).override_failure_message("%s %s" % [why, side]) \
+				.is_equal_approx(Vector2(at.x, at.z), Vector2(0.002, 0.002))
+
+
+func test_choosing_another_unit_gives_the_first_its_vanguard_origin_back(timeout := 120000) -> void:
+	var room := await _boot_room()
+	var hmain: Node = room["hmain"]
+	var a := _vanguard_unit(room, "u_a", "HostAlpha", Vector3(-0.45, 0.0, -0.45))
+	var b := _mirror_unit(room, 1, "u_b", "HostBeta", Vector3(-0.15, 0.0, -0.45))
+	await _open_question(room)
+	var at := _node(a).global_position
+	await _drag_node(room, hmain, _node(a), Vector3(-0.25, 0.0, -0.45))
+	assert_float((a["h"] as GameUnit).unit_properties["vanguard_from"][0][0]) \
+		.override_failure_message("fixture: the drop wrote a new origin").is_greater(at.x + 0.1)
+	var saved: Variant = JSON.parse_string(JSON.stringify(Setup.capture_checkpoint(hmain)))
+	Setup.restore_checkpoint(hmain, saved)
+	await E2EBoot.settle(get_tree(), 4)
+	await _drag_node(room, hmain, _node(b), Vector3(0.05, 0.0, -0.45))
+	_assert_origin(a, at, "the origin of the place it went back to")
+
+
+func test_a_table_loaded_without_its_room_puts_the_unit_back_and_asks_the_solo_way(timeout := 120000) -> void:
+	var room := await _boot_room()
+	var hmain: Node = room["hmain"]
+	var a := _mirror_unit(room, 1, "u_a", "HostAlpha", Vector3(-0.45, 0.0, -0.45), ["Re-Deployment"])
+	var b := _mirror_unit(room, 1, "u_b", "HostBeta", Vector3(-0.15, 0.0, -0.45))
+	_mirror_unit(room, 3, "u_ai", "NachtOne", Vector3(0.55, 0.0, 0.45))
+	await _open_question(room)
+	var at := _node(a).global_position
+	await _drag_node(room, hmain, _node(a), Vector3(-0.45, 0.0, -0.30))
+	var saved: Variant = JSON.parse_string(JSON.stringify(Setup.capture_checkpoint(hmain)))
+	var cards: Array = []
+	hmain.child_entered_tree.connect(func(n: Node) -> void:
+		if n is PromptCard and (n as PromptCard).title == "Re-Deployment":
+			cards.append(n))
+	hmain.network_manager.connected = false
+	hmain.network_manager.table_number.leave_room()   # as a disconnect does: this table belongs to no room
+	Setup.restore_checkpoint(hmain, saved)
+	await E2EBoot.settle(get_tree(), 8)
+	assert_bool(Setup.checkpoint_lost(hmain)).is_false()
+	assert_dict(Setup.coop_redeploy_state(hmain)).is_empty()
+	assert_vector(_node(a).global_position).override_failure_message("the unit in hand goes back").is_equal_approx(at, Vector3(0.02, 0.05, 0.02))
+	assert_int(cards.size()).override_failure_message("the solo question, before anything else moves").is_equal(1)
+	if cards.is_empty():
+		return
+	(cards[0] as PromptCard).resolve(true)
+	await E2EBoot.settle(get_tree(), 4)
+	await _drag_node(room, hmain, _node(b), Vector3(0.05, 0.0, -0.45))
+	Setup.press_start(hmain)
+	await E2EBoot.settle(get_tree(), 8)
+	assert_int(_count_log(hmain, "Re-Deployment: P1 removes HostBeta")).is_equal(1)
+	assert_int(cards.size()).override_failure_message("the carrier's second turn is asked").is_equal(2)
+	if cards.size() < 2:
+		return
+	(cards[1] as PromptCard).resolve(false)
+	await E2EBoot.settle(get_tree(), 4)
+	Setup.press_start(hmain)
+	await E2EBoot.settle(get_tree(), 8)
+	assert_bool(_playing(hmain)).override_failure_message("Start finishes the step: %s" % Setup.last_toast(hmain)).is_true()
+
+
+func test_a_press_that_outlives_its_question_chooses_nothing(timeout := 120000) -> void:
+	var room := await _boot_room()
+	var hmain: Node = room["hmain"]
+	var a := _mirror_unit(room, 1, "u_a", "HostAlpha", Vector3(-0.45, 0.0, -0.45), ["Re-Deployment"])
+	await _open_question(room)
+	var from := _node(a).global_position
+	var to := Vector3(-0.45, 0.0, -0.30)
+	var cam := Facade.focus_table_for_input(hmain, room["mains"], (from + to) * 0.5)
+	await E2EBoot.settle(get_tree(), 2)
+	var vp := hmain.get_viewport()
+	var p0 := cam.unproject_position(from + Vector3(0.0, 0.04, 0.0))
+	var p1 := cam.unproject_position(to)
+	Setup.select_objects(hmain, [])
+	E2EBoot.click_canvas(vp, p0, true)
+	await E2EBoot.settle(get_tree(), 2)
+	Setup.restore_question(hmain, {})
+	E2EBoot.motion_canvas(vp, p1, p1 - p0, MOUSE_BUTTON_MASK_LEFT)
+	await E2EBoot.settle(get_tree(), 3)
+	E2EBoot.click_canvas(vp, p1, false)
+	await E2EBoot.settle(get_tree(), 3)
+	assert_dict(Setup.coop_redeploy_state(hmain)).override_failure_message("nothing is written into a closed question").is_empty()
+
+
+func test_a_saved_phase_and_its_question_go_together(timeout := 120000) -> void:
+	var room := await _boot_room()
+	var hmain: Node = room["hmain"]
+	_mirror_unit(room, 1, "u_a", "HostAlpha", Vector3(-0.45, 0.0, -0.45), ["Re-Deployment"])
+	await _open_question(room)
+	var saved: Dictionary = JSON.parse_string(JSON.stringify(Setup.capture_checkpoint(hmain)))
+	var without: Dictionary = saved.duplicate(true)
+	without.erase("redeploy_coop")
+	var placing: Dictionary = saved.duplicate(true)
+	placing["deploy_fsm"]["phase"] = "main"
+	for broken: Dictionary in [without, placing]:
+		Setup.restore_checkpoint(hmain, broken)
+		await E2EBoot.settle(get_tree(), 4)
+		assert_bool(Setup.checkpoint_lost(hmain)).override_failure_message(str(broken.get("redeploy_coop"))).is_true()
+		Setup.restore_checkpoint(hmain, saved)
+		await E2EBoot.settle(get_tree(), 4)
+		assert_bool(Setup.checkpoint_lost(hmain)).override_failure_message("fixture: the sound file loads").is_false()

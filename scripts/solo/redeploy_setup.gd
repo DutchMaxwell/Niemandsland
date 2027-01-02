@@ -299,7 +299,7 @@ func coop_pick(main: Node, objs: Array) -> bool:
 	if not why.is_empty():
 		main._solo_show_toast(why)
 		return false
-	if not main._turn_is_host():
+	if int(_coop.get("seat", 0)) <= 0 or not main._turn_is_host():   # the press outlived its question: nothing to choose
 		return false
 	var gu: GameUnit = _coop_units_in(main, objs)[0]
 	var om: Node = main.object_manager
@@ -321,6 +321,7 @@ func coop_pick(main: Node, objs: Array) -> bool:
 		start[k] = [r[0].x, r[0].y, r[0].z, r[1]]
 	_coop["unit"] = gu.unit_id
 	_coop["start"] = start
+	_coop["from"] = (gu.unit_properties.get(main._vanguard.FROM, []) as Array).duplicate(true)   # a drop moves its Vanguard origin
 	_coop_expire_undo(main, prev_uid, gu.unit_id)
 	main._sync_coop_redeploy_panel()
 	main._broadcast_coop_room_state()
@@ -374,16 +375,25 @@ func _coop_pieces(gu: GameUnit) -> Dictionary:
 	return out
 
 
+## A table loaded without its room: the unit in hand goes back and the question is dropped.
+func coop_drop(main: Node) -> void:
+	_coop_back(main)
+	_coop.clear()
+
+
 ## The unit in hand goes back to where it stood, on every table.
 func _coop_back(main: Node) -> void:
 	if not _coop_sound(main):
 		return
-	var ps := _coop_pieces(main.opr_army_manager.game_units.get(str(_coop.get("unit", ""))) as GameUnit)
+	var gu := main.opr_army_manager.game_units.get(str(_coop.get("unit", ""))) as GameUnit
+	var ps := _coop_pieces(gu)
 	var stood := {}
 	for k: String in ps:
 		var r: Array = _coop["start"][k]
 		stood[ps[k]] = [Vector3(r[0], r[1], r[2]), float(r[3])]
 	main.object_manager.put_back(stood, true, true)
+	var from: Array = _coop.get("from", [])
+	main._sync_unit_property(gu, main._vanguard.FROM, null if from.is_empty() else from.duplicate(true))
 
 
 ## True = the stored start fits every piece of the unit in hand; else the hand is empty and nothing is put back.
