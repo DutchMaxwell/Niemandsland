@@ -3840,13 +3840,13 @@ pub(crate) mod tests {
     fn plain_memo_every_single_input_change_misses() {
         let (base, t, dest, band) = memo_fixture();
         let ran = std::cell::Cell::new(0u32);
-        // A hit re-runs the work once in debug builds (the debug_assert recompute), never in release builds.
-        let hit_cost = u32::from(cfg!(debug_assertions));
+        // counted by the memo itself: a debug build works every hit out again to compare, so `ran` cannot tell a hit from a miss there
+        let hits = || crate::mv::plain_memo::stats().1;
         crate::mv::plain_memo::begin_game();
         let g = crate::mv::FAST_PLANNER_GUARD;
         memo_probe(&base, &t, 0, dest, band, true, true, g, 0, &ran);
         memo_probe(&base, &t, 0, dest, band, true, true, g, 0, &ran);
-        assert_eq!(ran.get(), 1 + hit_cost, "the identical call must be a hit");
+        assert_eq!(hits(), 1, "the identical call must be a hit");
         // arguments
         type Call<'a> = Box<dyn Fn(&std::cell::Cell<u32>) + 'a>;
         let mut args: Vec<(&str, Call)> = Vec::new();
@@ -3866,11 +3866,11 @@ pub(crate) mod tests {
         let t_other = memo_fixture().1;
         args.push(("terrain", Box::new(move |r| memo_probe(b, &t_other, 0, dest, band, true, true, g, 0, r))));
         for (name, call) in &args {
-            let before = ran.get();
+            let before = hits();
             call(&ran);
-            assert_eq!(ran.get(), before + 1, "argument `{name}` changed alone must miss");
+            assert_eq!(hits(), before, "argument `{name}` changed alone must miss");
             call(&ran);
-            assert_eq!(ran.get(), before + 1 + hit_cost, "argument `{name}`: its own repeat must hit");
+            assert_eq!(hits(), before + 1, "argument `{name}`: its own repeat must hit");
         }
         // state fields: every one, each changed alone. A field of `State` without a line here does not compile.
         type Edit = Box<dyn Fn(&mut State)>;
@@ -4006,11 +4006,11 @@ pub(crate) mod tests {
             let mut s2 = base.clone();
             edit(&mut s2);
             assert!(s2 != base, "edit `{name}` did not change the state: the test would prove nothing");
-            let before = ran.get();
+            let before = hits();
             memo_probe(&s2, &t, 0, dest, band, true, true, g, 0, &ran);
-            assert_eq!(ran.get(), before + 1, "state field `{name}` changed alone must miss");
+            assert_eq!(hits(), before, "state field `{name}` changed alone must miss");
             memo_probe(&s2, &t, 0, dest, band, true, true, g, 0, &ran);
-            assert_eq!(ran.get(), before + 1 + hit_cost, "state field `{name}`: its own repeat must hit");
+            assert_eq!(hits(), before + 1, "state field `{name}`: its own repeat must hit");
         }
         // 0.0 and -0.0 compare `==` but are different inputs: positions are checked by bit pattern (a unit other than the
         // mover, so the bucket hash, which only reads the mover's models, cannot hide a missing check).
@@ -4019,16 +4019,16 @@ pub(crate) mod tests {
         let mut nz = z.clone();
         nz.positions[2][0][0] = -0.0;
         assert!(z == nz, "the premise: `==` cannot tell the two zeros apart");
-        let before = ran.get();
+        let before = hits();
         memo_probe(&z, &t, 0, dest, band, true, true, g, 0, &ran);
         memo_probe(&nz, &t, 0, dest, band, true, true, g, 0, &ran);
-        assert_eq!(ran.get(), before + 2, "0.0 vs -0.0 in positions must miss");
+        assert_eq!(hits(), before, "0.0 vs -0.0 in positions must miss");
         for z in [0.0, -0.0] {
             let mut s2 = base.clone();
             s2.regiment = vec![Some(crate::state::RegimentPose { facing_rad: z, anchor: [0.0; 3], frontage: 5, start_models: 10 })];
             memo_probe(&s2, &t, 0, dest, band, true, true, g, 0, &ran);
         }
-        assert_eq!(ran.get(), before + 4, "0.0 vs -0.0 in a block's facing must miss");
+        assert_eq!(hits(), before, "0.0 vs -0.0 in a block's facing must miss");
         crate::mv::plain_memo::disarm();
     }
 
