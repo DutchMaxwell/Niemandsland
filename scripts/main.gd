@@ -12864,14 +12864,91 @@ func _solo_validate_target(attacker: GameUnit, target: GameUnit, melee: bool, pi
 	return _solo_target_refusal(attacker, target, CoreActivation.shoot_verdict(self, attacker, target))
 
 
+## `distance > range` print text with one decimal, or two when one decimal would print the same number as the range.
+static func _solo_reach_over_text(distance_in: float, range_in: float, edge_to_edge: bool = false) -> String:
+	var range_int := int(round(range_in))
+	var dist := "%.1f" % distance_in
+	if is_equal_approx(float(dist), float(range_int)):
+		dist = "%.2f" % distance_in
+	return "%s\"%s> %d\"" % [dist, " edge to edge " if edge_to_edge else " ", range_int]
+
+
 ## Shoot-target DOOR, refusal text only: "" when the core's verdict lets a weapon roll; else WHY, from the core's record
 ## (the reach after the target's cuts and their names, a lost Indirect waiver) plus the table's own measure (B11: the
 ## base-edge gap the ruler shows) and the LOS blocker (#205). A verdict without a record (no session) says its reason.
 func _solo_target_refusal(attacker: GameUnit, target: GameUnit, v: Dictionary) -> String:
 	if bool(v.get("ok", false)):
 		return ""
-	if v.has("refused"):
+	if not str(v.get("refused", "")).is_empty():
 		return str(v["refused"])
+	var guns: Array = (v["refusal"] as Dictionary).get("guns", []) if v.get("refusal") is Dictionary else []
+	# A sight-gate row carries no reach or distance; the legacy shots still hold the table's measure.
+	var unmeasured_sight: bool = not guns.is_empty() and not (v.get("shots", []) as Array).is_empty() and guns.all(
+		func(g: Dictionary) -> bool: return (str(g.get("why", "")) == "no line of sight" or str(g.get("why", "")) == "no model has line of sight") and g.get("range_in") == null and g.get("distance_in") == null)
+	if not guns.is_empty() and not unmeasured_sight:
+		var whys := {}
+		for g in guns:
+			whys[str((g as Dictionary).get("why", ""))] = true
+		if whys.size() == 1:
+			var why := str(whys.keys()[0])
+			if why == "out of range":
+				var near: Dictionary = guns[0]
+				for g in guns:
+					var gd := g as Dictionary
+					if gd.get("shortfall_in") != null and (near.get("shortfall_in") == null or float(gd["shortfall_in"]) < float(near["shortfall_in"])):
+						near = gd
+				var cut := str(near.get("cut", ""))
+				if near.get("distance_in") != null and near.get("range_in") != null:
+					return "out of range (%s%s)" % [
+						_solo_reach_over_text(float(near["distance_in"]), float(near["range_in"]), true), (", " + cut) if cut != "" else ""]
+				return "out of range (%s)" % cut if cut != "" else "out of range"
+			if why == "Limited: used up":
+				var spent: Array = guns.map(func(g: Dictionary) -> String: return str(g.get("weapon", "")))
+				return "no ready ranged weapon: %s used up (Limited, once per game)" % ", ".join(PackedStringArray(spent))
+			if why == "no line of sight" or why == "no model has line of sight":
+				var hold: bool = guns.any(func(g: Dictionary) -> bool: return bool(g.get("hold_lost", false)))
+				var reason := " (Indirect needs a declared Hold)" if CoreActivation.indirect_uses_declaration() else " (Indirect needs Hold: the unit moved this round)"
+				return "no model has line of sight" + (reason if hold else "") + _solo_los_refusal_detail(attacker, target)
+			if why == "Takedown Shot: used up": return "no weapon can fire: the Takedown Shot is used up"
+			if why == "Takedown Shot: declined": return "no weapon can fire: the Takedown Shot was declined"
+			return "no weapon can fire: %s" % why
+		var rank := func(g: Dictionary) -> Array:
+			var why := str(g.get("why", ""))
+			if why == "out of range": return [0, float(g["shortfall_in"]) if g.get("shortfall_in") != null else INF]
+			if why.contains("sight") or why.contains("arc") or why.contains("target model in range"): return [1, 0.0]
+			if why == "no attacks" or why == "no living bearers": return [2, 0.0]
+			if why.contains("used up") or why.contains("declined"): return [3, 0.0]
+			return [4, 0.0]
+		var rows: Array = []
+		for i in guns.size():
+			rows.append([rank.call(guns[i]), i, guns[i]])
+		rows.sort_custom(func(a: Array, b: Array) -> bool:
+			if a[0][0] != b[0][0]: return int(a[0][0]) < int(b[0][0])
+			return float(a[0][1]) < float(b[0][1]) if float(a[0][1]) != float(b[0][1]) else int(a[1]) < int(b[1]))
+		var clause := func(g: Dictionary) -> String:
+			var w := str(g.get("weapon", ""))
+			var why := str(g.get("why", ""))
+			if why == "out of range":
+				var details: Array = []
+				if g.get("distance_in") != null and g.get("range_in") != null:
+					details.append(_solo_reach_over_text(float(g["distance_in"]), float(g["range_in"])))
+				var cut := str(g.get("cut", ""))
+				if cut != "": details.append(cut)
+				return "%s is out of range%s" % [w, (" (" + ", ".join(PackedStringArray(details)) + ")") if not details.is_empty() else ""]
+			var tail := why.split(": ")[1] if why.begins_with("Limited: ") or why.begins_with("Takedown Shot: ") else why
+			if tail == "used up": return "%s is used up" % w
+			if tail == "declined": return "%s is not fired (Takedown Shot declined)" % w
+			if why == "no line of sight" or why == "no model has line of sight": return "%s has no line of sight" % w
+			if why == "no target model in range, arc and sight": return "%s has no target model in range, arc and sight" % w
+			if why == "no target chosen": return "%s has no target chosen" % w
+			if why == "no attacks": return "%s has no attacks" % w
+			if why == "no living bearers": return "%s has no living bearers" % w
+			if why == "outside the front arc": return "%s is outside the front arc" % w
+			return "%s is not fired (%s)" % [w, why]
+		var parts: Array = []
+		for row in rows:
+			parts.append(clause.call(row[2]))
+		return "no weapon can fire: " + "; ".join(PackedStringArray(parts))
 	var dist := CoreActivation.melee_gap_in(attacker, target)
 	if dist == INF:
 		dist = MoveIntent.distance_inches(solo_controller.unit_centre(attacker), solo_controller.unit_centre(target))
