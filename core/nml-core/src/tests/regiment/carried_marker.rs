@@ -40,10 +40,10 @@ fn a_carried_marker_reaches_the_edge_from_its_carriers_real_base() {
     for (what, st, k, at, new, old) in rows {
         for (epoch, out) in [(NEW, new), (NEW - 1, old)] {
             let st = carries(&st, k, at, epoch);
-            assert_eq!(role_winner(&st, "extract", 0, 72.0, 48.0), Some(if out { "p1" } else { "p2" }), "{what} at {epoch}");
+            assert_eq!(role_winner("extract", &st, 0, 72.0, 48.0), Some(if out { "p1" } else { "p2" }), "{what} at {epoch}");
             // the other mission asks for the edge across from where the defender started, and there the defender wins
             let edge = if at[0] != 0.0 { -2.0 * at[0].signum() } else { -at[1].signum() } as i64;
-            assert_eq!(role_winner(&st, "escort", edge, 72.0, 48.0), Some(if out { "p2" } else { "p1" }), "{what} at {epoch}, escort");
+            assert_eq!(role_winner("escort", &st, edge, 72.0, 48.0), Some(if out { "p2" } else { "p1" }), "{what} at {epoch}, escort");
         }
     }
 }
