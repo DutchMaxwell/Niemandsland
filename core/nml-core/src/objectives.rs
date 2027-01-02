@@ -171,17 +171,18 @@ pub const SOLO_CELL_TRIES: usize = 6;
 #[allow(clippy::too_many_arguments)]
 pub fn generate_solo(layout_seed: i64, count: &Value, style: &Value, cells: &Cells, table_w_in: f64, table_d_in: f64,
     ai_slots: &[i64], rules_epoch: u32) -> Layout {
-    generate_solo_for(layout_seed, count, style, cells, table_w_in, table_d_in, ai_slots, None, rules_epoch)
+    generate_solo_for(layout_seed, count, style, cells, table_w_in, table_d_in, ai_slots, None, None, rules_epoch)
 }
 
 /// `generate_solo` with an optional single placer (`Some(defender)` for Smash & Grab, where the defender sets up
 /// every D3+2 marker instead of alternating). Gated by `EPOCH_191_SMASH_GRAB_DEFENDER_PLACES`: below 191 a
 /// `Some(_)` call keeps the legacy alternating draw so recorded layouts stay byte-identical; from 191 every
 /// marker belongs to `single_placer`, and when that slot is in `ai_slots` every marker follows the Solo & Co-op
-/// procedure with one battle-log line each.
+/// procedure with one battle-log line each. `forced_first`: Ambush's defending player from epoch 270 on, the
+/// slot that places before the other without a roll-off (ignored below 270 for the old dice).
 #[allow(clippy::too_many_arguments)]
 pub fn generate_solo_for(layout_seed: i64, count: &Value, style: &Value, cells: &Cells, table_w_in: f64,
-    table_d_in: f64, ai_slots: &[i64], single_placer: Option<i64>, rules_epoch: u32) -> Layout {
+    table_d_in: f64, ai_slots: &[i64], single_placer: Option<i64>, forced_first: Option<i64>, rules_epoch: u32) -> Layout {
     let zones = zones_of_style(style);
     let (gate, active_placer) = match single_placer {
         Some(p) if crate::acts::rule_on(rules_epoch, crate::acts::EPOCH_191_SMASH_GRAB_DEFENDER_PLACES) => (true, Some(p)),
@@ -196,7 +197,14 @@ pub fn generate_solo_for(layout_seed: i64, count: &Value, style: &Value, cells: 
             }
         }
     }
-    layout(layout_seed, count, &zones, cells, table_w_in, table_d_in, &ai_cells, active_placer, None)
+    let forced = if crate::acts::rule_on(rules_epoch, crate::acts::PENDING_EPOCH_MARKER_SPOTS) {
+        forced_first
+    } else {
+        None
+    };
+    let mut lay = layout(layout_seed, count, &zones, cells, table_w_in, table_d_in, &ai_cells, active_placer, forced);
+    if let Some(def) = forced { lay.log.insert(0, format!("{}: player {def} (defender) places first", crate::objectives::spots::MISSION_SPOTS_RULE)); }
+    lay
 }
 
 /// The one marker of The Raid, The Rescue and Last Stand (GF / AoF Advanced Rulebook v3.6.0 p.26, GF: Firefight / AoF:

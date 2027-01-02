@@ -45,6 +45,11 @@ impl Ground {
         self.blocked.iter().find(|((x, z), half, _)| (p.0 - x).abs() <= *half && (p.1 - z).abs() <= *half).map(|b| b.2)
     }
 
+    /// Answers why a table-centred point in inches lies on blocked ground, a seam blocking both sides.
+    pub fn blocked_at(&self, x: f64, z: f64) -> Option<&'static str> {
+        self.reason((x, z))
+    }
+
     /// Keep a quarter or a zone's centre/front line first, then expand outwards.
     /// Rank by actual distance on the editor's 1" grid. Opposite anchors break ties oppositely.
     fn nearest(&self, from: Point, placement: &str, quarter: Point, others: &[Point], mirror: bool) -> Option<Point> {
