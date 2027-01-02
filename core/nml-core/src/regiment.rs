@@ -727,6 +727,24 @@ pub(crate) fn marker_gap_in(state: &State, u: usize, at: [f64; 3], epoch: u32) -
     Some(RangePair(Member::new(state, u, &state.positions[u], Some(yaw)), point).gap_in(|_, _| true))
 }
 
+/// The middle and the half extents along x and z (metres) of all the `marker_bases` in the block unit `u` stands in, a joined Hero's with
+/// them: a marker is carried by the whole unit. `None` where it has round ones.
+pub(crate) fn marker_span(state: &State, u: usize, epoch: u32) -> Option<([f64; 2], [f64; 2])> {
+    let host = state.attached_to.get(u).copied().flatten().unwrap_or(u);
+    let (mut lo, mut hi) = ([f64::INFINITY; 2], [f64::NEG_INFINITY; 2]);
+    for m in std::iter::once(host).chain(state.attached.get(host).into_iter().flatten().copied()) {
+        let [yaw, w, d] = marker_bases(state, m, epoch)?;
+        let (s, c) = (yaw.sin().abs(), yaw.cos().abs());
+        let half = [(w * c + d * s) / 2.0, (w * s + d * c) / 2.0];
+        for p in &state.positions[m] {
+            for (a, at) in [p[0], p[2]].into_iter().enumerate() {
+                (lo[a], hi[a]) = (lo[a].min(at - half[a]), hi[a].max(at + half[a]));
+            }
+        }
+    }
+    Some(([0, 1].map(|a| (lo[a] + hi[a]) / 2.0), [0, 1].map(|a| (hi[a] - lo[a]) / 2.0)))
+}
+
 pub(crate) fn inches(m: f64) -> f64 {
     let n = m / crate::IN2M;
     if (n - n.round()).abs() < 1e-12 { n.round() } else { n }

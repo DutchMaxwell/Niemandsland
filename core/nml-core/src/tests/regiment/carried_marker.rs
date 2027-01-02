@@ -10,11 +10,12 @@ use crate::score::role_term;
 const X: f64 = 914.4 - 152.4;
 const Z: f64 = 609.6 - 152.4;
 
-/// Unit `k` of player 1, the attacker, carries the marker; its first model is moved to `x`, `z`.
+/// Unit `k` of player 1, the attacker, carries the marker; the board is moved until its first model stands at `x`, `z`.
 fn carries(st: &State, k: usize, [x, z]: [f64; 2], epoch: u32) -> State {
     let mut st = st.clone();
     (st.command_epoch, st.attacker) = (epoch, 1);
-    st.positions[k][0] = [x / 1000.0, 0.0, z / 1000.0];
+    let from = st.positions[k][0];
+    for p in st.positions.iter_mut().flatten() { *p = [p[0] - from[0] + x / 1000.0, 0.0, p[2] - from[2] + z / 1000.0]; }
     st.objectives = vec![crate::state::Objective { pos: st.positions[k][0], owner: 1 }];
     st.markers_meta = vec![crate::state::Marker { carry: true, carried_by: k as i64, ..Default::default() }];
     st
@@ -44,6 +45,22 @@ fn a_carried_marker_reaches_the_edge_from_its_carriers_real_base() {
             // the other mission asks for the edge across from where the defender started, and there the defender wins
             let edge = if at[0] != 0.0 { -2.0 * at[0].signum() } else { -at[1].signum() } as i64;
             assert_eq!(role_winner("escort", &st, edge, 72.0, 48.0), Some(if out { "p2" } else { "p1" }), "{what} at {epoch}, escort");
+        }
+    }
+}
+
+/// A marker is carried by the unit: whichever of its bases is nearest to the edge counts, a joined Hero's too, in any order of the models.
+#[test]
+fn the_nearest_base_of_the_whole_block_counts() {
+    let pair = |second: f64| { let mut st = alone(2, 2, 0.0); st.positions[0] = vec![[0.0; 3], [second, 0.0, 0.0]]; st };
+    let hero = |unit: f64, hero: f64| { let mut st = led(); (st.positions[0][0], st.positions[3][0]) = ([unit, 0.0, 0.0], [hero, 0.0, 0.0]); st };
+    for (what, st, k, reach) in [
+        ("the second model", pair(0.025), 0, 25.0 + 12.5), ("the first model", pair(-0.025), 0, 12.5),
+        ("the Hero of the unit", hero(0.0, 0.025), 0, 25.0 + CORNER), ("the unit of the Hero", hero(0.025, 0.0), 3, 25.0 + CORNER),
+    ] {
+        for (short, won) in [(0.0, "p1"), (0.1, "p2")] {
+            let st = carries(&st, k, [X - reach - short, 0.0], NEW);
+            assert_eq!(role_winner("extract", &st, 0, 72.0, 48.0), Some(won), "{what}, {short} mm short");
         }
     }
 }
