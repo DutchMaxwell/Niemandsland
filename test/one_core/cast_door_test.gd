@@ -1457,9 +1457,9 @@ func test_a_joined_cast_and_an_earned_advance_leave_the_surviving_rifle_its_shot
 	SoloHarness.spend_once_kind(_main, host, ["speed"])
 	_main.seed_tray_rng(5)
 	var runs_before := CoreActivation.ai_runs
-	var took := await SoloHarness.ai_cast_and_shoot(_main, host, report, h)
+	var result := await SoloHarness.ai_cast_slot(_main, host, report, h, true)
 	GraphicsSettings.enforce_movement_limit = strict
-	assert_bool(took).is_true()
+	assert_bool(result.marked).is_true()
 	assert_int(CoreActivation.cast_probe_refusals).override_failure_message(str(CoreActivation.cast_probe_reasons)).is_zero()
 	assert_int(CoreActivation.ai_runs - runs_before).is_equal(1)
 	assert_bool(bool(report.get("volley_fired", false))).is_true()

@@ -330,18 +330,19 @@ static func ai_charge(main: Node, unit: GameUnit, report: Dictionary) -> bool:
 	return took
 
 
-## one-core-cast K1: the AI body's cast slot and its one core call for an activation
-## without a volley, as `_solo_activate_one_ai_body` runs them on the body's board `h`:
-## the door's predicate, `_solo_ai_casts` (the probe, the casts-alone call or the table)
-## and `_solo_ai_core_call`. The board is released after (a recapture's too).
-## Returns {"takes", "marked", "r"}.
-static func ai_cast_slot(main: Node, unit: GameUnit, report: Dictionary, h: int) -> Dictionary:
+## Run the cast probe and finish with the volley or a casts-only call on the same board.
+static func ai_cast_slot(
+	main: Node, unit: GameUnit, report: Dictionary, h: int, shoot := false
+) -> Dictionary:
 	main._solo_core_ai_h = h
 	var takes: bool = CoreActivation.takes_ai_activation(main, unit, report)
 	await main._solo_ai_casts(unit, report, takes)
 	var out := {"takes": takes, "marked": report.has("cast_door")}
-	out["r"] = await main._solo_ai_core_call(unit, report, null, [])
-	release_ai_board(main, h)
+	if shoot:
+		await main._run_ai_shooting(report)
+	else:
+		out["r"] = await main._solo_ai_core_call(unit, report, null, [])
+	release_ai_board(main, main._solo_core_ai_h)
 	return out
 
 
@@ -356,16 +357,6 @@ static func hit_and_run_proposal(main: Node, unit: GameUnit, inches: float) -> D
 	var answer: Dictionary = core.hit_and_run_proposal(h, unit.unit_id, inches, shot, replacing)
 	core.release(h)
 	return answer
-
-
-## Play the planned casts and the volley on the AI body's board. Did the probe keep them together?
-static func ai_cast_and_shoot(main: Node, unit: GameUnit, report: Dictionary, h: int) -> bool:
-	main._solo_core_ai_h = h
-	var takes := CoreActivation.takes_ai_activation(main, unit, report)
-	var took: bool = await main._solo_ai_casts(unit, report, takes)
-	await main._run_ai_shooting(report)
-	release_ai_board(main, main._solo_core_ai_h)
-	return took
 
 
 ## one-core-cast K1: releases the AI body's board `h` and, when the volley recaptured it
@@ -547,8 +538,7 @@ static func ai_shoot_through_core(
 		after_capture.call(main._solo_core_ai_h)
 	await main._run_ai_shooting(report)
 	if int(main._solo_core_ai_h) != 0:
-		main.solo_controller._core_node_ready().release(int(main._solo_core_ai_h))
-	main._solo_core_ai_h = 0
+		release_ai_board(main, main._solo_core_ai_h)
 
 
 ## Fire once with a fixed tray seed. The solo loop only captures a board for an eligible shooter.
