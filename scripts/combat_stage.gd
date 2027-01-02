@@ -84,7 +84,7 @@ func phase(title: String) -> void:
 	_holding = no
 	var waited := 0.0
 	while no > _done and (_paused or _view != -1 or waited < maxf(hold_s, 0.0)) and is_inside_tree():
-		await get_tree().process_frame
+		await PromptCard.next_frame(self)
 		if not _paused and _view == -1:
 			waited += get_process_delta_time()
 	if _holding == no: _holding = 0

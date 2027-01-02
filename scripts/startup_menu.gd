@@ -428,7 +428,7 @@ static func _short_path(path: String) -> String:
 
 ## Waits for the report card; "Open folder" shows the file in the system's file manager.
 func _report_saved(card: PromptCard, path: String) -> void:
-	if str(await card.answer()) == "folder":
+	if str(await card.answer(false, Callable(), self)) == "folder":
 		OS.shell_show_in_file_manager(ProjectSettings.globalize_path(path))
 
 
@@ -528,7 +528,7 @@ func _on_exit_pressed() -> void:
 	# CANCEL is the safe answer, so it — not QUIT — starts focused, and Enter takes it.
 	_exit_card.cancel_button.focus_mode = Control.FOCUS_ALL
 	_exit_card.cancel_button.grab_focus()
-	if await _exit_card.answer():
+	if await _exit_card.answer(false, Callable(), self):
 		get_tree().quit()
 
 # === Update check =====
@@ -558,7 +558,7 @@ func _refuse_without_core() -> void:
 	screen.color = HouseStyle.SHEET_FILL
 	screen.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	add_child(screen)
-	await _show_core_missing_dialog().answer()
+	await _show_core_missing_dialog().answer(false, Callable(), self)
 	if is_inside_tree() and get_tree().current_scene == self:
 		get_tree().quit(1)
 
@@ -579,14 +579,16 @@ func _show_notice(title: String, text: String) -> PromptCard:
 	card.animate = true
 	card.menu_scale = true
 	add_child(card)
-	card.answer()
+	card.answer(false, Callable(), self)
 	return card
 
 
 func _on_update_available(latest_version: String, release_url: String, release_notes: String) -> void:
 	if is_instance_valid(_whats_new) and _whats_new.visible:
 		await _whats_new.visibility_changed
-		await get_tree().process_frame  # Native modal ownership clears after the hide signal.
+		await PromptCard.next_frame(self)  # Native modal ownership clears after the hide signal.
+	if not is_inside_tree():
+		return
 	var prompt := UpdatePrompt.new()
 	prompt.setup(UpdateChecker.get_current_version(), latest_version, release_url, release_notes)
 	prompt.confirmed.connect(_on_update_prompt_closed.bind(prompt, true))
@@ -653,7 +655,7 @@ func _on_update_failed(reason: String, dialog: AcceptDialog, updater: SelfUpdate
 	# Open the browser only AFTER the message is up: shell_open raises the browser over the
 	# game window, so a dialog shown afterwards is hidden behind it and never read.
 	OS.shell_open(url)  # fallback: the player downloads + unzips manually
-	if not old_works and (await card.answer(null)) != null:   # nobody plays on over files that may have changed underneath
+	if not old_works and (await card.answer(null, Callable(), self)) != null:   # nobody plays on over files that may have changed underneath
 		_end_game()
 
 

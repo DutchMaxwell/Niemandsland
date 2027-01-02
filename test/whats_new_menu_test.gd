@@ -66,13 +66,26 @@ func test_live_startup_shows_once_and_next_version_shows_again() -> void:
 	ProjectSettings.set_setting("application/config/version", version)
 	get_tree().current_scene = previous
 
-func test_update_offer_waits_for_news_to_close() -> void:
-	var runner := scene_runner("res://scenes/startup_menu.tscn")
-	var menu := runner.scene()
+func _dismiss_news_with_update_waiting(menu: Node) -> void:
 	menu._show_whats_new()
 	menu._on_update_available("test-next", "", "Test release notes")
 	assert_int(menu.find_children("*", "UpdatePrompt", false, false).size()).is_equal(0)
 	menu._whats_new.hide()
+
+func test_close_menu_before_the_update_offer() -> void:
+	var previous := get_tree().current_scene
+	var menu := _mount_live_menu()
+	await assert_error(func() -> void:
+		get_tree().process_frame.connect(func() -> void: menu.free(), CONNECT_ONE_SHOT)
+		_dismiss_news_with_update_waiting(menu)
+		await get_tree().process_frame
+	).is_success()
+	get_tree().current_scene = previous
+
+func test_update_offer_waits_for_news_to_close() -> void:
+	var runner := scene_runner("res://scenes/startup_menu.tscn")
+	var menu := runner.scene()
+	_dismiss_news_with_update_waiting(menu)
 	await get_tree().process_frame
 	var prompts := menu.find_children("*", "UpdatePrompt", false, false)
 	assert_int(prompts.size()).is_equal(1)

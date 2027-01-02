@@ -4,6 +4,7 @@ extends GdUnitTestSuite
 ## writes "Resumed function ... after await, but class instance is gone" to the run log;
 ## the proof is a grep for that line, not only the case colour.
 
+const RollLog := preload("res://test/support/roll_log_facade.gd")
 const DIALOG_SCRIPT := "res://scripts/whats_new_dialog.gd"
 const STATE := "user://closed_panels_resume_test.cfg"
 
@@ -32,10 +33,8 @@ func _close_on_next_frame(node: Node) -> void:
 	get_tree().process_frame.connect(func() -> void: node.free(), CONNECT_ONE_SHOT)
 
 
-## Start the wait without awaiting it here, so it works whether answer() is a coroutine (main)
-## or returns an awaitable signal (this branch).
-func _answer_into(card: PromptCard, answers: Array) -> void:
-	answers.append(await card.answer())
+func _answer_into(card: PromptCard, answers: Array, host: Node = null) -> void:
+	answers.append(await card.answer(false, Callable(), host))
 
 
 func test_battle_log_panel_closed_after_its_scroll_pin_started() -> void:
@@ -142,4 +141,125 @@ func test_prompt_card_freed_without_an_answer_ends_the_caller_silently() -> void
 	await _frames(1)
 	_close_on_next_frame(card)
 	await _frames(10)
+	assert_array(answers).is_empty()
+
+
+func test_close_during_combat_card_hold() -> void:
+	var stage := CombatStage.new()
+	stage.force_for_tests = true
+	stage.hold_s = 1.0
+	add_child(stage)
+	stage.activation_begin("Fight")
+	stage.collect("One hit")
+	await assert_error(func() -> void:
+		_close_on_next_frame(stage)
+		stage.phase("Attack")
+		await _frames(2)
+	).is_success()
+
+
+func test_close_during_unit_tooltip_layout() -> void:
+	var tip: OPRStatsTooltip = preload("res://scenes/opr_stats_tooltip.tscn").instantiate()
+	add_child(tip)
+	await assert_error(func() -> void:
+		_close_on_next_frame(tip)
+		tip.show_unit(OPRApiClient.OPRUnit.new(), null, true)
+		await _frames(3)
+	).is_success()
+
+
+func test_close_table_with_log_scrolls_and_push_pending() -> void:
+	const Boot := preload("res://test/e2e/e2e_boot.gd")
+	var harness: Variant = ProjectSettings.get_setting("niemandsland/harness_mode")
+	Boot.arm_harness_mode()
+	var before := Boot.root_children(get_tree())
+	var main: Node = load(Boot.MAIN_SCENE).instantiate()
+	get_tree().root.add_child(main)
+	await _frames(5)
+	var unit := _unit("target", [])
+	unit.models[0].node = Node3D.new()
+	main.add_child(unit.models[0].node)
+	await assert_error(func() -> void:
+		_close_on_next_frame(main)
+		RollLog.add_line(main, "P1", [6], 4)
+		main.network_manager.remote_chat_message.emit(2, "Hello")
+		CoreActivation.pick_push_spot(main, unit)
+		await _frames(3)
+	).is_success()
+	ProjectSettings.set_setting("niemandsland/harness_mode", harness)
+	Boot.free_stray_root_nodes(get_tree(), before)
+	assert_bool(CoreActivation.push_pick.is_empty()).is_true()
+
+
+func test_close_menu_during_answer_fade_discards_the_reply() -> void:
+	var menu := Node.new()
+	add_child(menu)
+	var card := PromptCard.new("Quit?", "", "Yes", "No")
+	card.animate = true
+	menu.add_child(card)
+	var answers: Array = []
+	_answer_into(card, answers, menu)
+	await _frames(1)
+	card.ok_button.pressed.emit()
+	_close_on_next_frame(menu)
+	await _frames(10)
+	assert_array(answers).is_empty()
+
+
+func _pick_into(card, main: Node, answers: Array) -> void:
+	answers.append(await card.pick(main, {}))
+
+
+func test_detached_block_card_ends_the_pick_and_releases_the_unit() -> void:
+	const Boot := preload("res://test/e2e/e2e_boot.gd")
+	const Block := preload("res://scripts/hud/block_choice.gd")
+	var harness: Variant = ProjectSettings.get_setting("niemandsland/harness_mode")
+	Boot.arm_harness_mode()
+	var before := Boot.root_children(get_tree())
+	var main: Node = load(Boot.MAIN_SCENE).instantiate()
+	get_tree().root.add_child(main)
+	await _frames(5)
+	var tray := RegimentTray.new()
+	main.add_child(tray)
+	var card := Block.new(_unit("turn", []), tray, true)
+	var answers: Array = []
+	main._solo_owner_active_key = "turn"
+	_pick_into(card, main, answers)
+	main.remove_child(card)
+	await _frames(2)
+	assert_array(answers).contains_exactly([""])
+	assert_bool(main._solo_owner_cancel.has("turn")).is_false()
+	assert_bool(CoreActivation.replace_pick.is_empty()).is_true()
+	assert_bool(tray.preview.is_empty()).is_true()
+	main.free()
+	ProjectSettings.set_setting("niemandsland/harness_mode", harness)
+	Boot.free_stray_root_nodes(get_tree(), before)
+
+
+func test_menu_gets_yes_only_after_it_returns() -> void:
+	var menu := Node.new()
+	add_child(menu)
+	var card := PromptCard.new("Quit?", "", "Yes", "No")
+	menu.add_child(card)
+	var answers: Array = []
+	_answer_into(card, answers, menu)
+	card.ok_button.pressed.emit()
+	remove_child(menu)
+	await _frames(1)
+	assert_array(answers).is_empty()
+	add_child(menu)
+	await _frames(3)
+	assert_array(answers).contains_exactly([true])
+	menu.free()
+
+
+func test_card_freed_before_first_frame_cancels_recorded_yes() -> void:
+	var card := PromptCard.new("Quit?", "", "Yes", "No")
+	add_child(card)
+	var answers: Array = []
+	_answer_into(card, answers)
+	card.ok_button.pressed.emit()
+	assert_array(card._outcome).contains_exactly([true])
+	card.free()
+	await _frames(2)
 	assert_array(answers).is_empty()
