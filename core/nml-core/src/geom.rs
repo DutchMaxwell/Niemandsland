@@ -319,6 +319,7 @@ pub fn base_turn(yaw: f32, rules_epoch: u32) -> f32 {
 /// half-axes measures with [`footprint_gap_m`] directly.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum Footprint {
+    Rect { sx: f64, sz: f64, yaw: f32 },
     Round(f64),
     Oval { sx: f64, sz: f64, yaw: f32 },
 }
@@ -329,7 +330,7 @@ impl Footprint {
     fn min_extent(self) -> f64 {
         match self {
             Footprint::Round(r) => r,
-            Footprint::Oval { sx, sz, .. } => sx.min(sz),
+            Footprint::Oval { sx, sz, .. } | Footprint::Rect { sx, sz, .. } => sx.min(sz),
         }
     }
 
@@ -340,12 +341,13 @@ impl Footprint {
     pub(crate) fn support_extent(self, dir: [f32; 2]) -> f64 {
         let (sx, sz, yaw) = match self {
             Footprint::Round(r) => return r,
-            Footprint::Oval { sx, sz, yaw } => (sx, sz, yaw),
+            Footprint::Oval { sx, sz, yaw } | Footprint::Rect { sx, sz, yaw } => (sx, sz, yaw),
         };
         // world to base: `dir.rotated(yaw)` (Godot's `rotation.y` turns x toward -z), a Vector2 method, so f32
         let (s, c) = yaw.sin_cos();
         let local = [dir[0] * c - dir[1] * s, dir[0] * s + dir[1] * c];
         let (lx, lz) = (local[0] as f64, local[1] as f64);
+        if matches!(self, Footprint::Rect { .. }) { return (sx / lx.abs()).min(sz / lz.abs()); }
         let denom = (sz * sz * lx * lx + sx * sx * lz * lz).sqrt();
         if denom < SHAPE_EPSILON_M {
             return (sx + sz) * 0.5;
@@ -371,6 +373,20 @@ pub fn footprint_gap_m(pa: V3, fa: Footprint, pb: V3, fb: Footprint) -> f64 {
         let flat: V3 = [pa[0] - pb[0], 0.0, pa[2] - pb[2]];
         return length(flat) as f64 - ra - rb;
     }
+    if let Footprint::Rect { sx, sz, yaw } = fa {
+        use crate::regiment::{obb_gap_m, obb_disc_gap_m, obb_oval_gap_m};
+        let centre = |p: V3| [f64::from(p[0]), f64::from(p[2])];
+        let rect = |p, sx, sz, yaw| crate::terrain::Obb {
+            c: centre(p), he: [sx, sz], yaw: f64::from(yaw), kind: crate::terrain::NONE, slabs: Vec::new(),
+        };
+        let a = rect(pa, sx, sz, yaw);
+        return match fb {
+            Footprint::Rect { sx, sz, yaw } => obb_gap_m(&a, &rect(pb, sx, sz, yaw)),
+            Footprint::Round(r) => obb_disc_gap_m(&a, centre(pb), r),
+            Footprint::Oval { sx, sz, yaw } => obb_oval_gap_m(&a, centre(pb), [sx, sz], f64::from(yaw)),
+        };
+    }
+    if matches!(fb, Footprint::Rect { .. }) { return footprint_gap_m(pb, fb, pa, fa); }
     let d: [f32; 2] = [pb[0] - pa[0], pb[2] - pa[2]];
     let center_dist = (d[0] * d[0] + d[1] * d[1]).sqrt() as f64;
     if center_dist < SHAPE_EPSILON_M {

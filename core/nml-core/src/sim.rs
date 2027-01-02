@@ -14193,8 +14193,11 @@ fn spell_targets_by(units: &[SpellUnit], cast: &TableCast, block_gap: impl Fn(us
     let vertical = Some(melee_reach_in(cast.epoch).1);
     let gap = |i: usize, j: usize, narrow_b: bool| block_gap(i, j, narrow_b).unwrap_or_else(|| {
         let (a, b) = (&units[i], &units[j]);
-        contact_gap_in(a.origin.as_ref().unwrap_or(&a.bases),
-            if narrow_b { b.origin.as_ref().unwrap_or(&b.bases) } else { &b.bases }, vertical).0
+        let from = a.origin.as_ref().unwrap_or(&a.bases);
+        let to = if narrow_b { b.origin.as_ref().unwrap_or(&b.bases) } else { &b.bases };
+        // A block measures spell range horizontally. Only strikes have a vertical limit.
+        let block = from.iter().chain(to).any(|m| matches!(m.foot, crate::geom::Footprint::Rect { .. }));
+        contact_gap_in(from, to, if block { None } else { vertical }).0
     });
     let other_units = rule_on(cast.epoch, crate::acts::EPOCH_165_SPELL_LENDER_UNITS);
     let mut origins = vec![cast.caster];

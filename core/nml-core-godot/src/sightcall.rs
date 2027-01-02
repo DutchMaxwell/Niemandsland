@@ -257,6 +257,21 @@ impl NmlSight {
 mod tests {
     use super::*;
 
+    #[test]
+    fn regiment_row_sight_keeps_the_reachable_pair() {
+        let row = |x| [x, 0., 0., 0.0125, -25., 25., std::f64::consts::FRAC_PI_4, 0.];
+        let x = 23.999 * nml_core::IN2M + 0.025 * 2f64.sqrt();
+        let shooter = snap_of(&row(0.));
+        let target = snap_of(&[row(x + 0.001), row(x)].concat());
+        for rules_epoch in [272, 273] {
+            let ask = sight::SightAsk { reach_in: 24., waive_los: true, rules_epoch, ..Default::default() };
+            let mut pairs = Vec::new();
+            let n = sight::sighted_in_snapshot(&shooter, &target, &ask, &[], &[], |_| false, Some(&mut pairs));
+            assert_eq!(n, i64::from(rules_epoch == 273));
+            if n == 1 { assert_eq!(pairs, [[shooter[0].p, target[1].p]]); }
+        }
+    }
+
     /// The binding's two own pieces: an oval only when both axes are given and differ, and a short row is no cylinder.
     #[test]
     fn shapes_and_rows_marshal_as_the_core_reads_them() {

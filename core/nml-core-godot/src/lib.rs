@@ -7278,12 +7278,21 @@ fn coherency_bases(q: &serde_json::Value, standing_height: bool, rules_epoch: i6
     }).collect()
 }
 
-/// Unpacks 8-number base rows `[x, y, z, oval, radius, semi_x, semi_z, yaw]` for `melee_gap` and `charge_from_in`.
+/// Unpacks 8-number base rows `[x, y, z, kind, radius, semi_x, semi_z, yaw]`. Kind 2 is a regiment base.
 fn contact_bases(rows: &PackedFloat64Array, rules_epoch: i64) -> Vec<nml_core::combat::ContactBase> {
+    unpack_bases(rows.as_slice(), rules_epoch)
+}
+
+fn unpack_bases(rows: &[f64], rules_epoch: i64) -> Vec<nml_core::combat::ContactBase> {
     use nml_core::geom::Footprint;
-    rows.as_slice().as_chunks::<8>().0.iter().map(|m| nml_core::combat::ContactBase {
+    let blocks = rules_epoch >= i64::from(nml_core::acts::PENDING_EPOCH_REGIMENT_BASE_RANGE);
+    rows.as_chunks::<8>().0.iter().map(|m| nml_core::combat::ContactBase {
         at: [m[0], m[1], m[2]],
-        foot: if m[3] != 0.0 { Footprint::Oval { sx: m[5], sz: m[6], yaw: epoch_turn(m[7], rules_epoch) } } else { Footprint::Round(m[4]) },
+        foot: if blocks && m[3] == 2.0 {
+            Footprint::Rect { sx: m[5], sz: m[6], yaw: m[7] as f32 }
+        } else if m[3] != 0.0 {
+            Footprint::Oval { sx: m[5], sz: m[6], yaw: epoch_turn(m[7], rules_epoch) }
+        } else { Footprint::Round(m[4]) },
     }).collect()
 }
 
@@ -7352,6 +7361,15 @@ mod tests {
     use nml_core::state::ProfileCache;
     use nml_core::terrain::{PlainTerrain, Terrain};
     use nml_core::unit::{ShootProfile, UnitStatic};
+
+    #[test]
+    fn regiment_row_contact_turn_and_old_radius() {
+        let row = |x, epoch| unpack_bases(&[x, 0., 0., 2., 0.0125, 0.0125, 0.0125, std::f64::consts::FRAC_PI_4], epoch);
+        let x = 23.999 * nml_core::IN2M + 0.025 * 2f64.sqrt();
+        let gap = |epoch| nml_core::combat::contact_gap_in(&row(0., epoch), &row(x, epoch), None).0;
+        assert!(gap(272) > 24.);
+        assert!((gap(273) - 23.999).abs() < 1e-5);
+    }
 
     /// A joined hero whose host fell before melee must still engage on the step path even when the
     /// header stamped `engage_fold: false` (`BattleSim.hero_fold_enabled() == false`, the default
