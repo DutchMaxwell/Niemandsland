@@ -611,6 +611,8 @@ func _exit_tree() -> void:
 	if _owner_requests != null:
 		_owner_requests.close()
 	_army_panel.drop()
+	if is_instance_valid(opr_import_dialog):
+		opr_import_dialog.queue_free()
 	_leaving_tree = true
 	CoreActivation.note_cut(self, true)   # what the guests of this room had open is not told to those of the next
 	CoreActivation.reset_all(self)
@@ -4067,6 +4069,7 @@ func _build_coop_room_state() -> Dictionary:
 		"deploy_style_player": terrain_overlay.style_only_player() if terrain_overlay != null and terrain_overlay.current_deployment_type == terrain_overlay.DeploymentType.STYLE else 0,
 		"deploy_fsm": fsm, "deploy_prompt": _coop_deploy_prompt(), "link_waiting": link_wait, "aura_done": _coop_aura_done(),
 		"redeploy": _redeploy_setup.snapshot(),
+		"redeploy_coop": _redeploy_setup.coop_state(),
 		"redeploy_done": solo_controller._redeploy_done if solo_controller != null else false,
 		"pending_replies": _solo_pending_replies, "ai_took_last_activation": _solo_ai_took_last_activation,
 	}
@@ -4734,6 +4737,7 @@ func _apply_coop_room_state(s: Dictionary) -> void:
 	if _coop_guided_running():
 		_coop_forget_local_ready()
 	if s.get("redeploy") is Array: _redeploy_setup.restore(s["redeploy"])
+	_redeploy_setup.restore_coop(self, s.get("redeploy_coop", {}))
 	if solo_controller != null and s.has("redeploy_done"): solo_controller._redeploy_done = bool(s["redeploy_done"])
 	if s.has("pending_replies"): _solo_pending_replies = int(s["pending_replies"])
 	if s.has("ai_took_last_activation"): _solo_ai_took_last_activation = bool(s["ai_took_last_activation"])
@@ -5379,6 +5383,10 @@ func deploy_drop_refused(models: Array) -> bool:
 	var own := models.filter(func(m: ModelInstance) -> bool: return m != null and m.unit != null and not _solo_is_ai_unit(m.unit))
 	if not own.any(DeployRest.over_table.bind(self, false)):
 		return false
+	var vanguard := _vanguard.drag_break(own)
+	if not vanguard.is_empty():
+		_warn_table_rule("⚠ %s" % vanguard)
+		return true
 	var bad := DeployRest.breaks(self, own)
 	var stuck := own.filter(func(m: ModelInstance) -> bool: return bad.has(m))
 	if not stuck.is_empty():
@@ -6325,7 +6333,7 @@ func _solo_board_prompt(text: String, b1: String, b2: String = "") -> int:
 	_solo_deploy_ui_show(text, b1, func() -> void: picked.append(0), b2,
 		(func() -> void: picked.append(1)) if not b2.is_empty() else Callable())
 	while picked.is_empty() and is_inside_tree():
-		await get_tree().process_frame
+		await PromptCard.next_frame(self)
 	_solo_deploy_ui_hide()
 	if picked.is_empty():
 		return 0   # left the tree (End Battle) — nobody answered; the caller unwinds
@@ -6801,7 +6809,7 @@ func _solo_human_main_units() -> Array:
 
 
 ## D7a: a human placement outside the phase's zone ("" = fine); `judged` = its Vanguard placement counts, and a refusal is logged.
-func _solo_phase_zone_violation(gu: GameUnit, judged := true) -> String:
+func _solo_phase_zone_violation(gu: GameUnit, judged := true, at_rest := true) -> String:
 	# The Scout phase's 9" gap to non-Scout enemies is warned, not refused (maintainer ruling 29.11.): the hand-over's
 	# _table_warn_deployment names it, and the placement stands.
 	if not _solo_deploy_fsm.has("phases"):
@@ -6815,7 +6823,7 @@ func _solo_phase_zone_violation(gu: GameUnit, judged := true) -> String:
 	# base fully within it, so no base hangs out of the zone ("placing one unit each within 12\" of their table edge").
 	var bases: Array = []
 	for m in gu.get_alive_models_with_attached():
-		var base := _judged_base(m as ModelInstance, true)
+		var base := _judged_base(m as ModelInstance, at_rest)
 		if not base.is_empty():
 			bases.append(base)
 	var q := {"unit": bases, "scout": false, "enemies": [], "epoch": AiActRecorder.rules_epoch, "area": "style",
@@ -8761,7 +8769,7 @@ func _solo_prompt_core_reanimation(unit: GameUnit, successes: int, options: Arra
 		while outcome.is_empty() and skipped.is_empty() and not _solo_model_pick.is_empty():
 			if not is_inside_tree():
 				break
-			await get_tree().process_frame
+			await PromptCard.next_frame(self)
 			if cut.call(): skipped.append(true)
 		if not is_inside_tree() and outcome.is_empty() and skipped.is_empty() and not _solo_model_pick.is_empty():
 			break
@@ -9176,7 +9184,7 @@ func _solo_prompt_takedown_model(target: GameUnit, weapon_name: String, recommen
 			"Take the recommended %s" % rec_label,
 			func() -> void: skipped.append(true))
 	while outcome.is_empty() and skipped.is_empty() and not _solo_model_pick.is_empty() and is_inside_tree():
-		await get_tree().process_frame
+		await PromptCard.next_frame(self)
 	if not _solo_batch:
 		_solo_deploy_ui_hide()
 	if not skipped.is_empty():
@@ -9937,8 +9945,10 @@ func _rpc_request_roll(rq: Dictionary, from_peer: int) -> void:
 		if battle_log != null:
 			battle_log.log_event(BattleLog.Category.COMBAT, "Answer sent again after the host's rejoin", true)
 		return
-	while _solo_owner_cancelled.has(key):   # asked again before the card a rebuild dropped has ended
-		await get_tree().process_frame
+	while is_inside_tree() and _solo_owner_cancelled.has(key):   # asked again before the card a rebuild dropped has ended
+		await PromptCard.next_frame(self)
+	if not is_inside_tree():
+		return
 	var withdrawn: bool = _solo_owner_withdrawn.has(key) or _solo_owner_withdrawn.has(ActivationJournal.request_key(str(rq.get("rs", "")), req))
 	if req > 0 and (_solo_owner_open.has(key) or withdrawn):
 		return   # a duplicate must not open a second card, nor a late copy one that was cancelled
@@ -13362,7 +13372,7 @@ func _solo_pick_speed_model(options: Array) -> String:
 	var owner_key := _bind_owner_cancel(skip)
 	_solo_deploy_ui_show(strip, "Automatic", skip)
 	while outcome.is_empty() and not _solo_model_pick.is_empty() and is_inside_tree() and not _solo_leaving:
-		await get_tree().process_frame
+		await PromptCard.next_frame(self)
 	_solo_owner_cancel.erase(owner_key)
 	_solo_deploy_ui_hide()
 	_solo_clear_announce(rings)
@@ -14112,7 +14122,7 @@ func _reinforcement_human_ghost(original: GameUnit, radii: Array, trect: Rect2, 
 			"Reinforcement: place %s %s — R rotates, Esc declines (the copy does not return)" % [
 				original.get_name(), SoloController.reinforcement_zone_text(SoloController.reinforcement_zone_of(original))], false)
 	while not state["done"] and is_inside_tree():
-		await get_tree().process_frame
+		await PromptCard.next_frame(self)
 	return chosen   # empty = declined: "you MAY place a new copy" (RULING 08.12.b)
 
 
@@ -14445,9 +14455,9 @@ func _solo_await_resolution_idle(what: String) -> void:
 	if not _solo_resolution_pending():
 		return
 	var deadline: int = Time.get_ticks_msec() + SOLO_RESOLUTION_WAIT_MS
-	while _solo_resolution_pending() and Time.get_ticks_msec() < deadline:
-		await get_tree().process_frame
-	if _solo_resolution_pending() and battle_log != null:
+	while is_inside_tree() and _solo_resolution_pending() and Time.get_ticks_msec() < deadline:
+		await PromptCard.next_frame(self)
+	if is_inside_tree() and _solo_resolution_pending() and battle_log != null:
 		battle_log.log_event(BattleLog.Category.GENERAL,
 			"%s: the open resolution did not finish within %ds — asking now" % [
 				what, SOLO_RESOLUTION_WAIT_MS / 1000], false)
@@ -14461,7 +14471,7 @@ func _solo_ambush_human_turn(round_number: int, pool: Array) -> Array:
 	# Finish the volley, including its answer, before offering placement.
 	var generation := _ambush_generation
 	await _solo_await_resolution_idle("Ambush arrival")
-	if generation != _ambush_generation:
+	if not is_inside_tree() or generation != _ambush_generation:
 		return []
 	var distance := func(unit: GameUnit) -> String:
 		return ">%d\"" % roundi(float(SoloController.arrival_rings_of(unit)["ring_m"]) / SoloController.INCHES_TO_METERS)
@@ -14486,7 +14496,7 @@ func _solo_ambush_human_turn(round_number: int, pool: Array) -> Array:
 		"✓ Unit placed", func() -> void: outcome.append("placed"),
 		"None this round — keep waiting", func() -> void: outcome.append("wait"))
 	while outcome.is_empty() and is_inside_tree() and is_instance_valid(_solo_deploy_ui) and _solo_deploy_ui.visible:
-		await get_tree().process_frame
+		await PromptCard.next_frame(self)
 		if generation != _ambush_generation:
 			return []
 	_solo_unlock_table()
@@ -14780,7 +14790,7 @@ func _solo_prompt_wound_allocation(target: GameUnit, wounds: int, collect: Array
 	while left > 0 and skipped.is_empty() and not (opts["legal"] as PackedInt64Array).is_empty():
 		while outcome.is_empty() and skipped.is_empty() and not _solo_model_pick.is_empty():
 			if not is_inside_tree(): break
-			await get_tree().process_frame
+			await PromptCard.next_frame(self)
 		if (not is_inside_tree() and outcome.is_empty() and skipped.is_empty() and not _solo_model_pick.is_empty()) \
 				or not skipped.is_empty() or _solo_model_pick.is_empty():
 			break
@@ -16136,8 +16146,8 @@ func _sync_room_rules_card() -> void:
 	_room_rules_card = null
 	_room_rules_card_gen += 1
 	var gen := _room_rules_card_gen
-	await PromptCard.uncovered(get_tree())
-	if gen != _room_rules_card_gen or not _room_rules_card_should_stand():
+	await PromptCard.uncovered(self)
+	if not is_inside_tree() or gen != _room_rules_card_gen or not _room_rules_card_should_stand():
 		return
 	if _room_rules_card != null and is_instance_valid(_room_rules_card) and not _room_rules_card.is_queued_for_deletion():
 		_room_rules_card.set_text(body)
@@ -17531,9 +17541,9 @@ func _add_dice_log_entry(player_name: String, faces: Array[int], context: Dictio
 	# Auto-scroll to the newest entry. Wait TWO frames: a multi-line (multi-colour) entry needs a
 	# second layout pass before the scroll container's max_value reflects its full height, otherwise
 	# the newest roll sometimes lands just below the fold (the reported "not live-scrolled" case).
-	await get_tree().process_frame
-	await get_tree().process_frame
-	if is_instance_valid(_dice_log_scroll):
+	await PromptCard.next_frame(self)
+	await PromptCard.next_frame(self)
+	if is_inside_tree() and is_instance_valid(_dice_log_scroll):
 		_dice_log_scroll.scroll_vertical = int(_dice_log_scroll.get_v_scroll_bar().max_value)
 
 
@@ -18143,8 +18153,8 @@ func _ask_rules_start_question() -> void:
 	_rules_start_asked = true
 	_rules_start_gen += 1
 	var gen := _rules_start_gen
-	await PromptCard.uncovered(get_tree())
-	if gen != _rules_start_gen:
+	await PromptCard.uncovered(self)
+	if not is_inside_tree() or gen != _rules_start_gen:
 		return   # a newer question or a load has overtaken this waiter
 	if not _rules_start_can_be_agreed():   # the room changed while it waited
 		if network_manager.connected_peers.is_empty():
@@ -18428,8 +18438,9 @@ func _add_chat_entry(peer_id: int, text: String) -> void:
 	row.add_child(text_lbl)
 
 	_chat_log_vbox.add_child(row)
-	await get_tree().process_frame
-	_chat_log_scroll.scroll_vertical = int(_chat_log_scroll.get_v_scroll_bar().max_value)
+	await PromptCard.next_frame(self)
+	if is_inside_tree() and is_instance_valid(_chat_log_scroll):
+		_chat_log_scroll.scroll_vertical = int(_chat_log_scroll.get_v_scroll_bar().max_value)
 
 
 ## Rebuilds the connected-player roster: one colored dot + name per peer, the
@@ -20361,7 +20372,7 @@ func _load_ai_opponent_list(file: String, slot: int, list_label: String) -> void
 		_solo_show_toast(ARMY_LOCK_REASON)
 		return
 	if opr_army_manager != null and ArmyReplaceConfirm.occupied(opr_army_manager.armies, slot) \
-			and not await ArmyReplaceConfirm.ask(opr_army_manager.armies, slot):
+			and not await ArmyReplaceConfirm.ask(opr_army_manager.armies, slot, self):
 		return   # Keep (maintainer 27.11.: replacing an army asks first)
 	var text: String = await _ai_lists.list_text(file)
 	var army = null if text.is_empty() else await opr_army_manager.api_client._parse_tts_api_response(text)
@@ -20446,7 +20457,7 @@ func _on_opr_army_imported(army: OPRApiClient.OPRArmy, player_id: int, ai_contro
 		var count := 0
 		for unit in held:
 			count += unit.models.size()
-		if not await ArmyReplaceConfirm.ask_models(player_id, count):
+		if not await ArmyReplaceConfirm.ask_models(player_id, count, self):
 			return false
 		if not _army_import_allowed(player_id) or held != opr_army_manager.get_game_units_for_player(player_id):
 			return false
@@ -22534,20 +22545,20 @@ func sync_scout_phase_overlay() -> void:
 ## the band past that line and over the gap from enemy units that are not Scouts. A player-drawn zone (Custom Zones) is
 ## judged like a catalogue style's: the zone drawn in the unit's colour (`DeploymentCatalog.drawn_zone_of`).
 ## The rules core judges it (`NmlCore.deploy_break`, a style zone base edge to base edge); this asks and words the answer.
-func table_deploy_break(gu: GameUnit, observe: Callable = Callable()) -> String:
+func table_deploy_break(gu: GameUnit, observe: Callable = Callable(), zone_only := false) -> String:
 	var slot := int(gu.unit_properties.get("player_id", 1))
 	var flipped := terrain_overlay != null and bool(terrain_overlay.deployment_colors_flipped)
 	var axis := str(terrain_overlay.deployment_axis) if terrain_overlay != null else "z"
-	var first := (slot == 1) != flipped
+	var first := (side_for_slot(slot) == 1) != flipped
 	var neg_z := first and axis == "z"
 	var scout := SoloController.unit_has_scout(gu)
-	var foes := deploy_foes(gu, SoloController.unit_has_scout)
+	var foes := {"bases": [], "facts": [], "units": []} if zone_only else deploy_foes(gu, SoloController.unit_has_scout)
 	var unit_bases: Array = []
 	for m in gu.get_alive_models_with_attached():
 		var base := _judged_base(m as ModelInstance)
 		if not base.is_empty():
 			unit_bases.append(base)
-	var others := deploy_others(gu)
+	var others := [] if zone_only else deploy_others(gu)
 	var kind: int = terrain_overlay.current_deployment_type if terrain_overlay != null else 0
 	var drawn := DeploymentCatalog.drawn_zone_of(terrain_overlay, slot)   # {} unless Custom Zones with a drawn zone
 	var q := {"unit": unit_bases, "others": others.map(func(o: Array) -> Array: return o[0]),
@@ -22676,7 +22687,7 @@ func _deployed_count(slot: int, trect: Rect2) -> int:
 func _table_warn_deployment(units: Array) -> void:
 	for u in units:
 		var gu := u as GameUnit
-		if gu == null or gu.get_alive_count() <= 0 or _solo_is_ai_unit(gu) or (gu.has_method("is_attached") and gu.is_attached()) \
+		if gu == null or gu.get_alive_models_with_attached().is_empty() or _solo_is_ai_unit(gu) or (gu.has_method("is_attached") and gu.is_attached()) \
 				or bool(gu.unit_properties.get("mission_reserve", false)) or SoloController.waits_off_table(gu) or _unit_is_off_table(gu, _table_rect()):
 			continue
 		var why := _vanguard.verdict(gu, table_deploy_break(gu))
@@ -24563,7 +24574,7 @@ func _solo_rule_unit_ghost(shape: Array, zone: Dictionary, blockers: Array, boun
 	while not answer["done"]:
 		if not is_inside_tree():
 			return []   # left the tree (End Battle) — no placement
-		await get_tree().process_frame
+		await PromptCard.next_frame(self)
 		if not answer.done and is_instance_valid(ghost) and cut.is_valid() and cut.call(): ghost.cancel()
 	return chosen
 
