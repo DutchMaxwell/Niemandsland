@@ -5421,6 +5421,8 @@ func hotseat_off_turn_drag(unit: GameUnit) -> bool:
 ## free drag would let one activation both keep Hold's shot bonus and advance. Lock the move (the
 ## caller filters plain clicks) and name the refusal once.
 func attacked_unit_drag_refused(unit: GameUnit, _distance_in := 0.0, check_only := false) -> bool:
+	if CoreActivation.stayer_dragged(self, unit, check_only):
+		return true
 	if unit == null or opr_army_manager == null \
 			or opr_army_manager.game_phase != OPRArmyManager.GamePhase.PLAYING or CoreActivation.replacing(unit):
 		return false   # #3872 / 29e-2a: placing the rest after a fall or a push is no move - End measures the 1 in

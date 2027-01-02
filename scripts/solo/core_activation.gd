@@ -1660,10 +1660,34 @@ static func _placed(main, out: Array, stood: Dictionary) -> bool:
 	return true
 
 
+## A step out of a melee that a part of the joined unit does not have (`pick_post_melee`): a drag that moves one of that part
+## goes back whole.
+static func stayer_dragged(main, gu: GameUnit, check_only := false) -> bool:
+	var stays: PackedStringArray = replace_pick.get("stays", PackedStringArray())
+	if stays.is_empty() or not replacing(gu):
+		return false
+	var stood: Dictionary = replace_pick["stood"]
+	for nd: Variant in main.object_manager.lifted():   # only the figures of this drag: one a turn has shifted refuses nothing
+		var u := UnitUtils.get_game_unit(nd) if stood.has(nd) else null
+		if u != null and stays.has(u.unit_id) and not main.object_manager.is_parked(nd) and not stands_at(nd.global_position, stood[nd][0]):
+			if not check_only:
+				main._log_rule_event(BattleLog.Category.MOVEMENT, str(replace_pick["refusal"]))
+				main._show_toast(str(replace_pick["refusal"]))
+			return true
+	return false
+
+
 ## Player drag for a post-melee consolidation (up to 3") or 1" pull-back (`post_melee:<unit>`): reuses `replace_pick`
 ## so the unit's drags pass turn and activation locks. Escape declines a voluntary step or takes the automatic goal.
 static func pick_post_melee(main, gu: GameUnit, hints: Array, retry := {}) -> String:
 	if gu == null: return ""
+	# A joined unit where each member steps by himself: the core names who keeps his place ("stays:<unit id>,...").
+	var told := hints.filter(func(h: Variant) -> bool: return str(h).begins_with("stays:"))
+	var stays := PackedStringArray() if told.is_empty() else str(told[0]).trim_prefix("stays:").split(",")
+	hints = hints.filter(func(h: Variant) -> bool: return not told.has(h))
+	var named := func(held: bool) -> String:
+		return " and ".join(([gu] + gu.get_attached_heroes()).filter(func(u: GameUnit) -> bool: return u.get_alive_count() > 0 \
+				and stays.has(u.unit_id) == held).map(func(u: GameUnit) -> String: return u.get_name()))
 	var band := float(hints[0]) if not hints.is_empty() else 3.0
 	var pullback := hints.size() > 1 and str(hints[1]) == "pullback"
 	_pullback_band_in = band if pullback else 0.0
@@ -1673,7 +1697,9 @@ static func pick_post_melee(main, gu: GameUnit, hints: Array, retry := {}) -> St
 	var step := hints.size() >= 3 and str(hints[1]) == "step"
 	var why := ""
 	if step:
-		why = "%s: %s may step out of the melee." % [hints[2], gu.get_name()]
+		why = "%s: %s may step out of the melee." % [hints[2], gu.get_name() if stays.is_empty() else named.call(false)]
+		if not stays.is_empty():
+			why += " Stays put: %s." % named.call(true)
 		if hints.size() >= (5 if block else 4):
 			why += " End within %s\" of an enemy to use Retreating Strike." % hints[3]
 	var trays: Array = RegimentTray.trays_of(alive) if block else []
@@ -1683,6 +1709,8 @@ static func pick_post_melee(main, gu: GameUnit, hints: Array, retry := {}) -> St
 	var tray_stood: Transform3D = tray.global_transform if tray != null else Transform3D.IDENTITY
 	var stood: Dictionary = main.object_manager.loose_places(gu)
 	replace_pick = {"unit": gu, "band": band, "out": []}
+	if not stays.is_empty():
+		replace_pick.merge({"stays": stays, "stood": stood, "refusal": "%s: only %s may step. Drag them on their own." % [hints[2], named.call(false)]})
 	var msg := ("Consolidation: drag %s back to 1\" from the enemy. Enter to confirm, Esc for auto." % gu.get_name()) if pullback else ("Consolidation: drag %s up to %.0f\" (Enter to confirm, Esc for auto)" % [gu.get_name(), band])
 	if tray != null:
 		msg = "Consolidation: move %s up to %d\" or turn it in place, not both. Enter to confirm, Esc for auto." % [gu.get_name(), int(band)]
@@ -1704,6 +1732,13 @@ static func pick_post_melee(main, gu: GameUnit, hints: Array, retry := {}) -> St
 		main.battle_log.log_event(BattleLog.Category.MOVEMENT, "Consolidation: %s moves automatically (%s)" % [
 			gu.get_name(), main._solo_owner_name(gu)], true)
 	var ok := not out.is_empty() and str(out[0]) == "done"
+	if not stays.is_empty():   # who stays put stands where he stood, whatever shifted him (a group turn, a nudge)
+		var held := {}
+		for nd: Variant in stood:
+			if is_instance_valid(nd) and stays.has(UnitUtils.get_game_unit(nd).unit_id):
+				main.object_manager.finish_lowering(nd)
+				held[nd] = stood[nd]
+		main.object_manager.put_back(held, true, true)
 	# Up to 0.1 inch is no move, as at every drop: then each model is named where it stood. The way back to 1" from the enemy is owed however short it is.
 	var still := not block and not pullback and not stood.keys().any(func(nd: Variant) -> bool: return is_instance_valid(nd) \
 			and not main.object_manager.is_parked(nd) and not stands_at(nd.global_position, stood[nd][0]))

@@ -6822,6 +6822,10 @@ fn owner_retreat(statics: &[UnitStatic], next: &mut State, (si, unit): (usize, u
     let mut hints = vec![band.to_string(), "step".into(), rule.into()];
     if strike { hints.push(RETREATING_STRIKE_REACH_IN.to_string()); }
     if block.is_some() { hints.push("block".into()); }
+    // Where each member steps by himself, the table holds the others: it is told who keeps his place.
+    let stays: Vec<_> = each.map_or_else(Vec::new, |who| post_melee_chain(next, ti, seams.hero_attach).into_iter()
+        .filter(|&u| next.alive[u] > 0 && !who.iter().any(|w| w.0 == u)).map(|u| next.roster.keys[u].clone()).collect());
+    if !stays.is_empty() { hints.push(format!("stays:{}", stays.join(","))); }
     let Some(answer) = tray.reach_free_hinted(&id, &key, hints) else { return true };
     let name = &statics[next.roster.profile[ti]].name;
     let (mut dice, mut who, mut passed) = (0, vec![unit, ti], Vec::new());
