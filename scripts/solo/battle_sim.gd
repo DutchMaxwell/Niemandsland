@@ -144,13 +144,13 @@ static func edge_gap_in(a_pos: Array, a_radii: Array, b_pos: Array, b_radii: Arr
 
 
 
-## Rules 3.6 (EPOCH_73_V36): stamp the best qualifying friendly Tough(9)+ Hero's Quality on the unit's snapshot as "aura_quality"; absent = no aura (hand-built snapshots stay byte-identical).
+## Stamp legacy Hero Quality only. The core reads the living chain on the board for blocks.
 static func _stamp_hero_aura(units: Dictionary) -> void:
 	if AiActRecorder.rules_epoch < AiActRecorder.EPOCH_73_V36:
 		return
 	for k in units:
 		var su: Dictionary = units[k]
-		if int(su["alive"]) <= 0 or bool(su.get("shaken", false)):
+		if int(su["alive"]) <= 0 or bool(su.get("shaken", false)) or CoreActivation.block_unit(su.unit):
 			continue
 		var own := int((su["unit"] as GameUnit).get_quality())
 		var best := own
@@ -161,8 +161,8 @@ static func _stamp_hero_aura(units: Dictionary) -> void:
 				continue
 			var hero := hu["unit"] as GameUnit
 			var q := int(hero.get_quality())
-			if hero.is_hero() and CoreActivation.rules_core().rules_unit_rating(AiEv.rules_view(hero, false), "Tough") >= HERO_AURA_TOUGH and q < best \
-					and CoreActivation.hero_gap_in(su, hu) <= HERO_AURA_REACH_IN:
+			if hero.is_hero() and not CoreActivation.block_unit(hero) and CoreActivation.rules_core().rules_unit_rating(AiEv.rules_view(hero, false), "Tough") >= HERO_AURA_TOUGH and q < best \
+					and edge_gap_in(su.positions, su.radii, hu.positions, hu.radii) <= HERO_AURA_REACH_IN:
 				best = q
 		if best < own:
 			su["aura_quality"] = best

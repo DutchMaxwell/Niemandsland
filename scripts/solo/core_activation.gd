@@ -398,7 +398,8 @@ static func block_base(m: ModelInstance, start_xz := {}) -> Dictionary:
 		return {}
 	var yaw := tray.global_rotation.y
 	if not start_xz.is_empty():
-		for row: Array in _sessions.get(m.unit.unit_id, {}).get("start_trays", []):
+		var host: GameUnit = m.unit.get_attached_to() if m.unit.is_attached() else m.unit
+		for row: Array in _sessions.get(host.unit_id, {}).get("start_trays", []):
 			if row[0] == tray:
 				yaw = row[2]
 				break
@@ -407,13 +408,16 @@ static func block_base(m: ModelInstance, start_xz := {}) -> Dictionary:
 	return {"width": float(props.get("base_width_mm", 25)), "depth": float(props.get("base_depth_mm", 25)), "yaw": yaw}
 
 
-static func hero_gap_in(a: Dictionary, b: Dictionary) -> float:
-	if AiActRecorder.rules_epoch >= REGIMENT_BASE_RANGE:
-		for u: GameUnit in [a.unit, b.unit]:
-			for m: ModelInstance in u.get_alive_models():
-				if is_instance_valid(m.node) and m.node.get_parent() is RegimentTray:
-					return own_base_gap_in(a.unit, b.unit)
-	return BattleSim.edge_gap_in(a.positions, a.radii, b.positions, b.radii)
+static func block_unit(u: GameUnit) -> bool:
+	if AiActRecorder.rules_epoch >= REGIMENT_BASE_RANGE and u != null:
+		for m in u.get_alive_models_with_attached():
+			if is_instance_valid(m.node) and m.node.get_parent() is RegimentTray:
+				return true
+	return false
+
+
+static func coordinate_distance_in(a: GameUnit, b: GameUnit) -> float:
+	return melee_gap(a, b, not (block_unit(a) or block_unit(b))).gap_in
 
 
 ## Living models as [x, y, z, kind (round, oval, block), radius, semi_x, semi_z, yaw] in metres.

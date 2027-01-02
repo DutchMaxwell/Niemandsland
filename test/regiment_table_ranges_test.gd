@@ -94,14 +94,14 @@ func test_cast_and_height() -> void:
 	assert_array(solo.spell_candidates(a, {"range_in": 12}, 1, 2)).contains([b])
 
 
-func test_snapshot_uses_the_hero_edge() -> void:
+func test_core_owns_the_block_hero_aura() -> void:
 	var a := _block("Source", 0.0)
 	var h := _block("Hero", -(5.999 * INCH + 0.0125 * (1.0 + sqrt(2.0))), 0.0)
 	h.unit_properties.special_rules = ["Hero", "Tough(9)"]
 	h.unit_properties.quality = 3
 	var army: OPRArmyManager = auto_free(OPRArmyManager.new())
 	army.game_units = {a.unit_id: a, h.unit_id: h}
-	assert_int(BattleSim.capture(army).units.Source.get("aura_quality", 5)).is_equal(3)
+	assert_int(BattleSim.capture(army).units.Source.get("aura_quality", 5)).is_equal(5)
 
 	AiActRecorder.rules_epoch = 272
 	assert_int(BattleSim.capture(army).units.Source.get("aura_quality", 5)).is_equal(5)
@@ -125,3 +125,86 @@ func test_loose_oval_keeps_its_short_axis_against_a_block() -> void:
 	assert_float(CoreActivation.melee_gap_in(a, b)).is_equal_approx(24.25, 0.0001)
 	b.models[0].node.rotation.y = PI / 2
 	assert_float(CoreActivation.melee_gap_in(a, b)).is_equal_approx(23.757875, 0.0001)
+
+
+func test_recorded_exact_limit_in_both_directions() -> void:
+	var main: Node = auto_free(Main.new())
+	var a := _block("Source", 0.0, 0.0)
+	var b := _block("Target", 0.0, 0.0)
+	a.models[0].node.position.z = -1.6307831529616124e-8
+	b.models[0].node.position.z = 0.6345999836921692
+	for pair in [[a, b], [b, a]]:
+		assert_float(CoreActivation.melee_gap_in(pair[0], pair[1])).is_equal(24.0)
+		assert_int(Sight.sighted_count(main, pair[0], pair[1], 24, true)).is_equal(1)
+
+
+func test_attached_hero_uses_the_host_start_turn() -> void:
+	var host := _block("Source", 0.0, PI / 2)
+	var hero := _block("Hero", 0.0, PI / 2, 50)
+	var b := _block("Target", 24.25 * INCH + 0.025, 0.0)
+	var tray: Node3D = host.models[0].node.get_parent()
+	hero.models[0].node.reparent(tray)
+	host.unit_properties.attached_heroes = [hero]
+	hero.unit_properties.attached_to = host
+	CoreActivation._sessions[host.unit_id] = {"start_trays": [[tray, Vector3.ZERO, 0.0]]}
+	var start := {host.get_instance_id(): Vector2(-0.025, 0), hero.get_instance_id(): Vector2.ZERO}
+	var gap := CoreActivation.charge_from_in(host, b, 90.0, start)
+	CoreActivation._sessions.erase(host.unit_id)
+	assert_float(gap).is_equal_approx(24.25, 0.0001)
+
+
+func _solo(units: Array) -> SoloController:
+	var army: OPRArmyManager = auto_free(OPRArmyManager.new())
+	for u in units:
+		army.game_units[u.unit_id] = u
+	var solo: SoloController = auto_free(SoloController.new())
+	add_child(solo)
+	solo.setup(army, null, null, 1, 2)
+	return solo
+
+
+func test_a_high_relay_can_coordinate_and_lend_a_spell() -> void:
+	var a := _block("Source", 0.0)
+	var relay := _block("Relay", _corner(6))
+	relay.models[0].node.position.y = 4 * INCH
+	relay.unit_properties.merge({"game_system": "gf", "faction_folder": "blessed_sisters", "special_rules": ["Spell Conduit"]}, true)
+	var solo := _solo([a, relay])
+	assert_array(solo.coordinate_candidates(a)).contains([relay])
+	assert_bool(solo.caster_conduit(a).has("unit")).is_true()
+	assert_float(CoreActivation.melee_gap_in(a, relay)).is_equal(INF)
+	AiActRecorder.rules_epoch = 272
+	assert_array(solo.coordinate_candidates(a)).not_contains([relay])
+	assert_bool(solo.caster_conduit(a).has("unit")).is_false()
+
+
+func test_a_visible_distant_model_cannot_supply_a_hidden_near_spell_target() -> void:
+	var a := _block("Source", 0.0, 0.0)
+	var b := _block("Target", 11.9 * INCH + 0.025, 0.0)
+	var far := _block("Far", 12.1 * INCH + 0.025, 0.0)
+	far.models[0].node.position.z = 0.1
+	b.models.append(far.models[0])
+	var solo := _solo([a, b])
+	var view: Object = ClassDB.instantiate("NmlSight").with_blockers(
+		PackedFloat64Array([0.16, 0, 0, 0.025, 0, 0]), PackedInt64Array([3]), PackedByteArray([0]))
+	solo.unit_los_checker = func(_s, _t): return true
+	solo.set("range_view", func(_s, _t): return view)
+	var ask := {"range_in": 12, "needs_los": true}
+	assert_array(solo.spell_candidates(a, ask, 1, 2)).not_contains([b])
+	ask.range_in = 14
+	assert_array(solo.spell_candidates(a, ask, 1, 2)).contains([b])
+	ask.range_in = 12
+	ask.needs_los = false
+	assert_array(solo.spell_candidates(a, ask, 1, 2)).contains([b])
+	var opr := OPRApiClient.OPRUnit.new()
+	var gun := OPRApiClient.OPRWeapon.new()
+	gun.name = "Rifle"
+	gun.range_value = 12
+	gun.attacks = 2
+	gun.count = 1
+	opr.weapons.append(gun)
+	a.source_type = "opr"
+	a.source_data = opr
+	assert_str(solo._no_shot_reason(a, 12)).contains("none in line of sight")
+	assert_object(solo.best_shoot_target_now(a)).is_null()
+	gun.range_value = 14
+	assert_object(solo.best_shoot_target_now(a)).is_equal(b)

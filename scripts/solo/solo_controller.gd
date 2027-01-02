@@ -452,6 +452,7 @@ var los_checker: Callable = Callable()
 ## coarse unit-centre los_checker so the AI's shoot decision matches the resolution's per-model gate
 ## (field-test finding 6: a shooter with a clear per-model line, but a blocked centre-to-centre line, was
 ## wrongly held from firing; finding 2 is the reverse — a blocked line must never fire).
+var range_view: Callable
 var unit_los_checker: Callable = Callable()
 ## Injected by main: Callable() -> Variant, the board's terrain revision as the sight check reads it. Wired, it lets
 ## BattleSim.capture reuse line-of-sight answers across snapshots (los_env_key); unwired (tests, tools) = no reuse.
@@ -1079,7 +1080,7 @@ func coordinate_candidates(bearer: GameUnit) -> Array:
 		return not off_field(u) and (host == null or not unit_in_reserve(host)))
 	var gaps := PackedFloat64Array()
 	for unit: GameUnit in pool:
-		gaps.append(CoreActivation.melee_gap_in(bearer, unit))
+		gaps.append(_link(bearer, unit, coordinate_range_of(bearer)))
 	var indices: PackedInt64Array = CoreActivation.rules_core().coordinate_receivers(
 		not unit_gone(bearer), pool.find(bearer), coordinate_range_of(bearer), gaps)
 	var out: Array = []
@@ -1384,11 +1385,11 @@ func _no_shot_reason(unit: GameUnit, base_range: int) -> String:
 		var gap_in := 0.0
 		if not destroyed and not reserve and not attached:
 			reach_in = int(CoreActivation.reach_vs(self, float(base_range), hu, unit))
-			gap_in = shoot_reach_gap_in(unit, hu, MoveIntent.distance_inches(from, unit_centre(hu)))
+			gap_in = _shot_gap(unit, hu, INF, MoveIntent.distance_inches(from, unit_centre(hu)))
 		rows.append({"destroyed": destroyed, "reserve": reserve, "attached": attached,
 			"reach_in": reach_in, "gap_in": gap_in})
 		targets.append(hu)
-	var sight := func(i: int) -> bool: return _has_los(unit, targets[i] as GameUnit)
+	var sight := func(i: int) -> bool: return _shot_sight(unit, targets[i], rows[i].reach_in)
 	var answer: Dictionary = CoreActivation.rules_core().no_shot_reason(true, base_range, rows, sight)
 	return _no_shot_wording(answer, base_range)
 
@@ -1441,12 +1442,13 @@ func best_shoot_target_now(ai_unit: GameUnit, held: bool = true, rushed: bool = 
 		if hu == null:
 			continue
 		pool.append(hu)
+		var reach := int(CoreActivation.reach_vs(self, float(base_range), hu, ai_unit))
 		rows.append({"reserve": off_field(hu), "destroyed": hu.is_destroyed(), "combined_alive": combined_alive(hu),
-			"attached": hu.is_attached(), "reach_in": int(CoreActivation.reach_vs(self, float(base_range), hu, ai_unit)),
-			"gap_in": shoot_reach_gap_in(ai_unit, hu, MoveIntent.distance_inches(from, unit_centre(hu))), "indirect": indirect})
+			"attached": hu.is_attached(), "reach_in": reach,
+			"gap_in": _shot_gap(ai_unit, hu, reach, MoveIntent.distance_inches(from, unit_centre(hu))), "indirect": indirect})
 	# GF v3.6.1 pp. 1-2 Shooting, Hero, Aircraft, Indirect and the Indirect Mark: the rules core says which candidates
 	# may be shot (`NmlCore.fallback_shot_eligible`, in pool order; sight, then the once-grant, asked only when needed).
-	var ok := _fallback_shot_verdicts(rows, func(i: int) -> bool: return _has_los(ai_unit, pool[i]),
+	var ok := _fallback_shot_verdicts(rows, func(i: int) -> bool: return _shot_sight(ai_unit, pool[i], rows[i].reach_in),
 		func(i: int) -> bool: return CoreActivation.indirect_granted(null, pool[i]))
 	if ok.size() != pool.size():
 		push_error("best_shoot_target_now: %d core verdicts for %d candidates" % [ok.size(), pool.size()])
@@ -2805,7 +2807,7 @@ func execute_intent(intent: Dictionary, report: Dictionary) -> Dictionary:
 		_rule_note(report, "Artillery: moves like any unit under rules 3.6", true)
 	# Pre-volley permission only. The core asks for sight and grants only when the settled gap allows a shot.
 	var fire: Dictionary = CoreActivation.rules_core().post_move_fire(intent,
-		shoot_reach_gap_in.bind(unit, target, d2), _has_los.bind(unit, target),
+		_shot_gap.bind(unit, target, shoot_range_in, d2), _shot_sight.bind(unit, target, shoot_range_in),
 		CoreActivation.indirect_waives.bind(unit, action == AiDecision.Action.HOLD),
 		CoreActivation.indirect_granted.bind(unit, target), CoreActivation.cumbersome.bind(unit))
 	report["can_shoot"] = fire.direct
@@ -3189,7 +3191,7 @@ func _act_aircraft(unit: GameUnit, report: Dictionary) -> Dictionary:
 	var fire: Dictionary = CoreActivation.rules_core().post_move_fire(
 		{"action": AiDecision.Action.ADVANCE, "shoot": true, "shoot_range_in": shoot_range,
 			"rules_epoch": AiActRecorder.rules_epoch, "aircraft_centre_in": d2},
-		shoot_reach_gap_in.bind(unit, target_unit, d2), _has_los.bind(unit, target_unit),
+		_shot_gap.bind(unit, target_unit, shoot_range, d2), _shot_sight.bind(unit, target_unit, shoot_range),
 		CoreActivation.indirect_waives.bind(unit, false), no, no)
 	report["shoot"] = bool(fire.direct) or bool(fire.retry)
 	report["can_shoot"] = bool(fire.direct)
@@ -4780,7 +4782,7 @@ func caster_conduit(unit: GameUnit) -> Dictionary:
 		for rule: Dictionary in RulesRegistry.unit_rules_of_primitive(cu, "Spell Conduit"):
 			sources.append({"rule": rule, "unit": cu})
 			rows.append({"caster": cu == unit, "alive": cu.get_alive_count(), "reserve": off_field(cu),
-				"gap_in": CoreActivation.melee_gap_in(AuraPicks.origin(cu, "Spell Conduit"), caster_at), "shaken": cu.is_shaken, "params": rule.get("params", {}),
+				"gap_in": _link(AuraPicks.origin(cu, "Spell Conduit"), caster_at, rule.get("params", {}).get("range_in", SPELL_ACCUMULATOR_REACH_IN), true), "shaken": cu.is_shaken, "params": rule.get("params", {}),
 				"same": (cu.get_attached_to() if cu.is_attached() else cu) == own})
 	var answer: Dictionary = CoreActivation.rules_core().table_conduit(rows, AiActRecorder.rules_epoch)
 	var shaken := Array(answer.shaken).map(func(i: int): return sources[i])
@@ -5089,7 +5091,14 @@ func spell_candidates(unit: GameUnit, entry: Dictionary, own_slot: int, other_sl
 	var request := {"caster": units.find(unit), "own": own_side, "other": other_side, "friendly": friendly,
 		"range_in": float(entry.get("range_in", 0)), "needs_los": bool(entry.get("needs_los", false)),
 		"epoch": AiActRecorder.rules_epoch}
-	var sight := func(o: int, t: int) -> bool: return _has_los(rows[o].get("source", units[o]), units[t])
+	var needs_sight: bool = request.needs_los
+	request.pair = func(o: int, t: int, link: bool, reach: float) -> Variant:
+		var a: GameUnit = rows[o].get("source", units[o])
+		var b: GameUnit = rows[t].get("source", units[t]) if link else units[t]
+		return _range_pair(a, b, reach, needs_sight and not link, true, link) if _blocks(a, b) else null
+	var sight := func(o: int, t: int) -> bool:
+		var a: GameUnit = rows[o].get("source", units[o])
+		return _blocks(a, units[t]) or _has_los(a, units[t])
 	return Array(CoreActivation.rules_core().table_spell_targets(rows, request, sight)).map(func(i: int): return units[i])
 
 
@@ -5371,7 +5380,7 @@ func _aura_casters_now(slot: int, caster_unit: GameUnit, exclude: GameUnit, pric
 				"tokens": int(priced.get(id, member.casts_current)) if owned else 0,
 				"d": MoveIntent.distance_inches(from, unit_centre(partner_at)), "same": host == caster_unit, "at": partner_at, "source": battery,
 				"of": (member.get_attached_to() if member.is_attached() else member).get_instance_id(),
-				"gap": CoreActivation.own_base_gap_in(caster_at, partner_at if member.is_caster() else battery),
+				"gap": _lender_gap(caster_at, partner_at if member.is_caster() else battery),
 				"host_live": host_live, "held": held, "live": member.get_alive_count() > 0,
 				"caster": member.is_caster(), "battery": is_battery and (member.pool == null or member.is_caster()), "blocked": blocked.has(id)})
 			if member.pool != null:
@@ -5381,7 +5390,7 @@ func _aura_casters_now(slot: int, caster_unit: GameUnit, exclude: GameUnit, pric
 	for row: Dictionary in rows:
 		if row.battery:
 			row.near = PackedFloat64Array(rows.map(func(o: Dictionary) -> float:
-				return CoreActivation.own_base_gap_in(row.source, o.at) if o.caster else INF))
+				return _lender_gap(row.source, o.at) if o.caster else INF))
 	var visible := func(i: int) -> bool: return _has_los(caster_at, rows[i].host)
 	var indices: PackedInt64Array = AiEv.core.spell_lenders(rows,
 		exclude.get_instance_id() if exclude != null else 0, aura_in, AiActRecorder.rules_epoch, visible)
@@ -5645,6 +5654,51 @@ static func model_base_radius_m(model: ModelInstance) -> float:
 	if shape == null:
 		return SeparationChecker.DEFAULT_BASE_RADIUS_M
 	return shape.bounding_radius()
+
+
+static func range_rows(unit: GameUnit, own := false) -> PackedFloat64Array:
+	var rows := PackedFloat64Array()
+	var chain: Array = [unit] + ([] if own else unit.get_attached_heroes())
+	for k in chain.size():
+		if chain[k] == null:
+			continue
+		for m in (chain[k] as GameUnit).get_alive_models():
+			var node: Node3D = (m as ModelInstance).node
+			if node != null and is_instance_valid(node):
+				rows.append_array(sight_row(m, k))
+	return rows
+
+
+static func _blocks(a: GameUnit, b: GameUnit) -> bool:
+	return CoreActivation.block_unit(a) or CoreActivation.block_unit(b)
+
+
+## Only a qualifying pair can supply the reported gap. Only strikes have a height limit.
+func _range_pair(a: GameUnit, b: GameUnit, reach: float, sight := false, own := false, narrow := false) -> float:
+	if a == null or b == null or is_passenger(a) or is_passenger(b):
+		return INF
+	var view: Object = null
+	if sight and range_view.is_valid():
+		view = range_view.call(a.get_meta(&"sight_source", a), b)
+	if view == null:
+		view = ClassDB.instantiate("NmlSight")
+	return view.range_pair_in(range_rows(a, own), range_rows(b, narrow), reach, sight, is_aircraft(b), AiActRecorder.rules_epoch)
+
+
+func _link(a: GameUnit, b: GameUnit, reach: float, own := false) -> float:
+	return _range_pair(a, b, reach, false, own, own) if _blocks(a, b) else CoreActivation.melee_gap_in(a, b)
+
+
+func _lender_gap(a: GameUnit, b: GameUnit) -> float:
+	return _range_pair(a, b, INF, false, true, true) if _blocks(a, b) else CoreActivation.own_base_gap_in(a, b)
+
+
+func _shot_gap(a: GameUnit, b: GameUnit, reach: float, centre: float) -> float:
+	return _range_pair(a, b, reach) if _blocks(a, b) else shoot_reach_gap_in(a, b, centre)
+
+
+func _shot_sight(a: GameUnit, b: GameUnit, reach: float) -> bool:
+	return is_finite(_range_pair(a, b, reach, true)) if _blocks(a, b) else _has_los(a, b)
 
 
 ## One model's sight shape for the core (an `NmlSight` blocker row): where it stands, its circumscribing base radius (the
